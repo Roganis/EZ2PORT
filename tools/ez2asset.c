@@ -18,6 +18,7 @@
 #include "../ez2/abm.h"
 #include "../ez2/crypt.h"
 #include "../ez2/keytable.h"
+#include "../ez2/chart.h"
 #include "../ez2/scr.h"
 #include "../ez2/str.h"
 
@@ -27,7 +28,8 @@
 #include <dirent.h>
 #include <sys/stat.h>
 
-static int opt_key = 1;   /* apply the border colour key when writing PNGs */
+static int opt_key = 1;     /* apply the border colour key when writing PNGs */
+static const char *g_exe;   /* --exe, for the formats that need decrypting */
 
 static unsigned char *slurp(const char *path, size_t *n)
 {
@@ -127,6 +129,36 @@ static int cmd_info(const char *path)
         }
         free(d);
         return rc == EZ2_SCR_OK ? 0 : 1;
+    }
+
+    if (ext_is(path, "ez") && g_exe) {
+        ez2_keytable k;
+        unsigned char *plain = (unsigned char *)malloc(n ? n : 1);
+        ez2_chart c;
+        if (plain && ez2_keytable_from_exe(g_exe, EZ2_KEY_EZ, &k) == EZ2_KT_OK) {
+            ez2_decrypt(d, n, plain, &k);
+            rc = ez2_chart_parse(plain, n, &c);
+            if (rc == EZ2_CHART_OK) {
+                int t, notes = 0, used = 0;
+                for (t = 0; t < c.track_count; t++) {
+                    notes += c.tracks[t].note_count;
+                    used  += c.tracks[t].note_count > 0;
+                }
+                printf("%-60s  ez v%d \"%s\" %.2f bpm, %u ticks/measure, "
+                       "%d tracks (%d used), %d events\n", path, c.version,
+                       c.name, c.bpm, c.ticks_per_measure, c.track_count,
+                       used, notes);
+                ez2_chart_free(&c);
+            } else {
+                printf("%-60s  bad chart: %s\n", path, ez2_chart_strerror(rc));
+            }
+        } else {
+            rc = -1;
+            printf("%-60s  cannot get the .ez key table\n", path);
+        }
+        free(plain);
+        free(d);
+        return rc == EZ2_CHART_OK ? 0 : 1;
     }
 
     rc = ez2_abm_probe(d, n, &w, &h, &bpp, &ver);
@@ -270,6 +302,9 @@ static int exists_in(const char *dir, const char *name)
 typedef struct {
     long files, abm_ok, abm_fail, encrypted_ok, encrypted_fail, other;
     long str_ok, str_fail, scr_ok, scr_fail;
+    long chart_ok, chart_fail, chart_notes, chart_holds;
+    long chart_version[16];
+    long max_tracks_used, max_notes;
     long tex_refs, tex_missing, clip_refs, clip_missing;
     long by_bpp[33];
     long by_version[8];
@@ -391,6 +426,35 @@ static void sweep_file(const char *path, Sweep *s, const ez2_keytable *ini_key,
                         good = 0;
             }
         }
+
+        /* Anything that decrypted to EZFF is a chart, whatever it is named -
+         * parse it. This is the "must be exact" format and 12,360 ship. */
+        if (good && n >= 4 && memcmp(out, "EZFF", 4) == 0) {
+            ez2_chart c;
+            if (ez2_chart_parse(out, n, &c) == EZ2_CHART_OK) {
+                int t, used = 0, notes = 0;
+                s->chart_ok++;
+                if (c.version >= 0 && c.version < 16)
+                    s->chart_version[c.version]++;
+                for (t = 0; t < c.track_count; t++) {
+                    int j;
+                    used  += c.tracks[t].note_count > 0;
+                    notes += c.tracks[t].note_count;
+                    for (j = 0; j < c.tracks[t].note_count; j++)
+                        if (ez2_note_hold_ticks(&c.tracks[t].notes[j]))
+                            s->chart_holds++;
+                }
+                s->chart_notes += notes;
+                if (used  > s->max_tracks_used) s->max_tracks_used = used;
+                if (notes > s->max_notes)       s->max_notes = notes;
+                ez2_chart_free(&c);
+            } else {
+                s->chart_fail++;
+                if (s->worst[0] == 0)
+                    snprintf(s->worst, sizeof s->worst, "%s: bad chart", path);
+            }
+        }
+
         if (good) s->encrypted_ok++;
         else {
             s->encrypted_fail++;
@@ -469,6 +533,15 @@ static int cmd_sweep(const char *dir, const char *exe)
         printf("  .ez/.ezi/.ini ok  %ld\n", s.encrypted_ok);
         printf("  .. failed         %ld\n", s.encrypted_fail);
     }
+    printf("  charts parsed     %ld  (%ld failed)\n", s.chart_ok, s.chart_fail);
+    if (s.chart_ok) {
+        int v;
+        printf("  chart versions:  ");
+        for (v = 0; v < 16; v++) if (s.chart_version[v]) printf(" v%d=%ld", v, s.chart_version[v]);
+        printf("\n  notes            %ld total, %ld holds; busiest chart %ld notes,"
+               " most tracks used %ld\n", s.chart_notes, s.chart_holds,
+               s.max_notes, s.max_tracks_used);
+    }
     printf("  other files       %ld\n", s.other);
 
     printf("  bpp:");
@@ -483,7 +556,7 @@ static int cmd_sweep(const char *dir, const char *exe)
     if (s.worst[0])
         printf("  first failure: %s\n", s.worst);
 
-    return (s.abm_fail || s.encrypted_fail || s.str_fail || s.scr_fail) ? 1 : 0;
+    return (s.abm_fail || s.encrypted_fail || s.str_fail || s.scr_fail || s.chart_fail) ? 1 : 0;
 }
 
 /* ---- main --------------------------------------------------------------- */
@@ -518,6 +591,7 @@ int main(int argc, char **argv)
             argc--; i--;
         } else if (strcmp(argv[i], "--exe") == 0 && i + 1 < argc) {
             exe = argv[i + 1];
+            g_exe = exe;
             memmove(&argv[i], &argv[i + 2], (size_t)(argc - i - 2) * sizeof *argv);
             argc -= 2; i--;
         }

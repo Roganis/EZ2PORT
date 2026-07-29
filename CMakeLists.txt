@@ -29,6 +29,7 @@ add_library(ez2core STATIC
   ez2/abm.c
   ez2/str.c
   ez2/scr.c
+  ez2/chart.c
 )
 target_include_directories(ez2core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -71,6 +72,10 @@ add_test(NAME abm_decode COMMAND test_abm)
 add_executable(test_strscr tests/test_strscr.c)
 target_link_libraries(test_strscr PRIVATE ez2core)
 add_test(NAME str_scr_parse COMMAND test_strscr)
+
+add_executable(test_chart tests/test_chart.c)
+target_link_libraries(test_chart PRIVATE ez2core)
+add_test(NAME chart_parse COMMAND test_chart)
 
 add_executable(test_oracle tests/test_oracle.c)
 target_link_libraries(test_oracle PRIVATE ez2core)

@@ -31,6 +31,9 @@ Two things work end to end.
   variants the game ships (10,593 of 10,593 files); `ez2/scr.c` reads the
   background scene timelines (311 of 314 — the 3 holdouts are developer
   leftovers named `sdfdsfsdf.scr`). Section 9 has the formats.
+* **EZFF charts.** `ez2/chart.c` reads the `.ez` note data — the one format in
+  the *must be exact* column. 12,359 of 12,361 charts, 27.5 million notes; the
+  two holdouts are one corrupt song. Section 10 has the details.
 
 Reading `KGraphics` against the seam changed it materially - `platform.h` is at
 revision 2 and `../docs/PORTING.md` section 7 records what was wrong and why.
@@ -58,6 +61,7 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     ez2/abm.[ch]          .abm texture decoding, colour key, PNG output
     ez2/str.[ch]          .str layer-animation clips (three variants)
     ez2/scr.[ch]          .scr background scene timelines
+    ez2/chart.[ch]        .ez EZFF charts - notes, holds, BPM changes
     tools/ez2crypt.c      decrypt/encrypt CLI
     tools/ez2asset.c      asset inspector: info / png / sweep
     tools/ez2gfxdemo.c    drives the platform seam; also the headless smoke test
