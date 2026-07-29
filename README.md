@@ -38,6 +38,9 @@ feeding the port and both rot.
    un-*matched* — stalled on register allocation, which a port does not care
    about. For this project they are finished code. Several are on the critical
    path.
-2. **You have an oracle.** The original binary runs under Wine. Chart parsing,
-   judgement timing and scoring can be diffed against it directly instead of
-   being eyeballed. Build that harness early.
+2. **There is NO oracle yet - do not plan around one.** `../original/` holds
+   only the packer-dumped `EZ2AC_Unpacked.exe`, which has a bogus entry point
+   and does not run; the DLLs and game assets are not in the tree. A
+   differential harness would need a runnable original and its data, which is a
+   question for the project owner. Until then, lean on golden-file tests over
+   the file formats - they need no original binary and catch most drift.
