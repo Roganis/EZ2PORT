@@ -18,6 +18,8 @@
 #include "../ez2/abm.h"
 #include "../ez2/crypt.h"
 #include "../ez2/keytable.h"
+#include "../ez2/scr.h"
+#include "../ez2/str.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -80,6 +82,53 @@ static int cmd_info(const char *path)
         printf("%-60s  cannot read\n", path);
         return 1;
     }
+
+    if (ext_is(path, "str")) {
+        ez2_str s;
+        rc = ez2_str_parse(d, n, &s);
+        if (rc == EZ2_STR_OK) {
+            int i, keys = 0, texs = 0;
+            for (i = 0; i < s.layer_count; i++) {
+                keys += s.layers[i].key_count;
+                texs += s.layers[i].texture_count;
+            }
+            printf("%-60s  str %-6s %d layers, %d textures, %d keys, "
+                   "%d frames @%dfps\n", path, ez2_str_variant_name(s.variant),
+                   s.layer_count, texs, keys, s.frame_count, s.fps);
+            for (i = 0; i < s.layer_count && i < 4; i++)
+                if (s.layers[i].texture_count)
+                    printf("      layer %d: %s%s\n", i, s.layers[i].textures[0],
+                           s.layers[i].texture_count > 1 ? " ..." : "");
+            ez2_str_free(&s);
+        } else {
+            printf("%-60s  bad .str: %s\n", path, ez2_str_strerror(rc));
+        }
+        free(d);
+        return rc == EZ2_STR_OK ? 0 : 1;
+    }
+
+    if (ext_is(path, "scr")) {
+        ez2_scr s;
+        rc = ez2_scr_parse(d, n, &s);
+        if (rc == EZ2_SCR_OK) {
+            int i, cool = 0;
+            for (i = 0; i < s.count; i++)
+                cool += ez2_scr_is_cool(&s.events[i]);
+            printf("%-60s  scr %s %d events (%d cool), last tick %u = %.1fs\n",
+                   path, s.has_magic ? "SCR0  " : "legacy", s.count, cool,
+                   s.events[s.count - 1].tick,
+                   s.events[s.count - 1].tick / 60.0);
+            for (i = 0; i < s.count && i < 4; i++)
+                printf("      %8u  type %u  %s\n", s.events[i].tick,
+                       s.events[i].type, s.events[i].name);
+            ez2_scr_free(&s);
+        } else {
+            printf("%-60s  bad .scr: %s\n", path, ez2_scr_strerror(rc));
+        }
+        free(d);
+        return rc == EZ2_SCR_OK ? 0 : 1;
+    }
+
     rc = ez2_abm_probe(d, n, &w, &h, &bpp, &ver);
     if (rc == EZ2_ABM_OK)
         printf("%-60s  abm %4dx%-4d %2dbpp  %s\n", path, w, h, bpp,
@@ -124,8 +173,104 @@ static int cmd_png(const char *in, const char *out)
 
 /* ---- sweep -------------------------------------------------------------- */
 
+/* Does `name` exist in `dir`, ignoring case and the .bmp/.abm swap?
+ *
+ * The swap is not a convenience: KGraphics::loadTexture @0x408d00 redirects a
+ * requested ".bmp" to the ".abm" of the same name, and .str files name their
+ * textures ".bmp" throughout while the disk holds only ".abm". A checker that
+ * did not follow the redirect would report every texture reference missing.
+ *
+ * One directory's listing is cached, which is enough: the sweep walks depth
+ * first, and a .str's textures live beside it. */
+static char  g_cache_dir[2048];
+static char  *g_cache_names;      /* NUL-separated, double-NUL terminated */
+static size_t g_cache_len;
+
+static void cache_dir(const char *dir)
+{
+    DIR *d;
+    struct dirent *e;
+    size_t cap = 4096;
+
+    if (strcmp(dir, g_cache_dir) == 0)
+        return;
+    free(g_cache_names);
+    g_cache_names = (char *)malloc(cap);
+    g_cache_len = 0;
+    snprintf(g_cache_dir, sizeof g_cache_dir, "%s", dir);
+    if (g_cache_names == 0)
+        return;
+
+    d = opendir(dir);
+    if (d) {
+        while ((e = readdir(d)) != 0) {
+            size_t l = strlen(e->d_name) + 1;
+            if (g_cache_len + l + 1 > cap) {
+                char *bigger = (char *)realloc(g_cache_names, cap * 2 + l);
+                if (!bigger) break;
+                g_cache_names = bigger;
+                cap = cap * 2 + l;
+            }
+            memcpy(g_cache_names + g_cache_len, e->d_name, l);
+            g_cache_len += l;
+        }
+        closedir(d);
+    }
+    g_cache_names[g_cache_len] = 0;
+}
+
+static int names_equal_ci(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++) {
+        int x = *a, y = *b;
+        if (x >= 'A' && x <= 'Z') x += 32;
+        if (y >= 'A' && y <= 'Z') y += 32;
+        if (x != y) return 0;
+    }
+    return *a == *b;
+}
+
+static int exists_in(const char *dir, const char *name)
+{
+    char alt[512];
+    const char *p;
+    size_t off;
+
+    if (name[0] == 0)
+        return 0;
+    cache_dir(dir);
+
+    for (off = 0; off < g_cache_len; off += strlen(g_cache_names + off) + 1)
+        if (names_equal_ci(g_cache_names + off, name))
+            return 1;
+
+    /* .bmp -> .abm, the engine's own redirect. */
+    if (ext_is(name, "bmp")) {
+        snprintf(alt, sizeof alt, "%s", name);
+        p = ext_of(alt);
+        if (p) {
+            alt[p - alt] = 'a'; alt[p - alt + 1] = 'b'; alt[p - alt + 2] = 'm';
+            for (off = 0; off < g_cache_len; off += strlen(g_cache_names + off) + 1)
+                if (names_equal_ci(g_cache_names + off, alt))
+                    return 1;
+        }
+    }
+
+    /* The 12 legacy .scr name a clip by its bare stem ("BLACKBG"), so the
+     * extension has to be supplied here. */
+    if (ext_of(name)[0] == 0) {
+        snprintf(alt, sizeof alt, "%s.str", name);
+        for (off = 0; off < g_cache_len; off += strlen(g_cache_names + off) + 1)
+            if (names_equal_ci(g_cache_names + off, alt))
+                return 1;
+    }
+    return 0;
+}
+
 typedef struct {
     long files, abm_ok, abm_fail, encrypted_ok, encrypted_fail, other;
+    long str_ok, str_fail, scr_ok, scr_fail;
+    long tex_refs, tex_missing, clip_refs, clip_missing;
     long by_bpp[33];
     long by_version[8];
     long widest, tallest, biggest_bytes;
@@ -164,6 +309,59 @@ static void sweep_file(const char *path, Sweep *s, const ez2_keytable *ini_key,
                 snprintf(s->worst, sizeof s->worst, "%s: %s", path,
                          ez2_abm_strerror(rc));
             }
+        }
+    } else if (ext_is(path, "str")) {
+        ez2_str st;
+        if (ez2_str_parse(d, n, &st) == EZ2_STR_OK) {
+            char dir[2048];
+            const char *slash = strrchr(path, '/');
+            int i, j;
+            s->str_ok++;
+            snprintf(dir, sizeof dir, "%.*s",
+                     slash ? (int)(slash - path) : 1, slash ? path : ".");
+            for (i = 0; i < st.layer_count; i++)
+                for (j = 0; j < st.layers[i].texture_count; j++) {
+                    if (st.layers[i].textures[j][0] == 0)
+                        continue;
+                    s->tex_refs++;
+                    if (!exists_in(dir, st.layers[i].textures[j])) {
+                        s->tex_missing++;
+                        if (s->worst[0] == 0)
+                            snprintf(s->worst, sizeof s->worst,
+                                     "%s references missing texture '%s'",
+                                     path, st.layers[i].textures[j]);
+                    }
+                }
+            ez2_str_free(&st);
+        } else {
+            s->str_fail++;
+            if (s->worst[0] == 0)
+                snprintf(s->worst, sizeof s->worst, "%s: bad .str", path);
+        }
+    } else if (ext_is(path, "scr")) {
+        ez2_scr sc;
+        if (ez2_scr_parse(d, n, &sc) == EZ2_SCR_OK) {
+            char dir[2048];
+            const char *slash = strrchr(path, '/');
+            int i;
+            s->scr_ok++;
+            snprintf(dir, sizeof dir, "%.*s",
+                     slash ? (int)(slash - path) : 1, slash ? path : ".");
+            for (i = 0; i < sc.count; i++) {
+                s->clip_refs++;
+                if (!exists_in(dir, sc.events[i].name)) {
+                    s->clip_missing++;
+                    if (s->worst[0] == 0)
+                        snprintf(s->worst, sizeof s->worst,
+                                 "%s references missing clip '%s'",
+                                 path, sc.events[i].name);
+                }
+            }
+            ez2_scr_free(&sc);
+        } else {
+            s->scr_fail++;
+            if (s->worst[0] == 0)
+                snprintf(s->worst, sizeof s->worst, "%s: bad .scr", path);
         }
     } else if (ext_is(path, "ez") || ext_is(path, "ezi") || ext_is(path, "ini")) {
         /* Decrypt and sanity-check: .ez must start with the EZFF magic, the
@@ -257,6 +455,16 @@ static int cmd_sweep(const char *dir, const char *exe)
     printf("  .abm decoded      %ld\n", s.abm_ok);
     printf("  .abm failed       %ld\n", s.abm_fail);
     printf("  colour-keyed      %ld  (of the decoded ones)\n", s.keyed);
+    printf("  .str parsed       %ld  (%ld failed)\n", s.str_ok, s.str_fail);
+    printf("  .scr parsed       %ld  (%ld failed)\n", s.scr_ok, s.scr_fail);
+    /* Dangling references are the GAME's defect, not the decoder's: 457 unique
+     * texture names in bg/ exist nowhere on disk. Reported, but they do not
+     * fail the sweep - and the port's loader has to tolerate them, because the
+     * original evidently did. */
+    printf("  texture refs      %ld resolved, %ld dangling (in the game's data)\n",
+           s.tex_refs - s.tex_missing, s.tex_missing);
+    printf("  clip refs         %ld resolved, %ld dangling\n",
+           s.clip_refs - s.clip_missing, s.clip_missing);
     if (have_keys) {
         printf("  .ez/.ezi/.ini ok  %ld\n", s.encrypted_ok);
         printf("  .. failed         %ld\n", s.encrypted_fail);
@@ -275,7 +483,7 @@ static int cmd_sweep(const char *dir, const char *exe)
     if (s.worst[0])
         printf("  first failure: %s\n", s.worst);
 
-    return (s.abm_fail || s.encrypted_fail) ? 1 : 0;
+    return (s.abm_fail || s.encrypted_fail || s.str_fail || s.scr_fail) ? 1 : 0;
 }
 
 /* ---- main --------------------------------------------------------------- */

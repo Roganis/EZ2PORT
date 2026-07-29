@@ -27,6 +27,10 @@ Two things work end to end.
   textures**, and 37,238 of 37,239 encrypted files — the one holdout is a
   corrupt asset in the shipped game. `../docs/PORTING.md` section 8 records
   what the tail of that sweep taught the decoder.
+* **`.str` clips and `.scr` timelines.** `ez2/str.c` handles all three `.str`
+  variants the game ships (10,593 of 10,593 files); `ez2/scr.c` reads the
+  background scene timelines (311 of 314 — the 3 holdouts are developer
+  leftovers named `sdfdsfsdf.scr`). Section 9 has the formats.
 
 Reading `KGraphics` against the seam changed it materially - `platform.h` is at
 revision 2 and `../docs/PORTING.md` section 7 records what was wrong and why.
@@ -52,6 +56,8 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     ez2/crypt.[ch]        the file cipher (from ../wip/crypt.cpp)
     ez2/keytable.[ch]     key tables, loaded at runtime from the game exe
     ez2/abm.[ch]          .abm texture decoding, colour key, PNG output
+    ez2/str.[ch]          .str layer-animation clips (three variants)
+    ez2/scr.[ch]          .scr background scene timelines
     tools/ez2crypt.c      decrypt/encrypt CLI
     tools/ez2asset.c      asset inspector: info / png / sweep
     tools/ez2gfxdemo.c    drives the platform seam; also the headless smoke test

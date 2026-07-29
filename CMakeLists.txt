@@ -27,6 +27,8 @@ add_library(ez2core STATIC
   ez2/crypt.c
   ez2/keytable.c
   ez2/abm.c
+  ez2/str.c
+  ez2/scr.c
 )
 target_include_directories(ez2core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -65,6 +67,10 @@ add_test(NAME crypt_golden
 add_executable(test_abm tests/test_abm.c)
 target_link_libraries(test_abm PRIVATE ez2core)
 add_test(NAME abm_decode COMMAND test_abm)
+
+add_executable(test_strscr tests/test_strscr.c)
+target_link_libraries(test_strscr PRIVATE ez2core)
+add_test(NAME str_scr_parse COMMAND test_strscr)
 
 add_executable(test_oracle tests/test_oracle.c)
 target_link_libraries(test_oracle PRIVATE ez2core)
