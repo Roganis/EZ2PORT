@@ -44,6 +44,18 @@ naming the address. When the decomp later reconstructs it, the port drops its
 version. Do not put a functional implementation in `src/` — that file is for
 matched code only.
 
+## Licence — the port is GPL-3.0, the decomp is not (yet)
+
+`port/` is **GPL-3.0-or-later** (`port/LICENSE`), decided by the project owner
+so that 2EZConfig V2's code can be reused. Read `port/ATTRIBUTION.md` before
+copying a single line of it — the obligations are real: keep notices, mark
+modified files, log every derived file in the table there.
+
+**GPL code goes in `port/` ONLY.** Never paste it into `../src` or `../include`.
+Those are the byte-matching decomp, they have no licence yet, and contaminating
+them would force a licensing decision the owner has not made. The one-way flow
+in the table above is also a licence boundary.
+
 ## Git
 
 * One commit touches **one side**. Never mix `src/` and `port/` in a commit.
