@@ -38,9 +38,13 @@ feeding the port and both rot.
    un-*matched* — stalled on register allocation, which a port does not care
    about. For this project they are finished code. Several are on the critical
    path.
-2. **There is NO oracle yet - do not plan around one.** `../original/` holds
-   only the packer-dumped `EZ2AC_Unpacked.exe`, which has a bogus entry point
-   and does not run; the DLLs and game assets are not in the tree. A
-   differential harness would need a runnable original and its data, which is a
-   question for the project owner. Until then, lean on golden-file tests over
-   the file formats - they need no original binary and catch most drift.
+2. **You have an oracle, and it is not in this repo.** The full runnable game,
+   its data, and an open-source launcher WITH SOURCE are at
+   `/path/to/Final EX/`. See docs/PORTING.md section 5 for how it
+   boots (GE-Proton + pwasio + DXVK) and what is there. Never commit anything
+   from it.
+
+   Cheapest first validation: `EZ2AC.ini` there is encrypted with the game's own
+   cipher, and the decomp already has that cipher in `../wip/crypt.cpp`. Decrypt
+   the real file and check you get readable INI - no window, no audio, no
+   graphics needed.
