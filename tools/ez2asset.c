@@ -396,6 +396,7 @@ typedef struct {
     long files, abm_ok, abm_fail, encrypted_ok, encrypted_fail, other;
     long str_ok, str_fail, scr_ok, scr_fail;
     long chart_ok, chart_fail, chart_notes, chart_holds;
+    long note_subtype_nonzero;
     long ssf_ok, ssf_fail; double ssf_seconds;
     long ssf_rate_44k, ssf_stereo, ssf_16bit;
     long ezi_ok, ezi_fail, ezi_samples, ezi_missing;
@@ -550,9 +551,13 @@ static void sweep_file(const char *path, Sweep *s, const ez2_keytable *ini_key,
                     int j;
                     used  += c.tracks[t].note_count > 0;
                     notes += c.tracks[t].note_count;
-                    for (j = 0; j < c.tracks[t].note_count; j++)
+                    for (j = 0; j < c.tracks[t].note_count; j++) {
                         if (ez2_note_hold_ticks(&c.tracks[t].notes[j]))
                             s->chart_holds++;
+                        if (c.tracks[t].notes[j].type == EZ2_NOTE_NOTE &&
+                            c.tracks[t].notes[j].unknown != 0)
+                            s->note_subtype_nonzero++;
+                    }
                 }
                 s->chart_notes += notes;
                 if (used  > s->max_tracks_used) s->max_tracks_used = used;
@@ -689,6 +694,8 @@ static int cmd_sweep(const char *dir, const char *exe)
         printf("\n  notes            %ld total, %ld holds; busiest chart %ld notes,"
                " most tracks used %ld\n", s.chart_notes, s.chart_holds,
                s.max_notes, s.max_tracks_used);
+        printf("  notes with a non-zero sub-type (the long-note tick divisor):"
+               " %ld\n", s.note_subtype_nonzero);
     }
     printf("  .ssf samples      %ld  (%ld failed), %.1f hours of audio\n",
            s.ssf_ok, s.ssf_fail, s.ssf_seconds / 3600.0);

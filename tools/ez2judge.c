@@ -1,0 +1,195 @@
+/* ez2judge - play a chart with synthetic input and report the result.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ *
+ *   ez2judge --exe UNPACKED.exe CHART.ez [--offset MS] [--jitter MS] [--seed N]
+ *
+ * No window, no audio, no input device: every note is "pressed" at its own
+ * time plus an offset and a deterministic jitter, and the judge, combo, gauge
+ * and grade fall out. That makes the scoring path testable on all 12,361
+ * charts without a person playing them.
+ *
+ * WHAT IT IS FOR. Judgement and scoring are the "must be exact" column: a
+ * replay of the same chart with the same inputs must produce the same numbers
+ * as the original. This tool is the harness that claim will be checked with.
+ * On its own it proves internal consistency (a perfect play scores exactly the
+ * theoretical maximum and grades S4); against a recorded play on the real
+ * cabinet it would prove equivalence.
+ *
+ * NOTHING IT READS MAY BE COMMITTED - it is the user's game data.
+ */
+#include "../ez2/chart.h"
+#include "../ez2/crypt.h"
+#include "../ez2/keytable.h"
+#include "../ez2/score.h"
+#include "../ez2/songini.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static unsigned char *slurp(const char *path, size_t *n)
+{
+    FILE *f = fopen(path, "rb");
+    unsigned char *b;
+    long sz;
+
+    if (!f)
+        return 0;
+    if (fseek(f, 0, SEEK_END) != 0 || (sz = ftell(f)) < 0 ||
+        fseek(f, 0, SEEK_SET) != 0) { fclose(f); return 0; }
+    b = (unsigned char *)malloc((size_t)sz + 1);
+    if (!b) { fclose(f); return 0; }
+    if (fread(b, 1, (size_t)sz, f) != (size_t)sz) { free(b); fclose(f); return 0; }
+    b[sz] = 0;
+    fclose(f);
+    *n = (size_t)sz;
+    return b;
+}
+
+static unsigned char *slurp_decrypted(const char *path, const char *exe,
+                                      ez2_keykind kind, size_t *n)
+{
+    ez2_keytable key;
+    unsigned char *raw = slurp(path, n), *plain;
+
+    if (!raw)
+        return 0;
+    if (ez2_keytable_from_exe(exe, kind, &key) != EZ2_KT_OK) { free(raw); return 0; }
+    plain = (unsigned char *)malloc(*n + 1);
+    if (!plain) { free(raw); return 0; }
+    ez2_decrypt(raw, *n, plain, &key);
+    plain[*n] = 0;
+    free(raw);
+    return plain;
+}
+
+/* A small deterministic PRNG so a run is reproducible from its seed - the
+ * point is repeatable vectors, not statistical quality. */
+static unsigned int rng_state = 1;
+static double jitter_next(double amplitude_ms)
+{
+    rng_state = rng_state * 1664525u + 1013904223u;
+    return ((double)(rng_state >> 8) / 16777216.0 * 2.0 - 1.0) * amplitude_ms;
+}
+
+int main(int argc, char **argv)
+{
+    const char *exe = 0, *chart_path = 0, *ini_path_arg = 0;
+    double offset_ms = 0.0, jitter_ms = 0.0;
+    char ini_path[2048];
+    unsigned char *chart_bytes = 0, *ini_text = 0;
+    size_t chart_n = 0, ini_n = 0;
+    ez2_chart chart;
+    ez2_song_ini ini;
+    ez2_score sc;
+    long total_notes = 0, holds = 0, hold_ticks = 0;
+    int i, t, j, rc = 1;
+
+    for (i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--exe") == 0 && i + 1 < argc)         exe = argv[++i];
+        else if (strcmp(argv[i], "--offset") == 0 && i + 1 < argc) offset_ms = atof(argv[++i]);
+        else if (strcmp(argv[i], "--jitter") == 0 && i + 1 < argc) jitter_ms = atof(argv[++i]);
+        else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc)   rng_state = (unsigned)atoi(argv[++i]);
+        else if (strcmp(argv[i], "--ini") == 0 && i + 1 < argc)    ini_path_arg = argv[++i];
+        else if (!chart_path) chart_path = argv[i];
+    }
+    if (!exe || !chart_path) {
+        fputs("usage: ez2judge --exe UNPACKED.exe CHART.ez "
+              "[--offset MS] [--jitter MS] [--seed N]\n", stderr);
+        return 2;
+    }
+
+    chart_bytes = slurp_decrypted(chart_path, exe, EZ2_KEY_EZ, &chart_n);
+    if (!chart_bytes || ez2_chart_parse(chart_bytes, chart_n, &chart) != EZ2_CHART_OK) {
+        fprintf(stderr, "ez2judge: cannot read %s as a chart\n", chart_path);
+        free(chart_bytes);
+        return 1;
+    }
+
+    /* The judgement windows live in the sibling .ini, not in the code. */
+    if (ini_path_arg) {
+        snprintf(ini_path, sizeof ini_path, "%s", ini_path_arg);
+    } else {
+        size_t l;
+        snprintf(ini_path, sizeof ini_path, "%s", chart_path);
+        l = strlen(ini_path);
+        if (l > 3)
+            snprintf(ini_path + l - 2, sizeof ini_path - (l - 2), "ini");
+    }
+    ini_text = slurp_decrypted(ini_path, exe, EZ2_KEY_INI, &ini_n);
+    if (ini_text) {
+        ez2_song_ini_parse((const char *)ini_text, ini_n, &ini);
+    } else {
+        ez2_song_ini_defaults(&ini);
+        fprintf(stderr, "ez2judge: no %s - using the code defaults\n", ini_path);
+    }
+
+    ez2_score_init(&sc, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+
+    /* Every playable note is pressed at its own time plus the offset and
+     * jitter. Notes are walked track by track; within a track they are already
+     * in tick order, and since each press is judged against its own note the
+     * order between tracks does not change the tally. */
+    for (t = 0; t < chart.track_count; t++)
+        for (j = 0; j < chart.tracks[t].note_count; j++) {
+            const ez2_note *e = &chart.tracks[t].notes[j];
+            double dt;
+            ez2_judgement verdict;
+            unsigned int hold;
+
+            if (e->type != EZ2_NOTE_NOTE)
+                continue;
+            total_notes++;
+
+            dt = offset_ms + (jitter_ms > 0.0 ? jitter_next(jitter_ms) : 0.0);
+            verdict = ez2_judge(dt, &ini);
+            /* A press outside every window consumes no note - so the note is
+             * then left unhit, which is a MISS. */
+            if (verdict == EZ2_J_NONE)
+                verdict = EZ2_JUDGE_UNHIT;
+            ez2_score_apply(&sc, verdict, &ini);
+
+            /* A hold produces one judgement at the head and then combo-only
+             * ticks while it is held. */
+            hold = ez2_note_hold_ticks(e);
+            if (hold && verdict != EZ2_J_MISS) {
+                long ticks = ez2_long_note_ticks(hold, chart.ticks_per_measure,
+                                                 e->unknown);
+                holds++;
+                hold_ticks += ticks;
+                ez2_score_add_hold_ticks(&sc, ticks);
+            }
+        }
+
+    printf("%s\n", chart_path);
+    printf("  chart   \"%s\" v%d, %.2f bpm, level %d\n", chart.name,
+           chart.version, chart.bpm, ini.level);
+    printf("  windows KOOL %d  COOL %d  GOOD %d  MISS %d  (ms, from the .ini)\n",
+           ini.kool_ms, ini.cool_ms, ini.good_ms, ini.miss_ms);
+    printf("  gauge   KOOL %+.2f  COOL %+.2f  GOOD %+.2f  MISS %+.2f  FAIL %+.2f\n",
+           ini.gauge_kool, ini.gauge_cool, ini.gauge_good, ini.gauge_miss,
+           ini.gauge_fail);
+    printf("  input   offset %+.1f ms, jitter %.1f ms\n", offset_ms, jitter_ms);
+    printf("  ---\n");
+    printf("  notes   %ld  (%ld holds, %ld tick-combos)\n",
+           total_notes, holds, hold_ticks);
+    printf("  judge   KOOL %ld  COOL %ld  GOOD %ld  FAIL %ld  MISS %ld\n",
+           sc.counts[EZ2_J_KOOL], sc.counts[EZ2_J_COOL], sc.counts[EZ2_J_GOOD],
+           sc.counts[EZ2_J_FAIL], sc.counts[EZ2_J_MISS]);
+    printf("  combo   max %ld\n", sc.max_combo);
+    printf("  gauge   %.2f / %.0f%s\n", sc.gauge, sc.gauge_max,
+           sc.failed ? "   (FAILED - the gauge reached zero)" : "");
+    printf("  score   %ld of %ld max\n", sc.score, ez2_score_max(total_notes));
+    printf("  rate    %.2f%%\n", ez2_score_rate(&sc, total_notes));
+    printf("  rank    %s   (hit-percentage ladder: %d)\n",
+           ez2_rank_name(ez2_score_rank(ez2_score_rate(&sc, total_notes))),
+           ez2_score_rank_hits(&sc, total_notes));
+
+    rc = 0;
+    ez2_chart_free(&chart);
+    free(chart_bytes);
+    free(ini_text);
+    return rc;
+}

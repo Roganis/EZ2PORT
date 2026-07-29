@@ -42,6 +42,11 @@ Two things work end to end.
   hours) and `ez2/ezi.c` the keysound index (12,359 of 12,359). `ez2render`
   puts the whole chain together and mixes a chart to a WAV with no window and
   no audio device — the first artefact you can check by ear. Section 11.
+* **Judgement, scoring and the gauge.** `ez2/score.c` + `ez2/songini.c` — the
+  "must be exact" column. The windows are per-chart data (327 distinct sets
+  across the library), and the score formula is transcribed from the matched
+  `rank()` @0x472b40 rather than paraphrased. `ez2judge` plays a chart with
+  synthetic input and reports the result. Section 13.
 
 Reading `KGraphics` against the seam changed it materially - `platform.h` is at
 revision 2 and `../docs/PORTING.md` section 7 records what was wrong and why.
@@ -72,9 +77,12 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     ez2/chart.[ch]        .ez EZFF charts - notes, holds, BPM changes
     ez2/ssf.[ch]          .ssf keysound samples, and WAV output
     ez2/ezi.[ch]          .ezi keysound index (note -> sample)
+    ez2/songini.[ch]      per-chart .ini: judgement windows and gauge rates
+    ez2/score.[ch]        judgement, combo, score, gauge, the grade ladders
     tools/ez2crypt.c      decrypt/encrypt CLI
     tools/ez2asset.c      asset inspector: info / png / sweep
     tools/ez2render.c     mix a chart's keysounds to a WAV, headless
+    tools/ez2judge.c      play a chart with synthetic input, report the result
     tools/ez2gfxdemo.c    drives the platform seam; also the headless smoke test
     tests/                golden-file (self-contained) and oracle (skippable)
     platform/platform.h   the seam - everything the game needs from the machine

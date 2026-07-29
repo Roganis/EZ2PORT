@@ -1,0 +1,229 @@
+/* EZ2AC judgement, scoring, combo and the groove gauge.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ */
+#include "score.h"
+
+#include <math.h>
+#include <string.h>
+
+const char *ez2_judgement_name(ez2_judgement j)
+{
+    switch (j) {
+    case EZ2_J_KOOL: return "KOOL";
+    case EZ2_J_COOL: return "COOL";
+    case EZ2_J_GOOD: return "GOOD";
+    case EZ2_J_FAIL: return "FAIL";
+    case EZ2_J_MISS: return "MISS";
+    default:         return "-";
+    }
+}
+
+ez2_judgement ez2_judge(double dt_ms, const ez2_song_ini *ini)
+{
+    double adt = dt_ms < 0.0 ? -dt_ms : dt_ms;
+
+    /* Nested windows, tightest first. The boundary is inclusive; the original
+     * compares a millisecond delta against an integer window and nothing seen
+     * so far distinguishes <= from <, so this is a choice, not a finding. At
+     * these window sizes it can only matter for a press landing on the exact
+     * millisecond. */
+    if (adt <= (double)ini->kool_ms) return EZ2_J_KOOL;
+    if (adt <= (double)ini->cool_ms) return EZ2_J_COOL;
+    if (adt <= (double)ini->good_ms) return EZ2_J_GOOD;
+    if (adt <= (double)ini->miss_ms) return EZ2_J_MISS;
+    return EZ2_J_NONE;
+}
+
+void ez2_score_init(ez2_score *s, float gauge_start, float gauge_max)
+{
+    memset(s, 0, sizeof *s);
+    s->gauge_max = gauge_max > 0.0f ? gauge_max : EZ2_GAUGE_MAX;
+    s->gauge     = gauge_start;
+    if (s->gauge > s->gauge_max)
+        s->gauge = s->gauge_max;
+}
+
+/* THE PER-NOTE SCORE, TRANSCRIBED RATHER THAN PARAPHRASED.
+ *
+ * src/scorerank.cpp - matched at 0x472b40 - accumulates the theoretical
+ * maximum one note at a time as
+ *
+ *     (the original statement is not quoted here)
+ *
+ * The expression below is that one, unchanged, because the details are not
+ * cosmetic:
+ *
+ *   - the cast is a C TRUNCATION toward zero, not a round. The prior RE
+ *     describes the formula as round(50*log10(combo) + 250); the two diverge
+ *     from the third note onward - log10(3)*50 = 23.856, so truncation gives
+ *     273 and rounding gives 274 - and they keep diverging. A full-combo play
+ *     scored with round() would exceed the maximum rank() divides by.
+ *   - 0.2f is a FLOAT literal promoted to double (0.20000000298...), not 0.2.
+ *     Writing 0.2 would drift in the last places, which is enough to move a
+ *     note that lands exactly on an integer.
+ *
+ * The score accrued during play uses the same value with `combo` in place of
+ * `i + 1`, so a full-combo play sums to exactly ez2_score_max - which is the
+ * invariant the tests check. */
+long ez2_score_note_value(long combo)
+{
+    if (combo < 1)
+        return 0;
+    return 250 - (long)(int)((log10((double)combo) * 0.2f) * -250.0f);
+}
+
+long ez2_score_max(long notes)
+{
+    long total = 0;
+    long i;
+
+    for (i = 0; i < notes; i++)
+        total += ez2_score_note_value(i + 1);
+    return total;
+}
+
+void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini)
+{
+    float delta = 0.0f;
+
+    if (j <= EZ2_J_NONE || j > EZ2_J_MISS)
+        return;
+
+    s->counts[j]++;
+    s->notes++;
+
+    switch (j) {
+    case EZ2_J_KOOL: delta = ini->gauge_kool; break;
+    case EZ2_J_COOL: delta = ini->gauge_cool; break;
+    case EZ2_J_GOOD: delta = ini->gauge_good; break;
+    case EZ2_J_FAIL: delta = ini->gauge_fail; break;
+    case EZ2_J_MISS: delta = ini->gauge_miss; break;
+    default: break;
+    }
+
+    if (j == EZ2_J_KOOL || j == EZ2_J_COOL || j == EZ2_J_GOOD) {
+        s->combo++;
+        s->display_combo++;
+        if (s->display_combo > s->max_combo)
+            s->max_combo = s->display_combo;
+        s->score += ez2_score_note_value(s->combo);
+    } else if (j == EZ2_J_MISS) {
+        s->combo = 0;
+        s->display_combo = 0;
+    }
+    /* FAIL neither scores nor breaks the combo. It is unreachable with the
+     * shipped windows - the graded zone ends where the GOOD window does - so
+     * this is a defined behaviour for a tier that never fires, not an
+     * observation. */
+
+    /* The difficulty scale the original multiplies each delta by
+     * (difficulty_scale[GameLevel][judgment], @0x49e3c8) is ALL 1.0 in Final
+     * EX, so the multiply is present in the binary and neutral in effect. Not
+     * modelled; if another build ever ships a non-trivial table it belongs
+     * here. */
+    s->gauge += delta;
+    if (s->gauge > s->gauge_max)
+        s->gauge = s->gauge_max;
+    if (s->gauge <= 0.0f) {
+        s->gauge = 0.0f;
+        s->failed = 1;
+    }
+}
+
+void ez2_score_add_hold_ticks(ez2_score *s, long ticks)
+{
+    if (ticks <= 0)
+        return;
+    s->display_combo += ticks;
+    if (s->display_combo > s->max_combo)
+        s->max_combo = s->display_combo;
+}
+
+double ez2_score_rate(const ez2_score *s, long notes)
+{
+    long max = ez2_score_max(notes);
+    if (max <= 0)
+        return 0.0;
+    return (double)s->score / (double)max * 100.0;
+}
+
+/* The ladders are the matched rank()'s, in its own order. */
+int ez2_score_rank(double rate_pct)
+{
+    if (rate_pct >= 100.0) return 10;
+    if (rate_pct >=  98.0) return 9;
+    if (rate_pct >=  95.0) return 8;
+    if (rate_pct >=  93.0) return 7;
+    if (rate_pct >=  90.0) return 6;
+    if (rate_pct >=  85.0) return 5;
+    if (rate_pct >=  80.0) return 4;
+    if (rate_pct >=  70.0) return 3;
+    if (rate_pct >=  60.0) return 2;
+    if (rate_pct >=  50.0) return 1;
+    return 0;
+}
+
+int ez2_score_rank_hits(const ez2_score *s, long notes)
+{
+    double pct;
+
+    if (notes <= 0)
+        return 0;
+    /* rank() reads `r->f18 + r->f14`. commit @0x472d10 folds m_1d8 into f18
+     * and m_1d4 into f14, so those two are the top two tiers - which makes the
+     * counter block at +0x1c8..+0x1d8 run MISS, FAIL, GOOD, COOL, KOOL, i.e.
+     * worst-first. That ordering is DERIVED, from two things agreeing: this
+     * ladder has to improve as play improves, and the prior RE independently
+     * describes it as (kool+cool)/notes. */
+    pct = (double)(s->counts[EZ2_J_KOOL] + s->counts[EZ2_J_COOL]) /
+          (double)notes * 100.0;
+
+    if (pct >= 95.0) return 6;
+    if (pct >= 90.0) return 5;
+    if (pct >= 80.0) return 4;
+    if (pct >= 70.0) return 3;
+    if (pct >= 60.0) return 2;
+    if (pct >= 50.0) return 1;
+    return 0;
+}
+
+const char *ez2_rank_name(int rank)
+{
+    /* The sprite tables @0x4ae1f8 / @0x4ae240 index 0..10 in this order. */
+    static const char *const names[11] = {
+        "F", "E", "D", "C", "B", "A", "S", "S1", "S2", "S3", "S4"
+    };
+    if (rank < 0 || rank > 10)
+        return "?";
+    return names[rank];
+}
+
+/* ---- long notes --------------------------------------------------------- */
+
+int ez2_long_note_divisor(int note_subtype)
+{
+    /* @0x473660 selects by sub-type: /2, /6, >>3, >>4, /0x18 for 1..5, and a
+     * default of >>2 for everything else. */
+    switch (note_subtype) {
+    case 1:  return 2;
+    case 2:  return 6;
+    case 3:  return 8;
+    case 4:  return 16;
+    case 5:  return 24;
+    default: return 4;
+    }
+}
+
+long ez2_long_note_ticks(unsigned int hold_ticks, unsigned int ticks_per_measure,
+                         int note_subtype)
+{
+    unsigned int per_beat = (ticks_per_measure ? ticks_per_measure : 192) / 4;
+    int div = ez2_long_note_divisor(note_subtype);
+    unsigned int grid = per_beat / (unsigned int)div;
+
+    if (grid == 0)
+        return 0;
+    return (long)(hold_ticks / grid);
+}

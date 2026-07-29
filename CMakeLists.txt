@@ -32,8 +32,11 @@ add_library(ez2core STATIC
   ez2/chart.c
   ez2/ssf.c
   ez2/ezi.c
+  ez2/songini.c
+  ez2/score.c
 )
 target_include_directories(ez2core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ez2core PUBLIC m)
 
 # --- tools ------------------------------------------------------------------
 add_executable(ez2crypt tools/ez2crypt.c)
@@ -44,6 +47,9 @@ target_link_libraries(ez2asset PRIVATE ez2core)
 
 add_executable(ez2render tools/ez2render.c)
 target_link_libraries(ez2render PRIVATE ez2core m)
+
+add_executable(ez2judge tools/ez2judge.c)
+target_link_libraries(ez2judge PRIVATE ez2core m)
 
 enable_testing()
 
@@ -100,6 +106,10 @@ add_test(NAME chart_parse COMMAND test_chart)
 add_executable(test_audio tests/test_audio.c)
 target_link_libraries(test_audio PRIVATE ez2core)
 add_test(NAME audio_parse COMMAND test_audio)
+
+add_executable(test_score tests/test_score.c)
+target_link_libraries(test_score PRIVATE ez2core)
+add_test(NAME score_judge COMMAND test_score)
 
 add_executable(test_oracle tests/test_oracle.c)
 target_link_libraries(test_oracle PRIVATE ez2core)
