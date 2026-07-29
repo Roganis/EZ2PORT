@@ -1,0 +1,69 @@
+# The EZ2AC port - a native, portable build.
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# This builds ONLY the port. It does not use ../match.sh, the VC7.1 toolchain
+# or Wine - those belong to the decomp side. See OWNERSHIP.md.
+#
+#   cmake -S port -B port/build && cmake --build port/build && ctest --test-dir port/build
+
+cmake_minimum_required(VERSION 3.16)
+project(ez2port C CXX)
+
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 11)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  add_compile_options(-Wall -Wextra -Wno-unused-parameter)
+endif()
+
+# --- ez2core: portable engine pieces with no platform dependency ------------
+add_library(ez2core STATIC
+  ez2/crypt.c
+  ez2/keytable.c
+)
+target_include_directories(ez2core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
+# --- tools ------------------------------------------------------------------
+add_executable(ez2crypt tools/ez2crypt.c)
+target_link_libraries(ez2crypt PRIVATE ez2core)
+
+# --- platform layer ---------------------------------------------------------
+# SDL3 preferred, SDL2 accepted. Absent = the core and tools still build, which
+# is what keeps the crypt pipeline testable on a machine with no graphics.
+find_package(SDL3 QUIET)
+if(NOT SDL3_FOUND)
+  find_package(SDL2 QUIET)
+endif()
+
+if((SDL3_FOUND OR SDL2_FOUND) AND
+   EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/platform/sdl/CMakeLists.txt)
+  add_subdirectory(platform/sdl)
+else()
+  message(STATUS "ez2port: no SDL found - building core and tools only")
+endif()
+
+# --- tests ------------------------------------------------------------------
+enable_testing()
+
+add_executable(test_crypt tests/test_crypt.c)
+target_link_libraries(test_crypt PRIVATE ez2core)
+
+add_test(NAME crypt_golden
+         COMMAND test_crypt ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/synthetic.hex)
+
+add_executable(test_oracle tests/test_oracle.c)
+target_link_libraries(test_oracle PRIVATE ez2core)
+
+# The oracle test needs the game, which is not in this repository. It skips
+# itself when EZ2_INI is unset or the files are missing.
+add_test(NAME oracle_ini COMMAND test_oracle)
+set_tests_properties(oracle_ini PROPERTIES
+  SKIP_RETURN_CODE 77
+  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..
+)

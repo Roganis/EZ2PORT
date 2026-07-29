@@ -1,0 +1,13 @@
+# Build trees
+build/
+build-*/
+
+# Extracted key tables are 512 bytes of the original executable's .rdata.
+# They are the game's data, not ours - see ez2/keytable.h. Never commit one.
+*.keytable
+keytable-*.bin
+
+# Anything decrypted out of the game is still the game's data.
+*.ini.plain
+*.ez.plain
+*.ezi.plain
