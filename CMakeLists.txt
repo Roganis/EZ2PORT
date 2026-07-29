@@ -26,12 +26,16 @@ endif()
 add_library(ez2core STATIC
   ez2/crypt.c
   ez2/keytable.c
+  ez2/abm.c
 )
 target_include_directories(ez2core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 # --- tools ------------------------------------------------------------------
 add_executable(ez2crypt tools/ez2crypt.c)
 target_link_libraries(ez2crypt PRIVATE ez2core)
+
+add_executable(ez2asset tools/ez2asset.c)
+target_link_libraries(ez2asset PRIVATE ez2core)
 
 enable_testing()
 
@@ -57,6 +61,10 @@ target_link_libraries(test_crypt PRIVATE ez2core)
 
 add_test(NAME crypt_golden
          COMMAND test_crypt ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/synthetic.hex)
+
+add_executable(test_abm tests/test_abm.c)
+target_link_libraries(test_abm PRIVATE ez2core)
+add_test(NAME abm_decode COMMAND test_abm)
 
 add_executable(test_oracle tests/test_oracle.c)
 target_link_libraries(test_oracle PRIVATE ez2core)

@@ -20,6 +20,13 @@ Two things work end to end.
   frame loop, both fill primitives, textured quads, blending, texture loading
   and path resolution. Audio, input, the cabinet and the 3D camera are stubs
   marked TODO with the address each owes.
+* **`.abm` textures.** `ez2/abm.c` decodes the game's texture format (there is
+  not one `.bmp` in the asset tree) at every depth it ships — 1, 4, 8, 16, 24
+  and 32 bits — including the border colour-key that stands in for the alpha
+  channel it does not have. Verified across the whole game: **62,201 of 62,201
+  textures**, and 37,238 of 37,239 encrypted files — the one holdout is a
+  corrupt asset in the shipped game. `../docs/PORTING.md` section 8 records
+  what the tail of that sweep taught the decoder.
 
 Reading `KGraphics` against the seam changed it materially - `platform.h` is at
 revision 2 and `../docs/PORTING.md` section 7 records what was wrong and why.
@@ -44,7 +51,9 @@ The `oracle_ini` test skips itself unless you point it at the real game:
 
     ez2/crypt.[ch]        the file cipher (from ../wip/crypt.cpp)
     ez2/keytable.[ch]     key tables, loaded at runtime from the game exe
+    ez2/abm.[ch]          .abm texture decoding, colour key, PNG output
     tools/ez2crypt.c      decrypt/encrypt CLI
+    tools/ez2asset.c      asset inspector: info / png / sweep
     tools/ez2gfxdemo.c    drives the platform seam; also the headless smoke test
     tests/                golden-file (self-contained) and oracle (skippable)
     platform/platform.h   the seam - everything the game needs from the machine
@@ -89,3 +98,16 @@ feeding the port and both rot.
    cipher, and the decomp already has that cipher in `../wip/crypt.cpp`. Decrypt
    the real file and check you get readable INI - no window, no audio, no
    graphics needed.
+
+## Looking at assets
+
+`ez2asset` needs your own game data and your own unpacked executable. Nothing
+it reads or writes may be committed.
+
+    ez2asset info  "…/Final EX/system/modeselect/0_black.abm"
+    ez2asset png   "…/Final EX/system/BattleMode/count_mask.abm" /tmp/out.png
+    ez2asset sweep "…/Final EX/system" --exe original/EZ2AC_Unpacked.exe
+
+`sweep` is the real test. The game ships ~290,000 files and every one is a
+free test case; the format rules in `../docs/PORTING.md` section 8 were all
+found by sweeping, not by reasoning about three sample files.

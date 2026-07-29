@@ -41,6 +41,26 @@ Our target is **Final:EX** (`ez2ac_fn_ex`).
 | --- | --- | --- |
 | *(none yet)* | | |
 
+Nothing in `port/` currently contains or adapts a line of 2EZConfig V2. When
+that changes, the row goes here **and** the file gets its modification notice.
+
+## Knowledge sources — a different obligation
+
+Two files were written from format documentation rather than from code. That is
+not copying, and it does not put them in the table above, but the provenance is
+worth recording because the *facts* came from someone else's reverse
+engineering:
+
+| our file | knowledge source | what was taken |
+| --- | --- | --- |
+| `ez2/crypt.c` | `../wip/crypt.cpp` (this repo's own decomp) | the cipher's structure, decoded from `DecryptFile` @0x410a40 |
+| `ez2/abm.c` | `../../EZ2REWRITE/reverse-engineering/file-formats.md` and `src/bga/abm.lua`, which credit freem's `ezabm.c` | the `.abm` header layout and the per-era XOR tables |
+
+Both are C written against a written specification, not translations of the
+Lua. The XOR tables are reverse-engineered constants — facts about a file
+format — and are published in several places; they are reproduced here so the
+decoder can read data the user already owns.
+
 ## The decomp side is a separate question
 
 `../src` and `../include` are the byte-matching decompilation. They are **not**
