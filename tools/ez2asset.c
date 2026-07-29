@@ -19,6 +19,8 @@
 #include "../ez2/crypt.h"
 #include "../ez2/keytable.h"
 #include "../ez2/chart.h"
+#include "../ez2/ezi.h"
+#include "../ez2/ssf.h"
 #include "../ez2/scr.h"
 #include "../ez2/str.h"
 
@@ -129,6 +131,52 @@ static int cmd_info(const char *path)
         }
         free(d);
         return rc == EZ2_SCR_OK ? 0 : 1;
+    }
+
+    if (ext_is(path, "ssf") || ext_is(path, "ezw")) {
+        ez2_ssf s;
+        rc = ez2_ssf_parse(d, n, &s);
+        if (rc == EZ2_SSF_OK)
+            printf("%-60s  ssf %d ch %d Hz %d-bit, %zu frames = %.3fs\n",
+                   path, s.channels, s.sample_rate, s.bits,
+                   ez2_ssf_frames(&s), ez2_ssf_seconds(&s));
+        else
+            printf("%-60s  bad .ssf: %s\n", path, ez2_ssf_strerror(rc));
+        free(d);
+        return rc == EZ2_SSF_OK ? 0 : 1;
+    }
+
+    if (ext_is(path, "ezi") && g_exe) {
+        ez2_keytable k;
+        char *plain = (char *)malloc(n + 1);
+        ez2_ezi e;
+        if (plain && ez2_keytable_from_exe(g_exe, EZ2_KEY_EZI, &k) == EZ2_KT_OK) {
+            ez2_decrypt(d, n, (unsigned char *)plain, &k);
+            plain[n] = 0;
+            rc = ez2_ezi_parse(plain, n, &e);
+            if (rc == EZ2_EZI_OK) {
+                int i, two = 0, lo = 0x7fff, hi = -1;
+                for (i = 0; i < e.count; i++) {
+                    two += e.entries[i].has_name2;
+                    if (e.entries[i].note < lo) lo = e.entries[i].note;
+                    if (e.entries[i].note > hi) hi = e.entries[i].note;
+                }
+                printf("%-60s  ezi %d samples, notes %d..%d, %d two-name\n",
+                       path, e.count, lo, hi, two);
+                for (i = 0; i < e.count && i < 3; i++)
+                    printf("      note %-4d mode %d  %s\n", e.entries[i].note,
+                           e.entries[i].mode, e.entries[i].name);
+                ez2_ezi_free(&e);
+            } else {
+                printf("%-60s  bad .ezi: %s\n", path, ez2_ezi_strerror(rc));
+            }
+        } else {
+            rc = -1;
+            printf("%-60s  cannot get the .ezi key table\n", path);
+        }
+        free(plain);
+        free(d);
+        return rc == EZ2_EZI_OK ? 0 : 1;
     }
 
     if (ext_is(path, "ez") && g_exe) {
@@ -299,10 +347,59 @@ static int exists_in(const char *dir, const char *name)
     return 0;
 }
 
+/* Does a possibly-RELATIVE reference resolve?
+ *
+ * A .ezi may name a sample in another song's folder with a Windows relative
+ * path - "..\..\sound\stay\p_MR.wav" - and 4,703 references in the game do.
+ * Splitting on both separators and honouring ".." is therefore mandatory, not
+ * a nicety: without it those all read as missing. */
+static int exists_rel(const char *dir, const char *ref)
+{
+    char base[2048];
+    char comp[512];
+    const char *p = ref;
+    size_t len;
+
+    snprintf(base, sizeof base, "%s", dir);
+
+    for (;;) {
+        const char *sep = p;
+        while (*sep && *sep != '/' && *sep != '\\')
+            sep++;
+        if (*sep == 0)
+            break;                          /* what remains is the filename */
+
+        len = (size_t)(sep - p);
+        if (len >= sizeof comp)
+            return 0;
+        memcpy(comp, p, len);
+        comp[len] = 0;
+
+        if (strcmp(comp, "..") == 0) {
+            char *slash = strrchr(base, '/');
+            if (slash == 0)
+                return 0;
+            *slash = 0;
+        } else if (comp[0] && strcmp(comp, ".") != 0) {
+            size_t bl = strlen(base);
+            if (bl + 1 + len + 1 > sizeof base)
+                return 0;
+            base[bl] = '/';
+            memcpy(base + bl + 1, comp, len + 1);
+        }
+        p = sep + 1;
+    }
+    return exists_in(base, p);
+}
+
 typedef struct {
     long files, abm_ok, abm_fail, encrypted_ok, encrypted_fail, other;
     long str_ok, str_fail, scr_ok, scr_fail;
     long chart_ok, chart_fail, chart_notes, chart_holds;
+    long ssf_ok, ssf_fail; double ssf_seconds;
+    long ssf_rate_44k, ssf_stereo, ssf_16bit;
+    long ezi_ok, ezi_fail, ezi_samples, ezi_missing;
+    long key_refs, key_unmapped;
     long chart_version[16];
     long max_tracks_used, max_notes;
     long tex_refs, tex_missing, clip_refs, clip_missing;
@@ -344,6 +441,19 @@ static void sweep_file(const char *path, Sweep *s, const ez2_keytable *ini_key,
                 snprintf(s->worst, sizeof s->worst, "%s: %s", path,
                          ez2_abm_strerror(rc));
             }
+        }
+    } else if (ext_is(path, "ssf") || ext_is(path, "ezw")) {
+        ez2_ssf sf;
+        if (ez2_ssf_parse(d, n, &sf) == EZ2_SSF_OK) {
+            s->ssf_ok++;
+            s->ssf_seconds += ez2_ssf_seconds(&sf);
+            s->ssf_rate_44k += (sf.sample_rate == 44100);
+            s->ssf_stereo   += (sf.channels == 2);
+            s->ssf_16bit    += (sf.bits == 16);
+        } else {
+            s->ssf_fail++;
+            if (s->worst[0] == 0)
+                snprintf(s->worst, sizeof s->worst, "%s: bad .ssf", path);
         }
     } else if (ext_is(path, "str")) {
         ez2_str st;
@@ -455,6 +565,44 @@ static void sweep_file(const char *path, Sweep *s, const ez2_keytable *ini_key,
             }
         }
 
+        /* A decrypted .ezi is the keysound index. Parse it, and check every
+         * sample it names is actually on disk after the .wav -> .ssf swap.
+         * This is the link between a chart's key indices and real audio, so
+         * it is the one cross-check that decides whether a song can play. */
+        if (good && ext_is(path, "ezi")) {
+            ez2_ezi e;
+            char *text = (char *)malloc(n + 1);
+            if (text) {
+                memcpy(text, out, n);
+                text[n] = 0;
+                if (ez2_ezi_parse(text, n, &e) == EZ2_EZI_OK) {
+                    char dir[2048], resolved[EZ2_EZI_NAME];
+                    const char *slash = strrchr(path, '/');
+                    int i;
+                    s->ezi_ok++;
+                    s->ezi_samples += e.count;
+                    snprintf(dir, sizeof dir, "%.*s",
+                             slash ? (int)(slash - path) : 1, slash ? path : ".");
+                    for (i = 0; i < e.count; i++) {
+                        if (!ez2_ezi_resolve(e.entries[i].name, resolved,
+                                             sizeof resolved))
+                            continue;
+                        if (!exists_rel(dir, resolved)) {
+                            s->ezi_missing++;
+                            if (s->worst[0] == 0)
+                                snprintf(s->worst, sizeof s->worst,
+                                         "%s names missing sample '%s'",
+                                         path, e.entries[i].name);
+                        }
+                    }
+                    ez2_ezi_free(&e);
+                } else {
+                    s->ezi_fail++;
+                }
+            }
+            free(text);
+        }
+
         if (good) s->encrypted_ok++;
         else {
             s->encrypted_fail++;
@@ -542,6 +690,14 @@ static int cmd_sweep(const char *dir, const char *exe)
                " most tracks used %ld\n", s.chart_notes, s.chart_holds,
                s.max_notes, s.max_tracks_used);
     }
+    printf("  .ssf samples      %ld  (%ld failed), %.1f hours of audio\n",
+           s.ssf_ok, s.ssf_fail, s.ssf_seconds / 3600.0);
+    if (s.ssf_ok)
+        printf("  .. of which       %ld at 44.1kHz, %ld stereo, %ld 16-bit\n",
+               s.ssf_rate_44k, s.ssf_stereo, s.ssf_16bit);
+    printf("  .ezi indexes      %ld  (%ld failed), %ld samples named,"
+           " %ld MISSING on disk\n", s.ezi_ok, s.ezi_fail, s.ezi_samples,
+           s.ezi_missing);
     printf("  other files       %ld\n", s.other);
 
     printf("  bpp:");
@@ -556,7 +712,8 @@ static int cmd_sweep(const char *dir, const char *exe)
     if (s.worst[0])
         printf("  first failure: %s\n", s.worst);
 
-    return (s.abm_fail || s.encrypted_fail || s.str_fail || s.scr_fail || s.chart_fail) ? 1 : 0;
+    return (s.abm_fail || s.encrypted_fail || s.str_fail || s.scr_fail || s.chart_fail ||
+            s.ssf_fail || s.ezi_fail) ? 1 : 0;
 }
 
 /* ---- main --------------------------------------------------------------- */
