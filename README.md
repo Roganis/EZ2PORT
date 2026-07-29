@@ -16,10 +16,14 @@ Two things work end to end.
   actual `EZ2AC.ini` comes back as readable INI whose keys are exactly the ones
   the decomp's *matched* readers ask for, and re-encrypting reproduces the file
   byte for byte.
-* **The graphics seam.** `platform/sdl/` opens a window and implements the
-  frame loop, both fill primitives, textured quads, blending, texture loading
-  and path resolution. Audio, input, the cabinet and the 3D camera are stubs
-  marked TODO with the address each owes.
+* **The graphics seam, on OpenGL 3.3 core.** `platform/gl/` is the project's
+  chosen renderer. It emulates the two-stage fixed-function pipeline in one
+  shader driven by the sixteen combiner recipes transcribed from `m408130`, so
+  all sixteen work rather than the five `SDL_Renderer` can express — and it
+  loads the game's `.abm` textures directly. `platform/sdl/` stays buildable
+  (`-DEZ2_RENDERER=sdlrenderer`) as a fallback and a second opinion. Audio,
+  input, the cabinet and the 3D camera are stubs marked TODO with the address
+  each owes.
 * **`.abm` textures.** `ez2/abm.c` decodes the game's texture format (there is
   not one `.bmp` in the asset tree) at every depth it ships — 1, 4, 8, 16, 24
   and 32 bits — including the border colour-key that stands in for the alpha
@@ -74,7 +78,9 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     tools/ez2gfxdemo.c    drives the platform seam; also the headless smoke test
     tests/                golden-file (self-contained) and oracle (skippable)
     platform/platform.h   the seam - everything the game needs from the machine
-    platform/sdl/         the portable implementation (SDL3)
+    platform/gl/          the OpenGL 3.3 core backend (default)
+    platform/sdl/         the SDL_Renderer backend (fallback)
+    platform/common/      backend-independent pieces (asset path resolution)
     platform/win32/       DDraw7/DSound/DInput reference implementation (todo)
     shims/                COM-shaped adapters so reconstructed code compiles
                           unchanged against the seam (todo)

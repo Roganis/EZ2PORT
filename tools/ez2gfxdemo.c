@@ -11,7 +11,9 @@
  * "System\\PatchNote\\..." and "system\\modeselect\\..." three lines apart.
  *
  * --frames N runs headlessly for N frames and exits, so CI can prove the layer
- * initialises, draws and shuts down without a display (SDL_VIDEODRIVER=dummy).
+ * initialises, draws and shuts down without a display. Use
+ * SDL_VIDEODRIVER=offscreen for the GL backend (it needs a real context) and
+ * =dummy for the SDL_Renderer one.
  */
 #include "../platform/platform.h"
 
@@ -19,7 +21,7 @@
 #include <string.h>
 #include <stdlib.h>
 
-void ezSetAssetRoot(const char *root);   /* bring-up helper, see sdl_platform.c */
+void ezSetAssetRoot(const char *root);   /* bring-up helper, platform/common/ezpath.c */
 
 /* Is the captured frame actually a picture, or is it one flat colour?
  *
@@ -104,9 +106,12 @@ int main(int argc, char **argv)
                    ezPathResolve(probes[k], resolved, (int)sizeof resolved)
                        ? resolved : "(no match)");
 
-        tex = ezTextureLoad("System\\ModeSelect\\0_black.abm");
-        printf("texture: %s (an .abm is an obfuscated RGB555 BMP - a decoder"
-               " is still owed)\n", tex ? "loaded" : "NOT loaded");
+        /* A texture with some structure, so the combiner tiles below show a
+         * difference. 0_black.abm is a solid 8x8 fill and would show none. */
+        tex = ezTextureLoad("System\\ModeSelect\\diffstyleselect_00.abm");
+        if (!tex)
+            tex = ezTextureLoad("System\\ModeSelect\\0_black.abm");
+        printf("texture: %s\n", tex ? "loaded" : "NOT loaded");
     }
 
     while (frames < 0 || n < frames) {
@@ -118,9 +123,17 @@ int main(int argc, char **argv)
 
         ezBeginFrame();
 
+        /* Set the combiner FIRST, as the game does. Without it the device is
+         * in D3D's default stage state, where alpha comes from the texture -
+         * so an untextured quad is opaque however much alpha its colour
+         * carries. That is correct behaviour, and it is why setFade @0x40b080
+         * calls m408130(0) before it draws. */
+        ezSetCombiner(0);
+        ezBindTexture(0, 0);
+        ezBindTexture(1, 0);
+
         /* ezFillRect: the operator pages' caption bar. Integer, unblended,
          * straight into the back buffer (m40a6a0 @0x40a6a0). */
-        ezSetBlend(2, 1);                       /* ONE / ZERO - opaque */
         ezFillRect(0, 0, 0, 64, 0xff202840);    /* w = 0 means full width */
         ezFillRect(40, 96, 240, 120, 0xff803020);
 
@@ -129,19 +142,32 @@ int main(int argc, char **argv)
         ezDrawRect(300.0f, 96.0f, 600.0f, 216.0f, 0x8020c040);
         ezDrawRect(340.0f + 40.0f * t, 136.0f, 500.0f, 176.0f, 0xa0ffc020);
 
-        /* ezDrawTex: a real asset if we have one. */
+        /* The combiner modes, on a real texture. Each tile is the SAME art
+         * through a different one of m408130's sixteen recipes - which is the
+         * whole reason this backend exists, since SDL_Renderer can express
+         * only the first five. */
         if (tex) {
+            int m;
+            ezSetBlend(5, 6);
+            for (m = 0; m < 16; m++) {
+                float tx = 40.0f + (float)(m % 8) * 70.0f;
+                float ty = 260.0f + (float)(m / 8) * 90.0f;
+                ezSetCombiner(m);
+                ezBindTexture(0, tex);
+                ezBindTexture(1, tex);
+                ezDrawTex(tex, tx, ty, 64.0f, 64.0f, 0xffc08040);
+            }
             ezSetCombiner(0);
-            ezBindTexture(0, tex);
-            ezDrawTex(tex, 40.0f, 260.0f, 0.0f, 0.0f, 0xffffffff);
+            ezBindTexture(0, 0);
+            ezBindTexture(1, 0);
         }
 
         ezDrawText(48, 24, "EZ2AC port - platform seam smoke test", 0xffffffff);
-        ezDrawText(48, 40, "fillRect / drawRect / drawTex / text", 0xffc0c0c0);
+        ezDrawText(48, 40, "fillRect / drawRect / drawTex / 16 combiners", 0xffc0c0c0);
 
         /* setFade @0x40b080: ZERO/SRCALPHA plus a screen-covering quad. This
          * is the whole reason the seam needs a blend pair rather than a
-         * SDL_BlendMode enum. */
+         * single enum. */
         fade = (int)(255.0f * (0.75f + 0.25f));
         ezSetBlend(1, 5);                       /* ZERO / SRCALPHA */
         ezDrawRect(-5.0f, -5.0f, 650.0f, 490.0f, (unsigned)fade << 24);

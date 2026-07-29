@@ -55,9 +55,24 @@ if(NOT SDL3_FOUND)
   find_package(SDL2 QUIET)
 endif()
 
-if((SDL3_FOUND OR SDL2_FOUND) AND
-   EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/platform/sdl/CMakeLists.txt)
+set(EZ2_RENDERER "gl" CACHE STRING "Platform backend: gl | sdlrenderer")
+set_property(CACHE EZ2_RENDERER PROPERTY STRINGS gl sdlrenderer)
+
+if(SDL3_FOUND OR SDL2_FOUND)
   add_subdirectory(platform/sdl)
+  if(SDL3_FOUND)
+    add_subdirectory(platform/gl)
+  endif()
+  if(EZ2_RENDERER STREQUAL "gl" AND SDL3_FOUND)
+    add_executable(ez2gfxdemo tools/ez2gfxdemo.c)
+    target_link_libraries(ez2gfxdemo PRIVATE ez2platform_gl)
+    add_test(NAME gfx_smoke
+             COMMAND ez2gfxdemo --frames 2 --shot ${CMAKE_CURRENT_BINARY_DIR}/smoke.bmp)
+    set_tests_properties(gfx_smoke PROPERTIES
+      ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
+      PASS_REGULAR_EXPRESSION "screenshot: written"
+      FAIL_REGULAR_EXPRESSION "FAILED|blank frame")
+  endif()
 else()
   message(STATUS "ez2port: no SDL found - building core and tools only")
 endif()

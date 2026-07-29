@@ -1,0 +1,779 @@
+/* The platform layer on OpenGL 3.3 core.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../../LICENSE.
+ *
+ * ---------------------------------------------------------------------------
+ * WHY THIS EXISTS, AND WHAT IT DOES DIFFERENTLY FROM THE SDL_Renderer BACKEND
+ *
+ * KGraphics is a fixed-function MULTITEXTURE Direct3D7 device
+ * (../../../docs/PORTING.md section 7). Two of its behaviours are simply
+ * outside SDL_Renderer's model, and both are load-bearing:
+ *
+ *   1. Eleven of m408130's sixteen combiner recipes program a SECOND texture
+ *      stage with its own UV set and ops - MODULATE2X, ADDSIGNED,
+ *      BLENDTEXTUREALPHA, D3DTA_COMPLEMENT - that a single-texture blit cannot
+ *      express.
+ *   2. setBlend takes an arbitrary D3DBLEND source/destination PAIR. SDL
+ *      accepts a fixed set and REJECTS most composed modes, which is how the
+ *      screen fade came out inverted on the software renderer.
+ *
+ * GL answers both directly: glBlendFuncSeparate takes any pair, and the
+ * fragment shader below is a general emulator of the two-stage fixed-function
+ * pipeline rather than sixteen hand-written special cases.
+ *
+ * THE SHADER IS PARAMETERISED, NOT SPECIALISED. combiner.h holds the sixteen
+ * recipes as the ordered list of SetTextureStageState calls each one makes -
+ * because D3D's stage state is persistent and the recipes rely on that. The
+ * state block those writes accumulate into is handed to one shader as
+ * uniforms. Sixteen shader variants would have been sixteen chances to
+ * transcribe a recipe wrong; this way the data is the data.
+ * ---------------------------------------------------------------------------
+ */
+#include "../platform.h"
+#include "combiner.h"
+#include "glfuncs.h"
+
+#include "../../ez2/abm.h"
+
+#include <SDL3/SDL.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define EZ_SCREEN_W 640
+#define EZ_SCREEN_H 480
+#define MAX_STAGES  4
+
+struct EzTexture {
+    GLuint     id;         /* owned unless `parent` is set */
+    EzTexture *parent;     /* non-null for an atlas sub-rect (loadTXG) */
+    int        tex_w, tex_h;   /* the whole image */
+    float      u0, v0, u1, v1; /* this sub-rect, normalised */
+    int        w, h;           /* this sub-rect, in pixels */
+};
+
+/* One texture stage's state, exactly the fields m408130 writes. */
+typedef struct {
+    int color_op, color_arg1, color_arg2;
+    int alpha_op, alpha_arg1, alpha_arg2;
+    int texcoord_index;
+} StageState;
+
+static SDL_Window   *g_window;
+static SDL_GLContext g_ctx;
+static GLuint        g_prog, g_vao, g_vbo, g_white;
+static StageState    g_stage_state[MAX_STAGES];
+static EzTexture    *g_stage_tex[MAX_STAGES];
+static int           g_flipY;
+static int           g_src_blend = 5, g_dst_blend = 6;   /* SRCALPHA/INVSRCALPHA */
+static int           g_out_x, g_out_y, g_out_w, g_out_h; /* the letterbox */
+
+static GLint u_screen, u_colorop, u_colorarg1, u_colorarg2;
+static GLint u_alphaop, u_alphaarg1, u_alphaarg2, u_stagecount;
+static GLint u_tex0, u_tex1;
+
+/* ---- shaders ------------------------------------------------------------ */
+
+static const char *kVertexSrc =
+"#version 330 core\n"
+"layout(location = 0) in vec2 aPos;\n"
+"layout(location = 1) in vec4 aColor;\n"
+"layout(location = 2) in vec2 aUV0;\n"
+"layout(location = 3) in vec2 aUV1;\n"
+"uniform vec2 uScreen;\n"
+"out vec4 vColor;\n"
+"out vec2 vUV0;\n"
+"out vec2 vUV1;\n"
+"void main() {\n"
+"    /* The original's 2D vertices are XYZRHW - already in screen space - so\n"
+"       this is a plain orthographic map, not a camera. y is flipped because\n"
+"       GL's origin is bottom-left and the game's is top-left. */\n"
+"    vec2 ndc = vec2(aPos.x / uScreen.x * 2.0 - 1.0,\n"
+"                    1.0 - aPos.y / uScreen.y * 2.0);\n"
+"    gl_Position = vec4(ndc, 0.0, 1.0);\n"
+"    vColor = aColor;\n"
+"    vUV0 = aUV0;\n"
+"    vUV1 = aUV1;\n"
+"}\n";
+
+/* The fixed-function emulator. Two stages, evaluated in order, each producing
+ * `current` for the next - which is exactly what D3DTA_CURRENT means. */
+static const char *kFragmentSrc =
+"#version 330 core\n"
+"in vec4 vColor;\n"
+"in vec2 vUV0;\n"
+"in vec2 vUV1;\n"
+"out vec4 FragColor;\n"
+"uniform sampler2D uTex0;\n"
+"uniform sampler2D uTex1;\n"
+"uniform int uColorOp[2];\n"
+"uniform int uColorArg1[2];\n"
+"uniform int uColorArg2[2];\n"
+"uniform int uAlphaOp[2];\n"
+"uniform int uAlphaArg1[2];\n"
+"uniform int uAlphaArg2[2];\n"
+"uniform int uStageCount;\n"
+"\n"
+"vec4 pickArg(int arg, vec4 texc, vec4 diffuse, vec4 current) {\n"
+"    int base = arg & 0x7;\n"
+"    vec4 v = diffuse;\n"
+"    if (base == 1) v = current;\n"
+"    else if (base == 2) v = texc;\n"
+"    /* ALPHAREPLICATE first, then COMPLEMENT - D3D applies them in that\n"
+"       order, and mode 7 relies on it. */\n"
+"    if ((arg & 0x20) != 0) v = vec4(v.a);\n"
+"    if ((arg & 0x10) != 0) v = vec4(1.0) - v;\n"
+"    return v;\n"
+"}\n"
+"\n"
+"vec3 doColorOp(int op, vec3 a1, vec3 a2, float texAlpha, float difAlpha) {\n"
+"    if (op == 2)  return a1;\n"                       /* SELECTARG1 */
+"    if (op == 3)  return a2;\n"                       /* SELECTARG2 */
+"    if (op == 4)  return a1 * a2;\n"                  /* MODULATE */
+"    if (op == 5)  return clamp(a1 * a2 * 2.0, 0.0, 1.0);\n"   /* MODULATE2X */
+"    if (op == 7)  return clamp(a1 + a2, 0.0, 1.0);\n"         /* ADD */
+"    if (op == 8)  return clamp(a1 + a2 - 0.5, 0.0, 1.0);\n"   /* ADDSIGNED */
+"    if (op == 12) return mix(a2, a1, difAlpha);\n"    /* BLENDDIFFUSEALPHA */
+"    if (op == 13) return mix(a2, a1, texAlpha);\n"    /* BLENDTEXTUREALPHA */
+"    return a1;\n"
+"}\n"
+"\n"
+"float doAlphaOp(int op, float a1, float a2, float texAlpha, float difAlpha) {\n"
+"    if (op == 2)  return a1;\n"
+"    if (op == 3)  return a2;\n"
+"    if (op == 4)  return a1 * a2;\n"
+"    if (op == 5)  return clamp(a1 * a2 * 2.0, 0.0, 1.0);\n"
+"    if (op == 7)  return clamp(a1 + a2, 0.0, 1.0);\n"
+"    if (op == 8)  return clamp(a1 + a2 - 0.5, 0.0, 1.0);\n"
+"    if (op == 12) return mix(a2, a1, difAlpha);\n"
+"    if (op == 13) return mix(a2, a1, texAlpha);\n"
+"    return a1;\n"
+"}\n"
+"\n"
+"void main() {\n"
+"    vec4 current = vColor;\n"
+"    for (int s = 0; s < 2; s++) {\n"
+"        if (s >= uStageCount) break;\n"
+"        if (uColorOp[s] == 1) break;\n"                /* DISABLE ends it */
+"        vec4 texc = (s == 0) ? texture(uTex0, vUV0) : texture(uTex1, vUV1);\n"
+"        vec4 a1c = pickArg(uColorArg1[s], texc, vColor, current);\n"
+"        vec4 a2c = pickArg(uColorArg2[s], texc, vColor, current);\n"
+"        vec4 a1a = pickArg(uAlphaArg1[s], texc, vColor, current);\n"
+"        vec4 a2a = pickArg(uAlphaArg2[s], texc, vColor, current);\n"
+"        vec3 rgb = doColorOp(uColorOp[s], a1c.rgb, a2c.rgb, texc.a, vColor.a);\n"
+"        float a  = (uAlphaOp[s] == 1) ? current.a\n"
+"                 : doAlphaOp(uAlphaOp[s], a1a.a, a2a.a, texc.a, vColor.a);\n"
+"        current = vec4(rgb, a);\n"
+"    }\n"
+"    FragColor = current;\n"
+"}\n";
+
+static GLuint compile(GLenum kind, const char *src, const char *what)
+{
+    GLuint s = glCreateShader(kind);
+    GLint ok = 0;
+
+    glShaderSource(s, 1, &src, 0);
+    glCompileShader(s);
+    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        char log[2048];
+        GLsizei n = 0;
+        glGetShaderInfoLog(s, (GLsizei)sizeof log, &n, log);
+        SDL_Log("ez2gl: %s shader failed:\n%.*s", what, (int)n, log);
+        glDeleteShader(s);
+        return 0;
+    }
+    return s;
+}
+
+static int build_program(void)
+{
+    GLuint vs = compile(GL_VERTEX_SHADER, kVertexSrc, "vertex");
+    GLuint fs = compile(GL_FRAGMENT_SHADER, kFragmentSrc, "fragment");
+    GLint ok = 0;
+
+    if (!vs || !fs)
+        return 0;
+    g_prog = glCreateProgram();
+    glAttachShader(g_prog, vs);
+    glAttachShader(g_prog, fs);
+    glLinkProgram(g_prog);
+    glGetProgramiv(g_prog, GL_LINK_STATUS, &ok);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    if (!ok) {
+        char log[2048];
+        GLsizei n = 0;
+        glGetProgramInfoLog(g_prog, (GLsizei)sizeof log, &n, log);
+        SDL_Log("ez2gl: link failed:\n%.*s", (int)n, log);
+        return 0;
+    }
+
+    glUseProgram(g_prog);
+    u_screen     = glGetUniformLocation(g_prog, "uScreen");
+    u_colorop    = glGetUniformLocation(g_prog, "uColorOp");
+    u_colorarg1  = glGetUniformLocation(g_prog, "uColorArg1");
+    u_colorarg2  = glGetUniformLocation(g_prog, "uColorArg2");
+    u_alphaop    = glGetUniformLocation(g_prog, "uAlphaOp");
+    u_alphaarg1  = glGetUniformLocation(g_prog, "uAlphaArg1");
+    u_alphaarg2  = glGetUniformLocation(g_prog, "uAlphaArg2");
+    u_stagecount = glGetUniformLocation(g_prog, "uStageCount");
+    u_tex0       = glGetUniformLocation(g_prog, "uTex0");
+    u_tex1       = glGetUniformLocation(g_prog, "uTex1");
+    glUniform1i(u_tex0, 0);
+    glUniform1i(u_tex1, 1);
+    glUniform2f(u_screen, (GLfloat)EZ_SCREEN_W, (GLfloat)EZ_SCREEN_H);
+    return 1;
+}
+
+/* ---- state -------------------------------------------------------------- */
+
+/* D3D's defaults at device creation. Stage 0 modulates the texture against
+ * whatever came before; every later stage is off. */
+static void reset_stage_state(void)
+{
+    int i;
+    for (i = 0; i < MAX_STAGES; i++) {
+        g_stage_state[i].color_op   = (i == 0) ? OP_MODULATE : OP_DISABLE;
+        g_stage_state[i].color_arg1 = TA_TEXTURE;
+        g_stage_state[i].color_arg2 = TA_CURRENT;
+        g_stage_state[i].alpha_op   = (i == 0) ? OP_SELECTARG1 : OP_DISABLE;
+        g_stage_state[i].alpha_arg1 = TA_TEXTURE;
+        g_stage_state[i].alpha_arg2 = TA_CURRENT;
+        g_stage_state[i].texcoord_index = i;
+    }
+}
+
+static void upload_stage_state(void)
+{
+    GLint cop[2], ca1[2], ca2[2], aop[2], aa1[2], aa2[2];
+    int i, count = 0;
+
+    for (i = 0; i < 2; i++) {
+        cop[i] = g_stage_state[i].color_op;
+        ca1[i] = g_stage_state[i].color_arg1;
+        ca2[i] = g_stage_state[i].color_arg2;
+        aop[i] = g_stage_state[i].alpha_op;
+        aa1[i] = g_stage_state[i].alpha_arg1;
+        aa2[i] = g_stage_state[i].alpha_arg2;
+        if (g_stage_state[i].color_op != OP_DISABLE)
+            count = i + 1;
+    }
+    glUniform1iv(u_colorop,   2, cop);
+    glUniform1iv(u_colorarg1, 2, ca1);
+    glUniform1iv(u_colorarg2, 2, ca2);
+    glUniform1iv(u_alphaop,   2, aop);
+    glUniform1iv(u_alphaarg1, 2, aa1);
+    glUniform1iv(u_alphaarg2, 2, aa2);
+    glUniform1i(u_stagecount, count);
+}
+
+void ezSetCombiner(int mode)
+{
+    const CombinerRecipe *r;
+    int i;
+
+    if (mode < 0 || mode >= 16)
+        return;                 /* the original's switch has no default either */
+    r = &kRecipes[mode];
+    for (i = 0; i < r->count; i++) {
+        const CombinerWrite *w = &r->writes[i];
+        StageState *s = &g_stage_state[w->stage];
+        switch (w->state) {
+        case TSS_COLOROP:       s->color_op   = w->value; break;
+        case TSS_COLORARG1:     s->color_arg1 = w->value; break;
+        case TSS_COLORARG2:     s->color_arg2 = w->value; break;
+        case TSS_ALPHAOP:       s->alpha_op   = w->value; break;
+        case TSS_ALPHAARG1:     s->alpha_arg1 = w->value; break;
+        case TSS_ALPHAARG2:     s->alpha_arg2 = w->value; break;
+        case TSS_TEXCOORDINDEX: s->texcoord_index = w->value; break;
+        default: break;
+        }
+    }
+    upload_stage_state();
+}
+
+/* D3DBLEND -> GL. Every pair the engine can ask for is expressible, which is
+ * the whole point of moving off SDL_Renderer. */
+static GLenum gl_blend(int f)
+{
+    switch (f) {
+    case 1:  return GL_ZERO;
+    case 2:  return GL_ONE;
+    case 3:  return GL_SRC_COLOR;
+    case 4:  return GL_ONE_MINUS_SRC_COLOR;
+    case 5:  return GL_SRC_ALPHA;
+    case 6:  return GL_ONE_MINUS_SRC_ALPHA;
+    case 7:  return GL_DST_ALPHA;
+    case 8:  return GL_ONE_MINUS_DST_ALPHA;
+    case 9:  return GL_DST_COLOR;
+    case 10: return GL_ONE_MINUS_DST_COLOR;
+    case 11: return GL_SRC_ALPHA_SATURATE;
+    default: return GL_ONE;
+    }
+}
+
+void ezSetBlend(int srcFactor, int dstFactor)
+{
+    g_src_blend = srcFactor;
+    g_dst_blend = dstFactor;
+    glEnable(GL_BLEND);
+    glBlendFuncSeparate(gl_blend(srcFactor), gl_blend(dstFactor),
+                        gl_blend(srcFactor), gl_blend(dstFactor));
+}
+
+void ezBindTexture(int stage, EzTexture *t)
+{
+    if (stage < 0 || stage >= MAX_STAGES)
+        return;
+    g_stage_tex[stage] = t;
+}
+
+void ezSetFlipY(int on) { g_flipY = on; }
+
+/* ---- lifecycle ---------------------------------------------------------- */
+
+static void make_white_texture(void)
+{
+    unsigned char px[4] = { 255, 255, 255, 255 };
+    glGenTextures(1, &g_white);
+    glBindTexture(GL_TEXTURE_2D, g_white);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+}
+
+static void update_letterbox(void)
+{
+    int ww = EZ_SCREEN_W, wh = EZ_SCREEN_H;
+    double sx, sy, s;
+
+    SDL_GetWindowSizeInPixels(g_window, &ww, &wh);
+    sx = (double)ww / EZ_SCREEN_W;
+    sy = (double)wh / EZ_SCREEN_H;
+    s  = sx < sy ? sx : sy;
+    g_out_w = (int)(EZ_SCREEN_W * s);
+    g_out_h = (int)(EZ_SCREEN_H * s);
+    g_out_x = (ww - g_out_w) / 2;
+    g_out_y = (wh - g_out_h) / 2;
+    glViewport(g_out_x, g_out_y, g_out_w, g_out_h);
+}
+
+int ezPlatformInit(int width, int height, int fullscreen)
+{
+    if (width <= 0)  width  = EZ_SCREEN_W;
+    if (height <= 0) height = EZ_SCREEN_H;
+
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+        SDL_Log("ezPlatformInit: SDL_Init: %s", SDL_GetError());
+        return 0;
+    }
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
+                        SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+
+    g_window = SDL_CreateWindow("EZ2AC", width, height,
+                                SDL_WINDOW_OPENGL |
+                                (fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
+    if (!g_window) {
+        SDL_Log("ezPlatformInit: CreateWindow: %s", SDL_GetError());
+        SDL_Quit();
+        return 0;
+    }
+    g_ctx = SDL_GL_CreateContext(g_window);
+    if (!g_ctx) {
+        SDL_Log("ezPlatformInit: GL 3.3 core context: %s", SDL_GetError());
+        SDL_DestroyWindow(g_window);
+        SDL_Quit();
+        return 0;
+    }
+    if (!ez2_gl_load()) {
+        SDL_Log("ezPlatformInit: could not load the GL entry points");
+        return 0;
+    }
+    SDL_Log("ez2gl: %s / %s", glGetString(GL_RENDERER), glGetString(GL_VERSION));
+
+    if (!build_program())
+        return 0;
+
+    glGenVertexArrays(1, &g_vao);
+    glBindVertexArray(g_vao);
+    glGenBuffers(1, &g_vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
+    /* pos(2) colour(4) uv0(2) uv1(2) = 10 floats */
+    {
+        const GLsizei stride = 10 * (GLsizei)sizeof(GLfloat);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, (void *)0);
+        glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, stride,
+                              (void *)(2 * sizeof(GLfloat)));
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride,
+                              (void *)(6 * sizeof(GLfloat)));
+        glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, stride,
+                              (void *)(8 * sizeof(GLfloat)));
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+        glEnableVertexAttribArray(2);
+        glEnableVertexAttribArray(3);
+    }
+
+    make_white_texture();
+    reset_stage_state();
+    upload_stage_state();
+    ezSetBlend(5, 6);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    update_letterbox();
+    return 1;
+}
+
+void ezPlatformShutdown(void)
+{
+    if (g_ctx)    { SDL_GL_DestroyContext(g_ctx); g_ctx = 0; }
+    if (g_window) { SDL_DestroyWindow(g_window);  g_window = 0; }
+    SDL_Quit();
+}
+
+int ezPlatformPump(void)
+{
+    SDL_Event e;
+    int running = 1;
+
+    while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_EVENT_QUIT)
+            running = 0;
+        else if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE)
+            running = 0;
+        else if (e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)
+            update_letterbox();
+    }
+    return running;
+}
+
+unsigned int ezTimeMs(void)     { return (unsigned int)SDL_GetTicks(); }
+void ezSleepMs(unsigned int ms) { SDL_Delay(ms); }
+
+/* ---- frame -------------------------------------------------------------- */
+
+void ezBeginFrame(void)
+{
+    ezPlatformPump();
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+}
+
+void ezEndFrame(void) { }
+
+void ezPresent(void)
+{
+    SDL_GL_SwapWindow(g_window);
+}
+
+void ezSetOutputRect(const int *ltrb)
+{
+    if (ltrb == 0) {
+        update_letterbox();
+        return;
+    }
+    g_out_x = ltrb[0];
+    g_out_y = ltrb[1];
+    g_out_w = ltrb[2] - ltrb[0];
+    g_out_h = ltrb[3] - ltrb[1];
+    glViewport(g_out_x, g_out_y, g_out_w, g_out_h);
+}
+
+/* ---- textures ----------------------------------------------------------- */
+
+static EzTexture *texture_from_rgba(const unsigned char *rgba, int w, int h)
+{
+    EzTexture *t = (EzTexture *)calloc(1, sizeof *t);
+
+    if (!t)
+        return 0;
+    glGenTextures(1, &t->id);
+    glBindTexture(GL_TEXTURE_2D, t->id);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA,
+                 GL_UNSIGNED_BYTE, rgba);
+    /* Nearest, not linear: a fixed 640x480 arcade target with per-pixel art. */
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    t->tex_w = t->w = w;
+    t->tex_h = t->h = h;
+    t->u0 = t->v0 = 0.0f;
+    t->u1 = t->v1 = 1.0f;
+    return t;
+}
+
+EzTexture *ezTextureLoad(const char *path)
+{
+    char resolved[1024];
+    unsigned char *bytes;
+    size_t n = 0;
+    ez2_image img;
+    EzTexture *t;
+    FILE *f;
+    long sz;
+
+    if (ezPathResolve(path, resolved, (int)sizeof resolved) == 0)
+        SDL_strlcpy(resolved, path, sizeof resolved);
+
+    f = fopen(resolved, "rb");
+    if (!f) {
+        SDL_Log("ezTextureLoad: %s: cannot open", resolved);
+        return 0;
+    }
+    fseek(f, 0, SEEK_END);
+    sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz <= 0) { fclose(f); return 0; }
+    bytes = (unsigned char *)malloc((size_t)sz);
+    if (!bytes) { fclose(f); return 0; }
+    n = fread(bytes, 1, (size_t)sz, f);
+    fclose(f);
+
+    /* Textures are .abm, not .bmp - there is not one .bmp in the asset tree.
+     * The colour key stands in for the alpha channel 16- and 24-bit .abm do
+     * not have; see docs/PORTING.md section 8. */
+    if (ez2_abm_decode(bytes, n, &img) != EZ2_ABM_OK) {
+        SDL_Log("ezTextureLoad: %s is not an .abm", resolved);
+        free(bytes);
+        return 0;
+    }
+    free(bytes);
+    ez2_image_punch_key(&img, 1);
+
+    t = texture_from_rgba(img.rgba, img.width, img.height);
+    ez2_image_free(&img);
+    return t;
+}
+
+EzTexture *ezTextureSub(EzTexture *atlas, int x, int y, int w, int h)
+{
+    EzTexture *t;
+
+    if (!atlas)
+        return 0;
+    t = (EzTexture *)calloc(1, sizeof *t);
+    if (!t)
+        return 0;
+    t->id     = atlas->id;
+    t->parent = atlas->parent ? atlas->parent : atlas;
+    t->tex_w  = atlas->tex_w;
+    t->tex_h  = atlas->tex_h;
+    t->w = w;
+    t->h = h;
+    t->u0 = (float)x / (float)atlas->tex_w;
+    t->v0 = (float)y / (float)atlas->tex_h;
+    t->u1 = (float)(x + w) / (float)atlas->tex_w;
+    t->v1 = (float)(y + h) / (float)atlas->tex_h;
+    return t;
+}
+
+void ezTextureFree(EzTexture *t)
+{
+    if (!t)
+        return;
+    if (t->parent == 0 && t->id)
+        glDeleteTextures(1, &t->id);
+    free(t);
+}
+
+void ezTextureSize(EzTexture *t, int *w, int *h)
+{
+    if (w) *w = t ? t->w : 0;
+    if (h) *h = t ? t->h : 0;
+}
+
+/* ---- drawing ------------------------------------------------------------ */
+
+static void bind_stages(void)
+{
+    int i;
+    for (i = 0; i < 2; i++) {
+        glActiveTexture(GL_TEXTURE0 + (GLenum)i);
+        /* An unbound stage samples opaque white, which is what a null D3D
+         * texture behaves like for these recipes. */
+        glBindTexture(GL_TEXTURE_2D,
+                      g_stage_tex[i] ? g_stage_tex[i]->id : g_white);
+    }
+    glActiveTexture(GL_TEXTURE0);
+}
+
+static void flip_edges(float *top, float *bottom)
+{
+    if (g_flipY) {
+        float t = 479.0f - *bottom;
+        float b = 479.0f - *top;
+        *top = t;
+        *bottom = b;
+    }
+}
+
+static void argb_floats(unsigned int argb, float *r, float *g, float *b, float *a)
+{
+    *a = (float)((argb >> 24) & 0xff) / 255.0f;
+    *r = (float)((argb >> 16) & 0xff) / 255.0f;
+    *g = (float)((argb >>  8) & 0xff) / 255.0f;
+    *b = (float)( argb        & 0xff) / 255.0f;
+}
+
+/* One quad as a triangle strip, the same primitive drawRect @0x40a4c0 uses
+ * (D3DPT_TRIANGLESTRIP, four vertices). */
+static void draw_quad(float l, float t, float r, float b,
+                      float u0, float v0, float u1, float v1,
+                      unsigned int argb)
+{
+    GLfloat v[4 * 10];
+    float cr, cg, cb, ca;
+    int i;
+    const float xs[4] = { l, l, r, r };
+    const float ys[4] = { b, t, b, t };
+    const float us[4] = { u0, u0, u1, u1 };
+    const float vs[4] = { v1, v0, v1, v0 };
+
+    argb_floats(argb, &cr, &cg, &cb, &ca);
+    for (i = 0; i < 4; i++) {
+        GLfloat *p = v + i * 10;
+        p[0] = xs[i]; p[1] = ys[i];
+        p[2] = cr; p[3] = cg; p[4] = cb; p[5] = ca;
+        p[6] = us[i]; p[7] = vs[i];
+        p[8] = us[i]; p[9] = vs[i];
+    }
+
+    bind_stages();
+    glBindVertexArray(g_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof v, v, GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+void ezDrawRect(float left, float top, float right, float bottom,
+                unsigned int argb)
+{
+    flip_edges(&top, &bottom);
+    /* The original writes every coordinate one pixel low. */
+    draw_quad(left - 1.0f, top - 1.0f, right - 1.0f, bottom - 1.0f,
+              0.0f, 0.0f, 1.0f, 1.0f, argb);
+}
+
+void ezDrawTex(EzTexture *t, float x, float y, float w, float h,
+               unsigned int argb)
+{
+    float top, bottom;
+
+    if (!t)
+        return;
+    if (w == 0.0f) w = (float)t->w;
+    if (h == 0.0f) h = (float)t->h;
+
+    top = y;
+    bottom = y + h;
+    flip_edges(&top, &bottom);
+
+    draw_quad(x - 1.0f, top - 1.0f, x + w - 1.0f, bottom - 1.0f,
+              t->u0, t->v0, t->u1, t->v1, argb);
+}
+
+/* The DirectDraw COLORFILL path: it writes the back buffer and does NOT go
+ * through the 3D pipeline, so no blending and no combiner. A scissored clear
+ * is the closest GL equivalent to a blit. */
+void ezFillRect(int x, int y, int w, int h, unsigned int argb)
+{
+    float r, g, b, a;
+    int top, height;
+    double sx, sy;
+
+    if (w == 0) w = EZ_SCREEN_W;
+    if (h == 0) h = EZ_SCREEN_H;
+
+    /* m40a6a0 mirrors about y = 480, one line off from drawRect's 479, and the
+     * mirrored rectangle comes out inverted - see the SDL backend's note. */
+    if (g_flipY) {
+        int t2 = 480 - y, b2 = (480 - y) - h;
+        if (t2 == b2)
+            return;
+        top = b2 < t2 ? b2 : t2;
+        height = b2 < t2 ? t2 - b2 : b2 - t2;
+    } else {
+        top = y;
+        height = h;
+    }
+
+    argb_floats(argb, &r, &g, &b, &a);
+    sx = (double)g_out_w / EZ_SCREEN_W;
+    sy = (double)g_out_h / EZ_SCREEN_H;
+
+    glEnable(GL_SCISSOR_TEST);
+    /* GL's scissor origin is bottom-left. */
+    glScissor(g_out_x + (int)(x * sx),
+              g_out_y + (int)((EZ_SCREEN_H - top - height) * sy),
+              (int)(w * sx), (int)(height * sy));
+    glClearColor(r, g, b, a);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glDisable(GL_SCISSOR_TEST);
+}
+
+void ezDrawText(int x, int y, const char *utf8, unsigned int argb)
+{
+    /* TODO: a real font. drawTextf's strings are CP949 Korean as well as
+     * ASCII (src/testinput.cpp), so a bitmap strip will not do. Nothing is
+     * drawn rather than something wrong. */
+    (void)x; (void)y; (void)utf8; (void)argb;
+}
+
+int ezScreenShot(const char *path)
+{
+    unsigned char *px;
+    SDL_Surface *s;
+    int ok, y;
+
+    px = (unsigned char *)malloc((size_t)g_out_w * (size_t)g_out_h * 4);
+    if (!px)
+        return 0;
+    glReadPixels(g_out_x, g_out_y, g_out_w, g_out_h, GL_RGBA,
+                 GL_UNSIGNED_BYTE, px);
+
+    /* GL hands back bottom-up; flip into a top-down surface. */
+    s = SDL_CreateSurface(g_out_w, g_out_h, SDL_PIXELFORMAT_ABGR8888);
+    if (!s) { free(px); return 0; }
+    for (y = 0; y < g_out_h; y++)
+        memcpy((unsigned char *)s->pixels + (size_t)y * (size_t)s->pitch,
+               px + (size_t)(g_out_h - 1 - y) * (size_t)g_out_w * 4,
+               (size_t)g_out_w * 4);
+    free(px);
+
+    ok = SDL_SaveBMP(s, path);
+    SDL_DestroySurface(s);
+    return ok;
+}
+
+/* ---- not yet implemented ------------------------------------------------ */
+/* Each of these owes the address it replaces; see platform.h. */
+
+void ezSetCamera(const float *eye3, const float *at3, const float *up3)
+{ (void)eye3; (void)at3; (void)up3; }
+void ezSetProjection(float n, float f, float fov) { (void)n; (void)f; (void)fov; }
+
+EzSound *ezSoundLoad(const char *path)     { (void)path; return 0; }
+void     ezSoundFree(EzSound *s)           { (void)s; }
+void     ezSoundPlay(EzSound *s, int loop) { (void)s; (void)loop; }
+void     ezSoundStop(EzSound *s)           { (void)s; }
+void     ezSoundVolume(EzSound *s, int v)  { (void)s; (void)v; }
+void     ezSoundPan(EzSound *s, int p)     { (void)s; (void)p; }
+int      ezSoundPlaying(EzSound *s)        { (void)s; return 0; }
+
+void ezInputPoll(void) { }
+int  ezInputDown(int channel) { (void)channel; return 0; }
+
+/* Reporting "no board" is COMPLETE, not a placeholder: the original already
+ * gates all 24 port instructions on the flag at 0x4200f4. */
+int  ezCabinetPresent(void)              { return 0; }
+int  ezCabinetRead(int port)             { (void)port; return 0xff; }
+void ezCabinetWrite(int port, int value) { (void)port; (void)value; }

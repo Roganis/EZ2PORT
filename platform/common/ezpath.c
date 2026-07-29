@@ -1,0 +1,117 @@
+/* Asset path resolution, shared by every platform backend.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../../LICENSE.
+ *
+ * Backend-independent: it needs a window and a renderer no more than a file
+ * does, and both the SDL_Renderer and the OpenGL backends need it identically.
+ */
+#include "../platform.h"
+
+#include <SDL3/SDL.h>
+
+/* ---- files -------------------------------------------------------------- */
+
+static const char *g_assetRoot = ".";
+
+void ezSetAssetRoot(const char *root)   /* not in the seam; bring-up helper */
+{
+    g_assetRoot = root ? root : ".";
+}
+
+/* The case-insensitive directory scan, one component at a time.
+ *
+ * NOT SDL_GlobDirectory: that recurses. Pointed at the game's asset root it
+ * returns 292,799 entries, and it would do that once per path component of
+ * every texture load. SDL_EnumerateDirectory reads one level. */
+typedef struct {
+    const char *want;
+    char        found[256];
+    int         hit;
+} FindCase;
+
+static SDL_EnumerationResult SDLCALL find_case(void *userdata, const char *dir,
+                                               const char *fname)
+{
+    FindCase *fc = (FindCase *)userdata;
+    (void)dir;
+
+    if (SDL_strcasecmp(fname, fc->want) == 0) {
+        SDL_strlcpy(fc->found, fname, sizeof fc->found);
+        fc->hit = 1;
+        return SDL_ENUM_SUCCESS;   /* stop */
+    }
+    return SDL_ENUM_CONTINUE;
+}
+
+/* Resolve a game path - backslashes, and whatever case the call site felt like
+ * - against the asset tree.
+ *
+ * This is not optional politeness. src/modeselectctor.cpp asks for
+ * "System\PatchNote\..." and "system\modeselect\..." three lines apart, and
+ * the prior RE records asset folders that differ only in case between songs
+ * (EZ2REWRITE reverse-engineering/bga-engine.md). A Windows filesystem hid all
+ * of it; ours does not.
+ *
+ * TODO: cache the per-directory listings. Every miss costs a readdir, and a
+ * screen constructor loads dozens of textures (ModeSelectDirector's ctor
+ * @0x44b8f0 alone does ~20 loadTexture and ~10 loadStr calls). */
+int ezPathResolve(const char *gamePath, char *out, int outSize)
+{
+    char want[256];
+    char cur[1024];
+    const char *p = gamePath;
+    size_t curlen;
+
+    if (gamePath == 0 || out == 0 || outSize <= 0)
+        return 0;
+
+    SDL_strlcpy(cur, g_assetRoot, sizeof cur);
+    curlen = SDL_strlen(cur);
+
+    while (*p) {
+        size_t n = 0;
+        SDL_PathInfo info;
+
+        while (*p == '/' || *p == '\\')
+            p++;
+        while (*p && *p != '/' && *p != '\\' && n + 1 < sizeof want)
+            want[n++] = *p++;
+        want[n] = 0;
+        if (n == 0)
+            break;
+
+        if (curlen + 1 + n + 1 > sizeof cur)
+            return 0;
+
+        /* Fast path: the name is already spelled the way the disk has it. */
+        cur[curlen] = '/';
+        SDL_memcpy(cur + curlen + 1, want, n + 1);
+
+        if (!SDL_GetPathInfo(cur, &info)) {
+            FindCase fc;
+            size_t en;
+
+            fc.want = want;
+            fc.hit = 0;
+            fc.found[0] = 0;
+
+            cur[curlen] = 0;                      /* back to the parent */
+            SDL_EnumerateDirectory(cur, find_case, &fc);
+            if (!fc.hit)
+                return 0;
+
+            en = SDL_strlen(fc.found);
+            if (curlen + 1 + en + 1 > sizeof cur)
+                return 0;
+            cur[curlen] = '/';
+            SDL_memcpy(cur + curlen + 1, fc.found, en + 1);
+        }
+        curlen = SDL_strlen(cur);
+    }
+
+    if ((int)curlen + 1 > outSize)
+        return 0;
+    SDL_memcpy(out, cur, curlen + 1);
+    return 1;
+}

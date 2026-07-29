@@ -7,23 +7,27 @@ if(NOT SDL3_FOUND)
   return()
 endif()
 
-add_library(ez2platform_sdl STATIC sdl_platform.c)
+add_library(ez2platform_sdl STATIC
+  sdl_platform.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezpath.c
+)
 target_include_directories(ez2platform_sdl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(ez2platform_sdl PUBLIC SDL3::SDL3)
 
 # A window that exercises exactly what the seam claims to cover. Run it with
 # the game's asset directory to see real textures:
 #   ez2gfxdemo "/path/to/Final EX"
-add_executable(ez2gfxdemo ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/ez2gfxdemo.c)
-target_link_libraries(ez2gfxdemo PRIVATE ez2platform_sdl SDL3::SDL3)
-
-# Headless smoke test: init, draw, read the frame back, shut down - with no
-# display. It asserts the frame is not blank, which is the difference between
-# "the layer runs" and "the layer draws". (A silently-rejected blend mode once
-# made every frame solid black while every call still reported success.)
-add_test(NAME gfx_smoke
-         COMMAND ez2gfxdemo --frames 2 --shot ${CMAKE_CURRENT_BINARY_DIR}/smoke.bmp)
-set_tests_properties(gfx_smoke PROPERTIES
-  ENVIRONMENT "SDL_VIDEODRIVER=dummy"
-  PASS_REGULAR_EXPRESSION "screenshot: written"
-  FAIL_REGULAR_EXPRESSION "FAILED|blank frame")
+# The demo and its smoke test live with whichever backend is selected; GL is
+# the default and the project's chosen target (docs/PORTING.md 4e). The
+# SDL_Renderer layer stays buildable as a fallback and as a second opinion when
+# a frame looks wrong.
+if(EZ2_RENDERER STREQUAL "sdlrenderer")
+  add_executable(ez2gfxdemo ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/ez2gfxdemo.c)
+  target_link_libraries(ez2gfxdemo PRIVATE ez2platform_sdl SDL3::SDL3)
+  add_test(NAME gfx_smoke
+           COMMAND ez2gfxdemo --frames 2 --shot ${CMAKE_CURRENT_BINARY_DIR}/smoke.bmp)
+  set_tests_properties(gfx_smoke PROPERTIES
+    ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+    PASS_REGULAR_EXPRESSION "screenshot: written"
+    FAIL_REGULAR_EXPRESSION "FAILED|blank frame")
+endif()
