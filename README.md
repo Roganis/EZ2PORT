@@ -9,17 +9,58 @@ using modern APIs instead of DirectDraw7 / DirectSound / DirectInput.
 
 ## Status
 
-Groundwork only. `platform/platform.h` defines the seam; nothing is implemented.
+Two things work end to end.
+
+* **The file cipher.** `ez2/crypt.c` decrypts the game's `.ini`, `.ez` and
+  `.ezi`, ported from `../wip/crypt.cpp`. Validated against the real game: the
+  actual `EZ2AC.ini` comes back as readable INI whose keys are exactly the ones
+  the decomp's *matched* readers ask for, and re-encrypting reproduces the file
+  byte for byte.
+* **The graphics seam.** `platform/sdl/` opens a window and implements the
+  frame loop, both fill primitives, textured quads, blending, texture loading
+  and path resolution. Audio, input, the cabinet and the 3D camera are stubs
+  marked TODO with the address each owes.
+
+Reading `KGraphics` against the seam changed it materially - `platform.h` is at
+revision 2 and `../docs/PORTING.md` section 7 records what was wrong and why.
+Short version: the boundary was in the right place, but the seam described a 2D
+sprite blitter and `KGraphics` is a fixed-function multitexture D3D7 device.
+
+## Build
+
+    cmake -S port -B port/build
+    cmake --build port/build
+    ctest --test-dir port/build
+
+SDL3 is optional - without it the core and the crypt tools still build, which
+is what keeps the cipher testable on a machine with no graphics.
+
+The `oracle_ini` test skips itself unless you point it at the real game:
+
+    EZ2_EXE=original/EZ2AC_Unpacked.exe \
+    EZ2_INI="/path/to/Final EX/EZ2AC.ini" ./port/build/test_oracle
 
 ## Layout
 
+    ez2/crypt.[ch]        the file cipher (from ../wip/crypt.cpp)
+    ez2/keytable.[ch]     key tables, loaded at runtime from the game exe
+    tools/ez2crypt.c      decrypt/encrypt CLI
+    tools/ez2gfxdemo.c    drives the platform seam; also the headless smoke test
+    tests/                golden-file (self-contained) and oracle (skippable)
     platform/platform.h   the seam - everything the game needs from the machine
+    platform/sdl/         the portable implementation (SDL3)
     platform/win32/       DDraw7/DSound/DInput reference implementation (todo)
-    platform/sdl/         the portable implementation (todo)
     shims/                COM-shaped adapters so reconstructed code compiles
                           unchanged against the seam (todo)
     OWNERSHIP.md          who may edit what, and why
     REQUESTS.md           changes the port needs in src/ or include/
+
+## The key tables are not here, and must never be
+
+The cipher needs 512 bytes of the original executable's `.rdata`. Those are the
+game's data: `ez2/keytable.c` extracts them at run time from a copy you already
+own, and the repo carries only their addresses and a digest. Same rule as
+`original/` - no bytes, ever.
 
 ## Principle
 

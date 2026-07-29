@@ -33,6 +33,8 @@ target_include_directories(ez2core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 add_executable(ez2crypt tools/ez2crypt.c)
 target_link_libraries(ez2crypt PRIVATE ez2core)
 
+enable_testing()
+
 # --- platform layer ---------------------------------------------------------
 # SDL3 preferred, SDL2 accepted. Absent = the core and tools still build, which
 # is what keeps the crypt pipeline testable on a machine with no graphics.
@@ -49,7 +51,6 @@ else()
 endif()
 
 # --- tests ------------------------------------------------------------------
-enable_testing()
 
 add_executable(test_crypt tests/test_crypt.c)
 target_link_libraries(test_crypt PRIVATE ez2core)

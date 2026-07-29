@@ -15,8 +15,31 @@
  * Obj40C180's input half; see docs/PORTING.md section 3 for why those are the
  * right seams and nothing below them leaks into game code.
  *
- * NOTHING HERE IS IMPLEMENTED YET. This file exists so the shape is agreed
- * before code is written against it.
+ * ---------------------------------------------------------------------------
+ * REVISION 2 - amended after reading the MATCHED KGraphics (include/ez2acapp.h,
+ * src/kgraphics.cpp, src/kgraphics2.cpp) and the decoded draw primitives
+ * (wip/drawrect.cpp, wip/kgraphics-colorfill.cpp).
+ *
+ * Revision 1 modelled KGraphics as a 2D sprite blitter. It is not. It is a
+ * fixed-function MULTITEXTURE Direct3D7 device, and three things revision 1
+ * could not express turned out to be load-bearing:
+ *
+ *   1. Two texture stages with independent UV sets. KGraphics::m408130
+ *      @0x408130 is a table of sixteen combiner recipes; eleven of them
+ *      program stage 1 with D3DTSS_TEXCOORDINDEX = 1 and ops like
+ *      MODULATE2X, ADDSIGNED, BLENDTEXTUREALPHA and D3DTA_COMPLEMENT. A
+ *      one-texture ezDrawQuad cannot express any of them.
+ *   2. Two different fill primitives with different semantics. drawRect
+ *      @0x40a4c0 is a 3D screen-space quad taking absolute EDGES; m40a6a0
+ *      @0x40a6a0 is a DirectDraw COLORFILL blit straight to the back surface
+ *      taking an integer origin and size. They are not interchangeable.
+ *   3. A global vertical flip (@0xd36cb0) that both of them honour, and a
+ *      present path that either flips the chain or STRETCHES the back buffer
+ *      into a destination rectangle (KGraphics::m405d80 @0x405d80).
+ *
+ * Each declaration below now carries the address it is answerable to. Where a
+ * call has no address it is marked NEW and says what it is for.
+ * ---------------------------------------------------------------------------
  */
 
 #ifdef __cplusplus
@@ -30,7 +53,8 @@ typedef struct EzSound   EzSound;
 int  ezPlatformInit(int width, int height, int fullscreen);
 void ezPlatformShutdown(void);
 /* Pump the OS event queue. Returns 0 when the app has been asked to quit -
- * this replaces KEngineApp::pumpMessages @0x4011a0. */
+ * this replaces KEngineApp::pumpMessages @0x4011a0, which KGraphics::m405e10
+ * @0x405e10 calls once per frame immediately before BeginScene. */
 int  ezPlatformPump(void);
 
 /* ---- time --------------------------------------------------------------- */
@@ -39,24 +63,119 @@ int  ezPlatformPump(void);
 unsigned int ezTimeMs(void);
 void         ezSleepMs(unsigned int ms);
 
-/* ---- graphics ----------------------------------------------------------- */
-/* The original's model is a back buffer that is filled and then presented, plus
- * textured quads with one blend mode set at a time (KGraphics::setBlend takes a
- * D3DBLEND src/dst pair - see include/icom.h for the D3D7 slot evidence). */
-void ezBeginFrame(void);
-void ezEndFrame(void);
-void ezPresent(void);
+/* ---- frame ---------------------------------------------------------------
+ * The original has FOUR distinct steps, not three, and they are split across
+ * two functions each of which the game calls separately:
+ *
+ *   KGraphics::beginFrame  @0x40a770  frame counter / FPS only, no device call
+ *   KGraphics::m405e10     @0x405e10  pumpMessages() then device->BeginScene()
+ *   KGraphics::endFrame    @0x405e30  device->EndScene() then tail-jumps ...
+ *   KGraphics::m405d80     @0x405d80  ... the present
+ */
+void ezBeginFrame(void);   /* 0x405e10 - begin the scene */
+void ezEndFrame(void);     /* 0x405e30 - end the scene */
+void ezPresent(void);      /* 0x405d80 - put it on screen */
 
+/* NEW. m405d80 presents one of two ways: Flip() the surface chain, or Blt()
+ * the back buffer into KGraphics::m_destRect (+0x18). The rectangle is the
+ * scaling seam - it is how a 640x480 back buffer reaches a display that is
+ * not 640x480 - so the portable layer needs it explicitly rather than
+ * inheriting whatever the window happens to be.
+ *
+ * Pass 0 to letterbox the logical size into the window (the sane default). */
+void ezSetOutputRect(const int *leftTopRightBottom);
+
+/* NEW, but it is the original's: a global at 0xd36cb0 mirrors the vertical
+ * axis, honoured by BOTH drawRect @0x40a4c0 (about y = 479, the last scanline)
+ * and m40a6a0 @0x40a6a0 (about y = 480). The two differ by one line; that is
+ * the original's inconsistency, not a transcription error, and it is preserved
+ * on purpose - see the implementation. */
+void ezSetFlipY(int on);
+
+/* ---- textures ------------------------------------------------------------
+ * NOTE ON OWNERSHIP: texture *caching* is not a platform concern. The engine
+ * keeps its own registry - KGraphics::loadTexture @0x408d00 (wip/loadtexture.cpp)
+ * looks a name up in the KProfile at +0x11c and only loads on a miss, tracking
+ * a byte total and a count at +0x120/+0x124. The platform layer just loads and
+ * frees; do not add a cache here or there will be two. */
 EzTexture *ezTextureLoad(const char *path);
 void       ezTextureFree(EzTexture *t);
 void       ezTextureSize(EzTexture *t, int *w, int *h);
 
+/* NEW. KGraphics::loadTXG @0x408f70 (wip/loadtxg.cpp) reads an atlas: ONE
+ * image plus a list of named sub-rectangles, each registered as its own
+ * KTextureNode sharing the atlas surface. A sub-texture must therefore be a
+ * first-class handle that does not own its pixels. */
+EzTexture *ezTextureSub(EzTexture *atlas, int x, int y, int w, int h);
+
+/* ---- drawing -------------------------------------------------------------
+ * Colours are D3D-style 0xAARRGGBB throughout (setFade @0x40b080 builds
+ * `level << 24`, so alpha really is the top byte).
+ */
+
+/* Bind one of the four texture stages; null clears it.
+ * KGraphics::m4080c0 @0x4080c0 - MATCHED, src/kgraphics2.cpp. It skips a
+ * redundant bind, so the platform layer need not. Only stages 0..3 exist
+ * (m408c80 @0x408c80 unbinds exactly four). */
+void ezBindTexture(int stage, EzTexture *t);
+
+/* Select one of sixteen fixed-function combiner recipes.
+ * KGraphics::m408130 @0x408130 - MATCHED, src/kgraphics2.cpp, 190
+ * SetTextureStageState calls. Modes 0..4 are single-stage; 5..15 use two
+ * stages and the second UV set. THIS IS THE HARD PART OF THE PORT: see
+ * docs/PORTING.md section 7. */
+void ezSetCombiner(int mode);
+
+/* The framebuffer blend, as a D3DBLEND source/destination pair.
+ * KGraphics::setBlend @0x40a490 - MATCHED. D3DBLEND_ZERO = 1 ... = 11. */
 void ezSetBlend(int srcFactor, int dstFactor);
-void ezDrawQuad(EzTexture *t, float x, float y, float w, float h,
+
+/* An untextured screen-space quad given ABSOLUTE EDGES, not an origin and a
+ * size. KGraphics::drawRect @0x40a4c0 - fully decoded in wip/drawrect.cpp,
+ * which pins the vertex format: D3DPT_TRIANGLESTRIP of 4 vertices, FVF
+ * 0x1c4 = XYZRHW|DIFFUSE|SPECULAR|TEX1, stride 0x20. XYZRHW means these are
+ * PRE-TRANSFORMED - the 2D path ignores the camera entirely.
+ *
+ * Every coordinate is written one pixel low (`- 1.0f`). That is a real half-
+ * pixel-style offset in the original's output, not an artefact; keep it. */
+void ezDrawRect(float left, float top, float right, float bottom,
                 unsigned int argb);
-/* Solid colour fill - what KGraphics::m40a6a0 @0x40a6a0 does with a
- * DDBLT_COLORFILL blit (decoded in wip/kgraphics-colorfill.cpp). */
+
+/* A textured screen-space quad at an origin with a size.
+ * KGraphics::drawTex @0x403f80 (STUB). A zero width or height means the
+ * texture's own size - EZ2AC::v2's three calls @0x415cb0 pass (0,0,0,0,-1)
+ * and (-2,-2,0,0,-1), which only makes sense that way. */
+void ezDrawTex(EzTexture *t, float x, float y, float w, float h,
+               unsigned int argb);
+
+/* A solid fill straight into the back buffer, bypassing the 3D pipeline.
+ * KGraphics::m40a6a0 @0x40a6a0 - decoded in wip/kgraphics-colorfill.cpp: a
+ * DDBLT_COLORFILL Blt on the surface at +0x38. INTEGER coordinates, and a
+ * zero width or height means the whole screen (KGraphics::m_width/m_height).
+ * This is the operator test pages' caption bar. */
 void ezFillRect(int x, int y, int w, int h, unsigned int argb);
+
+/* Debug and operator-menu text. `drawTextf(KGraphics*, x, y, fmt, ...)` is a
+ * free function in the original (STUB, src/stubs.cpp:942) used by every test
+ * page - src/testinput.cpp, src/systemmenu.cpp. The strings are CP949 Korean
+ * as well as ASCII, so the portable layer owes it a real font, not a bitmap
+ * strip. Formatting stays engine-side; the platform draws a finished string. */
+void ezDrawText(int x, int y, const char *utf8, unsigned int argb);
+
+/* Save the back buffer. KGraphics::screenShot @0x40a7b0 - MATCHED. The
+ * original writes a 24-bit BMP to ScreenShot\shot%04d.bmp via GetDC/BitBlt,
+ * which is pure Win32; the port owes only the pixels. */
+int ezScreenShot(const char *path);
+
+/* ---- 3D ------------------------------------------------------------------
+ * The 2D path is pre-transformed, but the engine does set up a real camera:
+ * ModeSelectDirector's constructor @0x44b8f0 calls both of these, and its
+ * destructor restores 1.0f / 10000.0f / PI/4 (src/modeselectctor.cpp:222).
+ * The 3D content is the background meshes - createFlag @0x406620 builds a
+ * waving-banner vertex buffer, freeBuffers @0x409420 releases the three
+ * buffers a mesh owns. */
+void ezSetCamera(const float *eye3, const float *at3, const float *up3);
+void ezSetProjection(float nearZ, float farZ, float fovRadians);
 
 /* ---- audio -------------------------------------------------------------- */
 EzSound *ezSoundLoad(const char *path);
@@ -85,7 +204,10 @@ void ezCabinetWrite(int port, int value);
 
 /* ---- files -------------------------------------------------------------- */
 /* Case-insensitive, backslash-tolerant resolution over the asset tree: the
- * game hard-codes paths like "system\\TestMode\\Grid.bmp". */
+ * game hard-codes paths like "system\\TestMode\\Grid.bmp" - and mixes the case
+ * of the very same directory between call sites ("System\\PatchNote\\..." and
+ * "system\\modeselect\\..." are three lines apart in
+ * src/modeselectctor.cpp), so this is required, not a nicety. */
 int  ezPathResolve(const char *gamePath, char *out, int outSize);
 
 #ifdef __cplusplus
