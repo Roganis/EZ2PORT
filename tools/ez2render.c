@@ -208,6 +208,23 @@ static void pan_gains(unsigned char pan, double *left, double *right)
         *right = pow(10.0, ds_db / 20.0);
 }
 
+/* A bad --exe must not be reported as a bad chart: check it once, up front,
+ * and name the thing that actually broke. */
+static int check_exe(const char *exe)
+{
+    ez2_keytable k;
+    int rc = ez2_keytable_from_exe(exe, EZ2_KEY_EZ, &k);
+
+    if (rc == EZ2_KT_OK)
+        return 1;
+    fprintf(stderr,
+            "%s: --exe %s: %s\n"
+            "  It must point at your own UNPACKED EZ2AC executable, and a\n"
+            "  relative path resolves against the CURRENT directory.\n",
+            "ez2render", exe, ez2_keytable_strerror(rc));
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *exe = 0, *chart_path = 0, *out_path = 0;
@@ -241,6 +258,8 @@ int main(int argc, char **argv)
     }
 
     /* --- chart --- */
+    if (!check_exe(exe))
+        return 1;
     chart_bytes = slurp_decrypted(chart_path, exe, EZ2_KEY_EZ, &chart_n);
     if (!chart_bytes) {
         fprintf(stderr, "ez2render: cannot read/decrypt %s\n", chart_path);

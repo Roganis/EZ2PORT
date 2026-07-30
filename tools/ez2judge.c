@@ -75,6 +75,23 @@ static double jitter_next(double amplitude_ms)
     return ((double)(rng_state >> 8) / 16777216.0 * 2.0 - 1.0) * amplitude_ms;
 }
 
+/* A bad --exe must not be reported as a bad chart: check it once, up front,
+ * and name the thing that actually broke. */
+static int check_exe(const char *exe)
+{
+    ez2_keytable k;
+    int rc = ez2_keytable_from_exe(exe, EZ2_KEY_EZ, &k);
+
+    if (rc == EZ2_KT_OK)
+        return 1;
+    fprintf(stderr,
+            "%s: --exe %s: %s\n"
+            "  It must point at your own UNPACKED EZ2AC executable, and a\n"
+            "  relative path resolves against the CURRENT directory.\n",
+            "ez2judge", exe, ez2_keytable_strerror(rc));
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *exe = 0, *chart_path = 0, *ini_path_arg = 0;
@@ -104,6 +121,8 @@ int main(int argc, char **argv)
         return 2;
     }
 
+    if (!check_exe(exe))
+        return 1;
     chart_bytes = slurp_decrypted(chart_path, exe, EZ2_KEY_EZ, &chart_n);
     if (!chart_bytes || ez2_chart_parse(chart_bytes, chart_n, &chart) != EZ2_CHART_OK) {
         fprintf(stderr, "ez2judge: cannot read %s as a chart\n", chart_path);

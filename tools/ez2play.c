@@ -96,15 +96,45 @@ static unsigned char *slurp(const char *path, size_t *n)
     return b;
 }
 
+/* Load the key tables ONCE, up front, and fail loudly there.
+ *
+ * Doing it per file made every failure look like a bad file: a mistyped or
+ * relative --exe reported "cannot read CHART.ez as a chart", which points at
+ * the one thing that was fine. Diagnostics should name the thing that broke. */
+static int         keys_ready[EZ2_KEY_COUNT];
+static ez2_keytable keys[EZ2_KEY_COUNT];
+
+static int load_keys(const char *exe)
+{
+    int k, rc;
+
+    for (k = 0; k < EZ2_KEY_COUNT; k++) {
+        rc = ez2_keytable_from_exe(exe, (ez2_keykind)k, &keys[k]);
+        if (rc != EZ2_KT_OK) {
+            fprintf(stderr,
+                    "ez2play: --exe %s: %s\n"
+                    "  It must point at your own UNPACKED EZ2AC executable, and\n"
+                    "  a relative path resolves against the CURRENT directory,\n"
+                    "  not the chart's.\n",
+                    exe, ez2_keytable_strerror(rc));
+            return 0;
+        }
+        keys_ready[k] = 1;
+    }
+    return 1;
+}
+
 static unsigned char *slurp_decrypted(const char *path, const char *exe,
                                       ez2_keykind kind, size_t *n)
 {
     ez2_keytable key;
     unsigned char *raw = slurp(path, n), *plain;
 
+    (void)exe;
     if (!raw)
         return 0;
-    if (ez2_keytable_from_exe(exe, kind, &key) != EZ2_KT_OK) { free(raw); return 0; }
+    if (!keys_ready[kind]) { free(raw); return 0; }
+    key = keys[kind];
     plain = (unsigned char *)malloc(*n + 1);
     if (!plain) { free(raw); return 0; }
     ez2_decrypt(raw, *n, plain, &key);
@@ -328,6 +358,8 @@ int main(int argc, char **argv)
     }
 
     /* --- chart, rules and lanes --- */
+    if (!load_keys(exe))
+        return 1;
     chart_bytes = slurp_decrypted(chart_path, exe, EZ2_KEY_EZ, &n);
     if (!chart_bytes || ez2_chart_parse(chart_bytes, n, &chart) != EZ2_CHART_OK) {
         if (getenv("EZ2_SKIP_IF_ABSENT")) {

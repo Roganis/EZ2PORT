@@ -141,6 +141,25 @@ feeding the port and both rot.
    the real file and check you get readable INI - no window, no audio, no
    graphics needed.
 
+## Playing a chart
+
+Run from the REPO ROOT - `--exe` is a normal path and a relative one resolves
+against your current directory, not the chart's:
+
+    ./port/build/ez2play \
+      --exe original/EZ2AC_Unpacked.exe \
+      --root "/path/to/Final EX" \
+      "/path/to/Final EX/sound/6dancewith/streetmix1p-6dancewith.ez" \
+      --speed 0.8
+
+Keys: `S D F J K` are the five keys, `A`/`Q` the scratch, `Space` the pedal,
+`Esc` quits. `--auto` plays it perfectly, `--fast` runs a whole chart in a
+second for testing.
+
+Expect a **3-second lead-in**, and note that a chart's first note can be much
+later still - this one starts at 12.6 s. Both are printed at startup, along
+with that chart's own judgement windows, so nothing has to be guessed at.
+
 ## Looking at assets
 
 `ez2asset` needs your own game data and your own unpacked executable. Nothing
