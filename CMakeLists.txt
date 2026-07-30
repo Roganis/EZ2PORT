@@ -34,6 +34,7 @@ add_library(ez2core STATIC
   ez2/ezi.c
   ez2/songini.c
   ez2/score.c
+  ez2/mode.c
 )
 target_include_directories(ez2core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ez2core PUBLIC m)
@@ -50,6 +51,9 @@ target_link_libraries(ez2render PRIVATE ez2core m)
 
 add_executable(ez2judge tools/ez2judge.c)
 target_link_libraries(ez2judge PRIVATE ez2core m)
+
+add_executable(ez2lanes tools/ez2lanes.c)
+target_link_libraries(ez2lanes PRIVATE ez2core)
 
 enable_testing()
 
@@ -110,6 +114,10 @@ add_test(NAME audio_parse COMMAND test_audio)
 add_executable(test_score tests/test_score.c)
 target_link_libraries(test_score PRIVATE ez2core)
 add_test(NAME score_judge COMMAND test_score)
+
+add_executable(test_mode tests/test_mode.c)
+target_link_libraries(test_mode PRIVATE ez2core)
+add_test(NAME mode_lanes COMMAND test_mode)
 
 add_executable(test_oracle tests/test_oracle.c)
 target_link_libraries(test_oracle PRIVATE ez2core)

@@ -22,6 +22,7 @@
 #include "../ez2/chart.h"
 #include "../ez2/crypt.h"
 #include "../ez2/keytable.h"
+#include "../ez2/mode.h"
 #include "../ez2/score.h"
 #include "../ez2/songini.h"
 
@@ -84,7 +85,9 @@ int main(int argc, char **argv)
     ez2_chart chart;
     ez2_song_ini ini;
     ez2_score sc;
-    long total_notes = 0, holds = 0, hold_ticks = 0;
+    ez2_chart_id id;
+    int lanes[EZ2_MAX_LANES], lane_count = 0;
+    long total_notes = 0, holds = 0, hold_ticks = 0, backing = 0;
     int i, t, j, rc = 1;
 
     for (i = 1; i < argc; i++) {
@@ -126,13 +129,27 @@ int main(int argc, char **argv)
         fprintf(stderr, "ez2judge: no %s - using the code defaults\n", ini_path);
     }
 
+    /* WHICH TRACKS ARE LANES DEPENDS ON THE MODE, and the mode comes from the
+     * filename. Everything not in the lane set is backing audio: judging it
+     * would inflate the note count, the score maximum and therefore the rate.
+     * A 5-key chart carries far more notes than it has lanes. */
+    ez2_chart_id_parse(chart_path, &id);
+    lane_count = ez2_mode_lanes(id.mode, lanes, EZ2_MAX_LANES);
+    if (lane_count == 0) {
+        fprintf(stderr, "ez2judge: no lane set for mode '%s' - judging every "
+                        "track, which is wrong but at least says so\n",
+                id.mode_name[0] ? id.mode_name : "?");
+    }
+
     ez2_score_init(&sc, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
 
-    /* Every playable note is pressed at its own time plus the offset and
-     * jitter. Notes are walked track by track; within a track they are already
-     * in tick order, and since each press is judged against its own note the
-     * order between tracks does not change the tally. */
-    for (t = 0; t < chart.track_count; t++)
+    /* Every playable note in a LANE is pressed at its own time plus the offset
+     * and jitter. Notes are walked track by track; within a track they are
+     * already in tick order, and since each press is judged against its own
+     * note the order between tracks does not change the tally. */
+    for (t = 0; t < chart.track_count; t++) {
+        int is_lane = (lane_count == 0) || ez2_mode_uses_track(id.mode, t);
+
         for (j = 0; j < chart.tracks[t].note_count; j++) {
             const ez2_note *e = &chart.tracks[t].notes[j];
             double dt;
@@ -141,6 +158,10 @@ int main(int argc, char **argv)
 
             if (e->type != EZ2_NOTE_NOTE)
                 continue;
+            if (!is_lane) {
+                backing++;          /* auto-played; never judged */
+                continue;
+            }
             total_notes++;
 
             dt = offset_ms + (jitter_ms > 0.0 ? jitter_next(jitter_ms) : 0.0);
@@ -162,10 +183,16 @@ int main(int argc, char **argv)
                 ez2_score_add_hold_ticks(&sc, ticks);
             }
         }
+    }
 
     printf("%s\n", chart_path);
     printf("  chart   \"%s\" v%d, %.2f bpm, level %d\n", chart.name,
            chart.version, chart.bpm, ini.level);
+    printf("  mode    %s %s, %d lanes:", ez2_mode_name(id.mode),
+           ez2_tier_name(id.tier), lane_count);
+    for (i = 0; i < lane_count; i++)
+        printf(" %d", lanes[i]);
+    printf("\n");
     printf("  windows KOOL %d  COOL %d  GOOD %d  MISS %d  (ms, from the .ini)\n",
            ini.kool_ms, ini.cool_ms, ini.good_ms, ini.miss_ms);
     printf("  gauge   KOOL %+.2f  COOL %+.2f  GOOD %+.2f  MISS %+.2f  FAIL %+.2f\n",
@@ -173,8 +200,9 @@ int main(int argc, char **argv)
            ini.gauge_fail);
     printf("  input   offset %+.1f ms, jitter %.1f ms\n", offset_ms, jitter_ms);
     printf("  ---\n");
-    printf("  notes   %ld  (%ld holds, %ld tick-combos)\n",
-           total_notes, holds, hold_ticks);
+    printf("  notes   %ld judged  (%ld holds, %ld tick-combos); "
+           "%ld backing notes auto-played\n",
+           total_notes, holds, hold_ticks, backing);
     printf("  judge   KOOL %ld  COOL %ld  GOOD %ld  FAIL %ld  MISS %ld\n",
            sc.counts[EZ2_J_KOOL], sc.counts[EZ2_J_COOL], sc.counts[EZ2_J_GOOD],
            sc.counts[EZ2_J_FAIL], sc.counts[EZ2_J_MISS]);

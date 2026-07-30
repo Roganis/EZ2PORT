@@ -47,6 +47,9 @@ Two things work end to end.
   across the library), and the score formula is transcribed from the matched
   `rank()` @0x472b40 rather than paraphrased. `ez2judge` plays a chart with
   synthetic input and reports the result. Section 13.
+* **Modes and lanes.** `ez2/mode.c` maps a chart's filename to its mode and
+  that mode to the tracks it plays. Verified against all 12,361 charts by
+  `ez2lanes`: 12 of 13 modes clean, CV2Mix has no single layout. Section 14.
 
 Reading `KGraphics` against the seam changed it materially - `platform.h` is at
 revision 2 and `../docs/PORTING.md` section 7 records what was wrong and why.
@@ -79,10 +82,12 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     ez2/ezi.[ch]          .ezi keysound index (note -> sample)
     ez2/songini.[ch]      per-chart .ini: judgement windows and gauge rates
     ez2/score.[ch]        judgement, combo, score, gauge, the grade ladders
+    ez2/mode.[ch]         modes, the 64-track layout, per-mode lane sets
     tools/ez2crypt.c      decrypt/encrypt CLI
     tools/ez2asset.c      asset inspector: info / png / sweep
     tools/ez2render.c     mix a chart's keysounds to a WAV, headless
     tools/ez2judge.c      play a chart with synthetic input, report the result
+    tools/ez2lanes.c      check every mode's lane set against the whole library
     tools/ez2gfxdemo.c    drives the platform seam; also the headless smoke test
     tests/                golden-file (self-contained) and oracle (skippable)
     platform/platform.h   the seam - everything the game needs from the machine
