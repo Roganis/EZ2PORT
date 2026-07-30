@@ -1,0 +1,634 @@
+/* ez2play - a playable chart: scrolling notes, keysounds, judgement, score.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ *
+ *   ez2play --exe UNPACKED.exe CHART.ez [--root ASSETS] [--auto]
+ *           [--speed N] [--frames N] [--shot PATH]
+ *
+ * This is the first thing in the port that is a GAME rather than a tool. It
+ * puts together everything the previous milestones built and adds only the
+ * loop between them:
+ *
+ *   crypt + chart + songini   what to play, and by what rules
+ *   ezi + ssf                 what it sounds like
+ *   mode                      which tracks are lanes and which are backing
+ *   score                     what a press is worth
+ *   platform/gl               the window, the audio and the input
+ *
+ * Keys: S D F J K (+ L ; on 7-lane layouts), A/Q scratch, SPACE pedal, ESC
+ * quits. --auto plays it perfectly, which is what makes the loop testable
+ * without a person.
+ *
+ * TIME COMES FROM THE AUDIO DEVICE, not from the frame loop. A rhythm game's
+ * "now" has to be what the player hears; see ezAudioTimeMs.
+ *
+ * NOTHING IT READS MAY BE COMMITTED - it is the user's game data.
+ */
+#include "../ez2/chart.h"
+#include "../ez2/crypt.h"
+#include "../ez2/ezi.h"
+#include "../ez2/keytable.h"
+#include "../ez2/mode.h"
+#include "../ez2/score.h"
+#include "../ez2/songini.h"
+#include "../platform/platform.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* From the platform layer; not in the seam because only a player needs them. */
+unsigned int ezAudioTimeMs(void);
+int          ezAudioInit(void);
+void         ezAudioShutdown(void);
+void         ezSetAssetRoot(const char *root);
+void         ezSetTextScale(int scale);
+
+#define SCREEN_W      640
+#define SCREEN_H      480
+#define JUDGE_LINE    400.0f     /* where notes are hit */
+#define LEAD_IN_MS    3000       /* silence before the first note */
+#define MAX_NOTES     32768
+
+typedef struct {
+    double   time_ms;
+    int      lane;               /* index into the mode's lane list */
+    int      track;
+    unsigned key_index;
+    unsigned char velocity, pan;
+    unsigned hold_ticks;
+    double   hold_ms;
+    int      judged;
+} PlayNote;
+
+typedef struct {
+    double   time_ms;
+    unsigned key_index;
+    unsigned char velocity, pan;
+    int      fired;
+} AutoNote;
+
+static PlayNote  g_notes[MAX_NOTES];
+static int       g_note_count;
+static AutoNote  g_auto[MAX_NOTES];
+static int       g_auto_count;
+static EzSound  *g_samples[EZ2_EZI_SLOTS];
+
+/* ---- loading ------------------------------------------------------------ */
+
+static unsigned char *slurp(const char *path, size_t *n)
+{
+    FILE *f = fopen(path, "rb");
+    unsigned char *b;
+    long sz;
+
+    if (!f)
+        return 0;
+    if (fseek(f, 0, SEEK_END) != 0 || (sz = ftell(f)) < 0 ||
+        fseek(f, 0, SEEK_SET) != 0) { fclose(f); return 0; }
+    b = (unsigned char *)malloc((size_t)sz + 1);
+    if (!b) { fclose(f); return 0; }
+    if (fread(b, 1, (size_t)sz, f) != (size_t)sz) { free(b); fclose(f); return 0; }
+    b[sz] = 0;
+    fclose(f);
+    *n = (size_t)sz;
+    return b;
+}
+
+static unsigned char *slurp_decrypted(const char *path, const char *exe,
+                                      ez2_keykind kind, size_t *n)
+{
+    ez2_keytable key;
+    unsigned char *raw = slurp(path, n), *plain;
+
+    if (!raw)
+        return 0;
+    if (ez2_keytable_from_exe(exe, kind, &key) != EZ2_KT_OK) { free(raw); return 0; }
+    plain = (unsigned char *)malloc(*n + 1);
+    if (!plain) { free(raw); return 0; }
+    ez2_decrypt(raw, *n, plain, &key);
+    plain[*n] = 0;
+    free(raw);
+    return plain;
+}
+
+/* The tempo map, same shape as ez2render's. */
+typedef struct { unsigned int tick; float bpm; } TempoPoint;
+static TempoPoint g_tempo[4096];
+static int        g_tempo_count;
+
+static int cmp_tempo(const void *a, const void *b)
+{
+    unsigned x = ((const TempoPoint *)a)->tick, y = ((const TempoPoint *)b)->tick;
+    return x < y ? -1 : (x > y ? 1 : 0);
+}
+
+static void build_tempo(const ez2_chart *c)
+{
+    int t, j;
+
+    g_tempo_count = 0;
+    g_tempo[g_tempo_count].tick = 0;
+    g_tempo[g_tempo_count].bpm  = (c->bpm > 0.0f) ? c->bpm : 120.0f;
+    g_tempo_count++;
+
+    for (t = 0; t < c->track_count; t++)
+        for (j = 0; j < c->tracks[t].note_count; j++) {
+            const ez2_note *e = &c->tracks[t].notes[j];
+            if (e->type != EZ2_NOTE_BPM || !(e->bpm > 0.0f) || e->bpm > 1000.0f)
+                continue;
+            if (g_tempo_count >= (int)(sizeof g_tempo / sizeof g_tempo[0]))
+                break;
+            g_tempo[g_tempo_count].tick = e->tick;
+            g_tempo[g_tempo_count].bpm  = e->bpm;
+            g_tempo_count++;
+        }
+    qsort(g_tempo, (size_t)g_tempo_count, sizeof g_tempo[0], cmp_tempo);
+}
+
+static double tick_ms(unsigned int tick, unsigned int tpm)
+{
+    double per_beat = (tpm ? tpm : 192) / 4.0;
+    double t = 0.0;
+    int i;
+
+    for (i = 0; i < g_tempo_count; i++) {
+        unsigned from = g_tempo[i].tick;
+        unsigned to   = (i + 1 < g_tempo_count) ? g_tempo[i + 1].tick : tick;
+        if (from >= tick)
+            break;
+        if (to > tick)
+            to = tick;
+        t += (double)(to - from) * 60000.0 / ((double)g_tempo[i].bpm * per_beat);
+    }
+    return t;
+}
+
+static int cmp_note(const void *a, const void *b)
+{
+    double x = ((const PlayNote *)a)->time_ms, y = ((const PlayNote *)b)->time_ms;
+    return x < y ? -1 : (x > y ? 1 : 0);
+}
+
+static int cmp_auto(const void *a, const void *b)
+{
+    double x = ((const AutoNote *)a)->time_ms, y = ((const AutoNote *)b)->time_ms;
+    return x < y ? -1 : (x > y ? 1 : 0);
+}
+
+/* ---- drawing ------------------------------------------------------------ */
+
+static const unsigned int kLaneColour[] = {
+    0xff40a0ff, 0xffffffff, 0xff40a0ff, 0xffffffff, 0xff40a0ff,
+    0xffffc040, 0xffffc040, 0xffff4040, 0xff40ff80, 0xffc080ff,
+    0xff40a0ff, 0xffffffff, 0xff40a0ff, 0xffffffff, 0xff40a0ff, 0xffffc040
+};
+
+static void draw_playfield(int lane_count, double now_ms, double speed,
+                           const int *lane_down, const ez2_score *sc,
+                           const ez2_song_ini *ini, long total_notes,
+                           const char *last_judge, double last_judge_at)
+{
+    float field_w = 44.0f * lane_count;
+    float x0 = (SCREEN_W - field_w) * 0.5f;
+    char line[96];
+    int i;
+
+    /* The lane bed. */
+    ezSetBlend(2, 1);                          /* ONE / ZERO */
+    ezFillRect((int)x0, 0, (int)field_w, SCREEN_H, 0xff101018);
+
+    ezSetBlend(5, 6);                          /* SRCALPHA / INVSRCALPHA */
+    for (i = 0; i < lane_count; i++) {
+        float lx = x0 + 44.0f * i;
+        /* A pressed lane lights up - the only feedback that says the port
+         * heard the key even when no note was there. */
+        if (lane_down[i])
+            ezDrawRect(lx + 1, 0, lx + 43, SCREEN_H, 0x18ffffff);
+        ezDrawRect(lx + 43, 0, lx + 44, SCREEN_H, 0x30ffffff);
+    }
+
+    /* The judgement line. */
+    ezDrawRect(x0, JUDGE_LINE - 2, x0 + field_w, JUDGE_LINE + 2, 0xc0ff4040);
+
+    /* Notes, nearest first so an overlap reads correctly. */
+    for (i = 0; i < g_note_count; i++) {
+        PlayNote *n = &g_notes[i];
+        double dt = n->time_ms - now_ms;
+        float y, lx, hold_top;
+
+        if (n->judged && n->hold_ticks == 0)
+            continue;
+        if (dt > 4000.0 || dt < -500.0)
+            continue;
+
+        y  = (float)(JUDGE_LINE - dt * speed);
+        lx = x0 + 44.0f * n->lane;
+        if (y < -40.0f || y > SCREEN_H + 40.0f)
+            continue;
+
+        if (n->hold_ms > 0.0) {
+            hold_top = (float)(y - n->hold_ms * speed);
+            ezDrawRect(lx + 14, hold_top, lx + 30, y,
+                       n->judged ? 0x60ffffff : 0x80ffffff);
+        }
+        ezDrawRect(lx + 3, y - 6, lx + 41, y + 6,
+                   n->judged ? 0x40ffffff : kLaneColour[n->lane % 16]);
+    }
+
+    /* HUD. */
+    ezSetTextScale(2);
+    snprintf(line, sizeof line, "COMBO %ld", sc->display_combo);
+    ezDrawText(16, 16, line, 0xffffffff);
+    snprintf(line, sizeof line, "SCORE %ld", sc->score);
+    ezDrawText(16, 32, line, 0xffffffff);
+    snprintf(line, sizeof line, "%s %d.%02d%%",
+             ez2_rank_name(ez2_score_rank(ez2_score_rate(sc, total_notes))),
+             (int)ez2_score_rate(sc, total_notes),
+             (int)(ez2_score_rate(sc, total_notes) * 100) % 100);
+    ezDrawText(16, 48, line, 0xffffc040);
+
+    snprintf(line, sizeof line, "K %ld C %ld G %ld M %ld",
+             sc->counts[EZ2_J_KOOL], sc->counts[EZ2_J_COOL],
+             sc->counts[EZ2_J_GOOD], sc->counts[EZ2_J_MISS]);
+    ezDrawText(16, 440, line, 0xffa0a0a0);
+
+    /* The gauge, down the right edge. */
+    {
+        float h = (float)(sc->gauge / sc->gauge_max) * 400.0f;
+        ezDrawRect(600, 40, 624, 440, 0x40ffffff);
+        ezDrawRect(600, 440 - h, 624, 440,
+                   sc->gauge < 30.0f ? 0xffff4040 : 0xff40ff80);
+        snprintf(line, sizeof line, "%d", (int)sc->gauge);
+        ezDrawText(600, 20, line, 0xffffffff);
+    }
+
+    /* The last judgement, fading. */
+    if (last_judge && now_ms - last_judge_at < 400.0) {
+        ezSetTextScale(3);
+        ezDrawText(SCREEN_W / 2 - 30, 300, last_judge, 0xffffffff);
+        ezSetTextScale(2);
+    }
+
+    snprintf(line, sizeof line, "WINDOW %d %d %d %d",
+             ini->kool_ms, ini->cool_ms, ini->good_ms, ini->miss_ms);
+    ezDrawText(400, 16, line, 0xff808080);
+}
+
+/* ---- main --------------------------------------------------------------- */
+
+int main(int argc, char **argv)
+{
+    const char *exe = 0, *chart_path = 0, *root = 0, *shot = 0;
+    int auto_play = 0, frame_limit = -1, fast = 0;
+    double vclock = 0.0;
+    double speed = 0.5;                        /* pixels per millisecond */
+    char sibling[2048];
+    unsigned char *chart_bytes = 0, *ini_text = 0, *ezi_text = 0;
+    size_t n = 0;
+    ez2_chart chart;
+    ez2_song_ini ini;
+    ez2_ezi index;
+    ez2_chart_id id;
+    ez2_score sc;
+    int lanes[EZ2_MAX_LANES], lane_count = 0, lane_down[EZ2_MAX_LANES];
+    long total_notes = 0;
+    const char *last_judge = 0;
+    double last_judge_at = -1e9;
+    int i, t, j, frames = 0, running = 1, use_wall = 0;
+    double last_now = 0.0;
+    unsigned int start_ms = 0;
+    int next_auto = 0;
+
+    for (i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--exe") == 0 && i + 1 < argc)        exe = argv[++i];
+        else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)  root = argv[++i];
+        else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) speed = atof(argv[++i]);
+        else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) frame_limit = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc)  shot = argv[++i];
+        else if (strcmp(argv[i], "--auto") == 0)                  auto_play = 1;
+        else if (strcmp(argv[i], "--fast") == 0)                  fast = 1;
+        else if (!chart_path)                                     chart_path = argv[i];
+    }
+    if (!exe)        exe        = getenv("EZ2_EXE");
+    if (!chart_path) chart_path = getenv("EZ2_CHART");
+    if (!root)       root       = getenv("EZ2_ROOT");
+    if (!exe || !chart_path) {
+        /* Exit 77 is ctest's skip code: the game is not in this repository, so
+         * a machine without it must not fail the suite. */
+        if (getenv("EZ2_SKIP_IF_ABSENT")) {
+            fputs("SKIP: EZ2_EXE / EZ2_CHART are not set\n", stdout);
+            return 77;
+        }
+        fputs("usage: ez2play --exe UNPACKED.exe CHART.ez [--root ASSETS] "
+              "[--auto] [--fast] [--speed N] [--frames N] [--shot PATH]\n",
+              stderr);
+        return 2;
+    }
+
+    /* --- chart, rules and lanes --- */
+    chart_bytes = slurp_decrypted(chart_path, exe, EZ2_KEY_EZ, &n);
+    if (!chart_bytes || ez2_chart_parse(chart_bytes, n, &chart) != EZ2_CHART_OK) {
+        if (getenv("EZ2_SKIP_IF_ABSENT")) {
+            fprintf(stdout, "SKIP: cannot read %s\n", chart_path);
+            return 77;
+        }
+        fprintf(stderr, "ez2play: cannot read %s as a chart\n", chart_path);
+        return 1;
+    }
+    ez2_chart_id_parse(chart_path, &id);
+    lane_count = ez2_mode_lanes(id.mode, lanes, EZ2_MAX_LANES);
+    if (lane_count == 0) {
+        fprintf(stderr, "ez2play: no lane set for mode '%s'\n",
+                id.mode_name[0] ? id.mode_name : "?");
+        return 1;
+    }
+
+    /* "....ez" -> "....ini": the extension GROWS by one, so this cannot be a
+     * two-character overwrite. Getting that wrong silently opened "....in". */
+    snprintf(sibling, sizeof sibling, "%s", chart_path);
+    { size_t l = strlen(sibling);
+      if (l > 3 && l + 2 < sizeof sibling) strcpy(sibling + l - 2, "ini"); }
+    ini_text = slurp_decrypted(sibling, exe, EZ2_KEY_INI, &n);
+    if (ini_text) ez2_song_ini_parse((const char *)ini_text, n, &ini);
+    else          ez2_song_ini_defaults(&ini);
+
+    build_tempo(&chart);
+
+    /* --- split the chart into lanes and backing --- */
+    for (t = 0; t < chart.track_count; t++) {
+        int lane = -1;
+        for (i = 0; i < lane_count; i++)
+            if (lanes[i] == t) { lane = i; break; }
+
+        for (j = 0; j < chart.tracks[t].note_count; j++) {
+            const ez2_note *e = &chart.tracks[t].notes[j];
+            double when;
+
+            if (e->type != EZ2_NOTE_NOTE)
+                continue;
+            when = tick_ms(e->tick, chart.ticks_per_measure) + LEAD_IN_MS;
+
+            if (lane >= 0 && g_note_count < MAX_NOTES) {
+                PlayNote *p = &g_notes[g_note_count++];
+                p->time_ms   = when;
+                p->lane      = lane;
+                p->track     = t;
+                p->key_index = e->key_index;
+                p->velocity  = e->velocity;
+                p->pan       = e->pan;
+                p->hold_ticks = ez2_note_hold_ticks(e);
+                p->hold_ms   = p->hold_ticks
+                             ? tick_ms(e->tick + p->hold_ticks,
+                                       chart.ticks_per_measure) + LEAD_IN_MS - when
+                             : 0.0;
+                p->judged    = 0;
+                total_notes++;
+            } else if (lane < 0 && g_auto_count < MAX_NOTES) {
+                AutoNote *a = &g_auto[g_auto_count++];
+                a->time_ms   = when;
+                a->key_index = e->key_index;
+                a->velocity  = e->velocity;
+                a->pan       = e->pan;
+                a->fired     = 0;
+            }
+        }
+    }
+    qsort(g_notes, (size_t)g_note_count, sizeof g_notes[0], cmp_note);
+    qsort(g_auto,  (size_t)g_auto_count,  sizeof g_auto[0],  cmp_auto);
+
+    /* --- platform --- */
+    if (!ezPlatformInit(SCREEN_W, SCREEN_H, 0)) {
+        fprintf(stderr, "ez2play: platform init failed\n");
+        return 1;
+    }
+    if (root)
+        ezSetAssetRoot(root);
+    ezAudioInit();
+
+    /* --- samples --- */
+    snprintf(sibling, sizeof sibling, "%s", chart_path);
+    { size_t l = strlen(sibling);
+      if (l > 3 && l + 2 < sizeof sibling) strcpy(sibling + l - 2, "ezi"); }
+    ezi_text = slurp_decrypted(sibling, exe, EZ2_KEY_EZI, &n);
+    if (ezi_text && ez2_ezi_parse((const char *)ezi_text, n, &index) == EZ2_EZI_OK) {
+        char dir[1024], swapped[EZ2_EZI_NAME], full[2048];
+        const char *slash = strrchr(chart_path, '/');
+        snprintf(dir, sizeof dir, "%.*s",
+                 slash ? (int)(slash - chart_path) : 1, slash ? chart_path : ".");
+        for (i = 0; i < index.count; i++) {
+            const ez2_ezi_entry *e = &index.entries[i];
+            if (e->note < 0 || e->note >= EZ2_EZI_SLOTS || g_samples[e->note])
+                continue;
+            if (!ez2_ezi_resolve(e->name, swapped, sizeof swapped))
+                continue;
+            /* The .ezi may name another song's folder with a relative path. */
+            snprintf(full, sizeof full, "%s/%s", dir, swapped);
+            g_samples[e->note] = ezSoundLoad(full);
+        }
+        ez2_ezi_free(&index);
+    }
+
+    ez2_score_init(&sc, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    memset(lane_down, 0, sizeof lane_down);
+
+    printf("%s\n  %s %s, %d lanes, %ld notes, %d backing\n", chart_path,
+           ez2_mode_name(id.mode), ez2_tier_name(id.tier), lane_count,
+           total_notes, g_auto_count);
+    printf("  windows %d/%d/%d/%d ms   keys: S D F J K, A/Q scratch, SPACE pedal\n",
+           ini.kool_ms, ini.cool_ms, ini.good_ms, ini.miss_ms);
+    if (g_note_count)
+        printf("  first note at %.1f s, last at %.1f s (%d ms lead-in)\n",
+               g_notes[0].time_ms / 1000.0,
+               g_notes[g_note_count - 1].time_ms / 1000.0, LEAD_IN_MS);
+
+    /* WHICH CLOCK. The audio device is the right one - a rhythm game's "now"
+     * is what the player hears - but it only advances if a device is actually
+     * consuming frames. With no audio (a headless run, SDL_AUDIODRIVER=dummy)
+     * it sits at zero forever and no note ever arrives, which is exactly how
+     * the first headless run scored nothing. So: audio when it is moving,
+     * wall clock when it is not, and a virtual clock under --fast so a whole
+     * chart can be checked in a second instead of two minutes. */
+    start_ms = ezAudioTimeMs();
+    {
+        unsigned int t0 = ezTimeMs();
+        ezSleepMs(30);
+        if (ezAudioTimeMs() == start_ms) {
+            use_wall = 1;
+            start_ms = ezTimeMs();
+            printf("  (no audio clock - using the wall clock)\n");
+        }
+        (void)t0;
+    }
+
+    while (running && (frame_limit < 0 || frames < frame_limit)) {
+        double now;
+        EzInputEvent ev[32];
+        int nev;
+
+        ezBeginFrame();
+        running = ezPlatformPump();
+        if (fast) {
+            vclock += 8.0;                       /* 8 ms a frame, virtual */
+            now = vclock;
+        } else {
+            now = (double)((use_wall ? ezTimeMs() : ezAudioTimeMs()) - start_ms);
+        }
+
+        /* --- backing audio, fired as its time arrives --- */
+        while (next_auto < g_auto_count && g_auto[next_auto].time_ms <= now) {
+            AutoNote *a = &g_auto[next_auto++];
+            EzSound *s = (a->key_index < EZ2_EZI_SLOTS) ? g_samples[a->key_index] : 0;
+            if (s) {
+                ezSoundVolume(s, (int)(((double)a->velocity - 127.0) / 127.0 * 5000.0));
+                ezSoundPan(s, (int)((double)a->pan * 20000.0 / 127.0) - 10000);
+                ezSoundPlay(s, 0);
+            }
+        }
+
+        /* --- input --- */
+        nev = ezInputEvents(ev, 32);
+        for (i = 0; i < nev; i++) {
+            int lane = -1;
+
+            /* Channel to lane. The scratch is two directions onto one lane;
+             * beyond that this is positional and follows mode.c's order,
+             * which is the part that is NOT verified - see mode.h. */
+            switch (ev[i].channel) {
+            case EZ_IN_KEY1: case EZ_IN_KEY2: case EZ_IN_KEY3:
+            case EZ_IN_KEY4: case EZ_IN_KEY5:
+                lane = ev[i].channel - EZ_IN_KEY1;
+                break;
+            case EZ_IN_KEY6: lane = 5; break;
+            case EZ_IN_KEY7: lane = 6; break;
+            case EZ_IN_SCRATCH_UP: case EZ_IN_SCRATCH_DOWN:
+                lane = lane_count - 2; break;
+            case EZ_IN_PEDAL:
+                lane = lane_count - 1; break;
+            default: break;
+            }
+            if (lane < 0 || lane >= lane_count)
+                continue;
+            lane_down[lane] = ev[i].down;
+            if (!ev[i].down || auto_play)
+                continue;
+
+            /* The nearest unjudged note in this lane. */
+            {
+                double press = now;
+                int best = -1;
+                double best_dt = 1e9;
+
+                for (j = 0; j < g_note_count; j++) {
+                    PlayNote *p = &g_notes[j];
+                    double dt;
+                    if (p->judged || p->lane != lane)
+                        continue;
+                    dt = press - p->time_ms;
+                    if (dt < -(double)ini.miss_ms) break;   /* sorted by time */
+                    if (dt > (double)ini.miss_ms) continue;
+                    if (dt < 0 ? -dt : dt) {
+                        double a = dt < 0 ? -dt : dt;
+                        if (a < best_dt) { best_dt = a; best = j; }
+                    } else { best_dt = 0; best = j; }
+                }
+                if (best >= 0) {
+                    ez2_judgement v = ez2_judge(press - g_notes[best].time_ms, &ini);
+                    if (v != EZ2_J_NONE) {
+                        g_notes[best].judged = 1;
+                        ez2_score_apply(&sc, v, &ini);
+                        if (v != EZ2_J_MISS && g_notes[best].hold_ticks)
+                            ez2_score_add_hold_ticks(&sc,
+                                ez2_long_note_ticks(g_notes[best].hold_ticks,
+                                                    chart.ticks_per_measure, 0));
+                        last_judge = ez2_judgement_name(v);
+                        last_judge_at = now;
+                    }
+                }
+            }
+        }
+
+        /* --- notes that aged out, and auto-play --- */
+        for (j = 0; j < g_note_count; j++) {
+            PlayNote *p = &g_notes[j];
+            if (p->judged)
+                continue;
+            if (auto_play) {
+                if (now < p->time_ms)
+                    break;                       /* sorted */
+                p->judged = 1;
+                ez2_score_apply(&sc, EZ2_J_KOOL, &ini);
+                if (p->hold_ticks)
+                    ez2_score_add_hold_ticks(&sc,
+                        ez2_long_note_ticks(p->hold_ticks,
+                                            chart.ticks_per_measure, 0));
+                last_judge = "KOOL";
+                last_judge_at = now;
+            } else if (now - p->time_ms > (double)ini.miss_ms) {
+                p->judged = 1;
+                ez2_score_apply(&sc, EZ2_JUDGE_UNHIT, &ini);
+                last_judge = "MISS";
+                last_judge_at = now;
+            } else {
+                break;                           /* sorted */
+            }
+            /* A judged note still plays its keysound - the notes ARE the
+             * music, so a missed note must not silence the song. */
+            {
+                EzSound *s = (p->key_index < EZ2_EZI_SLOTS)
+                           ? g_samples[p->key_index] : 0;
+                if (s) {
+                    ezSoundVolume(s, (int)(((double)p->velocity - 127.0) / 127.0 * 5000.0));
+                    ezSoundPan(s, (int)((double)p->pan * 20000.0 / 127.0) - 10000);
+                    ezSoundPlay(s, 0);
+                }
+            }
+        }
+
+        last_now = now;
+        draw_playfield(lane_count, now, speed, lane_down, &sc, &ini,
+                       total_notes, last_judge, last_judge_at);
+
+        ezEndFrame();
+        /* Capture the LAST frame, not the first: at frame 1 the lead-in has
+         * not elapsed and the field is empty, which looks like a broken
+         * renderer rather than a working one. */
+        if (shot && frame_limit > 0 && frames == frame_limit - 1)
+            printf("screenshot: %s\n", ezScreenShot(shot) ? "written" : "FAILED");
+        ezPresent();
+        frames++;
+        if (frame_limit < 0)
+            ezSleepMs(1);
+    }
+
+    printf("  ---\n");
+    printf("  %d frames, %.1f s of chart on the %s clock\n",
+           frames, last_now / 1000.0,
+           fast ? "virtual" : (use_wall ? "wall" : "audio"));
+    printf("  KOOL %ld  COOL %ld  GOOD %ld  MISS %ld\n",
+           sc.counts[EZ2_J_KOOL], sc.counts[EZ2_J_COOL],
+           sc.counts[EZ2_J_GOOD], sc.counts[EZ2_J_MISS]);
+    printf("  max combo %ld, score %ld, rate %.2f%%, rank %s, gauge %.1f\n",
+           sc.max_combo, sc.score, ez2_score_rate(&sc, total_notes),
+           ez2_rank_name(ez2_score_rank(ez2_score_rate(&sc, total_notes))),
+           sc.gauge);
+
+    /* A machine-checkable verdict. An --auto run that reached the end of the
+     * chart must have judged every note KOOL and scored exactly the maximum -
+     * the same invariant test_score asserts, but through the whole loop. */
+    if (auto_play && sc.counts[EZ2_J_KOOL] == total_notes && total_notes > 0 &&
+        sc.score == ez2_score_max(total_notes))
+        printf("AUTOPLAY PERFECT\n");
+
+    for (i = 0; i < EZ2_EZI_SLOTS; i++)
+        if (g_samples[i])
+            ezSoundFree(g_samples[i]);
+    ezAudioShutdown();
+    ezPlatformShutdown();
+    ez2_chart_free(&chart);
+    free(chart_bytes);
+    free(ini_text);
+    free(ezi_text);
+    return 0;
+}

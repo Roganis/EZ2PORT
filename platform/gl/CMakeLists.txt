@@ -8,6 +8,8 @@ endif()
 
 add_library(ez2platform_gl STATIC
   gl_platform.c
+  gl_audio.c
+  gl_input.c
   glfuncs.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezpath.c
 )

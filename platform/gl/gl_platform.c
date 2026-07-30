@@ -438,18 +438,28 @@ void ezPlatformShutdown(void)
     SDL_Quit();
 }
 
+/* gl_input.c */
+void ez2_input_key(SDL_Scancode sc, int down, unsigned int time_ms);
+
 int ezPlatformPump(void)
 {
     SDL_Event e;
     int running = 1;
 
     while (SDL_PollEvent(&e)) {
-        if (e.type == SDL_EVENT_QUIT)
+        if (e.type == SDL_EVENT_QUIT) {
             running = 0;
-        else if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE)
-            running = 0;
-        else if (e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)
+        } else if (e.type == SDL_EVENT_KEY_DOWN ||
+                   e.type == SDL_EVENT_KEY_UP) {
+            if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE)
+                running = 0;
+            /* The event carries the time it ARRIVED, which is what judgement
+             * needs - see platform.h. SDL timestamps in nanoseconds. */
+            ez2_input_key(e.key.scancode, e.type == SDL_EVENT_KEY_DOWN,
+                          (unsigned int)(e.key.timestamp / 1000000u));
+        } else if (e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
             update_letterbox();
+        }
     }
     return running;
 }
@@ -720,12 +730,83 @@ void ezFillRect(int x, int y, int w, int h, unsigned int argb)
     glDisable(GL_SCISSOR_TEST);
 }
 
+/* A 3x5 bitmap font: digits, upper case and a few symbols.
+ *
+ * Deliberately minimal. drawTextf's real strings are CP949 Korean as well as
+ * ASCII (src/testinput.cpp) and will need a real font with a real encoding;
+ * this covers a HUD - numbers, a grade, a judgement name - and says so rather
+ * than pretending to be that font. Unmapped characters draw nothing.
+ *
+ * Each glyph is 5 rows of 3 bits, top row first, bit 2 = leftmost column. */
+static const unsigned char kFont[][5] = {
+    {0,0,0,0,0},                         /* space */
+    {7,5,5,5,7}, {2,6,2,2,7}, {7,1,7,4,7}, {7,1,7,1,7}, {5,5,7,1,1},
+    {7,4,7,1,7}, {7,4,7,5,7}, {7,1,1,1,1}, {7,5,7,5,7}, {7,5,7,1,7},
+    {7,5,7,5,5}, {6,5,6,5,6}, {7,4,4,4,7}, {6,5,5,5,6}, {7,4,7,4,7},
+    {7,4,7,4,4}, {7,4,5,5,7}, {5,5,7,5,5}, {7,2,2,2,7}, {1,1,1,5,7},
+    {5,5,6,5,5}, {4,4,4,4,7}, {5,7,7,5,5}, {5,7,7,7,5}, {7,5,5,5,7},
+    {7,5,7,4,4}, {7,5,5,7,1}, {7,5,6,5,5}, {7,4,7,1,7}, {7,2,2,2,2},
+    {5,5,5,5,7}, {5,5,5,5,2}, {5,5,7,7,5}, {5,5,2,5,5}, {5,5,7,2,2},
+    {7,1,2,4,7},
+    {0,2,0,2,0},                         /* : */
+    {5,1,2,4,5},                         /* % */
+    {0,0,7,0,0},                         /* - */
+    {0,0,0,0,2},                         /* . */
+    {1,1,2,4,4},                         /* / */
+    {0,2,7,2,0}                          /* + */
+};
+
+static int glyph_index(int c)
+{
+    if (c == ' ')                return 0;
+    if (c >= '0' && c <= '9')    return 1 + (c - '0');
+    if (c >= 'A' && c <= 'Z')    return 11 + (c - 'A');
+    if (c >= 'a' && c <= 'z')    return 11 + (c - 'a');
+    switch (c) {
+    case ':': return 37;
+    case '%': return 38;
+    case '-': return 39;
+    case '.': return 40;
+    case '/': return 41;
+    case '+': return 42;
+    default:  return -1;
+    }
+}
+
+static int g_text_scale = 2;
+
+void ezSetTextScale(int scale)
+{
+    g_text_scale = scale > 0 ? scale : 1;
+}
+
 void ezDrawText(int x, int y, const char *utf8, unsigned int argb)
 {
-    /* TODO: a real font. drawTextf's strings are CP949 Korean as well as
-     * ASCII (src/testinput.cpp), so a bitmap strip will not do. Nothing is
-     * drawn rather than something wrong. */
-    (void)x; (void)y; (void)utf8; (void)argb;
+    int px = x, s = g_text_scale;
+    const char *p;
+
+    if (!utf8)
+        return;
+    /* Text is drawn as untextured quads, so it needs the combiner in a state
+     * where the diffuse colour reaches the framebuffer. */
+    ezSetCombiner(0);
+    ezBindTexture(0, 0);
+    ezBindTexture(1, 0);
+
+    for (p = utf8; *p; p++) {
+        int gi = glyph_index((unsigned char)*p);
+        int row, col;
+
+        if (gi >= 0) {
+            for (row = 0; row < 5; row++)
+                for (col = 0; col < 3; col++)
+                    if (kFont[gi][row] & (1 << (2 - col)))
+                        ezDrawRect((float)(px + col * s), (float)(y + row * s),
+                                   (float)(px + col * s + s),
+                                   (float)(y + row * s + s), argb);
+        }
+        px += 4 * s;
+    }
 }
 
 int ezScreenShot(const char *path)
@@ -761,16 +842,7 @@ void ezSetCamera(const float *eye3, const float *at3, const float *up3)
 { (void)eye3; (void)at3; (void)up3; }
 void ezSetProjection(float n, float f, float fov) { (void)n; (void)f; (void)fov; }
 
-EzSound *ezSoundLoad(const char *path)     { (void)path; return 0; }
-void     ezSoundFree(EzSound *s)           { (void)s; }
-void     ezSoundPlay(EzSound *s, int loop) { (void)s; (void)loop; }
-void     ezSoundStop(EzSound *s)           { (void)s; }
-void     ezSoundVolume(EzSound *s, int v)  { (void)s; (void)v; }
-void     ezSoundPan(EzSound *s, int p)     { (void)s; (void)p; }
-int      ezSoundPlaying(EzSound *s)        { (void)s; return 0; }
-
-void ezInputPoll(void) { }
-int  ezInputDown(int channel) { (void)channel; return 0; }
+/* Audio lives in gl_audio.c and input in gl_input.c. */
 
 /* Reporting "no board" is COMPLETE, not a placeholder: the original already
  * gates all 24 port instructions on the flag at 0x4200f4. */

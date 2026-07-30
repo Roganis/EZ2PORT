@@ -9,7 +9,9 @@ using modern APIs instead of DirectDraw7 / DirectSound / DirectInput.
 
 ## Status
 
-Two things work end to end.
+**A chart is playable.** `ez2play` scrolls notes, fires keysounds, judges
+presses, moves the gauge and produces a grade - see section 15. Everything
+below is what it is built from.
 
 * **The file cipher.** `ez2/crypt.c` decrypts the game's `.ini`, `.ez` and
   `.ezi`, ported from `../wip/crypt.cpp`. Validated against the real game: the
@@ -50,6 +52,9 @@ Two things work end to end.
 * **Modes and lanes.** `ez2/mode.c` maps a chart's filename to its mode and
   that mode to the tracks it plays. Verified against all 12,361 charts by
   `ez2lanes`: 12 of 13 modes clean, CV2Mix has no single layout. Section 14.
+* **The play loop.** `ez2play` + SDL3 audio and timestamped keyboard input in
+  `platform/gl/`. Time comes from the audio device, not the frame loop.
+  Section 15.
 
 Reading `KGraphics` against the seam changed it materially - `platform.h` is at
 revision 2 and `../docs/PORTING.md` section 7 records what was wrong and why.
@@ -88,6 +93,7 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     tools/ez2render.c     mix a chart's keysounds to a WAV, headless
     tools/ez2judge.c      play a chart with synthetic input, report the result
     tools/ez2lanes.c      check every mode's lane set against the whole library
+    tools/ez2play.c       the playable loop: notes, sound, judgement, score
     tools/ez2gfxdemo.c    drives the platform seam; also the headless smoke test
     tests/                golden-file (self-contained) and oracle (skippable)
     platform/platform.h   the seam - everything the game needs from the machine

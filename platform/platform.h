@@ -194,6 +194,41 @@ int      ezSoundPlaying(EzSound *s);
 void ezInputPoll(void);
 int  ezInputDown(int channel);
 
+/* NEW, and a deliberate divergence worth stating plainly.
+ *
+ * Polling a level once a frame quantises every press to the frame interval -
+ * 16.7 ms at 60 Hz. The KOOL window on a real chart is 6 ms, and on some
+ * charts 4. A frame-quantised port cannot award a judgement it is not able to
+ * measure, so timing would be decided by where a press happened to land
+ * relative to a vsync rather than by the player.
+ *
+ * So the portable layer also exposes press/release EVENTS carrying the time
+ * they actually arrived. The engine's polled view above is unchanged and still
+ * drives everything that is not judgement.
+ *
+ * This makes the port MORE precise than the original rather than equal to it,
+ * which is a divergence inside the "must be exact" column and is recorded as
+ * such in docs/PORTING.md section 15. */
+typedef struct EzInputEvent {
+    int          channel;
+    int          down;        /* 1 = pressed, 0 = released */
+    unsigned int time_ms;     /* when it arrived, on ezTimeMs's clock */
+} EzInputEvent;
+
+/* Drain up to `max` events; returns how many were written. */
+int ezInputEvents(EzInputEvent *out, int max);
+
+/* Logical channels. The cabinet's own numbering is Obj40C180's 128-entry
+ * table, which is not modelled yet; these are the port's, and the mapping to
+ * real keys lives in the backend. */
+enum {
+    EZ_IN_KEY1 = 0, EZ_IN_KEY2, EZ_IN_KEY3, EZ_IN_KEY4, EZ_IN_KEY5,
+    EZ_IN_KEY6, EZ_IN_KEY7,
+    EZ_IN_SCRATCH_UP, EZ_IN_SCRATCH_DOWN,
+    EZ_IN_PEDAL,
+    EZ_IN_START, EZ_IN_COUNT
+};
+
 /* ---- cabinet I/O -------------------------------------------------------- */
 /* Ports 0x100..0x105 in the original, and ALREADY gated on the flag at
  * 0x4200f4 - so a port can simply report "no board" and the existing code path

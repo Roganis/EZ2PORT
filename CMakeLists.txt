@@ -76,6 +76,20 @@ if(SDL3_FOUND OR SDL2_FOUND)
   if(EZ2_RENDERER STREQUAL "gl" AND SDL3_FOUND)
     add_executable(ez2gfxdemo tools/ez2gfxdemo.c)
     target_link_libraries(ez2gfxdemo PRIVATE ez2platform_gl)
+
+    # The first thing in the port that is a game rather than a tool.
+    add_executable(ez2play tools/ez2play.c)
+    target_link_libraries(ez2play PRIVATE ez2platform_gl ez2core m)
+
+    # The whole loop, end to end: an auto-play run must judge every note KOOL
+    # and score exactly the theoretical maximum. Needs the game, so it skips
+    # itself when EZ2_CHART is unset.
+    add_test(NAME play_autoplay
+             COMMAND ez2play --auto --fast --frames 20000)
+    set_tests_properties(play_autoplay PROPERTIES
+      SKIP_RETURN_CODE 77
+      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
+      PASS_REGULAR_EXPRESSION "AUTOPLAY PERFECT")
     add_test(NAME gfx_smoke
              COMMAND ez2gfxdemo --frames 2 --shot ${CMAKE_CURRENT_BINARY_DIR}/smoke.bmp)
     set_tests_properties(gfx_smoke PROPERTIES
