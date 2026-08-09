@@ -30,6 +30,7 @@
 #include "../ez2/ezi.h"
 #include "../ez2/font.h"
 #include "../ez2/gds.h"
+#include "../ez2/keyconf.h"
 #include "../ez2/keytable.h"
 #include "../ez2/mixparam.h"
 #include "../ez2/mode.h"
@@ -42,6 +43,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* THE TWO CHANNEL ENUMS HAVE TO AGREE, and this is the only file that sees
+ * both - ez2core must not depend on the seam, so keyconf.h repeats the list
+ * rather than including platform.h. Checked here so a channel added to one and
+ * not the other is a compile error rather than a silently mis-routed key.
+ * (A negative-size typedef, not _Static_assert: the port builds as C99.) */
+typedef char ez2_channel_enums_agree[
+    ((int)EZ2_KEY_CHANNELS == (int)EZ_IN_COUNT) ? 1 : -1];
 
 /* From the platform layer; not in the seam because only a player needs them. */
 unsigned int ezAudioTimeMs(void);
@@ -1255,7 +1264,7 @@ int main(int argc, char **argv)
     int auto_play = 0, frame_limit = -1, fast = 0, save = 0;
     const char *player = "EZ2AC_FN";
     double speed = 0.5;                        /* pixels per millisecond */
-    const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0;
+    const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0, *keys_path = 0;
     char picked[1024];
     ez2_songdb db;
     int select_mode = 0, have_db = 0;
@@ -1274,12 +1283,14 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--fast") == 0)                  fast = 1;
         else if (strcmp(argv[i], "--save") == 0)                  save = 1;
         else if (strcmp(argv[i], "--select") == 0)                select_mode = 1;
+        else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc)  keys_path = argv[++i];
         else if (strcmp(argv[i], "--name") == 0 && i + 1 < argc) { player = argv[++i]; save = 1; }
         else if (!chart_path)                                     chart_path = argv[i];
     }
     if (!exe)        exe        = getenv("EZ2_EXE");
     if (!chart_path) chart_path = getenv("EZ2_CHART");
     if (!root)       root       = getenv("EZ2_ROOT");
+    if (!keys_path)  keys_path  = getenv("EZ2_KEYS");
 
     /* NAME A SONG INSTEAD OF A PATH, which is what select does. The table
      * gives the chart folder and the tiers the mode offers; see
@@ -1353,6 +1364,7 @@ int main(int argc, char **argv)
               "repeat\n"
               "  --save / --name NNNNNNNN writes the result into the chart's "
               "top five\n"
+              "  --keys FILE rebinds the keyboard; see port/ez2/keyconf.h\n"
               "  (ez2judge --list prints a mode's songs)\n",
               stderr);
         return 2;
@@ -1376,6 +1388,42 @@ int main(int argc, char **argv)
     if (root)
         ezSetAssetRoot(root);
     ezAudioInit();
+
+    /* WHICH KEYS. The seam's channels are what the mode's .gds routes to lanes;
+     * which physical key raises a channel is a preference, and this is where a
+     * player states it. See ez2/keyconf.h for why the two are separate. */
+    {
+        ez2_keyconf kc;
+        int ch, bad = 0, rc;
+
+        ez2_keyconf_defaults(&kc);
+        if (keys_path) {
+            rc = ez2_keyconf_load(keys_path, &kc, &bad);
+            if (rc == EZ2_KEYCONF_ABSENT)
+                fprintf(stderr, "ez2play: no key config at %s - using the "
+                                "defaults\n", keys_path);
+            else if (rc < 0)
+                fprintf(stderr, "ez2play: %s could not be read\n", keys_path);
+            else if (bad)
+                fprintf(stderr, "ez2play: %s line %d names no channel\n",
+                        keys_path, bad);
+        }
+        for (ch = 0; ch < EZ2_KEY_CHANNELS; ch++) {
+            const char *ptrs[EZ2_KEY_ALTS];
+            int a, got;
+
+            for (a = 0; a < kc.count[ch]; a++)
+                ptrs[a] = kc.names[ch][a];
+            for (a = 0; a < kc.count[ch]; a++)
+                if (!ezKeyNameValid(ptrs[a]))
+                    fprintf(stderr, "ez2play: %s: no key is called \"%s\"\n",
+                            ez2_keyconf_channel_name(ch), ptrs[a]);
+            got = ezBindKeys(ch, ptrs, kc.count[ch]);
+            if (got == 0 && kc.count[ch] > 0)
+                fprintf(stderr, "ez2play: %s is now unbound\n",
+                        ez2_keyconf_channel_name(ch));
+        }
+    }
 
     /* The real font if the game tree has it, the 3x5 fallback otherwise. Both
      * screens below assume 16px glyphs when it is there, which is why the

@@ -242,6 +242,20 @@ typedef struct EzInputEvent {
 /* Drain up to `max` events; returns how many were written. */
 int ezInputEvents(EzInputEvent *out, int max);
 
+/* Rebind a channel to one or more physical keys, by SDL scancode NAME
+ * ("S", "Space", "Left Shift"). Replaces whatever the channel had; a `count`
+ * of zero unbinds it. Returns how many names resolved, so a caller can report
+ * the ones that did not.
+ *
+ * The backend owns scancodes and `ez2/keyconf.c` owns the file format, which
+ * is why this takes names and not codes: the parser then needs no SDL and is
+ * testable with no window. */
+int ezBindKeys(int channel, const char *const *names, int count);
+
+/* 1 if the backend knows that key name. For diagnostics: without it a caller
+ * can see that a binding failed but not say which name was wrong. */
+int ezKeyNameValid(const char *name);
+
 /* Logical channels. The cabinet's own numbering is Obj40C180's 128-entry
  * table, which is not modelled yet; these are the port's, and the mapping to
  * real keys lives in the backend. */

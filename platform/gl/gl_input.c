@@ -24,20 +24,52 @@
 
 /* The default map. The cabinet's five keys sit under the left hand, the
  * scratch is a two-direction control (up/down), and the pedal is the space
- * bar. Nothing here claims to be the arcade layout - it is a keyboard. */
-static const SDL_Scancode kBindings[EZ_IN_COUNT] = {
-    SDL_SCANCODE_S,       /* KEY1 */
-    SDL_SCANCODE_D,       /* KEY2 */
-    SDL_SCANCODE_F,       /* KEY3 */
-    SDL_SCANCODE_J,       /* KEY4 */
-    SDL_SCANCODE_K,       /* KEY5 */
-    SDL_SCANCODE_L,       /* KEY6 - 7-key layouts */
-    SDL_SCANCODE_SEMICOLON,/* KEY7 */
-    SDL_SCANCODE_A,       /* SCRATCH_UP */
-    SDL_SCANCODE_Q,       /* SCRATCH_DOWN */
-    SDL_SCANCODE_SPACE,   /* PEDAL */
-    SDL_SCANCODE_RETURN   /* START */
+ * bar. Nothing here claims to be the arcade layout - it is a keyboard, and
+ * ezBindKeys replaces any of it (see ez2/keyconf.h for the file that does).
+ *
+ * ALTERNATES ARE PER CHANNEL, not per key: several physical keys may raise one
+ * channel. That is not the same thing as the turntable's two directions, which
+ * are two CHANNELS the mode's .gds happens to route to one lane. */
+#define MAX_ALTS 4
+
+static SDL_Scancode g_bind[EZ_IN_COUNT][MAX_ALTS] = {
+    { SDL_SCANCODE_S },         /* KEY1 */
+    { SDL_SCANCODE_D },         /* KEY2 */
+    { SDL_SCANCODE_F },         /* KEY3 */
+    { SDL_SCANCODE_J },         /* KEY4 */
+    { SDL_SCANCODE_K },         /* KEY5 */
+    { SDL_SCANCODE_L },         /* KEY6 - 7-key layouts */
+    { SDL_SCANCODE_SEMICOLON }, /* KEY7 */
+    { SDL_SCANCODE_A },         /* SCRATCH_UP */
+    { SDL_SCANCODE_Q },         /* SCRATCH_DOWN */
+    { SDL_SCANCODE_SPACE },     /* PEDAL */
+    { SDL_SCANCODE_RETURN }     /* START */
 };
+static int g_nbind[EZ_IN_COUNT] = { 1,1,1,1,1,1,1,1,1,1,1 };
+
+int ezKeyNameValid(const char *name)
+{
+    return name && SDL_GetScancodeFromName(name) != SDL_SCANCODE_UNKNOWN;
+}
+
+int ezBindKeys(int channel, const char *const *names, int count)
+{
+    int i, n = 0;
+
+    if (channel < 0 || channel >= EZ_IN_COUNT)
+        return 0;
+    if (count > MAX_ALTS)
+        count = MAX_ALTS;
+
+    for (i = 0; i < count; i++) {
+        SDL_Scancode sc = names && names[i] ? SDL_GetScancodeFromName(names[i])
+                                            : SDL_SCANCODE_UNKNOWN;
+        if (sc != SDL_SCANCODE_UNKNOWN)
+            g_bind[channel][n++] = sc;
+    }
+    g_nbind[channel] = n;
+    return n;
+}
 
 static int          g_down[EZ_IN_COUNT];
 static EzInputEvent g_queue[EVENT_QUEUE];
@@ -49,7 +81,11 @@ void ez2_input_key(SDL_Scancode sc, int down, unsigned int time_ms)
     int ch;
 
     for (ch = 0; ch < EZ_IN_COUNT; ch++) {
-        if (kBindings[ch] != sc)
+        int a, hit = 0;
+
+        for (a = 0; a < g_nbind[ch]; a++)
+            if (g_bind[ch][a] == sc) { hit = 1; break; }
+        if (!hit)
             continue;
         if (g_down[ch] == down)
             return;                 /* a key repeat is not a new press */

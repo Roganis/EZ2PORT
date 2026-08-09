@@ -106,6 +106,7 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     ez2/ssf.[ch]          .ssf keysound samples, and WAV output
     ez2/ezi.[ch]          .ezi keysound index (note -> sample)
     ez2/font.[ch]         the game's own fontEn.dat / fontkr.dat, CP949 text
+    ez2/keyconf.[ch]      which physical keys raise which input channel
     ez2/ranking.[ch]      rank_<mode>_<chart>.bin - a chart's local top five
     ez2/songini.[ch]      per-chart .ini: judgement windows and gauge rates
     ez2/score.[ch]        judgement, combo, score, gauge, the grade ladders
@@ -192,6 +193,10 @@ needs no window or audio device.
 Song select, play, result, back to select. `A`/`Q` move the cursor, `S`/`K`
 change the difficulty, `Enter` plays and `Esc` leaves — the cabinet's own
 controls, because song select on the real machine scrolls with the turntable.
+
+`--keys FILE` rebinds the keyboard — copy `keys.example.ini` and edit it. The
+bindings are *yours*; which lane a key drives is the mode's `.gds` and is not
+configurable, because it is the game's own data.
 
 `--song KEY` starts on (and immediately plays) that song, which is also how the
 session is smoke-tested with nobody at the keyboard. `--select` does **not**

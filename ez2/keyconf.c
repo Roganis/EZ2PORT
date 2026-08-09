@@ -1,0 +1,221 @@
+/* Which physical keys drive which input channel. See keyconf.h.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ */
+#include "keyconf.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Spelled as a config file spells them, and matched ignoring case. The order
+ * IS the channel order - keyconf.h's enum indexes this. */
+static const char *const kChannelNames[EZ2_KEY_CHANNELS] = {
+    "Key1", "Key2", "Key3", "Key4", "Key5", "Key6", "Key7",
+    "Scratch1", "Scratch2", "Pedal", "Start"
+};
+
+/* SDL scancode names, AS SDL SPELLS THEM - which is not always the obvious
+ * word: the semicolon key is ";" and "Semicolon" resolves to nothing. This
+ * file only carries the strings; the backend resolves them. */
+static const char *const kDefaults[EZ2_KEY_CHANNELS] = {
+    "S", "D", "F", "J", "K", "L", ";",
+    "A", "Q", "Space", "Return"
+};
+
+static int ci_equal(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++) {
+        int x = (unsigned char)*a, y = (unsigned char)*b;
+        if (x >= 'A' && x <= 'Z') x += 32;
+        if (y >= 'A' && y <= 'Z') y += 32;
+        if (x != y)
+            return 0;
+    }
+    return *a == 0 && *b == 0;
+}
+
+const char *ez2_keyconf_channel_name(int channel)
+{
+    if (channel < 0 || channel >= EZ2_KEY_CHANNELS)
+        return 0;
+    return kChannelNames[channel];
+}
+
+int ez2_keyconf_channel_from_name(const char *name)
+{
+    int i;
+
+    if (name == 0)
+        return -1;
+    for (i = 0; i < EZ2_KEY_CHANNELS; i++)
+        if (ci_equal(name, kChannelNames[i]))
+            return i;
+    return -1;
+}
+
+void ez2_keyconf_defaults(ez2_keyconf *out)
+{
+    int i;
+
+    if (out == 0)
+        return;
+    memset(out, 0, sizeof *out);
+    for (i = 0; i < EZ2_KEY_CHANNELS; i++) {
+        strncpy(out->names[i][0], kDefaults[i], EZ2_KEY_NAME - 1);
+        out->count[i] = 1;
+    }
+}
+
+/* Whitespace only. Comments are NOT handled here - see below. */
+static char *clean(char *s)
+{
+    char *end;
+
+    while (*s == ' ' || *s == '\t')
+        s++;
+    end = s + strlen(s);
+    while (end > s && (end[-1] == ' ' || end[-1] == '\t' ||
+                       end[-1] == '\r' || end[-1] == '\n'))
+        *--end = 0;
+    return s;
+}
+
+/* SPLITTING A VALUE IS QUOTE-AWARE, AND IT HAS TO BE: `;` and `#` start a
+ * comment, and `;` is also SDL's NAME FOR THE SEMICOLON KEY. Without quoting,
+ * `Key7 = ;` - the obvious way to write the default binding - silently unbinds
+ * the channel instead. So a name may be quoted, and inside quotes nothing is
+ * a comment and nothing is a separator:
+ *
+ *     Key7 = ";"           the semicolon key
+ *     Key7 = ";", "#"      two of them
+ *     Key1 = Z ; a note    a trailing comment, since the ; is outside quotes
+ *
+ * Writes up to `max` names into `out` and returns how many. */
+static int split_value(char *val, char out[][EZ2_KEY_NAME], int max)
+{
+    int n = 0;
+
+    while (n < max) {
+        char name[EZ2_KEY_NAME];
+        size_t len = 0;
+        int quoted = 0, comma = 0, comment = 0;
+
+        while (*val == ' ' || *val == '\t')
+            val++;
+
+        while (*val) {
+            if (*val == '"') {
+                quoted = !quoted;
+                val++;
+                continue;
+            }
+            if (!quoted) {
+                if (*val == ';' || *val == '#') { comment = 1; break; }
+                if (*val == ',')               { val++; comma = 1; break; }
+            }
+            if (len + 1 < sizeof name)
+                name[len++] = *val;
+            val++;
+        }
+        while (len && (name[len - 1] == ' ' || name[len - 1] == '\t'))
+            len--;
+        name[len] = 0;
+
+        if (len) {
+            memcpy(out[n], name, len + 1);
+            n++;
+        }
+        if (comment || (!comma && *val == 0))
+            break;
+    }
+    return n;
+}
+
+int ez2_keyconf_parse(const char *text, size_t n, ez2_keyconf *out,
+                      int *bad_line)
+{
+    char line[512];
+    size_t i = 0;
+    int lineno = 0, set = 0;
+
+    if (bad_line)
+        *bad_line = 0;
+    if (text == 0 || out == 0)
+        return EZ2_KEYCONF_ERR_ARG;
+
+    while (i < n) {
+        size_t len = 0;
+        char *p, *eq, *key;
+        int channel;
+
+        while (i < n && text[i] != '\n' && len + 1 < sizeof line)
+            line[len++] = text[i++];
+        while (i < n && text[i] != '\n')
+            i++;                          /* an over-long line is truncated */
+        if (i < n)
+            i++;
+        line[len] = 0;
+        lineno++;
+
+        p = clean(line);
+        /* blank, a whole-line comment, or a section head */
+        if (*p == 0 || *p == ';' || *p == '#' || *p == '[')
+            continue;
+
+        eq = strchr(p, '=');
+        if (eq == 0) {
+            if (bad_line && *bad_line == 0)
+                *bad_line = lineno;
+            continue;
+        }
+        *eq = 0;
+        key = clean(p);
+
+        channel = ez2_keyconf_channel_from_name(key);
+        if (channel < 0) {
+            if (bad_line && *bad_line == 0)
+                *bad_line = lineno;
+            continue;
+        }
+
+        /* A named channel is REPLACED, not added to - otherwise a file could
+         * only ever grow the map and never narrow it. An empty value is a
+         * legitimate "nothing drives this". */
+        out->count[channel] = split_value(clean(eq + 1), out->names[channel],
+                                          EZ2_KEY_ALTS);
+        set++;
+    }
+    return set;
+}
+
+int ez2_keyconf_load(const char *path, ez2_keyconf *out, int *bad_line)
+{
+    FILE *f;
+    char *buf;
+    long sz;
+    int rc;
+
+    if (bad_line)
+        *bad_line = 0;
+    if (path == 0 || out == 0)
+        return EZ2_KEYCONF_ERR_ARG;
+
+    f = fopen(path, "rb");
+    if (f == 0)
+        return EZ2_KEYCONF_ABSENT;
+    if (fseek(f, 0, SEEK_END) != 0 || (sz = ftell(f)) < 0 ||
+        fseek(f, 0, SEEK_SET) != 0) { fclose(f); return EZ2_KEYCONF_ERR_READ; }
+    buf = (char *)malloc((size_t)sz + 1);
+    if (buf == 0) { fclose(f); return EZ2_KEYCONF_ERR_READ; }
+    if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
+        free(buf); fclose(f); return EZ2_KEYCONF_ERR_READ;
+    }
+    buf[sz] = 0;
+    fclose(f);
+
+    rc = ez2_keyconf_parse(buf, (size_t)sz, out, bad_line);
+    free(buf);
+    return rc;
+}
