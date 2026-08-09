@@ -1,0 +1,191 @@
+/* The `.gds` mode descriptor - lane order, which is data.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ *
+ * Self-contained: the sample below is written out here rather than read from
+ * the game, so this runs on a machine with no game data. A sweep over the real
+ * descriptors is available through EZ2_ROOT and skips itself without it.
+ */
+#include "../ez2/gds.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int failures;
+
+static void check(int cond, const char *what)
+{
+    printf("%s %s\n", cond ? "ok:  " : "FAIL:", what);
+    if (!cond)
+        failures++;
+}
+
+/* The shape every shipped descriptor uses, CRLF and all. Two keys on the
+ * first entry is the turntable. */
+static const char kSample[] =
+    "[General]\r\n"
+    "NumberOfSlot=2\r\n"
+    "\r\n"
+    "[Slot1]\r\n"
+    "NumberOfTrack=7\r\n"
+    "Track1 = \r\n"
+    "{\r\n"
+    "    Key=15,16\r\n"
+    "    SongTrack=10\r\n"
+    "}\r\n"
+    "Track2 = \r\n"
+    "{\r\n"
+    "    Key=10,-1\r\n"
+    "    SongTrack=3\r\n"
+    "}\r\n"
+    "Track3 =\r\n"
+    "{\r\n"
+    "    Key=11,-1\r\n"
+    "    SongTrack=4\r\n"
+    "}\r\n"
+    "\r\n"
+    "[Slot2]\r\n"
+    "NumberOfTrack=1\r\n"
+    "Track1 =\r\n"
+    "{\r\n"
+    "    Key=23,24\r\n"
+    "    SongTrack=12\r\n"
+    "}\r\n"
+    "\r\n"
+    "[ShowCredit]\r\n"
+    "Something=1\r\n";
+
+static void test_parse(void)
+{
+    ez2_gds g;
+    int tracks[EZ2_GDS_MAX_TRACKS], n;
+
+    check(ez2_gds_parse(kSample, sizeof kSample - 1, &g) == EZ2_GDS_OK,
+          "a descriptor parses");
+    check(g.slot_count == 2 && g.slots_seen == 2,
+          "[General] NumberOfSlot and both [SlotN] sections were seen");
+    check(g.slots[0].declared == 7 && g.slots[0].count == 3,
+          "NumberOfTrack is kept as written and the entries counted separately "
+          "- a truncated file must not be read as if it were whole");
+
+    n = ez2_gds_lanes(&g, 0, tracks, EZ2_GDS_MAX_TRACKS);
+    check(n == 3 && tracks[0] == 10 && tracks[1] == 3 && tracks[2] == 4,
+          "LANE ORDER IS FILE ORDER: the scratch (track 10) is lane 0, not "
+          "wherever an ascending sort would put it");
+
+    check(g.slots[0].lanes[0].key == 15 && g.slots[0].lanes[0].key2 == 16,
+          "two keys on one lane - the turntable, up and down");
+    check(g.slots[0].lanes[1].key == 10 && g.slots[0].lanes[1].key2 == -1,
+          "and a single-key lane leaves the second column at -1");
+
+    check(ez2_gds_lane_for_key(&g, 0, 16) == 0,
+          "either scratch channel resolves to the shared lane");
+    check(ez2_gds_lane_for_key(&g, 0, 11) == 2, "and a key lane to its own");
+    check(ez2_gds_lane_for_key(&g, 0, 99) == -1, "an unmapped channel is -1");
+
+    n = ez2_gds_lanes(&g, 1, tracks, EZ2_GDS_MAX_TRACKS);
+    check(n == 1 && tracks[0] == 12, "player 2 has its own slot");
+}
+
+/* The `N` in `TrackN` is consumed as a token and never used as an index
+ * (@0x420f60 walks a pointer), so out-of-order labels must NOT be sorted. */
+static void test_labels_are_not_indices(void)
+{
+    static const char text[] =
+        "[Slot1]\n"
+        "NumberOfTrack=3\n"
+        "Track1 = { Key=1,-1\nSongTrack=7 }\n"
+        "Track3 = { Key=2,-1\nSongTrack=8 }\n"
+        "Track2 = { Key=3,-1\nSongTrack=9 }\n";
+    ez2_gds g;
+    int tracks[EZ2_GDS_MAX_TRACKS], n;
+
+    ez2_gds_parse(text, sizeof text - 1, &g);
+    n = ez2_gds_lanes(&g, 0, tracks, EZ2_GDS_MAX_TRACKS);
+    check(n == 3 && tracks[0] == 7 && tracks[1] == 8 && tracks[2] == 9,
+          "labelled 1,3,2 and read 1,3,2 - the label is not an index");
+}
+
+static void test_rejects_junk(void)
+{
+    ez2_gds g;
+    static const char none[] = "[General]\nNumberOfSlot=2\n";
+
+    check(ez2_gds_parse(none, sizeof none - 1, &g) == EZ2_GDS_ERR_NO_SLOT,
+          "a descriptor with no [SlotN] is an error, not an empty success");
+    check(ez2_gds_parse(0, 0, &g) == EZ2_GDS_ERR_ARG, "and a null text is one");
+}
+
+/* ---- the real descriptors, when they are present ------------------------ */
+
+static int sweep_one(const char *path, int *lanes_out)
+{
+    FILE *f = fopen(path, "rb");
+    char *buf;
+    long sz;
+    ez2_gds g;
+    int n = 0;
+
+    if (!f)
+        return -1;
+    fseek(f, 0, SEEK_END); sz = ftell(f); fseek(f, 0, SEEK_SET);
+    buf = (char *)malloc((size_t)sz + 1);
+    if (!buf) { fclose(f); return -1; }
+    if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
+        free(buf); fclose(f); return -1;
+    }
+    fclose(f);
+    if (ez2_gds_parse(buf, (size_t)sz, &g) == EZ2_GDS_OK)
+        n = ez2_gds_lanes(&g, 0, lanes_out, EZ2_GDS_MAX_TRACKS);
+    free(buf);
+    return n;
+}
+
+static void test_real_descriptors(void)
+{
+    const char *root = getenv("EZ2_ROOT");
+    static const char *const names[] = {
+        "system/5keymix/5keymix.gds", "system/clubmix/ClubMix.gds",
+        "system/7streetmix/7StreetMix.gds", "system/spacemix/SpaceMix.gds",
+        "system/scratchmix/ScratchMix.gds", "system/streetmix/STREETMix.gds",
+        "system/radiomix/RadioMix.gds", "system/rubymix/rubyMix.gds"
+    };
+    char path[2048];
+    size_t i;
+    int found = 0, scratch_first = 1;
+
+    if (!root) {
+        printf("skip: EZ2_ROOT unset - the real descriptors are not checked\n");
+        return;
+    }
+    for (i = 0; i < sizeof names / sizeof names[0]; i++) {
+        int lanes[EZ2_GDS_MAX_TRACKS];
+        int n;
+
+        snprintf(path, sizeof path, "%s/%s", root, names[i]);
+        n = sweep_one(path, lanes);
+        if (n <= 0)
+            continue;
+        found++;
+        if (lanes[0] != 10)
+            scratch_first = 0;
+        printf("      %-34s %d lanes, first %d\n", names[i], n, lanes[0]);
+    }
+    check(found > 0, "at least one real descriptor was read");
+    check(!found || scratch_first,
+          "every one-player mode puts the scratch (track 10) at lane 0 - the "
+          "thing an ascending sort gets wrong");
+}
+
+int main(void)
+{
+    test_parse();
+    test_labels_are_not_indices();
+    test_rejects_junk();
+    test_real_descriptors();
+
+    printf("%s\n", failures ? "FAILED" : "PASSED");
+    return failures ? 1 : 0;
+}

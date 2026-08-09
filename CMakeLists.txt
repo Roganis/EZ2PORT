@@ -36,6 +36,7 @@ add_library(ez2core STATIC
   ez2/score.c
   ez2/mode.c
   ez2/rng.c
+  ez2/gds.c
 )
 target_include_directories(ez2core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ez2core PUBLIC m)
@@ -129,6 +130,10 @@ add_test(NAME audio_parse COMMAND test_audio)
 add_executable(test_score tests/test_score.c)
 target_link_libraries(test_score PRIVATE ez2core)
 add_test(NAME score_judge COMMAND test_score)
+
+add_executable(test_gds tests/test_gds.c)
+target_link_libraries(test_gds PRIVATE ez2core)
+add_test(NAME gds_slots COMMAND test_gds)
 
 add_executable(test_rng tests/test_rng.c)
 target_link_libraries(test_rng PRIVATE ez2core)
