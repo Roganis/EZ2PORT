@@ -33,6 +33,7 @@
 #include "../ez2/mixparam.h"
 #include "../ez2/mode.h"
 #include "../ez2/score.h"
+#include "../ez2/songdb.h"
 #include "../ez2/songini.h"
 #include "../platform/platform.h"
 
@@ -370,6 +371,8 @@ int main(int argc, char **argv)
     double vclock = 0.0;
     double speed = 0.5;                        /* pixels per millisecond */
     double miss_window_ms = 0.0;               /* the widest MISS window on the chart */
+    const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0;
+    char picked[1024];
     char sibling[2048];
     unsigned char *chart_bytes = 0, *ini_text = 0, *ezi_text = 0;
     size_t n = 0;
@@ -391,6 +394,9 @@ int main(int argc, char **argv)
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--exe") == 0 && i + 1 < argc)        exe = argv[++i];
+        else if (strcmp(argv[i], "--song") == 0 && i + 1 < argc) song_arg = argv[++i];
+        else if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc) mode_arg = argv[++i];
+        else if (strcmp(argv[i], "--tier") == 0 && i + 1 < argc) tier_arg = argv[++i];
         else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)  root = argv[++i];
         else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) speed = atof(argv[++i]);
         else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) frame_limit = atoi(argv[++i]);
@@ -402,6 +408,38 @@ int main(int argc, char **argv)
     if (!exe)        exe        = getenv("EZ2_EXE");
     if (!chart_path) chart_path = getenv("EZ2_CHART");
     if (!root)       root       = getenv("EZ2_ROOT");
+
+    /* NAME A SONG INSTEAD OF A PATH, which is what select does. The table
+     * gives the chart folder and the tiers the mode offers; see
+     * ez2/songdb.h. A chart path still works and still wins. */
+    if (!chart_path && song_arg && root && mode_arg) {
+        ez2_songdb db;
+
+        if (ez2_songdb_open_for_mode(root, mode_arg, exe, &db) == EZ2_SONGDB_OK) {
+            const ez2_song_entry *e = ez2_songdb_find(&db, song_arg);
+            ez2_song_chart ch[EZ2_SONGDB_STEPS];
+            int k, want = ez2_songdb_tier_from_name(tier_arg), m;
+
+            if (e && (k = ez2_songdb_charts(root, e, mode_arg, 1, ch,
+                                            EZ2_SONGDB_STEPS)) > 0) {
+                for (m = 0; m < k; m++)
+                    if (want < 0 || ch[m].tier == want) {
+                        snprintf(picked, sizeof picked, "%s", ch[m].path);
+                        chart_path = picked;
+                        break;
+                    }
+            }
+            if (!chart_path)
+                fprintf(stderr, "ez2play: no %s chart for '%s'%s%s\n", mode_arg,
+                        song_arg, tier_arg ? " at tier " : "",
+                        tier_arg ? tier_arg : "");
+            ez2_songdb_free(&db);
+        } else {
+            fprintf(stderr, "ez2play: no song table for mode '%s' under %s\n",
+                    mode_arg, root);
+        }
+    }
+
     if (!exe || !chart_path) {
         /* Exit 77 is ctest's skip code: the game is not in this repository, so
          * a machine without it must not fail the suite. */
@@ -410,7 +448,10 @@ int main(int argc, char **argv)
             return 77;
         }
         fputs("usage: ez2play --exe UNPACKED.exe CHART.ez [--root ASSETS] "
-              "[--auto] [--fast] [--speed N] [--frames N] [--shot PATH]\n",
+              "[--auto] [--fast] [--speed N] [--frames N] [--shot PATH]\n"
+              "       ez2play --exe UNPACKED.exe --root ASSETS --mode MODE "
+              "--song KEY [--tier nm|hd|shd|ex]\n"
+              "  (ez2judge --list prints a mode's songs)\n",
               stderr);
         return 2;
     }

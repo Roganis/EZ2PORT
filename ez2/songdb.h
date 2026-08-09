@@ -138,6 +138,15 @@ int ez2_songdb_charts(const char *root, const ez2_song_entry *e,
                       const char *mode_name, int players,
                       ez2_song_chart *out, int max);
 
+/* Open a mode's `song.bin` - `system/<mode>/song.bin`, or under
+ * `system/CV2Mix/` for the CV2 modes, resolved case-insensitively. */
+int ez2_songdb_open_for_mode(const char *root, const char *mode_name,
+                             const char *exe_path, ez2_songdb *out);
+
+/* "nm", "hd", "shd", "ex" and back. -1 if the name is none of them. */
+const char *ez2_songdb_tier_name(int tier);
+int         ez2_songdb_tier_from_name(const char *s);
+
 /* Resolve an entry to its chart folder under `root` - the select-to-play glue.
  *
  * Three steps, because the shipped tables need all three:

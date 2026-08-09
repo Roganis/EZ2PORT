@@ -25,6 +25,8 @@
 #include "../ez2/keytable.h"
 #include "../ez2/mode.h"
 #include "../ez2/score.h"
+#include "../ez2/songdb.h"
+#include "../ez2/vfs.h"
 #include "../ez2/songini.h"
 
 #include <stdio.h>
@@ -130,6 +132,15 @@ static double jitter_next(double amplitude_ms)
     return ((double)(rng_state >> 8) / 16777216.0 * 2.0 - 1.0) * amplitude_ms;
 }
 
+/* ---- selecting by song instead of by path -------------------------------
+ *
+ * Everything above takes a chart PATH, which is fine for a harness and useless
+ * for a person: the tree is 499 folders deep in filenames nobody memorises.
+ * With the song table read (ez2/songdb.c) the tool can do what song select
+ * does - name a song and a mode and get a chart.
+ *
+ * This is also what puts the table's own reading under load. A parser with
+ * only a test behind it is a parser nobody has used. */
 /* A bad --exe must not be reported as a bad chart: check it once, up front,
  * and name the thing that actually broke. */
 static int check_exe(const char *exe)
@@ -159,14 +170,19 @@ int main(int argc, char **argv)
     ez2_score sc;
     ez2_chart_id id;
     ez2_gds gds;
-    const char *root_arg = 0;
-    int gds_ok = 0;
+    const char *root_arg = 0, *song_arg = 0, *mode_arg = 0, *tier_arg = 0;
+    int gds_ok = 0, list_songs = 0;
+    char picked[1024];
     int lanes[EZ2_MAX_LANES], lane_count = 0;
     long total_notes = 0, holds = 0, hold_ticks = 0, backing = 0;
     int i, t, j, rc = 1;
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--exe") == 0 && i + 1 < argc)         exe = argv[++i];
+        else if (strcmp(argv[i], "--song") == 0 && i + 1 < argc)   song_arg = argv[++i];
+        else if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc)   mode_arg = argv[++i];
+        else if (strcmp(argv[i], "--tier") == 0 && i + 1 < argc)   tier_arg = argv[++i];
+        else if (strcmp(argv[i], "--list") == 0)                   list_songs = 1;
         else if (strcmp(argv[i], "--offset") == 0 && i + 1 < argc) offset_ms = atof(argv[++i]);
         else if (strcmp(argv[i], "--jitter") == 0 && i + 1 < argc) jitter_ms = atof(argv[++i]);
         else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc)   rng_state = (unsigned)atoi(argv[++i]);
@@ -174,14 +190,85 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)   root_arg = argv[++i];
         else if (!chart_path) chart_path = argv[i];
     }
-    if (!exe || !chart_path) {
+    if (!exe || (!chart_path && !song_arg && !list_songs)) {
         fputs("usage: ez2judge --exe UNPACKED.exe CHART.ez "
-              "[--offset MS] [--jitter MS] [--seed N]\n", stderr);
+              "[--offset MS] [--jitter MS] [--seed N]\n"
+              "       ez2judge --exe UNPACKED.exe --root ASSETS --mode MODE "
+              "--song KEY [--tier nm|hd|shd|ex]\n"
+              "       ez2judge --exe UNPACKED.exe --root ASSETS --mode MODE "
+              "--list\n", stderr);
         return 2;
     }
 
     if (!check_exe(exe))
         return 1;
+
+    /* --song / --list: go through the song table, the way select does. */
+    if (song_arg || list_songs) {
+        ez2_songdb db;
+        const ez2_song_entry *e;
+        ez2_song_chart ch[EZ2_SONGDB_STEPS];
+        int k, want = -1;
+
+        if (!root_arg || !mode_arg) {
+            fputs("ez2judge: --song and --list need --root and --mode\n", stderr);
+            return 2;
+        }
+        if (ez2_songdb_open_for_mode(root_arg, mode_arg, exe, &db) != EZ2_SONGDB_OK) {
+            fprintf(stderr, "ez2judge: no song table for mode '%s' under %s\n",
+                    mode_arg, root_arg);
+            return 1;
+        }
+        if (list_songs) {
+            printf("%s: %d songs\n", mode_arg, db.count);
+            for (i = 0; i < db.count; i++) {
+                const ez2_song_entry *q = &db.entries[i];
+                printf("  %-18s %-22s bpm %-7.5g levels", q->key,
+                       q->name[0] ? q->name : "", q->steps[0].b);
+                for (t = 0; t < EZ2_SONGDB_STEPS; t++)
+                    if (q->steps[t].level > 0)
+                        printf(" %s=%d", ez2_songdb_tier_name(t), q->steps[t].level);
+                printf("\n");
+            }
+            ez2_songdb_free(&db);
+            return 0;
+        }
+        e = ez2_songdb_find(&db, song_arg);
+        if (!e) {
+            fprintf(stderr, "ez2judge: '%s' is not in %s's song table "
+                            "(try --list)\n", song_arg, mode_arg);
+            ez2_songdb_free(&db);
+            return 1;
+        }
+        if (tier_arg && (want = ez2_songdb_tier_from_name(tier_arg)) < 0) {
+            fprintf(stderr, "ez2judge: --tier must be nm, hd, shd or ex\n");
+            ez2_songdb_free(&db);
+            return 1;
+        }
+        k = ez2_songdb_charts(root_arg, e, mode_arg, 1, ch, EZ2_SONGDB_STEPS);
+        if (k == 0) {
+            fprintf(stderr, "ez2judge: '%s' has no %s chart on disk\n",
+                    song_arg, mode_arg);
+            ez2_songdb_free(&db);
+            return 1;
+        }
+        for (i = 0; i < k; i++)
+            if (want < 0 || ch[i].tier == want) {
+                snprintf(picked, sizeof picked, "%s", ch[i].path);
+                chart_path = picked;
+                break;
+            }
+        if (!chart_path) {
+            fprintf(stderr, "ez2judge: '%s' has no %s chart at that tier; it "
+                            "offers", song_arg, mode_arg);
+            for (i = 0; i < k; i++)
+                fprintf(stderr, " %s", ez2_songdb_tier_name(ch[i].tier));
+            fputs("\n", stderr);
+            ez2_songdb_free(&db);
+            return 1;
+        }
+        ez2_songdb_free(&db);
+    }
     chart_bytes = slurp_decrypted(chart_path, exe, EZ2_KEY_EZ, &chart_n);
     if (!chart_bytes || ez2_chart_parse(chart_bytes, chart_n, &chart) != EZ2_CHART_OK) {
         fprintf(stderr, "ez2judge: cannot read %s as a chart\n", chart_path);

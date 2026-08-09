@@ -223,6 +223,45 @@ int ez2_songdb_song_dir(const char *root, const ez2_song_entry *e,
     return 0;
 }
 
+int ez2_songdb_open_for_mode(const char *root, const char *mode_name,
+                             const char *exe_path, ez2_songdb *out)
+{
+    char sys[2048], dir[2048], path[2048];
+
+    if (root == 0 || mode_name == 0 || exe_path == 0 || out == 0)
+        return EZ2_SONGDB_ERR_ARG;
+    if (!ez2_vfs_child(root, "system", sys, sizeof sys))
+        return EZ2_SONGDB_ERR_OPEN;
+    /* Same two places the .gds lives, for the same reason. */
+    if (!ez2_vfs_child(sys, mode_name, dir, sizeof dir)) {
+        char cv2[2048];
+        if (!ez2_vfs_child(sys, "CV2Mix", cv2, sizeof cv2) ||
+            !ez2_vfs_child(cv2, mode_name, dir, sizeof dir))
+            return EZ2_SONGDB_ERR_OPEN;
+    }
+    if (!ez2_vfs_child(dir, "song.bin", path, sizeof path))
+        return EZ2_SONGDB_ERR_OPEN;
+    return ez2_songdb_load(path, exe_path, out);
+}
+
+const char *ez2_songdb_tier_name(int tier)
+{
+    static const char *const n[EZ2_SONGDB_STEPS] = { "nm", "hd", "shd", "ex" };
+    return (tier >= 0 && tier < EZ2_SONGDB_STEPS) ? n[tier] : "?";
+}
+
+int ez2_songdb_tier_from_name(const char *s)
+{
+    int t;
+
+    if (s == 0)
+        return -1;
+    for (t = 0; t < EZ2_SONGDB_STEPS; t++)
+        if (strcmp(s, ez2_songdb_tier_name(t)) == 0)
+            return t;
+    return -1;
+}
+
 /* The tier suffixes, in the order the four steps appear. This IS the order
  * ez2_tier declares them in (mode.h), and the order the filenames use. */
 static const char *const kTierSuffix[EZ2_SONGDB_STEPS] = { "", "-hd", "-shd", "-ex" };
