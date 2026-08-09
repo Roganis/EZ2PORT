@@ -29,6 +29,10 @@ static void test_filename_parse(void)
     check(id.mode == EZ2_MODE_5KEY, "5keymix is 5KeyMix");
     check(id.players == 1, "the player count");
     check(strcmp(id.song, "6dancewith-hd") == 0, "the song token keeps its suffix");
+    /* And the STEM does not. Anything keyed by song plus tier - the ranking
+     * file, `rank_<mode>_<stem><tier>.bin` - needs the two apart, or it asks
+     * for `6dancewith-hd` + `-hd.bin`. That really happened. */
+    check(strcmp(id.stem, "6dancewith") == 0, "the stem drops the tier suffix");
     check(id.tier == EZ2_TIER_HD, "-hd is the HD tier");
 
     check(ez2_chart_id_parse("/a/b/streetmix1p-song.ez", &id), "a full path parses");
@@ -55,6 +59,8 @@ static void test_filename_parse(void)
     check(ez2_chart_id_parse("5radiomix1p-x-r2.ez", &id) &&
           id.tier == EZ2_TIER_NONE && strcmp(id.suffix, "r2") == 0,
           "a radio stage suffix is not a tier");
+    check(strcmp(id.stem, "x-r2") == 0,
+          "and a non-tier suffix stays in the stem - it is part of the name");
     check(ez2_chart_id_parse("5radiomix1p-x-rd1.ez", &id) && id.tier == EZ2_TIER_NONE,
           "nor is -rd1");
 

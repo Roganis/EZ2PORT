@@ -435,10 +435,10 @@ int main(int argc, char **argv)
            ez2_score_rank_hits(&sc, total_notes));
 
     /* RESULT -> SAVE, headless. Same call ez2play makes; see ez2/ranking.h. */
-    if (save && root_arg && id.mode != EZ2_MODE_UNKNOWN && id.song[0]) {
+    if (save && root_arg && id.mode != EZ2_MODE_UNKNOWN && id.stem[0]) {
         ez2_ranking table;
         int place = ez2_ranking_submit(root_arg, ez2_mode_name(id.mode),
-                                       id.song, (int)id.tier, player,
+                                       id.stem, (int)id.tier, player,
                                        (int)sc.score, &table);
         int k;
 

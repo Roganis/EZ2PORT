@@ -364,13 +364,18 @@ static void draw_playfield(int lane_count, double now_ms, double speed,
 }
 
 /* ---- main --------------------------------------------------------------- */
-/* ---- one chart, start to finish ----------------------------------------- */
+/* ---- what one chart is told, and what it reports back -------------------- */
 
 /* Everything a run of one chart is told, and everything it reports back. They
  * exist because a SESSION plays more than one chart: main used to be the whole
  * program, and a select screen cannot call a program. */
 typedef struct {
     const char *exe, *root, *chart_path, *shot, *player;
+    /* The name the ranking file is keyed by. The song TABLE's key is the
+     * authority - it is what the game formats the path with, and it is
+     * lower case where the chart filename is not - so select passes it. A
+     * bare chart path has no table, and falls back to the filename's stem. */
+    const char *rank_key;
     int    auto_play, fast, save, frame_limit;
     double speed;
 } PlayOpts;
@@ -385,6 +390,280 @@ typedef struct {
     ez2_ranking  table;
     int          have_table;
 } PlayResult;
+
+/* ---- the two screens either side of a chart ------------------------------ */
+
+/* SELECT -> PLAY -> RESULT -> SELECT is the loop this file was missing, and
+ * it is what makes the port a session rather than a demo. The pieces were all
+ * here already: ez2/songdb.c lists a mode's songs, ez2_songdb_charts resolves
+ * an entry to its playable tiers, and ez2/ranking.c writes the result.
+ *
+ * INPUT USES THE CABINET'S OWN CONTROLS, not arrow keys. Song select on the
+ * real machine scrolls with the turntable and picks with START, so the
+ * scratch channel moves the cursor (A/Q), KEY1/KEY5 (S/K) change the tier and
+ * RETURN plays. Nothing new was added to the seam for this.
+ *
+ * The list is drawn with the 3x5 HUD font, which has no lower case and no
+ * CP949 - so a Korean title renders as blanks. That is Block 4 of the
+ * roadmap, not a defect here; the KEY is always ASCII, so the cursor line
+ * prints it and something is always readable. */
+
+#define SELECT_ROWS 16
+
+/* --shot writes ONCE per process. A session draws three screens and they
+ * would otherwise take turns overwriting the file; first-to-its-budget wins,
+ * which is the one the run was aimed at. */
+static int g_shot_taken;
+
+static void take_shot(const char *shot)
+{
+    if (!shot || g_shot_taken)
+        return;
+    g_shot_taken = 1;
+    printf("screenshot: %s\n", ezScreenShot(shot) ? "written" : "FAILED");
+}
+
+typedef struct {
+    int             cursor;                  /* index into db->entries */
+    int             tier;                    /* the tier the cursor sits on */
+    ez2_song_chart  charts[EZ2_SONGDB_STEPS];
+    int             chart_count;
+    int             charts_for;              /* which cursor `charts` describes */
+} SelectState;
+
+/* The highlighted song's playable tiers, recomputed only when the cursor
+ * moves - ez2_songdb_charts stats the filesystem, which is not a per-frame
+ * cost worth paying sixty times a second for an answer that did not change. */
+static void select_refresh(SelectState *st, const ez2_songdb *db,
+                           const char *root, const char *mode_name)
+{
+    int i;
+
+    if (st->charts_for == st->cursor)
+        return;
+    st->chart_count = 0;
+    if (st->cursor >= 0 && st->cursor < db->count)
+        st->chart_count = ez2_songdb_charts(root, &db->entries[st->cursor],
+                                            mode_name, 1, st->charts,
+                                            EZ2_SONGDB_STEPS);
+    st->charts_for = st->cursor;
+
+    /* Keep the cursor on a tier this song actually has. */
+    for (i = 0; i < st->chart_count; i++)
+        if (st->charts[i].tier == st->tier)
+            return;
+    st->tier = st->chart_count ? st->charts[0].tier : 0;
+}
+
+static void draw_select(const ez2_songdb *db, const SelectState *st,
+                        const char *mode_name)
+{
+    char line[128];
+    int top, row, i;
+
+    ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+    ezSetTextScale(2);
+    snprintf(line, sizeof line, "%s   %d SONGS", mode_name, db->count);
+    ezDrawText(16, 12, line, 0xffffff40);
+
+    /* Scroll so the cursor sits mid-list wherever the list is long enough. */
+    top = st->cursor - SELECT_ROWS / 2;
+    if (top > db->count - SELECT_ROWS) top = db->count - SELECT_ROWS;
+    if (top < 0) top = 0;
+
+    for (row = 0; row < SELECT_ROWS && top + row < db->count; row++) {
+        const ez2_song_entry *e = &db->entries[top + row];
+        int y = 48 + row * 20;
+        int on = (top + row == st->cursor);
+
+        if (on)
+            ezFillRect(8, y - 3, SCREEN_W - 16, 19, 0xff303048);
+        /* The key IS the title in twelve of the thirteen tables; +0x10 is only
+         * filled in for CV2Mix, where the key is a number instead. So print
+         * the name when there is one and the BPM otherwise, which is the other
+         * thing the table knows and a player can use. */
+        if (e->name[0])
+            snprintf(line, sizeof line, "%-16.16s %.24s", e->key, e->name);
+        else
+            snprintf(line, sizeof line, "%-24.24s %3d BPM", e->key,
+                     (int)e->steps[0].b);
+        ezDrawText(16, y, line, on ? 0xffffffff : 0xff909090);
+    }
+
+    /* The cursor line's tiers and their levels - the numbers select prints.
+     * Which one is chosen is shown by COLOUR, not by a marker character: the
+     * HUD font is 3x5 and has no punctuation to spare. */
+    {
+        int x = 16;
+        for (i = 0; i < st->chart_count; i++) {
+            int here = st->charts[i].tier == st->tier;
+            snprintf(line, sizeof line, "%s %d",
+                     ez2_songdb_tier_name(st->charts[i].tier),
+                     st->charts[i].level);
+            ezDrawText(x, 48 + SELECT_ROWS * 20 + 12, line,
+                       here ? 0xffffffff : 0xff606060);
+            x += 90;
+        }
+        if (!st->chart_count)
+            ezDrawText(16, 48 + SELECT_ROWS * 20 + 12, "NO CHART", 0xffff6060);
+    }
+    ezDrawText(16, 48 + SELECT_ROWS * 20 + 34,
+               "A/Q SONG   S/K LEVEL   ENTER PLAY   ESC QUIT", 0xff707070);
+}
+
+/* Run the select screen until something is chosen. Returns 1 with `out` set,
+ * or 0 if the player quit.
+ *
+ * `frame_limit` and `shot` are what make a screen testable with nobody at the
+ * keyboard: the same pair play_chart already takes, for the same reason. */
+static int run_select(const ez2_songdb *db, const char *root,
+                      const char *mode_name, SelectState *st,
+                      ez2_song_chart *out, int frame_limit, const char *shot)
+{
+    int frames = 0;
+
+    while (ezPlatformPump()) {
+        EzInputEvent ev[32];
+        int nev, i;
+
+        if (frame_limit >= 0 && frames >= frame_limit)
+            return 0;
+
+        select_refresh(st, db, root, mode_name);
+        ezBeginFrame();
+        draw_select(db, st, mode_name);
+        ezEndFrame();
+        if (frame_limit > 0 && frames == frame_limit - 1)
+            take_shot(shot);
+        ezPresent();
+        frames++;
+
+        nev = ezInputEvents(ev, 32);
+        for (i = 0; i < nev; i++) {
+            if (!ev[i].down)
+                continue;
+            switch (ev[i].channel) {
+            case EZ_IN_SCRATCH_UP:
+                if (st->cursor > 0) st->cursor--;
+                break;
+            case EZ_IN_SCRATCH_DOWN:
+                if (st->cursor < db->count - 1) st->cursor++;
+                break;
+            case EZ_IN_KEY1: case EZ_IN_KEY2: {
+                int k;
+                for (k = st->chart_count - 1; k >= 0; k--)
+                    if (st->charts[k].tier < st->tier) {
+                        st->tier = st->charts[k].tier;
+                        break;
+                    }
+                break;
+            }
+            case EZ_IN_KEY5: case EZ_IN_KEY4: {
+                int k;
+                for (k = 0; k < st->chart_count; k++)
+                    if (st->charts[k].tier > st->tier) {
+                        st->tier = st->charts[k].tier;
+                        break;
+                    }
+                break;
+            }
+            case EZ_IN_START: {
+                int k;
+                for (k = 0; k < st->chart_count; k++)
+                    if (st->charts[k].tier == st->tier) {
+                        *out = st->charts[k];
+                        return 1;
+                    }
+                break;
+            }
+            default:
+                break;
+            }
+        }
+        ezSleepMs(8);
+    }
+    return 0;
+}
+
+/* The result screen. Everything on it already existed as printf output; this
+ * only puts it where a player can read it. Returns 0 if the window closed. */
+static int run_result(const PlayResult *r, const char *player,
+                      int frame_limit, const char *shot)
+{
+    int frames = 0;
+    static const char *const kJudge[] = { "KOOL", "COOL", "GOOD", "FAIL",
+                                          "MISS" };
+    static const int kIndex[] = { EZ2_J_KOOL, EZ2_J_COOL, EZ2_J_GOOD,
+                                  EZ2_J_FAIL, EZ2_J_MISS };
+    double rate = ez2_score_rate(&r->sc, r->total_notes);
+    unsigned int deadline = ezTimeMs() + 30000;
+
+    while (ezPlatformPump()) {
+        EzInputEvent ev[32];
+        char line[128];
+        int nev, i, y;
+
+        if (frame_limit >= 0 && frames >= frame_limit)
+            return 1;
+
+        ezBeginFrame();
+        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+        ezSetTextScale(3);
+        ezDrawText(16, 20, r->sc.failed ? "STAGE FAILED" : "STAGE CLEAR",
+                   r->sc.failed ? 0xffff6060 : 0xff60ff60);
+        ezSetTextScale(2);
+
+        y = 76;
+        for (i = 0; i < 5; i++, y += 22) {
+            snprintf(line, sizeof line, "%-5s %6ld", kJudge[i],
+                     r->sc.counts[kIndex[i]]);
+            ezDrawText(24, y, line, 0xffc0c0c0);
+        }
+        snprintf(line, sizeof line, "MAX COMBO %ld", r->sc.max_combo);
+        ezDrawText(24, y + 12, line, 0xffc0c0c0);
+
+        ezSetTextScale(3);
+        snprintf(line, sizeof line, "%ld", r->sc.score);
+        ezDrawText(300, 96, line, 0xffffffff);
+        snprintf(line, sizeof line, "%.2f%%  %s", rate,
+                 ez2_rank_name(ez2_score_rank(rate)));
+        ezSetTextScale(2);
+        ezDrawText(300, 136, line, 0xffffff40);
+
+        if (r->have_table) {
+            ezDrawText(300, 190, "TOP FIVE", 0xffffff40);
+            for (i = 0; i < EZ2_RANK_SLOTS; i++) {
+                snprintf(line, sizeof line, "%d %-8s %8d", i + 1,
+                         r->table.slots[i].name, r->table.slots[i].score);
+                ezDrawText(300, 214 + i * 20, line,
+                           i == r->place ? 0xffffffff : 0xff909090);
+            }
+            if (r->place >= 0) {
+                snprintf(line, sizeof line, "%s PLACED %d", player,
+                         r->place + 1);
+                ezDrawText(300, 214 + EZ2_RANK_SLOTS * 20 + 8, line,
+                           0xff60ff60);
+            }
+        }
+        ezDrawText(16, SCREEN_H - 28, "ENTER CONTINUE   ESC QUIT", 0xff707070);
+        ezEndFrame();
+        if (frame_limit > 0 && frames == frame_limit - 1)
+            take_shot(shot);
+        ezPresent();
+        frames++;
+
+        nev = ezInputEvents(ev, 32);
+        for (i = 0; i < nev; i++)
+            if (ev[i].down && ev[i].channel == EZ_IN_START)
+                return 1;
+        if (ezTimeMs() > deadline)      /* an arcade result screen times out */
+            return 1;
+        ezSleepMs(8);
+    }
+    return 0;
+}
+
+/* ---- one chart, start to finish ----------------------------------------- */
 
 /* What the PREVIOUS chart left behind. The note arrays are a fixed-size arena
  * rather than an allocation, so a second chart needs only its counts reset -
@@ -410,6 +689,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
 {
     const char *exe = o->exe, *root = o->root, *chart_path = o->chart_path;
     const char *shot = o->shot, *player = o->player;
+    const char *rank_key;
     int auto_play = o->auto_play, fast = o->fast, save = o->save;
     int frame_limit = o->frame_limit;
     double speed = o->speed;
@@ -429,10 +709,11 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     long total_notes = 0;
     const char *last_judge = 0;
     double last_judge_at = -1e9;
-    int i, t, j, frames = 0, running = 1, use_wall = 0;
+    int i, t, j, frames = 0, running = 1, use_wall = 0, quit = 0;
     double last_now = 0.0;
     unsigned int start_ms = 0;
     int next_auto = 0;
+    double end_ms = 0.0;
 
     memset(res, 0, sizeof *res);
     res->place = -1;
@@ -525,6 +806,19 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     qsort(g_notes, (size_t)g_note_count, sizeof g_notes[0], cmp_note);
     qsort(g_auto,  (size_t)g_auto_count,  sizeof g_auto[0],  cmp_auto);
 
+    /* WHEN THE STAGE IS OVER. A one-shot tool never needed this - --frames
+     * bounded the run and the operator read the numbers off stdout - but a
+     * session has to reach a result screen by itself. The end is the last
+     * sound the chart makes, plus a tail long enough for it to decay and for
+     * the final notes to age out of their MISS window. */
+    for (i = 0; i < g_note_count; i++) {
+        double e = g_notes[i].time_ms + g_notes[i].hold_ms;
+        if (e > end_ms) end_ms = e;
+    }
+    for (i = 0; i < g_auto_count; i++)
+        if (g_auto[i].time_ms > end_ms) end_ms = g_auto[i].time_ms;
+    end_ms += 2000.0 + miss_window_ms;
+
     /* --- samples --- */
     snprintf(sibling, sizeof sibling, "%s", chart_path);
     { size_t l = strlen(sibling);
@@ -594,7 +888,13 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         int nev;
 
         ezBeginFrame();
-        running = ezPlatformPump();
+        /* THE STAGE ENDING IS NOT THE PLAYER LEAVING, and conflating them made
+         * the result screen unreachable: every normal finish looked like a
+         * quit. Only the pump saying so is a quit. */
+        if (!ezPlatformPump()) {
+            running = 0;
+            quit = 1;
+        }
         if (fast) {
             vclock += 8.0;                       /* 8 ms a frame, virtual */
             now = vclock;
@@ -735,6 +1035,8 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         }
 
         last_now = now;
+        if (now > end_ms)
+            running = 0;
         draw_playfield(lane_count, now, speed, lane_down, &sc, &ini,
                        total_notes, last_judge, last_judge_at);
 
@@ -746,7 +1048,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             printf("screenshot: %s\n", ezScreenShot(shot) ? "written" : "FAILED");
         ezPresent();
         frames++;
-        if (frame_limit < 0)
+        if (frame_limit < 0 && !fast)
             ezSleepMs(1);
     }
 
@@ -780,25 +1082,41 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
      * `5keyMix`, so some earlier build did not. Only a chart that has never
      * been finished can notice: ez2_ranking_path resolves an existing file
      * case-insensitively and writes back to whatever spelling it found. */
-    if (save && root && id.mode != EZ2_MODE_UNKNOWN && id.song[0]) {
+    rank_key = (o->rank_key && o->rank_key[0]) ? o->rank_key : id.stem;
+
+    if (root && id.mode != EZ2_MODE_UNKNOWN && rank_key[0]) {
         ez2_ranking table;
-        int place = ez2_ranking_submit(root, ez2_mode_name(id.mode), id.song,
+        int place, k;
+
+        if (save) {
+            place = ez2_ranking_submit(root, ez2_mode_name(id.mode), rank_key,
                                        (int)id.tier, player, (int)sc.score,
                                        &table);
-        int k;
-
+        } else {
+            /* WITHOUT --save the table is still worth reading: showing a
+             * chart's record and not entering it is honest, whereas showing
+             * nothing throws away something the player wants to see. Sorted
+             * because that is the state the game keeps it in - @0x450690
+             * normalises every table it opens. */
+            ez2_ranking_load(root, ez2_mode_name(id.mode), rank_key,
+                             (int)id.tier, &table);
+            ez2_ranking_sort(&table);
+            place = -1;
+        }
         res->place = place;
         res->table = table;
         res->have_table = 1;
 
-        printf("  ---\n");
-        if (place < 0)
-            printf("  %ld does not make this chart's top five\n", sc.score);
-        else
-            printf("  placed %d of 5 as %s\n", place + 1, player);
-        for (k = 0; k < EZ2_RANK_SLOTS; k++)
-            printf("   %d %-8s %8d%s\n", k + 1, table.slots[k].name,
-                   table.slots[k].score, k == place ? "  <-" : "");
+        if (save) {
+            printf("  ---\n");
+            if (place < 0)
+                printf("  %ld does not make this chart's top five\n", sc.score);
+            else
+                printf("  placed %d of 5 as %s\n", place + 1, player);
+            for (k = 0; k < EZ2_RANK_SLOTS; k++)
+                printf("   %d %-8s %8d%s\n", k + 1, table.slots[k].name,
+                       table.slots[k].score, k == place ? "  <-" : "");
+        }
     } else if (save) {
         fprintf(stderr, "ez2play: --save needs --root and a chart whose name "
                         "gives a mode and a song\n");
@@ -812,7 +1130,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     res->sc          = sc;
     res->id          = id;
     res->total_notes = total_notes;
-    res->quit        = !running;
+    res->quit        = quit;
     res->played      = 1;
     return 0;
 }
@@ -826,6 +1144,8 @@ int main(int argc, char **argv)
     double speed = 0.5;                        /* pixels per millisecond */
     const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0;
     char picked[1024];
+    ez2_songdb db;
+    int select_mode = 0, have_db = 0;
     int i, rc;
 
     for (i = 1; i < argc; i++) {
@@ -840,6 +1160,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--auto") == 0)                  auto_play = 1;
         else if (strcmp(argv[i], "--fast") == 0)                  fast = 1;
         else if (strcmp(argv[i], "--save") == 0)                  save = 1;
+        else if (strcmp(argv[i], "--select") == 0)                select_mode = 1;
         else if (strcmp(argv[i], "--name") == 0 && i + 1 < argc) { player = argv[++i]; save = 1; }
         else if (!chart_path)                                     chart_path = argv[i];
     }
@@ -878,6 +1199,30 @@ int main(int argc, char **argv)
         }
     }
 
+    /* --select browses a mode's table instead of naming one chart, so the
+     * "no chart" check below must not fire for it. */
+    if (select_mode) {
+        if (!exe || !root || !mode_arg) {
+            if (getenv("EZ2_SKIP_IF_ABSENT")) {
+                fputs("SKIP: --select needs --exe, --root and --mode\n", stdout);
+                return 77;
+            }
+            fputs("ez2play: --select needs --exe, --root and --mode\n", stderr);
+            return 2;
+        }
+        if (ez2_songdb_open_for_mode(root, mode_arg, exe, &db) != 0) {
+            if (getenv("EZ2_SKIP_IF_ABSENT")) {
+                fputs("SKIP: no song table for that mode\n", stdout);
+                return 77;
+            }
+            fprintf(stderr, "ez2play: no song table for mode '%s' under %s\n",
+                    mode_arg, root);
+            return 1;
+        }
+        have_db = 1;
+        chart_path = "";           /* the select screen supplies it per stage */
+    }
+
     if (!exe || !chart_path) {
         /* Exit 77 is ctest's skip code: the game is not in this repository, so
          * a machine without it must not fail the suite. */
@@ -889,6 +1234,10 @@ int main(int argc, char **argv)
               "[--auto] [--fast] [--speed N] [--frames N] [--shot PATH]\n"
               "       ez2play --exe UNPACKED.exe --root ASSETS --mode MODE "
               "--song KEY [--tier nm|hd|shd|ex]\n"
+              "       ez2play --exe UNPACKED.exe --root ASSETS --mode MODE "
+              "--select\n"
+              "  --select runs the whole session: song select, play, result, "
+              "repeat\n"
               "  --save / --name NNNNNNNN writes the result into the chart's "
               "top five\n"
               "  (ez2judge --list prints a mode's songs)\n",
@@ -920,16 +1269,71 @@ int main(int argc, char **argv)
         PlayResult res;
 
         o.exe = exe; o.root = root; o.chart_path = chart_path;
-        o.shot = shot; o.player = player;
+        o.shot = shot; o.player = player; o.rank_key = 0;
         o.auto_play = auto_play; o.fast = fast; o.save = save;
         o.frame_limit = frame_limit; o.speed = speed;
 
-        reset_chart_state();
-        rc = play_chart(&o, &res);
+        if (!select_mode) {
+            reset_chart_state();
+            rc = play_chart(&o, &res);
+        } else {
+            /* SELECT -> PLAY -> RESULT -> SELECT. The session loop.
+             *
+             * It does NOT imply --save. A cabinet writes the file on every
+             * stage, but a tool that edits the player's game tree because
+             * they looked at a menu is not the same thing - and it would make
+             * the session's own smoke test leave records behind. */
+            SelectState st;
+            ez2_song_chart pick;
+
+            memset(&st, 0, sizeof st);
+            st.charts_for = -1;
+            /* --song starts the cursor there AND plays it straight away, which
+             * is what makes the whole chain runnable with nobody at the
+             * keyboard. --tier picks which of its charts. */
+            for (i = 0; song_arg && i < db.count; i++)
+                if (strcmp(db.entries[i].key, song_arg) == 0) {
+                    st.cursor = i;
+                    break;
+                }
+            if (tier_arg && ez2_songdb_tier_from_name(tier_arg) >= 0)
+                st.tier = ez2_songdb_tier_from_name(tier_arg);
+            o.frame_limit = -1;
+            o.shot = 0;
+
+            rc = 0;
+            for (;;) {
+                if (song_arg) {
+                    /* the preselected first stage */
+                    int k;
+                    select_refresh(&st, &db, root, mode_arg);
+                    pick.path[0] = 0;
+                    for (k = 0; k < st.chart_count; k++)
+                        if (st.charts[k].tier == st.tier) { pick = st.charts[k]; break; }
+                    song_arg = 0;
+                    if (!pick.path[0])
+                        continue;
+                } else if (!run_select(&db, root, mode_arg, &st, &pick,
+                                       frame_limit, shot)) {
+                    break;
+                }
+                o.chart_path = pick.path;
+                o.rank_key   = db.entries[st.cursor].key;
+                reset_chart_state();
+                if (play_chart(&o, &res) != 0)
+                    continue;              /* unreadable chart - back to select */
+                if (res.quit)
+                    break;                 /* ESC during play ends the session */
+                if (!run_result(&res, player, frame_limit, shot))
+                    break;
+            }
+        }
     }
 
     reset_chart_state();
     ezAudioShutdown();
     ezPlatformShutdown();
+    if (have_db)
+        ez2_songdb_free(&db);
     return rc;
 }

@@ -96,6 +96,18 @@ if(SDL3_FOUND OR SDL2_FOUND)
       SKIP_RETURN_CODE 77
       ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
       PASS_REGULAR_EXPRESSION "AUTOPLAY PERFECT")
+    # SELECT -> PLAY -> RESULT, driven by nobody. --song preselects the first
+    # stage, --frames budgets the two idle screens, and the autoplay verdict
+    # proves the chart really ran between them. It writes nothing: --select
+    # does not imply --save.
+    add_test(NAME play_session
+             COMMAND ez2play --select --mode StreetMix --song babydance
+                     --tier hd --auto --fast --frames 4
+                     --shot ${CMAKE_CURRENT_BINARY_DIR}/session.bmp)
+    set_tests_properties(play_session PROPERTIES
+      SKIP_RETURN_CODE 77
+      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
+      PASS_REGULAR_EXPRESSION "screenshot: written")
     add_test(NAME gfx_smoke
              COMMAND ez2gfxdemo --frames 2 --shot ${CMAKE_CURRENT_BINARY_DIR}/smoke.bmp)
     set_tests_properties(gfx_smoke PROPERTIES

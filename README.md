@@ -177,6 +177,23 @@ five — `sound/rank_<mode>_<song>.bin`, the same sixty-byte file the game reads
 you would rather not touch your game. `ez2judge` takes the same two options and
 needs no window or audio device.
 
+## A whole session
+
+    ./port/build/ez2play --exe original/EZ2AC_Unpacked.exe \
+      --root "/path/to/Final EX" --mode StreetMix --select
+
+Song select, play, result, back to select. `A`/`Q` move the cursor, `S`/`K`
+change the difficulty, `Enter` plays and `Esc` leaves — the cabinet's own
+controls, because song select on the real machine scrolls with the turntable.
+
+`--song KEY` starts on (and immediately plays) that song, which is also how the
+session is smoke-tested with nobody at the keyboard. `--select` does **not**
+imply `--save`; add `--name` if you want the run recorded.
+
+The list shows each song's key and BPM. Titles are blank because twelve of the
+thirteen tables leave the name field empty — the key *is* the title there — and
+because the HUD font has no CP949 yet. That is roadmap Block 4.
+
 Expect a **3-second lead-in**, and note that a chart's first note can be much
 later still - this one starts at 12.6 s. Both are printed at startup, along
 with that chart's own judgement windows, so nothing has to be guessed at.

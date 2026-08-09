@@ -66,7 +66,8 @@ typedef struct ez2_chart_id {
     int      players;          /* the digit before the 'p' */
     ez2_tier tier;
     char     mode_name[32];    /* as spelled in the filename */
-    char     song[128];        /* the token between "Np-" and the suffix */
+    char     song[128];        /* the token between "Np-" and the extension */
+    char     stem[128];        /* `song` with a recognised TIER suffix removed */
     char     suffix[32];       /* the trailing "-..." segment, if any */
 } ez2_chart_id;
 

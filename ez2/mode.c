@@ -132,6 +132,12 @@ int ez2_chart_id_parse(const char *path, ez2_chart_id *out)
             if (*q == '-')
                 dash = q;
 
+        /* The stem is the song WITHOUT its tier suffix, and it exists because
+         * `song` deliberately keeps the whole token. Anything keyed by song
+         * plus tier - the ranking file is the one - needs the two separated,
+         * or it builds `babydance-hd` + `-hd.bin`. */
+        memcpy(out->stem, out->song, len + 1);
+
         if (!dash) {
             out->tier = EZ2_TIER_NM;   /* no suffix at all is Normal */
         } else {
@@ -141,6 +147,10 @@ int ez2_chart_id_parse(const char *path, ez2_chart_id *out)
                 if (ci_equal(out->suffix, "hd"))       out->tier = EZ2_TIER_HD;
                 else if (ci_equal(out->suffix, "shd")) out->tier = EZ2_TIER_SHD;
                 else if (ci_equal(out->suffix, "ex"))  out->tier = EZ2_TIER_EX;
+                /* Only a TIER suffix comes off the stem. A radio stage's
+                 * `-r1` or a CV2 variant's `-5o1` is part of the name. */
+                if (out->tier != EZ2_TIER_NONE)
+                    out->stem[(size_t)(dash - out->song)] = 0;
                 /* Anything else - -r1, -rd2, -gc, -zn - is a radio stage or a
                  * variant tag, and leaves the tier as NONE. */
             }
