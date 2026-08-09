@@ -71,6 +71,41 @@ typedef struct ez2_gds {
  * the file's bytes straight in. */
 int ez2_gds_parse(const char *text, size_t n, ez2_gds *out);
 
+/* Find and parse a mode's descriptor under an asset root.
+ *
+ * The game builds the path itself in `EZ2AC::loadModeGds` @0x4150d0 - matched,
+ * ../../src/moderunner.cpp - as
+ *
+ *     sprintf(name, "System\\%s\\%s.gds", modeName, modeName)
+ *
+ * i.e. the directory and the file share the mode's name. On the shipped data
+ * the two do NOT share a spelling (`system/streetmix/STREETMix.gds`), which
+ * Windows does not care about and a case-sensitive filesystem does - so this
+ * matches the directory case-insensitively and then takes the one `.gds`
+ * inside it rather than trusting the file's casing. Modes that live under
+ * `system/CV2Mix/` are found there too.
+ *
+ * Returns 0 on success, EZ2_GDS_ERR_NOT_FOUND if no descriptor is there.
+ * Callers should fall back to ez2_mode_lanes() rather than refusing to run:
+ * an unknown lane ORDER is worse than the old behaviour, not fatal. */
+int ez2_gds_load_for_mode(const char *root, const char *mode_name,
+                          ez2_gds *out);
+
+/* The player-1 input channels, read off the shipped descriptors - the numbers
+ * in `Key=`. Feed one to ez2_gds_lane_for_key() to get its lane.
+ *
+ * Player 2's block is the same shape shifted: keys 18..22 and scratch 23,24. */
+#define EZ2_GDS_KEY_1        10
+#define EZ2_GDS_KEY_2        11
+#define EZ2_GDS_KEY_3        12
+#define EZ2_GDS_KEY_4        13
+#define EZ2_GDS_KEY_5        14
+#define EZ2_GDS_KEY_6         6      /* the 6th/7th keys sit BELOW the others */
+#define EZ2_GDS_KEY_7         7
+#define EZ2_GDS_SCRATCH_UP   15
+#define EZ2_GDS_SCRATCH_DOWN 16
+#define EZ2_GDS_PEDAL        17
+
 /* The lane->track list for one player, in lane order, written into `tracks`.
  * Returns the number of lanes, or 0 if that slot does not exist. This is the
  * `.gds`-backed replacement for ez2_mode_lanes(). */
@@ -83,7 +118,8 @@ int ez2_gds_lane_for_key(const ez2_gds *g, int player, int key);
 enum ez2_gds_err {
     EZ2_GDS_OK      =  0,
     EZ2_GDS_ERR_ARG = -1,
-    EZ2_GDS_ERR_NO_SLOT = -2   /* parsed, but no [SlotN] section was found */
+    EZ2_GDS_ERR_NO_SLOT = -2,  /* parsed, but no [SlotN] section was found */
+    EZ2_GDS_ERR_NOT_FOUND = -3 /* no descriptor for that mode under the root */
 };
 
 #ifdef __cplusplus

@@ -21,6 +21,7 @@
  */
 #include "../ez2/chart.h"
 #include "../ez2/crypt.h"
+#include "../ez2/gds.h"
 #include "../ez2/keytable.h"
 #include "../ez2/mode.h"
 #include "../ez2/score.h"
@@ -157,6 +158,9 @@ int main(int argc, char **argv)
     ez2_song_ini ini;
     ez2_score sc;
     ez2_chart_id id;
+    ez2_gds gds;
+    const char *root_arg = 0;
+    int gds_ok = 0;
     int lanes[EZ2_MAX_LANES], lane_count = 0;
     long total_notes = 0, holds = 0, hold_ticks = 0, backing = 0;
     int i, t, j, rc = 1;
@@ -167,6 +171,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--jitter") == 0 && i + 1 < argc) jitter_ms = atof(argv[++i]);
         else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc)   rng_state = (unsigned)atoi(argv[++i]);
         else if (strcmp(argv[i], "--ini") == 0 && i + 1 < argc)    ini_path_arg = argv[++i];
+        else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)   root_arg = argv[++i];
         else if (!chart_path) chart_path = argv[i];
     }
     if (!exe || !chart_path) {
@@ -212,7 +217,43 @@ int main(int argc, char **argv)
      * would inflate the note count, the score maximum and therefore the rate.
      * A 5-key chart carries far more notes than it has lanes. */
     ez2_chart_id_parse(chart_path, &id);
-    lane_count = ez2_mode_lanes(id.mode, lanes, EZ2_MAX_LANES);
+
+    /* LANE ORDER COMES FROM THE MODE'S .gds, NOT FROM US. ez2_mode_lanes
+     * derives the right SET from the library but sorts it ascending, which
+     * puts the scratch in the middle of the row; the descriptor has the real
+     * order (docs/gds-slots.md). The root is `<root>/sound/<song>/x.ez`, so
+     * two levels up from the chart - or --root. Falling back is deliberate:
+     * a wrong lane order is worse than the old behaviour, not fatal. */
+    {
+        const char *root = root_arg;
+        char derived[2048];
+
+        if (!root) {
+            /* root/sound/<song>/<chart>.ez - three components to strip. */
+            size_t k = strlen(chart_path);
+            int up;
+
+            snprintf(derived, sizeof derived, "%s", chart_path);
+            k = strlen(derived);
+            for (up = 0; up < 3 && k > 0; up++) {
+                while (k > 0 && derived[k - 1] != '/' && derived[k - 1] != '\\')
+                    k--;
+                if (k > 0)
+                    k--;                       /* step over the separator */
+            }
+            if (up == 3) {
+                derived[k] = 0;
+                root = derived;
+            }
+        }
+        if (root && ez2_gds_load_for_mode(root, id.mode_name, &gds) == EZ2_GDS_OK)
+            lane_count = ez2_gds_lanes(&gds, 0, lanes, EZ2_MAX_LANES);
+        if (lane_count > 0)
+            gds_ok = 1;
+    }
+
+    if (lane_count == 0)
+        lane_count = ez2_mode_lanes(id.mode, lanes, EZ2_MAX_LANES);
     if (lane_count == 0) {
         fprintf(stderr, "ez2judge: no lane set for mode '%s' - judging every "
                         "track, which is wrong but at least says so\n",
@@ -271,7 +312,8 @@ int main(int argc, char **argv)
            ez2_tier_name(id.tier), lane_count);
     for (i = 0; i < lane_count; i++)
         printf(" %d", lanes[i]);
-    printf("\n");
+    printf("   (%s)\n", gds_ok ? "lane ORDER from the mode's .gds"
+                                : "SET only - no .gds found, order is a guess");
     printf("  windows KOOL %d  COOL %d  GOOD %d  MISS %d  "
            "(TICKS of 1/192 beat, from the .ini, +3 widened)\n",
            ini.kool_ticks, ini.cool_ticks, ini.good_ticks, ini.miss_ticks);

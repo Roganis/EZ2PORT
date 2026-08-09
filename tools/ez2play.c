@@ -28,6 +28,7 @@
 #include "../ez2/chart.h"
 #include "../ez2/crypt.h"
 #include "../ez2/ezi.h"
+#include "../ez2/gds.h"
 #include "../ez2/keytable.h"
 #include "../ez2/mode.h"
 #include "../ez2/score.h"
@@ -199,6 +200,25 @@ static double tick_ms(unsigned int tick, unsigned int tpm)
     return t;
 }
 
+/* The seam's input channels are the port's own; the descriptor speaks the
+ * game's. This is the whole translation, and it is why EZ2_GDS_KEY_* exist. */
+static int gds_key_for_channel(int ch)
+{
+    switch (ch) {
+    case EZ_IN_KEY1: return EZ2_GDS_KEY_1;
+    case EZ_IN_KEY2: return EZ2_GDS_KEY_2;
+    case EZ_IN_KEY3: return EZ2_GDS_KEY_3;
+    case EZ_IN_KEY4: return EZ2_GDS_KEY_4;
+    case EZ_IN_KEY5: return EZ2_GDS_KEY_5;
+    case EZ_IN_KEY6: return EZ2_GDS_KEY_6;
+    case EZ_IN_KEY7: return EZ2_GDS_KEY_7;
+    case EZ_IN_SCRATCH_UP:   return EZ2_GDS_SCRATCH_UP;
+    case EZ_IN_SCRATCH_DOWN: return EZ2_GDS_SCRATCH_DOWN;
+    case EZ_IN_PEDAL:        return EZ2_GDS_PEDAL;
+    default: return -1;
+    }
+}
+
 /* The BPM in effect at `tick`, which is what sizes a judge tick there. */
 static double bpm_at(unsigned int tick)
 {
@@ -356,6 +376,8 @@ int main(int argc, char **argv)
     ez2_song_ini ini;
     ez2_ezi index;
     ez2_chart_id id;
+    ez2_gds gds;
+    int gds_ok = 0;
     ez2_score sc;
     int lanes[EZ2_MAX_LANES], lane_count = 0, lane_down[EZ2_MAX_LANES];
     long total_notes = 0;
@@ -405,7 +427,17 @@ int main(int argc, char **argv)
         return 1;
     }
     ez2_chart_id_parse(chart_path, &id);
-    lane_count = ez2_mode_lanes(id.mode, lanes, EZ2_MAX_LANES);
+
+    /* THE MODE'S .gds IS THE AUTHORITY ON LANE ORDER, and on which key drives
+     * which lane (docs/gds-slots.md). ez2_mode_lanes has the right SET but
+     * sorts it ascending, which puts the scratch mid-row. Falling back keeps
+     * a rootless run playable. */
+    if (root && ez2_gds_load_for_mode(root, id.mode_name, &gds) == EZ2_GDS_OK)
+        lane_count = ez2_gds_lanes(&gds, 0, lanes, EZ2_MAX_LANES);
+    if (lane_count > 0)
+        gds_ok = 1;
+    else
+        lane_count = ez2_mode_lanes(id.mode, lanes, EZ2_MAX_LANES);
     if (lane_count == 0) {
         fprintf(stderr, "ez2play: no lane set for mode '%s'\n",
                 id.mode_name[0] ? id.mode_name : "?");
@@ -505,9 +537,11 @@ int main(int argc, char **argv)
     ez2_score_init(&sc, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
     memset(lane_down, 0, sizeof lane_down);
 
-    printf("%s\n  %s %s, %d lanes, %ld notes, %d backing\n", chart_path,
+    printf("%s\n  %s %s, %d lanes, %ld notes, %d backing  (%s)\n", chart_path,
            ez2_mode_name(id.mode), ez2_tier_name(id.tier), lane_count,
-           total_notes, g_auto_count);
+           total_notes, g_auto_count,
+           gds_ok ? "lane order and key map from the mode's .gds"
+                  : "no .gds - lane order is a guess");
     printf("  windows %d/%d/%d/%d ticks (+3 widened) = %.0f/%.0f/%.0f/%.0f ms "
            "at %.1f bpm\n",
            ini.kool_ticks, ini.cool_ticks, ini.good_ticks, ini.miss_ticks,
@@ -585,6 +619,16 @@ int main(int argc, char **argv)
             case EZ_IN_PEDAL:
                 lane = lane_count - 1; break;
             default: break;
+            }
+            /* With a descriptor, the map is DATA: translate the seam's channel
+             * to the game's own and let the .gds say which lane it drives.
+             * Both scratch directions resolve to the one turntable lane
+             * because the file gives that entry two keys. */
+            if (gds_ok) {
+                int gk = gds_key_for_channel(ev[i].channel);
+                int gl = (gk >= 0) ? ez2_gds_lane_for_key(&gds, 0, gk) : -1;
+                if (gl >= 0)
+                    lane = gl;
             }
             if (lane < 0 || lane >= lane_count)
                 continue;
