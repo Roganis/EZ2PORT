@@ -29,18 +29,27 @@ static void check(int cond, const char *what)
  * TRUNCATION against the prior RE's `round()`. */
 static void test_note_value(void)
 {
-    check(ez2_score_note_value(1) == 250, "the first note is worth exactly 250");
-    check(ez2_score_note_value(2) == 265, "combo 2 is 265");
-    check(ez2_score_note_value(3) == 273,
-          "combo 3 is 273 - TRUNCATED. round(50*log10(3)+250) would be 274, "
-          "which is where the prior RE's paraphrase diverges");
-    check(ez2_score_note_value(10) == 300, "combo 10 is 300");
-    check(ez2_score_note_value(100) == 350, "combo 100 is 350");
-    check(ez2_score_note_value(0) == 0, "combo 0 scores nothing");
+    /* THE KEYS MODES SCORE BY TIER, FLAT. PlayerSlot::commit @0x42e620 adds
+     * table[grade] with no combo multiplier in normal mode. */
+    check(ez2_score_value(EZ2_J_KOOL) == 300, "a KOOL is worth 300");
+    check(ez2_score_value(EZ2_J_COOL) == 150, "a COOL is 150");
+    check(ez2_score_value(EZ2_J_GOOD) == 41,  "a GOOD is 41");
+    check(ez2_score_value(EZ2_J_FAIL) == 0 && ez2_score_value(EZ2_J_MISS) == 0,
+          "and the two bottom tiers score nothing");
 
-    check(ez2_score_max(1) == 250, "the maximum over one note is 250");
-    check(ez2_score_max(3) == 250 + 265 + 273,
-          "the maximum is the same value accumulated, not notes * 300");
+    check(ez2_score_max(1) == 300 && ez2_score_max(1364) == 409200,
+          "the maximum is FLAT - notes * 300, what rank @0x42e190 divides by");
+
+    /* EZ2CATCH's model, which is what this file used to test as if it were
+     * everyone's. Kept because ez2catch is a real mode and because
+     * port/oracle checks it against the original's own compiled code. */
+    check(ez2_catch_note_value(1) == 250, "Catch's first note is 250");
+    check(ez2_catch_note_value(3) == 273,
+          "Catch's combo 3 is 273 - TRUNCATED. round(50*log10(3)+250) would "
+          "be 274, which is where the prior RE's paraphrase diverges");
+    check(ez2_catch_note_value(100) == 350, "and its combo 100 is 350");
+    check(ez2_catch_score_max(3) == 250 + 265 + 273,
+          "Catch's maximum accumulates that value, note by note");
 }
 
 /* ---- judgement windows -------------------------------------------------- */
@@ -174,18 +183,20 @@ static void test_perfect_play(void)
     check(s.counts[EZ2_J_KOOL] == N, "every note tallied");
     check(s.combo == N && s.max_combo == N, "combo ran the whole way");
     check(s.score == ez2_score_max(N),
-          "A PERFECT PLAY SCORES EXACTLY THE THEORETICAL MAXIMUM. This is the "
-          "invariant that ties the play formula to rank()'s divisor");
+          "A PERFECT PLAY SCORES EXACTLY THE THEORETICAL MAXIMUM - N KOOLs at "
+          "300 against a maximum of N*300. This is the invariant, and it is "
+          "what confirmed the flat model against the combo-multiplier reading");
     check(fabs(ez2_score_rate(&s, N) - 100.0) < 1e-9, "and rates 100%");
     check(ez2_score_rank(ez2_score_rate(&s, N)) == 10, "which is S4");
     check(strcmp(ez2_rank_name(10), "S4") == 0, "rank 10 is named S4");
 }
 
-/* The score depends ONLY on the combo, never on which tier was hit. A
- * GOOD-only full combo scores the same as a KOOL-only one. That is not an
- * oversight: tiers differentiate the GAUGE and the second ladder, which is
- * exactly why a second ladder exists. */
-static void test_score_is_tier_independent(void)
+/* THE SCORE DEPENDS ON THE TIER - corrected 2026-08-09. This test previously
+ * asserted the opposite, because the port was implementing EZ2CATCH's scorer,
+ * where the value depends only on the combo. In the keys modes a GOOD-only
+ * full combo scores 41/300 of a KOOL-only one, which is a 7x difference and
+ * about as far from "tier-independent" as a model can get. */
+static void test_score_depends_on_tier(void)
 {
     ez2_song_ini ini;
     ez2_score kool, good;
@@ -198,8 +209,10 @@ static void test_score_is_tier_independent(void)
         ez2_score_apply(&kool, EZ2_J_KOOL, &ini);
         ez2_score_apply(&good, EZ2_J_GOOD, &ini);
     }
-    check(kool.score == good.score,
-          "a GOOD-only full combo scores the same as a KOOL-only one");
+    check(kool.score == 200 * 300 && good.score == 200 * 41,
+          "a KOOL-only full combo scores 300 a note and a GOOD-only one 41");
+    check(kool.score > good.score * 7,
+          "so the tier dominates the score - it is not a tie-breaker");
     check(ez2_score_rank_hits(&kool, 200) == 6 &&
           ez2_score_rank_hits(&good, 200) == 0,
           "the hit-percentage ladder is what tells them apart");
@@ -400,7 +413,7 @@ int main(void)
     test_tick_unit();
     test_judge_widening();
     test_perfect_play();
-    test_score_is_tier_independent();
+    test_score_depends_on_tier();
     test_combo_break();
     test_hold_ticks();
     test_gauge();

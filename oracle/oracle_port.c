@@ -28,7 +28,13 @@ static void emit(int flag, int count, int score, int kool, int cool)
     if (flag)
         grade = ez2_score_rank_hits(&s, count);
     else
-        grade = ez2_score_rank(ez2_score_rate(&s, count));
+        /* The rank arm compares against CATCH's rank() @0x472b40, so it must
+         * divide by CATCH's maximum. The two models share their ladders - the
+         * keys modes' rank @0x42e190 uses identical thresholds - so only the
+         * maximum is mode-specific, and ez2_score_rate() now uses the keys
+         * modes' flat one. */
+        grade = ez2_score_rank((double)s.score /
+                               (double)ez2_catch_score_max(count) * 100.0);
 
     printf("%d %d %d %d %d -> %d\n", flag, count, score, kool, cool, grade);
 }

@@ -84,21 +84,42 @@ void ez2_score_init(ez2_score *s, float gauge_start, float gauge_max)
  * The score accrued during play uses the same value with `combo` in place of
  * `i + 1`, so a full-combo play sums to exactly ez2_score_max - which is the
  * invariant the tests check. */
-long ez2_score_note_value(long combo)
+long ez2_catch_note_value(long combo)
 {
     if (combo < 1)
         return 0;
     return 250 - (long)(int)((log10((double)combo) * 0.2f) * -250.0f);
 }
 
-long ez2_score_max(long notes)
+long ez2_catch_score_max(long notes)
 {
     long total = 0;
     long i;
 
     for (i = 0; i < notes; i++)
-        total += ez2_score_note_value(i + 1);
+        total += ez2_catch_note_value(i + 1);
     return total;
+}
+
+/* THE KEYS MODES: flat, by tier. PlayerSlot::commit @0x42e620 builds this
+ * table on its stack and adds table[grade] to the score - with no combo
+ * multiplier at all in normal mode, which is the branch at 0x42e793. */
+long ez2_score_value(ez2_judgement j)
+{
+    switch (j) {
+    case EZ2_J_KOOL: return 300;
+    case EZ2_J_COOL: return 150;
+    case EZ2_J_GOOD: return 41;
+    default:         return 0;   /* FAIL, MISS and a stray score nothing */
+    }
+}
+
+/* `count * 300`, which is what the keys modes' rank @0x42e190 divides by -
+ * `shl 4; sub` gives count*15 and the lea chain multiplies it by 20. A full
+ * combo is exactly 100.00%, and that is the check that confirmed the model. */
+long ez2_score_max(long notes)
+{
+    return notes * 300;
 }
 
 void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini)
@@ -125,7 +146,10 @@ void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini)
         s->display_combo++;
         if (s->display_combo > s->max_combo)
             s->max_combo = s->display_combo;
-        s->score += ez2_score_note_value(s->combo);
+        /* By TIER, not by combo. The combo is still tracked - the display
+         * wants it, and the alternate mode's multiplier would use it - but
+         * the normal-mode score does not consult it. */
+        s->score += ez2_score_value(j);
     } else if (j == EZ2_J_MISS) {
         s->combo = 0;
         s->display_combo = 0;

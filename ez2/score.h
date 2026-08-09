@@ -177,22 +177,50 @@ void ez2_score_init(ez2_score *s, float gauge_start, float gauge_max);
 /* Apply one resolved judgement: tally, combo, score and gauge. */
 void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini);
 
-/* What the `combo`-th scored note is worth.
+/* ---- what a note is worth ------------------------------------------------
  *
- * From the matched rank(): `250 - (int)((log10(combo) * 0.2f) * -250.0f)`,
- * which is 250 + 50*log10(combo) TRUNCATED, not rounded. The prior RE
- * describes it as `round(50*log10(combo) + 250)`; that differs from the
- * matched code as early as the third note (273 vs 274). The matched code is
- * the authority - see score.c.
+ * THE KEYS MODES SCORE BY TIER, NOT BY COMBO, AND THE MAXIMUM IS FLAT.
+ * Corrected 2026-08-09; see the end of ../../docs/judge-timing.md.
  *
- * `combo` is the combo value AFTER the increment, so the first note scores
- * value(1) = 250 exactly. */
-long ez2_score_note_value(long combo);
+ * `PlayerSlot::commit` @0x42e620 builds a six-entry table on its stack and
+ * adds `table[grade]` to the score at +0x1e4. In normal mode - the global at
+ * 0x1b2eb6c being zero, which is the branch at 0x42e793 - it adds it FLAT,
+ * with no combo multiplier at all:
+ *
+ *     KOOL 300   COOL 150   GOOD 41   FAIL 0   MISS 0
+ *
+ * and the keys modes' rank @0x42e190 divides the score by `count * 300`
+ * (`shl 4; sub` for count*15, then *5 *2 *2). A full combo is therefore
+ * exactly 100.00%, which is what confirms the reading.
+ *
+ * The ALTERNATE mode (0x1b2eb6c non-zero) uses a smaller table
+ * {GOOD 40, COOL 100, KOOL 170} multiplied by a 1,500-entry combo table
+ * @0x4a9160 that rises from 1.0 to 2.0586. Not modelled - the port has no
+ * alternate mode yet - but that is where the combo would come back in. */
+long ez2_score_value(ez2_judgement j);
 
-/* The theoretical maximum over `notes` notes: the same value accumulated for
- * combo 1..notes, which is what rank() computes to divide by. Not
- * `notes * 300`. */
+/* The theoretical maximum over `notes` notes: `notes * 300`, flat. */
 long ez2_score_max(long notes);
+
+/* ---- and EZ2CATCH's, which is a different model entirely -----------------
+ *
+ * `ScoreKeeper::rank` @0x472b40 - matched, ../../src/scorerank.cpp - belongs
+ * to EZ2CATCH: the only thing that calls it is `ScoreKeeper::commit`
+ * @0x472d10, whose one caller is `CatchMainGameDirector::m46c7e0`. It scores
+ * by COMBO and its maximum is a logarithmic sum:
+ *
+ *     250 - (int)((log10(combo) * 0.2f) * -250.0f)
+ *
+ * i.e. 250 + 50*log10(combo) TRUNCATED, not rounded - the prior RE's
+ * `round()` diverges as early as the third note, 273 against 274.
+ *
+ * Kept because ez2catch is one of the thirteen modes `ez2/mode.c` maps, and
+ * because port/oracle checks these two against the original's own compiled
+ * code. The GRADE LADDERS below are shared by both models - the keys modes'
+ * rank @0x42e190 uses the identical thresholds - so only the value and the
+ * maximum are mode-specific. */
+long ez2_catch_note_value(long combo);
+long ez2_catch_score_max(long notes);
 
 /* The result-screen rate, as a percentage: score / max * 100. */
 double ez2_score_rate(const ez2_score *s, long notes);
