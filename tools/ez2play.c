@@ -453,15 +453,83 @@ typedef struct {
     ez2_song_chart  charts[EZ2_SONGDB_STEPS];
     int             chart_count;
     int             charts_for;              /* which cursor `charts` describes */
+
+    /* THE TITLE IS A PICTURE, NOT A STRING. Twelve of the thirteen song.bin
+     * tables leave the name field empty, and the reason is that song select
+     * never reads it: its preload loop @0x4361a0 formats the table KEY into
+     * `system\songname\%s.bmp` (@0x48cfb8) and loads that. The same key also
+     * feeds the disc art (@0x48cfd0) and the ranking reader (@0x430cf0), which
+     * is what proves all three are keyed alike.
+     *
+     * The original loads all of them up front - it has a cabinet's worth of
+     * memory and one screen to fill. This loads the highlighted one only,
+     * which is the one a player is reading, and remembers a failure so a song
+     * with no asset does not retry every frame. */
+    EzTexture      *title;
+    int             title_for;
 } SelectState;
 
-/* The highlighted song's playable tiers, recomputed only when the cursor
- * moves - ez2_songdb_charts stats the filesystem, which is not a per-frame
- * cost worth paying sixty times a second for an answer that did not change. */
+/* CV2Mix is the exception, gated on g_1b2eb6c @0x43625d, and it differs in
+ * BOTH halves: the directory is `system\CV2Mix\SongName\%s.bmp` (@0x4937a8)
+ * and the `%s` is a different field of the record.
+ *
+ * The ordinary path formats the string at record+0x104 - the same one
+ * readRanking @0x430cf0 is given, which is what ties the title asset, the disc
+ * art and the ranking file to one key. CV2's goes through @0x430f50 first,
+ * which reads record+0 and strips a trailing variant tag. That fits what the
+ * table holds: CV2 is the one mode whose key is a NUMBER ("92") and whose name
+ * field carries the chart ("11ambit-5o1"), so only the name can name an asset.
+ * Measured: all 54 CV2 names, stripped, hit one of the 58 shipped assets.
+ *
+ * @0x430f50 tests for the dash at len-3, then len-4, then len-5, in that
+ * order, and truncates at the first hit - so a tag of two, three or four
+ * characters comes off and a longer one does not. Reproduced rather than
+ * approximated, because "-5o1" and "-tm1" are three and the rule has to keep
+ * a real hyphen in a title. */
+static void strip_variant(char *sw)
+{
+    size_t n = strlen(sw);
+    size_t k;
+
+    for (k = 3; k <= 5; k++)
+        if (n >= k && sw[n - k] == '-') {
+            sw[n - k] = 0;
+            return;
+        }
+}
+
+static void select_title_path(const char *mode_name, const ez2_song_entry *e,
+                              char *out, size_t n)
+{
+    if (mode_name && strncmp(mode_name, "CV2", 3) == 0) {
+        char stem[160];
+
+        snprintf(stem, sizeof stem, "%s", e->name[0] ? e->name : e->key);
+        strip_variant(stem);
+        snprintf(out, n, "system\\CV2Mix\\SongName\\%s.bmp", stem);
+        return;
+    }
+    snprintf(out, n, "system\\songname\\%s.bmp", e->key);
+}
+
 static void select_refresh(SelectState *st, const ez2_songdb *db,
                            const char *root, const char *mode_name)
 {
     int i;
+
+    if (st->title_for != st->cursor) {
+        char path[512];
+
+        if (st->title)
+            ezTextureFree(st->title);
+        st->title = 0;
+        st->title_for = st->cursor;
+        if (st->cursor >= 0 && st->cursor < db->count) {
+            select_title_path(mode_name, &db->entries[st->cursor],
+                              path, sizeof path);
+            st->title = ezTextureLoad(path);
+        }
+    }
 
     if (st->charts_for == st->cursor)
         return;
@@ -532,6 +600,25 @@ static void draw_select(const ez2_songdb *db, const SelectState *st,
         }
         if (!st->chart_count)
             ezDrawText(16, 48 + SELECT_ROWS * 20 + 12, "NO CHART", 0xffff6060);
+    }
+
+    /* The highlighted song's title, drawn at its own size - 256x32 on every
+     * asset looked at. Nothing stands in for it when it is missing: the key is
+     * already on the cursor line, so a blank here is honest. */
+    if (st->title) {
+        int tw = 0, th = 0;
+
+        ezTextureSize(st->title, &tw, &th);
+        /* Mode 0 is texture MODULATE diffuse on both colour and alpha - the
+         * plain blit, and the one that honours the colour key .abm uses in
+         * place of an alpha channel. The seam's state is persistent, so the
+         * bind has to be undone or the next ezDrawText paints with it. */
+        ezSetCombiner(0);
+        ezBindTexture(0, st->title);
+        ezDrawTex(st->title, (float)(SCREEN_W - tw - 16),
+                  (float)(48 + SELECT_ROWS * 20 + 4),
+                  (float)tw, (float)th, 0xffffffff);
+        ezBindTexture(0, 0);
     }
     ezDrawText(16, 48 + SELECT_ROWS * 20 + 34,
                "A/Q SONG   S/K LEVEL   ENTER PLAY   ESC QUIT", 0xff707070);
@@ -1322,6 +1409,7 @@ int main(int argc, char **argv)
 
             memset(&st, 0, sizeof st);
             st.charts_for = -1;
+            st.title_for  = -1;
             /* --song starts the cursor there AND plays it straight away, which
              * is what makes the whole chain runnable with nobody at the
              * keyboard. --tier picks which of its charts. */

@@ -56,7 +56,7 @@ static SDL_EnumerationResult SDLCALL find_case(void *userdata, const char *dir,
  * TODO: cache the per-directory listings. Every miss costs a readdir, and a
  * screen constructor loads dozens of textures (ModeSelectDirector's ctor
  * @0x44b8f0 alone does ~20 loadTexture and ~10 loadStr calls). */
-int ezPathResolve(const char *gamePath, char *out, int outSize)
+static int resolve_walk(const char *gamePath, char *out, int outSize)
 {
     char want[256];
     char cur[1024];
@@ -114,4 +114,35 @@ int ezPathResolve(const char *gamePath, char *out, int outSize)
         return 0;
     SDL_memcpy(out, cur, curlen + 1);
     return 1;
+}
+
+/* THE GAME ASKS FOR `.bmp` AND THE TREE SHIPS `.abm`, and there is not one
+ * `.bmp` in it - see docs/PORTING.md section 8. Every texture the port loaded
+ * before now was named `.abm` by our own code, so this never came up; the
+ * moment a path comes from the ORIGINAL's own format string it does.
+ *
+ *     system\songname\%s.bmp   @0x48cfb8   the song title picture
+ *     system\discsmall\%s.bmp  @0x48cfd0   the disc art beside it
+ *
+ * The swap is a FALLBACK, not a rewrite: a real `.bmp` would still win if one
+ * ever existed, and nothing else about the walk changes. */
+int ezPathResolve(const char *gamePath, char *out, int outSize)
+{
+    char swapped[1024];
+    size_t n;
+
+    if (resolve_walk(gamePath, out, outSize))
+        return 1;
+    if (gamePath == 0)
+        return 0;
+
+    n = SDL_strlen(gamePath);
+    if (n < 4 || n + 2 > sizeof swapped)
+        return 0;
+    if (SDL_strcasecmp(gamePath + n - 4, ".bmp") != 0)
+        return 0;
+
+    SDL_memcpy(swapped, gamePath, n - 4);
+    SDL_memcpy(swapped + n - 4, ".abm", 5);
+    return resolve_walk(swapped, out, outSize);
 }

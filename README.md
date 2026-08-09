@@ -197,9 +197,11 @@ controls, because song select on the real machine scrolls with the turntable.
 session is smoke-tested with nobody at the keyboard. `--select` does **not**
 imply `--save`; add `--name` if you want the run recorded.
 
-The list shows each song's key and BPM. Titles are blank because twelve of the
-thirteen tables leave the name field empty — the key *is* the title there. That
-is still open; the *font* no longer is, see below.
+The list shows each song's key and BPM, and the highlighted song's **title
+artwork** — `system/songname/<key>.abm`, which is where the real title lives.
+The song table's name field is empty in twelve of the thirteen modes because
+song select never reads it: it formats the key into a path and loads a picture
+(`../docs/PORTING.md` section 16).
 
 Expect a **3-second lead-in**, and note that a chart's first note can be much
 later still - this one starts at 12.6 s. Both are printed at startup, along
