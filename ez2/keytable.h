@@ -52,6 +52,14 @@ const char *ez2_keykind_name(ez2_keykind kind);
 int ez2_keytable_from_exe(const char *exe_path, ez2_keykind kind,
                           ez2_keytable *out);
 
+/* Read `n` bytes from an unpacked executable at virtual address `va`, through
+ * the PE section table. Exposed because the key tables are not the only thing
+ * that has to come out of the user's own executable rather than out of this
+ * repository - `ez2/songdb.c` needs the song table's cipher tables the same
+ * way. Returns 0 on success or a negative ez2_keytable_err. */
+int ez2_exe_read(const char *exe_path, unsigned long va, void *buf,
+                 unsigned long n);
+
 /* Load a table that was already extracted, as 512 raw bytes. Handy for a
  * gitignored local cache so tools do not need the executable every run. */
 int ez2_keytable_from_file(const char *path, ez2_keytable *out);

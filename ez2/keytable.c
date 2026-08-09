@@ -171,6 +171,27 @@ static long pe_va_to_offset(FILE *f, unsigned long va, unsigned long need)
     return 0;
 }
 
+int ez2_exe_read(const char *exe_path, unsigned long va, void *buf,
+                 unsigned long n)
+{
+    FILE *f = fopen(exe_path, "rb");
+    long off;
+
+    if (f == 0)
+        return EZ2_KT_ERR_OPEN;
+    off = pe_va_to_offset(f, va, n);
+    if (off == 0) {
+        fclose(f);
+        return EZ2_KT_ERR_ADDRESS;
+    }
+    if (fseek(f, off, SEEK_SET) != 0 || fread(buf, 1, n, f) != n) {
+        fclose(f);
+        return EZ2_KT_ERR_READ;
+    }
+    fclose(f);
+    return EZ2_KT_OK;
+}
+
 int ez2_keytable_from_exe(const char *exe_path, ez2_keykind kind,
                           ez2_keytable *out)
 {

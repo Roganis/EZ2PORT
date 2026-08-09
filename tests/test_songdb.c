@@ -1,0 +1,152 @@
+/* The song table: its cipher, its header and its two-name record.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ *
+ * The parser half is self-contained - the sample table below is built here, in
+ * plaintext, so it needs neither game data nor the executable. The cipher half
+ * needs the tables out of the user's own executable and skips without it.
+ */
+#include "../ez2/songdb.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int failures;
+
+static void check(int cond, const char *what)
+{
+    printf("%s %s\n", cond ? "ok:  " : "FAIL:", what);
+    if (!cond)
+        failures++;
+}
+
+/* Two records, built to the shape songdb.h documents. */
+static unsigned char *build_sample(size_t *n)
+{
+    size_t size = 0x10 + 2 * EZ2_SONGDB_RECORD;
+    unsigned char *b = (unsigned char *)calloc(1, size);
+    unsigned char *r;
+    float a = 1.5f, bb = 111.0f;
+
+    memcpy(b, "EZSL", 4);
+    b[4] = 3; b[5] = 0;              /* version */
+    b[6] = 2; b[7] = 0;              /* count, at +6 */
+    b[8] = 0x10;                     /* records start at +8's value */
+
+    r = b + 0x10;
+    memcpy(r, "babydance", 9);       /* the KEY, at +0 */
+    r[0x30] = 7;                     /* kind */
+    r[0x32] = 6;                     /* step 0 level, then two ODD floats */
+    memcpy(r + 0x33, &a, 4);
+    memcpy(r + 0x37, &bb, 4);
+    r[0x32 + 9] = 8;                 /* step 1 - stride NINE, not twelve */
+
+    r += EZ2_SONGDB_RECORD;
+    memcpy(r, "92", 2);              /* CV2Mix's shape: numeric key ... */
+    memcpy(r + 0x10, "11ambit-5o1", 11);   /* ... and the name at +0x10 */
+
+    *n = size;
+    return b;
+}
+
+static void test_parse(void)
+{
+    size_t n;
+    unsigned char *b = build_sample(&n);
+    ez2_songdb db;
+
+    check(ez2_songdb_parse(b, n, &db) == EZ2_SONGDB_OK, "a table parses");
+    check(db.count == 2, "the count comes from +6");
+
+    check(strcmp(db.entries[0].key, "babydance") == 0,
+          "the KEY is at record+0 - what find @0x469ed0 matches on");
+    check(db.entries[0].kind == 7, "kind at +0x30");
+    check(db.entries[0].steps[0].level == 6 && db.entries[1].key[0] == '9',
+          "and the record stride is 0x56");
+
+    check(db.entries[0].steps[0].a == 1.5f && db.entries[0].steps[0].b == 111.0f,
+          "the two floats read correctly from their ODD offsets");
+    check(db.entries[0].steps[1].level == 8,
+          "and the step stride is NINE - a level byte plus two unaligned floats");
+
+    /* The thing that looked like a contradiction until CV2Mix settled it. */
+    check(strcmp(db.entries[1].key, "92") == 0 &&
+          strcmp(db.entries[1].name, "11ambit-5o1") == 0,
+          "KEY and NAME are different fields: CV2Mix keys by number and puts "
+          "the chart name at +0x10, which is why both readings were right");
+
+    check(ez2_songdb_find(&db, "BABYDANCE") == &db.entries[0],
+          "find matches the key case-insensitively");
+    check(ez2_songdb_find(&db, "11ambit-5o1") == 0,
+          "and matches the KEY, not the name");
+
+    ez2_songdb_free(&db);
+    free(b);
+}
+
+static void test_rejects(void)
+{
+    ez2_songdb db;
+    unsigned char junk[0x20];
+
+    memset(junk, 0xa5, sizeof junk);
+    check(ez2_songdb_parse(junk, sizeof junk, &db) == EZ2_SONGDB_ERR_MAGIC,
+          "no EZSL magic is an error, not an empty table - which is what tells "
+          "a user they pointed at the wrong executable");
+
+    {
+        size_t n;
+        unsigned char *b = build_sample(&n);
+        b[6] = 0xff;                 /* a count the file cannot hold */
+        check(ez2_songdb_parse(b, n, &db) == EZ2_SONGDB_ERR_SHORT,
+              "and a count that runs past the end is caught, not trusted");
+        free(b);
+    }
+}
+
+/* The real tables, when the executable and the data are both present. */
+static void test_real(void)
+{
+    const char *exe  = getenv("EZ2_EXE");
+    const char *root = getenv("EZ2_ROOT");
+    static const char *const modes[] = {
+        "5keymix", "7streetmix", "clubmix", "spacemix", "streetmix", "CV2Mix"
+    };
+    char path[2048];
+    size_t i;
+    int found = 0, total = 0;
+
+    if (!exe || !root) {
+        printf("skip: EZ2_EXE / EZ2_ROOT unset - the real tables are not checked\n");
+        return;
+    }
+    for (i = 0; i < sizeof modes / sizeof modes[0]; i++) {
+        ez2_songdb db;
+        int rc;
+
+        snprintf(path, sizeof path, "%s/system/%s/song.bin", root, modes[i]);
+        rc = ez2_songdb_load(path, exe, &db);
+        if (rc != EZ2_SONGDB_OK)
+            continue;
+        found++;
+        total += db.count;
+        printf("      %-12s %4d songs, first key %-14s name %s\n",
+               modes[i], db.count, db.entries[0].key,
+               db.entries[0].name[0] ? db.entries[0].name : "(none)");
+        ez2_songdb_free(&db);
+    }
+    check(found > 0, "at least one real song.bin decrypted and parsed");
+    check(!found || total > 100, "and they hold a library's worth of songs");
+}
+
+int main(void)
+{
+    test_parse();
+    test_rejects();
+    test_real();
+
+    printf("%s\n", failures ? "FAILED" : "PASSED");
+    return failures ? 1 : 0;
+}

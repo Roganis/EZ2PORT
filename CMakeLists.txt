@@ -38,6 +38,7 @@ add_library(ez2core STATIC
   ez2/rng.c
   ez2/gds.c
   ez2/mixparam.c
+  ez2/songdb.c
 )
 target_include_directories(ez2core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ez2core PUBLIC m)
@@ -138,6 +139,10 @@ add_test(NAME score_judge COMMAND test_score)
 add_test(NAME score_oracle
          COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/oracle/run.sh)
 set_tests_properties(score_oracle PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+
+add_executable(test_songdb tests/test_songdb.c)
+target_link_libraries(test_songdb PRIVATE ez2core)
+add_test(NAME song_table COMMAND test_songdb)
 
 add_executable(test_mix tests/test_mix.c)
 target_link_libraries(test_mix PRIVATE ez2core)

@@ -1,0 +1,115 @@
+/* `song.bin` — the per-mode song table, and its own cipher.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ *
+ * One `song.bin` per mode under `system/<mode>/`, beside that mode's `.gds`.
+ * It is what song select lists and what `loadSongInfo` @0x431660 (matched,
+ * ../../src/songinfo.cpp) reads a chart's difficulty levels out of.
+ *
+ * A FOURTH CIPHER, not the `.ez`/`.ezi`/`.ini` one. `loadBinFile` @0x469c30
+ * decrypts in place with a per-byte loop over two adjacent 32-byte tables at
+ * 0x4ae9dc and 0x4ae9fc:
+ *
+ *     (a quoted block of the reconstruction is left out of this copy)
+ *
+ * Note the `k ? k : 12` — the k=0 round divides by twelve, not by zero; the
+ * original spells that as `test edi,edi; jne; mov edi,0xc`. The plaintext
+ * starts with the magic **"EZSL"**, which is how the reading was confirmed.
+ *
+ * The tables stay in the user's executable, exactly like the other three:
+ * `ez2_songdb_load` pulls them out through `ez2_exe_read` at run time and this
+ * repository never contains them. See ../../docs/DISTRIBUTION.md.
+ *
+ * ---- the record, and why two names ---------------------------------------
+ *
+ * 0x56 bytes, which the three `loadGds` functions and the copy loop in
+ * `loadBinFile` independently agree on:
+ *
+ *     +0x00  key    char[0x10]   what SongTable::find @0x469ed0 matches on
+ *     +0x10  name   char[0x20]   what loadSongInfo @0x431660 reads
+ *     +0x30  kind   u8
+ *     +0x32  levels 4 x { u8 level; float a; float b; }  PACKED, stride 9
+ *
+ * The two name fields looked like a contradiction — the file plainly has the
+ * chart name at +0, while the matched `loadSongInfo` reads +0x10 — until
+ * CV2Mix's table settled it: there the key is a NUMBER ("92") and the name at
+ * +0x10 is the chart ("11ambit-5o1"). In the other twelve tables the key is
+ * the chart name and +0x10 is empty. Both readings were right.
+ *
+ * The floats sit at odd offsets, which is why the original loads them with
+ * unaligned `movss`es and why this parser reads them byte-wise rather than
+ * overlaying a packed struct (PORTING.md 4c).
+ */
+#ifndef EZ2_SONGDB_H
+#define EZ2_SONGDB_H
+
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define EZ2_SONGDB_KEY   0x10
+#define EZ2_SONGDB_NAME  0x20
+#define EZ2_SONGDB_STEPS 4
+#define EZ2_SONGDB_RECORD 0x56
+
+typedef struct ez2_song_level {
+    int   level;      /* the difficulty number the select screen prints */
+    float a;
+    float b;
+} ez2_song_level;
+
+typedef struct ez2_song_entry {
+    char           key[EZ2_SONGDB_KEY + 1];
+    char           name[EZ2_SONGDB_NAME + 1];
+    int            kind;
+    ez2_song_level steps[EZ2_SONGDB_STEPS];
+} ez2_song_entry;
+
+typedef struct ez2_songdb {
+    int             count;
+    ez2_song_entry *entries;
+} ez2_songdb;
+
+/* Decrypt and parse `song.bin`. `exe_path` is the user's own unpacked
+ * executable, which is where the cipher tables live. Returns 0 on success. */
+int  ez2_songdb_load(const char *path, const char *exe_path, ez2_songdb *out);
+
+/* Parse already-decrypted bytes - the half that needs no executable, and what
+ * the self-contained test drives. */
+int  ez2_songdb_parse(const unsigned char *data, size_t n, ez2_songdb *out);
+
+/* Decrypt in place. `tables` is the 64 bytes at 0x4ae9dc. */
+void ez2_songdb_decrypt(unsigned char *buf, size_t n,
+                        const unsigned char *tables);
+
+void ez2_songdb_free(ez2_songdb *db);
+
+/* The entry whose KEY matches, as SongTable::find @0x469ed0 compares it, or
+ * null. The match is case-insensitive: find calls the same comparison the
+ * `.gds` section dispatch uses. */
+const ez2_song_entry *ez2_songdb_find(const ez2_songdb *db, const char *key);
+
+/* Where the cipher tables live, and how many bytes of them. */
+#define EZ2_SONGDB_TABLE_VA   0x4ae9dcUL
+#define EZ2_SONGDB_TABLE_SIZE 64
+
+enum ez2_songdb_err {
+    EZ2_SONGDB_OK        =  0,
+    EZ2_SONGDB_ERR_ARG   = -1,
+    EZ2_SONGDB_ERR_OPEN  = -2,
+    EZ2_SONGDB_ERR_MAGIC = -3,   /* decrypted, but it does not say EZSL */
+    EZ2_SONGDB_ERR_SHORT = -4,   /* the header points past the end */
+    EZ2_SONGDB_ERR_MEM   = -5,
+    EZ2_SONGDB_ERR_EXE   = -6    /* the cipher tables could not be read */
+};
+
+const char *ez2_songdb_strerror(int err);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* EZ2_SONGDB_H */

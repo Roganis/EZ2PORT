@@ -1,0 +1,209 @@
+/* `song.bin` — the per-mode song table. See songdb.h.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ */
+#include "songdb.h"
+#include "keytable.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+const char *ez2_songdb_strerror(int err)
+{
+    switch (err) {
+    case EZ2_SONGDB_OK:        return "ok";
+    case EZ2_SONGDB_ERR_ARG:   return "bad argument";
+    case EZ2_SONGDB_ERR_OPEN:  return "cannot open the file";
+    case EZ2_SONGDB_ERR_MAGIC: return "decrypted, but the magic is not EZSL - "
+                                      "wrong executable, or not a song.bin";
+    case EZ2_SONGDB_ERR_SHORT: return "the header points past the end of the file";
+    case EZ2_SONGDB_ERR_MEM:   return "out of memory";
+    case EZ2_SONGDB_ERR_EXE:   return "cannot read the cipher tables from the "
+                                      "executable";
+    default:                   return "unknown error";
+    }
+}
+
+void ez2_songdb_decrypt(unsigned char *buf, size_t n,
+                        const unsigned char *tables)
+{
+    const unsigned char *t1 = tables;        /* 0x4ae9dc */
+    const unsigned char *t2 = tables + 32;   /* 0x4ae9fc */
+    unsigned char konst = 0;
+    size_t i;
+    int k;
+
+    if (buf == 0 || tables == 0)
+        return;
+
+    /* `tbl1[k] ^ tbl2[k]` summed over the 32 rounds does not depend on the
+     * byte, so it folds to one constant. The `tbl1[i % div]` term does not. */
+    for (k = 0; k < 32; k++)
+        konst = (unsigned char)(konst ^ t1[k] ^ t2[k]);
+
+    for (i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)(t2[(i + 1) & 31] ^ buf[i] ^
+                                          (unsigned char)(i & 0xff));
+
+        for (k = 0; k < 32; k++) {
+            /* k == 0 divides by TWELVE, not by zero - `test edi,edi; jne;
+             * mov edi,0xc` at 0x469d06. */
+            unsigned div = (unsigned)(k ? k : 12);
+            c = (unsigned char)(c ^ t1[i % div]);
+        }
+        buf[i] = (unsigned char)(c ^ konst);
+    }
+}
+
+static unsigned rd16(const unsigned char *p)
+{
+    return (unsigned)p[0] | ((unsigned)p[1] << 8);
+}
+
+static unsigned long rd32(const unsigned char *p)
+{
+    return (unsigned long)p[0] | ((unsigned long)p[1] << 8) |
+           ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24);
+}
+
+/* The record's floats are at ODD offsets, so they are assembled byte-wise
+ * rather than by overlaying a packed struct - which is what keeps this
+ * portable to a machine that traps unaligned loads (PORTING.md 4c). */
+static float rdf32(const unsigned char *p)
+{
+    unsigned char b[4];
+    float v;
+
+    b[0] = p[0]; b[1] = p[1]; b[2] = p[2]; b[3] = p[3];
+    memcpy(&v, b, 4);
+    return v;
+}
+
+static void copy_field(char *dst, const unsigned char *src, size_t n)
+{
+    size_t i;
+
+    for (i = 0; i < n && src[i]; i++)
+        dst[i] = (char)src[i];
+    dst[i] = 0;
+}
+
+int ez2_songdb_parse(const unsigned char *data, size_t n, ez2_songdb *out)
+{
+    unsigned count;
+    unsigned long off;
+    unsigned i;
+
+    if (data == 0 || out == 0)
+        return EZ2_SONGDB_ERR_ARG;
+
+    memset(out, 0, sizeof *out);
+    if (n < 0x10)
+        return EZ2_SONGDB_ERR_SHORT;
+    if (memcmp(data, "EZSL", 4) != 0)
+        return EZ2_SONGDB_ERR_MAGIC;
+
+    /* +6 is the count `loadBinFile` reads into the table's own +0x9278 slot,
+     * and +8 is where the records start. */
+    count = rd16(data + 6);
+    off   = rd32(data + 8);
+
+    if (off > n || (n - off) / EZ2_SONGDB_RECORD < count)
+        return EZ2_SONGDB_ERR_SHORT;
+
+    if (count == 0)
+        return EZ2_SONGDB_OK;
+
+    out->entries = (ez2_song_entry *)calloc(count, sizeof *out->entries);
+    if (out->entries == 0)
+        return EZ2_SONGDB_ERR_MEM;
+    out->count = (int)count;
+
+    for (i = 0; i < count; i++) {
+        const unsigned char *r = data + off + (size_t)i * EZ2_SONGDB_RECORD;
+        ez2_song_entry *e = &out->entries[i];
+        int s;
+
+        copy_field(e->key,  r,        EZ2_SONGDB_KEY);
+        copy_field(e->name, r + 0x10, EZ2_SONGDB_NAME);
+        e->kind = r[0x30];
+
+        for (s = 0; s < EZ2_SONGDB_STEPS; s++) {
+            const unsigned char *g = r + 0x32 + s * 9;   /* stride NINE */
+            e->steps[s].level = g[0];
+            e->steps[s].a = rdf32(g + 1);
+            e->steps[s].b = rdf32(g + 5);
+        }
+    }
+    return EZ2_SONGDB_OK;
+}
+
+int ez2_songdb_load(const char *path, const char *exe_path, ez2_songdb *out)
+{
+    unsigned char tables[EZ2_SONGDB_TABLE_SIZE];
+    unsigned char *buf;
+    FILE *f;
+    long sz;
+    int rc;
+
+    if (path == 0 || exe_path == 0 || out == 0)
+        return EZ2_SONGDB_ERR_ARG;
+
+    if (ez2_exe_read(exe_path, EZ2_SONGDB_TABLE_VA, tables,
+                     EZ2_SONGDB_TABLE_SIZE) != EZ2_KT_OK)
+        return EZ2_SONGDB_ERR_EXE;
+
+    f = fopen(path, "rb");
+    if (f == 0)
+        return EZ2_SONGDB_ERR_OPEN;
+    if (fseek(f, 0, SEEK_END) != 0 || (sz = ftell(f)) < 0 ||
+        fseek(f, 0, SEEK_SET) != 0) { fclose(f); return EZ2_SONGDB_ERR_OPEN; }
+    buf = (unsigned char *)malloc((size_t)sz + 1);
+    if (buf == 0) { fclose(f); return EZ2_SONGDB_ERR_MEM; }
+    if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
+        free(buf); fclose(f); return EZ2_SONGDB_ERR_OPEN;
+    }
+    fclose(f);
+
+    ez2_songdb_decrypt(buf, (size_t)sz, tables);
+    rc = ez2_songdb_parse(buf, (size_t)sz, out);
+    free(buf);
+    return rc;
+}
+
+void ez2_songdb_free(ez2_songdb *db)
+{
+    if (db == 0)
+        return;
+    free(db->entries);
+    db->entries = 0;
+    db->count = 0;
+}
+
+static int ci_equal(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++) {
+        int x = (unsigned char)*a, y = (unsigned char)*b;
+        if (x >= 'A' && x <= 'Z') x += 32;
+        if (y >= 'A' && y <= 'Z') y += 32;
+        if (x != y)
+            return 0;
+    }
+    return *a == 0 && *b == 0;
+}
+
+const ez2_song_entry *ez2_songdb_find(const ez2_songdb *db, const char *key)
+{
+    int i;
+
+    if (db == 0 || key == 0)
+        return 0;
+    /* A linear walk, because that is what find @0x469ed0 does - and with 436
+     * records at most there is nothing to gain by being cleverer. */
+    for (i = 0; i < db->count; i++)
+        if (ci_equal(db->entries[i].key, key))
+            return &db->entries[i];
+    return 0;
+}
