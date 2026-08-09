@@ -44,17 +44,24 @@ naming the address. When the decomp later reconstructs it, the port drops its
 version. Do not put a functional implementation in `src/` — that file is for
 matched code only.
 
-## Licence — the port is GPL-3.0, the decomp is not (yet)
+## Licence — GPL-3.0 throughout, since 2026-08-09
 
 `port/` is **GPL-3.0-or-later** (`port/LICENSE`), decided by the project owner
 so that 2EZConfig V2's code can be reused. Read `port/ATTRIBUTION.md` before
 copying a single line of it — the obligations are real: keep notices, mark
 modified files, log every derived file in the table there.
 
-**GPL code goes in `port/` ONLY.** Never paste it into `../src` or `../include`.
-Those are the byte-matching decomp, they have no licence yet, and contaminating
-them would force a licensing decision the owner has not made. The one-way flow
-in the table above is also a licence boundary.
+The **repository root now carries the same licence** (`../LICENSE`), which is
+what makes a binary built from `src/` + `port/` distributable as one work. The
+decision and its consequences — including the risks bring-your-own-exe does
+*not* address — are in `../docs/DISTRIBUTION.md`. Read it before publishing
+anything.
+
+**Attribution still runs one way.** 2EZConfig-derived code belongs in `port/`
+and must be logged in `port/ATTRIBUTION.md`; pasting it into `../src` or
+`../include` would put someone else's notices inside the byte-matching decomp,
+where they cannot be maintained. The one-way flow in the table above is still
+the rule, for provenance now rather than for licence compatibility.
 
 ## Git
 
