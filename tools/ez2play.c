@@ -982,6 +982,10 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     }
 
     ez2_score_init(&sc, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    /* EZ2CATCH scores by a different model, not a different constant - see
+     * ez2/score.h. Chosen from the chart's own mode. */
+    if (id.mode == EZ2_MODE_CATCH)
+        ez2_score_set_model(&sc, EZ2_SCORE_CATCH);
     memset(lane_down, 0, sizeof lane_down);
 
     printf("%s\n  %s %s, %d lanes, %ld notes, %d backing  (%s)\n", chart_path,
@@ -1218,7 +1222,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
      * chart must have judged every note KOOL and scored exactly the maximum -
      * the same invariant test_score asserts, but through the whole loop. */
     if (auto_play && sc.counts[EZ2_J_KOOL] == total_notes && total_notes > 0 &&
-        sc.score == ez2_score_max(total_notes))
+        sc.score == ez2_score_max_for(ez2_score_model_of(&sc), total_notes))
         printf("AUTOPLAY PERFECT\n");
 
     /* RESULT -> SAVE. The last step of a session, and the first one the port

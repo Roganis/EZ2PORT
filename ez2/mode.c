@@ -50,6 +50,13 @@ const char *ez2_mode_name(ez2_mode m)
     }
 }
 
+const char *ez2_mode_file_name(ez2_mode m)
+{
+    /* Only one mode differs, and the game special-cases it too - kModeNames
+     * carries both spellings for exactly this reason. */
+    return (m == EZ2_MODE_CATCH) ? "catch" : ez2_mode_name(m);
+}
+
 const char *ez2_tier_name(ez2_tier t)
 {
     switch (t) {
@@ -72,6 +79,19 @@ static int ci_equal(const char *a, const char *b)
     }
     return *a == *b;
 }
+
+ez2_mode ez2_mode_from_name(const char *name)
+{
+    int i;
+
+    if (name == 0)
+        return EZ2_MODE_UNKNOWN;
+    for (i = 0; i < MODE_NAME_COUNT; i++)
+        if (ci_equal(name, kModeNames[i].name))
+            return kModeNames[i].mode;
+    return EZ2_MODE_UNKNOWN;
+}
+
 
 int ez2_chart_id_parse(const char *path, ez2_chart_id *out)
 {

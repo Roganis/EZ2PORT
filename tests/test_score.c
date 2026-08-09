@@ -405,8 +405,47 @@ static void test_long_notes(void)
     check(ez2_long_note_ticks(0, 192, 0) == 0, "a zero-length hold ticks not at all");
 }
 
+/* THE TWO MODELS ARE NOT VARIANTS OF ONE FORMULA, and until EZ2CATCH became
+ * playable nothing chose between them - so catch charts were scored as keys.
+ * These two invariants are what say the choice is wired up. */
+static void test_models(void)
+{
+    ez2_song_ini ini;
+    ez2_score k, c;
+    int i;
+    const long notes = 400;
+
+    ez2_song_ini_defaults(&ini);
+
+    ez2_score_init(&k, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    ez2_score_init(&c, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    ez2_score_set_model(&c, EZ2_SCORE_CATCH);
+
+    check(ez2_score_model_of(&k) == EZ2_SCORE_KEYS,
+          "a score defaults to the keys model - twelve of thirteen modes");
+    check(ez2_score_model_of(&c) == EZ2_SCORE_CATCH, "and catch can be asked for");
+
+    for (i = 0; i < notes; i++) {
+        ez2_score_apply(&k, EZ2_J_KOOL, &ini);
+        ez2_score_apply(&c, EZ2_J_KOOL, &ini);
+    }
+
+    check(k.score == ez2_score_max_for(EZ2_SCORE_KEYS, notes),
+          "a full combo scores exactly the keys maximum");
+    check(c.score == ez2_score_max_for(EZ2_SCORE_CATCH, notes),
+          "and exactly the catch maximum under the catch model - which is the "
+          "invariant that says the per-note value uses the combo AFTER it is "
+          "incremented");
+    check(k.score != c.score,
+          "and the two really are different numbers, not one scaled");
+    check(ez2_score_rate(&k, notes) == 100.0 &&
+          ez2_score_rate(&c, notes) == 100.0,
+          "each reads 100%% against its OWN maximum");
+}
+
 int main(void)
 {
+    test_models();
     test_note_value();
     test_judge();
     test_game_grade_numbering();

@@ -352,6 +352,10 @@ int main(int argc, char **argv)
     }
 
     ez2_score_init(&sc, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    /* EZ2CATCH scores by a different model, not a different constant - see
+     * ez2/score.h. Chosen from the chart's own mode. */
+    if (id.mode == EZ2_MODE_CATCH)
+        ez2_score_set_model(&sc, EZ2_SCORE_CATCH);
 
     /* Every playable note in a LANE is pressed at its own time plus the offset
      * and jitter. Notes are walked track by track; within a track they are
@@ -428,7 +432,8 @@ int main(int argc, char **argv)
     printf("  combo   max %ld\n", sc.max_combo);
     printf("  gauge   %.2f / %.0f%s\n", sc.gauge, sc.gauge_max,
            sc.failed ? "   (FAILED - the gauge reached zero)" : "");
-    printf("  score   %ld of %ld max\n", sc.score, ez2_score_max(total_notes));
+    printf("  score   %ld of %ld max\n", sc.score,
+           ez2_score_max_for(ez2_score_model_of(&sc), total_notes));
     printf("  rate    %.2f%%\n", ez2_score_rate(&sc, total_notes));
     printf("  rank    %s   (hit-percentage ladder: %d)\n",
            ez2_rank_name(ez2_score_rank(ez2_score_rate(&sc, total_notes))),

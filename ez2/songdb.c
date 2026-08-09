@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "songdb.h"
+#include "mode.h"
 #include "keytable.h"
 #include "vfs.h"
 
@@ -279,6 +280,15 @@ int ez2_songdb_charts(const char *root, const ez2_song_entry *e,
         return 0;
     if (players <= 0)
         players = 1;
+
+    /* A MODE'S CHART FILES MAY SPELL IT DIFFERENTLY FROM ITS TABLE. EZ2CATCH's
+     * are `catch1p-...`, and a caller naturally hands us the table's name -
+     * which is what made every EZ2CATCH song report "no chart on disk". */
+    {
+        ez2_mode m = ez2_mode_from_name(mode_name);
+        if (m != EZ2_MODE_UNKNOWN)
+            mode_name = ez2_mode_file_name(m);
+    }
 
     for (t = 0; t < EZ2_SONGDB_STEPS && n < max; t++) {
         if (e->steps[t].level <= 0)

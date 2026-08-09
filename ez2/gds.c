@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "gds.h"
+#include "mode.h"
 #include "vfs.h"
 
 #include <stdio.h>
@@ -216,9 +217,20 @@ int ez2_gds_load_for_mode(const char *root, const char *mode_name, ez2_gds *out)
      * their own descriptors in a sub-tree of the same shape. */
     if (!ez2_vfs_child(sys, mode_name, modedir, sizeof modedir)) {
         char cv2[2048];
-        if (!ez2_vfs_child(sys, "CV2Mix", cv2, sizeof cv2) ||
-            !ez2_vfs_child(cv2, mode_name, modedir, sizeof modedir))
-            return EZ2_GDS_ERR_NOT_FOUND;
+
+        /* A MODE CAN GO BY TWO NAMES, and exactly one does: a chart file says
+         * `catch1p-...` while the directory is `system/ez2catch`. Callers hand
+         * us the filename's spelling because that is what they have, so retry
+         * with the canonical one before giving up - without this, EZ2CATCH
+         * silently gets no lane order at all. */
+        const char *canon = ez2_mode_name(ez2_mode_from_name(mode_name));
+
+        if (canon == 0 || ez2_mode_from_name(mode_name) == EZ2_MODE_UNKNOWN ||
+            !ez2_vfs_child(sys, canon, modedir, sizeof modedir)) {
+            if (!ez2_vfs_child(sys, "CV2Mix", cv2, sizeof cv2) ||
+                !ez2_vfs_child(cv2, mode_name, modedir, sizeof modedir))
+                return EZ2_GDS_ERR_NOT_FOUND;
+        }
     }
 
     /* The file's casing does not follow the directory's on the shipped data,

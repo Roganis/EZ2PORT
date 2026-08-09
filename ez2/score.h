@@ -167,6 +167,7 @@ typedef struct ez2_score {
     float gauge;
     float gauge_max;
     int   failed;         /* the gauge reached zero at least once */
+    int   model;          /* an ez2_score_model; KEYS unless set */
 } ez2_score;
 
 /* The cabinet's ceiling is 100.0 (@0x48dbfc) and play starts full. */
@@ -221,6 +222,26 @@ long ez2_score_max(long notes);
  * maximum are mode-specific. */
 long ez2_catch_note_value(long combo);
 long ez2_catch_score_max(long notes);
+
+/* WHICH OF THE TWO MODELS A CHART SCORES BY. They are not variants of one
+ * formula: the keys modes add a flat per-tier value (PlayerSlot::commit
+ * @0x42e620) while EZ2CATCH adds a logarithmic per-note value that grows with
+ * the combo (ScoreKeeper::rank @0x472b40). Picking the wrong one does not
+ * scale the score, it computes a different number.
+ *
+ * This existed as two unconnected pairs of functions until EZ2CATCH became
+ * playable, at which point catch charts were silently scored as keys. */
+typedef enum ez2_score_model {
+    EZ2_SCORE_KEYS = 0,     /* twelve of the thirteen modes */
+    EZ2_SCORE_CATCH         /* EZ2CATCH only */
+} ez2_score_model;
+
+/* Defaults to EZ2_SCORE_KEYS at init. Set it before the first judgement. */
+void ez2_score_set_model(ez2_score *s, ez2_score_model m);
+ez2_score_model ez2_score_model_of(const ez2_score *s);
+
+/* The theoretical maximum under whichever model. */
+long ez2_score_max_for(ez2_score_model m, long notes);
 
 /* The result-screen rate, as a percentage: score / max * 100. */
 double ez2_score_rate(const ez2_score *s, long notes);

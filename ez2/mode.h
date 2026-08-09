@@ -76,6 +76,22 @@ typedef struct ez2_chart_id {
 int ez2_chart_id_parse(const char *path, ez2_chart_id *out);
 
 const char *ez2_mode_name(ez2_mode m);
+
+/* The mode a name refers to, matched ignoring case, or EZ2_MODE_UNKNOWN.
+ * Accepts BOTH spellings a mode goes by: the table's (`EZ2CATCH`) and the
+ * filename's (`catch`), which are not the same word for that one mode. */
+ez2_mode    ez2_mode_from_name(const char *name);
+
+/* The spelling a mode's CHART FILES use, which is not always the one its song
+ * table uses: EZ2CATCH's charts are `catch1p-...`. Everything that builds a
+ * chart filename wants this; everything that names the mode to a person wants
+ * ez2_mode_name.
+ *
+ * There are in fact THREE spellings in play for that one mode - `EZ2CATCH` in
+ * the table, `catch` in filenames, and `ez2catch` for its system directory -
+ * and each is used somewhere the others are not. The directory is resolved by
+ * ez2_gds_load_for_mode retrying the canonical name; this covers the files. */
+const char *ez2_mode_file_name(ez2_mode m);
 const char *ez2_tier_name(ez2_tier t);
 
 /* ---- the fixed 64-track layout ------------------------------------------ */

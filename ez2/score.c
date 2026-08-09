@@ -91,6 +91,23 @@ long ez2_catch_note_value(long combo)
     return 250 - (long)(int)((log10((double)combo) * 0.2f) * -250.0f);
 }
 
+void ez2_score_set_model(ez2_score *s, ez2_score_model m)
+{
+    if (s)
+        s->model = (int)m;
+}
+
+ez2_score_model ez2_score_model_of(const ez2_score *s)
+{
+    return s ? (ez2_score_model)s->model : EZ2_SCORE_KEYS;
+}
+
+long ez2_score_max_for(ez2_score_model m, long notes)
+{
+    return (m == EZ2_SCORE_CATCH) ? ez2_catch_score_max(notes)
+                                  : ez2_score_max(notes);
+}
+
 long ez2_catch_score_max(long notes)
 {
     long total = 0;
@@ -149,7 +166,12 @@ void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini)
         /* By TIER, not by combo. The combo is still tracked - the display
          * wants it, and the alternate mode's multiplier would use it - but
          * the normal-mode score does not consult it. */
-        s->score += ez2_score_value(j);
+        /* The value depends on the MODEL, and for catch on the combo it has
+         * just become - so this must come after the increment, or a
+         * full-combo play misses ez2_catch_score_max by one note's worth. */
+        s->score += (s->model == EZ2_SCORE_CATCH)
+                  ? ez2_catch_note_value(s->combo)
+                  : ez2_score_value(j);
     } else if (j == EZ2_J_MISS) {
         s->combo = 0;
         s->display_combo = 0;
@@ -185,7 +207,9 @@ void ez2_score_add_hold_ticks(ez2_score *s, long ticks)
 
 double ez2_score_rate(const ez2_score *s, long notes)
 {
-    long max = ez2_score_max(notes);
+    /* Against the SAME model the score accrued under, or a catch play reads
+     * as a percentage of a maximum it was never scoring towards. */
+    long max = ez2_score_max_for(ez2_score_model_of(s), notes);
     if (max <= 0)
         return 0.0;
     return (double)s->score / (double)max * 100.0;
