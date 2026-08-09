@@ -52,6 +52,13 @@ int  ez2_bga_missing(const ez2_bga *b);
  * animation has run out before the song has. */
 double ez2_bga_length(const ez2_bga *b);
 
+/* Which layers this background actually has. A song's background is nearly
+ * always one or the other: of the library's songs, 283 have a scene, 152 have
+ * a movie, and THREE have both. `has_video` is always 0 in a build without
+ * ffmpeg. */
+int  ez2_bga_has_scene(const ez2_bga *b);
+int  ez2_bga_has_video(const ez2_bga *b);
+
 enum ez2_bga_err {
     EZ2_BGA_OK     =  0,
     EZ2_BGA_ABSENT = -1,   /* this song has no scene */

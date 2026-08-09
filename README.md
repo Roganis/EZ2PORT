@@ -207,8 +207,9 @@ Song select, play, result, back to select. `A`/`Q` move the cursor, `S`/`K`
 change the difficulty, `Enter` plays and `Esc` leaves — the cabinet's own
 controls, because song select on the real machine scrolls with the turntable.
 
-`--bga` draws the song's background animation behind the notes, if it has one
-— 283 of the 436 songs do. It is the same renderer `ez2bga` uses.
+`--bga` draws the song's background behind the notes — the `.str` scene (283
+songs have one) or the `.spv` movie (152 do, and only three have both). Same
+renderer `ez2bga` uses; the movie needs the ffmpeg build.
 
 `--keys FILE` rebinds the keyboard — copy `keys.example.ini` and edit it. The
 bindings are *yours*; which lane a key drives is the mode's `.gds` and is not

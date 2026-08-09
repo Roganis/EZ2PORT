@@ -80,6 +80,10 @@ endif()
 add_library(ez2scene STATIC scene/bga.c)
 target_include_directories(ez2scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ez2scene PUBLIC ez2core)
+if(FFMPEG_FOUND)
+  target_link_libraries(ez2scene PUBLIC ez2media)
+  target_compile_definitions(ez2scene PUBLIC EZ2_HAVE_VIDEO=1)
+endif()
 
 # --- tools ------------------------------------------------------------------
 add_executable(ez2crypt tools/ez2crypt.c)
@@ -182,7 +186,20 @@ if(SDL3_FOUND OR SDL2_FOUND)
     set_tests_properties(play_bga PROPERTIES
       SKIP_RETURN_CODE 77
       ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
-      PASS_REGULAR_EXPRESSION "bga: loaded")
+      PASS_REGULAR_EXPRESSION "bga: scene")
+
+    # The VIDEO background inside the play loop, which is a different path
+    # from bga_video (the decoder alone) and from play_bga (the .str scene).
+    # It names a song rather than taking one from the environment, because
+    # which songs have a movie is a property of the library, not of the run:
+    # 152 of 436 do, and 10asterios is one.
+    add_test(NAME play_bga_video
+             COMMAND ez2play --select --mode StreetMix --song 10asterios
+                     --auto --fast --bga --frames 2)
+    set_tests_properties(play_bga_video PROPERTIES
+      SKIP_RETURN_CODE 77
+      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
+      PASS_REGULAR_EXPRESSION "bga: video")
 
     # SELECT -> PLAY -> RESULT, driven by nobody. --song preselects the first
     # stage, --frames budgets the two idle screens, and the autoplay verdict

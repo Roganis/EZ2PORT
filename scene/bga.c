@@ -9,6 +9,9 @@
 #include "../ez2/str.h"
 #include "../ez2/vfs.h"
 #include "../platform/platform.h"
+#ifdef EZ2_HAVE_VIDEO
+#include "../media/video.h"
+#endif
 
 #include <math.h>
 #include <stdio.h>
@@ -31,11 +34,16 @@ typedef struct {
 } Section;
 
 struct ez2_bga {
+    int      have_scene;
     ez2_scr  scr;
     char     dir[1024];          /* where the clips live - beside the .scr */
     Section  sec[EZ2_SCR_SECTIONS];
     int      drawn, missing;
     unsigned last_tick;
+#ifdef EZ2_HAVE_VIDEO
+    ez2_video *vid;
+    EzTexture *vidtex;
+#endif
 };
 
 const char *ez2_bga_strerror(int err)
@@ -243,6 +251,7 @@ int ez2_bga_open_file(const char *scr_path, ez2_bga **out)
     rc = ez2_scr_parse(bytes, n, &b->scr);
     free(bytes);
     if (rc != EZ2_SCR_OK) { free(b); return EZ2_BGA_ERR_PARSE; }
+    b->have_scene = 1;
 
     slash = strrchr(scr_path, '/');
     snprintf(b->dir, sizeof b->dir, "%.*s",
@@ -258,24 +267,65 @@ int ez2_bga_open_file(const char *scr_path, ez2_bga **out)
     return EZ2_BGA_OK;
 }
 
+/* A SONG'S BACKGROUND IS EITHER A SCENE OR A MOVIE, and measuring the library
+ * is what says so: 283 songs have a `bg/<song>/` scene, 152 have a
+ * `video/<song>/<song>.spv` movie, and only THREE have both. So this tries
+ * each and carries whatever it finds - drawing the movie behind the clips
+ * covers the three without needing a rule about them.
+ *
+ * The path is the original's own: `%s\Video\%s\%s.spv` @0x48e27c, whose
+ * three fields are the working directory and the song name twice (@0x46b93e).
+ */
 int ez2_bga_open(const char *root, const char *song, ez2_bga **out)
 {
     char dir[1024], scr[2048], leaf[256];
+    ez2_bga *b = 0;
+    int rc;
 
     if (root == 0 || song == 0 || out == 0)
         return EZ2_BGA_ERR_ARG;
     *out = 0;
 
-    if (!ez2_vfs_path(dir, sizeof dir, root, "bg", song, (const char *)0))
-        return EZ2_BGA_ABSENT;
-
-    snprintf(leaf, sizeof leaf, "%s.scr", song);
-    if (!ez2_vfs_child(dir, leaf, scr, sizeof scr)) {
-        /* A folder whose scene is not named after it still has exactly one. */
-        if (!ez2_vfs_child_ext(dir, ".scr", scr, sizeof scr))
-            return EZ2_BGA_ABSENT;
+    if (ez2_vfs_path(dir, sizeof dir, root, "bg", song, (const char *)0)) {
+        snprintf(leaf, sizeof leaf, "%s.scr", song);
+        if (ez2_vfs_child(dir, leaf, scr, sizeof scr) ||
+            /* a folder whose scene is not named after it still has one */
+            ez2_vfs_child_ext(dir, ".scr", scr, sizeof scr)) {
+            rc = ez2_bga_open_file(scr, &b);
+            if (rc != EZ2_BGA_OK && rc != EZ2_BGA_ABSENT)
+                return rc;
+        }
     }
-    return ez2_bga_open_file(scr, out);
+
+#ifdef EZ2_HAVE_VIDEO
+    if (ez2_vfs_path(dir, sizeof dir, root, "video", song, (const char *)0)) {
+        char vpath[2048];
+
+        snprintf(leaf, sizeof leaf, "%s.spv", song);
+        if (ez2_vfs_child(dir, leaf, vpath, sizeof vpath) ||
+            ez2_vfs_child_ext(dir, ".spv", vpath, sizeof vpath)) {
+            ez2_video *v = 0;
+
+            if (ez2_video_open(vpath, &v) == EZ2_VIDEO_OK) {
+                if (b == 0) {
+                    b = (ez2_bga *)calloc(1, sizeof *b);
+                    if (b == 0) { ez2_video_close(v); return EZ2_BGA_ERR_MEM; }
+                    {
+                        int i;
+                        for (i = 0; i < EZ2_SCR_SECTIONS; i++)
+                            b->sec[i].event = -1;
+                    }
+                }
+                b->vid = v;
+            }
+        }
+    }
+#endif
+
+    if (b == 0)
+        return EZ2_BGA_ABSENT;
+    *out = b;
+    return EZ2_BGA_OK;
 }
 
 void ez2_bga_close(ez2_bga *b)
@@ -286,7 +336,14 @@ void ez2_bga_close(ez2_bga *b)
         return;
     for (i = 0; i < EZ2_SCR_SECTIONS; i++)
         free_section(&b->sec[i]);
-    ez2_scr_free(&b->scr);
+    if (b->have_scene)
+        ez2_scr_free(&b->scr);
+#ifdef EZ2_HAVE_VIDEO
+    if (b->vidtex)
+        ezTextureFree(b->vidtex);
+    if (b->vid)
+        ez2_video_close(b->vid);
+#endif
     free(b);
 }
 
@@ -302,6 +359,40 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
     if (seconds < 0.0)
         seconds = 0.0;
     tick = (unsigned int)(seconds * 60.0);   /* a .scr tick is a 60 Hz frame */
+
+#ifdef EZ2_HAVE_VIDEO
+    /* BEHIND EVERYTHING, and stretched: every .spv in the library is 256x256
+     * while the screen is 640x480, which is what the game does too - its
+     * placeholder for this layer is Video_Blank_256.bmp. */
+    if (b->vid && ez2_video_advance(b->vid, seconds) >= 0) {
+        const unsigned char *px = ez2_video_pixels(b->vid);
+
+        if (px) {
+            static const float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+            float xy[8];
+
+            if (b->vidtex == 0)
+                b->vidtex = ezTextureFromPixels(px, ez2_video_width(b->vid),
+                                                ez2_video_height(b->vid));
+            else
+                ezTextureUpdate(b->vidtex, px);
+
+            xy[0] = 0.0f;   xy[1] = 0.0f;     /* TL */
+            xy[2] = 640.0f; xy[3] = 0.0f;     /* TR */
+            xy[4] = 640.0f; xy[5] = 480.0f;   /* BR */
+            xy[6] = 0.0f;   xy[7] = 480.0f;   /* BL */
+
+            ezSetCombiner(0);
+            ezBindTexture(0, b->vidtex);
+            ezDrawQuad(xy, uv, 0xffffffff);
+            ezBindTexture(0, 0);
+            b->drawn++;
+        }
+    }
+#endif
+
+    if (!b->have_scene)
+        return;
 
     ez2_scr_state_at(&b->scr, tick, live);
 
@@ -336,3 +427,15 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
 int    ez2_bga_drawn(const ez2_bga *b)   { return b ? b->drawn : 0; }
 int    ez2_bga_missing(const ez2_bga *b) { return b ? b->missing : 0; }
 double ez2_bga_length(const ez2_bga *b)  { return b ? b->last_tick / 60.0 : 0.0; }
+
+int ez2_bga_has_video(const ez2_bga *b)
+{
+#ifdef EZ2_HAVE_VIDEO
+    return b && b->vid != 0;
+#else
+    (void)b;
+    return 0;
+#endif
+}
+
+int ez2_bga_has_scene(const ez2_bga *b) { return b && b->have_scene; }

@@ -997,8 +997,13 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
            ini.good_ticks * ez2_tick_ms(chart.bpm),
            ini.miss_ticks * ez2_tick_ms(chart.bpm), chart.bpm);
     printf("  keys: S D F J K, A/Q scratch, SPACE pedal\n");
-    if (o->bga)
-        printf("  bga: %s\n", bga ? "loaded" : "this song has none");
+    if (o->bga && bga == 0)
+        printf("  bga: this song has none\n");
+    else if (o->bga)
+        printf("  bga: %s%s%s\n",
+               ez2_bga_has_scene(bga) ? "scene" : "",
+               (ez2_bga_has_scene(bga) && ez2_bga_has_video(bga)) ? " + " : "",
+               ez2_bga_has_video(bga) ? "video" : "");
     if (g_note_count)
         printf("  first note at %.1f s, last at %.1f s (%d ms lead-in)\n",
                g_notes[0].time_ms / 1000.0,
