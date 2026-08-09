@@ -438,9 +438,44 @@ void ezFillRect(int x, int y, int w, int h, unsigned int argb)
     SDL_SetRenderDrawBlendMode(g_renderer, g_blend);
 }
 
+static EzTextDecode g_text_decode;
+static void        *g_text_ctx;
+
+void ezSetTextFont(EzTextDecode fn, void *ctx)
+{
+    g_text_decode = fn;
+    g_text_ctx    = ctx;
+}
+
 void ezDrawText(int x, int y, const char *utf8, unsigned int argb)
 {
     Uint8 cr, cg, cb, ca;
+
+    /* The game's own font when the application has one - see platform.h. */
+    if (g_text_decode) {
+        const char *q = utf8;
+        EzTextGlyph gl;
+        int px = x;
+
+        split_argb(argb, &cr, &cg, &cb, &ca);
+        SDL_SetRenderDrawColor(g_renderer, cr, cg, cb, ca);
+        while (g_text_decode(g_text_ctx, &q, &gl)) {
+            int row, col;
+
+            for (row = 0; gl.bits && row < gl.h; row++)
+                for (col = 0; col < gl.w; col++)
+                    if (gl.bits[row * gl.stride + (col >> 3)] &
+                        (unsigned char)(1u << (col & 7))) {
+                        SDL_FRect r;
+                        r.x = (float)(px + col);
+                        r.y = (float)(y + row);
+                        r.w = r.h = 1.0f;
+                        SDL_RenderFillRect(g_renderer, &r);
+                    }
+            px += gl.advance;
+        }
+        return;
+    }
 
     /* SDL's built-in debug font is ASCII-only and 8x8. drawTextf's strings are
      * CP949 Korean as well (src/testinput.cpp), so this is a placeholder that

@@ -28,6 +28,7 @@
 #include "../ez2/chart.h"
 #include "../ez2/crypt.h"
 #include "../ez2/ezi.h"
+#include "../ez2/font.h"
 #include "../ez2/gds.h"
 #include "../ez2/keytable.h"
 #include "../ez2/mixparam.h"
@@ -364,6 +365,29 @@ static void draw_playfield(int lane_count, double now_ms, double speed,
 }
 
 /* ---- main --------------------------------------------------------------- */
+/* ---- the game's own font ------------------------------------------------- */
+
+/* The seam takes a DECODER, not a path: reading game data is not the
+ * platform's job (platform.h). This is the whole adapter - ez2/font.c already
+ * has the shape the seam asked for, because both were read off the same four
+ * blitters under KGraphics::drawText @0x406f50. */
+static ez2_font g_font;
+static int      g_font_ok;
+
+static int font_decode(void *ctx, const char **s, EzTextGlyph *g)
+{
+    ez2_glyph e;
+
+    if (!ez2_font_next((const ez2_font *)ctx, s, &e))
+        return 0;
+    g->bits    = e.bits;
+    g->stride  = e.stride;
+    g->w       = e.w;
+    g->h       = e.h;
+    g->advance = e.advance;
+    return 1;
+}
+
 /* ---- what one chart is told, and what it reports back -------------------- */
 
 /* Everything a run of one chart is told, and everything it reports back. They
@@ -462,7 +486,9 @@ static void draw_select(const ez2_songdb *db, const SelectState *st,
     int top, row, i;
 
     ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
-    ezSetTextScale(2);
+    /* The game font is 16px tall at scale 1; the 3x5 fallback needs 2 to be
+     * readable at all. One knob, two fonts. */
+    ezSetTextScale(g_font_ok ? 1 : 2);
     snprintf(line, sizeof line, "%s   %d SONGS", mode_name, db->count);
     ezDrawText(16, 12, line, 0xffffff40);
 
@@ -608,10 +634,10 @@ static int run_result(const PlayResult *r, const char *player,
 
         ezBeginFrame();
         ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
-        ezSetTextScale(3);
+        ezSetTextScale(g_font_ok ? 2 : 3);
         ezDrawText(16, 20, r->sc.failed ? "STAGE FAILED" : "STAGE CLEAR",
                    r->sc.failed ? 0xffff6060 : 0xff60ff60);
-        ezSetTextScale(2);
+        ezSetTextScale(g_font_ok ? 1 : 2);
 
         y = 76;
         for (i = 0; i < 5; i++, y += 22) {
@@ -622,12 +648,12 @@ static int run_result(const PlayResult *r, const char *player,
         snprintf(line, sizeof line, "MAX COMBO %ld", r->sc.max_combo);
         ezDrawText(24, y + 12, line, 0xffc0c0c0);
 
-        ezSetTextScale(3);
+        ezSetTextScale(g_font_ok ? 2 : 3);
         snprintf(line, sizeof line, "%ld", r->sc.score);
         ezDrawText(300, 96, line, 0xffffffff);
         snprintf(line, sizeof line, "%.2f%%  %s", rate,
                  ez2_rank_name(ez2_score_rank(rate)));
-        ezSetTextScale(2);
+        ezSetTextScale(g_font_ok ? 1 : 2);
         ezDrawText(300, 136, line, 0xffffff40);
 
         if (r->have_table) {
@@ -1263,6 +1289,14 @@ int main(int argc, char **argv)
     if (root)
         ezSetAssetRoot(root);
     ezAudioInit();
+
+    /* The real font if the game tree has it, the 3x5 fallback otherwise. Both
+     * screens below assume 16px glyphs when it is there, which is why the
+     * scale drops to 1. */
+    if (root && ez2_font_load(root, &g_font)) {
+        g_font_ok = 1;
+        ezSetTextFont(font_decode, &g_font);
+    }
 
     {
         PlayOpts o;

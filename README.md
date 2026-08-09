@@ -38,6 +38,12 @@ below is what it is built from.
   (`-DEZ2_RENDERER=sdlrenderer`) as a fallback and a second opinion. Audio,
   input, the cabinet and the 3D camera are stubs marked TODO with the address
   each owes.
+* **Text, in the game's own font.** `ez2/font.c` reads the two files the game
+  ships — `system/common/fontEn.dat` (8x16, proportional) and `fontkr.dat`
+  (16x16, the 2,350 KS X 1001 Hangul syllables) — so menus and titles are real
+  text rather than a 3x5 HUD approximation. The format is read off
+  `KGraphics::drawText` @0x406f50, down to the LSB-first column order and two
+  of the original's own bugs. Section 16.
 * **`.abm` textures.** `ez2/abm.c` decodes the game's texture format (there is
   not one `.bmp` in the asset tree) at every depth it ships — 1, 4, 8, 16, 24
   and 32 bits — including the border colour-key that stands in for the alpha
@@ -99,6 +105,7 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     ez2/chart.[ch]        .ez EZFF charts - notes, holds, BPM changes
     ez2/ssf.[ch]          .ssf keysound samples, and WAV output
     ez2/ezi.[ch]          .ezi keysound index (note -> sample)
+    ez2/font.[ch]         the game's own fontEn.dat / fontkr.dat, CP949 text
     ez2/ranking.[ch]      rank_<mode>_<chart>.bin - a chart's local top five
     ez2/songini.[ch]      per-chart .ini: judgement windows and gauge rates
     ez2/score.[ch]        judgement, combo, score, gauge, the grade ladders
@@ -191,8 +198,8 @@ session is smoke-tested with nobody at the keyboard. `--select` does **not**
 imply `--save`; add `--name` if you want the run recorded.
 
 The list shows each song's key and BPM. Titles are blank because twelve of the
-thirteen tables leave the name field empty — the key *is* the title there — and
-because the HUD font has no CP949 yet. That is roadmap Block 4.
+thirteen tables leave the name field empty — the key *is* the title there. That
+is still open; the *font* no longer is, see below.
 
 Expect a **3-second lead-in**, and note that a chart's first note can be much
 later still - this one starts at 12.6 s. Both are printed at startup, along

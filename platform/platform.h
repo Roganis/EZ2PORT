@@ -162,6 +162,30 @@ void ezFillRect(int x, int y, int w, int h, unsigned int argb);
  * strip. Formatting stays engine-side; the platform draws a finished string. */
 void ezDrawText(int x, int y, const char *utf8, unsigned int argb);
 
+/* ---- a real font, supplied by the application ---------------------------
+ *
+ * The backend's own font is a 3x5 HUD fallback: digits, upper case, a few
+ * symbols. The game's real font is two files of game DATA, and reading game
+ * data is not the platform's job - so the seam takes a decoder instead of a
+ * path, and `ez2/font.c` supplies one.
+ *
+ * `bits` is `h` rows of `stride` bytes, and the column order is LSB FIRST
+ * (bit 0 is leftmost), which is what the original's mask table says. A null
+ * `bits` is a glyph with no picture that still moves the pen. */
+typedef struct EzTextGlyph {
+    const unsigned char *bits;
+    int stride, w, h, advance;
+} EzTextGlyph;
+
+/* Decode the next character at `*s`, advance `*s`, fill `g`. Return 0 at the
+ * terminator. */
+typedef int (*EzTextDecode)(void *ctx, const char **s, EzTextGlyph *g);
+
+/* Install it, or pass a null `fn` to go back to the built-in 3x5. The scale
+ * from ezSetTextScale still multiplies, so an application wanting the game
+ * font at its native 16px asks for scale 1. */
+void ezSetTextFont(EzTextDecode fn, void *ctx);
+
 /* Save the back buffer. KGraphics::screenShot @0x40a7b0 - MATCHED. The
  * original writes a 24-bit BMP to ScreenShot\shot%04d.bmp via GetDC/BitBlt,
  * which is pure Win32; the port owes only the pixels. */

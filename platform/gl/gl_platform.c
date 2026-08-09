@@ -780,6 +780,15 @@ void ezSetTextScale(int scale)
     g_text_scale = scale > 0 ? scale : 1;
 }
 
+static EzTextDecode g_text_decode;
+static void        *g_text_ctx;
+
+void ezSetTextFont(EzTextDecode fn, void *ctx)
+{
+    g_text_decode = fn;
+    g_text_ctx    = ctx;
+}
+
 void ezDrawText(int x, int y, const char *utf8, unsigned int argb)
 {
     int px = x, s = g_text_scale;
@@ -792,6 +801,27 @@ void ezDrawText(int x, int y, const char *utf8, unsigned int argb)
     ezSetCombiner(0);
     ezBindTexture(0, 0);
     ezBindTexture(1, 0);
+
+    /* An application-supplied font wins: it is the game's own, and it has the
+     * characters this one does not. */
+    if (g_text_decode) {
+        const char *q = utf8;
+        EzTextGlyph gl;
+
+        while (g_text_decode(g_text_ctx, &q, &gl)) {
+            int row, col;
+
+            for (row = 0; gl.bits && row < gl.h; row++)
+                for (col = 0; col < gl.w; col++)
+                    if (gl.bits[row * gl.stride + (col >> 3)] &
+                        (unsigned char)(1u << (col & 7)))
+                        ezDrawRect((float)(px + col * s), (float)(y + row * s),
+                                   (float)(px + col * s + s),
+                                   (float)(y + row * s + s), argb);
+            px += gl.advance * s;
+        }
+        return;
+    }
 
     for (p = utf8; *p; p++) {
         int gi = glyph_index((unsigned char)*p);
