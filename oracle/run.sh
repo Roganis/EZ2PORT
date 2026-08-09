@@ -46,7 +46,7 @@ COUNTS="1 2 3 4 7 10 33 100 137 343 500 999 1364 2000"
 # ---- 2. build the port side and ask it for its maxima ---------------------
 cc -O2 -o "$OUT/oracle_port" \
    "$ROOT/port/oracle/oracle_port.c" "$ROOT/port/ez2/score.c" \
-   "$ROOT/port/ez2/songini.c" -I"$ROOT/port" -lm || exit 1
+   "$ROOT/port/ez2/songini.c" "$ROOT/port/ez2/rng.c" -I"$ROOT/port" -lm || exit 1
 
 # "count max" pairs - the score grid the oracle side generates its cases from.
 PAIRS=$("$OUT/oracle_port" --maxes $COUNTS | tr '\n' ' ')
@@ -64,8 +64,9 @@ wine "$LINK" /nologo /out:oracle_vc.exe /incremental:no \
      >> cl.log 2>&1 || { echo "FAIL: could not link the oracle"; cat cl.log; exit 1; }
 
 # ---- 4. run both and diff -------------------------------------------------
-wine ./oracle_vc.exe $PAIRS 2>/dev/null | tr -d '\r' > oracle.txt
-"$OUT/oracle_port" $PAIRS > port.txt
+{ wine ./oracle_vc.exe --rng; wine ./oracle_vc.exe $PAIRS; } 2>/dev/null \
+    | tr -d '\r' > oracle.txt
+{ "$OUT/oracle_port" --rng; "$OUT/oracle_port" $PAIRS; } > port.txt
 
 n=$(wc -l < oracle.txt)
 if [ "$n" -eq 0 ]; then
@@ -75,8 +76,10 @@ fi
 
 if diff -q oracle.txt port.txt > /dev/null; then
     echo "PASS: $n cases, the port agrees with the original's own code"
-    echo "      (ScoreKeeper::rank @0x472b40 - both grade ladders and the"
-    echo "       logarithmic score maximum, swept across every ladder step)"
+    echo "      rank @0x472b40   - both grade ladders and the logarithmic"
+    echo "                         score maximum, on every ladder step"
+    echo "      rand @0x47928f   - the CRT's own generator, 8 seeds x 64 draws"
+    echo "                         plus the implicit seed-1 start"
     exit 0
 fi
 

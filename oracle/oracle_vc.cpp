@@ -68,9 +68,44 @@ static void emit(int flag, int count, int score, int kool, int cool)
  * total internally and never sees this number. If the two disagree, the grades
  * at the boundary disagree, which is the whole point.
  */
+/* THE RNG, STRAIGHT OUT OF THE CRT THIS BINARY STATICALLY LINKS.
+ *
+ * `rand` @0x47928f and `srand` @0x479282 are annotated LIBRARY in
+ * ../../src/library.cpp - they ARE the MSVC 7.1 CRT's, so calling them here
+ * calls the same code the original runs. The port reimplements the recurrence
+ * in ez2/rng.c; this is what proves the reimplementation, rather than the
+ * published-constants argument that is all a unit test can offer. */
+static void emit_rng(unsigned seed, int n)
+{
+    int i;
+
+    srand(seed);
+    for (i = 0; i < n; i++)
+        printf("rng %u %d %d\n", seed, i, rand());
+}
+
 int main(int argc, char **argv)
 {
     int i;
+
+    if (argc > 1 && strcmp(argv[1], "--rng") == 0) {
+        static const unsigned seeds[] = { 0, 1, 2, 12345, 0x7fffffff,
+                                          0xffffffffu, 1664525u, 2026u };
+        size_t s;
+
+        /* THE IMPLICIT SEED FIRST, and it has to be first: this is the state
+         * the CRT starts in with no srand at all, which is what ez2_rand()
+         * claims to mirror. Printing it after the sweep below measured the
+         * tail of srand(2026) instead - the oracle caught that, which is a
+         * fair demonstration that it is comparing real state and not a
+         * restated constant. */
+        for (i = 0; i < 8; i++)
+            printf("rng-default %d %d\n", i, rand());
+
+        for (s = 0; s < sizeof seeds / sizeof seeds[0]; s++)
+            emit_rng(seeds[s], 64);
+        return 0;
+    }
 
     /* argv: pairs of "count max" from the port. */
     for (i = 1; i + 1 < argc; i += 2) {

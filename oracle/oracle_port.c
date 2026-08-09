@@ -7,6 +7,7 @@
  * With `--maxes N...` it instead prints the port's idea of ez2_score_max for
  * each count, which run.sh feeds to the oracle side as its score grid.
  */
+#include "../ez2/rng.h"
 #include "../ez2/score.h"
 
 #include <stdio.h>
@@ -34,6 +35,27 @@ static void emit(int flag, int count, int score, int kool, int cool)
 int main(int argc, char **argv)
 {
     int i;
+
+    if (argc > 1 && strcmp(argv[1], "--rng") == 0) {
+        static const unsigned seeds[] = { 0, 1, 2, 12345, 0x7fffffff,
+                                          0xffffffffu, 1664525u, 2026u };
+        size_t s;
+        int k;
+        ez2_rng r;
+
+        /* The implicit seed first - ez2_rand() before any ez2_srand, which is
+         * the CRT's untouched seed-1 state. Order matters: the oracle side
+         * shares one global generator with its seeded sweep. */
+        for (k = 0; k < 8; k++)
+            printf("rng-default %d %d\n", k, ez2_rand());
+
+        for (s = 0; s < sizeof seeds / sizeof seeds[0]; s++) {
+            ez2_rng_seed(&r, seeds[s]);
+            for (k = 0; k < 64; k++)
+                printf("rng %u %d %d\n", seeds[s], k, ez2_rng_next(&r));
+        }
+        return 0;
+    }
 
     if (argc > 1 && strcmp(argv[1], "--maxes") == 0) {
         for (i = 2; i < argc; i++)
