@@ -1,0 +1,110 @@
+/* `stage.ini` — the Radio modes' course lists.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ *
+ * THE RADIO MODES HAVE NO `song.bin`, and that is not an omission: they do not
+ * offer songs, they offer COURSES. Each mode's `system/<mode>/stage.ini` names
+ * them, and its `.gds` says how many stages one runs — `MaxBaseStage=4` for
+ * every Radio mode in the shipped tree, which is exactly how many each course
+ * lists.
+ *
+ * **Every mode has a `stage.ini`, not only the Radio ones** — checked rather
+ * than assumed, after this header first claimed otherwise. A normal mode's
+ * holds a single `ALLSONG` key listing its songs, which duplicates what
+ * `song.bin` already says and is why nothing here reads it. Only a file with a
+ * `channel_normal` key describes courses, so that key is what this parser
+ * requires; a mode without one is `EZ2_STAGEINI_ERR_EMPTY`, which is a true
+ * statement about the file rather than about the mode.
+ *
+ * The file is encrypted with the ordinary `.ini` cipher, and decrypts to:
+ *
+ *     "channel_normal" = "5d;5399m;y7lightonix;...;15fex"
+ *     "5d"             = "5lom-dd;5darkness-dd;5lucid-dd;5hyper-dd"
+ *     "5d_Level"       = "16"
+ *
+ * `channel_normal` is the course list in menu order; each course key lists its
+ * stages; `<course>_Level` is the difficulty the select screen prints. The
+ * suffix is matched IGNORING CASE because the data is inconsistent about it -
+ * `11wbu_level` is lower case where every other one is `_Level`.
+ *
+ * ---- resolving a stage to a chart -----------------------------------------
+ *
+ * A stage name carries a course tag: `5lom-dd` is the song `5lom` played in
+ * course `dd`. So the song FOLDER is the name minus that tag, and the chart is
+ * the mode's ordinary `<mode><N>p-<stage>.ez` inside it - the whole stage name,
+ * tag included:
+ *
+ *     5lom-dd  ->  sound/5lom/5radiomix1p-5lom-dd.ez
+ *
+ * Each Radio mode ships its OWN chart for the same stage - `radiomix1p-` and
+ * `5radiomix1p-` versions of `5lom-dd` both exist - so the prefix is the
+ * mode's, exactly as it is for a song table.
+ *
+ * ---- one thing to check rather than assume --------------------------------
+ *
+ * The file is `Stage.ini` under `14radiomix` and `stage.ini` under the other
+ * three. It resolves case-insensitively like everything else here; a literal
+ * lookup finds three of the four and reports the fourth as a course-less mode,
+ * which is exactly the wrong conclusion.
+ */
+#ifndef EZ2_STAGEINI_H
+#define EZ2_STAGEINI_H
+
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define EZ2_STAGE_NAME    64
+#define EZ2_STAGE_MAX     8      /* MaxBaseStage is 4 everywhere; room to spare */
+
+typedef struct ez2_course {
+    char key[EZ2_STAGE_NAME];
+    int  level;                              /* 0 if the file gives none */
+    int  stage_count;
+    char stage[EZ2_STAGE_MAX][EZ2_STAGE_NAME];
+} ez2_course;
+
+typedef struct ez2_stageini {
+    int         count;
+    ez2_course *courses;
+} ez2_stageini;
+
+/* Parse decrypted text. Returns 0, or a negative ez2_stageini_err. */
+int  ez2_stageini_parse(const char *text, size_t n, ez2_stageini *out);
+
+/* Find, decrypt and parse `system/<mode>/stage.ini`. `exe_path` is the user's
+ * own unpacked executable, which is where the cipher table lives. A mode with
+ * no such file is EZ2_STAGEINI_ABSENT, not an error - only the Radio modes
+ * have one. */
+int  ez2_stageini_load(const char *root, const char *mode_name,
+                       const char *exe_path, ez2_stageini *out);
+
+void ez2_stageini_free(ez2_stageini *s);
+
+/* By key, ignoring case. Null if there is no such course. */
+const ez2_course *ez2_stageini_find(const ez2_stageini *s, const char *key);
+
+/* A stage name to the chart that plays it, resolved against the tree. Returns
+ * 1 on success. `players` is the digit in `<mode><N>p-`. */
+int  ez2_stage_chart(const char *root, const char *mode_name,
+                     const char *stage, int players, char *out, size_t n);
+
+enum ez2_stageini_err {
+    EZ2_STAGEINI_OK      =  0,
+    EZ2_STAGEINI_ABSENT  = -1,   /* this mode has no course list */
+    EZ2_STAGEINI_ERR_ARG = -2,
+    EZ2_STAGEINI_ERR_READ = -3,
+    EZ2_STAGEINI_ERR_MEM = -4,
+    EZ2_STAGEINI_ERR_EMPTY = -5  /* decrypted, but no channel list in it */
+};
+
+const char *ez2_stageini_strerror(int err);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* EZ2_STAGEINI_H */

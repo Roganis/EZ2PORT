@@ -121,6 +121,7 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     ez2/songini.[ch]      per-chart .ini: judgement windows and gauge rates
     ez2/score.[ch]        judgement, combo, score, gauge, the grade ladders
     ez2/mode.[ch]         modes, the 64-track layout, per-mode lane sets
+    ez2/stageini.[ch]     stage.ini - the Radio modes' courses and their stages
     tools/ez2crypt.c      decrypt/encrypt CLI
     tools/ez2asset.c      asset inspector: info / png / sweep
     tools/ez2render.c     mix a chart's keysounds to a WAV, headless

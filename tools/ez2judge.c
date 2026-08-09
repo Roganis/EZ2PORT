@@ -27,6 +27,7 @@
 #include "../ez2/ranking.h"
 #include "../ez2/score.h"
 #include "../ez2/songdb.h"
+#include "../ez2/stageini.h"
 #include "../ez2/vfs.h"
 #include "../ez2/songini.h"
 
@@ -172,7 +173,8 @@ int main(int argc, char **argv)
     ez2_chart_id id;
     ez2_gds gds;
     const char *root_arg = 0, *song_arg = 0, *mode_arg = 0, *tier_arg = 0;
-    int gds_ok = 0, list_songs = 0, save = 0;
+    int gds_ok = 0, list_songs = 0, save = 0, list_courses = 0;
+    const char *course_arg = 0;
     const char *player = "EZ2AC_FN";
     char picked[1024];
     int lanes[EZ2_MAX_LANES], lane_count = 0;
@@ -185,6 +187,8 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc)   mode_arg = argv[++i];
         else if (strcmp(argv[i], "--tier") == 0 && i + 1 < argc)   tier_arg = argv[++i];
         else if (strcmp(argv[i], "--list") == 0)                   list_songs = 1;
+        else if (strcmp(argv[i], "--courses") == 0)                list_courses = 1;
+        else if (strcmp(argv[i], "--course") == 0 && i + 1 < argc) course_arg = argv[++i];
         else if (strcmp(argv[i], "--offset") == 0 && i + 1 < argc) offset_ms = atof(argv[++i]);
         else if (strcmp(argv[i], "--jitter") == 0 && i + 1 < argc) jitter_ms = atof(argv[++i]);
         else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc)   rng_state = (unsigned)atoi(argv[++i]);
@@ -194,13 +198,77 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--name") == 0 && i + 1 < argc) { player = argv[++i]; save = 1; }
         else if (!chart_path) chart_path = argv[i];
     }
+    /* THE RADIO MODES OFFER COURSES, NOT SONGS - they have no song.bin at all
+     * (ez2/stageini.h). A course is four stages; this lists them, and --course
+     * resolves one and hands its first stage to the ordinary play path. */
+    if ((list_courses || course_arg) && root_arg && mode_arg && exe) {
+        ez2_stageini si;
+        int rc2 = ez2_stageini_load(root_arg, mode_arg, exe, &si);
+
+        if (rc2 != EZ2_STAGEINI_OK) {
+            fprintf(stderr, "ez2judge: %s: %s\n", mode_arg,
+                    ez2_stageini_strerror(rc2));
+            return 1;
+        }
+        if (list_courses) {
+            int c;
+
+            printf("%s: %d courses\n", mode_arg, si.count);
+            for (c = 0; c < si.count; c++) {
+                int k;
+
+                printf("  %-18s lvl %-3d ", si.courses[c].key,
+                       si.courses[c].level);
+                for (k = 0; k < si.courses[c].stage_count; k++)
+                    printf("%s%s", k ? ", " : "", si.courses[c].stage[k]);
+                printf("\n");
+            }
+            ez2_stageini_free(&si);
+            return 0;
+        }
+        {
+            const ez2_course *co = ez2_stageini_find(&si, course_arg);
+            static char first[2048];
+            int k, resolved = 0;
+
+            if (co == 0) {
+                fprintf(stderr, "ez2judge: %s has no course '%s'\n", mode_arg,
+                        course_arg);
+                ez2_stageini_free(&si);
+                return 1;
+            }
+            printf("%s course %s, level %d, %d stages\n", mode_arg, co->key,
+                   co->level, co->stage_count);
+            for (k = 0; k < co->stage_count; k++) {
+                char p2[2048];
+
+                if (ez2_stage_chart(root_arg, mode_arg, co->stage[k], 1,
+                                    p2, sizeof p2)) {
+                    printf("  stage %d  %-24s ok\n", k + 1, co->stage[k]);
+                    if (resolved == 0)
+                        snprintf(first, sizeof first, "%s", p2);
+                    resolved++;
+                } else {
+                    printf("  stage %d  %-24s NOT ON DISK\n", k + 1,
+                           co->stage[k]);
+                }
+            }
+            printf("  %d of %d stages resolved\n", resolved, co->stage_count);
+            ez2_stageini_free(&si);
+            if (resolved && chart_path == 0)
+                chart_path = first;      /* judge stage 1 below */
+        }
+    }
+
     if (!exe || (!chart_path && !song_arg && !list_songs)) {
         fputs("usage: ez2judge --exe UNPACKED.exe CHART.ez "
               "[--offset MS] [--jitter MS] [--seed N]\n"
               "       ez2judge --exe UNPACKED.exe --root ASSETS --mode MODE "
               "--song KEY [--tier nm|hd|shd|ex]\n"
               "       ez2judge --exe UNPACKED.exe --root ASSETS --mode MODE "
-              "--list\n", stderr);
+              "--list\n"
+              "       ez2judge --exe UNPACKED.exe --root ASSETS --mode RadioMix "
+              "--courses | --course KEY\n", stderr);
         return 2;
     }
 
