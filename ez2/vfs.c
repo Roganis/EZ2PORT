@@ -1,0 +1,138 @@
+/* Case-insensitive path resolution. See vfs.h.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ */
+#include "vfs.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#ifndef _WIN32
+#include <dirent.h>
+#include <sys/stat.h>
+#endif
+
+static int ci_equal(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++) {
+        int x = (unsigned char)*a, y = (unsigned char)*b;
+        if (x >= 'A' && x <= 'Z') x += 32;
+        if (y >= 'A' && y <= 'Z') y += 32;
+        if (x != y)
+            return 0;
+    }
+    return *a == 0 && *b == 0;
+}
+
+static int ci_ends_with(const char *name, const char *ext)
+{
+    size_t n = strlen(name), e = strlen(ext);
+    return n > e && ci_equal(name + n - e, ext);
+}
+
+static int join(char *out, size_t n, const char *dir, const char *leaf)
+{
+    int k = snprintf(out, n, "%s/%s", dir, leaf);
+    return k > 0 && (size_t)k < n;
+}
+
+#ifdef _WIN32
+/* Windows matches case itself, so the literal path is the answer. */
+int ez2_vfs_child(const char *dir, const char *name, char *out, size_t n)
+{
+    if (dir == 0 || name == 0 || out == 0)
+        return 0;
+    return join(out, n, dir, name);
+}
+
+int ez2_vfs_child_ext(const char *dir, const char *ext, char *out, size_t n)
+{
+    (void)dir; (void)ext; (void)out; (void)n;
+    return 0;      /* the caller's literal-path fallback covers this */
+}
+#else
+int ez2_vfs_child(const char *dir, const char *name, char *out, size_t n)
+{
+    DIR *d;
+    struct dirent *e;
+    struct stat st;
+    int found = 0;
+
+    if (dir == 0 || name == 0 || out == 0)
+        return 0;
+
+    /* An exact hit is authoritative and costs one stat, so try it before
+     * reading the whole directory. */
+    if (join(out, n, dir, name) && stat(out, &st) == 0)
+        return 1;
+
+    d = opendir(dir);
+    if (d == 0)
+        return 0;
+    while ((e = readdir(d)) != 0) {
+        if (e->d_name[0] == '.')
+            continue;
+        if (ci_equal(e->d_name, name)) {
+            found = join(out, n, dir, e->d_name);
+            break;
+        }
+    }
+    closedir(d);
+    if (!found)
+        out[0] = 0;
+    return found;
+}
+
+int ez2_vfs_child_ext(const char *dir, const char *ext, char *out, size_t n)
+{
+    DIR *d;
+    struct dirent *e;
+    int found = 0;
+
+    if (dir == 0 || ext == 0 || out == 0)
+        return 0;
+
+    d = opendir(dir);
+    if (d == 0)
+        return 0;
+    while ((e = readdir(d)) != 0) {
+        if (e->d_name[0] == '.')
+            continue;
+        if (ci_ends_with(e->d_name, ext)) {
+            found = join(out, n, dir, e->d_name);
+            break;
+        }
+    }
+    closedir(d);
+    if (!found)
+        out[0] = 0;
+    return found;
+}
+#endif
+
+int ez2_vfs_path(char *out, size_t n, const char *dir, ...)
+{
+    char cur[2048];
+    va_list ap;
+    const char *comp;
+    int ok = 1;
+
+    if (out == 0 || dir == 0)
+        return 0;
+    if ((size_t)snprintf(cur, sizeof cur, "%s", dir) >= sizeof cur)
+        return 0;
+
+    va_start(ap, dir);
+    while ((comp = va_arg(ap, const char *)) != 0) {
+        char next[2048];
+        if (!ez2_vfs_child(cur, comp, next, sizeof next)) { ok = 0; break; }
+        memcpy(cur, next, sizeof cur);
+    }
+    va_end(ap);
+
+    if (!ok)
+        return 0;
+    return (size_t)snprintf(out, n, "%s", cur) < n;
+}

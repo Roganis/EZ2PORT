@@ -5,6 +5,7 @@
  */
 #include "songdb.h"
 #include "keytable.h"
+#include "vfs.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -180,6 +181,46 @@ void ez2_songdb_free(ez2_songdb *db)
     free(db->entries);
     db->entries = 0;
     db->count = 0;
+}
+
+int ez2_songdb_song_dir(const char *root, const ez2_song_entry *e,
+                        char *out, size_t n)
+{
+    char sound[2048];
+    char stem[EZ2_SONGDB_NAME + 1];
+    char *dash;
+
+    if (root == 0 || e == 0 || out == 0)
+        return 0;
+    if (!ez2_vfs_child(root, "sound", sound, sizeof sound))
+        return 0;
+
+    /* 1. The key, which is the folder for all twelve keys-mode tables. */
+    if (e->key[0] && ez2_vfs_child(sound, e->key, out, n))
+        return 1;
+
+    /* 2. The name, for a table that keys by something else. */
+    if (e->name[0] && ez2_vfs_child(sound, e->name, out, n))
+        return 1;
+
+    /* 3. The name with its trailing `-suffix` removed. CV2Mix keys by NUMBER
+     * and names by `<song>-<stage>` - "92" / "11ambit-5o1" against a folder
+     * called `11ambit`. This step is EMPIRICAL: it resolves all 99 of CV2Mix's
+     * entries and is needed by no other table, but it was found by sweeping
+     * the library rather than read out of the binary, so a table that ever
+     * disagreed would be the rule's problem and not the data's. */
+    if (e->name[0]) {
+        snprintf(stem, sizeof stem, "%s", e->name);
+        dash = strrchr(stem, '-');
+        if (dash) {
+            *dash = 0;
+            if (stem[0] && ez2_vfs_child(sound, stem, out, n))
+                return 1;
+        }
+    }
+
+    out[0] = 0;
+    return 0;
 }
 
 static int ci_equal(const char *a, const char *b)

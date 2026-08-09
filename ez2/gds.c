@@ -4,14 +4,11 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "gds.h"
+#include "vfs.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#ifndef _WIN32
-#include <dirent.h>
-#endif
 
 static int ci_equal_n(const char *a, const char *b, size_t n)
 {
@@ -181,62 +178,7 @@ int ez2_gds_parse(const char *text, size_t n, ez2_gds *out)
     return out->slots_seen ? EZ2_GDS_OK : EZ2_GDS_ERR_NO_SLOT;
 }
 
-/* ---- finding the descriptor --------------------------------------------- *
- *
- * The one place the core walks a directory. It is here rather than in the
- * platform layer because ez2judge builds with no SDL at all, and the lane
- * order is core knowledge, not a rendering concern.
- */
-
-static int ci_equal(const char *a, const char *b)
-{
-    for (; *a && *b; a++, b++) {
-        int x = (unsigned char)*a, y = (unsigned char)*b;
-        if (x >= 'A' && x <= 'Z') x += 32;
-        if (y >= 'A' && y <= 'Z') y += 32;
-        if (x != y)
-            return 0;
-    }
-    return *a == 0 && *b == 0;
-}
-
-static int ends_with_gds(const char *name)
-{
-    size_t n = strlen(name);
-    return n > 4 && ci_equal(name + n - 4, ".gds");
-}
-
-/* A child of `dir` whose name matches `want` case-insensitively, or whose
- * extension is `.gds` when `want` is null. Writes the full path. */
-static int find_child(const char *dir, const char *want, char *out, size_t n)
-{
-#ifdef _WIN32
-    /* Windows matches case itself, so the literal path is enough. */
-    if (want)
-        snprintf(out, n, "%s/%s", dir, want);
-    else
-        return 0;               /* the caller's fallback covers the file */
-    return 1;
-#else
-    DIR *d = opendir(dir);
-    struct dirent *e;
-    int found = 0;
-
-    if (!d)
-        return 0;
-    while ((e = readdir(d)) != 0) {
-        if (e->d_name[0] == '.')
-            continue;
-        if (want ? ci_equal(e->d_name, want) : ends_with_gds(e->d_name)) {
-            snprintf(out, n, "%s/%s", dir, e->d_name);
-            found = 1;
-            break;
-        }
-    }
-    closedir(d);
-    return found;
-#endif
-}
+/* ---- finding the descriptor --------------------------------------------- */
 
 static int read_and_parse(const char *path, ez2_gds *out)
 {
@@ -267,21 +209,21 @@ int ez2_gds_load_for_mode(const char *root, const char *mode_name, ez2_gds *out)
     if (root == 0 || mode_name == 0 || *mode_name == 0 || out == 0)
         return EZ2_GDS_ERR_ARG;
 
-    if (!find_child(root, "system", sys, sizeof sys))
+    if (!ez2_vfs_child(root, "system", sys, sizeof sys))
         return EZ2_GDS_ERR_NOT_FOUND;
 
     /* Directly under system/, then under system/CV2Mix/ - the CV2 modes keep
      * their own descriptors in a sub-tree of the same shape. */
-    if (!find_child(sys, mode_name, modedir, sizeof modedir)) {
+    if (!ez2_vfs_child(sys, mode_name, modedir, sizeof modedir)) {
         char cv2[2048];
-        if (!find_child(sys, "CV2Mix", cv2, sizeof cv2) ||
-            !find_child(cv2, mode_name, modedir, sizeof modedir))
+        if (!ez2_vfs_child(sys, "CV2Mix", cv2, sizeof cv2) ||
+            !ez2_vfs_child(cv2, mode_name, modedir, sizeof modedir))
             return EZ2_GDS_ERR_NOT_FOUND;
     }
 
     /* The file's casing does not follow the directory's on the shipped data,
      * so take whichever .gds is in there - there is exactly one per mode. */
-    if (!find_child(modedir, 0, file, sizeof file)) {
+    if (!ez2_vfs_child_ext(modedir, ".gds", file, sizeof file)) {
 #ifdef _WIN32
         /* No scan there; the game's own literal path works, because Windows
          * does not care that the two spellings differ. */

@@ -39,6 +39,7 @@ add_library(ez2core STATIC
   ez2/gds.c
   ez2/mixparam.c
   ez2/songdb.c
+  ez2/vfs.c
 )
 target_include_directories(ez2core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ez2core PUBLIC m)

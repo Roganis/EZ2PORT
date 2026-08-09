@@ -116,7 +116,7 @@ static void test_real(void)
     };
     char path[2048];
     size_t i;
-    int found = 0, total = 0;
+    int found = 0, total = 0, unresolved = 0;
 
     if (!exe || !root) {
         printf("skip: EZ2_EXE / EZ2_ROOT unset - the real tables are not checked\n");
@@ -132,13 +132,31 @@ static void test_real(void)
             continue;
         found++;
         total += db.count;
-        printf("      %-12s %4d songs, first key %-14s name %s\n",
-               modes[i], db.count, db.entries[0].key,
-               db.entries[0].name[0] ? db.entries[0].name : "(none)");
+        /* EVERY KEY MUST RESOLVE TO A CHART FOLDER, and only ignoring case.
+         * This is the select->play glue: the key IS the folder name, but the
+         * tree spells it differently (song.bin `dirtyd`, disk `DirtyD`). A
+         * literal path finds 340 of 436; ez2_vfs_child finds all of them. And
+         * CV2Mix needs the name-minus-suffix step - it caught 0 of 99 before
+         * that existed, which is this check doing its job. */
+        {
+            char dir[2048];
+            int r, resolved = 0;
+            for (r = 0; r < db.count; r++)
+                if (ez2_songdb_song_dir(root, &db.entries[r], dir, sizeof dir))
+                    resolved++;
+            printf("      %-12s %4d songs, %4d chart folders resolved, "
+                   "first key %s\n", modes[i], db.count, resolved,
+                   db.entries[0].key);
+            if (resolved != db.count)
+                unresolved += db.count - resolved;
+        }
         ez2_songdb_free(&db);
     }
     check(found > 0, "at least one real song.bin decrypted and parsed");
     check(!found || total > 100, "and they hold a library's worth of songs");
+    check(unresolved == 0,
+          "and EVERY song-table key resolves to its chart folder - the whole "
+          "reason path lookup is case-insensitive");
 }
 
 int main(void)

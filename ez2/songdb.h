@@ -106,6 +106,22 @@ enum ez2_songdb_err {
     EZ2_SONGDB_ERR_EXE   = -6    /* the cipher tables could not be read */
 };
 
+/* Resolve an entry to its chart folder under `root` - the select-to-play glue.
+ *
+ * Three steps, because the shipped tables need all three:
+ *
+ *   1. the KEY, which is the folder for all twelve keys-mode tables - though
+ *      (a quoted block of the reconstruction is left out of this copy)
+ *   2. the NAME, for a table that keys by something else;
+ *   3. the NAME with its trailing `-suffix` cut. CV2Mix keys by NUMBER and
+ *      names by `<song>-<stage>`: "92" / "11ambit-5o1" against `11ambit`.
+ *
+ * Step 3 is EMPIRICAL - it resolves all 99 CV2Mix entries and nothing else
+ * needs it, but it came from sweeping the library rather than from the binary.
+ * Returns 1 on success. */
+int ez2_songdb_song_dir(const char *root, const ez2_song_entry *e,
+                        char *out, size_t n);
+
 const char *ez2_songdb_strerror(int err);
 
 #ifdef __cplusplus
