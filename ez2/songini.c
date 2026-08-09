@@ -13,10 +13,10 @@ void ez2_song_ini_defaults(ez2_song_ini *out)
     memset(out, 0, sizeof *out);
     out->level         = 99;      /* what the loader uses for a missing file */
     out->measure_scale = 1.0f;
-    out->kool_ms = 6;
-    out->cool_ms = 24;
-    out->good_ms = 36;
-    out->miss_ms = 72;
+    out->kool_ticks = 6;          /* ticks of 1/192 beat, not milliseconds */
+    out->cool_ticks = 24;
+    out->good_ticks = 36;
+    out->miss_ticks = 72;
     out->gauge_cool = 0.2f;
     out->gauge_good = 0.1f;
     out->gauge_kool = 0.2f;       /* the parser mirrors COOL into KOOL */
@@ -119,11 +119,11 @@ int ez2_song_ini_parse(const char *text, size_t n, ez2_song_ini *out)
             else if (ci_equal(key, "MeasureScale"))
                 out->measure_scale = (float)atof(val);
         } else if (ci_equal(section, "JudgmentDelta")) {
-            int ms = (int)strtol(val, 0, 10);
-            if (ci_equal(key, "Kool"))      out->kool_ms = ms;
-            else if (ci_equal(key, "Cool")) out->cool_ms = ms;
-            else if (ci_equal(key, "Good")) out->good_ms = ms;
-            else if (ci_equal(key, "Miss")) out->miss_ms = ms;
+            int ticks = (int)strtol(val, 0, 10);
+            if (ci_equal(key, "Kool"))      out->kool_ticks = ticks;
+            else if (ci_equal(key, "Cool")) out->cool_ticks = ticks;
+            else if (ci_equal(key, "Good")) out->good_ticks = ticks;
+            else if (ci_equal(key, "Miss")) out->miss_ticks = ticks;
         } else if (ci_equal(section, "GaugeUpDownRate")) {
             float v = (float)atof(val);
             if (ci_equal(key, "Cool")) {
@@ -157,4 +157,16 @@ void ez2_song_ini_apply_hard_gauge(ez2_song_ini *ini)
 {
     ini->gauge_miss *= 2.0f;
     ini->gauge_fail *= 2.0f;
+}
+
+void ez2_song_ini_apply_judge_widening(ez2_song_ini *ini, int alternate_mode)
+{
+    /* @0x430793: the four director fields +0x2f8..+0x304 are pushed widened by
+     * +3, or by +1 when the global at 0x1b2eb6c is non-zero. */
+    int w = alternate_mode ? 1 : 3;
+
+    ini->kool_ticks += w;
+    ini->cool_ticks += w;
+    ini->good_ticks += w;
+    ini->miss_ticks += w;
 }

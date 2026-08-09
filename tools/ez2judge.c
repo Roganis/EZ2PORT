@@ -66,6 +66,60 @@ static unsigned char *slurp_decrypted(const char *path, const char *exe,
     return plain;
 }
 
+/* THE WINDOWS ARE IN TICKS, SO A MILLISECOND OFFSET NEEDS THE LOCAL BPM.
+ * `--offset`/`--jitter` are milliseconds because that is what an input error
+ * is; the judge wants ticks of 1/192 beat, and how many milliseconds one of
+ * those is depends on the BPM in effect at the note being pressed. So: a tempo
+ * map, and a per-note conversion.
+ *
+ * (Third copy of this map - ez2play.c and ez2render.c have their own. It wants
+ * to be an ez2_tempo in ez2/chart.c; that is a refactor, not this change.) */
+typedef struct { unsigned int tick; float bpm; } TempoPoint;
+static TempoPoint g_tempo[4096];
+static int        g_tempo_count;
+
+static int cmp_tempo(const void *a, const void *b)
+{
+    unsigned x = ((const TempoPoint *)a)->tick, y = ((const TempoPoint *)b)->tick;
+    return x < y ? -1 : (x > y ? 1 : 0);
+}
+
+static void build_tempo(const ez2_chart *c)
+{
+    int t, j;
+
+    g_tempo_count = 0;
+    g_tempo[g_tempo_count].tick = 0;
+    g_tempo[g_tempo_count].bpm  = (c->bpm > 0.0f) ? c->bpm : 120.0f;
+    g_tempo_count++;
+
+    for (t = 0; t < c->track_count; t++)
+        for (j = 0; j < c->tracks[t].note_count; j++) {
+            const ez2_note *e = &c->tracks[t].notes[j];
+            if (e->type != EZ2_NOTE_BPM || !(e->bpm > 0.0f) || e->bpm > 1000.0f)
+                continue;
+            if (g_tempo_count >= (int)(sizeof g_tempo / sizeof g_tempo[0]))
+                break;
+            g_tempo[g_tempo_count].tick = e->tick;
+            g_tempo[g_tempo_count].bpm  = e->bpm;
+            g_tempo_count++;
+        }
+    qsort(g_tempo, (size_t)g_tempo_count, sizeof g_tempo[0], cmp_tempo);
+}
+
+static double bpm_at(unsigned int tick)
+{
+    double bpm = 120.0;
+    int i;
+
+    for (i = 0; i < g_tempo_count; i++) {
+        if (i > 0 && g_tempo[i].tick > tick)
+            break;
+        bpm = g_tempo[i].bpm;
+    }
+    return bpm;
+}
+
 /* A small deterministic PRNG so a run is reproducible from its seed - the
  * point is repeatable vectors, not statistical quality. */
 static unsigned int rng_state = 1;
@@ -147,6 +201,11 @@ int main(int argc, char **argv)
         ez2_song_ini_defaults(&ini);
         fprintf(stderr, "ez2judge: no %s - using the code defaults\n", ini_path);
     }
+    /* The game never judges with the file's raw windows: @0x430793 widens all
+     * four by +3 ticks (normal mode) before Judge::setWindows @0x426ea0. */
+    ez2_song_ini_apply_judge_widening(&ini, 0);
+
+    build_tempo(&chart);
 
     /* WHICH TRACKS ARE LANES DEPENDS ON THE MODE, and the mode comes from the
      * filename. Everything not in the lane set is backing audio: judging it
@@ -184,7 +243,8 @@ int main(int argc, char **argv)
             total_notes++;
 
             dt = offset_ms + (jitter_ms > 0.0 ? jitter_next(jitter_ms) : 0.0);
-            verdict = ez2_judge(dt, &ini);
+            /* ms -> judge ticks, at the BPM this note is played at. */
+            verdict = ez2_judge_ms(dt, bpm_at(e->tick), &ini);
             /* A press outside every window consumes no note - so the note is
              * then left unhit, which is a MISS. */
             if (verdict == EZ2_J_NONE)
@@ -212,8 +272,15 @@ int main(int argc, char **argv)
     for (i = 0; i < lane_count; i++)
         printf(" %d", lanes[i]);
     printf("\n");
-    printf("  windows KOOL %d  COOL %d  GOOD %d  MISS %d  (ms, from the .ini)\n",
-           ini.kool_ms, ini.cool_ms, ini.good_ms, ini.miss_ms);
+    printf("  windows KOOL %d  COOL %d  GOOD %d  MISS %d  "
+           "(TICKS of 1/192 beat, from the .ini, +3 widened)\n",
+           ini.kool_ticks, ini.cool_ticks, ini.good_ticks, ini.miss_ticks);
+    printf("          = %.1f / %.1f / %.1f / %.1f ms at the chart's %.2f bpm "
+           "- beat-relative, so tighter wherever it speeds up\n",
+           ini.kool_ticks * ez2_tick_ms(chart.bpm),
+           ini.cool_ticks * ez2_tick_ms(chart.bpm),
+           ini.good_ticks * ez2_tick_ms(chart.bpm),
+           ini.miss_ticks * ez2_tick_ms(chart.bpm), chart.bpm);
     printf("  gauge   KOOL %+.2f  COOL %+.2f  GOOD %+.2f  MISS %+.2f  FAIL %+.2f\n",
            ini.gauge_kool, ini.gauge_cool, ini.gauge_good, ini.gauge_miss,
            ini.gauge_fail);

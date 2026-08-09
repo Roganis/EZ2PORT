@@ -20,20 +20,36 @@ const char *ez2_judgement_name(ez2_judgement j)
     }
 }
 
-ez2_judgement ez2_judge(double dt_ms, const ez2_song_ini *ini)
+double ez2_tick_ms(double bpm)
 {
-    double adt = dt_ms < 0.0 ? -dt_ms : dt_ms;
+    if (!(bpm > 0.0))
+        bpm = 120.0;                /* what EzChart::reset @0x4109d0 seeds */
+    return 60000.0 / ((double)EZ2_TICKS_PER_BEAT * bpm);
+}
 
-    /* Nested windows, tightest first. The boundary is inclusive; the original
-     * compares a millisecond delta against an integer window and nothing seen
-     * so far distinguishes <= from <, so this is a choice, not a finding. At
-     * these window sizes it can only matter for a press landing on the exact
-     * millisecond. */
-    if (adt <= (double)ini->kool_ms) return EZ2_J_KOOL;
-    if (adt <= (double)ini->cool_ms) return EZ2_J_COOL;
-    if (adt <= (double)ini->good_ms) return EZ2_J_GOOD;
-    if (adt <= (double)ini->miss_ms) return EZ2_J_MISS;
+ez2_judgement ez2_judge(double dt_ticks, const ez2_song_ini *ini)
+{
+    double adt = dt_ticks < 0.0 ? -dt_ticks : dt_ticks;
+
+    /* Nested windows, tightest first. Both sides are ticks: the original's dt
+     * is a difference of two integer tick counts (@0x426500), so a fractional
+     * dt here is the port's own extra precision - it timestamps the real key
+     * edge where the original has only the tick the frame happened to process
+     * the press in.
+     *
+     * The boundary is inclusive; the original scans a six-entry table per lane
+     * and nothing seen so far distinguishes <= from <, so this is a choice,
+     * not a finding. With integer ticks on both sides it would never show. */
+    if (adt <= (double)ini->kool_ticks) return EZ2_J_KOOL;
+    if (adt <= (double)ini->cool_ticks) return EZ2_J_COOL;
+    if (adt <= (double)ini->good_ticks) return EZ2_J_GOOD;
+    if (adt <= (double)ini->miss_ticks) return EZ2_J_MISS;
     return EZ2_J_NONE;
+}
+
+ez2_judgement ez2_judge_ms(double dt_ms, double bpm, const ez2_song_ini *ini)
+{
+    return ez2_judge(dt_ms / ez2_tick_ms(bpm), ini);
 }
 
 void ez2_score_init(ez2_score *s, float gauge_start, float gauge_max)

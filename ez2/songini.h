@@ -7,15 +7,24 @@
  * sibling `.ini` encrypted with the same table as `EZ2AC.ini`:
  *
  *     [General]            Level, MeasureScale
- *     [JudgmentDelta]      Kool, Cool, Good, Miss   - milliseconds
+ *     [JudgmentDelta]      Kool, Cool, Good, Miss   - CHART TICKS, 1/192 beat
  *     [GaugeUpDownRate]    Cool, Good, Miss, Fail   - gauge units
  *
  * That is the single most important fact about porting the scoring: a clone
  * that hardcodes one global set of windows is not playing the same game, and
  * the values differ per chart. 12,520 of these ship.
  *
+ * AND THE UNIT IS THE TICK, NOT THE MILLISECOND (../../docs/judge-timing.md).
+ * The judge's clock is `KEZPlayer.f7258`, which counts chart ticks - and the
+ * tick it counts is 1/192 beat, not the `.ez` file's 1/48: the director's
+ * chart-load @0x423c18 reads the file's rate, multiplies it by 4, rescales
+ * every record time to it and logs `m_nTPB = 192`. So a window is
+ * BEAT-RELATIVE and the same number is a different number of milliseconds on
+ * every chart - see ez2_tick_ms() in score.h. EZ2REWRITE's bible reads these
+ * values as milliseconds; that is the one thing in it to distrust here.
+ *
  * Defaults, for a MISSING file, come from the keys loader @0x423790's
- * missing-file branch (prior RE, read from Final EX): windows 72/36/24/6 ms in
+ * missing-file branch (prior RE, read from Final EX): windows 72/36/24/6 in
  * Miss/Good/Cool/Kool order and Level 99; gauge COOL +0.2 (@0x487bf0),
  * GOOD +0.1 (@0x487be8), MISS -1.8 (@0x48f96c), FAIL -4.8 (@0x48f968).
  *
@@ -38,12 +47,15 @@ typedef struct ez2_song_ini {
     int   level;              /* [General] Level; 99 when the file is missing */
     float measure_scale;      /* [General] MeasureScale */
 
-    /* [JudgmentDelta], milliseconds. `miss` is the OUTER bound: a press
-     * further out than this consumes no note at all. */
-    int   kool_ms;
-    int   cool_ms;
-    int   good_ms;
-    int   miss_ms;
+    /* [JudgmentDelta], in CHART TICKS of 1/192 beat. `miss` is the OUTER
+     * bound: a press further out than this consumes no note at all.
+     *
+     * These are the file's raw numbers. The game does not judge with them
+     * directly - see ez2_song_ini_apply_judge_widening(). */
+    int   kool_ticks;
+    int   cool_ticks;
+    int   good_ticks;
+    int   miss_ticks;
 
     /* [GaugeUpDownRate]. KOOL has no entry of its own - the original's section
      * parser @0x4206e0 mirrors COOL into the KOOL slot at +0x31c. */
@@ -74,6 +86,19 @@ void ez2_song_ini_apply_mode_bonus(ez2_song_ini *ini, int mode);
 /* The in-select hard-gauge option doubles the MISS and FAIL drains (@0x487f68);
  * default off. */
 void ez2_song_ini_apply_hard_gauge(ez2_song_ini *ini);
+
+/* THE GAME NEVER JUDGES WITH THE FILE'S NUMBERS. The call site @0x430793 adds
+ * +3 ticks to all four before handing them to Judge::setWindows @0x426ea0 - or
+ * +1 when the alternate-mode flag at 0x1b2eb6c is set. Defaults 6/24/36/72
+ * therefore judge as 9/27/39/75.
+ *
+ * Call this ONCE, at chart setup, alongside the mode bonus and hard gauge; it
+ * is not idempotent, for the same reason those are not.
+ *
+ * (The original keeps TWO six-entry tables per lane, one for early presses and
+ * one for late, so asymmetric windows are expressible. The shipped call sets
+ * both from the same four numbers, which is why one set is modelled here.) */
+void ez2_song_ini_apply_judge_widening(ez2_song_ini *ini, int alternate_mode);
 
 enum ez2_song_ini_err {
     EZ2_SONG_INI_OK     =  0,

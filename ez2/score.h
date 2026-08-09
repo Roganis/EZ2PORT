@@ -13,6 +13,9 @@
  *                             ladders AND the per-note score formula.
  *   ../../wip/scorekeeper.cpp ScoreKeeper::commit @0x472d10 - decoded. Which
  *                             counter is which.
+ *   ../../docs/judge-timing.md  what a "press time" is, and what unit the
+ *                             windows are in. Read it before touching
+ *                             ez2_judge().
  *   the per-chart .ini        the judgement windows and gauge rates - DATA,
  *                             not code. See songini.h.
  *   ../../../EZ2REWRITE/bible/behavior/judgment-scoring.md - the prior RE,
@@ -40,11 +43,47 @@ typedef enum ez2_judgement {
 
 const char *ez2_judgement_name(ez2_judgement j);
 
+/* ---- the clock ---------------------------------------------------------- *
+ *
+ * THE JUDGE COUNTS TICKS, NOT MILLISECONDS, AND THE TICK IS 1/192 BEAT.
+ * `KEZPlayer.f7258` is the judge's clock: it starts at 1 in play() @0x40fa00
+ * and the pump thread advances it by one per step @0x40fd70, a step being
+ * `60000 / ((i88/4) * bpm)` ms with i88 = 192. The `.ez` file's own grid is
+ * 1/48 beat; the director's chart-load @0x423c18 rescales every record by 4 to
+ * this one and logs `m_nTPB = 192`. See ../../docs/judge-timing.md.
+ *
+ * The consequence for a port is not cosmetic: judgement windows are
+ * BEAT-RELATIVE. The same `.ini` numbers are a third as wide in milliseconds
+ * at 200 BPM as they are at 66, so a port that judges in milliseconds is
+ * playing a different game on every chart but one. */
+#define EZ2_TICKS_PER_BEAT 192
+
+/* Milliseconds per judge tick at `bpm` - 312.5/bpm. 2.60 ms at 120 BPM, 1.56
+ * at 200. Use it to convert a press delta into the judge's unit; with a tempo
+ * map, use the BPM in effect AT THE NOTE. */
+double ez2_tick_ms(double bpm);
+
+/* The original's fixed input-latency compensation: the press timestamp is
+ * `max(clock - 5, 1)` (KEZPlayer vtable slot 22 @0x40f450), taken when the
+ * frame PROCESSES the press rather than when the key went down.
+ *
+ * The port does not apply it, and that is a decision rather than an omission.
+ * The 5 ticks are there to cancel the mean of the original's 0..1 frame
+ * sampling delay (~8 ms; the compensation is ~10 ms at 150 BPM), and the port
+ * has no such delay - it timestamps the real edge (PORTING.md 15). Applying
+ * both the true edge time and the compensation would bias every press early by
+ * the full 10 ms; applying neither reproduces the original's NET timing to
+ * within a couple of milliseconds. This constant exists so that a port that
+ * ever goes back to frame-sampled input has the number written down. */
+#define EZ2_PRESS_COMP_TICKS 5
+
+/* ---- judging ------------------------------------------------------------ */
+
 /* Grade a press against a note.
  *
- * `dt_ms` is press-time minus note-time; only its magnitude matters. The
- * windows are NESTED, and the outermost - `miss_ms` - is the point at which
- * the press stops belonging to the note at all:
+ * `dt_ticks` is press-time minus note-time IN JUDGE TICKS (see above); only its
+ * magnitude matters. The windows are NESTED, and the outermost - `miss_ticks` -
+ * is the point at which the press stops belonging to the note at all:
  *
  *     |dt| <= kool  -> KOOL      |dt| <= good  -> GOOD
  *     |dt| <= cool  -> COOL      |dt| <= miss  -> MISS   (consumes the note)
@@ -54,11 +93,20 @@ const char *ez2_judgement_name(ez2_judgement j);
  * and gauge drain, not a soft "late" - is the deliberate part of the model:
  * it makes off-beat mashing cost something.
  *
+ * `ini` must already have been through ez2_song_ini_apply_judge_widening() -
+ * the game judges with the file's numbers plus 3, never with the raw ones.
+ *
  * EZ2_J_FAIL is a defined tier that this configuration cannot produce, because
  * the graded zone ends exactly where the GOOD window does. It is kept because
  * the counters and gauge rate for it exist in the data.
  */
-ez2_judgement ez2_judge(double dt_ms, const ez2_song_ini *ini);
+ez2_judgement ez2_judge(double dt_ticks, const ez2_song_ini *ini);
+
+/* The same thing for a caller holding a millisecond delta and the BPM in
+ * effect at the note. Convenience only - it is ez2_judge(dt_ms /
+ * ez2_tick_ms(bpm), ini), and a caller with a tempo map should keep the tick
+ * size it already computed rather than re-deriving it per press. */
+ez2_judgement ez2_judge_ms(double dt_ms, double bpm, const ez2_song_ini *ini);
 
 /* A note that was never pressed. Separate from ez2_judge so a caller cannot
  * accidentally get a MISS out of a stray press. */

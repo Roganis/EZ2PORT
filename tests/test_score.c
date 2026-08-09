@@ -48,9 +48,13 @@ static void test_note_value(void)
 static void windows(ez2_song_ini *ini, int k, int c, int g, int m)
 {
     ez2_song_ini_defaults(ini);
-    ini->kool_ms = k; ini->cool_ms = c; ini->good_ms = g; ini->miss_ms = m;
+    ini->kool_ticks = k; ini->cool_ticks = c;
+    ini->good_ticks = g; ini->miss_ticks = m;
 }
 
+/* Every delta below is in TICKS of 1/192 beat, which is what the judge counts
+ * (docs/judge-timing.md). Reading them as milliseconds is the mistake this
+ * whole unit is here to prevent. */
 static void test_judge(void)
 {
     ez2_song_ini ini;
@@ -72,6 +76,68 @@ static void test_judge(void)
     check(ez2_judge(70.1, &ini)   == EZ2_J_NONE,
           "past the MISS window the press is a stray and consumes no note");
     check(ez2_judge(-500.0, &ini) == EZ2_J_NONE, "a far-early press is a stray");
+}
+
+/* ---- the tick, and what it costs to get it wrong ------------------------- */
+
+static void test_tick_unit(void)
+{
+    ez2_song_ini ini;
+
+    /* 60000 / (192 * bpm). The doc's table, to the same two places. */
+    check(fabs(ez2_tick_ms(120.0) - 2.604) < 0.001, "a tick is 2.60 ms at 120 bpm");
+    check(fabs(ez2_tick_ms(150.0) - 2.083) < 0.001, "2.08 ms at 150");
+    check(fabs(ez2_tick_ms(200.0) - 1.5625) < 1e-6, "1.56 ms at 200");
+    check(fabs(ez2_tick_ms(0.0) - ez2_tick_ms(120.0)) < 1e-9,
+          "a chart with no tempo falls back to EzChart::reset's 120");
+
+    /* THE WINDOWS ARE BEAT-RELATIVE, which is the whole point: the same press
+     * and the same .ini grade differently on charts of different tempo,
+     * because a faster chart packs more ticks into the same millisecond.
+     * Defaults, widened, are 9/27/39/75 ticks. */
+    ez2_song_ini_defaults(&ini);
+    ez2_song_ini_apply_judge_widening(&ini, 0);
+
+    /* 20 ms = 7.68 ticks at 120 bpm, 12.8 at 200. */
+    check(ez2_judge_ms(20.0, 120.0, &ini) == EZ2_J_KOOL &&
+          ez2_judge_ms(20.0, 200.0, &ini) == EZ2_J_COOL,
+          "a 20 ms press is a KOOL at 120 bpm and only a COOL at 200");
+
+    /* 90 ms = 34.6 ticks at 120 bpm, 57.6 at 200 - across the GOOD edge. */
+    check(ez2_judge_ms(90.0, 120.0, &ini) == EZ2_J_GOOD &&
+          ez2_judge_ms(90.0, 200.0, &ini) == EZ2_J_MISS,
+          "AND A 90 ms PRESS IS A GOOD AT 120 BPM AND A MISS AT 200 - a port "
+          "that judges in milliseconds plays a different game on every chart "
+          "but one");
+
+    /* A tick is 1/192 beat, NOT the .ez file's 1/48. Getting that wrong is a
+     * factor of four on every window. */
+    check(EZ2_TICKS_PER_BEAT == 192,
+          "the judge's tick is the director's rescaled 1/192, not the file's 1/48");
+}
+
+static void test_judge_widening(void)
+{
+    ez2_song_ini ini;
+
+    ez2_song_ini_defaults(&ini);
+    ez2_song_ini_apply_judge_widening(&ini, 0);
+    check(ini.kool_ticks == 9 && ini.cool_ticks == 27 && ini.good_ticks == 39 &&
+          ini.miss_ticks == 75,
+          "the game judges with the file's windows +3 (@0x430793), so the "
+          "6/24/36/72 defaults are really 9/27/39/75");
+
+    ez2_song_ini_defaults(&ini);
+    ez2_song_ini_apply_judge_widening(&ini, 1);
+    check(ini.kool_ticks == 7 && ini.miss_ticks == 73,
+          "alternate mode (0x1b2eb6c set) widens by +1 instead");
+
+    /* The widening is what makes a dead-centre press KOOL rather than the
+     * file's number being the KOOL edge. */
+    ez2_song_ini_defaults(&ini);
+    ez2_song_ini_apply_judge_widening(&ini, 0);
+    check(ez2_judge(8.0, &ini) == EZ2_J_KOOL,
+          "8 ticks out is a KOOL only because of the widening");
 }
 
 /* ---- combo, score and the gauge ----------------------------------------- */
@@ -232,8 +298,8 @@ static void test_song_ini(void)
           "a per-chart .ini parses");
     check(ini.level == 12 && fabs(ini.measure_scale - 1.6) < 1e-5,
           "[General]");
-    check(ini.kool_ms == 6 && ini.cool_ms == 21 && ini.good_ms == 40 &&
-          ini.miss_ms == 56,
+    check(ini.kool_ticks == 6 && ini.cool_ticks == 21 && ini.good_ticks == 40 &&
+          ini.miss_ticks == 56,
           "the windows come from the FILE - they are per-chart data, and these "
           "are a real chart's, different from the code defaults");
     check(fabs(ini.gauge_cool - 0.3) < 1e-5 && fabs(ini.gauge_miss + 1.8) < 1e-5,
@@ -251,8 +317,8 @@ static void test_song_ini_defaults(void)
 
     ez2_song_ini_defaults(&ini);
     check(ini.level == 99, "a missing file means Level 99");
-    check(ini.kool_ms == 6 && ini.cool_ms == 24 && ini.good_ms == 36 &&
-          ini.miss_ms == 72,
+    check(ini.kool_ticks == 6 && ini.cool_ticks == 24 && ini.good_ticks == 36 &&
+          ini.miss_ticks == 72,
           "the code defaults are 72/36/24/6 in Miss/Good/Cool/Kool order");
     check(fabs(ini.gauge_cool - 0.2) < 1e-6 && fabs(ini.gauge_good - 0.1) < 1e-6 &&
           fabs(ini.gauge_miss + 1.8) < 1e-6 && fabs(ini.gauge_fail + 4.8) < 1e-6,
@@ -265,7 +331,7 @@ static void test_song_ini_defaults(void)
         static const char partial[] = "[General]\nLevel = 3\n";
         ez2_song_ini p;
         ez2_song_ini_parse(partial, sizeof partial - 1, &p);
-        check(p.level == 3 && p.kool_ms == 6 && p.miss_ms == 72,
+        check(p.level == 3 && p.kool_ticks == 6 && p.miss_ticks == 72,
               "a partial .ini keeps the defaults for what it omits");
     }
 }
@@ -313,6 +379,8 @@ int main(void)
 {
     test_note_value();
     test_judge();
+    test_tick_unit();
+    test_judge_widening();
     test_perfect_play();
     test_score_is_tier_independent();
     test_combo_break();

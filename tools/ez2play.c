@@ -59,6 +59,10 @@ typedef struct {
     unsigned char velocity, pan;
     unsigned hold_ticks;
     double   hold_ms;
+    /* Milliseconds per JUDGE tick (1/192 beat) at this note's position. The
+     * windows are beat-relative, so every note carries its own conversion -
+     * see ez2_tick_ms() and ../../docs/judge-timing.md. */
+    double   tick_ms_size;
     int      judged;
 } PlayNote;
 
@@ -195,6 +199,36 @@ static double tick_ms(unsigned int tick, unsigned int tpm)
     return t;
 }
 
+/* The BPM in effect at `tick`, which is what sizes a judge tick there. */
+static double bpm_at(unsigned int tick)
+{
+    double bpm = 120.0;
+    int i;
+
+    for (i = 0; i < g_tempo_count; i++) {
+        if (i > 0 && g_tempo[i].tick > tick)
+            break;
+        bpm = g_tempo[i].bpm;
+    }
+    return bpm;
+}
+
+/* The widest a judge tick ever gets on this chart - the slowest BPM in the
+ * map. Only used as a conservative bound for the sorted-note early exit; the
+ * judgement itself always uses the note's own tick size. */
+static double slowest_tick_ms(void)
+{
+    double slowest = ez2_tick_ms(120.0);
+    int i;
+
+    for (i = 0; i < g_tempo_count; i++) {
+        double t = ez2_tick_ms(g_tempo[i].bpm);
+        if (t > slowest)
+            slowest = t;
+    }
+    return slowest;
+}
+
 static int cmp_note(const void *a, const void *b)
 {
     double x = ((const PlayNote *)a)->time_ms, y = ((const PlayNote *)b)->time_ms;
@@ -301,8 +335,8 @@ static void draw_playfield(int lane_count, double now_ms, double speed,
         ezSetTextScale(2);
     }
 
-    snprintf(line, sizeof line, "WINDOW %d %d %d %d",
-             ini->kool_ms, ini->cool_ms, ini->good_ms, ini->miss_ms);
+    snprintf(line, sizeof line, "WINDOW %d %d %d %d T",
+             ini->kool_ticks, ini->cool_ticks, ini->good_ticks, ini->miss_ticks);
     ezDrawText(400, 16, line, 0xff808080);
 }
 
@@ -314,6 +348,7 @@ int main(int argc, char **argv)
     int auto_play = 0, frame_limit = -1, fast = 0;
     double vclock = 0.0;
     double speed = 0.5;                        /* pixels per millisecond */
+    double miss_window_ms = 0.0;               /* the widest MISS window on the chart */
     char sibling[2048];
     unsigned char *chart_bytes = 0, *ini_text = 0, *ezi_text = 0;
     size_t n = 0;
@@ -385,8 +420,12 @@ int main(int argc, char **argv)
     ini_text = slurp_decrypted(sibling, exe, EZ2_KEY_INI, &n);
     if (ini_text) ez2_song_ini_parse((const char *)ini_text, n, &ini);
     else          ez2_song_ini_defaults(&ini);
+    /* The game judges with the file's windows PLUS 3 ticks (@0x430793), never
+     * with the raw ones. Normal mode, so +3. */
+    ez2_song_ini_apply_judge_widening(&ini, 0);
 
     build_tempo(&chart);
+    miss_window_ms = (double)ini.miss_ticks * slowest_tick_ms();
 
     /* --- split the chart into lanes and backing --- */
     for (t = 0; t < chart.track_count; t++) {
@@ -415,6 +454,7 @@ int main(int argc, char **argv)
                              ? tick_ms(e->tick + p->hold_ticks,
                                        chart.ticks_per_measure) + LEAD_IN_MS - when
                              : 0.0;
+                p->tick_ms_size = ez2_tick_ms(bpm_at(e->tick));
                 p->judged    = 0;
                 total_notes++;
             } else if (lane < 0 && g_auto_count < MAX_NOTES) {
@@ -468,8 +508,14 @@ int main(int argc, char **argv)
     printf("%s\n  %s %s, %d lanes, %ld notes, %d backing\n", chart_path,
            ez2_mode_name(id.mode), ez2_tier_name(id.tier), lane_count,
            total_notes, g_auto_count);
-    printf("  windows %d/%d/%d/%d ms   keys: S D F J K, A/Q scratch, SPACE pedal\n",
-           ini.kool_ms, ini.cool_ms, ini.good_ms, ini.miss_ms);
+    printf("  windows %d/%d/%d/%d ticks (+3 widened) = %.0f/%.0f/%.0f/%.0f ms "
+           "at %.1f bpm\n",
+           ini.kool_ticks, ini.cool_ticks, ini.good_ticks, ini.miss_ticks,
+           ini.kool_ticks * ez2_tick_ms(chart.bpm),
+           ini.cool_ticks * ez2_tick_ms(chart.bpm),
+           ini.good_ticks * ez2_tick_ms(chart.bpm),
+           ini.miss_ticks * ez2_tick_ms(chart.bpm), chart.bpm);
+    printf("  keys: S D F J K, A/Q scratch, SPACE pedal\n");
     if (g_note_count)
         printf("  first note at %.1f s, last at %.1f s (%d ms lead-in)\n",
                g_notes[0].time_ms / 1000.0,
@@ -554,19 +600,25 @@ int main(int argc, char **argv)
 
                 for (j = 0; j < g_note_count; j++) {
                     PlayNote *p = &g_notes[j];
-                    double dt;
+                    double dt, win;
                     if (p->judged || p->lane != lane)
                         continue;
                     dt = press - p->time_ms;
-                    if (dt < -(double)ini.miss_ms) break;   /* sorted by time */
-                    if (dt > (double)ini.miss_ms) continue;
+                    /* The early exit uses the chart's widest possible window;
+                     * candidacy uses this note's own, because a tick is worth
+                     * a different number of milliseconds at every BPM. */
+                    if (dt < -miss_window_ms) break;        /* sorted by time */
+                    win = (double)ini.miss_ticks * p->tick_ms_size;
+                    if (dt > win || dt < -win) continue;
                     if (dt < 0 ? -dt : dt) {
                         double a = dt < 0 ? -dt : dt;
                         if (a < best_dt) { best_dt = a; best = j; }
                     } else { best_dt = 0; best = j; }
                 }
                 if (best >= 0) {
-                    ez2_judgement v = ez2_judge(press - g_notes[best].time_ms, &ini);
+                    ez2_judgement v = ez2_judge(
+                        (press - g_notes[best].time_ms) / g_notes[best].tick_ms_size,
+                        &ini);
                     if (v != EZ2_J_NONE) {
                         g_notes[best].judged = 1;
                         ez2_score_apply(&sc, v, &ini);
@@ -597,7 +649,7 @@ int main(int argc, char **argv)
                                             chart.ticks_per_measure, 0));
                 last_judge = "KOOL";
                 last_judge_at = now;
-            } else if (now - p->time_ms > (double)ini.miss_ms) {
+            } else if (now - p->time_ms > (double)ini.miss_ticks * p->tick_ms_size) {
                 p->judged = 1;
                 ez2_score_apply(&sc, EZ2_JUDGE_UNHIT, &ini);
                 last_judge = "MISS";

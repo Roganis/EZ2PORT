@@ -46,9 +46,11 @@ below is what it is built from.
   no audio device — the first artefact you can check by ear. Section 11.
 * **Judgement, scoring and the gauge.** `ez2/score.c` + `ez2/songini.c` — the
   "must be exact" column. The windows are per-chart data (327 distinct sets
-  across the library), and the score formula is transcribed from the matched
-  `rank()` @0x472b40 rather than paraphrased. `ez2judge` plays a chart with
-  synthetic input and reports the result. Section 13.
+  across the library) measured in **chart ticks of 1/192 beat, not
+  milliseconds** — so they are beat-relative and a port that judges in ms plays
+  a different game on every chart. The score formula is transcribed from the
+  matched `rank()` @0x472b40 rather than paraphrased. `ez2judge` plays a chart
+  with synthetic input and reports the result. Section 13.
 * **Modes and lanes.** `ez2/mode.c` maps a chart's filename to its mode and
   that mode to the tracks it plays. Verified against all 12,361 charts by
   `ez2lanes`: 12 of 13 modes clean, CV2Mix has no single layout. Section 14.
