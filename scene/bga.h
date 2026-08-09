@@ -1,0 +1,69 @@
+/* The background animation: a `.scr` scene driven against a clock.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ *
+ * `ez2/scr.c` parses a scene and `ez2/str.c` parses a clip; this is what turns
+ * the two into pixels. It lives outside `ez2core` because it draws - it needs
+ * the platform seam - and outside the tools because `ez2bga` and `ez2play`
+ * both want it and neither should own it.
+ *
+ * WHAT A SCENE IS (read off the sequencer @0x45c6a0, see `../ez2/scr.h`): ten
+ * concurrent sections, each driving its own clip player, all advanced against
+ * one 60 Hz clock. Not alternatives - layers. So `ez2_bga_draw` composites up
+ * to ten clips per frame, in section order.
+ *
+ * IT CACHES BY SECTION, and it has to: a clip is a file read plus a dozen
+ * texture loads, and the live record only changes every few seconds. A section
+ * reloads when its record index changes and not otherwise, which is the
+ * difference between "draws the BGA" and "drops to single figures".
+ */
+#ifndef EZ2_BGA_H
+#define EZ2_BGA_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct ez2_bga ez2_bga;
+
+/* The scene for a song: `<root>/bg/<song>/<song>.scr`, every component
+ * resolved case-insensitively. A song WITHOUT one is the normal case, not an
+ * error - 283 of the library's 436 have a scene - and returns EZ2_BGA_ABSENT.
+ */
+int  ez2_bga_open(const char *root, const char *song, ez2_bga **out);
+
+/* The same from an explicit `.scr` path. */
+int  ez2_bga_open_file(const char *scr_path, ez2_bga **out);
+
+void ez2_bga_close(ez2_bga *b);
+
+/* Composite the scene as it stands at `seconds`, loading and freeing clips as
+ * the sequencer's cursors move. Safe to call every frame. */
+void ez2_bga_draw(ez2_bga *b, double seconds);
+
+/* How many sections drew something on the last ez2_bga_draw, and how many
+ * clips could not be found. Diagnostics - a black frame and a missing asset
+ * look identical otherwise. */
+int  ez2_bga_drawn(const ez2_bga *b);
+int  ez2_bga_missing(const ez2_bga *b);
+
+/* The scene's last tick, in seconds - what a caller needs to know whether the
+ * animation has run out before the song has. */
+double ez2_bga_length(const ez2_bga *b);
+
+enum ez2_bga_err {
+    EZ2_BGA_OK     =  0,
+    EZ2_BGA_ABSENT = -1,   /* this song has no scene */
+    EZ2_BGA_ERR_ARG = -2,
+    EZ2_BGA_ERR_PARSE = -3,
+    EZ2_BGA_ERR_MEM = -4
+};
+
+const char *ez2_bga_strerror(int err);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* EZ2_BGA_H */

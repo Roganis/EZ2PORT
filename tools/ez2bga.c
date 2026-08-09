@@ -25,6 +25,7 @@
  */
 #include "../ez2/scr.h"
 #include "../ez2/vfs.h"
+#include "../scene/bga.h"
 #include "../ez2/str.h"
 #include "../platform/platform.h"
 #ifdef EZ2_HAVE_VIDEO
@@ -355,9 +356,6 @@ int main(int argc, char **argv)
          * ask for any moment without running the loop up to it. */
         ez2_scr sc;
         int rc = ez2_scr_parse(bytes, n, &sc);
-        int live[EZ2_SCR_SECTIONS];
-        unsigned int tick;
-        int L, drawn = 0, missing = 0;
 
         if (rc != EZ2_SCR_OK) {
             fprintf(stderr, "ez2bga: %s\n", ez2_scr_strerror(rc));
@@ -379,101 +377,47 @@ int main(int argc, char **argv)
             free(bytes);
             return 0;
         }
-
-        tick = (unsigned int)(at * 60.0);
-        ez2_scr_state_at(&sc, tick, live);
-        printf("  at %.2fs (tick %u):\n", at, tick);
+        ez2_scr_free(&sc);
+        free(bytes);
+        bytes = 0;
 
         if (!ezPlatformInit(SCREEN_W, SCREEN_H, 0)) {
             if (getenv("EZ2_SKIP_IF_ABSENT")) {
                 fputs("SKIP: no platform\n", stdout);
-                ez2_scr_free(&sc);
-                free(bytes);
                 return 77;
             }
             fprintf(stderr, "ez2bga: platform init failed\n");
-            ez2_scr_free(&sc);
-            free(bytes);
             return 1;
         }
         if (root)
             ezSetAssetRoot(root);
 
-        ezBeginFrame();
-        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff000000);
+        /* THE RENDERER LIVES IN scene/bga.c, not here: ez2play needs the same
+         * one, and two copies of a compositor is how they drift. */
+        {
+            ez2_bga *bga = 0;
+            int rc2 = ez2_bga_open_file(path, &bga);
 
-        for (L = 0; L < EZ2_SCR_SECTIONS; L++) {
-            const ez2_scr_event *e;
-            char clip[2048];
-            const char *slash;
-            unsigned char *cb;
-            size_t cn = 0;
-            ez2_str cs;
-            LayerTex *lt;
-            int k;
+            if (rc2 != EZ2_BGA_OK) {
+                fprintf(stderr, "ez2bga: %s\n", ez2_bga_strerror(rc2));
+                ezPlatformShutdown();
+                return 1;
+            }
+            printf("  scene is %.2fs long\n", ez2_bga_length(bga));
 
-            if (live[L] < 0)
-                continue;
-            e = &sc.events[live[L]];
-            if (!EZ2_SCR_IS_STR(e->type)) {
-                printf("   sec %d  type %u  %s  (not a clip - skipped)\n",
-                       L, e->type, e->name);
-                continue;
-            }
-
-            /* The clip lives beside the scene, and the record already carries
-             * the ".str" the engine strcats on - but not its spelling: the
-             * records say DRUM.str where the file is drum.str. Case-insensitive
-             * resolution is not politeness here, it is the difference between
-             * a scene and a black screen. */
-            {
-                char dir[1024];
-
-                slash = strrchr(path, '/');
-                snprintf(dir, sizeof dir, "%.*s",
-                         slash ? (int)(slash - path) : 1, slash ? path : ".");
-                if (!ez2_vfs_child(dir, e->name, clip, sizeof clip))
-                    snprintf(clip, sizeof clip, "%s/%s", dir, e->name);
-            }
-            cb = slurp(clip, &cn);
-            if (!cb || ez2_str_parse(cb, cn, &cs) != EZ2_STR_OK) {
-                printf("   sec %d  %-24s  MISSING\n", L, e->name);
-                free(cb);
-                missing++;
-                continue;
-            }
-            lt = (LayerTex *)calloc((size_t)cs.layer_count, sizeof *lt);
-            if (lt) {
-                load_layers(&cs, clip, lt);
-                /* A .scr tick and a .str frame are both 60 Hz, so the clip's
-                 * frame is simply how long it has been running. */
-                for (k = 0; k < cs.layer_count; k++)
-                    draw_layer(&cs.layers[k], &lt[k], (int)(tick - e->tick));
-                for (k = 0; k < cs.layer_count; k++) {
-                    int t;
-                    for (t = 0; t < lt[k].count; t++)
-                        if (lt[k].tex[t])
-                            ezTextureFree(lt[k].tex[t]);
-                }
-                free(lt);
-            }
-            printf("   sec %d  %-24s  frame %u\n", L, e->name,
-                   tick - e->tick);
-            drawn++;
-            ez2_str_free(&cs);
-            free(cb);
+            ezBeginFrame();
+            ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff000000);
+            ez2_bga_draw(bga, at);
+            ezEndFrame();
+            if (shot)
+                printf("screenshot: %s\n",
+                       ezScreenShot(shot) ? "written" : "FAILED");
+            ezPresent();
+            printf("  at %.2fs: %d clips drawn, %d missing\n", at,
+                   ez2_bga_drawn(bga), ez2_bga_missing(bga));
+            ez2_bga_close(bga);
         }
-
-        ezEndFrame();
-        if (shot)
-            printf("screenshot: %s\n",
-                   ezScreenShot(shot) ? "written" : "FAILED");
-        ezPresent();
-        printf("  %d clips drawn, %d missing\n", drawn, missing);
-
         ezPlatformShutdown();
-        ez2_scr_free(&sc);
-        free(bytes);
         return 0;
     }
 

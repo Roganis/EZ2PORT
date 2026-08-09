@@ -134,6 +134,7 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     platform/gl/          the OpenGL 3.3 core backend (default)
     platform/sdl/         the SDL_Renderer backend (fallback)
     media/video.[ch]      .spv (ASF/WMV) decoding, via ffmpeg - its own target
+    scene/bga.[ch]        the .scr scene composited - ten sections, one clock
     platform/common/      backend-independent pieces (asset path resolution)
     platform/win32/       DDraw7/DSound/DInput reference implementation (todo)
     shims/                COM-shaped adapters so reconstructed code compiles
@@ -205,6 +206,9 @@ needs no window or audio device.
 Song select, play, result, back to select. `A`/`Q` move the cursor, `S`/`K`
 change the difficulty, `Enter` plays and `Esc` leaves — the cabinet's own
 controls, because song select on the real machine scrolls with the turntable.
+
+`--bga` draws the song's background animation behind the notes, if it has one
+— 283 of the 436 songs do. It is the same renderer `ez2bga` uses.
 
 `--keys FILE` rebinds the keyboard — copy `keys.example.ini` and edit it. The
 bindings are *yours*; which lane a key drives is the mode's `.gds` and is not

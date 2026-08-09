@@ -72,6 +72,15 @@ else()
   message(STATUS "ez2port: no ffmpeg - building without video")
 endif()
 
+# --- ez2scene: the BGA renderer ---------------------------------------------
+#
+# It draws, so it cannot live in ez2core; both ez2bga and ez2play want it, so
+# it should not live in either. The platform symbols it calls are resolved by
+# whichever backend the linking tool pulls in.
+add_library(ez2scene STATIC scene/bga.c)
+target_include_directories(ez2scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ez2scene PUBLIC ez2core)
+
 # --- tools ------------------------------------------------------------------
 add_executable(ez2crypt tools/ez2crypt.c)
 target_link_libraries(ez2crypt PRIVATE ez2core)
@@ -112,7 +121,7 @@ if(SDL3_FOUND OR SDL2_FOUND)
 
     # The background animation: .str clips and the .scr that sequences them.
     add_executable(ez2bga tools/ez2bga.c)
-    target_link_libraries(ez2bga PRIVATE ez2platform_gl ez2core m)
+    target_link_libraries(ez2bga PRIVATE ez2platform_gl ez2scene ez2core m)
     if(FFMPEG_FOUND)
       target_link_libraries(ez2bga PRIVATE ez2media)
       target_compile_definitions(ez2bga PRIVATE EZ2_HAVE_VIDEO=1)
@@ -155,7 +164,7 @@ if(SDL3_FOUND OR SDL2_FOUND)
 
     # The first thing in the port that is a game rather than a tool.
     add_executable(ez2play tools/ez2play.c)
-    target_link_libraries(ez2play PRIVATE ez2platform_gl ez2core m)
+    target_link_libraries(ez2play PRIVATE ez2platform_gl ez2scene ez2core m)
 
     # The whole loop, end to end: an auto-play run must judge every note KOOL
     # and score exactly the theoretical maximum. Needs the game, so it skips
@@ -166,6 +175,15 @@ if(SDL3_FOUND OR SDL2_FOUND)
       SKIP_RETURN_CODE 77
       ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
       PASS_REGULAR_EXPRESSION "AUTOPLAY PERFECT")
+    # The BGA behind the notes. Asserts on "bga: loaded" so it cannot pass on
+    # a song that simply has no scene - 153 of the library's 436 do not.
+    add_test(NAME play_bga
+             COMMAND ez2play --auto --fast --bga --frames 4000)
+    set_tests_properties(play_bga PROPERTIES
+      SKIP_RETURN_CODE 77
+      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
+      PASS_REGULAR_EXPRESSION "bga: loaded")
+
     # SELECT -> PLAY -> RESULT, driven by nobody. --song preselects the first
     # stage, --frames budgets the two idle screens, and the autoplay verdict
     # proves the chart really ran between them. It writes nothing: --select

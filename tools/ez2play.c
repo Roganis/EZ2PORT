@@ -38,6 +38,7 @@
 #include "../ez2/score.h"
 #include "../ez2/songdb.h"
 #include "../ez2/songini.h"
+#include "../scene/bga.h"
 #include "../platform/platform.h"
 
 #include <stdio.h>
@@ -282,6 +283,11 @@ static const unsigned int kLaneColour[] = {
     0xff40a0ff, 0xffffffff, 0xff40a0ff, 0xffffffff, 0xff40a0ff, 0xffffc040
 };
 
+/* The game's own font, when the tree has it - see the adapter below. Declared
+ * here because draw_playfield sizes its rows by it. */
+static ez2_font g_font;
+static int      g_font_ok;
+
 static void draw_playfield(int lane_count, double now_ms, double speed,
                            const int *lane_down, const ez2_score *sc,
                            const ez2_song_ini *ini, long total_notes,
@@ -290,7 +296,7 @@ static void draw_playfield(int lane_count, double now_ms, double speed,
     float field_w = 44.0f * lane_count;
     float x0 = (SCREEN_W - field_w) * 0.5f;
     char line[96];
-    int i;
+    int i, lh;
 
     /* The lane bed. */
     ezSetBlend(2, 1);                          /* ONE / ZERO */
@@ -335,16 +341,20 @@ static void draw_playfield(int lane_count, double now_ms, double speed,
     }
 
     /* HUD. */
-    ezSetTextScale(2);
+    /* THE ROW PITCH FOLLOWS THE FONT. The 3x5 fallback is 10px tall at scale
+     * 2; the game font is 16 at scale 1, and drawing it at 2 on a 16px pitch
+     * is what put SCORE through COMBO. */
+    ezSetTextScale(g_font_ok ? 1 : 2);
+    lh = g_font_ok ? 20 : 16;
     snprintf(line, sizeof line, "COMBO %ld", sc->display_combo);
     ezDrawText(16, 16, line, 0xffffffff);
     snprintf(line, sizeof line, "SCORE %ld", sc->score);
-    ezDrawText(16, 32, line, 0xffffffff);
+    ezDrawText(16, 16 + lh, line, 0xffffffff);
     snprintf(line, sizeof line, "%s %d.%02d%%",
              ez2_rank_name(ez2_score_rank(ez2_score_rate(sc, total_notes))),
              (int)ez2_score_rate(sc, total_notes),
              (int)(ez2_score_rate(sc, total_notes) * 100) % 100);
-    ezDrawText(16, 48, line, 0xffffc040);
+    ezDrawText(16, 16 + 2 * lh, line, 0xffffc040);
 
     snprintf(line, sizeof line, "K %ld C %ld G %ld M %ld",
              sc->counts[EZ2_J_KOOL], sc->counts[EZ2_J_COOL],
@@ -363,9 +373,9 @@ static void draw_playfield(int lane_count, double now_ms, double speed,
 
     /* The last judgement, fading. */
     if (last_judge && now_ms - last_judge_at < 400.0) {
-        ezSetTextScale(3);
+        ezSetTextScale(g_font_ok ? 2 : 3);
         ezDrawText(SCREEN_W / 2 - 30, 300, last_judge, 0xffffffff);
-        ezSetTextScale(2);
+        ezSetTextScale(g_font_ok ? 1 : 2);
     }
 
     snprintf(line, sizeof line, "WINDOW %d %d %d %d T",
@@ -380,8 +390,6 @@ static void draw_playfield(int lane_count, double now_ms, double speed,
  * platform's job (platform.h). This is the whole adapter - ez2/font.c already
  * has the shape the seam asked for, because both were read off the same four
  * blitters under KGraphics::drawText @0x406f50. */
-static ez2_font g_font;
-static int      g_font_ok;
 
 static int font_decode(void *ctx, const char **s, EzTextGlyph *g)
 {
@@ -409,7 +417,7 @@ typedef struct {
      * lower case where the chart filename is not - so select passes it. A
      * bare chart path has no table, and falls back to the filename's stem. */
     const char *rank_key;
-    int    auto_play, fast, save, frame_limit;
+    int    auto_play, fast, save, frame_limit, bga;
     double speed;
 } PlayOpts;
 
@@ -832,6 +840,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     const char *last_judge = 0;
     double last_judge_at = -1e9;
     int i, t, j, frames = 0, running = 1, use_wall = 0, quit = 0;
+    ez2_bga *bga = 0;
     double last_now = 0.0;
     unsigned int start_ms = 0;
     int next_auto = 0;
@@ -884,6 +893,14 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
 
     build_tempo(&chart);
     miss_window_ms = (double)ini.miss_ticks * slowest_tick_ms();
+
+    /* THE BGA, if this song has one - 283 of the library's 436 do, so absent
+     * is the normal case and not worth a warning. Its clock is the same
+     * `now` the notes use, minus the lead-in: the scene starts when the chart
+     * does, not when the window opens. */
+    if (o->bga && root && id.stem[0] &&
+        ez2_bga_open(root, id.stem, &bga) != EZ2_BGA_OK)
+        bga = 0;
 
     /* --- split the chart into lanes and backing --- */
     for (t = 0; t < chart.track_count; t++) {
@@ -980,6 +997,8 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
            ini.good_ticks * ez2_tick_ms(chart.bpm),
            ini.miss_ticks * ez2_tick_ms(chart.bpm), chart.bpm);
     printf("  keys: S D F J K, A/Q scratch, SPACE pedal\n");
+    if (o->bga)
+        printf("  bga: %s\n", bga ? "loaded" : "this song has none");
     if (g_note_count)
         printf("  first note at %.1f s, last at %.1f s (%d ms lead-in)\n",
                g_notes[0].time_ms / 1000.0,
@@ -1159,6 +1178,10 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         last_now = now;
         if (now > end_ms)
             running = 0;
+        /* Behind everything, and on the chart's clock rather than the frame
+         * loop's: the scene is authored against the song. */
+        if (bga)
+            ez2_bga_draw(bga, (now - LEAD_IN_MS) / 1000.0);
         draw_playfield(lane_count, now, speed, lane_down, &sc, &ini,
                        total_notes, last_judge, last_judge_at);
 
@@ -1244,6 +1267,8 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                         "gives a mode and a song\n");
     }
 
+    if (bga)
+        ez2_bga_close(bga);
     ez2_chart_free(&chart);
     free(chart_bytes);
     free(ini_text);
@@ -1267,7 +1292,7 @@ int main(int argc, char **argv)
     const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0, *keys_path = 0;
     char picked[1024];
     ez2_songdb db;
-    int select_mode = 0, have_db = 0;
+    int select_mode = 0, have_db = 0, want_bga = 0;
     int i, rc;
 
     for (i = 1; i < argc; i++) {
@@ -1283,6 +1308,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--fast") == 0)                  fast = 1;
         else if (strcmp(argv[i], "--save") == 0)                  save = 1;
         else if (strcmp(argv[i], "--select") == 0)                select_mode = 1;
+        else if (strcmp(argv[i], "--bga") == 0)                   want_bga = 1;
         else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc)  keys_path = argv[++i];
         else if (strcmp(argv[i], "--name") == 0 && i + 1 < argc) { player = argv[++i]; save = 1; }
         else if (!chart_path)                                     chart_path = argv[i];
@@ -1365,6 +1391,7 @@ int main(int argc, char **argv)
               "  --save / --name NNNNNNNN writes the result into the chart's "
               "top five\n"
               "  --keys FILE rebinds the keyboard; see port/ez2/keyconf.h\n"
+              "  --bga draws the song's background animation behind the notes\n"
               "  (ez2judge --list prints a mode's songs)\n",
               stderr);
         return 2;
@@ -1438,7 +1465,7 @@ int main(int argc, char **argv)
         PlayResult res;
 
         o.exe = exe; o.root = root; o.chart_path = chart_path;
-        o.shot = shot; o.player = player; o.rank_key = 0;
+        o.shot = shot; o.player = player; o.rank_key = 0; o.bga = want_bga;
         o.auto_play = auto_play; o.fast = fast; o.save = save;
         o.frame_limit = frame_limit; o.speed = speed;
 

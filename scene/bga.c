@@ -1,0 +1,338 @@
+/* The background animation. See bga.h.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ */
+#include "bga.h"
+
+#include "../ez2/scr.h"
+#include "../ez2/str.h"
+#include "../ez2/vfs.h"
+#include "../platform/platform.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAX_TEX 64
+
+typedef struct {
+    EzTexture *tex[MAX_TEX];
+    int        count;
+} LayerTex;
+
+/* One section's loaded clip. `event` is the index into the scene's event list
+ * that this was loaded for; -1 means nothing is loaded. */
+typedef struct {
+    int        event;
+    ez2_str    clip;
+    LayerTex  *layers;
+} Section;
+
+struct ez2_bga {
+    ez2_scr  scr;
+    char     dir[1024];          /* where the clips live - beside the .scr */
+    Section  sec[EZ2_SCR_SECTIONS];
+    int      drawn, missing;
+    unsigned last_tick;
+};
+
+const char *ez2_bga_strerror(int err)
+{
+    switch (err) {
+    case EZ2_BGA_OK:        return "ok";
+    case EZ2_BGA_ABSENT:    return "this song has no scene";
+    case EZ2_BGA_ERR_ARG:   return "bad argument";
+    case EZ2_BGA_ERR_PARSE: return "the scene did not parse";
+    case EZ2_BGA_ERR_MEM:   return "out of memory";
+    default:                return "unknown error";
+    }
+}
+
+static unsigned char *slurp(const char *path, size_t *n)
+{
+    FILE *f = fopen(path, "rb");
+    unsigned char *b;
+    long sz;
+
+    if (!f)
+        return 0;
+    if (fseek(f, 0, SEEK_END) != 0 || (sz = ftell(f)) < 0 ||
+        fseek(f, 0, SEEK_SET) != 0) { fclose(f); return 0; }
+    b = (unsigned char *)malloc((size_t)sz + 1);
+    if (!b) { fclose(f); return 0; }
+    if (fread(b, 1, (size_t)sz, f) != (size_t)sz) { free(b); fclose(f); return 0; }
+    b[sz] = 0;
+    fclose(f);
+    *n = (size_t)sz;
+    return b;
+}
+
+/* ---- one clip ------------------------------------------------------------ */
+
+static void free_section(Section *s)
+{
+    int L, t;
+
+    if (s->event < 0)
+        return;
+    for (L = 0; s->layers && L < s->clip.layer_count; L++)
+        for (t = 0; t < s->layers[L].count; t++)
+            if (s->layers[L].tex[t])
+                ezTextureFree(s->layers[L].tex[t]);
+    free(s->layers);
+    s->layers = 0;
+    ez2_str_free(&s->clip);
+    s->event = -1;
+}
+
+static int load_section(ez2_bga *b, Section *s, const ez2_scr_event *e,
+                        int event_index)
+{
+    char clip[2048];
+    unsigned char *bytes;
+    size_t n = 0;
+    int L, t;
+
+    /* The record carries the ".str" the engine strcats on, but not its
+     * spelling - the records say DRUM.str where the file is drum.str. */
+    if (!ez2_vfs_child(b->dir, e->name, clip, sizeof clip))
+        snprintf(clip, sizeof clip, "%s/%s", b->dir, e->name);
+
+    bytes = slurp(clip, &n);
+    if (!bytes)
+        return 0;
+    if (ez2_str_parse(bytes, n, &s->clip) != EZ2_STR_OK) {
+        free(bytes);
+        return 0;
+    }
+    free(bytes);
+
+    s->layers = (LayerTex *)calloc((size_t)s->clip.layer_count,
+                                   sizeof *s->layers);
+    if (s->layers == 0) {
+        ez2_str_free(&s->clip);
+        return 0;
+    }
+    for (L = 0; L < s->clip.layer_count; L++) {
+        const ez2_str_layer *la = &s->clip.layers[L];
+
+        for (t = 0; t < la->texture_count && t < MAX_TEX; t++) {
+            char full[2048];
+            snprintf(full, sizeof full, "%s/%s", b->dir, la->textures[t]);
+            s->layers[L].tex[s->layers[L].count++] = ezTextureLoad(full);
+        }
+    }
+    s->event = event_index;
+    return 1;
+}
+
+/* ---- drawing ------------------------------------------------------------- */
+
+/* ONLY `frametype` 0 IS A POSE. Type-1 records carry a zero quad, a zero
+ * position and an alpha of zero - sometimes with negative colour components,
+ * which is the tell that they are not colours. Drawing one renders the clip
+ * black, which is exactly what the first build of this did. */
+static int key_at(const ez2_str_layer *la, int frame, int *next)
+{
+    int i, cur = -1;
+
+    *next = -1;
+    for (i = 0; i < la->key_count; i++) {
+        if (la->keys[i].frametype != 0)
+            continue;
+        if (la->keys[i].framenum <= frame) {
+            cur = i;
+        } else {
+            *next = i;
+            break;
+        }
+    }
+    if (*next < 0)
+        *next = cur;
+    return cur;
+}
+
+static float lerp(float a, float b, float t) { return a + (b - a) * t; }
+
+/* Rotation is an index into the engine's 1024-entry table, not radians. */
+static float rot_radians(float r)
+{
+    return (float)(((double)r / 1024.0) * 2.0 * 3.14159265358979323846);
+}
+
+static void draw_layer(const ez2_str_layer *la, const LayerTex *lt, int frame)
+{
+    int nexti, i = key_at(la, frame, &nexti);
+    const ez2_str_key *k, *nk;
+    float t = 0.0f, xy[8], uv[4], cx = 0.0f, cy = 0.0f, ang;
+    unsigned int argb;
+    int tex;
+
+    if (i < 0)
+        return;
+    k  = &la->keys[i];
+    nk = &la->keys[nexti];
+    if (nk->framenum > k->framenum)
+        t = (float)(frame - k->framenum) /
+            (float)(nk->framenum - k->framenum);
+
+    tex = (int)k->texture_id;
+    if (tex < 0 || tex >= lt->count || lt->tex[tex] == 0)
+        return;
+
+    /* The colour is 0..255 per channel, not 0..1. */
+    argb = ((unsigned)(k->color[3]) << 24) | ((unsigned)(k->color[0]) << 16) |
+           ((unsigned)(k->color[1]) <<  8) |  (unsigned)(k->color[2]);
+
+    /* quad[] is all four x then all four y, and the corners go ROUND the quad
+     * - which is the order ezDrawQuad takes. */
+    for (i = 0; i < 4; i++) {
+        xy[i * 2]     = k->quad[i];
+        xy[i * 2 + 1] = k->quad[4 + i];
+        cx += k->quad[i] * 0.25f;
+        cy += k->quad[4 + i] * 0.25f;
+    }
+
+    ang = rot_radians(k->rotation);
+    if (ang != 0.0f) {
+        float c = (float)cos(ang), s = (float)sin(ang);
+        for (i = 0; i < 4; i++) {
+            float dx = xy[i * 2] - cx, dy = xy[i * 2 + 1] - cy;
+            xy[i * 2]     = cx + dx * c - dy * s;
+            xy[i * 2 + 1] = cy + dx * s + dy * c;
+        }
+    }
+    for (i = 0; i < 4; i++) {
+        xy[i * 2]     += lerp(k->pos[0], nk->pos[0], t);
+        xy[i * 2 + 1] += lerp(k->pos[1], nk->pos[1], t);
+    }
+
+    /* The UV rect is an offset and a SIZE. */
+    for (i = 0; i < 4; i++)
+        uv[i] = lerp(k->uv0[i], k->uv1[i], t);
+
+    ezSetCombiner(0);
+    ezBindTexture(0, lt->tex[tex]);
+    ezDrawQuad(xy, uv, argb);
+    ezBindTexture(0, 0);
+}
+
+/* ---- the scene ----------------------------------------------------------- */
+
+int ez2_bga_open_file(const char *scr_path, ez2_bga **out)
+{
+    ez2_bga *b;
+    unsigned char *bytes;
+    size_t n = 0;
+    const char *slash;
+    int i, rc;
+
+    if (scr_path == 0 || out == 0)
+        return EZ2_BGA_ERR_ARG;
+    *out = 0;
+
+    bytes = slurp(scr_path, &n);
+    if (bytes == 0)
+        return EZ2_BGA_ABSENT;
+
+    b = (ez2_bga *)calloc(1, sizeof *b);
+    if (b == 0) { free(bytes); return EZ2_BGA_ERR_MEM; }
+
+    rc = ez2_scr_parse(bytes, n, &b->scr);
+    free(bytes);
+    if (rc != EZ2_SCR_OK) { free(b); return EZ2_BGA_ERR_PARSE; }
+
+    slash = strrchr(scr_path, '/');
+    snprintf(b->dir, sizeof b->dir, "%.*s",
+             slash ? (int)(slash - scr_path) : 1, slash ? scr_path : ".");
+
+    for (i = 0; i < EZ2_SCR_SECTIONS; i++)
+        b->sec[i].event = -1;
+    for (i = 0; i < b->scr.count; i++)
+        if (b->scr.events[i].tick > b->last_tick)
+            b->last_tick = b->scr.events[i].tick;
+
+    *out = b;
+    return EZ2_BGA_OK;
+}
+
+int ez2_bga_open(const char *root, const char *song, ez2_bga **out)
+{
+    char dir[1024], scr[2048], leaf[256];
+
+    if (root == 0 || song == 0 || out == 0)
+        return EZ2_BGA_ERR_ARG;
+    *out = 0;
+
+    if (!ez2_vfs_path(dir, sizeof dir, root, "bg", song, (const char *)0))
+        return EZ2_BGA_ABSENT;
+
+    snprintf(leaf, sizeof leaf, "%s.scr", song);
+    if (!ez2_vfs_child(dir, leaf, scr, sizeof scr)) {
+        /* A folder whose scene is not named after it still has exactly one. */
+        if (!ez2_vfs_child_ext(dir, ".scr", scr, sizeof scr))
+            return EZ2_BGA_ABSENT;
+    }
+    return ez2_bga_open_file(scr, out);
+}
+
+void ez2_bga_close(ez2_bga *b)
+{
+    int i;
+
+    if (b == 0)
+        return;
+    for (i = 0; i < EZ2_SCR_SECTIONS; i++)
+        free_section(&b->sec[i]);
+    ez2_scr_free(&b->scr);
+    free(b);
+}
+
+void ez2_bga_draw(ez2_bga *b, double seconds)
+{
+    int live[EZ2_SCR_SECTIONS];
+    unsigned int tick;
+    int i;
+
+    if (b == 0)
+        return;
+    b->drawn = b->missing = 0;
+    if (seconds < 0.0)
+        seconds = 0.0;
+    tick = (unsigned int)(seconds * 60.0);   /* a .scr tick is a 60 Hz frame */
+
+    ez2_scr_state_at(&b->scr, tick, live);
+
+    for (i = 0; i < EZ2_SCR_SECTIONS; i++) {
+        const ez2_scr_event *e;
+        int L;
+
+        if (live[i] < 0) {
+            free_section(&b->sec[i]);       /* a type-1 record stops a section */
+            continue;
+        }
+        e = &b->scr.events[live[i]];
+        if (!EZ2_SCR_IS_STR(e->type))
+            continue;                        /* types 4 and 5 are not clips */
+
+        if (b->sec[i].event != live[i]) {
+            free_section(&b->sec[i]);
+            if (!load_section(b, &b->sec[i], e, live[i])) {
+                b->missing++;
+                continue;
+            }
+        }
+        /* A .scr tick and a .str frame are both 60 Hz, so a clip's frame is
+         * simply how long it has been running. */
+        for (L = 0; L < b->sec[i].clip.layer_count; L++)
+            draw_layer(&b->sec[i].clip.layers[L], &b->sec[i].layers[L],
+                       (int)(tick - e->tick));
+        b->drawn++;
+    }
+}
+
+int    ez2_bga_drawn(const ez2_bga *b)   { return b ? b->drawn : 0; }
+int    ez2_bga_missing(const ez2_bga *b) { return b ? b->missing : 0; }
+double ez2_bga_length(const ez2_bga *b)  { return b ? b->last_tick / 60.0 : 0.0; }
