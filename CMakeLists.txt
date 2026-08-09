@@ -131,6 +131,13 @@ add_executable(test_score tests/test_score.c)
 target_link_libraries(test_score PRIVATE ez2core)
 add_test(NAME score_judge COMMAND test_score)
 
+# The differential oracle: the ORIGINAL's own scoring code, compiled with the
+# decomp's VC7.1 toolchain and run against the port's. Skips itself (77) when
+# that toolchain is absent, so it is safe everywhere.
+add_test(NAME score_oracle
+         COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/oracle/run.sh)
+set_tests_properties(score_oracle PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+
 add_executable(test_gds tests/test_gds.c)
 target_link_libraries(test_gds PRIVATE ez2core)
 add_test(NAME gds_slots COMMAND test_gds)

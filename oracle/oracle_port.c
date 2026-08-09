@@ -1,0 +1,64 @@
+/* The PORT side of the differential: the same sweep, through ez2/score.c.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ *
+ * Prints exactly the lines oracle_vc.cpp prints, so `diff` is the comparison.
+ * With `--maxes N...` it instead prints the port's idea of ez2_score_max for
+ * each count, which run.sh feeds to the oracle side as its score grid.
+ */
+#include "../ez2/score.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static void emit(int flag, int count, int score, int kool, int cool)
+{
+    ez2_score s;
+    int grade;
+
+    memset(&s, 0, sizeof s);
+    s.score = score;
+    s.counts[EZ2_J_KOOL] = kool;
+    s.counts[EZ2_J_COOL] = cool;
+
+    if (flag)
+        grade = ez2_score_rank_hits(&s, count);
+    else
+        grade = ez2_score_rank(ez2_score_rate(&s, count));
+
+    printf("%d %d %d %d %d -> %d\n", flag, count, score, kool, cool, grade);
+}
+
+int main(int argc, char **argv)
+{
+    int i;
+
+    if (argc > 1 && strcmp(argv[1], "--maxes") == 0) {
+        for (i = 2; i < argc; i++)
+            printf("%s %ld\n", argv[i], ez2_score_max(atol(argv[i])));
+        return 0;
+    }
+
+    for (i = 1; i + 1 < argc; i += 2) {
+        int count = atoi(argv[i]);
+        long max = atol(argv[i + 1]);
+        static const int pct[] = { 100, 98, 95, 93, 90, 85, 80, 70, 60, 50, 40 };
+        size_t p;
+
+        for (p = 0; p < sizeof pct / sizeof pct[0]; p++) {
+            long on = (long)((double)max * pct[p] / 100.0);
+            emit(0, count, (int)(on - 1), 0, 0);
+            emit(0, count, (int)on,       0, 0);
+            emit(0, count, (int)(on + 1), 0, 0);
+        }
+        for (p = 0; p < sizeof pct / sizeof pct[0]; p++) {
+            int hits = (int)((double)count * pct[p] / 100.0);
+            emit(1, count, 0, hits, 0);
+            emit(1, count, 0, hits - 1, 1);
+            emit(1, count, 0, 0, hits);
+        }
+    }
+    return 0;
+}

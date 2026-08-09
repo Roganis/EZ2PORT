@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# The differential oracle: the ORIGINAL's own scoring code against the port's.
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Part of the EZ2DECOMP port. See ../LICENSE.
+#
+# `../../src/scorerank.cpp` is verified byte-identical to the original at
+# 0x472b40, so compiling and RUNNING it is not a description of the game's
+# behaviour - it is the behaviour. This script builds it with the decomp's own
+# VC7.1 toolchain under Wine, builds the port's equivalent with the host
+# compiler, runs the same sweep through both and diffs.
+#
+# It needs no game data, no window and no cabinet, which is what makes it
+# runnable in CI. What it does need is the decomp toolchain in tools/; without
+# it the script skips rather than fails.
+#
+#   port/oracle/run.sh [-v]
+set -u
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+OUT="${TMPDIR:-/tmp}/ez2oracle.$$"
+VERBOSE=0
+[ "${1:-}" = "-v" ] && VERBOSE=1
+mkdir -p "$OUT"
+trap 'rm -rf "$OUT"' EXIT
+
+CL="$ROOT/tools/msvc71/bin/cl.exe"
+LINK="$ROOT/tools/msvc71/bin/link.exe"
+if [ ! -f "$CL" ]; then
+    echo "SKIP: no VC7.1 toolchain at tools/msvc71 - the oracle needs the"
+    echo "      decomp side to build the original's code."
+    exit 77
+fi
+
+export WINEPREFIX="$ROOT/tools/wineprefix"
+export WINEDEBUG="${WINEDEBUG:--all}"
+towin() { printf 'Z:%s' "$(printf '%s' "$1" | tr '/' '\\')"; }
+export INCLUDE="$(towin "$ROOT/include");$(towin "$ROOT/tools/msvc71/include");$(towin "$ROOT/tools/platformsdk/Include")"
+export LIB="$(towin "$ROOT/tools/msvc71/lib");$(towin "$ROOT/tools/platformsdk/Lib")"
+
+# ---- 1. the counts to test ------------------------------------------------
+# Real charts run a few hundred to a couple of thousand notes; 1..3 are in
+# there because the logarithm's first steps are where truncation shows.
+COUNTS="1 2 3 4 7 10 33 100 137 343 500 999 1364 2000"
+
+# ---- 2. build the port side and ask it for its maxima ---------------------
+cc -O2 -o "$OUT/oracle_port" \
+   "$ROOT/port/oracle/oracle_port.c" "$ROOT/port/ez2/score.c" \
+   "$ROOT/port/ez2/songini.c" -I"$ROOT/port" -lm || exit 1
+
+# "count max" pairs - the score grid the oracle side generates its cases from.
+PAIRS=$("$OUT/oracle_port" --maxes $COUNTS | tr '\n' ' ')
+
+# ---- 3. build the oracle side with the decomp toolchain -------------------
+cd "$OUT" || exit 1
+wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
+     /Fooracle_vc.obj "$(towin "$ROOT/port/oracle/oracle_vc.cpp")" \
+     > cl.log 2>&1 || { echo "FAIL: could not compile the oracle side"; cat cl.log; exit 1; }
+wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
+     /Foscorerank.obj "$(towin "$ROOT/src/scorerank.cpp")" \
+     >> cl.log 2>&1 || { echo "FAIL: could not compile src/scorerank.cpp"; cat cl.log; exit 1; }
+wine "$LINK" /nologo /out:oracle_vc.exe /incremental:no \
+     oracle_vc.obj scorerank.obj libcmt.lib \
+     >> cl.log 2>&1 || { echo "FAIL: could not link the oracle"; cat cl.log; exit 1; }
+
+# ---- 4. run both and diff -------------------------------------------------
+wine ./oracle_vc.exe $PAIRS 2>/dev/null | tr -d '\r' > oracle.txt
+"$OUT/oracle_port" $PAIRS > port.txt
+
+n=$(wc -l < oracle.txt)
+if [ "$n" -eq 0 ]; then
+    echo "FAIL: the oracle produced no cases"
+    exit 1
+fi
+
+if diff -q oracle.txt port.txt > /dev/null; then
+    echo "PASS: $n cases, the port agrees with the original's own code"
+    echo "      (ScoreKeeper::rank @0x472b40 - both grade ladders and the"
+    echo "       logarithmic score maximum, swept across every ladder step)"
+    exit 0
+fi
+
+echo "MISMATCH: the port disagrees with the original's own code."
+echo "  format: <ladder> <count> <score> <kool> <cool> -> <grade>"
+echo
+diff oracle.txt port.txt | head -40
+[ "$VERBOSE" = 1 ] && { echo; echo "full diff:"; diff oracle.txt port.txt; }
+echo
+echo "  differing cases: $(diff --unchanged-line-format= --old-line-format='%L' \
+    --new-line-format= oracle.txt port.txt | wc -l) of $n"
+exit 1
