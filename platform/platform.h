@@ -148,6 +148,22 @@ void ezDrawRect(float left, float top, float right, float bottom,
 void ezDrawTex(EzTexture *t, float x, float y, float w, float h,
                unsigned int argb);
 
+/* A textured quad given its FOUR CORNERS, and a UV rect given as an offset and
+ * a SIZE.
+ *
+ * This exists because that is the shape `.str` layer animation keyframes are
+ * in (`ez2/str.h`): each carries `quad[8]` - all four x, then all four y - a
+ * rotation, and a `[u, v, w, h]` rect. An axis-aligned blit cannot express a
+ * rotated layer, and rotation is not decoration in this format; it is how
+ * whole clips move.
+ *
+ * `xy8` is x0,y0, x1,y1, x2,y2, x3,y3 going ROUND the quad - top-left,
+ * top-right, bottom-right, bottom-left. A loop, not a triangle strip, because
+ * that is the order `.str` stores its corners in and there is no reason to
+ * make every caller shuffle them.
+ * `uv4` is u, v, width, height in 0..1. */
+void ezDrawQuad(const float *xy8, const float *uv4, unsigned int argb);
+
 /* A solid fill straight into the back buffer, bypassing the 3D pipeline.
  * KGraphics::m40a6a0 @0x40a6a0 - decoded in wip/kgraphics-colorfill.cpp: a
  * DDBLT_COLORFILL Blt on the surface at +0x38. INTEGER coordinates, and a
@@ -282,6 +298,11 @@ void ezCabinetWrite(int port, int value);
  * "system\\modeselect\\..." are three lines apart in
  * src/modeselectctor.cpp), so this is required, not a nicety. */
 int  ezPathResolve(const char *gamePath, char *out, int outSize);
+
+/* `foo.bmp` -> `foo.abm`, 1 if it applied. THE GAME ASKS FOR .bmp AND THE TREE
+ * SHIPS .abm - there is not one .bmp in it (docs/PORTING.md section 8) - so
+ * this rule sits behind both the resolver and the literal-path fallback. */
+int  ezPathBmpToAbm(const char *path, char *out, int outSize);
 
 #ifdef __cplusplus
 }

@@ -85,6 +85,21 @@ if(SDL3_FOUND OR SDL2_FOUND)
     add_executable(ez2gfxdemo tools/ez2gfxdemo.c)
     target_link_libraries(ez2gfxdemo PRIVATE ez2platform_gl)
 
+    # The background animation: .str clips and the .scr that sequences them.
+    add_executable(ez2bga tools/ez2bga.c)
+    target_link_libraries(ez2bga PRIVATE ez2platform_gl ez2core m)
+
+    # A clip has to actually put pixels on the screen. Needs the game, so it
+    # skips itself when EZ2_STR is unset.
+    add_test(NAME bga_render
+             COMMAND ez2bga --frame 17
+                     --shot ${CMAKE_CURRENT_BINARY_DIR}/bga.bmp)
+    set_tests_properties(bga_render PROPERTIES
+      SKIP_RETURN_CODE 77
+      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
+      PASS_REGULAR_EXPRESSION "screenshot: written"
+      FAIL_REGULAR_EXPRESSION "textures: 0 of")
+
     # The first thing in the port that is a game rather than a tool.
     add_executable(ez2play tools/ez2play.c)
     target_link_libraries(ez2play PRIVATE ez2platform_gl ez2core m)

@@ -51,10 +51,13 @@ below is what it is built from.
   textures**, and 37,238 of 37,239 encrypted files — the one holdout is a
   corrupt asset in the shipped game. `../docs/PORTING.md` section 8 records
   what the tail of that sweep taught the decoder.
-* **`.str` clips and `.scr` timelines.** `ez2/str.c` handles all three `.str`
-  variants the game ships (10,593 of 10,593 files); `ez2/scr.c` reads the
-  background scene timelines (311 of 314 — the 3 holdouts are developer
-  leftovers named `sdfdsfsdf.scr`). Section 9 has the formats.
+* **`.str` clips and `.scr` timelines, and the BGA they make.** `ez2/str.c`
+  handles all three `.str` variants the game ships (10,593 of 10,593 files);
+  `ez2/scr.c` reads the background scene timelines (311 of 314 — the 3 holdouts
+  are developer leftovers named `sdfdsfsdf.scr`). `ez2bga` **draws** a clip —
+  layers composited, poses interpolated, textures resolved beside it. Sections
+  9 and 17. The video layer (`.spv`) is ASF/WMV and needs a decoder the port
+  does not have.
 * **EZFF charts.** `ez2/chart.c` reads the `.ez` note data — the one format in
   the *must be exact* column. 12,359 of 12,361 charts, 27.5 million notes; the
   two holdouts are one corrupt song. Section 10 has the details.
@@ -117,6 +120,7 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     tools/ez2judge.c      play a chart with synthetic input, report the result
     tools/ez2lanes.c      check every mode's lane set against the whole library
     tools/ez2play.c       the playable loop: notes, sound, judgement, score
+    tools/ez2bga.c        draws a .str background clip; dumps a .scr timeline
     tools/ez2gfxdemo.c    drives the platform seam; also the headless smoke test
     tests/                golden-file (self-contained) and oracle (skippable)
     platform/platform.h   the seam - everything the game needs from the machine

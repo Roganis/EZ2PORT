@@ -126,23 +126,30 @@ static int resolve_walk(const char *gamePath, char *out, int outSize)
  *
  * The swap is a FALLBACK, not a rewrite: a real `.bmp` would still win if one
  * ever existed, and nothing else about the walk changes. */
+int ezPathBmpToAbm(const char *path, char *out, int outSize)
+{
+    size_t n;
+
+    if (path == 0 || out == 0)
+        return 0;
+    n = SDL_strlen(path);
+    if (n < 4 || (int)n + 1 > outSize)
+        return 0;
+    if (SDL_strcasecmp(path + n - 4, ".bmp") != 0)
+        return 0;
+
+    SDL_memcpy(out, path, n - 4);
+    SDL_memcpy(out + n - 4, ".abm", 5);
+    return 1;
+}
+
 int ezPathResolve(const char *gamePath, char *out, int outSize)
 {
     char swapped[1024];
-    size_t n;
 
     if (resolve_walk(gamePath, out, outSize))
         return 1;
-    if (gamePath == 0)
+    if (!ezPathBmpToAbm(gamePath, swapped, (int)sizeof swapped))
         return 0;
-
-    n = SDL_strlen(gamePath);
-    if (n < 4 || n + 2 > sizeof swapped)
-        return 0;
-    if (SDL_strcasecmp(gamePath + n - 4, ".bmp") != 0)
-        return 0;
-
-    SDL_memcpy(swapped, gamePath, n - 4);
-    SDL_memcpy(swapped + n - 4, ".abm", 5);
     return resolve_walk(swapped, out, outSize);
 }

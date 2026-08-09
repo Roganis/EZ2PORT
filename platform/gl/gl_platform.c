@@ -536,6 +536,18 @@ EzTexture *ezTextureLoad(const char *path)
 
     f = fopen(resolved, "rb");
     if (!f) {
+        /* A path that is not under the asset root falls through as a literal,
+         * which is what a tool given a full filename hands us - and the
+         * .bmp -> .abm rule has to apply there too, or the rule only works for
+         * paths the game itself built. */
+        char swapped[1024];
+
+        if (ezPathBmpToAbm(resolved, swapped, (int)sizeof swapped)) {
+            SDL_strlcpy(resolved, swapped, sizeof resolved);
+            f = fopen(resolved, "rb");
+        }
+    }
+    if (!f) {
         SDL_Log("ezTextureLoad: %s: cannot open", resolved);
         return 0;
     }
@@ -655,6 +667,54 @@ static void draw_quad(float l, float t, float r, float b,
         p[2] = cr; p[3] = cg; p[4] = cb; p[5] = ca;
         p[6] = us[i]; p[7] = vs[i];
         p[8] = us[i]; p[9] = vs[i];
+    }
+
+    bind_stages();
+    glBindVertexArray(g_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof v, v, GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+void ezDrawQuad(const float *xy8, const float *uv4, unsigned int argb)
+{
+    /* The caller hands the corners round the quad (TL, TR, BR, BL); a strip
+     * wants TL, TR, BL, BR. This is that permutation and the UVs that go with
+     * it, kept here so no caller has to know. */
+    static const int kStrip[4] = { 0, 1, 3, 2 };
+    GLfloat v[4 * 10];
+    float cr, cg, cb, ca;
+    float u0, v0, u1, v1, us[4], vs[4];
+    int i;
+
+    if (!xy8 || !uv4)
+        return;
+
+    u0 = uv4[0];
+    v0 = uv4[1];
+    u1 = uv4[0] + uv4[2];       /* the rect is an offset and a SIZE */
+    v1 = uv4[1] + uv4[3];
+    us[0] = u0; vs[0] = v0;     /* TL */
+    us[1] = u1; vs[1] = v0;     /* TR */
+    us[2] = u1; vs[2] = v1;     /* BR */
+    us[3] = u0; vs[3] = v1;     /* BL */
+
+    argb_floats(argb, &cr, &cg, &cb, &ca);
+    for (i = 0; i < 4; i++) {
+        int c = kStrip[i];
+        GLfloat *p = v + i * 10;
+        float y = xy8[c * 2 + 1];
+
+        /* flip_edges works on a top/bottom PAIR; an arbitrary quad has no such
+         * pair, so the same mirror is applied per vertex. */
+        if (g_flipY)
+            y = 479.0f - y;
+
+        p[0] = xy8[c * 2] - 1.0f;
+        p[1] = y - 1.0f;
+        p[2] = cr; p[3] = cg; p[4] = cb; p[5] = ca;
+        p[6] = us[c]; p[7] = vs[c];
+        p[8] = us[c]; p[9] = vs[c];
     }
 
     bind_stages();
