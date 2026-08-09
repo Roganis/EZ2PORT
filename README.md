@@ -1,11 +1,23 @@
-# port/ — the recompilation
+# EZ2PORT
 
-A native, portable build of EZ2AC from the reconstructed sources in `../src`,
-using modern APIs instead of DirectDraw7 / DirectSound / DirectInput.
+A native, portable engine that plays EZ2AC's charts and data, built from the
+reconstructed sources in `../src` with modern APIs in place of DirectDraw7 /
+DirectSound / DirectInput.
+
+**It is called EZ2PORT, not EZ2AC.** EZ2AC is the original game and its rights
+holder's mark; this is a separate program that reads its files. Use the
+original's name only where it refers to the original — the executable you
+supply, the charts you own — and never as the name of this thing. See
+`../docs/DISTRIBUTION.md`.
+
+**It ships no game content.** You supply your own `EZ2AC_Unpacked.exe` and your
+own data; even the cipher key tables are read out of your executable at run
+time. See "The key tables are not here" below.
 
 **Start here:** `../docs/PORTING.md` (the analysis and the seams), then
 `OWNERSHIP.md` (the rules for working alongside the decomp session), then
-`../docs/PORT-WORKQUEUE.md` (what is missing, ordered by what actually runs).
+`../docs/PORT-ROADMAP.md` (what matters next) and
+`../docs/PORT-WORKQUEUE.md` (what is cheapest next).
 
 ## Status
 
