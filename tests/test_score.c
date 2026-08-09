@@ -69,13 +69,30 @@ static void test_judge(void)
     check(ez2_judge(30.0, &ini)   == EZ2_J_GOOD, "inside GOOD");
     check(ez2_judge(50.0, &ini)   == EZ2_J_GOOD, "the GOOD edge");
 
-    check(ez2_judge(60.0, &ini)   == EZ2_J_MISS,
-          "between GOOD and MISS is a real MISS, not a soft late - this is the "
-          "band that makes off-beat mashing cost combo and gauge");
-    check(ez2_judge(70.0, &ini)   == EZ2_J_MISS, "the MISS edge still consumes");
+    check(ez2_judge(60.0, &ini)   == EZ2_J_FAIL,
+          "the band between GOOD and MISS is FAIL, not MISS - game grade 2, "
+          "the +0x1cc counter. It is the harsher outcome (gauge -4.8 against "
+          "MISS's -1.8) and it does NOT break the combo");
+    check(ez2_judge(70.0, &ini)   == EZ2_J_FAIL, "the outer edge still consumes");
     check(ez2_judge(70.1, &ini)   == EZ2_J_NONE,
           "past the MISS window the press is a stray and consumes no note");
     check(ez2_judge(-500.0, &ini) == EZ2_J_NONE, "a far-early press is a stray");
+
+    /* MISS is reachable only through EZ2_JUDGE_UNHIT - a note nobody pressed.
+     * The judge core never emits game grade 1. */
+    check(EZ2_JUDGE_UNHIT == EZ2_J_MISS,
+          "an unpressed note is the only source of a MISS");
+}
+
+/* The game numbers its grades worst-first and the port best-first, and the
+ * score commit @0x472fc0 pins it: `add [this + 0x1c4 + grade*4], 1`. */
+static void test_game_grade_numbering(void)
+{
+    check(EZ2_GAME_GRADE(EZ2_J_KOOL) == 5 && EZ2_GAME_GRADE(EZ2_J_COOL) == 4 &&
+          EZ2_GAME_GRADE(EZ2_J_GOOD) == 3 && EZ2_GAME_GRADE(EZ2_J_FAIL) == 2 &&
+          EZ2_GAME_GRADE(EZ2_J_MISS) == 1,
+          "game grade = 6 - ez2_judgement, so the counter block at "
+          "+0x1c8..+0x1d8 runs MISS, FAIL, GOOD, COOL, KOOL");
 }
 
 /* ---- the tick, and what it costs to get it wrong ------------------------- */
@@ -105,8 +122,8 @@ static void test_tick_unit(void)
 
     /* 90 ms = 34.6 ticks at 120 bpm, 57.6 at 200 - across the GOOD edge. */
     check(ez2_judge_ms(90.0, 120.0, &ini) == EZ2_J_GOOD &&
-          ez2_judge_ms(90.0, 200.0, &ini) == EZ2_J_MISS,
-          "AND A 90 ms PRESS IS A GOOD AT 120 BPM AND A MISS AT 200 - a port "
+          ez2_judge_ms(90.0, 200.0, &ini) == EZ2_J_FAIL,
+          "AND A 90 ms PRESS IS A GOOD AT 120 BPM AND A FAIL AT 200 - a port "
           "that judges in milliseconds plays a different game on every chart "
           "but one");
 
@@ -379,6 +396,7 @@ int main(void)
 {
     test_note_value();
     test_judge();
+    test_game_grade_numbering();
     test_tick_unit();
     test_judge_widening();
     test_perfect_play();

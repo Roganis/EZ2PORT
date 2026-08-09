@@ -43,7 +43,8 @@ ez2_judgement ez2_judge(double dt_ticks, const ez2_song_ini *ini)
     if (adt <= (double)ini->kool_ticks) return EZ2_J_KOOL;
     if (adt <= (double)ini->cool_ticks) return EZ2_J_COOL;
     if (adt <= (double)ini->good_ticks) return EZ2_J_GOOD;
-    if (adt <= (double)ini->miss_ticks) return EZ2_J_MISS;
+    /* FAIL, not MISS - game grade 2, the +0x1cc counter. See score.h. */
+    if (adt <= (double)ini->miss_ticks) return EZ2_J_FAIL;
     return EZ2_J_NONE;
 }
 
@@ -129,10 +130,11 @@ void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini)
         s->combo = 0;
         s->display_combo = 0;
     }
-    /* FAIL neither scores nor breaks the combo. It is unreachable with the
-     * shipped windows - the graded zone ends where the GOOD window does - so
-     * this is a defined behaviour for a tier that never fires, not an
-     * observation. */
+    /* FAIL - the mash band - neither scores nor breaks the combo, and unlike
+     * the note this used to carry, it is REACHABLE and common. The score
+     * commit @0x472fc0 resets the combo at +0x1dc only for game grade 1
+     * (MISS); grade 2 (FAIL) falls through it untouched. What it costs is the
+     * gauge, and it costs more there than a MISS does: -4.8 against -1.8. */
 
     /* The difficulty scale the original multiplies each delta by
      * (difficulty_scale[GameLevel][judgment], @0x49e3c8) is ALL 1.0 in Final

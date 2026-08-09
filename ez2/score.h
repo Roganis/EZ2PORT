@@ -32,14 +32,34 @@
 extern "C" {
 #endif
 
+/* THE PORT NUMBERS THESE BEST-FIRST; THE GAME NUMBERS THEM WORST-FIRST.
+ *
+ * Read from the score commit @0x472fc0, which ends with
+ *
+ *     add dword [this + 0x1c4 + grade*4], 1
+ *
+ * so the game's grade IS the index of its counter, and the block at
+ * +0x1c8..+0x1d8 runs grade 1..5. `wip/scorekeeper.cpp` had already derived
+ * that the top two tiers live at +0x1d8 and +0x1d4; this is the same ordering
+ * read directly instead. The two numberings are exact reverses:
+ *
+ *     game grade   5 KOOL   4 COOL   3 GOOD   2 FAIL   1 MISS
+ *     ez2_judgement 1        2        3        4        5
+ *     -> game = 6 - ez2_judgement, and the judge itself never emits 1.
+ */
 typedef enum ez2_judgement {
     EZ2_J_NONE = 0,   /* the press was outside every window: a stray */
-    EZ2_J_KOOL = 1,
-    EZ2_J_COOL = 2,
-    EZ2_J_GOOD = 3,
-    EZ2_J_FAIL = 4,
-    EZ2_J_MISS = 5
+    EZ2_J_KOOL = 1,   /* game grade 5 */
+    EZ2_J_COOL = 2,   /* game grade 4 */
+    EZ2_J_GOOD = 3,   /* game grade 3 */
+    EZ2_J_FAIL = 4,   /* game grade 2 - the mash band, and it IS reachable */
+    EZ2_J_MISS = 5    /* game grade 1 - only ever a note that was not pressed */
 } ez2_judgement;
+
+/* The game's own numbering, for anything that has to speak to the original's
+ * tables (the per-grade counters, and the gauge rates the director indexes at
+ * +0x314 + grade*4). */
+#define EZ2_GAME_GRADE(j) (6 - (int)(j))
 
 const char *ez2_judgement_name(ez2_judgement j);
 
@@ -92,19 +112,24 @@ double ez2_tick_ms(double bpm);
  * is the point at which the press stops belonging to the note at all:
  *
  *     |dt| <= kool  -> KOOL      |dt| <= good  -> GOOD
- *     |dt| <= cool  -> COOL      |dt| <= miss  -> MISS   (consumes the note)
+ *     |dt| <= cool  -> COOL      |dt| <= miss  -> FAIL   (consumes the note)
  *     otherwise     -> NONE      (a stray; the note stays unjudged)
  *
- * The band between GOOD and MISS resolving as a real MISS - full combo break
- * and gauge drain, not a soft "late" - is the deliberate part of the model:
- * it makes off-beat mashing cost something.
+ * THE BAND BETWEEN GOOD AND MISS IS **FAIL**, NOT MISS - corrected 2026-08-09,
+ * and it changes what mashing costs. The judge core @0x426500 emits game grade
+ * 2 there, and grade 2 is the +0x1cc counter, which is FAIL; game grade 1 (the
+ * +0x1c8 counter, MISS) is emitted only for a note that was never pressed. So:
+ *
+ *   - a press in that band drains `gauge_fail` (-4.8 by default), not
+ *     `gauge_miss` (-1.8) - it is the HARSHER outcome, not the softer one,
+ *   - and it does NOT break the combo. The score commit @0x472fc0 resets the
+ *     combo at +0x1dc only on grade 1; grade 2 falls through untouched.
+ *
+ * Mashing therefore costs gauge rather than combo, which is a different model
+ * from the one this header described before and is what the binary does.
  *
  * `ini` must already have been through ez2_song_ini_apply_judge_widening() -
  * the game judges with the file's numbers plus 3, never with the raw ones.
- *
- * EZ2_J_FAIL is a defined tier that this configuration cannot produce, because
- * the graded zone ends exactly where the GOOD window does. It is kept because
- * the counters and gauge rate for it exist in the data.
  */
 ez2_judgement ez2_judge(double dt_ticks, const ez2_song_ini *ini);
 
