@@ -364,17 +364,57 @@ static void draw_playfield(int lane_count, double now_ms, double speed,
 }
 
 /* ---- main --------------------------------------------------------------- */
+/* ---- one chart, start to finish ----------------------------------------- */
 
-int main(int argc, char **argv)
+/* Everything a run of one chart is told, and everything it reports back. They
+ * exist because a SESSION plays more than one chart: main used to be the whole
+ * program, and a select screen cannot call a program. */
+typedef struct {
+    const char *exe, *root, *chart_path, *shot, *player;
+    int    auto_play, fast, save, frame_limit;
+    double speed;
+} PlayOpts;
+
+typedef struct {
+    ez2_score    sc;
+    ez2_chart_id id;
+    long         total_notes;
+    int          quit;          /* the window closed or ESC was pressed */
+    int          played;        /* the loop ran at all */
+    int          place;         /* ranking slot 0..4, or -1 for none */
+    ez2_ranking  table;
+    int          have_table;
+} PlayResult;
+
+/* What the PREVIOUS chart left behind. The note arrays are a fixed-size arena
+ * rather than an allocation, so a second chart needs only its counts reset -
+ * but the sounds are real handles, and not freeing them is how a session loop
+ * ends up playing the last song's keysounds over the next one. */
+static void reset_chart_state(void)
 {
-    const char *exe = 0, *chart_path = 0, *root = 0, *shot = 0;
-    int auto_play = 0, frame_limit = -1, fast = 0, save = 0;
-    const char *player = "EZ2AC_FN";
+    int i;
+
+    for (i = 0; i < EZ2_EZI_SLOTS; i++)
+        if (g_samples[i]) {
+            ezSoundFree(g_samples[i]);
+            g_samples[i] = 0;
+        }
+    g_note_count  = 0;
+    g_auto_count  = 0;
+    g_tempo_count = 0;
+}
+
+/* 0 played it, 1 something was wrong, 77 ctest's skip. The platform and the
+ * audio device belong to the CALLER - they outlive any one chart. */
+static int play_chart(const PlayOpts *o, PlayResult *res)
+{
+    const char *exe = o->exe, *root = o->root, *chart_path = o->chart_path;
+    const char *shot = o->shot, *player = o->player;
+    int auto_play = o->auto_play, fast = o->fast, save = o->save;
+    int frame_limit = o->frame_limit;
+    double speed = o->speed;
     double vclock = 0.0;
-    double speed = 0.5;                        /* pixels per millisecond */
     double miss_window_ms = 0.0;               /* the widest MISS window on the chart */
-    const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0;
-    char picked[1024];
     char sibling[2048];
     unsigned char *chart_bytes = 0, *ini_text = 0, *ezi_text = 0;
     size_t n = 0;
@@ -394,73 +434,8 @@ int main(int argc, char **argv)
     unsigned int start_ms = 0;
     int next_auto = 0;
 
-    for (i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--exe") == 0 && i + 1 < argc)        exe = argv[++i];
-        else if (strcmp(argv[i], "--song") == 0 && i + 1 < argc) song_arg = argv[++i];
-        else if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc) mode_arg = argv[++i];
-        else if (strcmp(argv[i], "--tier") == 0 && i + 1 < argc) tier_arg = argv[++i];
-        else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)  root = argv[++i];
-        else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) speed = atof(argv[++i]);
-        else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) frame_limit = atoi(argv[++i]);
-        else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc)  shot = argv[++i];
-        else if (strcmp(argv[i], "--auto") == 0)                  auto_play = 1;
-        else if (strcmp(argv[i], "--fast") == 0)                  fast = 1;
-        else if (strcmp(argv[i], "--save") == 0)                  save = 1;
-        else if (strcmp(argv[i], "--name") == 0 && i + 1 < argc) { player = argv[++i]; save = 1; }
-        else if (!chart_path)                                     chart_path = argv[i];
-    }
-    if (!exe)        exe        = getenv("EZ2_EXE");
-    if (!chart_path) chart_path = getenv("EZ2_CHART");
-    if (!root)       root       = getenv("EZ2_ROOT");
-
-    /* NAME A SONG INSTEAD OF A PATH, which is what select does. The table
-     * gives the chart folder and the tiers the mode offers; see
-     * ez2/songdb.h. A chart path still works and still wins. */
-    if (!chart_path && song_arg && root && mode_arg) {
-        ez2_songdb db;
-
-        if (ez2_songdb_open_for_mode(root, mode_arg, exe, &db) == EZ2_SONGDB_OK) {
-            const ez2_song_entry *e = ez2_songdb_find(&db, song_arg);
-            ez2_song_chart ch[EZ2_SONGDB_STEPS];
-            int k, want = ez2_songdb_tier_from_name(tier_arg), m;
-
-            if (e && (k = ez2_songdb_charts(root, e, mode_arg, 1, ch,
-                                            EZ2_SONGDB_STEPS)) > 0) {
-                for (m = 0; m < k; m++)
-                    if (want < 0 || ch[m].tier == want) {
-                        snprintf(picked, sizeof picked, "%s", ch[m].path);
-                        chart_path = picked;
-                        break;
-                    }
-            }
-            if (!chart_path)
-                fprintf(stderr, "ez2play: no %s chart for '%s'%s%s\n", mode_arg,
-                        song_arg, tier_arg ? " at tier " : "",
-                        tier_arg ? tier_arg : "");
-            ez2_songdb_free(&db);
-        } else {
-            fprintf(stderr, "ez2play: no song table for mode '%s' under %s\n",
-                    mode_arg, root);
-        }
-    }
-
-    if (!exe || !chart_path) {
-        /* Exit 77 is ctest's skip code: the game is not in this repository, so
-         * a machine without it must not fail the suite. */
-        if (getenv("EZ2_SKIP_IF_ABSENT")) {
-            fputs("SKIP: EZ2_EXE / EZ2_CHART are not set\n", stdout);
-            return 77;
-        }
-        fputs("usage: ez2play --exe UNPACKED.exe CHART.ez [--root ASSETS] "
-              "[--auto] [--fast] [--speed N] [--frames N] [--shot PATH]\n"
-              "       ez2play --exe UNPACKED.exe --root ASSETS --mode MODE "
-              "--song KEY [--tier nm|hd|shd|ex]\n"
-              "  --save / --name NNNNNNNN writes the result into the chart's "
-              "top five\n"
-              "  (ez2judge --list prints a mode's songs)\n",
-              stderr);
-        return 2;
-    }
+    memset(res, 0, sizeof *res);
+    res->place = -1;
 
     /* --- chart, rules and lanes --- */
     if (!load_keys(exe))
@@ -549,15 +524,6 @@ int main(int argc, char **argv)
     }
     qsort(g_notes, (size_t)g_note_count, sizeof g_notes[0], cmp_note);
     qsort(g_auto,  (size_t)g_auto_count,  sizeof g_auto[0],  cmp_auto);
-
-    /* --- platform --- */
-    if (!ezPlatformInit(SCREEN_W, SCREEN_H, 0)) {
-        fprintf(stderr, "ez2play: platform init failed\n");
-        return 1;
-    }
-    if (root)
-        ezSetAssetRoot(root);
-    ezAudioInit();
 
     /* --- samples --- */
     snprintf(sibling, sizeof sibling, "%s", chart_path);
@@ -821,6 +787,10 @@ int main(int argc, char **argv)
                                        &table);
         int k;
 
+        res->place = place;
+        res->table = table;
+        res->have_table = 1;
+
         printf("  ---\n");
         if (place < 0)
             printf("  %ld does not make this chart's top five\n", sc.score);
@@ -834,14 +804,132 @@ int main(int argc, char **argv)
                         "gives a mode and a song\n");
     }
 
-    for (i = 0; i < EZ2_EZI_SLOTS; i++)
-        if (g_samples[i])
-            ezSoundFree(g_samples[i]);
-    ezAudioShutdown();
-    ezPlatformShutdown();
     ez2_chart_free(&chart);
     free(chart_bytes);
     free(ini_text);
     free(ezi_text);
+
+    res->sc          = sc;
+    res->id          = id;
+    res->total_notes = total_notes;
+    res->quit        = !running;
+    res->played      = 1;
     return 0;
+}
+
+
+int main(int argc, char **argv)
+{
+    const char *exe = 0, *chart_path = 0, *root = 0, *shot = 0;
+    int auto_play = 0, frame_limit = -1, fast = 0, save = 0;
+    const char *player = "EZ2AC_FN";
+    double speed = 0.5;                        /* pixels per millisecond */
+    const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0;
+    char picked[1024];
+    int i, rc;
+
+    for (i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--exe") == 0 && i + 1 < argc)        exe = argv[++i];
+        else if (strcmp(argv[i], "--song") == 0 && i + 1 < argc) song_arg = argv[++i];
+        else if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc) mode_arg = argv[++i];
+        else if (strcmp(argv[i], "--tier") == 0 && i + 1 < argc) tier_arg = argv[++i];
+        else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)  root = argv[++i];
+        else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) speed = atof(argv[++i]);
+        else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) frame_limit = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc)  shot = argv[++i];
+        else if (strcmp(argv[i], "--auto") == 0)                  auto_play = 1;
+        else if (strcmp(argv[i], "--fast") == 0)                  fast = 1;
+        else if (strcmp(argv[i], "--save") == 0)                  save = 1;
+        else if (strcmp(argv[i], "--name") == 0 && i + 1 < argc) { player = argv[++i]; save = 1; }
+        else if (!chart_path)                                     chart_path = argv[i];
+    }
+    if (!exe)        exe        = getenv("EZ2_EXE");
+    if (!chart_path) chart_path = getenv("EZ2_CHART");
+    if (!root)       root       = getenv("EZ2_ROOT");
+
+    /* NAME A SONG INSTEAD OF A PATH, which is what select does. The table
+     * gives the chart folder and the tiers the mode offers; see
+     * ez2/songdb.h. A chart path still works and still wins. */
+    if (!chart_path && song_arg && root && mode_arg) {
+        ez2_songdb db;
+
+        if (ez2_songdb_open_for_mode(root, mode_arg, exe, &db) == EZ2_SONGDB_OK) {
+            const ez2_song_entry *e = ez2_songdb_find(&db, song_arg);
+            ez2_song_chart ch[EZ2_SONGDB_STEPS];
+            int k, want = ez2_songdb_tier_from_name(tier_arg), m;
+
+            if (e && (k = ez2_songdb_charts(root, e, mode_arg, 1, ch,
+                                            EZ2_SONGDB_STEPS)) > 0) {
+                for (m = 0; m < k; m++)
+                    if (want < 0 || ch[m].tier == want) {
+                        snprintf(picked, sizeof picked, "%s", ch[m].path);
+                        chart_path = picked;
+                        break;
+                    }
+            }
+            if (!chart_path)
+                fprintf(stderr, "ez2play: no %s chart for '%s'%s%s\n", mode_arg,
+                        song_arg, tier_arg ? " at tier " : "",
+                        tier_arg ? tier_arg : "");
+            ez2_songdb_free(&db);
+        } else {
+            fprintf(stderr, "ez2play: no song table for mode '%s' under %s\n",
+                    mode_arg, root);
+        }
+    }
+
+    if (!exe || !chart_path) {
+        /* Exit 77 is ctest's skip code: the game is not in this repository, so
+         * a machine without it must not fail the suite. */
+        if (getenv("EZ2_SKIP_IF_ABSENT")) {
+            fputs("SKIP: EZ2_EXE / EZ2_CHART are not set\n", stdout);
+            return 77;
+        }
+        fputs("usage: ez2play --exe UNPACKED.exe CHART.ez [--root ASSETS] "
+              "[--auto] [--fast] [--speed N] [--frames N] [--shot PATH]\n"
+              "       ez2play --exe UNPACKED.exe --root ASSETS --mode MODE "
+              "--song KEY [--tier nm|hd|shd|ex]\n"
+              "  --save / --name NNNNNNNN writes the result into the chart's "
+              "top five\n"
+              "  (ez2judge --list prints a mode's songs)\n",
+              stderr);
+        return 2;
+    }
+
+    /* --- the platform outlives the chart ---------------------------------
+     *
+     * It used to be opened AFTER the chart parsed, which read better for a
+     * one-shot tool and is wrong for a session: the select screen has to be
+     * drawn before there is a chart to open at all. */
+    if (!load_keys(exe))
+        return 1;
+    if (!ezPlatformInit(SCREEN_W, SCREEN_H, 0)) {
+        if (getenv("EZ2_SKIP_IF_ABSENT")) {
+            fputs("SKIP: no platform (no display?)\n", stdout);
+            return 77;
+        }
+        fprintf(stderr, "ez2play: platform init failed\n");
+        return 1;
+    }
+    if (root)
+        ezSetAssetRoot(root);
+    ezAudioInit();
+
+    {
+        PlayOpts o;
+        PlayResult res;
+
+        o.exe = exe; o.root = root; o.chart_path = chart_path;
+        o.shot = shot; o.player = player;
+        o.auto_play = auto_play; o.fast = fast; o.save = save;
+        o.frame_limit = frame_limit; o.speed = speed;
+
+        reset_chart_state();
+        rc = play_chart(&o, &res);
+    }
+
+    reset_chart_state();
+    ezAudioShutdown();
+    ezPlatformShutdown();
+    return rc;
 }
