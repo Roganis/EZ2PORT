@@ -189,12 +189,12 @@ int ez2_score_rank_hits(const ez2_score *s, long notes)
 
     if (notes <= 0)
         return 0;
-    /* rank() reads `r->f18 + r->f14`. commit @0x472d10 folds m_1d8 into f18
-     * and m_1d4 into f14, so those two are the top two tiers - which makes the
-     * counter block at +0x1c8..+0x1d8 run MISS, FAIL, GOOD, COOL, KOOL, i.e.
-     * worst-first. That ordering is DERIVED, from two things agreeing: this
-     * ladder has to improve as play improves, and the prior RE independently
-     * describes it as (kool+cool)/notes. */
+    /* rank() reads `r->f18 + r->f14`, and commit @0x472d10 folds m_1d8 into
+     * f18 and m_1d4 into f14, so those two are the top two tiers - the counter
+     * block at +0x1c8..+0x1d8 runs MISS, FAIL, GOOD, COOL, KOOL, worst-first.
+     * That ordering used to be derived from agreement; it is now READ: the
+     * score commit @0x472fc0 ends with `add [this + 0x1c4 + grade*4], 1`, so
+     * the grade is the index and worst-first is the construction. */
     pct = (double)(s->counts[EZ2_J_KOOL] + s->counts[EZ2_J_COOL]) /
           (double)notes * 100.0;
 
