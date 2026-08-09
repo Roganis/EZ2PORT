@@ -37,19 +37,35 @@
  * is short by exactly 20 per such record in 23 of the library's 2,940 section
  * headers.
  *
- * ---- what a section MEANS is still unread ---------------------------------
+ * ---- what a section IS, read off the sequencer @0x45c6a0 -----------------
  *
- * Ten of them exist and all ten are used somewhere (section 0 in 218 files,
- * section 9 in 61). Record types are spread across all of them rather than
- * sorted into them, so a section is not "the .str timeline" and another "the
- * .bmp timeline".
+ * TEN SECTIONS, TEN CLIP PLAYERS, PLAYED AT ONCE. The scene object holds ten
+ * `Obj402860` clip players at +0x1006a0, stride 0x21c, built by the array-ctor
+ * iterator @0x41b559 - and the reset @0x41b4a0 walks the ten section headers
+ * and the ten players in lockstep. Section `i` drives player `i`. They are
+ * concurrent LAYERS, not alternatives, and nothing selects between them.
  *
- * An earlier reading here - that type 3 is the normal scene and type 2 a
- * "COOL" alternative, told apart by a `cool` or `iba` token in the NAME - is
- * NOT supported by the library and has been removed. Types 2 and 3 reach the
- * same handler in the parser, and that token appears in only 380 of 15,509
- * events, spread across every type. Whatever selects between parallel scenes
- * is in the sequencer, which is not read yet.
+ * The sequencer is one pass per frame:
+ *
+ *     (a quoted block of the reconstruction is left out of this copy)
+ *
+ * In memory each 16-byte header is `{start, playing, cursor, end}`; on disk
+ * the first two words are `{size, count}` and the fix-up overwrites them.
+ *
+ * ---- and what each record type DOES ---------------------------------------
+ *
+ *     type 1   stop this section's player            @0x402890
+ *     type 2   attach the clip, flag 0               @0x4028b0
+ *     type 3   attach the clip, flag 1               @0x4028b0
+ *     type 4   two fields at +0x10,+0x14 -> @0x406600 on the object at +0x101bb8
+ *     type 5   four fields from +8 -> @0x409d90 on the object at +0x102074
+ *
+ * **So types 2 and 3 differ only in one boolean handed to `attach`** - almost
+ * certainly "loop" - and NOT in which timeline they belong to. The earlier
+ * reading here, that type 3 was the normal scene and type 2 a "COOL"
+ * alternative told apart by a `cool` or `iba` token in the name, was wrong on
+ * both counts: the token appears in only 380 of 15,509 events, spread across
+ * every type, and the two types reach the same handler.
  *
  * Eleven files have no magic at all; those keep the old name-scanning path and
  * report `section == -1`, because it genuinely cannot tell.
@@ -99,6 +115,17 @@ typedef struct ez2_scr {
  * sections. */
 int  ez2_scr_parse(const unsigned char *data, size_t n, ez2_scr *out);
 void ez2_scr_free(ez2_scr *s);
+
+/* The scene's state at `tick`: for each of the ten sections, the index into
+ * `s->events` of the record in force - the last one whose tick has arrived -
+ * or -1 for a section that is stopped or has not started.
+ *
+ * This is the sequencer @0x45c6a0 asked as a question instead of run as a
+ * loop, which is what a port wants for scrubbing and for a headless render. A
+ * type-1 record stops its section, so it resolves to -1 rather than to itself.
+ *
+ * `out` must have room for EZ2_SCR_SECTIONS entries. */
+void ez2_scr_state_at(const ez2_scr *s, unsigned int tick, int *out);
 
 enum ez2_scr_err {
     EZ2_SCR_OK        =  0,

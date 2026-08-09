@@ -262,3 +262,30 @@ int ez2_scr_parse(const unsigned char *data, size_t n, ez2_scr *out)
     }
     return EZ2_SCR_OK;
 }
+
+void ez2_scr_state_at(const ez2_scr *s, unsigned int tick, int *out)
+{
+    int i;
+
+    if (out == 0)
+        return;
+    for (i = 0; i < EZ2_SCR_SECTIONS; i++)
+        out[i] = -1;
+    if (s == 0)
+        return;
+
+    /* One forward pass. The events are stored in section order and, within a
+     * section, in the order the file lists them - which is the order the
+     * cursor walks, so "the last one whose tick has arrived" is just the last
+     * one seen. A type-1 record clears its section, exactly as @0x402890 does
+     * to the player. */
+    for (i = 0; i < s->count; i++) {
+        const ez2_scr_event *e = &s->events[i];
+
+        if (e->section < 0 || e->section >= EZ2_SCR_SECTIONS)
+            continue;
+        if (e->tick > tick)
+            continue;
+        out[e->section] = (e->type == EZ2_SCR_CONTROL) ? -1 : i;
+    }
+}

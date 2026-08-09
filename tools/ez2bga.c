@@ -4,7 +4,8 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  *
  *   ez2bga --exe UNPACKED.exe --root ASSETS CLIP.str [--frame N] [--shot P]
- *   ez2bga --exe UNPACKED.exe --root ASSETS SCENE.scr [--at SECONDS]
+ *   ez2bga --root ASSETS SCENE.scr [--at SECONDS] [--list]
+ *   ez2bga --root ASSETS MOVIE.spv [--at SECONDS] [--frames N]
  *
  * THE BGA IS TWO THINGS AND ONLY ONE OF THEM IS VIDEO. A `.scr` sequences
  * `.str` layer-animation clips against the song (`ez2/scr.h`), and those clips
@@ -23,6 +24,7 @@
  * NOTHING IT READS MAY BE COMMITTED - it is the user's game data.
  */
 #include "../ez2/scr.h"
+#include "../ez2/vfs.h"
 #include "../ez2/str.h"
 #include "../platform/platform.h"
 #ifdef EZ2_HAVE_VIDEO
@@ -275,6 +277,7 @@ int main(int argc, char **argv)
     const char *root = 0, *path = 0, *shot = 0;
     double at = 0.0;
     int frame = 0, frames = 1, i, is_scr = 0, is_spv = 0, want_video = 0;
+    int list_only = 0, is_scene = 0;
     unsigned char *bytes = 0;
     size_t n = 0;
     ez2_str st;
@@ -287,13 +290,17 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc)  shot = argv[++i];
         else if (strcmp(argv[i], "--at") == 0 && i + 1 < argc)    at = atof(argv[++i]);
         else if (strcmp(argv[i], "--video") == 0)                 want_video = 1;
+        else if (strcmp(argv[i], "--list") == 0)                  list_only = 1;
+        else if (strcmp(argv[i], "--scene") == 0)                 is_scene = 1;
         else if (!path)                                           path = argv[i];
     }
     if (!root) root = getenv("EZ2_ROOT");
     /* --video says "the movie", which is what lets the video test name its own
      * source: both tests run this one binary, and sharing EZ2_STR let the
      * video test quietly render a .str and pass. */
-    if (!path) path = want_video ? getenv("EZ2_SPV") : getenv("EZ2_STR");
+    if (!path) path = want_video ? getenv("EZ2_SPV")
+                                 : (is_scene ? getenv("EZ2_SCR")
+                                             : getenv("EZ2_STR"));
 
     if (!path) {
         if (getenv("EZ2_SKIP_IF_ABSENT")) {
@@ -309,7 +316,8 @@ int main(int argc, char **argv)
         size_t l = strlen(path);
         const char *ext = (l > 4) ? path + l - 3 : "";
 
-        is_scr = (l > 4 && (ext[0] == 's' || ext[0] == 'S') &&
+        is_scr = is_scene ||
+                 (l > 4 && (ext[0] == 's' || ext[0] == 'S') &&
                            (ext[1] == 'c' || ext[1] == 'C') &&
                            (ext[2] == 'r' || ext[2] == 'R'));
         is_spv = want_video ||
@@ -341,10 +349,15 @@ int main(int argc, char **argv)
     }
 
     if (is_scr) {
-        /* Report the timeline. Playing it needs the clips resolved against the
-         * song's folder, which is the next step and not this one. */
+        /* THE WHOLE SCENE: ten sections played at once, each with its own clip
+         * player, all against one 60 Hz clock (scr.h). ez2_scr_state_at is the
+         * sequencer @0x45c6a0 asked as a question, so a headless render can
+         * ask for any moment without running the loop up to it. */
         ez2_scr sc;
         int rc = ez2_scr_parse(bytes, n, &sc);
+        int live[EZ2_SCR_SECTIONS];
+        unsigned int tick;
+        int L, drawn = 0, missing = 0;
 
         if (rc != EZ2_SCR_OK) {
             fprintf(stderr, "ez2bga: %s\n", ez2_scr_strerror(rc));
@@ -356,12 +369,109 @@ int main(int argc, char **argv)
         for (i = 0; i < EZ2_SCR_SECTIONS; i++)
             if (sc.section_count[i])
                 printf("   section %d: %d records\n", i, sc.section_count[i]);
-        for (i = 0; i < sc.count && (i < 20 || getenv("EZ2_SCR_ALL")); i++)
-            printf("   sec %2d  %8.2fs  type %u  %s\n",
-                   sc.events[i].section, sc.events[i].tick / 60.0,
-                   sc.events[i].type, sc.events[i].name);
-        if (sc.count > 20)
-            printf("   ... %d more\n", sc.count - 20);
+
+        if (list_only || getenv("EZ2_SCR_ALL")) {
+            for (i = 0; i < sc.count; i++)
+                printf("   sec %2d  %8.2fs  type %u  %s\n",
+                       sc.events[i].section, sc.events[i].tick / 60.0,
+                       sc.events[i].type, sc.events[i].name);
+            ez2_scr_free(&sc);
+            free(bytes);
+            return 0;
+        }
+
+        tick = (unsigned int)(at * 60.0);
+        ez2_scr_state_at(&sc, tick, live);
+        printf("  at %.2fs (tick %u):\n", at, tick);
+
+        if (!ezPlatformInit(SCREEN_W, SCREEN_H, 0)) {
+            if (getenv("EZ2_SKIP_IF_ABSENT")) {
+                fputs("SKIP: no platform\n", stdout);
+                ez2_scr_free(&sc);
+                free(bytes);
+                return 77;
+            }
+            fprintf(stderr, "ez2bga: platform init failed\n");
+            ez2_scr_free(&sc);
+            free(bytes);
+            return 1;
+        }
+        if (root)
+            ezSetAssetRoot(root);
+
+        ezBeginFrame();
+        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff000000);
+
+        for (L = 0; L < EZ2_SCR_SECTIONS; L++) {
+            const ez2_scr_event *e;
+            char clip[2048];
+            const char *slash;
+            unsigned char *cb;
+            size_t cn = 0;
+            ez2_str cs;
+            LayerTex *lt;
+            int k;
+
+            if (live[L] < 0)
+                continue;
+            e = &sc.events[live[L]];
+            if (!EZ2_SCR_IS_STR(e->type)) {
+                printf("   sec %d  type %u  %s  (not a clip - skipped)\n",
+                       L, e->type, e->name);
+                continue;
+            }
+
+            /* The clip lives beside the scene, and the record already carries
+             * the ".str" the engine strcats on - but not its spelling: the
+             * records say DRUM.str where the file is drum.str. Case-insensitive
+             * resolution is not politeness here, it is the difference between
+             * a scene and a black screen. */
+            {
+                char dir[1024];
+
+                slash = strrchr(path, '/');
+                snprintf(dir, sizeof dir, "%.*s",
+                         slash ? (int)(slash - path) : 1, slash ? path : ".");
+                if (!ez2_vfs_child(dir, e->name, clip, sizeof clip))
+                    snprintf(clip, sizeof clip, "%s/%s", dir, e->name);
+            }
+            cb = slurp(clip, &cn);
+            if (!cb || ez2_str_parse(cb, cn, &cs) != EZ2_STR_OK) {
+                printf("   sec %d  %-24s  MISSING\n", L, e->name);
+                free(cb);
+                missing++;
+                continue;
+            }
+            lt = (LayerTex *)calloc((size_t)cs.layer_count, sizeof *lt);
+            if (lt) {
+                load_layers(&cs, clip, lt);
+                /* A .scr tick and a .str frame are both 60 Hz, so the clip's
+                 * frame is simply how long it has been running. */
+                for (k = 0; k < cs.layer_count; k++)
+                    draw_layer(&cs.layers[k], &lt[k], (int)(tick - e->tick));
+                for (k = 0; k < cs.layer_count; k++) {
+                    int t;
+                    for (t = 0; t < lt[k].count; t++)
+                        if (lt[k].tex[t])
+                            ezTextureFree(lt[k].tex[t]);
+                }
+                free(lt);
+            }
+            printf("   sec %d  %-24s  frame %u\n", L, e->name,
+                   tick - e->tick);
+            drawn++;
+            ez2_str_free(&cs);
+            free(cb);
+        }
+
+        ezEndFrame();
+        if (shot)
+            printf("screenshot: %s\n",
+                   ezScreenShot(shot) ? "written" : "FAILED");
+        ezPresent();
+        printf("  %d clips drawn, %d missing\n", drawn, missing);
+
+        ezPlatformShutdown();
         ez2_scr_free(&sc);
         free(bytes);
         return 0;

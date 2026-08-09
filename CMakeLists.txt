@@ -136,6 +136,17 @@ if(SDL3_FOUND OR SDL2_FOUND)
         PASS_REGULAR_EXPRESSION "held frame at")
     endif()
 
+    # A whole SCENE: ten sections against one clock, composited. Its own env
+    # var, so it cannot pass by rendering what another test named.
+    add_test(NAME bga_scene
+             COMMAND ez2bga --scene --at 20
+                     --shot ${CMAKE_CURRENT_BINARY_DIR}/bgascene.bmp)
+    set_tests_properties(bga_scene PROPERTIES
+      SKIP_RETURN_CODE 77
+      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
+      PASS_REGULAR_EXPRESSION "clips drawn"
+      FAIL_REGULAR_EXPRESSION "0 clips drawn|MISSING")
+
     set_tests_properties(bga_render PROPERTIES
       SKIP_RETURN_CODE 77
       ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
