@@ -106,6 +106,38 @@ enum ez2_songdb_err {
     EZ2_SONGDB_ERR_EXE   = -6    /* the cipher tables could not be read */
 };
 
+/* ---- from a table entry to a playable chart ------------------------------
+ *
+ * THE FOUR DIFFICULTY STEPS ARE THE FOUR TIERS, in filename order: no suffix,
+ * `-hd`, `-shd`, `-ex`. A level of 0 means the mode does not offer that tier.
+ *
+ * Swept over three modes and 3,470 charts: **a level greater than zero always
+ * has a file** - zero exceptions. The converse does not hold; a handful of
+ * charts sit on disk with the table saying 0 (seven in 5keymix, five in
+ * streetmix, four in clubmix). So SONG SELECT SHOULD WALK THE TABLE, not the
+ * directory: the table never promises a chart that is not there, and the
+ * strays are things the game does not offer.
+ *
+ * `steps[t].b` is the song's BPM - 186 on `9site`, which is what the chart
+ * itself reports. `a` is 0 on everything looked at so far.
+ *
+ * CV2Mix does not use tiers at all. It names by `<song>-<variant>` and its
+ * charts are `<mode><N>p-<name>.ez`, one per entry, the variant (`5o1`, `tm1`,
+ * `7s1`, ...) standing where a tier suffix would be. All 99 resolve that way,
+ * and the tier walk finds none of them - so the two shapes do not overlap and
+ * the second is only tried when the first comes up empty. */
+typedef struct ez2_song_chart {
+    int  tier;                 /* an ez2_tier - 0 NM, 1 HD, 2 SHD, 3 EX */
+    int  level;                /* the table's difficulty, always > 0 here */
+    char path[1024];           /* the resolved .ez */
+} ez2_song_chart;
+
+/* The charts `mode_name` offers for this entry, table order. Returns how many
+ * were written. `players` is the digit in `<mode><N>p-`. */
+int ez2_songdb_charts(const char *root, const ez2_song_entry *e,
+                      const char *mode_name, int players,
+                      ez2_song_chart *out, int max);
+
 /* Resolve an entry to its chart folder under `root` - the select-to-play glue.
  *
  * Three steps, because the shipped tables need all three:

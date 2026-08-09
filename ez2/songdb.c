@@ -223,6 +223,61 @@ int ez2_songdb_song_dir(const char *root, const ez2_song_entry *e,
     return 0;
 }
 
+/* The tier suffixes, in the order the four steps appear. This IS the order
+ * ez2_tier declares them in (mode.h), and the order the filenames use. */
+static const char *const kTierSuffix[EZ2_SONGDB_STEPS] = { "", "-hd", "-shd", "-ex" };
+
+int ez2_songdb_charts(const char *root, const ez2_song_entry *e,
+                      const char *mode_name, int players,
+                      ez2_song_chart *out, int max)
+{
+    char dir[2048], name[512], path[2048];
+    int t, n = 0;
+
+    if (root == 0 || e == 0 || mode_name == 0 || out == 0)
+        return 0;
+    if (!ez2_songdb_song_dir(root, e, dir, sizeof dir))
+        return 0;
+    if (players <= 0)
+        players = 1;
+
+    for (t = 0; t < EZ2_SONGDB_STEPS && n < max; t++) {
+        if (e->steps[t].level <= 0)
+            continue;              /* the mode does not offer this tier */
+
+        snprintf(name, sizeof name, "%s%dp-%s%s.ez",
+                 mode_name, players, e->key, kTierSuffix[t]);
+        if (!ez2_vfs_child(dir, name, path, sizeof path))
+            continue;              /* the table says yes but the disk does not */
+
+        /* A path longer than the slot is dropped rather than truncated - a
+         * truncated path is a file that silently is not the one asked for. */
+        if (strlen(path) >= sizeof out[n].path)
+            continue;
+        out[n].tier  = t;
+        out[n].level = e->steps[t].level;
+        memcpy(out[n].path, path, strlen(path) + 1);
+        n++;
+    }
+
+    /* THE CV2 SHAPE. That table names by `<song>-<variant>` and its charts are
+     * `<mode><N>p-<name>.ez` - one per entry, the variant standing where a
+     * tier suffix would be. Resolving all 99 of them this way is what
+     * establishes the rule; the tier walk above finds none of them, so this
+     * only runs where the first shape came up empty. */
+    if (n == 0 && e->name[0] && max > 0) {
+        snprintf(name, sizeof name, "%s%dp-%s.ez", mode_name, players, e->name);
+        if (ez2_vfs_child(dir, name, path, sizeof path) &&
+            strlen(path) < sizeof out[0].path) {
+            out[0].tier  = 0;
+            out[0].level = e->steps[0].level;
+            memcpy(out[0].path, path, strlen(path) + 1);
+            n = 1;
+        }
+    }
+    return n;
+}
+
 static int ci_equal(const char *a, const char *b)
 {
     for (; *a && *b; a++, b++) {

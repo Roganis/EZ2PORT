@@ -116,7 +116,7 @@ static void test_real(void)
     };
     char path[2048];
     size_t i;
-    int found = 0, total = 0, unresolved = 0;
+    int found = 0, total = 0, unresolved = 0, missing_charts = 0;
 
     if (!exe || !root) {
         printf("skip: EZ2_EXE / EZ2_ROOT unset - the real tables are not checked\n");
@@ -150,6 +150,25 @@ static void test_real(void)
             if (resolved != db.count)
                 unresolved += db.count - resolved;
         }
+        /* THE FOUR STEPS ARE THE FOUR TIERS, and the table is authoritative:
+         * a level > 0 always has a file. Swept over the whole table here. */
+        {
+            int r, offered = 0, resolved = 0;
+            for (r = 0; r < db.count; r++) {
+                ez2_song_chart ch[EZ2_SONGDB_STEPS];
+                int t, k;
+                for (t = 0; t < EZ2_SONGDB_STEPS; t++)
+                    if (db.entries[r].steps[t].level > 0)
+                        offered++;
+                k = ez2_songdb_charts(root, &db.entries[r], modes[i], 1,
+                                      ch, EZ2_SONGDB_STEPS);
+                resolved += k;
+            }
+            printf("      %-12s %4d tiers offered, %4d playable\n",
+                   modes[i], offered, resolved);
+            if (offered != resolved)
+                missing_charts += offered - resolved;
+        }
         ez2_songdb_free(&db);
     }
     check(found > 0, "at least one real song.bin decrypted and parsed");
@@ -157,6 +176,9 @@ static void test_real(void)
     check(unresolved == 0,
           "and EVERY song-table key resolves to its chart folder - the whole "
           "reason path lookup is case-insensitive");
+    check(missing_charts == 0,
+          "EVERY tier the table offers has a chart file behind it - which is "
+          "why song select should walk the TABLE and not the directory");
 }
 
 int main(void)
