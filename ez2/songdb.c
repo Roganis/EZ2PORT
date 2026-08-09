@@ -352,3 +352,26 @@ const ez2_song_entry *ez2_songdb_find(const ez2_songdb *db, const char *key)
             return &db->entries[i];
     return 0;
 }
+
+const char *ez2_songdb_cv2_submode(const char *root, const char *exe_path,
+                                   const char *stem)
+{
+    ez2_songdb db;
+    const char *sub = 0;
+    int i;
+
+    if (root == 0 || exe_path == 0 || stem == 0)
+        return 0;
+    if (ez2_songdb_open_for_mode(root, "CV2Mix", exe_path, &db) != EZ2_SONGDB_OK)
+        return 0;
+
+    /* The CV2 table's `name` field is the chart (`11ambit-5o1`); its `key` is
+     * a number. So this matches on the name, unlike every other mode. */
+    for (i = 0; i < db.count; i++)
+        if (ci_equal(db.entries[i].name, stem)) {
+            sub = ez2_cv2_submode(db.entries[i].kind);
+            break;
+        }
+    ez2_songdb_free(&db);
+    return sub;
+}

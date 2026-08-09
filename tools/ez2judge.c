@@ -172,6 +172,7 @@ int main(int argc, char **argv)
     ez2_score sc;
     ez2_chart_id id;
     ez2_gds gds;
+    const char *gds_mode;
     const char *root_arg = 0, *song_arg = 0, *mode_arg = 0, *tier_arg = 0;
     int gds_ok = 0, list_songs = 0, save = 0, list_courses = 0;
     const char *course_arg = 0;
@@ -405,7 +406,16 @@ int main(int argc, char **argv)
                 root = derived;
             }
         }
-        if (root && ez2_gds_load_for_mode(root, id.mode_name, &gds) == EZ2_GDS_OK)
+        /* A CV2 CHART'S LAYOUT IS NOT CV2MIX'S - there is no such descriptor.
+         * The song table's `kind` byte names one of ten sub-modes
+         * (ez2/mode.h), and that is where the lanes come from. */
+        gds_mode = id.mode_name;
+        if (id.mode == EZ2_MODE_CV2 && root && exe) {
+            const char *sub = ez2_songdb_cv2_submode(root, exe, id.song);
+            if (sub)
+                gds_mode = sub;
+        }
+        if (root && ez2_gds_load_for_mode(root, gds_mode, &gds) == EZ2_GDS_OK)
             lane_count = ez2_gds_lanes(&gds, 0, lanes, EZ2_MAX_LANES);
         if (lane_count > 0)
             gds_ok = 1;

@@ -833,6 +833,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     ez2_ezi index;
     ez2_chart_id id;
     ez2_gds gds;
+    const char *gds_mode;
     int gds_ok = 0;
     ez2_score sc;
     int lanes[EZ2_MAX_LANES], lane_count = 0, lane_down[EZ2_MAX_LANES];
@@ -867,7 +868,16 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
      * which lane (docs/gds-slots.md). ez2_mode_lanes has the right SET but
      * sorts it ascending, which puts the scratch mid-row. Falling back keeps
      * a rootless run playable. */
-    if (root && ez2_gds_load_for_mode(root, id.mode_name, &gds) == EZ2_GDS_OK)
+    /* A CV2 CHART'S LAYOUT IS NOT CV2MIX'S - there is no such descriptor. The
+     * song table's `kind` byte names one of ten sub-modes (ez2/mode.h), and
+     * that is where the lanes come from. */
+    gds_mode = id.mode_name;
+    if (id.mode == EZ2_MODE_CV2 && root && exe) {
+        const char *sub = ez2_songdb_cv2_submode(root, exe, id.song);
+        if (sub)
+            gds_mode = sub;
+    }
+    if (root && ez2_gds_load_for_mode(root, gds_mode, &gds) == EZ2_GDS_OK)
         lane_count = ez2_gds_lanes(&gds, 0, lanes, EZ2_MAX_LANES);
     if (lane_count > 0)
         gds_ok = 1;

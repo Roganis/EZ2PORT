@@ -156,8 +156,27 @@ static void test_names(void)
     check(strcmp(ez2_track_role_name(10), "1P scratch") == 0, "role names");
 }
 
+/* CV2MIX IS A CONTAINER OF TEN MODES, and a song's `kind` byte says which -
+ * not the variant tag in its name. The tags correlate but do not decide: `5o`
+ * and `5s` charts both occur with kind 7, so a mapping built from names gets
+ * those wrong. */
+static void test_cv2_submodes(void)
+{
+    check(ez2_cv2_submode(0) && strcmp(ez2_cv2_submode(0), "5KeyMix") == 0,
+          "kind 0 is 5KeyMix - the table at 0x48f520 in its own order");
+    check(ez2_cv2_submode(5) && strcmp(ez2_cv2_submode(5), "AndromedaMix") == 0,
+          "kind 5 is AndromedaMix");
+    check(ez2_cv2_submode(7) && strcmp(ez2_cv2_submode(7), "StreetMix1st") == 0,
+          "and kind 7 is StreetMix1st - the one that carries BOTH a 5o and a "
+          "5s tag, which is what rules the tag out as the discriminator");
+    check(ez2_cv2_submode(-1) == 0 && ez2_cv2_submode(EZ2_CV2_SUBMODES) == 0,
+          "an out-of-range kind names nothing rather than reading past the "
+          "table");
+}
+
 int main(void)
 {
+    test_cv2_submodes();
     test_filename_parse();
     test_track_roles();
     test_lane_sets();

@@ -92,6 +92,20 @@ ez2_mode    ez2_mode_from_name(const char *name);
  * and each is used somewhere the others are not. The directory is resolved by
  * ez2_gds_load_for_mode retrying the canonical name; this covers the files. */
 const char *ez2_mode_file_name(ez2_mode m);
+
+/* CV2MIX IS NOT A MODE, IT IS A CONTAINER OF TEN, and a CV2 song says which
+ * one it plays in through its song-table `kind` byte - not through the variant
+ * tag in its name. The byte indexes a ten-entry table at 0x48f520, which
+ * @0x424372 reads as `submode[g_1b2ebc8 << 5]` after the selection at
+ * @0x439444 lifts it out of the chosen song's record (+0x264).
+ *
+ * The tags correlate but do NOT decide: `5o` and `5s` charts both occur with
+ * kind 7 (StreetMix1st), so a mapping built from the names gets those wrong.
+ *
+ * Returns null outside 0..9. The name is the one `ez2_gds_load_for_mode` wants
+ * - it finds these under `system/CV2Mix/`. */
+const char *ez2_cv2_submode(int kind);
+#define EZ2_CV2_SUBMODES 10
 const char *ez2_tier_name(ez2_tier t);
 
 /* ---- the fixed 64-track layout ------------------------------------------ */

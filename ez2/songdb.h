@@ -143,6 +143,16 @@ int ez2_songdb_charts(const char *root, const ez2_song_entry *e,
 int ez2_songdb_open_for_mode(const char *root, const char *mode_name,
                              const char *exe_path, ez2_songdb *out);
 
+/* The CV2 sub-mode a chart plays in, as a name ez2_gds_load_for_mode accepts,
+ * or null. CV2Mix is a container of ten modes and a song's `kind` byte says
+ * which - see ez2_cv2_submode in mode.h for the evidence. `stem` is the chart
+ * name as it appears in the table (`11ambit-5o1`); this looks it up.
+ *
+ * Opening the table costs a decrypt, so a caller playing many charts should
+ * hold an ez2_songdb and read `kind` itself. This is for the one-shot case. */
+const char *ez2_songdb_cv2_submode(const char *root, const char *exe_path,
+                                   const char *stem);
+
 /* "nm", "hd", "shd", "ex" and back. -1 if the name is none of them. */
 const char *ez2_songdb_tier_name(int tier);
 int         ez2_songdb_tier_from_name(const char *s);

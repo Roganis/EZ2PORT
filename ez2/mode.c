@@ -57,6 +57,29 @@ const char *ez2_mode_file_name(ez2_mode m)
     return (m == EZ2_MODE_CATCH) ? "catch" : ez2_mode_name(m);
 }
 
+/* The table at 0x48f520, in its own order - the `kind` byte indexes it
+ * directly. Index 6 (the two-player 7-street layout) and 9 have no songs in
+ * the shipped table; they are listed because the byte could name them. */
+static const char *const kCv2Sub[EZ2_CV2_SUBMODES] = {
+    "5KeyMix",       /* 0 */
+    "StreetMix",     /* 1 */
+    "7StreetMix",    /* 2 */
+    "ClubMix",       /* 3 */
+    "SpaceMix",      /* 4 */
+    "AndromedaMix",  /* 5 */
+    "7StreetMix2p",  /* 6 - @0x42439b special-cases this one */
+    "StreetMix1st",  /* 7 */
+    "Ez2catch",      /* 8 */
+    "ScratchMix"     /* 9 */
+};
+
+const char *ez2_cv2_submode(int kind)
+{
+    if (kind < 0 || kind >= EZ2_CV2_SUBMODES)
+        return 0;
+    return kCv2Sub[kind];
+}
+
 const char *ez2_tier_name(ez2_tier t)
 {
     switch (t) {
