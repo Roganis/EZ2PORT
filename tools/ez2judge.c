@@ -24,6 +24,7 @@
 #include "../ez2/gds.h"
 #include "../ez2/keytable.h"
 #include "../ez2/mode.h"
+#include "../ez2/ranking.h"
 #include "../ez2/score.h"
 #include "../ez2/songdb.h"
 #include "../ez2/vfs.h"
@@ -171,7 +172,8 @@ int main(int argc, char **argv)
     ez2_chart_id id;
     ez2_gds gds;
     const char *root_arg = 0, *song_arg = 0, *mode_arg = 0, *tier_arg = 0;
-    int gds_ok = 0, list_songs = 0;
+    int gds_ok = 0, list_songs = 0, save = 0;
+    const char *player = "EZ2AC_FN";
     char picked[1024];
     int lanes[EZ2_MAX_LANES], lane_count = 0;
     long total_notes = 0, holds = 0, hold_ticks = 0, backing = 0;
@@ -188,6 +190,8 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc)   rng_state = (unsigned)atoi(argv[++i]);
         else if (strcmp(argv[i], "--ini") == 0 && i + 1 < argc)    ini_path_arg = argv[++i];
         else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)   root_arg = argv[++i];
+        else if (strcmp(argv[i], "--save") == 0)                   save = 1;
+        else if (strcmp(argv[i], "--name") == 0 && i + 1 < argc) { player = argv[++i]; save = 1; }
         else if (!chart_path) chart_path = argv[i];
     }
     if (!exe || (!chart_path && !song_arg && !list_songs)) {
@@ -429,6 +433,25 @@ int main(int argc, char **argv)
     printf("  rank    %s   (hit-percentage ladder: %d)\n",
            ez2_rank_name(ez2_score_rank(ez2_score_rate(&sc, total_notes))),
            ez2_score_rank_hits(&sc, total_notes));
+
+    /* RESULT -> SAVE, headless. Same call ez2play makes; see ez2/ranking.h. */
+    if (save && root_arg && id.mode != EZ2_MODE_UNKNOWN && id.song[0]) {
+        ez2_ranking table;
+        int place = ez2_ranking_submit(root_arg, ez2_mode_name(id.mode),
+                                       id.song, (int)id.tier, player,
+                                       (int)sc.score, &table);
+        int k;
+
+        printf("  ---\n");
+        printf("  place   %s\n", place < 0 ? "outside the top five"
+                                           : "written to the chart's table");
+        for (k = 0; k < EZ2_RANK_SLOTS; k++)
+            printf("   %d %-8s %8d%s\n", k + 1, table.slots[k].name,
+                   table.slots[k].score, k == place ? "  <-" : "");
+    } else if (save) {
+        fprintf(stderr, "ez2judge: --save needs --root and a chart whose name "
+                        "gives a mode and a song\n");
+    }
 
     rc = 0;
     ez2_chart_free(&chart);

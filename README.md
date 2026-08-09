@@ -99,6 +99,7 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     ez2/chart.[ch]        .ez EZFF charts - notes, holds, BPM changes
     ez2/ssf.[ch]          .ssf keysound samples, and WAV output
     ez2/ezi.[ch]          .ezi keysound index (note -> sample)
+    ez2/ranking.[ch]      rank_<mode>_<chart>.bin - a chart's local top five
     ez2/songini.[ch]      per-chart .ini: judgement windows and gauge rates
     ez2/score.[ch]        judgement, combo, score, gauge, the grade ladders
     ez2/mode.[ch]         modes, the 64-track layout, per-mode lane sets
@@ -169,6 +170,12 @@ against your current directory, not the chart's:
 Keys: `S D F J K` are the five keys, `A`/`Q` the scratch, `Space` the pedal,
 `Esc` quits. `--auto` plays it perfectly, `--fast` runs a whole chart in a
 second for testing.
+
+`--name ROGANIS` (or bare `--save`) writes the result into that chart's own top
+five — `sound/rank_<mode>_<song>.bin`, the same sixty-byte file the game reads.
+**It writes into the data tree you point `--root` at**, so point it at a copy if
+you would rather not touch your game. `ez2judge` takes the same two options and
+needs no window or audio device.
 
 Expect a **3-second lead-in**, and note that a chart's first note can be much
 later still - this one starts at 12.6 s. Both are printed at startup, along

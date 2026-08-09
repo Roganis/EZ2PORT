@@ -12,6 +12,36 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <direct.h>
+#else
+#include <sys/stat.h>
+#include <sys/types.h>
+#endif
+
+/* 0 if the directory exists afterwards, whoever made it. */
+static int ez2_test_mkdir(const char *path)
+{
+#ifdef _WIN32
+    if (_mkdir(path) == 0)
+        return 0;
+#else
+    if (mkdir(path, 0777) == 0)
+        return 0;
+#endif
+    {   /* Already there is success; anything else is not. */
+        FILE *probe;
+        char f[1024];
+        snprintf(f, sizeof f, "%s/.probe", path);
+        probe = fopen(f, "wb");
+        if (probe == 0)
+            return -1;
+        fclose(probe);
+        remove(f);
+        return 0;
+    }
+}
+
 static int failures;
 
 static void check(int cond, const char *what)
@@ -86,6 +116,97 @@ static void test_placing(void)
           "and the name is cut to eight, which is all the field holds");
 }
 
+static void test_sort(void)
+{
+    ez2_ranking r;
+    int i;
+
+    ez2_ranking_defaults(&r);
+    for (i = 0; i < EZ2_RANK_SLOTS; i++) {
+        r.slots[i].score = 100 + i * 100;          /* 100 200 300 400 500 */
+        r.slots[i].name[0] = (char)('A' + i);
+    }
+    ez2_ranking_sort(&r);
+    check(r.slots[0].score == 500 && r.slots[4].score == 100,
+          "sorting a table puts the biggest score first");
+    check(r.slots[0].name[0] == 'E' && r.slots[4].name[0] == 'A',
+          "and the names travel with their scores");
+
+    /* Stability is not a preference here - the original's swap is guarded by
+     * a strict `<` (@0x4507a8), so equal scores never trade places. */
+    ez2_ranking_defaults(&r);
+    for (i = 0; i < EZ2_RANK_SLOTS; i++) {
+        r.slots[i].score = 300;
+        r.slots[i].name[0] = (char)('A' + i);
+    }
+    ez2_ranking_sort(&r);
+    check(r.slots[0].name[0] == 'A' && r.slots[4].name[0] == 'E',
+          "an all-tie table comes back untouched: the sort is stable");
+}
+
+/* A throwaway `<dir>/sound/` so save and submit can be exercised with no game
+ * data. Returns the root, or 0 if the directories could not be made. */
+static const char *scratch_root(void)
+{
+    static char root[512];
+
+    snprintf(root, sizeof root, "test_ranking_tmp");
+    if (ez2_test_mkdir(root) != 0)
+        return 0;
+    {
+        char sound[600];
+        snprintf(sound, sizeof sound, "%s/sound", root);
+        if (ez2_test_mkdir(sound) != 0)
+            return 0;
+    }
+    return root;
+}
+
+static void test_roundtrip(void)
+{
+    const char *root = scratch_root();
+    ez2_ranking r;
+    char path[1024];
+    int place;
+
+    if (root == 0) {
+        check(0, "a scratch directory could be created");
+        return;
+    }
+
+    check(ez2_ranking_path(root, "5keyMix", "portsong", 2, path, sizeof path) &&
+          strstr(path, "rank_5keyMix_portsong-shd.bin") != 0,
+          "the path of a file that does not exist yet is still buildable");
+    remove(path);
+
+    check(ez2_ranking_load(root, "5keyMix", "portsong", 2, &r) ==
+          EZ2_RANKING_ABSENT,
+          "an unplayed chart reads as absent, with the defaults filled in");
+
+    place = ez2_ranking_submit(root, "5keyMix", "portsong", 2, "PORTER", 12345,
+                               &r);
+    check(place == 0, "the first score on a chart takes the top slot");
+    check(r.slots[0].score == 12345 && strncmp(r.slots[0].name, "PORTER", 6) == 0,
+          "and the table it returns already has it in");
+
+    check(ez2_ranking_load(root, "5keyMix", "portsong", 2, &r) == EZ2_RANKING_OK &&
+          r.slots[0].score == 12345 && r.slots[1].score == 0 &&
+          strcmp(r.slots[1].name, "EZ2AC_FN") == 0,
+          "it reached the disk, and the four defaults below it survived");
+
+    place = ez2_ranking_submit(root, "5keyMix", "portsong", 2, "SECOND", 12345,
+                               &r);
+    check(place == 1, "matching the top score places second, never first");
+
+    place = ez2_ranking_submit(root, "5keyMix", "portsong", 2, "NOBODY", 0, &r);
+    check(place == -1,
+          "a zero score cannot beat the zeroed defaults, so nothing is written");
+    check(r.slots[2].score == 0 && strcmp(r.slots[2].name, "EZ2AC_FN") == 0,
+          "and the table is unchanged");
+
+    remove(path);
+}
+
 static void test_real(void)
 {
     const char *root = getenv("EZ2_ROOT");
@@ -123,6 +244,8 @@ int main(void)
 {
     test_shape();
     test_placing();
+    test_sort();
+    test_roundtrip();
     test_real();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");

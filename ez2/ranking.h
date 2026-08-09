@@ -29,6 +29,58 @@
  * The other two default names in the binary - `AAAAAAAA` @0x491954 and eight
  * spaces @0x49196c - suggest the entry name is a fixed eight-character field
  * that is padded rather than terminated. Every file confirms it.
+ *
+ * ## The writer side, read 2026-08-09
+ *
+ * Four functions touch these files, and between them they settle everything
+ * this header used to guess at:
+ *
+ *   @0x430cf0  READ, tiered.  `(song, char names[5][8], int scores[5], tier)`,
+ *              `__stdcall`, `ret 0x10`. Builds the path with the tier suffix,
+ *              `_access(path, 0)`, and on ENOENT fills the defaults in place
+ *              and returns 0 WITHOUT creating a file; otherwise fopen "rb",
+ *              five `fread(name, 8, 1)`, five `fread(score, 4, 1)`, returns 1.
+ *              Its one caller is @0x4361fe.
+ *   @0x434b80  READ-OR-CREATE, untiered. Same shape, but on ENOENT it fopen
+ *              "wb" and writes the default table out before reading it back.
+ *   @0x450690  the result screen's placement pass (untiered).
+ *   @0x466ee0  the same pass in a second screen class.
+ *
+ * The two placement passes are what a port's "save" has to agree with, and
+ * they run in this order:
+ *
+ *   1. build `sound\rank_<mode>_<song>.bin` - **no separate tier suffix**,
+ *      because the song string these use (`0x1b2ec18 + index*0x80`) already
+ *      carries it. `rank_5keyMix_15finite-ex.bin` is a shipped file and the
+ *      two spellings agree.
+ *   2. absent -> create it with the default table. The default NAME is not
+ *      constant across the four: `EZ2AC_FN` @0x430cf0/@0x434b80, `EZ2AC_TT`
+ *      @0x495c44 in @0x450690, and a 5-char `EZ2AC` @0x48cf48 fwritten as 8
+ *      bytes in @0x466ee0. Every shipped file holds `EZ2AC_FN`, so that is
+ *      the one to write.
+ *   3. read the table back, **sort it descending**, and write it back out -
+ *      before the player's score is looked at at all. The sort is a selection
+ *      sort whose swap is guarded `jge` (@0x4507a8, @0x466fe8), so it does
+ *      NOT swap on equal scores: it is stable, and an existing entry keeps
+ *      its place against a tie.
+ *   4. the placement is the first slot the new score STRICTLY beats -
+ *      `cmp %eax,scores[i]; jl` @0x450980. So `ez2_ranking_place`'s
+ *      tie-breaking was right, and it is no longer a choice: it is read.
+ *
+ * The insert itself (@0x4508cb) shifts the local array down from slot 4 and
+ * stores the score at the placement, but that array is never written back -
+ * these functions only decide WHERE the player landed, so the screen can show
+ * it. Committing the name happens after name entry, which is not read yet.
+ * `ez2_ranking_submit` below does load-place-insert-save in one step, which is
+ * the behaviour a port wants and is not claimed to be the original's shape.
+ *
+ * One oddity, recorded and deliberately not reproduced: the name half of both
+ * sort swaps walks its records with a stride of **0x20**, not 8, while the
+ * file only ever holds 40 bytes of names. It also reads one side as a signed
+ * char and writes the other as a dword. Sorting a table with distinct scores
+ * would therefore scramble stack outside the names array. Nothing can be
+ * checked against it - every shipped file is pristine, so no name has ever
+ * been sorted - and a port has no reason to copy a bug into a file format.
  */
 #ifndef EZ2_RANKING_H
 #define EZ2_RANKING_H
@@ -70,6 +122,33 @@ void ez2_ranking_write(const ez2_ranking *r, unsigned char *buf);
  * call returns EZ2_RANKING_ABSENT, which is what the game does. */
 int  ez2_ranking_load(const char *root, const char *mode_name,
                       const char *song, int tier, ez2_ranking *out);
+
+/* Where that file lives, whether or not it exists yet - which is what tells
+ * `load` and `save` apart, since ez2_vfs_child cannot resolve a name with no
+ * file behind it. `sound/` still resolves case-insensitively; the leaf falls
+ * back to its literal spelling. Returns 1 on success. */
+int  ez2_ranking_path(const char *root, const char *mode_name,
+                      const char *song, int tier, char *out, size_t n);
+
+/* Sort descending, stably - the normalising pass @0x450690 runs on every
+ * table it opens, before anyone's score is compared against it. Equal scores
+ * keep their order, so the entry already in the table stays ahead. */
+void ez2_ranking_sort(ez2_ranking *r);
+
+/* Write the 60 bytes back. Returns 0, or a negative ez2_ranking_err. */
+int  ez2_ranking_save(const char *root, const char *mode_name,
+                      const char *song, int tier, const ez2_ranking *r);
+
+/* load -> sort -> place -> insert -> save, in one call. Returns the place
+ * 0..4, or -1 if the score did not make the table (in which case nothing is
+ * written). `out`, if given, receives the table as it now stands on disk -
+ * or as it stands unchanged when the score missed.
+ *
+ * This is the port's convenience, not a function the original has: the game
+ * splits the placement (@0x450690) from the commit that follows name entry. */
+int  ez2_ranking_submit(const char *root, const char *mode_name,
+                        const char *song, int tier,
+                        const char *name, int score, ez2_ranking *out);
 
 /* Where a score would place, 0..4, or -1 if it does not make the table.
  *

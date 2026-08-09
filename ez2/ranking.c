@@ -73,13 +73,35 @@ void ez2_ranking_write(const ez2_ranking *r, unsigned char *buf)
     }
 }
 
-int ez2_ranking_load(const char *root, const char *mode_name,
-                     const char *song, int tier, ez2_ranking *out)
+int ez2_ranking_path(const char *root, const char *mode_name,
+                     const char *song, int tier, char *out, size_t n)
 {
     static const char *const suffix[4] = { ".bin", "-hd.bin", "-shd.bin",
                                            "-ex.bin" };
+    char sound[2048], name[512];
+
+    if (root == 0 || mode_name == 0 || song == 0 || out == 0)
+        return 0;
+    if (tier < 0 || tier > 3)
+        tier = 0;
+
+    if (!ez2_vfs_child(root, "sound", sound, sizeof sound))
+        return 0;
+
+    snprintf(name, sizeof name, "rank_%s_%s%s", mode_name, song, suffix[tier]);
+    if (ez2_vfs_child(sound, name, out, n))
+        return 1;
+
+    /* No such file yet - which is the normal case for a chart nobody has
+     * finished. The literal spelling is what the game would create. */
+    return (size_t)snprintf(out, n, "%s/%s", sound, name) < n;
+}
+
+int ez2_ranking_load(const char *root, const char *mode_name,
+                     const char *song, int tier, ez2_ranking *out)
+{
     unsigned char raw[EZ2_RANK_BYTES];
-    char sound[2048], name[512], path[2048];
+    char path[2048];
     FILE *f;
     size_t got;
 
@@ -88,14 +110,8 @@ int ez2_ranking_load(const char *root, const char *mode_name,
     ez2_ranking_defaults(out);
     if (root == 0 || mode_name == 0 || song == 0)
         return EZ2_RANKING_ERR_ARG;
-    if (tier < 0 || tier > 3)
-        tier = 0;
 
-    if (!ez2_vfs_child(root, "sound", sound, sizeof sound))
-        return EZ2_RANKING_ABSENT;
-
-    snprintf(name, sizeof name, "rank_%s_%s%s", mode_name, song, suffix[tier]);
-    if (!ez2_vfs_child(sound, name, path, sizeof path))
+    if (!ez2_ranking_path(root, mode_name, song, tier, path, sizeof path))
         return EZ2_RANKING_ABSENT;
 
     f = fopen(path, "rb");
@@ -134,4 +150,75 @@ void ez2_ranking_insert(ez2_ranking *r, int place, const char *name, int score)
     strncpy(r->slots[place].name, name, EZ2_RANK_NAME);
     r->slots[place].name[EZ2_RANK_NAME] = 0;
     r->slots[place].score = score;
+}
+
+void ez2_ranking_sort(ez2_ranking *r)
+{
+    int i, j;
+
+    if (r == 0)
+        return;
+    /* The original's own shape: a selection sort that swaps only on a strict
+     * `<`, so equal scores never trade places. @0x4507a8 / @0x466fe8. */
+    for (i = 0; i < EZ2_RANK_SLOTS - 1; i++)
+        for (j = i + 1; j < EZ2_RANK_SLOTS; j++)
+            if (r->slots[i].score < r->slots[j].score) {
+                ez2_rank_entry t = r->slots[i];
+                r->slots[i] = r->slots[j];
+                r->slots[j] = t;
+            }
+}
+
+int ez2_ranking_save(const char *root, const char *mode_name,
+                     const char *song, int tier, const ez2_ranking *r)
+{
+    unsigned char raw[EZ2_RANK_BYTES];
+    char path[2048];
+    FILE *f;
+    size_t put;
+
+    if (r == 0 || root == 0 || mode_name == 0 || song == 0)
+        return EZ2_RANKING_ERR_ARG;
+    if (!ez2_ranking_path(root, mode_name, song, tier, path, sizeof path))
+        return EZ2_RANKING_ERR_ARG;
+
+    ez2_ranking_write(r, raw);
+    f = fopen(path, "wb");
+    if (f == 0)
+        return EZ2_RANKING_ERR_ARG;
+    put = fwrite(raw, 1, sizeof raw, f);
+    if (fclose(f) != 0 || put != sizeof raw)
+        return EZ2_RANKING_ERR_SIZE;
+    return EZ2_RANKING_OK;
+}
+
+int ez2_ranking_submit(const char *root, const char *mode_name,
+                       const char *song, int tier,
+                       const char *name, int score, ez2_ranking *out)
+{
+    ez2_ranking r;
+    int place;
+
+    if (name == 0)
+        name = EZ2_RANK_DEFAULT_NAME;
+    if (ez2_ranking_load(root, mode_name, song, tier, &r) < 0)
+        return -1;
+
+    /* Sort BEFORE placing, as @0x450690 does - a table that reached the disk
+     * out of order would otherwise decide the placement. */
+    ez2_ranking_sort(&r);
+
+    place = ez2_ranking_place(&r, score);
+    if (place >= 0) {
+        ez2_ranking merged = r;
+
+        ez2_ranking_insert(&merged, place, name, score);
+        if (ez2_ranking_save(root, mode_name, song, tier, &merged) < 0)
+            place = -1;         /* nothing reached the disk; `out` stays read */
+        else
+            r = merged;
+    }
+    if (out != 0)
+        *out = r;
+    return place;
 }

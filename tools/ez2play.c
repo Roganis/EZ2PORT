@@ -32,6 +32,7 @@
 #include "../ez2/keytable.h"
 #include "../ez2/mixparam.h"
 #include "../ez2/mode.h"
+#include "../ez2/ranking.h"
 #include "../ez2/score.h"
 #include "../ez2/songdb.h"
 #include "../ez2/songini.h"
@@ -367,7 +368,8 @@ static void draw_playfield(int lane_count, double now_ms, double speed,
 int main(int argc, char **argv)
 {
     const char *exe = 0, *chart_path = 0, *root = 0, *shot = 0;
-    int auto_play = 0, frame_limit = -1, fast = 0;
+    int auto_play = 0, frame_limit = -1, fast = 0, save = 0;
+    const char *player = "EZ2AC_FN";
     double vclock = 0.0;
     double speed = 0.5;                        /* pixels per millisecond */
     double miss_window_ms = 0.0;               /* the widest MISS window on the chart */
@@ -403,6 +405,8 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc)  shot = argv[++i];
         else if (strcmp(argv[i], "--auto") == 0)                  auto_play = 1;
         else if (strcmp(argv[i], "--fast") == 0)                  fast = 1;
+        else if (strcmp(argv[i], "--save") == 0)                  save = 1;
+        else if (strcmp(argv[i], "--name") == 0 && i + 1 < argc) { player = argv[++i]; save = 1; }
         else if (!chart_path)                                     chart_path = argv[i];
     }
     if (!exe)        exe        = getenv("EZ2_EXE");
@@ -451,6 +455,8 @@ int main(int argc, char **argv)
               "[--auto] [--fast] [--speed N] [--frames N] [--shot PATH]\n"
               "       ez2play --exe UNPACKED.exe --root ASSETS --mode MODE "
               "--song KEY [--tier nm|hd|shd|ex]\n"
+              "  --save / --name NNNNNNNN writes the result into the chart's "
+              "top five\n"
               "  (ez2judge --list prints a mode's songs)\n",
               stderr);
         return 2;
@@ -796,6 +802,37 @@ int main(int argc, char **argv)
     if (auto_play && sc.counts[EZ2_J_KOOL] == total_notes && total_notes > 0 &&
         sc.score == ez2_score_max(total_notes))
         printf("AUTOPLAY PERFECT\n");
+
+    /* RESULT -> SAVE. The last step of a session, and the first one the port
+     * can take without a result screen: the chart's own top five is a
+     * sixty-byte file beside the sounds, and finishing a chart is what writes
+     * it. See ez2/ranking.h for the four functions that read the writer's
+     * rules off the original.
+     *
+     * The mode name goes in as ez2_mode_name spells it (`5KeyMix`), which is
+     * how BOTH of the binary's own tables spell it - the shipped files say
+     * `5keyMix`, so some earlier build did not. Only a chart that has never
+     * been finished can notice: ez2_ranking_path resolves an existing file
+     * case-insensitively and writes back to whatever spelling it found. */
+    if (save && root && id.mode != EZ2_MODE_UNKNOWN && id.song[0]) {
+        ez2_ranking table;
+        int place = ez2_ranking_submit(root, ez2_mode_name(id.mode), id.song,
+                                       (int)id.tier, player, (int)sc.score,
+                                       &table);
+        int k;
+
+        printf("  ---\n");
+        if (place < 0)
+            printf("  %ld does not make this chart's top five\n", sc.score);
+        else
+            printf("  placed %d of 5 as %s\n", place + 1, player);
+        for (k = 0; k < EZ2_RANK_SLOTS; k++)
+            printf("   %d %-8s %8d%s\n", k + 1, table.slots[k].name,
+                   table.slots[k].score, k == place ? "  <-" : "");
+    } else if (save) {
+        fprintf(stderr, "ez2play: --save needs --root and a chart whose name "
+                        "gives a mode and a song\n");
+    }
 
     for (i = 0; i < EZ2_EZI_SLOTS; i++)
         if (g_samples[i])
