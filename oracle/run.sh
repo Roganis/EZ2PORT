@@ -46,7 +46,7 @@ COUNTS="1 2 3 4 7 10 33 100 137 343 500 999 1364 2000"
 # ---- 2. build the port side and ask it for its maxima ---------------------
 cc -O2 -o "$OUT/oracle_port" \
    "$ROOT/port/oracle/oracle_port.c" "$ROOT/port/ez2/score.c" \
-   "$ROOT/port/ez2/songini.c" "$ROOT/port/ez2/rng.c" -I"$ROOT/port" -lm || exit 1
+   "$ROOT/port/ez2/songini.c" "$ROOT/port/ez2/rng.c" "$ROOT/port/ez2/mixparam.c" -I"$ROOT/port" -lm || exit 1
 
 # "count max" pairs - the score grid the oracle side generates its cases from.
 PAIRS=$("$OUT/oracle_port" --maxes $COUNTS | tr '\n' ' ')
@@ -59,14 +59,18 @@ wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
 wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
      /Foscorerank.obj "$(towin "$ROOT/src/scorerank.cpp")" \
      >> cl.log 2>&1 || { echo "FAIL: could not compile src/scorerank.cpp"; cat cl.log; exit 1; }
+wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
+     /Fosound.obj "$(towin "$ROOT/src/sound.cpp")" \
+     >> cl.log 2>&1 || { echo "FAIL: could not compile src/sound.cpp"; cat cl.log; exit 1; }
 wine "$LINK" /nologo /out:oracle_vc.exe /incremental:no \
-     oracle_vc.obj scorerank.obj libcmt.lib \
+     oracle_vc.obj scorerank.obj sound.obj libcmt.lib \
      >> cl.log 2>&1 || { echo "FAIL: could not link the oracle"; cat cl.log; exit 1; }
 
 # ---- 4. run both and diff -------------------------------------------------
-{ wine ./oracle_vc.exe --rng; wine ./oracle_vc.exe $PAIRS; } 2>/dev/null \
-    | tr -d '\r' > oracle.txt
-{ "$OUT/oracle_port" --rng; "$OUT/oracle_port" $PAIRS; } > port.txt
+{ wine ./oracle_vc.exe --rng; wine ./oracle_vc.exe --mix
+  wine ./oracle_vc.exe $PAIRS; } 2>/dev/null | tr -d '\r' > oracle.txt
+{ "$OUT/oracle_port" --rng; "$OUT/oracle_port" --mix
+  "$OUT/oracle_port" $PAIRS; } > port.txt
 
 n=$(wc -l < oracle.txt)
 if [ "$n" -eq 0 ]; then
@@ -80,6 +84,8 @@ if diff -q oracle.txt port.txt > /dev/null; then
     echo "                         score maximum, on every ladder step"
     echo "      rand @0x47928f   - the CRT's own generator, 8 seeds x 64 draws"
     echo "                         plus the implicit seed-1 start"
+    echo "      setVolume/setPan - @0x40f4a0 / @0x40f550, every note volume"
+    echo "                         0..127 across 5 mixes and 5 pan positions"
     exit 0
 fi
 

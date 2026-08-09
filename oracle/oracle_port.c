@@ -7,6 +7,7 @@
  * With `--maxes N...` it instead prints the port's idea of ez2_score_max for
  * each count, which run.sh feeds to the oracle side as its score grid.
  */
+#include "../ez2/mixparam.h"
 #include "../ez2/rng.h"
 #include "../ez2/score.h"
 
@@ -35,6 +36,22 @@ static void emit(int flag, int count, int score, int kool, int cool)
 int main(int argc, char **argv)
 {
     int i;
+
+    if (argc > 1 && strcmp(argv[1], "--mix") == 0) {
+        static const int mixes[] = { 127, 96, 64, 1, 0 };
+        static const int poss[]  = { 64, 0, 32, 96, 127 };
+        int v;
+        size_t a, p;
+
+        for (a = 0; a < sizeof mixes / sizeof mixes[0]; a++)
+            for (p = 0; p < sizeof poss / sizeof poss[0]; p++)
+                for (v = 0; v <= 127; v++)
+                    printf("mix %d %d %d %d %d -> %d %d\n",
+                           127, mixes[a], mixes[a], poss[p], v,
+                           ez2_ds_level(127, mixes[a], mixes[a], v),
+                           ez2_ds_pan(poss[p], v));
+        return 0;
+    }
 
     if (argc > 1 && strcmp(argv[1], "--rng") == 0) {
         static const unsigned seeds[] = { 0, 1, 2, 12345, 0x7fffffff,

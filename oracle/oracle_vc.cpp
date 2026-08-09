@@ -26,6 +26,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "scorekeeper.h"
+#include "ksongplayer.h"
+#include "sound.h"
 
 /* The globals scorerank.cpp declares extern. In the real binary these live in
  * other TUs; here they are the knobs the sweep turns. */
@@ -84,9 +86,70 @@ static void emit_rng(unsigned seed, int n)
         printf("rng %u %d %d\n", seed, i, rand());
 }
 
+/* THE PER-NOTE MIX, out of the matched setters themselves.
+ *
+ * KEZPlayer::setVolume @0x40f4a0 and ::setPan @0x40f550 hand their results to
+ * a virtual on the SoundParam's target, so the oracle supplies a target that
+ * simply records what it was given. Everything above that - the two integer
+ * divisions, the pan weighting - is the original's own arithmetic running. */
+/* include/sound.h DECLARES IVolTarget's virtuals without defining them - it
+ * exists to fix a vtable layout, and the real binary never instantiates it.
+ * Deriving from it here therefore needs the base's slots to exist, so this TU
+ * supplies them. It is not part of the reccmp build and cannot affect it. */
+void IVolTarget::vf00() {}
+void IVolTarget::vf01() {}
+void IVolTarget::vf02() {}
+void IVolTarget::vf03() {}
+void IVolTarget::vf04() {}
+void IVolTarget::vf05() {}
+void IVolTarget::vf07() {}
+void IVolTarget::setPan(int)   {}
+void IVolTarget::setLevel(int) {}
+
+struct CaptureTarget : IVolTarget
+{
+    int level, pan;
+    CaptureTarget() : level(0), pan(0) {}
+    void setPan(int v)   { pan = v; }
+    void setLevel(int v) { level = v; }
+};
+
+static void emit_mix(int master, int mixa, int mixb, int panpos, int v)
+{
+    CaptureTarget t;
+    SoundParam sp;
+    KEZPlayer *pl = (KEZPlayer *)calloc(1, sizeof(KEZPlayer));
+
+    memset(&sp, 0, sizeof sp);
+    sp.field_0x18 = mixb;
+    sp.field_0x1c = mixa;
+    sp.field_0x20 = panpos;
+    sp.field_0x24 = &t;
+    pl->f726c = master;
+
+    pl->setVolume(&sp, v);
+    pl->setPan(&sp, v);
+    printf("mix %d %d %d %d %d -> %d %d\n",
+           master, mixa, mixb, panpos, v, t.level, t.pan);
+    free(pl);
+}
+
 int main(int argc, char **argv)
 {
     int i;
+
+    if (argc > 1 && strcmp(argv[1], "--mix") == 0) {
+        static const int mixes[] = { 127, 96, 64, 1, 0 };
+        static const int poss[]  = { 64, 0, 32, 96, 127 };
+        int v;
+        size_t a, p;
+
+        for (a = 0; a < sizeof mixes / sizeof mixes[0]; a++)
+            for (p = 0; p < sizeof poss / sizeof poss[0]; p++)
+                for (v = 0; v <= 127; v++)
+                    emit_mix(127, mixes[a], mixes[a], poss[p], v);
+        return 0;
+    }
 
     if (argc > 1 && strcmp(argv[1], "--rng") == 0) {
         static const unsigned seeds[] = { 0, 1, 2, 12345, 0x7fffffff,

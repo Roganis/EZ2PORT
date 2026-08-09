@@ -30,6 +30,7 @@
 #include "../ez2/ezi.h"
 #include "../ez2/gds.h"
 #include "../ez2/keytable.h"
+#include "../ez2/mixparam.h"
 #include "../ez2/mode.h"
 #include "../ez2/score.h"
 #include "../ez2/songini.h"
@@ -707,8 +708,14 @@ int main(int argc, char **argv)
                 EzSound *s = (p->key_index < EZ2_EZI_SLOTS)
                            ? g_samples[p->key_index] : 0;
                 if (s) {
-                    ezSoundVolume(s, (int)(((double)p->velocity - 127.0) / 127.0 * 5000.0));
-                    ezSoundPan(s, (int)((double)p->pan * 20000.0 / 127.0) - 10000);
+                    /* The matched setters' arithmetic, not a float paraphrase
+                     * of it - two truncating integer divisions in order. The
+                     * paraphrase was one lsb low across most of the range;
+                     * port/oracle checks this against @0x40f4a0 / @0x40f550
+                     * themselves. Unity mix: the port has no per-lane mixer. */
+                    ezSoundVolume(s, ez2_ds_level(EZ2_MIX_UNITY, EZ2_MIX_UNITY,
+                                                  EZ2_MIX_UNITY, p->velocity));
+                    ezSoundPan(s, ez2_ds_pan(EZ2_PAN_CENTRE, p->pan));
                     ezSoundPlay(s, 0);
                 }
             }
