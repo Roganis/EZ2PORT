@@ -353,11 +353,13 @@ int main(int argc, char **argv)
         }
         printf("%s\n  %d events%s\n", path, sc.count,
                sc.has_magic ? "" : "  (headerless legacy file)");
+        for (i = 0; i < EZ2_SCR_SECTIONS; i++)
+            if (sc.section_count[i])
+                printf("   section %d: %d records\n", i, sc.section_count[i]);
         for (i = 0; i < sc.count && (i < 20 || getenv("EZ2_SCR_ALL")); i++)
-            printf("   %8.2fs  type %u  %-28s%s\n",
-                   sc.events[i].tick / 60.0, sc.events[i].type,
-                   sc.events[i].name,
-                   ez2_scr_is_cool(&sc.events[i]) ? "  [COOL]" : "");
+            printf("   sec %2d  %8.2fs  type %u  %s\n",
+                   sc.events[i].section, sc.events[i].tick / 60.0,
+                   sc.events[i].type, sc.events[i].name);
         if (sc.count > 20)
             printf("   ... %d more\n", sc.count - 20);
         ez2_scr_free(&sc);

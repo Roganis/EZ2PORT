@@ -115,16 +115,25 @@ static int cmd_info(const char *path)
         ez2_scr s;
         rc = ez2_scr_parse(d, n, &s);
         if (rc == EZ2_SCR_OK) {
-            int i, cool = 0;
-            for (i = 0; i < s.count; i++)
-                cool += ez2_scr_is_cool(&s.events[i]);
-            printf("%-60s  scr %s %d events (%d cool), last tick %u = %.1fs\n",
-                   path, s.has_magic ? "SCR0  " : "legacy", s.count, cool,
-                   s.events[s.count - 1].tick,
-                   s.events[s.count - 1].tick / 60.0);
+            int i, str = 0, bmp = 0, ctl = 0, secs = 0;
+            unsigned last = 0;
+
+            for (i = 0; i < s.count; i++) {
+                str += EZ2_SCR_IS_STR(s.events[i].type);
+                bmp += EZ2_SCR_IS_BMP(s.events[i].type);
+                ctl += s.events[i].type == EZ2_SCR_CONTROL;
+                if (s.events[i].tick > last)
+                    last = s.events[i].tick;
+            }
+            for (i = 0; i < EZ2_SCR_SECTIONS; i++)
+                secs += s.section_count[i] != 0;
+            printf("%-60s  scr %s %d events (%d str, %d bmp, %d ctl) in %d "
+                   "sections, last tick %u = %.1fs\n",
+                   path, s.has_magic ? "SCR0  " : "legacy", s.count,
+                   str, bmp, ctl, secs, last, last / 60.0);
             for (i = 0; i < s.count && i < 4; i++)
-                printf("      %8u  type %u  %s\n", s.events[i].tick,
-                       s.events[i].type, s.events[i].name);
+                printf("      sec %d  %8u  type %u  %s\n", s.events[i].section,
+                       s.events[i].tick, s.events[i].type, s.events[i].name);
             ez2_scr_free(&s);
         } else {
             printf("%-60s  bad .scr: %s\n", path, ez2_scr_strerror(rc));

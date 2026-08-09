@@ -14,6 +14,8 @@ const char *ez2_scr_strerror(int err)
     case EZ2_SCR_OK:        return "ok";
     case EZ2_SCR_ERR_SHORT: return "too short";
     case EZ2_SCR_ERR_EMPTY: return "no .str references found";
+    case EZ2_SCR_ERR_TYPE:  return "unknown record type";
+    case EZ2_SCR_ERR_TRUNC: return "a section runs past the end of the file";
     case EZ2_SCR_ERR_MEM:   return "out of memory";
     default:                return "unknown error";
     }
@@ -79,18 +81,120 @@ static size_t name_at(const unsigned char *d, size_t n, size_t o)
     return ext_ok(d, o, len) ? len : 0;
 }
 
-int ez2_scr_is_cool(const ez2_scr_event *e)
+/* ---- the structural walk, read off the parser @0x41b680 --------------------
+ *
+ * The engine's fix-up pass walks TEN sections, each `[u32 size][u32 count]`
+ * followed by `count` records, and dispatches on the record's second word:
+ *
+ *     type 1      8 bytes, no name        falls straight to the next record
+ *     type 2, 3   136 bytes, name at +8   strcat ".str", loadStr  @0x402de0
+ *     type 4, 5   164 bytes, name at +36  strcat ".bmp", loadTex  @0x408d00
+ *
+ * Anything else is a hard error there (it logs and returns 0), and is here.
+ *
+ * VERIFIED, not inferred: walking every SCR0 file in the shipped tree this way
+ * lands EXACTLY on the last byte in 294 of 294. A size-based heuristic cannot
+ * make that claim, which is why this replaced one.
+ *
+ * The `size` word is the tool's, and the engine never checks it - it overwrites
+ * the header with pointers instead. Just as well: it is computed with 144 for
+ * a type-4/5 record where the engine advances 164, so it is short by exactly
+ * 20 per such record in 23 of the library's 2,940 section headers. Do not
+ * validate against it. */
+static int rec_size(unsigned int type)
 {
-    const char *p;
-
-    for (p = e->name; *p; p++) {
-        if (lower(p[0]) == 'c' && lower(p[1]) == 'o' &&
-            lower(p[2]) == 'o' && lower(p[3]) == 'l')
-            return 1;
-        if (lower(p[0]) == 'i' && lower(p[1]) == 'b' && lower(p[2]) == 'a')
-            return 1;
+    switch (type) {
+    case 1:            return 8;
+    case 2: case 3:    return 8 + 128;
+    case 4: case 5:    return 8 + 156;
+    default:           return 0;         /* not a record type */
     }
-    return 0;
+}
+
+/* Where the name sits inside a record, or 0 for one that carries none. */
+static int rec_name_off(unsigned int type)
+{
+    switch (type) {
+    case 2: case 3:    return 8;
+    case 4: case 5:    return 36;        /* ebp = record + 0x24 @0x41b751 */
+    default:           return 0;
+    }
+}
+
+static int push_event(ez2_scr *out, int *cap, unsigned int tick,
+                      unsigned int type, int section,
+                      const unsigned char *name, size_t namelen)
+{
+    ez2_scr_event *e;
+
+    if (out->count == *cap) {
+        ez2_scr_event *bigger = (ez2_scr_event *)realloc(
+            out->events, (size_t)*cap * 2 * sizeof *out->events);
+        if (bigger == 0)
+            return 0;
+        out->events = bigger;
+        *cap *= 2;
+    }
+    e = &out->events[out->count++];
+    e->tick    = tick;
+    e->type    = type;
+    e->section = section;
+    if (namelen >= EZ2_SCR_NAME)
+        namelen = EZ2_SCR_NAME - 1;
+    memcpy(e->name, name, namelen);
+    e->name[namelen] = 0;
+    return 1;
+}
+
+static int parse_sections(const unsigned char *d, size_t n, ez2_scr *out,
+                          int *cap)
+{
+    size_t o = 12;                       /* `lea 0x6a0(%ecx),%esi; add $0xc` */
+    int sec;
+
+    for (sec = 0; sec < EZ2_SCR_SECTIONS; sec++) {
+        unsigned int count;
+        int i;
+
+        if (o + 8 > n)
+            return EZ2_SCR_ERR_SHORT;
+        count = rd32(d + o + 4);         /* the size word at +0 is ignored */
+        o += 8;
+        if (count > 0x100000)
+            return EZ2_SCR_ERR_TRUNC;
+        out->section_count[sec] = (int)count;
+
+        for (i = 0; i < (int)count; i++) {
+            unsigned int tick, type;
+            int size, noff;
+            size_t len = 0;
+
+            if (o + 8 > n)
+                return EZ2_SCR_ERR_TRUNC;
+            tick = rd32(d + o);
+            type = rd32(d + o + 4);
+            size = rec_size(type);
+            if (size == 0)
+                return EZ2_SCR_ERR_TYPE;
+            if (o + (size_t)size > n)
+                return EZ2_SCR_ERR_TRUNC;
+
+            noff = rec_name_off(type);
+            if (noff) {
+                const unsigned char *nm = d + o + noff;
+                size_t room = (size_t)size - (size_t)noff;
+                while (len < room && nm[len] != 0)
+                    len++;
+                if (!push_event(out, cap, tick, type, sec, nm, len))
+                    return EZ2_SCR_ERR_MEM;
+            } else if (!push_event(out, cap, tick, type, sec,
+                                   (const unsigned char *)"", 0)) {
+                return EZ2_SCR_ERR_MEM;
+            }
+            o += (size_t)size;
+        }
+    }
+    return EZ2_SCR_OK;
 }
 
 void ez2_scr_free(ez2_scr *s)
@@ -105,7 +209,7 @@ void ez2_scr_free(ez2_scr *s)
 int ez2_scr_parse(const unsigned char *data, size_t n, ez2_scr *out)
 {
     size_t o;
-    int cap = 64;
+    int cap = 64, rc;
 
     memset(out, 0, sizeof *out);
     if (n < 12)
@@ -117,11 +221,21 @@ int ez2_scr_parse(const unsigned char *data, size_t n, ez2_scr *out)
     if (out->events == 0)
         return EZ2_SCR_ERR_MEM;
 
-    /* Start at 8 so the two words in front of the earliest possible name are
-     * inside the file. A name never begins before the header anyway. */
+    if (out->has_magic) {
+        rc = parse_sections(data, n, out, &cap);
+        if (rc != EZ2_SCR_OK) {
+            ez2_scr_free(out);
+            return rc;
+        }
+        return EZ2_SCR_OK;               /* an empty scene is a valid scene */
+    }
+
+    /* THE HEADERLESS LEGACY FILES ONLY. Eleven of the library's 305 have no
+     * magic and the section walk has nothing to anchor on, so they keep the
+     * old heuristic: find a plausible name and read the two words in front of
+     * it. It cannot report sections, and does not pretend to. */
     for (o = 8; o < n; o++) {
         size_t len = name_at(data, n, o);
-        ez2_scr_event *e;
         unsigned int type;
 
         if (len == 0)
@@ -134,25 +248,12 @@ int ez2_scr_parse(const unsigned char *data, size_t n, ez2_scr *out)
         if (type > 255)
             continue;
 
-        if (out->count == cap) {
-            ez2_scr_event *bigger = (ez2_scr_event *)realloc(
-                out->events, (size_t)cap * 2 * sizeof *out->events);
-            if (bigger == 0) {
-                ez2_scr_free(out);
-                return EZ2_SCR_ERR_MEM;
-            }
-            out->events = bigger;
-            cap *= 2;
+        if (!push_event(out, &cap, rd32(data + o - 8), type, -1,
+                        data + o, len)) {
+            ez2_scr_free(out);
+            return EZ2_SCR_ERR_MEM;
         }
-
-        e = &out->events[out->count++];
-        e->tick = rd32(data + o - 8);
-        e->type = type;
-        memcpy(e->name, data + o, len);
-        e->name[len] = 0;
-
-        /* Skip past this name so a substring inside it cannot match again. */
-        o += len;
+        o += len;                /* a substring inside a name cannot re-match */
     }
 
     if (out->count == 0) {

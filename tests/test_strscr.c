@@ -206,43 +206,89 @@ static void put_scr_control(unsigned tick, unsigned type)
     put32(tick); put32(type);
 }
 
+static void put_scr_bmp(unsigned tick, unsigned type, const char *name)
+{
+    /* A type-4/5 record: the name sits at +36, not +8, and the whole record
+     * is 164 bytes. @0x41b751 addresses it through ebp = record + 0x24. */
+    size_t base = at;
+
+    put32(tick); put32(type);
+    while (at < base + 36)
+        buf[at++] = 0;
+    putname(name, 156 - 28);
+    while (at < base + 164)
+        buf[at++] = 0;
+}
+
+/* THE STRUCTURE IS TEN SECTIONS, and this builds one the way the engine reads
+ * it: magic, two spare words, then ten `[u32 size][u32 count]` headers each
+ * followed by its own records. The reader that this replaced scanned for
+ * plausible names instead, so a file like this one - where section 2 holds the
+ * .bmp records - was reported as a single flat list. */
+static void put_section(unsigned count) { put32(0); put32(count); }
+
 static void test_scr(void)
 {
     ez2_scr s;
+    int i;
 
     at = 0;
     memcpy(buf + at, "SCR0", 4); at += 4;
-    put32(1); put32(1); put32(6576); put32(54);          /* 20-byte header */
+    put32(1); put32(1);                                  /* 12-byte header */
 
+    put_section(0);                                      /* section 0: empty */
+
+    put_section(4);                                      /* section 1 */
     put_scr_named(582, 3, "whibg.str");
     put_scr_named(1094, 2, "coolbg.str");
-    /* An 8-byte control record between two named ones. This interleaving is
-     * what makes the stride variable and why the parser scans. */
+    /* An 8-byte control record between two named ones. The interleaving is
+     * what makes the stride variable, and the TYPE is what resolves it. */
     put_scr_control(1465, 1);
     put_scr_named(1512, 3, "logic01.str");
-    put_scr_control(0, 0);                                /* block terminator */
-    /* A .bmp rather than a clip - bg/frantic/sdfdsfsdf.scr does this. */
-    put_scr_named(2000, 2, "back-tile.bmp");
+
+    put_section(1);                                      /* section 2 */
+    put_scr_bmp(2000, 4, "back-tile.bmp");
+
+    for (i = 3; i < EZ2_SCR_SECTIONS; i++)
+        put_section(0);
 
     check(ez2_scr_parse(buf, at, &s) == EZ2_SCR_OK, "SCR0 parses");
     check(s.has_magic == 1, "SCR0 magic detected");
-    check(s.count == 4, "control records are skipped, named records are kept");
-    if (s.count == 4) {
+    check(s.count == 5,
+          "every record is reported, control ones included - the type says "
+          "what each is, so nothing has to be dropped to keep the stride");
+    if (s.count == 5) {
         check(s.events[0].tick == 582 && s.events[0].type == 3 &&
               strcmp(s.events[0].name, "whibg.str") == 0, "first event");
-        check(s.events[1].tick == 1094 &&
-              strcmp(s.events[1].name, "coolbg.str") == 0,
-              "event after which a control record follows");
-        check(s.events[2].tick == 1512 &&
-              strcmp(s.events[2].name, "logic01.str") == 0,
+        check(s.events[2].type == EZ2_SCR_CONTROL &&
+              s.events[2].name[0] == 0,
+              "a control record has a type and no name");
+        check(s.events[3].tick == 1512 &&
+              strcmp(s.events[3].name, "logic01.str") == 0,
               "the record after a control record is found at the right offset");
-        check(strcmp(s.events[3].name, "back-tile.bmp") == 0,
-              "a .bmp name is a valid scene record");
-        check(ez2_scr_is_cool(&s.events[1]) == 1 &&
-              ez2_scr_is_cool(&s.events[0]) == 0,
-              "the COOL timeline is identified BY NAME, not by tick or order");
+        check(s.events[4].type == EZ2_SCR_BMP_A &&
+              strcmp(s.events[4].name, "back-tile.bmp") == 0,
+              "a type-4 record names a .bmp, and its name is at +36 not +8");
+        check(s.events[0].section == 1 && s.events[4].section == 2,
+              "and every event knows WHICH of the ten sections it came from - "
+              "which the scanning reader could not report at all");
     }
+    check(s.section_count[0] == 0 && s.section_count[1] == 4 &&
+          s.section_count[2] == 1,
+          "the per-section counts come straight from the headers");
     ez2_scr_free(&s);
+
+    /* An unknown record type is a hard error in the original - it logs and
+     * returns 0 @0x41b8c8 - rather than something to skip past. */
+    at = 0;
+    memcpy(buf + at, "SCR0", 4); at += 4;
+    put32(1); put32(1);
+    put_section(1);
+    put_scr_control(0, 9);
+    for (i = 1; i < EZ2_SCR_SECTIONS; i++)
+        put_section(0);
+    check(ez2_scr_parse(buf, at, &s) == EZ2_SCR_ERR_TYPE,
+          "an unknown record type is refused, not skipped");
 }
 
 /* Legacy: no SCR0 magic, and the name is a bare stem with no extension.
@@ -261,8 +307,8 @@ static void test_scr_legacy(void)
     check(s.count == 2, "bare stems are found when there is no extension");
     if (s.count == 2) {
         check(strcmp(s.events[0].name, "BLACKBG") == 0, "bare stem name");
-        check(ez2_scr_is_cool(&s.events[1]) == 1,
-              "an 'iba' token also marks the COOL timeline");
+        check(s.events[0].section == -1,
+              "a headerless file cannot report a section, and says so");
     }
     ez2_scr_free(&s);
 }
@@ -270,27 +316,54 @@ static void test_scr_legacy(void)
 static void test_scr_rejection(void)
 {
     ez2_scr s;
+    int i;
 
-    /* A name whose preceding type word is not a small enum is not a record.
-     * This is the guard that lets the name rule stay loose enough to accept
-     * bare stems: four bytes of text read as a u32 land in the millions,
-     * which no real type does. */
+    /* THE GUARD MOVED. It used to be "a name whose preceding word is not a
+     * small enum is not a record", which is what a scanning reader needs. A
+     * structural walk does not scan, so a bad type is simply a bad type - the
+     * original treats it the same way, logging and returning 0 @0x41b8c8. */
     at = 0;
     memcpy(buf + at, "SCR0", 4); at += 4;
-    put32(1); put32(1); put32(0); put32(0);
+    put32(1); put32(1);
+    put_section(1);
     put32(0);            /* tick */
     put32(0x12345678);   /* type - far too large to be the real enum */
     putname("ghost.str", 128);
-    check(ez2_scr_parse(buf, at, &s) == EZ2_SCR_ERR_EMPTY,
-          "a name whose type word is not a small enum is not a record");
+    for (i = 1; i < EZ2_SCR_SECTIONS; i++)
+        put_section(0);
+    check(ez2_scr_parse(buf, at, &s) == EZ2_SCR_ERR_TYPE,
+          "a record whose type is not one of the five is refused");
 
+    /* A section claiming more records than the file holds must not be walked
+     * off the end. */
     at = 0;
     memcpy(buf + at, "SCR0", 4); at += 4;
-    put32(1); put32(1); put32(0); put32(0);
+    put32(1); put32(1);
+    put_section(4);
+    put_scr_named(0, 2, "only-one.str");
+    check(ez2_scr_parse(buf, at, &s) == EZ2_SCR_ERR_TRUNC,
+          "a count that runs past the end of the file is refused");
+
+    /* TEN EMPTY SECTIONS IS A VALID SCENE, and the old reader called it an
+     * error because it had no way to tell "nothing declared" from "nothing
+     * found". The structure can tell. */
+    at = 0;
+    memcpy(buf + at, "SCR0", 4); at += 4;
+    put32(1); put32(1);
+    for (i = 0; i < EZ2_SCR_SECTIONS; i++)
+        put_section(0);
+    check(ez2_scr_parse(buf, at, &s) == EZ2_SCR_OK && s.count == 0,
+          "a scene declaring ten empty sections is valid, not empty-in-error");
+    ez2_scr_free(&s);
+
+    /* A headerless file with nothing name-like in it still has nowhere to go. */
+    at = 0;
+    put32(6); put32(0); put32(0);
     zeros(64);
     check(ez2_scr_parse(buf, at, &s) == EZ2_SCR_ERR_EMPTY,
-          "a .scr with no records is reported empty, not silently accepted");
+          "a headerless file with no names IS reported empty");
 }
+
 
 int main(void)
 {
