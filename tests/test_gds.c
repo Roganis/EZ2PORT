@@ -177,6 +177,27 @@ static void test_real_descriptors(void)
     check(!found || scratch_first,
           "every one-player mode puts the scratch (track 10) at lane 0 - the "
           "thing an ascending sort gets wrong");
+
+    /* CV2MIX IS A CONTAINER OF SUB-MODES, not a mode. Ten descriptors live
+     * under system/CV2Mix/<sub>/, and AndromedaMix's is one of them - which
+     * is why that mode was briefly written off as having no data at all. It
+     * has a descriptor and one chart, and both work.
+     *
+     * The lookup already reaches them, so this is a regression test for a
+     * path that is easy to lose and hard to notice. */
+    {
+        ez2_gds g;
+        int lanes[EZ2_GDS_MAX_TRACKS], n = 0;
+
+        if (ez2_gds_load_for_mode(root, "AndromedaMix", &g) == EZ2_GDS_OK) {
+            n = ez2_gds_lanes(&g, 0, lanes, EZ2_GDS_MAX_TRACKS);
+            printf("      %-34s %d lanes, first %d\n",
+                   "AndromedaMix (under CV2Mix/)", n, n ? lanes[0] : -1);
+        }
+        check(n == 18,
+              "AndromedaMix resolves through system/CV2Mix/ - 18 lanes, the "
+              "widest layout in the game");
+    }
 }
 
 int main(void)
