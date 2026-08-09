@@ -576,6 +576,24 @@ EzTexture *ezTextureLoad(const char *path)
     return t;
 }
 
+EzTexture *ezTextureFromPixels(const void *rgba, int w, int h)
+{
+    if (!rgba || w <= 0 || h <= 0)
+        return 0;
+    return texture_from_rgba((const unsigned char *)rgba, w, h);
+}
+
+void ezTextureUpdate(EzTexture *t, const void *rgba)
+{
+    if (!t || !rgba || t->id == 0)
+        return;
+    glBindTexture(GL_TEXTURE_2D, t->id);
+    /* glTexSubImage2D, not glTexImage2D: this is the per-frame call and it
+     * must not reallocate the storage. */
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, t->w, t->h, GL_RGBA,
+                    GL_UNSIGNED_BYTE, rgba);
+}
+
 EzTexture *ezTextureSub(EzTexture *atlas, int x, int y, int w, int h)
 {
     EzTexture *t;

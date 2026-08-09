@@ -56,8 +56,8 @@ below is what it is built from.
   `ez2/scr.c` reads the background scene timelines (311 of 314 — the 3 holdouts
   are developer leftovers named `sdfdsfsdf.scr`). `ez2bga` **draws** a clip —
   layers composited, poses interpolated, textures resolved beside it. Sections
-  9 and 17. The video layer (`.spv`) is ASF/WMV and needs a decoder the port
-  does not have.
+  9 and 17. The video layer (`.spv`) is ASF/WMV and decodes through ffmpeg —
+  `ez2bga --video` plays one.
 * **EZFF charts.** `ez2/chart.c` reads the `.ez` note data — the one format in
   the *must be exact* column. 12,359 of 12,361 charts, 27.5 million notes; the
   two holdouts are one corrupt song. Section 10 has the details.
@@ -93,6 +93,13 @@ sprite blitter and `KGraphics` is a fixed-function multitexture D3D7 device.
 SDL3 is optional - without it the core and the crypt tools still build, which
 is what keeps the cipher testable on a machine with no graphics.
 
+**ffmpeg** (libavformat / libavcodec / libswscale / libavutil) is optional the
+same way, and only the video layer needs it: the BGA's `.spv` movies are ASF
+carrying WMV1/2/3, for which there is no small standalone decoder. Without it
+the build says so and everything else still works. It is LGPL-2.1-or-later, or
+GPL-2.0-or-later when built `--enable-gpl`; `port/` is GPL-3.0-or-later, which
+is compatible with either.
+
 The `oracle_ini` test skips itself unless you point it at the real game:
 
     EZ2_EXE=original/EZ2AC_Unpacked.exe \
@@ -126,6 +133,7 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     platform/platform.h   the seam - everything the game needs from the machine
     platform/gl/          the OpenGL 3.3 core backend (default)
     platform/sdl/         the SDL_Renderer backend (fallback)
+    media/video.[ch]      .spv (ASF/WMV) decoding, via ffmpeg - its own target
     platform/common/      backend-independent pieces (asset path resolution)
     platform/win32/       DDraw7/DSound/DInput reference implementation (todo)
     shims/                COM-shaped adapters so reconstructed code compiles

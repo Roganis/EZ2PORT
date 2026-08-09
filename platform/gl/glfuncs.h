@@ -89,6 +89,7 @@ typedef ptrdiff_t     GLsizeiptr;
   X(glDeleteTextures,        void,        (GLsizei, const GLuint *)) \
   X(glBindTexture,           void,        (GLenum, GLuint)) \
   X(glTexImage2D,            void,        (GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *)) \
+  X(glTexSubImage2D,         void,        (GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *)) \
   X(glTexParameteri,         void,        (GLenum, GLenum, GLint)) \
   X(glActiveTexture,         void,        (GLenum)) \
   X(glCreateShader,          GLuint,      (GLenum)) \

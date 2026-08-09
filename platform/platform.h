@@ -108,6 +108,15 @@ void       ezTextureSize(EzTexture *t, int *w, int *h);
  * first-class handle that does not own its pixels. */
 EzTexture *ezTextureSub(EzTexture *atlas, int x, int y, int w, int h);
 
+/* A texture from pixels the application already has, and a way to replace them
+ * every frame. This is what a video layer needs: a `.spv` decodes to RGBA8 on
+ * the CPU (see media/video.h) and nothing on disk corresponds to it.
+ *
+ * `rgba` is width*height*4 bytes, top-down. ezTextureUpdate replaces the whole
+ * image and is the per-frame call, so it must not reallocate. */
+EzTexture *ezTextureFromPixels(const void *rgba, int w, int h);
+void       ezTextureUpdate(EzTexture *t, const void *rgba);
+
 /* ---- drawing -------------------------------------------------------------
  * Colours are D3D-style 0xAARRGGBB throughout (setFade @0x40b080 builds
  * `level << 24`, so alpha really is the top byte).

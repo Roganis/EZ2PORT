@@ -47,6 +47,31 @@ add_library(ez2core STATIC
 target_include_directories(ez2core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ez2core PUBLIC m)
 
+# --- ez2media: decoding that needs a real codec library ----------------------
+#
+# ez2core deliberately has NO dependencies - that is what keeps the cipher, the
+# chart parser and the scoring testable on a machine with no graphics and no
+# libraries. Video cannot be written that way: `.spv` is ASF carrying WMV1/2/3
+# (docs/PORTING.md section 17), and there is no small standalone decoder for
+# that. So it is a separate target, and only the tools that show video link it.
+#
+# ffmpeg is LGPL-2.1-or-later, or GPL-2.0-or-later when built --enable-gpl.
+# port/ is GPL-3.0-or-later, which is compatible with either.
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+  pkg_check_modules(FFMPEG QUIET IMPORTED_TARGET
+                    libavformat libavcodec libswscale libavutil)
+endif()
+
+if(FFMPEG_FOUND)
+  add_library(ez2media STATIC media/video.c)
+  target_include_directories(ez2media PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(ez2media PUBLIC PkgConfig::FFMPEG)
+  message(STATUS "ez2port: ffmpeg found - video enabled")
+else()
+  message(STATUS "ez2port: no ffmpeg - building without video")
+endif()
+
 # --- tools ------------------------------------------------------------------
 add_executable(ez2crypt tools/ez2crypt.c)
 target_link_libraries(ez2crypt PRIVATE ez2core)
@@ -88,12 +113,29 @@ if(SDL3_FOUND OR SDL2_FOUND)
     # The background animation: .str clips and the .scr that sequences them.
     add_executable(ez2bga tools/ez2bga.c)
     target_link_libraries(ez2bga PRIVATE ez2platform_gl ez2core m)
+    if(FFMPEG_FOUND)
+      target_link_libraries(ez2bga PRIVATE ez2media)
+      target_compile_definitions(ez2bga PRIVATE EZ2_HAVE_VIDEO=1)
+    endif()
 
     # A clip has to actually put pixels on the screen. Needs the game, so it
     # skips itself when EZ2_STR is unset.
     add_test(NAME bga_render
              COMMAND ez2bga --frame 17
                      --shot ${CMAKE_CURRENT_BINARY_DIR}/bga.bmp)
+    if(FFMPEG_FOUND)
+      # The .spv movie decoded and on the screen. Skips without the game.
+      add_test(NAME bga_video
+               COMMAND ez2bga --video --at 20 --frames 3
+                       --shot ${CMAKE_CURRENT_BINARY_DIR}/bgavideo.bmp)
+      set_tests_properties(bga_video PROPERTIES
+        SKIP_RETURN_CODE 77
+        ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
+        # "held frame at" only comes from the video path, so this test cannot
+        # pass by rendering something else.
+        PASS_REGULAR_EXPRESSION "held frame at")
+    endif()
+
     set_tests_properties(bga_render PROPERTIES
       SKIP_RETURN_CODE 77
       ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"

@@ -11,9 +11,10 @@
  * are drawn from the same `.abm` textures as everything else. Both formats
  * were already parsed and nothing drew them; this is what draws them.
  *
- * The other half - the 256x256 `.spv` movie - is Windows Media (see
- * ../../docs/PORTING.md section 17) and needs a decoder this deliberately does
- * not have. A clip plays without it.
+ * The other half - the 256x256 `.spv` movie - is ASF carrying Windows Media
+ * Video (../../docs/PORTING.md section 17), decoded through ffmpeg by
+ * ../media/video.c. Built without ffmpeg, a clip still plays and `--video`
+ * says so rather than failing silently.
  *
  * TICK UNITS DIFFER BETWEEN THE TWO FORMATS and it is easy to conflate them:
  * a `.scr` tick is a frame at 60 Hz (scr.h), while a `.str` carries its own
@@ -24,6 +25,9 @@
 #include "../ez2/scr.h"
 #include "../ez2/str.h"
 #include "../platform/platform.h"
+#ifdef EZ2_HAVE_VIDEO
+#include "../media/video.h"
+#endif
 
 #include <math.h>
 #include <stdio.h>
@@ -189,10 +193,88 @@ static void draw_layer(const ez2_str_layer *la, const LayerTex *lt, int frame)
     ezBindTexture(0, 0);
 }
 
+#ifdef EZ2_HAVE_VIDEO
+/* The movie layer: one texture, replaced in place every frame. It is 256x256
+ * in all 162 shipped files and the playfield is 640x480, so it is stretched -
+ * which is what the game does too; its placeholder is `video_blank_256.bmp`. */
+static int play_video(const char *path, double at, int frames, const char *shot)
+{
+    ez2_video *v = 0;
+    EzTexture *tex = 0;
+    int rc = ez2_video_open(path, &v), i;
+
+    if (rc != EZ2_VIDEO_OK) {
+        fprintf(stderr, "ez2bga: %s: %s\n", path, ez2_video_strerror(rc));
+        return 1;
+    }
+    printf("%s\n  %s %dx%d, %.2f fps, %.1f s\n", path, ez2_video_codec(v),
+           ez2_video_width(v), ez2_video_height(v), ez2_video_fps(v),
+           ez2_video_duration(v));
+
+    if (!ezPlatformInit(SCREEN_W, SCREEN_H, 0)) {
+        if (getenv("EZ2_SKIP_IF_ABSENT")) {
+            fputs("SKIP: no platform\n", stdout);
+            ez2_video_close(v);
+            return 77;
+        }
+        fprintf(stderr, "ez2bga: platform init failed\n");
+        ez2_video_close(v);
+        return 1;
+    }
+
+    for (i = 0; i < frames; i++) {
+        double t = at + (double)i / 60.0;
+        const unsigned char *px;
+
+        if (!ezPlatformPump())
+            break;
+        if (ez2_video_advance(v, t) < 0)
+            break;
+        px = ez2_video_pixels(v);
+
+        ezBeginFrame();
+        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff000000);
+        if (px) {
+            static const float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+            float xy[8];
+
+            if (!tex)
+                tex = ezTextureFromPixels(px, ez2_video_width(v),
+                                          ez2_video_height(v));
+            else
+                ezTextureUpdate(tex, px);
+
+            xy[0] = 0.0f;             xy[1] = 0.0f;              /* TL */
+            xy[2] = (float)SCREEN_W;  xy[3] = 0.0f;              /* TR */
+            xy[4] = (float)SCREEN_W;  xy[5] = (float)SCREEN_H;   /* BR */
+            xy[6] = 0.0f;             xy[7] = (float)SCREEN_H;   /* BL */
+
+            ezSetCombiner(0);
+            ezBindTexture(0, tex);
+            ezDrawQuad(xy, uv, 0xffffffff);
+            ezBindTexture(0, 0);
+        }
+        ezEndFrame();
+        if (shot && i == frames - 1)
+            printf("screenshot: %s\n",
+                   ezScreenShot(shot) ? "written" : "FAILED");
+        ezPresent();
+    }
+    printf("  held frame at %.2f s\n", ez2_video_time(v));
+
+    if (tex)
+        ezTextureFree(tex);
+    ezPlatformShutdown();
+    ez2_video_close(v);
+    return 0;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     const char *root = 0, *path = 0, *shot = 0;
-    int frame = 0, frames = 1, i, is_scr = 0;
+    double at = 0.0;
+    int frame = 0, frames = 1, i, is_scr = 0, is_spv = 0, want_video = 0;
     unsigned char *bytes = 0;
     size_t n = 0;
     ez2_str st;
@@ -203,10 +285,15 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--frame") == 0 && i + 1 < argc) frame = atoi(argv[++i]);
         else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) frames = atoi(argv[++i]);
         else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc)  shot = argv[++i];
+        else if (strcmp(argv[i], "--at") == 0 && i + 1 < argc)    at = atof(argv[++i]);
+        else if (strcmp(argv[i], "--video") == 0)                 want_video = 1;
         else if (!path)                                           path = argv[i];
     }
     if (!root) root = getenv("EZ2_ROOT");
-    if (!path) path = getenv("EZ2_STR");
+    /* --video says "the movie", which is what lets the video test name its own
+     * source: both tests run this one binary, and sharing EZ2_STR let the
+     * video test quietly render a .str and pass. */
+    if (!path) path = want_video ? getenv("EZ2_SPV") : getenv("EZ2_STR");
 
     if (!path) {
         if (getenv("EZ2_SKIP_IF_ABSENT")) {
@@ -218,11 +305,29 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    {   /* A .scr names clips; a .str IS one. Only the second draws yet. */
+    {   /* A .scr names clips; a .str IS one; a .spv is the movie. */
         size_t l = strlen(path);
-        is_scr = (l > 4 && (path[l - 3] == 's' || path[l - 3] == 'S') &&
-                           (path[l - 2] == 'c' || path[l - 2] == 'C') &&
-                           (path[l - 1] == 'r' || path[l - 1] == 'R'));
+        const char *ext = (l > 4) ? path + l - 3 : "";
+
+        is_scr = (l > 4 && (ext[0] == 's' || ext[0] == 'S') &&
+                           (ext[1] == 'c' || ext[1] == 'C') &&
+                           (ext[2] == 'r' || ext[2] == 'R'));
+        is_spv = want_video ||
+                 (l > 4 && (ext[0] == 's' || ext[0] == 'S') &&
+                           (ext[1] == 'p' || ext[1] == 'P') &&
+                           (ext[2] == 'v' || ext[2] == 'V'));
+    }
+
+    if (is_spv) {
+#ifdef EZ2_HAVE_VIDEO
+        if (root)
+            ezSetAssetRoot(root);
+        return play_video(path, at, frames > 1 ? frames : 1, shot);
+#else
+        fputs("ez2bga: built without ffmpeg, so .spv cannot be decoded\n",
+              stderr);
+        return getenv("EZ2_SKIP_IF_ABSENT") ? 77 : 1;
+#endif
     }
 
     bytes = slurp(path, &n);
@@ -248,7 +353,7 @@ int main(int argc, char **argv)
         }
         printf("%s\n  %d events%s\n", path, sc.count,
                sc.has_magic ? "" : "  (headerless legacy file)");
-        for (i = 0; i < sc.count && i < 20; i++)
+        for (i = 0; i < sc.count && (i < 20 || getenv("EZ2_SCR_ALL")); i++)
             printf("   %8.2fs  type %u  %-28s%s\n",
                    sc.events[i].tick / 60.0, sc.events[i].type,
                    sc.events[i].name,
