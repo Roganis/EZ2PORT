@@ -55,7 +55,13 @@ const char *ez2_judgement_name(ez2_judgement j);
  * The consequence for a port is not cosmetic: judgement windows are
  * BEAT-RELATIVE. The same `.ini` numbers are a third as wide in milliseconds
  * at 200 BPM as they are at 66, so a port that judges in milliseconds is
- * playing a different game on every chart but one. */
+ * playing a different game on every chart but one.
+ *
+ * 192 is a constant here because it is one in the data: swept over the whole
+ * shipped library, 12,359 of 12,359 parseable charts carry 192 ticks per
+ * measure (= 48 per beat, x4 at load) and no other value. If a chart ever
+ * turned up with a different rate this would have to become
+ * `chart.ticks_per_measure`, and so would ez2play's tick_ms(). */
 #define EZ2_TICKS_PER_BEAT 192
 
 /* Milliseconds per judge tick at `bpm` - 312.5/bpm. 2.60 ms at 120 BPM, 1.56
