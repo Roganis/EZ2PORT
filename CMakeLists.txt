@@ -298,6 +298,19 @@ add_executable(test_keyconf tests/test_keyconf.c)
 target_link_libraries(test_keyconf PRIVATE ez2core)
 add_test(NAME keyconf COMMAND test_keyconf)
 
+# CV2Mix judged NOTHING until the whole-library sweep caught it: ez2judge
+# resolved .gds lanes for display but judged against mode.c's static set,
+# which for CV2Mix is deliberately empty. All 103 of its charts scored 0 on a
+# perfect play. This names a song rather than taking one from the environment,
+# because which songs are CV2's is a property of the library.
+add_test(NAME judge_cv2
+         COMMAND ez2judge --mode CV2Mix --song 21)
+set_tests_properties(judge_cv2 PROPERTIES
+  SKIP_RETURN_CODE 77
+  ENVIRONMENT "EZ2_SKIP_IF_ABSENT=1"
+  PASS_REGULAR_EXPRESSION "rate    100.00%"
+  FAIL_REGULAR_EXPRESSION "notes   0 judged")
+
 add_executable(test_speed tests/test_speed.c)
 target_link_libraries(test_speed PRIVATE ez2core)
 add_test(NAME speed_steps COMMAND test_speed)

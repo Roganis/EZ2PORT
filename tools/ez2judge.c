@@ -216,6 +216,17 @@ int main(int argc, char **argv)
         }
     }
 
+    /* The same environment fallbacks ez2play takes, so a ctest can name a
+     * song without hard-coding a path to somebody's game. */
+    if (!exe)      exe      = getenv("EZ2_EXE");
+    if (!root_arg) root_arg = getenv("EZ2_ROOT");
+    if (!chart_path && !song_arg && !list_courses && !course_arg)
+        chart_path = getenv("EZ2_CHART");
+
+    if (!exe && getenv("EZ2_SKIP_IF_ABSENT")) {
+        fputs("SKIP: EZ2_EXE is not set\n", stdout);
+        return 77;
+    }
     if (!exe || (!chart_path && !song_arg && !list_songs)) {
         fputs("usage: ez2judge --exe UNPACKED.exe CHART.ez "
               "[--offset MS] [--jitter MS] [--seed N]\n"
@@ -238,11 +249,21 @@ int main(int argc, char **argv)
         ez2_song_chart ch[EZ2_SONGDB_STEPS];
         int k, want = -1;
 
+        /* Exit 77 is ctest's skip code: the game is not in this repository,
+         * so a machine without it must not fail the suite. */
         if (!root_arg || !mode_arg) {
+            if (getenv("EZ2_SKIP_IF_ABSENT")) {
+                fputs("SKIP: --song needs --root and --mode\n", stdout);
+                return 77;
+            }
             fputs("ez2judge: --song and --list need --root and --mode\n", stderr);
             return 2;
         }
         if (ez2_songdb_open_for_mode(root_arg, mode_arg, exe, &db) != EZ2_SONGDB_OK) {
+            if (getenv("EZ2_SKIP_IF_ABSENT")) {
+                fputs("SKIP: no song table for that mode\n", stdout);
+                return 77;
+            }
             fprintf(stderr, "ez2judge: no song table for mode '%s' under %s\n",
                     mode_arg, root_arg);
             return 1;
@@ -395,7 +416,22 @@ int main(int argc, char **argv)
      * already in tick order, and since each press is judged against its own
      * note the order between tracks does not change the tally. */
     for (t = 0; t < chart.track_count; t++) {
-        int is_lane = (lane_count == 0) || ez2_mode_uses_track(id.mode, t);
+        /* JUDGE AGAINST THE LANES THAT WERE RESOLVED, not against mode.c's
+         * static set. This asked ez2_mode_uses_track(id.mode, t) while
+         * displaying the .gds lanes right above - so any mode whose .gds set
+         * differs from the built-in one judged the wrong tracks, and CV2Mix,
+         * whose built-in set is deliberately EMPTY, judged none at all: all
+         * 103 of its charts scored 0 on a perfect play. ez2play had always
+         * done this correctly; the two tools had drifted. */
+        int is_lane = 0;
+
+        if (lane_count > 0) {
+            int L;
+            for (L = 0; L < lane_count; L++)
+                if (lanes[L] == t) { is_lane = 1; break; }
+        } else {
+            is_lane = ez2_mode_uses_track(id.mode, t);
+        }
 
         for (j = 0; j < chart.tracks[t].note_count; j++) {
             const ez2_note *e = &chart.tracks[t].notes[j];
