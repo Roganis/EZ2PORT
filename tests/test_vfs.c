@@ -36,6 +36,50 @@ static void touch(const char *path)
         fclose(f);
 }
 
+/* A SIBLING'S EXTENSION HAS ITS OWN CASE, and the shipped data varies it. */
+static void test_sibling(void)
+{
+    const char *root = getenv("EZ2_ROOT");
+    char out[2048], chart[2048];
+    static const char *const kOdd[] = {
+        "sound/5souldestructer/radiomix1p-5souldestructer-he.ez",
+        "sound/5kafat/catch1p-5kafat-hd.ez"
+    };
+    size_t i;
+    int found = 0;
+
+    check(!ez2_vfs_sibling(0, "ezi", out, sizeof out) &&
+          !ez2_vfs_sibling("a.ez", 0, out, sizeof out) &&
+          !ez2_vfs_sibling("a.ez", "ezi", 0, 0),
+          "null arguments are refused rather than crashing");
+
+    if (!root) {
+        printf("skip: EZ2_ROOT unset - the odd-case siblings are not checked\n");
+        return;
+    }
+    /* These two charts' keysound indexes are spelled .EZI and .ezI. Deriving
+     * the name by string surgery finds neither, and both charts then play in
+     * SILENCE rather than failing - which is why this is pinned by name. */
+    for (i = 0; i < sizeof kOdd / sizeof kOdd[0]; i++) {
+        snprintf(chart, sizeof chart, "%s/%s", root, kOdd[i]);
+        if (ez2_vfs_sibling(chart, "ezi", out, sizeof out)) {
+            found++;
+            printf("      %s\n", strrchr(out, '/') ? strrchr(out, '/') + 1 : out);
+        }
+    }
+    check(found == 2,
+          "both of the library's odd-case .ezi resolve - two files out of "
+          "12,360, each one a chart that would otherwise play with no sound "
+          "and no error");
+
+    snprintf(chart, sizeof chart, "%s/sound/babydance/streetmix1p-Babydance.ez",
+             root);
+    check(ez2_vfs_sibling(chart, "ezi", out, sizeof out),
+          "and an ordinary lower-case sibling still resolves");
+    check(!ez2_vfs_sibling(chart, "nosuchext", out, sizeof out),
+          "an extension nothing carries resolves to nothing");
+}
+
 int main(void)
 {
     char out[1024];
@@ -79,6 +123,8 @@ int main(void)
 
     remove("test_vfs_tmp/Song/ip_17.ssf");
     remove("test_vfs_tmp/Other/BAR1.abm");
+
+    test_sibling();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

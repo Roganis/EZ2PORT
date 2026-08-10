@@ -296,11 +296,10 @@ int main(int argc, char **argv)
     if (ini_path_arg) {
         snprintf(ini_path, sizeof ini_path, "%s", ini_path_arg);
     } else {
-        size_t l;
-        snprintf(ini_path, sizeof ini_path, "%s", chart_path);
-        l = strlen(ini_path);
-        if (l > 3)
-            snprintf(ini_path + l - 2, sizeof ini_path - (l - 2), "ini");
+        /* Case-resolved, like the .ezi - the extension's spelling varies in
+         * the shipped data even where the stem's does not. */
+        if (!ez2_vfs_sibling(chart_path, "ini", ini_path, sizeof ini_path))
+            snprintf(ini_path, sizeof ini_path, "%s", chart_path);
     }
     ini_text = ez2_file_read_decrypted(ini_path, exe, EZ2_KEY_INI, &ini_n);
     if (ini_text) {

@@ -58,6 +58,17 @@ int ez2_vfs_path(char *out, size_t n, const char *dir, ...);
  * called `ip_17.ssf` silently lost the sample. Returns 1 on success. */
 int ez2_vfs_resolve(const char *dir, const char *ref, char *out, size_t n);
 
+/* A file's SIBLING with a different extension, resolved case-insensitively:
+ * `.../foo.ez` + "ezi" -> the real `.../foo.EZI` if that is how it is spelled.
+ * Returns 1 on success, 0 if no such sibling exists under any spelling.
+ *
+ * THE EXTENSION'S CASE VARIES IN THE SHIPPED DATA TOO, not just the stem. Two
+ * of the library's 12,360 keysound indexes are `.EZI` and `.ezI`, and building
+ * the name with string surgery - which every caller did - made both charts
+ * report "cannot read the keysound index" and play in silence. Two files out
+ * of twelve thousand is exactly the kind of thing only a sweep finds. */
+int ez2_vfs_sibling(const char *path, const char *ext, char *out, size_t n);
+
 #ifdef __cplusplus
 }
 #endif

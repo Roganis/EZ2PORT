@@ -159,12 +159,10 @@ int main(int argc, char **argv)
     slash = strrchr(chart_path, '/');
     snprintf(dir, sizeof dir, "%.*s", slash ? (int)(slash - chart_path) : 1,
              slash ? chart_path : ".");
-    snprintf(ezi_path, sizeof ezi_path, "%s", chart_path);
-    {
-        size_t l = strlen(ezi_path);
-        if (l > 3)
-            snprintf(ezi_path + l - 2, sizeof ezi_path - (l - 2), "ezi");
-    }
+    /* Case-resolved: two of the library's indexes are spelled .EZI and .ezI,
+     * and string surgery finds neither. */
+    if (!ez2_vfs_sibling(chart_path, "ezi", ezi_path, sizeof ezi_path))
+        snprintf(ezi_path, sizeof ezi_path, "%s", chart_path);
     ezi_text = ez2_file_read_decrypted(ezi_path, exe, EZ2_KEY_EZI, &ezi_n);
     if (!ezi_text || ez2_ezi_parse((char *)ezi_text, ezi_n, &index) != EZ2_EZI_OK) {
         fprintf(stderr, "ez2render: cannot read the keysound index %s\n", ezi_path);

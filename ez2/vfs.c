@@ -176,3 +176,42 @@ int ez2_vfs_resolve(const char *dir, const char *ref, char *out, size_t n)
     }
     return (size_t)snprintf(out, n, "%s", cur) < n;
 }
+
+int ez2_vfs_sibling(const char *path, const char *ext, char *out, size_t n)
+{
+    char dir[2048], name[1024];
+    const char *slash, *base, *dot;
+    size_t dlen, stem, elen;
+
+    if (!path || !ext || !out || n == 0)
+        return 0;
+
+    slash = strrchr(path, '/');
+#ifdef _WIN32
+    {
+        const char *bs = strrchr(path, '\\');
+        if (bs && (!slash || bs > slash))
+            slash = bs;
+    }
+#endif
+    base = slash ? slash + 1 : path;
+    dlen = slash ? (size_t)(slash - path) : 1;
+    if (dlen + 1 > sizeof dir)
+        return 0;
+    if (slash)
+        memcpy(dir, path, dlen);
+    else
+        dir[0] = '.';
+    dir[slash ? dlen : 1] = 0;
+
+    dot  = strrchr(base, '.');
+    stem = dot ? (size_t)(dot - base) : strlen(base);
+    elen = strlen(ext);
+    if (stem + 1 + elen + 1 > sizeof name)
+        return 0;
+    memcpy(name, base, stem);
+    name[stem] = '.';
+    memcpy(name + stem + 1, ext, elen + 1);
+
+    return ez2_vfs_child(dir, name, out, n);
+}

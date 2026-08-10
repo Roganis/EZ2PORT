@@ -892,9 +892,8 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     end_ms += 2000.0 + miss_window_ms;
 
     /* --- samples --- */
-    snprintf(sibling, sizeof sibling, "%s", chart_path);
-    { size_t l = strlen(sibling);
-      if (l > 3 && l + 2 < sizeof sibling) strcpy(sibling + l - 2, "ezi"); }
+    if (!ez2_vfs_sibling(chart_path, "ezi", sibling, sizeof sibling))
+        snprintf(sibling, sizeof sibling, "%s", chart_path);
     ezi_text = ez2_file_read_decrypted(sibling, exe, EZ2_KEY_EZI, &n);
     if (ezi_text && ez2_ezi_parse((const char *)ezi_text, n, &index) == EZ2_EZI_OK) {
         char dir[1024], swapped[EZ2_EZI_NAME], full[2048];
