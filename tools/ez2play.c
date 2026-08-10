@@ -1530,8 +1530,12 @@ int main(int argc, char **argv)
                     break;
 
                 case EZ2_STEP_RESULT:
+                    /* A closed window is a QUIT, not the result screen asking
+                     * for game over. The port has no result screen that can
+                     * ask, so nothing sets result_game_over yet - and saying
+                     * so is better than borrowing the wrong outcome. */
                     if (!run_result(&res, player, frame_limit, shot))
-                        out.result_game_over = 1;   /* the window closed */
+                        out.quit = 1;
                     break;
 
                 case EZ2_STEP_GAME_OVER:

@@ -231,10 +231,16 @@ if(SDL3_FOUND OR SDL2_FOUND)
       ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
       PASS_REGULAR_EXPRESSION "bga: video")
 
-    # SELECT -> PLAY -> RESULT, driven by nobody. --song preselects the first
-    # stage, --frames budgets the two idle screens, and the autoplay verdict
-    # proves the chart really ran between them. It writes nothing: --select
-    # does not imply --save.
+    # THE WHOLE SESSION, driven by nobody: three stages and the runner's own
+    # ending, now that ez2/session.c decides the flow. --song preselects the
+    # first stage; --auto makes song select PICK when its frame budget runs
+    # out rather than quitting, which is what lets stages 2 and 3 happen with
+    # nobody at the keyboard. It writes nothing: --select does not imply
+    # --save.
+    #
+    # A session that stops after ONE stage would pass any check that only
+    # looks for a screenshot, which is what this test used to do - so the
+    # assertion is the ending, and the failure regex is the two wrong endings.
     add_test(NAME play_session
              COMMAND ez2play --select --mode StreetMix --song babydance
                      --tier hd --auto --fast --frames 4
@@ -242,7 +248,8 @@ if(SDL3_FOUND OR SDL2_FOUND)
     set_tests_properties(play_session PROPERTIES
       SKIP_RETURN_CODE 77
       ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
-      PASS_REGULAR_EXPRESSION "screenshot: written")
+      PASS_REGULAR_EXPRESSION "session: all stages played"
+      FAIL_REGULAR_EXPRESSION "session: left song select|GAME OVER")
     add_test(NAME gfx_smoke
              COMMAND ez2gfxdemo --frames 2 --shot ${CMAKE_CURRENT_BINARY_DIR}/smoke.bmp)
     set_tests_properties(gfx_smoke PROPERTIES
@@ -317,22 +324,6 @@ set_tests_properties(judge_cv2 PROPERTIES
 add_executable(test_vfs tests/test_vfs.c)
 target_link_libraries(test_vfs PRIVATE ez2core)
 add_test(NAME vfs_resolve COMMAND test_vfs)
-
-# THE WHOLE SESSION, unattended: three stages, then the runner's own ending.
-# --auto makes song select PICK when its frame budget runs out instead of
-# quitting, which is the only way this can run with nobody at the keyboard.
-if(EZ2_RENDERER STREQUAL "gl" AND SDL3_FOUND)
-  add_test(NAME play_session
-           COMMAND ez2play --mode StreetMix --select --song babydance
-                   --auto --fast --frames 200)
-  set_tests_properties(play_session PROPERTIES
-    SKIP_RETURN_CODE 77
-    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
-    PASS_REGULAR_EXPRESSION "session: all stages played"
-    # A session that stops after one stage still "passes" a naive check, so
-    # failing on the absence of stage 3 is the assertion that matters.
-    FAIL_REGULAR_EXPRESSION "session: left song select|GAME OVER")
-endif()
 
 add_executable(test_session tests/test_session.c)
 target_link_libraries(test_session PRIVATE ez2core)

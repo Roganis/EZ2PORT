@@ -308,6 +308,29 @@ static void test_quit_mid_game(void)
           "not a cleared stage");
 }
 
+/* The result screen's two exits must not be confused. */
+static void test_result_quit_is_not_game_over(void)
+{
+    ez2_session s;
+    ez2_session_outcome o;
+
+    ez2_session_begin(&s, 0);
+    memset(&o, 0, sizeof o);
+    ez2_session_report(&s, &o);                 /* song select: stay */
+    memset(&o, 0, sizeof o);
+    o.game_code = EZ2_GAME_STAGE_END;
+    ez2_session_report(&s, &o);                 /* game: cleared */
+
+    check(ez2_session_next(&s) == EZ2_STEP_RESULT, "the result screen runs");
+    memset(&o, 0, sizeof o);
+    o.quit = 1;                                 /* the window closed */
+    ez2_session_report(&s, &o);
+
+    check(ez2_session_result(&s) == EZ2_END_QUIT,
+          "closing the window ON THE RESULT SCREEN is a quit, not a game over "
+          "- the two exits share a step and must not share an outcome");
+}
+
 static void test_guards(void)
 {
     ez2_session s;
@@ -336,6 +359,7 @@ int main(void)
     test_retry_does_not_consume_a_stage();
     test_ranking_and_intro_gates();
     test_quit_mid_game();
+    test_result_quit_is_not_game_over();
     test_guards();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");

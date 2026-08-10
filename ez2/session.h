@@ -102,7 +102,10 @@ typedef struct ez2_session_outcome {
     int quit;
     int game_code;      /* main game: EZ2_GAME_STAGE_END / _RETRY / other */
     int failed;         /* main game: the gauge ran out (`g_1b2ea28`) */
-    int result_game_over; /* result screen: it asked for game over */
+    /* Result screen: it asked for game over (`stageResult == 1` @0x4177bd).
+     * Distinct from `quit` above - a closed window is not a game over, and
+     * the port has no result screen that can ask for one yet. */
+    int result_game_over;
 } ez2_session_outcome;
 
 typedef enum ez2_session_end {

@@ -179,6 +179,13 @@ void ez2_session_report(ez2_session *s, const ez2_session_outcome *o)
         return;
 
     case PH_RESULT:
+        /* Same port addition as the main game: closing the window is a quit,
+         * not the result screen asking for game over. Conflating them made
+         * `ez2play` report GAME OVER for someone who simply shut the lid. */
+        if (o->quit) {
+            s->end = EZ2_END_QUIT;
+            return;
+        }
         if (o->result_game_over) {
             s->phase = PH_GAME_OVER;
             return;
