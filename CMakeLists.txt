@@ -311,6 +311,10 @@ set_tests_properties(judge_cv2 PROPERTIES
   PASS_REGULAR_EXPRESSION "rate    100.00%"
   FAIL_REGULAR_EXPRESSION "notes   0 judged")
 
+add_executable(test_vfs tests/test_vfs.c)
+target_link_libraries(test_vfs PRIVATE ez2core)
+add_test(NAME vfs_resolve COMMAND test_vfs)
+
 add_executable(test_speed tests/test_speed.c)
 target_link_libraries(test_speed PRIVATE ez2core)
 add_test(NAME speed_steps COMMAND test_speed)

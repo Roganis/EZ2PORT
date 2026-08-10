@@ -22,6 +22,7 @@
 #include "../ez2/chart.h"
 #include "../ez2/crypt.h"
 #include "../ez2/ezi.h"
+#include "../ez2/vfs.h"
 #include "../ez2/keytable.h"
 #include "../ez2/ssf.h"
 
@@ -77,34 +78,10 @@ static unsigned char *slurp_decrypted(const char *path, const char *exe,
 /* Resolve a possibly-relative, backslashed, wrongly-cased reference against a
  * base directory. The same problem ezPathResolve solves in the platform layer;
  * kept local so this tool does not pull in SDL. */
-static int resolve_path(const char *base_dir, const char *ref,
-                        char *out, size_t out_size)
-{
-    char work[4096];
-    size_t i, len;
-
-    snprintf(work, sizeof work, "%s/%s", base_dir, ref);
-    len = strlen(work);
-    for (i = 0; i < len; i++)
-        if (work[i] == '\\')
-            work[i] = '/';
-
-    /* Fold "a/../b" down to "b". */
-    for (;;) {
-        char *dotdot = strstr(work, "/../");
-        char *prev;
-        if (!dotdot)
-            break;
-        *dotdot = 0;
-        prev = strrchr(work, '/');
-        if (!prev) { *dotdot = '/'; break; }
-        memmove(prev, dotdot + 3, strlen(dotdot + 3) + 1);
-    }
-    if (strlen(work) + 1 > out_size)
-        return 0;
-    strcpy(out, work);
-    return 1;
-}
+/* Sample paths go through ez2/vfs.c now: this had its own resolver that
+ * folded `..` but did not resolve case, so a .ezi naming IP_17.ssf against a
+ * file called ip_17.ssf lost the sample - 1,229 of them in a 400-chart
+ * sample. ez2play had a third version that did not even fold `..`. */
 
 /* ---- tempo map ---------------------------------------------------------- */
 
@@ -170,6 +147,7 @@ int main(int argc, char **argv)
 {
     const char *exe = 0, *chart_path = 0, *out_path = 0;
     double limit_seconds = 0.0;
+    int check_only = 0;
     char dir[2048], ezi_path[2048];
     const char *slash;
     unsigned char *chart_bytes = 0, *ezi_text = 0;
@@ -188,9 +166,12 @@ int main(int argc, char **argv)
         if (strcmp(argv[i], "--exe") == 0 && i + 1 < argc) exe = argv[++i];
         else if (strcmp(argv[i], "--seconds") == 0 && i + 1 < argc)
             limit_seconds = atof(argv[++i]);
+        else if (strcmp(argv[i], "--check") == 0) check_only = 1;
         else if (!chart_path) chart_path = argv[i];
         else if (!out_path)   out_path = argv[i];
     }
+    if (check_only && exe && chart_path)
+        out_path = "/dev/null";
     if (!exe || !chart_path || !out_path) {
         fputs("usage: ez2render --exe UNPACKED.exe CHART.ez OUT.wav "
               "[--seconds N]\n", stderr);
@@ -240,7 +221,7 @@ int main(int argc, char **argv)
         if (s->loaded)
             continue;
         if (!ez2_ezi_resolve(e->name, swapped, sizeof swapped) ||
-            !resolve_path(dir, swapped, full, sizeof full))
+            !ez2_vfs_resolve(dir, swapped, full, sizeof full))
             continue;
         s->bytes = slurp(full, &n);
         if (!s->bytes) { missing++; continue; }
@@ -248,6 +229,23 @@ int main(int argc, char **argv)
             free(s->bytes); s->bytes = 0; missing++; continue;
         }
         s->loaded = 1;
+    }
+
+    /* --check resolves the sample bank and stops. The audio path's sweep: a
+     * chart that mixes is a chart whose samples were found, and finding them
+     * is where the name-and-case rules bite (see scene/bga.c for the same
+     * problem twice over). */
+    if (check_only) {
+        long have = 0, want = 0;
+        int b;
+
+        for (b = 0; b < EZ2_EZI_SLOTS; b++)
+            if (bank[b].loaded)
+                have++;
+        want = have + missing;
+        printf("%s\tsamples=%ld/%ld\n", chart_path, have, want);
+        rc = missing ? 1 : 0;
+        goto done;
     }
 
     /* --- tempo map and song length --- */

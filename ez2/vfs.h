@@ -47,6 +47,17 @@ int ez2_vfs_child_ext(const char *dir, const char *ext, char *out, size_t n);
  * components as a null-terminated argument list. Returns 1 on success. */
 int ez2_vfs_path(char *out, size_t n, const char *dir, ...);
 
+/* A RELATIVE REFERENCE resolved against `dir`, one component at a time and
+ * each ignoring case. Backslashes count as separators, `.` is skipped and
+ * `..` pops - which a `.ezi` needs, because it may name another song's folder
+ * (`..\other\foo.ssf`).
+ *
+ * This exists because both `ez2play` and `ez2render` built these paths
+ * literally and had already drifted - one folded `..` and the other did not -
+ * and neither resolved case, so a `.ezi` naming `IP_17.ssf` against a file
+ * called `ip_17.ssf` silently lost the sample. Returns 1 on success. */
+int ez2_vfs_resolve(const char *dir, const char *ref, char *out, size_t n);
+
 #ifdef __cplusplus
 }
 #endif

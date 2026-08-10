@@ -136,3 +136,43 @@ int ez2_vfs_path(char *out, size_t n, const char *dir, ...)
         return 0;
     return (size_t)snprintf(out, n, "%s", cur) < n;
 }
+
+int ez2_vfs_resolve(const char *dir, const char *ref, char *out, size_t n)
+{
+    char cur[2048];
+    const char *p = ref;
+
+    if (dir == 0 || ref == 0 || out == 0)
+        return 0;
+    if ((size_t)snprintf(cur, sizeof cur, "%s", dir) >= sizeof cur)
+        return 0;
+
+    while (*p) {
+        char comp[256], next[2048];
+        size_t k = 0;
+
+        while (*p == '/' || *p == '\\')
+            p++;
+        while (*p && *p != '/' && *p != '\\' && k + 1 < sizeof comp)
+            comp[k++] = *p++;
+        comp[k] = 0;
+        if (k == 0)
+            break;
+
+        if (strcmp(comp, ".") == 0)
+            continue;
+        if (strcmp(comp, "..") == 0) {
+            char *slash = strrchr(cur, '/');
+            if (slash)
+                *slash = 0;
+            continue;
+        }
+        if (!ez2_vfs_child(cur, comp, next, sizeof next)) {
+            /* Not there under any spelling. Hand back the literal so the
+             * caller can report the name it actually wanted. */
+            return (size_t)snprintf(out, n, "%s/%s", cur, comp) < n ? 0 : 0;
+        }
+        memcpy(cur, next, sizeof cur);
+    }
+    return (size_t)snprintf(out, n, "%s", cur) < n;
+}

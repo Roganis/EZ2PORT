@@ -28,6 +28,7 @@
 #include "../ez2/chart.h"
 #include "../ez2/crypt.h"
 #include "../ez2/ezi.h"
+#include "../ez2/vfs.h"
 #include "../ez2/font.h"
 #include "../ez2/gds.h"
 #include "../ez2/keyconf.h"
@@ -926,8 +927,11 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                 continue;
             if (!ez2_ezi_resolve(e->name, swapped, sizeof swapped))
                 continue;
-            /* The .ezi may name another song's folder with a relative path. */
-            snprintf(full, sizeof full, "%s/%s", dir, swapped);
+            /* The .ezi may name another song's folder with a relative path,
+             * and it names files in whatever case it likes - both of which
+             * ez2_vfs_resolve handles and a bare snprintf did not. */
+            if (!ez2_vfs_resolve(dir, swapped, full, sizeof full))
+                snprintf(full, sizeof full, "%s/%s", dir, swapped);
             g_samples[e->note] = ezSoundLoad(full);
         }
         ez2_ezi_free(&index);
