@@ -181,6 +181,13 @@ typedef struct ez2_score {
     float gauge_max;
     int   failed;         /* the gauge reached zero at least once */
     int   model;          /* an ez2_score_model; KEYS unless set */
+    /* CV2's combo LATCH - `f1c0` @0x42e72e. The first scoring hit after a
+     * break ASSIGNS `count - 1` where every later one adds, so CV2's combo
+     * runs one behind: 0 on the first note, 1 on the second. Modelled rather
+     * than compensated for in the score, because the counter is also what the
+     * display and max_combo read - which is how the oracle's sink arm found
+     * it, with the score already agreeing to the point. */
+    int   cv2_started;
 
     /* Holds being paid out - see ez2_score_hold_begin. Sized for the widest
      * layout in the game (AndromedaMix, 18 lanes) with room over. */
@@ -278,8 +285,9 @@ typedef enum ez2_score_model {
  *                the port COMPUTES it, because the table is the game's data
  *                and reproducing it to one ulp is both possible and required.
  *   combo        only KOOL and COOL advance it - a GOOD scores and does not -
- *                and the first hit after a break assigns `count - 1` rather
- *                than adding, so the combo reads one behind.
+ *                and the first hit after a break ASSIGNS `count - 1` where
+ *                every later one adds (the `f1c0` latch @0x42e72e), so the
+ *                combo reads one behind: 0 on the first note, 1 on the second.
  *   grade        NOT the score percentage. @0x42e1ef selects the (KOOL+COOL)
  *                over notes ladder, which has seven steps instead of eleven -
  *                ez2_score_rank_hits, which already existed for Catch's arm

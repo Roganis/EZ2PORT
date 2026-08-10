@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include "judge.h"
 #include "scorekeeper.h"
 #include "ksongplayer.h"
@@ -192,9 +193,20 @@ static void judge_sweep(void)
     free(j);
 }
 
+
+/* The sink arm lives in its own translation unit (oracle_sink.cpp): it has to
+ * DEFINE a dozen of the game's globals to drive the sink with, and several of
+ * them are already defined above for the rank arm with different shapes. */
+extern void sink_sweep();
+
 int main(int argc, char **argv)
 {
     int i;
+
+    if (argc > 1 && strcmp(argv[1], "--sink") == 0) {
+        sink_sweep();
+        return 0;
+    }
 
     if (argc > 1 && strcmp(argv[1], "--judge") == 0) {
         judge_sweep();

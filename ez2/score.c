@@ -240,8 +240,15 @@ void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini)
         int builds = (s->model != EZ2_SCORE_CV2) || j != EZ2_J_GOOD;
 
         if (builds) {
-            s->combo++;
-            s->display_combo++;
+            if (s->model == EZ2_SCORE_CV2 && !s->cv2_started) {
+                /* @0x42e736: the first hit after a break ASSIGNS count-1. */
+                s->cv2_started = 1;
+                s->combo = 0;
+                s->display_combo = 0;
+            } else {
+                s->combo++;
+                s->display_combo++;
+            }
             if (s->display_combo > s->max_combo)
                 s->max_combo = s->display_combo;
         }
@@ -249,14 +256,14 @@ void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini)
          * must be taken AFTER the increment for catch, or a full-combo play
          * misses ez2_catch_score_max by one note's worth.
          *
-         * CV2 reads it BEFORE, in effect: its first hit after a break assigns
-         * `count - 1` rather than adding (@0x42e736), so the combo it scores
-         * the nth note at is n-1. Passing `combo - 1` here is that off-by-one
-         * without modelling the latch, which the port has no other use for. */
+         * CV2 reads the same post-update combo; its off-by-one lives in the
+         * counter itself (the latch above), not in the lookup. The oracle's
+         * sink arm is what separated the two - compensating here matched the
+         * score and left the DISPLAYED combo one too high. */
         if (s->model == EZ2_SCORE_CATCH)
             s->score += ez2_catch_note_value(s->combo);
         else if (s->model == EZ2_SCORE_CV2)
-            s->score += ez2_cv2_note_value(j, s->combo - 1);
+            s->score += ez2_cv2_note_value(j, s->combo);
         else
             s->score += ez2_score_value(j);
     } else {
@@ -269,6 +276,7 @@ void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini)
          * reset for grade 1 only; the keys modes are not Catch. */
         s->combo = 0;
         s->display_combo = 0;
+        s->cv2_started = 0;         /* @0x42e6df/@0x42e702 clear f1c0 too */
     }
 
     /* The difficulty scale the original multiplies each delta by

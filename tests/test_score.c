@@ -360,14 +360,22 @@ static void test_cv2_model(void)
     ez2_score_set_model(&s, EZ2_SCORE_CV2);
     for (i = 0; i < 10; i++)
         ez2_score_apply(&s, EZ2_J_KOOL, &ini);
-    check(s.combo == 10, "ten KOOLs build a combo of ten");
+    check(s.combo == 9,
+          "ten KOOLs build a combo of NINE - the first hit after a break "
+          "assigns count-1 rather than adding (the f1c0 latch @0x42e72e), so "
+          "CV2's combo runs one behind. Found by the oracle's sink arm, which "
+          "agreed on the score and not on the counter");
     ez2_score_apply(&s, EZ2_J_GOOD, &ini);
-    check(s.combo == 10,
+    check(s.combo == 9,
           "and a GOOD scores without advancing it - @0x42e6a7 sends only "
           "grades 5 and 4 to the increment arm");
     check(s.score > 0, "but it did score");
     ez2_score_apply(&s, EZ2_J_FAIL, &ini);
     check(s.combo == 0, "a FAIL still breaks it");
+    ez2_score_apply(&s, EZ2_J_KOOL, &ini);
+    check(s.combo == 0,
+          "and the latch is cleared with it, so the next hit restarts at zero "
+          "rather than continuing from one");
 
     /* A full combo is exactly the maximum, which is the invariant that
      * confirms the off-by-one in the combo the score is taken at. */

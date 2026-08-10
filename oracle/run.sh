@@ -35,7 +35,7 @@ fi
 export WINEPREFIX="$ROOT/tools/wineprefix"
 export WINEDEBUG="${WINEDEBUG:--all}"
 towin() { printf 'Z:%s' "$(printf '%s' "$1" | tr '/' '\\')"; }
-export INCLUDE="$(towin "$ROOT/include");$(towin "$ROOT/tools/msvc71/include");$(towin "$ROOT/tools/platformsdk/Include")"
+export INCLUDE="$(towin "$ROOT/include");$(towin "$ROOT/wip");$(towin "$ROOT/tools/msvc71/include");$(towin "$ROOT/tools/platformsdk/Include")"
 export LIB="$(towin "$ROOT/tools/msvc71/lib");$(towin "$ROOT/tools/platformsdk/Lib")"
 
 # ---- 1. the counts to test ------------------------------------------------
@@ -73,16 +73,24 @@ wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
 wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
      /FIjudge.h /Fojudge.obj "$(towin "$ROOT/wip/judge-grade.cpp")" \
      >> cl.log 2>&1 || { echo "FAIL: could not compile wip/judge-grade.cpp"; cat cl.log; exit 1; }
+# The sink, same caveat: decoded in wip/, not matched.
+wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
+     /I"$(towin "$ROOT/wip")" /Fosink.obj "$(towin "$ROOT/wip/sink.cpp")" \
+     >> cl.log 2>&1 || { echo "FAIL: could not compile wip/sink.cpp"; cat cl.log; exit 1; }
+wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
+     /I"$(towin "$ROOT/wip")" /Fooracle_sink.obj \
+     "$(towin "$ROOT/port/oracle/oracle_sink.cpp")" \
+     >> cl.log 2>&1 || { echo "FAIL: could not compile the sink arm"; cat cl.log; exit 1; }
 wine "$LINK" /nologo /out:oracle_vc.exe /incremental:no \
-     oracle_vc.obj scorerank.obj sound.obj judge.obj libcmt.lib \
+     oracle_vc.obj scorerank.obj sound.obj judge.obj sink.obj oracle_sink.obj libcmt.lib \
      >> cl.log 2>&1 || { echo "FAIL: could not link the oracle"; cat cl.log; exit 1; }
 
 # ---- 4. run both and diff -------------------------------------------------
 { wine ./oracle_vc.exe --rng; wine ./oracle_vc.exe --mix
-  wine ./oracle_vc.exe --judge
+  wine ./oracle_vc.exe --judge; wine ./oracle_vc.exe --sink
   wine ./oracle_vc.exe $PAIRS; } 2>/dev/null | tr -d '\r' > oracle.txt
 { "$OUT/oracle_port" --rng; "$OUT/oracle_port" --mix
-  "$OUT/oracle_port" --judge
+  "$OUT/oracle_port" --judge; "$OUT/oracle_port" --sink
   "$OUT/oracle_port" $PAIRS; } > port.txt
 
 n=$(wc -l < oracle.txt)
@@ -103,6 +111,10 @@ if diff -q oracle.txt port.txt > /dev/null; then
     echo "                         windows. NOT a matched function (84.11%,"
     echo "                         wip/judge-grade.cpp): this arm checks the"
     echo "                         port against the decomp's READING."
+    echo "      PlayerSlot::commit - @0x42e620, ten scripted plays through the"
+    echo "                         score, combo, gauge and tallies, on BOTH"
+    echo "                         scoring models. Also not matched"
+    echo "                         (wip/sink.cpp), same caveat."
     exit 0
 fi
 

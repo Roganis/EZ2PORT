@@ -73,9 +73,78 @@ static void judge_sweep(void)
     }
 }
 
+
+/* The SINK arm - see the caveat on the oracle side, which applies here too.
+ *
+ * The port's counterpart of `PlayerSlot::commit` is `ez2_score_apply`, and the
+ * two speak DIFFERENT GRADE NUMBERINGS: the game counts worst-first (1 MISS ..
+ * 5 KOOL) and ez2_judgement counts best-first. The script below is written in
+ * the GAME's numbering, so it converts, which is also the only place that
+ * conversion is exercised end to end. */
+static ez2_judgement from_game_grade(int g)
+{
+    return (ez2_judgement)(6 - g);
+}
+
+static void sink_play(int cv2, const char *name, const int *grades, int n)
+{
+    ez2_song_ini ini;
+    ez2_score s;
+    int i;
+
+    ez2_song_ini_defaults(&ini);
+    /* The reference chart's rates, by their .ini NAMES - which is the whole
+     * point: the oracle side sets the same numbers by OFFSET, so if the port
+     * ever re-crosses the two negative ones the two sides diverge. */
+    ini.gauge_cool = 0.3f;
+    ini.gauge_kool = 0.3f;   /* the parser mirrors Cool into Kool */
+    ini.gauge_good = 0.2f;
+    ini.gauge_miss = -1.8f;
+    ini.gauge_fail = -4.2f;
+
+    ez2_score_init(&s, 100.0f, 100.0f);
+    ez2_score_set_model(&s, cv2 ? EZ2_SCORE_CV2 : EZ2_SCORE_KEYS);
+
+    for (i = 0; i < n; i++) {
+        ez2_score_apply(&s, from_game_grade(grades[i]), &ini);
+        printf("sink %s %d g=%d score=%ld combo=%ld max=%ld gauge=%.4f "
+               "n=%ld,%ld,%ld,%ld,%ld\n",
+               name, i, grades[i], s.score, s.combo, s.max_combo,
+               (double)s.gauge,
+               s.counts[EZ2_J_MISS], s.counts[EZ2_J_FAIL],
+               s.counts[EZ2_J_GOOD], s.counts[EZ2_J_COOL],
+               s.counts[EZ2_J_KOOL]);
+    }
+}
+
+static void sink_sweep(void)
+{
+    static int all_kool[64], all_good[64], mixed[64], killer[64], longrun[400];
+    int i;
+
+    for (i = 0; i < 64; i++) all_kool[i] = 5;
+    for (i = 0; i < 64; i++) all_good[i] = 3;
+    for (i = 0; i < 64; i++) mixed[i] = 5 - (i % 5);
+    for (i = 0; i < 64; i++) killer[i] = (i < 40) ? 1 : 5;
+    for (i = 0; i < 400; i++) longrun[i] = (i % 17 == 16) ? 3 : 5;
+
+    for (i = 0; i < 2; i++) {
+        sink_play(i, i ? "cv2-kool"  : "key-kool",  all_kool, 64);
+        sink_play(i, i ? "cv2-good"  : "key-good",  all_good, 64);
+        sink_play(i, i ? "cv2-mixed" : "key-mixed", mixed,    64);
+        sink_play(i, i ? "cv2-kill"  : "key-kill",  killer,   64);
+        sink_play(i, i ? "cv2-long"  : "key-long",  longrun,  400);
+    }
+}
+
 int main(int argc, char **argv)
 {
     int i;
+
+    if (argc > 1 && strcmp(argv[1], "--sink") == 0) {
+        sink_sweep();
+        return 0;
+    }
 
     if (argc > 1 && strcmp(argv[1], "--judge") == 0) {
         judge_sweep();

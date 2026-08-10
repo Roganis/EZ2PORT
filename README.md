@@ -140,11 +140,13 @@ is compatible with either.
 
 The **differential oracle** (`port/oracle/run.sh`, also a ctest) compiles the
 decomp's own reconstructed code with the period VC7.1 toolchain and diffs it
-against the port's C — 4,725 cases, no game data and no window. Three of its
+against the port's C — 6,037 cases, no game data and no window. Three of its
 arms run *byte-verified* functions, so they are the original's behaviour
-rather than a description of it; the fourth (`Judge::grade`) runs a parked
-reconstruction and says so, because an arm is only as strong as the function
-behind it.
+rather than a description of it; two more (`Judge::grade` and
+`PlayerSlot::commit`, the judgement sink) run parked reconstructions and say
+so, because an arm is only as strong as the function behind it. The sink arm
+found a real defect on its first run — a combo counter one too high — that
+every unit test in the file had passed over.
 
 The `oracle_ini` test skips itself unless you point it at the real game:
 
