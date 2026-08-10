@@ -10,6 +10,7 @@
 #include "../ez2/mixparam.h"
 #include "../ez2/rng.h"
 #include "../ez2/score.h"
+#include "../ez2/songini.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,9 +40,47 @@ static void emit(int flag, int count, int score, int kool, int cool)
     printf("%d %d %d %d %d -> %d\n", flag, count, score, kool, cool, grade);
 }
 
+
+/* The JUDGE arm - see the caveat on the oracle side. The port judges |dt|
+ * against four nested windows; the original walks a six-entry table per side
+ * from the tightest down. The shipped defaults put grade 5 at 2 ticks, 4 at 4,
+ * 3 at 12 and 2 at 24, with the last two entries -1 and therefore unreachable
+ * - which is exactly the port's four-window model, and this sweep is what
+ * turns that from an argument into a measurement.
+ *
+ * The FAST/SLOW columns: the original tallies one only on a COOL, taking the
+ * side from the flag the sign test latched. `ez2_judge` has no such counters,
+ * so they are derived here from the grade and the sign - which is the claim
+ * being checked, not a restatement of it. */
+static void judge_sweep(void)
+{
+    ez2_song_ini ini;
+    int dt;
+
+    memset(&ini, 0, sizeof ini);
+    ini.kool_ticks = 2;
+    ini.cool_ticks = 4;
+    ini.good_ticks = 12;
+    ini.miss_ticks = 24;
+
+    for (dt = -40; dt <= 40; dt++) {
+        ez2_judgement j = ez2_judge((double)dt, &ini);
+        int g = (j == EZ2_J_NONE) ? 0 : EZ2_GAME_GRADE(j);
+        int fast = (g == 4 && dt < 0);
+        int slow = (g == 4 && dt >= 0);
+
+        printf("judge %d -> %d %d %d\n", dt, g, fast, slow);
+    }
+}
+
 int main(int argc, char **argv)
 {
     int i;
+
+    if (argc > 1 && strcmp(argv[1], "--judge") == 0) {
+        judge_sweep();
+        return 0;
+    }
 
     if (argc > 1 && strcmp(argv[1], "--mix") == 0) {
         static const int mixes[] = { 127, 96, 64, 1, 0 };

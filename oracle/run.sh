@@ -62,14 +62,27 @@ wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
 wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
      /Fosound.obj "$(towin "$ROOT/src/sound.cpp")" \
      >> cl.log 2>&1 || { echo "FAIL: could not compile src/sound.cpp"; cat cl.log; exit 1; }
+# The judge arm's function is NOT matched - see the caveat in oracle_vc.cpp.
+# It comes from wip/, which is the decomp's parked-but-decoded shelf, so this
+# arm checks the port against the decomp's reading rather than against the
+# original. Said out loud here because a reader of this script would otherwise
+# assume every object below is byte-verified, and one is not.
+# /FI because the wip file carries no include of its own - match.sh supplies
+# the header set, and this must not EDIT wip/ (see port/OWNERSHIP.md: the
+# decomp owns it, the port reads it).
+wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
+     /FIjudge.h /Fojudge.obj "$(towin "$ROOT/wip/judge-grade.cpp")" \
+     >> cl.log 2>&1 || { echo "FAIL: could not compile wip/judge-grade.cpp"; cat cl.log; exit 1; }
 wine "$LINK" /nologo /out:oracle_vc.exe /incremental:no \
-     oracle_vc.obj scorerank.obj sound.obj libcmt.lib \
+     oracle_vc.obj scorerank.obj sound.obj judge.obj libcmt.lib \
      >> cl.log 2>&1 || { echo "FAIL: could not link the oracle"; cat cl.log; exit 1; }
 
 # ---- 4. run both and diff -------------------------------------------------
 { wine ./oracle_vc.exe --rng; wine ./oracle_vc.exe --mix
+  wine ./oracle_vc.exe --judge
   wine ./oracle_vc.exe $PAIRS; } 2>/dev/null | tr -d '\r' > oracle.txt
 { "$OUT/oracle_port" --rng; "$OUT/oracle_port" --mix
+  "$OUT/oracle_port" --judge
   "$OUT/oracle_port" $PAIRS; } > port.txt
 
 n=$(wc -l < oracle.txt)
@@ -86,6 +99,10 @@ if diff -q oracle.txt port.txt > /dev/null; then
     echo "                         plus the implicit seed-1 start"
     echo "      setVolume/setPan - @0x40f4a0 / @0x40f550, every note volume"
     echo "                         0..127 across 5 mixes and 5 pan positions"
+    echo "      Judge::grade     - @0x426500, dt -40..40 through the shipped"
+    echo "                         windows. NOT a matched function (84.11%,"
+    echo "                         wip/judge-grade.cpp): this arm checks the"
+    echo "                         port against the decomp's READING."
     exit 0
 fi
 

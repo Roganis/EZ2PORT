@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "judge.h"
 #include "scorekeeper.h"
 #include "ksongplayer.h"
 #include "sound.h"
@@ -134,9 +135,71 @@ static void emit_mix(int master, int mixa, int mixb, int panpos, int v)
     free(pl);
 }
 
+
+/* ---- the JUDGE arm: the windows -> grade step ---------------------------
+ *
+ * READ THE CAVEAT BEFORE TRUSTING THIS ONE. Every other arm here compiles a
+ * function reccmp reports at 100%, so running it IS the original's behaviour.
+ * `Judge::grade` @0x426500 is NOT matched - it is at 84.11%, parked in
+ * `wip/judge-grade.cpp` on a single register choice - so this arm compares the
+ * port against the DECOMP'S READING of the grader rather than against the
+ * original itself. That is strictly weaker, and it is still worth having:
+ * the reading and the port's `ez2_judge` were written months apart from the
+ * same disassembly, and a disagreement between them is a real finding.
+ *
+ * Upgrade path: if 0x426500 ever matches, this arm becomes authoritative with
+ * no change to the sweep.
+ *
+ * WHAT IT SWEEPS. The shipped default window table @0x48ff98 is
+ * {-1, -1, 24, 12, 4, 2} in memory order, i.e. grade 5 at 2 ticks and grades 1
+ * and 0 unreachable. dt runs either side of the note past the outermost
+ * window, so every boundary is crossed in both directions - the port judges
+ * |dt| against ONE set of windows where the original has TWO tables, and a
+ * symmetric sweep is what makes that equivalence a measurement.
+ *
+ * The FAST/SLOW counters are printed too: only a COOL feeds them, and only
+ * once per press, so the sweep also pins that the side flag is consumed. */
+/* wip/judge-grade.cpp defines these; it declares no header of its own, since
+ * in the real binary they are file-scope globals with GLOBAL annotations. */
+extern int g_fastCount;   /* 0x1b2eaa8 */
+extern int g_slowCount;   /* 0x1b5f1a0 */
+
+static const int JUDGE_DEFAULTS[6] = { -1, -1, 24, 12, 4, 2 };
+
+static void judge_sweep(void)
+{
+    Judge *j = (Judge *)calloc(1, sizeof(Judge));
+    JudgeLane lane;
+    int dt;
+
+    memset(&lane, 0, sizeof lane);
+    for (dt = 0; dt < 6; dt++) {
+        lane.windows[0][dt] = JUDGE_DEFAULTS[dt];
+        lane.windows[1][dt] = JUDGE_DEFAULTS[dt];
+    }
+
+    for (dt = -40; dt <= 40; dt++) {
+        int before_fast = g_fastCount, before_slow = g_slowCount;
+        int g;
+
+        /* Press at time (1000 + dt) against a note at 1000. */
+        j->f24e8 = 0;
+        j->f24ec = 0;
+        g = j->grade(&lane, 1000 + dt, 1000);
+        printf("judge %d -> %d %d %d\n", dt, g,
+               g_fastCount - before_fast, g_slowCount - before_slow);
+    }
+    free(j);
+}
+
 int main(int argc, char **argv)
 {
     int i;
+
+    if (argc > 1 && strcmp(argv[1], "--judge") == 0) {
+        judge_sweep();
+        return 0;
+    }
 
     if (argc > 1 && strcmp(argv[1], "--mix") == 0) {
         static const int mixes[] = { 127, 96, 64, 1, 0 };

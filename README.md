@@ -130,6 +130,14 @@ the build says so and everything else still works. It is LGPL-2.1-or-later, or
 GPL-2.0-or-later when built `--enable-gpl`; `port/` is GPL-3.0-or-later, which
 is compatible with either.
 
+The **differential oracle** (`port/oracle/run.sh`, also a ctest) compiles the
+decomp's own reconstructed code with the period VC7.1 toolchain and diffs it
+against the port's C — 4,725 cases, no game data and no window. Three of its
+arms run *byte-verified* functions, so they are the original's behaviour
+rather than a description of it; the fourth (`Judge::grade`) runs a parked
+reconstruction and says so, because an arm is only as strong as the function
+behind it.
+
 The `oracle_ini` test skips itself unless you point it at the real game:
 
     EZ2_EXE=original/EZ2AC_Unpacked.exe \
