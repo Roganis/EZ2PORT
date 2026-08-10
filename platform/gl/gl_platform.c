@@ -438,8 +438,7 @@ void ezPlatformShutdown(void)
     SDL_Quit();
 }
 
-/* gl_input.c */
-void ez2_input_key(SDL_Scancode sc, int down, unsigned int time_ms);
+#include "../common/ezinput.h"
 
 int ezPlatformPump(void)
 {

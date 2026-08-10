@@ -127,6 +127,19 @@ if(SDL3_FOUND OR SDL2_FOUND)
   if(EZ2_RENDERER STREQUAL "sdlrenderer")
     add_executable(ez2bga tools/ez2bga.c)
     target_link_libraries(ez2bga PRIVATE ez2platform_sdl ez2scene ez2core m)
+
+    # And the player itself, now that the fallback has an input path.
+    add_executable(ez2play tools/ez2play.c)
+    target_link_libraries(ez2play PRIVATE ez2platform_sdl ez2scene ez2core m)
+
+    # The same invariant the GL build checks, on the other backend. If the two
+    # ever disagree the shared core is not the shared core.
+    add_test(NAME play_autoplay_sdl
+             COMMAND ez2play --auto --fast --frames 20000)
+    set_tests_properties(play_autoplay_sdl PROPERTIES
+      SKIP_RETURN_CODE 77
+      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
+      PASS_REGULAR_EXPRESSION "AUTOPLAY PERFECT")
     if(FFMPEG_FOUND)
       target_link_libraries(ez2bga PRIVATE ez2media)
       target_compile_definitions(ez2bga PRIVATE EZ2_HAVE_VIDEO=1)

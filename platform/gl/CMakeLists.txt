@@ -8,10 +8,10 @@ endif()
 
 add_library(ez2platform_gl STATIC
   gl_platform.c
-  gl_audio.c
-  gl_input.c
   glfuncs.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezpath.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezinput.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezaudio.c
 )
 target_include_directories(ez2platform_gl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 # ez2core for the .abm decoder: textures load straight from the game's own

@@ -1,4 +1,4 @@
-/* Keyboard input for the OpenGL backend.
+/* Keyboard input, shared by every backend.
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../../LICENSE.
@@ -15,8 +15,15 @@
  * The events are filled by the same SDL event pump that drives ezPlatformPump,
  * so a key pressed and released inside one frame is still seen - which a
  * level-only reading loses entirely.
+ *
+ * THIS IS BACKEND-INDEPENDENT AND LIVES HERE FOR THAT REASON. It was
+ * gl_input.c, and the SDL_Renderer backend simply had no input at all - so
+ * ez2play could only ever run on one of the two, and the fallback could not be
+ * compared against the real thing on anything a person plays. Nothing in it is
+ * about a renderer: both backends sit on SDL3, and a scancode is a scancode.
  */
 #include "../platform.h"
+#include "ezinput.h"
 
 #include <SDL3/SDL.h>
 

@@ -35,11 +35,13 @@ below is what it is built from.
   shader driven by the sixteen combiner recipes transcribed from `m408130`, so
   all sixteen work rather than the five `SDL_Renderer` can express — and it
   loads the game's `.abm` textures directly. `platform/sdl/`
-  (`-DEZ2_RENDERER=sdlrenderer`) is the fallback, and `ez2bga` builds against
-  **either** — which is what makes it a real second opinion rather than a
-  claim: the same scene rendered through both agrees to within blending and
-  filtering (1.9% of pixels, mean channel-sum difference 6 of 765). It has no
-  input path, so `ez2play` is GL-only. Audio,
+  (`-DEZ2_RENDERER=sdlrenderer`) is the fallback, and **both `ez2bga` and
+  `ez2play` build against either** — which is what makes it a real second
+  opinion rather than a claim. The same scene through both agrees to within
+  blending and filtering (1.9% of pixels, mean channel-sum difference 6 of
+  765), and the same chart autoplays to the same score, combo and grade on
+  both. Input and audio are backend-independent and live in
+  `platform/common/`; only drawing differs. Audio,
   input, the cabinet and the 3D camera are stubs marked TODO with the address
   each owes.
 * **Text, in the game's own font.** `ez2/font.c` reads the two files the game
@@ -141,7 +143,7 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     platform/sdl/         the SDL_Renderer backend (fallback)
     media/video.[ch]      .spv (ASF/WMV) decoding, via ffmpeg - its own target
     scene/bga.[ch]        the .scr scene composited - ten sections, one clock
-    platform/common/      backend-independent pieces (asset path resolution)
+    platform/common/      backend-independent pieces: paths, input, audio
     platform/win32/       DDraw7/DSound/DInput reference implementation (todo)
     shims/                COM-shaped adapters so reconstructed code compiles
                           unchanged against the seam (todo)

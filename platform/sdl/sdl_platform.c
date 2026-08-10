@@ -20,6 +20,7 @@
  */
 #include "../platform.h"
 #include "../../ez2/abm.h"
+#include "../common/ezinput.h"
 
 #include <SDL3/SDL.h>
 
@@ -88,10 +89,18 @@ int ezPlatformPump(void)
     int running = 1;
 
     while (SDL_PollEvent(&e)) {
-        if (e.type == SDL_EVENT_QUIT)
+        if (e.type == SDL_EVENT_QUIT) {
             running = 0;
-        else if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE)
-            running = 0;
+        } else if (e.type == SDL_EVENT_KEY_DOWN ||
+                   e.type == SDL_EVENT_KEY_UP) {
+            if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE)
+                running = 0;
+            /* The event carries the time it ARRIVED, which is what judgement
+             * needs - a level polled once a frame cannot resolve a 6 ms
+             * window at 16.7 ms of granularity. SDL timestamps in ns. */
+            ez2_input_key(e.key.scancode, e.type == SDL_EVENT_KEY_DOWN,
+                          (unsigned int)(e.key.timestamp / 1000000u));
+        }
     }
     return running;
 }
@@ -477,6 +486,12 @@ void ezFillRect(int x, int y, int w, int h, unsigned int argb)
     SDL_SetRenderDrawBlendMode(g_renderer, g_blend);
 }
 
+static int g_text_scale = 2;
+
+/* The built-in font's cell multiplier. An application font is drawn at its own
+ * size times this, exactly as the GL backend does it. */
+void ezSetTextScale(int scale) { g_text_scale = scale > 0 ? scale : 1; }
+
 static EzTextDecode g_text_decode;
 static void        *g_text_ctx;
 
@@ -583,12 +598,12 @@ void ezDrawText(int x, int y, const char *utf8, unsigned int argb)
                     if (gl.bits[row * gl.stride + (col >> 3)] &
                         (unsigned char)(1u << (col & 7))) {
                         SDL_FRect r;
-                        r.x = (float)(px + col);
-                        r.y = (float)(y + row);
-                        r.w = r.h = 1.0f;
+                        r.x = (float)(px + col * g_text_scale);
+                        r.y = (float)(y + row * g_text_scale);
+                        r.w = r.h = (float)g_text_scale;
                         SDL_RenderFillRect(g_renderer, &r);
                     }
-            px += gl.advance;
+            px += gl.advance * g_text_scale;
         }
         return;
     }
@@ -630,27 +645,14 @@ void ezSetProjection(float nearZ, float farZ, float fovRadians)
 }
 
 /* ---- audio -------------------------------------------------------------- */
-/* TODO. EzSubsystem's DirectSound half; the mixer is at +0x54 and the game is
- * 44.1 kHz (docs/PORTING.md section 5). Nothing here yet. */
-EzSound *ezSoundLoad(const char *path)          { (void)path; return 0; }
-void     ezSoundFree(EzSound *s)                { (void)s; }
-void     ezSoundPlay(EzSound *s, int loop)      { (void)s; (void)loop; }
-void     ezSoundStop(EzSound *s)                { (void)s; }
-void     ezSoundVolume(EzSound *s, int v)       { (void)s; (void)v; }
-void     ezSoundPan(EzSound *s, int p)          { (void)s; (void)p; }
-int      ezSoundPlaying(EzSound *s)             { (void)s; return 0; }
+/* Audio is platform/common/ezaudio.c now - one implementation, both backends.
+ * This backend had seven stubs returning nothing, which is the other half of
+ * why ez2play was GL-only. */
 
 /* ---- input -------------------------------------------------------------- */
-/* TODO. Obj40C180's polled DirectInput half - 128 channels, four-state press
- * tracker (include/bigbase.h). The keyboard state below is a placeholder so
- * the seam is callable; it maps nothing yet. */
-void ezInputPoll(void) { }
+/* Input is platform/common/ezinput.c now - one implementation, both backends.
+ * This backend had none at all, which is why ez2play was GL-only. */
 
-int ezInputDown(int channel)
-{
-    (void)channel;
-    return 0;
-}
 
 /* ---- cabinet I/O -------------------------------------------------------- */
 /* Reporting "no board" is a complete and CORRECT implementation for a port:

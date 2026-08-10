@@ -17,6 +17,10 @@
  * frames the device has actually consumed, so a stall in the render loop moves
  * the picture and never the music. Using ezTimeMs instead would let a dropped
  * frame silently shift every judgement.
+ *
+ * BACKEND-INDEPENDENT, and here for the same reason the input layer is: there
+ * is not one GL call in it. It was gl_audio.c, which meant the SDL_Renderer
+ * fallback had no sound and so could not run the player at all.
  */
 #include "../platform.h"
 #include "../../ez2/ssf.h"
