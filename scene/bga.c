@@ -8,6 +8,7 @@
 #include "../ez2/scr.h"
 #include "../ez2/str.h"
 #include "../ez2/vfs.h"
+#include "../ez2/file.h"
 #include "../platform/platform.h"
 #ifdef EZ2_HAVE_VIDEO
 #include "../media/video.h"
@@ -58,24 +59,6 @@ const char *ez2_bga_strerror(int err)
     }
 }
 
-static unsigned char *slurp(const char *path, size_t *n)
-{
-    FILE *f = fopen(path, "rb");
-    unsigned char *b;
-    long sz;
-
-    if (!f)
-        return 0;
-    if (fseek(f, 0, SEEK_END) != 0 || (sz = ftell(f)) < 0 ||
-        fseek(f, 0, SEEK_SET) != 0) { fclose(f); return 0; }
-    b = (unsigned char *)malloc((size_t)sz + 1);
-    if (!b) { fclose(f); return 0; }
-    if (fread(b, 1, (size_t)sz, f) != (size_t)sz) { free(b); fclose(f); return 0; }
-    b[sz] = 0;
-    fclose(f);
-    *n = (size_t)sz;
-    return b;
-}
 
 /* ---- one clip ------------------------------------------------------------ */
 
@@ -116,7 +99,7 @@ static int load_section(ez2_bga *b, Section *s, const ez2_scr_event *e,
             snprintf(clip, sizeof clip, "%s/%s", b->dir, leaf);
     }
 
-    bytes = slurp(clip, &n);
+    bytes = ez2_file_read(clip, &n);
     if (!bytes)
         return 0;
     if (ez2_str_parse(bytes, n, &s->clip) != EZ2_STR_OK) {
@@ -271,7 +254,7 @@ int ez2_bga_open_file(const char *scr_path, ez2_bga **out)
         return EZ2_BGA_ERR_ARG;
     *out = 0;
 
-    bytes = slurp(scr_path, &n);
+    bytes = ez2_file_read(scr_path, &n);
     if (bytes == 0)
         return EZ2_BGA_ABSENT;
 

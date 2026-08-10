@@ -27,6 +27,7 @@
 #include "../ez2/vfs.h"
 #include "../scene/bga.h"
 #include "../ez2/str.h"
+#include "../ez2/file.h"
 #include "../platform/platform.h"
 #ifdef EZ2_HAVE_VIDEO
 #include "../media/video.h"
@@ -49,24 +50,6 @@ typedef struct {
     int        count;
 } LayerTex;
 
-static unsigned char *slurp(const char *path, size_t *n)
-{
-    FILE *f = fopen(path, "rb");
-    unsigned char *b;
-    long sz;
-
-    if (!f)
-        return 0;
-    if (fseek(f, 0, SEEK_END) != 0 || (sz = ftell(f)) < 0 ||
-        fseek(f, 0, SEEK_SET) != 0) { fclose(f); return 0; }
-    b = (unsigned char *)malloc((size_t)sz + 1);
-    if (!b) { fclose(f); return 0; }
-    if (fread(b, 1, (size_t)sz, f) != (size_t)sz) { free(b); fclose(f); return 0; }
-    b[sz] = 0;
-    fclose(f);
-    *n = (size_t)sz;
-    return b;
-}
 
 /* A clip's textures live beside it. The names in the file carry no directory,
  * and the game's own loader resolves them against the clip's folder. */
@@ -340,7 +323,7 @@ int main(int argc, char **argv)
 #endif
     }
 
-    bytes = slurp(path, &n);
+    bytes = ez2_file_read(path, &n);
     if (!bytes) {
         if (getenv("EZ2_SKIP_IF_ABSENT")) {
             printf("SKIP: cannot read %s\n", path);

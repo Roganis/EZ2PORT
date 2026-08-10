@@ -24,6 +24,7 @@
 #include "../ez2/crypt.h"
 #include "../ez2/keytable.h"
 #include "../ez2/mode.h"
+#include "../ez2/file.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -44,23 +45,6 @@ static long g_unknown_mode, g_unparsed;
 static ez2_keytable g_key;
 static int g_verbose;
 
-static unsigned char *slurp(const char *path, size_t *n)
-{
-    FILE *f = fopen(path, "rb");
-    unsigned char *b;
-    long sz;
-
-    if (!f)
-        return 0;
-    if (fseek(f, 0, SEEK_END) != 0 || (sz = ftell(f)) < 0 ||
-        fseek(f, 0, SEEK_SET) != 0) { fclose(f); return 0; }
-    b = (unsigned char *)malloc((size_t)sz + 1);
-    if (!b) { fclose(f); return 0; }
-    if (fread(b, 1, (size_t)sz, f) != (size_t)sz) { free(b); fclose(f); return 0; }
-    fclose(f);
-    *n = (size_t)sz;
-    return b;
-}
 
 static int ends_with_ez(const char *name)
 {
@@ -90,7 +74,7 @@ static void visit(const char *path)
         return;
     }
 
-    raw = slurp(path, &n);
+    raw = ez2_file_read(path, &n);
     if (!raw)
         return;
     plain = (unsigned char *)malloc(n + 1);

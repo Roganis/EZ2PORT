@@ -25,6 +25,7 @@
 #include "../ez2/vfs.h"
 #include "../ez2/keytable.h"
 #include "../ez2/ssf.h"
+#include "../ez2/file.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -35,45 +36,7 @@
 
 /* ---- file helpers ------------------------------------------------------- */
 
-static unsigned char *slurp(const char *path, size_t *n)
-{
-    FILE *f = fopen(path, "rb");
-    unsigned char *b;
-    long sz;
 
-    if (!f)
-        return 0;
-    if (fseek(f, 0, SEEK_END) != 0 || (sz = ftell(f)) < 0 ||
-        fseek(f, 0, SEEK_SET) != 0) { fclose(f); return 0; }
-    b = (unsigned char *)malloc((size_t)sz + 1);
-    if (!b) { fclose(f); return 0; }
-    if (fread(b, 1, (size_t)sz, f) != (size_t)sz) { free(b); fclose(f); return 0; }
-    b[sz] = 0;
-    fclose(f);
-    *n = (size_t)sz;
-    return b;
-}
-
-static unsigned char *slurp_decrypted(const char *path, const char *exe,
-                                      ez2_keykind kind, size_t *n)
-{
-    ez2_keytable key;
-    unsigned char *raw = slurp(path, n);
-    unsigned char *plain;
-
-    if (!raw)
-        return 0;
-    if (ez2_keytable_from_exe(exe, kind, &key) != EZ2_KT_OK) {
-        free(raw);
-        return 0;
-    }
-    plain = (unsigned char *)malloc(*n + 1);
-    if (!plain) { free(raw); return 0; }
-    ez2_decrypt(raw, *n, plain, &key);
-    plain[*n] = 0;
-    free(raw);
-    return plain;
-}
 
 /* Resolve a possibly-relative, backslashed, wrongly-cased reference against a
  * base directory. The same problem ezPathResolve solves in the platform layer;
@@ -181,7 +144,7 @@ int main(int argc, char **argv)
     /* --- chart --- */
     if (!check_exe(exe))
         return 1;
-    chart_bytes = slurp_decrypted(chart_path, exe, EZ2_KEY_EZ, &chart_n);
+    chart_bytes = ez2_file_read_decrypted(chart_path, exe, EZ2_KEY_EZ, &chart_n);
     if (!chart_bytes) {
         fprintf(stderr, "ez2render: cannot read/decrypt %s\n", chart_path);
         return 1;
@@ -202,7 +165,7 @@ int main(int argc, char **argv)
         if (l > 3)
             snprintf(ezi_path + l - 2, sizeof ezi_path - (l - 2), "ezi");
     }
-    ezi_text = slurp_decrypted(ezi_path, exe, EZ2_KEY_EZI, &ezi_n);
+    ezi_text = ez2_file_read_decrypted(ezi_path, exe, EZ2_KEY_EZI, &ezi_n);
     if (!ezi_text || ez2_ezi_parse((char *)ezi_text, ezi_n, &index) != EZ2_EZI_OK) {
         fprintf(stderr, "ez2render: cannot read the keysound index %s\n", ezi_path);
         goto done;
@@ -223,7 +186,7 @@ int main(int argc, char **argv)
         if (!ez2_ezi_resolve(e->name, swapped, sizeof swapped) ||
             !ez2_vfs_resolve(dir, swapped, full, sizeof full))
             continue;
-        s->bytes = slurp(full, &n);
+        s->bytes = ez2_file_read(full, &n);
         if (!s->bytes) { missing++; continue; }
         if (ez2_ssf_parse(s->bytes, n, &s->ssf) != EZ2_SSF_OK) {
             free(s->bytes); s->bytes = 0; missing++; continue;

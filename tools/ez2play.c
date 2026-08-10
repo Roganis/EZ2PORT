@@ -40,6 +40,7 @@
 #include "../ez2/songdb.h"
 #include "../ez2/songini.h"
 #include "../ez2/speed.h"
+#include "../ez2/file.h"
 #include "../scene/bga.h"
 #include "../platform/platform.h"
 
@@ -98,39 +99,21 @@ static EzSound  *g_samples[EZ2_EZI_SLOTS];
 
 /* ---- loading ------------------------------------------------------------ */
 
-static unsigned char *slurp(const char *path, size_t *n)
-{
-    FILE *f = fopen(path, "rb");
-    unsigned char *b;
-    long sz;
-
-    if (!f)
-        return 0;
-    if (fseek(f, 0, SEEK_END) != 0 || (sz = ftell(f)) < 0 ||
-        fseek(f, 0, SEEK_SET) != 0) { fclose(f); return 0; }
-    b = (unsigned char *)malloc((size_t)sz + 1);
-    if (!b) { fclose(f); return 0; }
-    if (fread(b, 1, (size_t)sz, f) != (size_t)sz) { free(b); fclose(f); return 0; }
-    b[sz] = 0;
-    fclose(f);
-    *n = (size_t)sz;
-    return b;
-}
 
 /* Load the key tables ONCE, up front, and fail loudly there.
  *
  * Doing it per file made every failure look like a bad file: a mistyped or
  * relative --exe reported "cannot read CHART.ez as a chart", which points at
  * the one thing that was fine. Diagnostics should name the thing that broke. */
-static int         keys_ready[EZ2_KEY_COUNT];
-static ez2_keytable keys[EZ2_KEY_COUNT];
-
+/* The tables themselves are ez2_file_read_decrypted's business - it caches one
+ * per kind. This only proves, once and early, that they CAN be had. */
 static int load_keys(const char *exe)
 {
+    ez2_keytable probe;
     int k, rc;
 
     for (k = 0; k < EZ2_KEY_COUNT; k++) {
-        rc = ez2_keytable_from_exe(exe, (ez2_keykind)k, &keys[k]);
+        rc = ez2_keytable_from_exe(exe, (ez2_keykind)k, &probe);
         if (rc != EZ2_KT_OK) {
             fprintf(stderr,
                     "ez2play: --exe %s: %s\n"
@@ -140,29 +123,10 @@ static int load_keys(const char *exe)
                     exe, ez2_keytable_strerror(rc));
             return 0;
         }
-        keys_ready[k] = 1;
     }
     return 1;
 }
 
-static unsigned char *slurp_decrypted(const char *path, const char *exe,
-                                      ez2_keykind kind, size_t *n)
-{
-    ez2_keytable key;
-    unsigned char *raw = slurp(path, n), *plain;
-
-    (void)exe;
-    if (!raw)
-        return 0;
-    if (!keys_ready[kind]) { free(raw); return 0; }
-    key = keys[kind];
-    plain = (unsigned char *)malloc(*n + 1);
-    if (!plain) { free(raw); return 0; }
-    ez2_decrypt(raw, *n, plain, &key);
-    plain[*n] = 0;
-    free(raw);
-    return plain;
-}
 
 /* The tempo map, same shape as ez2render's. */
 /* The tempo map lives in ez2/chart.c - it was three copies, one per tool, and
@@ -777,7 +741,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     /* --- chart, rules and lanes --- */
     if (!load_keys(exe))
         return 1;
-    chart_bytes = slurp_decrypted(chart_path, exe, EZ2_KEY_EZ, &n);
+    chart_bytes = ez2_file_read_decrypted(chart_path, exe, EZ2_KEY_EZ, &n);
     if (!chart_bytes || ez2_chart_parse(chart_bytes, n, &chart) != EZ2_CHART_OK) {
         if (getenv("EZ2_SKIP_IF_ABSENT")) {
             fprintf(stdout, "SKIP: cannot read %s\n", chart_path);
@@ -818,7 +782,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     snprintf(sibling, sizeof sibling, "%s", chart_path);
     { size_t l = strlen(sibling);
       if (l > 3 && l + 2 < sizeof sibling) strcpy(sibling + l - 2, "ini"); }
-    ini_text = slurp_decrypted(sibling, exe, EZ2_KEY_INI, &n);
+    ini_text = ez2_file_read_decrypted(sibling, exe, EZ2_KEY_INI, &n);
     if (ini_text) ez2_song_ini_parse((const char *)ini_text, n, &ini);
     else          ez2_song_ini_defaults(&ini);
     /* The game judges with the file's windows PLUS 3 ticks (@0x430793), never
@@ -915,7 +879,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     snprintf(sibling, sizeof sibling, "%s", chart_path);
     { size_t l = strlen(sibling);
       if (l > 3 && l + 2 < sizeof sibling) strcpy(sibling + l - 2, "ezi"); }
-    ezi_text = slurp_decrypted(sibling, exe, EZ2_KEY_EZI, &n);
+    ezi_text = ez2_file_read_decrypted(sibling, exe, EZ2_KEY_EZI, &n);
     if (ezi_text && ez2_ezi_parse((const char *)ezi_text, n, &index) == EZ2_EZI_OK) {
         char dir[1024], swapped[EZ2_EZI_NAME], full[2048];
         const char *slash = strrchr(chart_path, '/');

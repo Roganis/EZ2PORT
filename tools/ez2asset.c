@@ -23,6 +23,7 @@
 #include "../ez2/ssf.h"
 #include "../ez2/scr.h"
 #include "../ez2/str.h"
+#include "../ez2/file.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,23 +34,6 @@
 static int opt_key = 1;     /* apply the border colour key when writing PNGs */
 static const char *g_exe;   /* --exe, for the formats that need decrypting */
 
-static unsigned char *slurp(const char *path, size_t *n)
-{
-    FILE *f = fopen(path, "rb");
-    unsigned char *b;
-    long sz;
-
-    if (!f)
-        return 0;
-    if (fseek(f, 0, SEEK_END) != 0 || (sz = ftell(f)) < 0 ||
-        fseek(f, 0, SEEK_SET) != 0) { fclose(f); return 0; }
-    b = (unsigned char *)malloc((size_t)sz ? (size_t)sz : 1);
-    if (!b) { fclose(f); return 0; }
-    if (fread(b, 1, (size_t)sz, f) != (size_t)sz) { free(b); fclose(f); return 0; }
-    fclose(f);
-    *n = (size_t)sz;
-    return b;
-}
 
 static const char *ext_of(const char *path)
 {
@@ -79,7 +63,7 @@ static int ext_is(const char *path, const char *want)
 static int cmd_info(const char *path)
 {
     size_t n = 0;
-    unsigned char *d = slurp(path, &n);
+    unsigned char *d = ez2_file_read(path, &n);
     int w, h, bpp, ver, rc;
 
     if (!d) {
@@ -234,7 +218,7 @@ static int cmd_info(const char *path)
 static int cmd_png(const char *in, const char *out)
 {
     size_t n = 0;
-    unsigned char *d = slurp(in, &n);
+    unsigned char *d = ez2_file_read(in, &n);
     ez2_image img;
     int rc, keyed;
 
@@ -428,7 +412,7 @@ static void sweep_file(const char *path, Sweep *s, const ez2_keytable *ini_key,
     unsigned char *d;
 
     s->files++;
-    d = slurp(path, &n);
+    d = ez2_file_read(path, &n);
     if (!d)
         return;
 

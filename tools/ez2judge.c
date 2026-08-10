@@ -30,46 +30,13 @@
 #include "../ez2/stageini.h"
 #include "../ez2/vfs.h"
 #include "../ez2/songini.h"
+#include "../ez2/file.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-static unsigned char *slurp(const char *path, size_t *n)
-{
-    FILE *f = fopen(path, "rb");
-    unsigned char *b;
-    long sz;
 
-    if (!f)
-        return 0;
-    if (fseek(f, 0, SEEK_END) != 0 || (sz = ftell(f)) < 0 ||
-        fseek(f, 0, SEEK_SET) != 0) { fclose(f); return 0; }
-    b = (unsigned char *)malloc((size_t)sz + 1);
-    if (!b) { fclose(f); return 0; }
-    if (fread(b, 1, (size_t)sz, f) != (size_t)sz) { free(b); fclose(f); return 0; }
-    b[sz] = 0;
-    fclose(f);
-    *n = (size_t)sz;
-    return b;
-}
-
-static unsigned char *slurp_decrypted(const char *path, const char *exe,
-                                      ez2_keykind kind, size_t *n)
-{
-    ez2_keytable key;
-    unsigned char *raw = slurp(path, n), *plain;
-
-    if (!raw)
-        return 0;
-    if (ez2_keytable_from_exe(exe, kind, &key) != EZ2_KT_OK) { free(raw); return 0; }
-    plain = (unsigned char *)malloc(*n + 1);
-    if (!plain) { free(raw); return 0; }
-    ez2_decrypt(raw, *n, plain, &key);
-    plain[*n] = 0;
-    free(raw);
-    return plain;
-}
 
 /* THE WINDOWS ARE IN TICKS, SO A MILLISECOND OFFSET NEEDS THE LOCAL BPM.
  * `--offset`/`--jitter` are milliseconds because that is what an input error
@@ -318,7 +285,7 @@ int main(int argc, char **argv)
         }
         ez2_songdb_free(&db);
     }
-    chart_bytes = slurp_decrypted(chart_path, exe, EZ2_KEY_EZ, &chart_n);
+    chart_bytes = ez2_file_read_decrypted(chart_path, exe, EZ2_KEY_EZ, &chart_n);
     if (!chart_bytes || ez2_chart_parse(chart_bytes, chart_n, &chart) != EZ2_CHART_OK) {
         fprintf(stderr, "ez2judge: cannot read %s as a chart\n", chart_path);
         free(chart_bytes);
@@ -335,7 +302,7 @@ int main(int argc, char **argv)
         if (l > 3)
             snprintf(ini_path + l - 2, sizeof ini_path - (l - 2), "ini");
     }
-    ini_text = slurp_decrypted(ini_path, exe, EZ2_KEY_INI, &ini_n);
+    ini_text = ez2_file_read_decrypted(ini_path, exe, EZ2_KEY_INI, &ini_n);
     if (ini_text) {
         ez2_song_ini_parse((const char *)ini_text, ini_n, &ini);
     } else {

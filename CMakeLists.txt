@@ -40,6 +40,7 @@ add_library(ez2core STATIC
   ez2/mixparam.c
   ez2/songdb.c
   ez2/vfs.c
+  ez2/file.c
   ez2/ranking.c
   ez2/font.c
   ez2/keyconf.c
