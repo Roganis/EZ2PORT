@@ -217,8 +217,12 @@ void ez2_score_init(ez2_score *s, float gauge_start, float gauge_max);
  *            is real gameplay rather than a reachable-in-principle path.
  *
  *   `flag`   gates the combo AND NOTHING ELSE. Zero still scores and still
- *            moves the gauge - it simply does not touch the combo. The hold
- *            pump @0x42f66e and the lane-swap path @0x4304d8 use it.
+ *            moves the gauge - it simply does not touch the combo. Only the
+ *            keys commit @0x42fd90 passes it variable (its two sites
+ *            0x43026c/0x4304d8, zero on the release path); every other site
+ *            passes 1. (Site attribution corrected 2026-08-10; 0x42f66e is
+ *            in the unread caller @0x42f4e0, not the hold pump, and passes
+ *            a constant 1.)
  *
  * Prefer this in anything replaying the original's own event stream; prefer
  * `ez2_score_apply` for an ordinary judged note. */

@@ -11,3 +11,9 @@ keytable-*.bin
 *.ini.plain
 *.ez.plain
 *.ezi.plain
+
+# Captured oracle traces (docs/oracle-trace.md): the stage snapshot carries
+# gauge rates parsed out of chart .ini data - game-derived, like the .plain
+# files above. Generate locally; never commit one.
+*.trace
+traces/

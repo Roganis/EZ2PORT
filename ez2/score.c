@@ -257,8 +257,10 @@ void ez2_score_commit(ez2_score *s, ez2_judgement j, long count, int flag,
          * @0x42e620 - both increment arms, the CV2 latch and the reset - sits
          * under `if (flag != 0)`, while the score, the gauge and the per-grade
          * counter are all outside it. So a zero-flag event still scores and
-         * still moves the gauge; it just does not touch the combo. The hold
-         * pump @0x42f66e and the lane-swap path @0x4304d8 are what use it. */
+         * still moves the gauge; it just does not touch the combo. The keys
+         * commit @0x42fd90 is what uses it - its two sites 0x43026c/0x4304d8
+         * are the only ones that pass a variable flag (zero on the release
+         * path); every other site passes a constant 1. */
         if (builds && flag) {
             if (s->model == EZ2_SCORE_CV2 && !s->cv2_started) {
                 /* @0x42e736: the first hit after a break ASSIGNS count-1. */
