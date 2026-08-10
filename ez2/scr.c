@@ -230,7 +230,7 @@ int ez2_scr_parse(const unsigned char *data, size_t n, ez2_scr *out)
         return EZ2_SCR_OK;               /* an empty scene is a valid scene */
     }
 
-    /* THE HEADERLESS LEGACY FILES ONLY. Eleven of the library's 305 have no
+    /* THE HEADERLESS LEGACY FILES ONLY. Twelve of the library's 314 have no
      * magic and the section walk has nothing to anchor on, so they keep the
      * old heuristic: find a plausible name and read the two words in front of
      * it. It cannot report sections, and does not pretend to. */

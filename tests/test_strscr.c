@@ -11,9 +11,13 @@
 #include "../ez2/scr.h"
 #include "../ez2/str.h"
 
+#include "../ez2/file.h"
+
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 static int failures;
 
@@ -396,9 +400,124 @@ static void test_asset_name(void)
           "and a null name is refused");
 }
 
+/* ---- the whole shipped library, when it is there ------------------------
+ *
+ * THE SYNTHETIC FIXTURES ABOVE ARE VARIANTS SOMEBODY NOTICED. This walks every
+ * file instead, because three separate sweeps in this project each found a
+ * defect that hand-picked cases had missed, and because the variant SPLIT is a
+ * fact worth pinning: if a future change to the magic tests silently reclassed
+ * a family, the counts move and nothing else would say so.
+ *
+ * The magic tests are also the port's own strictness, not the game's: `STRM`
+ * appears nowhere in the binary, so the original cannot be comparing it. Ours
+ * agreeing with the data on every file is what justifies keeping it. */
+typedef struct sweep {
+    int str_total, str_v148, str_ascii, str_legacy, str_bad;
+    int scr_total, scr_magic, scr_legacy, scr_bad;
+} sweep;
+
+static void sweep_dir(const char *dir, sweep *sw)
+{
+    DIR *d = opendir(dir);
+    struct dirent *e;
+
+    if (!d)
+        return;
+    while ((e = readdir(d)) != 0) {
+        char path[4096];
+        struct stat st;
+        const char *dot;
+
+        if (e->d_name[0] == '.')
+            continue;
+        if ((size_t)snprintf(path, sizeof path, "%s/%s", dir, e->d_name) >=
+            sizeof path)
+            continue;
+        if (stat(path, &st) != 0)
+            continue;
+        if (S_ISDIR(st.st_mode)) {
+            sweep_dir(path, sw);
+            continue;
+        }
+        dot = strrchr(e->d_name, '.');
+        if (!dot)
+            continue;
+
+        if (strcasecmp(dot, ".str") == 0) {
+            size_t n;
+            unsigned char *b = ez2_file_read(path, &n);
+            ez2_str s;
+            sw->str_total++;
+            if (!b) { sw->str_bad++; continue; }
+            if (ez2_str_parse(b, n, &s) != EZ2_STR_OK) {
+                sw->str_bad++;
+            } else {
+                if (s.variant == EZ2_STR_V148)        sw->str_v148++;
+                else if (s.variant == EZ2_STR_ASCII)  sw->str_ascii++;
+                else                                  sw->str_legacy++;
+                ez2_str_free(&s);
+            }
+            free(b);
+        } else if (strcasecmp(dot, ".scr") == 0) {
+            size_t n;
+            unsigned char *b = ez2_file_read(path, &n);
+            ez2_scr s;
+            sw->scr_total++;
+            if (!b) { sw->scr_bad++; continue; }
+            if (ez2_scr_parse(b, n, &s) != EZ2_SCR_OK) {
+                sw->scr_bad++;
+            } else {
+                if (s.has_magic) sw->scr_magic++;
+                else             sw->scr_legacy++;
+                ez2_scr_free(&s);
+            }
+            free(b);
+        }
+    }
+    closedir(d);
+}
+
+static void test_real_library(void)
+{
+    const char *root = getenv("EZ2_ROOT");
+    char bg[4096];
+    sweep sw;
+
+    if (!root) {
+        printf("skip: EZ2_ROOT unset - the shipped .str/.scr are not swept\n");
+        return;
+    }
+    memset(&sw, 0, sizeof sw);
+    /* THE WHOLE ROOT, not just bg/. There are 3,297 more .str outside it,
+     * and scoping a sweep to where you expect the files is how a sweep ends
+     * up agreeing with your expectations. */
+    snprintf(bg, sizeof bg, "%s", root);
+    sweep_dir(bg, &sw);
+
+    if (sw.str_total == 0 && sw.scr_total == 0) {
+        printf("skip: no bg/ tree under EZ2_ROOT\n");
+        return;
+    }
+    printf("      .str %d: v148 %d, ascii %d, legacy %d, unparsed %d\n",
+           sw.str_total, sw.str_v148, sw.str_ascii, sw.str_legacy, sw.str_bad);
+    printf("      .scr %d: SCR0 %d, legacy %d, unparsed %d\n",
+           sw.scr_total, sw.scr_magic, sw.scr_legacy, sw.scr_bad);
+
+    check(sw.str_bad == 0, "EVERY shipped .str parses");
+    check(sw.scr_bad == 0, "EVERY shipped .scr parses");
+    check(sw.str_legacy > 0 && sw.str_ascii > 0,
+          "and the rare variants are really there - the headerless legacy "
+          "files and the single ASCII-magic one, which a parser that only "
+          "handled the common case would drop in silence");
+    check(sw.scr_legacy > 0,
+          "so are the headerless .scr - the game checks SCR0 (an immediate "
+          "@0x41b68c) and these are what it checks AGAINST");
+}
+
 int main(void)
 {
     test_asset_name();
+    test_real_library();
     test_str_v148();
     test_str_ascii();
     test_str_legacy();
