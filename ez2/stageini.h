@@ -28,6 +28,19 @@
  * suffix is matched IGNORING CASE because the data is inconsistent about it -
  * `11wbu_level` is lower case where every other one is `_Level`.
  *
+ * THE GAME'S OWN KEY IS A FORMAT STRING, `%s_level` @0x491bd4, IN LOWER CASE.
+ * It builds `<course>_level` and looks that up, which is why the data's
+ * inconsistent spelling does not trouble it - and why matching case-insensitively
+ * here is right for the right reason rather than by luck.
+ *
+ * TWO MORE PER-COURSE KEYS EXIST AND ARE NOT PARSED: `%s_goal` @0x491bec and
+ * `%s_grow` @0x491c00, beside `%s_level` in the same literal pool. Neither
+ * appears in ANY of the thirteen shipped `stage.ini` files (`_level` appears
+ * 239 times; those two, zero), so nothing is lost today - but a course file
+ * that used them would be read as though it had not. Two semicolon-list
+ * literals sit adjacent and are plausibly their defaults, four values each for
+ * four stages; that is pool adjacency, not proof, so nothing here acts on it.
+ *
  * ---- resolving a stage to a chart -----------------------------------------
  *
  * A stage name carries a course tag: `5lom-dd` is the song `5lom` played in

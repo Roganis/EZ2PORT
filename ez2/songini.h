@@ -45,7 +45,13 @@ extern "C" {
 
 typedef struct ez2_song_ini {
     int   level;              /* [General] Level; 99 when the file is missing */
-    float measure_scale;      /* [General] MeasureScale */
+    /* [General] MeasureScale. PARSED BUT UNUSED, and deliberately so: the
+     * string `MeasureScale` does not appear anywhere in the binary, so the
+     * game does not read this key by name whatever the data files say. It is
+     * kept because it is in every file and a reader should not silently drop
+     * it - but nothing should treat it as understood until something is found
+     * that reads it. */
+    float measure_scale;
 
     /* [JudgmentDelta], in CHART TICKS of 1/192 beat. `miss` is the OUTER
      * bound: a press further out than this consumes no note at all.
