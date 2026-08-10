@@ -1,0 +1,71 @@
+/* The speed modifier. See speed.h.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ */
+#include "speed.h"
+
+/* The table at 0x48e6c8, verbatim: 0.25 to 5.25 in steps of 0.25. Written out
+ * rather than computed, because it is data the original carries and a formula
+ * would be a claim about the next entry. (The float after the twenty-first is
+ * 5.5, so the sequence does continue - the table is simply longer than the
+ * index is allowed to go.) */
+static const float kSpeed[EZ2_SPEED_STEPS] = {
+    0.25f, 0.50f, 0.75f, 1.00f, 1.25f, 1.50f, 1.75f,
+    2.00f, 2.25f, 2.50f, 2.75f, 3.00f, 3.25f, 3.50f,
+    3.75f, 4.00f, 4.25f, 4.50f, 4.75f, 5.00f, 5.25f
+};
+
+float ez2_speed_multiplier(int index)
+{
+    if (index < 0 || index >= EZ2_SPEED_STEPS)
+        return 0.0f;
+    return kSpeed[index];
+}
+
+int ez2_speed_percent(int index)
+{
+    if (index < 0 || index >= EZ2_SPEED_STEPS)
+        return 0;
+    /* Every step is a multiple of 0.25, so this is exact rather than rounded:
+     * index 0 is 25, and each step adds 25. */
+    return (index + 1) * 25;
+}
+
+int ez2_speed_step(int index, int delta, int max_index)
+{
+    if (max_index < 0)
+        max_index = 0;
+    if (max_index >= EZ2_SPEED_STEPS)
+        max_index = EZ2_SPEED_STEPS - 1;
+
+    index += delta;
+    if (index < 0)
+        index = 0;
+    if (index > max_index)
+        index = max_index;
+    return index;
+}
+
+int ez2_speed_step_percent(int percent, int delta)
+{
+    if (delta > 0) {
+        percent += EZ2_SPEED_PCT_STEP;
+        if (percent > EZ2_SPEED_PCT_MAX)
+            percent = EZ2_SPEED_PCT_MAX;
+    } else if (delta < 0) {
+        /* @0x422fe3: from the ceiling the step down is 24, not 25, which is
+         * what puts the sequence back on multiples of 25 after 999 clamped it
+         * off them. Reproduced rather than tidied. */
+        percent -= (percent >= EZ2_SPEED_PCT_MAX) ? 24 : EZ2_SPEED_PCT_STEP;
+        if (percent < EZ2_SPEED_PCT_MIN)
+            percent = EZ2_SPEED_PCT_MIN;
+    }
+    return percent;
+}
+
+int ez2_scroll_bpm(int song_bpm, int percent)
+{
+    /* @0x41e76e, and the division truncates. */
+    return song_bpm * percent / 100;
+}

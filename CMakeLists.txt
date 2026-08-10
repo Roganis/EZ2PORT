@@ -44,6 +44,7 @@ add_library(ez2core STATIC
   ez2/font.c
   ez2/keyconf.c
   ez2/stageini.c
+  ez2/speed.c
 )
 target_include_directories(ez2core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ez2core PUBLIC m)
@@ -271,6 +272,10 @@ add_test(NAME font COMMAND test_font)
 add_executable(test_keyconf tests/test_keyconf.c)
 target_link_libraries(test_keyconf PRIVATE ez2core)
 add_test(NAME keyconf COMMAND test_keyconf)
+
+add_executable(test_speed tests/test_speed.c)
+target_link_libraries(test_speed PRIVATE ez2core)
+add_test(NAME speed_steps COMMAND test_speed)
 
 add_executable(test_stageini tests/test_stageini.c)
 target_link_libraries(test_stageini PRIVATE ez2core)

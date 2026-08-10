@@ -38,6 +38,7 @@
 #include "../ez2/score.h"
 #include "../ez2/songdb.h"
 #include "../ez2/songini.h"
+#include "../ez2/speed.h"
 #include "../scene/bga.h"
 #include "../platform/platform.h"
 
@@ -418,6 +419,7 @@ typedef struct {
      * bare chart path has no table, and falls back to the filename's stem. */
     const char *rank_key;
     int    auto_play, fast, save, frame_limit, bga;
+    int    speed_index;     /* 0..20, or -1 to use `speed` directly */
     double speed;
 } PlayOpts;
 
@@ -904,6 +906,24 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     build_tempo(&chart);
     miss_window_ms = (double)ini.miss_ticks * slowest_tick_ms();
 
+    /* THE GAME'S SPEED IS A MULTIPLIER ON THE CHART'S BPM, not a pixel rate.
+     * update2 @0x41e76e reads `songBpm * percent / 100` and the notes move at
+     * that; the effector's readout is that BPM. So an index picks a scroll
+     * that means the same thing on every chart, where a raw --speed does not.
+     *
+     * The pixels-per-millisecond this loop wants is then just the scroll BPM
+     * scaled by a constant of the playfield's choosing - kept at the old
+     * default's value so --speed and --speed-index agree at index 5. */
+    if (o->speed_index >= 0) {
+        int pct = ez2_speed_percent(o->speed_index);
+        int scroll = ez2_scroll_bpm((int)(chart.bpm + 0.5f), pct);
+
+        speed = scroll / 375.0 * 0.5;
+        printf("  speed: index %d = %.2fx, scroll %d BPM (chart is %.0f)\n",
+               o->speed_index, ez2_speed_multiplier(o->speed_index), scroll,
+               chart.bpm);
+    }
+
     /* THE BGA, if this song has one - 283 of the library's 436 do, so absent
      * is the normal case and not worth a warning. Its clock is the same
      * `now` the notes use, minus the lead-in: the scene starts when the chart
@@ -1311,7 +1331,7 @@ int main(int argc, char **argv)
     const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0, *keys_path = 0;
     char picked[1024];
     ez2_songdb db;
-    int select_mode = 0, have_db = 0, want_bga = 0;
+    int select_mode = 0, have_db = 0, want_bga = 0, speed_index = -1;
     int i, rc;
 
     for (i = 1; i < argc; i++) {
@@ -1328,6 +1348,8 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--save") == 0)                  save = 1;
         else if (strcmp(argv[i], "--select") == 0)                select_mode = 1;
         else if (strcmp(argv[i], "--bga") == 0)                   want_bga = 1;
+        else if (strcmp(argv[i], "--speed-index") == 0 && i + 1 < argc)
+            speed_index = atoi(argv[++i]);
         else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc)  keys_path = argv[++i];
         else if (strcmp(argv[i], "--name") == 0 && i + 1 < argc) { player = argv[++i]; save = 1; }
         else if (!chart_path)                                     chart_path = argv[i];
@@ -1411,6 +1433,7 @@ int main(int argc, char **argv)
               "top five\n"
               "  --keys FILE rebinds the keyboard; see port/ez2/keyconf.h\n"
               "  --bga draws the song's background animation behind the notes\n"
+              "  --speed-index 0..20 uses the GAME's speed steps (0.25x..5.25x)\n"
               "  (ez2judge --list prints a mode's songs)\n",
               stderr);
         return 2;
@@ -1487,6 +1510,7 @@ int main(int argc, char **argv)
         o.shot = shot; o.player = player; o.rank_key = 0; o.bga = want_bga;
         o.auto_play = auto_play; o.fast = fast; o.save = save;
         o.frame_limit = frame_limit; o.speed = speed;
+        o.speed_index = speed_index;
 
         if (!select_mode) {
             reset_chart_state();

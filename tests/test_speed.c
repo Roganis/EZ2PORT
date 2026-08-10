@@ -1,0 +1,98 @@
+/* The speed modifier - two models, one per mode family.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ *
+ * Entirely self-contained: this is a table and two clamps read off the
+ * original, so there is nothing to check it against but itself.
+ */
+#include "../ez2/speed.h"
+
+#include <stdio.h>
+
+static int failures;
+
+static void check(int cond, const char *what)
+{
+    printf("%s %s\n", cond ? "ok:  " : "FAIL:", what);
+    if (!cond)
+        failures++;
+}
+
+static void test_table(void)
+{
+    int i;
+    int even = 1;
+
+    check(EZ2_SPEED_STEPS == 21,
+          "twenty-one steps, matching the twenty-one Effector_Speed textures");
+    check(ez2_speed_multiplier(0) == 0.25f, "the slowest is a quarter speed");
+    check(ez2_speed_multiplier(20) == 5.25f, "the fastest is 5.25x");
+    check(ez2_speed_multiplier(EZ2_SPEED_DEFAULT) == 1.5f,
+          "and the default index is 1.5x");
+
+    for (i = 1; i < EZ2_SPEED_STEPS; i++) {
+        float d = ez2_speed_multiplier(i) - ez2_speed_multiplier(i - 1);
+        if (d < 0.2499f || d > 0.2501f)
+            even = 0;
+    }
+    check(even, "every step is a quarter - no gaps and no doubling");
+
+    check(ez2_speed_multiplier(-1) == 0.0f &&
+          ez2_speed_multiplier(EZ2_SPEED_STEPS) == 0.0f,
+          "an index off the end is nothing, not a read past the table");
+
+    check(ez2_speed_percent(0) == 25 && ez2_speed_percent(20) == 525,
+          "the percent form is exact - every step is a multiple of 25, so "
+          "there is nothing to round");
+}
+
+static void test_stepping(void)
+{
+    int max = EZ2_SPEED_STEPS - 1;
+
+    check(ez2_speed_step(0, -1, max) == 0, "stepping below the slowest holds");
+    check(ez2_speed_step(20, 1, max) == 20, "and above the fastest holds");
+    check(ez2_speed_step(5, 1, max) == 6 && ez2_speed_step(5, -1, max) == 4,
+          "otherwise it moves one step");
+
+    /* StreetMix1st offers four speeds, not twenty-one (@0x422f96). */
+    check(ez2_speed_step(3, 1, EZ2_SPEED_MAX_1ST) == 3,
+          "StreetMix1st stops at index 3 - it has only four speeds");
+    check(ez2_speed_step(20, 0, EZ2_SPEED_MAX_1ST) == EZ2_SPEED_MAX_1ST,
+          "and an index already past its ceiling is brought back to it");
+}
+
+static void test_percent(void)
+{
+    check(ez2_speed_step_percent(EZ2_SPEED_PCT_DEFAULT, 1) == 275 &&
+          ez2_speed_step_percent(EZ2_SPEED_PCT_DEFAULT, -1) == 225,
+          "CV2Mix steps its percent by 25");
+    check(ez2_speed_step_percent(EZ2_SPEED_PCT_MIN, -1) == EZ2_SPEED_PCT_MIN,
+          "and clamps at 50");
+    check(ez2_speed_step_percent(990, 1) == EZ2_SPEED_PCT_MAX,
+          "and at 999 - which is NOT a multiple of 25");
+    check(ez2_speed_step_percent(EZ2_SPEED_PCT_MAX, -1) == 975,
+          "so the step down FROM the ceiling is 24, not 25, which is what "
+          "puts the sequence back on multiples of 25 (@0x422fe3)");
+}
+
+static void test_scroll(void)
+{
+    check(ez2_scroll_bpm(150, 250) == 375,
+          "a 150 BPM chart at 2.5x scrolls as if it were 375 BPM");
+    check(ez2_scroll_bpm(111, 25) == 27,
+          "and the division TRUNCATES - 27.75 is 27, not 28");
+    check(ez2_scroll_bpm(0, 250) == 0, "a zero BPM scrolls nowhere");
+}
+
+int main(void)
+{
+    test_table();
+    test_stepping();
+    test_percent();
+    test_scroll();
+
+    printf("%s\n", failures ? "FAILED" : "PASSED");
+    return failures ? 1 : 0;
+}
