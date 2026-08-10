@@ -168,6 +168,14 @@ typedef struct ez2_score {
     float gauge_max;
     int   failed;         /* the gauge reached zero at least once */
     int   model;          /* an ez2_score_model; KEYS unless set */
+
+    /* Holds being paid out - see ez2_score_hold_begin. Sized for the widest
+     * layout in the game (AndromedaMix, 18 lanes) with room over. */
+    struct {
+        int    active;
+        long   total, paid;
+        double t0_ms, step_ms;
+    } holds[24];
 } ez2_score;
 
 /* The cabinet's ceiling is 100.0 (@0x48dbfc) and play starts full. */
@@ -258,6 +266,33 @@ const char *ez2_rank_name(int rank);
 /* Add a held note's beat ticks to the DISPLAY combo only - not to the scoring
  * combo, not to accuracy, not to the gauge. */
 void ez2_score_add_hold_ticks(ez2_score *s, long ticks);
+
+/* ---- holds pay out OVER TIME, not at the head -----------------------------
+ *
+ * The hold sustain pump @0x42f880 credits a held note's tick combo **one per
+ * grid step while it is held**, at the grade the head earned. So letting go
+ * early costs the rest of them: the displayed combo stops climbing, and the
+ * max combo a run reports is lower than the chart's tick total.
+ *
+ * `ez2_score_add_hold_ticks` above pays the whole thing at once, which is
+ * correct only where the hold is KNOWN to complete - `ez2judge` presses every
+ * note perfectly by construction, so it is right there and wrong in a real
+ * play. These three are the faithful form:
+ *
+ *     begin   at the head, once it has been judged something other than MISS
+ *     advance every frame, with the clock the notes use
+ *     release when the lane comes up
+ *
+ * `step_ms` is the hold's duration divided by its tick count - the pump's
+ * grid step, not the judgement's 1/192-beat tick. */
+void ez2_score_hold_begin(ez2_score *s, int lane, long ticks,
+                          double now_ms, double step_ms);
+void ez2_score_hold_release(ez2_score *s, int lane);
+void ez2_score_hold_advance(ez2_score *s, double now_ms);
+
+/* How many hold ticks are registered but not yet paid - what a release would
+ * cost from here. Diagnostics and tests. */
+long ez2_score_hold_pending(const ez2_score *s);
 
 /* Long-note tick combo. While a hold is held, combo increments on a beat grid
  * whose divisor comes from the note's sub-type (the `.ez` record's former

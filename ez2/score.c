@@ -293,3 +293,75 @@ long ez2_long_note_ticks(unsigned int hold_ticks, unsigned int ticks_per_measure
         return 0;
     return (long)(hold_ticks / grid);
 }
+
+/* ---- holds pay out over time. See score.h. ------------------------------ */
+
+#define HOLD_LANES ((int)(sizeof ((ez2_score *)0)->holds / \
+                          sizeof ((ez2_score *)0)->holds[0]))
+
+void ez2_score_hold_begin(ez2_score *s, int lane, long ticks,
+                          double now_ms, double step_ms)
+{
+    if (s == 0 || lane < 0 || lane >= HOLD_LANES || ticks <= 0)
+        return;
+    if (!(step_ms > 0.0))
+        return;                       /* a zero-length hold ticks not at all */
+
+    s->holds[lane].active  = 1;
+    s->holds[lane].total   = ticks;
+    s->holds[lane].paid    = 0;
+    s->holds[lane].t0_ms   = now_ms;
+    s->holds[lane].step_ms = step_ms;
+}
+
+void ez2_score_hold_release(ez2_score *s, int lane)
+{
+    if (s == 0 || lane < 0 || lane >= HOLD_LANES)
+        return;
+    /* Whatever has not been paid is simply not paid. That IS the cost of
+     * letting go - the pump stops, it does not settle up. */
+    s->holds[lane].active = 0;
+}
+
+void ez2_score_hold_advance(ez2_score *s, double now_ms)
+{
+    int lane;
+
+    if (s == 0)
+        return;
+
+    for (lane = 0; lane < HOLD_LANES; lane++) {
+        long due, pay;
+
+        if (!s->holds[lane].active)
+            continue;
+
+        due = (long)((now_ms - s->holds[lane].t0_ms) / s->holds[lane].step_ms);
+        if (due > s->holds[lane].total)
+            due = s->holds[lane].total;
+        pay = due - s->holds[lane].paid;
+        if (pay <= 0)
+            continue;
+
+        s->holds[lane].paid = due;
+        s->display_combo += pay;
+        if (s->display_combo > s->max_combo)
+            s->max_combo = s->display_combo;
+
+        if (s->holds[lane].paid >= s->holds[lane].total)
+            s->holds[lane].active = 0;      /* fully paid */
+    }
+}
+
+long ez2_score_hold_pending(const ez2_score *s)
+{
+    long n = 0;
+    int lane;
+
+    if (s == 0)
+        return 0;
+    for (lane = 0; lane < HOLD_LANES; lane++)
+        if (s->holds[lane].active)
+            n += s->holds[lane].total - s->holds[lane].paid;
+    return n;
+}

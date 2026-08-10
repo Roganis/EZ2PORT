@@ -1082,10 +1082,17 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                     if (v != EZ2_J_NONE) {
                         g_notes[best].judged = 1;
                         ez2_score_apply(&sc, v, &ini);
-                        if (v != EZ2_J_MISS && g_notes[best].hold_ticks)
-                            ez2_score_add_hold_ticks(&sc,
-                                ez2_long_note_ticks(g_notes[best].hold_ticks,
-                                                    chart.ticks_per_measure, 0));
+                        if (v != EZ2_J_MISS && g_notes[best].hold_ticks) {
+                            long ht = ez2_long_note_ticks(
+                                g_notes[best].hold_ticks,
+                                chart.ticks_per_measure, 0);
+                            /* One tick per grid step WHILE HELD, not all at
+                             * the head - see ez2/score.h. Letting go early
+                             * costs the rest. */
+                            ez2_score_hold_begin(&sc, lane, ht, now,
+                                                 ht ? g_notes[best].hold_ms / ht
+                                                    : 0.0);
+                        }
                         last_judge = ez2_judgement_name(v);
                         last_judge_at = now;
                     }
@@ -1103,10 +1110,12 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                     break;                       /* sorted */
                 p->judged = 1;
                 ez2_score_apply(&sc, EZ2_J_KOOL, &ini);
-                if (p->hold_ticks)
-                    ez2_score_add_hold_ticks(&sc,
-                        ez2_long_note_ticks(p->hold_ticks,
-                                            chart.ticks_per_measure, 0));
+                if (p->hold_ticks) {
+                    long ht = ez2_long_note_ticks(p->hold_ticks,
+                                                  chart.ticks_per_measure, 0);
+                    ez2_score_hold_begin(&sc, p->lane, ht, now,
+                                         ht ? p->hold_ms / ht : 0.0);
+                }
                 last_judge = "KOOL";
                 last_judge_at = now;
             } else if (now - p->time_ms > (double)ini.miss_ticks * p->tick_ms_size) {
@@ -1135,6 +1144,15 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                 }
             }
         }
+
+        /* A lane that has come up stops paying. AUTOPLAY never lets go, so it
+         * keeps every tick - which is what makes its max combo the chart's
+         * full total and lets AUTOPLAY PERFECT stay a real check. */
+        if (!auto_play)
+            for (i = 0; i < lane_count; i++)
+                if (!lane_down[i])
+                    ez2_score_hold_release(&sc, i);
+        ez2_score_hold_advance(&sc, now);
 
         last_now = now;
         if (now > end_ms)

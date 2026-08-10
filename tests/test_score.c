@@ -443,8 +443,66 @@ static void test_models(void)
           "each reads 100%% against its OWN maximum");
 }
 
+/* A HOLD PAYS OUT WHILE IT IS HELD, not at the head. The pump @0x42f880
+ * credits one tick per grid step, so letting go early costs the rest - which
+ * the port used to hand over in full the moment the head was judged. */
+static void test_hold_payout(void)
+{
+    ez2_song_ini ini;
+    ez2_score a, b;
+
+    ez2_song_ini_defaults(&ini);
+
+    /* Ten ticks, one every 100 ms. */
+    ez2_score_init(&a, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    ez2_score_apply(&a, EZ2_J_KOOL, &ini);          /* the head */
+    ez2_score_hold_begin(&a, 0, 10, 0.0, 100.0);
+
+    check(a.display_combo == 1 && ez2_score_hold_pending(&a) == 10,
+          "the head scores one, and the ten ticks are owed rather than paid");
+
+    ez2_score_hold_advance(&a, 350.0);
+    check(a.display_combo == 1 + 3,
+          "three grid steps in, three ticks have been paid - not ten");
+
+    ez2_score_hold_advance(&a, 1000.0);
+    check(a.display_combo == 1 + 10 && ez2_score_hold_pending(&a) == 0,
+          "and holding to the end pays all of them");
+    ez2_score_hold_advance(&a, 5000.0);
+    check(a.display_combo == 1 + 10,
+          "with nothing further afterwards - a finished hold stays finished");
+
+    /* The same hold, released a third of the way through. */
+    ez2_score_init(&b, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    ez2_score_apply(&b, EZ2_J_KOOL, &ini);
+    ez2_score_hold_begin(&b, 0, 10, 0.0, 100.0);
+    ez2_score_hold_advance(&b, 350.0);
+    ez2_score_hold_release(&b, 0);
+    ez2_score_hold_advance(&b, 5000.0);
+
+    check(b.display_combo == 1 + 3,
+          "letting go stops the payout where it stood - the pump does not "
+          "settle up");
+    check(b.max_combo < a.max_combo,
+          "so an early release really does report a lower max combo, which is "
+          "the whole difference from paying at the head");
+
+    /* A zero-length hold ticks not at all, and must not divide by zero. */
+    ez2_score_hold_begin(&b, 1, 4, 0.0, 0.0);
+    ez2_score_hold_advance(&b, 1000.0);
+    check(ez2_score_hold_pending(&b) == 0,
+          "a hold with no duration registers nothing rather than dividing by "
+          "zero");
+
+    /* A lane off the end is refused rather than written past. */
+    ez2_score_hold_begin(&b, 9999, 5, 0.0, 10.0);
+    ez2_score_hold_advance(&b, 1000.0);
+    check(b.display_combo == 1 + 3, "and a lane off the end changes nothing");
+}
+
 int main(void)
 {
+    test_hold_payout();
     test_models();
     test_note_value();
     test_judge();
