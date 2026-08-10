@@ -243,7 +243,7 @@ static void draw_playfield(int lane_count, double now_ms, double speed,
     snprintf(line, sizeof line, "SCORE %ld", sc->score);
     ezDrawText(16, 16 + lh, line, 0xffffffff);
     snprintf(line, sizeof line, "%s %d.%02d%%",
-             ez2_rank_name(ez2_score_rank(ez2_score_rate(sc, total_notes))),
+             ez2_score_grade_name(sc, ez2_score_grade(sc, total_notes)),
              (int)ez2_score_rate(sc, total_notes),
              (int)(ez2_score_rate(sc, total_notes) * 100) % 100);
     ezDrawText(16, 16 + 2 * lh, line, 0xffffc040);
@@ -966,6 +966,13 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
      * ez2/score.h. Chosen from the chart's own mode. */
     if (id.mode == EZ2_MODE_CATCH)
         ez2_score_set_model(&sc, EZ2_SCORE_CATCH);
+    /* AND CV2MIX IS A THIRD MODEL, not a keys mode with different constants:
+     * `runCv2Mix` @0x417a3f sets the global that the sink @0x42e620 and the
+     * rank @0x42e190 both branch on, which changes the note values, adds a
+     * combo multiplier, drops GOOD from the combo and swaps the grade ladder.
+     * See ez2/score.h. */
+    else if (id.mode == EZ2_MODE_CV2)
+        ez2_score_set_model(&sc, EZ2_SCORE_CV2);
     memset(lane_down, 0, sizeof lane_down);
 
     printf("%s\n  %s %s, %d lanes, %ld notes, %d backing  (%s)\n", chart_path,
@@ -1213,7 +1220,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
            sc.counts[EZ2_J_GOOD], sc.counts[EZ2_J_MISS]);
     printf("  max combo %ld, score %ld, rate %.2f%%, rank %s, gauge %.1f\n",
            sc.max_combo, sc.score, ez2_score_rate(&sc, total_notes),
-           ez2_rank_name(ez2_score_rank(ez2_score_rate(&sc, total_notes))),
+           ez2_score_grade_name(&sc, ez2_score_grade(&sc, total_notes)),
            sc.gauge);
 
     /* A machine-checkable verdict. An --auto run that reached the end of the

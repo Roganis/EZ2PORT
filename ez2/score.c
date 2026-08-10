@@ -91,6 +91,54 @@ long ez2_catch_note_value(long combo)
     return 250 - (long)(int)((log10((double)combo) * 0.2f) * -250.0f);
 }
 
+/* ---- CV2MIX ------------------------------------------------------------- *
+ *
+ * The sink @0x42e620 reads its multiplier out of a 1,500-entry float table
+ * @0x4a9160. That table is game data and is not reproduced here; it is
+ * COMPUTED, and the identity was checked against the real one entry by entry:
+ * `(float)(1.0 + log10(c)/3.0)` for c >= 2, 1.0 below, agrees with all 1,500
+ * to within one ulp of float32 (worst 5.96e-7, at c = 835).
+ *
+ * The clamp is the original's: `if (combo >= 1500) combo = 1499` (@0x42e7a1,
+ * `cmp eax,0x5dc`). */
+float ez2_cv2_multiplier(long combo)
+{
+    if (combo >= 1500)
+        combo = 1499;
+    if (combo < 2)
+        return 1.0f;
+    return (float)(1.0 + log10((double)combo) / 3.0);
+}
+
+/* The alternate value table, and the multiply is done in FLOAT and TRUNCATED -
+ * `cvtsi2ss` / `mulss` / `cvttss2si` @0x42e7ad. Doing it in double, or
+ * rounding, diverges. */
+long ez2_cv2_note_value(ez2_judgement j, long combo)
+{
+    float base;
+
+    switch (j) {
+    case EZ2_J_KOOL: base = 170.0f; break;
+    case EZ2_J_COOL: base = 100.0f; break;
+    case EZ2_J_GOOD: base =  40.0f; break;
+    default:         return 0;
+    }
+    return (long)(int)(base * ez2_cv2_multiplier(combo));
+}
+
+/* A full-combo CV2 run. Only KOOL and COOL advance the combo, and the first
+ * hit after a break assigns `count - 1`, so a perfect play's combo runs
+ * 0, 1, 2, ... and the note scored at combo c is the (c+1)th. */
+long ez2_cv2_score_max(long notes)
+{
+    long total = 0;
+    long i;
+
+    for (i = 0; i < notes; i++)
+        total += ez2_cv2_note_value(EZ2_J_KOOL, i);
+    return total;
+}
+
 void ez2_score_set_model(ez2_score *s, ez2_score_model m)
 {
     if (s)
@@ -104,8 +152,11 @@ ez2_score_model ez2_score_model_of(const ez2_score *s)
 
 long ez2_score_max_for(ez2_score_model m, long notes)
 {
-    return (m == EZ2_SCORE_CATCH) ? ez2_catch_score_max(notes)
-                                  : ez2_score_max(notes);
+    if (m == EZ2_SCORE_CATCH)
+        return ez2_catch_score_max(notes);
+    if (m == EZ2_SCORE_CV2)
+        return ez2_cv2_score_max(notes);
+    return ez2_score_max(notes);
 }
 
 long ez2_catch_score_max(long notes)
@@ -182,19 +233,32 @@ void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini)
     }
 
     if (j == EZ2_J_KOOL || j == EZ2_J_COOL || j == EZ2_J_GOOD) {
-        s->combo++;
-        s->display_combo++;
-        if (s->display_combo > s->max_combo)
-            s->max_combo = s->display_combo;
-        /* By TIER, not by combo. The combo is still tracked - the display
-         * wants it, and the alternate mode's multiplier would use it - but
-         * the normal-mode score does not consult it. */
-        /* The value depends on the MODEL, and for catch on the combo it has
-         * just become - so this must come after the increment, or a
-         * full-combo play misses ez2_catch_score_max by one note's worth. */
-        s->score += (s->model == EZ2_SCORE_CATCH)
-                  ? ez2_catch_note_value(s->combo)
-                  : ez2_score_value(j);
+        /* CV2MIX DOES NOT COUNT A GOOD TOWARD THE COMBO. @0x42e6a7 sends only
+         * grades 5 and 4 to the increment arm; grade 3 falls through to a
+         * block that changes nothing unless the director's fd18 is set. The
+         * other eleven keys modes send 5, 4 AND 3 (@0x42e747). */
+        int builds = (s->model != EZ2_SCORE_CV2) || j != EZ2_J_GOOD;
+
+        if (builds) {
+            s->combo++;
+            s->display_combo++;
+            if (s->display_combo > s->max_combo)
+                s->max_combo = s->display_combo;
+        }
+        /* By TIER for the keys modes, by COMBO for the other two. The value
+         * must be taken AFTER the increment for catch, or a full-combo play
+         * misses ez2_catch_score_max by one note's worth.
+         *
+         * CV2 reads it BEFORE, in effect: its first hit after a break assigns
+         * `count - 1` rather than adding (@0x42e736), so the combo it scores
+         * the nth note at is n-1. Passing `combo - 1` here is that off-by-one
+         * without modelling the latch, which the port has no other use for. */
+        if (s->model == EZ2_SCORE_CATCH)
+            s->score += ez2_catch_note_value(s->combo);
+        else if (s->model == EZ2_SCORE_CV2)
+            s->score += ez2_cv2_note_value(j, s->combo - 1);
+        else
+            s->score += ez2_score_value(j);
     } else {
         /* GRADE 2 BREAKS THE COMBO TOO, and this file used to say it did not.
          * The keys modes' sink @0x42e747 groups grades 5, 4 and 3 into the
@@ -289,6 +353,36 @@ int ez2_score_rank_hits(const ez2_score *s, long notes)
     if (pct >= 60.0) return 2;
     if (pct >= 50.0) return 1;
     return 0;
+}
+
+/* THE LADDER IS THE MODEL'S, and CV2Mix's is a different one with a different
+ * INPUT. The keys rank @0x42e190 computes both quantities up front - the score
+ * percentage in xmm0 and (KOOL+COOL)/notes in xmm1 - and then branches on
+ * g_1b2eb6c (@0x42e1ef) to decide which one to walk a ladder with. Normal
+ * takes the score over eleven steps; CV2 takes the hit rate over seven.
+ *
+ * A caller that wants "the grade for this play" must therefore not call
+ * ez2_score_rank(ez2_score_rate(...)) directly - that is right for two of the
+ * three models and wrong for CV2 in both the input and the number of steps. */
+int ez2_score_grade(const ez2_score *s, long notes)
+{
+    if (!s)
+        return 0;
+    if (ez2_score_model_of(s) == EZ2_SCORE_CV2)
+        return ez2_score_rank_hits(s, notes);
+    return ez2_score_rank(ez2_score_rate(s, notes));
+}
+
+/* And the NAME depends on the ladder too: CV2's seven steps are not the top
+ * seven of the eleven, they are their own set. Without a sprite table read for
+ * it the port shows the step number rather than inventing a letter. */
+const char *ez2_score_grade_name(const ez2_score *s, int grade)
+{
+    static const char *const cv2[7] = { "F", "E", "D", "C", "B", "A", "S" };
+
+    if (s && ez2_score_model_of(s) == EZ2_SCORE_CV2)
+        return (grade >= 0 && grade < 7) ? cv2[grade] : "?";
+    return ez2_rank_name(grade);
 }
 
 const char *ez2_rank_name(int rank)

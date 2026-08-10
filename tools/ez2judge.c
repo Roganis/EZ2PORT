@@ -435,6 +435,13 @@ int main(int argc, char **argv)
      * ez2/score.h. Chosen from the chart's own mode. */
     if (id.mode == EZ2_MODE_CATCH)
         ez2_score_set_model(&sc, EZ2_SCORE_CATCH);
+    /* AND CV2MIX IS A THIRD MODEL, not a keys mode with different constants:
+     * `runCv2Mix` @0x417a3f sets the global that the sink @0x42e620 and the
+     * rank @0x42e190 both branch on, which changes the note values, adds a
+     * combo multiplier, drops GOOD from the combo and swaps the grade ladder.
+     * See ez2/score.h. */
+    else if (id.mode == EZ2_MODE_CV2)
+        ez2_score_set_model(&sc, EZ2_SCORE_CV2);
 
     /* Every playable note in a LANE is pressed at its own time plus the offset
      * and jitter. Notes are walked track by track; within a track they are
@@ -535,7 +542,7 @@ int main(int argc, char **argv)
            ez2_score_max_for(ez2_score_model_of(&sc), total_notes));
     printf("  rate    %.2f%%\n", ez2_score_rate(&sc, total_notes));
     printf("  rank    %s   (hit-percentage ladder: %d)\n",
-           ez2_rank_name(ez2_score_rank(ez2_score_rate(&sc, total_notes))),
+           ez2_score_grade_name(&sc, ez2_score_grade(&sc, total_notes)),
            ez2_score_rank_hits(&sc, total_notes));
 
     /* RESULT -> SAVE, headless. Same call ez2play makes; see ez2/ranking.h. */

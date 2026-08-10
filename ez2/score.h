@@ -215,10 +215,16 @@ void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini);
  * (`shl 4; sub` for count*15, then *5 *2 *2). A full combo is therefore
  * exactly 100.00%, which is what confirms the reading.
  *
- * The ALTERNATE mode (0x1b2eb6c non-zero) uses a smaller table
- * {GOOD 40, COOL 100, KOOL 170} multiplied by a 1,500-entry combo table
- * @0x4a9160 that rises from 1.0 to 2.0586. Not modelled - the port has no
- * alternate mode yet - but that is where the combo would come back in. */
+ * THE ALTERNATE MODE IS CV2MIX, and it is now modelled - see EZ2_SCORE_CV2.
+ * `g_1b2eb6c` is set to 1 by `runCv2Mix` @0x417a3f and by nothing else, so
+ * every branch in the sink that tests it is CV2 against the other twelve. Its
+ * table is {GOOD 40, COOL 100, KOOL 170} and it IS multiplied by the combo.
+ *
+ * The alternate table is also used by 5RadioMix and RadioMix whenever
+ * `g_1b2ea20` is set (@0x42e638) - two modes that otherwise score normally.
+ * What sets that global has not been read, so the port does not offer it; it
+ * is noted here because a chart scored 41/150/300 on those two modes may be
+ * being scored 40/100/170 on the cabinet. */
 long ez2_score_value(ez2_judgement j);
 
 /* The theoretical maximum over `notes` notes: `notes * 300`, flat. */
@@ -253,9 +259,44 @@ long ez2_catch_score_max(long notes);
  * This existed as two unconnected pairs of functions until EZ2CATCH became
  * playable, at which point catch charts were silently scored as keys. */
 typedef enum ez2_score_model {
-    EZ2_SCORE_KEYS = 0,     /* twelve of the thirteen modes */
-    EZ2_SCORE_CATCH         /* EZ2CATCH only */
+    EZ2_SCORE_KEYS = 0,     /* eleven of the thirteen modes */
+    EZ2_SCORE_CATCH,        /* EZ2CATCH only */
+    EZ2_SCORE_CV2           /* CV2Mix only - see below */
 } ez2_score_model;
+
+/* ---- CV2MIX, the third model --------------------------------------------
+ *
+ * Read out of the sink @0x42e620 and the keys rank @0x42e190, both of which
+ * branch on `g_1b2eb6c`. CV2Mix differs from the other keys modes in four
+ * places at once, which is why it is a model and not a constant:
+ *
+ *   value        {GOOD 40, COOL 100, KOOL 170}, not {41, 150, 300}
+ *   multiplier   the value is scaled by the COMBO and TRUNCATED:
+ *                  score += (int)((float)value * mult[min(combo, 1499)])
+ *                where mult[c] = 1 + log10(c)/3 and mult[0] = mult[1] = 1.
+ *                The original reads that from a 1,500-entry table @0x4a9160;
+ *                the port COMPUTES it, because the table is the game's data
+ *                and reproducing it to one ulp is both possible and required.
+ *   combo        only KOOL and COOL advance it - a GOOD scores and does not -
+ *                and the first hit after a break assigns `count - 1` rather
+ *                than adding, so the combo reads one behind.
+ *   grade        NOT the score percentage. @0x42e1ef selects the (KOOL+COOL)
+ *                over notes ladder, which has seven steps instead of eleven -
+ *                ez2_score_rank_hits, which already existed for Catch's arm
+ *                and which nothing selected until now.
+ *
+ * One CV2 rule is read but not modelled: a GOOD BREAKS the combo when the
+ * director's `fd18` is set (@0x42e6c9). Nothing in the port sets that flag and
+ * what sets it in the game has not been read, so the port takes the branch
+ * that does nothing - which is what happens with the flag clear. */
+
+/* mult[c] for the CV2 model - `1 + log10(c)/3`, in float, clamped at c=1499. */
+float ez2_cv2_multiplier(long combo);
+/* (int)((float)value * mult[combo]), which is the truncation the original's
+ * `cvttss2si` performs. */
+long  ez2_cv2_note_value(ez2_judgement j, long combo);
+/* A full-combo CV2 score: the same accumulation, run over `notes` notes. */
+long  ez2_cv2_score_max(long notes);
 
 /* Defaults to EZ2_SCORE_KEYS at init. Set it before the first judgement. */
 void ez2_score_set_model(ez2_score *s, ez2_score_model m);
@@ -271,8 +312,20 @@ double ez2_score_rate(const ez2_score *s, long notes);
 int ez2_score_rank(double rate_pct);
 
 /* The 0..6 grade from the (KOOL+COOL) percentage, used when the mode flag at
- * 0x1b2eb6c is set. */
+ * 0x1b2eb6c is set - i.e. by CV2Mix. */
 int ez2_score_rank_hits(const ez2_score *s, long notes);
+
+/* THE GRADE FOR THIS PLAY, under whichever model - use this rather than
+ * ez2_score_rank(ez2_score_rate(...)), which is right for two models of three.
+ * The keys rank @0x42e190 computes the score percentage AND the hit rate and
+ * then branches (@0x42e1ef) on which ladder to walk; CV2Mix takes the hit rate
+ * over seven steps where everything else takes the score over eleven. */
+int ez2_score_grade(const ez2_score *s, long notes);
+
+/* Its display name. CV2's seven steps are their own set, not the top seven of
+ * the eleven; no sprite table has been read for them, so the letters below F..S
+ * are the port's own presentation choice rather than a reading. */
+const char *ez2_score_grade_name(const ez2_score *s, int grade);
 
 const char *ez2_rank_name(int rank);
 

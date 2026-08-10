@@ -322,6 +322,100 @@ static void test_gauge(void)
           "KOOL uses COOL's rate - there is no separate Kool key in the .ini");
 }
 
+/* CV2MIX IS ITS OWN MODEL - value table, multiplier, combo rule and ladder. */
+static void test_cv2_model(void)
+{
+    ez2_song_ini ini;
+    ez2_score s;
+    int i;
+
+    check(ez2_cv2_multiplier(0) == 1.0f && ez2_cv2_multiplier(1) == 1.0f,
+          "the CV2 multiplier is 1 below combo 2 - mult[0] and mult[1] in the "
+          "table @0x4a9160");
+    check(ez2_cv2_multiplier(2000) == ez2_cv2_multiplier(1499),
+          "and it clamps at 1499 (`cmp eax,0x5dc` @0x42e7a1)");
+    /* Four entries checked against the real table, which is game data and is
+     * computed rather than copied - see ez2_cv2_multiplier. */
+    check(fabs(ez2_cv2_multiplier(2)    - 1.10034f) < 1e-5 &&
+          fabs(ez2_cv2_multiplier(3)    - 1.15904f) < 1e-5 &&
+          fabs(ez2_cv2_multiplier(100)  - 1.6666670f) < 1e-5 &&
+          fabs(ez2_cv2_multiplier(1499) - 2.0586009f) < 1e-5,
+          "1 + log10(c)/3 reproduces the shipped table entry for entry");
+
+    check(ez2_cv2_note_value(EZ2_J_KOOL, 0) == 170 &&
+          ez2_cv2_note_value(EZ2_J_COOL, 0) == 100 &&
+          ez2_cv2_note_value(EZ2_J_GOOD, 0) == 40,
+          "the CV2 value table is 170/100/40, not 300/150/41");
+    check(ez2_cv2_note_value(EZ2_J_MISS, 5) == 0 &&
+          ez2_cv2_note_value(EZ2_J_FAIL, 5) == 0,
+          "and the bottom two tiers score nothing under it too");
+    /* 170 * 1.10034 = 187.06 -> 187, TRUNCATED. Rounding would give 187 here
+     * too, so pick a value where they differ: 100 * 1.15904 = 115.904. */
+    check(ez2_cv2_note_value(EZ2_J_COOL, 3) == 115,
+          "the multiply is TRUNCATED, not rounded - cvttss2si @0x42e7bc");
+
+    /* GOOD scores but does not build the combo. */
+    ez2_song_ini_defaults(&ini);
+    ez2_score_init(&s, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    ez2_score_set_model(&s, EZ2_SCORE_CV2);
+    for (i = 0; i < 10; i++)
+        ez2_score_apply(&s, EZ2_J_KOOL, &ini);
+    check(s.combo == 10, "ten KOOLs build a combo of ten");
+    ez2_score_apply(&s, EZ2_J_GOOD, &ini);
+    check(s.combo == 10,
+          "and a GOOD scores without advancing it - @0x42e6a7 sends only "
+          "grades 5 and 4 to the increment arm");
+    check(s.score > 0, "but it did score");
+    ez2_score_apply(&s, EZ2_J_FAIL, &ini);
+    check(s.combo == 0, "a FAIL still breaks it");
+
+    /* A full combo is exactly the maximum, which is the invariant that
+     * confirms the off-by-one in the combo the score is taken at. */
+    ez2_score_init(&s, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    ez2_score_set_model(&s, EZ2_SCORE_CV2);
+    for (i = 0; i < 500; i++)
+        ez2_score_apply(&s, EZ2_J_KOOL, &ini);
+    check(s.score == ez2_cv2_score_max(500),
+          "a 500-note full combo scores exactly ez2_cv2_score_max");
+    check(fabs(ez2_score_rate(&s, 500) - 100.0) < 1e-9,
+          "so the rate is exactly 100%");
+
+    /* AND THE LADDER IS THE HIT RATE, NOT THE SCORE. */
+    check(ez2_score_grade(&s, 500) == 6,
+          "a CV2 full combo is the top of its SEVEN-step ladder, which is 6");
+    ez2_score_init(&s, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    ez2_score_set_model(&s, EZ2_SCORE_CV2);
+    for (i = 0; i < 60; i++)
+        ez2_score_apply(&s, EZ2_J_KOOL, &ini);
+    for (i = 0; i < 40; i++)
+        ez2_score_apply(&s, EZ2_J_GOOD, &ini);
+    check(ez2_score_grade(&s, 100) == 2,
+          "60 KOOL and 40 GOOD is a 60% HIT rate - grade 2 - and the ladder "
+          "@0x42e1ef selects reads the hits, not the score");
+
+    /* And the two ladders really do disagree - measured rather than guessed:
+     * 90 KOOL and 10 GOOD rates 91.61% on the score, which is step 6 of
+     * eleven, and 90% on the hits, which is step 5 of seven. */
+    ez2_score_init(&s, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    ez2_score_set_model(&s, EZ2_SCORE_CV2);
+    for (i = 0; i < 90; i++)
+        ez2_score_apply(&s, EZ2_J_KOOL, &ini);
+    for (i = 0; i < 10; i++)
+        ez2_score_apply(&s, EZ2_J_GOOD, &ini);
+    check(ez2_score_grade(&s, 100) == 5 &&
+          ez2_score_rank(ez2_score_rate(&s, 100)) == 6,
+          "the two ladders give different answers for the same CV2 play, "
+          "which is what makes the choice of ladder load-bearing");
+
+    /* The mechanism, stated directly so a refactor cannot quietly reroute it. */
+    check(ez2_score_grade(&s, 100) == ez2_score_rank_hits(&s, 100),
+          "ez2_score_grade IS the hit ladder under the CV2 model...");
+    ez2_score_set_model(&s, EZ2_SCORE_KEYS);
+    check(ez2_score_grade(&s, 100) ==
+              ez2_score_rank(ez2_score_rate(&s, 100)),
+          "...and the score ladder under every other one");
+}
+
 static void test_rank_ladders(void)
 {
     check(ez2_score_rank(100.0) == 10 && ez2_score_rank(99.9) == 9,
@@ -545,6 +639,7 @@ int main(void)
     test_combo_break();
     test_hold_ticks();
     test_gauge();
+    test_cv2_model();
     test_rank_ladders();
     test_song_ini();
     test_song_ini_defaults();

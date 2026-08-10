@@ -78,6 +78,14 @@ below is what it is built from.
   a different game on every chart. The score formula is transcribed from the
   matched `rank()` @0x472b40 rather than paraphrased. `ez2judge` plays a chart
   with synthetic input and reports the result. Section 13.
+
+  **There are three scoring models, not two.** The keys modes score flat by
+  tier; EZ2CATCH scores logarithmically by combo; and **CV2Mix** is its own —
+  a smaller value table multiplied by a combo curve, a GOOD that scores
+  without advancing the combo, and a grade taken from the hit percentage on a
+  seven-step ladder instead of from the score on an eleven-step one. All four
+  differences were read off the judgement sink @0x42e620 and the keys rank
+  @0x42e190, both of which branch on the flag `runCv2Mix` sets.
 * **Modes and lanes.** `ez2/mode.c` maps a chart's filename to its mode and
   that mode to the tracks it plays. Verified against all 12,361 charts by
   `ez2lanes`: 12 of 13 modes clean, CV2Mix has no single layout. Section 14.
