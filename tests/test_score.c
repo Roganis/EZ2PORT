@@ -80,8 +80,7 @@ static void test_judge(void)
 
     check(ez2_judge(60.0, &ini)   == EZ2_J_FAIL,
           "the band between GOOD and MISS is FAIL, not MISS - game grade 2, "
-          "the +0x1cc counter. It is the harsher outcome (gauge -4.8 against "
-          "MISS's -1.8) and it does NOT break the combo");
+          "the +0x1cc counter");
     check(ez2_judge(70.0, &ini)   == EZ2_J_FAIL, "the outer edge still consumes");
     check(ez2_judge(70.1, &ini)   == EZ2_J_NONE,
           "past the MISS window the press is a stray and consumes no note");
@@ -236,6 +235,23 @@ static void test_combo_break(void)
     ez2_score_apply(&s, EZ2_J_COOL, &ini);
     check(s.combo == 1, "and the next hit starts again from one");
     check(s.notes == 12, "every resolved note counts toward the total");
+
+    /* AND SO DOES A FAIL. @0x42e747 puts grades 5, 4 and 3 in the
+     * combo-increment arm and grades 2 and 1 in the reset arm - both reach
+     * @0x42e6fa. This file used to assert the opposite, from Catch's commit
+     * @0x472fc0, which is a different director. */
+    ez2_score_init(&s, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    for (i = 0; i < 10; i++)
+        ez2_score_apply(&s, EZ2_J_COOL, &ini);
+    ez2_score_apply(&s, EZ2_J_FAIL, &ini);
+    check(s.combo == 0, "a FAIL resets the combo as well - grade 2 is in the "
+                        "reset arm, not the increment one");
+    check(s.max_combo == 10, "with the maximum still remembered");
+    check(s.score == 10 * 150, "and it scored nothing");
+
+    /* GOOD stays in the increment arm - it is grouped with COOL and KOOL. */
+    ez2_score_apply(&s, EZ2_J_GOOD, &ini);
+    check(s.combo == 1, "a GOOD does not break it");
 }
 
 /* Hold ticks advance the DISPLAY combo only. Merging them into the scoring
@@ -277,12 +293,27 @@ static void test_gauge(void)
     ez2_score_apply(&s, EZ2_J_COOL, &ini);
     check(fabs(s.gauge - 50.2f) < 1e-4, "a COOL adds its rate");
     ez2_score_apply(&s, EZ2_J_MISS, &ini);
-    check(fabs(s.gauge - 48.4f) < 1e-4, "a MISS drains its rate");
+    check(fabs(s.gauge - 45.4f) < 1e-4,
+          "a MISS drains the .ini's `Fail` rate (-4.8), not its `Miss` rate - "
+          "the sink @0x42e620 indexes director+0x308+grade*4 and grade 1 lands "
+          "on the slot the parser filled from the file's LAST value");
+
+    ez2_score_init(&s, 50.0f, EZ2_GAUGE_MAX);
+    ez2_score_apply(&s, EZ2_J_FAIL, &ini);
+    check(fabs(s.gauge - 48.2f) < 1e-4,
+          "and a FAIL drains the `Miss` rate (-1.8) - mistiming a note costs "
+          "LESS than never touching it, which is the opposite of what this "
+          "file claimed before 2026-08-10");
 
     ez2_score_init(&s, 1.0f, EZ2_GAUGE_MAX);
     ez2_score_apply(&s, EZ2_J_MISS, &ini);
     check(s.gauge == 0.0f && s.failed == 1,
           "the gauge floors at zero and the failure is remembered");
+    ez2_score_apply(&s, EZ2_J_KOOL, &ini);
+    ez2_score_apply(&s, EZ2_J_KOOL, &ini);
+    check(s.gauge == 0.0f,
+          "AND A DEAD GAUGE STAYS DEAD - @0x42e7e6 tests `gauge > 0` before "
+          "adding, so no later note lifts it off the floor");
 
     ez2_score_init(&s, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
     for (i = 0; i < 1000; i++)

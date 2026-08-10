@@ -115,18 +115,31 @@ double ez2_tick_ms(double bpm);
  *     |dt| <= cool  -> COOL      |dt| <= miss  -> FAIL   (consumes the note)
  *     otherwise     -> NONE      (a stray; the note stays unjudged)
  *
- * THE BAND BETWEEN GOOD AND MISS IS **FAIL**, NOT MISS - corrected 2026-08-09,
- * and it changes what mashing costs. The judge core @0x426500 emits game grade
- * 2 there, and grade 2 is the +0x1cc counter, which is FAIL; game grade 1 (the
- * +0x1c8 counter, MISS) is emitted only for a note that was never pressed. So:
+ * THE BAND BETWEEN GOOD AND MISS IS **FAIL**, NOT MISS - corrected 2026-08-09.
+ * The judge core @0x426500 emits game grade 2 there, and grade 2 is the +0x1cc
+ * counter; game grade 1 (the +0x1c8 counter) is emitted only for a note that
+ * was never pressed. That part stands.
  *
- *   - a press in that band drains `gauge_fail` (-4.8 by default), not
- *     `gauge_miss` (-1.8) - it is the HARSHER outcome, not the softer one,
- *   - and it does NOT break the combo. The score commit @0x472fc0 resets the
- *     combo at +0x1dc only on grade 1; grade 2 falls through untouched.
+ * WHAT THAT ENTRY THEN SAID ABOUT THE CONSEQUENCES WAS WRONG IN BOTH HALVES,
+ * corrected 2026-08-10 against the KEYS MODES' sink @0x42e620. It had been
+ * read off `ScoreKeeper::commit` @0x472fc0, which is **EZ2CATCH's** - a
+ * different director with a different layout, the same trap this file's own
+ * closing note in the roadmap warns about. For the twelve keys modes:
  *
- * Mashing therefore costs gauge rather than combo, which is a different model
- * from the one this header described before and is what the binary does.
+ *   - a press in that band drains the .ini's `Miss` rate (-1.8 by default),
+ *     NOT its `Fail` rate (-4.2/-4.8). The sink indexes
+ *     `director + 0x308 + grade*4` and the section parser @0x4206e0 fills
+ *     those slots in file order (Cool, Good, Miss, Fail), so grade 1 - the
+ *     unpressed note - is the one that takes `Fail`. It is the SOFTER
+ *     outcome, and the .ini's names line up with its own JudgmentDelta
+ *     section once you read them that way: `Miss` is the outermost WINDOW
+ *     there and the cost of a press inside it here.
+ *   - and it DOES break the combo. @0x42e747 puts grades 5, 4 and 3 in the
+ *     increment arm and grades 2 and 1 in the reset arm; only grade 1 also
+ *     bumps the global tally at 0x1b2e704.
+ *
+ * So mashing costs both, and costs less gauge than ignoring the note - which
+ * is what the binary does and the opposite of what this header claimed.
  *
  * `ini` must already have been through ez2_song_ini_apply_judge_widening() -
  * the game judges with the file's numbers plus 3, never with the raw ones.

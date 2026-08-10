@@ -512,7 +512,12 @@ int main(int argc, char **argv)
            ini.cool_ticks * ez2_tick_ms(chart.bpm),
            ini.good_ticks * ez2_tick_ms(chart.bpm),
            ini.miss_ticks * ez2_tick_ms(chart.bpm), chart.bpm);
-    printf("  gauge   KOOL %+.2f  COOL %+.2f  GOOD %+.2f  MISS %+.2f  FAIL %+.2f\n",
+    /* Labelled by the GRADE that gets each rate, not by the .ini key it was
+     * read from - the two negative ones are crossed (see ez2/score.h), and a
+     * line that printed the key names beside the grade names would contradict
+     * what the tally below then does. The key name is shown in brackets. */
+    printf("  gauge   KOOL %+.2f  COOL %+.2f  GOOD %+.2f  "
+           "FAIL %+.2f [ini Miss]  MISS %+.2f [ini Fail]\n",
            ini.gauge_kool, ini.gauge_cool, ini.gauge_good, ini.gauge_miss,
            ini.gauge_fail);
     printf("  input   offset %+.1f ms, jitter %.1f ms\n", offset_ms, jitter_ms);

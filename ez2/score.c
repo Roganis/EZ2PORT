@@ -149,12 +149,35 @@ void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini)
     s->counts[j]++;
     s->notes++;
 
+    /* THE TWO NEGATIVE RATES ARE CROSSED RELATIVE TO THEIR .ini NAMES, and
+     * this file had them the other way round for months on an argument that
+     * turned out to be backwards. The keys modes' judgement sink @0x42e620
+     * indexes the director's rate block as `director + 0x308 + grade*4`:
+     *
+     *     grade 1  +0x30c   the .ini's `Fail`      a note never pressed
+     *     grade 2  +0x310   the .ini's `Miss`      a press in the outer band
+     *     grade 3  +0x314   the .ini's `Good`
+     *     grade 4  +0x318   the .ini's `Cool`
+     *     grade 5  +0x31c   `Cool` again (the parser mirrors it @0x4207a0)
+     *
+     * and the section parser @0x4206e0 fills those four slots in the file's
+     * own order - Cool, Good, Miss, Fail - reading them POSITIONALLY, with no
+     * key name involved. Grades 3 and 4 landing exactly on `Good` and `Cool`
+     * is what pins the alignment; the other two then follow.
+     *
+     * So the .ini's names are consistent with its own JudgmentDelta section -
+     * `Miss` is the OUTERMOST WINDOW there, and `Miss` here is what a press
+     * inside it costs - and it is the port's grade NAMES that are crossed.
+     * Which also makes the game sane: not touching a note costs more (-4.2 on
+     * the reference chart) than mistiming one (-1.8). The old comment argued
+     * the opposite from Catch's commit @0x472fc0, which is a different
+     * director with a different layout. */
     switch (j) {
-    case EZ2_J_KOOL: delta = ini->gauge_kool; break;
+    case EZ2_J_KOOL: delta = ini->gauge_kool; break;   /* == cool, mirrored */
     case EZ2_J_COOL: delta = ini->gauge_cool; break;
     case EZ2_J_GOOD: delta = ini->gauge_good; break;
-    case EZ2_J_FAIL: delta = ini->gauge_fail; break;
-    case EZ2_J_MISS: delta = ini->gauge_miss; break;
+    case EZ2_J_FAIL: delta = ini->gauge_miss; break;   /* grade 2 <- `Miss`  */
+    case EZ2_J_MISS: delta = ini->gauge_fail; break;   /* grade 1 <- `Fail`  */
     default: break;
     }
 
@@ -172,27 +195,40 @@ void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini)
         s->score += (s->model == EZ2_SCORE_CATCH)
                   ? ez2_catch_note_value(s->combo)
                   : ez2_score_value(j);
-    } else if (j == EZ2_J_MISS) {
+    } else {
+        /* GRADE 2 BREAKS THE COMBO TOO, and this file used to say it did not.
+         * The keys modes' sink @0x42e747 groups grades 5, 4 and 3 into the
+         * combo-INCREMENT arm and grades 2 and 1 into the RESET arm - both
+         * reach @0x42e6fa, which zeroes +0x1dc and +0x1c0, and only grade 1
+         * additionally bumps the global miss tally at 0x1b2e704. The earlier
+         * reading came from Catch's commit @0x472fc0, whose arm really does
+         * reset for grade 1 only; the keys modes are not Catch. */
         s->combo = 0;
         s->display_combo = 0;
     }
-    /* FAIL - the mash band - neither scores nor breaks the combo, and unlike
-     * the note this used to carry, it is REACHABLE and common. The score
-     * commit @0x472fc0 resets the combo at +0x1dc only for game grade 1
-     * (MISS); grade 2 (FAIL) falls through it untouched. What it costs is the
-     * gauge, and it costs more there than a MISS does: -4.8 against -1.8. */
 
     /* The difficulty scale the original multiplies each delta by
-     * (difficulty_scale[GameLevel][judgment], @0x49e3c8) is ALL 1.0 in Final
-     * EX, so the multiply is present in the binary and neutral in effect. Not
-     * modelled; if another build ever ships a non-trivial table it belongs
-     * here. */
-    s->gauge += delta;
-    if (s->gauge > s->gauge_max)
-        s->gauge = s->gauge_max;
-    if (s->gauge <= 0.0f) {
-        s->gauge = 0.0f;
-        s->failed = 1;
+     * (difficulty_scale[GameLevel][judgment], @0x49e3c8) is ALL 1.0 for every
+     * level the table actually has - it is 4 levels x 6 grades, and the two
+     * "rows" past that are other data - so the multiply is present in the
+     * binary and neutral in effect. Not modelled; if another build ever ships
+     * a non-trivial table it belongs here. */
+
+    /* AND A DEAD GAUGE STAYS DEAD. @0x42e7e6 tests `gauge > 0` BEFORE adding
+     * anything, so once it reaches zero no later note lifts it - the sink
+     * simply stops touching it. Clamping to zero here rather than letting it
+     * go negative as the original does is the same behaviour by construction,
+     * since the guard can never pass again either way, and it keeps the number
+     * displayable. The top clamp is 100.0 (@0x48dbfc), which is also the value
+     * the ScoreKeeper's reset seeds it with. */
+    if (s->gauge > 0.0f) {
+        s->gauge += delta;
+        if (s->gauge > s->gauge_max)
+            s->gauge = s->gauge_max;
+        if (s->gauge <= 0.0f) {
+            s->gauge = 0.0f;
+            s->failed = 1;
+        }
     }
 }
 
