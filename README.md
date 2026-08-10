@@ -96,6 +96,20 @@ sprite blitter and `KGraphics` is a fixed-function multitexture D3D7 device.
     cmake --build port/build
     ctest --test-dir port/build
 
+**Before claiming the suite passes, run `./port/check.sh` instead.** It
+configures, builds and tests in a throwaway directory it deletes first. That is
+slower on purpose: an incremental `cmake --build` can fail to RECONFIGURE and
+leave the previous binaries in place, so `ctest` then reports green against a
+build of code that no longer compiles. That happened twice in this tree — once
+from a duplicate `add_test` name, which makes `CMakeLists.txt` fail outright
+while every stale test binary still runs and passes. The script is checked
+against exactly that case: with a duplicate name injected it exits 1.
+
+    ./port/check.sh                              # game-dependent tests SKIP
+    EZ2_ROOT=... EZ2_EXE=... ./port/check.sh     # and they RUN
+
+It prints which of the two it did, because "30/30" means different things.
+
 SDL3 is optional - without it the core and the crypt tools still build, which
 is what keeps the cipher testable on a machine with no graphics.
 
