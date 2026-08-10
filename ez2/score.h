@@ -203,6 +203,28 @@ typedef struct ez2_score {
 
 void ez2_score_init(ez2_score *s, float gauge_start, float gauge_max);
 
+/* THE SINK'S OWN SHAPE - `PlayerSlot::commit` @0x42e620, matched at 100%.
+ *
+ * `ez2_score_apply` below is this with both extra parameters pinned at 1, which
+ * is what this file offered until 2026-08-10. Pinning them hid two behaviours
+ * the original really has, and a player notices both:
+ *
+ *   `count`  advances the COMBO by count while tallying ONE grade and scoring
+ *            ONE grade's worth. Not a loop - the counter bump and the score add
+ *            never mention `count`. `SlotOwner::applyTracks` @0x422bf0 (matched,
+ *            src/playerslot.cpp) sums a helper over the player's whole track
+ *            list and commits `m42e620(5, total, 1)` in a single call, so this
+ *            is real gameplay rather than a reachable-in-principle path.
+ *
+ *   `flag`   gates the combo AND NOTHING ELSE. Zero still scores and still
+ *            moves the gauge - it simply does not touch the combo. The hold
+ *            pump @0x42f66e and the lane-swap path @0x4304d8 use it.
+ *
+ * Prefer this in anything replaying the original's own event stream; prefer
+ * `ez2_score_apply` for an ordinary judged note. */
+void ez2_score_commit(ez2_score *s, ez2_judgement j, long count, int flag,
+                      const ez2_song_ini *ini);
+
 /* Apply one resolved judgement: tally, combo, score and gauge. */
 void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini);
 

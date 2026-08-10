@@ -190,13 +190,27 @@ long ez2_score_max(long notes)
     return notes * 300;
 }
 
-void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini)
+void ez2_score_commit(ez2_score *s, ez2_judgement j, long count, int flag,
+                      const ez2_song_ini *ini)
 {
     float delta = 0.0f;
 
     if (j <= EZ2_J_NONE || j > EZ2_J_MISS)
         return;
 
+    /* @0x42e620 builds its note-value table and THEN returns, before touching
+     * anything else, when the count is not positive. */
+    if (count <= 0)
+        return;
+
+    /* ONCE PER CALL, WHATEVER `count` SAYS - and this is the asymmetry that
+     * makes `count` worth modelling rather than looping over. A batch commit
+     * advances the COMBO by `count` (below) but tallies one grade and scores
+     * one grade's worth: @0x42e620 ends `add [this + 0x1c4 + grade*4], 1` and
+     * adds `value[grade]` exactly once, with no reference to `count` on either
+     * path. `SlotOwner::applyTracks` @0x422bf0 - matched, src/playerslot.cpp -
+     * is the proof it happens: it sums a helper over the player's whole track
+     * list and calls `m42e620(5, total, 1)` in ONE call. */
     s->counts[j]++;
     s->notes++;
 
@@ -239,15 +253,21 @@ void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini)
          * other eleven keys modes send 5, 4 AND 3 (@0x42e747). */
         int builds = (s->model != EZ2_SCORE_CV2) || j != EZ2_J_GOOD;
 
-        if (builds) {
+        /* `flag` GATES THE COMBO AND NOTHING ELSE. Every combo effect in
+         * @0x42e620 - both increment arms, the CV2 latch and the reset - sits
+         * under `if (flag != 0)`, while the score, the gauge and the per-grade
+         * counter are all outside it. So a zero-flag event still scores and
+         * still moves the gauge; it just does not touch the combo. The hold
+         * pump @0x42f66e and the lane-swap path @0x4304d8 are what use it. */
+        if (builds && flag) {
             if (s->model == EZ2_SCORE_CV2 && !s->cv2_started) {
                 /* @0x42e736: the first hit after a break ASSIGNS count-1. */
                 s->cv2_started = 1;
-                s->combo = 0;
-                s->display_combo = 0;
+                s->combo = count - 1;
+                s->display_combo = count - 1;
             } else {
-                s->combo++;
-                s->display_combo++;
+                s->combo += count;
+                s->display_combo += count;
             }
             if (s->display_combo > s->max_combo)
                 s->max_combo = s->display_combo;
@@ -266,14 +286,17 @@ void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini)
             s->score += ez2_cv2_note_value(j, s->combo);
         else
             s->score += ez2_score_value(j);
-    } else {
+    } else if (flag) {
         /* GRADE 2 BREAKS THE COMBO TOO, and this file used to say it did not.
          * The keys modes' sink @0x42e747 groups grades 5, 4 and 3 into the
          * combo-INCREMENT arm and grades 2 and 1 into the RESET arm - both
          * reach @0x42e6fa, which zeroes +0x1dc and +0x1c0, and only grade 1
          * additionally bumps the global miss tally at 0x1b2e704. The earlier
          * reading came from Catch's commit @0x472fc0, whose arm really does
-         * reset for grade 1 only; the keys modes are not Catch. */
+         * reset for grade 1 only; the keys modes are not Catch.
+         *
+         * Under `flag` for the same reason the increment arms are: @0x42e6fa
+         * is reached only from inside the two `if (flag != 0)` tests. */
         s->combo = 0;
         s->display_combo = 0;
         s->cv2_started = 0;         /* @0x42e6df/@0x42e702 clear f1c0 too */
@@ -302,6 +325,11 @@ void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini)
             s->failed = 1;
         }
     }
+}
+
+void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini)
+{
+    ez2_score_commit(s, j, 1, 1, ini);
 }
 
 void ez2_score_add_hold_ticks(ez2_score *s, long ticks)

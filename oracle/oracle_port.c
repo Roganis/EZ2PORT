@@ -117,6 +117,40 @@ static void sink_play(int cv2, const char *name, const int *grades, int n)
     }
 }
 
+/* The event sweep - `count` and `flag`, which sink_play pins at 1. Mirrors
+ * oracle_sink.cpp's sink_events; see the commentary there. */
+struct SinkEvent { int grade, count, flag; };
+
+static void sink_events(int cv2, const char *name,
+                        const struct SinkEvent *ev, int n)
+{
+    ez2_song_ini ini;
+    ez2_score s;
+    int i;
+
+    ez2_song_ini_defaults(&ini);
+    ini.gauge_cool = 0.3f;
+    ini.gauge_kool = 0.3f;
+    ini.gauge_good = 0.2f;
+    ini.gauge_miss = -1.8f;
+    ini.gauge_fail = -4.2f;
+
+    ez2_score_init(&s, 100.0f, 100.0f);
+    ez2_score_set_model(&s, cv2 ? EZ2_SCORE_CV2 : EZ2_SCORE_KEYS);
+
+    for (i = 0; i < n; i++) {
+        ez2_score_commit(&s, from_game_grade(ev[i].grade),
+                         ev[i].count, ev[i].flag, &ini);
+        printf("sinkev %s %d g=%d c=%d f=%d score=%ld combo=%ld max=%ld "
+               "gauge=%.4f n=%ld,%ld,%ld,%ld,%ld\n",
+               name, i, ev[i].grade, ev[i].count, ev[i].flag,
+               s.score, s.combo, s.max_combo, (double)s.gauge,
+               s.counts[EZ2_J_MISS], s.counts[EZ2_J_FAIL],
+               s.counts[EZ2_J_GOOD], s.counts[EZ2_J_COOL],
+               s.counts[EZ2_J_KOOL]);
+    }
+}
+
 static void sink_sweep(void)
 {
     static int all_kool[64], all_good[64], mixed[64], killer[64], longrun[400];
@@ -134,6 +168,38 @@ static void sink_sweep(void)
         sink_play(i, i ? "cv2-mixed" : "key-mixed", mixed,    64);
         sink_play(i, i ? "cv2-kill"  : "key-kill",  killer,   64);
         sink_play(i, i ? "cv2-long"  : "key-long",  longrun,  400);
+    }
+
+    {
+        static const struct SinkEvent batch[] = {
+            { 5, 1, 1 }, { 5, 3, 1 }, { 5, 7, 1 }, { 5, 20, 1 },
+            { 4, 5, 1 }, { 3, 2, 1 }, { 5, 1, 1 }
+        };
+        static const struct SinkEvent flagoff[] = {
+            { 5, 1, 1 }, { 5, 1, 1 }, { 5, 1, 1 },
+            { 5, 1, 0 },
+            { 1, 1, 0 },
+            { 2, 1, 0 },
+            { 5, 1, 1 },
+            { 1, 1, 1 }
+        };
+        static const struct SinkEvent zero[] = {
+            { 5, 1, 1 }, { 5, 0, 1 }, { 5, -3, 1 }, { 1, 0, 1 }, { 5, 1, 1 }
+        };
+        static const struct SinkEvent latch[] = {
+            { 5, 4, 1 }, { 5, 2, 1 }, { 1, 1, 1 }, { 4, 6, 1 }, { 5, 1, 1 }
+        };
+
+        for (i = 0; i < 2; i++) {
+            sink_events(i, i ? "cv2-batch"   : "key-batch",   batch,
+                        (int)(sizeof batch / sizeof batch[0]));
+            sink_events(i, i ? "cv2-flagoff" : "key-flagoff", flagoff,
+                        (int)(sizeof flagoff / sizeof flagoff[0]));
+            sink_events(i, i ? "cv2-zero"    : "key-zero",    zero,
+                        (int)(sizeof zero / sizeof zero[0]));
+            sink_events(i, i ? "cv2-latch"   : "key-latch",   latch,
+                        (int)(sizeof latch / sizeof latch[0]));
+        }
     }
 }
 

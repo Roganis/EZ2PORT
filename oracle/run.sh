@@ -73,16 +73,29 @@ wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
 wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
      /FIjudge.h /Fojudge.obj "$(towin "$ROOT/wip/judge-grade.cpp")" \
      >> cl.log 2>&1 || { echo "FAIL: could not compile wip/judge-grade.cpp"; cat cl.log; exit 1; }
-# The sink, same caveat: decoded in wip/, not matched.
+# The sink, and unlike the judge arm above it this one is AUTHORITATIVE:
+# PlayerSlot::commit @0x42e620 is matched at 100%, so src/sink.cpp is the
+# original's behaviour rather than a reading of it. It lived in wip/ until
+# 2cbd88e and this script followed it there; when it matched and moved to src/
+# the arm stopped building, silently, because the whole run skips itself where
+# the toolchain is absent. Repointed 2026-08-10.
 wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
-     /I"$(towin "$ROOT/wip")" /Fosink.obj "$(towin "$ROOT/wip/sink.cpp")" \
-     >> cl.log 2>&1 || { echo "FAIL: could not compile wip/sink.cpp"; cat cl.log; exit 1; }
+     /Fosink.obj "$(towin "$ROOT/src/sink.cpp")" \
+     >> cl.log 2>&1 || { echo "FAIL: could not compile src/sink.cpp"; cat cl.log; exit 1; }
+# The grade ladder the stage teardown calls. NOT matched - decoded and parked
+# in wip/keysrank.cpp at a cross-jump coin flip - so anything the sweep checks
+# through it carries the judge arm's caveat, not the sink's. Linked rather than
+# stubbed because a stub returning 0 would look exactly like a passing test.
 wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
-     /I"$(towin "$ROOT/wip")" /Fooracle_sink.obj \
+     /Fokeysrank.obj "$(towin "$ROOT/wip/keysrank.cpp")" \
+     >> cl.log 2>&1 || { echo "FAIL: could not compile wip/keysrank.cpp"; cat cl.log; exit 1; }
+wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
+     /Fooracle_sink.obj \
      "$(towin "$ROOT/port/oracle/oracle_sink.cpp")" \
      >> cl.log 2>&1 || { echo "FAIL: could not compile the sink arm"; cat cl.log; exit 1; }
 wine "$LINK" /nologo /out:oracle_vc.exe /incremental:no \
-     oracle_vc.obj scorerank.obj sound.obj judge.obj sink.obj oracle_sink.obj libcmt.lib \
+     oracle_vc.obj scorerank.obj sound.obj judge.obj sink.obj keysrank.obj \
+     oracle_sink.obj libcmt.lib \
      >> cl.log 2>&1 || { echo "FAIL: could not link the oracle"; cat cl.log; exit 1; }
 
 # ---- 4. run both and diff -------------------------------------------------
@@ -113,8 +126,16 @@ if diff -q oracle.txt port.txt > /dev/null; then
     echo "                         scheduling, enumerated in the wip file."
     echo "      PlayerSlot::commit - @0x42e620, ten scripted plays through the"
     echo "                         score, combo, gauge and tallies, on BOTH"
-    echo "                         scoring models. Also not matched"
-    echo "                         (wip/sink.cpp), same caveat."
+    echo "                         scoring models. MATCHED at 100%, so this arm"
+    echo "                         is authoritative - no caveat."
+    echo "      ...and its count/flag - batch commits (the combo moves by"
+    echo "                         count while the tally and score move by one),"
+    echo "                         a zero flag (scores and drains without"
+    echo "                         touching the combo), a non-positive count,"
+    echo "                         and CV2's latch under a batch."
+    echo "      REMAINING BLIND SPOT: one player. countListA() reports 1, so"
+    echo "                         checkBothPlayers @0x42e83e is never reached -"
+    echo "                         and a cabinet really does run two."
     exit 0
 fi
 
