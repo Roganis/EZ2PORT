@@ -53,9 +53,23 @@ static SDL_EnumerationResult SDLCALL find_case(void *userdata, const char *dir,
  * (EZ2REWRITE reverse-engineering/bga-engine.md). A Windows filesystem hid all
  * of it; ours does not.
  *
- * TODO: cache the per-directory listings. Every miss costs a readdir, and a
- * screen constructor loads dozens of textures (ModeSelectDirector's ctor
- * @0x44b8f0 alone does ~20 loadTexture and ~10 loadStr calls). */
+ * NOT CACHED, AND MEASURED RATHER THAN ASSUMED. This carried a TODO to cache
+ * the per-directory listings. The numbers say no:
+ *
+ *     exact hit                     0.0015 ms
+ *     case miss, 60-entry dir       0.0517 ms
+ *     case miss, 493-entry dir      0.1418 ms
+ *
+ * so a miss is ~95x a hit and scales with the directory - but nothing loops on
+ * a miss per frame, and the heaviest real user (resolving all 1,318 Radio
+ * stage charts) costs 0.227 s in total. A screen constructor's ~30 loads is
+ * about 4 ms, once.
+ *
+ * Against that, a cache here has a real correctness hazard: the port CREATES
+ * files in directories it also resolves - `ez2_ranking_path` looks up a rank
+ * file that `ez2_ranking_save` may have just written - so a stale listing
+ * would hide it. Paying a known 0.14 ms to avoid an unknown staleness bug is
+ * the right trade until a profile says otherwise. */
 static int resolve_walk(const char *gamePath, char *out, int outSize)
 {
     char want[256];

@@ -121,6 +121,18 @@ if(SDL3_FOUND OR SDL2_FOUND)
   if(SDL3_FOUND)
     add_subdirectory(platform/gl)
   endif()
+  # THE FALLBACK BACKEND IS ONLY A SECOND OPINION IF SOMETHING RUNS ON IT.
+  # ez2bga needs no input, so it builds against either - which makes it the
+  # cross-backend check: the same scene, drawn twice, compared as pixels.
+  if(EZ2_RENDERER STREQUAL "sdlrenderer")
+    add_executable(ez2bga tools/ez2bga.c)
+    target_link_libraries(ez2bga PRIVATE ez2platform_sdl ez2scene ez2core m)
+    if(FFMPEG_FOUND)
+      target_link_libraries(ez2bga PRIVATE ez2media)
+      target_compile_definitions(ez2bga PRIVATE EZ2_HAVE_VIDEO=1)
+    endif()
+  endif()
+
   if(EZ2_RENDERER STREQUAL "gl" AND SDL3_FOUND)
     add_executable(ez2gfxdemo tools/ez2gfxdemo.c)
     target_link_libraries(ez2gfxdemo PRIVATE ez2platform_gl)

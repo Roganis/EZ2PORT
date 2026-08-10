@@ -12,7 +12,8 @@ add_library(ez2platform_sdl STATIC
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezpath.c
 )
 target_include_directories(ez2platform_sdl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
-target_link_libraries(ez2platform_sdl PUBLIC SDL3::SDL3)
+# ez2core for the .abm decoder - the game's textures are .abm, not .bmp.
+target_link_libraries(ez2platform_sdl PUBLIC SDL3::SDL3 ez2core)
 
 # A window that exercises exactly what the seam claims to cover. Run it with
 # the game's asset directory to see real textures:

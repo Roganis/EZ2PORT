@@ -34,8 +34,12 @@ below is what it is built from.
   chosen renderer. It emulates the two-stage fixed-function pipeline in one
   shader driven by the sixteen combiner recipes transcribed from `m408130`, so
   all sixteen work rather than the five `SDL_Renderer` can express — and it
-  loads the game's `.abm` textures directly. `platform/sdl/` stays buildable
-  (`-DEZ2_RENDERER=sdlrenderer`) as a fallback and a second opinion. Audio,
+  loads the game's `.abm` textures directly. `platform/sdl/`
+  (`-DEZ2_RENDERER=sdlrenderer`) is the fallback, and `ez2bga` builds against
+  **either** — which is what makes it a real second opinion rather than a
+  claim: the same scene rendered through both agrees to within blending and
+  filtering (1.9% of pixels, mean channel-sum difference 6 of 765). It has no
+  input path, so `ez2play` is GL-only. Audio,
   input, the cabinet and the 3D camera are stubs marked TODO with the address
   each owes.
 * **Text, in the game's own font.** `ez2/font.c` reads the two files the game

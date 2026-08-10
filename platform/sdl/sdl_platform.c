@@ -19,6 +19,7 @@
  * approximates 5..15 by their stage-0 half, and says so out loud once.
  */
 #include "../platform.h"
+#include "../../ez2/abm.h"
 
 #include <SDL3/SDL.h>
 
@@ -169,39 +170,77 @@ static void split_argb(unsigned int argb, Uint8 *r, Uint8 *g, Uint8 *b, Uint8 *a
 EzTexture *ezTextureLoad(const char *path)
 {
     char resolved[1024];
+    unsigned char *bytes;
+    ez2_image img;
     SDL_Surface *surf;
     EzTexture *t;
+    FILE *f;
+    long sz;
+    size_t n;
 
     if (ezPathResolve(path, resolved, (int)sizeof resolved) == 0)
         SDL_strlcpy(resolved, path, sizeof resolved);
 
-    /* The game's textures are .bmp (src/showcredit.cpp loads "Freeplay.bmp",
-     * "Credits.bmp", ...), which SDL reads without SDL_image. Other formats
-     * will need one. */
-    surf = SDL_LoadBMP(resolved);
-    if (surf == 0) {
-        SDL_Log("ezTextureLoad: %s: %s", resolved, SDL_GetError());
+    f = fopen(resolved, "rb");
+    if (f == 0) {
+        /* A path not under the asset root falls through as a literal, and the
+         * .bmp -> .abm rule has to apply there too. */
+        char swapped[1024];
+
+        if (ezPathBmpToAbm(resolved, swapped, (int)sizeof swapped)) {
+            SDL_strlcpy(resolved, swapped, sizeof resolved);
+            f = fopen(resolved, "rb");
+        }
+    }
+    if (f == 0) {
+        SDL_Log("ezTextureLoad: %s: cannot open", resolved);
         return 0;
     }
+    fseek(f, 0, SEEK_END);
+    sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz <= 0) { fclose(f); return 0; }
+    bytes = (unsigned char *)SDL_malloc((size_t)sz);
+    if (bytes == 0) { fclose(f); return 0; }
+    n = fread(bytes, 1, (size_t)sz, f);
+    fclose(f);
+
+    /* THE GAME'S TEXTURES ARE .abm, NOT .bmp - there is not one .bmp in the
+     * asset tree (docs/PORTING.md section 8). This backend used SDL_LoadBMP
+     * until the cross-backend check drew a black frame and said otherwise; it
+     * had never loaded a game texture at all. */
+    if (ez2_abm_decode(bytes, n, &img) != EZ2_ABM_OK) {
+        SDL_Log("ezTextureLoad: %s is not an .abm", resolved);
+        SDL_free(bytes);
+        return 0;
+    }
+    SDL_free(bytes);
+    ez2_image_punch_key(&img, 1);
+
+    surf = SDL_CreateSurfaceFrom(img.width, img.height,
+                                 SDL_PIXELFORMAT_ABGR8888,
+                                 img.rgba, img.width * 4);
+    if (surf == 0) { ez2_image_free(&img); return 0; }
 
     t = (EzTexture *)SDL_calloc(1, sizeof *t);
-    if (t == 0) { SDL_DestroySurface(surf); return 0; }
-
+    if (t == 0) {
+        SDL_DestroySurface(surf);
+        ez2_image_free(&img);
+        return 0;
+    }
     t->tex = SDL_CreateTextureFromSurface(g_renderer, surf);
     t->src.x = 0;
     t->src.y = 0;
-    t->src.w = (float)surf->w;
-    t->src.h = (float)surf->h;
+    t->src.w = (float)img.width;
+    t->src.h = (float)img.height;
     SDL_DestroySurface(surf);
+    ez2_image_free(&img);
 
     if (t->tex == 0) {
         SDL_Log("ezTextureLoad: %s: %s", resolved, SDL_GetError());
         SDL_free(t);
         return 0;
     }
-    /* Nearest, not linear: the original is a fixed 640x480 arcade target and
-     * the art is authored per-pixel. */
-    SDL_SetTextureScaleMode(t->tex, SDL_SCALEMODE_NEAREST);
     return t;
 }
 
@@ -447,6 +486,83 @@ void ezSetTextFont(EzTextDecode fn, void *ctx)
     g_text_ctx    = ctx;
 }
 
+/* A textured quad from four corners. SDL_Renderer has no such primitive, so
+ * this is two triangles through SDL_RenderGeometry - which is exactly what the
+ * GL backend's strip is, written the other way round.
+ *
+ * The corners arrive going ROUND the quad (TL, TR, BR, BL); a triangle list
+ * wants 0-1-2 and 0-2-3, so no permutation is needed here, unlike the strip. */
+void ezDrawQuad(const float *xy8, const float *uv4, unsigned int argb)
+{
+    SDL_Vertex v[4];
+    const int idx[6] = { 0, 1, 2, 0, 2, 3 };
+    Uint8 cr, cg, cb, ca;
+    float u0, v0, u1, v1;
+    const float us[4] = { 0.0f, 1.0f, 1.0f, 0.0f };
+    const float vs[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+    int i;
+
+    if (xy8 == 0 || uv4 == 0 || g_stage[0] == 0)
+        return;
+
+    u0 = uv4[0];
+    v0 = uv4[1];
+    u1 = uv4[0] + uv4[2];        /* the rect is an offset and a SIZE */
+    v1 = uv4[1] + uv4[3];
+
+    split_argb(argb, &cr, &cg, &cb, &ca);
+    for (i = 0; i < 4; i++) {
+        float y = xy8[i * 2 + 1];
+
+        if (g_flipY)
+            y = 479.0f - y;
+        v[i].position.x = xy8[i * 2] - 1.0f;
+        v[i].position.y = y - 1.0f;
+        v[i].tex_coord.x = us[i] ? u1 : u0;
+        v[i].tex_coord.y = vs[i] ? v1 : v0;
+        v[i].color.r = cr / 255.0f;
+        v[i].color.g = cg / 255.0f;
+        v[i].color.b = cb / 255.0f;
+        v[i].color.a = ca / 255.0f;
+    }
+
+    SDL_SetTextureBlendMode(g_stage[0]->tex, g_blend);
+    SDL_RenderGeometry(g_renderer, g_stage[0]->tex, v, 4, idx, 6);
+}
+
+/* A texture from pixels the application already has, and a way to replace them
+ * every frame - what a decoded video frame needs, since nothing on disk
+ * corresponds to it. STREAMING rather than STATIC because ezTextureUpdate is
+ * the per-frame call. */
+EzTexture *ezTextureFromPixels(const void *rgba, int w, int h)
+{
+    EzTexture *t;
+
+    if (rgba == 0 || w <= 0 || h <= 0 || g_renderer == 0)
+        return 0;
+    t = (EzTexture *)SDL_calloc(1, sizeof *t);
+    if (t == 0)
+        return 0;
+    t->tex = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888,
+                               SDL_TEXTUREACCESS_STREAMING, w, h);
+    if (t->tex == 0) {
+        SDL_free(t);
+        return 0;
+    }
+    t->src.x = t->src.y = 0.0f;
+    t->src.w = (float)w;
+    t->src.h = (float)h;
+    SDL_UpdateTexture(t->tex, 0, rgba, w * 4);
+    return t;
+}
+
+void ezTextureUpdate(EzTexture *t, const void *rgba)
+{
+    if (t == 0 || t->tex == 0 || rgba == 0)
+        return;
+    SDL_UpdateTexture(t->tex, 0, rgba, (int)t->src.w * 4);
+}
+
 void ezDrawText(int x, int y, const char *utf8, unsigned int argb)
 {
     Uint8 cr, cg, cb, ca;
@@ -477,10 +593,10 @@ void ezDrawText(int x, int y, const char *utf8, unsigned int argb)
         return;
     }
 
-    /* SDL's built-in debug font is ASCII-only and 8x8. drawTextf's strings are
-     * CP949 Korean as well (src/testinput.cpp), so this is a placeholder that
-     * makes the operator pages legible, not the final text path.
-     * TODO: a real font. drawTextf @ src/stubs.cpp:942 (STUB). */
+    /* No application font installed: SDL's debug font, which is ASCII-only and
+     * 8x8. Not a TODO any more - ez2/font.c reads the game's own and the
+     * branch above draws it; this is what is left for a caller that has not
+     * supplied one, and for a tree with no fontEn.dat in it. */
     split_argb(argb, &cr, &cg, &cb, &ca);
     SDL_SetRenderDrawColor(g_renderer, cr, cg, cb, ca);
     SDL_RenderDebugText(g_renderer, (float)x, (float)y, utf8);
