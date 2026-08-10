@@ -139,17 +139,24 @@ static void emit_mix(int master, int mixa, int mixb, int panpos, int v)
 
 /* ---- the JUDGE arm: the windows -> grade step ---------------------------
  *
- * READ THE CAVEAT BEFORE TRUSTING THIS ONE. Every other arm here compiles a
- * function reccmp reports at 100%, so running it IS the original's behaviour.
- * `Judge::grade` @0x426500 is NOT matched - it is at 84.11%, parked in
- * `wip/judge-grade.cpp` on a single register choice - so this arm compares the
- * port against the DECOMP'S READING of the grader rather than against the
- * original itself. That is strictly weaker, and it is still worth having:
- * the reading and the port's `ez2_judge` were written months apart from the
- * same disassembly, and a disagreement between them is a real finding.
+ * READ THE CAVEAT BEFORE TRUSTING THIS ONE, but read what it actually says.
+ * Every other arm here compiles a function reccmp reports at 100%, so running
+ * it IS the original's behaviour. `Judge::grade` @0x426500 is at 84.11%, so
+ * this arm is weaker - but the gap is ENUMERATED rather than unknown.
  *
- * Upgrade path: if 0x426500 ever matches, this arm becomes authoritative with
- * no change to the sweep.
+ * Fifty instructions, nine of which differ, and none semantically: one value
+ * lives in ebp in the original and edi here, two constants are materialised in
+ * the other order, two instructions are scheduled before the epilogue pops
+ * instead of between them, and two branch displacements follow from that.
+ * Every instruction of the original is present, in the same basic blocks, with
+ * the same operands bar that one register. wip/judge-grade.cpp lists them and
+ * the thirty-five source forms that failed to close the last one.
+ *
+ * So the honest statement is not "this might be wrong" but "this is the
+ * original's control flow and arithmetic, compiled with a different register
+ * assignment". Upgrade path unchanged: if 0x426500 ever matches, the arm
+ * becomes authoritative with no change to the sweep. The register wall is
+ * understood and does not look closeable, so do not count on it.
  *
  * WHAT IT SWEEPS. The shipped default window table @0x48ff98 is
  * {-1, -1, 24, 12, 4, 2} in memory order, i.e. grade 5 at 2 ticks and grades 1
