@@ -1,0 +1,139 @@
+/* A session — the mode runner, one play from mode entry to the ending.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ *
+ * The port could play a chart long before it could play a SESSION: pick a
+ * song, play it, see a result, go round again, and be thrown out when the
+ * stages run out or the gauge does. That structure is one function in the
+ * original — `EZ2AC::runClubMix` @0x417670, the first of thirteen mode runners
+ * and the template for the other twelve — and it is already decoded in
+ * ../../wip/runclubmix.cpp. Nothing here was re-derived; read that file.
+ *
+ * This is a STATE MACHINE, not a loop that calls screens. The original's
+ * runner calls `runSongSelect`, `runMainGame` and so on directly, which welds
+ * the flow to the screens; a port wants the flow testable with no screens at
+ * all. So the caller drives it:
+ *
+ *     (a quoted block of the reconstruction is left out of this copy)
+ *
+ * ---- the flow, read off @0x417670 ----------------------------------------
+ *
+ *     round = 0
+ *     loop:
+ *       song select            -> quitting ends the session
+ *       main game              -> yields a `code` and a FAILED flag
+ *       game over when failed and round >= threshold  -> ends the session
+ *       if code == 2 (the stage finished):
+ *           result screen, but only when NOT failed
+ *           game over if the result screen says so
+ *           ranking screen when fewer than two entries are listed and the
+ *               continue flag is clear, itself gated on a suppress flag
+ *           mode intro when the continue flag is set
+ *       else if code == 5:     -> round--, so a retry does NOT consume a stage
+ *       round++; stop at round == 3
+ *
+ * The `threshold` is 1 or 2 depending on `g_1b2efb4` @0x417702 — one setting
+ * makes game-over arrive a whole stage earlier. Both are reproduced; which
+ * setting it is has not been read, so it is a rule input rather than a name.
+ *
+ * ---- one original bug, deliberately NOT reproduced ------------------------
+ *
+ * When `code == 2` and the stage was FAILED but the round threshold was not
+ * met, the original reads its `stageResult` local having never written it —
+ * the result screen is skipped in exactly that case. wip/runclubmix.cpp notes
+ * this ("deliberately read before it is ever written"), and it is faithful to
+ * the original's `push ecx`. A port cannot reproduce indeterminate behaviour
+ * usefully, so this treats an unrun result screen as "did not ask for game
+ * over", which is the branch the original takes whenever the garbage happens
+ * not to be 1.
+ */
+#ifndef EZ2_SESSION_H
+#define EZ2_SESSION_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* `round >= 3` @0x417824 - three stages to a session. */
+#define EZ2_SESSION_ROUNDS 3
+
+/* What the runner wants done next. */
+typedef enum ez2_session_step {
+    EZ2_STEP_DONE = 0,     /* the session is over; see ez2_session_result */
+    EZ2_STEP_SONG_SELECT,
+    EZ2_STEP_MAIN_GAME,
+    EZ2_STEP_RESULT,       /* the per-stage result screen */
+    EZ2_STEP_GAME_OVER,
+    EZ2_STEP_RANKING,
+    EZ2_STEP_MODE_INTRO
+} ez2_session_step;
+
+/* What the main game returns. Only 2 and 5 are branched on @0x417789/0x4177f9;
+ * every other value falls through to the round bump, which is why this is an
+ * int rather than a closed enum. */
+#define EZ2_GAME_STAGE_END 2    /* the stage finished normally */
+#define EZ2_GAME_RETRY     5    /* re-run the round without consuming it */
+
+typedef struct ez2_session_rules {
+    /* Game over arrives when the player has failed AND round >= this. The
+     * original picks 1 or 2 from `g_1b2efb4` @0x417702. */
+    int game_over_round;
+    /* `g_1b2ea34` - set means the session continues into another mode, which
+     * suppresses the ranking screen and shows the mode intro instead. */
+    int continuing;
+    /* `g_1b2ef70` - set suppresses the ranking screen outright. */
+    int suppress_ranking;
+    /* `countListA()` @0x417802 - the ranking screen only appears when fewer
+     * than two entries are listed. */
+    int listed_entries;
+} ez2_session_rules;
+
+/* Sensible defaults: game over from round 2, not continuing, ranking allowed. */
+void ez2_session_rules_default(ez2_session_rules *r);
+
+/* What the caller reports back after performing a step. Only the field the
+ * step asked about is read. */
+typedef struct ez2_session_outcome {
+    int quit;           /* song select: the player backed out */
+    int game_code;      /* main game: EZ2_GAME_STAGE_END / _RETRY / other */
+    int failed;         /* main game: the gauge ran out (`g_1b2ea28`) */
+    int result_game_over; /* result screen: it asked for game over */
+} ez2_session_outcome;
+
+typedef enum ez2_session_end {
+    EZ2_END_RUNNING = 0,
+    EZ2_END_QUIT,        /* backed out of song select - returns 0 @0x41770a */
+    EZ2_END_GAME_OVER,   /* returns 1 */
+    EZ2_END_STAGES_DONE  /* three rounds played - falls out to the ending */
+} ez2_session_end;
+
+typedef struct ez2_session {
+    ez2_session_rules rules;
+    int round;                  /* 0-based; `g_elemCount` gets this */
+    ez2_session_end end;
+    /* Internal: where the machine is within one round. */
+    int phase;
+    int game_code;
+    int failed;
+} ez2_session;
+
+void ez2_session_begin(ez2_session *s, const ez2_session_rules *rules);
+
+/* The next step to perform. Returns EZ2_STEP_DONE when the session is over. */
+ez2_session_step ez2_session_next(ez2_session *s);
+
+/* Report the result of the step ez2_session_next just handed out. */
+void ez2_session_report(ez2_session *s, const ez2_session_outcome *o);
+
+/* How it ended. EZ2_END_RUNNING until it does. */
+ez2_session_end ez2_session_result(const ez2_session *s);
+
+/* The stage number a UI would print, 1-based. */
+int ez2_session_stage(const ez2_session *s);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* EZ2_SESSION_H */

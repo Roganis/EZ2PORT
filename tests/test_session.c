@@ -1,0 +1,320 @@
+/* The mode runner's flow.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ *
+ * Every assertion here traces to a branch in EZ2AC::runClubMix @0x417670 (see
+ * ../../wip/runclubmix.cpp), not to what a rhythm game "should" do.
+ */
+#include "../ez2/session.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int failures;
+
+static void check(int cond, const char *what)
+{
+    printf("%s %s\n", cond ? "ok:  " : "FAIL:", what);
+    if (!cond)
+        failures++;
+}
+
+/* Drive a session with a fixed policy and record the steps it asked for. */
+typedef struct script {
+    int  quit_at_round;     /* -1 for never */
+    int  game_code;
+    int  fail_from_round;   /* -1 for never */
+    int  result_game_over;
+} script;
+
+static int run(const ez2_session_rules *rules, const script *sc,
+               ez2_session_step *log, int max, ez2_session_end *end)
+{
+    ez2_session s;
+    int n = 0, guard = 0;
+
+    ez2_session_begin(&s, rules);
+    for (;;) {
+        ez2_session_step st = ez2_session_next(&s);
+        ez2_session_outcome o;
+
+        if (st == EZ2_STEP_DONE)
+            break;
+        if (++guard > 200)          /* a runner that cannot terminate */
+            break;
+        if (n < max)
+            log[n] = st;
+        n++;
+
+        memset(&o, 0, sizeof o);
+        switch (st) {
+        case EZ2_STEP_SONG_SELECT:
+            o.quit = (sc->quit_at_round >= 0 &&
+                      ez2_session_stage(&s) - 1 == sc->quit_at_round);
+            break;
+        case EZ2_STEP_MAIN_GAME:
+            o.game_code = sc->game_code;
+            o.failed = (sc->fail_from_round >= 0 &&
+                        ez2_session_stage(&s) - 1 >= sc->fail_from_round);
+            break;
+        case EZ2_STEP_RESULT:
+            o.result_game_over = sc->result_game_over;
+            break;
+        default:
+            break;
+        }
+        ez2_session_report(&s, &o);
+    }
+    *end = ez2_session_result(&s);
+    return n;
+}
+
+static int count(const ez2_session_step *log, int n, ez2_session_step want)
+{
+    int i, c = 0;
+    for (i = 0; i < n; i++)
+        c += (log[i] == want);
+    return c;
+}
+
+static void test_three_clean_stages(void)
+{
+    ez2_session_rules r;
+    script sc;
+    ez2_session_step log[64];
+    ez2_session_end end;
+    int n;
+
+    ez2_session_rules_default(&r);
+    r.listed_entries = 5;              /* suppresses the ranking screen */
+    memset(&sc, 0, sizeof sc);
+    sc.quit_at_round = -1;
+    sc.fail_from_round = -1;
+    sc.game_code = EZ2_GAME_STAGE_END;
+
+    n = run(&r, &sc, log, 64, &end);
+    check(end == EZ2_END_STAGES_DONE,
+          "three clean stages end the session by running out of rounds, not by "
+          "any kind of failure");
+    check(count(log, n, EZ2_STEP_SONG_SELECT) == 3 &&
+          count(log, n, EZ2_STEP_MAIN_GAME) == 3,
+          "and it is exactly three of song select and three of the main game - "
+          "`round >= 3` @0x417824");
+    check(count(log, n, EZ2_STEP_RESULT) == 3,
+          "each cleared stage shows its result screen");
+    check(count(log, n, EZ2_STEP_GAME_OVER) == 0, "and no game over");
+}
+
+static void test_quit_from_song_select(void)
+{
+    ez2_session_rules r;
+    script sc;
+    ez2_session_step log[64];
+    ez2_session_end end;
+    int n;
+
+    ez2_session_rules_default(&r);
+    memset(&sc, 0, sizeof sc);
+    sc.quit_at_round = 0;
+    sc.fail_from_round = -1;
+    sc.game_code = EZ2_GAME_STAGE_END;
+
+    n = run(&r, &sc, log, 64, &end);
+    check(end == EZ2_END_QUIT,
+          "backing out of song select ends the session immediately - the "
+          "`return 0` @0x41770a");
+    check(n == 1 && log[0] == EZ2_STEP_SONG_SELECT,
+          "and nothing else runs, not even the game");
+}
+
+/* The threshold rule: a failed stage is only game over from a certain round. */
+static void test_game_over_threshold(void)
+{
+    ez2_session_rules r;
+    script sc;
+    ez2_session_step log[64];
+    ez2_session_end end;
+    int n;
+
+    memset(&sc, 0, sizeof sc);
+    sc.quit_at_round = -1;
+    sc.fail_from_round = 0;            /* fail every stage */
+    sc.game_code = EZ2_GAME_STAGE_END;
+
+    ez2_session_rules_default(&r);
+    r.game_over_round = 2;
+    r.listed_entries = 5;
+    n = run(&r, &sc, log, 64, &end);
+    check(end == EZ2_END_GAME_OVER, "failing every stage does end in game over");
+    check(count(log, n, EZ2_STEP_MAIN_GAME) == 3,
+          "but with the threshold at 2 the player still gets all three stages "
+          "- failing stage one is survivable");
+
+    r.game_over_round = 1;
+    n = run(&r, &sc, log, 64, &end);
+    check(end == EZ2_END_GAME_OVER && count(log, n, EZ2_STEP_MAIN_GAME) == 2,
+          "with the threshold at 1 the same player is thrown out a whole stage "
+          "earlier - the `g_1b2efb4` branch @0x417702 is a real difference, "
+          "not a detail");
+}
+
+/* A failed stage skips its result screen, which is the case the original then
+ * reads an uninitialized local in. */
+static void test_failed_stage_skips_result(void)
+{
+    ez2_session_rules r;
+    script sc;
+    ez2_session_step log[64];
+    ez2_session_end end;
+    int n;
+
+    ez2_session_rules_default(&r);
+    r.game_over_round = 2;             /* so stage 1's failure is survivable */
+    r.listed_entries = 5;
+    memset(&sc, 0, sizeof sc);
+    sc.quit_at_round = -1;
+    sc.fail_from_round = 0;
+    sc.game_code = EZ2_GAME_STAGE_END;
+
+    n = run(&r, &sc, log, 64, &end);
+    check(count(log, n, EZ2_STEP_RESULT) == 0,
+          "a FAILED stage shows no result screen - `if (c == 0)` @0x4177a5");
+    check(end == EZ2_END_GAME_OVER,
+          "and the session still reaches game over rather than stalling in the "
+          "branch the original leaves indeterminate");
+}
+
+static void test_result_can_end_it(void)
+{
+    ez2_session_rules r;
+    script sc;
+    ez2_session_step log[64];
+    ez2_session_end end;
+    int n;
+
+    ez2_session_rules_default(&r);
+    r.listed_entries = 5;
+    memset(&sc, 0, sizeof sc);
+    sc.quit_at_round = -1;
+    sc.fail_from_round = -1;
+    sc.game_code = EZ2_GAME_STAGE_END;
+    sc.result_game_over = 1;
+
+    n = run(&r, &sc, log, 64, &end);
+    check(end == EZ2_END_GAME_OVER,
+          "the RESULT screen can call game over on its own, without the stage "
+          "having been failed");
+    check(count(log, n, EZ2_STEP_MAIN_GAME) == 1,
+          "and it happens after the first stage");
+}
+
+/* THE ONE THAT IS EASY TO GET WRONG: a retry must not consume a stage. */
+static void test_retry_does_not_consume_a_stage(void)
+{
+    ez2_session s;
+    ez2_session_rules r;
+    int games = 0, guard = 0, retries = 0;
+
+    ez2_session_rules_default(&r);
+    r.listed_entries = 5;
+    ez2_session_begin(&s, &r);
+
+    for (;;) {
+        ez2_session_step st = ez2_session_next(&s);
+        ez2_session_outcome o;
+
+        if (st == EZ2_STEP_DONE || ++guard > 200)
+            break;
+        memset(&o, 0, sizeof o);
+        if (st == EZ2_STEP_MAIN_GAME) {
+            games++;
+            /* Retry the first two games, then play normally. */
+            if (retries < 2) { o.game_code = EZ2_GAME_RETRY; retries++; }
+            else             { o.game_code = EZ2_GAME_STAGE_END; }
+        }
+        ez2_session_report(&s, &o);
+    }
+
+    check(ez2_session_result(&s) == EZ2_END_STAGES_DONE,
+          "a session with retries still ends by running out of rounds");
+    check(games == 5,
+          "and two retries buy two extra games on top of the three stages - "
+          "the `code == 5` arm's `round--` in runClubMix means a retry is "
+          "replayed, not spent");
+}
+
+static void test_ranking_and_intro_gates(void)
+{
+    ez2_session_rules r;
+    script sc;
+    ez2_session_step log[64];
+    ez2_session_end end;
+    int n;
+
+    memset(&sc, 0, sizeof sc);
+    sc.quit_at_round = -1;
+    sc.fail_from_round = -1;
+    sc.game_code = EZ2_GAME_STAGE_END;
+
+    ez2_session_rules_default(&r);
+    r.listed_entries = 0;                     /* < 2, so ranking is allowed */
+    n = run(&r, &sc, log, 64, &end);
+    check(count(log, n, EZ2_STEP_RANKING) == 3,
+          "with fewer than two entries listed the ranking screen appears after "
+          "every stage");
+
+    r.listed_entries = 2;
+    n = run(&r, &sc, log, 64, &end);
+    check(count(log, n, EZ2_STEP_RANKING) == 0,
+          "two or more listed entries suppress it - `countListA() < 2` "
+          "@0x417802");
+
+    r.listed_entries = 0;
+    r.suppress_ranking = 1;
+    n = run(&r, &sc, log, 64, &end);
+    check(count(log, n, EZ2_STEP_RANKING) == 0,
+          "and so does the suppress flag, independently");
+
+    ez2_session_rules_default(&r);
+    r.listed_entries = 0;
+    r.continuing = 1;
+    n = run(&r, &sc, log, 64, &end);
+    check(count(log, n, EZ2_STEP_RANKING) == 0 &&
+          count(log, n, EZ2_STEP_MODE_INTRO) == 3,
+          "when the session is CONTINUING it shows the mode intro instead of "
+          "the ranking - the two are alternatives, not independent");
+}
+
+static void test_guards(void)
+{
+    ez2_session s;
+
+    check(ez2_session_next(0) == EZ2_STEP_DONE,
+          "a null session is done rather than a crash");
+    ez2_session_report(0, 0);              /* must not crash */
+
+    ez2_session_begin(&s, 0);
+    check(ez2_session_next(&s) == EZ2_STEP_SONG_SELECT,
+          "default rules start at song select");
+    check(ez2_session_stage(&s) == 1, "and at stage 1, 1-based for a UI");
+    ez2_session_report(&s, 0);
+    check(ez2_session_next(&s) == EZ2_STEP_MAIN_GAME,
+          "a null outcome is read as all-zero, so the session advances rather "
+          "than stalling");
+}
+
+int main(void)
+{
+    test_three_clean_stages();
+    test_quit_from_song_select();
+    test_game_over_threshold();
+    test_failed_stage_skips_result();
+    test_result_can_end_it();
+    test_retry_does_not_consume_a_stage();
+    test_ranking_and_intro_gates();
+    test_guards();
+
+    printf("%s\n", failures ? "FAILED" : "PASSED");
+    return failures ? 1 : 0;
+}
