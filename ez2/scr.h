@@ -116,6 +116,20 @@ typedef struct ez2_scr {
 int  ez2_scr_parse(const unsigned char *data, size_t n, ez2_scr *out);
 void ez2_scr_free(ez2_scr *s);
 
+/* A record's name to the file it means.
+ *
+ * THE ENGINE DOES NOT strcat THE EXTENSION, IT SETS IT. @0x413000 finds the
+ * FIRST `.` in the name and overwrites from there, appending only when there
+ * is none - so `WAVE.str` stays `WAVE.str` and a bare `BACK` becomes
+ * `BACK.str`. Passing the name through unchanged loses every bare stem, and
+ * `bg/rdm/` alone names 130 of them.
+ *
+ * `ext` is ".str" for a type 2/3 record and ".bmp" for a type 4/5 one. Returns
+ * 1 on success. (First dot, not last: a name with two dots truncates at the
+ * first, which is what the original does.) */
+int ez2_scr_asset_name(const char *record_name, const char *ext,
+                       char *out, size_t n);
+
 /* The scene's state at `tick`: for each of the ten sections, the index into
  * `s->events` of the record in force - the last one whose tick has arrived -
  * or -1 for a section that is stopped or has not started.

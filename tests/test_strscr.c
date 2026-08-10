@@ -365,8 +365,40 @@ static void test_scr_rejection(void)
 }
 
 
+/* THE ENGINE SETS THE EXTENSION, IT DOES NOT APPEND IT (@0x413000). The
+ * render-path sweep found this: 590 of the library's 15,395 clip references
+ * are bare stems - bg/rdm/ alone names 130 - and passing a name through
+ * unchanged loses every one of them. */
+static void test_asset_name(void)
+{
+    char out[64];
+
+    check(ez2_scr_asset_name("WAVE.str", ".str", out, sizeof out) &&
+          strcmp(out, "WAVE.str") == 0,
+          "a name that already carries the extension is unchanged");
+    check(ez2_scr_asset_name("BACK", ".str", out, sizeof out) &&
+          strcmp(out, "BACK.str") == 0,
+          "and a bare stem gains it - which is the whole point");
+    check(ez2_scr_asset_name("back-tile.bmp", ".bmp", out, sizeof out) &&
+          strcmp(out, "back-tile.bmp") == 0,
+          "a hyphen is not a dot");
+    check(ez2_scr_asset_name("wave.str", ".bmp", out, sizeof out) &&
+          strcmp(out, "wave.bmp") == 0,
+          "a DIFFERENT extension replaces rather than appends - which is what "
+          "lets a texture name be tried as .bmp and then as .abm");
+    check(ez2_scr_asset_name("a.b.str", ".str", out, sizeof out) &&
+          strcmp(out, "a.str") == 0,
+          "it cuts at the FIRST dot, not the last - faithful to @0x413000 "
+          "even though it looks like a bug");
+    check(ez2_scr_asset_name("x", ".str", out, 4) == 0,
+          "a result that will not fit is refused rather than truncated");
+    check(ez2_scr_asset_name(0, ".str", out, sizeof out) == 0,
+          "and a null name is refused");
+}
+
 int main(void)
 {
+    test_asset_name();
     test_str_v148();
     test_str_ascii();
     test_str_legacy();

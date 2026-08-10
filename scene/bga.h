@@ -59,6 +59,17 @@ double ez2_bga_length(const ez2_bga *b);
 int  ez2_bga_has_scene(const ez2_bga *b);
 int  ez2_bga_has_video(const ez2_bga *b);
 
+/* Walk EVERY event in the scene, resolving and loading each clip it names,
+ * and report what was found. This is the render path's sweep: a scene drawn at
+ * one moment only proves the clip live at that moment, and the library's
+ * scenes carry up to 90 events each.
+ *
+ * Any of the four out-pointers may be null. Returns the number of events
+ * examined. It loads and frees as it goes, so it costs the same as playing the
+ * scene through without drawing. */
+int ez2_bga_check(ez2_bga *b, int *clips_ok, int *clips_missing,
+                  int *tex_ok, int *tex_missing);
+
 enum ez2_bga_err {
     EZ2_BGA_OK     =  0,
     EZ2_BGA_ABSENT = -1,   /* this song has no scene */

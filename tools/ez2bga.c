@@ -278,7 +278,7 @@ int main(int argc, char **argv)
     const char *root = 0, *path = 0, *shot = 0;
     double at = 0.0;
     int frame = 0, frames = 1, i, is_scr = 0, is_spv = 0, want_video = 0;
-    int list_only = 0, is_scene = 0;
+    int list_only = 0, is_scene = 0, check_only = 0;
     unsigned char *bytes = 0;
     size_t n = 0;
     ez2_str st;
@@ -292,6 +292,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--at") == 0 && i + 1 < argc)    at = atof(argv[++i]);
         else if (strcmp(argv[i], "--video") == 0)                 want_video = 1;
         else if (strcmp(argv[i], "--list") == 0)                  list_only = 1;
+        else if (strcmp(argv[i], "--check") == 0)                 check_only = 1;
         else if (strcmp(argv[i], "--scene") == 0)                 is_scene = 1;
         else if (!path)                                           path = argv[i];
     }
@@ -367,6 +368,33 @@ int main(int argc, char **argv)
         for (i = 0; i < EZ2_SCR_SECTIONS; i++)
             if (sc.section_count[i])
                 printf("   section %d: %d records\n", i, sc.section_count[i]);
+
+        if (check_only) {
+            /* Walk every event rather than one moment - see scene/bga.h. */
+            ez2_bga *bga = 0;
+            int seen, cok = 0, cmiss = 0, tok = 0, tmiss = 0;
+
+            ez2_scr_free(&sc);
+            free(bytes);
+            bytes = 0;
+            if (!ezPlatformInit(SCREEN_W, SCREEN_H, 0)) {
+                fputs("SKIP: no platform\n", stdout);
+                return 77;
+            }
+            if (root)
+                ezSetAssetRoot(root);
+            if (ez2_bga_open_file(path, &bga) != EZ2_BGA_OK) {
+                fprintf(stderr, "%s: will not open\n", path);
+                ezPlatformShutdown();
+                return 1;
+            }
+            seen = ez2_bga_check(bga, &cok, &cmiss, &tok, &tmiss);
+            printf("%s\tevents=%d\tclips=%d/%d\ttextures=%d/%d\n",
+                   path, seen, cok, cok + cmiss, tok, tok + tmiss);
+            ez2_bga_close(bga);
+            ezPlatformShutdown();
+            return (cmiss || tmiss) ? 1 : 0;
+        }
 
         if (list_only || getenv("EZ2_SCR_ALL")) {
             for (i = 0; i < sc.count; i++)

@@ -289,3 +289,23 @@ void ez2_scr_state_at(const ez2_scr *s, unsigned int tick, int *out)
         out[e->section] = (e->type == EZ2_SCR_CONTROL) ? -1 : i;
     }
 }
+
+int ez2_scr_asset_name(const char *record_name, const char *ext,
+                       char *out, size_t n)
+{
+    const char *dot;
+    size_t stem, elen;
+
+    if (record_name == 0 || ext == 0 || out == 0 || n == 0)
+        return 0;
+
+    dot = strchr(record_name, '.');
+    stem = dot ? (size_t)(dot - record_name) : strlen(record_name);
+    elen = strlen(ext);
+    if (stem + elen + 1 > n)
+        return 0;
+
+    memcpy(out, record_name, stem);
+    memcpy(out + stem, ext, elen + 1);
+    return 1;
+}

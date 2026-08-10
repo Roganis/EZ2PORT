@@ -103,10 +103,18 @@ static int load_section(ez2_bga *b, Section *s, const ez2_scr_event *e,
     size_t n = 0;
     int L, t;
 
-    /* The record carries the ".str" the engine strcats on, but not its
-     * spelling - the records say DRUM.str where the file is drum.str. */
-    if (!ez2_vfs_child(b->dir, e->name, clip, sizeof clip))
-        snprintf(clip, sizeof clip, "%s/%s", b->dir, e->name);
+    /* THE EXTENSION IS SET, NOT APPENDED (@0x413000, see ez2/scr.h) - most
+     * records already carry ".str" but a bare stem like `BACK` does not, and
+     * bg/rdm/ alone names 130 of those. And the spelling is not the file's
+     * either: records say DRUM.str where the file is drum.str. */
+    {
+        char leaf[EZ2_SCR_NAME + 8];
+
+        if (!ez2_scr_asset_name(e->name, ".str", leaf, sizeof leaf))
+            return 0;
+        if (!ez2_vfs_child(b->dir, leaf, clip, sizeof clip))
+            snprintf(clip, sizeof clip, "%s/%s", b->dir, leaf);
+    }
 
     bytes = slurp(clip, &n);
     if (!bytes)
@@ -127,8 +135,30 @@ static int load_section(ez2_bga *b, Section *s, const ez2_scr_event *e,
         const ez2_str_layer *la = &s->clip.layers[L];
 
         for (t = 0; t < la->texture_count && t < MAX_TEX; t++) {
-            char full[2048];
-            snprintf(full, sizeof full, "%s/%s", b->dir, la->textures[t]);
+            char leaf[EZ2_STR_NAME + 8], full[2048];
+
+            /* A CLIP'S TEXTURE NAMES ARE BARE STEMS AS OFTEN AS NOT - most
+             * carry ".bmp", but bg/7Tempus names `back` and
+             * `checkerboard0001`. Same set-extension rule as a scene record
+             * (@0x413000); the .bmp then resolves to the .abm on disk through
+             * the platform's own fallback. */
+            if (!ez2_scr_asset_name(la->textures[t], ".bmp", leaf, sizeof leaf))
+                snprintf(leaf, sizeof leaf, "%s", la->textures[t]);
+
+            /* AND THE SPELLING IS NOT THE FILE'S EITHER: a clip names
+             * `bar1.abm` where the file is `BAR1.abm`. The clip itself goes
+             * through ez2_vfs_child and so resolves; the textures went
+             * straight to ezTextureLoad with an ABSOLUTE path, which
+             * ezPathResolve cannot match against the asset root, so it fell
+             * to the case-sensitive literal. Resolve both spellings of the
+             * extension here, where the directory is known. */
+            if (!ez2_vfs_child(b->dir, leaf, full, sizeof full)) {
+                char alt[EZ2_STR_NAME + 8];
+
+                if (!ez2_scr_asset_name(leaf, ".abm", alt, sizeof alt) ||
+                    !ez2_vfs_child(b->dir, alt, full, sizeof full))
+                    snprintf(full, sizeof full, "%s/%s", b->dir, leaf);
+            }
             s->layers[L].tex[s->layers[L].count++] = ezTextureLoad(full);
         }
     }
@@ -439,3 +469,44 @@ int ez2_bga_has_video(const ez2_bga *b)
 }
 
 int ez2_bga_has_scene(const ez2_bga *b) { return b && b->have_scene; }
+
+int ez2_bga_check(ez2_bga *b, int *clips_ok, int *clips_missing,
+                  int *tex_ok, int *tex_missing)
+{
+    int i, seen = 0, cok = 0, cmiss = 0, tok = 0, tmiss = 0;
+
+    if (b == 0)
+        return 0;
+
+    for (i = 0; i < b->scr.count; i++) {
+        const ez2_scr_event *e = &b->scr.events[i];
+        Section tmp;
+
+        if (!EZ2_SCR_IS_STR(e->type))
+            continue;
+        seen++;
+
+        memset(&tmp, 0, sizeof tmp);
+        tmp.event = -1;
+        if (!load_section(b, &tmp, e, i)) {
+            cmiss++;
+            continue;
+        }
+        cok++;
+        {
+            int L, t;
+            for (L = 0; L < tmp.clip.layer_count; L++)
+                for (t = 0; t < tmp.layers[L].count; t++) {
+                    if (tmp.layers[L].tex[t]) tok++;
+                    else                      tmiss++;
+                }
+        }
+        free_section(&tmp);
+    }
+
+    if (clips_ok)      *clips_ok = cok;
+    if (clips_missing) *clips_missing = cmiss;
+    if (tex_ok)        *tex_ok = tok;
+    if (tex_missing)   *tex_missing = tmiss;
+    return seen;
+}
