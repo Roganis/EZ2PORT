@@ -48,6 +48,7 @@ add_library(ez2core STATIC
   ez2/keyconf.c
   ez2/stageini.c
   ez2/speed.c
+  ez2/trace.c
 )
 target_include_directories(ez2core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ez2core PUBLIC m)
@@ -105,6 +106,9 @@ target_link_libraries(ez2judge PRIVATE ez2core m)
 
 add_executable(ez2lanes tools/ez2lanes.c)
 target_link_libraries(ez2lanes PRIVATE ez2core)
+
+add_executable(ez2trace tools/ez2trace.c)
+target_link_libraries(ez2trace PRIVATE ez2core m)
 
 enable_testing()
 
@@ -308,6 +312,19 @@ add_test(NAME score_judge COMMAND test_score)
 add_test(NAME score_oracle
          COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/oracle/run.sh)
 set_tests_properties(score_oracle PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+
+# The trace replay tool's self-test: synthesizes a trace from the port's own
+# model, replays it (must agree), perturbs it (must diverge at the right event
+# with the right caller attribution). Needs no game data and no capture.
+add_test(NAME trace_selftest
+         COMMAND ez2trace --selftest ${CMAKE_CURRENT_BINARY_DIR}/selftest.trace)
+
+# And the real thing, once a capture exists: replay it against the port.
+# Point EZ2_TRACE at a captured file; skips (77) while none is present.
+add_test(NAME oracle_trace COMMAND ez2trace)
+set_tests_properties(oracle_trace PROPERTIES
+  SKIP_RETURN_CODE 77
+  ENVIRONMENT "EZ2_SKIP_IF_ABSENT=1")
 
 add_executable(test_ranking tests/test_ranking.c)
 target_link_libraries(test_ranking PRIVATE ez2core)
