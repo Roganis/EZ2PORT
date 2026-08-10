@@ -6,7 +6,9 @@ made by the project owner so that code from **2EZConfig V2** can be reused.
 ## Upstream work incorporated
 
 **2EZConfig V2** — Copyright (C) 2026 kasaski — GPL-3.0-or-later
-Source on this machine: `/path/to/Final EX/2EZConfig-V2-master/`
+Vendored into this tree: `port/2EZConfig-V2-master/` (added 2026-08-10 by the
+owner; identical to the field-proven copy at
+`/path/to/2EZ-config ASIO/2EZConfig-V2-master/`)
 Upstream: a rewrite of 2EZConfig (https://github.com/ben-rnd/2EZConfig)
 
 Relevant to this port:
@@ -39,10 +41,10 @@ Our target is **Final:EX** (`ez2ac_fn_ex`).
 
 | our file | upstream file | nature of the change |
 | --- | --- | --- |
-| *(none yet)* | | |
-
-Nothing in `port/` currently contains or adapts a line of 2EZConfig V2. When
-that changes, the row goes here **and** the file gets its modification notice.
+| `2EZConfig-V2-master/` (whole tree) | 2EZConfig V2 | vendored; its dongle emulator (`src/libs/hardlock`, `dll_hardlock_debug.cpp`), `src/resources` and `documentation/patches` are left out of this published copy, so it does not build whole; the files below are the only other modifications |
+| `2EZConfig-V2-master/src/2ez-dll/dll.cpp` | same path upstream | modified 2026-08-10 (EZ2DECOMP): include + install + shutdown calls for the oracle-trace feature, three lines, each marked |
+| `2EZConfig-V2-master/src/2ez-dll/CMakeLists.txt` | same path upstream | modified 2026-08-10 (EZ2DECOMP): adds `oracle_trace.cpp` and `../ez2/trace.c` to the 2EZ target, marked |
+| `2EZConfig-V2-master/src/2ez-dll/oracle_trace.{h,cpp}` | *(new files, ours)* | the capture hook (docs/oracle-trace.md); written for this tree's hook/logger/settings APIs, GPL-3.0 like everything here |
 
 ## Knowledge sources — a different obligation
 
