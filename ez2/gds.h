@@ -34,6 +34,14 @@
  * This parser is deliberately tolerant where the game's tokenizer is strict:
  * it does not reject a file the game would, because a port that refuses to
  * start on a slightly odd descriptor is worse than one that plays it.
+ *
+ * AND IT MATCHES KEYS BY NAME, WHICH THE GAME DOES NOT. Not one of
+ * `NumberOfSlot`, `NumberOfTrack`, `SongTrack`, `Key`, `MaxBaseStage` appears
+ * anywhere in the binary - searched in both cases and as UTF-16 - so the
+ * original's tokenizer reads this file positionally and never compares a key
+ * string. Name matching is a port convention. It describes the shipped files
+ * correctly and is more robust to reordering than position is, but nothing
+ * here should be read as a reconstruction of how the game parses.
  */
 #ifndef EZ2_GDS_H
 #define EZ2_GDS_H
@@ -65,11 +73,15 @@ typedef struct ez2_gds {
     int          slot_count;                  /* [General] NumberOfSlot */
     int          slots_seen;                  /* how many [SlotN] parsed */
 
-    /* [General] again - HOW MANY STAGES A SESSION PLAYS, and it is not a
-     * constant. The four Radio modes say 4; every other descriptor in the
-     * shipped tree says 3. A session runner that hardcodes three plays three
-     * stages of a four-stage Radio course and calls it finished, which is why
-     * this is parsed rather than assumed. 0 when the file does not say. */
+    /* [General] again - HOW MANY STAGES A SESSION PLAYS. The four Radio modes
+     * say 4; every other descriptor in the shipped tree says 3, and that
+     * matches the bounds the original's runners hardcode (`cmp esi,4` in the
+     * four Radio runners, `cmp 3` in runClubMix). 0 when the file is silent.
+     *
+     * NOTE the whole parser matches keys BY NAME and the game does not - none
+     * of these key strings exist in the binary. Reading them is a port
+     * convention that happens to describe the shipped files correctly, not a
+     * reconstruction of the game's tokenizer. See the header comment. */
     int          max_base_stage;              /* MaxBaseStage */
     int          max_bonus_stage;             /* MaxBonusStage - 0 everywhere */
     int          use_chain_play;              /* UseChainPlay - 0 everywhere */

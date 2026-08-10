@@ -57,12 +57,20 @@ extern "C" {
 
 /* `round >= 3` @0x417824 - what runClubMix hardcodes, and the DEFAULT here.
  *
- * IT IS NOT A CONSTANT ACROSS MODES. Every mode's `.gds` carries a
- * `MaxBaseStage`, and the four Radio modes say **4** where the other nineteen
- * descriptors say 3. runClubMix can hardcode three because ClubMix is a
- * three-stage mode; a session runner that does the same plays three stages of
- * a four-stage Radio course and calls it finished. Set `rounds` from
- * `ez2_gds.max_base_stage` wherever a descriptor is at hand. */
+ * IT IS NOT A CONSTANT ACROSS MODES, AND THE ORIGINAL HARDCODES IT PER RUNNER.
+ * Four runners - at 0x416db0, 0x417010, 0x417280 and 0x4174a0, the four Radio
+ * modes - end their loop with `add esi,1; cmp esi,4; jl`, against
+ * runClubMix's `cmp 3`. So a shared runner that hardcodes three plays three
+ * stages of a four-stage Radio course and calls it finished.
+ *
+ * The port takes the number from the mode's `.gds` `MaxBaseStage` instead,
+ * which agrees with all thirteen: the four Radio descriptors say 4 and the
+ * other nineteen say 3. **That is a port simplification, not the original's
+ * mechanism** - none of the `.gds` key names appear anywhere in the binary, in
+ * any case or encoding, so the game's tokenizer cannot be matching them by
+ * name and does not read `MaxBaseStage` to decide this. One data-driven rule
+ * replaces thirteen hardcoded bounds and produces the same behaviour; it is
+ * recorded here as a choice rather than as a reading. */
 #define EZ2_SESSION_ROUNDS 3
 
 /* What the runner wants done next. */
