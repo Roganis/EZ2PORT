@@ -95,7 +95,11 @@ void ez2_session_rules_default(ez2_session_rules *r);
 /* What the caller reports back after performing a step. Only the field the
  * step asked about is read. */
 typedef struct ez2_session_outcome {
-    int quit;           /* song select: the player backed out */
+    /* Song select: the player backed out. Main game: the player left mid-play
+     * - a PORT ADDITION, since a cabinet has no window to close and the
+     * original's runMainGame has no such return. It ends the session, which is
+     * neither a game over nor a cleared stage. */
+    int quit;
     int game_code;      /* main game: EZ2_GAME_STAGE_END / _RETRY / other */
     int failed;         /* main game: the gauge ran out (`g_1b2ea28`) */
     int result_game_over; /* result screen: it asked for game over */

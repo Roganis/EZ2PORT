@@ -318,6 +318,22 @@ add_executable(test_vfs tests/test_vfs.c)
 target_link_libraries(test_vfs PRIVATE ez2core)
 add_test(NAME vfs_resolve COMMAND test_vfs)
 
+# THE WHOLE SESSION, unattended: three stages, then the runner's own ending.
+# --auto makes song select PICK when its frame budget runs out instead of
+# quitting, which is the only way this can run with nobody at the keyboard.
+if(EZ2_RENDERER STREQUAL "gl" AND SDL3_FOUND)
+  add_test(NAME play_session
+           COMMAND ez2play --mode StreetMix --select --song babydance
+                   --auto --fast --frames 200)
+  set_tests_properties(play_session PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "session: all stages played"
+    # A session that stops after one stage still "passes" a naive check, so
+    # failing on the absence of stage 3 is the assertion that matters.
+    FAIL_REGULAR_EXPRESSION "session: left song select|GAME OVER")
+endif()
+
 add_executable(test_session tests/test_session.c)
 target_link_libraries(test_session PRIVATE ez2core)
 add_test(NAME session_flow COMMAND test_session)

@@ -41,6 +41,7 @@
 #include "../ez2/songini.h"
 #include "../ez2/speed.h"
 #include "../ez2/file.h"
+#include "../ez2/session.h"
 #include "../scene/bga.h"
 #include "../platform/platform.h"
 
@@ -536,7 +537,8 @@ static void draw_select(const ez2_songdb *db, const SelectState *st,
  * keyboard: the same pair play_chart already takes, for the same reason. */
 static int run_select(const ez2_songdb *db, const char *root,
                       const char *mode_name, SelectState *st,
-                      ez2_song_chart *out, int frame_limit, const char *shot)
+                      ez2_song_chart *out, int frame_limit, const char *shot,
+                      int auto_pick)
 {
     int frames = 0;
 
@@ -544,8 +546,22 @@ static int run_select(const ez2_songdb *db, const char *root,
         EzInputEvent ev[32];
         int nev, i;
 
-        if (frame_limit >= 0 && frames >= frame_limit)
-            return 0;
+        if (frame_limit >= 0 && frames >= frame_limit) {
+            /* WITH NOBODY AT THE KEYBOARD the frame limit means "time is up".
+             * For a person that is a quit; under --auto it has to be a PICK,
+             * or a session can never reach its second stage unattended and
+             * the whole flow is untestable. */
+            int k;
+            if (!auto_pick)
+                return 0;
+            select_refresh(st, db, root, mode_name);
+            for (k = 0; k < st->chart_count; k++)
+                if (st->charts[k].tier == st->tier) {
+                    *out = st->charts[k];
+                    return 1;
+                }
+            return 0;              /* the cursor's song has no such tier */
+        }
 
         select_refresh(st, db, root, mode_name);
         ezBeginFrame();
@@ -1446,34 +1462,101 @@ int main(int argc, char **argv)
                 }
             if (tier_arg && ez2_songdb_tier_from_name(tier_arg) >= 0)
                 st.tier = ez2_songdb_tier_from_name(tier_arg);
-            o.frame_limit = -1;
+            /* --frames bounds EACH STAGE here, not the session. Forcing -1
+             * made a session unbounded, which is fine for a person and makes
+             * it untestable: three full charts in real time is no smoke test.
+             * The select screen keeps its own limit so it auto-advances. */
             o.shot = 0;
+
+            /* THE FLOW IS ez2/session.c, NOT A LOOP WRITTEN HERE. It is the
+             * mode runner @0x417670 as a state machine, so this drives it
+             * rather than re-deciding when a session ends: three stages, a
+             * retry that is replayed rather than spent, and game over on a
+             * failed gauge from the threshold round on. The screens it asks
+             * for that the port does not have yet are announced and skipped -
+             * saying so beats pretending the step did not exist. */
+            ez2_session sess;
+            ez2_session_rules rules;
+
+            ez2_session_rules_default(&rules);
+            ez2_session_begin(&sess, &rules);
 
             rc = 0;
             for (;;) {
-                if (song_arg) {
-                    /* the preselected first stage */
-                    int k;
-                    select_refresh(&st, &db, root, mode_arg);
-                    pick.path[0] = 0;
-                    for (k = 0; k < st.chart_count; k++)
-                        if (st.charts[k].tier == st.tier) { pick = st.charts[k]; break; }
-                    song_arg = 0;
-                    if (!pick.path[0])
-                        continue;
-                } else if (!run_select(&db, root, mode_arg, &st, &pick,
-                                       frame_limit, shot)) {
+                ez2_session_step step = ez2_session_next(&sess);
+                ez2_session_outcome out;
+
+                if (step == EZ2_STEP_DONE)
+                    break;
+                memset(&out, 0, sizeof out);
+
+                switch (step) {
+                case EZ2_STEP_SONG_SELECT:
+                    if (song_arg) {
+                        /* the preselected first stage */
+                        int k;
+                        select_refresh(&st, &db, root, mode_arg);
+                        pick.path[0] = 0;
+                        for (k = 0; k < st.chart_count; k++)
+                            if (st.charts[k].tier == st.tier) {
+                                pick = st.charts[k];
+                                break;
+                            }
+                        song_arg = 0;
+                        if (!pick.path[0])
+                            out.quit = 1;
+                    } else if (!run_select(&db, root, mode_arg, &st, &pick,
+                                           frame_limit, shot, auto_play)) {
+                        out.quit = 1;
+                    }
+                    break;
+
+                case EZ2_STEP_MAIN_GAME:
+                    printf("stage %d of %d: %s\n", ez2_session_stage(&sess),
+                           EZ2_SESSION_ROUNDS, pick.path);
+                    o.chart_path = pick.path;
+                    o.rank_key   = db.entries[st.cursor].key;
+                    reset_chart_state();
+                    if (play_chart(&o, &res) != 0) {
+                        /* An unreadable chart is not a played stage. Ask for
+                         * the round again rather than burning one. */
+                        out.game_code = EZ2_GAME_RETRY;
+                    } else if (res.quit) {
+                        out.quit = 1;        /* ESC or the window closed */
+                    } else {
+                        out.game_code = EZ2_GAME_STAGE_END;
+                        out.failed = res.sc.failed;
+                    }
+                    break;
+
+                case EZ2_STEP_RESULT:
+                    if (!run_result(&res, player, frame_limit, shot))
+                        out.result_game_over = 1;   /* the window closed */
+                    break;
+
+                case EZ2_STEP_GAME_OVER:
+                    puts("GAME OVER");
+                    break;
+
+                case EZ2_STEP_RANKING:
+                    puts("(ranking screen: not implemented yet - skipped)");
+                    break;
+
+                case EZ2_STEP_MODE_INTRO:
+                    puts("(mode intro: not implemented yet - skipped)");
+                    break;
+
+                default:
                     break;
                 }
-                o.chart_path = pick.path;
-                o.rank_key   = db.entries[st.cursor].key;
-                reset_chart_state();
-                if (play_chart(&o, &res) != 0)
-                    continue;              /* unreadable chart - back to select */
-                if (res.quit)
-                    break;                 /* ESC during play ends the session */
-                if (!run_result(&res, player, frame_limit, shot))
-                    break;
+                ez2_session_report(&sess, &out);
+            }
+
+            switch (ez2_session_result(&sess)) {
+            case EZ2_END_QUIT:        puts("session: left song select");   break;
+            case EZ2_END_GAME_OVER:   puts("session: game over");          break;
+            case EZ2_END_STAGES_DONE: puts("session: all stages played");  break;
+            default:                  break;
             }
         }
     }

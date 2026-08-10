@@ -286,6 +286,28 @@ static void test_ranking_and_intro_gates(void)
           "the ranking - the two are alternatives, not independent");
 }
 
+/* Quitting mid-play is a PORT ADDITION - a cabinet has no window to close. */
+static void test_quit_mid_game(void)
+{
+    ez2_session s;
+    ez2_session_outcome o;
+
+    ez2_session_begin(&s, 0);
+    check(ez2_session_next(&s) == EZ2_STEP_SONG_SELECT, "song select first");
+    memset(&o, 0, sizeof o);
+    ez2_session_report(&s, &o);
+
+    check(ez2_session_next(&s) == EZ2_STEP_MAIN_GAME, "then the game");
+    memset(&o, 0, sizeof o);
+    o.quit = 1;
+    ez2_session_report(&s, &o);
+
+    check(ez2_session_next(&s) == EZ2_STEP_DONE &&
+          ez2_session_result(&s) == EZ2_END_QUIT,
+          "leaving mid-play ends the session as a QUIT - not a game over, and "
+          "not a cleared stage");
+}
+
 static void test_guards(void)
 {
     ez2_session s;
@@ -313,6 +335,7 @@ int main(void)
     test_result_can_end_it();
     test_retry_does_not_consume_a_stage();
     test_ranking_and_intro_gates();
+    test_quit_mid_game();
     test_guards();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");

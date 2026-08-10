@@ -150,6 +150,14 @@ void ez2_session_report(ez2_session *s, const ez2_session_outcome *o)
         return;
 
     case PH_GAME:
+        /* A PORT ADDITION, not the original's. The cabinet has no window to
+         * close, so runMainGame has no "the player left" return; a desktop
+         * build does. Ending the session is the only honest reading - it is
+         * not a game over, and it is not a cleared stage. */
+        if (o->quit) {
+            s->end = EZ2_END_QUIT;
+            return;
+        }
         s->game_code = o->game_code;
         s->failed = o->failed ? 1 : 0;
 
