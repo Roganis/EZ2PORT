@@ -353,25 +353,50 @@ const ez2_song_entry *ez2_songdb_find(const ez2_songdb *db, const char *key)
     return 0;
 }
 
+/* The CV2 table, held across calls. Opening it means a file read, a decrypt
+ * and a parse; a sweep asks this question once per chart and the answer never
+ * changes for a given (root, exe). Same reasoning as the key-table cache in
+ * file.c, and the same escape hatch. */
+static ez2_songdb g_cv2;
+static int        g_cv2_ready;
+static char       g_cv2_root[2048];
+static char       g_cv2_exe[2048];
+
+void ez2_songdb_forget_cache(void)
+{
+    if (g_cv2_ready)
+        ez2_songdb_free(&g_cv2);
+    g_cv2_ready = 0;
+    g_cv2_root[0] = 0;
+    g_cv2_exe[0] = 0;
+}
+
 const char *ez2_songdb_cv2_submode(const char *root, const char *exe_path,
                                    const char *stem)
 {
-    ez2_songdb db;
-    const char *sub = 0;
     int i;
 
     if (root == 0 || exe_path == 0 || stem == 0)
         return 0;
-    if (ez2_songdb_open_for_mode(root, "CV2Mix", exe_path, &db) != EZ2_SONGDB_OK)
-        return 0;
+
+    if (!g_cv2_ready ||
+        strcmp(g_cv2_root, root) != 0 || strcmp(g_cv2_exe, exe_path) != 0) {
+        if (strlen(root) + 1 > sizeof g_cv2_root ||
+            strlen(exe_path) + 1 > sizeof g_cv2_exe)
+            return 0;
+        ez2_songdb_forget_cache();
+        if (ez2_songdb_open_for_mode(root, "CV2Mix", exe_path, &g_cv2) !=
+            EZ2_SONGDB_OK)
+            return 0;
+        strcpy(g_cv2_root, root);
+        strcpy(g_cv2_exe, exe_path);
+        g_cv2_ready = 1;
+    }
 
     /* The CV2 table's `name` field is the chart (`11ambit-5o1`); its `key` is
      * a number. So this matches on the name, unlike every other mode. */
-    for (i = 0; i < db.count; i++)
-        if (ci_equal(db.entries[i].name, stem)) {
-            sub = ez2_cv2_submode(db.entries[i].kind);
-            break;
-        }
-    ez2_songdb_free(&db);
-    return sub;
+    for (i = 0; i < g_cv2.count; i++)
+        if (ci_equal(g_cv2.entries[i].name, stem))
+            return ez2_cv2_submode(g_cv2.entries[i].kind);
+    return 0;
 }

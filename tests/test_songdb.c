@@ -181,11 +181,62 @@ static void test_real(void)
           "why song select should walk the TABLE and not the directory");
 }
 
+/* THE CV2 SUB-MODE TABLE IS CACHED, and a cache's failure mode is a stale or
+ * cross-contaminated answer rather than a slow one. So this checks the answers
+ * are stable across repeated calls, that every CV2 song still resolves, and
+ * that dropping the cache changes nothing about what comes back. */
+static void test_cv2_cache(void)
+{
+    const char *root = getenv("EZ2_ROOT"), *exe = getenv("EZ2_EXE");
+    ez2_songdb db;
+    int i, resolved = 0, stable = 1, after_drop = 1;
+
+    if (!root || !exe) {
+        printf("skip: EZ2_ROOT / EZ2_EXE unset - the CV2 cache is not "
+               "checked\n");
+        return;
+    }
+    if (ez2_songdb_open_for_mode(root, "CV2Mix", exe, &db) != EZ2_SONGDB_OK) {
+        printf("skip: no CV2 table in this tree\n");
+        return;
+    }
+
+    for (i = 0; i < db.count; i++) {
+        const char *a = ez2_songdb_cv2_submode(root, exe, db.entries[i].name);
+        const char *b = ez2_songdb_cv2_submode(root, exe, db.entries[i].name);
+        if (a) resolved++;
+        /* Same pointer or same text - either is a stable answer. */
+        if ((a == 0) != (b == 0) || (a && strcmp(a, b) != 0))
+            stable = 0;
+    }
+    check(resolved == db.count,
+          "every CV2 song resolves to a sub-mode through the cached lookup");
+    check(stable, "and asking twice gives the same answer");
+
+    /* Dropping it must be invisible from the outside. */
+    ez2_songdb_forget_cache();
+    for (i = 0; i < db.count; i++) {
+        const char *a = ez2_songdb_cv2_submode(root, exe, db.entries[i].name);
+        if (!a) { after_drop = 0; break; }
+    }
+    check(after_drop,
+          "and after forget_cache the table is re-opened rather than left "
+          "empty - the failure a cache makes easy and silent");
+
+    check(ez2_songdb_cv2_submode(root, exe, "no-such-chart-at-all") == 0,
+          "a chart the table does not name still resolves to nothing, so the "
+          "cache did not turn a miss into somebody else's answer");
+
+    ez2_songdb_free(&db);
+    ez2_songdb_forget_cache();
+}
+
 int main(void)
 {
     test_parse();
     test_rejects();
     test_real();
+    test_cv2_cache();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

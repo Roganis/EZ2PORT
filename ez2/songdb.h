@@ -148,10 +148,16 @@ int ez2_songdb_open_for_mode(const char *root, const char *mode_name,
  * which - see ez2_cv2_submode in mode.h for the evidence. `stem` is the chart
  * name as it appears in the table (`11ambit-5o1`); this looks it up.
  *
- * Opening the table costs a decrypt, so a caller playing many charts should
- * hold an ez2_songdb and read `kind` itself. This is for the one-shot case. */
+ * The table is CACHED across calls, keyed by (root, exe_path), because a sweep
+ * asks this once per chart and the answer never changes. Drop it with
+ * ez2_songdb_forget_cache if the data tree changes underneath a long-running
+ * process; handing a different root or exe re-opens it on its own. */
 const char *ez2_songdb_cv2_submode(const char *root, const char *exe_path,
                                    const char *stem);
+
+/* Release the cached CV2 table. Not needed for a normal run - it exists so a
+ * leak checker sees a clean exit, and for a process that swaps data trees. */
+void ez2_songdb_forget_cache(void);
 
 /* "nm", "hd", "shd", "ex" and back. -1 if the name is none of them. */
 const char *ez2_songdb_tier_name(int tier);
