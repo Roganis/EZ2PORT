@@ -58,14 +58,30 @@ extern "C" {
 #endif
 
 #define EZ2_STAGE_NAME    64
-#define EZ2_STAGE_MAX     8      /* MaxBaseStage is 4 everywhere; room to spare */
 
+/* A COURSE'S LIST IS NOT ALWAYS ITS STAGES. 233 of the library's 239 courses
+ * list exactly four, matching `MaxBaseStage=4` - but six list between 51 and
+ * 90, and those are POOLS that the game draws from at run time.
+ * `InGame::pickDistinct` @0x433cf0 picks EIGHT DISTINCT entries with
+ * `rand() % n`, reseeding `srand(time(0))` on every call, and writes them into
+ * the song-name table at 0x1b2ec18. The course keys `random`, `random2`,
+ * `random3` and `random4` name that path @0x43d708.
+ *
+ * So the list is heap-allocated rather than a fixed array. It was `[8]` in the
+ * first version of this file, which truncated the longest pool from ninety
+ * entries to eight WITHOUT SAYING SO - and a test asserting "a course need not
+ * have four stages" passed the whole time. */
 typedef struct ez2_course {
     char key[EZ2_STAGE_NAME];
     int  level;                              /* 0 if the file gives none */
     int  stage_count;
-    char stage[EZ2_STAGE_MAX][EZ2_STAGE_NAME];
+    char (*stage)[EZ2_STAGE_NAME];           /* stage_count entries */
 } ez2_course;
+
+/* 1 if this course lists more entries than a run plays - a pool to draw from
+ * rather than a fixed running order. `stages_per_run` is the mode's
+ * `MaxBaseStage`, 4 everywhere in the shipped tree. */
+#define EZ2_COURSE_IS_POOL(c, stages_per_run) ((c)->stage_count > (stages_per_run))
 
 typedef struct ez2_stageini {
     int         count;

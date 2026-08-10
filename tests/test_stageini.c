@@ -73,6 +73,36 @@ static void test_parse(void)
     ez2_stageini_free(&si);
 }
 
+/* A COURSE'S LIST IS NOT ALWAYS ITS STAGES. Six of the library's 239 list
+ * between 51 and 90 entries where the rest list four: those are POOLS that
+ * pickDistinct @0x433cf0 draws eight from at run time. The first version of
+ * this parser had a fixed `[8]` and cut the longest from ninety to eight in
+ * silence - so this test builds one longer than any fixed cap would be. */
+static void test_pool(void)
+{
+    char big[64 * 100];
+    ez2_stageini si;
+    const ez2_course *c;
+    int i, n = 90;
+    size_t at;
+
+    at = (size_t)snprintf(big, sizeof big, "\"channel_normal\"=\"pool\"\n\"pool\"=\"");
+    for (i = 0; i < n; i++)
+        at += (size_t)snprintf(big + at, sizeof big - at, "%ssong%02d-mu", i ? ";" : "", i);
+    at += (size_t)snprintf(big + at, sizeof big - at, "\"\n");
+
+    check(ez2_stageini_parse(big, at, &si) == EZ2_STAGEINI_OK, "a pool parses");
+    c = ez2_stageini_find(&si, "pool");
+    check(c && c->stage_count == n,
+          "and ALL ninety entries survive - the list is sized from the value, "
+          "not from a guess about how many a course can have");
+    check(c && strcmp(c->stage[n - 1], "song89-mu") == 0,
+          "including the last one, which is what a fixed cap would have eaten");
+    check(c && EZ2_COURSE_IS_POOL(c, 4),
+          "and it is recognisable as a pool rather than a running order");
+    ez2_stageini_free(&si);
+}
+
 static void test_rejection(void)
 {
     /* EVERY mode has a stage.ini; only the Radio ones have courses in it. A
@@ -140,6 +170,7 @@ static void test_real(void)
 int main(void)
 {
     test_parse();
+    test_pool();
     test_rejection();
     test_real();
 

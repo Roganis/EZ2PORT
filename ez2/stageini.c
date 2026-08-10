@@ -102,6 +102,30 @@ const ez2_course *ez2_stageini_find(const ez2_stageini *s, const char *key)
     return 0;
 }
 
+/* Count the `;`-separated fields in a value. */
+static int count_semi(const char *v)
+{
+    int n = 0;
+
+    while (*v) {
+        size_t len = 0;
+
+        while (*v == ' ' || *v == '\t')
+            v++;
+        while (v[len] && v[len] != ';')
+            len++;
+        {
+            size_t t = len;
+            while (t && (v[t-1]==' '||v[t-1]=='\t'||v[t-1]=='\r')) t--;
+            if (t) n++;
+        }
+        v += len;
+        if (*v == ';')
+            v++;
+    }
+    return n;
+}
+
 /* `a;b;c` into `out`, up to `max`. Returns how many. */
 static int split_semi(const char *v, char out[][EZ2_STAGE_NAME], int max)
 {
@@ -216,8 +240,21 @@ int ez2_stageini_parse(const char *text, size_t n, ez2_stageini *out)
 
         {
             ez2_course *co = find_mut(out, key);
-            if (co && co->stage_count == 0)
-                co->stage_count = split_semi(val, co->stage, EZ2_STAGE_MAX);
+
+            if (co && co->stage_count == 0 && co->stage == 0) {
+                /* Sized from the value, so a 90-entry pool arrives whole. */
+                int want = count_semi(val);
+
+                if (want > 0) {
+                    co->stage = (char (*)[EZ2_STAGE_NAME])
+                                malloc((size_t)want * EZ2_STAGE_NAME);
+                    if (co->stage == 0) {
+                        ez2_stageini_free(out);
+                        return EZ2_STAGEINI_ERR_MEM;
+                    }
+                    co->stage_count = split_semi(val, co->stage, want);
+                }
+            }
         }
     }
     return EZ2_STAGEINI_OK;
@@ -225,8 +262,12 @@ int ez2_stageini_parse(const char *text, size_t n, ez2_stageini *out)
 
 void ez2_stageini_free(ez2_stageini *s)
 {
+    int i;
+
     if (s == 0)
         return;
+    for (i = 0; s->courses && i < s->count; i++)
+        free(s->courses[i].stage);
     free(s->courses);
     s->courses = 0;
     s->count = 0;
