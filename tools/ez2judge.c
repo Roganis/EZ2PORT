@@ -414,6 +414,11 @@ int main(int argc, char **argv)
                 lm.control[i] = -1;
             }
         }
+        if (!ez2_order_option_available(id.mode, (ez2_order_option)order_opt))
+            printf("order: note - %s's own menu does not offer %s "
+                   "(its cycler skips that value); applying it anyway\n",
+                   ez2_mode_name(id.mode),
+                   ez2_order_option_name((ez2_order_option)order_opt));
         ez2_rng_seed(&orng, order_seed_set ? order_seed : 1u);
         swaps = ez2_note_order_apply_option(&chart, &lm,
                                             (ez2_order_option)order_opt,

@@ -249,6 +249,28 @@ int ez2_note_order_apply_option(ez2_chart *c, const ez2_lane_map *lanes,
                                 ez2_order_option opt, ez2_mode mode,
                                 ez2_rng *rng);
 
+/* ------------------------------------------------- which options a mode has
+ *
+ * THE MENU IS PER MODE, and it is not a filter - it is a CYCLE. Each mode's
+ * effector key handler (thirteen of them, reached through the jump table at
+ * 0x448e00 on the mode index) increments the value and then rewrites it
+ * through its own skip list, so the values a mode can reach are whatever its
+ * ring visits. A 5-key mode's ring is four long; RadioMix's is all eleven.
+ *
+ * This is what makes the FR discrepancy a non-issue rather than a bug. The
+ * option arm @0x448b89 sets the HALF flag for modes 4, 5, 8 AND 9, while the
+ * reader @0x421c75 only routes 4 and 8 to it - so 5 and 9 looked like they
+ * silently got PLAIN. They do, and it never happens: SpaceMix and 14RadioMix
+ * are exactly the two modes whose ring SKIPS value 4. Every mode that can
+ * select FR gets a real strategy from it. */
+
+/* Can `mode` select `opt` at all? */
+int ez2_order_option_available(ez2_mode mode, ez2_order_option opt);
+
+/* The next value the mode's cycler would produce - one press of the button.
+ * Wraps, so repeated calls enumerate the ring. */
+ez2_order_option ez2_order_option_next(ez2_mode mode, ez2_order_option opt);
+
 /* The pick strategy `opt` uses on `mode` - EZ2_ORDER_OFF for a fixed option.
  * Split out because the mode dependence is the surprising part: FR is the
  * only option that is not PLAIN, and only on four of the thirteen modes. */

@@ -381,6 +381,59 @@ static void test_fr_is_the_only_mode_dependent_one(void)
           "no other option varies with the mode");
 }
 
+/* THE MENU IS A RING, AND IT EXPLAINS THE FR DISCREPANCY. */
+static void test_per_mode_menus(void)
+{
+    int m, off_reachable = 1;
+
+    check(ez2_order_option_next(EZ2_MODE_CV2, EZ2_OPT_RANDOM) == EZ2_OPT_NONE,
+          "CV2Mix's ring is two long - OFF and RANDOM and nothing else");
+    check(ez2_order_option_next(EZ2_MODE_CATCH, EZ2_OPT_SRANDOM) ==
+              EZ2_OPT_MIRROR,
+          "EZ2CATCH jumps SRANDOM straight to MIRROR, skipping four values");
+    check(ez2_order_option_next(EZ2_MODE_5KEY, EZ2_OPT_PS) == EZ2_OPT_MIRROR,
+          "and 5KeyMix skips the same block one value later");
+
+    /* The one that matters: FR is offered by exactly the modes whose reader
+     * gives it a real strategy. */
+    check(ez2_order_option_available(EZ2_MODE_7STREET, EZ2_OPT_FR) &&
+          ez2_order_option_available(EZ2_MODE_RADIO, EZ2_OPT_FR) &&
+          ez2_order_option_available(EZ2_MODE_CLUB, EZ2_OPT_FR) &&
+          ez2_order_option_available(EZ2_MODE_10RADIO, EZ2_OPT_FR),
+          "FR is on the four modes @0x421c75 routes to HALF or INNER");
+    check(!ez2_order_option_available(EZ2_MODE_SPACE, EZ2_OPT_FR) &&
+          !ez2_order_option_available(EZ2_MODE_14RADIO, EZ2_OPT_FR),
+          "and NOT on SpaceMix or 14RadioMix - which is why the setter listing "
+          "them and the reader not is a dead branch, not a bug");
+    check(!ez2_order_option_available(EZ2_MODE_STREET, EZ2_OPT_FR) &&
+          !ez2_order_option_available(EZ2_MODE_5KEY, EZ2_OPT_FR),
+          "nor on any mode the setter never listed");
+
+    check(ez2_order_option_available(EZ2_MODE_RADIO, EZ2_OPT_MIRROR_A) &&
+          ez2_order_option_available(EZ2_MODE_7STREET, EZ2_OPT_MIRROR_A),
+          "MIRROR_A is offered only by the two 7-key modes...");
+    check(!ez2_order_option_available(EZ2_MODE_STREET, EZ2_OPT_MIRROR_A) &&
+          !ez2_order_option_available(EZ2_MODE_CLUB, EZ2_OPT_MIRROR_A),
+          "...which are the only ones whose lanes cover its whole id set");
+
+    /* Every ring must close, or a menu built from it hangs. */
+    for (m = 0; m < EZ2_MODE_COUNT; m++) {
+        ez2_order_option v = EZ2_OPT_NONE;
+        int i, closed = 0;
+        for (i = 0; i < EZ2_OPT_COUNT + 2; i++) {
+            v = ez2_order_option_next((ez2_mode)m, v);
+            if (v == EZ2_OPT_NONE) { closed = 1; break; }
+        }
+        if (!closed) off_reachable = 0;
+    }
+    check(off_reachable,
+          "every mode's ring returns to OFF within one lap - a menu that could "
+          "not be turned off would be a hang, not a wrong value");
+
+    check(ez2_order_option_available(EZ2_MODE_STREET, EZ2_OPT_NONE),
+          "OFF is available everywhere by definition");
+}
+
 static void test_mirror_reverses_the_row(void)
 {
     ez2_lane_map lm;
@@ -579,6 +632,7 @@ int main(void)
 
     test_option_names();
     test_fr_is_the_only_mode_dependent_one();
+    test_per_mode_menus();
     test_mirror_reverses_the_row();
     test_key_and_sp_touch_different_lanes();
     test_mirror_a_takes_everything();

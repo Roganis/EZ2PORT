@@ -271,6 +271,84 @@ int ez2_order_option_parse(const char *s)
     return -1;
 }
 
+/* Each mode's cycler, transcribed as a REWRITE TABLE: after `value + 1`, a
+ * value listed here is replaced by its partner. `-1` ends a list. The address
+ * is the mode's `mov eax, ds:0x37dcecc` site inside its effector key handler;
+ * the handlers themselves are the arms of the jump table at 0x448e00.
+ *
+ * The wrap is written as an ordinary entry (11 -> 0) because that is what the
+ * code does - there is no separate bound. Where a mode rewrites a RANGE the
+ * entries are listed one by one, which is also how the original tests them. */
+typedef struct { int from, to; } order_hop;
+
+static const order_hop HOP_5KEY[]    = { {4,7},{5,7},{6,7},{8,0},{9,0},{10,0},{11,0},{-1,-1} };
+static const order_hop HOP_RUBY[]    = { {4,5},{8,9},{11,0},{-1,-1} };
+static const order_hop HOP_STREET[]  = { {4,5},{8,9},{11,0},{-1,-1} };
+static const order_hop HOP_ALL[]     = { {11,0},{-1,-1} };            /* 7Street, Radio */
+static const order_hop HOP_CLUB[]    = { {8,9},{10,0},{11,0},{-1,-1} };
+static const order_hop HOP_SPACE[]   = { {4,5},{8,9},{10,0},{11,0},{-1,-1} };
+static const order_hop HOP_5RADIO[]  = { {4,5},{8,9},{11,0},{-1,-1} };
+static const order_hop HOP_14RADIO[] = { {4,5},{8,9},{10,0},{11,0},{-1,-1} };
+static const order_hop HOP_CATCH[]   = { {3,7},{4,7},{5,7},{6,7},{8,0},{9,0},{10,0},{11,0},{-1,-1} };
+static const order_hop HOP_SCRATCH[] = { {3,7},{4,7},{5,7},{6,7},{8,0},{9,0},{10,0},{11,0},{-1,-1} };
+static const order_hop HOP_CV2[]     = { {2,0},{-1,-1} };             /* `cmp eax,2; jl keep` */
+
+static const order_hop *mode_hops(ez2_mode m)
+{
+    switch (m) {
+    case EZ2_MODE_5KEY:      return HOP_5KEY;      /* @0x440652 */
+    case EZ2_MODE_RUBY:      return HOP_RUBY;      /* @0x43bfe5 */
+    case EZ2_MODE_STREET:    return HOP_STREET;    /* @0x43ca41 */
+    case EZ2_MODE_7STREET:   return HOP_ALL;       /* @0x442ecc */
+    case EZ2_MODE_CLUB:      return HOP_CLUB;      /* @0x441072 */
+    case EZ2_MODE_SPACE:     return HOP_SPACE;     /* @0x441acc */
+    case EZ2_MODE_5RADIO:    return HOP_5RADIO;    /* @0x43e0b4 */
+    case EZ2_MODE_RADIO:     return HOP_ALL;       /* @0x43d3e9 */
+    case EZ2_MODE_10RADIO:   return HOP_CLUB;      /* @0x43ecba - same ring */
+    case EZ2_MODE_14RADIO:   return HOP_14RADIO;   /* @0x43f77a */
+    case EZ2_MODE_CATCH:     return HOP_CATCH;     /* @0x43a8f3 */
+    case EZ2_MODE_SCRATCH:   return HOP_SCRATCH;   /* @0x43b490 */
+    case EZ2_MODE_CV2:       return HOP_CV2;       /* @0x4424e7 */
+    default:                 return HOP_ALL;       /* Andromeda is not in the
+                                                    * table; give it the full
+                                                    * ring rather than none */
+    }
+}
+
+ez2_order_option ez2_order_option_next(ez2_mode mode, ez2_order_option opt)
+{
+    const order_hop *h = mode_hops(mode);
+    int v = (int)opt + 1;
+    int i;
+
+    for (i = 0; h[i].from >= 0; i++)
+        if (h[i].from == v)
+            return (ez2_order_option)h[i].to;
+    if (v < 0 || v >= EZ2_OPT_COUNT)
+        return EZ2_OPT_NONE;
+    return (ez2_order_option)v;
+}
+
+int ez2_order_option_available(ez2_mode mode, ez2_order_option opt)
+{
+    ez2_order_option v = EZ2_OPT_NONE;
+    int i;
+
+    if (opt == EZ2_OPT_NONE)
+        return 1;
+    /* Walk the ring from OFF. It is short - eleven at most - and walking it is
+     * what makes this agree with the cycler by construction rather than by a
+     * second table that could drift from it. */
+    for (i = 0; i < EZ2_OPT_COUNT + 1; i++) {
+        v = ez2_order_option_next(mode, v);
+        if (v == opt)
+            return 1;
+        if (v == EZ2_OPT_NONE)
+            break;
+    }
+    return 0;
+}
+
 /* Only FR departs from PLAIN, and only where its arm set the flag: @0x421c75
  * routes modes 4 and 8 to the HALF test and everything else to the INNER one,
  * while the SETTER @0x448b89 sets the HALF flag for 4, 5, 8 AND 9. Modes 5 and

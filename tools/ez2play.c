@@ -822,6 +822,11 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                 lm.control[i] = -1;
             }
         }
+        if (!ez2_order_option_available(id.mode, (ez2_order_option)o->order))
+            printf("order: note - %s's own menu does not offer %s "
+                   "(its cycler skips that value); applying it anyway\n",
+                   ez2_mode_name(id.mode),
+                   ez2_order_option_name((ez2_order_option)o->order));
         ez2_rng_seed(&orng, o->order_seed_set ? o->order_seed : 1u);
         swaps = ez2_note_order_apply_option(&chart, &lm,
                                             (ez2_order_option)o->order,
