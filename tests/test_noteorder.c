@@ -1,0 +1,301 @@
+/* The note-order shuffles.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ *
+ * The properties tested here are the ones read off the binary, not the ones
+ * that would make a shuffle "good": the same-half constraint, the vetoes, the
+ * bounded retry, and above all that a note is never lost or duplicated.
+ */
+#include "../ez2/noteorder.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int failures;
+
+static void check(int cond, const char *what)
+{
+    printf("%s %s\n", cond ? "ok:  " : "FAIL:", what);
+    if (!cond)
+        failures++;
+}
+
+/* A chart with `tracks` tracks; track t gets notes at the given ticks, each
+ * tagged with its origin in key_index so a swap can be followed. */
+static void build_chart(ez2_chart *c, int tracks)
+{
+    memset(c, 0, sizeof *c);
+    c->track_count = tracks;
+    c->ticks_per_measure = 192;
+    c->tracks = (ez2_track *)calloc((size_t)tracks, sizeof *c->tracks);
+}
+
+static void add_note(ez2_chart *c, int t, unsigned tick, unsigned short tag)
+{
+    ez2_track *tr = &c->tracks[t];
+    tr->notes = (ez2_note *)realloc(tr->notes,
+                                    (size_t)(tr->note_count + 1) * sizeof *tr->notes);
+    memset(&tr->notes[tr->note_count], 0, sizeof *tr->notes);
+    tr->notes[tr->note_count].tick = tick;
+    tr->notes[tr->note_count].type = EZ2_NOTE_NOTE;
+    tr->notes[tr->note_count].key_index = tag;
+    tr->note_count++;
+}
+
+static void free_chart(ez2_chart *c)
+{
+    int i;
+    for (i = 0; i < c->track_count; i++)
+        free(c->tracks[i].notes);
+    free(c->tracks);
+}
+
+static int total_notes(const ez2_chart *c)
+{
+    int i, n = 0;
+    for (i = 0; i < c->track_count; i++)
+        n += c->tracks[i].note_count;
+    return n;
+}
+
+static void test_locked(void)
+{
+    check(ez2_note_order_locked(15) && ez2_note_order_locked(17) &&
+          ez2_note_order_locked(23) && ez2_note_order_locked(25),
+          "the four ids @0x421490 returns 1 for are vetoed");
+    check(!ez2_note_order_locked(16) && !ez2_note_order_locked(18) &&
+          !ez2_note_order_locked(24),
+          "and their neighbours are not - the set is not a range");
+    check(!ez2_note_order_locked(14) && !ez2_note_order_locked(26) &&
+          !ez2_note_order_locked(0) && !ez2_note_order_locked(9999),
+          "anything outside 15..25 falls through the range check to 0");
+    check(!ez2_note_order_locked(-1),
+          "and an unmapped lane (-1) is never vetoed, so a caller that has no "
+          "control ids yet gets the full shuffle rather than none of it");
+}
+
+/* HALF's whole point: both picks land in the same half. */
+static void test_half_stays_in_one_half(void)
+{
+    ez2_lane_map lm;
+    ez2_rng rng = EZ2_RNG_INIT;
+    int i, both_halves_seen_lower = 0, seen_upper = 0, bad = 0;
+
+    memset(&lm, 0, sizeof lm);
+    lm.count = 8;
+    for (i = 0; i < 8; i++) { lm.track[i] = 3 + i; lm.control[i] = -1; }
+
+    for (i = 0; i < 400; i++) {
+        int a, b;
+        if (!ez2_note_order_pick(&lm, EZ2_ORDER_HALF, &rng, 0, 64, &a, &b))
+            continue;
+        if ((a < 4) != (b < 4))
+            bad++;
+        if (a < 4) both_halves_seen_lower = 1; else seen_upper = 1;
+    }
+    check(bad == 0,
+          "HALF never pairs a lower-half lane with an upper-half one - the "
+          "same-half property is what ties it to HRANDOM");
+    check(both_halves_seen_lower && seen_upper,
+          "and it does use both halves, so the constraint is not just a stuck "
+          "generator");
+}
+
+static void test_plain_and_inner_range(void)
+{
+    ez2_lane_map lm;
+    ez2_rng rng = EZ2_RNG_INIT;
+    int i, maxseen = -1, cross = 0;
+
+    memset(&lm, 0, sizeof lm);
+    lm.count = 8;
+    for (i = 0; i < 8; i++) { lm.track[i] = 3 + i; lm.control[i] = -1; }
+
+    for (i = 0; i < 400; i++) {
+        int a, b;
+        if (!ez2_note_order_pick(&lm, EZ2_ORDER_INNER, &rng, 0, 64, &a, &b))
+            continue;
+        if (a > maxseen) maxseen = a;
+        if (b > maxseen) maxseen = b;
+    }
+    check(maxseen >= 0 && maxseen <= 5,
+          "INNER draws from n-2, so the last two lanes never come up - the "
+          "cheap form of the same exclusion the veto does by id");
+
+    ez2_rng_seed(&rng, 1);
+    maxseen = -1;
+    for (i = 0; i < 400; i++) {
+        int a, b;
+        if (!ez2_note_order_pick(&lm, EZ2_ORDER_PLAIN, &rng, 0, 64, &a, &b))
+            continue;
+        if (a > maxseen) maxseen = a;
+        if (b > maxseen) maxseen = b;
+        if ((a < 4) != (b < 4)) cross = 1;
+    }
+    check(maxseen == 7, "PLAIN reaches every lane, including the last");
+    check(cross, "and it crosses the halves, which is what separates it from "
+                 "HALF");
+}
+
+static void test_rejections(void)
+{
+    ez2_lane_map lm;
+    ez2_rng rng = EZ2_RNG_INIT;
+    ez2_order_state st = EZ2_ORDER_STATE_INIT;
+    int i, a, b, hits = 0;
+
+    memset(&lm, 0, sizeof lm);
+    lm.count = 4;
+    for (i = 0; i < 4; i++) { lm.track[i] = 3 + i; lm.control[i] = -1; }
+
+    /* Veto two of the four and no draw may name them. */
+    lm.control[1] = 15;
+    lm.control[3] = 25;
+    for (i = 0; i < 200; i++) {
+        if (!ez2_note_order_pick(&lm, EZ2_ORDER_PLAIN, &rng, 0, 64, &a, &b))
+            continue;
+        hits++;
+        if (a == 1 || a == 3 || b == 1 || b == 3) {
+            check(0, "a vetoed lane was drawn");
+            return;
+        }
+    }
+    check(hits > 0, "a vetoed lane is never drawn (and some draw succeeded)");
+
+    /* Two lanes sharing a track can never pair with each other. */
+    memset(&lm, 0, sizeof lm);
+    lm.count = 2;
+    lm.track[0] = lm.track[1] = 7;
+    lm.control[0] = lm.control[1] = -1;
+    check(!ez2_note_order_pick(&lm, EZ2_ORDER_PLAIN, &rng, 0, 64, &a, &b),
+          "two lanes on the SAME TRACK are rejected, and the draw gives up "
+          "after its retries rather than spinning");
+
+    /* The previous step's lanes are refused. */
+    memset(&lm, 0, sizeof lm);
+    lm.count = 4;
+    for (i = 0; i < 4; i++) { lm.track[i] = 3 + i; lm.control[i] = -1; }
+    st.have_prev = 1; st.prev_a = 0; st.prev_b = 1;
+    for (i = 0; i < 200; i++) {
+        if (!ez2_note_order_pick(&lm, EZ2_ORDER_PLAIN, &rng, &st, 64, &a, &b))
+            continue;
+        if (a == 0 || a == 1 || b == 0 || b == 1) {
+            check(0, "a lane from the previous step was reused");
+            return;
+        }
+    }
+    check(1, "and neither lane of the previous step is reused");
+}
+
+/* THE ONE THAT MATTERS: a shuffle moves notes, it does not lose them. */
+static void test_swap_conserves_notes(void)
+{
+    ez2_chart c;
+    int i, before, after, moved = 0;
+
+    build_chart(&c, 24);
+    /* Track 3 has three notes in the window, track 4 has ONE - the uneven
+     * case, which a match-pairs-in-place swap would silently drop. */
+    add_note(&c, 3, 10, 100);
+    add_note(&c, 3, 20, 101);
+    add_note(&c, 3, 30, 102);
+    add_note(&c, 3, 99, 103);          /* outside the window */
+    add_note(&c, 4, 20, 200);
+    add_note(&c, 4, 99, 201);          /* outside the window */
+
+    before = total_notes(&c);
+    ez2_note_order_swap(&c, 3, 4, 0, 50);
+    after = total_notes(&c);
+
+    check(before == after,
+          "an UNEVEN swap conserves every note - three notes against one, "
+          "which is the case a naive pair-swap loses");
+    check(c.tracks[3].note_count == 2 && c.tracks[4].note_count == 4,
+          "and the counts follow the windows: 3 keeps its out-of-window note "
+          "plus the one it received, 4 gets all three");
+
+    for (i = 0; i < c.tracks[4].note_count; i++)
+        if (c.tracks[4].notes[i].key_index >= 100 &&
+            c.tracks[4].notes[i].key_index < 200)
+            moved++;
+    check(moved == 3, "all three of track 3's window notes arrived on track 4");
+
+    for (i = 1; i < c.tracks[4].note_count; i++)
+        if (c.tracks[4].notes[i].tick < c.tracks[4].notes[i - 1].tick) {
+            check(0, "the result is still tick-ordered");
+            free_chart(&c);
+            return;
+        }
+    check(1, "the result is still tick-ordered");
+
+    check(c.tracks[3].notes[c.tracks[3].note_count - 1].key_index == 103,
+          "and a note outside the window is left where it was");
+
+    free_chart(&c);
+}
+
+static void test_apply_conserves_and_bounds(void)
+{
+    ez2_chart c;
+    ez2_lane_map lm;
+    ez2_rng rng = EZ2_RNG_INIT;
+    ez2_order_state st = EZ2_ORDER_STATE_INIT;
+    int i, before, swaps;
+
+    build_chart(&c, 24);
+    memset(&lm, 0, sizeof lm);
+    lm.count = 6;
+    for (i = 0; i < 6; i++) {
+        lm.track[i] = 3 + i;
+        lm.control[i] = -1;
+        add_note(&c, 3 + i, 10u * (unsigned)i, (unsigned short)(10 + i));
+        add_note(&c, 3 + i, 500, (unsigned short)(90 + i));
+    }
+    before = total_notes(&c);
+
+    swaps = ez2_note_order_apply(&c, &lm, EZ2_ORDER_PLAIN, &rng, &st, 0, 100);
+    check(swaps > 0 && swaps <= EZ2_ORDER_STEPS,
+          "apply makes at least one swap and never more than the sixteen the "
+          "original's counter allows");
+    check(total_notes(&c) == before,
+          "and over a whole invocation not one note is lost or duplicated");
+    check(st.have_prev, "the state carries the last step's lanes forward");
+
+    free_chart(&c);
+}
+
+static void test_guards(void)
+{
+    ez2_lane_map lm;
+    ez2_rng rng = EZ2_RNG_INIT;
+    int a, b;
+
+    memset(&lm, 0, sizeof lm);
+    lm.count = 4;
+    check(!ez2_note_order_pick(&lm, EZ2_ORDER_OFF, &rng, 0, 64, &a, &b),
+          "OFF draws nothing");
+    check(!ez2_note_order_pick(0, EZ2_ORDER_PLAIN, &rng, 0, 64, &a, &b) &&
+          !ez2_note_order_pick(&lm, EZ2_ORDER_PLAIN, 0, 0, 64, &a, &b),
+          "null arguments are refused rather than crashing");
+    lm.count = 1;
+    check(!ez2_note_order_pick(&lm, EZ2_ORDER_PLAIN, &rng, 0, 64, &a, &b),
+          "a mode with one lane has nothing to swap");
+    check(ez2_note_order_apply(0, &lm, EZ2_ORDER_PLAIN, &rng, 0, 0, 9) == 0,
+          "and apply on a null chart is a no-op");
+}
+
+int main(void)
+{
+    test_locked();
+    test_half_stays_in_one_half();
+    test_plain_and_inner_range();
+    test_rejections();
+    test_swap_conserves_notes();
+    test_apply_conserves_and_bounds();
+    test_guards();
+
+    printf("%s\n", failures ? "FAILED" : "PASSED");
+    return failures ? 1 : 0;
+}

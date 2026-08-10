@@ -41,6 +41,7 @@ add_library(ez2core STATIC
   ez2/songdb.c
   ez2/vfs.c
   ez2/file.c
+  ez2/noteorder.c
   ez2/ranking.c
   ez2/font.c
   ez2/keyconf.c
@@ -315,6 +316,10 @@ set_tests_properties(judge_cv2 PROPERTIES
 add_executable(test_vfs tests/test_vfs.c)
 target_link_libraries(test_vfs PRIVATE ez2core)
 add_test(NAME vfs_resolve COMMAND test_vfs)
+
+add_executable(test_noteorder tests/test_noteorder.c)
+target_link_libraries(test_noteorder PRIVATE ez2core)
+add_test(NAME note_order COMMAND test_noteorder)
 
 add_executable(test_speed tests/test_speed.c)
 target_link_libraries(test_speed PRIVATE ez2core)
