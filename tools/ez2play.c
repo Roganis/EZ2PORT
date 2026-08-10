@@ -42,12 +42,15 @@
 #include "../ez2/speed.h"
 #include "../ez2/file.h"
 #include "../ez2/session.h"
+#include "../ez2/stageini.h"
+#include "../ez2/rng.h"
 #include "../scene/bga.h"
 #include "../platform/platform.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* THE TWO CHANNEL ENUMS HAVE TO AGREE, and this is the only file that sees
  * both - ez2core must not depend on the seam, so keyconf.h repeats the list
@@ -1255,6 +1258,10 @@ int main(int argc, char **argv)
     char picked[1024];
     ez2_songdb db;
     int select_mode = 0, have_db = 0, want_bga = 0, speed_index = -1;
+    const char *course_arg = 0, *seed_arg = 0;
+    ez2_stageini courses;
+    const ez2_course *course = 0;
+    int have_courses = 0;
     int i, rc;
 
     for (i = 1; i < argc; i++) {
@@ -1270,6 +1277,8 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--fast") == 0)                  fast = 1;
         else if (strcmp(argv[i], "--save") == 0)                  save = 1;
         else if (strcmp(argv[i], "--select") == 0)                select_mode = 1;
+        else if (strcmp(argv[i], "--course") == 0 && i + 1 < argc) course_arg = argv[++i];
+        else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc)   seed_arg = argv[++i];
         else if (strcmp(argv[i], "--bga") == 0)                   want_bga = 1;
         else if (strcmp(argv[i], "--speed-index") == 0 && i + 1 < argc)
             speed_index = atoi(argv[++i]);
@@ -1325,15 +1334,32 @@ int main(int argc, char **argv)
             return 2;
         }
         if (ez2_songdb_open_for_mode(root, mode_arg, exe, &db) != 0) {
-            if (getenv("EZ2_SKIP_IF_ABSENT")) {
-                fputs("SKIP: no song table for that mode\n", stdout);
-                return 77;
+            /* THE RADIO MODES HAVE NO SONG TABLE BECAUSE THEY OFFER COURSES.
+             * Refusing here is what made the only four-stage modes in the
+             * game unplayable while ez2judge could already score them. */
+            if (ez2_stageini_load(root, mode_arg, exe, &courses) ==
+                EZ2_STAGEINI_OK && courses.count > 0) {
+                have_courses = 1;
+                course = course_arg ? ez2_stageini_find(&courses, course_arg)
+                                    : &courses.courses[0];
+                if (!course) {
+                    fprintf(stderr, "ez2play: %s has no course '%s'\n",
+                            mode_arg, course_arg);
+                    ez2_stageini_free(&courses);
+                    return 1;
+                }
+            } else {
+                if (getenv("EZ2_SKIP_IF_ABSENT")) {
+                    fputs("SKIP: no song table for that mode\n", stdout);
+                    return 77;
+                }
+                fprintf(stderr, "ez2play: no song table for mode '%s' under "
+                                "%s\n", mode_arg, root);
+                return 1;
             }
-            fprintf(stderr, "ez2play: no song table for mode '%s' under %s\n",
-                    mode_arg, root);
-            return 1;
+        } else {
+            have_db = 1;
         }
-        have_db = 1;
         chart_path = "";           /* the select screen supplies it per stage */
     }
 
@@ -1476,6 +1502,8 @@ int main(int argc, char **argv)
              * saying so beats pretending the step did not exist. */
             ez2_session sess;
             ez2_session_rules rules;
+            char order[8][EZ2_STAGE_NAME];
+            int  order_idx[8];
 
             ez2_session_rules_default(&rules);
             /* HOW MANY STAGES COMES FROM THE MODE, not from a constant. The
@@ -1488,6 +1516,45 @@ int main(int argc, char **argv)
                     gsd.max_base_stage > 0)
                     rules.rounds = gsd.max_base_stage;
             }
+            /* A COURSE'S LIST IS NOT ALWAYS ITS RUNNING ORDER. 233 of the
+             * library's 239 list exactly MaxBaseStage entries; six list
+             * between 51 and 90, and those are POOLS the game draws from with
+             * rand() % n (InGame::pickDistinct @0x433cf0). Draw distinct
+             * entries here for the same reason, rather than playing the first
+             * four of ninety every time. */
+            if (have_courses) {
+                ez2_rng rng = EZ2_RNG_INIT;
+                int k;
+
+                /* The game reseeds `srand(time(0))` on every pickDistinct
+                 * @0x433cf0, so a pool gives a different four each run. A
+                 * fixed --seed makes that reproducible for a test without
+                 * making it wrong for a player. */
+                ez2_rng_seed(&rng, seed_arg ? (unsigned)atoi(seed_arg)
+                                            : (unsigned)time(0));
+                if (rules.rounds > (int)(sizeof order / sizeof order[0]))
+                    rules.rounds = (int)(sizeof order / sizeof order[0]);
+                if (course->stage_count < rules.rounds)
+                    rules.rounds = course->stage_count;
+                for (k = 0; k < rules.rounds; k++) {
+                    int pick = k;
+                    if (course->stage_count > rules.rounds) {
+                        int tries;
+                        for (tries = 0; tries < 64; tries++) {
+                            int c = ez2_rng_below(&rng, course->stage_count), j;
+                            for (j = 0; j < k; j++)
+                                if (order_idx[j] == c) break;
+                            if (j == k) { pick = c; break; }
+                        }
+                    }
+                    order_idx[k] = pick;
+                    snprintf(order[k], sizeof order[k], "%s",
+                             course->stage[pick]);
+                }
+                printf("course %s (%d stages listed, playing %d)\n",
+                       course->key, course->stage_count, rules.rounds);
+            }
+
             ez2_session_begin(&sess, &rules);
 
             rc = 0;
@@ -1501,7 +1568,18 @@ int main(int argc, char **argv)
 
                 switch (step) {
                 case EZ2_STEP_SONG_SELECT:
-                    if (song_arg) {
+                    if (have_courses) {
+                        /* A course fixes the running order, so there is no
+                         * browsing to do - the stage IS the selection. */
+                        int r = ez2_session_stage(&sess) - 1;
+                        if (r < 0 || r >= rules.rounds ||
+                            !ez2_stage_chart(root, mode_arg, order[r], 1,
+                                             pick.path, sizeof pick.path)) {
+                            fprintf(stderr, "ez2play: no chart for stage '%s'\n",
+                                    r >= 0 && r < rules.rounds ? order[r] : "?");
+                            out.quit = 1;
+                        }
+                    } else if (song_arg) {
                         /* the preselected first stage */
                         int k;
                         select_refresh(&st, &db, root, mode_arg);
@@ -1524,7 +1602,8 @@ int main(int argc, char **argv)
                     printf("stage %d of %d: %s\n", ez2_session_stage(&sess),
                            ez2_session_rounds(&sess), pick.path);
                     o.chart_path = pick.path;
-                    o.rank_key   = db.entries[st.cursor].key;
+                    o.rank_key   = have_courses ? order[ez2_session_stage(&sess) - 1]
+                                                : db.entries[st.cursor].key;
                     reset_chart_state();
                     if (play_chart(&o, &res) != 0) {
                         /* An unreadable chart is not a played stage. Ask for
@@ -1579,5 +1658,7 @@ int main(int argc, char **argv)
     ezPlatformShutdown();
     if (have_db)
         ez2_songdb_free(&db);
+    if (have_courses)
+        ez2_stageini_free(&courses);
     return rc;
 }

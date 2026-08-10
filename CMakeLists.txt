@@ -250,6 +250,19 @@ if(SDL3_FOUND OR SDL2_FOUND)
       ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
       PASS_REGULAR_EXPRESSION "session: all stages played"
       FAIL_REGULAR_EXPRESSION "session: left song select|GAME OVER")
+    # A RADIO COURSE, which has no song table at all - four stages from
+    # stage.ini, which is the only four-stage path in the game and so the only
+    # thing that exercises MaxBaseStage=4 end to end. --seed fixes the pool
+    # draw; without one it follows the clock, as the game does.
+    add_test(NAME play_course
+             COMMAND ez2play --select --mode 5RadioMix --course 5d
+                     --auto --fast --frames 4)
+    set_tests_properties(play_course PROPERTIES
+      SKIP_RETURN_CODE 77
+      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
+      PASS_REGULAR_EXPRESSION "stage 4 of 4"
+      FAIL_REGULAR_EXPRESSION "no song table|no course|no chart for stage")
+
     add_test(NAME gfx_smoke
              COMMAND ez2gfxdemo --frames 2 --shot ${CMAKE_CURRENT_BINARY_DIR}/smoke.bmp)
     set_tests_properties(gfx_smoke PROPERTIES
