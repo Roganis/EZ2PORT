@@ -268,8 +268,46 @@ static void test_rejection(void)
           "a file shorter than the header is rejected");
 }
 
+/* THE TEMPO MAP, which was three copies until it was one. Two of the three
+ * returned milliseconds where the third returned seconds - same arithmetic,
+ * three chances to fix a bug in one place and not the others. */
+static void test_tempo(void)
+{
+    ez2_chart c;
+    ez2_tempo t;
+
+    /* A chart with no BPM records at all is still a one-point map, which is
+     * what lets every caller use the same walk with no special case. */
+    memset(&c, 0, sizeof c);
+    c.bpm = 150.0f;
+    c.ticks_per_measure = 192;
+    check(ez2_tempo_build(&c, &t) == EZ2_CHART_OK && t.count == 1,
+          "a chart with no BPM changes is a one-point map");
+    check(t.points[0].tick == 0 && t.points[0].bpm == 150.0f,
+          "carrying the header BPM from tick 0");
+    check(ez2_tempo_bpm_at(&t, 99999) == 150.0f,
+          "which is in force everywhere");
+    check(ez2_tempo_slowest(&t) == 150.0f, "and is the slowest by default");
+
+    /* 192 ticks a measure is 48 a beat, so a beat at 150 BPM is 0.4 s and a
+     * measure is 1.6. */
+    check(ez2_tempo_seconds(&t, 192, 192) > 1.5999 &&
+          ez2_tempo_seconds(&t, 192, 192) < 1.6001,
+          "one measure at 150 BPM is 1.6 seconds");
+    check(ez2_tempo_ms(&t, 192, 192) > 1599.9 &&
+          ez2_tempo_ms(&t, 192, 192) < 1600.1,
+          "and ez2_tempo_ms is the same number times a thousand - the unit "
+          "split that having three copies produced");
+    check(ez2_tempo_seconds(&t, 0, 192) == 0.0, "tick 0 is time 0");
+    ez2_tempo_free(&t);
+
+    check(t.points == 0 && t.count == 0, "freeing leaves nothing behind");
+    check(ez2_tempo_build(0, &t) < 0, "a null chart is refused");
+}
+
 int main(void)
 {
+    test_tempo();
     test_record_sizes();
     test_v8_note();
     test_v6_note();

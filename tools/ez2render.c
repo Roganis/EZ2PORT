@@ -115,66 +115,7 @@ static int resolve_path(const char *base_dir, const char *ref,
  * SIMPLIFICATION, stated rather than hidden: type-4 (beats per measure) events
  * are ignored, so a chart in anything but 4/4 will drift. None of the 5-key
  * charts checked so far carries one. */
-typedef struct { unsigned int tick; float bpm; } TempoPoint;
-
-static int cmp_tempo(const void *a, const void *b)
-{
-    unsigned int x = ((const TempoPoint *)a)->tick;
-    unsigned int y = ((const TempoPoint *)b)->tick;
-    return x < y ? -1 : (x > y ? 1 : 0);
-}
-
-static TempoPoint *build_tempo(const ez2_chart *c, int *count)
-{
-    TempoPoint *pts;
-    int cap = 16, n = 0, t, j;
-
-    pts = (TempoPoint *)malloc((size_t)cap * sizeof *pts);
-    if (!pts)
-        return 0;
-    pts[n].tick = 0;
-    pts[n].bpm  = (c->bpm > 0.0f) ? c->bpm : 120.0f;
-    n++;
-
-    for (t = 0; t < c->track_count; t++)
-        for (j = 0; j < c->tracks[t].note_count; j++) {
-            const ez2_note *e = &c->tracks[t].notes[j];
-            if (e->type != EZ2_NOTE_BPM || !(e->bpm > 0.0f) || e->bpm > 1000.0f)
-                continue;
-            if (n == cap) {
-                TempoPoint *big = (TempoPoint *)realloc(pts,
-                                       (size_t)cap * 2 * sizeof *pts);
-                if (!big) { free(pts); return 0; }
-                pts = big; cap *= 2;
-            }
-            pts[n].tick = e->tick;
-            pts[n].bpm  = e->bpm;
-            n++;
-        }
-
-    qsort(pts, (size_t)n, sizeof *pts, cmp_tempo);
-    *count = n;
-    return pts;
-}
-
-static double tick_to_seconds(const TempoPoint *pts, int n, unsigned int tick,
-                              unsigned int ticks_per_measure)
-{
-    double ticks_per_beat = (ticks_per_measure > 0 ? ticks_per_measure : 192) / 4.0;
-    double t = 0.0;
-    int i;
-
-    for (i = 0; i < n; i++) {
-        unsigned int from = pts[i].tick;
-        unsigned int to   = (i + 1 < n) ? pts[i + 1].tick : tick;
-        if (from >= tick)
-            break;
-        if (to > tick)
-            to = tick;
-        t += (double)(to - from) * 60.0 / ((double)pts[i].bpm * ticks_per_beat);
-    }
-    return t;
-}
+/* The tempo map lives in ez2/chart.c - it was three copies, one per tool. */
 
 /* ---- sample bank -------------------------------------------------------- */
 
@@ -236,8 +177,7 @@ int main(int argc, char **argv)
     ez2_chart chart;
     ez2_ezi index;
     Sample *bank = 0;
-    TempoPoint *tempo = 0;
-    int tempo_n = 0;
+    ez2_tempo tempo;
     double *mix = 0;
     size_t mix_frames = 0;
     long played = 0, missing = 0, unmapped = 0;
@@ -311,10 +251,9 @@ int main(int argc, char **argv)
     }
 
     /* --- tempo map and song length --- */
-    tempo = build_tempo(&chart, &tempo_n);
-    if (!tempo)
+    if (ez2_tempo_build(&chart, &tempo) != EZ2_CHART_OK)
         goto done;
-    song_seconds = tick_to_seconds(tempo, tempo_n, chart.total_ticks,
+    song_seconds = ez2_tempo_seconds(&tempo, chart.total_ticks,
                                    chart.ticks_per_measure) + 2.0;
     if (limit_seconds > 0.0 && limit_seconds < song_seconds)
         song_seconds = limit_seconds;
@@ -338,7 +277,7 @@ int main(int argc, char **argv)
             s = &bank[e->key_index];
             if (!s->loaded) { unmapped++; continue; }
 
-            when = tick_to_seconds(tempo, tempo_n, e->tick,
+            when = ez2_tempo_seconds(&tempo, e->tick,
                                    chart.ticks_per_measure);
             if (when >= song_seconds)
                 continue;
@@ -412,8 +351,8 @@ int main(int argc, char **argv)
             }
             printf("%s\n  \"%s\" v%d, %.2f bpm", chart_path, chart.name,
                    chart.version, chart.bpm);
-            if (tempo_n > 1)
-                printf(" (%d tempo changes)", tempo_n - 1);
+            if (tempo.count > 1)
+                printf(" (%d tempo changes)", tempo.count - 1);
             printf("\n  %ld notes mixed, %ld with no sample, %ld samples missing"
                    " on disk\n", played, unmapped, missing);
             printf("  peak %.0f%s -> %s (%.1fs)\n", peak,
@@ -430,7 +369,7 @@ done:
         free(bank);
     }
     free(mix);
-    free(tempo);
+    ez2_tempo_free(&tempo);
     if (ezi_text) { ez2_ezi_free(&index); free(ezi_text); }
     ez2_chart_free(&chart);
     free(chart_bytes);

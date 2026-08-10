@@ -164,59 +164,10 @@ static unsigned char *slurp_decrypted(const char *path, const char *exe,
 }
 
 /* The tempo map, same shape as ez2render's. */
-typedef struct { unsigned int tick; float bpm; } TempoPoint;
-static TempoPoint g_tempo[4096];
-static int        g_tempo_count;
+/* The tempo map lives in ez2/chart.c - it was three copies, one per tool, and
+ * two returned milliseconds where the third returned seconds. */
+static ez2_tempo g_tempo;
 
-static int cmp_tempo(const void *a, const void *b)
-{
-    unsigned x = ((const TempoPoint *)a)->tick, y = ((const TempoPoint *)b)->tick;
-    return x < y ? -1 : (x > y ? 1 : 0);
-}
-
-static void build_tempo(const ez2_chart *c)
-{
-    int t, j;
-
-    g_tempo_count = 0;
-    g_tempo[g_tempo_count].tick = 0;
-    g_tempo[g_tempo_count].bpm  = (c->bpm > 0.0f) ? c->bpm : 120.0f;
-    g_tempo_count++;
-
-    for (t = 0; t < c->track_count; t++)
-        for (j = 0; j < c->tracks[t].note_count; j++) {
-            const ez2_note *e = &c->tracks[t].notes[j];
-            if (e->type != EZ2_NOTE_BPM || !(e->bpm > 0.0f) || e->bpm > 1000.0f)
-                continue;
-            if (g_tempo_count >= (int)(sizeof g_tempo / sizeof g_tempo[0]))
-                break;
-            g_tempo[g_tempo_count].tick = e->tick;
-            g_tempo[g_tempo_count].bpm  = e->bpm;
-            g_tempo_count++;
-        }
-    qsort(g_tempo, (size_t)g_tempo_count, sizeof g_tempo[0], cmp_tempo);
-}
-
-static double tick_ms(unsigned int tick, unsigned int tpm)
-{
-    double per_beat = (tpm ? tpm : 192) / 4.0;
-    double t = 0.0;
-    int i;
-
-    for (i = 0; i < g_tempo_count; i++) {
-        unsigned from = g_tempo[i].tick;
-        unsigned to   = (i + 1 < g_tempo_count) ? g_tempo[i + 1].tick : tick;
-        if (from >= tick)
-            break;
-        if (to > tick)
-            to = tick;
-        t += (double)(to - from) * 60000.0 / ((double)g_tempo[i].bpm * per_beat);
-    }
-    return t;
-}
-
-/* The seam's input channels are the port's own; the descriptor speaks the
- * game's. This is the whole translation, and it is why EZ2_GDS_KEY_* exist. */
 static int gds_key_for_channel(int ch)
 {
     switch (ch) {
@@ -232,36 +183,6 @@ static int gds_key_for_channel(int ch)
     case EZ_IN_PEDAL:        return EZ2_GDS_PEDAL;
     default: return -1;
     }
-}
-
-/* The BPM in effect at `tick`, which is what sizes a judge tick there. */
-static double bpm_at(unsigned int tick)
-{
-    double bpm = 120.0;
-    int i;
-
-    for (i = 0; i < g_tempo_count; i++) {
-        if (i > 0 && g_tempo[i].tick > tick)
-            break;
-        bpm = g_tempo[i].bpm;
-    }
-    return bpm;
-}
-
-/* The widest a judge tick ever gets on this chart - the slowest BPM in the
- * map. Only used as a conservative bound for the sorted-note early exit; the
- * judgement itself always uses the note's own tick size. */
-static double slowest_tick_ms(void)
-{
-    double slowest = ez2_tick_ms(120.0);
-    int i;
-
-    for (i = 0; i < g_tempo_count; i++) {
-        double t = ez2_tick_ms(g_tempo[i].bpm);
-        if (t > slowest)
-            slowest = t;
-    }
-    return slowest;
 }
 
 static int cmp_note(const void *a, const void *b)
@@ -812,7 +733,7 @@ static void reset_chart_state(void)
         }
     g_note_count  = 0;
     g_auto_count  = 0;
-    g_tempo_count = 0;
+    ez2_tempo_free(&g_tempo);
 }
 
 /* 0 played it, 1 something was wrong, 77 ctest's skip. The platform and the
@@ -903,8 +824,8 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
      * with the raw ones. Normal mode, so +3. */
     ez2_song_ini_apply_judge_widening(&ini, 0);
 
-    build_tempo(&chart);
-    miss_window_ms = (double)ini.miss_ticks * slowest_tick_ms();
+    ez2_tempo_build(&chart, &g_tempo);
+    miss_window_ms = (double)ini.miss_ticks * ez2_tick_ms(ez2_tempo_slowest(&g_tempo));
 
     /* THE GAME'S SPEED IS A MULTIPLIER ON THE CHART'S BPM, not a pixel rate.
      * update2 @0x41e76e reads `songBpm * percent / 100` and the notes move at
@@ -944,7 +865,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
 
             if (e->type != EZ2_NOTE_NOTE)
                 continue;
-            when = tick_ms(e->tick, chart.ticks_per_measure) + LEAD_IN_MS;
+            when = ez2_tempo_ms(&g_tempo, e->tick, chart.ticks_per_measure) + LEAD_IN_MS;
 
             if (lane >= 0 && g_note_count < MAX_NOTES) {
                 PlayNote *p = &g_notes[g_note_count++];
@@ -956,10 +877,11 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                 p->pan       = e->pan;
                 p->hold_ticks = ez2_note_hold_ticks(e);
                 p->hold_ms   = p->hold_ticks
-                             ? tick_ms(e->tick + p->hold_ticks,
-                                       chart.ticks_per_measure) + LEAD_IN_MS - when
+                             ? ez2_tempo_ms(&g_tempo, e->tick + p->hold_ticks,
+                                            chart.ticks_per_measure)
+                               + LEAD_IN_MS - when
                              : 0.0;
-                p->tick_ms_size = ez2_tick_ms(bpm_at(e->tick));
+                p->tick_ms_size = ez2_tick_ms(ez2_tempo_bpm_at(&g_tempo, e->tick));
                 p->judged    = 0;
                 total_notes++;
             } else if (lane < 0 && g_auto_count < MAX_NOTES) {

@@ -74,56 +74,11 @@ static unsigned char *slurp_decrypted(const char *path, const char *exe,
 /* THE WINDOWS ARE IN TICKS, SO A MILLISECOND OFFSET NEEDS THE LOCAL BPM.
  * `--offset`/`--jitter` are milliseconds because that is what an input error
  * is; the judge wants ticks of 1/192 beat, and how many milliseconds one of
- * those is depends on the BPM in effect at the note being pressed. So: a tempo
- * map, and a per-note conversion.
+ * those is depends on the BPM in effect at the note being pressed.
  *
- * (Third copy of this map - ez2play.c and ez2render.c have their own. It wants
- * to be an ez2_tempo in ez2/chart.c; that is a refactor, not this change.) */
-typedef struct { unsigned int tick; float bpm; } TempoPoint;
-static TempoPoint g_tempo[4096];
-static int        g_tempo_count;
-
-static int cmp_tempo(const void *a, const void *b)
-{
-    unsigned x = ((const TempoPoint *)a)->tick, y = ((const TempoPoint *)b)->tick;
-    return x < y ? -1 : (x > y ? 1 : 0);
-}
-
-static void build_tempo(const ez2_chart *c)
-{
-    int t, j;
-
-    g_tempo_count = 0;
-    g_tempo[g_tempo_count].tick = 0;
-    g_tempo[g_tempo_count].bpm  = (c->bpm > 0.0f) ? c->bpm : 120.0f;
-    g_tempo_count++;
-
-    for (t = 0; t < c->track_count; t++)
-        for (j = 0; j < c->tracks[t].note_count; j++) {
-            const ez2_note *e = &c->tracks[t].notes[j];
-            if (e->type != EZ2_NOTE_BPM || !(e->bpm > 0.0f) || e->bpm > 1000.0f)
-                continue;
-            if (g_tempo_count >= (int)(sizeof g_tempo / sizeof g_tempo[0]))
-                break;
-            g_tempo[g_tempo_count].tick = e->tick;
-            g_tempo[g_tempo_count].bpm  = e->bpm;
-            g_tempo_count++;
-        }
-    qsort(g_tempo, (size_t)g_tempo_count, sizeof g_tempo[0], cmp_tempo);
-}
-
-static double bpm_at(unsigned int tick)
-{
-    double bpm = 120.0;
-    int i;
-
-    for (i = 0; i < g_tempo_count; i++) {
-        if (i > 0 && g_tempo[i].tick > tick)
-            break;
-        bpm = g_tempo[i].bpm;
-    }
-    return bpm;
-}
+ * The map itself lives in ez2/chart.c now - it was three copies, one per tool,
+ * and two of them returned milliseconds where the third returned seconds. */
+static ez2_tempo g_tempo;
 
 /* A small deterministic PRNG so a run is reproducible from its seed - the
  * point is repeatable vectors, not statistical quality. */
@@ -370,7 +325,7 @@ int main(int argc, char **argv)
      * four by +3 ticks (normal mode) before Judge::setWindows @0x426ea0. */
     ez2_song_ini_apply_judge_widening(&ini, 0);
 
-    build_tempo(&chart);
+    ez2_tempo_build(&chart, &g_tempo);
 
     /* WHICH TRACKS ARE LANES DEPENDS ON THE MODE, and the mode comes from the
      * filename. Everything not in the lane set is backing audio: judging it
@@ -458,7 +413,7 @@ int main(int argc, char **argv)
 
             dt = offset_ms + (jitter_ms > 0.0 ? jitter_next(jitter_ms) : 0.0);
             /* ms -> judge ticks, at the BPM this note is played at. */
-            verdict = ez2_judge_ms(dt, bpm_at(e->tick), &ini);
+            verdict = ez2_judge_ms(dt, ez2_tempo_bpm_at(&g_tempo, e->tick), &ini);
             /* A press outside every window consumes no note - so the note is
              * then left unhit, which is a MISS. */
             if (verdict == EZ2_J_NONE)

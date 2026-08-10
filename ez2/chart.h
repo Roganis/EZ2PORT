@@ -110,6 +110,50 @@ enum ez2_chart_err {
 
 const char *ez2_chart_strerror(int err);
 
+
+/* ---- the tempo map --------------------------------------------------------
+ *
+ * A chart's BPM is not one number: a disk record of type 3 becomes a runtime
+ * type 5 and calls `setSpeed` @0x40f5c0 as the pump walks past it, so the step
+ * rate changes mid-song. Converting a tick to a time therefore means walking
+ * the BPM changes and integrating, not multiplying.
+ *
+ * This lived in THREE copies - ez2play, ez2judge and ez2render each built
+ * their own - which is how two of them ended up returning milliseconds and the
+ * third seconds. Same arithmetic, three chances to fix a bug in one place and
+ * not the others.
+ *
+ * TICKS HERE ARE THE CHART'S, `ticks_per_measure` to the measure. They are not
+ * the judgement's 1/192-beat ticks (see ez2_tick_ms in score.h) and not the
+ * `.scr`'s 60 Hz frames. Three tick units, one word. */
+typedef struct ez2_tempo_point {
+    unsigned int tick;
+    float        bpm;
+} ez2_tempo_point;
+
+typedef struct ez2_tempo {
+    int              count;
+    ez2_tempo_point *points;      /* tick-ordered, always at least one */
+} ez2_tempo;
+
+/* Build from a chart's BPM records, plus an implicit point at tick 0 carrying
+ * the header BPM. Returns 0, or a negative ez2_chart_err. Caller must free. */
+int  ez2_tempo_build(const ez2_chart *c, ez2_tempo *out);
+void ez2_tempo_free(ez2_tempo *t);
+
+/* When `tick` happens, in seconds and in milliseconds. `ticks_per_measure` is
+ * the chart's; 0 means the 192 default. */
+double ez2_tempo_seconds(const ez2_tempo *t, unsigned int tick,
+                         unsigned int ticks_per_measure);
+double ez2_tempo_ms(const ez2_tempo *t, unsigned int tick,
+                    unsigned int ticks_per_measure);
+
+/* The BPM in force at `tick`, and the slowest anywhere in the chart - the
+ * latter is what bounds a judgement window, since a tick is worth the most
+ * milliseconds where the chart is slowest. */
+float ez2_tempo_bpm_at(const ez2_tempo *t, unsigned int tick);
+float ez2_tempo_slowest(const ez2_tempo *t);
+
 #ifdef __cplusplus
 }
 #endif

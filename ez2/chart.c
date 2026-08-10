@@ -235,3 +235,126 @@ fail:
     ez2_chart_free(out);
     return rc;
 }
+
+/* ---- the tempo map. See chart.h. ---------------------------------------- */
+
+static int cmp_tempo(const void *a, const void *b)
+{
+    unsigned x = ((const ez2_tempo_point *)a)->tick;
+    unsigned y = ((const ez2_tempo_point *)b)->tick;
+    return x < y ? -1 : (x > y ? 1 : 0);
+}
+
+int ez2_tempo_build(const ez2_chart *c, ez2_tempo *out)
+{
+    int cap = 64, t, j;
+
+    if (c == 0 || out == 0)
+        return EZ2_CHART_ERR_SHORT;   /* no chart is nothing to time */
+    memset(out, 0, sizeof *out);
+
+    out->points = (ez2_tempo_point *)malloc((size_t)cap * sizeof *out->points);
+    if (out->points == 0)
+        return EZ2_CHART_ERR_MEM;
+
+    /* The header BPM holds from tick 0 until the first change - and a chart
+     * with no changes at all is then simply a one-point map, which is what
+     * lets every caller use the same walk. */
+    out->points[0].tick = 0;
+    out->points[0].bpm  = (c->bpm > 0.0f) ? c->bpm : 120.0f;
+    out->count = 1;
+
+    for (t = 0; t < c->track_count; t++)
+        for (j = 0; j < c->tracks[t].note_count; j++) {
+            const ez2_note *e = &c->tracks[t].notes[j];
+
+            if (e->type != EZ2_NOTE_BPM || !(e->bpm > 0.0f) || e->bpm > 1000.0f)
+                continue;
+            if (out->count == cap) {
+                ez2_tempo_point *big = (ez2_tempo_point *)realloc(
+                    out->points, (size_t)cap * 2 * sizeof *out->points);
+                if (big == 0) {
+                    ez2_tempo_free(out);
+                    return EZ2_CHART_ERR_MEM;
+                }
+                out->points = big;
+                cap *= 2;
+            }
+            out->points[out->count].tick = e->tick;
+            out->points[out->count].bpm  = e->bpm;
+            out->count++;
+        }
+
+    qsort(out->points, (size_t)out->count, sizeof *out->points, cmp_tempo);
+    return EZ2_CHART_OK;
+}
+
+void ez2_tempo_free(ez2_tempo *t)
+{
+    if (t == 0)
+        return;
+    free(t->points);
+    t->points = 0;
+    t->count = 0;
+}
+
+double ez2_tempo_seconds(const ez2_tempo *t, unsigned int tick,
+                         unsigned int ticks_per_measure)
+{
+    double per_beat = (ticks_per_measure ? ticks_per_measure : 192) / 4.0;
+    double sec = 0.0;
+    int i;
+
+    if (t == 0 || t->count <= 0)
+        return 0.0;
+
+    /* Integrate across the BPM changes: each segment contributes its own tick
+     * length. Multiplying by one BPM is only right for a chart that has one. */
+    for (i = 0; i < t->count; i++) {
+        unsigned from = t->points[i].tick;
+        unsigned to   = (i + 1 < t->count) ? t->points[i + 1].tick : tick;
+
+        if (from >= tick)
+            break;
+        if (to > tick)
+            to = tick;
+        sec += (double)(to - from) * 60.0 /
+               ((double)t->points[i].bpm * per_beat);
+    }
+    return sec;
+}
+
+double ez2_tempo_ms(const ez2_tempo *t, unsigned int tick,
+                    unsigned int ticks_per_measure)
+{
+    return ez2_tempo_seconds(t, tick, ticks_per_measure) * 1000.0;
+}
+
+float ez2_tempo_bpm_at(const ez2_tempo *t, unsigned int tick)
+{
+    float bpm = 120.0f;
+    int i;
+
+    if (t == 0 || t->count <= 0)
+        return bpm;
+    for (i = 0; i < t->count; i++) {
+        if (i > 0 && t->points[i].tick > tick)
+            break;
+        bpm = t->points[i].bpm;
+    }
+    return bpm;
+}
+
+float ez2_tempo_slowest(const ez2_tempo *t)
+{
+    float slow;
+    int i;
+
+    if (t == 0 || t->count <= 0)
+        return 120.0f;
+    slow = t->points[0].bpm;
+    for (i = 1; i < t->count; i++)
+        if (t->points[i].bpm < slow)
+            slow = t->points[i].bpm;
+    return slow;
+}
