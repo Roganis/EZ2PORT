@@ -8,6 +8,24 @@
 #include <stdlib.h>
 #include <string.h>
 
+int ez2_lane_map_from_gds(const ez2_gds *g, int player, ez2_lane_map *out)
+{
+    int i, n;
+
+    if (!g || !out || player < 0 || player >= EZ2_GDS_MAX_SLOTS)
+        return 0;
+    memset(out, 0, sizeof *out);
+    n = g->slots[player].count;
+    if (n > EZ2_MAX_LANES)
+        n = EZ2_MAX_LANES;
+    for (i = 0; i < n; i++) {
+        out->track[i]   = g->slots[player].lanes[i].track;
+        out->control[i] = g->slots[player].lanes[i].key;
+    }
+    out->count = n;
+    return n;
+}
+
 int ez2_lane_map_build(ez2_mode m, ez2_lane_map *out)
 {
     int i, n;
@@ -81,9 +99,7 @@ int ez2_note_order_pick(const ez2_lane_map *lanes, ez2_note_order strat,
         if (ez2_note_order_locked(lanes->control[x]) ||
             ez2_note_order_locked(lanes->control[y]))
             continue;
-        if (st && st->have_prev &&
-            (st->prev_a == x || st->prev_a == y ||
-             st->prev_b == x || st->prev_b == y))
+        if (st && st->have_lock && (st->locked == x || st->locked == y))
             continue;
 
         *a = x;
@@ -183,11 +199,416 @@ int ez2_note_order_apply(ez2_chart *c, const ez2_lane_map *lanes,
             break;
         ez2_note_order_swap(c, lanes->track[a], lanes->track[b], lo, hi);
         swaps++;
-        if (st) {
-            st->have_prev = 1;
-            st->prev_a = a;
-            st->prev_b = b;
+    }
+    return swaps;
+}
+
+/* ====================================================================== the
+ * options: names, ids, and the transforms each one selects.
+ * ====================================================================== */
+
+static const struct {
+    const char *name;
+    int         effect;      /* the id 0x422f20 dispatches on */
+    int         random;
+} g_options[EZ2_OPT_COUNT] = {
+    { "OFF",       0,  0 },
+    { "RANDOM",    3,  1 },
+    { "SRANDOM",   4,  1 },
+    { "PS",       29,  1 },
+    { "FR",        3,  1 },
+    { "MRANDOM",   5,  1 },
+    { "HRANDOM",  23,  1 },
+    { "MIRROR",   22,  0 },
+    { "MIRROR_A", 31,  0 },
+    { "KEY",      25,  0 },
+    { "SP",       26,  0 }
+};
+
+const char *ez2_order_option_name(ez2_order_option o)
+{
+    if (o < 0 || o >= EZ2_OPT_COUNT)
+        return "?";
+    return g_options[o].name;
+}
+
+int ez2_order_option_effect(ez2_order_option o)
+{
+    if (o < 0 || o >= EZ2_OPT_COUNT)
+        return 0;
+    return g_options[o].effect;
+}
+
+int ez2_order_option_is_random(ez2_order_option o)
+{
+    if (o < 0 || o >= EZ2_OPT_COUNT)
+        return 0;
+    return g_options[o].random;
+}
+
+int ez2_order_option_parse(const char *s)
+{
+    int i, j;
+
+    if (!s || !*s)
+        return EZ2_OPT_NONE;
+    for (i = 0; i < EZ2_OPT_COUNT; i++) {
+        const char *a = g_options[i].name;
+        for (j = 0;; j++) {
+            int x = (unsigned char)a[j], y = (unsigned char)s[j];
+            if (x >= 'a' && x <= 'z') x -= 32;
+            if (y >= 'a' && y <= 'z') y -= 32;
+            if (x == '_') x = '-';
+            if (y == '_') y = '-';
+            if (x != y)
+                break;
+            if (x == 0)
+                return i;
+        }
+    }
+    if (!strcmp(s, "none") || !strcmp(s, "NONE"))
+        return EZ2_OPT_NONE;
+    return -1;
+}
+
+/* Only FR departs from PLAIN, and only where its arm set the flag: @0x421c75
+ * routes modes 4 and 8 to the HALF test and everything else to the INNER one,
+ * while the SETTER @0x448b89 sets the HALF flag for 4, 5, 8 AND 9. Modes 5 and
+ * 9 therefore fall to a flag their arm never sets and get PLAIN - read as-is
+ * and not reconciled; see the roadmap. */
+ez2_note_order ez2_order_option_strategy(ez2_order_option opt, ez2_mode mode)
+{
+    switch (opt) {
+    case EZ2_OPT_FR:
+        if (mode == EZ2_MODE_CLUB || mode == EZ2_MODE_10RADIO)
+            return EZ2_ORDER_HALF;
+        if (mode == EZ2_MODE_7STREET || mode == EZ2_MODE_RADIO)
+            return EZ2_ORDER_INNER;
+        return EZ2_ORDER_PLAIN;
+    case EZ2_OPT_RANDOM:
+    case EZ2_OPT_MRANDOM:
+    case EZ2_OPT_SRANDOM:
+    case EZ2_OPT_HRANDOM:
+    case EZ2_OPT_PS:
+        return EZ2_ORDER_PLAIN;
+    default:
+        return EZ2_ORDER_OFF;
+    }
+}
+
+/* ------------------------------------------------------------- the mirrors */
+
+/* The id sets, exactly as the transforms test them. Player 1's block and
+ * player 2's are separate lists in the original and stay separate here; a
+ * 10- or 14-key mode gives ONE player lanes from both, which is what makes
+ * the "wide" variants below a single mirror across the pair rather than a
+ * two-player special case. */
+static const int KEY_IDS_L[]    = { 10, 11, 12, 13, 14, 6, 7 };
+static const int KEY_IDS_R[]    = { 18, 19, 20, 21, 22, 8, 9 };
+static const int MIRA_IDS_L[]   = { 10, 11, 12, 13, 14, 6, 7, 15, 17 };
+static const int MIRA_IDS_R[]   = { 18, 19, 20, 21, 22, 8, 9, 23, 25 };
+static const int SP_IDS[]       = { 15, 16, 17, 23, 24, 25 };
+/* 0x4226f0's two lists - keys plus the turntable pair on each side. */
+static const int WIDE_IDS_L[]   = { 10, 11, 12, 13, 14, 6, 7, 15, 16 };
+static const int WIDE_IDS_R[]   = { 18, 19, 20, 21, 22, 8, 9, 23, 24 };
+
+#define NELEMS(a) ((int)(sizeof (a) / sizeof (a)[0]))
+
+static int id_in(const int *ids, int n, int id)
+{
+    int i;
+    for (i = 0; i < n; i++)
+        if (ids[i] == id)
+            return 1;
+    return 0;
+}
+
+/* Collect the TRACKS of the lanes whose control id is in `ids`, in lane order.
+ * Returns the count. */
+static int collect(const ez2_lane_map *L, const int *ids, int nids, int *out)
+{
+    int i, n = 0;
+
+    for (i = 0; i < L->count; i++)
+        if (id_in(ids, nids, L->control[i]))
+            out[n++] = L->track[i];
+    return n;
+}
+
+static int swap_whole(ez2_chart *c, int ta, int tb)
+{
+    if (ta == tb)
+        return 0;
+    ez2_note_order_swap(c, ta, tb, 0, ~0u);
+    return 1;
+}
+
+static int mirror_within(ez2_chart *c, const int *list, int n)
+{
+    int i, swaps = 0;
+
+    for (i = 0; i < n / 2; i++)
+        swaps += swap_whole(c, list[i], list[n - 1 - i]);
+    return swaps;
+}
+
+/* L[i] <-> R[nl-1-i], the "wide" row mirror. The original indexes R by nl and
+ * never checks nr - it cannot go wrong there because a mode that reaches this
+ * path has both sides populated and equal. A port must not read off the end,
+ * so the pair is skipped when it would. */
+static int mirror_across(ez2_chart *c, const int *L, int nl,
+                         const int *R, int nr)
+{
+    int i, swaps = 0;
+
+    for (i = 0; i < nl; i++) {
+        int j = nl - 1 - i;
+        if (j < 0 || j >= nr)
+            continue;
+        swaps += swap_whole(c, L[i], R[j]);
+    }
+    return swaps;
+}
+
+static int mirror_pairs(ez2_chart *c, const int *list, int n,
+                        const int (*pairs)[2], int npairs)
+{
+    int i, swaps = 0;
+
+    for (i = 0; i < npairs; i++) {
+        int a = pairs[i][0], b = pairs[i][1];
+        if (a >= n || b >= n)
+            continue;
+        swaps += swap_whole(c, list[a], list[b]);
+    }
+    return swaps;
+}
+
+int ez2_note_order_mirror_ids(ez2_chart *c, const ez2_lane_map *lanes,
+                              const int *ids, int nids)
+{
+    int list[EZ2_MAX_LANES] = {0}, n;
+
+    if (!c || !lanes || !ids)
+        return 0;
+    n = collect(lanes, ids, nids, list);
+    return mirror_within(c, list, n);
+}
+
+int ez2_note_order_mirror_lanes(ez2_chart *c, const ez2_lane_map *lanes)
+{
+    int i, swaps = 0;
+
+    if (!c || !lanes)
+        return 0;
+    for (i = 0; i < lanes->count / 2; i++)
+        swaps += swap_whole(c, lanes->track[i],
+                            lanes->track[lanes->count - 1 - i]);
+    return swaps;
+}
+
+/* KEY, effect id 25 - @0x422410. */
+static int mirror_key(ez2_chart *c, const ez2_lane_map *lanes, ez2_mode mode)
+{
+    /* @0x4225da: when the right-hand list is full (7), a fixed permutation
+     * replaces the mirror. Unreachable on a 1P map; transcribed as read. */
+    static const int R7[][2] = { {0,2}, {3,6}, {4,5} };
+    int L[EZ2_MAX_LANES] = {0}, R[EZ2_MAX_LANES] = {0}, nl, nr, swaps;
+
+    nl = collect(lanes, KEY_IDS_L, NELEMS(KEY_IDS_L), L);
+    nr = collect(lanes, KEY_IDS_R, NELEMS(KEY_IDS_R), R);
+
+    if (mode == EZ2_MODE_CLUB || mode == EZ2_MODE_SPACE ||
+        mode == EZ2_MODE_10RADIO || mode == EZ2_MODE_14RADIO)
+        return mirror_across(c, L, nl, R, nr);   /* one wide row */
+
+    swaps = mirror_within(c, L, nl);
+    if (nr >= 7)
+        swaps += mirror_pairs(c, R, nr, R7, NELEMS(R7));
+    else
+        swaps += mirror_within(c, R, nr);
+    return swaps;
+}
+
+/* MIRROR_A, effect id 31 - @0x4221b0. Keys plus scratch and pedal, each
+ * side mirrored within itself, with no mode dependence at all. */
+static int mirror_alt(ez2_chart *c, const ez2_lane_map *lanes)
+{
+    static const int R9[][2] = { {1,3}, {6,4}, {8,5}, {7,0} };
+    int L[EZ2_MAX_LANES] = {0}, R[EZ2_MAX_LANES] = {0}, nl, nr, swaps;
+
+    nl = collect(lanes, MIRA_IDS_L, NELEMS(MIRA_IDS_L), L);
+    nr = collect(lanes, MIRA_IDS_R, NELEMS(MIRA_IDS_R), R);
+
+    swaps = mirror_within(c, L, nl);
+    if (nr >= 9)
+        swaps += mirror_pairs(c, R, nr, R9, NELEMS(R9));
+    else
+        swaps += mirror_within(c, R, nr);
+    return swaps;
+}
+
+/* MIRROR, effect id 22 - three shapes, picked by mode @0x423260. */
+static int mirror_main(ez2_chart *c, const ez2_lane_map *lanes, ez2_mode mode)
+{
+    if (mode == EZ2_MODE_SPACE || mode == EZ2_MODE_14RADIO) {
+        /* @0x4226f0: the whole row INCLUDING the turntables, mirrored across
+         * the two id blocks. The original pushes a 2P turntable id twice -
+         * its first test already accepts 23/24 and a second one accepts them
+         * again - which lengthens the right list by one per turntable lane
+         * and shifts the pairing. That is transcribed rather than tidied. */
+        int L[EZ2_MAX_LANES] = {0}, R[2 * EZ2_MAX_LANES] = {0}, nl, nr, i;
+
+        nl = collect(lanes, WIDE_IDS_L, NELEMS(WIDE_IDS_L), L);
+        nr = 0;
+        for (i = 0; i < lanes->count; i++) {
+            int id = lanes->control[i];
+            if (id_in(WIDE_IDS_R, NELEMS(WIDE_IDS_R), id))
+                R[nr++] = lanes->track[i];
+            if (id == 23 || id == 24)
+                R[nr++] = lanes->track[i];
+        }
+        return mirror_across(c, L, nl, R, nr);
+    }
+    if (mode == EZ2_MODE_7STREET || mode == EZ2_MODE_RADIO)
+        return mirror_key(c, lanes, mode) +
+               ez2_note_order_mirror_ids(c, lanes, SP_IDS, NELEMS(SP_IDS));
+    return ez2_note_order_mirror_lanes(c, lanes);
+}
+
+/* ------------------------------------------------------- the windowed randoms
+ *
+ * `SRANDOM`/`HRANDOM` @0x4219c0 and `PS` @0x421750 are the same function with
+ * a different window: `ticks_per_measure / 4` (a beat) and `ticks_per_measure
+ * * 8` (eight measures). Each window gets SIX pick-and-swap tries - the whole-
+ * chart form's sixteen is its own constant - and the window's upper bound is
+ * `min(start + step, end)`, INCLUSIVE, so a note landing exactly on a boundary
+ * is inside both windows. Reproduced, not rounded off.
+ *
+ * ONE THING IS SIMPLIFIED. Before swapping, the original looks for a HOLD that
+ * straddles the window's start (@0x42184c: length >= 6 and the window start
+ * inside it) and stretches the window's end past that hold so it is moved
+ * whole. Here the stretch is computed from the chart directly rather than
+ * through the note-store's cursor: same intent, and the same result for the
+ * only case that matters - a hold is never cut in two. */
+#define EZ2_ORDER_WINDOW_TRIES 6
+
+static unsigned int hold_extend(const ez2_chart *c, int track,
+                                unsigned int start, unsigned int hi)
+{
+    const ez2_track *t;
+    int i;
+
+    if (track < 0 || track >= c->track_count)
+        return hi;
+    t = &c->tracks[track];
+    for (i = 0; i < t->note_count; i++) {
+        unsigned int len = ez2_note_hold_ticks(&t->notes[i]);
+        unsigned int end;
+        if (!len)
+            continue;
+        end = t->notes[i].tick + len;
+        if (t->notes[i].tick <= start && end > start && end - 1 > hi)
+            hi = end - 1;
+    }
+    return hi;
+}
+
+/* pickTwoLanes gives up after 0x20 draws (@0x421719) and writes its `lo` to
+ * both outputs, which the caller then discards because the two tracks match. */
+#define EZ2_ORDER_PICK_TRIES 32
+
+static int apply_windowed(ez2_chart *c, const ez2_lane_map *lanes,
+                          ez2_note_order strat, ez2_rng *rng,
+                          unsigned int step)
+{
+    unsigned int start, end;
+    int swaps = 0;
+
+    if (step == 0)
+        step = 1;
+    end = c->total_ticks;
+
+    for (start = 0; start < end; start += step) {
+        unsigned int hi = (start + step < end) ? start + step : end;
+        int try_;
+
+        for (try_ = 0; try_ < EZ2_ORDER_WINDOW_TRIES; try_++) {
+            int a, b, ta, tb;
+            unsigned int wend;
+
+            /* No previous-lane memory here: that test lives in the whole-chart
+             * form @0x421d0b and pickTwoLanes has none. */
+            if (!ez2_note_order_pick(lanes, strat, rng, NULL,
+                                     EZ2_ORDER_PICK_TRIES, &a, &b))
+                continue;
+            ta = lanes->track[a];
+            tb = lanes->track[b];
+            if (ta == tb)
+                continue;
+            wend = hold_extend(c, ta, start, hi);
+            wend = hold_extend(c, tb, start, wend);
+            if (wend > end)
+                wend = end;
+            ez2_note_order_swap(c, ta, tb, start, wend);
+            swaps++;
         }
     }
     return swaps;
+}
+
+int ez2_note_order_apply_option(ez2_chart *c, const ez2_lane_map *lanes,
+                                ez2_order_option opt, ez2_mode mode,
+                                ez2_rng *rng)
+{
+    ez2_note_order strat;
+
+    if (!c || !lanes || opt < 0 || opt >= EZ2_OPT_COUNT)
+        return -1;
+    if (opt == EZ2_OPT_NONE)
+        return 0;
+
+    switch (opt) {
+    case EZ2_OPT_MIRROR:   return mirror_main(c, lanes, mode);
+    case EZ2_OPT_MIRROR_A: return mirror_alt(c, lanes);
+    case EZ2_OPT_KEY:      return mirror_key(c, lanes, mode);
+    case EZ2_OPT_SP:       return ez2_note_order_mirror_ids(c, lanes, SP_IDS,
+                                                            NELEMS(SP_IDS));
+    default:               break;
+    }
+
+    if (!rng)
+        return -1;
+    strat = ez2_order_option_strategy(opt, mode);
+
+    /* THE VETO IS THE ONLY THING THAT SEPARATES THREE OF THESE PAIRS. Each
+     * transform takes a flag that pickTwoLanes tests before consulting
+     * @0x421490, and the dispatcher passes 1 for RANDOM/FR (`id == 3`
+     * @0x4234a3), SRANDOM (id 4) and PS (id 29), and 0 for MRANDOM (id 5) and
+     * HRANDOM (id 23). Dropping the veto here is done by blanking the control
+     * ids, which is the same thing one level up: with no id, no lane is
+     * barred, so scratch and pedal join the shuffle. */
+    ez2_lane_map open;
+    const ez2_lane_map *use = lanes;
+
+    if (opt == EZ2_OPT_MRANDOM || opt == EZ2_OPT_HRANDOM) {
+        int i;
+        open = *lanes;
+        for (i = 0; i < open.count; i++)
+            open.control[i] = -1;
+        use = &open;
+    }
+
+    switch (opt) {
+    case EZ2_OPT_SRANDOM:
+    case EZ2_OPT_HRANDOM:
+        return apply_windowed(c, use, strat, rng, c->ticks_per_measure / 4);
+    case EZ2_OPT_PS:
+        return apply_windowed(c, use, strat, rng, c->ticks_per_measure * 8);
+    default: {
+        /* RANDOM, FR and MRANDOM: sixteen swaps over the WHOLE chart. */
+        ez2_order_state st = EZ2_ORDER_STATE_INIT;
+        return ez2_note_order_apply(c, use, strat, rng, &st, 0, ~0u);
+    }
+    }
 }

@@ -24,6 +24,7 @@
 #include "../ez2/gds.h"
 #include "../ez2/keytable.h"
 #include "../ez2/mode.h"
+#include "../ez2/noteorder.h"
 #include "../ez2/ranking.h"
 #include "../ez2/score.h"
 #include "../ez2/songdb.h"
@@ -101,6 +102,10 @@ int main(int argc, char **argv)
     const char *player = "EZ2AC_FN";
     char picked[1024];
     int lanes[EZ2_MAX_LANES], lane_count = 0;
+    const char *order_arg = 0;
+    int order_opt = EZ2_OPT_NONE;
+    unsigned order_seed = 0;
+    int order_seed_set = 0;
     long total_notes = 0, holds = 0, hold_ticks = 0, backing = 0;
     int i, t, j, rc = 1;
 
@@ -117,6 +122,11 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc)   rng_state = (unsigned)atoi(argv[++i]);
         else if (strcmp(argv[i], "--ini") == 0 && i + 1 < argc)    ini_path_arg = argv[++i];
         else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)   root_arg = argv[++i];
+        else if (strcmp(argv[i], "--order") == 0 && i + 1 < argc)  order_arg = argv[++i];
+        else if (strcmp(argv[i], "--order-seed") == 0 && i + 1 < argc) {
+            order_seed = (unsigned)strtoul(argv[++i], 0, 0);
+            order_seed_set = 1;
+        }
         else if (strcmp(argv[i], "--save") == 0)                   save = 1;
         else if (strcmp(argv[i], "--name") == 0 && i + 1 < argc) { player = argv[++i]; save = 1; }
         else if (!chart_path) chart_path = argv[i];
@@ -202,8 +212,20 @@ int main(int argc, char **argv)
               "       ez2judge --exe UNPACKED.exe --root ASSETS --mode MODE "
               "--list\n"
               "       ez2judge --exe UNPACKED.exe --root ASSETS --mode RadioMix "
-              "--courses | --course KEY\n", stderr);
+              "--courses | --course KEY\n"
+              "  --order OPT       note order: RANDOM SRANDOM PS FR MRANDOM "
+              "HRANDOM MIRROR MIRROR_A KEY SP\n"
+              "  --order-seed N    fix the shuffle's rng (default: 1, so a run "
+              "is reproducible)\n", stderr);
         return 2;
+    }
+
+    if (order_arg) {
+        order_opt = ez2_order_option_parse(order_arg);
+        if (order_opt < 0) {
+            fprintf(stderr, "ez2judge: unknown note order '%s'\n", order_arg);
+            return 2;
+        }
     }
 
     if (!check_exe(exe))
@@ -369,6 +391,38 @@ int main(int argc, char **argv)
         fprintf(stderr, "ez2judge: no lane set for mode '%s' - judging every "
                         "track, which is wrong but at least says so\n",
                 id.mode_name[0] ? id.mode_name : "?");
+    }
+
+    /* THE NOTE ORDER IS APPLIED HERE, between resolving the lanes and judging
+     * anything - it rewrites which TRACK each lane's notes live in, and every
+     * count below is taken after it. The lane map carries the `.gds` control
+     * ids as well as the tracks, because the four mirrors and the veto go by
+     * id; without a descriptor those ids are absent and the mirrors correctly
+     * do nothing rather than mirroring a guess. */
+    if (order_opt != EZ2_OPT_NONE) {
+        ez2_lane_map lm;
+        ez2_rng orng = EZ2_RNG_INIT;
+        int swaps;
+
+        if (gds_ok) {
+            ez2_lane_map_from_gds(&gds, 0, &lm);
+        } else {
+            memset(&lm, 0, sizeof lm);
+            lm.count = lane_count;
+            for (i = 0; i < lane_count; i++) {
+                lm.track[i]   = lanes[i];
+                lm.control[i] = -1;
+            }
+        }
+        ez2_rng_seed(&orng, order_seed_set ? order_seed : 1u);
+        swaps = ez2_note_order_apply_option(&chart, &lm,
+                                            (ez2_order_option)order_opt,
+                                            id.mode, &orng);
+        printf("order: %s -> %d swap%s%s\n",
+               ez2_order_option_name((ez2_order_option)order_opt),
+               swaps < 0 ? 0 : swaps, swaps == 1 ? "" : "s",
+               gds_ok ? "" : "  (no .gds: control ids unknown, "
+                             "the mirrors by id are no-ops)");
     }
 
     ez2_score_init(&sc, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);

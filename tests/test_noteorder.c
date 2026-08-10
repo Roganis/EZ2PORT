@@ -173,20 +173,33 @@ static void test_rejections(void)
           "two lanes on the SAME TRACK are rejected, and the draw gives up "
           "after its retries rather than spinning");
 
-    /* The previous step's lanes are refused. */
+    /* The LOCKED lane is refused - the one the lane-swap option moved the
+     * scratch to, not the previous step's picks. See ez2_order_state. */
     memset(&lm, 0, sizeof lm);
     lm.count = 4;
     for (i = 0; i < 4; i++) { lm.track[i] = 3 + i; lm.control[i] = -1; }
-    st.have_prev = 1; st.prev_a = 0; st.prev_b = 1;
+    st.have_lock = 1; st.locked = 1;
     for (i = 0; i < 200; i++) {
         if (!ez2_note_order_pick(&lm, EZ2_ORDER_PLAIN, &rng, &st, 64, &a, &b))
             continue;
-        if (a == 0 || a == 1 || b == 0 || b == 1) {
-            check(0, "a lane from the previous step was reused");
+        if (a == 1 || b == 1) {
+            check(0, "the locked lane was drawn");
             return;
         }
     }
-    check(1, "and neither lane of the previous step is reused");
+    check(1, "the locked lane is never drawn");
+
+    /* And with the flag clear it IS drawn - the lock is opt-in, so a port that
+     * left the flag set would quietly shrink every mode by one lane. */
+    st.have_lock = 0;
+    {
+        int seen = 0;
+        for (i = 0; i < 200 && !seen; i++)
+            if (ez2_note_order_pick(&lm, EZ2_ORDER_PLAIN, &rng, &st, 64,
+                                    &a, &b) && (a == 1 || b == 1))
+                seen = 1;
+        check(seen, "and with the flag clear that lane is in play again");
+    }
 }
 
 /* THE ONE THAT MATTERS: a shuffle moves notes, it does not lose them. */
@@ -261,7 +274,6 @@ static void test_apply_conserves_and_bounds(void)
           "original's counter allows");
     check(total_notes(&c) == before,
           "and over a whole invocation not one note is lost or duplicated");
-    check(st.have_prev, "the state carries the last step's lanes forward");
 
     free_chart(&c);
 }
@@ -286,6 +298,275 @@ static void test_guards(void)
           "and apply on a null chart is a no-op");
 }
 
+/* ------------------------------------------------------------------ options
+ *
+ * A 7-key 1P lane map, in the shape the shipped `.gds` files give: five keys,
+ * the two low keys, the turntable and the pedal, with the control ids the
+ * transforms actually test. Tracks are numbered so a mirror is easy to read. */
+static void build_7key(ez2_lane_map *lm)
+{
+    static const int ids[]    = { 15, 10, 11, 12, 13, 14, 6, 7, 17 };
+    static const int tracks[] = {  0,  1,  2,  3,  4,  5, 6, 7,  8 };
+    int i;
+
+    memset(lm, 0, sizeof *lm);
+    lm->count = (int)(sizeof ids / sizeof ids[0]);
+    for (i = 0; i < lm->count; i++) {
+        lm->control[i] = ids[i];
+        lm->track[i]   = tracks[i];
+    }
+}
+
+/* Which track each lane's notes ended up in, followed by the tag every note
+ * was born with. Returns lane -> original track. */
+static void read_back(const ez2_chart *c, const ez2_lane_map *lm, int *out)
+{
+    int i;
+    for (i = 0; i < lm->count; i++) {
+        const ez2_track *t = &c->tracks[lm->track[i]];
+        out[i] = t->note_count ? (int)t->notes[0].key_index : -1;
+    }
+}
+
+static void seed_one_per_lane(ez2_chart *c, const ez2_lane_map *lm)
+{
+    int i;
+    for (i = 0; i < lm->count; i++)
+        add_note(c, lm->track[i], 100u, (unsigned short)lm->track[i]);
+}
+
+static void test_option_names(void)
+{
+    check(ez2_order_option_parse("random") == EZ2_OPT_RANDOM &&
+          ez2_order_option_parse("MIRROR-A") == EZ2_OPT_MIRROR_A &&
+          ez2_order_option_parse("mirror_a") == EZ2_OPT_MIRROR_A &&
+          ez2_order_option_parse("") == EZ2_OPT_NONE,
+          "option names parse case- and separator-insensitively");
+    check(ez2_order_option_parse("nonsense") == -1,
+          "an unknown option is rejected, not silently OFF");
+    check(ez2_order_option_effect(EZ2_OPT_RANDOM) == 3 &&
+          ez2_order_option_effect(EZ2_OPT_FR) == 3,
+          "RANDOM and FR share effect id 3 - the whole reason FR needed a flag");
+    check(ez2_order_option_effect(EZ2_OPT_SP) == 26 &&
+          ez2_order_option_effect(EZ2_OPT_KEY) == 25 &&
+          ez2_order_option_effect(EZ2_OPT_MIRROR_A) == 31,
+          "the mirrors carry the ids the dispatcher switches on");
+    check(!ez2_order_option_is_random(EZ2_OPT_MIRROR) &&
+          ez2_order_option_is_random(EZ2_OPT_PS),
+          "the four mirrors are fixed and everything else draws");
+}
+
+static void test_fr_is_the_only_mode_dependent_one(void)
+{
+    check(ez2_order_option_strategy(EZ2_OPT_FR, EZ2_MODE_CLUB) ==
+              EZ2_ORDER_HALF &&
+          ez2_order_option_strategy(EZ2_OPT_FR, EZ2_MODE_10RADIO) ==
+              EZ2_ORDER_HALF,
+          "FR is HALF on the two modes @0x421c7a routes to the HALF test");
+    check(ez2_order_option_strategy(EZ2_OPT_FR, EZ2_MODE_7STREET) ==
+              EZ2_ORDER_INNER &&
+          ez2_order_option_strategy(EZ2_OPT_FR, EZ2_MODE_RADIO) ==
+              EZ2_ORDER_INNER,
+          "and INNER on the two the other test covers");
+    check(ez2_order_option_strategy(EZ2_OPT_FR, EZ2_MODE_SPACE) ==
+              EZ2_ORDER_PLAIN &&
+          ez2_order_option_strategy(EZ2_OPT_FR, EZ2_MODE_14RADIO) ==
+              EZ2_ORDER_PLAIN,
+          "SpaceMix and 14RadioMix get PLAIN - the setter/reader disagreement, "
+          "read as-is");
+    check(ez2_order_option_strategy(EZ2_OPT_RANDOM, EZ2_MODE_CLUB) ==
+              EZ2_ORDER_PLAIN &&
+          ez2_order_option_strategy(EZ2_OPT_MIRROR, EZ2_MODE_CLUB) ==
+              EZ2_ORDER_OFF,
+          "no other option varies with the mode");
+}
+
+static void test_mirror_reverses_the_row(void)
+{
+    ez2_lane_map lm;
+    ez2_chart c;
+    int got[EZ2_MAX_LANES], i, ok = 1;
+
+    build_7key(&lm);
+    build_chart(&c, 32);
+    c.total_ticks = 1000;
+    seed_one_per_lane(&c, &lm);
+
+    check(ez2_note_order_apply_option(&c, &lm, EZ2_OPT_MIRROR, EZ2_MODE_STREET,
+                                      0) == lm.count / 2,
+          "MIRROR on an ordinary mode is count/2 swaps and needs no rng");
+    read_back(&c, &lm, got);
+    for (i = 0; i < lm.count; i++)
+        if (got[i] != lm.track[lm.count - 1 - i])
+            ok = 0;
+    check(ok, "and it is a straight reverse of the lane row");
+    check(total_notes(&c) == lm.count, "with every note still present");
+    free_chart(&c);
+}
+
+static void test_key_and_sp_touch_different_lanes(void)
+{
+    ez2_lane_map lm;
+    ez2_chart c;
+    int got[EZ2_MAX_LANES];
+
+    build_7key(&lm);
+    build_chart(&c, 32);
+    c.total_ticks = 1000;
+    seed_one_per_lane(&c, &lm);
+
+    ez2_note_order_apply_option(&c, &lm, EZ2_OPT_KEY, EZ2_MODE_STREET, 0);
+    read_back(&c, &lm, got);
+    /* lanes 0 (turntable, id 15) and 8 (pedal, id 17) are in no key set */
+    check(got[0] == 0 && got[8] == 8,
+          "KEY leaves the turntable and the pedal exactly where they were");
+    /* the key run is lanes 1..7, ids 10,11,12,13,14,6,7 - reversed */
+    check(got[1] == 7 && got[7] == 1 && got[4] == 4,
+          "and reverses the seven keys among themselves");
+    free_chart(&c);
+
+    build_chart(&c, 32);
+    c.total_ticks = 1000;
+    seed_one_per_lane(&c, &lm);
+    ez2_note_order_apply_option(&c, &lm, EZ2_OPT_SP, EZ2_MODE_STREET, 0);
+    read_back(&c, &lm, got);
+    check(got[0] == 8 && got[8] == 0,
+          "SP swaps the turntable with the pedal");
+    check(got[1] == 1 && got[7] == 7, "and leaves every key alone");
+    free_chart(&c);
+}
+
+static void test_mirror_a_takes_everything(void)
+{
+    ez2_lane_map lm;
+    ez2_chart c;
+    int got[EZ2_MAX_LANES], i, ok = 1;
+
+    build_7key(&lm);
+    build_chart(&c, 32);
+    c.total_ticks = 1000;
+    seed_one_per_lane(&c, &lm);
+
+    ez2_note_order_apply_option(&c, &lm, EZ2_OPT_MIRROR_A, EZ2_MODE_STREET, 0);
+    read_back(&c, &lm, got);
+    for (i = 0; i < lm.count; i++)
+        if (got[i] != lm.track[lm.count - 1 - i])
+            ok = 0;
+    check(ok, "MIRROR_A's id set covers every 1P lane, so it is a full reverse");
+    free_chart(&c);
+}
+
+static void test_mirrors_are_noops_without_control_ids(void)
+{
+    ez2_lane_map lm;
+    ez2_chart c;
+    int i;
+
+    memset(&lm, 0, sizeof lm);
+    lm.count = 6;
+    for (i = 0; i < lm.count; i++) { lm.track[i] = i; lm.control[i] = -1; }
+    build_chart(&c, 32);
+    c.total_ticks = 1000;
+    seed_one_per_lane(&c, &lm);
+
+    check(ez2_note_order_apply_option(&c, &lm, EZ2_OPT_KEY, EZ2_MODE_STREET,
+                                      0) == 0,
+          "KEY does nothing on a lane map with no control ids");
+    check(ez2_note_order_apply_option(&c, &lm, EZ2_OPT_MIRROR, EZ2_MODE_STREET,
+                                      0) == 3,
+          "but MIRROR still works there - it goes by lane position, not by id");
+    free_chart(&c);
+}
+
+static void test_windowed_options_stay_inside_their_window(void)
+{
+    ez2_lane_map lm;
+    ez2_chart c;
+    ez2_rng rng = EZ2_RNG_INIT;
+    int before, i;
+
+    build_7key(&lm);
+    build_chart(&c, 32);
+    c.total_ticks = 192 * 4;
+    for (i = 0; i < lm.count; i++) {
+        add_note(&c, lm.track[i], 10u,  (unsigned short)lm.track[i]);
+        add_note(&c, lm.track[i], 500u, (unsigned short)lm.track[i]);
+    }
+    before = total_notes(&c);
+    ez2_rng_seed(&rng, 12345u);
+    check(ez2_note_order_apply_option(&c, &lm, EZ2_OPT_SRANDOM,
+                                      EZ2_MODE_STREET, &rng) > 0,
+          "SRANDOM swaps something on a four-measure chart");
+    check(total_notes(&c) == before, "and conserves every note");
+    free_chart(&c);
+
+    build_chart(&c, 32);
+    c.total_ticks = 192 * 40;
+    for (i = 0; i < lm.count; i++)
+        add_note(&c, lm.track[i], 100u, (unsigned short)lm.track[i]);
+    before = total_notes(&c);
+    ez2_rng_seed(&rng, 999u);
+    check(ez2_note_order_apply_option(&c, &lm, EZ2_OPT_PS, EZ2_MODE_STREET,
+                                      &rng) > 0 &&
+          total_notes(&c) == before,
+          "PS's eight-measure window conserves them too");
+    free_chart(&c);
+}
+
+/* A hold must never be cut in half by a window boundary: the original stretches
+ * the window past it (@0x42184c) and so does this. */
+static void test_a_hold_is_not_cut_at_a_window_boundary(void)
+{
+    ez2_lane_map lm;
+    ez2_chart c;
+    ez2_rng rng = EZ2_RNG_INIT;
+    int i, holds = 0;
+
+    build_7key(&lm);
+    build_chart(&c, 32);
+    c.total_ticks = 192 * 4;
+    for (i = 0; i < lm.count; i++) {
+        add_note(&c, lm.track[i], 40u, (unsigned short)lm.track[i]);
+        /* length is biased by 6, so this is a hold of 100 ticks that spans
+         * the 48-tick window boundaries three times over. */
+        c.tracks[lm.track[i]].notes[0].length = 106;
+    }
+    ez2_rng_seed(&rng, 7u);
+    ez2_note_order_apply_option(&c, &lm, EZ2_OPT_SRANDOM, EZ2_MODE_STREET,
+                               &rng);
+    for (i = 0; i < c.track_count; i++) {
+        int j;
+        for (j = 0; j < c.tracks[i].note_count; j++)
+            if (ez2_note_hold_ticks(&c.tracks[i].notes[j]) == 100u)
+                holds++;
+    }
+    check(holds == lm.count,
+          "every hold survives whole - none was split across a window edge");
+    free_chart(&c);
+}
+
+static void test_option_argument_checking(void)
+{
+    ez2_lane_map lm;
+    ez2_chart c;
+
+    build_7key(&lm);
+    build_chart(&c, 32);
+    c.total_ticks = 100;
+    check(ez2_note_order_apply_option(0, &lm, EZ2_OPT_MIRROR, EZ2_MODE_STREET,
+                                      0) == -1 &&
+          ez2_note_order_apply_option(&c, 0, EZ2_OPT_MIRROR, EZ2_MODE_STREET,
+                                      0) == -1,
+          "a null chart or lane map is refused");
+    check(ez2_note_order_apply_option(&c, &lm, EZ2_OPT_RANDOM, EZ2_MODE_STREET,
+                                      0) == -1,
+          "and a random option with no rng is refused rather than guessed at");
+    check(ez2_note_order_apply_option(&c, &lm, EZ2_OPT_NONE, EZ2_MODE_STREET,
+                                      0) == 0,
+          "OFF is a no-op");
+    free_chart(&c);
+}
+
 int main(void)
 {
     test_locked();
@@ -295,6 +576,16 @@ int main(void)
     test_swap_conserves_notes();
     test_apply_conserves_and_bounds();
     test_guards();
+
+    test_option_names();
+    test_fr_is_the_only_mode_dependent_one();
+    test_mirror_reverses_the_row();
+    test_key_and_sp_touch_different_lanes();
+    test_mirror_a_takes_everything();
+    test_mirrors_are_noops_without_control_ids();
+    test_windowed_options_stay_inside_their_window();
+    test_a_hold_is_not_cut_at_a_window_boundary();
+    test_option_argument_checking();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

@@ -334,6 +334,29 @@ set_tests_properties(judge_cv2 PROPERTIES
   PASS_REGULAR_EXPRESSION "rate    100.00%"
   FAIL_REGULAR_EXPRESSION "notes   0 judged")
 
+# A NOTE ORDER MUST NOT CHANGE WHAT YOU HAVE TO HIT. MIRROR relocates every
+# lane and a perfect play must still be perfect: if the shuffle created or
+# lost a note the rate would move, and that is the only failure here that
+# matters. The mirrors need the `.gds` control ids, so this also pins that
+# ez2judge builds its lane map from the descriptor rather than from the mode's
+# static lane set - without the ids MIRROR is still fine (it goes by position)
+# but KEY and SP would silently do nothing.
+add_test(NAME judge_order
+         COMMAND ez2judge --mode StreetMix --song 6dancewith --order MIRROR)
+set_tests_properties(judge_order PROPERTIES
+  SKIP_RETURN_CODE 77
+  ENVIRONMENT "EZ2_SKIP_IF_ABSENT=1"
+  PASS_REGULAR_EXPRESSION "rate    100.00%"
+  FAIL_REGULAR_EXPRESSION "order: MIRROR -> 0 swaps")
+
+add_test(NAME judge_order_key
+         COMMAND ez2judge --mode StreetMix --song 6dancewith --order KEY)
+set_tests_properties(judge_order_key PROPERTIES
+  SKIP_RETURN_CODE 77
+  ENVIRONMENT "EZ2_SKIP_IF_ABSENT=1"
+  PASS_REGULAR_EXPRESSION "rate    100.00%"
+  FAIL_REGULAR_EXPRESSION "control ids unknown")
+
 add_executable(test_vfs tests/test_vfs.c)
 target_link_libraries(test_vfs PRIVATE ez2core)
 add_test(NAME vfs_resolve COMMAND test_vfs)

@@ -35,6 +35,7 @@
 #include "../ez2/keytable.h"
 #include "../ez2/mixparam.h"
 #include "../ez2/mode.h"
+#include "../ez2/noteorder.h"
 #include "../ez2/ranking.h"
 #include "../ez2/score.h"
 #include "../ez2/songdb.h"
@@ -311,6 +312,12 @@ typedef struct {
     int    auto_play, fast, save, frame_limit, bga;
     int    speed_index;     /* 0..20, or -1 to use `speed` directly */
     double speed;
+    /* The note-order option, and the seed its shuffle draws from. A session
+     * plays several charts, and the option is the PLAYER's choice, so it
+     * travels with the other options rather than being read per chart. */
+    int      order;          /* ez2_order_option */
+    unsigned order_seed;
+    int      order_seed_set;
 } PlayOpts;
 
 typedef struct {
@@ -796,6 +803,36 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         return 1;
     }
 
+    /* The note order rewrites which TRACK each lane plays, so it runs once the
+     * lanes are resolved and before anything reads the chart - the keysound
+     * index, the scroll, the judge. The `.gds` map is what the four mirrors
+     * need, because they select lanes by CONTROL ID, not by position. */
+    if (o->order != EZ2_OPT_NONE) {
+        ez2_lane_map lm;
+        ez2_rng orng = EZ2_RNG_INIT;
+        int swaps;
+
+        if (gds_ok) {
+            ez2_lane_map_from_gds(&gds, 0, &lm);
+        } else {
+            memset(&lm, 0, sizeof lm);
+            lm.count = lane_count;
+            for (i = 0; i < lane_count; i++) {
+                lm.track[i]   = lanes[i];
+                lm.control[i] = -1;
+            }
+        }
+        ez2_rng_seed(&orng, o->order_seed_set ? o->order_seed : 1u);
+        swaps = ez2_note_order_apply_option(&chart, &lm,
+                                            (ez2_order_option)o->order,
+                                            id.mode, &orng);
+        printf("order: %s -> %d swap%s%s\n",
+               ez2_order_option_name((ez2_order_option)o->order),
+               swaps < 0 ? 0 : swaps, swaps == 1 ? "" : "s",
+               gds_ok ? "" : "  (no .gds: control ids unknown, "
+                             "the mirrors by id are no-ops)");
+    }
+
     /* "....ez" -> "....ini": the extension GROWS by one, so this cannot be a
      * two-character overwrite. Getting that wrong silently opened "....in". */
     snprintf(sibling, sizeof sibling, "%s", chart_path);
@@ -1258,6 +1295,9 @@ int main(int argc, char **argv)
     char picked[1024];
     ez2_songdb db;
     int select_mode = 0, have_db = 0, want_bga = 0, speed_index = -1;
+    const char *order_arg = 0;
+    int order_opt = EZ2_OPT_NONE, order_seed_set = 0;
+    unsigned order_seed = 0;
     const char *course_arg = 0, *seed_arg = 0;
     ez2_stageini courses;
     const ez2_course *course = 0;
@@ -1282,6 +1322,12 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--bga") == 0)                   want_bga = 1;
         else if (strcmp(argv[i], "--speed-index") == 0 && i + 1 < argc)
             speed_index = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--order") == 0 && i + 1 < argc)
+            order_arg = argv[++i];
+        else if (strcmp(argv[i], "--order-seed") == 0 && i + 1 < argc) {
+            order_seed = (unsigned)strtoul(argv[++i], 0, 0);
+            order_seed_set = 1;
+        }
         else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc)  keys_path = argv[++i];
         else if (strcmp(argv[i], "--name") == 0 && i + 1 < argc) { player = argv[++i]; save = 1; }
         else if (!chart_path)                                     chart_path = argv[i];
@@ -1290,6 +1336,16 @@ int main(int argc, char **argv)
     if (!chart_path) chart_path = getenv("EZ2_CHART");
     if (!root)       root       = getenv("EZ2_ROOT");
     if (!keys_path)  keys_path  = getenv("EZ2_KEYS");
+
+    if (order_arg) {
+        order_opt = ez2_order_option_parse(order_arg);
+        if (order_opt < 0) {
+            fprintf(stderr, "ez2play: unknown note order '%s' - one of "
+                            "RANDOM SRANDOM PS FR MRANDOM HRANDOM MIRROR "
+                            "MIRROR_A KEY SP, or OFF\n", order_arg);
+            return 2;
+        }
+    }
 
     /* NAME A SONG INSTEAD OF A PATH, which is what select does. The table
      * gives the chart folder and the tiers the mode offers; see
@@ -1383,6 +1439,9 @@ int main(int argc, char **argv)
               "  --keys FILE rebinds the keyboard; see port/ez2/keyconf.h\n"
               "  --bga draws the song's background animation behind the notes\n"
               "  --speed-index 0..20 uses the GAME's speed steps (0.25x..5.25x)\n"
+              "  --order OPT sets the note order: RANDOM SRANDOM PS FR "
+              "MRANDOM HRANDOM MIRROR MIRROR_A KEY SP\n"
+              "  --order-seed N fixes the shuffle so a run repeats\n"
               "  (ez2judge --list prints a mode's songs)\n",
               stderr);
         return 2;
@@ -1460,6 +1519,9 @@ int main(int argc, char **argv)
         o.auto_play = auto_play; o.fast = fast; o.save = save;
         o.frame_limit = frame_limit; o.speed = speed;
         o.speed_index = speed_index;
+        o.order = order_opt;
+        o.order_seed = order_seed;
+        o.order_seed_set = order_seed_set;
 
         if (!select_mode) {
             reset_chart_state();

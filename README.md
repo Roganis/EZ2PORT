@@ -81,6 +81,16 @@ below is what it is built from.
 * **Modes and lanes.** `ez2/mode.c` maps a chart's filename to its mode and
   that mode to the tracks it plays. Verified against all 12,361 charts by
   `ez2lanes`: 12 of 13 modes clean, CV2Mix has no single layout. Section 14.
+* **The note-order options — all ten of them.** `ez2/noteorder.c` has
+  `RANDOM`, `SRANDOM`, `PS`, `FR`, `MRANDOM`, `HRANDOM`, `MIRROR`, `MIRROR_A`,
+  `KEY` and `SP`, which is the game's own list in the game's own order: the
+  option value indexes the effector's icon table directly, so the icons name
+  the values. This is a *must be exact* item — a shuffle changes which lane a
+  note is in, so the same chart with the same inputs diverges if it is wrong.
+  Three of the ten are another one with the scratch-and-pedal veto turned off,
+  the two windowed ones re-shuffle every beat and every eight measures, and
+  they stretch a window rather than cut a hold in half. `--order OPT` on
+  `ez2play` and `ez2judge`; `--order-seed N` makes a run repeat. Section 18.
 * **The play loop.** `ez2play` + SDL3 audio and timestamped keyboard input in
   `platform/gl/`. Time comes from the audio device, not the frame loop.
   Section 15.
