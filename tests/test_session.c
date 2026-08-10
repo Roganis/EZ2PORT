@@ -331,6 +331,43 @@ static void test_result_quit_is_not_game_over(void)
           "- the two exits share a step and must not share an outcome");
 }
 
+/* THE ROUND COUNT IS THE MODE'S, not a constant. */
+static void test_rounds_come_from_the_rules(void)
+{
+    ez2_session_rules r;
+    script sc;
+    ez2_session_step log[64];
+    ez2_session_end end;
+    int n;
+
+    memset(&sc, 0, sizeof sc);
+    sc.quit_at_round = -1;
+    sc.fail_from_round = -1;
+    sc.game_code = EZ2_GAME_STAGE_END;
+
+    ez2_session_rules_default(&r);
+    r.listed_entries = 5;
+    r.rounds = 4;                       /* what every Radio mode's .gds says */
+    n = run(&r, &sc, log, 64, &end);
+    check(count(log, n, EZ2_STEP_MAIN_GAME) == 4 && end == EZ2_END_STAGES_DONE,
+          "a four-stage mode plays FOUR stages - the Radio courses would "
+          "otherwise stop one short of their own stage.ini");
+
+    ez2_session_rules_default(&r);
+    r.listed_entries = 5;
+    n = run(&r, &sc, log, 64, &end);
+    check(count(log, n, EZ2_STEP_MAIN_GAME) == 3,
+          "and the default is still three, which is what runClubMix hardcodes");
+
+    /* A rules struct built with memset would ask for zero stages. */
+    memset(&r, 0, sizeof r);
+    r.listed_entries = 5;
+    n = run(&r, &sc, log, 64, &end);
+    check(count(log, n, EZ2_STEP_MAIN_GAME) == 3,
+          "a zero round count falls back to three rather than ending the "
+          "session before it starts");
+}
+
 static void test_guards(void)
 {
     ez2_session s;
@@ -360,6 +397,7 @@ int main(void)
     test_ranking_and_intro_gates();
     test_quit_mid_game();
     test_result_quit_is_not_game_over();
+    test_rounds_come_from_the_rules();
     test_guards();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");

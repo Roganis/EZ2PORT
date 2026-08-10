@@ -55,7 +55,14 @@
 extern "C" {
 #endif
 
-/* `round >= 3` @0x417824 - three stages to a session. */
+/* `round >= 3` @0x417824 - what runClubMix hardcodes, and the DEFAULT here.
+ *
+ * IT IS NOT A CONSTANT ACROSS MODES. Every mode's `.gds` carries a
+ * `MaxBaseStage`, and the four Radio modes say **4** where the other nineteen
+ * descriptors say 3. runClubMix can hardcode three because ClubMix is a
+ * three-stage mode; a session runner that does the same plays three stages of
+ * a four-stage Radio course and calls it finished. Set `rounds` from
+ * `ez2_gds.max_base_stage` wherever a descriptor is at hand. */
 #define EZ2_SESSION_ROUNDS 3
 
 /* What the runner wants done next. */
@@ -87,6 +94,9 @@ typedef struct ez2_session_rules {
     /* `countListA()` @0x417802 - the ranking screen only appears when fewer
      * than two entries are listed. */
     int listed_entries;
+    /* How many stages this session plays - the mode's `MaxBaseStage`.
+     * 0 means EZ2_SESSION_ROUNDS. */
+    int rounds;
 } ez2_session_rules;
 
 /* Sensible defaults: game over from round 2, not continuing, ranking allowed. */
@@ -138,6 +148,9 @@ ez2_session_end ez2_session_result(const ez2_session *s);
 
 /* The stage number a UI would print, 1-based. */
 int ez2_session_stage(const ez2_session *s);
+
+/* How many stages this session plays. */
+int ez2_session_rounds(const ez2_session *s);
 
 #ifdef __cplusplus
 }

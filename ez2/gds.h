@@ -64,6 +64,16 @@ typedef struct ez2_gds_slot {
 typedef struct ez2_gds {
     int          slot_count;                  /* [General] NumberOfSlot */
     int          slots_seen;                  /* how many [SlotN] parsed */
+
+    /* [General] again - HOW MANY STAGES A SESSION PLAYS, and it is not a
+     * constant. The four Radio modes say 4; every other descriptor in the
+     * shipped tree says 3. A session runner that hardcodes three plays three
+     * stages of a four-stage Radio course and calls it finished, which is why
+     * this is parsed rather than assumed. 0 when the file does not say. */
+    int          max_base_stage;              /* MaxBaseStage */
+    int          max_bonus_stage;             /* MaxBonusStage - 0 everywhere */
+    int          use_chain_play;              /* UseChainPlay - 0 everywhere */
+
     ez2_gds_slot slots[EZ2_GDS_MAX_SLOTS];
 } ez2_gds;
 

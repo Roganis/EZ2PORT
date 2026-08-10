@@ -4,6 +4,8 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "gds.h"
+
+#include "file.h"
 #include "mode.h"
 #include "vfs.h"
 
@@ -149,6 +151,12 @@ int ez2_gds_parse(const char *text, size_t n, ez2_gds *out)
         if (slot == 0) {
             if (ci_equal_n(line, "NumberOfSlot", 12))
                 out->slot_count = value_int(line, len, 0);
+            else if (ci_equal_n(line, "MaxBaseStage", 12))
+                out->max_base_stage = value_int(line, len, 0);
+            else if (ci_equal_n(line, "MaxBonusStage", 13))
+                out->max_bonus_stage = value_int(line, len, 0);
+            else if (ci_equal_n(line, "UseChainPlay", 12))
+                out->use_chain_play = value_int(line, len, 0);
             continue;
         }
 
@@ -181,24 +189,19 @@ int ez2_gds_parse(const char *text, size_t n, ez2_gds *out)
 
 /* ---- finding the descriptor --------------------------------------------- */
 
+/* This was an EIGHTH hand-rolled whole-file read, which the audit that
+ * collapsed the other seven missed because it is not called `slurp`. Searching
+ * by NAME finds copies that were copied; it does not find copies that were
+ * written again from scratch. */
 static int read_and_parse(const char *path, ez2_gds *out)
 {
-    FILE *f = fopen(path, "rb");
-    char *buf;
-    long sz;
+    size_t n;
+    unsigned char *buf = ez2_file_read(path, &n);
     int rc;
 
-    if (!f)
+    if (!buf)
         return EZ2_GDS_ERR_NOT_FOUND;
-    if (fseek(f, 0, SEEK_END) != 0 || (sz = ftell(f)) < 0 ||
-        fseek(f, 0, SEEK_SET) != 0) { fclose(f); return EZ2_GDS_ERR_NOT_FOUND; }
-    buf = (char *)malloc((size_t)sz + 1);
-    if (!buf) { fclose(f); return EZ2_GDS_ERR_NOT_FOUND; }
-    if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
-        free(buf); fclose(f); return EZ2_GDS_ERR_NOT_FOUND;
-    }
-    fclose(f);
-    rc = ez2_gds_parse(buf, (size_t)sz, out);
+    rc = ez2_gds_parse((const char *)buf, n, out);
     free(buf);
     return rc;
 }

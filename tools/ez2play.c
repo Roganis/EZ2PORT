@@ -1479,6 +1479,16 @@ int main(int argc, char **argv)
             ez2_session_rules rules;
 
             ez2_session_rules_default(&rules);
+            /* HOW MANY STAGES COMES FROM THE MODE, not from a constant. The
+             * Radio modes' descriptors say MaxBaseStage=4 where every other
+             * one says 3, so a hardcoded three plays three stages of a
+             * four-stage course and stops. */
+            {
+                ez2_gds gsd;
+                if (ez2_gds_load_for_mode(root, mode_arg, &gsd) == EZ2_GDS_OK &&
+                    gsd.max_base_stage > 0)
+                    rules.rounds = gsd.max_base_stage;
+            }
             ez2_session_begin(&sess, &rules);
 
             rc = 0;
@@ -1513,7 +1523,7 @@ int main(int argc, char **argv)
 
                 case EZ2_STEP_MAIN_GAME:
                     printf("stage %d of %d: %s\n", ez2_session_stage(&sess),
-                           EZ2_SESSION_ROUNDS, pick.path);
+                           ez2_session_rounds(&sess), pick.path);
                     o.chart_path = pick.path;
                     o.rank_key   = db.entries[st.cursor].key;
                     reset_chart_state();

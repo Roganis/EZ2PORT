@@ -28,6 +28,7 @@ void ez2_session_rules_default(ez2_session_rules *r)
     r->continuing = 0;
     r->suppress_ranking = 0;
     r->listed_entries = 0;
+    r->rounds = EZ2_SESSION_ROUNDS;
 }
 
 void ez2_session_begin(ez2_session *s, const ez2_session_rules *rules)
@@ -39,6 +40,9 @@ void ez2_session_begin(ez2_session *s, const ez2_session_rules *rules)
         s->rules = *rules;
     else
         ez2_session_rules_default(&s->rules);
+    if (s->rules.rounds <= 0)
+        s->rules.rounds = EZ2_SESSION_ROUNDS;   /* a caller that filled a
+                                                 * rules struct by hand */
     s->round = 0;
     s->phase = PH_SELECT;
     s->end = EZ2_END_RUNNING;
@@ -52,6 +56,11 @@ ez2_session_end ez2_session_result(const ez2_session *s)
 int ez2_session_stage(const ez2_session *s)
 {
     return s ? s->round + 1 : 0;
+}
+
+int ez2_session_rounds(const ez2_session *s)
+{
+    return s ? s->rules.rounds : 0;
 }
 
 /* Advance past any phase that has nothing to do, so `next` only ever returns a
@@ -95,7 +104,7 @@ static void settle(ez2_session *s)
             /* `round++` then `if (round >= 3) break`. A retry has already
              * decremented, so it does not consume a stage. */
             s->round++;
-            if (s->round >= EZ2_SESSION_ROUNDS) {
+            if (s->round >= s->rules.rounds) {
                 s->end = EZ2_END_STAGES_DONE;
                 return;
             }

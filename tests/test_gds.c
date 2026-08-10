@@ -200,12 +200,86 @@ static void test_real_descriptors(void)
     }
 }
 
+/* HOW MANY STAGES A SESSION PLAYS is in the descriptor, and it is not the
+ * same for every mode. Getting this from a constant makes a Radio course stop
+ * one stage short of what its own stage.ini lists. */
+static void test_stage_counts(void)
+{
+    /* A [General]-only file is EZ2_GDS_ERR_NO_SLOT by design, so these carry
+     * a minimal slot - the point is the stage keys, not the rejection. Slots
+     * are [SlotN] with N starting at ONE, and entries are TrackN blocks. */
+    static const char kIni[] =
+        "[General]\r\n"
+        "NumberOfSlot=1\r\n"
+        "UseChainPlay=0\r\n"
+        "MaxBaseStage=4\r\n"
+        "MaxBonusStage=0\r\n"
+        "[Slot1]\r\n"
+        "NumberOfTrack=1\r\n"
+        "Track1 =\r\n"
+        "{\r\n"
+        "    Key=15,16\r\n"
+        "    SongTrack=10\r\n"
+        "}\r\n";
+    static const char kSilent[] =
+        "[General]\r\n"
+        "NumberOfSlot=1\r\n"
+        "[Slot1]\r\n"
+        "NumberOfTrack=1\r\n"
+        "Track1 =\r\n"
+        "{\r\n"
+        "    Key=15,16\r\n"
+        "    SongTrack=10\r\n"
+        "}\r\n";
+    static const char *const kThree[] = {
+        "5KeyMix", "ClubMix", "SpaceMix", "StreetMix", "ScratchMix", "RubyMix"
+    };
+    static const char *const kFour[] = {
+        "5RadioMix", "RadioMix", "10RadioMix", "14RadioMix"
+    };
+    const char *root = getenv("EZ2_ROOT");
+    ez2_gds g;
+    size_t i;
+    int threes = 0, fours = 0;
+
+    check(ez2_gds_parse(kIni, sizeof kIni - 1, &g) == EZ2_GDS_OK &&
+          g.max_base_stage == 4 && g.max_bonus_stage == 0 &&
+          g.use_chain_play == 0,
+          "the [General] stage keys parse");
+
+    check(ez2_gds_parse(kSilent, sizeof kSilent - 1, &g) == EZ2_GDS_OK &&
+          g.max_base_stage == 0,
+          "a descriptor that does not say leaves it 0, so a caller can tell "
+          "'not stated' from 'three'");
+
+    if (!root) {
+        printf("skip: EZ2_ROOT unset - the real stage counts are not checked\n");
+        return;
+    }
+    for (i = 0; i < sizeof kThree / sizeof kThree[0]; i++)
+        if (ez2_gds_load_for_mode(root, kThree[i], &g) == EZ2_GDS_OK)
+            threes += (g.max_base_stage == 3);
+    for (i = 0; i < sizeof kFour / sizeof kFour[0]; i++)
+        if (ez2_gds_load_for_mode(root, kFour[i], &g) == EZ2_GDS_OK)
+            fours += (g.max_base_stage == 4);
+
+    printf("      %d ordinary modes say 3, %d Radio modes say 4\n",
+           threes, fours);
+    check(threes == (int)(sizeof kThree / sizeof kThree[0]),
+          "every ordinary mode's descriptor says three stages");
+    check(fours == (int)(sizeof kFour / sizeof kFour[0]),
+          "and all FOUR Radio modes say four - matching the four stages their "
+          "stage.ini courses list, which is the whole reason this is read "
+          "rather than hardcoded");
+}
+
 int main(void)
 {
     test_parse();
     test_labels_are_not_indices();
     test_rejects_junk();
     test_real_descriptors();
+    test_stage_counts();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;
