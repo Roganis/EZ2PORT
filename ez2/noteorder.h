@@ -94,13 +94,33 @@
  *   KEY     25  0x422410            mirror the KEY ids {6,7,10..14} only
  *   SP      26  0x422870            mirror the ids {15,16,17}
  *
- * ---- what is still NOT settled -------------------------------------------
+ * ---- SWITCH and effect id 30 - both read 2026-08-13, and the hypothesis
+ *      tying them together was WRONG on both ends ---------------------------
  *
- * Effect id 30, which is `0x421750` without the veto, is cleared by the
- * commit but set by no arm of the ten - so a second control sets it, and
- * `SWITCH` (its own icon pair at +0xbff18/+0xbff1c, not part of the ten-way
- * value) is the obvious candidate. Not implemented: an option whose selector
- * has not been read is a guess.
+ * SWITCH is NOT a note-order option. Its state is `g_1b2e7d0`: toggled 0/1
+ * on the effector screen by input control 9 (@0x43b4dc), drawn by its own
+ * icon pair at +0xbff18/+0xbff1c, reset at slot setup (@0x430b50), and its
+ * one gameplay consumer is the lane-input walk @0x45d200 - with the flag
+ * set, the SCRATCH INPUT MOVES TO THE PEDAL: the pedal ids 17/25 are
+ * processed through the turntable's own latch machinery and the turntable
+ * ids 15/23 go dead. An input remap, nothing else; it never touches the
+ * effect-flag array. ScratchMix (mode 11) draws a dedicated HUD indicator
+ * for it (@0x467b47). The port's rebindable keys (keyconf.h) subsume it -
+ * bind the scratch channel to whatever you like - so it is recorded here
+ * rather than implemented as an option.
+ *
+ * Effect id 30 (`0x421750` without the veto - an eight-measure-window
+ * shuffle over scratch and pedal too) is CONSUMED but SET BY NOTHING in
+ * this build. The in-game apply walk hands it to the dispatcher
+ * (@0x4247d5), and two HUD chains display it - with H-RANDOM's icon
+ * (@0x467b00/@0x4513d9), so the game itself files it as an H-RANDOM
+ * flavour. But every setter call with id 30 is a batch CLEAR, and the only
+ * generic setter in the binary - the in-game Effector panel's option-cycler
+ * widgets (@0x41ca30/@0x41cac0, entries carrying an effect id per value) -
+ * iterates a list that is never filled: the Effector's ctor @0x41cfb0
+ * builds no widgets and nothing else writes its widget count. Vestigial,
+ * exactly like FR's arm on the two modes whose ring skips value 4. Not
+ * implemented, and now for the right reason: not "unread" but "unreachable".
  *
  * The two-player forms are read but unreachable here. `KEY` uses a fixed
  * permutation instead of a mirror when the second player's list reaches 7
