@@ -361,11 +361,19 @@ typedef struct {
  * would otherwise take turns overwriting the file; first-to-its-budget wins,
  * which is the one the run was aimed at. */
 static int g_shot_taken;
+/* --shot-skip N: let N screens hit their shot point before taking the one
+ * screenshot. A session shows several screens back to back and --shot alone
+ * always catches the first; this is how a test aims at the third. */
+static int g_shot_skip;
 
 static void take_shot(const char *shot)
 {
     if (!shot || g_shot_taken)
         return;
+    if (g_shot_skip > 0) {
+        g_shot_skip--;
+        return;
+    }
     g_shot_taken = 1;
     printf("screenshot: %s\n", ezScreenShot(shot) ? "written" : "FAILED");
 }
@@ -797,6 +805,129 @@ static int run_result(const PlayResult *r, const char *player,
         ezSleepMs(8);
     }
     return 0;
+}
+
+/* ---- the flavour screens: full-screen .str clips -------------------------
+ *
+ * Play one clip at its own 60 Hz until it ends, START skips it. Returns 0
+ * only when the window closed. The optional sound is the clip's own (.ssf
+ * beside it, or the sample the matched ctor names). */
+static int run_clip_screen(ez2_bga_clip *clip, const char *sound_path,
+                           int frame_limit, const char *shot)
+{
+    int frames = 0, total = ez2_bga_clip_frames(clip);
+    /* The screen's own last frame - the clip's end or the test bound,
+     * whichever comes first - which is where the screenshot belongs. */
+    int last = total;
+    EzSound *snd = sound_path ? ezSoundLoad(sound_path) : 0;
+
+    if (frame_limit >= 0 && (last <= 0 || frame_limit < last))
+        last = frame_limit;
+    if (snd)
+        ezSoundPlay(snd, 0);
+
+    while (ezPlatformPump()) {
+        EzInputEvent ev[32];
+        int nev, i, skip = 0;
+
+        if (frame_limit >= 0 && frames >= frame_limit)
+            break;
+        if (total > 0 && frames >= total)
+            break;
+
+        ezBeginFrame();
+        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff000000);
+        ez2_bga_clip_draw(clip, frames);
+        ezEndFrame();
+        if (last > 0 && frames == last - 1)
+            take_shot(shot);
+        ezPresent();
+        frames++;
+
+        nev = ezInputEvents(ev, 32);
+        for (i = 0; i < nev; i++)
+            if (ev[i].down && ev[i].channel == EZ_IN_START)
+                skip = 1;
+        if (skip)
+            break;
+        ezSleepMs(16);                  /* the clip's own frame rate */
+    }
+    if (snd) {
+        ezSoundStop(snd);
+        ezSoundFree(snd);
+    }
+    return ezPlatformPump();
+}
+
+/* THE MODE INTRO, straight from the matched ctor @0x46a260: Mode_Intro.str
+ * with the mode's OWN text plate stored into layers 4 (mask) and 5 (plate),
+ * slot 0 - modetext%02d(_m), numbered from 1 by the game's mode index,
+ * which the port's ez2_mode enum matches with no translation. The sample
+ * the ctor names is ModeIntro.wav; the tree ships ModeIntro.ssf, so both
+ * spellings are tried. A missing clip skips the screen and says so - the
+ * session step still completes. */
+static int run_mode_intro(const char *root, const char *mode_name,
+                          int frame_limit, const char *shot)
+{
+    char path[2048], img[2048];
+    ez2_bga_clip *clip;
+    ez2_mode m = ez2_mode_from_name(mode_name);
+    int rc;
+
+    if (!ez2_vfs_resolve(root,
+                         "system\\modeselect\\VF_ModeInout\\Mode_Intro.str",
+                         path, sizeof path) ||
+        (clip = ez2_bga_clip_open(path)) == 0) {
+        puts("(mode intro: clip missing - skipped)");
+        return 1;
+    }
+
+    if ((int)m >= 0 && (int)m < 12) {
+        /* The paths go game-relative straight to set_texture: its
+         * ezTextureLoad resolves case AND the .bmp->.abm fallback, which
+         * ez2_vfs_resolve cannot - the ctor asks for .bmp and the tree
+         * ships .abm, exactly the Block 4 lesson. */
+        snprintf(img, sizeof img,
+                 "system\\modeselect\\VF_ModeInOut\\modetext%02d_m.bmp",
+                 (int)m + 1);
+        ez2_bga_clip_set_texture(clip, 4, 0, img);
+        snprintf(img, sizeof img,
+                 "system\\modeselect\\VF_ModeInOut\\modetext%02d.bmp",
+                 (int)m + 1);
+        ez2_bga_clip_set_texture(clip, 5, 0, img);
+    }
+
+    if (!ez2_vfs_resolve(root, "system\\modeselect\\ModeIntro.wav",
+                         path, sizeof path) &&
+        !ez2_vfs_resolve(root, "system\\modeselect\\ModeIntro.ssf",
+                         path, sizeof path))
+        path[0] = 0;
+
+    rc = run_clip_screen(clip, path[0] ? path : 0, frame_limit, shot);
+    ez2_bga_clip_free(clip);
+    return rc;
+}
+
+/* THE GAME OVER: the gameover directory's own clip and sound, played as-is. */
+static int run_game_over(const char *root, int frame_limit, const char *shot)
+{
+    char path[2048], snd[2048];
+    ez2_bga_clip *clip;
+    int rc;
+
+    if (!ez2_vfs_resolve(root, "system\\gameover\\gameover.str",
+                         path, sizeof path) ||
+        (clip = ez2_bga_clip_open(path)) == 0) {
+        puts("(game over screen: clip missing - skipped)");
+        return 1;
+    }
+    if (!ez2_vfs_resolve(root, "system\\gameover\\gameover.ssf",
+                         snd, sizeof snd))
+        snd[0] = 0;
+
+    rc = run_clip_screen(clip, snd[0] ? snd : 0, frame_limit, shot);
+    ez2_bga_clip_free(clip);
+    return rc;
 }
 
 /* ---- one chart, start to finish ----------------------------------------- */
@@ -1417,6 +1548,8 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) speed = atof(argv[++i]);
         else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) frame_limit = atoi(argv[++i]);
         else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc)  shot = argv[++i];
+        else if (strcmp(argv[i], "--shot-skip") == 0 && i + 1 < argc)
+            g_shot_skip = atoi(argv[++i]);
         else if (strcmp(argv[i], "--auto") == 0)                  auto_play = 1;
         else if (strcmp(argv[i], "--fast") == 0)                  fast = 1;
         else if (strcmp(argv[i], "--save") == 0)                  save = 1;
@@ -1724,6 +1857,22 @@ int main(int argc, char **argv)
 
             ez2_session_begin(&sess, &rules);
 
+            /* THE INTRO PLAYS ON THE WAY IN. The session's own MODE_INTRO
+             * step models the runner's continuing path and does not fire
+             * under the default rules; the intro a player actually sees is
+             * the one between mode select and the first song select
+             * (DrawModeIntroDirector), so play it here, once. A closed
+             * window during it quits the session through the machine, not
+             * around it. */
+            if (!run_mode_intro(root, mode_arg, frame_limit, shot)) {
+                ez2_session_outcome oq;
+
+                memset(&oq, 0, sizeof oq);
+                oq.quit = 1;
+                ez2_session_next(&sess);
+                ez2_session_report(&sess, &oq);
+            }
+
             rc = 0;
             for (;;) {
                 ez2_session_step step = ez2_session_next(&sess);
@@ -1799,6 +1948,8 @@ int main(int argc, char **argv)
 
                 case EZ2_STEP_GAME_OVER:
                     puts("GAME OVER");
+                    if (!run_game_over(root, frame_limit, shot))
+                        out.quit = 1;
                     break;
 
                 case EZ2_STEP_RANKING:
@@ -1806,7 +1957,8 @@ int main(int argc, char **argv)
                     break;
 
                 case EZ2_STEP_MODE_INTRO:
-                    puts("(mode intro: not implemented yet - skipped)");
+                    if (!run_mode_intro(root, mode_arg, frame_limit, shot))
+                        out.quit = 1;
                     break;
 
                 default:

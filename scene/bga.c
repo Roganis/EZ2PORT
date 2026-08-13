@@ -78,35 +78,11 @@ static void free_section(Section *s)
     s->event = -1;
 }
 
-static int load_section(ez2_bga *b, Section *s, const ez2_scr_event *e,
-                        int event_index)
+/* Load every layer's texture list relative to `dir` - shared between a
+ * scene's sections and the bare-clip API below. */
+static int section_load_textures(const char *dir, Section *s)
 {
-    char clip[2048];
-    unsigned char *bytes;
-    size_t n = 0;
     int L, t;
-
-    /* THE EXTENSION IS SET, NOT APPENDED (@0x413000, see ez2/scr.h) - most
-     * records already carry ".str" but a bare stem like `BACK` does not, and
-     * bg/rdm/ alone names 130 of those. And the spelling is not the file's
-     * either: records say DRUM.str where the file is drum.str. */
-    {
-        char leaf[EZ2_SCR_NAME + 8];
-
-        if (!ez2_scr_asset_name(e->name, ".str", leaf, sizeof leaf))
-            return 0;
-        if (!ez2_vfs_child(b->dir, leaf, clip, sizeof clip))
-            snprintf(clip, sizeof clip, "%s/%s", b->dir, leaf);
-    }
-
-    bytes = ez2_file_read(clip, &n);
-    if (!bytes)
-        return 0;
-    if (ez2_str_parse(bytes, n, &s->clip) != EZ2_STR_OK) {
-        free(bytes);
-        return 0;
-    }
-    free(bytes);
 
     s->layers = (LayerTex *)calloc((size_t)s->clip.layer_count,
                                    sizeof *s->layers);
@@ -135,16 +111,50 @@ static int load_section(ez2_bga *b, Section *s, const ez2_scr_event *e,
              * ezPathResolve cannot match against the asset root, so it fell
              * to the case-sensitive literal. Resolve both spellings of the
              * extension here, where the directory is known. */
-            if (!ez2_vfs_child(b->dir, leaf, full, sizeof full)) {
+            if (!ez2_vfs_child(dir, leaf, full, sizeof full)) {
                 char alt[EZ2_STR_NAME + 8];
 
                 if (!ez2_scr_asset_name(leaf, ".abm", alt, sizeof alt) ||
-                    !ez2_vfs_child(b->dir, alt, full, sizeof full))
-                    snprintf(full, sizeof full, "%s/%s", b->dir, leaf);
+                    !ez2_vfs_child(dir, alt, full, sizeof full))
+                    snprintf(full, sizeof full, "%s/%s", dir, leaf);
             }
             s->layers[L].tex[s->layers[L].count++] = ezTextureLoad(full);
         }
     }
+    return 1;
+}
+
+static int load_section(ez2_bga *b, Section *s, const ez2_scr_event *e,
+                        int event_index)
+{
+    char clip[2048];
+    unsigned char *bytes;
+    size_t n = 0;
+
+    /* THE EXTENSION IS SET, NOT APPENDED (@0x413000, see ez2/scr.h) - most
+     * records already carry ".str" but a bare stem like `BACK` does not, and
+     * bg/rdm/ alone names 130 of those. And the spelling is not the file's
+     * either: records say DRUM.str where the file is drum.str. */
+    {
+        char leaf[EZ2_SCR_NAME + 8];
+
+        if (!ez2_scr_asset_name(e->name, ".str", leaf, sizeof leaf))
+            return 0;
+        if (!ez2_vfs_child(b->dir, leaf, clip, sizeof clip))
+            snprintf(clip, sizeof clip, "%s/%s", b->dir, leaf);
+    }
+
+    bytes = ez2_file_read(clip, &n);
+    if (!bytes)
+        return 0;
+    if (ez2_str_parse(bytes, n, &s->clip) != EZ2_STR_OK) {
+        free(bytes);
+        return 0;
+    }
+    free(bytes);
+
+    if (!section_load_textures(b->dir, s))
+        return 0;
     s->event = event_index;
     return 1;
 }
@@ -466,6 +476,98 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
 int    ez2_bga_drawn(const ez2_bga *b)   { return b ? b->drawn : 0; }
 int    ez2_bga_missing(const ez2_bga *b) { return b ? b->missing : 0; }
 int    ez2_bga_decorations(const ez2_bga *b) { return b ? b->decorations : 0; }
+
+/* ---- a bare clip, for the flavour screens --------------------------------
+ *
+ * The mode intro and the game over are single .str clips played full screen
+ * (DrawModeIntroDirector @0x46a260, the gameover directory's own clip), so
+ * they need the section machinery without a scene around it. */
+struct ez2_bga_clip {
+    char    dir[1024];
+    Section s;
+};
+
+ez2_bga_clip *ez2_bga_clip_open(const char *str_path)
+{
+    ez2_bga_clip *c = (ez2_bga_clip *)calloc(1, sizeof *c);
+    unsigned char *bytes;
+    size_t n = 0, i, cut = 0;
+
+    if (c == 0)
+        return 0;
+    for (i = 0; str_path[i]; i++)
+        if (str_path[i] == '/' || str_path[i] == '\\')
+            cut = i;
+    if (cut > 0 && cut < sizeof c->dir)
+        snprintf(c->dir, sizeof c->dir, "%.*s", (int)cut, str_path);
+    else
+        snprintf(c->dir, sizeof c->dir, ".");
+
+    bytes = ez2_file_read(str_path, &n);
+    if (bytes == 0) {
+        free(c);
+        return 0;
+    }
+    if (ez2_str_parse(bytes, n, &c->s.clip) != EZ2_STR_OK) {
+        free(bytes);
+        free(c);
+        return 0;
+    }
+    free(bytes);
+    if (!section_load_textures(c->dir, &c->s)) {
+        free(c);
+        return 0;
+    }
+    return c;
+}
+
+int ez2_bga_clip_frames(const ez2_bga_clip *c)
+{
+    return c ? c->s.clip.frame_count : 0;
+}
+
+/* The engine's setCell (@0x402910's texture form): the intro clip's layers
+ * 4 and 5 carry the MODE'S own text plate, stored into slot 0 of each by
+ * the matched constructor @0x46a260. The image path goes through
+ * ezTextureLoad, so the platform's case and .bmp->.abm fallbacks apply. */
+int ez2_bga_clip_set_texture(ez2_bga_clip *c, int layer, int slot,
+                             const char *image_path)
+{
+    LayerTex *lt;
+    EzTexture *t;
+
+    if (c == 0 || layer < 0 || layer >= c->s.clip.layer_count ||
+        slot < 0 || slot >= MAX_TEX)
+        return 0;
+    t = ezTextureLoad(image_path);
+    if (t == 0)
+        return 0;
+    lt = &c->s.layers[layer];
+    if (slot < lt->count && lt->tex[slot])
+        ezTextureFree(lt->tex[slot]);
+    while (lt->count <= slot)
+        lt->tex[lt->count++] = 0;
+    lt->tex[slot] = t;
+    return 1;
+}
+
+void ez2_bga_clip_draw(const ez2_bga_clip *c, int frame)
+{
+    int L;
+
+    if (c == 0)
+        return;
+    for (L = 0; L < c->s.clip.layer_count; L++)
+        draw_layer(&c->s.clip.layers[L], &c->s.layers[L], frame);
+}
+
+void ez2_bga_clip_free(ez2_bga_clip *c)
+{
+    if (c) {
+        free_section(&c->s);
+        free(c);
+    }
+}
 double ez2_bga_length(const ez2_bga *b)  { return b ? b->last_tick / 60.0 : 0.0; }
 
 int ez2_bga_has_video(const ez2_bga *b)

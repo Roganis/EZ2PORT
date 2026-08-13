@@ -52,6 +52,23 @@ int  ez2_bga_missing(const ez2_bga *b);
  * them; a nonzero count is the tools' cue to say so. */
 int  ez2_bga_decorations(const ez2_bga *b);
 
+/* ---- a bare .str clip, for the flavour screens ---------------------------
+ *
+ * The mode intro and the game over are single clips played full screen: the
+ * matched DrawModeIntroDirector ctor @0x46a260 attaches Mode_Intro.str and
+ * stores the mode's own text plates into layers 4 and 5 (slot 0) - which is
+ * what set_texture is for - and system/gameover/gameover.str plays as-is.
+ * Textures resolve beside the clip; set_texture goes through ezTextureLoad,
+ * so the platform's case and .bmp->.abm fallbacks apply. */
+typedef struct ez2_bga_clip ez2_bga_clip;
+
+ez2_bga_clip *ez2_bga_clip_open(const char *str_path);
+int  ez2_bga_clip_frames(const ez2_bga_clip *c);
+int  ez2_bga_clip_set_texture(ez2_bga_clip *c, int layer, int slot,
+                              const char *image_path);
+void ez2_bga_clip_draw(const ez2_bga_clip *c, int frame);
+void ez2_bga_clip_free(ez2_bga_clip *c);
+
 /* The scene's last tick, in seconds - what a caller needs to know whether the
  * animation has run out before the song has. */
 double ez2_bga_length(const ez2_bga *b);
