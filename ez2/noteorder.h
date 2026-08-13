@@ -97,17 +97,22 @@
  * ---- SWITCH and effect id 30 - both read 2026-08-13, and the hypothesis
  *      tying them together was WRONG on both ends ---------------------------
  *
- * SWITCH is NOT a note-order option. Its state is `g_1b2e7d0`: toggled 0/1
- * on the effector screen by input control 9 (@0x43b4dc), drawn by its own
- * icon pair at +0xbff18/+0xbff1c, reset at slot setup (@0x430b50), and its
- * one gameplay consumer is the lane-input walk @0x45d200 - with the flag
- * set, the SCRATCH INPUT MOVES TO THE PEDAL: the pedal ids 17/25 are
- * processed through the turntable's own latch machinery and the turntable
- * ids 15/23 go dead. An input remap, nothing else; it never touches the
- * effect-flag array. ScratchMix (mode 11) draws a dedicated HUD indicator
- * for it (@0x467b47). The port's rebindable keys (keyconf.h) subsume it -
- * bind the scratch channel to whatever you like - so it is recorded here
- * rather than implemented as an option.
+ * SWITCH is NOT a note-order option, and it is SCRATCHMIX-ONLY - the
+ * turntable mode, played entirely on the turntables. Its state is
+ * `g_1b2e7d0`: toggled 0/1 by input control 9 at @0x43b4dc, which sits
+ * INSIDE ScratchMix's own effector key handler (the 0x43ad10 ring), so no
+ * other mode's menu can turn it on; drawn by its own icon pair at
+ * +0xbff18/+0xbff1c and a dedicated ScratchMix HUD indicator (@0x467b47);
+ * reset at slot setup (@0x430b50). Its one gameplay consumer is
+ * @0x45d200 - a GFMainGameDirector method (the ScratchMix game director,
+ * vftable 0x48d47c), whose single call site is @0x45f48d in that class -
+ * so the remap cannot run anywhere else either. With the flag set, the
+ * TURNTABLE INPUT IS REPLACED BY THE PEDAL: pedal ids 17/25 are processed
+ * through the turntable's own latch machinery and turntable ids 15/23 go
+ * dead. An input remap for a mode whose every lane is a turntable, nothing
+ * else; it never touches the effect-flag array. The port's rebindable keys
+ * (keyconf.h) subsume it - bind the scratch channel to whatever you like -
+ * so it is recorded here rather than implemented as an option.
  *
  * Effect id 30 (`0x421750` without the veto - an eight-measure-window
  * shuffle over scratch and pedal too) is CONSUMED but SET BY NOTHING in
