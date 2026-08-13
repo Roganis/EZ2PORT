@@ -533,6 +533,66 @@ static void select_refresh(SelectState *st, const ez2_songdb *db,
     st->tier = st->chart_count ? st->charts[0].tier : 0;
 }
 
+/* ---- screen transitions ---------------------------------------------------
+ *
+ * The game fades whole screens through KGraphics::setFade @0x40b080 - a
+ * full-screen rect under ZERO/SRCALPHA, so the frame is MULTIPLIED by
+ * level/255: 255 is untouched, 0 is black. Drawn with the seam's own
+ * pieces, last, over everything the frame holds. */
+#define FADE_IN_FRAMES  12
+#define FADE_OUT_FRAMES 10
+
+static void draw_fade(int level)
+{
+    if (level >= 255)
+        return;
+    if (level < 0)
+        level = 0;
+    /* The same darken as the original's ZERO/SRCALPHA, expressed as black
+     * over the ordinary SRCALPHA/INVSRCALPHA instead: out = (1-a)*dst with
+     * a = 1 - level/255. The literal pair decays the FRAMEBUFFER's alpha
+     * on this backend, and a frame whose alpha has decayed washes out at
+     * present - found as a fade that brightened instead of darkening. */
+    ezSetCombiner(0);
+    ezSetBlend(5, 6);
+    ezDrawRect(0.0f, 0.0f, (float)SCREEN_W, (float)SCREEN_H,
+               (unsigned int)(255 - level) << 24);
+}
+
+/* One screen's fade state: entering for the first FADE_IN_FRAMES, leaving
+ * for FADE_OUT_FRAMES once something called fade_leave. */
+typedef struct {
+    int leave_at;                  /* frame the screen decided to end, or -1 */
+} Fade;
+
+static void fade_reset(Fade *f) { f->leave_at = -1; }
+
+static void fade_leave(Fade *f, int frame)
+{
+    if (f->leave_at < 0)
+        f->leave_at = frame;
+}
+
+static int fade_gone(const Fade *f, int frame)
+{
+    return f->leave_at >= 0 && frame - f->leave_at >= FADE_OUT_FRAMES;
+}
+
+static int fade_level(const Fade *f, int frame)
+{
+    int lv = 255;
+
+    if (frame < FADE_IN_FRAMES)
+        lv = 255 * frame / FADE_IN_FRAMES;
+    if (f->leave_at >= 0) {
+        int out = 255 - 255 * (frame - f->leave_at) / FADE_OUT_FRAMES;
+
+        if (out < lv)
+            lv = out;
+    }
+    return lv;
+}
+
 /* One textured blit with the state the seam needs around it. Mode 0 is
  * texture MODULATE diffuse on both colour and alpha - the plain blit, and
  * the one that honours the colour key .abm uses in place of an alpha
@@ -649,17 +709,23 @@ static int run_select(const ez2_songdb *db, const char *root,
                       ez2_song_chart *out, int frame_limit, const char *shot,
                       int auto_pick, int stage, int rounds)
 {
-    int frames = 0;
+    int frames = 0, picked = 0;
+    Fade fd;
+
+    fade_reset(&fd);
 
     while (ezPlatformPump()) {
         EzInputEvent ev[32];
         int nev, i;
 
+        if (picked && fade_gone(&fd, frames))
+            return 1;
+
         /* WITH NOBODY AT THE KEYBOARD the frame limit means "time is up".
          * For a person that is a quit; under --auto it is a PICK, and it
          * happens after a short beat rather than the whole budget - an
          * unattended session should not idle at a menu. */
-        if (auto_pick &&
+        if (!picked && auto_pick &&
             frames >= ((frame_limit >= 0 && frame_limit < 30) ? frame_limit
                                                               : 30)) {
             int k;
@@ -668,16 +734,20 @@ static int run_select(const ez2_songdb *db, const char *root,
             for (k = 0; k < st->chart_count; k++)
                 if (st->charts[k].tier == st->tier) {
                     *out = st->charts[k];
-                    return 1;
+                    picked = 1;
+                    fade_leave(&fd, frames);
+                    break;
                 }
-            return 0;              /* the cursor's song has no such tier */
+            if (!picked)
+                return 0;          /* the cursor's song has no such tier */
         }
         if (frame_limit >= 0 && frames >= frame_limit)
-            return 0;
+            return picked;
 
         select_refresh(st, db, root, mode_name);
         ezBeginFrame();
         draw_select(db, st, mode_name, stage, rounds);
+        draw_fade(fade_level(&fd, frames));
         ezEndFrame();
         if (frame_limit > 0 && frames == frame_limit - 1)
             take_shot(shot);
@@ -715,10 +785,14 @@ static int run_select(const ez2_songdb *db, const char *root,
             }
             case EZ_IN_START: {
                 int k;
+                if (picked)
+                    break;
                 for (k = 0; k < st->chart_count; k++)
                     if (st->charts[k].tier == st->tier) {
                         *out = st->charts[k];
-                        return 1;
+                        picked = 1;
+                        fade_leave(&fd, frames);
+                        break;
                     }
                 break;
             }
@@ -744,12 +818,17 @@ static int run_result(const PlayResult *r, const char *player,
                                   EZ2_J_FAIL, EZ2_J_MISS };
     double rate = ez2_score_rate(&r->sc, r->total_notes);
     unsigned int deadline = ezTimeMs() + 30000;
+    Fade fd;
+
+    fade_reset(&fd);
 
     while (ezPlatformPump()) {
         EzInputEvent ev[32];
         char line[128];
         int nev, i, y;
 
+        if (fade_gone(&fd, frames))
+            return 1;
         if (frame_limit >= 0 && frames >= frame_limit)
             return 1;
 
@@ -798,6 +877,7 @@ static int run_result(const PlayResult *r, const char *player,
             }
         }
         ezDrawText(16, SCREEN_H - 28, "ENTER CONTINUE   ESC QUIT", 0xff707070);
+        draw_fade(fade_level(&fd, frames));
         ezEndFrame();
         if (frame_limit > 0 && frames == frame_limit - 1)
             take_shot(shot);
@@ -807,9 +887,9 @@ static int run_result(const PlayResult *r, const char *player,
         nev = ezInputEvents(ev, 32);
         for (i = 0; i < nev; i++)
             if (ev[i].down && ev[i].channel == EZ_IN_START)
-                return 1;
+                fade_leave(&fd, frames);
         if (ezTimeMs() > deadline)      /* an arcade result screen times out */
-            return 1;
+            fade_leave(&fd, frames);
         ezSleepMs(8);
     }
     return 0;
@@ -965,6 +1045,9 @@ static int run_name_entry(const char *root, const char *mode_name,
     EzSound *bgm = 0;
     int frames = 0, pos = 0, i;
     unsigned int deadline = ezTimeMs() + 30000;
+    Fade fd;
+
+    fade_reset(&fd);
 
     ez2_mode_ranking_load(root, mode_name, &mr);
     snprintf(name, sizeof name, "%-8.8s",
@@ -983,6 +1066,8 @@ static int run_name_entry(const char *root, const char *mode_name,
         char line[96];
         int nev, k, done = 0, y;
 
+        if (fade_gone(&fd, frames))
+            break;
         if (frame_limit >= 0 && frames >= frame_limit)
             break;
 
@@ -1017,6 +1102,7 @@ static int run_name_entry(const char *root, const char *mode_name,
 
         ezDrawText(16, SCREEN_H - 28,
                    "A/Q LETTER   S/K CURSOR   ENTER CONFIRM", 0xff707070);
+        draw_fade(fade_level(&fd, frames));
         ezEndFrame();
         if (frame_limit > 0 && frames == frame_limit - 1)
             take_shot(shot);
@@ -1028,7 +1114,7 @@ static int run_name_entry(const char *root, const char *mode_name,
             const char *at;
             int ci;
 
-            if (!ev[k].down)
+            if (!ev[k].down || fd.leave_at >= 0)
                 continue;
             switch (ev[k].channel) {
             case EZ_IN_SCRATCH_UP:
@@ -1053,7 +1139,7 @@ static int run_name_entry(const char *root, const char *mode_name,
             }
         }
         if (done || ezTimeMs() > deadline)
-            break;
+            fade_leave(&fd, frames);
         ezSleepMs(8);
     }
     if (bgm) {
@@ -1579,6 +1665,11 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         draw_playfield(lane_count, now, speed, lane_down, &sc, &ini,
                        total_notes, last_judge, last_judge_at);
 
+        /* The stage fades IN from the select's fade-out; its own ending is
+         * the audio tail, which needs no curtain. */
+        if (frames < FADE_IN_FRAMES)
+            draw_fade(255 * frames / FADE_IN_FRAMES);
+
         ezEndFrame();
         /* Capture the LAST frame, not the first: at frame 1 the lead-in has
          * not elapsed and the field is empty, which looks like a broken
@@ -1645,7 +1736,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         res->place = place;
         res->table = table;
         res->have_table = 1;
-        snprintf(res->rank_key, sizeof res->rank_key, "%s", rank_key);
+        snprintf(res->rank_key, sizeof res->rank_key, "%.63s", rank_key);
         res->rank_tier = (int)id.tier;
 
         if (save) {

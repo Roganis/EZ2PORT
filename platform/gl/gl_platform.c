@@ -928,6 +928,18 @@ int ezScreenShot(const char *path)
     glReadPixels(g_out_x, g_out_y, g_out_w, g_out_h, GL_RGBA,
                  GL_UNSIGNED_BYTE, px);
 
+    /* The swap chain ignores framebuffer alpha, so the WINDOW shows these
+     * pixels opaque - but a translucent last draw (the fade rect) leaves
+     * decayed alpha in the buffer, and a BMP that keeps it reads as a
+     * washed-out frame in any alpha-aware viewer. A screenshot is of the
+     * screen; force it opaque. */
+    {
+        size_t i, n = (size_t)g_out_w * (size_t)g_out_h * 4;
+
+        for (i = 3; i < n; i += 4)
+            px[i] = 0xff;
+    }
+
     /* GL hands back bottom-up; flip into a top-down surface. */
     s = SDL_CreateSurface(g_out_w, g_out_h, SDL_PIXELFORMAT_ABGR8888);
     if (!s) { free(px); return 0; }
