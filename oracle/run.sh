@@ -135,9 +135,11 @@ if diff -q oracle.txt port.txt > /dev/null; then
     echo "                         a zero flag (scores and drains without"
     echo "                         touching the combo), a non-positive count,"
     echo "                         and CV2's latch under a batch."
-    echo "      REMAINING BLIND SPOT: one player. countListA() reports 1, so"
-    echo "                         checkBothPlayers @0x42e83e is never reached -"
-    echo "                         and a cabinet really does run two."
+    echo "      ...and TWO PLAYERS - checkBothPlayers @0x42e83e via a real"
+    echo "                         second slot: each clamped independently,"
+    echo "                         one death sets a sticky down flag with NO"
+    echo "                         game over, the raise fires only when both"
+    echo "                         are down, and a dead player keeps scoring."
     exit 0
 fi
 

@@ -356,6 +356,16 @@ long  ez2_cv2_note_value(ez2_judgement j, long combo);
 /* A full-combo CV2 score: the same accumulation, run over `notes` notes. */
 long  ez2_cv2_score_max(long notes);
 
+/* THE GAME-OVER RULE, and it depends on the player COUNT. Read off the
+ * sink's two clamp helpers: with one player (@0x42ea05) a zero gauge raises
+ * game over on its own; with two (@0x42e83e) each player is clamped
+ * independently on EVERY commit by EITHER player, the down flags are sticky,
+ * and game over is raised only when BOTH are down - a run where one player
+ * dies plays on to the end of the stage. Pass NULL for `b` in a one-player
+ * session. `failed` is already sticky (a dead gauge stays dead), which is
+ * what makes this a pure function of the two states. */
+int ez2_score_game_over(const ez2_score *a, const ez2_score *b);
+
 /* Defaults to EZ2_SCORE_KEYS at init. Set it before the first judgement. */
 void ez2_score_set_model(ez2_score *s, ez2_score_model m);
 ez2_score_model ez2_score_model_of(const ez2_score *s);

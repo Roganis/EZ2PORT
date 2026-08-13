@@ -58,18 +58,15 @@ void SinkDirector::m420570(SinkSlot *) {}
  * only reaches it on the audience path, which it does not turn on. */
 void Log(const char *, ...) {}
 
-/* THE TWO-PLAYER LIST. A cabinet really does run two players (owner, 2026-08-10),
- * so this is a genuine gap rather than a simplification - the sink's 2P arm
- * (`checkBothPlayers` @0x42e83e, which clamps each player independently and
- * raises game over only when BOTH are down) is unreachable while the list
- * reports one slot.
- *
- * The list is a real one now so that a 2P sweep can register a second slot;
- * `sink_slots()` is what the sweep drives. With one slot registered the
- * behaviour is exactly what it was - `countListA() == 1` takes the 1P path -
- * so this changes no existing case. Note that the sink's declaration returns
- * `ListNode *` (src/sink.cpp), not `PlayerSlot *`: the two mangle differently
- * and the old definition here would no longer have linked. */
+/* THE TWO-PLAYER LIST - and the 2P sweep DRIVES it now (sink_two below,
+ * 2026-08-13), so the gap this comment used to record is closed: with two
+ * slots registered every commit runs `checkBothPlayers` @0x42e83e, and the
+ * sweep checks the clamps, the sticky down flags and the both-down raise
+ * against ez2_score_game_over at every event. With one slot registered the
+ * behaviour is exactly what it was - `countListA() == 1` takes the 1P path.
+ * Note that the sink's declaration returns `ListNode *` (src/sink.cpp), not
+ * `PlayerSlot *`: the two mangle differently and a `PlayerSlot *` definition
+ * here would not link. */
 static ListNode *s_slots[2];
 static int       s_slotCount = 1;
 
@@ -211,6 +208,68 @@ static void sink_events(int state, const char *name,
     free(dir);
 }
 
+/* ---- THE TWO-PLAYER SWEEP - the arm the BLIND SPOT note was about ---------
+ *
+ * With two slots registered, EVERY commit by EITHER player runs
+ * checkBothPlayers @0x42e83e: both gauges are clamped, the down flags
+ * (g_player0Down/g_player1Down) are sticky globals, and game over is raised
+ * only when BOTH are set - where the 1P path @0x42ea05 raises on its own
+ * zero. That difference is the whole point of the sweep, so each event
+ * prints BOTH slots' state plus the two down flags and the raise
+ * (g_1b2ea28, which both raise arms set).
+ *
+ * The down flags and the raise flag are reset at play start, as slot setup
+ * does in the game - the sink itself never clears them, which is what makes
+ * them sticky within a play and is itself part of what is being checked. */
+struct Sink2pEvent { int player, grade; };
+
+static void sink_two(const char *name, const Sink2pEvent *ev, int n)
+{
+    SinkSlot *p0 = (SinkSlot *)calloc(1, sizeof(SinkSlot));
+    SinkSlot *p1 = (SinkSlot *)calloc(1, sizeof(SinkSlot));
+    SinkDirector *dir = (SinkDirector *)calloc(1, sizeof(SinkDirector));
+    int i;
+
+    p0->dir = dir;  p0->gauge = 100.0f;  p0->noteCount = n;
+    p1->dir = dir;  p1->gauge = 100.0f;  p1->noteCount = n;
+
+    dir->gaugeRate[1] = -4.2f;
+    dir->gaugeRate[2] = -1.8f;
+    dir->gaugeRate[3] =  0.2f;
+    dir->gaugeRate[4] =  0.3f;
+    dir->gaugeRate[5] =  0.3f;
+
+    sink_state(0);               /* plain keys - the 2P arm is mode-blind */
+    g_useAudiencePanel = 0;
+    g_1b2e7d4 = 0;
+    g_elemCount = 0;
+    g_1b2ea28 = 0;
+    g_1b2ea34 = 0;
+    g_player0Down = 0;
+    g_player1Down = 0;
+    g_1b2e7d8 = 0;
+
+    sink_set_slots((ListNode *)p0, (ListNode *)p1);
+
+    for (i = 0; i < n; i++) {
+        SinkSlot *self = ev[i].player ? p1 : p0;
+
+        ((PlayerSlot *)self)->m42e620(ev[i].grade, 1, 1);
+        printf("sink2p %s %d p=%d g=%d s0=%d c0=%d g0=%.4f "
+               "s1=%d c1=%d g1=%.4f d0=%d d1=%d go=%d\n",
+               name, i, ev[i].player, ev[i].grade,
+               p0->score, p0->combo, (double)p0->gauge,
+               p1->score, p1->combo, (double)p1->gauge,
+               g_player0Down, g_player1Down, g_1b2ea28);
+    }
+
+    sink_set_slots(0, 0);        /* back to one (empty) slot - the 1P sweeps
+                                    never fetch it */
+    free(p0);
+    free(p1);
+    free(dir);
+}
+
 /* The scripts. Between them they cross every branch the port models: each
  * tier alone, a combo broken by each of the two failing grades, a gauge driven
  * to zero and then fed KOOLs (which must not lift it), and a run long enough
@@ -274,5 +333,41 @@ void sink_sweep(void)
                     (int)(sizeof zero / sizeof zero[0]));
         sink_events(i, "latch",   latch,
                     (int)(sizeof latch / sizeof latch[0]));
+    }
+
+    /* Two players. `clean` holds both at the ceiling (the >100 clamp on the
+     * CROSS path, which only checkBothPlayers takes); `bothdie` is the whole
+     * life cycle: P0 misses to death while P1 stays clean (down flag set, NO
+     * raise - the 1P path would have raised here), both play on (a dead
+     * gauge stays dead under cross-clamping, and the dead player still
+     * scores), then P1 dies too (the raise, sticky ever after). At -4.2 a
+     * MISS, a player's 24th miss is fatal: 100 - 4.2*23 = 3.4, then -0.8. */
+    {
+        static Sink2pEvent clean[32], bothdie[112];
+        int m = 0;
+
+        for (i = 0; i < 32; i++) {
+            clean[i].player = i & 1;
+            clean[i].grade = 5;
+        }
+        for (i = 0; i < 48; i++, m++) {      /* P0 misses 24 times - dead */
+            bothdie[m].player = i & 1;
+            bothdie[m].grade = (i & 1) ? 5 : 1;
+        }
+        for (i = 0; i < 8; i++, m++) {       /* both play on - no raise */
+            bothdie[m].player = i & 1;
+            bothdie[m].grade = 5;
+        }
+        for (i = 0; i < 48; i++, m++) {      /* P1 misses to death - raise */
+            bothdie[m].player = i & 1;
+            bothdie[m].grade = (i & 1) ? 1 : 5;
+        }
+        for (i = 0; i < 8; i++, m++) {       /* go stays, gauges stay 0 */
+            bothdie[m].player = i & 1;
+            bothdie[m].grade = 5;
+        }
+
+        sink_two("clean",   clean,   32);
+        sink_two("bothdie", bothdie, m);
     }
 }

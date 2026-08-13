@@ -168,6 +168,42 @@ static void sink_events(int state, const char *name,
     }
 }
 
+/* The two-player sweep - mirrors oracle_sink.cpp's sink_two; see the
+ * commentary there. The port has no slot list and no global down flags:
+ * two independent scores, `failed` as the sticky down flag, and
+ * ez2_score_game_over as the raise rule are the model being checked. */
+struct Sink2pEvent { int player, grade; };
+
+static void sink_two(const char *name, const struct Sink2pEvent *ev, int n)
+{
+    ez2_song_ini ini;
+    ez2_score p[2];
+    int i;
+
+    ez2_song_ini_defaults(&ini);
+    ini.gauge_cool = 0.3f;
+    ini.gauge_kool = 0.3f;
+    ini.gauge_good = 0.2f;
+    ini.gauge_miss = -1.8f;
+    ini.gauge_fail = -4.2f;
+
+    ez2_score_init(&p[0], 100.0f, 100.0f);
+    ez2_score_init(&p[1], 100.0f, 100.0f);
+    ez2_score_set_model(&p[0], EZ2_SCORE_KEYS);
+    ez2_score_set_model(&p[1], EZ2_SCORE_KEYS);
+
+    for (i = 0; i < n; i++) {
+        ez2_score_apply(&p[ev[i].player], from_game_grade(ev[i].grade), &ini);
+        printf("sink2p %s %d p=%d g=%d s0=%ld c0=%ld g0=%.4f "
+               "s1=%ld c1=%ld g1=%.4f d0=%d d1=%d go=%d\n",
+               name, i, ev[i].player, ev[i].grade,
+               p[0].score, p[0].combo, (double)p[0].gauge,
+               p[1].score, p[1].combo, (double)p[1].gauge,
+               p[0].failed, p[1].failed,
+               ez2_score_game_over(&p[0], &p[1]));
+    }
+}
+
 static void sink_sweep(void)
 {
     static int all_kool[64], all_good[64], mixed[64], killer[64], longrun[400];
@@ -217,6 +253,35 @@ static void sink_sweep(void)
             sink_events(i, "latch",   latch,
                         (int)(sizeof latch / sizeof latch[0]));
         }
+    }
+
+    {
+        static struct Sink2pEvent clean[32], bothdie[112];
+        int m = 0;
+
+        for (i = 0; i < 32; i++) {
+            clean[i].player = i & 1;
+            clean[i].grade = 5;
+        }
+        for (i = 0; i < 48; i++, m++) {
+            bothdie[m].player = i & 1;
+            bothdie[m].grade = (i & 1) ? 5 : 1;
+        }
+        for (i = 0; i < 8; i++, m++) {
+            bothdie[m].player = i & 1;
+            bothdie[m].grade = 5;
+        }
+        for (i = 0; i < 48; i++, m++) {
+            bothdie[m].player = i & 1;
+            bothdie[m].grade = (i & 1) ? 1 : 5;
+        }
+        for (i = 0; i < 8; i++, m++) {
+            bothdie[m].player = i & 1;
+            bothdie[m].grade = 5;
+        }
+
+        sink_two("clean",   clean,   32);
+        sink_two("bothdie", bothdie, m);
     }
 }
 

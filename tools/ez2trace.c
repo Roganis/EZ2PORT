@@ -158,15 +158,36 @@ static void ini_from_stage(const ez2_trace_stage *st, ez2_song_ini *ini)
     ini->gauge_kool = st->rate[5];
 }
 
+/* A TWO-PLAYER PLAY INTERLEAVES TWO STAGES' EVENTS IN ONE FILE. The hook
+ * keys its bookkeeping by slot and stamps every record with the stage id
+ * (trace.h), so the replay demultiplexes on that: one context per live
+ * stage, each with its own score, model and rates. Eight is the hook's own
+ * slot headroom (g_slots[8]); when all are in use the oldest stage is
+ * evicted, which a well-formed capture never needs. The per-slot states
+ * stay independent even though the sink's 2P arm clamps BOTH players on
+ * every commit - the cross-clamp only ever re-applies bounds the clamped
+ * player's own last commit already established, so it never changes a
+ * value between that player's sink calls. */
+typedef struct stage_ctx {
+    unsigned long stage_id;
+    ez2_song_ini  ini;
+    ez2_score     score;
+    int           used;
+    int           live;          /* diffed, vs declared-unmodelled */
+    int           first_event;
+} stage_ctx;
+
+#define TRACE_MAX_STAGES 8
+
 static int replay(const unsigned char *buf, size_t n, int keep_going,
                   int verbose)
 {
     ez2_trace_reader r;
     ez2_trace_stage stage;
     ez2_trace_event ev;
-    ez2_song_ini ini;
-    ez2_score score;
-    int rc, have_stage = 0, stage_live = 0, first_event = 0;
+    stage_ctx ctxs[TRACE_MAX_STAGES];
+    stage_ctx *c;
+    int rc, i;
     long events = 0, divergences = 0, stages = 0;
 
     if (ez2_trace_reader_init(&r, buf, n) != 0) {
@@ -174,28 +195,37 @@ static int replay(const unsigned char *buf, size_t n, int keep_going,
         return 2;
     }
 
-    ez2_score_init(&score, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
-    memset(&ini, 0, sizeof(ini));
+    memset(ctxs, 0, sizeof(ctxs));
 
     while ((rc = ez2_trace_next(&r, &stage, &ev)) > 0) {
         if (rc == EZ2_TRACE_STAGE) {
             stages++;
-            have_stage = 1;
-            first_event = 1;
-            stage_live = 1;
-            ini_from_stage(&stage, &ini);
-            ez2_score_init(&score, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+            c = 0;
+            for (i = 0; i < TRACE_MAX_STAGES; i++)
+                if (!ctxs[i].used) { c = &ctxs[i]; break; }
+            if (!c) {
+                c = &ctxs[0];
+                for (i = 1; i < TRACE_MAX_STAGES; i++)
+                    if (ctxs[i].stage_id < c->stage_id)
+                        c = &ctxs[i];
+            }
+            c->used = 1;
+            c->live = 1;
+            c->first_event = 1;
+            c->stage_id = stage.stage_id;
+            ini_from_stage(&stage, &c->ini);
+            ez2_score_init(&c->score, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
             /* The sink's own gate at 0x42e638: CV2 first, then the hard
              * option's alternate table - which only modes 6 and 7 read, so
              * the flag set anywhere else selects plain KEYS exactly as the
              * game would. */
             if (stage.cv2_flag)
-                ez2_score_set_model(&score, EZ2_SCORE_CV2);
+                ez2_score_set_model(&c->score, EZ2_SCORE_CV2);
             else if (stage.alt_values &&
                      (stage.mode == 6 || stage.mode == 7))
-                ez2_score_set_model(&score, EZ2_SCORE_KEYS_ALT);
+                ez2_score_set_model(&c->score, EZ2_SCORE_KEYS_ALT);
             else
-                ez2_score_set_model(&score, EZ2_SCORE_KEYS);
+                ez2_score_set_model(&c->score, EZ2_SCORE_KEYS);
             printf("stage %lu: slot=%08lx mode=%lu notes=%lu%s%s\n",
                    stage.stage_id, stage.slot, stage.mode, stage.note_count,
                    stage.cv2_flag ? " [CV2]" : "",
@@ -215,29 +245,36 @@ static int replay(const unsigned char *buf, size_t n, int keep_going,
                 printf("  UNMODELLED: CV2 with the director's fd18 set (a "
                        "GOOD breaks the combo); skipping this stage's "
                        "events\n");
-                stage_live = 0;
+                c->live = 0;
             }
             continue;
         }
 
         /* EZ2_TRACE_EVENT */
         events++;
-        if (!have_stage) {
-            fputs("ez2trace: event before any stage record\n", stderr);
+        c = 0;
+        for (i = 0; i < TRACE_MAX_STAGES; i++)
+            if (ctxs[i].used && ctxs[i].stage_id == ev.stage_id) {
+                c = &ctxs[i];
+                break;
+            }
+        if (!c) {
+            fputs("ez2trace: event for a stage never announced (or evicted)"
+                  "\n", stderr);
             return 2;
         }
-        if (!stage_live)
+        if (!c->live)
             continue;
 
-        if (first_event) {
+        if (c->first_event) {
             /* The capture may begin mid-stage; the before-state of the first
              * event is the authoritative starting point either way. */
-            adopt(&score, &ev.before);
-            first_event = 0;
+            adopt(&c->score, &ev.before);
+            c->first_event = 0;
         } else {
             ez2_trace_state got;
 
-            project(&score, &got);
+            project(&c->score, &got);
             if (diff_state("before", &ev.before, &got)) {
                 printf("event %lu, %s:\n"
                        "  STATE CHANGED BETWEEN SINK CALLS - something the "
@@ -247,7 +284,7 @@ static int replay(const unsigned char *buf, size_t n, int keep_going,
                 divergences++;
                 if (!keep_going)
                     break;
-                adopt(&score, &ev.before);
+                adopt(&c->score, &ev.before);
             }
         }
 
@@ -262,12 +299,12 @@ static int replay(const unsigned char *buf, size_t n, int keep_going,
                 divergences++;
                 if (!keep_going)
                     break;
-                adopt(&score, &ev.after);
+                adopt(&c->score, &ev.after);
                 continue;
             }
 
-            ez2_score_commit(&score, j, ev.count, (int)ev.flag, &ini);
-            project(&score, &got);
+            ez2_score_commit(&c->score, j, ev.count, (int)ev.flag, &c->ini);
+            project(&c->score, &got);
             if (diff_state("after", &ev.after, &got)) {
                 printf("event %lu, %s: grade=%ld count=%ld flag=%ld\n",
                        ev.seq, ez2_trace_caller_name(ev.ret_addr),
@@ -275,7 +312,7 @@ static int replay(const unsigned char *buf, size_t n, int keep_going,
                 divergences++;
                 if (!keep_going)
                     break;
-                adopt(&score, &ev.after);
+                adopt(&c->score, &ev.after);
             }
         }
     }
@@ -355,6 +392,71 @@ static int gen_trace(const char *path, const gen_event *evs, int nev,
                          evs[i].count, evs[i].flag, &ini);
         project(&s, &e.after);
         e.after.f1c0 = s.cv2_started;
+        if (ez2_trace_write_event(f, &e) != 0)
+            goto fail;
+    }
+    return fclose(f) == 0 ? 0 : -1;
+fail:
+    fclose(f);
+    return -1;
+}
+
+/* Two stages INTERLEAVED - the shape a 2P capture writes: the hook keys by
+ * slot, so both stage records land up front and the events alternate stage
+ * ids. The two histories differ (slot 1 takes a periodic MISS) so a
+ * misrouted event cannot silently agree. `bad_at` >= 0 corrupts that
+ * event's written after-score, proving the demultiplexer files a
+ * divergence against the right stage rather than the last one announced. */
+static int gen_trace_2p(const char *path, int nev, int bad_at)
+{
+    FILE *f = fopen(path, "wb");
+    ez2_trace_stage st[2];
+    ez2_score s[2];
+    ez2_song_ini ini[2];
+    int i, k;
+
+    if (!f)
+        return -1;
+
+    for (k = 0; k < 2; k++) {
+        memset(&st[k], 0, sizeof(st[k]));
+        st[k].stage_id = (unsigned long)(k + 1);
+        st[k].slot = 0x37c0000ul + (unsigned long)k * 0x10000ul;
+        st[k].rate[1] = -4.8f;
+        st[k].rate[2] = -1.8f;
+        st[k].rate[3] = 0.1f;
+        st[k].rate[4] = 0.2f;
+        st[k].rate[5] = 0.2f;
+        st[k].note_count = (unsigned long)nev;
+        st[k].mode = 2;
+        ini_from_stage(&st[k], &ini[k]);
+        ez2_score_init(&s[k], EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+        ez2_score_set_model(&s[k], EZ2_SCORE_KEYS);
+    }
+
+    if (ez2_trace_write_header(f) != 0 ||
+        ez2_trace_write_stage(f, &st[0]) != 0 ||
+        ez2_trace_write_stage(f, &st[1]) != 0)
+        goto fail;
+
+    for (i = 0; i < nev; i++) {
+        ez2_trace_event e;
+        int p = i & 1;
+        int grade = (p && i % 6 == 1) ? 1 : 5;
+
+        memset(&e, 0, sizeof(e));
+        e.seq = (unsigned long)i;
+        e.stage_id = st[p].stage_id;
+        e.slot = st[p].slot;
+        e.ret_addr = 0x430271ul;
+        e.grade = grade;
+        e.count = 1;
+        e.flag = 1;
+        project(&s[p], &e.before);
+        ez2_score_commit(&s[p], (ez2_judgement)(6 - grade), 1, 1, &ini[p]);
+        project(&s[p], &e.after);
+        if (i == bad_at)
+            e.after.score ^= 1;
         if (ez2_trace_write_event(f, &e) != 0)
             goto fail;
     }
@@ -487,6 +589,29 @@ static int selftest(const char *path)
                    tag, rc);
             failures++;
         }
+    }
+
+    /* Two interleaved stages - the 2P capture shape. */
+    printf("== selftest 2p: interleaved stages replay clean ==\n");
+    if (gen_trace_2p(path, 40, -1) != 0) {
+        fprintf(stderr, "selftest: cannot write %s\n", path);
+        return 2;
+    }
+    rc = run_replay_file(path, 0, 0);
+    if (rc != 0) {
+        printf("FAIL(2p): interleaved replay reported rc=%d, want 0\n", rc);
+        failures++;
+    }
+
+    printf("== selftest 2p: a corrupted stage-2 event must diverge ==\n");
+    if (gen_trace_2p(path, 40, 7) != 0) {   /* event 7 is stage 2's */
+        fprintf(stderr, "selftest: cannot write %s\n", path);
+        return 2;
+    }
+    rc = run_replay_file(path, 0, 0);
+    if (rc != 1) {
+        printf("FAIL(2p): corrupted stage-2 event gave rc=%d, want 1\n", rc);
+        failures++;
     }
 
     /* The attribution map itself. */

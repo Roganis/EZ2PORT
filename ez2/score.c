@@ -139,6 +139,15 @@ long ez2_cv2_score_max(long notes)
     return total;
 }
 
+int ez2_score_game_over(const ez2_score *a, const ez2_score *b)
+{
+    if (!a)
+        return 0;
+    if (!b)
+        return a->failed;          /* @0x42ea05: alone, your zero ends it */
+    return a->failed && b->failed; /* @0x42e83e: together, only both do */
+}
+
 void ez2_score_set_model(ez2_score *s, ez2_score_model m)
 {
     if (s)

@@ -486,6 +486,40 @@ static void test_keys_alt_model(void)
           "is 100% but the ladder @0x42e1ef selects reads the score");
 }
 
+/* THE GAME-OVER RULE DEPENDS ON THE PLAYER COUNT - @0x42ea05 raises on your
+ * own zero when you play alone, @0x42e83e only when BOTH players are down.
+ * The oracle's 2P sweep runs the matched sink with a real second slot
+ * against this rule at every event; this is the cheap always-on version. */
+static void test_game_over_rule(void)
+{
+    ez2_song_ini ini;
+    ez2_score a, b;
+    int i;
+
+    ez2_song_ini_defaults(&ini);
+    ez2_score_init(&a, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    ez2_score_init(&b, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+
+    for (i = 0; i < 40; i++)
+        ez2_score_apply(&a, EZ2_J_MISS, &ini);
+    check(a.failed, "forty misses kill a gauge");
+    check(ez2_score_game_over(&a, NULL),
+          "alone, that is game over - @0x42ea05 raises on its own zero");
+    check(!ez2_score_game_over(&a, &b),
+          "with a partner still standing it is NOT - @0x42e83e raises only "
+          "when both are down, so a 2P run plays on");
+    ez2_score_apply(&a, EZ2_J_KOOL, &ini);
+    check(a.score > 0 && a.failed,
+          "and the dead player keeps scoring while staying down - the down "
+          "state is sticky, as the sink's global flags are");
+    for (i = 0; i < 40; i++)
+        ez2_score_apply(&b, EZ2_J_MISS, &ini);
+    check(ez2_score_game_over(&a, &b),
+          "both down is game over");
+    check(!ez2_score_game_over(NULL, NULL),
+          "and no players is not");
+}
+
 static void test_rank_ladders(void)
 {
     check(ez2_score_rank(100.0) == 10 && ez2_score_rank(99.9) == 9,
@@ -711,6 +745,7 @@ int main(void)
     test_gauge();
     test_cv2_model();
     test_keys_alt_model();
+    test_game_over_rule();
     test_rank_ladders();
     test_song_ini();
     test_song_ini_defaults();
