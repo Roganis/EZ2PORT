@@ -253,12 +253,20 @@ void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini);
  * every branch in the sink that tests it is CV2 against the other twelve. Its
  * table is {GOOD 40, COOL 100, KOOL 170} and it IS multiplied by the combo.
  *
- * The alternate table is also used by 5RadioMix and RadioMix whenever
- * `g_1b2ea20` is set (@0x42e638) - two modes that otherwise score normally.
- * What sets that global has not been read, so the port does not offer it; it
- * is noted here because a chart scored 41/150/300 on those two modes may be
- * being scored 40/100/170 on the cabinet. */
+ * The alternate table is also used by 5RadioMix and RadioMix (modes 6 and 7)
+ * whenever `g_1b2ea20` is set (@0x42e638) - two modes that otherwise score
+ * normally. That gate IS read now: it is a player-toggleable HARD option on
+ * the mode-select screen - the two-position selector at director +0x95f4,
+ * confirmed @0x44d802, which sets `g_1b2ea20` and `g_1b2e89c` together (the
+ * latter makes the section parser DOUBLE every gauge rate, @0x4207af). The
+ * scoring side is EZ2_SCORE_KEYS_ALT below; the gauge doubling is a
+ * parse-time transform on the .ini rates and belongs to whoever loads them. */
 long ez2_score_value(ez2_judgement j);
+
+/* The same table under the hard option: {GOOD 40, COOL 100, KOOL 170},
+ * still added FLAT - the multiplier branch @0x42e793 tests `g_1b2eb6c`
+ * (CV2), not this. */
+long ez2_score_value_alt(ez2_judgement j);
 
 /* The theoretical maximum over `notes` notes: `notes * 300`, flat. */
 long ez2_score_max(long notes);
@@ -294,8 +302,24 @@ long ez2_catch_score_max(long notes);
 typedef enum ez2_score_model {
     EZ2_SCORE_KEYS = 0,     /* eleven of the thirteen modes */
     EZ2_SCORE_CATCH,        /* EZ2CATCH only */
-    EZ2_SCORE_CV2           /* CV2Mix only - see below */
+    EZ2_SCORE_CV2,          /* CV2Mix only - see below */
+    EZ2_SCORE_KEYS_ALT      /* 5RadioMix/RadioMix under the hard option */
 } ez2_score_model;
+
+/* ---- KEYS_ALT, the fourth state -----------------------------------------
+ *
+ * Modes 6 and 7 with `g_1b2ea20` set - the mode-select hard option. The sink
+ * @0x42e620 gives them the ALTERNATE value table (its gate at 0x42e638:
+ * `g_1b2eb6c == 0 && (mode == 6 || mode == 7)` reads `g_1b2ea20`), and
+ * NOTHING ELSE changes: `g_1b2eb6c` is still zero, so the combo rules stay
+ * the keys ones (GOOD advances it, grades 2 and 1 break it), the value is
+ * added flat with no multiplier, and the rank @0x42e190 still walks the
+ * eleven-step score ladder against an unconditional `notes * 300`.
+ *
+ * The consequence is real and byte-verified end to end: a FLAWLESS play
+ * scores notes*170 against notes*300 = 56.67%, which on that ladder is
+ * grade 1. If that looks like a bug in the game, it may be one; what it is
+ * not is a gap in the reading (PORT-ROADMAP.md Block 1). */
 
 /* ---- CV2MIX, the third model --------------------------------------------
  *

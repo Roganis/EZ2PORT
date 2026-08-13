@@ -96,9 +96,28 @@ static void sink_init_mult(void)
         g_comboMult[c] = (float)(1.0 + log10((double)c) / 3.0);
 }
 
+/* THE THREE SCORING STATES the sweep drives, and the globals that select
+ * them - the sink's own gate at 0x42e638. State 2 is the hard option on a
+ * Radio mode: `g_1b2eb6c` stays zero (so no multiplier and the keys combo
+ * arms) while `g_1b2ea20` + mode 6 pick the alternate value table. Mode 6
+ * is safe for the rest of the TU: the only other mode test the sweep can
+ * reach is breakCombo's RubyMix (mode 1) special case, which modes 2 and 6
+ * fall out of identically. */
+static const char *sink_prefix(int state)
+{
+    return state == 1 ? "cv2" : state == 2 ? "alt" : "key";
+}
+
+static void sink_state(int state)
+{
+    g_1b2eb6c = (state == 1);
+    g_modeIndex = (state == 1) ? 12 : (state == 2) ? 6 : 2;
+    g_1b2ea20 = (state == 2);
+}
+
 /* One scripted play, printed event by event so a `diff` localises a
  * divergence to the note it happened on rather than to the total. */
-static void sink_play(int cv2, const char *name,
+static void sink_play(int state, const char *name,
                       const int *grades, int n)
 {
     SinkSlot *self = (SinkSlot *)calloc(1, sizeof(SinkSlot));
@@ -120,9 +139,7 @@ static void sink_play(int cv2, const char *name,
     dir->gaugeRate[4] =  0.3f;   /* +0x318 - `Cool` */
     dir->gaugeRate[5] =  0.3f;   /* +0x31c - `Cool` mirrored */
 
-    g_1b2eb6c = cv2;
-    g_modeIndex = cv2 ? 12 : 2;
-    g_1b2ea20 = 0;
+    sink_state(state);
     g_useAudiencePanel = 0;      /* the audience meter is its own arm's job */
     g_1b2e7d4 = 0;
     g_elemCount = 0;
@@ -130,8 +147,9 @@ static void sink_play(int cv2, const char *name,
 
     for (i = 0; i < n; i++) {
         ((PlayerSlot *)self)->m42e620(grades[i], 1, 1);
-        printf("sink %s %d g=%d score=%d combo=%d max=%d gauge=%.4f "
+        printf("sink %s-%s %d g=%d score=%d combo=%d max=%d gauge=%.4f "
                "n=%d,%d,%d,%d,%d\n",
+               sink_prefix(state),
                name, i, grades[i], self->score, self->combo, self->maxCombo,
                (double)self->gauge,
                self->counts[1], self->counts[2], self->counts[3],
@@ -156,7 +174,7 @@ static void sink_play(int cv2, const char *name,
  * byte-identical; this is purely additive. */
 struct SinkEvent { int grade, count, flag; };
 
-static void sink_events(int cv2, const char *name,
+static void sink_events(int state, const char *name,
                         const SinkEvent *ev, int n)
 {
     SinkSlot *self = (SinkSlot *)calloc(1, sizeof(SinkSlot));
@@ -173,9 +191,7 @@ static void sink_events(int cv2, const char *name,
     dir->gaugeRate[4] =  0.3f;
     dir->gaugeRate[5] =  0.3f;
 
-    g_1b2eb6c = cv2;
-    g_modeIndex = cv2 ? 12 : 2;
-    g_1b2ea20 = 0;
+    sink_state(state);
     g_useAudiencePanel = 0;
     g_1b2e7d4 = 0;
     g_elemCount = 0;
@@ -183,8 +199,9 @@ static void sink_events(int cv2, const char *name,
 
     for (i = 0; i < n; i++) {
         ((PlayerSlot *)self)->m42e620(ev[i].grade, ev[i].count, ev[i].flag);
-        printf("sinkev %s %d g=%d c=%d f=%d score=%d combo=%d max=%d "
+        printf("sinkev %s-%s %d g=%d c=%d f=%d score=%d combo=%d max=%d "
                "gauge=%.4f n=%d,%d,%d,%d,%d\n",
+               sink_prefix(state),
                name, i, ev[i].grade, ev[i].count, ev[i].flag,
                self->score, self->combo, self->maxCombo, (double)self->gauge,
                self->counts[1], self->counts[2], self->counts[3],
@@ -211,12 +228,12 @@ void sink_sweep(void)
     for (i = 0; i < 64; i++) killer[i] = (i < 40) ? 1 : 5;
     for (i = 0; i < 400; i++) longrun[i] = (i % 17 == 16) ? 3 : 5;
 
-    for (i = 0; i < 2; i++) {
-        sink_play(i, i ? "cv2-kool"  : "key-kool",  all_kool, 64);
-        sink_play(i, i ? "cv2-good"  : "key-good",  all_good, 64);
-        sink_play(i, i ? "cv2-mixed" : "key-mixed", mixed,    64);
-        sink_play(i, i ? "cv2-kill"  : "key-kill",  killer,   64);
-        sink_play(i, i ? "cv2-long"  : "key-long",  longrun,  400);
+    for (i = 0; i < 3; i++) {
+        sink_play(i, "kool",  all_kool, 64);
+        sink_play(i, "good",  all_good, 64);
+        sink_play(i, "mixed", mixed,    64);
+        sink_play(i, "kill",  killer,   64);
+        sink_play(i, "long",  longrun,  400);
     }
 
     /* Batch commits: the combo jumps by `count` while the tally and the score
@@ -248,14 +265,14 @@ void sink_sweep(void)
         { 5, 1, 1 }
     };
 
-    for (i = 0; i < 2; i++) {
-        sink_events(i, i ? "cv2-batch"   : "key-batch",   batch,
+    for (i = 0; i < 3; i++) {
+        sink_events(i, "batch",   batch,
                     (int)(sizeof batch / sizeof batch[0]));
-        sink_events(i, i ? "cv2-flagoff" : "key-flagoff", flagoff,
+        sink_events(i, "flagoff", flagoff,
                     (int)(sizeof flagoff / sizeof flagoff[0]));
-        sink_events(i, i ? "cv2-zero"    : "key-zero",    zero,
+        sink_events(i, "zero",    zero,
                     (int)(sizeof zero / sizeof zero[0]));
-        sink_events(i, i ? "cv2-latch"   : "key-latch",   latch,
+        sink_events(i, "latch",   latch,
                     (int)(sizeof latch / sizeof latch[0]));
     }
 }

@@ -156,6 +156,12 @@ long ez2_score_max_for(ez2_score_model m, long notes)
         return ez2_catch_score_max(notes);
     if (m == EZ2_SCORE_CV2)
         return ez2_cv2_score_max(notes);
+    /* KEYS_ALT falls through ON PURPOSE. The rank @0x42e190 divides by an
+     * unconditional `notes * 300` whatever the value table was, so under the
+     * hard option the achievable maximum (notes * 170) and the grading
+     * denominator DIFFER - a flawless play reads 56.67% and grades 1. This
+     * function returns the denominator, because that is what rate and grade
+     * mean; do not "fix" it to notes * 170. */
     return ez2_score_max(notes);
 }
 
@@ -179,6 +185,21 @@ long ez2_score_value(ez2_judgement j)
     case EZ2_J_COOL: return 150;
     case EZ2_J_GOOD: return 41;
     default:         return 0;   /* FAIL, MISS and a stray score nothing */
+    }
+}
+
+/* THE HARD OPTION'S TABLE, and only the table: the sink @0x42e620 builds
+ * {40, 100, 170} instead of {41, 150, 300} when mode 6/7 has `g_1b2ea20`
+ * set (the gate at 0x42e638), and then takes every other branch exactly as
+ * the keys modes do - `g_1b2eb6c` is still zero, so the addition is flat
+ * and the combo arms are the keys ones. */
+long ez2_score_value_alt(ez2_judgement j)
+{
+    switch (j) {
+    case EZ2_J_KOOL: return 170;
+    case EZ2_J_COOL: return 100;
+    case EZ2_J_GOOD: return 40;
+    default:         return 0;
     }
 }
 
@@ -286,6 +307,8 @@ void ez2_score_commit(ez2_score *s, ez2_judgement j, long count, int flag,
             s->score += ez2_catch_note_value(s->combo);
         else if (s->model == EZ2_SCORE_CV2)
             s->score += ez2_cv2_note_value(j, s->combo);
+        else if (s->model == EZ2_SCORE_KEYS_ALT)
+            s->score += ez2_score_value_alt(j);
         else
             s->score += ez2_score_value(j);
     } else if (flag) {
@@ -408,6 +431,8 @@ int ez2_score_grade(const ez2_score *s, long notes)
         return 0;
     if (ez2_score_model_of(s) == EZ2_SCORE_CV2)
         return ez2_score_rank_hits(s, notes);
+    /* KEYS_ALT takes this branch too: @0x42e1ef selects the ladder on
+     * `g_1b2eb6c` alone, which the hard option does not touch. */
     return ez2_score_rank(ez2_score_rate(s, notes));
 }
 

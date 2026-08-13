@@ -86,7 +86,22 @@ static ez2_judgement from_game_grade(int g)
     return (ez2_judgement)(6 - g);
 }
 
-static void sink_play(int cv2, const char *name, const int *grades, int n)
+/* The three scoring states, matching oracle_sink.cpp's sink_state(): 0 is
+ * the keys modes, 1 is CV2Mix, 2 is a Radio mode under the hard option -
+ * where the oracle side sets `g_1b2ea20` + mode 6 and the port selects
+ * EZ2_SCORE_KEYS_ALT. */
+static const char *sink_prefix(int state)
+{
+    return state == 1 ? "cv2" : state == 2 ? "alt" : "key";
+}
+
+static ez2_score_model sink_model(int state)
+{
+    return state == 1 ? EZ2_SCORE_CV2 :
+           state == 2 ? EZ2_SCORE_KEYS_ALT : EZ2_SCORE_KEYS;
+}
+
+static void sink_play(int state, const char *name, const int *grades, int n)
 {
     ez2_song_ini ini;
     ez2_score s;
@@ -103,12 +118,13 @@ static void sink_play(int cv2, const char *name, const int *grades, int n)
     ini.gauge_fail = -4.2f;
 
     ez2_score_init(&s, 100.0f, 100.0f);
-    ez2_score_set_model(&s, cv2 ? EZ2_SCORE_CV2 : EZ2_SCORE_KEYS);
+    ez2_score_set_model(&s, sink_model(state));
 
     for (i = 0; i < n; i++) {
         ez2_score_apply(&s, from_game_grade(grades[i]), &ini);
-        printf("sink %s %d g=%d score=%ld combo=%ld max=%ld gauge=%.4f "
+        printf("sink %s-%s %d g=%d score=%ld combo=%ld max=%ld gauge=%.4f "
                "n=%ld,%ld,%ld,%ld,%ld\n",
+               sink_prefix(state),
                name, i, grades[i], s.score, s.combo, s.max_combo,
                (double)s.gauge,
                s.counts[EZ2_J_MISS], s.counts[EZ2_J_FAIL],
@@ -121,7 +137,7 @@ static void sink_play(int cv2, const char *name, const int *grades, int n)
  * oracle_sink.cpp's sink_events; see the commentary there. */
 struct SinkEvent { int grade, count, flag; };
 
-static void sink_events(int cv2, const char *name,
+static void sink_events(int state, const char *name,
                         const struct SinkEvent *ev, int n)
 {
     ez2_song_ini ini;
@@ -136,13 +152,14 @@ static void sink_events(int cv2, const char *name,
     ini.gauge_fail = -4.2f;
 
     ez2_score_init(&s, 100.0f, 100.0f);
-    ez2_score_set_model(&s, cv2 ? EZ2_SCORE_CV2 : EZ2_SCORE_KEYS);
+    ez2_score_set_model(&s, sink_model(state));
 
     for (i = 0; i < n; i++) {
         ez2_score_commit(&s, from_game_grade(ev[i].grade),
                          ev[i].count, ev[i].flag, &ini);
-        printf("sinkev %s %d g=%d c=%d f=%d score=%ld combo=%ld max=%ld "
+        printf("sinkev %s-%s %d g=%d c=%d f=%d score=%ld combo=%ld max=%ld "
                "gauge=%.4f n=%ld,%ld,%ld,%ld,%ld\n",
+               sink_prefix(state),
                name, i, ev[i].grade, ev[i].count, ev[i].flag,
                s.score, s.combo, s.max_combo, (double)s.gauge,
                s.counts[EZ2_J_MISS], s.counts[EZ2_J_FAIL],
@@ -162,12 +179,12 @@ static void sink_sweep(void)
     for (i = 0; i < 64; i++) killer[i] = (i < 40) ? 1 : 5;
     for (i = 0; i < 400; i++) longrun[i] = (i % 17 == 16) ? 3 : 5;
 
-    for (i = 0; i < 2; i++) {
-        sink_play(i, i ? "cv2-kool"  : "key-kool",  all_kool, 64);
-        sink_play(i, i ? "cv2-good"  : "key-good",  all_good, 64);
-        sink_play(i, i ? "cv2-mixed" : "key-mixed", mixed,    64);
-        sink_play(i, i ? "cv2-kill"  : "key-kill",  killer,   64);
-        sink_play(i, i ? "cv2-long"  : "key-long",  longrun,  400);
+    for (i = 0; i < 3; i++) {
+        sink_play(i, "kool",  all_kool, 64);
+        sink_play(i, "good",  all_good, 64);
+        sink_play(i, "mixed", mixed,    64);
+        sink_play(i, "kill",  killer,   64);
+        sink_play(i, "long",  longrun,  400);
     }
 
     {
@@ -190,14 +207,14 @@ static void sink_sweep(void)
             { 5, 4, 1 }, { 5, 2, 1 }, { 1, 1, 1 }, { 4, 6, 1 }, { 5, 1, 1 }
         };
 
-        for (i = 0; i < 2; i++) {
-            sink_events(i, i ? "cv2-batch"   : "key-batch",   batch,
+        for (i = 0; i < 3; i++) {
+            sink_events(i, "batch",   batch,
                         (int)(sizeof batch / sizeof batch[0]));
-            sink_events(i, i ? "cv2-flagoff" : "key-flagoff", flagoff,
+            sink_events(i, "flagoff", flagoff,
                         (int)(sizeof flagoff / sizeof flagoff[0]));
-            sink_events(i, i ? "cv2-zero"    : "key-zero",    zero,
+            sink_events(i, "zero",    zero,
                         (int)(sizeof zero / sizeof zero[0]));
-            sink_events(i, i ? "cv2-latch"   : "key-latch",   latch,
+            sink_events(i, "latch",   latch,
                         (int)(sizeof latch / sizeof latch[0]));
         }
     }

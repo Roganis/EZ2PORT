@@ -185,8 +185,17 @@ static int replay(const unsigned char *buf, size_t n, int keep_going,
             stage_live = 1;
             ini_from_stage(&stage, &ini);
             ez2_score_init(&score, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
-            ez2_score_set_model(&score, stage.cv2_flag ? EZ2_SCORE_CV2
-                                                       : EZ2_SCORE_KEYS);
+            /* The sink's own gate at 0x42e638: CV2 first, then the hard
+             * option's alternate table - which only modes 6 and 7 read, so
+             * the flag set anywhere else selects plain KEYS exactly as the
+             * game would. */
+            if (stage.cv2_flag)
+                ez2_score_set_model(&score, EZ2_SCORE_CV2);
+            else if (stage.alt_values &&
+                     (stage.mode == 6 || stage.mode == 7))
+                ez2_score_set_model(&score, EZ2_SCORE_KEYS_ALT);
+            else
+                ez2_score_set_model(&score, EZ2_SCORE_KEYS);
             printf("stage %lu: slot=%08lx mode=%lu notes=%lu%s%s\n",
                    stage.stage_id, stage.slot, stage.mode, stage.note_count,
                    stage.cv2_flag ? " [CV2]" : "",
@@ -197,16 +206,11 @@ static int replay(const unsigned char *buf, size_t n, int keep_going,
                        (double)stage.rate[1], (double)stage.rate[2],
                        (double)stage.rate[3], (double)stage.rate[4],
                        (double)stage.rate[5]);
-            /* Two configurations the port deliberately does not model - say
+            /* One configuration the port deliberately does not model - say
              * so and stand down for the stage rather than filing false
-             * divergences (design sections 0c and 8; PORT-ROADMAP's fourth
-             * scoring case). */
-            if (stage.alt_values) {
-                printf("  UNMODELLED: the alternate-values option "
-                       "(g_1b2ea20) is set - the port has no fourth scoring "
-                       "state; skipping this stage's events\n");
-                stage_live = 0;
-            }
+             * divergences (design sections 0c and 8). The alternate-values
+             * option used to be skipped here too; it is EZ2_SCORE_KEYS_ALT
+             * now and replays like any other stage. */
             if (stage.cv2_flag && stage.fd18) {
                 printf("  UNMODELLED: CV2 with the director's fd18 set (a "
                        "GOOD breaks the combo); skipping this stage's "

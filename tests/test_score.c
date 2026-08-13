@@ -424,6 +424,68 @@ static void test_cv2_model(void)
           "...and the score ladder under every other one");
 }
 
+/* THE FOURTH STATE: a Radio mode (6 or 7) under the mode-select hard option
+ * (`g_1b2ea20`, set @0x44d802). The sink's gate at 0x42e638 swaps in the
+ * alternate value table and changes NOTHING else - `g_1b2eb6c` stays zero,
+ * so no multiplier, keys combo rules, and the eleven-step score ladder
+ * against an unconditional notes*300 (@0x42e190). Every rule here is read
+ * off matched code, and the oracle's sink arm runs the real sink in this
+ * state (g_1b2ea20 + mode 6) against this model. */
+static void test_keys_alt_model(void)
+{
+    ez2_song_ini ini;
+    ez2_score s;
+    int i;
+
+    check(ez2_score_value_alt(EZ2_J_KOOL) == 170 &&
+          ez2_score_value_alt(EZ2_J_COOL) == 100 &&
+          ez2_score_value_alt(EZ2_J_GOOD) == 40,
+          "the hard option's table is {40, 100, 170} - the same constants "
+          "CV2 multiplies, added flat here");
+    check(ez2_score_value_alt(EZ2_J_FAIL) == 0 &&
+          ez2_score_value_alt(EZ2_J_MISS) == 0,
+          "and the failing grades still score nothing");
+
+    ez2_song_ini_defaults(&ini);
+    ez2_score_init(&s, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    ez2_score_set_model(&s, EZ2_SCORE_KEYS_ALT);
+    for (i = 0; i < 100; i++)
+        ez2_score_apply(&s, EZ2_J_KOOL, &ini);
+    check(s.score == 100 * 170,
+          "a hundred KOOLs score exactly 100 * 170 - FLAT, no multiplier: "
+          "the multiplier branch @0x42e793 tests g_1b2eb6c, which the hard "
+          "option does not touch");
+    check(s.combo == 100,
+          "and the combo is 100, not CV2's 99 - the f1c0 latch is inside "
+          "the CV2 arm");
+
+    ez2_score_apply(&s, EZ2_J_GOOD, &ini);
+    check(s.combo == 101,
+          "a GOOD advances the combo - @0x42e747 groups grades 5, 4 AND 3, "
+          "unlike CV2's @0x42e6a7");
+    ez2_score_apply(&s, EZ2_J_FAIL, &ini);
+    check(s.combo == 0, "and grade 2 still breaks it - the keys reset arm");
+
+    /* THE POINT OF THE WHOLE STATE: the achievable maximum and the grading
+     * denominator DIFFER. The rank @0x42e190 divides by notes*300 whatever
+     * table filled the score, so a flawless play reads 56.67% - grade 1 on
+     * the eleven-step ladder. Byte-verified end to end (the table and the
+     * multiplier gate in the matched sink, the unconditional denominator in
+     * the ladder, PORT-ROADMAP Block 1). */
+    check(ez2_score_max_for(EZ2_SCORE_KEYS_ALT, 100) == 100 * 300,
+          "the grading maximum stays notes * 300");
+    ez2_score_init(&s, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    ez2_score_set_model(&s, EZ2_SCORE_KEYS_ALT);
+    for (i = 0; i < 100; i++)
+        ez2_score_apply(&s, EZ2_J_KOOL, &ini);
+    check(fabs(ez2_score_rate(&s, 100) - 17000.0 / 30000.0 * 100.0) < 1e-9,
+          "so a FLAWLESS play rates 56.67%");
+    check(ez2_score_grade(&s, 100) == 1,
+          "which on the eleven-step score ladder is grade 1 - a perfect "
+          "run capped at E, the oddity the roadmap records; the hit rate "
+          "is 100% but the ladder @0x42e1ef selects reads the score");
+}
+
 static void test_rank_ladders(void)
 {
     check(ez2_score_rank(100.0) == 10 && ez2_score_rank(99.9) == 9,
@@ -648,6 +710,7 @@ int main(void)
     test_hold_ticks();
     test_gauge();
     test_cv2_model();
+    test_keys_alt_model();
     test_rank_ladders();
     test_song_ini();
     test_song_ini_defaults();
