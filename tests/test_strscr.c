@@ -270,9 +270,10 @@ static void test_scr(void)
         check(s.events[3].tick == 1512 &&
               strcmp(s.events[3].name, "logic01.str") == 0,
               "the record after a control record is found at the right offset");
-        check(s.events[4].type == EZ2_SCR_BMP_A &&
+        check(s.events[4].type == EZ2_SCR_FLAG &&
               strcmp(s.events[4].name, "back-tile.bmp") == 0,
-              "a type-4 record names a .bmp, and its name is at +36 not +8");
+              "a type-4 record - the waving-flag decoration - names a .bmp, "
+              "and its name is at +36 not +8");
         check(s.events[0].section == 1 && s.events[4].section == 2,
               "and every event knows WHICH of the ten sections it came from - "
               "which the scanning reader could not report at all");

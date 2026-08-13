@@ -426,6 +426,9 @@ int main(int argc, char **argv)
             ezPresent();
             printf("  at %.2fs: %d clips drawn, %d missing\n", at,
                    ez2_bga_drawn(bga), ez2_bga_missing(bga));
+            if (ez2_bga_decorations(bga))
+                printf("  %d flag/cloth decoration(s) current - recognized, "
+                       "not rendered (scr.h)\n", ez2_bga_decorations(bga));
             ez2_bga_close(bga);
         }
         ezPlatformShutdown();

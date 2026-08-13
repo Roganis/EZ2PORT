@@ -47,6 +47,10 @@ void ez2_bga_draw(ez2_bga *b, double seconds);
  * look identical otherwise. */
 int  ez2_bga_drawn(const ez2_bga *b);
 int  ez2_bga_missing(const ez2_bga *b);
+/* How many flag/cloth decoration records (.scr types 4 and 5 - see scr.h)
+ * have become current so far. The port recognizes them and does not render
+ * them; a nonzero count is the tools' cue to say so. */
+int  ez2_bga_decorations(const ez2_bga *b);
 
 /* The scene's last tick, in seconds - what a caller needs to know whether the
  * animation has run out before the song has. */

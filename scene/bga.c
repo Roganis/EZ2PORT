@@ -39,7 +39,7 @@ struct ez2_bga {
     ez2_scr  scr;
     char     dir[1024];          /* where the clips live - beside the .scr */
     Section  sec[EZ2_SCR_SECTIONS];
-    int      drawn, missing;
+    int      drawn, missing, decorations;
     unsigned last_tick;
 #ifdef EZ2_HAVE_VIDEO
     ez2_video *vid;
@@ -418,8 +418,18 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
             continue;
         }
         e = &b->scr.events[live[i]];
-        if (!EZ2_SCR_IS_STR(e->type))
-            continue;                        /* types 4 and 5 are not clips */
+        if (!EZ2_SCR_IS_STR(e->type)) {
+            /* Types 4 and 5 are the flag and cloth-mesh DECORATIONS
+             * (scr.h) - textured 3D ornaments, not clips. The port does
+             * not render them; count each once so the tools can say so
+             * rather than pretending the record is not there. */
+            if (b->sec[i].event != live[i]) {
+                free_section(&b->sec[i]);
+                b->sec[i].event = live[i];
+                b->decorations++;
+            }
+            continue;
+        }
 
         if (b->sec[i].event != live[i]) {
             free_section(&b->sec[i]);
@@ -429,16 +439,33 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
             }
         }
         /* A .scr tick and a .str frame are both 60 Hz, so a clip's frame is
-         * simply how long it has been running. */
-        for (L = 0; L < b->sec[i].clip.layer_count; L++)
-            draw_layer(&b->sec[i].clip.layers[L], &b->sec[i].layers[L],
-                       (int)(tick - e->tick));
+         * simply how long it has been running - MODULO the clip for a
+         * type-3 record and BOUNDED by it for a type-2: the player's
+         * advance @0x4029b0 rewinds a looping clip when every layer has
+         * finished and DETACHES a one-shot one, so a finished one-shot
+         * layer goes dark rather than freezing on its last pose. Legacy
+         * clips store no frame count and keep the old freeze. */
+        {
+            int fr = (int)(tick - e->tick);
+            int n = b->sec[i].clip.frame_count;
+
+            if (n > 0) {
+                if (e->type == EZ2_SCR_LOOP)
+                    fr %= n;
+                else if (fr >= n)
+                    continue;
+            }
+            for (L = 0; L < b->sec[i].clip.layer_count; L++)
+                draw_layer(&b->sec[i].clip.layers[L], &b->sec[i].layers[L],
+                           fr);
+        }
         b->drawn++;
     }
 }
 
 int    ez2_bga_drawn(const ez2_bga *b)   { return b ? b->drawn : 0; }
 int    ez2_bga_missing(const ez2_bga *b) { return b ? b->missing : 0; }
+int    ez2_bga_decorations(const ez2_bga *b) { return b ? b->decorations : 0; }
 double ez2_bga_length(const ez2_bga *b)  { return b ? b->last_tick / 60.0 : 0.0; }
 
 int ez2_bga_has_video(const ez2_bga *b)
