@@ -722,6 +722,11 @@ static int run_select(const ez2_songdb *db, const char *root,
     Fade fd;
     ez2_bga_video *bg = 0;
     ez2_bga_clip *bgclip = 0, *layout = 0;
+    /* THE PREVIEW: system\preview\<key>.ssf, 462 of them shipped - the
+     * wheel plays the cursor song's snippet after a short dwell, looped,
+     * the way the cabinet does. */
+    EzSound *prev = 0;
+    int prev_for = -1, last_cursor = -1, cursor_since = 0;
 
     /* The screen's own scenery, per the ctor's manifest @0x435390: the
      * SongSelect_BG movie at the back, songselect_bg.str's animated layer
@@ -754,6 +759,7 @@ static int run_select(const ez2_songdb *db, const char *root,
             ez2_bga_video_free(bg);
             ez2_bga_clip_free(bgclip);
             ez2_bga_clip_free(layout);
+            if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
             return 1;
         }
 
@@ -778,6 +784,7 @@ static int run_select(const ez2_songdb *db, const char *root,
                 ez2_bga_video_free(bg);
                 ez2_bga_clip_free(bgclip);
                 ez2_bga_clip_free(layout);
+                if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
                 return 0;          /* the cursor's song has no such tier */
             }
         }
@@ -785,7 +792,29 @@ static int run_select(const ez2_songdb *db, const char *root,
             ez2_bga_video_free(bg);
             ez2_bga_clip_free(bgclip);
             ez2_bga_clip_free(layout);
+            if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
             return picked;
+        }
+
+        if (st->cursor != last_cursor) {
+            last_cursor = st->cursor;
+            cursor_since = frames;
+        }
+        if (prev_for != st->cursor && frames - cursor_since >= 20 &&
+            st->cursor >= 0 && st->cursor < db->count) {
+            char pp[2048], leaf[160];
+
+            if (prev) {
+                ezSoundStop(prev);
+                ezSoundFree(prev);
+                prev = 0;
+            }
+            prev_for = st->cursor;
+            snprintf(leaf, sizeof leaf, "system\\preview\\%s.ssf",
+                     db->entries[st->cursor].key);
+            if (ez2_vfs_resolve(root, leaf, pp, sizeof pp) &&
+                (prev = ezSoundLoad(pp)) != 0)
+                ezSoundPlay(prev, 1);
         }
 
         select_refresh(st, db, root, mode_name);
@@ -865,6 +894,7 @@ static int run_select(const ez2_songdb *db, const char *root,
     ez2_bga_video_free(bg);
     ez2_bga_clip_free(bgclip);
     ez2_bga_clip_free(layout);
+    if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
     return 0;
 }
 
