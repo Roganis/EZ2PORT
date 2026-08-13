@@ -1135,7 +1135,9 @@ static int run_name_entry(const char *root, const char *mode_name,
     static const char charset[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_- .";
     ez2_mode_ranking mr;
     char name[EZ2_RANK_NAME + 1], snd[2048];
-    EzSound *bgm = 0;
+    EzSound *bgm = 0, *sfx_turn = 0, *sfx_move = 0, *sfx_ok = 0;
+    ez2_bga_clip *bgclip = 0;
+    ez2_bga_video *bgvid = 0;
     int frames = 0, pos = 0, i;
     unsigned int deadline = ezTimeMs() + 30000;
     Fade fd;
@@ -1143,6 +1145,25 @@ static int run_name_entry(const char *root, const char *mode_name,
     fade_reset(&fd);
 
     ez2_mode_ranking_load(root, mode_name, &mr);
+
+    /* The screen's own scenery and sounds, per the RankingDirector ctor's
+     * manifest @0x457a90: rankingbg.str behind everything, and the move /
+     * next / rank samples on the picker's actions. */
+    if (ez2_vfs_resolve(root, "system\\ranking\\BG\\Ranking_bg.spv",
+                        snd, sizeof snd))
+        bgvid = ez2_bga_video_open(snd);
+    if (ez2_vfs_resolve(root, "system\\ranking\\BG\\rankingbg.str",
+                        snd, sizeof snd))
+        bgclip = ez2_bga_clip_open(snd);
+    if (ez2_vfs_resolve(root, "system\\ranking\\rankingmove.ssf",
+                        snd, sizeof snd))
+        sfx_turn = ezSoundLoad(snd);
+    if (ez2_vfs_resolve(root, "system\\ranking\\rankingnext.ssf",
+                        snd, sizeof snd))
+        sfx_move = ezSoundLoad(snd);
+    if (ez2_vfs_resolve(root, "system\\ranking\\rank.ssf",
+                        snd, sizeof snd))
+        sfx_ok = ezSoundLoad(snd);
     snprintf(name, sizeof name, "%-8.8s",
              (name_io && name_io[0]) ? name_io : EZ2_RANK_DEFAULT_NAME);
 
@@ -1166,6 +1187,10 @@ static int run_name_entry(const char *root, const char *mode_name,
 
         ezBeginFrame();
         ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+        if (bgvid)
+            ez2_bga_video_draw(bgvid, frames / 60.0);
+        if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
+            ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
         ezSetTextScale(g_font_ok ? 2 : 3);
         ezDrawText(16, 20, "RANKING", 0xffffff40);
         ezSetTextScale(g_font_ok ? 1 : 2);
@@ -1217,15 +1242,19 @@ static int run_name_entry(const char *root, const char *mode_name,
                 ci += (ev[k].channel == EZ_IN_SCRATCH_UP) ? 1 : -1;
                 ci = (ci + (int)sizeof charset - 1) % ((int)sizeof charset - 1);
                 name[pos] = charset[ci];
+                if (sfx_turn) ezSoundPlay(sfx_turn, 0);
                 break;
             case EZ_IN_KEY1: case EZ_IN_KEY2:
                 if (pos > 0) pos--;
+                if (sfx_move) ezSoundPlay(sfx_move, 0);
                 break;
             case EZ_IN_KEY4: case EZ_IN_KEY5:
                 if (pos < EZ2_RANK_NAME - 1) pos++;
+                if (sfx_move) ezSoundPlay(sfx_move, 0);
                 break;
             case EZ_IN_START:
                 done = 1;
+                if (sfx_ok) ezSoundPlay(sfx_ok, 0);
                 break;
             default:
                 break;
@@ -1239,6 +1268,11 @@ static int run_name_entry(const char *root, const char *mode_name,
         ezSoundStop(bgm);
         ezSoundFree(bgm);
     }
+    if (sfx_turn) ezSoundFree(sfx_turn);
+    if (sfx_move) ezSoundFree(sfx_move);
+    if (sfx_ok)   ezSoundFree(sfx_ok);
+    ez2_bga_clip_free(bgclip);
+    ez2_bga_video_free(bgvid);
     if (name_io)
         snprintf(name_io, name_n, "%s", name);
     return ezPlatformPump();
