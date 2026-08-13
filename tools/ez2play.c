@@ -348,7 +348,14 @@ typedef struct {
  * roadmap, not a defect here; the KEY is always ASCII, so the cursor line
  * prints it and something is always readable. */
 
-#define SELECT_ROWS 16
+/* Ten wheel rows: each holds a 256x32 title picture plus disc art, so the
+ * row pitch is the title's height with a little air, not a text line's. */
+#define SELECT_ROWS   10
+#define SELECT_ROW_H  36
+#define SELECT_TOP_Y  44
+/* The window cache holds a couple of rows beyond the visible ten so a
+ * one-step scroll re-uses nine loads instead of discarding them. */
+#define SELECT_CACHE  (SELECT_ROWS + 2)
 
 /* --shot writes ONCE per process. A session draws three screens and they
  * would otherwise take turns overwriting the file; first-to-its-budget wins,
@@ -363,6 +370,15 @@ static void take_shot(const char *shot)
     printf("screenshot: %s\n", ezScreenShot(shot) ? "written" : "FAILED");
 }
 
+/* One wheel row's assets. `idx` is the db entry the slot currently holds
+ * (-1 empty); a NULL texture with idx set means the load failed once and is
+ * not retried every frame. */
+typedef struct {
+    int        idx;
+    EzTexture *title;
+    EzTexture *disc;
+} SelectRowTex;
+
 typedef struct {
     int             cursor;                  /* index into db->entries */
     int             tier;                    /* the tier the cursor sits on */
@@ -374,15 +390,15 @@ typedef struct {
      * tables leave the name field empty, and the reason is that song select
      * never reads it: its preload loop @0x4361a0 formats the table KEY into
      * `system\songname\%s.bmp` (@0x48cfb8) and loads that. The same key also
-     * feeds the disc art (@0x48cfd0) and the ranking reader (@0x430cf0), which
-     * is what proves all three are keyed alike.
+     * feeds the disc art (`system\discsmall\%s.bmp`, @0x48cfd0) and the
+     * ranking reader (@0x430cf0), which is what proves all three are keyed
+     * alike.
      *
      * The original loads all of them up front - it has a cabinet's worth of
-     * memory and one screen to fill. This loads the highlighted one only,
-     * which is the one a player is reading, and remembers a failure so a song
-     * with no asset does not retry every frame. */
-    EzTexture      *title;
-    int             title_for;
+     * memory and one screen to fill. This caches the visible WINDOW keyed by
+     * entry index, so the wheel shows every row's picture while a scroll
+     * step costs one load, not ten. */
+    SelectRowTex    rowtex[SELECT_CACHE];
 } SelectState;
 
 /* CV2Mix is the exception, gated on g_1b2eb6c @0x43625d, and it differs in
@@ -428,23 +444,64 @@ static void select_title_path(const char *mode_name, const ez2_song_entry *e,
     snprintf(out, n, "system\\songname\\%s.bmp", e->key);
 }
 
-static void select_refresh(SelectState *st, const ez2_songdb *db,
-                           const char *root, const char *mode_name)
+/* Where the visible window starts: cursor mid-list when the list allows. */
+static int select_top(const SelectState *st, int count)
+{
+    int top = st->cursor - SELECT_ROWS / 2;
+
+    if (top > count - SELECT_ROWS) top = count - SELECT_ROWS;
+    if (top < 0) top = 0;
+    return top;
+}
+
+/* CV2's Discsmall is a set of GENERIC level discs (tglv01..) picked by a
+ * record field that has not been read, so CV2 rows get no disc rather than
+ * a guessed one. The ordinary path is the preload loop's own (@0x48cfd0). */
+static int select_disc_path(const char *mode_name, const ez2_song_entry *e,
+                            char *out, size_t n)
+{
+    if (mode_name && strncmp(mode_name, "CV2", 3) == 0)
+        return 0;
+    snprintf(out, n, "system\\discsmall\\%s.bmp", e->key);
+    return 1;
+}
+
+static void select_row_drop(SelectRowTex *r)
+{
+    if (r->title) ezTextureFree(r->title);
+    if (r->disc)  ezTextureFree(r->disc);
+    r->title = r->disc = 0;
+    r->idx = -1;
+}
+
+static void select_free(SelectState *st)
 {
     int i;
 
-    if (st->title_for != st->cursor) {
+    for (i = 0; i < SELECT_CACHE; i++)
+        select_row_drop(&st->rowtex[i]);
+}
+
+static void select_refresh(SelectState *st, const ez2_songdb *db,
+                           const char *root, const char *mode_name)
+{
+    int i, top = select_top(st, db->count);
+
+    (void)root;
+    /* Fill the visible window's cache slots. A slot is keyed by entry index
+     * modulo the cache size, so a one-step scroll evicts exactly one row. */
+    for (i = top; i < top + SELECT_ROWS && i < db->count; i++) {
+        SelectRowTex *r = &st->rowtex[i % SELECT_CACHE];
         char path[512];
 
-        if (st->title)
-            ezTextureFree(st->title);
-        st->title = 0;
-        st->title_for = st->cursor;
-        if (st->cursor >= 0 && st->cursor < db->count) {
-            select_title_path(mode_name, &db->entries[st->cursor],
-                              path, sizeof path);
-            st->title = ezTextureLoad(path);
-        }
+        if (r->idx == i)
+            continue;
+        select_row_drop(r);
+        r->idx = i;
+        select_title_path(mode_name, &db->entries[i], path, sizeof path);
+        r->title = ezTextureLoad(path);
+        if (select_disc_path(mode_name, &db->entries[i], path, sizeof path))
+            r->disc = ezTextureLoad(path);
     }
 
     if (st->charts_for == st->cursor)
@@ -463,8 +520,26 @@ static void select_refresh(SelectState *st, const ez2_songdb *db,
     st->tier = st->chart_count ? st->charts[0].tier : 0;
 }
 
+/* One textured blit with the state the seam needs around it. Mode 0 is
+ * texture MODULATE diffuse on both colour and alpha - the plain blit, and
+ * the one that honours the colour key .abm uses in place of an alpha
+ * channel. The seam's state is persistent, so the bind is undone or the
+ * next ezDrawText paints with it. */
+static void draw_texture(EzTexture *t, float x, float y, float w, float h,
+                         unsigned int color)
+{
+    ezSetCombiner(0);
+    ezBindTexture(0, t);
+    ezDrawTex(t, x, y, w, h, color);
+    ezBindTexture(0, 0);
+}
+
+/* THE WHEEL. Every visible row shows the song's own pictures - the disc at
+ * the left, the 256x32 title beside it - the way the cabinet's select does,
+ * with the text key as the fallback for a row whose asset is missing.
+ * `stage`/`rounds` are the session's position, 0/0 outside a session. */
 static void draw_select(const ez2_songdb *db, const SelectState *st,
-                        const char *mode_name)
+                        const char *mode_name, int stage, int rounds)
 {
     char line[128];
     int top, row, i;
@@ -475,69 +550,80 @@ static void draw_select(const ez2_songdb *db, const SelectState *st,
     ezSetTextScale(g_font_ok ? 1 : 2);
     snprintf(line, sizeof line, "%s   %d SONGS", mode_name, db->count);
     ezDrawText(16, 12, line, 0xffffff40);
+    if (rounds > 0) {
+        snprintf(line, sizeof line, "STAGE %d/%d", stage, rounds);
+        ezDrawText(SCREEN_W - 16 - (int)strlen(line) * (g_font_ok ? 9 : 8),
+                   12, line, 0xff60c0ff);
+    }
 
-    /* Scroll so the cursor sits mid-list wherever the list is long enough. */
-    top = st->cursor - SELECT_ROWS / 2;
-    if (top > db->count - SELECT_ROWS) top = db->count - SELECT_ROWS;
-    if (top < 0) top = 0;
+    top = select_top(st, db->count);
 
     for (row = 0; row < SELECT_ROWS && top + row < db->count; row++) {
         const ez2_song_entry *e = &db->entries[top + row];
-        int y = 48 + row * 20;
+        const SelectRowTex *r = &st->rowtex[(top + row) % SELECT_CACHE];
+        int y = SELECT_TOP_Y + row * SELECT_ROW_H;
         int on = (top + row == st->cursor);
 
         if (on)
-            ezFillRect(8, y - 3, SCREEN_W - 16, 19, 0xff303048);
-        /* The key IS the title in twelve of the thirteen tables; +0x10 is only
-         * filled in for CV2Mix, where the key is a number instead. So print
-         * the name when there is one and the BPM otherwise, which is the other
-         * thing the table knows and a player can use. */
-        if (e->name[0])
-            snprintf(line, sizeof line, "%-16.16s %.24s", e->key, e->name);
-        else
-            snprintf(line, sizeof line, "%-24.24s %3d BPM", e->key,
-                     (int)e->steps[0].b);
-        ezDrawText(16, y, line, on ? 0xffffffff : 0xff909090);
+            ezFillRect(8, y - 2, SCREEN_W - 16, SELECT_ROW_H - 1, 0xff303048);
+
+        if (r->idx == top + row && r->disc)
+            draw_texture(r->disc, 16.0f, (float)y, 32.0f, 32.0f,
+                         on ? 0xffffffff : 0xffb0b0b0);
+
+        if (r->idx == top + row && r->title) {
+            int tw = 0, th = 0;
+
+            ezTextureSize(r->title, &tw, &th);
+            draw_texture(r->title, 56.0f, (float)y, (float)tw, (float)th,
+                         on ? 0xffffffff : 0xffa0a0a0);
+        } else {
+            /* The key IS the title in twelve of the thirteen tables; the
+             * name field is only filled in for CV2Mix, where the key is a
+             * number instead. Print the name when there is one and the BPM
+             * otherwise, which is the other thing the table knows and a
+             * player can use. */
+            if (e->name[0])
+                snprintf(line, sizeof line, "%-16.16s %.24s", e->key, e->name);
+            else
+                snprintf(line, sizeof line, "%-24.24s %3d BPM", e->key,
+                         (int)e->steps[0].b);
+            ezDrawText(56, y + 8, line, on ? 0xffffffff : 0xff909090);
+        }
+
+        /* The cursor row carries its level too, at the right edge, so the
+         * wheel answers "what am I about to play" without a second look. */
+        if (on) {
+            for (i = 0; i < st->chart_count; i++)
+                if (st->charts[i].tier == st->tier) {
+                    snprintf(line, sizeof line, "LV %d", st->charts[i].level);
+                    ezDrawText(SCREEN_W - 90, y + 8, line, 0xffffff40);
+                    break;
+                }
+        }
     }
 
-    /* The cursor line's tiers and their levels - the numbers select prints.
-     * Which one is chosen is shown by COLOUR, not by a marker character: the
-     * HUD font is 3x5 and has no punctuation to spare. */
+    /* The cursor song's tiers and their levels. Which one is chosen is shown
+     * by COLOUR, not by a marker character: the HUD font is 3x5 and has no
+     * punctuation to spare. */
     {
         int x = 16;
+        int y = SELECT_TOP_Y + SELECT_ROWS * SELECT_ROW_H + 8;
+
         for (i = 0; i < st->chart_count; i++) {
             int here = st->charts[i].tier == st->tier;
             snprintf(line, sizeof line, "%s %d",
                      ez2_songdb_tier_name(st->charts[i].tier),
                      st->charts[i].level);
-            ezDrawText(x, 48 + SELECT_ROWS * 20 + 12, line,
-                       here ? 0xffffffff : 0xff606060);
+            ezDrawText(x, y, line, here ? 0xffffffff : 0xff606060);
             x += 90;
         }
         if (!st->chart_count)
-            ezDrawText(16, 48 + SELECT_ROWS * 20 + 12, "NO CHART", 0xffff6060);
-    }
+            ezDrawText(16, y, "NO CHART", 0xffff6060);
 
-    /* The highlighted song's title, drawn at its own size - 256x32 on every
-     * asset looked at. Nothing stands in for it when it is missing: the key is
-     * already on the cursor line, so a blank here is honest. */
-    if (st->title) {
-        int tw = 0, th = 0;
-
-        ezTextureSize(st->title, &tw, &th);
-        /* Mode 0 is texture MODULATE diffuse on both colour and alpha - the
-         * plain blit, and the one that honours the colour key .abm uses in
-         * place of an alpha channel. The seam's state is persistent, so the
-         * bind has to be undone or the next ezDrawText paints with it. */
-        ezSetCombiner(0);
-        ezBindTexture(0, st->title);
-        ezDrawTex(st->title, (float)(SCREEN_W - tw - 16),
-                  (float)(48 + SELECT_ROWS * 20 + 4),
-                  (float)tw, (float)th, 0xffffffff);
-        ezBindTexture(0, 0);
+        ezDrawText(16, y + 22,
+                   "A/Q SONG   S/K LEVEL   ENTER PLAY   ESC QUIT", 0xff707070);
     }
-    ezDrawText(16, 48 + SELECT_ROWS * 20 + 34,
-               "A/Q SONG   S/K LEVEL   ENTER PLAY   ESC QUIT", 0xff707070);
 }
 
 /* Run the select screen until something is chosen. Returns 1 with `out` set,
@@ -548,7 +634,7 @@ static void draw_select(const ez2_songdb *db, const SelectState *st,
 static int run_select(const ez2_songdb *db, const char *root,
                       const char *mode_name, SelectState *st,
                       ez2_song_chart *out, int frame_limit, const char *shot,
-                      int auto_pick)
+                      int auto_pick, int stage, int rounds)
 {
     int frames = 0;
 
@@ -575,7 +661,7 @@ static int run_select(const ez2_songdb *db, const char *root,
 
         select_refresh(st, db, root, mode_name);
         ezBeginFrame();
-        draw_select(db, st, mode_name);
+        draw_select(db, st, mode_name, stage, rounds);
         ezEndFrame();
         if (frame_limit > 0 && frames == frame_limit - 1)
             take_shot(shot);
@@ -632,7 +718,8 @@ static int run_select(const ez2_songdb *db, const char *root,
 /* The result screen. Everything on it already existed as printf output; this
  * only puts it where a player can read it. Returns 0 if the window closed. */
 static int run_result(const PlayResult *r, const char *player,
-                      int frame_limit, const char *shot)
+                      int frame_limit, const char *shot,
+                      int stage, int rounds)
 {
     int frames = 0;
     static const char *const kJudge[] = { "KOOL", "COOL", "GOOD", "FAIL",
@@ -656,6 +743,11 @@ static int run_result(const PlayResult *r, const char *player,
         ezDrawText(16, 20, r->sc.failed ? "STAGE FAILED" : "STAGE CLEAR",
                    r->sc.failed ? 0xffff6060 : 0xff60ff60);
         ezSetTextScale(g_font_ok ? 1 : 2);
+        if (rounds > 0) {
+            snprintf(line, sizeof line, "STAGE %d/%d", stage, rounds);
+            ezDrawText(SCREEN_W - 16 - (int)strlen(line) * (g_font_ok ? 9 : 8),
+                       20, line, 0xff60c0ff);
+        }
 
         y = 76;
         for (i = 0; i < 5; i++, y += 22) {
@@ -1550,7 +1642,8 @@ int main(int argc, char **argv)
 
             memset(&st, 0, sizeof st);
             st.charts_for = -1;
-            st.title_for  = -1;
+            for (i = 0; i < SELECT_CACHE; i++)
+                st.rowtex[i].idx = -1;
             /* --song starts the cursor there AND plays it straight away, which
              * is what makes the whole chain runnable with nobody at the
              * keyboard. --tier picks which of its charts. */
@@ -1667,7 +1760,9 @@ int main(int argc, char **argv)
                         if (!pick.path[0])
                             out.quit = 1;
                     } else if (!run_select(&db, root, mode_arg, &st, &pick,
-                                           frame_limit, shot, auto_play)) {
+                                           frame_limit, shot, auto_play,
+                                           ez2_session_stage(&sess),
+                                           ez2_session_rounds(&sess))) {
                         out.quit = 1;
                     }
                     break;
@@ -1696,7 +1791,9 @@ int main(int argc, char **argv)
                      * for game over. The port has no result screen that can
                      * ask, so nothing sets result_game_over yet - and saying
                      * so is better than borrowing the wrong outcome. */
-                    if (!run_result(&res, player, frame_limit, shot))
+                    if (!run_result(&res, player, frame_limit, shot,
+                                    ez2_session_stage(&sess),
+                                    ez2_session_rounds(&sess)))
                         out.quit = 1;
                     break;
 
@@ -1724,6 +1821,7 @@ int main(int argc, char **argv)
             case EZ2_END_STAGES_DONE: puts("session: all stages played");  break;
             default:                  break;
             }
+            select_free(&st);
         }
     }
 
