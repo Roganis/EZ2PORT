@@ -901,6 +901,7 @@ static int run_select(const ez2_songdb *db, const char *root,
 /* The result screen. Everything on it already existed as printf output; this
  * only puts it where a player can read it. Returns 0 if the window closed. */
 static int run_result(const PlayResult *r, const char *player,
+                      const char *root_for_result,
                       int frame_limit, const char *shot,
                       int stage, int rounds)
 {
@@ -912,6 +913,36 @@ static int run_result(const PlayResult *r, const char *player,
     double rate = ez2_score_rate(&r->sc, r->total_notes);
     unsigned int deadline = ezTimeMs() + 30000;
     Fade fd;
+    /* The ResultDirector ctor's manifest @0x451f10: the screen's backdrop
+     * splits by OUTCOME - BG.str for a clear, bg_GameOver.str for a fail -
+     * with result_bgm behind it and the Rank / Rank_Fail stinger on top. */
+    ez2_bga_clip *bgclip = 0;
+    EzSound *bgm = 0, *sting = 0;
+
+    {
+        char pp[2048];
+
+        if (ez2_vfs_resolve(root_for_result,
+                            r->sc.failed
+                                ? "system\\Result\\bg_GameOver.str"
+                                : "system\\Result\\BG.str",
+                            pp, sizeof pp))
+            bgclip = ez2_bga_clip_open(pp);
+        if (ez2_vfs_resolve(root_for_result, "system\\Result\\result_bgm.wav",
+                            pp, sizeof pp) ||
+            ez2_vfs_resolve(root_for_result, "system\\Result\\result_bgm.ssf",
+                            pp, sizeof pp))
+            bgm = ezSoundLoad(pp);
+        if (ez2_vfs_resolve(root_for_result,
+                            r->sc.failed ? "system\\Result\\Rank_Fail.ssf"
+                                         : "system\\Result\\Rank.ssf",
+                            pp, sizeof pp))
+            sting = ezSoundLoad(pp);
+        if (bgm)
+            ezSoundPlay(bgm, 1);
+        if (sting)
+            ezSoundPlay(sting, 0);
+    }
 
     fade_reset(&fd);
 
@@ -920,13 +951,18 @@ static int run_result(const PlayResult *r, const char *player,
         char line[128];
         int nev, i, y;
 
-        if (fade_gone(&fd, frames))
+        if (fade_gone(&fd, frames) ||
+            (frame_limit >= 0 && frames >= frame_limit)) {
+            ez2_bga_clip_free(bgclip);
+            if (bgm) { ezSoundStop(bgm); ezSoundFree(bgm); }
+            if (sting) ezSoundFree(sting);
             return 1;
-        if (frame_limit >= 0 && frames >= frame_limit)
-            return 1;
+        }
 
         ezBeginFrame();
         ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+        if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
+            ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
         ezSetTextScale(g_font_ok ? 2 : 3);
         ezDrawText(16, 20, r->sc.failed ? "STAGE FAILED" : "STAGE CLEAR",
                    r->sc.failed ? 0xffff6060 : 0xff60ff60);
@@ -985,6 +1021,9 @@ static int run_result(const PlayResult *r, const char *player,
             fade_leave(&fd, frames);
         ezSleepMs(8);
     }
+    ez2_bga_clip_free(bgclip);
+    if (bgm) { ezSoundStop(bgm); ezSoundFree(bgm); }
+    if (sting) ezSoundFree(sting);
     return 0;
 }
 
@@ -2557,7 +2596,7 @@ tables_done:
                      * for game over. The port has no result screen that can
                      * ask, so nothing sets result_game_over yet - and saying
                      * so is better than borrowing the wrong outcome. */
-                    if (!run_result(&res, player, passive_limit, shot,
+                    if (!run_result(&res, player, root, passive_limit, shot,
                                     ez2_session_stage(&sess),
                                     ez2_session_rounds(&sess)))
                         out.quit = 1;
