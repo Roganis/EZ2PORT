@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# EZ2PORT - one-click session launcher.
+#
+# Runs the full port session: mode intro -> song wheel -> stages -> result ->
+# name entry -> outro, with the game's own art, sounds and transitions.
+#
+# Configuration comes from, in order:
+#   1. arguments:      ez2port.sh [MODE] [extra ez2play args...]
+#   2. environment:    EZ2_ROOT, EZ2_EXE, EZ2_MODE
+#   3. config file:    ~/.config/ez2port.conf   (KEY=VALUE lines)
+#
+# The config file is per-machine and not part of the repository; the desktop
+# entry this repo's tooling writes points here.
+#
+# Keys (the built-in defaults; --keys FILE overrides, see keys.example.ini):
+#   S D F J K   the five keys        A / Q       scratch up / down
+#   SPACE       pedal                ENTER       start / confirm
+#   ESC         quit
+set -u
+
+# Launched from a desktop entry there is no terminal to print to, so an
+# error goes to a notification as well as stderr.
+fail() {
+    echo "ez2port: $*" >&2
+    command -v notify-send >/dev/null && notify-send "EZ2PORT" "$*"
+    exit 1
+}
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/ez2port.conf"
+
+# The environment outranks the config file, so remember it before the
+# config is sourced - sourcing would otherwise silently clobber it.
+ENV_ROOT="${EZ2_ROOT:-}"
+ENV_EXE="${EZ2_EXE:-}"
+ENV_MODE="${EZ2_MODE:-}"
+
+[ -f "$CONF" ] && . "$CONF"
+
+MODE="${1:-${ENV_MODE:-${EZ2_MODE:-StreetMix}}}"
+[ $# -gt 0 ] && shift
+
+ROOT="${ENV_ROOT:-${EZ2_ROOT:-}}"
+EXE="${ENV_EXE:-${EZ2_EXE:-}}"
+
+if [ -z "$ROOT" ] || [ ! -d "$ROOT" ]; then
+    fail "set EZ2_ROOT to the game directory (holding EZ2AC_Unpacked.exe, system/ and sound/) in the environment or in $CONF"
+fi
+[ -z "$EXE" ] && EXE="$ROOT/EZ2AC_Unpacked.exe"
+[ -f "$EXE" ] || fail "no executable at $EXE (set EZ2_EXE)"
+
+BIN="$HERE/build/ez2play"
+[ -x "$BIN" ] || fail "$BIN is not built - from $HERE/build run: cmake .. && make ez2play"
+
+# --save is what the cabinet does: finishing a chart writes its top five,
+# and a placing session gets the name-entry screen. It touches only the
+# rank_*.bin files beside the sounds.
+exec "$BIN" --exe "$EXE" --root "$ROOT" --mode "$MODE" --select --save "$@"
