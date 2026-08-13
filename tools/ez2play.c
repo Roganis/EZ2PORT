@@ -1171,7 +1171,10 @@ static int run_name_entry(const char *root, const char *mode_name,
                           long session_score, char *name_io, size_t name_n,
                           int frame_limit, const char *shot)
 {
-    static const char charset[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_- .";
+    /* The game's own picker charset, read off the glyph-map build in
+     * RankingDirector's ctor (the string @0x4ae454 indexing r_fon_%02d). */
+    static const char charset[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<>()*^_/-;. ";
     ez2_mode_ranking mr;
     char name[EZ2_RANK_NAME + 1], snd[2048];
     EzSound *bgm = 0, *sfx_turn = 0, *sfx_move = 0, *sfx_ok = 0;
