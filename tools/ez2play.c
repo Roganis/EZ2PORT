@@ -329,6 +329,11 @@ typedef struct {
     int          place;         /* ranking slot 0..4, or -1 for none */
     ez2_ranking  table;
     int          have_table;
+    /* Which file the placement above went into, so the session's name-entry
+     * screen can put the entered name on it afterwards - the game's own
+     * order: the result places the score, the ranking screen names it. */
+    char         rank_key[EZ2_STAGE_NAME];
+    int          rank_tier;
 } PlayResult;
 
 /* ---- the two screens either side of a chart ------------------------------ */
@@ -650,14 +655,15 @@ static int run_select(const ez2_songdb *db, const char *root,
         EzInputEvent ev[32];
         int nev, i;
 
-        if (frame_limit >= 0 && frames >= frame_limit) {
-            /* WITH NOBODY AT THE KEYBOARD the frame limit means "time is up".
-             * For a person that is a quit; under --auto it has to be a PICK,
-             * or a session can never reach its second stage unattended and
-             * the whole flow is untestable. */
+        /* WITH NOBODY AT THE KEYBOARD the frame limit means "time is up".
+         * For a person that is a quit; under --auto it is a PICK, and it
+         * happens after a short beat rather than the whole budget - an
+         * unattended session should not idle at a menu. */
+        if (auto_pick &&
+            frames >= ((frame_limit >= 0 && frame_limit < 30) ? frame_limit
+                                                              : 30)) {
             int k;
-            if (!auto_pick)
-                return 0;
+            take_shot(shot);       /* the wheel as last presented */
             select_refresh(st, db, root, mode_name);
             for (k = 0; k < st->chart_count; k++)
                 if (st->charts[k].tier == st->tier) {
@@ -666,6 +672,8 @@ static int run_select(const ez2_songdb *db, const char *root,
                 }
             return 0;              /* the cursor's song has no such tier */
         }
+        if (frame_limit >= 0 && frames >= frame_limit)
+            return 0;
 
         select_refresh(st, db, root, mode_name);
         ezBeginFrame();
@@ -859,26 +867,25 @@ static int run_clip_screen(ez2_bga_clip *clip, const char *sound_path,
     return ezPlatformPump();
 }
 
-/* THE MODE INTRO, straight from the matched ctor @0x46a260: Mode_Intro.str
+/* A MODE IN/OUT CLIP, straight from the matched ctor @0x46a260: the clip
  * with the mode's OWN text plate stored into layers 4 (mask) and 5 (plate),
  * slot 0 - modetext%02d(_m), numbered from 1 by the game's mode index,
- * which the port's ez2_mode enum matches with no translation. The sample
- * the ctor names is ModeIntro.wav; the tree ships ModeIntro.ssf, so both
- * spellings are tried. A missing clip skips the screen and says so - the
- * session step still completes. */
-static int run_mode_intro(const char *root, const char *mode_name,
-                          int frame_limit, const char *shot)
+ * which the port's ez2_mode enum matches with no translation. Mode_Intro
+ * and Mode_Outro share the shape; the ctor's sample is the intro's only.
+ * A missing clip skips the screen and says so - the session step still
+ * completes. */
+static int run_mode_clip(const char *root, const char *mode_name,
+                         const char *str_ref, const char *snd_path,
+                         int frame_limit, const char *shot)
 {
     char path[2048], img[2048];
     ez2_bga_clip *clip;
     ez2_mode m = ez2_mode_from_name(mode_name);
     int rc;
 
-    if (!ez2_vfs_resolve(root,
-                         "system\\modeselect\\VF_ModeInout\\Mode_Intro.str",
-                         path, sizeof path) ||
+    if (!ez2_vfs_resolve(root, str_ref, path, sizeof path) ||
         (clip = ez2_bga_clip_open(path)) == 0) {
-        puts("(mode intro: clip missing - skipped)");
+        printf("(%s: clip missing - skipped)\n", str_ref);
         return 1;
     }
 
@@ -897,15 +904,165 @@ static int run_mode_intro(const char *root, const char *mode_name,
         ez2_bga_clip_set_texture(clip, 5, 0, img);
     }
 
-    if (!ez2_vfs_resolve(root, "system\\modeselect\\ModeIntro.wav",
-                         path, sizeof path) &&
-        !ez2_vfs_resolve(root, "system\\modeselect\\ModeIntro.ssf",
-                         path, sizeof path))
-        path[0] = 0;
-
-    rc = run_clip_screen(clip, path[0] ? path : 0, frame_limit, shot);
+    rc = run_clip_screen(clip, snd_path, frame_limit, shot);
     ez2_bga_clip_free(clip);
     return rc;
+}
+
+static int run_mode_intro(const char *root, const char *mode_name,
+                          int frame_limit, const char *shot)
+{
+    char snd[2048];
+
+    /* The ctor names ModeIntro.wav; the tree ships ModeIntro.ssf. */
+    if (!ez2_vfs_resolve(root, "system\\modeselect\\ModeIntro.wav",
+                         snd, sizeof snd) &&
+        !ez2_vfs_resolve(root, "system\\modeselect\\ModeIntro.ssf",
+                         snd, sizeof snd))
+        snd[0] = 0;
+    return run_mode_clip(root, mode_name,
+                         "system\\modeselect\\VF_ModeInout\\Mode_Intro.str",
+                         snd[0] ? snd : 0, frame_limit, shot);
+}
+
+/* THE OUTRO PLAYS ON THE WAY OUT - Mode_Outro.str (@0x492ed4, loaded by the
+ * in-game director's ctor @0x435390 beside the same plates). */
+static int run_mode_outro(const char *root, const char *mode_name,
+                          int frame_limit, const char *shot)
+{
+    return run_mode_clip(root, mode_name,
+                         "system\\modeselect\\VF_ModeInout\\Mode_Outro.str",
+                         0, frame_limit, shot);
+}
+
+/* One per-song placement waiting for its name. */
+typedef struct {
+    char mode[24];
+    char key[EZ2_STAGE_NAME];
+    int  tier;
+    int  place;
+} PendingName;
+
+/* THE RANKING SCREEN IS NAME ENTRY - the game's flow, per the owner: the
+ * RESULT places the score (@0x450690's pass) and this screen asks for the
+ * name that goes on it, feeding the per-song tables song select shows
+ * (readRanking @0x430cf0). On factory-default tables nearly every finished
+ * 1P session places, which is why the screen shows up after almost every
+ * credit. The mode-wide table (ranking_<mode>.bin, read the way the
+ * screen's own loader @0x4580e0 reads it) is drawn as the backdrop; whether
+ * the screen also WRITES that table has not been read, so the port does not.
+ *
+ * Scratch turns the letter, keys 1/5 move the cursor, START confirms. When
+ * the frame budget or the timer runs out the current name stands - a
+ * cabinet's name entry times out too. */
+static int run_name_entry(const char *root, const char *mode_name,
+                          long session_score, char *name_io, size_t name_n,
+                          int frame_limit, const char *shot)
+{
+    static const char charset[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_- .";
+    ez2_mode_ranking mr;
+    char name[EZ2_RANK_NAME + 1], snd[2048];
+    EzSound *bgm = 0;
+    int frames = 0, pos = 0, i;
+    unsigned int deadline = ezTimeMs() + 30000;
+
+    ez2_mode_ranking_load(root, mode_name, &mr);
+    snprintf(name, sizeof name, "%-8.8s",
+             (name_io && name_io[0]) ? name_io : EZ2_RANK_DEFAULT_NAME);
+
+    if (ez2_vfs_resolve(root, "system\\ranking\\ranking_bgm.wav",
+                        snd, sizeof snd) ||
+        ez2_vfs_resolve(root, "system\\ranking\\Ranking_bgm.ssf",
+                        snd, sizeof snd))
+        bgm = ezSoundLoad(snd);
+    if (bgm)
+        ezSoundPlay(bgm, 1);
+
+    while (ezPlatformPump()) {
+        EzInputEvent ev[32];
+        char line[96];
+        int nev, k, done = 0, y;
+
+        if (frame_limit >= 0 && frames >= frame_limit)
+            break;
+
+        ezBeginFrame();
+        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+        ezSetTextScale(g_font_ok ? 2 : 3);
+        ezDrawText(16, 20, "RANKING", 0xffffff40);
+        ezSetTextScale(g_font_ok ? 1 : 2);
+        ezDrawText(SCREEN_W - 16 - (int)strlen(mode_name) * (g_font_ok ? 9 : 8),
+                   26, mode_name, 0xff909090);
+
+        y = 76;
+        for (i = 0; i < 8 && i < EZ2_MODERANK_NAMED; i++, y += 22) {
+            snprintf(line, sizeof line, "%2d  %-8s %10d", i + 1,
+                     mr.name[i], mr.score[i]);
+            ezDrawText(60, y, line, 0xff707070);
+        }
+        snprintf(line, sizeof line, "YOUR SESSION %10ld", session_score);
+        ezDrawText(60, y + 8, line, 0xff60ff60);
+
+        ezDrawText(60, y + 46, "ENTER YOUR NAME", 0xffffff40);
+        for (i = 0; i < EZ2_RANK_NAME; i++) {
+            char c[2] = { name[i], 0 };
+            int x = 60 + i * 26;
+
+            if (i == pos)
+                ezFillRect(x - 3, y + 66, 22, 24, 0xff304830);
+            ezSetTextScale(g_font_ok ? 2 : 3);
+            ezDrawText(x, y + 70, c, i == pos ? 0xffffffff : 0xffc0c0c0);
+            ezSetTextScale(g_font_ok ? 1 : 2);
+        }
+
+        ezDrawText(16, SCREEN_H - 28,
+                   "A/Q LETTER   S/K CURSOR   ENTER CONFIRM", 0xff707070);
+        ezEndFrame();
+        if (frame_limit > 0 && frames == frame_limit - 1)
+            take_shot(shot);
+        ezPresent();
+        frames++;
+
+        nev = ezInputEvents(ev, 32);
+        for (k = 0; k < nev; k++) {
+            const char *at;
+            int ci;
+
+            if (!ev[k].down)
+                continue;
+            switch (ev[k].channel) {
+            case EZ_IN_SCRATCH_UP:
+            case EZ_IN_SCRATCH_DOWN:
+                at = strchr(charset, name[pos]);
+                ci = at ? (int)(at - charset) : 0;
+                ci += (ev[k].channel == EZ_IN_SCRATCH_UP) ? 1 : -1;
+                ci = (ci + (int)sizeof charset - 1) % ((int)sizeof charset - 1);
+                name[pos] = charset[ci];
+                break;
+            case EZ_IN_KEY1: case EZ_IN_KEY2:
+                if (pos > 0) pos--;
+                break;
+            case EZ_IN_KEY4: case EZ_IN_KEY5:
+                if (pos < EZ2_RANK_NAME - 1) pos++;
+                break;
+            case EZ_IN_START:
+                done = 1;
+                break;
+            default:
+                break;
+            }
+        }
+        if (done || ezTimeMs() > deadline)
+            break;
+        ezSleepMs(8);
+    }
+    if (bgm) {
+        ezSoundStop(bgm);
+        ezSoundFree(bgm);
+    }
+    if (name_io)
+        snprintf(name_io, name_n, "%s", name);
+    return ezPlatformPump();
 }
 
 /* THE GAME OVER: the gameover directory's own clip and sound, played as-is. */
@@ -1488,6 +1645,8 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         res->place = place;
         res->table = table;
         res->have_table = 1;
+        snprintf(res->rank_key, sizeof res->rank_key, "%s", rank_key);
+        res->rank_tier = (int)id.tier;
 
         if (save) {
             printf("  ---\n");
@@ -1804,6 +1963,19 @@ int main(int argc, char **argv)
             ez2_session_rules rules;
             char order[8][EZ2_STAGE_NAME];
             int  order_idx[8];
+            /* The teardown @0x42e360 accumulates every stage's score into
+             * the course summary; this is that number for the screens. */
+            long session_score = 0;
+            /* Placements waiting for the name-entry screen's name. */
+            PendingName pending[8];
+            int npending = 0;
+            /* The PASSIVE screens (result, ranking, intro, outro, game
+             * over) hold for a person and only briefly for --auto - an
+             * unattended session should not sit through five timeouts a
+             * stage. Their screenshots still fire, at the capped frame. */
+            int passive_limit = auto_play
+                ? ((frame_limit >= 0 && frame_limit < 60) ? frame_limit : 60)
+                : frame_limit;
 
             ez2_session_rules_default(&rules);
             /* HOW MANY STAGES COMES FROM THE MODE, not from a constant. The
@@ -1864,7 +2036,7 @@ int main(int argc, char **argv)
              * (DrawModeIntroDirector), so play it here, once. A closed
              * window during it quits the session through the machine, not
              * around it. */
-            if (!run_mode_intro(root, mode_arg, frame_limit, shot)) {
+            if (!run_mode_intro(root, mode_arg, passive_limit, shot)) {
                 ez2_session_outcome oq;
 
                 memset(&oq, 0, sizeof oq);
@@ -1932,6 +2104,17 @@ int main(int argc, char **argv)
                     } else {
                         out.game_code = EZ2_GAME_STAGE_END;
                         out.failed = res.sc.failed;
+                        session_score += res.sc.score;
+                        if (save && res.place >= 0 && res.have_table &&
+                            npending < (int)(sizeof pending / sizeof pending[0])) {
+                            PendingName *p = &pending[npending++];
+
+                            snprintf(p->mode, sizeof p->mode, "%s",
+                                     ez2_mode_name(res.id.mode));
+                            snprintf(p->key, sizeof p->key, "%s", res.rank_key);
+                            p->tier = res.rank_tier;
+                            p->place = res.place;
+                        }
                     }
                     break;
 
@@ -1940,7 +2123,7 @@ int main(int argc, char **argv)
                      * for game over. The port has no result screen that can
                      * ask, so nothing sets result_game_over yet - and saying
                      * so is better than borrowing the wrong outcome. */
-                    if (!run_result(&res, player, frame_limit, shot,
+                    if (!run_result(&res, player, passive_limit, shot,
                                     ez2_session_stage(&sess),
                                     ez2_session_rounds(&sess)))
                         out.quit = 1;
@@ -1948,16 +2131,45 @@ int main(int argc, char **argv)
 
                 case EZ2_STEP_GAME_OVER:
                     puts("GAME OVER");
-                    if (!run_game_over(root, frame_limit, shot))
+                    if (!run_game_over(root, passive_limit, shot))
                         out.quit = 1;
                     break;
 
                 case EZ2_STEP_RANKING:
-                    puts("(ranking screen: not implemented yet - skipped)");
+                    /* Nothing placed (or nothing was written) means nothing
+                     * to name - the cabinet skips the screen then too. */
+                    if (npending > 0) {
+                        char ename[EZ2_RANK_NAME + 1];
+                        int k;
+
+                        snprintf(ename, sizeof ename, "%s", player);
+                        if (!run_name_entry(root, mode_arg, session_score,
+                                            ename, sizeof ename,
+                                            passive_limit, shot))
+                            out.quit = 1;
+                        /* Put the entered name on every slot this session
+                         * placed - the submit at the result already wrote
+                         * the score under the default name. */
+                        for (k = 0; k < npending; k++) {
+                            ez2_ranking t;
+
+                            if (ez2_ranking_load(root, pending[k].mode,
+                                                 pending[k].key,
+                                                 pending[k].tier, &t) < 0)
+                                continue;
+                            snprintf(t.slots[pending[k].place].name,
+                                     sizeof t.slots[pending[k].place].name,
+                                     "%-8.8s", ename);
+                            ez2_ranking_save(root, pending[k].mode,
+                                             pending[k].key,
+                                             pending[k].tier, &t);
+                        }
+                        npending = 0;
+                    }
                     break;
 
                 case EZ2_STEP_MODE_INTRO:
-                    if (!run_mode_intro(root, mode_arg, frame_limit, shot))
+                    if (!run_mode_intro(root, mode_arg, passive_limit, shot))
                         out.quit = 1;
                     break;
 
@@ -1973,6 +2185,11 @@ int main(int argc, char **argv)
             case EZ2_END_STAGES_DONE: puts("session: all stages played");  break;
             default:                  break;
             }
+            /* And the outro on the way out - a completed session leaves the
+             * mode the way the game does. A quit is the player already gone;
+             * game over had its own screen. */
+            if (ez2_session_result(&sess) == EZ2_END_STAGES_DONE)
+                run_mode_outro(root, mode_arg, passive_limit, shot);
             select_free(&st);
         }
     }

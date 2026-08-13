@@ -192,6 +192,54 @@ int ez2_ranking_save(const char *root, const char *mode_name,
     return EZ2_RANKING_OK;
 }
 
+int ez2_mode_ranking_load(const char *root, const char *mode_name,
+                          ez2_mode_ranking *out)
+{
+    unsigned char raw[EZ2_MODERANK_BYTES];
+    char leaf[160], path[2048];
+    FILE *f;
+    size_t got;
+    int k;
+
+    if (out == 0)
+        return EZ2_RANKING_ERR_ARG;
+
+    /* The creator's defaults (@0x458143): every slot EZ2AC_FN, every score
+     * zero. */
+    for (k = 0; k < EZ2_MODERANK_NAMED; k++)
+        snprintf(out->name[k], sizeof out->name[k], "%s",
+                 EZ2_RANK_DEFAULT_NAME);
+    memset(out->score, 0, sizeof out->score);
+    if (root == 0 || mode_name == 0)
+        return EZ2_RANKING_ERR_ARG;
+
+    snprintf(leaf, sizeof leaf, "system\\ranking\\ranking_%s.bin", mode_name);
+    if (!ez2_vfs_resolve(root, leaf, path, sizeof path))
+        return EZ2_RANKING_ABSENT;
+    f = fopen(path, "rb");
+    if (f == 0)
+        return EZ2_RANKING_ABSENT;
+    got = fread(raw, 1, sizeof raw, f);
+    fclose(f);
+    if (got != sizeof raw)
+        return EZ2_RANKING_ERR_SIZE;
+
+    /* The layout the writer's stride bug produces (header comment): names
+     * survive at 50-byte strides through the 792-byte region, scores are a
+     * packed dword array at +792. */
+    for (k = 0; k < EZ2_MODERANK_NAMED; k++) {
+        memcpy(out->name[k], raw + (size_t)k * 50, EZ2_RANK_NAME);
+        out->name[k][EZ2_RANK_NAME] = 0;
+    }
+    for (k = 0; k < EZ2_MODERANK_SLOTS; k++) {
+        const unsigned char *p = raw + 792 + (size_t)k * 4;
+
+        out->score[k] = (int)((unsigned)p[0] | ((unsigned)p[1] << 8) |
+                              ((unsigned)p[2] << 16) | ((unsigned)p[3] << 24));
+    }
+    return 0;
+}
+
 int ez2_ranking_submit(const char *root, const char *mode_name,
                        const char *song, int tier,
                        const char *name, int score, ez2_ranking *out)

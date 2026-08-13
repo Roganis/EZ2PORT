@@ -159,6 +159,35 @@ int  ez2_ranking_submit(const char *root, const char *mode_name,
  * change if the writer ever says otherwise. */
 int  ez2_ranking_place(const ez2_ranking *r, int score);
 
+/* ---- the MODE-WIDE table: system\ranking\ranking_<mode>.bin --------------
+ *
+ * What the RANKING SCREEN shows, and a different file from the per-chart
+ * `sound/rank_*.bin` above. Read off the screen's own loader
+ * @0x4580e0..0x45820a: when the file is absent it seeds NINETY-NINE 50-byte
+ * slots ("EZ2AC_FN", stride 0x32 @0x458143) plus ninety-nine dword scores in
+ * a separate array - and then writes the names with fwrite(base, 8, 0x63),
+ * NINETY-NINE EIGHT-BYTE elements out of the STRIDE-FIFTY array. So the
+ * file's 792-byte name region is the first 792 bytes of the in-memory block:
+ * name slot k survives the trip only while k*50+8 <= 792, i.e. the first
+ * SIXTEEN. The scores follow intact: 99 dwords at +792, 1188 bytes in all -
+ * exactly the size every shipped file has. The same cousin-bug as the
+ * per-chart sort's 0x20-stride walk (ranking.h above): consistent in both
+ * directions, so the game never notices. Every shipped table is factory
+ * default - no name has ever been entered on this cabinet's files. */
+#define EZ2_MODERANK_SLOTS 99
+#define EZ2_MODERANK_NAMED 16
+#define EZ2_MODERANK_BYTES 1188
+
+typedef struct ez2_mode_ranking {
+    char name[EZ2_MODERANK_NAMED][EZ2_RANK_NAME + 1];
+    int  score[EZ2_MODERANK_SLOTS];
+} ez2_mode_ranking;
+
+/* Missing is not an error: `out` gets the seeded defaults, exactly what the
+ * creator @0x458143 writes, and the call returns EZ2_RANKING_ABSENT. */
+int ez2_mode_ranking_load(const char *root, const char *mode_name,
+                          ez2_mode_ranking *out);
+
 /* Insert at that place, pushing the rest down and dropping the last. */
 void ez2_ranking_insert(ez2_ranking *r, int place, const char *name, int score);
 
