@@ -568,6 +568,105 @@ void ez2_bga_clip_free(ez2_bga_clip *c)
         free(c);
     }
 }
+
+/* ---- the looping video backdrop ------------------------------------------ */
+
+struct ez2_bga_video {
+#ifdef EZ2_HAVE_VIDEO
+    ez2_video *vid;
+    EzTexture *tex;
+    double     base;               /* the loop's start on the caller's clock */
+    double     duration;
+#else
+    int        unused;
+#endif
+};
+
+ez2_bga_video *ez2_bga_video_open(const char *path)
+{
+#ifdef EZ2_HAVE_VIDEO
+    ez2_video *v = 0;
+    ez2_bga_video *b;
+
+    if (ez2_video_open(path, &v) != EZ2_VIDEO_OK)
+        return 0;
+    b = (ez2_bga_video *)calloc(1, sizeof *b);
+    if (b == 0) {
+        ez2_video_close(v);
+        return 0;
+    }
+    b->vid = v;
+    b->duration = ez2_video_duration(v);
+    return b;
+#else
+    (void)path;
+    return 0;
+#endif
+}
+
+void ez2_bga_video_draw(ez2_bga_video *b, double seconds)
+{
+#ifdef EZ2_HAVE_VIDEO
+    double t;
+
+    if (b == 0 || b->vid == 0)
+        return;
+    t = seconds - b->base;
+    if (t < 0.0) {
+        b->base = seconds;
+        t = 0.0;
+    }
+    /* Loop by REWINDING, which is what ez2_video_rewind exists for; a small
+     * margin keeps the last frame from strobing at the seam. */
+    if (b->duration > 0.5 && t >= b->duration - 0.1) {
+        ez2_video_rewind(b->vid);
+        b->base = seconds;
+        t = 0.0;
+    }
+    if (ez2_video_advance(b->vid, t) >= 0) {
+        const unsigned char *px = ez2_video_pixels(b->vid);
+
+        if (px) {
+            static const float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+            float xy[8];
+
+            if (b->tex == 0)
+                b->tex = ezTextureFromPixels(px, ez2_video_width(b->vid),
+                                             ez2_video_height(b->vid));
+            else
+                ezTextureUpdate(b->tex, px);
+
+            xy[0] = 0.0f;   xy[1] = 0.0f;
+            xy[2] = 640.0f; xy[3] = 0.0f;
+            xy[4] = 640.0f; xy[5] = 480.0f;
+            xy[6] = 0.0f;   xy[7] = 480.0f;
+
+            ezSetCombiner(0);
+            ezBindTexture(0, b->tex);
+            ezDrawQuad(xy, uv, 0xffffffff);
+            ezBindTexture(0, 0);
+        }
+    }
+#else
+    (void)b;
+    (void)seconds;
+#endif
+}
+
+void ez2_bga_video_free(ez2_bga_video *b)
+{
+#ifdef EZ2_HAVE_VIDEO
+    if (b) {
+        if (b->tex)
+            ezTextureFree(b->tex);
+        if (b->vid)
+            ez2_video_close(b->vid);
+        free(b);
+    }
+#else
+    (void)b;
+#endif
+}
 double ez2_bga_length(const ez2_bga *b)  { return b ? b->last_tick / 60.0 : 0.0; }
 
 int ez2_bga_has_video(const ez2_bga *b)

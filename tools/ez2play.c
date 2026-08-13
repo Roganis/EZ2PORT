@@ -611,13 +611,14 @@ static void draw_texture(EzTexture *t, float x, float y, float w, float h,
  * the left, the 256x32 title beside it - the way the cabinet's select does,
  * with the text key as the fallback for a row whose asset is missing.
  * `stage`/`rounds` are the session's position, 0/0 outside a session. */
+/* The BACKGROUND is the caller's: an opaque fill without a backdrop, the
+ * screen's own movie plus a dark veil with one. */
 static void draw_select(const ez2_songdb *db, const SelectState *st,
                         const char *mode_name, int stage, int rounds)
 {
     char line[128];
     int top, row, i;
 
-    ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
     /* The game font is 16px tall at scale 1; the 3x5 fallback needs 2 to be
      * readable at all. One knob, two fonts. */
     ezSetTextScale(g_font_ok ? 1 : 2);
@@ -711,6 +712,17 @@ static int run_select(const ez2_songdb *db, const char *root,
 {
     int frames = 0, picked = 0;
     Fade fd;
+    ez2_bga_video *bg = 0;
+
+    /* The screen's own movie, the way the cabinet's select sits on one. */
+    {
+        char vp[2048];
+
+        if (ez2_vfs_resolve(root,
+                            "system\\SongSelect\\bg\\SongSelect_BG.spv",
+                            vp, sizeof vp))
+            bg = ez2_bga_video_open(vp);
+    }
 
     fade_reset(&fd);
 
@@ -718,8 +730,10 @@ static int run_select(const ez2_songdb *db, const char *root,
         EzInputEvent ev[32];
         int nev, i;
 
-        if (picked && fade_gone(&fd, frames))
+        if (picked && fade_gone(&fd, frames)) {
+            ez2_bga_video_free(bg);
             return 1;
+        }
 
         /* WITH NOBODY AT THE KEYBOARD the frame limit means "time is up".
          * For a person that is a quit; under --auto it is a PICK, and it
@@ -738,14 +752,27 @@ static int run_select(const ez2_songdb *db, const char *root,
                     fade_leave(&fd, frames);
                     break;
                 }
-            if (!picked)
+            if (!picked) {
+                ez2_bga_video_free(bg);
                 return 0;          /* the cursor's song has no such tier */
+            }
         }
-        if (frame_limit >= 0 && frames >= frame_limit)
+        if (frame_limit >= 0 && frames >= frame_limit) {
+            ez2_bga_video_free(bg);
             return picked;
+        }
 
         select_refresh(st, db, root, mode_name);
         ezBeginFrame();
+        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+        if (bg) {
+            ez2_bga_video_draw(bg, frames / 60.0);
+            /* A veil, or the list fights the movie for the eye. */
+            ezSetCombiner(0);
+            ezSetBlend(5, 6);
+            ezDrawRect(0.0f, 0.0f, (float)SCREEN_W, (float)SCREEN_H,
+                       0x8c000000);
+        }
         draw_select(db, st, mode_name, stage, rounds);
         draw_fade(fade_level(&fd, frames));
         ezEndFrame();
@@ -802,6 +829,7 @@ static int run_select(const ez2_songdb *db, const char *root,
         }
         ezSleepMs(8);
     }
+    ez2_bga_video_free(bg);
     return 0;
 }
 
@@ -1149,6 +1177,181 @@ static int run_name_entry(const char *root, const char *mode_name,
     if (name_io)
         snprintf(name_io, name_n, "%s", name);
     return ezPlatformPump();
+}
+
+/* THE TITLE - the attract loop's face: titleloop/Title.str looping under
+ * Common/pressstart.str, with Title.ssf behind them, until START. Returns 1
+ * to proceed, 0 when the window closed. Under --auto it proceeds after a
+ * short beat so the arcade loop stays testable unattended. */
+static int run_title(const char *root, const char *shot, int auto_go)
+{
+    char path[2048];
+    ez2_bga_clip *loop = 0, *press = 0;
+    EzSound *bgm = 0;
+    Fade fd;
+    int frames = 0, go = 0;
+
+    if (ez2_vfs_resolve(root, "system\\title\\titleloop\\Title.str",
+                        path, sizeof path))
+        loop = ez2_bga_clip_open(path);
+    if (ez2_vfs_resolve(root, "system\\title\\Common\\pressstart.str",
+                        path, sizeof path))
+        press = ez2_bga_clip_open(path);
+    if (ez2_vfs_resolve(root, "system\\title\\Title.ssf", path, sizeof path))
+        bgm = ezSoundLoad(path);
+    if (bgm)
+        ezSoundPlay(bgm, 1);
+
+    fade_reset(&fd);
+
+    while (ezPlatformPump()) {
+        EzInputEvent ev[32];
+        int nev, k;
+
+        if (go && fade_gone(&fd, frames))
+            break;
+        if (!go && auto_go && frames >= 30) {
+            go = 1;
+            fade_leave(&fd, frames);
+        }
+
+        ezBeginFrame();
+        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff000000);
+        if (loop && ez2_bga_clip_frames(loop) > 0)
+            ez2_bga_clip_draw(loop, frames % ez2_bga_clip_frames(loop));
+        if (press && ez2_bga_clip_frames(press) > 0)
+            ez2_bga_clip_draw(press, frames % ez2_bga_clip_frames(press));
+        if (!loop)
+            ezDrawText(240, 220, "EZ2PORT - PRESS START", 0xffffffff);
+        draw_fade(fade_level(&fd, frames));
+        ezEndFrame();
+        if (frames == 25)
+            take_shot(shot);
+        ezPresent();
+        frames++;
+
+        nev = ezInputEvents(ev, 32);
+        for (k = 0; k < nev; k++)
+            if (ev[k].down && ev[k].channel == EZ_IN_START && !go) {
+                go = 1;
+                fade_leave(&fd, frames);
+            }
+        ezSleepMs(16);
+    }
+    if (bgm) {
+        ezSoundStop(bgm);
+        ezSoundFree(bgm);
+    }
+    ez2_bga_clip_free(loop);
+    ez2_bga_clip_free(press);
+    return go && ezPlatformPump();
+}
+
+/* MODE SELECT - the screen the launcher used to replace with an argument.
+ * The real backdrop movie and BGM, the mode's own text plate (the same
+ * modetext%02d the intro composites), the scratch to turn, START to
+ * confirm. Writes the chosen mode's canonical name and returns 1; 0 when
+ * the window closed. */
+static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
+                           const char *shot, int auto_go)
+{
+    char path[2048], line[64];
+    ez2_bga_video *bg = 0;
+    EzSound *bgm = 0;
+    Fade fd;
+    int frames = 0, cur = 2 /* StreetMix, the launcher's old default */;
+    int go = 0, nmodes = 13;
+
+    if (ez2_vfs_resolve(root, "system\\modeselect\\bg\\Modeselect_BG.spv",
+                        path, sizeof path))
+        bg = ez2_bga_video_open(path);
+    if (ez2_vfs_resolve(root, "system\\modeselect\\Modeselect_BGM.ssf",
+                        path, sizeof path))
+        bgm = ezSoundLoad(path);
+    if (bgm)
+        ezSoundPlay(bgm, 1);
+
+    fade_reset(&fd);
+
+    while (ezPlatformPump()) {
+        EzInputEvent ev[32];
+        int nev, k;
+
+        if (go && fade_gone(&fd, frames))
+            break;
+        if (!go && auto_go && frames >= 30) {
+            go = 1;
+            fade_leave(&fd, frames);
+        }
+
+        ezBeginFrame();
+        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+        if (bg)
+            ez2_bga_video_draw(bg, frames / 60.0);
+
+        /* The mode's plate, centered - CV2Mix (12) has none and gets text,
+         * the same fallback the wheel uses for a missing title. */
+        if (cur < 12) {
+            snprintf(path, sizeof path,
+                     "system\\modeselect\\VF_ModeInOut\\modetext%02d.bmp",
+                     cur + 1);
+            {
+                EzTexture *t = ezTextureLoad(path);
+
+                if (t) {
+                    int tw = 0, th = 0;
+
+                    ezTextureSize(t, &tw, &th);
+                    draw_texture(t, (float)((SCREEN_W - tw) / 2),
+                                 (float)((SCREEN_H - th) / 2),
+                                 (float)tw, (float)th, 0xffffffff);
+                    ezTextureFree(t);
+                }
+            }
+        }
+        ezSetTextScale(g_font_ok ? 2 : 3);
+        snprintf(line, sizeof line, "%s", ez2_mode_name((ez2_mode)cur));
+        ezDrawText((SCREEN_W - (int)strlen(line) * (g_font_ok ? 18 : 24)) / 2,
+                   SCREEN_H - 120, line, 0xffffffff);
+        ezSetTextScale(g_font_ok ? 1 : 2);
+        ezDrawText(16, SCREEN_H - 28,
+                   "A/Q MODE   ENTER START   ESC QUIT", 0xff909090);
+        draw_fade(fade_level(&fd, frames));
+        ezEndFrame();
+        if (frames == 25)
+            take_shot(shot);
+        ezPresent();
+        frames++;
+
+        nev = ezInputEvents(ev, 32);
+        for (k = 0; k < nev; k++) {
+            if (!ev[k].down || go)
+                continue;
+            switch (ev[k].channel) {
+            case EZ_IN_SCRATCH_UP:
+                cur = (cur + 1) % nmodes;
+                break;
+            case EZ_IN_SCRATCH_DOWN:
+                cur = (cur + nmodes - 1) % nmodes;
+                break;
+            case EZ_IN_START:
+                go = 1;
+                fade_leave(&fd, frames);
+                break;
+            default:
+                break;
+            }
+        }
+        ezSleepMs(16);
+    }
+    if (bgm) {
+        ezSoundStop(bgm);
+        ezSoundFree(bgm);
+    }
+    ez2_bga_video_free(bg);
+    if (go)
+        snprintf(mode_out, mode_n, "%s", ez2_mode_name((ez2_mode)cur));
+    return go && ezPlatformPump();
 }
 
 /* THE GAME OVER: the gameover directory's own clip and sound, played as-is. */
@@ -1866,15 +2069,21 @@ int main(int argc, char **argv)
     }
 
     /* --select browses a mode's table instead of naming one chart, so the
-     * "no chart" check below must not fire for it. */
+     * "no chart" check below must not fire for it. WITHOUT --mode it is the
+     * ARCADE LOOP: title, mode select, session, and back - the tables load
+     * per chosen mode inside the loop. */
     if (select_mode) {
-        if (!exe || !root || !mode_arg) {
+        if (!exe || !root) {
             if (getenv("EZ2_SKIP_IF_ABSENT")) {
-                fputs("SKIP: --select needs --exe, --root and --mode\n", stdout);
+                fputs("SKIP: --select needs --exe and --root\n", stdout);
                 return 77;
             }
-            fputs("ez2play: --select needs --exe, --root and --mode\n", stderr);
+            fputs("ez2play: --select needs --exe and --root\n", stderr);
             return 2;
+        }
+        if (!mode_arg) {
+            chart_path = "";
+            goto tables_done;
         }
         if (ez2_songdb_open_for_mode(root, mode_arg, exe, &db) != 0) {
             /* THE RADIO MODES HAVE NO SONG TABLE BECAUSE THEY OFFER COURSES.
@@ -1905,6 +2114,7 @@ int main(int argc, char **argv)
         }
         chart_path = "";           /* the select screen supplies it per stage */
     }
+tables_done:
 
     if (!exe || !chart_path) {
         /* Exit 77 is ctest's skip code: the game is not in this repository, so
@@ -2014,6 +2224,40 @@ int main(int argc, char **argv)
             reset_chart_state();
             rc = play_chart(&o, &res);
         } else {
+          /* THE ARCADE LOOP. With --mode the old contract holds: one session
+           * in that mode. Without it, the flow is the cabinet's own - title,
+           * mode select, session, and back to the title - with the chosen
+           * mode's tables loaded per round. */
+          for (;;) {
+            const char *smode = mode_arg;
+            char mode_buf[24];
+
+            if (!mode_arg) {
+                if (!run_title(root, shot, auto_play))
+                    break;
+                if (!run_mode_select(root, mode_buf, sizeof mode_buf, shot,
+                                     auto_play))
+                    break;
+                smode = mode_buf;
+
+                have_db = 0;
+                have_courses = 0;
+                course = 0;
+                if (ez2_songdb_open_for_mode(root, smode, exe, &db) ==
+                    EZ2_SONGDB_OK) {
+                    have_db = 1;
+                } else if (ez2_stageini_load(root, smode, exe, &courses) ==
+                               EZ2_STAGEINI_OK && courses.count > 0) {
+                    have_courses = 1;
+                    course = &courses.courses[0];
+                } else {
+                    printf("(%s has no song table or courses here - back to "
+                           "the title)\n", smode);
+                    continue;
+                }
+            }
+
+            {
             /* SELECT -> PLAY -> RESULT -> SELECT. The session loop.
              *
              * It does NOT imply --save. A cabinet writes the file on every
@@ -2075,7 +2319,7 @@ int main(int argc, char **argv)
              * four-stage course and stops. */
             {
                 ez2_gds gsd;
-                if (ez2_gds_load_for_mode(root, mode_arg, &gsd) == EZ2_GDS_OK &&
+                if (ez2_gds_load_for_mode(root, smode, &gsd) == EZ2_GDS_OK &&
                     gsd.max_base_stage > 0)
                     rules.rounds = gsd.max_base_stage;
             }
@@ -2127,7 +2371,7 @@ int main(int argc, char **argv)
              * (DrawModeIntroDirector), so play it here, once. A closed
              * window during it quits the session through the machine, not
              * around it. */
-            if (!run_mode_intro(root, mode_arg, passive_limit, shot)) {
+            if (!run_mode_intro(root, smode, passive_limit, shot)) {
                 ez2_session_outcome oq;
 
                 memset(&oq, 0, sizeof oq);
@@ -2152,7 +2396,7 @@ int main(int argc, char **argv)
                          * browsing to do - the stage IS the selection. */
                         int r = ez2_session_stage(&sess) - 1;
                         if (r < 0 || r >= rules.rounds ||
-                            !ez2_stage_chart(root, mode_arg, order[r], 1,
+                            !ez2_stage_chart(root, smode, order[r], 1,
                                              pick.path, sizeof pick.path)) {
                             fprintf(stderr, "ez2play: no chart for stage '%s'\n",
                                     r >= 0 && r < rules.rounds ? order[r] : "?");
@@ -2161,7 +2405,7 @@ int main(int argc, char **argv)
                     } else if (song_arg) {
                         /* the preselected first stage */
                         int k;
-                        select_refresh(&st, &db, root, mode_arg);
+                        select_refresh(&st, &db, root, smode);
                         pick.path[0] = 0;
                         for (k = 0; k < st.chart_count; k++)
                             if (st.charts[k].tier == st.tier) {
@@ -2171,7 +2415,7 @@ int main(int argc, char **argv)
                         song_arg = 0;
                         if (!pick.path[0])
                             out.quit = 1;
-                    } else if (!run_select(&db, root, mode_arg, &st, &pick,
+                    } else if (!run_select(&db, root, smode, &st, &pick,
                                            frame_limit, shot, auto_play,
                                            ez2_session_stage(&sess),
                                            ez2_session_rounds(&sess))) {
@@ -2234,7 +2478,7 @@ int main(int argc, char **argv)
                         int k;
 
                         snprintf(ename, sizeof ename, "%s", player);
-                        if (!run_name_entry(root, mode_arg, session_score,
+                        if (!run_name_entry(root, smode, session_score,
                                             ename, sizeof ename,
                                             passive_limit, shot))
                             out.quit = 1;
@@ -2260,7 +2504,7 @@ int main(int argc, char **argv)
                     break;
 
                 case EZ2_STEP_MODE_INTRO:
-                    if (!run_mode_intro(root, mode_arg, passive_limit, shot))
+                    if (!run_mode_intro(root, smode, passive_limit, shot))
                         out.quit = 1;
                     break;
 
@@ -2280,8 +2524,26 @@ int main(int argc, char **argv)
              * mode the way the game does. A quit is the player already gone;
              * game over had its own screen. */
             if (ez2_session_result(&sess) == EZ2_END_STAGES_DONE)
-                run_mode_outro(root, mode_arg, passive_limit, shot);
+                run_mode_outro(root, smode, passive_limit, shot);
             select_free(&st);
+            }
+
+            if (mode_arg)
+                break;             /* the fixed-mode contract: one session */
+            if (auto_play) {
+                puts("arcade: one credit under --auto");
+                break;
+            }
+            if (have_db) {
+                ez2_songdb_free(&db);
+                have_db = 0;
+            }
+            if (have_courses) {
+                ez2_stageini_free(&courses);
+                have_courses = 0;
+                course = 0;
+            }
+          }
         }
     }
 

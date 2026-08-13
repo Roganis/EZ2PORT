@@ -37,7 +37,7 @@ ENV_MODE="${EZ2_MODE:-}"
 
 [ -f "$CONF" ] && . "$CONF"
 
-MODE="${1:-${ENV_MODE:-${EZ2_MODE:-StreetMix}}}"
+MODE="${1:-${ENV_MODE:-${EZ2_MODE:-}}}"
 [ $# -gt 0 ] && shift
 
 ROOT="${ENV_ROOT:-${EZ2_ROOT:-}}"
@@ -55,4 +55,10 @@ BIN="$HERE/build/ez2play"
 # --save is what the cabinet does: finishing a chart writes its top five,
 # and a placing session gets the name-entry screen. It touches only the
 # rank_*.bin files beside the sounds.
-exec "$BIN" --exe "$EXE" --root "$ROOT" --mode "$MODE" --select --save "$@"
+#
+# With no MODE this is the ARCADE LOOP: title, mode select, session, and
+# back to the title. Naming a mode skips straight to its song select.
+if [ -n "$MODE" ]; then
+    exec "$BIN" --exe "$EXE" --root "$ROOT" --mode "$MODE" --select --save "$@"
+fi
+exec "$BIN" --exe "$EXE" --root "$ROOT" --select --save "$@"

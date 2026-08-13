@@ -69,6 +69,19 @@ int  ez2_bga_clip_set_texture(ez2_bga_clip *c, int layer, int slot,
 void ez2_bga_clip_draw(const ez2_bga_clip *c, int frame);
 void ez2_bga_clip_free(ez2_bga_clip *c);
 
+/* ---- a LOOPING video backdrop, for the interactive screens ---------------
+ *
+ * Song select and mode select sit on .spv movies (SongSelect_BG.spv,
+ * Modeselect_BG.spv) the way a song's background does; the difference is
+ * that a screen's loops. Stretched full screen like the in-game layer.
+ * Without EZ2_HAVE_VIDEO, open returns 0 and a caller keeps its plain
+ * background - the same degradation the BGA path has. */
+typedef struct ez2_bga_video ez2_bga_video;
+
+ez2_bga_video *ez2_bga_video_open(const char *path);
+void ez2_bga_video_draw(ez2_bga_video *v, double seconds);
+void ez2_bga_video_free(ez2_bga_video *v);
+
 /* The scene's last tick, in seconds - what a caller needs to know whether the
  * animation has run out before the song has. */
 double ez2_bga_length(const ez2_bga *b);
