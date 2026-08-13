@@ -614,16 +614,23 @@ static void draw_texture(EzTexture *t, float x, float y, float w, float h,
 /* The BACKGROUND is the caller's: an opaque fill without a backdrop, the
  * screen's own movie plus a dark veil with one. */
 static void draw_select(const ez2_songdb *db, const SelectState *st,
-                        const char *mode_name, int stage, int rounds)
+                        const char *mode_name, int stage, int rounds,
+                        int native)
 {
     char line[128];
     int top, row, i;
+    /* Over the game's own layout the widgets keep to ITS list panel - the
+     * left column - and the screen's own "SELECT A MUSIC" replaces the
+     * port's header. */
+    int panel_w = native ? 340 : SCREEN_W - 16;
 
     /* The game font is 16px tall at scale 1; the 3x5 fallback needs 2 to be
      * readable at all. One knob, two fonts. */
     ezSetTextScale(g_font_ok ? 1 : 2);
-    snprintf(line, sizeof line, "%s   %d SONGS", mode_name, db->count);
-    ezDrawText(16, 12, line, 0xffffff40);
+    if (!native) {
+        snprintf(line, sizeof line, "%s   %d SONGS", mode_name, db->count);
+        ezDrawText(16, 12, line, 0xffffff40);
+    }
     if (rounds > 0) {
         snprintf(line, sizeof line, "STAGE %d/%d", stage, rounds);
         ezDrawText(SCREEN_W - 16 - (int)strlen(line) * (g_font_ok ? 9 : 8),
@@ -639,7 +646,8 @@ static void draw_select(const ez2_songdb *db, const SelectState *st,
         int on = (top + row == st->cursor);
 
         if (on)
-            ezFillRect(8, y - 2, SCREEN_W - 16, SELECT_ROW_H - 1, 0xff303048);
+            ezFillRect(8, y - 2, panel_w, SELECT_ROW_H - 1,
+                       native ? 0xff28304c : 0xff303048);
 
         if (r->idx == top + row && r->disc)
             draw_texture(r->disc, 16.0f, (float)y, 32.0f, 32.0f,
@@ -665,9 +673,9 @@ static void draw_select(const ez2_songdb *db, const SelectState *st,
             ezDrawText(56, y + 8, line, on ? 0xffffffff : 0xff909090);
         }
 
-        /* The cursor row carries its level too, at the right edge, so the
+        /* The cursor row carries its level too, at the panel's edge, so the
          * wheel answers "what am I about to play" without a second look. */
-        if (on) {
+        if (on && !native) {   /* the native layout's bottom bar carries it */
             for (i = 0; i < st->chart_count; i++)
                 if (st->charts[i].tier == st->tier) {
                     snprintf(line, sizeof line, "LV %d", st->charts[i].level);
@@ -713,8 +721,12 @@ static int run_select(const ez2_songdb *db, const char *root,
     int frames = 0, picked = 0;
     Fade fd;
     ez2_bga_video *bg = 0;
+    ez2_bga_clip *bgclip = 0, *layout = 0;
 
-    /* The screen's own movie, the way the cabinet's select sits on one. */
+    /* The screen's own scenery, per the ctor's manifest @0x435390: the
+     * SongSelect_BG movie at the back, songselect_bg.str's animated layer
+     * over it, and the VF layout frame over that (players +0xbc890 and
+     * +0xbccc8 in the original). The port's widgets ride on top. */
     {
         char vp[2048];
 
@@ -722,6 +734,14 @@ static int run_select(const ez2_songdb *db, const char *root,
                             "system\\SongSelect\\bg\\SongSelect_BG.spv",
                             vp, sizeof vp))
             bg = ez2_bga_video_open(vp);
+        if (ez2_vfs_resolve(root,
+                            "system\\SongSelect\\bg\\default\\songselect_bg.str",
+                            vp, sizeof vp))
+            bgclip = ez2_bga_clip_open(vp);
+        if (ez2_vfs_resolve(root,
+                            "system\\SongSelect\\VF\\songselect_layout.str",
+                            vp, sizeof vp))
+            layout = ez2_bga_clip_open(vp);
     }
 
     fade_reset(&fd);
@@ -732,6 +752,8 @@ static int run_select(const ez2_songdb *db, const char *root,
 
         if (picked && fade_gone(&fd, frames)) {
             ez2_bga_video_free(bg);
+            ez2_bga_clip_free(bgclip);
+            ez2_bga_clip_free(layout);
             return 1;
         }
 
@@ -754,26 +776,37 @@ static int run_select(const ez2_songdb *db, const char *root,
                 }
             if (!picked) {
                 ez2_bga_video_free(bg);
+                ez2_bga_clip_free(bgclip);
+                ez2_bga_clip_free(layout);
                 return 0;          /* the cursor's song has no such tier */
             }
         }
         if (frame_limit >= 0 && frames >= frame_limit) {
             ez2_bga_video_free(bg);
+            ez2_bga_clip_free(bgclip);
+            ez2_bga_clip_free(layout);
             return picked;
         }
 
         select_refresh(st, db, root, mode_name);
         ezBeginFrame();
         ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
-        if (bg) {
+        if (bg)
             ez2_bga_video_draw(bg, frames / 60.0);
-            /* A veil, or the list fights the movie for the eye. */
+        if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
+            ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
+        if (layout && ez2_bga_clip_frames(layout) > 0)
+            ez2_bga_clip_draw(layout, frames % ez2_bga_clip_frames(layout));
+        if (bg && !layout) {
+            /* Without the layout frame the list fights the movie - the
+             * veil only serves the degraded case now. */
             ezSetCombiner(0);
             ezSetBlend(5, 6);
             ezDrawRect(0.0f, 0.0f, (float)SCREEN_W, (float)SCREEN_H,
                        0x8c000000);
         }
-        draw_select(db, st, mode_name, stage, rounds);
+        draw_select(db, st, mode_name, stage, rounds,
+                    layout != 0);
         draw_fade(fade_level(&fd, frames));
         ezEndFrame();
         if (frame_limit > 0 && frames == frame_limit - 1)
@@ -830,6 +863,8 @@ static int run_select(const ez2_songdb *db, const char *root,
         ezSleepMs(8);
     }
     ez2_bga_video_free(bg);
+    ez2_bga_clip_free(bgclip);
+    ez2_bga_clip_free(layout);
     return 0;
 }
 
