@@ -158,6 +158,12 @@ static const char *kFragmentSrc =
 "        if (s >= uStageCount) break;\n"
 "        if (uColorOp[s] == 1) break;\n"                /* DISABLE ends it */
 "        vec4 texc = (s == 0) ? texture(uTex0, vUV0) : texture(uTex1, vUV1);\n"
+"        /* THE COLOUR KEY. A keyed texel (the .abm border colour, decoded\n"
+"           to alpha 0) is not drawn at all in the original - DirectDraw's\n"
+"           source colour key drops it before blending, whatever the blend\n"
+"           factors say - so a clip posed ONE/ZERO (fish.str in Babydance's\n"
+"           scene) does not paint its black corners. Same here. */\n"
+"        if (s == 0 && texc.a <= 0.0) discard;\n"
 "        vec4 a1c = pickArg(uColorArg1[s], texc, vColor, current);\n"
 "        vec4 a2c = pickArg(uColorArg2[s], texc, vColor, current);\n"
 "        vec4 a1a = pickArg(uAlphaArg1[s], texc, vColor, current);\n"
