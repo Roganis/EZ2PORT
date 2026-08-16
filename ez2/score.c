@@ -60,6 +60,7 @@ void ez2_score_init(ez2_score *s, float gauge_start, float gauge_max)
     s->gauge     = gauge_start;
     if (s->gauge > s->gauge_max)
         s->gauge = s->gauge_max;
+    s->hold_threshold = 4;
 }
 
 /* THE PER-NOTE SCORE, TRANSCRIBED RATHER THAN PARAPHRASED.
@@ -296,13 +297,11 @@ void ez2_score_commit(ez2_score *s, ez2_judgement j, long count, int flag,
                 /* @0x42e736: the first hit after a break ASSIGNS count-1. */
                 s->cv2_started = 1;
                 s->combo = count - 1;
-                s->display_combo = count - 1;
             } else {
                 s->combo += count;
-                s->display_combo += count;
             }
-            if (s->display_combo > s->max_combo)
-                s->max_combo = s->display_combo;
+            if (s->combo > s->max_combo)
+                s->max_combo = s->combo;
         }
         /* By TIER for the keys modes, by COMBO for the other two. The value
          * must be taken AFTER the increment for catch, or a full-combo play
@@ -332,7 +331,6 @@ void ez2_score_commit(ez2_score *s, ez2_judgement j, long count, int flag,
          * Under `flag` for the same reason the increment arms are: @0x42e6fa
          * is reached only from inside the two `if (flag != 0)` tests. */
         s->combo = 0;
-        s->display_combo = 0;
         s->cv2_started = 0;         /* @0x42e6df/@0x42e702 clear f1c0 too */
     }
 
@@ -364,15 +362,6 @@ void ez2_score_commit(ez2_score *s, ez2_judgement j, long count, int flag,
 void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini)
 {
     ez2_score_commit(s, j, 1, 1, ini);
-}
-
-void ez2_score_add_hold_ticks(ez2_score *s, long ticks)
-{
-    if (ticks <= 0)
-        return;
-    s->display_combo += ticks;
-    if (s->display_combo > s->max_combo)
-        s->max_combo = s->display_combo;
 }
 
 double ez2_score_rate(const ez2_score *s, long notes)
@@ -468,13 +457,14 @@ const char *ez2_rank_name(int rank)
     return names[rank];
 }
 
-/* ---- long notes --------------------------------------------------------- */
+/* ---- EZ2CATCH's hold table -------------------------------------------- */
 
-int ez2_long_note_divisor(int note_subtype)
+int ez2_catch_hold_divisor(int kind)
 {
-    /* @0x473660 selects by sub-type: /2, /6, >>3, >>4, /0x18 for 1..5, and a
-     * default of >>2 for everything else. */
-    switch (note_subtype) {
+    /* @0x473660 selects by kind: /2, /6, >>3, >>4, /0x18 for 1..5, and a
+     * default of >>2 for everything else. Catch only - the keys ladder is
+     * ez2_hold_step below. */
+    switch (kind) {
     case 1:  return 2;
     case 2:  return 6;
     case 3:  return 8;
@@ -484,11 +474,11 @@ int ez2_long_note_divisor(int note_subtype)
     }
 }
 
-long ez2_long_note_ticks(unsigned int hold_ticks, unsigned int ticks_per_measure,
-                         int note_subtype)
+long ez2_catch_hold_ticks(unsigned int hold_ticks, unsigned int ticks_per_measure,
+                          int kind)
 {
     unsigned int per_beat = (ticks_per_measure ? ticks_per_measure : 192) / 4;
-    int div = ez2_long_note_divisor(note_subtype);
+    int div = ez2_catch_hold_divisor(kind);
     unsigned int grid = per_beat / (unsigned int)div;
 
     if (grid == 0)
@@ -496,36 +486,216 @@ long ez2_long_note_ticks(unsigned int hold_ticks, unsigned int ticks_per_measure
     return (long)(hold_ticks / grid);
 }
 
-/* ---- holds pay out over time. See score.h. ------------------------------ */
+/* ---- the keys hold state machine. See score.h. -------------------------- */
 
 #define HOLD_LANES ((int)(sizeof ((ez2_score *)0)->holds / \
                           sizeof ((ez2_score *)0)->holds[0]))
 
-void ez2_score_hold_begin(ez2_score *s, int lane, long ticks,
-                          double now_ms, double step_ms)
+/* Grades in the game's numbering, which is what the state machine compares
+ * against (t178 >= 3 is "GOOD or better", 5 is KOOL). */
+static int game_grade(ez2_judgement j)
 {
-    if (s == 0 || lane < 0 || lane >= HOLD_LANES || ticks <= 0)
-        return;
-    if (!(step_ms > 0.0))
-        return;                       /* a zero-length hold ticks not at all */
-
-    s->holds[lane].active  = 1;
-    s->holds[lane].total   = ticks;
-    s->holds[lane].paid    = 0;
-    s->holds[lane].t0_ms   = now_ms;
-    s->holds[lane].step_ms = step_ms;
+    switch (j) {
+    case EZ2_J_KOOL: return 5;
+    case EZ2_J_COOL: return 4;
+    case EZ2_J_GOOD: return 3;
+    case EZ2_J_FAIL: return 2;
+    case EZ2_J_MISS: return 1;
+    default:         return 0;
+    }
 }
 
-void ez2_score_hold_release(ez2_score *s, int lane)
+static ez2_judgement port_grade(int g)
+{
+    switch (g) {
+    case 5:  return EZ2_J_KOOL;
+    case 4:  return EZ2_J_COOL;
+    case 3:  return EZ2_J_GOOD;
+    case 2:  return EZ2_J_FAIL;
+    case 1:  return EZ2_J_MISS;
+    default: return EZ2_J_NONE;
+    }
+}
+
+unsigned ez2_hold_step(int kind, unsigned ticks_per_measure, unsigned raw_len)
+{
+    /* @0x42fbf0: `buf[2]` of Obj422DD0's slot-8 query is the BEAT (48 in a
+     * 192-per-measure chart - pinned by the trace, see score.h), and the
+     * ladder divides it. Kinds 4 and 5 fall through to the note's own length;
+     * 7..12 latch the kind and do nothing else. */
+    unsigned beat = (ticks_per_measure ? ticks_per_measure : 192) / 4;
+
+    if (kind >= 7 && kind <= 12)
+        return 0;
+    switch (kind) {
+    case 1:  return beat / 2;
+    case 2:  return beat / 8;
+    case 3:  return beat / 16;
+    case 4:
+    case 5:  return raw_len;
+    default: return beat / 4;          /* 0, 6, 13+ */
+    }
+}
+
+long ez2_hold_instalments(int kind, unsigned ticks_per_measure,
+                          unsigned raw_len, int flags)
+{
+    unsigned step = ez2_hold_step(kind, ticks_per_measure, raw_len);
+    long n;
+
+    if (step == 0)
+        return 0;
+    n = (long)(raw_len / step);
+    /* @0x42fbf0: mix style 7 takes the plain quotient; otherwise the -1
+     * applies unless the note is kind 6 - and with the option negative the
+     * count is only ever WRITTEN for kind 6 (the others keep whatever the
+     * lane held before, which after a reset is 0 and clamps to 1). */
+    if (flags & EZ2_HOLD_MIXSTYLE7)
+        ;
+    else if (!(flags & EZ2_HOLD_OPTION_NEG))
+        n -= (kind != 6);
+    else if (kind != 6)
+        n = 0;
+    if (n <= 0)
+        n = 1;
+    return n;
+}
+
+void ez2_score_hold_press(ez2_score *s, int lane, ez2_judgement j,
+                          unsigned raw_len, unsigned start_tick, int kind,
+                          unsigned ticks_per_measure, const ez2_song_ini *ini)
+{
+    int g;
+
+    if (s == 0 || j <= EZ2_J_NONE || j >= EZ2_J_MISS)
+        return;
+
+    /* THE HEAD IS PAID EITHER WAY. @0x42fd90 clears `pay` only on the
+     * above-threshold branch (0x42fe73) and sets it back once the sound is
+     * booked (0x42ff4d, gated on the option being non-negative); the
+     * below-threshold branch at 0x42ff5a never clears it. So under the
+     * default option a hold's head commits like a tap - what differs is only
+     * whether the release is later judged, which this port does not do. */
+    ez2_score_commit(s, j, 1, 1, ini);
+
+    if (lane < 0 || lane >= HOLD_LANES)
+        return;
+    if (kind >= 7 && kind <= 12) {
+        s->holds[lane].kind = kind;        /* latched, and that is all */
+        return;
+    }
+    if (ez2_hold_step(kind, ticks_per_measure, raw_len) == 0)
+        return;
+
+    g = game_grade(j);
+    /* COOL is promoted to KOOL before the hold starts - on both the option
+     * arm and the @0x1b2efa4 arm; the third arm only starts a hold for a
+     * KOOL head at all. Modelled as the option arm (the default). */
+    if (!(s->hold_flags & EZ2_HOLD_OPTION_NEG) && g == 4)
+        g = 5;
+
+    s->holds[lane].active = 1;
+    s->holds[lane].held   = 1;
+    s->holds[lane].kind   = kind;
+    s->holds[lane].grade  = g;
+    s->holds[lane].owed   = ez2_hold_instalments(kind, ticks_per_measure,
+                                                 raw_len, s->hold_flags);
+    s->holds[lane].due    = start_tick;
+    s->holds[lane].step   = ez2_hold_step(kind, ticks_per_measure, raw_len);
+}
+
+void ez2_score_hold_set_held(ez2_score *s, int lane, int held)
 {
     if (s == 0 || lane < 0 || lane >= HOLD_LANES)
         return;
-    /* Whatever has not been paid is simply not paid. That IS the cost of
-     * letting go - the pump stops, it does not settle up. */
-    s->holds[lane].active = 0;
+    s->holds[lane].held = held != 0;
 }
 
-void ez2_score_hold_advance(ez2_score *s, double now_ms)
+/* One sink call for one instalment, at a game grade. */
+static void pay(ez2_score *s, int g, const ez2_song_ini *ini)
+{
+    ez2_score_commit(s, port_grade(g), 1, 1, ini);
+}
+
+/* @0x42f880 - the pump, one lane, one frame. */
+static void hold_pump(ez2_score *s, int lane, unsigned now,
+                      const ez2_song_ini *ini)
+{
+    unsigned due;
+    int kind = s->holds[lane].kind;
+
+    if (s->holds[lane].grade < 3) {
+        /* Restored to GOOD, and nothing else this call - not even the due
+         * time moves. */
+        if (!(s->hold_flags & EZ2_HOLD_OPTION_NEG))
+            s->holds[lane].grade = 3;
+        return;
+    }
+    due = s->holds[lane].due + s->holds[lane].step;
+    if (now <= due)
+        return;
+    s->holds[lane].due = due;
+    if (kind == 6) {
+        /* Nothing until the last instalment, and then only if still KOOL. */
+        if (s->holds[lane].owed == 1 && s->holds[lane].grade == 5)
+            pay(s, 5, ini);
+    } else {
+        pay(s, s->holds[lane].grade, ini);
+        /* grade > 3 also bumps PlayerSlot+0xc here; no consumer traced. */
+    }
+    s->holds[lane].owed -= 1;
+}
+
+/* @0x42f4e0 - the tick, one lane, one frame. */
+static void hold_tick(ez2_score *s, int lane, unsigned now,
+                      const ez2_song_ini *ini)
+{
+    unsigned due = s->holds[lane].due + s->holds[lane].step;
+    int kind = s->holds[lane].kind;
+
+    if (now <= due)
+        return;
+    s->holds[lane].due = due;
+
+    if (kind == 6) {
+        long owed = s->holds[lane].owed;
+        int g;
+
+        if (owed >= 1 && owed <= 2) {
+            if (s->holds[lane].grade == 5) {
+                /* Graded by how far past the due time the tick landed:
+                 * `late < beat >> 6` in the game's song ticks, which are
+                 * four to the chart tick (the .ez's 48 a beat is rescaled
+                 * to 192 at load) - so both sides are scaled up here rather
+                 * than let the window round to zero. */
+                unsigned late = (now - due) * 4;
+                unsigned window = (s->holds[lane].step * 4 * 4) >> 6;
+                if (owed == 1)
+                    g = late < window ? 3 : 4;
+                else
+                    g = late < window ? 2 : 3;
+            } else {
+                g = 3;
+            }
+        } else {
+            g = 2;
+        }
+        s->holds[lane].grade = g;
+        pay(s, g, ini);
+        s->holds[lane].owed = 0;           /* `ta0 = 1` then the decrement */
+        return;
+    }
+
+    /* GOOD or better is knocked down to FAIL, and it stays there until the
+     * pump restores it. */
+    if (s->holds[lane].grade >= 3)
+        s->holds[lane].grade = 2;
+    pay(s, s->holds[lane].grade, ini);
+    s->holds[lane].owed -= 1;
+}
+
+void ez2_score_hold_advance(ez2_score *s, unsigned now_tick,
+                            const ez2_song_ini *ini)
 {
     int lane;
 
@@ -533,25 +703,24 @@ void ez2_score_hold_advance(ez2_score *s, double now_ms)
         return;
 
     for (lane = 0; lane < HOLD_LANES; lane++) {
-        long due, pay;
-
         if (!s->holds[lane].active)
             continue;
-
-        due = (long)((now_ms - s->holds[lane].t0_ms) / s->holds[lane].step_ms);
-        if (due > s->holds[lane].total)
-            due = s->holds[lane].total;
-        pay = due - s->holds[lane].paid;
-        if (pay <= 0)
+        /* Both functions open the same way: nothing owed ends the sustain. */
+        if (s->holds[lane].owed <= 0) {
+            s->holds[lane].active = 0;
+            s->holds[lane].owed = 0;
             continue;
-
-        s->holds[lane].paid = due;
-        s->display_combo += pay;
-        if (s->display_combo > s->max_combo)
-            s->max_combo = s->display_combo;
-
-        if (s->holds[lane].paid >= s->holds[lane].total)
-            s->holds[lane].active = 0;      /* fully paid */
+        }
+        if (s->holds[lane].kind >= 7 && s->holds[lane].kind <= 12)
+            continue;
+        if (s->holds[lane].held)
+            hold_pump(s, lane, now_tick, ini);
+        else
+            hold_tick(s, lane, now_tick, ini);
+        if (s->holds[lane].owed <= 0) {
+            s->holds[lane].active = 0;
+            s->holds[lane].owed = 0;
+        }
     }
 }
 
@@ -564,6 +733,6 @@ long ez2_score_hold_pending(const ez2_score *s)
         return 0;
     for (lane = 0; lane < HOLD_LANES; lane++)
         if (s->holds[lane].active)
-            n += s->holds[lane].total - s->holds[lane].paid;
+            n += s->holds[lane].owed;
     return n;
 }

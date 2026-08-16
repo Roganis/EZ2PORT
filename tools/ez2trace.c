@@ -127,7 +127,7 @@ static void adopt(ez2_score *s, const ez2_trace_state *st)
 {
     int g;
 
-    s->combo = s->display_combo = st->combo;
+    s->combo = st->combo;
     s->max_combo = st->max_combo;
     s->score = st->score;
     s->gauge = fold_gauge(st->gauge);

@@ -86,6 +86,17 @@ below is what it is built from.
   seven-step ladder instead of from the score on an eleven-step one. All four
   differences were read off the judgement sink @0x42e620 and the keys rank
   @0x42e190, both of which branch on the flag `runCv2Mix` sets.
+
+  **Long notes are paid in instalments, and every instalment is a scored
+  note.** The keys hold machine (`src/holdtick.cpp` — start @0x42fbf0, the
+  pump @0x42f880 while held, the tick @0x42f4e0 once released) is modelled
+  in `ez2_score_hold_press/_set_held/_advance`, in chart ticks: a hold of
+  record length L pays `L/step − 1` instalments (step = a sixteenth for the
+  common kind), each through the sink at the head's grade with COOL promoted
+  to KOOL, and letting go early turns the remainder into FAILs. The
+  arithmetic is pinned by a live trace of the real game — 242 heads + 309
+  instalments on one stage, replayed with zero divergences, and the same 551
+  the port now counts as that chart's total. `docs/PORT-DELTAS.md`.
 * **Modes and lanes.** `ez2/mode.c` maps a chart's filename to its mode and
   that mode to the tracks it plays. Verified against all 12,361 charts by
   `ez2lanes`: 12 of 13 modes clean, CV2Mix has no single layout. Section 14.

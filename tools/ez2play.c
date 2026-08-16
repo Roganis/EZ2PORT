@@ -80,8 +80,11 @@ typedef struct {
     int      track;
     unsigned key_index;
     unsigned char velocity, pan;
+    unsigned tick;               /* the note's own time, in chart ticks */
     unsigned hold_ticks;
     double   hold_ms;
+    unsigned char kind;          /* the record's kind byte - picks the hold's
+                                    instalment step, see ez2/score.h */
     /* Milliseconds per JUDGE tick (1/192 beat) at this note's position. The
      * windows are beat-relative, so every note carries its own conversion -
      * see ez2_tick_ms() and ../../docs/judge-timing.md. */
@@ -238,7 +241,7 @@ static void draw_playfield(int lane_count, double now_ms, double speed,
      * is what put SCORE through COMBO. */
     ezSetTextScale(g_font_ok ? 1 : 2);
     lh = g_font_ok ? 20 : 16;
-    snprintf(line, sizeof line, "COMBO %ld", sc->display_combo);
+    snprintf(line, sizeof line, "COMBO %ld", sc->combo);
     ezDrawText(16, 16, line, 0xffffffff);
     snprintf(line, sizeof line, "SCORE %ld", sc->score);
     ezDrawText(16, 16 + lh, line, 0xffffffff);
@@ -1711,15 +1714,26 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                 p->key_index = e->key_index;
                 p->velocity  = e->velocity;
                 p->pan       = e->pan;
+                p->tick      = e->tick;
                 p->hold_ticks = ez2_note_hold_ticks(e);
                 p->hold_ms   = p->hold_ticks
                              ? ez2_tempo_ms(&g_tempo, e->tick + p->hold_ticks,
                                             chart.ticks_per_measure)
                                + LEAD_IN_MS - when
                              : 0.0;
+                p->kind      = e->unknown;
                 p->tick_ms_size = ez2_tick_ms(ez2_tempo_bpm_at(&g_tempo, e->tick));
                 p->judged    = 0;
                 total_notes++;
+                /* THE GAME'S NOTE TOTAL COUNTS A HOLD'S INSTALMENTS - each
+                 * one is a scored note through the sink (see ez2/score.h),
+                 * and +0xe105bc came out as 242 heads + 309 instalments on
+                 * the traced stage. So does the maximum, and so does the
+                 * rate. */
+                if (p->hold_ticks)
+                    total_notes += ez2_hold_instalments(p->kind,
+                                                        chart.ticks_per_measure,
+                                                        p->hold_ticks + 6, 0);
             } else if (lane < 0 && g_auto_count < MAX_NOTES) {
                 AutoNote *a = &g_auto[g_auto_count++];
                 a->time_ms   = when;
@@ -1926,17 +1940,17 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                         &ini);
                     if (v != EZ2_J_NONE) {
                         g_notes[best].judged = 1;
-                        ez2_score_apply(&sc, v, &ini);
                         if (v != EZ2_J_MISS && g_notes[best].hold_ticks) {
-                            long ht = ez2_long_note_ticks(
-                                g_notes[best].hold_ticks,
-                                chart.ticks_per_measure, 0);
-                            /* One tick per grid step WHILE HELD, not all at
-                             * the head - see ez2/score.h. Letting go early
-                             * costs the rest. */
-                            ez2_score_hold_begin(&sc, lane, ht, now,
-                                                 ht ? g_notes[best].hold_ms / ht
-                                                    : 0.0);
+                            /* The head commits like a tap and the hold
+                             * starts: instalments then pay while held and
+                             * FAIL while released - see ez2/score.h. */
+                            ez2_score_hold_press(&sc, lane, v,
+                                                 g_notes[best].hold_ticks + 6,
+                                                 g_notes[best].tick,
+                                                 g_notes[best].kind,
+                                                 chart.ticks_per_measure, &ini);
+                        } else {
+                            ez2_score_apply(&sc, v, &ini);
                         }
                         last_judge = ez2_judgement_name(v);
                         last_judge_at = now;
@@ -1954,13 +1968,12 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                 if (now < p->time_ms)
                     break;                       /* sorted */
                 p->judged = 1;
-                ez2_score_apply(&sc, EZ2_J_KOOL, &ini);
-                if (p->hold_ticks) {
-                    long ht = ez2_long_note_ticks(p->hold_ticks,
-                                                  chart.ticks_per_measure, 0);
-                    ez2_score_hold_begin(&sc, p->lane, ht, now,
-                                         ht ? p->hold_ms / ht : 0.0);
-                }
+                if (p->hold_ticks)
+                    ez2_score_hold_press(&sc, p->lane, EZ2_J_KOOL,
+                                         p->hold_ticks + 6, p->tick, p->kind,
+                                         chart.ticks_per_measure, &ini);
+                else
+                    ez2_score_apply(&sc, EZ2_J_KOOL, &ini);
                 last_judge = "KOOL";
                 last_judge_at = now;
             } else if (now - p->time_ms > (double)ini.miss_ticks * p->tick_ms_size) {
@@ -1990,14 +2003,19 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             }
         }
 
-        /* A lane that has come up stops paying. AUTOPLAY never lets go, so it
-         * keeps every tick - which is what makes its max combo the chart's
-         * full total and lets AUTOPLAY PERFECT stay a real check. */
+        /* The key state feeds the hold machine: a held lane pumps its
+         * instalments at the head's grade, a released one ticks the rest
+         * out as FAILs. AUTOPLAY never lets go, so it keeps every one - which
+         * is what makes its max combo the chart's full total and lets
+         * AUTOPLAY PERFECT stay a real check. The clock is the song's own,
+         * in chart ticks, as the game runs it. */
         if (!auto_play)
             for (i = 0; i < lane_count; i++)
-                if (!lane_down[i])
-                    ez2_score_hold_release(&sc, i);
-        ez2_score_hold_advance(&sc, now);
+                ez2_score_hold_set_held(&sc, i, lane_down[i]);
+        ez2_score_hold_advance(&sc, ez2_tempo_tick_at_ms(&g_tempo,
+                                                          now - LEAD_IN_MS,
+                                                          chart.ticks_per_measure),
+                               &ini);
 
         last_now = now;
         if (now > end_ms)

@@ -330,6 +330,36 @@ double ez2_tempo_ms(const ez2_tempo *t, unsigned int tick,
     return ez2_tempo_seconds(t, tick, ticks_per_measure) * 1000.0;
 }
 
+unsigned int ez2_tempo_tick_at_ms(const ez2_tempo *t, double ms,
+                                  unsigned int ticks_per_measure)
+{
+    double per_beat = (ticks_per_measure ? ticks_per_measure : 192) / 4.0;
+    double sec = ms / 1000.0;
+    double at = 0.0;
+    int i;
+
+    if (t == 0 || t->count <= 0 || !(sec > 0.0))
+        return 0;
+
+    /* Walk the same segments ez2_tempo_seconds integrates, and stop in the
+     * one whose end lies past the time asked for. */
+    for (i = 0; i < t->count; i++) {
+        double tick_sec = 60.0 / ((double)t->points[i].bpm * per_beat);
+        unsigned from = t->points[i].tick;
+
+        if (i + 1 < t->count) {
+            unsigned to = t->points[i + 1].tick;
+            double seg = (double)(to - from) * tick_sec;
+            if (at + seg > sec)
+                return from + (unsigned)((sec - at) / tick_sec);
+            at += seg;
+        } else {
+            return from + (unsigned)((sec - at) / tick_sec);
+        }
+    }
+    return 0;
+}
+
 float ez2_tempo_bpm_at(const ez2_tempo *t, unsigned int tick)
 {
     float bpm = 120.0f;

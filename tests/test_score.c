@@ -254,9 +254,10 @@ static void test_combo_break(void)
     check(s.combo == 1, "a GOOD does not break it");
 }
 
-/* Hold ticks advance the DISPLAY combo only. Merging them into the scoring
- * combo pushes a real full-combo play to 101.02%, which is how the two
- * counters came to be separate. */
+/* A HOLD'S INSTALMENTS ARE SCORED NOTES. The live trace (oracle-30912708,
+ * 2026-08-16) shows every one of them as `commit(grade, 1, 1)` through the
+ * sink, and the game's own note total counting them; the two-counter model
+ * this test used to defend is gone. */
 static void test_hold_ticks(void)
 {
     ez2_song_ini ini;
@@ -266,15 +267,19 @@ static void test_hold_ticks(void)
     ez2_song_ini_defaults(&ini);
     ez2_score_init(&s, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
     for (i = 0; i < 10; i++) {
-        ez2_score_apply(&s, EZ2_J_KOOL, &ini);
-        ez2_score_add_hold_ticks(&s, 4);
+        /* A one-beat hold (raw length 48) at 192 to the measure: 3 instalments. */
+        ez2_score_hold_press(&s, 0, EZ2_J_KOOL, 48, (unsigned)(i * 96), 0, 192, &ini);
+        ez2_score_hold_advance(&s, (unsigned)(i * 96) + 96, &ini);
+        ez2_score_hold_advance(&s, (unsigned)(i * 96) + 96, &ini);
+        ez2_score_hold_advance(&s, (unsigned)(i * 96) + 96, &ini);
+        ez2_score_hold_advance(&s, (unsigned)(i * 96) + 96, &ini);
     }
-    check(s.combo == 10, "hold ticks do NOT advance the scoring combo");
-    check(s.display_combo == 50, "they do advance the displayed one");
-    check(s.max_combo == 50, "and the maximum follows the displayed one");
-    check(s.score == ez2_score_max(10),
-          "so a full combo with holds still scores exactly the maximum");
-    check(s.notes == 10, "and a tick is not a note");
+    check(s.combo == 40, "the head and its three instalments each advance the combo");
+    check(s.max_combo == 40, "and the maximum follows");
+    check(s.notes == 40, "an instalment IS a note");
+    check(s.score == ez2_score_max(40),
+          "so a full combo with holds scores the maximum over heads + instalments");
+    check(ez2_score_hold_pending(&s) == 0, "and nothing is left owed");
 }
 
 static void test_gauge(void)
@@ -618,20 +623,50 @@ static void test_ini_modifiers(void)
 
 static void test_long_notes(void)
 {
-    check(ez2_long_note_divisor(0) == 4, "sub-type 0 takes the default divisor");
-    check(ez2_long_note_divisor(1) == 2 && ez2_long_note_divisor(2) == 6 &&
-          ez2_long_note_divisor(3) == 8 && ez2_long_note_divisor(4) == 16 &&
-          ez2_long_note_divisor(5) == 24, "sub-types 1..5 select their own");
-    check(ez2_long_note_divisor(6) == 4 && ez2_long_note_divisor(20) == 4,
-          "6 and 20 - the two non-zero sub-types that actually ship - fall "
-          "back to the default, so only the single sub-type 3 note in the "
-          "whole game gets a different grid");
+    /* Catch's ladder @0x473660 - kept for counting, not the keys one. */
+    check(ez2_catch_hold_divisor(0) == 4, "catch: kind 0 takes the default divisor");
+    check(ez2_catch_hold_divisor(1) == 2 && ez2_catch_hold_divisor(2) == 6 &&
+          ez2_catch_hold_divisor(3) == 8 && ez2_catch_hold_divisor(4) == 16 &&
+          ez2_catch_hold_divisor(5) == 24, "catch: kinds 1..5 select their own");
+    check(ez2_catch_hold_ticks(96, 192, 0) == 8, "catch: a half-measure hold ticks 8");
 
-    /* 192 ticks a measure, 4 beats a measure, default divisor 4 -> a tick
-     * every 12 chart ticks. */
-    check(ez2_long_note_ticks(96, 192, 0) == 8, "a half-measure hold ticks 8");
-    check(ez2_long_note_ticks(96, 192, 3) == 16, "sub-type 3 ticks twice as often");
-    check(ez2_long_note_ticks(0, 192, 0) == 0, "a zero-length hold ticks not at all");
+    /* THE KEYS LADDER, @0x42fbf0, in chart ticks at 192 to the measure: the
+     * beat is 48, and the default step a quarter of it. */
+    check(ez2_hold_step(0, 192, 48) == 12, "kind 0: a quarter of the beat");
+    check(ez2_hold_step(1, 192, 48) == 24, "kind 1: half the beat");
+    check(ez2_hold_step(2, 192, 48) == 6,  "kind 2: an eighth - NOT catch's sixth");
+    check(ez2_hold_step(3, 192, 48) == 3,  "kind 3: a sixteenth - NOT catch's eighth");
+    check(ez2_hold_step(4, 192, 48) == 48 && ez2_hold_step(5, 192, 200) == 200,
+          "kinds 4 and 5: the note's own length");
+    check(ez2_hold_step(6, 192, 48) == 12 && ez2_hold_step(20, 192, 48) == 12,
+          "kinds 6 and 13+: the quarter again");
+    check(ez2_hold_step(7, 192, 48) == 0 && ez2_hold_step(12, 192, 48) == 0,
+          "kinds 7..12: nothing at all");
+
+    /* THE COUNT IS ONE FEWER THAN THE QUOTIENT, and the trace is the proof:
+     * theboy (5KeyMix nm) holds of raw length 48/96/144/192, four/nine/nine/
+     * nine of them, paid 4*3 + 9*7 + 9*11 + 9*15 = 309 instalments live. */
+    check(ez2_hold_instalments(0, 192, 48, 0) == 3 &&
+          ez2_hold_instalments(0, 192, 96, 0) == 7 &&
+          ez2_hold_instalments(0, 192, 144, 0) == 11 &&
+          ez2_hold_instalments(0, 192, 192, 0) == 15,
+          "raw / 12 - 1: the counts the traced stage paid");
+    check(4 * ez2_hold_instalments(0, 192, 48, 0) +
+          9 * ez2_hold_instalments(0, 192, 96, 0) +
+          9 * ez2_hold_instalments(0, 192, 144, 0) +
+          9 * ez2_hold_instalments(0, 192, 192, 0) == 309,
+          "309 - the number of hold-pump sink calls in oracle-30912708");
+    check(ez2_hold_instalments(0, 192, 12, 0) == 1 &&
+          ez2_hold_instalments(0, 192, 8, 0) == 1,
+          "clamped up to one - even a hold shorter than a step pays once");
+    check(ez2_hold_instalments(0, 192, 48, EZ2_HOLD_MIXSTYLE7) == 4,
+          "mix style 7 takes the plain quotient");
+    check(ez2_hold_instalments(6, 192, 48, 0) == 4,
+          "and so does kind 6");
+    check(ez2_hold_instalments(4, 192, 100, 0) == 1 &&
+          ez2_hold_instalments(5, 192, 100, 0) == 1,
+          "kinds 4 and 5: exactly one instalment");
+    check(ez2_hold_instalments(9, 192, 100, 0) == 0, "kinds 7..12: none");
 }
 
 /* THE TWO MODELS ARE NOT VARIANTS OF ONE FORMULA, and until EZ2CATCH became
@@ -672,61 +707,92 @@ static void test_models(void)
           "each reads 100%% against its OWN maximum");
 }
 
-/* A HOLD PAYS OUT WHILE IT IS HELD, not at the head. The pump @0x42f880
- * credits one tick per grid step, so letting go early costs the rest - which
- * the port used to hand over in full the moment the head was judged. */
+/* THE HOLD STATE MACHINE - the pump @0x42f880 while held, the tick @0x42f4e0
+ * while released - one lane at a time, in chart ticks. */
 static void test_hold_payout(void)
 {
     ez2_song_ini ini;
-    ez2_score a, b;
+    ez2_score a, b, c;
+    float before;
 
     ez2_song_ini_defaults(&ini);
 
-    /* Ten ticks, one every 100 ms. */
+    /* A four-beat hold at tick 768: raw 192, step 12, fifteen instalments,
+     * the first due after tick 780. */
     ez2_score_init(&a, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
-    ez2_score_apply(&a, EZ2_J_KOOL, &ini);          /* the head */
-    ez2_score_hold_begin(&a, 0, 10, 0.0, 100.0);
+    ez2_score_hold_press(&a, 0, EZ2_J_COOL, 192, 768, 0, 192, &ini);
+    check(a.combo == 1 && a.counts[EZ2_J_COOL] == 1 &&
+          ez2_score_hold_pending(&a) == 15,
+          "the head commits as judged, and fifteen instalments are owed");
 
-    check(a.display_combo == 1 && ez2_score_hold_pending(&a) == 10,
-          "the head scores one, and the ten ticks are owed rather than paid");
+    ez2_score_hold_advance(&a, 780, &ini);
+    check(a.combo == 1, "nothing is due until the song is PAST start + step");
+    ez2_score_hold_advance(&a, 781, &ini);
+    check(a.combo == 2 && a.counts[EZ2_J_KOOL] == 1,
+          "the first instalment pays at tick 781 - as KOOL: a COOL head is "
+          "promoted before the hold starts");
+    ez2_score_hold_advance(&a, 800, &ini);
+    check(a.combo == 3, "one payment per frame at most - the due time walks a step");
+    ez2_score_hold_advance(&a, 810, &ini);
+    ez2_score_hold_advance(&a, 810, &ini);
+    check(a.combo == 4, "and a frame that lands before the next due pays nothing");
+    while (ez2_score_hold_pending(&a) > 0)
+        ez2_score_hold_advance(&a, 2000, &ini);
+    check(a.combo == 16 && a.notes == 16 && a.counts[EZ2_J_KOOL] == 15,
+          "held to the end: head + 15, all KOOL");
+    ez2_score_hold_advance(&a, 5000, &ini);
+    check(a.combo == 16, "with nothing further afterwards - a finished hold stays finished");
 
-    ez2_score_hold_advance(&a, 350.0);
-    check(a.display_combo == 1 + 3,
-          "three grid steps in, three ticks have been paid - not ten");
-
-    ez2_score_hold_advance(&a, 1000.0);
-    check(a.display_combo == 1 + 10 && ez2_score_hold_pending(&a) == 0,
-          "and holding to the end pays all of them");
-    ez2_score_hold_advance(&a, 5000.0);
-    check(a.display_combo == 1 + 10,
-          "with nothing further afterwards - a finished hold stays finished");
-
-    /* The same hold, released a third of the way through. */
+    /* The same hold, let go after three instalments: the rest tick out as
+     * FAILs, one per step, and the first breaks the combo. */
     ez2_score_init(&b, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
-    ez2_score_apply(&b, EZ2_J_KOOL, &ini);
-    ez2_score_hold_begin(&b, 0, 10, 0.0, 100.0);
-    ez2_score_hold_advance(&b, 350.0);
-    ez2_score_hold_release(&b, 0);
-    ez2_score_hold_advance(&b, 5000.0);
+    ez2_score_hold_press(&b, 0, EZ2_J_KOOL, 192, 768, 0, 192, &ini);
+    ez2_score_hold_advance(&b, 781, &ini);
+    ez2_score_hold_advance(&b, 793, &ini);
+    ez2_score_hold_advance(&b, 805, &ini);
+    check(b.combo == 4, "three instalments in");
+    ez2_score_hold_set_held(&b, 0, 0);
+    ez2_score_hold_advance(&b, 806, &ini);
+    check(b.combo == 4 && b.counts[EZ2_J_FAIL] == 0,
+          "letting go pays nothing until the next instalment falls due");
+    before = b.gauge;
+    ez2_score_hold_advance(&b, 817, &ini);
+    check(b.combo == 0 && b.counts[EZ2_J_FAIL] == 1 && b.gauge < before,
+          "then the instalment pays FAIL: combo broken, the .ini's Miss rate drained");
+    check(b.max_combo == 4, "the max combo stops where the hold was let go");
 
-    check(b.display_combo == 1 + 3,
-          "letting go stops the payout where it stood - the pump does not "
-          "settle up");
-    check(b.max_combo < a.max_combo,
-          "so an early release really does report a lower max combo, which is "
-          "the whole difference from paying at the head");
+    /* Re-holding restores the lane to GOOD - on the first pump call, with
+     * no payment - and the instalments after that pay GOOD. */
+    ez2_score_hold_set_held(&b, 0, 1);
+    ez2_score_hold_advance(&b, 818, &ini);
+    check(b.counts[EZ2_J_GOOD] == 0 && b.combo == 0,
+          "the restoring call pays nothing");
+    ez2_score_hold_advance(&b, 829, &ini);
+    check(b.counts[EZ2_J_GOOD] == 1 && b.combo == 1,
+          "and the next due instalment pays GOOD - not KOOL, not FAIL");
+    while (ez2_score_hold_pending(&b) > 0)
+        ez2_score_hold_advance(&b, 2000, &ini);
+    check(b.notes == 16, "fifteen instalments were paid one way or another");
 
-    /* A zero-length hold ticks not at all, and must not divide by zero. */
-    ez2_score_hold_begin(&b, 1, 4, 0.0, 0.0);
-    ez2_score_hold_advance(&b, 1000.0);
-    check(ez2_score_hold_pending(&b) == 0,
-          "a hold with no duration registers nothing rather than dividing by "
-          "zero");
+    /* Kind 6 pays only its last instalment, and only if the lane is KOOL. */
+    ez2_score_init(&c, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    ez2_score_hold_press(&c, 2, EZ2_J_KOOL, 48, 0, 6, 192, &ini);
+    check(ez2_score_hold_pending(&c) == 4, "kind 6: raw / step, no -1");
+    ez2_score_hold_advance(&c, 13, &ini);
+    ez2_score_hold_advance(&c, 25, &ini);
+    ez2_score_hold_advance(&c, 37, &ini);
+    check(c.combo == 1, "the first three instalments pay nothing");
+    ez2_score_hold_advance(&c, 49, &ini);
+    check(c.combo == 2 && c.counts[EZ2_J_KOOL] == 2 && ez2_score_hold_pending(&c) == 0,
+          "the last one pays KOOL and the hold ends");
 
-    /* A lane off the end is refused rather than written past. */
-    ez2_score_hold_begin(&b, 9999, 5, 0.0, 10.0);
-    ez2_score_hold_advance(&b, 1000.0);
-    check(b.display_combo == 1 + 3, "and a lane off the end changes nothing");
+    /* Kinds 7..12 start nothing; a lane off the end is refused. */
+    ez2_score_hold_press(&c, 3, EZ2_J_KOOL, 48, 0, 9, 192, &ini);
+    check(ez2_score_hold_pending(&c) == 0 && c.combo == 3,
+          "kind 9: the head commits, no hold starts");
+    ez2_score_hold_press(&c, 9999, EZ2_J_KOOL, 48, 0, 0, 192, &ini);
+    ez2_score_hold_advance(&c, 1000, &ini);
+    check(ez2_score_hold_pending(&c) == 0, "and a lane off the end changes nothing");
 }
 
 int main(void)

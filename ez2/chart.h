@@ -148,6 +148,12 @@ double ez2_tempo_seconds(const ez2_tempo *t, unsigned int tick,
 double ez2_tempo_ms(const ez2_tempo *t, unsigned int tick,
                     unsigned int ticks_per_measure);
 
+/* The inverse: the chart tick reached at `ms` (fractional ticks truncated,
+ * negative times clamp to 0). What a caller with a millisecond clock hands
+ * to the hold state machine, which the game runs in song ticks. */
+unsigned int ez2_tempo_tick_at_ms(const ez2_tempo *t, double ms,
+                                  unsigned int ticks_per_measure);
+
 /* The BPM in force at `tick`, and the slowest anywhere in the chart - the
  * latter is what bounds a judgement window, since a tick is worth the most
  * milliseconds where the chart is slowest. */

@@ -159,22 +159,17 @@ ez2_judgement ez2_judge_ms(double dt_ms, double bpm, const ez2_song_ini *ini);
 typedef struct ez2_score {
     long  counts[6];      /* indexed by ez2_judgement */
     long  notes;          /* notes resolved so far */
-    /* TWO combo counters, and the distinction is forced by the matched code.
-     *
-     * `combo` is the SCORING combo: it advances once per scored note and is
-     * what ez2_score_note_value is asked about. `display_combo` additionally
-     * counts a held note's beat ticks, which is what the player sees and what
-     * max_combo tracks.
-     *
-     * Why they must differ: rank() @0x472b40 divides the score by the log-sum
-     * over the NOTE COUNT, and its top grade is "rate >= 100". For a perfect
-     * play to come out at exactly 100 - rather than over it, which would make
-     * S4 reachable with misses on any chart containing holds - the score has
-     * to accrue value(1..noteCount) and nothing else. Hold ticks therefore
-     * cannot advance the scoring combo. Merging the two counters produces
-     * 101.02% on a real full-combo play; that is how this was found. */
+    /* ONE combo counter. This file used to keep two - a scoring combo and a
+     * display combo that a hold's ticks advanced - on the argument that a
+     * perfect play could only rate exactly 100% if hold ticks stayed out of
+     * the score. The live trace settled it the other way (2026-08-16,
+     * oracle-30912708.trace: 242 heads + 309 hold instalments, every one a
+     * `commit(grade, 1, 1)` through the sink @0x42e620): a hold's
+     * instalments ARE scored notes - combo, score, gauge and the per-grade
+     * counters all move - and the game's own note total (+0xe105bc, 551 in
+     * that stage) counts them. So the earlier 101.02% came from counting the
+     * ticks in the combo and not in the total, not from the ticks. */
     long  combo;
-    long  display_combo;
     long  max_combo;
     long  score;
     float gauge;
@@ -189,13 +184,28 @@ typedef struct ez2_score {
      * it, with the score already agreeing to the point. */
     int   cv2_started;
 
-    /* Holds being paid out - see ez2_score_hold_begin. Sized for the widest
-     * layout in the game (AndromedaMix, 18 lanes) with room over. */
+    /* The keys hold state machine - see ez2_score_hold_press. Sized for the
+     * widest layout in the game (AndromedaMix, 18 lanes) with room over. Kept
+     * in CHART TICKS, like the game keeps it in song ticks. */
     struct {
-        int    active;
-        long   total, paid;
-        double t0_ms, step_ms;
+        int      active;   /* PlayerSlot t58: the sustain is running */
+        int      held;     /* the key is down - decides pump vs tick */
+        int      kind;     /* the note record's kind byte, latched */
+        int      grade;    /* t178: the ez2_judgement each instalment pays */
+        long     owed;     /* ta0: instalments still to pay */
+        unsigned due;      /* te8: the next instalment falls due after this */
+        unsigned step;     /* the division, in chart ticks */
     } holds[24];
+    /* The two rules the game reads out of globals - EZ2_HOLD_* bits, all
+     * off by default, which is what ModeSelectDirector's ctor @0x44b8f0
+     * seeds (`g_1b5f300[player] = 7`, `g_mixStyle != 7`). */
+    int   hold_flags;
+    /* Panel+0x38 - the grade a hold's head must reach before the commit
+     * @0x42fd90 books the sound in `snd[lane]` (which is what suppresses a
+     * release judgement). 4 unless the panel's .gds says 3 (@0x428450 /
+     * @0x428760: `f38 = f1588 != 0 ? 3 : 4`). Recorded for the release
+     * path; the hold itself starts either way. */
+    int   hold_threshold;
 } ez2_score;
 
 /* The cabinet's ceiling is 100.0 (@0x48dbfc) and play starts full. */
@@ -221,7 +231,7 @@ void ez2_score_init(ez2_score *s, float gauge_start, float gauge_max);
  *            keys commit @0x42fd90 passes it variable (its two sites
  *            0x43026c/0x4304d8, zero on the release path); every other site
  *            passes 1. (Site attribution corrected 2026-08-10; 0x42f66e is
- *            in the unread caller @0x42f4e0, not the hold pump, and passes
+ *            in the hold tick @0x42f4e0, not the hold pump, and passes
  *            a constant 1.)
  *
  * Prefer this in anything replaying the original's own event stream; prefer
@@ -397,52 +407,116 @@ const char *ez2_score_grade_name(const ez2_score *s, int grade);
 
 const char *ez2_rank_name(int rank);
 
-/* Add a held note's beat ticks to the DISPLAY combo only - not to the scoring
- * combo, not to accuracy, not to the gauge. */
-void ez2_score_add_hold_ticks(ez2_score *s, long ticks);
+/* ---- THE KEYS HOLD STATE MACHINE ---------------------------------------
+ *
+ * Four functions the original lays out back to back, all read and
+ * reconstructed in ../../src/holdtick.cpp (2026-08-16), and one live trace
+ * that pins the arithmetic - see the note on `combo` above:
+ *
+ *     0x42fbf0  start a hold      latch the kind, set the debt and the due time
+ *     0x42f880  the PUMP          runs while the key is HELD
+ *     0x42f4e0  the TICK          runs while the key is UP with instalments owed
+ *     0x42fd90  the keys commit   the head press (and the release, which pays
+ *                                 nothing for a hold whose head was booked)
+ *
+ * The step: kind 1 = beat/2, kind 2 = beat/8, kind 3 = beat/16, kinds
+ * 0/6/13+ = beat/4 (a sixteenth note: 12 chart ticks at 192 to the measure -
+ * `Obj422DD0`'s slot-8 query reports the BEAT, 48, which the trace settles:
+ * 31 holds of raw length 48/96/144/192 paid 3/7/11/15 instalments), kinds
+ * 4/5 = the note's own length (one instalment), kinds 7..12 = nothing at all.
+ * The length the game divides is the RECORD's length, biased by 6 like every
+ * hold length in the .ez - so `raw_len` here is `ez2_note_hold_ticks() + 6`,
+ * or the record's `length` field as read.
+ *
+ * The count is `raw_len / step - 1`, clamped up to 1 - one FEWER than the
+ * plain quotient. Under mix style 7 the plain quotient; kind 6 the plain
+ * quotient too. The first instalment falls due one step after the note's
+ * START (not after the press), and each one advances the due time by a step;
+ * a payment happens the first frame `now > due`.
+ *
+ * WHAT AN INSTALMENT PAYS is `commit(grade, 1, 1)` - a full scored note:
+ *
+ *   PUMP (held): the head's grade, with COOL promoted to KOOL at the head
+ *   (@0x42fd90 promotes 4 -> 5 before starting the hold when the option at
+ *   0x1b5f300 is not negative, which it is by default). A lane whose grade
+ *   has fallen BELOW GOOD is not paid - it is RESTORED to GOOD, and that is
+ *   all the pump does on that call. Kind 6 pays only its LAST instalment, and
+ *   only if the grade is still KOOL.
+ *
+ *   TICK (released with instalments owed): a grade of GOOD or better is
+ *   knocked down to FAIL first, and every remaining instalment then pays
+ *   FAIL as it falls due - the .ini's `Miss` rate each, and the combo breaks
+ *   on the first. Re-holding lets the pump restore the lane to GOOD.
+ *   Kind 6 on the tick is GRADED instead: with one or two instalments left a
+ *   KOOL lane pays COOL/GOOD (last) or GOOD/FAIL (last but one) by whether
+ *   the tick landed within a sixty-fourth of a beat of the due time, and
+ *   any other lane pays GOOD; with more owed it pays one FAIL - and either
+ *   way the hold ends there.
+ *
+ * WHICH ONE RUNS: the input poller @0x41fb20 calls the tick on a lane whose
+ * key state did not change since the last frame and the event handler
+ * @0x430970 (which reaches the pump for a held state) on one that did. Read
+ * literally that would run the tick during a steady hold too; the trace
+ * shows 309 pump payments and not one tick payment across 31 holds held to
+ * the end, so in practice the pump owns the held frames and the tick the
+ * released ones, and that is what this models. The −5-tick press
+ * compensation the game's clock carries (EZ2_PRESS_COMP_TICKS) is not
+ * applied to the hold clock here.
+ *
+ * NOT MODELLED, on purpose: the counter at PlayerSlot+0xc that COOL/KOOL
+ * instalments bump (no consumer found), the KOOL-override state/option pair
+ * @0x1b5f2e0/@0x1b2efa4 (autoplay-flavoured; every instalment KOOL), the
+ * chord table @0x37dcdc0 (nothing reads its result), and the release-time
+ * average of head and tail grades, which the commit computes and then
+ * discards (`pay = 0` on that branch, before the sink). */
 
-/* ---- holds pay out OVER TIME, not at the head -----------------------------
- *
- * The hold sustain pump @0x42f880 credits a held note's tick combo **one per
- * grid step while it is held**, at the grade the head earned. So letting go
- * early costs the rest of them: the displayed combo stops climbing, and the
- * max combo a run reports is lower than the chart's tick total.
- *
- * `ez2_score_add_hold_ticks` above pays the whole thing at once, which is
- * correct only where the hold is KNOWN to complete - `ez2judge` presses every
- * note perfectly by construction, so it is right there and wrong in a real
- * play. These three are the faithful form:
- *
- *     begin   at the head, once it has been judged something other than MISS
- *     advance every frame, with the clock the notes use
- *     release when the lane comes up
- *
- * `step_ms` is the hold's duration divided by its tick count - the pump's
- * grid step, not the judgement's 1/192-beat tick. */
-void ez2_score_hold_begin(ez2_score *s, int lane, long ticks,
-                          double now_ms, double step_ms);
-void ez2_score_hold_release(ez2_score *s, int lane);
-void ez2_score_hold_advance(ez2_score *s, double now_ms);
+enum {
+    EZ2_HOLD_MIXSTYLE7  = 1,   /* g_mixStyle == 7: count = raw / step, no -1 */
+    EZ2_HOLD_OPTION_NEG = 2    /* g_1b5f300[player] < 0: no COOL->KOOL at the
+                                  head, no restore-to-GOOD in the pump, and
+                                  count = raw / step for kind 6 only */
+};
 
-/* How many hold ticks are registered but not yet paid - what a release would
- * cost from here. Diagnostics and tests. */
+/* The instalment step in chart ticks for a hold of `kind` and record length
+ * `raw_len` in a chart of `ticks_per_measure`; 0 for kinds 7..12. */
+unsigned ez2_hold_step(int kind, unsigned ticks_per_measure, unsigned raw_len);
+
+/* How many instalments such a hold pays - what the game adds to its note
+ * total per hold. `flags` are EZ2_HOLD_* bits. 0 for kinds 7..12. */
+long ez2_hold_instalments(int kind, unsigned ticks_per_measure,
+                          unsigned raw_len, int flags);
+
+/* The head press on a hold note, judged `j` (never MISS/NONE - a stray press
+ * starts nothing). Pays the head through the sink like any note, then starts
+ * the hold: `raw_len` is the record's biased length, `start_tick` the note's
+ * own time in chart ticks, `kind` the record's kind byte. The lane counts as
+ * HELD from here until ez2_score_hold_set_held says otherwise. */
+void ez2_score_hold_press(ez2_score *s, int lane, ez2_judgement j,
+                          unsigned raw_len, unsigned start_tick, int kind,
+                          unsigned ticks_per_measure, const ez2_song_ini *ini);
+
+/* The key state, once per frame per lane - the poller's job. */
+void ez2_score_hold_set_held(ez2_score *s, int lane, int held);
+
+/* Once per frame, with the song position in chart ticks: the pump on every
+ * held lane, the tick on every released one. */
+void ez2_score_hold_advance(ez2_score *s, unsigned now_tick,
+                            const ez2_song_ini *ini);
+
+/* How many instalments are registered but not yet paid, across all lanes.
+ * Diagnostics and tests. */
 long ez2_score_hold_pending(const ez2_score *s);
 
-/* Long-note tick combo. While a hold is held, combo increments on a beat grid
- * whose divisor comes from the note's sub-type (the `.ez` record's former
- * `unk` byte): {2, 6, 8, 16, 24} for sub-types 1..5, and 4 for anything else.
- * Ticks affect COMBO ONLY - not accuracy, not gauge, not score.
+/* ---- EZ2CATCH's hold table - a DIFFERENT function ------------------------
  *
- * The prior RE states every note in every shipped chart carries sub-type 0.
- * That is not quite right: 155 notes across 19 charts carry 6 (x132), 20 (x22)
- * and 3 (x1). Only 1..5 select a non-default divisor, so exactly ONE note in
- * the whole game - the sub-type 3 - actually gets a different tick grid. The
- * conclusion survives; the premise does not, and the table is honoured. */
-int ez2_long_note_divisor(int note_subtype);
-
-/* How many combo ticks a hold of `ticks` chart-ticks produces. */
-long ez2_long_note_ticks(unsigned int hold_ticks, unsigned int ticks_per_measure,
-                         int note_subtype);
+ * @0x473660 is the CATCH hold tick, and its ladder is {2, 6, 8, 16, 24} for
+ * kinds 1..5 with 4 for everything else - genuinely /6 and /24 by magic
+ * multiply. It is not the keys ladder above, and how catch pays its ticks
+ * out (through its own commit @0x472fc0) is not modelled here; these two are
+ * kept only so a catch caller can COUNT them. */
+int  ez2_catch_hold_divisor(int kind);
+long ez2_catch_hold_ticks(unsigned int hold_ticks, unsigned int ticks_per_measure,
+                          int kind);
 
 #ifdef __cplusplus
 }

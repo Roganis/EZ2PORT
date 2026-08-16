@@ -488,15 +488,31 @@ int main(int argc, char **argv)
                 verdict = EZ2_JUDGE_UNHIT;
             ez2_score_apply(&sc, verdict, &ini);
 
-            /* A hold produces one judgement at the head and then combo-only
-             * ticks while it is held. */
+            /* A hold produces one judgement at the head and then one scored
+             * instalment per step while held - a synthetic player holds to
+             * the end, so every instalment pays at the head's grade (COOL
+             * promoted to KOOL, as the commit does). Catch's hold payout is
+             * a different function and is not modelled: its ticks are only
+             * counted here. */
             hold = ez2_note_hold_ticks(e);
             if (hold && verdict != EZ2_J_MISS) {
-                long ticks = ez2_long_note_ticks(hold, chart.ticks_per_measure,
-                                                 e->unknown);
-                holds++;
-                hold_ticks += ticks;
-                ez2_score_add_hold_ticks(&sc, ticks);
+                if (id.mode == EZ2_MODE_CATCH) {
+                    long ticks = ez2_catch_hold_ticks(hold, chart.ticks_per_measure,
+                                                      e->unknown);
+                    holds++;
+                    hold_ticks += ticks;
+                } else {
+                    long n = ez2_hold_instalments(e->unknown, chart.ticks_per_measure,
+                                                  hold + 6, 0);
+                    ez2_judgement g = verdict == EZ2_J_COOL ? EZ2_J_KOOL : verdict;
+                    long k;
+
+                    holds++;
+                    hold_ticks += n;
+                    total_notes += n;
+                    for (k = 0; k < n; k++)
+                        ez2_score_apply(&sc, g, &ini);
+                }
             }
         }
     }
@@ -529,7 +545,7 @@ int main(int argc, char **argv)
            ini.gauge_fail);
     printf("  input   offset %+.1f ms, jitter %.1f ms\n", offset_ms, jitter_ms);
     printf("  ---\n");
-    printf("  notes   %ld judged  (%ld holds, %ld tick-combos); "
+    printf("  notes   %ld judged incl. hold instalments  (%ld holds, %ld instalments); "
            "%ld backing notes auto-played\n",
            total_notes, holds, hold_ticks, backing);
     printf("  judge   KOOL %ld  COOL %ld  GOOD %ld  FAIL %ld  MISS %ld\n",
