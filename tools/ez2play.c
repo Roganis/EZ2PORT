@@ -917,18 +917,43 @@ static int run_result(const PlayResult *r, const char *player,
     unsigned int deadline = ezTimeMs() + 30000;
     Fade fd;
     /* The ResultDirector ctor's manifest @0x451f10: the screen's backdrop
-     * splits by OUTCOME - BG.str for a clear, bg_GameOver.str for a fail -
-     * with result_bgm behind it and the Rank / Rank_Fail stinger on top. */
+     * is the VIDEO `bg\Result_bg.spv` (every 1P arm - even the game-over
+     * one; Result_Gameover.spv is 2P-only and Course_bg.spv the 2P course
+     * arm) with a clip over it that splits by OUTCOME - BG.str (a scanline
+     * overlay) for a clear, bg_GameOver.str for a fail, coursebg.str in the
+     * radio modes - with result_bgm behind it and the Rank / Rank_Fail
+     * stinger on top. */
+    ez2_bga_video *bgvid = 0;
     ez2_bga_clip *bgclip = 0;
     EzSound *bgm = 0, *sting = 0;
+    /* The grade stamp is the game's own art: the ctor's path table @0x4ae1f8
+     * names `Rank\rank_<grade>.bmp` (f, e, d, c, b, a, s, s1..s4) beside the
+     * result assets, shipped as .abm; `_m` is its small twin. */
+    EzTexture *stamp = 0;
 
     {
         char pp[2048];
+        char rel[128];
+        const char *rn = ez2_rank_name(ez2_score_rank(rate));
+        char low[8];
+        size_t k;
 
+        for (k = 0; rn[k] && k < sizeof low - 1; k++)
+            low[k] = (char)((rn[k] >= 'A' && rn[k] <= 'Z') ? rn[k] + 32 : rn[k]);
+        low[k] = 0;
+        snprintf(rel, sizeof rel, "system\\Result\\Rank\\rank_%s.abm", low);
+        if (rn[0] != '?' && ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
+            stamp = ezTextureLoad(pp);
+
+        if (ez2_vfs_resolve(root_for_result, "system\\Result\\bg\\Result_bg.spv",
+                            pp, sizeof pp))
+            bgvid = ez2_bga_video_open(pp);
         if (ez2_vfs_resolve(root_for_result,
                             r->sc.failed
                                 ? "system\\Result\\bg_GameOver.str"
-                                : "system\\Result\\BG.str",
+                                : ((r->id.mode >= EZ2_MODE_5RADIO && r->id.mode <= EZ2_MODE_14RADIO)
+                                       ? "system\\Result\\coursebg.str"
+                                       : "system\\Result\\BG.str"),
                             pp, sizeof pp))
             bgclip = ez2_bga_clip_open(pp);
         if (ez2_vfs_resolve(root_for_result, "system\\Result\\result_bgm.wav",
@@ -956,16 +981,29 @@ static int run_result(const PlayResult *r, const char *player,
 
         if (fade_gone(&fd, frames) ||
             (frame_limit >= 0 && frames >= frame_limit)) {
+            ez2_bga_video_free(bgvid);
             ez2_bga_clip_free(bgclip);
             if (bgm) { ezSoundStop(bgm); ezSoundFree(bgm); }
             if (sting) ezSoundFree(sting);
+            if (stamp) ezTextureFree(stamp);
             return 1;
         }
 
         ezBeginFrame();
         ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+        if (bgvid)
+            ez2_bga_video_draw(bgvid, frames / 60.0);
         if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
             ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
+        if (bgvid) {
+            /* The game's readouts sit on Result_Panel.str; until that panel
+             * is drawn natively, a veil keeps the text legible over the
+             * movie - the same degraded-case veil song select uses. */
+            ezSetCombiner(0);
+            ezSetBlend(5, 6);
+            ezDrawRect(0.0f, 0.0f, (float)SCREEN_W, (float)SCREEN_H,
+                       0x8c000000);
+        }
         ezSetTextScale(g_font_ok ? 2 : 3);
         ezDrawText(16, 20, r->sc.failed ? "STAGE FAILED" : "STAGE CLEAR",
                    r->sc.failed ? 0xffff6060 : 0xff60ff60);
@@ -992,6 +1030,12 @@ static int run_result(const PlayResult *r, const char *player,
                  ez2_rank_name(ez2_score_rank(rate)));
         ezSetTextScale(g_font_ok ? 1 : 2);
         ezDrawText(300, 136, line, 0xffffff40);
+        if (stamp) {
+            int tw = 0, th = 0;
+            ezTextureSize(stamp, &tw, &th);
+            draw_texture(stamp, (float)(SCREEN_W - 40 - tw), 60.0f,
+                         (float)tw, (float)th, 0xffffffff);
+        }
 
         if (r->have_table) {
             ezDrawText(300, 190, "TOP FIVE", 0xffffff40);
@@ -1024,9 +1068,11 @@ static int run_result(const PlayResult *r, const char *player,
             fade_leave(&fd, frames);
         ezSleepMs(8);
     }
+    ez2_bga_video_free(bgvid);
     ez2_bga_clip_free(bgclip);
     if (bgm) { ezSoundStop(bgm); ezSoundFree(bgm); }
     if (sting) ezSoundFree(sting);
+    if (stamp) ezTextureFree(stamp);
     return 0;
 }
 
