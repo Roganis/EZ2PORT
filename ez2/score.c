@@ -669,6 +669,8 @@ void ez2_score_hold_set_held(ez2_score *s, int lane, int held)
 static void pay(ez2_score *s, int g, const ez2_song_ini *ini)
 {
     ez2_score_commit(s, port_grade(g), 1, 1, ini);
+    s->last_hold_grade = port_grade(g);
+    s->hold_paid++;
 }
 
 /* @0x42f880 - the pump, one lane, one frame. */

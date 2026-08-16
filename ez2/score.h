@@ -206,6 +206,12 @@ typedef struct ez2_score {
      * @0x428760: `f38 = f1588 != 0 ? 3 : 4`). Recorded for the release
      * path; the hold itself starts either way. */
     int   hold_threshold;
+    /* The grade the most recent hold instalment paid, and how many have
+     * been paid in total - for a HUD that flashes the judgement per
+     * instalment the way the pump's effect draw (@0x42d370, trailing 1)
+     * does. EZ2_J_NONE until one pays. */
+    ez2_judgement last_hold_grade;
+    long  hold_paid;
 } ez2_score;
 
 /* The cabinet's ceiling is 100.0 (@0x48dbfc) and play starts full. */

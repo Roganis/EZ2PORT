@@ -2020,10 +2020,18 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         if (!auto_play)
             for (i = 0; i < lane_count; i++)
                 ez2_score_hold_set_held(&sc, i, lane_down[i]);
-        ez2_score_hold_advance(&sc, ez2_tempo_tick_at_ms(&g_tempo,
-                                                          now - LEAD_IN_MS,
-                                                          chart.ticks_per_measure),
-                               &ini);
+        {
+            long paid = sc.hold_paid;
+            ez2_score_hold_advance(&sc, ez2_tempo_tick_at_ms(&g_tempo,
+                                                              now - LEAD_IN_MS,
+                                                              chart.ticks_per_measure),
+                                   &ini);
+            /* The pump draws a judgement per instalment; so does the HUD. */
+            if (sc.hold_paid != paid) {
+                last_judge = ez2_judgement_name(sc.last_hold_grade);
+                last_judge_at = now;
+            }
+        }
 
         last_now = now;
         if (now > end_ms)
