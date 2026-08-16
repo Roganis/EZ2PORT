@@ -901,8 +901,42 @@ static int run_select(const ez2_songdb *db, const char *root,
     return 0;
 }
 
-/* The result screen. Everything on it already existed as printf output; this
- * only puts it where a player can read it. Returns 0 if the window closed. */
+/* THE RESULT CLIP'S DIGIT CELLS. `EzObject::drawLine` @0x467670 prints the
+ * value with the game's format, walks the string from its LAST character and
+ * stores each digit's font texture into consecutive cells of the result clip
+ * (setCell @0x402910, slot 0) starting at the base cell - so the ones digit
+ * lands in `base`, the tens in `base + 1`, and a cell the number does not
+ * reach keeps the clip's authored texture, which is the font's zero: the
+ * readouts are zero-padded to their cell count by construction. The cells are
+ * result_1p.str's LAYERS - 1..4 total notes, 5..8 KOOL, 9..12 COOL, 13..16
+ * GOOD, 17..20 FAIL, 21..24 MISS, 25..28 max combo (SmlFnt), 29 the dot,
+ * 30 the percent sign, 31..34 rate x10 (BigFnt), 35..41 score (BigFnt),
+ * 42/43 the rank art - read off the ctor's readout table @0x495770 (cell
+ * bases 1, 5, 9, 13, 17, 21, 25, 31, 35) and the clip's own default
+ * textures. */
+static void result_set_number(ez2_bga_clip *clip, const char *root,
+                              int base_cell, long value, const char *family)
+{
+    char digits[32], rel[160], full[2048];
+    int len, i, cell;
+
+    if (!clip)
+        return;
+    snprintf(digits, sizeof digits, "%ld", value);
+    len = (int)strlen(digits);
+    for (i = len - 1, cell = base_cell; i >= 0; i--, cell++) {
+        if (digits[i] < '0' || digits[i] > '9')
+            continue;
+        snprintf(rel, sizeof rel, "system\\Result\\Font\\%s%c.abm", family,
+                 digits[i]);
+        if (ez2_vfs_resolve(root, rel, full, sizeof full))
+            ez2_bga_clip_set_texture(clip, cell, 0, full);
+    }
+}
+
+/* The result screen - the game's own panel and readout clip with the port's
+ * numbers set into their cells; the ranking table below them is the port's
+ * addition. Returns 0 if the window closed. */
 static int run_result(const PlayResult *r, const char *player,
                       const char *root_for_result,
                       int frame_limit, const char *shot,
@@ -925,11 +959,12 @@ static int run_result(const PlayResult *r, const char *player,
      * stinger on top. */
     ez2_bga_video *bgvid = 0;
     ez2_bga_clip *bgclip = 0;
+    /* Result_Panel.str is the labelled panel (TOTAL NOTES, JUD., RANK, LV,
+     * RATE, SCORE, the disc ring); result_1p.str is the per-player readout
+     * clip whose layers are the digit cells - the pair the ctor attaches for
+     * a 1P keys stage (@0x451f10: `m_cd4` and `m_2c[player]`). */
+    ez2_bga_clip *panel = 0, *readout = 0;
     EzSound *bgm = 0, *sting = 0;
-    /* The grade stamp is the game's own art: the ctor's path table @0x4ae1f8
-     * names `Rank\rank_<grade>.bmp` (f, e, d, c, b, a, s, s1..s4) beside the
-     * result assets, shipped as .abm; `_m` is its small twin. */
-    EzTexture *stamp = 0;
 
     {
         char pp[2048];
@@ -938,12 +973,42 @@ static int run_result(const PlayResult *r, const char *player,
         char low[8];
         size_t k;
 
+        if (ez2_vfs_resolve(root_for_result, "system\\Result\\Result_Panel.str",
+                            pp, sizeof pp))
+            panel = ez2_bga_clip_open(pp);
+        if (ez2_vfs_resolve(root_for_result, "system\\Result\\result_1p.str",
+                            pp, sizeof pp))
+            readout = ez2_bga_clip_open(pp);
+
+        /* The readouts, in the order and at the cells the ctor's 1P keys arm
+         * draws them (0x42f2d0's counts, the sink's grade block, the stage
+         * record's max combo, rate x10, score). MISS is the global tally
+         * @0x1b2e704 in the original, which for one stage is the count. */
+        result_set_number(readout, root_for_result, 1, r->total_notes, "SmlFnt_");
+        result_set_number(readout, root_for_result, 5, r->sc.counts[EZ2_J_KOOL], "SmlFnt_");
+        result_set_number(readout, root_for_result, 9, r->sc.counts[EZ2_J_COOL], "SmlFnt_");
+        result_set_number(readout, root_for_result, 13, r->sc.counts[EZ2_J_GOOD], "SmlFnt_");
+        result_set_number(readout, root_for_result, 17, r->sc.counts[EZ2_J_FAIL], "SmlFnt_");
+        result_set_number(readout, root_for_result, 21, r->sc.counts[EZ2_J_MISS], "SmlFnt_");
+        result_set_number(readout, root_for_result, 25, r->sc.max_combo, "SmlFnt_");
+        result_set_number(readout, root_for_result, 31, (long)(rate * 10.0), "BigFnt_");
+        result_set_number(readout, root_for_result, 35, r->sc.score, "BigFnt_");
+
+        /* The grade stamp is the game's own art: the ctor's path table
+         * @0x4ae1f8 names `Rank\rank_<grade>.bmp` (f, e, d, c, b, a, s,
+         * s1..s4) and its `_m` twin, set into the clip's cells 43 and 42
+         * (the ctor's g_songCellA/B @0x495870/0x495878). */
         for (k = 0; rn[k] && k < sizeof low - 1; k++)
             low[k] = (char)((rn[k] >= 'A' && rn[k] <= 'Z') ? rn[k] + 32 : rn[k]);
         low[k] = 0;
-        snprintf(rel, sizeof rel, "system\\Result\\Rank\\rank_%s.abm", low);
-        if (rn[0] != '?' && ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
-            stamp = ezTextureLoad(pp);
+        if (rn[0] != '?' && readout) {
+            snprintf(rel, sizeof rel, "system\\Result\\Rank\\rank_%s.abm", low);
+            if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
+                ez2_bga_clip_set_texture(readout, 43, 0, pp);
+            snprintf(rel, sizeof rel, "system\\Result\\Rank\\rank_%s_m.abm", low);
+            if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
+                ez2_bga_clip_set_texture(readout, 42, 0, pp);
+        }
 
         if (ez2_vfs_resolve(root_for_result, "system\\Result\\bg\\Result_bg.spv",
                             pp, sizeof pp))
@@ -983,9 +1048,10 @@ static int run_result(const PlayResult *r, const char *player,
             (frame_limit >= 0 && frames >= frame_limit)) {
             ez2_bga_video_free(bgvid);
             ez2_bga_clip_free(bgclip);
+            ez2_bga_clip_free(panel);
+            ez2_bga_clip_free(readout);
             if (bgm) { ezSoundStop(bgm); ezSoundFree(bgm); }
             if (sting) ezSoundFree(sting);
-            if (stamp) ezTextureFree(stamp);
             return 1;
         }
 
@@ -995,61 +1061,52 @@ static int run_result(const PlayResult *r, const char *player,
             ez2_bga_video_draw(bgvid, frames / 60.0);
         if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
             ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
-        if (bgvid) {
-            /* The game's readouts sit on Result_Panel.str; until that panel
-             * is drawn natively, a veil keeps the text legible over the
-             * movie - the same degraded-case veil song select uses. */
-            ezSetCombiner(0);
-            ezSetBlend(5, 6);
-            ezDrawRect(0.0f, 0.0f, (float)SCREEN_W, (float)SCREEN_H,
-                       0x8c000000);
+        if (panel && ez2_bga_clip_frames(panel) > 0) {
+            int n = ez2_bga_clip_frames(panel);
+            ez2_bga_clip_draw(panel, frames < n ? frames : n - 1);
         }
-        ezSetTextScale(g_font_ok ? 2 : 3);
-        ezDrawText(16, 20, r->sc.failed ? "STAGE FAILED" : "STAGE CLEAR",
-                   r->sc.failed ? 0xffff6060 : 0xff60ff60);
+        if (readout && ez2_bga_clip_frames(readout) > 0) {
+            int n = ez2_bga_clip_frames(readout);
+            ez2_bga_clip_draw(readout, frames < n ? frames : n - 1);
+        }
         ezSetTextScale(g_font_ok ? 1 : 2);
         if (rounds > 0) {
             snprintf(line, sizeof line, "STAGE %d/%d", stage, rounds);
             ezDrawText(SCREEN_W - 16 - (int)strlen(line) * (g_font_ok ? 9 : 8),
                        20, line, 0xff60c0ff);
         }
-
-        y = 76;
-        for (i = 0; i < 5; i++, y += 22) {
-            snprintf(line, sizeof line, "%-5s %6ld", kJudge[i],
-                     r->sc.counts[kIndex[i]]);
-            ezDrawText(24, y, line, 0xffc0c0c0);
+        if (!readout) {
+            /* No readout clip in this tree: the numbers as text, so the
+             * screen still says what happened. */
+            y = 76;
+            for (i = 0; i < 5; i++, y += 22) {
+                snprintf(line, sizeof line, "%-5s %6ld", kJudge[i],
+                         r->sc.counts[kIndex[i]]);
+                ezDrawText(24, y, line, 0xffc0c0c0);
+            }
+            snprintf(line, sizeof line, "MAX COMBO %ld", r->sc.max_combo);
+            ezDrawText(24, y + 12, line, 0xffc0c0c0);
+            snprintf(line, sizeof line, "%ld   %.2f%%  %s", r->sc.score, rate,
+                     ez2_rank_name(ez2_score_rank(rate)));
+            ezDrawText(24, y + 40, line, 0xffffffff);
         }
-        snprintf(line, sizeof line, "MAX COMBO %ld", r->sc.max_combo);
-        ezDrawText(24, y + 12, line, 0xffc0c0c0);
-
-        ezSetTextScale(g_font_ok ? 2 : 3);
-        snprintf(line, sizeof line, "%ld", r->sc.score);
-        ezDrawText(300, 96, line, 0xffffffff);
-        snprintf(line, sizeof line, "%.2f%%  %s", rate,
-                 ez2_rank_name(ez2_score_rank(rate)));
-        ezSetTextScale(g_font_ok ? 1 : 2);
-        ezDrawText(300, 136, line, 0xffffff40);
-        if (stamp) {
-            int tw = 0, th = 0;
-            ezTextureSize(stamp, &tw, &th);
-            draw_texture(stamp, (float)(SCREEN_W - 40 - tw), 60.0f,
-                         (float)tw, (float)th, 0xffffffff);
-        }
+        ezDrawText(16, 20, r->sc.failed ? "STAGE FAILED" : "",
+                   0xffff6060);
 
         if (r->have_table) {
-            ezDrawText(300, 190, "TOP FIVE", 0xffffff40);
+            /* The port's addition - the chart's own top five, under the
+             * panel where the game's screen leaves the space empty. */
+            ezDrawText(24, 380, "TOP FIVE", 0xffffff40);
             for (i = 0; i < EZ2_RANK_SLOTS; i++) {
                 snprintf(line, sizeof line, "%d %-8s %8d", i + 1,
                          r->table.slots[i].name, r->table.slots[i].score);
-                ezDrawText(300, 214 + i * 20, line,
+                ezDrawText(24 + (i / 3) * 220, 398 + (i % 3) * 16, line,
                            i == r->place ? 0xffffffff : 0xff909090);
             }
             if (r->place >= 0) {
                 snprintf(line, sizeof line, "%s PLACED %d", player,
                          r->place + 1);
-                ezDrawText(300, 214 + EZ2_RANK_SLOTS * 20 + 8, line,
-                           0xff60ff60);
+                ezDrawText(24 + 440, 398, line, 0xff60ff60);
             }
         }
         ezDrawText(16, SCREEN_H - 28, "ENTER CONTINUE   ESC QUIT", 0xff707070);
@@ -1070,9 +1127,10 @@ static int run_result(const PlayResult *r, const char *player,
     }
     ez2_bga_video_free(bgvid);
     ez2_bga_clip_free(bgclip);
+    ez2_bga_clip_free(panel);
+    ez2_bga_clip_free(readout);
     if (bgm) { ezSoundStop(bgm); ezSoundFree(bgm); }
     if (sting) ezSoundFree(sting);
-    if (stamp) ezTextureFree(stamp);
     return 0;
 }
 
@@ -2528,9 +2586,12 @@ tables_done:
             /* The PASSIVE screens (result, ranking, intro, outro, game
              * over) hold for a person and only briefly for --auto - an
              * unattended session should not sit through five timeouts a
-             * stage. Their screenshots still fire, at the capped frame. */
+             * stage. Their screenshots still fire, at the capped frame -
+             * 150, past the result readouts' fade-in (result_1p.str's digit
+             * cells are alpha 0 until frame 76..106 and the rank until 120),
+             * so an --auto shot of the result shows the numbers. */
             int passive_limit = auto_play
-                ? ((frame_limit >= 0 && frame_limit < 60) ? frame_limit : 60)
+                ? ((frame_limit >= 0 && frame_limit < 150) ? frame_limit : 150)
                 : frame_limit;
 
             ez2_session_rules_default(&rules);

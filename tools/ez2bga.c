@@ -68,8 +68,20 @@ static void load_layers(const ez2_str *st, const char *clip_path,
 
         out[L].count = 0;
         for (t = 0; t < la->texture_count && t < MAX_TEX; t++) {
-            char full[2048];
-            snprintf(full, sizeof full, "%s/%s", dir, la->textures[t]);
+            char leaf[EZ2_STR_NAME + 8], alt[EZ2_STR_NAME + 8], full[2048];
+
+            /* The same resolution scene/bga.c gives a clip: bare stems get
+             * .bmp, and both spellings of the extension are matched
+             * case-insensitively beside the clip - Result_Panel.str names
+             * `tt_result_main_p.bmp` where the file is
+             * `TT_Result_Main_p.abm`, and this tool used to report that as
+             * "1 of 10 loaded" and a black frame. */
+            if (!ez2_scr_asset_name(la->textures[t], ".bmp", leaf, sizeof leaf))
+                snprintf(leaf, sizeof leaf, "%s", la->textures[t]);
+            if (!ez2_vfs_child(dir, leaf, full, sizeof full) &&
+                (!ez2_scr_asset_name(leaf, ".abm", alt, sizeof alt) ||
+                 !ez2_vfs_child(dir, alt, full, sizeof full)))
+                snprintf(full, sizeof full, "%s/%s", dir, leaf);
             out[L].tex[out[L].count++] = ezTextureLoad(full);
         }
     }
