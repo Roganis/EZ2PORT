@@ -150,6 +150,14 @@ void ezSetBlend(int srcFactor, int dstFactor);
 void ezDrawRect(float left, float top, float right, float bottom,
                 unsigned int argb);
 
+/* The same rectangle with a VERTICAL colour ramp - `top_argb` along the top
+ * edge, `bottom_argb` along the bottom, interpolated between. What the
+ * skin's lane fills are (a .pvi track's BkColor1 over BkColor2 - the
+ * original gives its lane quad two vertex colours). A backend without
+ * per-vertex colour draws it in bands. */
+void ezDrawRectV(float left, float top, float right, float bottom,
+                 unsigned int top_argb, unsigned int bottom_argb);
+
 /* A textured screen-space quad at an origin with a size.
  * KGraphics::drawTex @0x403f80 (STUB). A zero width or height means the
  * texture's own size - EZ2AC::v2's three calls @0x415cb0 pass (0,0,0,0,-1)

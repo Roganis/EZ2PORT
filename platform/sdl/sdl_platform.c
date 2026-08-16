@@ -419,6 +419,29 @@ void ezDrawRect(float left, float top, float right, float bottom,
     SDL_RenderFillRect(g_renderer, &r);
 }
 
+void ezDrawRectV(float left, float top, float right, float bottom,
+                 unsigned int top_argb, unsigned int bottom_argb)
+{
+    /* SDL_Renderer has no per-vertex colour on a plain fill; eight bands
+     * lerped between the two colours stand in for the ramp. */
+    int i;
+    const int bands = 8;
+
+    for (i = 0; i < bands; i++) {
+        float t0 = (float)i / bands, t1 = (float)(i + 1) / bands;
+        float tm = (t0 + t1) * 0.5f;
+        unsigned int c = 0;
+        int sh;
+        for (sh = 0; sh < 32; sh += 8) {
+            unsigned a = (top_argb >> sh) & 255, b = (bottom_argb >> sh) & 255;
+            unsigned m = (unsigned)(a + (b - (float)a) * tm + 0.5f);
+            c |= (m & 255) << sh;
+        }
+        ezDrawRect(left, top + (bottom - top) * t0, right,
+                   top + (bottom - top) * t1, c);
+    }
+}
+
 void ezDrawTex(EzTexture *t, float x, float y, float w, float h,
                unsigned int argb)
 {

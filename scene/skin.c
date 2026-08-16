@@ -353,12 +353,11 @@ void ez2_skin_draw_bed(ez2_skin *s)
         x = (float)t->x; y = (float)t->y; w = (float)t->w; h = (float)t->h;
 
         /* The lane fill: BkColor1 at the top shading to BkColor2 at the
-         * bottom, in the lane's own blend. Two bands stand in for the
-         * gradient the original's vertex colours give it. */
+         * bottom, in the lane's own blend - the two vertex colours the
+         * original gives its lane quad. */
         ezSetCombiner(0);
         ezSetBlend(t->bk_src > 0 ? t->bk_src : 5, t->bk_dst > 0 ? t->bk_dst : 6);
-        ezDrawRect(x, y, x + w, y + h * 0.5f, argb(t->bk1));
-        ezDrawRect(x, y + h * 0.5f, x + w, y + h, argb(t->bk2));
+        ezDrawRectV(x, y, x + w, y + h, argb(t->bk1), argb(t->bk2));
         if (t->left_line_w > 0)
             ezDrawRect(x, y, x + (float)t->left_line_w, y + h, argb(t->left_line));
         if (t->right_line_w > 0)

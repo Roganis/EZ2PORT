@@ -750,6 +750,40 @@ void ezDrawRect(float left, float top, float right, float bottom,
               0.0f, 0.0f, 1.0f, 1.0f, argb);
 }
 
+void ezDrawRectV(float left, float top, float right, float bottom,
+                 unsigned int top_argb, unsigned int bottom_argb)
+{
+    GLfloat v[4 * 10];
+    float tr, tg, tb, ta, br, bg, bb, ba;
+    int i;
+    float l, r, t, b;
+    const float xs[4] = { 0, 0, 1, 1 };
+    const float tops[4] = { 0, 1, 0, 1 };      /* which vertices are the top edge */
+
+    flip_edges(&top, &bottom);
+    l = left - 1.0f; r = right - 1.0f; t = top - 1.0f; b = bottom - 1.0f;
+    argb_floats(top_argb, &tr, &tg, &tb, &ta);
+    argb_floats(bottom_argb, &br, &bg, &bb, &ba);
+    for (i = 0; i < 4; i++) {
+        GLfloat *p = v + i * 10;
+        int is_top = (int)tops[i];
+        p[0] = xs[i] ? r : l;
+        p[1] = is_top ? t : b;
+        /* flip_edges swapped top and bottom on a flipped backend, so the
+         * colours have to follow the EDGE, not the vertex slot */
+        if (g_flipY) is_top = !is_top;
+        p[2] = is_top ? tr : br; p[3] = is_top ? tg : bg;
+        p[4] = is_top ? tb : bb; p[5] = is_top ? ta : ba;
+        p[6] = xs[i]; p[7] = (float)!is_top;
+        p[8] = xs[i]; p[9] = (float)!is_top;
+    }
+    bind_stages();
+    glBindVertexArray(g_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof v, v, GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
 void ezDrawTex(EzTexture *t, float x, float y, float w, float h,
                unsigned int argb)
 {
