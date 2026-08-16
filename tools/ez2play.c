@@ -1887,11 +1887,16 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
 
     /* The skin: the game's own field for this mode, if the tree has it. */
     if (g_skin) { ez2_skin_free(g_skin); g_skin = 0; }
-    if (root)
-        g_skin = ez2_skin_load(root, gds_mode, 0);   /* the CV2 sub-mode's, for CV2 */
-    if (g_skin)
-        printf("skin: %s's own STYLE_%s1_0.pvi - the game's field\n",
-               gds_mode, gds_mode);
+    if (root) {
+        /* The mode's canonical name (the filename spells EZ2CATCH "catch"),
+         * or the CV2 sub-mode's. */
+        const char *skin_mode = (id.mode == EZ2_MODE_CV2 && gds_mode != id.mode_name)
+                              ? gds_mode : ez2_mode_name(id.mode);
+        g_skin = ez2_skin_load(root, skin_mode, 0);
+        if (g_skin)
+            printf("skin: %s's own STYLE_%s1_0.pvi - the game's field\n",
+                   skin_mode, skin_mode);
+    }
 
     /* The note order rewrites which TRACK each lane plays, so it runs once the
      * lanes are resolved and before anything reads the chart - the keysound
