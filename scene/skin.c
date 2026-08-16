@@ -536,12 +536,27 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
     (void)combo;
 }
 
-void ez2_skin_on_judge(ez2_skin *s, ez2_judgement j, int lane)
+void ez2_skin_on_judge(ez2_skin *s, ez2_judgement j, int lane, int timing)
 {
     if (!s || j <= EZ2_J_NONE || j > EZ2_J_MISS)
         return;
     s->judge_active = (int)j;
     s->judge_at = s->now;
+    /* The COOL flash carries a fast/slow marker: the plate in its one cell
+     * is swapped for the skin's FastCoolTex / SlowCoolTex (or put back). */
+    if (j == EZ2_J_COOL && s->judge_clip[EZ2_J_COOL] && s->pvi.judgment_tex.enable) {
+        const char *plate = timing == 1 ? s->pvi.judgment_tex.cool_fast
+                          : timing == 0 ? s->pvi.judgment_tex.cool_slow
+                          : (const char *)0;
+        char full[2048];
+        if (plate && plate[0] && resolve(s, plate, full, sizeof full))
+            ez2_bga_clip_set_texture(s->judge_clip[EZ2_J_COOL], 1, 0, full);
+        else if (s->pvi.judgment.cool[0]) {
+            /* back to the clip's own plate: reopen is the simple way */
+            ez2_bga_clip_free(s->judge_clip[EZ2_J_COOL]);
+            s->judge_clip[EZ2_J_COOL] = clip(s, s->pvi.judgment.cool);
+        }
+    }
     if ((j == EZ2_J_KOOL || j == EZ2_J_COOL || j == EZ2_J_GOOD) &&
         lane >= 0 && lane < MAX_LANES && s->bomb_frames > 0)
         s->lane[lane].bomb_at = s->now > 0.0 ? s->now : 1.0;

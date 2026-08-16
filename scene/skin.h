@@ -64,8 +64,11 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
                          float gauge01);
 
 /* Events. A judgement restarts the flash clip (and a bomb on the lane for
- * GOOD or better); a combo change restarts the combo clip. */
-void ez2_skin_on_judge(ez2_skin *s, ez2_judgement j, int lane);
+ * GOOD or better); a combo change restarts the combo clip. `timing` says
+ * whether the press was early (1) or late (0), or -1 when it does not
+ * apply - a COOL then shows the skin's fast/slow plate ([JudgmentTex]'s
+ * FastCoolTex / SlowCoolTex) in place of the plain one. */
+void ez2_skin_on_judge(ez2_skin *s, ez2_judgement j, int lane, int timing);
 void ez2_skin_on_combo(ez2_skin *s, long combo);
 
 #ifdef __cplusplus

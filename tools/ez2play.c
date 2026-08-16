@@ -2174,7 +2174,8 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                         } else {
                             ez2_score_apply(&sc, v, &ini);
                         }
-                        ez2_skin_on_judge(g_skin, v, lane);
+                        ez2_skin_on_judge(g_skin, v, lane,
+                                          press < g_notes[best].time_ms ? 1 : 0);
                         last_judge = ez2_judgement_name(v);
                         last_judge_at = now;
                     }
@@ -2197,7 +2198,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                                          chart.ticks_per_measure, &ini);
                 else
                     ez2_score_apply(&sc, EZ2_J_KOOL, &ini);
-                ez2_skin_on_judge(g_skin, EZ2_J_KOOL, p->lane);
+                ez2_skin_on_judge(g_skin, EZ2_J_KOOL, p->lane, -1);
                 last_judge = "KOOL";
                 last_judge_at = now;
             } else if (now - p->time_ms > (double)ini.miss_ticks * p->tick_ms_size) {
@@ -2214,7 +2215,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                 } else {
                     ez2_score_apply(&sc, EZ2_JUDGE_UNHIT, &ini);
                 }
-                ez2_skin_on_judge(g_skin, EZ2_JUDGE_UNHIT, p->lane);
+                ez2_skin_on_judge(g_skin, EZ2_JUDGE_UNHIT, p->lane, -1);
                 last_judge = "MISS";
                 last_judge_at = now;
             } else {
@@ -2258,7 +2259,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             if (sc.hold_paid != paid) {
                 last_judge = ez2_judgement_name(sc.last_hold_grade);
                 last_judge_at = now;
-                ez2_skin_on_judge(g_skin, sc.last_hold_grade, -1);
+                ez2_skin_on_judge(g_skin, sc.last_hold_grade, -1, -1);
             }
             /* The combo clip restarts on every change. */
             {
