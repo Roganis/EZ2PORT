@@ -1724,16 +1724,13 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                 p->kind      = e->unknown;
                 p->tick_ms_size = ez2_tick_ms(ez2_tempo_bpm_at(&g_tempo, e->tick));
                 p->judged    = 0;
-                total_notes++;
                 /* THE GAME'S NOTE TOTAL COUNTS A HOLD'S INSTALMENTS - each
                  * one is a scored note through the sink (see ez2/score.h),
                  * and +0xe105bc came out as 242 heads + 309 instalments on
                  * the traced stage. So does the maximum, and so does the
-                 * rate. */
-                if (p->hold_ticks)
-                    total_notes += ez2_hold_instalments(p->kind,
-                                                        chart.ticks_per_measure,
-                                                        p->hold_ticks + 6, 0);
+                 * rate. The counter is the game's own @0x42f2d0. */
+                total_notes += ez2_note_counted(p->kind, chart.ticks_per_measure,
+                                                (unsigned)e->length, 0);
             } else if (lane < 0 && g_auto_count < MAX_NOTES) {
                 AutoNote *a = &g_auto[g_auto_count++];
                 a->time_ms   = when;

@@ -561,6 +561,45 @@ long ez2_hold_instalments(int kind, unsigned ticks_per_measure,
     return n;
 }
 
+long ez2_note_counted(int kind, unsigned ticks_per_measure, unsigned raw_len,
+                      int flags)
+{
+    unsigned beat = (ticks_per_measure ? ticks_per_measure : 192) / 4;
+    long n = 0;
+    unsigned step;
+    long q;
+
+    /* @0x42f33d: kinds 9..12 do not count a head at all. */
+    if (!(kind >= 9 && kind <= 12))
+        n = 1;
+    /* @0x42f348: kinds 7..12 add no instalments. */
+    if (kind >= 7 && kind <= 12)
+        return n;
+    /* @0x42f354..0x42f376 -> 0x42f443: mix style 7, a negative option, or
+     * kind 6: one instalment for a kind-6 hold, nothing otherwise. */
+    if ((flags & (EZ2_HOLD_MIXSTYLE7 | EZ2_HOLD_OPTION_NEG)) || kind == 6)
+        return n + (raw_len > 6 && kind == 6 ? 1 : 0);
+    if (raw_len <= 6)
+        return n;
+    /* @0x42f388..: the counter's own ladder - in the game's SONG ticks
+     * (four to the chart tick), because beat/32 is 6 of those and 1.5 of
+     * ours, and the integer division has to happen where the game does it. */
+    beat *= 4;
+    switch (kind) {
+    case 1:  step = beat / 2;  break;
+    case 2:  step = beat / 8;  break;
+    case 3:  step = beat / 16; break;
+    case 4:  step = beat / 32; break;
+    default: step = beat / 4;  break;    /* 0, 5, 13+ */
+    }
+    if (step == 0)
+        return n;
+    q = (long)((raw_len * 4) / step) - 1;
+    if (q <= 0)
+        q = 1;
+    return n + q;
+}
+
 void ez2_score_hold_press(ez2_score *s, int lane, ez2_judgement j,
                           unsigned raw_len, unsigned start_tick, int kind,
                           unsigned ticks_per_measure, const ez2_song_ini *ini)

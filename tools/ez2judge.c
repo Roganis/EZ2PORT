@@ -477,7 +477,10 @@ int main(int argc, char **argv)
                 backing++;          /* auto-played; never judged */
                 continue;
             }
-            total_notes++;
+            /* The game's own count @0x42f2d0 - the head plus a hold's
+             * instalments (kinds 9..12 count no head at all). */
+            total_notes += ez2_note_counted(e->unknown, chart.ticks_per_measure,
+                                            (unsigned)e->length, 0);
 
             dt = offset_ms + (jitter_ms > 0.0 ? jitter_next(jitter_ms) : 0.0);
             /* ms -> judge ticks, at the BPM this note is played at. */
@@ -502,6 +505,9 @@ int main(int argc, char **argv)
                     holds++;
                     hold_ticks += ticks;
                 } else {
+                    /* What the MACHINE pays, which for kinds 4/5/6 is not
+                     * what the counter above counts - the game's own
+                     * disagreement, kept. Kind 6 pays only its last. */
                     long n = ez2_hold_instalments(e->unknown, chart.ticks_per_measure,
                                                   hold + 6, 0);
                     ez2_judgement g = verdict == EZ2_J_COOL ? EZ2_J_KOOL : verdict;
@@ -509,9 +515,13 @@ int main(int argc, char **argv)
 
                     holds++;
                     hold_ticks += n;
-                    total_notes += n;
-                    for (k = 0; k < n; k++)
-                        ez2_score_apply(&sc, g, &ini);
+                    if (e->unknown == 6) {
+                        if (g == EZ2_J_KOOL)
+                            ez2_score_apply(&sc, g, &ini);
+                    } else {
+                        for (k = 0; k < n; k++)
+                            ez2_score_apply(&sc, g, &ini);
+                    }
                 }
             }
         }

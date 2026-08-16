@@ -667,6 +667,29 @@ static void test_long_notes(void)
           ez2_hold_instalments(5, 192, 100, 0) == 1,
           "kinds 4 and 5: exactly one instalment");
     check(ez2_hold_instalments(9, 192, 100, 0) == 0, "kinds 7..12: none");
+
+    /* THE GAME'S OWN COUNTER @0x42f2d0 - the total the maximum divides by. */
+    check(ez2_note_counted(0, 192, 0, 0) == 1 && ez2_note_counted(0, 192, 6, 0) == 1,
+          "a tap counts one, whether its length field says 0 or 6");
+    check(ez2_note_counted(0, 192, 192, 0) == 16,
+          "a four-beat hold counts its head and fifteen instalments");
+    check(ez2_note_counted(3, 192, 48, 0) == 16,
+          "kind 3: a sixteenth-of-a-beat step - fifteen for one beat");
+    check(ez2_note_counted(4, 192, 96, 0) == 1 + 63,
+          "kind 4 counts beat/32 steps here even though the machine pays ONE");
+    check(ez2_note_counted(6, 192, 192, 0) == 2,
+          "kind 6 counts exactly one instalment - the one the pump pays");
+    check(ez2_note_counted(9, 192, 192, 0) == 0 && ez2_note_counted(12, 192, 6, 0) == 0,
+          "kinds 9..12 count nothing, not even the head");
+    check(ez2_note_counted(7, 192, 192, 0) == 1,
+          "kinds 7 and 8 count the head and no instalments");
+    check(ez2_note_counted(0, 192, 192, EZ2_HOLD_MIXSTYLE7) == 1 &&
+          ez2_note_counted(6, 192, 192, EZ2_HOLD_MIXSTYLE7) == 2,
+          "under mix style 7 only a kind-6 hold adds its one");
+    check(4 * ez2_note_counted(0, 192, 48, 0) + 9 * ez2_note_counted(0, 192, 96, 0) +
+          9 * ez2_note_counted(0, 192, 144, 0) + 9 * ez2_note_counted(0, 192, 192, 0) +
+          (242 - 31) == 551,
+          "theboy: 242 heads + 309 instalments = the 551 the game reported");
 }
 
 /* THE TWO MODELS ARE NOT VARIANTS OF ONE FORMULA, and until EZ2CATCH became

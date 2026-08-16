@@ -486,6 +486,21 @@ unsigned ez2_hold_step(int kind, unsigned ticks_per_measure, unsigned raw_len);
 long ez2_hold_instalments(int kind, unsigned ticks_per_measure,
                           unsigned raw_len, int flags);
 
+/* WHAT THE GAME COUNTS A NOTE AS, for the total that the maximum and the
+ * rate divide by: `PlayerSlot::m42f2d0` @0x42f2d0, summed over the player's
+ * tracks by `sumTracks` @0x42f480 into `noteCount` (+0xe105bc, and x300 into
+ * +0x3c8 = the maximum). Per type-1 record: the head, unless its kind is
+ * 9..12; plus, for a hold (record length > 6) of kind outside 7..12,
+ * `raw_len / step - 1` clamped up to 1 with the COUNTER's own ladder - which
+ * is NOT quite the machine's: kind 4 is beat/32 here (the machine pays one
+ * instalment), kind 5 the quarter (the machine pays one), and under mix
+ * style 7 or a negative option only a kind-6 hold adds anything (exactly
+ * 1). Kind 6 adds 1 either way. So the total and the payout can disagree by
+ * design on kinds 4/5/6; the traced stage (kind 0 throughout) agrees to the
+ * note. Returns the head + instalments this record contributes. */
+long ez2_note_counted(int kind, unsigned ticks_per_measure, unsigned raw_len,
+                      int flags);
+
 /* The head press on a hold note, judged `j` (never MISS/NONE - a stray press
  * starts nothing). Pays the head through the sink like any note, then starts
  * the hold: `raw_len` is the record's biased length, `start_tick` the note's
