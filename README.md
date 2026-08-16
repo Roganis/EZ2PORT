@@ -87,6 +87,13 @@ below is what it is built from.
   differences were read off the judgement sink @0x42e620 and the keys rank
   @0x42e190, both of which branch on the flag `runCv2Mix` sets.
 
+  **The play field is the game's own skin.** `System\<mode>\panel\
+  STYLE_<mode>1_<player>.pvi` — the CP949 INI `Panel::LoadPVI` @0x42d700
+  reads — names every lane's coordinates, colours, press art and note bars,
+  the key panel, the gauge, the score/combo fonts and the judgement clips;
+  `ez2/pvi.c` parses it and `scene/skin.c` draws from it, so `ez2play`'s
+  field looks like the cabinet's on every keys mode. Section 15.
+
   **Long notes are paid in instalments, and every instalment is a scored
   note.** The keys hold machine (`src/holdtick.cpp` — start @0x42fbf0, the
   pump @0x42f880 while held, the tick @0x42f4e0 once released) is modelled

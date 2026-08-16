@@ -46,6 +46,7 @@
 #include "../ez2/stageini.h"
 #include "../ez2/rng.h"
 #include "../scene/bga.h"
+#include "../scene/skin.h"
 #include "../platform/platform.h"
 
 #include <stdio.h>
@@ -183,6 +184,11 @@ static const unsigned int kLaneColour[] = {
 static ez2_font g_font;
 static int      g_font_ok;
 
+/* The play field's skin - the game's own .pvi and textures (scene/skin.h).
+ * NULL when the mode has none in this tree, in which case draw_playfield
+ * falls back to the port's own bars. */
+static ez2_skin *g_skin;
+
 static void draw_playfield(int lane_count, double now_ms, double speed,
                            const int *lane_down, const ez2_score *sc,
                            const ez2_song_ini *ini, long total_notes,
@@ -192,6 +198,50 @@ static void draw_playfield(int lane_count, double now_ms, double speed,
     float x0 = (SCREEN_W - field_w) * 0.5f;
     char line[96];
     int i, lh;
+
+    if (g_skin) {
+        /* THE GAME'S OWN FIELD: geometry, art and effects all come from the
+         * skin; this function only places the notes on it. */
+        float jy = ez2_skin_judge_y(g_skin);
+        float top = ez2_skin_field_top(g_skin);
+
+        ez2_skin_tick(g_skin, now_ms, lane_down, lane_count);
+        ez2_skin_draw_bed(g_skin);
+        for (i = 0; i < g_note_count; i++) {
+            PlayNote *n = &g_notes[i];
+            double dt = n->time_ms - now_ms;
+            float y, hold_top;
+
+            if (n->judged && n->hold_ticks == 0)
+                continue;
+            if (dt > 4000.0 || dt < -500.0)
+                continue;
+            if (!ez2_skin_lane_enabled(g_skin, n->lane))
+                continue;
+            y = (float)(jy - dt * speed);
+            if (y < top - 40.0f || y > jy + 40.0f)
+                continue;
+            hold_top = n->hold_ms > 0.0 ? (float)(y - n->hold_ms * speed) : y;
+            if (hold_top < top) hold_top = top;
+            if (y > jy) y = jy;                 /* the head stops on the line */
+            ez2_skin_draw_note(g_skin, n->lane, y, hold_top, n->judged);
+        }
+        ez2_skin_draw_press(g_skin, lane_down);
+        ez2_skin_draw_front(g_skin, sc->score, sc->max_combo, sc->combo,
+                            (float)(sc->gauge / sc->gauge_max));
+
+        /* The port's own readouts, kept small and out of the field: the
+         * grade and rate, and the windows. */
+        ezSetTextScale(g_font_ok ? 1 : 2);
+        snprintf(line, sizeof line, "%s %d.%02d%%",
+                 ez2_score_grade_name(sc, ez2_score_grade(sc, total_notes)),
+                 (int)ez2_score_rate(sc, total_notes),
+                 (int)(ez2_score_rate(sc, total_notes) * 100) % 100);
+        ezDrawText(SCREEN_W - 16 - (int)strlen(line) * (g_font_ok ? 9 : 8),
+                   SCREEN_H - 28, line, 0xffffc040);
+        (void)last_judge; (void)last_judge_at; (void)ini;
+        return;
+    }
 
     /* The lane bed. */
     ezSetBlend(2, 1);                          /* ONE / ZERO */
@@ -1783,6 +1833,14 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         return 1;
     }
 
+    /* The skin: the game's own field for this mode, if the tree has it. */
+    if (g_skin) { ez2_skin_free(g_skin); g_skin = 0; }
+    if (root)
+        g_skin = ez2_skin_load(root, ez2_mode_name(id.mode), 0);
+    if (g_skin)
+        printf("skin: %s's own STYLE_%s1_0.pvi - the game's field\n",
+               ez2_mode_name(id.mode), ez2_mode_name(id.mode));
+
     /* The note order rewrites which TRACK each lane plays, so it runs once the
      * lanes are resolved and before anything reads the chart - the keysound
      * index, the scroll, the judge. The `.gds` map is what the four mirrors
@@ -2116,6 +2174,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                         } else {
                             ez2_score_apply(&sc, v, &ini);
                         }
+                        ez2_skin_on_judge(g_skin, v, lane);
                         last_judge = ez2_judgement_name(v);
                         last_judge_at = now;
                     }
@@ -2138,6 +2197,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                                          chart.ticks_per_measure, &ini);
                 else
                     ez2_score_apply(&sc, EZ2_J_KOOL, &ini);
+                ez2_skin_on_judge(g_skin, EZ2_J_KOOL, p->lane);
                 last_judge = "KOOL";
                 last_judge_at = now;
             } else if (now - p->time_ms > (double)ini.miss_ticks * p->tick_ms_size) {
@@ -2154,6 +2214,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                 } else {
                     ez2_score_apply(&sc, EZ2_JUDGE_UNHIT, &ini);
                 }
+                ez2_skin_on_judge(g_skin, EZ2_JUDGE_UNHIT, p->lane);
                 last_judge = "MISS";
                 last_judge_at = now;
             } else {
@@ -2197,6 +2258,15 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             if (sc.hold_paid != paid) {
                 last_judge = ez2_judgement_name(sc.last_hold_grade);
                 last_judge_at = now;
+                ez2_skin_on_judge(g_skin, sc.last_hold_grade, -1);
+            }
+            /* The combo clip restarts on every change. */
+            {
+                static long shown_combo = -1;
+                if (sc.combo != shown_combo) {
+                    ez2_skin_on_combo(g_skin, sc.combo);
+                    shown_combo = sc.combo;
+                }
             }
         }
 
@@ -2306,6 +2376,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     free(ini_text);
     free(ezi_text);
 
+    if (g_skin) { ez2_skin_free(g_skin); g_skin = 0; }
     res->sc          = sc;
     res->id          = id;
     res->total_notes = total_notes;

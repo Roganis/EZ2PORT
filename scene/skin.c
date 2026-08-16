@@ -1,0 +1,581 @@
+/* The play field from the skin. See skin.h.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ */
+#include "skin.h"
+#include "bga.h"
+#include "../ez2/vfs.h"
+#include "../ez2/scr.h"
+#include "../platform/platform.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAX_LANES  EZ2_PVI_TRACKS
+#define NOTE_FRAMES 8
+#define BOMB_FRAMES 16
+#define FONT_DIGITS 10
+
+typedef struct {
+    EzTexture *press;                    /* PressKeyDownTexture */
+    EzTexture *bar;                      /* PressBarTexture */
+    EzTexture *note[NOTE_FRAMES];        /* NoteAniTexture prefix + 0..N */
+    int        note_frames;
+    float      bar_h;                    /* the rising press bar's height */
+    /* the bomb on this lane: which frame it is on, or -1 */
+    int        bomb_frame;
+    double     bomb_at;
+} LaneTex;
+
+struct ez2_skin {
+    ez2_pvi   pvi;
+    char      dir[1024];                 /* the panel directory */
+    char      root[1024];
+    LaneTex   lane[MAX_LANES];
+    EzTexture *key_panel;
+    EzTexture *light_back, *light_front;
+    EzTexture *gauge_back, *gauge_fill;
+    EzTexture *target;                   /* target bar frame 0 */
+    EzTexture *score_font[FONT_DIGITS];
+    EzTexture *combo_font[FONT_DIGITS];
+    EzTexture *bomb[BOMB_FRAMES];
+    int        bomb_frames;
+    ez2_bga_clip *judge_clip[6];         /* by ez2_judgement */
+    ez2_bga_clip *combo_clip[4];         /* by digit count - 1 */
+    int        judge_active;             /* which clip, or -1 */
+    double     judge_at, combo_at, now, last;
+    int        combo_active;             /* which unit clip, or -1 */
+    long       combo_shown;
+    unsigned   frame;                    /* frames ticked - drives animations */
+};
+
+/* ---- resolution ----------------------------------------------------------- */
+
+/* A skin path: relative to the panel directory, or - when it names a
+ * `system\` tree the panel does not carry - to the asset root. `.bmp` is
+ * tried as `.abm` first, which is what the tree ships. */
+static int resolve(const ez2_skin *s, const char *ref, char *out, size_t n)
+{
+    char alt[EZ2_PVI_PATH + 8];
+    int has_alt = ez2_scr_asset_name(ref, ".abm", alt, sizeof alt);
+
+    if (!ref || !ref[0])
+        return 0;
+    if (has_alt && ez2_vfs_resolve(s->dir, alt, out, n)) return 1;
+    if (ez2_vfs_resolve(s->dir, ref, out, n))            return 1;
+    if (has_alt && ez2_vfs_resolve(s->root, alt, out, n)) return 1;
+    if (ez2_vfs_resolve(s->root, ref, out, n))            return 1;
+    return 0;
+}
+
+static EzTexture *tex(const ez2_skin *s, const char *ref)
+{
+    char full[2048];
+    if (!resolve(s, ref, full, sizeof full))
+        return 0;
+    return ezTextureLoad(full);
+}
+
+/* `prefix` + N + ".bmp" for N = 0.., into out[], up to `max`. */
+static int tex_series(const ez2_skin *s, const char *prefix, EzTexture **out, int max)
+{
+    int n = 0;
+    char ref[EZ2_PVI_PATH + 16];
+
+    if (!prefix || !prefix[0])
+        return 0;
+    for (n = 0; n < max; n++) {
+        snprintf(ref, sizeof ref, "%s%d.bmp", prefix, n);
+        out[n] = tex(s, ref);
+        if (out[n] == 0)
+            break;
+    }
+    return n;
+}
+
+static ez2_bga_clip *clip(const ez2_skin *s, const char *ref)
+{
+    char full[2048];
+    if (!ref || !ref[0] || !ez2_vfs_resolve(s->dir, ref, full, sizeof full))
+        return 0;
+    return ez2_bga_clip_open(full);
+}
+
+/* ---- load / free ----------------------------------------------------------- */
+
+ez2_skin *ez2_skin_load(const char *root, const char *mode_name, int player)
+{
+    ez2_skin *s = (ez2_skin *)calloc(1, sizeof *s);
+    int i;
+
+    if (s == 0)
+        return 0;
+    if (!ez2_pvi_load(root, mode_name, 1, player, &s->pvi, s->dir, sizeof s->dir)) {
+        free(s);
+        return 0;
+    }
+    snprintf(s->root, sizeof s->root, "%s", root);
+
+    for (i = 0; i < MAX_LANES; i++) {
+        const ez2_pvi_track *t = &s->pvi.tracks[i];
+        LaneTex *L = &s->lane[i];
+
+        L->bomb_frame = -1;
+        if (!t->present || !t->enable)
+            continue;
+        L->press = tex(s, t->press_tex);
+        L->bar   = tex(s, t->bar_tex);
+        if (t->note_style_count > 0)
+            L->note_frames = tex_series(s, t->note_tex[0], L->note, NOTE_FRAMES);
+    }
+    if (s->pvi.key_panel.enable) s->key_panel   = tex(s, s->pvi.key_panel.bitmap);
+    if (s->pvi.light.enable) {
+        s->light_back  = tex(s, s->pvi.light.back);
+        s->light_front = tex(s, s->pvi.light.front);
+    }
+    if (s->pvi.gauge.enable) {
+        s->gauge_back = tex(s, s->pvi.gauge.back);
+        s->gauge_fill = tex(s, s->pvi.gauge.gauge);
+    }
+    if (s->pvi.target.enable && s->pvi.target.count > 0) {
+        char ref[EZ2_PVI_PATH + 16];
+        snprintf(ref, sizeof ref, "%s0.bmp", s->pvi.target.bars[0].tex);
+        s->target = tex(s, ref);
+    }
+    if (s->pvi.score.enable)
+        tex_series(s, s->pvi.score.tex, s->score_font, FONT_DIGITS);
+    if (s->pvi.combo.enable)
+        tex_series(s, s->pvi.combo.font, s->combo_font, FONT_DIGITS);
+    if (s->pvi.cool_bomb.enable && s->pvi.cool_bomb.style_count > 0)
+        s->bomb_frames = tex_series(s, s->pvi.cool_bomb.tex[0], s->bomb, BOMB_FRAMES);
+    if (s->pvi.judgment.enable) {
+        s->judge_clip[EZ2_J_KOOL] = clip(s, s->pvi.judgment.kool);
+        s->judge_clip[EZ2_J_COOL] = clip(s, s->pvi.judgment.cool);
+        s->judge_clip[EZ2_J_GOOD] = clip(s, s->pvi.judgment.good);
+        s->judge_clip[EZ2_J_FAIL] = clip(s, s->pvi.judgment.fail);
+        s->judge_clip[EZ2_J_MISS] = clip(s, s->pvi.judgment.miss);
+    }
+    if (s->pvi.combo.enable)
+        for (i = 0; i < 4; i++)
+            s->combo_clip[i] = clip(s, s->pvi.combo.unit[i]);
+    s->judge_active = -1;
+    s->combo_active = -1;
+    return s;
+}
+
+void ez2_skin_free(ez2_skin *s)
+{
+    int i, k;
+
+    if (!s)
+        return;
+    for (i = 0; i < MAX_LANES; i++) {
+        LaneTex *L = &s->lane[i];
+        if (L->press) ezTextureFree(L->press);
+        if (L->bar)   ezTextureFree(L->bar);
+        for (k = 0; k < L->note_frames; k++)
+            if (L->note[k]) ezTextureFree(L->note[k]);
+    }
+    if (s->key_panel)   ezTextureFree(s->key_panel);
+    if (s->light_back)  ezTextureFree(s->light_back);
+    if (s->light_front) ezTextureFree(s->light_front);
+    if (s->gauge_back)  ezTextureFree(s->gauge_back);
+    if (s->gauge_fill)  ezTextureFree(s->gauge_fill);
+    if (s->target)      ezTextureFree(s->target);
+    for (k = 0; k < FONT_DIGITS; k++) {
+        if (s->score_font[k]) ezTextureFree(s->score_font[k]);
+        if (s->combo_font[k]) ezTextureFree(s->combo_font[k]);
+    }
+    for (k = 0; k < s->bomb_frames; k++)
+        if (s->bomb[k]) ezTextureFree(s->bomb[k]);
+    for (k = 0; k < 6; k++)
+        ez2_bga_clip_free(s->judge_clip[k]);
+    for (k = 0; k < 4; k++)
+        ez2_bga_clip_free(s->combo_clip[k]);
+    free(s);
+}
+
+/* ---- geometry ------------------------------------------------------------- */
+
+static const ez2_pvi_track *track(const ez2_skin *s, int lane)
+{
+    if (!s || lane < 0 || lane >= MAX_LANES)
+        return 0;
+    return &s->pvi.tracks[lane];
+}
+
+int ez2_skin_lane_enabled(const ez2_skin *s, int lane)
+{
+    const ez2_pvi_track *t = track(s, lane);
+    return t && t->present && t->enable;
+}
+
+float ez2_skin_lane_x(const ez2_skin *s, int lane)
+{
+    const ez2_pvi_track *t = track(s, lane);
+    return t ? (float)t->x : 0.0f;
+}
+
+float ez2_skin_lane_w(const ez2_skin *s, int lane)
+{
+    const ez2_pvi_track *t = track(s, lane);
+    return t ? (float)t->w : 0.0f;
+}
+
+float ez2_skin_judge_y(const ez2_skin *s)
+{
+    int i;
+    if (!s)
+        return 0.0f;
+    /* The target bar is the line the notes are judged on. Without one, the
+     * press key's top edge is where the lane ends. */
+    if (s->pvi.target.count > 0)
+        return (float)s->pvi.target.bars[0].y + (float)s->pvi.target.bars[0].h * 0.5f;
+    for (i = 0; i < MAX_LANES; i++)
+        if (ez2_skin_lane_enabled(s, i))
+            return (float)s->pvi.tracks[i].press_y;
+    return 363.0f;
+}
+
+float ez2_skin_field_top(const ez2_skin *s)
+{
+    int i;
+    if (!s)
+        return 0.0f;
+    for (i = 0; i < MAX_LANES; i++)
+        if (ez2_skin_lane_enabled(s, i))
+            return (float)s->pvi.tracks[i].y;
+    return 0.0f;
+}
+
+const ez2_pvi *ez2_skin_pvi(const ez2_skin *s)
+{
+    return s ? &s->pvi : 0;
+}
+
+/* ---- drawing helpers ------------------------------------------------------- */
+
+static unsigned argb(ez2_pvi_color c)
+{
+    return ((unsigned)(c.a & 255) << 24) | ((unsigned)(c.r & 255) << 16) |
+           ((unsigned)(c.g & 255) << 8) | (unsigned)(c.b & 255);
+}
+
+static void blit(EzTexture *t, float x, float y, float w, float h, unsigned color,
+                 int src, int dst)
+{
+    if (!t)
+        return;
+    if (w <= 0.0f || h <= 0.0f) {
+        int tw = 0, th = 0;
+        ezTextureSize(t, &tw, &th);
+        if (w <= 0.0f) w = (float)tw;
+        if (h <= 0.0f) h = (float)th;
+    }
+    ezSetCombiner(0);
+    ezSetBlend(src > 0 ? src : 5, dst > 0 ? dst : 6);
+    ezBindTexture(0, t);
+    ezDrawTex(t, x, y, w, h, color);
+    ezBindTexture(0, 0);
+}
+
+/* A digit string in a font series, `pitch` apart, in the font's blend. */
+static void digits(EzTexture *const *font, const char *str, float x, float y,
+                   float w, float h, float pitch, int src, int dst)
+{
+    for (; *str; str++, x += pitch) {
+        if (*str < '0' || *str > '9')
+            continue;
+        blit(font[*str - '0'], x, y, w, h, 0xffffffff, src, dst);
+    }
+}
+
+/* ---- per frame ------------------------------------------------------------- */
+
+void ez2_skin_tick(ez2_skin *s, double now_ms, const int *lane_down, int lanes)
+{
+    double dt;
+    int i;
+
+    if (!s)
+        return;
+    dt = (s->last > 0.0) ? (now_ms - s->last) / 1000.0 : 0.0;
+    if (dt < 0.0) dt = 0.0;
+    if (dt > 0.1) dt = 0.1;
+    s->last = now_ms;
+    s->now  = now_ms;
+    s->frame++;
+
+    for (i = 0; i < MAX_LANES && i < lanes; i++) {
+        const ez2_pvi_track *t = &s->pvi.tracks[i];
+        LaneTex *L = &s->lane[i];
+        float mx = (float)t->bar_max_h;
+
+        if (!t->present || !t->enable)
+            continue;
+        /* The press bar grows while the key is down and shrinks after, at the
+         * file's own rates (pixels per second read as per-tick speeds; the
+         * shipped values - 300 up, 40 down - read well as px/s at 60 Hz). */
+        if (lane_down && lane_down[i])
+            L->bar_h += (float)t->bar_grow * (float)dt * 4.0f;
+        else
+            L->bar_h -= (float)t->bar_shrink * (float)dt * 4.0f;
+        if (L->bar_h > mx) L->bar_h = mx;
+        if (L->bar_h < 0.0f) L->bar_h = 0.0f;
+        L->bomb_frame = -1;
+        if (L->bomb_at > 0.0 && s->bomb_frames > 0) {
+            int delay = s->pvi.cool_bomb.frame_delay > 0 ? s->pvi.cool_bomb.frame_delay : 1;
+            int f = (int)((now_ms - L->bomb_at) / (1000.0 / 60.0)) / delay;
+            if (f < s->bomb_frames && f < s->pvi.cool_bomb.max_frame + 1)
+                L->bomb_frame = f;
+            else
+                L->bomb_at = 0.0;
+        }
+    }
+}
+
+void ez2_skin_draw_bed(ez2_skin *s)
+{
+    int i;
+
+    if (!s)
+        return;
+
+    for (i = 0; i < MAX_LANES; i++) {
+        const ez2_pvi_track *t = &s->pvi.tracks[i];
+        LaneTex *L = &s->lane[i];
+        float x, y, w, h;
+
+        if (!t->present || !t->enable)
+            continue;
+        x = (float)t->x; y = (float)t->y; w = (float)t->w; h = (float)t->h;
+
+        /* The lane fill: BkColor1 at the top shading to BkColor2 at the
+         * bottom, in the lane's own blend. Two bands stand in for the
+         * gradient the original's vertex colours give it. */
+        ezSetCombiner(0);
+        ezSetBlend(t->bk_src > 0 ? t->bk_src : 5, t->bk_dst > 0 ? t->bk_dst : 6);
+        ezDrawRect(x, y, x + w, y + h * 0.5f, argb(t->bk1));
+        ezDrawRect(x, y + h * 0.5f, x + w, y + h, argb(t->bk2));
+        if (t->left_line_w > 0)
+            ezDrawRect(x, y, x + (float)t->left_line_w, y + h, argb(t->left_line));
+        if (t->right_line_w > 0)
+            ezDrawRect(x + w - (float)t->right_line_w, y, x + w, y + h,
+                       argb(t->right_line));
+
+        /* The press bar rises from the key while it is held. */
+        if (L->bar_h > 0.5f && L->bar)
+            blit(L->bar, x, (float)t->press_y - L->bar_h, w, L->bar_h,
+                 argb(t->bar_color), 5, 6);
+    }
+
+    /* The key panel bitmap and the groove light's back plate. */
+    if (s->key_panel)
+        blit(s->key_panel, (float)s->pvi.key_panel.x, (float)s->pvi.key_panel.y,
+             (float)s->pvi.key_panel.w, (float)s->pvi.key_panel.h, 0xffffffff, 5, 6);
+    if (s->light_back)
+        blit(s->light_back, (float)s->pvi.light.x, (float)s->pvi.light.y,
+             (float)s->pvi.light.w, (float)s->pvi.light.h, 0xffffffff, 5, 6);
+    if (s->gauge_back)
+        blit(s->gauge_back, (float)s->pvi.gauge.back_x, (float)s->pvi.gauge.back_y,
+             0.0f, 0.0f, 0xffffffff, 5, 6);
+
+    /* The target line. */
+    if (s->pvi.target.count > 0) {
+        const ez2_pvi_target *tb = &s->pvi.target.bars[0];
+        if (s->target)
+            blit(s->target, (float)tb->x, (float)tb->y, (float)tb->w, (float)tb->h,
+                 0xffffffff, 5, 6);
+        else {
+            ezSetCombiner(0);
+            ezSetBlend(5, 6);
+            ezDrawRect((float)tb->x, (float)tb->y, (float)(tb->x + tb->w),
+                       (float)(tb->y + tb->h), 0xc0ffffff);
+        }
+    }
+}
+
+/* The press glows draw over the notes, so they are their own pass. */
+void ez2_skin_draw_press(ez2_skin *s, const int *lane_down)
+{
+    int i;
+
+    if (!s)
+        return;
+    for (i = 0; i < MAX_LANES; i++) {
+        const ez2_pvi_track *t = &s->pvi.tracks[i];
+        LaneTex *L = &s->lane[i];
+        if (!t->present || !t->enable || !L->press || !lane_down || !lane_down[i])
+            continue;
+        blit(L->press, (float)t->press_x, (float)t->press_y, 0.0f, 0.0f,
+             argb(t->press_color), t->press_src, t->press_dst);
+    }
+}
+
+void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top, int judged)
+{
+    const ez2_pvi_track *t = track(s, lane);
+    LaneTex *L;
+    EzTexture *n;
+    int tw = 0, th = 0, f;
+    float x, w;
+    unsigned color = judged ? 0x60ffffff : 0xffffffff;
+
+    if (!t || !t->present || !t->enable)
+        return;
+    L = &s->lane[lane];
+    if (L->note_frames <= 0)
+        return;
+    /* The note bar cycles its frames - one every four ticks reads like the
+     * game's flicker. */
+    f = (int)((s->frame / 4u) % (unsigned)L->note_frames);
+    n = L->note[f];
+    if (!n)
+        return;
+    ezTextureSize(n, &tw, &th);
+    w = (float)t->w;
+    x = (float)t->x + (w - (float)tw) * 0.5f;
+    if (hold_top < y - 1.0f) {
+        /* The hold body: the bar stretched from the tail down to the head,
+         * dimmer than the head so the head still reads. */
+        blit(n, x, hold_top, (float)tw, y - hold_top,
+             judged ? 0x40ffffff : 0xa0ffffff, 5, 6);
+    }
+    blit(n, x, y - (float)th * 0.5f, (float)tw, (float)th, color, 5, 6);
+}
+
+void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
+                         float gauge01)
+{
+    char buf[32];
+    int i;
+
+    if (!s)
+        return;
+
+    /* The gauge fill: the strip clipped to the gauge, from the bottom up. */
+    if (s->gauge_fill) {
+        int gw = 0, gh = 0;
+        float g = gauge01 < 0.0f ? 0.0f : (gauge01 > 1.0f ? 1.0f : gauge01);
+        float x0 = (float)s->pvi.gauge.gauge_x, y0 = (float)s->pvi.gauge.gauge_y;
+        float xy[8], uv[4];
+
+        ezTextureSize(s->gauge_fill, &gw, &gh);
+        if (gw > 0 && gh > 0 && g > 0.0f) {
+            float top = y0 + (float)gh * (1.0f - g);
+            xy[0] = x0;              xy[1] = top;
+            xy[2] = x0 + (float)gw;  xy[3] = top;
+            xy[4] = x0 + (float)gw;  xy[5] = y0 + (float)gh;
+            xy[6] = x0;              xy[7] = y0 + (float)gh;
+            uv[0] = 0.0f; uv[1] = 1.0f - g; uv[2] = 1.0f; uv[3] = g;
+            ezSetCombiner(0);
+            ezSetBlend(5, 6);
+            ezBindTexture(0, s->gauge_fill);
+            ezDrawQuad(xy, uv, 0xffffffff);
+            ezBindTexture(0, 0);
+        }
+    }
+
+    /* Score and max combo in their digit fonts, with the file's format. */
+    if (s->pvi.score.enable && s->score_font[0]) {
+        snprintf(buf, sizeof buf,
+                 s->pvi.score.format[0] ? s->pvi.score.format : "%07d", (int)score);
+        digits(s->score_font, buf, (float)s->pvi.score.x, (float)s->pvi.score.y,
+               (float)s->pvi.score.font_w, (float)s->pvi.score.font_h,
+               (float)(s->pvi.score.pitch > 0 ? s->pvi.score.pitch : s->pvi.score.font_w),
+               s->pvi.score.src, s->pvi.score.dst);
+    }
+    if (s->pvi.max_combo.enable && s->score_font[0]) {
+        snprintf(buf, sizeof buf,
+                 s->pvi.max_combo.format[0] ? s->pvi.max_combo.format : "%04d",
+                 (int)max_combo);
+        digits(s->score_font, buf, (float)s->pvi.max_combo.x, (float)s->pvi.max_combo.y,
+               (float)s->pvi.max_combo.font_w, (float)s->pvi.max_combo.font_h,
+               (float)(s->pvi.max_combo.pitch > 0 ? s->pvi.max_combo.pitch
+                                                  : s->pvi.max_combo.font_w),
+               s->pvi.max_combo.src, s->pvi.max_combo.dst);
+    }
+
+    /* The bombs. */
+    for (i = 0; i < MAX_LANES; i++) {
+        const ez2_pvi_track *t = &s->pvi.tracks[i];
+        LaneTex *L = &s->lane[i];
+        if (L->bomb_frame < 0 || !t->present || !t->enable)
+            continue;
+        if (L->bomb_frame < s->bomb_frames && s->bomb[L->bomb_frame]) {
+            float cx = (float)t->x + (float)t->w * 0.5f;
+            float cy = ez2_skin_judge_y(s) + (float)s->pvi.cool_bomb.hot_y;
+            float w = (float)s->pvi.cool_bomb.w, h = (float)s->pvi.cool_bomb.h;
+            blit(s->bomb[L->bomb_frame], cx - w * 0.5f, cy - h * 0.5f, w, h,
+                 0xffffffff, 2, 2);
+        }
+    }
+
+    /* The combo clip: the unit clip for the digit count, its digit cells set,
+     * played from the frame it was triggered on and left on its last frame. */
+    if (s->combo_active >= 0 && s->combo_clip[s->combo_active]) {
+        ez2_bga_clip *c = s->combo_clip[s->combo_active];
+        int n = ez2_bga_clip_frames(c);
+        int f = (int)((s->now - s->combo_at) / (1000.0 / 60.0));
+        if (n > 0 && f < n)
+            ez2_bga_clip_draw(c, f);
+    }
+
+    /* The judgement flash, once through and gone. */
+    if (s->judge_active >= 0 && s->judge_clip[s->judge_active]) {
+        ez2_bga_clip *c = s->judge_clip[s->judge_active];
+        int n = ez2_bga_clip_frames(c);
+        int f = (int)((s->now - s->judge_at) / (1000.0 / 60.0));
+        if (n > 0 && f < n)
+            ez2_bga_clip_draw(c, f);
+        else
+            s->judge_active = -1;
+    }
+    (void)combo;
+}
+
+void ez2_skin_on_judge(ez2_skin *s, ez2_judgement j, int lane)
+{
+    if (!s || j <= EZ2_J_NONE || j > EZ2_J_MISS)
+        return;
+    s->judge_active = (int)j;
+    s->judge_at = s->now;
+    if ((j == EZ2_J_KOOL || j == EZ2_J_COOL || j == EZ2_J_GOOD) &&
+        lane >= 0 && lane < MAX_LANES && s->bomb_frames > 0)
+        s->lane[lane].bomb_at = s->now > 0.0 ? s->now : 1.0;
+}
+
+void ez2_skin_on_combo(ez2_skin *s, long combo)
+{
+    char buf[32], ref[EZ2_PVI_PATH + 16], full[2048];
+    int len, i, unit;
+    ez2_bga_clip *c;
+
+    if (!s)
+        return;
+    if (combo <= 0) {
+        s->combo_active = -1;
+        s->combo_shown = 0;
+        return;
+    }
+    snprintf(buf, sizeof buf, "%ld", combo);
+    len = (int)strlen(buf);
+    unit = len < 1 ? 0 : (len > 4 ? 3 : len - 1);
+    c = s->combo_clip[unit];
+    if (!c)
+        return;
+    /* The unit clip's digit cells are its layers after the word (layer 1),
+     * filled the way drawLine @0x467670 fills every cell run: from the LAST
+     * character, so layer 2 is the ones digit, layer 3 the tens (combo00.str
+     * has exactly layers 2 and 3 for a two-digit combo). */
+    for (i = 0; i < len; i++) {
+        snprintf(ref, sizeof ref, "%s%c.bmp", s->pvi.combo.font, buf[len - 1 - i]);
+        if (resolve(s, ref, full, sizeof full))
+            ez2_bga_clip_set_texture(c, 2 + i, 0, full);
+    }
+    s->combo_active = unit;
+    s->combo_at = s->now;
+    s->combo_shown = combo;
+}

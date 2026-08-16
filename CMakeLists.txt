@@ -84,7 +84,7 @@ endif()
 # It draws, so it cannot live in ez2core; both ez2bga and ez2play want it, so
 # it should not live in either. The platform symbols it calls are resolved by
 # whichever backend the linking tool pulls in.
-add_library(ez2scene STATIC scene/bga.c)
+add_library(ez2scene STATIC scene/bga.c scene/skin.c)
 target_include_directories(ez2scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ez2scene PUBLIC ez2core)
 if(FFMPEG_FOUND)

@@ -1,0 +1,75 @@
+/* The play field drawn from the game's own skin - the .pvi (ez2/pvi.h) and
+ * the textures and clips it names.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ *
+ * What the game's Panel draws is entirely what its skin file says: per lane
+ * a fill, borders, a press glow and a rising press bar, animated note bars;
+ * across the field the key panel bitmap, the groove gauge (a back plate and
+ * a fill strip clipped to the gauge), the score and max-combo digit fonts,
+ * the combo clip with its digit cells, the judgement flash clips, the bombs
+ * on a hit. This module owns all of that so `ez2play` only says WHERE the
+ * notes are and WHAT happened; the skin says how it looks.
+ *
+ * Coordinates are the file's - a 640x480 field, which is the port's own
+ * screen. Lane indices are the mode's lane order (ez2/gds.h), which is also
+ * the .pvi's Track order. A skin that fails to load leaves the caller to its
+ * own drawing; every texture the skin cannot find is simply not drawn, never
+ * an error - a mode whose tree lacks a texture plays like the game does. */
+#ifndef EZ2_SKIN_H
+#define EZ2_SKIN_H
+
+#include "../ez2/pvi.h"
+#include "../ez2/score.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct ez2_skin ez2_skin;
+
+/* Load System\<mode>\panel\STYLE_<mode>1_<player>.pvi and everything it
+ * names. NULL when the file is missing or unreadable. */
+ez2_skin *ez2_skin_load(const char *root, const char *mode_name, int player);
+void      ez2_skin_free(ez2_skin *s);
+
+/* Geometry the caller lays its notes on. */
+int   ez2_skin_lane_enabled(const ez2_skin *s, int lane);
+float ez2_skin_lane_x(const ez2_skin *s, int lane);        /* left edge */
+float ez2_skin_lane_w(const ez2_skin *s, int lane);
+float ez2_skin_judge_y(const ez2_skin *s);                 /* the target line */
+float ez2_skin_field_top(const ez2_skin *s);               /* where notes appear */
+const ez2_pvi *ez2_skin_pvi(const ez2_skin *s);
+
+/* Once per frame, before drawing: advances the press bars and the frame
+ * counters. `lane_down` is indexed by lane. */
+void ez2_skin_tick(ez2_skin *s, double now_ms, const int *lane_down, int lanes);
+
+/* Layer 1: the lane bed - fills, borders, press glows and bars, the key
+ * panel, the groove-light back plate, the gauge back plate, the target line. */
+void ez2_skin_draw_bed(ez2_skin *s);
+
+/* A note on `lane` whose head is at `y`; a hold reaches up to `hold_top`
+ * (pass y for a tap). `judged` dims it. */
+void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top,
+                        int judged);
+
+/* Layer 2b: the press glows, over the notes. `lane_down` by lane. */
+void ez2_skin_draw_press(ez2_skin *s, const int *lane_down);
+
+/* Layer 3: the readouts and effects - the gauge fill, score, max combo, the
+ * combo clip, the judgement flash and the bombs. `gauge01` is 0..1. */
+void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
+                         float gauge01);
+
+/* Events. A judgement restarts the flash clip (and a bomb on the lane for
+ * GOOD or better); a combo change restarts the combo clip. */
+void ez2_skin_on_judge(ez2_skin *s, ez2_judgement j, int lane);
+void ez2_skin_on_combo(ez2_skin *s, long combo);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* EZ2_SKIN_H */
