@@ -337,6 +337,7 @@ typedef struct {
      * order: the result places the score, the ranking screen names it. */
     char         rank_key[EZ2_STAGE_NAME];
     int          rank_tier;
+    int          level;         /* the .ini's [General] Level - the LV plate */
 } PlayResult;
 
 /* ---- the two screens either side of a chart ------------------------------ */
@@ -964,11 +965,18 @@ static int run_result(const PlayResult *r, const char *player,
      * clip whose layers are the digit cells - the pair the ctor attaches for
      * a 1P keys stage (@0x451f10: `m_cd4` and `m_2c[player]`). */
     ez2_bga_clip *panel = 0, *readout = 0;
+    /* RSongDraw.str carries the song's own plate - cell 1 the title
+     * (system\SongName\<key>), 2 the LV plate (Result\Lvfont\LV%02d), 3
+     * the disc (system\resultdisc\<key>), 4 the difficulty tag
+     * (Result\Diff_Normal/Hard/SHard/Ex) - and Result_Stage.str the stage
+     * plate (cell 1: Stage\TT_stage_N, 3 = "Final Stage") with the mode
+     * icon (cell 2: ModeIcon\Icon_<mode>). @0x451f10's m_ef0 / m_197c. */
+    ez2_bga_clip *songdraw = 0, *stageplate = 0;
     EzSound *bgm = 0, *sting = 0;
 
     {
         char pp[2048];
-        char rel[128];
+        char rel[300];
         const char *rn = ez2_rank_name(ez2_score_rank(rate));
         char low[8];
         size_t k;
@@ -993,6 +1001,49 @@ static int run_result(const PlayResult *r, const char *player,
         result_set_number(readout, root_for_result, 25, r->sc.max_combo, "SmlFnt_");
         result_set_number(readout, root_for_result, 31, (long)(rate * 10.0), "BigFnt_");
         result_set_number(readout, root_for_result, 35, r->sc.score, "BigFnt_");
+
+        if (ez2_vfs_resolve(root_for_result, "system\\RSname\\RSongDraw.str",
+                            pp, sizeof pp))
+            songdraw = ez2_bga_clip_open(pp);
+        if (songdraw) {
+            static const char *const kDiff[] = { "Normal", "Hard", "SHard", "Ex" };
+            int d = (int)r->id.tier;
+
+            snprintf(rel, sizeof rel, "system\\SongName\\%s.abm", r->id.stem);
+            if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
+                ez2_bga_clip_set_texture(songdraw, 1, 0, pp);
+            snprintf(rel, sizeof rel, "system\\Result\\Lvfont\\LV%02d.abm",
+                     r->level >= 0 && r->level < 100 ? r->level : 0);
+            if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
+                ez2_bga_clip_set_texture(songdraw, 2, 0, pp);
+            snprintf(rel, sizeof rel, "system\\resultdisc\\%s.abm", r->id.stem);
+            if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
+                ez2_bga_clip_set_texture(songdraw, 3, 0, pp);
+            if (d >= 0 && d < 4) {
+                snprintf(rel, sizeof rel, "system\\Result\\Diff_%s.abm", kDiff[d]);
+                if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
+                    ez2_bga_clip_set_texture(songdraw, 4, 0, pp);
+            }
+        }
+        if (ez2_vfs_resolve(root_for_result,
+                            "system\\Result\\Stage\\Result_Stage.str",
+                            pp, sizeof pp))
+            stageplate = ez2_bga_clip_open(pp);
+        if (stageplate) {
+            /* The ctor picks plate 3 ("Final Stage") for the session's last
+             * stage and the stage index otherwise. */
+            int idx = (rounds > 0 && stage >= rounds) ? 3 : stage - 1;
+
+            if (idx < 0) idx = 0;
+            if (idx > 3) idx = 3;
+            snprintf(rel, sizeof rel, "system\\Result\\Stage\\TT_stage_%d.abm", idx);
+            if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
+                ez2_bga_clip_set_texture(stageplate, 1, 0, pp);
+            snprintf(rel, sizeof rel, "system\\Result\\ModeIcon\\Icon_%s.abm",
+                     ez2_mode_name(r->id.mode));
+            if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
+                ez2_bga_clip_set_texture(stageplate, 2, 0, pp);
+        }
 
         /* The grade stamp is the game's own art: the ctor's path table
          * @0x4ae1f8 names `Rank\rank_<grade>.bmp` (f, e, d, c, b, a, s,
@@ -1050,6 +1101,8 @@ static int run_result(const PlayResult *r, const char *player,
             ez2_bga_clip_free(bgclip);
             ez2_bga_clip_free(panel);
             ez2_bga_clip_free(readout);
+            ez2_bga_clip_free(songdraw);
+            ez2_bga_clip_free(stageplate);
             if (bgm) { ezSoundStop(bgm); ezSoundFree(bgm); }
             if (sting) ezSoundFree(sting);
             return 1;
@@ -1069,8 +1122,16 @@ static int run_result(const PlayResult *r, const char *player,
             int n = ez2_bga_clip_frames(readout);
             ez2_bga_clip_draw(readout, frames < n ? frames : n - 1);
         }
+        if (songdraw && ez2_bga_clip_frames(songdraw) > 0) {
+            int n = ez2_bga_clip_frames(songdraw);
+            ez2_bga_clip_draw(songdraw, frames < n ? frames : n - 1);
+        }
+        if (stageplate && ez2_bga_clip_frames(stageplate) > 0) {
+            int n = ez2_bga_clip_frames(stageplate);
+            ez2_bga_clip_draw(stageplate, frames < n ? frames : n - 1);
+        }
         ezSetTextScale(g_font_ok ? 1 : 2);
-        if (rounds > 0) {
+        if (rounds > 0 && !stageplate) {
             snprintf(line, sizeof line, "STAGE %d/%d", stage, rounds);
             ezDrawText(SCREEN_W - 16 - (int)strlen(line) * (g_font_ok ? 9 : 8),
                        20, line, 0xff60c0ff);
@@ -1129,6 +1190,8 @@ static int run_result(const PlayResult *r, const char *player,
     ez2_bga_clip_free(bgclip);
     ez2_bga_clip_free(panel);
     ez2_bga_clip_free(readout);
+    ez2_bga_clip_free(songdraw);
+    ez2_bga_clip_free(stageplate);
     if (bgm) { ezSoundStop(bgm); ezSoundFree(bgm); }
     if (sting) ezSoundFree(sting);
     return 0;
@@ -2248,6 +2311,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     res->total_notes = total_notes;
     res->quit        = quit;
     res->played      = 1;
+    res->level       = ini.level;
     return 0;
 }
 
