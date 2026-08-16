@@ -74,3 +74,10 @@ is wrong" is.
   booked hold (`snd[lane].id != -1`) and otherwise runs with grade forced to
   0 unless `PlayerSlot+0xe105b8` is set. Neither trace shows a `flag = 0`
   or grade-0 sink call, so the port leaves the tail commit alone.
+- **`+0xe105b8` is "RadioMix with the audience panel"**: @0x42e17c sets the
+  byte to 1 iff `stricmp(g_modeName, "RadioMix") == 0 && g_useAudiencePanel ==
+  1`, else 0 (@0x42e186). It gates the commit's release-path grade (forced to
+  0 otherwise, 0x43013f), the tick's per-lane KOOL override (0x42f645) and the
+  keys commit's press-path grade zeroing. Both traces have `rate[0] == 0.0`
+  in the director block, so the grade-0 release commit is inert.
+  `oracle-32735067.trace` is *stargazer* 5KeyMix nm (110 notes, no holds).

@@ -468,7 +468,19 @@ const char *ez2_rank_name(int rank);
  * @0x1b5f2e0/@0x1b2efa4 (autoplay-flavoured; every instalment KOOL), the
  * chord table @0x37dcdc0 (nothing reads its result), and the release-time
  * average of head and tail grades, which the commit computes and then
- * discards (`pay = 0` on that branch, before the sink). */
+ * discards (`pay = 0` on that branch, before the sink).
+ *
+ * Nor the END-OF-HOLD tail commit: the Judge's expiry scan @0x426ab0 sends
+ * `(sound, 5, flag 0)` through the commit when a hold whose head was not
+ * booked (GOOD or MISS at the head, under the default threshold 4) reaches
+ * `start + width - 1`. The commit forces that grade to 0 unless the player
+ * byte at +0xe105b8 is set - which @0x42e17c sets only for mode "RadioMix"
+ * WITH the audience panel on - and a grade-0 sink call moves nothing:
+ * value[0] = 0, no combo arm, and the director's rate[0] slot is 0.0 in
+ * every traced stage. So outside RadioMix-with-audience the tail is a
+ * no-op, which is what this port does; inside it, a GOOD- or MISS-headed
+ * hold would collect one KOOL's score and gauge without combo at its end.
+ * Unmodelled until a trace of that mode exists. */
 
 enum {
     EZ2_HOLD_MIXSTYLE7  = 1,   /* g_mixStyle == 7: count = raw / step, no -1 */
