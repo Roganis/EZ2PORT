@@ -1074,6 +1074,16 @@ static int run_result(const PlayResult *r, const char *player,
      * plate (cell 1: Stage\TT_stage_N, 3 = "Final Stage") with the mode
      * icon (cell 2: ModeIcon\Icon_<mode>). @0x451f10's m_ef0 / m_197c. */
     ez2_bga_clip *songdraw = 0, *stageplate = 0;
+    /* Allcombo.str - the "ALL COMBO" stamp at (563,267), which the ctor
+     * attaches for every result and the director shows for a play with no
+     * combo break: no MISS and no FAIL. */
+    ez2_bga_clip *allcombo = 0;
+    int full_combo = r->sc.counts[EZ2_J_MISS] == 0 && r->sc.counts[EZ2_J_FAIL] == 0
+                     && r->sc.notes > 0;
+    /* result_count.ssf rolls with the digits (they fade in from frame 76),
+     * result_rank.ssf lands with the rank art (frame 120). */
+    EzSound *snd_count = 0, *snd_rank = 0;
+    int played_count = 0, played_rank = 0;
     EzSound *bgm = 0, *sting = 0;
 
     {
@@ -1104,6 +1114,16 @@ static int run_result(const PlayResult *r, const char *player,
         result_set_number(readout, root_for_result, 31, (long)(rate * 10.0), "BigFnt_");
         result_set_number(readout, root_for_result, 35, r->sc.score, "BigFnt_");
 
+        if (full_combo &&
+            ez2_vfs_resolve(root_for_result, "system\\Result\\Allcombo.str",
+                            pp, sizeof pp))
+            allcombo = ez2_bga_clip_open(pp);
+        if (ez2_vfs_resolve(root_for_result, "system\\Result\\result_count.ssf",
+                            pp, sizeof pp))
+            snd_count = ezSoundLoad(pp);
+        if (ez2_vfs_resolve(root_for_result, "system\\Result\\result_rank.ssf",
+                            pp, sizeof pp))
+            snd_rank = ezSoundLoad(pp);
         if (ez2_vfs_resolve(root_for_result, "system\\RSname\\RSongDraw.str",
                             pp, sizeof pp))
             songdraw = ez2_bga_clip_open(pp);
@@ -1205,8 +1225,11 @@ static int run_result(const PlayResult *r, const char *player,
             ez2_bga_clip_free(readout);
             ez2_bga_clip_free(songdraw);
             ez2_bga_clip_free(stageplate);
+            ez2_bga_clip_free(allcombo);
             if (bgm) { ezSoundStop(bgm); ezSoundFree(bgm); }
             if (sting) ezSoundFree(sting);
+            if (snd_count) ezSoundFree(snd_count);
+            if (snd_rank) ezSoundFree(snd_rank);
             return 1;
         }
 
@@ -1231,6 +1254,18 @@ static int run_result(const PlayResult *r, const char *player,
         if (stageplate && ez2_bga_clip_frames(stageplate) > 0) {
             int n = ez2_bga_clip_frames(stageplate);
             ez2_bga_clip_draw(stageplate, frames < n ? frames : n - 1);
+        }
+        if (allcombo && ez2_bga_clip_frames(allcombo) > 0) {
+            int n = ez2_bga_clip_frames(allcombo);
+            ez2_bga_clip_draw(allcombo, frames < n ? frames : n - 1);
+        }
+        if (snd_count && !played_count && frames >= 76) {
+            ezSoundPlay(snd_count, 0);
+            played_count = 1;
+        }
+        if (snd_rank && !played_rank && frames >= 120) {
+            ezSoundPlay(snd_rank, 0);
+            played_rank = 1;
         }
         ezSetTextScale(g_font_ok ? 1 : 2);
         if (rounds > 0 && !stageplate) {
@@ -1294,8 +1329,11 @@ static int run_result(const PlayResult *r, const char *player,
     ez2_bga_clip_free(readout);
     ez2_bga_clip_free(songdraw);
     ez2_bga_clip_free(stageplate);
+    ez2_bga_clip_free(allcombo);
     if (bgm) { ezSoundStop(bgm); ezSoundFree(bgm); }
     if (sting) ezSoundFree(sting);
+    if (snd_count) ezSoundFree(snd_count);
+    if (snd_rank) ezSoundFree(snd_rank);
     return 0;
 }
 
