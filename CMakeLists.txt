@@ -37,6 +37,7 @@ add_library(ez2core STATIC
   ez2/mode.c
   ez2/rng.c
   ez2/gds.c
+  ez2/pvi.c
   ez2/mixparam.c
   ez2/songdb.c
   ez2/vfs.c
@@ -405,6 +406,10 @@ add_test(NAME mix_units COMMAND test_mix)
 add_executable(test_gds tests/test_gds.c)
 target_link_libraries(test_gds PRIVATE ez2core)
 add_test(NAME gds_slots COMMAND test_gds)
+
+add_executable(test_pvi tests/test_pvi.c)
+target_link_libraries(test_pvi PRIVATE ez2core)
+add_test(NAME pvi_skin COMMAND test_pvi)
 
 add_executable(test_rng tests/test_rng.c)
 target_link_libraries(test_rng PRIVATE ez2core)
