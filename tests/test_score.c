@@ -809,13 +809,36 @@ static void test_hold_payout(void)
     check(c.combo == 2 && c.counts[EZ2_J_KOOL] == 2 && ez2_score_hold_pending(&c) == 0,
           "the last one pays KOOL and the hold ends");
 
+    /* A hold nobody pressed: MISS at the head, MISS per instalment while the
+     * key stays up - and holding it late recovers GOOD from the next one. */
+    ez2_score_init(&c, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    ez2_score_hold_press(&c, 4, EZ2_J_MISS, 48, 0, 0, 192, &ini);
+    ez2_score_hold_set_held(&c, 4, 0);
+    check(c.counts[EZ2_J_MISS] == 1 && ez2_score_hold_pending(&c) == 3,
+          "an unhit hold commits MISS and starts its hold at MISS");
+    ez2_score_hold_advance(&c, 13, &ini);
+    check(c.counts[EZ2_J_MISS] == 2, "the first instalment ticks out as MISS");
+    ez2_score_hold_set_held(&c, 4, 1);
+    ez2_score_hold_advance(&c, 14, &ini);
+    ez2_score_hold_advance(&c, 25, &ini);
+    check(c.counts[EZ2_J_MISS] == 2 && c.counts[EZ2_J_GOOD] == 1,
+          "holding it late restores GOOD and the next instalment pays GOOD");
+
+    /* Kind 6 starts a hold only for a KOOL (or COOL) head. */
+    ez2_score_init(&c, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    ez2_score_hold_press(&c, 5, EZ2_J_GOOD, 48, 0, 6, 192, &ini);
+    check(c.counts[EZ2_J_GOOD] == 1 && ez2_score_hold_pending(&c) == 0,
+          "kind 6 with a GOOD head: paid, no hold");
+    ez2_score_hold_press(&c, 6, EZ2_J_COOL, 48, 0, 6, 192, &ini);
+    check(ez2_score_hold_pending(&c) == 4 && c.holds[6].grade == 5,
+          "kind 6 with a COOL head: a hold at KOOL");
+
     /* Kinds 7..12 start nothing; a lane off the end is refused. */
     ez2_score_hold_press(&c, 3, EZ2_J_KOOL, 48, 0, 9, 192, &ini);
-    check(ez2_score_hold_pending(&c) == 0 && c.combo == 3,
+    check(ez2_score_hold_pending(&c) == 4 && c.combo == 3,
           "kind 9: the head commits, no hold starts");
     ez2_score_hold_press(&c, 9999, EZ2_J_KOOL, 48, 0, 0, 192, &ini);
-    ez2_score_hold_advance(&c, 1000, &ini);
-    check(ez2_score_hold_pending(&c) == 0, "and a lane off the end changes nothing");
+    check(ez2_score_hold_pending(&c) == 4, "and a lane off the end changes nothing");
 }
 
 int main(void)

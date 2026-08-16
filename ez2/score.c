@@ -606,7 +606,7 @@ void ez2_score_hold_press(ez2_score *s, int lane, ez2_judgement j,
 {
     int g;
 
-    if (s == 0 || j <= EZ2_J_NONE || j >= EZ2_J_MISS)
+    if (s == 0 || j <= EZ2_J_NONE || j > EZ2_J_MISS)
         return;
 
     /* THE HEAD IS PAID EITHER WAY. @0x42fd90 clears `pay` only on the
@@ -614,7 +614,14 @@ void ez2_score_hold_press(ez2_score *s, int lane, ez2_judgement j,
      * booked (0x42ff4d, gated on the option being non-negative); the
      * below-threshold branch at 0x42ff5a never clears it. So under the
      * default option a hold's head commits like a tap - what differs is only
-     * whether the release is later judged, which this port does not do. */
+     * whether the release is later judged, which this port does not do.
+     *
+     * AND A MISSED HEAD IS A HEAD. The Judge's expiry scan @0x426ab0 sends a
+     * note nobody pressed through the same commit as `(sound, 1, 1)` -
+     * grade 1, flag 1, the PRESS path - so a hold whose head was never hit
+     * starts its hold at MISS: the tick then pays every instalment as MISS
+     * while the key is up, and holding the key late lets the pump restore
+     * the lane to GOOD. */
     ez2_score_commit(s, j, 1, 1, ini);
 
     if (lane < 0 || lane >= HOLD_LANES)
@@ -627,11 +634,19 @@ void ez2_score_hold_press(ez2_score *s, int lane, ez2_judgement j,
         return;
 
     g = game_grade(j);
-    /* COOL is promoted to KOOL before the hold starts - on both the option
-     * arm and the @0x1b2efa4 arm; the third arm only starts a hold for a
-     * KOOL head at all. Modelled as the option arm (the default). */
-    if (!(s->hold_flags & EZ2_HOLD_OPTION_NEG) && g == 4)
-        g = 5;
+    if (!(s->hold_flags & EZ2_HOLD_OPTION_NEG) && kind != 6) {
+        /* The option arm: COOL is promoted to KOOL before the hold starts. */
+        if (g == 4)
+            g = 5;
+    } else {
+        /* The third arm (kind 6, or the option negative - the @0x1b2efa4
+         * arm between them is not modelled): only a KOOL head starts a
+         * hold at all, COOL counting as one. */
+        if (g == 4)
+            g = 5;
+        if (g != 5)
+            return;
+    }
 
     s->holds[lane].active = 1;
     s->holds[lane].held   = 1;

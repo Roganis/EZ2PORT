@@ -1975,7 +1975,18 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                 last_judge_at = now;
             } else if (now - p->time_ms > (double)ini.miss_ticks * p->tick_ms_size) {
                 p->judged = 1;
-                ez2_score_apply(&sc, EZ2_JUDGE_UNHIT, &ini);
+                if (p->hold_ticks) {
+                    /* An unhit hold starts its hold at MISS (the game's
+                     * expiry scan goes through the press commit): the
+                     * remaining instalments tick out as MISSes while the
+                     * key stays up, and holding it late recovers GOOD. */
+                    ez2_score_hold_press(&sc, p->lane, EZ2_JUDGE_UNHIT,
+                                         p->hold_ticks + 6, p->tick, p->kind,
+                                         chart.ticks_per_measure, &ini);
+                    ez2_score_hold_set_held(&sc, p->lane, lane_down[p->lane]);
+                } else {
+                    ez2_score_apply(&sc, EZ2_JUDGE_UNHIT, &ini);
+                }
                 last_judge = "MISS";
                 last_judge_at = now;
             } else {

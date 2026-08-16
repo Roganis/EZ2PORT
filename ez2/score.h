@@ -501,11 +501,14 @@ long ez2_hold_instalments(int kind, unsigned ticks_per_measure,
 long ez2_note_counted(int kind, unsigned ticks_per_measure, unsigned raw_len,
                       int flags);
 
-/* The head press on a hold note, judged `j` (never MISS/NONE - a stray press
- * starts nothing). Pays the head through the sink like any note, then starts
- * the hold: `raw_len` is the record's biased length, `start_tick` the note's
- * own time in chart ticks, `kind` the record's kind byte. The lane counts as
- * HELD from here until ez2_score_hold_set_held says otherwise. */
+/* The head of a hold note, judged `j` - by a press, or MISS when it aged out
+ * unpressed (the game's expiry scan @0x426ab0 sends that through the same
+ * commit, and the hold then starts at MISS; see score.c). Pays the head
+ * through the sink like any note, then starts the hold: `raw_len` is the
+ * record's biased length, `start_tick` the note's own time in chart ticks,
+ * `kind` the record's kind byte. The lane counts as HELD from here until
+ * ez2_score_hold_set_held says otherwise - so a caller starting a MISSED
+ * hold should follow with _set_held(lane, 0) unless the key really is down. */
 void ez2_score_hold_press(ez2_score *s, int lane, ez2_judgement j,
                           unsigned raw_len, unsigned start_tick, int kind,
                           unsigned ticks_per_measure, const ez2_song_ini *ini);

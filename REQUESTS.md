@@ -59,3 +59,18 @@ is wrong" is.
   the COUNTER's own ladder — 1: /2, 2: /8, 3: /16, **4: /32** (0x42f402), else
   /4 — which disagrees with @0x42fbf0's on kinds 4/5. Frame 0xd0, five
   0x20-byte query buffers, `ret 4`. `noteCount` = 551 for theboy 5KeyMix nm.
+- **The Judge's expiry scan @0x426ab0** (unreconstructed) is where a note
+  nobody pressed becomes a MISS: per lane cursor it fetches the record (slots
+  11/12 of the chart object at Judge+0x24dc), and once `now > start + window
+  + 1` (window = `lane[-0xc]` or `lane[-0x18]` by `g_1b2ef1c`; a lane whose
+  `[-0x58]` flag is 1 grades 5 at `start` instead - autoplay) it stamps the
+  state's f7, calls `setState` (slot 18) and then **`sink2->v0(&sound, grade,
+  1)`** - the director's second sink @0x4202f0, which forwards to the keys
+  commit @0x42fd90 with `flag = 1`, i.e. the PRESS path. So a missed hold
+  head starts a hold at grade 1 through @0x42fbf0 (below-threshold branch),
+  and the tick @0x42f4e0 then pays MISS per instalment. A second block fires
+  at `start + width - 1` for a hold whose f8 is still 0: `sink2->v0(&sound,
+  5, 0)` - a KOOL RELEASE commit with `flag = 0`, which the commit drops for a
+  booked hold (`snd[lane].id != -1`) and otherwise runs with grade forced to
+  0 unless `PlayerSlot+0xe105b8` is set. Neither trace shows a `flag = 0`
+  or grade-0 sink call, so the port leaves the tail commit alone.
