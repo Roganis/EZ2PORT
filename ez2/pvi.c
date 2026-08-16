@@ -407,10 +407,17 @@ int ez2_pvi_load(const char *root, const char *mode_name, int style, int player,
 
     if (root == 0 || mode_name == 0 || out == 0)
         return 0;
+    /* Directly under system/, then under system/CV2Mix/ - a CV2 chart plays
+     * one of the ten sub-modes and its skin lives beside that sub-mode's
+     * .gds (the CV2 directors build "System\CV2Mix\<tag>\..." @0x423f40). */
     snprintf(rel, sizeof rel, "system\\%s\\panel\\STYLE_%s%d_%d.pvi",
              mode_name, mode_name, style, player);
-    if (!ez2_vfs_resolve(root, rel, full, sizeof full))
-        return 0;
+    if (!ez2_vfs_resolve(root, rel, full, sizeof full)) {
+        snprintf(rel, sizeof rel, "system\\CV2Mix\\%s\\panel\\STYLE_%s%d_%d.pvi",
+                 mode_name, mode_name, style, player);
+        if (!ez2_vfs_resolve(root, rel, full, sizeof full))
+            return 0;
+    }
     bytes = ez2_file_read(full, &n);
     if (bytes == 0)
         return 0;
