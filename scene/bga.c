@@ -244,10 +244,23 @@ static void draw_layer(const ez2_str_layer *la, const LayerTex *lt, int frame)
     for (i = 0; i < 4; i++)
         uv[i] = lerp(k->uv0[i], k->uv1[i], t);
 
+    /* THE KEY'S OWN BLEND. Every pose carries D3DBLEND src/dst factors -
+     * 2/2 (ONE/ONE) for the additive digits and flashes, 9/6 for the disc
+     * cursor's mask, 5/6 for the plain plates - and the original sets them
+     * per layer draw (the .str reader records them as D3DRS_SRCBLEND /
+     * DESTBLEND). A pose without them (both zero) draws SRCALPHA /
+     * INVSRCALPHA, which is what every layer used to get. */
     ezSetCombiner(0);
+    if (k->src_blend > 0 && k->dst_blend > 0)
+        ezSetBlend(k->src_blend, k->dst_blend);
+    else
+        ezSetBlend(5, 6);
     ezBindTexture(0, lt->tex[tex]);
     ezDrawQuad(xy, uv, argb);
     ezBindTexture(0, 0);
+    /* and leave the ordinary blend behind, so a caller drawing its own
+     * widgets after a clip is not additive by accident */
+    ezSetBlend(5, 6);
 }
 
 /* ---- the scene ----------------------------------------------------------- */

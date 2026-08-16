@@ -466,6 +466,15 @@ typedef struct {
      * entry index, so the wheel shows every row's picture while a scroll
      * step costs one load, not ten. */
     SelectRowTex    rowtex[SELECT_CACHE];
+
+    /* THE BIG DISC. The layout's ring at (454,230) - TT_DiscCur.str's own
+     * position - frames the cursor song's `system\disc\<key>[-tier]`
+     * artwork, 256x256, with the cursor clip animating over it. */
+    EzTexture      *bigdisc;
+    int             bigdisc_for;             /* which cursor / tier it shows */
+    int             bigdisc_tier;
+    ez2_bga_clip   *disccur;                 /* system\SongSelect\TT_DiscCur.str */
+    unsigned        disccur_frame;
 } SelectState;
 
 /* CV2Mix is the exception, gated on g_1b2eb6c @0x43625d, and it differs in
@@ -547,6 +556,9 @@ static void select_free(SelectState *st)
 
     for (i = 0; i < SELECT_CACHE; i++)
         select_row_drop(&st->rowtex[i]);
+    if (st->bigdisc) { ezTextureFree(st->bigdisc); st->bigdisc = 0; }
+    ez2_bga_clip_free(st->disccur);
+    st->disccur = 0;
 }
 
 static void select_refresh(SelectState *st, const ez2_songdb *db,
@@ -569,6 +581,33 @@ static void select_refresh(SelectState *st, const ez2_songdb *db,
         r->title = ezTextureLoad(path);
         if (select_disc_path(mode_name, &db->entries[i], path, sizeof path))
             r->disc = ezTextureLoad(path);
+    }
+
+    /* The cursor song's big disc, per tier where the tree has one. */
+    if (st->cursor >= 0 && st->cursor < db->count &&
+        (st->bigdisc_for != st->cursor || st->bigdisc_tier != st->tier || !st->bigdisc)) {
+        static const char *const kSuffix[] = { "", "-hd", "-shd", "-ex" };
+        char rel[300], full[2048];
+        int t = st->tier >= 0 && st->tier < 4 ? st->tier : 0;
+
+        if (st->bigdisc) { ezTextureFree(st->bigdisc); st->bigdisc = 0; }
+        snprintf(rel, sizeof rel, "system\\disc\\%s%s.abm",
+                 db->entries[st->cursor].key, kSuffix[t]);
+        if (!ez2_vfs_resolve(root, rel, full, sizeof full)) {
+            snprintf(rel, sizeof rel, "system\\disc\\%s.abm",
+                     db->entries[st->cursor].key);
+            if (!ez2_vfs_resolve(root, rel, full, sizeof full))
+                full[0] = 0;
+        }
+        if (full[0])
+            st->bigdisc = ezTextureLoad(full);
+        st->bigdisc_for = st->cursor;
+        st->bigdisc_tier = st->tier;
+    }
+    if (!st->disccur) {
+        char full[2048];
+        if (ez2_vfs_resolve(root, "system\\SongSelect\\TT_DiscCur.str", full, sizeof full))
+            st->disccur = ez2_bga_clip_open(full);
     }
 
     if (st->charts_for == st->cursor)
@@ -689,6 +728,18 @@ static void draw_select(const ez2_songdb *db, const SelectState *st,
         snprintf(line, sizeof line, "STAGE %d/%d", stage, rounds);
         ezDrawText(SCREEN_W - 16 - (int)strlen(line) * (g_font_ok ? 9 : 8),
                    12, line, 0xff60c0ff);
+    }
+
+    /* The cursor song's big disc in the layout's ring, and the disc cursor
+     * clip turning over it - TT_DiscCur.str's own place, (454,230), 256 wide. */
+    if (native) {
+        if (st->bigdisc)
+            draw_texture(st->bigdisc, 454.0f - 128.0f, 230.0f - 128.0f,
+                         256.0f, 256.0f, 0xffffffff);
+        if (st->disccur && ez2_bga_clip_frames(st->disccur) > 0)
+            ez2_bga_clip_draw(st->disccur,
+                              (int)(st->disccur_frame %
+                                    (unsigned)ez2_bga_clip_frames(st->disccur)));
     }
 
     top = select_top(st, db->count);
@@ -872,6 +923,7 @@ static int run_select(const ez2_songdb *db, const char *root,
         }
 
         select_refresh(st, db, root, mode_name);
+        st->disccur_frame++;
         ezBeginFrame();
         ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
         if (bg)
