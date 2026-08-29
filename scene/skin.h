@@ -34,6 +34,22 @@ typedef struct ez2_skin ez2_skin;
 ez2_skin *ez2_skin_load(const char *root, const char *mode_name, int player);
 void      ez2_skin_free(ez2_skin *s);
 
+/* The full option set: `black` picks the "_Black_" panel spelling (falling
+ * back to the plain one when the mode does not ship it), `note_style` the
+ * NoteAniTexture index (out of range falls back to 0). */
+ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
+                           int black, int note_style);
+
+/* The groove light's pulse period - one beat, 60000/bpm; the front plate
+ * fades across it and snaps back (m42cf40 @0x42cf40's second layer). Zero
+ * leaves the light unpulsed. */
+void ez2_skin_set_beat(ez2_skin *s, double period_ms);
+
+/* One measure boundary crossing the field at `y` (its vertical centre) -
+ * the caller walks the visible boundaries; the art, animation and blend are
+ * the skin's. */
+void ez2_skin_draw_measure(ez2_skin *s, float y);
+
 /* Geometry the caller lays its notes on. */
 int   ez2_skin_lane_enabled(const ez2_skin *s, int lane);
 float ez2_skin_lane_x(const ez2_skin *s, int lane);        /* left edge */

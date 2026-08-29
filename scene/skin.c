@@ -38,6 +38,9 @@ struct ez2_skin {
     EzTexture *light_back, *light_front;
     EzTexture *gauge_back, *gauge_fill;
     EzTexture *target;                   /* target bar frame 0 */
+    EzTexture *measure[8];               /* the measure line's frames */
+    int        measure_frames;
+    double     beat_ms;                  /* the groove light's pulse period */
     EzTexture *score_font[FONT_DIGITS];
     EzTexture *combo_font[FONT_DIGITS];
     EzTexture *bomb[BOMB_FRAMES];
@@ -107,15 +110,29 @@ static ez2_bga_clip *clip(const ez2_skin *s, const char *ref)
 
 ez2_skin *ez2_skin_load(const char *root, const char *mode_name, int player)
 {
+    return ez2_skin_load_ex(root, mode_name, player, 0, 0);
+}
+
+ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
+                           int black, int note_style)
+{
     ez2_skin *s = (ez2_skin *)calloc(1, sizeof *s);
     int i;
 
     if (s == 0)
         return 0;
-    if (!ez2_pvi_load(root, mode_name, 1, player, &s->pvi, s->dir, sizeof s->dir)) {
-        free(s);
-        return 0;
+    if (!ez2_pvi_load_variant(root, mode_name, 1, player, black, &s->pvi,
+                              s->dir, sizeof s->dir)) {
+        /* The black spelling is not shipped for every mode - fall back to
+         * the plain panel rather than to no field at all. */
+        if (!black || !ez2_pvi_load_variant(root, mode_name, 1, player, 0,
+                                            &s->pvi, s->dir, sizeof s->dir)) {
+            free(s);
+            return 0;
+        }
     }
+    if (note_style < 0)
+        note_style = 0;
     snprintf(s->root, sizeof s->root, "%s", root);
 
     for (i = 0; i < MAX_LANES; i++) {
@@ -127,8 +144,17 @@ ez2_skin *ez2_skin_load(const char *root, const char *mode_name, int player)
             continue;
         L->press = tex(s, t->press_tex);
         L->bar   = tex(s, t->bar_tex);
-        if (t->note_style_count > 0)
-            L->note_frames = tex_series(s, t->note_tex[0], L->note, NOTE_FRAMES);
+        if (t->note_style_count > 0) {
+            /* The note-style option: an out-of-range or unshipped style
+             * falls back to the first, the way index 0 was hardcoded. */
+            int st = (note_style < t->note_style_count) ? note_style : 0;
+
+            L->note_frames = tex_series(s, t->note_tex[st], L->note,
+                                        NOTE_FRAMES);
+            if (L->note_frames == 0 && st != 0)
+                L->note_frames = tex_series(s, t->note_tex[0], L->note,
+                                            NOTE_FRAMES);
+        }
     }
     if (s->pvi.key_panel.enable) s->key_panel   = tex(s, s->pvi.key_panel.bitmap);
     if (s->pvi.light.enable) {
@@ -139,6 +165,10 @@ ez2_skin *ez2_skin_load(const char *root, const char *mode_name, int player)
         s->gauge_back = tex(s, s->pvi.gauge.back);
         s->gauge_fill = tex(s, s->pvi.gauge.gauge);
     }
+    if (s->pvi.measure.enable && s->pvi.measure.style_count > 0)
+        s->measure_frames = tex_series(s, s->pvi.measure.tex[0], s->measure,
+                                       (int)(sizeof s->measure /
+                                             sizeof s->measure[0]));
     if (s->pvi.target.enable && s->pvi.target.count > 0) {
         char ref[EZ2_PVI_PATH + 16];
         snprintf(ref, sizeof ref, "%s0.bmp", s->pvi.target.bars[0].tex);
@@ -184,6 +214,8 @@ void ez2_skin_free(ez2_skin *s)
     if (s->gauge_back)  ezTextureFree(s->gauge_back);
     if (s->gauge_fill)  ezTextureFree(s->gauge_fill);
     if (s->target)      ezTextureFree(s->target);
+    for (i = 0; i < s->measure_frames; i++)
+        if (s->measure[i]) ezTextureFree(s->measure[i]);
     for (k = 0; k < FONT_DIGITS; k++) {
         if (s->score_font[k]) ezTextureFree(s->score_font[k]);
         if (s->combo_font[k]) ezTextureFree(s->combo_font[k]);
@@ -294,6 +326,30 @@ static void digits(EzTexture *const *font, const char *str, float x, float y,
 
 /* ---- per frame ------------------------------------------------------------- */
 
+void ez2_skin_set_beat(ez2_skin *s, double period_ms)
+{
+    if (s)
+        s->beat_ms = period_ms;
+}
+
+void ez2_skin_draw_measure(ez2_skin *s, float y)
+{
+    int f, delay;
+
+    if (!s || s->measure_frames <= 0)
+        return;
+    /* The line's animation runs on the panel clock like the bombs do;
+     * placement is the caller's, one call per visible boundary. Drawn
+     * additive - m42dab0's 2/2 blend. */
+    delay = s->pvi.measure.frame_delay > 0 ? s->pvi.measure.frame_delay : 1;
+    f = (int)(s->now / (1000.0 / 60.0)) / delay % s->measure_frames;
+    if (s->measure[f])
+        blit(s->measure[f], (float)s->pvi.measure.left,
+             y - (float)s->pvi.measure.h * 0.5f,
+             (float)s->pvi.measure.w, (float)s->pvi.measure.h,
+             0xffffffff, 2, 2);
+}
+
 void ez2_skin_tick(ez2_skin *s, double now_ms, const int *lane_down, int lanes)
 {
     double dt;
@@ -376,7 +432,23 @@ void ez2_skin_draw_bed(ez2_skin *s)
              (float)s->pvi.key_panel.w, (float)s->pvi.key_panel.h, 0xffffffff, 5, 6);
     if (s->light_back)
         blit(s->light_back, (float)s->pvi.light.x, (float)s->pvi.light.y,
-             (float)s->pvi.light.w, (float)s->pvi.light.h, 0xffffffff, 5, 6);
+             (float)s->pvi.light.w, (float)s->pvi.light.h, 0xffffffff, 2, 1);
+    if (s->light_front && s->beat_ms > 1.0) {
+        /* m42cf40 @0x42cf40's second layer: additive, every channel the
+         * same grey, fading across the period and snapping back - the
+         * pulse. step = (counter %% period) * 255 / period - 1, floored. */
+        int step = (int)(((double)((long)s->now % (long)s->beat_ms))
+                         * 255.0 / s->beat_ms) - 1;
+        unsigned int g;
+
+        if (step < 0)
+            step = 0;
+        g = (unsigned int)(255 - step);
+        blit(s->light_front,
+             (float)s->pvi.light.front_x, (float)s->pvi.light.front_y,
+             (float)s->pvi.light.front_w, (float)s->pvi.light.front_h,
+             (g << 24) | (g << 16) | (g << 8) | g, 2, 2);
+    }
     if (s->gauge_back)
         blit(s->gauge_back, (float)s->pvi.gauge.back_x, (float)s->pvi.gauge.back_y,
              0.0f, 0.0f, 0xffffffff, 5, 6);

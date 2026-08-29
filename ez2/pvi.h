@@ -152,6 +152,12 @@ int ez2_pvi_parse(const char *text, size_t n, ez2_pvi *out);
 int ez2_pvi_load(const char *root, const char *mode_name, int style, int player,
                  ez2_pvi *out, char *dir_out, size_t dir_n);
 
+/* The same with the black-panel option: `black` nonzero loads the
+ * "STYLE_<mode><style>_Black_<player>.pvi" spelling. */
+int ez2_pvi_load_variant(const char *root, const char *mode_name, int style,
+                         int player, int black, ez2_pvi *out,
+                         char *dir_out, size_t dir_n);
+
 #ifdef __cplusplus
 }
 #endif

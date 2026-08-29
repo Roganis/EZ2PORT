@@ -400,21 +400,33 @@ int ez2_pvi_parse(const char *text, size_t n, ez2_pvi *out)
 int ez2_pvi_load(const char *root, const char *mode_name, int style, int player,
                  ez2_pvi *out, char *dir_out, size_t dir_n)
 {
+    return ez2_pvi_load_variant(root, mode_name, style, player, 0, out,
+                                dir_out, dir_n);
+}
+
+int ez2_pvi_load_variant(const char *root, const char *mode_name, int style,
+                         int player, int black, ez2_pvi *out,
+                         char *dir_out, size_t dir_n)
+{
     char rel[300], full[2048];
     unsigned char *bytes;
     size_t n = 0;
     int ok;
+    /* The black-panel option's spelling - "STYLE_<mode><style>_Black_<p>.pvi"
+     * (the directors' ctors @0x423f40/@0x460110 insert the token). */
+    const char *blk = black ? "Black_" : "";
 
     if (root == 0 || mode_name == 0 || out == 0)
         return 0;
     /* Directly under system/, then under system/CV2Mix/ - a CV2 chart plays
      * one of the ten sub-modes and its skin lives beside that sub-mode's
      * .gds (the CV2 directors build "System\CV2Mix\<tag>\..." @0x423f40). */
-    snprintf(rel, sizeof rel, "system\\%s\\panel\\STYLE_%s%d_%d.pvi",
-             mode_name, mode_name, style, player);
+    snprintf(rel, sizeof rel, "system\\%s\\panel\\STYLE_%s%d_%s%d.pvi",
+             mode_name, mode_name, style, blk, player);
     if (!ez2_vfs_resolve(root, rel, full, sizeof full)) {
-        snprintf(rel, sizeof rel, "system\\CV2Mix\\%s\\panel\\STYLE_%s%d_%d.pvi",
-                 mode_name, mode_name, style, player);
+        snprintf(rel, sizeof rel,
+                 "system\\CV2Mix\\%s\\panel\\STYLE_%s%d_%s%d.pvi",
+                 mode_name, mode_name, style, blk, player);
         if (!ez2_vfs_resolve(root, rel, full, sizeof full))
             return 0;
     }

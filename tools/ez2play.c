@@ -144,6 +144,7 @@ static int load_keys(const char *exe)
 /* The tempo map lives in ez2/chart.c - it was three copies, one per tool, and
  * two returned milliseconds where the third returned seconds. */
 static ez2_tempo g_tempo;
+static unsigned  g_tpm;        /* ticks per measure, for the measure lines */
 
 static int gds_key_for_channel(int ch)
 {
@@ -224,7 +225,40 @@ static void draw_playfield(int lane_count, double now_ms, double speed,
         float top = ez2_skin_field_top(g_skin);
 
         ez2_skin_tick(g_skin, now_ms, lane_down, lane_count);
+        /* The groove light pulses on the beat - one period per quarter at
+         * the tempo under the needle. */
+        {
+            unsigned tk = ez2_tempo_tick_at_ms(&g_tempo, now_ms - LEAD_IN_MS,
+                                               g_tpm);
+            float bpm = ez2_tempo_bpm_at(&g_tempo, tk);
+
+            if (bpm > 1.0f)
+                ez2_skin_set_beat(g_skin, 60000.0 / (double)bpm);
+        }
         ez2_skin_draw_bed(g_skin);
+        /* The measure grid, under the notes (the panel draw @0x42dab0's
+         * order): every boundary whose scrolled y is on the field. */
+        if (g_tpm > 0) {
+            unsigned tk = ez2_tempo_tick_at_ms(&g_tempo, now_ms - LEAD_IN_MS,
+                                               g_tpm);
+            long m = (long)(tk / g_tpm);
+
+            for (m = m - 1; ; m++) {
+                double when, dt;
+                float y;
+
+                if (m < 0)
+                    continue;
+                when = ez2_tempo_ms(&g_tempo, (unsigned)(m * g_tpm), g_tpm)
+                       + LEAD_IN_MS;
+                dt = when - now_ms;
+                if (dt > 4000.0)
+                    break;
+                y = (float)(jy - dt * speed);
+                if (y >= top && y <= jy)
+                    ez2_skin_draw_measure(g_skin, y);
+            }
+        }
         for (i = 0; i < g_note_count; i++) {
             PlayNote *n = &g_notes[i];
             double dt = n->time_ms - now_ms;
@@ -392,6 +426,8 @@ typedef struct {
     /* 2 = the shared-field duo: lanes whose .gds keys sit in player 2's
      * bank score to a second ez2_score. 0/1 = one player. */
     int      players;
+    int      black;          /* the _Black_ panel spelling */
+    int      note_style;     /* NoteAniTexture index, 0 = the default */
 } PlayOpts;
 
 typedef struct {
@@ -3841,7 +3877,8 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
          * or the CV2 sub-mode's. */
         const char *skin_mode = (id.mode == EZ2_MODE_CV2 && gds_mode != id.mode_name)
                               ? gds_mode : ez2_mode_name(id.mode);
-        g_skin = ez2_skin_load(root, skin_mode, 0);
+        g_skin = ez2_skin_load_ex(root, skin_mode, 0, o->black,
+                                  o->note_style);
         if (g_skin)
             printf("skin: %s's own STYLE_%s1_0.pvi - the game's field\n",
                    skin_mode, skin_mode);
@@ -3906,6 +3943,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     ez2_song_ini_apply_mode_bonus(&ini, id.mode);
 
     ez2_tempo_build(&chart, &g_tempo);
+    g_tpm = chart.ticks_per_measure;
     miss_window_ms = (double)ini.miss_ticks * ez2_tick_ms(ez2_tempo_slowest(&g_tempo));
 
     /* THE GAME'S SPEED IS A MULTIPLIER ON THE CHART'S BPM, not a pixel rate.
@@ -4619,7 +4657,7 @@ int main(int argc, char **argv)
     char picked[1024];
     ez2_songdb db;
     int select_mode = 0, have_db = 0, want_bga = 0, speed_index = -1;
-    int players = 1;
+    int players = 1, black = 0, note_style = 0;
     int pick_channel = 0;
     const char *order_arg = 0;
     int order_opt = EZ2_OPT_NONE, order_seed_set = 0;
@@ -4659,6 +4697,9 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc)  keys_path = argv[++i];
         else if (strcmp(argv[i], "--players") == 0 && i + 1 < argc)
             players = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--black") == 0)                 black = 1;
+        else if (strcmp(argv[i], "--note-style") == 0 && i + 1 < argc)
+            note_style = atoi(argv[++i]);
         else if (strcmp(argv[i], "--name") == 0 && i + 1 < argc) { player = argv[++i]; save = 1; }
         else if (!chart_path)                                     chart_path = argv[i];
     }
@@ -4872,6 +4913,8 @@ tables_done:
         o.order_seed = order_seed;
         o.order_seed_set = order_seed_set;
         o.players = players;
+        o.black = black;
+        o.note_style = note_style;
 
         if (!select_mode) {
             reset_chart_state();
