@@ -484,6 +484,11 @@ typedef struct {
     EzTexture      *bigdisc;
     int             bigdisc_for;             /* which cursor / tier it shows */
     int             bigdisc_tier;
+    /* The carousel's shared art (m431ae0 @0x431ae0): the disc base under
+     * every entry, and the ring drawn 3px larger over it. Loaded lazily. */
+    EzTexture      *discmask;                /* system\disc\disc-mask.bmp */
+    EzTexture      *shapemask;               /* system\disc\shape_mask.bmp */
+    int             carousel_tried;
     ez2_bga_clip   *disccur;                 /* system\SongSelect\TT_DiscCur.str */
     unsigned        disccur_frame;
 } SelectState;
@@ -568,6 +573,9 @@ static void select_free(SelectState *st)
     for (i = 0; i < SELECT_CACHE; i++)
         select_row_drop(&st->rowtex[i]);
     if (st->bigdisc) { ezTextureFree(st->bigdisc); st->bigdisc = 0; }
+    if (st->discmask)  { ezTextureFree(st->discmask);  st->discmask = 0; }
+    if (st->shapemask) { ezTextureFree(st->shapemask); st->shapemask = 0; }
+    st->carousel_tried = 0;
     ez2_bga_clip_free(st->disccur);
     st->disccur = 0;
 }
@@ -718,6 +726,7 @@ static void draw_texture(EzTexture *t, float x, float y, float w, float h,
 /* The BACKGROUND is the caller's: an opaque fill without a backdrop, the
  * screen's own movie plus a dark veil with one. */
 static void draw_select(const ez2_songdb *db, SelectState *st,
+                        const ez2_select_wheel *wheel,
                         const char *mode_name, int stage, int rounds,
                         int native)
 {
@@ -749,12 +758,58 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                native ? 30 : 12 + 18, line,
                st->order == EZ2_OPT_NONE ? 0xff707070 : 0xffd0f080);
 
-    /* The cursor song's big disc in the layout's ring, and the disc cursor
-     * clip turning over it - TT_DiscCur.str's own place, (454,230), 256 wide. */
-    if (native) {
-        if (st->bigdisc)
-            draw_texture(st->bigdisc, 454.0f - 128.0f, 230.0f - 128.0f,
-                         256.0f, 256.0f, 0xffffffff);
+    /* THE DISC CAROUSEL - the game's own select page (m439f00 @0x439f00 /
+     * m431ae0 @0x431ae0): every entry near the scroll flies the arc as a
+     * disc, the base under it, the ring 3px larger over it, sized and dimmed
+     * by distance, the focused one carrying the big disc art. The placement
+     * is ez2_select_wheel_place - the same math, unit-tested - and the
+     * focus lands at (473.6, 231), which is why the hand-placed 454,230 big
+     * disc this replaces always looked nearly right. */
+    if (native && wheel) {
+        int ci;
+
+        if (!st->carousel_tried) {
+            st->carousel_tried = 1;
+            st->discmask  = ezTextureLoad("system\\disc\\disc-mask.bmp");
+            st->shapemask = ezTextureLoad("system\\disc\\shape_mask.bmp");
+        }
+        for (ci = 0; ci < db->count; ci++) {
+            ez2_select_place p;
+            const SelectRowTex *r = &st->rowtex[ci % SELECT_CACHE];
+            EzTexture *face;
+            unsigned col;
+
+            if (!ez2_select_wheel_place(wheel, ci, &p))
+                continue;
+            col = ((unsigned)p.bright << 24) | ((unsigned)p.bright << 16) |
+                  ((unsigned)p.bright << 8) | (unsigned)p.bright;
+
+            /* The drawer's own layering and blends: base (9,6), face (2,2),
+             * ring (9,6) at s+3. The face is the discsmall thumb, except at
+             * the focus where the latched disc art takes over. */
+            if (st->discmask) {
+                ezSetBlend(9, 6);
+                draw_texture(st->discmask, p.x - p.size * 0.5f,
+                             p.y - p.size * 0.5f, p.size, p.size, col);
+            }
+            face = (ci == st->cursor && st->bigdisc_for == st->cursor &&
+                    st->bigdisc) ? st->bigdisc
+                                 : (r->idx == ci ? r->disc : 0);
+            if (face) {
+                ezSetBlend(2, 2);
+                draw_texture(face, p.x - p.size * 0.5f, p.y - p.size * 0.5f,
+                             p.size, p.size, col);
+            }
+            if (st->shapemask) {
+                ezSetBlend(9, 6);
+                draw_texture(st->shapemask, p.x - p.size * 0.5f,
+                             p.y - p.size * 0.5f, p.size + 3.0f,
+                             p.size + 3.0f, col);
+            }
+        }
+        ezSetBlend(5, 6);
+
+        /* The disc cursor clip keeps turning over the focus. */
         if (st->disccur && ez2_bga_clip_frames(st->disccur) > 0)
             ez2_bga_clip_draw(st->disccur,
                               (int)(st->disccur_frame %
@@ -1003,7 +1058,7 @@ static int run_select(const ez2_songdb *db, const char *root,
             ezDrawRect(0.0f, 0.0f, (float)SCREEN_W, (float)SCREEN_H,
                        0x8c000000);
         }
-        draw_select(db, st, mode_name, stage, rounds,
+        draw_select(db, st, &wheel, mode_name, stage, rounds,
                     layout != 0);
         draw_fade(fade_level(&fd, frames));
         ezEndFrame();

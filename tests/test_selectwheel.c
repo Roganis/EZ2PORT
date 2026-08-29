@@ -161,12 +161,59 @@ static void test_idle_and_preview(void)
           "a step resets the dwell - the preview waits again");
 }
 
+static void test_carousel_placement(void)
+{
+    ez2_select_wheel w;
+    ez2_select_place p;
+
+    ez2_select_wheel_init(&w, 40, 3);   /* scroll = 300, on the cursor */
+
+    /* The focus: full size, full brightness, and the centre the drawer
+     * m431ae0 paints the big disc at - the spot the port had hand-placed at
+     * (454, 230) before the math was read. */
+    check(ez2_select_wheel_place(&w, 3, &p) == 1, "the focused entry places");
+    check(p.size == 176.0f && p.bright == 255, "at full size and brightness");
+    check(fabsf(p.x - 473.6f) < 1.0f && fabsf(p.y - 231.0f) < 1.0f,
+          "at the arc's focus, (473.6, 231)");
+
+    /* One entry along in each direction: spread 200, the far size and dim. */
+    check(ez2_select_wheel_place(&w, 4, &p) == 1 &&
+          p.size == 112.0f && p.bright == 0x9b,
+          "the next entry is at the far size and 0x9b bright");
+    check(ez2_select_wheel_place(&w, 2, &p) == 1 && p.size == 112.0f,
+          "and so is the previous one");
+
+    /* The gate: d*2 must sit in (-400, 800) - two entries below the focus
+     * and four above exist, the rest cull. */
+    check(ez2_select_wheel_place(&w, 6, &p) == 1 &&
+          ez2_select_wheel_place(&w, 7, &p) == 0,
+          "the gate admits +3 entries and culls +4 (d = 800 is out)");
+    check(ez2_select_wheel_place(&w, 1, &p) == 0,
+          "and culls -2 (d = -400 is out)");
+
+    /* Mid-chase the sizes interpolate: scroll 50 units past the cursor's
+     * slot puts the focus at d=-100 -> 176/(1+1) = 88... no - the SPREAD is
+     * doubled, so 50 raw is d=-100: size 176/2 = 88 is the NEXT band? No:
+     * |d|=100 < 200, so 176/(1+100*0.01) = 88. */
+    w.scroll = 350.0f;
+    check(ez2_select_wheel_place(&w, 3, &p) == 1 &&
+          fabsf(p.size - 88.0f) < 0.01f && p.bright == 0x9b,
+          "half a slot off focus the disc is at 88px and already dim");
+
+    /* The ring: the last entry of the list sits one slot BELOW entry 0. */
+    w.scroll = 0.0f;
+    check(ez2_select_wheel_place(&w, 39, &p) == 1 && p.size == 112.0f,
+          "the list's tail wraps to just below the head - the wheel is a "
+          "ring, not a strip");
+}
+
 int main(void)
 {
     test_chase_bands();
     test_chase_takes_the_ring_short_way();
     test_step_thresholds();
     test_idle_and_preview();
+    test_carousel_placement();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

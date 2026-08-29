@@ -94,6 +94,36 @@ void ez2_select_wheel_chase(ez2_select_wheel *w);
 /* 1 once the idle dwell has reached the preview threshold. */
 int  ez2_select_wheel_wants_preview(const ez2_select_wheel *w);
 
+/* ---- the disc carousel's placement - m439f00 @0x439f00 ------------------
+ *
+ * The keys modes' default select page is a carousel of song DISCS flying an
+ * arc, read off the plain list page (src/songselectpage.cpp) and its entry
+ * drawer m431ae0 @0x431ae0: (x, y) is the entry's CENTRE - the drawer
+ * paints at (x - s/2, y - s/2) sized s by s - `size` runs 176 at the focus
+ * down to 112 past a spread of 200, and `bright` is splatted into all four
+ * colour channels. The focused entry (size 176) is where the drawer latches
+ * the big disc art (`system\disc\<key>[-tier].bmp`) over the thumb
+ * (`system\discsmall\<key>.bmp`), between the shared base
+ * (`system\disc\disc-mask.bmp`) and ring (`shape_mask.bmp`, 3px larger).
+ *
+ * The math rides the engine's 1024-samples-per-turn trig tables (0x4a5228 /
+ * 0x4a6228 - live in the packer dump, sin[256] = 1.0, so plain libm at
+ * 1024ths reproduces them): the entry's ring distance is doubled, culled
+ * outside (-400, 800), x comes from angleToY @0x434d70 minus 274 and y from
+ * the cosine arc at (d + 0x34c). The focus lands at (473.6, 231) - which is
+ * why the port's hand-placed big disc at (454, 230) always looked right. */
+
+typedef struct ez2_select_place {
+    float x, y;     /* the entry's CENTRE */
+    float size;     /* 176 focused .. 112 far */
+    int   bright;   /* 255 at the focus, 155 past +-100, splat into RGBA */
+} ez2_select_place;
+
+/* Place entry i against the wheel's current scroll. Returns 1 and fills
+ * `out` when the entry is inside the visible gate, 0 when culled. */
+int ez2_select_wheel_place(const ez2_select_wheel *w, int i,
+                           ez2_select_place *out);
+
 #ifdef __cplusplus
 }
 #endif

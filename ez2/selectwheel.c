@@ -6,6 +6,9 @@
  */
 #include "selectwheel.h"
 
+#include <math.h>
+#include <stdlib.h>
+
 void ez2_select_wheel_init(ez2_select_wheel *w, int count, int cursor)
 {
     w->count  = count > 0 ? count : 1;
@@ -132,4 +135,73 @@ void ez2_select_wheel_chase(ez2_select_wheel *w)
 int ez2_select_wheel_wants_preview(const ez2_select_wheel *w)
 {
     return w->idle > EZ2_WHEEL_IDLE_PREVIEW;
+}
+
+/* The engine's trig tables, 1024 samples per turn (0x4a5228 / 0x4a6228 -
+ * confirmed live in the packer dump; the original builds them with a small
+ * accumulated error of ~3e-3 that nothing here is precise enough to see). */
+static float sin1024(int k)
+{
+    return sinf((float)k * (6.2831853f / 1024.0f));
+}
+
+static float cos1024(int k)
+{
+    return cosf((float)k * (6.2831853f / 1024.0f));
+}
+
+/* angleToY @0x434d70 (src/accessors.cpp, 100%): truncate, take the cosine
+ * out of the sine table at +180 entries with the mirror below zero, map onto
+ * the screen as 1074 - 360c - 600 - 48. */
+static float angle_to_y(float a)
+{
+    int   i = (int)a;
+    float c;
+
+    if (i - 0x34c < 0)
+        c = -sin1024((0xb4 - i) & 0x3ff);
+    else
+        c = sin1024((i + 0xb4) & 0x3ff);
+    return 1074.0f - c * 360.0f - 600.0f - 48.0f;
+}
+
+int ez2_select_wheel_place(const ez2_select_wheel *w, int i,
+                           ez2_select_place *out)
+{
+    /* m439f00 @0x439f00, arm for arm. */
+    float d = (float)(i * 100) - w->scroll;
+    int   idx;
+
+    if (d > (float)(w->count * 50))
+        d -= (float)(w->count * 100);
+    if ((float)(-w->count * 50) > d)
+        d += (float)(w->count * 100);
+    d = d * 2.0f;
+
+    if (!(800.0f > d && d > -400.0f))
+        return 0;
+
+    if (100.0f > d && d > -100.0f)
+        out->bright = 255 - abs((int)d);
+    else
+        out->bright = 0x9b;
+
+    if (d >= 200.0f || -200.0f >= d)
+        out->size = 112.0f;
+    else if (d >= 0.0f)
+        out->size = 176.0f / (1.0f + d * 0.01f);
+    else
+        out->size = 176.0f / (1.0f - d * 0.01f);
+
+    idx = (int)d + 0x34c;
+    if (idx < 0)
+        idx = -0x34c - (int)d;
+    idx &= 0x3ff;
+
+    out->x = angle_to_y(d) - 274.0f;
+    /* The original's constant chain folds to 456 - cos*500; kept whole so a
+     * diff against the listing reads term for term:
+     * 444 - cos*500 - 500 + 480 - 56 + 88. */
+    out->y = 444.0f - cos1024(idx) * 500.0f - 500.0f + 480.0f - 56.0f + 88.0f;
+    return 1;
 }
