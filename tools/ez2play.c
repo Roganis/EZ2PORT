@@ -458,6 +458,15 @@ typedef struct {
      * session keeps the player's choice from stage to stage, exactly as the
      * game's global does. */
     int             order;                   /* ez2_order_option */
+    /* THE CATEGORY STRIP (drawGenreStrip @0x432200 / the pager m4445c0).
+     * `cat` is the game's f_bc57c, `strip_scroll` its eased f_bc584 - a
+     * 4700-unit ring of 47 banks, art Sortimage\category_01..47. Stepping a
+     * category reseeds the page from song.bin's own group lists
+     * (ez2_songdb_category_view - m435070's rule). */
+    int             cat;
+    float           strip_scroll;
+    EzTexture      *catart[47];
+    int             cat_tried;
     /* THE TEXT LIST IS A TOGGLE, OFF BY DEFAULT ON THE GAME'S PAGE. The
      * keys modes' own select page has no text list at all - the disc art
      * carries the song's name, and the only list overlay in the original
@@ -628,9 +637,15 @@ static void select_free(SelectState *st)
         }
         if (st->lv23_bar)    { ezTextureFree(st->lv23_bar);    st->lv23_bar = 0; }
         if (st->lv23_shadow) { ezTextureFree(st->lv23_shadow); st->lv23_shadow = 0; }
+        for (k = 0; k < 47; k++)
+            if (st->catart[k]) {
+                ezTextureFree(st->catart[k]);
+                st->catart[k] = 0;
+            }
     }
     st->bpm_tried = 0;
     st->lv_tried = 0;
+    st->cat_tried = 0;
     ez2_bga_clip_free(st->disccur);
     st->disccur = 0;
 }
@@ -920,6 +935,99 @@ static void draw_bpm_readout(SelectState *st, float x, float y,
     ezSetBlend(5, 6);
 }
 
+/* Seed the select PAGE from one category, the way the game's page seed
+ * m435070 @0x435070 copies the matching rows into the director's own page
+ * table. `cat` out of range (or a category this table resolves nothing
+ * from) falls back to the WHOLE table - a port choice, so `--song`
+ * preselects and thin categories degrade to browsable rather than empty. */
+static void seed_page(const ez2_songdb *full, int cat, ez2_songdb *page)
+{
+    int *view = 0;
+    int n = 0, i;
+
+    free(page->entries);
+    memset(page, 0, sizeof *page);
+    if (full->count <= 0)
+        return;
+    view = (int *)malloc((size_t)full->count * sizeof *view);
+    if (view)
+        n = ez2_songdb_category_view(full, cat, view, full->count);
+    page->entries = (ez2_song_entry *)
+        calloc((size_t)(n > 0 ? n : full->count), sizeof *page->entries);
+    if (!page->entries) { free(view); return; }
+    if (n > 0) {
+        for (i = 0; i < n; i++)
+            page->entries[i] = full->entries[view[i]];
+        page->count = n;
+    } else {
+        memcpy(page->entries, full->entries,
+               (size_t)full->count * sizeof *page->entries);
+        page->count = full->count;
+    }
+    free(view);
+}
+
+/* The category strip - drawGenreStrip @0x432200: the 47 banks on a
+ * 4700-unit ring, each at x = pos*0.45 + 10, y = 58, natural size under
+ * blend 2,2 - the current one in the select's own bright cyan, the rest in
+ * the dim blue. */
+static void draw_cat_strip(SelectState *st)
+{
+    int i;
+
+    if (!st->cat_tried) {
+        char p[64];
+
+        st->cat_tried = 1;
+        for (i = 0; i < 47; i++) {
+            snprintf(p, sizeof p,
+                     "System\\SongSelect\\Sortimage\\category_%02d.bmp", i + 1);
+            st->catart[i] = ezTextureLoad(p);
+        }
+    }
+    ezSetBlend(2, 2);
+    for (i = 0; i < 47; i++) {
+        float pos = (float)i * 100.0f - st->strip_scroll;
+
+        if (pos > 2350.0f)
+            pos -= 4700.0f;
+        if (-2350.0f > pos)
+            pos += 4700.0f;
+        if (2500.0f > pos && pos > -1500.0f && st->catart[i])
+            draw_texture(st->catart[i], pos * 0.45f + 10.0f, 58.0f,
+                         0.0f, 0.0f,
+                         i == st->cat ? 0xff46e1ffu : 0xff1e4678u);
+    }
+    ezSetBlend(5, 6);
+}
+
+/* The strip's ease - m4445c0's tail: a third of the ring-shortest way per
+ * tick, snapping in the one-unit bands at zero and at the seam, then the
+ * rewrap into [0, 4700]. */
+static void ease_cat_strip(SelectState *st)
+{
+    float target = (float)st->cat * 100.0f;
+    float delta = target - st->strip_scroll;
+    float t;
+
+    if (delta > 2350.0f) {
+        st->strip_scroll -= (4700.0f - delta) * 0.33333334f;
+    } else {
+        t = delta;
+        if (-2350.0f > delta)
+            t = delta + 4700.0f;
+        st->strip_scroll += t * 0.33333334f;
+    }
+    if (1.0f > delta && delta > -1.0f)
+        st->strip_scroll = target;
+    if (-4699.0f > delta && delta > -4701.0f)
+        st->strip_scroll = target;
+    if (st->strip_scroll > 4700.0f)
+        st->strip_scroll -= 4700.0f;
+    if (0.0f > st->strip_scroll)
+        st->strip_scroll += 4700.0f;
+}
+
 /* One difficulty plate - drawDifficulty @0x432930 (src/songselectdiff.cpp,
  * decoded): the _m shadow half a pixel down-right under blend 9,6, the level
  * bar squarely on the position under 2,2 - bright blue 0xff46e1ff when this
@@ -1006,6 +1114,9 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
      * disc this replaces always looked nearly right. */
     if (native && wheel) {
         int ci;
+
+        /* The category strip rides the top, under the flying discs. */
+        draw_cat_strip(st);
 
         if (!st->carousel_tried) {
             st->carousel_tried = 1;
@@ -1254,7 +1365,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
 no_list:
     ezDrawText(16, SCREEN_H - 26,
                native
-                   ? "A/Q SONG   S/K LEVEL   F LIST   ; NOTE   ENTER PLAY   ESC QUIT"
+                   ? "A/Q SONG  S/K LEVEL  L/SPC CAT  F LIST  ; NOTE  ENTER PLAY  ESC QUIT"
                    : "A/Q SONG   S/K LEVEL   ; NOTE   ENTER PLAY   ESC QUIT",
                0xff707070);
 }
@@ -1264,7 +1375,8 @@ no_list:
  *
  * `frame_limit` and `shot` are what make a screen testable with nobody at the
  * keyboard: the same pair play_chart already takes, for the same reason. */
-static int run_select(const ez2_songdb *db, const char *root,
+static int run_select(ez2_songdb *db, const ez2_songdb *full,
+                      const char *root,
                       const char *mode_name, SelectState *st,
                       ez2_song_chart *out, int frame_limit, const char *shot,
                       int auto_pick, int stage, int rounds)
@@ -1445,6 +1557,7 @@ static int run_select(const ez2_songdb *db, const char *root,
             moved = ez2_select_wheel_step(&wheel, up_edge, down_edge,
                                           up_held, down_held, 0);
             ez2_select_wheel_chase(&wheel);
+            ease_cat_strip(st);
             if (moved != 0 && !picked) {
                 st->cursor = wheel.cursor;
                 if (prev) {       /* a step silences the preview at once */
@@ -1496,6 +1609,71 @@ static int run_select(const ez2_songdb *db, const char *root,
                  * page has no text list (see SelectState.list_on). */
                 st->list_on = !st->list_on;
                 break;
+            case EZ_IN_KEY6:
+            case EZ_IN_PEDAL: {
+                /* THE CATEGORY PAGER - m4445c0's step rules, with the
+                 * per-mode skip ranges preserved (RubyMix and 5KeyMix each
+                 * lack a run of banks) and the wrap at 0x2e. The game pages
+                 * on its keys 7/8; the port puts next on KEY6 and previous
+                 * on the pedal. Radio modes and CV2 have no pager. */
+                ez2_mode pm = ez2_mode_from_name(mode_name);
+                int v = st->cat;
+
+                if (pm >= EZ2_MODE_5RADIO && pm <= EZ2_MODE_14RADIO)
+                    break;
+                if (pm == EZ2_MODE_CV2)
+                    break;
+                if (ev[i].channel == EZ_IN_KEY6) {          /* page down */
+                    if (v >= 0x2e)
+                        st->cat = 0;
+                    else if (pm == EZ2_MODE_RUBY && v >= 0x1e && v <= 0x24)
+                        st->cat = 0x25;
+                    else if (pm == EZ2_MODE_5KEY && v >= 0x23 && v <= 0x24)
+                        st->cat = 0x25;
+                    else
+                        st->cat = v + 1;
+                } else {                                    /* page up */
+                    if (v > 0) {
+                        if (pm == EZ2_MODE_RUBY && v <= 0x25 && v >= 0x1f)
+                            st->cat = 0x1e;
+                        else if (pm == EZ2_MODE_5KEY && v <= 0x25 && v >= 0x24)
+                            st->cat = 0x23;
+                        else
+                            st->cat = v - 1;
+                    } else {
+                        st->cat = 0x2e;
+                    }
+                }
+
+                /* The step's aftermath, as the pager has it: reseed the
+                 * page, cursor to zero, the move sound, the preview
+                 * silenced, every per-entry cache dropped (the indices
+                 * changed under them). */
+                seed_page(full, st->cat, db);
+                st->cursor = 0;
+                st->charts_for = -1;
+                st->bigdisc_for = -1;
+                st->sw_for = -1;
+                st->bar_y = -1.0f;
+                {
+                    int rk;
+                    for (rk = 0; rk < SELECT_CACHE; rk++) {
+                        select_row_drop(&st->rowtex[rk]);
+                    }
+                }
+                ez2_select_wheel_init(&wheel, db->count, 0);
+                if (prev) {
+                    ezSoundStop(prev);
+                    ezSoundFree(prev);
+                    prev = 0;
+                    prev_for = -1;
+                }
+                if (snd_move) {
+                    ezSoundStop(snd_move);
+                    ezSoundPlay(snd_move, 0);
+                }
+                break;
+            }
             case EZ_IN_START: {
                 int k;
                 if (picked)
@@ -3303,19 +3481,27 @@ tables_done:
              * the session's own smoke test leave records behind. */
             SelectState st;
             ez2_song_chart pick;
+            /* The category-seeded PAGE the select browses; `db` stays the
+             * full table it reseeds from. With --song the page falls back
+             * to the whole table so the preselect always finds its song;
+             * interactively it opens on category 0, the game's own start. */
+            ez2_songdb page;
 
             memset(&st, 0, sizeof st);
+            memset(&page, 0, sizeof page);
             st.charts_for = -1;
             st.order = order_opt;   /* --order seeds it; KEY7 cycles it */
             st.bar_y = -1.0f;       /* the cursor bar snaps on first draw */
             st.sw_for = -1;         /* no disc latched yet */
             for (i = 0; i < SELECT_CACHE; i++)
                 st.rowtex[i].idx = -1;
+            if (have_db)
+                seed_page(&db, song_arg ? -1 : 0, &page);
             /* --song starts the cursor there AND plays it straight away, which
              * is what makes the whole chain runnable with nobody at the
              * keyboard. --tier picks which of its charts. */
-            for (i = 0; song_arg && i < db.count; i++)
-                if (strcmp(db.entries[i].key, song_arg) == 0) {
+            for (i = 0; song_arg && i < page.count; i++)
+                if (strcmp(page.entries[i].key, song_arg) == 0) {
                     st.cursor = i;
                     break;
                 }
@@ -3448,7 +3634,7 @@ tables_done:
                     } else if (song_arg) {
                         /* the preselected first stage */
                         int k;
-                        select_refresh(&st, &db, root, smode);
+                        select_refresh(&st, &page, root, smode);
                         pick.path[0] = 0;
                         for (k = 0; k < st.chart_count; k++)
                             if (st.charts[k].tier == st.tier) {
@@ -3458,7 +3644,7 @@ tables_done:
                         song_arg = 0;
                         if (!pick.path[0])
                             out.quit = 1;
-                    } else if (!run_select(&db, root, smode, &st, &pick,
+                    } else if (!run_select(&page, &db, root, smode, &st, &pick,
                                            frame_limit, shot, auto_play,
                                            ez2_session_stage(&sess),
                                            ez2_session_rounds(&sess))) {
@@ -3472,7 +3658,7 @@ tables_done:
                     o.chart_path = pick.path;
                     o.order      = st.order;   /* the in-select choice */
                     o.rank_key   = have_courses ? order[ez2_session_stage(&sess) - 1]
-                                                : db.entries[st.cursor].key;
+                                                : page.entries[st.cursor].key;
                     reset_chart_state();
                     if (play_chart(&o, &res) != 0) {
                         /* An unreadable chart is not a played stage. Ask for
@@ -3570,6 +3756,7 @@ tables_done:
             if (ez2_session_result(&sess) == EZ2_END_STAGES_DONE)
                 run_mode_outro(root, smode, passive_limit, shot);
             select_free(&st);
+            free(page.entries);
             }
 
             if (mode_arg)
