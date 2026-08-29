@@ -240,6 +240,67 @@ static void test_real(void)
     check(read > 0, "and at least one shipped file was read");
 }
 
+/* The mode-wide table's four path spellings (RankingDirector's ctor
+ * @0x457a90): plain, _battle, _<channel>, _<channel>_battle. One synthetic
+ * 1188-byte file per spelling, each with a distinct first score, so a wrong
+ * leaf reads as the wrong number rather than as ABSENT. */
+static void test_mode_ranking_variants(void)
+{
+    const char *root = scratch_root();
+    ez2_mode_ranking mr;
+    char dir[600], path[1024];
+    static const struct {
+        const char *leaf;
+        const char *channel;
+        int battle;
+        int score;
+    } v[4] = {
+        { "ranking_5keyMix.bin",               0,         0, 111 },
+        { "ranking_5keyMix_battle.bin",        0,         1, 222 },
+        { "ranking_5keyMix_random.bin",        "random",  0, 333 },
+        { "ranking_5keyMix_random_battle.bin", "random",  1, 444 },
+    };
+    int i;
+
+    if (root == 0) {
+        check(0, "a scratch directory could be created");
+        return;
+    }
+    snprintf(dir, sizeof dir, "%s/system", root);
+    if (ez2_test_mkdir(dir) != 0) { check(0, "mkdir system"); return; }
+    snprintf(dir, sizeof dir, "%s/system/ranking", root);
+    if (ez2_test_mkdir(dir) != 0) { check(0, "mkdir system/ranking"); return; }
+
+    for (i = 0; i < 4; i++) {
+        unsigned char raw[EZ2_MODERANK_BYTES];
+        FILE *f;
+
+        memset(raw, 0, sizeof raw);
+        memcpy(raw, "PORTNAME", 8);            /* name slot 0, stride 50 */
+        raw[792] = (unsigned char)(v[i].score & 0xff);        /* score 0, */
+        raw[793] = (unsigned char)((v[i].score >> 8) & 0xff); /* LE dword */
+        snprintf(path, sizeof path, "%s/system/ranking/%s", root, v[i].leaf);
+        f = fopen(path, "wb");
+        if (f == 0) { check(0, "write a variant file"); return; }
+        fwrite(raw, 1, sizeof raw, f);
+        fclose(f);
+    }
+
+    for (i = 0; i < 4; i++) {
+        int rc = ez2_mode_ranking_load(root, "5keyMix", v[i].channel,
+                                       v[i].battle, &mr);
+        check(rc == EZ2_RANKING_OK && mr.score[0] == v[i].score &&
+              memcmp(mr.name[0], "PORTNAME", 8) == 0,
+              "each spelling resolves to its own file");
+    }
+
+    check(ez2_mode_ranking_load(root, "5keyMix", "nochannel", 0, &mr) ==
+              EZ2_RANKING_ABSENT &&
+          mr.score[0] == 0 &&
+          memcmp(mr.name[0], EZ2_RANK_DEFAULT_NAME, 8) == 0,
+          "an absent channel table comes back as the seeded defaults");
+}
+
 int main(void)
 {
     test_shape();
@@ -247,6 +308,7 @@ int main(void)
     test_sort();
     test_roundtrip();
     test_real();
+    test_mode_ranking_variants();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

@@ -1496,7 +1496,7 @@ static int run_name_entry(const char *root, const char *mode_name,
 
     fade_reset(&fd);
 
-    ez2_mode_ranking_load(root, mode_name, &mr);
+    ez2_mode_ranking_load(root, mode_name, NULL, 0, &mr);
 
     /* The screen's own scenery and sounds, per the RankingDirector ctor's
      * manifest @0x457a90: rankingbg.str behind everything, and the move /

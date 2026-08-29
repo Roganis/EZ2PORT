@@ -22,9 +22,16 @@
  * directories spell it, so lookup goes through ez2_vfs_child like everything
  * else.
  *
- * Two siblings exist and are NOT handled here, because nothing needs them yet:
- * `sound\e_rank_%s_%s%s` @0x4918bc, and `system\ranking\ranking_%s_%s.bin`
- * @0x491984. Their record shape is unread.
+ * The `sound\e_rank_%s_%s%s` sibling @0x4918bc is now READ (2026-08-29, from
+ * `src/rankingentry.cpp` / `src/songselecttier.cpp`): the SAME 60-byte record,
+ * selected in place of `rank_` when `g_1b2eb70` is set - and that flag is a
+ * HIDDEN BUTTON CODE, code 0 of the three the mode-select screen matches
+ * (`ModeSelectDirector::m44c690` @0x44c690), cleared by TitleDirector's ctor.
+ * It also swaps the EZ2CATCH rank-name art. So `e_rank_*` is a secret
+ * alternate ranking table; still not handled here because the port has no
+ * hidden-code input - when it grows one, add the path variant, nothing else
+ * differs. `system\ranking\ranking_%s_%s.bin` @0x491984 is the mode-wide
+ * table's RADIO CHANNEL variant - handled below.
  *
  * The other two default names in the binary - `AAAAAAAA` @0x491954 and eight
  * spaces @0x49196c - suggest the entry name is a fixed eight-character field
@@ -184,8 +191,22 @@ typedef struct ez2_mode_ranking {
 } ez2_mode_ranking;
 
 /* Missing is not an error: `out` gets the seeded defaults, exactly what the
- * creator @0x458143 writes, and the call returns EZ2_RANKING_ABSENT. */
+ * creator @0x458143 writes, and the call returns EZ2_RANKING_ABSENT.
+ *
+ * THE FILE COMES IN FOUR SPELLINGS (RankingDirector's ctor @0x457a90,
+ * `src/rankingctor.cpp` - which also confirms the stride-50 in-memory block
+ * this header's reading inferred: `char names[99][0x32]` at +0x20cc):
+ *
+ *     ranking_<mode>.bin                      one player
+ *     ranking_<mode>_battle.bin               two players
+ *     ranking_<mode>_<channel>.bin            radio family, per channel
+ *     ranking_<mode>_<channel>_battle.bin     both at once
+ *
+ * The channel variant is loaded IN ADDITION to the mode table, into its own
+ * block - a radio caller that wants both makes two calls. `channel` NULL and
+ * `battle` 0 name the plain table. */
 int ez2_mode_ranking_load(const char *root, const char *mode_name,
+                          const char *channel, int battle,
                           ez2_mode_ranking *out);
 
 /* Insert at that place, pushing the rest down and dropping the last. */

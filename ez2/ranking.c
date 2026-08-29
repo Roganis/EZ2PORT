@@ -193,6 +193,7 @@ int ez2_ranking_save(const char *root, const char *mode_name,
 }
 
 int ez2_mode_ranking_load(const char *root, const char *mode_name,
+                          const char *channel, int battle,
                           ez2_mode_ranking *out)
 {
     unsigned char raw[EZ2_MODERANK_BYTES];
@@ -213,7 +214,14 @@ int ez2_mode_ranking_load(const char *root, const char *mode_name,
     if (root == 0 || mode_name == 0)
         return EZ2_RANKING_ERR_ARG;
 
-    snprintf(leaf, sizeof leaf, "system\\ranking\\ranking_%s.bin", mode_name);
+    /* The four spellings the ctor builds (src/rankingctor.cpp): the channel
+     * slots in before the battle suffix. */
+    if (channel != 0)
+        snprintf(leaf, sizeof leaf, "system\\ranking\\ranking_%s_%s%s.bin",
+                 mode_name, channel, battle ? "_battle" : "");
+    else
+        snprintf(leaf, sizeof leaf, "system\\ranking\\ranking_%s%s.bin",
+                 mode_name, battle ? "_battle" : "");
     if (!ez2_vfs_resolve(root, leaf, path, sizeof path))
         return EZ2_RANKING_ABSENT;
     f = fopen(path, "rb");
