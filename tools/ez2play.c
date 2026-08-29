@@ -509,6 +509,12 @@ typedef struct {
      * at [10], the range dash at [11] - bpm_00..bpm_11. */
     EzTexture      *bpmglyph[12];
     int             bpm_tried;
+    /* The difficulty plates (drawDifficulty @0x432930): the 64x32 level bar
+     * ALV_00..ALV_20 with its _m shadow pair, and the single alv_23 pair
+     * for any level at or past 0x15. */
+    EzTexture      *lv_bar[21], *lv_shadow[21];
+    EzTexture      *lv23_bar, *lv23_shadow;
+    int             lv_tried;
     ez2_bga_clip   *disccur;                 /* system\SongSelect\TT_DiscCur.str */
     unsigned        disccur_frame;
 } SelectState;
@@ -604,8 +610,15 @@ static void select_free(SelectState *st)
                 ezTextureFree(st->bpmglyph[k]);
                 st->bpmglyph[k] = 0;
             }
+        for (k = 0; k < 21; k++) {
+            if (st->lv_bar[k])    { ezTextureFree(st->lv_bar[k]);    st->lv_bar[k] = 0; }
+            if (st->lv_shadow[k]) { ezTextureFree(st->lv_shadow[k]); st->lv_shadow[k] = 0; }
+        }
+        if (st->lv23_bar)    { ezTextureFree(st->lv23_bar);    st->lv23_bar = 0; }
+        if (st->lv23_shadow) { ezTextureFree(st->lv23_shadow); st->lv23_shadow = 0; }
     }
     st->bpm_tried = 0;
+    st->lv_tried = 0;
     ez2_bga_clip_free(st->disccur);
     st->disccur = 0;
 }
@@ -895,6 +908,50 @@ static void draw_bpm_readout(SelectState *st, float x, float y,
     ezSetBlend(5, 6);
 }
 
+/* One difficulty plate - drawDifficulty @0x432930 (src/songselectdiff.cpp,
+ * decoded): the _m shadow half a pixel down-right under blend 9,6, the level
+ * bar squarely on the position under 2,2 - bright blue 0xff46e1ff when this
+ * column is the selection, grey 0xdcdcdcdc when not. Levels at or past 0x15
+ * use the single alv_23 pair; below it the ALV_00..ALV_20 run. */
+static void draw_difficulty_plate(SelectState *st, int level, float x, float y,
+                                  int lit)
+{
+    EzTexture *bar, *shadow;
+    unsigned tint = lit ? 0xff46e1ffu : 0xdcdcdcdcu;
+
+    if (!st->lv_tried) {
+        char p[64];
+        int  k;
+
+        st->lv_tried = 1;
+        for (k = 0; k < 21; k++) {
+            snprintf(p, sizeof p, "System\\SongSelect\\lvfont\\ALV_%02d.bmp", k);
+            st->lv_bar[k] = ezTextureLoad(p);
+            snprintf(p, sizeof p, "System\\SongSelect\\lvfont\\ALV_%02d_m.bmp", k);
+            st->lv_shadow[k] = ezTextureLoad(p);
+        }
+        st->lv23_bar = ezTextureLoad("system\\songselect\\lvfont\\alv_23.bmp");
+        st->lv23_shadow =
+            ezTextureLoad("system\\songselect\\lvfont\\alv_23_m.bmp");
+    }
+    if (level >= 0x15) {
+        bar = st->lv23_bar;
+        shadow = st->lv23_shadow;
+    } else if (level >= 0) {
+        bar = st->lv_bar[level];
+        shadow = st->lv_shadow[level];
+    } else {
+        return;
+    }
+    ezSetBlend(9, 6);
+    if (shadow)
+        draw_texture(shadow, x + 0.5f, y + 0.5f, 64.0f, 32.0f, 0xffffffff);
+    ezSetBlend(2, 2);
+    if (bar)
+        draw_texture(bar, x, y, 64.0f, 32.0f, tint);
+    ezSetBlend(5, 6);
+}
+
 static void draw_select(const ez2_songdb *db, SelectState *st,
                         const ez2_select_wheel *wheel,
                         const char *mode_name, int stage, int rounds,
@@ -1051,6 +1108,21 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                     break;
                 }
             draw_bpm_readout(st, 235.0f, 250.0f, lo, hi);
+
+            /* The four difficulty plates (m4394e0's row): one column per
+             * tier with a chart, at the game's own 371/417/463/509 and
+             * y = 362, the selected column lit. The layout clip carries the
+             * NM/HD/SHD/EX captions these sit under. */
+            {
+                static const float kPlateX[4] =
+                    { 371.0f, 417.0f, 463.0f, 509.0f };
+
+                for (k = 0; k < 4 && k < EZ2_SONGDB_STEPS; k++)
+                    if (ce->steps[k].level > 0)
+                        draw_difficulty_plate(st, ce->steps[k].level,
+                                              kPlateX[k], 362.0f,
+                                              k == st->tier);
+            }
         }
     }
 
