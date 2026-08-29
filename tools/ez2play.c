@@ -449,6 +449,12 @@ typedef struct {
 typedef struct {
     int             cursor;                  /* index into db->entries */
     int             tier;                    /* the tier the cursor sits on */
+    /* The note-order option, cycled IN SELECT the way the game's first-page
+     * option is (the per-mode rings absorbed from the thirteen input
+     * handlers - ez2_order_option_next). Travels with the select state so a
+     * session keeps the player's choice from stage to stage, exactly as the
+     * game's global does. */
+    int             order;                   /* ez2_order_option */
     ez2_song_chart  charts[EZ2_SONGDB_STEPS];
     int             chart_count;
     int             charts_for;              /* which cursor `charts` describes */
@@ -730,6 +736,14 @@ static void draw_select(const ez2_songdb *db, const SelectState *st,
                    12, line, 0xff60c0ff);
     }
 
+    /* The note-order option's readout - KEY7 cycles it, per-mode ring. Dim
+     * when OFF so the row reads as a control, not a state. */
+    snprintf(line, sizeof line, "NOTE %s",
+             ez2_order_option_name((ez2_order_option)st->order));
+    ezDrawText(SCREEN_W - 16 - (int)strlen(line) * (g_font_ok ? 9 : 8),
+               native ? 30 : 12 + 18, line,
+               st->order == EZ2_OPT_NONE ? 0xff707070 : 0xffd0f080);
+
     /* The cursor song's big disc in the layout's ring, and the disc cursor
      * clip turning over it - TT_DiscCur.str's own place, (454,230), 256 wide. */
     if (native) {
@@ -978,6 +992,15 @@ static int run_select(const ez2_songdb *db, const char *root,
                     }
                 break;
             }
+            case EZ_IN_KEY7:
+                /* The game's first-page option steps on button 7, and its
+                 * ring differs per mode (PORT-DELTAS, song-select behaviour
+                 * 1) - ez2_order_option_next carries the thirteen handlers'
+                 * own hop tables. */
+                st->order = (int)ez2_order_option_next(
+                    ez2_mode_from_name(mode_name),
+                    (ez2_order_option)st->order);
+                break;
             case EZ_IN_START: {
                 int k;
                 if (picked)
@@ -2784,6 +2807,7 @@ tables_done:
 
             memset(&st, 0, sizeof st);
             st.charts_for = -1;
+            st.order = order_opt;   /* --order seeds it; KEY7 cycles it */
             for (i = 0; i < SELECT_CACHE; i++)
                 st.rowtex[i].idx = -1;
             /* --song starts the cursor there AND plays it straight away, which
@@ -2945,6 +2969,7 @@ tables_done:
                     printf("stage %d of %d: %s\n", ez2_session_stage(&sess),
                            ez2_session_rounds(&sess), pick.path);
                     o.chart_path = pick.path;
+                    o.order      = st.order;   /* the in-select choice */
                     o.rank_key   = have_courses ? order[ez2_session_stage(&sess) - 1]
                                                 : db.entries[st.cursor].key;
                     reset_chart_state();
