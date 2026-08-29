@@ -4186,10 +4186,35 @@ tables_done:
                         out.quit = 1;
                     if (npending > 0) {
                         char ename[EZ2_RANK_NAME + 1];
-                        int k;
+                        char padded[EZ2_RANK_NAME + 1];
+                        int k, need_entry = 0;
 
                         snprintf(ename, sizeof ename, "%s", player);
-                        if (!run_name_entry(root, smode, session_score,
+                        /* m456870 @0x456870's go/no-go, per placement: a
+                         * slot already holding this player's name at an
+                         * equal-or-better score means nothing to enter -
+                         * the screen is skipped and the name stamps
+                         * directly, which is the rule's whole point. */
+                        snprintf(padded, sizeof padded, "%-8.8s", ename);
+                        for (k = 0; k < npending; k++) {
+                            ez2_ranking t;
+                            int s, dup = 0, myscore;
+
+                            if (ez2_ranking_load(root, pending[k].mode,
+                                                 pending[k].key,
+                                                 pending[k].tier, &t) < 0)
+                                continue;
+                            myscore = t.slots[pending[k].place].score;
+                            for (s = 0; s < EZ2_RANK_SLOTS; s++)
+                                if (s != pending[k].place &&
+                                    strncmp(t.slots[s].name, padded, 8) == 0 &&
+                                    t.slots[s].score >= myscore)
+                                    dup = 1;
+                            if (!dup)
+                                need_entry = 1;
+                        }
+                        if (need_entry &&
+                            !run_name_entry(root, smode, session_score,
                                             ename, sizeof ename,
                                             passive_limit, shot))
                             out.quit = 1;
