@@ -63,16 +63,15 @@ wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
      /Fosound.obj "$(towin "$ROOT/src/sound.cpp")" \
      >> cl.log 2>&1 || { echo "FAIL: could not compile src/sound.cpp"; cat cl.log; exit 1; }
 # The judge arm's function is NOT matched - see the caveat in oracle_vc.cpp.
-# It comes from wip/, which is the decomp's parked-but-decoded shelf, so this
-# arm checks the port against the decomp's reading rather than against the
+# It was integrated from wip/judge-grade.cpp into src/judgegrade.cpp at 84.11%
+# (this script followed it there 2026-08-29, the same silent-break the sink arm
+# had), and the register wall is documented as not closeable - so this arm
+# checks the port against the decomp's reading rather than against the
 # original. Said out loud here because a reader of this script would otherwise
-# assume every object below is byte-verified, and one is not.
-# /FI because the wip file carries no include of its own - match.sh supplies
-# the header set, and this must not EDIT wip/ (see port/OWNERSHIP.md: the
-# decomp owns it, the port reads it).
+# assume every object below is byte-verified, and two are not.
 wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
-     /FIjudge.h /Fojudge.obj "$(towin "$ROOT/wip/judge-grade.cpp")" \
-     >> cl.log 2>&1 || { echo "FAIL: could not compile wip/judge-grade.cpp"; cat cl.log; exit 1; }
+     /Fojudge.obj "$(towin "$ROOT/src/judgegrade.cpp")" \
+     >> cl.log 2>&1 || { echo "FAIL: could not compile src/judgegrade.cpp"; cat cl.log; exit 1; }
 # The sink, and unlike the judge arm above it this one is AUTHORITATIVE:
 # PlayerSlot::commit @0x42e620 is matched at 100%, so src/sink.cpp is the
 # original's behaviour rather than a reading of it. It lived in wip/ until
@@ -82,13 +81,14 @@ wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
 wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
      /Fosink.obj "$(towin "$ROOT/src/sink.cpp")" \
      >> cl.log 2>&1 || { echo "FAIL: could not compile src/sink.cpp"; cat cl.log; exit 1; }
-# The grade ladder the stage teardown calls. NOT matched - decoded and parked
-# in wip/keysrank.cpp at a cross-jump coin flip - so anything the sweep checks
-# through it carries the judge arm's caveat, not the sink's. Linked rather than
-# stubbed because a stub returning 0 would look exactly like a passing test.
+# The grade ladder the stage teardown calls. NOT matched - integrated from
+# wip/keysrank.cpp into src/keysrank.cpp at 72.15%, a cross-jump coin flip -
+# so anything the sweep checks through it carries the judge arm's caveat, not
+# the sink's. Linked rather than stubbed because a stub returning 0 would look
+# exactly like a passing test.
 wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
-     /Fokeysrank.obj "$(towin "$ROOT/wip/keysrank.cpp")" \
-     >> cl.log 2>&1 || { echo "FAIL: could not compile wip/keysrank.cpp"; cat cl.log; exit 1; }
+     /Fokeysrank.obj "$(towin "$ROOT/src/keysrank.cpp")" \
+     >> cl.log 2>&1 || { echo "FAIL: could not compile src/keysrank.cpp"; cat cl.log; exit 1; }
 wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
      /Fooracle_sink.obj \
      "$(towin "$ROOT/port/oracle/oracle_sink.cpp")" \

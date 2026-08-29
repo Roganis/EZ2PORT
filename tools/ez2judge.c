@@ -342,6 +342,12 @@ int main(int argc, char **argv)
      * A 5-key chart carries far more notes than it has lanes. */
     ez2_chart_id_parse(chart_path, &id);
 
+    /* The gauge rates take the director's per-mode adjustments before anything
+     * reads them - 14-key bonus, catch's GOOD zero (@0x4206e0 / @0x46c2b0,
+     * PORT-DELTAS finding 15). After the id parse because it needs the mode;
+     * nothing consumes the rates before this point. */
+    ez2_song_ini_apply_mode_bonus(&ini, id.mode);
+
     /* LANE ORDER COMES FROM THE MODE'S .gds, NOT FROM US. ez2_mode_lanes
      * derives the right SET from the library but sorts it ascending, which
      * puts the scratch in the middle of the row; the descriptor has the real

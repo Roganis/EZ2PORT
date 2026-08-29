@@ -45,12 +45,13 @@ extern "C" {
 
 typedef struct ez2_song_ini {
     int   level;              /* [General] Level; 99 when the file is missing */
-    /* [General] MeasureScale. PARSED BUT UNUSED, and deliberately so: the
-     * string `MeasureScale` does not appear anywhere in the binary, so the
-     * game does not read this key by name whatever the data files say. It is
-     * kept because it is in every file and a reader should not silently drop
-     * it - but nothing should treat it as understood until something is found
-     * that reads it. */
+    /* [General] MeasureScale. READ POSITIONALLY - which is why the key string
+     * appears nowhere in the binary (the old note here reasoned from that
+     * absence to "unused", and was wrong). The [General] reader
+     * `EZ2DJMainGameDirector::m420640` @0x420640 (../../src/gaugerates.cpp,
+     * 100%) reads an int then a float from the section: Level, MeasureScale.
+     * It then mostly throws the value away - see
+     * ez2_song_ini_apply_measure_scale(). */
     float measure_scale;
 
     /* [JudgmentDelta], in CHART TICKS of 1/192 beat. `miss` is the OUTER
@@ -84,14 +85,34 @@ void ez2_song_ini_defaults(ez2_song_ini *out);
  * default, so a partial file is never worse than no file. */
 int  ez2_song_ini_parse(const char *text, size_t n, ez2_song_ini *out);
 
-/* The two 14-key modes add a gauge bonus after the section parse (@0x4206e0):
- * SpaceMix (mode 5) and 14RadioMix (mode 9) get COOL +0.05 and GOOD +0.02.
+/* Per-mode gauge adjustments the three directors' [GaugeUpDownRate] readers
+ * make between reading the file and letting anything see the values. All three
+ * are byte-matched in ../../src/gaugerates.cpp (PORT-DELTAS finding 15):
+ *
+ *   - the two 14-key modes, SpaceMix (5) and 14RadioMix (9), get COOL +0.05
+ *     (a quoted block of the reconstruction is left out of this copy)
+ *   - EZ2CATCH (10) ZEROES the GOOD delta outright - a GOOD earns no gauge
+ *     whatever the file says (CatchMainGameDirector::m46c2b0 @0x46c2b0).
+ *
  * Applied separately because it depends on the mode, not the file. */
 void ez2_song_ini_apply_mode_bonus(ez2_song_ini *ini, int mode);
 
-/* The in-select hard-gauge option doubles the MISS and FAIL drains (@0x487f68);
- * default off. */
+/* The course-gauge option doubles the MISS and FAIL drains. The flag is
+ * `g_1b2e89c`: SongSelectDirector::toggleOption @0x434f70 flips it on option
+ * button 0 ONLY in the four radio/course modes (6..9), TitleDirector's ctor
+ * clears it, and all three [GaugeUpDownRate] readers apply the doubling from
+ * copies saved before the mode bonus (../../src/gaugerates.cpp). Default off;
+ * outside modes 6..9 the game offers no way to set it. */
 void ez2_song_ini_apply_hard_gauge(ez2_song_ini *ini);
+
+/* MeasureScale mostly does not survive the file (@0x420640, PORT-DELTAS
+ * finding 16): the FIELD is forced to 1.6 unless the mode is 6, 7, 8, 9 or
+ * 12, and the PUBLISHED value (the global at 0x1b2eae0) is the file's scale
+ * only in the four course modes 6..9 - mode 12 keeps its own field value but
+ * still publishes 1.6. Mutates ini->measure_scale to the surviving field
+ * value and returns the published one. Call once, alongside the other
+ * modifiers. */
+float ez2_song_ini_apply_measure_scale(ez2_song_ini *ini, int mode);
 
 /* THE GAME NEVER JUDGES WITH THE FILE'S NUMBERS. The call site @0x430793 adds
  * +3 ticks to all four before handing them to Judge::setWindows @0x426ea0 - or

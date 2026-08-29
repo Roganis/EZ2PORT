@@ -614,9 +614,45 @@ static void test_ini_modifiers(void)
     check(fabs(ini.gauge_cool - 0.2) < 1e-6, "other modes get no bonus");
 
     ez2_song_ini_defaults(&ini);
+    ez2_song_ini_apply_mode_bonus(&ini, 9);
+    check(fabs(ini.gauge_kool - 0.25) < 1e-6,
+          "14RadioMix gets the same bonus, and KOOL tracks COOL through it");
+
+    ez2_song_ini_defaults(&ini);
+    ez2_song_ini_apply_mode_bonus(&ini, 10);
+    check(ini.gauge_good == 0.0f && fabs(ini.gauge_cool - 0.2) < 1e-6,
+          "EZ2CATCH zeroes the GOOD delta outright (@0x46c2b0) and nothing "
+          "else");
+
+    ez2_song_ini_defaults(&ini);
     ez2_song_ini_apply_hard_gauge(&ini);
     check(fabs(ini.gauge_miss + 3.6) < 1e-5 && fabs(ini.gauge_fail + 9.6) < 1e-5,
           "hard gauge doubles the MISS and FAIL drains only");
+
+    /* MeasureScale (@0x420640, finding 16): the field survives only in modes
+     * 6..9 and 12, the published value is the file's only in 6..9. */
+    {
+        float pub;
+
+        ez2_song_ini_defaults(&ini);
+        ini.measure_scale = 2.5f;
+        pub = ez2_song_ini_apply_measure_scale(&ini, 0);
+        check(fabs(ini.measure_scale - 1.6f) < 1e-6 && fabs(pub - 1.6f) < 1e-6,
+              "outside the course modes the file's MeasureScale never survives");
+
+        ez2_song_ini_defaults(&ini);
+        ini.measure_scale = 2.5f;
+        pub = ez2_song_ini_apply_measure_scale(&ini, 7);
+        check(fabs(ini.measure_scale - 2.5f) < 1e-6 && fabs(pub - 2.5f) < 1e-6,
+              "a course mode keeps and publishes the file's scale");
+
+        ez2_song_ini_defaults(&ini);
+        ini.measure_scale = 2.5f;
+        pub = ez2_song_ini_apply_measure_scale(&ini, 12);
+        check(fabs(ini.measure_scale - 2.5f) < 1e-6 && fabs(pub - 1.6f) < 1e-6,
+              "mode 12 keeps its field value but still publishes 1.6 - the "
+              "two ladders test different sets on purpose");
+    }
 }
 
 /* ---- long notes --------------------------------------------------------- */

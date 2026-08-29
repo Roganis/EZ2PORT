@@ -102,7 +102,7 @@ void IVolTarget::vf00() {}
 void IVolTarget::vf01() {}
 void IVolTarget::vf02() {}
 void IVolTarget::vf03() {}
-void IVolTarget::vf04() {}
+void IVolTarget::vf04(int) {}
 void IVolTarget::vf05() {}
 void IVolTarget::vf07() {}
 void IVolTarget::setPan(int)   {}
@@ -149,7 +149,7 @@ static void emit_mix(int master, int mixa, int mixb, int panpos, int v)
  * the other order, two instructions are scheduled before the epilogue pops
  * instead of between them, and two branch displacements follow from that.
  * Every instruction of the original is present, in the same basic blocks, with
- * the same operands bar that one register. wip/judge-grade.cpp lists them and
+ * the same operands bar that one register. src/judgegrade.cpp lists them and
  * the thirty-five source forms that failed to close the last one.
  *
  * So the honest statement is not "this might be wrong" but "this is the
@@ -167,10 +167,13 @@ static void emit_mix(int master, int mixa, int mixb, int panpos, int v)
  *
  * The FAST/SLOW counters are printed too: only a COOL feeds them, and only
  * once per press, so the sweep also pins that the side flag is consumed. */
-/* wip/judge-grade.cpp defines these; it declares no header of its own, since
- * in the real binary they are file-scope globals with GLOBAL annotations. */
+/* src/judgegrade.cpp defines the two counters; the two SHOW flags it also
+ * writes live in src/gamepanels.cpp, which this link does not pull in, so
+ * they are supplied here the way the IVolTarget slots are. */
 extern int g_fastCount;   /* 0x1b2eaa8 */
 extern int g_slowCount;   /* 0x1b5f1a0 */
+int g_showSlow;           /* 0x1b2ea1c */
+int g_showFast;           /* 0x1b2ef3c */
 
 static const int JUDGE_DEFAULTS[6] = { -1, -1, 24, 12, 4, 2 };
 

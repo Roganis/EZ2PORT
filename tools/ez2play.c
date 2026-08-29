@@ -1982,6 +1982,11 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     /* The game judges with the file's windows PLUS 3 ticks (@0x430793), never
      * with the raw ones. Normal mode, so +3. */
     ez2_song_ini_apply_judge_widening(&ini, 0);
+    /* And the gauge rates get the director's per-mode adjustments before
+     * anything reads them: 14-key bonus, catch's GOOD zero (@0x4206e0 /
+     * @0x46c2b0 - PORT-DELTAS finding 15). The mode is the SELECTED one, so a
+     * CV2 chart (mode 12) gets no bonus even when its sub-mode would. */
+    ez2_song_ini_apply_mode_bonus(&ini, id.mode);
 
     ez2_tempo_build(&chart, &g_tempo);
     miss_window_ms = (double)ini.miss_ticks * ez2_tick_ms(ez2_tempo_slowest(&g_tempo));
