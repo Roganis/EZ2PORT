@@ -43,6 +43,7 @@ add_library(ez2core STATIC
   ez2/vfs.c
   ez2/file.c
   ez2/noteorder.c
+  ez2/selectwheel.c
   ez2/session.c
   ez2/ranking.c
   ez2/font.c
@@ -386,6 +387,10 @@ add_test(NAME session_flow COMMAND test_session)
 add_executable(test_noteorder tests/test_noteorder.c)
 target_link_libraries(test_noteorder PRIVATE ez2core)
 add_test(NAME note_order COMMAND test_noteorder)
+
+add_executable(test_selectwheel tests/test_selectwheel.c)
+target_link_libraries(test_selectwheel PRIVATE ez2core)
+add_test(NAME select_wheel COMMAND test_selectwheel)
 
 add_executable(test_speed tests/test_speed.c)
 target_link_libraries(test_speed PRIVATE ez2core)

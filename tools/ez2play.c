@@ -38,6 +38,7 @@
 #include "../ez2/noteorder.h"
 #include "../ez2/ranking.h"
 #include "../ez2/score.h"
+#include "../ez2/selectwheel.h"
 #include "../ez2/songdb.h"
 #include "../ez2/songini.h"
 #include "../ez2/speed.h"
@@ -455,6 +456,10 @@ typedef struct {
      * session keeps the player's choice from stage to stage, exactly as the
      * game's global does. */
     int             order;                   /* ez2_order_option */
+    /* The list panel's cursor bar, eased the way drawListPanel @0x432f00
+     * eases f_e8: a third of the gap per frame, snapping inside half a
+     * pixel. Negative = not placed yet (snap on the first draw). */
+    float           bar_y;
     ez2_song_chart  charts[EZ2_SONGDB_STEPS];
     int             chart_count;
     int             charts_for;              /* which cursor `charts` describes */
@@ -712,7 +717,7 @@ static void draw_texture(EzTexture *t, float x, float y, float w, float h,
  * `stage`/`rounds` are the session's position, 0/0 outside a session. */
 /* The BACKGROUND is the caller's: an opaque fill without a backdrop, the
  * screen's own movie plus a dark veil with one. */
-static void draw_select(const ez2_songdb *db, const SelectState *st,
+static void draw_select(const ez2_songdb *db, SelectState *st,
                         const char *mode_name, int stage, int rounds,
                         int native)
 {
@@ -758,15 +763,30 @@ static void draw_select(const ez2_songdb *db, const SelectState *st,
 
     top = select_top(st, db->count);
 
+    /* The cursor bar, EASED the way the game's list panel eases its own
+     * (drawListPanel @0x432f00): a third of the remaining gap per frame,
+     * snapping once inside half a pixel. The bar is one rectangle chasing
+     * the cursor's row, not a per-row highlight. */
+    {
+        float cy = (float)(SELECT_TOP_Y + (st->cursor - top) * SELECT_ROW_H);
+        float d;
+
+        if (st->bar_y < 0.0f)
+            st->bar_y = cy;
+        d = cy - st->bar_y;
+        if (d < 0.5f && d > -0.5f)
+            st->bar_y = cy;
+        else
+            st->bar_y += d * 0.33333334f;
+        ezFillRect(8, (int)(st->bar_y + 0.5f) - 2, panel_w, SELECT_ROW_H - 1,
+                   native ? 0xff28304c : 0xff303048);
+    }
+
     for (row = 0; row < SELECT_ROWS && top + row < db->count; row++) {
         const ez2_song_entry *e = &db->entries[top + row];
         const SelectRowTex *r = &st->rowtex[(top + row) % SELECT_CACHE];
         int y = SELECT_TOP_Y + row * SELECT_ROW_H;
         int on = (top + row == st->cursor);
-
-        if (on)
-            ezFillRect(8, y - 2, panel_w, SELECT_ROW_H - 1,
-                       native ? 0xff28304c : 0xff303048);
 
         if (r->idx == top + row && r->disc)
             draw_texture(r->disc, 16.0f, (float)y, 32.0f, 32.0f,
@@ -841,11 +861,17 @@ static int run_select(const ez2_songdb *db, const char *root,
     Fade fd;
     ez2_bga_video *bg = 0;
     ez2_bga_clip *bgclip = 0, *layout = 0;
+    /* The wheel model - the game's step thresholds, hold-repeat and chase
+     * (ez2/selectwheel.[ch]). The scratch channels feed it; held state is
+     * tracked from the down/up event pairs. */
+    ez2_select_wheel wheel;
+    int up_held = 0, down_held = 0;
+    EzSound *snd_move = 0, *snd_decide = 0;
     /* THE PREVIEW: system\preview\<key>.ssf, 462 of them shipped - the
      * wheel plays the cursor song's snippet after a short dwell, looped,
      * the way the cabinet does. */
     EzSound *prev = 0;
-    int prev_for = -1, last_cursor = -1, cursor_since = 0;
+    int prev_for = -1;
 
     /* The screen's own scenery, per the ctor's manifest @0x435390: the
      * SongSelect_BG movie at the back, songselect_bg.str's animated layer
@@ -866,8 +892,26 @@ static int run_select(const ez2_songdb *db, const char *root,
                             "system\\SongSelect\\VF\\songselect_layout.str",
                             vp, sizeof vp))
             layout = ez2_bga_clip_open(vp);
+
+        /* The move and confirm sounds the ctor loads (@0x435390): select2
+         * for the keys modes, select for the radio modes 6..9, decide for
+         * the confirm - the code says .wav, the tree ships .ssf, the same
+         * substitution the preview already makes. */
+        {
+            ez2_mode m = ez2_mode_from_name(mode_name);
+            const char *mv = (m >= EZ2_MODE_5RADIO && m <= EZ2_MODE_14RADIO)
+                                 ? "system\\SongSelect\\select.ssf"
+                                 : "system\\SongSelect\\select2.ssf";
+
+            if (ez2_vfs_resolve(root, mv, vp, sizeof vp))
+                snd_move = ezSoundLoad(vp);
+            if (ez2_vfs_resolve(root, "system\\SongSelect\\Decide.ssf",
+                                vp, sizeof vp))
+                snd_decide = ezSoundLoad(vp);
+        }
     }
 
+    ez2_select_wheel_init(&wheel, db->count, st->cursor);
     fade_reset(&fd);
 
     while (ezPlatformPump()) {
@@ -879,6 +923,8 @@ static int run_select(const ez2_songdb *db, const char *root,
             ez2_bga_clip_free(bgclip);
             ez2_bga_clip_free(layout);
             if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
+            if (snd_move)   { ezSoundStop(snd_move);   ezSoundFree(snd_move); }
+            if (snd_decide) { ezSoundStop(snd_decide); ezSoundFree(snd_decide); }
             return 1;
         }
 
@@ -904,6 +950,8 @@ static int run_select(const ez2_songdb *db, const char *root,
                 ez2_bga_clip_free(bgclip);
                 ez2_bga_clip_free(layout);
                 if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
+                if (snd_move)   { ezSoundStop(snd_move);   ezSoundFree(snd_move); }
+                if (snd_decide) { ezSoundStop(snd_decide); ezSoundFree(snd_decide); }
                 return 0;          /* the cursor's song has no such tier */
             }
         }
@@ -912,14 +960,15 @@ static int run_select(const ez2_songdb *db, const char *root,
             ez2_bga_clip_free(bgclip);
             ez2_bga_clip_free(layout);
             if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
+            if (snd_move)   { ezSoundStop(snd_move);   ezSoundFree(snd_move); }
+            if (snd_decide) { ezSoundStop(snd_decide); ezSoundFree(snd_decide); }
             return picked;
         }
 
-        if (st->cursor != last_cursor) {
-            last_cursor = st->cursor;
-            cursor_since = frames;
-        }
-        if (prev_for != st->cursor && frames - cursor_since >= 20 &&
+        /* The preview waits for the game's own dwell - the idle counter
+         * @0x43b8d0 reaches 0x1e ticks after the last step (the old 20-frame
+         * guess is retired). */
+        if (prev_for != st->cursor && ez2_select_wheel_wants_preview(&wheel) &&
             st->cursor >= 0 && st->cursor < db->count) {
             char pp[2048], leaf[160];
 
@@ -964,16 +1013,45 @@ static int run_select(const ez2_songdb *db, const char *root,
         frames++;
 
         nev = ezInputEvents(ev, 32);
+        {
+            int up_edge = 0, down_edge = 0, moved;
+
+            for (i = 0; i < nev; i++) {
+                if (ev[i].channel == EZ_IN_SCRATCH_UP) {
+                    up_held = ev[i].down;
+                    if (ev[i].down) up_edge = 1;
+                } else if (ev[i].channel == EZ_IN_SCRATCH_DOWN) {
+                    down_held = ev[i].down;
+                    if (ev[i].down) down_edge = 1;
+                }
+            }
+
+            /* The wheel: edges step at once, held keys repeat on the game's
+             * 150-tick arm, and the scroll chases at the stepped velocity
+             * (ez2/selectwheel.[ch] - inputRubyMix @0x43b8d0 / update2
+             * @0x446540). The port's list wraps with it, as the game's does. */
+            moved = ez2_select_wheel_step(&wheel, up_edge, down_edge,
+                                          up_held, down_held, 0);
+            ez2_select_wheel_chase(&wheel);
+            if (moved != 0 && !picked) {
+                st->cursor = wheel.cursor;
+                if (prev) {       /* a step silences the preview at once */
+                    ezSoundStop(prev);
+                    ezSoundFree(prev);
+                    prev = 0;
+                    prev_for = -1;
+                }
+                if (snd_move) {
+                    ezSoundStop(snd_move);
+                    ezSoundPlay(snd_move, 0);
+                }
+            }
+        }
+
         for (i = 0; i < nev; i++) {
             if (!ev[i].down)
                 continue;
             switch (ev[i].channel) {
-            case EZ_IN_SCRATCH_UP:
-                if (st->cursor > 0) st->cursor--;
-                break;
-            case EZ_IN_SCRATCH_DOWN:
-                if (st->cursor < db->count - 1) st->cursor++;
-                break;
             case EZ_IN_KEY1: case EZ_IN_KEY2: {
                 int k;
                 for (k = st->chart_count - 1; k >= 0; k--)
@@ -1010,6 +1088,8 @@ static int run_select(const ez2_songdb *db, const char *root,
                         *out = st->charts[k];
                         picked = 1;
                         fade_leave(&fd, frames);
+                        if (snd_decide)
+                            ezSoundPlay(snd_decide, 0);
                         break;
                     }
                 break;
@@ -1024,6 +1104,8 @@ static int run_select(const ez2_songdb *db, const char *root,
     ez2_bga_clip_free(bgclip);
     ez2_bga_clip_free(layout);
     if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
+    if (snd_move)   { ezSoundStop(snd_move);   ezSoundFree(snd_move); }
+    if (snd_decide) { ezSoundStop(snd_decide); ezSoundFree(snd_decide); }
     return 0;
 }
 
@@ -2808,6 +2890,7 @@ tables_done:
             memset(&st, 0, sizeof st);
             st.charts_for = -1;
             st.order = order_opt;   /* --order seeds it; KEY7 cycles it */
+            st.bar_y = -1.0f;       /* the cursor bar snaps on first draw */
             for (i = 0; i < SELECT_CACHE; i++)
                 st.rowtex[i].idx = -1;
             /* --song starts the cursor there AND plays it straight away, which
