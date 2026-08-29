@@ -2887,8 +2887,17 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     ez2_bga_video *bg = 0;
     EzSound *bgm = 0, *snd_hidden = 0;
     Fade fd;
-    int frames = 0, cur = 2 /* StreetMix, the launcher's old default */;
-    int go = 0, nmodes = 13;
+    int frames = 0, cur = 2 /* StreetMix - the basic page's own seed */;
+    int go = 0, page = 0;
+    /* THE PAGE GRAPH - update2 @0x44c860's own walk: four pages whose seeds
+     * are the modes its page-cycle chord sets f18 to (2 basic, 6 course,
+     * 0xa casual - catch is 1P-only, so 1P seeds it and a 2P build would
+     * seed ScratchMix - 0xc special), the wheel stepping f18 inside each
+     * page's caps: basic 0..5 for one player, courses 6..9, the casual
+     * pair, CV2 alone. */
+    static const int kPageSeed[4] = { 2, 6, 10, 12 };
+    static const int kPageLo[4]   = { 0, 6, 10, 12 };
+    static const int kPageHi[4]   = { 5, 9, 11, 12 };
     /* THE HIDDEN BUTTON CODES - ModeSelectDirector::m44c690 @0x44c690: a
      * prefix-matched key stream against the three pads at 0x4adde8 - code 0
      * is buttons 6,7,8,9 (it raises the e_rank flag and swaps the secret
@@ -2935,12 +2944,28 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
         if (bg)
             ez2_bga_video_draw(bg, frames / 60.0);
 
-        /* The mode's plate, centered - CV2Mix (12) has none and gets text,
-         * the same fallback the wheel uses for a missing title. */
-        if (cur < 12) {
-            snprintf(path, sizeof path,
-                     "system\\modeselect\\VF_ModeInOut\\modetext%02d.bmp",
-                     cur + 1);
+        /* The mode's plate, centered. The ctor's own art where a plate
+         * exists - basicmode_<name> for the first three, the casual pair,
+         * the special CV2 - and the VF_ModeInOut modetext for the rest,
+         * the same art either way it is reached. */
+        {
+            const char *plate = 0;
+
+            switch (cur) {
+            case 0:  plate = "system\\ModeSelect\\ModeText\\basicmode_5keyMix.bmp"; break;
+            case 1:  plate = "system\\ModeSelect\\ModeText\\basicmode_RubyMix.bmp"; break;
+            case 2:  plate = "system\\ModeSelect\\ModeText\\basicmode_StreetMix.bmp"; break;
+            case 10: plate = "system\\ModeSelect\\ModeText\\casual_EZ2Catch.bmp"; break;
+            case 11: plate = "system\\ModeSelect\\ModeText\\casual_ScratchMix.bmp"; break;
+            case 12: plate = "system\\ModeSelect\\ModeText\\speicalmode_cv2mix.bmp"; break;
+            default: break;
+            }
+            if (plate)
+                snprintf(path, sizeof path, "%s", plate);
+            else
+                snprintf(path, sizeof path,
+                         "system\\modeselect\\VF_ModeInOut\\modetext%02d.bmp",
+                         cur + 1);
             {
                 EzTexture *t = ezTextureLoad(path);
 
@@ -2954,6 +2979,18 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                     ezTextureFree(t);
                 }
             }
+            /* The special page's category header, where update draws it. */
+            if (page == 3) {
+                EzTexture *t = ezTextureLoad(
+                    "system\\Modeselect\\t_cate_special.bmp");
+
+                if (t) {
+                    ezSetBlend(2, 2);
+                    draw_texture(t, 471.0f, 403.0f, 0.0f, 0.0f, 0x66666666);
+                    ezSetBlend(5, 6);
+                    ezTextureFree(t);
+                }
+            }
         }
         ezSetTextScale(g_font_ok ? 2 : 3);
         snprintf(line, sizeof line, "%s", ez2_mode_name((ez2_mode)cur));
@@ -2961,7 +2998,7 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                    SCREEN_H - 120, line, 0xffffffff);
         ezSetTextScale(g_font_ok ? 1 : 2);
         ezDrawText(16, SCREEN_H - 28,
-                   "A/Q MODE   ENTER START   ESC QUIT", 0xff909090);
+                   "A/Q MODE   SPC PAGE   ENTER START   ESC QUIT", 0xff909090);
         draw_fade(fade_level(&fd, frames));
         ezEndFrame();
         if (frames == 25)
@@ -3010,11 +3047,16 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                 }
             }
             switch (ev[k].channel) {
+            case EZ_IN_PEDAL:
+                /* The page cycle - the chord's own seeds. */
+                page = (page + 1) % 4;
+                cur = kPageSeed[page];
+                break;
             case EZ_IN_SCRATCH_UP:
-                cur = (cur + 1) % nmodes;
+                cur = (cur < kPageHi[page]) ? cur + 1 : kPageLo[page];
                 break;
             case EZ_IN_SCRATCH_DOWN:
-                cur = (cur + nmodes - 1) % nmodes;
+                cur = (cur > kPageLo[page]) ? cur - 1 : kPageHi[page];
                 break;
             case EZ_IN_START:
                 go = 1;
