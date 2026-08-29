@@ -2548,6 +2548,184 @@ static int run_ranking_screen(const char *root, const char *mode_name,
     return 1;
 }
 
+/* THE CHANNEL SELECT - the radio modes' course pick. On the cabinet this
+ * is SongSelectDirector with channels for rows (the ctor's radio arm loads
+ * channel_disc/channel_info art into the same wheel slots the songs use);
+ * the port gives it its own screen on the shared model. Two behaviours
+ * from PORT-DELTAS are the load-bearing ones: the radio wheel is UN-EASED -
+ * the handlers step the cursor directly, no chase - and the previews come
+ * from the family's own directory (all four ship: preview_radio,
+ * preview_5radio, preview_10radio, preview_14radio). The channel's own
+ * ranking table (ranking_<mode>_<channel>.bin) shows on the way in. */
+static const char *radio_family(ez2_mode m)
+{
+    switch (m) {
+    case EZ2_MODE_5RADIO:  return "5radio";
+    case EZ2_MODE_RADIO:   return "radio";
+    case EZ2_MODE_10RADIO: return "10radio";
+    case EZ2_MODE_14RADIO: return "14radio";
+    default:               return 0;
+    }
+}
+
+static int run_channel_select(const char *root, const char *mode_name,
+                              const ez2_stageini *courses,
+                              const ez2_course **out,
+                              int frame_limit, const char *shot, int auto_go)
+{
+    const char *fam = radio_family(ez2_mode_from_name(mode_name));
+    ez2_bga_video *bg = 0;
+    ez2_bga_clip *bgclip = 0;
+    EzSound *prev = 0, *snd_move = 0, *snd_decide = 0;
+    EzTexture *disc = 0, *info = 0;
+    RankArt art;
+    ez2_mode_ranking mr;
+    char pp[2048], rel[300], line[96];
+    int frames = 0, cur = 0, picked = 0, art_for = -1, prev_for = -1;
+    int idle = 0;
+    Fade fd;
+
+    if (!courses || courses->count <= 0)
+        return 0;
+    rank_art_load(&art);
+    memset(&mr, 0, sizeof mr);
+    if (ez2_vfs_resolve(root, "system\\SongSelect\\bg\\SongSelect_BG.spv",
+                        pp, sizeof pp))
+        bg = ez2_bga_video_open(pp);
+    if (ez2_vfs_resolve(root,
+                        "system\\SongSelect\\bg\\default\\songselect_bg.str",
+                        pp, sizeof pp))
+        bgclip = ez2_bga_clip_open(pp);
+    if (ez2_vfs_resolve(root, "system\\SongSelect\\select.ssf", pp, sizeof pp))
+        snd_move = ezSoundLoad(pp);
+    if (ez2_vfs_resolve(root, "system\\SongSelect\\Decide.ssf", pp, sizeof pp))
+        snd_decide = ezSoundLoad(pp);
+    fade_reset(&fd);
+
+    while (ezPlatformPump()) {
+        EzInputEvent ev[16];
+        int nev, k;
+
+        if (picked && fade_gone(&fd, frames)) {
+            *out = &courses->courses[cur];
+            break;
+        }
+        if (!picked && auto_go && frames >= 30) {
+            *out = &courses->courses[cur];
+            take_shot(shot);
+            picked = 1;
+            fade_leave(&fd, frames);
+        }
+        if (frame_limit >= 0 && frames >= frame_limit) {
+            *out = &courses->courses[cur];
+            break;
+        }
+
+        /* The cursor channel's art and table, keyed like the song wheel's. */
+        if (art_for != cur) {
+            art_for = cur;
+            if (disc) { ezTextureFree(disc); disc = 0; }
+            if (info) { ezTextureFree(info); info = 0; }
+            if (fam) {
+                snprintf(rel, sizeof rel, "system\\Channel_Disc\\%s\\%s.bmp",
+                         fam, courses->courses[cur].key);
+                disc = ezTextureLoad(rel);
+                snprintf(rel, sizeof rel, "system\\Channel_info\\%s\\%s.bmp",
+                         fam, courses->courses[cur].key);
+                info = ezTextureLoad(rel);
+            }
+            ez2_mode_ranking_load(root, mode_name, courses->courses[cur].key,
+                                  0, &mr);
+        }
+        /* The preview from the family's own directory, after the select's
+         * thirty-tick dwell. */
+        idle++;
+        if (prev_for != cur && idle > EZ2_WHEEL_IDLE_PREVIEW && fam) {
+            if (prev) { ezSoundStop(prev); ezSoundFree(prev); prev = 0; }
+            prev_for = cur;
+            snprintf(rel, sizeof rel, "system\\preview_%s\\%s.ssf", fam,
+                     courses->courses[cur].key);
+            if (ez2_vfs_resolve(root, rel, pp, sizeof pp) &&
+                (prev = ezSoundLoad(pp)) != 0)
+                ezSoundPlay(prev, 1);
+        }
+
+        ezBeginFrame();
+        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+        if (bg)
+            ez2_bga_video_draw(bg, frames / 60.0);
+        if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
+            ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
+
+        if (disc) {
+            ezSetBlend(5, 6);
+            draw_texture(disc, 454.0f - 128.0f, 230.0f - 128.0f,
+                         256.0f, 256.0f, 0xffffffff);
+        }
+        if (info)
+            draw_texture(info, 24.0f, 96.0f, 0.0f, 0.0f, 0xffffffff);
+
+        /* The channel's own five best, on the ranking row art. */
+        {
+            int r;
+            for (r = 0; r < 5; r++)
+                rank_row(&art, &mr, 40.0f, 250.0f + (float)r * 40.0f, r, 0,
+                         0xff);
+        }
+
+        ezSetTextScale(g_font_ok ? 1 : 2);
+        snprintf(line, sizeof line, "%s   %d/%d   LV %d",
+                 courses->courses[cur].key, cur + 1, courses->count,
+                 courses->courses[cur].level);
+        ezDrawText(24, 60, line, 0xffd0f080);
+        ezDrawText(16, SCREEN_H - 26,
+                   "A/Q CHANNEL   ENTER START   ESC QUIT", 0xff707070);
+        draw_fade(fade_level(&fd, frames));
+        ezEndFrame();
+        if (frame_limit > 0 && frames == frame_limit - 1)
+            take_shot(shot);
+        ezPresent();
+        frames++;
+
+        nev = ezInputEvents(ev, 16);
+        for (k = 0; k < nev; k++) {
+            if (!ev[k].down || picked)
+                continue;
+            switch (ev[k].channel) {
+            case EZ_IN_SCRATCH_UP:
+                /* Direct, no ease - the radio handlers' own shape. */
+                cur = (cur + courses->count - 1) % courses->count;
+                idle = 0;
+                if (snd_move) { ezSoundStop(snd_move); ezSoundPlay(snd_move, 0); }
+                break;
+            case EZ_IN_SCRATCH_DOWN:
+                cur = (cur + 1) % courses->count;
+                idle = 0;
+                if (snd_move) { ezSoundStop(snd_move); ezSoundPlay(snd_move, 0); }
+                break;
+            case EZ_IN_START:
+                picked = 1;
+                fade_leave(&fd, frames);
+                if (snd_decide) ezSoundPlay(snd_decide, 0);
+                break;
+            default:
+                break;
+            }
+        }
+        ezSleepMs(8);
+    }
+
+    if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
+    if (snd_move) ezSoundFree(snd_move);
+    if (snd_decide) ezSoundFree(snd_decide);
+    if (disc) ezTextureFree(disc);
+    if (info) ezTextureFree(info);
+    rank_art_free(&art);
+    ez2_bga_clip_free(bgclip);
+    ez2_bga_video_free(bg);
+    return *out != 0;
+}
+
 static int run_name_entry(const char *root, const char *mode_name,
                           long session_score, char *name_io, size_t name_n,
                           int frame_limit, const char *shot)
@@ -3772,6 +3950,7 @@ int main(int argc, char **argv)
     char picked[1024];
     ez2_songdb db;
     int select_mode = 0, have_db = 0, want_bga = 0, speed_index = -1;
+    int pick_channel = 0;
     const char *order_arg = 0;
     int order_opt = EZ2_OPT_NONE, order_seed_set = 0;
     unsigned order_seed = 0;
@@ -3881,8 +4060,20 @@ int main(int argc, char **argv)
             if (ez2_stageini_load(root, mode_arg, exe, &courses) ==
                 EZ2_STAGEINI_OK && courses.count > 0) {
                 have_courses = 1;
-                course = course_arg ? ez2_stageini_find(&courses, course_arg)
-                                    : &courses.courses[0];
+                /* --course names one outright; otherwise the channel select
+                 * runs (under --auto it settles on the first after a beat,
+                 * which keeps the scripted path deterministic AND on the
+                 * screen). */
+                if (course_arg) {
+                    course = ez2_stageini_find(&courses, course_arg);
+                } else {
+                    /* No --course: the CHANNEL SELECT will pick once the
+                     * renderer is up (this branch runs before
+                     * ezPlatformInit; a screen here has nothing to draw
+                     * with). The first course stands in until then. */
+                    course = &courses.courses[0];
+                    pick_channel = 1;
+                }
                 if (!course) {
                     fprintf(stderr, "ez2play: %s has no course '%s'\n",
                             mode_arg, course_arg);
@@ -4037,8 +4228,15 @@ tables_done:
                     have_db = 1;
                 } else if (ez2_stageini_load(root, smode, exe, &courses) ==
                                EZ2_STAGEINI_OK && courses.count > 0) {
+                    /* A radio mode: the CHANNEL SELECT picks the course -
+                     * the game's own step between the mode wheel and the
+                     * stages. Backing out returns to the title. */
                     have_courses = 1;
-                    course = &courses.courses[0];
+                    course = 0;
+                    if (!run_channel_select(root, smode, &courses, &course,
+                                            frame_limit, shot, auto_play) ||
+                        !course)
+                        continue;
                 } else {
                     printf("(%s has no song table or courses here - back to "
                            "the title)\n", smode);
@@ -4055,6 +4253,17 @@ tables_done:
              * the session's own smoke test leave records behind. */
             SelectState st;
             ez2_song_chart pick;
+
+            /* The deferred channel pick from the --mode path - the renderer
+             * exists now. */
+            if (pick_channel && have_courses) {
+                const ez2_course *chosen = 0;
+
+                if (run_channel_select(root, smode, &courses, &chosen,
+                                       frame_limit, shot, auto_play) && chosen)
+                    course = chosen;
+                pick_channel = 0;
+            }
             /* The category-seeded PAGE the select browses; `db` stays the
              * full table it reseeds from. With --song the page falls back
              * to the whole table so the preselect always finds its song;
