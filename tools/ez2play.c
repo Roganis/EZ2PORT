@@ -2534,7 +2534,9 @@ static int run_ranking_screen(const char *root, const char *mode_name,
     float t = 0.0f;
     int frames = 0, alive = 1;
 
-    ez2_mode_ranking_load(root, mode_name, NULL, 0, &mr);
+    /* A duo session shows the game's own second spelling -
+     * ranking_<mode>_battle.bin (RankingDirector's ctor @0x457a90). */
+    ez2_mode_ranking_load(root, mode_name, NULL, g_p2_join, &mr);
     rank_art_load(&art);
     if (ez2_vfs_resolve(root, "system\\ranking\\BG\\Ranking_bg.spv",
                         pp, sizeof pp))
@@ -2964,7 +2966,9 @@ static int run_name_entry(const char *root, const char *mode_name,
 
     fade_reset(&fd);
 
-    ez2_mode_ranking_load(root, mode_name, NULL, 0, &mr);
+    /* A duo session reads the game's own second spelling -
+     * ranking_<mode>_battle.bin (RankingDirector's ctor @0x457a90). */
+    ez2_mode_ranking_load(root, mode_name, NULL, g_p2_join, &mr);
 
     /* The screen's own scenery and sounds, per the RankingDirector ctor's
      * manifest @0x457a90: rankingbg.str behind everything, and the move /
@@ -4706,6 +4710,7 @@ tables_done:
             }
 
             ez2_session_begin(&sess, &rules);
+            g_p2_join = 0;   /* each credit starts one-player */
 
             /* THE INTRO PLAYS ON THE WAY IN. The session's own MODE_INTRO
              * step models the runner's continuing path and does not fire
@@ -4828,7 +4833,6 @@ tables_done:
 
                 case EZ2_STEP_GAME_OVER:
                     puts("GAME OVER");
-                    g_p2_join = 0;   /* the next credit starts one-player */
                     if (!run_game_over(root, passive_limit, shot))
                         out.quit = 1;
                     break;
