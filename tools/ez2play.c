@@ -3792,6 +3792,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
      * arms the speed section, and every action replays the pop-up. */
     FxPanel fx;
     int start_held = 0;
+    double start_down_at = -1.0;   /* for update2's 5-second leave */
     int lanes[EZ2_MAX_LANES], lane_count = 0, lane_down[EZ2_MAX_LANES];
     long total_notes = 0;
     const char *last_judge = 0;
@@ -4163,6 +4164,14 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         } else {
             now = (double)((use_wall ? ezTimeMs() : ezAudioTimeMs()) - start_ms);
         }
+        /* update2 @0x4249e0's give-up: a start key held five seconds
+         * leaves the stage (heldFor(4/5) >= 5000). The stage ends, it is
+         * not a quit - the session goes on to the result. */
+        if (start_held && start_down_at >= 0.0 &&
+            now - start_down_at >= 5000.0 && !auto_play) {
+            printf("  START held 5 s - the stage is left (@0x4249e0)\n");
+            running = 0;
+        }
 
         /* --- backing audio, fired as its time arrives --- */
         while (next_auto < g_auto_count && g_auto[next_auto].time_ms <= now) {
@@ -4192,6 +4201,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             if (ev[i].channel == EZ_IN_START ||
                 (duo && ev[i].channel == EZ_IN_P2_START)) {
                 start_held = ev[i].down;
+                start_down_at = ev[i].down ? now : -1.0;
                 continue;
             }
             if (ev[i].down && (ev[i].channel == EZ_IN_EFFECT1 ||
