@@ -297,7 +297,13 @@ enum {
     EZ_IN_KEY6, EZ_IN_KEY7,
     EZ_IN_SCRATCH_UP, EZ_IN_SCRATCH_DOWN,
     EZ_IN_PEDAL,
-    EZ_IN_START, EZ_IN_COUNT
+    EZ_IN_START,
+    /* The cabinet's four EFFECTOR buttons above the keys - the in-game
+     * speed/boost row (GFMainGameDirector::m45f640 @0x45f640 steps the
+     * speed on its codes 9/0xa; the boosts ride the others). Appended so
+     * existing channel indices hold. */
+    EZ_IN_EFFECT1, EZ_IN_EFFECT2, EZ_IN_EFFECT3, EZ_IN_EFFECT4,
+    EZ_IN_COUNT
 };
 
 /* ---- cabinet I/O -------------------------------------------------------- */

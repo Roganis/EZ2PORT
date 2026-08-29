@@ -67,6 +67,10 @@ enum {
     EZ2_KEY_CH_SCRATCH_UP, EZ2_KEY_CH_SCRATCH_DOWN,
     EZ2_KEY_CH_PEDAL,
     EZ2_KEY_CH_START,
+    /* The cabinet's effector row - appended so saved keys.ini files keep
+     * their channel meanings. Defaults 1/2/3/4. */
+    EZ2_KEY_CH_EFFECT1, EZ2_KEY_CH_EFFECT2,
+    EZ2_KEY_CH_EFFECT3, EZ2_KEY_CH_EFFECT4,
     EZ2_KEY_CHANNELS
 };
 

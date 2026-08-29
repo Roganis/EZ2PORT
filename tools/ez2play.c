@@ -3309,6 +3309,14 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     int auto_play = o->auto_play, fast = o->fast, save = o->save;
     int frame_limit = o->frame_limit;
     double speed = o->speed;
+    /* THE LIVE SPEED - the effector row's own stepper (m45f640 @0x45f640:
+     * +-25 with the -24-at-the-999-cap asymmetry, clamped 50..999 - the
+     * arithmetic ez2_speed_step_percent already carries). EFFECT1/2 step it
+     * mid-song and the scroll recomputes, which is what the cabinet's
+     * panel does; the readout flashes for a moment. */
+    int live_pct = (o->speed_index >= 0) ? ez2_speed_percent(o->speed_index)
+                                         : 100;
+    double speed_flash_until = -1.0;
     double vclock = 0.0;
     double miss_window_ms = 0.0;               /* the widest MISS window on the chart */
     char sibling[2048];
@@ -3656,6 +3664,16 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             /* Channel to lane. The scratch is two directions onto one lane;
              * beyond that this is positional and follows mode.c's order,
              * which is the part that is NOT verified - see mode.h. */
+            /* The effector row rides above the lane mapping. */
+            if (ev[i].down && (ev[i].channel == EZ_IN_EFFECT1 ||
+                               ev[i].channel == EZ_IN_EFFECT2)) {
+                live_pct = ez2_speed_step_percent(
+                    live_pct, ev[i].channel == EZ_IN_EFFECT1 ? 1 : -1);
+                speed = ez2_scroll_bpm((int)(chart.bpm + 0.5f), live_pct)
+                        / 375.0 * 0.5;
+                speed_flash_until = now + 1200.0;
+                continue;
+            }
             switch (ev[i].channel) {
             case EZ_IN_KEY1: case EZ_IN_KEY2: case EZ_IN_KEY3:
             case EZ_IN_KEY4: case EZ_IN_KEY5:
@@ -3838,6 +3856,14 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         if (frames < FADE_IN_FRAMES)
             draw_fade(255 * frames / FADE_IN_FRAMES);
 
+        if (now < speed_flash_until) {
+            char sline[32];
+
+            snprintf(sline, sizeof sline, "SPEED %d%%", live_pct);
+            ezSetTextScale(g_font_ok ? 2 : 3);
+            ezDrawText(SCREEN_W / 2 - 70, 110, sline, 0xff46e1ff);
+            ezSetTextScale(g_font_ok ? 1 : 2);
+        }
         ezEndFrame();
         /* Capture the LAST frame, not the first: at frame 1 the lead-in has
          * not elapsed and the field is empty, which looks like a broken

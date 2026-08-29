@@ -13,7 +13,8 @@
  * IS the channel order - keyconf.h's enum indexes this. */
 static const char *const kChannelNames[EZ2_KEY_CHANNELS] = {
     "Key1", "Key2", "Key3", "Key4", "Key5", "Key6", "Key7",
-    "Scratch1", "Scratch2", "Pedal", "Start"
+    "Scratch1", "Scratch2", "Pedal", "Start",
+    "Effect1", "Effect2", "Effect3", "Effect4"
 };
 
 /* SDL scancode names, AS SDL SPELLS THEM - which is not always the obvious
@@ -21,7 +22,8 @@ static const char *const kChannelNames[EZ2_KEY_CHANNELS] = {
  * file only carries the strings; the backend resolves them. */
 static const char *const kDefaults[EZ2_KEY_CHANNELS] = {
     "S", "D", "F", "J", "K", "L", ";",
-    "A", "Q", "Space", "Return"
+    "A", "Q", "Space", "Return",
+    "1", "2", "3", "4"
 };
 
 static int ci_equal(const char *a, const char *b)
