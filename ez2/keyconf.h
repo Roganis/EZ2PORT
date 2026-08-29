@@ -71,6 +71,13 @@ enum {
      * their channel meanings. Defaults 1/2/3/4. */
     EZ2_KEY_CH_EFFECT1, EZ2_KEY_CH_EFFECT2,
     EZ2_KEY_CH_EFFECT3, EZ2_KEY_CH_EFFECT4,
+    /* Player 2's bank - see platform.h; defaults C V B N M / G H, the
+     * arrows for the scratch, right shift for the pedal. */
+    EZ2_KEY_CH_P2_KEY1, EZ2_KEY_CH_P2_KEY2, EZ2_KEY_CH_P2_KEY3,
+    EZ2_KEY_CH_P2_KEY4, EZ2_KEY_CH_P2_KEY5, EZ2_KEY_CH_P2_KEY6,
+    EZ2_KEY_CH_P2_KEY7,
+    EZ2_KEY_CH_P2_SCRATCH_UP, EZ2_KEY_CH_P2_SCRATCH_DOWN,
+    EZ2_KEY_CH_P2_PEDAL, EZ2_KEY_CH_P2_START,
     EZ2_KEY_CHANNELS
 };
 

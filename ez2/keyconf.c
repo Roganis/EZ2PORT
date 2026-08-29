@@ -14,7 +14,9 @@
 static const char *const kChannelNames[EZ2_KEY_CHANNELS] = {
     "Key1", "Key2", "Key3", "Key4", "Key5", "Key6", "Key7",
     "Scratch1", "Scratch2", "Pedal", "Start",
-    "Effect1", "Effect2", "Effect3", "Effect4"
+    "Effect1", "Effect2", "Effect3", "Effect4",
+    "P2Key1", "P2Key2", "P2Key3", "P2Key4", "P2Key5", "P2Key6", "P2Key7",
+    "P2Scratch1", "P2Scratch2", "P2Pedal", "P2Start"
 };
 
 /* SDL scancode names, AS SDL SPELLS THEM - which is not always the obvious
@@ -23,7 +25,9 @@ static const char *const kChannelNames[EZ2_KEY_CHANNELS] = {
 static const char *const kDefaults[EZ2_KEY_CHANNELS] = {
     "S", "D", "F", "J", "K", "L", ";",
     "A", "Q", "Space", "Return",
-    "1", "2", "3", "4"
+    "1", "2", "3", "4",
+    "C", "V", "B", "N", "M", "G", "H",
+    "Up", "Down", "Right Shift", "Backspace"
 };
 
 static int ci_equal(const char *a, const char *b)

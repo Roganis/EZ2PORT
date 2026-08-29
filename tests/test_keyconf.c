@@ -36,9 +36,9 @@ static void test_defaults(void)
           "the defaults are the layout the backend used to hardcode");
     check(strcmp(kc.names[EZ2_KEY_CH_PEDAL][0], "Space") == 0,
           "including the pedal on space");
-    check(EZ2_KEY_CHANNELS == 15,
-          "fifteen channels, mirroring platform.h's EZ_IN_COUNT - the four "
-          "effector buttons appended 2026-08-30 (defaults 1/2/3/4)");
+    check(EZ2_KEY_CHANNELS == 26,
+          "twenty-six channels, mirroring platform.h's EZ_IN_COUNT - the "
+          "effector row and player 2's bank appended 2026-08-30");
 }
 
 static void test_names(void)

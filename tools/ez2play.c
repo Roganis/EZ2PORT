@@ -158,6 +158,21 @@ static int gds_key_for_channel(int ch)
     case EZ_IN_SCRATCH_UP:   return EZ2_GDS_SCRATCH_UP;
     case EZ_IN_SCRATCH_DOWN: return EZ2_GDS_SCRATCH_DOWN;
     case EZ_IN_PEDAL:        return EZ2_GDS_PEDAL;
+    /* Player 2's bank, as the shipped descriptors spell it: 18..22 for the
+     * five keys, 8/9 for keys six and seven (spacemix.gds), 23/24 for the
+     * scratch pair, 25 for the pedal. One ClubMix/SpaceMix slot spans both
+     * banks, so these route P2's hands onto the right half of the shared
+     * field with no other change. */
+    case EZ_IN_P2_KEY1: return 18;
+    case EZ_IN_P2_KEY2: return 19;
+    case EZ_IN_P2_KEY3: return 20;
+    case EZ_IN_P2_KEY4: return 21;
+    case EZ_IN_P2_KEY5: return 22;
+    case EZ_IN_P2_KEY6: return 8;
+    case EZ_IN_P2_KEY7: return 9;
+    case EZ_IN_P2_SCRATCH_UP:   return 23;
+    case EZ_IN_P2_SCRATCH_DOWN: return 24;
+    case EZ_IN_P2_PEDAL:        return 25;
     default: return -1;
     }
 }
@@ -3769,7 +3784,20 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
            ini.cool_ticks * ez2_tick_ms(chart.bpm),
            ini.good_ticks * ez2_tick_ms(chart.bpm),
            ini.miss_ticks * ez2_tick_ms(chart.bpm), chart.bpm);
-    printf("  keys: S D F J K, A/Q scratch, SPACE pedal\n");
+    {
+        /* Say when the mode's field spans PLAYER 2's bank - one Club/Space
+         * slot covers both key banks, and the right half answers only to
+         * the P2 channels. */
+        int has_p2 = 0, pk;
+
+        for (pk = 18; pk <= 25 && gds_ok; pk++)
+            if (ez2_gds_lane_for_key(&gds, 0, pk) >= 0)
+                has_p2 = 1;
+        printf(has_p2
+                   ? "  keys: S D F J K, A/Q scratch, SPACE pedal"
+                     "  +P2: C V B N M, UP/DOWN scratch, RSHIFT pedal\n"
+                   : "  keys: S D F J K, A/Q scratch, SPACE pedal\n");
+    }
     if (o->bga && bga == 0)
         printf("  bga: this song has none\n");
     else if (o->bga)

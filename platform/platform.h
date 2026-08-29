@@ -303,6 +303,16 @@ enum {
      * speed on its codes 9/0xa; the boosts ride the others). Appended so
      * existing channel indices hold. */
     EZ_IN_EFFECT1, EZ_IN_EFFECT2, EZ_IN_EFFECT3, EZ_IN_EFFECT4,
+    /* PLAYER 2's bank. The shipped .gds descriptors route the second
+     * side's hardware as cab codes 18..22 (keys 1-5), 8/9 (keys 6-7 in the
+     * 14K layout), 23/24 (the scratch pair) and 25 (the pedal) - one slot
+     * spans BOTH banks in ClubMix/SpaceMix, so binding these is what makes
+     * the right half of a shared field reachable at all. Appended, as
+     * always, so existing indices hold. */
+    EZ_IN_P2_KEY1, EZ_IN_P2_KEY2, EZ_IN_P2_KEY3, EZ_IN_P2_KEY4,
+    EZ_IN_P2_KEY5, EZ_IN_P2_KEY6, EZ_IN_P2_KEY7,
+    EZ_IN_P2_SCRATCH_UP, EZ_IN_P2_SCRATCH_DOWN,
+    EZ_IN_P2_PEDAL, EZ_IN_P2_START,
     EZ_IN_COUNT
 };
 
