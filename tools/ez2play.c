@@ -534,6 +534,21 @@ typedef struct {
     EzTexture      *lv_bar[21], *lv_shadow[21];
     EzTexture      *lv23_bar, *lv23_shadow;
     int             lv_tried;
+    /* The in-select RANKING TABLE (drawRankTable @0x432bb0): the Rank panel
+     * pair, the 48 srf glyph sheets - the order is the sheet set's own,
+     * A..Z, 0..9, then the punctuation row (verifiable against the table at
+     * 0x4abd18) - so letters sit at [0..25] and a score digit d at [26+d],
+     * which is exactly why the original's score loop indexes its second
+     * carved window with the bare digit. The table itself is the cursor
+     * song's `system\ranking\ranking_<mode>_<song>.bin`, the same 1188-byte
+     * shape as the mode-wide file (ez2_mode_ranking parses both; the select
+     * shows its top eight, defaults when no one has played the song). */
+    EzTexture      *rankpanel, *rankpanel_m;
+    EzTexture      *rankglyph[48];
+    signed char     rankmap[128];
+    int             rank_tried;
+    ez2_mode_ranking ranktab;
+    int             rank_for;                /* which cursor it holds; -1 */
     ez2_bga_clip   *disccur;                 /* system\SongSelect\TT_DiscCur.str */
     unsigned        disccur_frame;
 } SelectState;
@@ -642,10 +657,19 @@ static void select_free(SelectState *st)
                 ezTextureFree(st->catart[k]);
                 st->catart[k] = 0;
             }
+        for (k = 0; k < 48; k++)
+            if (st->rankglyph[k]) {
+                ezTextureFree(st->rankglyph[k]);
+                st->rankglyph[k] = 0;
+            }
+        if (st->rankpanel)   { ezTextureFree(st->rankpanel);   st->rankpanel = 0; }
+        if (st->rankpanel_m) { ezTextureFree(st->rankpanel_m); st->rankpanel_m = 0; }
     }
     st->bpm_tried = 0;
     st->lv_tried = 0;
     st->cat_tried = 0;
+    st->rank_tried = 0;
+    st->rank_for = -1;
     ez2_bga_clip_free(st->disccur);
     st->disccur = 0;
 }
@@ -701,6 +725,16 @@ static void select_refresh(SelectState *st, const ez2_songdb *db,
         }
         st->bigdisc_for = st->cursor;
         st->bigdisc_tier = st->tier;
+    }
+
+    /* The cursor song's ranking table, keyed like the big disc - the game
+     * reloads it on every move (loadRankingFile @0x431420); an absent file
+     * comes back as the EZ2AC_FN defaults, which is what a fresh tree shows. */
+    if (st->cursor >= 0 && st->cursor < db->count &&
+        st->rank_for != st->cursor) {
+        ez2_mode_ranking_load(root, mode_name, db->entries[st->cursor].key, 0,
+                              &st->ranktab);
+        st->rank_for = st->cursor;
     }
     if (!st->disccur) {
         char full[2048];
@@ -1072,6 +1106,80 @@ static void draw_difficulty_plate(SelectState *st, int level, float x, float y,
     ezSetBlend(5, 6);
 }
 
+/* The in-select ranking table - drawRankTable @0x432bb0 (src/songselect.cpp,
+ * 100%), at the slide's rest position and full brightness (the slide state
+ * f_20c69c/f_20c698 is update2's entry animation; at rest the origin term
+ * cancels). Two walking y's, exactly as the original keeps them: `ry` for
+ * the name rows, `y` for the score rows, both stepping 37 a row. */
+static void draw_rank_table(SelectState *st, float x, float y)
+{
+    float cx = x + 24.0f;
+    float wx = cx;
+    float ry = y;
+    int i, j, k;
+
+    if (!st->rank_tried) {
+        static const char order[] =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<>()*^_/-;.";
+        char p[80];
+
+        st->rank_tried = 1;
+        st->rankpanel_m =
+            ezTextureLoad("System\\SongSelect\\Rank\\p_Rank_panel_mask.bmp");
+        st->rankpanel =
+            ezTextureLoad("System\\SongSelect\\Rank\\p_Rank_panel.bmp");
+        for (i = 0; i < 128; i++)
+            st->rankmap[i] = -1;
+        for (i = 0; i < 48 && order[i]; i++) {
+            snprintf(p, sizeof p,
+                     "System\\SongSelect\\rank\\font\\srf_%02d.bmp", i);
+            st->rankglyph[i] = ezTextureLoad(p);
+            st->rankmap[(unsigned char)order[i]] = (signed char)i;
+        }
+    }
+
+    ezSetBlend(9, 6);
+    if (st->rankpanel_m)
+        draw_texture(st->rankpanel_m, x - 72.0f - 41.0f, y - 21.0f,
+                     0.0f, 0.0f, 0xffffffff);
+    ezSetBlend(2, 2);
+    if (st->rankpanel)
+        draw_texture(st->rankpanel, x - 72.0f - 41.0f, y - 21.0f,
+                     0.0f, 0.0f, 0xffffffff);
+
+    for (i = 0; i < 8; i++) {
+        for (j = 7; j >= 0; j--) {
+            unsigned char ch = (unsigned char)st->ranktab.name[i][j];
+
+            if (ch && ch != ' ' && ch < 128 && st->rankmap[ch] >= 0 &&
+                st->rankglyph[(int)st->rankmap[ch]])
+                draw_texture(st->rankglyph[(int)st->rankmap[ch]],
+                             wx - 41.0f, ry + 17.0f, 16.0f, 16.0f,
+                             0xffffffff);
+            wx -= 8.0f;
+        }
+        wx = cx;
+        ry += 37.0f;
+        {
+            int div = 1000000;
+
+            for (k = 7; k > 0; k--) {
+                int d = (st->ranktab.score[i] / div) % 10;
+
+                if (d >= 0 && st->rankglyph[26 + d])
+                    draw_texture(st->rankglyph[26 + d],
+                                 (wx - 55.0f) - 41.0f, y + 31.0f,
+                                 16.0f, 16.0f, 0xffffffff);
+                wx += 8.0f;
+                div = div / 10;
+            }
+        }
+        wx = cx;
+        y += 37.0f;
+    }
+    ezSetBlend(5, 6);
+}
+
 static void draw_select(const ez2_songdb *db, SelectState *st,
                         const ez2_select_wheel *wheel,
                         const char *mode_name, int stage, int rounds,
@@ -1117,6 +1225,12 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
 
         /* The category strip rides the top, under the flying discs. */
         draw_cat_strip(st);
+
+        /* The song's ranking table on the left - drawWheel calls it at
+         * (120, 89). It shares the left half with the toggle list, so the
+         * list wins while it is up. */
+        if (!st->list_on)
+            draw_rank_table(st, 120.0f, 89.0f);
 
         if (!st->carousel_tried) {
             st->carousel_tried = 1;
@@ -1654,6 +1768,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                 st->charts_for = -1;
                 st->bigdisc_for = -1;
                 st->sw_for = -1;
+                st->rank_for = -1;
                 st->bar_y = -1.0f;
                 {
                     int rk;
@@ -3490,6 +3605,7 @@ tables_done:
             memset(&st, 0, sizeof st);
             memset(&page, 0, sizeof page);
             st.charts_for = -1;
+            st.rank_for = -1;
             st.order = order_opt;   /* --order seeds it; KEY7 cycles it */
             st.bar_y = -1.0f;       /* the cursor bar snaps on first draw */
             st.sw_for = -1;         /* no disc latched yet */
