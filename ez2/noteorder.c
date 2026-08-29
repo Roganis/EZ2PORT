@@ -563,33 +563,126 @@ static int mirror_main(ez2_chart *c, const ez2_lane_map *lanes, ez2_mode mode)
  * `min(start + step, end)`, INCLUSIVE, so a note landing exactly on a boundary
  * is inside both windows. Reproduced, not rounded off.
  *
- * ONE THING IS SIMPLIFIED. Before swapping, the original looks for a HOLD that
- * straddles the window's start (@0x42184c: length >= 6 and the window start
- * inside it) and stretches the window's end past that hold so it is moved
- * whole. Here the stretch is computed from the chart directly rather than
- * through the note-store's cursor: same intent, and the same result for the
- * only case that matters - a hold is never cut in two. */
+ * TWO SEPARATE HOLD TESTS GUARD A SWAP, and an earlier version of this file
+ * conflated them into one "stretch". Both are now reproduced from the
+ * reconstructions in ../../src/maingameslots.cpp (PORT-DELTAS findings 13/14):
+ *
+ * 1. THE VETO. Each candidate lane's LAST type-1 record strictly before the
+ *    slice start (`begin(h, start, 3, 1, ...)` -> EzChart::findBefore) is
+ *    tested, and the pair is REFUSED when the slice start still falls inside
+ *    that record's span. The rule differs in all THREE director families, and
+ *    the deltas file says to keep them apart - a lane freed earlier changes
+ *    which swaps are legal, which is observable in a replay:
+ *
+ *        EZ2DJ      (m421750/m4219c0)  w >= 6 && start >= s && start <= s+w+8
+ *        ScratchMix (m45e770/m45e9f0)  w >= 6 && start >= s && start <= s+w
+ *        Ez2Catch   (m46df00/m46e170)  w >  6 &&               start <  s+w
+ *
+ *    (s/w = the record's tick and RAW width - the port's note.length, biased
+ *    by 6, so the comparisons transcribe directly. findBefore is strictly
+ *    `tick < start`, which settles finding 14's open question: the record CAN
+ *    precede the slice, so Catch's lower-bound-free test is live, not
+ *    vacuous.)
+ *
+ * 2. THE STRETCH. Once a pair passes, m45e5a0/m46ce70 look for the FIRST hold
+ *    (w > 6, all modes) STARTING inside [start, cur]; if either lane has one,
+ *    the slice's end becomes that hold's last tick, `s + w - 1` - of the
+ *    WIDER hold when both lanes have one - so the swap never cuts it in two.
+ *    Three details the old stretch got wrong: a stop past `limit` REJECTS the
+ *    swap rather than clamping; the mutated `cur` PERSISTS - later tries in
+ *    the slice use it, and the next slice's end is `stop + step`; and the
+ *    window can SHRINK, since `cur = stop` is unconditional. */
 #define EZ2_ORDER_WINDOW_TRIES 6
 
-static unsigned int hold_extend(const ez2_chart *c, int track,
-                                unsigned int start, unsigned int hi)
+/* Test 1: the per-mode veto. `track` is a chart track index. Public so the
+ * three rules' boundary cells can be pinned by test_noteorder.c - the +8
+ * slack is exactly one tick of legality, easy to lose in an edit. */
+int ez2_order_hold_veto(const ez2_chart *c, int track, unsigned int start,
+                        ez2_mode mode)
+{
+    const ez2_track *t;
+    const ez2_note *rec = NULL;
+    unsigned int s, w;
+    int i;
+
+    if (track < 0 || track >= c->track_count)
+        return 0;
+    t = &c->tracks[track];
+    for (i = 0; i < t->note_count; i++) {
+        if (t->notes[i].type != EZ2_NOTE_NOTE)
+            continue;
+        if (t->notes[i].tick >= start)
+            break;
+        rec = &t->notes[i];
+    }
+    if (!rec)
+        return 0;
+    s = rec->tick;
+    w = rec->length;
+
+    if (mode == EZ2_MODE_CATCH)
+        return w > 6 && start < s + w;
+    if (mode == EZ2_MODE_SCRATCH)
+        return w >= 6 && start >= s && start <= s + w;
+    return w >= 6 && start >= s && start <= s + w + 8;
+}
+
+/* Test 2: the first hold STARTING in [start, hi] (m45e5a0's walk: findFrom,
+ * then forward while in range, first record wider than 6). Returns its raw
+ * width and writes its last tick to *stop; 0 if the lane has none. */
+static unsigned int hold_in_window(const ez2_chart *c, int track,
+                                   unsigned int start, unsigned int hi,
+                                   unsigned int *stop)
 {
     const ez2_track *t;
     int i;
 
     if (track < 0 || track >= c->track_count)
-        return hi;
+        return 0;
     t = &c->tracks[track];
     for (i = 0; i < t->note_count; i++) {
-        unsigned int len = ez2_note_hold_ticks(&t->notes[i]);
-        unsigned int end;
-        if (!len)
+        if (t->notes[i].type != EZ2_NOTE_NOTE)
             continue;
-        end = t->notes[i].tick + len;
-        if (t->notes[i].tick <= start && end > start && end - 1 > hi)
-            hi = end - 1;
+        if (t->notes[i].tick < start)
+            continue;
+        if (t->notes[i].tick > hi)
+            break;
+        if (t->notes[i].length > 6) {
+            *stop = t->notes[i].tick + t->notes[i].length - 1;
+            return t->notes[i].length;
+        }
     }
-    return hi;
+    return 0;
+}
+
+/* The ScratchMix/Catch tail (m45e4e0 @0x45e4e0 / m46cdc0 @0x46cdc0): after
+ * the slicing loop, every hold in the window wider than 0x1e is SHORTENED by
+ * 0x12. The EZ2DJ pair has no such call - a mode difference the deltas file
+ * says to keep. Runs unconditionally once the shuffle ran, over the ORIGINAL
+ * un-advanced window. */
+static void trim_wide_holds(ez2_chart *c, const ez2_lane_map *lanes,
+                            unsigned int start, unsigned int limit)
+{
+    int li, i;
+
+    for (li = 0; li < lanes->count; li++) {
+        int track = lanes->track[li];
+        ez2_track *t;
+
+        if (track < 0 || track >= c->track_count)
+            continue;
+        t = &c->tracks[track];
+        for (i = 0; i < t->note_count; i++) {
+            if (t->notes[i].type != EZ2_NOTE_NOTE)
+                continue;
+            if (t->notes[i].tick < start)
+                continue;
+            if (t->notes[i].tick > limit)
+                break;
+            if (t->notes[i].length >= 0x1e)
+                t->notes[i].length = (unsigned short)(t->notes[i].length - 0x12);
+        }
+    }
 }
 
 /* pickTwoLanes gives up after 0x20 draws (@0x421719) and writes its `lo` to
@@ -598,22 +691,28 @@ static unsigned int hold_extend(const ez2_chart *c, int track,
 
 static int apply_windowed(ez2_chart *c, const ez2_lane_map *lanes,
                           ez2_note_order strat, ez2_rng *rng,
-                          unsigned int step)
+                          unsigned int step, ez2_mode mode)
 {
-    unsigned int start, end;
+    unsigned int start, cur, limit;
     int swaps = 0;
 
     if (step == 0)
         step = 1;
-    end = c->total_ticks;
+    limit = c->total_ticks;
 
-    for (start = 0; start < end; start += step) {
-        unsigned int hi = (start + step < end) ? start + step : end;
+    /* The slice end is a RUNNING cursor, not min(start+step, limit) per
+     * slice: a stretch (or shrink) to a hold's last tick carries into the
+     * next slice's end as `stop + step`. Reproduced from m421750's tail
+     * (`cur += step` from wherever the tries left it). */
+    cur = (step < limit) ? step : limit;
+
+    for (start = 0; start < limit;
+         start += step, cur += step, cur = (cur > limit) ? limit : cur) {
         int try_;
 
         for (try_ = 0; try_ < EZ2_ORDER_WINDOW_TRIES; try_++) {
             int a, b, ta, tb;
-            unsigned int wend;
+            unsigned int wa, wb, sa, sb, stop;
 
             /* No previous-lane memory here: that test lives in the whole-chart
              * form @0x421d0b and pickTwoLanes has none. */
@@ -624,14 +723,35 @@ static int apply_windowed(ez2_chart *c, const ez2_lane_map *lanes,
             tb = lanes->track[b];
             if (ta == tb)
                 continue;
-            wend = hold_extend(c, ta, start, hi);
-            wend = hold_extend(c, tb, start, wend);
-            if (wend > end)
-                wend = end;
-            ez2_note_order_swap(c, ta, tb, start, wend);
+
+            /* Test 1: either lane still inside a hold at the slice start. */
+            if (ez2_order_hold_veto(c, ta, start, mode) ||
+                ez2_order_hold_veto(c, tb, start, mode))
+                continue;
+
+            /* Test 2: a hold starting inside the slice pins the slice's end
+             * to its last tick - the WIDER lane's when both have one - and a
+             * stop past the limit rejects the swap outright. */
+            wa = hold_in_window(c, ta, start, cur, &sa);
+            wb = hold_in_window(c, tb, start, cur, &sb);
+            if (wa || wb) {
+                stop = wa ? sa : sb;
+                if (wb && wb > wa)
+                    stop = sb;
+                if (stop > limit)
+                    continue;
+                cur = stop;
+            }
+
+            ez2_note_order_swap(c, ta, tb, start, cur);
             swaps++;
         }
     }
+
+    /* The ScratchMix/Catch directors' tail call; EZ2DJ has none. */
+    if (mode == EZ2_MODE_SCRATCH || mode == EZ2_MODE_CATCH)
+        trim_wide_holds(c, lanes, 0, limit);
+
     return swaps;
 }
 
@@ -680,9 +800,11 @@ int ez2_note_order_apply_option(ez2_chart *c, const ez2_lane_map *lanes,
     switch (opt) {
     case EZ2_OPT_SRANDOM:
     case EZ2_OPT_HRANDOM:
-        return apply_windowed(c, use, strat, rng, c->ticks_per_measure / 4);
+        return apply_windowed(c, use, strat, rng,
+                              c->ticks_per_measure / 4, mode);
     case EZ2_OPT_PS:
-        return apply_windowed(c, use, strat, rng, c->ticks_per_measure * 8);
+        return apply_windowed(c, use, strat, rng,
+                              c->ticks_per_measure * 8, mode);
     default: {
         /* RANDOM, FR and MRANDOM: sixteen swaps over the WHOLE chart. */
         ez2_order_state st = EZ2_ORDER_STATE_INIT;

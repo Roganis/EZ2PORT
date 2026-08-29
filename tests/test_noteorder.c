@@ -598,6 +598,96 @@ static void test_a_hold_is_not_cut_at_a_window_boundary(void)
     free_chart(&c);
 }
 
+/* The three directors' hold-veto rules, at their boundary cells (PORT-DELTAS
+ * findings 13/14). The candidate is the lane's last note STRICTLY before the
+ * slice start; raw widths here, biased by 6. */
+static void test_hold_veto_per_mode(void)
+{
+    ez2_chart c;
+
+    /* A hold at tick 0, raw width 40 (34 hold ticks): it ends at tick 40. */
+    build_chart(&c, 2);
+    c.total_ticks = 192;
+    add_note(&c, 0, 0u, 1);
+    c.tracks[0].notes[0].length = 40;
+
+    check(ez2_order_hold_veto(&c, 0, 39u, EZ2_MODE_STREET) &&
+          ez2_order_hold_veto(&c, 0, 39u, EZ2_MODE_SCRATCH) &&
+          ez2_order_hold_veto(&c, 0, 39u, EZ2_MODE_CATCH),
+          "a slice starting inside a hold vetoes the lane in every mode");
+
+    check(ez2_order_hold_veto(&c, 0, 48u, EZ2_MODE_STREET) &&
+          !ez2_order_hold_veto(&c, 0, 48u, EZ2_MODE_SCRATCH),
+          "EZ2DJ keeps the lane locked for eight ticks past the hold "
+          "(48 <= 40+8); ScratchMix frees it the moment the hold ends");
+    check(!ez2_order_hold_veto(&c, 0, 49u, EZ2_MODE_STREET),
+          "and tick 49 is the first EZ2DJ slice that may swap it - the +8 is "
+          "inclusive");
+    check(!ez2_order_hold_veto(&c, 0, 48u, EZ2_MODE_CATCH) &&
+          ez2_order_hold_veto(&c, 0, 39u, EZ2_MODE_CATCH),
+          "Catch's lower-bound-free test is live, not vacuous: the record "
+          "precedes the slice (findBefore), overlap vetoes, past-the-end "
+          "does not");
+    check(!ez2_order_hold_veto(&c, 1, 48u, EZ2_MODE_STREET),
+          "a lane with no record before the slice is never vetoed");
+    free_chart(&c);
+
+    /* The width threshold differs too: >= 6 against > 6, observable only on
+     * a record of exactly raw width 6 (a zero-length hold). */
+    build_chart(&c, 1);
+    c.total_ticks = 192;
+    add_note(&c, 0, 46u, 1);
+    c.tracks[0].notes[0].length = 6;
+    check(ez2_order_hold_veto(&c, 0, 48u, EZ2_MODE_STREET) &&
+          ez2_order_hold_veto(&c, 0, 48u, EZ2_MODE_SCRATCH),
+          "a width-6 record overlapping the slice vetoes under >= 6 "
+          "(EZ2DJ and ScratchMix both)");
+    check(!ez2_order_hold_veto(&c, 0, 48u, EZ2_MODE_CATCH),
+          "but Catch's w > 6 lets a width-6 record swap - the deltas' "
+          "'a hold of exactly 6 is swappable in Catch and not elsewhere'");
+    free_chart(&c);
+}
+
+/* m45e4e0 @0x45e4e0 / m46cdc0 @0x46cdc0: after a windowed shuffle the
+ * ScratchMix and Catch directors shorten every hold of raw width >= 0x1e by
+ * 0x12. The EZ2DJ pair has no such call. Deterministic, so it also pins that
+ * the tail runs at all. */
+static void test_scratch_and_catch_trim_wide_holds(void)
+{
+    ez2_lane_map lm;
+    ez2_chart c;
+    ez2_rng rng = EZ2_RNG_INIT;
+    int m;
+
+    for (m = 0; m < 3; m++) {
+        static const ez2_mode modes[3] =
+            { EZ2_MODE_STREET, EZ2_MODE_SCRATCH, EZ2_MODE_CATCH };
+        int i;
+
+        build_7key(&lm);
+        build_chart(&c, 32);
+        c.total_ticks = 192 * 2;
+        for (i = 0; i < lm.count; i++) {
+            add_note(&c, lm.track[i], 20u, (unsigned short)lm.track[i]);
+            c.tracks[lm.track[i]].notes[0].length = 0x1e; /* 24 hold ticks */
+        }
+        ez2_rng_seed(&rng, 5u);
+        ez2_note_order_apply_option(&c, &lm, EZ2_OPT_SRANDOM, modes[m], &rng);
+        for (i = 0; i < c.track_count; i++) {
+            int j;
+            for (j = 0; j < c.tracks[i].note_count; j++) {
+                unsigned short want =
+                    (modes[m] == EZ2_MODE_STREET) ? 0x1e : 0x1e - 0x12;
+                check(c.tracks[i].notes[j].length == want,
+                      modes[m] == EZ2_MODE_STREET
+                          ? "EZ2DJ leaves hold widths alone"
+                          : "ScratchMix/Catch trim a >=0x1e hold by 0x12");
+            }
+        }
+        free_chart(&c);
+    }
+}
+
 static void test_option_argument_checking(void)
 {
     ez2_lane_map lm;
@@ -639,6 +729,8 @@ int main(void)
     test_mirrors_are_noops_without_control_ids();
     test_windowed_options_stay_inside_their_window();
     test_a_hold_is_not_cut_at_a_window_boundary();
+    test_hold_veto_per_mode();
+    test_scratch_and_catch_trim_wide_holds();
     test_option_argument_checking();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");

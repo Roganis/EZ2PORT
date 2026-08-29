@@ -190,6 +190,24 @@ int ez2_lane_map_from_gds(const ez2_gds *g, int player, ez2_lane_map *out);
  * never vetoed, which is what an unmapped lane gets. */
 int ez2_note_order_locked(int control_id);
 
+/* THE WINDOWED SHUFFLES' HOLD VETO, and it differs in all THREE director
+ * families (PORT-DELTAS findings 13/14, ../../src/maingameslots.cpp). The
+ * candidate record is the lane's last type-1 note STRICTLY before the slice
+ * start (begin mode 3 -> EzChart::findBefore @0x411d90 - which settles the
+ * deltas' open question: the record precedes the slice, so Catch's test is
+ * live); s/w are its tick and RAW width (note.length, biased by 6):
+ *
+ *     EZ2DJ       w >= 6 && start >= s && start <= s+w+8   (8 ticks of slack)
+ *     ScratchMix  w >= 6 && start >= s && start <= s+w     (none)
+ *     Ez2Catch    w >  6 &&               start <  s+w     (no lower bound,
+ *                                          and a width-6 record is swappable)
+ *
+ * Keep them apart - a lane freed eight ticks earlier changes which swaps are
+ * legal, and that is observable in a replay. Returns 1 when the lane must not
+ * be swapped at `start`. */
+int ez2_order_hold_veto(const ez2_chart *c, int track,
+                        unsigned int start, ez2_mode mode);
+
 /* THE ONE LANE THE SHUFFLE WILL NOT TOUCH.
  *
  * @0x421d0b reads `[this+0x7c0]` under the flag `[this+0x7bc]` and rejects a
