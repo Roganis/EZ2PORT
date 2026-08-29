@@ -54,6 +54,7 @@ extern "C" {
 #define EZ2_SONGDB_NAME  0x20
 #define EZ2_SONGDB_STEPS 4
 #define EZ2_SONGDB_RECORD 0x56
+#define EZ2_SONGDB_CATEGORIES 47
 
 typedef struct ez2_song_level {
     int   level;      /* the difficulty number the select screen prints */
@@ -68,9 +69,22 @@ typedef struct ez2_song_entry {
     ez2_song_level steps[EZ2_SONGDB_STEPS];
 } ez2_song_entry;
 
+/* THE 47 CATEGORIES ARE IN THE FILE TOO. `song.bin`'s header carries a
+ * second offset at +0x0c (SongTable::loadBinFile @0x469c30,
+ * ../../src/songbin.cpp): 47 sequential groups, each a u16 count and then
+ * that many 16-byte song KEYS. They are the select screen's category strip
+ * (`Sortimage\category_01..47.bmp`), and the page seed m435070 @0x435070
+ * resolves each key against the loaded entries case-insensitively, in
+ * category order, keeping rows whose first level is non-zero. */
+typedef struct ez2_song_group {
+    int  count;
+    char (*keys)[EZ2_SONGDB_KEY + 1];   /* count keys, NUL-terminated */
+} ez2_song_group;
+
 typedef struct ez2_songdb {
     int             count;
     ez2_song_entry *entries;
+    ez2_song_group  groups[EZ2_SONGDB_CATEGORIES];
 } ez2_songdb;
 
 /* Decrypt and parse `song.bin`. `exe_path` is the user's own unpacked
@@ -91,6 +105,16 @@ void ez2_songdb_free(ez2_songdb *db);
  * null. The match is case-insensitive: find calls the same comparison the
  * `.gds` section dispatch uses. */
 const ez2_song_entry *ez2_songdb_find(const ez2_songdb *db, const char *key);
+
+/* Seed a category view the way the page seed m435070 @0x435070 does: walk
+ * the category's keys IN CATEGORY ORDER, resolve each against the entries
+ * case-insensitively, and keep the rows whose first level is non-zero.
+ * Writes up to `max` ENTRY INDICES into `view`; returns how many. A category
+ * out of range, or one whose group is empty, yields zero - the caller
+ * decides whether that means "show everything" (the port's fallback) or an
+ * empty page (the game's own behaviour). */
+int ez2_songdb_category_view(const ez2_songdb *db, int cat,
+                             int *view, int max);
 
 /* Where the cipher tables live, and how many bytes of them. */
 #define EZ2_SONGDB_TABLE_VA   0x4ae9dcUL

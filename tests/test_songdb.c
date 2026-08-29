@@ -51,6 +51,64 @@ static unsigned char *build_sample(size_t *n)
     return b;
 }
 
+/* The 47 category groups behind +0x0c (@0x469c30's second walk), and the
+ * m435070 view rule on top of them. */
+static void test_categories(void)
+{
+    size_t base, size;
+    unsigned char *b, *p;
+    ez2_songdb db;
+    int view[8], nv, g;
+
+    /* The two-record sample plus a real group section: category 0 holds
+     * both keys (one of which has no level and must be filtered), category
+     * 3 holds a key that resolves nowhere, the rest are empty. */
+    base = 0x10 + 2 * EZ2_SONGDB_RECORD;
+    size = base + 47 * 2 + 3 * EZ2_SONGDB_KEY;
+    b = (unsigned char *)calloc(1, size);
+    {
+        size_t n0;
+        unsigned char *s = build_sample(&n0);
+        memcpy(b, s, n0);
+        free(s);
+    }
+    b[0xc] = (unsigned char)(base & 0xff);
+    b[0xd] = (unsigned char)(base >> 8);
+    p = b + base;
+    p[0] = 2; p += 2;                       /* category 0: two keys */
+    memcpy(p, "BabyDance", 9);              /* case differs on purpose */
+    p += EZ2_SONGDB_KEY;
+    memcpy(p, "92", 2);                     /* resolves, but level 0 */
+    p += EZ2_SONGDB_KEY;
+    p += 2; p += 2;                         /* categories 1 and 2: empty */
+    p[0] = 1; p += 2;                       /* category 3: a ghost key */
+    memcpy(p, "nosuchsong", 10);
+    p += EZ2_SONGDB_KEY;
+    /* categories 4..46: zero counts - already zero from calloc */
+
+    check(ez2_songdb_parse(b, size, &db) == EZ2_SONGDB_OK,
+          "a table with a group section parses");
+    check(db.groups[0].count == 2 && db.groups[1].count == 0 &&
+          db.groups[3].count == 1,
+          "the group counts land where the file put them");
+    check(db.groups[0].keys && strcmp(db.groups[0].keys[0], "BabyDance") == 0,
+          "and the 16-byte keys survive whole");
+
+    nv = ez2_songdb_category_view(&db, 0, view, 8);
+    check(nv == 1 && view[0] == 0,
+          "the view resolves case-insensitively and drops the level-0 row - "
+          "m435070's own rule");
+    nv = ez2_songdb_category_view(&db, 3, view, 8);
+    check(nv == 0, "a category of ghosts seeds an empty page");
+    nv = ez2_songdb_category_view(&db, 46, view, 8);
+    check(nv == 0, "and an empty category too");
+    for (g = 0; g < EZ2_SONGDB_CATEGORIES; g++)
+        (void)0;
+    ez2_songdb_free(&db);
+    check(db.groups[0].keys == 0, "free clears the groups");
+    free(b);
+}
+
 static void test_parse(void)
 {
     size_t n;
@@ -234,6 +292,7 @@ static void test_cv2_cache(void)
 int main(void)
 {
     test_parse();
+    test_categories();
     test_rejects();
     test_real();
     test_cv2_cache();

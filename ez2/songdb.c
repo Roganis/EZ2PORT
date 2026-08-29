@@ -139,7 +139,65 @@ int ez2_songdb_parse(const unsigned char *data, size_t n, ez2_songdb *out)
             e->steps[s].b = rdf32(g + 5);
         }
     }
+
+    /* The 47 category groups behind the +0x0c offset (@0x469c30's second
+     * walk): u16 count, then count 16-byte keys, sequentially. Tolerant
+     * where the game is not - a header too short or an offset off the end
+     * leaves every group empty rather than failing the whole parse, since
+     * the entries are already good. */
+    if (n >= 0x10) {
+        unsigned long p = rd32(data + 0xc);
+        int g;
+
+        for (g = 0; g < EZ2_SONGDB_CATEGORIES; g++) {
+            unsigned cnt;
+            unsigned k;
+
+            if (p + 2 > n)
+                break;
+            cnt = rd16(data + p);
+            p += 2;
+            if (cnt > (n - p) / EZ2_SONGDB_KEY)
+                break;
+            if (cnt > 0) {
+                out->groups[g].keys = (char (*)[EZ2_SONGDB_KEY + 1])
+                    calloc(cnt, EZ2_SONGDB_KEY + 1);
+                if (out->groups[g].keys == 0)
+                    break;
+                for (k = 0; k < cnt; k++)
+                    copy_field(out->groups[g].keys[k],
+                               data + p + (size_t)k * EZ2_SONGDB_KEY,
+                               EZ2_SONGDB_KEY);
+                out->groups[g].count = (int)cnt;
+            }
+            p += (unsigned long)cnt * EZ2_SONGDB_KEY;
+        }
+    }
     return EZ2_SONGDB_OK;
+}
+
+static int ci_equal(const char *a, const char *b);
+
+int ez2_songdb_category_view(const ez2_songdb *db, int cat,
+                             int *view, int max)
+{
+    int found = 0;
+    int i, j;
+
+    if (db == 0 || view == 0 || cat < 0 || cat >= EZ2_SONGDB_CATEGORIES)
+        return 0;
+    for (i = 0; i < db->groups[cat].count && found < max; i++) {
+        for (j = 0; j < db->count; j++) {
+            if (ci_equal(db->groups[cat].keys[i], db->entries[j].key)) {
+                /* m435070 keeps the rows whose first level float is
+                 * non-zero; the level byte is the same fact here. */
+                if (db->entries[j].steps[0].level > 0)
+                    view[found++] = j;
+                break;
+            }
+        }
+    }
+    return found;
 }
 
 int ez2_songdb_load(const char *path, const char *exe_path, ez2_songdb *out)
@@ -177,11 +235,18 @@ int ez2_songdb_load(const char *path, const char *exe_path, ez2_songdb *out)
 
 void ez2_songdb_free(ez2_songdb *db)
 {
+    int g;
+
     if (db == 0)
         return;
     free(db->entries);
     db->entries = 0;
     db->count = 0;
+    for (g = 0; g < EZ2_SONGDB_CATEGORIES; g++) {
+        free(db->groups[g].keys);
+        db->groups[g].keys = 0;
+        db->groups[g].count = 0;
+    }
 }
 
 int ez2_songdb_song_dir(const char *root, const ez2_song_entry *e,
