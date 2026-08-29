@@ -73,6 +73,12 @@ void ez2_ranking_write(const ez2_ranking *r, unsigned char *buf)
     }
 }
 
+/* The secret-table flag - g_1b2eb70's stand-in (header comment). */
+static int g_alt_tables;
+
+void ez2_ranking_set_alt(int on) { g_alt_tables = on ? 1 : 0; }
+int  ez2_ranking_get_alt(void)   { return g_alt_tables; }
+
 int ez2_ranking_path(const char *root, const char *mode_name,
                      const char *song, int tier, char *out, size_t n)
 {
@@ -88,7 +94,8 @@ int ez2_ranking_path(const char *root, const char *mode_name,
     if (!ez2_vfs_child(root, "sound", sound, sizeof sound))
         return 0;
 
-    snprintf(name, sizeof name, "rank_%s_%s%s", mode_name, song, suffix[tier]);
+    snprintf(name, sizeof name, "%srank_%s_%s%s",
+             g_alt_tables ? "e_" : "", mode_name, song, suffix[tier]);
     if (ez2_vfs_child(sound, name, out, n))
         return 1;
 

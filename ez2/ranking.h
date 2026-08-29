@@ -137,6 +137,15 @@ int  ez2_ranking_load(const char *root, const char *mode_name,
 int  ez2_ranking_path(const char *root, const char *mode_name,
                       const char *song, int tier, char *out, size_t n);
 
+/* THE SECRET TABLES. With the flag up, every per-chart path builds
+ * `e_rank_` instead of `rank_` - the alternate five-slot tables selected by
+ * `g_1b2eb70`, which is HIDDEN BUTTON CODE 0 on the mode-select screen
+ * (buttons 6,7,8,9 in order; ModeSelectDirector::m44c690 @0x44c690) and is
+ * cleared by TitleDirector's ctor. Module state, matching the original's
+ * global; same record shape either way. */
+void ez2_ranking_set_alt(int on);
+int  ez2_ranking_get_alt(void);
+
 /* Sort descending, stably - the normalising pass @0x450690 runs on every
  * table it opens, before anyone's score is compared against it. Equal scores
  * keep their order, so the entry already in the table stays ahead. */

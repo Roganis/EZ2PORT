@@ -301,12 +301,37 @@ static void test_mode_ranking_variants(void)
           "an absent channel table comes back as the seeded defaults");
 }
 
+/* The secret-table flag: hidden code 0 on mode select swaps every per-chart
+ * path to e_rank_ (@0x44c690 -> g_1b2eb70; the same 60-byte record). */
+static void test_alt_tables(void)
+{
+    const char *root = scratch_root();
+    char path[1024];
+
+    if (root == 0) {
+        check(0, "a scratch directory could be created");
+        return;
+    }
+    check(ez2_ranking_get_alt() == 0, "the flag starts down");
+    check(ez2_ranking_path(root, "5keyMix", "portsong", 0, path, sizeof path) &&
+              strstr(path, "rank_5keyMix_portsong.bin") != 0 &&
+              strstr(path, "e_rank") == 0,
+          "down, the path is the normal table");
+    ez2_ranking_set_alt(1);
+    check(ez2_ranking_path(root, "5keyMix", "portsong", 0, path, sizeof path) &&
+              strstr(path, "e_rank_5keyMix_portsong.bin") != 0,
+          "up, every per-chart path builds e_rank_");
+    ez2_ranking_set_alt(0);
+    check(ez2_ranking_get_alt() == 0, "and it clears the way the title does");
+}
+
 int main(void)
 {
     test_shape();
     test_placing();
     test_sort();
     test_roundtrip();
+    test_alt_tables();
     test_real();
     test_mode_ranking_variants();
 

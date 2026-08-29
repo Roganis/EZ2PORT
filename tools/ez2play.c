@@ -2808,6 +2808,11 @@ static int run_name_entry(const char *root, const char *mode_name,
  * short beat so the arcade loop stays testable unattended. */
 static int run_title(const char *root, const char *shot, int auto_go)
 {
+    /* TitleDirector's ctor clears the secret-table flag (g_1b2eb70 = 0
+     * @0x44e9b0's field defaults) - a new credit starts on the normal
+     * tables. */
+    ez2_ranking_set_alt(0);
+
     char path[2048];
     ez2_bga_clip *loop = 0, *press = 0;
     EzSound *bgm = 0;
@@ -2880,10 +2885,23 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
 {
     char path[2048], line[64];
     ez2_bga_video *bg = 0;
-    EzSound *bgm = 0;
+    EzSound *bgm = 0, *snd_hidden = 0;
     Fade fd;
     int frames = 0, cur = 2 /* StreetMix, the launcher's old default */;
     int go = 0, nmodes = 13;
+    /* THE HIDDEN BUTTON CODES - ModeSelectDirector::m44c690 @0x44c690: a
+     * prefix-matched key stream against the three pads at 0x4adde8 - code 0
+     * is buttons 6,7,8,9 (it raises the e_rank flag and swaps the secret
+     * tables in), code 1 is 6,7,6,7 (the sound only), code 2 is empty. A
+     * false start restarts the stream from the key that broke it. The cab's
+     * code->button map is unread; the port puts codes 6..9 on KEY1..KEY4. */
+    static const int kCode0[] = { 6, 7, 8, 9, -1 };
+    static const int kCode1[] = { 6, 7, 6, 7, -1 };
+    const int *codes[2];
+    int cmdbuf[20], cmdlen = 0, cmddone[2] = { 0, 0 };
+
+    codes[0] = kCode0;
+    codes[1] = kCode1;
 
     if (ez2_vfs_resolve(root, "system\\modeselect\\bg\\Modeselect_BG.spv",
                         path, sizeof path))
@@ -2891,6 +2909,11 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     if (ez2_vfs_resolve(root, "system\\modeselect\\Modeselect_BGM.ssf",
                         path, sizeof path))
         bgm = ezSoundLoad(path);
+    if (ez2_vfs_resolve(root, "system\\ModeSelect\\hiddencmd.ssf", path,
+                        sizeof path) ||
+        ez2_vfs_resolve(root, "system\\ModeSelect\\hiddencmd.wav", path,
+                        sizeof path))
+        snd_hidden = ezSoundLoad(path);
     if (bgm)
         ezSoundPlay(bgm, 1);
 
@@ -2950,6 +2973,42 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
         for (k = 0; k < nev; k++) {
             if (!ev[k].down || go)
                 continue;
+            /* The code pad rides every key press: KEY1..KEY7 feed the
+             * stream as cab codes 6..12 (m44c690's matcher, transcribed -
+             * any prefix keeps the stream, a full match at the terminator
+             * fires once, no prefix restarts from this key alone). */
+            if (ev[k].channel >= EZ_IN_KEY1 && ev[k].channel <= EZ_IN_KEY7) {
+                int code = 6 + (ev[k].channel - EZ_IN_KEY1);
+                int keep = 0, ci2, m;
+
+                if (cmdlen < 20)
+                    cmdbuf[cmdlen++] = code;
+                for (ci2 = 0; ci2 < 2; ci2++) {
+                    int pre = 1;
+
+                    for (m = 0; m < cmdlen; m++)
+                        if (codes[ci2][m] != cmdbuf[m]) {
+                            pre = 0;
+                            break;
+                        }
+                    if (pre) {
+                        keep = 1;
+                        if (codes[ci2][cmdlen] == -1 && !cmddone[ci2]) {
+                            cmddone[ci2] = 1;
+                            if (snd_hidden) {
+                                ezSoundStop(snd_hidden);
+                                ezSoundPlay(snd_hidden, 0);
+                            }
+                            if (ci2 == 0)
+                                ez2_ranking_set_alt(1);
+                        }
+                    }
+                }
+                if (!keep) {
+                    cmdbuf[0] = code;
+                    cmdlen = 1;
+                }
+            }
             switch (ev[k].channel) {
             case EZ_IN_SCRATCH_UP:
                 cur = (cur + 1) % nmodes;
@@ -2971,6 +3030,7 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
         ezSoundStop(bgm);
         ezSoundFree(bgm);
     }
+    if (snd_hidden) { ezSoundStop(snd_hidden); ezSoundFree(snd_hidden); }
     ez2_bga_video_free(bg);
     if (go)
         snprintf(mode_out, mode_n, "%s", ez2_mode_name((ez2_mode)cur));
