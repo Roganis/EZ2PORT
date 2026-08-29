@@ -2361,6 +2361,193 @@ typedef struct {
  * Scratch turns the letter, keys 1/5 move the cursor, START confirms. When
  * the frame budget or the timer runs out the current name stands - a
  * cabinet's name entry times out too. */
+/* THE RANKING SCREEN - the mode-wide table on the wheel's own row art.
+ *
+ * One row is m4574c0 @0x4574c0 (call-exact, src/rankingrow.cpp): the
+ * four-digit place (20x37 white_entry cells, leading zeros suppressed, the
+ * ones digit always drawn), the dot glyph tucked 5 back, the eight
+ * 16x16 nrf glyphs through the kEntryChars map, and the seven 19x18
+ * scfont digits on a line 18 below - white for the player's own place,
+ * 0x646464 grey otherwise. The column walk is m459870 @0x459870 (100%):
+ * rows 46 apart from y=189 down to 465, the columns at x=63 and x=383
+ * (src/rankingupdate.cpp's own calls). The attract drifts the scroll; the
+ * game's wheel physics (update2's tween) drive it when a player is
+ * turning, which the port does not model yet. */
+typedef struct {
+    EzTexture *place[11];      /* white_entry_0..9 + the dot at [10] */
+    EzTexture *glyph[50];      /* nrf_00..49 */
+    EzTexture *score[10];      /* scfont_0..9 */
+    signed char map[128];      /* kEntryChars @0x4ae454 inverted */
+} RankArt;
+
+static void rank_art_load(RankArt *a)
+{
+    static const char order[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<>()*^_/-;. eb";
+    char p[80];
+    int i;
+
+    memset(a, 0, sizeof *a);
+    for (i = 0; i < 128; i++)
+        a->map[i] = -1;
+    for (i = 0; i < 10; i++) {
+        snprintf(p, sizeof p, "system\\ranking\\white_entry_%1d.bmp", i);
+        a->place[i] = ezTextureLoad(p);
+        snprintf(p, sizeof p, "system\\ranking\\font\\scfont_%1d.bmp", i);
+        a->score[i] = ezTextureLoad(p);
+    }
+    a->place[10] = ezTextureLoad("system\\ranking\\white_entry_10.bmp");
+    for (i = 0; i < 50 && order[i]; i++) {
+        snprintf(p, sizeof p, "system\\ranking\\font\\nrf_%02d.bmp", i);
+        a->glyph[i] = ezTextureLoad(p);
+        a->map[(unsigned char)order[i]] = (signed char)i;
+    }
+}
+
+static void rank_art_free(RankArt *a)
+{
+    int i;
+
+    for (i = 0; i < 11; i++) if (a->place[i]) ezTextureFree(a->place[i]);
+    for (i = 0; i < 50; i++) if (a->glyph[i]) ezTextureFree(a->glyph[i]);
+    for (i = 0; i < 10; i++) if (a->score[i]) ezTextureFree(a->score[i]);
+    memset(a, 0, sizeof *a);
+}
+
+/* m4574c0, transcribed: `c` is the ZERO-BASED place. */
+static void rank_row(const RankArt *a, const ez2_mode_ranking *mr,
+                     float x, float y, int c, int white, int alpha)
+{
+    unsigned color = ((unsigned)alpha << 24) | (white ? 0xffffffu : 0x646464u);
+    float cx = x, gx;
+    int place = 1000, n = 4, i, q, digit, score;
+
+    ezSetBlend(2, 2);
+    do {
+        q = (c + 1) / place;
+        digit = q % 10;
+        if ((q > 0 || place == 1) && a->place[digit])
+            draw_texture(a->place[digit], cx, y, 20.0f, 37.0f, color);
+        cx += 20.0f;
+        place /= 10;
+    } while (--n != 0);
+
+    cx -= 5.0f;
+    if (a->place[10])
+        draw_texture(a->place[10], cx, y, 20.0f, 37.0f, color);
+    cx += 12.0f;
+
+    gx = cx;
+    for (i = 0; i < 8; i++) {
+        unsigned char ch = (c < EZ2_MODERANK_NAMED)
+                               ? (unsigned char)mr->name[c][i] : 0;
+
+        if (ch && ch < 128 && a->map[ch] >= 0 && a->glyph[(int)a->map[ch]])
+            draw_texture(a->glyph[(int)a->map[ch]], gx + 10.0f, y,
+                         16.0f, 16.0f, color);
+        gx += 16.0f;
+    }
+
+    y += 18.0f;
+    gx = cx;
+    place = 1000000;
+    score = (c >= 0 && c < EZ2_MODERANK_SLOTS) ? mr->score[c] : 0;
+    n = 7;
+    do {
+        digit = score / place;
+        if (digit > 10)
+            digit = 0;
+        if (a->score[digit % 10])
+            draw_texture(a->score[digit % 10], gx + 10.0f, y,
+                         19.0f, 18.0f, color);
+        score -= digit * place;
+        gx += 18.0f;
+        place /= 10;
+    } while (--n != 0);
+}
+
+/* One column - m459870's single-player walk: the first visible row and its
+ * y fall out of t/46, the head pins under two rows of scroll, rows 46 apart
+ * to the 465 edge. */
+static void rank_column(const RankArt *a, const ez2_mode_ranking *mr,
+                        float x, float t)
+{
+    int row = (int)t / 46 - 2;
+    float y = (float)((int)(t * 0.0217391308f) * 46) + (189.0f - t);
+
+    if (92.0f > t) {
+        y = 189.0f;
+        row = 0;
+    }
+    while (465.0f > y) {
+        if (row >= 0 && row < EZ2_MODERANK_SLOTS)
+            rank_row(a, mr, x, y, row, 0, 0xff);
+        y += 46.0f;
+        row++;
+    }
+}
+
+static int run_ranking_screen(const char *root, const char *mode_name,
+                              int frame_limit, const char *shot)
+{
+    ez2_mode_ranking mr;
+    RankArt art;
+    ez2_bga_video *bgvid = 0;
+    ez2_bga_clip *bgclip = 0;
+    char pp[2048];
+    float t = 0.0f;
+    int frames = 0, alive = 1;
+
+    ez2_mode_ranking_load(root, mode_name, NULL, 0, &mr);
+    rank_art_load(&art);
+    if (ez2_vfs_resolve(root, "system\\ranking\\BG\\Ranking_bg.spv",
+                        pp, sizeof pp))
+        bgvid = ez2_bga_video_open(pp);
+    if (ez2_vfs_resolve(root, "system\\ranking\\BG\\rankingbg.str",
+                        pp, sizeof pp))
+        bgclip = ez2_bga_clip_open(pp);
+
+    while (alive && ezPlatformPump()) {
+        EzInputEvent ev[16];
+        int nev, i;
+
+        if (frame_limit >= 0 && frames >= frame_limit)
+            break;
+
+        ezBeginFrame();
+        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff06080f);
+        if (bgvid)
+            ez2_bga_video_draw(bgvid, frames / 60.0);
+        if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
+            ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
+
+        /* Two columns, the right half a table ahead - the update's own x
+         * bases; the attract drifts the scroll down the list and wraps. */
+        rank_column(&art, &mr, 63.0f, t);
+        rank_column(&art, &mr, 383.0f, t + 46.0f * 50.0f);
+        ezSetBlend(5, 6);
+        ezSetTextScale(g_font_ok ? 1 : 2);
+        ezDrawText(16, SCREEN_H - 26, "RANKING   ENTER SKIP", 0xff707070);
+        ezEndFrame();
+        if (frame_limit > 0 && frames == frame_limit - 1)
+            take_shot(shot);
+        ezPresent();
+        frames++;
+        t += 0.75f;
+        if (t > 46.0f * (float)EZ2_MODERANK_SLOTS)
+            t = 0.0f;
+
+        nev = ezInputEvents(ev, 16);
+        for (i = 0; i < nev; i++)
+            if (ev[i].down && ev[i].channel == EZ_IN_START)
+                alive = 0;
+    }
+    ez2_bga_video_free(bgvid);
+    ez2_bga_clip_free(bgclip);
+    rank_art_free(&art);
+    return 1;
+}
+
 static int run_name_entry(const char *root, const char *mode_name,
                           long session_score, char *name_io, size_t name_n,
                           int frame_limit, const char *shot)
@@ -3886,8 +4073,16 @@ tables_done:
                     break;
 
                 case EZ2_STEP_RANKING:
-                    /* Nothing placed (or nothing was written) means nothing
-                     * to name - the cabinet skips the screen then too. */
+                    /* The ranking DISPLAY runs whenever the flow reaches the
+                     * step - the mode-wide table on the wheel's own art -
+                     * and the name entry follows only when something placed,
+                     * which is the cabinet's own split. */
+                    if (!run_ranking_screen(root, smode,
+                                            passive_limit >= 0 &&
+                                                    passive_limit < 240
+                                                ? passive_limit : 240,
+                                            shot))
+                        out.quit = 1;
                     if (npending > 0) {
                         char ename[EZ2_RANK_NAME + 1];
                         int k;
