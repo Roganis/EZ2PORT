@@ -2726,6 +2726,181 @@ static int run_channel_select(const char *root, const char *mode_name,
     return *out != 0;
 }
 
+/* THE IN-GAME COURSE WHEEL - a pool course's between-stage pick, on
+ * InGameSongSelect's own ellipse (m425b40 @0x425b40, read in
+ * src/ingamewheel.cpp): entries 100 apart on a count*100 ring, culled
+ * outside +-450, the y from sin(pos*0.8) and the x from cos(|pos|*0.6),
+ * both scaled -250 and biased 240, shrinking 128 - |pos|/2 to a floor of
+ * ten and dimming past a hundred - and the scroll eased a third of the
+ * ring-shortest way, the same ease the name-entry wheel cites as "the
+ * in-game wheel's". The 1P field base (the original's f4c) is taken as a
+ * fixed 40 until the skin exposes its own. Runs only interactively - the
+ * scripted path keeps its seeded pre-draw. */
+static int run_course_wheel(const char *root, const char *mode_name,
+                            const ez2_course *course,
+                            const int *played, int nplayed,
+                            int *pick_out, const char *shot)
+{
+    int cand[128], ncand = 0;
+    EzTexture *thumb[128];
+    ez2_bga_video *bg = 0;
+    EzSound *snd_move = 0, *snd_decide = 0;
+    char pp[2048], rel[300], line[96];
+    float t = 0.0f;
+    int cur = 0, frames = 0, picked = 0, i, k;
+    Fade fd;
+
+    (void)mode_name;
+    for (i = 0; i < course->stage_count && ncand < 128; i++) {
+        int used = 0;
+
+        for (k = 0; k < nplayed; k++)
+            if (played[k] == i)
+                used = 1;
+        if (!used)
+            cand[ncand++] = i;
+    }
+    if (ncand <= 0)
+        return 0;
+
+    for (i = 0; i < ncand; i++) {
+        /* The stage's song folder is the name minus the course tag; try the
+         * whole name first, then the stem. */
+        char stem[64];
+        char *dash;
+
+        snprintf(rel, sizeof rel, "system\\discsmall\\%s.bmp",
+                 course->stage[cand[i]]);
+        thumb[i] = ezTextureLoad(rel);
+        if (!thumb[i]) {
+            snprintf(stem, sizeof stem, "%s", course->stage[cand[i]]);
+            dash = strrchr(stem, '-');
+            if (dash) {
+                *dash = 0;
+                snprintf(rel, sizeof rel, "system\\discsmall\\%s.bmp", stem);
+                thumb[i] = ezTextureLoad(rel);
+            }
+        }
+    }
+    if (ez2_vfs_resolve(root, "system\\SongSelect\\bg\\SongSelect_BG.spv",
+                        pp, sizeof pp))
+        bg = ez2_bga_video_open(pp);
+    if (ez2_vfs_resolve(root, "system\\SongSelect\\select2.ssf", pp, sizeof pp))
+        snd_move = ezSoundLoad(pp);
+    if (ez2_vfs_resolve(root, "system\\SongSelect\\Decide.ssf", pp, sizeof pp))
+        snd_decide = ezSoundLoad(pp);
+    fade_reset(&fd);
+
+    while (ezPlatformPump()) {
+        EzInputEvent ev[16];
+        int nev;
+
+        if (picked && fade_gone(&fd, frames))
+            break;
+
+        /* The ring ease, a third of the shortest way. */
+        {
+            float ring = (float)ncand * 100.0f;
+            float target = (float)cur * 100.0f;
+            float d = target - t;
+
+            if (d > ring * 0.5f)
+                t -= (ring - d) * (1.0f / 3.0f);
+            else if (-ring * 0.5f > d)
+                t += (d + ring) * (1.0f / 3.0f);
+            else
+                t += d * (1.0f / 3.0f);
+            if (1.0f > d && d > -1.0f)
+                t = target;
+            if (t >= ring) t -= ring;
+            if (0.0f > t)  t += ring;
+        }
+
+        ezBeginFrame();
+        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff0a0e16);
+        if (bg)
+            ez2_bga_video_draw(bg, frames / 60.0);
+
+        for (i = 0; i < ncand; i++) {
+            float pos = (float)i * 100.0f - t;
+            float ring = (float)ncand * 100.0f;
+            float s, c, size, x, y;
+            int j, a;
+
+            if (pos > ring * 0.5f)  pos -= ring;
+            if (-ring * 0.5f > pos) pos += ring;
+            if (!(450.0f > pos && pos > -450.0f))
+                continue;
+            a = (100.0f > pos && pos > -100.0f) ? 0xff - abs((int)pos) : 0x9b;
+            size = 128.0f - (float)(abs((int)pos) / 2);
+            if (10.0f > size)
+                size = 10.0f;
+            j = (int)(pos * 0.8f);
+            s = (j >= 0) ? sinf((float)(j & 0x3ff) * (6.2831853f / 1024.0f))
+                         : -sinf((float)(((int)(pos * -0.8f)) & 0x3ff) *
+                                 (6.2831853f / 1024.0f));
+            y = s * -250.0f + 240.0f;
+            j = (int)(pos * 0.6f);
+            if (j < 0)
+                j = (int)(pos * -0.6f);
+            c = cosf((float)(j & 0x3ff) * (6.2831853f / 1024.0f));
+            x = c * -250.0f + 240.0f + 40.0f + 15.0f;
+            if (thumb[i]) {
+                ezSetBlend(5, 6);
+                draw_texture(thumb[i], x - size * 0.5f, y - size * 0.5f,
+                             size, size,
+                             ((unsigned)a << 24) | ((unsigned)a << 16) |
+                                 ((unsigned)a << 8) | (unsigned)a);
+            }
+        }
+
+        ezSetTextScale(g_font_ok ? 1 : 2);
+        snprintf(line, sizeof line, "NEXT STAGE:  %s   %d/%d",
+                 course->stage[cand[cur]], cur + 1, ncand);
+        ezDrawText(24, 40, line, 0xffd0f080);
+        ezDrawText(16, SCREEN_H - 26, "A/Q SONG   ENTER PLAY", 0xff707070);
+        draw_fade(fade_level(&fd, frames));
+        ezEndFrame();
+        if (frames == 40)
+            take_shot(shot);
+        ezPresent();
+        frames++;
+
+        nev = ezInputEvents(ev, 16);
+        for (i = 0; i < nev; i++) {
+            if (!ev[i].down || picked)
+                continue;
+            switch (ev[i].channel) {
+            case EZ_IN_SCRATCH_UP:
+                cur = (cur + ncand - 1) % ncand;
+                if (snd_move) { ezSoundStop(snd_move); ezSoundPlay(snd_move, 0); }
+                break;
+            case EZ_IN_SCRATCH_DOWN:
+                cur = (cur + 1) % ncand;
+                if (snd_move) { ezSoundStop(snd_move); ezSoundPlay(snd_move, 0); }
+                break;
+            case EZ_IN_START:
+                picked = 1;
+                fade_leave(&fd, frames);
+                if (snd_decide) ezSoundPlay(snd_decide, 0);
+                break;
+            default:
+                break;
+            }
+        }
+        ezSleepMs(8);
+    }
+
+    for (i = 0; i < ncand; i++)
+        if (thumb[i])
+            ezTextureFree(thumb[i]);
+    if (snd_move) ezSoundFree(snd_move);
+    if (snd_decide) ezSoundFree(snd_decide);
+    ez2_bga_video_free(bg);
+    *pick_out = cand[cur];
+    return picked;
+}
+
 static int run_name_entry(const char *root, const char *mode_name,
                           long session_score, char *name_io, size_t name_n,
                           int frame_limit, const char *shot)
@@ -4431,9 +4606,26 @@ tables_done:
                 switch (step) {
                 case EZ2_STEP_SONG_SELECT:
                     if (have_courses) {
-                        /* A course fixes the running order, so there is no
-                         * browsing to do - the stage IS the selection. */
+                        /* A course fixes the running order - except a POOL
+                         * course, where the game shows the in-game wheel
+                         * between stages and the player draws the next song
+                         * (InGameSongSelect). The scripted path keeps its
+                         * seeded pre-draw. */
                         int r = ez2_session_stage(&sess) - 1;
+
+                        if (!auto_play && course &&
+                            EZ2_COURSE_IS_POOL(course, rules.rounds) &&
+                            r >= 0 && r < rules.rounds) {
+                            int pk = -1;
+
+                            if (run_course_wheel(root, smode, course,
+                                                 order_idx, r, &pk, shot) &&
+                                pk >= 0) {
+                                order_idx[r] = pk;
+                                snprintf(order[r], sizeof order[r], "%s",
+                                         course->stage[pk]);
+                            }
+                        }
                         if (r < 0 || r >= rules.rounds ||
                             !ez2_stage_chart(root, smode, order[r], 1,
                                              pick.path, sizeof pick.path)) {
