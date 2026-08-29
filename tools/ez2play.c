@@ -3551,6 +3551,12 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     int duo = 0;
     int lane_player[EZ2_MAX_LANES];
     long total_p2 = 0;
+    /* The battle meter - BattleMode::m41c060 @0x41c060's needle state
+     * (f20/f24/f28/f2c) and m41bca0 @0x41bca0's winner banner, drawn only
+     * in duo. */
+    EzTexture *bt_needle = 0, *bt_win[3] = { 0, 0, 0 };
+    float bm_target = 0.0f, bm_base = 0.0f, bm_step = 0.0f;
+    int bm_phase = 0;
     int lanes[EZ2_MAX_LANES], lane_count = 0, lane_down[EZ2_MAX_LANES];
     long total_notes = 0;
     const char *last_judge = 0;
@@ -3614,6 +3620,14 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         }
         if (!hit)
             duo = 0;   /* nothing in P2's bank - a 5K field has no half */
+    }
+    if (duo) {
+        /* The overlay's own art, System\BattleMode\ (the ctor changes into
+         * that directory for its loads - src/gfpanelctor.cpp). */
+        bt_needle = ezTextureLoad("system\\BattleMode\\battle_counter.abm");
+        bt_win[0] = ezTextureLoad("system\\BattleMode\\battle_1pwin.abm");
+        bt_win[1] = ezTextureLoad("system\\BattleMode\\battle_2pwin.abm");
+        bt_win[2] = ezTextureLoad("system\\BattleMode\\battle_3pwin.abm");
     }
     if (lane_count == 0) {
         fprintf(stderr, "ez2play: no lane set for mode '%s'\n",
@@ -4136,6 +4150,53 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             snprintf(p2line, sizeof p2line, "P2 %07ld  G %3.0f  %ldx",
                      sc2.score, sc2.gauge, sc2.combo);
             ezDrawText(SCREEN_W - 250, 30, p2line, 0xffffb060);
+
+            /* THE BATTLE METER - m41c060 @0x41c060 transcribed: the target
+             * deflection is the signed square root of the score difference
+             * (f14 = 1P, f18 = 2P per the banner @0x41bca0), the step is
+             * re-based whenever the target moves, each tick walks one degree
+             * back toward it with a two-degree jitter alternating on the
+             * phase, clamped to +/-135, and the needle draws additive at
+             * (270, 238). */
+            if (bt_needle) {
+                int   bdiff = (int)(sc2.score - sc.score);
+                float br = sqrtf((float)labs((long)bdiff));
+                float bv = bdiff < 0 ? 0.0f - br : br, bj, bx;
+
+                if (bv != bm_target) {
+                    bm_step   = bv - bm_target;
+                    bm_target = bv;
+                    bm_base   = bv;
+                }
+                if (bm_phase) { bj =  2.0f; bm_phase = 0; }
+                else          { bj = -2.0f; bm_phase = 1; }
+                if (bm_step > 0.0f && bm_phase != 0) {
+                    bm_step -= 1.0f;
+                    bx = bm_base - bm_step;
+                } else if (bm_step < 0.0f && bm_phase == 0) {
+                    bm_step += 1.0f;
+                    bx = bm_base - bm_step;
+                } else
+                    bx = bm_base;
+                bx += bj;
+                if (bx > 135.0f)       bx = 135.0f;
+                else if (bx < -135.0f) bx = -135.0f;
+                ezSetBlend(2, 2);                    /* ONE / ONE, additive */
+                draw_texture_rot(bt_needle, 270.0f, 238.0f, 0.0f, 0.0f,
+                                 bx, 0xffffffff);
+                ezSetBlend(5, 6);
+            }
+            /* The winner banner - m41bca0's pick (1P ahead / 2P ahead /
+             * tie); the original latches it into a layout cell whose place
+             * battle_OBJ.str decides, so the position here is the port's. */
+            {
+                int w = sc.score > sc2.score ? 0
+                      : sc.score < sc2.score ? 1 : 2;
+
+                if (bt_win[w])
+                    draw_texture(bt_win[w], 240.0f, 140.0f, 0.0f, 0.0f,
+                                 0xffffffff);
+            }
         }
 
         /* The stage fades IN from the select's fade-out; the ending ramps
@@ -4254,6 +4315,9 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
 
     if (bga)
         ez2_bga_close(bga);
+    if (bt_needle) ezTextureFree(bt_needle);
+    for (i = 0; i < 3; i++)
+        if (bt_win[i]) ezTextureFree(bt_win[i]);
     ez2_chart_free(&chart);
     free(chart_bytes);
     free(ini_text);
