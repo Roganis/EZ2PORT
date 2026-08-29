@@ -124,6 +124,19 @@ typedef struct ez2_select_place {
 int ez2_select_wheel_place(const ez2_select_wheel *w, int i,
                            ez2_select_place *out);
 
+/* ---- the focused disc's SWING - m431ae0's spring ------------------------
+ *
+ * The focused disc spins toward a rest angle picked by the difficulty's art
+ * index (the game's f_f4: NM 0, HD 1, SHD 3, EX 4) - 0, 360, 720 and 1080
+ * degrees, i.e. whole extra turns per tier - closing a sixth of the gap per
+ * frame, the advance gated and clamped into [0, 1080] exactly as compiled.
+ * The art the disc shows flips from the NM face to the tier's own as the
+ * angle passes 180. A latch starts at angle 0 with step -30; a retarget
+ * negates the step before the ladder overwrites it (the original does the
+ * same dead store - kept out of this function, which is the LADDER + the
+ * advance only, run once per frame). */
+void ez2_select_swing_tick(int diff_idx, float *angle, float *step);
+
 #ifdef __cplusplus
 }
 #endif

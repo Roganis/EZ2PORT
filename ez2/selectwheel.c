@@ -205,3 +205,26 @@ int ez2_select_wheel_place(const ez2_select_wheel *w, int i,
     out->y = 444.0f - cos1024(idx) * 500.0f - 500.0f + 480.0f - 56.0f + 88.0f;
     return 1;
 }
+
+void ez2_select_swing_tick(int diff_idx, float *angle, float *step)
+{
+    /* m431ae0's tail, arm for arm: the step re-derived from the gap every
+     * frame, then the gated, clamped advance. */
+    if (diff_idx == 1)
+        *step = 30.0f - (*angle - 180.0f) * 0.16666667f;
+    else if (diff_idx == 3)
+        *step = 90.0f - (*angle - 180.0f) * 0.16666667f;
+    else if (diff_idx == 4)
+        *step = 150.0f - (*angle - 180.0f) * 0.16666667f;
+    else
+        *step = *angle * -0.16666667f;
+
+    if ((*step > 0.0f && 1080.0f > *angle) ||
+        (0.0f > *step && *angle > -360.0f)) {
+        *angle += *step;
+        if (*angle > 1080.0f)
+            *angle = 1080.0f;
+        else if (*angle <= 0.0f)
+            *angle = 0.0f;
+    }
+}

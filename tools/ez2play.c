@@ -25,6 +25,8 @@
  *
  * NOTHING IT READS MAY BE COMMITTED - it is the user's game data.
  */
+#include <math.h>
+
 #include "../ez2/chart.h"
 #include "../ez2/crypt.h"
 #include "../ez2/ezi.h"
@@ -484,6 +486,20 @@ typedef struct {
     EzTexture      *bigdisc;
     int             bigdisc_for;             /* which cursor / tier it shows */
     int             bigdisc_tier;
+    /* The suffixless (NM) disc art - the face the swing shows below 180
+     * degrees (m431ae0's f_104[0]); NULL when the tier IS NM and bigdisc
+     * already is that face. */
+    EzTexture      *bigdisc_nm;
+    /* THE FOCUSED DISC'S SWING (m431ae0 @0x431ae0): reaching full scale on a
+     * new entry latches it with angle 0 and step -30; changing the
+     * difficulty retargets a spring that rests at 0 / 360 / 720 / 1080 full
+     * turns for NM / HD / SHD / EX (step = rest gap / 6 per frame, art
+     * flipping to the tier's own past 180). sw_diff is the game's f_f4 art
+     * index: NM 0, HD 1, SHD 3, EX 4. */
+    int             sw_for;                  /* f_f0 - the latched entry */
+    int             sw_diff;                 /* f_f4 */
+    float           sw_angle;                /* f_fc, degrees */
+    float           sw_step;                 /* f_100 */
     /* The carousel's shared art (m431ae0 @0x431ae0): the disc base under
      * every entry, and the ring drawn 3px larger over it. Loaded lazily. */
     EzTexture      *discmask;                /* system\disc\disc-mask.bmp */
@@ -577,6 +593,7 @@ static void select_free(SelectState *st)
     for (i = 0; i < SELECT_CACHE; i++)
         select_row_drop(&st->rowtex[i]);
     if (st->bigdisc) { ezTextureFree(st->bigdisc); st->bigdisc = 0; }
+    if (st->bigdisc_nm) { ezTextureFree(st->bigdisc_nm); st->bigdisc_nm = 0; }
     if (st->discmask)  { ezTextureFree(st->discmask);  st->discmask = 0; }
     if (st->shapemask) { ezTextureFree(st->shapemask); st->shapemask = 0; }
     st->carousel_tried = 0;
@@ -633,6 +650,15 @@ static void select_refresh(SelectState *st, const ez2_songdb *db,
         }
         if (full[0])
             st->bigdisc = ezTextureLoad(full);
+        /* And the NM face for the swing's under-180 half, when the selected
+         * tier is not already it. */
+        if (st->bigdisc_nm) { ezTextureFree(st->bigdisc_nm); st->bigdisc_nm = 0; }
+        if (t != 0) {
+            snprintf(rel, sizeof rel, "system\\disc\\%s.abm",
+                     db->entries[st->cursor].key);
+            if (ez2_vfs_resolve(root, rel, full, sizeof full))
+                st->bigdisc_nm = ezTextureLoad(full);
+        }
         st->bigdisc_for = st->cursor;
         st->bigdisc_tier = st->tier;
     }
@@ -729,6 +755,45 @@ static void draw_texture(EzTexture *t, float x, float y, float w, float h,
     ezSetCombiner(0);
     ezBindTexture(0, t);
     ezDrawTex(t, x, y, w, h, color);
+    ezBindTexture(0, 0);
+}
+
+/* KGraphics::m404250 @0x404250 (wip/rotdraw.cpp, decoded): the draw family's
+ * rotated member - the quad turns about its own CENTRE, the angle in
+ * DEGREES, corners (+-w/2, +-h/2) through the standard rotation. The
+ * original emits a strip v0..v3 = BL, TL, BR, TR; ezDrawQuad wants the round
+ * order TL, TR, BR, BL, so the same corners are handed over re-ordered. */
+static void draw_texture_rot(EzTexture *t, float x, float y, float w, float h,
+                             float angle, unsigned int color)
+{
+    float hw, hh, cx, cy, c, s;
+    float xy[8];
+    static const float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+
+    if (!t)
+        return;
+    if (w == 0.0f || h == 0.0f) {
+        int tw = 0, th = 0;
+        ezTextureSize(t, &tw, &th);
+        if (w == 0.0f) w = (float)tw;
+        if (h == 0.0f) h = (float)th;
+    }
+    hw = w * 0.5f;
+    hh = h * 0.5f;
+    cx = x + hw;
+    cy = y + hh;
+    c = cosf(angle * 0.017453292f);
+    s = sinf(angle * 0.017453292f);
+    /* TL = (-hw,-hh), TR = (+hw,-hh), BR = (+hw,+hh), BL = (-hw,+hh),
+     * each through x' = xc - ys, y' = xs + yc - the original's own
+     * arithmetic, corner for corner. */
+    xy[0] = -hw * c + hh * s + cx;  xy[1] = -hw * s - hh * c + cy;
+    xy[2] =  hw * c + hh * s + cx;  xy[3] =  hw * s - hh * c + cy;
+    xy[4] =  hw * c - hh * s + cx;  xy[5] =  hw * s + hh * c + cy;
+    xy[6] = -hw * c - hh * s + cx;  xy[7] = -hw * s + hh * c + cy;
+    ezSetCombiner(0);
+    ezBindTexture(0, t);
+    ezDrawQuad(xy, uv, color);
     ezBindTexture(0, 0);
 }
 
@@ -881,35 +946,87 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
         for (ci = 0; ci < db->count; ci++) {
             ez2_select_place p;
             const SelectRowTex *r = &st->rowtex[ci % SELECT_CACHE];
-            EzTexture *face;
             unsigned col;
+            float dx, dy;
+            int focused;
 
             if (!ez2_select_wheel_place(wheel, ci, &p))
                 continue;
             col = ((unsigned)p.bright << 24) | ((unsigned)p.bright << 16) |
                   ((unsigned)p.bright << 8) | (unsigned)p.bright;
+            dx = p.x - p.size * 0.5f;
+            dy = p.y - p.size * 0.5f;
 
-            /* The drawer's own layering and blends: base (9,6), face (2,2),
-             * ring (9,6) at s+3. The face is the discsmall thumb, except at
-             * the focus where the latched disc art takes over. */
-            if (st->discmask) {
-                ezSetBlend(9, 6);
-                draw_texture(st->discmask, p.x - p.size * 0.5f,
-                             p.y - p.size * 0.5f, p.size, p.size, col);
+            focused = (p.size >= 176.0f && ci == st->cursor &&
+                       st->bigdisc_for == st->cursor && st->bigdisc);
+
+            if (!focused) {
+                /* The drawer's unfocused layering: base (9,6), discsmall
+                 * thumb (2,2), ring (9,6) at s+3. */
+                if (st->discmask) {
+                    ezSetBlend(9, 6);
+                    draw_texture(st->discmask, dx, dy, p.size, p.size, col);
+                }
+                if (r->idx == ci && r->disc) {
+                    ezSetBlend(2, 2);
+                    draw_texture(r->disc, dx, dy, p.size, p.size, col);
+                }
+                if (st->shapemask) {
+                    ezSetBlend(9, 6);
+                    draw_texture(st->shapemask, dx, dy, p.size + 3.0f,
+                                 p.size + 3.0f, col);
+                }
+                continue;
             }
-            face = (ci == st->cursor && st->bigdisc_for == st->cursor &&
-                    st->bigdisc) ? st->bigdisc
-                                 : (r->idx == ci ? r->disc : 0);
-            if (face) {
+
+            /* THE FOCUS - m431ae0's swing machine. Reaching full scale on a
+             * new entry latches it (angle 0, step -30); the base draws twice
+             * ROTATED by the swing under (9,6), the art under (2,2) - the NM
+             * face below 180 degrees, the tier's own past it - and the ring
+             * at angle 0. Two simplifications, both flagged: the pulse
+             * globals g_37dcf30/34/38 (a size heartbeat whose writer is
+             * unread) are taken as 0, and the four per-tier sprites collapse
+             * to the two faces the flip can actually show. */
+            if (st->sw_for != ci) {
+                st->sw_for = ci;
+                st->sw_angle = 0.0f;
+                st->sw_diff = 0;
+                st->sw_step = -30.0f;
+            }
+            {
+                static const int kDiffIdx[4] = { 0, 1, 3, 4 };  /* f_f4 */
+                int di = (st->tier >= 0 && st->tier < 4)
+                             ? kDiffIdx[st->tier] : 0;
+                EzTexture *nm_face =
+                    st->bigdisc_nm ? st->bigdisc_nm : st->bigdisc;
+                EzTexture *art =
+                    (180.0f > st->sw_angle) ? nm_face : st->bigdisc;
+
+                if (di != st->sw_diff) {
+                    st->sw_step = 0.0f - st->sw_step;
+                    st->sw_diff = di;
+                }
+
+                if (st->discmask) {
+                    ezSetBlend(9, 6);
+                    draw_texture_rot(st->discmask, dx, dy, p.size, p.size,
+                                     st->sw_angle, col);
+                    draw_texture_rot(st->discmask, dx, dy, p.size, p.size,
+                                     st->sw_angle, col);
+                }
                 ezSetBlend(2, 2);
-                draw_texture(face, p.x - p.size * 0.5f, p.y - p.size * 0.5f,
-                             p.size, p.size, col);
-            }
-            if (st->shapemask) {
-                ezSetBlend(9, 6);
-                draw_texture(st->shapemask, p.x - p.size * 0.5f,
-                             p.y - p.size * 0.5f, p.size + 3.0f,
-                             p.size + 3.0f, col);
+                draw_texture_rot(art, dx, dy, p.size, p.size,
+                                 st->sw_angle, col);
+                if (st->shapemask) {
+                    ezSetBlend(9, 6);
+                    draw_texture_rot(st->shapemask, dx, dy, p.size, p.size,
+                                     0.0f, col);
+                }
+
+                /* The spring - the ladder and advance live in the wheel
+                 * module so the rest angles are unit-tested. */
+                ez2_select_swing_tick(st->sw_diff, &st->sw_angle,
+                                      &st->sw_step);
             }
         }
         ezSetBlend(5, 6);
@@ -3067,6 +3184,7 @@ tables_done:
             st.charts_for = -1;
             st.order = order_opt;   /* --order seeds it; KEY7 cycles it */
             st.bar_y = -1.0f;       /* the cursor bar snaps on first draw */
+            st.sw_for = -1;         /* no disc latched yet */
             for (i = 0; i < SELECT_CACHE; i++)
                 st.rowtex[i].idx = -1;
             /* --song starts the cursor there AND plays it straight away, which

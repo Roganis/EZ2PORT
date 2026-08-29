@@ -207,6 +207,46 @@ static void test_carousel_placement(void)
           "ring, not a strip");
 }
 
+/* The focused disc's swing spring (m431ae0's tail): rest angles are whole
+ * extra turns per difficulty, the approach closes a sixth of the gap per
+ * frame, and the art flip's 180-degree line is crossed on the way up. */
+static void test_swing_spring(void)
+{
+    static const struct { int idx; float rest; } d[4] = {
+        { 0, 0.0f }, { 1, 360.0f }, { 3, 720.0f }, { 4, 1080.0f },
+    };
+    int k;
+
+    for (k = 0; k < 4; k++) {
+        float angle = 0.0f, step = -30.0f;
+        int f, crossed = 0;
+
+        for (f = 0; f < 600; f++) {
+            ez2_select_swing_tick(d[k].idx, &angle, &step);
+            if (angle >= 180.0f)
+                crossed = 1;
+        }
+        check(fabsf(angle - d[k].rest) < 0.5f,
+              "the spring rests at the difficulty's own full turn");
+        check(crossed == (d[k].idx != 0),
+              "and crosses the art flip's 180 line iff the tier is not NM");
+    }
+
+    /* Coming back DOWN from EX to NM spins out through 180 again. */
+    {
+        float angle = 1080.0f, step = 0.0f;
+        int f, recrossed = 0;
+
+        for (f = 0; f < 600; f++) {
+            ez2_select_swing_tick(0, &angle, &step);
+            if (angle < 180.0f)
+                recrossed = 1;
+        }
+        check(fabsf(angle) < 0.5f && recrossed,
+              "a retarget to NM unwinds every turn and re-shows the NM face");
+    }
+}
+
 int main(void)
 {
     test_chase_bands();
@@ -214,6 +254,7 @@ int main(void)
     test_step_thresholds();
     test_idle_and_preview();
     test_carousel_placement();
+    test_swing_spring();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;
