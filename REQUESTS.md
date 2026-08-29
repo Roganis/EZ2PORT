@@ -17,7 +17,42 @@ is wrong" is.
 
 ---
 
-*(no requests yet)*
+### Read `Obj4323C0::drawOne` (the select left rail's marker draw)
+
+- **why**: the port's select screen has every M1 piece except the left rail
+  `m438d30` @0x438d30, which hands each visible entry to `drawOne` at x=76.5
+  with a banded y and brightness. Without knowing what one marker draws, the
+  rail cannot be rendered.
+- **evidence**: the call sites inside `m438d30` (src/songselectpage.cpp);
+  the vtable/class of Obj4323C0 names the body.
+- **status**: open
+
+### The disc pulse globals' writer (g_37dcf30 / g_37dcf34 / g_37dcf38)
+
+- **why**: the focused disc's draws size themselves `g_37dcf38 + s` and
+  nudge by the other two (m431ae0). The port takes all three as zero, so
+  the focus has no heartbeat. Whatever animates them is unreconstructed.
+- **evidence**: the three globals' writers in `.text` (readers are in
+  m431ae0 @0x431ae0 and m4394e0 @0x4394e0).
+- **status**: open
+
+### What consumes the eased angle pair at +0x20c0d4 / +0x20c0d8
+
+- **why**: every input handler steps the target by 2π/count and eases the
+  angle a third per tick, and nothing reconstructed reads either field. The
+  port reproduces the arithmetic but drives nothing with it.
+- **evidence**: the fields' readers in `.text` outside the input handlers.
+- **status**: open
+
+### The EZ2DJ 1st background format's PLAYER
+
+- **why**: the parser is done in the port (12/12 shipped headerless `.scr`
+  walk clean) but the runtime that consumes the parsed table at +0x102138 -
+  what the two per-frame words mean, how the cursor at +0x103538 advances -
+  is unreconstructed, so those songs keep the legacy playback path.
+- **evidence**: the readers of +0x102138 / +0x103538 in the BackGround
+  classes (the parser is @0x41b0c0 / @0x46b0e0, src/bgparse1st.cpp).
+- **status**: open
 
 ---
 
