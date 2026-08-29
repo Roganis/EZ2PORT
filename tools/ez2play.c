@@ -2561,6 +2561,14 @@ static int run_name_entry(const char *root, const char *mode_name,
     EzSound *bgm = 0, *sfx_turn = 0, *sfx_move = 0, *sfx_ok = 0;
     ez2_bga_clip *bgclip = 0;
     ez2_bga_video *bgvid = 0;
+    /* THE GAME'S OWN PICKER (m45aaf0 @0x45aaf0 / the overlay m459bc0
+     * @0x459bc0): a glyph WHEEL on a 5000-unit eased ring picks, the white
+     * keys TYPE - a typewriter, not a per-slot editor. `wi` is the wheel
+     * index into the 50 r_fon glyphs (48 = END, 49 = DEL - the specials the
+     * eighth character clamps the wheel to), `wt` the eased scroll. */
+    EzTexture *rfon[50];
+    float wt = 0.0f;
+    int wi = 0;
     int frames = 0, pos = 0, i;
     unsigned int deadline = ezTimeMs() + 30000;
     Fade fd;
@@ -2587,8 +2595,19 @@ static int run_name_entry(const char *root, const char *mode_name,
     if (ez2_vfs_resolve(root, "system\\ranking\\rank.ssf",
                         snd, sizeof snd))
         sfx_ok = ezSoundLoad(snd);
-    snprintf(name, sizeof name, "%-8.8s",
-             (name_io && name_io[0]) ? name_io : EZ2_RANK_DEFAULT_NAME);
+    {
+        char rp[80];
+
+        for (i = 0; i < 50; i++) {
+            snprintf(rp, sizeof rp,
+                     "system\\ranking\\VRanking\\Font\\r_fon_%02d.bmp", i);
+            rfon[i] = ezTextureLoad(rp);
+        }
+    }
+    /* The typewriter starts EMPTY - eight spaces, the cursor at the head;
+     * the untouched/all-'A' name is rewritten to the default on the way
+     * out (m45aaf0's own easter egg). */
+    snprintf(name, sizeof name, "%-8.8s", "");
 
     if (ez2_vfs_resolve(root, "system\\ranking\\ranking_bgm.wav",
                         snd, sizeof snd) ||
@@ -2608,6 +2627,28 @@ static int run_name_entry(const char *root, const char *mode_name,
         if (frame_limit >= 0 && frames >= frame_limit)
             break;
 
+        /* The wheel's ease - m45aaf0's tail: a third of the ring-shortest
+         * way over the 5000-unit ring, the one-unit snaps, the rewrap. */
+        {
+            float target = (float)wi * 100.0f;
+            float dd = target - wt;
+
+            if (dd > 2500.0f)
+                wt -= (5000.0f - dd) * (1.0f / 3.0f);
+            else if (-2500.0f > dd)
+                wt += (dd + 5000.0f) * (1.0f / 3.0f);
+            else
+                wt += dd * (1.0f / 3.0f);
+            if (1.0f > dd && dd > -1.0f)
+                wt = target;
+            if (-4999.0f > dd && dd > -5001.0f)
+                wt = target;
+            if (wt > 5000.0f)
+                wt -= 5000.0f;
+            if (0.0f > wt)
+                wt += 5000.0f;
+        }
+
         ezBeginFrame();
         ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
         if (bgvid)
@@ -2620,29 +2661,46 @@ static int run_name_entry(const char *root, const char *mode_name,
         ezDrawText(SCREEN_W - 16 - (int)strlen(mode_name) * (g_font_ok ? 9 : 8),
                    26, mode_name, 0xff909090);
 
-        y = 76;
-        for (i = 0; i < 8 && i < EZ2_MODERANK_NAMED; i++, y += 22) {
-            snprintf(line, sizeof line, "%2d  %-8s %10d", i + 1,
-                     mr.name[i], mr.score[i]);
-            ezDrawText(60, y, line, 0xff707070);
-        }
         snprintf(line, sizeof line, "YOUR SESSION %10ld", session_score);
-        ezDrawText(60, y + 8, line, 0xff60ff60);
+        ezDrawText(60, 96, line, 0xff60ff60);
 
-        ezDrawText(60, y + 46, "ENTER YOUR NAME", 0xffffff40);
-        for (i = 0; i < EZ2_RANK_NAME; i++) {
-            char c[2] = { name[i], 0 };
-            int x = 60 + i * 26;
+        /* The overlay, m459bc0's own numbers: the typed glyphs 64x64 across
+         * y=221 from x=159 at a 40 stride, and the glyph wheel at the
+         * cursor's column - the ring position scaled by 0.45 into the
+         * (-50, 150) band, the picked glyph the brighter grey (the additive
+         * blend is what makes the greys glow on the cabinet). */
+        {
+            float gx = 159.0f, wx;
+            int g;
 
-            if (i == pos)
-                ezFillRect(x - 3, y + 66, 22, 24, 0xff304830);
-            ezSetTextScale(g_font_ok ? 2 : 3);
-            ezDrawText(x, y + 70, c, i == pos ? 0xffffffff : 0xffc0c0c0);
-            ezSetTextScale(g_font_ok ? 1 : 2);
+            ezSetBlend(2, 2);
+            for (i = 0; i < pos && i < 8; i++, gx += 40.0f) {
+                const char *at = strchr(charset, name[i]);
+
+                g = at ? (int)(at - charset) : -1;
+                if (g >= 0 && g < 50 && rfon[g])
+                    draw_texture(rfon[g], gx, 221.0f, 64.0f, 64.0f,
+                                 0xffffffff);
+            }
+            wx = 159.0f + (float)(pos < 8 ? pos : 7) * 40.0f;
+            for (g = 0; g < 50; g++) {
+                float rp = (float)g * 100.0f - wt;
+
+                if (rp > 2500.0f)
+                    rp -= 5000.0f;
+                if (-2500.0f > rp)
+                    rp += 5000.0f;
+                if (150.0f > rp && rp > -50.0f && rfon[g])
+                    draw_texture(rfon[g], wx, rp * 0.45f + 221.0f,
+                                 64.0f, 64.0f,
+                                 g == wi ? 0xff646464u : 0xff323232u);
+            }
+            ezSetBlend(5, 6);
         }
 
         ezDrawText(16, SCREEN_H - 28,
-                   "A/Q LETTER   S/K CURSOR   ENTER CONFIRM", 0xff707070);
+                   "A/Q GLYPH   S TYPE   D BACK   ENTER CONFIRM",
+                   0xff707070);
         draw_fade(fade_level(&fd, frames));
         ezEndFrame();
         if (frame_limit > 0 && frames == frame_limit - 1)
@@ -2652,7 +2710,6 @@ static int run_name_entry(const char *root, const char *mode_name,
 
         nev = ezInputEvents(ev, 32);
         for (k = 0; k < nev; k++) {
-            const char *at;
             int ci;
 
             if (!ev[k].down || fd.leave_at >= 0)
@@ -2660,20 +2717,49 @@ static int run_name_entry(const char *root, const char *mode_name,
             switch (ev[k].channel) {
             case EZ_IN_SCRATCH_UP:
             case EZ_IN_SCRATCH_DOWN:
-                at = strchr(charset, name[pos]);
-                ci = at ? (int)(at - charset) : 0;
-                ci += (ev[k].channel == EZ_IN_SCRATCH_UP) ? 1 : -1;
-                ci = (ci + (int)sizeof charset - 1) % ((int)sizeof charset - 1);
-                name[pos] = charset[ci];
-                if (sfx_turn) ezSoundPlay(sfx_turn, 0);
+                /* The wheel steps; with eight typed it is CLAMPED to the
+                 * END/DEL pair, exactly as the stepper's pos==8 arm keeps
+                 * `n > 0x2f && n <= 0x31`. */
+                ci = wi + ((ev[k].channel == EZ_IN_SCRATCH_UP) ? -1 : 1);
+                if (pos >= 8) {
+                    if (ci >= 48 && ci <= 49)
+                        wi = ci;
+                } else {
+                    wi = (ci + 50) % 50;
+                }
+                if (sfx_turn) { ezSoundStop(sfx_turn); ezSoundPlay(sfx_turn, 0); }
                 break;
-            case EZ_IN_KEY1: case EZ_IN_KEY2:
-                if (pos > 0) pos--;
-                if (sfx_move) ezSoundPlay(sfx_move, 0);
+            case EZ_IN_KEY2: case EZ_IN_KEY4: case EZ_IN_KEY5:
+                /* TYPE - the white keys' arm: a picked glyph lands at the
+                 * cursor and the eighth jumps the wheel to END; END typed
+                 * is the confirm, DEL backs one out and frees the wheel. */
+                if (wi < 48 && pos < 8) {
+                    name[pos] = charset[wi];
+                    pos++;
+                    if (pos == 8) {
+                        wi = 48;
+                        wt = 4800.0f;
+                    }
+                    if (sfx_move) { ezSoundStop(sfx_move); ezSoundPlay(sfx_move, 0); }
+                } else if (wi == 48) {
+                    done = 1;
+                    if (sfx_ok) ezSoundPlay(sfx_ok, 0);
+                } else if (wi == 49 && pos > 0) {
+                    pos--;
+                    name[pos] = ' ';
+                    wi = 0;
+                    if (sfx_move) { ezSoundStop(sfx_move); ezSoundPlay(sfx_move, 0); }
+                }
                 break;
-            case EZ_IN_KEY4: case EZ_IN_KEY5:
-                if (pos < EZ2_RANK_NAME - 1) pos++;
-                if (sfx_move) ezSoundPlay(sfx_move, 0);
+            case EZ_IN_KEY1: case EZ_IN_KEY3:
+                /* BACKSPACE - rows 0/2 of the key group. */
+                if (pos > 0) {
+                    pos--;
+                    name[pos] = ' ';
+                    if (wi == 49)
+                        wi = 0;
+                    if (sfx_move) { ezSoundStop(sfx_move); ezSoundPlay(sfx_move, 0); }
+                }
                 break;
             case EZ_IN_START:
                 done = 1;
@@ -2696,6 +2782,21 @@ static int run_name_entry(const char *root, const char *mode_name,
     if (sfx_ok)   ezSoundFree(sfx_ok);
     ez2_bga_clip_free(bgclip);
     ez2_bga_video_free(bgvid);
+    for (i = 0; i < 50; i++)
+        if (rfon[i])
+            ezTextureFree(rfon[i]);
+    /* m45aaf0's rewrite: an all-'A' or all-space name becomes the default
+     * before it is copied out. */
+    {
+        int allA = 1, allSp = 1;
+
+        for (i = 0; i < EZ2_RANK_NAME; i++) {
+            if (name[i] != 'A') allA = 0;
+            if (name[i] != ' ') allSp = 0;
+        }
+        if (allA || allSp)
+            snprintf(name, sizeof name, "%s", EZ2_RANK_DEFAULT_NAME);
+    }
     if (name_io)
         snprintf(name_io, name_n, "%s", name);
     return ezPlatformPump();
