@@ -446,6 +446,12 @@ static int g_shot_taken;
  * always catches the first; this is how a test aims at the third. */
 static int g_shot_skip;
 
+/* Player 2's join, armed on the select screen with P2 Start and consumed per
+ * stage by the arcade loop. It survives across rounds - a joined session
+ * stays joined - and the field itself decides whether it means anything: a
+ * chart with nothing in P2's key bank plays one book regardless. */
+static int g_p2_join;
+
 static void take_shot(const char *shot)
 {
     if (!shot || g_shot_taken)
@@ -1222,6 +1228,8 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
         ezDrawText(SCREEN_W - 16 - (int)strlen(line) * (g_font_ok ? 9 : 8),
                    12, line, 0xff60c0ff);
     }
+    if (g_p2_join)
+        ezDrawText(16, native ? 12 : 30, "2P JOINED", 0xffffb060);
 
     /* The note-order option's readout - KEY7 cycles it, per-mode ring. Dim
      * when OFF so the row reads as a control, not a state. */
@@ -1858,6 +1866,16 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                 }
                 break;
             }
+            case EZ_IN_P2_START:
+                /* The join - toggled, and announced through the move
+                 * sound; the field decides at stage time whether the mode
+                 * has a second half to give. */
+                g_p2_join = !g_p2_join;
+                if (snd_move) {
+                    ezSoundStop(snd_move);
+                    ezSoundPlay(snd_move, 0);
+                }
+                break;
             case EZ_IN_START: {
                 int k;
                 if (picked)
@@ -4770,6 +4788,7 @@ tables_done:
                            ez2_session_rounds(&sess), pick.path);
                     o.chart_path = pick.path;
                     o.order      = st.order;   /* the in-select choice */
+                    o.players    = (players >= 2 || g_p2_join) ? 2 : 1;
                     o.rank_key   = have_courses ? order[ez2_session_stage(&sess) - 1]
                                                 : page.entries[st.cursor].key;
                     reset_chart_state();
@@ -4809,6 +4828,7 @@ tables_done:
 
                 case EZ2_STEP_GAME_OVER:
                     puts("GAME OVER");
+                    g_p2_join = 0;   /* the next credit starts one-player */
                     if (!run_game_over(root, passive_limit, shot))
                         out.quit = 1;
                     break;
