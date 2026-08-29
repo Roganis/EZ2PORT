@@ -511,6 +511,9 @@ typedef struct {
      * every entry, and the ring drawn 3px larger over it. Loaded lazily. */
     EzTexture      *discmask;                /* system\disc\disc-mask.bmp */
     EzTexture      *shapemask;               /* system\disc\shape_mask.bmp */
+    /* The scroll cursor pair (m4394e0's tail): o_scrollcusor + _m shadow,
+     * riding the wheel fraction at x=12, y = frac*3 + 110. */
+    EzTexture      *scrollcur, *scrollcur_m;
     int             carousel_tried;
     /* The BPM readout's glyphs (m434080 @0x434080): digits 0..9, the point
      * at [10], the range dash at [11] - bpm_00..bpm_11. */
@@ -609,6 +612,8 @@ static void select_free(SelectState *st)
     if (st->bigdisc_nm) { ezTextureFree(st->bigdisc_nm); st->bigdisc_nm = 0; }
     if (st->discmask)  { ezTextureFree(st->discmask);  st->discmask = 0; }
     if (st->shapemask) { ezTextureFree(st->shapemask); st->shapemask = 0; }
+    if (st->scrollcur)   { ezTextureFree(st->scrollcur);   st->scrollcur = 0; }
+    if (st->scrollcur_m) { ezTextureFree(st->scrollcur_m); st->scrollcur_m = 0; }
     st->carousel_tried = 0;
     {
         int k;
@@ -1006,6 +1011,10 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             st->carousel_tried = 1;
             st->discmask  = ezTextureLoad("system\\disc\\disc-mask.bmp");
             st->shapemask = ezTextureLoad("system\\disc\\shape_mask.bmp");
+            st->scrollcur =
+                ezTextureLoad("system\\SongSelect\\VF\\o_scrollcusor.bmp");
+            st->scrollcur_m =
+                ezTextureLoad("system\\SongSelect\\VF\\o_scrollcusor_m.bmp");
         }
         for (ci = 0; ci < db->count; ci++) {
             ez2_select_place p;
@@ -1130,6 +1139,26 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                                               kPlateX[k], 362.0f,
                                               k == st->tier);
             }
+        }
+
+        /* The scroll cursor on the layout's left rail track (m4394e0's
+         * tail): the wheel fraction 0..100 - capped to 100 from 99.8 -
+         * rides x=12, y = frac*3 + 110, the _m shadow under 9,6 and the
+         * cursor under 2,2, both at natural size and angle 0. */
+        {
+            float frac = wheel->scroll / (float)wheel->count;
+
+            if (frac >= 99.8f)
+                frac = 100.0f;
+            ezSetBlend(9, 6);
+            if (st->scrollcur_m)
+                draw_texture(st->scrollcur_m, 12.0f, frac * 3.0f + 110.0f,
+                             0.0f, 0.0f, 0xffffffff);
+            ezSetBlend(2, 2);
+            if (st->scrollcur)
+                draw_texture(st->scrollcur, 12.0f, frac * 3.0f + 110.0f,
+                             0.0f, 0.0f, 0xffffffff);
+            ezSetBlend(5, 6);
         }
     }
 
