@@ -409,6 +409,11 @@ typedef struct {
     char         rank_key[EZ2_STAGE_NAME];
     int          rank_tier;
     int          level;         /* the .ini's [General] Level - the LV plate */
+    /* The duo's second book: valid only when `duo` is set. `t1`/`t2` split
+     * total_notes into the two halves' own counts. */
+    int          duo;
+    ez2_score    sc2;
+    long         t1, t2;
 } PlayResult;
 
 /* ---- the two screens either side of a chart ------------------------------ */
@@ -1970,7 +1975,7 @@ static int run_result(const PlayResult *r, const char *player,
                                           "MISS" };
     static const int kIndex[] = { EZ2_J_KOOL, EZ2_J_COOL, EZ2_J_GOOD,
                                   EZ2_J_FAIL, EZ2_J_MISS };
-    double rate = ez2_score_rate(&r->sc, r->total_notes);
+    double rate = ez2_score_rate(&r->sc, r->duo ? r->t1 : r->total_notes);
     unsigned int deadline = ezTimeMs() + 30000;
     Fade fd;
     /* The ResultDirector ctor's manifest @0x451f10: the screen's backdrop
@@ -2207,6 +2212,29 @@ static int run_result(const PlayResult *r, const char *player,
             snprintf(line, sizeof line, "%ld   %.2f%%  %s", r->sc.score, rate,
                      ez2_rank_name(ez2_score_rank(rate)));
             ezDrawText(24, y + 40, line, 0xffffffff);
+        }
+        if (r->duo) {
+            /* The duo's second column, and the verdict - the game's own
+             * battle result splits the panel per side; the port's stand-in
+             * is a mirrored text block. */
+            double rate2 = ez2_score_rate(&r->sc2, r->t2);
+
+            y = 76;
+            ezDrawText(SCREEN_W - 220, y - 20, "PLAYER 2", 0xffffb060);
+            for (i = 0; i < 5; i++, y += 22) {
+                snprintf(line, sizeof line, "%-5s %6ld", kJudge[i],
+                         r->sc2.counts[kIndex[i]]);
+                ezDrawText(SCREEN_W - 220, y, line, 0xffc0c0c0);
+            }
+            snprintf(line, sizeof line, "MAX COMBO %ld", r->sc2.max_combo);
+            ezDrawText(SCREEN_W - 220, y + 12, line, 0xffc0c0c0);
+            snprintf(line, sizeof line, "%ld   %.2f%%  %s", r->sc2.score,
+                     rate2, ez2_rank_name(ez2_score_rank(rate2)));
+            ezDrawText(SCREEN_W - 220, y + 40, line, 0xffffffff);
+            ezDrawText(SCREEN_W / 2 - 40, 40,
+                       r->sc.score > r->sc2.score   ? "1P WIN"
+                       : r->sc2.score > r->sc.score ? "2P WIN" : "DRAW",
+                       0xffffff40);
         }
         ezDrawText(16, 20, r->sc.failed ? "STAGE FAILED" : "",
                    0xffff6060);
@@ -4330,6 +4358,10 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     res->quit        = quit;
     res->played      = 1;
     res->level       = ini.level;
+    res->duo         = duo;
+    res->sc2         = sc2;
+    res->t1          = duo ? total_notes - total_p2 : total_notes;
+    res->t2          = total_p2;
     return 0;
 }
 
