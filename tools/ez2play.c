@@ -389,6 +389,9 @@ typedef struct {
     int      order;          /* ez2_order_option */
     unsigned order_seed;
     int      order_seed_set;
+    /* 2 = the shared-field duo: lanes whose .gds keys sit in player 2's
+     * bank score to a second ez2_score. 0/1 = one player. */
+    int      players;
 } PlayOpts;
 
 typedef struct {
@@ -3520,6 +3523,12 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     const char *gds_mode;
     int gds_ok = 0;
     ez2_score sc;
+    /* Player 2's book on a shared field (ClubMix/SpaceMix): the lanes route
+     * by their .gds key bank, each side judged on its own half. */
+    ez2_score sc2;
+    int duo = 0;
+    int lane_player[EZ2_MAX_LANES];
+    long total_p2 = 0;
     int lanes[EZ2_MAX_LANES], lane_count = 0, lane_down[EZ2_MAX_LANES];
     long total_notes = 0;
     const char *last_judge = 0;
@@ -3568,6 +3577,22 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         gds_ok = 1;
     else
         lane_count = ez2_mode_lanes(id.mode, lanes, EZ2_MAX_LANES);
+    memset(lane_player, 0, sizeof lane_player);
+    duo = (o->players >= 2) && gds_ok;
+    if (duo) {
+        int li, hit = 0;
+
+        for (li = 0; li < lane_count && li < EZ2_GDS_MAX_TRACKS; li++) {
+            int k = gds.slots[0].lanes[li].key;
+
+            if (k == 8 || k == 9 || (k >= 18 && k <= 25)) {
+                lane_player[li] = 1;
+                hit = 1;
+            }
+        }
+        if (!hit)
+            duo = 0;   /* nothing in P2's bank - a 5K field has no half */
+    }
     if (lane_count == 0) {
         fprintf(stderr, "ez2play: no lane set for mode '%s'\n",
                 id.mode_name[0] ? id.mode_name : "?");
@@ -3707,6 +3732,10 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                  * rate. The counter is the game's own @0x42f2d0. */
                 total_notes += ez2_note_counted(p->kind, chart.ticks_per_measure,
                                                 (unsigned)e->length, 0);
+                if (duo && lane_player[lane])
+                    total_p2 += ez2_note_counted(p->kind,
+                                                 chart.ticks_per_measure,
+                                                 (unsigned)e->length, 0);
             } else if (lane < 0 && g_auto_count < MAX_NOTES) {
                 AutoNote *a = &g_auto[g_auto_count++];
                 a->time_ms   = when;
@@ -3759,17 +3788,22 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     }
 
     ez2_score_init(&sc, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    ez2_score_init(&sc2, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
     /* EZ2CATCH scores by a different model, not a different constant - see
      * ez2/score.h. Chosen from the chart's own mode. */
-    if (id.mode == EZ2_MODE_CATCH)
+    if (id.mode == EZ2_MODE_CATCH) {
         ez2_score_set_model(&sc, EZ2_SCORE_CATCH);
+        ez2_score_set_model(&sc2, EZ2_SCORE_CATCH);
+    }
     /* AND CV2MIX IS A THIRD MODEL, not a keys mode with different constants:
      * `runCv2Mix` @0x417a3f sets the global that the sink @0x42e620 and the
      * rank @0x42e190 both branch on, which changes the note values, adds a
      * combo multiplier, drops GOOD from the combo and swaps the grade ladder.
      * See ez2/score.h. */
-    else if (id.mode == EZ2_MODE_CV2)
+    else if (id.mode == EZ2_MODE_CV2) {
         ez2_score_set_model(&sc, EZ2_SCORE_CV2);
+        ez2_score_set_model(&sc2, EZ2_SCORE_CV2);
+    }
     memset(lane_down, 0, sizeof lane_down);
 
     printf("%s\n  %s %s, %d lanes, %ld notes, %d backing  (%s)\n", chart_path,
@@ -3940,13 +3974,13 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                             /* The head commits like a tap and the hold
                              * starts: instalments then pay while held and
                              * FAIL while released - see ez2/score.h. */
-                            ez2_score_hold_press(&sc, lane, v,
+                            ez2_score_hold_press(duo && lane_player[lane] ? &sc2 : &sc, lane, v,
                                                  g_notes[best].hold_ticks + 6,
                                                  g_notes[best].tick,
                                                  g_notes[best].kind,
                                                  chart.ticks_per_measure, &ini);
                         } else {
-                            ez2_score_apply(&sc, v, &ini);
+                            ez2_score_apply(duo && lane_player[lane] ? &sc2 : &sc, v, &ini);
                         }
                         ez2_skin_on_judge(g_skin, v, lane,
                                           press < g_notes[best].time_ms ? 1 : 0);
@@ -3967,11 +4001,11 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                     break;                       /* sorted */
                 p->judged = 1;
                 if (p->hold_ticks)
-                    ez2_score_hold_press(&sc, p->lane, EZ2_J_KOOL,
+                    ez2_score_hold_press(duo && lane_player[p->lane] ? &sc2 : &sc, p->lane, EZ2_J_KOOL,
                                          p->hold_ticks + 6, p->tick, p->kind,
                                          chart.ticks_per_measure, &ini);
                 else
-                    ez2_score_apply(&sc, EZ2_J_KOOL, &ini);
+                    ez2_score_apply(duo && lane_player[p->lane] ? &sc2 : &sc, EZ2_J_KOOL, &ini);
                 ez2_skin_on_judge(g_skin, EZ2_J_KOOL, p->lane, -1);
                 last_judge = "KOOL";
                 last_judge_at = now;
@@ -3982,12 +4016,12 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                      * expiry scan goes through the press commit): the
                      * remaining instalments tick out as MISSes while the
                      * key stays up, and holding it late recovers GOOD. */
-                    ez2_score_hold_press(&sc, p->lane, EZ2_JUDGE_UNHIT,
+                    ez2_score_hold_press(duo && lane_player[p->lane] ? &sc2 : &sc, p->lane, EZ2_JUDGE_UNHIT,
                                          p->hold_ticks + 6, p->tick, p->kind,
                                          chart.ticks_per_measure, &ini);
-                    ez2_score_hold_set_held(&sc, p->lane, lane_down[p->lane]);
+                    ez2_score_hold_set_held(duo && lane_player[p->lane] ? &sc2 : &sc, p->lane, lane_down[p->lane]);
                 } else {
-                    ez2_score_apply(&sc, EZ2_JUDGE_UNHIT, &ini);
+                    ez2_score_apply(duo && lane_player[p->lane] ? &sc2 : &sc, EZ2_JUDGE_UNHIT, &ini);
                 }
                 ez2_skin_on_judge(g_skin, EZ2_JUDGE_UNHIT, p->lane, -1);
                 last_judge = "MISS";
@@ -4022,10 +4056,15 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
          * in chart ticks, as the game runs it. */
         if (!auto_play)
             for (i = 0; i < lane_count; i++)
-                ez2_score_hold_set_held(&sc, i, lane_down[i]);
+                ez2_score_hold_set_held(duo && lane_player[i] ? &sc2 : &sc, i, lane_down[i]);
         {
             long paid = sc.hold_paid;
             ez2_score_hold_advance(&sc, ez2_tempo_tick_at_ms(&g_tempo,
+                                                              now - LEAD_IN_MS,
+                                                              chart.ticks_per_measure),
+                                   &ini);
+            if (duo)
+                ez2_score_hold_advance(&sc2, ez2_tempo_tick_at_ms(&g_tempo,
                                                               now - LEAD_IN_MS,
                                                               chart.ticks_per_measure),
                                    &ini);
@@ -4066,6 +4105,16 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             ez2_bga_draw(bga, (now - LEAD_IN_MS) / 1000.0);
         draw_playfield(lane_count, now, speed, lane_down, &sc, &ini,
                        total_notes, last_judge, last_judge_at);
+        if (duo) {
+            /* Player 2's book, compact - the shared field draws once and the
+             * two sides keep separate score/gauge, as BattleMode's readouts
+             * (g_rate1p/g_rate2p) imply on the cabinet. */
+            char p2line[64];
+
+            snprintf(p2line, sizeof p2line, "P2 %07ld  G %3.0f  %ldx",
+                     sc2.score, sc2.gauge, sc2.combo);
+            ezDrawText(SCREEN_W - 250, 30, p2line, 0xffffb060);
+        }
 
         /* The stage fades IN from the select's fade-out; the ending ramps
          * with the end-of-round gate above. */
@@ -4101,10 +4150,25 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     printf("  KOOL %ld  COOL %ld  GOOD %ld  MISS %ld\n",
            sc.counts[EZ2_J_KOOL], sc.counts[EZ2_J_COOL],
            sc.counts[EZ2_J_GOOD], sc.counts[EZ2_J_MISS]);
-    printf("  max combo %ld, score %ld, rate %.2f%%, rank %s, gauge %.1f\n",
-           sc.max_combo, sc.score, ez2_score_rate(&sc, total_notes),
-           ez2_score_grade_name(&sc, ez2_score_grade(&sc, total_notes)),
-           sc.gauge);
+    {
+        /* In duo, player 1's book is judged against player 1's half - the
+         * full total would understate both sides. */
+        long t1 = duo ? total_notes - total_p2 : total_notes;
+
+        printf("  max combo %ld, score %ld, rate %.2f%%, rank %s, gauge %.1f\n",
+               sc.max_combo, sc.score, ez2_score_rate(&sc, t1),
+               ez2_score_grade_name(&sc, ez2_score_grade(&sc, t1)),
+               sc.gauge);
+    }
+    if (duo) {
+        long t1 = total_notes - total_p2;
+
+        printf("  P1 %ld / P2 %ld  (rates %.2f%% / %.2f%%)  %s\n",
+               sc.score, sc2.score,
+               ez2_score_rate(&sc, t1), ez2_score_rate(&sc2, total_p2),
+               sc.score > sc2.score   ? "P1 WINS"
+               : sc2.score > sc.score ? "P2 WINS" : "DRAW");
+    }
 
     /* A machine-checkable verdict. An --auto run that reached the end of the
      * chart must have judged every note KOOL and scored exactly the maximum -
@@ -4194,6 +4258,7 @@ int main(int argc, char **argv)
     char picked[1024];
     ez2_songdb db;
     int select_mode = 0, have_db = 0, want_bga = 0, speed_index = -1;
+    int players = 1;
     int pick_channel = 0;
     const char *order_arg = 0;
     int order_opt = EZ2_OPT_NONE, order_seed_set = 0;
@@ -4231,6 +4296,8 @@ int main(int argc, char **argv)
             order_seed_set = 1;
         }
         else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc)  keys_path = argv[++i];
+        else if (strcmp(argv[i], "--players") == 0 && i + 1 < argc)
+            players = atoi(argv[++i]);
         else if (strcmp(argv[i], "--name") == 0 && i + 1 < argc) { player = argv[++i]; save = 1; }
         else if (!chart_path)                                     chart_path = argv[i];
     }
@@ -4443,6 +4510,7 @@ tables_done:
         o.order = order_opt;
         o.order_seed = order_seed;
         o.order_seed_set = order_seed_set;
+        o.players = players;
 
         if (!select_mode) {
             reset_chart_state();
