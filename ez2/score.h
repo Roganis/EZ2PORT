@@ -153,7 +153,23 @@ ez2_judgement ez2_judge(double dt_ticks, const ez2_song_ini *ini);
 ez2_judgement ez2_judge_ms(double dt_ms, double bpm, const ez2_song_ini *ini);
 
 /* A note that was never pressed. Separate from ez2_judge so a caller cannot
- * accidentally get a MISS out of a stray press. */
+ * accidentally get a MISS out of a stray press.
+ *
+ * VERIFIED against the reconstructed expiry scan, 2026-08-29 - Judge::tick
+ * @0x426ab0 is now real code (../../src/judge.cpp), and it agrees with this
+ * model on every load-bearing point: a note expires once `now >= start +
+ * miss_window + 1`, so the last pressable tick is dt == miss (the same
+ * boundary as ez2_judge's `|dt| <= miss`); the expired note goes through the
+ * PRESS commit at game grade 1 (so a missed hold head starts its hold at
+ * MISS); an autoplay lane (kind 1, from g_1b5f2e0) grades 5 at the note's
+ * start instead; and the flag-0 hold-tail commit at `start + width - 1` is
+ * emitted and then dropped by the commit - inert, deliberately not modelled.
+ *
+ * One option is NOT modelled: with `g_1b2ef1c > 0` the game expires against
+ * the KOOL window instead of the miss window (`windows[1][5] + 1` against
+ * `windows[1][2] + 1`), so an unhit note misses almost immediately. Default
+ * off, writer untraced; recorded so its discovery is not mistaken for a
+ * timing bug here. */
 #define EZ2_JUDGE_UNHIT EZ2_J_MISS
 
 typedef struct ez2_score {

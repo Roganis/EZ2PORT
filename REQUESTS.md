@@ -39,7 +39,12 @@ is wrong" is.
   the last frame (`cmp (%ebp),%esi; jne` at 0x41fe0c → 0x430970 only on a
   change), which would run the tick during a steady hold as well; the trace
   shows it never pays there. Whatever the mechanism, the port models held →
-  pump, released → tick. Worth a look if 0x41fb20 is ever reconstructed.
+  pump, released → tick. ~~Worth a look if 0x41fb20 is ever reconstructed.~~
+  **SETTLED (2026-08-29, from `src/ez2djinput.cpp`)**: the sweep that charges
+  the tick on unmoved keys is the SUSTAINED variant `m420130` @0x420130, and
+  the caller @0x424f6a selects it only when `g_1b5f2e0` (autoplay) is up; the
+  plain sweep reports edges only. So held → pump in normal play is the code's
+  own behaviour, not just the trace's - the port's model stands.
 - **One correction to the reading of the commit @0x42fd90:** the
   below-threshold press branch at **0x42ff5a never clears `pay`** — only the
   above-threshold branch does (0x42fe73, restored at 0x42ff4d). The recon's
@@ -59,7 +64,10 @@ is wrong" is.
   the COUNTER's own ladder — 1: /2, 2: /8, 3: /16, **4: /32** (0x42f402), else
   /4 — which disagrees with @0x42fbf0's on kinds 4/5. Frame 0xd0, five
   0x20-byte query buffers, `ret 4`. `noteCount` = 551 for theboy 5KeyMix nm.
-- **The Judge's expiry scan @0x426ab0** (unreconstructed) is where a note
+- **The Judge's expiry scan @0x426ab0** (~~unreconstructed~~ — now
+  `Judge::tick` in `src/judge.cpp`; the port's reading below was verified
+  against it line for line on 2026-08-29, nothing to change, see the note at
+  `EZ2_JUDGE_UNHIT` in `ez2/score.h`) is where a note
   nobody pressed becomes a MISS: per lane cursor it fetches the record (slots
   11/12 of the chart object at Judge+0x24dc), and once `now > start + window
   + 1` (window = `lane[-0xc]` or `lane[-0x18]` by `g_1b2ef1c`; a lane whose
