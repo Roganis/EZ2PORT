@@ -1183,7 +1183,7 @@ static void draw_rank_table(SelectState *st, float x, float y)
 static void draw_select(const ez2_songdb *db, SelectState *st,
                         const ez2_select_wheel *wheel,
                         const char *mode_name, int stage, int rounds,
-                        int native)
+                        int native, int phase)
 {
     char line[128];
     int top, row, i;
@@ -1477,11 +1477,17 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
     }
 
 no_list:
-    ezDrawText(16, SCREEN_H - 26,
-               native
-                   ? "A/Q SONG  S/K LEVEL  L/SPC CAT  F LIST  ; NOTE  ENTER PLAY  ESC QUIT"
-                   : "A/Q SONG   S/K LEVEL   ; NOTE   ENTER PLAY   ESC QUIT",
-               0xff707070);
+    if (phase == 1) {
+        ezDrawText(371, 340, "SELECT DIFFICULTY", 0xff46e1ff);
+        ezDrawText(16, SCREEN_H - 26,
+                   "A/Q OR S/K TIER   F BACK   ENTER PLAY", 0xff707070);
+    } else {
+        ezDrawText(16, SCREEN_H - 26,
+                   native
+                       ? "A/Q SONG  S/K LEVEL  L/SPC CAT  F LIST  ; NOTE  ENTER PLAY  ESC QUIT"
+                       : "A/Q SONG   S/K LEVEL   ; NOTE   ENTER PLAY   ESC QUIT",
+                   0xff707070);
+    }
 }
 
 /* Run the select screen until something is chosen. Returns 1 with `out` set,
@@ -1496,6 +1502,13 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                       int auto_pick, int stage, int rounds)
 {
     int frames = 0, picked = 0;
+    /* THE DIFFICULTY PHASE - m444ae0 @0x444ae0's state 5, the port's shape:
+     * START on a song opens the tier pick instead of playing at once. The
+     * wheel freezes, the scratch and level keys move the TIER - the disc's
+     * swing and the lit plate are the game's own feedback for it - the
+     * confirm is refused for the first 30 ticks exactly as the original
+     * gates its white keys, and F backs out (the original's key 4). */
+    int phase = 0, phase_age = 0;
     Fade fd;
     ez2_bga_video *bg = 0;
     ez2_bga_clip *bgclip = 0, *layout = 0;
@@ -1642,7 +1655,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                        0x8c000000);
         }
         draw_select(db, st, &wheel, mode_name, stage, rounds,
-                    layout != 0);
+                    layout != 0, phase);
         draw_fade(fade_level(&fd, frames));
         ezEndFrame();
         if (frame_limit > 0 && frames == frame_limit - 1)
@@ -1667,9 +1680,37 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
             /* The wheel: edges step at once, held keys repeat on the game's
              * 150-tick arm, and the scroll chases at the stepped velocity
              * (ez2/selectwheel.[ch] - inputRubyMix @0x43b8d0 / update2
-             * @0x446540). The port's list wraps with it, as the game's does. */
-            moved = ez2_select_wheel_step(&wheel, up_edge, down_edge,
-                                          up_held, down_held, 0);
+             * @0x446540). The port's list wraps with it, as the game's does.
+             * In the DIFFICULTY phase the wheel freezes and the scratch
+             * moves the tier instead - m444ae0's own wheel-past-+-10 does
+             * the same; the edges stand in for its accumulator here. */
+            if (phase == 1) {
+                phase_age++;
+                if (up_edge)
+                    down_edge = 0;   /* one step a tick, up wins ties */
+                if (up_edge || down_edge) {
+                    int k, cur = -1, next = -1;
+
+                    for (k = 0; k < st->chart_count; k++)
+                        if (st->charts[k].tier == st->tier)
+                            cur = k;
+                    if (cur >= 0) {
+                        next = up_edge ? cur - 1 : cur + 1;
+                        if (next >= 0 && next < st->chart_count) {
+                            st->tier = st->charts[next].tier;
+                            if (snd_move) {
+                                ezSoundStop(snd_move);
+                                ezSoundPlay(snd_move, 0);
+                            }
+                        }
+                    }
+                }
+                up_edge = down_edge = 0;
+                moved = 0;
+            } else {
+                moved = ez2_select_wheel_step(&wheel, up_edge, down_edge,
+                                              up_held, down_held, 0);
+            }
             ez2_select_wheel_chase(&wheel);
             ease_cat_strip(st);
             if (moved != 0 && !picked) {
@@ -1710,6 +1751,8 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                 break;
             }
             case EZ_IN_KEY7:
+                if (phase == 1)
+                    break;
                 /* The game's first-page option steps on button 7, and its
                  * ring differs per mode (PORT-DELTAS, song-select behaviour
                  * 1) - ez2_order_option_next carries the thirteen handlers'
@@ -1719,12 +1762,20 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                     (ez2_order_option)st->order);
                 break;
             case EZ_IN_KEY3:
+                if (phase == 1) {
+                    /* Back out of the difficulty pick - the original's
+                     * key 4 returns state 5 to the wheel. */
+                    phase = 0;
+                    break;
+                }
                 /* The text list toggle - a port convenience; the game's
                  * page has no text list (see SelectState.list_on). */
                 st->list_on = !st->list_on;
                 break;
             case EZ_IN_KEY6:
             case EZ_IN_PEDAL: {
+                if (phase == 1)
+                    break;
                 /* THE CATEGORY PAGER - m4445c0's step rules, with the
                  * per-mode skip ranges preserved (RubyMix and 5KeyMix each
                  * lack a run of banks) and the wrap at 0x2e. The game pages
@@ -1792,6 +1843,24 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
             case EZ_IN_START: {
                 int k;
                 if (picked)
+                    break;
+                if (phase == 0) {
+                    /* Into the difficulty pick - the game's own flow between
+                     * the wheel and the stage (m444ae0's state 5). Refused
+                     * when the song has no chart at all. */
+                    if (st->chart_count > 0) {
+                        phase = 1;
+                        phase_age = 0;
+                        if (snd_move) {
+                            ezSoundStop(snd_move);
+                            ezSoundPlay(snd_move, 0);
+                        }
+                    }
+                    break;
+                }
+                /* The confirm - refused for the phase's first 30 ticks, the
+                 * original's own guard on its white keys. */
+                if (phase_age < 30)
                     break;
                 for (k = 0; k < st->chart_count; k++)
                     if (st->charts[k].tier == st->tier) {
