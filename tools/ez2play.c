@@ -3515,6 +3515,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     unsigned int start_ms = 0;
     int next_auto = 0;
     double end_ms = 0.0;
+    int end_ramp = 0;                 /* the end-of-round fade's tick count */
 
     memset(res, 0, sizeof *res);
     res->place = -1;
@@ -4017,8 +4018,20 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         }
 
         last_now = now;
-        if (now > end_ms)
-            running = 0;
+        if (now > end_ms) {
+            /* THE END-OF-ROUND GATE - update2 @0x4249e0's own rules: past
+             * the song the stage steps out only when NOTHING IS HELD
+             * (m424830's gate), the round fades as it waits, and the leave
+             * is forced after 120 ramp ticks however the hands sit. */
+            int held = 0, hl;
+
+            for (hl = 0; hl < lane_count; hl++)
+                if (lane_down[hl])
+                    held = 1;
+            end_ramp++;
+            if (!held || end_ramp > 120)
+                running = 0;
+        }
         /* Behind everything, and on the chart's clock rather than the frame
          * loop's: the scene is authored against the song. */
         if (bga)
@@ -4026,10 +4039,12 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         draw_playfield(lane_count, now, speed, lane_down, &sc, &ini,
                        total_notes, last_judge, last_judge_at);
 
-        /* The stage fades IN from the select's fade-out; its own ending is
-         * the audio tail, which needs no curtain. */
+        /* The stage fades IN from the select's fade-out; the ending ramps
+         * with the end-of-round gate above. */
         if (frames < FADE_IN_FRAMES)
             draw_fade(255 * frames / FADE_IN_FRAMES);
+        else if (end_ramp > 0)
+            draw_fade(255 - (end_ramp > 120 ? 255 : end_ramp * 255 / 120));
 
         if (now < speed_flash_until) {
             char sline[32];
