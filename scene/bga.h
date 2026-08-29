@@ -67,6 +67,10 @@ int  ez2_bga_clip_frames(const ez2_bga_clip *c);
 int  ez2_bga_clip_set_texture(ez2_bga_clip *c, int layer, int slot,
                               const char *image_path);
 void ez2_bga_clip_draw(const ez2_bga_clip *c, int frame);
+/* The same shifted by (dx, dy) - the engine charts carry a per-object origin
+ * (f214/f218: the effector ctor @0x41dcc0 gives RubyMix's panel y=55 and the
+ * 10K panels x=-239), and the layout inside the .str is authored against it. */
+void ez2_bga_clip_draw_at(const ez2_bga_clip *c, int frame, float dx, float dy);
 void ez2_bga_clip_free(ez2_bga_clip *c);
 
 /* ---- a LOOPING video backdrop, for the interactive screens ---------------

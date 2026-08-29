@@ -66,6 +66,12 @@ int   ez2_speed_step(int index, int delta, int max_index);
  * on multiples of 25 after a clamp to 999. */
 int   ez2_speed_step_percent(int percent, int delta);
 
+/* The general step out of the effector sink @0x422f20: the dial is +/-1
+ * (commands 0x22/0x23), START+keys 4/2 are +/-10 (0x24/0x25), and the
+ * effector pair's +/-25 lives above. Any negative step bigger than one
+ * takes one less from the 999 ceiling. Clamped to [50, 999]. */
+int   ez2_speed_step_by(int percent, int delta);
+
 /* What the effector's readout shows, and what the notes move at:
  * `songBpm * percent / 100`, truncating, exactly as @0x41e76e does it. */
 int   ez2_scroll_bpm(int song_bpm, int percent);

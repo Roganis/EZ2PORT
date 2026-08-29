@@ -77,6 +77,25 @@ static void test_percent(void)
           "puts the sequence back on multiples of 25 (@0x422fe3)");
 }
 
+static void test_step_by(void)
+{
+    check(ez2_speed_step_by(250, 1) == 251 && ez2_speed_step_by(250, -1) == 249,
+          "the START+turntable dial steps by 1 (commands 0x22/0x23)");
+    check(ez2_speed_step_by(250, 10) == 260 && ez2_speed_step_by(250, -10) == 240,
+          "START + keys 4/2 step by 10 (commands 0x24/0x25)");
+    check(ez2_speed_step_by(990, 25) == EZ2_SPEED_PCT_MAX,
+          "the +25 arm clamps at 999");
+    check(ez2_speed_step_by(EZ2_SPEED_PCT_MAX, -25) == 975,
+          "and every big step down from the ceiling takes one less - "
+          "999 to 975 (@0x422fe3)");
+    check(ez2_speed_step_by(EZ2_SPEED_PCT_MAX, -10) == 990,
+          "the -10 arm too - 999 to 990, not 989 (@0x4230a6)");
+    check(ez2_speed_step_by(EZ2_SPEED_PCT_MAX, -1) == 998,
+          "but the dial's -1 is plain - the grid rule is for the big steps");
+    check(ez2_speed_step_by(EZ2_SPEED_PCT_MIN, -10) == EZ2_SPEED_PCT_MIN,
+          "and the floor holds at 50");
+}
+
 static void test_scroll(void)
 {
     check(ez2_scroll_bpm(150, 250) == 375,
@@ -91,6 +110,7 @@ int main(void)
     test_table();
     test_stepping();
     test_percent();
+    test_step_by();
     test_scroll();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");

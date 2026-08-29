@@ -64,6 +64,22 @@ int ez2_speed_step_percent(int percent, int delta)
     return percent;
 }
 
+int ez2_speed_step_by(int percent, int delta)
+{
+    /* The sink's other arms @0x423064/0x423076 (the dial, +/-1) and
+     * @0x423088/0x42309a (START + keys 4/2, +/-10): each negative step of
+     * more than one takes one less from the 999 ceiling, the same
+     * back-onto-the-grid rule the +/-25 pair has. */
+    if (delta < -1 && percent >= EZ2_SPEED_PCT_MAX)
+        delta += 1;
+    percent += delta;
+    if (percent > EZ2_SPEED_PCT_MAX)
+        percent = EZ2_SPEED_PCT_MAX;
+    if (percent < EZ2_SPEED_PCT_MIN)
+        percent = EZ2_SPEED_PCT_MIN;
+    return percent;
+}
+
 int ez2_scroll_bpm(int song_bpm, int percent)
 {
     /* @0x41e76e, and the division truncates. */

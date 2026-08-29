@@ -193,7 +193,8 @@ static float rot_radians(float r)
     return (float)(((double)r / 1024.0) * 2.0 * 3.14159265358979323846);
 }
 
-static void draw_layer(const ez2_str_layer *la, const LayerTex *lt, int frame)
+static void draw_layer(const ez2_str_layer *la, const LayerTex *lt, int frame,
+                       float dx, float dy)
 {
     int nexti, i = key_at(la, frame, &nexti);
     const ez2_str_key *k, *nk;
@@ -236,8 +237,8 @@ static void draw_layer(const ez2_str_layer *la, const LayerTex *lt, int frame)
         }
     }
     for (i = 0; i < 4; i++) {
-        xy[i * 2]     += lerp(k->pos[0], nk->pos[0], t);
-        xy[i * 2 + 1] += lerp(k->pos[1], nk->pos[1], t);
+        xy[i * 2]     += lerp(k->pos[0], nk->pos[0], t) + dx;
+        xy[i * 2 + 1] += lerp(k->pos[1], nk->pos[1], t) + dy;
     }
 
     /* The UV rect is an offset and a SIZE. */
@@ -480,7 +481,7 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
             }
             for (L = 0; L < b->sec[i].clip.layer_count; L++)
                 draw_layer(&b->sec[i].clip.layers[L], &b->sec[i].layers[L],
-                           fr);
+                           fr, 0.0f, 0.0f);
         }
         b->drawn++;
     }
@@ -566,12 +567,17 @@ int ez2_bga_clip_set_texture(ez2_bga_clip *c, int layer, int slot,
 
 void ez2_bga_clip_draw(const ez2_bga_clip *c, int frame)
 {
+    ez2_bga_clip_draw_at(c, frame, 0.0f, 0.0f);
+}
+
+void ez2_bga_clip_draw_at(const ez2_bga_clip *c, int frame, float dx, float dy)
+{
     int L;
 
     if (c == 0)
         return;
     for (L = 0; L < c->s.clip.layer_count; L++)
-        draw_layer(&c->s.clip.layers[L], &c->s.layers[L], frame);
+        draw_layer(&c->s.clip.layers[L], &c->s.layers[L], frame, dx, dy);
 }
 
 void ez2_bga_clip_free(ez2_bga_clip *c)

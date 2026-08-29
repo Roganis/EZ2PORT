@@ -451,6 +451,173 @@ static int g_shot_taken;
  * always catches the first; this is how a test aims at the third. */
 static int g_shot_skip;
 
+/* The game's own mode index - the 13-entry table @0x488ce0 that setModeName
+ * @0x414e50 searches. The effector panel's asset picks and cell layouts key
+ * on this index, not on the port's enum. -1 = not the game's name. */
+static int game_mode_index(const char *name)
+{
+    static const char *kModeNames[13] = {
+        "5KeyMix",    "RubyMix",    "StreetMix",  "7StreetMix",
+        "ClubMix",    "SpaceMix",   "5RadioMix",  "RadioMix",
+        "10RadioMix", "14RadioMix", "EZ2CATCH",   "ScratchMix",
+        "CV2Mix"
+    };
+    int i;
+
+    if (name)
+        for (i = 0; i < 13; i++)
+            if (strcasecmp(name, kModeNames[i]) == 0)
+                return i;
+    return -1;
+}
+
+/* ---- THE EFFECTOR PANEL - Effector6thStyle, the keys-mix path ------------
+ *
+ * The ctor @0x41dcc0 picks the panel .str by mode index, update @0x41d920
+ * stamps bass/treble/speed cells into it, updateSpeedDigits @0x41d1d0 stamps
+ * the three number readouts into the point chart, and update2 @0x41e620 is
+ * the input: effector keys 6/7 toggle the boosts, START held + the turntable
+ * steps the speed, and every action resets the charts so the panel replays
+ * its pop-up; while START is held the charts park at frame 60. The CV2 style
+ * path is a separate world and is not built here. */
+typedef struct {
+    ez2_bga_clip *main;      /* chart0 / chart2 / chart3 by mode */
+    ez2_bga_clip *point;     /* chart4 - the number readouts */
+    int mi;                  /* game_mode_index */
+    int frame;               /* the shared chart frame (f8) */
+    float x, y;              /* the ctor's f214/f218 for this mode */
+    int bass_on, treble_on;  /* the two boosts - stamped, no DSP yet */
+} FxPanel;
+
+static const char *fx_digit(char *buf, size_t n, const char *font, int d)
+{
+    snprintf(buf, n, "system\\InGameEffector\\TT\\%s_%d.bmp", font, d);
+    return buf;
+}
+
+/* Stamp every cell the two update functions write - called on load and after
+ * any effector action, not per frame (set_texture reloads its image). */
+static void fx_stamp(FxPanel *fx, int song_bpm, int pct, int scroll_bpm)
+{
+    char p[128];
+    int mi = fx->mi;
+    int sh = (mi >= 6 && mi <= 9) ? 2 : 0;   /* the radio modes' layouts */
+
+    if (!fx->main)
+        return;
+    /* update @0x41d920: bass at cell 4, treble at 5; the non-space modes
+     * add the three percent digits at 6/7/8 out of Speedfont. */
+    ez2_bga_clip_set_texture(fx->main, 4, 0, fx->bass_on
+        ? "system\\InGameEffector\\TT\\effect_on.bmp"
+        : "system\\InGameEffector\\TT\\effect_off.bmp");
+    ez2_bga_clip_set_texture(fx->main, 5, 0, fx->treble_on
+        ? "system\\InGameEffector\\TT\\effect_on.bmp"
+        : "system\\InGameEffector\\TT\\effect_off.bmp");
+    if (mi != 5 && mi != 9) {
+        ez2_bga_clip_set_texture(fx->main, 6, 0,
+            fx_digit(p, sizeof p, "Speedfont", pct % 10));
+        ez2_bga_clip_set_texture(fx->main, 7, 0,
+            fx_digit(p, sizeof p, "Speedfont", pct / 10 % 10));
+        ez2_bga_clip_set_texture(fx->main, 8, 0,
+            fx_digit(p, sizeof p, "Speedfont", pct / 100 % 10));
+    }
+    /* updateSpeedDigits @0x41d1d0: song bpm (M+W), percent (M+W), scroll
+     * bpm (M+G), the radio modes shifted two layers up. */
+    if (fx->point) {
+        static const char *kM = "speedfontm", *kW = "speedfontw",
+                          *kG = "speedfontG";
+        int base = 7 + sh;
+
+        ez2_bga_clip_set_texture(fx->point, base + 0, 0,
+            fx_digit(p, sizeof p, kM, song_bpm / 100 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 2, 0,
+            fx_digit(p, sizeof p, kM, song_bpm / 10 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 4, 0,
+            fx_digit(p, sizeof p, kM, song_bpm % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 1, 0,
+            fx_digit(p, sizeof p, kW, song_bpm / 100 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 3, 0,
+            fx_digit(p, sizeof p, kW, song_bpm / 10 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 5, 0,
+            fx_digit(p, sizeof p, kW, song_bpm % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 6, 0,
+            fx_digit(p, sizeof p, kM, pct / 100 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 8, 0,
+            fx_digit(p, sizeof p, kM, pct / 10 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 10, 0,
+            fx_digit(p, sizeof p, kM, pct % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 7, 0,
+            fx_digit(p, sizeof p, kW, pct / 100 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 9, 0,
+            fx_digit(p, sizeof p, kW, pct / 10 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 11, 0,
+            fx_digit(p, sizeof p, kW, pct % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 12, 0,
+            fx_digit(p, sizeof p, kM, scroll_bpm / 1000 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 14, 0,
+            fx_digit(p, sizeof p, kM, scroll_bpm / 100 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 16, 0,
+            fx_digit(p, sizeof p, kM, scroll_bpm / 10 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 18, 0,
+            fx_digit(p, sizeof p, kM, scroll_bpm % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 13, 0,
+            fx_digit(p, sizeof p, kG, scroll_bpm / 1000 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 15, 0,
+            fx_digit(p, sizeof p, kG, scroll_bpm / 100 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 17, 0,
+            fx_digit(p, sizeof p, kG, scroll_bpm / 10 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 19, 0,
+            fx_digit(p, sizeof p, kG, scroll_bpm % 10));
+    }
+}
+
+/* The ctor's asset table @0x41dcc0, keys-mix half. */
+static void fx_load(FxPanel *fx, const char *root, const char *mode_name)
+{
+    int mi = game_mode_index(mode_name);
+    const char *main_s, *point_s;
+    char full[2048];
+
+    memset(fx, 0, sizeof *fx);
+    fx->mi = mi;
+    if (!root || mi < 0 || mi == 12)  /* no tree, not the game's name, or
+                                       * CV2Mix's world */
+        return;
+    if (mi == 3 || mi == 7) {
+        main_s  = "system\\InGameEffector\\TT\\7k_effect.str";
+        point_s = mi == 3 ? "system\\InGameEffector\\TT\\7k_effect_point.str"
+                          : "system\\InGameEffector\\TT\\7k_effect_point_c.str";
+    } else if (mi == 5 || mi == 9) {
+        main_s  = "system\\InGameEffector\\TT\\spacemix_effect.str";
+        point_s = mi == 5 ? "system\\InGameEffector\\TT\\14k_effect_point.str"
+                          : "system\\InGameEffector\\TT\\14k_effect_point_c.str";
+    } else {
+        main_s  = "system\\InGameEffector\\TT\\normal_effect.str";
+        point_s = mi == 4 ? "system\\InGameEffector\\TT\\10k_effect_point.str"
+                : mi == 8 ? "system\\InGameEffector\\TT\\10k_effect_point_c.str"
+                : mi == 6 ? "system\\InGameEffector\\TT\\normal_effect_point_c.str"
+                          : "system\\InGameEffector\\TT\\normal_effect_point.str";
+    }
+    if (ez2_vfs_resolve(root, main_s, full, sizeof full))
+        fx->main = ez2_bga_clip_open(full);
+    if (ez2_vfs_resolve(root, point_s, full, sizeof full))
+        fx->point = ez2_bga_clip_open(full);
+    /* The ctor's per-mode chart origin: RubyMix sits 55 down, the 10K
+     * panels 239 left. */
+    if (mi == 1)              { fx->x = 0.0f;    fx->y = 55.0f; }
+    else if (mi == 4 || mi == 8) { fx->x = -239.0f; fx->y = 0.0f; }
+    /* The charts start at frame 0, so the panel plays its pop-up once at
+     * stage start - the cabinet's own behaviour. */
+    fx->frame = 0;
+}
+
+static void fx_free(FxPanel *fx)
+{
+    ez2_bga_clip_free(fx->main);
+    ez2_bga_clip_free(fx->point);
+    fx->main = fx->point = 0;
+}
+
 /* Player 2's join, armed on the select screen with P2 Start and consumed per
  * stage by the arcade loop. It survives across rounds - a joined session
  * stays joined - and the field itself decides whether it means anything: a
@@ -3585,6 +3752,10 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     EzTexture *bt_needle = 0, *bt_win[3] = { 0, 0, 0 };
     float bm_target = 0.0f, bm_base = 0.0f, bm_step = 0.0f;
     int bm_phase = 0;
+    /* The effector panel and its input state (update2 @0x41e620): START held
+     * arms the speed section, and every action replays the pop-up. */
+    FxPanel fx;
+    int start_held = 0;
     int lanes[EZ2_MAX_LANES], lane_count = 0, lane_down[EZ2_MAX_LANES];
     long total_notes = 0;
     const char *last_judge = 0;
@@ -3675,6 +3846,12 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             printf("skin: %s's own STYLE_%s1_0.pvi - the game's field\n",
                    skin_mode, skin_mode);
     }
+
+    /* The effector panel - by the mode the lanes came from, which for CV2
+     * charts is the sub-mode (the descriptor rule above). */
+    fx_load(&fx, root, gds_mode);
+    fx_stamp(&fx, (int)(chart.bpm + 0.5f), live_pct,
+             ez2_scroll_bpm((int)(chart.bpm + 0.5f), live_pct));
 
     /* The note order rewrites which TRACK each lane plays, so it runs once the
      * lanes are resolved and before anything reads the chart - the keysound
@@ -3895,6 +4072,8 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                    ? "  keys: S D F J K, A/Q scratch, SPACE pedal"
                      "  +P2: C V B N M, UP/DOWN scratch, RSHIFT pedal\n"
                    : "  keys: S D F J K, A/Q scratch, SPACE pedal\n");
+        printf("  effector: 1/2 boosts, 3/4 speed -/+25, "
+               "START+scratch the 0.01 dial, START+D/J -/+10\n");
     }
     if (o->bga && bga == 0)
         printf("  bga: this song has none\n");
@@ -3966,16 +4145,66 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             /* Channel to lane. The scratch is two directions onto one lane;
              * beyond that this is positional and follows mode.c's order,
              * which is the part that is NOT verified - see mode.h. */
-            /* The effector row rides above the lane mapping. */
-            if (ev[i].down && (ev[i].channel == EZ_IN_EFFECT1 ||
-                               ev[i].channel == EZ_IN_EFFECT2)) {
-                live_pct = ez2_speed_step_percent(
-                    live_pct, ev[i].channel == EZ_IN_EFFECT1 ? 1 : -1);
-                speed = ez2_scroll_bpm((int)(chart.bpm + 0.5f), live_pct)
-                        / 375.0 * 0.5;
-                speed_flash_until = now + 1200.0;
+            /* The effector row rides above the lane mapping - update2
+             * @0x41e620's model. START arms the speed section; effector
+             * keys 1/2 toggle the boosts (control ids 6/7); the turntable
+             * with START held is the speed dial (commands 0x22/0x23,
+             * handlers +/-25 @0x422f48/0x422fd7 = ez2_speed_step_percent).
+             * EFFECT3/4 keep the port's bare +/- for scripting. */
+            if (ev[i].channel == EZ_IN_START ||
+                (duo && ev[i].channel == EZ_IN_P2_START)) {
+                start_held = ev[i].down;
                 continue;
             }
+            if (ev[i].down && (ev[i].channel == EZ_IN_EFFECT1 ||
+                               ev[i].channel == EZ_IN_EFFECT2)) {
+                /* Effector keys 1/2 (control ids 6/7): the boost toggles
+                 * (commands 0x1b/0x1c). Stamped only - the EQ itself is DSP
+                 * the port does not have yet. */
+                if (ev[i].channel == EZ_IN_EFFECT1)
+                    fx.bass_on = !fx.bass_on;
+                else
+                    fx.treble_on = !fx.treble_on;
+                fx_stamp(&fx, (int)(chart.bpm + 0.5f), live_pct,
+                         ez2_scroll_bpm((int)(chart.bpm + 0.5f), live_pct));
+                fx.frame = 0;
+                continue;
+            }
+            {
+                /* The speed ladder, the sink @0x422f20's own arms:
+                 * effector 3/4 = -/+25 (commands 0xa/9), START + the
+                 * turntable = the 0.01 dial, -/+1 (0x23/0x22), START +
+                 * keys 2/4 = -/+10 (0x25/0x24). Every consumed event is
+                 * an effector gesture, not a note hit. */
+                int sd = 0;
+
+                if (ev[i].down) {
+                    if (ev[i].channel == EZ_IN_EFFECT4)      sd =  25;
+                    else if (ev[i].channel == EZ_IN_EFFECT3) sd = -25;
+                    else if (start_held) {
+                        if (ev[i].channel == EZ_IN_SCRATCH_UP)        sd = 1;
+                        else if (ev[i].channel == EZ_IN_SCRATCH_DOWN) sd = -1;
+                        else if (ev[i].channel == EZ_IN_KEY4)         sd = 10;
+                        else if (ev[i].channel == EZ_IN_KEY2)         sd = -10;
+                    }
+                }
+                if (sd != 0) {
+                    live_pct = ez2_speed_step_by(live_pct, sd);
+                    speed = ez2_scroll_bpm((int)(chart.bpm + 0.5f), live_pct)
+                            / 375.0 * 0.5;
+                    speed_flash_until = now + 1200.0;
+                    fx_stamp(&fx, (int)(chart.bpm + 0.5f), live_pct,
+                             ez2_scroll_bpm((int)(chart.bpm + 0.5f),
+                                            live_pct));
+                    fx.frame = 0;
+                    continue;
+                }
+            }
+            if (start_held &&
+                (ev[i].channel == EZ_IN_SCRATCH_UP ||
+                 ev[i].channel == EZ_IN_SCRATCH_DOWN ||
+                 ev[i].channel == EZ_IN_KEY2 || ev[i].channel == EZ_IN_KEY4))
+                continue;   /* held START makes these the dial, not hits */
             switch (ev[i].channel) {
             case EZ_IN_KEY1: case EZ_IN_KEY2: case EZ_IN_KEY3:
             case EZ_IN_KEY4: case EZ_IN_KEY5:
@@ -4169,6 +4398,19 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             ez2_bga_draw(bga, (now - LEAD_IN_MS) / 1000.0);
         draw_playfield(lane_count, now, speed, lane_down, &sc, &ini,
                        total_notes, last_judge, last_judge_at);
+
+        /* The effector panel: the point chart draws every frame (it carries
+         * the readouts), the main chart with it; while START is held the
+         * charts park at frame 60 (update2's seek), otherwise the frame
+         * runs on and the .str's own tail slides the panel away. */
+        if (fx.main || fx.point) {
+            if (start_held && fx.frame >= 60)
+                fx.frame = 60;
+            ez2_bga_clip_draw_at(fx.point, fx.frame, fx.x, fx.y);
+            ez2_bga_clip_draw_at(fx.main, fx.frame, fx.x, fx.y);
+            if (fx.frame < 9999)
+                fx.frame++;
+        }
         if (duo) {
             /* Player 2's book, compact - the shared field draws once and the
              * two sides keep separate score/gauge, as BattleMode's readouts
@@ -4343,6 +4585,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
 
     if (bga)
         ez2_bga_close(bga);
+    fx_free(&fx);
     if (bt_needle) ezTextureFree(bt_needle);
     for (i = 0; i < 3; i++)
         if (bt_win[i]) ezTextureFree(bt_win[i]);
