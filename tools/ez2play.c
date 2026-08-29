@@ -489,6 +489,10 @@ typedef struct {
     EzTexture      *discmask;                /* system\disc\disc-mask.bmp */
     EzTexture      *shapemask;               /* system\disc\shape_mask.bmp */
     int             carousel_tried;
+    /* The BPM readout's glyphs (m434080 @0x434080): digits 0..9, the point
+     * at [10], the range dash at [11] - bpm_00..bpm_11. */
+    EzTexture      *bpmglyph[12];
+    int             bpm_tried;
     ez2_bga_clip   *disccur;                 /* system\SongSelect\TT_DiscCur.str */
     unsigned        disccur_frame;
 } SelectState;
@@ -576,6 +580,15 @@ static void select_free(SelectState *st)
     if (st->discmask)  { ezTextureFree(st->discmask);  st->discmask = 0; }
     if (st->shapemask) { ezTextureFree(st->shapemask); st->shapemask = 0; }
     st->carousel_tried = 0;
+    {
+        int k;
+        for (k = 0; k < 12; k++)
+            if (st->bpmglyph[k]) {
+                ezTextureFree(st->bpmglyph[k]);
+                st->bpmglyph[k] = 0;
+            }
+    }
+    st->bpm_tried = 0;
     ez2_bga_clip_free(st->disccur);
     st->disccur = 0;
 }
@@ -725,6 +738,98 @@ static void draw_texture(EzTexture *t, float x, float y, float w, float h,
  * `stage`/`rounds` are the session's position, 0/0 outside a session. */
 /* The BACKGROUND is the caller's: an opaque fill without a backdrop, the
  * screen's own movie plus a dark veil with one. */
+/* The BPM readout - m434080 @0x434080 (src/songselectpage.cpp) transcribed:
+ * both values printed through a magnitude-picked zero-pad into "DDD.DD",
+ * drawn right-to-left in 16px glyphs, 7px a step and 5px around the point,
+ * leading zeros and a trailing ".00"/"0" trimmed; the high value first, and
+ * only a non-zero low value brings the range dash at wx-3 with its own text
+ * 11px on. The songdb's per-step floats are the same pair the game's row
+ * carries at +0x344/+0x348 - `a` is zero on every shipped entry, so the
+ * dash path is data-dead today, and drawn anyway for the day it is not. */
+static float bpm_walk(SelectState *st, const char *buf, int start, int stop,
+                      float wx, float y)
+{
+    int i;
+
+    for (i = start - 1; i >= stop; i--) {
+        int g = buf[i] - '0';
+
+        if (g == -2)
+            g = 10;
+        if (g >= 0 && g <= 10 && st->bpmglyph[g])
+            draw_texture(st->bpmglyph[g], wx, y, 16.0f, 16.0f, 0xffffffff);
+        /* The original reads buf[i-1] even at i == 0 (a byte before the
+         * buffer - its own bug, spacing-only); the port stops at the edge. */
+        if ((i > 0 && buf[i - 1] == '.') || g == 10)
+            wx -= 5.0f;
+        else
+            wx -= 7.0f;
+    }
+    return wx;
+}
+
+static void bpm_format(float v, char *buf, size_t n)
+{
+    if (v >= 100.0f)
+        snprintf(buf, n, "%3.2f", (double)v);
+    else if (v >= 10.0f)
+        snprintf(buf, n, "0%3.2f", (double)v);
+    else
+        snprintf(buf, n, "00%3.2f", (double)v);
+}
+
+static void draw_bpm_readout(SelectState *st, float x, float y,
+                             float lo, float hi)
+{
+    char  bufA[8], bufB[8];
+    float wx = x;
+    int   stop1 = 0, stop2 = 0, i = 6, start2 = 6;
+
+    if (!st->bpm_tried) {
+        char p[64];
+        int  k;
+
+        st->bpm_tried = 1;
+        for (k = 0; k < 12; k++) {
+            snprintf(p, sizeof p, "System\\SongSelect\\bpm\\bpm_%02d.bmp", k);
+            st->bpmglyph[k] = ezTextureLoad(p);
+        }
+    }
+    if (hi <= 0.0f)
+        return;
+
+    bpm_format(lo, bufA, sizeof bufA);
+    bpm_format(hi, bufB, sizeof bufB);
+
+    ezSetBlend(2, 2);
+    if (bufB[0] == '0')
+        stop1 = 1 + (bufB[1] == '0');
+    if (bufB[4] == '0') {
+        if (bufB[5] == '0')
+            i = 3;
+    } else if (bufB[5] == '0') {
+        i = 5;
+    }
+    wx = bpm_walk(st, bufB, i, stop1, wx, y);
+
+    if (lo != 0.0f) {
+        if (bufA[0] == '0')
+            stop2 = 1 + (bufA[1] == '0');
+        if (bufA[4] == '0') {
+            if (bufA[5] == '0')
+                start2 = 3;
+        } else if (bufA[5] == '0') {
+            start2 = 5;
+        }
+        if (st->bpmglyph[11])
+            draw_texture(st->bpmglyph[11], wx - 3.0f, y, 16.0f, 16.0f,
+                         0xffffffff);
+        wx -= 11.0f;
+        (void)bpm_walk(st, bufA, start2, stop2, wx, y);
+    }
+    ezSetBlend(5, 6);
+}
+
 static void draw_select(const ez2_songdb *db, SelectState *st,
                         const ez2_select_wheel *wheel,
                         const char *mode_name, int stage, int rounds,
@@ -814,6 +919,22 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             ez2_bga_clip_draw(st->disccur,
                               (int)(st->disccur_frame %
                                     (unsigned)ez2_bga_clip_frames(st->disccur)));
+
+        /* The BPM readout, at the update tick's own coordinates - every
+         * page arm calls m434080(235, 250, f84, ...). */
+        if (st->cursor >= 0 && st->cursor < db->count) {
+            const ez2_song_entry *ce = &db->entries[st->cursor];
+            float lo = 0.0f, hi = 0.0f;
+            int k;
+
+            for (k = 0; k < EZ2_SONGDB_STEPS; k++)
+                if (ce->steps[k].level > 0) {
+                    lo = ce->steps[k].a;
+                    hi = ce->steps[k].b;
+                    break;
+                }
+            draw_bpm_readout(st, 235.0f, 250.0f, lo, hi);
+        }
     }
 
     top = select_top(st, db->count);
