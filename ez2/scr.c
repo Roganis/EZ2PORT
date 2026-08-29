@@ -309,3 +309,113 @@ int ez2_scr_asset_name(const char *record_name, const char *ext,
     memcpy(out + stem, ext, elen + 1);
     return 1;
 }
+
+/* ---- the EZ2DJ 1st background format (header comment in scr.h) ----------- */
+
+/* Copy a NUL-terminated name out of a fixed-size payload, defensively: the
+ * engine strcpy()s and trusts the file; a port clamps at the payload edge. */
+static void scr1_name(const unsigned char *p, size_t payload, char *out)
+{
+    size_t k;
+
+    for (k = 0; k < payload && k < EZ2_SCR_NAME - 1 && p[k] != 0; k++)
+        out[k] = (char)p[k];
+    out[k] = 0;
+}
+
+static int scr1_walk(const unsigned char *d, size_t n, ez2_scr1 *out)
+{
+    size_t o;
+    int frames, i, j;
+
+    if (d == 0 || n < 4)
+        return EZ2_SCR_ERR_SHORT;
+    if (n >= 4 && memcmp(d, "SCR0", 4) == 0)
+        return EZ2_SCR_ERR_SHORT;    /* the other parser's file */
+
+    frames = (int)rd32(d);
+    if (frames < 0 || (unsigned)frames > n / 12)
+        return EZ2_SCR_ERR_TRUNC;    /* 12 = the smallest possible frame */
+    o = 4;
+
+    if (out != 0) {
+        out->frame_count = frames;
+        out->frames = (ez2_scr1_frame *)calloc(frames ? (size_t)frames : 1,
+                                               sizeof *out->frames);
+        if (out->frames == 0)
+            return EZ2_SCR_ERR_MEM;
+    }
+
+    for (i = 0; i < frames; i++) {
+        ez2_scr1_frame *fr = out ? &out->frames[i] : 0;
+
+        if (o + 8 > n)
+            goto trunc;
+        if (fr != 0) {
+            fr->a = (int)rd32(d + o);
+            fr->b = (int)rd32(d + o + 4);
+        }
+        o += 8;
+
+        for (j = 0; j < 3; j++) {
+            int kind;
+
+            if (o + 4 > n)
+                goto trunc;
+            kind = (int)rd32(d + o);
+            o += 4;
+            if (fr != 0)
+                fr->sub[j].kind = kind;
+
+            if (kind == 1 || kind == 2) {
+                size_t payload = (kind == 1) ? 0x84 : 0x80;
+
+                if (o + payload > n)
+                    goto trunc;
+                if (fr != 0)
+                    scr1_name(d + o, payload, fr->sub[j].name);
+                o += payload;
+            } else if (kind == 3 || kind == 4 || kind == 6) {
+                if (o + 8 + 0x80 > n)
+                    goto trunc;
+                if (fr != 0) {
+                    memcpy(fr->sub[j].prefix, d + o, 8);
+                    scr1_name(d + o + 8, 0x80, fr->sub[j].name);
+                }
+                o += 8 + 0x80;
+            } else if (kind != 0 && kind != 5) {
+                if (out != 0)
+                    ez2_scr1_free(out);
+                return EZ2_SCR_ERR_TYPE;
+            }
+        }
+    }
+    return EZ2_SCR_OK;
+
+trunc:
+    if (out != 0)
+        ez2_scr1_free(out);
+    return EZ2_SCR_ERR_TRUNC;
+}
+
+int ez2_scr1_parse(const unsigned char *data, size_t n, ez2_scr1 *out)
+{
+    if (out == 0)
+        return EZ2_SCR_ERR_SHORT;
+    memset(out, 0, sizeof *out);
+    return scr1_walk(data, n, out);
+}
+
+void ez2_scr1_free(ez2_scr1 *s)
+{
+    if (s == 0)
+        return;
+    free(s->frames);
+    s->frames = 0;
+    s->frame_count = 0;
+}
+
+int ez2_scr1_sniff(const unsigned char *data, size_t n)
+{
+    return scr1_walk(data, n, 0) == EZ2_SCR_OK;
+}

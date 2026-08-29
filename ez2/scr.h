@@ -162,6 +162,63 @@ typedef struct ez2_scr {
 int  ez2_scr_parse(const unsigned char *data, size_t n, ez2_scr *out);
 void ez2_scr_free(ez2_scr *s);
 
+/* ---- the EZ2DJ 1st BACKGROUND FORMAT - what a headerless file really is --
+ *
+ * The engine's .scr parser falls back to a SECOND, OLDER format when the
+ * buffer does not begin "SCR0" - its own error string names it "EZ2DJ 1st
+ * Background". Read off `BackGround::m41b0c0` @0x41b0c0 / `CatchBackGround::
+ * m46b0e0` @0x46b0e0 (../../src/bgparse1st.cpp, both 169/169 instructions):
+ *
+ *     i32 frames
+ *     per frame: i32 a; i32 b; then EXACTLY THREE sub-records
+ *
+ * A sub-record is `i32 kind` + a kind-sized payload:
+ *
+ *     kind 0, 5     nothing - just the kind word
+ *     kind 1        0x84 bytes; a clip name the engine loads via loadStr
+ *     kind 2        0x80 bytes; the same load
+ *     kind 3, 4, 6  8 bytes (kept here as `prefix`), then 0x80 bytes whose
+ *                   name the engine copies but does NOT load
+ *     anything else fails the parse ("Unsuported Type", sic)
+ *
+ * The names arrive WITHOUT an extension and the engine strcat()s ".str" -
+ * appended even past an existing dot, unlike SCR0's set-extension rule.
+ *
+ * Twelve files in the shipped tree are this format (freedom, rave, letitgo,
+ * minus144, ...), and the walk lands exactly on freedom.scr's last byte
+ * (4 + 6 * 0x94 = 892). WHAT THE TWO FRAME WORDS MEAN IS UNREAD - the
+ * runtime that consumes the parsed table (+0x102138) is not reconstructed
+ * yet - so this parser exposes them raw as `a` and `b` and deliberately does
+ * NOT map frames onto ez2_scr_event ticks. ez2_scr_parse keeps its legacy
+ * name-scanning fallback for playback until the player is read. */
+
+typedef struct ez2_scr1_sub {
+    int           kind;
+    char          name[EZ2_SCR_NAME];  /* "" for kinds 0 and 5 */
+    unsigned char prefix[8];           /* kinds 3/4/6: the skipped words */
+} ez2_scr1_sub;
+
+typedef struct ez2_scr1_frame {
+    int          a, b;                 /* semantics unread - see above */
+    ez2_scr1_sub sub[3];
+} ez2_scr1_frame;
+
+typedef struct ez2_scr1 {
+    int             frame_count;
+    ez2_scr1_frame *frames;
+} ez2_scr1;
+
+/* Parse a 1st-format buffer. Returns 0 (caller must ez2_scr1_free), or a
+ * negative ez2_scr_err - EZ2_SCR_ERR_TYPE for an unknown sub-record kind,
+ * EZ2_SCR_ERR_TRUNC for a walk that leaves the buffer. A buffer that begins
+ * "SCR0" is refused as EZ2_SCR_ERR_SHORT: it belongs to ez2_scr_parse. */
+int  ez2_scr1_parse(const unsigned char *data, size_t n, ez2_scr1 *out);
+void ez2_scr1_free(ez2_scr1 *s);
+
+/* Does this buffer walk cleanly as the 1st format? Cheap probe for a caller
+ * holding a headerless file; parses and throws the result away. */
+int  ez2_scr1_sniff(const unsigned char *data, size_t n);
+
 /* A record's name to the file it means.
  *
  * THE ENGINE DOES NOT strcat THE EXTENSION, IT SETS IT. @0x413000 finds the

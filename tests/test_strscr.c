@@ -415,6 +415,7 @@ static void test_asset_name(void)
 typedef struct sweep {
     int str_total, str_v148, str_ascii, str_legacy, str_bad;
     int scr_total, scr_magic, scr_legacy, scr_bad;
+    int scr1_ok;   /* headerless files that walk as the 1st format */
 } sweep;
 
 static void sweep_dir(const char *dir, sweep *sw)
@@ -468,8 +469,13 @@ static void sweep_dir(const char *dir, sweep *sw)
             if (ez2_scr_parse(b, n, &s) != EZ2_SCR_OK) {
                 sw->scr_bad++;
             } else {
-                if (s.has_magic) sw->scr_magic++;
-                else             sw->scr_legacy++;
+                if (s.has_magic) {
+                    sw->scr_magic++;
+                } else {
+                    sw->scr_legacy++;
+                    if (ez2_scr1_sniff(b, n))
+                        sw->scr1_ok++;
+                }
                 ez2_scr_free(&s);
             }
             free(b);
@@ -513,6 +519,70 @@ static void test_real_library(void)
     check(sw.scr_legacy > 0,
           "so are the headerless .scr - the game checks SCR0 (an immediate "
           "@0x41b68c) and these are what it checks AGAINST");
+    printf("      1st-format walk: %d of %d headerless\n",
+           sw.scr1_ok, sw.scr_legacy);
+    check(sw.scr1_ok == sw.scr_legacy,
+          "and EVERY headerless .scr walks cleanly as the EZ2DJ 1st "
+          "background format (@0x41b0c0) - the two classifications agree");
+}
+
+/* The 1st format, synthetic: two frames exercising every payload family. */
+static void test_scr1(void)
+{
+    ez2_scr1 s;
+    size_t k;
+
+    at = 0;
+    put32(2);
+    /* frame 0: a=0 b=0; kind 2 "BLACKBG" (0x80), kind 0, kind 5 */
+    put32(0); put32(0);
+    put32(2);
+    k = at; memset(buf + at, 0, 0x80); strcpy((char *)buf + at, "BLACKBG");
+    at = k + 0x80;
+    put32(0);
+    put32(5);
+    /* frame 1: a=6 b=190; kind 1 "INTRO" (0x84), kind 3 prefix+name, kind 0 */
+    put32(6); put32(190);
+    put32(1);
+    k = at; memset(buf + at, 0, 0x84); strcpy((char *)buf + at, "INTRO");
+    at = k + 0x84;
+    put32(3);
+    put32(0x11223344); put32(0x55667788);
+    k = at; memset(buf + at, 0, 0x80); strcpy((char *)buf + at, "DECOR");
+    at = k + 0x80;
+    put32(0);
+
+    check(ez2_scr1_parse(buf, at, &s) == EZ2_SCR_OK, "a 1st-format buffer parses");
+    check(s.frame_count == 2, "both frames counted");
+    if (s.frame_count == 2) {
+        check(s.frames[0].a == 0 && s.frames[0].b == 0 &&
+              s.frames[1].a == 6 && s.frames[1].b == 190,
+              "the two raw frame words come through untouched");
+        check(s.frames[0].sub[0].kind == 2 &&
+              strcmp(s.frames[0].sub[0].name, "BLACKBG") == 0,
+              "a kind-2 clip name (0x80 payload)");
+        check(s.frames[0].sub[1].kind == 0 && s.frames[0].sub[2].kind == 5 &&
+              s.frames[0].sub[1].name[0] == 0,
+              "kinds 0 and 5 carry nothing");
+        check(s.frames[1].sub[0].kind == 1 &&
+              strcmp(s.frames[1].sub[0].name, "INTRO") == 0,
+              "a kind-1 clip name (0x84 payload)");
+        check(s.frames[1].sub[1].kind == 3 &&
+              strcmp(s.frames[1].sub[1].name, "DECOR") == 0 &&
+              s.frames[1].sub[1].prefix[0] == 0x44,
+              "a kind-3 record keeps its 8 skipped bytes and its name");
+    }
+    ez2_scr1_free(&s);
+
+    check(ez2_scr1_sniff(buf, at), "and the sniffer agrees");
+    check(ez2_scr1_parse(buf, at - 1, &s) == EZ2_SCR_ERR_TRUNC,
+          "one byte short is a truncation, not a crash");
+    buf[4 + 8] = 7;   /* frame 0's first sub-record kind -> unknown */
+    check(ez2_scr1_parse(buf, at, &s) == EZ2_SCR_ERR_TYPE,
+          "the kinds the original rejects are rejected");
+    at = 0; put32(0x30524353);   /* "SCR0" little-endian */
+    check(ez2_scr1_parse(buf, at, &s) == EZ2_SCR_ERR_SHORT,
+          "an SCR0 buffer is refused - it belongs to the other parser");
 }
 
 int main(void)
@@ -526,6 +596,7 @@ int main(void)
     test_scr();
     test_scr_legacy();
     test_scr_rejection();
+    test_scr1();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;
