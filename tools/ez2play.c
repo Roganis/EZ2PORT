@@ -458,6 +458,13 @@ typedef struct {
      * session keeps the player's choice from stage to stage, exactly as the
      * game's global does. */
     int             order;                   /* ez2_order_option */
+    /* THE TEXT LIST IS A TOGGLE, OFF BY DEFAULT ON THE GAME'S PAGE. The
+     * keys modes' own select page has no text list at all - the disc art
+     * carries the song's name, and the only list overlay in the original
+     * is the RADIO stage list (@0x433980, keys 4/5, f_dc). The port's list
+     * is kept as a convenience behind KEY3 - a port convention, flagged as
+     * such - and stays always-on when the native layout is absent. */
+    int             list_on;
     /* The list panel's cursor bar, eased the way drawListPanel @0x432f00
      * eases f_e8: a third of the gap per frame, snapping inside half a
      * pixel. Negative = not placed yet (snap on the first draw). */
@@ -1126,6 +1133,13 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
         }
     }
 
+    /* THE TEXT LIST - a port convenience, KEY3-toggled, off by default on
+     * the game's page (the game identifies the song by the disc's own art;
+     * see SelectState.list_on). Always on without the native layout, where
+     * it is the only thing telling the player what the wheel holds. */
+    if (native && !st->list_on)
+        goto no_list;
+
     top = select_top(st, db->count);
 
     /* The cursor bar, EASED the way the game's list panel eases its own
@@ -1206,10 +1220,14 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
         }
         if (!st->chart_count)
             ezDrawText(16, y, "NO CHART", 0xffff6060);
-
-        ezDrawText(16, y + 22,
-                   "A/Q SONG   S/K LEVEL   ENTER PLAY   ESC QUIT", 0xff707070);
     }
+
+no_list:
+    ezDrawText(16, SCREEN_H - 26,
+               native
+                   ? "A/Q SONG   S/K LEVEL   F LIST   ; NOTE   ENTER PLAY   ESC QUIT"
+                   : "A/Q SONG   S/K LEVEL   ; NOTE   ENTER PLAY   ESC QUIT",
+               0xff707070);
 }
 
 /* Run the select screen until something is chosen. Returns 1 with `out` set,
@@ -1443,6 +1461,11 @@ static int run_select(const ez2_songdb *db, const char *root,
                 st->order = (int)ez2_order_option_next(
                     ez2_mode_from_name(mode_name),
                     (ez2_order_option)st->order);
+                break;
+            case EZ_IN_KEY3:
+                /* The text list toggle - a port convenience; the game's
+                 * page has no text list (see SelectState.list_on). */
+                st->list_on = !st->list_on;
                 break;
             case EZ_IN_START: {
                 int k;
