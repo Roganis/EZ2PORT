@@ -719,7 +719,7 @@ typedef struct {
      * is the RADIO stage list (@0x433980, keys 4/5, f_dc). The port's list
      * is kept as a convenience behind KEY3 - a port convention, flagged as
      * such - and stays always-on when the native layout is absent. */
-    int             list_on;
+
     /* The list panel's cursor bar, eased the way drawListPanel @0x432f00
      * eases f_e8: a third of the gap per frame, snapping inside half a
      * pixel. Negative = not placed yet (snap on the first draw). */
@@ -1481,10 +1481,9 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
         draw_cat_strip(st);
 
         /* The song's ranking table on the left - drawWheel calls it at
-         * (120, 89). It shares the left half with the toggle list, so the
-         * list wins while it is up. */
-        if (!st->list_on)
-            draw_rank_table(st, 120.0f, 89.0f);
+         * (120, 89), unconditionally, and so does this now that nothing
+         * else claims that half. */
+        draw_rank_table(st, 120.0f, 89.0f);
 
         if (!st->carousel_tried) {
             st->carousel_tried = 1;
@@ -1641,11 +1640,13 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
         }
     }
 
-    /* THE TEXT LIST - a port convenience, KEY3-toggled, off by default on
-     * the game's page (the game identifies the song by the disc's own art;
-     * see SelectState.list_on). Always on without the native layout, where
-     * it is the only thing telling the player what the wheel holds. */
-    if (native && !st->list_on)
+    /* THE TEXT LIST IS THE NO-LAYOUT FALLBACK, and nothing else. The game's
+     * own select page has no text list - f_dc, the only list panel in the
+     * tree, is CV2Mix's alone (src/songselectcv2page.cpp) - and it used to
+     * be toggleable here, which put a menu panel on a play key. Without the
+     * layout chart there is no other way to see what the wheel holds, so it
+     * stays for that case: necessary, and only then. */
+    if (native)
         goto no_list;
 
     top = select_top(st, db->count);
@@ -1734,7 +1735,8 @@ no_list:
     if (phase == 1) {
         ezDrawText(371, 340, "SELECT DIFFICULTY", 0xff46e1ff);
         ezDrawText(16, SCREEN_H - 26,
-                   "SCRATCH OR B1/B5 TIER   B3 BACK   ENTER PLAY",
+                   "SCRATCH OR B2/B4 LEVEL   B1/B3/B5 DECIDE   "
+                   "ENTER BACK",
                    0xff707070);
     } else if (st->opt_on) {
         /* The layer FX1 raises, and what the other three do while it is up. */
@@ -1745,8 +1747,8 @@ no_list:
         /* 640px at 9px a glyph is about 70 characters; the long form ran
            off the right edge. */
         ezDrawText(16, SCREEN_H - 26,
-                   "SCRATCH SONG  B1/B5 LEVEL  FX2/FX3 CAT  FX1 OPTIONS  "
-                   "FX4 LIST  ENTER PLAY",
+                   "SCRATCH SONG   B1/B3/B5 SELECT   "
+                   "FX2/FX3 CAT   FX1 OPTIONS   ESC QUIT",
                    0xff707070);
     }
 }
@@ -1993,22 +1995,65 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
             if (!ev[i].down)
                 continue;
             switch (ev[i].channel) {
-            case EZ_IN_KEY1: case EZ_IN_KEY2: {
+            /* THE WHITE KEYS RUN THE FLOW, and they are cab 0x0a / 0x0c /
+             * 0x0e - B1, B3, B5. On the wheel inputRubyMix @0x43b8d0 opens
+             * the difficulty page on any of the three (f_bfdb4 = 5), gated
+             * on FX1 and both starts being up; IN that page m444ae0
+             * @0x444ae0's header names the same three as the CONFIRM,
+             * "after 30 ticks with the m_sndMove2 voice". One set of keys,
+             * two meanings, picked by the phase - which is why the port's
+             * START-to-enter had to go. */
+            case EZ_IN_KEY1: case EZ_IN_KEY3: case EZ_IN_KEY5: {
                 int k;
-                for (k = st->chart_count - 1; k >= 0; k--)
-                    if (st->charts[k].tier < st->tier) {
-                        st->tier = st->charts[k].tier;
+
+                if (picked)
+                    break;
+                if (phase == 0) {
+                    if (st->chart_count > 0) {
+                        phase = 1;
+                        phase_age = 0;
+                        if (snd_move) {
+                            ezSoundStop(snd_move);
+                            ezSoundPlay(snd_move, 0);
+                        }
+                    }
+                    break;
+                }
+                if (phase_age < 30)
+                    break;
+                for (k = 0; k < st->chart_count; k++)
+                    if (st->charts[k].tier == st->tier) {
+                        *out = st->charts[k];
+                        picked = 1;
+                        fade_leave(&fd, frames);
+                        if (snd_decide)
+                            ezSoundPlay(snd_decide, 0);
                         break;
                     }
                 break;
             }
-            case EZ_IN_KEY5: case EZ_IN_KEY4: {
-                int k;
+            /* THE BLACK KEYS STEP THE COLUMN, and only inside the page:
+             * m444ae0's "down = key 0xb ... up = 0xd" - B2 and B4. They do
+             * nothing on the wheel, where the port used to step the tier
+             * with all four. */
+            case EZ_IN_KEY2: case EZ_IN_KEY4: {
+                int k, cur = -1, next;
+
+                if (phase != 1)
+                    break;
                 for (k = 0; k < st->chart_count; k++)
-                    if (st->charts[k].tier > st->tier) {
-                        st->tier = st->charts[k].tier;
-                        break;
+                    if (st->charts[k].tier == st->tier)
+                        cur = k;
+                if (cur < 0)
+                    break;
+                next = (ev[i].channel == EZ_IN_KEY4) ? cur - 1 : cur + 1;
+                if (next >= 0 && next < st->chart_count) {
+                    st->tier = st->charts[next].tier;
+                    if (snd_move) {
+                        ezSoundStop(snd_move);
+                        ezSoundPlay(snd_move, 0);
                     }
+                }
                 break;
             }
             case EZ_IN_EFFECT1:
@@ -2025,17 +2070,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                     ezSoundPlay(snd_move, 0);
                 }
                 break;
-            case EZ_IN_KEY3:
-                if (phase == 1) {
-                    /* Back out of the difficulty pick - the original's
-                     * key 4 returns state 5 to the wheel. */
-                    phase = 0;
-                }
-                /* AND NOTHING ELSE. B3 used to toggle the text list, which
-                 * put a menu panel on a PLAY key - the cabinet's B3 is one
-                 * of the three (cab 0x0a / 0x0c / 0x0e) that open the
-                 * difficulty page, never a list. The list moved to FX4. */
-                break;
+
             case EZ_IN_EFFECT4:
                 if (phase == 1)
                     break;
@@ -2049,16 +2084,10 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                     st->opt_bga = (st->opt_bga + 1) % 3;
                     break;
                 }
-                /* THE TEXT LIST, parked here. With the layer DOWN the
-                 * cabinet's cab 9 is the TARGETBAR toggle - update2
-                 * @0x446540 flips g_1b2eb74 on it, gated on neither pedal -
-                 * and that is a play-field feature the port does not model,
-                 * so the slot is free. The list itself stays a port
-                 * convenience: the game's own page has no text list
-                 * (f_dc, the only list panel, is CV2Mix's alone -
-                 * src/songselectcv2page.cpp). It is here rather than on B3
-                 * because a play key should not raise a menu panel. */
-                st->list_on = !st->list_on;
+                /* With the layer DOWN cab 9 is the TARGETBAR toggle -
+                 * update2 @0x446540 flips g_1b2eb74 on it, gated on neither
+                 * pedal - a play-field feature the port does not model yet,
+                 * so nothing happens here rather than something invented. */
                 break;
             case EZ_IN_EFFECT2:
             case EZ_IN_EFFECT3: {
@@ -2157,39 +2186,14 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                     ezSoundPlay(snd_move, 0);
                 }
                 break;
-            case EZ_IN_START: {
-                int k;
-                if (picked)
-                    break;
-                if (phase == 0) {
-                    /* Into the difficulty pick - the game's own flow between
-                     * the wheel and the stage (m444ae0's state 5). Refused
-                     * when the song has no chart at all. */
-                    if (st->chart_count > 0) {
-                        phase = 1;
-                        phase_age = 0;
-                        if (snd_move) {
-                            ezSoundStop(snd_move);
-                            ezSoundPlay(snd_move, 0);
-                        }
-                    }
-                    break;
-                }
-                /* The confirm - refused for the phase's first 30 ticks, the
-                 * original's own guard on its white keys. */
-                if (phase_age < 30)
-                    break;
-                for (k = 0; k < st->chart_count; k++)
-                    if (st->charts[k].tier == st->tier) {
-                        *out = st->charts[k];
-                        picked = 1;
-                        fade_leave(&fd, frames);
-                        if (snd_decide)
-                            ezSoundPlay(snd_decide, 0);
-                        break;
-                    }
+            case EZ_IN_START:
+                /* BACK OUT, and nothing else. m444ae0: "Key 4 (P1) / key 5
+                 * (P2) backs out to state 4". On the wheel START is only a
+                 * GATE in the original - inputRubyMix refuses the
+                 * difficulty-open while it is down - so it opens nothing. */
+                if (phase == 1 && !picked)
+                    phase = 0;
                 break;
-            }
             default:
                 break;
             }
