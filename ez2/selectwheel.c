@@ -228,3 +228,93 @@ void ez2_select_swing_tick(int diff_idx, float *angle, float *step)
             *angle = 0.0f;
     }
 }
+
+/* ---- the song-name rail - m438d30 @0x438d30 ---------------------------- */
+
+/* drawOne's x, before its own `- off - 50`. */
+#define RAIL_X     76.5f
+/* The walk starts seven slots ahead of the ring, which is what puts the
+ * focus at d == 700 rather than at d == 0. */
+#define RAIL_LEAD  7
+
+int ez2_select_rail_slots(const ez2_select_wheel *w)
+{
+    return w->count < 0x1e ? w->count * 60 : w->count;
+}
+
+int ez2_select_rail_place(const ez2_select_wheel *w, int slot,
+                          ez2_select_rail *out)
+{
+    /* m438d30 @0x438d30, arm for arm - the two halves differ only in the
+     * wrap threshold and three band constants, so they are one body here
+     * with `fine` picking between them. The original writes them out twice
+     * because cl duplicated the loop, not because they diverge. */
+    int   fine = w->count < 0x1e;
+    int   i    = slot - RAIL_LEAD;
+    float wrap = fine ? (float)(w->count * 1000) : (float)(w->count * 50);
+    float d    = (float)(slot * 100) - w->scroll;
+    int   idx;
+    float c;
+
+    if (slot < 0 || slot >= ez2_select_rail_slots(w))
+        return 0;
+
+    if (d > wrap)
+        d -= (float)(w->count * 100);
+    if (-wrap > d)
+        d = (float)(w->count * 100) + d;
+
+    if (85.0f > d)
+        return 0;
+    if (1500.0f < d)
+        return 0;
+    /* The original's own guard. `i` never reaches -8*count from a lead of
+     * seven, so it never fires; kept because the listing has it. */
+    if ((i + w->count * 8) % w->count < 0)
+        return 0;
+
+    if (d == 700.0f) {
+        out->bright = 0xff;
+    } else if (d >= 701.0f) {
+        out->bright = ((int)d >= 0x4b0) ? 0x5af - (int)d : 0xff;
+    } else if (!(699.0f < d)) {
+        int b = (int)d;
+
+        out->bright = b > 0xfa ? 0xff : b;
+    } else {
+        /* 699 < d < 701 and d != 700 - a window the scroll passes through
+         * mid-chase. The original leaves `bright` UNINITIALIZED here and
+         * paints the row with whatever its frame happens to hold. Every
+         * neighbouring arm gives 255 at this distance, so that is what the
+         * band would have held; the port fills it rather than reproducing
+         * a one-frame garbage flicker. */
+        out->bright = 0xff;
+    }
+
+    /* The bottom fade runs 1455 - d and the cull only stops at 1500, so the
+     * original's own arithmetic goes NEGATIVE for d in (1455, 1500] and
+     * splats a signed byte through the colour. Those four rows sit below
+     * y 480 - off the bottom edge - so nothing ever showed it; clamped here
+     * rather than reproduced, because the port's draw path would. */
+    if (out->bright < 0)
+        out->bright = 0;
+
+    idx = (int)((d - 500.0f) * 5.0f);
+    if (idx < 0)
+        idx = -idx;
+    idx &= 0x3ff;
+    c = cos1024(idx);
+
+    if (599.0f >= d)
+        out->y = d * 0.31695721f - (fine ? 104.0f : 106.0f);
+    else if (699.0f >= d)
+        out->y = d * 0.31695721f + c * 10.0f - (fine ? 95.0f : 97.0f);
+    else if (d >= 799.0f)
+        out->y = d * 0.31695721f - 31.0f;
+    else
+        out->y = d * 0.48076925f + 34.0f - c * 22.0f - (fine ? 214.0f : 216.0f);
+
+    out->x     = RAIL_X - 50.0f;
+    out->entry = (i + w->count * 8) % w->count;
+    return 1;
+}

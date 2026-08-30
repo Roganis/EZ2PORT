@@ -270,6 +270,96 @@ static void test_swing_spring(void)
     }
 }
 
+/* The song-name rail - m438d30 @0x438d30 + drawOne @0x4323c0. The rail is
+   the other half of the select page and the half a player actually reads:
+   fifteen 256x32 title pictures down the left edge with the cursor's own in
+   a widened gap. */
+static void test_name_rail(void)
+{
+    ez2_select_wheel w;
+    ez2_select_rail  r;
+    int   k, seen = 0, focus_slot = -1;
+    float prev_y = -1e9f;
+
+    ez2_select_wheel_init(&w, 40, 17);   /* scroll = 1700, on the cursor */
+
+    check(ez2_select_rail_slots(&w) == 40,
+          "a list of 30 or more walks one slot per entry");
+
+    for (k = 0; k < ez2_select_rail_slots(&w); k++) {
+        if (!ez2_select_rail_place(&w, k, &r))
+            continue;
+        seen++;
+        check(r.x == 26.5f, "every plate's left edge is drawOne's 76.5 - 50");
+        check(r.y > prev_y, "and the rail runs strictly DOWN the screen");
+        prev_y = r.y;
+        if (r.entry == w.cursor)
+            focus_slot = k;
+    }
+    check(seen == 15, "fifteen slots pass the 85..1500 gate");
+
+    /* THE FOCUS IS AT d == 700, not at d == 0 like the disc carousel's -
+       the walk's seven-slot lead is what puts it there. */
+    check(focus_slot == w.cursor + 7,
+          "the cursor's own plate is seven slots along - the d==700 focus");
+    check(ez2_select_rail_place(&w, focus_slot, &r) == 1 && r.bright == 0xff,
+          "and it is drawn at full brightness");
+    check(fabsf(r.y + 16.0f + EZ2_SELECT_RAIL_DY - 189.8f) < 0.5f,
+          "with its top edge at y 189.8 once drawOne's centring is added");
+
+    /* The widened band: ~50px of air above the focused row and ~90 below,
+       against a 31.7 pitch everywhere else. That gap IS the highlight. */
+    {
+        float above, below, focus;
+
+        ez2_select_rail_place(&w, focus_slot - 1, &r); above = r.y;
+        ez2_select_rail_place(&w, focus_slot,     &r); focus = r.y;
+        ez2_select_rail_place(&w, focus_slot + 1, &r); below = r.y;
+        check(fabsf((focus - above) - 49.6f) < 0.5f,
+              "the row above the focus sits 49.6 up, not the 31.7 pitch");
+        check(fabsf((below - focus) - 89.8f) < 0.5f,
+              "and the row below 89.8 down - the gap the cursor fills");
+        ez2_select_rail_place(&w, focus_slot + 2, &r); above = r.y;
+        check(fabsf((above - below) - 31.7f) < 0.5f,
+              "past which the flat 0.317 pitch resumes");
+    }
+
+    /* Both ends fade: dark coming in at the top, dimming out at the
+       bottom, full through the middle. And never out of range - the
+       original's own 1455 - d goes negative past d 1455. */
+    check(ez2_select_rail_place(&w, 18, &r) == 1 && r.bright == 100,
+          "the topmost row is dim (bright = d)");
+    check(ez2_select_rail_place(&w, 30, &r) == 1 && r.bright == 155,
+          "and the bottom ones fade back out (1455 - d)");
+    for (k = 0; k < ez2_select_rail_slots(&w); k++)
+        if (ez2_select_rail_place(&w, k, &r))
+            check(r.bright >= 0 && r.bright <= 255, "brightness stays a byte");
+
+    /* A SHORT LIST REPEATS. Under 30 entries the walk runs count*60 slots
+       with a wider wrap, so the rail stays full instead of showing ten
+       plates and five gaps - which is the whole reason for the two
+       halves. */
+    ez2_select_wheel_init(&w, 10, 3);
+    check(ez2_select_rail_slots(&w) == 600,
+          "a list under 30 walks sixty times round");
+    {
+        int  count[10];
+        int  n = 0;
+
+        for (k = 0; k < 10; k++)
+            count[k] = 0;
+        for (k = 0; k < ez2_select_rail_slots(&w); k++)
+            if (ez2_select_rail_place(&w, k, &r)) {
+                check(r.entry >= 0 && r.entry < 10, "every slot names a row");
+                count[r.entry]++;
+                n++;
+            }
+        check(n == 15, "ten songs still fill fifteen rail slots");
+        check(count[0] == 2 && count[1] == 2 && count[2] == 1,
+              "five of them twice over - the rail repeats the list");
+    }
+}
+
 int main(void)
 {
     test_chase_bands();
@@ -278,6 +368,7 @@ int main(void)
     test_idle_and_preview();
     test_carousel_placement();
     test_swing_spring();
+    test_name_rail();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

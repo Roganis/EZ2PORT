@@ -153,6 +153,74 @@ int ez2_select_wheel_place(const ez2_select_wheel *w, int i,
  * advance only, run once per frame). */
 void ez2_select_swing_tick(int diff_idx, float *angle, float *step);
 
+/* ---- the SONG-NAME RAIL - m438d30 @0x438d30 + drawOne @0x4323c0 ---------
+ *
+ * The page draw runs the disc carousel and then calls m438d30, which is the
+ * screen's other half: a vertical column of PRE-RENDERED TITLE PICTURES down
+ * the left edge, 256x32 apiece (`system\songname\<key>.bmp`, the same key
+ * the disc art uses), under a stretched backing strip.
+ *
+ * m438d30 in order:
+ *
+ *   1. blend (9,6), `System\SongSelect\vf\b_mask_2.bmp` at (0, 64) with
+ *      width 0 - the drawer's "natural", so 512 - and height 490. The
+ *      asset is 512x32, so it is STRETCHED down the screen: a multiply
+ *      strip that darkens the movie behind the names.
+ *   2. `System\SongSelect\VF\Selectcursor.str` ticked - the highlight
+ *      that marks the focused row.
+ *   3. the wrapped entry walk below, each visible slot handed to
+ *      Obj4323C0::drawOne @0x4323c0 as `drawOne(i, f70, 76.5, y, 0, 0,
+ *      bright)`. drawOne draws the plate under blend (2,2) at
+ *
+ *          x = 76.5 - off - 50           (off is 0, so 26.5)
+ *          y = plate_h*0.5 + y + 41      (frac is 0, so the height is the
+ *                                         texture's own and this centres it)
+ *
+ *      with `bright` splatted into all four colour bytes. Both `off` and
+ *      `frac` are literal zeros at BOTH of the game's call sites, and a
+ *      zero width or height means "the texture's own" in every member of
+ *      the quad family (drawTex @0x403f80, m404c50 @0x404c50) - so the
+ *      plate is drawn at 256x32 and EZ2_SELECT_RAIL_DY is the whole offset.
+ *
+ * THE WALK IS NOT ONE ENTRY PER ROW. The slot index runs from a fixed lead
+ * of 7 ahead of the cursor and the distance `d = slot*100 - scroll` is the
+ * ring position, so the FOCUS IS AT d == 700, not at d == 0 the way the
+ * disc carousel's is. Slots outside 85 <= d <= 1500 are culled, which
+ * leaves about fifteen rows on screen.
+ *
+ * AND IT HAS TWO HALVES, which is the part worth knowing: on a list of
+ * fewer than 30 entries the walk runs `count * 60` slots with a wider wrap
+ * instead of `count`, so a SHORT LIST REPEATS down the rail rather than
+ * leaving it half empty. The band constants differ by 2px between the two
+ * halves (95/104/214 fine, 97/106/216 coarse) - transcribed, not smoothed.
+ *
+ * The y ramp is four bands: a flat 0.317 pitch above and below, and around
+ * the focus a 0.481 pitch with a cosine ripple, which opens ~50px of air
+ * above the focused row and ~90 below it. Brightness ramps in from 85 (dark)
+ * to 255 at the top of the rail and fades out from d 1200 to 1455 at the
+ * bottom. */
+
+/* drawOne's y offset once the plate's own half-height is added:
+ * `(h - h*frac)*0.5 + y + 41` with frac 0. */
+#define EZ2_SELECT_RAIL_DY  41.0f
+
+typedef struct ez2_select_rail {
+    int   entry;    /* the page row this slot shows - already ring-wrapped */
+    float x;        /* the plate's LEFT edge (drawOne's x - off - 50) */
+    float y;        /* the drawer's y; the plate's TOP is
+                       y + plate_height*0.5 + EZ2_SELECT_RAIL_DY */
+    int   bright;   /* 0..255, splatted into all four colour bytes */
+} ez2_select_rail;
+
+/* How many slots the walk has - `count` normally, `count * 60` on a list of
+ * fewer than 30, which is what makes a short list repeat. */
+int ez2_select_rail_slots(const ez2_select_wheel *w);
+
+/* Place rail slot `slot` against the wheel's current scroll. Returns 1 and
+ * fills `out` when the slot is inside the visible gate, 0 when culled. */
+int ez2_select_rail_place(const ez2_select_wheel *w, int slot,
+                          ez2_select_rail *out);
+
 #ifdef __cplusplus
 }
 #endif

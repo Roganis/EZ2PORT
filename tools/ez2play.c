@@ -474,9 +474,15 @@ typedef struct {
 #define SELECT_ROWS   10
 #define SELECT_ROW_H  36
 #define SELECT_TOP_Y  44
-/* The window cache holds a couple of rows beyond the visible ten so a
- * one-step scroll re-uses nine loads instead of discarding them. */
-#define SELECT_CACHE  (SELECT_ROWS + 2)
+/* The window cache. Sized for the NAME RAIL, which is the widest reader:
+ * m438d30 admits fifteen slots, and on a list under 30 songs those slots
+ * repeat the same rows, so fifteen distinct entries is the ceiling. A few
+ * spare slots mean a one-step scroll evicts one row instead of all of them.
+ * It is ASSOCIATIVE - a slot is found by the entry it holds, not by
+ * `idx % SELECT_CACHE`: the rail's window wraps the ring, so its indices
+ * are two runs (`count-6..count-1` and `0..8`) and a modulo key collides
+ * between them for most list sizes, silently losing a plate. */
+#define SELECT_CACHE  20
 
 /* --shot writes ONCE per process. A session draws three screens and they
  * would otherwise take turns overwriting the file; first-to-its-budget wins,
@@ -776,6 +782,11 @@ typedef struct {
     /* The scroll cursor pair (m4394e0's tail): o_scrollcusor + _m shadow,
      * riding the wheel fraction at x=12, y = frac*3 + 110. */
     EzTexture      *scrollcur, *scrollcur_m;
+    /* THE SONG-NAME RAIL (m438d30 @0x438d30): the backing strip it draws at
+     * (0,64) stretched to 490 tall, and the Selectcursor.str highlight it
+     * ticks over it. The plates themselves are the rowtex cache's titles. */
+    EzTexture      *railstrip;               /* SongSelect\VF\b_mask_2.bmp */
+    ez2_bga_clip   *railcursor;              /* SongSelect\VF\Selectcursor.str */
     int             carousel_tried;
     /* The BPM readout's glyphs (m434080 @0x434080): digits 0..9, the point
      * at [10], the range dash at [11] - bpm_00..bpm_11. */
@@ -912,6 +923,17 @@ static int select_disc_path(const char *mode_name, const ez2_song_entry *e,
     return 1;
 }
 
+/* The slot holding entry `idx`, or NULL. `idx` -1 finds a free slot. */
+static SelectRowTex *select_row_find(SelectState *st, int idx)
+{
+    int i;
+
+    for (i = 0; i < SELECT_CACHE; i++)
+        if (st->rowtex[i].idx == idx)
+            return &st->rowtex[i];
+    return 0;
+}
+
 static void select_row_drop(SelectRowTex *r)
 {
     if (r->title) ezTextureFree(r->title);
@@ -932,6 +954,8 @@ static void select_free(SelectState *st)
     if (st->shapemask) { ezTextureFree(st->shapemask); st->shapemask = 0; }
     if (st->scrollcur)   { ezTextureFree(st->scrollcur);   st->scrollcur = 0; }
     if (st->scrollcur_m) { ezTextureFree(st->scrollcur_m); st->scrollcur_m = 0; }
+    if (st->railstrip)   { ezTextureFree(st->railstrip);   st->railstrip = 0; }
+    if (st->railcursor)  { ez2_bga_clip_free(st->railcursor); st->railcursor = 0; }
     st->carousel_tried = 0;
     if (st->optpanel)   { ez2_bga_clip_free(st->optpanel);   st->optpanel = 0; }
     if (st->stylepanel) { ez2_bga_clip_free(st->stylepanel); st->stylepanel = 0; }
@@ -982,24 +1006,66 @@ static void select_free(SelectState *st)
 }
 
 static void select_refresh(SelectState *st, const ez2_songdb *db,
-                           const char *root, const char *mode_name)
+                           const char *root, const char *mode_name,
+                           const ez2_select_wheel *wheel)
 {
-    int i, top = select_top(st, db->count);
+    int want[SELECT_CACHE];
+    int nwant = 0;
+    int i, k, top;
 
-    (void)root;
-    /* Fill the visible window's cache slots. A slot is keyed by entry index
-     * modulo the cache size, so a one-step scroll evicts exactly one row. */
-    for (i = top; i < top + SELECT_ROWS && i < db->count; i++) {
-        SelectRowTex *r = &st->rowtex[i % SELECT_CACHE];
+    /* WHAT THIS FRAME WILL ASK FOR. The rail first - it is what a player
+     * reads - and then the text fallback's window for the no-layout case.
+     * The two overlap almost entirely; duplicates are dropped here so the
+     * eviction pass below cannot throw away a row the rail still wants. */
+    if (wheel) {
+        ez2_select_rail r;
+
+        for (k = 0; k < ez2_select_rail_slots(wheel) && nwant < SELECT_CACHE;
+             k++) {
+            if (!ez2_select_rail_place(wheel, k, &r))
+                continue;
+            if (r.entry < 0 || r.entry >= db->count)
+                continue;
+            for (i = 0; i < nwant; i++)
+                if (want[i] == r.entry)
+                    break;
+            if (i == nwant)
+                want[nwant++] = r.entry;
+        }
+    }
+    top = select_top(st, db->count);
+    for (k = top; k < top + SELECT_ROWS && k < db->count &&
+                  nwant < SELECT_CACHE; k++) {
+        for (i = 0; i < nwant; i++)
+            if (want[i] == k)
+                break;
+        if (i == nwant)
+            want[nwant++] = k;
+    }
+
+    for (i = 0; i < SELECT_CACHE; i++) {
+        if (st->rowtex[i].idx < 0)
+            continue;
+        for (k = 0; k < nwant; k++)
+            if (want[k] == st->rowtex[i].idx)
+                break;
+        if (k == nwant)
+            select_row_drop(&st->rowtex[i]);
+    }
+    for (k = 0; k < nwant; k++) {
+        SelectRowTex *r;
         char path[512];
 
-        if (r->idx == i)
+        if (select_row_find(st, want[k]))
             continue;
-        select_row_drop(r);
-        r->idx = i;
-        select_title_path(mode_name, &db->entries[i], path, sizeof path);
+        r = select_row_find(st, -1);
+        if (r == 0)
+            break;            /* unreachable: the eviction freed the room */
+        r->idx = want[k];
+        select_title_path(mode_name, &db->entries[want[k]], path, sizeof path);
         r->title = ezTextureLoad(path);
-        if (select_disc_path(mode_name, &db->entries[i], path, sizeof path))
+        if (select_disc_path(mode_name, &db->entries[want[k]], path,
+                             sizeof path))
             r->disc = ezTextureLoad(path);
     }
 
@@ -1501,12 +1567,19 @@ static void draw_rank_table(SelectState *st, float x, float y,
     ezSetBlend(5, 6);
 }
 
+/* `layout` is songselect_layout.str, the game's own frame - passed in
+   rather than drawn by the caller because m439f00 ticks it AFTER the page's
+   own two halves, so it belongs between the name rail and everything the
+   update tick draws over the page. NULL means the tree has no layout and
+   the port falls back to its text list; `native` is exactly that test. */
 static void draw_select(const ez2_songdb *db, SelectState *st,
                         const ez2_select_wheel *wheel,
                         const char *mode_name, int stage, int rounds,
-                        int native, int phase, const char *root, int frames)
+                        ez2_bga_clip *layout, int phase, const char *root,
+                        int frames)
 {
     char line[128];
+    int native = layout != 0;
     int top, row, i;
     /* Over the game's own layout the widgets keep to ITS list panel - the
      * left column - and the screen's own "SELECT A MUSIC" replaces the
@@ -1545,9 +1618,6 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
      * disc this replaces always looked nearly right. */
     if (native && wheel) {
         int ci;
-
-        /* The category strip rides the top, under the flying discs. */
-        draw_cat_strip(st);
 
         /* THE RANKING PANEL'S EASE, update2 @0x446540's own, run only in the
          * wheel phases there ("phases 4 and 5 only"). Out: a ramp counter
@@ -1636,10 +1706,23 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                 ezTextureLoad("system\\SongSelect\\VF\\o_scrollcusor.bmp");
             st->scrollcur_m =
                 ezTextureLoad("system\\SongSelect\\VF\\o_scrollcusor_m.bmp");
+            /* The rail's backing strip (512x32, stretched to 490 tall) and
+             * the highlight clip that marks the focused row - m438d30's
+             * first two draws. */
+            st->railstrip =
+                ezTextureLoad("system\\SongSelect\\VF\\b_mask_2.bmp");
+            {
+                char rp[2048];
+
+                if (ez2_vfs_resolve(root,
+                                    "system\\SongSelect\\VF\\Selectcursor.str",
+                                    rp, sizeof rp))
+                    st->railcursor = ez2_bga_clip_open(rp);
+            }
         }
         for (ci = 0; ci < db->count; ci++) {
             ez2_select_place p;
-            const SelectRowTex *r = &st->rowtex[ci % SELECT_CACHE];
+            const SelectRowTex *r = select_row_find(st, ci);
             unsigned col;
             float dx, dy;
             int focused;
@@ -1661,7 +1744,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                     ezSetBlend(9, 6);
                     draw_texture(st->discmask, dx, dy, p.size, p.size, col);
                 }
-                if (r->idx == ci && r->disc) {
+                if (r && r->disc) {
                     ezSetBlend(2, 2);
                     draw_texture(r->disc, dx, dy, p.size, p.size, col);
                 }
@@ -1723,6 +1806,68 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                                       &st->sw_step);
             }
         }
+
+        /* THE SONG-NAME RAIL - m438d30 @0x438d30, the page draw's second
+         * half and the half a player reads. It runs AFTER the carousel and
+         * BEFORE the layout frame, which is the order m439f00 has:
+         *
+         *     the disc loop; m438d30(); m_bccc8.m403940()
+         *
+         * so the layout's own frame art lands over the plates rather than
+         * under them - which is why `layout` is drawn from here and not
+         * from the frame loop.
+         *
+         * Every plate is a 256x32 picture (`system\songname\<key>.bmp`,
+         * the same key as the disc art) placed by ez2_select_rail_place -
+         * the same math, unit-tested. The focused row is the one at d==700,
+         * sitting in the widened gap the y bands open for it. */
+        {
+            int slots = ez2_select_rail_slots(wheel);
+            int k;
+
+            if (st->railstrip) {
+                ezSetBlend(9, 6);
+                draw_texture(st->railstrip, 0.0f, 64.0f, 0.0f, 490.0f,
+                             0xffffffff);
+            }
+            if (st->railcursor && ez2_bga_clip_frames(st->railcursor) > 0)
+                ez2_bga_clip_draw(st->railcursor,
+                                  frames % ez2_bga_clip_frames(st->railcursor));
+
+            ezSetBlend(2, 2);
+            for (k = 0; k < slots; k++) {
+                ez2_select_rail r;
+                const SelectRowTex *rt;
+                unsigned col;
+                int tw = 0, th = 0;
+
+                if (!ez2_select_rail_place(wheel, k, &r))
+                    continue;
+                if (r.entry < 0 || r.entry >= db->count)
+                    continue;
+                rt = select_row_find(st, r.entry);
+                if (!rt || !rt->title)
+                    continue;
+                ezTextureSize(rt->title, &tw, &th);
+                col = ((unsigned)r.bright << 24) | ((unsigned)r.bright << 16) |
+                      ((unsigned)r.bright << 8) | (unsigned)r.bright;
+                /* drawOne's own placement: the plate's top is the drawer's
+                 * y plus half the texture's height plus 41. */
+                draw_texture(rt->title, r.x,
+                             r.y + (float)th * 0.5f + EZ2_SELECT_RAIL_DY,
+                             (float)tw, (float)th, col);
+            }
+        }
+        if (layout && ez2_bga_clip_frames(layout) > 0)
+            ez2_bga_clip_draw(layout, frames % ez2_bga_clip_frames(layout));
+
+        /* THE CATEGORY STRIP GOES OVER THE LAYOUT, not under it. update
+         * @0x443380's wheel arm (src/songselectupdate.cpp, case 4) runs
+         * m439f00 - which is the discs, the rail and the layout tick - and
+         * only near its END calls drawGenreStrip @0x432200. It was drawn
+         * first here, which was invisible while the layout was drawn from
+         * the frame loop and would have buried it now. */
+        draw_cat_strip(st);
         ezSetBlend(5, 6);
 
         /* The disc cursor clip keeps turning over the focus. */
@@ -1847,15 +1992,15 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
 
     for (row = 0; row < SELECT_ROWS && top + row < db->count; row++) {
         const ez2_song_entry *e = &db->entries[top + row];
-        const SelectRowTex *r = &st->rowtex[(top + row) % SELECT_CACHE];
+        const SelectRowTex *r = select_row_find(st, top + row);
         int y = SELECT_TOP_Y + row * SELECT_ROW_H;
         int on = (top + row == st->cursor);
 
-        if (r->idx == top + row && r->disc)
+        if (r && r->disc)
             draw_texture(r->disc, 16.0f, (float)y, 32.0f, 32.0f,
                          on ? 0xffffffff : 0xffb0b0b0);
 
-        if (r->idx == top + row && r->title) {
+        if (r && r->title) {
             int tw = 0, th = 0;
 
             ezTextureSize(r->title, &tw, &th);
@@ -2212,7 +2357,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                                                               : 30)) {
             int k;
             take_shot(shot);       /* the wheel as last presented */
-            select_refresh(st, db, root, mode_name);
+            select_refresh(st, db, root, mode_name, &wheel);
             for (k = 0; k < st->chart_count; k++)
                 if (st->charts[k].tier == st->tier) {
                     *out = st->charts[k];
@@ -2265,7 +2410,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                 ezSoundPlay(prev, 1);
         }
 
-        select_refresh(st, db, root, mode_name);
+        select_refresh(st, db, root, mode_name, &wheel);
         st->disccur_frame++;
         ezBeginFrame();
         ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
@@ -2273,8 +2418,6 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
             ez2_bga_video_draw(bg, frames / 60.0);
         if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
             ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
-        if (layout && ez2_bga_clip_frames(layout) > 0)
-            ez2_bga_clip_draw(layout, frames % ez2_bga_clip_frames(layout));
         if (bg && !layout) {
             /* Without the layout frame the list fights the movie - the
              * veil only serves the degraded case now. */
@@ -2284,7 +2427,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                        0x8c000000);
         }
         draw_select(db, st, &wheel, mode_name, stage, rounds,
-                    layout != 0, phase, root, frames);
+                    layout, phase, root, frames);
         draw_fade(fade_level(&fd, frames));
         ezEndFrame();
         if (frame_limit > 0 && frames == frame_limit - 1)
@@ -6161,7 +6304,7 @@ tables_done:
                     } else if (song_arg) {
                         /* the preselected first stage */
                         int k;
-                        select_refresh(&st, &page, root, smode);
+                        select_refresh(&st, &page, root, smode, 0);
                         pick.path[0] = 0;
                         for (k = 0; k < st.chart_count; k++)
                             if (st.charts[k].tier == st.tier) {
