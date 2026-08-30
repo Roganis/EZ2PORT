@@ -3712,21 +3712,56 @@ static int run_title(const char *root, const char *shot, int auto_go,
 static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                            const char *shot, int auto_go)
 {
-    char path[2048], line[64];
+    char path[2048];
     ez2_bga_video *bg = 0;
     EzSound *bgm = 0, *snd_hidden = 0;
     Fade fd;
-    int frames = 0, cur = 2 /* StreetMix - the basic page's own seed */;
-    int go = 0, page = 0;
-    /* THE PAGE GRAPH - update2 @0x44c860's own walk: four pages whose seeds
-     * are the modes its page-cycle chord sets f18 to (2 basic, 6 course,
-     * 0xa casual - catch is 1P-only, so 1P seeds it and a 2P build would
-     * seed ScratchMix - 0xc special), the wheel stepping f18 inside each
-     * page's caps: basic 0..5 for one player, courses 6..9, the casual
-     * pair, CV2 alone. */
-    static const int kPageSeed[4] = { 2, 6, 10, 12 };
-    static const int kPageLo[4]   = { 0, 6, 10, 12 };
-    static const int kPageHi[4]   = { 5, 9, 11, 12 };
+    int frames = 0, cur = 0 /* the basic page's own seed: 5KeyMix */;
+    int go = 0, page = 0, i, j;
+    EzTexture *plate[5][4];
+    EzTexture *bgGrad = 0, *timeFont[10], *cateSpecial = 0;
+    ez2_bga_clip *layout = 0, *scanline = 0;
+    /* The slide and the colour ramp, one set per page. */
+    float ease[5];
+    int c0[5], c1[5], c2[5];
+    /* THE PAGE GRAPH - update2 @0x44c860's own walk. FIVE pages, not four:
+     * the page-cycle chord runs f9628 0..4 and seeds f18 per page (0 basic,
+     * 2 stco, 6 course, 0xa casual - catch is 1P-only, so a 2P build seeds
+     * ScratchMix instead - 0xc special), and the wheel steps f18 inside each
+     * page's own caps (@0x44c860's arms: stco 2..5, course 6..9, casual
+     * 10..11, CV2 alone; 2P halves the first two at 3 and 7). This used to
+     * be four pages with basic and stco merged into one 0..5 range, which is
+     * why the screen could not lay them out the way the original does. */
+    static const int kPageSeed[5] = { 0, 2, 6, 10, 12 };
+    static const int kPageLo[5]   = { 0, 2, 6, 10, 12 };
+    static const int kPageHi[5]   = { 2, 5, 9, 11, 12 };
+    /* WHERE THE PLATES GO, from ModeSelectDirector::update @0x4491b0
+     * (matched, ../../src/modeselectupdate.cpp). The basic, casual and
+     * special pages are a vertical STACK at x = ease + 64; stco and course
+     * are a horizontal ROW at y = 211 across x = ease + 91/214/337/460.
+     * Every one slides in from the right on its page's own ease. */
+    static const struct {
+        int         count;
+        int         mode[4];
+        const char *leaf[4];       /* under System\ModeSelect\ModeText */
+        float       x[4], y[4];
+    } kPages[5] = {
+        { 3, { 0, 1, 2 },
+          { "basicmode_5KeyMix", "basicmode_RubyMix", "basicmode_StreetMix" },
+          {  64.0f,  64.0f,  64.0f }, { 131.0f, 212.0f, 293.0f } },
+        { 4, { 2, 3, 4, 5 },
+          { "stco_5k", "stco_7k", "stco_10k", "stco_14k" },
+          {  91.0f, 214.0f, 337.0f, 460.0f },
+          { 211.0f, 211.0f, 211.0f, 211.0f } },
+        { 4, { 6, 7, 8, 9 },
+          { "course_5k", "course_7k", "course_10k", "course_14k" },
+          {  91.0f, 214.0f, 337.0f, 460.0f },
+          { 211.0f, 211.0f, 211.0f, 211.0f } },
+        { 2, { 10, 11 },
+          { "casual_EZ2Catch", "casual_ScratchMix" },
+          {  64.0f,  64.0f }, { 161.0f, 242.0f } },
+        { 1, { 12 }, { "speicalmode_cv2mix" }, { 64.0f }, { 208.0f } },
+    };
     /* THE HIDDEN BUTTON CODES - ModeSelectDirector::m44c690 @0x44c690: a
      * prefix-matched key stream against the three pads at 0x4adde8 - code 0
      * is buttons 6,7,8,9 (it raises the e_rank flag and swaps the secret
@@ -3752,6 +3787,38 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
         ez2_vfs_resolve(root, "system\\ModeSelect\\hiddencmd.wav", path,
                         sizeof path))
         snd_hidden = ezSoundLoad(path);
+    /* The screen's own backdrop, in the order update @0x4491b0 draws it:
+       the movie, the scanline chart, the gradient, then the layout chart. */
+    if (ez2_vfs_resolve(root, "system\\modeselect\\bg\\Scanline.str",
+                        path, sizeof path))
+        scanline = ez2_bga_clip_open(path);
+    if (ez2_vfs_resolve(root, "system\\modeselect\\ModeSelect_Layout.str",
+                        path, sizeof path))
+        layout = ez2_bga_clip_open(path);
+    bgGrad = ezTextureLoad("system\\modeselect\\bg\\bg_grad.bmp");
+    cateSpecial = ezTextureLoad("system\\Modeselect\\t_cate_special.bmp");
+    /* The countdown digits - Time_0..9, the ctor's own names. */
+    for (i = 0; i < 10; i++) {
+        snprintf(path, sizeof path,
+                 "system\\ModeSelect\\TimeFont\\Time_%d.bmp", i);
+        timeFont[i] = ezTextureLoad(path);
+    }
+    /* THE PLATES, LOADED ONCE. This used to ezTextureLoad and ezTextureFree
+       the selected plate on every single frame. */
+    for (i = 0; i < 5; i++) {
+        ease[i] = 512.0f;
+        c0[i] = c1[i] = c2[i] = 0;
+        for (j = 0; j < 4; j++) {
+            plate[i][j] = 0;
+            if (j >= kPages[i].count)
+                continue;
+            snprintf(path, sizeof path,
+                     "system\\ModeSelect\\ModeText\\%s.bmp",
+                     kPages[i].leaf[j]);
+            plate[i][j] = ezTextureLoad(path);
+        }
+    }
+
     if (bgm)
         ezSoundPlay(bgm, 1);
 
@@ -3760,71 +3827,87 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     while (ezPlatformPump()) {
         EzInputEvent ev[32];
         int nev, k;
+        int secs = 40 - frames / 60;   /* f95d8, seeded 0x28 by the ctor */
 
+        if (secs < 0)
+            secs = 0;
         if (go && fade_gone(&fd, frames))
             break;
-        if (!go && auto_go && frames >= 30) {
+        /* The countdown confirms for you - m44b750 @0x44b750 sets f95fc and
+           the screen decides on whatever f18 is holding. */
+        if (!go && (secs == 0 || (auto_go && frames >= 30))) {
             go = 1;
             fade_leave(&fd, frames);
+        }
+
+        /* One page eases in and ramps up; the rest are parked off-screen
+           right with their channels at zero (the ctor's 512 / 0). */
+        for (i = 0; i < 5; i++) {
+            if (i == page) {
+                ease[i] -= ease[i] * 0.16666667f;
+                if (ease[i] <= 0.01f)
+                    ease[i] = 0.01f;
+                c0[i] += 0x14; if (c0[i] > 0xfe) c0[i] = 0xff;
+                c1[i] += 0x14; if (c1[i] > 0x45) c1[i] = 0x46;
+                c2[i] += 0x14; if (c2[i] > 0xe0) c2[i] = 0xe1;
+            } else {
+                ease[i] = 512.0f;
+                c0[i] = c1[i] = c2[i] = 0;
+            }
         }
 
         ezBeginFrame();
         ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
         if (bg)
             ez2_bga_video_draw(bg, frames / 60.0);
-
-        /* The mode's plate, centered. The ctor's own art where a plate
-         * exists - basicmode_<name> for the first three, the casual pair,
-         * the special CV2 - and the VF_ModeInOut modetext for the rest,
-         * the same art either way it is reached. */
-        {
-            const char *plate = 0;
-
-            switch (cur) {
-            case 0:  plate = "system\\ModeSelect\\ModeText\\basicmode_5keyMix.bmp"; break;
-            case 1:  plate = "system\\ModeSelect\\ModeText\\basicmode_RubyMix.bmp"; break;
-            case 2:  plate = "system\\ModeSelect\\ModeText\\basicmode_StreetMix.bmp"; break;
-            case 10: plate = "system\\ModeSelect\\ModeText\\casual_EZ2Catch.bmp"; break;
-            case 11: plate = "system\\ModeSelect\\ModeText\\casual_ScratchMix.bmp"; break;
-            case 12: plate = "system\\ModeSelect\\ModeText\\speicalmode_cv2mix.bmp"; break;
-            default: break;
-            }
-            if (plate)
-                snprintf(path, sizeof path, "%s", plate);
-            else
-                snprintf(path, sizeof path,
-                         "system\\modeselect\\VF_ModeInOut\\modetext%02d.bmp",
-                         cur + 1);
-            {
-                EzTexture *t = ezTextureLoad(path);
-
-                if (t) {
-                    int tw = 0, th = 0;
-
-                    ezTextureSize(t, &tw, &th);
-                    draw_texture(t, (float)((SCREEN_W - tw) / 2),
-                                 (float)((SCREEN_H - th) / 2),
-                                 (float)tw, (float)th, 0xffffffff);
-                    ezTextureFree(t);
-                }
-            }
-            /* The special page's category header, where update draws it. */
-            if (page == 3) {
-                EzTexture *t = ezTextureLoad(
-                    "system\\Modeselect\\t_cate_special.bmp");
-
-                if (t) {
-                    ezSetBlend(2, 2);
-                    draw_texture(t, 471.0f, 403.0f, 0.0f, 0.0f, 0x66666666);
-                    ezSetBlend(5, 6);
-                    ezTextureFree(t);
-                }
-            }
+        if (scanline && ez2_bga_clip_frames(scanline) > 0)
+            ez2_bga_clip_draw(scanline,
+                              frames % ez2_bga_clip_frames(scanline));
+        if (bgGrad) {
+            ezSetBlend(9, 6);
+            draw_texture(bgGrad, 0.0f, 100.0f, 0.0f, 0.0f, 0x96969696);
+            ezSetBlend(5, 6);
         }
-        ezSetTextScale(g_font_ok ? 2 : 3);
-        snprintf(line, sizeof line, "%s", ez2_mode_name((ez2_mode)cur));
-        ezDrawText((SCREEN_W - (int)strlen(line) * (g_font_ok ? 18 : 24)) / 2,
-                   SCREEN_H - 120, line, 0xffffffff);
+        if (layout && ez2_bga_clip_frames(layout) > 0)
+            ez2_bga_clip_draw(layout, frames % ez2_bga_clip_frames(layout));
+
+        /* THE PAGE'S PLATES, all of them, on the page's own slide. The
+         * selected one takes the ramp's full triple and the rest take its
+         * first channel in all four - update @0x4491b0 builds the word as
+         * `c = r; c = c<<8|g; c = c<<8|b; c = c<<8|r` for the selection and
+         * `r` four times for everything else, so the pick reads as a tint
+         * against white rather than as a highlight. Additive, as there. */
+        ezSetBlend(2, 2);
+        for (i = 0; i < kPages[page].count; i++) {
+            unsigned int col;
+
+            if (plate[page][i] == 0)
+                continue;
+            if (kPages[page].mode[i] == cur)
+                col = ((unsigned int)c0[page] << 24) |
+                      ((unsigned int)c1[page] << 16) |
+                      ((unsigned int)c2[page] <<  8) |
+                       (unsigned int)c0[page];
+            else
+                col = ((unsigned int)c0[page] << 24) |
+                      ((unsigned int)c0[page] << 16) |
+                      ((unsigned int)c0[page] <<  8) |
+                       (unsigned int)c0[page];
+            draw_texture(plate[page][i], ease[page] + kPages[page].x[i],
+                         kPages[page].y[i], 0.0f, 0.0f, col);
+        }
+        /* The special page's category header, where update draws it. */
+        if (page == 4 && cateSpecial)
+            draw_texture(cateSpecial, 471.0f, 403.0f, 0.0f, 0.0f, 0x66666666);
+        /* The countdown, top right - update's own coordinates and size. */
+        if (timeFont[secs / 10 % 10])
+            draw_texture(timeFont[secs / 10 % 10], 568.0f, 20.0f, 32.0f,
+                         32.0f, 0xffffffff);
+        if (timeFont[secs % 10])
+            draw_texture(timeFont[secs % 10], 590.0f, 20.0f, 32.0f, 32.0f,
+                         0xffffffff);
+        ezSetBlend(5, 6);
+
         ezSetTextScale(g_font_ok ? 1 : 2);
         ezDrawText(16, SCREEN_H - 28,
                    "A/Q MODE   SPC PAGE   ENTER START   ESC QUIT", 0xff909090);
@@ -3878,7 +3961,7 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             switch (ev[k].channel) {
             case EZ_IN_PEDAL:
                 /* The page cycle - the chord's own seeds. */
-                page = (page + 1) % 4;
+                page = (page + 1) % 5;
                 cur = kPageSeed[page];
                 break;
             case EZ_IN_SCRATCH_UP:
@@ -3903,6 +3986,15 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     }
     if (snd_hidden) { ezSoundStop(snd_hidden); ezSoundFree(snd_hidden); }
     ez2_bga_video_free(bg);
+    ez2_bga_clip_free(scanline);
+    ez2_bga_clip_free(layout);
+    if (bgGrad) ezTextureFree(bgGrad);
+    if (cateSpecial) ezTextureFree(cateSpecial);
+    for (i = 0; i < 10; i++)
+        if (timeFont[i]) ezTextureFree(timeFont[i]);
+    for (i = 0; i < 5; i++)
+        for (j = 0; j < 4; j++)
+            if (plate[i][j]) ezTextureFree(plate[i][j]);
     if (go)
         snprintf(mode_out, mode_n, "%s", ez2_mode_name((ez2_mode)cur));
     return go && ezPlatformPump();
