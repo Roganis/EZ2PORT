@@ -77,6 +77,15 @@ int ez2_chart_id_parse(const char *path, ez2_chart_id *out);
 
 const char *ez2_mode_name(ez2_mode m);
 
+/* HOW MANY PLAY-FIELD STYLES a mode offers - the count the song select's
+ * ctor @0x435390 puts in f_c09e0, which is what its style stepper clamps
+ * against and how many STYLE_<mode><n>.pvi files the tree ships. The pedal
+ * cycles the style while the option panel is up (update2 @0x446540 bumps
+ * g_37dcf1c and sounds SkinChange), and the chosen one lands in g_1b2e7c8
+ * for the panel loader. Styles are 0-based here and 1-based in the
+ * filename, as the game has them. 0 for a mode with no styles. */
+int ez2_mode_style_count(ez2_mode m);
+
 /* The mode a name refers to, matched ignoring case, or EZ2_MODE_UNKNOWN.
  * Accepts BOTH spellings a mode goes by: the table's (`EZ2CATCH`) and the
  * filename's (`catch`), which are not the same word for that one mode. */

@@ -29,6 +29,25 @@ static const struct { const char *name; ez2_mode mode; } kModeNames[] = {
 };
 #define MODE_NAME_COUNT ((int)(sizeof kModeNames / sizeof kModeNames[0]))
 
+/* f_c09e0, straight off the ctor's switch @0x435390. The pairs are the
+   original's own fall-through: a keys mode and its radio twin share a
+   count. */
+int ez2_mode_style_count(ez2_mode m)
+{
+    switch (m) {
+    case EZ2_MODE_5KEY:                          return 0x15;  /* 21 */
+    case EZ2_MODE_RUBY:                          return 0x0c;  /* 12 */
+    case EZ2_MODE_STREET:   case EZ2_MODE_5RADIO:  return 0x16;  /* 22 */
+    case EZ2_MODE_7STREET:  case EZ2_MODE_RADIO:   return 0x12;  /* 18 */
+    case EZ2_MODE_CLUB:     case EZ2_MODE_10RADIO: return 0x0f;  /* 15 */
+    case EZ2_MODE_SPACE:    case EZ2_MODE_14RADIO: return 0x0e;  /* 14 */
+    case EZ2_MODE_CATCH:                         return 0x0a;  /* 10 */
+    case EZ2_MODE_SCRATCH:                       return 0x09;  /*  9 */
+    case EZ2_MODE_CV2:                           return 0x02;  /*  2 */
+    default:                                     return 0;
+    }
+}
+
 const char *ez2_mode_name(ez2_mode m)
 {
     switch (m) {

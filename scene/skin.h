@@ -37,8 +37,12 @@ void      ez2_skin_free(ez2_skin *s);
 /* The full option set: `black` picks the "_Black_" panel spelling (falling
  * back to the plain one when the mode does not ship it), `note_style` the
  * NoteAniTexture index (out of range falls back to 0). */
+/* `style` is the play field's STYLE_<mode><style>_<player>.pvi number, ONE
+ * BASED as the filenames are - the song select's pedal cycles it while the
+ * option panel is up (g_37dcf1c + 1). Out of range falls back to 1. */
 ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
-                           int black, int note_style);
+                           int black, int note_style,
+                           int style);
 
 /* The groove light's pulse period - one beat, 60000/bpm; the front plate
  * fades across it and snaps back (m42cf40 @0x42cf40's second layer). Zero

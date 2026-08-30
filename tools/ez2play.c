@@ -501,6 +501,13 @@ static int g_shot_skip;
  * CMakeLists.txt. */
 static int g_title_probe;
 
+/* g_37dcf1c / g_1b2e7c8 - THE PLAY FIELD'S STYLE, 0-based here as the game
+ * has it and 1-based in the STYLE_<mode><n>_<player>.pvi filename. The song
+ * select's PEDAL cycles it while the option panel is up; the ctor @0x435390
+ * publishes it to g_1b2e7c8 for the panel loader, which is what this global
+ * stands in for. A mode's count is ez2_mode_style_count. */
+static int g_mix_style;
+
 /* The game's own mode index - the 13-entry table @0x488ce0 that setModeName
  * @0x414e50 searches. The effector panel's asset picks and cell layouts key
  * on this index, not on the port's enum. -1 = not the game's name. */
@@ -825,6 +832,8 @@ typedef struct {
     ez2_bga_clip   *stylepanel;              /* m_c05a8, STYLE_SELECT.str */
     int             optpanel_tried;
     int             optpanel_key;            /* page + all three indices */
+    int             stylepanel_at;           /* frame the style chart restarted */
+    int             stylepanel_style;        /* which style its row 2 shows */
     float           opt_slide;               /* f_20c6c0 */
     ez2_bga_clip   *disccur;                 /* system\SongSelect\TT_DiscCur.str */
     unsigned        disccur_frame;
@@ -920,6 +929,8 @@ static void select_free(SelectState *st)
     if (st->stylepanel) { ez2_bga_clip_free(st->stylepanel); st->stylepanel = 0; }
     st->optpanel_tried = 0;
     st->optpanel_key = -1;
+    st->stylepanel_at = 0;
+    st->stylepanel_style = -1;
     st->opt_slide = 0.0f;
     {
         int k;
@@ -1528,6 +1539,8 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
 
             st->optpanel_tried = 1;
             st->optpanel_key = -1;
+    st->stylepanel_at = 0;
+    st->stylepanel_style = -1;
             /* The ctor takes EffectPanel_catch.str in EZ2Catch and
              * EffectPanel.str everywhere else (@0x435390). */
             if (ez2_vfs_resolve(root,
@@ -1885,10 +1898,26 @@ no_list:
                                  511.0f - st->opt_slide, 0.0f);
     }
     if (st->stylepanel && st->opt_slide > 0.0f &&
-        ez2_bga_clip_frames(st->stylepanel) > 0)
+        ez2_bga_clip_frames(st->stylepanel) > 0) {
+        /* Its row 2 is the style's own name plate - the ctor seeds it
+         * `setCell(2, 0, f_c04b8[g_37dcf1c * 2])` over
+         * StyleSelect\STYLE_<mode><n>.bmp, numbered from 1. */
+        if (st->stylepanel_style != g_mix_style) {
+            char sp[256];
+
+            snprintf(sp, sizeof sp,
+                     "system\\SongSelect\\StyleSelect\\STYLE_%s%d.bmp",
+                     mode_name, g_mix_style + 1);
+            ez2_bga_clip_set_texture(st->stylepanel, 2, 0, sp);
+            st->stylepanel_style = g_mix_style;
+        }
+        /* The chart RESTARTS on each step - m_c05a8.reset() - so it plays
+         * from the frame the pedal was taken rather than free-running. */
         ez2_bga_clip_draw_at(st->stylepanel,
-                             frames % ez2_bga_clip_frames(st->stylepanel),
+                             (frames - st->stylepanel_at) %
+                                 ez2_bga_clip_frames(st->stylepanel),
                              833.0f - st->opt_slide, 317.0f);
+    }
 
     if (phase == 1) {
         ezDrawText(371, 340, "SELECT DIFFICULTY", 0xff46e1ff);
@@ -1948,6 +1977,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
        DIFFERENT sample for each of these. */
     EzSound *snd_level = 0, *snd_nolevel = 0;   /* m_bfd38 / m_bfd3c */
     EzSound *snd_efftab = 0, *snd_effsnd = 0;   /* m_bfd18 / m_bfd1c */
+    EzSound *snd_skin = 0;                     /* m_bfd40, SkinChange.wav */
     /* THE PREVIEW: system\preview\<key>.ssf, 462 of them shipped - the
      * wheel plays the cursor song's snippet after a short dwell, looped,
      * the way the cabinet does. */
@@ -2008,6 +2038,11 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
             if (ez2_vfs_resolve(root, "system\\SongSelect\\EffectSound.ssf",
                                 vp, sizeof vp))
                 snd_effsnd = ezSoundLoad(vp);
+            /* The PEDAL's own voice - update2 @0x446540 sounds m_bfd40 on
+               the skin step. */
+            if (ez2_vfs_resolve(root, "system\\SongSelect\\SkinChange.ssf",
+                                vp, sizeof vp))
+                snd_skin = ezSoundLoad(vp);
         }
     }
 
@@ -2029,6 +2064,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
             if (snd_nolevel){ ezSoundStop(snd_nolevel);ezSoundFree(snd_nolevel);}
             if (snd_efftab) { ezSoundStop(snd_efftab); ezSoundFree(snd_efftab); }
             if (snd_effsnd) { ezSoundStop(snd_effsnd); ezSoundFree(snd_effsnd); }
+            if (snd_skin)   { ezSoundStop(snd_skin);   ezSoundFree(snd_skin); }
             return 1;
         }
 
@@ -2070,6 +2106,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
             if (snd_nolevel){ ezSoundStop(snd_nolevel);ezSoundFree(snd_nolevel);}
             if (snd_efftab) { ezSoundStop(snd_efftab); ezSoundFree(snd_efftab); }
             if (snd_effsnd) { ezSoundStop(snd_effsnd); ezSoundFree(snd_effsnd); }
+            if (snd_skin)   { ezSoundStop(snd_skin);   ezSoundFree(snd_skin); }
             return picked;
         }
 
@@ -2435,6 +2472,34 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                 }
                 break;
             }
+            case EZ_IN_PEDAL:
+                /* THE PEDAL CHANGES THE PLAY FIELD'S SKIN, and only while
+                 * the option panel is up. update2 @0x446540:
+                 *
+                 *     getState(0x11) == 2 && getState(6) != 3 &&
+                 *     f_20c6bc >= 1
+                 *         -> m_bfd40 (SkinChange), g_37dcf1c += 1,
+                 *            m_c05a8.reset()
+                 *
+                 * 0x11 is P1's pedal, and the FX1 test is "not HELD", so the
+                 * two do not fight. The count is the mode's own (f_c09e0 in
+                 * the ctor - ez2_mode_style_count here) and the style panel
+                 * replays its clip on each step, which is what m_c05a8's
+                 * reset does. */
+                if (phase == 1 || st->opt_page == 0)
+                    break;
+                {
+                    int n = ez2_mode_style_count(ez2_mode_from_name(mode_name));
+
+                    if (n > 0)
+                        g_mix_style = (g_mix_style + 1) % n;
+                    st->stylepanel_at = frames;   /* the chart restarts */
+                }
+                if (snd_skin) {
+                    ezSoundStop(snd_skin);
+                    ezSoundPlay(snd_skin, 0);
+                }
+                break;
             case EZ_IN_P2_START:
                 /* The join - toggled, and announced through the move
                  * sound; the field decides at stage time whether the mode
@@ -4595,10 +4660,11 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         const char *skin_mode = (id.mode == EZ2_MODE_CV2 && gds_mode != id.mode_name)
                               ? gds_mode : ez2_mode_name(id.mode);
         g_skin = ez2_skin_load_ex(root, skin_mode, 0, o->black,
-                                  o->note_style);
+                                  o->note_style,
+                                   g_mix_style + 1);
         if (g_skin)
-            printf("skin: %s's own STYLE_%s1_0.pvi - the game's field\n",
-                   skin_mode, skin_mode);
+            printf("skin: %s's own STYLE_%s%d_0.pvi - the game's field\n",
+                   skin_mode, skin_mode, g_mix_style + 1);
     }
 
     /* The effector panel - by the mode the lanes came from, which for CV2
