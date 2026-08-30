@@ -179,3 +179,78 @@ is wrong" is.
   keys commit's press-path grade zeroing. Both traces have `rate[0] == 0.0`
   in the director block, so the grade-0 release commit is inert.
   `oracle-32735067.trace` is *stargazer* 5KeyMix nm (110 notes, no holds).
+
+---
+
+## Filed 2026-08-30, from the port session's review of `85fb1a2..65c7227`
+
+The three below came out of reading the last off-spine batch (the DDraw probe,
+the KSoundDS half, KEZPlayer's remaining vftable slots). Two are documentation
+rather than layout, and they are filed here anyway because in each case the
+port would read the source and get the behaviour wrong.
+
+### `KGraphics::m_fullscreen` (+0x4c) is read once, in a dead subexpression, and never written
+
+- **why**: not a port blocker - a correctness question about a 99.38% function
+  that may be one instruction from 100%. `src/obj405f80.cpp:125` builds the
+  bring-up flags as
+
+      (a quoted block of the reconstruction is left out of this copy)
+
+  The trailing `| 4` is unconditional, so the `m_fullscreen` term cannot
+  affect the result - it is dead as written. And `m_fullscreen` is read
+  *only* here in the whole tree (`grep -rn m_fullscreen src include` gives
+  this line and the declaration), while `include/ez2acapp.h:348` documents
+  the field as "the .ini's FullScreen answer" that init leaves behind - which
+  `Obj405F80::v2` never stores: its `.ini` answer goes to a local and to
+  `flags` bit 0 only. So either the field's comment is wrong (nothing writes
+  it, and it is not the FullScreen answer), or a store is missing from `v2`,
+  or the `? 4 : 0` term belongs to a different bit.
+- **evidence**: `Obj405F80::v2` @0x406170, the flags assembly before the
+  `m406050` call; `KGraphics::m406050` @0x406050 for what each bit means
+  (bit 0 fullscreen, bit 1 stereo-request, bit 2 build the z-buffer, bit 3
+  suppresses DDSCL_MULTITHREADED in `m405680` @0x405680).
+- **status**: open
+
+### Record what the `m_pairs` pair actually holds, at `m40f650` @0x40f650
+
+- **why**: the port's audio layer states the OPPOSITE of what these three
+  functions say, and its comment cites the original as authority.
+  `platform/common/ezaudio.c` opens with "one buffer per sample, and playing
+  it again RESTARTS it rather than layering a second copy ... a chart that
+  retriggers a sample expects the previous one to be cut." Read together, the
+  decomp says each keysound has TWO playable targets:
+
+    * `createSamples` @0x40f800 stores the `.ezi` loader's own sample in
+      word 0 of the pair, unconditionally;
+    * `createSample` @0x40f7b0 stores a CLONE (`EzSubsystem::s5` =
+      `KSoundDS::_CreateSample` @0x40eb80) in word 1 - but only when bit 0 of
+      the sample's +0x04 is clear, and `src/ksoundds.cpp` names that bit
+      "streamed". So streams get one target and static keysounds get two;
+    * `m40f650` @0x40f650 alternates between the two on the cursor in
+      `m_scratch[w]`, and `m40fbf0` @0x40fbf0 installs the picked target
+      WITHOUT stopping the previous one unless the event byte is 0x14.
+
+  `m40f650`'s current header comment describes a plain round-robin over two
+  equal slots, and `m40f880` @0x40f880's calls word 0 "the flag" - neither
+  reading survives `createSamples`, and the pair's real asymmetry (borrowed
+  source + owned clone, which is also why only word 1 is freed) is only
+  recoverable by reading three TUs at once.
+- **evidence**: @0x40f800, @0x40f7b0, @0x40f650, @0x40fbf0, @0x40f880, and
+  the `f04` bit-0 carve in `src/ksoundds.cpp`.
+- **status**: open. The port has NOT changed its audio layer on this - the
+  behavioural difference (a retriggered keysound ringing on instead of being
+  cut) wants confirming against the real game first.
+
+### Mark `Obj40D230::m40d700` @0x40d700's uninitialized `fill` as a porting landmine
+
+- **why**: the file documents the uninitialized read as faithful (`C4700`,
+  the original really does read it on the plain data paths) - which is right
+  for matching and wrong for anyone who ports the function, where the same
+  code is undefined behaviour rather than a reproduction of it. The streaming
+  ring is one of the few pieces of this batch the port will actually reuse
+  (sixteen 0x5800 chunks, refill four behind the play cursor, silence byte
+  0x80 at 8-bit), so the note is worth having in the source next to the flag.
+- **evidence**: @0x40d700, the `else` arm where `streamPos + 0x5800 < fc`
+  leaves `fill` unset.
+- **status**: open
