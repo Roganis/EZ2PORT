@@ -4010,7 +4010,7 @@ static int run_title(const char *root, const char *shot, int auto_go,
     ez2_ranking_set_alt(0);
 
     char path[2048];
-    ez2_bga_clip *loop = 0, *logo = 0, *press = 0, *outro = 0;
+    ez2_bga_clip *loop = 0, *logo = 0, *press = 0, *outro = 0, *scan = 0;
     EzSound *bgm = 0, *snd_start = 0;
     Fade fd;
     int frames = 0, go = 0, go_frame = 0;
@@ -4040,6 +4040,24 @@ static int run_title(const char *root, const char *shot, int auto_go,
        (m_12c0 = Logo\\Logo.str), the version plate (m_a48), and then either
        the attract chart or the prompt. The version plate wants its digits
        set through setCell and is not drawn yet. */
+    /* THE SCANLINE OVERLAY. The ctor @0x44e9b0 attaches
+       Common\Scanline.str to m_10a4 and update @0x44df60 never ticks it -
+       which the port read as "not drawn here" (f7e61ae) and was wrong
+       about. Confirmed against the cabinet 2026-08-30: the title screen
+       HAS a scanline. It is the second chart found attached-but-unticked
+       and then confirmed real, after the song select's style holder, and
+       both are filed in REQUESTS.md for the decomp side - update's own
+       callcmp note explains a 47-site shortfall as cross-jumped switch
+       arms, which cannot see a missing RECEIVER.
+
+       WHERE it goes is by analogy, not by reading, because the tick is
+       the missing part: the MODE select's own bg\Scanline.str (m_2f58)
+       is ticked immediately after the backdrop movie and before the
+       gradient and layout - over the backdrop, under the UI - so the
+       title's goes over its background chart and under the logo. */
+    if (ez2_vfs_resolve(root, "system\\title\\Common\\Scanline.str",
+                        path, sizeof path))
+        scan = ez2_bga_clip_open(path);
     if (ez2_vfs_resolve(root, "system\\title\\Logo\\Logo.str",
                         path, sizeof path))
         logo = ez2_bga_clip_open(path);
@@ -4117,6 +4135,8 @@ static int run_title(const char *root, const char *shot, int auto_go,
         ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff000000);
         if (loop && ez2_bga_clip_frames(loop) > 0)
             ez2_bga_clip_draw(loop, frames % ez2_bga_clip_frames(loop));
+        if (scan && ez2_bga_clip_frames(scan) > 0)
+            ez2_bga_clip_draw(scan, frames % ez2_bga_clip_frames(scan));
         if (logo && ez2_bga_clip_frames(logo) > 0)
             ez2_bga_clip_draw(logo, frames % ez2_bga_clip_frames(logo));
         /* The prompt until START, the closing chart after it - the same
@@ -4237,6 +4257,7 @@ static int run_title(const char *root, const char *shot, int auto_go,
     }
 
     ez2_bga_clip_free(loop);
+    ez2_bga_clip_free(scan);
     ez2_bga_clip_free(logo);
     ez2_bga_clip_free(press);
     ez2_bga_clip_free(outro);

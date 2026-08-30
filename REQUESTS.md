@@ -341,8 +341,14 @@ origin, so the pointer clause clears it):
   for the scanline that IS ticked; and update @0x443380's callcmp note,
   which explains a 47-site shortfall as cross-jumped arms and cannot see a
   missing RECEIVER (same callee, one fewer site).
-- **status**: open. The port currently draws NONE of these. Anything the
-  decomp finds a tick for, the port will draw.
+- **status**: open, and **the title's scanline is now CONFIRMED REAL** -
+  the project owner checked the cabinet 2026-08-30 and its title screen
+  has a scanline. That is the SECOND of these confirmed after m_c07c4, so
+  the pattern is not a coincidence and the remaining six should be treated
+  as missing ticks rather than dead art until someone says otherwise. The
+  port draws the title's scanline now (over the background chart, under
+  the logo - the position is by analogy with the mode select's own, since
+  the tick is the missing part); it draws none of the other six.
 
 ### Withdrawn from the earlier sound sweep: the result's bonus voice
 
