@@ -808,10 +808,13 @@ typedef struct {
        counters move together. This was modelled as a bool, which is why
        category two could not be reached. */
     int             opt_page;
-    int             opt_assist;              /* g_37dcee8, 0..3 */
-    int             opt_bga;                 /* g_37dced0, 0..2 */
-    int             opt_c8;                  /* g_37dcec8, page two's FX2 */
-    int             opt_a4;                  /* g_37dcea4, page one's FX3 */
+    /* The five counters the panel's four rows read, named for the globals
+       songselectinput.cpp:638 seeds them from. One per row per page, plus
+       the note arrangement which is `order`. */
+    int             opt_a4;    /* g_37dcea4, 0..0xb - page one, row 5 */
+    int             opt_c8;    /* g_37dcec8, 0..3   - page two, row 4 */
+    int             opt_ee4;   /* g_37dcee4, 0..3   - page two, row 5 */
+    int             opt_bga;   /* g_37dced0, 0..2   - page two, row 6 */
     /* THE PANEL ITSELF and the slide that brings it on. update2 @0x446540
        moves f_20c6c0 by +-50 a frame, clamped to [0, 511], toward 511 while
        the layer is up; update @0x443380 then draws the effector panel at
@@ -821,8 +824,7 @@ typedef struct {
     ez2_bga_clip   *optpanel;                /* m_20cb10, EffectPanel.str */
     ez2_bga_clip   *stylepanel;              /* m_c05a8, STYLE_SELECT.str */
     int             optpanel_tried;
-    int             optpanel_order;          /* which icon row 4 holds */
-    int             optpanel_page;           /* which category row 3 holds */
+    int             optpanel_key;            /* page + all three indices */
     float           opt_slide;               /* f_20c6c0 */
     ez2_bga_clip   *disccur;                 /* system\SongSelect\TT_DiscCur.str */
     unsigned        disccur_frame;
@@ -917,8 +919,7 @@ static void select_free(SelectState *st)
     if (st->optpanel)   { ez2_bga_clip_free(st->optpanel);   st->optpanel = 0; }
     if (st->stylepanel) { ez2_bga_clip_free(st->stylepanel); st->stylepanel = 0; }
     st->optpanel_tried = 0;
-    st->optpanel_order = -1;
-    st->optpanel_page = -1;
+    st->optpanel_key = -1;
     st->opt_slide = 0.0f;
     {
         int k;
@@ -1526,7 +1527,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             char op[1024];
 
             st->optpanel_tried = 1;
-            st->optpanel_order = -1;
+            st->optpanel_key = -1;
             /* The ctor takes EffectPanel_catch.str in EZ2Catch and
              * EffectPanel.str everywhere else (@0x435390). */
             if (ez2_vfs_resolve(root,
@@ -1800,69 +1801,83 @@ no_list:
        difficulty numbers rather than sliding in behind them. It used to be
        emitted right after the ranking table, which is near the TOP of the
        page's own drawing. */
-    /* THE OPTION PANEL, on its slide. Its row 4 slot 0 is the
-     * note-arrangement icon - the ctor seeds it
-     * `setCell(4, 0, f_bfee8[g_37dcecc])` and the table is
-     * EFFECTOR_RANDOM_OFF / _RANDOM / _SRANDOM / _PS / _FR / _MRANDOM /
-     * _HRANDOM / _MIRROR / _MIRROR_A / _KEY / _SP, which is the port's
-     * own option order - so the cell is re-set whenever the option
-     * moves rather than every frame (set_texture reloads the image). */
+    /* THE PANEL'S FOUR READOUT ROWS, and they are DIFFERENT PER PAGE -
+     * the per-mode handler re-seeds all four every tick under
+     * `if (f_20c6bc >= 1)` (songselectinput.cpp:638), switching on
+     * g_37dced4:
+     *
+     *   page one  row3 EFFECTOR_CATE_1          row4 f_bfee8[g_37dcecc]
+     *             row5 f_bfe9c[g_37dcea4]       row6 f_bff54 (fixed)
+     *   page two  row3 EFFECTOR_CATE_2          row4 f_bfed4[g_37dcec8]
+     *             row5 f_bfe5c[g_37dcee4]       row6 f_bff58[g_37dced0]
+     *
+     * ALL FOUR ARE DRIVEN NOW. The first pass drove rows 3, 4 and 6 and
+     * keyed its dirty check on `order` alone - which is CONSTANT on page
+     * two, so after the first frame there nothing was ever re-set again
+     * and every button but page one's FX2 changed a counter that no cell
+     * read. The key is the whole row set. */
     if (st->optpanel && st->opt_slide > 0.0f) {
-        /* THE PANEL'S FOUR READOUT ROWS, and they differ per PAGE - the
-         * per-mode handler re-seeds them every tick under
-         * `if (f_20c6bc >= 1)` (songselectinput.cpp:638):
-         *
-         *   page one  row3 EFFECTOR_CATE_1   row4 note arrangement
-         *             row5 f_bfe9c[g_37dcea4]  row6 fixed
-         *   page two  row3 EFFECTOR_CATE_2   row4 f_bfed4[g_37dcec8]
-         *             row5 f_bfe5c[..]         row6 f_bff58[BGA]
-         *
-         * Row 3 is the CATEGORY plate, which is what makes the second
-         * press read CATEGORY 02 rather than leaving 01 on screen.
-         * Rows 3, 4 and 6 are driven here; row 5's two tables are not
-         * modelled. Cells are set only when their value MOVES, because
-         * set_texture reloads the image. */
-        static const char *const kOptIcon[] = {
+        static const char *const kOptIcon[] = {   /* f_bfee8, 0..10 */
             "RANDOM_OFF", "RANDOM", "SRANDOM", "PS", "FR", "MRANDOM",
             "HRANDOM", "MIRROR", "MIRROR_A", "KEY", "SP"
         };
-        static const char *const kFadeIcon[] = {
+        static const char *const kFadeIcon[] = {  /* f_bfed4, 0..3 */
             "FADEOUT_OFF", "FADEOUT", "FADEIN", "BLINK"
         };
-        static const char *const kBgIcon[] = {
+        static const char *const kBgIcon[] = {    /* f_bff58, 0..2 */
             "BG_ON", "BLACK", "BG_OFF"
         };
-        int want = (st->opt_page == 1) ? st->order : -1;
+        /* f_bfe5c, 0..3 - the ctor spells these three in mixed case. */
+        static const char *const kRevIcon[] = {
+            "Reverse_off", "Reverse_on", "4D_on", "5D_on"
+        };
+        char ip[256];
+        int r4, r5, r6, key;
 
-        if (st->optpanel_page != st->opt_page) {
-            char ip[256];
-
+        if (st->opt_page == 1) {
+            r4 = (st->order >= 0 && st->order < 11) ? st->order : 0;
+            r5 = st->opt_a4 % 12;
+            r6 = 0;
+        } else {
+            r4 = st->opt_c8 & 3;
+            r5 = st->opt_ee4 & 3;
+            r6 = st->opt_bga % 3;
+        }
+        /* One key over the page and all three indices - a cell is only
+         * re-set when something it shows MOVED, because set_texture
+         * reloads the image from disk. */
+        key = (st->opt_page << 24) | (r4 << 16) | (r5 << 8) | r6;
+        if (st->optpanel_key != key) {
             snprintf(ip, sizeof ip,
                      "system\\SongSelect\\Effector\\EFFECTOR_CATE_%d.bmp",
                      st->opt_page);
             ez2_bga_clip_set_texture(st->optpanel, 3, 0, ip);
-            st->optpanel_page = st->opt_page;
-            st->optpanel_order = -2;   /* rows 4/6 belong to the page */
-        }
-        if (st->optpanel_order != want) {
-            char ip[256];
 
-            if (st->opt_page == 1 && st->order >= 0 && st->order < 11)
+            snprintf(ip, sizeof ip,
+                     "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
+                     st->opt_page == 1 ? kOptIcon[r4] : kFadeIcon[r4]);
+            ez2_bga_clip_set_texture(st->optpanel, 4, 0, ip);
+
+            if (st->opt_page == 1)
                 snprintf(ip, sizeof ip,
-                         "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
-                         kOptIcon[st->order]);
+                         "system\\SongSelect\\Effector\\EFFECTOR_NOTE_%02d.bmp",
+                         r5 + 1);          /* the ctor loads i+1 */
+            else
+                snprintf(ip, sizeof ip,
+                         "system\\SongSelect\\Effector\\Effector_%s.bmp",
+                         kRevIcon[r5]);
+            ez2_bga_clip_set_texture(st->optpanel, 5, 0, ip);
+
+            if (st->opt_page == 1)
+                snprintf(ip, sizeof ip,
+                         "system\\SongSelect\\Effector\\EFFECTOR_AUTO_DISABLE.bmp");
             else
                 snprintf(ip, sizeof ip,
                          "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
-                         kFadeIcon[st->opt_c8 & 3]);
-            ez2_bga_clip_set_texture(st->optpanel, 4, 0, ip);
-            if (st->opt_page == 2) {
-                snprintf(ip, sizeof ip,
-                         "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
-                         kBgIcon[st->opt_bga % 3]);
-                ez2_bga_clip_set_texture(st->optpanel, 6, 0, ip);
-            }
-            st->optpanel_order = want;
+                         kBgIcon[r6]);
+            ez2_bga_clip_set_texture(st->optpanel, 6, 0, ip);
+
+            st->optpanel_key = key;
         }
         if (ez2_bga_clip_frames(st->optpanel) > 0)
             ez2_bga_clip_draw_at(st->optpanel,
@@ -2290,7 +2305,12 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
             case EZ_IN_EFFECT4:
                 if (phase == 1)
                     break;
-                if (st->opt_page >= 1) {
+                /* The BGA counter is the LAST page's row 6 - page two
+                 * where there are two, page one in RubyMix which has only
+                 * the one (its handler is flat, no g_37dced4 switch). */
+                if (st->opt_page >= 1 &&
+                    (st->opt_page == 2 ||
+                     ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY)) {
                     /* BGA display, g_37dced0 @0x37dced0 - 0 BG ON, 1 BLACK,
                      * 2 BG OFF (cardreader/03-player-options.md).
                      * It sits on the SECOND page's arm in input5KeyMix
@@ -2342,7 +2362,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                         if (ev[i].channel == EZ_IN_EFFECT2)
                             st->opt_c8 = (st->opt_c8 + 1) % 4;
                         else
-                            st->opt_assist = (st->opt_assist + 1) % 4;
+                            st->opt_ee4 = (st->opt_ee4 + 1) % 4;
                     }
                     if (snd_effsnd) {
                         ezSoundStop(snd_effsnd);
