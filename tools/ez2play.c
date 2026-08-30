@@ -1911,12 +1911,18 @@ no_list:
             ez2_bga_clip_set_texture(st->stylepanel, 2, 0, sp);
             st->stylepanel_style = g_mix_style;
         }
-        /* The chart RESTARTS on each step - m_c05a8.reset() - so it plays
-         * from the frame the pedal was taken rather than free-running. */
-        ez2_bga_clip_draw_at(st->stylepanel,
-                             (frames - st->stylepanel_at) %
-                                 ez2_bga_clip_frames(st->stylepanel),
-                             833.0f - st->opt_slide, 317.0f);
+        /* IT PLAYS ONCE AND STOPS. The ctor attaches it with the loop flag
+         * CLEAR - `m_c05a8.attach(res, 0)`, against the effect panel's
+         * `attach(res, 1)` - and m403940 on a finished non-looping chart
+         * returns without drawing (`if (isDone()) { if (f4 == 0) return 0;
+         * reset(); }`). So it runs its animation on the frame the pedal was
+         * taken and then shows nothing until the next press resets it. The
+         * modulo here made it loop forever, which is what was reported. */
+        int sf = frames - st->stylepanel_at;
+
+        if (sf >= 0 && sf < ez2_bga_clip_frames(st->stylepanel))
+            ez2_bga_clip_draw_at(st->stylepanel, sf,
+                                 833.0f - st->opt_slide, 317.0f);
     }
 
     if (phase == 1) {
