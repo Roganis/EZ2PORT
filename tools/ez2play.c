@@ -795,6 +795,12 @@ typedef struct {
     int             rank_tried;
     ez2_mode_ranking ranktab;
     int             rank_for;                /* which cursor it holds; -1 */
+    /* THE OPTION LAYER - f_20c6bc @0x20c6bc, toggled by FX1. While it is up
+     * FX2/FX3/FX4 are the three player options instead of the category
+     * pager; the counters are the game's own (cardreader/03). */
+    int             opt_on;
+    int             opt_assist;              /* g_37dcee8, 0..3 */
+    int             opt_bga;                 /* g_37dced0, 0..2 */
     ez2_bga_clip   *disccur;                 /* system\SongSelect\TT_DiscCur.str */
     unsigned        disccur_frame;
 } SelectState;
@@ -1728,12 +1734,19 @@ no_list:
     if (phase == 1) {
         ezDrawText(371, 340, "SELECT DIFFICULTY", 0xff46e1ff);
         ezDrawText(16, SCREEN_H - 26,
-                   "A/Q OR S/K TIER   F BACK   ENTER PLAY", 0xff707070);
-    } else {
+                   "SCRATCH OR B1/B5 TIER   B3 BACK   ENTER PLAY",
+                   0xff707070);
+    } else if (st->opt_on) {
+        /* The layer FX1 raises, and what the other three do while it is up. */
         ezDrawText(16, SCREEN_H - 26,
-                   native
-                       ? "A/Q SONG  S/K LEVEL  L/SPC CAT  F LIST  ; NOTE  ENTER PLAY  ESC QUIT"
-                       : "A/Q SONG   S/K LEVEL   ; NOTE   ENTER PLAY   ESC QUIT",
+                   "OPTIONS:  FX2 NOTE   FX3 ASSIST   FX4 BGA   FX1 CLOSE",
+                   0xff46e1ff);
+    } else {
+        /* 640px at 9px a glyph is about 70 characters; the long form ran
+           off the right edge. */
+        ezDrawText(16, SCREEN_H - 26,
+                   "SCRATCH SONG  B1/B5 LEVEL  FX2/FX3 CAT  FX1 OPTIONS  "
+                   "ENTER PLAY",
                    0xff707070);
     }
 }
@@ -1998,16 +2011,19 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                     }
                 break;
             }
-            case EZ_IN_KEY7:
+            case EZ_IN_EFFECT1:
                 if (phase == 1)
                     break;
-                /* The game's first-page option steps on button 7, and its
-                 * ring differs per mode (PORT-DELTAS, song-select behaviour
-                 * 1) - ez2_order_option_next carries the thirteen handlers'
-                 * own hop tables. */
-                st->order = (int)ez2_order_option_next(
-                    ez2_mode_from_name(mode_name),
-                    (ez2_order_option)st->order);
+                /* THE OPTION LAYER. update2 @0x446540 toggles f_20c6bc on
+                 * cab input 6 - FX1 - with neither pedal (0x11, 0x19) down,
+                 * and that one flag is what re-points FX2/FX3/FX4 from the
+                 * category pager to the three player options. Pressing it
+                 * again closes the layer. */
+                st->opt_on = !st->opt_on;
+                if (snd_move) {
+                    ezSoundStop(snd_move);
+                    ezSoundPlay(snd_move, 0);
+                }
                 break;
             case EZ_IN_KEY3:
                 if (phase == 1) {
@@ -2020,23 +2036,52 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                  * page has no text list (see SelectState.list_on). */
                 st->list_on = !st->list_on;
                 break;
-            case EZ_IN_KEY6:
-            case EZ_IN_PEDAL: {
-                if (phase == 1)
+            case EZ_IN_EFFECT4:
+                if (phase == 1 || !st->opt_on)
                     break;
-                /* THE CATEGORY PAGER - m4445c0's step rules, with the
-                 * per-mode skip ranges preserved (RubyMix and 5KeyMix each
-                 * lack a run of banks) and the wrap at 0x2e. The game pages
-                 * on its keys 7/8; the port puts next on KEY6 and previous
-                 * on the pedal. Radio modes and CV2 have no pager. */
+                /* BGA display, g_37dced0 @0x37dced0 - 0 BG ON, 1 BLACK,
+                 * 2 BG OFF (cardreader/03-player-options.md). inputRubyMix
+                 * steps it on cab 9 while the layer is up. The port draws
+                 * the BGA off --bga rather than off an option, so this
+                 * tracks the counter and nothing reads it yet. */
+                st->opt_bga = (st->opt_bga + 1) % 3;
+                break;
+            case EZ_IN_EFFECT2:
+            case EZ_IN_EFFECT3: {
                 ez2_mode pm = ez2_mode_from_name(mode_name);
                 int v = st->cat;
 
+                if (phase == 1)
+                    break;
+                /* WITH THE LAYER UP the same two buttons are two of the
+                 * three player options: cab 7 steps the note arrangement
+                 * (g_37dcecc, 0..10 OFF..SP) and cab 8 the auto assist
+                 * (g_37dcee8, 0..3). The order ring differs per mode
+                 * (PORT-DELTAS, song-select behaviour 1) -
+                 * ez2_order_option_next carries the handlers' hop tables. */
+                if (st->opt_on) {
+                    if (ev[i].channel == EZ_IN_EFFECT2)
+                        st->order = (int)ez2_order_option_next(
+                            ez2_mode_from_name(mode_name),
+                            (ez2_order_option)st->order);
+                    else
+                        st->opt_assist = (st->opt_assist + 1) % 4;
+                    break;
+                }
+                /* THE CATEGORY PAGER - m4445c0 @0x4445c0, keys 7 (up) and
+                 * 8 (down) by its own header, gated on neither pedal being
+                 * down, with the per-mode skip ranges preserved (RubyMix
+                 * and 5KeyMix each lack a run of banks) and the wrap at
+                 * 0x2e. The port used to page on KEY6 and the pedal, from a
+                 * comment that read "the game pages on its keys 7/8" and
+                 * took 7/8 for play keys; src/effectorinput.cpp reads
+                 * getState(6..9) as its four buttons, so they are FX2/FX3.
+                 * Radio modes and CV2 have no pager. */
                 if (pm >= EZ2_MODE_5RADIO && pm <= EZ2_MODE_14RADIO)
                     break;
                 if (pm == EZ2_MODE_CV2)
                     break;
-                if (ev[i].channel == EZ_IN_KEY6) {          /* page down */
+                if (ev[i].channel == EZ_IN_EFFECT3) {       /* page down */
                     if (v >= 0x2e)
                         st->cat = 0;
                     else if (pm == EZ2_MODE_RUBY && v >= 0x1e && v <= 0x24)
