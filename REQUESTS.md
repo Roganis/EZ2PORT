@@ -25,7 +25,25 @@ is wrong" is.
   rail cannot be rendered.
 - **evidence**: the call sites inside `m438d30` (src/songselectpage.cpp);
   the vtable/class of Obj4323C0 names the body.
-- **status**: open
+- **status**: done (2026-08-30, read from `src/songselectquad.cpp` @0x4323c0,
+  integrated at 69.16% - a scheduler wall, semantics verified against the
+  original bytes). One marker is ONE TEXTURED QUAD:
+
+      p = elems[(i + 5*count) % count].item      // the entry's own KTexture,
+                                                 // director+0x130, stride 0x374
+      setBlend(2, 2)                             // additive
+      c = grey<<24 | grey<<16 | grey<<8 | grey   // brightness in all 4 channels
+      m404c50(p, x - off - 50,                   // both rail sites: off = 0
+              (p->h - p->h*frac) * 0.5 + y + 41, // frac = 0 at both sites too
+              p->w, p->h * frac,                 // so w = p->w, h = 0 ...
+              0, 0, 1, 1, c, 0xffffffff)
+
+  The zero height is NOT a zero-height quad: `m404c50` @0x404c50 substitutes
+  the texture's own w/h for a 0 argument (`if (w==0) w=tex->w; if (h==0)
+  h=tex->h;` - src/kgraphicsquad.cpp:482). So at the rail's `frac = 0` the
+  marker draws at NATURAL size, top-left at (76.5 - 50, yy + 41 + p->h/2),
+  tinted `bright` additively, full uv. (The original also loads 200.0f into
+  xmm2 right before the call and never uses it - a dead load, no semantics.)
 
 ### The disc pulse globals' writer (g_37dcf30 / g_37dcf34 / g_37dcf38)
 
@@ -34,7 +52,16 @@ is wrong" is.
   the focus has no heartbeat. Whatever animates them is unreconstructed.
 - **evidence**: the three globals' writers in `.text` (readers are in
   m431ae0 @0x431ae0 and m4394e0 @0x4394e0).
-- **status**: open
+- **status**: done (2026-08-30) - **there is no writer. The port's zeros ARE
+  the original's behaviour.** A byte scan of the whole `.text` for the three
+  addresses finds exactly two clusters: the READS inside m431ae0
+  (fild/cvtsi2ss at 0x431e42..0x432082) and one WRITE - the zero-clear at
+  0x4482c0..0x4482d0, which is inside SongSelectDirector::update2 @0x446540's
+  confirm phase (case 9, already in src/songselectupdate2.cpp: `g_37dcf30 =
+  g_37dcf34 = g_37dcf38 = 0`). Nothing ever stores a non-zero value: the
+  globals live in zero-initialized .bss and are only ever cleared. The
+  focused disc has no heartbeat in the original either - the three are dead
+  tuning knobs (debugger-poked, or vestigial). Do not animate them.
 
 ### What consumes the eased angle pair at +0x20c0d4 / +0x20c0d8
 
@@ -42,7 +69,15 @@ is wrong" is.
   angle a third per tick, and nothing reconstructed reads either field. The
   port reproduces the arithmetic but drives nothing with it.
 - **evidence**: the fields' readers in `.text` outside the input handlers.
-- **status**: open
+- **status**: done (2026-08-30) - **there are none.** A byte scan for the two
+  displacements finds every reference between 0x43a32f and 0x442ccc, and
+  every one of those addresses falls inside the thirteen mode-input handlers
+  (the lowest cluster is inputEZ2Catch @0x43a150, the highest 7StreetMix
+  @0x442770). No draw routine, no update, nothing else reads either field:
+  the eased angle pair is write-only state - computed, eased, and never
+  consumed, presumably vestigial from an older wheel renderer. The port
+  reproducing the arithmetic and driving nothing with it is exactly what the
+  original does.
 
 ### The EZ2DJ 1st background format's PLAYER
 
@@ -52,7 +87,27 @@ is wrong" is.
   is unreconstructed, so those songs keep the legacy playback path.
 - **evidence**: the readers of +0x102138 / +0x103538 in the BackGround
   classes (the parser is @0x41b0c0 / @0x46b0e0, src/bgparse1st.cpp).
-- **status**: open
+- **status**: done (2026-08-30) - **the runtime is reconstructed, and it is
+  the SAME script engine the SCR0 path uses.** Both parsers fill one table of
+  0x14-byte `BgScriptRec { int measure; int beat; void *payload[3]; }`
+  records at +0x102134 (include/backgrounds.h; the catch class 0xc lower),
+  and the cursor at +0x103538 (`m_scriptCur`) belongs to the shared player:
+
+  * **The two per-frame words are a MEASURE / BEAT pair** in the script
+    clock's units. The walker `m41b370` @0x41b370 (src/backgrounds.cpp; catch
+    twin m46b3e0) reads `t = owner->clock->tick() >> 2`, splits it as
+    `t / 0xc0` measures + `t % 0xc0` beats (192 per measure), and fires the
+    head record when `r->measure*0xc0 + r->beat - 0xc < now`.
+  * **The cursor advances one record per fire**: latch the record's three
+    payloads, `m_scriptIndex += 1`, `m_scriptCur = &m_script[m_scriptIndex]`.
+  * **Per payload** (its first word is the sub-record KIND the parser
+    (a quoted block of the reconstruction is left out of this copy)
+  * **Per frame**, `m45c890` @0x45c890 ticks each latched chart; while
+    f102124 is up only slot 0 ticks, and a non-zero slot in state 1 whose
+    chart runs out clears the hold.
+
+  So the port does not need a second player: feed the 1st-format parse into
+  the same script engine as SCR0, with the two words as measure/beat.
 
 ---
 
