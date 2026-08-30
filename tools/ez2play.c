@@ -3778,6 +3778,14 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     char path[2048];
     ez2_bga_video *bg = 0;
     EzSound *bgm = 0, *snd_hidden = 0;
+    /* THE FOUR THE SCREEN ACTUALLY USES. The ctor @0x448550 makes eight
+       samples and update2 @0x44c860 plays them: select.wav on every wheel
+       step, ModeTap_fx.wav on the page cycle, decide.wav on the confirm,
+       and timecount.wav once a second over the last ten. The port had only
+       the BGM and the hidden-code sting, so nothing a player pressed made
+       a sound. */
+    EzSound *snd_move = 0, *snd_tap = 0, *snd_decide = 0, *snd_tick = 0;
+    int last_tick_secs = -1;
     Fade fd;
     int frames = 0, cur = 0 /* the basic page's own seed: 5KeyMix */;
     int go = 0, page = 0, i, j;
@@ -3902,6 +3910,19 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
         }
     }
 
+    if (ez2_vfs_resolve(root, "system\\ModeSelect\\select.ssf", path,
+                        sizeof path))
+        snd_move = ezSoundLoad(path);
+    if (ez2_vfs_resolve(root, "system\\ModeSelect\\ModeTap_fx.ssf", path,
+                        sizeof path))
+        snd_tap = ezSoundLoad(path);
+    if (ez2_vfs_resolve(root, "system\\ModeSelect\\decide.ssf", path,
+                        sizeof path))
+        snd_decide = ezSoundLoad(path);
+    if (ez2_vfs_resolve(root, "system\\ModeSelect\\timecount.ssf", path,
+                        sizeof path))
+        snd_tick = ezSoundLoad(path);
+
     if (bgm)
         ezSoundPlay(bgm, 1);
 
@@ -3914,6 +3935,16 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
 
         if (secs < 0)
             secs = 0;
+        /* m44b750 @0x44b750 plays it on the SECOND's edge, and only while
+           the screen has not already decided: `if (f95fc == 0 && f95d8 <
+           10)`. */
+        if (!go && secs < 10 && secs != last_tick_secs) {
+            if (snd_tick) {
+                ezSoundStop(snd_tick);
+                ezSoundPlay(snd_tick, 0);
+            }
+            last_tick_secs = secs;
+        }
         if (go && fade_gone(&fd, frames))
             break;
         /* The countdown confirms for you - m44b750 @0x44b750 sets f95fc and
@@ -4060,15 +4091,29 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                    cabinet's mode select reads at all. */
                 page = (page + 1) % 5;
                 cur = kPageSeed[page];
+                if (snd_tap) {
+                    ezSoundStop(snd_tap);
+                    ezSoundPlay(snd_tap, 0);
+                }
                 break;
             case EZ_IN_SCRATCH_UP:
                 cur = (cur < kPageHi[page]) ? cur + 1 : kPageLo[page];
+                if (snd_move) {
+                    ezSoundStop(snd_move);
+                    ezSoundPlay(snd_move, 0);
+                }
                 break;
             case EZ_IN_SCRATCH_DOWN:
                 cur = (cur > kPageLo[page]) ? cur - 1 : kPageHi[page];
+                if (snd_move) {
+                    ezSoundStop(snd_move);
+                    ezSoundPlay(snd_move, 0);
+                }
                 break;
             case EZ_IN_START:
                 go = 1;
+                if (snd_decide)
+                    ezSoundPlay(snd_decide, 0);
                 fade_leave(&fd, frames);
                 break;
             default:
@@ -4082,6 +4127,10 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
         ezSoundFree(bgm);
     }
     if (snd_hidden) { ezSoundStop(snd_hidden); ezSoundFree(snd_hidden); }
+    if (snd_move)   { ezSoundStop(snd_move);   ezSoundFree(snd_move); }
+    if (snd_tap)    { ezSoundStop(snd_tap);    ezSoundFree(snd_tap); }
+    if (snd_decide) { ezSoundStop(snd_decide); ezSoundFree(snd_decide); }
+    if (snd_tick)   { ezSoundStop(snd_tick);   ezSoundFree(snd_tick); }
     ez2_bga_video_free(bg);
     ez2_bga_clip_free(scanline);
     ez2_bga_clip_free(layout);
