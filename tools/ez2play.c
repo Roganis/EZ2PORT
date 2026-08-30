@@ -3766,8 +3766,13 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
      * prefix-matched key stream against the three pads at 0x4adde8 - code 0
      * is buttons 6,7,8,9 (it raises the e_rank flag and swaps the secret
      * tables in), code 1 is 6,7,6,7 (the sound only), code 2 is empty. A
-     * false start restarts the stream from the key that broke it. The cab's
-     * code->button map is unread; the port puts codes 6..9 on KEY1..KEY4. */
+     * false start restarts the stream from the key that broke it.
+     *
+     * CAB INPUTS 6..9 ARE THE EFFECTOR ROW. This used to say the map was
+     * unread and put the codes on KEY1..KEY4; src/effectorinput.cpp reads
+     * getState(6)/(7)/(8)/(9) as its four buttons, which names them. So the
+     * codes are FX1..FX4 and the pads are typed here in cab numbering with
+     * the channels derived, rather than renumbered by hand. */
     static const int kCode0[] = { 6, 7, 8, 9, -1 };
     static const int kCode1[] = { 6, 7, 6, 7, -1 };
     const int *codes[2];
@@ -3949,8 +3954,9 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
              * stream as cab codes 6..12 (m44c690's matcher, transcribed -
              * any prefix keeps the stream, a full match at the terminator
              * fires once, no prefix restarts from this key alone). */
-            if (ev[k].channel >= EZ_IN_KEY1 && ev[k].channel <= EZ_IN_KEY7) {
-                int code = 6 + (ev[k].channel - EZ_IN_KEY1);
+            if (ev[k].channel >= EZ_IN_EFFECT1 &&
+                ev[k].channel <= EZ_IN_EFFECT4) {
+                int code = 6 + (ev[k].channel - EZ_IN_EFFECT1);
                 int keep = 0, ci2, m;
 
                 if (cmdlen < 20)
@@ -3982,8 +3988,13 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                 }
             }
             switch (ev[k].channel) {
-            case EZ_IN_PEDAL:
-                /* The page cycle - the chord's own seeds. */
+            case EZ_IN_EFFECT1:
+                /* THE PAGE CYCLE IS FX1. update2 @0x44c860 spells the chord
+                   `getState(6) == 2` with neither join key (4, 1P start, and
+                   5, 2P start) down or held - cab input 6, which
+                   src/effectorinput.cpp names as the first effector button.
+                   The port had it on the pedal, which is not a thing the
+                   cabinet's mode select reads at all. */
                 page = (page + 1) % 5;
                 cur = kPageSeed[page];
                 break;
