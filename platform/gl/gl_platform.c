@@ -574,7 +574,20 @@ EzTexture *ezTextureLoad(const char *path)
         return 0;
     }
     free(bytes);
-    ez2_image_punch_key(&img, 1);
+    /* BLACK ONLY, because that is all the engine keys. KGraphics::loadTexture
+     * @0x408d00 (../../../src/loadtexture.cpp, matched) sets the key on every
+     * texture it loads and sets it to ZERO:
+     *
+     *     (a quoted block of the reconstruction is left out of this copy)
+     *
+     * There is no white key in the original, and the white heuristic here was
+     * punching bright art out of its own texture: the title corridor's lit
+     * floor panels are near-white, so on the frames whose border happened to
+     * sample white the panels went transparent and the screen flickered
+     * black. 807 of the 34,210 shipped system textures key on white and
+     * nothing else - every one of them was being cut against a colour the
+     * game never cuts on. */
+    ez2_image_punch_key(&img, 0);
 
     t = texture_from_rgba(img.rgba, img.width, img.height);
     ez2_image_free(&img);

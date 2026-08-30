@@ -62,8 +62,15 @@ int ez2_abm_probe(const unsigned char *data, size_t n,
  * solid fill, not a cutout), and the alpha ramps with distance from the key so
  * edges do not alias.
  *
- * `allow_white` = 0 keys black only. Pass 0 for layers drawn with an opaque
- * blend, where a white border on bright art would punch out the art itself.
+ * `allow_white` = 0 keys black only, AND THAT IS WHAT THE GAME DOES. The
+ * matched KGraphics::loadTexture @0x408d00 keys every texture it loads on
+ * ZERO (`SetColorKey(DDCKEY_SRCBLT, {0, 0})`) - there is no white key in the
+ * original, no border sampling and no majority vote. The renderers therefore
+ * pass 0; the white path stays for the inspection tools, which use it to show
+ * how a sprite was authored. Passing 1 on a render path punches bright art
+ * out of its own texture - 807 of the 34,210 shipped system textures key on
+ * white and nothing else, and the title screen's lit floor panels flickering
+ * black is what it looks like.
  *
  * Returns 1 if a key was applied, 0 if the image was left alone. */
 int ez2_image_punch_key(ez2_image *img, int allow_white);

@@ -3438,7 +3438,7 @@ static int run_title(const char *root, const char *shot, int auto_go)
     ez2_ranking_set_alt(0);
 
     char path[2048];
-    ez2_bga_clip *loop = 0, *press = 0;
+    ez2_bga_clip *loop = 0, *logo = 0, *press = 0;
     EzSound *bgm = 0;
     Fade fd;
     int frames = 0, go = 0;
@@ -3446,6 +3446,18 @@ static int run_title(const char *root, const char *shot, int auto_go)
     if (ez2_vfs_resolve(root, "system\\title\\titleloop\\Title.str",
                         path, sizeof path))
         loop = ez2_bga_clip_open(path);
+    /* THE LOGO IS ITS OWN CHART, and it was simply never opened - which is
+       why the attract screen had a corridor and no EZ2AC on it. The matched
+       TitleDirector ctor @0x44e9b0 (../../src/titlector.cpp) loads five
+       looping charts under System\\Title, and its update @0x44df60
+       (../../src/titledirector.cpp) ticks them in this order: the background
+       (m_1d4 = TitleLoop\\Title.str), the coin chart while it runs, THE LOGO
+       (m_12c0 = Logo\\Logo.str), the version plate (m_a48), and then either
+       the attract chart or the prompt. The version plate wants its digits
+       set through setCell and is not drawn yet. */
+    if (ez2_vfs_resolve(root, "system\\title\\Logo\\Logo.str",
+                        path, sizeof path))
+        logo = ez2_bga_clip_open(path);
     if (ez2_vfs_resolve(root, "system\\title\\Common\\pressstart.str",
                         path, sizeof path))
         press = ez2_bga_clip_open(path);
@@ -3471,6 +3483,8 @@ static int run_title(const char *root, const char *shot, int auto_go)
         ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff000000);
         if (loop && ez2_bga_clip_frames(loop) > 0)
             ez2_bga_clip_draw(loop, frames % ez2_bga_clip_frames(loop));
+        if (logo && ez2_bga_clip_frames(logo) > 0)
+            ez2_bga_clip_draw(logo, frames % ez2_bga_clip_frames(logo));
         if (press && ez2_bga_clip_frames(press) > 0)
             ez2_bga_clip_draw(press, frames % ez2_bga_clip_frames(press));
         if (!loop)
@@ -3495,6 +3509,7 @@ static int run_title(const char *root, const char *shot, int auto_go)
         ezSoundFree(bgm);
     }
     ez2_bga_clip_free(loop);
+    ez2_bga_clip_free(logo);
     ez2_bga_clip_free(press);
     return go && ezPlatformPump();
 }
