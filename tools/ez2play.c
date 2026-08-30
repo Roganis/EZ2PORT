@@ -798,9 +798,20 @@ typedef struct {
     /* THE OPTION LAYER - f_20c6bc @0x20c6bc, toggled by FX1. While it is up
      * FX2/FX3/FX4 are the three player options instead of the category
      * pager; the counters are the game's own (cardreader/03). */
-    int             opt_on;
+    /* f_20c6bc: 0 CLOSED, 1 category one, 2 category two. FX1 steps it and
+       the THIRD press closes - update2 @0x446540's non-Ruby arm is
+       `if (f_20c6bc == 2) f_20c6bc = 0; else f_20c6bc++`, and RubyMix's own
+       arm closes at 1 instead, so that mode has a single page. The same
+       press also flips g_37dced4 in the per-mode handler
+       (`if (getState(6) == 2 && f_20c6bc >= 1) { g_37dced4++; if (== 2) =
+       0; }`), which is the READOUT page - so page = opt_page - 1 and the two
+       counters move together. This was modelled as a bool, which is why
+       category two could not be reached. */
+    int             opt_page;
     int             opt_assist;              /* g_37dcee8, 0..3 */
     int             opt_bga;                 /* g_37dced0, 0..2 */
+    int             opt_c8;                  /* g_37dcec8, page two's FX2 */
+    int             opt_a4;                  /* g_37dcea4, page one's FX3 */
     /* THE PANEL ITSELF and the slide that brings it on. update2 @0x446540
        moves f_20c6c0 by +-50 a frame, clamped to [0, 511], toward 511 while
        the layer is up; update @0x443380 then draws the effector panel at
@@ -810,7 +821,8 @@ typedef struct {
     ez2_bga_clip   *optpanel;                /* m_20cb10, EffectPanel.str */
     ez2_bga_clip   *stylepanel;              /* m_c05a8, STYLE_SELECT.str */
     int             optpanel_tried;
-    int             optpanel_order;          /* which icon its cell holds */
+    int             optpanel_order;          /* which icon row 4 holds */
+    int             optpanel_page;           /* which category row 3 holds */
     float           opt_slide;               /* f_20c6c0 */
     ez2_bga_clip   *disccur;                 /* system\SongSelect\TT_DiscCur.str */
     unsigned        disccur_frame;
@@ -906,6 +918,7 @@ static void select_free(SelectState *st)
     if (st->stylepanel) { ez2_bga_clip_free(st->stylepanel); st->stylepanel = 0; }
     st->optpanel_tried = 0;
     st->optpanel_order = -1;
+    st->optpanel_page = -1;
     st->opt_slide = 0.0f;
     {
         int k;
@@ -1500,7 +1513,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
          * frame toward 511 while the layer is up and toward 0 while it is
          * down, clamped at both ends. Nothing eases it; the game moves it
          * in flat 50-pixel jumps, which is ten frames end to end. */
-        if (st->opt_on) {
+        if (st->opt_page >= 1) {
             st->opt_slide += 50.0f;
             if (st->opt_slide >= 511.0f)
                 st->opt_slide = 511.0f;
@@ -1541,20 +1554,61 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
          * own option order - so the cell is re-set whenever the option
          * moves rather than every frame (set_texture reloads the image). */
         if (st->optpanel && st->opt_slide > 0.0f) {
+            /* THE PANEL'S FOUR READOUT ROWS, and they differ per PAGE - the
+             * per-mode handler re-seeds them every tick under
+             * `if (f_20c6bc >= 1)` (songselectinput.cpp:638):
+             *
+             *   page one  row3 EFFECTOR_CATE_1   row4 note arrangement
+             *             row5 f_bfe9c[g_37dcea4]  row6 fixed
+             *   page two  row3 EFFECTOR_CATE_2   row4 f_bfed4[g_37dcec8]
+             *             row5 f_bfe5c[..]         row6 f_bff58[BGA]
+             *
+             * Row 3 is the CATEGORY plate, which is what makes the second
+             * press read CATEGORY 02 rather than leaving 01 on screen.
+             * Rows 3, 4 and 6 are driven here; row 5's two tables are not
+             * modelled. Cells are set only when their value MOVES, because
+             * set_texture reloads the image. */
             static const char *const kOptIcon[] = {
                 "RANDOM_OFF", "RANDOM", "SRANDOM", "PS", "FR", "MRANDOM",
                 "HRANDOM", "MIRROR", "MIRROR_A", "KEY", "SP"
             };
+            static const char *const kFadeIcon[] = {
+                "FADEOUT_OFF", "FADEOUT", "FADEIN", "BLINK"
+            };
+            static const char *const kBgIcon[] = {
+                "BG_ON", "BLACK", "BG_OFF"
+            };
+            int want = (st->opt_page == 1) ? st->order : -1;
 
-            if (st->optpanel_order != st->order &&
-                st->order >= 0 && st->order < 11) {
+            if (st->optpanel_page != st->opt_page) {
                 char ip[256];
 
                 snprintf(ip, sizeof ip,
-                         "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
-                         kOptIcon[st->order]);
+                         "system\\SongSelect\\Effector\\EFFECTOR_CATE_%d.bmp",
+                         st->opt_page);
+                ez2_bga_clip_set_texture(st->optpanel, 3, 0, ip);
+                st->optpanel_page = st->opt_page;
+                st->optpanel_order = -2;   /* rows 4/6 belong to the page */
+            }
+            if (st->optpanel_order != want) {
+                char ip[256];
+
+                if (st->opt_page == 1 && st->order >= 0 && st->order < 11)
+                    snprintf(ip, sizeof ip,
+                             "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
+                             kOptIcon[st->order]);
+                else
+                    snprintf(ip, sizeof ip,
+                             "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
+                             kFadeIcon[st->opt_c8 & 3]);
                 ez2_bga_clip_set_texture(st->optpanel, 4, 0, ip);
-                st->optpanel_order = st->order;
+                if (st->opt_page == 2) {
+                    snprintf(ip, sizeof ip,
+                             "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
+                             kBgIcon[st->opt_bga % 3]);
+                    ez2_bga_clip_set_texture(st->optpanel, 6, 0, ip);
+                }
+                st->optpanel_order = want;
             }
             if (ez2_bga_clip_frames(st->optpanel) > 0)
                 ez2_bga_clip_draw_at(st->optpanel,
@@ -1820,11 +1874,14 @@ no_list:
                    "SCRATCH OR B2/B4 LEVEL   B1/B3/B5 DECIDE   "
                    "ENTER BACK",
                    0xff707070);
-    } else if (st->opt_on) {
-        /* The layer FX1 raises, and what the other three do while it is up. */
-        ezDrawText(16, SCREEN_H - 26,
-                   "OPTIONS:  FX2 NOTE   FX3 ASSIST   FX4 BGA   FX1 CLOSE",
-                   0xff46e1ff);
+    } else if (st->opt_page >= 1) {
+        char ol[96];
+
+        snprintf(ol, sizeof ol,
+                 "OPTIONS CATEGORY %d:  FX2/FX3 STEP  FX4 BGA  FX1 %s  "
+                 "B1/B3/B5 OK",
+                 st->opt_page, st->opt_page == 1 ? "NEXT" : "CLOSE");
+        ezDrawText(16, SCREEN_H - 26, ol, 0xff46e1ff);
     } else {
         /* 640px at 9px a glyph is about 70 characters; the long form ran
            off the right edge. */
@@ -2130,6 +2187,19 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
 
                 if (picked)
                     break;
+                /* WITH THE PANEL UP THE WHITE KEYS CONFIRM THE OPTIONS, not
+                 * the song: update2's `confirm:` block closes on
+                 * getState(0xa|0xc|0xe), clearing f_20c6bc and g_37dced4 and
+                 * sounding EffectTab - and inputRubyMix's difficulty-open is
+                 * gated `f_20c6bc == 0`, so the two can never both fire. */
+                if (st->opt_page >= 1) {
+                    st->opt_page = 0;
+                    if (snd_efftab) {
+                        ezSoundStop(snd_efftab);
+                        ezSoundPlay(snd_efftab, 0);
+                    }
+                    break;
+                }
                 if (phase == 0) {
                     if (st->chart_count > 0) {
                         phase = 1;
@@ -2195,7 +2265,15 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                  * and that one flag is what re-points FX2/FX3/FX4 from the
                  * category pager to the three player options. Pressing it
                  * again closes the layer. */
-                st->opt_on = !st->opt_on;
+                {
+                    /* RubyMix has one page and closes at 1; everything else
+                       closes at 2. */
+                    int last = (ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY)
+                                 ? 1 : 2;
+
+                    st->opt_page = (st->opt_page >= last) ? 0
+                                                          : st->opt_page + 1;
+                }
                 if (snd_efftab) {
                     ezSoundStop(snd_efftab);
                     ezSoundPlay(snd_efftab, 0);
@@ -2205,10 +2283,11 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
             case EZ_IN_EFFECT4:
                 if (phase == 1)
                     break;
-                if (st->opt_on) {
+                if (st->opt_page >= 1) {
                     /* BGA display, g_37dced0 @0x37dced0 - 0 BG ON, 1 BLACK,
                      * 2 BG OFF (cardreader/03-player-options.md).
-                     * inputRubyMix steps it on cab 9 while the layer is up.
+                     * It sits on the SECOND page's arm in input5KeyMix
+                     * @0x43ff00 (`case 1:`).
                      * The port draws the BGA off --bga rather than off an
                      * option, so this tracks the counter and nothing reads
                      * it yet. */
@@ -2237,13 +2316,27 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                  * (g_37dcee8, 0..3). The order ring differs per mode
                  * (PORT-DELTAS, song-select behaviour 1) -
                  * ez2_order_option_next carries the handlers' hop tables. */
-                if (st->opt_on) {
-                    if (ev[i].channel == EZ_IN_EFFECT2)
-                        st->order = (int)ez2_order_option_next(
-                            ez2_mode_from_name(mode_name),
-                            (ez2_order_option)st->order);
-                    else
-                        st->opt_assist = (st->opt_assist + 1) % 4;
+                if (st->opt_page >= 1) {
+                    /* THE TWO PAGES CARRY DIFFERENT COUNTERS, which is
+                     * what the second one is FOR. input5KeyMix @0x43ff00
+                     * switches on g_37dced4: the `default:` arm (page one)
+                     * steps g_37dcecc on FX2 and g_37dcea4 on FX3, `case 1:`
+                     * (page two) g_37dcec8 on FX2 and g_37dcee4/g_37dcee0 on
+                     * FX3. Only the note arrangement is modelled; the rest
+                     * are tracked and nothing reads them yet. */
+                    if (st->opt_page == 1) {
+                        if (ev[i].channel == EZ_IN_EFFECT2)
+                            st->order = (int)ez2_order_option_next(
+                                ez2_mode_from_name(mode_name),
+                                (ez2_order_option)st->order);
+                        else
+                            st->opt_a4 = (st->opt_a4 + 1) % 12;
+                    } else {
+                        if (ev[i].channel == EZ_IN_EFFECT2)
+                            st->opt_c8 = (st->opt_c8 + 1) % 4;
+                        else
+                            st->opt_assist = (st->opt_assist + 1) % 4;
+                    }
                     if (snd_effsnd) {
                         ezSoundStop(snd_effsnd);
                         ezSoundPlay(snd_effsnd, 0);
