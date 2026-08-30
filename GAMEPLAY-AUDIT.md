@@ -440,6 +440,57 @@ drew the final number from frame zero.
 Neither is wrong on a 1P keys stage, which is why they have not been felt.
 Both are needed before the two-player and CV2 results are honest.
 
+## Sixth pass, 2026-08-31: the NAME ENTRY screen
+
+Read `RankingDirector::m45aaf0` @0x45aaf0 (`../src/rankingname.cpp`) line by
+line against `run_name_entry`. The port's model of the screen is right and
+was already right: the 50-glyph wheel, the 5000-unit ring at 100 per glyph,
+the third-of-the-gap ease with the wrap-shortest path and the one-unit snap,
+the eighth character forcing the wheel to END and snapping the scroll to
+4800, and the all-'A'/all-space rewrite to `EZ2AC_FN`. Two divergences came
+out of the arms around them, and both are real.
+
+### 15. DEL WAS NOT REPEATABLE
+
+The stepper has two ways to erase, and they are not the same code. The
+BACKSPACE arm (key rows 0 and 2) decrements the cursor, blanks the slot,
+**and clears the wheel**. The DEL arm - the wheel parked on glyph 0x31,
+confirmed with a white key - decrements and blanks and **leaves the wheel
+alone**, which is what makes a second press delete again.
+
+The port cleared the wheel in both, so DEL erased one character and then
+started typing 'A's. Fixed: the clear belongs only to backspace.
+
+### 16. BACKING OUT OF A FULL NAME LEFT THE WHEEL ON END
+
+`if (f109db0[a] == 7) f109da8[a] = 0;` - the second, separate clear at the
+end of the backspace arm. It fires exactly once, on the transition from a
+full eight characters back to seven, and it undoes the clamp the eighth
+character imposed: the wheel returns to 'A' rather than staying parked on
+the END/DEL pair it was pinned to. Without it the player who typed eight
+letters and backspaced one saw END sitting in the picker column.
+
+Fixed. Note the port's clamp itself was already right - `pos >= 8` admits
+only 48 and 49, matching `if (n > 0x2f && n <= 0x31)`.
+
+### And the direction, which was already correct
+
+`step = (b == 0) ? 1 : -1` at the head of the function: **the two sides step
+the wheel in opposite directions.** Channel 15 (`g_rankKeyDown[0]`) drives
+the name wheel -1 on side 0, which is the port's mapping, and it is worth
+noting that the same channel drives the SONG SELECT wheel +1
+(`../src/songselectinput.cpp:114`). The two wheels genuinely run opposite on
+the same physical scratch motion; that is the cabinet's behaviour, not a
+transcription slip, and the port reproduces it.
+
+### 17. P2 NAME ENTRY DOES NOT EXIST - open
+
+`run_name_entry` is one side. The original runs both, keyed by `a`/`b`, with
+two 50-byte record tables (`this+0x20cc` and `this+0x85e04`), the second
+written only when `f85df8 != 0` - the duo flag - and the per-side mirrored
+step above. Nothing here is unknown; it is unbuilt, and it lands with the
+rest of the two-player work alongside finding 14's battle transfer.
+
 ## What was checked and found CLEAN
 
 * the judgement windows, the +3-tick widening (`ez2play.c` cites @0x430793)

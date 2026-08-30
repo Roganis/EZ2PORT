@@ -4522,9 +4522,13 @@ static int run_name_entry(const char *root, const char *mode_name,
                     done = 1;
                     if (sfx_ok) ezSoundPlay(sfx_ok, 0);
                 } else if (wi == 49 && pos > 0) {
+                    /* DEL IS REPEATABLE. The stepper's 0x31 arm decrements
+                     * the cursor and blanks the slot and does NOT touch the
+                     * wheel - only the BACKSPACE arm below clears it. The
+                     * port used to drop the wheel to 'A' here, which turned
+                     * the second DEL press into a typed A. */
                     pos--;
                     name[pos] = ' ';
-                    wi = 0;
                     if (sfx_move) { ezSoundStop(sfx_move); ezSoundPlay(sfx_move, 0); }
                 }
                 break;
@@ -4533,7 +4537,14 @@ static int run_name_entry(const char *root, const char *mode_name,
                 if (pos > 0) {
                     pos--;
                     name[pos] = ' ';
+                    /* Two separate clears, both in the stepper's backspace
+                     * arm and neither in DEL's: the wheel leaves DEL, and
+                     * backing out of a FULL name (cursor 8 -> 7) frees it
+                     * off the END/DEL pair the eighth character clamped it
+                     * to - back to 'A', not left sitting on END. */
                     if (wi == 49)
+                        wi = 0;
+                    if (pos == 7)
                         wi = 0;
                     if (sfx_move) { ezSoundStop(sfx_move); ezSoundPlay(sfx_move, 0); }
                 }
