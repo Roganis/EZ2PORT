@@ -200,6 +200,29 @@ static void test_carousel_placement(void)
           fabsf(p.size - 88.0f) < 0.01f && p.bright == 0x9b,
           "half a slot off focus the disc is at 88px and already dim");
 
+    /* ONE DISC ON SCREEN, and that is the cabinet's behaviour - confirmed
+     * 2026-08-30. The gate admits five entries out of forty and four of them
+     * are off the 640x480 screen; the neighbours exist so a disc can fly the
+     * arc while the scroll chases, not so several sit there together. This
+     * check exists because the arithmetic reads like a carousel that is
+     * broken, and the next reader's instinct will be to widen the gate or
+     * drop the doubling. If this assertion fails, the screen has been
+     * "fixed" into something the game does not do. */
+    w.scroll = 0.0f;
+    {
+        int i, placed = 0, onscreen = 0;
+
+        for (i = 0; i < 40; i++)
+            if (ez2_select_wheel_place(&w, i, &p)) {
+                placed++;
+                if (p.x >= 0.0f && p.x <= 640.0f &&
+                    p.y >= 0.0f && p.y <= 480.0f)
+                    onscreen++;
+            }
+        check(placed == 5, "five of forty entries pass the gate");
+        check(onscreen == 1, "and exactly ONE of them is on screen");
+    }
+
     /* The ring: the last entry of the list sits one slot BELOW entry 0. */
     w.scroll = 0.0f;
     check(ez2_select_wheel_place(&w, 39, &p) == 1 && p.size == 112.0f,

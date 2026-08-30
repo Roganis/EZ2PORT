@@ -111,7 +111,23 @@ int  ez2_select_wheel_wants_preview(const ez2_select_wheel *w);
  * 1024ths reproduces them): the entry's ring distance is doubled, culled
  * outside (-400, 800), x comes from angleToY @0x434d70 minus 274 and y from
  * the cosine arc at (d + 0x34c). The focus lands at (473.6, 231) - which is
- * why the port's hand-placed big disc at (454, 230) always looked right. */
+ * why the port's hand-placed big disc at (454, 230) always looked right.
+ *
+ * ONE DISC IS ON SCREEN AT A TIME, AND THAT IS CORRECT. Do not "fix" it.
+ * The arithmetic reads like a carousel and is not one: entry spacing is 100,
+ * DOUBLED to 200, so with 40 songs only five entries pass the gate and four
+ * of those five land off the screen -
+ *
+ *     entry  0  (473.6, 231.2) size 176   <- the focus, the only one visible
+ *     entry  1  (107.9,  -40.2) size 112  <- above the top edge
+ *     entry  2  (-199.3, 346.4) size 112  <- off the left
+ *     entry  3  ( -40.6, 878.4) size 112  <- below and left
+ *     entry 39  (412.7, 800.8) size 112   <- below the bottom
+ *
+ * That looks like a bug and is not: CONFIRMED against the cabinet on
+ * 2026-08-30 - its song select shows one disc at a time too. The neighbours
+ * exist so a disc can fly in and out along the arc while the scroll chases,
+ * not so several sit on screen together. test_selectwheel.c pins it. */
 
 typedef struct ez2_select_place {
     float x, y;     /* the entry's CENTRE */
