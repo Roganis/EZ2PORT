@@ -35,6 +35,17 @@ extern "C" {
 int ez2_operator_ini_int(const char *root, const char *exe, const char *key,
                          int fallback);
 
+/* THE SAME PARSER AGAINST ANY PROFILE. `KEngineApp::loadProfiles` @0x401240
+ * builds three of these and loads them all the same way - the app's own
+ * EZ2AC.ini, `system\\common\\patch.ini`, and
+ * `system\\title\\common\\version.ini`, whose "GameVersion" key
+ * (`../src/settings.cpp:123`) is what the title screen's version plate
+ * spells out. Pass an already-resolved path; a missing file or key gives
+ * `fallback`, which is what the original does too - a version.ini that
+ * fails to load leaves the number at zero. */
+int ez2_ini_int_at(const char *ini_path, const char *exe, const char *key,
+                   int fallback);
+
 #ifdef __cplusplus
 }
 #endif

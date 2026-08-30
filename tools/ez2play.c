@@ -5072,8 +5072,8 @@ static int run_test_menu(const char *root, const char *exe,
     return 1;
 }
 
-static int run_title(const char *root, const char *shot, int auto_go,
-                     int fast)
+static int run_title(const char *root, const char *exe, const char *shot,
+                     int auto_go, int fast)
 {
     /* TitleDirector's ctor clears the secret-table flag (g_1b2eb70 = 0
      * @0x44e9b0's field defaults) - a new credit starts on the normal
@@ -5082,6 +5082,7 @@ static int run_title(const char *root, const char *shot, int auto_go,
 
     char path[2048];
     ez2_bga_clip *loop = 0, *logo = 0, *press = 0, *outro = 0, *scan = 0;
+    ez2_bga_clip *ver = 0;
     EzSound *bgm = 0, *snd_start = 0;
     Fade fd;
     int frames = 0, go = 0, go_frame = 0;
@@ -5132,6 +5133,50 @@ static int run_title(const char *root, const char *shot, int auto_go,
     if (ez2_vfs_resolve(root, "system\\title\\Logo\\Logo.str",
                         path, sizeof path))
         logo = ez2_bga_clip_open(path);
+    /* THE VERSION PLATE - the ctor's +0xa48 chart (../../src/titlector.cpp:163),
+     * ticked by update @0x44df60 right after the logo. Two spellings: at or
+     * under 999 it is `common\ver.str` with three digit cells, and over 999
+     * `common\ver_over.str` with a fourth for the thousands. The number is
+     * "GameVersion" out of system\title\common\version.ini, read through the
+     * same profile loader as EZ2AC.ini (KEngineApp::loadProfiles @0x401240) -
+     * a file that will not load leaves it at zero, which is the original's
+     * own fallback.
+     *
+     * The cells are 1 (thousands, over form only), 2, 4, 5 - THREE IS SKIPPED,
+     * and it is the separator the .str draws itself. Each takes one of the ten
+     * `common\ver_%d.bmp` glyphs. */
+    {
+        int vn = 0;
+
+        if (ez2_vfs_resolve(root, "system\\title\\common\\version.ini",
+                            path, sizeof path))
+            vn = ez2_ini_int_at(path, exe, "GameVersion", 0);
+        if (ez2_vfs_resolve(root,
+                            vn > 999 ? "system\\title\\common\\ver_over.str"
+                                     : "system\\title\\common\\ver.str",
+                            path, sizeof path))
+            ver = ez2_bga_clip_open(path);
+        if (ver) {
+            static const int cell[4] = { 1, 2, 4, 5 };
+            int digit[4], q;
+
+            digit[0] = vn / 1000 % 10;
+            digit[1] = vn / 100 % 10;
+            digit[2] = vn / 10 % 10;
+            digit[3] = vn % 10;
+            for (q = (vn > 999) ? 0 : 1; q < 4; q++) {
+                char leaf[64];
+
+                /* The GAME-RELATIVE name, not a vfs_resolve'd one: the ten
+                 * glyphs ship as `.abm` and only ezTextureLoad knows the
+                 * .bmp -> .abm fallback (platform/common/ezpath.c). Resolving
+                 * the .bmp here would simply fail and set no digit at all. */
+                snprintf(leaf, sizeof leaf,
+                         "system\\title\\common\\ver_%d.bmp", digit[q]);
+                ez2_bga_clip_set_texture(ver, cell[q], 0, leaf);
+            }
+        }
+    }
     if (ez2_vfs_resolve(root, "system\\title\\Common\\pressstart.str",
                         path, sizeof path))
         press = ez2_bga_clip_open(path);
@@ -5210,6 +5255,10 @@ static int run_title(const char *root, const char *shot, int auto_go,
             ez2_bga_clip_draw(scan, frames % ez2_bga_clip_frames(scan));
         if (logo && ez2_bga_clip_frames(logo) > 0)
             ez2_bga_clip_draw(logo, frames % ez2_bga_clip_frames(logo));
+        /* update @0x44df60's order: background, coin chart, logo, THEN the
+         * version plate, then the attract chart or the prompt. */
+        if (ver && ez2_bga_clip_frames(ver) > 0)
+            ez2_bga_clip_draw(ver, frames % ez2_bga_clip_frames(ver));
         /* The prompt until START, the closing chart after it - the same
            either/or the original's update makes on m_attract. */
         if (go && outro && ez2_bga_clip_frames(outro) > 0)
@@ -5346,6 +5395,7 @@ static int run_title(const char *root, const char *shot, int auto_go,
     ez2_bga_clip_free(loop);
     ez2_bga_clip_free(scan);
     ez2_bga_clip_free(logo);
+    ez2_bga_clip_free(ver);
     ez2_bga_clip_free(press);
     ez2_bga_clip_free(outro);
     return go && ezPlatformPump();
@@ -7479,7 +7529,7 @@ tables_done:
             char mode_buf[24];
 
             if (!mode_arg) {
-                int titled = run_title(root, shot, auto_play, fast);
+                int titled = run_title(root, exe, shot, auto_play, fast);
 
                 if (g_title_probe) {
                     rc = 0;

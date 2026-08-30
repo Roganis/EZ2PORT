@@ -16,16 +16,25 @@ int ez2_operator_ini_int(const char *root, const char *exe, const char *key,
                          int fallback)
 {
     char path[2048];
+
+    if (!root)
+        return fallback;
+    snprintf(path, sizeof path, "%s/EZ2AC.ini", root);
+    return ez2_ini_int_at(path, exe, key, fallback);
+}
+
+int ez2_ini_int_at(const char *ini_path, const char *exe, const char *key,
+                   int fallback)
+{
     unsigned char *text;
     size_t n = 0, klen;
     const char *p;
     int out = fallback;
 
-    if (!root || !exe || !key || !key[0])
+    if (!ini_path || !exe || !key || !key[0])
         return fallback;
     klen = strlen(key);
-    snprintf(path, sizeof path, "%s/EZ2AC.ini", root);
-    text = ez2_file_read_decrypted(path, exe, EZ2_KEY_INI, &n);
+    text = ez2_file_read_decrypted(ini_path, exe, EZ2_KEY_INI, &n);
     if (!text)
         return fallback;
 

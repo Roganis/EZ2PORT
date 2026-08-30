@@ -715,6 +715,58 @@ The `f9454 >= 10` variant of the page chord was read and is functionally
 identical to the other branch - the cases that differ are unreachable under
 their own caps.
 
+## Tenth pass, 2026-08-31: the TITLE screen's version plate
+
+`TitleDirector`'s ctor @0x44e9b0 (`../src/titlector.cpp:163`), ticked by
+`update` @0x44df60. The title screen had been worked over carefully already -
+the background chart, the logo, the scanline, the prompt, the closing chart,
+the START handoff. One piece was flagged in its own comment as "wants its
+digits set through setCell and is not drawn yet". Now it is.
+
+### 24. THE VERSION PLATE
+
+Two spellings, on the +0xa48 chart under `System\Title`: at or under 999 it
+is `common\ver.str`, over 999 `common\ver_over.str` with a fourth digit.
+The cells are **1, 2, 4, 5 - three is skipped**, and each takes one of the
+ten `common\ver_%d.bmp` glyphs:
+
+    cell 1   thousands   (over form only)
+    cell 2   hundreds
+    cell 3   -- NOT SET: the separator, drawn by the .str itself
+    cell 4   tens
+    cell 5   ones
+
+The number is `GameVersion` from `system\title\common\version.ini`, one of
+the three profiles `KEngineApp::loadProfiles` @0x401240 loads through the same
+encrypted-ini path as `EZ2AC.ini` (`../src/settings.cpp:123`). A file that
+will not load leaves it at zero, which is the original's own fallback and now
+the port's.
+
+**Verified against the install: `GameVersion = 150`**, so the plate reads
+1.50 - and that the dot falls in the skipped cell 3 is confirmation of the
+cell map rather than an assumption about it. The tree also ships `ver_dot.abm`
+and `ver_blank.abm` beside the ten digits, which is the same story from the
+other side.
+
+Two details worth keeping: the ctor really does load `ver.str` **twice** in
+the under-1000 case (unconditionally, then again inside the arm) - what an
+if/else edited from a common ancestor looks like, harmless, not reproduced.
+And the digit glyphs must be handed to `ez2_bga_clip_set_texture` as
+GAME-RELATIVE `.bmp` names: the tree ships `.abm` and only `ezTextureLoad`
+knows the fallback, so resolving the path first would silently set no digits.
+
+`ez2_ini_int_at` was split out of `ez2_operator_ini_int` for this - the same
+parser against any profile path.
+
+### Still open on this screen
+
+The attract/demo loop. `update2` @0x44f4d0 restarts the attract song on
+"whichever object the cabinet's state selects", and its three early exits
+(inputs 1, 0x1c and 3) hand different values to the screen-advance slot -
+input 3 being the start-a-game path, the other two menu escapes. The port
+has START and the test/service keys and no attract rotation. Not a defect
+of anything present; a screen behaviour not built.
+
 ## What was checked and found CLEAN
 
 * the judgement windows, the +3-tick widening (`ez2play.c` cites @0x430793)
