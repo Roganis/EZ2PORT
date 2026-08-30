@@ -207,10 +207,31 @@ static float rot_radians(float r)
     return (float)(((double)r / 1024.0) * 2.0 * 3.14159265358979323846);
 }
 
+/* The frame after which this layer draws nothing. The engine walks a cursor
+ * per row and RETIRES it - `if (cursor[r] == -1) continue;` in
+ * Obj402860::m403940 @0x403940 - once it passes the row's last key, and
+ * isDone() @0x402990 is `f20c >= head->fc`: the count of retired rows against
+ * the number of rows. So a row does not hold its last pose forever, it stops,
+ * and the clip is over when every row has.
+ *
+ * This is what the attract screen's closing chart is built on: its moving
+ * layer's last key is at frame 81 and the three black layers under it run to
+ * 240, so the corridor RETIRES and the black takes over. Holding the last
+ * pose instead - which is what this did - left the last frame of the pull-back
+ * frozen on screen for the remaining 2.6 seconds. */
+static int layer_last_frame(const ez2_str_layer *la)
+{
+    return la->key_count > 0 ? la->keys[la->key_count - 1].framenum : -1;
+}
+
 static void draw_layer(const ez2_str_layer *la, const LayerTex *lt, int frame,
                        float dx, float dy)
 {
-    int nexti, i = key_at(la, frame, &nexti);
+    int nexti, i;
+
+    if (la->key_count > 0 && frame > layer_last_frame(la))
+        return;
+    i = key_at(la, frame, &nexti);
     const ez2_str_key *k, *nk;
     float t = 0.0f, xy[8], uv[4], cx = 0.0f, cy = 0.0f, ang;
     unsigned int argb;
@@ -551,7 +572,23 @@ ez2_bga_clip *ez2_bga_clip_open(const char *str_path)
 
 int ez2_bga_clip_frames(const ez2_bga_clip *c)
 {
-    return c ? c->s.clip.frame_count : 0;
+    /* NOT the header's frame_count: the clip is over when its last row
+     * retires, which is the largest last-key time over the rows, and a
+     * looping chart restarts THERE (m403940 calls reset() on isDone()).
+     * Common\Pressstart.str is the tell - a 240-frame header whose every
+     * key is at 60 or below, so the prompt blinks once a second and not
+     * once every four. */
+    int L, last = -1;
+
+    if (c == 0)
+        return 0;
+    for (L = 0; L < c->s.clip.layer_count; L++) {
+        int n = layer_last_frame(&c->s.clip.layers[L]);
+
+        if (n > last)
+            last = n;
+    }
+    return last > 0 ? last : c->s.clip.frame_count;
 }
 
 /* The engine's setCell (@0x402910's texture form): the intro clip's layers

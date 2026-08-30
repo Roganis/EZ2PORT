@@ -3454,7 +3454,7 @@ static int run_title(const char *root, const char *shot, int auto_go,
 
     char path[2048];
     ez2_bga_clip *loop = 0, *logo = 0, *press = 0, *outro = 0;
-    EzSound *bgm = 0;
+    EzSound *bgm = 0, *snd_start = 0;
     Fade fd;
     int frames = 0, go = 0, go_frame = 0;
     /* --title-probe's tally: how the frame's luminance moved. */
@@ -3499,6 +3499,14 @@ static int run_title(const char *root, const char *shot, int auto_go,
         outro = ez2_bga_clip_open(path);
     if (ez2_vfs_resolve(root, "system\\title\\Title.ssf", path, sizeof path))
         bgm = ezSoundLoad(path);
+    /* THE START SOUND. m44e680 @0x44e680 (TitleDirector::m44e680, matched -
+       src/titleseat.cpp) is what a START press reaches, and after it seats
+       the player and runs the handoff it PLAYS the sample the ctor made from
+       "start.wav": `m_14e8->s4(0)`, slot 4 being play. The tree ships it as
+       system\title\start.ssf, the same .wav -> .ssf redirection the
+       textures get. */
+    if (ez2_vfs_resolve(root, "system\\title\\start.ssf", path, sizeof path))
+        snd_start = ezSoundLoad(path);
     if (bgm)
         ezSoundPlay(bgm, 1);
 
@@ -3537,6 +3545,8 @@ static int run_title(const char *root, const char *shot, int auto_go,
         if (!go && auto_go && frames >= (g_title_probe ? 120 : 30)) {
             go = 1;
             go_frame = frames;
+            if (snd_start)
+                ezSoundPlay(snd_start, 0);
             if (!outro)
                 fade_leave(&fd, frames);
         }
@@ -3608,6 +3618,8 @@ static int run_title(const char *root, const char *shot, int auto_go,
             if (ev[k].down && ev[k].channel == EZ_IN_START && !go) {
                 go = 1;
                 go_frame = frames;
+                if (snd_start)
+                    ezSoundPlay(snd_start, 0);
                 if (!outro)
                     fade_leave(&fd, frames);
             }
@@ -3618,6 +3630,10 @@ static int run_title(const char *root, const char *shot, int auto_go,
     if (bgm) {
         ezSoundStop(bgm);
         ezSoundFree(bgm);
+    }
+    if (snd_start) {
+        ezSoundStop(snd_start);
+        ezSoundFree(snd_start);
     }
     if (g_title_probe) {
         const char *why = 0;
