@@ -787,6 +787,21 @@ typedef struct {
      * ticks over it. The plates themselves are the rowtex cache's titles. */
     EzTexture      *railstrip;               /* SongSelect\VF\b_mask_2.bmp */
     ez2_bga_clip   *railcursor;              /* SongSelect\VF\Selectcursor.str */
+    /* THE DIFFICULTY PANEL - drawLevels @0x4343b0 (src/songselect.cpp).
+     * It is drawn on EVERY tick and parked 512px above the screen until a
+     * song is taken; `lv_slide` is its f_c0470, eased toward 512 in state 5
+     * and 0 on the wheel, and `lv_curx` its f_c0474, the cursor's column at
+     * (g_4abd14 - 1) * 80. */
+    EzTexture      *lvgrad;                  /* largeLvFont\level_sel_Grad */
+    EzTexture      *lvtop;                   /* largeLvFont\Level_top_font */
+    EzTexture      *lvbig[24];               /* LargeLvFont\Level_%02d.bmp */
+    ez2_bga_clip   *lvcursor;                /* LargeLvFont\levelcursor.str */
+    /* And m4394e0's own small cursor over the four 64x32 plates, whose
+     * column is (g_4abd14 - 1) * 46 - the f_c047c ease. */
+    ez2_bga_clip   *lvcursor2;               /* Lvfont\levelcursor2.str */
+    float           lv_slide;
+    float           lv_curx;
+    float           lv_curx2;
     int             carousel_tried;
     /* The BPM readout's glyphs (m434080 @0x434080): digits 0..9, the point
      * at [10], the range dash at [11] - bpm_00..bpm_11. */
@@ -956,6 +971,16 @@ static void select_free(SelectState *st)
     if (st->scrollcur_m) { ezTextureFree(st->scrollcur_m); st->scrollcur_m = 0; }
     if (st->railstrip)   { ezTextureFree(st->railstrip);   st->railstrip = 0; }
     if (st->railcursor)  { ez2_bga_clip_free(st->railcursor); st->railcursor = 0; }
+    {
+        int lv;
+
+        if (st->lvgrad) { ezTextureFree(st->lvgrad); st->lvgrad = 0; }
+        if (st->lvtop)  { ezTextureFree(st->lvtop);  st->lvtop = 0; }
+        for (lv = 0; lv < 24; lv++)
+            if (st->lvbig[lv]) { ezTextureFree(st->lvbig[lv]); st->lvbig[lv] = 0; }
+        if (st->lvcursor)  { ez2_bga_clip_free(st->lvcursor);  st->lvcursor = 0; }
+        if (st->lvcursor2) { ez2_bga_clip_free(st->lvcursor2); st->lvcursor2 = 0; }
+    }
     st->carousel_tried = 0;
     if (st->optpanel)   { ez2_bga_clip_free(st->optpanel);   st->optpanel = 0; }
     if (st->stylepanel) { ez2_bga_clip_free(st->stylepanel); st->stylepanel = 0; }
@@ -1440,6 +1465,84 @@ static void ease_cat_strip(SelectState *st)
  * bar squarely on the position under 2,2 - bright blue 0xff46e1ff when this
  * column is the selection, grey 0xdcdcdcdc when not. Levels at or past 0x15
  * use the single alv_23 pair; below it the ALV_00..ALV_20 run. */
+/* THE DIFFICULTY PANEL - drawLevels @0x4343b0 (src/songselect.cpp).
+ *
+ * It runs on EVERY tick of the select page and is PARKED OFF SCREEN until a
+ * song is taken: `f_c0470` eases toward 512 while the page is in state 5 and
+ * toward 0 otherwise, a fifth of the gap per frame, and every y is written
+ * `<rest> - (512 - f_c0470)` - so at rest the whole thing sits 512px above
+ * the screen and it slides down into place on the selection. That is the
+ * panel; the port had a "SELECT DIFFICULTY" caption in its place.
+ *
+ * What it draws, in the original's order:
+ *
+ *   level_sel_Grad   (-5, 157) 645 wide, its own height, blend 9/6
+ *   Level_top_font   (64, 168) its own size, blend 2/2   - the NM/HD/SHD/EX
+ *                                                          caption row
+ *   Level_%02d       x = 169/249/329/409, y = 207, the 64x64 glyph for each
+ *                    tier's level - the SELECTED column tinted 0xff46e1ff,
+ *                    the others white
+ *   levelcursor.str  (f_c0474 + 193, 257), f_c0474 easing a third of the way
+ *                    toward (g_4abd14 - 1) * 80
+ *
+ * Two departures, both flagged. The glyphs go through m404950 @0x404950, the
+ * quad family's two-COLOUR member - 0xff46e1ff over 0xf53cd7f5 lit, white
+ * over 0x64646464 unlit, a vertical ramp - and the port has no two-colour
+ * textured quad, so each is drawn in its top colour alone; the unlit columns
+ * come out brighter than the cabinet's. And the original draws all four
+ * columns unconditionally, so a tier with no chart indexes Level_00, which
+ * is a solid black 64x64 and therefore invisible under blend (2,2) - kept,
+ * because it is why the game needs no availability test here. */
+static void draw_level_panel(SelectState *st, const ez2_song_entry *e,
+                             int phase, int frames)
+{
+    static const float kBigX[4] = { 169.0f, 249.0f, 329.0f, 409.0f };
+    float target = (phase == 1) ? 512.0f : 0.0f;
+    float off;
+    int   k;
+
+    /* ease(): a fraction of the gap per call, snapping inside half a unit -
+     * the file-scope helper drawLevels shares with the cursor chase. */
+    st->lv_slide += (target - st->lv_slide) * 0.2f;
+    if (target - st->lv_slide < 0.5f && target - st->lv_slide > -0.5f)
+        st->lv_slide = target;
+    target = (float)st->tier * 80.0f;      /* (g_4abd14 - 1) * 80 */
+    st->lv_curx += (target - st->lv_curx) * 0.33333334f;
+    if (target - st->lv_curx < 0.5f && target - st->lv_curx > -0.5f)
+        st->lv_curx = target;
+
+    off = 512.0f - st->lv_slide;
+    if (off >= 511.0f)
+        return;                            /* fully parked - nothing to draw */
+
+    if (st->lvgrad) {
+        ezSetBlend(9, 6);
+        draw_texture(st->lvgrad, -5.0f, 157.0f - off, 645.0f, 0.0f, 0xffffffff);
+    }
+    ezSetBlend(2, 2);
+    if (st->lvtop)
+        draw_texture(st->lvtop, 64.0f, 168.0f - off, 0.0f, 0.0f, 0xffffffff);
+
+    for (k = 0; k < 4; k++) {
+        int lv = (k < EZ2_SONGDB_STEPS) ? e->steps[k].level : 0;
+        EzTexture *g;
+
+        if (lv < 0 || lv > 23)
+            lv = 0;
+        g = st->lvbig[lv];
+        if (!g)
+            continue;
+        draw_texture(g, kBigX[k], 207.0f - off, 0.0f, 0.0f,
+                     k == st->tier ? 0xff46e1ff : 0xffffffff);
+    }
+
+    if (st->lvcursor && ez2_bga_clip_frames(st->lvcursor) > 0)
+        ez2_bga_clip_draw_at(st->lvcursor,
+                             frames % ez2_bga_clip_frames(st->lvcursor),
+                             st->lv_curx + 193.0f, 257.0f - off);
+    ezSetBlend(5, 6);
+}
+
 static void draw_difficulty_plate(SelectState *st, int level, float x, float y,
                                   int lit)
 {
@@ -1713,11 +1816,42 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                 ezTextureLoad("system\\SongSelect\\VF\\b_mask_2.bmp");
             {
                 char rp[2048];
+                int  lvi;
 
                 if (ez2_vfs_resolve(root,
                                     "system\\SongSelect\\VF\\Selectcursor.str",
                                     rp, sizeof rp))
                     st->railcursor = ez2_bga_clip_open(rp);
+
+                /* The difficulty panel's art, from the ctor's own manifest
+                 * (@0x435390): an 8x128 gradient the draw stretches 645
+                 * wide, the 512x64 NM/HD/SHD/EX caption, twenty-two 64x64
+                 * level glyphs and the two cursor charts. The ctor loads
+                 * Level_00..Level_21 in its loop and then OVERWRITES slot
+                 * 21 with Level_23 - reproduced, because a level of 21
+                 * draws the 23 glyph in the original too. */
+                st->lvgrad = ezTextureLoad(
+                    "system\\songselect\\largeLvFont\\level_sel_Grad.bmp");
+                st->lvtop = ezTextureLoad(
+                    "system\\songselect\\largeLvFont\\Level_top_font.bmp");
+                for (lvi = 0; lvi < 22; lvi++) {
+                    snprintf(rp, sizeof rp,
+                             "System\\SongSelect\\LargeLvFont\\Level_%02d.bmp",
+                             lvi);
+                    st->lvbig[lvi] = ezTextureLoad(rp);
+                }
+                if (st->lvbig[21])
+                    ezTextureFree(st->lvbig[21]);
+                st->lvbig[21] = ezTextureLoad(
+                    "system\\songselect\\LargeLvFont\\Level_23.bmp");
+                if (ez2_vfs_resolve(root,
+                        "system\\songselect\\LargeLvFont\\levelcursor.str",
+                        rp, sizeof rp))
+                    st->lvcursor = ez2_bga_clip_open(rp);
+                if (ez2_vfs_resolve(root,
+                        "system\\songselect\\Lvfont\\levelcursor2.str",
+                        rp, sizeof rp))
+                    st->lvcursor2 = ez2_bga_clip_open(rp);
             }
         }
         for (ci = 0; ci < db->count; ci++) {
@@ -1891,6 +2025,11 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                 }
             draw_bpm_readout(st, 235.0f, 250.0f, lo, hi);
 
+            /* update @0x443380's cluster order is m434080, drawLevels,
+             * drawCourseRankTable, m4394e0 - so the panel goes here, over
+             * the BPM readout and UNDER the rank table and the plates. */
+            draw_level_panel(st, ce, phase, frames);
+
             /* The four difficulty plates (m4394e0's row): one column per
              * tier with a chart, at the game's own 371/417/463/509 and
              * y = 362, the selected column lit. The layout clip carries the
@@ -1898,12 +2037,25 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             {
                 static const float kPlateX[4] =
                     { 371.0f, 417.0f, 463.0f, 509.0f };
+                float t2 = (float)st->tier * 46.0f;   /* (g_4abd14 - 1) * 46 */
 
                 for (k = 0; k < 4 && k < EZ2_SONGDB_STEPS; k++)
                     if (ce->steps[k].level > 0)
                         draw_difficulty_plate(st, ce->steps[k].level,
                                               kPlateX[k], 362.0f,
                                               k == st->tier);
+
+                /* AND ITS CURSOR. m4394e0 eases f_c047c toward the column a
+                 * third of the way per tick and puts levelcursor2.str at
+                 * (f_c047c + 394, 387) - the marker that says which column
+                 * B2/B4 are on while the wheel still has the focus. */
+                st->lv_curx2 += (t2 - st->lv_curx2) * 0.33333334f;
+                if (t2 - st->lv_curx2 < 0.5f && t2 - st->lv_curx2 > -0.5f)
+                    st->lv_curx2 = t2;
+                if (st->lvcursor2 && ez2_bga_clip_frames(st->lvcursor2) > 0)
+                    ez2_bga_clip_draw_at(st->lvcursor2,
+                        frames % ez2_bga_clip_frames(st->lvcursor2),
+                        st->lv_curx2 + 394.0f, 387.0f);
             }
         }
 
@@ -2199,11 +2351,14 @@ no_list:
                                  833.0f - st->opt_slide, 317.0f);
     }
 
+    /* NO "SELECT DIFFICULTY" CAPTION. The game has no such text: what
+     * appears on the selection is drawLevels' PANEL (draw_level_panel
+     * above), which slides down from off screen carrying the gradient
+     * banner, the NM/HD/SHD/EX caption strip and the four big level
+     * glyphs. The port drew a line of its own font in its place. */
     if (phase == 1) {
-        ezDrawText(371, 340, "SELECT DIFFICULTY", 0xff46e1ff);
         ezDrawText(16, SCREEN_H - 26,
-                   "SCRATCH OR B2/B4 LEVEL   B1/B3/B5 DECIDE   "
-                   "ENTER BACK",
+                   "B2/B4 LEVEL   B1/B3/B5 DECIDE   ENTER BACK",
                    0xff707070);
     } else if (st->opt_page >= 1) {
         char ol[96];
@@ -2469,6 +2624,10 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                     if (cur >= 0) {
                         EzSound *v = snd_nolevel;
 
+                        /* m444ae0's turntable arms: accum BELOW -10 is the
+                           DOWN block (cur - 1) and above +10 the UP block,
+                           and the port's SCRATCH_DOWN carries the positive
+                           accumulator - the same sign the wheel steps on. */
                         next = up_edge ? cur - 1 : cur + 1;
                         if (next >= 0 && next < st->chart_count) {
                             st->tier = st->charts[next].tier;
@@ -2565,21 +2724,40 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                     }
                 break;
             }
-            /* THE BLACK KEYS STEP THE COLUMN, and only inside the page:
-             * m444ae0's "down = key 0xb ... up = 0xd" - B2 and B4. They do
-             * nothing on the wheel, where the port used to step the tier
-             * with all four. */
+            /* THE BLACK KEYS STEP THE DIFFICULTY COLUMN - ON THE WHEEL TOO.
+             * m444ae0 @0x444ae0 is the state-5 stepper and returns at once
+             * unless `f_bfdb4 == 5`, which is what the port read; but
+             * update2 @0x446540's state-4 arm calls its REDUCED TWIN
+             * m4458d0 @0x4458d0 right after the mode's own input handler,
+             * for every mode but the radio four (src/songselectupdate2.cpp:
+             * `if (g_modeIndex != 6 && ... != 9) m4458d0(1);`). That twin is
+             * "the same difficulty-column walk with only the two step keys
+             * per side (no wheel, no back-out, no confirm)" - so on the
+             * cabinet the difficulty IS chosen while browsing, and only the
+             * turntable stops working for it there, because the turntable is
+             * scrolling songs.
+             *
+             * AND THE DIRECTION IS THE OTHER WAY ROUND. Both steppers read
+             * key 0x0b as the DOWN block (`cur = cur - 1`) and key 0x0d as
+             * the UP block (`cur = cur + 1`), and the cabinet's P1 bank is
+             * 0x0a..0x0e = B1..B5 - so 0x0b is B2 and 0x0d is B4. B2 moves
+             * left toward NM, B4 right toward EX. The port had them swapped.
+             *
+             * Both are gated on the option layer being closed (`f_20c6bc ==
+             * 0`, the first test in each function). Stepping through the
+             * available-chart list stands in for the original's per-column
+             * skip ladder: both land on the next column that has a chart. */
             case EZ_IN_KEY2: case EZ_IN_KEY4: {
                 int k, cur = -1, next;
 
-                if (phase != 1)
+                if (st->opt_page >= 1)
                     break;
                 for (k = 0; k < st->chart_count; k++)
                     if (st->charts[k].tier == st->tier)
                         cur = k;
                 if (cur < 0)
                     break;
-                next = (ev[i].channel == EZ_IN_KEY4) ? cur - 1 : cur + 1;
+                next = (ev[i].channel == EZ_IN_KEY2) ? cur - 1 : cur + 1;
                 {
                     EzSound *v = snd_nolevel;
 
