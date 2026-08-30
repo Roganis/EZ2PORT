@@ -3720,7 +3720,7 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     int go = 0, page = 0, i, j;
     EzTexture *plate[5][4];
     EzTexture *bgGrad = 0, *timeFont[10], *cateSpecial = 0;
-    ez2_bga_clip *layout = 0, *scanline = 0;
+    ez2_bga_clip *layout = 0, *scanline = 0, *prompt = 0, *seated = 0;
     /* The slide and the colour ramp, one set per page. */
     float ease[5];
     int c0[5], c1[5], c2[5];
@@ -3795,6 +3795,21 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     if (ez2_vfs_resolve(root, "system\\modeselect\\ModeSelect_Layout.str",
                         path, sizeof path))
         layout = ez2_bga_clip_open(path);
+    /* THE PROMPTS, from the block update @0x4491b0 falls into after the
+       page arms. The ctor loads eight charts out of System\common and the
+       draw picks between them: with ONE player seated and f18 in 0..6 it
+       runs the press-start chart for that side when there are enough
+       credits (m_24cc = 1PLAYERPressStart.str on getListAF8() == 1, m_26e8
+       = 2PLAYER... on 0) and the insert-coin chart when there are not; and
+       it runs 1Player.str / 2Player.str for whichever side is seated. The
+       port is one player on the P1 side and past the title, so it takes the
+       1PLAYERPressStart and 1Player arms. */
+    if (ez2_vfs_resolve(root, "system\\Common\\1PLAYERPressStart.str",
+                        path, sizeof path))
+        prompt = ez2_bga_clip_open(path);
+    if (ez2_vfs_resolve(root, "system\\Common\\1Player.str",
+                        path, sizeof path))
+        seated = ez2_bga_clip_open(path);
     bgGrad = ezTextureLoad("system\\modeselect\\bg\\bg_grad.bmp");
     cateSpecial = ezTextureLoad("system\\Modeselect\\t_cate_special.bmp");
     /* The countdown digits - Time_0..9, the ctor's own names. */
@@ -3908,9 +3923,17 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                          0xffffffff);
         ezSetBlend(5, 6);
 
-        ezSetTextScale(g_font_ok ? 1 : 2);
-        ezDrawText(16, SCREEN_H - 28,
-                   "A/Q MODE   SPC PAGE   ENTER START   ESC QUIT", 0xff909090);
+        /* The press-start prompt is gated on the mode - modes 0..6 only,
+           which is where the original tests `f18 >= 0 && f18 <= 6`. */
+        if (cur <= 6 && prompt && ez2_bga_clip_frames(prompt) > 0)
+            ez2_bga_clip_draw(prompt, frames % ez2_bga_clip_frames(prompt));
+        if (seated && ez2_bga_clip_frames(seated) > 0)
+            ez2_bga_clip_draw(seated, frames % ez2_bga_clip_frames(seated));
+
+        /* The port's key hint used to live here. It sits exactly where
+           1Player.str puts PLAYER 1, and now that the screen draws its own
+           prompt art the hint is the thing that does not belong. The keys
+           are in README.md and in ez2port.sh's header. */
         draw_fade(fade_level(&fd, frames));
         ezEndFrame();
         if (frames == 25)
@@ -3988,6 +4011,8 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     ez2_bga_video_free(bg);
     ez2_bga_clip_free(scanline);
     ez2_bga_clip_free(layout);
+    ez2_bga_clip_free(prompt);
+    ez2_bga_clip_free(seated);
     if (bgGrad) ezTextureFree(bgGrad);
     if (cateSpecial) ezTextureFree(cateSpecial);
     for (i = 0; i < 10; i++)
