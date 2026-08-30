@@ -311,3 +311,46 @@ through the fields. Grepping the declaration's spelling found nothing;
 the address is what resolves it. Nothing needed here - the port has no
 score-readout ramp to hang it on yet, which is a screen feature rather
 than a sound.
+
+### The attached-but-never-ticked sweep - eight more, one of them mine
+
+Prompted by m_c07c4 above: if one chart can be set up and never refreshed
+because the reconstruction is missing its tick, others can be. Sweeping
+every director ctor for `m_X.attach(...)` with no `m_X.m403940/reset/seek/
+step/isDone` and no `&m_X` anywhere in src/ gives eight, plus m_c07c4
+itself (which the sweep misses - its ctor takes `&m_c07c4` to store the
+origin, so the pointer clause clears it):
+
+    titlector       m_10a4    Common\Scanline.str
+    modeselectctor  m_2904    1PLAYERWait.str
+    modeselectctor  m_2b20    2PLAYERWait.str
+    songselectctor  m_bd7f8   1PLAYERInsertCoin.str
+    songselectctor  m_bda14   2PLAYERInsertCoin.str
+    songselectctor  m_bdc30   1PLAYERPressStart.str
+    songselectctor  m_bde4c   2PLAYERPressStart.str
+    rankingctor     m_1310    Vranking\VrankingBG_2.str
+
+- **why**: the port has been reading "attached, never ticked" as "dead
+  art, do not port it", and m_c07c4 proves that reading can be wrong.
+  The title's scanline is the sharpest case: the MODE select's own
+  bg\Scanline.str (m_2f58) IS ticked, first thing in its update, while
+  the title's Common\Scanline.str is not - the same overlay, one screen
+  drawing it and the neighbour not. That asymmetry is what flagged
+  m_c07c4, and it is here again.
+- **evidence**: the eight ctor attach sites above; src/modeselectupdate.cpp:43
+  for the scanline that IS ticked; and update @0x443380's callcmp note,
+  which explains a 47-site shortfall as cross-jumped arms and cannot see a
+  missing RECEIVER (same callee, one fewer site).
+- **status**: open. The port currently draws NONE of these. Anything the
+  decomp finds a tick for, the port will draw.
+
+### Withdrawn from the earlier sound sweep: the result's bonus voice
+
+The first batch said the result ctor's count/bonus samples had no play
+site anywhere. bonus DOES play: src/scoretransfer.cpp:151-152, in
+ResultDirector::m451180 @0x451180, paying the pending bonus. The ctor's
+local view spells them snd28ec/snd28f8 and include/directors.h spells the
+same offsets m_28ec/m_28f8 - grepping the ctor's spelling finds nothing,
+grepping the offset finds both. count (m_28f8) really is only ever
+stopped (src/directors.cpp:142), so the port's own result_count.ssf
+choice is still unchallenged.
