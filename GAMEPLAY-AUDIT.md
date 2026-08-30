@@ -652,6 +652,69 @@ goes.
 So the port does not place it. Guessing an arcade flow from memory is
 exactly what this document exists to catch. Logged in `NEEDS-OWNER.md`.
 
+## Ninth pass, 2026-08-31: the MODE SELECT screen
+
+`ModeSelectDirector::update2` @0x44c860 (`../src/modeselectupdate2.cpp`),
+`update` @0x4491b0 (`../src/modeselectupdate.cpp`) and the button confirm
+`m44b4b0` @0x44b4b0. Most of this screen was already right and had been done
+carefully - the five pages, the FX1 page chord, the white-key confirm with
+START as the join, the plate coordinates, the hidden codes, the four sounds.
+Two things were not, and one of them is felt on every scroll.
+
+### 22. THE WHEEL WRAPPED; IT CLAMPS
+
+Every per-page arm in the original is a BOUNDED step written twice:
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+and that spelling repeats in the held-repeat block and in all four edge
+blocks (P1/P2 x up/down) identically. There is no wrap anywhere. The port
+wrapped both ways, so scrolling up off StreetMix rolled round to 5KeyMix and
+down off 5KeyMix rolled to StreetMix - which the cabinet will not do. Fixed.
+
+### 23. TWO PLAYERS IS A DIFFERENT GRAPH, and the port had it only in a comment
+
+The page chord caps `f9628` at **3** for two players and 4 for one - FOUR
+pages, and no special page at all. Its page-3 arm seeds **0xb** (ScratchMix)
+where a solo cabinet seeds 0xa (EZ2Catch). The per-page wheel arms halve two
+more ranges, and pin a third:
+
+                     one player      two players
+      basic            0 .. 2          0 .. 2
+      stco             2 .. 5          2 .. 3
+      course           6 .. 9          6 .. 7
+      casual          10 .. 11         pinned to 11
+      special         12               (page absent)
+
+The port's own comment described this and none of it was in code - a duo
+session could reach EZ2Catch, which is one-player-only, and the CV2 special
+page. Now `kPageSeed2/kPageLo2/kPageHi2` carry the duo graph and the live
+one is picked off the join every frame, the way the original re-tests
+`countListA()` inside each arm.
+
+And the DRAW follows: `update` @0x4491b0's casual arm blits only the
+ScratchMix plate when `f18 == 11 && countListA() == 2`, carrying the full
+highlight colour. Catch is absent, not greyed. The port now skips that plate
+for a duo session.
+
+### What was checked and found already correct
+
+* the confirm is the white keys (0x0a/0x0c/0x0e for P1, 0x12/0x14/0x16 for
+  P2), not START - and `m44b4b0` additionally aborts the confirm if START
+  reads 2 or 3, so a white key pressed while holding START does nothing.
+  Not modelled, and not observable without deliberately trying it.
+* START is the JOIN (`getState(4)`/`getState(5)` -> `m44b290`), resetting the
+  page and the cursor
+* FX1 is the page chord, gated on neither join key being down
+* the plate coordinates, both the vertical stacks and the two horizontal rows
+  at y=211
+* the hidden codes 6,7,8,9 and 6,7,6,7 on the effector row
+* the mode name comes from `g_modeTables[f18 * 260]`, a 260-byte stride
+
+The `f9454 >= 10` variant of the page chord was read and is functionally
+identical to the other branch - the cases that differ are unreachable under
+their own caps.
+
 ## What was checked and found CLEAN
 
 * the judgement windows, the +3-tick widening (`ez2play.c` cites @0x430793)

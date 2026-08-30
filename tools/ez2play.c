@@ -5391,6 +5391,21 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     static const int kPageSeed[5] = { 0, 2, 6, 10, 12 };
     static const int kPageLo[5]   = { 0, 2, 6, 10, 12 };
     static const int kPageHi[5]   = { 2, 5, 9, 11, 12 };
+    /* TWO PLAYERS IS A DIFFERENT GRAPH, not the same one with a mode
+     * greyed out. update2 @0x44c860's page chord caps f9628 at 3 rather
+     * than 4 - FOUR pages, no special page at all - and its page-3 arm
+     * seeds 0xb, ScratchMix, where a solo cabinet seeds 0xa, EZ2Catch.
+     * The per-page wheel arms halve two more ranges: stco stops at 3
+     * instead of 5, course at 7 instead of 9, and the casual page is
+     * PINNED to 0xb in both directions rather than walking 0xa..0xb.
+     * (The port carried all of this in a comment and none of it in
+     * code, so a duo session could reach Catch, which is 1P-only, and
+     * the CV2 special page.) */
+    static const int kPageSeed2[4] = { 0, 2, 6, 11 };
+    static const int kPageLo2[4]   = { 0, 2, 6, 11 };
+    static const int kPageHi2[4]   = { 2, 3, 7, 11 };
+    const int *pgSeed, *pgLo, *pgHi;
+    int npages;
     /* WHERE THE PLATES GO, from ModeSelectDirector::update @0x4491b0
      * (matched, ../../src/modeselectupdate.cpp). The basic, casual and
      * special pages are a vertical STACK at x = ease + 64; stco and course
@@ -5590,6 +5605,14 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
 
             if (plate[page][i] == 0)
                 continue;
+            /* CATCH'S PLATE DOES NOT DRAW FOR TWO PLAYERS. update
+             * @0x4491b0's casual arm: with f18 == 11 and countListA() == 2
+             * only the ScratchMix plate is blitted, carrying the full
+             * highlight - Catch is 1P-only and is simply absent, not
+             * greyed. (The f18 == 10 arm draws both, and a duo session
+             * cannot reach f18 == 10 at all now.) */
+            if (g_p2_join && kPages[page].mode[i] == 10)
+                continue;
             if (kPages[page].mode[i] == cur)
                 col = ((unsigned int)c0[page] << 24) |
                       ((unsigned int)c1[page] << 16) |
@@ -5679,6 +5702,19 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                     cmdlen = 1;
                 }
             }
+            /* Which graph is live follows countListA() every frame, the
+             * way the original re-tests it in each arm - a START join
+             * mid-screen switches it, and the page reset that join does
+             * lands the cursor back on a legal mode. */
+            if (g_p2_join) {
+                pgSeed = kPageSeed2; pgLo = kPageLo2; pgHi = kPageHi2;
+                npages = 4;
+            } else {
+                pgSeed = kPageSeed; pgLo = kPageLo; pgHi = kPageHi;
+                npages = 5;
+            }
+            if (page >= npages)
+                page = 0;
             switch (ev[k].channel) {
             case EZ_IN_EFFECT1:
                 /* THE PAGE CYCLE IS FX1. update2 @0x44c860 spells the chord
@@ -5687,22 +5723,36 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                    src/effectorinput.cpp names as the first effector button.
                    The port had it on the pedal, which is not a thing the
                    cabinet's mode select reads at all. */
-                page = (page + 1) % 5;
-                cur = kPageSeed[page];
+                page = (page + 1) % npages;
+                cur = pgSeed[page];
                 if (snd_tap) {
                     ezSoundStop(snd_tap);
                     ezSoundPlay(snd_tap, 0);
                 }
                 break;
+            /* THE WHEEL CLAMPS; IT DOES NOT WRAP. Every arm of update2
+             * @0x44c860's per-page walk is a bounded step written twice -
+             * `if (f18 < hi) f18 += 1; if (f18 >= hi) f18 = hi;` going up
+             * and the mirror going down - in the held-repeat block and in
+             * all four edge blocks alike. The port wrapped, so scrolling
+             * up off StreetMix rolled round to 5KeyMix, which the cabinet
+             * will not do. */
             case EZ_IN_SCRATCH_UP:
-                cur = (cur < kPageHi[page]) ? cur + 1 : kPageLo[page];
+                if (cur < pgHi[page]) {
+                    cur++;
+                    if (cur > pgHi[page])
+                        cur = pgHi[page];
+                }
                 if (snd_move) {
                     ezSoundStop(snd_move);
                     ezSoundPlay(snd_move, 0);
                 }
                 break;
             case EZ_IN_SCRATCH_DOWN:
-                cur = (cur > kPageLo[page]) ? cur - 1 : kPageHi[page];
+                if (cur > pgLo[page])
+                    cur--;
+                if (cur < pgLo[page])
+                    cur = pgLo[page];
                 if (snd_move) {
                     ezSoundStop(snd_move);
                     ezSoundPlay(snd_move, 0);
@@ -5727,7 +5777,7 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                 /* fall through - both sides reset the page the same way */
             case EZ_IN_START:
                 page = 0;
-                cur = kPageSeed[0];
+                cur = kPageSeed[0];   /* page 0 seeds 0 on both graphs */
                 if (snd_move) {
                     ezSoundStop(snd_move);
                     ezSoundPlay(snd_move, 0);
