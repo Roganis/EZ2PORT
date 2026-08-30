@@ -226,3 +226,53 @@ int ez2_select_rail_place(const ez2_select_wheel *w, int slot,
 #endif
 
 #endif /* EZ2_SELECTWHEEL_H */
+
+/* ---- CV2Mix's OWN page - m4391b0 @0x4391b0 ------------------------------
+ *
+ * CV2Mix does not use the keys modes' select at all. update @0x443380's
+ * `case 12` calls m439dc0 @0x439dc0, which runs m4391b0 and then its own
+ * chart refreshes and the two-digit stage readout - where every other keys
+ * arm calls m439f00. So there is no disc carousel and no name rail on this
+ * screen; there is one column of entry panels, and it is a different
+ * arithmetic throughout:
+ *
+ *   the window       a +-5 slot lead over the RAW song table, not the
+ *                    (a quoted block of the reconstruction is left out of this copy)
+ *   the gate         85 <= d <= 1200, where the rail's is 1500
+ *   THE FOCUS        d == 500, where the rail's is 700
+ *   the y ramp       d * 0.390625 + 10 + 34 - 112 + 25.3 - one chained
+ *                    constant run with NO cosine arc anywhere
+ *   x                45
+ *   brightness       255 at the focus, (int)d capped below it, 1155 - d
+ *                    past 900 - the same shape as the rail's, its own
+ *                    numbers
+ *
+ * Each visible slot goes to m4324b0 @0x4324b0, drawOne's sibling, which
+ * draws a BackPanel mask/panel pair at the entry's own centre, the entry's
+ * name texture at x - 50, and the chart's level as one or two 32x32 digits.
+ * Both of its `off` and `frac` arguments are literal zero at the one call
+ * site, exactly as drawOne's are, so a zero width or height means the
+ * texture's own. */
+
+typedef struct ez2_select_cv2 {
+    int   entry;    /* the song this slot shows - already ring-wrapped */
+    float x;        /* 45 - the panel's left edge */
+    float y;        /* the drawer's y; the panel's top adds half its height */
+    int   bright;
+} ez2_select_cv2;
+
+/* m4324b0's own offsets from the y above, with `frac` zero:
+ *   the panel pair   y + panel_height*0.5 + 38
+ *   the name plate   y + panel_height*0.5 + 41, at x - 50
+ *   the level digits y + 59, one at x + 203 or two at x + 198 and x + 208 */
+#define EZ2_CV2_PANEL_DY   38.0f
+#define EZ2_CV2_NAME_DY    41.0f
+#define EZ2_CV2_NAME_DX   (-50.0f)
+#define EZ2_CV2_LEVEL_DY   59.0f
+#define EZ2_CV2_LEVEL_DX   203.0f   /* 306 - 103, the one-digit case */
+#define EZ2_CV2_LEVEL_DX2  198.0f   /* 301 - 103, the tens */
+#define EZ2_CV2_LEVEL_DX3  208.0f   /* 311 - 103, the ones */
+
+int ez2_select_cv2_slots(const ez2_select_wheel *w);
+int ez2_select_cv2_place(const ez2_select_wheel *w, int slot,
+                         ez2_select_cv2 *out);

@@ -360,6 +360,78 @@ static void test_name_rail(void)
     }
 }
 
+/* CV2Mix's own page - m4391b0 @0x4391b0. A different window, a different
+   gate, a different focus and a flat ramp: nothing about it is the keys
+   page, which is the finding. */
+static void test_cv2_page(void)
+{
+    ez2_select_wheel w;
+    ez2_select_cv2   c;
+    int k, seen = 0, focus_slot = -1;
+    float prev = -1e9f;
+
+    ez2_select_wheel_init(&w, 40, 17);       /* scroll = 1700 */
+
+    check(ez2_select_cv2_slots(&w) == 40,
+          "one slot per entry - CV2 walks the RAW table, not a category page");
+
+    for (k = 0; k < ez2_select_cv2_slots(&w); k++) {
+        if (!ez2_select_cv2_place(&w, k, &c))
+            continue;
+        seen++;
+        check(c.x == 45.0f, "every panel sits at x 45");
+        check(c.y > prev, "and the column runs down the screen");
+        prev = c.y;
+        if (c.entry == w.cursor)
+            focus_slot = k;
+    }
+    check(seen == 12, "twelve slots pass the 85..1200 gate");
+
+    /* THE FOCUS IS AT d == 500, not the keys rail's 700 - a FIVE slot lead
+       rather than seven. Getting this wrong points the whole column at the
+       wrong song. */
+    check(focus_slot == w.cursor + 5,
+          "the cursor's own panel is five slots along - the d==500 focus");
+    check(ez2_select_cv2_place(&w, focus_slot, &c) == 1 && c.bright == 0xff,
+          "and it is drawn at full brightness");
+
+    /* A FLAT RAMP. The rail opens a gap around its focus with a cosine;
+       this one does not - every step is the same 39.06 px. */
+    {
+        float a, b, cc;
+
+        ez2_select_cv2_place(&w, focus_slot - 1, &c); a = c.y;
+        ez2_select_cv2_place(&w, focus_slot,     &c); b = c.y;
+        ez2_select_cv2_place(&w, focus_slot + 1, &c); cc = c.y;
+        check(fabsf((b - a) - 39.0625f) < 0.01f &&
+              fabsf((cc - b) - 39.0625f) < 0.01f,
+              "the pitch is a flat 39.06 either side of the focus - no arc");
+    }
+
+    /* Both ends fade, on this page's own numbers. */
+    check(ez2_select_cv2_place(&w, 18, &c) == 1 && c.bright == 100,
+          "the top panel is dim (bright = d)");
+    for (k = 0; k < ez2_select_cv2_slots(&w); k++)
+        if (ez2_select_cv2_place(&w, k, &c))
+            check(c.bright >= 0 && c.bright <= 255,
+                  "brightness stays a byte");
+
+    /* And it is NOT the keys page: same wheel, different answers. */
+    {
+        ez2_select_rail r;
+        int rail_focus = -1, cv2_focus = -1;
+
+        for (k = 0; k < ez2_select_rail_slots(&w); k++)
+            if (ez2_select_rail_place(&w, k, &r) && r.entry == w.cursor)
+                { rail_focus = k; break; }
+        for (k = 0; k < ez2_select_cv2_slots(&w); k++)
+            if (ez2_select_cv2_place(&w, k, &c) && c.entry == w.cursor)
+                { cv2_focus = k; break; }
+        check(rail_focus != cv2_focus,
+              "the two pages do not even agree on which slot the cursor is");
+    }
+}
+
 int main(void)
 {
     test_chase_bands();
@@ -369,6 +441,7 @@ int main(void)
     test_carousel_placement();
     test_swing_spring();
     test_name_rail();
+    test_cv2_page();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

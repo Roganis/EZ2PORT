@@ -318,3 +318,62 @@ int ez2_select_rail_place(const ez2_select_wheel *w, int slot,
     out->entry = (i + w->count * 8) % w->count;
     return 1;
 }
+
+/* ---- CV2Mix's own page - m4391b0 @0x4391b0 ------------------------------ */
+
+#define CV2_X     45.0f
+#define CV2_LEAD  5
+
+int ez2_select_cv2_slots(const ez2_select_wheel *w)
+{
+    /* `for (i = -5; i + 5 < f80; i++)` - one slot per entry, and unlike the
+     * rail there is no short-list second half: CV2's table is the raw song
+     * list rather than a filtered page. */
+    return w->count;
+}
+
+int ez2_select_cv2_place(const ez2_select_wheel *w, int slot,
+                         ez2_select_cv2 *out)
+{
+    int   i = slot - CV2_LEAD;
+    float d = (float)(slot * 100) - w->scroll;
+    int   entry;
+
+    if (slot < 0 || slot >= w->count)
+        return 0;
+
+    if (d > (float)(w->count * 50))
+        d -= (float)(w->count * 100);
+    if ((float)(-w->count * 50) > d)
+        d = (float)(w->count * 100) + d;
+
+    if (85.0f > d)
+        return 0;
+    if (1200.0f < d)
+        return 0;
+    entry = (i + w->count * 6) % w->count;
+    if (entry < 0)
+        return 0;
+
+    if (d == 500.0f) {
+        out->bright = 0xff;
+    } else if (d >= 501.0f) {
+        out->bright = ((int)d >= 0x384) ? 0x483 - (int)d : 0xff;
+    } else if (!(499.0f < d)) {
+        int b = (int)d;
+
+        out->bright = b > 0xfa ? 0xff : b;
+    } else {
+        /* The same uninitialised window the rail has, for the same reason
+         * and with the same answer: every neighbouring arm gives 255 here. */
+        out->bright = 0xff;
+    }
+    if (out->bright < 0)
+        out->bright = 0;
+
+    /* One chained run, written in the original's order - no cosine. */
+    out->y = d * 0.390625f + 10.0f + 34.0f - 112.0f + 25.3f;
+    out->x = CV2_X;
+    out->entry = entry;
+    return 1;
+}

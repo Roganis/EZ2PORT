@@ -909,6 +909,11 @@ typedef struct {
     /* THE SONG-NAME RAIL (m438d30 @0x438d30): the backing strip it draws at
      * (0,64) stretched to 490 tall, and the Selectcursor.str highlight it
      * ticks over it. The plates themselves are the rowtex cache's titles. */
+    /* CV2MIX'S OWN PAGE (m4391b0 @0x4391b0 through m4324b0 @0x4324b0): the
+     * BackPanel pair every entry sits on, and the ten level digits. */
+    EzTexture      *cv2_panel, *cv2_panel_m;
+    EzTexture      *cv2_lv[10];
+    int             cv2_tried;
     EzTexture      *railstrip;               /* SongSelect\VF\b_mask_2.bmp */
     ez2_bga_clip   *railcursor;              /* SongSelect\VF\Selectcursor.str */
     /* THE DIFFICULTY PANEL - drawLevels @0x4343b0 (src/songselect.cpp).
@@ -1094,6 +1099,15 @@ static void select_free(SelectState *st)
     if (st->scrollcur)   { ezTextureFree(st->scrollcur);   st->scrollcur = 0; }
     if (st->scrollcur_m) { ezTextureFree(st->scrollcur_m); st->scrollcur_m = 0; }
     if (st->railstrip)   { ezTextureFree(st->railstrip);   st->railstrip = 0; }
+    {
+        int cv;
+
+        if (st->cv2_panel)   { ezTextureFree(st->cv2_panel);   st->cv2_panel = 0; }
+        if (st->cv2_panel_m) { ezTextureFree(st->cv2_panel_m); st->cv2_panel_m = 0; }
+        for (cv = 0; cv < 10; cv++)
+            if (st->cv2_lv[cv]) { ezTextureFree(st->cv2_lv[cv]); st->cv2_lv[cv] = 0; }
+        st->cv2_tried = 0;
+    }
     if (st->railcursor)  { ez2_bga_clip_free(st->railcursor); st->railcursor = 0; }
     {
         int lv;
@@ -1843,7 +1857,97 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
      * is ez2_select_wheel_place - the same math, unit-tested - and the
      * focus lands at (473.6, 231), which is why the hand-placed 454,230 big
      * disc this replaces always looked nearly right. */
-    if (native && wheel) {
+    /* CV2MIX HAS ITS OWN SELECT PAGE and it is not this one. update
+     * @0x443380's `case 12` calls m439dc0 @0x439dc0 - which runs m4391b0
+     * @0x4391b0 and its own chart refreshes - where every other keys arm
+     * calls m439f00. No disc carousel, no name rail: one column of entry
+     * panels at x 45, the focus at d == 500 rather than 700, and a flat
+     * 39.06 pitch with no cosine arc. The placement is
+     * ez2_select_cv2_place, unit-tested beside the other two. */
+    if (native && wheel && ez2_mode_from_name(mode_name) == EZ2_MODE_CV2) {
+        int k;
+
+        if (!st->cv2_tried) {
+            int lv;
+
+            st->cv2_tried = 1;
+            st->cv2_panel = ezTextureLoad(
+                "system\\CV2Mix\\Targetname\\0-BackPanel.bmp");
+            st->cv2_panel_m = ezTextureLoad(
+                "system\\CV2Mix\\Targetname\\0-BackPanel_mask.bmp");
+            for (lv = 0; lv < 10; lv++) {
+                char lp[256];
+
+                snprintf(lp, sizeof lp,
+                         "System\\CV2Mix\\modeselect\\Lvfont\\lv_%02d.bmp",
+                         lv);
+                st->cv2_lv[lv] = ezTextureLoad(lp);
+            }
+        }
+
+        for (k = 0; k < ez2_select_cv2_slots(wheel); k++) {
+            ez2_select_cv2 c;
+            const SelectRowTex *rt;
+            unsigned col;
+            float py;
+            int tw = 0, th = 0, lvl = 0, q;
+
+            if (!ez2_select_cv2_place(wheel, k, &c))
+                continue;
+            if (c.entry < 0 || c.entry >= db->count)
+                continue;
+            rt = select_row_find(st, c.entry);
+            col = ((unsigned)c.bright << 24) | ((unsigned)c.bright << 16) |
+                  ((unsigned)c.bright << 8) | (unsigned)c.bright;
+
+            /* m4324b0 centres everything on the ENTRY texture's own height,
+             * so without one there is nothing to place against. */
+            if (!rt || !rt->title)
+                continue;
+            ezTextureSize(rt->title, &tw, &th);
+            py = c.y + (float)th * 0.5f;
+
+            /* The panel pair, mask under 9/6 then plate under 2/2, at the
+             * entry's width - the drawer passes the ENTRY's width to both. */
+            if (st->cv2_panel_m) {
+                ezSetBlend(9, 6);
+                draw_texture(st->cv2_panel_m, c.x, py + EZ2_CV2_PANEL_DY,
+                             (float)tw, 0.0f, col);
+            }
+            if (st->cv2_panel) {
+                ezSetBlend(2, 2);
+                draw_texture(st->cv2_panel, c.x, py + EZ2_CV2_PANEL_DY,
+                             (float)tw, 0.0f, col);
+            }
+            ezSetBlend(2, 2);
+            draw_texture(rt->title, c.x + EZ2_CV2_NAME_DX,
+                         py + EZ2_CV2_NAME_DY, (float)tw, (float)th, col);
+
+            /* The chart's level, one or two 32x32 digits. */
+            for (q = 0; q < EZ2_SONGDB_STEPS; q++)
+                if (db->entries[c.entry].steps[q].level > 0) {
+                    lvl = db->entries[c.entry].steps[q].level;
+                    break;
+                }
+            if (lvl <= 9) {
+                if (st->cv2_lv[lvl])
+                    draw_texture(st->cv2_lv[lvl], c.x + EZ2_CV2_LEVEL_DX,
+                                 c.y + EZ2_CV2_LEVEL_DY, 32.0f, 32.0f, col);
+            } else {
+                if (st->cv2_lv[lvl / 10 % 10])
+                    draw_texture(st->cv2_lv[lvl / 10 % 10],
+                                 c.x + EZ2_CV2_LEVEL_DX2,
+                                 c.y + EZ2_CV2_LEVEL_DY, 32.0f, 32.0f, col);
+                if (st->cv2_lv[lvl % 10])
+                    draw_texture(st->cv2_lv[lvl % 10],
+                                 c.x + EZ2_CV2_LEVEL_DX3,
+                                 c.y + EZ2_CV2_LEVEL_DY, 32.0f, 32.0f, col);
+            }
+        }
+        if (layout && ez2_bga_clip_frames(layout) > 0)
+            ez2_bga_clip_draw(layout, frames % ez2_bga_clip_frames(layout));
+        ezSetBlend(5, 6);
+    } else if (native && wheel) {
         int ci;
 
         /* THE RANKING PANEL'S EASE, update2 @0x446540's own, run only in the
