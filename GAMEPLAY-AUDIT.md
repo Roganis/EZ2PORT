@@ -1,6 +1,6 @@
 # Gameplay audit — the port against the decomp, 2026-08-30
 
-**Six of the eight are fixed** (eec9264, 2cbe245); finding 5 is modelled with
+**Six of the original eight are fixed, plus a ninth the third pass found** (eec9264, 2cbe245); finding 5 is modelled with
 nothing to trigger it and finding 6 is a feature left open on purpose. Each
 carries its status under its own heading.
 
@@ -287,6 +287,57 @@ flag standing, and the next COOL shows FAST whichever side it actually fell
 on. It is a carry-over in the original rather than a design, it is invisible
 except on the plate, and reproducing it would mean threading state through a
 pure function for no gain. Named here so it is a decision, not an oversight.
+
+---
+
+## Third pass, 2026-08-30: the stage end
+
+### 9. A DEAD GAUGE NEVER ENDED THE STAGE
+
+**STATUS: done.** The port ended a stage only at `now > end_ms` - past the
+last note - so a player whose gauge hit zero in the first bar still played
+the whole chart. `sc.failed` was recorded and shown on the result, and that
+was all it did.
+
+The chain in the binary:
+
+    Panel::m429170 @0x429170   count <= 0 latches b118, and
+                               `b118 == 1 && g_1b5f19c >= 50` raises
+                               the gauge-over flag g_1b2eba4
+    update2 @0x4249e0          while g_1b2eba4 is up and countListA() != 2,
+                               g_1b2e898 climbs one a tick; at 0x78 (120) it
+                               fires m450420(2, 10, ...) - the leave - sets
+                               g_1b2ea28 and clears g_1b2eba4
+
+`g_1b5f19c` is the stage's AGE, not a grace period: it is zeroed at stage
+reset (src/playerslot.cpp:31) and at the result screens, nothing resets it
+when b118 latches, and m420570 @0x420570 uses the same fifty as a start-up
+guard ("mode 1 wins only past fifty g_1b5f19c"). So the fifty is "the stage
+has begun", and the hundred and twenty is the ramp.
+
+The two-up gate is `countListA() != 2`, and it agrees with the sink's own
+raise - checkBothPlayers @0x42e83e fires only when BOTH sides are down,
+which the oracle already checks - so the port asks for both.
+
+Verified: with no input at all, 6dancewith now ends at **18.6 s** of a
+104.5 s chart with the gauge at 0; under autoplay it still runs the full
+110.6 s and reports AUTOPLAY PERFECT.
+
+### And one thing NOT changed, because it is not settled
+
+`ez2/session.h` maps its `failed` input to `g_1b2ea28` @0x1b2ea28, citing
+the mode runner @0x417670 - which reads `c = g_1b2ea28` right after
+`runMainGame()`, ends the session when `round >= threshold && c == 1`, and
+runs the RESULT SCREEN only when `c == 0`. But `g_1b2ea28` is set to 1 on a
+normal finish too (m420570 @0x420570's arms, src/ez2djfinish.cpp), not only
+on the gauge death (gfsink.cpp:34, `if (0.0f >= self->gauge)`). Taken
+literally the result screen would never appear. Something between - the
+stage-start clear at src/ez2djupdate2.cpp:67, or what `runMainGame` returns -
+must separate the two, and it is not in reconstructed code.
+
+Nothing depends on resolving it: the port feeds the session its own gauge
+flag, which is the reading the runner's game-over arm supports. Filed in
+REQUESTS.md so the ambiguity is on the record rather than in a comment.
 
 ## What was checked and found CLEAN
 

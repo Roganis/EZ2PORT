@@ -515,6 +515,10 @@ typedef struct {
     ez2_chart_id id;
     long         total_notes;
     int          quit;          /* the window closed or ESC was pressed */
+    /* The stage ended because the GAUGE ran out, not because the chart did -
+     * update2 @0x4249e0's 120-tick ramp fired. `sc.failed` says the gauge
+     * touched zero at some point; this says the stage was cut short for it. */
+    int          stage_failed;
     int          played;        /* the loop ran at all */
     int          place;         /* ranking slot 0..4, or -1 for none */
     ez2_ranking  table;
@@ -5199,6 +5203,17 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     int next_auto = 0;
     double end_ms = 0.0;
     int end_ramp = 0;                 /* the end-of-round fade's tick count */
+    /* THE GAUGE-OVER RAMP. An empty gauge does not stop the stage at once:
+     * Panel::m429170 @0x429170 latches b118 when the filled-segment count
+     * reaches zero and raises the gauge-over flag g_1b2eba4 once the stage
+     * is past fifty ticks of g_1b5f19c (a stage-AGE counter - m420570
+     * @0x420570 uses the same fifty as a start-up guard, so it is not a
+     * grace period). update2 @0x4249e0 then ramps g_1b2e898 one a tick and
+     * at 0x78 - 120 - fires the leave and clears the flag. The port let a
+     * dead gauge play the chart out to its last note. */
+    int dead_ticks = 0;               /* the stage's own age, in frames */
+    int dead_ramp = -1;               /* -1 until the gauge-over is raised */
+    int stage_failed = 0;
 
     memset(res, 0, sizeof *res);
     res->place = -1;
@@ -5911,6 +5926,21 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         }
 
         last_now = now;
+
+        /* THE GAUGE OVER, before the end-of-song gate: a stage that dies
+         * does not reach its last note. In a TWO-UP game the ramp does not
+         * run at all - update2 gates it `countListA() != 2` - and the sink's
+         * own raise (checkBothPlayers @0x42e83e, which the oracle checks)
+         * only fires when BOTH sides are down, so the port asks for both. */
+        dead_ticks++;
+        if (dead_ramp < 0 && dead_ticks >= 50 &&
+            (duo ? (sc.failed && sc2.failed) : sc.failed != 0))
+            dead_ramp = 0;
+        if (dead_ramp >= 0 && ++dead_ramp > 120) {
+            stage_failed = 1;
+            running = 0;
+        }
+
         if (now > end_ms) {
             /* THE END-OF-ROUND GATE - update2 @0x4249e0's own rules: past
              * the song the stage steps out only when NOTHING IS HELD
@@ -6139,6 +6169,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     free(ezi_text);
 
     if (g_skin) { ez2_skin_free(g_skin); g_skin = 0; }
+    res->stage_failed = stage_failed;
     res->sc          = sc;
     res->id          = id;
     res->total_notes = total_notes;

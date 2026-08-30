@@ -403,3 +403,26 @@ choice is still unchallenged.
   src/gfstagesetup.cpp:118, src/catchstagesetup.cpp:114 (a hard 0),
   include/judge.h:25 (which settles `g_1b5f2e0` as autoplay).
 - **status**: open, informational.
+
+### What exactly does `g_1b2ea28` @0x1b2ea28 mean?
+
+- **why**: `port/ez2/session.h` maps the mode runner's FAILED input to it,
+  and the runner @0x417670 (src/moderunner.cpp:1469) reads
+  `c = g_1b2ea28` right after `runMainGame()`, ends the session on
+  `round >= threshold && c == 1`, and runs the RESULT SCREEN only when
+  `c == 0`. That is a "failed" reading. But the flag is also set to 1 on a
+  NORMAL finish - m420570 @0x420570's arms (src/ez2djfinish.cpp:90, 101,
+  129, 141, 160, 167, 182), whose own comment calls it "the win" - as well
+  as on the gauge death (src/gfsink.cpp:34, `if (0.0f >= self->gauge)`) and
+  at the end of the gauge-over ramp (src/ez2djupdate2.cpp:253). Read
+  literally the result screen would never appear.
+- **what would settle it**: what `runMainGame` returns, and whether anything
+  between the finish and the runner's read clears the flag. The only clear
+  in the play path is the stage-start one at src/ez2djupdate2.cpp:67, inside
+  the `ready == 0` init.
+- **evidence**: 0x417670, 0x420570, 0x4249e0, src/gfsink.cpp:34,
+  src/ez2djupdate2.cpp:67 and :253.
+- **note**: nothing in the port depends on the answer today - it feeds the
+  session its own gauge flag, which is the reading the runner's game-over
+  arm supports. This is to stop the ambiguity living in a comment.
+- **status**: open.
