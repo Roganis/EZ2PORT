@@ -830,10 +830,12 @@ typedef struct {
        edge of a 640-wide screen, which is what makes it a slide-in. */
     ez2_bga_clip   *optpanel;                /* m_20cb10, EffectPanel.str */
     ez2_bga_clip   *stylepanel;              /* m_c05a8, STYLE_SELECT.str */
+    ez2_bga_clip   *stylehold;               /* m_c07c4, STYLE_SELECT_nend.str */
     int             optpanel_tried;
     int             optpanel_key;            /* page + all three indices */
     int             stylepanel_at;           /* frame the style chart restarted */
     int             stylepanel_style;        /* which style its row 2 shows */
+    int             stylehold_style;
     float           opt_slide;               /* f_20c6c0 */
     ez2_bga_clip   *disccur;                 /* system\SongSelect\TT_DiscCur.str */
     unsigned        disccur_frame;
@@ -927,10 +929,12 @@ static void select_free(SelectState *st)
     st->carousel_tried = 0;
     if (st->optpanel)   { ez2_bga_clip_free(st->optpanel);   st->optpanel = 0; }
     if (st->stylepanel) { ez2_bga_clip_free(st->stylepanel); st->stylepanel = 0; }
+    if (st->stylehold)  { ez2_bga_clip_free(st->stylehold);  st->stylehold = 0; }
     st->optpanel_tried = 0;
     st->optpanel_key = -1;
     st->stylepanel_at = 0;
     st->stylepanel_style = -1;
+    st->stylehold_style = -1;
     st->opt_slide = 0.0f;
     {
         int k;
@@ -1541,6 +1545,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             st->optpanel_key = -1;
     st->stylepanel_at = 0;
     st->stylepanel_style = -1;
+    st->stylehold_style = -1;
             /* The ctor takes EffectPanel_catch.str in EZ2Catch and
              * EffectPanel.str everywhere else (@0x435390). */
             if (ez2_vfs_resolve(root,
@@ -1553,6 +1558,21 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                                 "system\\SongSelect\\StyleSelect\\STYLE_SELECT.str",
                                 op, sizeof op))
                 st->stylepanel = ez2_bga_clip_open(op);
+            /* AND ITS STEADY-STATE TWIN. The ctor attaches TWO style charts
+               side by side and the loop flags tell them apart:
+
+                   m_c05a8  STYLE_SELECT.str       attach(res, 0)  one shot
+                   m_c07c4  STYLE_SELECT_nend.str  attach(res, 1)  LOOPS
+
+               "nend" is no-end, and it is the one that keeps the preview on
+               screen - the flash plays over it on a change and then gets out
+               of the way. Missing it is why the image vanished when the
+               animation finished. Both carry the same style cell
+               (`setCell(2, 0, f_c04b8[g_37dcf1c * 2])` twice, ctor:1651). */
+            if (ez2_vfs_resolve(root,
+                                "system\\SongSelect\\StyleSelect\\STYLE_SELECT_nend.str",
+                                op, sizeof op))
+                st->stylehold = ez2_bga_clip_open(op);
         }
 
         /* The song's ranking table on the left - drawWheel calls it at
@@ -1896,6 +1916,27 @@ no_list:
             ez2_bga_clip_draw_at(st->optpanel,
                                  frames % ez2_bga_clip_frames(st->optpanel),
                                  511.0f - st->opt_slide, 0.0f);
+    }
+    /* The steady preview first, the one-shot flash over it - the ctor's own
+       order, and the only order in which the flash can cover it. Its origin
+       is pinned in the ctor (`+0x214 = 322, +0x218 = 316`), which is where
+       the sliding pair come to rest; nothing in the reconstructed tree ticks
+       it, so the port slides it with its twin rather than popping it in at
+       the destination. */
+    if (st->stylehold && st->opt_slide > 0.0f &&
+        ez2_bga_clip_frames(st->stylehold) > 0) {
+        if (st->stylehold_style != g_mix_style) {
+            char sp[256];
+
+            snprintf(sp, sizeof sp,
+                     "system\\SongSelect\\StyleSelect\\STYLE_%s%d.bmp",
+                     mode_name, g_mix_style + 1);
+            ez2_bga_clip_set_texture(st->stylehold, 2, 0, sp);
+            st->stylehold_style = g_mix_style;
+        }
+        ez2_bga_clip_draw_at(st->stylehold,
+                             frames % ez2_bga_clip_frames(st->stylehold),
+                             833.0f - st->opt_slide, 316.0f);
     }
     if (st->stylepanel && st->opt_slide > 0.0f &&
         ez2_bga_clip_frames(st->stylepanel) > 0) {
