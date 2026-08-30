@@ -58,6 +58,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 #include <time.h>
 
 /* THE TWO CHANNEL ENUMS HAVE TO AGREE, and this is the only file that sees
@@ -4548,7 +4550,157 @@ static void testmenu_input_page(const ez2_keyconf *kc)
 }
 
 /* Returns 1 when the operator asked to leave the machine's test mode. */
-static const ez2_keyconf *g_keyconf;    /* what ezBindKeys was given */
+static ez2_keyconf *g_keyconf;         /* what ezBindKeys was given */
+/* Where the rebind page writes. --keys names it; otherwise the port's own
+ * config directory, which is also where a plain launch now looks - a remap
+ * that does not survive the next run is not a remap. */
+static char g_keys_path[1024];
+
+/* $XDG_CONFIG_HOME/ez2port/keys.ini, or ~/.config/ez2port/keys.ini. */
+static int keys_default_path(char *out, size_t n)
+{
+    const char *xdg = getenv("XDG_CONFIG_HOME");
+    const char *home = getenv("HOME");
+
+    if (xdg && xdg[0])
+        snprintf(out, n, "%s/ez2port/keys.ini", xdg);
+    else if (home && home[0])
+        snprintf(out, n, "%s/.config/ez2port/keys.ini", home);
+    else
+        return 0;
+    return 1;
+}
+
+/* mkdir -p on the file's directory, so a first save works with no setup. */
+static void keys_make_dir(const char *file)
+{
+    char dir[1024];
+    char *p;
+
+    snprintf(dir, sizeof dir, "%s", file);
+    p = strrchr(dir, '/');
+    if (!p)
+        return;
+    *p = 0;
+    for (p = dir + 1; *p; p++)
+        if (*p == '/') { *p = 0; mkdir(dir, 0777); *p = '/'; }
+    mkdir(dir, 0777);
+}
+
+/* Push one channel's names at the backend, so a rebind takes effect at once
+ * rather than at the next launch. */
+static void keys_apply(int ch)
+{
+    const char *ptrs[EZ2_KEY_ALTS];
+    int a;
+
+    if (!g_keyconf || ch < 0 || ch >= EZ2_KEY_CHANNELS)
+        return;
+    for (a = 0; a < g_keyconf->count[ch]; a++)
+        ptrs[a] = g_keyconf->names[ch][a];
+    ezBindKeys(ch, ptrs, g_keyconf->count[ch]);
+}
+
+/* THE REBIND PAGE. One row per channel showing the key it is on; SERVICE
+ * steps, TEST arms "press a key" for the selected row and the very next key
+ * - bound or not - takes it (ezKeyCapture; ezInputEvents cannot answer this,
+ * because a key bound to nothing produces no event). A second TEST while
+ * armed cancels. FX1 saves.
+ *
+ * Nothing here is the cabinet's: the machine had a fixed harness and no
+ * reason for a key map. It is on the PORT page for that reason. */
+static void run_keymap_page(void)
+{
+    int running = 1, index = 0, arming = -1, saved = 0, dirty = 0;
+
+    if (!g_keyconf)
+        return;
+    while (running && ezPlatformPump()) {
+        EzInputEvent ev[32];
+        /* Sized like the field it lands in, so a long scancode name is cut
+         * once rather than twice. */
+        char captured[EZ2_KEY_NAME];
+        int nev, i, y, ch;
+
+        ezBeginFrame();
+        ezSetCombiner(0);
+        ezSetBlend(2, 1);
+        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+        ezSetTextScale(g_font_ok ? 1 : 2);
+        ezDrawText(24, 12, "KEY MAP   (not in the original)", 0xffffc040);
+
+        y = 12 + (g_font_ok ? 30 : 24);
+        for (ch = 0; ch < EZ2_KEY_CHANNELS; ch++) {
+            int col = (ch < 14) ? 24 : SCREEN_W / 2;
+            int ry = y + (ch % 14) * (g_font_ok ? 20 : 16);
+            unsigned c = (ch == index) ? 0xff40ff80 : 0xffb0b0c0;
+            char line[128];
+
+            snprintf(line, sizeof line, "%c%-11s %-14s",
+                     ch == index ? '>' : ' ',
+                     ez2_keyconf_channel_name(ch),
+                     arming == ch ? "<press a key>"
+                     : g_keyconf->count[ch] > 0 ? g_keyconf->names[ch][0]
+                                                : "-");
+            ezDrawText(col, ry, line, arming == ch ? 0xffffc040 : c);
+        }
+
+        ezDrawText(24, SCREEN_H - 56,
+                   saved ? "saved" : dirty ? "unsaved changes" : "",
+                   saved ? 0xff40ff80 : 0xffffc040);
+        ezDrawText(24, SCREEN_H - 36,
+                   "SERVICE row   TEST rebind   FX1 save   FX2 back",
+                   0xff707070);
+        ezEndFrame();
+        ezPresent();
+
+        /* An armed row takes the next key, whatever it is. */
+        if (arming >= 0 && ezKeyCapture(captured, sizeof captured)) {
+            snprintf(g_keyconf->names[arming][0], EZ2_KEY_NAME, "%s",
+                     captured);
+            g_keyconf->count[arming] = 1;      /* one key replaces the lot */
+            keys_apply(arming);
+            arming = -1;
+            dirty = 1;
+            saved = 0;
+            continue;                          /* do not also read it below */
+        }
+
+        nev = ezInputEvents(ev, 32);
+        for (i = 0; i < nev; i++) {
+            if (!ev[i].down)
+                continue;
+            if (arming >= 0) {                 /* TEST again cancels */
+                if (ev[i].channel == EZ_IN_TEST)
+                    arming = -1;
+                continue;
+            }
+            switch (ev[i].channel) {
+            case EZ_IN_SERVICE:
+                index = (index + 1) % EZ2_KEY_CHANNELS;
+                break;
+            case EZ_IN_TEST:
+                arming = index;
+                ezKeyCaptureArm();
+                break;
+            case EZ_IN_EFFECT1:
+                if (g_keys_path[0]) {
+                    keys_make_dir(g_keys_path);
+                    saved = ez2_keyconf_save(g_keys_path, g_keyconf) == 0;
+                    dirty = !saved;
+                }
+                break;
+            case EZ_IN_EFFECT2:
+                running = 0;
+                break;
+            default:
+                break;
+            }
+        }
+    }
+}
+
+
 
 static int run_test_menu(const char *root, const char *exe,
                          const ez2_keyconf *kc, int frame_limit,
@@ -4588,12 +4740,14 @@ static int run_test_menu(const char *root, const char *exe,
      * claims to be the game's. It is the place for the key map and for
      * whatever comes next. */
     ez2_menu_init(&port, "PORT SETTINGS   (not in the original)");
-    ez2_menu_entry(&port, 0, "KEY MAP", 0, 0);
-    ez2_menu_entry(&port, 1, "  edit port/keys.ini and restart", 0, 0);
+    ez2_menu_entry(&port, 0, "KEY MAP", kOnOff, 1);
+    ez2_menu_entry(&port, 1, "  rebind any channel, live", 0, 0);
     ez2_menu_entry(&port, 2, "BACKGROUND (UseBackground)", kOnOff, 2);
     ez2_menu_entry(&port, 3, "NOTE SKIN", 0, 0);
     ez2_menu_entry(&port, 4, "  FX3 on the song select's option page", 0, 0);
     ez2_menu_entry(&port, 5, "BACK", kOnOff, 1);
+    port.rows[0].choice_count = 0;     /* selectable, but not a value row */
+    port.rows[0].enabled = 1;
     port.rows[5].choice_count = 0;
     port.rows[5].enabled = 1;
     port.rows[2].value = 1;
@@ -4648,7 +4802,9 @@ static int run_test_menu(const char *root, const char *exe,
                     default: break;       /* a page the port does not serve */
                     }
                 } else {
-                    if (cur->index == 5) { cur = &top; page = 0; }
+                    if (cur->index == 0)
+                        run_keymap_page();
+                    else if (cur->index == 5) { cur = &top; page = 0; }
                 }
                 break;
             default:
@@ -6838,13 +6994,28 @@ tables_done:
          * each channel ended up on - the one thing a remap page has to be
          * able to answer. */
         static ez2_keyconf kc;
-        int ch, bad = 0, rc;
+        int ch, bad = 0, rc, keys_arg;
 
         ez2_keyconf_defaults(&kc);
         g_keyconf = &kc;
+        /* WHERE A REMAP LIVES. --keys names the file; without one the port's
+         * own config path is both loaded and saved to, so a rebind made in
+         * the test menu survives the next launch. Absent is not an error -
+         * the built-in defaults stand. */
+        keys_arg = keys_path != 0;
+        if (keys_path)
+            snprintf(g_keys_path, sizeof g_keys_path, "%s", keys_path);
+        else if (keys_default_path(g_keys_path, sizeof g_keys_path))
+            keys_path = g_keys_path;
         if (keys_path) {
             rc = ez2_keyconf_load(keys_path, &kc, &bad);
-            if (rc == EZ2_KEYCONF_ABSENT)
+            /* A MISSING FILE IS ONLY NEWS WHEN IT WAS ASKED FOR. The default
+             * path does not exist until the test menu's rebind page writes
+             * one, so complaining about it would be a warning on every
+             * ordinary launch. An explicit --keys still reports. */
+            if (rc < 0 && keys_path == g_keys_path && !keys_arg)
+                ;                                    /* the ordinary case */
+            else if (rc == EZ2_KEYCONF_ABSENT)
                 fprintf(stderr, "ez2play: no key config at %s - using the "
                                 "defaults\n", keys_path);
             else if (rc < 0)

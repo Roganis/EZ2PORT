@@ -110,7 +110,12 @@ below is what it is built from.
   top level follows `TestModeSink::onMenu` @0x4763e0 row for row. Press TEST
   (F1) on the attract screen, or `ez2play --test`. **It is where the port's
   own settings live** - they get a page of their own at the end, marked as
-  not being in the original, so nothing above it is an invention.
+  not being in the original, so nothing above it is an invention. Its KEY MAP
+  row rebinds any of the 28 channels live: TEST arms the row, the next key
+  pressed takes it (bound or not - `ezKeyCapture`, because a channel-level
+  event cannot see an unbound key), FX1 saves. Without `--keys` that goes to
+  `$XDG_CONFIG_HOME/ez2port/keys.ini`, which a plain launch also reads, so a
+  remap survives the next run.
 * **Modes and lanes.** `ez2/mode.c` maps a chart's filename to its mode and
   that mode to the tracks it plays. Verified against all 12,361 charts by
   `ez2lanes`: 12 of 13 modes clean, CV2Mix has no single layout. Section 14.

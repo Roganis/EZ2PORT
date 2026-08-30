@@ -250,3 +250,92 @@ int ez2_keyconf_load(const char *path, ez2_keyconf *out, int *bad_line)
     free(buf);
     return rc;
 }
+
+/* ---- writing it back ---------------------------------------------------- */
+
+/* A value needs quoting exactly where the parser would misread it: the two
+ * comment characters and the separator. */
+static int needs_quotes(const char *v)
+{
+    for (; *v; v++)
+        if (*v == ';' || *v == '#' || *v == ',' || *v == '"')
+            return 1;
+    return 0;
+}
+
+int ez2_keyconf_format(const ez2_keyconf *kc, char *out, size_t n)
+{
+    /* A tiny appender so the "how much would it need" answer is exact even
+     * when the buffer is short - the caller sizes from the return value. */
+    size_t used = 0;
+    int ch;
+
+#define PUT(str)                                                        \
+    do {                                                                \
+        const char *p_ = (str);                                         \
+        while (*p_) {                                                   \
+            if (out && used + 1 < n)                                    \
+                out[used] = *p_;                                        \
+            used++;                                                     \
+            p_++;                                                       \
+        }                                                               \
+    } while (0)
+
+    if (!kc)
+        return 0;
+
+    PUT("; EZ2PORT key map - written by the test menu's rebind page.\n");
+    PUT("; The channel names and the quoting rules are ez2/keyconf.h's.\n");
+    PUT("[Keys]\n");
+
+    for (ch = 0; ch < EZ2_KEY_CHANNELS; ch++) {
+        int a;
+
+        PUT(ez2_keyconf_channel_name(ch));
+        PUT(" = ");
+        for (a = 0; a < kc->count[ch]; a++) {
+            const char *v = kc->names[ch][a];
+
+            if (a)
+                PUT(", ");
+            if (needs_quotes(v)) {
+                PUT("\"");
+                PUT(v);
+                PUT("\"");
+            } else {
+                PUT(v);
+            }
+        }
+        PUT("\n");
+    }
+#undef PUT
+
+    if (out && n > 0)
+        out[used < n ? used : n - 1] = 0;
+    return (int)used + 1;          /* including the terminator */
+}
+
+int ez2_keyconf_save(const char *path, const ez2_keyconf *kc)
+{
+    char *buf;
+    int need;
+    FILE *f;
+    size_t wrote;
+
+    if (!path || !kc)
+        return EZ2_KEYCONF_ERR_ARG;
+    need = ez2_keyconf_format(kc, 0, 0);
+    if (need <= 0)
+        return EZ2_KEYCONF_ERR_ARG;
+    buf = (char *)malloc((size_t)need);
+    if (!buf)
+        return EZ2_KEYCONF_ERR_READ;
+    ez2_keyconf_format(kc, buf, (size_t)need);
+
+    f = fopen(path, "wb");
+    if (!f) { free(buf); return EZ2_KEYCONF_ERR_READ; }
+    wrote = fwrite(buf, 1, strlen(buf), f);
+    fclose(f);
+    free(buf);
+    return wrote ? 0 : EZ2_KEYCONF_ERR_READ;
+}

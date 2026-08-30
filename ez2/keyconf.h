@@ -113,6 +113,21 @@ int ez2_keyconf_parse(const char *text, size_t n, ez2_keyconf *out,
 /* The same from a file. Missing is EZ2_KEYCONF_ABSENT, not an error. */
 int ez2_keyconf_load(const char *path, ez2_keyconf *out, int *bad_line);
 
+/* ---- writing it back ----------------------------------------------------
+ *
+ * The test menu's rebind page has to persist what it captured, so the format
+ * needs an inverse. It is the parser's own, quoted where the parser needs it:
+ * a name containing `;`, `#` or `,` is written in double quotes, because the
+ * first two start a comment and the third separates alternates - and `;` is
+ * SDL's own name for the semicolon key, which is the case that forced quoting
+ * to exist at all.
+ *
+ * ez2_keyconf_format writes at most `n` bytes including the terminator and
+ * returns how many it would have needed, so a caller can size a buffer the
+ * usual way. ez2_keyconf_save writes that to `path`, creating it. */
+int ez2_keyconf_format(const ez2_keyconf *kc, char *out, size_t n);
+int ez2_keyconf_save(const char *path, const ez2_keyconf *kc);
+
 /* `EZ2_KEY_CH_SCRATCH_UP` <-> "Scratch1". Null / -1 when there is no such
  * channel. The names are what a config file spells. */
 const char *ez2_keyconf_channel_name(int channel);

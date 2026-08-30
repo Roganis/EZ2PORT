@@ -104,11 +104,40 @@ static EzInputEvent g_queue[EVENT_QUEUE];
 static int          g_queue_head, g_queue_count;
 
 /* Called from the backend's event pump for every key event it sees. */
+/* The rebind page's capture. Armed by the page, cleared by every read, and
+ * recorded BEFORE the channel scan so a key bound to nothing is still seen -
+ * which is most of what a rebind page has to hear. */
+static SDL_Scancode g_capture = SDL_SCANCODE_UNKNOWN;
+static int          g_capture_armed;
+
+void ezKeyCaptureArm(void)
+{
+    g_capture_armed = 1;
+    g_capture = SDL_SCANCODE_UNKNOWN;
+}
+
+int ezKeyCapture(char *out, int n)
+{
+    const char *name;
+
+    if (!g_capture_armed || g_capture == SDL_SCANCODE_UNKNOWN)
+        return 0;
+    name = SDL_GetScancodeName(g_capture);
+    g_capture = SDL_SCANCODE_UNKNOWN;
+    g_capture_armed = 0;
+    if (!name || !name[0] || !out || n <= 0)
+        return 0;
+    SDL_strlcpy(out, name, (size_t)n);
+    return 1;
+}
+
 void ez2_input_key(SDL_Scancode sc, int down, unsigned int time_ms)
 {
     int ch;
 
     bind_defaults();
+    if (down && g_capture_armed && g_capture == SDL_SCANCODE_UNKNOWN)
+        g_capture = sc;
     for (ch = 0; ch < EZ_IN_COUNT; ch++) {
         int a, hit = 0;
 

@@ -326,6 +326,17 @@ int ezBindKeys(int channel, const char *const *names, int count);
  * can see that a binding failed but not say which name was wrong. */
 int ezKeyNameValid(const char *name);
 
+/* THE RAW KEY, for a rebind page: the NAME of the last key pressed, whatever
+ * it is bound to or not, written to `out` and then forgotten. Returns 1 when
+ * there was one.
+ *
+ * ezInputEvents cannot answer this - it reports CHANNELS, so a key bound to
+ * nothing produces no event at all, and "press the key you want" has to hear
+ * exactly those. Capture is armed by ezKeyCaptureArm() and only records while
+ * armed, so ordinary play does not carry it. */
+void ezKeyCaptureArm(void);
+int  ezKeyCapture(char *out, int n);
+
 /* Logical channels. The cabinet's own numbering is Obj40C180's 128-entry
  * table, which is not modelled yet; these are the port's, and the mapping to
  * real keys lives in the backend. */

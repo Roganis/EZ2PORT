@@ -9,6 +9,7 @@
 #include "../ez2/keyconf.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int failures;
@@ -151,12 +152,53 @@ static void test_syntax(void)
           "a last line with no newline still parses");
 }
 
+/* WRITING IT BACK. The rebind page has to persist what it captured, so the
+   format needs an inverse - and the only interesting property is that it
+   round-trips through the parser, INCLUDING the names that need quoting. */
+static void test_format(void)
+{
+    ez2_keyconf a, b;
+    char buf[8192];
+    int need, bad = 0, i, ch, same = 1;
+
+    ez2_keyconf_defaults(&a);
+    /* The three characters the parser reads specially, all as key names:
+       `;` is SDL's own name for the semicolon key - the case that made
+       quoting necessary in the first place - and `,` is the separator. */
+    ez2_keyconf_defaults(&b);
+    a.count[EZ2_KEY_CH_KEY7] = 3;
+    snprintf(a.names[EZ2_KEY_CH_KEY7][0], EZ2_KEY_NAME, "%s", ";");
+    snprintf(a.names[EZ2_KEY_CH_KEY7][1], EZ2_KEY_NAME, "%s", "#");
+    snprintf(a.names[EZ2_KEY_CH_KEY7][2], EZ2_KEY_NAME, "%s", ",");
+    a.count[EZ2_KEY_CH_PEDAL] = 0;            /* an UNBOUND channel */
+
+    need = ez2_keyconf_format(&a, buf, sizeof buf);
+    check(need > 0 && need <= (int)sizeof buf, "the map formats into a buffer");
+    check(ez2_keyconf_format(&a, 0, 0) == need,
+          "and asking with no buffer gives the same size");
+
+    check(ez2_keyconf_parse(buf, strlen(buf), &b, &bad) > 0 && bad == 0,
+          "what it wrote parses back with nothing unreadable");
+
+    for (ch = 0; ch < EZ2_KEY_CHANNELS; ch++) {
+        if (a.count[ch] != b.count[ch]) { same = 0; break; }
+        for (i = 0; i < a.count[ch]; i++)
+            if (strcmp(a.names[ch][i], b.names[ch][i]) != 0) { same = 0; break; }
+        if (!same) break;
+    }
+    check(same, "and every channel comes back byte for byte - the separator "
+                "and both comment characters included");
+    check(b.count[EZ2_KEY_CH_PEDAL] == 0,
+          "an unbound channel stays unbound rather than reverting");
+}
+
 int main(void)
 {
     test_defaults();
     test_names();
     test_parse();
     test_syntax();
+    test_format();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;
