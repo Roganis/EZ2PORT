@@ -5185,6 +5185,9 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     double now_tick = 0.0;                     /* the scroll's cursor */
     int    o_bga = 1;                          /* resolved from the ini */
     int    sample_count = 0;
+    /* Last frame's instalments-owed per lane - a fall means the pump paid
+     * one, which is when the held note's effect re-fires. */
+    long   hold_owed[24];
     /* THE INPUT PATH, MEASURED. `age` is how long a key edge sat between the
      * timestamp SDL gave it and the frame that processed it - the part of the
      * latency the port can see. It says whether reading evdev directly would
@@ -5244,6 +5247,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     int stage_failed = 0;
 
     memset(res, 0, sizeof *res);
+    memset(hold_owed, 0, sizeof hold_owed);
     res->place = -1;
 
     /* --- chart, rules and lanes --- */
@@ -5975,6 +5979,29 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         if (!auto_play)
             for (i = 0; i < lane_count; i++)
                 ez2_score_hold_set_held(duo && lane_player[i] ? &sc2 : &sc, i, lane_down[i]);
+
+        /* THE HELD NOTE'S EFFECT LOOPS. It is not one burst for the whole
+         * hold: the pump pays an instalment every beat-division and each one
+         * runs the press flash through the slot's sink - "the sink is paid
+         * one note at that grade, the effect is drawn through the track sink
+         * at +0x3cc" (src/holdtick.cpp). TrackSink::m42d370 @0x42d370 then
+         * puts that lane's bomb frame back to 0:
+         *
+         *     (a quoted block of the reconstruction is left out of this copy)
+         *
+         * so a hold flashes once per instalment for as long as it is held.
+         * Watching each lane's `owed` fall is the same event: score.h keeps
+         * that counter per lane precisely so a HUD can flash per instalment
+         * "the way the pump's effect draw (@0x42d370, trailing 1) does". */
+        for (i = 0; i < lane_count && i < 24; i++) {
+            const ez2_score *ls = (duo && lane_player[i]) ? &sc2 : &sc;
+            long owed = ls->holds[i].owed;
+
+            if (ls->holds[i].active && owed < hold_owed[i])
+                ez2_skin_on_judge(g_skin, (ez2_judgement)ls->holds[i].grade,
+                                  i, -1);
+            hold_owed[i] = ls->holds[i].active ? owed : 0;
+        }
         {
             long paid = sc.hold_paid;
             ez2_score_hold_advance(&sc, ez2_tempo_tick_at_ms(&g_tempo,
@@ -6826,6 +6853,18 @@ tables_done:
                            ez2_session_rounds(&sess), pick.path);
                     o.chart_path = pick.path;
                     o.order      = st.order;   /* the in-select choice */
+                    /* AND THE NOTE SKIN. st->opt_a4 is g_37dcea4, which FX3
+                     * cycles 0..11 on the option panel's first page, and
+                     * update2 @0x446540 hands to g_1b2ea30 at stage start
+                     * (src/songselectupdate2.cpp:1321). g_1b2ea30 is what
+                     * picks which of a Track's twelve ;-separated
+                     * NoteAniTexture prefixes loads (loadGdsItem @0x427820:
+                     * `if (n >= g_1b2ea30) n = g_1b2ea30;` then walk that
+                     * many). The port cycled the counter and read it only
+                     * for the option readout, so the note skin never
+                     * changed while the PANEL skin - a different option,
+                     * on the pedal - did. */
+                    o.note_style = st.opt_a4 % 12;
                     o.players    = (players >= 2 || g_p2_join) ? 2 : 1;
                     o.rank_key   = have_courses ? order[ez2_session_stage(&sess) - 1]
                                                 : page.entries[st.cursor].key;

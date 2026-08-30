@@ -601,12 +601,21 @@ void ez2_skin_draw_press(ez2_skin *s, const int *lane_down)
 
 void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top, int judged)
 {
+    (void)judged;
     const ez2_pvi_track *t = track(s, lane);
     LaneTex *L;
     EzTexture *n;
     int tw = 0, th = 0, f;
     float x, w;
-    unsigned color = judged ? 0x60ffffff : 0xffffffff;
+    /* A JUDGED NOTE IS NOT DIMMED. Panel::m4270a0 @0x4270a0 - the "fade
+     * colour for the current window" every note and hold segment takes its
+     * colour from - returns a flat 0xffffffff unless one of THREE FADE
+     * OPTIONS is up (slot->f474 / f47c / f484, "three mutually-exclusive
+     * fade modes, tested in this order"). Those are the hidden/sudden family
+     * and they are off by default. Nothing in the ladder keys on whether the
+     * note has been judged; a held long note stays fully opaque for its whole
+     * length, which is what was reported. */
+    unsigned color = 0xffffffff;
 
     if (!t || !t->present || !t->enable)
         return;
