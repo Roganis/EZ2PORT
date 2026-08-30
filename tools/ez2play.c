@@ -1919,10 +1919,18 @@ no_list:
     }
     /* The steady preview first, the one-shot flash over it - the ctor's own
        order, and the only order in which the flash can cover it. Its origin
-       is pinned in the ctor (`+0x214 = 322, +0x218 = 316`), which is where
-       the sliding pair come to rest; nothing in the reconstructed tree ticks
-       it, so the port slides it with its twin rather than popping it in at
-       the destination. */
+       is pinned in the ctor (`+0x214 = 322, +0x218 = 316`) and nothing in
+       the reconstructed tree ever ticks it, so both its slide and its y are
+       unevidenced. It is drawn at its twin's origin - (833 - slide, 317),
+       the value update @0x443380 writes to m_c05a8 EVERY FRAME - rather
+       than at the ctor's initial pin.
+
+       WHY: measured, the flash landed 1px right and 2px down of the holder.
+       One of those pixels is in the art and stays - the clips are authored
+       a pixel apart, nend's keys at pos(40,40) against SELECT's at
+       pos(41,41). The other was the ctor's 316 against the update's 317,
+       and a ctor pin that the update overwrites for the twin is the weaker
+       of the two readings, so it goes. */
     if (st->stylehold && st->opt_slide > 0.0f &&
         ez2_bga_clip_frames(st->stylehold) > 0) {
         if (st->stylehold_style != g_mix_style) {
@@ -1936,7 +1944,7 @@ no_list:
         }
         ez2_bga_clip_draw_at(st->stylehold,
                              frames % ez2_bga_clip_frames(st->stylehold),
-                             833.0f - st->opt_slide, 316.0f);
+                             833.0f - st->opt_slide, 317.0f);
     }
     if (st->stylepanel && st->opt_slide > 0.0f &&
         ez2_bga_clip_frames(st->stylepanel) > 0) {
