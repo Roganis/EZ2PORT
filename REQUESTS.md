@@ -254,3 +254,60 @@ port would read the source and get the behaviour wrong.
 - **evidence**: @0x40d700, the `else` arm where `streamPos + 0x5800 < fc`
   leaves `fill` unset.
 - **status**: open
+
+---
+
+## Filed 2026-08-30 (second batch) - one confirmed gap, one correction
+
+### `m_c07c4` is never ticked, and the cabinet says it must be
+
+- **why**: the song select's option panel carries TWO style charts, and the
+  second one is the preview a player actually reads between pedal presses.
+  The ctor @0x435390 sets it up completely -
+
+      (a quoted block of the reconstruction is left out of this copy)
+
+  \- and then **nothing in the tree ever ticks it**. Four references, all in
+  songselectctor.cpp; its one-shot twin m_c05a8 (STYLE_SELECT.str,
+  `attach(res, 0)`) has 35 and is refreshed in three of update's arms.
+  Checked by member name, by the raw offset 0xc07c4, by `&m_c07c4`, and
+  against the six other attached-but-unticked charts (m_20cd2c and
+  m_20d7b8 turned out to be ticked through a POINTER, which is the trap;
+  m_c07c4's only address-taking is the ctor's own origin store).
+
+  So on the evidence the chart is dead art - and it is NOT. **Confirmed
+  against the cabinet by the project owner: the skin preview stays on
+  screen between pedal presses.** The one-shot alone flashes and leaves
+  nothing, which is what the port did before it drew the holder too.
+
+- **evidence**: ctor @0x435390 (src/songselectctor.cpp:1591-1600, 1652);
+  the twin's three refresh sites at src/songselectupdate.cpp:239, 359, 516.
+
+  **Where to look**: update @0x443380's own header records `callcmp: 174
+  call sites for the original's 221`, and attributes the whole 47-site
+  shortfall to cl cross-jumping byte-identical switch arms - "every callee
+  present". That test cannot see this: a missing `m_c07c4.m403940()` has
+  the SAME callee (m403940) as the ticks that are present, so it costs a
+  call site without costing a callee. A missing receiver is exactly the
+  shape the cross-jump explanation would hide.
+
+- **status**: open. The port draws the holder at its twin's origin
+  (833 - f_20c6c0, 317) rather than the ctor's pinned (322, 316), because
+  the twin's is rewritten every frame and a stacked pair almost certainly
+  shares one - that is a guess and the real arm would settle it.
+
+### `rankingfall` - WITHDRAWN, it is played and I mis-grepped
+
+The first batch filed this as "loaded but nothing plays sample[1..4]".
+That was wrong. RankingDirector::update2 @0x45bc30 plays it at
+src/rankingtick.cpp:165, in state 2, once per 46px row the score readout
+crosses:
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+`f109d88` IS `sample[1]` - rankingctor.cpp:130 declares `void *sample[6]`
+at 0x109d84, so the ctor writes through the array and the tick reads
+through the fields. Grepping the declaration's spelling found nothing;
+the address is what resolves it. Nothing needed here - the port has no
+score-readout ramp to hang it on yet, which is a screen feature rather
+than a sound.
