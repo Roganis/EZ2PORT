@@ -257,6 +257,31 @@ void     ezSoundVolume(EzSound *s, int dsVolume);
 void     ezSoundPan(EzSound *s, int dsPan);
 int      ezSoundPlaying(EzSound *s);
 
+/* ---- CHANNELS: a voice is a LANE, not a sample --------------------------
+ *
+ * The engine's unit of playback is a CHANNEL, one per lane, and a sample is
+ * BOUND into it: `KEZPlayer::m40fbf0` @0x40fbf0 is "rebind a channel to the
+ * sample for id `w`: a no-op when it is already bound to it; otherwise look
+ * the sample up... and if it exists swap it in", and setVolume @0x40f4a0 /
+ * setPan @0x40f550 then write that CHANNEL's level and pan.
+ *
+ * WHY THIS MATTERS, with a case from the shipped data. 11stargazer's
+ * StreetMix chart puts two long notes on the same tick, on lanes 4 and 6,
+ * BOTH referencing sample 152 - one at pan 10 and one at pan 117. The
+ * composer splits one sample across the stereo field so holding both gives
+ * the whole image. With one voice per SAMPLE the two lanes fight over it and
+ * whichever was pressed last owns the pan, so the note is heard hard on one
+ * side; with one voice per CHANNEL they are two voices that sum to centre,
+ * which is what the cabinet does.
+ *
+ * A channel owns no PCM. It borrows the loaded sound's, so the sound must
+ * outlive it. Everything else - play, stop, volume, pan - is the same API. */
+EzSound *ezSoundChannel(void);
+/* Bind `src`'s sample into the channel. Stops it if the sample changes;
+ * binding what is already there leaves the cursor alone, as @0x40fbf0 does.
+ * `src` NULL unbinds. Returns 1 when the channel ends up bound. */
+int      ezSoundChannelBind(EzSound *ch, const EzSound *src);
+
 /* ---- input -------------------------------------------------------------- */
 /* The engine polls; it does not take events. Obj40C180 keeps a 128-entry table
  * and a four-state press tracker per entry (see include/bigbase.h). */

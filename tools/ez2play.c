@@ -110,6 +110,13 @@ static int       g_note_count;
 static AutoNote  g_auto[MAX_NOTES];
 static int       g_auto_count;
 static EzSound  *g_samples[EZ2_EZI_SLOTS];
+/* ONE VOICE PER LANE, which is what the engine has: a CHANNEL, with a sample
+ * bound into it (m40fbf0 @0x40fbf0) and its own level and pan (setVolume
+ * @0x40f4a0 / setPan @0x40f550). Playing the shared sample object instead
+ * made two lanes fight over one voice - see platform.h's note on
+ * 11stargazer, where the same sample is deliberately placed on two lanes at
+ * opposite pans so that holding both restores the stereo image. */
+static EzSound  *g_lane_voice[EZ2_MAX_LANES];
 
 /* ---- loading ------------------------------------------------------------ */
 
@@ -5150,6 +5157,13 @@ static void reset_chart_state(void)
 {
     int i;
 
+    /* THE CHANNELS GO FIRST. They borrow a loaded sound's PCM, so a voice
+     * still bound to one must be torn down before the sound it points at. */
+    for (i = 0; i < EZ2_MAX_LANES; i++)
+        if (g_lane_voice[i]) {
+            ezSoundFree(g_lane_voice[i]);
+            g_lane_voice[i] = 0;
+        }
     for (i = 0; i < EZ2_EZI_SLOTS; i++)
         if (g_samples[i]) {
             ezSoundFree(g_samples[i]);
@@ -5595,6 +5609,11 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         ez2_ezi_free(&index);
     }
 
+    /* One channel per lane, opened once the layout is known. */
+    for (i = 0; i < lane_count && i < EZ2_MAX_LANES; i++)
+        if (!g_lane_voice[i])
+            g_lane_voice[i] = ezSoundChannel();
+
     ez2_score_init(&sc, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
     ez2_score_init(&sc2, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
     /* EZ2CATCH scores by a different model, not a different constant - see
@@ -5828,19 +5847,26 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             /* THE KEYSOUND FIRES FIRST, and unconditionally - reseedLane
              * @0x40ffa0 has no window, so a press between notes still
              * sounds the nearer neighbour. Judgement is a separate
-             * question, decided below. */
+             * question, decided below.
+             *
+             * ON THIS LANE'S OWN CHANNEL, in reseedLane's own order: bind
+             * the record's sample (m40fbf0), then its volume, then its pan,
+             * then retrigger (m40f520). Two lanes carrying the same sample
+             * at opposite pans are then two voices rather than one fought
+             * over, which is what 11stargazer's paired long notes need. */
             {
                 int k = keysound_pick(lane, now);
-                EzSound *s = (k >= 0 && g_notes[k].key_index < EZ2_EZI_SLOTS)
-                           ? g_samples[g_notes[k].key_index] : 0;
+                EzSound *src = (k >= 0 && g_notes[k].key_index < EZ2_EZI_SLOTS)
+                             ? g_samples[g_notes[k].key_index] : 0;
+                EzSound *v = (lane < EZ2_MAX_LANES) ? g_lane_voice[lane] : 0;
 
-                if (s) {
-                    ezSoundVolume(s, ez2_ds_level(EZ2_MIX_UNITY, EZ2_MIX_UNITY,
+                if (src && v && ezSoundChannelBind(v, src)) {
+                    ezSoundVolume(v, ez2_ds_level(EZ2_MIX_UNITY, EZ2_MIX_UNITY,
                                                   EZ2_MIX_UNITY,
                                                   g_notes[k].velocity));
-                    ezSoundPan(s, ez2_ds_pan(EZ2_PAN_CENTRE, g_notes[k].pan));
-                    ezSoundStop(s);
-                    ezSoundPlay(s, 0);
+                    ezSoundPan(v, ez2_ds_pan(EZ2_PAN_CENTRE, g_notes[k].pan));
+                    ezSoundStop(v);
+                    ezSoundPlay(v, 0);
                 }
             }
 

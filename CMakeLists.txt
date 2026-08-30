@@ -161,6 +161,16 @@ if(SDL3_FOUND OR SDL2_FOUND)
     add_executable(ez2gfxdemo tools/ez2gfxdemo.c)
     target_link_libraries(ez2gfxdemo PRIVATE ez2platform_gl)
 
+    # A voice is a LANE, not a sample - see the test's own header.
+    add_executable(test_audiochannel tests/test_audiochannel.c)
+    target_link_libraries(test_audiochannel PRIVATE ez2platform_gl)
+    add_test(NAME audio_channel COMMAND test_audiochannel)
+    set_tests_properties(audio_channel PROPERTIES
+      SKIP_RETURN_CODE 77
+      ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=offscreen"
+      PASS_REGULAR_EXPRESSION "PASSED|SKIP"
+      FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+
     # The background animation: .str clips and the .scr that sequences them.
     add_executable(ez2bga tools/ez2bga.c)
     target_link_libraries(ez2bga PRIVATE ez2platform_gl ez2scene ez2core m)

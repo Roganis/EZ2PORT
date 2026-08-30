@@ -50,7 +50,9 @@
 #define VOICES_MIN   256
 
 struct EzSound {
-    unsigned char *bytes;      /* the whole .ssf file, owned */
+    /* The whole .ssf file - OWNED by a loaded sound, and NULL on a CHANNEL,
+     * which borrows the sound it is bound to (see ezSoundChannel). */
+    unsigned char *bytes;
     ez2_ssf        ssf;
     size_t         frames;
     /* Playback state, touched by both threads under g_lock. */
@@ -299,6 +301,62 @@ void ezSoundFree(EzSound *s)
     SDL_UnlockMutex(g_lock);
     free(s->bytes);
     free(s);
+}
+
+/* An empty voice: no PCM of its own, silent until something is bound. */
+EzSound *ezSoundChannel(void)
+{
+    EzSound *s;
+
+    if (!g_stream && !ezAudioInit())
+        return 0;
+    s = (EzSound *)calloc(1, sizeof *s);
+    if (!s)
+        return 0;
+    s->gain_l = s->gain_r = 1.0f;
+    s->cursor = 0;
+    s->frames = 0;
+
+    SDL_LockMutex(g_lock);
+    if (g_voice_count == g_voice_cap) {
+        int cap = g_voice_cap ? g_voice_cap * 2 : VOICES_MIN;
+        EzSound **grown = (EzSound **)realloc(g_voices,
+                                              (size_t)cap * sizeof *grown);
+        if (grown) { g_voices = grown; g_voice_cap = cap; }
+    }
+    if (g_voice_count < g_voice_cap) {
+        g_voices[g_voice_count++] = s;
+        SDL_UnlockMutex(g_lock);
+        return s;
+    }
+    SDL_UnlockMutex(g_lock);
+    free(s);
+    return 0;
+}
+
+int ezSoundChannelBind(EzSound *ch, const EzSound *src)
+{
+    if (!ch || ch->bytes)          /* never rebind a sound that owns PCM */
+        return 0;
+    SDL_LockMutex(g_lock);
+    if (!src) {
+        ch->playing = 0;
+        ch->frames = 0;
+        ch->ssf.data = 0;
+        SDL_UnlockMutex(g_lock);
+        return 0;
+    }
+    /* @0x40fbf0 is a NO-OP when the channel already holds this sample - the
+     * cursor and the playing flag survive, and only a different sample stops
+     * what is running. */
+    if (ch->ssf.data != src->ssf.data) {
+        ch->playing = 0;
+        ch->ssf     = src->ssf;
+        ch->frames  = src->frames;
+        ch->cursor  = src->frames;   /* stopped */
+    }
+    SDL_UnlockMutex(g_lock);
+    return ch->ssf.data != 0;
 }
 
 void ezSoundPlay(EzSound *s, int loop)
