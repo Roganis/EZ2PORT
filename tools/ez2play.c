@@ -836,6 +836,12 @@ typedef struct {
     int             stylepanel_at;           /* frame the style chart restarted */
     int             stylepanel_style;        /* which style its row 2 shows */
     int             stylehold_style;
+    /* THE RANKING PANEL'S OWN EASE - g_1b2eb74 toggles it (FX4), and
+       update2 @0x446540 runs the slide and the fade off that flag. */
+    int             rank_on;      /* g_1b2eb74 */
+    float           rank_slide;   /* f_20c69c, 0 .. 213 */
+    float           rank_ramp;    /* f_20c6a0, 0 .. 300 - shapes the slide */
+    int             rank_bright;  /* f_20c698, 0 .. 255 */
     float           opt_slide;               /* f_20c6c0 */
     ez2_bga_clip   *disccur;                 /* system\SongSelect\TT_DiscCur.str */
     unsigned        disccur_frame;
@@ -935,6 +941,10 @@ static void select_free(SelectState *st)
     st->stylepanel_at = 0;
     st->stylepanel_style = -1;
     st->stylehold_style = -1;
+    st->rank_on = 0;
+    st->rank_slide = 0.0f;
+    st->rank_ramp = 0.0f;
+    st->rank_bright = 0;
     st->opt_slide = 0.0f;
     {
         int k;
@@ -1408,8 +1418,17 @@ static void draw_difficulty_plate(SelectState *st, int level, float x, float y,
  * f_20c69c/f_20c698 is update2's entry animation; at rest the origin term
  * cancels). Two walking y's, exactly as the original keeps them: `ry` for
  * the name rows, `y` for the score rows, both stepping 37 a row. */
-static void draw_rank_table(SelectState *st, float x, float y)
+/* `dx` is the panel's slide offset and `bright` its fade, both from the
+ * ease g_1b2eb74 drives. The original splats the brightness into all four
+ * channels and adds the offset to every glyph's x, which is why they are
+ * parameters here rather than baked into the call. */
+static void draw_rank_table(SelectState *st, float x, float y,
+                            float dx, int bright)
 {
+    unsigned int col = ((unsigned int)bright << 24) |
+                       ((unsigned int)bright << 16) |
+                       ((unsigned int)bright <<  8) |
+                        (unsigned int)bright;
     float cx = x + 24.0f;
     float wx = cx;
     float ry = y;
@@ -1437,12 +1456,12 @@ static void draw_rank_table(SelectState *st, float x, float y)
 
     ezSetBlend(9, 6);
     if (st->rankpanel_m)
-        draw_texture(st->rankpanel_m, x - 72.0f - 41.0f, y - 21.0f,
-                     0.0f, 0.0f, 0xffffffff);
+        draw_texture(st->rankpanel_m, x - 72.0f - 41.0f + dx, y - 21.0f,
+                     0.0f, 0.0f, col);
     ezSetBlend(2, 2);
     if (st->rankpanel)
-        draw_texture(st->rankpanel, x - 72.0f - 41.0f, y - 21.0f,
-                     0.0f, 0.0f, 0xffffffff);
+        draw_texture(st->rankpanel, x - 72.0f - 41.0f + dx, y - 21.0f,
+                     0.0f, 0.0f, col);
 
     for (i = 0; i < 8; i++) {
         for (j = 7; j >= 0; j--) {
@@ -1451,8 +1470,8 @@ static void draw_rank_table(SelectState *st, float x, float y)
             if (ch && ch != ' ' && ch < 128 && st->rankmap[ch] >= 0 &&
                 st->rankglyph[(int)st->rankmap[ch]])
                 draw_texture(st->rankglyph[(int)st->rankmap[ch]],
-                             wx - 41.0f, ry + 17.0f, 16.0f, 16.0f,
-                             0xffffffff);
+                             wx - 41.0f + dx, ry + 17.0f, 16.0f, 16.0f,
+                             col);
             wx -= 8.0f;
         }
         wx = cx;
@@ -1465,8 +1484,8 @@ static void draw_rank_table(SelectState *st, float x, float y)
 
                 if (d >= 0 && st->rankglyph[26 + d])
                     draw_texture(st->rankglyph[26 + d],
-                                 (wx - 55.0f) - 41.0f, y + 31.0f,
-                                 16.0f, 16.0f, 0xffffffff);
+                                 (wx - 55.0f) - 41.0f + dx, y + 31.0f,
+                                 16.0f, 16.0f, col);
                 wx += 8.0f;
                 div = div / 10;
             }
@@ -1525,6 +1544,31 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
         /* The category strip rides the top, under the flying discs. */
         draw_cat_strip(st);
 
+        /* THE RANKING PANEL'S EASE, update2 @0x446540's own, run only in the
+         * wheel phases there ("phases 4 and 5 only"). Out: a ramp counter
+         * climbs to 300 by 16 a frame and the slide takes (300 - ramp) * .08
+         * of it, so it arrives fast and settles, capped at 213; the fade
+         * climbs by 0x19. In: a flat -25 a frame and -0x19, floored at 0. */
+        if (st->rank_on) {
+            st->rank_ramp += 16.0f;
+            if (st->rank_ramp >= 300.0f)
+                st->rank_ramp = 300.0f;
+            st->rank_slide += (300.0f - st->rank_ramp) * 0.02f * 4.0f;
+            if (st->rank_slide >= 213.0f)
+                st->rank_slide = 213.0f;
+            st->rank_bright += 0x19;
+            if (st->rank_bright >= 0xfe)
+                st->rank_bright = 0xff;
+        } else {
+            st->rank_ramp = 0.0f;
+            st->rank_slide -= 25.0f;
+            if (st->rank_slide <= 1.0f)
+                st->rank_slide = 0.0f;
+            st->rank_bright -= 0x19;
+            if (st->rank_bright <= 1)
+                st->rank_bright = 0;
+        }
+
         /* THE OPTION PANEL'S SLIDE - update2 @0x446540's own step: +-50 a
          * frame toward 511 while the layer is up and toward 0 while it is
          * down, clamped at both ends. Nothing eases it; the game moves it
@@ -1546,6 +1590,10 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
     st->stylepanel_at = 0;
     st->stylepanel_style = -1;
     st->stylehold_style = -1;
+    st->rank_on = 0;
+    st->rank_slide = 0.0f;
+    st->rank_ramp = 0.0f;
+    st->rank_bright = 0;
             /* The ctor takes EffectPanel_catch.str in EZ2Catch and
              * EffectPanel.str everywhere else (@0x435390). */
             if (ez2_vfs_resolve(root,
@@ -1574,11 +1622,6 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                                 op, sizeof op))
                 st->stylehold = ez2_bga_clip_open(op);
         }
-
-        /* The song's ranking table on the left - drawWheel calls it at
-         * (120, 89), unconditionally, and so does this now that nothing
-         * else claims that half. */
-        draw_rank_table(st, 120.0f, 89.0f);
 
         if (!st->carousel_tried) {
             st->carousel_tried = 1;
@@ -1712,6 +1755,38 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                                               kPlateX[k], 362.0f,
                                               k == st->tier);
             }
+        }
+
+        /* AFTER THE DISCS. update @0x443380 draws the course-panel cluster
+         * - the BPM, drawLevels, drawCourseRankTable, m4394e0 - after the
+         * page's own draw, so the ranking sits OVER the carousel. It was
+         * emitted before it here and the focused disc covered it. */
+        /* WHICH SIDE THE RANKING SITS ON IS THE PAGE'S, NOT A CHOICE.
+         * drawWheel - the RADIO modes' page - calls drawRankTable(120, 89)
+         * and offsets every glyph by `f_20c69c - k_tableOriginX`, so it
+         * comes in from the LEFT. The keys pages call
+         * drawCourseRankTable(577, 152) instead, four sites in update
+         * @0x443380, and that one's offset is `k_tableOriginX - f_20c69c` -
+         * the opposite sign, so it comes in from the RIGHT. k_tableOriginX
+         * is 213, which is also the slide's cap: at rest both offsets are
+         * zero and the table sits where its call puts it.
+         *
+         * The port drew the left one for every mode and drew it always.
+         *
+         * WHAT THE PORT SHOWS THERE IS ITS OWN RANKING - the song's top
+         * eight out of rank_<mode>_<chart>.bin - where a keys page's
+         * drawCourseRankTable reads per-course, per-stage rows the port has
+         * no model for. Same slot, same ease, the data it has. */
+        if (st->rank_bright > 0) {
+            int radio = (ez2_mode_from_name(mode_name) >= EZ2_MODE_5RADIO &&
+                         ez2_mode_from_name(mode_name) <= EZ2_MODE_14RADIO);
+
+            if (radio)
+                draw_rank_table(st, 120.0f, 89.0f,
+                                st->rank_slide - 213.0f, st->rank_bright);
+            else
+                draw_rank_table(st, 577.0f, 152.0f,
+                                213.0f - st->rank_slide, st->rank_bright);
         }
 
         /* The scroll cursor on the layout's left rail track (m4394e0's
@@ -2417,10 +2492,15 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                     }
                     break;
                 }
-                /* With the layer DOWN cab 9 is the TARGETBAR toggle -
-                 * update2 @0x446540 flips g_1b2eb74 on it, gated on neither
-                 * pedal - a play-field feature the port does not model yet,
-                 * so nothing happens here rather than something invented. */
+                /* THE RANKING PANEL. With the layer DOWN cab 9 flips
+                 * g_1b2eb74 (update2 @0x446540, gated on neither pedal), and
+                 * that flag is what the ranking panel's slide and fade run
+                 * off - "the ranking-panel ease, phases 4 and 5 only". The
+                 * port had this arm empty on the reading that g_1b2eb74 was
+                 * a play-field target bar; its one consumer says otherwise.
+                 * The table used to be drawn unconditionally, which is why
+                 * it was up before anyone pressed anything. */
+                st->rank_on = !st->rank_on;
                 break;
             case EZ_IN_EFFECT2:
             case EZ_IN_EFFECT3: {
