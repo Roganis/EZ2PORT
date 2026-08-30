@@ -52,6 +52,11 @@ struct ez2_skin {
     int        bomb_frames;
     ez2_bga_clip *judge_clip[6];         /* by ez2_judgement */
     ez2_bga_clip *combo_clip[4];         /* by digit count - 1 */
+    /* EZ2CATCH's CHARACTER. The catch tree ships Catcher1..Catcher7, each a
+     * two-frame 64x64 `bar####` with a `barm####` mask beside it - the same
+     * mask-then-plate pair the disc and the bombs use. This is the thing the
+     * player moves, and the port was drawing nothing at all. */
+    EzTexture *catcher[2], *catcher_m[2];
     int        judge_active;             /* which clip, or -1 */
     double     judge_at, combo_at, now, last;
     int        combo_active;             /* which unit clip, or -1 */
@@ -201,6 +206,22 @@ ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
         tex_series(s, s->pvi.combo.font, s->combo_font, FONT_DIGITS);
     if (s->pvi.cool_bomb.enable && s->pvi.cool_bomb.style_count > 0)
         s->bomb_frames = tex_series(s, s->pvi.cool_bomb.tex[0], s->bomb, BOMB_FRAMES);
+    /* THE CATCHER, when the tree has one. Catcher1 is the default set; the
+     * cabinet picks among seven and the port has no option for it yet. Its
+     * absence is the ordinary case for every other mode, so a miss is
+     * silent. */
+    {
+        int f;
+
+        for (f = 0; f < 2; f++) {
+            char ref[64];
+
+            snprintf(ref, sizeof ref, "Catcher1/bar%04d.bmp", f);
+            s->catcher[f] = tex(s, ref);
+            snprintf(ref, sizeof ref, "Catcher1/barm%04d.bmp", f);
+            s->catcher_m[f] = tex(s, ref);
+        }
+    }
     if (s->pvi.judgment.enable) {
         s->judge_clip[EZ2_J_KOOL] = clip(s, s->pvi.judgment.kool);
         s->judge_clip[EZ2_J_COOL] = clip(s, s->pvi.judgment.cool);
@@ -241,6 +262,13 @@ void ez2_skin_free(ez2_skin *s)
         if (s->score_font[k]) ezTextureFree(s->score_font[k]);
         if (s->combo_font[k]) ezTextureFree(s->combo_font[k]);
     }
+    {
+        int cf;
+        for (cf = 0; cf < 2; cf++) {
+            if (s->catcher[cf])   ezTextureFree(s->catcher[cf]);
+            if (s->catcher_m[cf]) ezTextureFree(s->catcher_m[cf]);
+        }
+    }
     for (k = 0; k < s->bomb_frames; k++)
         if (s->bomb[k]) ezTextureFree(s->bomb[k]);
     for (k = 0; k < 6; k++)
@@ -275,6 +303,90 @@ float ez2_skin_lane_w(const ez2_skin *s, int lane)
 {
     const ez2_pvi_track *t = track(s, lane);
     return t ? (float)t->w : 0.0f;
+}
+
+int ez2_skin_lane_width(const ez2_skin *s, int lane_count)
+{
+    int i;
+
+    if (!s || lane_count <= 0)
+        return lane_count > 0 ? 640 / lane_count : 44;
+    /* m46d360 uses ONE width for the field; the .pvi's first enabled track
+     * carries it. */
+    for (i = 0; i < MAX_LANES; i++)
+        if (s->pvi.tracks[i].present && s->pvi.tracks[i].enable &&
+            s->pvi.tracks[i].w > 0)
+            return s->pvi.tracks[i].w;
+    return 640 / lane_count;
+}
+
+static void blit(EzTexture *t, float x, float y, float w, float h,
+                 unsigned color, int src, int dst);
+
+void ez2_skin_draw_paddle(ez2_skin *s, float x, float half, int lane_count,
+                          const int *open)
+{
+    float w, jy, x0, left, right;
+    int i, first = -1;
+
+    if (!s || lane_count <= 0)
+        return;
+    w = (float)ez2_skin_lane_width(s, lane_count);
+    jy = ez2_skin_judge_y(s);
+    /* The paddle's own space starts at the FIELD's left edge - m46d360
+     * measures lane i at `i * width` from zero - so the drawn box is offset
+     * by wherever the skin actually puts the first track. */
+    for (i = 0; i < MAX_LANES; i++)
+        if (s->pvi.tracks[i].present && s->pvi.tracks[i].enable) {
+            first = i;
+            break;
+        }
+    x0 = (first >= 0) ? (float)s->pvi.tracks[first].x : 0.0f;
+
+    left  = x0 + x - half;
+    right = x0 + x + w;
+
+    ezSetCombiner(0);
+    /* Lit lanes first, so the box reads as "these are catching". */
+    if (open)
+        for (i = 0; i < lane_count && i < MAX_LANES; i++) {
+            if (!open[i])
+                continue;
+            ezSetBlend(2, 2);
+            ezDrawRect(x0 + (float)i * w, jy - 150.0f,
+                       x0 + (float)i * w + w, jy + 6.0f, 0x18406080);
+        }
+    /* THE CHARACTER over the covered range's middle, mask then plate - the
+     * pair idiom the disc and the bombs use. Two frames, alternating slowly,
+     * which is what the tree ships. Without the art the box below says where
+     * the paddle is rather than leaving the mode unplayable. */
+    {
+        int f = (int)((s->frame / 12u) & 1u);
+        /* ON THE PADDLE, not on the middle of what it covers. m46d360 keeps
+         * `x` as the paddle's position and uses `half` only to widen the
+         * CATCH window to its left (`x > lo - half`), so the character
+         * belongs over the lane at x; centring her on the window would sit
+         * her half a paddle to the left of what she is catching. The draw
+         * itself is not in reconstructed code - CatchPanel owns it - so this
+         * is the port's reading of the mover's own variable. */
+        float cx = x0 + x + w * 0.5f;
+        int tw = 64, th = 64;
+
+        if (s->catcher[f]) {
+            ezTextureSize(s->catcher[f], &tw, &th);
+            if (s->catcher_m[f])
+                blit(s->catcher_m[f], cx - (float)tw * 0.5f,
+                     jy - (float)th + 8.0f, (float)tw, (float)th,
+                     0xffffffff, 9, 6);
+            blit(s->catcher[f], cx - (float)tw * 0.5f,
+                 jy - (float)th + 8.0f, (float)tw, (float)th,
+                 0xffffffff, 2, 2);
+            return;
+        }
+    }
+    ezSetBlend(5, 6);
+    ezDrawRect(left, jy - 10.0f, right, jy + 6.0f, 0xc040ff80);
+    ezDrawRect(left, jy - 12.0f, right, jy - 10.0f, 0xffffffff);
 }
 
 float ez2_skin_judge_y(const ez2_skin *s)

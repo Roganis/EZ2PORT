@@ -58,7 +58,21 @@ void ez2_skin_draw_measure(ez2_skin *s, float y);
 int   ez2_skin_lane_enabled(const ez2_skin *s, int lane);
 float ez2_skin_lane_x(const ez2_skin *s, int lane);        /* left edge */
 float ez2_skin_lane_w(const ez2_skin *s, int lane);
-float ez2_skin_judge_y(const ez2_skin *s);                 /* the target line */
+float ez2_skin_judge_y(const ez2_skin *s);
+
+/* One lane's width, which EZ2CATCH's paddle measures itself in - m46d360
+ * @0x46d360 takes a single `width` for the whole field and steps lane `i` at
+ * `i * width`, so this is the field's pitch rather than any one track's own
+ * box. Falls back to an even share of the screen with no skin. */
+int   ez2_skin_lane_width(const ez2_skin *s, int lane_count);
+
+/* EZ2CATCH's paddle, at `x` in the same space m46d360 @0x46d360 keeps it -
+ * measured from the field's left edge in lane widths - covering `half` to
+ * its left and one lane to its right, which is that function's own
+ * `x > lo - half && lo + width > x` written as a box. `open` is the
+ * per-lane result so the drawn box and the judged lanes cannot disagree. */
+void  ez2_skin_draw_paddle(ez2_skin *s, float x, float half, int lane_count,
+                           const int *open);                 /* the target line */
 float ez2_skin_field_top(const ez2_skin *s);               /* where notes appear */
 const ez2_pvi *ez2_skin_pvi(const ez2_skin *s);
 

@@ -268,6 +268,12 @@ static ez2_skin *g_skin;
  * port scrolled in milliseconds until 2026-08-30; the two agree on a
  * constant-BPM chart and diverge on every chart with a tempo change. */
 static ez2_scroll g_scroll;
+/* EZ2CATCH's paddle, published for the draw - draw_playfield is handed the
+ * field's state rather than the play loop's locals, and this is the one
+ * thing it needs that predates that split. */
+static int   g_catch_paddle;
+static float g_paddle_x, g_paddle_half;
+static int   g_paddle_open[EZ2_MAX_LANES];
 /* The chart's own scroll multiplier, from on-disk record type 6 - event kind
  * 7, `g_1b2e708 = ev->v.fvalue` (../../src/kezplayer.cpp:175). 6333 of these
  * appear across 24 of the 12,359 shipped charts, in a smooth ramp; the rest
@@ -387,7 +393,11 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
             if (y > jy) y = jy;                 /* the head stops on the line */
             ez2_skin_draw_note(g_skin, n->lane, y, hold_top, n->judged);
         }
-        ez2_skin_draw_press(g_skin, lane_down);
+        if (g_catch_paddle)
+            ez2_skin_draw_paddle(g_skin, g_paddle_x, g_paddle_half,
+                                 lane_count, g_paddle_open);
+        else
+            ez2_skin_draw_press(g_skin, lane_down);
         ez2_skin_draw_front(g_skin, sc->score, sc->max_combo, sc->combo,
                             (float)(sc->gauge / sc->gauge_max));
 
@@ -5632,6 +5642,13 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     int start_held = 0;
     double start_down_at = -1.0;   /* for update2's 5-second leave */
     int lanes[EZ2_MAX_LANES], lane_count = 0, lane_down[EZ2_MAX_LANES];
+    /* EZ2CATCH IS NOT A KEYS MODE. You do not press a lane; you move a
+     * PADDLE across the field, and a lane the paddle covers catches whatever
+     * falls down it. CatchMainGameDirector::m46d360 @0x46d360 is the whole
+     * of it - the mover and the lane-open test both. */
+    int   catch_mode = 0;
+    float paddle_x = 0.0f, paddle_half = 65.0f;
+    int   paddle_open[EZ2_MAX_LANES];
     long total_notes = 0;
     const char *last_judge = 0;
     double last_judge_at = -1e9;
@@ -5656,6 +5673,8 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
 
     memset(res, 0, sizeof *res);
     memset(hold_owed, 0, sizeof hold_owed);
+    memset(paddle_open, 0, sizeof paddle_open);
+    g_catch_paddle = 0;
     res->place = -1;
 
     /* --- chart, rules and lanes --- */
@@ -5692,6 +5711,10 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     else
         lane_count = ez2_mode_lanes(id.mode, lanes, EZ2_MAX_LANES);
     memset(lane_player, 0, sizeof lane_player);
+    /* THE PADDLE'S HALF-WIDTH, m46d360's own ladder: 65 by default, 47 in
+     * extreme mode, and the hidden/race arms the port does not expose. */
+    catch_mode = (id.mode == EZ2_MODE_CATCH);
+    paddle_half = 65.0f;
     duo = (o->players >= 2) && gds_ok;
     if (duo) {
         int li, hit = 0;
@@ -6228,6 +6251,15 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             lane_down[lane] = ev[i].down;
             if (!ev[i].down || auto_play)
                 continue;
+            /* IN EZ2CATCH A KEY IS NOT A NOTE. m46d360 @0x46d360 reads keys
+             * 0xa / 0xc / 0xe only as a 0.8 / 1.2 / 1.5 scale on the
+             * paddle's speed WHILE HELD, and nothing in the mode hands a
+             * press to the judge or to a channel - the catching is done by
+             * the paddle covering a lane. So no keysound and no judgement
+             * here, which is the reported "pressing keys triggers sounds
+             * when it should not". */
+            if (catch_mode)
+                continue;
 
             /* THE KEYSOUND FIRES FIRST, and unconditionally - reseedLane
              * @0x40ffa0 has no window, so a press between notes still
@@ -6342,9 +6374,24 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             PlayNote *p = &g_notes[j];
             if (p->judged)
                 continue;
-            if (auto_play) {
+            if (auto_play || catch_mode) {
                 if (now < p->time_ms)
                     break;                       /* sorted */
+                /* CATCH JUDGES BY POSITION. m46d360 sets each lane's
+                 * JudgeLane flag from whether the paddle covers it, and
+                 * `tick() @0x426ab0 then grades every hit 5 AT ITS START
+                 * with no input at all` (include/judge.h) - so a note on an
+                 * open lane is caught and one on a closed lane is not. */
+                if (catch_mode && !auto_play &&
+                    (p->lane >= EZ2_MAX_LANES || !paddle_open[p->lane])) {
+                    p->judged = 1;
+                    ez2_score_apply(duo && lane_player[p->lane] ? &sc2 : &sc,
+                                    EZ2_JUDGE_UNHIT, &ini);
+                    ez2_skin_on_judge(g_skin, EZ2_JUDGE_UNHIT, p->lane, -1);
+                    last_judge = "MISS";
+                    last_judge_at = now;
+                    continue;
+                }
                 p->judged = 1;
                 if (p->hold_ticks)
                     ez2_score_hold_press(duo && lane_player[p->lane] ? &sc2 : &sc, p->lane, EZ2_J_KOOL,
@@ -6409,6 +6456,54 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         if (!auto_play)
             for (i = 0; i < lane_count; i++)
                 ez2_score_hold_set_held(duo && lane_player[i] ? &sc2 : &sc, i, lane_down[i]);
+
+        /* THE PADDLE. m46d360 @0x46d360, per side:
+         *
+         *   stR = getState(0x10)   the turntable one way
+         *   stL = getState(0x0f)   and the other
+         *   v = delta, scaled 0.8 / 1.2 / 1.5 by keys 0xa / 0xc / 0xe HELD
+         *       (B1 / B3 / B5 - which is the whole of what those keys do in
+         *       this mode, and why they must not sound a note)
+         *   v = (5 > v) ? v*v*6 : v*30            going right
+         *   v = (v > -5) ? v*v*-6 : v*30          going left
+         *   x = paddle +/- v, clamped to [0, (lanes-1)*width - half]
+         *
+         * A cabinet feeds `delta` from a real turntable; a keyboard has one
+         * bit, so a held key is a steady delta of 1 - which the curve turns
+         * into 6px a frame, the same shape at the slow end. */
+        if (catch_mode && lane_count > 0) {
+            float width = (float)ez2_skin_lane_width(g_skin, lane_count);
+            float v = 0.0f, hi;
+            int li;
+
+            if (ezInputDown(EZ_IN_SCRATCH_DOWN) || ezInputDown(EZ_IN_SCRATCH_UP)) {
+                v = 1.0f;
+                if (ezInputDown(EZ_IN_KEY1)) v *= 0.8f;
+                if (ezInputDown(EZ_IN_KEY3)) v *= 1.2f;
+                if (ezInputDown(EZ_IN_KEY5)) v *= 1.5f;
+                if (ezInputDown(EZ_IN_SCRATCH_DOWN))
+                    v = (5.0f > v) ? v * v * 6.0f : v * 30.0f;
+                else
+                    v = -((5.0f > v) ? v * v * 6.0f : v * 30.0f);
+            }
+            hi = (float)(lane_count - 1) * width - paddle_half;
+            paddle_x += v;
+            if (paddle_x > hi) paddle_x = hi;
+            else if (0.0f > paddle_x) paddle_x = 0.0f;
+
+            /* `x > lo - half && lo + width > x` - m46d360's own predicate,
+             * lane by lane. An open lane catches; a closed one does not. */
+            for (li = 0; li < lane_count && li < EZ2_MAX_LANES; li++) {
+                float lo = (float)li * width;
+
+                paddle_open[li] = (paddle_x > lo - paddle_half &&
+                                   lo + width > paddle_x);
+            }
+            g_catch_paddle = 1;
+            g_paddle_x = paddle_x;
+            g_paddle_half = paddle_half;
+            memcpy(g_paddle_open, paddle_open, sizeof g_paddle_open);
+        }
 
         /* THE HELD NOTE'S EFFECT LOOPS. It is not one burst for the whole
          * hold: the pump pays an instalment every beat-division and each one
