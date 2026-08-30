@@ -56,6 +56,7 @@ typedef ptrdiff_t     GLsizeiptr;
 #define GL_TEXTURE_WRAP_S   0x2802
 #define GL_TEXTURE_WRAP_T   0x2803
 #define GL_CLAMP_TO_EDGE    0x812F
+#define GL_REPEAT            0x2901
 #define GL_COLOR_BUFFER_BIT 0x00004000
 #define GL_ARRAY_BUFFER     0x8892
 #define GL_STREAM_DRAW      0x88E0

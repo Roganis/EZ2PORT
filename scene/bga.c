@@ -276,9 +276,21 @@ static void draw_layer(const ez2_str_layer *la, const LayerTex *lt, int frame,
         xy[i * 2 + 1] += lerp(k->pos[1], nk->pos[1], t) + dy;
     }
 
-    /* The UV rect is an offset and a SIZE. */
+    /* THE UV RECT IS AN OFFSET AND A SIZE, AND ONLY THE FIRST ONE IS DRAWN.
+     * This lerped uv0 toward uv1 on the reading that uv1 is "the next
+     * frame's rect, for interpolation" (ez2/str.h, from the RO prior art).
+     * The engine's single-texture blit says otherwise - m402f70 @0x402f70
+     * (../../src/kgraphicsblit2.cpp:60) reads
+     *
+     *     (a quoted block of the reconstruction is left out of this copy)
+     *
+     * and never touches u1/v1/uw1/vh1. Those belong to the two-texture blit
+     * m401d80, which m4038f0 @0x4038f0 dispatches to only for a multi-frame
+     * layer with stage mode >= 5: a second STAGE's rect, not a second
+     * keyframe's. 22.6% of the shipped library's layers have uv0 != uv1 and
+     * were being animated by this. */
     for (i = 0; i < 4; i++)
-        uv[i] = lerp(k->uv0[i], k->uv1[i], t);
+        uv[i] = k->uv0[i];
 
     /* THE KEY'S OWN BLEND. Every pose carries D3DBLEND src/dst factors -
      * 2/2 (ONE/ONE) for the additive digits and flashes, 9/6 for the disc

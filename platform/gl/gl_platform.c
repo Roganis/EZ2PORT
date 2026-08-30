@@ -517,8 +517,15 @@ static EzTexture *texture_from_rgba(const unsigned char *rgba, int w, int h)
     /* Nearest, not linear: a fixed 640x480 arcade target with per-pixel art. */
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    /* WRAP, because the engine asks for it and the art relies on it.
+     * Obj405F80::v2 @0x406170 (../../../src/obj405f80.cpp:160) sets
+     * D3DTSS_ADDRESSU and ADDRESSV - stage states 0xd and 0xe - to 1,
+     * D3DTADDRESS_WRAP, at bring-up. Clamping instead breaks every layer
+     * whose uv rect is bigger than 1: the title's scanline asks for ten
+     * vertical repeats of a 32x32 texture (uv0 = [0, 0, 1, 10]) and got one
+     * squashed copy with its bottom row smeared down the screen. */
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
     t->tex_w = t->w = w;
     t->tex_h = t->h = h;
     t->u0 = t->v0 = 0.0f;
