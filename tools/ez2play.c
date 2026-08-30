@@ -801,6 +801,17 @@ typedef struct {
     int             opt_on;
     int             opt_assist;              /* g_37dcee8, 0..3 */
     int             opt_bga;                 /* g_37dced0, 0..2 */
+    /* THE PANEL ITSELF and the slide that brings it on. update2 @0x446540
+       moves f_20c6c0 by +-50 a frame, clamped to [0, 511], toward 511 while
+       the layer is up; update @0x443380 then draws the effector panel at
+       (511 - slide, 0) and the style panel at (833 - slide, 317) through
+       their charts' own f214/f218 origin. At slide 0 both sit off the right
+       edge of a 640-wide screen, which is what makes it a slide-in. */
+    ez2_bga_clip   *optpanel;                /* m_20cb10, EffectPanel.str */
+    ez2_bga_clip   *stylepanel;              /* m_c05a8, STYLE_SELECT.str */
+    int             optpanel_tried;
+    int             optpanel_order;          /* which icon its cell holds */
+    float           opt_slide;               /* f_20c6c0 */
     ez2_bga_clip   *disccur;                 /* system\SongSelect\TT_DiscCur.str */
     unsigned        disccur_frame;
 } SelectState;
@@ -891,6 +902,11 @@ static void select_free(SelectState *st)
     if (st->scrollcur)   { ezTextureFree(st->scrollcur);   st->scrollcur = 0; }
     if (st->scrollcur_m) { ezTextureFree(st->scrollcur_m); st->scrollcur_m = 0; }
     st->carousel_tried = 0;
+    if (st->optpanel)   { ez2_bga_clip_free(st->optpanel);   st->optpanel = 0; }
+    if (st->stylepanel) { ez2_bga_clip_free(st->stylepanel); st->stylepanel = 0; }
+    st->optpanel_tried = 0;
+    st->optpanel_order = -1;
+    st->opt_slide = 0.0f;
     {
         int k;
         for (k = 0; k < 12; k++)
@@ -1435,7 +1451,7 @@ static void draw_rank_table(SelectState *st, float x, float y)
 static void draw_select(const ez2_songdb *db, SelectState *st,
                         const ez2_select_wheel *wheel,
                         const char *mode_name, int stage, int rounds,
-                        int native, int phase)
+                        int native, int phase, const char *root, int frames)
 {
     char line[128];
     int top, row, i;
@@ -1480,10 +1496,76 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
         /* The category strip rides the top, under the flying discs. */
         draw_cat_strip(st);
 
+        /* THE OPTION PANEL'S SLIDE - update2 @0x446540's own step: +-50 a
+         * frame toward 511 while the layer is up and toward 0 while it is
+         * down, clamped at both ends. Nothing eases it; the game moves it
+         * in flat 50-pixel jumps, which is ten frames end to end. */
+        if (st->opt_on) {
+            st->opt_slide += 50.0f;
+            if (st->opt_slide >= 511.0f)
+                st->opt_slide = 511.0f;
+        } else {
+            st->opt_slide -= 50.0f;
+            if (st->opt_slide <= 0.0f)
+                st->opt_slide = 0.0f;
+        }
+        if (!st->optpanel_tried) {
+            char op[1024];
+
+            st->optpanel_tried = 1;
+            st->optpanel_order = -1;
+            /* The ctor takes EffectPanel_catch.str in EZ2Catch and
+             * EffectPanel.str everywhere else (@0x435390). */
+            if (ez2_vfs_resolve(root,
+                                ez2_mode_from_name(mode_name) == EZ2_MODE_CATCH
+                                  ? "system\\SongSelect\\Effector\\EffectPanel_catch.str"
+                                  : "system\\SongSelect\\Effector\\EffectPanel.str",
+                                op, sizeof op))
+                st->optpanel = ez2_bga_clip_open(op);
+            if (ez2_vfs_resolve(root,
+                                "system\\SongSelect\\StyleSelect\\STYLE_SELECT.str",
+                                op, sizeof op))
+                st->stylepanel = ez2_bga_clip_open(op);
+        }
+
         /* The song's ranking table on the left - drawWheel calls it at
          * (120, 89), unconditionally, and so does this now that nothing
          * else claims that half. */
         draw_rank_table(st, 120.0f, 89.0f);
+
+        /* THE OPTION PANEL, on its slide. Its row 4 slot 0 is the
+         * note-arrangement icon - the ctor seeds it
+         * `setCell(4, 0, f_bfee8[g_37dcecc])` and the table is
+         * EFFECTOR_RANDOM_OFF / _RANDOM / _SRANDOM / _PS / _FR / _MRANDOM /
+         * _HRANDOM / _MIRROR / _MIRROR_A / _KEY / _SP, which is the port's
+         * own option order - so the cell is re-set whenever the option
+         * moves rather than every frame (set_texture reloads the image). */
+        if (st->optpanel && st->opt_slide > 0.0f) {
+            static const char *const kOptIcon[] = {
+                "RANDOM_OFF", "RANDOM", "SRANDOM", "PS", "FR", "MRANDOM",
+                "HRANDOM", "MIRROR", "MIRROR_A", "KEY", "SP"
+            };
+
+            if (st->optpanel_order != st->order &&
+                st->order >= 0 && st->order < 11) {
+                char ip[256];
+
+                snprintf(ip, sizeof ip,
+                         "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
+                         kOptIcon[st->order]);
+                ez2_bga_clip_set_texture(st->optpanel, 4, 0, ip);
+                st->optpanel_order = st->order;
+            }
+            if (ez2_bga_clip_frames(st->optpanel) > 0)
+                ez2_bga_clip_draw_at(st->optpanel,
+                                     frames % ez2_bga_clip_frames(st->optpanel),
+                                     511.0f - st->opt_slide, 0.0f);
+        }
+        if (st->stylepanel && st->opt_slide > 0.0f &&
+            ez2_bga_clip_frames(st->stylepanel) > 0)
+            ez2_bga_clip_draw_at(st->stylepanel,
+                                 frames % ez2_bga_clip_frames(st->stylepanel),
+                                 833.0f - st->opt_slide, 317.0f);
 
         if (!st->carousel_tried) {
             st->carousel_tried = 1;
@@ -1951,7 +2033,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                        0x8c000000);
         }
         draw_select(db, st, &wheel, mode_name, stage, rounds,
-                    layout != 0, phase);
+                    layout != 0, phase, root, frames);
         draw_fade(fade_level(&fd, frames));
         ezEndFrame();
         if (frame_limit > 0 && frames == frame_limit - 1)
