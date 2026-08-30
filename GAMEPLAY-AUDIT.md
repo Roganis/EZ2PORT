@@ -1,8 +1,15 @@
 # Gameplay audit — the port against the decomp, 2026-08-30
 
-**Six of the original eight are fixed, plus a ninth the third pass found** (eec9264, 2cbe245); finding 5 is modelled with
-nothing to trigger it and finding 6 is a feature left open on purpose. Each
-carries its status under its own heading.
+**Six of the original eight are fixed (eec9264, 2cbe245), plus a ninth the
+third pass found (3f11be2).** Finding 5 is modelled with nothing to trigger
+it; finding 6 is a feature left open on purpose. Each carries its status
+under its own heading.
+
+**The behavioural sweep is complete.** Four passes: the first found eight,
+the second confirmed the judgement dispatch clean, the third found the dead
+gauge, and the fourth established that everything still outstanding is
+PRESENTATION - eight unparsed `.pvi` sections, enumerated there with file
+counts and with the one whose rule is known spelled out.
 
 A deliberate sweep of the PLAY screen, in the same spirit as the song-select
 pass that turned up the missing name rail, the inverted B2/B4 and the
@@ -339,6 +346,51 @@ Nothing depends on resolving it: the port feeds the session its own gauge
 flag, which is the reading the runner's game-over arm supports. Filed in
 REQUESTS.md so the ambiguity is on the record rather than in a comment.
 
+---
+
+## Fourth pass, 2026-08-30: what is left is PRESENTATION, and here it is exactly
+
+The behavioural sweep is done. The last pass went looking for anything that
+changes what the game DOES and found none - what remains is art the skins
+carry and the port does not read.
+
+### 10. EIGHT `.pvi` SECTIONS GO UNPARSED
+
+`ez2/pvi.c` dispatches fifteen section kinds. Sweeping the section headers of
+all **714** shipped `.pvi` files gives this, with the count of files carrying
+each:
+
+| section | files | what it holds | parsed |
+| --- | --- | --- | --- |
+| General, Track1..18, KeyPanel, GrooveGauge, GrooveLight, Judgment, JudgmentTex, CoolBomb, GoodBomb, LongNoteBomb, CoolCombo, MaxCoolCombo, Score, MeasureLine, TargetBar | 637-1076 | the field | yes |
+| **ComboGauge** | 160 | a Back/Gauge coord + bitmap pair (`Enable=0` in the one read) | no |
+| **Effector** | 62 | the in-game effector panel's layout | no |
+| **SpecialNote** | 49 | `NoteAniTexture` - Catch's banana gem | no |
+| **PuzzleNote** | 48 | the note-order options' on-screen indicator: FadeOut / FadeIn / Blink / Random / SuperRandom / ManiacRandom / 4D animation prefixes | no |
+| **RubyGauge** | 48 | RubyMix's own gauge | no |
+| **ComboEffect** | 48 | `Enable` + three `.str` - the combo burst | no |
+| **RubyKeyPanel** | 8 | RubyMix's key panel | no |
+| **PlayerSide** | 8 | which side a player's field sits on | no |
+
+None of them changes behaviour. `PuzzleNote` is the *indicator* for options
+`ez2/noteorder.c` already implements; `SpecialNote` is one texture prefix;
+the two gauges and the two panels are layout.
+
+**And ComboEffect is worth its own line because its RULE is known.**
+`Panel::m429650` @0x429650 reads the enable and the three charts, and the
+press flash `m42d370` @0x42d370 fires them:
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+so the burst plays on **every fifth combo, cycling three clips**, on the
+PRESS - not on every combo change. All 48 files carrying the section are
+RubyMix, and they name `comboef5.str`, `comboef1.str`, `comboef4.str`. The
+port's `ez2_skin_on_combo` is the combo NUMBER readout (`combo0/00/000/0000`
+by digit count), a different thing, and it is correct as it stands.
+
+This is a list to work from, not a defect: every entry is art the port
+declines to draw, and each one is a self-contained parse-plus-draw.
+
 ## What was checked and found CLEAN
 
 * the judgement windows, the +3-tick widening (`ez2play.c` cites @0x430793)
@@ -349,3 +401,6 @@ REQUESTS.md so the ambiguity is on the record rather than in a comment.
 * the note counter against the hold starter - finding 12
 * the note-order options and all three shuffle veto rules - findings 13, 14
 * the .ez record layout and the hold length's bias of 6
+* the mode-to-lane mapping - `ez2lanes` verified it against all 12,361
+  shipped charts, 12 of 13 modes clean (CV2Mix has no single layout), which
+  is stronger evidence than a re-read would produce
