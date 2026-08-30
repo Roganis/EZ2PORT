@@ -4197,7 +4197,15 @@ static int run_title(const char *root, const char *shot, int auto_go,
 
         nev = ezInputEvents(ev, 32);
         for (k = 0; k < nev; k++)
-            if (ev[k].down && ev[k].channel == EZ_IN_START && !go) {
+            /* EITHER SIDE STARTS. titleupdate @0x44df10 runs the same
+               handler for both - `getState(4) == 2` seats slot 0 and
+               `getState(5) == 2` seats slot 1, and both call m44e680
+               @0x44e680, which consumes a credit, seats the player and runs
+               the handoff. The port listened to P1's start only, so P2's
+               did nothing on the attract screen. */
+            if (ev[k].down && !go &&
+                (ev[k].channel == EZ_IN_START ||
+                 ev[k].channel == EZ_IN_P2_START)) {
                 go = 1;
                 go_frame = frames;
                 title_start(bgm, snd_start);
@@ -4607,11 +4615,30 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                     ezSoundPlay(snd_move, 0);
                 }
                 break;
-            case EZ_IN_START:
+            /* THE WHITE KEYS CONFIRM, not START. update2 @0x44c860:
+             * `getState(0xa) || getState(0xc) || getState(0xe)` sounds
+             * sndDecide and sets f95e4 = 2, which is the decide. B1/B3/B5,
+             * the same three that run the song select's flow. */
+            case EZ_IN_KEY1: case EZ_IN_KEY3: case EZ_IN_KEY5:
                 go = 1;
                 if (snd_decide)
                     ezSoundPlay(snd_decide, 0);
                 fade_leave(&fd, frames);
+                break;
+            /* AND START IS THE JOIN. `getState(4) == 2` calls m44b290(0)
+             * and `getState(5) == 2` m44b290(1), each seating that side and
+             * resetting the page to 0 and f18 with it. The port had START
+             * leaving the screen, so P2's start did nothing at all here. */
+            case EZ_IN_P2_START:
+                g_p2_join = 1;
+                /* fall through - both sides reset the page the same way */
+            case EZ_IN_START:
+                page = 0;
+                cur = kPageSeed[0];
+                if (snd_move) {
+                    ezSoundStop(snd_move);
+                    ezSoundPlay(snd_move, 0);
+                }
                 break;
             default:
                 break;
