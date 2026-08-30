@@ -48,3 +48,27 @@ selector in reconstructed code.
 **What would settle it:** whether the character differs between 1P and 2P,
 or changes with an option - and if so which one. Cheap to wire once known.
 
+
+## The TOTAL RESULT screen - where does it go?
+
+`TotalResultDirector` (@0x454990 / @0x4546e0 / @0x454800) is fully decoded -
+state machine, 18-second timeout, asset manifest, and the whole `.str` cell
+map - and written up as the eighth pass of `GAMEPLAY-AUDIT.md`. It could be
+built in an afternoon. What is missing is the one thing the binary will not
+tell us cheaply: **when does the cabinet show it?**
+
+`createTotalResultDirector` @0x455ad0 has no `call` site in `.text` and
+appears in no table; it is created through the `KRuntimeClass` name registry
+by a screen-flow dispatcher that has not been reconstructed. The only clue
+found is that the ranking screen takes a different exit when
+`g_elemCount >= 2` (`../src/rankingtick.cpp:206`), i.e. for multi-stage
+sessions, and likewise for the course modes.
+
+**What would settle it:** either a live trace of the cabinet finishing a
+full 3-stage set (which screens appear, in order, between the last stage's
+result and the attract), or the decomp side reconstructing the flow
+dispatcher. A trace is the cheaper of the two and the port session can run
+one - it just needs to be a real finished set, not a quit.
+
+Until then the port shows Result -> Ranking and skips it, which is what it
+has always done.

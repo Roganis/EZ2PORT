@@ -561,6 +561,97 @@ ranking_bgm, rankingfall, rankingmove, rankingnext, rank at 0x109d84..94,
 which confirms the previous pass's guesses: the wheel turn is rankingmove,
 the keystroke is rankingnext, the confirm is rank.
 
+## Eighth pass, 2026-08-31: the TOTAL RESULT screen - DECODED, NOT BUILT
+
+`TotalResultDirector`: the ctor @0x454990 (`../src/totalresultctor.cpp`,
+588 lines), `update` @0x4546e0 and `update2` @0x454800
+(`../src/totalresultupdate.cpp`). **The port has no such screen at all** -
+not a wrong one, an absent one. Everything needed to build it is decoded and
+written down here; one thing is not, and it is the reason this pass stops
+short of building.
+
+### 21. THE SCREEN IS UNBUILT - open, and one question blocks it
+
+**What is settled.**
+
+*The state machine* (`update2` @0x454800), five arms laid out 0, 4, 1, 2, 3:
+
+    0: level += 10 -> 0xff, then arm 4
+    4: log the three stage song names, then arm 1
+    1: wait for a cabinet press (m4191c0) OR frame 0x438 (1080 = 18 s), then
+       arm 3 and start the fader down
+    3: level -= 10, FLOOR OF ONE (not zero - the compare is against the 1 the
+       prologue materialized, and 1 is what is stored back), and tear the
+       video down while it is still running
+
+`update` draws every frame: the video, a banner across the top
+(blend 9/6, -5,-1, 645 wide), four tween tables unconditionally, a FIFTH in
+the four course modes 6..9 which re-seeks to frame 0x33 when it runs out, a
+SIXTH always, re-seeking to 0x5a - and in phases 0 and 3 only, the same
+-5,-5 645x485 overlay the other result screens use, its alpha from the
+level.
+
+*The asset manifest* (the ctor's own strings), radio spelling first:
+
+    System\TotalResult\bg_r.str  |  bg.str
+    bg\TRCourse_bg.spv            |  bg\TotalResult.spv
+    TotalResult_R.str              |  TotalResult.str
+    totalresult_scR.str            |  TotalResult_sc.str
+    TotalR_SongName_R.str          |  TotalR_Songname.str
+    TotalR_Allcombo_R.str          |  Total_Allcombo.str
+    TotalR_csName_R.str            (courses only)
+    font\BigFnt_ , font\SmlFnt_   (the two digit fonts)
+    system\disc\%s.bmp , system\SongName\%s.bmp
+    system\SongSelect\LvFont\LV%02d.bmp
+    System\TotalResult\LvFont\lv%02d.bmp
+    System\result\ModeIcon\Icon_%s.bmp
+    System\TotalResult\AllCombo_not.bmp , AllCombo_not_m.bmp
+    System\Channel_Tag\{5radio,radio,10radio,14radio}\%s.bmp
+    system\modeselect\fadeblack.bmp , system\result\result_grad.bmp
+
+**THE SCREEN DOES NOT LAY ITSELF OUT.** This is the part worth knowing
+before anyone starts: the ctor never draws at a coordinate. It fills CELLS
+of the loaded `.str` clip - `setCell(index, 0, texture)` for art and a
+digit-run helper for numbers - and the clip carries every position. The
+port already has the mechanism (`ez2_bga_clip_set_texture`, layer/slot);
+what it lacks is the number helper, which writes a value into a run of
+cells through one of the two fonts with a `%04d`/`%07d` format.
+
+*The cell map*, read straight off the ctor:
+
+    9, 0xd, 0x11     the three stage grades (g_1b2ebf8[0..2])
+    0x3b             a fourth, course modes 6..9 only (g_1b2ebf8[3])
+    0x15, 0x1c, 0x23 the three stage SCORES - and the source switches:
+                       mode 10 -> g_1b2f058[0..2]
+                       mode 11 -> g_1b2f094[0..2]
+                       modes 6..9 and everything else -> g_1b2e590[0..2]
+                     ...except the plain arm draws only TWO of them here
+    0x3f             the third score, drawn by every mode
+    0x2a             the rank art
+    0x2e             the TOTAL - the three summed for modes 10 and 11, a
+                     precomputed total otherwise
+    0x35, 0x38       the rank art and stage art cells (plain modes; the
+                     radio arm is out of line and clamps its bonus row
+                     to 9999)
+
+`g_1b2e590[5]` is published by `PlayerSlot::m42ef30`
+(`../src/playerslot.cpp:855`), so the per-stage scores are already sitting
+there when this screen opens - the port has the same numbers.
+
+**What is NOT settled: WHERE IT SITS IN THE FLOW.** Nothing reconstructed
+creates this director. `createTotalResultDirector` @0x455ad0 has no `call`
+site anywhere in `.text` and its address appears in no table - it is reached
+through the `KRuntimeClass` registry by name, and the screen-flow dispatcher
+that does the naming is not reconstructed. The one adjacent clue is in the
+ranking screen's own exit (`../src/rankingtick.cpp:206`): `g_elemCount >= 2`
+- two or more stages played - takes a DIFFERENT exit arm (4, not 5), as do
+the course modes. Something branches on multi-stage sessions. That is
+consistent with a total-result screen for them and is not proof of where it
+goes.
+
+So the port does not place it. Guessing an arcade flow from memory is
+exactly what this document exists to catch. Logged in `NEEDS-OWNER.md`.
+
 ## What was checked and found CLEAN
 
 * the judgement windows, the +3-tick widening (`ez2play.c` cites @0x430793)
