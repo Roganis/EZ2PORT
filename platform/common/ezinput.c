@@ -52,7 +52,27 @@ static SDL_Scancode g_bind[EZ_IN_COUNT][MAX_ALTS] = {
     { SDL_SCANCODE_SPACE },     /* PEDAL */
     { SDL_SCANCODE_RETURN }     /* START */
 };
-static int g_nbind[EZ_IN_COUNT] = { 1,1,1,1,1,1,1,1,1,1,1 };
+/* One binding per channel by default. THE INITIALISER USED TO CARRY ELEVEN
+ * ENTRIES for what is now EZ_IN_COUNT (26) channels, so everything from the
+ * effector row onwards defaulted to ZERO bindings - dead until something
+ * called ezBindKeys. ez2play does call it for all 26 unconditionally, which
+ * is why nothing showed; a caller that did not would silently lose FX1..FX4
+ * and the whole of player 2. Filled programmatically so it cannot drift
+ * again when a channel is added. */
+static int g_nbind[EZ_IN_COUNT];
+static int g_nbind_ready;
+
+static void bind_defaults(void)
+{
+    int i;
+
+    if (g_nbind_ready)
+        return;
+    g_nbind_ready = 1;
+    for (i = 0; i < EZ_IN_COUNT; i++)
+        if (g_nbind[i] == 0 && g_bind[i][0] != SDL_SCANCODE_UNKNOWN)
+            g_nbind[i] = 1;
+}
 
 int ezKeyNameValid(const char *name)
 {
@@ -63,6 +83,7 @@ int ezBindKeys(int channel, const char *const *names, int count)
 {
     int i, n = 0;
 
+    bind_defaults();
     if (channel < 0 || channel >= EZ_IN_COUNT)
         return 0;
     if (count > MAX_ALTS)
@@ -87,6 +108,7 @@ void ez2_input_key(SDL_Scancode sc, int down, unsigned int time_ms)
 {
     int ch;
 
+    bind_defaults();
     for (ch = 0; ch < EZ_IN_COUNT; ch++) {
         int a, hit = 0;
 
@@ -117,6 +139,7 @@ void ezInputPoll(void)
 
 int ezInputDown(int channel)
 {
+    bind_defaults();
     if (channel < 0 || channel >= EZ_IN_COUNT)
         return 0;
     return g_down[channel];

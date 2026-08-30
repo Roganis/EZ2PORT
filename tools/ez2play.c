@@ -5188,6 +5188,15 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     /* Last frame's instalments-owed per lane - a fall means the pump paid
      * one, which is when the held note's effect re-fires. */
     long   hold_owed[24];
+    /* WHAT THE PORT ACTUALLY SAW. `held_peak` is the most lanes it ever had
+     * down at once and `hold_broken` how many holds ended because their key
+     * came up with instalments still owed. Reported so "more than two held
+     * long notes give misses" can be told apart: if the peak never reaches
+     * three while three keys are held, the presses never arrived and the
+     * keyboard is ghosting (few boards do 3+ simultaneous keys in one matrix
+     * region); if it does reach three and holds still break, it is here. */
+    int    held_peak = 0;
+    long   hold_broken = 0;
     /* THE INPUT PATH, MEASURED. `age` is how long a key edge sat between the
      * timestamp SDL gave it and the frame that processed it - the part of the
      * latency the port can see. It says whether reading evdev directly would
@@ -5993,9 +6002,21 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
          * Watching each lane's `owed` fall is the same event: score.h keeps
          * that counter per lane precisely so a HUD can flash per instalment
          * "the way the pump's effect draw (@0x42d370, trailing 1) does". */
+        {
+            int ndown = 0;
+
+            for (i = 0; i < lane_count; i++)
+                if (lane_down[i])
+                    ndown++;
+            if (ndown > held_peak)
+                held_peak = ndown;
+        }
         for (i = 0; i < lane_count && i < 24; i++) {
             const ez2_score *ls = (duo && lane_player[i]) ? &sc2 : &sc;
             long owed = ls->holds[i].owed;
+
+            if (ls->holds[i].active && !ls->holds[i].held && hold_owed[i] > 0)
+                hold_broken++;
 
             if (ls->holds[i].active && owed < hold_owed[i])
                 ez2_skin_on_judge(g_skin, (ez2_judgement)ls->holds[i].grade,
@@ -6265,6 +6286,9 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         printf("  input: %lu edges, mean %.1f ms behind the frame that "
                "judged them, worst %lu\n",
                age_n, (double)age_sum / (double)age_n, age_max);
+    if (!auto_play)
+        printf("  keys: %d lanes down at once at most (%ld hold frames with "
+               "the key up)\n", held_peak, hold_broken);
 
     if (bga)
         ez2_bga_close(bga);
