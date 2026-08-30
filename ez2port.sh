@@ -13,8 +13,11 @@
 # entry this repo's tooling writes points here.
 #
 # Keys (the built-in defaults; --keys FILE overrides, see keys.example.ini):
-#   S D F J K   the five keys        A / Q       scratch up / down
-#   SPACE       pedal                ENTER       start / confirm
+#   P1  Z S X D C   five keys     LCTRL / LSHIFT  scratch up / down
+#       SPACE       pedal         ENTER           start / confirm
+#   FX  F G H J     effector row
+#   P2  M K , L .   five keys     RCTRL / RSHIFT  scratch up / down
+#       RALT        pedal         \                start / confirm
 #   ESC         quit
 set -u
 

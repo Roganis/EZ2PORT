@@ -256,7 +256,8 @@ against your current directory, not the chart's:
       "/path/to/Final EX/sound/6dancewith/streetmix1p-6dancewith.ez" \
       --speed 0.8
 
-Keys: `S D F J K` are the five keys, `A`/`Q` the scratch, `Space` the pedal,
+Keys: `Z S X D C` are the five keys, `Left Ctrl`/`Left Shift` the scratch,
+`Space` the pedal,
 `Esc` quits. `--auto` plays it perfectly, `--fast` runs a whole chart in a
 second for testing.
 

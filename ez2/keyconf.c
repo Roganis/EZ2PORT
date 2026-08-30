@@ -22,12 +22,33 @@ static const char *const kChannelNames[EZ2_KEY_CHANNELS] = {
 /* SDL scancode names, AS SDL SPELLS THEM - which is not always the obvious
  * word: the semicolon key is ";" and "Semicolon" resolves to nothing. This
  * file only carries the strings; the backend resolves them. */
+/* THE DEFAULT LAYOUT, chosen by the project owner 2026-08-30 and shaped like
+ * the keyboard layouts these games are usually played on rather than like the
+ * cabinet: each player's five buttons alternate between two rows, the
+ * turntable sits under the little finger on two modifiers, and the effector
+ * row takes the home keys between the two hands.
+ *
+ *     P1   B1..B5   Z S X D C      bottom Z X C, top S D
+ *          scratch  Left Ctrl / Left Shift
+ *          start    Return         pedal  Space
+ *     FX   1..4     F G H J
+ *     P2   B1..B5   M K , L .      the mirror: bottom M , . top K L
+ *          scratch  Right Ctrl / Right Shift
+ *          start    \              pedal  Right Alt
+ *
+ * B6/B7 and P2's pedal were NOT specified and are picked here to continue
+ * each cluster without colliding: P1 runs on along the bottom row to V and B,
+ * P2 to / and ;, and P2's pedal moves off Right Shift because the scratch now
+ * has it. They are the ones to change first if a 7-key mode feels wrong.
+ *
+ * `,` and `;` are separator and comment in a keys.ini and must be QUOTED
+ * there; here they are C strings and need nothing. */
 static const char *const kDefaults[EZ2_KEY_CHANNELS] = {
-    "S", "D", "F", "J", "K", "L", ";",
-    "A", "Q", "Space", "Return",
-    "1", "2", "3", "4",
-    "C", "V", "B", "N", "M", "G", "H",
-    "Up", "Down", "Right Shift", "Backspace"
+    "Z", "S", "X", "D", "C", "V", "B",
+    "Left Ctrl", "Left Shift", "Space", "Return",
+    "F", "G", "H", "J",
+    "M", "K", ",", "L", ".", "/", ";",
+    "Right Ctrl", "Right Shift", "Right Alt", "\\"
 };
 
 static int ci_equal(const char *a, const char *b)

@@ -32,8 +32,13 @@ static void test_defaults(void)
 
     ez2_keyconf_defaults(&kc);
     check(kc.count[EZ2_KEY_CH_KEY1] == 1 &&
-          strcmp(kc.names[EZ2_KEY_CH_KEY1][0], "S") == 0,
-          "the defaults are the layout the backend used to hardcode");
+          strcmp(kc.names[EZ2_KEY_CH_KEY1][0], "Z") == 0 &&
+          strcmp(kc.names[EZ2_KEY_CH_KEY5][0], "C") == 0 &&
+          strcmp(kc.names[EZ2_KEY_CH_SCRATCH_UP][0], "Left Ctrl") == 0 &&
+          strcmp(kc.names[EZ2_KEY_CH_EFFECT1][0], "F") == 0 &&
+          strcmp(kc.names[EZ2_KEY_CH_P2_KEY3][0], ",") == 0 &&
+          strcmp(kc.names[EZ2_KEY_CH_P2_START][0], "\\") == 0,
+          "the defaults are the two-hand keyboard layout");
     check(strcmp(kc.names[EZ2_KEY_CH_PEDAL][0], "Space") == 0,
           "including the pedal on space");
     check(EZ2_KEY_CHANNELS == 26,
@@ -60,10 +65,12 @@ static void test_parse(void)
     ez2_keyconf kc;
     int bad = -1;
 
-    check(parse("[Keys]\nKey1 = Z\n", &kc, &bad) == 1,
+    /* A key that is NOT in the default layout, so "it was set" and "it was
+       already that" cannot be confused. */
+    check(parse("[Keys]\nKey1 = P\n", &kc, &bad) == 1,
           "one assignment sets one channel");
-    check(strcmp(kc.names[EZ2_KEY_CH_KEY1][0], "Z") == 0, "to the named key");
-    check(strcmp(kc.names[EZ2_KEY_CH_KEY2][0], "D") == 0,
+    check(strcmp(kc.names[EZ2_KEY_CH_KEY1][0], "P") == 0, "to the named key");
+    check(strcmp(kc.names[EZ2_KEY_CH_KEY2][0], "S") == 0,
           "and leaves every other channel on its default");
     check(bad == 0, "with nothing reported as unparseable");
 
