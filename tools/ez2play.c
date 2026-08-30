@@ -3886,48 +3886,91 @@ static void rank_row(const RankArt *a, const ez2_mode_ranking *mr,
     } while (--n != 0);
 }
 
-/* One column - m459870's single-player walk: the first visible row and its
- * y fall out of t/46, the head pins under two rows of scroll, rows 46 apart
- * to the 465 edge. */
+/* One column - m459870 @0x459870, BOTH halves. The function is one source
+ * written twice, switched on countListA(): a single field gets base 189, a
+ * bottom edge of 465 and two rows of lead; two fields get 129 / 451 / three
+ * rows of lead plus the pair of masking bars that clip the strips above 129
+ * and below 444. `sel` is that side's own place, drawn WHITE, and `alpha`
+ * is the screen's fade-in - both were fixed in the port before. */
 static void rank_column(const RankArt *a, const ez2_mode_ranking *mr,
-                        float x, float t)
+                        float x, float t, int sel, int alpha, int two_up)
 {
-    int row = (int)t / 46 - 2;
-    float y = (float)((int)(t * 0.0217391308f) * 46) + (189.0f - t);
+    float base = two_up ? 129.0f : 189.0f;
+    float edge = two_up ? 451.0f : 465.0f;
+    float pin  = two_up ? 138.0f : 92.0f;
+    int   lead = two_up ? 3 : 2;
+    int   row = (int)t / 46 - lead;
+    float y = (float)((int)(t * 0.0217391308f) * 46) + (base - t);
 
-    if (92.0f > t) {
-        y = 189.0f;
+    if (pin > t) {
+        y = base;
         row = 0;
     }
-    while (465.0f > y) {
+    while (edge > y) {
         if (row >= 0 && row < EZ2_MODERANK_SLOTS)
-            rank_row(a, mr, x, y, row, 0, 0xff);
+            rank_row(a, mr, x, y, row, row == sel, alpha);
         y += 46.0f;
         row++;
     }
+    if (two_up) {
+        /* m459870's tail2: the two-up copy paints over the strips the
+         * columns would otherwise run into. */
+        ezSetBlend(9, 1);
+        ezFillRect(0, 0, SCREEN_W, 129, 0xff000000);
+        ezFillRect(0, 444, SCREEN_W, SCREEN_H - 444, 0xff000000);
+        ezSetBlend(5, 6);
+    }
+}
+
+/* WHERE THIS SESSION LANDS IN THE MODE-WIDE TABLE. m4570a0 @0x4570a0's own
+ * insert point: the first slot whose score is STRICTLY less than the
+ * session's, so a tie leaves the incumbent above. 99 is "did not place",
+ * which is the value `rank[2]` @0x109b48 carries and the value the ramp
+ * below tests against. */
+static int mode_rank_place(const ez2_mode_ranking *mr, long score)
+{
+    int i;
+
+    for (i = 0; i < EZ2_MODERANK_SLOTS; i++)
+        if ((long)mr->score[i] < score)
+            return i;
+    return EZ2_MODERANK_SLOTS;
 }
 
 static int run_ranking_screen(const char *root, const char *mode_name,
-                              int frame_limit, const char *shot)
+                              long session_score, int frame_limit,
+                              const char *shot)
 {
     ez2_mode_ranking mr;
     RankArt art;
     ez2_bga_video *bgvid = 0;
     ez2_bga_clip *bgclip = 0;
+    EzSound *sfx_fall = 0;
     char pp[2048];
-    float t = 0.0f;
-    int frames = 0, alive = 1;
+    /* update2 @0x45bc30's state machine, states 1..3. `t` is the scroll in
+     * pixels (46 to a row), `alpha` the row fade, `state` the arm. */
+    float t = 0.0f, target = 0.0f;
+    int frames = 0, alive = 1, alpha = 0, state = 1, place, two_up;
 
     /* A duo session shows the game's own second spelling -
      * ranking_<mode>_battle.bin (RankingDirector's ctor @0x457a90). */
     ez2_mode_ranking_load(root, mode_name, NULL, g_p2_join, &mr);
     rank_art_load(&art);
+    two_up = g_p2_join ? 1 : 0;
+    place = mode_rank_place(&mr, session_score);
     if (ez2_vfs_resolve(root, "system\\ranking\\BG\\Ranking_bg.spv",
                         pp, sizeof pp))
         bgvid = ez2_bga_video_open(pp);
     if (ez2_vfs_resolve(root, "system\\ranking\\BG\\rankingbg.str",
                         pp, sizeof pp))
         bgclip = ez2_bga_clip_open(pp);
+    /* sample[1] @0x109d88 - `rankingfall`, the tick the ramp plays on every
+     * row it crosses (the ctor's manifest @0x457a90). */
+    if (ez2_vfs_resolve(root, "system\\ranking\\rankingfall.ssf",
+                        pp, sizeof pp) ||
+        ez2_vfs_resolve(root, "system\\ranking\\rankingfall.wav",
+                        pp, sizeof pp))
+        sfx_fall = ezSoundLoad(pp);
 
     while (alive && ezPlatformPump()) {
         EzInputEvent ev[16];
@@ -3943,10 +3986,18 @@ static int run_ranking_screen(const char *root, const char *mode_name,
         if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
             ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
 
-        /* Two columns, the right half a table ahead - the update's own x
-         * bases; the attract drifts the scroll down the list and wraps. */
-        rank_column(&art, &mr, 63.0f, t);
-        rank_column(&art, &mr, 383.0f, t + 46.0f * 50.0f);
+        /* HOW MANY COLUMNS IS THE FIELD, NOT A LAYOUT CHOICE.
+         * rankingupdate.cpp:128-136 - `countListA() == 2` draws x=63 and
+         * x=383, each side its own scroll and its own place; ONE player
+         * draws a SINGLE column at x=400. The port used to draw the
+         * two-player pair for a solo session, with the right half offset by
+         * a whole table, which is nowhere in the original. */
+        if (two_up) {
+            rank_column(&art, &mr, 63.0f, t, place, alpha, 1);
+            rank_column(&art, &mr, 383.0f, t, place, alpha, 1);
+        } else {
+            rank_column(&art, &mr, 400.0f, t, place, alpha, 0);
+        }
         ezSetBlend(5, 6);
         ezSetTextScale(g_font_ok ? 1 : 2);
         ezDrawText(16, SCREEN_H - 26, "RANKING   ENTER SKIP", 0xff707070);
@@ -3955,15 +4006,50 @@ static int run_ranking_screen(const char *root, const char *mode_name,
             take_shot(shot);
         ezPresent();
         frames++;
-        t += 0.75f;
-        if (t > 46.0f * (float)EZ2_MODERANK_SLOTS)
-            t = 0.0f;
+
+        /* update2 @0x45bc30, states 1 and 2. State 1 fades the rows in ten
+         * steps of alpha a tick; state 2 RAMPS the scroll to this session's
+         * own place - it does not drift, and the port's constant 0.75 a
+         * frame was an invention that walked the whole table and wrapped.
+         *
+         * The ramp is two-phase, and both halves are the original's:
+         * below half the target it MULTIPLIES (x1.5 + 0.2 - the +0.2 is
+         * what lifts it off a standing zero, since x1.5 alone never
+         * leaves it), and past half it halves the remaining gap. Under
+         * half a pixel it snaps. Every row boundary crossed plays
+         * rankingfall. */
+        if (state == 1) {
+            alpha += 10;
+            if (alpha > 255) {
+                alpha = 255;
+                state = 2;
+            }
+        } else if (state == 2) {
+            int was = (int)t / 46;
+
+            if (place < EZ2_MODERANK_SLOTS) {
+                target = (float)place * 46.0f;
+                if (target * 0.5f > t)
+                    t = t * 1.5f + 0.2f;
+                else
+                    t = (target - t) * 0.5f + t;
+            }
+            if ((double)(target - t) < 0.5)
+                t = target;
+            if ((int)t / 46 != was && sfx_fall) {
+                ezSoundStop(sfx_fall);
+                ezSoundPlay(sfx_fall, 0);
+            }
+            if (t == target)
+                state = 3;
+        }
 
         nev = ezInputEvents(ev, 16);
         for (i = 0; i < nev; i++)
             if (ev[i].down && ev[i].channel == EZ_IN_START)
                 alive = 0;
     }
+    if (sfx_fall) ezSoundFree(sfx_fall);
     ez2_bga_video_free(bgvid);
     ez2_bga_clip_free(bgclip);
     rank_art_free(&art);
@@ -7656,7 +7742,7 @@ tables_done:
                      * step - the mode-wide table on the wheel's own art -
                      * and the name entry follows only when something placed,
                      * which is the cabinet's own split. */
-                    if (!run_ranking_screen(root, smode,
+                    if (!run_ranking_screen(root, smode, session_score,
                                             passive_limit >= 0 &&
                                                     passive_limit < 240
                                                 ? passive_limit : 240,

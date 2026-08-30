@@ -491,6 +491,76 @@ written only when `f85df8 != 0` - the duo flag - and the per-side mirrored
 step above. Nothing here is unknown; it is unbuilt, and it lands with the
 rest of the two-player work alongside finding 14's battle transfer.
 
+## Seventh pass, 2026-08-31: the RANKING screen
+
+`RankingDirector::m459870` @0x459870 (`../src/rankingwalk.cpp`), the row
+drawer `m4574c0` @0x4574c0, the state machine `update2` @0x45bc30
+(`../src/rankingtick.cpp`) and the insert `m4570a0` @0x4570a0. The row art
+was already transcribed call-exact; everything driving it was invented.
+
+### 18. A SOLO SESSION DREW THE TWO-PLAYER LAYOUT
+
+`m459870` is one source written twice, switched on `countListA()`, and the
+call sites settle which runs (`../src/rankingupdate.cpp:128-136`):
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+**One player is ONE column, at x=400.** The port drew the two-player pair at
+63 and 383 for every session, with the right-hand one offset by a whole
+50-row table - a second copy of the same list, scrolled, which is nowhere in
+the original. The two-up branch also has its own geometry, not just its own
+x: base 129 instead of 189, bottom edge 451 instead of 465, three rows of
+lead instead of two, the head pinning below t=138 instead of t=92, and two
+masking bars painted over y<129 and y>444. All of it is now in
+`rank_column`, taking `two_up`.
+
+`which` is the SIDE, by the way - each column takes that player's own scroll
+and that player's own place. It is not a column index.
+
+### 19. THE SCROLL DRIFTED; IT IS A RAMP TO YOUR OWN PLACE
+
+The port ran `t += 0.75f` a frame and wrapped at the end of the table - an
+attract crawl. `update2`'s state 2 is a ramp with a target, and the target is
+this session's place times 46:
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+Two phases. Below half the target it multiplies - and the `+ 0.2` is not
+noise, it is what lifts the scroll off a standing zero, since 1.5x alone
+never leaves it. Past half it halves the remaining gap. Under half a pixel it
+snaps, and every row boundary it crosses plays `rankingfall` - sample[1]
+@0x109d88 of the ctor's manifest, which is what the counter falling down the
+list sounds like on the cabinet. When both sides have arrived the state
+advances.
+
+A session that did not place leaves `place` at 99, the ramp never runs, and
+the screen sits on the head of the list. That is the original's behaviour and
+it is now the port's.
+
+### 20. THE ROWS DID NOT FADE IN, AND YOUR OWN ROW WAS NOT WHITE
+
+State 1 is `alpha += 10` to 255, about 26 ticks, and the alpha goes to every
+row (`f109b44`, the fifth argument of `m4574c0`). The port passed a constant
+0xff. And `m459870` draws `row == sel` white against 0x646464 for the rest -
+the port passed `white = 0` unconditionally, so the player's own line was
+indistinguishable from the table around it. Both fixed; `rank_row` already
+took the arguments.
+
+### The place itself
+
+`m4570a0`'s insert point, reused for the display: the first slot whose score
+is **strictly** less than the session's, so a tie leaves the incumbent above,
+and 99 means it did not place. That is `mode_rank_place`. Computing it is not
+writing the table - the port still does not write it, per the note in
+`run_ranking_screen`'s header.
+
+### And the name-entry samples were already right
+
+The ctor's manifest (`../src/rankingctor.cpp:217`) maps `sample[0..4]` to
+ranking_bgm, rankingfall, rankingmove, rankingnext, rank at 0x109d84..94,
+which confirms the previous pass's guesses: the wheel turn is rankingmove,
+the keystroke is rankingnext, the confirm is rank.
+
 ## What was checked and found CLEAN
 
 * the judgement windows, the +3-tick widening (`ez2play.c` cites @0x430793)
