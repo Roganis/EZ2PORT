@@ -32,7 +32,22 @@
 #include <string.h>
 
 #define OUT_RATE     44100
-#define MAX_VOICES   256
+/* HOW MANY FRAMES THE DEVICE BUFFERS. Every sound the game starts is heard
+ * one buffer later at worst, and on a rhythm game that is felt directly - the
+ * key goes down and the note answers late. SDL's default is chosen for
+ * glitch-resistance, not latency; 256 frames is 5.8 ms at 44.1 kHz, which is
+ * under a frame at 60 Hz. If a machine crackles, this is the number to raise.
+ * (It does not affect JUDGEMENT, which reads ezAudioTimeMs and already
+ * subtracts what is still queued - only what the player hears.) */
+#define OUT_FRAMES   "256"
+/* THE VOICE REGISTRY GROWS. It was a fixed 256, and a sound that did not fit
+ * still loaded and still set `playing` - the mixer simply never walked it, so
+ * it was silent for the rest of the session with nothing to show for it.
+ * 3010 of the 12,358 shipped charts name more than 256 samples in their .ezi
+ * and the worst names 2014, so a QUARTER of the library lost keysounds, and
+ * lost more of them the denser the chart. There is no good ceiling here; the
+ * array grows instead. */
+#define VOICES_MIN   256
 
 struct EzSound {
     unsigned char *bytes;      /* the whole .ssf file, owned */
@@ -47,8 +62,9 @@ struct EzSound {
 
 static SDL_AudioStream *g_stream;
 static SDL_Mutex       *g_lock;
-static EzSound         *g_voices[MAX_VOICES];
+static EzSound        **g_voices;
 static int              g_voice_count;
+static int              g_voice_cap;
 static Uint64           g_frames_mixed;
 
 /* DirectSound works in hundredths of a decibel, and the engine hands the seam
@@ -147,6 +163,9 @@ int ezAudioInit(void)
     spec.format   = SDL_AUDIO_F32;
     spec.channels = 2;
     spec.freq     = OUT_RATE;
+    /* Ask for a small device buffer BEFORE opening - see OUT_FRAMES. The
+     * hint is advisory; a backend free to ignore it simply keeps its own. */
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, OUT_FRAMES);
     g_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
                                          &spec, feed, 0);
     if (!g_stream) {
@@ -167,7 +186,10 @@ void ezAudioShutdown(void)
         SDL_DestroyMutex(g_lock);
         g_lock = 0;
     }
+    free(g_voices);
+    g_voices = 0;
     g_voice_count = 0;
+    g_voice_cap = 0;
 }
 
 /* Milliseconds of audio the device has actually consumed.
@@ -234,10 +256,32 @@ EzSound *ezSoundLoad(const char *path)
     s->gain_l = s->gain_r = 1.0f;
 
     SDL_LockMutex(g_lock);
-    if (g_voice_count < MAX_VOICES)
+    if (g_voice_count == g_voice_cap) {
+        int cap = g_voice_cap ? g_voice_cap * 2 : VOICES_MIN;
+        EzSound **grown = (EzSound **)realloc(g_voices,
+                                              (size_t)cap * sizeof *grown);
+
+        /* The mixer takes this same lock, so growing under it is safe. */
+        if (grown) {
+            g_voices = grown;
+            g_voice_cap = cap;
+        }
+    }
+    if (g_voice_count < g_voice_cap) {
         g_voices[g_voice_count++] = s;
+        SDL_UnlockMutex(g_lock);
+        return s;
+    }
+    /* AND IF IT CANNOT BE MIXED, IT IS NOT A SOUND. The old code handed back
+     * a sound the mixer never walked: ezSoundPlay set `playing` on it, every
+     * caller believed it, and it was silent for the rest of the session with
+     * nothing anywhere to say so. Failing the load instead means the one
+     * caller that counts them reports the truth. */
     SDL_UnlockMutex(g_lock);
-    return s;
+    SDL_Log("ezSoundLoad: no room to mix %s", path);
+    free(s->bytes);
+    free(s);
+    return 0;
 }
 
 void ezSoundFree(EzSound *s)

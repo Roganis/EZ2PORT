@@ -553,9 +553,23 @@ void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top, int judg
     L = &s->lane[lane];
     if (L->note_frames <= 0)
         return;
-    /* The note bar cycles its frames - one every four ticks reads like the
-     * game's flicker. */
-    f = (int)((s->frame / 4u) % (unsigned)L->note_frames);
+    /* THE NUMBERED NOTE TEXTURES ARE NOT ANIMATION FRAMES. `prefix0.bmp`
+     * .. `prefix5.bmp` are six COLOUR VARIANTS of the same bar, and which
+     * one a note gets is a property of the NOTE, not of the clock:
+     * SlotState.skin @+0x1c is "the hit's skin index: -1 for the lane's own
+     * skin, else a row of the panel's override table", and the note-run
+     * walker's own note says "while either reskin gate is up, a hit whose
+     * offset names a loaded override texture swaps the voice; skin -1 or a
+     * missing override falls back to the column's (or first) skin".
+     *
+     * So the ordinary case - no reskin option up - is index 0 for every
+     * note, held still. The port cycled `(frame / 4) % count`, which strobed
+     * every note through all six colours several times a second: the
+     * reported "heavy flicker".
+     *
+     * The array stays because the reskin option indexes it; nothing sets a
+     * per-note skin yet, so every note takes the first. */
+    f = 0;
     n = L->note[f];
     if (!n)
         return;

@@ -5165,6 +5165,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     double vclock = 0.0;
     double now_tick = 0.0;                     /* the scroll's cursor */
     int    o_bga = 1;                          /* resolved from the ini */
+    int    sample_count = 0;
     double miss_window_ms = 0.0;               /* the widest MISS window on the chart */
     char sibling[2048];
     unsigned char *chart_bytes = 0, *ini_text = 0, *ezi_text = 0;
@@ -5548,7 +5549,11 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             if (!ez2_vfs_resolve(dir, swapped, full, sizeof full))
                 snprintf(full, sizeof full, "%s/%s", dir, swapped);
             g_samples[e->note] = ezSoundLoad(full);
+            if (g_samples[e->note])
+                sample_count++;
         }
+        printf("  samples: %d of %d named by the .ezi\n",
+               sample_count, index.count);
         ez2_ezi_free(&index);
     }
 
@@ -6184,6 +6189,18 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     free(ezi_text);
 
     if (g_skin) { ez2_skin_free(g_skin); g_skin = 0; }
+    /* CUT THE BACKING TRACK ON THE WAY OUT. reset_chart_state frees every
+     * loaded sample, and ezSoundFree unregisters it from the mixer, so a
+     * long auto-lane sample cannot outlive the stage. It was only called on
+     * the way IN, so the backing kept playing under the result screen, under
+     * the name entry, and on into the next song select - "forever", as
+     * reported, because nothing else ever touched those handles.
+     *
+     * The game does the same thing at the same moment: KEZPlayer::stop
+     * @0x40fad0 closes the gate, and drainQueue @0x40fd70 "drop the playing
+     * flag and the gate, and stop every live target" when the walk runs off
+     * the end of the chart. */
+    reset_chart_state();
     res->stage_failed = stage_failed;
     res->sc          = sc;
     res->id          = id;
