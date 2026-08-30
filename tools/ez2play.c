@@ -4297,6 +4297,7 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     EzTexture *plate[5][4];
     EzTexture *bgGrad = 0, *timeFont[10], *cateSpecial = 0;
     ez2_bga_clip *layout = 0, *scanline = 0, *prompt = 0, *seated = 0;
+    ez2_bga_clip *seated2 = 0;
     /* The slide and the colour ramp, one set per page. */
     float ease[5];
     int c0[5], c1[5], c2[5];
@@ -4391,6 +4392,14 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     if (ez2_vfs_resolve(root, "system\\Common\\1Player.str",
                         path, sizeof path))
         seated = ez2_bga_clip_open(path);
+    /* AND THE OTHER SIDE'S. update @0x4491b0's tail runs one per seated
+       player - `if (findListA(0)) m_3174.m403940(); if (findListA(1))
+       m_3390.m403940();` - m_3174 being 1Player.str and m_3390
+       2Player.str. The port opened only the first, so a joined P2 made its
+       sound and put nothing on screen. */
+    if (ez2_vfs_resolve(root, "system\\Common\\2Player.str",
+                        path, sizeof path))
+        seated2 = ez2_bga_clip_open(path);
     bgGrad = ezTextureLoad("system\\modeselect\\bg\\bg_grad.bmp");
     cateSpecial = ezTextureLoad("system\\Modeselect\\t_cate_special.bmp");
     /* The countdown digits - Time_0..9, the ctor's own names. */
@@ -4529,10 +4538,15 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
 
         /* The press-start prompt is gated on the mode - modes 0..6 only,
            which is where the original tests `f18 >= 0 && f18 <= 6`. */
-        if (cur <= 6 && prompt && ez2_bga_clip_frames(prompt) > 0)
+        /* `countListA() == 1` on the prompt's arm: it is the invitation to
+           the OTHER side, so it goes once both are in. */
+        if (!g_p2_join && cur <= 6 && prompt &&
+            ez2_bga_clip_frames(prompt) > 0)
             ez2_bga_clip_draw(prompt, frames % ez2_bga_clip_frames(prompt));
         if (seated && ez2_bga_clip_frames(seated) > 0)
             ez2_bga_clip_draw(seated, frames % ez2_bga_clip_frames(seated));
+        if (g_p2_join && seated2 && ez2_bga_clip_frames(seated2) > 0)
+            ez2_bga_clip_draw(seated2, frames % ez2_bga_clip_frames(seated2));
 
         /* The port's key hint used to live here. It sits exactly where
            1Player.str puts PLAYER 1, and now that the screen draws its own
@@ -4660,6 +4674,7 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     ez2_bga_clip_free(layout);
     ez2_bga_clip_free(prompt);
     ez2_bga_clip_free(seated);
+    ez2_bga_clip_free(seated2);
     if (bgGrad) ezTextureFree(bgGrad);
     if (cateSpecial) ezTextureFree(cateSpecial);
     for (i = 0; i < 10; i++)
