@@ -5,7 +5,7 @@ third pass found (3f11be2).** Finding 5 is modelled with nothing to trigger
 it; finding 6 is a feature left open on purpose. Each carries its status
 under its own heading.
 
-**The behavioural sweep is complete.** Four passes: the first found eight,
+**The behavioural sweep is complete for the PLAY screen.** Four passes: the first found eight,
 the second confirmed the judgement dispatch clean, the third found the dead
 gauge, and the fourth established that everything still outstanding is
 PRESENTATION - eight unparsed `.pvi` sections, enumerated there with file
@@ -390,6 +390,55 @@ by digit count), a different thing, and it is correct as it stands.
 
 This is a list to work from, not a defect: every entry is art the port
 declines to draw, and each one is a self-contained parse-plus-draw.
+
+---
+
+## Fifth pass, 2026-08-31: the RESULT screen
+
+The play screen's audit found ten; this is the same pass on the screen you
+see straight after it. `ResultDirector::update2` @0x451550 is an EIGHT-PHASE
+machine on +0x2c40, and the port has none of it - it draws every clip from
+frame zero and leaves on a timer.
+
+### 11. THE SCREEN'S LENGTH WAS A WALL CLOCK
+
+**STATUS: done.** The port sat for thirty seconds of real time. Every phase
+in the original ends on its own TICK counter: case 4 at `f2c48 >= 0x1e0`
+(480) and case 5 at `>= 0x30c` (780). Wall time meant `--fast` could not
+shorten it and that the port's own ~125 fps bore no relation to the count.
+480 ticks now - the ordinary result; 780 is the battle transfer's, which the
+port does not run.
+
+### 12. ONLY START ENDED IT
+
+**STATUS: done.** Cases 2, 3, 4 and 5 all break on
+`g_bigInstance->m419780()` - the "something was pressed" test - and the
+prologue lets cabinet input 0x26 skip to phase 1 outright. Any input ends it
+now, and a press during the roll-up finishes the roll-up first rather than
+leaving, which is what a skip lands on in the original.
+
+### 13. THE SCORE DOES NOT ROLL UP
+
+**STATUS: done.** Phase 3 runs `m451040` @0x451040 once a tick -
+`m_scoreLatch[id] += m_scoreStep[id]` while anything is pending - and the
+phase's exit runs `m4510a0` @0x4510a0, which SNAPS the latch to the real
+score. The step is the score over **forty** (src/gfresultctor.cpp:500,
+`m_scoreStep[..] = st[9] / 40`), so the count takes forty ticks. The port
+drew the final number from frame zero.
+
+### 14. TWO PHASES THE PORT DOES NOT RUN AT ALL - open
+
+* **Phase 2, the bonus.** `m451180` @0x451180 pays a pending bonus into the
+  same word the roll-up gates on, stopping and replaying `m_28ec`
+  (`bonus.wav`) as it does. It is gated `g_1b2eb6c != 0 && m_2c3c == 1` -
+  CV2, and the all-combo latch - so it is a CV2 all-combo reward. The port
+  computes `full_combo` already and shows the stamp; it pays nothing.
+* **Phase 5, the battle transfer.** `m450fa0` @0x450fa0 rolls the winner's
+  counter up and the loser's down until they meet, then snaps both. Excluded
+  in mode 1. The port shows two final numbers side by side.
+
+Neither is wrong on a 1P keys stage, which is why they have not been felt.
+Both are needed before the two-player and CV2 results are honest.
 
 ## What was checked and found CLEAN
 

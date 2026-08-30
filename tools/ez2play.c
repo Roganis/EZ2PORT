@@ -3275,7 +3275,25 @@ static int run_result(const PlayResult *r, const char *player,
     static const int kIndex[] = { EZ2_J_KOOL, EZ2_J_COOL, EZ2_J_GOOD,
                                   EZ2_J_FAIL, EZ2_J_MISS };
     double rate = ez2_score_rate(&r->sc, r->duo ? r->t1 : r->total_notes);
-    unsigned int deadline = ezTimeMs() + 30000;
+    /* THE SCREEN'S LENGTH IS A TICK COUNT, NOT A WALL CLOCK.
+     * ResultDirector::update2 @0x451550 is an eight-phase machine on +0x2c40
+     * and every phase ends on its own counter: case 4 leaves at
+     * `f2c48 >= 0x1e0` (480 ticks) and case 5 at `>= 0x30c` (780), with any
+     * input (`g_bigInstance->m419780()`) ending 2, 3, 4 and 5 early. The
+     * port sat for thirty seconds of WALL time - which --fast could not
+     * shorten, and which at its own ~125 fps was nothing like 480 frames.
+     *
+     * 480 is the ordinary result; 780 is the battle transfer's, which the
+     * port does not run, so the plain one is what it waits. */
+    int result_ticks = 0x1e0;
+    /* THE SCORE ROLLS UP. Phase 3 runs m451040 @0x451040 per tick -
+     * `m_scoreLatch[id] += m_scoreStep[id]` while there is anything pending
+     * - and phase 3's exit runs m4510a0 @0x4510a0, which SNAPS the latch to
+     * the real score. The step is the score over FORTY
+     * (src/gfresultctor.cpp:500, `m_scoreStep[..] = st[9] / 40`), so the
+     * count takes forty ticks. The port drew the final number from frame
+     * zero. */
+    long score_shown = 0, score_step;
     Fade fd;
     /* The ResultDirector ctor's manifest @0x451f10: the screen's backdrop
      * is the VIDEO `bg\Result_bg.spv` (every 1P arm - even the game-over
@@ -3435,11 +3453,24 @@ static int run_result(const PlayResult *r, const char *player,
     }
 
     fade_reset(&fd);
+    score_step = r->sc.score / 40;
+    if (score_step <= 0)
+        score_step = r->sc.score;      /* a score under forty lands at once */
 
     while (ezPlatformPump()) {
         EzInputEvent ev[32];
         char line[128];
         int nev, i, y;
+
+        /* One tick of the roll-up, then the snap - m451040's `+= step` and
+         * m4510a0's `= score`, in that order. */
+        if (score_shown < r->sc.score) {
+            score_shown += score_step;
+            if (score_shown > r->sc.score)
+                score_shown = r->sc.score;
+            result_set_number(readout, root_for_result, 35, score_shown,
+                              "BigFnt_");
+        }
 
         if (fade_gone(&fd, frames) ||
             (frame_limit >= 0 && frames >= frame_limit)) {
@@ -3564,9 +3595,23 @@ static int run_result(const PlayResult *r, const char *player,
 
         nev = ezInputEvents(ev, 32);
         for (i = 0; i < nev; i++)
-            if (ev[i].down && ev[i].channel == EZ_IN_START)
-                fade_leave(&fd, frames);
-        if (ezTimeMs() > deadline)      /* an arcade result screen times out */
+            /* ANY INPUT ENDS IT, not START alone. update2's cases 2, 3, 4
+             * and 5 all break on `g_bigInstance->m419780()`, which is the
+             * "something was pressed" test, and the prologue lets cabinet
+             * input 0x26 skip to phase 1 outright. */
+            if (ev[i].down) {
+                /* ...but let the roll-up finish first, the way a skip in
+                 * the original lands on the next phase rather than on the
+                 * exit. */
+                if (score_shown < r->sc.score) {
+                    score_shown = r->sc.score;
+                    result_set_number(readout, root_for_result, 35,
+                                      score_shown, "BigFnt_");
+                } else {
+                    fade_leave(&fd, frames);
+                }
+            }
+        if (frames >= result_ticks)
             fade_leave(&fd, frames);
         ezSleepMs(8);
     }
