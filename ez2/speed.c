@@ -105,3 +105,31 @@ int ez2_scroll_bpm_scaled(int song_bpm, int percent, float measure_scale)
 
     return (int)((double)measure_scale * 0.625 * d * 0.01);
 }
+
+/* m422f20 @0x422f20's step-down arm, CV2 branch: one song, one constant. The
+ * comparison is _stricmp, so the key matches ignoring case. */
+int ez2_speed_min_index(const char *song_key)
+{
+    static const char k[] = "11ambit";
+    int i;
+
+    if (song_key == 0)
+        return 0;
+    for (i = 0; k[i]; i++) {
+        int a = (unsigned char)song_key[i], b = (unsigned char)k[i];
+
+        if (a >= 'A' && a <= 'Z') a += 32;
+        if (a != b)
+            return 0;
+    }
+    return song_key[i] == 0 ? 2 : 0;
+}
+
+int ez2_speed_step_song(int index, int delta, int max_index,
+                        const char *song_key)
+{
+    int lo = ez2_speed_min_index(song_key);
+
+    index = ez2_speed_step(index, delta, max_index);
+    return index < lo ? lo : index;
+}

@@ -185,6 +185,50 @@ static int cmp_note(const void *a, const void *b)
     return x < y ? -1 : (x > y ? 1 : 0);
 }
 
+/* THE KEYSOUND - KEZPlayer::reseedLane @0x40ffa0, vtable slot 32.
+ *
+ * A playable lane's notes are NOT sounded by the song clock. The stage setup
+ * gives every one of the player's track handles kind 1
+ * (`setKind(h, (g_1b5f2e0 != 0) + 1)`, ../../src/stagesetup.cpp:132) and
+ * applyEvent @0x40fc50's note arm is gated `if (a->field_0x00 != 1)` - so the
+ * event walk skips them. `g_1b5f2e0` is the AUTOPLAY option (include/judge.h
+ * settles it), and it makes them kind 2 instead, which is exactly what makes
+ * autoplay audible. The sound is fired on demand by reseedLane, which given a
+ * lane finds the record nearest the clock - `findAfter`, then `findPrev` from
+ * it, and whichever is closer when both exist - and re-runs its bind, volume,
+ * pan and level.
+ *
+ * TWO CONSEQUENCES THE PORT HAD BACKWARDS. A missed note is SILENT: nothing
+ * sounds it, because the walk skipped it and no press reseeded it. And a
+ * press ALWAYS sounds something - there is no window on reseedLane's search,
+ * so hitting a key between notes plays the nearer neighbour. The port
+ * sounded every note at its scheduled time, missed ones included, and never
+ * on a hit, which is the opposite arrangement.
+ *
+ * Returns the index of the record reseedLane would pick, or -1 when the lane
+ * has none at all. */
+static int keysound_pick(int lane, double now_ms)
+{
+    int before = -1, after = -1;
+    int j;
+
+    for (j = 0; j < g_note_count; j++) {
+        if (g_notes[j].lane != lane)
+            continue;
+        if (g_notes[j].time_ms <= now_ms)
+            before = j;                 /* the list is time-ordered */
+        else { after = j; break; }
+    }
+    if (before < 0)
+        return after;
+    if (after < 0)
+        return before;
+    /* "pick whichever is closer": the original compares the clock against
+     * the midpoint of the two record times. */
+    return (now_ms <= (g_notes[before].time_ms + g_notes[after].time_ms) * 0.5)
+           ? before : after;
+}
+
 static int cmp_auto(const void *a, const void *b)
 {
     double x = ((const AutoNote *)a)->time_ms, y = ((const AutoNote *)b)->time_ms;
@@ -4160,7 +4204,7 @@ static int run_name_entry(const char *root, const char *mode_name,
     while (ezPlatformPump()) {
         EzInputEvent ev[32];
         char line[96];
-        int nev, k, done = 0, y;
+        int nev, k, done = 0;
 
         if (fade_gone(&fd, frames))
             break;
@@ -5404,10 +5448,27 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     {
         int mode_idx = id.mode;
 
-        if (o->speed_pct > 0)
+        if (o->speed_pct > 0) {
             live_pct = ez2_speed_step_by(o->speed_pct, 0);   /* clamp only */
-        else if (o->speed_index >= 0)
-            live_pct = ez2_speed_percent(o->speed_index);
+        } else if (o->speed_index >= 0) {
+            /* THE ONE PER-SONG FLOOR (m422f20's CV2 step-down arm): on
+             * 11ambit the index cannot go below 2. It lives in the INDEX
+             * branch, so on the cabinet it is CV2Mix's rule; --speed-index
+             * is that same index offered on every mode as a convenience, so
+             * the floor travels with it. */
+            /* The game compares g_songInfoName, which is the song name with
+             * its variant tag trimmed (m430f50 @0x430f50) - so
+             * "cv2mix1p-11ambit-5s1" has to become "11ambit" before the
+             * _stricmp, exactly as strip_variant does it for the titles. */
+            char stem[160];
+            int ix;
+
+            snprintf(stem, sizeof stem, "%s", id.stem);
+            strip_variant(stem);
+            ix = ez2_speed_step_song(o->speed_index, 0,
+                                     EZ2_SPEED_STEPS - 1, stem);
+            live_pct = ez2_speed_percent(ix);
+        }
         else if (!ez2_speed_uses_index(mode_idx))
             live_pct = EZ2_SPEED_PCT_DEFAULT;
 
@@ -5681,6 +5742,25 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             if (!ev[i].down || auto_play)
                 continue;
 
+            /* THE KEYSOUND FIRES FIRST, and unconditionally - reseedLane
+             * @0x40ffa0 has no window, so a press between notes still
+             * sounds the nearer neighbour. Judgement is a separate
+             * question, decided below. */
+            {
+                int k = keysound_pick(lane, now);
+                EzSound *s = (k >= 0 && g_notes[k].key_index < EZ2_EZI_SLOTS)
+                           ? g_samples[g_notes[k].key_index] : 0;
+
+                if (s) {
+                    ezSoundVolume(s, ez2_ds_level(EZ2_MIX_UNITY, EZ2_MIX_UNITY,
+                                                  EZ2_MIX_UNITY,
+                                                  g_notes[k].velocity));
+                    ezSoundPan(s, ez2_ds_pan(EZ2_PAN_CENTRE, g_notes[k].pan));
+                    ezSoundStop(s);
+                    ezSoundPlay(s, 0);
+                }
+            }
+
             /* The nearest unjudged note in this lane. */
             {
                 double press = now;
@@ -5769,9 +5849,15 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             } else {
                 break;                           /* sorted */
             }
-            /* A judged note still plays its keysound - the notes ARE the
-             * music, so a missed note must not silence the song. */
-            {
+            /* AUTOPLAY ALONE SOUNDS A NOTE ON SCHEDULE. The option gives
+             * the player's handles kind 2, which puts them back inside
+             * applyEvent's `!= 1` gate and lets the song clock play them -
+             * that IS what autoplay is. A MISS sounds nothing: the walk
+             * skipped the note and no press reseeded it. The port used to
+             * sound both, on the reasoning that "the notes ARE the music,
+             * so a missed note must not silence the song" - which is true
+             * of the auto lanes, and they are handled above. */
+            if (auto_play) {
                 EzSound *s = (p->key_index < EZ2_EZI_SLOTS)
                            ? g_samples[p->key_index] : 0;
                 if (s) {

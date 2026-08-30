@@ -95,9 +95,26 @@ float ez2_speed_multiplier(int index);
  * because every step is a multiple of 0.25. */
 int   ez2_speed_percent(int index);
 
+/* THE ONE PER-SONG RULE. m422f20's step-DOWN arm, inside the CV2 branch:
+ *
+ *     (a quoted block of the reconstruction is left out of this copy)
+ *
+ * so on **11ambit** the index cannot be taken below 2. One song, one
+ * constant, and it is in the INDEX branch - it applies to CV2Mix, which is
+ * where 11ambit has six of its charts. It is also the song carrying the most
+ * extreme scroll-multiplier events in the library (24 charts have any; eleven
+ * of 11ambit's do), which is presumably why: below index 2 they would stop
+ * being readable. Returns the floor for a song key, matched ignoring case. */
+int   ez2_speed_min_index(const char *song_key);
+
 /* Step an index up or down by `delta`, clamped. `max_index` is
- * EZ2_SPEED_STEPS - 1 normally and EZ2_SPEED_MAX_1ST for StreetMix1st. */
+ * EZ2_SPEED_STEPS - 1 normally and EZ2_SPEED_MAX_1ST for StreetMix1st; the
+ * floor is ez2_speed_min_index's, 0 for every song but one. */
 int   ez2_speed_step(int index, int delta, int max_index);
+
+/* The same with the per-song floor applied. */
+int   ez2_speed_step_song(int index, int delta, int max_index,
+                          const char *song_key);
 
 /* Step a CV2 percent, clamped to 50..999. The original's step DOWN from the
  * ceiling is 24 rather than 25 (@0x422fe3), which is what keeps the sequence

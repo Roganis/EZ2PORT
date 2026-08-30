@@ -89,6 +89,29 @@ static void test_which_model(void)
           "a course mode's own scale moves it - 2.0 gives 468");
 }
 
+/* THE ONE PER-SONG RULE - m422f20's step-down arm, CV2 branch. */
+static void test_song_floor(void)
+{
+    check(ez2_speed_min_index("11ambit") == 2,
+          "11ambit's speed index cannot go below 2");
+    check(ez2_speed_min_index("11AMBIT") == 2,
+          "and the comparison is _stricmp, so case does not matter");
+    check(ez2_speed_min_index("11ambit2") == 0 &&
+          ez2_speed_min_index("11ambi") == 0 &&
+          ez2_speed_min_index("6dancewith") == 0 &&
+          ez2_speed_min_index(0) == 0,
+          "no other song has a floor, and a near miss is not a match");
+
+    check(ez2_speed_step_song(3, -1, 20, "11ambit") == 2 &&
+          ez2_speed_step_song(2, -1, 20, "11ambit") == 2,
+          "so stepping down stops at 2 there");
+    check(ez2_speed_step_song(2, -1, 20, "6dancewith") == 1 &&
+          ez2_speed_step_song(0, -1, 20, "6dancewith") == 0,
+          "while everything else runs down to 0");
+    check(ez2_speed_step_song(20, 1, 20, "11ambit") == 20,
+          "and the ceiling is untouched by it");
+}
+
 static void test_percent(void)
 {
     check(ez2_speed_step_percent(EZ2_SPEED_PCT_DEFAULT, 1) == 275 &&
@@ -137,6 +160,7 @@ int main(void)
     test_stepping();
     test_percent();
     test_which_model();
+    test_song_floor();
     test_step_by();
     test_scroll();
 
