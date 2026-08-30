@@ -78,6 +78,12 @@ enum {
     EZ2_KEY_CH_P2_KEY7,
     EZ2_KEY_CH_P2_SCRATCH_UP, EZ2_KEY_CH_P2_SCRATCH_DOWN,
     EZ2_KEY_CH_P2_PEDAL, EZ2_KEY_CH_P2_START,
+    /* The cabinet's two OPERATOR buttons - input 1 TEST and input 2 SERVICE.
+     * The test menu's pages read them directly (every page's update2 guards
+     * on `getState(1) != 2`, and TestVideo @0x4771a0 steps on `getState(2)`),
+     * so they belong to the game rather than to the port, and having them
+     * means the menu steals no play key. */
+    EZ2_KEY_CH_TEST, EZ2_KEY_CH_SERVICE,
     EZ2_KEY_CHANNELS
 };
 

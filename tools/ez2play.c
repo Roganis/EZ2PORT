@@ -45,6 +45,7 @@
 #include "../ez2/selectwheel.h"
 #include "../ez2/songdb.h"
 #include "../ez2/songini.h"
+#include "../ez2/testmenu.h"
 #include "../ez2/speed.h"
 #include "../ez2/file.h"
 #include "../ez2/session.h"
@@ -4439,6 +4440,226 @@ static void title_start(EzSound *bgm, EzSound *snd_start)
         ezSoundPlay(snd_start, 0);
 }
 
+/* ---- THE OPERATOR TEST MENU ----------------------------------------------
+ *
+ * The cabinet has one behind its TEST button, and it is the right home for a
+ * setting the game itself never had - the key map first among them. Putting
+ * those on a play key would be exactly the kind of invention this port keeps
+ * removing; putting them where an operator already looks costs the game's own
+ * screens nothing.
+ *
+ * The page WIDGET is ez2/testmenu.[ch], transcribed from SystemMenu
+ * @0x4747a0: rows of a label plus the values it cycles through, a cursor that
+ * skips caption rows, and one button that steps a value DOWN and round.
+ *
+ * THE TOP LEVEL FOLLOWS THE ORIGINAL'S, row for row. TestModeSink::onMenu
+ * @0x4763e0 dispatches its eight:
+ *
+ *     0  LANGUAGE      a value row, not a page - it sets g_language
+ *     1  VIDEO TEST    createTestVideo
+ *     2  INPUT TEST    createTestInput
+ *     3  LIGHTING TEST createTestLighting
+ *     4  SOUND TEST    createTestSound
+ *     5  BOOKKEEPING   createTestBookkeeping
+ *     6  GAME OPTION   createTestGameOption
+ *     7  EXIT          writes Language to the .ini, reloads it, re-inits the
+ *                      sound bank, and leaves
+ *
+ * The port serves the ones it can and says so for the rest, rather than
+ * hiding rows the cabinet has. Its OWN settings go on a page of their own at
+ * the end, clearly marked - nothing above it is a port invention.
+ *
+ * The buttons are the cabinet's: TEST leaves a page (`getState(1) != 2`
+ * guards every page's body) and SERVICE steps, as TestVideo @0x4771a0 does
+ * on `getState(2)`. Both are real cabinet inputs; see platform.h.
+ *
+ * NO CAPTION IS TRANSCRIBED. The original's labels are .rdata and the decomp
+ * carries only their addresses; these are the port's own English. */
+#define TESTMENU_PAGES 2        /* the top level, and the port's own page */
+
+static void testmenu_draw(const ez2_menu *m, const char *hint)
+{
+    int i, y;
+
+    ezSetCombiner(0);
+    ezSetBlend(2, 1);
+    ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+    ezSetTextScale(g_font_ok ? 1 : 2);
+
+    ezDrawText(32, 24, m->title, 0xffffc040);
+    ezDrawText(32, 24 + (g_font_ok ? 22 : 18),
+               "------------------------------------", 0xff404050);
+
+    y = 24 + (g_font_ok ? 56 : 46);
+    for (i = 0; i < m->row_count; i++) {
+        const ez2_menu_row *r = &m->rows[i];
+        unsigned col;
+
+        if (!r->open)
+            continue;
+        /* m_altHighlight picks between two colours for the selected row; the
+         * port needs one. A caption is dimmer than a setting, which is what
+         * `enabled` already says. */
+        col = (i == m->index) ? 0xff40ff80
+            : r->enabled      ? 0xffd0d0d0
+                              : 0xff707070;
+        if (i == m->index)
+            ezDrawText(16, y, ">", col);
+        ezDrawText(32, y, r->label, col);
+        if (r->choice_count > 0)
+            ezDrawText(EZ2_MENU_CHOICE_X, y, ez2_menu_value(m, i), col);
+        y += EZ2_MENU_PITCH;
+    }
+
+    ezDrawText(32, SCREEN_H - 40, hint, 0xff707070);
+}
+
+/* The INPUT TEST page. The original's is twenty button markers in five rows
+ * and it lights the one you press (TestInput's ctor "is the whole screen
+ * layout"); the port has 28 channels and shows them by name, which is what
+ * makes it useful for checking a remap. TEST, or FX1+FX3 together, leaves -
+ * the original's own pair (`getState(6) != 3 || getState(8) != 3`). */
+static void testmenu_input_page(const ez2_keyconf *kc)
+{
+    int ch, y, col2;
+
+    ezSetCombiner(0);
+    ezSetBlend(2, 1);
+    ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+    ezSetTextScale(g_font_ok ? 1 : 2);
+    ezDrawText(32, 16, "INPUT TEST", 0xffffc040);
+
+    y = 16 + (g_font_ok ? 34 : 28);
+    col2 = SCREEN_W / 2;
+    for (ch = 0; ch < EZ2_KEY_CHANNELS && ch < EZ_IN_COUNT; ch++) {
+        const char *name = ez2_keyconf_channel_name(ch);
+        int down = ezInputDown(ch);
+        int x = (ch < 14) ? 32 : col2;
+        int ry = y + (ch % 14) * (g_font_ok ? 20 : 16);
+        char line[96];
+
+        snprintf(line, sizeof line, "%-11s %-12s", name ? name : "?",
+                 (kc && kc->count[ch] > 0) ? kc->names[ch][0] : "-");
+        ezDrawText(x, ry, line, down ? 0xff40ff80 : 0xff808090);
+    }
+    ezDrawText(32, SCREEN_H - 40,
+               "press anything to light it   TEST or FX1+FX3 leaves",
+               0xff707070);
+}
+
+/* Returns 1 when the operator asked to leave the machine's test mode. */
+static const ez2_keyconf *g_keyconf;    /* what ezBindKeys was given */
+
+static int run_test_menu(const char *root, const char *exe,
+                         const ez2_keyconf *kc, int frame_limit,
+                         const char *shot)
+{
+    ez2_menu top, port;
+    ez2_menu *cur;
+    int page = 0, running = 1, input_page = 0, frames = 0;
+    static const char *const kOnOff[]  = { "OFF", "ON" };
+    static const char *const kLang[]   = { "KOREAN", "ENGLISH" };
+
+    (void)root; (void)exe;
+    if (!kc)
+        kc = g_keyconf;
+
+    /* THE TOP LEVEL, in @0x4763e0's own order. */
+    ez2_menu_init(&top, "TEST MODE");
+    ez2_menu_entry(&top, 0, "LANGUAGE", kLang, 2);
+    ez2_menu_entry(&top, 1, "VIDEO TEST", 0, 0);
+    ez2_menu_entry(&top, 2, "INPUT TEST", kOnOff, 1);   /* selectable */
+    ez2_menu_entry(&top, 3, "LIGHTING TEST", 0, 0);
+    ez2_menu_entry(&top, 4, "SOUND TEST", 0, 0);
+    ez2_menu_entry(&top, 5, "BOOKKEEPING", 0, 0);
+    ez2_menu_entry(&top, 6, "GAME OPTION", 0, 0);
+    ez2_menu_entry(&top, 7, "PORT SETTINGS", kOnOff, 1);
+    ez2_menu_entry(&top, 8, "EXIT", kOnOff, 1);
+    /* The rows the port does not serve stay VISIBLE and unselectable, which
+     * is what a caption row already is - the cabinet has them and hiding
+     * them would misdescribe the machine. */
+    ez2_menu_label(&top, 2, "INPUT TEST");
+    top.rows[2].enabled = 1;
+    top.rows[2].choice_count = 0;
+    top.rows[7].choice_count = 0;
+    top.rows[8].choice_count = 0;
+
+    /* THE PORT'S OWN PAGE. Everything here is a port setting; nothing on it
+     * claims to be the game's. It is the place for the key map and for
+     * whatever comes next. */
+    ez2_menu_init(&port, "PORT SETTINGS   (not in the original)");
+    ez2_menu_entry(&port, 0, "KEY MAP", 0, 0);
+    ez2_menu_entry(&port, 1, "  edit port/keys.ini and restart", 0, 0);
+    ez2_menu_entry(&port, 2, "BACKGROUND (UseBackground)", kOnOff, 2);
+    ez2_menu_entry(&port, 3, "NOTE SKIN", 0, 0);
+    ez2_menu_entry(&port, 4, "  FX3 on the song select's option page", 0, 0);
+    ez2_menu_entry(&port, 5, "BACK", kOnOff, 1);
+    port.rows[5].choice_count = 0;
+    port.rows[5].enabled = 1;
+    port.rows[2].value = 1;
+
+    cur = &top;
+    while (running && ezPlatformPump()) {
+        EzInputEvent ev[32];
+        int nev, i;
+
+        ezBeginFrame();
+        if (input_page)
+            testmenu_input_page(kc);
+        else
+            testmenu_draw(cur,
+                          "SERVICE (F2) steps the row   FX1 steps the "
+                          "value   TEST (F1) selects   EXIT leaves");
+        ezEndFrame();
+        /* --frames bounds it the way it bounds every other screen, which is
+         * what makes the menu capturable at all. */
+        if (frame_limit > 0 && frames == frame_limit - 1)
+            take_shot(shot);
+        ezPresent();
+        frames++;
+        if (frame_limit > 0 && frames >= frame_limit)
+            running = 0;
+
+        nev = ezInputEvents(ev, 32);
+        for (i = 0; i < nev; i++) {
+            if (!ev[i].down)
+                continue;
+            if (input_page) {
+                /* TestInput @0x4753e0 leaves on TEST, or on FX1 and FX3 held
+                 * together. */
+                if (ev[i].channel == EZ_IN_TEST ||
+                    (ezInputDown(EZ_IN_EFFECT1) && ezInputDown(EZ_IN_EFFECT3)))
+                    input_page = 0;
+                continue;
+            }
+            switch (ev[i].channel) {
+            case EZ_IN_SERVICE:
+                ez2_menu_next_row(cur);
+                break;
+            case EZ_IN_EFFECT1:
+                ez2_menu_prev_choice(cur);
+                break;
+            case EZ_IN_TEST:
+                if (cur == &top) {
+                    switch (cur->index) {
+                    case 2: input_page = 1; break;
+                    case 7: cur = &port; page = 1; break;
+                    case 8: running = 0;  break;
+                    default: break;       /* a page the port does not serve */
+                    }
+                } else {
+                    if (cur->index == 5) { cur = &top; page = 0; }
+                }
+                break;
+            default:
+                break;
+            }
+        }
+    }
+    (void)page;
+    return 1;
+}
+
 static int run_title(const char *root, const char *shot, int auto_go,
                      int fast)
 {
@@ -4634,7 +4855,14 @@ static int run_title(const char *root, const char *shot, int auto_go,
         frames++;
 
         nev = ezInputEvents(ev, 32);
-        for (k = 0; k < nev; k++)
+        for (k = 0; k < nev; k++) {
+            /* THE TEST BUTTON, from the attract screen - where an operator
+             * presses it on the cabinet. The menu is its own loop and the
+             * title picks up where it left off. */
+            if (ev[k].down && ev[k].channel == EZ_IN_TEST) {
+                run_test_menu(root, 0, 0, 0, 0);
+                continue;
+            }
             /* EITHER SIDE STARTS. titleupdate @0x44df10 runs the same
                handler for both - `getState(4) == 2` seats slot 0 and
                `getState(5) == 2` seats slot 1, and both call m44e680
@@ -4652,6 +4880,7 @@ static int run_title(const char *root, const char *shot, int auto_go,
                 if (!outro)
                     fade_leave(&fd, frames);
             }
+        }
         /* --fast keeps every frame but stops waiting for it, so the closing
            chart's four seconds do not land on the test suite's wall clock. */
         ezSleepMs(fast ? 0 : 16);
@@ -6390,6 +6619,7 @@ int main(int argc, char **argv)
     /* -1 = ask the operator's EZ2AC.ini (UseBackground), which is what the
      * game does; --bga and --no-bga override it either way. */
     int select_mode = 0, have_db = 0, want_bga = -1, speed_index = -1;
+    int test_menu = 0;
     int players = 1, black = 0, note_style = 0;
     int pick_channel = 0;
     const char *order_arg = 0;
@@ -6425,6 +6655,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc)   seed_arg = argv[++i];
         else if (strcmp(argv[i], "--bga") == 0)                   want_bga = 1;
         else if (strcmp(argv[i], "--no-bga") == 0)                want_bga = 0;
+        else if (strcmp(argv[i], "--test") == 0)                  test_menu = 1;
         else if (strcmp(argv[i], "--speed-index") == 0 && i + 1 < argc)
             speed_index = atoi(argv[++i]);
         else if (strcmp(argv[i], "--order") == 0 && i + 1 < argc)
@@ -6548,7 +6779,9 @@ int main(int argc, char **argv)
     }
 tables_done:
 
-    if (!exe || !chart_path) {
+    /* --test needs neither: it is the operator menu, and on the cabinet the
+     * TEST button works with no credit and no song. */
+    if (!test_menu && (!exe || !chart_path)) {
         /* Exit 77 is ctest's skip code: the game is not in this repository, so
          * a machine without it must not fail the suite. */
         if (getenv("EZ2_SKIP_IF_ABSENT")) {
@@ -6567,6 +6800,7 @@ tables_done:
               "top five\n"
               "  --keys FILE rebinds the keyboard; see port/ez2/keyconf.h\n"
               "  --bga / --no-bga override the operator ini's UseBackground\n"
+              "  --test        opens the operator test menu (or press TEST, F1)\n"
               "  --speed N     the dial: a percent (50..999) or a multiplier under 50\n"
               "  --speed-index 0..20 is CV2Mix's own index (0.25x..5.25x)\n"
               "  --order OPT sets the note order: RANDOM SRANDOM PS FR "
@@ -6600,10 +6834,14 @@ tables_done:
      * which physical key raises a channel is a preference, and this is where a
      * player states it. See ez2/keyconf.h for why the two are separate. */
     {
-        ez2_keyconf kc;
+        /* Static so the test menu's INPUT page can show which physical key
+         * each channel ended up on - the one thing a remap page has to be
+         * able to answer. */
+        static ez2_keyconf kc;
         int ch, bad = 0, rc;
 
         ez2_keyconf_defaults(&kc);
+        g_keyconf = &kc;
         if (keys_path) {
             rc = ez2_keyconf_load(keys_path, &kc, &bad);
             if (rc == EZ2_KEYCONF_ABSENT)
@@ -6638,6 +6876,16 @@ tables_done:
     if (root && ez2_font_load(root, &g_font)) {
         g_font_ok = 1;
         ezSetTextFont(font_decode, &g_font);
+    }
+
+    /* --test goes straight to the operator menu, which is what the TEST
+     * button does from anywhere on the cabinet. It needs no game data - but
+     * it does need the platform up and the font chosen, so it sits here
+     * rather than beside the argument parsing. */
+    if (test_menu) {
+        run_test_menu(root, exe, 0, frame_limit, shot);
+        ezPlatformShutdown();
+        return 0;
     }
 
     {

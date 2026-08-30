@@ -104,6 +104,13 @@ below is what it is built from.
   arithmetic is pinned by a live trace of the real game — 242 heads + 309
   instalments on one stage, replayed with zero divergences, and the same 551
   the port now counts as that chart's total. `docs/PORT-DELTAS.md`.
+* **The operator TEST MENU.** `ez2/testmenu.[ch]` is SystemMenu @0x4747a0's
+  page model - rows, a cursor that skips captions, and one button that steps a
+  value down and round (`nextRow` @0x4744c0 / `prevChoice` @0x474490). The
+  top level follows `TestModeSink::onMenu` @0x4763e0 row for row. Press TEST
+  (F1) on the attract screen, or `ez2play --test`. **It is where the port's
+  own settings live** - they get a page of their own at the end, marked as
+  not being in the original, so nothing above it is an invention.
 * **Modes and lanes.** `ez2/mode.c` maps a chart's filename to its mode and
   that mode to the tracks it plays. Verified against all 12,361 charts by
   `ez2lanes`: 12 of 13 modes clean, CV2Mix has no single layout. Section 14.

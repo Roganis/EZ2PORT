@@ -16,7 +16,8 @@ static const char *const kChannelNames[EZ2_KEY_CHANNELS] = {
     "Scratch1", "Scratch2", "Pedal", "Start",
     "Effect1", "Effect2", "Effect3", "Effect4",
     "P2Key1", "P2Key2", "P2Key3", "P2Key4", "P2Key5", "P2Key6", "P2Key7",
-    "P2Scratch1", "P2Scratch2", "P2Pedal", "P2Start"
+    "P2Scratch1", "P2Scratch2", "P2Pedal", "P2Start",
+    "Test", "Service"
 };
 
 /* SDL scancode names, AS SDL SPELLS THEM - which is not always the obvious
@@ -48,7 +49,10 @@ static const char *const kDefaults[EZ2_KEY_CHANNELS] = {
     "Left Ctrl", "Left Shift", "Space", "Return",
     "F", "G", "H", "J",
     "M", "K", ",", "L", ".", "/", ";",
-    "Right Ctrl", "Right Shift", "Right Alt", "\\"
+    "Right Ctrl", "Right Shift", "Right Alt", "\\",
+    /* The operator pair, on the function keys so they sit clear of every
+     * play key and of the option row. */
+    "F1", "F2"
 };
 
 static int ci_equal(const char *a, const char *b)

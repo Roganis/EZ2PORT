@@ -41,9 +41,16 @@ static void test_defaults(void)
           "the defaults are the two-hand keyboard layout");
     check(strcmp(kc.names[EZ2_KEY_CH_PEDAL][0], "Space") == 0,
           "including the pedal on space");
-    check(EZ2_KEY_CHANNELS == 26,
-          "twenty-six channels, mirroring platform.h's EZ_IN_COUNT - the "
-          "effector row and player 2's bank appended 2026-08-30");
+    check(EZ2_KEY_CHANNELS == 28,
+          "twenty-eight channels, mirroring platform.h's EZ_IN_COUNT - the "
+          "effector row and player 2's bank appended 2026-08-30, the "
+          "cabinet's TEST and SERVICE buttons 2026-08-31");
+    check(strcmp(kc.names[EZ2_KEY_CH_TEST][0], "F1") == 0 &&
+          strcmp(kc.names[EZ2_KEY_CH_SERVICE][0], "F2") == 0,
+          "and the operator pair defaults clear of every play key");
+    check(ez2_keyconf_channel_from_name("Test") == EZ2_KEY_CH_TEST &&
+          ez2_keyconf_channel_from_name("service") == EZ2_KEY_CH_SERVICE,
+          "both are nameable in a keys.ini like any other channel");
 }
 
 static void test_names(void)

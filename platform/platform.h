@@ -350,6 +350,13 @@ enum {
     EZ_IN_P2_KEY5, EZ_IN_P2_KEY6, EZ_IN_P2_KEY7,
     EZ_IN_P2_SCRATCH_UP, EZ_IN_P2_SCRATCH_DOWN,
     EZ_IN_P2_PEDAL, EZ_IN_P2_START,
+    /* THE CABINET'S OWN TWO OPERATOR BUTTONS, which this enum simply stopped
+     * short of. The test menu's pages read them directly - every page's
+     * update2 guards its body with `getState(1) != 2` (TEST leaves) and
+     * TestVideo @0x4771a0 steps on `getState(2)` (SERVICE) beside the two
+     * starts - so they are the game's, not the port's, and the menu needs no
+     * play key. Appended, as always, so existing indices hold. */
+    EZ_IN_TEST, EZ_IN_SERVICE,
     EZ_IN_COUNT
 };
 
