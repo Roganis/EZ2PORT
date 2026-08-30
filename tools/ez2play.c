@@ -3444,6 +3444,24 @@ static int run_name_entry(const char *root, const char *mode_name,
  * Common/pressstart.str, with Title.ssf behind them, until START. Returns 1
  * to proceed, 0 when the window closed. Under --auto it proceeds after a
  * short beat so the arcade loop stays testable unattended. */
+/* What a START press does to the title's sound, from TitleDirector::m44e680
+ * @0x44e680 (matched, ../../src/titleseat.cpp). The ctor @0x44e9b0 makes
+ * three samples - m_14e0 from System\Title\Title.wav (the attract song,
+ * looping), m_14e4 from Title_coin.wav, m_14e8 from start.wav - and the
+ * press STOPS the first two before playing the third:
+ *
+ *     (a quoted block of the reconstruction is left out of this copy)
+ *
+ * slot 5 being stop and slot 4 play. So the song does not carry on under the
+ * closing chart: it cuts, and the trigger is all that is left. */
+static void title_start(EzSound *bgm, EzSound *snd_start)
+{
+    if (bgm)
+        ezSoundStop(bgm);
+    if (snd_start)
+        ezSoundPlay(snd_start, 0);
+}
+
 static int run_title(const char *root, const char *shot, int auto_go,
                      int fast)
 {
@@ -3466,6 +3484,10 @@ static int run_title(const char *root, const char *shot, int auto_go,
        from the fade, both of which move the luminance on their own and
        would otherwise mask a frozen background. */
     int idle_frames = 0, idle_moved = 0;
+    /* Sampled on the frame START is taken - not later, so the answer does
+       not depend on how far the start sample has got. -1 means the sound
+       never loaded. */
+    int snd_bgm_after = -1, snd_start_after = -1;
 
     if (ez2_vfs_resolve(root, "system\\title\\titleloop\\Title.str",
                         path, sizeof path))
@@ -3545,8 +3567,9 @@ static int run_title(const char *root, const char *shot, int auto_go,
         if (!go && auto_go && frames >= (g_title_probe ? 120 : 30)) {
             go = 1;
             go_frame = frames;
-            if (snd_start)
-                ezSoundPlay(snd_start, 0);
+            title_start(bgm, snd_start);
+            snd_bgm_after   = bgm ? ezSoundPlaying(bgm) : -1;
+            snd_start_after = snd_start ? ezSoundPlaying(snd_start) : -1;
             if (!outro)
                 fade_leave(&fd, frames);
         }
@@ -3618,8 +3641,9 @@ static int run_title(const char *root, const char *shot, int auto_go,
             if (ev[k].down && ev[k].channel == EZ_IN_START && !go) {
                 go = 1;
                 go_frame = frames;
-                if (snd_start)
-                    ezSoundPlay(snd_start, 0);
+                title_start(bgm, snd_start);
+                snd_bgm_after   = bgm ? ezSoundPlaying(bgm) : -1;
+                snd_start_after = snd_start ? ezSoundPlaying(snd_start) : -1;
                 if (!outro)
                     fade_leave(&fd, frames);
             }
@@ -3642,6 +3666,8 @@ static int run_title(const char *root, const char *shot, int auto_go,
                "moved, jumps %d\n", frames,
                luma_min > luma_max ? -1 : luma_min, luma_max, luma_read,
                idle_moved, idle_frames, luma_jumps);
+        printf("title: on start - song playing %d, trigger playing %d\n",
+               snd_bgm_after, snd_start_after);
 
         /* Each test is one of the three defects this screen shipped with. */
         if (!loop || !logo || !press || !outro)
@@ -3658,6 +3684,12 @@ static int run_title(const char *root, const char *shot, int auto_go,
             why = "the picture never changes";     /* the frozen animation */
         else if (luma_jumps > 0)
             why = "the picture jumps";             /* the colour-key flicker */
+        /* m44e680 @0x44e680 stops the attract song and plays the trigger.
+           Neither is visible in a frame, and both were wrong. */
+        else if (snd_start_after != 1)
+            why = "the start sound did not play";
+        else if (snd_bgm_after == 1)
+            why = "the attract song kept playing";
 
         if (why)
             printf("title: FAIL - %s\n", why);
