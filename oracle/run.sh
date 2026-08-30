@@ -62,6 +62,14 @@ wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
 wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
      /Fosound.obj "$(towin "$ROOT/src/sound.cpp")" \
      >> cl.log 2>&1 || { echo "FAIL: could not compile src/sound.cpp"; cat cl.log; exit 1; }
+# src/sound.cpp gained KEZPlayer::m40fbf0 @0x40fbf0 (decomp commit e84d584),
+# which calls the sample lookup m40f650 @0x40f650 - and that one deliberately
+# lives in its OWN TU (the rebind reuses the incoming ecx across the call), so
+# the oracle has to link it too. Nothing here CALLS the rebind; without this
+# object the whole arm fails to link, which is how it was found.
+wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
+     /Fokezplayertable.obj "$(towin "$ROOT/src/kezplayertable.cpp")" \
+     >> cl.log 2>&1 || { echo "FAIL: could not compile src/kezplayertable.cpp"; cat cl.log; exit 1; }
 # The judge arm's function is NOT matched - see the caveat in oracle_vc.cpp.
 # It was integrated from wip/judge-grade.cpp into src/judgegrade.cpp at 84.11%
 # (this script followed it there 2026-08-29, the same silent-break the sink arm
@@ -94,7 +102,7 @@ wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
      "$(towin "$ROOT/port/oracle/oracle_sink.cpp")" \
      >> cl.log 2>&1 || { echo "FAIL: could not compile the sink arm"; cat cl.log; exit 1; }
 wine "$LINK" /nologo /out:oracle_vc.exe /incremental:no \
-     oracle_vc.obj scorerank.obj sound.obj judge.obj sink.obj keysrank.obj \
+     oracle_vc.obj scorerank.obj sound.obj kezplayertable.obj judge.obj sink.obj keysrank.obj \
      oracle_sink.obj libcmt.lib \
      >> cl.log 2>&1 || { echo "FAIL: could not link the oracle"; cat cl.log; exit 1; }
 

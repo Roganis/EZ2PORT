@@ -158,7 +158,7 @@ is compatible with either.
 
 The **differential oracle** (`port/oracle/run.sh`, also a ctest) compiles the
 decomp's own reconstructed code with the period VC7.1 toolchain and diffs it
-against the port's C — 6,037 cases, no game data and no window. Three of its
+against the port's C — 6,912 cases, no game data and no window. Three of its
 arms run *byte-verified* functions, so they are the original's behaviour
 rather than a description of it; two more (`Judge::grade` and
 `PlayerSlot::commit`, the judgement sink) run parked reconstructions and say
