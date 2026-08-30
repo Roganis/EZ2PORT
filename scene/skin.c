@@ -103,6 +103,16 @@ static int tex_series(const ez2_skin *s, const char *prefix, EzTexture **out, in
     return n;
 }
 
+/* The four corners ezDrawQuad wants, from an origin and a size: TL, TR, BR,
+ * BL going round. */
+static void quad_xywh(float *xy, float x, float y, float w, float h)
+{
+    xy[0] = x;     xy[1] = y;
+    xy[2] = x + w; xy[3] = y;
+    xy[4] = x + w; xy[5] = y + h;
+    xy[6] = x;     xy[7] = y + h;
+}
+
 static ez2_bga_clip *clip(const ez2_skin *s, const char *ref)
 {
     char full[2048];
@@ -627,10 +637,46 @@ void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top, int judg
     w = (float)t->w;
     x = (float)t->x + (w - (float)tw) * 0.5f;
     if (hold_top < y - 1.0f) {
-        /* The hold body: the bar stretched from the tail down to the head,
-         * dimmer than the head so the head still reads. */
-        blit(n, x, hold_top, (float)tw, y - hold_top,
-             judged ? 0x40ffffff : 0xa0ffffff, 5, 6);
+        /* A HOLD IS A THREE-SLICE BAR, not a stretched texture. Panel's hold
+         * drawer m42a630 @0x42a630 (../../src/panelholdbar.cpp) lays it out
+         * as, with vh the texture's own height and h the body's length:
+         *
+         *   yTop   height vh/2   uv (0, 0,   1, 0.5)   the TOP half
+         *   capY   height h      uv (0, 0.5, 1, 0  )   ONE SCANLINE, stretched
+         *   capEnd height vh/2   uv (0, 0.5, 1, 0.5)   the BOTTOM half
+         *
+         * with capY = yTop + vh/2 and capEnd = capY + h. The middle's uv
+         * HEIGHT IS ZERO - a single texel row at the texture's midpoint
+         * repeated down the body - which is the whole trick: the two caps
+         * keep their shading and the middle cannot smear however long the
+         * note is. The port stretched the entire 30x7 bar over the body,
+         * which is the reported texture glitch.
+         *
+         * The port's `y` is the head's CENTRE and `hold_top` the tail's, so
+         * capY is hold_top, capEnd is y, and yTop is hold_top - vh/2. The
+         * bar's bottom cap IS the head - m42a630 draws these three quads and
+         * nothing else, where a TAP goes through m42af30's single quad. */
+        float half = (float)th * 0.5f;
+        float ytop = hold_top - half;
+        float bodyh = y - hold_top;
+        float xy[8];
+        static const float uv_top[4] = { 0.0f, 0.0f, 1.0f, 0.5f };
+        static const float uv_mid[4] = { 0.0f, 0.5f, 1.0f, 0.0f };
+        static const float uv_end[4] = { 0.0f, 0.5f, 1.0f, 0.5f };
+
+        ezSetCombiner(0);
+        ezSetBlend(5, 6);
+        ezBindTexture(0, n);
+        quad_xywh(xy, x, ytop, (float)tw, half);
+        ezDrawQuad(xy, uv_top, color);
+        if (bodyh > 0.0f) {
+            quad_xywh(xy, x, hold_top, (float)tw, bodyh);
+            ezDrawQuad(xy, uv_mid, color);
+        }
+        quad_xywh(xy, x, y, (float)tw, half);
+        ezDrawQuad(xy, uv_end, color);
+        ezBindTexture(0, 0);
+        return;
     }
     blit(n, x, y - (float)th * 0.5f, (float)tw, (float)th, color, 5, 6);
 }
@@ -694,10 +740,22 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
         if (L->bomb_frame < 0 || !t->present || !t->enable)
             continue;
         if (L->bomb_frame < s->bomb_frames && s->bomb[L->bomb_frame]) {
+            /* Panel::m4282b0 @0x4282b0:
+             *
+             *   drawTex(tex, item.w*0.5 + item.x - w*0.5 + fe4,
+             *                (item.h + item.y) + <judge offset> + f0c,
+             *                w, h, -1)
+             *
+             * so the x IS the lane's centre less half the bomb - which the
+             * port had - but the y is drawTex's TOP EDGE, not a centre. The
+             * port subtracted another h/2, putting a 120px bomb sixty pixels
+             * above the line it is supposed to burst on. A zero Size takes
+             * the texture's own, as everywhere else in this family. */
             float cx = (float)t->x + (float)t->w * 0.5f;
             float cy = ez2_skin_judge_y(s) + (float)s->pvi.cool_bomb.hot_y;
             float w = (float)s->pvi.cool_bomb.w, h = (float)s->pvi.cool_bomb.h;
-            blit(s->bomb[L->bomb_frame], cx - w * 0.5f, cy - h * 0.5f, w, h,
+
+            blit(s->bomb[L->bomb_frame], cx - w * 0.5f, cy, w, h,
                  0xffffffff, 2, 2);
         }
     }
@@ -705,20 +763,35 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
     /* The combo clip: the unit clip for the digit count, its digit cells set,
      * played from the frame it was triggered on and left on its last frame. */
     if (s->combo_active >= 0 && s->combo_clip[s->combo_active]) {
+        /* AT ITS HOT SPOT. m42b830 @0x42b830 reads the pair straight after
+         * the font and parks the chart there once, at load:
+         *
+         *     (a quoted block of the reconstruction is left out of this copy)
+         *
+         * f214/f218 being the clip's own origin. The port drew the clip at
+         * its authored coordinates with no origin at all, so the whole combo
+         * sat HotSpot away from where it belongs - (-44, -9) on the shipped
+         * StreetMix skin. (The origin is panel-relative and set once; it is
+         * NOT re-anchored on the lane that was hit.) */
         ez2_bga_clip *c = s->combo_clip[s->combo_active];
         int n = ez2_bga_clip_frames(c);
         int f = (int)((s->now - s->combo_at) / (1000.0 / 60.0));
         if (n > 0 && f < n)
-            ez2_bga_clip_draw(c, f);
+            ez2_bga_clip_draw_at(c, f, (float)s->pvi.combo.hot_x,
+                                 (float)s->pvi.combo.hot_y);
     }
 
     /* The judgement flash, once through and gone. */
     if (s->judge_active >= 0 && s->judge_clip[s->judge_active]) {
+        /* The same origin rule as the combo above - [Judgment] carries its
+         * own HotSpot (-15, -14 on the shipped StreetMix skin) and the port
+         * was drawing the flash without it. */
         ez2_bga_clip *c = s->judge_clip[s->judge_active];
         int n = ez2_bga_clip_frames(c);
         int f = (int)((s->now - s->judge_at) / (1000.0 / 60.0));
         if (n > 0 && f < n)
-            ez2_bga_clip_draw(c, f);
+            ez2_bga_clip_draw_at(c, f, (float)s->pvi.judgment.hot_x,
+                                 (float)s->pvi.judgment.hot_y);
         else
             s->judge_active = -1;
     }

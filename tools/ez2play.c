@@ -347,14 +347,33 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
                 continue;
             y = ez2_scroll_y(&g_scroll, jy, (double)n->tick, now_tick,
                              1.0f, 1.0f);
-            if (y < top - 40.0f || y > jy + 40.0f)
-                continue;
             hold_top = n->hold_ticks
                      ? ez2_scroll_y(&g_scroll, jy,
                                     (double)(n->tick + n->hold_ticks),
                                     now_tick, 1.0f, 1.0f)
                      : y;
-            if (hold_top < top) hold_top = top;
+            /* CULL BY THE TAIL, not by the head. m42a630 @0x42a630 tests the
+             * TOP of the bar against the field's bottom (`if (yTop >= bottom)
+             * return 0;`) and its own top against the window above - so a
+             * long note stays on screen for as long as any part of it is,
+             * which is what a hold IS. The port tested the head's y, so a
+             * hold vanished the moment its head passed the line however much
+             * of its body was still coming: "they disappear sooner than
+             * their actual range". */
+            if (hold_top > jy + 40.0f || y < top - 40.0f)
+                continue;
+            /* NO TOP CLAMP. This used to pull the tail down to the field's
+             * top edge, and a long note's tail is above that for most of its
+             * life - so `hold_top` came out BELOW `y` (measured: y -39.9,
+             * hold_top clamped to 0.0), the drawer's `hold_top < y` test
+             * failed, and the whole hold fell through to the single-quad TAP
+             * path. That is the rest of "long notes behave strangely": not
+             * one bug but two, this and the head-based cull above.
+             *
+             * m42a630 @0x42a630 clamps only the BOTTOM - `if (capEnd >=
+             * bottom) { h = bottom - capY; q3gate = 0; }`, shortening the
+             * body and dropping the tail cap - and lets the top run off the
+             * field. Clamping the head to the line is that same shortening. */
             if (y > jy) y = jy;                 /* the head stops on the line */
             ez2_skin_draw_note(g_skin, n->lane, y, hold_top, n->judged);
         }
