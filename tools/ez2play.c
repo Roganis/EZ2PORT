@@ -1423,7 +1423,7 @@ static void draw_difficulty_plate(SelectState *st, int level, float x, float y,
  * channels and adds the offset to every glyph's x, which is why they are
  * parameters here rather than baked into the call. */
 static void draw_rank_table(SelectState *st, float x, float y,
-                            float dx, int bright)
+                            float dx, int bright, int rows)
 {
     unsigned int col = ((unsigned int)bright << 24) |
                        ((unsigned int)bright << 16) |
@@ -1463,7 +1463,12 @@ static void draw_rank_table(SelectState *st, float x, float y,
         draw_texture(st->rankpanel, x - 72.0f - 41.0f + dx, y - 21.0f,
                      0.0f, 0.0f, col);
 
-    for (i = 0; i < 8; i++) {
+    /* HOW MANY ROWS IS THE TABLE'S, NOT THE DATA'S. drawRankTable @0x4332xx
+     * - the radio wheel's, at (120, 89) - runs `i < 8`; the keys pages'
+     * drawCourseRankTable at (577, 152) runs its two loops to 5, and its
+     * panel art only has room for five. Drawing eight into the five-row box
+     * is what put scores outside it. */
+    for (i = 0; i < rows; i++) {
         for (j = 7; j >= 0; j--) {
             unsigned char ch = (unsigned char)st->ranktab.name[i][j];
 
@@ -1757,6 +1762,38 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             }
         }
 
+        /* THE FOCUSED SONG'S NAME PLATE - system\\songname\\<key>.bmp, the
+         * art the ctor loads per entry (@0x435390, `sprintf(path,
+         * "system\\songname\\%s.bmp", e)`). The port had it only inside the
+         * text list, so removing that list took the song's name off the
+         * screen with it.
+         *
+         * WHERE IT GOES IS NOT EVIDENCED. The original draws it inside
+         * m431ae0 @0x431ae0, the 1.8 KB per-entry draw, and that one is
+         * STUBBED - src/songselectpage.cpp says so in as many words. So this
+         * is the PORT'S placement: centred under the focused disc, whose
+         * arc position (473.6, 231) and 176px size are read, between the
+         * disc and the difficulty row. Replace it with the real coordinates
+         * the day m431ae0 is reconstructed.
+         *
+         * ANCHORED BY ITS RIGHT EDGE, because the art is right-aligned in
+         * its plate: 11stargazer.abm is 256x32 with its ink at x 188..248,
+         * so centring the TEXTURE throws the text 90px right of centre.
+         * Lining the plate's right edge up with the disc's puts the words
+         * under the disc where they read. */
+        {
+            const SelectRowTex *fr = &st->rowtex[st->cursor % SELECT_CACHE];
+
+            if (fr->idx == st->cursor && fr->title) {
+                int tw = 0, th = 0;
+
+                ezTextureSize(fr->title, &tw, &th);
+                ezSetBlend(5, 6);
+                draw_texture(fr->title, 473.6f + 88.0f - (float)tw, 318.0f,
+                             (float)tw, (float)th, 0xffffffff);
+            }
+        }
+
         /* AFTER THE DISCS. update @0x443380 draws the course-panel cluster
          * - the BPM, drawLevels, drawCourseRankTable, m4394e0 - after the
          * page's own draw, so the ranking sits OVER the carousel. It was
@@ -1783,10 +1820,10 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
 
             if (radio)
                 draw_rank_table(st, 120.0f, 89.0f,
-                                st->rank_slide - 213.0f, st->rank_bright);
+                                st->rank_slide - 213.0f, st->rank_bright, 8);
             else
                 draw_rank_table(st, 577.0f, 152.0f,
-                                213.0f - st->rank_slide, st->rank_bright);
+                                213.0f - st->rank_slide, st->rank_bright, 5);
         }
 
         /* The scroll cursor on the layout's left rail track (m4394e0's
