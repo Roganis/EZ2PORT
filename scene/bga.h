@@ -72,6 +72,10 @@ void ez2_bga_clip_draw(const ez2_bga_clip *c, int frame);
  * 10K panels x=-239), and the layout inside the .str is authored against it. */
 void ez2_bga_clip_draw_at(const ez2_bga_clip *c, int frame, float dx, float dy);
 void ez2_bga_clip_free(ez2_bga_clip *c);
+/* How much of the clip actually resolved: `want` texture references, `have`
+ * of them loaded. A blank frame is usually a missing texture rather than a
+ * bad parse and the two look identical, so the tools report this. */
+void ez2_bga_clip_textures(const ez2_bga_clip *c, int *have, int *want);
 
 /* ---- a LOOPING video backdrop, for the interactive screens ---------------
  *

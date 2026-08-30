@@ -76,6 +76,15 @@ typedef struct ez2_str {
     ez2_str_layer  *layers;
 } ez2_str;
 
+/* WHICH CELL OF `la`'s TEXTURE LIST IS ON SCREEN AT `frame`, given that the
+ * layer resolved `count` of them; -1 when it has none. This is the layer's
+ * frame-CYCLING rule - `anim_type` / `anim_delta` - and it lives here rather
+ * than in a drawer because it is format knowledge and there are two drawers
+ * (scene/bga.c and tools/ez2bga.c). Having it in only one of them is how the
+ * attract screen stayed frozen while the tool that was supposed to catch it
+ * reported success. */
+int  ez2_str_cell(const ez2_str_layer *la, int frame, int count);
+
 /* Returns 0, or a negative ez2_str_err. Caller must ez2_str_free on success. */
 int  ez2_str_parse(const unsigned char *data, size_t n, ez2_str *out);
 void ez2_str_free(ez2_str *s);

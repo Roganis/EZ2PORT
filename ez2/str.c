@@ -237,3 +237,120 @@ fail:
     ez2_str_free(out);
     return rc;
 }
+
+/* WHICH CELL OF THE LAYER'S TEXTURE LIST IS ON SCREEN AT `frame`.
+ *
+ * A layer owns a LIST of textures and its keys carry three fields that say
+ * how to walk it: `texture_id` (the cell), `anim_type` and `anim_delta`.
+ * Reading only `texture_id` - which is what this did - freezes every
+ * animated layer on cell 0, because the cell is not what the pose keys
+ * move. They all say 0; the motion is in the DELTA keys, which the pose
+ * scan in key_at() deliberately skips.
+ *
+ * Title.str is the clean example: three keys per layer, a pose at frame 0,
+ * a delta at frame 0 carrying mode 3 at 0.5 cells/frame, a pose at frame
+ * 300. 150 cells / 0.5 = 300 frames, exactly the clip's length.
+ *
+ * TRANSCRIBED FROM Obj402860::m403940 @0x403940 (../src/accessors.cpp, the
+ * engine's tween refresh, matched). There a POSE key copies the whole blit -
+ * cell included, no cycling - and a DELTA key accumulates, once per tick,
+ * with the mode switch on the blit's +0x4c/+0x50 (this format's `anim_type`
+ * and `anim_delta`). The port draws from a frame INDEX rather than ticking,
+ * so each mode is evaluated in closed form over `dt` ticks; the per-tick
+ * step is constant in every mode, and modes 3 and 4's per-tick wrap is an
+ * exact fmod either way, so the two agree.
+ *
+ * Returns the cell, or -1 when the layer has none. */
+int ez2_str_cell(const ez2_str_layer *la, int frame, int count)
+{
+    const ez2_str_key *k;
+    float seed = 0.0f, f, sp;
+    int i, cur = -1, dt;
+
+    if (count <= 0)
+        return -1;
+
+    /* The key in force is the last one that has started - EITHER type, which
+     * is the engine's own sequential cursor. `seed` trails the last pose,
+     * because that is what a delta accumulates from. */
+    for (i = 0; i < la->key_count; i++) {
+        if (la->keys[i].framenum > frame)
+            break;
+        cur = i;
+        if (la->keys[i].frametype == 0)
+            seed = la->keys[i].texture_id;
+    }
+    if (cur < 0)
+        return -1;
+
+    k = &la->keys[cur];
+    if (k->frametype == 0)
+        return (int)seed;          /* a pose SNAPS the cell */
+
+    /* The engine's own guard, and it is load-bearing: a layer that does not
+     * animate carries +inf here, and @0x403940 zeroes any speed over 100000
+     * before the switch. The negated compare also catches the NaN. */
+    sp = k->anim_delta;
+    if (!(sp <= 100000.0f))
+        sp = 0.0f;
+
+    dt = frame - k->framenum;
+    if (dt < 0)
+        dt = 0;
+    f = seed;
+
+    switch (k->anim_type) {
+    case 1:
+        /* The key's own cell added once per tick. 356 keys library-wide. */
+        f = seed + (float)dt * k->texture_id;
+        break;
+    case 2:
+        /* Play once and HOLD on the last cell. */
+        f = seed + (float)dt * sp;
+        if (f >= (float)count)
+            f = (float)count - 1.0f;
+        break;
+    case 3:
+        /* Loop. */
+        f = seed + (float)dt * sp;
+        if (f >= (float)count)
+            f -= (float)(int)(f / (float)count) * (float)count;
+        break;
+    case 4:
+        /* Reverse loop. */
+        f = seed - (float)dt * sp;
+        if (0.0f > f) {
+            f = f - (float)(int)(f / (float)count) * (float)count;
+            if (0.0f > f)
+                f = (float)count + f;
+        }
+        break;
+    case 5: {
+        /* Ping-pong, over count-1 rather than count: the engine computes
+         * this one from `dt` itself, so it is transcribed as it stands. */
+        int per = count - 1;
+        int n, q;
+
+        if (per <= 0)
+            return 0;
+        n = (int)((float)dt * sp + seed);
+        if (n < 0)
+            n = 0;
+        q = n / per;
+        if (q & 1)
+            n = (q + 1) * per - n;
+        else
+            n = n - q * per;
+        return n;
+    }
+    default:
+        f = seed;
+        break;
+    }
+
+    if (f < 0.0f)
+        return 0;
+    if ((int)f >= count)
+        return count - 1;
+    return (int)f;
+}

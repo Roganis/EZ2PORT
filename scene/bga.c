@@ -19,11 +19,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_TEX 64
-
+/* A LAYER'S TEXTURE LIST IS AS LONG AS THE CLIP SAYS. This was a fixed 64
+ * and the library goes to 551 - system\title\titleloop\Title.str alone
+ * carries 150 cells per layer, so the attract screen's animation ran off
+ * the end of the array and every cell past 63 drew nothing. */
 typedef struct {
-    EzTexture *tex[MAX_TEX];
-    int        count;
+    EzTexture **tex;
+    int         count;   /* how many slots are filled */
+    int         cap;     /* how many the array holds */
 } LayerTex;
 
 /* One section's loaded clip. `event` is the index into the scene's event list
@@ -68,10 +71,12 @@ static void free_section(Section *s)
 
     if (s->event < 0)
         return;
-    for (L = 0; s->layers && L < s->clip.layer_count; L++)
+    for (L = 0; s->layers && L < s->clip.layer_count; L++) {
         for (t = 0; t < s->layers[L].count; t++)
             if (s->layers[L].tex[t])
                 ezTextureFree(s->layers[L].tex[t]);
+        free(s->layers[L].tex);
+    }
     free(s->layers);
     s->layers = 0;
     ez2_str_free(&s->clip);
@@ -93,7 +98,16 @@ static int section_load_textures(const char *dir, Section *s)
     for (L = 0; L < s->clip.layer_count; L++) {
         const ez2_str_layer *la = &s->clip.layers[L];
 
-        for (t = 0; t < la->texture_count && t < MAX_TEX; t++) {
+        if (la->texture_count > 0) {
+            s->layers[L].tex = (EzTexture **)calloc((size_t)la->texture_count,
+                                                    sizeof *s->layers[L].tex);
+            if (s->layers[L].tex == 0) {
+                ez2_str_free(&s->clip);
+                return 0;
+            }
+            s->layers[L].cap = la->texture_count;
+        }
+        for (t = 0; t < la->texture_count; t++) {
             char leaf[EZ2_STR_NAME + 8], full[2048];
 
             /* A CLIP'S TEXTURE NAMES ARE BARE STEMS AS OFTEN AS NOT - most
@@ -210,7 +224,7 @@ static void draw_layer(const ez2_str_layer *la, const LayerTex *lt, int frame,
         t = (float)(frame - k->framenum) /
             (float)(nk->framenum - k->framenum);
 
-    tex = (int)k->texture_id;
+    tex = ez2_str_cell(la, frame, lt->count);
     if (tex < 0 || tex >= lt->count || lt->tex[tex] == 0)
         return;
 
@@ -550,13 +564,28 @@ int ez2_bga_clip_set_texture(ez2_bga_clip *c, int layer, int slot,
     LayerTex *lt;
     EzTexture *t;
 
-    if (c == 0 || layer < 0 || layer >= c->s.clip.layer_count ||
-        slot < 0 || slot >= MAX_TEX)
+    if (c == 0 || layer < 0 || layer >= c->s.clip.layer_count || slot < 0)
         return 0;
     t = ezTextureLoad(image_path);
     if (t == 0)
         return 0;
     lt = &c->s.layers[layer];
+    /* A caller may store into a slot the clip itself never declared - the
+     * intro's mode plate goes into slot 0 of a layer with no texture list
+     * at all - so the array grows here rather than being clamped. */
+    if (slot >= lt->cap) {
+        int ncap = slot + 1;
+        EzTexture **nt = (EzTexture **)realloc(lt->tex,
+                                               (size_t)ncap * sizeof *nt);
+
+        if (nt == 0) {
+            ezTextureFree(t);
+            return 0;
+        }
+        memset(nt + lt->cap, 0, (size_t)(ncap - lt->cap) * sizeof *nt);
+        lt->tex = nt;
+        lt->cap = ncap;
+    }
     if (slot < lt->count && lt->tex[slot])
         ezTextureFree(lt->tex[slot]);
     while (lt->count <= slot)
@@ -578,6 +607,20 @@ void ez2_bga_clip_draw_at(const ez2_bga_clip *c, int frame, float dx, float dy)
         return;
     for (L = 0; L < c->s.clip.layer_count; L++)
         draw_layer(&c->s.clip.layers[L], &c->s.layers[L], frame, dx, dy);
+}
+
+void ez2_bga_clip_textures(const ez2_bga_clip *c, int *have, int *want)
+{
+    int L, t, h = 0, w = 0;
+
+    if (c != 0)
+        for (L = 0; L < c->s.clip.layer_count; L++)
+            for (t = 0; t < c->s.layers[L].count; t++) {
+                w++;
+                h += c->s.layers[L].tex[t] != 0;
+            }
+    if (have) *have = h;
+    if (want) *want = w;
 }
 
 void ez2_bga_clip_free(ez2_bga_clip *c)

@@ -42,154 +42,15 @@ void ezSetAssetRoot(const char *root);
 
 #define SCREEN_W 640
 #define SCREEN_H 480
-#define MAX_TEX  64
-
-/* One loaded layer: its textures, resolved once. */
-typedef struct {
-    EzTexture *tex[MAX_TEX];
-    int        count;
-} LayerTex;
-
-
-/* A clip's textures live beside it. The names in the file carry no directory,
- * and the game's own loader resolves them against the clip's folder. */
-static void load_layers(const ez2_str *st, const char *clip_path,
-                        LayerTex *out)
-{
-    char dir[1024];
-    const char *slash = strrchr(clip_path, '/');
-    int L, t;
-
-    snprintf(dir, sizeof dir, "%.*s",
-             slash ? (int)(slash - clip_path) : 1, slash ? clip_path : ".");
-
-    for (L = 0; L < st->layer_count; L++) {
-        const ez2_str_layer *la = &st->layers[L];
-
-        out[L].count = 0;
-        for (t = 0; t < la->texture_count && t < MAX_TEX; t++) {
-            char leaf[EZ2_STR_NAME + 8], alt[EZ2_STR_NAME + 8], full[2048];
-
-            /* The same resolution scene/bga.c gives a clip: bare stems get
-             * .bmp, and both spellings of the extension are matched
-             * case-insensitively beside the clip - Result_Panel.str names
-             * `tt_result_main_p.bmp` where the file is
-             * `TT_Result_Main_p.abm`, and this tool used to report that as
-             * "1 of 10 loaded" and a black frame. */
-            if (!ez2_scr_asset_name(la->textures[t], ".bmp", leaf, sizeof leaf))
-                snprintf(leaf, sizeof leaf, "%s", la->textures[t]);
-            if (!ez2_vfs_child(dir, leaf, full, sizeof full) &&
-                (!ez2_scr_asset_name(leaf, ".abm", alt, sizeof alt) ||
-                 !ez2_vfs_child(dir, alt, full, sizeof full)))
-                snprintf(full, sizeof full, "%s/%s", dir, leaf);
-            out[L].tex[out[L].count++] = ezTextureLoad(full);
-        }
-    }
-}
-
-/* The keyframe in force at `frame`, and the one after it.
- *
- * ONLY `frametype` 0 IS A POSE. Every layer interleaves type-0 keys with
- * type-1 records that carry a zero quad, a zero position and an alpha of zero
- * - and sometimes NEGATIVE colour components, which is the tell that they are
- * not colours at all. Taking the nearest key without filtering draws that
- * record instead, and a type-1's alpha of zero renders the whole clip black.
- * That is exactly what the first build of this tool did.
- *
- * (What type 1 IS - a tween or per-frame delta - is not read yet, and nothing
- * here needs it: the type-0 keys carry the poses and interpolating between
- * them animates the clip.)
- *
- * A frame before the first pose or after the last clamps, which is what makes
- * a clip hold rather than vanish. */
-static int key_at(const ez2_str_layer *la, int frame, int *next)
-{
-    int i, cur = -1;
-
-    *next = -1;
-    for (i = 0; i < la->key_count; i++) {
-        if (la->keys[i].frametype != 0)
-            continue;
-        if (la->keys[i].framenum <= frame) {
-            cur = i;
-        } else {
-            *next = i;
-            break;
-        }
-    }
-    if (*next < 0)
-        *next = cur;
-    return cur;
-}
-
-static float lerp(float a, float b, float t) { return a + (b - a) * t; }
-
-/* ROTATION IS AN INDEX INTO A 1024-ENTRY TABLE, not radians - str.h records
- * that the engine masks with 0x3ff and 1024 is a full turn. */
-static float rot_radians(float r)
-{
-    return (float)(((double)r / 1024.0) * 2.0 * 3.14159265358979323846);
-}
-
-static void draw_layer(const ez2_str_layer *la, const LayerTex *lt, int frame)
-{
-    int nexti, i = key_at(la, frame, &nexti);
-    const ez2_str_key *k, *nk;
-    float t = 0.0f, xy[8], uv[4], cx = 0.0f, cy = 0.0f, ang;
-    unsigned int argb;
-    int tex;
-
-    if (i < 0)
-        return;
-    k  = &la->keys[i];
-    nk = &la->keys[nexti];
-    if (nk->framenum > k->framenum)
-        t = (float)(frame - k->framenum) /
-            (float)(nk->framenum - k->framenum);
-
-    tex = (int)k->texture_id;
-    if (tex < 0 || tex >= lt->count || lt->tex[tex] == 0)
-        return;
-
-    /* The colour is 0..255 per channel, not 0..1 (str.h). */
-    argb = ((unsigned)(k->color[3]) << 24) | ((unsigned)(k->color[0]) << 16) |
-           ((unsigned)(k->color[1]) <<  8) |  (unsigned)(k->color[2]);
-
-    /* quad[] is ALL FOUR X THEN ALL FOUR Y - the order a reader does not
-     * expect, and str.h flags it. The corners go ROUND the quad (a real clip
-     * reads x = -64, 64, 64, -64 against y = -64, -64, 64, 64), which is the
-     * order ezDrawQuad takes. */
-    for (i = 0; i < 4; i++) {
-        xy[i * 2]     = k->quad[i];
-        xy[i * 2 + 1] = k->quad[4 + i];
-        cx += k->quad[i] * 0.25f;
-        cy += k->quad[4 + i] * 0.25f;
-    }
-
-    ang = rot_radians(k->rotation);
-    if (ang != 0.0f) {
-        float c = (float)cos(ang), s = (float)sin(ang);
-        for (i = 0; i < 4; i++) {
-            float dx = xy[i * 2] - cx, dy = xy[i * 2 + 1] - cy;
-            xy[i * 2]     = cx + dx * c - dy * s;
-            xy[i * 2 + 1] = cy + dx * s + dy * c;
-        }
-    }
-    for (i = 0; i < 4; i++) {
-        xy[i * 2]     += lerp(k->pos[0], nk->pos[0], t);
-        xy[i * 2 + 1] += lerp(k->pos[1], nk->pos[1], t);
-    }
-
-    /* THE UV RECT IS AN OFFSET AND A SIZE, which str.h calls the single
-     * easiest thing to get wrong silently. Interpolated toward uv1. */
-    for (i = 0; i < 4; i++)
-        uv[i] = lerp(k->uv0[i], k->uv1[i], t);
-
-    ezSetCombiner(0);
-    ezBindTexture(0, lt->tex[tex]);
-    ezDrawQuad(xy, uv, argb);
-    ezBindTexture(0, 0);
-}
+/* THE CLIP DRAWER LIVES IN scene/bga.c, and this tool uses it rather than
+ * carrying its own. It used to carry a copy, and the copy fell three fixes
+ * behind the original without anything failing: a 64-texture cap the library
+ * exceeds (Title.str has 150 cells a layer), the frame-CYCLING rule that
+ * makes an animated layer move at all, and the per-key D3D blend factors -
+ * without which the title's two logo layers, which ask for ONE/ZERO, drew
+ * into whatever blend the previous layer left behind and the whole screen
+ * came out black. This tool exists to catch exactly those, and instead it
+ * agreed with itself. One drawer, one place. */
 
 #ifdef EZ2_HAVE_VIDEO
 /* The movie layer: one texture, replaced in place every frame. It is 256x256
@@ -277,7 +138,7 @@ int main(int argc, char **argv)
     unsigned char *bytes = 0;
     size_t n = 0;
     ez2_str st;
-    LayerTex *layers = 0;
+    ez2_bga_clip *clip = 0;
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)       root = argv[++i];
@@ -469,19 +330,14 @@ int main(int argc, char **argv)
     if (root)
         ezSetAssetRoot(root);
 
-    layers = (LayerTex *)calloc((size_t)st.layer_count, sizeof *layers);
-    if (layers)
-        load_layers(&st, path, layers);
+    clip = ez2_bga_clip_open(path);
 
     for (i = 0; i < frames; i++) {
-        int L;
-
         if (!ezPlatformPump())
             break;
         ezBeginFrame();
         ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff000000);
-        for (L = 0; layers && L < st.layer_count; L++)
-            draw_layer(&st.layers[L], &layers[L], frame + i);
+        ez2_bga_clip_draw(clip, frame + i);
         ezEndFrame();
         if (shot && i == frames - 1)
             printf("screenshot: %s\n",
@@ -491,24 +347,13 @@ int main(int argc, char **argv)
 
     {   /* how much of the clip actually resolved - a blank frame is usually a
          * missing texture, not a bad parse, and the two look identical. */
-        int L, have = 0, want = 0;
-        for (L = 0; layers && L < st.layer_count; L++) {
-            int t;
-            for (t = 0; t < layers[L].count; t++) {
-                want++;
-                have += layers[L].tex[t] != 0;
-            }
-        }
+        int have = 0, want = 0;
+
+        ez2_bga_clip_textures(clip, &have, &want);
         printf("  textures: %d of %d loaded\n", have, want);
     }
 
-    for (i = 0; layers && i < st.layer_count; i++) {
-        int t;
-        for (t = 0; t < layers[i].count; t++)
-            if (layers[i].tex[t])
-                ezTextureFree(layers[i].tex[t]);
-    }
-    free(layers);
+    ez2_bga_clip_free(clip);
     ezPlatformShutdown();
     ez2_str_free(&st);
     free(bytes);
