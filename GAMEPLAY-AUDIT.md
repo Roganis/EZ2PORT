@@ -248,10 +248,50 @@ constant, and the sort of thing only the binary would say.
 
 ---
 
+---
+
+## Second pass, 2026-08-30: the judgement dispatch
+
+The first pass took the judgement on trust from `docs/judge-timing.md`. Read
+directly, it is CLEAN, and two things that looked like findings are not:
+
+**The grader has TWO window tables and the port has one - and that is fine.**
+`Judge::grade` @0x426500 picks the row by side:
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+so early and late presses are graded against separate ladders. But nothing
+ever makes them differ: `setup` @0x426390 copies ONE 24-byte template into
+both halves (`*(Tmpl24 *)(p - 12) = tmpl; *(Tmpl24 *)(p - 6) = tmpl;`), and
+the only setter, `setWindows` @0x426ea0, writes each value into both
+(`ids[i].a.w[k] = ids[i].b.w[k]`). So `ez2_judge`'s symmetric `|dt| <= w` is
+right, and this note exists so nobody "fixes" it later.
+
+**And the ladder maps straight onto the port's four .ini fields.**
+`setWindows(f310, f30c, f308, f304)` fills entries 5, 4, 3, 2; entries 1 and
+0 keep the template's -1, which is what makes grades 1 and 0 unreachable
+(no `|dt|` is ever `<= -1`). The catch director's defaults are
+`f310 = 6, f30c = 0x18, f308 = 0x24, f304 = 0x48` (src/maingame.cpp:1199) -
+i.e. **kool 6, cool 24, good 36, miss 72**, exactly the port's fields in
+exactly that order.
+
+**FAST/SLOW is a grade-4 plate only, and the port already has it that way.**
+The grader publishes `g_fastCount` / `g_showFast` (or the slow pair) inside
+`if (g == 4)` and nowhere else, so the marker rides COOL alone.
+`ez2_skin_on_judge` gates on `j == EZ2_J_COOL`.
+
+**One micro-detail, recorded not implemented.** `f24e8` / `f24ec` are set on
+EVERY grade call and cleared only inside the `g == 4` block, and the early
+test returns before the late one. So a GOOD judged early leaves the early
+flag standing, and the next COOL shows FAST whichever side it actually fell
+on. It is a carry-over in the original rather than a design, it is invisible
+except on the plate, and reproducing it would mean threading state through a
+pure function for no gain. Named here so it is a decision, not an oversight.
+
 ## What was checked and found CLEAN
 
-* the judgement windows and the +3-tick widening (`ez2play.c:5249` cites
-  @0x430793; `../docs/judge-timing.md` agrees)
+* the judgement windows, the +3-tick widening (`ez2play.c` cites @0x430793)
+  and the grader itself - see the second pass above
 * the hold machine end to end - findings 1-14 of `PORT-DELTAS.md`
 * the gauge deltas, the mode bonuses and the course doubling - finding 15
 * the score, combo, grade ladder and the two-player clamp - the oracle
