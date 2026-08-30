@@ -85,3 +85,23 @@ int ez2_scroll_bpm(int song_bpm, int percent)
     /* @0x41e76e, and the division truncates. */
     return song_bpm * percent / 100;
 }
+
+/* CV2Mix alone runs the index; everything else runs the percent. The gate in
+ * the binary is the CV2 flag g_1b2eb6c @0x1b2eb6c, tested at the top of every
+ * speed arm of m422f20 @0x422f20 and of the three panels' update2. */
+int ez2_speed_uses_index(int mode)
+{
+    return mode == 12;   /* EZ2_MODE_CV2 - spelled numerically, as the
+                            binary's g_modeIndex has it */
+}
+
+int ez2_scroll_bpm_scaled(int song_bpm, int percent, float measure_scale)
+{
+    /* Effector6thStyle::update2 @0x41e620, the non-classic arm: the int
+     * product is promoted, scaled by the published MeasureScale and by
+     * 0.625, and truncated. 1.6 * 0.625 == 1.0, so this equals the plain
+     * form wherever the scale is the forced 1.6. */
+    double d = (double)(percent * song_bpm);
+
+    return (int)((double)measure_scale * 0.625 * d * 0.01);
+}

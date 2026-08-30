@@ -1,38 +1,69 @@
-/* The speed modifier — how fast the notes scroll.
+/* The speed modifier - how fast the notes scroll.
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../LICENSE.
  *
  * THERE ARE TWO MODELS, not one with two ranges, and which applies depends on
- * the mode. Both are read off the effector's key handler @0x422f30.
+ * the mode.
  *
- * ---- the twelve normal modes: an INDEX ------------------------------------
+ * CORRECTED 2026-08-30 - THIS FILE HAD THE TWO SWAPPED. It used to say "the
+ * twelve normal modes: an INDEX" and "CV2Mix: a PERCENT". It is the other way
+ * round, and the gate is the CV2 flag `g_1b2eb6c` @0x1b2eb6c.
+ * `EZ2DJMainGameDirector::m422f20` @0x422f20 (../../src/ez2djkeys.cpp:60) is
+ * the effector's key sink:
  *
- * `g_speedIndex` @0x1b2e914 runs 0..20 and indexes a table of 21 floats at
- * **0x48e6c8**, read at @0x41cca3. They are
+ *     (a quoted block of the reconstruction is left out of this copy)
  *
- *     0.25, 0.5, 0.75, 1.0, ... 5.25        — 0.25 to 5.25, step 0.25
+ * `g_1b2eb6c == 1` is CV2Mix, proved on the other side of the tree by
+ * ../../src/songselectctor.cpp, which takes `system\CV2Mix\SongName\%s.bmp`
+ * on that flag and `system\songname\%s.bmp` otherwise. The scratch and catch
+ * copies (../../src/gfkeys.cpp, ../../src/catchkeys.cpp) split the same way,
+ * and so do the three panels that actually move the notes - see below.
  *
- * which matches the twenty-one `Effector_Speed_%02d` textures the effector
- * loads. Stepping is clamped to 20 (@0x422f8a), and to **3** when the CV2
- * sub-mode is StreetMix1st (@0x422f96) — that layout offers only four speeds.
- * The default is index 5 (1.5x) at @0x4241b3, though @0x448a41 sets 7 (2.0x)
- * on another path.
+ * ---- the twelve normal modes: a PERCENT -----------------------------------
  *
- * ---- CV2Mix: a PERCENT ----------------------------------------------------
+ * `g_speedPercent` @0x1b2e890 runs **50..999 in steps of 25** (@0x422f4d and
+ * @0x422fe3), so 0.50x to 9.99x. Its step DOWN from the ceiling is 24 rather
+ * than 25, which is what keeps the sequence on multiples of 25 after a clamp.
+ * The effector prints it as three digits (../../src/effectorupdate.cpp:89).
  *
- * `g_speedPercent` @0x1b2e890 runs 50..999 in steps of 25 (@0x422f4d and
- * @0x422fe3), so 0.50x to 9.99x — a finer and much wider range than the index
- * gives. Its default is 250 (2.5x).
+ * ---- CV2Mix: an INDEX -----------------------------------------------------
  *
- * ---- what the scroll rate actually is -------------------------------------
+ * `g_1b2e914` @0x1b2e914 runs 0..20 and indexes a table of 21 floats at
+ * **0x48e6c8**: 0.25 to 5.25 in steps of 0.25, matching the twenty-one
+ * `Effector_Speed_%02d` textures the effector loads. Stepping is clamped to
+ * 20 (@0x422f8a) and to **3** when the CV2 sub-mode is StreetMix1st
+ * (`g_mixStyle == 7`, @0x422f96) - that layout offers only four speeds.
  *
- * `update2` @0x41e76e computes
+ * ---- where the number actually goes --------------------------------------
  *
- *     scrollBpm = songBpm * speedPercent / 100          (integer division)
+ * Each panel's update2 picks the same way and eases the result:
  *
- * so the effector's readout is a BPM, not a multiplier: a 150 BPM chart at
- * 2.5x scrolls as if it were 375 BPM. The division truncates.
+ *     (a quoted block of the reconstruction is left out of this copy)
+ *
+ * `g_1b2e708` is the CHART's own scroll multiplier (see ez2/chart.h, on-disk
+ * record type 6), 1.0 unless the chart says otherwise. The eased result
+ * multiplies the lane's base rate, which is the .gds MeasureScale - so the
+ * final geometry is in ez2/scroll.h, not here. This file is only the dial.
+ *
+ * ---- the readout ----------------------------------------------------------
+ *
+ * The effector shows a BPM, not a multiplier, and it has two spellings
+ * (../../src/effectorinput.cpp:99):
+ *
+ *     modes 0,1,2,3,4,5,10,11:  songBpm * percent / 100     (integer)
+ *     everything else:          g_1b2eae0 * 0.625 * (percent * songBpm) * 0.01
+ *
+ * and 1.6 * 0.625 == 1.0, so the two AGREE wherever `g_1b2eae0` is the forced
+ * 1.6. They differ only in the course modes 6..9, where it is the file's own
+ * MeasureScale (@0x420640). A 150 BPM chart at 250% scrolls as if it were 375.
+ *
+ * ---- what is NOT established ----------------------------------------------
+ *
+ * The DEFAULTS. @0x4241b3 (index 5) and @0x448a41 (index 7) are index seeds;
+ * `g_speedPercent` is a plain zero-initialised int in ../../src/panels.cpp and
+ * whatever seeds it is not in reconstructed code. EZ2_SPEED_PCT_DEFAULT below
+ * is the port's choice, not the cabinet's - flagged rather than asserted.
  */
 #ifndef EZ2_SPEED_H
 #define EZ2_SPEED_H
@@ -41,14 +72,21 @@
 extern "C" {
 #endif
 
+/* CV2Mix's index model. */
 #define EZ2_SPEED_STEPS        21    /* the table at 0x48e6c8 */
 #define EZ2_SPEED_DEFAULT      5     /* 1.5x, @0x4241b3 */
 #define EZ2_SPEED_MAX_1ST      3     /* StreetMix1st stops here, @0x422f96 */
 
-#define EZ2_SPEED_PCT_MIN      50    /* CV2Mix, @0x422ffb */
+/* The twelve normal modes' percent model. */
+#define EZ2_SPEED_PCT_MIN      50    /* @0x422ffb */
 #define EZ2_SPEED_PCT_MAX      999   /* @0x422f62 */
 #define EZ2_SPEED_PCT_STEP     25
-#define EZ2_SPEED_PCT_DEFAULT  250
+#define EZ2_SPEED_PCT_DEFAULT  250   /* the PORT's choice - see the header */
+
+/* Which model this mode's speed dial uses. 1 = the 0..20 index (CV2Mix
+ * only), 0 = the 50..999 percent (everything else). The gate is the CV2
+ * flag, and every site that reads a speed tests it. */
+int   ez2_speed_uses_index(int mode);
 
 /* The multiplier for an index, or 0 outside 0..20. */
 float ez2_speed_multiplier(int index);
@@ -72,9 +110,21 @@ int   ez2_speed_step_percent(int percent, int delta);
  * takes one less from the 999 ceiling. Clamped to [50, 999]. */
 int   ez2_speed_step_by(int percent, int delta);
 
-/* What the effector's readout shows, and what the notes move at:
- * `songBpm * percent / 100`, truncating, exactly as @0x41e76e does it. */
+/* What the effector's readout shows: `songBpm * percent / 100`, truncating,
+ * exactly as @0x41e76e does it. This is the PLAIN spelling, right for modes
+ * 0,1,2,3,4,5,10,11. */
 int   ez2_scroll_bpm(int song_bpm, int percent);
+
+/* The same readout with the MeasureScale spelling the other modes take
+ * (Effector6thStyle::update2 @0x41e620,
+ * ../../src/effectorinput.cpp:104):
+ *
+ *     (int)(measure_scale * 0.625 * (percent * songBpm) * 0.01)
+ *
+ * Pass the published scale - 1.6 outside modes 6..9, the .gds value inside
+ * them (ez2_song_ini_apply_measure_scale). At 1.6 this equals the plain
+ * form, which is why the split is invisible outside the course modes. */
+int   ez2_scroll_bpm_scaled(int song_bpm, int percent, float measure_scale);
 
 #ifdef __cplusplus
 }

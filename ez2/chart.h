@@ -154,6 +154,14 @@ double ez2_tempo_ms(const ez2_tempo *t, unsigned int tick,
 unsigned int ez2_tempo_tick_at_ms(const ez2_tempo *t, double ms,
                                   unsigned int ticks_per_measure);
 
+/* The same, FRACTIONAL - what the scroll wants. Quantising the cursor to
+ * whole ticks would step the field 1.6px at a time (ez2/scroll.h), which is
+ * visible judder at any speed. Negative times extrapolate backwards through
+ * the first segment's tempo instead of clamping to 0, so a lead-in shows the
+ * chart's opening notes above the line rather than stacked on it. */
+double ez2_tempo_tick_at_ms_f(const ez2_tempo *t, double ms,
+                              unsigned int ticks_per_measure);
+
 /* The BPM in force at `tick`, and the slowest anywhere in the chart - the
  * latter is what bounds a judgement window, since a tick is worth the most
  * milliseconds where the chart is slowest. */

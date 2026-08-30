@@ -40,6 +40,7 @@
 #include "../ez2/noteorder.h"
 #include "../ez2/ranking.h"
 #include "../ez2/score.h"
+#include "../ez2/scroll.h"
 #include "../ez2/selectwheel.h"
 #include "../ez2/songdb.h"
 #include "../ez2/songini.h"
@@ -208,7 +209,38 @@ static int      g_font_ok;
  * falls back to the port's own bars. */
 static ez2_skin *g_skin;
 
-static void draw_playfield(int lane_count, double now_ms, double speed,
+/* THE SCROLL - the game's own placement, in chart TICKS (ez2/scroll.h). The
+ * port scrolled in milliseconds until 2026-08-30; the two agree on a
+ * constant-BPM chart and diverge on every chart with a tempo change. */
+static ez2_scroll g_scroll;
+/* The chart's own scroll multiplier, from on-disk record type 6 - event kind
+ * 7, `g_1b2e708 = ev->v.fvalue` (../../src/kezplayer.cpp:175). 6333 of these
+ * appear across 24 of the 12,359 shipped charts, in a smooth ramp; the rest
+ * of the library never leaves 1.0. Held as a tick-ordered list and walked by
+ * the cursor, the way the event queue walks it. */
+typedef struct { unsigned int tick; float mult; } ScrollPoint;
+static ScrollPoint g_scrollpts[4096];
+static int         g_scrollpt_count;
+static int         g_scrollpt_at;      /* how many are already in force */
+static float       g_chart_mult = 1.0f;
+
+static int cmp_scrollpt(const void *a, const void *b)
+{
+    unsigned int x = ((const ScrollPoint *)a)->tick;
+    unsigned int y = ((const ScrollPoint *)b)->tick;
+    return x < y ? -1 : (x > y ? 1 : 0);
+}
+
+/* Advance the multiplier to the cursor. Rewinds cleanly because the caller
+ * only ever moves forward, and a seek would reset the pair. */
+static void scroll_mult_advance(double now_tick)
+{
+    while (g_scrollpt_at < g_scrollpt_count &&
+           (double)g_scrollpts[g_scrollpt_at].tick <= now_tick)
+        g_chart_mult = g_scrollpts[g_scrollpt_at++].mult;
+}
+
+static void draw_playfield(int lane_count, double now_ms, double now_tick,
                            const int *lane_down, const ez2_score *sc,
                            const ez2_song_ini *ini, long total_notes,
                            const char *last_judge, double last_judge_at)
@@ -236,44 +268,47 @@ static void draw_playfield(int lane_count, double now_ms, double speed,
                 ez2_skin_set_beat(g_skin, 60000.0 / (double)bpm);
         }
         ez2_skin_draw_bed(g_skin);
+        /* EVERYTHING BELOW IS PLACED IN TICKS, not milliseconds - the game's
+         * own metric (ez2/scroll.h). A note's distance from the line is
+         * `(note.tick - now_tick) * 1.6 * speed`, and the tempo never enters
+         * it: that is what keeps a beat the same height in a fast section and
+         * a slow one. The cull is by SCREEN POSITION for the same reason -
+         * a time window would cull a different set at every tempo. */
         /* The measure grid, under the notes (the panel draw @0x42dab0's
          * order): every boundary whose scrolled y is on the field. */
         if (g_tpm > 0) {
-            unsigned tk = ez2_tempo_tick_at_ms(&g_tempo, now_ms - LEAD_IN_MS,
-                                               g_tpm);
-            long m = (long)(tk / g_tpm);
+            long m = (long)(now_tick / (double)g_tpm) - 1;
 
-            for (m = m - 1; ; m++) {
-                double when, dt;
+            for (; ; m++) {
                 float y;
 
                 if (m < 0)
                     continue;
-                when = ez2_tempo_ms(&g_tempo, (unsigned)(m * g_tpm), g_tpm)
-                       + LEAD_IN_MS;
-                dt = when - now_ms;
-                if (dt > 4000.0)
-                    break;
-                y = (float)(jy - dt * speed);
+                y = ez2_scroll_y(&g_scroll, jy, (double)m * (double)g_tpm,
+                                 now_tick, 1.0f, 1.0f);
+                if (y < top - 200.0f)
+                    break;                       /* past the top, and rising */
                 if (y >= top && y <= jy)
                     ez2_skin_draw_measure(g_skin, y);
             }
         }
         for (i = 0; i < g_note_count; i++) {
             PlayNote *n = &g_notes[i];
-            double dt = n->time_ms - now_ms;
             float y, hold_top;
 
             if (n->judged && n->hold_ticks == 0)
                 continue;
-            if (dt > 4000.0 || dt < -500.0)
-                continue;
             if (!ez2_skin_lane_enabled(g_skin, n->lane))
                 continue;
-            y = (float)(jy - dt * speed);
+            y = ez2_scroll_y(&g_scroll, jy, (double)n->tick, now_tick,
+                             1.0f, 1.0f);
             if (y < top - 40.0f || y > jy + 40.0f)
                 continue;
-            hold_top = n->hold_ms > 0.0 ? (float)(y - n->hold_ms * speed) : y;
+            hold_top = n->hold_ticks
+                     ? ez2_scroll_y(&g_scroll, jy,
+                                    (double)(n->tick + n->hold_ticks),
+                                    now_tick, 1.0f, 1.0f)
+                     : y;
             if (hold_top < top) hold_top = top;
             if (y > jy) y = jy;                 /* the head stops on the line */
             ez2_skin_draw_note(g_skin, n->lane, y, hold_top, n->judged);
@@ -312,24 +347,25 @@ static void draw_playfield(int lane_count, double now_ms, double speed,
     /* The judgement line. */
     ezDrawRect(x0, JUDGE_LINE - 2, x0 + field_w, JUDGE_LINE + 2, 0xc0ff4040);
 
-    /* Notes, nearest first so an overlap reads correctly. */
+    /* Notes, nearest first so an overlap reads correctly. The bare field
+     * places them the same way the skinned one does - by tick. */
     for (i = 0; i < g_note_count; i++) {
         PlayNote *n = &g_notes[i];
-        double dt = n->time_ms - now_ms;
         float y, lx, hold_top;
 
         if (n->judged && n->hold_ticks == 0)
             continue;
-        if (dt > 4000.0 || dt < -500.0)
-            continue;
 
-        y  = (float)(JUDGE_LINE - dt * speed);
+        y  = ez2_scroll_y(&g_scroll, (float)JUDGE_LINE, (double)n->tick,
+                          now_tick, 1.0f, 1.0f);
         lx = x0 + 44.0f * n->lane;
         if (y < -40.0f || y > SCREEN_H + 40.0f)
             continue;
 
-        if (n->hold_ms > 0.0) {
-            hold_top = (float)(y - n->hold_ms * speed);
+        if (n->hold_ticks) {
+            hold_top = ez2_scroll_y(&g_scroll, (float)JUDGE_LINE,
+                                    (double)(n->tick + n->hold_ticks),
+                                    now_tick, 1.0f, 1.0f);
             ezDrawRect(lx + 14, hold_top, lx + 30, y,
                        n->judged ? 0x60ffffff : 0x80ffffff);
         }
@@ -416,7 +452,7 @@ typedef struct {
     const char *rank_key;
     int    auto_play, fast, save, frame_limit, bga;
     int    speed_index;     /* 0..20, or -1 to use `speed` directly */
-    double speed;
+    int    speed_pct;   /* the dial, or -1 for the mode's default */
     /* The note-order option, and the seed its shuffle draws from. A session
      * plays several charts, and the option is the PLAYER's choice, so it
      * travels with the other options rather than being read per chart. */
@@ -5053,6 +5089,9 @@ static void reset_chart_state(void)
         }
     g_note_count  = 0;
     g_auto_count  = 0;
+    g_scrollpt_count = 0;
+    g_scrollpt_at    = 0;
+    g_chart_mult     = 1.0f;
     ez2_tempo_free(&g_tempo);
 }
 
@@ -5065,7 +5104,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     const char *rank_key;
     int auto_play = o->auto_play, fast = o->fast, save = o->save;
     int frame_limit = o->frame_limit;
-    double speed = o->speed;
+
     /* THE LIVE SPEED - the effector row's own stepper (m45f640 @0x45f640:
      * +-25 with the -24-at-the-999-cap asymmetry, clamped 50..999 - the
      * arithmetic ez2_speed_step_percent already carries). EFFECT1/2 step it
@@ -5075,6 +5114,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                                          : 100;
     double speed_flash_until = -1.0;
     double vclock = 0.0;
+    double now_tick = 0.0;                     /* the scroll's cursor */
     double miss_window_ms = 0.0;               /* the widest MISS window on the chart */
     char sibling[2048];
     unsigned char *chart_bytes = 0, *ini_text = 0, *ezi_text = 0;
@@ -5254,6 +5294,11 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
      * @0x46c2b0 - PORT-DELTAS finding 15). The mode is the SELECTED one, so a
      * CV2 chart (mode 12) gets no bonus even when its sub-mode would. */
     ez2_song_ini_apply_mode_bonus(&ini, id.mode);
+    /* AND THE MEASURE SCALE, which nothing called until the playfield needed
+     * it: m420640 @0x420640 FORCES the .gds/.ini value to 1.6 outside modes
+     * 6/7/8/9/12, so a chart that says 1.0 - or says nothing - still scrolls
+     * at 1.6. It is the lane's base scroll rate (resetLanes @0x427680). */
+    ez2_song_ini_apply_measure_scale(&ini, id.mode);
 
     ez2_tempo_build(&chart, &g_tempo);
     g_tpm = chart.ticks_per_measure;
@@ -5267,15 +5312,6 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
      * The pixels-per-millisecond this loop wants is then just the scroll BPM
      * scaled by a constant of the playfield's choosing - kept at the old
      * default's value so --speed and --speed-index agree at index 5. */
-    if (o->speed_index >= 0) {
-        int pct = ez2_speed_percent(o->speed_index);
-        int scroll = ez2_scroll_bpm((int)(chart.bpm + 0.5f), pct);
-
-        speed = scroll / 375.0 * 0.5;
-        printf("  speed: index %d = %.2fx, scroll %d BPM (chart is %.0f)\n",
-               o->speed_index, ez2_speed_multiplier(o->speed_index), scroll,
-               chart.bpm);
-    }
 
     /* THE BGA, if this song has one - 283 of the library's 436 do, so absent
      * is the normal case and not worth a warning. Its clock is the same
@@ -5295,6 +5331,22 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             const ez2_note *e = &chart.tracks[t].notes[j];
             double when;
 
+            /* THE SCROLL EVENTS COME FIRST - they are not notes, and the
+             * note filter below would drop them. On-disk type 6 becomes
+             * runtime event kind 7 through NoteConvert @0x410ef0, and that
+             * arm is `g_1b2e708 = ev->v.fvalue` (../../src/kezplayer.cpp:175)
+             * - a FLOAT, where ez2/chart.h files the payload as a u32. 6333
+             * of them appear across 24 of the 12,359 shipped charts. */
+            if (e->type == EZ2_NOTE_T6) {
+                if (g_scrollpt_count < (int)(sizeof g_scrollpts /
+                                             sizeof g_scrollpts[0])) {
+                    ScrollPoint *sp = &g_scrollpts[g_scrollpt_count++];
+
+                    sp->tick = e->tick;
+                    memcpy(&sp->mult, &e->raw[0], sizeof sp->mult);
+                }
+                continue;
+            }
             if (e->type != EZ2_NOTE_NOTE)
                 continue;
             when = ez2_tempo_ms(&g_tempo, e->tick, chart.ticks_per_measure) + LEAD_IN_MS;
@@ -5340,6 +5392,39 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     }
     qsort(g_notes, (size_t)g_note_count, sizeof g_notes[0], cmp_note);
     qsort(g_auto,  (size_t)g_auto_count,  sizeof g_auto[0],  cmp_auto);
+    qsort(g_scrollpts, (size_t)g_scrollpt_count, sizeof g_scrollpts[0],
+          cmp_scrollpt);
+
+    /* THE DIAL. CV2Mix runs the 0..20 index and every other mode the
+     * 50..999 percent - m422f20 @0x422f20 gates on the CV2 flag, and
+     * ez2/speed.h had the two the wrong way round until 2026-08-30.
+     * --speed-index keeps naming an index because that is its documented
+     * interface; on a non-CV2 mode it is converted to the percent the
+     * game's own dial would carry. */
+    {
+        int mode_idx = id.mode;
+
+        if (o->speed_pct > 0)
+            live_pct = ez2_speed_step_by(o->speed_pct, 0);   /* clamp only */
+        else if (o->speed_index >= 0)
+            live_pct = ez2_speed_percent(o->speed_index);
+        else if (!ez2_speed_uses_index(mode_idx))
+            live_pct = EZ2_SPEED_PCT_DEFAULT;
+
+        /* And the geometry. MeasureScale is the lane's base rate
+         * (resetLanes @0x427680 out of the director's f320), forced to 1.6
+         * outside modes 6/7/8/9/12 by m420640 @0x420640 -
+         * ez2_song_ini_apply_measure_scale has already done that forcing. */
+        ez2_scroll_init(&g_scroll, ini.measure_scale, EZ2_SCROLL_BEAT,
+                        ez2_scroll_target(live_pct, g_chart_mult));
+        printf("  scroll: %d%% x MeasureScale %.2f = %.2f px/tick, "
+               "%d BPM readout%s\n",
+               live_pct, (double)ini.measure_scale,
+               (double)ez2_scroll_offset(&g_scroll, 1.0, 0.0, 1.0f, 1.0f),
+               ez2_scroll_bpm_scaled((int)(chart.bpm + 0.5f), live_pct,
+                                     ini.measure_scale),
+               g_scrollpt_count ? " (the chart moves it)" : "");
+    }
 
     /* WHEN THE STAGE IS OVER. A one-shot tool never needed this - --frames
      * bounded the run and the operator read the numbers off stdout - but a
@@ -5550,8 +5635,10 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                 }
                 if (sd != 0) {
                     live_pct = ez2_speed_step_by(live_pct, sd);
-                    speed = ez2_scroll_bpm((int)(chart.bpm + 0.5f), live_pct)
-                            / 375.0 * 0.5;
+                    /* The rate EASES to the new dial - the panels chase it a
+                     * tenth of the gap per tick rather than jumping. Nothing
+                     * to do here but move the dial; the frame loop's
+                     * ez2_scroll_tick does the rest. */
                     speed_flash_until = now + 1200.0;
                     fx_stamp(&fx, (int)(chart.bpm + 0.5f), live_pct,
                              ez2_scroll_bpm((int)(chart.bpm + 0.5f),
@@ -5756,7 +5843,18 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
          * loop's: the scene is authored against the song. */
         if (bga)
             ez2_bga_draw(bga, (now - LEAD_IN_MS) / 1000.0);
-        draw_playfield(lane_count, now, speed, lane_down, &sc, &ini,
+        {
+            /* The cursor, FRACTIONAL - a whole-tick cursor steps the field
+             * 1.6px at a time. Then the chart's own multiplier catches up to
+             * it and the live rate eases a tenth of the way, which is what
+             * chaseKeysScrollRate does per panel tick. */
+            now_tick = ez2_tempo_tick_at_ms_f(&g_tempo, now - LEAD_IN_MS,
+                                              g_tpm);
+            scroll_mult_advance(now_tick);
+            ez2_scroll_tick(&g_scroll, ez2_scroll_target(live_pct,
+                                                         g_chart_mult));
+        }
+        draw_playfield(lane_count, now, now_tick, lane_down, &sc, &ini,
                        total_notes, last_judge, last_judge_at);
 
         /* The effector panel: the point chart draws every frame (it carries
@@ -5974,7 +6072,12 @@ int main(int argc, char **argv)
     const char *exe = 0, *chart_path = 0, *root = 0, *shot = 0;
     int auto_play = 0, frame_limit = -1, fast = 0, save = 0;
     const char *player = "EZ2AC_FN";
-    double speed = 0.5;                        /* pixels per millisecond */
+    /* --speed IS THE DIAL NOW, not a pixel rate. The field scrolls in chart
+     * ticks (ez2/scroll.h), so pixels-per-millisecond was never a thing the
+     * game had; what it has is a percent. A value under 50 is read as a
+     * multiplier (2.5 -> 250%) because that is how a player says it, and 50
+     * is the dial's own floor so the two cannot be confused. */
+    int speed_pct = -1;
     const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0, *keys_path = 0;
     char picked[1024];
     ez2_songdb db;
@@ -5996,7 +6099,10 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc) mode_arg = argv[++i];
         else if (strcmp(argv[i], "--tier") == 0 && i + 1 < argc) tier_arg = argv[++i];
         else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)  root = argv[++i];
-        else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) speed = atof(argv[++i]);
+        else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) {
+            double v = atof(argv[++i]);
+            speed_pct = (int)(v < 50.0 ? v * 100.0 + 0.5 : v + 0.5);
+        }
         else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) frame_limit = atoi(argv[++i]);
         else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc)  shot = argv[++i];
         else if (strcmp(argv[i], "--shot-skip") == 0 && i + 1 < argc)
@@ -6152,7 +6258,8 @@ tables_done:
               "top five\n"
               "  --keys FILE rebinds the keyboard; see port/ez2/keyconf.h\n"
               "  --bga draws the song's background animation behind the notes\n"
-              "  --speed-index 0..20 uses the GAME's speed steps (0.25x..5.25x)\n"
+              "  --speed N     the dial: a percent (50..999) or a multiplier under 50\n"
+              "  --speed-index 0..20 is CV2Mix's own index (0.25x..5.25x)\n"
               "  --order OPT sets the note order: RANDOM SRANDOM PS FR "
               "MRANDOM HRANDOM MIRROR MIRROR_A KEY SP\n"
               "  --order-seed N fixes the shuffle so a run repeats\n"
@@ -6231,7 +6338,7 @@ tables_done:
         o.exe = exe; o.root = root; o.chart_path = chart_path;
         o.shot = shot; o.player = player; o.rank_key = 0; o.bga = want_bga;
         o.auto_play = auto_play; o.fast = fast; o.save = save;
-        o.frame_limit = frame_limit; o.speed = speed;
+        o.frame_limit = frame_limit; o.speed_pct = speed_pct;
         o.speed_index = speed_index;
         o.order = order_opt;
         o.order_seed = order_seed;

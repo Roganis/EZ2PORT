@@ -347,6 +347,7 @@ int main(int argc, char **argv)
      * PORT-DELTAS finding 15). After the id parse because it needs the mode;
      * nothing consumes the rates before this point. */
     ez2_song_ini_apply_mode_bonus(&ini, id.mode);
+    ez2_song_ini_apply_measure_scale(&ini, id.mode);
 
     /* LANE ORDER COMES FROM THE MODE'S .gds, NOT FROM US. ez2_mode_lanes
      * derives the right SET from the library but sorts it ascending, which

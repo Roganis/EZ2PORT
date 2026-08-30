@@ -63,6 +63,32 @@ static void test_stepping(void)
           "and an index already past its ceiling is brought back to it");
 }
 
+/* WHICH MODEL A MODE USES - the correction of 2026-08-30. m422f20 @0x422f20
+   gates on the CV2 flag: not CV2 takes the percent, CV2 takes the index. This
+   file used to encode the opposite through its naming alone. */
+static void test_which_model(void)
+{
+    int m, idx = 0, pct = 0;
+
+    for (m = 0; m < 14; m++) {
+        if (ez2_speed_uses_index(m)) idx++; else pct++;
+    }
+    check(idx == 1 && ez2_speed_uses_index(12),
+          "CV2Mix ALONE runs the 0..20 index");
+    check(pct == 13 && !ez2_speed_uses_index(0) && !ez2_speed_uses_index(2) &&
+          !ez2_speed_uses_index(10) && !ez2_speed_uses_index(11),
+          "and every other mode runs the 50..999 percent");
+
+    /* The readout's two spellings agree at the forced scale, which is why
+       the split is invisible outside the course modes. */
+    check(ez2_scroll_bpm(150, 250) == 375,
+          "150 BPM at 250%% scrolls as 375 - the plain spelling");
+    check(ez2_scroll_bpm_scaled(150, 250, 1.6f) == ez2_scroll_bpm(150, 250),
+          "and the MeasureScale spelling equals it at 1.6 (1.6 * 0.625 == 1)");
+    check(ez2_scroll_bpm_scaled(150, 250, 2.0f) == 468,
+          "a course mode's own scale moves it - 2.0 gives 468");
+}
+
 static void test_percent(void)
 {
     check(ez2_speed_step_percent(EZ2_SPEED_PCT_DEFAULT, 1) == 275 &&
@@ -110,6 +136,7 @@ int main(void)
     test_table();
     test_stepping();
     test_percent();
+    test_which_model();
     test_step_by();
     test_scroll();
 

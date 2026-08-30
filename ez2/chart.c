@@ -330,16 +330,25 @@ double ez2_tempo_ms(const ez2_tempo *t, unsigned int tick,
     return ez2_tempo_seconds(t, tick, ticks_per_measure) * 1000.0;
 }
 
-unsigned int ez2_tempo_tick_at_ms(const ez2_tempo *t, double ms,
-                                  unsigned int ticks_per_measure)
+double ez2_tempo_tick_at_ms_f(const ez2_tempo *t, double ms,
+                              unsigned int ticks_per_measure)
 {
     double per_beat = (ticks_per_measure ? ticks_per_measure : 192) / 4.0;
     double sec = ms / 1000.0;
     double at = 0.0;
     int i;
 
-    if (t == 0 || t->count <= 0 || !(sec > 0.0))
-        return 0;
+    if (t == 0 || t->count <= 0)
+        return 0.0;
+    /* NEGATIVE TIMES EXTRAPOLATE BACKWARDS rather than clamping. The integer
+     * form clamps because its caller hands ticks to the hold machine, which
+     * has nothing to do before the chart starts; the scroll's caller is
+     * drawing, and during the lead-in it needs the notes to be somewhere
+     * above the line rather than all piled on it. */
+    if (!(sec > 0.0)) {
+        double tick_sec = 60.0 / ((double)t->points[0].bpm * per_beat);
+        return (double)t->points[0].tick + sec / tick_sec;
+    }
 
     /* Walk the same segments ez2_tempo_seconds integrates, and stop in the
      * one whose end lies past the time asked for. */
@@ -351,13 +360,24 @@ unsigned int ez2_tempo_tick_at_ms(const ez2_tempo *t, double ms,
             unsigned to = t->points[i + 1].tick;
             double seg = (double)(to - from) * tick_sec;
             if (at + seg > sec)
-                return from + (unsigned)((sec - at) / tick_sec);
+                return (double)from + (sec - at) / tick_sec;
             at += seg;
         } else {
-            return from + (unsigned)((sec - at) / tick_sec);
+            return (double)from + (sec - at) / tick_sec;
         }
     }
-    return 0;
+    return 0.0;
+}
+
+unsigned int ez2_tempo_tick_at_ms(const ez2_tempo *t, double ms,
+                                  unsigned int ticks_per_measure)
+{
+    double f;
+
+    if (t == 0 || t->count <= 0 || !(ms > 0.0))
+        return 0;
+    f = ez2_tempo_tick_at_ms_f(t, ms, ticks_per_measure);
+    return f > 0.0 ? (unsigned int)f : 0;
 }
 
 float ez2_tempo_bpm_at(const ez2_tempo *t, unsigned int tick)

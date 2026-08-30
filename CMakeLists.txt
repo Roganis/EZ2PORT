@@ -34,6 +34,7 @@ add_library(ez2core STATIC
   ez2/ezi.c
   ez2/songini.c
   ez2/score.c
+  ez2/scroll.c
   ez2/mode.c
   ez2/rng.c
   ez2/gds.c
@@ -412,6 +413,10 @@ add_test(NAME note_order COMMAND test_noteorder)
 add_executable(test_selectwheel tests/test_selectwheel.c)
 target_link_libraries(test_selectwheel PRIVATE ez2core)
 add_test(NAME select_wheel COMMAND test_selectwheel)
+
+add_executable(test_scroll tests/test_scroll.c)
+target_link_libraries(test_scroll PRIVATE ez2core)
+add_test(NAME note_scroll COMMAND test_scroll)
 
 add_executable(test_speed tests/test_speed.c)
 target_link_libraries(test_speed PRIVATE ez2core)
