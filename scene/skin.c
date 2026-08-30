@@ -446,6 +446,55 @@ void ez2_skin_draw_bed(ez2_skin *s)
     if (!s)
         return;
 
+    /* THE FIELD'S BACKDROP IS ONE BLACK GRADIENT OVER ALL THE LANES, not a
+     * coloured fill per lane. Panel::m42a240 @0x42a240 is the first thing
+     * the panel draws and it draws exactly this:
+     *
+     *     (a quoted block of the reconstruction is left out of this copy)
+     *
+     * - ONE quad, its two colours HARDCODED black at alpha 0x96 over black
+     * at 0xff, gated on TRACK 1's BkColor1/BkColor2 being nonzero and blended
+     * with TRACK 1's BKAlphaFunc. f11c/f120/f124/f128 is the bounding box of
+     * every Track section, accumulated as each one loads (loadGdsItem
+     * @0x427820: f11c seeded 640 and taken down to the smallest x, f120
+     * seeded 480 and taken down to the smallest y, f124/f128 grown to reach
+     * the furthest right and bottom edges).
+     *
+     * BkColor1 and BkColor2 are NOT a lane fill. They are a GATE here, and
+     * their real use is the note's trailing beam - the tap drawer
+     * (src/gfpaneltap.cpp) passes `e->f1c, e->f20` to m427bd0 / m40a5a0 as
+     * the two colours of the body under a note.
+     *
+     * The port filled every lane with its own BkColor1 -> BkColor2 ramp, and
+     * the shipped values are vivid (Track1 is 80,0,40,150 over 10,0,10,255,
+     * its neighbours blue and green), which is the reported "white and blue"
+     * background the original does not have. */
+    {
+        const ez2_pvi_track *t0 = &s->pvi.tracks[0];
+        float x0 = 640.0f, y0 = 480.0f, x1 = 0.0f, y1 = 0.0f;
+        int any = 0;
+
+        for (i = 0; i < MAX_LANES; i++) {
+            const ez2_pvi_track *t = &s->pvi.tracks[i];
+
+            if (!t->present)
+                continue;                 /* every SECTION, enabled or not */
+            if ((float)t->x < x0) x0 = (float)t->x;
+            if ((float)t->y < y0) y0 = (float)t->y;
+            if ((float)(t->x + t->w) > x1) x1 = (float)(t->x + t->w);
+            if ((float)(t->y + t->h) > y1) y1 = (float)(t->y + t->h);
+            any = 1;
+        }
+        if (any && x1 > x0 && y1 > y0 &&
+            (t0->bk1.a || t0->bk1.r || t0->bk1.g || t0->bk1.b ||
+             t0->bk2.a || t0->bk2.r || t0->bk2.g || t0->bk2.b)) {
+            ezSetCombiner(0);
+            ezSetBlend(t0->bk_src > 0 ? t0->bk_src : 5,
+                       t0->bk_dst > 0 ? t0->bk_dst : 6);
+            ezDrawRectV(x0, y0, x1, y1, 0x96000000u, 0xff000000u);
+        }
+    }
+
     for (i = 0; i < MAX_LANES; i++) {
         const ez2_pvi_track *t = &s->pvi.tracks[i];
         LaneTex *L = &s->lane[i];
@@ -455,12 +504,13 @@ void ez2_skin_draw_bed(ez2_skin *s)
             continue;
         x = (float)t->x; y = (float)t->y; w = (float)t->w; h = (float)t->h;
 
-        /* The lane fill: BkColor1 at the top shading to BkColor2 at the
-         * bottom, in the lane's own blend - the two vertex colours the
-         * original gives its lane quad. */
+        /* Per track, only the BORDER LINES. m42a240's second half walks the
+         * items and draws each one's left edge (LineWidth f28, LineColor
+         * f2c) and right edge (f34 / f38) through m40ac80, under a fixed
+         * 5/6 - and nothing else. There is no per-lane fill; see the
+         * backdrop above. */
         ezSetCombiner(0);
-        ezSetBlend(t->bk_src > 0 ? t->bk_src : 5, t->bk_dst > 0 ? t->bk_dst : 6);
-        ezDrawRectV(x, y, x + w, y + h, argb(t->bk1), argb(t->bk2));
+        ezSetBlend(5, 6);
         if (t->left_line_w > 0)
             ezDrawRect(x, y, x + (float)t->left_line_w, y + h, argb(t->left_line));
         if (t->right_line_w > 0)

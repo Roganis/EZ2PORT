@@ -5166,6 +5166,12 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     double now_tick = 0.0;                     /* the scroll's cursor */
     int    o_bga = 1;                          /* resolved from the ini */
     int    sample_count = 0;
+    /* THE INPUT PATH, MEASURED. `age` is how long a key edge sat between the
+     * timestamp SDL gave it and the frame that processed it - the part of the
+     * latency the port can see. It says whether reading evdev directly would
+     * be worth the permission story: the frame-sampling term is gone now, so
+     * what is left here is the compositor's queueing plus SDL's own poll. */
+    unsigned long age_n = 0, age_sum = 0, age_max = 0;
     double miss_window_ms = 0.0;               /* the widest MISS window on the chart */
     char sibling[2048];
     unsigned char *chart_bytes = 0, *ini_text = 0, *ezi_text = 0;
@@ -5798,7 +5804,39 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
 
             /* The nearest unjudged note in this lane. */
             {
+                /* JUDGE AT THE KEY'S OWN EDGE, not at the frame that noticed
+                 * it. The events have carried an SDL timestamp since the
+                 * input layer was written - `ezInputEvents - timestamped
+                 * press/release EVENTS. What judgement needs, because a
+                 * level polled once a frame cannot resolve a 6 ms window at
+                 * 16.7 ms of granularity' - and judgement then threw it away
+                 * and used the frame clock, so every press carried 0..16.7 ms
+                 * of delay, all of it LATE, averaging about 8.
+                 *
+                 * The event's timestamp is on SDL's tick clock and `now` is
+                 * on the AUDIO clock, so the two cannot be compared directly;
+                 * what transfers is the event's AGE, which both clocks
+                 * measure in real milliseconds.
+                 *
+                 * ../../docs/judge-timing.md describes this exactly: the
+                 * original stamps a press with the song clock AT PROCESSING
+                 * TIME minus a fixed 5 ticks, "sized like the average
+                 * frame-sampling delay (~8 ms) - the devs compensated the
+                 * input path's mean latency", and says a backdating patch is
+                 * "both meaningful and cleanly implementable". This is that
+                 * patch. The original's -5 is deliberately NOT also applied:
+                 * it exists to cancel the very delay this removes, and doing
+                 * both would bias every press early instead of late. */
                 double press = now;
+                unsigned int age = ezTimeMs() - ev[i].time_ms;
+
+                if (age <= 200u) {              /* a sane, positive age */
+                    press = now - (double)age;
+                    age_n++;
+                    age_sum += age;
+                    if (age > age_max)
+                        age_max = age;
+                }
                 int best = -1;
                 double best_dt = 1e9;
 
@@ -6176,6 +6214,11 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         fprintf(stderr, "ez2play: --save needs --root and a chart whose name "
                         "gives a mode and a song\n");
     }
+
+    if (age_n)
+        printf("  input: %lu edges, mean %.1f ms behind the frame that "
+               "judged them, worst %lu\n",
+               age_n, (double)age_sum / (double)age_n, age_max);
 
     if (bga)
         ez2_bga_close(bga);
