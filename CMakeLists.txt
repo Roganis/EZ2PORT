@@ -256,6 +256,27 @@ if(SDL3_FOUND OR SDL2_FOUND)
       ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
       PASS_REGULAR_EXPRESSION "session: all stages played"
       FAIL_REGULAR_EXPRESSION "session: left song select|GAME OVER")
+    # THE ATTRACT SCREEN, and the only test that walks it. play_session and
+    # play_course both pass --mode, and that skips run_title entirely - so
+    # until this existed the suite said nothing at all about the title, and
+    # the three defects it shipped with were all found by eye: an animation
+    # frozen on cell 0, bright art flickering black under a colour key the
+    # game does not have, and a logo chart nobody opened.
+    #
+    # None of the three changes the exit code, and none of them stops a
+    # screenshot being written - so the probe reads the FRAMEBUFFER back
+    # (ezFrameLuma) and judges itself, printing "title: ok" or "title: FAIL
+    # <why>". Its thresholds live in ez2play.c next to the measurements they
+    # came from. Each was checked by putting the defect back: dropping the
+    # logo gives "a chart did not open", stubbing ez2_str_cell to return the
+    # raw texture_id gives "the picture never changes", and passing
+    # allow_white = 1 to the colour key gives "the picture jumps".
+    add_test(NAME title_screen COMMAND ez2play --title-probe --fast)
+    set_tests_properties(title_screen PROPERTIES
+      SKIP_RETURN_CODE 77
+      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
+      PASS_REGULAR_EXPRESSION "title: ok"
+      FAIL_REGULAR_EXPRESSION "title: FAIL")
     # A RADIO COURSE, which has no song table at all - four stages from
     # stage.ini, which is the only four-stage path in the game and so the only
     # thing that exercises MaxBaseStage=4 end to end. --seed fixes the pool

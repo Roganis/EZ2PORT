@@ -487,6 +487,20 @@ static int g_shot_taken;
  * always catches the first; this is how a test aims at the third. */
 static int g_shot_skip;
 
+/* --title-probe: walk the attract screen and REPORT WHAT IT DREW, then stop.
+ *
+ * The suite could not see this screen at all - play_session and play_course
+ * both pass --mode, and that skips run_title - so the three defects it
+ * shipped with (an animation frozen on cell 0, bright art flickering black
+ * under a colour key the game does not have, and a logo chart nobody opened)
+ * were all found by eye. Each of the three is visible in two numbers per
+ * frame: whether the charts opened, and what the frame's luminance did.
+ *
+ * The probe judges itself and prints "title: ok" or "title: FAIL <why>", so
+ * the thresholds live here next to their reasons rather than in a regex in
+ * CMakeLists.txt. */
+static int g_title_probe;
+
 /* The game's own mode index - the 13-entry table @0x488ce0 that setModeName
  * @0x414e50 searches. The effector panel's asset picks and cell layouts key
  * on this index, not on the port's enum. -1 = not the game's name. */
@@ -3443,6 +3457,15 @@ static int run_title(const char *root, const char *shot, int auto_go,
     EzSound *bgm = 0;
     Fade fd;
     int frames = 0, go = 0, go_frame = 0;
+    /* --title-probe's tally: how the frame's luminance moved. */
+    int luma_prev = -1, luma_min = 256, luma_max = -1;
+    int luma_jumps = 0, luma_read = 0;
+    /* Counted only while the screen is IDLE - before START. That is the
+       window where the ONLY thing moving is the background chart cycling
+       its cells, so it isolates the animation from the closing chart and
+       from the fade, both of which move the luminance on their own and
+       would otherwise mask a frozen background. */
+    int idle_frames = 0, idle_moved = 0;
 
     if (ez2_vfs_resolve(root, "system\\title\\titleloop\\Title.str",
                         path, sizeof path))
@@ -3479,6 +3502,10 @@ static int run_title(const char *root, const char *shot, int auto_go,
     if (bgm)
         ezSoundPlay(bgm, 1);
 
+    if (g_title_probe)
+        printf("title: charts bg=%d logo=%d prompt=%d outro=%d\n",
+               loop != 0, logo != 0, press != 0, outro != 0);
+
     fade_reset(&fd);
 
     while (ezPlatformPump()) {
@@ -3507,7 +3534,7 @@ static int run_title(const char *root, const char *shot, int auto_go,
         } else if (go && fade_gone(&fd, frames)) {
             break;
         }
-        if (!go && auto_go && frames >= 30) {
+        if (!go && auto_go && frames >= (g_title_probe ? 120 : 30)) {
             go = 1;
             go_frame = frames;
             if (!outro)
@@ -3530,6 +3557,47 @@ static int run_title(const char *root, const char *shot, int auto_go,
             ezDrawText(240, 220, "EZ2PORT - PRESS START", 0xffffffff);
         draw_fade(fade_level(&fd, frames));
         ezEndFrame();
+        if (g_title_probe) {
+            int lv = ezFrameLuma();
+
+            if (lv >= 0) {
+                luma_read++;
+                if (lv < luma_min) luma_min = lv;
+                if (lv > luma_max) luma_max = lv;
+                if (luma_prev >= 0) {
+                    if (!go) {
+                        idle_frames++;
+                        if (lv != luma_prev)
+                            idle_moved++;
+                    }
+                    /* THE COLOUR-KEY DEFECT'S SIGNATURE IS A JUMP, not a
+                       level. The attract background is a slow pan: with the
+                       key right, consecutive frames sit within about 4% of
+                       each other (measured: a smooth 129..139 walk with no
+                       step over 5). With bright art being keyed away, whole
+                       cells drop out and the series swings - 131, 89, ...,
+                       132, 89, 134 - steps of ~32% and ~50%. 25% is clear of
+                       both. Counted only while IDLE (the closing chart
+                       darkens on purpose) and only after the fade-IN has
+                       finished, which ramps 0 to 130 in twelve frames and is
+                       nothing but large steps. */
+                    if (!go && frames > 20 && luma_prev >= 20) {
+                        int d = lv - luma_prev;
+
+                        if (d < 0)
+                            d = -d;
+                        if (d * 4 > luma_prev)
+                            luma_jumps++;
+                    }
+                }
+                /* EZ2_LUMA_TRACE=1 prints the series a failure is read
+                   from - it is how the thresholds above were chosen, and it
+                   is the first thing to look at when this test goes red. */
+                if (getenv("EZ2_LUMA_TRACE"))
+                    printf("LUMA %d %d\n", frames, lv);
+                luma_prev = lv;
+            }
+        }
         if (frames == 25)
             take_shot(shot);
         ezPresent();
@@ -3551,6 +3619,36 @@ static int run_title(const char *root, const char *shot, int auto_go,
         ezSoundStop(bgm);
         ezSoundFree(bgm);
     }
+    if (g_title_probe) {
+        const char *why = 0;
+
+        printf("title: %d frames, luma %d..%d over %d reads, idle %d/%d "
+               "moved, jumps %d\n", frames,
+               luma_min > luma_max ? -1 : luma_min, luma_max, luma_read,
+               idle_moved, idle_frames, luma_jumps);
+
+        /* Each test is one of the three defects this screen shipped with. */
+        if (!loop || !logo || !press || !outro)
+            why = "a chart did not open";          /* the missing logo */
+        else if (luma_read < 30)
+            why = "the framebuffer could not be read";
+        else if (luma_max < 20)
+            why = "the screen is black";
+        /* The background cycles half a cell per frame, so a working idle
+           phase changes the picture on roughly every second frame. A third
+           of them is a wide margin under that and still nowhere near what a
+           frozen background produces, which is zero. */
+        else if (idle_frames < 60 || idle_moved * 3 < idle_frames)
+            why = "the picture never changes";     /* the frozen animation */
+        else if (luma_jumps > 0)
+            why = "the picture jumps";             /* the colour-key flicker */
+
+        if (why)
+            printf("title: FAIL - %s\n", why);
+        else
+            printf("title: ok\n");
+    }
+
     ez2_bga_clip_free(loop);
     ez2_bga_clip_free(logo);
     ez2_bga_clip_free(press);
@@ -4748,6 +4846,8 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc)  shot = argv[++i];
         else if (strcmp(argv[i], "--shot-skip") == 0 && i + 1 < argc)
             g_shot_skip = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--title-probe") == 0)
+            g_title_probe = select_mode = auto_play = 1;
         else if (strcmp(argv[i], "--auto") == 0)                  auto_play = 1;
         else if (strcmp(argv[i], "--fast") == 0)                  fast = 1;
         else if (strcmp(argv[i], "--save") == 0)                  save = 1;
@@ -4998,7 +5098,13 @@ tables_done:
             char mode_buf[24];
 
             if (!mode_arg) {
-                if (!run_title(root, shot, auto_play, fast))
+                int titled = run_title(root, shot, auto_play, fast);
+
+                if (g_title_probe) {
+                    rc = 0;
+                    break;
+                }
+                if (!titled)
                     break;
                 if (!run_mode_select(root, mode_buf, sizeof mode_buf, shot,
                                      auto_play))

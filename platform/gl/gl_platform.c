@@ -969,6 +969,31 @@ void ezDrawText(int x, int y, const char *utf8, unsigned int argb)
     }
 }
 
+/* Every fourth pixel is plenty: this measures whether a frame is lit and
+ * whether it changed, not what it contains. */
+int ezFrameLuma(void)
+{
+    unsigned char *px;
+    size_t i, n;
+    unsigned long long sum = 0;
+    unsigned long count = 0;
+
+    if (g_out_w <= 0 || g_out_h <= 0)
+        return -1;
+    n = (size_t)g_out_w * (size_t)g_out_h * 4;
+    px = (unsigned char *)malloc(n);
+    if (px == 0)
+        return -1;
+    glReadPixels(g_out_x, g_out_y, g_out_w, g_out_h, GL_RGBA,
+                 GL_UNSIGNED_BYTE, px);
+    for (i = 0; i + 2 < n; i += 16) {
+        sum += (299u * px[i] + 587u * px[i + 1] + 114u * px[i + 2]) / 1000u;
+        count++;
+    }
+    free(px);
+    return count ? (int)(sum / count) : -1;
+}
+
 int ezScreenShot(const char *path)
 {
     unsigned char *px;

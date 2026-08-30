@@ -224,6 +224,18 @@ void ezSetTextFont(EzTextDecode fn, void *ctx);
  * which is pure Win32; the port owes only the pixels. */
 int ezScreenShot(const char *path);
 
+/* Mean luminance of the frame just drawn, 0..255, or -1 where the backend
+ * cannot read the framebuffer back. Call it where ezScreenShot is called -
+ * after ezEndFrame, before ezPresent.
+ *
+ * THIS EXISTS FOR TESTS. A screen that should be animating and is not, and a
+ * screen whose art is being keyed away, are both invisible to every assertion
+ * the suite can otherwise make: the binary exits 0, the clips report their
+ * textures loaded, and the frame is wrong. Three such defects shipped in the
+ * attract screen and all three were found by looking at pixels. This is the
+ * cheapest way to let a test look. */
+int ezFrameLuma(void);
+
 /* ---- 3D ------------------------------------------------------------------
  * The 2D path is pre-transformed, but the engine does set up a real camera:
  * ModeSelectDirector's constructor @0x44b8f0 calls both of these, and its

@@ -653,6 +653,36 @@ void ezDrawText(int x, int y, const char *utf8, unsigned int argb)
     SDL_RenderDebugText(g_renderer, (float)x, (float)y, utf8);
 }
 
+/* The GL backend's twin. SDL_RenderReadPixels picks its own format, so the
+ * surface is converted before it is read rather than assumed. */
+int ezFrameLuma(void)
+{
+    SDL_Surface *s = SDL_RenderReadPixels(g_renderer, 0);
+    SDL_Surface *c;
+    unsigned long long sum = 0;
+    unsigned long count = 0;
+    int y, x;
+
+    if (s == 0)
+        return -1;
+    c = SDL_ConvertSurface(s, SDL_PIXELFORMAT_ABGR8888);
+    SDL_DestroySurface(s);
+    if (c == 0)
+        return -1;
+    for (y = 0; y < c->h; y++) {
+        const unsigned char *row = (const unsigned char *)c->pixels + y * c->pitch;
+
+        for (x = 0; x < c->w; x += 4) {
+            const unsigned char *p = row + x * 4;
+
+            sum += (299u * p[0] + 587u * p[1] + 114u * p[2]) / 1000u;
+            count++;
+        }
+    }
+    SDL_DestroySurface(c);
+    return count ? (int)(sum / count) : -1;
+}
+
 int ezScreenShot(const char *path)
 {
     SDL_Surface *s = SDL_RenderReadPixels(g_renderer, 0);
