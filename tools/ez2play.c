@@ -1762,38 +1762,6 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             }
         }
 
-        /* THE FOCUSED SONG'S NAME PLATE - system\\songname\\<key>.bmp, the
-         * art the ctor loads per entry (@0x435390, `sprintf(path,
-         * "system\\songname\\%s.bmp", e)`). The port had it only inside the
-         * text list, so removing that list took the song's name off the
-         * screen with it.
-         *
-         * WHERE IT GOES IS NOT EVIDENCED. The original draws it inside
-         * m431ae0 @0x431ae0, the 1.8 KB per-entry draw, and that one is
-         * STUBBED - src/songselectpage.cpp says so in as many words. So this
-         * is the PORT'S placement: centred under the focused disc, whose
-         * arc position (473.6, 231) and 176px size are read, between the
-         * disc and the difficulty row. Replace it with the real coordinates
-         * the day m431ae0 is reconstructed.
-         *
-         * ANCHORED BY ITS RIGHT EDGE, because the art is right-aligned in
-         * its plate: 11stargazer.abm is 256x32 with its ink at x 188..248,
-         * so centring the TEXTURE throws the text 90px right of centre.
-         * Lining the plate's right edge up with the disc's puts the words
-         * under the disc where they read. */
-        {
-            const SelectRowTex *fr = &st->rowtex[st->cursor % SELECT_CACHE];
-
-            if (fr->idx == st->cursor && fr->title) {
-                int tw = 0, th = 0;
-
-                ezTextureSize(fr->title, &tw, &th);
-                ezSetBlend(5, 6);
-                draw_texture(fr->title, 473.6f + 88.0f - (float)tw, 318.0f,
-                             (float)tw, (float)th, 0xffffffff);
-            }
-        }
-
         /* AFTER THE DISCS. update @0x443380 draws the course-panel cluster
          * - the BPM, drawLevels, drawCourseRankTable, m4394e0 - after the
          * page's own draw, so the ranking sits OVER the carousel. It was
