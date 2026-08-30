@@ -261,6 +261,12 @@ void ez2_score_init(ez2_score *s, float gauge_start, float gauge_max);
 void ez2_score_commit(ez2_score *s, ez2_judgement j, long count, int flag,
                       const ez2_song_ini *ini);
 
+/* The game's grade numbering (5 KOOL .. 1 MISS) as an ez2_judgement. The
+ * hold state's `grade` field is a GAME grade, because that is what the pump
+ * hands the sink; anything that DISPLAYS it has to come through here first.
+ * Getting that wrong shows KOOL as MISS, since EZ2_J_MISS is 5. */
+ez2_judgement ez2_score_judgement_of(int game_grade);
+
 /* Apply one resolved judgement: tally, combo, score and gauge. */
 void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini);
 

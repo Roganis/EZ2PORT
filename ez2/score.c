@@ -505,6 +505,13 @@ static int game_grade(ez2_judgement j)
     }
 }
 
+static ez2_judgement port_grade(int g);
+
+ez2_judgement ez2_score_judgement_of(int g)
+{
+    return port_grade(g);
+}
+
 static ez2_judgement port_grade(int g)
 {
     switch (g) {

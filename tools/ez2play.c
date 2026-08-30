@@ -5709,8 +5709,18 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             AutoNote *a = &g_auto[next_auto++];
             EzSound *s = (a->key_index < EZ2_EZI_SLOTS) ? g_samples[a->key_index] : 0;
             if (s) {
-                ezSoundVolume(s, (int)(((double)a->velocity - 127.0) / 127.0 * 5000.0));
-                ezSoundPan(s, (int)((double)a->pan * 20000.0 / 127.0) - 10000);
+                /* THE MATCHED SETTERS, not a paraphrase of them. This path
+                 * had its own hand-rolled arithmetic - `(v - 127)/127 *
+                 * 5000` for the level - where the press path already used
+                 * ez2_ds_level / ez2_ds_pan, which ARE setVolume @0x40f4a0
+                 * and setPan @0x40f550 and which port/oracle/run.sh checks
+                 * against the original's own object over every note volume
+                 * 0..127 and five pan positions. Two spellings of one thing
+                 * is how they drift; the backing was quieter than the game's
+                 * across most of the range. */
+                ezSoundVolume(s, ez2_ds_level(EZ2_MIX_UNITY, EZ2_MIX_UNITY,
+                                              EZ2_MIX_UNITY, a->velocity));
+                ezSoundPan(s, ez2_ds_pan(EZ2_PAN_CENTRE, a->pan));
                 ezSoundPlay(s, 0);
             }
         }
@@ -6019,7 +6029,15 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                 hold_broken++;
 
             if (ls->holds[i].active && owed < hold_owed[i])
-                ez2_skin_on_judge(g_skin, (ez2_judgement)ls->holds[i].grade,
+                /* THROUGH THE CONVERTER. holds[].grade is the GAME's
+                 * numbering - 5 is KOOL - and ez2_judgement's 5 is MISS, so
+                 * casting it straight across showed a MISS plate for every
+                 * instalment of a perfectly-held note while the scorer,
+                 * which does go through port_grade, stayed correct. That is
+                 * the "loads of misses during long notes, but the combo
+                 * never drops and the tally says two". */
+                ez2_skin_on_judge(g_skin,
+                                  ez2_score_judgement_of(ls->holds[i].grade),
                                   i, -1);
             hold_owed[i] = ls->holds[i].active ? owed : 0;
         }
