@@ -360,3 +360,46 @@ same offsets m_28ec/m_28f8 - grepping the ctor's spelling finds nothing,
 grepping the offset finds both. count (m_28f8) really is only ever
 stopped (src/directors.cpp:142), so the port's own result_count.ssf
 choice is still unchallenged.
+
+---
+
+## From the gameplay audit, 2026-08-30 (`GAMEPLAY-AUDIT.md`)
+
+### `m40f520` @0x40f520 - is slot 4 a MUTE or a PLAY?
+
+- **why**: it decides whether a missed note sounds. `src/tinyleaves.cpp`
+  comments the function as "Stop the channel's target and mute it: slot 5
+  then slot 4 with a zero". But its only caller is
+  `KEZPlayer::applyEvent` @0x40fc50's note arm, which does
+  `bind(w, b); setVolume(v); setPan(p); m40f520(a);` - setting a volume and
+  a pan and then muting is not a sequence, whereas stop-then-play-unlooped
+  is exactly a keysound retrigger. `KEZPlayer::reseedLane` @0x40ffa0 (slot
+  32) ends the same way after picking the record nearest the clock, which
+  only makes sense as "sound the note the player just hit".
+- **what would settle it**: the vtable behind `SoundParam+0x24`
+  (`IVolTarget`) - what slots 4 and 5 are. `m40fbf0` @0x40fbf0 calls slot 5
+  to stop the OLD target before swapping, so slot 5 = stop is already
+  established; slot 4 is the open one. `setPan` reaches the same vtable at
+  +0x18, so the object is identified.
+- **evidence**: 0x40f520, 0x40fc50 (src/kezplayer.cpp:153), 0x40ffa0
+  (src/kezplayerslots.cpp:206), 0x40fbf0 (src/sound.cpp:58).
+- **note**: the port's conclusion does NOT depend on the answer - that the
+  player's own lanes are skipped by the event walk rests on the `!= 1`
+  guard plus `setKind(h, (g_1b5f2e0 != 0) + 1)` in the stage setup, and on
+  autoplay's kind 2 being what makes autoplay audible. Only the naming is
+  in question.
+- **status**: open.
+
+### Observation for the decomp side: `include/sound.h`'s `field_0x00`
+
+- `include/sound.h:23` calls `SoundParam::field_0x00` "1 means the channel
+  is busy". At the same offset, `KEZPlayer`'s lane entry carries the KIND
+  the stage setup writes through `setKind` - 0 for an auto lane, 1 for the
+  player's, 2 under the autoplay option - and `applyEvent`'s `!= 1` guard
+  and `reseedLane`'s `== 0` early-out both read it that way. A busy flag
+  would never be 2. The two comments describe the same field; the kind
+  reading is the one the call sites support.
+- **evidence**: 0x40fc50, 0x40ffa0, src/stagesetup.cpp:132,
+  src/gfstagesetup.cpp:118, src/catchstagesetup.cpp:114 (a hard 0),
+  include/judge.h:25 (which settles `g_1b5f2e0` as autoplay).
+- **status**: open, informational.

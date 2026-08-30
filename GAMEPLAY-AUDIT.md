@@ -1,0 +1,216 @@
+# Gameplay audit — the port against the decomp, 2026-08-30
+
+A deliberate sweep of the PLAY screen, in the same spirit as the song-select
+pass that turned up the missing name rail, the inverted B2/B4 and the
+invented "SELECT DIFFICULTY" caption: not "what is missing" but **what the
+port asserts that the binary contradicts**.
+
+`../docs/PORT-DELTAS.md` is the mirror of this file written from the decomp
+side; its findings 1-16 are all absorbed. Nothing below duplicates them.
+
+## The shape of the result
+
+The **scoring** half of gameplay is on firm ground and this audit found
+nothing wrong with it. `PlayerSlot::commit` @0x42e620 is matched at 100%,
+`port/oracle/run.sh` runs the original's own object against the port's on
+6912 cases, and the hold machine, the gauge deltas, the grade ladder and the
+note counter all trace to addresses.
+
+Every finding below is in the **presentation and timing** half — how a note
+gets from a chart tick to a pixel, and when its sample sounds. That half was
+built before the panel family was read and none of it cites an address.
+
+---
+
+## 1. THE SCROLL IS TICK-BASED. The port's is time-based.
+
+**The port** (`tools/ez2play.c`, `draw_playfield`):
+
+    y = jy - (note_ms - now_ms) * speed          /* px per millisecond */
+
+with `speed` derived at `ez2play.c:5274` as
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+whose own comment calls 375.0 "a constant of the playfield's choosing".
+
+**The binary.** Four independent drawers - `Panel::m42af30` @0x42af30 and
+`m42a630` @0x42a630 (keys), `GFPanel::m4637f0` @0x4637f0 and `m463210`
+@0x463210 (scratch), `CatchPanel`'s pair, plus the hold-bar copies in
+`src/panelholdbar.cpp` and `src/catchhold.cpp` - all place a note as
+
+    y = t - 48/beat * (note.start - now) * st->rate * e->fe8 + e->f08
+
+`note.start` and `now` are **chart ticks**: `now` is `Panel::update`
+@0x42d5c0's `f28 = clock->now()`, and `beat` is `Panel::init`'s
+`f2c = buf[2]` off the sink's tempo query - 48, the same number
+`../docs/PORT-DELTAS.md` settled as "the beat" from the live trace. There is
+no millisecond anywhere in the chain.
+
+**Why it matters.** For a constant-BPM chart the two models agree up to a
+constant. They diverge on **every chart with a BPM change**: the game keeps
+pixels-per-TICK fixed, so a slow section's notes stay the same distance
+apart and simply arrive later; the port keeps pixels-per-MILLISECOND fixed,
+so a slow section spreads out and a fast one bunches up. The game's own
+speed readout being a **BPM** (`songBpm * pct / 100`, @0x41e76e) only makes
+sense under the first model.
+
+**And the constant is knowable.** `e->fe8` is the lane's scroll rate, and
+`Panel::resetLanes` @0x427680 seeds it from the director's `f320` - which
+`m420640` @0x420640 identifies as the .gds **MeasureScale**, forced to 1.6
+outside modes 6/7/8/9/12. `../docs/PORT-DELTAS.md` finding 16 ends "Nothing
+in the port consumes the scale yet; when the playfield does, it takes it
+from here." This is that moment. With `48/beat == 1` and `rate == 1` the
+resting geometry is **1.6 px per chart tick = 76.8 px per beat**.
+
+## 2. THE TWO SPEED MODELS ARE SWAPPED in `ez2/speed.h`
+
+`ez2/speed.h`'s header says "the twelve normal modes: an INDEX" (0..20 into
+the ladder at 0x48e6c8) and "CV2Mix: a PERCENT" (50..999). The binary has it
+the other way round.
+
+`EZ2DJMainGameDirector::m422f20` @0x422f20 (`src/ez2djkeys.cpp:60`), the
+effector's key sink:
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+`g_1b2eb6c == 1` is CV2Mix - proved on the other side of the tree by
+`src/songselectctor.cpp`, which takes `system\CV2Mix\SongName\%s.bmp` on
+that flag and `system\songname\%s.bmp` otherwise.
+
+**Three more sites agree**, and they are the ones that actually move the
+notes - each panel's `update2` picks the same way:
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+So for the twelve normal modes the scroll multiplier is
+**`g_speedPercent / 100`, a 50..999 percent in steps of 25**. The 21-entry
+0.25-step ladder is CV2Mix's, and `src/catchkeys.cpp` and `src/gfkeys.cpp`
+carry the same split.
+
+**Impact.** `ez2play --speed-index 0..20` and its 1.5x default apply CV2's
+model to every mode. The range is wrong (0.25..5.25 against 0.50..9.99), the
+step granularity is wrong, and the CV2 clamp to index 3 for StreetMix1st is
+attached to the wrong branch.
+
+## 3. A SPEED CHANGE EASES; the port snaps
+
+`chaseKeysScrollRate` (`src/gamepanels.cpp:6125`) moves the live rate
+**10% of the remaining gap per tick** and only then calls `setScrollRate`.
+The port assigns `speed` outright when the effector steps it.
+
+## 4. THE CHART CARRIES ITS OWN SCROLL MULTIPLIER, and the port drops it
+
+`KEZPlayer::applyEvent` @0x40fc50 (`src/kezplayer.cpp:175`):
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+and `g_1b2e708` is the third factor in every one of the chase targets above.
+`src/kezplayerreset.cpp:35` puts it back to 1.0 per stage.
+
+`NoteConvert` @0x410ef0 (`src/note.cpp`) is the on-disk-to-runtime map, and
+it renumbers:
+
+    on-disk  0 1 2 3 4 5 6 7  >=8
+    runtime  0 1 4 5 9 6 7 8  +2
+
+So runtime kind 7 is **on-disk type 6** - which `ez2/chart.h` declares as
+`EZ2_NOTE_T6 /* u32 payload */` and stores in `raw[2]` unread. It is a
+**float scroll multiplier**, and it multiplies the scroll rate directly.
+
+Two more names fall out of the same table, worth fixing in `chart.h` while
+it is open:
+
+* on-disk type **7** -> runtime 8 -> `Log("Stop")` and nothing else. The
+  port's `EZ2_NOTE_T7` is inert at run time.
+* on-disk type **3** -> runtime 5 -> `setSpeed(fvalue)`. The port's
+  `EZ2_NOTE_BPM` is right; recording it because the renumbering makes it
+  look wrong.
+
+## 5. TWO SCROLL RANDOMIZERS, per note and per lane
+
+* **Per note.** `SlotState.rate` is 1.0 from the stage setup
+  (`src/stagesetup.cpp:139`) and randomized to **1.0 .. 2.0** by
+  `SlotOwner::randomizeHits` @0x422a60. It scales that note's distance.
+* **Per lane.** `Panel::resetLanes` @0x427680 multiplies the lane's base
+  rate by **0.5 .. 2.5** when `slot->f4a4` is set, and `f3248[]` keeps that
+  factor so every later `setScrollRate` re-applies it.
+
+Neither has a port equivalent. Both are options rather than defaults, so
+this is a missing feature rather than a wrong default.
+
+## 6. THE IN-GAME OPTION TABLE is unmodelled
+
+`PlayerSlot::m42ebf0` @0x42ebf0 (`src/playeroption.cpp`) is forty options
+with an explicit ladder:
+
+    3, 5      scramble the run (3 with the lane check)   m421c30
+    4, 0x17   shuffle in quarter slices (4 with check)   m4219c0
+    0x15      rotate the lanes once                      rotateLanes
+    0x16      mirror                                     reverseLanes
+    0x11      re-apply the tracks
+    0x12      +5 life
+    0x13/0x14 speed down / up, clamped 0 .. 0x21 (33)
+    9/0x0a    CV2 only: speed index, clamped 0 .. 0x14 (20)
+    anything else, while option 7 is up: randomizeHits
+
+Turning an option **off** clears its word and resets ONLY the speed - every
+other effect is permanent for the run. The timed ones run from the clock's
+now over `+0x3e0` (x2 .. x10).
+
+Note the second speed counter: the per-player `f4e0`, range 0..33, distinct
+from both the effector's `g_speedIndex` and `g_speedPercent`.
+
+## 7. A MISSED NOTE IS SILENT, and the port sounds it
+
+The port plays a note's sample when its time passes, in both the autoplay
+and the MISS branches (`tools/ez2play.c:5685`), with the comment "a missed
+note must not silence the song". It never plays a sample on a hit.
+
+`KEZPlayer::applyEvent` @0x40fc50 (`src/kezplayer.cpp:153`):
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+`a->field_0x00` is the lane entry's KIND, written by `setKind` - and the
+stage setup gives **every one of the player's track handles kind 1**:
+
+    (the original statement is not quoted here)
+        src/stagesetup.cpp:132, src/gfstagesetup.cpp:118
+
+so the song clock's event walk **skips them**. `g_1b5f2e0` is the autoplay
+option (`include/judge.h:25` settles it), and it makes them kind **2** -
+which is precisely what makes autoplay audible. The on-demand path is
+`KEZPlayer::reseedLane` @0x40ffa0 (slot 32): given a lane it finds the
+record nearest the clock, "kind-1 records may sit exactly on the cursor",
+and re-runs bind / volume / pan / level. That is a keysound fired by a
+press.
+
+**Confirm before implementing:** `src/tinyleaves.cpp` comments `m40f520`
+@0x40f520 as "stop the channel's target and mute it" (slot 5 then slot 4
+with a zero). In this sequence - bind, volume, pan, then that - it can only
+be the retrigger, i.e. slot 4 is play-not-looped. The behavioural conclusion
+does not depend on the naming (it rests on the `!= 1` guard plus `setKind`,
+and on autoplay's kind 2 being what makes autoplay sound), but the naming
+should be settled. Filed in `REQUESTS.md`.
+
+## 8. A per-song speed floor
+
+`m422f20` again:
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+The speed cannot be stepped below index 2 on **11ambit**. One song, one
+constant, and the sort of thing only the binary would say.
+
+---
+
+## What was checked and found CLEAN
+
+* the judgement windows and the +3-tick widening (`ez2play.c:5249` cites
+  @0x430793; `../docs/judge-timing.md` agrees)
+* the hold machine end to end - findings 1-14 of `PORT-DELTAS.md`
+* the gauge deltas, the mode bonuses and the course doubling - finding 15
+* the score, combo, grade ladder and the two-player clamp - the oracle
+* the note counter against the hold starter - finding 12
+* the note-order options and all three shuffle veto rules - findings 13, 14
+* the .ez record layout and the hold length's bias of 6
