@@ -2640,18 +2640,24 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                     ezSoundPlay(snd_skin, 0);
                 }
                 break;
+            /* NO JOINING HERE. The song select never seats a player: every
+             * seat in the tree is taken at the TITLE (m44e680 @0x44e680,
+             * src/titleseat.cpp) or at the MODE select (m44b290 and its
+             * callers in src/modeselect*.cpp), and grepping the song
+             * select's own sources for addPlayer / addToListA / consume
+             * finds nothing at all. Its handlers read start only as a GATE -
+             * inputRubyMix @0x43b8d0 refuses the difficulty-open while
+             * `getState(4)` or `getState(5)` is down.
+             *
+             * The port let P2 toggle in here freely, so a game begun with
+             * one player could grow a second one at the song wheel. Both
+             * starts fall through to the back-out below, which is what
+             * m444ae0's "Key 4 (P1) / key 5 (P2) backs out to state 4"
+             * gives them. */
             case EZ_IN_P2_START:
-                /* The join - toggled, and announced through the move
-                 * sound; the field decides at stage time whether the mode
-                 * has a second half to give. */
-                g_p2_join = !g_p2_join;
-                if (snd_move) {
-                    ezSoundStop(snd_move);
-                    ezSoundPlay(snd_move, 0);
-                }
-                break;
             case EZ_IN_START:
-                /* BACK OUT, and nothing else. m444ae0: "Key 4 (P1) / key 5
+                /* BACK OUT, and nothing else - for EITHER side, which is
+                 * why P2's start falls in here. m444ae0: "Key 4 (P1) / key 5
                  * (P2) backs out to state 4". On the wheel START is only a
                  * GATE in the original - inputRubyMix refuses the
                  * difficulty-open while it is down - so it opens nothing. */
