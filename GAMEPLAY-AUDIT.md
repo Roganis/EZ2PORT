@@ -1,5 +1,9 @@
 # Gameplay audit — the port against the decomp, 2026-08-30
 
+**Six of the eight are fixed** (eec9264, 2cbe245); finding 5 is modelled with
+nothing to trigger it and finding 6 is a feature left open on purpose. Each
+carries its status under its own heading.
+
 A deliberate sweep of the PLAY screen, in the same spirit as the song-select
 pass that turned up the missing name rail, the inverted B2/B4 and the
 invented "SELECT DIFFICULTY" caption: not "what is missing" but **what the
@@ -23,6 +27,13 @@ built before the panel family was read and none of it cites an address.
 ---
 
 ## 1. THE SCROLL IS TICK-BASED. The port's is time-based.
+
+**STATUS: done** (eec9264). `ez2/scroll.[ch]` carries the placement, the
+chase and the two randomiser factors; `ez2_tempo_tick_at_ms_f` gives the
+fractional cursor; `ez2_song_ini_apply_measure_scale` is called at last, by
+both `ez2play` and `ez2judge`. `tests/test_scroll.c` pins the geometry and
+the property that matters most - that at the millisecond judgement calls a
+note due, the draw has it exactly on the line, across two tempo changes.
 
 **The port** (`tools/ez2play.c`, `draw_playfield`):
 
@@ -65,6 +76,10 @@ resting geometry is **1.6 px per chart tick = 76.8 px per beat**.
 
 ## 2. THE TWO SPEED MODELS ARE SWAPPED in `ez2/speed.h`
 
+**STATUS: done** (eec9264). The header carries the evidence,
+`ez2_speed_uses_index()` answers it, and `--speed` is the dial rather than a
+pixel rate.
+
 `ez2/speed.h`'s header says "the twelve normal modes: an INDEX" (0..20 into
 the ladder at 0x48e6c8) and "CV2Mix: a PERCENT" (50..999). The binary has it
 the other way round.
@@ -95,11 +110,18 @@ attached to the wrong branch.
 
 ## 3. A SPEED CHANGE EASES; the port snaps
 
+**STATUS: done** (eec9264) - `ez2_scroll_tick`, including the absence of a
+snap.
+
 `chaseKeysScrollRate` (`src/gamepanels.cpp:6125`) moves the live rate
 **10% of the remaining gap per tick** and only then calls `setScrollRate`.
 The port assigns `speed` outright when the effector steps it.
 
 ## 4. THE CHART CARRIES ITS OWN SCROLL MULTIPLIER, and the port drops it
+
+**STATUS: done** (eec9264). Collected at load and walked by the cursor.
+Scanning all 12,359 shipped charts found 6333 of these across 24 files, so
+this was live data and not a dormant field.
 
 `KEZPlayer::applyEvent` @0x40fc50 (`src/kezplayer.cpp:175`):
 
@@ -129,6 +151,12 @@ it is open:
 
 ## 5. TWO SCROLL RANDOMIZERS, per note and per lane
 
+**STATUS: modelled, no trigger** (eec9264). `ez2_scroll_offset` takes both
+factors and `test_scroll.c` pins them, so the geometry is right the moment
+something sets them. Nothing does: both are in-game OPTIONS and the port has
+no in-game option input (finding 6). Wiring one would mean inventing a
+binding, which is the mistake this audit exists to undo.
+
 * **Per note.** `SlotState.rate` is 1.0 from the stage setup
   (`src/stagesetup.cpp:139`) and randomized to **1.0 .. 2.0** by
   `SlotOwner::randomizeHits` @0x422a60. It scales that note's distance.
@@ -140,6 +168,15 @@ Neither has a port equivalent. Both are options rather than defaults, so
 this is a missing feature rather than a wrong default.
 
 ## 6. THE IN-GAME OPTION TABLE is unmodelled
+
+**STATUS: open, and deliberately.** The port already has the ALGORITHMS -
+`ez2/noteorder.c` implements the windowed scramble, the quarter-slice
+shuffle, mirror and rotate, with all three modes' veto rules
+(`PORT-DELTAS` findings 13 and 14) - and the effector already drives the
+speed. What is missing is the forty-slot option WORD and the input that
+sets it mid-song, and the cabinet reaches it through a panel the port does
+not draw. That is a feature, not a correction, and it should be built from
+the panel outward rather than bolted to a spare key.
 
 `PlayerSlot::m42ebf0` @0x42ebf0 (`src/playeroption.cpp`) is forty options
 with an explicit ladder:
@@ -162,6 +199,9 @@ Note the second speed counter: the per-player `f4e0`, range 0..33, distinct
 from both the effector's `g_speedIndex` and `g_speedPercent`.
 
 ## 7. A MISSED NOTE IS SILENT, and the port sounds it
+
+**STATUS: done** (2cbe245). `keysound_pick()` is reseedLane's search,
+midpoint test included; the scheduled play is autoplay-only.
 
 The port plays a note's sample when its time passes, in both the autoplay
 and the MISS branches (`tools/ez2play.c:5685`), with the comment "a missed
@@ -194,6 +234,10 @@ and on autoplay's kind 2 being what makes autoplay sound), but the naming
 should be settled. Filed in `REQUESTS.md`.
 
 ## 8. A per-song speed floor
+
+**STATUS: done** (2cbe245) - `ez2_speed_min_index` / `ez2_speed_step_song`,
+applied at the seed as well as at the step, with the variant tag trimmed
+first the way `g_songInfoName` is.
 
 `m422f20` again:
 

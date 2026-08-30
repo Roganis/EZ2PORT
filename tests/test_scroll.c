@@ -179,6 +179,67 @@ static void test_fractional_cursor(void)
     ez2_tempo_free(&t);
 }
 
+/* THE PROPERTY THAT KEEPS THE FIELD HONEST. Judgement runs on
+   milliseconds and the draw runs on ticks, so the two must agree about when
+   a note reaches the line - otherwise the picture says KOOL while the
+   scorer says early. They agree because the cursor is the exact inverse of
+   the note's own timestamp: p->time_ms is ez2_tempo_ms(p->tick), and
+   now_tick is ez2_tempo_tick_at_ms_f(now). Checked here across a tempo
+   change, where a round trip has the most to go wrong. */
+static void test_draw_and_judge_agree(void)
+{
+    ez2_chart c;
+    ez2_tempo t;
+    ez2_note  notes[3];
+    ez2_track tr;
+    ez2_scroll s;
+    unsigned int ticks[6] = { 0, 47, 96, 192, 193, 1000 };
+    int i, worst_ok = 1;
+
+    memset(&c, 0, sizeof c);
+    memset(&tr, 0, sizeof tr);
+    memset(notes, 0, sizeof notes);
+    notes[0].tick = 0;   notes[0].type = EZ2_NOTE_BPM; notes[0].bpm = 120.0f;
+    notes[1].tick = 192; notes[1].type = EZ2_NOTE_BPM; notes[1].bpm = 237.5f;
+    notes[2].tick = 900; notes[2].type = EZ2_NOTE_BPM; notes[2].bpm =  88.0f;
+    tr.notes = notes; tr.note_count = 3;
+    c.tracks = &tr; c.track_count = 1;
+    c.ticks_per_measure = 192; c.bpm = 120.0f;
+
+    if (ez2_tempo_build(&c, &t) != 0) {
+        check(0, "the three-tempo fixture builds");
+        return;
+    }
+    ez2_scroll_init(&s, EZ2_SCROLL_MEASURE_SCALE, EZ2_SCROLL_BEAT, 2.5f);
+
+    for (i = 0; i < 6; i++) {
+        double ms  = ez2_tempo_ms(&t, ticks[i], 192);
+        double cur = ez2_tempo_tick_at_ms_f(&t, ms, 192);
+        float  y   = ez2_scroll_y(&s, 400.0f, (double)ticks[i], cur,
+                                  1.0f, 1.0f);
+
+        if (fabs(cur - (double)ticks[i]) > 1e-6 || fabsf(y - 400.0f) > 1e-3f)
+            worst_ok = 0;
+    }
+    check(worst_ok,
+          "at the millisecond judgement calls a note due, the draw has it "
+          "exactly on the line - across two tempo changes");
+
+    /* And the sign is right on both sides of it. */
+    {
+        double ms = ez2_tempo_ms(&t, 192, 192);
+        double early = ez2_tempo_tick_at_ms_f(&t, ms - 30.0, 192);
+        double late  = ez2_tempo_tick_at_ms_f(&t, ms + 30.0, 192);
+
+        check(ez2_scroll_y(&s, 400.0f, 192.0, early, 1.0f, 1.0f) < 400.0f,
+              "a note not yet due is ABOVE the line");
+        check(ez2_scroll_y(&s, 400.0f, 192.0, late, 1.0f, 1.0f) > 400.0f,
+              "and one already past is below it");
+    }
+
+    ez2_tempo_free(&t);
+}
+
 int main(void)
 {
     test_resting_geometry();
@@ -187,6 +248,7 @@ int main(void)
     test_randomisers();
     test_bpm_change_keeps_spacing();
     test_fractional_cursor();
+    test_draw_and_judge_agree();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;
