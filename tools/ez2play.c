@@ -1746,7 +1746,7 @@ no_list:
            off the right edge. */
         ezDrawText(16, SCREEN_H - 26,
                    "SCRATCH SONG  B1/B5 LEVEL  FX2/FX3 CAT  FX1 OPTIONS  "
-                   "ENTER PLAY",
+                   "FX4 LIST  ENTER PLAY",
                    0xff707070);
     }
 }
@@ -2030,21 +2030,35 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                     /* Back out of the difficulty pick - the original's
                      * key 4 returns state 5 to the wheel. */
                     phase = 0;
-                    break;
                 }
-                /* The text list toggle - a port convenience; the game's
-                 * page has no text list (see SelectState.list_on). */
-                st->list_on = !st->list_on;
+                /* AND NOTHING ELSE. B3 used to toggle the text list, which
+                 * put a menu panel on a PLAY key - the cabinet's B3 is one
+                 * of the three (cab 0x0a / 0x0c / 0x0e) that open the
+                 * difficulty page, never a list. The list moved to FX4. */
                 break;
             case EZ_IN_EFFECT4:
-                if (phase == 1 || !st->opt_on)
+                if (phase == 1)
                     break;
-                /* BGA display, g_37dced0 @0x37dced0 - 0 BG ON, 1 BLACK,
-                 * 2 BG OFF (cardreader/03-player-options.md). inputRubyMix
-                 * steps it on cab 9 while the layer is up. The port draws
-                 * the BGA off --bga rather than off an option, so this
-                 * tracks the counter and nothing reads it yet. */
-                st->opt_bga = (st->opt_bga + 1) % 3;
+                if (st->opt_on) {
+                    /* BGA display, g_37dced0 @0x37dced0 - 0 BG ON, 1 BLACK,
+                     * 2 BG OFF (cardreader/03-player-options.md).
+                     * inputRubyMix steps it on cab 9 while the layer is up.
+                     * The port draws the BGA off --bga rather than off an
+                     * option, so this tracks the counter and nothing reads
+                     * it yet. */
+                    st->opt_bga = (st->opt_bga + 1) % 3;
+                    break;
+                }
+                /* THE TEXT LIST, parked here. With the layer DOWN the
+                 * cabinet's cab 9 is the TARGETBAR toggle - update2
+                 * @0x446540 flips g_1b2eb74 on it, gated on neither pedal -
+                 * and that is a play-field feature the port does not model,
+                 * so the slot is free. The list itself stays a port
+                 * convenience: the game's own page has no text list
+                 * (f_dc, the only list panel, is CV2Mix's alone -
+                 * src/songselectcv2page.cpp). It is here rather than on B3
+                 * because a play key should not raise a menu panel. */
+                st->list_on = !st->list_on;
                 break;
             case EZ_IN_EFFECT2:
             case EZ_IN_EFFECT3: {
