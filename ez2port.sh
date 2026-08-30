@@ -55,6 +55,22 @@ fi
 BIN="$HERE/build/ez2play"
 [ -x "$BIN" ] || fail "$BIN is not built - from $HERE/build run: cmake .. && make ez2play"
 
+# STALENESS IS THE EXPENSIVE FAILURE HERE, because it does not look like one:
+# a fix lands, the binary is not rebuilt, and the screen still shows the old
+# bug - so the fix gets reported as not working and re-investigated. It is an
+# easy trap to fall into because there are TWO build trees: check.sh builds
+# `build-check/` and this script launches `build/`, and building one leaves
+# the other behind. So say so, loudly, rather than launching quietly.
+STALE="$(find "$HERE/ez2" "$HERE/tools" "$HERE/scene" "$HERE/platform" \
+              "$HERE/media" "$HERE/shims" \( -name '*.c' -o -name '*.h' \) \
+              -newer "$BIN" -print -quit 2>/dev/null)"
+if [ -n "$STALE" ]; then
+    echo "ez2port: WARNING - $BIN is older than $STALE" >&2
+    echo "ez2port:           rebuild first: cmake --build $HERE/build" >&2
+    command -v notify-send >/dev/null &&
+        notify-send "EZ2PORT" "the binary is out of date - rebuild build/"
+fi
+
 # --save is what the cabinet does: finishing a chart writes its top five,
 # and a placing session gets the name-entry screen. It touches only the
 # rank_*.bin files beside the sounds.
