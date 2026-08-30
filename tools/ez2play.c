@@ -1546,81 +1546,6 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
          * else claims that half. */
         draw_rank_table(st, 120.0f, 89.0f);
 
-        /* THE OPTION PANEL, on its slide. Its row 4 slot 0 is the
-         * note-arrangement icon - the ctor seeds it
-         * `setCell(4, 0, f_bfee8[g_37dcecc])` and the table is
-         * EFFECTOR_RANDOM_OFF / _RANDOM / _SRANDOM / _PS / _FR / _MRANDOM /
-         * _HRANDOM / _MIRROR / _MIRROR_A / _KEY / _SP, which is the port's
-         * own option order - so the cell is re-set whenever the option
-         * moves rather than every frame (set_texture reloads the image). */
-        if (st->optpanel && st->opt_slide > 0.0f) {
-            /* THE PANEL'S FOUR READOUT ROWS, and they differ per PAGE - the
-             * per-mode handler re-seeds them every tick under
-             * `if (f_20c6bc >= 1)` (songselectinput.cpp:638):
-             *
-             *   page one  row3 EFFECTOR_CATE_1   row4 note arrangement
-             *             row5 f_bfe9c[g_37dcea4]  row6 fixed
-             *   page two  row3 EFFECTOR_CATE_2   row4 f_bfed4[g_37dcec8]
-             *             row5 f_bfe5c[..]         row6 f_bff58[BGA]
-             *
-             * Row 3 is the CATEGORY plate, which is what makes the second
-             * press read CATEGORY 02 rather than leaving 01 on screen.
-             * Rows 3, 4 and 6 are driven here; row 5's two tables are not
-             * modelled. Cells are set only when their value MOVES, because
-             * set_texture reloads the image. */
-            static const char *const kOptIcon[] = {
-                "RANDOM_OFF", "RANDOM", "SRANDOM", "PS", "FR", "MRANDOM",
-                "HRANDOM", "MIRROR", "MIRROR_A", "KEY", "SP"
-            };
-            static const char *const kFadeIcon[] = {
-                "FADEOUT_OFF", "FADEOUT", "FADEIN", "BLINK"
-            };
-            static const char *const kBgIcon[] = {
-                "BG_ON", "BLACK", "BG_OFF"
-            };
-            int want = (st->opt_page == 1) ? st->order : -1;
-
-            if (st->optpanel_page != st->opt_page) {
-                char ip[256];
-
-                snprintf(ip, sizeof ip,
-                         "system\\SongSelect\\Effector\\EFFECTOR_CATE_%d.bmp",
-                         st->opt_page);
-                ez2_bga_clip_set_texture(st->optpanel, 3, 0, ip);
-                st->optpanel_page = st->opt_page;
-                st->optpanel_order = -2;   /* rows 4/6 belong to the page */
-            }
-            if (st->optpanel_order != want) {
-                char ip[256];
-
-                if (st->opt_page == 1 && st->order >= 0 && st->order < 11)
-                    snprintf(ip, sizeof ip,
-                             "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
-                             kOptIcon[st->order]);
-                else
-                    snprintf(ip, sizeof ip,
-                             "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
-                             kFadeIcon[st->opt_c8 & 3]);
-                ez2_bga_clip_set_texture(st->optpanel, 4, 0, ip);
-                if (st->opt_page == 2) {
-                    snprintf(ip, sizeof ip,
-                             "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
-                             kBgIcon[st->opt_bga % 3]);
-                    ez2_bga_clip_set_texture(st->optpanel, 6, 0, ip);
-                }
-                st->optpanel_order = want;
-            }
-            if (ez2_bga_clip_frames(st->optpanel) > 0)
-                ez2_bga_clip_draw_at(st->optpanel,
-                                     frames % ez2_bga_clip_frames(st->optpanel),
-                                     511.0f - st->opt_slide, 0.0f);
-        }
-        if (st->stylepanel && st->opt_slide > 0.0f &&
-            ez2_bga_clip_frames(st->stylepanel) > 0)
-            ez2_bga_clip_draw_at(st->stylepanel,
-                                 frames % ez2_bga_clip_frames(st->stylepanel),
-                                 833.0f - st->opt_slide, 317.0f);
-
         if (!st->carousel_tried) {
             st->carousel_tried = 1;
             st->discmask  = ezTextureLoad("system\\disc\\disc-mask.bmp");
@@ -1868,6 +1793,88 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
     }
 
 no_list:
+    /* THE OPTION PANEL IS DRAWN LAST, over everything else. update
+       @0x443380 refreshes its two charts AFTER the page draw and after the
+       course-panel cluster - m434080's BPM, drawLevels,
+       drawCourseRankTable, m4394e0 - so it covers the disc and the
+       difficulty numbers rather than sliding in behind them. It used to be
+       emitted right after the ranking table, which is near the TOP of the
+       page's own drawing. */
+    /* THE OPTION PANEL, on its slide. Its row 4 slot 0 is the
+     * note-arrangement icon - the ctor seeds it
+     * `setCell(4, 0, f_bfee8[g_37dcecc])` and the table is
+     * EFFECTOR_RANDOM_OFF / _RANDOM / _SRANDOM / _PS / _FR / _MRANDOM /
+     * _HRANDOM / _MIRROR / _MIRROR_A / _KEY / _SP, which is the port's
+     * own option order - so the cell is re-set whenever the option
+     * moves rather than every frame (set_texture reloads the image). */
+    if (st->optpanel && st->opt_slide > 0.0f) {
+        /* THE PANEL'S FOUR READOUT ROWS, and they differ per PAGE - the
+         * per-mode handler re-seeds them every tick under
+         * `if (f_20c6bc >= 1)` (songselectinput.cpp:638):
+         *
+         *   page one  row3 EFFECTOR_CATE_1   row4 note arrangement
+         *             row5 f_bfe9c[g_37dcea4]  row6 fixed
+         *   page two  row3 EFFECTOR_CATE_2   row4 f_bfed4[g_37dcec8]
+         *             row5 f_bfe5c[..]         row6 f_bff58[BGA]
+         *
+         * Row 3 is the CATEGORY plate, which is what makes the second
+         * press read CATEGORY 02 rather than leaving 01 on screen.
+         * Rows 3, 4 and 6 are driven here; row 5's two tables are not
+         * modelled. Cells are set only when their value MOVES, because
+         * set_texture reloads the image. */
+        static const char *const kOptIcon[] = {
+            "RANDOM_OFF", "RANDOM", "SRANDOM", "PS", "FR", "MRANDOM",
+            "HRANDOM", "MIRROR", "MIRROR_A", "KEY", "SP"
+        };
+        static const char *const kFadeIcon[] = {
+            "FADEOUT_OFF", "FADEOUT", "FADEIN", "BLINK"
+        };
+        static const char *const kBgIcon[] = {
+            "BG_ON", "BLACK", "BG_OFF"
+        };
+        int want = (st->opt_page == 1) ? st->order : -1;
+
+        if (st->optpanel_page != st->opt_page) {
+            char ip[256];
+
+            snprintf(ip, sizeof ip,
+                     "system\\SongSelect\\Effector\\EFFECTOR_CATE_%d.bmp",
+                     st->opt_page);
+            ez2_bga_clip_set_texture(st->optpanel, 3, 0, ip);
+            st->optpanel_page = st->opt_page;
+            st->optpanel_order = -2;   /* rows 4/6 belong to the page */
+        }
+        if (st->optpanel_order != want) {
+            char ip[256];
+
+            if (st->opt_page == 1 && st->order >= 0 && st->order < 11)
+                snprintf(ip, sizeof ip,
+                         "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
+                         kOptIcon[st->order]);
+            else
+                snprintf(ip, sizeof ip,
+                         "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
+                         kFadeIcon[st->opt_c8 & 3]);
+            ez2_bga_clip_set_texture(st->optpanel, 4, 0, ip);
+            if (st->opt_page == 2) {
+                snprintf(ip, sizeof ip,
+                         "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
+                         kBgIcon[st->opt_bga % 3]);
+                ez2_bga_clip_set_texture(st->optpanel, 6, 0, ip);
+            }
+            st->optpanel_order = want;
+        }
+        if (ez2_bga_clip_frames(st->optpanel) > 0)
+            ez2_bga_clip_draw_at(st->optpanel,
+                                 frames % ez2_bga_clip_frames(st->optpanel),
+                                 511.0f - st->opt_slide, 0.0f);
+    }
+    if (st->stylepanel && st->opt_slide > 0.0f &&
+        ez2_bga_clip_frames(st->stylepanel) > 0)
+        ez2_bga_clip_draw_at(st->stylepanel,
+                             frames % ez2_bga_clip_frames(st->stylepanel),
+                             833.0f - st->opt_slide, 317.0f);
+
     if (phase == 1) {
         ezDrawText(371, 340, "SELECT DIFFICULTY", 0xff46e1ff);
         ezDrawText(16, SCREEN_H - 26,
