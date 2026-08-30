@@ -3430,7 +3430,8 @@ static int run_name_entry(const char *root, const char *mode_name,
  * Common/pressstart.str, with Title.ssf behind them, until START. Returns 1
  * to proceed, 0 when the window closed. Under --auto it proceeds after a
  * short beat so the arcade loop stays testable unattended. */
-static int run_title(const char *root, const char *shot, int auto_go)
+static int run_title(const char *root, const char *shot, int auto_go,
+                     int fast)
 {
     /* TitleDirector's ctor clears the secret-table flag (g_1b2eb70 = 0
      * @0x44e9b0's field defaults) - a new credit starts on the normal
@@ -3438,10 +3439,10 @@ static int run_title(const char *root, const char *shot, int auto_go)
     ez2_ranking_set_alt(0);
 
     char path[2048];
-    ez2_bga_clip *loop = 0, *logo = 0, *press = 0;
+    ez2_bga_clip *loop = 0, *logo = 0, *press = 0, *outro = 0;
     EzSound *bgm = 0;
     Fade fd;
-    int frames = 0, go = 0;
+    int frames = 0, go = 0, go_frame = 0;
 
     if (ez2_vfs_resolve(root, "system\\title\\titleloop\\Title.str",
                         path, sizeof path))
@@ -3461,6 +3462,18 @@ static int run_title(const char *root, const char *shot, int auto_go)
     if (ez2_vfs_resolve(root, "system\\title\\Common\\pressstart.str",
                         path, sizeof path))
         press = ez2_bga_clip_open(path);
+    /* THE CLOSING ANIMATION. START does not cut to the mode select: the
+       handoff @0x44dec0 (TitleDirector::m44dec0, matched) sets m_attract, and
+       from that frame update @0x44df60 ticks m_82c - Title_Outro\Intro.str,
+       attached with the loop flag CLEAR so it plays once - in place of the
+       prompt, and the screen ends when that chart reports done (`if
+       (c->isDone()) soundBank->v0(1)`). The background and the logo keep
+       running underneath, because update ticks them before the branch.
+       The clip carries its own black layers (0_black.bmp on three of its
+       six), so it fades itself out and wants no fade of ours over it. */
+    if (ez2_vfs_resolve(root, "system\\title\\Title_Outro\\Intro.str",
+                        path, sizeof path))
+        outro = ez2_bga_clip_open(path);
     if (ez2_vfs_resolve(root, "system\\title\\Title.ssf", path, sizeof path))
         bgm = ezSoundLoad(path);
     if (bgm)
@@ -3472,11 +3485,33 @@ static int run_title(const char *root, const char *shot, int auto_go)
         EzInputEvent ev[32];
         int nev, k;
 
-        if (go && fade_gone(&fd, frames))
+        if (go && outro && ez2_bga_clip_frames(outro) > 0) {
+            int n = ez2_bga_clip_frames(outro);
+
+            if (frames - go_frame >= n)
+                break;
+            /* THE TAIL IS A HOLD, and it is the original's hold: the chart
+               runs 240 frames but its moving layer (41 cells) has its last
+               pose at 81, so the corridor rush finishes in ~1.4s and the
+               remaining ~2.6s is the last frame held until isDone. The
+               engine covers that with the ScrFader m44dec0 orders at START
+               (@0x450420, a 2->2 fade); the port's own fade is ten frames,
+               so starting it at START would simply hide the animation.
+               Running it over the last ten frames instead keeps the
+               animation visible and still leaves on a fade rather than a
+               cut. The clip's three black layers do NOT black the screen
+               here: the corridor layer above them draws with ONE/ZERO and
+               overwrites them. */
+            if (frames - go_frame >= n - FADE_OUT_FRAMES)
+                fade_leave(&fd, frames);
+        } else if (go && fade_gone(&fd, frames)) {
             break;
+        }
         if (!go && auto_go && frames >= 30) {
             go = 1;
-            fade_leave(&fd, frames);
+            go_frame = frames;
+            if (!outro)
+                fade_leave(&fd, frames);
         }
 
         ezBeginFrame();
@@ -3485,7 +3520,11 @@ static int run_title(const char *root, const char *shot, int auto_go)
             ez2_bga_clip_draw(loop, frames % ez2_bga_clip_frames(loop));
         if (logo && ez2_bga_clip_frames(logo) > 0)
             ez2_bga_clip_draw(logo, frames % ez2_bga_clip_frames(logo));
-        if (press && ez2_bga_clip_frames(press) > 0)
+        /* The prompt until START, the closing chart after it - the same
+           either/or the original's update makes on m_attract. */
+        if (go && outro && ez2_bga_clip_frames(outro) > 0)
+            ez2_bga_clip_draw(outro, frames - go_frame);
+        else if (press && ez2_bga_clip_frames(press) > 0)
             ez2_bga_clip_draw(press, frames % ez2_bga_clip_frames(press));
         if (!loop)
             ezDrawText(240, 220, "EZ2PORT - PRESS START", 0xffffffff);
@@ -3500,9 +3539,13 @@ static int run_title(const char *root, const char *shot, int auto_go)
         for (k = 0; k < nev; k++)
             if (ev[k].down && ev[k].channel == EZ_IN_START && !go) {
                 go = 1;
-                fade_leave(&fd, frames);
+                go_frame = frames;
+                if (!outro)
+                    fade_leave(&fd, frames);
             }
-        ezSleepMs(16);
+        /* --fast keeps every frame but stops waiting for it, so the closing
+           chart's four seconds do not land on the test suite's wall clock. */
+        ezSleepMs(fast ? 0 : 16);
     }
     if (bgm) {
         ezSoundStop(bgm);
@@ -3511,6 +3554,7 @@ static int run_title(const char *root, const char *shot, int auto_go)
     ez2_bga_clip_free(loop);
     ez2_bga_clip_free(logo);
     ez2_bga_clip_free(press);
+    ez2_bga_clip_free(outro);
     return go && ezPlatformPump();
 }
 
@@ -4954,7 +4998,7 @@ tables_done:
             char mode_buf[24];
 
             if (!mode_arg) {
-                if (!run_title(root, shot, auto_play))
+                if (!run_title(root, shot, auto_play, fast))
                     break;
                 if (!run_mode_select(root, mode_buf, sizeof mode_buf, shot,
                                      auto_play))
