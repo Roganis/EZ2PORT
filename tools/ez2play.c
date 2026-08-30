@@ -2638,8 +2638,20 @@ static int run_clip_screen(ez2_bga_clip *clip, const char *sound_path,
 
     if (frame_limit >= 0 && (last <= 0 || frame_limit < last))
         last = frame_limit;
+    /* LOOPING, because the originals do: the game-over sample is made
+       `createSample("system\\gameover\\gameover.wav", 1, 0)`
+       (src/directors.cpp:853) and the mode intro's
+       `createSample("System\\ModeSelect\\ModeIntro.wav", 1, 0)`
+       (src/modeselectctor.cpp) - the second argument is the loop flag, the
+       same one ranking_bgm and the result BGM carry.
+       INAUDIBLE AS THINGS STAND, and said so rather than dressed up: both
+       samples outlast their clips (gameover 3.92s against 120 frames = 2.0s,
+       ModeIntro 4.64s against 65 = 1.08s) and this screen ends with its
+       clip, so the loop point is never reached. It matters the moment a
+       clip screen is held longer than its sound - which is what the flag is
+       there for. The stop below ends it either way. */
     if (snd)
-        ezSoundPlay(snd, 0);
+        ezSoundPlay(snd, 1);
 
     while (ezPlatformPump()) {
         EzInputEvent ev[32];
