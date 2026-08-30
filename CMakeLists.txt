@@ -32,6 +32,7 @@ add_library(ez2core STATIC
   ez2/chart.c
   ez2/ssf.c
   ez2/ezi.c
+  ez2/opini.c
   ez2/songini.c
   ez2/score.c
   ez2/scroll.c

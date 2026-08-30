@@ -23,7 +23,12 @@ typedef struct {
     EzTexture *bar;                      /* PressBarTexture */
     EzTexture *note[NOTE_FRAMES];        /* NoteAniTexture prefix + 0..N */
     int        note_frames;
-    float      bar_h;                    /* the rising press bar's height */
+    /* THE PRESS BEAM - Panel::m42a450 @0x42a450 and TrackSink::m4299e0
+     * @0x4299e0. `bar_h` is the original's ff4 (the level) and `bar_state`
+     * its ff8: 0 idle and DRAWN NOT AT ALL, 1 growing, 2 shrinking. */
+    float      bar_h;
+    int        bar_state;
+    int        bar_was_down;
     /* the bomb on this lane: which frame it is on, or -1 */
     int        bomb_frame;
     double     bomb_at;
@@ -377,15 +382,51 @@ void ez2_skin_tick(ez2_skin *s, double now_ms, const int *lane_down, int lanes)
 
         if (!t->present || !t->enable)
             continue;
-        /* The press bar grows while the key is down and shrinks after, at the
-         * file's own rates (pixels per second read as per-tick speeds; the
-         * shipped values - 300 up, 40 down - read well as px/s at 60 Hz). */
-        if (lane_down && lane_down[i])
-            L->bar_h += (float)t->bar_grow * (float)dt * 4.0f;
-        else
-            L->bar_h -= (float)t->bar_shrink * (float)dt * 4.0f;
-        if (L->bar_h > mx) L->bar_h = mx;
-        if (L->bar_h < 0.0f) L->bar_h = 0.0f;
+
+        /* THE PRESS BEAM, per the two functions that own it.
+         *
+         * TrackSink::m4299e0 @0x4299e0 takes the key EDGE, not the held
+         * state:
+         *
+         *     (a quoted block of the reconstruction is left out of this copy)
+         *
+         * so a press RESTARTS the beam from nothing - re-pressing part way
+         * through a shrink snaps it back and regrows, which is most of what
+         * the beam looks like in play.
+         *
+         * Panel::m42a450 @0x42a450 then steps it ONCE PER TICK by the file's
+         * own numbers, flat - no delta time anywhere:
+         *
+         *     state 1: ff4 += f60 (GrowUpSpeed), clamped to f5c (MaxHeight)
+         *     state 2: ff4 -= f64 (ShrinkSpeed); at or below 0 the level
+         *              goes to 0.0001f and the state to 0
+         *     state 0: the item is SKIPPED - nothing is drawn
+         *
+         * The port read the two speeds as pixels per SECOND and multiplied
+         * by an invented 4, which at the shipped 70/70 and 60 Hz filled a
+         * 300px bar in about a second where the game fills it in four and a
+         * half TICKS. That is the "behaves weirdly". */
+        if (lane_down && lane_down[i]) {
+            if (!L->bar_was_down) {
+                L->bar_state = 1;
+                L->bar_h = 0.0001f;
+            }
+            L->bar_was_down = 1;
+        } else {
+            if (L->bar_was_down)
+                L->bar_state = 2;
+            L->bar_was_down = 0;
+        }
+        if (L->bar_state == 1) {
+            L->bar_h += (float)t->bar_grow;
+            if (L->bar_h > mx) L->bar_h = mx;
+        } else if (L->bar_state == 2) {
+            L->bar_h -= (float)t->bar_shrink;
+            if (0.0f >= L->bar_h) {
+                L->bar_h = 0.0001f;
+                L->bar_state = 0;
+            }
+        }
         L->bomb_frame = -1;
         if (L->bomb_at > 0.0 && s->bomb_frames > 0) {
             int delay = s->pvi.cool_bomb.frame_delay > 0 ? s->pvi.cool_bomb.frame_delay : 1;
@@ -426,10 +467,17 @@ void ez2_skin_draw_bed(ez2_skin *s)
             ezDrawRect(x + w - (float)t->right_line_w, y, x + w, y + h,
                        argb(t->right_line));
 
-        /* The press bar rises from the key while it is held. */
-        if (L->bar_h > 0.5f && L->bar)
-            blit(L->bar, x, (float)t->press_y - L->bar_h, w, L->bar_h,
-                 argb(t->bar_color), 5, 6);
+        /* THE PRESS BEAM. m42a450 @0x42a450 draws it under a fixed 2/2 -
+         * not the lane's BKAlphaFunc and not the key plate's - at the
+         * TRACK's own x and width, with its foot pinned to the track's
+         * bottom edge (`f08 + f10`, i.e. Coord.y + Size.h) and its top at
+         * that minus the level, ROUNDED. An idle lane draws nothing at all;
+         * a shrinking one still draws. */
+        if (L->bar_state != 0 && L->bar) {
+            float top = (float)(int)(y + h - L->bar_h + 0.5f);
+
+            blit(L->bar, x, top, w, L->bar_h, argb(t->bar_color), 2, 2);
+        }
     }
 
     /* The key panel bitmap and the groove light's back plate. */

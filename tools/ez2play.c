@@ -38,6 +38,7 @@
 #include "../ez2/mixparam.h"
 #include "../ez2/mode.h"
 #include "../ez2/noteorder.h"
+#include "../ez2/opini.h"
 #include "../ez2/ranking.h"
 #include "../ez2/score.h"
 #include "../ez2/scroll.h"
@@ -5163,6 +5164,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     double speed_flash_until = -1.0;
     double vclock = 0.0;
     double now_tick = 0.0;                     /* the scroll's cursor */
+    int    o_bga = 1;                          /* resolved from the ini */
     double miss_window_ms = 0.0;               /* the widest MISS window on the chart */
     char sibling[2048];
     unsigned char *chart_bytes = 0, *ini_text = 0, *ezi_text = 0;
@@ -5298,6 +5300,36 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
 
     /* The effector panel - by the mode the lanes came from, which for CV2
      * charts is the sub-mode (the descriptor rule above). */
+    /* THE DIAL. CV2Mix runs the 0..20 index and every other mode the
+     * 50..999 percent - m422f20 @0x422f20 gates on the CV2 flag, and
+     * ez2/speed.h had the two the wrong way round until 2026-08-30.
+     * --speed-index keeps naming an index because that is its documented
+     * interface; on a non-CV2 mode it is converted to the percent the
+     * game's own dial would carry.
+     *
+     * DECIDED HERE, above the effector's first stamp, because that stamp
+     * SHOWS the dial and was reading the pre-dial default of 100. */
+    if (o->speed_pct > 0) {
+        live_pct = ez2_speed_step_by(o->speed_pct, 0);   /* clamp only */
+    } else if (o->speed_index >= 0) {
+        /* THE ONE PER-SONG FLOOR (m422f20's CV2 step-down arm): on 11ambit
+         * the index cannot go below 2. It lives in the INDEX branch, so on
+         * the cabinet it is CV2Mix's rule; --speed-index is that same index
+         * offered on every mode as a convenience, so the floor travels with
+         * it. The game compares g_songInfoName, the variant-trimmed name
+         * (m430f50 @0x430f50), so "cv2mix1p-11ambit-5s1" has to become
+         * "11ambit" first - what strip_variant does for the titles. */
+        char stem[160];
+        int ix;
+
+        snprintf(stem, sizeof stem, "%s", id.stem);
+        strip_variant(stem);
+        ix = ez2_speed_step_song(o->speed_index, 0, EZ2_SPEED_STEPS - 1, stem);
+        live_pct = ez2_speed_percent(ix);
+    } else if (!ez2_speed_uses_index(id.mode)) {
+        live_pct = EZ2_SPEED_PCT_DEFAULT;
+    }
+
     fx_load(&fx, root, gds_mode);
     fx_stamp(&fx, (int)(chart.bpm + 0.5f), live_pct,
              ez2_scroll_bpm((int)(chart.bpm + 0.5f), live_pct));
@@ -5372,11 +5404,25 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
      * scaled by a constant of the playfield's choosing - kept at the old
      * default's value so --speed and --speed-index agree at index 5. */
 
-    /* THE BGA, if this song has one - 283 of the library's 436 do, so absent
-     * is the normal case and not worth a warning. Its clock is the same
-     * `now` the notes use, minus the lead-in: the scene starts when the chart
-     * does, not when the window opens. */
-    if (o->bga && root && id.stem[0] &&
+    /* THE BGA IS ON BY DEFAULT, and it was not - it sat behind an opt-in
+     * --bga, so a real session (ez2port.sh passes neither) never showed one.
+     * The game has no per-run switch: EZ2DJMainGameDirector::m420a60
+     * @0x420a60 opens with
+     *
+     *     (a quoted block of the reconstruction is left out of this copy)
+     *
+     * and then loads the song's scene unconditionally. The only control is
+     * the OPERATOR's EZ2AC.ini, which ships with UseBackground = 1.
+     *
+     * 283 of the library's 436 songs have one, so absent is the normal case
+     * and not worth a warning. Its clock is the same `now` the notes use,
+     * minus the lead-in: the scene starts when the chart does, not when the
+     * window opens. */
+    if (o->bga < 0)
+        o_bga = ez2_operator_ini_int(root, exe, "UseBackground", 1);
+    else
+        o_bga = o->bga;
+    if (o_bga && root && id.stem[0] &&
         ez2_bga_open(root, id.stem, &bga) != EZ2_BGA_OK)
         bga = 0;
 
@@ -5454,53 +5500,19 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     qsort(g_scrollpts, (size_t)g_scrollpt_count, sizeof g_scrollpts[0],
           cmp_scrollpt);
 
-    /* THE DIAL. CV2Mix runs the 0..20 index and every other mode the
-     * 50..999 percent - m422f20 @0x422f20 gates on the CV2 flag, and
-     * ez2/speed.h had the two the wrong way round until 2026-08-30.
-     * --speed-index keeps naming an index because that is its documented
-     * interface; on a non-CV2 mode it is converted to the percent the
-     * game's own dial would carry. */
-    {
-        int mode_idx = id.mode;
-
-        if (o->speed_pct > 0) {
-            live_pct = ez2_speed_step_by(o->speed_pct, 0);   /* clamp only */
-        } else if (o->speed_index >= 0) {
-            /* THE ONE PER-SONG FLOOR (m422f20's CV2 step-down arm): on
-             * 11ambit the index cannot go below 2. It lives in the INDEX
-             * branch, so on the cabinet it is CV2Mix's rule; --speed-index
-             * is that same index offered on every mode as a convenience, so
-             * the floor travels with it. */
-            /* The game compares g_songInfoName, which is the song name with
-             * its variant tag trimmed (m430f50 @0x430f50) - so
-             * "cv2mix1p-11ambit-5s1" has to become "11ambit" before the
-             * _stricmp, exactly as strip_variant does it for the titles. */
-            char stem[160];
-            int ix;
-
-            snprintf(stem, sizeof stem, "%s", id.stem);
-            strip_variant(stem);
-            ix = ez2_speed_step_song(o->speed_index, 0,
-                                     EZ2_SPEED_STEPS - 1, stem);
-            live_pct = ez2_speed_percent(ix);
-        }
-        else if (!ez2_speed_uses_index(mode_idx))
-            live_pct = EZ2_SPEED_PCT_DEFAULT;
-
-        /* And the geometry. MeasureScale is the lane's base rate
-         * (resetLanes @0x427680 out of the director's f320), forced to 1.6
-         * outside modes 6/7/8/9/12 by m420640 @0x420640 -
-         * ez2_song_ini_apply_measure_scale has already done that forcing. */
-        ez2_scroll_init(&g_scroll, ini.measure_scale, EZ2_SCROLL_BEAT,
-                        ez2_scroll_target(live_pct, g_chart_mult));
-        printf("  scroll: %d%% x MeasureScale %.2f = %.2f px/tick, "
-               "%d BPM readout%s\n",
-               live_pct, (double)ini.measure_scale,
-               (double)ez2_scroll_offset(&g_scroll, 1.0, 0.0, 1.0f, 1.0f),
-               ez2_scroll_bpm_scaled((int)(chart.bpm + 0.5f), live_pct,
-                                     ini.measure_scale),
-               g_scrollpt_count ? " (the chart moves it)" : "");
-    }
+    /* AND THE GEOMETRY, once the chart's own scroll events are collected.
+     * MeasureScale is the lane's base rate (resetLanes @0x427680 out of the
+     * director's f320), forced to 1.6 outside modes 6/7/8/9/12 by m420640
+     * @0x420640 - ez2_song_ini_apply_measure_scale has already done that. */
+    ez2_scroll_init(&g_scroll, ini.measure_scale, EZ2_SCROLL_BEAT,
+                    ez2_scroll_target(live_pct, g_chart_mult));
+    printf("  scroll: %d%% x MeasureScale %.2f = %.2f px/tick, "
+           "%d BPM readout%s\n",
+           live_pct, (double)ini.measure_scale,
+           (double)ez2_scroll_offset(&g_scroll, 1.0, 0.0, 1.0f, 1.0f),
+           ez2_scroll_bpm_scaled((int)(chart.bpm + 0.5f), live_pct,
+                                 ini.measure_scale),
+           g_scrollpt_count ? " (the chart moves it)" : "");
 
     /* WHEN THE STAGE IS OVER. A one-shot tool never needed this - --frames
      * bounded the run and the operator read the numbers off stdout - but a
@@ -5587,9 +5599,12 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         printf("  effector: 1/2 boosts, 3/4 speed -/+25, "
                "START+scratch the 0.01 dial, START+D/J -/+10\n");
     }
-    if (o->bga && bga == 0)
+    if (o_bga && bga == 0)
         printf("  bga: this song has none\n");
-    else if (o->bga)
+    else if (!o_bga)
+        printf("  bga: off (%s)\n",
+               o->bga < 0 ? "UseBackground = 0" : "--no-bga");
+    else
         printf("  bga: %s%s%s\n",
                ez2_bga_has_scene(bga) ? "scene" : "",
                (ez2_bga_has_scene(bga) && ez2_bga_has_video(bga)) ? " + " : "",
@@ -6198,7 +6213,9 @@ int main(int argc, char **argv)
     const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0, *keys_path = 0;
     char picked[1024];
     ez2_songdb db;
-    int select_mode = 0, have_db = 0, want_bga = 0, speed_index = -1;
+    /* -1 = ask the operator's EZ2AC.ini (UseBackground), which is what the
+     * game does; --bga and --no-bga override it either way. */
+    int select_mode = 0, have_db = 0, want_bga = -1, speed_index = -1;
     int players = 1, black = 0, note_style = 0;
     int pick_channel = 0;
     const char *order_arg = 0;
@@ -6233,6 +6250,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--course") == 0 && i + 1 < argc) course_arg = argv[++i];
         else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc)   seed_arg = argv[++i];
         else if (strcmp(argv[i], "--bga") == 0)                   want_bga = 1;
+        else if (strcmp(argv[i], "--no-bga") == 0)                want_bga = 0;
         else if (strcmp(argv[i], "--speed-index") == 0 && i + 1 < argc)
             speed_index = atoi(argv[++i]);
         else if (strcmp(argv[i], "--order") == 0 && i + 1 < argc)
@@ -6374,7 +6392,7 @@ tables_done:
               "  --save / --name NNNNNNNN writes the result into the chart's "
               "top five\n"
               "  --keys FILE rebinds the keyboard; see port/ez2/keyconf.h\n"
-              "  --bga draws the song's background animation behind the notes\n"
+              "  --bga / --no-bga override the operator ini's UseBackground\n"
               "  --speed N     the dial: a percent (50..999) or a multiplier under 50\n"
               "  --speed-index 0..20 is CV2Mix's own index (0.25x..5.25x)\n"
               "  --order OPT sets the note order: RANDOM SRANDOM PS FR "
