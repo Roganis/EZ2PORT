@@ -44,7 +44,15 @@ typedef struct ez2_str_key {
      * end-coordinates. The prior RE calls this the single most important
      * gotcha in the format, and it is easy to get wrong silently. */
     float uv0[4];
-    float uv1[4];         /* the next frame's rect, for interpolation */
+    /* NOT a next-frame rect, and NOT interpolated toward: the engine's
+     * single-texture blit m402f70 @0x402f70 reads uv0 alone
+     * (../../src/kgraphicsblit2.cpp:60). uv1 is the SECOND TEXTURE STAGE's
+     * rect, used only by the two-texture blit m401d80 @0x401d80, which
+     * m4038f0 @0x4038f0 dispatches to for a multi-frame layer whose stage
+     * mode is 5 or more. The port drew neither stage that way and lerped
+     * uv0 toward uv1 instead, which animated 22.6% of the library's
+     * layers that should have been still. */
+    float uv1[4];
     /* Draw-quad corners, ordered ax,bx,cx,dx then ay,by,cy,dy - all four x
      * before all four y, which is not the order a reader expects. */
     float quad[8];
