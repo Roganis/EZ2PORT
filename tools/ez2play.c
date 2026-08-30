@@ -1781,6 +1781,12 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
     ez2_select_wheel wheel;
     int up_held = 0, down_held = 0;
     EzSound *snd_move = 0, *snd_decide = 0;
+    /* THE REST OF THE CTOR'S VOICES (@0x435390). The port had the move and
+       the confirm and used the move for everything else, which is why the
+       buttons sounded wrong rather than silent: the original plays a
+       DIFFERENT sample for each of these. */
+    EzSound *snd_level = 0, *snd_nolevel = 0;   /* m_bfd38 / m_bfd3c */
+    EzSound *snd_efftab = 0, *snd_effsnd = 0;   /* m_bfd18 / m_bfd1c */
     /* THE PREVIEW: system\preview\<key>.ssf, 462 of them shipped - the
      * wheel plays the cursor song's snippet after a short dwell, looped,
      * the way the cabinet does. */
@@ -1822,6 +1828,25 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
             if (ez2_vfs_resolve(root, "system\\SongSelect\\Decide.ssf",
                                 vp, sizeof vp))
                 snd_decide = ezSoundLoad(vp);
+            /* LevelChange when the difficulty column MOVED and NoLevelChange
+               when it could not - m444ae0 @0x444ae0 picks between them on
+               `if (g_4abd14 != prev)`, which is the pair's whole point. */
+            if (ez2_vfs_resolve(root, "system\\SongSelect\\LevelChange.ssf",
+                                vp, sizeof vp))
+                snd_level = ezSoundLoad(vp);
+            if (ez2_vfs_resolve(root, "system\\SongSelect\\NoLevelChange.ssf",
+                                vp, sizeof vp))
+                snd_nolevel = ezSoundLoad(vp);
+            /* EffectTab on the option layer's own toggle, EffectSound on a
+               step inside it - update2 @0x446540, the m_bfd18 site beside
+               `f_ec = (f_ec == 0)` and the m_bfd1c one gated on
+               `f_20c6bc >= 1 && (getState(7)|| (8) || (9))`. */
+            if (ez2_vfs_resolve(root, "system\\SongSelect\\EffectTab.ssf",
+                                vp, sizeof vp))
+                snd_efftab = ezSoundLoad(vp);
+            if (ez2_vfs_resolve(root, "system\\SongSelect\\EffectSound.ssf",
+                                vp, sizeof vp))
+                snd_effsnd = ezSoundLoad(vp);
         }
     }
 
@@ -1839,6 +1864,10 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
             if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
             if (snd_move)   { ezSoundStop(snd_move);   ezSoundFree(snd_move); }
             if (snd_decide) { ezSoundStop(snd_decide); ezSoundFree(snd_decide); }
+            if (snd_level)  { ezSoundStop(snd_level);  ezSoundFree(snd_level); }
+            if (snd_nolevel){ ezSoundStop(snd_nolevel);ezSoundFree(snd_nolevel);}
+            if (snd_efftab) { ezSoundStop(snd_efftab); ezSoundFree(snd_efftab); }
+            if (snd_effsnd) { ezSoundStop(snd_effsnd); ezSoundFree(snd_effsnd); }
             return 1;
         }
 
@@ -1876,6 +1905,10 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
             if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
             if (snd_move)   { ezSoundStop(snd_move);   ezSoundFree(snd_move); }
             if (snd_decide) { ezSoundStop(snd_decide); ezSoundFree(snd_decide); }
+            if (snd_level)  { ezSoundStop(snd_level);  ezSoundFree(snd_level); }
+            if (snd_nolevel){ ezSoundStop(snd_nolevel);ezSoundFree(snd_nolevel);}
+            if (snd_efftab) { ezSoundStop(snd_efftab); ezSoundFree(snd_efftab); }
+            if (snd_effsnd) { ezSoundStop(snd_effsnd); ezSoundFree(snd_effsnd); }
             return picked;
         }
 
@@ -1958,13 +1991,20 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                         if (st->charts[k].tier == st->tier)
                             cur = k;
                     if (cur >= 0) {
+                        EzSound *v = snd_nolevel;
+
                         next = up_edge ? cur - 1 : cur + 1;
                         if (next >= 0 && next < st->chart_count) {
                             st->tier = st->charts[next].tier;
-                            if (snd_move) {
-                                ezSoundStop(snd_move);
-                                ezSoundPlay(snd_move, 0);
-                            }
+                            v = snd_level;
+                        }
+                        /* m444ae0 sounds EITHER WAY - LevelChange when the
+                           column moved, NoLevelChange when it was already at
+                           the end. The port used to play the move sound on
+                           the one and nothing on the other. */
+                        if (v) {
+                            ezSoundStop(v);
+                            ezSoundPlay(v, 0);
                         }
                     }
                 }
@@ -2012,9 +2052,13 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                     if (st->chart_count > 0) {
                         phase = 1;
                         phase_age = 0;
-                        if (snd_move) {
-                            ezSoundStop(snd_move);
-                            ezSoundPlay(snd_move, 0);
+                        /* inputRubyMix sounds m_sndMove2 - DECIDE - beside
+                           `f_bfdb4 = 5`, not the move voice. Same sample the
+                           confirm uses, which is why the page opens and
+                           closes on the one sound. */
+                        if (snd_decide) {
+                            ezSoundStop(snd_decide);
+                            ezSoundPlay(snd_decide, 0);
                         }
                     }
                     break;
@@ -2047,11 +2091,16 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                 if (cur < 0)
                     break;
                 next = (ev[i].channel == EZ_IN_KEY4) ? cur - 1 : cur + 1;
-                if (next >= 0 && next < st->chart_count) {
-                    st->tier = st->charts[next].tier;
-                    if (snd_move) {
-                        ezSoundStop(snd_move);
-                        ezSoundPlay(snd_move, 0);
+                {
+                    EzSound *v = snd_nolevel;
+
+                    if (next >= 0 && next < st->chart_count) {
+                        st->tier = st->charts[next].tier;
+                        v = snd_level;
+                    }
+                    if (v) {
+                        ezSoundStop(v);
+                        ezSoundPlay(v, 0);
                     }
                 }
                 break;
@@ -2065,9 +2114,9 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                  * category pager to the three player options. Pressing it
                  * again closes the layer. */
                 st->opt_on = !st->opt_on;
-                if (snd_move) {
-                    ezSoundStop(snd_move);
-                    ezSoundPlay(snd_move, 0);
+                if (snd_efftab) {
+                    ezSoundStop(snd_efftab);
+                    ezSoundPlay(snd_efftab, 0);
                 }
                 break;
 
@@ -2082,6 +2131,10 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                      * option, so this tracks the counter and nothing reads
                      * it yet. */
                     st->opt_bga = (st->opt_bga + 1) % 3;
+                    if (snd_effsnd) {
+                        ezSoundStop(snd_effsnd);
+                        ezSoundPlay(snd_effsnd, 0);
+                    }
                     break;
                 }
                 /* With the layer DOWN cab 9 is the TARGETBAR toggle -
@@ -2109,6 +2162,10 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                             (ez2_order_option)st->order);
                     else
                         st->opt_assist = (st->opt_assist + 1) % 4;
+                    if (snd_effsnd) {
+                        ezSoundStop(snd_effsnd);
+                        ezSoundPlay(snd_effsnd, 0);
+                    }
                     break;
                 }
                 /* THE CATEGORY PAGER - m4445c0 @0x4445c0, keys 7 (up) and
