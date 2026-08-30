@@ -767,6 +767,53 @@ input 3 being the start-a-game path, the other two menu escapes. The port
 has START and the test/service keys and no attract rotation. Not a defect
 of anything present; a screen behaviour not built.
 
+## Eleventh pass, 2026-08-31: the RADIO CHANNEL wheel
+
+`SongSelectDirector::inputRadioMix` @0x43cf30 and its three siblings -
+`input5RadioMix` @0x43dc00, `input10RadioMix` @0x43e8d0, `input14RadioMix`
+@0x43f390 (`../src/songselectinput.cpp`). The port's channel select gets its
+own screen on the shared model and its comment already claimed the wheel is
+un-eased. Reading the four handlers confirms that and turns up one thing they
+have that the port did not.
+
+### The un-eased claim is TRUE, and now it is evidenced
+
+Every other wheel in that file - RubyMix, 5Key, Scratch, Street, Space, Club,
+7Street, Catch, CV2 - steps with three statements together:
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+a saved previous index, a transition chart restarted, and the ring rotated by
+2*pi/rows. **The four radio handlers have none of it** - their arms are a bare
+`f84 -= 1` / `f84 += 1` and a sound. They are also the only ones written
+`else if`, so the two directions are mutually exclusive rather than two
+independent tests that can cancel. And channel 0x0f steps the index DOWN
+here where the song wheels step it up.
+
+### 25. NO HOLD-TO-SPIN
+
+What they do have is the repeat, and the port had no repeat at all - a held
+scratch did nothing after the first step. The rule is the 150-tick arm every
+wheel shares (`heldFor(0x1e) >= 0x96` gates the counter) and then:
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+**Threshold 5, and the counter RESETS on the step** - so the channels advance
+once every five ticks for as long as it is held. That reset is the whole
+difference from the song wheel, whose `> 0xa` / `> 3` arms never reset and so
+step every single tick once they arm. Implemented, with `EZ2_WHEEL_REP_RADIO`
+documented next to the two song-wheel constants.
+
+P2's arms carry no repeat term at all - only the accumulator and the two key
+edges. Not modelled; the port's channel select is one-sided anyway.
+
+### And the song wheel was checked and is right
+
+While in the file: the port's `ez2_select_wheel_step` already carries the
+`count < 8` split that the nine non-radio handlers take - accumulator
+threshold 0x14 against 0xa, repeat threshold 0xa against 3 - so a short wheel
+really is stiffer to turn than a long one, and the port has had that right.
+
 ## What was checked and found CLEAN
 
 * the judgement windows, the +3-tick widening (`ez2play.c` cites @0x430793)

@@ -59,6 +59,15 @@ extern "C" {
 #define EZ2_WHEEL_HOLD_ARM     0x96   /* ticks held before repeat counts */
 #define EZ2_WHEEL_REP_SHORT    0xa    /* repeat counter threshold, count < 8 */
 #define EZ2_WHEEL_REP_LONG     3      /* and count >= 8 */
+/* THE RADIO WHEELS REPEAT DIFFERENTLY. inputRadioMix @0x43cf30 and its three
+ * siblings (input5RadioMix @0x43dc00, input10RadioMix @0x43e8d0,
+ * input14RadioMix @0x43f390) do not take the count < 8 split and do not ease:
+ * their arms are a bare `f84 -= 1` / `f84 += 1` with no chart reset and no
+ * angle step, the two directions are `else if` rather than two independent
+ * tests, and the repeat threshold is **>= 5 with the counter RESET on the
+ * step** - so after the same 150-tick arm the wheel advances every five
+ * ticks rather than every tick. P2's arms carry no repeat term at all. */
+#define EZ2_WHEEL_REP_RADIO    5      /* and it resets, so: one step per 5 */
 #define EZ2_WHEEL_ACCUM_SHORT  0x14   /* turntable threshold, count < 8 */
 #define EZ2_WHEEL_ACCUM_LONG   0xa    /* and count >= 8 */
 #define EZ2_WHEEL_IDLE_PREVIEW 0x1e   /* idle ticks before the preview */

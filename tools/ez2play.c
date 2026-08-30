@@ -4091,6 +4091,9 @@ static int run_channel_select(const char *root, const char *mode_name,
     char pp[2048], rel[300], line[96];
     int frames = 0, cur = 0, picked = 0, art_for = -1, prev_for = -1;
     int idle = 0;
+    /* The hold-to-spin counters, one per direction - see the block in the
+     * loop below for the rule they implement. */
+    int hold_up = 0, hold_down = 0, rep_up = 0, rep_down = 0;
     Fade fd;
 
     if (!courses || courses->count <= 0)
@@ -4195,13 +4198,53 @@ static int run_channel_select(const char *root, const char *mode_name,
         ezPresent();
         frames++;
 
+        /* HOLD TO SPIN. inputRadioMix @0x43cf30's own repeat, which the port
+         * did not have at all: a control held past the 150-tick arm
+         * (`heldFor(0x1e) >= 0x96`) starts a counter, and the counter firing
+         * at **>= 5** steps the wheel AND resets itself - so the channels
+         * advance once every five ticks for as long as it is held, not once
+         * per tick the way the song wheel's un-resetting counter does. The
+         * two directions are `else if` here, not two independent tests, so
+         * both held at once is one step, not a cancelling pair. */
+        if (!picked) {
+            int up_now = ezInputDown(EZ_IN_SCRATCH_UP);
+            int dn_now = ezInputDown(EZ_IN_SCRATCH_DOWN);
+            int step = 0;
+
+            hold_up   = up_now ? hold_up + 1 : 0;
+            hold_down = dn_now ? hold_down + 1 : 0;
+            if (!up_now) rep_up = 0;
+            if (!dn_now) rep_down = 0;
+            if (hold_up >= EZ2_WHEEL_HOLD_ARM)   rep_up++;
+            if (hold_down >= EZ2_WHEEL_HOLD_ARM) rep_down++;
+
+            if (rep_up >= EZ2_WHEEL_REP_RADIO) {
+                rep_up = 0;
+                step = -1;
+            } else if (rep_down >= EZ2_WHEEL_REP_RADIO) {
+                rep_down = 0;
+                step = 1;
+            }
+            if (step) {
+                cur = (cur + courses->count + step) % courses->count;
+                idle = 0;
+                if (snd_move) {
+                    ezSoundStop(snd_move);
+                    ezSoundPlay(snd_move, 0);
+                }
+            }
+        }
+
         nev = ezInputEvents(ev, 16);
         for (k = 0; k < nev; k++) {
             if (!ev[k].down || picked)
                 continue;
             switch (ev[k].channel) {
             case EZ_IN_SCRATCH_UP:
-                /* Direct, no ease - the radio handlers' own shape. */
+                /* Direct, no ease - the radio handlers' own shape: a bare
+                 * `f84 -= 1` with no chart reset and no angle step, unlike
+                 * every other wheel in the file. Channel 0x0f steps DOWN the
+                 * index here where the song wheel steps up. */
                 cur = (cur + courses->count - 1) % courses->count;
                 idle = 0;
                 if (snd_move) { ezSoundStop(snd_move); ezSoundPlay(snd_move, 0); }
