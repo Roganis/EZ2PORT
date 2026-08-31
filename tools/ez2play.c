@@ -929,6 +929,9 @@ typedef struct {
     EzTexture      *cv2_panel, *cv2_panel_m;
     EzTexture      *cv2_lv[10];
     int             cv2_tried;
+    /* The "uses keys" panel's mask and its three per-mode plates. */
+    EzTexture      *ukey_mask, *ukey[3];
+    int             ukey_tried, ukey_fade;
     EzTexture      *railstrip;               /* SongSelect\VF\b_mask_2.bmp */
     ez2_bga_clip   *railcursor;              /* SongSelect\VF\Selectcursor.str */
     /* THE DIFFICULTY PANEL - drawLevels @0x4343b0 (src/songselect.cpp).
@@ -1122,6 +1125,8 @@ static void select_free(SelectState *st)
         for (cv = 0; cv < 10; cv++)
             if (st->cv2_lv[cv]) { ezTextureFree(st->cv2_lv[cv]); st->cv2_lv[cv] = 0; }
         st->cv2_tried = 0;
+        st->ukey_tried = 0;
+        st->ukey_fade = 0;
     }
     if (st->railcursor)  { ez2_bga_clip_free(st->railcursor); st->railcursor = 0; }
     {
@@ -2291,6 +2296,54 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
          * first here, which was invisible while the layout was drawn from
          * the frame loop and would have buried it now. */
         draw_cat_strip(st);
+        /* THE "USES KEYS" PANEL, at (24, 292) - the pair drawn on the way out
+         * of m435730 (../../src/songselectpage.cpp:338). One MASK for every
+         * mode under blend 9/6, then a per-mode PLATE under 2/2:
+         *
+         *     mode 10 (EZ2Catch)  TT_UseKey_catch_panel.bmp
+         *     mode 1  (RubyMix)   TT_UseKey_ruby_panel.bmp
+         *     otherwise           TT_UseKey2_panel.bmp
+         *
+         * IT IS HIDDEN AT REST. f_c04b4 steps **+30 while f_20c6bc >= 1 and
+         * -30 to zero while it is 0**, and f_20c6bc is raised while the
+         * OPTION overlay is up - so this legend belongs to the options, not
+         * to the wheel. Drawing it always put it over a song row, which is
+         * how the direction got checked. The port's own flag for that overlay
+         * is `opt_page`. */
+        {
+            ez2_mode um = ez2_mode_from_name(mode_name);
+
+            if (!st->ukey_tried) {
+                st->ukey_tried = 1;
+                st->ukey_mask = ezTextureLoad(
+                    "system\\SongSelect\\TT_UseKey2_panel_m.bmp");
+                st->ukey[0] = ezTextureLoad(
+                    "system\\SongSelect\\TT_UseKey2_panel.bmp");
+                st->ukey[1] = ezTextureLoad(
+                    "system\\SongSelect\\TT_UseKey_ruby_panel.bmp");
+                st->ukey[2] = ezTextureLoad(
+                    "system\\SongSelect\\TT_UseKey_catch_panel.bmp");
+            }
+            st->ukey_fade += (st->opt_page >= 1) ? 30 : -30;
+            if (st->ukey_fade > 255) st->ukey_fade = 255;
+            if (st->ukey_fade < 0)   st->ukey_fade = 0;
+            if (st->ukey_fade > 0) {
+                EzTexture *plate = (um == EZ2_MODE_CATCH) ? st->ukey[2]
+                                 : (um == EZ2_MODE_RUBY)  ? st->ukey[1]
+                                                          : st->ukey[0];
+                unsigned a = (unsigned)st->ukey_fade;
+                unsigned col = (a << 24) | (a << 16) | (a << 8) | a;
+
+                if (st->ukey_mask) {
+                    ezSetBlend(9, 6);
+                    draw_texture(st->ukey_mask, 24.0f, 292.0f, 0.0f, 0.0f, col);
+                }
+                if (plate) {
+                    ezSetBlend(2, 2);
+                    draw_texture(plate, 24.0f, 292.0f, 0.0f, 0.0f, col);
+                }
+            }
+        }
         ezSetBlend(5, 6);
 
         /* The disc cursor clip keeps turning over the focus. */
