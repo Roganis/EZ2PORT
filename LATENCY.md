@@ -12,10 +12,11 @@ Machine as found: Wayland, PipeWire, an desktop GPU, a **240 Hz** display
 | --- | --- | --- | --- |
 | press -> **judgement** | ~0.65 ms mean, ~1.3 ms worst | keyboard + kernel, not measured | ~2-9 ms |
 | press -> **picture** | ~1 ms | ~4-8 ms compositor + scanout | ~5-9 ms |
-| press -> **keysound** | ~1 ms | ~11 ms audio chain | **~12-15 ms** |
+| press -> **keysound** | ~1 ms | ~8 ms audio chain | **~9-12 ms** |
 
 **The audio chain is the long pole**, at roughly two to three times the video
-path. That is the number to attack if any is attacked. For scale: a typical PC
+path - though it is 2.9 ms shorter than when this was first measured, see the
+buffer section. That is the number to attack if any is attacked. For scale: a typical PC
 rhythm game lands 20-40 ms; an arcade cabinet with dedicated hardware is under
 5. The port sits well inside PC territory.
 
@@ -64,24 +65,30 @@ From `pw-top` with the game running:
     ez2play            256  44100  10.9us     0     the port's mixer
     alsa_output..analog 256  48000   9.3us     5     the sink
 
-* the port's stream buffer is **256 frames at 44.1 kHz = 5.80 ms**, and
-  PipeWire grants the request exactly (`SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES`);
+* the port's stream buffer is **128 frames at 44.1 kHz = 2.90 ms**, and
+  PipeWire grants the request exactly (`SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES`) -
+  it was 256 until the measurement below;
 * the sink runs **256 frames at 48 kHz = 5.33 ms**;
 * between them PipeWire **resamples 44.1 -> 48** (pw-top marks the node `=`);
 * the mix callback costs **10.9 us** and logged **zero xruns**.
 
-So ~11.1 ms of software, plus the ALSA hardware buffer and the analog stage.
+So ~8.2 ms of software, plus the ALSA hardware buffer and the analog stage.
 
-### The one change worth considering
+### The buffer: 256 -> 128, and where it breaks
 
-**256 -> 128 frames would save 2.9 ms**, and PipeWire grants it: asking for 128
-returns 128 (2.90 ms) and even 64 returns 64 (1.45 ms). Zero xruns at 256 says
-there is headroom. It is one constant in `platform/common/ezaudio.c` and trivial
-to put back if anything crackles - which is exactly what that file's own comment
-already says to do in reverse.
+**DONE, 2026-08-31.** Each candidate was run through a real chart with the BGA
+while every core was saturated, with `pw-top` watching for xruns:
 
-Not changed unilaterally: it trades glitch margin for latency on the owner's
-hardware, and only they can say whether it holds up over a long session.
+    256 frames   5.80 ms   ERR 0   mixer 17.0us
+    128 frames   2.90 ms   ERR 0   mixer  6.4us, wait ratio 0.07
+     64 frames   1.45 ms   ERR 6   <- glitches
+
+128 is the setting: **half the latency, still nothing dropped under full CPU
+load, and the failure a clear factor of two below it.** The port now runs there,
+so the audio chain is ~8 ms rather than ~11.
+
+If a slower machine crackles, raise it back to 256 - one constant in
+`platform/common/ezaudio.c`, and the comment there carries this table.
 
 ### And one that is NOT worth it
 
@@ -95,6 +102,67 @@ choice is right.
 
 Writing a real resampler would change this, and would be worth it for the 7% of
 off-rate samples on its own merits.
+
+## On a 60 Hz screen
+
+Asked directly, and the answer turns on one measured fact: **the port's loop is
+not display-paced.** It never calls `SDL_GL_SetSwapInterval`, the default here
+is 0, and with a properly mapped window (the first attempt at this measured a
+window that was not presenting, and read 0 for both):
+
+    interval 0:  0.06-0.11 ms/swap    ~9000-17000 fps   DOES NOT BLOCK
+    interval 1:  4.171 ms/swap             240 fps      BLOCKS, exactly refresh
+
+Interval 1 lands on 4.171 ms, which is 240 Hz to three figures - so the
+mechanism is confirmed, and the port is on the arm that does not use it.
+
+That means moving to 60 Hz changes **only the picture**:
+
+| path | 240 Hz | 60 Hz |
+| --- | --- | --- |
+| press -> judgement | ~0.65 ms | **~0.65 ms, unchanged** |
+| press -> keysound | ~9-12 ms | **~9-12 ms, unchanged** |
+| press -> picture | ~5-9 ms | ~18-25 ms |
+
+The loop still runs ~770 fps (0.315 ms of render plus the 1 ms sleep) because
+nothing gates it on the refresh; a finished frame simply waits longer for the
+next scan-out, up to 16.67 ms instead of 4.17, plus the compositor's own frame.
+
+**The game stays as playable and grades identically**, because judgement is
+anchored to the audio clock and not to the picture. What a 60 Hz player loses
+is visual immediacy and smoothness - notes step 16.67 ms at a time - not
+fairness.
+
+Rendering far faster than the display is not waste from a latency point of
+view: with interval 0 the compositor takes the most recent finished buffer at
+its own vblank, so a higher frame rate means a fresher picture. The only
+self-imposed delay in the loop is the `ezSleepMs(1)`, worth ~0.5 ms mean, and
+removing it would spin a core to save half a millisecond against a ~10 ms audio
+path - not a trade worth making.
+
+## Do audio and video wait on each other? No - measured
+
+Structurally they cannot. The mix runs **inside SDL's audio callback**, on
+SDL's own audio thread (`feed`, platform/common/ezaudio.c:99). The game thread
+only ever flips a voice's cursor and gain under a mutex held for microseconds;
+the render thread never touches that lock at all, and file reading and decoding
+happen outside it. A stalled frame moves the picture and never the music.
+
+Confirmed under deliberate abuse: the game running a real chart with the BGA
+while **every core was saturated** with spinners.
+
+    node       QUANT  RATE   WAIT      BUSY     ERR
+    ez2play      128  44100    -        6.4us     0     <- zero xruns
+    ez2play      256  44100    -       17.0us     0     <- zero xruns
+
+The mixer meets a 2.9 ms deadline using 6.4 microseconds of it - 0.2% - and
+logged no dropouts with the CPU fully contended. The sink's own ERR 5 predates
+the test and is not the port's.
+
+The one place the two do meet is the TRIGGER: a keysound is started by the game
+thread during input handling, once per frame. At ~1.3 ms a frame that adds
+under a millisecond, and it is the same path the judgement takes, so the sound
+and the grade agree with each other by construction.
 
 ## What is not measured here
 

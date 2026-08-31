@@ -32,14 +32,26 @@
 #include <string.h>
 
 #define OUT_RATE     44100
-/* HOW MANY FRAMES THE DEVICE BUFFERS. Every sound the game starts is heard
- * one buffer later at worst, and on a rhythm game that is felt directly - the
- * key goes down and the note answers late. SDL's default is chosen for
- * glitch-resistance, not latency; 256 frames is 5.8 ms at 44.1 kHz, which is
- * under a frame at 60 Hz. If a machine crackles, this is the number to raise.
- * (It does not affect JUDGEMENT, which reads ezAudioTimeMs and already
- * subtracts what is still queued - only what the player hears.) */
-#define OUT_FRAMES   "256"
+/* HOW MANY FRAMES THE DEVICE BUFFERS. Every sound the game starts is heard one
+ * buffer later at worst, and on a rhythm game that is felt directly - the key
+ * goes down and the note answers late. SDL's default is chosen for
+ * glitch-resistance, not latency.
+ *
+ * **128 frames = 2.90 ms at 44.1 kHz**, measured 2026-08-31 rather than
+ * guessed. The three candidates were run through a real chart with the BGA
+ * while every core was saturated, and `pw-top` watched for xruns:
+ *
+ *     256 frames  5.80 ms   ERR 0   mixer 17.0us of its budget
+ *     128 frames  2.90 ms   ERR 0   mixer  6.4us, wait ratio 0.07
+ *      64 frames  1.45 ms   ERR 6   <- glitches
+ *
+ * So 128 halves the latency of the 256 this started at and still holds under
+ * full CPU load, with the failure a clear factor of two below it. If a slower
+ * machine crackles, RAISE this back to 256 - that is the whole fix.
+ *
+ * It does not affect JUDGEMENT, which reads ezAudioTimeMs and already
+ * subtracts what is still queued - only what the player hears. */
+#define OUT_FRAMES   "128"
 /* THE VOICE REGISTRY GROWS. It was a fixed 256, and a sound that did not fit
  * still loaded and still set `playing` - the mixer simply never walked it, so
  * it was silent for the rest of the session with nothing to show for it.
