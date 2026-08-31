@@ -366,7 +366,7 @@ each:
 | **ComboGauge** | 160 | a Back/Gauge coord + bitmap pair (`Enable=0` in the one read) | no |
 | **Effector** | 62 | the in-game effector panel's layout | no |
 | **SpecialNote** | 49 | `NoteAniTexture` - Catch's banana gem | no |
-| **PuzzleNote** | 48 | the note-order options' on-screen indicator: FadeOut / FadeIn / Blink / Random / SuperRandom / ManiacRandom / 4D animation prefixes | no |
+| **PuzzleNote** | 48 | **CORRECTED - see the thirteenth pass.** Not an indicator: a per-note TEXTURE table `[skin][lane]`, swapped in when either of two slot option words is set | no |
 | **RubyGauge** | 48 | RubyMix's own gauge | no |
 | **ComboEffect** | 48 | `Enable` + three `.str` - the combo burst | no |
 | **RubyKeyPanel** | 8 | RubyMix's key panel | no |
@@ -865,6 +865,61 @@ The other seven sections of finding 10 stand as listed. `PuzzleNote`,
 `SpecialNote`, `RubyGauge`, `RubyKeyPanel`, `ComboGauge`, `Effector` and
 `PlayerSide` have not been checked for a gate of this kind; **each should be,
 before it is built.**
+
+## Thirteenth pass, 2026-08-31: the other seven sections, gate-checked
+
+Having found ComboEffect's gate unreachable, the same question was put to the
+rest of finding 10's list: is each section's Enable actually tested, and does
+anything overwrite it the way `m429650` does?
+
+**The overwrite is unique to ComboEffect.** Sweeping the panel loaders for
+`field = g_...;` after a `readGdsInt` turns up only the two `g_1b2e920`
+twins. (`g_1b2ea30` appears seven times but it is a clamp on a texture-series
+index, a different thing.) So no other section is silently disabled.
+
+Each Enable, and where it is tested:
+
+| section | field | tested at | live |
+| --- | --- | --- | --- |
+| ComboGauge | `s1bd4.f00` | gamepanels.cpp:2432 | yes |
+| RubyGauge | `f1c28` | panelgauge.cpp:28 | yes |
+| Effector | `f1d30` | gamepanels.cpp:2438, 2830, 3762 (+3) | yes |
+| RubyKeyPanel | `f1de8` | gamepanels.cpp:3876, panelpress.cpp:69 | yes |
+| SpecialNote | (none) | six textures, no Enable | n/a |
+| **PuzzleNote** | `f1e08` | **nowhere** | see below |
+
+### 26. PUZZLENOTE IS NOT AN INDICATOR - finding 10 had it wrong
+
+Finding 10 described PuzzleNote as "the note-order options' on-screen
+indicator", read off the section's field names (FadeOut / FadeIn / Blink /
+Random / SuperRandom / ManiacRandom / 4D). Its **use** says otherwise.
+
+`m429770` @0x429770 parses an Enable and then **nine** six-texture series -
+eight into `f1e0c[0..7][0..5]` and a ninth into `f268c`. The Enable is never
+tested anywhere. The table is, at `../src/gamepanels.cpp:2086`:
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+So it is a **per-note texture swap**: with either option word set, every note
+whose record carries a skin index other than -1 draws from this table instead
+of the lane's normal texture, indexed by that index and the lane. The two
+walkers in `../src/holdtick.cpp:850` and `:942` take the same gate with the
+same `st.skin != -1` test, so holds reskin too. `include/gamepanels.h:120`
+says as much in one line: "Either of these asks the walkers to reskin notes
+per st.offset."
+
+The ninth series, `f268c`, has **no reader at all**.
+
+**What is not established** is which player-facing option sets `f4f4` /
+`f51c`. Both are option words inside the slot's 0x474..0x5b4 block
+(`../src/stagesetup.cpp:11`), and stage setup also uses each to trigger a
+sample-claiming pass (`m42f080` / `m42f1a0`) - but those two are about hold
+SAMPLE handles, not skins, so they do not name the option. Until one of them
+is named, the port cannot know when to turn the swap on, and building the
+table without the trigger would draw nothing or draw it always.
+
+Filed rather than built. This is the honest state: the mechanism is fully
+read, the trigger is not.
 
 ## What was checked and found CLEAN
 
