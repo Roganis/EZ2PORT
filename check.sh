@@ -62,8 +62,18 @@ if [ -n "${EZ2_ROOT:-}" ] && [ -n "${EZ2_EXE:-}" ]; then
     : "${EZ2_SCR:=$EZ2_ROOT/bg/Complex/Complex.scr}"
     : "${EZ2_STR:=$EZ2_ROOT/bg/Complex/b3.str}"
     : "${EZ2_SPV:=$EZ2_ROOT/video/11alegend/11alegend.spv}"
-    export EZ2_CHART EZ2_SSF EZ2_SCR EZ2_STR EZ2_SPV
-    for v in EZ2_CHART EZ2_SSF EZ2_SCR EZ2_STR EZ2_SPV; do
+    # And the two ORACLE tests, which check the port against the original's
+    # own behaviour rather than against itself. oracle_ini decrypts the
+    # operator ini the game actually ships; oracle_trace replays a captured
+    # cabinet trace, and port/traces/ holds the ones taken so far - newest
+    # first, so a fresh capture is picked up without editing this.
+    : "${EZ2_INI:=$EZ2_ROOT/EZ2AC.ini}"
+    if [ -z "${EZ2_TRACE:-}" ]; then
+        EZ2_TRACE=$(ls -1t "$here"/traces/*.trace 2>/dev/null | head -1)
+    fi
+    export EZ2_CHART EZ2_SSF EZ2_SCR EZ2_STR EZ2_SPV EZ2_INI
+    [ -n "${EZ2_TRACE:-}" ] && export EZ2_TRACE
+    for v in EZ2_CHART EZ2_SSF EZ2_SCR EZ2_STR EZ2_SPV EZ2_INI EZ2_TRACE; do
         eval "p=\$$v"
         [ -f "$p" ] || echo "check.sh: $v -> $p is MISSING; that test will skip"
     done
