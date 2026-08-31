@@ -715,6 +715,40 @@ ez2_bga_video *ez2_bga_video_open(const char *path)
 #endif
 }
 
+/* Put the frame that is already decoded on screen, at the design size, and
+ * advance nothing. ez2_bga_video_draw is the per-frame call and it only draws
+ * when the decoder actually produced a picture, so a caller that wants the
+ * SAME frame drawn twice - a widescreen backdrop painting the gutters with a
+ * scaled copy and the middle with the real one - has to ask for the second
+ * pass explicitly rather than calling draw again. */
+static void video_blit(ez2_bga_video *b)
+{
+    static const float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+    float xy[8];
+
+    if (b == 0 || b->tex == 0)
+        return;
+
+    xy[0] = 0.0f;   xy[1] = 0.0f;
+    xy[2] = 640.0f; xy[3] = 0.0f;
+    xy[4] = 640.0f; xy[5] = 480.0f;
+    xy[6] = 0.0f;   xy[7] = 480.0f;
+
+    ezSetCombiner(0);
+    ezBindTexture(0, b->tex);
+    ezDrawQuad(xy, uv, 0xffffffff);
+    ezBindTexture(0, 0);
+}
+
+void ez2_bga_video_redraw(ez2_bga_video *b)
+{
+#ifdef EZ2_HAVE_VIDEO
+    video_blit(b);
+#else
+    (void)b;
+#endif
+}
+
 void ez2_bga_video_draw(ez2_bga_video *b, double seconds)
 {
 #ifdef EZ2_HAVE_VIDEO
@@ -738,26 +772,14 @@ void ez2_bga_video_draw(ez2_bga_video *b, double seconds)
         const unsigned char *px = ez2_video_pixels(b->vid);
 
         if (px) {
-            static const float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
-            float xy[8];
-
             if (b->tex == 0)
                 b->tex = ezTextureFromPixels(px, ez2_video_width(b->vid),
                                              ez2_video_height(b->vid));
             else
                 ezTextureUpdate(b->tex, px);
-
-            xy[0] = 0.0f;   xy[1] = 0.0f;
-            xy[2] = 640.0f; xy[3] = 0.0f;
-            xy[4] = 640.0f; xy[5] = 480.0f;
-            xy[6] = 0.0f;   xy[7] = 480.0f;
-
-            ezSetCombiner(0);
-            ezBindTexture(0, b->tex);
-            ezDrawQuad(xy, uv, 0xffffffff);
-            ezBindTexture(0, 0);
         }
     }
+    video_blit(b);
 #else
     (void)b;
     (void)seconds;

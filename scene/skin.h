@@ -60,6 +60,12 @@ float ez2_skin_lane_x(const ez2_skin *s, int lane);        /* left edge */
 float ez2_skin_lane_w(const ez2_skin *s, int lane);
 float ez2_skin_judge_y(const ez2_skin *s);
 
+/* The field's horizontal extent in design space, over the ENABLED tracks -
+ * `ez2_layout_anchor_for_box` (../ez2/layout.h) turns it into the screen edge
+ * this skin belongs to when the canvas is wider than 640. Returns 0 when the
+ * skin has no enabled track, leaving the outputs untouched. */
+int   ez2_skin_field_bounds(const ez2_skin *s, int *left, int *right);
+
 /* One lane's width, which EZ2CATCH's paddle measures itself in - m46d360
  * @0x46d360 takes a single `width` for the whole field and steps lane `i` at
  * `i * width`, so this is the field's pitch rather than any one track's own

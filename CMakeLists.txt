@@ -41,6 +41,8 @@ add_library(ez2core STATIC
   ez2/rng.c
   ez2/gds.c
   ez2/pvi.c
+  ez2/layout.c
+  ez2/portcfg.c
   ez2/mixparam.c
   ez2/songdb.c
   ez2/vfs.c
@@ -457,6 +459,18 @@ add_test(NAME gds_slots COMMAND test_gds)
 add_executable(test_pvi tests/test_pvi.c)
 target_link_libraries(test_pvi PRIVATE ez2core)
 add_test(NAME pvi_skin COMMAND test_pvi)
+
+# The Wide switch and the anchor rule. No renderer: it links ez2core only and
+# includes platform.h purely to check the two anchor enums still agree.
+add_executable(test_layout tests/test_layout.c)
+target_link_libraries(test_layout PRIVATE ez2core)
+add_test(NAME layout_anchors COMMAND test_layout)
+
+# The port's own settings file - defaults, round trip, and what a hand-edited
+# or partial file does.
+add_executable(test_portcfg tests/test_portcfg.c)
+target_link_libraries(test_portcfg PRIVATE ez2core)
+add_test(NAME port_settings COMMAND test_portcfg)
 
 add_executable(test_rng tests/test_rng.c)
 target_link_libraries(test_rng PRIVATE ez2core)

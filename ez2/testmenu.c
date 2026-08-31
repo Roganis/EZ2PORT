@@ -83,6 +83,28 @@ void ez2_menu_next_row(ez2_menu *m)
     }
 }
 
+/* THE PORT'S OWN, and the class has no equivalent: SystemMenu steps in one
+ * direction only (nextRow @0x4744c0), which is what a cabinet with one
+ * SERVICE button needs. A port menu is also driven from the play panel, where
+ * there are two obvious buttons either side of the operator - P1 START down,
+ * P2 START up - and one-way navigation on a page of eleven rows is a worse
+ * answer there than it is behind the coin door. Same skip-the-captions rule
+ * and same bound as nextRow. */
+void ez2_menu_prev_row(ez2_menu *m)
+{
+    int guard;
+
+    if (!m || m->row_count <= 0)
+        return;
+    for (guard = 0; guard < EZ2_MENU_ROWS + 1; guard++) {
+        m->index--;
+        if (m->index < 0)
+            m->index = m->row_count - 1;
+        if (m->rows[m->index].enabled)
+            return;
+    }
+}
+
 void ez2_menu_prev_choice(ez2_menu *m)
 {
     ez2_menu_row *r;

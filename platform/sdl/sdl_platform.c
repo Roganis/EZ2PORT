@@ -39,9 +39,20 @@ struct EzTexture {
 #define EZ_SCREEN_W 640
 #define EZ_SCREEN_H 480
 
+#define MAX_ANCHORS 8
+
 static SDL_Window   *g_window;
 static SDL_Renderer *g_renderer;
 static int           g_flipY;
+
+/* The canvas and the anchor transform - see ../platform.h and
+ * ../../WIDESCREEN.md. Design space stays 640x480; this is only how wide the
+ * presented frame is, and at 640x480 every anchor is the identity. */
+static int   g_canvas_w = EZ_SCREEN_W, g_canvas_h = EZ_SCREEN_H;
+static float g_xf_sx = 1.0f, g_xf_sy = 1.0f, g_xf_dx = 0.0f, g_xf_dy = 0.0f;
+static int   g_anchor[MAX_ANCHORS] = { EZ_ANCHOR_CENTER };
+static int   g_anchor_depth;
+static int   g_anchor_over;
 static int           g_combiner;
 static int           g_warnedCombiner;
 static EzTexture    *g_stage[4];
@@ -49,12 +60,132 @@ static SDL_BlendMode g_blend = SDL_BLENDMODE_BLEND;
 /* True while the blend pair is the screen fade; see ezSetBlend. */
 static int           g_fadeBlend;
 
+/* ---- the canvas and the anchor transform --------------------------------- */
+
+static void anchor_apply(int a)
+{
+    float gutter = (float)(g_canvas_w - EZ_SCREEN_W);
+    float sc, sc2;
+
+    g_xf_sx = g_xf_sy = 1.0f;
+    g_xf_dy = 0.0f;
+    switch (a) {
+    case EZ_ANCHOR_LEFT:
+    case EZ_ANCHOR_CANVAS:
+        g_xf_dx = 0.0f;
+        break;
+    case EZ_ANCHOR_RIGHT:
+        g_xf_dx = gutter;
+        break;
+    case EZ_ANCHOR_COVER:
+        sc  = (float)g_canvas_w / (float)EZ_SCREEN_W;
+        sc2 = (float)g_canvas_h / (float)EZ_SCREEN_H;
+        if (sc2 > sc)
+            sc = sc2;
+        g_xf_sx = g_xf_sy = sc;
+        g_xf_dx = (float)g_canvas_w * 0.5f - (float)EZ_SCREEN_W * 0.5f * sc;
+        g_xf_dy = (float)g_canvas_h * 0.5f - (float)EZ_SCREEN_H * 0.5f * sc;
+        break;
+    case EZ_ANCHOR_CENTER:
+    default:
+        g_xf_dx = gutter * 0.5f;
+        break;
+    }
+}
+
+static float xf_x(float x) { return x * g_xf_sx + g_xf_dx; }
+static float xf_y(float y) { return y * g_xf_sy + g_xf_dy; }
+static float xf_w(float w) { return w * g_xf_sx; }
+static float xf_h(float h) { return h * g_xf_sy; }
+
+void ezPushAnchor(int a)
+{
+    if (g_anchor_depth + 1 < MAX_ANCHORS)
+        g_anchor[++g_anchor_depth] = a;
+    else
+        g_anchor_over++;
+    anchor_apply(g_anchor[g_anchor_depth]);
+}
+
+void ezPopAnchor(void)
+{
+    if (g_anchor_over > 0)
+        g_anchor_over--;
+    else if (g_anchor_depth > 0)
+        g_anchor_depth--;
+    anchor_apply(g_anchor[g_anchor_depth]);
+}
+
+/* The BOTTOM of the stack - what a draw gets when nothing has pushed. It is
+ * EZ_ANCHOR_CENTER, which is why untouched code stays pillarboxed and
+ * correct. A whole screen changes its default by setting this once rather
+ * than by wrapping every draw it makes. */
+void ezSetBaseAnchor(int a)
+{
+    g_anchor[0] = a;
+    if (g_anchor_depth == 0)
+        anchor_apply(g_anchor[0]);
+}
+
+void ezSetWindowSize(int w, int h)
+{
+    if (g_window == 0 || w <= 0 || h <= 0)
+        return;
+    SDL_SetWindowSize(g_window, w, h);
+}
+
+void ezSetFullscreen(int on)
+{
+    if (g_window)
+        SDL_SetWindowFullscreen(g_window, on ? true : false);
+}
+
+void ezGetCanvas(int *w, int *h)
+{
+    if (w) *w = g_canvas_w;
+    if (h) *h = g_canvas_h;
+}
+
+void ezSetCanvas(int w, int h)
+{
+    if (w <= 0 || h <= 0)
+        return;
+    g_canvas_w = w;
+    g_canvas_h = h;
+    anchor_apply(g_anchor[g_anchor_depth]);
+    if (g_renderer)
+        SDL_SetRenderLogicalPresentation(g_renderer, g_canvas_w, g_canvas_h,
+                                         SDL_LOGICAL_PRESENTATION_LETTERBOX);
+}
+
+/* SDL's clip rect is in render (logical) coordinates, which under a logical
+ * presentation is canvas space - the same units the caller passes. */
+void ezSetClipRect(int x, int y, int w, int h)
+{
+    SDL_Rect r;
+
+    if (g_renderer == 0)
+        return;
+    if (w <= 0 || h <= 0) {
+        SDL_SetRenderClipRect(g_renderer, 0);
+        return;
+    }
+    r.x = x; r.y = y; r.w = w; r.h = h;
+    SDL_SetRenderClipRect(g_renderer, &r);
+}
+
+void ezClearClip(void)
+{
+    if (g_renderer)
+        SDL_SetRenderClipRect(g_renderer, 0);
+}
+
 /* ---- lifecycle ---------------------------------------------------------- */
 
 int ezPlatformInit(int width, int height, int fullscreen)
 {
-    if (width <= 0)  width  = EZ_SCREEN_W;
-    if (height <= 0) height = EZ_SCREEN_H;
+    if (width <= 0)  width  = g_canvas_w;
+    if (height <= 0) height = g_canvas_h;
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         SDL_Log("ezPlatformInit: SDL_Init: %s", SDL_GetError());
@@ -71,7 +202,7 @@ int ezPlatformInit(int width, int height, int fullscreen)
     /* This is ezSetOutputRect's default and the modern answer to
      * KGraphics::m_destRect: the game draws in 640x480 and SDL letterboxes it
      * into whatever the window actually is. */
-    SDL_SetRenderLogicalPresentation(g_renderer, EZ_SCREEN_W, EZ_SCREEN_H,
+    SDL_SetRenderLogicalPresentation(g_renderer, g_canvas_w, g_canvas_h,
                                      SDL_LOGICAL_PRESENTATION_LETTERBOX);
     return 1;
 }
@@ -135,7 +266,7 @@ void ezPresent(void)
 void ezSetOutputRect(const int *ltrb)
 {
     if (ltrb == 0) {
-        SDL_SetRenderLogicalPresentation(g_renderer, EZ_SCREEN_W, EZ_SCREEN_H,
+        SDL_SetRenderLogicalPresentation(g_renderer, g_canvas_w, g_canvas_h,
                                          SDL_LOGICAL_PRESENTATION_LETTERBOX);
         return;
     }
@@ -148,7 +279,7 @@ void ezSetOutputRect(const int *ltrb)
         r.y = ltrb[1];
         r.w = ltrb[2] - ltrb[0];
         r.h = ltrb[3] - ltrb[1];
-        SDL_SetRenderLogicalPresentation(g_renderer, EZ_SCREEN_W, EZ_SCREEN_H,
+        SDL_SetRenderLogicalPresentation(g_renderer, g_canvas_w, g_canvas_h,
                                          SDL_LOGICAL_PRESENTATION_STRETCH);
         SDL_SetRenderViewport(g_renderer, &r);
     }
@@ -422,10 +553,10 @@ void ezDrawRect(float left, float top, float right, float bottom,
     split_argb(argb, &cr, &cg, &cb, &ca);
 
     /* The original writes every coordinate one pixel low. */
-    r.x = left - 1.0f;
-    r.y = top - 1.0f;
-    r.w = right - left;
-    r.h = bottom - top;
+    r.x = xf_x(left - 1.0f);
+    r.y = xf_y(top - 1.0f);
+    r.w = xf_w(right - left);
+    r.h = xf_h(bottom - top);
 
     SDL_SetRenderDrawBlendMode(g_renderer, g_blend);
     SDL_SetRenderDrawColor(g_renderer, cr, cg, cb, ca);
@@ -473,10 +604,10 @@ void ezDrawTex(EzTexture *t, float x, float y, float w, float h,
     bottom = y + h;
     flip_edges_f(&top, &bottom);
 
-    dst.x = x - 1.0f;
-    dst.y = top - 1.0f;
-    dst.w = w;
-    dst.h = h;
+    dst.x = xf_x(x - 1.0f);
+    dst.y = xf_y(top - 1.0f);
+    dst.w = xf_w(w);
+    dst.h = xf_h(h);
 
     split_argb(argb, &cr, &cg, &cb, &ca);
     SDL_SetTextureBlendMode(t->tex, g_blend);
@@ -492,8 +623,10 @@ void ezFillRect(int x, int y, int w, int h, unsigned int argb)
 
     /* A zero width or height means the whole screen - KGraphics::m_width and
      * m_height at +0x10/+0x14, which for this game are always 640x480. */
-    if (w == 0) w = EZ_SCREEN_W;
-    if (h == 0) h = EZ_SCREEN_H;
+    if (w == 0) w = (g_anchor[g_anchor_depth] == EZ_ANCHOR_CANVAS)
+                        ? g_canvas_w : EZ_SCREEN_W;
+    if (h == 0) h = (g_anchor[g_anchor_depth] == EZ_ANCHOR_CANVAS)
+                        ? g_canvas_h : EZ_SCREEN_H;
 
     /* m40a6a0 mirrors about y = 480, one line off from drawRect's 479. That
      * asymmetry is in the original (wip/kgraphics-colorfill.cpp) and it also
@@ -513,6 +646,12 @@ void ezFillRect(int x, int y, int w, int h, unsigned int argb)
     }
     r.x = (float)x;
     r.w = (float)w;
+
+    /* The anchor, last - r.y/r.h are already settled above. */
+    r.x = xf_x(r.x);
+    r.w = xf_w(r.w);
+    r.y = xf_y(r.y);
+    r.h = xf_h(r.h);
 
     split_argb(argb, &cr, &cg, &cb, &ca);
     /* A COLORFILL blit does not blend - it writes the colour. */
@@ -567,8 +706,8 @@ void ezDrawQuad(const float *xy8, const float *uv4, unsigned int argb)
 
         if (g_flipY)
             y = 479.0f - y;
-        v[i].position.x = xy8[i * 2] - 1.0f;
-        v[i].position.y = y - 1.0f;
+        v[i].position.x = xf_x(xy8[i * 2] - 1.0f);
+        v[i].position.y = xf_y(y - 1.0f);
         v[i].tex_coord.x = us[i] ? u1 : u0;
         v[i].tex_coord.y = vs[i] ? v1 : v0;
         v[i].color.r = cr / 255.0f;

@@ -54,6 +54,22 @@
  *   inputs 2/4/5       service and the two starts - step within a page
  *                      (TestVideo cycles its own index on any of them)
  *
+ * ---- and what the PORT's pages do with them ------------------------------
+ *
+ * The same five buttons, split so that every job has one behind the coin door
+ * and one on the panel, and so that the cursor can go both ways:
+ *
+ *   SERVICE, P1 START   the cursor DOWN a row (captions skipped)
+ *   P2 START            the cursor UP - ez2_menu_prev_row, which the class
+ *                       does not have and the port adds
+ *   FX1, TEST           step the selected row's value
+ *   TEST                ...and on a row with NO values, open it: a key map,
+ *                       a sub-page, BACK, EXIT
+ *
+ * The divergence is deliberate and small: the cabinet's own pages step one
+ * way and use TEST only to leave, which is fine for four rows of read-only
+ * hardware tests and poor for a settings page of eleven.
+ *
  * NO CAPTIONS ARE TRANSCRIBED HERE. The menu's labels are .rdata in the
  * original and the decomp carries only their addresses; the port writes its
  * own English.
@@ -102,6 +118,9 @@ void ez2_menu_entry(ez2_menu *m, int index, const char *label,
 /* nextRow @0x4744c0 - the cursor to the next ENABLED row, wrapping. Does
  * nothing when no row is selectable, rather than spinning forever. */
 void ez2_menu_next_row(ez2_menu *m);
+/* The other way, which the class does NOT have - see the implementation for
+ * why the port wants it. */
+void ez2_menu_prev_row(ez2_menu *m);
 /* prevChoice @0x474490 - the selected row's value down one, wrapping to its
  * last choice. */
 void ez2_menu_prev_choice(ez2_menu *m);

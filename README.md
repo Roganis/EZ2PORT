@@ -107,6 +107,11 @@ below is what it is built from.
 * **The operator TEST MENU.** `ez2/testmenu.[ch]` is SystemMenu @0x4747a0's
   page model - rows, a cursor that skips captions, and one button that steps a
   value down and round (`nextRow` @0x4744c0 / `prevChoice` @0x474490). The
+  port drives it from either place an operator's hands might be: **SERVICE or
+  P1 START** move down, **P2 START** up, and **FX1 or TEST** step the selected
+  row's value, with TEST opening a row that has none (a sub-page, the key map,
+  BACK, EXIT). The upward cursor is the port's own addition; the class steps
+  one way only. The
   top level follows `TestModeSink::onMenu` @0x4763e0 row for row. Press TEST
   (F1) on the attract screen, or `ez2play --test`. **It is where the port's
   own settings live** - they get a page of their own at the end, marked as
@@ -115,7 +120,23 @@ below is what it is built from.
   pressed takes it (bound or not - `ezKeyCapture`, because a channel-level
   event cannot see an unbound key), FX1 saves. Without `--keys` that goes to
   `$XDG_CONFIG_HOME/ez2port/keys.ini`, which a plain launch also reads, so a
-  remap survives the next run.
+  remap survives the next run. The page's other rows are the port's four
+  machine settings - **widescreen**, **fullscreen**, what the play background
+  does with the extra width, what the menu screens do with it, and **shared or
+  exclusive audio** - which live beside the key map in
+  `$XDG_CONFIG_HOME/ez2port/settings.ini` (`ez2/portcfg.h`). A row writes the
+  file as it is stepped and the presentation ones apply on that frame; the
+  game's own `EZ2AC.ini` is never written. There is a **FULLSCREEN** row
+  beside them, so the port no longer needs a launcher flag to fill a display.
+  `--wide`, `--fullscreen` / `--windowed`, `--bga-mode`, `--ui-mode` and
+  `--audio-exclusive` override the file for one run.
+* **Widescreen, by anchoring.** The `.ini`'s `Wide` key is one the original
+  reads four times and never uses. The port makes it mean something without
+  stretching anything: design space stays 640x480, the canvas may be 854 wide,
+  and each play field anchors to the screen edge its own `.pvi` says it
+  belongs to (measured over all 712 shipped skins). The background fills the
+  width; the UI keeps its size. At `Wide = 0` every anchor is the identity and
+  the output is byte-identical to before. `WIDESCREEN.md`.
 * **Modes and lanes.** `ez2/mode.c` maps a chart's filename to its mode and
   that mode to the tracks it plays. Verified against all 12,361 charts by
   `ez2lanes`: 12 of 13 modes clean, CV2Mix has no single layout. Section 14.

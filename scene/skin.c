@@ -327,6 +327,41 @@ float ez2_skin_lane_w(const ez2_skin *s, int lane)
     return t ? (float)t->w : 0.0f;
 }
 
+/* THE FIELD'S HORIZONTAL EXTENT in design space - the min/max over the
+ * enabled tracks, which is exactly the measurement ../WIDESCREEN.md part 2
+ * took over all 712 shipped STYLE_*.pvi files. It is what decides which
+ * screen edge this skin belongs to when the canvas is wider than 640.
+ *
+ * Tracks only, deliberately: the key panel, the gauge and the score plate sit
+ * around the field and a couple of them poke past the screen edge already
+ * (streetmix 2P's groove light is at x = 612 with the panel bitmap's width
+ * unknown until it loads), so including them would blur the very margins the
+ * rule reads. Returns 0 and leaves the outputs alone when there is no field. */
+int ez2_skin_field_bounds(const ez2_skin *s, int *left, int *right)
+{
+    int i, lo = 0, hi = 0, seen = 0;
+
+    if (!s)
+        return 0;
+    for (i = 0; i < MAX_LANES; i++) {
+        const ez2_pvi_track *t = &s->pvi.tracks[i];
+        int l, r;
+
+        if (!t->present || !t->enable || t->w <= 0)
+            continue;
+        l = t->x;
+        r = t->x + t->w;
+        if (!seen || l < lo) lo = l;
+        if (!seen || r > hi) hi = r;
+        seen = 1;
+    }
+    if (!seen)
+        return 0;
+    if (left)  *left  = lo;
+    if (right) *right = hi;
+    return 1;
+}
+
 int ez2_skin_lane_width(const ez2_skin *s, int lane_count)
 {
     int i;

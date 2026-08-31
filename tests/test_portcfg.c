@@ -1,0 +1,162 @@
+/* The port's own settings file. See ../ez2/portcfg.h.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ */
+#include "../ez2/portcfg.h"
+#include "../ez2/layout.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int failures;
+
+static void check(int cond, const char *what)
+{
+    printf("%s %s\n", cond ? "ok:  " : "FAIL:", what);
+    if (!cond)
+        failures++;
+}
+
+static const char *tmp_path(void)
+{
+    static char p[512];
+    const char *dir = getenv("TMPDIR");
+
+    snprintf(p, sizeof p, "%s/ez2port-portcfg-test.ini",
+             dir && dir[0] ? dir : "/tmp");
+    return p;
+}
+
+static void write_text(const char *path, const char *text)
+{
+    FILE *f = fopen(path, "wb");
+
+    if (f) {
+        fputs(text, f);
+        fclose(f);
+    }
+}
+
+static void test_defaults(void)
+{
+    ez2_portcfg c;
+
+    memset(&c, 0xa5, sizeof c);
+    ez2_portcfg_defaults(&c);
+    check(c.wide == 0, "the default is 4:3 - the port's behaviour before any of this");
+    check(c.fullscreen == 0, "...in a window; the display is never grabbed unasked");
+    check(c.bga_mode == EZ2_BGA_COVER, "the play background covers by default");
+    check(c.ui_mode == EZ2_UI_BG, "menu screens scale their backdrop only");
+    check(c.audio == EZ2_AUDIO_SHARED,
+          "audio is SHARED by default - the card is never taken unasked");
+    check(c.audio_device[0] == 0, "and no device is named");
+}
+
+static void test_round_trip(void)
+{
+    const char *p = tmp_path();
+    ez2_portcfg a, b;
+
+    ez2_portcfg_defaults(&a);
+    a.wide     = 1;
+    a.fullscreen = 1;
+    a.bga_mode = EZ2_BGA_BACKDROP;
+    a.ui_mode  = EZ2_UI_COVER;
+    a.audio    = EZ2_AUDIO_EXCLUSIVE;
+    snprintf(a.audio_device, sizeof a.audio_device, "hw:1,0");
+
+    check(ez2_portcfg_save(p, &a) == 1, "it writes");
+
+    ez2_portcfg_defaults(&b);
+    check(ez2_portcfg_load(p, &b) == 1, "and reads back");
+    check(b.wide == a.wide && b.fullscreen == a.fullscreen &&
+          b.bga_mode == a.bga_mode && b.ui_mode == a.ui_mode &&
+          b.audio == a.audio,
+          "every value survives the trip");
+    check(strcmp(b.audio_device, "hw:1,0") == 0, "so does the device name");
+    remove(p);
+}
+
+static void test_partial_and_junk(void)
+{
+    const char *p = tmp_path();
+    ez2_portcfg c;
+
+    /* A FILE NAMING ONE KEY CHANGES ONE KEY. That is what makes it safe to
+     * hand-edit and what lets an older build read a newer file. */
+    write_text(p,
+        "; a comment\n"
+        "[Port]\n"
+        "Wide = 1      ; trailing comment\n"
+        "SomeKeyFromTheFuture = 42\n"
+        "  UI   =   COVER  \n");
+    ez2_portcfg_defaults(&c);
+    check(ez2_portcfg_load(p, &c) == 1, "a hand-written file loads");
+    check(c.wide == 1, "Wide is read");
+    check(c.ui_mode == EZ2_UI_COVER, "a value is case- and space-insensitive");
+    check(c.bga_mode == EZ2_BGA_COVER,
+          "a key the file does not name keeps its default");
+    check(c.audio == EZ2_AUDIO_SHARED, "...including audio");
+
+    /* Nonsense is ignored, not guessed at: a bad value leaves the field. */
+    write_text(p, "Wide = 9\nAudio = maybe\nBGA = sideways\n"
+                  "Fullscreen = sometimes\n");
+    ez2_portcfg_defaults(&c);
+    ez2_portcfg_load(p, &c);
+    check(c.wide == 0 && c.audio == EZ2_AUDIO_SHARED &&
+          c.bga_mode == EZ2_BGA_COVER && c.fullscreen == 0,
+          "an out-of-range or unknown value is ignored, not guessed");
+
+    /* FULLSCREEN takes a word or the obvious digit. */
+    write_text(p, "Fullscreen = ON\n");
+    ez2_portcfg_defaults(&c);
+    ez2_portcfg_load(p, &c);
+    check(c.fullscreen == 1, "Fullscreen = ON");
+    write_text(p, "Fullscreen = 1\n");
+    ez2_portcfg_defaults(&c);
+    ez2_portcfg_load(p, &c);
+    check(c.fullscreen == 1, "...and Fullscreen = 1 means the same thing");
+    write_text(p, "Fullscreen = off\n");
+    ez2_portcfg_defaults(&c);
+    c.fullscreen = 1;
+    ez2_portcfg_load(p, &c);
+    check(c.fullscreen == 0, "...and off turns it back off");
+    remove(p);
+}
+
+static void test_missing(void)
+{
+    ez2_portcfg c;
+
+    ez2_portcfg_defaults(&c);
+    c.wide = 1;
+    check(ez2_portcfg_load("/nonexistent/ez2port/settings.ini", &c) == 0,
+          "a missing file reports 0");
+    check(c.wide == 1, "...and changes nothing - it is not an error");
+}
+
+static void test_names(void)
+{
+    check(strcmp(ez2_portcfg_onoff_name(1), "on") == 0 &&
+          strcmp(ez2_portcfg_onoff_name(0), "off") == 0,
+          "on and off are spelled the way the file spells them");
+    check(strcmp(ez2_portcfg_bga_name(EZ2_BGA_NATIVE), "native") == 0 &&
+          strcmp(ez2_portcfg_ui_name(EZ2_UI_BG), "bg") == 0 &&
+          strcmp(ez2_portcfg_audio_name(EZ2_AUDIO_EXCLUSIVE), "exclusive") == 0,
+          "the names the file uses are the names the code reports");
+    check(strcmp(ez2_portcfg_bga_name(999), "cover") == 0,
+          "an out-of-range mode still names something");
+}
+
+int main(void)
+{
+    test_defaults();
+    test_round_trip();
+    test_partial_and_junk();
+    test_missing();
+    test_names();
+    printf("%s\n", failures ? "FAILURES" : "all portcfg checks passed");
+    return failures ? 1 : 0;
+}

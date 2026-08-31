@@ -85,6 +85,63 @@ void ezPresent(void);      /* 0x405d80 - put it on screen */
  * Pass 0 to letterbox the logical size into the window (the sane default). */
 void ezSetOutputRect(const int *leftTopRightBottom);
 
+/* ---- the canvas, and anchors --------------------------------------------
+ * NEW, and the port's answer to the `Wide` key the original never used. See
+ * ../WIDESCREEN.md.
+ *
+ * DESIGN SPACE IS 640x480 AND STAYS THAT WAY. Every coordinate the game
+ * computes - the .pvi's, the .gds's, the .str's, the judge line, the catch
+ * paddle's pitch - is in it, and nothing here is allowed to change that.
+ *
+ * The CANVAS is only how wide the presented frame is: 640x480, or 854x480 for
+ * 16:9. The difference, `gutter = canvas_w - 640`, is handed out by the
+ * ANCHOR in force when a draw happens - a scope, not a per-call argument, so
+ * no caller's coordinates need editing:
+ *
+ *   LEFT    x' = x                a panel that hugs the left edge
+ *   CENTER  x' = x + gutter/2     the default - design space, centred
+ *   RIGHT   x' = x + gutter       a panel that hugs the right edge
+ *   CANVAS  x' = x, and a zero width/height in ezFillRect means the CANVAS
+ *   COVER   scaled about the centre until it fills the canvas (the background)
+ *
+ * At canvas 640x480 the gutter is zero and every preset is the identity, so
+ * the 4:3 output is this path with a zero in it rather than a second path. */
+enum {
+    EZ_ANCHOR_LEFT = 0,
+    EZ_ANCHOR_CENTER,
+    EZ_ANCHOR_RIGHT,
+    EZ_ANCHOR_CANVAS,
+    EZ_ANCHOR_COVER
+};
+
+void ezSetCanvas(int w, int h);            /* default 640x480 */
+/* Ask the window to become this size. The canvas is what the frame is drawn
+ * in; this is how big it is shown. Separate calls because they are separate
+ * decisions - a 640x480 canvas in a 1440x1080 window is the original's own
+ * `Wide = 2`. A no-op in fullscreen and where the platform has no window. */
+void ezSetWindowSize(int w, int h);
+/* Whole display, or a window. Separate from ezPlatformInit's flag so the
+ * setting can be changed without restarting - the canvas and the letterbox
+ * do not care which one they are being shown in. */
+void ezSetFullscreen(int on);
+void ezGetCanvas(int *w, int *h);
+void ezPushAnchor(int anchor);             /* nests up to 8 deep */
+void ezPopAnchor(void);
+/* The bottom of the stack - what an unpushed draw gets. EZ_ANCHOR_CENTER
+ * unless a screen says otherwise, which is what keeps untouched code
+ * pillarboxed rather than mislaid. */
+void ezSetBaseAnchor(int anchor);
+
+/* A scissor in CANVAS coordinates - draws outside it do not land. It exists
+ * for one job and says so: painting a scaled copy of the background into the
+ * 16:9 gutters WITHOUT it showing through the middle. A background is not
+ * opaque - the .str layers are alpha and additive - so a full-canvas backdrop
+ * with the native picture over it ghosts, which is what the first attempt
+ * did. Clip the backdrop to the gutters and the double image is gone.
+ * ezClearClip() restores drawing to the whole canvas. */
+void ezSetClipRect(int x, int y, int w, int h);
+void ezClearClip(void);
+
 /* NEW, but it is the original's: a global at 0xd36cb0 mirrors the vertical
  * axis, honoured by BOTH drawRect @0x40a4c0 (about y = 479, the last scanline)
  * and m40a6a0 @0x40a6a0 (about y = 480). The two differ by one line; that is

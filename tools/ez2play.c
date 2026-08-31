@@ -35,6 +35,8 @@
 #include "../ez2/gds.h"
 #include "../ez2/keyconf.h"
 #include "../ez2/keytable.h"
+#include "../ez2/layout.h"
+#include "../ez2/portcfg.h"
 #include "../ez2/mixparam.h"
 #include "../ez2/mode.h"
 #include "../ez2/noteorder.h"
@@ -87,11 +89,86 @@ int          ezAudioAcquiredExclusive(void);
 void         ezSetAssetRoot(const char *root);
 void         ezSetTextScale(int scale);
 
+/* DESIGN SPACE. Every coordinate below is in it and stays in it, whatever the
+ * canvas is - see ../WIDESCREEN.md. The canvas is only how wide the presented
+ * frame is; the platform layer's anchors hand out the difference. */
 #define SCREEN_W      640
 #define SCREEN_H      480
 #define JUDGE_LINE    400.0f     /* where notes are hit */
 #define LEAD_IN_MS    3000       /* silence before the first note */
 #define MAX_NOTES     32768
+
+/* ---- the canvas ----------------------------------------------------------
+ * `Wide` in the operator .ini, or --wide. Zero is the default and makes every
+ * anchor the identity, so the 4:3 output is unchanged by construction. */
+static ez2_layout g_layout = { SCREEN_W, SCREEN_H, SCREEN_W, SCREEN_H, 0,
+                               EZ2_BGA_COVER };
+/* Which edge the loaded play field belongs to, from its own .pvi extent. */
+static int        g_field_anchor = EZ2_ANCHOR_CENTER;
+/* WHAT THE SCREENS THAT ARE NOT THE PLAY FIELD DO WITH A WIDER CANVAS.
+ *
+ * `g_ui_anchor` is the base every draw gets; `g_bg_anchor` is what the
+ * BACKGROUND LAYER of a screen gets - its movie and its backdrop clip, the
+ * two things drawn before any of the screen's own furniture.
+ *
+ *   --ui-mode bg      (default)  background COVERs, the UI stays put
+ *   --ui-mode center             nothing scales; the 640 design is pillarboxed
+ *   --ui-mode cover              the whole composition scales, UI included
+ *
+ * `bg` is the default because covering the WHOLE composition eats the rows
+ * these screens keep their furniture in - the song wheel's header and its
+ * entire button-hint bar, the result's TOP FIVE, the name entry's own prompt
+ * (measured in ../WIDESCREEN.md 6f). The backdrop has no such furniture, so
+ * it is the one layer that can take the extra width. */
+static int        g_ui_anchor = EZ2_ANCHOR_CENTER;
+static int        g_bg_anchor = EZ2_ANCHOR_COVER;
+
+/* THE PORT'S OWN SETTINGS - ~/.config/ez2port/settings.ini, never the game's
+ * EZ2AC.ini (see ../ez2/portcfg.h for why). Loaded at startup, edited on the
+ * test menu's PORT SETTINGS page, and overridden by any flag that names the
+ * same thing. */
+static ez2_portcfg g_cfg;
+static char        g_cfg_path[1024];
+
+/* Push the layout half of the settings at the platform. Called at startup and
+ * again whenever the settings page changes one, so a toggle is visible
+ * immediately rather than at the next launch. */
+static void layout_apply(void)
+{
+    ez2_layout_from_wide(g_cfg.wide, g_cfg.bga_mode, &g_layout);
+    switch (g_cfg.ui_mode) {
+    case EZ2_UI_COVER:
+        g_ui_anchor = EZ2_ANCHOR_COVER;
+        g_bg_anchor = EZ2_ANCHOR_COVER;
+        break;
+    case EZ2_UI_CENTER:
+        g_ui_anchor = EZ2_ANCHOR_CENTER;
+        g_bg_anchor = EZ2_ANCHOR_CENTER;
+        break;
+    default:
+        g_ui_anchor = EZ2_ANCHOR_CENTER;
+        g_bg_anchor = EZ2_ANCHOR_COVER;
+        break;
+    }
+    ezSetCanvas(g_layout.canvas_w, g_layout.canvas_h);
+    ezSetBaseAnchor(g_ui_anchor);
+    /* Size first, then the mode: leaving fullscreen puts the window back at
+     * whatever size it was given, so it wants the new one already set. Both
+     * are no-ops before there is a window, which is why this can run before
+     * ezPlatformInit as well as after. */
+    ezSetWindowSize(g_layout.window_w, g_layout.window_h);
+    ezSetFullscreen(g_cfg.fullscreen);
+}
+
+/* A backdrop that has to reach the canvas edges rather than design space's:
+ * every full-screen fill and every fade. Under EZ_ANCHOR_CANVAS a zero size
+ * means the whole canvas, which is exactly what these want. */
+static void fill_screen(unsigned int argb)
+{
+    ezPushAnchor(EZ_ANCHOR_CANVAS);
+    ezFillRect(0, 0, 0, 0, argb);
+    ezPopAnchor();
+}
 
 typedef struct {
     double   time_ms;
@@ -327,6 +404,12 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
         float jy = ez2_skin_judge_y(g_skin);
         float top = ez2_skin_field_top(g_skin);
 
+        /* THE FIELD IS ONE RIGID GROUP and it moves as one - lanes, notes,
+         * key panel, gauge, score, combo, bombs. Every coordinate below stays
+         * in design space; the anchor puts the group against the canvas edge
+         * the .pvi says it belongs to. */
+        ezPushAnchor(g_field_anchor);
+
         ez2_skin_tick(g_skin, now_ms, lane_down, lane_count);
         /* The groove light pulses on the beat - one period per quarter at
          * the tempo under the needle. */
@@ -411,8 +494,12 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
         ez2_skin_draw_front(g_skin, sc->score, sc->max_combo, sc->combo,
                             (float)(sc->gauge / sc->gauge_max));
 
+        ezPopAnchor();
+
         /* The port's own readouts, kept small and out of the field: the
-         * grade and rate, and the windows. */
+         * grade and rate, and the windows. This one is pinned to the screen's
+         * right edge rather than the field's, so it takes the canvas edge. */
+        ezPushAnchor(EZ_ANCHOR_RIGHT);
         ezSetTextScale(g_font_ok ? 1 : 2);
         snprintf(line, sizeof line, "%s %d.%02d%%",
                  ez2_score_grade_name(sc, ez2_score_grade(sc, total_notes)),
@@ -420,9 +507,14 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
                  (int)(ez2_score_rate(sc, total_notes) * 100) % 100);
         ezDrawText(SCREEN_W - 16 - (int)strlen(line) * (g_font_ok ? 9 : 8),
                    SCREEN_H - 28, line, 0xffffc040);
+        ezPopAnchor();
         (void)last_judge; (void)last_judge_at; (void)ini;
         return;
     }
+
+    /* The bare field is the port's own debug view, not the game's art, so it
+     * stays in design space and centred whatever --ui-mode says. */
+    ezPushAnchor(EZ_ANCHOR_CENTER);
 
     /* The lane bed. */
     ezSetBlend(2, 1);                          /* ONE / ZERO */
@@ -508,6 +600,8 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
     snprintf(line, sizeof line, "WINDOW %d %d %d %d T",
              ini->kool_ticks, ini->cool_ticks, ini->good_ticks, ini->miss_ticks);
     ezDrawText(400, 16, line, 0xff808080);
+
+    ezPopAnchor();
 }
 
 /* ---- main --------------------------------------------------------------- */
@@ -1346,8 +1440,16 @@ static void draw_fade(int level)
      * present - found as a fade that brightened instead of darkening. */
     ezSetCombiner(0);
     ezSetBlend(5, 6);
-    ezDrawRect(0.0f, 0.0f, (float)SCREEN_W, (float)SCREEN_H,
-               (unsigned int)(255 - level) << 24);
+    /* Over the whole CANVAS: a fade that stops at the design width leaves the
+     * 16:9 gutters lit while the middle goes dark. */
+    ezPushAnchor(EZ_ANCHOR_CANVAS);
+    {
+        int cw = SCREEN_W, ch = SCREEN_H;
+        ezGetCanvas(&cw, &ch);
+        ezDrawRect(0.0f, 0.0f, (float)cw, (float)ch,
+                   (unsigned int)(255 - level) << 24);
+    }
+    ezPopAnchor();
 }
 
 /* One screen's fade state: entering for the first FADE_IN_FRAMES, leaving
@@ -2960,11 +3062,14 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
         select_refresh(st, db, root, mode_name, &wheel);
         st->disccur_frame++;
         ezBeginFrame();
-        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+        fill_screen(0xff101018);
+        /* The backdrop, and only the backdrop, takes the canvas. */
+        ezPushAnchor(g_bg_anchor);
         if (bg)
             ez2_bga_video_draw(bg, frames / 60.0);
         if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
             ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
+        ezPopAnchor();
         if (bg && !layout) {
             /* Without the layout frame the list fights the movie - the
              * veil only serves the degraded case now. */
@@ -3704,11 +3809,14 @@ static int run_result(const PlayResult *r, const char *player,
         }
 
         ezBeginFrame();
-        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+        fill_screen(0xff101018);
+        /* The backdrop, and only the backdrop, takes the canvas. */
+        ezPushAnchor(g_bg_anchor);
         if (bgvid)
             ez2_bga_video_draw(bgvid, frames / 60.0);
         if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
             ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
+        ezPopAnchor();
         if (panel && ez2_bga_clip_frames(panel) > 0) {
             int n = ez2_bga_clip_frames(panel);
             ez2_bga_clip_draw(panel, frames < n ? frames : n - 1);
@@ -3886,7 +3994,7 @@ static int run_clip_screen(ez2_bga_clip *clip, const char *sound_path,
             break;
 
         ezBeginFrame();
-        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff000000);
+        fill_screen(0xff000000);
         ez2_bga_clip_draw(clip, frames);
         ezEndFrame();
         if (last > 0 && frames == last - 1)
@@ -4161,8 +4269,14 @@ static void rank_column(const RankArt *a, const ez2_mode_ranking *mr,
         /* m459870's tail2: the two-up copy paints over the strips the
          * columns would otherwise run into. */
         ezSetBlend(9, 1);
-        ezFillRect(0, 0, SCREEN_W, 129, 0xff000000);
-        ezFillRect(0, 444, SCREEN_W, SCREEN_H - 444, 0xff000000);
+        ezPushAnchor(EZ_ANCHOR_CANVAS);
+        {
+            int cw = SCREEN_W, ch = SCREEN_H;
+            ezGetCanvas(&cw, &ch);
+            ezFillRect(0, 0, cw, 129, 0xff000000);
+            ezFillRect(0, 444, cw, ch - 444, 0xff000000);
+        }
+        ezPopAnchor();
         ezSetBlend(5, 6);
     }
 }
@@ -4226,11 +4340,46 @@ static int run_ranking_screen(const char *root, const char *mode_name,
             break;
 
         ezBeginFrame();
-        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff06080f);
-        if (bgvid)
-            ez2_bga_video_draw(bgvid, frames / 60.0);
-        if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
-            ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
+        fill_screen(0xff06080f);
+        /* THIS SCREEN'S BACKDROP IS ITSELF A LAYOUT - it carries "PROFILE /
+         * PLEASE ENTER YOUR NAME" and the board's own frame in its art, so
+         * scaling it up to the canvas takes the words off the top. It gets
+         * the gutter treatment instead: the real backdrop at its own size in
+         * the middle, a scaled copy clipped to the two side columns. Nothing
+         * cropped, no black. The video's second pass goes through redraw
+         * because draw only paints on a decoded frame. */
+        {
+            int cw = SCREEN_W, ch = SCREEN_H, half;
+
+            ezGetCanvas(&cw, &ch);
+            half = (cw - SCREEN_W) / 2;
+
+            if (bgvid)
+                ez2_bga_video_draw(bgvid, frames / 60.0);
+            if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
+                ez2_bga_clip_draw(bgclip,
+                                  frames % ez2_bga_clip_frames(bgclip));
+
+            if (g_bg_anchor == EZ2_ANCHOR_COVER && half > 0) {
+                int col;
+
+                ezPushAnchor(EZ_ANCHOR_COVER);
+                for (col = 0; col < 2; col++) {
+                    if (col == 0)
+                        ezSetClipRect(0, 0, half, ch);
+                    else
+                        ezSetClipRect(half + SCREEN_W, 0,
+                                      cw - half - SCREEN_W, ch);
+                    if (bgvid)
+                        ez2_bga_video_redraw(bgvid);
+                    if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
+                        ez2_bga_clip_draw(bgclip,
+                                          frames % ez2_bga_clip_frames(bgclip));
+                }
+                ezClearClip();
+                ezPopAnchor();
+            }
+        }
 
         /* HOW MANY COLUMNS IS THE FIELD, NOT A LAYOUT CHOICE.
          * rankingupdate.cpp:128-136 - `countListA() == 2` draws x=63 and
@@ -4409,11 +4558,14 @@ static int run_channel_select(const char *root, const char *mode_name,
         }
 
         ezBeginFrame();
-        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+        fill_screen(0xff101018);
+        /* The backdrop, and only the backdrop, takes the canvas. */
+        ezPushAnchor(g_bg_anchor);
         if (bg)
             ez2_bga_video_draw(bg, frames / 60.0);
         if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
             ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
+        ezPopAnchor();
 
         if (disc) {
             ezSetBlend(5, 6);
@@ -4616,9 +4768,12 @@ static int run_course_wheel(const char *root, const char *mode_name,
         }
 
         ezBeginFrame();
-        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff0a0e16);
+        fill_screen(0xff0a0e16);
+        /* The backdrop, and only the backdrop, takes the canvas. */
+        ezPushAnchor(g_bg_anchor);
         if (bg)
             ez2_bga_video_draw(bg, frames / 60.0);
+        ezPopAnchor();
 
         for (i = 0; i < ncand; i++) {
             float pos = (float)i * 100.0f - t;
@@ -4805,9 +4960,36 @@ static int run_name_entry(const char *root, const char *mode_name,
         }
 
         ezBeginFrame();
-        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
-        if (bgvid)
+        fill_screen(0xff101018);
+        /* THIS SCREEN'S MOVIE IS ITSELF A LAYOUT. It carries the words
+         * "PROFILE / PLEASE ENTER YOUR NAME" in its own frames, so covering
+         * it scales the instruction this screen exists to give off the top
+         * of the canvas. A movie is opaque, though, so it can fill the
+         * gutters and still be shown native in the middle: the scaled copy
+         * clipped to the two side columns, the real one over it. No crop, no
+         * black. (The play field's BGA does the same thing under
+         * --bga-mode backdrop; see ../WIDESCREEN.md 6e.) */
+        if (bgvid) {
+            int cw = SCREEN_W, ch = SCREEN_H, half;
+
+            ezGetCanvas(&cw, &ch);
+            half = (cw - SCREEN_W) / 2;
+            /* The real frame first - this is the call that decodes - then the
+             * scaled copy into the two side columns. The second pass goes
+             * through redraw, not draw: draw only paints when the decoder
+             * produced a new picture, so calling it three times in a frame
+             * paints once. */
             ez2_bga_video_draw(bgvid, frames / 60.0);
+            if (g_bg_anchor == EZ2_ANCHOR_COVER && half > 0) {
+                ezPushAnchor(EZ_ANCHOR_COVER);
+                ezSetClipRect(0, 0, half, ch);
+                ez2_bga_video_redraw(bgvid);
+                ezSetClipRect(half + SCREEN_W, 0, cw - half - SCREEN_W, ch);
+                ez2_bga_video_redraw(bgvid);
+                ezClearClip();
+                ezPopAnchor();
+            }
+        }
         if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
             ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
         ezSetTextScale(g_font_ok ? 2 : 3);
@@ -5027,13 +5209,14 @@ static void title_start(EzSound *bgm, EzSound *snd_start)
  * carries only their addresses; these are the port's own English. */
 #define TESTMENU_PAGES 2        /* the top level, and the port's own page */
 
-static void testmenu_draw(const ez2_menu *m, const char *hint)
+static void testmenu_draw(const ez2_menu *m, const char *hint,
+                          const char *hint2)
 {
-    int i, y;
+    int i, y, pitch;
 
     ezSetCombiner(0);
     ezSetBlend(2, 1);
-    ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+    fill_screen(0xff101018);
     ezSetTextScale(g_font_ok ? 1 : 2);
 
     ezDrawText(32, 24, m->title, 0xffffc040);
@@ -5041,6 +5224,14 @@ static void testmenu_draw(const ez2_menu *m, const char *hint)
                "------------------------------------", 0xff404050);
 
     y = 24 + (g_font_ok ? 56 : 46);
+    /* THE PITCH IS THE CLASS'S 0x20 UNTIL THE PAGE OUTGROWS THE SCREEN. The
+     * cabinet's pages are nine rows and fit; the port's own page has grown
+     * past what 480 will hold at that spacing, and tightening the rows is a
+     * better answer than scrolling one out of sight or hiding it. Only the
+     * page that needs it is affected. */
+    pitch = EZ2_MENU_PITCH;
+    if (m->row_count > 0 && y + m->row_count * pitch > SCREEN_H - 70)
+        pitch = (SCREEN_H - 70 - y) / m->row_count;
     for (i = 0; i < m->row_count; i++) {
         const ez2_menu_row *r = &m->rows[i];
         unsigned col;
@@ -5058,10 +5249,18 @@ static void testmenu_draw(const ez2_menu *m, const char *hint)
         ezDrawText(32, y, r->label, col);
         if (r->choice_count > 0)
             ezDrawText(EZ2_MENU_CHOICE_X, y, ez2_menu_value(m, i), col);
-        y += EZ2_MENU_PITCH;
+        y += pitch;
     }
 
-    ezDrawText(32, SCREEN_H - 40, hint, 0xff707070);
+    /* Two lines, because the port's button map does not fit one row of the
+     * game font inside 640 - and a hint cut off at the screen edge is worse
+     * than no hint. */
+    if (hint2 && hint2[0]) {
+        ezDrawText(32, SCREEN_H - 42, hint, 0xff707070);
+        ezDrawText(32, SCREEN_H - 24, hint2, 0xff707070);
+    } else {
+        ezDrawText(32, SCREEN_H - 40, hint, 0xff707070);
+    }
 }
 
 /* The INPUT TEST page. The original's is twenty button markers in five rows
@@ -5075,7 +5274,7 @@ static void testmenu_input_page(const ez2_keyconf *kc)
 
     ezSetCombiner(0);
     ezSetBlend(2, 1);
-    ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+    fill_screen(0xff101018);
     ezSetTextScale(g_font_ok ? 1 : 2);
     ezDrawText(32, 16, "INPUT TEST", 0xffffc040);
 
@@ -5173,7 +5372,7 @@ static void run_keymap_page(void)
         ezBeginFrame();
         ezSetCombiner(0);
         ezSetBlend(2, 1);
-        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+        fill_screen(0xff101018);
         ezSetTextScale(g_font_ok ? 1 : 2);
         ezDrawText(24, 12, "KEY MAP   (not in the original)", 0xffffc040);
 
@@ -5197,7 +5396,7 @@ static void run_keymap_page(void)
                    saved ? "saved" : dirty ? "unsaved changes" : "",
                    saved ? 0xff40ff80 : 0xffffc040);
         ezDrawText(24, SCREEN_H - 36,
-                   "SERVICE row   TEST rebind   FX1 save   FX2 back",
+                   "P1/SERVICE down  P2 up  TEST rebind  FX1 save  FX2 back",
                    0xff707070);
         ezEndFrame();
         ezPresent();
@@ -5224,8 +5423,14 @@ static void run_keymap_page(void)
                 continue;
             }
             switch (ev[i].channel) {
+            /* The same cursor as the menu page: down on SERVICE or P1 START,
+             * up on P2 START. */
             case EZ_IN_SERVICE:
+            case EZ_IN_START:
                 index = (index + 1) % EZ2_KEY_CHANNELS;
+                break;
+            case EZ_IN_P2_START:
+                index = (index + EZ2_KEY_CHANNELS - 1) % EZ2_KEY_CHANNELS;
                 break;
             case EZ_IN_TEST:
                 arming = index;
@@ -5250,6 +5455,40 @@ static void run_keymap_page(void)
 
 
 
+/* THE PORT PAGE'S ROWS, by name. The first five ARE the settings file, in the
+ * order it writes them; the rest of the page is doors and captions. */
+#define PORT_ROW_WIDE    0
+#define PORT_ROW_FULL    1
+#define PORT_ROW_BGA     2
+#define PORT_ROW_UI      3
+#define PORT_ROW_AUDIO   4      /* ...and the last of the value rows */
+#define PORT_ROW_KEYMAP  6
+#define PORT_ROW_BACK   11
+
+/* ONE PLACE THAT STEPS A VALUE. Both TEST and FX1 do it, and a port setting
+ * has to be applied and written when either one does - two copies of that
+ * would be two chances to write only one of them. `saved` is the page's own
+ * flag, so the footer can say the file went out. */
+static void menu_step_value(ez2_menu *cur, ez2_menu *port, int *saved)
+{
+    ez2_menu_prev_choice(cur);
+    if (cur != port || cur->index > PORT_ROW_AUDIO)
+        return;
+    /* A port setting changes the moment it is stepped: the presentation ones
+     * take effect on this frame, and all five are written at once. Nothing to
+     * save and nothing to lose by walking away. */
+    g_cfg.wide       = port->rows[PORT_ROW_WIDE].value;
+    g_cfg.fullscreen = port->rows[PORT_ROW_FULL].value;
+    g_cfg.bga_mode   = port->rows[PORT_ROW_BGA].value;
+    g_cfg.ui_mode    = port->rows[PORT_ROW_UI].value;
+    g_cfg.audio      = port->rows[PORT_ROW_AUDIO].value;
+    layout_apply();
+    if (g_cfg_path[0]) {
+        keys_make_dir(g_cfg_path);
+        *saved = ez2_portcfg_save(g_cfg_path, &g_cfg);
+    }
+}
+
 static int run_test_menu(const char *root, const char *exe,
                          const ez2_keyconf *kc, int frame_limit,
                          const char *shot)
@@ -5257,7 +5496,7 @@ static int run_test_menu(const char *root, const char *exe,
     g_screen = "test";
     ez2_menu top, port;
     ez2_menu *cur;
-    int page = 0, running = 1, input_page = 0, frames = 0;
+    int page = 0, running = 1, input_page = 0, frames = 0, saved = 0;
     static const char *const kOnOff[]  = { "OFF", "ON" };
     static const char *const kLang[]   = { "KOREAN", "ENGLISH" };
 
@@ -5286,33 +5525,97 @@ static int run_test_menu(const char *root, const char *exe,
     top.rows[8].choice_count = 0;
 
     /* THE PORT'S OWN PAGE. Everything here is a port setting; nothing on it
-     * claims to be the game's. It is the place for the key map and for
-     * whatever comes next. */
+     * claims to be the game's. The four value rows are the settings file
+     * (../ez2/portcfg.h) - each writes it as soon as it changes, so there is
+     * no SAVE row to forget. The choice ORDER is the enum order, which is
+     * what lets a row's value be assigned straight across. */
+    static const char *const kWide[]  = { "OFF  640x480",
+                                          "ON   854x480 16:9",
+                                          "4:3  1440x1080 window" };
+    static const char *const kBga[]   = { "COVER", "NATIVE", "BACKDROP" };
+    static const char *const kUi[]    = { "BACKDROP ONLY", "PILLARBOX",
+                                          "FULL COVER" };
+    static const char *const kAudio[] = { "SHARED", "EXCLUSIVE" };
+    /* OFF first, ON second - the settings file's own order, so a row's value
+     * is the stored value with no translation. kOnOff above reads the other
+     * way round and is the cabinet rows'. */
+    static const char *const kOff[]   = { "OFF", "ON" };
+
     ez2_menu_init(&port, "PORT SETTINGS   (not in the original)");
-    ez2_menu_entry(&port, 0, "KEY MAP", kOnOff, 1);
-    ez2_menu_entry(&port, 1, "  rebind any channel, live", 0, 0);
-    ez2_menu_entry(&port, 2, "BACKGROUND (UseBackground)", kOnOff, 2);
-    ez2_menu_entry(&port, 3, "NOTE SKIN", 0, 0);
-    ez2_menu_entry(&port, 4, "  FX3 on the song select's option page", 0, 0);
-    ez2_menu_entry(&port, 5, "BACK", kOnOff, 1);
-    port.rows[0].choice_count = 0;     /* selectable, but not a value row */
-    port.rows[0].enabled = 1;
-    port.rows[5].choice_count = 0;
-    port.rows[5].enabled = 1;
-    port.rows[2].value = 1;
+    ez2_menu_entry(&port, PORT_ROW_WIDE,  "WIDESCREEN", kWide, 3);
+    ez2_menu_entry(&port, PORT_ROW_FULL,  "FULLSCREEN", kOff, 2);
+    ez2_menu_entry(&port, PORT_ROW_BGA,   "PLAY BACKGROUND FILL", kBga, 3);
+    ez2_menu_entry(&port, PORT_ROW_UI,    "MENU SCREENS", kUi, 3);
+    ez2_menu_entry(&port, PORT_ROW_AUDIO, "AUDIO", kAudio, 2);
+    ez2_menu_entry(&port, 5, "  audio takes effect at the next launch", 0, 0);
+    ez2_menu_entry(&port, PORT_ROW_KEYMAP, "KEY MAP", kOnOff, 1);
+    ez2_menu_entry(&port, 7, "  rebind any channel, live", 0, 0);
+    ez2_menu_entry(&port, 8, "BACKGROUND (UseBackground)", kOnOff, 2);
+    ez2_menu_entry(&port, 9, "NOTE SKIN", 0, 0);
+    ez2_menu_entry(&port, 10, "  FX3 on the song select's option page", 0, 0);
+    ez2_menu_entry(&port, PORT_ROW_BACK, "BACK", kOnOff, 1);
+    port.rows[PORT_ROW_KEYMAP].choice_count = 0;   /* a door, not a value */
+    port.rows[PORT_ROW_KEYMAP].enabled = 1;
+    port.rows[PORT_ROW_BACK].choice_count = 0;
+    port.rows[PORT_ROW_BACK].enabled = 1;
+    port.rows[8].value = 1;
+    /* The page opens showing what is actually in force. */
+    port.rows[PORT_ROW_WIDE].value  = g_cfg.wide;
+    port.rows[PORT_ROW_FULL].value  = g_cfg.fullscreen;
+    port.rows[PORT_ROW_BGA].value   = g_cfg.bga_mode;
+    port.rows[PORT_ROW_UI].value    = g_cfg.ui_mode;
+    port.rows[PORT_ROW_AUDIO].value = g_cfg.audio;
 
     cur = &top;
+    /* So the page can be captured. The menu is driven by cabinet inputs and
+     * a screenshot has no hands; this is the same shape as EZ2_LUMA_TRACE and
+     * --title-probe, and it only chooses which page opens. */
+    {
+        const char *want = getenv("EZ2_TEST_PAGE");
+
+        if (want && strcmp(want, "port") == 0) {
+            cur = &port;
+            page = 1;
+        }
+    }
     while (running && ezPlatformPump()) {
         EzInputEvent ev[32];
         int nev, i;
 
         ezBeginFrame();
-        if (input_page)
+        if (input_page) {
             testmenu_input_page(kc);
-        else
+        } else {
             testmenu_draw(cur,
-                          "SERVICE (F2) steps the row   FX1 steps the "
-                          "value   TEST (F1) selects   EXIT leaves");
+                          "P1 START or SERVICE  down      P2 START  up",
+                          "FX1 or TEST  steps the value      TEST  opens "
+                          "a row");
+            /* Where the port's settings go, said on the page that writes
+             * them - a setting whose file nobody can find is a setting
+             * nobody trusts. Shortened at the home directory and, if it is
+             * still too long for the row, at the front: the tail of a path
+             * is the part that identifies it. */
+            if (cur == &port && g_cfg_path[0]) {
+                const char *home = getenv("HOME");
+                char shown[96], note[128];
+                size_t hn = home ? strlen(home) : 0;
+
+                if (hn && strncmp(g_cfg_path, home, hn) == 0)
+                    snprintf(shown, sizeof shown, "~%s", g_cfg_path + hn);
+                else
+                    snprintf(shown, sizeof shown, "%s", g_cfg_path);
+                if (strlen(shown) > 52) {
+                    char cut[96];
+                    snprintf(cut, sizeof cut, "...%s",
+                             shown + strlen(shown) - 49);
+                    snprintf(shown, sizeof shown, "%s", cut);
+                }
+                snprintf(note, sizeof note, "%s %s",
+                         saved ? "saved to" : "settings:", shown);
+                ezDrawText(32, SCREEN_H - 64, note,
+                           saved ? 0xff40ff80 : 0xff707070);
+            }
+        }
         ezEndFrame();
         /* --frames bounds it the way it bounds every other screen, which is
          * what makes the menu capturable at all. */
@@ -5336,13 +5639,32 @@ static int run_test_menu(const char *root, const char *exe,
                 continue;
             }
             switch (ev[i].channel) {
+            /* WHICH ROW. SERVICE steps down, as the cabinet's own pages do
+             * (TestVideo @0x4771a0 steps on getState(2)); the two STARTS are
+             * the panel's answer to the same question, and having both a
+             * down and an up is the port's addition - see
+             * ez2_menu_prev_row. */
             case EZ_IN_SERVICE:
+            case EZ_IN_START:
                 ez2_menu_next_row(cur);
                 break;
+            case EZ_IN_P2_START:
+                ez2_menu_prev_row(cur);
+                break;
+            /* WHICH VALUE. FX1 on the panel, TEST behind the coin door - one
+             * of each, so the menu is fully drivable from either place. */
             case EZ_IN_EFFECT1:
-                ez2_menu_prev_choice(cur);
+                menu_step_value(cur, &port, &saved);
                 break;
             case EZ_IN_TEST:
+                /* A row with values CYCLES; a row without them is a door and
+                 * TEST opens it. That is the whole rule, and it is why TEST
+                 * can be the value button without stranding KEY MAP, BACK or
+                 * EXIT. */
+                if (cur->rows[cur->index].choice_count > 0) {
+                    menu_step_value(cur, &port, &saved);
+                    break;
+                }
                 if (cur == &top) {
                     switch (cur->index) {
                     case 2: input_page = 1; break;
@@ -5351,9 +5673,12 @@ static int run_test_menu(const char *root, const char *exe,
                     default: break;       /* a page the port does not serve */
                     }
                 } else {
-                    if (cur->index == 0)
+                    if (cur->index == PORT_ROW_KEYMAP)
                         run_keymap_page();
-                    else if (cur->index == 5) { cur = &top; page = 0; }
+                    else if (cur->index == PORT_ROW_BACK) {
+                        cur = &top;
+                        page = 0;
+                    }
                 }
                 break;
             default:
@@ -5542,11 +5867,15 @@ static int run_title(const char *root, const char *exe, const char *shot,
         }
 
         ezBeginFrame();
-        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff000000);
+        fill_screen(0xff000000);
+        /* The road and the scanline over it are the backdrop; the logo, the
+         * version plate and the START prompt are the screen's own. */
+        ezPushAnchor(g_bg_anchor);
         if (loop && ez2_bga_clip_frames(loop) > 0)
             ez2_bga_clip_draw(loop, frames % ez2_bga_clip_frames(loop));
         if (scan && ez2_bga_clip_frames(scan) > 0)
             ez2_bga_clip_draw(scan, frames % ez2_bga_clip_frames(scan));
+        ezPopAnchor();
         if (logo && ez2_bga_clip_frames(logo) > 0)
             ez2_bga_clip_draw(logo, frames % ez2_bga_clip_frames(logo));
         /* update @0x44df60's order: background, coin chart, logo, THEN the
@@ -5924,12 +6253,15 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
         }
 
         ezBeginFrame();
-        ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff101018);
+        fill_screen(0xff101018);
+        /* The backdrop, and only the backdrop, takes the canvas. */
+        ezPushAnchor(g_bg_anchor);
         if (bg)
             ez2_bga_video_draw(bg, frames / 60.0);
         if (scanline && ez2_bga_clip_frames(scanline) > 0)
             ez2_bga_clip_draw(scanline,
                               frames % ez2_bga_clip_frames(scanline));
+        ezPopAnchor();
         if (bgGrad) {
             ezSetBlend(9, 6);
             draw_texture(bgGrad, 0.0f, 100.0f, 0.0f, 0.0f, 0x96969696);
@@ -6421,6 +6753,23 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         if (g_skin)
             printf("skin: %s's own STYLE_%s%d_0.pvi - the game's field\n",
                    skin_mode, skin_mode, g_mix_style + 1);
+    }
+    /* WHICH EDGE THIS FIELD BELONGS TO. Two-player modes put 1P hard against
+     * the left edge and 2P against the right; single-field modes sit centred.
+     * The .pvi says which, so the skin classifies itself - see
+     * ../WIDESCREEN.md part 2. At Wide = 0 the answer costs nothing either
+     * way, since every anchor is the identity. */
+    {
+        int fl = 0, fr = 0;
+
+        g_field_anchor = EZ2_ANCHOR_CENTER;
+        if (g_skin && ez2_skin_field_bounds(g_skin, &fl, &fr)) {
+            g_field_anchor = ez2_layout_anchor_for_box(fl, fr);
+            if (g_layout.gutter)
+                printf("layout: field %d..%d -> %s\n", fl, fr,
+                       g_field_anchor == EZ2_ANCHOR_LEFT   ? "LEFT" :
+                       g_field_anchor == EZ2_ANCHOR_RIGHT  ? "RIGHT" : "CENTER");
+        }
     }
 
     /* The effector panel - by the mode the lanes came from, which for CV2
@@ -7296,8 +7645,53 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         }
         /* Behind everything, and on the chart's clock rather than the frame
          * loop's: the scene is authored against the song. */
-        if (bga)
-            ez2_bga_draw(bga, (now - LEAD_IN_MS) / 1000.0);
+        if (bga) {
+            /* THE BACKGROUND FILLS THE CANVAS, and how is the one taste
+             * decision in the layout - ../WIDESCREEN.md part 5 measured what
+             * each costs. COVER scales it about the centre until it reaches
+             * both edges (and crops 80px top and bottom at 854); NATIVE
+             * leaves it 640x480 in the middle; BACKDROP is COVER with NATIVE
+             * drawn over it, which is the only one that neither crops nor
+             * zooms what you actually look at.
+             *
+             * The second pass is safe because ez2_bga_draw is a function of
+             * the ABSOLUTE time it is handed - the video advances to a
+             * timestamp, the scene picks a frame - so drawing the same
+             * instant twice draws the same picture twice. */
+            double at = (now - LEAD_IN_MS) / 1000.0;
+            int cw = SCREEN_W, ch = SCREEN_H, half;
+
+            ezGetCanvas(&cw, &ch);
+            half = (cw - SCREEN_W) / 2;
+
+            if (g_layout.bga_mode == EZ2_BGA_COVER) {
+                ezPushAnchor(EZ_ANCHOR_COVER);
+                ez2_bga_draw(bga, at);
+                ezPopAnchor();
+            } else if (g_layout.bga_mode == EZ2_BGA_NATIVE || half <= 0) {
+                ezPushAnchor(EZ_ANCHOR_CENTER);
+                ez2_bga_draw(bga, at);
+                ezPopAnchor();
+            } else {
+                /* BACKDROP: the scaled copy ONLY in the two gutter columns,
+                 * then the native picture in the middle. The clip is what
+                 * makes this work - a background is not opaque (its .str
+                 * layers are alpha and additive), so an unclipped backdrop
+                 * shows THROUGH the native copy and every sprite draws
+                 * twice, offset and half-lit. That was the first attempt. */
+                ezPushAnchor(EZ_ANCHOR_COVER);
+                ezSetClipRect(0, 0, half, ch);
+                ez2_bga_draw(bga, at);
+                ezSetClipRect(half + SCREEN_W, 0, cw - half - SCREEN_W, ch);
+                ez2_bga_draw(bga, at);
+                ezClearClip();
+                ezPopAnchor();
+
+                ezPushAnchor(EZ_ANCHOR_CENTER);
+                ez2_bga_draw(bga, at);
+                ezPopAnchor();
+            }
+        }
         {
             /* The cursor, FRACTIONAL - a whole-tick cursor steps the field
              * 1.6px at a time. Then the chart's own multiplier catches up to
@@ -7319,8 +7713,11 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         if (fx.main || fx.point) {
             if (start_held && fx.frame >= 60)
                 fx.frame = 60;
+            /* It is the player's own panel, so it travels with the field. */
+            ezPushAnchor(g_field_anchor);
             ez2_bga_clip_draw_at(fx.point, fx.frame, fx.x, fx.y);
             ez2_bga_clip_draw_at(fx.main, fx.frame, fx.x, fx.y);
+            ezPopAnchor();
             if (fx.frame < 9999)
                 fx.frame++;
         }
@@ -7332,7 +7729,9 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
 
             snprintf(p2line, sizeof p2line, "P2 %07ld  G %3.0f  %ldx",
                      sc2.score, sc2.gauge, sc2.combo);
+            ezPushAnchor(EZ_ANCHOR_RIGHT);
             ezDrawText(SCREEN_W - 250, 30, p2line, 0xffffb060);
+            ezPopAnchor();
 
             /* THE BATTLE METER - m41c060 @0x41c060 transcribed: the target
              * deflection is the signed square root of the score difference
@@ -7394,7 +7793,9 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
 
             snprintf(sline, sizeof sline, "SPEED %d%%", live_pct);
             ezSetTextScale(g_font_ok ? 2 : 3);
+            ezPushAnchor(EZ_ANCHOR_CENTER);
             ezDrawText(SCREEN_W / 2 - 70, 110, sline, 0xff46e1ff);
+            ezPopAnchor();
             ezSetTextScale(g_font_ok ? 1 : 2);
         }
         ezEndFrame();
@@ -7563,6 +7964,10 @@ int main(int argc, char **argv)
     int select_mode = 0, have_db = 0, want_bga = -1, speed_index = -1;
     int test_menu = 0;
     int players = 1, black = 0, note_style = 0;
+    /* -1 = "not named on the command line", so the settings file's value
+     * stands. Every one of these has a row on the test menu's PORT SETTINGS
+     * page; the flags are for a one-off run. */
+    int wide = -1, bga_mode = -1, ui_mode = -1, fullscreen = -1;
     int pick_channel = 0;
     const char *order_arg = 0;
     int order_opt = EZ2_OPT_NONE, order_seed_set = 0;
@@ -7614,6 +8019,21 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc)  keys_path = argv[++i];
         else if (strcmp(argv[i], "--players") == 0 && i + 1 < argc)
             players = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--wide") == 0 && i + 1 < argc)  wide = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--fullscreen") == 0)             fullscreen = 1;
+        else if (strcmp(argv[i], "--windowed") == 0)               fullscreen = 0;
+        else if (strcmp(argv[i], "--ui-mode") == 0 && i + 1 < argc) {
+            const char *m = argv[++i];
+            ui_mode = strcmp(m, "cover") == 0  ? EZ2_UI_COVER :
+                      strcmp(m, "center") == 0 ? EZ2_UI_CENTER :
+                                                 EZ2_UI_BG;
+        }
+        else if (strcmp(argv[i], "--bga-mode") == 0 && i + 1 < argc) {
+            const char *m = argv[++i];
+            bga_mode = strcmp(m, "native") == 0   ? EZ2_BGA_NATIVE :
+                       strcmp(m, "backdrop") == 0 ? EZ2_BGA_BACKDROP :
+                                                    EZ2_BGA_COVER;
+        }
         else if (strcmp(argv[i], "--black") == 0)                 black = 1;
         else if (strcmp(argv[i], "--note-style") == 0 && i + 1 < argc)
             note_style = atoi(argv[++i]);
@@ -7624,6 +8044,8 @@ int main(int argc, char **argv)
     if (!chart_path) chart_path = getenv("EZ2_CHART");
     if (!root)       root       = getenv("EZ2_ROOT");
     if (!keys_path)  keys_path  = getenv("EZ2_KEYS");
+    if (wide < 0 && getenv("EZ2_WIDE"))
+        wide = atoi(getenv("EZ2_WIDE"));
 
     if (order_arg) {
         order_opt = ez2_order_option_parse(order_arg);
@@ -7766,6 +8188,17 @@ tables_done:
               "  --order OPT sets the note order: RANDOM SRANDOM PS FR "
               "MRANDOM HRANDOM MIRROR MIRROR_A KEY SP\n"
               "  --order-seed N fixes the shuffle so a run repeats\n"
+              "  the four below live in ~/.config/ez2port/settings.ini and "
+              "on the TEST MENU's\n"
+              "  PORT SETTINGS page; a flag here overrides the file for one "
+              "run\n"
+              "  --wide N      0 = 640x480, 1 = 854x480 16:9 anchored, "
+              "2 = 4:3 in a 1440x1080 window\n"
+              "  --fullscreen / --windowed\n"
+              "  --bga-mode M  cover | native | backdrop - what the PLAY "
+              "background does with the width\n"
+              "  --ui-mode M   bg | center | cover - what every OTHER screen "
+              "does with it\n"
               "  (ez2judge --list prints a mode's songs)\n",
               stderr);
         return 2;
@@ -7778,7 +8211,41 @@ tables_done:
      * drawn before there is a chart to open at all. */
     if (!load_keys(exe))
         return 1;
-    if (!ezPlatformInit(SCREEN_W, SCREEN_H, 0)) {
+
+    /* THE PORT'S SETTINGS, before the window exists.
+     *
+     * The file is the port's own (~/.config/ez2port/settings.ini) and the
+     * game's EZ2AC.ini is not read for any of this - see ../ez2/portcfg.h.
+     * A flag beats the file, so a one-off run needs no edit and an edit
+     * needs no flag. Everything defaults to what the port did before any of
+     * it existed: 640x480, shared audio. */
+    ez2_portcfg_defaults(&g_cfg);
+    if (ez2_portcfg_path(g_cfg_path, sizeof g_cfg_path))
+        ez2_portcfg_load(g_cfg_path, &g_cfg);
+    if (wide >= 0)
+        g_cfg.wide = wide;
+    if (bga_mode >= 0)
+        g_cfg.bga_mode = bga_mode;
+    if (ui_mode >= 0)
+        g_cfg.ui_mode = ui_mode;
+    if (fullscreen >= 0)
+        g_cfg.fullscreen = fullscreen;
+    if (audio_excl) {
+        g_cfg.audio = EZ2_AUDIO_EXCLUSIVE;
+        if (audio_excl[0])
+            snprintf(g_cfg.audio_device, sizeof g_cfg.audio_device, "%s",
+                     audio_excl);
+    }
+    layout_apply();
+    if (g_layout.gutter)
+        printf("layout: Wide = %d, canvas %dx%d, window %dx%d, bga %s, ui %s\n",
+               g_cfg.wide, g_layout.canvas_w, g_layout.canvas_h,
+               g_layout.window_w, g_layout.window_h,
+               ez2_portcfg_bga_name(g_cfg.bga_mode),
+               ez2_portcfg_ui_name(g_cfg.ui_mode));
+
+    if (!ezPlatformInit(g_layout.window_w, g_layout.window_h,
+                        g_cfg.fullscreen)) {
         if (getenv("EZ2_SKIP_IF_ABSENT")) {
             fputs("SKIP: no platform (no display?)\n", stdout);
             return 77;
@@ -7788,11 +8255,12 @@ tables_done:
     }
     if (root)
         ezSetAssetRoot(root);
-    /* Before the device is opened, or it has no effect. */
-    if (audio_excl)
-        ezAudioExclusiveDevice(audio_excl);
+    /* Before the device is opened, or it has no effect - which is also why
+     * the settings page says this one takes the next launch. */
+    if (g_cfg.audio == EZ2_AUDIO_EXCLUSIVE)
+        ezAudioExclusiveDevice(g_cfg.audio_device);
     ezAudioInit();
-    if (audio_excl)
+    if (g_cfg.audio == EZ2_AUDIO_EXCLUSIVE)
         printf("audio: %s\n", ezAudioAcquiredExclusive()
                ? "EXCLUSIVE - the card is ours, no system mixer in the path"
                : "shared - the exclusive open failed, see the log above");

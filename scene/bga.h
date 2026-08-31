@@ -88,6 +88,10 @@ typedef struct ez2_bga_video ez2_bga_video;
 
 ez2_bga_video *ez2_bga_video_open(const char *path);
 void ez2_bga_video_draw(ez2_bga_video *v, double seconds);
+/* The same frame again, without advancing - for a second pass over the one
+ * picture (the widescreen backdrop draws the gutters scaled and the middle
+ * native). A no-op before the first draw, or in a build without video. */
+void ez2_bga_video_redraw(ez2_bga_video *b);
 void ez2_bga_video_free(ez2_bga_video *v);
 
 /* The scene's last tick, in seconds - what a caller needs to know whether the
