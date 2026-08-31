@@ -57,6 +57,8 @@ struct ez2_skin {
      * mask-then-plate pair the disc and the bombs use. This is the thing the
      * player moves, and the port was drawing nothing at all. */
     EzTexture *catcher[2], *catcher_m[2];
+    /* THE CATCHER IS A CLIP, not a pair of frames. See the load. */
+    ez2_bga_clip *catcher_clip;
     int        judge_active;             /* which clip, or -1 */
     double     judge_at, combo_at, now, last;
     int        combo_active;             /* which unit clip, or -1 */
@@ -213,6 +215,25 @@ ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
     {
         int f;
 
+        /* THE CATCHER IS A .str CLIP. `CatchPanel::LoadPVI`'s tail
+         * (../../src/catchpanelgds.cpp:174) picks it AFTER the descriptor is
+         * read, from the cabinet flag and the song, and attaches it to +0x28:
+         *
+         *     CV2       Catcher1\Bar1.str, or Catcher3\Bar3.str for the two
+         *               songs 8ashtray-ca1 and therhythm-ca1
+         *     otherwise Catcher%d\Bar%d.str with g_1b2efa0 + 1
+         *
+         * and `g_1b2efa0` is the catcher the song select's option stepper set
+         * (`g_1b2efa0 = g_37dceb0`, ../../src/songselectupdate2.cpp:1322),
+         * default 0 - so Catcher1, which is the one the owner confirmed is
+         * right.
+         *
+         * Bar1.str is three layers over ELEVEN frames: layer 1 the two masks,
+         * layer 2 the two plates, each keyed at blend 9/6 and 2/2 - the same
+         * pair the port was blending by hand, but on the clip's own timing
+         * rather than a flat alternation every twelve ticks. The textures stay
+         * loaded as the fallback for a tree without the clip. */
+        s->catcher_clip = clip(s, "Catcher1/Bar1.str");
         for (f = 0; f < 2; f++) {
             char ref[64];
 
@@ -275,6 +296,7 @@ void ez2_skin_free(ez2_skin *s)
         ez2_bga_clip_free(s->judge_clip[k]);
     for (k = 0; k < 4; k++)
         ez2_bga_clip_free(s->combo_clip[k]);
+    ez2_bga_clip_free(s->catcher_clip);
     free(s);
 }
 
@@ -362,6 +384,19 @@ void ez2_skin_draw_paddle(ez2_skin *s, float x, float half, int lane_count,
      * pair idiom the disc and the bombs use. Two frames, alternating slowly,
      * which is what the tree ships. Without the art the box below says where
      * the paddle is rather than leaving the mode unplayable. */
+    /* The clip first, on its own frames; the hand-blended pair is the
+     * fallback for a tree that does not carry it. */
+    if (s->catcher_clip) {
+        int n = ez2_bga_clip_frames(s->catcher_clip);
+
+        if (n > 0) {
+            float cx = x0 + x + w * 0.5f;
+
+            ez2_bga_clip_draw_at(s->catcher_clip, (int)(s->frame % (unsigned)n),
+                                 cx, jy);
+            return;
+        }
+    }
     {
         int f = (int)((s->frame / 12u) & 1u);
         /* ON THE PADDLE, not on the middle of what it covers. m46d360 keeps
