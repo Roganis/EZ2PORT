@@ -39,7 +39,12 @@ typedef struct ez2_image {
     int            has_alpha;
     /* Which XOR table decoded it; 1..6, 6 == Final EX (our target). */
     int            version;
-    int            bpp;        /* source bits per pixel: 16, 24 or 32 */
+    /* Source bits per pixel. SIX depths ship, not three: a sweep of all
+     * 62,201 .abm in the tree gives 24 (38,635), 16 (22,481), 32 (815),
+     * 8 (254), 4 (15) and 1 (a single file). The paletted ones are what
+     * made the version-detection rule in abm.c admit a data offset other
+     * than 0x36. */
+    int            bpp;
 } ez2_image;
 
 void ez2_image_free(ez2_image *img);
@@ -84,7 +89,7 @@ enum ez2_abm_err {
     EZ2_ABM_ERR_SHORT = -1,   /* smaller than a header */
     EZ2_ABM_ERR_MAGIC = -2,   /* not "AW" */
     EZ2_ABM_ERR_XOR   = -3,   /* no known XOR table decodes the data offset */
-    EZ2_ABM_ERR_BPP   = -4,   /* not 16, 24 or 32 bits per pixel */
+    EZ2_ABM_ERR_BPP   = -4,   /* not 1, 4, 8, 16, 24 or 32 bits per pixel */
     EZ2_ABM_ERR_SIZE  = -5,   /* implausible dimensions */
     EZ2_ABM_ERR_MEM   = -6,
     EZ2_ABM_ERR_IO    = -7

@@ -11,8 +11,11 @@
  * full-tree sweep to find in the first place.
  */
 #include "../ez2/abm.h"
+#include "../ez2/file.h"
 
+#include <dirent.h>
 #include <stdio.h>
+#include <sys/stat.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -402,6 +405,113 @@ static void test_rejection(void)
     }
 }
 
+/* ---- the shipped textures, decoded for real -----------------------------
+ *
+ * Every fixture above is a variant somebody noticed, and this file's own
+ * header says the counts in its comments came from a sweep of the real tree -
+ * a sweep run by hand, once, that left nothing behind to re-run it.
+ *
+ * A full pass over all 62,201 .abm decodes clean (2026-08-31): every one is
+ * version 6, the Final EX table, and the depths are 24 (38,635), 16 (22,481),
+ * 32 (815), 8 (254), 4 (15) and 1 (one file). That pass costs about a minute,
+ * almost all of it reading files, which is too much to spend on every run of
+ * a suite that otherwise takes twenty seconds - so this decodes a CAP of them
+ * by default and the whole tree when asked:
+ *
+ *     EZ2_ABM_SWEEP=all   decode every .abm
+ *     EZ2_ABM_SWEEP=<n>   decode at most n (default 4000, about four seconds)
+ *
+ * The cap is enough to catch anything broad - a wrong XOR table, a lost
+ * depth, a row-padding slip all fail on the first handful. Only a regression
+ * confined to a rare file needs the full pass. */
+typedef struct { long files, bad; int ver[8]; int depth[40]; } abmsweep;
+
+static void abm_sweep_dir(const char *dir, abmsweep *sw, long cap)
+{
+    DIR *d = opendir(dir);
+    struct dirent *e;
+
+    if (!d)
+        return;
+    while ((e = readdir(d)) != 0) {
+        char path[4096];
+        struct stat st;
+        const char *dot;
+
+        if (sw->files >= cap)
+            break;
+        if (e->d_name[0] == '.')
+            continue;
+        if ((size_t)snprintf(path, sizeof path, "%s/%s", dir, e->d_name) >=
+            sizeof path)
+            continue;
+        if (stat(path, &st) != 0)
+            continue;
+        if (S_ISDIR(st.st_mode)) {
+            abm_sweep_dir(path, sw, cap);
+            continue;
+        }
+        dot = strrchr(e->d_name, '.');
+        if (!dot || strcasecmp(dot, ".abm") != 0)
+            continue;
+        {
+            size_t n = 0;
+            unsigned char *b = ez2_file_read(path, &n);
+            ez2_image im;
+            int rc;
+
+            sw->files++;
+            if (!b) { sw->bad++; continue; }
+            rc = ez2_abm_decode(b, n, &im);
+            if (rc != EZ2_ABM_OK) {
+                sw->bad++;
+                if (sw->bad <= 10)
+                    printf("      BAD %s: %s\n", path, ez2_abm_strerror(rc));
+            } else {
+                if (im.version >= 0 && im.version < 8) sw->ver[im.version]++;
+                if (im.bpp >= 0 && im.bpp < 40)        sw->depth[im.bpp]++;
+                ez2_image_free(&im);
+            }
+            free(b);
+        }
+    }
+    closedir(d);
+}
+
+static void test_shipped_textures(void)
+{
+    const char *root = getenv("EZ2_ROOT");
+    const char *want = getenv("EZ2_ABM_SWEEP");
+    abmsweep sw;
+    long cap = 4000;
+    int i;
+
+    if (!root) {
+        printf("skip: EZ2_ROOT unset - the shipped textures are not decoded\n");
+        return;
+    }
+    if (want && strcmp(want, "all") == 0) cap = 1L << 30;
+    else if (want)                        cap = atol(want);
+
+    memset(&sw, 0, sizeof sw);
+    abm_sweep_dir(root, &sw, cap);
+    if (sw.files == 0) {
+        printf("skip: no .abm under EZ2_ROOT\n");
+        return;
+    }
+    printf("      .abm %ld decoded, %ld failed; versions", sw.files, sw.bad);
+    for (i = 0; i < 8; i++) if (sw.ver[i]) printf(" v%d=%d", i, sw.ver[i]);
+    printf("; depths");
+    for (i = 0; i < 40; i++) if (sw.depth[i]) printf(" %d=%d", i, sw.depth[i]);
+    printf("\n");
+
+    check(sw.files > 1000, "the sweep really did reach the texture tree");
+    check(sw.bad == 0, "EVERY shipped .abm it reached decodes");
+    check(sw.ver[6] == sw.files - sw.bad,
+          "and every one is version 6 - the Final EX XOR table, which is the "
+          "target; another version appearing would mean a mixed install");
+}
+
 int main(void)
 {
     test_24bit();
@@ -416,6 +526,7 @@ int main(void)
     test_trailing_slack();
     test_colour_key();
     test_rejection();
+    test_shipped_textures();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;
