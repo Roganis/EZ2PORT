@@ -36,14 +36,25 @@
  *
  *   Panel::resetLanes @0x427680 seeds every lane from the director's f320 -
  *   the .gds **MeasureScale**, which m420640 @0x420640 FORCES to 1.6 outside
- *   modes 6/7/8/9/12 - and multiplies it by a per-lane 0.5..2.5 when the
+ *   modes 6/7/8/9/12 (and mode 12 keeps its field while still PUBLISHING
+ *   1.6 - see ez2/songini.h, which has the exact rule and models it) - and
+ *   multiplies it by a per-lane 0.5..2.5 when the
  *   slot's randomise flag is up. That product is kept in f3248[].
  *
  *   Panel::update2 @0x429dd0 (and the GF/Catch twins) then chases a live
  *   rate 10% of the remaining gap per tick toward
  *
- *       (g_speedPercent * 0.01f) * g_1b2e708        not CV2
- *       ladder[slot->speedIndex] * g_1b2e708        CV2
+ *       (g_speedPercent * 0.01f) * g_1b2e708           not CV2
+ *       g_panelRateLadder[slot->f4e0] * g_1b2e708      CV2
+ *
+ *   **CORRECTED 2026-08-31** - this line used to read
+ *   `ladder[slot->speedIndex]`, meaning the 0.25..5.25 table indexed by the
+ *   effector's `g_1b2e914`, and both halves were wrong. The ladder is the
+ *   SCROLL one (1, 1.5, 2, quarter steps to 6, then 10, 99) and the index is
+ *   a per-player rung the effector never touches. All three panels do it the
+ *   same way with their own copy of the same table. The full account, and
+ *   why the port has not been changed to match, is in ez2/speed.h and
+ *   GAMEPLAY-AUDIT.md finding 27.
  *
  *   and setScrollRate @0x429b20 writes `fe8 = f3248[lane] * rate`.
  *
