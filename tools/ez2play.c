@@ -3462,9 +3462,27 @@ static int run_result(const PlayResult *r, const char *player,
             if (ez2_vfs_resolve(root_for_result, pn, pp, sizeof pp))
                 panel = ez2_bga_clip_open(pp);
         }
-        if (ez2_vfs_resolve(root_for_result, "system\\Result\\result_1p.str",
-                            pp, sizeof pp))
-            readout = ez2_bga_clip_open(pp);
+        /* AND THE PER-PLAYER READOUT IS THE SAME LADDER (:944). EZ2Catch has
+         * its OWN clip, which is what settles the question the panel fix left
+         * open - the Catch panel's rows are not the keys panel's, because the
+         * readout beside it is a different file:
+         *
+         *     mode 10    CatchResult_1p.str
+         *     CV2 flag   CV2\font\result_1p.str  (result_2p.str on side 1)
+         *     otherwise  result_1p.str
+         *
+         * All three carry 44 layers over 2400 frames, so the cell fills below
+         * carry over unchanged and only the art and the positions differ. */
+        {
+            ez2_mode rm = r->id.mode;
+            const char *rd =
+                (rm == EZ2_MODE_CATCH) ? "system\\Result\\CatchResult_1p.str"
+              : (rm == EZ2_MODE_CV2)   ? "system\\Result\\CV2\\font\\result_1p.str"
+                                       : "system\\Result\\result_1p.str";
+
+            if (ez2_vfs_resolve(root_for_result, rd, pp, sizeof pp))
+                readout = ez2_bga_clip_open(pp);
+        }
 
         /* The readouts, in the order and at the cells the ctor's 1P keys arm
          * draws them (0x42f2d0's counts, the sink's grade block, the stage
