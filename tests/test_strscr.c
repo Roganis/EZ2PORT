@@ -12,6 +12,7 @@
 #include "../ez2/str.h"
 
 #include "../ez2/file.h"
+#include "../ez2/vfs.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -416,7 +417,37 @@ typedef struct sweep {
     int str_total, str_v148, str_ascii, str_legacy, str_bad;
     int scr_total, scr_magic, scr_legacy, scr_bad;
     int scr1_ok;   /* headerless files that walk as the 1st format */
+    /* AND WHETHER THE ART A CLIP NAMES CAN BE FOUND. Parsing is only half of
+     * getting a clip on the screen: the other half is turning each texture
+     * NAME into a file, and that rule is not obvious - a clip may name
+     * `back` with no extension at all, or `fire.bmp` where the tree ships
+     * `FIRE.abm`. scene/bga.c resolves it by setting the extension to .bmp,
+     * then falling back to .abm, then looking the leaf up case-insensitively;
+     * this sweep calls the SAME two library functions, so it cannot drift
+     * from the renderer.
+     *
+     * The count is not expected to be zero. 4,258 of 127,441 references
+     * across 540 files name art the tree simply does not ship - spot-checked
+     * (bg/stayrm/dance2.str wants girldance1xxxx and bg/stayrm holds no such
+     * file), so the cabinet has the same gaps. What the assertion pins is the
+     * RULE: break the .abm fallback or the case-insensitive lookup and this
+     * jumps by an order of magnitude, which nothing else here would catch. */
+    int tex_total, tex_missing, tex_files_missing;
 } sweep;
+
+/* scene/bga.c's resolution, through the same two entry points it uses. */
+static int tex_resolves(const char *dir, const char *name)
+{
+    char leaf[EZ2_STR_NAME + 8], full[4096];
+
+    if (ez2_scr_asset_name(name, ".bmp", leaf, sizeof leaf) &&
+        ez2_vfs_child(dir, leaf, full, sizeof full))
+        return 1;
+    if (ez2_scr_asset_name(name, ".abm", leaf, sizeof leaf) &&
+        ez2_vfs_child(dir, leaf, full, sizeof full))
+        return 1;
+    return ez2_vfs_child(dir, name, full, sizeof full);
+}
 
 static void sweep_dir(const char *dir, sweep *sw)
 {
@@ -454,9 +485,21 @@ static void sweep_dir(const char *dir, sweep *sw)
             if (ez2_str_parse(b, n, &s) != EZ2_STR_OK) {
                 sw->str_bad++;
             } else {
+                int L, t, miss = 0;
+
                 if (s.variant == EZ2_STR_V148)        sw->str_v148++;
                 else if (s.variant == EZ2_STR_ASCII)  sw->str_ascii++;
                 else                                  sw->str_legacy++;
+                for (L = 0; L < s.layer_count; L++)
+                    for (t = 0; t < s.layers[L].texture_count; t++) {
+                        sw->tex_total++;
+                        if (!tex_resolves(dir, s.layers[L].textures[t])) {
+                            sw->tex_missing++;
+                            miss++;
+                        }
+                    }
+                if (miss)
+                    sw->tex_files_missing++;
                 ez2_str_free(&s);
             }
             free(b);
@@ -524,6 +567,19 @@ static void test_real_library(void)
     check(sw.scr1_ok == sw.scr_legacy,
           "and EVERY headerless .scr walks cleanly as the EZ2DJ 1st "
           "background format (@0x41b0c0) - the two classifications agree");
+
+    printf("      textures: %d refs, %d unresolved across %d files (%.1f%%)\n",
+           sw.tex_total, sw.tex_missing, sw.tex_files_missing,
+           sw.tex_total ? 100.0 * sw.tex_missing / sw.tex_total : 0.0);
+    check(sw.tex_total > 100000,
+          "the sweep really did walk every layer's texture list");
+    /* Measured 3.3% on the shipped tree. A tenth of the references failing
+     * is art the tree does not carry; a THIRD of them failing is the
+     * resolution rule broken, and the two are far enough apart that one
+     * threshold separates them. */
+    check(sw.tex_missing * 10 < sw.tex_total,
+          "and under a tenth of the art a clip names fails to resolve - "
+          "the .bmp/.abm fallback and the case-insensitive lookup both work");
 }
 
 /* The 1st format, synthetic: two frames exercising every payload family. */
