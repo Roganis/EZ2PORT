@@ -1073,6 +1073,21 @@ port does not draw; noted rather than built.
 
 ## What was checked and found CLEAN
 
+* **the play field itself, by eye, 2026-08-31** - captured headlessly at
+  `--frames 1200` (9.6 s of chart on the virtual clock): the five-key panel,
+  the gauge column, the judgement line, the score and combo readouts, the
+  `.spv` movie behind, the grade percentage, and the in-lane COMBO plate
+  drawn CENTRED on the lane. Two notes judged KOOL, score and gauge moved
+  with them. One thing to know for anyone repeating it: with
+  `SDL_AUDIODRIVER=dummy` and no `--fast` the chart clock does not advance,
+  so the lane looks empty and nothing judges - that is the harness, not the
+  game. Use `--fast`, which runs the virtual clock.
+* **every asset class the port reads**, swept against the shipped tree by a
+  test rather than by a note in a comment - see the sixteenth pass and the
+  commits around it: 12,361 `.ez`/`.ezi`, 10,593 `.str` + 314 `.scr` (and
+  their 127,441 texture references), 714 `.pvi`, 62,201 `.abm`, 179,542
+  `.ssf`, 23 `.gds`.
+
 * the judgement windows, the +3-tick widening (`ez2play.c` cites @0x430793)
   and the grader itself - see the second pass above
 * the hold machine end to end - findings 1-14 of `PORT-DELTAS.md`
