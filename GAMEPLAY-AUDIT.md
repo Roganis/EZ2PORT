@@ -968,6 +968,28 @@ effector's own DISPLAY - `m_speedIndex` at +0x28 picks a texture
 `g_1b2f06c`, which has six references and exactly **one** read, at 0x43585a
 in song select.
 
+### All three panels agree, which makes the design plain
+
+The same check on the other two:
+
+    GFPanel::update2    @0x462af0:  g_gfSpeedLadder[slot->f2f0]    @0x49a268
+    CatchPanel::update2 @0x471590:  g_catchSpeedLadder[slot->f474] @0x49df40
+
+Reading all five tables out of the image settles what they are. There are not
+five ladders; there are **two**, each stored more than once:
+
+* **THE DIAL** - 0.25 to 5.25 in even quarter steps. At 0x48e6c8 (the CV2
+  effector's) and 0x4901a0 (`g_panelSpeedLadder`). Used for the effector's
+  display and as the readout's gate, never for scrolling.
+* **THE SCROLL** - 1, 1.5, 2, then quarter steps to 6, then 10, then 99. At
+  0x490228, 0x49a268 and 0x49df40 - **one copy per panel class, and the three
+  are identical to the float.**
+
+So this is not a quirk of the keys panel: every game type scrolls off the same
+rate ladder, indexed by its own per-player rung (`f4e0` / `f2f0` / `f474`),
+each moved only by that game's option switch. Whoever builds the option panel
+needs **one** table, not three.
+
 ### Not fixed, and why
 
 The complete fix needs the option table, which finding 6 leaves open

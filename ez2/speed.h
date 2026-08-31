@@ -62,6 +62,16 @@
  * through `g_1b2f06c`, which has exactly ONE read in .text, at 0x43585a in
  * song select.
  *
+ * AND ALL THREE PANELS AGREE. GFPanel::update2 @0x462af0 takes
+ * `g_gfSpeedLadder[slot->f2f0]` @0x49a268 and CatchPanel::update2 @0x471590
+ * takes `g_catchSpeedLadder[slot->f474]` @0x49df40 - and those two tables are
+ * identical to `g_panelRateLadder` to the float. There are only TWO ladders
+ * in the game, each stored more than once: the DIAL (0.25..5.25, even quarter
+ * steps, at 0x48e6c8 and 0x4901a0) which is display only, and the SCROLL
+ * (1, 1.5, 2, quarter steps to 6, then 10, 99, at 0x490228 / 0x49a268 /
+ * 0x49df40) which moves the notes. One table, three copies, one per panel
+ * class.
+ *
  * Nothing here is fixed yet, because fixing it needs the option table
  * (audit finding 6) and swapping the ladder alone would drive the right
  * curve from the wrong variable. Documented so the next reader is not
