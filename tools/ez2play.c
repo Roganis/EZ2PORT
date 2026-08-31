@@ -3437,9 +3437,31 @@ static int run_result(const PlayResult *r, const char *player,
         char low[8];
         size_t k;
 
-        if (ez2_vfs_resolve(root_for_result, "system\\Result\\Result_Panel.str",
-                            pp, sizeof pp))
-            panel = ez2_bga_clip_open(pp);
+        /* THE PANEL IS A FOUR-WAY LADDER and the port took only its last
+         * arm. ResultDirector's ctor @0x451f10
+         * (../../src/resultctor.cpp:790), one player:
+         *
+         *     modes 6..9   Result_PanelR.str      the radio/course panel
+         *     mode 10      CatchResult_Panel.str  EZ2Catch's own
+         *     CV2 flag     CV2\resultUI.str
+         *     otherwise    Result_Panel.str
+         *
+         * So the radio modes, EZ2Catch and CV2 were all wearing the keys
+         * panel - three modes, not just the one that prompted the look. */
+        {
+            ez2_mode rm = r->id.mode;
+            const char *pn =
+                (rm >= EZ2_MODE_5RADIO && rm <= EZ2_MODE_14RADIO)
+                    ? "system\\Result\\Result_PanelR.str"
+                : (rm == EZ2_MODE_CATCH)
+                    ? "system\\Result\\CatchResult_Panel.str"
+                : (rm == EZ2_MODE_CV2)
+                    ? "system\\Result\\CV2\\resultUI.str"
+                    : "system\\Result\\Result_Panel.str";
+
+            if (ez2_vfs_resolve(root_for_result, pn, pp, sizeof pp))
+                panel = ez2_bga_clip_open(pp);
+        }
         if (ez2_vfs_resolve(root_for_result, "system\\Result\\result_1p.str",
                             pp, sizeof pp))
             readout = ez2_bga_clip_open(pp);
@@ -3527,15 +3549,25 @@ static int run_result(const PlayResult *r, const char *player,
                 ez2_bga_clip_set_texture(readout, 42, 0, pp);
         }
 
-        if (ez2_vfs_resolve(root_for_result, "system\\Result\\bg\\Result_bg.spv",
+        /* AND CV2 BRINGS ITS OWN BACKDROP, WITH NO MOVIE. The ctor's 1P
+         * clear arm (../../src/resultctor.cpp:684): the radio modes take
+         * coursebg.str, CV2 takes CV2\bg\resultbg.str and loads NO .spv,
+         * and everything else takes BG.str. Both of the other two play
+         * bg\Result_bg.spv behind their clip; CV2's arm simply does not,
+         * which is why the movie is conditional here. EZ2Catch is not
+         * special-cased for the background - only for the panel. */
+        if (r->id.mode != EZ2_MODE_CV2 &&
+            ez2_vfs_resolve(root_for_result, "system\\Result\\bg\\Result_bg.spv",
                             pp, sizeof pp))
             bgvid = ez2_bga_video_open(pp);
         if (ez2_vfs_resolve(root_for_result,
                             r->sc.failed
                                 ? "system\\Result\\bg_GameOver.str"
-                                : ((r->id.mode >= EZ2_MODE_5RADIO && r->id.mode <= EZ2_MODE_14RADIO)
-                                       ? "system\\Result\\coursebg.str"
-                                       : "system\\Result\\BG.str"),
+                            : (r->id.mode == EZ2_MODE_CV2)
+                                ? "system\\Result\\CV2\\bg\\resultbg.str"
+                            : ((r->id.mode >= EZ2_MODE_5RADIO && r->id.mode <= EZ2_MODE_14RADIO)
+                                   ? "system\\Result\\coursebg.str"
+                                   : "system\\Result\\BG.str"),
                             pp, sizeof pp))
             bgclip = ez2_bga_clip_open(pp);
         if (ez2_vfs_resolve(root_for_result, "system\\Result\\result_bgm.wav",
