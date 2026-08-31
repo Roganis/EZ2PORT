@@ -2741,8 +2741,18 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                                 vp, sizeof vp))
                 bgclip = ez2_bga_clip_open(vp);
         }
+        /* AND ITS OWN LAYOUT FRAME. The same block that picks the backdrop
+         * picks this one (../../src/songselectctor.cpp:1111 against :1130):
+         * the keys modes attach `SongSelect\VF\songselect_layout.str` to
+         * +0xbccc8, CV2 attaches `CV2Mix\ModeSelect\tgselect.str` to the
+         * same member, and the radio modes 6..9 take neither - they get
+         * `SongSelect\CourseLayout.str` on a different member (+0xbcaac).
+         * Only the CV2 half is corrected here; the port has never drawn the
+         * course layout and that is its own gap. */
         if (ez2_vfs_resolve(root,
-                            "system\\SongSelect\\VF\\songselect_layout.str",
+                            ez2_mode_from_name(mode_name) == EZ2_MODE_CV2
+                                ? "system\\CV2Mix\\ModeSelect\\tgselect.str"
+                                : "system\\SongSelect\\VF\\songselect_layout.str",
                             vp, sizeof vp))
             layout = ez2_bga_clip_open(vp);
 
