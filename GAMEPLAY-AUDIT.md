@@ -1071,6 +1071,41 @@ being recognised moves it, and nothing else here would notice.
 **The port has no infoview reader.** It is one score readout on a screen the
 port does not draw; noted rather than built.
 
+## Seventeenth pass, 2026-08-31: every asset the game loads, against the port
+
+The owner's CV2 and EZ2Catch reports were all one shape - a per-mode branch
+the port had flattened to a single arm. That is sweepable: extract every asset
+literal in the decomp (601 of them) and check each against everything the port
+mentions, ignoring `.wav` / `.ssf` spelling since the tree substitutes.
+
+It found, and these are fixed: the result PANEL and READOUT ladders (radio,
+Catch and CV2 all wearing the keys pair), the catcher's `.str` clip, and the
+song select's "uses keys" legend.
+
+**What remains unreferenced is almost entirely screens the port does not
+build** - the 2P and battle set, coin and credit art, the scratch result, the
+total result, `showcredit`. Three leftovers were looked at individually and
+none is work the port can honestly do today:
+
+* **Per-tier disc art** (`system\disc\%s-hd.bmp` and friends) - a FALSE
+  POSITIVE of the first, buggier sweep, which treated a leaf beginning with
+  `%s` as its own stem. The port has done this all along, including the NM
+  face `m431ae0` @0x431ae0 shows for the under-180 half of the disc's swing.
+* **The result screen's spare voices** - `bonus.wav`, `NextStage.wav`,
+  `fNextStage.wav`, `SetBonus.wav`, `BattleMessage.wav`. The ctor @0x451f10
+  creates all five and **no reconstructed code plays any of them**; the tick
+  @0x451550 touches only the CV2-gated third object at +0x28fc. Unlike
+  ComboEffect these are object members rather than globals, so the
+  reference-scan that settled that one cannot settle this. Placing them would
+  mean inventing when they fire.
+* **`difficulty_1p.str`** - not the difficulty panel of the main song select
+  at all. It belongs to `InGameSongSelect` @0x4259c0, the between-stage course
+  wheel, and loads from `system\clubmix\panel\`.
+
+The sweep is recorded here because a negative result bounds the risk: after
+this session's fixes, the port asks for everything the game asks for on every
+screen it draws.
+
 ## What was checked and found CLEAN
 
 * **the play field itself, by eye, 2026-08-31** - captured headlessly at
