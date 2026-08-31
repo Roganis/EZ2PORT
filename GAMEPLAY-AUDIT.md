@@ -1001,6 +1001,33 @@ corrected in place, loudly, and behaviour is left alone.
 **This raises finding 6's priority.** It was filed as "a feature, not a
 correction"; it now also owns the CV2 scroll rate, which is a correction.
 
+## Fifteenth pass, 2026-08-31: every cited address, mechanically
+
+Finding 27 was a port header describing the binary with the wrong symbol in
+it. That is mechanically checkable across the whole port, so it was:
+
+* the decomp annotates **3369** addresses across `src/` and `include/`;
+* the port cites **419** distinct addresses in the `.text`/`.rdata` range;
+* **125** of those are not themselves annotated - but almost all are
+  *interior* addresses, citing a particular instruction inside a function,
+  which is deliberate and precise;
+* narrowing to citations more than 0x600 past **any** annotated start leaves
+  **21**, and all 21 sit inside the enormous song-select input handlers
+  (`inputRubyMix` @0x43b8d0 and its twelve siblings run to 2-3 KB each), the
+  mode-select update, or the ranking ctor.
+
+Spot-checking the five that a comment calls a *function* ("the ctor
+@0x448550", "the loader @0x4580e0", "the creator @0x458143") against a known
+function start makes the contrast plain: `createTotalResultDirector`
+@0x455ad0 is preceded by int3 padding and opens with a prologue, while all
+five of those are preceded by ordinary code and start mid-stream. They are
+interior addresses too - the wording is loose, the address is not wrong, and
+the behaviour each describes was read from the right place.
+
+**No second instance of finding 27 was found.** Recording the negative
+result because it bounds the risk: the port's citations are sound, and
+finding 27 was a mis-transcription of one expression rather than a habit.
+
 ## What was checked and found CLEAN
 
 * the judgement windows, the +3-tick widening (`ez2play.c` cites @0x430793)
