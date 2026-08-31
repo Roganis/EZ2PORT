@@ -1106,6 +1106,47 @@ The sweep is recorded here because a negative result bounds the risk: after
 this session's fixes, the port asks for everything the game asks for on every
 screen it draws.
 
+## Eighteenth pass, 2026-08-31: the per-MODE branches, not just the CV2 flag
+
+The result-panel finding was a `g_modeIndex == 10` branch rather than a CV2
+one, so the same sweep was run over `g_modeIndex ==`: **189 branches** across
+the decomp. Most sit in screens the port does not build (`totalresultctor`
+has 38 of them). The two that matter were checked:
+
+* **`songselectdiffsel`** - the category pager on FX2/FX3. Its per-mode SKIPS
+  (RubyMix jumps categories 0x1e..0x24 straight to 0x25, 5KeyMix 0x23..0x24 to
+  0x25, and the mirrors going back up) and its gate - no pager at all in the
+  radio modes or CV2 - are **already implemented exactly** in the port. Clean.
+* **`resultctor`** - the panel, background and readout ladders are now done.
+  The remaining branches are almost all the radio family, and they carry one
+  real difference, below.
+
+### 29. THE RADIO RESULT SHOWS A CHANNEL TAG, NOT A DIFFICULTY TAG - open
+
+`../src/resultctor.cpp:508`: in modes 6..9 the ctor loads
+`System\Channel_Tag\<family>\<channelName>.bmp` into `texChanTag`, where
+every other mode loads `System\Result\Diff_Normal.bmp` and its three
+siblings. The port fills that cell (`RSongDraw` cell 4) with the difficulty
+tag for every mode, so a course result wears a difficulty it does not have.
+
+**Two things stop this being a five-line fix.**
+
+First, plumbing: `PlayResult` carries no channel name, and the result screen
+would need one from the course.
+
+Second, and the reason it is filed rather than guessed: **the mode-to-directory
+map looks wrong in the original.** The ctor sends mode 6 to `Channel_Tag\Radio`
+and mode 7 to `Channel_Tag\Radio` - the same directory - while modes 8 and 9
+get `10Radio` and `14Radio`. But mode 6 is 5RadioMix, `Channel_Tag\5radio`
+exists with **89** files where `Radio` has 56, and the SONG SELECT ctor sends
+mode 6 to `channel_disc\5radio` (`../src/songselectctor.cpp:795`). All four
+directories hold the same channel names in per-family art, so a 5Radio channel
+that is not also in `Radio\` would find no tag at all on the cabinet.
+
+That reads as a copy-paste slip in the original, and reproducing it faithfully
+means some 5Radio results show no tag. Whether to match the cabinet or fix it
+is the owner's call, so it is in `NEEDS-OWNER.md`.
+
 ## What was checked and found CLEAN
 
 * **the play field itself, by eye, 2026-08-31** - captured headlessly at

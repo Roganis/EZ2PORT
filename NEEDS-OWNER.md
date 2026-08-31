@@ -23,6 +23,7 @@ Six open items, in the order I would take them:
 | F | **PuzzleNote's trigger** | probably falls out of B | a per-note texture swap the port cannot turn on without knowing what turns it on |
 | G | **Play 7dolls and listen for a gap** | one song | whether four self-inconsistent samples play on the cabinet - if they do, our .ssf rule is too strict |
 | H | **Start EZ2CATCH and say which fruit the notes are** | one look | the default noteskin - the game's own default names a .pvi that does not ship, so I cannot derive it |
+| I | **Match the cabinet's 5Radio channel-tag bug, or fix it?** | a decision | the radio result's channel tag - the original sends mode 6 to a directory that may not hold its channels |
 
 **A and B are the same evening's work** and between them settle three of the
 six. If you only do one thing, do A.
@@ -190,3 +191,32 @@ in that list, the panel has a built-in fallback and I will go and find it.
 (For CV2's EZ2Catch the answer is already known and different: that path is
 hard-coded to `STYLE_EZ2Catch1_0.pvi`, or `EZ2Catch3_0` for the two songs
 `8ashtray-ca1` and `therhythm-ca1`.)
+
+
+## The radio result's channel tag - match the cabinet's slip, or fix it?
+
+Audit finding 29. In the radio modes the result screen shows the CHANNEL tag
+where every other mode shows a difficulty tag; the port shows the difficulty
+tag everywhere, so a course result wears a difficulty it does not have.
+
+Straightforward enough to build, except that the original's map looks wrong.
+`ResultDirector`'s ctor (`../src/resultctor.cpp:508`) sends **mode 6 to
+`Channel_Tag\Radio`** and mode 7 to the same place, while 8 and 9 get
+`10Radio` and `14Radio`. Mode 6 is 5RadioMix, and:
+
+* `Channel_Tag\5radio` exists and holds **89** files;
+* `Channel_Tag\Radio` holds **56**;
+* the SONG SELECT ctor sends mode 6 to `channel_disc\5radio`
+  (`../src/songselectctor.cpp:795`), not to `radio`.
+
+So on the cabinet a 5Radio channel that is not also present in `Radio\`
+should show no tag at all. That reads like a copy-paste slip.
+
+**What I need from you:** play any 5RadioMix course and look at the result -
+is there a channel tag beside the disc, or a blank? If blank, we match the
+cabinet by reproducing it; if there is a tag, my reading of the mode numbering
+is wrong somewhere and I will go back to it. Either answer is quick to act on.
+
+Not built in the meantime - the port keeps showing the difficulty tag, which
+is wrong for the radio modes either way, but wrong in a way that does not
+pretend to be a decision.
