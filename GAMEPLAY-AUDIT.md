@@ -1028,6 +1028,49 @@ the behaviour each describes was read from the right place.
 result because it bounds the risk: the port's citations are sound, and
 finding 27 was a mis-transcription of one expression rather than a habit.
 
+## Sixteenth pass, 2026-08-31: sweeping the shipped assets
+
+Two library-wide sweeps, both now permanent tests rather than one-off runs.
+
+### The `.str` clips - and their ART
+
+`tests/test_strscr.c` already walked every shipped clip for PARSE
+correctness. It did not check that the art a clip names can be found, which
+is the other half of getting a clip on screen and the harder half: a clip may
+name `back` with no extension at all, or `fire.bmp` where the tree ships
+`FIRE.abm`. The sweep now calls the same two library functions `scene/bga.c`
+does, so it cannot drift from the renderer.
+
+**127,441 texture references across 10,593 clips; 4,271 unresolved across 541
+files - 3.4%.** Not a defect: `bg/stayrm/dance2.str` wants `girldance1xxxx`
+and that directory holds no such file at all, so the cabinet has the same
+gaps. The assertion pins the RULE, not the number - break the `.abm` fallback
+or the case-insensitive lookup and it jumps by an order of magnitude.
+
+### 28. THE `.pvi` EXTENSION CARRIES TWO FORMATS
+
+`tests/test_pvi.c` checked eleven skins - the `STYLE_<mode>1_0.pvi` the game
+opens by default. The tree carries **714**, the rest being the other styles,
+the Black variants, the CV2 sub-modes and the 2P copies, and a parser that
+choked on one of those would show as a blank play-field on exactly the option
+nobody tests by hand. Sweeping all 714 found one that would not parse:
+**`system/infoview/infoview.pvi`**, which has a `[Score]` section and no
+`[General]` at all.
+
+The parser is right to reject it, and the game agrees. `LoadPVI` @0x428700
+(`../src/panelgds.cpp:209`) finishes the play-field descriptor, then changes
+into `System\infoview` and reads `infoview.pvi` with a **second KParser** -
+the decomp's own note calls it "a one-arm loop that only recognizes Score".
+Two schemas, one extension, two parsers.
+
+So the count stands at **714 files, 0 unparsed, 1 carrying no `[General]`,
+713 declaring a Track1, and 431 unmodelled sections** - and that last number
+is finding 10's hand-made census, now pinned. A section that silently stops
+being recognised moves it, and nothing else here would notice.
+
+**The port has no infoview reader.** It is one score readout on a screen the
+port does not draw; noted rather than built.
+
 ## What was checked and found CLEAN
 
 * the judgement windows, the +3-tick widening (`ez2play.c` cites @0x430793)

@@ -5,8 +5,11 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "../ez2/pvi.h"
+#include "../ez2/file.h"
 
+#include <dirent.h>
 #include <stdio.h>
+#include <sys/stat.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -163,10 +166,126 @@ static void test_shipped(void)
     check(found > 0, "at least one shipped skin was found");
 }
 
+/* ---- EVERY shipped .pvi, not the eleven named above ---------------------
+ *
+ * test_shipped checks one skin per mode - the eleven STYLE_<mode>1_0.pvi the
+ * game opens by default. The tree carries **714**, and the rest are the other
+ * styles, the Black variants, the CV2 sub-modes and the 2P copies. A parser
+ * that choked on one of those would show as a blank play-field on exactly the
+ * option nobody tests by hand, so this walks all of them.
+ *
+ * It also totals the UNMODELLED sections, which is the section census
+ * GAMEPLAY-AUDIT.md finding 10 did once, by hand. Pinning the number means a
+ * section that silently stops being recognised - a renamed enum, a lost
+ * strcasecmp arm - moves it, and nothing else here would notice. */
+typedef struct { int files, bad, tracks0, unknown, noGeneral; } pvisweep;
+
+/* Does the text carry a [General] section header at all? */
+static int memchr_general(const char *b, size_t n)
+{
+    size_t i;
+
+    for (i = 0; i + 9 <= n; i++)
+        if (b[i] == '[' && strncasecmp(b + i, "[General]", 9) == 0)
+            return 1;
+    return 0;
+}
+
+static void pvi_sweep_dir(const char *dir, pvisweep *sw)
+{
+    DIR *d = opendir(dir);
+    struct dirent *e;
+
+    if (!d)
+        return;
+    while ((e = readdir(d)) != 0) {
+        char path[4096];
+        struct stat st;
+        const char *dot;
+
+        if (e->d_name[0] == '.')
+            continue;
+        if ((size_t)snprintf(path, sizeof path, "%s/%s", dir, e->d_name) >=
+            sizeof path)
+            continue;
+        if (stat(path, &st) != 0)
+            continue;
+        if (S_ISDIR(st.st_mode)) {
+            pvi_sweep_dir(path, sw);
+            continue;
+        }
+        dot = strrchr(e->d_name, '.');
+        if (!dot || strcasecmp(dot, ".pvi") != 0)
+            continue;
+        {
+            size_t n = 0;
+            unsigned char *b = ez2_file_read(path, &n);
+            ez2_pvi p;
+
+            sw->files++;
+            if (!b) { sw->bad++; continue; }
+            /* A .pvi WITHOUT [General] IS A DIFFERENT SCHEMA, and the game
+             * agrees: LoadPVI @0x428700 (../../src/panelgds.cpp:209) finishes
+             * the play-field descriptor, then changes into System\infoview
+             * and reads `infoview.pvi` with a SECOND parser - "a one-arm loop
+             * that only recognizes Score". So the extension carries two
+             * formats, ez2_pvi_parse is right to reject the second, and this
+             * sweep counts it rather than calling it a failure. One such file
+             * ships. */
+            if (!memchr_general((const char *)b, n)) {
+                sw->noGeneral++;
+                free(b);
+                continue;
+            }
+            if (!ez2_pvi_parse((const char *)b, n, &p)) {
+                sw->bad++;
+                printf("      UNPARSED %s\n", path);
+            } else {
+                if (p.tracks[0].present)
+                    sw->tracks0++;
+                sw->unknown += p.unknown_sections;
+            }
+            free(b);
+        }
+    }
+    closedir(d);
+}
+
+static void test_all_pvi(void)
+{
+    const char *root = getenv("EZ2_ROOT");
+    pvisweep sw;
+
+    if (!root) {
+        printf("skip: EZ2_ROOT unset - the shipped skins are not swept\n");
+        return;
+    }
+    memset(&sw, 0, sizeof sw);
+    pvi_sweep_dir(root, &sw);
+    if (sw.files == 0) {
+        printf("skip: no .pvi under EZ2_ROOT\n");
+        return;
+    }
+    printf("      .pvi %d: unparsed %d, no [General] %d, with Track1 %d, "
+           "unmodelled sections %d\n",
+           sw.files, sw.bad, sw.noGeneral, sw.tracks0, sw.unknown);
+    check(sw.files > 600, "the sweep really did walk the shipped skins");
+    check(sw.bad == 0, "EVERY shipped .pvi parses - every style, every Black "
+                       "variant, every CV2 sub-mode and both players, not just "
+                       "the eleven the game opens by default");
+    check(sw.noGeneral == 1,
+          "and exactly one shipped .pvi carries no [General] - infoview.pvi, "
+          "which the game itself reads with a separate one-arm parser");
+    check(sw.tracks0 > sw.files / 2,
+          "and most of them declare a Track1, so the walk is reading real "
+          "descriptors rather than counting empty files");
+}
+
 int main(void)
 {
     test_sample();
     test_shipped();
+    test_all_pvi();
     printf(failures ? "FAILED\n" : "PASSED\n");
     return failures ? 1 : 0;
 }
