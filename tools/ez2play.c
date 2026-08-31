@@ -74,6 +74,16 @@ typedef char ez2_channel_enums_agree[
 unsigned int ezAudioTimeMs(void);
 int          ezAudioInit(void);
 void         ezAudioShutdown(void);
+/* THE EXCLUSIVE AUDIO PATH - an ALSA device name like "hw:1,0", taken before
+ * ezAudioInit. Empty or unset keeps the shared device, which is the default.
+ * Measured 2026-08-31: exclusive opens the card at the port's own 44.1 kHz,
+ * so the system mixer's resampler and its graph quantum both go, and the
+ * hardware runs period 128 / buffer 256 instead of PipeWire's 48 kHz at
+ * period 1024. Worth roughly 2-3 ms, and it is the whole device - nothing
+ * else can play while the game holds it. Falls back to shared if the open
+ * fails, which is what happens when something already has the card. */
+void         ezAudioExclusiveDevice(const char *alsa_device);
+int          ezAudioAcquiredExclusive(void);
 void         ezSetAssetRoot(const char *root);
 void         ezSetTextScale(int scale);
 
@@ -7536,6 +7546,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
 int main(int argc, char **argv)
 {
     const char *exe = 0, *chart_path = 0, *root = 0, *shot = 0;
+    const char *audio_excl = 0;
     int auto_play = 0, frame_limit = -1, fast = 0, save = 0;
     const char *player = "EZ2AC_FN";
     /* --speed IS THE DIAL NOW, not a pixel rate. The field scrolls in chart
@@ -7578,6 +7589,9 @@ int main(int argc, char **argv)
             g_shot_skip = atoi(argv[++i]);
         else if (strcmp(argv[i], "--screen") == 0 && i + 1 < argc)
             g_screen_want = argv[++i];
+        else if (strcmp(argv[i], "--audio-exclusive") == 0)
+            audio_excl = (i + 1 < argc && argv[i + 1][0] != '-')
+                             ? argv[++i] : "hw:0,0";
         else if (strcmp(argv[i], "--title-probe") == 0)
             g_title_probe = select_mode = auto_play = 1;
         else if (strcmp(argv[i], "--auto") == 0)                  auto_play = 1;
@@ -7736,6 +7750,12 @@ tables_done:
               "  --keys FILE rebinds the keyboard; see port/ez2/keyconf.h\n"
               "  --bga / --no-bga override the operator ini's UseBackground\n"
               "  --test        opens the operator test menu (or press TEST, F1)\n"
+              "  --audio-exclusive [DEV]  take the ALSA card outright "
+              "(default hw:0,0)\n"
+              "                nothing else can play while it is held, and the "
+              "system mixer\n"
+              "                and its resampler leave the path; falls back to "
+              "shared if busy\n"
               "  --screen NAME the shot is for that screen, not the first one "
               "to reach\n"
               "                its shot point: title mode select result "
@@ -7768,7 +7788,14 @@ tables_done:
     }
     if (root)
         ezSetAssetRoot(root);
+    /* Before the device is opened, or it has no effect. */
+    if (audio_excl)
+        ezAudioExclusiveDevice(audio_excl);
     ezAudioInit();
+    if (audio_excl)
+        printf("audio: %s\n", ezAudioAcquiredExclusive()
+               ? "EXCLUSIVE - the card is ours, no system mixer in the path"
+               : "shared - the exclusive open failed, see the log above");
 
     /* WHICH KEYS. The seam's channels are what the mode's .gds routes to lanes;
      * which physical key raises a channel is a preference, and this is where a

@@ -12,7 +12,7 @@ Machine as found: Wayland, PipeWire, an desktop GPU, a **240 Hz** display
 | --- | --- | --- | --- |
 | press -> **judgement** | ~0.65 ms mean, ~1.3 ms worst | keyboard + kernel, not measured | ~2-9 ms |
 | press -> **picture** | ~1 ms | ~4-8 ms compositor + scanout | ~5-9 ms |
-| press -> **keysound** | ~1 ms | ~8 ms audio chain | **~9-12 ms** |
+| press -> **keysound** | ~1 ms | ~8 ms shared, ~6 ms exclusive | **~9-12 ms, ~7-9 ms exclusive** |
 
 **The audio chain is the long pole**, at roughly two to three times the video
 path - though it is 2.9 ms shorter than when this was first measured, see the
@@ -163,6 +163,42 @@ The one place the two do meet is the TRIGGER: a keysound is started by the game
 thread during input handling, once per frame. At ~1.3 ms a frame that adds
 under a millisecond, and it is the same path the judgement takes, so the sound
 and the grade agree with each other by construction.
+
+## The exclusive path: taking the card outright
+
+`--audio-exclusive [DEVICE]` opens the ALSA hardware directly and leaves the
+system mixer out of the path entirely. Default off; the device defaults to
+`hw:0,0`, which on this machine is HDMI, so **name your card**.
+
+Measured on the analog output, `hw:1,0`:
+
+| | shared (PipeWire) | **exclusive (ALSA direct)** |
+| --- | --- | --- |
+| SDL stream buffer | 128 @ 44.1 kHz = 2.90 ms | 128 @ 44.1 kHz = 2.90 ms |
+| between it and the card | graph quantum 128 @ **48 kHz**, plus a 44.1 -> 48 **resample** | **nothing** |
+| the card itself | 48 kHz, period 1024, MMAP | **44.1 kHz native**, period 128, buffer 256 |
+| `ez2play` nodes in the graph | 1 | **0** |
+
+Two things go, not one: the mixer's own quantum and headroom, **and the
+resampler** - the card takes the port's 44.1 kHz directly, so the library's
+93%-native samples reach the DAC untouched. Worth roughly 2-3 ms and a small
+quality gain.
+
+What it costs: the device is genuinely taken. Nothing else can play while the
+game holds it, and if anything already has the card the open fails - so it
+**falls back to the shared device** rather than refusing to start, saying so
+and listing the machine's cards:
+
+    ezAudioInit: exclusive hw:1,0 unavailable (Device or resource busy)
+                 - falling back to the shared device
+    ezAudioInit: cards on this machine: ...
+    audio: shared - the exclusive open failed, see the log above
+
+PipeWire suspends idle devices, so in practice the card is free unless
+something is actually playing.
+
+    ./ez2play ... --audio-exclusive hw:1,0     # analog out here
+    ./ez2play ... --audio-exclusive hw:2,0     # the USB DAC here
 
 ## What is not measured here
 

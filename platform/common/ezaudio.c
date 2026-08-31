@@ -160,19 +160,28 @@ static void SDLCALL feed(void *userdata, SDL_AudioStream *stream,
     }
 }
 
-int ezAudioInit(void)
+/* THE EXCLUSIVE PATH. Set before ezAudioInit; NULL or empty means the shared
+ * one, which is the default. See the header for what it buys and costs. */
+static char g_excl_dev[64];
+
+void ezAudioExclusiveDevice(const char *alsa_device)
+{
+    if (alsa_device && alsa_device[0])
+        SDL_strlcpy(g_excl_dev, alsa_device, sizeof g_excl_dev);
+    else
+        g_excl_dev[0] = 0;
+}
+
+int ezAudioAcquiredExclusive(void)
+{
+    const char *d = SDL_GetCurrentAudioDriver();
+
+    return g_excl_dev[0] != 0 && d != 0 && SDL_strcmp(d, "alsa") == 0;
+}
+
+static int audio_open(int exclusive)
 {
     SDL_AudioSpec spec;
-
-    if (g_stream)
-        return 1;
-    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-        SDL_Log("ezAudioInit: %s", SDL_GetError());
-        return 0;
-    }
-    g_lock = SDL_CreateMutex();
-    if (!g_lock)
-        return 0;
 
     spec.format   = SDL_AUDIO_F32;
     spec.channels = 2;
@@ -180,10 +189,67 @@ int ezAudioInit(void)
     /* Ask for a small device buffer BEFORE opening - see OUT_FRAMES. The
      * hint is advisory; a backend free to ignore it simply keeps its own. */
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, OUT_FRAMES);
+    if (exclusive) {
+        SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "alsa");
+        SDL_SetHint(SDL_HINT_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE, g_excl_dev);
+    } else {
+        SDL_SetHint(SDL_HINT_AUDIO_DRIVER, NULL);
+        SDL_SetHint(SDL_HINT_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE, NULL);
+    }
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        SDL_Log("ezAudioInit: %s", SDL_GetError());
+        return 0;
+    }
     g_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
                                          &spec, feed, 0);
     if (!g_stream) {
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        return 0;
+    }
+    return 1;
+}
+
+int ezAudioInit(void)
+{
+    if (g_stream)
+        return 1;
+
+    g_lock = SDL_CreateMutex();
+    if (!g_lock)
+        return 0;
+
+    /* EXCLUSIVE FIRST, SHARED AS THE FALLBACK. The device is genuinely taken:
+     * if anything else already holds it - a browser tab, the mixer having not
+     * suspended the node yet - the open fails, and a game that refused to
+     * start over that would be worse than one a few milliseconds slower. */
+    if (g_excl_dev[0]) {
+        if (audio_open(1)) {
+            SDL_ResumeAudioStreamDevice(g_stream);
+            return 1;
+        }
+        SDL_Log("ezAudioInit: exclusive %s unavailable (%s) - "
+                "falling back to the shared device", g_excl_dev, SDL_GetError());
+        /* And say WHICH cards there are, because the usual cause is naming
+         * the wrong one - hw:0,0 is HDMI on a lot of machines - and the
+         * second is something else holding it. */
+        {
+            SDL_IOStream *io = SDL_IOFromFile("/proc/asound/cards", "r");
+
+            if (io) {
+                char buf[1024];
+                size_t n = SDL_ReadIO(io, buf, sizeof buf - 1);
+
+                buf[n] = 0;
+                if (n)
+                    SDL_Log("ezAudioInit: cards on this machine:\n%s", buf);
+                SDL_CloseIO(io);
+            }
+        }
+    }
+    if (!audio_open(0)) {
         SDL_Log("ezAudioInit: OpenAudioDeviceStream: %s", SDL_GetError());
+        SDL_DestroyMutex(g_lock);
+        g_lock = 0;
         return 0;
     }
     SDL_ResumeAudioStreamDevice(g_stream);
