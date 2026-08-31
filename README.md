@@ -323,11 +323,17 @@ variables work by hand:
       --select --auto --fast --frames 3 --shot /tmp/shot.bmp
 
 `--shot` fires **once**, at `frames - 1` of whichever screen reaches it
-first, so with no `--mode` you get the title. **`--shot-skip N` passes over
-the first N opportunities**, which is how you reach a later screen: 1 is the
-mode select, and the count climbs through song select, the stages and the
-result. There is no flag that names a screen directly - if you need one
-often, that is the thing to add.
+first, so with no `--mode` you get the title. To reach a later one, **name
+it**:
+
+    --screen ranking
+
+The names are the `run_*` suffix: `title mode select result ranking name
+channel course clip test`. Each of those functions sets `g_screen` at its
+top and `take_shot` only fires on a match, so the flag keeps working when a
+screen gains or loses a shot point - which is the failure mode of
+`--shot-skip N`, still there for when you want the Nth opportunity rather
+than a particular screen.
 
 The frame is a 640x480 BMP. `--title-probe` is the other half of this: it
 reads the framebuffer back and judges itself rather than needing an eye.
