@@ -347,15 +347,17 @@ void ez2_skin_draw_paddle(ez2_skin *s, float x, float half, int lane_count,
     right = x0 + x + w;
 
     ezSetCombiner(0);
-    /* Lit lanes first, so the box reads as "these are catching". */
-    if (open)
-        for (i = 0; i < lane_count && i < MAX_LANES; i++) {
-            if (!open[i])
-                continue;
-            ezSetBlend(2, 2);
-            ezDrawRect(x0 + (float)i * w, jy - 150.0f,
-                       x0 + (float)i * w + w, jy + 6.0f, 0x18406080);
-        }
+    /* NO LIT-LANE FILL. This used to additively paint a 150px translucent
+     * rectangle over every lane the paddle covers, "so the box reads as
+     * these are catching" - the port's own affordance, in nothing the
+     * cabinet does. It is what the owner saw as a white box around the
+     * character (2026-08-31), because the character stands exactly where
+     * the covered lanes are. Removed rather than dimmed: the catcher's own
+     * art is the indicator, and CatchPanel draws no such rectangle.
+     *
+     * `open` is still the parameter that says which lanes catch - the
+     * judge uses it - so it stays in the signature. */
+    (void)open;
     /* THE CHARACTER over the covered range's middle, mask then plate - the
      * pair idiom the disc and the bombs use. Two frames, alternating slowly,
      * which is what the tree ships. Without the art the box below says where

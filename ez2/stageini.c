@@ -329,6 +329,96 @@ int ez2_stageini_load(const char *root, const char *mode_name,
     return rc;
 }
 
+/* THE WHEEL'S ORDER. See the header. Splits `ALLSONG`'s ';' list, in file
+ * order, into `out`. Returns how many were written, or a negative
+ * ez2_stageini_err. Shares the loader's decrypt, so it takes the same
+ * arguments. */
+int ez2_stageini_allsong(const char *root, const char *mode_name,
+                         const char *exe_path,
+                         char (*out)[EZ2_STAGEINI_KEY], int max)
+{
+    char sys[2048], dir[2048], path[2048];
+    ez2_keytable key;
+    unsigned char *raw, *plain;
+    FILE *f;
+    long sz;
+    int n = 0;
+    const char *p, *eq, *eol;
+
+    if (root == 0 || mode_name == 0 || exe_path == 0 || out == 0 || max <= 0)
+        return EZ2_STAGEINI_ERR_ARG;
+
+    if (!ez2_vfs_child(root, "system", sys, sizeof sys))
+        return EZ2_STAGEINI_ABSENT;
+    if (!ez2_vfs_child(sys, mode_name, dir, sizeof dir)) {
+        const char *canon = ez2_mode_name(ez2_mode_from_name(mode_name));
+        if (canon == 0 || !ez2_vfs_child(sys, canon, dir, sizeof dir))
+            return EZ2_STAGEINI_ABSENT;
+    }
+    if (!ez2_vfs_child(dir, "stage.ini", path, sizeof path))
+        return EZ2_STAGEINI_ABSENT;
+
+    f = fopen(path, "rb");
+    if (f == 0)
+        return EZ2_STAGEINI_ABSENT;
+    if (fseek(f, 0, SEEK_END) != 0 || (sz = ftell(f)) <= 0 ||
+        fseek(f, 0, SEEK_SET) != 0) { fclose(f); return EZ2_STAGEINI_ERR_READ; }
+    raw = (unsigned char *)malloc((size_t)sz);
+    plain = (unsigned char *)malloc((size_t)sz + 1);
+    if (raw == 0 || plain == 0) {
+        free(raw); free(plain); fclose(f);
+        return EZ2_STAGEINI_ERR_MEM;
+    }
+    if (fread(raw, 1, (size_t)sz, f) != (size_t)sz) {
+        free(raw); free(plain); fclose(f);
+        return EZ2_STAGEINI_ERR_READ;
+    }
+    fclose(f);
+    if (ez2_keytable_from_exe(exe_path, EZ2_KEY_INI, &key) != EZ2_KT_OK) {
+        free(raw); free(plain);
+        return EZ2_STAGEINI_ERR_READ;
+    }
+    ez2_decrypt(raw, (size_t)sz, plain, &key);
+    plain[sz] = 0;
+    free(raw);
+
+    p = strstr((const char *)plain, "ALLSONG");
+    if (p == 0) { free(plain); return 0; }
+    eq = strchr(p, '=');
+    if (eq == 0) { free(plain); return 0; }
+    eol = strchr(eq, '\n');
+
+    /* `"ALLSONG" = "a;b;c"` - split on ';' and strip the quotes and spaces
+     * the file puts around the value, the same way the operator ini reader
+     * does for its own keys. */
+    {
+        const char *q = eq + 1;
+        const char *end = eol ? eol : q + strlen(q);
+
+        while (q < end && n < max) {
+            const char *t;
+            size_t len;
+
+            while (q < end && (*q == ' ' || *q == '"' || *q == ';' ||
+                               *q == '\t' || *q == '\r'))
+                q++;
+            t = q;
+            while (q < end && *q != ';' && *q != '"' && *q != '\r')
+                q++;
+            len = (size_t)(q - t);
+            while (len > 0 && (t[len - 1] == ' ' || t[len - 1] == '\t'))
+                len--;
+            if (len > 0 && len < EZ2_STAGEINI_KEY) {
+                memcpy(out[n], t, len);
+                out[n][len] = 0;
+                n++;
+            }
+        }
+    }
+    free(plain);
+    return n;
+}
+
 int ez2_stage_chart(const char *root, const char *mode_name,
                     const char *stage, int players, char *out, size_t n)
 {

@@ -1520,6 +1520,52 @@ static void draw_bpm_readout(SelectState *st, float x, float y,
     ezSetBlend(5, 6);
 }
 
+/* PUT THE TABLE IN THE WHEEL'S ORDER. The game builds its entry array from
+ * `stage.ini`'s ALLSONG and looks each song's metadata up in `song.bin`
+ * (SongSelectDirector's ctor @0x435390, ../../src/songselectctor.cpp:432);
+ * the port loaded `song.bin` and used ITS order for the wheel. For every keys
+ * mode the two agree, which is why this went unnoticed - but CV2Mix's songs
+ * are folders named `1`..`99`, ALLSONG lists them in order and the table does
+ * not, so its wheel came out shuffled. The disc art went with it: the ctor
+ * indexes `cv2disc_%02d.bmp` by LOOP POSITION, `i + 1`, so a mis-ordered list
+ * also hands every song the wrong disc.
+ *
+ * Entries ALLSONG does not name keep their table order at the end rather than
+ * being dropped. The game would not show them at all, but silently losing a
+ * song to a parse slip is the worse failure of the two. */
+static void order_by_allsong(const char *root, const char *mode_name,
+                             const char *exe, ez2_songdb *db)
+{
+    char (*keys)[EZ2_STAGEINI_KEY];
+    ez2_song_entry *ordered;
+    char *taken;
+    int n, i, k, w = 0;
+
+    if (!db || db->count <= 0 || !root || !mode_name || !exe)
+        return;
+    keys = malloc((size_t)db->count * sizeof *keys);
+    ordered = calloc((size_t)db->count, sizeof *ordered);
+    taken = calloc((size_t)db->count, 1);
+    if (!keys || !ordered || !taken) { free(keys); free(ordered); free(taken); return; }
+
+    n = ez2_stageini_allsong(root, mode_name, exe, keys, db->count);
+    if (n <= 0) { free(keys); free(ordered); free(taken); return; }
+
+    for (i = 0; i < n && w < db->count; i++)
+        for (k = 0; k < db->count; k++)
+            if (!taken[k] && strcasecmp(db->entries[k].key, keys[i]) == 0) {
+                ordered[w++] = db->entries[k];
+                taken[k] = 1;
+                break;
+            }
+    for (k = 0; k < db->count && w < db->count; k++)
+        if (!taken[k])
+            ordered[w++] = db->entries[k];
+
+    memcpy(db->entries, ordered, (size_t)db->count * sizeof *ordered);
+    free(keys); free(ordered); free(taken);
+}
+
 /* Seed the select PAGE from one category, the way the game's page seed
  * m435070 @0x435070 copies the matching rows into the director's own page
  * table. `cat` out of range (or a category this table resolves nothing
@@ -2670,14 +2716,31 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
     {
         char vp[2048];
 
-        if (ez2_vfs_resolve(root,
-                            "system\\SongSelect\\bg\\SongSelect_BG.spv",
-                            vp, sizeof vp))
-            bg = ez2_bga_video_open(vp);
-        if (ez2_vfs_resolve(root,
-                            "system\\SongSelect\\bg\\default\\songselect_bg.str",
-                            vp, sizeof vp))
-            bgclip = ez2_bga_clip_open(vp);
+        /* CV2MIX BRINGS ITS OWN BACKDROP. The ctor @0x435390 branches on the
+         * CV2 flag for this exact chart (../../src/songselectctor.cpp:1088):
+         *
+         *     g_1b2eb6c ? "system\\CV2Mix\\ModeSelect\\BG\\tgbg.str"
+         *               : "system\\SongSelect\\bg\\default\\songselect_bg.str"
+         *
+         * and the port took the second arm for every mode, which is why CV2's
+         * select screen wore the ordinary one. There is no CV2 movie in the
+         * ctor's manifest - tgbg.str IS the animation - so the .spv stays on
+         * the normal path only. */
+        if (ez2_mode_from_name(mode_name) == EZ2_MODE_CV2) {
+            if (ez2_vfs_resolve(root,
+                                "system\\CV2Mix\\ModeSelect\\BG\\tgbg.str",
+                                vp, sizeof vp))
+                bgclip = ez2_bga_clip_open(vp);
+        } else {
+            if (ez2_vfs_resolve(root,
+                                "system\\SongSelect\\bg\\SongSelect_BG.spv",
+                                vp, sizeof vp))
+                bg = ez2_bga_video_open(vp);
+            if (ez2_vfs_resolve(root,
+                                "system\\SongSelect\\bg\\default\\songselect_bg.str",
+                                vp, sizeof vp))
+                bgclip = ez2_bga_clip_open(vp);
+        }
         if (ez2_vfs_resolve(root,
                             "system\\SongSelect\\VF\\songselect_layout.str",
                             vp, sizeof vp))
@@ -3753,9 +3816,33 @@ static int run_mode_clip(const char *root, const char *mode_name,
     return rc;
 }
 
+/* CV2MIX HAS NO MODE INTRO. `EZ2AC::runCv2Mix` @0x417a30
+ * (../../src/runcv2mix.cpp) flags CV2, sets the mode name, loads the song
+ * table and goes STRAIGHT to runSongSelect - it never calls runModeIntro,
+ * where every other runner does (../../src/moderunner.cpp:894 and 1025,
+ * ../../src/runspacemix.cpp:99).
+ *
+ * The port ran it for every mode, and what it drew was wrong twice over. The
+ * plate comes from `modetext%02d.bmp` and only TWELVE ship (01..12) for
+ * thirteen modes, so CV2 asked for a thirteenth, got nothing, and the clip
+ * kept whatever cell 5 already held - which is why it looked like 5K ONLY's
+ * screen. The original has its own version of that off-by-one, incidentally:
+ * ModeSelectDirector's ctor @0x448550 fills `modeText[12]` in a `for (i = 0;
+ * i < 12; i++)` and update2 indexes it `modeText[g_modeIndex]`, so mode 12
+ * reads one past the end - straight into `modeTextM[0]`, the 5K ONLY MASK,
+ * since the two arrays abut at 0x9528/0x9558 (../../include/modeselect.h).
+ * Neither is worth reproducing when the screen does not run at all. */
+static int mode_has_intro(const char *mode_name)
+{
+    return ez2_mode_from_name(mode_name) != EZ2_MODE_CV2;
+}
+
 static int run_mode_intro(const char *root, const char *mode_name,
                           int frame_limit, const char *shot)
 {
+    if (!mode_has_intro(mode_name))
+        return 1;
+
     char snd[2048];
 
     /* The ctor names ModeIntro.wav; the tree ships ModeIntro.ssf. */
@@ -3774,6 +3861,11 @@ static int run_mode_intro(const char *root, const char *mode_name,
 static int run_mode_outro(const char *root, const char *mode_name,
                           int frame_limit, const char *shot)
 {
+    /* Same evidence as the intro: runCv2Mix @0x417a30 runs song select, the
+     * game and the result three times over and then the ending, and calls
+     * neither screen. */
+    if (!mode_has_intro(mode_name))
+        return 1;
     return run_mode_clip(root, mode_name,
                          "system\\modeselect\\VF_ModeInout\\Mode_Outro.str",
                          0, frame_limit, shot);
@@ -6830,6 +6922,32 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                     continue;
                 }
                 p->judged = 1;
+                /* A CAUGHT NOTE SOUNDS. In the keys modes the keysound rides
+                 * the PRESS (reseedLane @0x40ffa0, above); EZ2Catch has no
+                 * press - the paddle covering the lane is the hit - so
+                 * nothing here ever bound a sample and the fruit landed in
+                 * silence. The notes ARE the song's keysounds, so the whole
+                 * melody went missing.
+                 *
+                 * Same idiom as the press path, on the note's own lane
+                 * channel: bind (m40fbf0), volume, pan, retrigger (m40f520).
+                 * Autoplay already sounds notes through its own path, so
+                 * this is the catch case only. */
+                if (catch_mode && !auto_play && p->lane < EZ2_MAX_LANES &&
+                    p->key_index < EZ2_EZI_SLOTS) {
+                    EzSound *src = g_samples[p->key_index];
+                    EzSound *v   = g_lane_voice[p->lane];
+
+                    if (src && v && ezSoundChannelBind(v, src)) {
+                        ezSoundVolume(v, ez2_ds_level(EZ2_MIX_UNITY,
+                                                      EZ2_MIX_UNITY,
+                                                      EZ2_MIX_UNITY,
+                                                      p->velocity));
+                        ezSoundPan(v, ez2_ds_pan(EZ2_PAN_CENTRE, p->pan));
+                        ezSoundStop(v);
+                        ezSoundPlay(v, 0);
+                    }
+                }
                 if (p->hold_ticks)
                     ez2_score_hold_press(duo && lane_player[p->lane] ? &sc2 : &sc, p->lane, EZ2_J_KOOL,
                                          p->hold_ticks + 6, p->tick, p->kind,
@@ -7385,6 +7503,7 @@ int main(int argc, char **argv)
         ez2_songdb db;
 
         if (ez2_songdb_open_for_mode(root, mode_arg, exe, &db) == EZ2_SONGDB_OK) {
+            order_by_allsong(root, mode_arg, exe, &db);
             const ez2_song_entry *e = ez2_songdb_find(&db, song_arg);
             ez2_song_chart ch[EZ2_SONGDB_STEPS];
             int k, want = ez2_songdb_tier_from_name(tier_arg), m;
@@ -7463,6 +7582,7 @@ int main(int argc, char **argv)
                 return 1;
             }
         } else {
+            order_by_allsong(root, mode_arg, exe, &db);
             have_db = 1;
         }
         chart_path = "";           /* the select screen supplies it per stage */
@@ -7646,6 +7766,7 @@ tables_done:
                 course = 0;
                 if (ez2_songdb_open_for_mode(root, smode, exe, &db) ==
                     EZ2_SONGDB_OK) {
+                    order_by_allsong(root, smode, exe, &db);
                     have_db = 1;
                 } else if (ez2_stageini_load(root, smode, exe, &courses) ==
                                EZ2_STAGEINI_OK && courses.count > 0) {

@@ -71,6 +71,9 @@ extern "C" {
 #endif
 
 #define EZ2_STAGE_NAME    64
+/* A song key out of ALLSONG. The song table's own keys are 16 bytes; 32 is
+ * room to spare and keeps the array cheap. */
+#define EZ2_STAGEINI_KEY  32
 
 /* A COURSE'S LIST IS NOT ALWAYS ITS STAGES. 233 of the library's 239 courses
  * list exactly four, matching `MaxBaseStage=4` - but six list between 51 and
@@ -108,6 +111,26 @@ int  ez2_stageini_parse(const char *text, size_t n, ez2_stageini *out);
  * own unpacked executable, which is where the cipher table lives. A mode with
  * no such file is EZ2_STAGEINI_ABSENT, not an error - only the Radio modes
  * have one. */
+/* THE SELECT WHEEL'S ORDER, which is NOT the song table's.
+ *
+ * This header used to say a normal mode's `ALLSONG` "duplicates what song.bin
+ * already says and is why nothing here reads it". True of the SET, and true of
+ * the order for every keys mode - 5KeyMix's two lists agree entry for entry.
+ * **It is false for CV2Mix**, whose 99 songs are folders named `1`..`99`:
+ * `ALLSONG` lists them 1, 2, 3, ... and `song.bin` holds them 92, 36, 64, 7,
+ * ... So the wheel came out shuffled, and so did the disc art, because
+ * `SongSelectDirector`'s ctor indexes it by LOOP POSITION -
+ * `cv2disc_%02d.bmp` with `i + 1` (../../src/songselectctor.cpp:858).
+ *
+ * The game builds its entry array from `ALLSONG` and looks the metadata up per
+ * entry (../../src/songselectctor.cpp:432), so this order is the authority and
+ * `song.bin` is the lookup. Returns how many keys were written, in file order,
+ * or a negative `ez2_stageini_err`. A mode with no `ALLSONG` returns 0, which
+ * leaves the caller on the table's own order - the old behaviour. */
+int  ez2_stageini_allsong(const char *root, const char *mode_name,
+                          const char *exe_path,
+                          char (*out)[EZ2_STAGEINI_KEY], int max);
+
 int  ez2_stageini_load(const char *root, const char *mode_name,
                        const char *exe_path, ez2_stageini *out);
 
