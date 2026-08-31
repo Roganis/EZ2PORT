@@ -376,6 +376,9 @@ None of them changes behaviour. `PuzzleNote` is the *indicator* for options
 `ez2/noteorder.c` already implements; `SpecialNote` is one texture prefix;
 the two gauges and the two panels are layout.
 
+**ComboEffect: SETTLED 2026-08-31 - IT NEVER FIRES. See the twelfth pass
+below before building it.** The rule below is real; the gate is not reachable.
+
 **And ComboEffect is worth its own line because its RULE is known.**
 `Panel::m429650` @0x429650 reads the enable and the three charts, and the
 press flash `m42d370` @0x42d370 fires them:
@@ -813,6 +816,55 @@ While in the file: the port's `ez2_select_wheel_step` already carries the
 `count < 8` split that the nine non-radio handlers take - accumulator
 threshold 0x14 against 0xa, repeat threshold 0xa against 3 - so a short wheel
 really is stiffer to turn than a long one, and the port has had that right.
+
+## Twelfth pass, 2026-08-31: ComboEffect is DEAD CODE - do not build it
+
+Finding 10 listed the combo burst as the most attractive of the eight
+unparsed `.pvi` sections, because its rule is fully known. Going to build it
+turned up the reason it has never been seen on the cabinet.
+
+`Panel::m429650` @0x429650 (`../src/panelgds.cpp:367`) parses the section -
+an int, then three `.str` names, then the chart element the slot picks:
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+**The last line overwrites the value it just read with a global.** The press
+flash `m42d370` @0x42d370 then gates on that overwritten field:
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+So the effect does not depend on the `.pvi` at all - it depends on
+`g_1b2e920`. And `g_1b2e920`:
+
+* is a plain int with no initialiser, at VA 0x1b2e920, which is **past the
+  end of the image file** - BSS, zero at load;
+* has exactly **two references in the whole of `.text`**, at 0x4296cc and
+  0x471272, and both are `mov eax,[g]` - the two parser reads above
+  (`Panel::m429650` and its Catch twin `CatchPanel::m471200` @0x471200,
+  which does the identical overwrite into `f1c50`).
+
+Nothing writes it. Ever. The gate is zero for the life of the process, the
+burst never attaches, and the three `comboef*.str` clips the 48 RubyMix
+`.pvi` files name are loaded and never played.
+
+**So the port must NOT build it.** An effect the cabinet does not show is
+exactly the class of thing this document exists to keep out, and this one
+would have looked well-evidenced right up to the gate.
+
+Two things worth keeping from the read anyway:
+
+* `c / 5 % 3` starts the cycle at **index 1**, not 0 - combo 5 picks the
+  second clip, 10 the third, 15 the first. Written down in case the gate ever
+  turns out to be reachable from something unreconstructed.
+* the same overwrite-what-you-just-read shape appears in
+  `GFMainGameDirector`'s General arm, so it is an idiom in this codebase
+  rather than a one-off slip - worth suspecting wherever a `.pvi` "Enable"
+  seems not to matter.
+
+The other seven sections of finding 10 stand as listed. `PuzzleNote`,
+`SpecialNote`, `RubyGauge`, `RubyKeyPanel`, `ComboGauge`, `Effector` and
+`PlayerSide` have not been checked for a gate of this kind; **each should be,
+before it is built.**
 
 ## What was checked and found CLEAN
 
