@@ -4,8 +4,32 @@ Written while working the roadmap unattended. Everything here is a decision
 or an observation only someone with the cabinet, the hardware, or the
 project's intent can settle - I have deliberately NOT guessed at any of them.
 
-Newest first. When one is settled, fold the answer into the code or the doc
-that needs it and delete the entry.
+Newest first within each group. When one is settled, fold the answer into the
+code or the doc that needs it and delete the entry.
+
+---
+
+## THE SHORT VERSION, 2026-08-31
+
+Six open items, in the order I would take them:
+
+| # | What | What it costs | What it unblocks |
+| --- | --- | --- | --- |
+| A | **A live trace of one finished 3-stage set** | one credit, one run | settles where the TOTAL RESULT screen goes (below), and the flow either side of it |
+| B | **A live trace of an EZ2Catch and a scratch stage** | two credits | confirms the paddle model, and the note-reskin trigger below |
+| C | **Decide: build the in-game option panel, or park CV2's speed** | a real UI, or nothing | the CV2 scroll rate is wrong until this is built - see below. No other mode is affected |
+| D | **Three feel calls only you can make** | a few minutes each | the result screen's 8 s (item 1), the catcher's keyboard speed (item 2), which Catcher art the cabinet shows (item 3) |
+| E | **Say whether the cabinet test pages are wanted** | small | SOUND TEST and GAME OPTION; the rest are cabinet hardware and worthless on a PC |
+| F | **PuzzleNote's trigger** | probably falls out of B | a per-note texture swap the port cannot turn on without knowing what turns it on |
+
+**A and B are the same evening's work** and between them settle three of the
+six. If you only do one thing, do A.
+
+Nothing here is blocking ordinary progress - everything else on the roadmap
+is either done, verified, or deliberately parked with its reasoning written
+down in `GAMEPLAY-AUDIT.md`.
+
+---
 
 ## 1. Does the result screen sit for eight seconds on the cabinet?
 
