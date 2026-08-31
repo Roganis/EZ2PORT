@@ -811,9 +811,19 @@ static void fx_free(FxPanel *fx)
  * chart with nothing in P2's key bank plays one book regardless. */
 static int g_p2_join;
 
+/* WHICH SCREEN THE SHOT IS FOR. `--shot-skip N` counts opportunities, which
+ * means the number moves whenever a screen gains or loses one; `--screen NAME`
+ * names the screen instead and does not. Each run_* sets g_screen at its top
+ * and take_shot only fires on a match. Names are the run_* suffix: title,
+ * mode, select, result, ranking, name, channel, course, clip, test. */
+static const char *g_screen_want;
+static const char *g_screen;
+
 static void take_shot(const char *shot)
 {
     if (!shot || g_shot_taken)
+        return;
+    if (g_screen_want && (!g_screen || strcmp(g_screen, g_screen_want) != 0))
         return;
     if (g_shot_skip > 0) {
         g_shot_skip--;
@@ -2617,6 +2627,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                       ez2_song_chart *out, int frame_limit, const char *shot,
                       int auto_pick, int stage, int rounds)
 {
+    g_screen = "select";
     int frames = 0, picked = 0;
     /* THE DIFFICULTY PHASE - m444ae0 @0x444ae0's state 5, the port's shape:
      * START on a song opens the tier pick instead of playing at once. The
@@ -3269,6 +3280,7 @@ static int run_result(const PlayResult *r, const char *player,
                       int frame_limit, const char *shot,
                       int stage, int rounds)
 {
+    g_screen = "result";
     int frames = 0;
     static const char *const kJudge[] = { "KOOL", "COOL", "GOOD", "FAIL",
                                           "MISS" };
@@ -3637,6 +3649,7 @@ static int run_result(const PlayResult *r, const char *player,
 static int run_clip_screen(ez2_bga_clip *clip, const char *sound_path,
                            int frame_limit, const char *shot)
 {
+    g_screen = "clip";
     int frames = 0, total = ez2_bga_clip_frames(clip);
     /* The screen's own last frame - the clip's end or the test bound,
      * whichever comes first - which is where the screenshot belongs. */
@@ -3941,6 +3954,7 @@ static int run_ranking_screen(const char *root, const char *mode_name,
                               long session_score, int frame_limit,
                               const char *shot)
 {
+    g_screen = "ranking";
     ez2_mode_ranking mr;
     RankArt art;
     ez2_bga_video *bgvid = 0;
@@ -4081,6 +4095,7 @@ static int run_channel_select(const char *root, const char *mode_name,
                               const ez2_course **out,
                               int frame_limit, const char *shot, int auto_go)
 {
+    g_screen = "channel";
     const char *fam = radio_family(ez2_mode_from_name(mode_name));
     ez2_bga_video *bg = 0;
     ez2_bga_clip *bgclip = 0;
@@ -4292,6 +4307,7 @@ static int run_course_wheel(const char *root, const char *mode_name,
                             const int *played, int nplayed,
                             int *pick_out, const char *shot)
 {
+    g_screen = "course";
     int cand[128], ncand = 0;
     EzTexture *thumb[128];
     ez2_bga_video *bg = 0;
@@ -4456,6 +4472,7 @@ static int run_name_entry(const char *root, const char *mode_name,
                           long session_score, char *name_io, size_t name_n,
                           int frame_limit, const char *shot)
 {
+    g_screen = "name";
     /* The game's own picker charset, read off the glyph-map build in
      * RankingDirector's ctor (the string @0x4ae454 indexing r_fon_%02d). */
     static const char charset[] =
@@ -5005,6 +5022,7 @@ static int run_test_menu(const char *root, const char *exe,
                          const ez2_keyconf *kc, int frame_limit,
                          const char *shot)
 {
+    g_screen = "test";
     ez2_menu top, port;
     ez2_menu *cur;
     int page = 0, running = 1, input_page = 0, frames = 0;
@@ -5118,6 +5136,7 @@ static int run_test_menu(const char *root, const char *exe,
 static int run_title(const char *root, const char *exe, const char *shot,
                      int auto_go, int fast)
 {
+    g_screen = "title";
     /* TitleDirector's ctor clears the secret-table flag (g_1b2eb70 = 0
      * @0x44e9b0's field defaults) - a new credit starts on the normal
      * tables. */
@@ -5452,6 +5471,7 @@ static int run_title(const char *root, const char *exe, const char *shot,
 static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                            const char *shot, int auto_go)
 {
+    g_screen = "mode";
     char path[2048];
     ez2_bga_video *bg = 0;
     EzSound *bgm = 0, *snd_hidden = 0;
@@ -7285,6 +7305,8 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc)  shot = argv[++i];
         else if (strcmp(argv[i], "--shot-skip") == 0 && i + 1 < argc)
             g_shot_skip = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--screen") == 0 && i + 1 < argc)
+            g_screen_want = argv[++i];
         else if (strcmp(argv[i], "--title-probe") == 0)
             g_title_probe = select_mode = auto_play = 1;
         else if (strcmp(argv[i], "--auto") == 0)                  auto_play = 1;
@@ -7441,6 +7463,11 @@ tables_done:
               "  --keys FILE rebinds the keyboard; see port/ez2/keyconf.h\n"
               "  --bga / --no-bga override the operator ini's UseBackground\n"
               "  --test        opens the operator test menu (or press TEST, F1)\n"
+              "  --screen NAME the shot is for that screen, not the first one "
+              "to reach\n"
+              "                its shot point: title mode select result "
+              "ranking name\n"
+              "                channel course clip test\n"
               "  --speed N     the dial: a percent (50..999) or a multiplier under 50\n"
               "  --speed-index 0..20 is CV2Mix's own index (0.25x..5.25x)\n"
               "  --order OPT sets the note order: RANDOM SRANDOM PS FR "
