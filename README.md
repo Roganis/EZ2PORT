@@ -310,6 +310,34 @@ Expect a **3-second lead-in**, and note that a chart's first note can be much
 later still - this one starts at 12.6 s. Both are printed at startup, along
 with that chart's own judgement windows, so nothing has to be guessed at.
 
+## Seeing a screen WITHOUT opening a window
+
+Every screen can be captured headlessly, which is how a visual change gets
+checked without putting a window on the owner's desktop. The suite already
+runs this way (`SDL_VIDEODRIVER=offscreen` in `CMakeLists.txt`); the same two
+variables work by hand:
+
+    cd build-check
+    env SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy \
+      ./ez2play --root "$EZ2_ROOT" --exe "$EZ2_EXE" \
+      --select --auto --fast --frames 3 --shot /tmp/shot.bmp
+
+`--shot` fires **once**, at `frames - 1` of whichever screen reaches it
+first, so with no `--mode` you get the title. **`--shot-skip N` passes over
+the first N opportunities**, which is how you reach a later screen: 1 is the
+mode select, and the count climbs through song select, the stages and the
+result. There is no flag that names a screen directly - if you need one
+often, that is the thing to add.
+
+The frame is a 640x480 BMP. `--title-probe` is the other half of this: it
+reads the framebuffer back and judges itself rather than needing an eye.
+
+This found two things the unit tests could not: that the version plate really
+does render "VER 1.50" in the corner, and that `system\title\Common\
+scanline.str` references a `ver.bmp` **the tree does not ship** - one layer
+of the scanline overlay draws nothing, on the cabinet as here. Harmless, and
+not the port's doing.
+
 ## Looking at assets
 
 `ez2asset` needs your own game data and your own unpacked executable. Nothing
