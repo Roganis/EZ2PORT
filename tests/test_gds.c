@@ -9,7 +9,9 @@
  */
 #include "../ez2/gds.h"
 
+#include <dirent.h>
 #include <stdio.h>
+#include <sys/stat.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -141,6 +143,80 @@ static int sweep_one(const char *path, int *lanes_out)
         n = ez2_gds_lanes(&g, 0, lanes_out, EZ2_GDS_MAX_TRACKS);
     free(buf);
     return n;
+}
+
+/* ---- and EVERY descriptor, not the eight named below --------------------
+ *
+ * test_real_descriptors opens eight by name and the CV2 sub-modes by hand.
+ * The tree ships **23**. The gap is the modes nobody thought to list, and a
+ * descriptor that failed to parse would take its whole mode with it - which
+ * is exactly how AndromedaMix was briefly written off as having no data.
+ *
+ * Small enough to sweep in full on every run; no cap, no env var. */
+typedef struct { int files, bad, lanes0_scratch; } gdssweep;
+
+static void gds_sweep_dir(const char *dir, gdssweep *sw)
+{
+    DIR *d = opendir(dir);
+    struct dirent *e;
+
+    if (!d)
+        return;
+    while ((e = readdir(d)) != 0) {
+        char path[4096];
+        struct stat st;
+        const char *dot;
+
+        if (e->d_name[0] == '.')
+            continue;
+        if ((size_t)snprintf(path, sizeof path, "%s/%s", dir, e->d_name) >=
+            sizeof path)
+            continue;
+        if (stat(path, &st) != 0)
+            continue;
+        if (S_ISDIR(st.st_mode)) {
+            gds_sweep_dir(path, sw);
+            continue;
+        }
+        dot = strrchr(e->d_name, '.');
+        if (!dot || strcasecmp(dot, ".gds") != 0)
+            continue;
+        {
+            int lanes[EZ2_GDS_MAX_TRACKS];
+            int n = sweep_one(path, lanes);
+
+            sw->files++;
+            if (n <= 0) {
+                sw->bad++;
+                printf("      UNPARSED %s\n", path);
+            } else if (lanes[0] == 10) {
+                sw->lanes0_scratch++;
+            }
+        }
+    }
+    closedir(d);
+}
+
+static void test_all_descriptors(void)
+{
+    const char *root = getenv("EZ2_ROOT");
+    gdssweep sw;
+
+    if (!root) {
+        printf("skip: EZ2_ROOT unset - the descriptors are not swept\n");
+        return;
+    }
+    memset(&sw, 0, sizeof sw);
+    gds_sweep_dir(root, &sw);
+    if (sw.files == 0) {
+        printf("skip: no .gds under EZ2_ROOT\n");
+        return;
+    }
+    printf("      .gds %d: unparsed %d, scratch at lane 0 in %d\n",
+           sw.files, sw.bad, sw.lanes0_scratch);
+    check(sw.files >= 20, "the sweep really did reach the descriptors");
+    check(sw.bad == 0, "EVERY shipped .gds parses and yields lanes - the CV2 "
+                       "sub-modes and the modes nobody lists by name included");
 }
 
 static void test_real_descriptors(void)
@@ -279,6 +355,7 @@ int main(void)
     test_labels_are_not_indices();
     test_rejects_junk();
     test_real_descriptors();
+    test_all_descriptors();
     test_stage_counts();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
