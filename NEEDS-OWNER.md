@@ -72,3 +72,36 @@ one - it just needs to be a real finished set, not a quit.
 
 Until then the port shows Result -> Ranking and skips it, which is what it
 has always done.
+
+## The in-game OPTION PANEL - it now owns the CV2 scroll rate
+
+Audit finding 6 filed the forty-slot option table as "a feature, not a
+correction", to be built from the panel outward rather than bolted to a spare
+key. That judgement was right at the time. Finding 27 changes the stakes: the
+CV2Mix scroll rate is `g_panelRateLadder[slot->f4e0]`, and `slot->f4e0` moves
+**only** through that option table. So the panel is no longer only a missing
+feature - it is the reason CV2's speed dial cannot be made correct.
+
+Nothing is being guessed at in the meantime: the port's CV2 speed still runs
+the effector's own index and ladder, which is wrong, and `ez2/speed.h` now
+says so at length rather than quietly describing the wrong thing.
+
+**What I need from you:** whether to build the option panel properly - it is
+a real UI, the cabinet reaches it with a button combination during play, and
+getting the input right probably wants a live trace - or whether to leave
+CV2's speed as it is and treat this as documented-and-parked. It only affects
+CV2Mix; every other mode's speed comes from `g_speedPercent` and is correct.
+
+## And a smaller one: the cabinet TEST pages are low value
+
+The test menu's five greyed rows are VIDEO TEST, LIGHTING TEST, SOUND TEST,
+BOOKKEEPING and GAME OPTION. Having read what they hold, none is worth much
+on a PC: video and lighting are cabinet hardware, bookkeeping is coin
+counters, and GAME OPTION is exactly two settings - `CreditCoins` (0/1/4/5
+coins per credit) and `AdvSound` (a 0/1 flag) - written back into `EZ2AC.ini`
+(`TestGameOptionSink::onMenu` @0x474ee0). SOUND TEST is the only one with any
+use.
+
+I have not built any of them, and I have deliberately not written anything to
+your `EZ2AC.ini` while you are away. Say the word if you want GAME OPTION or
+SOUND TEST anyway.
