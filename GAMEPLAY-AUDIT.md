@@ -921,6 +921,64 @@ table without the trigger would draw nothing or draw it always.
 Filed rather than built. This is the honest state: the mechanism is fully
 read, the trigger is not.
 
+## Fourteenth pass, 2026-08-31: the CV2 scroll reads a DIFFERENT ladder AND a
+## different variable
+
+Chasing `slot->f4e0` - the "second speed counter" finding 6 noted in passing -
+turned up that `ez2/speed.h` describes the CV2 arm of the panels wrongly, and
+the port's CV2 scroll is built on that description.
+
+### 27. `g_panelRateLadder[slot->f4e0]`, not `ladder[g_1b2e914]`
+
+`Panel::update2` @0x429dd0 (`../src/gamepanels.cpp:6203`):
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+The non-CV2 arm is what the port has. The CV2 arm is wrong twice over.
+
+**Wrong table.** There are three quarter-step ladders in the image and they
+are not the same:
+
+| symbol | VA | shape |
+| --- | --- | --- |
+| (the CV2 effector's) | 0x48e6c8 | 0.25 to 5.25, 21 entries, even 0.25 steps |
+| `g_panelSpeedLadder` | 0x4901a0 | the same run again - a copy |
+| **`g_panelRateLadder`** | **0x490228** | **1, 1.5, 2, then 0.25 steps to 6, then 10, then 99** |
+
+The scroll uses the third. Its **floor is 1.0x where the port's table starts
+at 0.25x**, its first two steps are halves rather than quarters, and it ends
+in two escape values, 10 and 99, that the even run has no equivalent for.
+`ez2/speed.c`'s `kSpeed[]` is the 0x48e6c8 run and is right for what it is -
+the effector's dial - but it is not what moves the notes.
+
+**Wrong variable.** `slot->f4e0` is PER-PLAYER and the effector's keys never
+touch it. It moves only in the in-game option table
+(`PlayerSlot::m42ebf0` @0x42ebf0): options 9 and 10 step it in CV2, clamped
+0..0x14; options 0x13 and 0x14 step it elsewhere, clamped 0..0x21; switching
+either of the latter OFF resets it to `speedBase`, which stage setup takes
+from `opts[13].b` (`../src/stagesetup.cpp:190`). Nothing else writes it.
+
+The evidence that the effector is not in this path is a scan rather than a
+reading: **`g_1b2e914` has 29 references in `.text`, 11 of them reads, and
+not one read is in a panel** - they are the effector director (0x41cc64,
+0x41cc9f, 0x41db72, 0x41e4c5), its own key sink (0x422f71, 0x423015,
+0x423029) and the scratch/catch sinks. What `g_1b2e914` does drive is the
+effector's own DISPLAY - `m_speedIndex` at +0x28 picks a texture
+(`../src/panels.cpp:958`) - and it is carried between screens through
+`g_1b2f06c`, which has six references and exactly **one** read, at 0x43585a
+in song select.
+
+### Not fixed, and why
+
+The complete fix needs the option table, which finding 6 leaves open
+deliberately. Swapping the port to `g_panelRateLadder` while still indexing
+it with the effector's counter would drive the right curve from the wrong
+variable - a new invention in place of the old one. So `ez2/speed.h` is
+corrected in place, loudly, and behaviour is left alone.
+
+**This raises finding 6's priority.** It was filed as "a feature, not a
+correction"; it now also owns the CV2 scroll rate, which is a correction.
+
 ## What was checked and found CLEAN
 
 * the judgement windows, the +3-tick widening (`ez2play.c` cites @0x430793)

@@ -41,6 +41,32 @@
  *
  *     (a quoted block of the reconstruction is left out of this copy)
  *
+ * **CORRECTED 2026-08-31. THE CV2 ARM READS NEITHER THE INDEX NOR THE TABLE
+ * THIS FILE DESCRIBES ABOVE.** It used to say `ladder[slot->speedIndex]`,
+ * meaning the 0x48e6c8 table indexed by `g_1b2e914`. Both halves are wrong,
+ * and the port's CV2 scroll is built on them - see GAMEPLAY-AUDIT.md's
+ * finding 27. In short:
+ *
+ *   - the INDEX is `slot->f4e0`, a PER-PLAYER counter moved only by the
+ *     in-game option table (`PlayerSlot::m42ebf0` @0x42ebf0, options 9/10 in
+ *     CV2 and 0x13/0x14 elsewhere) and seeded per stage from `opts[13].b`.
+ *     The effector's speed keys never touch it: `g_1b2e914` has eleven reads
+ *     in the whole of .text and not one is in a panel.
+ *   - the LADDER is `g_panelRateLadder` @0x490228, twenty-one floats that go
+ *     **1, 1.5, 2, then quarter steps to 6, then 10, then 99** - not the
+ *     0.25-to-5.25 run at 0x48e6c8. Different shape, different floor: index 0
+ *     is 1.0x on the cabinet where this file's table says 0.25x.
+ *
+ * `g_1b2e914` drives the EFFECTOR'S OWN readout (`m_speedIndex` at +0x28
+ * picks a texture, ../../src/panels.cpp:958) and is carried between screens
+ * through `g_1b2f06c`, which has exactly ONE read in .text, at 0x43585a in
+ * song select.
+ *
+ * Nothing here is fixed yet, because fixing it needs the option table
+ * (audit finding 6) and swapping the ladder alone would drive the right
+ * curve from the wrong variable. Documented so the next reader is not
+ * misled the way this header was.
+ *
  * `g_1b2e708` is the CHART's own scroll multiplier (see ez2/chart.h, on-disk
  * record type 6), 1.0 unless the chart says otherwise. The eased result
  * multiplies the lane's base rate, which is the .gds MeasureScale - so the
