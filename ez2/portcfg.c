@@ -151,7 +151,7 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
              * 0 by hand means the obvious thing and is not made to look it
              * up. Anything else is ignored, as everywhere else. */
             v = pick(val, kOnOff, 2);
-            if (v < 0 && val[1] == 0 && (val[0] == '0' || val[0] == '1'))
+            if (v < 0 && (val[0] == '0' || val[0] == '1') && val[1] == 0)
                 v = val[0] - '0';
             if (v >= 0)
                 c->fullscreen = v;
@@ -211,7 +211,7 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "; exclusive take the ALSA device outright - about 2.9 ms less output\n"
         ";           latency, and nothing else on the machine can make a sound\n"
         "Audio       = %s\n"
-        "; empty lets the backend choose; otherwise an ALSA name like hw:0,0\n"
+        "; empty tries hw:0,0; otherwise an ALSA name like hw:1,0\n"
         "AudioDevice = %s\n",
         c->wide,
         ez2_portcfg_onoff_name(c->fullscreen),

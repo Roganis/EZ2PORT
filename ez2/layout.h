@@ -38,8 +38,8 @@ extern "C" {
 /* These mirror the platform layer's EZ_ANCHOR_* one for one, so a value can
  * be handed straight to ezPushAnchor. ez2core must not depend on the platform
  * header (the oracle links it without a renderer), which is why they are
- * declared twice rather than shared; ez2_layout_anchor_matches_platform()
- * in ../tests/test_layout.c is what stops them drifting apart. */
+ * declared twice rather than shared; test_enums_agree() in
+ * ../tests/test_layout.c is what stops them drifting apart. */
 enum {
     EZ2_ANCHOR_LEFT = 0,
     EZ2_ANCHOR_CENTER,
@@ -88,10 +88,11 @@ void ez2_layout_from_wide(int wide, int bga_mode, ez2_layout *out);
 /* WHICH EDGE A PLAY FIELD BELONGS TO, from its horizontal extent in design
  * space. Measured over all 712 shipped STYLE_*.pvi files, fields come in
  * exactly two families: two-player modes put 1P hard against the left edge
- * and 2P hard against the right (streetmix 18..200 against 439..623), while
- * single-field modes sit centred with margins that agree within a few pixels
- * (clubmix 169/168, andromedamix 112/112, ez2catch 104/68). So the rule is a
- * ratio of the two margins and needs no per-mode table:
+ * and 2P hard against the right, an outer margin of a couple of dozen pixels
+ * at most, while single-field modes sit centred with margins that agree
+ * within a few pixels (../tests/test_layout.c re-measures the shipped skins
+ * whenever EZ2_ROOT is set). So the rule is a ratio of the two margins and
+ * needs no per-mode table:
  *
  *   min(Lgap, Rgap) / max(Lgap, Rgap) >= 0.5  ->  CENTER
  *   Lgap < Rgap                               ->  LEFT

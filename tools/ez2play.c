@@ -126,8 +126,15 @@ static int        g_bg_anchor = EZ2_ANCHOR_COVER;
 /* THE PORT'S OWN SETTINGS - ~/.config/ez2port/settings.ini, never the game's
  * EZ2AC.ini (see ../ez2/portcfg.h for why). Loaded at startup, edited on the
  * test menu's PORT SETTINGS page, and overridden by any flag that names the
- * same thing. */
+ * same thing.
+ *
+ * TWO COPIES, because a flag overrides the file FOR ONE RUN (--help's own
+ * words): g_cfg is what is in force this run, flags included; g_cfg_saved is
+ * what the file says, and it is the one the settings page writes back.
+ * Without the split, stepping any row while a flag was given would persist
+ * every flag - a one-off `--fullscreen` becoming permanent. */
 static ez2_portcfg g_cfg;
+static ez2_portcfg g_cfg_saved;
 static char        g_cfg_path[1024];
 
 /* Push the layout half of the settings at the platform. Called at startup and
@@ -152,12 +159,15 @@ static void layout_apply(void)
     }
     ezSetCanvas(g_layout.canvas_w, g_layout.canvas_h);
     ezSetBaseAnchor(g_ui_anchor);
-    /* Size first, then the mode: leaving fullscreen puts the window back at
-     * whatever size it was given, so it wants the new one already set. Both
-     * are no-ops before there is a window, which is why this can run before
-     * ezPlatformInit as well as after. */
-    ezSetWindowSize(g_layout.window_w, g_layout.window_h);
+    /* The mode first, then the size: SDL drops a size request made while the
+     * window is fullscreen ("this request has no effect", SDL_video.h), so
+     * the size has to go in AFTER leaving fullscreen or the window comes
+     * back at whatever it measured before. While fullscreen stays on the
+     * size request is dropped either way and the letterbox absorbs the
+     * difference. Both are no-ops before there is a window, which is why
+     * this can run before ezPlatformInit as well as after. */
     ezSetFullscreen(g_cfg.fullscreen);
+    ezSetWindowSize(g_layout.window_w, g_layout.window_h);
 }
 
 /* A backdrop that has to reach the canvas edges rather than design space's:
@@ -3072,11 +3082,17 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
         ezPopAnchor();
         if (bg && !layout) {
             /* Without the layout frame the list fights the movie - the
-             * veil only serves the degraded case now. */
+             * veil only serves the degraded case now. Over the whole CANVAS,
+             * like draw_fade: a veil that stops at the design width leaves
+             * the 16:9 gutters showing the movie at full brightness. */
+            int cw = SCREEN_W, ch = SCREEN_H;
+
+            ezGetCanvas(&cw, &ch);
             ezSetCombiner(0);
             ezSetBlend(5, 6);
-            ezDrawRect(0.0f, 0.0f, (float)SCREEN_W, (float)SCREEN_H,
-                       0x8c000000);
+            ezPushAnchor(EZ_ANCHOR_CANVAS);
+            ezDrawRect(0.0f, 0.0f, (float)cw, (float)ch, 0x8c000000);
+            ezPopAnchor();
         }
         draw_select(db, st, &wheel, mode_name, stage, rounds,
                     layout, phase, root, frames);
@@ -4360,7 +4376,13 @@ static int run_ranking_screen(const char *root, const char *mode_name,
                 ez2_bga_clip_draw(bgclip,
                                   frames % ez2_bga_clip_frames(bgclip));
 
-            if (g_bg_anchor == EZ2_ANCHOR_COVER && half > 0) {
+            /* No gutter pass under ui-mode cover: the base anchor already
+             * covered the whole canvas with the draws above, and a second
+             * clipped copy would re-composite the additive clip layers over
+             * themselves - visibly brighter side columns. The crop that
+             * cover costs this screen is that mode's documented trade-off. */
+            if (g_ui_anchor != EZ2_ANCHOR_COVER &&
+                g_bg_anchor == EZ2_ANCHOR_COVER && half > 0) {
                 int col;
 
                 ezPushAnchor(EZ_ANCHOR_COVER);
@@ -4980,7 +5002,11 @@ static int run_name_entry(const char *root, const char *mode_name,
              * produced a new picture, so calling it three times in a frame
              * paints once. */
             ez2_bga_video_draw(bgvid, frames / 60.0);
-            if (g_bg_anchor == EZ2_ANCHOR_COVER && half > 0) {
+            /* And no gutter pass under ui-mode cover - the base anchor
+             * already covered the canvas with the draw above; a second copy
+             * is redundant work at best (see the ranking screen). */
+            if (g_ui_anchor != EZ2_ANCHOR_COVER &&
+                g_bg_anchor == EZ2_ANCHOR_COVER && half > 0) {
                 ezPushAnchor(EZ_ANCHOR_COVER);
                 ezSetClipRect(0, 0, half, ch);
                 ez2_bga_video_redraw(bgvid);
@@ -5475,17 +5501,25 @@ static void menu_step_value(ez2_menu *cur, ez2_menu *port, int *saved)
     if (cur != port || cur->index > PORT_ROW_AUDIO)
         return;
     /* A port setting changes the moment it is stepped: the presentation ones
-     * take effect on this frame, and all five are written at once. Nothing to
-     * save and nothing to lose by walking away. */
+     * take effect on this frame. Only the STEPPED row is persisted - the
+     * page shows what is in force, and what is in force may include one-run
+     * flag overrides that must not end up in the file (see g_cfg_saved). */
     g_cfg.wide       = port->rows[PORT_ROW_WIDE].value;
     g_cfg.fullscreen = port->rows[PORT_ROW_FULL].value;
     g_cfg.bga_mode   = port->rows[PORT_ROW_BGA].value;
     g_cfg.ui_mode    = port->rows[PORT_ROW_UI].value;
     g_cfg.audio      = port->rows[PORT_ROW_AUDIO].value;
+    switch (cur->index) {
+    case PORT_ROW_WIDE:  g_cfg_saved.wide       = g_cfg.wide;       break;
+    case PORT_ROW_FULL:  g_cfg_saved.fullscreen = g_cfg.fullscreen; break;
+    case PORT_ROW_BGA:   g_cfg_saved.bga_mode   = g_cfg.bga_mode;   break;
+    case PORT_ROW_UI:    g_cfg_saved.ui_mode    = g_cfg.ui_mode;    break;
+    case PORT_ROW_AUDIO: g_cfg_saved.audio      = g_cfg.audio;      break;
+    }
     layout_apply();
     if (g_cfg_path[0]) {
         keys_make_dir(g_cfg_path);
-        *saved = ez2_portcfg_save(g_cfg_path, &g_cfg);
+        *saved = ez2_portcfg_save(g_cfg_path, &g_cfg_saved);
     }
 }
 
@@ -5536,14 +5570,10 @@ static int run_test_menu(const char *root, const char *exe,
     static const char *const kUi[]    = { "BACKDROP ONLY", "PILLARBOX",
                                           "FULL COVER" };
     static const char *const kAudio[] = { "SHARED", "EXCLUSIVE" };
-    /* OFF first, ON second - the settings file's own order, so a row's value
-     * is the stored value with no translation. kOnOff above reads the other
-     * way round and is the cabinet rows'. */
-    static const char *const kOff[]   = { "OFF", "ON" };
 
     ez2_menu_init(&port, "PORT SETTINGS   (not in the original)");
     ez2_menu_entry(&port, PORT_ROW_WIDE,  "WIDESCREEN", kWide, 3);
-    ez2_menu_entry(&port, PORT_ROW_FULL,  "FULLSCREEN", kOff, 2);
+    ez2_menu_entry(&port, PORT_ROW_FULL,  "FULLSCREEN", kOnOff, 2);
     ez2_menu_entry(&port, PORT_ROW_BGA,   "PLAY BACKGROUND FILL", kBga, 3);
     ez2_menu_entry(&port, PORT_ROW_UI,    "MENU SCREENS", kUi, 3);
     ez2_menu_entry(&port, PORT_ROW_AUDIO, "AUDIO", kAudio, 2);
@@ -8019,7 +8049,15 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc)  keys_path = argv[++i];
         else if (strcmp(argv[i], "--players") == 0 && i + 1 < argc)
             players = atoi(argv[++i]);
-        else if (strcmp(argv[i], "--wide") == 0 && i + 1 < argc)  wide = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--wide") == 0 && i + 1 < argc) {
+            wide = atoi(argv[++i]);
+            if (wide < 0 || wide > 2) {
+                fprintf(stderr, "ez2play: --wide takes 0 (640x480), "
+                                "1 (854x480) or 2 (1440x1080 window), "
+                                "not '%s'\n", argv[i]);
+                return 2;
+            }
+        }
         else if (strcmp(argv[i], "--fullscreen") == 0)             fullscreen = 1;
         else if (strcmp(argv[i], "--windowed") == 0)               fullscreen = 0;
         else if (strcmp(argv[i], "--ui-mode") == 0 && i + 1 < argc) {
@@ -8044,8 +8082,17 @@ int main(int argc, char **argv)
     if (!chart_path) chart_path = getenv("EZ2_CHART");
     if (!root)       root       = getenv("EZ2_ROOT");
     if (!keys_path)  keys_path  = getenv("EZ2_KEYS");
-    if (wide < 0 && getenv("EZ2_WIDE"))
+    /* Set-but-EMPTY is unset - `EZ2_WIDE= ez2play` must not read as Wide=0
+     * and silently override a Wide=1 settings file. An out-of-range value is
+     * ignored with a word, not persisted or blanked onto the menu row. */
+    if (wide < 0 && getenv("EZ2_WIDE") && getenv("EZ2_WIDE")[0]) {
         wide = atoi(getenv("EZ2_WIDE"));
+        if (wide < 0 || wide > 2) {
+            fprintf(stderr, "ez2play: EZ2_WIDE '%s' ignored - Wide is 0, 1 "
+                            "or 2\n", getenv("EZ2_WIDE"));
+            wide = -1;
+        }
+    }
 
     if (order_arg) {
         order_opt = ez2_order_option_parse(order_arg);
@@ -8222,6 +8269,10 @@ tables_done:
     ez2_portcfg_defaults(&g_cfg);
     if (ez2_portcfg_path(g_cfg_path, sizeof g_cfg_path))
         ez2_portcfg_load(g_cfg_path, &g_cfg);
+    /* The file's own values, BEFORE the flags land on g_cfg - this copy is
+     * what the settings page writes back, so a one-run flag never leaks into
+     * the file. */
+    g_cfg_saved = g_cfg;
     if (wide >= 0)
         g_cfg.wide = wide;
     if (bga_mode >= 0)
@@ -8256,9 +8307,15 @@ tables_done:
     if (root)
         ezSetAssetRoot(root);
     /* Before the device is opened, or it has no effect - which is also why
-     * the settings page says this one takes the next launch. */
+     * the settings page says this one takes the next launch. An EMPTY device
+     * name falls back to hw:0,0 - the same default as --audio-exclusive -
+     * because the settings page can only set Audio, never AudioDevice, and
+     * an empty name would otherwise disarm the exclusive path entirely
+     * (ezAudioExclusiveDevice("") clears it) and make the menu row a silent
+     * no-op. */
     if (g_cfg.audio == EZ2_AUDIO_EXCLUSIVE)
-        ezAudioExclusiveDevice(g_cfg.audio_device);
+        ezAudioExclusiveDevice(g_cfg.audio_device[0] ? g_cfg.audio_device
+                                                     : "hw:0,0");
     ezAudioInit();
     if (g_cfg.audio == EZ2_AUDIO_EXCLUSIVE)
         printf("audio: %s\n", ezAudioAcquiredExclusive()

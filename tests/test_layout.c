@@ -4,15 +4,19 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../LICENSE.
  *
- * The table below is DATA, not invention: it is the measured horizontal
- * extent of the enabled tracks in the shipped STYLE_*.pvi files, one row per
- * mode and player. If the rule ever stops classifying one of these the way
- * the shipped skin is actually laid out, this fails.
+ * The anchor rule is validated two ways: a few synthetic boxes here, and -
+ * when EZ2_ROOT names the game tree - the real shipped skins, measured at
+ * run time. No numbers read out of the STYLE_*.pvi files are embedded in
+ * the repo (extracted asset data stays out, per the project rule); the data
+ * stays in the game's own files and is read back each run, which also means
+ * the check measures what actually ships rather than what was once copied.
  */
 #include "../ez2/layout.h"
+#include "../ez2/pvi.h"
 #include "../platform/platform.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 
 static int failures;
 
@@ -22,41 +26,6 @@ static void check(int cond, const char *what)
     if (!cond)
         failures++;
 }
-
-/* One measured field. */
-typedef struct {
-    const char *name;
-    int left, right, want;
-} FieldCase;
-
-static const FieldCase kFields[] = {
-    /* Two-player modes: 1P hard left, 2P hard right. */
-    { "streetmix 1P",     18, 200, EZ2_ANCHOR_LEFT   },
-    { "streetmix 2P",    439, 623, EZ2_ANCHOR_RIGHT  },
-    { "5keymix 1P",       40, 180, EZ2_ANCHOR_LEFT   },
-    { "5keymix 2P",      460, 600, EZ2_ANCHOR_RIGHT  },
-    { "5radiomix 1P",     18, 200, EZ2_ANCHOR_LEFT   },
-    { "5radiomix 2P",    439, 623, EZ2_ANCHOR_RIGHT  },
-    { "7streetmix 1P",    18, 242, EZ2_ANCHOR_LEFT   },
-    { "7streetmix 2P",   399, 623, EZ2_ANCHOR_RIGHT  },
-    { "radiomix 1P",      18, 242, EZ2_ANCHOR_LEFT   },
-    { "radiomix 2P",     399, 623, EZ2_ANCHOR_RIGHT  },
-    { "rubymix 1P",       22, 236, EZ2_ANCHOR_LEFT   },
-    { "rubymix 2P",      403, 618, EZ2_ANCHOR_RIGHT  },
-    { "scratchmix 1P",    20, 181, EZ2_ANCHOR_LEFT   },
-    { "scratchmix 2P",   459, 620, EZ2_ANCHOR_RIGHT  },
-    { "streetmix1st 1P",  24, 173, EZ2_ANCHOR_LEFT   },
-    { "streetmix1st 2P", 469, 616, EZ2_ANCHOR_RIGHT  },
-    /* Single-field modes: centred, margins within a few pixels. */
-    { "clubmix",         169, 472, EZ2_ANCHOR_CENTER },
-    { "10radiomix",      169, 472, EZ2_ANCHOR_CENTER },
-    { "spacemix",        137, 505, EZ2_ANCHOR_CENTER },
-    { "14radiomix",      137, 505, EZ2_ANCHOR_CENTER },
-    { "andromedamix",    112, 528, EZ2_ANCHOR_CENTER },
-    { "ez2catch",        104, 572, EZ2_ANCHOR_CENTER },
-    { "ez2dancer",       104, 572, EZ2_ANCHOR_CENTER },
-    { "CV2Mix",          104, 572, EZ2_ANCHOR_CENTER }
-};
 
 static const char *anchor_name(int a)
 {
@@ -68,21 +37,6 @@ static const char *anchor_name(int a)
 
 static void test_anchor_rule(void)
 {
-    size_t i;
-    int all = 1;
-
-    for (i = 0; i < sizeof kFields / sizeof kFields[0]; i++) {
-        int got = ez2_layout_anchor_for_box(kFields[i].left, kFields[i].right);
-
-        if (got != kFields[i].want) {
-            printf("     %s: %d..%d -> %s, wanted %s\n", kFields[i].name,
-                   kFields[i].left, kFields[i].right, anchor_name(got),
-                   anchor_name(kFields[i].want));
-            all = 0;
-        }
-    }
-    check(all, "every shipped field classifies to the edge it is laid out on");
-
     check(ez2_layout_anchor_for_box(0, 0) == EZ2_ANCHOR_CENTER,
           "a degenerate box is CENTER - a mode with no skin is not shoved left");
     check(ez2_layout_anchor_for_box(0, 640) == EZ2_ANCHOR_CENTER,
@@ -91,6 +45,89 @@ static void test_anchor_rule(void)
           "flush against the left edge is LEFT");
     check(ez2_layout_anchor_for_box(320, 640) == EZ2_ANCHOR_RIGHT,
           "flush against the right edge is RIGHT");
+}
+
+
+/* THE REAL SKINS, when the game is available. Each mode's default style is
+ * loaded through the .pvi reader, the horizontal extent of its enabled
+ * tracks measured, and the box handed to the rule: a two-player mode must
+ * come back 1P LEFT / 2P RIGHT, a single-field mode CENTER. This is the
+ * check the doc's retired extents table used to make from copied numbers -
+ * now it measures the shipped files themselves. */
+typedef struct {
+    const char *mode;
+    int players;               /* 2 = 1P LEFT + 2P RIGHT, 1 = CENTER */
+} SkinCase;
+
+static const SkinCase kSkins[] = {
+    { "StreetMix",  2 }, { "5KeyMix",   2 }, { "5RadioMix",  2 },
+    { "7StreetMix", 2 }, { "RadioMix",  2 }, { "RubyMix",    2 },
+    { "ScratchMix", 2 },
+    { "ClubMix",    1 }, { "10RadioMix", 1 }, { "SpaceMix",  1 },
+    { "14RadioMix", 1 }
+};
+
+static int track_extent(const ez2_pvi *p, int *left, int *right)
+{
+    int t, found = 0;
+
+    *left = 0;
+    *right = 0;
+    for (t = 0; t < EZ2_PVI_TRACKS; t++) {
+        if (!p->tracks[t].present || !p->tracks[t].enable)
+            continue;
+        if (!found || p->tracks[t].x < *left)
+            *left = p->tracks[t].x;
+        if (!found || p->tracks[t].x + p->tracks[t].w > *right)
+            *right = p->tracks[t].x + p->tracks[t].w;
+        found = 1;
+    }
+    return found;
+}
+
+static void test_shipped_skins(void)
+{
+    const char *root = getenv("EZ2_ROOT");
+    size_t i;
+    int found = 0, all = 1;
+
+    if (!root) {
+        printf("skip: EZ2_ROOT unset - the shipped skins are not measured\n");
+        return;
+    }
+    for (i = 0; i < sizeof kSkins / sizeof kSkins[0]; i++) {
+        int player;
+
+        for (player = 0; player < kSkins[i].players; player++) {
+            ez2_pvi p;
+            int left, right, got;
+            int want = kSkins[i].players == 1 ? EZ2_ANCHOR_CENTER
+                     : player == 0           ? EZ2_ANCHOR_LEFT
+                                             : EZ2_ANCHOR_RIGHT;
+
+            if (!ez2_pvi_load(root, kSkins[i].mode, 1, player, &p, 0, 0)) {
+                printf("skip: %s has no STYLE_%s1_%d.pvi\n",
+                       kSkins[i].mode, kSkins[i].mode, player);
+                continue;
+            }
+            if (!track_extent(&p, &left, &right)) {
+                printf("     %s P%d: no enabled tracks\n",
+                       kSkins[i].mode, player + 1);
+                all = 0;
+                continue;
+            }
+            found++;
+            got = ez2_layout_anchor_for_box(left, right);
+            if (got != want) {
+                printf("     %s P%d: %d..%d -> %s, wanted %s\n",
+                       kSkins[i].mode, player + 1, left, right,
+                       anchor_name(got), anchor_name(want));
+                all = 0;
+            }
+        }
+    }
+    check(all, "every shipped field classifies to the edge it is laid out on");
+    check(found > 0, "at least one shipped skin was measured");
 }
 
 static void test_wide_switch(void)
@@ -142,6 +179,7 @@ static void test_enums_agree(void)
 int main(void)
 {
     test_anchor_rule();
+    test_shipped_skins();
     test_wide_switch();
     test_enums_agree();
     printf("%s\n", failures ? "FAILURES" : "all layout checks passed");

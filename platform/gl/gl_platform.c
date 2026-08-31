@@ -31,6 +31,7 @@
  * ---------------------------------------------------------------------------
  */
 #include "../platform.h"
+#include "../common/ezanchor.h"
 #include "combiner.h"
 #include "glfuncs.h"
 
@@ -47,7 +48,6 @@
 #define EZ_SCREEN_W 640
 #define EZ_SCREEN_H 480
 #define MAX_STAGES  4
-#define MAX_ANCHORS 8
 
 struct EzTexture {
     GLuint     id;         /* owned unless `parent` is set */
@@ -73,13 +73,9 @@ static int           g_flipY;
 static int           g_src_blend = 5, g_dst_blend = 6;   /* SRCALPHA/INVSRCALPHA */
 static int           g_out_x, g_out_y, g_out_w, g_out_h; /* the letterbox */
 
-/* The canvas, and the anchor transform every draw goes through. Design space
- * is 640x480; the canvas is what is presented. `gutter = canvas_w - 640`. */
-static int   g_canvas_w = EZ_SCREEN_W, g_canvas_h = EZ_SCREEN_H;
-static float g_xf_sx = 1.0f, g_xf_sy = 1.0f, g_xf_dx = 0.0f, g_xf_dy = 0.0f;
-static int   g_anchor[MAX_ANCHORS] = { EZ_ANCHOR_CENTER };
-static int   g_anchor_depth;
-static int   g_anchor_over;   /* pushes deeper than the stack; popped first */
+/* The canvas and the anchor transform live in ../common/ezanchor.c - one
+ * copy for every backend. This file only reads them, through ez_canvas_w/h
+ * and ez_xf_x/ez_xf_y, and hears about changes in ezPlatformCanvasChanged. */
 static int   g_clip_on;
 static int   g_clip[4];       /* x, y, w, h in canvas coordinates */
 
@@ -244,7 +240,7 @@ static int build_program(void)
     u_tex1       = glGetUniformLocation(g_prog, "uTex1");
     glUniform1i(u_tex0, 0);
     glUniform1i(u_tex1, 1);
-    glUniform2f(u_screen, (GLfloat)g_canvas_w, (GLfloat)g_canvas_h);
+    glUniform2f(u_screen, (GLfloat)ez_canvas_w(), (GLfloat)ez_canvas_h());
     return 1;
 }
 
@@ -367,91 +363,47 @@ static void make_white_texture(void)
 
 static void update_letterbox(void)
 {
-    int ww = g_canvas_w, wh = g_canvas_h;
+    int ww = ez_canvas_w(), wh = ez_canvas_h();
     double sx, sy, s;
 
     SDL_GetWindowSizeInPixels(g_window, &ww, &wh);
-    sx = (double)ww / g_canvas_w;
-    sy = (double)wh / g_canvas_h;
+    sx = (double)ww / ez_canvas_w();
+    sy = (double)wh / ez_canvas_h();
     s  = sx < sy ? sx : sy;
-    g_out_w = (int)(g_canvas_w * s);
-    g_out_h = (int)(g_canvas_h * s);
+    g_out_w = (int)(ez_canvas_w() * s);
+    g_out_h = (int)(ez_canvas_h() * s);
     g_out_x = (ww - g_out_w) / 2;
     g_out_y = (wh - g_out_h) / 2;
     glViewport(g_out_x, g_out_y, g_out_w, g_out_h);
 }
 
-/* ---- the canvas and the anchor transform ---------------------------------
- * Every draw below runs its coordinates through xf_x/xf_y as the LAST step,
- * after the flip and after the original's one-pixel bias, so design space is
- * exactly what the caller passed. At canvas 640x480 both are the identity. */
+/* ---- the canvas -----------------------------------------------------------
+ * The anchor stack and the transform are ../common/ezanchor.c's; every draw
+ * below runs its coordinates through ez_xf_x/ez_xf_y as the LAST step, after
+ * the flip and after the original's one-pixel bias, so design space is
+ * exactly what the caller passed. At canvas 640x480 both are the identity.
+ * ezSetCanvas calls back here once the dimensions have moved. */
 
-static void anchor_apply(int a)
+void ezPlatformCanvasChanged(void)
 {
-    float gutter = (float)(g_canvas_w - EZ_SCREEN_W);
-    float s, s2;
-
-    g_xf_sx = g_xf_sy = 1.0f;
-    g_xf_dy = 0.0f;
-    switch (a) {
-    case EZ_ANCHOR_LEFT:
-    case EZ_ANCHOR_CANVAS:
-        g_xf_dx = 0.0f;
-        break;
-    case EZ_ANCHOR_RIGHT:
-        g_xf_dx = gutter;
-        break;
-    case EZ_ANCHOR_COVER:
-        s  = (float)g_canvas_w / (float)EZ_SCREEN_W;
-        s2 = (float)g_canvas_h / (float)EZ_SCREEN_H;
-        if (s2 > s)
-            s = s2;
-        g_xf_sx = g_xf_sy = s;
-        g_xf_dx = (float)g_canvas_w * 0.5f - (float)EZ_SCREEN_W * 0.5f * s;
-        g_xf_dy = (float)g_canvas_h * 0.5f - (float)EZ_SCREEN_H * 0.5f * s;
-        break;
-    case EZ_ANCHOR_CENTER:
-    default:
-        g_xf_dx = gutter * 0.5f;
-        break;
+    if (g_prog) {
+        glUseProgram(g_prog);
+        glUniform2f(u_screen, (GLfloat)ez_canvas_w(), (GLfloat)ez_canvas_h());
     }
-}
-
-static float xf_x(float x) { return x * g_xf_sx + g_xf_dx; }
-static float xf_y(float y) { return y * g_xf_sy + g_xf_dy; }
-
-void ezPushAnchor(int a)
-{
-    if (g_anchor_depth + 1 < MAX_ANCHORS)
-        g_anchor[++g_anchor_depth] = a;
-    else
-        g_anchor_over++;
-    anchor_apply(g_anchor[g_anchor_depth]);
-}
-
-void ezPopAnchor(void)
-{
-    if (g_anchor_over > 0)
-        g_anchor_over--;
-    else if (g_anchor_depth > 0)
-        g_anchor_depth--;
-    anchor_apply(g_anchor[g_anchor_depth]);
-}
-
-/* The BOTTOM of the stack - what a draw gets when nothing has pushed. It is
- * EZ_ANCHOR_CENTER, which is why untouched code stays pillarboxed and
- * correct. A whole screen changes its default by setting this once rather
- * than by wrapping every draw it makes. */
-void ezSetBaseAnchor(int a)
-{
-    g_anchor[0] = a;
-    if (g_anchor_depth == 0)
-        anchor_apply(g_anchor[0]);
+    if (g_window)
+        update_letterbox();
 }
 
 void ezSetWindowSize(int w, int h)
 {
+    int cw = 0, ch = 0;
+
     if (g_window == 0 || w <= 0 || h <= 0)
+        return;
+    /* Already that size = nothing to ask the WM for. The settings page calls
+     * this on every value step, most of which change no dimension. */
+    SDL_GetWindowSize(g_window, &cw, &ch);
+    if (cw == w && ch == h)
         return;
     SDL_SetWindowSize(g_window, w, h);
     update_letterbox();
@@ -461,6 +413,8 @@ void ezSetFullscreen(int on)
 {
     if (g_window == 0)
         return;
+    if (!!(SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN) == !!on)
+        return;
     SDL_SetWindowFullscreen(g_window, on ? true : false);
     /* The drawable size changes with it, and the letterbox is computed from
      * the drawable size - so it has to be recomputed here or the frame keeps
@@ -468,33 +422,12 @@ void ezSetFullscreen(int on)
     update_letterbox();
 }
 
-void ezGetCanvas(int *w, int *h)
-{
-    if (w) *w = g_canvas_w;
-    if (h) *h = g_canvas_h;
-}
-
-void ezSetCanvas(int w, int h)
-{
-    if (w <= 0 || h <= 0)
-        return;
-    g_canvas_w = w;
-    g_canvas_h = h;
-    anchor_apply(g_anchor[g_anchor_depth]);
-    if (g_prog) {
-        glUseProgram(g_prog);
-        glUniform2f(u_screen, (GLfloat)g_canvas_w, (GLfloat)g_canvas_h);
-    }
-    if (g_window)
-        update_letterbox();
-}
-
 /* The clip, in canvas coordinates, scaled into the letterbox. GL's scissor
  * origin is bottom-left, hence the flip on y. */
 static void clip_apply(void)
 {
-    double sx = (double)g_out_w / g_canvas_w;
-    double sy = (double)g_out_h / g_canvas_h;
+    double sx = (double)g_out_w / ez_canvas_w();
+    double sy = (double)g_out_h / ez_canvas_h();
 
     if (!g_clip_on) {
         glDisable(GL_SCISSOR_TEST);
@@ -502,7 +435,7 @@ static void clip_apply(void)
     }
     glEnable(GL_SCISSOR_TEST);
     glScissor(g_out_x + (int)(g_clip[0] * sx),
-              g_out_y + (int)((g_canvas_h - g_clip[1] - g_clip[3]) * sy),
+              g_out_y + (int)((ez_canvas_h() - g_clip[1] - g_clip[3]) * sy),
               (int)(g_clip[2] * sx), (int)(g_clip[3] * sy));
 }
 
@@ -521,8 +454,8 @@ void ezClearClip(void)
 
 int ezPlatformInit(int width, int height, int fullscreen)
 {
-    if (width <= 0)  width  = g_canvas_w;
-    if (height <= 0) height = g_canvas_h;
+    if (width <= 0)  width  = ez_canvas_w();
+    if (height <= 0) height = ez_canvas_h();
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         SDL_Log("ezPlatformInit: SDL_Init: %s", SDL_GetError());
@@ -857,7 +790,7 @@ static void draw_quad(float l, float t, float r, float b,
     argb_floats(argb, &cr, &cg, &cb, &ca);
     for (i = 0; i < 4; i++) {
         GLfloat *p = v + i * 10;
-        p[0] = xf_x(xs[i]); p[1] = xf_y(ys[i]);
+        p[0] = ez_xf_x(xs[i]); p[1] = ez_xf_y(ys[i]);
         p[2] = cr; p[3] = cg; p[4] = cb; p[5] = ca;
         p[6] = us[i]; p[7] = vs[i];
         p[8] = us[i]; p[9] = vs[i];
@@ -904,8 +837,8 @@ void ezDrawQuad(const float *xy8, const float *uv4, unsigned int argb)
         if (g_flipY)
             y = 479.0f - y;
 
-        p[0] = xf_x(xy8[c * 2] - 1.0f);
-        p[1] = xf_y(y - 1.0f);
+        p[0] = ez_xf_x(xy8[c * 2] - 1.0f);
+        p[1] = ez_xf_y(y - 1.0f);
         p[2] = cr; p[3] = cg; p[4] = cb; p[5] = ca;
         p[6] = us[c]; p[7] = vs[c];
         p[8] = us[c]; p[9] = vs[c];
@@ -938,8 +871,8 @@ void ezDrawRectV(float left, float top, float right, float bottom,
     const float tops[4] = { 0, 1, 0, 1 };      /* which vertices are the top edge */
 
     flip_edges(&top, &bottom);
-    l = xf_x(left - 1.0f);  r = xf_x(right - 1.0f);
-    t = xf_y(top - 1.0f);   b = xf_y(bottom - 1.0f);
+    l = ez_xf_x(left - 1.0f);  r = ez_xf_x(right - 1.0f);
+    t = ez_xf_y(top - 1.0f);   b = ez_xf_y(bottom - 1.0f);
     argb_floats(top_argb, &tr, &tg, &tb, &ta);
     argb_floats(bottom_argb, &br, &bg, &bb, &ba);
     for (i = 0; i < 4; i++) {
@@ -991,13 +924,10 @@ void ezFillRect(int x, int y, int w, int h, unsigned int argb)
     float fx0, fx1, fy0, fy1;
 
     /* A zero width or height is "the whole screen" (m40a6a0 substitutes
-     * m_width/m_height). Under EZ_ANCHOR_CANVAS that means the whole CANVAS -
-     * which is what a full-screen fill or a fade wants in 16:9; under every
-     * other anchor it is design space, 640x480. */
-    if (w == 0) w = (g_anchor[g_anchor_depth] == EZ_ANCHOR_CANVAS)
-                        ? g_canvas_w : EZ_SCREEN_W;
-    if (h == 0) h = (g_anchor[g_anchor_depth] == EZ_ANCHOR_CANVAS)
-                        ? g_canvas_h : EZ_SCREEN_H;
+     * m_width/m_height), or the whole CANVAS under EZ_ANCHOR_CANVAS - which
+     * is what a full-screen fill or a fade wants in 16:9. The rule is
+     * resolved in ezanchor.c so both backends agree on it. */
+    ez_fill_default_size(&w, &h);
 
     /* m40a6a0 mirrors about y = 480, one line off from drawRect's 479, and the
      * mirrored rectangle comes out inverted - see the SDL backend's note. */
@@ -1013,19 +943,19 @@ void ezFillRect(int x, int y, int w, int h, unsigned int argb)
     }
 
     argb_floats(argb, &r, &g, &b, &a);
-    sx = (double)g_out_w / g_canvas_w;
-    sy = (double)g_out_h / g_canvas_h;
+    sx = (double)g_out_w / ez_canvas_w();
+    sy = (double)g_out_h / ez_canvas_h();
 
     /* The anchor, in canvas pixels, before the scissor's own scaling. */
-    fx0 = xf_x((float)x);
-    fx1 = xf_x((float)(x + w));
-    fy0 = xf_y((float)top);
-    fy1 = xf_y((float)(top + height));
+    fx0 = ez_xf_x((float)x);
+    fx1 = ez_xf_x((float)(x + w));
+    fy0 = ez_xf_y((float)top);
+    fy1 = ez_xf_y((float)(top + height));
 
     glEnable(GL_SCISSOR_TEST);
     /* GL's scissor origin is bottom-left. */
     glScissor(g_out_x + (int)(fx0 * sx),
-              g_out_y + (int)(((float)g_canvas_h - fy1) * sy),
+              g_out_y + (int)(((float)ez_canvas_h() - fy1) * sy),
               (int)((fx1 - fx0) * sx), (int)((fy1 - fy0) * sy));
     glClearColor(r, g, b, a);
     glClear(GL_COLOR_BUFFER_BIT);

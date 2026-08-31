@@ -721,6 +721,7 @@ ez2_bga_video *ez2_bga_video_open(const char *path)
  * SAME frame drawn twice - a widescreen backdrop painting the gutters with a
  * scaled copy and the middle with the real one - has to ask for the second
  * pass explicitly rather than calling draw again. */
+#ifdef EZ2_HAVE_VIDEO
 static void video_blit(ez2_bga_video *b)
 {
     static const float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
@@ -739,6 +740,7 @@ static void video_blit(ez2_bga_video *b)
     ezDrawQuad(xy, uv, 0xffffffff);
     ezBindTexture(0, 0);
 }
+#endif
 
 void ez2_bga_video_redraw(ez2_bga_video *b)
 {
@@ -768,6 +770,9 @@ void ez2_bga_video_draw(ez2_bga_video *b, double seconds)
         b->base = seconds;
         t = 0.0;
     }
+    /* The blit stays INSIDE the guard: on a decode error the movie
+     * disappears rather than freezing on the last good frame - the callers'
+     * veils and fills are behind it for exactly that case. */
     if (ez2_video_advance(b->vid, t) >= 0) {
         const unsigned char *px = ez2_video_pixels(b->vid);
 
@@ -778,8 +783,8 @@ void ez2_bga_video_draw(ez2_bga_video *b, double seconds)
             else
                 ezTextureUpdate(b->tex, px);
         }
+        video_blit(b);
     }
-    video_blit(b);
 #else
     (void)b;
     (void)seconds;

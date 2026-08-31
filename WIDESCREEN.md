@@ -83,64 +83,43 @@ did not.
 ## 2. Why anchoring is the right shape - measured from the shipped skins
 
 Every play field is described by a `.pvi`
-(`System\<mode>\panel\STYLE_<mode><style>_<player>.pvi`, `ez2/pvi.h`). Reading
-the horizontal extent of the **enabled tracks** in all 712 shipped
-`STYLE_*.pvi` files gives this - `Lgap` and `Rgap` are the empty margins to
-the screen edges:
+(`System\<mode>\panel\STYLE_<mode><style>_<player>.pvi`, `ez2/pvi.h`).
+Measuring the horizontal extent of the **enabled tracks** across all 712
+shipped `STYLE_*.pvi` files puts every field in one of exactly two families.
+(The measured numbers themselves stay in the game's own files - the repo's
+rule on extracted asset data - and `tests/test_layout.c` re-measures them
+from the tree whenever `EZ2_ROOT` is set.)
 
-```
-mode           p   minL  maxR  Lgap  Rgap  lanes
-streetmix      0     18   200    18   440    7      \
-streetmix      1    439   623   439    17    7      |
-5keymix        0     40   180    40   460    5      |
-5keymix        1    460   600   460    40    5      |
-5radiomix      0     18   200    18   440    7      |
-5radiomix      1    439   623   439    17    7      |  EDGE-ANCHORED:
-7streetmix     0     18   242    18   398    9      |  one field per side,
-7streetmix     1    399   623   399    17    9      |  the BGA in the middle
-radiomix       0     18   242    18   398    9      |
-radiomix       1    399   623   399    17    9      |
-rubymix        0     22   236    22   404    7      |
-rubymix        1    403   618   403    22    7      |
-scratchmix     0     20   181    20   459    5      |
-scratchmix     1    459   620   459    20    5      |
-streetmix1st   0     24   173    24   467    7      |
-streetmix1st   1    469   616   469    24    7      /
+- **EDGE-ANCHORED** - every two-player mode. 1P sits hard against the left
+  edge and 2P hard against the right, each with an outer margin of a couple
+  of dozen pixels at most and well over half the screen free on its inner
+  side; the BGA lives in the middle.
+- **CENTRED** - every single-field mode. One wide field in the middle, with
+  left and right margins that agree to within a few pixels.
 
-clubmix        0    169   472   169   168   13      \
-10radiomix     0    169   472   169   168   13      |  CENTRED:
-spacemix       0    137   505   137   135   16      |  one wide field,
-14radiomix     0    137   505   137   135   16      |  gaps equal both sides
-andromedamix   0    112   528   112   112   18      |
-ez2catch     0/1    104   572   104    68   13      |
-ez2dancer      0    104   572   104    68   13      |
-CV2Mix         0    104   572   104    68   13      /
-```
-
-Two families, and no third. The two-player modes put 1P hard against the left
-edge and 2P hard against the right; the single-field modes sit centred with
-gaps that agree to within a few pixels. **That is what makes anchoring work
-without touching any art**: each field already knows which edge it belongs to,
-so widening the canvas means adding space between the two, which is where the
+Two families, and no third. **That is what makes anchoring work without
+touching any art**: each field already knows which edge it belongs to, so
+widening the canvas means adding space between the two, which is where the
 background lives.
 
-The rule falls straight out of the table - no per-mode list is needed:
+The rule falls straight out of the measurement - no per-mode list is needed:
 
 ```
-ratio = min(Lgap, Rgap) / max(Lgap, Rgap)
-  ratio >= 0.5   ->  CENTER          (clubmix 0.99, catch 0.65, andromeda 1.00)
-  Lgap <  Rgap   ->  LEFT            (streetmix p0 0.04)
-  else           ->  RIGHT           (streetmix p1 0.04)
+ratio = min(Lgap, Rgap) / max(Lgap, Rgap)    the margins to the two edges
+  ratio >= 0.5   ->  CENTER    the centred family measures ~0.65 .. 1.0
+  Lgap <  Rgap   ->  LEFT      the edge-anchored family's ratios sit
+  else           ->  RIGHT     under 0.1
 ```
 
-Every row above classifies correctly, and a skin nobody has seen yet - a
-custom one, a mode added later - classifies itself.
+Every shipped skin classifies correctly - `tests/test_layout.c` re-checks
+that against the real files - and a skin nobody has seen yet - a custom one,
+a mode added later - classifies itself.
 
-One more measurement that matters: the lane fills are **translucent**
-(`BkColor1 = 80,0,40,150` over `BkColor2 = 10,0,10,255` in
-`STYLE_streetmix1_0.pvi`), so the background shows through the field itself,
-not only between the panels. Whatever is behind the panels is visible, which
-is why the background rule in part 5 is not cosmetic.
+One more measurement that matters: the lane fills are **translucent** - the
+tracks' `BkColor` alphas sit well short of opaque throughout the shipped
+skins - so the background shows through the field itself, not only between
+the panels. Whatever is behind the panels is visible, which is why the
+background rule in part 5 is not cosmetic.
 
 ## 3. The model
 
@@ -430,7 +409,10 @@ ranking board's and the name entry's backdrops are not decoration: they carry
 art itself*, so covering the backdrop scaled the instruction off the top of
 the canvas. Both now use the gutter treatment instead - the backdrop drawn at
 its own size in the middle, a scaled copy clipped to the two side columns.
-Nothing cropped, no black.
+Nothing cropped, no black. (Under `--ui-mode cover` the base anchor has
+already covered the whole canvas, so the gutter pass stands down - running
+it there would composite the additive clip layers over themselves and
+brighten the side columns.)
 
 That needed one addition to the scene layer: **`ez2_bga_video_redraw`**.
 `ez2_bga_video_draw` only paints when the decoder actually produced a frame,
@@ -464,7 +446,7 @@ So there is now **`ez2/portcfg.[ch]`** and
     BGA         = cover      ; cover | native | backdrop
     UI          = bg         ; bg | center | cover
     Audio       = shared     ; shared | exclusive
-    AudioDevice =            ; empty lets the backend choose
+    AudioDevice =            ; empty tries hw:0,0; else an ALSA name
 
 Every one of them has a row on the test menu's **PORT SETTINGS** page (which
 already existed for the key map), and a row writes the file the moment it is
