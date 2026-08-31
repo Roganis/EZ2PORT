@@ -10,8 +10,12 @@
  */
 #include "../ez2/ezi.h"
 #include "../ez2/ssf.h"
+#include "../ez2/file.h"
 
+#include <dirent.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <sys/stat.h>
 #include <string.h>
 
 static int failures;
@@ -214,6 +218,116 @@ static void test_ezi_resolve(void)
           "a destination that is too small is refused, not truncated");
 }
 
+/* ---- every shipped sample ------------------------------------------------
+ *
+ * `.ssf` HAS NO MAGIC NUMBER - ez2_ssf_parse tells a sample from junk by
+ * checking the header against itself (block_align == channels * bits/8,
+ * byte_rate == rate * block_align, data_bytes against the file). A validator
+ * of that shape can only be trusted if the real library agrees with it, and
+ * the real library is 179,542 files.
+ *
+ * A full pass (2026-08-31): **179,538 parse, 4 do not**, and the four are the
+ * ones `test_ssf_rejection` above already carries as a synthetic fixture -
+ * `sound/7dolls/sl04.ssf`, `sl06.ssf` and the same two duplicated under
+ * `7dolls2`. That fixture came from a hand-run sweep; this is the live one,
+ * so the number can no longer drift from the tree without saying so.
+ * 43.8 hours of audio in all; 164,207 stereo and 15,331 mono; 179,534 at 16
+ * bits and 4 at 8; rates 44100 (167,909), 22050 (10,699) and 48000 (930).
+ *
+ * Two things the fixture did not settle, checked here. The four are NOT
+ * truncated - their declared data length matches the file byte for byte - and
+ * **no read offset makes them consistent**, so this is not a header variant
+ * the parser is missing; the file really does say 3 channels, 24 bits,
+ * 33389 Hz with a block_align of 6 where 3x24/8 is 9. And every 7dolls
+ * chart`s .ezi references both, so these are not orphans: it is two silent
+ * keysounds in one song. Whether the cabinet plays them is in NEEDS-OWNER.md.
+ *
+ * The full pass costs about three minutes, nearly all of it reading files, so
+ * this decodes a cap by default:
+ *
+ *     EZ2_SSF_SWEEP=all   parse every .ssf
+ *     EZ2_SSF_SWEEP=<n>   parse at most n (default 4000, about four seconds)
+ */
+typedef struct { long files, bad; } ssfsweep;
+
+static void ssf_sweep_dir(const char *dir, ssfsweep *sw, long cap)
+{
+    DIR *d = opendir(dir);
+    struct dirent *e;
+
+    if (!d)
+        return;
+    while ((e = readdir(d)) != 0) {
+        char path[4096];
+        struct stat st;
+        const char *dot;
+
+        if (sw->files >= cap)
+            break;
+        if (e->d_name[0] == '.')
+            continue;
+        if ((size_t)snprintf(path, sizeof path, "%s/%s", dir, e->d_name) >=
+            sizeof path)
+            continue;
+        if (stat(path, &st) != 0)
+            continue;
+        if (S_ISDIR(st.st_mode)) {
+            ssf_sweep_dir(path, sw, cap);
+            continue;
+        }
+        dot = strrchr(e->d_name, '.');
+        if (!dot || strcasecmp(dot, ".ssf") != 0)
+            continue;
+        {
+            size_t n = 0;
+            unsigned char *b = ez2_file_read(path, &n);
+            ez2_ssf s;
+            int rc;
+
+            sw->files++;
+            if (!b) { sw->bad++; continue; }
+            rc = ez2_ssf_parse(b, n, &s);
+            if (rc != 0) {
+                sw->bad++;
+                if (sw->bad <= 8)
+                    printf("      BAD %s: %s\n", path, ez2_ssf_strerror(rc));
+            }
+            free(b);
+        }
+    }
+    closedir(d);
+}
+
+static void test_shipped_samples(void)
+{
+    const char *root = getenv("EZ2_ROOT");
+    const char *want = getenv("EZ2_SSF_SWEEP");
+    ssfsweep sw;
+    long cap = 4000;
+
+    if (!root) {
+        printf("skip: EZ2_ROOT unset - the shipped samples are not parsed\n");
+        return;
+    }
+    if (want && strcmp(want, "all") == 0) cap = 1L << 30;
+    else if (want)                        cap = atol(want);
+
+    memset(&sw, 0, sizeof sw);
+    ssf_sweep_dir(root, &sw, cap);
+    if (sw.files == 0) {
+        printf("skip: no .ssf under EZ2_ROOT\n");
+        return;
+    }
+    printf("      .ssf %ld parsed, %ld rejected\n", sw.files, sw.bad);
+    check(sw.files > 1000, "the sweep really did reach the sample tree");
+    /* Four on the whole tree, and they are named above. The point of the
+     * bound is that a parser whose consistency rule drifted would reject
+     * thousands, not four. */
+    check(sw.bad <= 4,
+          "and the header-consistency rule accepts the shipped library - "
+          "four known files aside, which are self-inconsistent in the tree");
+}
+
 int main(void)
 {
     test_ssf();
@@ -223,6 +337,7 @@ int main(void)
     test_ezi_comment();
     test_ezi_bad_note();
     test_ezi_resolve();
+    test_shipped_samples();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

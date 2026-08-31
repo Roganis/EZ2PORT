@@ -21,6 +21,7 @@ Six open items, in the order I would take them:
 | D | **Three feel calls only you can make** | a few minutes each | the result screen's 8 s (item 1), the catcher's keyboard speed (item 2), which Catcher art the cabinet shows (item 3) |
 | E | **Say whether the cabinet test pages are wanted** | small | SOUND TEST and GAME OPTION; the rest are cabinet hardware and worthless on a PC |
 | F | **PuzzleNote's trigger** | probably falls out of B | a per-note texture swap the port cannot turn on without knowing what turns it on |
+| G | **Play 7dolls and listen for a gap** | one song | whether four self-inconsistent samples play on the cabinet - if they do, our .ssf rule is too strict |
 
 **A and B are the same evening's work** and between them settle three of the
 six. If you only do one thing, do A.
@@ -129,3 +130,24 @@ use.
 I have not built any of them, and I have deliberately not written anything to
 your `EZ2AC.ini` while you are away. Say the word if you want GAME OPTION or
 SOUND TEST anyway.
+
+## Does 7dolls sound complete on the cabinet?
+
+`sound/7dolls/sl04.ssf` and `sl06.ssf` (and the same two under `7dolls2`) are
+the only four samples of the shipped 179,542 whose headers contradict
+themselves: 3 channels at 24 bits with a block_align of 6, where three 24-bit
+channels give 9, and a byte_rate that matches neither. They are not
+truncated - the declared data length matches the file byte for byte - and no
+read offset makes the fields line up, so it is not a header variant we are
+missing. The port rejects them, and has done since before this sweep.
+
+**Every 7dolls chart's `.ezi` references both**, so this is two silent
+keysounds in that song rather than two unused files.
+
+**What I need from you:** play 7dolls on the cabinet and listen for a gap. If
+the original plays them, our parser is stricter than the game and should be
+loosened for this shape; if the original is silent there too, we match it and
+nothing needs doing. One song, one listen, and it settles which.
+
+I have not guessed. Loosening the consistency rule on a format with no magic
+number is how a parser starts accepting junk, so it wants evidence first.
