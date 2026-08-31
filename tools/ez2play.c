@@ -2752,14 +2752,26 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
          * substitution the preview already makes. */
         {
             ez2_mode m = ez2_mode_from_name(mode_name);
-            const char *mv = (m >= EZ2_MODE_5RADIO && m <= EZ2_MODE_14RADIO)
+            int cv2 = (m == EZ2_MODE_CV2);
+            /* AND ITS OWN VOICES. The same ctor branches the move and the
+             * confirm on the CV2 flag too (../../src/songselectctor.cpp:921
+             * and :938), from `system\CV2Mix\Common\`:
+             *
+             *     move    CV2 select.wav | radio 6..9 select.wav | select2.wav
+             *     decide  CV2 decide.wav | decide.wav
+             *
+             * The port played the shared pair for CV2, the same way it wore
+             * the shared backdrop. */
+            const char *mv = cv2 ? "system\\CV2Mix\\Common\\select.ssf"
+                           : (m >= EZ2_MODE_5RADIO && m <= EZ2_MODE_14RADIO)
                                  ? "system\\SongSelect\\select.ssf"
                                  : "system\\SongSelect\\select2.ssf";
+            const char *dc = cv2 ? "system\\CV2Mix\\Common\\decide.ssf"
+                                 : "system\\SongSelect\\Decide.ssf";
 
             if (ez2_vfs_resolve(root, mv, vp, sizeof vp))
                 snd_move = ezSoundLoad(vp);
-            if (ez2_vfs_resolve(root, "system\\SongSelect\\Decide.ssf",
-                                vp, sizeof vp))
+            if (ez2_vfs_resolve(root, dc, vp, sizeof vp))
                 snd_decide = ezSoundLoad(vp);
             /* LevelChange when the difficulty column MOVED and NoLevelChange
                when it could not - m444ae0 @0x444ae0 picks between them on
