@@ -344,6 +344,35 @@ scanline.str` references a `ver.bmp` **the tree does not ship** - one layer
 of the scanline overlay draws nothing, on the cabinet as here. Harmless, and
 not the port's doing.
 
+## Running many charts at once
+
+The play loop has only ever been exercised by hand on a handful of songs. To
+push a spread of the library through it:
+
+    find "$EZ2_ROOT/sound" -iname '*.ez' | sort | awk 'NR % 62 == 1' |
+    while read -r c; do
+      env SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy timeout 25 \
+        ./ez2play --root "$EZ2_ROOT" --exe "$EZ2_EXE" \
+        --auto --fast --frames 30 "$c" >/dev/null 2>&1 ||
+        echo "FAILED $c"
+    done
+
+**2026-08-31: 197 of 200 ran clean**, across all thirteen mode families. The
+three that did not are the same thing, and it is not a crash - the mode is
+inferred from the chart's FILENAME, and two conventions in the library do not
+carry it that way:
+
+* **112 CV2Mix charts** name the container, not the sub-mode whose layout
+  they actually play;
+* **10 charts** use `#<tag>-<song>.ez` (`#5k`, `#7k`, `#7s`, `#o2christ`,
+  `#12yog`) instead of `<mode>1p-<song>.ez`.
+
+Every one of those songs carries 23 or more ordinary charts beside them, so
+nothing is unreachable in a real session - this only bites when a chart is
+handed to `ez2play` by path. **`--mode` now overrides the inference** for
+exactly this case (a CV2 chart wants its SUB-mode: `--mode AndromedaMix`),
+and the error says so when it cannot work it out.
+
 ## Looking at assets
 
 `ez2asset` needs your own game data and your own unpacked executable. Nothing

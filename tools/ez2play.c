@@ -548,6 +548,11 @@ typedef struct {
     int      players;
     int      black;          /* the _Black_ panel spelling */
     int      note_style;     /* NoteAniTexture index, 0 = the default */
+    /* --mode on a BARE CHART PATH. Normally the mode comes out of the
+     * filename, but two conventions in the library do not carry it that way
+     * (see the lane-set error in play_chart), so the flag has to be able to
+     * say. NULL means "infer from the filename", which is every other run. */
+    const char *mode_name;
 } PlayOpts;
 
 typedef struct {
@@ -6099,6 +6104,15 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         return 1;
     }
     ez2_chart_id_parse(chart_path, &id);
+    /* An explicit --mode wins over the filename. It has to name the layout
+     * actually played, so for a CV2 chart that is the SUB-mode. */
+    if (o->mode_name && o->mode_name[0]) {
+        ez2_mode m = ez2_mode_from_name(o->mode_name);
+
+        snprintf(id.mode_name, sizeof id.mode_name, "%s", o->mode_name);
+        if (m != EZ2_MODE_UNKNOWN)
+            id.mode = m;
+    }
 
     /* THE MODE'S .gds IS THE AUTHORITY ON LANE ORDER, and on which key drives
      * which lane (docs/gds-slots.md). ez2_mode_lanes has the right SET but
@@ -6148,8 +6162,22 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         bt_win[2] = ezTextureLoad("system\\BattleMode\\battle_3pwin.abm");
     }
     if (lane_count == 0) {
+        /* THE MODE CAME FROM THE FILENAME, and two conventions in the library
+         * do not carry one this way. Measured over all 12,360 charts: 112
+         * CV2Mix charts name the container rather than the sub-mode whose
+         * layout they play, and 10 use a `#<tag>-<song>.ez` spelling
+         * (#5k, #7k, #7s, #o2christ, #12yog) instead of `<mode>1p-<song>.ez`.
+         * All of those songs carry 23 or more ordinary charts beside them, so
+         * nothing is unreachable in a real session - this only bites when a
+         * chart is handed to ez2play by PATH, which is a developer's way in.
+         * Say so rather than leaving a bare '?'. */
         fprintf(stderr, "ez2play: no lane set for mode '%s'\n",
                 id.mode_name[0] ? id.mode_name : "?");
+        fprintf(stderr, "  the mode is inferred from the chart's filename, "
+                        "and this one does not spell it as <mode>1p-<song>.ez\n"
+                        "  pass --mode NAME to say which layout to play "
+                        "(CV2Mix charts need their SUB-mode, e.g. "
+                        "--mode AndromedaMix)\n");
         return 1;
     }
 
@@ -7584,6 +7612,7 @@ tables_done:
         o.order_seed_set = order_seed_set;
         o.players = players;
         o.black = black;
+        o.mode_name = mode_arg;
         o.note_style = note_style;
 
         if (!select_mode) {
