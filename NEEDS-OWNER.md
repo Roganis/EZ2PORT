@@ -22,6 +22,7 @@ Six open items, in the order I would take them:
 | E | **Say whether the cabinet test pages are wanted** | small | SOUND TEST and GAME OPTION; the rest are cabinet hardware and worthless on a PC |
 | F | **PuzzleNote's trigger** | probably falls out of B | a per-note texture swap the port cannot turn on without knowing what turns it on |
 | G | **Play 7dolls and listen for a gap** | one song | whether four self-inconsistent samples play on the cabinet - if they do, our .ssf rule is too strict |
+| H | **Start EZ2CATCH and say which fruit the notes are** | one look | the default noteskin - the game's own default names a .pvi that does not ship, so I cannot derive it |
 
 **A and B are the same evening's work** and between them settle three of the
 six. If you only do one thing, do A.
@@ -151,3 +152,41 @@ nothing needs doing. One song, one listen, and it settles which.
 
 I have not guessed. Loosening the consistency rule on a format with no magic
 number is how a parser starts accepting junk, so it wants evidence first.
+
+## Which noteskin does default EZ2CATCH show on the cabinet?
+
+You said the default character is right but the noteskin is not. The character
+is right for a reason I can see - `CatchPlayer`'s loader
+(`../src/playersink.cpp:78`) reads `Catcher1` - but the NOTE skin comes from
+the `.pvi`, and which `.pvi` is chosen leads somewhere I do not want to guess
+at.
+
+The prefix is built in the song select
+(`../src/songselectupdate2.cpp:440`):
+
+    (the original statement is not quoted here)
+
+and `CatchPlayer` completes it as `"%s.pvi"`. Both globals are reset to **0**
+by `resetGlobals430b50` @0x430b50 (`../src/gamestate.cpp:230`), and the only
+things that move them are option steppers inside `inputEZ2Catch` @0x43a150
+(the writes are at 0x43a956/0x43a95e and 0x43a983/0x43a98b - I checked every
+reference in `.text`, and there are no others).
+
+So the default prefix is `STYLE_ez2catch0_0.pvi` - **and no such file ships**.
+The tree carries `STYLE_ez2catch1_0` through `ez2catch10_6`. On the cabinet
+that load must fail and log "CatchPlayer: Can't PVI", leaving whatever the
+panel defaults to.
+
+The port instead loads style 1, which is `note\strawberry\note_`, and a
+strawberry is what it draws. The styles run: 1 strawberry, 2 melon, 3
+pineapple, and the rest of `note/` is box, coin, emerald, fish, heart,
+longnote, sapphire, tomato.
+
+**What I need from you:** start EZ2CATCH on the cabinet without touching any
+option and tell me which of those the notes are. If it is not the strawberry,
+that names the real default and I will set it; if the notes look like nothing
+in that list, the panel has a built-in fallback and I will go and find it.
+
+(For CV2's EZ2Catch the answer is already known and different: that path is
+hard-coded to `STYLE_EZ2Catch1_0.pvi`, or `EZ2Catch3_0` for the two songs
+`8ashtray-ca1` and `therhythm-ca1`.)
