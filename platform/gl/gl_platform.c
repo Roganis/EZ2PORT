@@ -461,6 +461,11 @@ int ezPlatformInit(int width, int height, int fullscreen)
         SDL_Log("ezPlatformInit: SDL_Init: %s", SDL_GetError());
         return 0;
     }
+    /* Controllers, opened here rather than left to whoever binds them: without
+     * the joystick subsystem up, SDL sends no ADDED events either, so a pad
+     * plugged in later would never be noticed. A machine with none is the
+     * normal case and this quietly finds nothing. */
+    ezPadRescan();
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
@@ -546,10 +551,24 @@ int ezPlatformPump(void)
              * needs - see platform.h. SDL timestamps in nanoseconds. */
             ez2_input_key(e.key.scancode, e.type == SDL_EVENT_KEY_DOWN,
                           (unsigned int)(e.key.timestamp / 1000000u));
+        } else if (e.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN ||
+                   e.type == SDL_EVENT_JOYSTICK_BUTTON_UP ||
+                   e.type == SDL_EVENT_JOYSTICK_HAT_MOTION ||
+                   e.type == SDL_EVENT_JOYSTICK_AXIS_MOTION ||
+                   e.type == SDL_EVENT_JOYSTICK_ADDED ||
+                   e.type == SDL_EVENT_JOYSTICK_REMOVED ||
+                   e.type == SDL_EVENT_MOUSE_MOTION) {
+            /* The device half, on the SAME timestamped path the keyboard
+             * takes - a pad button must not be judged worse than a key just
+             * because it arrived through a different queue. */
+            ez2_pad_event(&e);
         } else if (e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
             update_letterbox();
         }
     }
+    /* After the queue is drained: the virtual turntable steps, and a
+     * synthesised scratch hold that has run out is released. */
+    ez2_pad_frame((unsigned int)SDL_GetTicks());
     return running;
 }
 

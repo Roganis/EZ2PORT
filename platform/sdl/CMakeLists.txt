@@ -16,6 +16,7 @@ add_library(ez2platform_sdl STATIC
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezaudio.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezwasapi.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezasio.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezpad.c
 )
 target_include_directories(ez2platform_sdl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 # ez2core for the .abm decoder - the game's textures are .abm, not .bmp.

@@ -37,6 +37,27 @@
  *     Scratch1 = A, Q          ; alternates, up to EZ2_KEY_ALTS of them
  *     Pedal    = Space
  *
+ * ---- and a binding is no longer only a key -------------------------------
+ *
+ * A name may be any of ez2/bindspec.h's kinds, which is what gives the port
+ * the binding scope 2EZConfig has: a key, a pad BUTTON, or a hat DIRECTION.
+ * The alternates are what make a channel reachable from two places at once.
+ *
+ *     Key1     = S, 0810:e501/b3        the key OR the panel button
+ *     Start    = Return, 0810:e501/h0.up
+ *
+ * The two TURNTABLES are not channels - they are analog, and they get their
+ * own section. A turntable may be a real axis, the mouse, or the VIRTUAL one
+ * driven by the channel's own two scratch keys (2EZConfig's `vtt`):
+ *
+ *     [Analog]
+ *     Turntable   = 0810:e501/a0        ; or /a0:rev to flip it
+ *     P2Turntable = vtt:4               ; the two P2 scratch keys, 4 a frame
+ *
+ * `P1 Turntable` and `P2 Turntable` - 2EZConfig's and lights.ini's spelling -
+ * are accepted as aliases, so a person copying a device key across from
+ * either is not punished for using the words those files use.
+ *
  * Names are SDL scancode names, resolved by the backend - this file never
  * mentions SDL, so the parser is testable with no window and no library. An
  * unknown channel or an unparseable line is reported, not guessed at, and so
@@ -88,11 +109,19 @@ enum {
 };
 
 #define EZ2_KEY_ALTS 4          /* alternates per channel */
-#define EZ2_KEY_NAME 32
+/* A device binding is longer than a key name: `0810:e501#2/h0.downright` is
+ * 24 characters. 48 leaves room and still keeps the struct small. */
+#define EZ2_KEY_NAME 48
+
+/* The two turntables, in ezAnalogPos's order (EZ_TT_P1, EZ_TT_P2). */
+#define EZ2_KEY_ANALOGS 2
 
 typedef struct ez2_keyconf {
     char names[EZ2_KEY_CHANNELS][EZ2_KEY_ALTS][EZ2_KEY_NAME];
     int  count[EZ2_KEY_CHANNELS];
+    /* "" when that turntable is not bound, which is the default: a keyboard
+     * player scratches on the two digital channels and needs no encoder. */
+    char analog[EZ2_KEY_ANALOGS][EZ2_KEY_NAME];
 } ez2_keyconf;
 
 /* The layout the backend used to hardcode: five keys under the hands, the
@@ -132,6 +161,12 @@ int ez2_keyconf_save(const char *path, const ez2_keyconf *kc);
  * channel. The names are what a config file spells. */
 const char *ez2_keyconf_channel_name(int channel);
 int         ez2_keyconf_channel_from_name(const char *name);
+
+/* The same for the two turntables: 0 <-> "Turntable", 1 <-> "P2Turntable".
+ * `ez2_keyconf_analog_from_name` also takes 2EZConfig's spelling ("P1
+ * Turntable"), for the reason the header gives. */
+const char *ez2_keyconf_analog_name(int which);
+int         ez2_keyconf_analog_from_name(const char *name);
 
 enum ez2_keyconf_err {
     EZ2_KEYCONF_ABSENT   =  -1,   /* no such file */

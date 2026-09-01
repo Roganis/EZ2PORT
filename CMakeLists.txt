@@ -57,6 +57,7 @@ add_library(ez2core STATIC
   ez2/stageini.c
   ez2/speed.c
   ez2/trace.c
+  ez2/bindspec.c
   ez2/alsadev.c
 )
 target_include_directories(ez2core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -207,6 +208,9 @@ if(SDL3_FOUND OR SDL2_FOUND)
     add_executable(ez2play tools/ez2play.c)
     target_link_libraries(ez2play PRIVATE ez2platform_sdl ez2scene ez2core m)
 
+    add_executable(ez2input tools/ez2input.c)
+    target_link_libraries(ez2input PRIVATE ez2platform_sdl ez2core)
+
     # The same invariant the GL build checks, on the other backend. If the two
     # ever disagree the shared core is not the shared core.
     add_test(NAME play_autoplay_sdl
@@ -224,6 +228,18 @@ if(SDL3_FOUND OR SDL2_FOUND)
   if(EZ2_RENDERER STREQUAL "gl" AND SDL3_FOUND)
     add_executable(ez2gfxdemo tools/ez2gfxdemo.c)
     target_link_libraries(ez2gfxdemo PRIVATE ez2platform_gl)
+
+    # THE CHANNEL RESOLVER, which is backend code and cannot live in ez2core:
+    # a channel is the OR of its bindings, and an event carries the time it
+    # arrived. Needs no window and no device.
+    add_executable(test_inputchannel tests/test_inputchannel.c)
+    target_link_libraries(test_inputchannel PRIVATE ez2platform_gl)
+    add_test(NAME input_channel COMMAND test_inputchannel)
+    set_tests_properties(input_channel PROPERTIES
+      SKIP_RETURN_CODE 77
+      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy"
+      PASS_REGULAR_EXPRESSION "PASSED|SKIP"
+      FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 
     # A voice is a LANE, not a sample - see the test's own header.
     add_executable(test_audiochannel tests/test_audiochannel.c)
@@ -281,6 +297,11 @@ if(SDL3_FOUND OR SDL2_FOUND)
     # The first thing in the port that is a game rather than a tool.
     add_executable(ez2play tools/ez2play.c)
     target_link_libraries(ez2play PRIVATE ez2platform_gl ez2scene ez2core m)
+
+    # The input side of the same job: find a controller's button numbers, and
+    # bind them. --watch needs the event pump, so it links the whole backend.
+    add_executable(ez2input tools/ez2input.c)
+    target_link_libraries(ez2input PRIVATE ez2platform_gl ez2core)
 
     # The whole loop, end to end: an auto-play run must judge every note KOOL
     # and score exactly the theoretical maximum. Needs the game, so it skips
@@ -561,6 +582,12 @@ add_test(NAME config_dir COMMAND test_cfgdir)
 add_executable(test_audiodev tests/test_audiodev.c)
 target_link_libraries(test_audiodev PRIVATE ez2core)
 add_test(NAME audio_devices COMMAND test_audiodev)
+
+# The binding grammar - a key, a pad button, a hat direction, a turntable -
+# and the file it lives in. Text only: no SDL, no window, nothing plugged in.
+add_executable(test_bindspec tests/test_bindspec.c)
+target_link_libraries(test_bindspec PRIVATE ez2core)
+add_test(NAME bindings COMMAND test_bindspec)
 
 add_executable(test_rng tests/test_rng.c)
 target_link_libraries(test_rng PRIVATE ez2core)

@@ -240,12 +240,14 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     ez2/stageini.[ch]     stage.ini - the Radio modes' courses and their stages
     ez2/speed.[ch]        the speed modifier - 21 steps, and CV2Mix's percent
     ez2/alsadev.[ch]      the machine's sound cards, out of /proc/asound
+    ez2/bindspec.[ch]     one binding as text: key, pad button, hat, turntable
     tools/ez2crypt.c      decrypt/encrypt CLI
     tools/ez2asset.c      asset inspector: info / png / sweep
     tools/ez2render.c     mix a chart's keysounds to a WAV, headless
     tools/ez2judge.c      play a chart with synthetic input, report the result
     tools/ez2lanes.c      check every mode's lane set against the whole library
     tools/ez2play.c       the playable loop: notes, sound, judgement, score
+    tools/ez2input.c      find a controller's buttons and axes, and bind them
     tools/ez2bga.c        draws a .str background clip; dumps a .scr timeline
     tools/ez2gfxdemo.c    drives the platform seam; also the headless smoke test
     tests/                golden-file (self-contained) and oracle (skippable)

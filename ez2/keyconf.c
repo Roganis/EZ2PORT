@@ -55,6 +55,16 @@ static const char *const kDefaults[EZ2_KEY_CHANNELS] = {
     "F1", "F2"
 };
 
+/* The two turntables. keys.ini's own convention is one word ("P2Scratch1"),
+ * so that is what gets WRITTEN; 2EZConfig's and lights.ini's spaced spelling
+ * is accepted on the way in so a device key copied from either still lands. */
+static const char *const kAnalogNames[EZ2_KEY_ANALOGS] = {
+    "Turntable", "P2Turntable"
+};
+static const char *const kAnalogAlias[EZ2_KEY_ANALOGS] = {
+    "P1 Turntable", "P2 Turntable"
+};
+
 static int ci_equal(const char *a, const char *b)
 {
     for (; *a && *b; a++, b++) {
@@ -143,7 +153,17 @@ static int split_value(char *val, char out[][EZ2_KEY_NAME], int max)
                 continue;
             }
             if (!quoted) {
-                if (*val == ';' || *val == '#') { comment = 1; break; }
+                if (*val == ';')               { comment = 1; break; }
+                /* `#` STARTS A COMMENT ONLY AT THE START OF A NAME. It is
+                 * also part of a device key - `0810:e501#2` is the second
+                 * board of that make (ez2/bindspec.h) - and taking it as a
+                 * comment mid-token would silently bind the channel to the
+                 * FIRST board instead. A binding that reads fine and drives
+                 * the wrong device is the failure this format exists to
+                 * avoid, and it is the same rule lights.ini settled on for
+                 * the same reason. Quoting still works and is what the
+                 * writer emits. */
+                if (*val == '#' && len == 0)   { comment = 1; break; }
                 if (*val == ',')               { val++; comma = 1; break; }
             }
             if (len + 1 < sizeof name)
@@ -155,7 +175,12 @@ static int split_value(char *val, char out[][EZ2_KEY_NAME], int max)
         name[len] = 0;
 
         if (len) {
-            memcpy(out[n], name, len + 1);
+            /* THE WHOLE SLOT, not just the string. Two maps built the same way
+             * have to compare equal - a caller checking whether what it holds
+             * still matches the file should not be defeated by whatever was on
+             * the stack behind a short name. */
+            memset(out[n], 0, EZ2_KEY_NAME);
+            memcpy(out[n], name, len);
             n++;
         }
         if (comment || (!comma && *val == 0))
@@ -164,12 +189,38 @@ static int split_value(char *val, char out[][EZ2_KEY_NAME], int max)
     return n;
 }
 
+const char *ez2_keyconf_analog_name(int which)
+{
+    if (which < 0 || which >= EZ2_KEY_ANALOGS)
+        return 0;
+    return kAnalogNames[which];
+}
+
+int ez2_keyconf_analog_from_name(const char *name)
+{
+    int i;
+
+    if (name == 0)
+        return -1;
+    for (i = 0; i < EZ2_KEY_ANALOGS; i++) {
+        if (ci_equal(kAnalogNames[i], name) || ci_equal(kAnalogAlias[i], name))
+            return i;
+    }
+    return -1;
+}
+
 int ez2_keyconf_parse(const char *text, size_t n, ez2_keyconf *out,
                       int *bad_line)
 {
     char line[512];
     size_t i = 0;
     int lineno = 0, set = 0;
+    /* Which section the lines belong to. The file had one and the parser
+     * simply skipped every `[...]`; now `[Analog]` means something, so the
+     * head has to be READ rather than ignored. Anything unrecognised is
+     * treated as [Keys], which is what keeps a file written before this
+     * existed - and one with no section head at all - reading as it did. */
+    int in_analog = 0;
 
     if (bad_line)
         *bad_line = 0;
@@ -191,9 +242,13 @@ int ez2_keyconf_parse(const char *text, size_t n, ez2_keyconf *out,
         lineno++;
 
         p = clean(line);
-        /* blank, a whole-line comment, or a section head */
-        if (*p == 0 || *p == ';' || *p == '#' || *p == '[')
+        /* blank or a whole-line comment */
+        if (*p == 0 || *p == ';' || *p == '#')
             continue;
+        if (*p == '[') {
+            in_analog = (strstr(p, "nalog") != 0 || strstr(p, "NALOG") != 0);
+            continue;
+        }
 
         eq = strchr(p, '=');
         if (eq == 0) {
@@ -203,6 +258,30 @@ int ez2_keyconf_parse(const char *text, size_t n, ez2_keyconf *out,
         }
         *eq = 0;
         key = clean(p);
+
+        if (in_analog) {
+            /* A turntable takes ONE binding, not a list: it is one physical
+             * control, and "the axis or the mouse, whichever moved" is not a
+             * thing a wheel can be. So the value is split the same way and
+             * only the first name is kept. */
+            int which = ez2_keyconf_analog_from_name(key);
+            char got[EZ2_KEY_ALTS][EZ2_KEY_NAME];
+            int k;
+
+            memset(got, 0, sizeof got);
+
+            if (which < 0) {
+                if (bad_line && *bad_line == 0)
+                    *bad_line = lineno;
+                continue;
+            }
+            memset(out->analog[which], 0, EZ2_KEY_NAME);
+            k = split_value(clean(eq + 1), got, EZ2_KEY_ALTS);
+            if (k > 0)
+                memcpy(out->analog[which], got[0], EZ2_KEY_NAME);
+            set++;
+            continue;
+        }
 
         channel = ez2_keyconf_channel_from_name(key);
         if (channel < 0) {
@@ -305,6 +384,25 @@ int ez2_keyconf_format(const ez2_keyconf *kc, char *out, size_t n)
             } else {
                 PUT(v);
             }
+        }
+        PUT("\n");
+    }
+
+    /* The turntables, always written - a commented-out row says the setting
+     * exists, which an absent one does not, and "how do I bind my turntable"
+     * should be answerable by opening the file. */
+    PUT("\n; A turntable is an axis (0810:e501/a0, :rev to flip), the mouse\n");
+    PUT("; (mouse/x:8), or `vtt` - the two scratch keys driving a virtual one.\n");
+    PUT("[Analog]\n");
+    for (ch = 0; ch < EZ2_KEY_ANALOGS; ch++) {
+        if (kc->analog[ch][0]) {
+            PUT(ez2_keyconf_analog_name(ch));
+            PUT(" = ");
+            PUT(kc->analog[ch]);
+        } else {
+            PUT(";");
+            PUT(ez2_keyconf_analog_name(ch));
+            PUT(" =");
         }
         PUT("\n");
     }

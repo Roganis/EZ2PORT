@@ -453,30 +453,79 @@ typedef struct EzInputEvent {
 /* Drain up to `max` events; returns how many were written. */
 int ezInputEvents(EzInputEvent *out, int max);
 
-/* Rebind a channel to one or more physical keys, by SDL scancode NAME
- * ("S", "Space", "Left Shift"). Replaces whatever the channel had; a `count`
- * of zero unbinds it. Returns how many names resolved, so a caller can report
- * the ones that did not.
+/* Rebind a channel to one or more physical CONTROLS, by name. Replaces
+ * whatever the channel had; a `count` of zero unbinds it. Returns how many
+ * names resolved, so a caller can report the ones that did not.
+ *
+ * A name is anything ez2/bindspec.h spells: an SDL scancode name ("S",
+ * "Space", "Left Shift"), a pad button (`0810:e501/b3`) or a hat direction
+ * (`0810:e501/h0.up`). A channel may hold several, and it is DOWN when any of
+ * them is - which is what lets a cabinet keep an operator's keyboard bound
+ * alongside the panel.
  *
  * The backend owns scancodes and `ez2/keyconf.c` owns the file format, which
  * is why this takes names and not codes: the parser then needs no SDL and is
- * testable with no window. */
-int ezBindKeys(int channel, const char *const *names, int count);
-
-/* 1 if the backend knows that key name. For diagnostics: without it a caller
- * can see that a binding failed but not say which name was wrong. */
-int ezKeyNameValid(const char *name);
-
-/* THE RAW KEY, for a rebind page: the NAME of the last key pressed, whatever
- * it is bound to or not, written to `out` and then forgotten. Returns 1 when
- * there was one.
+ * testable with no window.
  *
- * ezInputEvents cannot answer this - it reports CHANNELS, so a key bound to
- * nothing produces no event at all, and "press the key you want" has to hear
- * exactly those. Capture is armed by ezKeyCaptureArm() and only records while
- * armed, so ordinary play does not carry it. */
-void ezKeyCaptureArm(void);
-int  ezKeyCapture(char *out, int n);
+ * (This was ezBindKeys, and the name was a lie the moment a binding could be
+ * a turntable axis.) */
+int ezBindControls(int channel, const char *const *names, int count);
+
+/* 1 if that control name is one the backend can resolve. For diagnostics:
+ * without it a caller can see that a binding failed but not say which name was
+ * wrong. A PAD binding is valid whether or not the device is plugged in right
+ * now - refusing it would delete a player's bindings on the one launch they
+ * forgot the controller. */
+int ezControlNameValid(const char *name);
+
+/* THE RAW CONTROL, for a binding page: the name of the last thing pressed,
+ * whatever it is bound to or not, written to `out` and then forgotten. Returns
+ * 1 when there was one.
+ *
+ * ezInputEvents cannot answer this - it reports CHANNELS, so a control bound to
+ * nothing produces no event at all, and "press what you want" has to hear
+ * exactly those. Capture is armed by ezInputCaptureArm() and only records while
+ * armed, so ordinary play does not carry it. `want_axes` makes an AXIS count
+ * as a control, which binding a turntable needs and binding a button must not
+ * have - or resting a hand on a stick would claim the binding. */
+void ezInputCaptureArm(int want_axes);
+int  ezInputCapture(char *out, int n);
+
+/* ---- input devices ------------------------------------------------------ */
+/* Pads, sticks, turntables, panels. `key` is what a config file names -
+ * `vid:pid`, with `#n` for the n-th board of that make, THE SAME KEY
+ * lights.ini uses, so one vocabulary names both halves of the machine. */
+typedef struct EzPadDevice {
+    char key[32];
+    char name[128];
+    int  buttons, axes, hats;
+} EzPadDevice;
+
+/* Enumerate. `ezPadRescan` opens what is there and returns how many; it is
+ * called for you on hot-plug, and once at startup by whoever binds. */
+int  ezPadRescan(void);
+int  ezPadDevices(EzPadDevice *out, int max);
+
+/* ---- the turntables ----------------------------------------------------- */
+/* The cabinet gives the game both a pair of digital scratch bits (slots
+ * 0x0f/0x10, bindButtons @0x418c90) and a separate analog encoder position
+ * (m40c4b0 @0x40c4b0, ports 0x103/0x104). A USB turntable has only the second,
+ * so binding one here ALSO raises the two scratch channels as it turns - see
+ * platform/common/ezpad.c, which marks that synthesis as the port invention it
+ * is. */
+enum { EZ_TT_P1 = 0, EZ_TT_P2, EZ_TT_COUNT };
+
+/* `spec` is an ANALOG binding from ez2/bindspec.h - `0810:e501/a0`,
+ * `0810:e501/a0:rev`, `mouse/x:8`, `vtt:4` - or null/empty to unbind. Returns
+ * 1 when it was understood. */
+int  ezBindAnalog(int tt, const char *spec);
+int  ezAnalogBound(int tt);
+
+/* 0..255, the encoder byte the cabinet's own port would carry. */
+int  ezAnalogPos(int tt);
+/* Signed movement since the last call, which this clears - the select wheel
+ * wants deltas, not a position (ez2/selectwheel.h's accumulator). */
+int  ezAnalogDelta(int tt);
 
 /* Logical channels. The cabinet's own numbering is Obj40C180's 128-entry
  * table, which is not modelled yet; these are the port's, and the mapping to

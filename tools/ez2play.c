@@ -34,6 +34,7 @@
 #include "../ez2/cfgdir.h"
 #include "../ez2/font.h"
 #include "../ez2/gds.h"
+#include "../ez2/bindspec.h"
 #include "../ez2/keyconf.h"
 #include "../ez2/keytable.h"
 #include "../ez2/layout.h"
@@ -61,8 +62,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <sys/types.h>
 #include <time.h>
 
 /* THE TWO CHANNEL ENUMS HAVE TO AGREE, and this is the only file that sees
@@ -5386,42 +5385,18 @@ static void testmenu_input_page(const ez2_keyconf *kc)
 }
 
 /* Returns 1 when the operator asked to leave the machine's test mode. */
-static ez2_keyconf *g_keyconf;         /* what ezBindKeys was given */
+static ez2_keyconf *g_keyconf;         /* what ezBindControls was given */
 /* Where the rebind page writes. --keys names it; otherwise the port's own
  * config directory, which is also where a plain launch now looks - a remap
  * that does not survive the next run is not a remap. */
 static char g_keys_path[1024];
 
-/* $XDG_CONFIG_HOME/ez2port/keys.ini, or ~/.config/ez2port/keys.ini. */
+/* keys.ini, wherever ez2/cfgdir.h decides that is. */
 static int keys_default_path(char *out, size_t n)
 {
-    const char *xdg = getenv("XDG_CONFIG_HOME");
-    const char *home = getenv("HOME");
-
-    if (xdg && xdg[0])
-        snprintf(out, n, "%s/ez2port/keys.ini", xdg);
-    else if (home && home[0])
-        snprintf(out, n, "%s/.config/ez2port/keys.ini", home);
-    else
-        return 0;
-    return 1;
+    return ez2_cfgfile("keys.ini", out, n);
 }
 
-/* mkdir -p on the file's directory, so a first save works with no setup. */
-static void keys_make_dir(const char *file)
-{
-    char dir[1024];
-    char *p;
-
-    snprintf(dir, sizeof dir, "%s", file);
-    p = strrchr(dir, '/');
-    if (!p)
-        return;
-    *p = 0;
-    for (p = dir + 1; *p; p++)
-        if (*p == '/') { *p = 0; mkdir(dir, 0777); *p = '/'; }
-    mkdir(dir, 0777);
-}
 
 /* Push one channel's names at the backend, so a rebind takes effect at once
  * rather than at the next launch. */
@@ -5434,20 +5409,48 @@ static void keys_apply(int ch)
         return;
     for (a = 0; a < g_keyconf->count[ch]; a++)
         ptrs[a] = g_keyconf->names[ch][a];
-    ezBindKeys(ch, ptrs, g_keyconf->count[ch]);
+    ezBindControls(ch, ptrs, g_keyconf->count[ch]);
 }
 
-/* THE REBIND PAGE. One row per channel showing the key it is on; SERVICE
- * steps, TEST arms "press a key" for the selected row and the very next key
- * - bound or not - takes it (ezKeyCapture; ezInputEvents cannot answer this,
- * because a key bound to nothing produces no event). A second TEST while
- * armed cancels. FX1 saves.
- *
- * Nothing here is the cabinet's: the machine had a fixed harness and no
- * reason for a key map. It is on the PORT page for that reason. */
-static void run_keymap_page(void)
+/* And the turntable's, for the same reason. */
+static void analog_apply(int which)
 {
-    int running = 1, index = 0, arming = -1, saved = 0, dirty = 0;
+    if (!g_keyconf || which < 0 || which >= EZ2_KEY_ANALOGS)
+        return;
+    ezBindAnalog(which, g_keyconf->analog[which]);
+}
+
+/* THE INPUT MAP PAGE - what 2EZConfig's binding page does, on the machine's
+ * own screen.
+ *
+ * One row per channel plus the two TURNTABLES, which are not channels: they
+ * are analog, and a turntable's row cycles the KINDS of source (a real axis,
+ * the mouse, the virtual one, nothing) rather than taking a press.
+ *
+ * SERVICE / P1 START steps down, P2 START up, TEST arms the selected row and
+ * the very next control - key, pad button or hat direction, bound or not -
+ * takes it (ezInputCapture; ezInputEvents cannot answer this, because a
+ * control bound to nothing produces no event). A second TEST while armed
+ * cancels. FX1 saves, FX2 leaves.
+ *
+ * AN ARMED TURNTABLE ROW ALSO HEARS AXES, and an armed button row must not -
+ * that is what ezInputCaptureArm's flag is for. A stick resting off-centre
+ * emits axis motion constantly, and a button row that listened would bind
+ * itself to the stick before the player had touched anything.
+ *
+ * Nothing here is the cabinet's: the machine had a fixed harness and no reason
+ * for a binding page. It is on the PORT page for that reason. */
+#define MAP_ROWS (EZ2_KEY_CHANNELS + EZ2_KEY_ANALOGS)
+
+/* What a turntable row offers when it is stepped rather than armed. The empty
+ * one is "not bound", which a keyboard player wants and which must therefore
+ * be reachable without editing the file. */
+static const char *const kTtKinds[] = { "", "vtt", "mouse/x", "mouse/y" };
+#define TT_KIND_COUNT ((int)(sizeof(kTtKinds) / sizeof(kTtKinds[0])))
+
+static void run_keymap_page(int frame_limit, const char *shot)
+{
+    int running = 1, index = 0, arming = -1, saved = 0, dirty = 0, frames = 0;
 
     if (!g_keyconf)
         return;
@@ -5463,39 +5466,80 @@ static void run_keymap_page(void)
         ezSetBlend(2, 1);
         fill_screen(0xff101018);
         ezSetTextScale(g_font_ok ? 1 : 2);
-        ezDrawText(24, 12, "KEY MAP   (not in the original)", 0xffffc040);
+        ezDrawText(24, 12, "INPUT MAP   (not in the original)", 0xffffc040);
 
         y = 12 + (g_font_ok ? 30 : 24);
-        for (ch = 0; ch < EZ2_KEY_CHANNELS; ch++) {
-            int col = (ch < 14) ? 24 : SCREEN_W / 2;
-            int ry = y + (ch % 14) * (g_font_ok ? 20 : 16);
+        for (ch = 0; ch < MAP_ROWS; ch++) {
+            int col = (ch < 15) ? 24 : SCREEN_W / 2;
+            int ry = y + (ch % 15) * (g_font_ok ? 20 : 16);
             unsigned c = (ch == index) ? 0xff40ff80 : 0xffb0b0c0;
             char line[128];
+            const char *nm, *val;
 
-            snprintf(line, sizeof line, "%c%-11s %-14s",
-                     ch == index ? '>' : ' ',
-                     ez2_keyconf_channel_name(ch),
-                     arming == ch ? "<press a key>"
-                     : g_keyconf->count[ch] > 0 ? g_keyconf->names[ch][0]
-                                                : "-");
+            if (ch < EZ2_KEY_CHANNELS) {
+                nm  = ez2_keyconf_channel_name(ch);
+                val = arming == ch ? "<press one>"
+                    : g_keyconf->count[ch] > 0 ? g_keyconf->names[ch][0]
+                                               : "-";
+            } else {
+                int a = ch - EZ2_KEY_CHANNELS;
+
+                nm  = ez2_keyconf_analog_name(a);
+                val = arming == ch ? "<turn it>"
+                    : g_keyconf->analog[a][0] ? g_keyconf->analog[a]
+                                              : "-";
+            }
+            snprintf(line, sizeof line, "%c%-11s %-19s",
+                     ch == index ? '>' : ' ', nm, val);
             ezDrawText(col, ry, line, arming == ch ? 0xffffc040 : c);
         }
 
-        ezDrawText(24, SCREEN_H - 56,
+        ezDrawText(24, SCREEN_H - 72,
                    saved ? "saved" : dirty ? "unsaved changes" : "",
                    saved ? 0xff40ff80 : 0xffffc040);
-        ezDrawText(24, SCREEN_H - 36,
-                   "P1/SERVICE down  P2 up  TEST rebind  FX1 save  FX2 back",
+        ezDrawText(24, SCREEN_H - 52,
+                   "P1/SERVICE down  P2 up  TEST bind  FX1 save  FX2 back",
+                   0xff707070);
+        ezDrawText(24, SCREEN_H - 32,
+                   "on a Turntable row: TEST hears an axis, FX3 steps "
+                   "vtt / mouse / off",
                    0xff707070);
         ezEndFrame();
+        /* Capturable like every other screen - the page is driven by cabinet
+         * inputs and a screenshot has no hands. */
+        if (frame_limit > 0 && frames == frame_limit - 1)
+            take_shot(shot);
         ezPresent();
+        frames++;
+        if (frame_limit > 0 && frames >= frame_limit)
+            running = 0;
 
-        /* An armed row takes the next key, whatever it is. */
-        if (arming >= 0 && ezKeyCapture(captured, sizeof captured)) {
-            snprintf(g_keyconf->names[arming][0], EZ2_KEY_NAME, "%s",
-                     captured);
-            g_keyconf->count[arming] = 1;      /* one key replaces the lot */
-            keys_apply(arming);
+        /* An armed row takes the next control, whatever it is. */
+        if (arming >= 0 && ezInputCapture(captured, sizeof captured)) {
+            if (arming < EZ2_KEY_CHANNELS) {
+                snprintf(g_keyconf->names[arming][0], EZ2_KEY_NAME, "%s",
+                         captured);
+                g_keyconf->count[arming] = 1;  /* one control replaces the lot */
+                keys_apply(arming);
+            } else {
+                int a = arming - EZ2_KEY_CHANNELS;
+
+                /* Only an AXIS can be a turntable. A button captured here is
+                 * the player pressing something by accident, and binding it
+                 * would leave a wheel that cannot turn - so it is refused
+                 * rather than stored. */
+                ez2_bindspec b;
+
+                if (ez2_bindspec_parse(captured, &b) &&
+                    ez2_bindspec_is_analog(&b)) {
+                    snprintf(g_keyconf->analog[a], EZ2_KEY_NAME, "%s",
+                             captured);
+                    analog_apply(a);
+                } else {
+                    arming = -1;
+                    continue;
+                }
+            }
             arming = -1;
             dirty = 1;
             saved = 0;
@@ -5516,18 +5560,36 @@ static void run_keymap_page(void)
              * up on P2 START. */
             case EZ_IN_SERVICE:
             case EZ_IN_START:
-                index = (index + 1) % EZ2_KEY_CHANNELS;
+                index = (index + 1) % MAP_ROWS;
                 break;
             case EZ_IN_P2_START:
-                index = (index + EZ2_KEY_CHANNELS - 1) % EZ2_KEY_CHANNELS;
+                index = (index + MAP_ROWS - 1) % MAP_ROWS;
                 break;
             case EZ_IN_TEST:
                 arming = index;
-                ezKeyCaptureArm();
+                /* A turntable row hears axes; a button row must not. */
+                ezInputCaptureArm(index >= EZ2_KEY_CHANNELS);
+                break;
+            case EZ_IN_EFFECT3:
+                /* The sources a turntable can have that are not an axis, so
+                 * they are reachable without a keyboard and a text editor. */
+                if (index >= EZ2_KEY_CHANNELS) {
+                    int a = index - EZ2_KEY_CHANNELS, k;
+
+                    for (k = 0; k < TT_KIND_COUNT; k++)
+                        if (strcmp(g_keyconf->analog[a], kTtKinds[k]) == 0)
+                            break;
+                    k = (k + 1) % TT_KIND_COUNT;
+                    snprintf(g_keyconf->analog[a], EZ2_KEY_NAME, "%s",
+                             kTtKinds[k]);
+                    analog_apply(a);
+                    dirty = 1;
+                    saved = 0;
+                }
                 break;
             case EZ_IN_EFFECT1:
                 if (g_keys_path[0]) {
-                    keys_make_dir(g_keys_path);
+                    ez2_vfs_makedirs(g_keys_path);
                     saved = ez2_keyconf_save(g_keys_path, g_keyconf) == 0;
                     dirty = !saved;
                 }
@@ -5787,6 +5849,11 @@ static int run_test_menu(const char *root, const char *exe,
         if (want && strcmp(want, "port") == 0) {
             cur = &port;
             page = 1;
+        } else if (want && strcmp(want, "input") == 0) {
+            /* The input map is a page of its own, not a menu - so it opens
+             * directly rather than by selecting a row. */
+            run_keymap_page(frame_limit, shot);
+            return 1;
         }
     }
     while (running && ezPlatformPump()) {
@@ -5885,7 +5952,7 @@ static int run_test_menu(const char *root, const char *exe,
                     }
                 } else {
                     if (cur->index == PORT_ROW_KEYMAP)
-                        run_keymap_page();
+                        run_keymap_page(0, 0);
                     else if (cur->index == PORT_ROW_BACK) {
                         cur = &top;
                         page = 0;
@@ -8732,13 +8799,39 @@ tables_done:
             for (a = 0; a < kc.count[ch]; a++)
                 ptrs[a] = kc.names[ch][a];
             for (a = 0; a < kc.count[ch]; a++)
-                if (!ezKeyNameValid(ptrs[a]))
+                if (!ezControlNameValid(ptrs[a]))
                     fprintf(stderr, "ez2play: %s: no key is called \"%s\"\n",
                             ez2_keyconf_channel_name(ch), ptrs[a]);
-            got = ezBindKeys(ch, ptrs, kc.count[ch]);
+            got = ezBindControls(ch, ptrs, kc.count[ch]);
             if (got == 0 && kc.count[ch] > 0)
                 fprintf(stderr, "ez2play: %s is now unbound\n",
                         ez2_keyconf_channel_name(ch));
+        }
+        /* THE TWO TURNTABLES. Devices have to be open before a binding can
+         * name one, and hot-plug re-resolves after this, so a controller
+         * plugged in later still lands. */
+        ezPadRescan();
+        for (ch = 0; ch < EZ2_KEY_ANALOGS; ch++) {
+            if (!kc.analog[ch][0])
+                continue;
+            if (!ezBindAnalog(ch, kc.analog[ch]))
+                fprintf(stderr, "ez2play: %s: \"%s\" is not a turntable "
+                                "binding\n",
+                        ez2_keyconf_analog_name(ch), kc.analog[ch]);
+        }
+        {
+            EzPadDevice pads[8];
+            int np = ezPadDevices(pads, 8);
+
+            if (np > 0) {
+                int q;
+
+                printf("pads: %d device%s\n", np, np == 1 ? "" : "s");
+                for (q = 0; q < np; q++)
+                    printf("  %s  %s  (%d buttons, %d axes, %d hats)\n",
+                           pads[q].key, pads[q].name, pads[q].buttons,
+                           pads[q].axes, pads[q].hats);
+            }
         }
     }
 
