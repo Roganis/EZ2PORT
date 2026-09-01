@@ -19,7 +19,13 @@
  * because `ez2judge` and the asset tools build with no SDL at all, and because
  * which file a name means is data-tree knowledge, not a rendering concern.
  *
- * Windows keeps the literal path: the filesystem already does this job there.
+ * IT RUNS ON WINDOWS TOO, rather than short-circuiting to the literal path.
+ * The short-circuit was there on the reasoning that a Windows filesystem
+ * already matches case - true, but `ez2_vfs_child` then returned success for a
+ * child that is not there at all, which is the opposite of what this header
+ * promises, and `ez2_vfs_child_ext` could not answer "the one `.gds` in this
+ * folder" without a directory read. mingw supplies `dirent.h` and it works, so
+ * one resolver serves both platforms and the tests cover both.
  */
 #ifndef EZ2_VFS_H
 #define EZ2_VFS_H
@@ -42,6 +48,18 @@ int ez2_vfs_child(const char *dir, const char *name, char *out, size_t n);
  * match resolve to an unspecified one of them - every use so far is a
  * directory that holds exactly one. */
 int ez2_vfs_child_ext(const char *dir, const char *ext, char *out, size_t n);
+
+/* EVERY child of `dir` whose name ends with `ext`, not just the first. Writes
+ * up to `max` full paths into `out` (each `stride` bytes) and returns how many
+ * it wrote.
+ *
+ * `ez2_vfs_child_ext` answers "the one `.gds` in this folder", which is the
+ * right question there. This one exists for the case where the answer has to
+ * be TRIED rather than read: a drop-in folder may hold several `.exe` files
+ * and only one of them is an unpacked EZ2AC, so the caller works down the list
+ * until the key tables come out. */
+int ez2_vfs_children_ext(const char *dir, const char *ext,
+                         char *out, size_t stride, int max);
 
 /* `dir/a/b/...` resolved one component at a time, each ignoring case. Pass the
  * components as a null-terminated argument list. Returns 1 on success. */
@@ -68,6 +86,15 @@ int ez2_vfs_resolve(const char *dir, const char *ref, char *out, size_t n);
  * report "cannot read the keysound index" and play in silence. Two files out
  * of twelve thousand is exactly the kind of thing only a sweep finds. */
 int ez2_vfs_sibling(const char *path, const char *ext, char *out, size_t n);
+
+/* `mkdir -p` on the directory holding `file`, so a first save works with no
+ * setup. Returns 1 if that directory exists afterwards.
+ *
+ * Here rather than in each tool because there were three byte-identical
+ * copies - ez2play, ez2input and ez2lights each wrote the settings file it
+ * owns - and all three called POSIX `mkdir(path, mode)`, which mingw does not
+ * have. Three copies is three places to fix; this is one. */
+int ez2_vfs_makedirs(const char *file);
 
 #ifdef __cplusplus
 }

@@ -9,9 +9,14 @@
 #include <stdio.h>
 #include <string.h>
 
-#ifndef _WIN32
 #include <dirent.h>
 #include <sys/stat.h>
+
+#ifdef _WIN32
+#include <direct.h>            /* _mkdir, which takes no mode */
+#define EZ2_MKDIR(p) _mkdir(p)
+#else
+#define EZ2_MKDIR(p) mkdir(p, 0777)
 #endif
 
 static int ci_equal(const char *a, const char *b)
@@ -38,21 +43,6 @@ static int join(char *out, size_t n, const char *dir, const char *leaf)
     return k > 0 && (size_t)k < n;
 }
 
-#ifdef _WIN32
-/* Windows matches case itself, so the literal path is the answer. */
-int ez2_vfs_child(const char *dir, const char *name, char *out, size_t n)
-{
-    if (dir == 0 || name == 0 || out == 0)
-        return 0;
-    return join(out, n, dir, name);
-}
-
-int ez2_vfs_child_ext(const char *dir, const char *ext, char *out, size_t n)
-{
-    (void)dir; (void)ext; (void)out; (void)n;
-    return 0;      /* the caller's literal-path fallback covers this */
-}
-#else
 int ez2_vfs_child(const char *dir, const char *name, char *out, size_t n)
 {
     DIR *d;
@@ -110,7 +100,30 @@ int ez2_vfs_child_ext(const char *dir, const char *ext, char *out, size_t n)
         out[0] = 0;
     return found;
 }
-#endif
+
+int ez2_vfs_children_ext(const char *dir, const char *ext,
+                         char *out, size_t stride, int max)
+{
+    DIR *d;
+    struct dirent *e;
+    int n = 0;
+
+    if (dir == 0 || ext == 0 || out == 0 || stride == 0 || max <= 0)
+        return 0;
+
+    d = opendir(dir);
+    if (d == 0)
+        return 0;
+    while ((e = readdir(d)) != 0 && n < max) {
+        if (e->d_name[0] == '.')
+            continue;
+        if (ci_ends_with(e->d_name, ext) &&
+            join(out + (size_t)n * stride, stride, dir, e->d_name))
+            n++;
+    }
+    closedir(d);
+    return n;
+}
 
 int ez2_vfs_path(char *out, size_t n, const char *dir, ...)
 {
@@ -214,4 +227,46 @@ int ez2_vfs_sibling(const char *path, const char *ext, char *out, size_t n)
     memcpy(name + stem + 1, ext, elen + 1);
 
     return ez2_vfs_child(dir, name, out, n);
+}
+
+int ez2_vfs_makedirs(const char *file)
+{
+    char dir[1024];
+    struct stat st;
+    char *p;
+    const char *slash;
+
+    if (file == 0)
+        return 0;
+
+    /* The last separator either way: a Windows caller may hand over a path
+     * that mixes them, and `..\other\foo` is a shape the .ezi already uses. */
+    slash = strrchr(file, '/');
+#ifdef _WIN32
+    {
+        const char *bs = strrchr(file, '\\');
+        if (bs && (!slash || bs > slash))
+            slash = bs;
+    }
+#endif
+    if (slash == 0)
+        return 1;                       /* a bare name: the cwd is the dir */
+    if ((size_t)(slash - file) + 1 > sizeof dir)
+        return 0;
+    memcpy(dir, file, (size_t)(slash - file));
+    dir[slash - file] = 0;
+
+    /* Each parent in turn, then the whole thing. Starting at dir + 1 leaves a
+     * leading '/' - and on Windows a leading drive letter - alone. */
+    for (p = dir + 1; *p; p++) {
+        if (*p == '/' || *p == '\\') {
+            char sep = *p;
+            *p = 0;
+            EZ2_MKDIR(dir);
+            *p = sep;
+        }
+    }
+    EZ2_MKDIR(dir);
+
+    return stat(dir, &st) == 0 && (st.st_mode & S_IFDIR) != 0;
 }

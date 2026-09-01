@@ -12,11 +12,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <sys/stat.h>
+
 #ifdef _WIN32
 #include <direct.h>
 #define MKDIR(p) _mkdir(p)
 #else
-#include <sys/stat.h>
 #define MKDIR(p) mkdir(p, 0777)
 #endif
 
@@ -34,6 +35,33 @@ static void touch(const char *path)
     FILE *f = fopen(path, "wb");
     if (f)
         fclose(f);
+}
+
+/* WHAT A RESOLVED PATH HAS TO DO IS OPEN. Every caller feeds the result
+ * straight to fopen, so this is the assertion that matters on any platform. */
+static int opens(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 0;
+    fclose(f);
+    return 1;
+}
+
+/* ...AND WHETHER IT ALSO CARRIES THE DISK'S SPELLING IS A PROPERTY OF THE
+ * FILESYSTEM, NOT OF THE RESOLVER. `ez2_vfs_child` tries the caller's spelling
+ * first and returns it when it stats - which on a case-INSENSITIVE filesystem
+ * is every time, so `out` comes back spelled the way it was asked for. That is
+ * correct: the path opens. It is only where case matters that the resolver has
+ * to hand back the real name, and there it does.
+ *
+ * Probed rather than #ifdef'd. `_WIN32` is not the question - a Windows build
+ * pointed at a case-sensitive share, or a Linux build on an exFAT stick, both
+ * exist, and the compile-time guess is wrong for both. */
+static int case_sensitive_fs(void)
+{
+    struct stat st;
+    return stat("test_vfs_tmp/song", &st) != 0;
 }
 
 /* A SIBLING'S EXTENSION HAS ITS OWN CASE, and the shipped data varies it. */
@@ -84,6 +112,7 @@ int main(void)
 {
     char out[1024];
     const char *root = "test_vfs_tmp";
+    int ci;
 
     MKDIR(root);
     MKDIR("test_vfs_tmp/Song");
@@ -91,21 +120,26 @@ int main(void)
     touch("test_vfs_tmp/Song/ip_17.ssf");
     touch("test_vfs_tmp/Other/BAR1.abm");
 
+    ci = !case_sensitive_fs();
+    if (ci)
+        printf("      (the filesystem here is case-insensitive, so the "
+               "resolved SPELLING is not checked - only that it opens)\n");
+
     check(ez2_vfs_child(root, "song", out, sizeof out) &&
-          strstr(out, "Song") != 0,
+          (ci || strstr(out, "Song") != 0),
           "a directory resolves against a different case");
 
     /* THE ONE THAT COST 1,229 SAMPLES IN A 400-CHART SAMPLE: a .ezi names
      * IP_17.ssf and the file is ip_17.ssf. */
     check(ez2_vfs_resolve("test_vfs_tmp/Song", "IP_17.ssf", out, sizeof out) &&
-          strstr(out, "ip_17.ssf") != 0,
+          opens(out) && (ci || strstr(out, "ip_17.ssf") != 0),
           "and so does a FILE - the .ezi's spelling is not the disk's");
 
     /* A .ezi may name another song's folder with a relative path, and the
      * separator it uses is a backslash. */
     check(ez2_vfs_resolve("test_vfs_tmp/Song", "..\\other\\bar1.abm",
                           out, sizeof out) &&
-          strstr(out, "BAR1.abm") != 0,
+          opens(out) && (ci || strstr(out, "BAR1.abm") != 0),
           "`..` pops, a backslash separates, and every component resolves "
           "ignoring case - all three at once, which is what a .ezi does");
 

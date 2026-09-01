@@ -130,6 +130,67 @@ static int resolve_walk(const char *gamePath, char *out, int outSize)
     return 1;
 }
 
+/* ---- the drop-in case ---------------------------------------------------
+ *
+ * THE WHOLE POINT OF THE WINDOWS BUILD is a folder you copy onto a cabinet and
+ * run, so the common case is the executable sitting IN the data folder with
+ * nobody around to pass `--root`. This answers "am I in one?".
+ *
+ * It is a PROBE, not an assumption, and that is what makes it safe to apply on
+ * every platform rather than only on Windows: the port's own build tree has no
+ * `sound/` and no `system/` in it, so a developer running `build/ez2play` still
+ * gets the old behaviour (the cwd, or whatever `--root` says) and only a real
+ * data folder answers yes. Both names are checked case-insensitively for the
+ * reason ../../ez2/vfs.h gives at length - the shipped tree's spelling is not
+ * the game's own spelling, and `System` and `system` both occur.
+ *
+ * A flag or EZ2_ROOT still wins: this is the default, not an override. */
+static int has_child_ci(const char *dir, const char *name)
+{
+    FindCase fc;
+
+    fc.want = name;
+    fc.hit = 0;
+    fc.found[0] = 0;
+    SDL_EnumerateDirectory(dir, find_case, &fc);
+    return fc.hit;
+}
+
+int ezAssetRootHere(char *out, int outSize)
+{
+    const char *base = SDL_GetBasePath();
+    size_t n;
+
+    if (out == 0 || outSize <= 0 || base == 0)
+        return 0;
+
+    n = SDL_strlen(base);
+    /* SDL hands back a trailing separator; the resolver appends its own. */
+    while (n > 1 && (base[n - 1] == '/' || base[n - 1] == '\\'))
+        n--;
+    if ((int)n + 1 > outSize)
+        return 0;
+    SDL_memcpy(out, base, n);
+    out[n] = 0;
+
+    /* SDL hands back a Windows path with backslashes, and everything that
+     * appends to a root here appends a forward slash - so an unnormalised root
+     * produces `C:\Final EX/sound/...`. Both open, but only one of them is
+     * readable in a log or a settings file, and the port prints this one. */
+    {
+        char *q;
+        for (q = out; *q; q++)
+            if (*q == '\\')
+                *q = '/';
+    }
+
+    if (!has_child_ci(out, "sound") || !has_child_ci(out, "system")) {
+        out[0] = 0;
+        return 0;
+    }
+    return 1;
+}
+
 /* THE GAME ASKS FOR `.bmp` AND THE TREE SHIPS `.abm`, and there is not one
  * `.bmp` in it - see docs/PORTING.md section 8. Every texture the port loaded
  * before now was named `.abm` by our own code, so this never came up; the

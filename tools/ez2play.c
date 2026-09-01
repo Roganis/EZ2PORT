@@ -31,6 +31,7 @@
 #include "../ez2/crypt.h"
 #include "../ez2/ezi.h"
 #include "../ez2/vfs.h"
+#include "../ez2/cfgdir.h"
 #include "../ez2/font.h"
 #include "../ez2/gds.h"
 #include "../ez2/keyconf.h"
@@ -236,16 +237,67 @@ static int load_keys(const char *exe)
     for (k = 0; k < EZ2_KEY_COUNT; k++) {
         rc = ez2_keytable_from_exe(exe, (ez2_keykind)k, &probe);
         if (rc != EZ2_KT_OK) {
-            fprintf(stderr,
-                    "ez2play: --exe %s: %s\n"
-                    "  It must point at your own UNPACKED EZ2AC executable, and\n"
-                    "  a relative path resolves against the CURRENT directory,\n"
-                    "  not the chart's.\n",
-                    exe, ez2_keytable_strerror(rc));
+            ezLogErrf("ez2play: --exe %s: %s\n"
+                      "  It must point at your own UNPACKED EZ2AC executable, "
+                      "and\n"
+                      "  a relative path resolves against the CURRENT "
+                      "directory,\n"
+                      "  not the chart's.\n",
+                      exe, ez2_keytable_strerror(rc));
             return 0;
         }
     }
     return 1;
+}
+
+
+/* THE OTHER HALF OF THE DROP-IN: finding the executable the key tables live
+ * in, when nobody passed `--exe`.
+ *
+ * The tables are 512 bytes of the original's `.rdata` and this repository
+ * neither carries them nor may (ez2/keytable.h), so one file in the folder has
+ * to be the user's own copy of the game. Which one cannot be guessed from the
+ * name: a real data folder holds several `.exe` files, the shipped `EZ2AC.exe`
+ * is Themida-packed and will NOT work, and the unpacked copy a person makes
+ * gets whatever name they felt like. So this does not guess - it TRIES each
+ * one, and the key tables coming out cleanly is the test.
+ *
+ * When none works but exes were seen, saying so is the whole value: "there is
+ * an EZ2AC.exe here but it is packed" is a fixable message, and "cannot read
+ * CHART.ez as a chart" - which is what the old path produced - is not. */
+static const char *find_game_exe(const char *root)
+{
+    enum { MAX_EXES = 32 };
+    /* Static, and the winner is returned by POINTER rather than copied out:
+     * the caller holds `exe` for the whole run anyway, and copying meant
+     * naming a size twice. */
+    static char paths[MAX_EXES][512];
+    ez2_keytable probe;
+    int n, i, k, ok;
+
+    if (!root)
+        return 0;
+
+    n = ez2_vfs_children_ext(root, ".exe", &paths[0][0], sizeof paths[0],
+                             MAX_EXES);
+    for (i = 0; i < n; i++) {
+        ok = 1;
+        for (k = 0; k < EZ2_KEY_COUNT && ok; k++)
+            ok = ez2_keytable_from_exe(paths[i], (ez2_keykind)k, &probe)
+                 == EZ2_KT_OK;
+        if (ok)
+            return paths[i];
+    }
+
+    if (n > 0) {
+        ezLogErrf("ez2play: %d executable%s in %s, and none of them holds "
+                  "the\n"
+                  "  key tables. The shipped EZ2AC.exe is packed - put your "
+                  "own\n"
+                  "  UNPACKED copy in this folder, or name one with --exe.\n",
+                  n, n == 1 ? "" : "s", root);
+    }
+    return 0;
 }
 
 
@@ -7987,6 +8039,10 @@ int main(int argc, char **argv)
      * is the dial's own floor so the two cannot be confused. */
     int speed_pct = -1;
     const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0, *keys_path = 0;
+    char root_here[1024];
+    int  exe_found = 0;          /* discovered here, not named with --exe */
+    char log_default[sizeof root_here + 32];
+    const char *log_path = 0, *plugin_cmd = 0;
     char picked[1024];
     ez2_songdb db;
     /* -1 = ask the operator's EZ2AC.ini (UseBackground), which is what the
@@ -8047,6 +8103,7 @@ int main(int argc, char **argv)
             order_seed_set = 1;
         }
         else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc)  keys_path = argv[++i];
+        else if (strcmp(argv[i], "--log") == 0 && i + 1 < argc)   log_path = argv[++i];
         else if (strcmp(argv[i], "--players") == 0 && i + 1 < argc)
             players = atoi(argv[++i]);
         else if (strcmp(argv[i], "--wide") == 0 && i + 1 < argc) {
@@ -8081,6 +8138,53 @@ int main(int argc, char **argv)
     if (!exe)        exe        = getenv("EZ2_EXE");
     if (!chart_path) chart_path = getenv("EZ2_CHART");
     if (!root)       root       = getenv("EZ2_ROOT");
+    /* AND IF NOBODY SAID, LOOK WHERE WE ARE STANDING. The drop-in case is the
+     * exe copied into the data folder and run with no arguments at all, which
+     * is how it will be started on a cabinet - see ../WINDOWS.md. It probes
+     * for `sound` and `system` beside the executable rather than assuming, so
+     * running out of a build tree still behaves exactly as before. */
+    if (!root && ezAssetRootHere(root_here, (int)sizeof root_here))
+        root = root_here;
+    if (!exe && root) {
+        exe = find_game_exe(root);
+        exe_found = exe != 0;
+    }
+    /* AND THE SETTINGS GO WITH THE FOLDER. Only when the port really is
+     * running from a data folder - `root_here` is set by the probe above and
+     * by nothing else, so `--root` pointing at a data tree does NOT move a
+     * developer's settings out of ~/.config. ez2/cfgdir.h argues the case;
+     * the short version is that the game's own EZ2AC.ini lives in the data
+     * folder, and a cabinet copied to a second cabinet should arrive with its
+     * bindings. */
+    if (root && root == root_here) {
+        char cfgdir[sizeof root_here + 16];
+
+        snprintf(cfgdir, sizeof cfgdir, "%s/ez2port", root_here);
+        ez2_cfgdir_set(cfgdir);
+
+        /* AND A LOG, but only here: running from a data folder is the cabinet
+         * case, where nobody is watching a console. A developer's run out of a
+         * build tree writes nothing it was not asked to write - `--log` is how
+         * they ask. The three lines below then go to both. */
+        if (!log_path) {
+            snprintf(log_default, sizeof log_default, "%s/ez2play.log",
+                     cfgdir);
+            log_path = log_default;      /* function scope, not this block's */
+        }
+        if (log_path[0]) {
+            ez2_vfs_makedirs(log_path);
+            ezLogOpen(log_path);
+        }
+        ezLogf("root: %s%s\n", root,
+               root == root_here ? " (the folder this executable is in)" : "");
+        if (exe)
+            ezLogf("exe:  %s%s\n", exe,
+                   exe_found ? " (found in the folder)" : "");
+        ezLogf("cfg:  %s\n", cfgdir);
+    } else if (log_path && log_path[0]) {
+        ez2_vfs_makedirs(log_path);
+        ezLogOpen(log_path);
+    }
     if (!keys_path)  keys_path  = getenv("EZ2_KEYS");
     /* Set-but-EMPTY is unset - `EZ2_WIDE= ez2play` must not read as Wide=0
      * and silently override a Wide=1 settings file. An out-of-range value is
@@ -8217,6 +8321,9 @@ tables_done:
               "  --save / --name NNNNNNNN writes the result into the chart's "
               "top five\n"
               "  --keys FILE rebinds the keyboard; see port/ez2/keyconf.h\n"
+              "  --log FILE  a copy of what it says, on disk. Automatic when\n"
+              "              run from a data folder - nobody watches a console\n"
+              "              on a cabinet - and off otherwise.\n"
               "  --bga / --no-bga override the operator ini's UseBackground\n"
               "  --test        opens the operator test menu (or press TEST, F1)\n"
               "  --audio-exclusive [DEV]  take the ALSA card outright "
@@ -8301,7 +8408,7 @@ tables_done:
             fputs("SKIP: no platform (no display?)\n", stdout);
             return 77;
         }
-        fprintf(stderr, "ez2play: platform init failed\n");
+        ezLogErrf("ez2play: platform init failed\n");
         return 1;
     }
     if (root)
@@ -8392,6 +8499,7 @@ tables_done:
     if (test_menu) {
         run_test_menu(root, exe, 0, frame_limit, shot);
         ezPlatformShutdown();
+        ezLogClose();
         return 0;
     }
 
@@ -8848,6 +8956,7 @@ tables_done:
     reset_chart_state();
     ezAudioShutdown();
     ezPlatformShutdown();
+    ezLogClose();
     if (have_db)
         ez2_songdb_free(&db);
     if (have_courses)

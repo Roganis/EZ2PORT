@@ -46,6 +46,7 @@ add_library(ez2core STATIC
   ez2/mixparam.c
   ez2/songdb.c
   ez2/vfs.c
+  ez2/cfgdir.c
   ez2/file.c
   ez2/noteorder.c
   ez2/selectwheel.c
@@ -127,7 +128,66 @@ if(NOT SDL3_FOUND)
   find_package(SDL2 QUIET)
 endif()
 
+# A WINDOWS BUILD IS A FOLDER, NOT AN EXECUTABLE. The point of the Windows
+# target is that it can be copied into an arcade data folder and double
+# clicked, so SDL3.dll has to sit beside the exe - there is no system-wide SDL
+# on the machine it is going to. Copying it at build time means build-win/ is
+# already the shippable folder.
+if(WIN32 AND SDL3_FOUND)
+  add_custom_target(ez2_runtime_dll ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:SDL3::SDL3> ${CMAKE_CURRENT_BINARY_DIR}
+    COMMENT "SDL3.dll -> the output folder")
+endif()
+
 set(EZ2_RENDERER "gl" CACHE STRING "Platform backend: gl | sdlrenderer")
+
+# --- the shippable folder ---------------------------------------------------
+#
+# `cmake --build <dir> --target dropin` stages exactly what a person copies
+# into their data folder, and nothing else. The build directory itself is not
+# that: it holds 31 test executables and a static library, and "copy these four
+# and ignore the other forty" is an instruction people get wrong.
+#
+# Defined here rather than in platform/, because which TOOLS ship is a property
+# of the release and not of a rendering backend. The target only appears once
+# the executables it stages exist.
+function(ez2_dropin_target)
+  set(stage ${CMAKE_CURRENT_BINARY_DIR}/dropin)
+  set(copies)
+  foreach(t ez2play ez2lights ez2input)
+    if(TARGET ${t})
+      list(APPEND copies
+           COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                   $<TARGET_FILE:${t}> ${stage})
+      # STRIPPED, because this is the folder people copy and the debug symbols
+      # stay in the build tree where a backtrace can still find them. It is not
+      # a rounding error: the static ffmpeg takes ez2play.exe from 1.8 MB to
+      # 14.5 MB unstripped, and to 2.4 MB stripped - the whole game with a WMV
+      # decoder in it, smaller than the build directory's copy without one.
+      if(CMAKE_STRIP)
+        list(APPEND copies
+             COMMAND ${CMAKE_STRIP} ${stage}/$<TARGET_FILE_NAME:${t}>)
+      endif()
+    endif()
+  endforeach()
+  if(NOT copies)
+    return()
+  endif()
+  if(TARGET SDL3::SDL3 AND WIN32)
+    list(APPEND copies
+         COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                 $<TARGET_FILE:SDL3::SDL3> ${stage})
+  endif()
+  configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/dropin-README.txt.in
+                 ${stage}/README.txt COPYONLY)
+  add_custom_target(dropin
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${stage}
+    ${copies}
+    COMMENT "staging the drop-in folder in ${stage}")
+endfunction()
+
+
 set_property(CACHE EZ2_RENDERER PROPERTY STRINGS gl sdlrenderer)
 
 if(SDL3_FOUND OR SDL2_FOUND)
@@ -308,7 +368,8 @@ if(SDL3_FOUND OR SDL2_FOUND)
     add_test(NAME gfx_smoke
              COMMAND ez2gfxdemo --frames 2 --shot ${CMAKE_CURRENT_BINARY_DIR}/smoke.bmp)
     set_tests_properties(gfx_smoke PROPERTIES
-      ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
+      SKIP_RETURN_CODE 77
+      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
       PASS_REGULAR_EXPRESSION "screenshot: written"
       FAIL_REGULAR_EXPRESSION "FAILED|blank frame")
   endif()
@@ -412,6 +473,21 @@ set_tests_properties(judge_order_key PROPERTIES
   PASS_REGULAR_EXPRESSION "rate    100.00%"
   FAIL_REGULAR_EXPRESSION "control ids unknown")
 
+# THE DECODER, WITH NO WINDOW IN THE WAY. `bga_video` renders a movie frame
+# through the platform layer and so needs a display; on a headless box - and on
+# the Windows cross build under wine, where SDL cannot reach a video driver at
+# all - it skips, and until this existed nothing checked the decoder there.
+if(FFMPEG_FOUND)
+  add_executable(test_video tests/test_video.c)
+  target_link_libraries(test_video PRIVATE ez2media ez2core)
+  target_compile_definitions(test_video PRIVATE EZ2_HAVE_VIDEO=1)
+  add_test(NAME video_decode COMMAND test_video)
+  set_tests_properties(video_decode PROPERTIES
+    SKIP_RETURN_CODE 77
+    PASS_REGULAR_EXPRESSION "PASSED|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+endif()
+
 add_executable(test_vfs tests/test_vfs.c)
 target_link_libraries(test_vfs PRIVATE ez2core)
 add_test(NAME vfs_resolve COMMAND test_vfs)
@@ -472,6 +548,13 @@ add_executable(test_portcfg tests/test_portcfg.c)
 target_link_libraries(test_portcfg PRIVATE ez2core)
 add_test(NAME port_settings COMMAND test_portcfg)
 
+# Where the port's own settings live. The four hand-rolled copies of this
+# resolver all returned "nowhere" on Windows, so nothing saved or loaded; this
+# pins every branch by moving the environment out from under it.
+add_executable(test_cfgdir tests/test_cfgdir.c)
+target_link_libraries(test_cfgdir PRIVATE ez2core)
+add_test(NAME config_dir COMMAND test_cfgdir)
+
 add_executable(test_rng tests/test_rng.c)
 target_link_libraries(test_rng PRIVATE ez2core)
 add_test(NAME rng_msvc COMMAND test_rng)
@@ -490,3 +573,6 @@ set_tests_properties(oracle_ini PROPERTIES
   SKIP_RETURN_CODE 77
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
+
+# Last, so every executable it stages is already defined.
+ez2_dropin_target()

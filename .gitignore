@@ -17,3 +17,10 @@ keytable-*.bin
 # files above. Generate locally; never commit one.
 *.trace
 traces/
+# SDL3's Windows development package - somebody else's binary, fetched rather
+# than committed. thirdparty/fetch.sh is the reproducible way to get it back,
+# so it is the one thing here that IS tracked. A directory pattern cannot be
+# negated from inside, hence `thirdparty/*` rather than `thirdparty/`.
+thirdparty/*
+!thirdparty/fetch.sh
+!thirdparty/fetch-ffmpeg.sh

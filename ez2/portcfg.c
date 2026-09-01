@@ -4,6 +4,8 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "portcfg.h"
+
+#include "cfgdir.h"
 #include "layout.h"
 
 #include <stdio.h>
@@ -25,18 +27,7 @@ void ez2_portcfg_defaults(ez2_portcfg *c)
 
 int ez2_portcfg_path(char *out, size_t n)
 {
-    const char *xdg = getenv("XDG_CONFIG_HOME");
-    const char *home = getenv("HOME");
-
-    if (!out || n == 0)
-        return 0;
-    if (xdg && xdg[0])
-        snprintf(out, n, "%s/ez2port/settings.ini", xdg);
-    else if (home && home[0])
-        snprintf(out, n, "%s/.config/ez2port/settings.ini", home);
-    else
-        return 0;
-    return 1;
+    return ez2_cfgfile("settings.ini", out, n);
 }
 
 const char *ez2_portcfg_onoff_name(int on)

@@ -436,7 +436,45 @@ int  ezCabinetPresent(void);
 int  ezCabinetRead(int port);
 void ezCabinetWrite(int port, int value);
 
+/* ---- what the port said, on disk ----------------------------------------- */
+/* On a cabinet nobody is watching a terminal, and everything worth reading
+ * when something is wrong - which folder it decided it was in, why the
+ * exclusive audio open failed, how many lamps a board offered - goes past in a
+ * console window that is gone by the time anybody asks.
+ *
+ * `ezLogOpen` starts a copy of it in a file, WITHOUT taking it off the console
+ * (see platform/common/ezlog.c: it hooks SDL_Log and forwards, rather than
+ * redirecting a stream). Appends, and truncates past a megabyte, so restarting
+ * after a crash does not wipe the run that crashed. */
+/* The format attribute is not decoration: these are the only printf-shaped
+ * functions in the port the compiler was not checking, and an argument that
+ * does not match its %s is a crash on a cabinet rather than a warning here. */
+#if defined(__GNUC__) || defined(__clang__)
+#define EZ_PRINTFLIKE(f, a) __attribute__((format(printf, f, a)))
+#else
+#define EZ_PRINTFLIKE(f, a)
+#endif
+
+int  ezLogOpen(const char *path);
+void ezLogf(const char *fmt, ...) EZ_PRINTFLIKE(1, 2);     /* printf + file */
+void ezLogErrf(const char *fmt, ...) EZ_PRINTFLIKE(1, 2);  /* stderr + file */
+void ezLogClose(void);
+
 /* ---- files -------------------------------------------------------------- */
+/* The tree every path below resolves against. */
+void ezSetAssetRoot(const char *root);
+
+/* The executable's OWN directory, but only if it looks like a game data folder
+ * - a `sound` and a `system` beside it, either spelling. Returns 1 and writes
+ * the path, 0 and an empty string otherwise.
+ *
+ * THIS IS WHAT MAKES THE WINDOWS BUILD A DROP-IN: copy the folder onto a
+ * cabinet, run it, and it finds its own assets with no arguments and nobody
+ * there to type any. See ../WINDOWS.md. `--root` and `EZ2_ROOT` still win -
+ * this is the default, not an override - and because it PROBES rather than
+ * assumes, a developer running out of a build tree is unaffected. */
+int  ezAssetRootHere(char *out, int outSize);
+
 /* Case-insensitive, backslash-tolerant resolution over the asset tree: the
  * game hard-codes paths like "system\\TestMode\\Grid.bmp" - and mixes the case
  * of the very same directory between call sites ("System\\PatchNote\\..." and

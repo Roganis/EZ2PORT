@@ -18,6 +18,11 @@
 #   ./port/check.sh                 # core + whatever optional deps are present
 #   EZ2_ROOT=... EZ2_EXE=... ./port/check.sh    # also the tests that need the game
 #
+# It runs the suite TWICE when the mingw-w64 cross toolchain and SDL3's Windows
+# package are present: once natively and once as Windows binaries through wine,
+# because nothing in a Linux build fails when somebody adds a POSIX call to
+# ez2core. EZ2_CHECK_WINDOWS=no turns that half off.
+#
 # Any extra arguments go to ctest, e.g. `./port/check.sh -R session`.
 set -eu
 
@@ -81,4 +86,74 @@ else
     echo "check.sh: no EZ2_ROOT / EZ2_EXE - the tests that need the game will SKIP"
 fi
 
-ctest --test-dir "$build" --output-on-failure "$@"
+# PARALLEL, and the Windows half needs it far more than this one. Measured,
+# with the game data, on this machine:
+#
+#     native            8 s
+#     windows, serial 556 s
+#     windows, -j     245 s
+#
+# `wine` costs about five seconds to start and pays it once per test, which is
+# most of that 556 but not all of it: `gds_slots` and `pvi_skin` take 31 s
+# each because they sweep the whole shipped library through wine's file layer,
+# and those two do not get faster. The tests are independent - each writes only
+# files it names - and `$@` comes after, so a `-j` you pass yourself wins.
+jobs=$(nproc 2>/dev/null || echo 4)
+
+rc=0
+ctest --test-dir "$build" -j"$jobs" --output-on-failure "$@" || rc=1
+
+# ---- and the same thing as a WINDOWS binary --------------------------------
+#
+# THE WINDOWS BUILD DECAYS SILENTLY OTHERWISE. Nothing in a Linux build fails
+# when someone adds a POSIX call to ez2core, or a fourth copy of a path
+# builder, or a `mkdir(dir, 0777)` - the cross build is where those turn up,
+# and it only turns up if somebody runs it. So it runs here, in the script
+# whose whole job is to be run before saying the suite passes.
+#
+# Automatic when the toolchain is there and silent-but-explicit when it is
+# not, which is how this script already treats the game data. It needs
+# thirdparty/fetch.sh to have been run; port/WINDOWS.md has the whole story.
+#
+# The tests go through wine, and:
+#
+#   - DISPLAY and WAYLAND_DISPLAY are emptied. This is a BUILD script and it
+#     must never put a window on somebody's desktop.
+#   - a plain Unix path in EZ2_ROOT works as-is - wine maps it through the Z:
+#     drive - so nothing has to be translated.
+#   - the GL tests skip, and cannot be made to do otherwise: wine deliberately
+#     does not pass SDL_VIDEODRIVER or SDL_AUDIODRIVER into a Windows process,
+#     so `offscreen` is unreachable. What runs is everything else, which is 49
+#     tests including the .spv decoder.
+#   - it is SLOW without -j. wine's startup is about five seconds and it is
+#     paid once per test.
+winbuild=${EZ2_CHECK_WIN_BUILD:-$here/build-check-win}
+toolchain=$here/cmake/mingw-w64.cmake
+
+if [ "${EZ2_CHECK_WINDOWS:-auto}" = "no" ]; then
+    echo "check.sh: EZ2_CHECK_WINDOWS=no - skipping the Windows cross build"
+elif ! command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
+    echo "check.sh: no mingw-w64 cross compiler - skipping the Windows build"
+elif [ ! -d "$here/thirdparty/SDL3-3.4.14/x86_64-w64-mingw32" ]; then
+    echo "check.sh: no SDL3 for Windows - run thirdparty/fetch.sh to include"
+    echo "          the Windows cross build in this check"
+else
+    echo
+    echo "check.sh: and the same suite as WINDOWS binaries, through wine"
+    rm -rf "$winbuild"
+    cmake -S "$here" -B "$winbuild" -DCMAKE_TOOLCHAIN_FILE="$toolchain"
+    cmake --build "$winbuild" -j"$jobs"
+    # The shippable folder is part of the deliverable and can break on its
+    # own - a renamed target, a strip that is not there - so it is built too.
+    cmake --build "$winbuild" --target dropin
+
+    if command -v wine >/dev/null 2>&1; then
+        DISPLAY= WAYLAND_DISPLAY= WINEDEBUG=${WINEDEBUG:--all} \
+            ctest --test-dir "$winbuild" -j"$jobs" --output-on-failure "$@" \
+            || rc=1
+    else
+        echo "check.sh: no wine - the Windows binaries were BUILT but not run"
+    fi
+fi
+
+exit $rc

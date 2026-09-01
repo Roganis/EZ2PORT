@@ -179,6 +179,23 @@ against exactly that case: with a duplicate name injected it exits 1.
 
 It prints which of the two it did, because "30/30" means different things.
 
+**It also runs the whole suite a second time as WINDOWS binaries**, through
+wine, whenever the mingw-w64 cross toolchain and SDL3's Windows package are
+present (`port/thirdparty/fetch.sh`). That is not belt-and-braces: nothing in a
+Linux build fails when somebody adds a POSIX call to `ez2core`, a fourth
+hand-rolled copy of a settings path, or a `mkdir(dir, 0777)` - all three of
+which were really there, and all three of which the cross build is where you
+find. `EZ2_CHECK_WINDOWS=no` turns that half off. See **port/WINDOWS.md**,
+which is the whole Windows story: how it is built, what a drop-in folder is,
+and the three-way audio switch - shared, WASAPI exclusive, ASIO.
+
+**Plugins.** `--plugin CMD` runs a program of your own and writes one JSON line
+per finished stage to its stdin - see **port/PLUGINS.md**, and
+`port/plugins/ez2rank.py` for a worked example that keeps a best-score table
+and can POST scores to a server. It is a separate process on purpose: a plugin
+cannot take a cabinet down, and it can be any language under any licence
+despite the port being GPL-3.
+
 SDL3 is optional - without it the core and the crypt tools still build, which
 is what keeps the cipher testable on a machine with no graphics.
 
