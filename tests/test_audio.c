@@ -328,8 +328,61 @@ static void test_shipped_samples(void)
           "four known files aside, which are self-inconsistent in the tree");
 }
 
+/* ---- playing one at the device's rate ----------------------------------- */
+
+/* THE BUG THIS PINS. The live mixer stopped a voice once its OUTPUT cursor
+ * reached the sample's SOURCE frame count. At 44.1 kHz those are the same
+ * number and everything was fine; at 22.05 kHz - 8% of the library, and 57 of
+ * m-police's 118 samples - a sample needs two output frames per source frame,
+ * so it was cut at exactly half its length. The song's pads and guitar stopped
+ * mid-hold, which is how it was reported.
+ *
+ * ez2render's offline mixer had always tested the source position and was
+ * right. The rule is now one function, and this is the test on it. */
+static void test_src_stepping(void)
+{
+    const int out = 44100;
+
+    check(ez2_ssf_src_frame(1000, 44100, out) == 1000,
+          "at the device's own rate an output frame IS a source frame");
+
+    check(ez2_ssf_src_frame(0, 22050, out) == 0 &&
+          ez2_ssf_src_frame(2, 22050, out) == 1 &&
+          ez2_ssf_src_frame(1000, 22050, out) == 500,
+          "a 22.05 kHz sample advances one source frame every TWO output "
+          "frames");
+    check(ez2_ssf_src_frame(1000, 48000, out) > 1000,
+          "and one above the device's rate advances faster than the cursor");
+
+    /* A 1826 ms pad at 22.05 kHz - 1-Pad-01-01.ssf, m-police's, by the
+     * numbers. 40,263 source frames; it must fill 80,526 output frames. */
+    {
+        size_t frames = 40263;
+
+        check(!ez2_ssf_at_end(40262, frames, 22050, out),
+              "a 22.05 kHz sample is NOT over when the output cursor reaches "
+              "its source frame count - that is the half-length cut");
+        check(!ez2_ssf_at_end(80524, frames, 22050, out),
+              "it plays on to twice that many output frames");
+        check(ez2_ssf_at_end(80526, frames, 22050, out),
+              "and ends where the SOURCE runs out");
+    }
+
+    /* The same sample at the device's rate ends where it always did. */
+    check(!ez2_ssf_at_end(40262, 40263, 44100, out) &&
+          ez2_ssf_at_end(40263, 40263, 44100, out),
+          "at 44.1 kHz the end is unchanged, which is why this went unnoticed");
+
+    /* Degenerate rates must not divide by zero or run forever. */
+    check(ez2_ssf_src_frame(100, 0, out) == 100 &&
+          ez2_ssf_src_frame(100, 22050, 0) == 100,
+          "a nonsense rate falls back to one-for-one rather than dividing by "
+          "zero");
+}
+
 int main(void)
 {
+    test_src_stepping();
     test_ssf();
     test_ssf_rejection();
     test_ezi_basic();

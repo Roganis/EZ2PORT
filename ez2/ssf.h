@@ -50,6 +50,32 @@ int ez2_ssf_parse(const unsigned char *bytes, size_t n, ez2_ssf *out);
 size_t ez2_ssf_frames(const ez2_ssf *s);
 double ez2_ssf_seconds(const ez2_ssf *s);
 
+/* ---- playing one at the device's rate ----------------------------------- */
+/*
+ * About 8% of the library is not 44.1 kHz - almost all of that 22.05 kHz, and
+ * in some songs (m-police: 57 of 118 samples) it is nearly half. Playing one
+ * means stepping through the source at a different rate from the output, and
+ * there are exactly two things to get right:
+ *
+ *   - WHICH source frame an output frame reads from, and
+ *   - WHEN THE SAMPLE HAS RUN OUT, which is a fact about the SOURCE position
+ *     and not about the output one. A 22.05 kHz sample needs two output
+ *     frames per source frame, so a mixer that stops once the output cursor
+ *     reaches the source's frame count cuts it at exactly half its length.
+ *
+ * That second one was wrong in the live mixer and right in the offline one
+ * for as long as both existed, which is the argument for the rule living in
+ * one place with a test on it rather than being written out twice.
+ *
+ * Nearest-neighbour, which is what both mixers have always done: good enough
+ * to play, and a real resampler belongs in the mixer when one is wanted.
+ */
+size_t ez2_ssf_src_frame(size_t out_frame, int sample_rate, int out_rate);
+
+/* 1 when `out_frame` is past the end of a `frames`-long sample. */
+int    ez2_ssf_at_end(size_t out_frame, size_t frames,
+                      int sample_rate, int out_rate);
+
 /* Wrap the PCM in a standard 44-byte RIFF/WAVE header and write it out. */
 int ez2_ssf_write_wav(const ez2_ssf *s, const char *path);
 

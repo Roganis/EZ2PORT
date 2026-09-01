@@ -127,3 +127,17 @@ int ez2_ssf_write_wav(const ez2_ssf *s, const char *path)
         ok = 0;
     return ok;
 }
+
+/* See the header for why the end test is on the SOURCE position. */
+size_t ez2_ssf_src_frame(size_t out_frame, int sample_rate, int out_rate)
+{
+    if (sample_rate <= 0 || out_rate <= 0 || sample_rate == out_rate)
+        return out_frame;
+    return (size_t)((double)out_frame * (double)sample_rate / (double)out_rate);
+}
+
+int ez2_ssf_at_end(size_t out_frame, size_t frames,
+                   int sample_rate, int out_rate)
+{
+    return ez2_ssf_src_frame(out_frame, sample_rate, out_rate) >= frames;
+}

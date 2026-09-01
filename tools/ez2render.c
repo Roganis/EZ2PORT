@@ -247,13 +247,14 @@ int main(int argc, char **argv)
             frames = ez2_ssf_frames(&s->ssf);
             played++;
 
-            /* Sample rates other than 44.1k do occur (about 7% of the
+            /* Sample rates other than 44.1k do occur (about 8% of the
              * library); they are resampled with a nearest-neighbour step,
-             * which is fine for a check-by-ear and not fine for a player. */
+             * which is fine for a check-by-ear and not fine for a player.
+             * The step and the end test are ez2/ssf.h's, shared with the live
+             * mixer - this one was right and that one was not, and one rule
+             * in one place is what keeps them from drifting apart again. */
             for (f = 0; f + start < mix_frames; f++) {
-                size_t src = (s->ssf.sample_rate == OUT_RATE)
-                           ? f
-                           : (size_t)((double)f * s->ssf.sample_rate / OUT_RATE);
+                size_t src = ez2_ssf_src_frame(f, s->ssf.sample_rate, OUT_RATE);
                 const short *pcm;
                 double l, r;
 
