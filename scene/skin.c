@@ -537,11 +537,50 @@ void ez2_skin_set_beat(ez2_skin *s, double period_ms)
         s->beat_ms = period_ms;
 }
 
+int ez2_skin_lane_note_style(ez2_skin *s, int lane, int note_style)
+{
+    const ez2_pvi_track *t;
+    LaneTex *L;
+    int st, k;
+
+    if (!s || lane < 0 || lane >= EZ2_PVI_TRACKS)
+        return 0;
+    t = &s->pvi.tracks[lane];
+    L = &s->lane[lane];
+    if (!t->present || !t->enable || t->note_style_count <= 0)
+        return 0;
+
+    /* The old series first, or the reload leaks every frame of it. */
+    for (k = 0; k < NOTE_FRAMES; k++) {
+        if (L->note[k]) {
+            ezTextureFree(L->note[k]);
+            L->note[k] = 0;
+        }
+    }
+    L->note_frames = 0;
+
+    if (note_style < 0)
+        note_style = 0;
+    st = (note_style < t->note_style_count) ? note_style : 0;
+    L->note_frames = tex_series(s, t->note_tex[st], L->note, NOTE_FRAMES);
+    if (L->note_frames == 0 && st != 0)
+        L->note_frames = tex_series(s, t->note_tex[0], L->note, NOTE_FRAMES);
+    return L->note_frames > 0;
+}
+
 void ez2_skin_draw_measure(ez2_skin *s, float y)
+{
+    if (!s)
+        return;
+    ez2_skin_draw_measure_span(s, y, (float)s->pvi.measure.left,
+                               (float)s->pvi.measure.w);
+}
+
+void ez2_skin_draw_measure_span(ez2_skin *s, float y, float x, float w)
 {
     int f, delay;
 
-    if (!s || s->measure_frames <= 0)
+    if (!s || s->measure_frames <= 0 || w <= 0.0f)
         return;
     /* The line's animation runs on the panel clock like the bombs do;
      * placement is the caller's, one call per visible boundary. Drawn
@@ -549,10 +588,8 @@ void ez2_skin_draw_measure(ez2_skin *s, float y)
     delay = s->pvi.measure.frame_delay > 0 ? s->pvi.measure.frame_delay : 1;
     f = (int)(s->now / (1000.0 / 60.0)) / delay % s->measure_frames;
     if (s->measure[f])
-        blit(s->measure[f], (float)s->pvi.measure.left,
-             y - (float)s->pvi.measure.h * 0.5f,
-             (float)s->pvi.measure.w, (float)s->pvi.measure.h,
-             0xffffffff, 2, 2);
+        blit(s->measure[f], x, y - (float)s->pvi.measure.h * 0.5f,
+             w, (float)s->pvi.measure.h, 0xffffffff, 2, 2);
 }
 
 void ez2_skin_tick(ez2_skin *s, double now_ms, const int *lane_down, int lanes)

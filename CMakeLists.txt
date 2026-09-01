@@ -48,6 +48,7 @@ add_library(ez2core STATIC
   ez2/vfs.c
   ez2/cfgdir.c
   ez2/pluginmsg.c
+  ez2/playeropts.c
   ez2/file.c
   ez2/noteorder.c
   ez2/selectwheel.c
@@ -628,6 +629,13 @@ add_test(NAME lamps COMMAND test_lamps)
 add_executable(test_pluginmsg tests/test_pluginmsg.c)
 target_link_libraries(test_pluginmsg PRIVATE ez2core)
 add_test(NAME plugin_messages COMMAND test_pluginmsg)
+
+# PER-PLAYER OPTIONS, and the equality rule the play loop branches on: when
+# the two sides match it takes the single-skin path that predates any of this,
+# which is what keeps one-player runs bit-identical.
+add_executable(test_playeropts tests/test_playeropts.c)
+target_link_libraries(test_playeropts PRIVATE ez2core)
+add_test(NAME player_options COMMAND test_playeropts)
 
 add_executable(test_rng tests/test_rng.c)
 target_link_libraries(test_rng PRIVATE ez2core)

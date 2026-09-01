@@ -55,6 +55,34 @@ void ez2_skin_set_beat(ez2_skin *s, double period_ms);
  * the skin's. */
 void ez2_skin_draw_measure(ez2_skin *s, float y);
 
+/* The same line, but only across `x`..`x+w`.
+ *
+ * THE MEASURE LINE IS ONE FULL-WIDTH SPRITE from the .pvi, which is right
+ * while the whole field scrolls together. It stops being right the moment two
+ * players run different note speeds: a boundary is at a different height for
+ * each of them, and a single line spanning both fields would be at the wrong
+ * height for one. So a split field draws it twice, each clipped to that
+ * player's lanes. `ez2_skin_draw_measure` is exactly this with the .pvi's own
+ * rectangle, so the unsplit path is unchanged. */
+void ez2_skin_draw_measure_span(ez2_skin *s, float y, float x, float w);
+
+/* Reload ONE lane's note series from a different NoteAniTexture index.
+ *
+ * PER-PLAYER NOTE SKINS WITHOUT A SECOND SKIN. Two players wanting different
+ * notes looks at first like two `ez2_skin` loads, and that is the wrong shape:
+ * it would double the texture set, and then every shared piece of furniture -
+ * the bed, the key panel, the front plate, the lane geometry - would exist
+ * twice and have to be reconciled, because those span the whole field and
+ * there is only one field.
+ *
+ * The notes are the only part that is genuinely per player, and they are
+ * already stored PER LANE (`LaneTex.note[]`). Each player owns a set of lanes,
+ * so their style is applied to their own lanes and nothing else moves.
+ *
+ * Returns 1 if the lane now has a note series. An unshipped style falls back
+ * to index 0, the way loading does. */
+int ez2_skin_lane_note_style(ez2_skin *s, int lane, int note_style);
+
 /* Geometry the caller lays its notes on. */
 int   ez2_skin_lane_enabled(const ez2_skin *s, int lane);
 float ez2_skin_lane_x(const ez2_skin *s, int lane);        /* left edge */

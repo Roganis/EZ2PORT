@@ -33,6 +33,7 @@
 #include "../ez2/vfs.h"
 #include "../ez2/cfgdir.h"
 #include "../ez2/pluginmsg.h"
+#include "../ez2/playeropts.h"
 #include "../ez2/font.h"
 #include "../ez2/gds.h"
 #include "../ez2/bindspec.h"
@@ -433,7 +434,205 @@ static ez2_skin *g_skin;
 /* THE SCROLL - the game's own placement, in chart TICKS (ez2/scroll.h). The
  * port scrolled in milliseconds until 2026-08-30; the two agree on a
  * constant-BPM chart and diverge on every chart with a tempo change. */
-static ez2_scroll g_scroll;
+/* ONE SCROLL PER PLAYER, and a map from lane to player so the file-scope draw
+ * helpers can pick - `lane_player[]` is a local in play_chart and they cannot
+ * see it.
+ *
+ * `g_scroll_split` is the fidelity switch. It is set only when the two sides'
+ * options actually differ (ez2/playeropts.h); until then index 0 is used for
+ * everything and every path is the one that ran when there was a single
+ * `g_scroll`, so one-player runs and matched duo runs are unchanged. */
+static ez2_scroll    g_scroll[EZ2_PLAYERS];
+static unsigned char g_lane_player[EZ2_MAX_LANES];
+static int           g_scroll_split;
+
+/* ---- the per-player settings panel --------------------------------------
+ *
+ * WHY EACH SIDE NEEDS ITS OWN. The options that matter mid-song - the note
+ * speed, the note skin - are now per player (ez2/playeropts.h), so the way to
+ * change them has to be per player too. The game's own in-play gesture is
+ * START plus another button (update2 @0x41e620: START arms the speed section,
+ * START + turntable is the 0.01 dial), and it is the natural place to hang
+ * this: `START + KEY3` on your own bank opens your own panel.
+ *
+ * KEY3 because it is free and symmetric. START + keys 2 and 4 and START +
+ * the turntable are already the game's own dial, and 1P and 2P have exactly
+ * the same five keys - unlike the effector row, which only 1P's side of the
+ * cabinet has.
+ *
+ * IT DOES NOT PAUSE. The song keeps playing and the other player keeps
+ * playing, because on a cabinet there is nothing to pause TO - the audio is
+ * the clock. Opening your panel mid-song costs you the notes you miss while
+ * it is open, exactly as fiddling with the speed dial already does.
+ *
+ * IT SLIDES IN FROM ITS OWN PLAYER'S EDGE - 1P from the left, 2P from the
+ * right - because that is the side that player is standing on, and it is the
+ * side their field is already anchored to (two-player modes put 1P hard
+ * against the left edge and 2P against the right; see ../WIDESCREEN.md). */
+
+
+/* WHERE EffectPanel.str PUTS ITSELF, measured rather than assumed: two shots
+ * of the same frame at slides 511 and 411 differ only where the panel is, and
+ * the union of the two positions runs from logical x 277 to the right edge.
+ * So the art is authored at x = 277 and is about 363 wide - three fifths of
+ * a 640 screen.
+ *
+ * THAT IS WHY ONLY ONE PANEL IS UP AT A TIME. Two of them side by side would
+ * be 726 px on a 640 px screen; whoever opens theirs closes the other's,
+ * which is also how a person would expect a full-screen-ish option page to
+ * behave. Each still enters from its own player's edge. */
+#define OPTPANEL_X  277.0f
+
+/* The style preview sits 322 px right of the option panel - the original's
+ * own 833 against the panel's 511, both measured from the same slide. Kept as
+ * the DIFFERENCE rather than as an absolute so the two move together whatever
+ * offset the panel is given. */
+#define STYLE_PREVIEW_LEAD  322.0f
+
+/* THE ORIGINAL'S OPTION PANEL, drawn for ONE player.
+ *
+ * EffectPanel.str with its four value cells bound to that player's counters.
+ * Hoisted out of draw_select so the same panel can serve 2P beside 1P - it
+ * was inline, which is why the port's first per-player panel was a drawn
+ * rectangle instead of this.
+ *
+ * The layer numbers, the two pages and which counter each cell shows are the
+ * original's (input5KeyMix @0x43ff00 switches on g_37dced4); only the fact
+ * that the values arrive as arguments is new. `dx` places it: 0 is where the
+ * art is authored, which is the right-hand side.
+ *
+ * THIS IS THE SONG SELECT'S PANEL AND IT BELONGS THERE. The in-play options
+ * are a different, smaller asset - system\InGameEffector\ - which the port
+ * draws as FxPanel. Putting this one over the play field, which the port did
+ * briefly, covers the notes with a 363 px page of pre-song choices. */
+static void optpanel_draw(ez2_bga_clip *panel, int *keycache, int page,
+                          int order, int a4, int c8, int ee4, int bga,
+                          float dx, int frames)
+{
+    static const char *const kOptIcon[] = {   /* f_bfee8, 0..10 */
+        "RANDOM_OFF", "RANDOM", "SRANDOM", "PS", "FR", "MRANDOM",
+        "HRANDOM", "MIRROR", "MIRROR_A", "KEY", "SP"
+    };
+    static const char *const kFadeIcon[] = {  /* f_bfed4, 0..3 */
+        "FADEOUT_OFF", "FADEOUT", "FADEIN", "BLINK"
+    };
+    static const char *const kBgIcon[] = {    /* f_bff58, 0..2 */
+        "BG_ON", "BLACK", "BG_OFF"
+    };
+    /* f_bfe5c, 0..3 - the ctor spells these three in mixed case. */
+    static const char *const kRevIcon[] = {
+        "Reverse_off", "Reverse_on", "4D_on", "5D_on"
+    };
+    char ip[256];
+    int r4, r5, r6, key;
+
+    if (!panel)
+        return;
+
+    if (page == 1) {
+        r4 = (order >= 0 && order < 11) ? order : 0;
+        r5 = a4 % 12;
+        r6 = 0;
+    } else {
+        r4 = c8 & 3;
+        r5 = ee4 & 3;
+        r6 = bga % 3;
+    }
+    /* One key over the page and all three indices - a cell is only re-set
+     * when something it shows MOVED, because set_texture reloads the image
+     * from disk. */
+    key = (page << 24) | (r4 << 16) | (r5 << 8) | r6;
+    if (*keycache != key) {
+        snprintf(ip, sizeof ip,
+                 "system\\SongSelect\\Effector\\EFFECTOR_CATE_%d.bmp", page);
+        ez2_bga_clip_set_texture(panel, 3, 0, ip);
+
+        snprintf(ip, sizeof ip,
+                 "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
+                 page == 1 ? kOptIcon[r4] : kFadeIcon[r4]);
+        ez2_bga_clip_set_texture(panel, 4, 0, ip);
+
+        if (page == 1)
+            snprintf(ip, sizeof ip,
+                     "system\\SongSelect\\Effector\\EFFECTOR_NOTE_%02d.bmp",
+                     r5 + 1);          /* the ctor loads i+1 */
+        else
+            snprintf(ip, sizeof ip,
+                     "system\\SongSelect\\Effector\\Effector_%s.bmp",
+                     kRevIcon[r5]);
+        ez2_bga_clip_set_texture(panel, 5, 0, ip);
+
+        if (page == 1)
+            snprintf(ip, sizeof ip,
+                     "system\\SongSelect\\Effector\\EFFECTOR_AUTO_DISABLE.bmp");
+        else
+            snprintf(ip, sizeof ip,
+                     "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
+                     kBgIcon[r6]);
+        ez2_bga_clip_set_texture(panel, 6, 0, ip);
+
+        *keycache = key;
+    }
+    if (ez2_bga_clip_frames(panel) > 0)
+        ez2_bga_clip_draw_at(panel, frames % ez2_bga_clip_frames(panel),
+                             dx, 0.0f);
+}
+
+/* A MODE THAT USES PLAYER 2'S KEY BANK IS A ONE-PLAYER MODE - see the long
+ * note at the `duo` decision for the evidence. Keys 8/9 and 18..25 are the
+ * second half of the cabinet, and a mode whose own descriptor reaches for
+ * them is a wide layout for one person, not a field two people share. */
+static int mode_is_one_player(const ez2_gds *g, int lane_count)
+{
+    int li;
+
+    if (!g)
+        return 0;
+    for (li = 0; li < lane_count && li < EZ2_GDS_MAX_TRACKS; li++) {
+        int k = g->slots[0].lanes[li].key;
+
+        if (k == 8 || k == 9 || (k >= 18 && k <= 25))
+            return 1;
+    }
+    return 0;
+}
+
+/* The x range one player's lanes cover, for clipping the measure line to it.
+ * Returns 0 when that side owns no enabled lane, which is every unsplit run's
+ * player 2 and also a mode whose second bank is empty. */
+static int lane_span(int player, float *x, float *w)
+{
+    float lo = 0.0f, hi = 0.0f;
+    int lane, any = 0;
+
+    for (lane = 0; lane < EZ2_MAX_LANES; lane++) {
+        float lx, lw;
+
+        if (g_lane_player[lane] != (unsigned char)player)
+            continue;
+        if (!ez2_skin_lane_enabled(g_skin, lane))
+            continue;
+        lx = ez2_skin_lane_x(g_skin, lane);
+        lw = ez2_skin_lane_w(g_skin, lane);
+        if (!any || lx < lo)        lo = lx;
+        if (!any || lx + lw > hi)   hi = lx + lw;
+        any = 1;
+    }
+    if (!any)
+        return 0;
+    *x = lo;
+    *w = hi - lo;
+    return 1;
+}
+
+/* Which scroll a lane is drawn with. Unsplit, always the first - that is what
+ * keeps the common path identical rather than merely equivalent. */
+static const ez2_scroll *scroll_for_lane(int lane)
+{
+    if (!g_scroll_split || lane < 0 || lane >= EZ2_MAX_LANES)
+        return &g_scroll[0];
+    return &g_scroll[g_lane_player[lane]];
+}
 /* EZ2CATCH's paddle, published for the draw - draw_playfield is handed the
  * field's state rather than the play loop's locals, and this is the one
  * thing it needs that predates that split. */
@@ -510,19 +709,38 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
         /* The measure grid, under the notes (the panel draw @0x42dab0's
          * order): every boundary whose scrolled y is on the field. */
         if (g_tpm > 0) {
-            long m = (long)(now_tick / (double)g_tpm) - 1;
+            /* THE GRID IS PER PLAYER ONCE THE SPEEDS DIFFER. A boundary is at
+             * a different height for each side, so one full-width line would
+             * be at the wrong height for one of them. Split, it is drawn once
+             * per side and clipped to that side's lanes; unsplit, it is the
+             * single full-width draw it has always been. */
+            int pass, passes = g_scroll_split ? EZ2_PLAYERS : 1;
 
-            for (; ; m++) {
-                float y;
+            for (pass = 0; pass < passes; pass++) {
+                const ez2_scroll *sc = &g_scroll[pass];
+                float span_x = 0.0f, span_w = 0.0f;
+                long m = (long)(now_tick / (double)g_tpm) - 1;
 
-                if (m < 0)
-                    continue;
-                y = ez2_scroll_y(&g_scroll, jy, (double)m * (double)g_tpm,
-                                 now_tick, 1.0f, 1.0f);
-                if (y < top - 200.0f)
-                    break;                       /* past the top, and rising */
-                if (y >= top && y <= jy)
-                    ez2_skin_draw_measure(g_skin, y);
+                if (g_scroll_split && !lane_span(pass, &span_x, &span_w))
+                    continue;                  /* this side owns no lanes */
+
+                for (; ; m++) {
+                    float y;
+
+                    if (m < 0)
+                        continue;
+                    y = ez2_scroll_y(sc, jy, (double)m * (double)g_tpm,
+                                     now_tick, 1.0f, 1.0f);
+                    if (y < top - 200.0f)
+                        break;                   /* past the top, and rising */
+                    if (y >= top && y <= jy) {
+                        if (g_scroll_split)
+                            ez2_skin_draw_measure_span(g_skin, y,
+                                                       span_x, span_w);
+                        else
+                            ez2_skin_draw_measure(g_skin, y);
+                    }
+                }
             }
         }
         for (i = 0; i < g_note_count; i++) {
@@ -533,13 +751,17 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
                 continue;
             if (!ez2_skin_lane_enabled(g_skin, n->lane))
                 continue;
-            y = ez2_scroll_y(&g_scroll, jy, (double)n->tick, now_tick,
-                             1.0f, 1.0f);
-            hold_top = n->hold_ticks
-                     ? ez2_scroll_y(&g_scroll, jy,
-                                    (double)(n->tick + n->hold_ticks),
-                                    now_tick, 1.0f, 1.0f)
-                     : y;
+            {
+                const ez2_scroll *sc = scroll_for_lane(n->lane);
+
+                y = ez2_scroll_y(sc, jy, (double)n->tick, now_tick,
+                                 1.0f, 1.0f);
+                hold_top = n->hold_ticks
+                         ? ez2_scroll_y(sc, jy,
+                                        (double)(n->tick + n->hold_ticks),
+                                        now_tick, 1.0f, 1.0f)
+                         : y;
+            }
             /* CULL BY THE TAIL, not by the head. m42a630 @0x42a630 tests the
              * TOP of the bar against the field's bottom (`if (yTop >= bottom)
              * return 0;`) and its own top against the window above - so a
@@ -575,6 +797,9 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
 
         ezPopAnchor();
 
+        /* THE PANELS, over everything and outside the field anchor - each
+         * slides from its own player's screen edge, so they take the canvas
+         * edges rather than the field's. */
         /* The port's own readouts, kept small and out of the field: the
          * grade and rate, and the windows. This one is pinned to the screen's
          * right edge rather than the field's, so it takes the canvas edge. */
@@ -621,14 +846,16 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
         if (n->judged && n->hold_ticks == 0)
             continue;
 
-        y  = ez2_scroll_y(&g_scroll, (float)JUDGE_LINE, (double)n->tick,
+        y  = ez2_scroll_y(scroll_for_lane(n->lane), (float)JUDGE_LINE,
+                          (double)n->tick,
                           now_tick, 1.0f, 1.0f);
         lx = x0 + 44.0f * n->lane;
         if (y < -40.0f || y > SCREEN_H + 40.0f)
             continue;
 
         if (n->hold_ticks) {
-            hold_top = ez2_scroll_y(&g_scroll, (float)JUDGE_LINE,
+            hold_top = ez2_scroll_y(scroll_for_lane(n->lane),
+                                    (float)JUDGE_LINE,
                                     (double)(n->tick + n->hold_ticks),
                                     now_tick, 1.0f, 1.0f);
             ezDrawRect(lx + 14, hold_top, lx + 30, y,
@@ -730,6 +957,16 @@ typedef struct {
      * bank score to a second ez2_score. 0/1 = one player. */
     int      players;
     int      black;          /* the _Black_ panel spelling */
+    /* PLAYER 2'S NOTE SPEED, as a percent, or -1 to run whatever 1P runs.
+     * The first of the per-player options to be wired through; the rest of
+     * the set is ez2/playeropts.h, which also argues why they belong to the
+     * player rather than to the machine. */
+    int      p2_speed_pct;
+    /* PLAYER 2'S NOTE SKIN - the NoteAniTexture index, or -1 to use 1P's.
+     * Applied per lane rather than by loading a second skin: the notes are
+     * the only genuinely per-player part of a field, and they are already
+     * stored per lane. scene/skin.h's ez2_skin_lane_note_style argues it. */
+    int      p2_note_style;
     int      note_style;     /* NoteAniTexture index, 0 = the default */
     /* --mode on a BARE CHART PATH. Normally the mode comes out of the
      * filename, but two conventions in the library do not carry it that way
@@ -1253,6 +1490,33 @@ typedef struct {
     int             stylehold_style;
     /* THE RANKING PANEL'S OWN EASE - g_1b2eb74 toggles it (FX4), and
        update2 @0x446540 runs the slide and the fade off that flag. */
+    /* 2P'S OWN OPTIONS, and why they are not the same fields as 1P's above.
+     *
+     * The option layer above is the ORIGINAL's, reconstructed: FX1 toggles
+     * it and FX2/FX3/FX4 step the counters (update2 @0x446540,
+     * input5KeyMix @0x43ff00). The effector row is 1P's hardware - the
+     * cabinet has one, on 1P's side - so as faithfully reconstructed, that
+     * layer is reachable by 1P and nobody else, and in a two-player credit
+     * both sides then play on 1P's choices.
+     *
+     * These are the port's addition, not a correction of the original: 2P
+     * gets their own set through the panel, opened with the same
+     * START + KEY3 on their own bank that opens the in-play one. 1P's path
+     * is untouched. */
+    int             p2_joined;      /* 2P has touched their panel */
+    int             p2_speed_pct;   /* -1 = whatever 1P runs */
+    int             p2_note_style;  /* -1 = whatever 1P runs */
+    /* 2P's own copy of the ORIGINAL's panel: a second EffectPanel.str with
+     * 2P's counters bound to its four cells. A second clip rather than one
+     * drawn twice, because the cell textures are bound INTO the clip - one
+     * clip cannot show two players' values in the same frame. */
+    ez2_bga_clip   *optpanel2;
+    int             optpanel2_key;
+    float           p2_opt_slide;
+    int             p2_opt_page;
+    int             p2_order;
+    int             p2_a4, p2_c8, p2_ee4, p2_bga;
+
     int             rank_on;      /* g_1b2eb74 */
     float           rank_slide;   /* f_20c69c, 0 .. 213 */
     float           rank_ramp;    /* f_20c6a0, 0 .. 300 - shapes the slide */
@@ -1306,6 +1570,21 @@ static void select_title_path(const char *mode_name, const ez2_song_entry *e,
 }
 
 /* Where the visible window starts: cursor mid-list when the list allows. */
+/* THE ORIGINAL'S OPTION PANEL, drawn for ONE player.
+ *
+ * EffectPanel.str with its four value cells bound to that player's counters.
+ * Hoisted out of draw_select so the same panel can serve 2P beside 1P and,
+ * later, both of them over the play field - it was inline, which is why the
+ * port's first per-player panel was a drawn rectangle instead of this.
+ *
+ * The layer numbers, the two pages and which counter each cell shows are the
+ * original's (input5KeyMix @0x43ff00 switches on g_37dced4); only the fact
+ * that the values arrive as arguments is new. `dx` places it: 0 is where the
+ * art is authored, which is the right-hand side.
+ *
+ * SPEED IS NOT A ROW HERE, and that is the original's design rather than an
+ * omission - the art has no cell for it. Speed is the effector dial and
+ * START + turntable, both of which are already per player. */
 static int select_top(const SelectState *st, int count)
 {
     int top = st->cursor - SELECT_ROWS / 2;
@@ -1383,10 +1662,12 @@ static void select_free(SelectState *st)
     }
     st->carousel_tried = 0;
     if (st->optpanel)   { ez2_bga_clip_free(st->optpanel);   st->optpanel = 0; }
+    if (st->optpanel2)  { ez2_bga_clip_free(st->optpanel2);  st->optpanel2 = 0; }
     if (st->stylepanel) { ez2_bga_clip_free(st->stylepanel); st->stylepanel = 0; }
     if (st->stylehold)  { ez2_bga_clip_free(st->stylehold);  st->stylehold = 0; }
     st->optpanel_tried = 0;
     st->optpanel_key = -1;
+    st->optpanel2_key = -1;
     st->stylepanel_at = 0;
     st->stylepanel_style = -1;
     st->stylehold_style = -1;
@@ -2135,6 +2416,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                         ez2_bga_clip *layout, int phase, const char *root,
                         int frames)
 {
+    float p1_opt_dx;   /* 1P's whole option layer, panel and preview */
     char line[128];
     int native = layout != 0;
     int top, row, i;
@@ -2304,6 +2586,20 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             if (st->opt_slide <= 0.0f)
                 st->opt_slide = 0.0f;
         }
+        /* 2P's layer eases exactly as 1P's does above - the same 50 a frame
+         * to the same 511. */
+        if (st->p2_opt_page >= 1) {
+            st->p2_opt_slide += 50.0f;
+            if (st->p2_opt_slide >= 511.0f)
+                {
+            const char *sl = getenv("EZ2_PANEL_SLIDE");
+            st->p2_opt_slide = sl ? (float)atof(sl) : 511.0f;
+        }
+        } else {
+            st->p2_opt_slide -= 50.0f;
+            if (st->p2_opt_slide <= 0.0f)
+                st->p2_opt_slide = 0.0f;
+        }
         if (!st->optpanel_tried) {
             char op[1024];
 
@@ -2324,6 +2620,14 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                                   : "system\\SongSelect\\Effector\\EffectPanel.str",
                                 op, sizeof op))
                 st->optpanel = ez2_bga_clip_open(op);
+            /* The same file again for 2P - see the struct's note on why it
+             * cannot be the same clip. */
+            if (ez2_vfs_resolve(root,
+                                ez2_mode_from_name(mode_name) == EZ2_MODE_CATCH
+                                  ? "system\\SongSelect\\Effector\\EffectPanel_catch.str"
+                                  : "system\\SongSelect\\Effector\\EffectPanel.str",
+                                op, sizeof op))
+                st->optpanel2 = ez2_bga_clip_open(op);
             if (ez2_vfs_resolve(root,
                                 "system\\SongSelect\\StyleSelect\\STYLE_SELECT.str",
                                 op, sizeof op))
@@ -2818,74 +3122,30 @@ no_list:
      * two, so after the first frame there nothing was ever re-set again
      * and every button but page one's FX2 changed a counter that no cell
      * read. The key is the whole row set. */
-    if (st->optpanel && st->opt_slide > 0.0f) {
-        static const char *const kOptIcon[] = {   /* f_bfee8, 0..10 */
-            "RANDOM_OFF", "RANDOM", "SRANDOM", "PS", "FR", "MRANDOM",
-            "HRANDOM", "MIRROR", "MIRROR_A", "KEY", "SP"
-        };
-        static const char *const kFadeIcon[] = {  /* f_bfed4, 0..3 */
-            "FADEOUT_OFF", "FADEOUT", "FADEIN", "BLINK"
-        };
-        static const char *const kBgIcon[] = {    /* f_bff58, 0..2 */
-            "BG_ON", "BLACK", "BG_OFF"
-        };
-        /* f_bfe5c, 0..3 - the ctor spells these three in mixed case. */
-        static const char *const kRevIcon[] = {
-            "Reverse_off", "Reverse_on", "4D_on", "5D_on"
-        };
-        char ip[256];
-        int r4, r5, r6, key;
-
-        if (st->opt_page == 1) {
-            r4 = (st->order >= 0 && st->order < 11) ? st->order : 0;
-            r5 = st->opt_a4 % 12;
-            r6 = 0;
-        } else {
-            r4 = st->opt_c8 & 3;
-            r5 = st->opt_ee4 & 3;
-            r6 = st->opt_bga % 3;
-        }
-        /* One key over the page and all three indices - a cell is only
-         * re-set when something it shows MOVED, because set_texture
-         * reloads the image from disk. */
-        key = (st->opt_page << 24) | (r4 << 16) | (r5 << 8) | r6;
-        if (st->optpanel_key != key) {
-            snprintf(ip, sizeof ip,
-                     "system\\SongSelect\\Effector\\EFFECTOR_CATE_%d.bmp",
-                     st->opt_page);
-            ez2_bga_clip_set_texture(st->optpanel, 3, 0, ip);
-
-            snprintf(ip, sizeof ip,
-                     "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
-                     st->opt_page == 1 ? kOptIcon[r4] : kFadeIcon[r4]);
-            ez2_bga_clip_set_texture(st->optpanel, 4, 0, ip);
-
-            if (st->opt_page == 1)
-                snprintf(ip, sizeof ip,
-                         "system\\SongSelect\\Effector\\EFFECTOR_NOTE_%02d.bmp",
-                         r5 + 1);          /* the ctor loads i+1 */
-            else
-                snprintf(ip, sizeof ip,
-                         "system\\SongSelect\\Effector\\Effector_%s.bmp",
-                         kRevIcon[r5]);
-            ez2_bga_clip_set_texture(st->optpanel, 5, 0, ip);
-
-            if (st->opt_page == 1)
-                snprintf(ip, sizeof ip,
-                         "system\\SongSelect\\Effector\\EFFECTOR_AUTO_DISABLE.bmp");
-            else
-                snprintf(ip, sizeof ip,
-                         "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
-                         kBgIcon[r6]);
-            ez2_bga_clip_set_texture(st->optpanel, 6, 0, ip);
-
-            st->optpanel_key = key;
-        }
-        if (ez2_bga_clip_frames(st->optpanel) > 0)
-            ez2_bga_clip_draw_at(st->optpanel,
-                                 frames % ez2_bga_clip_frames(st->optpanel),
-                                 511.0f - st->opt_slide, 0.0f);
-    }
+    /* 1P's panel is the ORIGINAL's, at the original's place - until a second
+     * player exists, at which point the two need different edges and 1P's
+     * takes the left. One player sees the reconstruction untouched; that is
+     * the same rule the split scroll follows.
+     *
+     * THE STYLE PREVIEW MOVES WITH IT. STYLE_SELECT.str is part of this
+     * layer - it is gated on the same `opt_slide` - but it is positioned
+     * independently, at 833 - slide against the panel's 511 - slide. Shifting
+     * only the panel left me a panel on the left with its skin preview still
+     * over on the right, which is what `p1_opt_dx` now prevents: one offset,
+     * computed once, and the preview keeps its authored 322 px lead. */
+    p1_opt_dx = st->p2_joined
+                  ? -OPTPANEL_X - (511.0f - st->opt_slide)
+                  :               (511.0f - st->opt_slide);
+    if (st->optpanel && st->opt_slide > 0.0f)
+        optpanel_draw(st->optpanel, &st->optpanel_key, st->opt_page,
+                      st->order, st->opt_a4, st->opt_c8, st->opt_ee4,
+                      st->opt_bga, p1_opt_dx, frames);
+    /* AND 2P'S, at the authored place - the art is drawn for the right-hand
+     * side, which is 2P's own, so it is 1P's that has to move. */
+    if (st->optpanel2 && st->p2_opt_slide > 0.0f)
+        optpanel_draw(st->optpanel2, &st->optpanel2_key, st->p2_opt_page,
+                      st->p2_order, st->p2_a4, st->p2_c8, st->p2_ee4,
+                      st->p2_bga, 511.0f - st->p2_opt_slide, frames);
     /* The steady preview first, the one-shot flash over it - the ctor's own
        order, and the only order in which the flash can cover it. Its origin
        is pinned in the ctor (`+0x214 = 322, +0x218 = 316`) and nothing in
@@ -2913,7 +3173,7 @@ no_list:
         }
         ez2_bga_clip_draw_at(st->stylehold,
                              frames % ez2_bga_clip_frames(st->stylehold),
-                             833.0f - st->opt_slide, 317.0f);
+                             p1_opt_dx + STYLE_PREVIEW_LEAD, 317.0f);
     }
     if (st->stylepanel && st->opt_slide > 0.0f &&
         ez2_bga_clip_frames(st->stylepanel) > 0) {
@@ -2940,7 +3200,7 @@ no_list:
 
         if (sf >= 0 && sf < ez2_bga_clip_frames(st->stylepanel))
             ez2_bga_clip_draw_at(st->stylepanel, sf,
-                                 833.0f - st->opt_slide, 317.0f);
+                                 p1_opt_dx + STYLE_PREVIEW_LEAD, 317.0f);
     }
 
     /* NO "SELECT DIFFICULTY" CAPTION. The game has no such text: what
@@ -2994,6 +3254,30 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
      * confirm is refused for the first 30 ticks exactly as the original
      * gates its white keys, and F backs out (the original's key 4). */
     int phase = 0, phase_age = 0;
+    int p2_start_held = 0;   /* for 2P's START + KEY3 panel gesture */
+    /* Closed on entry. play_chart clears the same struct on ITS entry, so
+     * neither screen can inherit the other's panel. */
+    if (getenv("EZ2_PANEL_DEMO")) {          /* see play_chart's hook */
+        st->p2_opt_page = 1;
+        st->p2_opt_slide = 511.0f;
+        st->p2_a4 = 2;                       /* a visibly different note skin */
+        st->p2_order = 7;                    /* MIRROR, so the cell differs */
+        st->p2_joined = 1;
+        if (getenv("EZ2_PANEL_BOTH")) {      /* both, to SEE why only one */
+            st->opt_page = 1;
+            st->opt_slide = 511.0f;
+            st->order = 5;
+            st->opt_a4 = 6;
+        }
+        if (getenv("EZ2_PANEL_P1")) {        /* 1P's instead, on the left */
+            st->p2_opt_page = 0;
+            st->p2_opt_slide = 0.0f;
+            st->opt_page = 1;
+            st->opt_slide = 511.0f;
+            st->order = 7;
+            st->opt_a4 = 2;
+        }
+    }
     Fade fd;
     ez2_bga_video *bg = 0;
     ez2_bga_clip *bgclip = 0, *layout = 0;
@@ -3267,6 +3551,75 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
         frames++;
 
         nev = ezInputEvents(ev, 32);
+
+        /* 2P'S OWN OPTION PANEL, taken before anything else looks at the
+         * events - while it is open, 2P's bank belongs to it.
+         *
+         * The layer above this one is 1P's, and it is the ORIGINAL's: FX1
+         * toggles it, FX2/FX3/FX4 step the counters. The cabinet has one
+         * effector row and it is on 1P's side, so that layer cannot be 2P's -
+         * which is why this exists rather than 2P sharing it. Same
+         * START + KEY3 as the in-play panel, on 2P's own bank, so the gesture
+         * is learned once. */
+        for (i = 0; i < nev; i++) {
+            int ch = ev[i].channel;
+
+            if (ch == EZ_IN_P2_START) {
+                p2_start_held = ev[i].down;
+                continue;
+            }
+            if (!ev[i].down)
+                continue;
+            /* KEY3 IS 2P'S FX1: it toggles the layer and pages it, which is
+             * exactly what FX1 does for 1P (update2 @0x446540 pages
+             * g_37dced4 and closes at the last page). Same behaviour, 2P's
+             * own bank, because the cabinet's one effector row is 1P's. */
+            if (ch == EZ_IN_P2_KEY3) {
+                if (p2_start_held || st->p2_opt_page > 0) {
+                    int last = (ez2_mode_from_name(mode_name)
+                                  == EZ2_MODE_RUBY) ? 1 : 2;
+
+                    st->p2_opt_page = (st->p2_opt_page >= last)
+                                        ? 0 : st->p2_opt_page + 1;
+                    /* The panel is 363 of 640 px wide; two will not fit, so
+                     * opening one closes the other. */
+                    if (st->p2_opt_page > 0)
+                        st->opt_page = 0;
+                    st->p2_joined = 1;
+                }
+                ev[i].down = 0;          /* consumed */
+                continue;
+            }
+            if (st->p2_opt_page < 1)
+                continue;                /* the layer is down */
+            /* WITH THE LAYER UP, 2P's keys 2 and 4 are 1P's FX2 and FX3 -
+             * the same two counters per page (input5KeyMix @0x43ff00: the
+             * default arm steps g_37dcecc and g_37dcea4, `case 1:` steps
+             * g_37dcec8 and g_37dcee4). */
+            if (ch == EZ_IN_P2_KEY2) {
+                if (st->p2_opt_page == 1)
+                    st->p2_order = (int)ez2_order_option_next(
+                        ez2_mode_from_name(mode_name),
+                        (ez2_order_option)st->p2_order);
+                else
+                    st->p2_c8 = (st->p2_c8 + 1) % 4;
+            } else if (ch == EZ_IN_P2_KEY4) {
+                if (st->p2_opt_page == 1)
+                    st->p2_a4 = (st->p2_a4 + 1) % 12;
+                else
+                    st->p2_ee4 = (st->p2_ee4 + 1) % 4;
+            } else if (ch == EZ_IN_P2_KEY5) {
+                /* 2P's FX4: the BGA counter on the last page, as 1P's is. */
+                if (st->p2_opt_page == 2 ||
+                    ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY)
+                    st->p2_bga = (st->p2_bga + 1) % 3;
+            } else {
+                continue;                /* not a panel key; leave it alone */
+            }
+            st->p2_note_style = st->p2_a4 % 12;
+            ev[i].down = 0;              /* 2P's keys are the panel's */
+        }
+
         {
             int up_edge = 0, down_edge = 0, moved;
 
@@ -3478,6 +3831,8 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
 
                     st->opt_page = (st->opt_page >= last) ? 0
                                                           : st->opt_page + 1;
+                    if (st->opt_page > 0)
+                        st->p2_opt_page = 0;   /* only one fits; see above */
                 }
                 if (snd_efftab) {
                     ezSoundStop(snd_efftab);
@@ -6995,6 +7350,10 @@ static void reset_chart_state(void)
     g_auto_count  = 0;
     g_scrollpt_count = 0;
     g_scrollpt_at    = 0;
+    /* PER CHART. A session plays several, and a split left set from a duo
+     * stage would be read by the next one with a stale lane map. */
+    g_scroll_split   = 0;
+    memset(g_lane_player, 0, sizeof g_lane_player);
     g_chart_mult     = 1.0f;
     ez2_tempo_free(&g_tempo);
 }
@@ -7014,6 +7373,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
      * arithmetic ez2_speed_step_percent already carries). EFFECT1/2 step it
      * mid-song and the scroll recomputes, which is what the cabinet's
      * panel does; the readout flashes for a moment. */
+    int live_pct2 = -1;
     int live_pct = (o->speed_index >= 0) ? ez2_speed_percent(o->speed_index)
                                          : 100;
     double speed_flash_until = -1.0;
@@ -7074,14 +7434,21 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     /* The effector panel and its input state (update2 @0x41e620): START held
      * arms the speed section, and every action replays the pop-up. */
     FxPanel fx;
-    int start_held = 0;
-    double start_down_at = -1.0;   /* for update2's 5-second leave */
+    /* ONE PER SIDE. This was a single flag fed by BOTH starts, and the dial
+     * it armed was 1P's - so in a two-player credit, 2P holding their own
+     * START and turning their own turntable changed 1P's note speed. The
+     * gesture is the game's own (update2 @0x41e620: START arms the speed
+     * section, START + turntable is the 0.01 dial); what was missing is that
+     * it belongs to whoever pressed START. */
+    int    start_held[EZ2_PLAYERS] = { 0, 0 };
+    double start_down_at[EZ2_PLAYERS] = { -1.0, -1.0 };
     int lanes[EZ2_MAX_LANES], lane_count = 0, lane_down[EZ2_MAX_LANES];
     /* EZ2CATCH IS NOT A KEYS MODE. You do not press a lane; you move a
      * PADDLE across the field, and a lane the paddle covers catches whatever
      * falls down it. CatchMainGameDirector::m46d360 @0x46d360 is the whole
      * of it - the mover and the lane-open test both. */
     int   catch_mode = 0;
+    /* SCRATCHMIX IS A FRET-AND-STRUM GAME - see the block at the judge. */
     int   scratch_mode = 0;
     double strum_until = -1.0;
     float paddle_x = 0.0f, paddle_half = 65.0f;
@@ -7162,20 +7529,57 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     catch_mode = (id.mode == EZ2_MODE_CATCH);
     scratch_mode = (id.mode == EZ2_MODE_SCRATCH);
     paddle_half = 65.0f;
-    duo = (o->players >= 2) && gds_ok;
-    if (duo) {
-        int li, hit = 0;
-
-        for (li = 0; li < lane_count && li < EZ2_GDS_MAX_TRACKS; li++) {
-            int k = gds.slots[0].lanes[li].key;
-
-            if (k == 8 || k == 9 || (k >= 18 && k <= 25)) {
-                lane_player[li] = 1;
-                hit = 1;
-            }
+    /* WHETHER TWO PEOPLE CAN PLAY THIS MODE AT ALL, and the port had the test
+     * exactly inverted.
+     *
+     * It read "this mode's .gds uses keys 18..25, so its lanes can be split
+     * between two players" and enabled a shared-field duo on precisely the
+     * modes where that is wrong. A mode that uses PLAYER 2'S KEY BANK is a
+     * WIDE ONE-PLAYER LAYOUT - one person spanning both halves of the
+     * cabinet - and the shipped art says so without ambiguity:
+     *
+     *     mode          _1 fields   P2-bank keys
+     *     ClubMix           0            6
+     *     SpaceMix          0            8
+     *     10RadioMix        0            6
+     *     14RadioMix        0            8
+     *     EZ2Catch         10            6
+     *     StreetMix        46            0
+     *     5KeyMix          44            0     (and 7Street, Ruby,
+     *     ...                                   5Radio, Radio, Scratch)
+     *
+     * The four wide modes ship NO second player's field - `STYLE_<mode>N_1.pvi`
+     * does not exist for them - while every mode two people can share ships
+     * one for every style. Catch has the art but is one-player too.
+     *
+     * So the old test enabled "two players" on the five modes that cannot
+     * have them, and disabled it on all seven that can. What it produced on
+     * ClubMix was one player's own 10-key field cut down the middle and
+     * scored as two people. */
+    duo = 0;
+    if (o->players >= 2 && gds_ok) {
+        if (mode_is_one_player(&gds, lane_count)) {
+            /* Asked for two on a wide layout. One person plays it; saying so
+             * is better than quietly halving their field. */
+            printf("  %s is a ONE-PLAYER mode (it uses both halves of the "
+                   "cabinet) - playing it as one\n", id.mode_name);
+        } else {
+            /* TWO PLAYERS IS TWO FIELDS, AND THE PORT HAS ONE.
+             *
+             * Each player needs their own `STYLE_<mode>N_<player>.pvi` - the
+             * game ships the pair for every mode two people can share - their
+             * own scroll, their own score, and the same lanes fed from their
+             * own key bank. The port loads one skin with `player` hard-coded
+             * to 0 and keeps one set of note states, so a second player has
+             * nowhere to play.
+             *
+             * It used to enter a shared-field "duo" here, which scored every
+             * lane to 1P and then announced P1 WINS against 2P's nothing.
+             * A missing feature that says so beats a game that pretends. */
+            printf("  two players needs a second field (STYLE_%s1_1.pvi and "
+                   "its own scroll and score), which the port does not draw "
+                   "yet - playing as one\n", id.mode_name);
         }
-        if (!hit)
-            duo = 0;   /* nothing in P2's bank - a 5K field has no half */
     }
     if (duo) {
         /* The overlay's own art, System\BattleMode\ (the ctor changes into
@@ -7518,12 +7922,65 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
      * MeasureScale is the lane's base rate (resetLanes @0x427680 out of the
      * director's f320), forced to 1.6 outside modes 6/7/8/9/12 by m420640
      * @0x420640 - ez2_song_ini_apply_measure_scale has already done that. */
-    ez2_scroll_init(&g_scroll, ini.measure_scale, EZ2_SCROLL_BEAT,
+    ez2_scroll_init(&g_scroll[0], ini.measure_scale, EZ2_SCROLL_BEAT,
                     ez2_scroll_target(live_pct, g_chart_mult));
+
+    /* PLAYER 2'S OWN DIAL, when they asked for one. `g_scroll_split` is the
+     * switch every draw path reads, and it is set here and only here: when
+     * the two sides want the same speed nothing is split, the second scroll
+     * is never consulted, and the field is drawn exactly as it was before
+     * per-player options existed. ez2/playeropts.h states that rule; this is
+     * where it is kept. */
+    live_pct2 = live_pct;
+    if (duo && o->p2_speed_pct > 0) {
+        live_pct2 = ez2_speed_step_by(o->p2_speed_pct, 0);   /* clamp only */
+        g_scroll_split = (live_pct2 != live_pct);
+    }
+    ez2_scroll_init(&g_scroll[1], ini.measure_scale, EZ2_SCROLL_BEAT,
+                    ez2_scroll_target(live_pct2, g_chart_mult));
+    /* NO OPTION PANEL OVER THE FIELD. The song select's EffectPanel.str was
+     * drawn here for a while and it was the wrong asset: the original has a
+     * DEDICATED, reduced in-play panel - system\InGameEffector\ - and the
+     * port already draws it (FxPanel, fx_load/fx_stamp above). It carries
+     * what belongs in a song: the speed readout and the two boosts. The
+     * select panel's arrangement, fade and BG rows are pre-song choices, and
+     * a 363 px page over the play field to show them was covering the notes
+     * the player was trying to hit. */
+    if (g_scroll_split) {
+        int li;
+
+        /* The map the file-scope draw helpers read. `lane_player[]` is this
+         * function's local and they cannot see it. */
+        for (li = 0; li < EZ2_MAX_LANES; li++)
+            g_lane_player[li] = (unsigned char)(lane_player[li] ? 1 : 0);
+        printf("  scroll: 2P runs %d%% where 1P runs %d%% - the field is "
+               "split\n", live_pct2, live_pct);
+    }
+
+    /* AND 2P'S OWN NOTES, on 2P's own lanes. Independent of the scroll split:
+     * two players can share a speed and want different notes, or the reverse.
+     * Nothing else about the field is touched - one bed, one key panel, one
+     * front plate, because there is one field. */
+    if (duo && g_skin && o->p2_note_style >= 0 &&
+        o->p2_note_style != o->note_style) {
+        int li, done = 0;
+
+        for (li = 0; li < lane_count && li < EZ2_MAX_LANES; li++)
+            if (lane_player[li] && ez2_skin_lane_note_style(g_skin, li,
+                                                            o->p2_note_style))
+                done++;
+        if (done)
+            printf("  skin: 2P's notes are style %d on %d lane%s\n",
+                   o->p2_note_style, done, done == 1 ? "" : "s");
+        else
+            printf("  skin: 2P asked for note style %d and this field has no "
+                   "such style - both sides keep style %d\n",
+                   o->p2_note_style, o->note_style);
+    }
     printf("  scroll: %d%% x MeasureScale %.2f = %.2f px/tick, "
            "%d BPM readout%s\n",
            live_pct, (double)ini.measure_scale,
-           (double)ez2_scroll_offset(&g_scroll, 1.0, 0.0, 1.0f, 1.0f),
+           (double)ez2_scroll_offset(&g_scroll[0], 1.0, 0.0, 1.0f, 1.0f),
            ez2_scroll_bpm_scaled((int)(chart.bpm + 0.5f), live_pct,
                                  ini.measure_scale),
            g_scrollpt_count ? " (the chart moves it)" : "");
@@ -7740,8 +8197,10 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         /* update2 @0x4249e0's give-up: a start key held five seconds
          * leaves the stage (heldFor(4/5) >= 5000). The stage ends, it is
          * not a quit - the session goes on to the result. */
-        if (start_held && start_down_at >= 0.0 &&
-            now - start_down_at >= 5000.0 && !auto_play) {
+        if (((start_held[0] && start_down_at[0] >= 0.0 &&
+              now - start_down_at[0] >= 5000.0) ||
+             (start_held[1] && start_down_at[1] >= 0.0 &&
+              now - start_down_at[1] >= 5000.0)) && !auto_play) {
             printf("  START held 5 s - the stage is left (@0x4249e0)\n");
             running = 0;
         }
@@ -7786,10 +8245,13 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
              * EFFECT3/4 keep the port's bare +/- for scripting. */
             if (ev[i].channel == EZ_IN_START ||
                 (duo && ev[i].channel == EZ_IN_P2_START)) {
-                start_held = ev[i].down;
-                start_down_at = ev[i].down ? now : -1.0;
+                int side = (ev[i].channel == EZ_IN_P2_START) ? 1 : 0;
+
+                start_held[side] = ev[i].down;
+                start_down_at[side] = ev[i].down ? now : -1.0;
                 continue;
             }
+
             if (ev[i].down && (ev[i].channel == EZ_IN_EFFECT1 ||
                                ev[i].channel == EZ_IN_EFFECT2)) {
                 /* Effector keys 1/2 (control ids 6/7): the boost toggles
@@ -7812,15 +8274,48 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                  * an effector gesture, not a note hit. */
                 int sd = 0;
 
+                int side = 0;   /* whose dial this gesture turns */
+
                 if (ev[i].down) {
+                    /* The effector row is 1P's hardware - there is no second
+                     * one on the cabinet (platform.h's channel list), so
+                     * these stay 1P's. */
                     if (ev[i].channel == EZ_IN_EFFECT4)      sd =  25;
                     else if (ev[i].channel == EZ_IN_EFFECT3) sd = -25;
-                    else if (start_held) {
+                    else if (start_held[0]) {
                         if (ev[i].channel == EZ_IN_SCRATCH_UP)        sd = 1;
                         else if (ev[i].channel == EZ_IN_SCRATCH_DOWN) sd = -1;
                         else if (ev[i].channel == EZ_IN_KEY4)         sd = 10;
                         else if (ev[i].channel == EZ_IN_KEY2)         sd = -10;
                     }
+                    /* AND 2P'S OWN, off 2P's own bank. Checked second so a
+                     * 1P gesture is never reattributed; the two banks are
+                     * disjoint channels, so nothing can match both. */
+                    if (sd == 0 && duo && start_held[1]) {
+                        if (ev[i].channel == EZ_IN_P2_SCRATCH_UP)        sd = 1;
+                        else if (ev[i].channel == EZ_IN_P2_SCRATCH_DOWN) sd = -1;
+                        else if (ev[i].channel == EZ_IN_P2_KEY4)         sd = 10;
+                        else if (ev[i].channel == EZ_IN_P2_KEY2)         sd = -10;
+                        if (sd != 0)
+                            side = 1;
+                    }
+                }
+                if (sd != 0 && side == 1) {
+                    /* 2P's dial, and turning it SPLITS the field if it was
+                     * not split already - the decision is not only made at
+                     * load time, because this is exactly the moment a player
+                     * asks for their own speed. */
+                    int li;
+
+                    live_pct2 = ez2_speed_step_by(live_pct2, sd);
+                    if (live_pct2 != live_pct && !g_scroll_split) {
+                        for (li = 0; li < EZ2_MAX_LANES; li++)
+                            g_lane_player[li] =
+                                (unsigned char)(lane_player[li] ? 1 : 0);
+                        g_scroll_split = 1;
+                    }
+                    speed_flash_until = now + 1200.0;
+                    continue;
                 }
                 if (sd != 0) {
                     live_pct = ez2_speed_step_by(live_pct, sd);
@@ -7836,11 +8331,17 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                     continue;
                 }
             }
-            if (start_held &&
+            if (start_held[0] &&
                 (ev[i].channel == EZ_IN_SCRATCH_UP ||
                  ev[i].channel == EZ_IN_SCRATCH_DOWN ||
                  ev[i].channel == EZ_IN_KEY2 || ev[i].channel == EZ_IN_KEY4))
                 continue;   /* held START makes these the dial, not hits */
+            if (start_held[1] &&
+                (ev[i].channel == EZ_IN_P2_SCRATCH_UP ||
+                 ev[i].channel == EZ_IN_P2_SCRATCH_DOWN ||
+                 ev[i].channel == EZ_IN_P2_KEY2 ||
+                 ev[i].channel == EZ_IN_P2_KEY4))
+                continue;   /* and the same for 2P, on 2P's own bank */
             switch (ev[i].channel) {
             case EZ_IN_KEY1: case EZ_IN_KEY2: case EZ_IN_KEY3:
             case EZ_IN_KEY4: case EZ_IN_KEY5:
@@ -8381,18 +8882,32 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             now_tick = ez2_tempo_tick_at_ms_f(&g_tempo, now - LEAD_IN_MS,
                                               g_tpm);
             scroll_mult_advance(now_tick);
-            ez2_scroll_tick(&g_scroll, ez2_scroll_target(live_pct,
+            if (g_scroll_split)
+                ez2_scroll_tick(&g_scroll[1],
+                                ez2_scroll_target(live_pct2, g_chart_mult));
+            ez2_scroll_tick(&g_scroll[0], ez2_scroll_target(live_pct,
                                                          g_chart_mult));
         }
         draw_playfield(lane_count, now, now_tick, lane_down, &sc, &ini,
                        total_notes, last_judge, last_judge_at);
+
+        /* The overlay, over the field the player is about to play on - which
+         * is where BattleMode's charts draw, the director having drawn its
+         * panels first. */
+        if (counting) {
+            ezPushAnchor(EZ_ANCHOR_CENTER);
+            ez2_bga_clip_draw(ready_clip,
+                              ready_frame < ready_total ? ready_frame
+                                                        : ready_total - 1);
+            ezPopAnchor();
+        }
 
         /* The effector panel: the point chart draws every frame (it carries
          * the readouts), the main chart with it; while START is held the
          * charts park at frame 60 (update2's seek), otherwise the frame
          * runs on and the .str's own tail slides the panel away. */
         if (fx.main || fx.point) {
-            if (start_held && fx.frame >= 60)
+            if (start_held[0] && fx.frame >= 60)
                 fx.frame = 60;
             /* It is the player's own panel, so it travels with the field. */
             ezPushAnchor(g_field_anchor);
@@ -8645,7 +9160,7 @@ int main(int argc, char **argv)
      * game had; what it has is a percent. A value under 50 is read as a
      * multiplier (2.5 -> 250%) because that is how a player says it, and 50
      * is the dial's own floor so the two cannot be confused. */
-    int speed_pct = -1;
+    int speed_pct = -1, p2_speed_pct = -1, p2_note_style = -1;
     const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0, *keys_path = 0;
     char root_here[1024];
     int  exe_found = 0;          /* discovered here, not named with --exe */
@@ -8729,6 +9244,16 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc)  keys_path = argv[++i];
         else if (strcmp(argv[i], "--log") == 0 && i + 1 < argc)   log_path = argv[++i];
         else if (strcmp(argv[i], "--plugin") == 0 && i + 1 < argc) plugin_cmd = argv[++i];
+        else if (strcmp(argv[i], "--p2-note-style") == 0 && i + 1 < argc)
+            p2_note_style = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--p2-speed") == 0 && i + 1 < argc) {
+            p2_speed_pct = atoi(argv[++i]);
+            if (p2_speed_pct < 50 || p2_speed_pct > 999) {
+                fprintf(stderr, "ez2play: --p2-speed takes a percent from 50 "
+                                "to 999, not '%s'\n", argv[i]);
+                return 2;
+            }
+        }
         else if (strcmp(argv[i], "--players") == 0 && i + 1 < argc)
             players = atoi(argv[++i]);
         else if (strcmp(argv[i], "--wide") == 0 && i + 1 < argc) {
@@ -9060,6 +9585,10 @@ tables_done:
               "ranking name\n"
               "                channel course clip test\n"
               "  --speed N     the dial: a percent (50..999) or a multiplier under 50\n"
+              "  --p2-speed N  player 2's own dial, in a two-player credit.\n"
+              "  --p2-note-style N  and their own note skin\n"
+              "                Two people do not want the same note speed;\n"
+              "                without this both sides ran 1P's.\n"
               "  --speed-index 0..20 is CV2Mix's own index (0.25x..5.25x)\n"
               "  --order OPT sets the note order: RANDOM SRANDOM PS FR "
               "MRANDOM HRANDOM MIRROR MIRROR_A KEY SP\n"
@@ -9308,6 +9837,8 @@ tables_done:
         o.order_seed_set = order_seed_set;
         o.players = players;
         o.black = black;
+        o.p2_speed_pct = p2_speed_pct;
+        o.p2_note_style = p2_note_style;
         o.mode_name = mode_arg;
         o.note_style = note_style;
 
@@ -9393,6 +9924,10 @@ tables_done:
             st.charts_for = -1;
             st.rank_for = -1;
             st.order = order_opt;   /* --order seeds it; KEY7 cycles it */
+            /* -1 = follow 1P, which is what a 2P who never opens their panel
+             * gets and is exactly the behaviour before it existed. */
+            st.p2_speed_pct  = p2_speed_pct;
+            st.p2_note_style = p2_note_style;
             st.bar_y = -1.0f;       /* the cursor bar snaps on first draw */
             st.sw_for = -1;         /* no disc latched yet */
             for (i = 0; i < SELECT_CACHE; i++)
@@ -9589,6 +10124,12 @@ tables_done:
                      * changed while the PANEL skin - a different option,
                      * on the pedal - did. */
                     o.note_style = st.opt_a4 % 12;
+                    /* AND 2P'S, from their own panel on the same screen. -1
+                     * either side means "follow 1P", so a credit where nobody
+                     * opened the 2P panel plays exactly as it did before the
+                     * panel existed. */
+                    o.p2_speed_pct  = st.p2_speed_pct;
+                    o.p2_note_style = st.p2_note_style;
                     o.players    = (players >= 2 || g_p2_join) ? 2 : 1;
                     o.rank_key   = have_courses ? order[ez2_session_stage(&sess) - 1]
                                                 : page.entries[st.cursor].key;
