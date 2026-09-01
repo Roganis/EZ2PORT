@@ -132,11 +132,11 @@ static ez2_bga_clip *clip(const ez2_skin *s, const char *ref)
 
 ez2_skin *ez2_skin_load(const char *root, const char *mode_name, int player)
 {
-    return ez2_skin_load_ex(root, mode_name, player, 0, 0, 1);
+    return ez2_skin_load_ex(root, mode_name, player, 0, 0, 1, 0);
 }
 
 ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
-                           int black, int note_style, int style)
+                           int black, int note_style, int style, int cv2)
 {
     ez2_skin *s = (ez2_skin *)calloc(1, sizeof *s);
     int i;
@@ -145,14 +145,14 @@ ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
         return 0;
     if (style < 1)
         style = 1;
-    if (!ez2_pvi_load_variant(root, mode_name, style, player, black, &s->pvi,
+    if (!ez2_pvi_load_variant(root, mode_name, style, player, black, cv2, &s->pvi,
                               s->dir, sizeof s->dir)) {
         /* The black spelling is not shipped for every mode - fall back to
          * the plain panel rather than to no field at all, and a style the
          * tree does not carry falls back to the first. */
-        if ((!black || !ez2_pvi_load_variant(root, mode_name, style, player, 0,
+        if ((!black || !ez2_pvi_load_variant(root, mode_name, style, player, 0, cv2,
                                              &s->pvi, s->dir, sizeof s->dir)) &&
-            (style == 1 || !ez2_pvi_load_variant(root, mode_name, 1, player, 0,
+            (style == 1 || !ez2_pvi_load_variant(root, mode_name, 1, player, 0, cv2,
                                                  &s->pvi, s->dir,
                                                  sizeof s->dir))) {
             free(s);

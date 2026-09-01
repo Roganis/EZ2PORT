@@ -159,6 +159,44 @@ revision 2 and `../docs/PORTING.md` section 7 records what was wrong and why.
 Short version: the boundary was in the right place, but the seam described a 2D
 sprite blitter and `KGraphics` is a fixed-function multitexture D3D7 device.
 
+* **The READY sequence.** A stage does not begin on the frame it loads: the
+  original creates `BattleMode` @0x41c1a0 as the director's `pending` object
+  and `update2` @0x4249e0 returns before `start()` until it is done - so the
+  clock, the scroll, the keysounds and judgement are all held while
+  `READYCOUNT.str` runs its 380 frames of GET / READY / START, with three
+  sound cues 60 frames apart. `GAMEPLAY-AUDIT.md`.
+
+* **Choosing which card exclusive audio takes.** `hw:0,0` is card zero -
+  whatever the kernel enumerated first, which on a machine with a USB DAC or
+  HDMI in the mix is not the output anybody meant, and getting it wrong is
+  quiet: exclusive falls back to shared and the latency work does nothing.
+  `ez2play --audio-devices` lists what is actually here (no window, no `--exe`,
+  nothing opened), and the same list is the **AUDIO DEVICE** row on the test
+  menu's PORT SETTINGS page. `LATENCY.md`.
+
+* **Binding to real hardware, to 2EZConfig's scope.** A channel takes a key, a
+  pad **button** or a hat **direction**, and the two turntables take an axis
+  (with `reverse`), the **mouse**, or the **virtual** turntable driven by that
+  side's own scratch keys - the whole of what 2EZConfig binds for the EZ2DJ/AC
+  family, in the port's own `keys.ini`. Pad input arrives on the same
+  timestamped event path the keyboard does, so a pad player is not judged worse
+  than a keyboard player. Bind it on the machine's own screen (TEST MENU →
+  PORT SETTINGS → **INPUT MAP**) or with `ez2input --watch`, which prints what
+  to write for whatever you just pressed. `BINDINGS.md`.
+
+* **The cabinet's lamps.** `ez2/lamps.c` is the original's lamp logic
+  transcribed - 32 output channels in the four bytes `tick @0x40cc90` pushes at
+  ports `0x100`..`0x103`, the slot routing that makes a key lamp follow the
+  hand under it (`applyOutputs @0x40c940`, claim rule and all), and the four
+  screen shapes: the title's blink, the select screen's *different* blink, the
+  START lamps' invitation and `setPlayerLamps`' per-mode rows. Bindings are
+  **2EZConfig's**, on purpose - the same light names and the same output
+  numbering, so a board mapped there carries over unchanged - in
+  `~/.config/ez2port/lights.ini`. `ez2lights --walk` flashes every output in
+  turn so you can map one in a minute, and the test menu's **LIGHTING TEST**
+  row - visible and unserved until now - is the original's own page
+  (`TestLighting @0x476020`). `LIGHTS.md`.
+
 ## Build
 
     cmake -S port -B port/build

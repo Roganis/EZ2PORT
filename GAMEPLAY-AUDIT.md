@@ -1164,6 +1164,290 @@ is the owner's call, so it is in `NEEDS-OWNER.md`.
   their 127,441 texture references), 714 `.pvi`, 62,201 `.abm`, 179,542
   `.ssf`, 23 `.gds`.
 
+## Reported 2026-09-01: three CV2Mix defects
+
+Reported from play: the CV2 song select is silent, it opens a difficulty tab it
+should not have, and the field wears the wrong panel. Three separate causes,
+all of them the same shape - **CV2Mix is a container of ten modes and almost
+every screen branches on its flag**, and the port took the ordinary arm.
+
+### 1. The song select had no music
+
+`update2` @0x446540's pump says which voice each mode owns:
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+`m_bfd44` is `System\CV2Mix\ModeSelect\Modeselect.wav`, loaded with the LOOP
+flag by the ctor (src/songselectctor.cpp:918) - a 57-second bed. **CV2 plays a
+looping BGM; every other mode plays the cursor song's preview.**
+
+The port ran the preview path for all modes, and CV2's table **keys by
+NUMBER** - `92` for `11ambit-5o1` - so it asked for `system\preview\92.ssf`,
+found nothing, and the screen sat in silence. Now loaded once into the same
+handle the preview uses, so every teardown already frees it.
+
+### 2. It opened a difficulty tab
+
+**CV2Mix does not use tiers at all** - `ez2/songdb.h` already recorded the
+sweep: it names by `<song>-<variant>` and ships ONE chart per entry, all 99
+resolving that way, with the tier walk finding none of them. Confirmed again
+here: every entry returns exactly one chart. So the confirm now goes straight
+to the game, where the port was opening a page with one row on it.
+
+### 3. The field wore the wrong panel
+
+`PlayerSlot::m430b50` @0x430b50 picks the panel DIRECTORY on the CV2 flag -
+`"System\CV2Mix\%s\Panel", g_styleTag` against `"System\%s\Panel",
+g_modeName` - and `PlayerRecord::m465d90` @0x465d90 does the same for the
+scratch player. `ez2/pvi.c` tried the plain directory FIRST and CV2's only as a
+fallback, so a sub-mode that also exists on its own - 5KeyMix does - won, and a
+CV2 chart came up in 5KeyMix's field. They are different files:
+`system/5keymix/panel/STYLE_5KeyMix1_0.pvi` is 10,016 bytes,
+`system/CV2Mix/5keymix/panel/` 6,836.
+
+**And the style number is fixed at ONE under CV2.** Both setups build
+`STYLE_<tag>1_` (the scratch player hard-codes `STYLE_ScratchMix1_%d.pvi`);
+neither consults the song select's style cycler, which belongs to the ordinary
+modes. The port was passing the cycler and asking for a variant CV2 does not
+ship.
+
+`ez2_pvi_load_variant` and `ez2_skin_load_ex` now take a `cv2` flag that
+decides which directory wins; the other is still tried as a fallback, so a tree
+missing one still gets a field rather than none.
+
+**Not verified by running it.** The BGM and the panel are confirmed loaded (the
+path resolves, the file differs); the confirm going straight to the game is on
+the interactive path, which autoplay bypasses - the reporter is the test.
+
+## Reported 2026-08-31: ScratchMix played like 5-key
+
+Reported from play: turntable mode plays like 5KeyMix, when it should be *hold
+the notes and validate them by scratching*. Correct - and the reason the port
+got it wrong is that **the mode's lane map gives nothing away**. Its own `.gds`
+(`system\scratchmix\ScratchMix.gds`) declares a perfectly ordinary layout -
+five key lanes on codes 10..14, the turntable on 15/16, the pedal on 17 - so a
+port that reads the descriptor and stops there builds a 5-key game, which is
+exactly what happened.
+
+**ScratchMix is a fret-and-strum game**, and that lives in the director, not
+the descriptor. `GFMainGameDirector::m45d200` @0x45d200 - GF *is* ScratchMix
+(include/ezscreen.h:804) - splits its keys into two roles:
+
+* **the TURNTABLE is the STRUM.** Codes 0x0f/0x10 (0x17/0x18 for side two) are
+  read as a PAIR and drive `pick`, with a latch that counts up while held and
+  drops past six frames (`if (bx[0] > 6) { pick = 0; bx[0] = 0; }`). The entry
+  is marked on the judge (`setF0(lane, 1)`) and never judged as a lane;
+* **the five keys are FRETS, and alone they do nothing.** The arm forces a
+  held fret's state to 1 whenever no strum is latched - `if (bx[0] == 0 &&
+  bx[2] == 0) st = 1;` - so it never CHANGES, and the dispatcher below only
+  fires on a change. A press reaches the player exactly when a fresh strum
+  lands with the fret down: `if (pick == 2) if (st == 2) if (bx[0] > 0 ||
+  bx[2] > 0) handleEvent(i, 1)` - kind 1, judgePress
+  (`PlayerRecord::handleEvent` @0x466da0, whose header note also records that
+  **the scratch game has no kind 3**: no held-key pump, so no hold
+  instalments).
+
+**The shipped charts agree, and that is the check that settles it.** A
+ScratchMix chart carries every note on its five Lines; the turntable and pedal
+tracks are EMPTY, and there is not one hold-length note in the file. So the
+"hold" in the report is the fret key in your hand, not a hold note - and the
+mode having no holds at all is why the hold pump is missing from its judge.
+
+Built in `tools/ez2play.c`: a fret press outside the latch sounds nothing and
+judges nothing; a strum arms the latch and then plays and judges every fret
+that is down; a fret pressed inside the latch still counts. The pedal is
+excluded from the fret set, as `m45d200`'s own `code != 0x11 && code != 0x19`
+excludes it.
+
+**Two knowing divergences.** The latch is six frames measured in milliseconds
+(the play loop is not paced - see the entry above), and it runs from the strum
+rather than from the scratch still being held; the original drops `pick` when
+the scratch is released, which this does not model. Both are noted here rather
+than hidden.
+
+**Not verified by running it.** Autoplay bypasses the input path entirely, so
+`play_autoplay` proves only that nothing regressed - ScratchMix still
+autoplays 686/686 KOOL. The strum itself needs hands on a keyboard, and the
+reporter is the test.
+
+## Reported 2026-08-31: GET READY START ran ~80x too fast
+
+Reported from play, the day after the READY sequence was built: it goes by in
+an instant. Measured, and it was **about eighty times** too quick - the whole
+380-frame clip in roughly 79 ms.
+
+The clip is authored at **60 fps** (`fps` is 60 in every `.str` the game
+ships). I advanced it one frame per loop ITERATION, which is only the same
+thing if the loop runs at 60. It does not:
+
+* every OTHER screen in `ez2play` paces itself - `ezSleepMs(16)`, commented
+  "the clip's own frame rate" in `run_clip_screen`, and `ezSleepMs(fast ? 0 :
+  16)` on the mode select - so a per-iteration counter is right on those;
+* the **PLAY loop deliberately does not**, so the picture is as fresh as the
+  compositor will take it (`../LATENCY.md`: the loop never calls
+  `SDL_GL_SetSwapInterval`, and even a vsynced loop would be 240 on this
+  screen). Measured here: **~4,800 iterations a second**.
+
+So the count now advances on a real clock and derives its frame from elapsed
+milliseconds at the clip's own 60. Measured after the fix:
+
+| clock | result |
+| --- | --- |
+| real | count ends after **6334 ms** - the 380 frames it is authored for |
+| `--fast` | 6333 ms of clip time in 379 iterations, deterministic for tests |
+
+**The same mistake was in the lamps**, unreported because it needs hardware to
+see: `ez2_lamps_blink` is "fifteen frames of thirty" and BattleMode's pulse
+"forty of sixty", and both were stepping once per iteration inside the same
+unpaced loop - a one-second blink at 4,800 Hz. `ez2_lights_frame` now takes an
+`advance` flag saying whether this iteration is a 60 Hz tick; the tracking, the
+routing and the hardware write still happen every call, because those follow
+the buttons rather than the clock.
+
+**The rule this leaves behind:** a `.str` is a 60 fps artefact, and anything
+driven by its frame number has to be driven by a clock. Only the paced screens
+may count iterations, and the play loop is not one of them.
+
+## Reported 2026-08-31: the mode select handed over too fast - AND THE FIX WAS WRONG
+
+Reported from play: the mode select cuts to the song select faster than the
+attract screen cuts to the mode select. I read `ModeSelectDirector::update2`
+@0x44c860's case 3, found its 65-frame `Mode_Intro.str` hold, and built it into
+`run_mode_select`. **The reporter then saw the transition play twice, which is
+what it now did**, and reverted is where it stands.
+
+**The port already had it.** `run_mode_intro` (tools/ez2play.c) models
+`DrawModeIntroDirector` @0x46a260 - a screen of its own that attaches the same
+`VF_ModeInout\Mode_Intro.str`, stamps the mode's plate into cells 4 and 5, and
+plays `ModeIntro.wav` - and the session already ran it between the mode select
+and the first song select, with a comment saying so in as many words: *"the
+intro a player actually sees is the one between mode select and the first song
+select (DrawModeIntroDirector), so play it here, once."* Adding the mode
+select's own copy made two.
+
+**The lesson is the cheap one and I paid full price for it:** grep for the
+asset before building the behaviour. `Mode_Intro.str` was already in this file,
+with its address, its cell numbers and a note about why it runs where it runs.
+One `grep Mode_Intro` before writing a line would have found all of it.
+
+**What is still genuinely open.** The reconstruction really does show
+`Mode_Intro.str` in two places - `ModeSelectDirector`'s `m_1a40` under case 3
+(setCell **1** and 5) *and* `DrawModeIntroDirector`'s `m_10` (setCell **4** and
+5) - and case 3 really does gate the screen's exit on `m_1a40.isDone() &&
+f9434 >= 0x1a4`. Whether the cabinet therefore plays the animation twice, or
+whether the two are one continuous moment, is not settled by reading: the
+reporter says twice is wrong, and that is the only evidence either way. So the
+hold is NOT built, and if the hand-off still feels quick the thing to try is a
+wait that does not replay the art - the BGM stop and a held last frame - rather
+than a second run of the clip.
+
+Also read while there, and untouched: case 3 stops the BGM on entry, and update
+@0x44c1c0 draws `fadeBlack` only in states 0 and 2, so no fade runs under the
+intro on the cabinet.
+
+## Reported 2026-08-31: the stage began the instant it loaded
+
+Reported from play: a song should not start the moment the gameplay scene
+appears - there is a READY sequence first. Correct, and the port had none: it
+opened the chart and started the clock on the same frame.
+
+The original holds the whole stage. `BattleMode` @0x41c1a0 is created beside
+the director as its `pending` object (src/maingame.cpp, three sites), and
+`EZ2DJMainGameDirector::update2` @0x4249e0 opens with
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+so until the overlay is done nothing ticks - no clock, no scroll, no keysound,
+no judgement, and `start()` has not been called. `pending->ready` is
+BattleMode's `m_f2d`, which `update` @0x41c8e0 latches when its `chart0`
+reports done.
+
+**What chart0 is.** The ctor (src/panels.cpp) picks `BATTLE_READY.str` for a
+real two-up keys battle (`countListA() > 1 && g_modeIndex != 1`) and
+`READYCOUNT.str` otherwise. Both are **380 frames at 60 fps - 6.3 seconds** -
+and their ten layers are the sequence: an instruction plate early on
+(`count.bmp`, which is Korean text reading roughly "adjust your speed, the game
+starts soon" - *not* a numeral strip, despite the file's name), then **GET**,
+**READY**, and **START** (**FIGHT** on the battle clip).
+
+**The three cues** are `update2` @0x41c660's, off chart0's own frame counter:
+
+| frame | sound | at 60 fps |
+| --- | --- | --- |
+| 205 | `Battle-01` | 3.42 s |
+| 265 | `Battle-01` again, stopped and rewound first | 4.42 s |
+| 325 | `Battle-02` | 5.42 s |
+
+Sixty frames apart - one a second. `Battle-01` is 311 ms and `Battle-02` is
+1289 ms, so the shape is two short marks and a longer one on START.
+
+Under the CV2 flag the clip is `System\CV2Mix\BattleMode\READYCOUNT.str`, 196
+frames, and the cues move to 25/85/145 - the same three sounds at the same
+spacing. **CV2Mix's own style (`g_mixStyle == 7`) has no count at all**:
+`update` @0x41c8e0 latches `m_f2d` outright.
+
+Built in `tools/ez2play.c`: the clip and its two samples load with the stage,
+the loop re-bases the clock every frame while the count runs (so `now` stays at
+zero and nothing ages, sounds or judges), the cues fire off the clip's frame,
+and the overlay draws over the field. The lamp pulse in `scene/lights.c`
+already keyed off the same `chart0.f8 >= 0xcd` gate.
+
+**Not modelled:** the original's skip. `update2` clears chart0 and latches the
+flag on `getState(0) == 2` (and `getState(0x26)` also skips the channel), but
+slot 0 is the source-0 entry on keyState bit 0x1b and the port has no name for
+that button - so there is nothing honest to bind it to yet. `--frames` bounds
+it for tests, and every stage test in the suite still passes with the extra
+380 frames in its budget.
+
+## Reported 2026-08-31: an off-rate sample was cut at HALF its length
+
+Reported from play, on **m-police**: the first long notes cut off midway
+through the hold. Confirmed, found and fixed - and it was the one part of the
+audio path no sweep had covered, because the sweeps all check that a file
+*parses*, not that it *plays to the end*.
+
+The live mixer stopped a voice when its **output** cursor reached the sample's
+**source** frame count:
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+`cursor` counts output frames. At 44.1 kHz the two numbers are the same and
+everything was correct; a 22.05 kHz sample needs *two* output frames per source
+frame, so it was cut at exactly half its length. The end of a sample is a fact
+about the **source** position, which is what the fix tests.
+
+Why it survived this long, and why m-police:
+
+* **8% of the shipped library is 22.05 kHz** (344 of a 4,000-file sample), so
+  most songs sound almost entirely right;
+* **m-police is 48%** - 57 of its 118 samples - and its held notes are pads
+  and a guitar, all 22.05 kHz. `1-Pad-01-01` is 1,826 ms and was stopping at
+  913, inside a 1,611 ms hold. That is audible as the hold going quiet
+  halfway, which is exactly what was reported;
+* **`ez2render`'s offline mixer had it right all along**, testing the source
+  position - so a chart rendered to a WAV sounded correct and the same chart
+  in the game did not. Two copies of one rule, and only one of them wrong.
+
+Measured before and after, dummy driver, relative to a 44.1 kHz reference in
+the same song:
+
+| sample | rate | before | after |
+| --- | --- | --- | --- |
+| `1-reverse-01` | 44100 | 492 | 492 (unchanged) |
+| `1-Guitar-01-01` | 22050 | 355 | **695** |
+| `1-Pad-01-01` | 22050 | 654 | **1294** |
+| `1-Pad-01-03` | 22050 | 660 | **1296** |
+
+The rule now lives once, in `ez2_ssf_src_frame` / `ez2_ssf_at_end`
+(`ez2/ssf.h`), and both mixers call it. `tests/test_audio.c` pins it with
+m-police's own numbers, so the half-length cut cannot come back quietly.
+
+**Not the same thing:** the very first hold in the 5KeyMix chart (tick 432) is
+`1-reverse-01`, a *reverse* cymbal - it swells from silence to a hit at its
+end because that is what the sample is, and it is at 44.1 kHz so it was never
+truncated. If a long note still seems to arrive late rather than short, that
+one is the sample behaving correctly and is worth separating from the rest.
+
 * the judgement windows, the +3-tick widening (`ez2play.c` cites @0x430793)
   and the grader itself - see the second pass above
 * the hold machine end to end - findings 1-14 of `PORT-DELTAS.md`

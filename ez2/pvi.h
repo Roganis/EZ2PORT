@@ -154,8 +154,17 @@ int ez2_pvi_load(const char *root, const char *mode_name, int style, int player,
 
 /* The same with the black-panel option: `black` nonzero loads the
  * "STYLE_<mode><style>_Black_<player>.pvi" spelling. */
+/* `cv2` says the chart is playing inside CV2Mix, and it decides WHICH panel
+ * directory wins. A CV2 chart plays one of the ten sub-modes, and the game
+ * takes that sub-mode's panel from under `System\CV2Mix\` unconditionally -
+ * PlayerSlot::m430b50 @0x430b50 branches on the CV2 flag for the directory
+ * (`"System\\CV2Mix\\%s\\Panel", g_styleTag` against
+ * `"System\\%s\\Panel", g_modeName`) and PlayerRecord::m465d90 @0x465d90 does
+ * the same for the scratch player. Without the flag the plain directory is
+ * tried first and a sub-mode that also exists on its own - 5KeyMix does -
+ * wins, which is how a CV2 chart ended up wearing 5KeyMix's field. */
 int ez2_pvi_load_variant(const char *root, const char *mode_name, int style,
-                         int player, int black, ez2_pvi *out,
+                         int player, int black, int cv2, ez2_pvi *out,
                          char *dir_out, size_t dir_n);
 
 #ifdef __cplusplus

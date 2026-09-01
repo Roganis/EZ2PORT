@@ -40,9 +40,10 @@ void      ez2_skin_free(ez2_skin *s);
 /* `style` is the play field's STYLE_<mode><style>_<player>.pvi number, ONE
  * BASED as the filenames are - the song select's pedal cycles it while the
  * option panel is up (g_37dcf1c + 1). Out of range falls back to 1. */
+/* `cv2` picks the CV2 panel directory - see ez2/pvi.h. */
 ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
                            int black, int note_style,
-                           int style);
+                           int style, int cv2);
 
 /* The groove light's pulse period - one beat, 60000/bpm; the front plate
  * fades across it and snaps back (m42cf40 @0x42cf40's second layer). Zero

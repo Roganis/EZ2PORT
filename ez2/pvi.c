@@ -400,12 +400,12 @@ int ez2_pvi_parse(const char *text, size_t n, ez2_pvi *out)
 int ez2_pvi_load(const char *root, const char *mode_name, int style, int player,
                  ez2_pvi *out, char *dir_out, size_t dir_n)
 {
-    return ez2_pvi_load_variant(root, mode_name, style, player, 0, out,
+    return ez2_pvi_load_variant(root, mode_name, style, player, 0, 0, out,
                                 dir_out, dir_n);
 }
 
 int ez2_pvi_load_variant(const char *root, const char *mode_name, int style,
-                         int player, int black, ez2_pvi *out,
+                         int player, int black, int cv2, ez2_pvi *out,
                          char *dir_out, size_t dir_n)
 {
     char rel[300], full[2048];
@@ -418,15 +418,26 @@ int ez2_pvi_load_variant(const char *root, const char *mode_name, int style,
 
     if (root == 0 || mode_name == 0 || out == 0)
         return 0;
-    /* Directly under system/, then under system/CV2Mix/ - a CV2 chart plays
-     * one of the ten sub-modes and its skin lives beside that sub-mode's
-     * .gds (the CV2 directors build "System\CV2Mix\<tag>\..." @0x423f40). */
-    snprintf(rel, sizeof rel, "system\\%s\\panel\\STYLE_%s%d_%s%d.pvi",
-             mode_name, mode_name, style, blk, player);
-    if (!ez2_vfs_resolve(root, rel, full, sizeof full)) {
+    /* WHICH DIRECTORY FIRST is what `cv2` decides - see the header. Inside
+     * CV2Mix the sub-mode's own panel under System\CV2Mix\ is the one the
+     * game uses; outside it, the mode's own. The other is still tried as a
+     * fallback, so a tree missing one still gets a field rather than none. */
+    if (cv2)
         snprintf(rel, sizeof rel,
                  "system\\CV2Mix\\%s\\panel\\STYLE_%s%d_%s%d.pvi",
                  mode_name, mode_name, style, blk, player);
+    else
+        snprintf(rel, sizeof rel, "system\\%s\\panel\\STYLE_%s%d_%s%d.pvi",
+                 mode_name, mode_name, style, blk, player);
+    if (!ez2_vfs_resolve(root, rel, full, sizeof full)) {
+        if (cv2)
+            snprintf(rel, sizeof rel,
+                     "system\\%s\\panel\\STYLE_%s%d_%s%d.pvi",
+                     mode_name, mode_name, style, blk, player);
+        else
+            snprintf(rel, sizeof rel,
+                     "system\\CV2Mix\\%s\\panel\\STYLE_%s%d_%s%d.pvi",
+                     mode_name, mode_name, style, blk, player);
         if (!ez2_vfs_resolve(root, rel, full, sizeof full))
             return 0;
     }

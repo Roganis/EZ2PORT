@@ -109,6 +109,11 @@ void         ezSetTextScale(int scale);
 #define SCREEN_H      480
 #define JUDGE_LINE    400.0f     /* where notes are hit */
 #define LEAD_IN_MS    3000       /* silence before the first note */
+/* HOW LONG A STRUM STAYS LIVE. m45d200 @0x45d200 counts the latch up while
+ * the scratch is held and drops it past SIX - `if (bx[0] > 6) { pick = 0;
+ * bx[0] = 0; }` - so the window is six frames of the cabinet's 60 Hz. In
+ * milliseconds because the play loop is not paced (see the READY count). */
+#define STRUM_WINDOW_MS (6.0 * 1000.0 / 60.0)
 #define MAX_NOTES     32768
 
 /* ---- the canvas ----------------------------------------------------------
@@ -2979,6 +2984,9 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
     g_screen = "select";
     lights_off();
     int frames = 0, picked = 0;
+    /* CV2Mix differs from every other mode on this screen in three ways -
+     * its music, its confirm, and its panel. See the three blocks below. */
+    const int cv2m = (ez2_mode_from_name(mode_name) == EZ2_MODE_CV2);
     /* THE DIFFICULTY PHASE - m444ae0 @0x444ae0's state 5, the port's shape:
      * START on a song opens the tier pick instead of playing at once. The
      * wheel freezes, the scratch and level keys move the TIER - the disc's
@@ -3177,7 +3185,37 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
         /* The preview waits for the game's own dwell - the idle counter
          * @0x43b8d0 reaches 0x1e ticks after the last step (the old 20-frame
          * guess is retired). */
-        if (prev_for != st->cursor && ez2_select_wheel_wants_preview(&wheel) &&
+        /* CV2MIX PLAYS A LOOPING BGM, NOT PER-SONG PREVIEWS.
+         *
+         * update2 @0x446540's pump says it outright - "restart whichever
+         * voice this mode owns":
+         *
+         *     (a quoted block of the reconstruction is left out of this copy)
+         *
+         * and the ctor loads m_bfd44 as
+         * `System\CV2Mix\ModeSelect\Modeselect.wav` with the LOOP flag set
+         * (src/songselectctor.cpp:918). The port ran the preview path for
+         * every mode, and CV2's table keys by NUMBER - "92" for `11ambit-5o1`
+         * - so it asked for `system\preview\92.ssf`, found nothing, and the
+         * screen sat in silence. That is the reported "no background music".
+         *
+         * Loaded into `prev` deliberately: it is the same handle the preview
+         * uses, so every teardown on this screen already stops and frees it. */
+        if (cv2m && prev_for != -2) {
+            char bp[2048];
+
+            /* Tried ONCE, whether or not it loads - keyed on the cursor
+             * sentinel rather than on `prev` being null, or a tree without the
+             * file would re-resolve a path every frame for the whole screen. */
+            prev_for = -2;
+            if (ez2_vfs_resolve(root,
+                                "system\\CV2Mix\\ModeSelect\\ModeSelect.ssf",
+                                bp, sizeof bp) &&
+                (prev = ezSoundLoad(bp)) != 0)
+                ezSoundPlay(prev, 1);
+        }
+        if (!cv2m &&
+            prev_for != st->cursor && ez2_select_wheel_wants_preview(&wheel) &&
             st->cursor >= 0 && st->cursor < db->count) {
             char pp[2048], leaf[160];
 
@@ -3335,6 +3373,20 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                     break;
                 }
                 if (phase == 0) {
+                    /* CV2MIX HAS NO SECOND TAB. Its table does not use tiers
+                     * at all - it names by `<song>-<variant>` and ships ONE
+                     * chart per entry (ez2/songdb.h records the sweep: all 99
+                     * resolve that way and the tier walk finds none of them) -
+                     * so there is nothing for a difficulty page to offer and
+                     * the confirm goes straight to the game. */
+                    if (cv2m && st->chart_count > 0) {
+                        *out = st->charts[0];
+                        picked = 1;
+                        fade_leave(&fd, frames);
+                        if (snd_decide)
+                            ezSoundPlay(snd_decide, 0);
+                        break;
+                    }
                     if (st->chart_count > 0) {
                         phase = 1;
                         phase_age = 0;
@@ -6969,6 +7021,14 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     double now_tick = 0.0;                     /* the scroll's cursor */
     int    o_bga = 1;                          /* resolved from the ini */
     int    sample_count = 0;
+    /* THE READY COUNT - see the block above the load below. */
+    ez2_bga_clip *ready_clip = 0;
+    EzSound      *ready_a = 0, *ready_b = 0;
+    int           ready_frame = 0, ready_total = 0;
+    double        ready_ms = 0.0, ready_at = -1.0;
+    int           ready_cue[3];
+    int           ready_fired[3];
+    int           counting = 0;
     /* Last frame's instalments-owed per lane - a fall means the pump paid
      * one, which is when the held note's effect re-fires. */
     long   hold_owed[24];
@@ -7022,6 +7082,8 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
      * falls down it. CatchMainGameDirector::m46d360 @0x46d360 is the whole
      * of it - the mover and the lane-open test both. */
     int   catch_mode = 0;
+    int   scratch_mode = 0;
+    double strum_until = -1.0;
     float paddle_x = 0.0f, paddle_half = 65.0f;
     int   paddle_open[EZ2_MAX_LANES];
     long total_notes = 0;
@@ -7098,6 +7160,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     /* THE PADDLE'S HALF-WIDTH, m46d360's own ladder: 65 by default, 47 in
      * extreme mode, and the hidden/race arms the port does not expose. */
     catch_mode = (id.mode == EZ2_MODE_CATCH);
+    scratch_mode = (id.mode == EZ2_MODE_SCRATCH);
     paddle_half = 65.0f;
     duo = (o->players >= 2) && gds_ok;
     if (duo) {
@@ -7144,17 +7207,26 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
 
     /* The skin: the game's own field for this mode, if the tree has it. */
     if (g_skin) { ez2_skin_free(g_skin); g_skin = 0; }
+
     if (root) {
         /* The mode's canonical name (the filename spells EZ2CATCH "catch"),
          * or the CV2 sub-mode's. */
-        const char *skin_mode = (id.mode == EZ2_MODE_CV2 && gds_mode != id.mode_name)
+        int cv2 = (id.mode == EZ2_MODE_CV2);
+        const char *skin_mode = (cv2 && gds_mode != id.mode_name)
                               ? gds_mode : ez2_mode_name(id.mode);
+        /* THE CV2 PANEL, AND ITS STYLE IS FIXED AT ONE. The keys player's
+         * setup @0x430b50 builds `STYLE_%s1_` from the CV2 style tag and the
+         * scratch player's @0x465d90 hard-codes `STYLE_ScratchMix1_%d.pvi` -
+         * neither consults the style cycler, which is the song select's and
+         * belongs to the ordinary modes. Passing the cycler here asked for a
+         * variant CV2 does not ship. */
+        int style = cv2 ? 1 : g_mix_style + 1;
+
         g_skin = ez2_skin_load_ex(root, skin_mode, 0, o->black,
-                                  o->note_style,
-                                   g_mix_style + 1);
+                                  o->note_style, style, cv2);
         if (g_skin)
-            printf("skin: %s's own STYLE_%s%d_0.pvi - the game's field\n",
-                   skin_mode, skin_mode, g_mix_style + 1);
+            printf("skin: %s's own STYLE_%s%d_0.pvi%s - the game's field\n",
+                   skin_mode, skin_mode, style, cv2 ? " (CV2Mix's)" : "");
     }
     /* WHICH EDGE THIS FIELD BELONGS TO. Two-player modes put 1P hard against
      * the left edge and 2P against the right; single-field modes sit centred.
@@ -7301,6 +7373,72 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     if (o_bga && root && id.stem[0] &&
         ez2_bga_open(root, id.stem, &bga) != EZ2_BGA_OK)
         bga = 0;
+
+    /* --- THE READY COUNT, and the stage waits for it ------------------------
+     *
+     * A stage does not begin on the frame it is loaded. `BattleMode` @0x41c1a0
+     * is created alongside the director (src/maingame.cpp, three sites) as its
+     * `pending` object, and EZ2DJMainGameDirector::update2 @0x4249e0 opens:
+     *
+     *     (a quoted block of the reconstruction is left out of this copy)
+     *
+     * so until the overlay says it is done, nothing ticks: no clock, no
+     * scroll, no keysound, no judgement. `pending->ready` is BattleMode's
+     * `m_f2d`, and update @0x41c8e0 latches it when its chart0 reports done.
+     *
+     * chart0 is the countdown clip, picked by the ctor (src/panels.cpp):
+     * `BATTLE_READY.str` for a real two-up keys battle (`countListA() > 1 &&
+     * g_modeIndex != 1`), `READYCOUNT.str` otherwise. Both are 380 frames at
+     * 60 fps - 6.3 seconds - and their layers are the art: READY, the 3-2-1
+     * numerals off `count.bmp`, then START (or FIGHT on the battle one).
+     *
+     * The three voice cues are update2 @0x41c660's, off chart0's own frame:
+     * Battle-01 at 205, Battle-01 AGAIN at 265 (stopped and rewound first),
+     * Battle-02 at 325 - sixty frames apart, one a second, which is what
+     * makes it a count of three. Under the CV2 flag the clip is 196 frames
+     * and the cues are 25/85/145; the same three sounds, the same spacing.
+     *
+     * NOT for CV2Mix's own style (g_mixStyle == 7), where update @0x41c8e0
+     * latches m_f2d outright and there is no count at all. */
+    {
+        static const char *const kReadyDir[2] = {
+            "system\\BattleMode\\", "system\\CV2Mix\\BattleMode\\"
+        };
+        int cv2 = (id.mode == EZ2_MODE_CV2);
+        char leaf[256], full[2048];
+
+        /* countListA() > 1 && g_modeIndex != 1 - a real two-up keys battle
+         * gets FIGHT where one player gets START. RubyMix (1) is excluded by
+         * the original, which is why the test is on the mode and not just on
+         * the count. */
+        snprintf(leaf, sizeof leaf, "%s%s", kReadyDir[cv2],
+                 (duo && game_mode_index(gds_mode) != 1) ? "BATTLE_READY.str"
+                                                         : "READYCOUNT.str");
+        if (root && ez2_vfs_resolve(root, leaf, full, sizeof full))
+            ready_clip = ez2_bga_clip_open(full);
+        if (ready_clip) {
+            ready_total = ez2_bga_clip_frames(ready_clip);
+            if (ready_total <= 0) {
+                ez2_bga_clip_free(ready_clip);
+                ready_clip = 0;
+            }
+        }
+        if (ready_clip) {
+            ready_cue[0] = cv2 ? 0x19 : 0xcd;
+            ready_cue[1] = cv2 ? 0x55 : 0x109;
+            ready_cue[2] = cv2 ? 0x91 : 0x145;
+            ready_fired[0] = ready_fired[1] = ready_fired[2] = 0;
+            snprintf(leaf, sizeof leaf, "%sBattle-01.ssf", kReadyDir[cv2]);
+            if (ez2_vfs_resolve(root, leaf, full, sizeof full))
+                ready_a = ezSoundLoad(full);
+            snprintf(leaf, sizeof leaf, "%sBattle-02.ssf", kReadyDir[cv2]);
+            if (ez2_vfs_resolve(root, leaf, full, sizeof full))
+                ready_b = ezSoundLoad(full);
+            counting = 1;
+            printf("  ready count: %d frames, cues at %d/%d/%d\n",
+                   ready_total, ready_cue[0], ready_cue[1], ready_cue[2]);
+        }
+    }
 
     /* --- split the chart into lanes and backing --- */
     for (t = 0; t < chart.track_count; t++) {
@@ -7539,6 +7677,66 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         } else {
             now = (double)((use_wall ? ezTimeMs() : ezAudioTimeMs()) - start_ms);
         }
+
+        /* THE READY COUNT holds the whole stage, exactly as @0x4249e0's
+         * `if (pending->ready == 0) return;` does: the clock is re-based every
+         * frame so `now` stays at zero, which is what keeps the scroll still,
+         * the backing silent and every note unaged. Only the overlay moves. */
+        if (counting) {
+            int c;
+
+            if (fast)
+                vclock = 0.0;
+            else
+                start_ms = use_wall ? ezTimeMs() : ezAudioTimeMs();
+            now = 0.0;
+
+            /* THE CLIP IS AUTHORED AT 60 fps AND THIS LOOP IS NOT PACED.
+             *
+             * Every other screen sleeps ~16 ms an iteration (`ezSleepMs(16)` -
+             * "the clip's own frame rate"); the PLAY loop deliberately does
+             * not, so the picture is as fresh as the compositor will take it.
+             * LATENCY.md measures the result: ~770 iterations a second, and on
+             * a 240 Hz screen even a vsynced loop would be four times 60.
+             *
+             * So one clip frame per iteration is not a frame rate, it is
+             * whatever the machine happens to manage - here it burned all 380
+             * frames in about half a second, which is what "way too fast"
+             * was. The count advances on a REAL clock instead, and the frame
+             * is derived from elapsed milliseconds at the clip's own 60. */
+            if (ready_at < 0.0)
+                ready_at = fast ? 0.0 : (double)ezTimeMs();
+            if (fast)
+                ready_ms += 1000.0 / 60.0;   /* one clip frame an iteration */
+            else
+                ready_ms = (double)ezTimeMs() - ready_at;
+            ready_frame = (int)(ready_ms * 60.0 / 1000.0);
+
+            for (c = 0; c < 3; c++) {
+                EzSound *snd = (c == 2) ? ready_b : ready_a;
+
+                if (ready_fired[c] || ready_frame < ready_cue[c] || !snd)
+                    continue;
+                ready_fired[c] = 1;
+                /* The second cue STOPS AND REWINDS the first sample before
+                 * replaying it - update2 @0x41c660 spells that out, and it
+                 * matters because Battle-01 is 311 ms and the cues are a
+                 * second apart, so the two never overlap anyway; doing it the
+                 * original's way costs nothing and keeps the shape. */
+                ezSoundStop(snd);
+                ezSoundPlay(snd, 0);
+            }
+            if (ready_frame >= ready_total) {
+                counting = 0;
+                /* start() fires on the frame after the latch, so the song's
+                 * clock begins here and not when the stage was loaded. */
+                if (fast)
+                    vclock = 0.0;
+                else
+                    start_ms = use_wall ? ezTimeMs() : ezAudioTimeMs();
+            }
+        }
+
         /* update2 @0x4249e0's give-up: a start key held five seconds
          * leaves the stage (heldFor(4/5) >= 5000). The stage ends, it is
          * not a quit - the session goes on to the result. */
@@ -7573,6 +7771,9 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         nev = ezInputEvents(ev, 32);
         for (i = 0; i < nev; i++) {
             int lane = -1;
+            /* Which lanes this event actually plays. One, normally; in
+             * ScratchMix a strum fires every fret that is down. */
+            int fire[EZ2_MAX_LANES], nfire = 0, fi;
 
             /* Channel to lane. The scratch is two directions onto one lane;
              * beyond that this is positional and follows mode.c's order,
@@ -7666,6 +7867,12 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             if (lane < 0 || lane >= lane_count)
                 continue;
             lane_down[lane] = ev[i].down;
+            /* NOTHING JUDGES AND NOTHING SOUNDS while the count runs -
+             * update2 @0x4249e0 returns before any of it. Hammering the keys
+             * over the countdown must not spend the notes waiting behind
+             * it. */
+            if (counting)
+                continue;
             if (!ev[i].down || auto_play)
                 continue;
             /* IN EZ2CATCH A KEY IS NOT A NOTE. m46d360 @0x46d360 reads keys
@@ -7678,6 +7885,73 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             if (catch_mode)
                 continue;
 
+            /* --- SCRATCHMIX IS A FRET-AND-STRUM GAME -------------------
+             *
+             * GFMainGameDirector::m45d200 @0x45d200 is the mode's own input
+             * scanner and it is not a keys game at all. Two roles:
+             *
+             *   the TURNTABLE is the STRUM. Codes 0x0f/0x10 (and 0x17/0x18
+             *   for side two) are read as a pair and drive `pick`, with a
+             *   latch that counts up while held and expires past six frames;
+             *   the entry is marked on the judge (`setF0(lane, 1)`) and
+             *   never judged as a lane of its own.
+             *
+             *   the FIVE KEYS are FRETS, and alone they do nothing. The arm
+             *   forces a held fret's state to 1 whenever no strum is latched
+             *   (`if (bx[0] == 0 && bx[2] == 0) st = 1;`) - so it never
+             *   CHANGES, and the dispatcher below it only fires on a change.
+             *   A press reaches the player exactly when a fresh strum lands
+             *   with the fret held: `if (pick == 2) if (st == 2) if (bx[0] >
+             *   0 || bx[2] > 0) handleEvent(i, 1)` - kind 1, judgePress
+             *   (PlayerRecord::handleEvent @0x466da0).
+             *
+             * The shipped charts agree: ScratchMix's five Lines carry every
+             * note, its turntable and pedal tracks are EMPTY, and there is
+             * not one hold in them - the "hold" is the fret key in your hand
+             * while you scratch.
+             *
+             * So the fret's own press sounds nothing and judges nothing; the
+             * strum below does both, for every fret held at that moment. */
+            nfire = 0;
+            if (scratch_mode) {
+                int strum = (ev[i].channel == EZ_IN_SCRATCH_UP ||
+                             ev[i].channel == EZ_IN_SCRATCH_DOWN ||
+                             ev[i].channel == EZ_IN_P2_SCRATCH_UP ||
+                             ev[i].channel == EZ_IN_P2_SCRATCH_DOWN);
+
+                if (strum) {
+                    /* The strum: arm the latch, then play and judge every
+                     * fret already down. The turntable's own lane carries no
+                     * notes and is not judged here. */
+                    int L;
+                    /* The PEDAL is not a fret. m45d200's arm excludes codes
+                     * 0x11 and 0x19 outright (`code != 0x11 && code != 0x19`)
+                     * - they are the effector chord in race mode - and the
+                     * shipped charts put nothing on that lane anyway, so
+                     * firing it would only sound a note that is not there. */
+                    int pedal = gds_ok
+                              ? ez2_gds_lane_for_key(&gds, 0, EZ2_GDS_PEDAL)
+                              : -1;
+
+                    strum_until = now + STRUM_WINDOW_MS;
+                    for (L = 0; L < lane_count && nfire < EZ2_MAX_LANES; L++)
+                        if (L != lane && L != pedal && lane_down[L])
+                            fire[nfire++] = L;
+                } else if (ev[i].channel == EZ_IN_PEDAL ||
+                           ev[i].channel == EZ_IN_P2_PEDAL) {
+                    continue;   /* not a fret - see the strum arm above */
+                } else if (strum_until >= 0.0 && now <= strum_until) {
+                    /* A fret pressed INSIDE the latch still counts - it stays
+                     * up for six frames after the scratch, so fretting a
+                     * moment late is a hit rather than a miss. */
+                    fire[nfire++] = lane;
+                } else {
+                    continue;   /* a fret alone is silent and unjudged */
+                }
+            } else {
+                fire[nfire++] = lane;
+            }
+
             /* THE KEYSOUND FIRES FIRST, and unconditionally - reseedLane
              * @0x40ffa0 has no window, so a press between notes still
              * sounds the nearer neighbour. Judgement is a separate
@@ -7688,7 +7962,9 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
              * then retrigger (m40f520). Two lanes carrying the same sample
              * at opposite pans are then two voices rather than one fought
              * over, which is what 11stargazer's paired long notes need. */
-            {
+            for (fi = 0; fi < nfire; fi++) {
+              int lane = fire[fi];
+              {
                 int k = keysound_pick(lane, now);
                 EzSound *src = (k >= 0 && g_notes[k].key_index < EZ2_EZI_SLOTS)
                              ? g_samples[g_notes[k].key_index] : 0;
@@ -7783,6 +8059,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                         last_judge_at = now;
                     }
                 }
+              }
             }
         }
 
@@ -8316,6 +8593,9 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     if (bga)
         ez2_bga_close(bga);
     fx_free(&fx);
+    if (ready_clip) ez2_bga_clip_free(ready_clip);
+    if (ready_a) { ezSoundStop(ready_a); ezSoundFree(ready_a); }
+    if (ready_b) { ezSoundStop(ready_b); ezSoundFree(ready_b); }
     if (bt_needle) ezTextureFree(bt_needle);
     for (i = 0; i < 3; i++)
         if (bt_win[i]) ezTextureFree(bt_win[i]);
@@ -8325,6 +8605,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     free(ezi_text);
 
     if (g_skin) { ez2_skin_free(g_skin); g_skin = 0; }
+
     /* CUT THE BACKING TRACK ON THE WAY OUT. reset_chart_state frees every
      * loaded sample, and ezSoundFree unregisters it from the mixer, so a
      * long auto-lane sample cannot outlive the stage. It was only called on
