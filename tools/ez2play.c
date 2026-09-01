@@ -73,22 +73,33 @@
 typedef char ez2_channel_enums_agree[
     ((int)EZ2_KEY_CHANNELS == (int)EZ_IN_COUNT) ? 1 : -1];
 
-/* From the platform layer; not in the seam because only a player needs them. */
-unsigned int ezAudioTimeMs(void);
-int          ezAudioInit(void);
-void         ezAudioShutdown(void);
-/* THE EXCLUSIVE AUDIO PATH - an ALSA device name like "hw:1,0", taken before
- * ezAudioInit. Empty or unset keeps the shared device, which is the default.
- * Measured 2026-08-31: exclusive opens the card at the port's own 44.1 kHz,
- * so the system mixer's resampler and its graph quantum both go, and the
- * hardware runs period 128 / buffer 256 instead of PipeWire's 48 kHz at
- * period 1024. Worth roughly 2-3 ms, and it is the whole device - nothing
- * else can play while the game holds it. Falls back to shared if the open
- * fails, which is what happens when something already has the card. */
-void         ezAudioExclusiveDevice(const char *alsa_device);
-int          ezAudioAcquiredExclusive(void);
-void         ezSetAssetRoot(const char *root);
+/* From the platform layer; the audio five moved into the seam itself once
+ * there were two implementations of the exclusive path to describe. */
 void         ezSetTextScale(int scale);
+
+/* WHAT `--audio-exclusive` WITH NO ARGUMENT MEANS, and what AUTO is on the
+ * settings page. The two platforms name a device differently (platform.h says
+ * how), so the bare default differs too:
+ *
+ *   Linux    `hw:0,0` - card zero, device zero. A real guess, and wrong on
+ *            most machines with more than one card, which is why
+ *            `--audio-devices` exists.
+ *   Windows  "default" - the endpoint Windows itself is already using, which
+ *            is not a guess at all: it is whatever the user chose in Sound
+ *            settings, and on a cabinet that is the one thing that is right.
+ *
+ * It cannot be the EMPTY string on Windows: empty means "do not take a card"
+ * to ezAudioExclusiveDevice, so a bare --audio-exclusive would silently do
+ * nothing. ezwasapi.c's pick_device treats "default" as the default endpoint. */
+#ifdef _WIN32
+#define EZ_EXCL_DEFAULT  "default"
+#define EZ_DEVICE_WORD   "playback endpoint"
+#define EZ_AUDIO_ROWS    3          /* SHARED, EXCLUSIVE, ASIO */
+#else
+#define EZ_EXCL_DEFAULT  "hw:0,0"
+#define EZ_DEVICE_WORD   "ALSA playback device"
+#define EZ_AUDIO_ROWS    2          /* no ASIO outside Windows */
+#endif
 
 /* DESIGN SPACE. Every coordinate below is in it and stays in it, whatever the
  * canvas is - see ../WIDESCREEN.md. The canvas is only how wide the presented
@@ -5533,24 +5544,83 @@ static void run_keymap_page(void)
 
 
 
+/* THE MACHINE'S PLAYBACK DEVICES, enumerated once when the settings page is
+ * built. Global because the menu widget holds POINTERS to its choice strings
+ * and does not copy them, so they have to outlive the page. */
+#define EZ2_MAX_AUDIODEV 16
+static EzAudioDevice g_audiodev[EZ2_MAX_AUDIODEV];
+static int           g_audiodev_count;
+static char          g_audiodev_label[EZ2_MAX_AUDIODEV + 1][96];
+
 /* THE PORT PAGE'S ROWS, by name. The first five ARE the settings file, in the
  * order it writes them; the rest of the page is doors and captions. */
 #define PORT_ROW_WIDE    0
 #define PORT_ROW_FULL    1
 #define PORT_ROW_BGA     2
 #define PORT_ROW_UI      3
-#define PORT_ROW_AUDIO   4      /* ...and the last of the value rows */
-#define PORT_ROW_KEYMAP  6
-#define PORT_ROW_BACK   11
+#define PORT_ROW_AUDIO   4
+/* WHICH CARD the exclusive path takes. It is a value row like the four above
+ * it, but its choices are the machine's, not a fixed list - so it is the last
+ * of the persisted rows and the loop that copies values across has to stop
+ * after it rather than at PORT_ROW_AUDIO. */
+#define PORT_ROW_AUDIODEV 5     /* ...and the last of the value rows */
+#define PORT_ROW_KEYMAP  7
+#define PORT_ROW_BACK   12
+
+/* The LIGHTING TEST page's rows - TestLightingSink::onMenu @0x475e60's three,
+ * with a caption between the values and the door. */
+#define LIGHT_ROW_NEON   0
+#define LIGHT_ROW_LAMP   1
+#define LIGHT_ROW_BACK   3
 
 /* ONE PLACE THAT STEPS A VALUE. Both TEST and FX1 do it, and a port setting
  * has to be applied and written when either one does - two copies of that
  * would be two chances to write only one of them. `saved` is the page's own
  * flag, so the footer can say the file went out. */
+/* THE DEVICE LIST FOLLOWS THE BACKEND ROW. An ASIO driver and a WASAPI
+ * endpoint are different things that number from zero independently, so a list
+ * built for one is nonsense under the other. Built here rather than inline
+ * because it is needed twice: once when the page opens, and again whenever the
+ * AUDIO row is stepped. Returns the number of choices, AUTO included. */
+static int audiodev_build(const char **labels)
+{
+    int q;
+
+    g_audiodev_count = ezAudioDevicesFor(g_cfg.audio, g_audiodev,
+                                         EZ2_MAX_AUDIODEV);
+    snprintf(g_audiodev_label[0], sizeof g_audiodev_label[0],
+             "AUTO (%s)",
+             g_cfg.audio == EZ2_AUDIO_ASIO ? "first driver" : EZ_EXCL_DEFAULT);
+    labels[0] = g_audiodev_label[0];
+    for (q = 0; q < g_audiodev_count; q++) {
+        /* The id is what the row must always show - it is the thing a person
+         * types into the file - so the NAME is the half that gets cut when
+         * the pair is too long for the label. */
+        snprintf(g_audiodev_label[q + 1], sizeof g_audiodev_label[q + 1],
+                 "%.15s  %.70s", g_audiodev[q].id, g_audiodev[q].name);
+        labels[q + 1] = g_audiodev_label[q + 1];
+    }
+    return g_audiodev_count + 1;
+}
+
+static void audiodev_rebuild(ez2_menu *port)
+{
+    const char *labels[EZ2_MAX_AUDIODEV + 1];
+    int n = audiodev_build(labels);
+
+    /* Through ez2_menu_entry rather than by writing into the row: the row owns
+     * COPIES of its choice strings (ez2/testmenu.h), so handing it pointers
+     * would leave it holding whatever `labels` pointed at. */
+    ez2_menu_entry(port, PORT_ROW_AUDIODEV, "AUDIO DEVICE", labels, n);
+    port->rows[PORT_ROW_AUDIODEV].value = 0;   /* AUTO; the old index is
+                                                * meaningless under a
+                                                * different backend */
+}
+
 static void menu_step_value(ez2_menu *cur, ez2_menu *port, int *saved)
 {
     ez2_menu_prev_choice(cur);
-    if (cur != port || cur->index > PORT_ROW_AUDIO)
+    if (cur != port || cur->index > PORT_ROW_AUDIODEV)
         return;
     /* A port setting changes the moment it is stepped: the presentation ones
      * take effect on this frame. Only the STEPPED row is persisted - the
@@ -5561,16 +5631,43 @@ static void menu_step_value(ez2_menu *cur, ez2_menu *port, int *saved)
     g_cfg.bga_mode   = port->rows[PORT_ROW_BGA].value;
     g_cfg.ui_mode    = port->rows[PORT_ROW_UI].value;
     g_cfg.audio      = port->rows[PORT_ROW_AUDIO].value;
+    {
+        /* Index 0 is AUTO, which is an EMPTY AudioDevice - the exclusive
+         * path then uses EZ_EXCL_DEFAULT, which is `hw:0,0` on Linux and the
+         * system's own default endpoint on Windows. */
+        int sel = port->rows[PORT_ROW_AUDIODEV].value;
+
+        if (sel > 0 && sel - 1 < g_audiodev_count)
+            snprintf(g_cfg.audio_device, sizeof g_cfg.audio_device, "%s",
+                     g_audiodev[sel - 1].id);
+        else
+            g_cfg.audio_device[0] = 0;
+    }
     switch (cur->index) {
     case PORT_ROW_WIDE:  g_cfg_saved.wide       = g_cfg.wide;       break;
     case PORT_ROW_FULL:  g_cfg_saved.fullscreen = g_cfg.fullscreen; break;
     case PORT_ROW_BGA:   g_cfg_saved.bga_mode   = g_cfg.bga_mode;   break;
     case PORT_ROW_UI:    g_cfg_saved.ui_mode    = g_cfg.ui_mode;    break;
-    case PORT_ROW_AUDIO: g_cfg_saved.audio      = g_cfg.audio;      break;
+    case PORT_ROW_AUDIO:
+        g_cfg_saved.audio = g_cfg.audio;
+        /* AND THE ROW BELOW NOW MEANS SOMETHING ELSE. Endpoint 1 and ASIO
+         * driver 1 are different devices with the same id, so stepping this
+         * row has to rebuild the list under it and drop the selection back to
+         * AUTO - keeping the old number would point at whatever happened to
+         * be first in the other backend's list, which is the kind of setting
+         * that looks applied and is not. */
+        audiodev_rebuild(port);
+        g_cfg.audio_device[0] = 0;
+        g_cfg_saved.audio_device[0] = 0;
+        break;
+    case PORT_ROW_AUDIODEV:
+        snprintf(g_cfg_saved.audio_device, sizeof g_cfg_saved.audio_device,
+                 "%s", g_cfg.audio_device);
+        break;
     }
     layout_apply();
     if (g_cfg_path[0]) {
-        keys_make_dir(g_cfg_path);
+        ez2_vfs_makedirs(g_cfg_path);
         *saved = ez2_portcfg_save(g_cfg_path, &g_cfg_saved);
     }
 }
@@ -5585,6 +5682,9 @@ static int run_test_menu(const char *root, const char *exe,
     int page = 0, running = 1, input_page = 0, frames = 0, saved = 0;
     static const char *const kOnOff[]  = { "OFF", "ON" };
     static const char *const kLang[]   = { "KOREAN", "ENGLISH" };
+    /* AUTO plus one per device. Not const: the list is this machine's. */
+    static const char *kAudioDev[EZ2_MAX_AUDIODEV + 1];
+    int audiodev_count;
 
     (void)root; (void)exe;
     if (!kc)
@@ -5621,32 +5721,61 @@ static int run_test_menu(const char *root, const char *exe,
     static const char *const kBga[]   = { "COVER", "NATIVE", "BACKDROP" };
     static const char *const kUi[]    = { "BACKDROP ONLY", "PILLARBOX",
                                           "FULL COVER" };
-    static const char *const kAudio[] = { "SHARED", "EXCLUSIVE" };
+    static const char *const kAudio[] = { "SHARED", "EXCLUSIVE", "ASIO" };
+
+    /* The machine's playback devices, as a choice list, for whichever backend
+     * the AUDIO row currently holds. */
+    audiodev_count = audiodev_build(kAudioDev);
 
     ez2_menu_init(&port, "PORT SETTINGS   (not in the original)");
     ez2_menu_entry(&port, PORT_ROW_WIDE,  "WIDESCREEN", kWide, 3);
     ez2_menu_entry(&port, PORT_ROW_FULL,  "FULLSCREEN", kOnOff, 2);
     ez2_menu_entry(&port, PORT_ROW_BGA,   "PLAY BACKGROUND FILL", kBga, 3);
     ez2_menu_entry(&port, PORT_ROW_UI,    "MENU SCREENS", kUi, 3);
-    ez2_menu_entry(&port, PORT_ROW_AUDIO, "AUDIO", kAudio, 2);
-    ez2_menu_entry(&port, 5, "  audio takes effect at the next launch", 0, 0);
-    ez2_menu_entry(&port, PORT_ROW_KEYMAP, "KEY MAP", kOnOff, 1);
-    ez2_menu_entry(&port, 7, "  rebind any channel, live", 0, 0);
-    ez2_menu_entry(&port, 8, "BACKGROUND (UseBackground)", kOnOff, 2);
-    ez2_menu_entry(&port, 9, "NOTE SKIN", 0, 0);
-    ez2_menu_entry(&port, 10, "  FX3 on the song select's option page", 0, 0);
+    /* THREE ON WINDOWS, TWO ELSEWHERE. Offering ASIO on a Linux cabinet would
+     * be a row that can be moved and does nothing - ezAudioBackend refuses it
+     * and says so - and a setting that silently declines is worse than one
+     * that is not there. */
+    ez2_menu_entry(&port, PORT_ROW_AUDIO, "AUDIO", kAudio, EZ_AUDIO_ROWS);
+    /* WHICH CARD, when AUDIO is EXCLUSIVE. The choices are this machine's
+     * playback devices - out of /proc/asound on Linux, out of WASAPI's
+     * endpoint list on Windows - so the row offers what is actually here
+     * rather than asking a person to know that their headphone jack is
+     * `hw:2,0`. AUTO is first and is what an unset AudioDevice means. */
+    ez2_menu_entry(&port, PORT_ROW_AUDIODEV, "AUDIO DEVICE", kAudioDev,
+                   audiodev_count);
+    ez2_menu_entry(&port, 6, "  audio takes effect at the next launch", 0, 0);
+    ez2_menu_entry(&port, PORT_ROW_KEYMAP, "INPUT MAP", kOnOff, 1);
+    ez2_menu_entry(&port, 8, "  keys, pad buttons, hats and the turntables", 0, 0);
+    ez2_menu_entry(&port, 9, "BACKGROUND (UseBackground)", kOnOff, 2);
+    ez2_menu_entry(&port, 10, "NOTE SKIN", 0, 0);
+    ez2_menu_entry(&port, 11, "  FX3 on the song select's option page", 0, 0);
     ez2_menu_entry(&port, PORT_ROW_BACK, "BACK", kOnOff, 1);
     port.rows[PORT_ROW_KEYMAP].choice_count = 0;   /* a door, not a value */
     port.rows[PORT_ROW_KEYMAP].enabled = 1;
     port.rows[PORT_ROW_BACK].choice_count = 0;
     port.rows[PORT_ROW_BACK].enabled = 1;
-    port.rows[8].value = 1;
+    port.rows[9].value = 1;
     /* The page opens showing what is actually in force. */
     port.rows[PORT_ROW_WIDE].value  = g_cfg.wide;
     port.rows[PORT_ROW_FULL].value  = g_cfg.fullscreen;
     port.rows[PORT_ROW_BGA].value   = g_cfg.bga_mode;
     port.rows[PORT_ROW_UI].value    = g_cfg.ui_mode;
     port.rows[PORT_ROW_AUDIO].value = g_cfg.audio;
+    {
+        /* AUTO is index 0, so a device the file names sits at its own index
+         * plus one; a name that is no longer here - the card was unplugged -
+         * falls back to AUTO rather than to whatever happens to be at that
+         * index now. */
+        int at = -1, q;
+
+        for (q = 0; q < g_audiodev_count; q++)
+            if (strcmp(g_audiodev[q].id, g_cfg.audio_device) == 0)
+                at = q;
+        port.rows[PORT_ROW_AUDIODEV].value =
+            (g_cfg.audio_device[0] && at >= 0) ? at + 1 : 0;
+    }
+
 
     cur = &top;
     /* So the page can be captured. The menu is driven by cabinet inputs and
@@ -8029,7 +8158,8 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
 int main(int argc, char **argv)
 {
     const char *exe = 0, *chart_path = 0, *root = 0, *shot = 0;
-    const char *audio_excl = 0;
+    const char *audio_excl = 0, *audio_device = 0;
+    int audio_backend = -1;
     int auto_play = 0, frame_limit = -1, fast = 0, save = 0;
     const char *player = "EZ2AC_FN";
     /* --speed IS THE DIAL NOW, not a pixel rate. The field scrolls in chart
@@ -8049,7 +8179,7 @@ int main(int argc, char **argv)
      * game does; --bga and --no-bga override it either way. */
     int select_mode = 0, have_db = 0, want_bga = -1, speed_index = -1;
     int test_menu = 0;
-    int players = 1, black = 0, note_style = 0;
+    int players = 1, black = 0, note_style = 0, list_audio = 0;
     /* -1 = "not named on the command line", so the settings file's value
      * stands. Every one of these has a row on the test menu's PORT SETTINGS
      * page; the flags are for a one-off run. */
@@ -8080,9 +8210,25 @@ int main(int argc, char **argv)
             g_shot_skip = atoi(argv[++i]);
         else if (strcmp(argv[i], "--screen") == 0 && i + 1 < argc)
             g_screen_want = argv[++i];
+        else if (strcmp(argv[i], "--audio-devices") == 0)
+            list_audio = 1;
+        else if (strcmp(argv[i], "--audio-backend") == 0 && i + 1 < argc) {
+            const char *m = argv[++i];
+            audio_backend = strcmp(m, "asio") == 0      ? EZ2_AUDIO_ASIO
+                          : strcmp(m, "exclusive") == 0 ? EZ2_AUDIO_EXCLUSIVE
+                          : strcmp(m, "shared") == 0    ? EZ2_AUDIO_SHARED
+                                                        : -1;
+            if (audio_backend < 0) {
+                fprintf(stderr, "ez2play: --audio-backend takes shared, "
+                                "exclusive or asio, not '%s'\n", m);
+                return 2;
+            }
+        }
+        else if (strcmp(argv[i], "--audio-device") == 0 && i + 1 < argc)
+            audio_device = argv[++i];
         else if (strcmp(argv[i], "--audio-exclusive") == 0)
             audio_excl = (i + 1 < argc && argv[i + 1][0] != '-')
-                             ? argv[++i] : "hw:0,0";
+                             ? argv[++i] : EZ_EXCL_DEFAULT;
         else if (strcmp(argv[i], "--title-probe") == 0)
             g_title_probe = select_mode = auto_play = 1;
         else if (strcmp(argv[i], "--auto") == 0)                  auto_play = 1;
@@ -8208,6 +8354,90 @@ int main(int argc, char **argv)
         }
     }
 
+    /* WHICH CARD IS WHICH, before anything is opened - no window, no audio
+     * device, so it answers on a machine that cannot run the game. `hw:0,0`
+     * is card zero and card zero is whatever enumerated first, which is why
+     * this is worth having rather than a documented guess.
+     *
+     * AND IT HAS TO STAY ABOVE THE KEY-TABLE CHECK. "Answers on a machine
+     * that cannot run the game" includes a machine with no usable EZ2AC
+     * executable, which is exactly the machine somebody is setting up when
+     * they need this list. Putting the key check first - which is right for
+     * every other path, see the block below - broke that, and nothing caught
+     * it: no test names --audio-devices, because what it prints is a fact
+     * about the machine. */
+    if (list_audio) {
+        EzAudioDevice dev[EZ2_MAX_AUDIODEV];
+        int n, q;
+
+        /* The settings file is not read until later - this runs before the
+         * usage check so it needs no `--exe` - so read it here to say which
+         * device is already chosen. Marking the current one is most of the
+         * value: the list alone does not tell you whether you already picked. */
+        ez2_portcfg_defaults(&g_cfg);
+        if (ez2_portcfg_path(g_cfg_path, sizeof g_cfg_path))
+            ez2_portcfg_load(g_cfg_path, &g_cfg);
+
+        /* EVERY BACKEND'S LIST, not just the selected one. A person running
+         * this is deciding WHICH backend to use, so showing only the devices
+         * for the one already chosen answers the wrong question - and on
+         * Windows the two lists are completely different things (endpoints
+         * versus drivers) that happen to share a row on the settings page. */
+        int shown = 0;
+
+        for (q = 0; q < 2; q++) {
+            int backend = q == 0 ? EZ2_AUDIO_EXCLUSIVE : EZ2_AUDIO_ASIO;
+            int m = ezAudioDevicesFor(backend, dev, EZ2_MAX_AUDIODEV), k;
+
+            if (m == 0)
+                continue;
+            printf("%s%s:\n\n", shown ? "\n" : "",
+                   backend == EZ2_AUDIO_ASIO ? "ASIO drivers"
+                                             : "playback devices");
+            for (k = 0; k < m; k++)
+                printf("  %-10s %s%s\n", dev[k].id, dev[k].name,
+                       g_cfg.audio == backend &&
+                       strcmp(dev[k].id, g_cfg.audio_device) == 0
+                           ? "   <- settings.ini names this one" : "");
+            shown++;
+        }
+        n = shown;
+
+        if (n == 0) {
+            printf("no %ss found, and no ASIO driver either\n",
+                   EZ_DEVICE_WORD);
+            return 1;
+        }
+        if (g_cfg.audio_device[0] == 0)
+            printf("\nsettings.ini names no device, so each backend would "
+                   "choose for itself.\n");
+        /* No device is suggested by name here on purpose: which one is right
+         * is a fact about the cabinet's wiring, and picking one out of the
+         * list for the reader would be the same guess the default already
+         * makes wrongly. */
+        printf("\nPick a path and a device with:\n"
+               "  ez2play --audio-backend shared|exclusive|asio "
+               "[--audio-device <id above>]\n"
+               "or on the TEST MENU's PORT SETTINGS page, AUDIO and "
+               "AUDIO DEVICE.\n");
+        return 0;
+    }
+
+    /* THE KEY TABLES, CHECKED HERE RATHER THAN DEEP IN THE RUN. `load_keys`
+     * has always done this and always said the right thing, but it was called
+     * after the song table had already been opened - and the song table is
+     * ENCRYPTED with the same tables, so a wrong `--exe` failed first as
+     *
+     *     ez2play: no song table for mode 'StreetMix' under <folder>
+     *
+     * which blames the mode, or the folder, or the game's data - anything but
+     * the one thing that was actually wrong. Checked before the first thing
+     * that depends on it, the message names the executable instead. (Pointing
+     * --exe at 2EZConfig.exe is how this was found; on the drop-in path
+     * find_game_exe never picks a wrong one, but a person naming it can.) */
+    if (exe && !load_keys(exe))
+        return 2;
+
     /* NAME A SONG INSTEAD OF A PATH, which is what select does. The table
      * gives the chart folder and the tiers the mode offers; see
      * ez2/songdb.h. A chart path still works and still wins. */
@@ -8326,12 +8556,22 @@ tables_done:
               "              on a cabinet - and off otherwise.\n"
               "  --bga / --no-bga override the operator ini's UseBackground\n"
               "  --test        opens the operator test menu (or press TEST, F1)\n"
-              "  --audio-exclusive [DEV]  take the ALSA card outright "
-              "(default hw:0,0)\n"
-              "                nothing else can play while it is held, and the "
-              "system mixer\n"
-              "                and its resampler leave the path; falls back to "
-              "shared if busy\n"
+              "  --audio-devices  list every playback device and ASIO "
+              "driver, and exit\n"
+              "  --audio-backend shared|exclusive|asio\n"
+              "                shared    the system mixer, like anything else\n"
+              "                exclusive the card outright - no mixer, no "
+              "resampler\n"
+              "                asio      an ASIO driver (Windows only)\n"
+              "                the last two hold the device: nothing else can "
+              "play, and\n"
+              "                each falls back to shared rather than refusing "
+              "to start\n"
+              "  --audio-device DEV  which one - an id from --audio-devices, "
+              "or part of\n"
+              "                its name. Empty lets the backend choose\n"
+              "  --audio-exclusive [DEV]  the old spelling of "
+              "--audio-backend exclusive\n"
               "  --screen NAME the shot is for that screen, not the first one "
               "to reach\n"
               "                its shot point: title mode select result "
@@ -8394,6 +8634,15 @@ tables_done:
             snprintf(g_cfg.audio_device, sizeof g_cfg.audio_device, "%s",
                      audio_excl);
     }
+    if (audio_backend >= 0) {
+        g_cfg.audio = audio_backend;
+        /* --audio-backend on its own does NOT clear a device the settings
+         * file names: switching path and keeping the card is the common
+         * case. --audio-device is how you change that. */
+    }
+    if (audio_device)
+        snprintf(g_cfg.audio_device, sizeof g_cfg.audio_device, "%s",
+                 audio_device);
     layout_apply();
     if (g_layout.gutter)
         printf("layout: Wide = %d, canvas %dx%d, window %dx%d, bga %s, ui %s\n",
@@ -8415,19 +8664,28 @@ tables_done:
         ezSetAssetRoot(root);
     /* Before the device is opened, or it has no effect - which is also why
      * the settings page says this one takes the next launch. An EMPTY device
-     * name falls back to hw:0,0 - the same default as --audio-exclusive -
-     * because the settings page can only set Audio, never AudioDevice, and
-     * an empty name would otherwise disarm the exclusive path entirely
-     * (ezAudioExclusiveDevice("") clears it) and make the menu row a silent
-     * no-op. */
-    if (g_cfg.audio == EZ2_AUDIO_EXCLUSIVE)
-        ezAudioExclusiveDevice(g_cfg.audio_device[0] ? g_cfg.audio_device
-                                                     : "hw:0,0");
+     * is fine now and means "let the backend choose": ALSA takes hw:0,0,
+     * WASAPI the default endpoint, ASIO the first driver registered. It used
+     * to be substituted here, which put a `hw:0,0` into the Windows path
+     * where it means nothing. `--audio-devices` prints what this machine
+     * actually has, for every backend it has one for. */
+
+    ezAudioBackend(g_cfg.audio, g_cfg.audio_device);
     ezAudioInit();
-    if (g_cfg.audio == EZ2_AUDIO_EXCLUSIVE)
-        printf("audio: %s\n", ezAudioAcquiredExclusive()
-               ? "EXCLUSIVE - the card is ours, no system mixer in the path"
-               : "shared - the exclusive open failed, see the log above");
+    if (g_cfg.audio != EZ2_AUDIO_SHARED) {
+        int live = ezAudioActiveBackend();
+
+        /* WHAT ACTUALLY HAPPENED, not what was asked for. Every backend falls
+         * back to shared rather than refusing to start, so the two differ
+         * exactly when something went wrong - and that is the moment a line
+         * saying so is worth having. */
+        ezLogf("audio: %s\n",
+               live == EZ2_AUDIO_ASIO
+                   ? "ASIO - the driver's own buffer, no mixer in the path"
+               : live == EZ2_AUDIO_EXCLUSIVE
+                   ? "EXCLUSIVE - the card is ours, no system mixer in the path"
+                   : "shared - the open failed, see the log above");
+    }
 
     /* WHICH KEYS. The seam's channels are what the mode's .gds routes to lanes;
      * which physical key raises a channel is a preference, and this is where a

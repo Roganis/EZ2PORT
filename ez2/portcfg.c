@@ -51,7 +51,9 @@ const char *ez2_portcfg_ui_name(int m)
 
 const char *ez2_portcfg_audio_name(int m)
 {
-    return m == EZ2_AUDIO_EXCLUSIVE ? "exclusive" : "shared";
+    return m == EZ2_AUDIO_ASIO      ? "asio"
+         : m == EZ2_AUDIO_EXCLUSIVE ? "exclusive"
+                                    : "shared";
 }
 
 /* ---- reading ------------------------------------------------------------ */
@@ -102,7 +104,7 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
     static const char *const kOnOff[] = { "off", "on" };
     static const char *const kBga[]   = { "cover", "native", "backdrop" };
     static const char *const kUi[]    = { "bg", "center", "cover" };
-    static const char *const kAudio[] = { "shared", "exclusive" };
+    static const char *const kAudio[] = { "shared", "exclusive", "asio" };
     char line[256];
     FILE *f;
 
@@ -155,7 +157,7 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
             if (v >= 0)
                 c->ui_mode = v;
         } else if (match(key, "Audio")) {
-            v = pick(val, kAudio, 2);
+            v = pick(val, kAudio, EZ2_AUDIO_COUNT);
             if (v >= 0)
                 c->audio = v;
         } else if (match(key, "AudioDevice")) {
@@ -199,10 +201,16 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         ";   cover    scale the whole screen, which crops its headers\n"
         "UI          = %s\n"
         "; shared    the system mixer, like any other application\n"
-        "; exclusive take the ALSA device outright - about 2.9 ms less output\n"
+        "; exclusive take the device outright - about 2.9 ms less output\n"
         ";           latency, and nothing else on the machine can make a sound\n"
+        "; asio      an ASIO driver, Windows only. Needs one installed; falls\n"
+        ";           back to shared if there is none\n"
         "Audio       = %s\n"
-        "; empty tries hw:0,0; otherwise an ALSA name like hw:1,0\n"
+        "; which device, and what it looks like depends on Audio above:\n"
+        ";   exclusive  Linux   an ALSA name - hw:1,0. Empty tries hw:0,0\n"
+        ";   exclusive  Windows an endpoint number or part of its name\n"
+        ";   asio               a driver number or part of its name\n"
+        "; empty always means \"let the backend choose\"\n"
         "AudioDevice = %s\n",
         c->wide,
         ez2_portcfg_onoff_name(c->fullscreen),

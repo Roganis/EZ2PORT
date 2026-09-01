@@ -24,6 +24,9 @@
  */
 #include "../platform.h"
 #include "../../ez2/ssf.h"
+#include "../../ez2/alsadev.h"
+#include "ezwasapi.h"
+#include "ezasio.h"
 
 #include <SDL3/SDL.h>
 
@@ -75,6 +78,12 @@ struct EzSound {
 };
 
 static SDL_AudioStream *g_stream;
+/* "AUDIO IS UP", which is not the same as "g_stream exists" any more. The
+ * Windows exclusive path never opens an SDL stream at all - ezwasapi.c owns
+ * the device - so a `!g_stream` guard would have made every sound load call
+ * ezAudioInit again, leaking a mutex per keysound. One flag, set by whichever
+ * path succeeded. */
+static int              g_audio_up;
 static SDL_Mutex       *g_lock;
 static EzSound        **g_voices;
 static int              g_voice_count;
@@ -90,6 +99,76 @@ static float db100_to_gain(int db100)
     return SDL_powf(10.0f, (float)db100 / 2000.0f);
 }
 
+/* THE MIXER, lifted out of the SDL callback so a second output path can use
+ * it. The Windows exclusive backend runs its own render thread against its own
+ * IAudioClient (../common/ezwasapi.h explains why it has to), and a mixer that
+ * only existed inside an SDL callback would have meant two of them - which on
+ * this codebase's own evidence means two that drift: ez2render's offline mixer
+ * and this one disagreed about where a sample ends until the rule moved into
+ * ez2/ssf.h, and that bug cut every 22.05 kHz sample in half.
+ *
+ * `out` is want_frames * 2 floats and is assumed already zeroed. Takes the
+ * voice lock itself, so either thread may call it. */
+static void mix_into(float *mix, int want_frames)
+{
+    int i, v;
+
+    SDL_LockMutex(g_lock);
+    for (v = 0; v < g_voice_count; v++) {
+        EzSound *s = g_voices[v];
+        const short *pcm;
+
+        if (!s || !s->playing || s->ssf.bits != 16)
+            continue;
+        pcm = (const short *)(const void *)s->ssf.data;
+
+        for (i = 0; i < want_frames; i++) {
+            size_t src;
+            float l, r;
+
+            /* WHERE IN THE SOURCE this output frame reads from, and
+             * whether the sample has run out - ez2/ssf.h, which both
+             * mixers now share.
+             *
+             * This used to stop at `cursor >= s->frames`, testing an
+             * OUTPUT position against a SOURCE length. Right at 44.1 kHz
+             * and wrong for everything else: a 22.05 kHz sample was cut at
+             * exactly half its length. 8% of the library is 22.05 kHz -
+             * but m-police is 48%, and its pads and guitar stopped
+             * mid-hold, which is how it was found. ez2render's offline
+             * mixer always tested the source position, so a rendered WAV
+             * was right and the game was wrong; sharing the rule is what
+             * stops the two drifting again. */
+            src = ez2_ssf_src_frame(s->cursor, s->ssf.sample_rate,
+                                    OUT_RATE);
+            if (src >= s->frames) {
+                if (!s->loop) { s->playing = 0; break; }
+                s->cursor = 0;
+                src = 0;
+            }
+
+            if (s->ssf.channels == 2) {
+                l = (float)pcm[src * 2]     / 32768.0f;
+                r = (float)pcm[src * 2 + 1] / 32768.0f;
+            } else {
+                l = r = (float)pcm[src] / 32768.0f;
+            }
+            mix[i * 2]     += l * s->gain_l;
+            mix[i * 2 + 1] += r * s->gain_r;
+            s->cursor++;
+        }
+    }
+    g_frames_mixed += (Uint64)want_frames;
+    SDL_UnlockMutex(g_lock);
+
+    /* Soft-clip rather than wrap: a dense chart can put dozens of voices
+     * on the same frame and a wrapped sample is a click. */
+    for (i = 0; i < want_frames * 2; i++) {
+        if (mix[i] >  1.0f) mix[i] =  1.0f;
+        if (mix[i] < -1.0f) mix[i] = -1.0f;
+    }
+}
+
 static void SDLCALL feed(void *userdata, SDL_AudioStream *stream,
                          int additional, int total)
 {
@@ -98,8 +177,6 @@ static void SDLCALL feed(void *userdata, SDL_AudioStream *stream,
     (void)userdata; (void)total;
 
     while (additional > 0) {
-        int i, v;
-
         want_frames = additional / (int)(sizeof(float) * 2);
         if (want_frames <= 0)
             break;
@@ -107,52 +184,7 @@ static void SDLCALL feed(void *userdata, SDL_AudioStream *stream,
             want_frames = 4096;
 
         memset(mix, 0, (size_t)want_frames * 2 * sizeof(float));
-
-        SDL_LockMutex(g_lock);
-        for (v = 0; v < g_voice_count; v++) {
-            EzSound *s = g_voices[v];
-            const short *pcm;
-
-            if (!s || !s->playing || s->ssf.bits != 16)
-                continue;
-            pcm = (const short *)(const void *)s->ssf.data;
-
-            for (i = 0; i < want_frames; i++) {
-                size_t src;
-                float l, r;
-
-                if (s->cursor >= s->frames) {
-                    if (!s->loop) { s->playing = 0; break; }
-                    s->cursor = 0;
-                }
-                /* Off-rate samples - about 7% of the library - are stepped
-                 * nearest-neighbour. Good enough to play; a resampler belongs
-                 * here eventually. */
-                src = (s->ssf.sample_rate == OUT_RATE)
-                    ? s->cursor
-                    : (size_t)((double)s->cursor * s->ssf.sample_rate / OUT_RATE);
-                if (src >= s->frames) { s->playing = 0; break; }
-
-                if (s->ssf.channels == 2) {
-                    l = (float)pcm[src * 2]     / 32768.0f;
-                    r = (float)pcm[src * 2 + 1] / 32768.0f;
-                } else {
-                    l = r = (float)pcm[src] / 32768.0f;
-                }
-                mix[i * 2]     += l * s->gain_l;
-                mix[i * 2 + 1] += r * s->gain_r;
-                s->cursor++;
-            }
-        }
-        g_frames_mixed += (Uint64)want_frames;
-        SDL_UnlockMutex(g_lock);
-
-        /* Soft-clip rather than wrap: a dense chart can put dozens of voices
-         * on the same frame and a wrapped sample is a click. */
-        for (i = 0; i < want_frames * 2; i++) {
-            if (mix[i] >  1.0f) mix[i] =  1.0f;
-            if (mix[i] < -1.0f) mix[i] = -1.0f;
-        }
+        mix_into(mix, want_frames);
 
         SDL_PutAudioStreamData(stream, mix,
                                want_frames * (int)(sizeof(float) * 2));
@@ -160,23 +192,115 @@ static void SDLCALL feed(void *userdata, SDL_AudioStream *stream,
     }
 }
 
-/* THE EXCLUSIVE PATH. Set before ezAudioInit; NULL or empty means the shared
- * one, which is the default. See the header for what it buys and costs. */
+/* WHICH PATH, chosen before ezAudioInit. `g_want` is what was asked for and
+ * `g_live` is what actually happened - they differ whenever a fallback fired,
+ * and the settings page reports the second. */
 static char g_excl_dev[64];
+static int  g_want = EZ_AUDIO_SHARED;
+static int  g_live = EZ_AUDIO_SHARED;
 
-void ezAudioExclusiveDevice(const char *alsa_device)
+void ezAudioBackend(int backend, const char *device)
 {
-    if (alsa_device && alsa_device[0])
-        SDL_strlcpy(g_excl_dev, alsa_device, sizeof g_excl_dev);
+    if (backend < EZ_AUDIO_SHARED || backend > EZ_AUDIO_ASIO)
+        backend = EZ_AUDIO_SHARED;
+#ifndef _WIN32
+    if (backend == EZ_AUDIO_ASIO) {
+        /* ASIO IS A WINDOWS THING AND SAYING SO IS THE POINT. A settings file
+         * carried from a cabinet to a Linux box will name it; silently
+         * playing shared would leave someone wondering why it sounds the
+         * same, so it is one line and then the honest fallback. */
+        SDL_Log("ezAudio: Audio = asio is Windows-only; using the shared "
+                "device");
+        backend = EZ_AUDIO_SHARED;
+    }
+#endif
+    g_want = backend;
+    if (device && device[0])
+        SDL_strlcpy(g_excl_dev, device, sizeof g_excl_dev);
     else
         g_excl_dev[0] = 0;
 }
 
+void ezAudioExclusiveDevice(const char *device)
+{
+    ezAudioBackend(device && device[0] ? EZ_AUDIO_EXCLUSIVE : EZ_AUDIO_SHARED,
+                   device);
+}
+
+/* The two files, into ez2/alsadev.c's parser. Reading them here and parsing
+ * there is the project's usual split: the I/O needs a machine, the format does
+ * not, so the format is tested on a build box (tests/test_audiodev.c). */
+static char *slurp(const char *path)
+{
+    SDL_IOStream *io = SDL_IOFromFile(path, "r");
+    char *buf;
+    size_t n;
+
+    if (!io)
+        return 0;
+    buf = (char *)SDL_malloc(8192);
+    if (!buf) {
+        SDL_CloseIO(io);
+        return 0;
+    }
+    n = SDL_ReadIO(io, buf, 8191);
+    buf[n] = 0;
+    SDL_CloseIO(io);
+    return buf;
+}
+
+int ezAudioDevicesFor(int backend, EzAudioDevice *out, int max)
+{
+    ez2_alsadev list[EZ2_ALSA_MAX];
+    char *pcm, *cards;
+    int n, i;
+
+    if (!out || max <= 0)
+        return 0;
+#ifdef _WIN32
+    if (backend == EZ_AUDIO_ASIO)
+        return ezAsioDevices(out, max);
+    /* A Windows endpoint has no /proc and no `hw:` name - it has a GUID and a
+     * friendly name, and ezwasapi.h says how one is asked for. */
+    return ezWasapiDevices(out, max);
+#else
+    if (backend == EZ_AUDIO_ASIO)
+        return 0;              /* there are none here, which is the answer */
+#endif
+    pcm = slurp("/proc/asound/pcm");
+    if (!pcm)
+        return 0;                 /* no ALSA here, which is a real answer */
+    cards = slurp("/proc/asound/cards");
+
+    n = ez2_alsadev_parse(pcm, cards, list, EZ2_ALSA_MAX);
+    SDL_free(pcm);
+    if (cards)
+        SDL_free(cards);
+
+    if (n > max)
+        n = max;
+    for (i = 0; i < n; i++) {
+        SDL_strlcpy(out[i].id, list[i].id, sizeof out[i].id);
+        SDL_strlcpy(out[i].name, list[i].name, sizeof out[i].name);
+    }
+    return n;
+}
+
+/* The list for whichever backend was SELECTED - which is what a settings page
+ * showing "AUDIO DEVICE" under an "AUDIO" row wants. */
+int ezAudioDevices(EzAudioDevice *out, int max)
+{
+    return ezAudioDevicesFor(g_want, out, max);
+}
+
+int ezAudioActiveBackend(void)
+{
+    return g_live;
+}
+
 int ezAudioAcquiredExclusive(void)
 {
-    const char *d = SDL_GetCurrentAudioDriver();
-
-    return g_excl_dev[0] != 0 && d != 0 && SDL_strcmp(d, "alsa") == 0;
+    return g_live == EZ_AUDIO_EXCLUSIVE || g_live == EZ_AUDIO_ASIO;
 }
 
 static int audio_open(int exclusive)
@@ -190,8 +314,13 @@ static int audio_open(int exclusive)
      * hint is advisory; a backend free to ignore it simply keeps its own. */
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, OUT_FRAMES);
     if (exclusive) {
+        /* Empty means "the backend chooses", and on ALSA that is card zero -
+         * the historical default. It used to be substituted by the caller;
+         * now that a backend can be selected without naming a device, the
+         * default belongs here, where the backend is. */
         SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "alsa");
-        SDL_SetHint(SDL_HINT_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE, g_excl_dev);
+        SDL_SetHint(SDL_HINT_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE,
+                    g_excl_dev[0] ? g_excl_dev : "hw:0,0");
     } else {
         SDL_SetHint(SDL_HINT_AUDIO_DRIVER, NULL);
         SDL_SetHint(SDL_HINT_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE, NULL);
@@ -209,22 +338,75 @@ static int audio_open(int exclusive)
     return 1;
 }
 
+/* WHAT THE MACHINE ACTUALLY HAS, printed after a failure. It was three
+ * near-identical blocks - two of them reading /proc by hand - and the useful
+ * part is the same every time: the id a person types, and the name they
+ * recognise it by. */
+static void log_devices(int backend, const char *what)
+{
+    EzAudioDevice devs[16];
+    int n = ezAudioDevicesFor(backend, devs, 16), i;
+
+    if (n == 0) {
+        SDL_Log("ezAudioInit: this machine has no %s at all", what);
+        return;
+    }
+    SDL_Log("ezAudioInit: %s on this machine:", what);
+    for (i = 0; i < n; i++)
+        SDL_Log("ezAudioInit:   [%s] %s", devs[i].id, devs[i].name);
+}
+
 int ezAudioInit(void)
 {
-    if (g_stream)
+    if (g_audio_up)
         return 1;
 
     g_lock = SDL_CreateMutex();
     if (!g_lock)
         return 0;
 
-    /* EXCLUSIVE FIRST, SHARED AS THE FALLBACK. The device is genuinely taken:
-     * if anything else already holds it - a browser tab, the mixer having not
-     * suspended the node yet - the open fails, and a game that refused to
-     * start over that would be worse than one a few milliseconds slower. */
-    if (g_excl_dev[0]) {
+    /* THE CHOSEN PATH FIRST, SHARED AS THE FALLBACK - always, and for every
+     * backend. The device is genuinely taken: if anything else already holds
+     * it, or the driver is not installed, or the card will not do 44.1 kHz,
+     * the open fails - and a game that refused to START over that would be
+     * worse than one a few milliseconds slower. Every failure says what it
+     * was and lists what the machine actually has, because "it is quieter
+     * than I expected" is not a diagnosis anyone can act on. */
+#ifdef _WIN32
+    if (g_want == EZ_AUDIO_ASIO) {
+        if (ezAsioOpen(g_excl_dev, OUT_RATE, mix_into)) {
+            g_live = EZ_AUDIO_ASIO;
+            g_audio_up = 1;
+            return 1;
+        }
+        SDL_Log("ezAudioInit: ASIO unavailable (%s) - falling back to the "
+                "shared device", ezAsioError());
+        log_devices(EZ_AUDIO_ASIO, "ASIO drivers");
+    }
+#endif
+    if (g_want == EZ_AUDIO_EXCLUSIVE) {
+#ifdef _WIN32
+        /* WASAPI EXCLUSIVE, which is a whole second output path rather than a
+         * hint - SDL's WASAPI backend has no exclusive mode at all. On success
+         * SDL's audio subsystem is never started: the render thread in
+         * ezwasapi.c owns the device and pulls straight from mix_into. */
+        if (ezWasapiOpen(g_excl_dev, OUT_RATE, mix_into)) {
+            SDL_Log("ezAudioInit: exclusive - %s taken outright, no system "
+                    "mixer in the path",
+                    g_excl_dev[0] ? g_excl_dev : "the default endpoint");
+            g_live = EZ_AUDIO_EXCLUSIVE;
+            g_audio_up = 1;
+            return 1;
+        }
+        SDL_Log("ezAudioInit: exclusive %s unavailable (%s) - "
+                "falling back to the shared device",
+                g_excl_dev[0] ? g_excl_dev : "default", ezWasapiError());
+        log_devices(EZ_AUDIO_EXCLUSIVE, "playback endpoints");
+#else
         if (audio_open(1)) {
             SDL_ResumeAudioStreamDevice(g_stream);
+            g_live = EZ_AUDIO_EXCLUSIVE;
+            g_audio_up = 1;
             return 1;
         }
         SDL_Log("ezAudioInit: exclusive %s unavailable (%s) - "
@@ -232,19 +414,8 @@ int ezAudioInit(void)
         /* And say WHICH cards there are, because the usual cause is naming
          * the wrong one - hw:0,0 is HDMI on a lot of machines - and the
          * second is something else holding it. */
-        {
-            SDL_IOStream *io = SDL_IOFromFile("/proc/asound/cards", "r");
-
-            if (io) {
-                char buf[1024];
-                size_t n = SDL_ReadIO(io, buf, sizeof buf - 1);
-
-                buf[n] = 0;
-                if (n)
-                    SDL_Log("ezAudioInit: cards on this machine:\n%s", buf);
-                SDL_CloseIO(io);
-            }
-        }
+        log_devices(EZ_AUDIO_EXCLUSIVE, "sound cards");
+#endif
     }
     if (!audio_open(0)) {
         SDL_Log("ezAudioInit: OpenAudioDeviceStream: %s", SDL_GetError());
@@ -253,11 +424,19 @@ int ezAudioInit(void)
         return 0;
     }
     SDL_ResumeAudioStreamDevice(g_stream);
+    g_live = EZ_AUDIO_SHARED;
+    g_audio_up = 1;
     return 1;
 }
 
 void ezAudioShutdown(void)
 {
+    g_audio_up = 0;
+    g_live = EZ_AUDIO_SHARED;
+#ifdef _WIN32
+    ezAsioClose();
+    ezWasapiClose();
+#endif
     if (g_stream) {
         SDL_DestroyAudioStream(g_stream);
         g_stream = 0;
@@ -284,6 +463,17 @@ unsigned int ezAudioTimeMs(void)
     int queued_bytes;
     double queued_frames;
 
+#ifdef _WIN32
+    /* THE TAKEN-DEVICE PATHS HAVE THEIR OWN CLOCKS, and both are better than
+     * the shared one: IAudioClock and ASIO's getSamplePosition each report
+     * what the DEVICE has played, where the shared path has to infer it by
+     * subtracting what is still queued. Judgement reads this, so it has to be
+     * what the player has heard whichever backend is live. */
+    if (ezAsioActive())
+        return (unsigned int)(ezAsioFramesPlayed() * 1000 / OUT_RATE);
+    if (ezWasapiActive())
+        return (unsigned int)(ezWasapiFramesPlayed() * 1000 / OUT_RATE);
+#endif
     if (!g_stream)
         return 0;
     SDL_LockMutex(g_lock);
@@ -306,7 +496,7 @@ EzSound *ezSoundLoad(const char *path)
     long sz;
     size_t n;
 
-    if (!g_stream && !ezAudioInit())
+    if (!g_audio_up && !ezAudioInit())
         return 0;
     if (ezPathResolve(path, resolved, (int)sizeof resolved) == 0)
         SDL_strlcpy(resolved, path, sizeof resolved);
@@ -386,7 +576,7 @@ EzSound *ezSoundChannel(void)
 {
     EzSound *s;
 
-    if (!g_stream && !ezAudioInit())
+    if (!g_audio_up && !ezAudioInit())
         return 0;
     s = (EzSound *)calloc(1, sizeof *s);
     if (!s)

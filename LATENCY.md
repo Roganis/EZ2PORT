@@ -197,8 +197,47 @@ and listing the machine's cards:
 PipeWire suspends idle devices, so in practice the card is free unless
 something is actually playing.
 
-    ./ez2play ... --audio-exclusive hw:1,0     # analog out here
-    ./ez2play ... --audio-exclusive hw:2,0     # the USB DAC here
+**Windows has the same switch and a different implementation.** SDL's WASAPI
+backend has no exclusive mode, so the Windows build carries its own
+`IAudioClient` in `AUDCLNT_SHAREMODE_EXCLUSIVE` with its own render thread -
+`platform/common/ezwasapi.c`, and `../port/WINDOWS.md` for why it had to be
+written rather than configured. The gain should be the same in kind and larger
+in degree, because Windows' shared mixer resamples *everything* to the
+endpoint's mix format (usually 48 kHz) and 93% of this game's samples are
+44.1 kHz native. It is **not measured**: no Windows machine has run it yet,
+and wine does not implement exclusive mode, so the numbers above are Linux's
+alone.
+
+### Which card, and why the default is usually wrong
+
+`hw:0,0` is card **zero**, device zero, and card zero is whatever the kernel
+enumerated first. On the machine these numbers were measured on that is a USB
+DAC; the HDMI outputs are card 1, and the motherboard analog jack anybody would
+mean is `hw:2,0`. Guessing gets it wrong more often than right, and the failure
+is quiet - exclusive falls back to shared and all the latency work above simply
+does not happen.
+
+So the list is offered rather than guessed at:
+
+    ez2play --audio-devices          # no window, no --exe, no audio opened
+
+      hw:0,0     DSD TECH USB Audio Device - USB Audio
+      hw:1,3     HDA ATI HDMI - HDMI 0
+      hw:2,0     HD-Audio Generic - ALC1220 Analog   <- settings.ini names this one
+      hw:2,1     HD-Audio Generic - ALC1220 Digital
+
+and the same list is a row on the **TEST MENU → PORT SETTINGS** page,
+**AUDIO DEVICE**, whose first choice is `AUTO` - an empty `AudioDevice` in
+`settings.ini`, which still means `hw:0,0`. Capture-only PCMs are left out;
+they are not somewhere to send a keysound.
+
+It comes from `/proc/asound/pcm` and `/proc/asound/cards`, parsed by
+`ez2/alsadev.c` - the file reading is in the platform layer, the format is in
+`ez2core` and is tested against canned text, so a build machine with no sound
+card still checks it.
+
+    ./ez2play ... --audio-exclusive hw:1,0     # by flag, for one run
+    ./ez2play ... --audio-devices              # to find out which
 
 ## What is not measured here
 

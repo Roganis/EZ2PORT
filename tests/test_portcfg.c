@@ -148,6 +148,34 @@ static void test_names(void)
           "the names the file uses are the names the code reports");
     check(strcmp(ez2_portcfg_bga_name(999), "cover") == 0,
           "an out-of-range mode still names something");
+
+    /* THE THIRD AUDIO BACKEND. A settings file written by a Windows cabinet
+     * has to survive a trip through a Linux build and back - the parser and
+     * the writer are the same code on both - so `asio` must round-trip
+     * everywhere, even where it cannot run. */
+    check(strcmp(ez2_portcfg_audio_name(EZ2_AUDIO_ASIO), "asio") == 0 &&
+          strcmp(ez2_portcfg_audio_name(EZ2_AUDIO_SHARED), "shared") == 0,
+          "asio is spelled the way the file spells it");
+    {
+        char path[1024];
+        ez2_portcfg a, b;
+        const char *dir = getenv("TMPDIR");
+
+        snprintf(path, sizeof path, "%s/ez2_portcfg_asio.ini",
+                 dir && dir[0] ? dir : "/tmp");
+        ez2_portcfg_defaults(&a);
+        a.audio = EZ2_AUDIO_ASIO;
+        snprintf(a.audio_device, sizeof a.audio_device, "Focusrite");
+        check(ez2_portcfg_save(path, &a), "a file naming asio writes");
+
+        ez2_portcfg_defaults(&b);
+        check(ez2_portcfg_load(path, &b) && b.audio == EZ2_AUDIO_ASIO &&
+              strcmp(b.audio_device, "Focusrite") == 0,
+              "and reads back as asio with its driver name intact - the "
+              "device is a NAME here, not an ALSA id, and nothing along the "
+              "way is allowed to reinterpret it");
+        remove(path);
+    }
 }
 
 int main(void)

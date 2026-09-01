@@ -57,6 +57,7 @@ add_library(ez2core STATIC
   ez2/stageini.c
   ez2/speed.c
   ez2/trace.c
+  ez2/alsadev.c
 )
 target_include_directories(ez2core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ez2core PUBLIC m)
@@ -554,6 +555,12 @@ add_test(NAME port_settings COMMAND test_portcfg)
 add_executable(test_cfgdir tests/test_cfgdir.c)
 target_link_libraries(test_cfgdir PRIVATE ez2core)
 add_test(NAME config_dir COMMAND test_cfgdir)
+
+# Which sound cards a machine has, out of /proc/asound - the list the AUDIO
+# DEVICE row offers. Canned text, so it runs on a build box with no sound.
+add_executable(test_audiodev tests/test_audiodev.c)
+target_link_libraries(test_audiodev PRIVATE ez2core)
+add_test(NAME audio_devices COMMAND test_audiodev)
 
 add_executable(test_rng tests/test_rng.c)
 target_link_libraries(test_rng PRIVATE ez2core)

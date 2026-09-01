@@ -339,6 +339,90 @@ EzSound *ezSoundChannel(void);
  * `src` NULL unbinds. Returns 1 when the channel ends up bound. */
 int      ezSoundChannelBind(EzSound *ch, const EzSound *src);
 
+/* ---- which sound card the exclusive path takes --------------------------- */
+/* The exclusive path takes an ALSA device outright, and to take one you have
+ * to NAME one. `hw:0,0` - the default - is card zero, device zero, and card
+ * zero is whatever the kernel enumerated first: on a machine with a USB DAC
+ * plugged in it is the DAC, the HDMI outputs are card 1, and the motherboard
+ * jack everybody means is card 2. Guessing wrong is not loud - exclusive falls
+ * back to shared and the latency work simply does nothing - so the list has to
+ * be offerable rather than discovered by trial.
+ *
+ * ez2/alsadev.h parses /proc/asound; this reads the files and calls it. On a
+ * machine with no ALSA it reports none, which is the honest answer. */
+typedef struct EzAudioDevice {
+    char id[16];     /* what the exclusive path wants: "hw:2,0" */
+    char name[96];   /* what a person recognises it by */
+} EzAudioDevice;
+
+int ezAudioDevices(EzAudioDevice *out, int max);
+
+/* ---- which audio path -----------------------------------------------------
+ * Mirrors ez2/portcfg.h's EZ2_AUDIO_* exactly, and the two are checked against
+ * each other by tests/test_layout.c the way the anchor enums are - a seam that
+ * silently disagreed with the settings file would put the game on a different
+ * backend from the one the operator chose. */
+enum {
+    EZ_AUDIO_SHARED = 0,     /* the system mixer, like any other application */
+    EZ_AUDIO_EXCLUSIVE,      /* the device outright: ALSA hw:, or WASAPI      */
+    EZ_AUDIO_ASIO            /* an ASIO driver. Windows only                  */
+};
+
+/* ---- starting and stopping the audio path -------------------------------- */
+/* Here rather than in the player because there are now TWO implementations of
+ * the exclusive path and the contract has to be written once.
+ *
+ * `ezAudioExclusiveDevice` names a device to take OUTRIGHT, before
+ * `ezAudioInit`. Empty or unset keeps the shared device, which is the default;
+ * the port has never taken a card without being asked. What the name looks
+ * like is the platform's business and only the SPELLING differs:
+ *
+ *     Linux    an ALSA device - "hw:1,0". SDL's ALSA backend is pointed at
+ *              the raw device, so SDL still owns the stream.
+ *     Windows  an INDEX ("1") or a case-insensitive substring of the
+ *              endpoint's friendly name ("Analog"). SDL has no exclusive mode
+ *              on Windows at all, so this is a separate output path with its
+ *              own IAudioClient and render thread - platform/common/ezwasapi.h.
+ *     ASIO     an INDEX ("0") or a substring of the DRIVER's name
+ *              ("Focusrite"), Windows only - platform/common/ezasio.h.
+ *
+ * Either way the effect is the same and it is the point: the system mixer and
+ * its resampler leave the chain, the hardware runs at the port's own 44.1 kHz,
+ * and the period is the device's minimum rather than the mixer's. Worth
+ * roughly 2-3 ms, measured on Linux (../LATENCY.md).
+ *
+ * The device is genuinely taken - nothing else can play while the game holds
+ * it - so if something already has it the open FAILS, and both backends then
+ * fall back to the shared device rather than refusing to start, saying so and
+ * listing what the machine has. `ezAudioAcquiredExclusive` reports which of
+ * the two actually happened. */
+void         ezAudioBackend(int backend, const char *device);
+
+/* Which backend is actually LIVE, which is not always the one asked for: every
+ * path falls back to shared rather than refusing to start. EZ_AUDIO_* again,
+ * and it is what the settings page reports. */
+int          ezAudioActiveBackend(void);
+
+/* Kept because the test menu and the CLI both speak in terms of "take the
+ * card": exactly ezAudioBackend(EZ_AUDIO_EXCLUSIVE, device), or
+ * EZ_AUDIO_SHARED when `device` is null or empty. */
+void         ezAudioExclusiveDevice(const char *device);
+int          ezAudioAcquiredExclusive(void);
+
+/* The devices a given backend offers - EZ_AUDIO_EXCLUSIVE for the sound cards
+ * or WASAPI endpoints, EZ_AUDIO_ASIO for the registered ASIO drivers. Takes
+ * the backend explicitly because `--audio-devices` shows every list a machine
+ * has, and because enumerating must never depend on what has been selected. */
+int          ezAudioDevicesFor(int backend, EzAudioDevice *out, int max);
+
+int          ezAudioInit(void);
+void         ezAudioShutdown(void);
+
+/* The audio clock in milliseconds: frames the DEVICE has consumed, not frames
+ * handed to it. Judgement reads this, so a stall in the render loop moves the
+ * picture and never the music. */
+unsigned int ezAudioTimeMs(void);
+
 /* ---- input -------------------------------------------------------------- */
 /* The engine polls; it does not take events. Obj40C180 keeps a 128-entry table
  * and a four-state press tracker per entry (see include/bigbase.h). */

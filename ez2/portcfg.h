@@ -31,7 +31,13 @@
  *     BGA       = cover        ; cover | native | backdrop
  *     UI        = bg           ; bg | center | cover
  *     Audio     = exclusive    ; shared | exclusive
- *     AudioDevice = hw:0,0     ; optional; empty means the backend picks
+ *     AudioDevice = hw:0,0     ; which card exclusive takes; empty = hw:0,0
+ *
+ * `AudioDevice` is an ALSA device name. Empty means `hw:0,0`, which is card
+ * ZERO - whatever the kernel enumerated first, and on most machines not the
+ * output anybody meant. `ez2play --audio-devices` prints what is actually
+ * here, and the TEST MENU's PORT SETTINGS page offers the same list on its
+ * AUDIO DEVICE row (`AUTO` there is this key being empty).
  *
  * INI with a `;` comment, because the key map is and a person editing one
  * should not meet two syntaxes. An unknown key is ignored rather than
@@ -56,10 +62,23 @@ extern "C" {
  * a PC has a mixer in the way, and taking the device outright is worth
  * ~2.9 ms of output latency (../LATENCY.md). It is a real trade - exclusive
  * means nothing else on the machine can make a sound - so it is a setting,
- * not a default. */
+ * not a default.
+ *
+ * THREE VALUES, AND THE THIRD IS WINDOWS-ONLY. `asio` drives an ASIO driver
+ * directly, which is what the people who run these cabinets already use
+ * (2EZConfig ships an ASIO output for exactly that reason). It needs a driver
+ * installed - a real interface's own, or a wrapper like ASIO4ALL - so it
+ * cannot be a default, and on Linux it does not exist at all: an `Audio =
+ * asio` there falls back to shared and says so.
+ *
+ * The order is not arbitrary. It is least-invasive first, so a bigger number
+ * always means "takes more of the machine", and a build that does not know
+ * the value it reads can safely clamp downward. */
 enum {
     EZ2_AUDIO_SHARED = 0,
-    EZ2_AUDIO_EXCLUSIVE
+    EZ2_AUDIO_EXCLUSIVE,
+    EZ2_AUDIO_ASIO,
+    EZ2_AUDIO_COUNT
 };
 
 #define EZ2_PORTCFG_DEV 64
@@ -70,7 +89,11 @@ typedef struct ez2_portcfg {
     int  bga_mode;          /* EZ2_BGA_*  */
     int  ui_mode;           /* EZ2_UI_*   */
     int  audio;             /* EZ2_AUDIO_* */
-    char audio_device[EZ2_PORTCFG_DEV];   /* "" = let the backend choose */
+    /* What it names depends on `audio`: an ALSA device for exclusive on Linux
+     * ("hw:1,0"), a WASAPI endpoint index or name substring on Windows ("1",
+     * "Analog"), an ASIO driver index or name substring for asio. Empty means
+     * "let the backend choose", which every backend can. */
+    char audio_device[EZ2_PORTCFG_DEV];
 } ez2_portcfg;
 
 /* What the port does with no settings file at all: a 4:3 window, cover, bg,

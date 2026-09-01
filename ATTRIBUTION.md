@@ -23,6 +23,47 @@ Relevant to this port:
 
 Our target is **Final:EX** (`ez2ac_fn_ex`).
 
+## The Steinberg ASIO SDK, which is in here too
+
+Vendored inside 2EZConfig at `2EZConfig-V2-master/src/libs/hypersonik/asio/`
+(`asio.h`, `asiosys.h`, `iasiodrv.h`, `asiolist.{h,cpp}`) and used by
+`src/libs/hypersonik/src/asio-out.cpp`.
+
+**Steinberg ASIO SDK 2.3** — Copyright (C) 1997–2019 Steinberg Media
+Technologies GmbH — **dual licensed: proprietary agreement OR GPLv3**, since
+Steinberg's relicensing of October 2025. We take it under **GPLv3**, which is
+what makes it compatible with this tree.
+
+Two things follow, and neither is optional:
+
+1. **GPLv3 obligations apply to it as to everything else here** — the notices
+   in those files stay intact, and a distributed binary containing them needs
+   its corresponding source offered.
+2. **"ASIO" and the ASIO logo are trademarks**, separate from the copyright
+   licence. Under the GPLv3 route using the name or logo is *optional*; if used
+   it must follow Steinberg's usage guidelines. This port does not currently
+   compile any of it, so nothing here carries the branding.
+
+Upstream's own `2EZConfig-V2-master/THIRD_PARTY_LICENSES` attributes these
+files to spice2x under GPL-3.0. That is the right outcome by a slightly wrong
+route — spice2x could not itself relicense Steinberg's header — but since
+Steinberg has granted GPLv3 for SDK 2.3, the result stands.
+
+**`port/platform/common/ezasio.c` uses these headers** - it is the port's ASIO
+backend, and it includes `asio.h` and `asiosys.h` from the vendored copy rather
+than taking a second one. The two `platform/*/CMakeLists.txt` add that
+directory as an include path on Windows only. Nothing links against a library:
+an ASIO driver is loaded by CLSID at run time, so the SDK contributes headers
+and nothing else.
+
+`asiolist.{h,cpp}` and `asio-out.cpp` are **not** used - the port enumerates
+drivers from the registry itself and drives them through its own hand-declared
+vtable, in C. The row below records that.
+
+| our file | upstream file | nature of the change |
+| --- | --- | --- |
+| `platform/common/ezasio.c` | Steinberg ASIO SDK 2.3 headers (`asio.h`, `asiosys.h`) | independent implementation written against the SDK's types; no upstream code copied. The SDK is used under its GPLv3 option. |
+
 ## Rules when reusing it — these are obligations, not style
 
 1. **Keep every copyright and licence notice intact.** Do not strip kasaski's

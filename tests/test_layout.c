@@ -14,6 +14,7 @@
 #include "../ez2/layout.h"
 #include "../ez2/pvi.h"
 #include "../platform/platform.h"
+#include "../ez2/portcfg.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -174,6 +175,16 @@ static void test_enums_agree(void)
           (int)EZ2_ANCHOR_CANVAS == (int)EZ_ANCHOR_CANVAS &&
           (int)EZ2_ANCHOR_COVER  == (int)EZ_ANCHOR_COVER,
           "ez2/layout.h's anchors match the platform's one for one");
+
+    /* THE AUDIO BACKENDS ARE THE SAME KIND OF PAIR and the same kind of
+     * hazard, so they are pinned in the same place. `settings.ini` stores the
+     * ez2core value and the seam is handed it unchanged - a disagreement
+     * would silently put the game on a different backend from the one the
+     * operator chose, and nothing about the sound would say so. */
+    check((int)EZ2_AUDIO_SHARED    == (int)EZ_AUDIO_SHARED    &&
+          (int)EZ2_AUDIO_EXCLUSIVE == (int)EZ_AUDIO_EXCLUSIVE &&
+          (int)EZ2_AUDIO_ASIO      == (int)EZ_AUDIO_ASIO,
+          "ez2/portcfg.h's audio backends match the platform's one for one");
 }
 
 int main(void)

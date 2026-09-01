@@ -239,6 +239,7 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     ez2/mode.[ch]         modes, the 64-track layout, per-mode lane sets
     ez2/stageini.[ch]     stage.ini - the Radio modes' courses and their stages
     ez2/speed.[ch]        the speed modifier - 21 steps, and CV2Mix's percent
+    ez2/alsadev.[ch]      the machine's sound cards, out of /proc/asound
     tools/ez2crypt.c      decrypt/encrypt CLI
     tools/ez2asset.c      asset inspector: info / png / sweep
     tools/ez2render.c     mix a chart's keysounds to a WAV, headless
