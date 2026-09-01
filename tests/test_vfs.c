@@ -87,9 +87,18 @@ static void test_sibling(void)
     }
     /* These two charts' keysound indexes are spelled .EZI and .ezI. Deriving
      * the name by string surgery finds neither, and both charts then play in
-     * SILENCE rather than failing - which is why this is pinned by name. */
+     * SILENCE rather than failing - which is why this is pinned by name.
+     *
+     * THE CHART PATH IS RESOLVED FIRST, exactly as every real caller reaches
+     * one: `ez2_vfs_sibling` is handed a path that opens, and finds the
+     * sibling's own spelling from there - it is not a second case-insensitive
+     * resolver for the directories above. Building the path by hand here
+     * instead made the test depend on how the OPERATOR spelled their data
+     * folder: a tree shipping `Sound\` rather than `sound\` failed both of
+     * these while the library worked perfectly. */
     for (i = 0; i < sizeof kOdd / sizeof kOdd[0]; i++) {
-        snprintf(chart, sizeof chart, "%s/%s", root, kOdd[i]);
+        if (!ez2_vfs_resolve(root, kOdd[i], chart, sizeof chart))
+            continue;
         if (ez2_vfs_sibling(chart, "ezi", out, sizeof out)) {
             found++;
             printf("      %s\n", strrchr(out, '/') ? strrchr(out, '/') + 1 : out);
@@ -100,9 +109,9 @@ static void test_sibling(void)
           "12,360, each one a chart that would otherwise play with no sound "
           "and no error");
 
-    snprintf(chart, sizeof chart, "%s/sound/babydance/streetmix1p-Babydance.ez",
-             root);
-    check(ez2_vfs_sibling(chart, "ezi", out, sizeof out),
+    check(ez2_vfs_resolve(root, "sound/babydance/streetmix1p-Babydance.ez",
+                          chart, sizeof chart) &&
+          ez2_vfs_sibling(chart, "ezi", out, sizeof out),
           "and an ordinary lower-case sibling still resolves");
     check(!ez2_vfs_sibling(chart, "nosuchext", out, sizeof out),
           "an extension nothing carries resolves to nothing");
