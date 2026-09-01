@@ -57,8 +57,11 @@ add_library(ez2core STATIC
   ez2/stageini.c
   ez2/speed.c
   ez2/trace.c
+  ez2/lamps.c
   ez2/bindspec.c
   ez2/alsadev.c
+  ez2/lampcfg.c
+  ez2/hidout.c
 )
 target_include_directories(ez2core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ez2core PUBLIC m)
@@ -93,7 +96,7 @@ endif()
 # It draws, so it cannot live in ez2core; both ez2bga and ez2play want it, so
 # it should not live in either. The platform symbols it calls are resolved by
 # whichever backend the linking tool pulls in.
-add_library(ez2scene STATIC scene/bga.c scene/skin.c)
+add_library(ez2scene STATIC scene/bga.c scene/skin.c scene/lights.c)
 target_include_directories(ez2scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ez2scene PUBLIC ez2core)
 if(FFMPEG_FOUND)
@@ -202,11 +205,14 @@ if(SDL3_FOUND OR SDL2_FOUND)
   # cross-backend check: the same scene, drawn twice, compared as pixels.
   if(EZ2_RENDERER STREQUAL "sdlrenderer")
     add_executable(ez2bga tools/ez2bga.c)
-    target_link_libraries(ez2bga PRIVATE ez2platform_sdl ez2scene ez2core m)
+    target_link_libraries(ez2bga PRIVATE ez2scene ez2platform_sdl ez2core m)
 
     # And the player itself, now that the fallback has an input path.
     add_executable(ez2play tools/ez2play.c)
-    target_link_libraries(ez2play PRIVATE ez2platform_sdl ez2scene ez2core m)
+    target_link_libraries(ez2play PRIVATE ez2scene ez2platform_sdl ez2core m)
+
+    add_executable(ez2lights tools/ez2lights.c)
+    target_link_libraries(ez2lights PRIVATE ez2platform_sdl ez2core)
 
     add_executable(ez2input tools/ez2input.c)
     target_link_libraries(ez2input PRIVATE ez2platform_sdl ez2core)
@@ -253,7 +259,7 @@ if(SDL3_FOUND OR SDL2_FOUND)
 
     # The background animation: .str clips and the .scr that sequences them.
     add_executable(ez2bga tools/ez2bga.c)
-    target_link_libraries(ez2bga PRIVATE ez2platform_gl ez2scene ez2core m)
+    target_link_libraries(ez2bga PRIVATE ez2scene ez2platform_gl ez2core m)
     if(FFMPEG_FOUND)
       target_link_libraries(ez2bga PRIVATE ez2media)
       target_compile_definitions(ez2bga PRIVATE EZ2_HAVE_VIDEO=1)
@@ -296,7 +302,16 @@ if(SDL3_FOUND OR SDL2_FOUND)
 
     # The first thing in the port that is a game rather than a tool.
     add_executable(ez2play tools/ez2play.c)
-    target_link_libraries(ez2play PRIVATE ez2platform_gl ez2scene ez2core m)
+    # ez2scene BEFORE the platform library: scene/lights.c calls the seam's
+    # ezLights*, and a static archive listed first cannot be revisited for a
+    # symbol a later archive turns out to need.
+    target_link_libraries(ez2play PRIVATE ez2scene ez2platform_gl ez2core m)
+
+    # The lamp binding helper - 2EZConfig's light page as a command line. It
+    # needs the HID half of the platform layer and nothing else; it opens no
+    # window, so it runs on a cabinet over ssh.
+    add_executable(ez2lights tools/ez2lights.c)
+    target_link_libraries(ez2lights PRIVATE ez2platform_gl ez2core)
 
     # The input side of the same job: find a controller's button numbers, and
     # bind them. --watch needs the event pump, so it links the whole backend.
@@ -588,6 +603,13 @@ add_test(NAME audio_devices COMMAND test_audiodev)
 add_executable(test_bindspec tests/test_bindspec.c)
 target_link_libraries(test_bindspec PRIVATE ez2core)
 add_test(NAME bindings COMMAND test_bindspec)
+
+# The cabinet's lamps: the model transcribed from the matched functions, the
+# binding file, and the HID output-report parser that makes an output index
+# mean what it means in 2EZConfig. No device is touched, so it runs anywhere.
+add_executable(test_lamps tests/test_lamps.c)
+target_link_libraries(test_lamps PRIVATE ez2core)
+add_test(NAME lamps COMMAND test_lamps)
 
 add_executable(test_rng tests/test_rng.c)
 target_link_libraries(test_rng PRIVATE ez2core)

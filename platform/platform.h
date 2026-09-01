@@ -569,6 +569,56 @@ int  ezCabinetPresent(void);
 int  ezCabinetRead(int port);
 void ezCabinetWrite(int port, int value);
 
+/* ---- lamps -------------------------------------------------------------- */
+/* THE CABINET'S LAMPS, ON WHATEVER HARDWARE IS ACTUALLY HERE.
+ *
+ * The MODEL is ez2/lamps.h - the four output words the original pushes at
+ * ports 0x100..0x103 once a tick, and the routing and screen rules that move
+ * them. It needs no platform and is tested with nothing plugged in. This is
+ * the other half: getting those bits onto a real lamp.
+ *
+ * The shape is 2EZConfig's, because the bindings are (ez2/lampcfg.h): a lamp
+ * is bound to a DEVICE and an OUTPUT INDEX on it, the index being the flat
+ * position over that device's HID output controls - buttons first, ranged
+ * values after. ez2/hidout.c reproduces that numbering from the device's own
+ * report descriptor, so an index worked out in 2EZConfig means the same thing
+ * here.
+ *
+ * A machine with no lighting board is the normal case and is not an error:
+ * ezLightsOpen returns 0 devices, every write is a no-op, and the model still
+ * runs so the cabinet seam and any debug overlay see the right bits. */
+
+/* Bring the light output up. Returns the number of output-capable devices
+ * found, 0 if there are none, negative if the HID layer itself would not
+ * start. Safe to call twice; the second call re-enumerates. */
+int  ezLightsOpen(void);
+void ezLightsClose(void);
+
+/* One device the binding UI can offer. `key` is what a lights.ini names -
+ * `vid:pid`, with a `#n` suffix when several identical boards are present. */
+typedef struct EzLightDevice {
+    char key[32];
+    char name[128];
+    int  outputs;        /* how many bindable outputs it has */
+} EzLightDevice;
+
+/* Fill up to `max` devices; returns how many were written. */
+int  ezLightDevices(EzLightDevice *out, int max);
+
+/* The label for one output on one device ("Button 3", "LED 0x4b"), for a
+ * binding list. Returns 0 when there is no such device or output. */
+int  ezLightOutputName(const char *key, int output, char *buf, int n);
+
+/* Set one bound output. `value` is 0..1; a one-bit output is on above 0.5,
+ * which is setLight's own rule. Nothing is written to the device until
+ * ezLightsFlush - a frame usually moves several lamps and they belong in one
+ * report. */
+void ezLightSet(const char *key, int output, float value);
+
+/* Push every device whose state changed since the last flush. Cheap and
+ * idempotent when nothing moved, so it can be called every frame. */
+void ezLightsFlush(void);
+
 /* ---- what the port said, on disk ----------------------------------------- */
 /* On a cabinet nobody is watching a terminal, and everything worth reading
  * when something is wrong - which folder it decided it was in, why the

@@ -57,6 +57,7 @@
 #include "../ez2/rng.h"
 #include "../scene/bga.h"
 #include "../scene/skin.h"
+#include "../scene/lights.h"
 #include "../platform/platform.h"
 
 #include <stdio.h>
@@ -991,6 +992,65 @@ static void fx_free(FxPanel *fx)
  * stays joined - and the field itself decides whether it means anything: a
  * chart with nothing in P2's key bank plays one book regardless. */
 static int g_p2_join;
+
+/* ---- THE CABINET'S LAMPS ------------------------------------------------
+ *
+ * The model, the bindings and the hardware live in scene/lights.h; this is the
+ * glue a screen needs. `shape` is which of the original's lamp routines that
+ * screen runs (blinkAlternateLamps @0x44b330 on the title and mode select,
+ * SongSelectDirector::update2 @0x446540's own blink on the select screen, the
+ * routed key lamps and BattleMode's pulse in game).
+ *
+ * THE MODE INDEX decides which lamps a player's row has - setPlayerLamps
+ * @0x41bd20 gives 5KeyMix no turntable lamp and 7StreetMix two extra - and the
+ * four both-bank modes are the same four the select screen's blink tests by
+ * name: ClubMix, SpaceMix, 10RadioMix, 14RadioMix, which are indices 4, 5, 8
+ * and 9 of the table setModeName @0x414e50 searches.
+ *
+ * CREDIT IS ALWAYS "ENOUGH" HERE. A START lamp invites an EMPTY seat once the
+ * machine holds coins-per-credit - updateStartLamps @0x44b2c0 compares
+ * Obj40C180's `have` against its `need` - and this port is free play with no
+ * coin counter, so the invitation is always on, which is what a free-play
+ * cabinet does. If a credit model ever arrives, this is the line that changes.
+ *
+ * Player one is always in the game; side two is g_p2_join, which the mode
+ * select sets when the second START is pressed. Those are the two findListA
+ * answers the original asks. */
+static void lights_frame(int shape, const char *mode_name)
+{
+    int mi = mode_name ? game_mode_index(mode_name) : -1;
+    /* WHETHER THIS ITERATION IS A 60 Hz TICK. The lamp shapes are the
+     * cabinet's own frame counters (fifteen of thirty, forty of sixty), and
+     * the play loop is not paced - it runs thousands of iterations a second,
+     * which would turn a one-second blink into a flicker. The paced screens
+     * call this at ~60 anyway, so the gate is harmless there and correct
+     * here. */
+    static unsigned int last_tick;
+    unsigned int nowms = ezTimeMs();
+    int tick = 0;
+
+    if (nowms - last_tick >= 1000u / 60u) {
+        last_tick = nowms;
+        tick = 1;
+    }
+
+    ez2_lights_screen(shape);
+    ez2_lights_mode(mi, mi == 4 || mi == 5 || mi == 8 || mi == 9);
+    ez2_lights_players(1, g_p2_join);
+    ez2_lights_credit(1);
+    ez2_lights_frame(tick);
+}
+
+/* setFlags(0) - what every screen's teardown does in the original
+ * (src/directors.cpp and src/maingame.cpp, four sites each). Called on the way
+ * into a screen as well as out of one, so a screen with no lamp shape of its
+ * own - the result, the ranking, name entry - is dark rather than holding
+ * whatever the last frame of the previous screen left lit. */
+static void lights_off(void)
+{
+    ez2_lights_screen(EZ2_LIGHTS_DARK);
+    ez2_lights_frame(1);
+}
 
 /* WHICH SCREEN THE SHOT IS FOR. `--shot-skip N` counts opportunities, which
  * means the number moves whenever a screen gains or loses one; `--screen NAME`
@@ -2916,6 +2976,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                       int auto_pick, int stage, int rounds)
 {
     g_screen = "select";
+    lights_off();
     int frames = 0, picked = 0;
     /* THE DIFFICULTY PHASE - m444ae0 @0x444ae0's state 5, the port's shape:
      * START on a song opens the tier pick instead of playing at once. The
@@ -3054,6 +3115,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
         EzInputEvent ev[32];
         int nev, i;
 
+        lights_frame(EZ2_LIGHTS_SELECT, mode_name);
         if (picked && fade_gone(&fd, frames)) {
             ez2_bga_video_free(bg);
             ez2_bga_clip_free(bgclip);
@@ -5739,11 +5801,14 @@ static int run_test_menu(const char *root, const char *exe,
                          const char *shot)
 {
     g_screen = "test";
-    ez2_menu top, port;
+    ez2_menu top, port, light;
     ez2_menu *cur;
     int page = 0, running = 1, input_page = 0, frames = 0, saved = 0;
     static const char *const kOnOff[]  = { "OFF", "ON" };
     static const char *const kLang[]   = { "KOREAN", "ENGLISH" };
+    /* setLamps' table {-1, 0, 1, 2, 3}: "none" first, then the four. */
+    static const char *const kLamp[]   = { "OFF", "RED L", "RED R",
+                                           "BLUE L", "BLUE R" };
     /* AUTO plus one per device. Not const: the list is this machine's. */
     static const char *kAudioDev[EZ2_MAX_AUDIODEV + 1];
     int audiodev_count;
@@ -5766,6 +5831,8 @@ static int run_test_menu(const char *root, const char *exe,
     /* The rows the port does not serve stay VISIBLE and unselectable, which
      * is what a caption row already is - the cabinet has them and hiding
      * them would misdescribe the machine. */
+    top.rows[3].choice_count = 0;   /* LIGHTING TEST is a door, and served */
+    top.rows[3].enabled = 1;
     ez2_menu_label(&top, 2, "INPUT TEST");
     top.rows[2].enabled = 1;
     top.rows[2].choice_count = 0;
@@ -5838,6 +5905,27 @@ static int run_test_menu(const char *root, const char *exe,
             (g_cfg.audio_device[0] && at >= 0) ? at + 1 : 0;
     }
 
+    /* THE LIGHTING TEST PAGE - TestLighting @0x476020, whose sink's onMenu
+     * @0x475e60 has exactly these rows:
+     *
+     *     what == 0   setOutput(4, value)        the neon, straight off the row
+     *     what == 1   setLamps(value, 5, {-1, 0, 1, 2, 3})
+     *     what == 2   setFlags(0) and leave
+     *
+     * setLamps @0x475dd0 turns every channel in its table off and then the one
+     * the row selects on, so the four cabinet lamps are a five-way pick with
+     * "none" first - which is what the table's leading -1 is.
+     *
+     * The KEY lamps are not rows: the page's ctor arms the three routing
+     * groups, so every key lamp follows its own button while the page is up.
+     * That is the whole test - an operator presses each key and watches. */
+    ez2_menu_init(&light, "LIGHTING TEST");
+    ez2_menu_entry(&light, LIGHT_ROW_NEON, "NEON", kOnOff, 2);
+    ez2_menu_entry(&light, LIGHT_ROW_LAMP, "CABINET LAMP", kLamp, 5);
+    ez2_menu_entry(&light, 2, "  press each key - its lamp follows it", 0, 0);
+    ez2_menu_entry(&light, LIGHT_ROW_BACK, "BACK", kOnOff, 1);
+    light.rows[LIGHT_ROW_BACK].choice_count = 0;
+    light.rows[LIGHT_ROW_BACK].enabled = 1;
 
     cur = &top;
     /* So the page can be captured. The menu is driven by cabinet inputs and
@@ -5849,6 +5937,9 @@ static int run_test_menu(const char *root, const char *exe,
         if (want && strcmp(want, "port") == 0) {
             cur = &port;
             page = 1;
+        } else if (want && strcmp(want, "light") == 0) {
+            cur = &light;
+            page = 2;
         } else if (want && strcmp(want, "input") == 0) {
             /* The input map is a page of its own, not a menu - so it opens
              * directly rather than by selecting a row. */
@@ -5861,6 +5952,25 @@ static int run_test_menu(const char *root, const char *exe,
         int nev, i;
 
         ezBeginFrame();
+        /* The lighting page drives the lamps from its own two rows, every
+         * frame, which is what makes the page a test: onMenu @0x475e60 reacts
+         * to a row CHANGING, and re-asserting the same values costs nothing
+         * and needs no change hook. The routing (EZ2_LIGHTS_TEST) then puts
+         * the key lamps under their buttons on top of it. */
+        if (cur == &light) {
+            ez2_lamps *lp = ez2_lights_model();
+            static const int kLampCh[5] = { -1, 0, 1, 2, 3 };
+            int sel = light.rows[LIGHT_ROW_LAMP].value, q;
+
+            ez2_lamps_set(lp, EZ2_LAMP_NEON, light.rows[LIGHT_ROW_NEON].value);
+            /* setLamps @0x475dd0: every channel in the table off, then the
+             * selected one on. */
+            for (q = 1; q < 5; q++)
+                ez2_lamps_set(lp, kLampCh[q], 0);
+            if (sel > 0 && sel < 5)
+                ez2_lamps_set(lp, kLampCh[sel], 1);
+            lights_frame(EZ2_LIGHTS_TEST, 0);
+        }
         if (input_page) {
             testmenu_input_page(kc);
         } else {
@@ -5946,9 +6056,17 @@ static int run_test_menu(const char *root, const char *exe,
                 if (cur == &top) {
                     switch (cur->index) {
                     case 2: input_page = 1; break;
+                    case 3: cur = &light; page = 2; break;
                     case 7: cur = &port; page = 1; break;
                     case 8: running = 0;  break;
                     default: break;       /* a page the port does not serve */
+                    }
+                } else if (cur == &light) {
+                    if (cur->index == LIGHT_ROW_BACK) {
+                        /* onMenu's `what == 2`: setFlags(0), then leave. */
+                        lights_off();
+                        cur = &top;
+                        page = 0;
                     }
                 } else {
                     if (cur->index == PORT_ROW_KEYMAP)
@@ -5972,6 +6090,7 @@ static int run_title(const char *root, const char *exe, const char *shot,
                      int auto_go, int fast)
 {
     g_screen = "title";
+    lights_off();
     /* TitleDirector's ctor clears the secret-table flag (g_1b2eb70 = 0
      * @0x44e9b0's field defaults) - a new credit starts on the normal
      * tables. */
@@ -6112,6 +6231,7 @@ static int run_title(const char *root, const char *exe, const char *shot,
         EzInputEvent ev[32];
         int nev, k;
 
+        lights_frame(EZ2_LIGHTS_TITLE, 0);
         if (go && outro && ez2_bga_clip_frames(outro) > 0) {
             int n = ez2_bga_clip_frames(outro);
 
@@ -6311,6 +6431,7 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                            const char *shot, int auto_go)
 {
     g_screen = "mode";
+    lights_off();
     char path[2048];
     ez2_bga_video *bg = 0;
     EzSound *bgm = 0, *snd_hidden = 0;
@@ -6493,6 +6614,7 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
         int nev, k;
         int secs = 40 - frames / 60;   /* f95d8, seeded 0x28 by the ctor */
 
+        lights_frame(EZ2_LIGHTS_TITLE, 0);
         if (secs < 0)
             secs = 0;
         /* m44b750 @0x44b750 plays it on the SECOND's edge, and only while
@@ -6753,6 +6875,7 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     if (snd_tap)    { ezSoundStop(snd_tap);    ezSoundFree(snd_tap); }
     if (snd_decide) { ezSoundStop(snd_decide); ezSoundFree(snd_decide); }
     if (snd_tick)   { ezSoundStop(snd_tick);   ezSoundFree(snd_tick); }
+
     ez2_bga_video_free(bg);
     ez2_bga_clip_free(scanline);
     ez2_bga_clip_free(layout);
@@ -7394,12 +7517,14 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         (void)t0;
     }
 
+    lights_off();
     while (running && (frame_limit < 0 || frames < frame_limit)) {
         double now;
         EzInputEvent ev[32];
         int nev;
 
         ezBeginFrame();
+        lights_frame(EZ2_LIGHTS_PLAY, gds_mode);
         /* THE STAGE ENDING IS NOT THE PLAYER LEAVING, and conflating them made
          * the result screen unreachable: every normal finish looked like a
          * quit. Only the pump saying so is a quit. */
@@ -8088,6 +8213,10 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             ezSleepMs(1);
     }
 
+    /* The stage is over: setFlags(0) and the three unroutes, which is what
+     * MainGameDirector's teardown does (src/maingame.cpp, four sites). */
+    lights_off();
+
     printf("  ---\n");
     printf("  %d frames, %.1f s of chart on the %s clock\n",
            frames, last_now / 1000.0,
@@ -8729,6 +8858,20 @@ tables_done:
     }
     if (root)
         ezSetAssetRoot(root);
+
+    /* THE CABINET'S LAMPS. Nothing bound and no board is the normal case on a
+     * PC and is not an error - the model still runs, so the channels are right
+     * whether or not anything is listening. `ez2lights --list` is what finds a
+     * board; scene/lights.h and ez2/lampcfg.h are the reasoning. */
+    {
+        int lamps = ez2_lights_open(0);
+
+        if (lamps > 0)
+            printf("lights: %d lamp%s on %d device%s\n",
+                   lamps, lamps == 1 ? "" : "s",
+                   ez2_lights_devices(),
+                   ez2_lights_devices() == 1 ? "" : "s");
+    }
     /* Before the device is opened, or it has no effect - which is also why
      * the settings page says this one takes the next launch. An EMPTY device
      * is fine now and means "let the backend choose": ALSA takes hw:0,0,
@@ -9305,6 +9448,7 @@ tables_done:
     }
 
     reset_chart_state();
+    ez2_lights_close();
     ezAudioShutdown();
     ezPlatformShutdown();
     ezLogClose();

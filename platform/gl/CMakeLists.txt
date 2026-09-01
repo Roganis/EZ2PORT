@@ -16,6 +16,7 @@ add_library(ez2platform_gl STATIC
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezaudio.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezwasapi.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezasio.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezlight.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezpad.c
 )
 target_include_directories(ez2platform_gl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)

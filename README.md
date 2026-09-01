@@ -241,12 +241,17 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     ez2/speed.[ch]        the speed modifier - 21 steps, and CV2Mix's percent
     ez2/alsadev.[ch]      the machine's sound cards, out of /proc/asound
     ez2/bindspec.[ch]     one binding as text: key, pad button, hat, turntable
+    ez2/lamps.[ch]        the cabinet's 32 lamp channels, and what lights them
+    ez2/lampcfg.[ch]      which device output drives which lamp (lights.ini)
+    ez2/hidout.[ch]       HID output reports: what a board's lamps are, and the
+                          output numbering 2EZConfig's bindings use
     tools/ez2crypt.c      decrypt/encrypt CLI
     tools/ez2asset.c      asset inspector: info / png / sweep
     tools/ez2render.c     mix a chart's keysounds to a WAV, headless
     tools/ez2judge.c      play a chart with synthetic input, report the result
     tools/ez2lanes.c      check every mode's lane set against the whole library
     tools/ez2play.c       the playable loop: notes, sound, judgement, score
+    tools/ez2lights.c     find a cabinet's lamp outputs and bind them
     tools/ez2input.c      find a controller's buttons and axes, and bind them
     tools/ez2bga.c        draws a .str background clip; dumps a .scr timeline
     tools/ez2gfxdemo.c    drives the platform seam; also the headless smoke test
@@ -256,7 +261,9 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     platform/sdl/         the SDL_Renderer backend (fallback)
     media/video.[ch]      .spv (ASF/WMV) decoding, via ffmpeg - its own target
     scene/bga.[ch]        the .scr scene composited - ten sections, one clock
-    platform/common/      backend-independent pieces: paths, input, audio
+    scene/lights.[ch]     the lamp path wired up: model + bindings + hardware
+    platform/common/      backend-independent pieces: paths, input, pads and
+                          turntables, audio, lamp output
     platform/win32/       DDraw7/DSound/DInput reference implementation (todo)
     shims/                COM-shaped adapters so reconstructed code compiles
                           unchanged against the seam (todo)
