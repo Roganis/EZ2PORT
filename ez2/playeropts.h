@@ -41,6 +41,18 @@
  * screen mode, the audio backend, the mode, the song, the tier. Those are one
  * per cabinet or one per credit, and putting them here would say they are
  * negotiable per side when they are not.
+ *
+ * ---- and they deliberately do NOT persist ---------------------------------
+ *
+ * None of this is written to `settings.ini`, and that is the faithful
+ * behaviour rather than an omission: on the cabinet a player's options last
+ * exactly one credit, and the next person to sit down starts from the mode's
+ * defaults. Saving them would make one player's speed the machine's speed.
+ *
+ * The mechanism that DOES carry a set between visits is the CARD - it is the
+ * whole point of one - and that is where restoring these belongs, per card
+ * rather than per cabinet (`../cardreader/`). This struct is the shape such a
+ * restore would write into, which is the other reason it exists.
  */
 #ifndef EZ2_PLAYEROPTS_H
 #define EZ2_PLAYEROPTS_H
@@ -82,6 +94,37 @@ typedef struct ez2_player_opts {
 /* What a player who has chosen nothing gets - and it must be exactly what the
  * port did before any of this existed. */
 void ez2_player_opts_defaults(ez2_player_opts *o);
+
+/* NOTHING CHOSEN AT ALL, which is NOT the same as the defaults above.
+ *
+ * The defaults are player one's: a full, valid set - no arrangement, the
+ * ordinary panel, the mode's own speed - which is what somebody who never
+ * touches a thing plays on. Player two's starting point has to say something
+ * weaker: "this side has not chosen, so it FOLLOWS the other one". A field
+ * left at the default is indistinguishable from a field the player set to the
+ * default, and the difference matters: 2P sitting down and picking MIRROR must
+ * not be read as 2P choosing nothing, and 2P choosing nothing must not read as
+ * 2P demanding EZ2_OPT_NONE while 1P plays RANDOM.
+ *
+ * So every field here is the sentinel -1, including `order` (EZ2_OPT_NONE is
+ * zero and is a real choice) and `order_seed_set`. A set in this state is not
+ * playable; `ez2_player_opts_resolve` is what makes it one. */
+void ez2_player_opts_unset(ez2_player_opts *o);
+
+/* Fill in everything this player never chose from `from`, and leave what they
+ * did choose alone. Idempotent, and a no-op on a set with nothing unset.
+ *
+ * THIS IS WHAT MAKES THE EQUALITY RULE MEAN ANYTHING. `ez2_player_opts_equal`
+ * compares fields, so an unresolved 2P - all sentinels - differs from a 1P who
+ * picked a speed, and the play loop would split the field for two people
+ * playing identically. Resolve first, compare second: a 2P who opened no panel
+ * comes out byte-identical to 1P, `equal` says so, and the single-skin path
+ * that predates per-player options is the one that runs.
+ *
+ * The seed travels with the arrangement rather than on its own - inheriting
+ * 1P's seed onto a 2P who picked their OWN arrangement would make one player's
+ * shuffle silently repeat the other's. */
+void ez2_player_opts_resolve(ez2_player_opts *o, const ez2_player_opts *from);
 
 /* Are these two sets the same in every way that would make the field differ?
  *

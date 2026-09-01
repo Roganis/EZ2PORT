@@ -166,6 +166,22 @@ sprite blitter and `KGraphics` is a fixed-function multitexture D3D7 device.
   `READYCOUNT.str` runs its 380 frames of GET / READY / START, with three
   sound cues 60 frames apart. `GAMEPLAY-AUDIT.md`.
 
+* **Per-player options, and two players not being faked.** Each side has its
+  own set - the dial, the arrangement and its seed, the note skin, the black
+  panel (`ez2/playeropts.h`) - and player two's arrives UNSET, meaning "follow
+  1P", so a credit where nobody opens the 2P panel behaves *exactly* as it did
+  before any of this existed. That is not a convention, it is the rule the play
+  loop branches on: resolve 2P against 1P, compare, and when they match take
+  the single-skin single-scroll path that predates per-player options.
+  `--p2-speed`, `--p2-note-style`, `--p2-order`, `--p2-black`, or 2P's own
+  panel on the song select (their START + KEY3).
+  **The port still draws ONE field**, so it says which of 2P's choices it
+  cannot honour yet rather than silently playing 1P's; and the test for which
+  modes even take two players was *inverted* - a mode using player two's key
+  bank is a WIDE ONE-PLAYER layout and ships no second field at all, which is
+  why ClubMix, SpaceMix, 10RadioMix, 14RadioMix and EZ2Catch are one-player
+  and the other seven are not.
+
 * **Choosing which card exclusive audio takes.** `hw:0,0` is card zero -
   whatever the kernel enumerated first, which on a machine with a USB DAC or
   HDMI in the mix is not the output anybody meant, and getting it wrong is
@@ -283,6 +299,8 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     ez2/lampcfg.[ch]      which device output drives which lamp (lights.ini)
     ez2/hidout.[ch]       HID output reports: what a board's lamps are, and the
                           output numbering 2EZConfig's bindings use
+    ez2/playeropts.[ch]   what ONE player chose, and the equality rule the
+                          play loop branches on
     tools/ez2crypt.c      decrypt/encrypt CLI
     tools/ez2asset.c      asset inspector: info / png / sweep
     tools/ez2render.c     mix a chart's keysounds to a WAV, headless

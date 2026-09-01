@@ -98,6 +98,79 @@ int main(void)
     check(!ez2_player_opts_equal(&a, 0) && !ez2_player_opts_equal(0, &b),
           "a null side is not equal to anything, rather than a crash");
 
+    /* ---- what player two starts from, and what makes it playable -------- */
+    {
+        ez2_player_opts p1, p2;
+
+        ez2_player_opts_defaults(&p1);
+        ez2_player_opts_unset(&p2);
+
+        check(p2.order == -1 && p2.note_style == -1 && p2.black == -1 &&
+              p2.speed_pct == -1 && p2.order_seed_set == -1,
+              "an untouched player two is UNSET, not defaulted - every field "
+              "is the sentinel, `order` included");
+        check(p1.order == EZ2_OPT_NONE && p2.order != p1.order,
+              "and that is a different thing from EZ2_OPT_NONE, which is a "
+              "player choosing to have no arrangement");
+
+        /* THE WHOLE POINT: a credit where nobody opens the 2P panel must run
+         * exactly as it did before the panel existed. */
+        p1.speed_pct = 250;
+        p1.note_style = 3;
+        p1.order = EZ2_OPT_RANDOM;
+        p1.order_seed = 99; p1.order_seed_set = 1;
+        ez2_player_opts_resolve(&p2, &p1);
+        check(ez2_player_opts_equal(&p1, &p2),
+              "a resolved player two who chose nothing IS player one - which "
+              "is what keeps the untouched two-player credit on the "
+              "single-skin path");
+        check(p2.order_seed_set == 1 && p2.order_seed == 99,
+              "including the seed, because they are running 1P's shuffle");
+
+        ez2_player_opts_resolve(&p2, &p1);
+        check(ez2_player_opts_equal(&p1, &p2),
+              "and resolving twice changes nothing");
+    }
+
+    {
+        ez2_player_opts p1, p2;
+
+        ez2_player_opts_defaults(&p1);
+        p1.speed_pct = 250; p1.note_style = 3;
+        p1.order = EZ2_OPT_RANDOM; p1.order_seed = 99; p1.order_seed_set = 1;
+
+        ez2_player_opts_unset(&p2);
+        p2.note_style = 5;
+        ez2_player_opts_resolve(&p2, &p1);
+        check(p2.note_style == 5 && p2.speed_pct == 250,
+              "one field chosen is one field kept - the rest still follows "
+              "player one");
+        check(!ez2_player_opts_equal(&p1, &p2),
+              "and that one field is enough to make the two sides differ");
+
+        /* A player who picks their OWN arrangement is not running the other
+         * one's shuffle, so they must not inherit its seed. */
+        ez2_player_opts_unset(&p2);
+        p2.order = EZ2_OPT_MIRROR;
+        ez2_player_opts_resolve(&p2, &p1);
+        check(p2.order == EZ2_OPT_MIRROR && p2.order_seed_set == 0,
+              "their own arrangement does NOT take player one's seed - two "
+              "people who both picked RANDOM did not ask to shuffle "
+              "identically");
+
+        /* The dial is one control read two ways; half of it inherited would
+         * leave 2P holding two contradictory answers. */
+        ez2_player_opts_unset(&p2);
+        p2.speed_index = 4;
+        ez2_player_opts_resolve(&p2, &p1);
+        check(p2.speed_index == 4 && p2.speed_pct == -1,
+              "setting the CV2 step does not then inherit 1P's percent - "
+              "they are one dial, and the mode decides which half is read");
+    }
+
+    check((ez2_player_opts_unset(0), ez2_player_opts_resolve(0, 0), 1),
+          "and a null side is a no-op rather than a crash");
+
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;
 }

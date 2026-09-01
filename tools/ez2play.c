@@ -945,29 +945,22 @@ typedef struct {
      * bare chart path has no table, and falls back to the filename's stem. */
     const char *rank_key;
     int    auto_play, fast, save, frame_limit, bga;
-    int    speed_index;     /* 0..20, or -1 to use `speed` directly */
-    int    speed_pct;   /* the dial, or -1 for the mode's default */
-    /* The note-order option, and the seed its shuffle draws from. A session
-     * plays several charts, and the option is the PLAYER's choice, so it
-     * travels with the other options rather than being read per chart. */
-    int      order;          /* ez2_order_option */
-    unsigned order_seed;
-    int      order_seed_set;
-    /* 2 = the shared-field duo: lanes whose .gds keys sit in player 2's
-     * bank score to a second ez2_score. 0/1 = one player. */
+    /* WHAT EACH PLAYER CHOSE. The dial, the arrangement and its seed, the
+     * note skin, the black panel - one set per side (ez2/playeropts.h), which
+     * is where the argument for that lives.
+     *
+     * `opts[0]` is a full, valid set: it is what the CLI and the song
+     * select fill in, and on a one-player credit it is the whole story.
+     * `opts[1]` arrives UNSET - every field the sentinel - and play_chart
+     * resolves it against 1P's before reading either, so a side that chose
+     * nothing is byte-identical to 1P and `ez2_player_opts_equal` says so.
+     * That equality is what puts the run back on the single-skin,
+     * single-scroll path that predates any of this. */
+    ez2_player_opts opts[EZ2_PLAYERS];
+    /* 2 = a two-player credit was asked for. Whether one is possible is the
+     * mode's business (mode_is_one_player) and whether it is DRAWN is the
+     * port's - see the block in play_chart. 0/1 = one player. */
     int      players;
-    int      black;          /* the _Black_ panel spelling */
-    /* PLAYER 2'S NOTE SPEED, as a percent, or -1 to run whatever 1P runs.
-     * The first of the per-player options to be wired through; the rest of
-     * the set is ez2/playeropts.h, which also argues why they belong to the
-     * player rather than to the machine. */
-    int      p2_speed_pct;
-    /* PLAYER 2'S NOTE SKIN - the NoteAniTexture index, or -1 to use 1P's.
-     * Applied per lane rather than by loading a second skin: the notes are
-     * the only genuinely per-player part of a field, and they are already
-     * stored per lane. scene/skin.h's ez2_skin_lane_note_style argues it. */
-    int      p2_note_style;
-    int      note_style;     /* NoteAniTexture index, 0 = the default */
     /* --mode on a BARE CHART PATH. Normally the mode comes out of the
      * filename, but two conventions in the library do not carry it that way
      * (see the lane-set error in play_chart), so the flag has to be able to
@@ -1504,8 +1497,12 @@ typedef struct {
      * START + KEY3 on their own bank that opens the in-play one. 1P's path
      * is untouched. */
     int             p2_joined;      /* 2P has touched their panel */
-    int             p2_speed_pct;   /* -1 = whatever 1P runs */
-    int             p2_note_style;  /* -1 = whatever 1P runs */
+    /* THE TWO SETS THE SCREEN IS FILLING IN. `opts[0]` starts as the command
+     * line's and takes 1P's panel choices; `opts[1]` starts UNSET and takes
+     * 2P's, so every field 2P never touched still says "follow 1P" when
+     * play_chart resolves the pair. The counters below are what the panel
+     * DRAWS - the game's own g_37dc* - and these are what a stage is told. */
+    ez2_player_opts opts[EZ2_PLAYERS];
     /* 2P's own copy of the ORIGINAL's panel: a second EffectPanel.str with
      * 2P's counters bound to its four cells. A second clip rather than one
      * drawn twice, because the cell textures are bound INTO the clip - one
@@ -3263,6 +3260,11 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
         st->p2_a4 = 2;                       /* a visibly different note skin */
         st->p2_order = 7;                    /* MIRROR, so the cell differs */
         st->p2_joined = 1;
+        /* The hook is "as if 2P had stepped these", so it records the CHOICE
+         * as the panel keys do - otherwise a demo run draws 2P's values and
+         * tells the stage they chose nothing. */
+        st->opts[1].note_style = st->p2_a4 % 12;
+        st->opts[1].order      = st->p2_order;
         if (getenv("EZ2_PANEL_BOTH")) {      /* both, to SEE why only one */
             st->opt_page = 1;
             st->opt_slide = 511.0f;
@@ -3596,17 +3598,26 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
              * the same two counters per page (input5KeyMix @0x43ff00: the
              * default arm steps g_37dcecc and g_37dcea4, `case 1:` steps
              * g_37dcec8 and g_37dcee4). */
+            /* AND EACH ONE WRITES ITS OWN OPTION, not the whole set.
+             * `p2_*` are the panel's COUNTERS - what it draws - and
+             * `opts[1]` is what the stage is told; stepping the note skin
+             * must not also record "2P chose no arrangement", because an
+             * option 2P never touched has to keep saying FOLLOW 1P
+             * (ez2/playeropts.h). `order` travels now either way: it used to
+             * be stepped, drawn, and then dropped on the way to the stage. */
             if (ch == EZ_IN_P2_KEY2) {
-                if (st->p2_opt_page == 1)
+                if (st->p2_opt_page == 1) {
                     st->p2_order = (int)ez2_order_option_next(
                         ez2_mode_from_name(mode_name),
                         (ez2_order_option)st->p2_order);
-                else
+                    st->opts[1].order = st->p2_order;
+                } else
                     st->p2_c8 = (st->p2_c8 + 1) % 4;
             } else if (ch == EZ_IN_P2_KEY4) {
-                if (st->p2_opt_page == 1)
+                if (st->p2_opt_page == 1) {
                     st->p2_a4 = (st->p2_a4 + 1) % 12;
-                else
+                    st->opts[1].note_style = st->p2_a4 % 12;
+                } else
                     st->p2_ee4 = (st->p2_ee4 + 1) % 4;
             } else if (ch == EZ_IN_P2_KEY5) {
                 /* 2P's FX4: the BGA counter on the last page, as 1P's is. */
@@ -3616,7 +3627,6 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
             } else {
                 continue;                /* not a panel key; leave it alone */
             }
-            st->p2_note_style = st->p2_a4 % 12;
             ev[i].down = 0;              /* 2P's keys are the panel's */
         }
 
@@ -7374,8 +7384,17 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
      * mid-song and the scroll recomputes, which is what the cabinet's
      * panel does; the readout flashes for a moment. */
     int live_pct2 = -1;
-    int live_pct = (o->speed_index >= 0) ? ez2_speed_percent(o->speed_index)
-                                         : 100;
+    /* THE TWO SIDES' OPTIONS, RESOLVED ONCE, HERE.
+     *
+     * `o->opts[1]` arrives unset wherever 2P never chose, so it is resolved
+     * against 1P's set before anything reads it: a side that opened no panel
+     * comes out identical to 1P, `same` is 1, and every path below is the one
+     * that ran before per-player options existed. That is the fidelity rule
+     * ez2/playeropts.h states, and this is the single place it is applied -
+     * nothing downstream may read `o->opts` directly. */
+    ez2_player_opts po[EZ2_PLAYERS];
+    int same;
+    int live_pct;
     double speed_flash_until = -1.0;
     double vclock = 0.0;
     double now_tick = 0.0;                     /* the scroll's cursor */
@@ -7474,6 +7493,19 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     int dead_ticks = 0;               /* the stage's own age, in frames */
     int dead_ramp = -1;               /* -1 until the gauge-over is raised */
     int stage_failed = 0;
+
+    /* BEFORE ANYTHING READS AN OPTION. See the declaration above.
+     *
+     * ON A ONE-PLAYER CREDIT THERE IS NO SECOND SIDE TO RESOLVE. Player two's
+     * set is taken to BE player one's, so `same` holds and not one of the
+     * paths below can be reached - a stray `--p2-speed` on a solo run is not
+     * a difference, because there is nobody it could differ from. */
+    po[0] = o->opts[0];
+    po[1] = (o->players >= 2) ? o->opts[1] : o->opts[0];
+    ez2_player_opts_resolve(&po[1], &po[0]);
+    same = ez2_player_opts_equal(&po[0], &po[1]);
+    live_pct = (po[0].speed_index >= 0) ? ez2_speed_percent(po[0].speed_index)
+                                        : 100;
 
     memset(res, 0, sizeof *res);
     memset(hold_owed, 0, sizeof hold_owed);
@@ -7626,8 +7658,8 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
          * variant CV2 does not ship. */
         int style = cv2 ? 1 : g_mix_style + 1;
 
-        g_skin = ez2_skin_load_ex(root, skin_mode, 0, o->black,
-                                  o->note_style, style, cv2);
+        g_skin = ez2_skin_load_ex(root, skin_mode, 0, po[0].black,
+                                  po[0].note_style, style, cv2);
         if (g_skin)
             printf("skin: %s's own STYLE_%s%d_0.pvi%s - the game's field\n",
                    skin_mode, skin_mode, style, cv2 ? " (CV2Mix's)" : "");
@@ -7661,9 +7693,9 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
      *
      * DECIDED HERE, above the effector's first stamp, because that stamp
      * SHOWS the dial and was reading the pre-dial default of 100. */
-    if (o->speed_pct > 0) {
-        live_pct = ez2_speed_step_by(o->speed_pct, 0);   /* clamp only */
-    } else if (o->speed_index >= 0) {
+    if (po[0].speed_pct > 0) {
+        live_pct = ez2_speed_step_by(po[0].speed_pct, 0);   /* clamp only */
+    } else if (po[0].speed_index >= 0) {
         /* THE ONE PER-SONG FLOOR (m422f20's CV2 step-down arm): on 11ambit
          * the index cannot go below 2. It lives in the INDEX branch, so on
          * the cabinet it is CV2Mix's rule; --speed-index is that same index
@@ -7676,7 +7708,8 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
 
         snprintf(stem, sizeof stem, "%s", id.stem);
         strip_variant(stem);
-        ix = ez2_speed_step_song(o->speed_index, 0, EZ2_SPEED_STEPS - 1, stem);
+        ix = ez2_speed_step_song(po[0].speed_index, 0, EZ2_SPEED_STEPS - 1,
+                                 stem);
         live_pct = ez2_speed_percent(ix);
     } else if (!ez2_speed_uses_index(id.mode)) {
         live_pct = EZ2_SPEED_PCT_DEFAULT;
@@ -7690,7 +7723,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
      * lanes are resolved and before anything reads the chart - the keysound
      * index, the scroll, the judge. The `.gds` map is what the four mirrors
      * need, because they select lanes by CONTROL ID, not by position. */
-    if (o->order != EZ2_OPT_NONE) {
+    if (po[0].order != EZ2_OPT_NONE) {
         ez2_lane_map lm;
         ez2_rng orng = EZ2_RNG_INIT;
         int swaps;
@@ -7705,17 +7738,17 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                 lm.control[i] = -1;
             }
         }
-        if (!ez2_order_option_available(id.mode, (ez2_order_option)o->order))
+        if (!ez2_order_option_available(id.mode, (ez2_order_option)po[0].order))
             printf("order: note - %s's own menu does not offer %s "
                    "(its cycler skips that value); applying it anyway\n",
                    ez2_mode_name(id.mode),
-                   ez2_order_option_name((ez2_order_option)o->order));
-        ez2_rng_seed(&orng, o->order_seed_set ? o->order_seed : 1u);
+                   ez2_order_option_name((ez2_order_option)po[0].order));
+        ez2_rng_seed(&orng, po[0].order_seed_set ? po[0].order_seed : 1u);
         swaps = ez2_note_order_apply_option(&chart, &lm,
-                                            (ez2_order_option)o->order,
+                                            (ez2_order_option)po[0].order,
                                             id.mode, &orng);
         printf("order: %s -> %d swap%s%s\n",
-               ez2_order_option_name((ez2_order_option)o->order),
+               ez2_order_option_name((ez2_order_option)po[0].order),
                swaps < 0 ? 0 : swaps, swaps == 1 ? "" : "s",
                gds_ok ? "" : "  (no .gds: control ids unknown, "
                              "the mirrors by id are no-ops)");
@@ -7925,16 +7958,48 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     ez2_scroll_init(&g_scroll[0], ini.measure_scale, EZ2_SCROLL_BEAT,
                     ez2_scroll_target(live_pct, g_chart_mult));
 
-    /* PLAYER 2'S OWN DIAL, when they asked for one. `g_scroll_split` is the
-     * switch every draw path reads, and it is set here and only here: when
-     * the two sides want the same speed nothing is split, the second scroll
-     * is never consulted, and the field is drawn exactly as it was before
-     * per-player options existed. ez2/playeropts.h states that rule; this is
-     * where it is kept. */
+    /* PLAYER TWO'S OWN OPTIONS, and what can be done with them today.
+     *
+     * `same` is the fidelity switch and it was decided at the top of this
+     * function, from the two RESOLVED sets. When it holds - every one-player
+     * run, and every credit where 2P opened no panel - nothing here happens,
+     * `g_scroll_split` stays clear, the second scroll is never consulted, and
+     * the field is drawn exactly as it was before per-player options existed.
+     * ez2/playeropts.h states that rule; this is where it is kept.
+     *
+     * When the two sides DO differ, only what lives per LANE can be honoured
+     * while there is one field. The dial can: the draw paths take a lane's own
+     * scroll. The note skin can: it is stored per lane. The arrangement cannot
+     * - it rewrites the one chart both sides read - and neither can the black
+     * panel, which IS the field. Those wait for the second field, and saying
+     * so beats quietly playing 1P's. */
     live_pct2 = live_pct;
-    if (duo && o->p2_speed_pct > 0) {
-        live_pct2 = ez2_speed_step_by(o->p2_speed_pct, 0);   /* clamp only */
-        g_scroll_split = (live_pct2 != live_pct);
+    if (!same) {
+        if (po[1].speed_pct > 0)
+            live_pct2 = ez2_speed_step_by(po[1].speed_pct, 0);  /* clamp only */
+        else if (po[1].speed_index >= 0)
+            live_pct2 = ez2_speed_percent(po[1].speed_index);
+
+        if (!duo) {
+            /* The commonest case by far right now: the port draws one field,
+             * so a 2P who set anything is a 2P whose settings are being
+             * ignored. That is worth a line - it is the difference between a
+             * missing feature and a panel that does nothing for no reason. */
+            printf("  2P set their own options, and this stage has one field "
+                   "- they do not apply yet\n");
+        } else {
+            if (po[1].order != po[0].order)
+                printf("  2P asked for %s where 1P has %s: the arrangement "
+                       "rewrites the one chart both sides read, so both play "
+                       "1P's until there are two fields\n",
+                       ez2_order_option_name((ez2_order_option)po[1].order),
+                       ez2_order_option_name((ez2_order_option)po[0].order));
+            if (po[1].black != po[0].black)
+                printf("  2P asked for the %s panel: the panel IS the field, "
+                       "so it waits for the second one\n",
+                       po[1].black ? "Black" : "ordinary");
+            g_scroll_split = (live_pct2 != live_pct);
+        }
     }
     ez2_scroll_init(&g_scroll[1], ini.measure_scale, EZ2_SCROLL_BEAT,
                     ez2_scroll_target(live_pct2, g_chart_mult));
@@ -7961,21 +8026,20 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
      * two players can share a speed and want different notes, or the reverse.
      * Nothing else about the field is touched - one bed, one key panel, one
      * front plate, because there is one field. */
-    if (duo && g_skin && o->p2_note_style >= 0 &&
-        o->p2_note_style != o->note_style) {
+    if (duo && !same && g_skin && po[1].note_style != po[0].note_style) {
         int li, done = 0;
 
         for (li = 0; li < lane_count && li < EZ2_MAX_LANES; li++)
             if (lane_player[li] && ez2_skin_lane_note_style(g_skin, li,
-                                                            o->p2_note_style))
+                                                            po[1].note_style))
                 done++;
         if (done)
             printf("  skin: 2P's notes are style %d on %d lane%s\n",
-                   o->p2_note_style, done, done == 1 ? "" : "s");
+                   po[1].note_style, done, done == 1 ? "" : "s");
         else
             printf("  skin: 2P asked for note style %d and this field has no "
                    "such style - both sides keep style %d\n",
-                   o->p2_note_style, o->note_style);
+                   po[1].note_style, po[0].note_style);
     }
     printf("  scroll: %d%% x MeasureScale %.2f = %.2f px/tick, "
            "%d BPM readout%s\n",
@@ -8306,6 +8370,14 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                      * load time, because this is exactly the moment a player
                      * asks for their own speed. */
                     int li;
+
+                    /* UNLESS THERE IS NOTHING TO SPLIT. With one field 2P has
+                     * no scroll of their own, and the one thing this must not
+                     * do is fall through and turn 1P's dial instead - which is
+                     * what a single shared flag used to do. So the gesture is
+                     * dropped, not redirected. */
+                    if (!duo)
+                        continue;
 
                     live_pct2 = ez2_speed_step_by(live_pct2, sd);
                     if (live_pct2 != live_pct && !g_scroll_split) {
@@ -9160,7 +9232,13 @@ int main(int argc, char **argv)
      * game had; what it has is a percent. A value under 50 is read as a
      * multiplier (2.5 -> 250%) because that is how a player says it, and 50
      * is the dial's own floor so the two cannot be confused. */
-    int speed_pct = -1, p2_speed_pct = -1, p2_note_style = -1;
+    int speed_pct = -1;
+    /* PLAYER TWO'S SET, as the command line leaves it: UNSET wherever they
+     * said nothing, which is what makes "2P chose nothing" different from "2P
+     * chose the default" - ez2/playeropts.h. play_chart resolves it against
+     * 1P's before reading either. */
+    ez2_player_opts p2opts;
+    const char *p2_order_arg = 0;
     const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0, *keys_path = 0;
     char root_here[1024];
     int  exe_found = 0;          /* discovered here, not named with --exe */
@@ -9186,6 +9264,9 @@ int main(int argc, char **argv)
     const ez2_course *course = 0;
     int have_courses = 0;
     int i, rc;
+
+    /* BEFORE THE ARGUMENTS ARE READ, because --p2-* writes into it. */
+    ez2_player_opts_unset(&p2opts);
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--exe") == 0 && i + 1 < argc)        exe = argv[++i];
@@ -9245,10 +9326,14 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--log") == 0 && i + 1 < argc)   log_path = argv[++i];
         else if (strcmp(argv[i], "--plugin") == 0 && i + 1 < argc) plugin_cmd = argv[++i];
         else if (strcmp(argv[i], "--p2-note-style") == 0 && i + 1 < argc)
-            p2_note_style = atoi(argv[++i]);
+            p2opts.note_style = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--p2-order") == 0 && i + 1 < argc)
+            p2_order_arg = argv[++i];
+        else if (strcmp(argv[i], "--p2-black") == 0)
+            p2opts.black = 1;
         else if (strcmp(argv[i], "--p2-speed") == 0 && i + 1 < argc) {
-            p2_speed_pct = atoi(argv[++i]);
-            if (p2_speed_pct < 50 || p2_speed_pct > 999) {
+            p2opts.speed_pct = atoi(argv[++i]);
+            if (p2opts.speed_pct < 50 || p2opts.speed_pct > 999) {
                 fprintf(stderr, "ez2play: --p2-speed takes a percent from 50 "
                                 "to 999, not '%s'\n", argv[i]);
                 return 2;
@@ -9354,6 +9439,15 @@ int main(int argc, char **argv)
             fprintf(stderr, "ez2play: unknown note order '%s' - one of "
                             "RANDOM SRANDOM PS FR MRANDOM HRANDOM MIRROR "
                             "MIRROR_A KEY SP, or OFF\n", order_arg);
+            return 2;
+        }
+    }
+    if (p2_order_arg) {
+        p2opts.order = ez2_order_option_parse(p2_order_arg);
+        if (p2opts.order < 0) {
+            fprintf(stderr, "ez2play: unknown note order '%s' for --p2-order "
+                            "- one of RANDOM SRANDOM PS FR MRANDOM HRANDOM "
+                            "MIRROR MIRROR_A KEY SP, or OFF\n", p2_order_arg);
             return 2;
         }
     }
@@ -9585,10 +9679,18 @@ tables_done:
               "ranking name\n"
               "                channel course clip test\n"
               "  --speed N     the dial: a percent (50..999) or a multiplier under 50\n"
-              "  --p2-speed N  player 2's own dial, in a two-player credit.\n"
-              "  --p2-note-style N  and their own note skin\n"
-              "                Two people do not want the same note speed;\n"
-              "                without this both sides ran 1P's.\n"
+              "  --p2-speed N / --p2-note-style N / --p2-order OPT / "
+              "--p2-black\n"
+              "                player two's OWN set, in a two-player "
+              "credit. Anything\n"
+              "                not named here follows 1P, so a credit "
+              "that names none\n"
+              "                of them plays exactly as it did before "
+              "they existed.\n"
+              "                The port draws ONE field today, so it "
+              "says which of\n"
+              "                these it cannot honour yet rather than "
+              "ignoring them.\n"
               "  --speed-index 0..20 is CV2Mix's own index (0.25x..5.25x)\n"
               "  --order OPT sets the note order: RANDOM SRANDOM PS FR "
               "MRANDOM HRANDOM MIRROR MIRROR_A KEY SP\n"
@@ -9830,17 +9932,23 @@ tables_done:
         o.exe = exe; o.root = root; o.chart_path = chart_path;
         o.shot = shot; o.player = player; o.rank_key = 0; o.bga = want_bga;
         o.auto_play = auto_play; o.fast = fast; o.save = save;
-        o.frame_limit = frame_limit; o.speed_pct = speed_pct;
-        o.speed_index = speed_index;
-        o.order = order_opt;
-        o.order_seed = order_seed;
-        o.order_seed_set = order_seed_set;
+        o.frame_limit = frame_limit;
         o.players = players;
-        o.black = black;
-        o.p2_speed_pct = p2_speed_pct;
-        o.p2_note_style = p2_note_style;
         o.mode_name = mode_arg;
-        o.note_style = note_style;
+
+        /* PLAYER ONE'S SET IS THE COMMAND LINE'S, on top of the defaults -
+         * which are a transcription of what the port did before any of this
+         * existed, so an option nobody named plays exactly as it always has.
+         * Player two's is whatever --p2-* said and UNSET everywhere else. */
+        ez2_player_opts_defaults(&o.opts[0]);
+        o.opts[0].speed_pct      = speed_pct;
+        o.opts[0].speed_index    = speed_index;
+        o.opts[0].order          = order_opt;
+        o.opts[0].order_seed     = order_seed;
+        o.opts[0].order_seed_set = order_seed_set;
+        o.opts[0].note_style     = note_style;
+        o.opts[0].black          = black;
+        o.opts[1] = p2opts;
 
         if (!select_mode) {
             reset_chart_state();
@@ -9924,10 +10032,12 @@ tables_done:
             st.charts_for = -1;
             st.rank_for = -1;
             st.order = order_opt;   /* --order seeds it; KEY7 cycles it */
-            /* -1 = follow 1P, which is what a 2P who never opens their panel
-             * gets and is exactly the behaviour before it existed. */
-            st.p2_speed_pct  = p2_speed_pct;
-            st.p2_note_style = p2_note_style;
+            /* THE TWO SETS THE SCREEN FILLS IN. 1P's is the command line's;
+             * 2P's is UNSET wherever --p2-* said nothing, which is what makes
+             * a credit where nobody opens the 2P panel behave exactly as it
+             * did before the panel existed. */
+            st.opts[0] = o.opts[0];
+            st.opts[1] = o.opts[1];
             st.bar_y = -1.0f;       /* the cursor bar snaps on first draw */
             st.sw_for = -1;         /* no disc latched yet */
             for (i = 0; i < SELECT_CACHE; i++)
@@ -10111,7 +10221,9 @@ tables_done:
                     printf("stage %d of %d: %s\n", ez2_session_stage(&sess),
                            ez2_session_rounds(&sess), pick.path);
                     o.chart_path = pick.path;
-                    o.order      = st.order;   /* the in-select choice */
+                    o.opts[0] = st.opts[0];
+                    o.opts[1] = st.opts[1];
+                    o.opts[0].order = st.order;   /* the in-select choice */
                     /* AND THE NOTE SKIN. st->opt_a4 is g_37dcea4, which FX3
                      * cycles 0..11 on the option panel's first page, and
                      * update2 @0x446540 hands to g_1b2ea30 at stage start
@@ -10123,13 +10235,7 @@ tables_done:
                      * for the option readout, so the note skin never
                      * changed while the PANEL skin - a different option,
                      * on the pedal - did. */
-                    o.note_style = st.opt_a4 % 12;
-                    /* AND 2P'S, from their own panel on the same screen. -1
-                     * either side means "follow 1P", so a credit where nobody
-                     * opened the 2P panel plays exactly as it did before the
-                     * panel existed. */
-                    o.p2_speed_pct  = st.p2_speed_pct;
-                    o.p2_note_style = st.p2_note_style;
+                    o.opts[0].note_style = st.opt_a4 % 12;
                     o.players    = (players >= 2 || g_p2_join) ? 2 : 1;
                     o.rank_key   = have_courses ? order[ez2_session_stage(&sess) - 1]
                                                 : page.entries[st.cursor].key;

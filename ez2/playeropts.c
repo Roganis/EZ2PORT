@@ -23,6 +23,54 @@ void ez2_player_opts_defaults(ez2_player_opts *o)
     o->black          = 0;
 }
 
+void ez2_player_opts_unset(ez2_player_opts *o)
+{
+    if (!o)
+        return;
+    /* -1 in every field, `order` included. See the header: EZ2_OPT_NONE is
+     * zero and is a CHOICE, so it cannot double as "did not choose". */
+    o->speed_index    = -1;
+    o->speed_pct      = -1;
+    o->order          = -1;
+    o->order_seed     = 0;
+    o->order_seed_set = -1;
+    o->note_style     = -1;
+    o->black          = -1;
+}
+
+void ez2_player_opts_resolve(ez2_player_opts *o, const ez2_player_opts *from)
+{
+    if (!o || !from)
+        return;
+
+    /* THE TWO SPEEDS TRAVEL TOGETHER. They are one dial read two ways - the
+     * index is CV2Mix's step and the percent is every other mode's - so a
+     * player who set either has set the dial, and inheriting the other half
+     * from 1P would leave 2P holding two contradictory answers for the mode
+     * that reads the one they did not set. */
+    if (o->speed_index < 0 && o->speed_pct < 0) {
+        o->speed_index = from->speed_index;
+        o->speed_pct   = from->speed_pct;
+    }
+
+    if (o->order < 0) {
+        o->order          = from->order;
+        o->order_seed     = from->order_seed;
+        o->order_seed_set = from->order_seed_set > 0;
+    } else if (o->order_seed_set < 0) {
+        /* THEIR OWN ARRANGEMENT, SO NOT 1P'S SEED. Two players on RANDOM
+         * from one seed shuffle identically, which is not what either of
+         * them asked for by picking it separately. */
+        o->order_seed_set = 0;
+        o->order_seed     = 0;
+    }
+
+    if (o->note_style < 0)
+        o->note_style = from->note_style;
+    if (o->black < 0)
+        o->black = from->black;
+}
+
 int ez2_player_opts_equal(const ez2_player_opts *a, const ez2_player_opts *b)
 {
     if (a == b)
