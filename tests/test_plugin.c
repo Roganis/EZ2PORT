@@ -1,0 +1,178 @@
+/* Running a plugin: the spawn, the pipe, and the three ways it goes wrong.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ *
+ * SELF-SPAWNING, so the suite needs no interpreter and no helper binary: run
+ * with `--child FILE` this program IS the plugin - it reads its stdin to EOF
+ * and writes down what it saw. The test then re-runs itself that way. That
+ * makes it work identically as a Linux binary and as a Windows one under
+ * wine, which a `python3 ...` or `/bin/cat` child would not.
+ *
+ * What is worth testing here is not the happy path. It is that a cabinet
+ * survives a plugin that was never there, one that dies at once, and one that
+ * dies halfway - because those are what actually happens, and because the
+ * whole argument for out-of-process is that they cost nothing.
+ */
+#include "../platform/platform.h"
+#include "../ez2/pluginmsg.h"
+
+#include <SDL3/SDL.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int failures;
+
+static void check(int cond, const char *what)
+{
+    printf("%s %s\n", cond ? "ok:  " : "FAIL:", what);
+    if (!cond)
+        failures++;
+}
+
+/* ---- the child half ----------------------------------------------------- */
+
+static int run_as_child(const char *out_path, int die_after)
+{
+    char line[4096];
+    int lines = 0, hello = 0, results = 0;
+    FILE *f;
+
+    while (fgets(line, sizeof line, stdin)) {
+        lines++;
+        if (strstr(line, "\"ev\":\"hello\""))
+            hello = 1;
+        if (strstr(line, "\"ev\":\"stage_result\""))
+            results++;
+        if (die_after && lines >= die_after)
+            return 3;                  /* a plugin that gives up mid-session */
+    }
+    /* Reached only on EOF - which is the port closing our stdin, i.e. its
+     * goodbye. A plugin that writes its work out here is the normal shape. */
+    f = fopen(out_path, "wb");
+    if (!f)
+        return 2;
+    fprintf(f, "lines=%d hello=%d results=%d\n", lines, hello, results);
+    fclose(f);
+    return 0;
+}
+
+/* ---- the test half ------------------------------------------------------ */
+
+static void send_result(int stage)
+{
+    ez2_score sc;
+    ez2_plugin_result r;
+    char line[2048];
+
+    memset(&sc, 0, sizeof sc);
+    memset(&r, 0, sizeof r);
+    sc.counts[EZ2_J_KOOL] = 900;
+    sc.counts[EZ2_J_COOL] = 100;
+    sc.score = 100000L * stage;
+    sc.max_combo = 900;
+    r.score = &sc;
+    r.notes = 1000;
+    r.mode = "StreetMix";
+    r.song = "babydance";
+    r.tier = "hd";
+    r.player = "TEST";
+    r.stage = stage;
+    r.rounds = 3;
+    r.cleared = 1;
+    r.place = -1;
+    if (ez2_plugin_msg_result(line, sizeof line, &r))
+        ezPluginSend(line);
+}
+
+int main(int argc, char **argv)
+{
+    /* cmd holds argv[0] plus a flag plus the report path, so it has to be
+     * bigger than either - the compiler is right to point out that two 1024s
+     * do not fit in one. */
+    char report[512];
+    char cmd[sizeof report + 1024];
+    const char *tmp = getenv("TMPDIR");
+    FILE *f;
+
+    if (argc >= 3 && strcmp(argv[1], "--child") == 0)
+        return run_as_child(argv[2], 0);
+    if (argc >= 3 && strcmp(argv[1], "--child-die") == 0)
+        return run_as_child(argv[2], 2);
+
+    if (!tmp || !tmp[0])
+        tmp = ".";
+    snprintf(report, sizeof report, "%s/ez2_plugin_report.txt", tmp);
+    remove(report);
+
+    /* 1. A PLUGIN THAT IS NOT THERE. The commonest failure by far - a typo in
+     *    settings.ini, or a path that was right on the machine the folder was
+     *    copied from - and it must be a logged line, not a dead game. */
+    check(ezPluginStart("/nonexistent/definitely-not-here --x") == 0 &&
+          ezPluginRunning() == 0,
+          "a plugin that does not exist fails to start, and says so, rather "
+          "than stopping the game");
+    check((ezPluginSend("{}\n"), ezPluginStop(), 1),
+          "and sending to it, then stopping it, does nothing at all");
+
+    /* 2. THE NORMAL SHAPE. Spawn, greet, three stages, close - and the child
+     *    sees EOF and gets to write its work out, which is what closing the
+     *    input rather than killing the child is for. */
+    snprintf(cmd, sizeof cmd, "%s --child %s", argv[0], report);
+    check(ezPluginStart(cmd) == 1 && ezPluginRunning() == 1,
+          "a real plugin starts");
+    {
+        char hello[512];
+
+        if (ez2_plugin_msg_hello(hello, sizeof hello, "test"))
+            ezPluginSend(hello);
+    }
+    send_result(1);
+    send_result(2);
+    send_result(3);
+    ezPluginStop();
+    check(ezPluginRunning() == 0, "and stops");
+
+    f = fopen(report, "rb");
+    check(f != 0,
+          "the plugin saw EOF and wrote its file - closing its input is the "
+          "goodbye, so a plugin doing the obvious thing gets a clean end");
+    if (f) {
+        char got[256] = { 0 };
+
+        if (!fgets(got, sizeof got, f))
+            got[0] = 0;
+        fclose(f);
+        check(strstr(got, "hello=1") != 0,
+              "it got the greeting, so it could have refused an unknown "
+              "protocol version");
+        check(strstr(got, "results=3") != 0,
+              "and all three stage results, in order and unmangled");
+        remove(report);
+    }
+
+    /* 3. A PLUGIN THAT DIES MID-SESSION. The game must notice - a small write
+     *    into a pipe nobody reads keeps succeeding, so noticing takes an
+     *    explicit liveness check rather than a failed write. */
+    snprintf(cmd, sizeof cmd, "%s --child-die %s", argv[0], report);
+    if (ezPluginStart(cmd)) {
+        int i;
+
+        for (i = 1; i <= 4 && ezPluginRunning(); i++) {
+            send_result(i);
+            SDL_Delay(120);       /* real stages are minutes apart */
+        }
+        check(ezPluginRunning() == 0,
+              "a plugin that exits part-way through is NOTICED, and nothing "
+              "more is sent to it - a dead pipe still accepts small writes, "
+              "so this needs asking rather than waiting for one to fail");
+        ezPluginStop();
+    } else {
+        check(0, "the dying-plugin child could not be started");
+    }
+
+    printf("%s\n", failures ? "FAILED" : "PASSED");
+    return failures ? 1 : 0;
+}

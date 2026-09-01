@@ -47,6 +47,7 @@ add_library(ez2core STATIC
   ez2/songdb.c
   ez2/vfs.c
   ez2/cfgdir.c
+  ez2/pluginmsg.c
   ez2/file.c
   ez2/noteorder.c
   ez2/selectwheel.c
@@ -234,6 +235,16 @@ if(SDL3_FOUND OR SDL2_FOUND)
   if(EZ2_RENDERER STREQUAL "gl" AND SDL3_FOUND)
     add_executable(ez2gfxdemo tools/ez2gfxdemo.c)
     target_link_libraries(ez2gfxdemo PRIVATE ez2platform_gl)
+
+    # RUNNING A PLUGIN - the spawn, the pipe, and the three ways it goes
+    # wrong. Self-spawning, so it needs no interpreter and runs identically as
+    # a Windows binary under wine.
+    add_executable(test_plugin tests/test_plugin.c)
+    target_link_libraries(test_plugin PRIVATE ez2platform_gl)
+    add_test(NAME plugin_process COMMAND test_plugin)
+    set_tests_properties(plugin_process PROPERTIES
+      PASS_REGULAR_EXPRESSION "PASSED"
+      FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 
     # THE CHANNEL RESOLVER, which is backend code and cannot live in ez2core:
     # a channel is the OR of its bindings, and an event carries the time it
@@ -610,6 +621,13 @@ add_test(NAME bindings COMMAND test_bindspec)
 add_executable(test_lamps tests/test_lamps.c)
 target_link_libraries(test_lamps PRIVATE ez2core)
 add_test(NAME lamps COMMAND test_lamps)
+
+# THE PLUGIN PROTOCOL'S WIRE TEXT. Escaping is the whole risk: one unescaped
+# quote in a player name does not corrupt a field, it ends the line early and
+# every parser downstream rejects the record.
+add_executable(test_pluginmsg tests/test_pluginmsg.c)
+target_link_libraries(test_pluginmsg PRIVATE ez2core)
+add_test(NAME plugin_messages COMMAND test_pluginmsg)
 
 add_executable(test_rng tests/test_rng.c)
 target_link_libraries(test_rng PRIVATE ez2core)

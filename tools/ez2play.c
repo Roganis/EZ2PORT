@@ -32,6 +32,7 @@
 #include "../ez2/ezi.h"
 #include "../ez2/vfs.h"
 #include "../ez2/cfgdir.h"
+#include "../ez2/pluginmsg.h"
 #include "../ez2/font.h"
 #include "../ez2/gds.h"
 #include "../ez2/bindspec.h"
@@ -8446,6 +8447,7 @@ int main(int argc, char **argv)
         }
         else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc)  keys_path = argv[++i];
         else if (strcmp(argv[i], "--log") == 0 && i + 1 < argc)   log_path = argv[++i];
+        else if (strcmp(argv[i], "--plugin") == 0 && i + 1 < argc) plugin_cmd = argv[++i];
         else if (strcmp(argv[i], "--players") == 0 && i + 1 < argc)
             players = atoi(argv[++i]);
         else if (strcmp(argv[i], "--wide") == 0 && i + 1 < argc) {
@@ -8747,6 +8749,9 @@ tables_done:
               "  --save / --name NNNNNNNN writes the result into the chart's "
               "top five\n"
               "  --keys FILE rebinds the keyboard; see port/ez2/keyconf.h\n"
+              "  --plugin CMD  run CMD and write one JSON line per finished\n"
+              "                stage to its stdin. See port/PLUGINS.md and\n"
+              "                port/plugins/ez2rank.py. EZ2_PLUGIN also works.\n"
               "  --log FILE  a copy of what it says, on disk. Automatic when\n"
               "              run from a data folder - nobody watches a console\n"
               "              on a cabinet - and off otherwise.\n"
@@ -8879,6 +8884,17 @@ tables_done:
      * to be substituted here, which put a `hw:0,0` into the Windows path
      * where it means nothing. `--audio-devices` prints what this machine
      * actually has, for every backend it has one for. */
+    /* Started before the first stage can finish and after the settings are
+     * known, so `--plugin` and a future settings key land in the same place.
+     * Failure here is not failure: ezPluginStart says so and returns 0. */
+    if (!plugin_cmd)
+        plugin_cmd = getenv("EZ2_PLUGIN");
+    if (plugin_cmd && plugin_cmd[0] && ezPluginStart(plugin_cmd)) {
+        char line[512];
+
+        if (ez2_plugin_msg_hello(line, sizeof line, "ez2play"))
+            ezPluginSend(line);
+    }
 
     ezAudioBackend(g_cfg.audio, g_cfg.audio_device);
     ezAudioInit();
@@ -9320,6 +9336,32 @@ tables_done:
                     break;
 
                 case EZ2_STEP_RESULT:
+                    /* THE PLUGIN HEARS ABOUT IT HERE, before the screen is
+                     * drawn - this is the moment the stage's numbers are
+                     * final and still in hand, and it is a stage boundary, so
+                     * a write cannot be in anyone's way. ez2/pluginmsg.h
+                     * explains why per-stage is the only rate this is allowed
+                     * to run at without a queue behind it. */
+                    if (ezPluginRunning()) {
+                        ez2_plugin_result pr;
+                        char line[2048];
+
+                        memset(&pr, 0, sizeof pr);
+                        pr.score  = &res.sc;
+                        pr.notes  = res.total_notes;
+                        pr.mode   = res.id.mode_name;
+                        pr.song   = res.id.stem[0] ? res.id.stem : res.id.song;
+                        pr.tier   = ez2_tier_name(res.id.tier);
+                        pr.player = player ? player : "";
+                        pr.level  = res.level;
+                        pr.stage  = ez2_session_stage(&sess);
+                        pr.rounds = ez2_session_rounds(&sess);
+                        pr.cleared = !res.stage_failed;
+                        pr.place  = res.place;
+                        pr.unix_time = (long)time(0);
+                        if (ez2_plugin_msg_result(line, sizeof line, &pr))
+                            ezPluginSend(line);
+                    }
                     /* A closed window is a QUIT, not the result screen asking
                      * for game over. The port has no result screen that can
                      * ask, so nothing sets result_game_over yet - and saying
@@ -9450,6 +9492,7 @@ tables_done:
     reset_chart_state();
     ez2_lights_close();
     ezAudioShutdown();
+    ezPluginStop();
     ezPlatformShutdown();
     ezLogClose();
     if (have_db)

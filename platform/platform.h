@@ -619,6 +619,21 @@ void ezLightSet(const char *key, int output, float value);
  * idempotent when nothing moved, so it can be called every frame. */
 void ezLightsFlush(void);
 
+/* ---- plugins ---------------------------------------------------------------
+ * A plugin is a SEPARATE PROGRAM the port writes newline-delimited JSON to.
+ * ../ez2/pluginmsg.h holds the protocol and the reasoning; the short version
+ * is that out-of-process is what keeps a plugin from taking a cabinet down
+ * mid-song, and what lets a plugin be written in any language under any
+ * licence despite the port being GPL-3.
+ *
+ * Nothing here is required: with no plugin the game is unchanged, and a
+ * `--plugin` naming a program that does not exist is a logged line rather
+ * than a failure to start. */
+int  ezPluginStart(const char *command);   /* 1 if it is running */
+void ezPluginSend(const char *line);       /* one complete line, newline and all */
+int  ezPluginRunning(void);
+void ezPluginStop(void);                   /* closes its input, then waits */
+
 /* ---- what the port said, on disk ----------------------------------------- */
 /* On a cabinet nobody is watching a terminal, and everything worth reading
  * when something is wrong - which folder it decided it was in, why the

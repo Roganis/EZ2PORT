@@ -12,6 +12,7 @@ add_library(ez2platform_sdl STATIC
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezanchor.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezpath.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezlog.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezplugin.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezinput.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezaudio.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezwasapi.c
