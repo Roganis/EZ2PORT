@@ -84,6 +84,12 @@ int ez2_image_punch_key(ez2_image *img, int allow_white);
  * stored (uncompressed) blocks, which is valid and enough for inspection. */
 int ez2_image_write_png(const ez2_image *img, const char *path);
 
+/* Write 24-bit art as a Final EX .abm - a bottom-up BMP with "AW" for "BM"
+ * and the four header fields under kXor[5] - which is what the port's user
+ * songs (bmson.h) write for their disc, plate and eyecatch. `rgb` is
+ * top-down, tightly packed R,G,B. Returns 1 on success. */
+int ez2_abm_write(const char *path, const unsigned char *rgb, int w, int h);
+
 enum ez2_abm_err {
     EZ2_ABM_OK        =  0,
     EZ2_ABM_ERR_SHORT = -1,   /* smaller than a header */

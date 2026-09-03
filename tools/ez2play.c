@@ -31,6 +31,11 @@
 #include "../ez2/crypt.h"
 #include "../ez2/ezi.h"
 #include "../ez2/usersongs.h"
+#include "../ez2/bmson.h"
+#ifdef EZ2_HAVE_VIDEO
+#include "../media/audio.h"
+#include "../media/image.h"
+#endif
 #include "../ez2/cfgdir.h"
 #include "../ez2/vfs.h"
 #include "../ez2/cfgdir.h"
@@ -1337,6 +1342,28 @@ static const char *g_screen;
 /* EZ2_TRACE_SCREENS=1 prints every screen as it is entered - the cheap way
  * to see a session's real order (which is how the doubled transition after
  * a result was found, 2026-09-03). */
+/* The bmson importer usersongs.c calls for a folder that has charts and no
+ * song.ini (bmson.h), with whatever decoders this build has. */
+static const char *g_import_root;
+
+static void import_log(const char *line, void *user)
+{
+    (void)user;
+    printf("import: %s\n", line);
+}
+
+static int import_bmson(const char *folder, const char *out_root, char *key, size_t n)
+{
+    ez2_bmson_decoders dec;
+
+    memset(&dec, 0, sizeof dec);
+#ifdef EZ2_HAVE_VIDEO
+    dec.audio = ez2_audio_decode;
+    dec.image = ez2_image_decode_file;
+#endif
+    return ez2_bmson_import(folder, g_import_root, out_root, 0, &dec, import_log, 0, key, n);
+}
+
 static void trace_screen(void)
 {
     static int on = -1;
@@ -11405,7 +11432,7 @@ int main(int argc, char **argv)
     ez2_player_opts p2opts;
     const char *p2_order_arg = 0;
     const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0, *keys_path = 0;
-    const char *songs_arg = 0;
+    const char *songs_arg = 0, *import_arg = 0;
     char root_here[1024];
     int  exe_found = 0;          /* discovered here, not named with --exe */
     char log_default[sizeof root_here + 32];
@@ -11439,6 +11466,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--song") == 0 && i + 1 < argc) song_arg = argv[++i];
         else if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc) mode_arg = argv[++i];
         else if (strcmp(argv[i], "--songs") == 0 && i + 1 < argc) songs_arg = argv[++i];
+        else if (strcmp(argv[i], "--import") == 0 && i + 1 < argc) import_arg = argv[++i];
         else if (strcmp(argv[i], "--tier") == 0 && i + 1 < argc) tier_arg = argv[++i];
         else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)  root = argv[++i];
         else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) {
@@ -11719,10 +11747,28 @@ int main(int argc, char **argv)
             songs_dir[0] = 0;
         if (songs_dir[0]) {
             char probe[2048];
-            if (songs_arg || ez2_vfs_subdirs(songs_dir, probe, sizeof probe, 1) > 0) {
+            if (songs_arg || import_arg ||
+                ez2_vfs_subdirs(songs_dir, probe, sizeof probe, 1) > 0) {
                 ez2_usersongs_set_root(songs_dir);
                 printf("user songs: %s\n", songs_dir);
             }
+        }
+        /* A bmson folder dropped into that root converts itself on the next
+         * start (bmson.h); --import FOLDER converts one now and exits. */
+        g_import_root = root;
+        if (root)
+            ez2_usersongs_set_importer(import_bmson);
+        if (import_arg) {
+            char key[16];
+            int n;
+
+            if (!ez2_usersongs_root()) {
+                fprintf(stderr, "ez2play: --import needs a --songs folder to write into\n");
+                return 2;
+            }
+            n = import_bmson(import_arg, ez2_usersongs_root(), key, sizeof key);
+            printf("import: %s\n", n ? "done" : "nothing converted");
+            return n ? 0 : 1;
         }
     }
 

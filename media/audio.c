@@ -1,0 +1,135 @@
+/* Sample decoding - see audio.h. The same libavformat/libavcodec the video
+ * layer uses, plus libswresample for the resample to 44.1 kHz stereo s16.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE. */
+#include "audio.h"
+
+#include <libavformat/avformat.h>
+#include <libavcodec/avcodec.h>
+#include <libswresample/swresample.h>
+#include <libavutil/channel_layout.h>
+#include <libavutil/opt.h>
+
+#include <stdlib.h>
+#include <string.h>
+
+#define OUT_RATE 44100
+#define OUT_CH   2
+
+int ez2_audio_decode(const char *path, short **pcm, size_t *frames)
+{
+    AVFormatContext *fmt = 0;
+    AVCodecContext *dec = 0;
+    const AVCodec *codec = 0;
+    SwrContext *swr = 0;
+    AVPacket *pkt = 0;
+    AVFrame *frame = 0;
+    AVChannelLayout out_layout = AV_CHANNEL_LAYOUT_STEREO;
+    short *buf = 0;
+    size_t cap = 0, got = 0;
+    int stream, ok = 0;
+
+    if (!path || !pcm || !frames)
+        return 0;
+    *pcm = 0;
+    *frames = 0;
+    av_log_set_level(AV_LOG_ERROR);
+    if (avformat_open_input(&fmt, path, 0, 0) < 0)
+        return 0;
+    if (avformat_find_stream_info(fmt, 0) < 0)
+        goto out;
+    stream = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, &codec, 0);
+    if (stream < 0 || !codec)
+        goto out;
+    dec = avcodec_alloc_context3(codec);
+    if (!dec || avcodec_parameters_to_context(dec, fmt->streams[stream]->codecpar) < 0)
+        goto out;
+    if (avcodec_open2(dec, codec, 0) < 0)
+        goto out;
+    if (dec->ch_layout.nb_channels <= 0)
+        goto out;
+    if (swr_alloc_set_opts2(&swr, &out_layout, AV_SAMPLE_FMT_S16, OUT_RATE,
+                            &dec->ch_layout, dec->sample_fmt, dec->sample_rate, 0, 0) < 0 ||
+        swr_init(swr) < 0)
+        goto out;
+    pkt = av_packet_alloc();
+    frame = av_frame_alloc();
+    if (!pkt || !frame)
+        goto out;
+
+    for (;;) {
+        int rc = av_read_frame(fmt, pkt);
+        int flushing = rc < 0;
+
+        if (!flushing && pkt->stream_index != stream) {
+            av_packet_unref(pkt);
+            continue;
+        }
+        if (avcodec_send_packet(dec, flushing ? 0 : pkt) < 0 && !flushing) {
+            av_packet_unref(pkt);
+            continue;
+        }
+        av_packet_unref(pkt);
+        for (;;) {
+            int r = avcodec_receive_frame(dec, frame);
+            int out_n;
+            uint8_t *dst;
+
+            if (r < 0)
+                break;
+            out_n = swr_get_out_samples(swr, frame->nb_samples);
+            if (out_n < 0)
+                out_n = frame->nb_samples * 2 + 256;
+            if (got + (size_t)out_n > cap) {
+                size_t ncap = cap ? cap * 2 : 1 << 16;
+                short *nb;
+                while (ncap < got + (size_t)out_n)
+                    ncap *= 2;
+                nb = (short *)realloc(buf, ncap * OUT_CH * sizeof *buf);
+                if (!nb) { av_frame_unref(frame); goto out; }
+                buf = nb;
+                cap = ncap;
+            }
+            dst = (uint8_t *)(buf + got * OUT_CH);
+            r = swr_convert(swr, &dst, out_n, (const uint8_t **)frame->extended_data,
+                            frame->nb_samples);
+            av_frame_unref(frame);
+            if (r > 0)
+                got += (size_t)r;
+        }
+        if (flushing)
+            break;
+    }
+    /* the resampler's tail */
+    {
+        int out_n = swr_get_out_samples(swr, 0);
+        if (out_n > 0) {
+            uint8_t *dst;
+            if (got + (size_t)out_n > cap) {
+                short *nb = (short *)realloc(buf, (got + (size_t)out_n) * OUT_CH * sizeof *buf);
+                if (nb) { buf = nb; cap = got + (size_t)out_n; }
+            }
+            if (got + (size_t)out_n <= cap) {
+                dst = (uint8_t *)(buf + got * OUT_CH);
+                out_n = swr_convert(swr, &dst, out_n, 0, 0);
+                if (out_n > 0)
+                    got += (size_t)out_n;
+            }
+        }
+    }
+    ok = 1;
+out:
+    if (frame) av_frame_free(&frame);
+    if (pkt) av_packet_free(&pkt);
+    if (swr) swr_free(&swr);
+    if (dec) avcodec_free_context(&dec);
+    if (fmt) avformat_close_input(&fmt);
+    if (!ok) {
+        free(buf);
+        return 0;
+    }
+    *pcm = buf;
+    *frames = got;
+    return 1;
+}

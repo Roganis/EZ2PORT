@@ -46,6 +46,8 @@ add_library(ez2core STATIC
   ez2/mixparam.c
   ez2/songdb.c
   ez2/usersongs.c
+  ez2/json.c
+  ez2/bmson.c
   ez2/vfs.c
   ez2/cfgdir.c
   ez2/pluginmsg.c
@@ -83,11 +85,11 @@ target_link_libraries(ez2core PUBLIC m)
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
   pkg_check_modules(FFMPEG QUIET IMPORTED_TARGET
-                    libavformat libavcodec libswscale libavutil)
+                    libavformat libavcodec libswscale libswresample libavutil)
 endif()
 
 if(FFMPEG_FOUND)
-  add_library(ez2media STATIC media/video.c)
+  add_library(ez2media STATIC media/video.c media/audio.c media/image.c)
   target_include_directories(ez2media PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(ez2media PUBLIC PkgConfig::FFMPEG)
   message(STATUS "ez2port: ffmpeg found - video enabled")
@@ -582,6 +584,10 @@ add_test(NAME song_table COMMAND test_songdb)
 add_executable(test_usersongs tests/test_usersongs.c)
 target_link_libraries(test_usersongs PRIVATE ez2core)
 add_test(NAME user_songs COMMAND test_usersongs)
+
+add_executable(test_bmson tests/test_bmson.c)
+target_link_libraries(test_bmson PRIVATE ez2core)
+add_test(NAME bmson_import COMMAND test_bmson)
 
 add_executable(test_mix tests/test_mix.c)
 target_link_libraries(test_mix PRIVATE ez2core)

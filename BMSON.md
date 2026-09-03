@@ -342,3 +342,35 @@ lookups, the plaintext readers and the ranking path.
 Not done, and known: the movie is stretched to the screen like a `.spv`
 (a 16:9 file is squashed); packages are listed at merge time only (a new
 one needs a restart); the title plate is a plain white font.
+
+## 9. In the port itself (2026-09-03) - done
+
+The converter now lives in the port as `ez2/bmson.[ch]`, a line-for-line
+restatement of `tools/bmson2ez.py` in C (the Python tool stays as the
+reference and the offline path), with three helpers it needed:
+
+* `ez2/json.[ch]` - a small JSON reader (tree, unescaping, BOM);
+* `media/audio.c` / `media/image.c` - the samples and the jacket through
+  the ffmpeg the video layer already links (plus libswresample); with no
+  ffmpeg, PCM `.wav` samples still convert through a reader in bmson.c and
+  the art is skipped;
+* `ez2_abm_write` in `ez2/abm.c` - the Final EX `.abm` encoder, the
+  decoder inverted.
+
+The title plate is drawn with the game's own bitmap font
+(`system/common/fontEn.dat`, ez2/font.h), so it looks like the game's text.
+
+**How it is used.** Drop a bmson folder into the songs directory
+(`--songs DIR`, default the config directory's `songs/`). On the next start,
+every subfolder that has `.bmson` files and no `song.ini` is converted into
+`<songs>/<key>/` - the log says what it did - and the package is on the
+wheel that same start. A folder whose key already has a package is left
+alone. `ez2play --songs DIR --import FOLDER` converts one folder now and
+exits. Cat's rule (two charts, 851 samples, the movie) imports in under six
+seconds and comes out record-for-record identical to the Python tool's
+package.
+
+`tests/test_bmson.c` converts a synthetic three-note chart with PCM `.wav`
+keysounds and no codec library, reads it back through chart.c, ezi.c and
+ssf.c, and checks the stop-to-gap shift, the lane-to-track map, the slice
+count, the resampled sample and both ini files.

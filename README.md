@@ -384,6 +384,20 @@ five — `sound/rank_<mode>_<song>.bin`, the same sixty-byte file the game reads
 you would rather not touch your game. `ez2judge` takes the same two options and
 needs no window or audio device.
 
+## Adding songs (bmson)
+
+Drop a bmson song folder - the format the rizu fork plays for EZ2AC - into
+the songs directory and start the port with `--songs DIR` (or put it under
+the config directory's `songs/` and pass nothing). The folder is converted
+on that start into a package beside it, named by the song key, and the song
+is on the wheel of every mode its charts name. `BMSON.md` has the design,
+the package layout and what a bmson can carry that EZ2AC cannot.
+
+    ./port/ez2port.sh StreetMix --songs /path/to/songs
+
+`ez2play --songs DIR --import FOLDER` converts one folder and exits;
+`tools/bmson2ez.py` is the same converter as a Python tool.
+
 ## A whole session
 
     ./port/build/ez2play --exe original/EZ2AC_Unpacked.exe \

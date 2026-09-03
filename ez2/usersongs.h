@@ -40,6 +40,19 @@ struct ez2_songdb;
 void        ez2_usersongs_set_root(const char *dir);
 const char *ez2_usersongs_root(void);
 
+/* A bmson folder dropped into the root is converted on the spot: the merge
+ * calls the importer for every subfolder that has .bmson files and no
+ * song.ini (bmson.h does the work; the caller supplies it so this module
+ * stays free of codec libraries). The importer writes `<root>/<key>/`,
+ * copies the key to `key_out`, and returns the number of charts written. */
+typedef int (*ez2_usersongs_importer)(const char *folder, const char *out_root,
+                                      char *key_out, size_t key_n);
+void ez2_usersongs_set_importer(ez2_usersongs_importer fn);
+
+/* Run the importer over the root now (the merge does this too). Returns how
+ * many folders were converted. */
+int ez2_usersongs_import_pending(void);
+
 /* The package folder for `key` (case-insensitive), 1 if it exists. */
 int ez2_usersongs_dir(const char *key, char *out, size_t n);
 
