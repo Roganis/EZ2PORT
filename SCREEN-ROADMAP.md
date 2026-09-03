@@ -431,3 +431,44 @@ mode select's hold-to-repeat on slots 0x1d/0x1e (no channel); the Korean
 caption set; the machine volume row (no mixer); EZ2AC.ini writes
 (deliberately never).
 
+
+## 21. Regressions from the owner's play, 2026-09-03   [DONE, same day]
+
+The owner played the committed body and reported four things; each was a
+real defect and each is fixed:
+
+* **The countdown before a song was a black screen.** Item 1 moved the
+  stage's 26-tick fade-in onto `tick`, the stage clock - which is ZERO
+  through the READY hold, so the fade never got past black until the song
+  started. The original's fader is ordered by the director's CTOR
+  (`m450420(1, 10)`, maingame.cpp:965) and steps once a frame from the
+  first frame. `play_chart` now keeps an `entry_tick` on the READY count's
+  own time base (60 Hz off the real clock, one frame an iteration under
+  --fast) and fades on that. Checked: a shot at frame 40 of the READY hold
+  shows the field, the effector and the READY plate.
+* **START needed F2 (SERVICE) first, even in free play.** The title's
+  gate is `have != 0`, and `have` seeds from the bookkeeping file's Coins,
+  which a PC tree does not have - so the port behaved like a cabinet that
+  has never seen a coin. Every real cabinet has, so at `need == 0` with no
+  bookkeeping the latch now starts closed (`have = 1`, seeded right after
+  `ez2_credit_init`). Coin-mode operators keep the real rule.
+* **5RadioMix had no BGA.** The background is keyed by the song FOLDER
+  (bgload.cpp: `BG\<g_songInfoName>`), and a radio chart's stem keeps its
+  variant tag - `5radiomix1p-5lom-dd.ez` -> stem `5lom-dd`, folder `5lom`,
+  scene `bg\5lom\5lom.scr`. `play_chart` now derives the key from the
+  chart's directory. Checked: all four stages of course 5d report
+  `bga: scene`.
+* **The 5RadioMix channel page was "quite broken".** `drawRankTable(120,
+  89)` was drawn every frame at rest, full bright, over the disc column.
+  The original offsets it by the rank slide minus 213 and tints it by the
+  rank brightness, both driven by the FX4 toggle (`g_1b2eb74`) - so at rest
+  it is off-screen and black. The channel page now carries the same
+  toggle and ramp as the song wheel. The yellow level "16" and the "D"
+  that remain are `CourseLayout.str`'s own cells: the original attaches
+  and ticks that chart and never sets a cell on it, so they are what the
+  cabinet shows too.
+
+Answers the same day, folded into the code: the 5RadioMix result shows
+nothing specific beside the disc (settled item I, comment at the result's
+`Diff_` cell); the title's scanline is a drawn overlay (item J, comment at
+the draw); the option panel is parked (item C, `ez2/speed.h`).

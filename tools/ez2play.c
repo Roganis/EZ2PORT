@@ -4936,6 +4936,14 @@ static int run_result(const PlayResult *r, const char *player,
             snprintf(rel, sizeof rel, "system\\resultdisc\\%s.abm", r->id.stem);
             if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(songdraw, 3, 0, pp);
+            /* THE RADIO MODES' CELL 4 IS A CHANNEL TAG in the original's
+             * ctor (Channel_Tag\<family>\<channel>, modes 6..9 - and
+             * mode 6 is sent to `Radio`, not `5radio`, which reads as a
+             * slip). The owner looked at a 5RadioMix result on the cabinet
+             * (2026-09-03) and saw nothing specific beside the disc, which
+             * is what the slip predicts for a channel absent from that
+             * folder. Left as the difficulty tag: no evidence of anything
+             * else to draw (NEEDS-OWNER.md, settled item I). */
             if (d >= 0 && d < 4) {
                 snprintf(rel, sizeof rel, "system\\Result\\Diff_%s.abm", kDiff[d]);
                 if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
@@ -5781,6 +5789,10 @@ static int run_channel_select(const char *root, const char *mode_name,
     /* The hold-to-spin counters, one per direction - see the block in the
      * loop below for the rule they implement. */
     int hold_up = 0, hold_down = 0, rep_up = 0, rep_down = 0;
+    /* The rank panel's gate and ease - g_1b2eb74 (FX4) and update2
+     * @0x446540's ramp, the same as the song wheel's (see draw_select). */
+    int rank_on = 0, rank_bright = 0;
+    float rank_ramp = 0.0f, rank_slide = 0.0f;
     Fade fd;
 
     if (!courses || courses->count <= 0)
@@ -5946,12 +5958,34 @@ static int run_channel_select(const char *root, const char *mode_name,
             draw_texture(info, 24.0f, 96.0f, 0.0f, 0.0f, 0xffffffff);
         (void)disc;
 
-        /* drawRankTable(120, 89): eight rows, 37 apart. */
-        {
+        /* drawRankTable(120, 89): eight rows, 37 apart - BEHIND THE RANK
+         * PANEL'S GATE. drawRankTable @0x432bb0 offsets every glyph by
+         * `f_20c69c - k_tableOriginX` (the slide, 0..213, minus 213: it
+         * comes in from the left) and tints it `f_20c698` in all four
+         * channels (the brightness), and both are driven by update2's ramp
+         * off g_1b2eb74 - so at rest the table is 213 px off to the left
+         * at brightness 0: invisible. The port drew it at rest, full
+         * bright, over the disc column (the owner's "quite broken",
+         * 2026-09-03). */
+        if (rank_on) {
+            rank_ramp += 16.0f;
+            if (rank_ramp >= 300.0f) rank_ramp = 300.0f;
+            rank_slide += (300.0f - rank_ramp) * 0.02f * 4.0f;
+            if (rank_slide >= 213.0f) rank_slide = 213.0f;
+            rank_bright += 0x19;
+            if (rank_bright >= 0xfe) rank_bright = 0xff;
+        } else {
+            rank_ramp = 0.0f;
+            rank_slide -= 25.0f;
+            if (rank_slide <= 1.0f) rank_slide = 0.0f;
+            rank_bright -= 0x19;
+            if (rank_bright <= 1) rank_bright = 0;
+        }
+        if (rank_bright > 0) {
             int r;
             for (r = 0; r < 8; r++)
-                rank_row(&art, &mr, 120.0f, 89.0f + (float)r * 37.0f, r, 0,
-                         0xff);
+                rank_row(&art, &mr, 120.0f + rank_slide - 213.0f,
+                         89.0f + (float)r * 37.0f, r, 0, rank_bright);
         }
 
         /* No caption, no legend: the level is not drawn on this page, only
@@ -6019,6 +6053,9 @@ static int run_channel_select(const char *root, const char *mode_name,
                 cur = (cur + 1) % courses->count;
                 idle = 0;
                 if (snd_move) { ezSoundStop(snd_move); ezSoundPlay(snd_move, 0); }
+                break;
+            case EZ_IN_EFFECT4:
+                rank_on = !rank_on;        /* g_1b2eb74 toggles */
                 break;
             /* The confirm is the white keys - inputRadioMix's arm
              * (src/songselectinput.cpp:1738-1771) tests `getState(0x0a /
@@ -7611,13 +7648,13 @@ static int run_title(const char *root, const char *exe, const char *shot,
        only title0000..0019 and the backdrop art has no lines baked in.
 
        The owner nevertheless saw a scanline on the cabinet's title
-       (2026-08-30), and the binary leaves no way to draw one, so this
-       draw stays as a deliberate deviation until that observation is
-       pinned down (NEEDS-OWNER: is it the mode select's kind of drawn
-       overlay, or the monitor's own lines?). Position by analogy with
-       the mode select's ticked bg\Scanline.str (m_2f58): over the
-       backdrop, under the logo. Delete this block if the answer is
-       "the monitor's". */
+       (2026-08-30) and, asked again (2026-09-03), confirmed it is a DRAWN
+       overlay of the mode select's kind, not the monitor's raster. The
+       binary the decomp matches cannot draw one, so the cabinet runs a
+       build that differs here, and this draw stays as a deliberate,
+       marked deviation. Position by analogy with the mode select's
+       ticked bg\Scanline.str (m_2f58): over the backdrop, under the
+       logo. */
     if (ez2_vfs_resolve(root, "system\\title\\Common\\Scanline.str",
                         path, sizeof path))
         scan = ez2_bga_clip_open(path);
@@ -9316,6 +9353,13 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
      * this iteration crossed: 0 on most, 1 now and then, never more than a
      * second's worth after a stall. */
     int tick = 0, tick_prev = 0, dticks = 0;
+    /* And ONE counter that runs from the director's construction, READY
+     * hold included: the fade-in below is ordered by the ctor and steps
+     * once a frame from the first frame, while `tick` is zero until the
+     * song starts. Same time base as the READY count (60 Hz off the real
+     * clock; one frame an iteration under --fast). */
+    double entry_at = -1.0, entry_ms = 0.0;
+    int entry_tick = 0;
     int stage_failed = 0;
 
     /* BEFORE ANYTHING READS AN OPTION. See the declaration above.
@@ -9640,9 +9684,30 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         o_bga = ez2_operator_ini_int(root, exe, "UseBackground", 1);
     else
         o_bga = o->bga;
-    if (o_bga && root && id.stem[0] &&
-        ez2_bga_open(root, id.stem, &bga) != EZ2_BGA_OK)
-        bga = 0;
+    /* THE BACKGROUND IS KEYED BY THE SONG'S FOLDER, not by the chart's
+     * stem: bgload.cpp changes into `BG\<g_songInfoName>`, the song info
+     * name being the directory the chart lives in. The two differ for a
+     * radio stage - `5radiomix1p-5lom-dd.ez` in `sound\5lom\` has the stem
+     * `5lom-dd` (the variant tag is part of the name, ez2/mode.c) and the
+     * background `bg\5lom\5lom.scr` - which is why every radio stage said
+     * "this song has none" (the owner, 2026-09-03). */
+    {
+        char bgkey[128];
+        const char *p, *slash = 0, *prev = 0;
+
+        bgkey[0] = 0;
+        for (p = chart_path; *p; p++)
+            if (*p == '/' || *p == '\\') { prev = slash; slash = p; }
+        if (prev && slash > prev + 1 && (size_t)(slash - prev - 1) < sizeof bgkey) {
+            memcpy(bgkey, prev + 1, (size_t)(slash - prev - 1));
+            bgkey[slash - prev - 1] = 0;
+        }
+        if (!bgkey[0])
+            snprintf(bgkey, sizeof bgkey, "%s", id.stem);
+        if (o_bga && root && bgkey[0] &&
+            ez2_bga_open(root, bgkey, &bga) != EZ2_BGA_OK)
+            bga = 0;
+    }
 
     /* --- THE READY COUNT, and the stage waits for it ------------------------
      *
@@ -10019,6 +10084,13 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         int nev;
 
         ezBeginFrame();
+        if (entry_at < 0.0)
+            entry_at = fast ? 0.0 : (double)ezTimeMs();
+        if (fast)
+            entry_ms += 1000.0 / 60.0;
+        else
+            entry_ms = (double)ezTimeMs() - entry_at;
+        entry_tick = (int)(entry_ms * 60.0 / 1000.0);
         ez2_lights_ready(counting && ready_frame >= 0xcd);
         lights_frame(EZ2_LIGHTS_PLAY, gds_mode);
         /* THE STAGE ENDING IS NOT THE PLAYER LEAVING, and conflating them made
@@ -10976,10 +11048,13 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         }
         /* The stage fades IN over 26 ticks: the director's ctor orders
          * `m450420(1, 10)` (src/maingame.cpp:965), a ScrFader stepping +10 a
-         * tick from 0 to 0x100. The ending ramps with the end-of-round gate
-         * above. */
-        if (tick < 26)
-            draw_fade(tick * 10 > 255 ? 255 : tick * 10);
+         * tick from 0 to 0x100 - from the CTOR, so over the first 26 frames
+         * of the READY hold, not of the song. (Counting `tick` here, which
+         * is zero until the song starts, left the whole READY count behind
+         * a black screen - the owner's 2026-09-03 report.) The ending ramps
+         * with the end-of-round gate above. */
+        if (entry_tick < 26)
+            draw_fade(entry_tick * 10 > 255 ? 255 : entry_tick * 10);
         else if (end_ramp > 0)
             draw_fade(end_ramp * 10 >= 255 ? 0 : 255 - end_ramp * 10);
 
@@ -11850,6 +11925,15 @@ tables_done:
     ez2_credit_init(&g_credit,
                     ez2_operator_ini_int(root, exe, "CreditCoins", 0),
                     read_bookkeeping_coins(root));
+    /* SEED THE FREE-PLAY LATCH. A cabinet's counter has been pulsed at
+     * least once in its life and its bookkeeping file remembers it, so on
+     * the cabinet START simply works at need == 0. A PC tree has no such
+     * file, and the owner found START dead until SERVICE (F2) was pressed
+     * once (2026-09-03). So with no bookkeeping and free play configured
+     * the latch starts closed, as it is on any machine that has ever seen a
+     * coin; a coin-mode operator keeps the real rule. */
+    if (g_credit.need == 0 && g_credit.have == 0)
+        g_credit.have = 1;
     {
         char vpath[2048];
 
