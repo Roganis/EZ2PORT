@@ -239,3 +239,67 @@ moves into C and the losses stay the same.
 * Are the backgrounds MP4 (rizu's convention) - fine for the port - or
   do you want them to follow the original's `.scr`/`.str` sprite model?
 * Should stops be rejected, or is the port-only stop extension wanted?
+
+## 7. The route-3 package, as `tools/bmson2ez.py` writes it (2026-09-03)
+
+The converter exists: `tools/bmson2ez.py FOLDER... --root <game root>
+[--out userdata/songs] [--key K] [--link] [--force] [--judge-scale F]`.
+`--root` is required because the lane-to-track map is read from the game's
+own plaintext `system/<mode>/<mode>.gds` rather than hardcoded. One folder
+per song comes out, named by the song KEY (the folder name reduced to
+lowercase ASCII letters and digits, 15 at most, or `--key`):
+
+    <key>/
+      song.ini            [Song] Key, Title, Artist, Genre, Source, Converter
+                          [Charts] <Mode>.<Tier> = <level> ; <file>.ez
+                          [Assets] Disc, Songname, Eyecatch, Preview
+                          [Bga] File, StartMs            (only when there is a movie)
+      <mode>1p-<key>[-hd|-shd|-ex].ez   PLAINTEXT EZFF, version 8 (13-byte records):
+                          notes type 1 (key index, velocity 127, pan 64, kind 0,
+                          length = hold ticks + 6), BPM changes type 3 in track 0
+      <same>.ezi          plaintext: "<slot> 1 <name>.wav", slots from 1
+      <same>.ini          [General] Level, MeasureScale=1.6
+                          [JudgmentDelta] the 9/27/53/73 norm scaled by judge_rank
+                          [GaugeUpDownRate] the 0.2/0.1/-1.8/-4.8 defaults
+      *.ssf               every keysound (and slice), 16-bit 44.1 kHz stereo
+      disc.abm            256x256, from eyecatch_image (the stagefile) - Final EX .abm
+      songname.abm        256x32, the TITLE RENDERED AS TEXT, white on keyed black
+      eyecatch.abm        1024x512, from title_image
+      preview.ssf         preview_music, else 24 s of the BGM notes mixed down
+      <movie>             the first bga_header file, copied (or symlinked with --link)
+
+The mode's file prefix is the `.gds` folder name (`streetmix1p-`,
+`7streetmix1p-`, ...), so a package chart is named exactly like a shipped
+one and the tier suffix is the game's own. What the port side has to do to
+play one of these (next): merge `userdata/songs/*/song.ini` into the
+per-mode song list after `song.bin`, resolve a package song's chart, `.ezi`,
+`.ini`, samples and art from its folder, accept the plaintext (the `.ez`,
+`.ezi` and `.ini` readers currently expect ciphered bytes and get the
+tables from the exe), raise the 0x800 keysound cap, and start the movie
+at `StartMs`.
+
+How the converter decides things:
+
+* mode: `chart_name` keywords first, then `mode_hint` (`ez2-*`, or the
+  legacy `beat-*` with rizu's BMS-style lane numbering); tier: `SHD`, `HD`,
+  `EX`, `NM` tokens in the file name or `chart_name`, else NM.
+* lanes: rizu's canonical `x` (1 scratch, 10 pedal, 11-15 keys, 21-25 2P,
+  31-34 effectors) -> `.gds` input slot -> `SongTrack`. `x=0` and any
+  lane the mode lacks go to auto tracks (20 upward, then the rest),
+  packed so no two land on one track at the same tick.
+* time: tick = round(pulse * 48 / resolution); the worst rounding is
+  reported. Stops become gaps: everything after a stop shifts by its
+  duration, exact in time, the scroll does not freeze.
+* keysounds: a fresh hit followed by another fresh hit is the whole file
+  (the engine's own retrigger cuts it); a note followed by a continuation,
+  and every continuation, is its own `[offset, next)` slice, cut with
+  ffmpeg and deduplicated. A channel with no file becomes `silence.ssf`.
+* dropped, with a count: mines, release notes (`up`), invisible notes
+  (`key_channels`). `total` is ignored and said so.
+
+First run, on rizu's `Cat's_rule` (StreetMix NM + HD, 6144 pulses a
+quarter): 2,815 records, 842 keysound slots, worst rounding 0.49 tick, 851
+`.ssf`, the movie and the three plates; the chart reads back with every
+record in order and every `.ezi` entry resolving. `TOKYO-RHYTHM No.524`
+(5K + 7K) converts too; its BMS-style image BGA is not a movie and is
+reported as such.
