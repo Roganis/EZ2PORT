@@ -17,7 +17,7 @@ most - it is a `char[0x10]` in `song.bin` and a folder name under `sound/`):
 | the chart(s) | `sound/<key>/<mode>1p-<key>[-hd|-shd|-ex].ez` | EZFF, XOR-ciphered (tables in the exe): 64 tracks of fixed-width records - type 1 note (key index, velocity, pan, length), 2 volume, 3 BPM, 4 beats/measure, 5 mark, 6 scroll, 7, 8+ | `ez2/chart.c`; `play_chart` |
 | the keysound index | `sound/<key>/<same name>.ezi` | ciphered text, `<note> <mode> <file>` per line, 0x800 slots | `ez2/ezi.c` |
 | the samples | `sound/<key>/*.ssf` | raw PCM under an 18-byte WAVEFORMATEX-shaped header, no magic | `ez2/ssf.c`, the audio layer (ssf is the ONLY sample format it decodes) |
-| the per-chart metadata | `sound/<key>/<same name>.ini` | ciphered ini | the loaders (BPM display, preview cue - see rizu's `docs/ez2ac-bible/formats/metadata-ini.md`) |
+| the per-chart metadata | `sound/<key>/<same name>.ini` | ciphered ini: `[General] Level, MeasureScale`; `[JudgmentDelta] Kool/Cool/Good/Miss` in chart ticks; `[GaugeUpDownRate] Cool/Good/Miss/Fail` | `ez2/songini.c`: THE JUDGEMENT WINDOWS AND GAUGE DELTAS ARE PER CHART, not per mode - only a missing file falls back to fixed defaults. A separate song-level `<key>.ini` carries `PlayDelayTime` / `PlayStartPos` (the preview cue) |
 | the disc | `system/disc/<key>.abm` | XOR-headed BMP | the wheel, the result, the total result |
 | the title plate | `system/songname/<key>.bmp` | rasterised ART of the title, not text | the wheel's rows |
 | the preview | `system/preview/<key>.ssf` | ssf | the wheel after 0x1e idle ticks |
@@ -27,9 +27,11 @@ Plus two things it WRITES: `sound/rank_<mode>_<key><tier>.bin` (the
 five-row table the name entry fills) and, at a radio course's end,
 `system/ranking/ranking_<mode>_<channel>.bin`.
 
-And two things that are fixed per MODE, not per song: the lane order and
-the key-to-lane map (`system/<mode>/<mode>.gds`, `ez2/gds.h`), and the
-judgement windows in ticks (`ez2/judge.c`, scaled by the chart's BPM).
+And ONE thing that is fixed per MODE, not per song: the lane order and
+the key-to-lane map (`system/<mode>/<mode>.gds`, `ez2/gds.h`). The
+judgement windows and the gauge deltas are NOT the mode's - they come from
+each chart's own `.ini` above (a window is in 1/192-beat ticks, so the same
+number is a different number of milliseconds on every chart).
 
 ## 2. What a bmson brings
 
@@ -188,7 +190,19 @@ Effort: the tool (shared with A) plus a day of port work.
   read back as text, but text can always be rasterised). Jacket from
   `title_image` / `eyecatch_image`, scaled to the disc's size.
 * **Preview**: `preview_music` if present, else the BGM channel's first
-  20 seconds mixed down.
+  20 seconds mixed down; the song-level `.ini`'s `PlayStartPos` cue can
+  point the wheel at the chorus instead.
+* **The chart `.ini`**: the converter must write one per chart, because
+  the engine takes its windows and gauge from it. bmson's `judge_rank`
+  (a percentage of a player's default windows, 100 = normal) maps onto
+  the EZ2 defaults scaled: `72/36/24/6` Miss/Good/Cool/Kool are the
+  missing-file defaults, most shipped charts run 73/53/27/9. Under route 3
+  the emitted `.ini` is plaintext, so an author can tune it by hand.
+  bmson's `total` does NOT map: it describes a BMS groove gauge that
+  starts low and clears at 80%, where EZ2's starts full and fails at
+  zero; emit the EZ2 gauge defaults (or a per-level preset) and say so in
+  the converter's output. `MeasureScale` (the mode's scroll base) and
+  `Level` go in the same file.
 * **Background**: the port's ffmpeg path opens any container, so an MP4
   from `bga_header` plays as-is on routes B and C; only the original
   executable needs `.spv` or a `.scr` timeline.
