@@ -12,31 +12,8 @@ where it went is kept at the bottom).
 
 ## THE SHORT VERSION, 2026-09-03
 
-One open item.
-
-| # | What | What to do | What it unblocks |
-| --- | --- | --- | --- |
-| K | **Which keys erase on the name entry?** | one press of each on the cabinet's name entry | whether the port's key map (from the bytes) or your report (blue erases) is right |
-
-## K. The name entry's erase keys
-
-You reported: blue keys erase, white keys enter a letter. The bytes say the
-opposite. `g_rankKeyRows` @0x4ae498 holds `{0x0a, 0x0b, 0x0c, 0x0d, 0x0e}`
-for player 1 - input slots for keys 1..5 in order, the same slots the
-5keymix `.gds` maps to lanes 1..5 left to right - and the name entry
-(`../src/rankingname.cpp:199-222`, matched) erases on rows [0] and [2]
-(keys 1 and 3) and types on rows [1], [3] and [4] (keys 2, 4 and 5). Keys
-1, 3 and 5 are the white keys on every EZ2 panel, so the bytes say WHITE
-1 and 3 erase, and blue 2 and 4 plus white 5 type. The port does exactly
-that and is unchanged.
-
-**What to do:** on the cabinet's name entry, press key 1 (leftmost) once
-with a letter already typed. If it erases, the port is right and the
-report was the other way round. If it types, the cabinet's key wiring or
-its build differs from these bytes, and I will swap the map to match the
-cabinet and say so.
-
----
+Nothing open. Every item that was on this list is settled and recorded at
+the bottom; new ones go above this line.
 
 ---
 
@@ -50,6 +27,12 @@ cabinet and say so.
   the paddle is built from `m46d360` and tuned by ear (D.2), the catcher is
   read from the code (D.3). Its last purpose, PuzzleNote's trigger, is a
   decomp question now (`REQUESTS.md`).
+* **K. The name entry's erase keys** - you pressed them on the cabinet
+  2026-09-03: WHITE keys 1, 3, 5 type, BLUE keys 2, 4 erase, and the
+  screen's own Korean hint says so. The port now does that. The bytes as
+  read (`g_rankKeyRows` @0x4ae498 seeded 0x0a..0x0e, erase on rows 0/2)
+  say the opposite, so the runtime writer of that table - unreconstructed
+  - does not leave the seed in place; noted at the port's key switch.
 * **I. The 5RadioMix result's channel tag** - you looked 2026-09-03: the
   radio result shows nothing specific compared with a 5K standard result.
   So the cabinet's cell is not a visible channel tag, which is what the

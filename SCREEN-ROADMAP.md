@@ -519,3 +519,16 @@ the draw); the option panel is parked (item C, `ez2/speed.h`).
   EXACT, as DirectDraw's is: the old tolerance keyed up to 6 with an
   alpha ramp to 16, which drew the (8,8,8) fill plate `0_black.abm` and
   the category masks' (8,8,8) text at a fifth of their opacity.
+
+### 21d. The cabinet answers on the name keys, and the mode select's BGM
+
+* **Name entry**: the cabinet types on the white keys (1, 3, 5) and
+  erases on the blue (2, 4) - the owner pressed them, and the screen's
+  Korean hint says the same. Swapped to match. The bytes as read say the
+  opposite (`g_rankKeyRows` @0x4ae498's seed and rankingname.cpp's row
+  split), so the seed is not what runs: its runtime writer is not
+  reconstructed. Filed in the code comment; the cabinet is the authority.
+* **Mode select BGM**: update2 @0x44c860's state 2 (the fade toward the
+  confirmed state) stops `sndBgm` on its first tick; the port let it run
+  through the fade and the plate hold. Stopped at both confirm sites
+  (the white keys and the countdown).

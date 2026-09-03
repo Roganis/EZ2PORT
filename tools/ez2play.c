@@ -6500,10 +6500,19 @@ static int run_name_entry(const char *root, const char *mode_name,
                 }
                 if (sfx_turn) { ezSoundStop(sfx_turn); ezSoundPlay(sfx_turn, 0); }
                 break;
-            case EZ_IN_KEY2: case EZ_IN_KEY4: case EZ_IN_KEY5:
-                /* TYPE - the white keys' arm: a picked glyph lands at the
-                 * cursor and the eighth jumps the wheel to END; END typed
-                 * is the confirm, DEL backs one out and frees the wheel. */
+            case EZ_IN_KEY1: case EZ_IN_KEY3: case EZ_IN_KEY5:
+                /* TYPE - the WHITE keys: a picked glyph lands at the cursor
+                 * and the eighth jumps the wheel to END; END typed is the
+                 * confirm, DEL backs one out and frees the wheel.
+                 *
+                 * THE CABINET DECIDES THE KEY SPLIT, against the bytes as
+                 * read: g_rankKeyRows @0x4ae498 seeds {0x0a..0x0e} and
+                 * rankingname.cpp erases on rows [0]/[2] and types on
+                 * [1]/[3]/[4], which reads as keys 1/3 erase. The owner
+                 * pressed them on the cabinet (2026-09-03): white keys 1, 3,
+                 * 5 TYPE, blue keys 2, 4 ERASE - and the screen's own Korean
+                 * hint says so. The runtime writer of g_rankKeyRows is not
+                 * reconstructed, so the seed is not what runs. */
                 if (wi < 48 && pos < 8) {
                     name[pos] = charset[wi];
                     pos++;
@@ -6526,8 +6535,8 @@ static int run_name_entry(const char *root, const char *mode_name,
                     if (sfx_move) { ezSoundStop(sfx_move); ezSoundPlay(sfx_move, 0); }
                 }
                 break;
-            case EZ_IN_KEY1: case EZ_IN_KEY3:
-                /* BACKSPACE - rows 0/2 of the key group. */
+            case EZ_IN_KEY2: case EZ_IN_KEY4:
+                /* BACKSPACE - the BLUE keys (see the note above). */
                 if (pos > 0) {
                     pos--;
                     name[pos] = ' ';
@@ -8352,6 +8361,11 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             go = 1;
             if (snd_decide)
                 ezSoundPlay(snd_decide, 0);
+            /* State 2 of update2 @0x44c860 stops the BGM on its first
+             * tick - the fade toward the confirmed state starts in
+             * silence but for the DECIDE voice (the owner, 2026-09-03). */
+            if (bgm)
+                ezSoundStop(bgm);
             fade_leave(&fd, frames);
         }
 
@@ -8617,6 +8631,8 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                 go = 1;
                 if (snd_decide)
                     ezSoundPlay(snd_decide, 0);
+                if (bgm)                 /* state 2's first tick, as above */
+                    ezSoundStop(bgm);
                 fade_leave(&fd, frames);
                 break;
             /* AND START IS THE JOIN - OF A FREE SIDE, ON A CREDIT. update2
