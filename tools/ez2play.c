@@ -1821,26 +1821,32 @@ static void select_free(SelectState *st)
  * white-on-black coverage becomes straight alpha under `rgb`, so the strip's
  * tint applies to it as it does to the shipped art. */
 static EzTexture *label_texture(const char *text, int w, int h, int x, int baseline,
-                                float cap, int align, unsigned rgb)
+                                float cap, int align, unsigned rgb, int light)
 {
-    static char font[1024];
-    static int font_state;
+    static char font[2][1024];
+    static int font_state[2];
     unsigned char *gray, *rgba;
     EzTexture *t = 0;
-    int i;
+    int i, k = light ? 1 : 0;
 
-    if (font_state == 0)
-        font_state = ez2_ttf_find(font, sizeof font) ? 1 : -1;
-    if (font_state < 0)
+    if (font_state[k] == 0)
+        font_state[k] = (light ? ez2_ttf_find_light(font[k], sizeof font[k])
+                               : ez2_ttf_find(font[k], sizeof font[k])) ? 1 : -1;
+    if (font_state[k] < 0)
         return 0;
     gray = (unsigned char *)calloc((size_t)w * h * 3, 1);
     rgba = (unsigned char *)calloc((size_t)w * h * 4, 1);
-    if (gray && rgba && ez2_ttf_render_at(font, text, gray, w, h, x, baseline, cap, align)) {
+    if (gray && rgba && ez2_ttf_render_at(font[k], text, gray, w, h, x, baseline, cap, align)) {
+        /* COVERAGE GOES IN THE COLOUR, as the shipped art carries it: the
+         * strip is drawn additively, which ignores alpha, so an antialiased
+         * edge with alpha alone adds full brightness and the light face
+         * comes out bold. Black stays keyed through the alpha. */
         for (i = 0; i < w * h; i++) {
-            rgba[i * 4 + 0] = (unsigned char)(rgb >> 16);
-            rgba[i * 4 + 1] = (unsigned char)(rgb >> 8);
-            rgba[i * 4 + 2] = (unsigned char)rgb;
-            rgba[i * 4 + 3] = gray[i * 3];
+            unsigned v = gray[i * 3];
+            rgba[i * 4 + 0] = (unsigned char)(((rgb >> 16) & 0xff) * v / 255);
+            rgba[i * 4 + 1] = (unsigned char)(((rgb >> 8) & 0xff) * v / 255);
+            rgba[i * 4 + 2] = (unsigned char)((rgb & 0xff) * v / 255);
+            rgba[i * 4 + 3] = (unsigned char)(v ? 255 : 0);
         }
         t = ezTextureFromPixels(rgba, w, h);
     }
@@ -2567,11 +2573,13 @@ static void draw_cat_strip(SelectState *st)
                      "System\\SongSelect\\Sortimage\\category_%02d.bmp", i + 1);
             st->catart[i] = ezTextureLoad(p);
         }
-        /* the CUSTOM bank's label, in the Sortimage style: 128x16, centred,
-         * nine-pixel capitals on row 12, white for the strip's tint */
+        /* the CUSTOM bank's label, in the Sortimage style - measured off the
+         * shipped ones: 128x16, a LIGHT geometric sans, centred on x=62,
+         * eleven-pixel capitals sitting on row 13, white for the strip's
+         * tint (ttf.h's light face: Fira Sans Light) */
         if (st->ncat > EZ2_SONGDB_CATEGORIES)
             st->catart[EZ2_SONGDB_CATEGORIES] =
-                label_texture("CUSTOM", 128, 16, 64, 12, 9.0f, 1, 0xffffff);
+                label_texture("CUSTOM", 128, 16, 62, 13, 11.0f, 1, 0xffffff, 1);
     }
     ezSetBlend(2, 2);
     for (i = 0; i < st->ncat; i++) {

@@ -29,6 +29,11 @@ void ez2_ttf_set_dir(const char *dir);
  * the system's bold sans faces; 1 if found. */
 int ez2_ttf_find(char *out, size_t n);
 
+/* The LIGHT face, for the select's category strip: the shipped Sortimage
+ * labels are a light geometric sans. EZ2_LABEL_FONT, the port's own Fira
+ * Sans Light, then the system's light faces, then the bold one above. */
+int ez2_ttf_find_light(char *out, size_t n);
+
 /* As ez2_ttf_render, with `align`: 0 = the ink ends at `x`, 1 = centred on
  * `x`, 2 = starts at `x`. */
 int ez2_ttf_render_at(const char *font_path, const char *text,

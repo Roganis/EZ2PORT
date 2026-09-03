@@ -403,8 +403,13 @@ Pillow. With no TrueType face at all, the game's bitmap font as before.
 * **A CUSTOM category**: the song table's 47 groups get a 48th
   (`EZ2_SONGDB_GROUPS`), the default for a package's `song.ini` when it
   names none; the select's strip becomes a 48-bank ring when user songs are
-  on, with a "CUSTOM" label rendered in the Sortimage style (128x16,
-  centred, nine-pixel capitals) for the bank that has no art. On the ring
+  on, with a "CUSTOM" label rendered in the Sortimage style for the bank
+  that has no art. Measured off the shipped labels: a LIGHT geometric sans,
+  centred on x=62, eleven-pixel capitals on row 13, white; rendered from
+  Fira Sans Light (vendored, OFL 1.1; `EZ2_LABEL_FONT` overrides), with the
+  antialiasing carried in the colour values as the shipped art carries it,
+  because the strip draws additively and an alpha-only edge would add full
+  brightness and read as bold. On the ring
   it sits after the game's last bank (`category_47`, "OTH") and before its
   first ("HOT"), so it is one step left of the opening page. The pager's
   wrap moved from bank 0x2e to the ring's end.

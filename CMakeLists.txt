@@ -162,7 +162,9 @@ add_custom_target(ez2_fonts ALL
   COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/fonts
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
           ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/Roboto-Bold.ttf
+          ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/FiraSans-Light.ttf
           ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/LICENSE-Apache-2.0.txt
+          ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/LICENSE-OFL-FiraSans.txt
           ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/NOTICE.txt
           ${CMAKE_CURRENT_BINARY_DIR}/fonts
   COMMENT "fonts/Roboto-Bold.ttf -> the output folder")
@@ -208,7 +210,9 @@ function(ez2_dropin_target)
        COMMAND ${CMAKE_COMMAND} -E make_directory ${stage}/fonts
        COMMAND ${CMAKE_COMMAND} -E copy_if_different
                ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/Roboto-Bold.ttf
+               ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/FiraSans-Light.ttf
                ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/LICENSE-Apache-2.0.txt
+               ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/LICENSE-OFL-FiraSans.txt
                ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/NOTICE.txt
                ${stage}/fonts)
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/dropin-README.txt.in

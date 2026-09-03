@@ -76,6 +76,45 @@ int ez2_ttf_find(char *out, size_t n)
     return 0;
 }
 
+int ez2_ttf_find_light(char *out, size_t n)
+{
+    static const char *const own[] = {
+        "%s/fonts/FiraSans-Light.ttf",
+        "%s/../third_party/fonts/FiraSans-Light.ttf",
+        "%s/third_party/fonts/FiraSans-Light.ttf",
+    };
+    static const char *const cands[] = {
+        "/usr/share/fonts/TTF/FiraSans-Light.ttf",
+        "/usr/share/fonts/truetype/fira/FiraSans-Light.ttf",
+        "/usr/share/fonts/TTF/OpenSans-Light.ttf",
+        "/usr/share/fonts/truetype/open-sans/OpenSans-Light.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans-ExtraLight.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-ExtraLight.ttf",
+        "C:\\Windows\\Fonts\\segoeuil.ttf",
+    };
+    const char *env = getenv("EZ2_LABEL_FONT");
+    size_t i;
+    FILE *f;
+
+    if (env && env[0] && (f = fopen(env, "rb")) != 0) {
+        fclose(f);
+        snprintf(out, n, "%s", env);
+        return 1;
+    }
+    if (g_dir[0])
+        for (i = 0; i < sizeof own / sizeof own[0]; i++) {
+            char p[2048];
+            snprintf(p, sizeof p, own[i], g_dir);
+            f = fopen(p, "rb");
+            if (f) { fclose(f); snprintf(out, n, "%s", p); return 1; }
+        }
+    for (i = 0; i < sizeof cands / sizeof cands[0]; i++) {
+        f = fopen(cands[i], "rb");
+        if (f) { fclose(f); snprintf(out, n, "%s", cands[i]); return 1; }
+    }
+    return ez2_ttf_find(out, n);
+}
+
 static int utf8_next(const char **s)
 {
     const unsigned char *p = (const unsigned char *)*s;

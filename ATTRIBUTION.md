@@ -81,6 +81,15 @@ imported song's title plate, version badge and category label with it
 (ez2/ttf.c). The build copies the three files to `fonts/` beside the
 executable and into the drop-in folder.
 
+## Fira Sans Light
+
+`third_party/fonts/FiraSans-Light.ttf` - Copyright 2012-2015 The Mozilla
+Foundation and Telefonica S.A., SIL Open Font License 1.1
+(`third_party/fonts/LICENSE-OFL-FiraSans.txt`). The closest light geometric
+sans to the shipped `Sortimage/category_NN` labels; the port renders its
+CUSTOM category label with it (ez2/ttf.c). Copied beside the executable and
+into the drop-in folder with the other font.
+
 ## Rules when reusing it — these are obligations, not style
 
 1. **Keep every copyright and licence notice intact.** Do not strip kasaski's
