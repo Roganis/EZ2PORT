@@ -58,6 +58,7 @@ add_library(ez2core STATIC
   ez2/keyconf.c
   ez2/stageini.c
   ez2/speed.c
+  ez2/credit.c
   ez2/trace.c
   ez2/lamps.c
   ez2/bindspec.c
@@ -544,6 +545,10 @@ add_test(NAME vfs_resolve COMMAND test_vfs)
 add_executable(test_session tests/test_session.c)
 target_link_libraries(test_session PRIVATE ez2core)
 add_test(NAME session_flow COMMAND test_session)
+
+add_executable(test_credit tests/test_credit.c)
+target_link_libraries(test_credit PRIVATE ez2core)
+add_test(NAME credit_counter COMMAND test_credit)
 
 add_executable(test_noteorder tests/test_noteorder.c)
 target_link_libraries(test_noteorder PRIVATE ez2core)

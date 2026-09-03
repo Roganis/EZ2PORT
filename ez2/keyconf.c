@@ -17,7 +17,7 @@ static const char *const kChannelNames[EZ2_KEY_CHANNELS] = {
     "Effect1", "Effect2", "Effect3", "Effect4",
     "P2Key1", "P2Key2", "P2Key3", "P2Key4", "P2Key5", "P2Key6", "P2Key7",
     "P2Scratch1", "P2Scratch2", "P2Pedal", "P2Start",
-    "Test", "Service"
+    "Test", "Service", "Coin"
 };
 
 /* SDL scancode names, AS SDL SPELLS THEM - which is not always the obvious
@@ -51,8 +51,9 @@ static const char *const kDefaults[EZ2_KEY_CHANNELS] = {
     "M", "K", ",", "L", ".", "/", ";",
     "Right Ctrl", "Right Shift", "Right Alt", "\\",
     /* The operator pair, on the function keys so they sit clear of every
-     * play key and of the option row. */
-    "F1", "F2"
+     * play key and of the option row - and the coin input on F3, which is
+     * the key bindButtons @0x418c90 gives it on the cabinet's own keyboard. */
+    "F1", "F2", "F3"
 };
 
 /* The two turntables. keys.ini's own convention is one word ("P2Scratch1"),

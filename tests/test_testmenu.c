@@ -104,11 +104,43 @@ static void test_layout_constants(void)
     check(EZ2_MENU_ROWS == 32, "thirty-two rows, as m_rows[32]");
 }
 
+/* update2 @0x474660's other two arms: 1P START walks the cursor UP to the
+   previous enabled row (wrapping to the last), and TEST / EFFECT 1 step a
+   value UP, wrapping to the first. The director's own hint @0x49f990 says
+   so: "1P Start Button to Up, 2P Start Button to Down, Effect 1 Button to
+   Enter". */
+static void test_up_arms(void)
+{
+    ez2_menu m;
+    static const char *const one[] = { "A", "B", "C" };
+
+    ez2_menu_init(&m, "P");
+    ez2_menu_entry(&m, 0, "zero", one, 3);
+    ez2_menu_entry(&m, 1, "caption", 0, 0);
+    ez2_menu_entry(&m, 2, "two", one, 3);
+
+    ez2_menu_prev_row(&m);
+    check(m.index == 2, "UP from row 0 wraps to the last enabled row");
+    ez2_menu_prev_row(&m);
+    check(m.index == 0, "and steps over the caption on the way back up");
+
+    ez2_menu_next_choice(&m);
+    check(strcmp(ez2_menu_value(&m, 0), "B") == 0, "TEST / FX1 step a value UP");
+    ez2_menu_next_choice(&m);
+    ez2_menu_next_choice(&m);
+    check(strcmp(ez2_menu_value(&m, 0), "A") == 0,
+          "and wrap to the first past the last choice");
+    ez2_menu_prev_choice(&m);
+    check(strcmp(ez2_menu_value(&m, 0), "C") == 0,
+          "FX4 is the other way round the same ring");
+}
+
 int main(void)
 {
     test_rows();
     test_next_row();
     test_prev_choice();
+    test_up_arms();
     test_layout_constants();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");

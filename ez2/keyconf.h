@@ -105,6 +105,8 @@ enum {
      * so they belong to the game rather than to the port, and having them
      * means the menu steals no play key. */
     EZ2_KEY_CH_TEST, EZ2_KEY_CH_SERVICE,
+    /* The coin input, cabinet slot 3 - the original's own F3. */
+    EZ2_KEY_CH_COIN,
     EZ2_KEY_CHANNELS
 };
 

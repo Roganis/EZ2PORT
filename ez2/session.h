@@ -94,11 +94,21 @@ typedef struct ez2_session_rules {
     /* Game over arrives when the player has failed AND round >= this. The
      * original picks 1 or 2 from `g_1b2efb4` @0x417702. */
     int game_over_round;
-    /* `g_1b2ea34` - set means the session continues into another mode, which
-     * suppresses the ranking screen and shows the mode intro instead. */
-    int continuing;
-    /* `g_1b2ef70` - set suppresses the ranking screen outright. */
+    /* (`g_1b2ea34` used to be modelled here as a "continuing" RULE. It is
+     * STATE - a first-stage gauge death, see ez2_session.first_stage_death.) */
+    /* `g_1b2ef70` - set suppresses the ranking screen outright. Nothing in
+     * the shipped build ever raises it (SCREEN-AUDIT.md, Reachability). */
     int suppress_ranking;
+    /* The four radio runners (runRadioMix @0x416d60 and its twins,
+     * ../src/moderunner.cpp:1124) call runRankingScreen only when
+     * `stage + 1 == stages`, once, before the ending; the standard runners
+     * call it after every stage. Set for modes 6..9. */
+    int rank_at_end_only;
+    /* runCv2Mix @0x417a30 (src/runcv2mix.cpp): no game-over threshold, no
+     * ranking, no intro; a failed round shows NO result and moves on; after
+     * three rounds a fail still up runs GAME OVER instead of the ending
+     * (SCREEN-AUDIT.md 9.F8). */
+    int cv2;
     /* `countListA()` @0x417802 - the ranking screen only appears when fewer
      * than two entries are listed. */
     int listed_entries;
@@ -136,6 +146,14 @@ typedef enum ez2_session_end {
 typedef struct ez2_session {
     ez2_session_rules rules;
     int round;                  /* 0-based; `g_elemCount` gets this */
+    /* `g_1b2ea34`: raised by the sink when the gauge hits zero with
+     * `g_elemCount == 0` (../src/sink.cpp:253, gfsink.cpp:36, catchpanelgds.
+     * cpp:668) - a FIRST-STAGE death - and cleared by the next song select's
+     * ctor (songselectctor.cpp:225). The runners read it after the stage:
+     * `countListA() < 2 && g_1b2ea34 == 0` gates the ranking, and
+     * `g_1b2ea34 == 1` runs runModeIntro (moderunner.cpp:893). So a player
+     * who dies on stage 1 sees no ranking and the Mode_Intro plate instead. */
+    int first_stage_death;
     ez2_session_end end;
     /* Internal: where the machine is within one round. */
     int phase;

@@ -63,7 +63,8 @@ struct ez2_skin {
     double     judge_at, combo_at, now, last;
     int        combo_active;             /* which unit clip, or -1 */
     long       combo_shown;
-    unsigned   frame;                    /* frames ticked - drives animations */
+    unsigned   frame;                    /* 60 Hz ticks elapsed - drives animations */
+    int        tick_prev;                /* the tick the last ez2_skin_tick saw */
 };
 
 /* ---- resolution ----------------------------------------------------------- */
@@ -594,17 +595,30 @@ void ez2_skin_draw_measure_span(ez2_skin *s, float y, float x, float w)
 
 void ez2_skin_tick(ez2_skin *s, double now_ms, const int *lane_down, int lanes)
 {
-    double dt;
+    int dt60, tick;
     int i;
 
     if (!s)
         return;
-    dt = (s->last > 0.0) ? (now_ms - s->last) / 1000.0 : 0.0;
-    if (dt < 0.0) dt = 0.0;
-    if (dt > 0.1) dt = 0.1;
+    /* THE PANEL TICKS AT 60 Hz, NOT ONCE PER CALL. Every counter below is
+     * the original's per-update2 step (Panel::m42a450 @0x42a450 for the
+     * beam, the catcher clip's frame), and update2 runs once a frame at 60.
+     * The caller's loop is unpaced (LATENCY.md: ~770 iterations a second),
+     * so the step is scaled by how many 60 Hz ticks the stage clock has
+     * crossed since the last call - zero on most calls, one now and then.
+     * `now_ms` is the STAGE clock: it sits at zero through the READY count
+     * and is re-based when the song starts, which freezes and then restarts
+     * the counters exactly as update2's early return does. */
+    tick = (int)(now_ms * 60.0 / 1000.0);
+    dt60 = tick - s->tick_prev;
+    if (dt60 < 0)
+        dt60 = 0;
+    if (dt60 > 60)
+        dt60 = 60;                       /* a stall is not a fast-forward */
+    s->tick_prev = tick;
     s->last = now_ms;
     s->now  = now_ms;
-    s->frame++;
+    s->frame += (unsigned)dt60;
 
     for (i = 0; i < MAX_LANES && i < lanes; i++) {
         const ez2_pvi_track *t = &s->pvi.tracks[i];
@@ -649,10 +663,10 @@ void ez2_skin_tick(ez2_skin *s, double now_ms, const int *lane_down, int lanes)
             L->bar_was_down = 0;
         }
         if (L->bar_state == 1) {
-            L->bar_h += (float)t->bar_grow;
+            L->bar_h += (float)t->bar_grow * (float)dt60;
             if (L->bar_h > mx) L->bar_h = mx;
         } else if (L->bar_state == 2) {
-            L->bar_h -= (float)t->bar_shrink;
+            L->bar_h -= (float)t->bar_shrink * (float)dt60;
             if (0.0f >= L->bar_h) {
                 L->bar_h = 0.0001f;
                 L->bar_state = 0;
@@ -1034,20 +1048,26 @@ void ez2_skin_on_judge(ez2_skin *s, ez2_judgement j, int lane, int timing)
         return;
     s->judge_active = (int)j;
     s->judge_at = s->now;
-    /* The COOL flash carries a fast/slow marker: the plate in its one cell
-     * is swapped for the skin's FastCoolTex / SlowCoolTex (or put back). */
-    if (j == EZ2_J_COOL && s->judge_clip[EZ2_J_COOL] && s->pvi.judgment_tex.enable) {
-        const char *plate = timing == 1 ? s->pvi.judgment_tex.cool_fast
-                          : timing == 0 ? s->pvi.judgment_tex.cool_slow
-                          : (const char *)0;
+    /* Panel::m4280a0 @0x4280a0: with [JudgmentTex] Enable, cell 1 of the
+     * attached judgement chart takes the grade's plate - KoolTex, Slow/
+     * FastCoolTex (neither when no timing is known), GoodTex, FailTex,
+     * MissTex - for EVERY grade, not COOL alone (SCREEN-AUDIT.md 5.9). */
+    if (s->judge_clip[j] && s->pvi.judgment_tex.enable) {
+        const char *plate = (const char *)0;
         char full[2048];
-        if (plate && plate[0] && resolve(s, plate, full, sizeof full))
-            ez2_bga_clip_set_texture(s->judge_clip[EZ2_J_COOL], 1, 0, full);
-        else if (s->pvi.judgment.cool[0]) {
-            /* back to the clip's own plate: reopen is the simple way */
-            ez2_bga_clip_free(s->judge_clip[EZ2_J_COOL]);
-            s->judge_clip[EZ2_J_COOL] = clip(s, s->pvi.judgment.cool);
+
+        switch (j) {
+        case EZ2_J_KOOL: plate = s->pvi.judgment_tex.kool; break;
+        case EZ2_J_COOL: plate = timing == 1 ? s->pvi.judgment_tex.cool_fast
+                               : timing == 0 ? s->pvi.judgment_tex.cool_slow
+                               : (const char *)0; break;
+        case EZ2_J_GOOD: plate = s->pvi.judgment_tex.good; break;
+        case EZ2_J_FAIL: plate = s->pvi.judgment_tex.fail; break;
+        case EZ2_J_MISS: plate = s->pvi.judgment_tex.miss; break;
+        default: break;
         }
+        if (plate && plate[0] && resolve(s, plate, full, sizeof full))
+            ez2_bga_clip_set_texture(s->judge_clip[j], 1, 0, full);
     }
     if ((j == EZ2_J_KOOL || j == EZ2_J_COOL || j == EZ2_J_GOOD) &&
         lane >= 0 && lane < MAX_LANES && s->bomb_frames > 0)

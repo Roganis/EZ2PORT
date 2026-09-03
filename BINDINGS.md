@@ -151,9 +151,11 @@ releasing either one released the channel while the other was still held.
 * **The turntable step and hold are guesses at feel**, not measurements. They
   are two named constants in `ezpad.c` and are the first thing to change if an
   analog wheel feels wrong.
-* **No COIN channel.** 2EZConfig binds one; the port is free play and has no
-  coin counter, so there is nothing for it to raise. The START lamps' credit
-  test is hard-coded to "enough" for the same reason (`LIGHTS.md` §7).
+* **The COIN channel is the 29th** (2026-09-03): cabinet slot 3, default F3,
+  the key `bindButtons @0x418c90` gives it on the original's own keyboard. It
+  and SERVICE bump `ez2/credit.[ch]`, which the title's START gate, the
+  second seat, the press-start prompts and the START lamps read. 2EZConfig's
+  "Coin" binding is not imported by `bindspec` yet.
 * **Hot-plug renumbers `#n`.** A second identical board arriving changes which
   one `#1` means. That is the price of naming devices by make rather than by a
   path, and it is the right price - a path is not stable across a reboot either

@@ -208,7 +208,8 @@ int ez2_stageini_parse(const char *text, size_t n, ez2_stageini *out)
 
     /* PASS TWO: each course's stages and level. A key that is not a listed
      * course is ignored rather than guessed at - the file carries other
-     * channels (`channel_hard` and friends) that nothing here reads yet. */
+     * channels - `channel_secret1..3` (songselectctor.cpp:606-643), not
+     * `channel_hard` - that nothing here reads yet. */
     i = 0;
     while (i < n) {
         size_t len = 0, stem;

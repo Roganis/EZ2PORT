@@ -147,6 +147,15 @@ void ez2_lights_close(void)
 void ez2_lights_screen(int screen)   { g_screen = screen; }
 void ez2_lights_players(int p1, int p2) { g_p1 = p1; g_p2 = p2; }
 void ez2_lights_credit(int enough)   { g_credit = enough; }
+static int g_ready_pulse, g_beat_on = -1;
+void ez2_lights_ready(int on)        { g_ready_pulse = on; }
+void ez2_lights_beat(int on)
+{
+    if (on != g_beat_on) {
+        g_beat_on = on;
+        ez2_lamps_set(&g_lamps, 4, on);
+    }
+}
 
 void ez2_lights_mode(int mode, int both_banks)
 {
@@ -222,7 +231,13 @@ void ez2_lights_frame(int advance)
         ez2_lamps_start(&g_lamps, g_credit, g_p1, g_p2);
         break;
     case EZ2_LIGHTS_PLAY:
-        ez2_lamps_battle_pulse(&g_lamps, g_mode, g_p1, g_p2);
+        /* `chart0.f210 == 1 && chart0.f8 >= 0xcd` - the pulse is the READY
+         * count's, not the song's; `if (m_f2d != 0) setPlayerLamps(0)`
+         * once the count has latched. */
+        if (g_ready_pulse)
+            ez2_lamps_battle_pulse(&g_lamps, g_mode, g_p1, g_p2);
+        else
+            ez2_lamps_player(&g_lamps, g_mode, g_p1, g_p2, 0);
         break;
     default:
         break;

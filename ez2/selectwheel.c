@@ -20,7 +20,10 @@ void ez2_select_wheel_init(ez2_select_wheel *w, int count, int cursor)
     w->hold_up = w->hold_down = 0;
     w->rep_up = w->rep_down = 0;
     w->accum = 0;
-    w->idle = 0;
+    /* The ctor seeds f_20e894 = 0x1e (songselectctor.cpp:314), so the first
+     * tick's `++ > 0x1e` passes and the remembered song's preview starts on
+     * the screen's first frame (SCREEN-AUDIT.md 3.3). */
+    w->idle = EZ2_WHEEL_IDLE_PREVIEW;
 }
 
 /* One direction's step test - inputRubyMix @0x43b8d0. The turntable

@@ -147,9 +147,10 @@ static void test_game_over_threshold(void)
     r.listed_entries = 5;
     n = run(&r, &sc, log, 64, &end);
     check(end == EZ2_END_GAME_OVER, "failing every stage does end in game over");
-    check(count(log, n, EZ2_STEP_MAIN_GAME) == 3,
-          "but with the threshold at 2 the player still gets all three stages "
-          "- failing stage one is survivable");
+    check(count(log, n, EZ2_STEP_MAIN_GAME) == 2,
+          "failing stage one is survivable (round 0 < threshold 2), but that "
+          "death latches g_1b2efb4 (gamepanels.cpp:2729) and the threshold "
+          "drops to 1, so failing stage two ends it: two stages, not three");
 
     r.game_over_round = 1;
     n = run(&r, &sc, log, 64, &end);
@@ -276,14 +277,49 @@ static void test_ranking_and_intro_gates(void)
     check(count(log, n, EZ2_STEP_RANKING) == 0,
           "and so does the suppress flag, independently");
 
+    /* A FIRST-STAGE DEATH: g_1b2ea34 (sink.cpp:253) skips that round's
+       ranking and runs the mode intro instead; the panel's g_1b2efb4 latch
+       (gamepanels.cpp:2729) makes the NEXT failure game over. */
     ez2_session_rules_default(&r);
     r.listed_entries = 0;
-    r.continuing = 1;
+    sc.fail_from_round = 0;
     n = run(&r, &sc, log, 64, &end);
-    check(count(log, n, EZ2_STEP_RANKING) == 0 &&
-          count(log, n, EZ2_STEP_MODE_INTRO) == 3,
-          "when the session is CONTINUING it shows the mode intro instead of "
-          "the ranking - the two are alternatives, not independent");
+    check(count(log, n, EZ2_STEP_RESULT) == 0 &&
+          count(log, n, EZ2_STEP_RANKING) == 0 &&
+          count(log, n, EZ2_STEP_MODE_INTRO) == 1 &&
+          end == EZ2_END_GAME_OVER &&
+          count(log, n, EZ2_STEP_MAIN_GAME) == 2,
+          "dying on stage 1 shows no result and no ranking but the mode "
+          "intro, and dying on stage 2 is then game over - the two flags a "
+          "first-stage death raises");
+    sc.fail_from_round = -1;
+
+    /* CV2Mix's runner: a failed round is skipped without a result and
+       without game over, no ranking anywhere, and the session still runs
+       its three rounds. */
+    ez2_session_rules_default(&r);
+    r.listed_entries = 0;
+    r.cv2 = 1;
+    sc.fail_from_round = 1;
+    n = run(&r, &sc, log, 64, &end);
+    check(count(log, n, EZ2_STEP_MAIN_GAME) == 3 &&
+          count(log, n, EZ2_STEP_RESULT) == 1 &&
+          count(log, n, EZ2_STEP_RANKING) == 0 &&
+          count(log, n, EZ2_STEP_MODE_INTRO) == 0 &&
+          end == EZ2_END_STAGES_DONE,
+          "CV2: three rounds whatever fails, a result only for a cleared "
+          "round, no ranking, no intro - runCv2Mix @0x417a30");
+    sc.fail_from_round = -1;
+
+    ez2_session_rules_default(&r);
+    r.listed_entries = 0;
+    r.rank_at_end_only = 1;
+    r.rounds = 4;
+    n = run(&r, &sc, log, 64, &end);
+    check(count(log, n, EZ2_STEP_RANKING) == 1 &&
+          log[n - 1] == EZ2_STEP_RANKING,
+          "a radio course ranks ONCE, after its last stage - "
+          "`stage + 1 == stages` @0x416d60 (moderunner.cpp:1124)");
 }
 
 /* Quitting mid-play is a PORT ADDITION - a cabinet has no window to close. */

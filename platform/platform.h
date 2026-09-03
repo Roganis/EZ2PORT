@@ -558,6 +558,12 @@ enum {
      * starts - so they are the game's, not the port's, and the menu needs no
      * play key. Appended, as always, so existing indices hold. */
     EZ_IN_TEST, EZ_IN_SERVICE,
+    /* THE COIN INPUT - cabinet slot 3, which bindButtons @0x418c90 gives
+     * the keyboard's F3 (bit 0x72) beside the mech. serviceCoins @0x418760
+     * bumps the credit counter on it, and the counter is what the title's
+     * START arm, the join rules and the press-start prompts read (see
+     * ez2/credit.h). Appended, as always, so existing indices hold. */
+    EZ_IN_COIN,
     EZ_IN_COUNT
 };
 

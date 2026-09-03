@@ -105,18 +105,19 @@ below is what it is built from.
   instalments on one stage, replayed with zero divergences, and the same 551
   the port now counts as that chart's total. `docs/PORT-DELTAS.md`.
 * **The operator TEST MENU.** `ez2/testmenu.[ch]` is SystemMenu @0x4747a0's
-  page model - rows, a cursor that skips captions, and one button that steps a
-  value down and round (`nextRow` @0x4744c0 / `prevChoice` @0x474490). The
-  port drives it from either place an operator's hands might be: **SERVICE or
-  P1 START** move down, **P2 START** up, and **FX1 or TEST** step the selected
-  row's value, with TEST opening a row that has none (a sub-page, the key map,
-  BACK, EXIT). The upward cursor is the port's own addition; the class steps
-  one way only. The
+  page model - rows, a cursor that skips captions, and the value steppers
+  (`nextRow` @0x4744c0, `prevChoice` @0x474490, and update2 @0x474660's own
+  up-cursor and value-up arms). The bindings are the cabinet's: **SERVICE or
+  P2 START** move down, **P1 START** up ("1P Start Button to Up, 2P Start
+  Button to Down" is the director's own hint), **FX1 or TEST** step the
+  selected row's value up and **FX4** down, with TEST opening a row that has
+  none (a sub-page, the key map, BACK, EXIT). Every sub-page opens on its
+  EXIT row, as the page constructors do. The
   top level follows `TestModeSink::onMenu` @0x4763e0 row for row. Press TEST
   (F1) on the attract screen, or `ez2play --test`. **It is where the port's
   own settings live** - they get a page of their own at the end, marked as
   not being in the original, so nothing above it is an invention. Its KEY MAP
-  row rebinds any of the 28 channels live: TEST arms the row, the next key
+  row rebinds any of the 29 channels live: TEST arms the row, the next key
   pressed takes it (bound or not - `ezKeyCapture`, because a channel-level
   event cannot see an unbound key), FX1 saves. Without `--keys` that goes to
   `$XDG_CONFIG_HOME/ez2port/keys.ini`, which a plain launch also reads, so a

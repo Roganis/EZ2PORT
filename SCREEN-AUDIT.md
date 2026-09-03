@@ -1,0 +1,543 @@
+# Screen audit — every screen of the port against the decomp, 2026-09-03
+
+A fidelity review of each screen `ez2play` runs, in the spirit of
+`GAMEPLAY-AUDIT.md`: not "what is missing" in general, but **what the port
+asserts that the binary contradicts**, then what it invents, then what the
+original does that a player would notice is absent. Ground truth is the
+byte-matched `../src` (100% unless a score is quoted), then `../wip`, then the
+Ghidra dumps for anything still a STUB. Every finding cites the original
+address and the port line.
+
+Nine reviewers each took one screen (or the flow between screens) read-only,
+one after another to stay under the session limit; the coordinator then
+re-verified the headline claim of every report directly against `../src`
+before it went in here. Those re-verifications are marked **[verified]**.
+Findings that rest on a decoded-but-not-matched function say so.
+
+## The shape of the result
+
+The scoring half of the game is untouched by this audit and stays where
+`GAMEPLAY-AUDIT.md` left it. Everything here is presentation, timing, input
+routing and screen sequencing, and it falls into six recurring shapes:
+
+1. **The play loop is unpaced, and six of the original's 60 Hz counters count
+   iterations.** `GAMEPLAY-AUDIT.md` converted two counters (the READY clip
+   and the lamp blink) to the real clock and wrote the rule down; the
+   gauge-over ramp, the stage-age gate, the end-of-round ramp, the effector
+   pop-up, the fade-in and the press beam were left on the iteration counter,
+   at ~770 iterations a second per `LATENCY.md`. **[verified]** A gauge death
+   that the cabinet plays out over two seconds is over in a tenth of one.
+
+2. **There is no credit model, and it is not a free-play detail.** The title
+   polls START only in the `have != 0` arm of `update2` @0x44f4d0
+   **[verified]**; a second START seats P2; the mode select's press-start
+   prompt, the insert-coin variant, test mode's `have = 0`, the attract
+   time-out and the 20-credit sweep all hang off the same counter.
+
+3. **The countdowns are missing.** Song select has an 80 s clock with a
+   drawn counter, a tick under 10 s and an auto-confirm; the result holds
+   1,599 ticks, not 480; name entry has 40 s with digits, not 30 without;
+   game over holds its last frame to tick 200 and fades. The port idles
+   forever on the first, and cuts the others short.
+
+4. **Five screens are in the wrong place or absent.** The scrolling 99-row
+   ranking is shown after every stage, but the standard runners only ever
+   open the name-entry face **[verified]**; the between-stage course wheel
+   has no counterpart; `Mode_Outro.str` is the song select's entry clip, not
+   an ending; the boot WARNING, the ENDING and the radio TOTAL RESULT do not
+   exist in the port.
+
+5. **Two input mappings are reversed.** In test mode 1P START goes UP and 2P
+   START DOWN (the original's own hint text says so), and TEST/EFFECT 1 step a
+   value up with EFFECT 4 stepping down; the port has the starts swapped and
+   calls the upward cursor its own addition. On the mode select a solo P1
+   sees `2PLAYERPressStart.str`, not the 1P one.
+
+6. **Unmarked text.** "STAGE n/n", "NOTE ...", "2P JOINED", "SPEED %d%%",
+   "YOUR SESSION", "TOP FIVE", "PLACED", every bottom-line key legend and the
+   test menu's cursor glyph and rule are the port's, and none of them says so
+   in the code. The original draws no free text on any player screen.
+
+Per screen, in the order a credit meets them.
+
+## 1. TITLE / ATTRACT (and the WARNING screens in front of it)
+
+Original: `TitleDirector` ctor @0x44e9b0, update @0x44df60, update2 @0x44f4d0,
+seat @0x44e680, `ShowCredit` @0x44fc30/@0x450040, `EZ2AC::runGame` @0x417e90,
+`WarningDirector` @0x45c320, `WarningShortDirector` @0x469b00. Port:
+`run_title` (`tools/ez2play.c:6508`), `title_start` (:5736).
+
+Faithful: the asset set and attach flags (Title.str loop, Logo.str, Pressstart,
+Intro.str once, `ver.str` digits from `GameVersion`), draw order, both STARTs
+stop Title.wav and play start.wav, the outro runs to `isDone()` (240 frames)
+before the hand-over, START lamps 8/9, TEST enters the operator menu, 60 fps
+pacing.
+
+| # | finding | status | original | port |
+|---|---|---|---|---|
+| 1 | Boot WARNING (`main_loading.str`, 600 frames = 10 s, ESC skips, once per process) absent | missing | 0x45c320 / 0x417e90 | main 9974 |
+| 2 | Credit / FREE PLAY plate (`ShowCredit` at centred, 435) and coin0/coin1 sounds absent | missing | 0x44dc80 / 0x44fc30 | none |
+| 3 | `Title_Intro\Coin.str` (119 frames) never played; `m_1648` is 1 in free play, so the cabinet always opens with it | missing | 0x44e9b0 / 0x44df60 | 6540-6632 |
+| 4 | START polled only while `have != 0` and after 20 frames; port from frame 0 with no coin model **[verified]** | contradicts | 0x44f4d0 | 6766-6785 |
+| 5 | Second START seats P2 (consumes a credit, `addToListA`); port ignores it after `go` | contradicts | 0x44f4d0 / 0x44e680 | 6775 |
+| 6 | Title lamps are `tickLamps`' four-group walk stepped by the song pump plus the coin-lamp strobe, and an 11-frame all-blink after START; port uses the mode select's `blinkAlternateLamps` | contradicts | 0x44e050 vs 0x44b330 | lights.c 216 |
+| 7 | Ten-frame fade over the outro tail, justified by a fade `m44e680` never orders | invented-marked | 0x44e680 | 6660-6672 |
+| 8 | 12-frame fade-in at open; the ctor orders none | invented-unmarked | 0x44e9b0 | 1890, 6704 |
+| 9 | Coin-mode attract cycle: 46 s idle, 128-frame fade, `Warning_Short.str` 240 frames, fresh title. No demo, no ranking, no movie | missing (coin mode) | 0x44f4d0 / 0x450450 / 0x469b00 | none |
+| 10 | Coin-mode furniture: InsertCoin.str vs Pressstart swap, `Common\Coin.str` per coin, Title_coin.wav, the 8 s song gap, the 20-credit sweep, hidden-command coin reset | missing (coin mode) | 0x44e9b0 / 0x44f300 / 0x44e920 | none |
+| 11 | Attract song gated on `AdvSound == 1` or coins present; port unconditional | contradicts (config) | 0x44e9b0 / 0x415a40 | 6634 |
+| 12 | After TEST the original rebuilds the title round; port resumes the old one | contradicts (minor) | 0x44f4d0 / 0x417e90 | 6758 |
+| 13 | ESC: quit, or jump into the game after START | missing (dev key) | 0x44f4d0 | none |
+| 14 | Scanline overlay drawn though the matched update never ticks `m_10a4` | invented-marked | 0x44df60 | 6561-6580 |
+| 15 | "EZ2PORT - PRESS START" fallback text | invented | - | 6698 |
+
+The nuance on 4: the counter is bumped only by a coin pulse, SERVICE, or the
+bookkeeping value read at boot, and nothing deducts it under free play
+(`consume` @0x418890). A free-play cabinet starts on its first START only
+after one coin or SERVICE pulse in its life, and from then on always. The
+port's "START always invites" is the START-LAMP rule (@0x44e780), not the
+START-INPUT rule.
+
+## 2. MODE SELECT, and the mode INTRO / OUTRO clips
+
+Original: `ModeSelectDirector` ctor @0x44b8f0, update @0x4491b0, update2
+@0x44c860, timer @0x44b750, buttons @0x44b4b0, `DrawModeIntroDirector`
+@0x46a260/@0x46a200/@0x46a1a0, dispatch @0x415f00. Port: `run_mode_select`
+(:6849), `run_clip_screen` (:4519), `run_mode_intro/outro` (:4586-4714).
+
+Faithful: the page graph and its 2P variant (clamp, not wrap), the FX1 page
+chord, the confirm keys 1/3/5, the 40 s countdown with digits at (568,20),
+the backdrop order, the plate positions, colours and eases, the 2P plate rule,
+the sound set and paths, the intro assets and cells, the 13-entry mode table.
+
+| # | finding | status | original | port |
+|---|---|---|---|---|
+| 1 | Prompt is `1PLAYERPressStart`; with P1 seated the cabinet invites P2 with `2PLAYERPressStart` | contradicts | 0x4491b0 tail | 6971-6990 |
+| 2 | `Mode_Outro.str` + modeoutro.wav play at song-select ENTRY (phases 1-4), not after the session | contradicts | 0x435390, 0x443380 | 10400-10404, 4697 |
+| 3 | Between-stage intro: chart done AND 460 frames (~7.7 s), no input read; port ends at frame 65 and START skips | contradicts | 0x46a1a0, 0x46a200 | 4519-4575 |
+| 4 | The on-the-way-in intro is ModeSelect state 3 (no skip, drawn over the backdrop, not on black); no DrawModeIntro runs before the first song select | contradicts | 0x44c860 case 2/3, 0x415f00 | 10152-10166 |
+| 5 | CV2 confirm holds `cv2mix\title\intro.str` with start.wav; port shows nothing | missing | 0x44c860 case 3 | 4636-4640 |
+| 6 | START resets the wheel on every press; the cabinet only on a credit-consuming join | contradicts | 0x44c860, 0x44b290 | 7262-7277 |
+| 7 | Timeout confirm plays no decide sound | missing | 0x44b750 | 7052-7056 |
+| 8 | Tick sounds at 0 s; the clock runs during the 25-frame fade-in | contradicts (minor) | 0x44b750 | 7033-7046 |
+| 9 | P2 wheel and P2 confirm keys not read | missing | 0x44c860, 0x44b4b0(2) | 7213-7280 |
+| 10 | Hold-to-repeat on slots 0x1d/0x1e (150 ticks, then every 5) | missing | 0x44c860 | - |
+| 11 | Leaving page slide-out (ease x2.6, channels -0x32/frame) | missing | 0x4491b0 | 7070-7085 |
+| 12 | Five `category_glow_%s.str` charts | missing | ctor, 0x4491b0 | - |
+| 13 | Insert-coin prompt variant | missing (no credit model) | 0x4491b0 | 6971 |
+| 14 | White keys feed and break the hidden-code stream | contradicts (minor) | 0x44c7f0 | 7159-7196 |
+| 15 | Page chord ignores the START-held guard | contradicts (minor) | 0x44c860 | 7217 |
+| 16 | Category header drawn page-4-only without the mask pass; original condition `f9454 >= 10` (writer unknown) | invented-unmarked (weak) | 0x4491b0 | 7134-7136 |
+| 17 | `auto_go` test hook | invented-marked | - | 7052 |
+| 18 | Hidden-code pads {6,7,8,9}/{6,7,6,7} | unverified | 0x4adde8 | 6950 |
+
+Finding 4 closes the question `GAMEPLAY-AUDIT.md` left open: the cabinet
+does not play Mode_Intro twice on the way in. The port's single run is the
+right count; its screen (black, skippable) is the wrong one.
+
+## 3. SONG SELECT
+
+Original: ctor @0x435390, update @0x443380, update2 @0x446540 (82%,
+call-exact), input @0x43b8d0 (100%), difficulty @0x444ae0/@0x4458d0, pager
+@0x4445c0. Port: `run_select` (:3235), `draw_select` (:2410),
+`ez2/selectwheel.c`.
+
+The three items the previous pass named as fixed are confirmed fixed: the
+song-name rail, B2/B4 as column -1/+1, and the invented "SELECT DIFFICULTY"
+caption. Faithful beyond them: the wheel thresholds and hold-repeat, the
+downward chase ladder, the category strip and pager, the difficulty plates
+and `drawLevels`, the option layer's pages and slide, the asset and sound
+sets, the CV2 page, the disc carousel arithmetic, the state carried into play.
+
+| # | finding | status | original | port |
+|---|---|---|---|---|
+| 1 | No 80 s countdown, no drawn counter, no tick under 10 s, no auto-confirm into the 10 s difficulty page and then the game | missing | 0x446540 ph.4/5, 0x434a30, ctor:1708 | 3235 (none) |
+| 2 | Upward chase is a flat 5/tick in the decoded update2 (`d > nf * -50` in arm 3); port is symmetric (`d > -50`) | decode vs port, see below | 0x446540 | selectwheel.c 98 |
+| 3 | Preview starts on the first frame (ctor seeds the idle to 0x1e); port waits half a second on entry and after every page | contradicts | ctor:314, 0x446540 ph.1 | selectwheel.c 22 |
+| 4 | B2/B4 with the option panel up step the NOTE SKIN (bounded, hold-repeat, SkinChange sound) | contradicts | 0x446540:218-330 | 3773 |
+| 5 | The difficulty page forces the ranking panel on (`g_1b2eb74 = 1` every tick) | contradicts | 0x444ae0 | 3843 |
+| 6 | RubyMix has its own `EffectPanel_Ruby.str` and FX3 steps the auto counter; port uses the 5KeyMix panel everywhere | contradicts | 0x43b8d0, ctor:1326 | 2626, 3903 |
+| 7 | FX4 toggles the ranking panel from inside the option layer; original only with the layer down | contradicts | 0x446540:790 | 3843 |
+| 8 | Confirm waits for the slide to reach 0 (`g_37dcf08`) and START to be up | contradicts (minor) | 0x43b8d0:230 | 3722 |
+| 9 | Exit: 51-frame fade at -5 with `TT_DiscCloseUp.str` and a preview ramp, then the EYECATCH (`system\eyecatch\<song>.bmp` over Stage_Mask/Stage_1) held 60 frames; port: 10-frame fade | contradicts / missing | 0x446540 case 7-9 | 1843 |
+| 10 | Pager and 5KeyMix FX3 hold-repeat | missing | 0x4445c0, 0x43ff00 | 3888 |
+| 11 | P2 moves the wheel, confirms and steps the column; `1PLAYER/2PLAYER(.Wait).str` drawn; port gives P2 an invented option panel instead | contradicts | 0x43b8d0, 0x444ae0 | 3572, 2437 |
+| 12 | "STAGE n/n" text (original: `TT_Stage_%d.bmp` plate at (138,35)), "NOTE ..." readout, "2P JOINED", bottom help lines | invented-unmarked | 0x432200 | 2432-2441, 3199 |
+| 13 | `Mode_Outro.str` on entry with the modetext cells | missing | ctor:1159, 0x443380 | - |
+| 14 | `ani_Version.str` badge per wheel step; `Version_View` / `Sortstyle_View` banner per category | missing | 0x439f00, 0x4445c0 | - |
+| 15 | Command-code entry (pedal held + keys) -> `toggleOption` @0x434f70: auto-play, FIX TARGETBAR plate, catch judging | missing | 0x4462e0 | - |
+| 16 | Preview dims under the option layer | missing (minor) | 0x443380:229 | - |
+
+On 2: update2 is decoded call-exact at 82%, and the port's comment says
+"exactly as compiled". The two readings of arm 3 differ by one operand and
+one disassembly read settles it; filed for the decomp side below.
+
+## 4. RADIO CHANNEL SELECT and the COURSE WHEEL
+
+The original has **no separate screens**. Channel select is
+`SongSelectDirector` with `f78` in 6..9, parsing `system\<mode>\Stage.ini`
+(`channel_normal`, three `channel_secret%d` banks, each channel's own key as
+its stage list) into the same wheel rows; the port's header says so and is
+right. The course wheel is not between stages at all: the four radio runners
+run song select ONCE and loop the main game four times with a cross-fade
+eyecatch between (`runRadioMix` @0x416d60, `moderunner.cpp:1085-1136`). The
+geometry the port borrowed belongs to `InGameSongSelect`, an overlay INSIDE
+the main-game director ticked during play. Port: `run_channel_select`
+(:5039), `run_course_wheel` (:5254).
+
+Faithful: Stage.ini path, keys and case handling; four stages published in
+list order; the pool draw; the un-eased wheel and its wrap; hold-to-spin;
+move/confirm sounds; the preview after 0x1e idle ticks; the disc and info
+paths; the channel ranking file layout; four rounds; the chart name under
+`SOUND\<folder>`; the ring constants.
+
+| # | finding | status | original | port |
+|---|---|---|---|---|
+| 1 | Between-stage course wheel; the runner never re-selects | contradicts | 0x416d60, 0x425250 | 5254, 10184-10197 |
+| 2 | Gauge CARRIES across radio stages (refilled only after a fail) **[verified]** | contradicts, very visible | 0x42e000 | 8105 |
+| 3 | A fail is game over at ANY radio stage; port applies the keys modes' round threshold | contradicts | moderunner.cpp:1102 | session.h 113-118 |
+| 4 | Ranking + ending once at course end, after a second total `runResult()`; port ranks per round | contradicts | moderunner.cpp:1118-1128 | session.h 120 |
+| 5 | Confirm is keys 1/3/5, gated on slide 0 and nothing held; port uses START | contradicts | 0x43cf30:1738 | 5222-5226 |
+| 6 | Wheel is a column of 202x200 discs at x=49 over `radiomask.bmp`, y = sin(angle*1.28)*330+130, with CourseLayout/info_Panel/info_u/d; port: one 256x256 disc at (326,102) | contradicts | 0x433180, 0x432ac0 | 5132-5138 |
+| 7 | Rank table 8 rows at (120,89), 37 px pitch; port 5 rows at (40,250) | contradicts | 0x432bb0 | 5141-5148 |
+| 8 | Course ease 1/5 of the gap with a 3 px snap; port 1/3 and 1 px | contradicts | 0x425ea0 | 5320-5335 |
+| 9 | Course x base 90 (1P) / 550; port 40 | contradicts (marked) | directors.cpp:1213 | 5364 |
+| 10 | Course-wheel scratch polarity inverted (copied from the channel wheel, whose inversion is real) | contradicts | 0x425ea0 | 5394-5398 |
+| 11 | Pool by count (`count > rounds`) vs the original's routing by NAME (random/random2/.../11lab) | contradicts (latent) | ctor:660-757 | stageini.h |
+| 12 | `Mode_Outro.str` precedes the channel wheel; port runs channel select before the mode intro and plays no outro | contradicts | ctor:1157 | 10001 vs 10149 |
+| 13 | Routing by mode index, not "no song.bin" | contradicts (latent) | ctor:565-583 | 9598, 9990 |
+| 14 | 80 s countdown with blip and auto-confirm | missing | ctor:1708, update2:819 | none |
+| 15 | Eyecatch into stage 1 and crossFade between stages | missing | update2:955, moderunner.cpp:1093 | none |
+| 16 | `channel_secret1..3` banks (the port's comment names `channel_hard`, the wrong key) | missing | ctor:606-643 | stageini.c |
+| 17 | Captions (`%s %d/%d LV %d`, key legends), single disc, 5-row table, SongSelect_BG.spv, select2 on the course wheel, "pool minus played" list | invented-unmarked | - | 5063-5380 |
+
+Doc fix from this review: `stageini.h`'s guess that the adjacent literals
+are the `_goal`/`_grow` defaults (`8;8;9;10`, `10;17;26;35`) is proven by
+`songselect.cpp:466-468`.
+
+## 5. PLAY
+
+`GAMEPLAY-AUDIT.md` covers scoring, the hold machine, the scroll and the
+gauge deltas; none of that was re-audited and nothing here disturbs it. Its
+"done" items were re-checked: the READY count is on the real clock with the
+right cues; the dead-gauge logic and the 50/120 numbers are the original's;
+the tick scroll and speed easing are wired. Original: update2 @0x4249e0,
+`m424830`, effector @0x41e620/@0x41d920, dial @0x422f20, gauge @0x429170,
+press @0x42d370, battle @0x41c660, start @0x41fa10. Port: `play_chart`
+(:7374), `draw_playfield` (:669), `scene/skin.c`, `scene/lights.c`.
+
+Faithful: the dial commands and clamps, judgement hot spot and per-grade
+attach, bomb placement, the field backdrop quad, the hold bar's three-slice,
+the press beam's edge semantics, the groove light pulse, the keysound order,
+the effector charts and cells, the READY clip pick.
+
+| # | finding | status | original | port |
+|---|---|---|---|---|
+| 1 | Six 60 Hz counters count loop iterations at ~770/s: gauge-over ramp (120 = 2 s), stage-age gate 50, end ramp, effector pop-up frame, fade-in, press beam grow/shrink **[verified]** | contradicts | 0x4249e0, 0x41d920, 0x42a450 | 8885-8907, 8998, 9062; skin.c 652 |
+| 2 | Gauge death: no `GaugeOver.wav` sting, no per-tick player drive (slots 10/11), no RubyMix `GaugeOver.str` overlay, CV2 with `g_elemCount > 1` leaves at once | missing | 0x41e620, 0x41dcc0, 0x4249e0 | 8880-8891 |
+| 3 | Song end: the port's 2 s + miss-window tail, its "nothing held" gate (attributed to `m424830`, which has no key test) and its 120-tick fade are all invented; the original ends on the player's walk end (`v27`) and fades 26 ticks at step 10 | invented-unmarked | 0x4249e0, 0x424830, 0x450420 | 8060-8068, 8895-8907 |
+| 4 | START held 5 s leaves every stage; the original gates it on `g_1b2eb44`, which nothing in src or the Ghidra dumps ever sets: a dead path in the cabinet, so the port's copy should be deleted, not gated | invented (dead in the original) | 0x4249e0 | 8258-8266 |
+| 5 | 3,000 ms lead-in after the READY count; `start()` stamps the clock and the chart runs from its own zero | invented-unmarked | 0x41fa10 | 112, 7914 |
+| 6 | Effector keys are per mode: 3/7 START-gated, 5/9 on the pedals (effector 3/4 dead), 4/8 one shared ladder; all keys modes hold-repeat after 500 ms | contradicts | 0x41e620 | 8280-8340 |
+| 7 | Lamp pulse runs the whole song (audit said it was gated on `chart0.f8 >= 0xcd`; it is not); no per-grade press lamps (`kPressLamps`); no beat lamp on output 4 | contradicts / missing | 0x41c660, 0x42d370, 0x4249e0 | lights.c 220, lamps.c 375 |
+| 8 | Gauge fill is a per-beat run of `f1c4c` textures laid as segments; port clips one bitmap | missing | 0x429170 | skin.c 929-948 |
+| 9 | `JudgmentTex` cell-1 swap covers all five grades; port swaps COOL only | contradicts (minor) | 0x4280a0 | skin.c 1044 |
+| 10 | Combo readout trigger (every change, hide at 0) | unverified | not in src | skin.c 1064 |
+| 11 | "SPEED %d%%" flash | invented-unmarked | - | 9066 |
+| 12 | Draw layering order under the field | unverified (child-list order not in src) | 0x402880 | 8916-9010 |
+| 13 | Slot 0 (READY skip / leave), volume keys 0x24/0x25, channel skip 0x26 | missing (no channel) | 0x4249e0, 0x41c660 | - |
+
+The `.pvi` unparsed-section list in `GAMEPLAY-AUDIT.md` is unchanged.
+
+## 6. RESULT, TOTAL RESULT, GAME OVER, ENDING
+
+Original: `ResultDirector` ctor @0x451f10, update2 @0x451550, update
+@0x451b80, options @0x4512b0, place @0x450690, `TotalResultDirector`
+@0x454990/@0x454800, `GameOverDirector` @0x44da30/@0x44db70,
+`EndingDirector` @0x455df0/@0x455ce0, `runEnding` @0x415db0. Port:
+`run_result` (:4095), `run_game_over` (:7317), `run_clip_screen` (:4519).
+
+Faithful: the panel, readout and backdrop ladders; the readout cell bases
+and order; the rate and grade ladder; the song plate; the all-combo rule;
+the game-over trigger rule in `session.c`.
+
+| # | finding | status | original | port |
+|---|---|---|---|---|
+| 1 | 1P result auto-advance is 1,599 ticks (`f3108 - 1`), then a 26-tick fade with `NextStage.wav`; the port's 480 is the 2P case-4 bound | contradicts | 0x451550, 0x451f10 | 4107-4116 |
+| 2 | Input ignored until tick 158 and only keys 1/3/5 (`m419780`); a skip goes to phase 7 | contradicts | 0x451550, 0x419780 | 4479-4494 |
+| 3 | No score roll-up on a 1P keys result: update2 sets only phases 1, 4 and 7, nothing sets 2, 3 or 5, and `drawPlayers` redraws the static `m_2c64` **[verified]** (contradicts GAMEPLAY-AUDIT #13) | invented-unmarked | 0x451550, 0x451b00 | 4117-4126, 4341 |
+| 4 | Sounds: Rank/Rank_Fail at tick 155 not 0; `result_count`/`result_rank` are not the ctor's names and `count.wav` is never played; NextStage/fNextStage on exit missing; BGM withheld on a fail | contradicts | 0x451f10, 0x451550 | 4232, 4319, 4383 |
+| 5 | Not drawn: header cell 6 (`TT_Result_Top_c/_f/_course`), `result_grad`, `ver.str`, the option-icon strip (`Result_Eff.str`), the PLACE plate (`PLACE_1..4/c/f`), the stage number; readout drawn before RSongDraw | missing | 0x451b80, 0x4512b0, 0x450690 | 4357-4382 |
+| 6 | "TOP FIVE"/"PLACED" table (original shows ONE plate), footer, "STAGE FAILED", "STAGE n/n", 1P WIN/2P WIN/DRAW text (original: `battle_result_*.str`) | invented (table marked; rest unmarked) | 0x450690, 0x451200 | 4396-4456 |
+| 7 | RSongDraw loops from 0x5f, AllCombo.str loops; port holds both | contradicts (minor) | 0x451550 | 4368-4379 |
+| 8 | Stage plate cell 2 is `TT_stage_0`, not the mode icon | contradicts (minor) | 0x451f10 | 4265-4268 |
+| 9 | TOTAL RESULT: a second result after stage 4 in modes 6..9, 1P only (`g_1b2e7c4`), 1,080-tick hold, decide.wav and fade; absent | missing | 0x450620, 0x454990, 0x454800 | main 10300-10410 |
+| 10 | GAME OVER holds its last frame to tick 200 then fades at step 7 (~237 ticks); skip is any play key after tick 60; port ends at clip end (120), START only, no fade | contradicts | 0x44da30, 0x44db70, 0x44d9d0 | 7317-7335 |
+| 11 | ENDING (`Ending.str` >= 120 ticks, `gameover.str` >= 50, 26-tick fade, ending.wav loop, initials cleared) absent; the port's `Mode_Outro` in its place is the song select's entry clip | missing / invented-unmarked | 0x415db0, 0x455df0, 0x455ce0 | 10405 |
+| 12 | 2P battle result (panels, per-side clips, verdict clip, BattleMessage, 600+480 timing) | missing (stand-in marked) | 0x451f10, 0x451200 | 4428-4453 |
+
+Correction to `GAMEPLAY-AUDIT.md:1137`: of the five samples it says no
+reconstructed code plays, four have play sites (bonus via `m451180` on a
+CV2 all-combo; NextStage/fNextStage in case 7; BattleMessage in case 4).
+Only `SetBonus` has none found.
+
+## 7. RANKING display and NAME ENTRY
+
+`RankingDirector` is one class with two faces on `g_1b2f024`. The twelve
+standard runners set it to 1 around the call (`moderunner.cpp:1511`)
+**[verified]**: under it state 1 goes straight to 3 (name entry), the 99-row
+scroll is never entered, and the backdrops are the VRanking set. The
+`g_1b2f024 == 0` face (scroll, ramp, then name entry in place) is reached only
+by the four radio runners at course end and by the tutorial arm. Original:
+ctor @0x457a90, update2 @0x45bc30, update @0x45a290, stepper @0x45aaf0,
+go/no-go @0x456870, writers @0x456b20/@0x4570a0. Port: `run_ranking_screen`
+(:4858), `run_name_entry` (:5423).
+
+Faithful: the wheel (50 glyphs, ring, ease, snaps), END/DEL and the key
+rows, confirm on START or END with rank.wav, the sound set, the `EZ2AC_FN`
+rewrite, the overlay geometry, the row art and column walk, the ramp, strict
+placement, the per-chart file format and path, the flow gate.
+
+| # | finding | status | original | port |
+|---|---|---|---|---|
+| 1 | 99-row scroll shown after every stage; standard modes only open the name-entry face | contradicts | 0x417670, 0x45bc30:137 | 10322, session.c 87 |
+| 2 | Auto-scratch/auto-pedal skips name entry AND the file write | missing | 0x457a90:269, 0x45bc30:192 | 10332 |
+| 3 | Timer 40 s with `time_%d` digits at (186..196,330); expiry plays rank.wav and confirms; port 30 s, no digits, silent | contradicts | 0x457a90:606, 0x45a290:97 | 5445, 5698 |
+| 4 | Name entry uses `Vranking_bg.spv`, `VrankingBG_1.str`, `vranking_int/loop.str` with the mode icon in cell 8, `TT_RankCusor.str`; port loads the plain ranking set | contradicts | 0x457a90:843-866 | 5461-5466 |
+| 5 | Two-column layout drawn for a duo; original forces state 5/6 (no ranking, no entry for 2P) | contradicts | 0x45bc30:64-91 | 4941 |
+| 6 | After the screen the original shows the `Mode_Intro` plate with ModeIntro.wav for up to 420 ticks on stages before the last | missing | 0x45bc30:216, 0x45a290:290 | session.c 96 |
+| 7 | START exits the ranking display; the original has no player exit from it | invented-unmarked | 0x45bc30 | 4996 |
+| 8 | "RANKING", mode name, "YOUR SESSION", key legend | invented-unmarked | 0x45a290:87-108 | 5565-5615 |
+| 9 | Radio modes load, insert into, DRAW and write the channel table `ranking_<mode>_<channel>.bin` | contradicts | 0x457a90:317, 0x4570a0 | 4876 |
+| 10 | Mode-wide score = sum of (+0x254 + +0x258 + bonus) per stage, not sum of `sc.score` | contradicts | 0x457a90:397 | 10256 |
+| 11 | Dup test compares against an unloaded row; the qualifying score is tested without the bonus | contradicts / unverified | 0x456870 | 10336-10356 |
+| 12 | Per-chart file written at the result under the default name and patched later; original writes once, after confirm | contradicts (ordering) | 0x456b20 | 9145, 10366 |
+| 13 | Wheel column clamped to slot 7; original moves to slot 8 (x = 479) | contradicts (minor) | 0x459bc0 | 5590 |
+| 14 | Name-entry charset 48 vs the 50-glyph map (`e`/`b` cannot render) | contradicts (minor) | 0x4ae454 | 5432 |
+
+## 8. TEST MENU
+
+Original: `SystemMenu` update @0x474340, update2 @0x474660, `nextRow`
+@0x4744c0, `prevChoice` @0x474490, `setLabel` @0x474500, `TestModeDirector`
+ctor @0x4766e0, buildMenu @0x476260, `TestModeSink::onMenu` @0x4763e0, the
+page classes in `src/testinput.cpp` and `src/testgameoption.cpp`. Port:
+`run_test_menu` (:6218), `testmenu_draw` (:5781), `ez2/testmenu.c`.
+
+Captions are `.rdata` the decomp carries only as placeholders, so every
+caption is unverified and the port says so. Faithful: the top-level row order
+0..6 and which door each opens, `nextRow`/`prevChoice`/`addEntry`, the
+lighting page's semantics, the input test's exit chord, SERVICE = down, TEST
+from the attract screen, return-to-the-opening-row.
+
+| # | finding | status | original | port |
+|---|---|---|---|---|
+| 1 | 1P START moves UP, 2P START and SERVICE DOWN (`update2`'s second block; the hint text "1P Start Button to Up, 2P Start Button to Down" @0x49f990); port has them reversed and calls the upward cursor its own addition | contradicts | 0x474660 | 6458-6464, testmenu.c 88, README 107 |
+| 2 | TEST / EFFECT 1 step a value UP (`value++`), EFFECT 4 steps DOWN; port steps down on both and EFFECT 4 is dead | contradicts | 0x474660, 0x474490 | 6163, 6466-6476 |
+| 3 | `enabled` is set for every row by `setLabel`; captions are selectable doors. Port ties it to `choice_count` and dims VIDEO/SOUND/BOOKKEEPING/GAME OPTION | contradicts (model) | 0x474500 | testmenu.c 29, 6245-6256 |
+| 4 | Top level has 8 rows with EXIT at 7; port has 9 with an unmarked PORT SETTINGS at 7 | contradicts | 0x476260 | 6237-6238 |
+| 5 | Every sub-page opens on its EXIT row (2/3/6/9); port opens on row 0 | contradicts | 0x476020, 0x475220, 0x474d80, 0x477000 | testmenu.c 14 |
+| 6 | Layout: label x=100, value x=380 (0x118 is an offset from 100), white/grey/0xffff colours, no glyph, version at (525,22), hint at (20,440) | contradicts | 0x474340, 0x476640 | 5781-5838 |
+| 7 | Row 0 switches the caption language live and EXIT persists "Language"; port's row does nothing | contradicts / missing | 0x4763e0 | 6224, 6165 |
+| 8 | Entering clears credits (`have = 0`), stops coin counting, lights lamps 8/9/10/13; leaving latches the testMode flags and `g_testModeFlag` (which makes the ENDING skip itself) | missing | 0x4766e0, 0x4761e0 | 6218 |
+| 9 | Exiting restarts the title round; ESC also leaves | contradicts | 0x44df10, 0x4765e0 | 6760-6766 |
+| 10 | TEST also works on song select (code 2), the mode-select gate (4) and in-game (6) | missing | songselectupdate2:459, 0x415f00 | 6763 only |
+| 11 | VIDEO / SOUND / BOOKKEEPING / GAME OPTION pages absent (contents in the reviewer's report: grid/colour bars; five tone tests and the volume commit; the counters and the `*.bin` purge; CreditCoins 0/1/4/5 and AdvSound) | missing | 0x477390, 0x477000, 0x474d80, 0x475220 | 6245 |
+| 12 | `EZ2AC.ini` writes and re-encrypt (Language, CreditCoins, AdvSound, GameVolume, TotalCoin, ServiceCoin) | missing (deliberate) | 0x4142b0 | portcfg.h |
+| 13 | Input test's 20-marker picture and analog read-outs | missing (marked) | 0x4754b0 | 5840-5870 |
+| 14 | ">" glyph, rule, footer text, colours, extra lighting caption row, NEON as two-way | invented-unmarked | - | 5793-6391 |
+| 15 | PORT SETTINGS / INPUT MAP pages, config files, `--test`, `EZ2_TEST_PAGE` | invented-marked | - | 6280, 5967 |
+
+## 9. THE FLOW BETWEEN SCREENS
+
+Original: `EZ2AC::runGame` @0x417e90, `Obj401780::run` @0x401930, the screen
+slots in `src/ezscreens.cpp`, the thirteen runners in `src/moderunner.cpp`,
+`src/runcv2mix.cpp`, `src/runspacemix.cpp`, the main-game exit codes in
+`src/ez2djsink.cpp` / `src/ez2djfinish.cpp` / `src/ez2djgameover.cpp`,
+`ScrFader` @0x450420/@0x450450. Port: `main()` (:9231-10439),
+`ez2/session.c`.
+
+The process level is: WARNING once, then a loop of TITLE whose exit code
+picks quit (0), TEST MODE then a new title (2), WARNING SHORT then a new
+title (3), or MODE SELECT and one of thirteen runners (1), followed by
+`saveSettings()` and a new title. Inside a runner the main game returns 2
+(normal end), 3 (immediate game over: survival gauge), 0 (slot 0 pressed),
+1 (chart failed to load), 5 (a mid-session 2P join: the runner re-seats and
+REPLAYS the round), 6 (TEST). The fail flag `g_1b2ea28` is raised only under
+the operator's `UseGameOver`; a first-stage death latches `g_1b2efb4`, which
+moves the game-over threshold from round 2 to round 1; and `m420570`
+@0x420570 forgives a finished-but-dead first stage in every keys mode except
+RubyMix and CV2.
+
+Faithful: the three-round keys shape (select, game, result if not failed,
+ranking if 1P and not continuing, intro if continuing), the round count
+(3 hard-coded, or the .gds third int for radio), backing out of song select
+returns to the title with no ending, the mode-select countdown, either START
+seats on the title.
+
+| # | finding | status | original | port |
+|---|---|---|---|---|
+| F1 | Every completed session ends with `Mode_Outro.str`; the original runs the ENDING (`runEnding` also blanks initials and scores) | contradicts / invented-unmarked | 0x415db0, 0x455df0 | 10395, 4663 |
+| F2 | A separate mode intro before the first song select; `runModeIntro` is called only after a result, on continue or a 2P condition | contradicts | 0x416020, 0x44c860 | 10152 |
+| F3 | Game-over threshold hard-coded at round 2; the `g_1b2efb4` latch, the stage-1 forgiveness and the 1P guard (5Key/7Street/Street) are missing | contradicts | 0x416b90, 0x420570 | session.c 27, 198 |
+| F4 | Code 3 (immediate game over without a result), and codes 0/1/6, are not in the port's machine; a survival-gauge death shows a result | missing | 0x424830, 0x4248c0 | session.c 203 |
+| F5 | Ranking gating: a 2P session gets ranking every round (`listed_entries` never set from the join), radio gets one per stage instead of once at the end, CV2 gets one instead of none, SpaceMix has no player-count test | contradicts | moderunner.cpp:1511, 1124; runspacemix.cpp:100 | session.c 105, 10120 |
+| F6 | TOTAL RESULT absent (radio, after stage 4; 1P only in 5/RadioMix) | missing | 0x450620 | 10083 |
+| F7 | Radio: song select ONCE, then a 26-frame `crossFade` eyecatch with `Stage_N.bmp` between stages; port steps through select each round (silently) and shows no eyecatch | contradicts / missing | moderunner.cpp:1078, 0x415200 | session.c, 10196 |
+| F8 | CV2Mix has its own runner: no threshold, no ranking, no intro, a failed round shows NO result and zeroes its level, a still-up fail after three rounds runs GAME OVER instead of the ending | contradicts | 0x417a30 | session.c (generic) |
+| F9 | The code-5 2P join-in-progress replay is never triggered (`EZ2_GAME_RETRY` only for an unreadable chart) | missing | 0x4248c0:223 | 10254, 7272 |
+| F10 | Operator `UseGameOver` not read; the port fails unconditionally | contradicts | 0x417e90:113, 0x4204b0 | 10259 |
+| F11 | Screens absent: WARNING, WARNING SHORT (the attract cycle's other half, coin mode only), the `ShowCredit` overlay on every non-game screen. The tutorial round is NOT absent: its gate `g_1b2eb44` is never raised, so the cabinet never runs it either | missing | 0x45c320, 0x469b00, ezscreens s5 slots | 6650 |
+| F12 | TEST during play or select not routed (the original runs test mode and then ends the round) | partial | 0x416320 | 6738 |
+| F13 | Fades: one 12-in / 10-out pair for everything; originals are 26 frames in/out on the main game, 37 out on game over, 26 in and 9 out on mode select, -10/frame on result and ending, +10 on the radio eyecatch; the clip screens cut with no fade | contradicts | 0x450420, 0x450450 | 1852, 4519 |
+| F14 | Passive screens sleep 16 ms without subtracting frame time, so `secs = 40 - frames / 60` drifts long; the play loop is unpaced (finding 5.1) | drifts | 0x401930 | 6797, 7280 |
+
+On the title's START exit: the flow reviewer read a 128-frame fade from
+`m44dec0` @0x44dec0; the title reviewer found that the first-player seat
+path sets `m_attract = 1` directly and the fade call sits only on the
+second-player path, which is dead (`m_1654` is only ever written to 0). The
+source agrees with the title reviewer **[verified]**: on START the outro
+plays its 240 frames and cuts on `isDone()`.
+
+## Reachability: what is actually in the shipped loop
+
+The original ships classes, clips and samples that no reachable code ever
+runs, and an audit that says "missing" for one of those would send the port
+building a screen the cabinet never shows. So every item above that asks
+the port to ADD something was traced from `EZ2AC::runGame` @0x417e90 down
+to the flag or setting that gates it, and that flag's writers were searched
+in `../src`, both Ghidra dumps, and the twelve shipped `.gds` files under the
+configured game root (`[General]`, `[Background]`, `[Slot1/2]`,
+`[JudgmentLink]`, `[ShowCredit]` in all twelve; `[Gauge] Type = 0` in
+7streetmix only; `[InGameSongSelect] Use=0` in 10radiomix and clubmix only;
+`MaxBaseStage=4` in the four radio modes, 3 elsewhere).
+
+**REACHED in the shipped build - integrate.**
+
+| item | the gate, and who opens it |
+|---|---|
+| WARNING at boot (1.1) | `m_f18 = 1` in the app ctor (`ez2acapp.cpp:150`), tested once at :163. Every boot. |
+| `ShowCredit` overlay (1.2, 9.F11) | built by the `s5` slot of every non-game screen, unconditionally. |
+| `Title_Intro\Coin.str` (1.3) | `m_1648 = 1` whenever `need == 0`; free play always. |
+| Mode-select state-3 intro hold, category glow, page slide-out (2.4, 2.11, 2.12) | in update @0x4491b0 with no flag. |
+| Song-select countdown, `Mode_Outro` on entry, eyecatch phases 7-8-9, version badge, category banner (3.1, 3.9, 3.13, 3.14) | phase machine on `f_bfdb4`; `= 8` at update2:~957, `= 9` at ~1030, no flag. |
+| Song-select command codes (3.15) | entered from `songselectrepeat.cpp:42-75` with the pedal held; the code TABLE is external data, the input path is live. |
+| GaugeOver.wav, per-mode effector keys, press lamps, beat lamp, per-beat gauge run (5.2, 5.6, 5.7, 5.8) | effector/panel updates, gated only on mode. |
+| Result header, grad, `ver.str`, `Result_Eff`, stage number (6.5) | update @0x451b80 unconditional; the PLACE plate needs `g_eventMode == 0 && g_modeIndex != 12` (`resultctor.cpp:1360`), an `.ini` key that defaults off. |
+| Result timing and NextStage (6.1, 6.4) | case 1 / case 7 of update2, no flag. |
+| DrawModeIntro after a stage (2.3, 9.F2) | `g_1b2ea34 == 1`, or 2P with `g_elemCount <= 1`. **`g_1b2ea34` is not a "continue" flag**: `sink.cpp:253` raises it when the gauge hits zero with `g_elemCount == 0`, i.e. a FIRST-STAGE death, which `m420570` @0x420570 forgives in every keys mode but Ruby/CV2. So the 460-frame plate is what a 1P player sees after dying on stage 1 and being let through; `session.h:106`'s `continuing` needs renaming. |
+| Name-entry face every 1P stage; scroll face at radio course end; `Mode_Intro` interlude (7.1, 7.6) | `g_1b2f024` per runner; states 5/6 entered from state 4 or the ctor's phase-5 seed. |
+| TOTAL RESULT (6.9, 9.F6) | `g_1b2e7c4 = 1` in all four radio runners when `g_elemCount >= 3`; `MaxBaseStage=4` in their `.gds`, so stage index 3 is reached. |
+| GAME OVER hold and fade (6.10) | `m44d9d0` at tick 200, no flag. |
+| ENDING (6.11, 9.F1) | `runEnding` at every runner's tail. Its ctor ends itself on `g_testModeFlag` (set only by leaving test mode, cleared by the next title) or `g_1b2e7cc > 0`, and **`g_1b2e7cc` has no non-zero writer** in src or the dumps (only `= 0` at `titlector.cpp:102`). Live. |
+| Test-mode pages, `EZ2AC.ini` writes, entry side effects (8.8, 8.11, 8.12) | `onMenu` items 1/4/5/6, no flag. |
+| Radio: gauge carry, fail-anywhere, crossFade eyecatch, ranking once (4.2, 4.3, 4.15, 9.F7) | in `runRadioMix` @0x416d60's loop, no flag. |
+
+**CONDITIONAL on operator configuration - integrate behind the setting.**
+
+| item | setting |
+|---|---|
+| WARNING SHORT and the 46 s attract cycle (1.9) | `CreditCoins != 0` (`need`), read at `obj40c180.cpp:274`. A free-play cabinet never shows it. |
+| InsertCoin prompts, `Common\Coin.str`, Title_coin.wav, the 20-credit sweep, the coin-reset code (1.10, 2.13) | the same counter. |
+| Attract song (1.11) | `AdvSound == 1` or coins present. |
+| `UseGameOver` (9.F10) | `.ini`, default 1. |
+| Audience panel | `g_useAudiencePanel` from `maingame.cpp:1005`, a `.gds`-driven argument; no shipped file enables it. |
+
+**DEAD in the shipped build - do not integrate, and remove where the port
+already built it.**
+
+| item | why it never runs |
+|---|---|
+| The TUTORIAL round (9.F11) and the **START-held-5-s stage leave** (5.4) | both gated on `g_1b2eb44 != 0`; its only writers are `= 0` in src (`gamestate.cpp:261`, `modeselectctor.cpp:265`, `moderunner.cpp:859/984`) and in both Ghidra dumps. The port's 5 s leave (`ez2play.c:8258`) reproduces a path the cabinet cannot take: delete it rather than gate it. |
+| Exit code 3, the survival gauge (9.F4) | `f794` is the `.gds` `[Gauge]` int (`maingame.cpp:1477`); the one shipped section is `Type = 0`. |
+| `InGameSongSelect`, the overlay the course wheel borrowed (4.1) | both shipped sections are `Use=0`; the wheel is doubly unfounded. |
+| Result phases 2, 3, 5: the roll-up and the battle transfer (6.3) | no writer of `f2c40` to those values anywhere. `GAMEPLAY-AUDIT.md` #13 should be reversed. |
+| Demo play (`fd10 = 4`) | `g_demoPlay` has no writer. |
+| The ranking suppressor `g_1b2ef70` (7, 9.F5) | never raised; always 0. The port's `suppress_ranking` must not be fed from it. |
+| The 2P ranking columns (7.5) | 2P forces state 5/6 before the switch. |
+| The title's second-player fade path, `hiddencmd.wav` on the title | `m_1654` is only ever 0; the sample is created and never played. |
+| Title scanline (1.14) | attached, never ticked. |
+| Mode select: the diff-style pick (`f95e4 = 5`), the label strips, the PatchNote bar, the category header (`f9454`) (2.16) | no setter / parked off-screen. |
+| `NoticeTap.wav`, `count.wav`, `SetBonus.wav` (6.4) | created, no play site. |
+
+**UNVERIFIED trigger - do not build on it.**
+
+| item | what is known |
+|---|---|
+| Exit code 5, the mid-session 2P replay (9.F9) | raised by `EZ2DJSink1` when its fader reports state 4 (`ez2djsink.cpp:221`, `directors.cpp:1580`); which fade orders that, and whether it is a join, is not in matched code. |
+| `g_1b2efb4` dropping again (9.F3) | latched at `catchpanelgds.cpp:547`; no clear site found. |
+
+## What to fix first
+
+Ordered by how much of the cabinet a player loses and how contained the fix
+is; every item is in the REACHED or CONDITIONAL table above.
+
+1. **Pace the play loop's counters** (5.1). One clock-derived tick count in
+   `play_chart`, and the six counters read it. The rule is already written in
+   `GAMEPLAY-AUDIT.md`; this finishes applying it.
+2. **The song-select countdown** (3.1, 4.14): 80 s, drawn digits at
+   (568,20)/(590,20) from `VF\TimeFont\Time_%d`, tick under 10, auto-confirm
+   into the 10 s difficulty page. The mode select already has the machinery.
+3. **The ranking faces** (7.1, 9.F5): name entry only for the standard
+   modes, with the VRanking backdrops (7.4) and the 40 s timer (7.3); the
+   scroll face only at radio course end.
+4. **The test menu's two reversals** (8.1, 8.2): swap the STARTs, make
+   TEST/FX1 step up and FX4 step down, and delete the "port's own addition"
+   comment on the upward cursor.
+5. **The mode-select prompt side** (2.1) and START-resets-wheel (2.6).
+6. **Delete two dead paths the port built**: the START-held-5-s stage leave
+   (5.4) and the result roll-up (6.3). Rename `continuing` to what
+   `g_1b2ea34` is (a forgiven first-stage death) and route DrawModeIntro
+   from it (9.F2).
+7. **The result's timing and sounds** (6.1, 6.2, 6.4): 1,599 ticks, input
+   from 158, Rank at 155, NextStage on the way out.
+8. **The radio course** (4.2, 4.3, 4.1): carry the gauge, fail anywhere is
+   game over, drop the between-stage wheel for the 26-frame eyecatch.
+9. **The missing screens**, cheapest first: WARNING (one clip, 10 s),
+   ENDING (two clips), the GAME OVER hold and fade, TOTAL RESULT.
+10. **A credit model** (1.4, 1.5, 2.13, 8.8): even a free-play port needs
+    `have`/`need` for the title's START gate, the second seat, the prompt
+    variants and test mode's reset; it also unlocks the CONDITIONAL rows.
+11. **Mark or remove the unmarked text** (the shape-6 list above).
+
+## For the decomp side (`REQUESTS.md` material)
+
+- **`SongSelectDirector::update2` @0x446540, the non-radio chase's third
+  arm.** The decode has `50.0f > d && d > nf * -50.0f`; the port has
+  `d > -50.0f` and says "exactly as compiled". One read of the compare's
+  operand settles whether upward scrolling is a flat 5/tick.
+- **`KEZPlayer` slot 27 (`v27`)**, read by update2 @0x4249e0 to end the
+  stage: `ezscreen.h:457` calls it "nonzero while held", which cannot be
+  right (the caller has no key test). The play reviewer's reading is the
+  walk-end flag `drainQueue` @0x40fd70 drops. Naming it decides the
+  song-end rule.
+- **`ResultDirector::f2c40` writers.** Nothing in `src/` or the Ghidra
+  dumps sets phases 2, 3 or 5. If an unreconstructed writer exists the
+  roll-up finding (6.3) is wrong; if not, `resulttween.cpp`'s helpers are
+  dead on the 1P keys screen.
+- **`g_1b2ef70`** (the ranking suppressor) is only ever cleared in
+  reconstructed code; who raises it decides whether the standard modes ever
+  skip name entry beyond the auto-assist rule.
+- **`g_1b2efb4`** is latched on a first-stage death; where it drops again
+  is not in `src/`.
+- **Slots 0x1d/0x1e** (mode select and channel select hold-to-repeat) are
+  outside `bindButtons`' 26 entries; their physical control is unknown.
+
+## What the coordinator re-verified directly
+
+Each reviewer's headline was re-read in `../src` before it went in:
+
+- title 4 (`titleupdate.cpp:130-155` and every writer of `have`);
+- song select 2 (`songselectupdate2.cpp:1135-1210` against
+  `selectwheel.c:90-131`, and update2's 82% call-exact status);
+- play 1 (`ez2play.c:8885-8907, 9086` and the unpaced-loop comment at :8221);
+- result 3 (every `f2c40 =` in `resultupdate.cpp`);
+- ranking 1 (`moderunner.cpp:1511-1520`, `rankingtick.cpp:137`, `:1124`);
+- radio 2 (`stagesetup.cpp:253-270`);
+- the title-fade disagreement (`titlector.cpp:342-358`, `titleseat.cpp:38, 56`);
+- every gate in the Reachability section (`g_1b2ea34` at `sink.cpp:253`,
+  `g_1b2eb44`, `g_1b2e7cc`, `g_1b2ef70`, `g_demoPlay`, `f2c40`, `f794`
+  writers in src and the Ghidra dumps; the twelve shipped `.gds` files).
+
+The nine full reports, with the evidence lines behind every row above, were
+written to the session scratchpad and are not committed; the tables here
+carry the addresses needed to re-derive any of them.

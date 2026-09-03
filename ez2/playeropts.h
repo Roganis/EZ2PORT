@@ -88,6 +88,13 @@ typedef struct ez2_player_opts {
      * feed ez2_skin_load_ex, which is why two players wanting different ones
      * costs a second skin. */
     int      note_style;
+    /* g_37dcee8, 0..3 - the auto-assist counter (auto scratch / pedal /
+     * both), stepped on FX3 in RubyMix and on FX4 in 7StreetMix, StreetMix,
+     * ClubMix and SpaceMix (docs/PORT-DELTAS.md, song-select behaviour 2).
+     * update2 @0x446540:1323-1367 publishes it as g_1b2f050 / g_1b2ef80 /
+     * g_1b2efbc and g_1b5f178, which gate the name entry (RankingDirector
+     * ctor:269), the PLACE plate (m450690) and Result_Eff's cell 3. */
+    int      auto_assist;
     int      black;
 } ez2_player_opts;
 

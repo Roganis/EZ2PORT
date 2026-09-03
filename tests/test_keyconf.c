@@ -42,10 +42,13 @@ static void test_defaults(void)
           "the defaults are the two-hand keyboard layout");
     check(strcmp(kc.names[EZ2_KEY_CH_PEDAL][0], "Space") == 0,
           "including the pedal on space");
-    check(EZ2_KEY_CHANNELS == 28,
-          "twenty-eight channels, mirroring platform.h's EZ_IN_COUNT - the "
+    check(EZ2_KEY_CHANNELS == 29,
+          "twenty-nine channels, mirroring platform.h's EZ_IN_COUNT - the "
           "effector row and player 2's bank appended 2026-08-30, the "
-          "cabinet's TEST and SERVICE buttons 2026-08-31");
+          "cabinet's TEST and SERVICE buttons 2026-08-31, the coin input "
+          "2026-09-03");
+    check(strcmp(kc.names[EZ2_KEY_CH_COIN][0], "F3") == 0,
+          "the coin input on F3, the original's own coin key");
     check(strcmp(kc.names[EZ2_KEY_CH_TEST][0], "F1") == 0 &&
           strcmp(kc.names[EZ2_KEY_CH_SERVICE][0], "F2") == 0,
           "and the operator pair defaults clear of every play key");

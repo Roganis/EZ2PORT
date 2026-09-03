@@ -89,6 +89,13 @@ void ez2_lights_screen(int screen);
 void ez2_lights_mode(int mode, int both_banks);
 void ez2_lights_players(int p1_joined, int p2_joined);
 void ez2_lights_credit(int enough_credit);
+/* BattleMode::update2 @0x41c660: the intro pulse runs only while the READY
+ * clip is up and past frame 0xcd; once the count latches the player lamps
+ * go off. Tell the frame which state the play screen is in. */
+void ez2_lights_ready(int counting_past_cue);
+/* update2 @0x4249e0: `setOutput(4, now % beat < beat * 2 / 3)` - output 4
+ * blinks on the beat at two-thirds duty for the whole song. */
+void ez2_lights_beat(int on);
 
 /* Once a frame, after input has been polled. Reads the input levels into the
  * slot trackers, runs the screen's shape, resolves the routing and pushes the

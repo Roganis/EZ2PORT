@@ -149,16 +149,24 @@ static void test_idle_and_preview(void)
     int i;
 
     ez2_select_wheel_init(&w, 20, 0);
-    for (i = 0; i < EZ2_WHEEL_IDLE_PREVIEW; i++)
-        (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
     check(!ez2_select_wheel_wants_preview(&w),
-          "thirty idle ticks are not yet a preview (the gate is > 0x1e)");
+          "on entry the dwell is SEEDED at 0x1e (songselectctor.cpp:314) - "
+          "not yet past the gate");
     (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
-    check(ez2_select_wheel_wants_preview(&w), "the thirty-first is");
+    check(ez2_select_wheel_wants_preview(&w),
+          "so the first tick's `++ > 0x1e` passes: the remembered song's "
+          "preview starts on the screen's first frame");
 
     (void)ez2_select_wheel_step(&w, 0, 1, 0, 0, 0);
     check(!ez2_select_wheel_wants_preview(&w),
           "a step resets the dwell - the preview waits again");
+    for (i = 0; i < EZ2_WHEEL_IDLE_PREVIEW - 1; i++)
+        (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
+    check(!ez2_select_wheel_wants_preview(&w),
+          "and the dwell after a move is the same thirty ticks");
+    (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
+    check(ez2_select_wheel_wants_preview(&w), "then the preview");
+    (void)i;
 }
 
 static void test_carousel_placement(void)

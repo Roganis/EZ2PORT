@@ -83,13 +83,14 @@ void ez2_menu_next_row(ez2_menu *m)
     }
 }
 
-/* THE PORT'S OWN, and the class has no equivalent: SystemMenu steps in one
- * direction only (nextRow @0x4744c0), which is what a cabinet with one
- * SERVICE button needs. A port menu is also driven from the play panel, where
- * there are two obvious buttons either side of the operator - P1 START down,
- * P2 START up - and one-way navigation on a page of eleven rows is a worse
- * answer there than it is behind the coin door. Same skip-the-captions rule
- * and same bound as nextRow. */
+/* THE CLASS'S OWN UPWARD STEP, not a port addition: SystemMenu::update2
+ * @0x474660 has `nextRow()` on SERVICE (2) and 2P START (5), and on 1P START
+ * (4) an inline `do { m_index--; if (m_index < 0) m_index = m_rowCount - 1; }
+ * while (m_rows[m_index].enabled == 0)` - the director's own hint text
+ * @0x49f990 reads "1P Start Button to Up, 2P Start Button to Down, Effect 1
+ * Button to Enter". An earlier note here called this the port's invention
+ * and bound the two starts the other way round (SCREEN-AUDIT.md 8.1). Same
+ * bound as nextRow. */
 void ez2_menu_prev_row(ez2_menu *m)
 {
     int guard;
@@ -103,6 +104,22 @@ void ez2_menu_prev_row(ez2_menu *m)
         if (m->rows[m->index].enabled)
             return;
     }
+}
+
+void ez2_menu_next_choice(ez2_menu *m)
+{
+    ez2_menu_row *r;
+
+    if (!m || m->index < 0 || m->index >= EZ2_MENU_ROWS)
+        return;
+    r = &m->rows[m->index];
+    if (r->choice_count <= 0)
+        return;
+    /* update2 @0x474660's TEST (1) / EFFECT 1 (6) arm on a value row:
+     * `cur->value++; if (cur->value >= cur->choiceCount) cur->value = 0;`
+     * then onMenu(1, row, value). EFFECT 4 (9) is the other way, below. */
+    if (++r->value >= r->choice_count)
+        r->value = 0;
 }
 
 void ez2_menu_prev_choice(ez2_menu *m)

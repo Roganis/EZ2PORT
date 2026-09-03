@@ -25,7 +25,6 @@ void ez2_session_rules_default(ez2_session_rules *r)
         return;
     memset(r, 0, sizeof *r);
     r->game_over_round = 2;
-    r->continuing = 0;
     r->suppress_ranking = 0;
     r->listed_entries = 0;
     r->rounds = EZ2_SESSION_ROUNDS;
@@ -44,6 +43,7 @@ void ez2_session_begin(ez2_session *s, const ez2_session_rules *rules)
         s->rules.rounds = EZ2_SESSION_ROUNDS;   /* a caller that filled a
                                                  * rules struct by hand */
     s->round = 0;
+    s->first_stage_death = 0;
     s->phase = PH_SELECT;
     s->end = EZ2_END_RUNNING;
 }
@@ -86,15 +86,21 @@ static void settle(ez2_session *s)
 
         case PH_RANKING:
             /* `countListA() < 2 && g_1b2ea34 == 0`, then `g_1b2ef70 == 0`. */
-            if (s->rules.listed_entries >= 2 || s->rules.continuing ||
+            if (s->rules.listed_entries >= 2 || s->first_stage_death ||
                 s->rules.suppress_ranking) {
+                s->phase = PH_INTRO;
+                continue;
+            }
+            /* The radio runners' `stage + 1 == stages`. */
+            if (s->rules.rank_at_end_only &&
+                s->round + 1 < s->rules.rounds) {
                 s->phase = PH_INTRO;
                 continue;
             }
             return;
 
         case PH_INTRO:
-            if (!s->rules.continuing) {
+            if (!s->first_stage_death) {
                 s->phase = PH_ROUND_END;
                 continue;
             }
@@ -108,6 +114,7 @@ static void settle(ez2_session *s)
                 s->end = EZ2_END_STAGES_DONE;
                 return;
             }
+            s->first_stage_death = 0;    /* songselectctor.cpp:225 */
             s->phase = PH_SELECT;
             continue;
         }
@@ -169,7 +176,24 @@ void ez2_session_report(ez2_session *s, const ez2_session_outcome *o)
         }
         s->game_code = o->game_code;
         s->failed = o->failed ? 1 : 0;
+        if (s->failed && s->round == 0) {
+            /* The sink raises g_1b2ea34 on a first-stage death, and the
+             * panel latches g_1b2efb4 in the same breath (gamepanels.cpp:
+             * 2729 and 2943: `g_elemCount == 0 -> g_1b2efb4 = 1`, outside
+             * CV2), which moves the runners' game-over test from
+             * `round >= 2` to `round >= 1` for the rest of the credit
+             * (@0x417702). Where g_1b2efb4 drops again is not in
+             * reconstructed code; the title's ctor clears it. */
+            s->first_stage_death = 1;
+            s->rules.game_over_round = 1;
+        }
 
+        if (s->rules.cv2) {
+            /* runCv2Mix: `if (g_1b2ea28 == 1) g_stageLevels[round] = 0;
+             * else runResult` - no threshold, straight to the next round. */
+            s->phase = s->failed ? PH_ROUND_END : PH_RESULT;
+            return;
+        }
         /* Game over is tested BEFORE the code is looked at, so a failed stage
          * ends the session whatever the game returned. */
         if (s->failed && s->round >= s->rules.game_over_round) {
@@ -199,7 +223,7 @@ void ez2_session_report(ez2_session *s, const ez2_session_outcome *o)
             s->phase = PH_GAME_OVER;
             return;
         }
-        s->phase = PH_RANKING;
+        s->phase = s->rules.cv2 ? PH_ROUND_END : PH_RANKING;
         return;
 
     case PH_GAME_OVER:

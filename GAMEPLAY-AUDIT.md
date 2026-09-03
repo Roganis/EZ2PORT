@@ -429,6 +429,13 @@ score. The step is the score over **forty** (src/gfresultctor.cpp:500,
 `m_scoreStep[..] = st[9] / 40`), so the count takes forty ticks. The port
 drew the final number from frame zero.
 
+**REVERSED 2026-09-03 (SCREEN-AUDIT.md 6.3).** Phase 3 is never entered on
+a one-player keys result: `ResultDirector::update2` @0x451550 sets only
+phases 1, 4 and 7, nothing in `src/` or the Ghidra dumps writes 2, 3 or 5 to
+`f2c40`, and `drawPlayers` @0x451b00 draws the static `m_2c64` every frame.
+The number is complete from tick 0 and `result_1p.str`'s own alpha reveals
+it. The roll-up the port built on this entry has been removed.
+
 ### 14. TWO PHASES THE PORT DOES NOT RUN AT ALL - open
 
 * **Phase 2, the bonus.** `m451180` @0x451180 pays a pending bonus into the

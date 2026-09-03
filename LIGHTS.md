@@ -217,10 +217,10 @@ would leave a lamp dark under a pressed button.
 
 ## 7. What is not done
 
-* **No credit model.** `updateStartLamps` compares `Obj40C180`'s `have` against
-  its `need`; this port is free play and has no coin counter, so the invitation
-  is always on - which is what a free-play cabinet does. One line in
-  `tools/ez2play.c` changes when a credit model arrives.
+* **The credit model is `ez2/credit.[ch]`** (2026-09-03). `updateStartLamps`
+  compares `Obj40C180`'s `have` against its `need`, and `lights_frame` now
+  hands it `ez2_credit_enough` - always true at `need == 0` (free play), which
+  is what a free-play cabinet shows.
 * **Not tested against a real board.** There is no lighting hardware on the
   machine this was written on. The model, the binding file and the report
   builder are covered by `tests/test_lamps.c` (82 checks, no device touched);
