@@ -1,0 +1,227 @@
+# Adding songs: bmson into the port (brainstorm, 2026-09-03)
+
+A design note, not a plan. The question is how a new song - written as a
+bmson, the format the rizu fork at `~/rizu` already plays for EZ2AC - gets
+into this port's select wheel and play field. Three routes are laid out
+below with what each costs and what each can never do, then the decisions
+that are the same on every route, then a recommendation.
+
+## 1. What a song IS to this engine
+
+Nine things, all keyed by one short name (the "song key", 15 characters at
+most - it is a `char[0x10]` in `song.bin` and a folder name under `sound/`):
+
+| piece | where | format | who reads it |
+|---|---|---|---|
+| the table entry | `system/<mode>/song.bin` | 0x56-byte record: key, name, kind, four `{level, a, b}` tiers; whole file under a fourth cipher whose tables live in the exe | `ez2/songdb.c`; the select wheel, the level plates, the category pager |
+| the chart(s) | `sound/<key>/<mode>1p-<key>[-hd|-shd|-ex].ez` | EZFF, XOR-ciphered (tables in the exe): 64 tracks of fixed-width records - type 1 note (key index, velocity, pan, length), 2 volume, 3 BPM, 4 beats/measure, 5 mark, 6 scroll, 7, 8+ | `ez2/chart.c`; `play_chart` |
+| the keysound index | `sound/<key>/<same name>.ezi` | ciphered text, `<note> <mode> <file>` per line, 0x800 slots | `ez2/ezi.c` |
+| the samples | `sound/<key>/*.ssf` | raw PCM under an 18-byte WAVEFORMATEX-shaped header, no magic | `ez2/ssf.c`, the audio layer (ssf is the ONLY sample format it decodes) |
+| the per-chart metadata | `sound/<key>/<same name>.ini` | ciphered ini | the loaders (BPM display, preview cue - see rizu's `docs/ez2ac-bible/formats/metadata-ini.md`) |
+| the disc | `system/disc/<key>.abm` | XOR-headed BMP | the wheel, the result, the total result |
+| the title plate | `system/songname/<key>.bmp` | rasterised ART of the title, not text | the wheel's rows |
+| the preview | `system/preview/<key>.ssf` | ssf | the wheel after 0x1e idle ticks |
+| the background | `bg/<key>/<key>.scr` + `.str` + `.abm`, or `video/<key>/<key>.spv` (ASF/WMV3) | the sprite timeline, or a movie the port decodes through ffmpeg | `scene/bga.c`, `media/video.c` |
+
+Plus two things it WRITES: `sound/rank_<mode>_<key><tier>.bin` (the
+five-row table the name entry fills) and, at a radio course's end,
+`system/ranking/ranking_<mode>_<channel>.bin`.
+
+And two things that are fixed per MODE, not per song: the lane order and
+the key-to-lane map (`system/<mode>/<mode>.gds`, `ez2/gds.h`), and the
+judgement windows in ticks (`ez2/judge.c`, scaled by the chart's BPM).
+
+## 2. What a bmson brings
+
+One JSON file per chart (`~/rizu/chartbase/bmson/ChartDecoder.lua` is the
+reader to crib from):
+
+* `info`: title, artist, genre, level, init_bpm, `resolution` (pulses per
+  quarter note, 240 by default), `mode_hint`, `chart_name`, jacket images
+  (`title_image`, `eyecatch_image`, `banner_image`), `preview_music`.
+* `lines` (bar lines), `bpm_events`, `stop_events`.
+* `sound_channels`: one per sample file (WAV or OGG), each with notes
+  `{x, y, l, c}` - lane, pulse, long-note length, and the "continuation"
+  flag that slices one sample across successive notes.
+* `bga`: `bga_header` (id -> file, usually MP4/WebM) and `bga_events`.
+
+rizu's EZ2 convention, which is the one to adopt so charts are shared
+between the two programs (`ChartDecoder.lua:105-150`):
+
+* `mode_hint`: `ez2-5k-only`, `ez2-5k-scratch`, `ez2-ruby`, `ez2-5k`,
+  `ez2-7k`, `ez2-10k`, `ez2-14k`; `chart_name` keywords override
+  (`7street`, `club`, `space`, `ruby`, `street`, `5key`...).
+* canonical lanes, mode-independent: `x=1` 1P scratch, `2` 2P scratch,
+  `10` 1P pedal, `20` 2P pedal, `11..15` 1P keys 1-5, `21..25` 2P keys
+  1-5, `31..34` effectors EF1-4 (= keys 6-9 on 7K/14K); `x=0` is BGM.
+* a legacy `beat-5k`/`beat-7k`... numbering with BMS-style x, which the
+  decoder still accepts.
+
+For the port those map onto the `.gds` input slots: keys 1-5 = slots
+10..14, scratch = 15/16, pedal = 17, keys 6/7 = slots 6/7, 2P keys =
+18..22 with scratch 23/24 - `ez2/gds.h` has the constants and
+`ez2_gds_lane_for_key` turns a slot into a lane. So the map is `bmson x ->
+gds slot -> lane`, fixed per mode, about ten lines of table.
+
+## 3. Three routes
+
+### A. Convert to native, into the game tree ("the song becomes an EZ2AC song")
+
+An offline tool (Python, the shape of rizu's `tools/import-ez2-assets.py`
+in reverse) turns a bmson folder into the nine pieces above and writes them
+into the game tree: appends a record to the mode's `song.bin`, writes the
+ciphered `.ez`/`.ezi`/`.ini`, renders the samples to `.ssf`, makes the disc
+and title `.abm`s, the preview `.ssf`, and a background.
+
+* **The port needs no change at all**, and neither does anything else:
+  the song is on the wheel of THIS binary's data. Every cipher involved is
+  a symmetric XOR the port already reads with tables it pulls from the
+  user's exe at run time (`ez2_decrypt`, `ez2_songdb_load`), so the tool
+  can write them the same way, and the repository still never carries a
+  table.
+* **It might also work in the original executable.** That is the unique
+  prize of this route and it is untested. The risks: whatever fixed-size
+  song arrays the original's select allocates (the row table at
+  `0x1b2ec18 + index * 0x80` is a fixed block), the `.ini` fields the
+  original's loaders insist on, and the background: the original's movie
+  player takes `.spv` (ASF/WMV3), which ffmpeg cannot encode - a `.scr`
+  timeline of `.str` frames could be generated from a video instead
+  (frames as `.abm` textures), which is what old songs ship.
+* **It writes into the player's game tree** and edits `song.bin` in place.
+  A mistake corrupts a shipped table; the tool must back up and be
+  idempotent (re-import = replace, keyed by song key).
+* **Lossy by construction**: EZFF quantises to 192 ticks per measure, has
+  BPM changes but NO stops, one sample per note (no slicing), velocity
+  and pan per note (bmson has neither: defaults 127/64), and 0x800
+  keysound slots. See section 4 for what each costs.
+
+Effort: the tool is the work - a few hundred lines of Python plus ffmpeg
+for audio and a font for the title plate; the port side is zero.
+
+### B. A runtime bmson loader in the port
+
+`ez2/bmson.c` parses the JSON and hands `play_chart` the same in-memory
+things it builds from an `.ez` today: an `ez2_chart` (tracks of records in
+192-tick measures), the tempo map, the key-index-to-sample map; an
+"overlay" song list scanned from a `songs/` folder is merged into the
+per-mode `songdb` after `song.bin` is read; the wheel loads the jacket and
+title from PNG and text.
+
+* **Nothing is written to the game tree**; `song.bin` and the ciphers are
+  untouched. A song is a folder you drop in, exactly as in rizu.
+* **New dependencies in the engine**: a JSON parser (jsmn/cJSON), WAV and
+  OGG decoders (dr_wav, stb_vorbis - single headers, public domain), PNG
+  (stb_image), and a text-rendered title plate (the port already draws
+  text for its debug HUD and the test menu, so that is a font choice, not
+  a subsystem).
+* **Two chart formats inside the play code.** The conversion to 192-tick
+  records happens in memory instead of on disk, so the quantisation and
+  the no-stops limit are the same as A unless the tempo model is extended
+  (a stop is a zero-BPM segment the scroll freezes in - a port-only
+  feature the original never had, doable in `ez2_tempo` but every consumer
+  of ticks-per-ms would need to agree).
+* Slicing (`c: true`) can be honoured at run time by playing a sample from
+  an offset - the audio layer's voices are cursors into a buffer, so that
+  is a small change - where A has to pre-cut the sample into files.
+* **Invisible to the original executable**, by definition.
+
+Effort: the largest of the three on the C side; the payoff is that bmson
+becomes a first-class input and rizu's library plays unchanged.
+
+### C. Convert offline to a plain package, overlay at run time (the middle)
+
+The tool from A produces a per-song folder in the port's own space
+(`userdata/songs/<key>/`) holding PLAINTEXT EZFF (`ez2_chart_parse` takes
+decrypted bytes already - accepting an unciphered file is a magic check),
+a plaintext `.ezi`, `.ssf` samples, the jacket as `.abm` or PNG, a preview
+`.ssf`, and a small `song.ini` with the table fields. The port merges an
+overlay list from that folder into the songdb and resolves those songs'
+files there instead of under `sound/`.
+
+* The port side is small and contained: the overlay list, one lookup
+  fallback in `ez2_stage_chart` / the asset resolvers, and the plaintext
+  acceptance. No new decoders if the tool renders everything to the
+  engine's own formats.
+* No writes into the game tree; the original's `song.bin` is never
+  touched.
+* Same losses as A (it IS A's converter), but A's "export into the game
+  tree" becomes an optional second command of the same tool later, if the
+  original-exe experiment is ever wanted.
+* Still not visible to the original executable unless that export is run.
+
+Effort: the tool (shared with A) plus a day of port work.
+
+## 4. Decisions that are the same on every route
+
+* **Lane numbering**: adopt rizu's canonical `ez2-*` scheme above, and
+  accept its legacy `beat-*` numbering with the same fallback rules, so
+  one bmson serves both programs.
+* **Which mode**: `mode_hint` -> the port's mode name: `ez2-5k-only` ->
+  5KeyMix, `ez2-ruby` -> RubyMix, `ez2-5k` -> StreetMix, `ez2-7k` ->
+  7StreetMix, `ez2-10k` -> ClubMix, `ez2-14k` -> SpaceMix,
+  `ez2-5k-scratch` -> ScratchMix; `chart_name` keywords first, as rizu
+  does. EZ2Catch and CV2Mix have no bmson convention yet.
+* **Tiers**: a song folder holds up to four bmson for one mode; the tier
+  comes from the file name or `chart_name` (`NM`/`HD`/`SHD`/`EX`, rizu's
+  files are `5k-NM.bmson`, `5k-HD.bmson`), the level from `info.level`.
+* **Quantisation**: bmson pulses to 192 ticks per measure is exact when
+  `4 * resolution` is a multiple of 192 (240 -> 960 = 5 pulses a tick;
+  rizu's converted charts use 6144 -> 24576 = 128 a tick). Anything else
+  rounds; report the worst rounding error per chart in the tool's output
+  and refuse above a threshold rather than ship a chart that drifts.
+* **Stops**: not representable in EZFF or in `ez2_tempo`. Reject charts
+  with `stop_events` (with a clear message) until someone wants the
+  port-only extension.
+* **Long notes**: `l` pulses -> the record's `length` with the +6 bias
+  (`ez2_note_hold_ticks`); a hold shorter than a tick is a tap.
+* **Keysound slicing** (`c: true`): pre-cut into separate samples
+  offline (A, C) or play from an offset at run time (B). Either way the
+  0x800-slot ceiling applies after cutting.
+* **Velocity and pan**: 127 and 64 for every note; bmson has no per-note
+  gain.
+* **The song key**: derive a 15-character-or-shorter ASCII key from the
+  folder name (the ranking files and every asset are named by it; it
+  must not collide with a shipped key - check `sound/` first).
+* **Title and disc art**: the wheel draws a title PLATE, not a string.
+  Render `info.title` with a font into the plate's dimensions (rizu's
+  import tool went the other way and could not: rasterised art cannot be
+  read back as text, but text can always be rasterised). Jacket from
+  `title_image` / `eyecatch_image`, scaled to the disc's size.
+* **Preview**: `preview_music` if present, else the BGM channel's first
+  20 seconds mixed down.
+* **Background**: the port's ffmpeg path opens any container, so an MP4
+  from `bga_header` plays as-is on routes B and C; only the original
+  executable needs `.spv` or a `.scr` timeline.
+* **Rankings**: `rank_<mode>_<key><tier>.bin` gets created on the first
+  write, as for any shipped song; nothing to do.
+
+## 5. Recommendation
+
+Start with **C**, built so that **A** is one extra flag away:
+
+1. Write the converter (Python) against rizu's library as the source of
+   truth: bmson folder in, port package out. Reuse rizu's decoder rules
+   for modes and lanes verbatim so the two programs never disagree.
+2. Teach the port the overlay: a `userdata/songs/` scan merged into the
+   per-mode songdb, plaintext EZFF/EZI accepted, asset resolvers falling
+   back to the package folder. Small, contained, testable with one song.
+3. Only then decide whether the "export into the game tree" step (A) is
+   worth trying against the original executable - it is the same
+   converter writing ciphered files and a patched `song.bin`, and the
+   answer to "does the original play it?" is one experiment on a copy of
+   the tree.
+
+Route B is the right answer only if the goal becomes "play any bmson
+library without a conversion step"; then the converter's mapping code
+moves into C and the losses stay the same.
+
+## 6. Questions that change the plan
+
+* Do you want new songs to work in the ORIGINAL executable too, or only
+  in the port? (A vs C.)
+* Is rizu's `userdata/charts/bms/EZ2/` library the source of truth for
+  the charts, or will bmson come from elsewhere (other EZ2AC-convention
+  bmson authors)?
+* Are the backgrounds MP4 (rizu's convention) - fine for the port - or
+  do you want them to follow the original's `.scr`/`.str` sprite model?
+* Should stops be rejected, or is the port-only stop extension wanted?
