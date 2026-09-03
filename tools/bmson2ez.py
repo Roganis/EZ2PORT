@@ -448,6 +448,24 @@ def write_abm(path, image):
         f.write(pixels)
 
 
+def round_disc(img):
+    """The wheel's disc is a CIRCLE: every shipped `system/disc/*.abm` is a
+    256x256 square whose art fills a radius-125 circle and whose corners are
+    the key colour, exact black, which the engine drops (abm.c). Pure black
+    inside the circle would be dropped too, so the art's own black is lifted
+    to (1,1,1) - opaque under an exact key, invisible to the eye."""
+    px = img.load()
+    w, h = img.size
+    cx, cy, r = (w - 1) / 2.0, (h - 1) / 2.0, 125.0
+    for y in range(h):
+        for x in range(w):
+            if (x - cx) ** 2 + (y - cy) ** 2 > r * r:
+                px[x, y] = (0, 0, 0)
+            elif px[x, y] == (0, 0, 0):
+                px[x, y] = (1, 1, 1)
+    return img
+
+
 def make_art(src_dir, info, out_dir, report):
     try:
         from PIL import Image, ImageDraw, ImageFont
@@ -478,7 +496,7 @@ def make_art(src_dir, info, out_dir, report):
         w, h = jacket.size
         s = min(w, h)
         disc = jacket.crop(((w - s) // 2, (h - s) // 2, (w - s) // 2 + s, (h - s) // 2 + s))
-        write_abm(os.path.join(out_dir, "disc.abm"), disc.resize((256, 256), Image.LANCZOS))
+        write_abm(os.path.join(out_dir, "disc.abm"), round_disc(disc.resize((256, 256), Image.LANCZOS)))
         made["Disc"] = "disc.abm"
         eye = load(info.get("title_image")) or load(info.get("back_image")) or jacket
         write_abm(os.path.join(out_dir, "eyecatch.abm"), eye.resize((1024, 512), Image.LANCZOS))
@@ -693,47 +711,125 @@ def song_key_for(folder, override):
     return k[:15]
 
 
+PREVIEW_SECONDS = 20.0        # the shipped system/preview/*.ssf run 18-20 s
+PREVIEW_FADE = 1.0            # rizu KeysoundPreview.fadeTime
+PREROLL_MIN = 20.0            # rizu prerollThreshold: a sample this long is background
+
+
+def channel_events(d, tl, tempo):
+    """Every note of every sound channel as (t, name, start, end): the sample
+    offset it plays from and where it is cut (None = plays out). The same
+    rule convert_chart uses for its slices, restated over seconds."""
+    out = []
+    for ch in d.get("sound_channels") or []:
+        name = ch.get("name") or ""
+        if not name:
+            continue
+        notes = sorted((n for n in (ch.get("notes") or []) if not n.get("up")),
+                       key=lambda n: int(n["y"]))
+        times = [tempo.seconds(tl.tick(int(n["y"]))) for n in notes]
+        last_fresh = None
+        for i, n in enumerate(notes):
+            t = times[i]
+            if n.get("c") and last_fresh is not None:
+                start = t - last_fresh
+            else:
+                start = 0.0
+                last_fresh = t
+            end = None
+            if i + 1 < len(notes):
+                end = start + max(0.0005, times[i + 1] - t)
+            out.append((t, name, start, end))
+    out.sort(key=lambda e: e[0])
+    return out
+
+
 def make_preview(charts, bank, out_dir, src_dir, info, report):
-    """preview_music if it exists, else 24 s of the BGM mixed from the auto
-    notes of the first chart."""
+    """`preview_music` if it exists; else a mixdown built the way rizu's
+    KeysoundPreview plays a chart in its song select (sphere/ui/keysound_plan.lua):
+    EVERY note's sound, playable and backing alike, over a window that starts a
+    quarter of the way into the song (aligned to the next note), with long
+    background samples that were already sounding at the window start seeked
+    in as prerolls, and a one-second fade at both edges."""
     pm = info.get("preview_music")
     if pm and find_ci(src_dir, pm):
         pcm = bank.decode(pm)
         if pcm is not None:
-            write_ssf(os.path.join(out_dir, "preview.ssf"), pcm[:RATE * 30].tobytes())
+            write_ssf(os.path.join(out_dir, "preview.ssf"), pcm[:int(RATE * 30)].tobytes())
             return "preview.ssf"
     if bank.np is None or not charts:
         return None
     np = bank.np
     c = charts[0]
-    seconds = 24.0
-    mix = np.zeros((int(RATE * seconds), CHANNELS), dtype=np.int32)
-    d = c["bmson"]
-    tl, tempo = c["tl"], c["tempo"]
-    placed = 0
-    for ch in d.get("sound_channels") or []:
-        pcm = None
-        for n in ch.get("notes") or []:
-            if int(n.get("x") or 0) != 0:
-                continue
-            t = tempo.seconds(tl.tick(int(n["y"])))
-            if t >= seconds:
-                continue
-            if pcm is None:
-                pcm = bank.decode(ch.get("name") or "")
-                if pcm is None:
-                    break
-            a = int(t * RATE)
-            seg = pcm[:len(mix) - a]
-            mix[a:a + len(seg)] += seg
-            placed += 1
+    events = channel_events(c["bmson"], c["tl"], c["tempo"])
+    if not events:
+        return None
+    first_t, last_t = events[0][0], events[-1][0]
+    want = first_t + (last_t - first_t) * 0.25
+    win_start = next((e[0] for e in events if e[0] >= want), first_t)
+    win_end = win_start + PREVIEW_SECONDS
+    frames = int(RATE * PREVIEW_SECONDS)
+    mix = np.zeros((frames, CHANNELS), dtype=np.int64)
+    placed = prerolls = 0
+
+    def put(at_s, pcm, start_s, end_s):
+        a0 = int(start_s * RATE)
+        a1 = len(pcm) if end_s is None else min(len(pcm), int(end_s * RATE))
+        if a1 <= a0:
+            return 0
+        seg = pcm[a0:a1]
+        o = int(at_s * RATE)
+        if o < 0:
+            seg = seg[-o:]
+            o = 0
+        seg = seg[:frames - o]
+        if len(seg) <= 0:
+            return 0
+        mix[o:o + len(seg)] += seg
+        return 1
+
+    # the window's own notes
+    for t, name, start, end in events:
+        if t < win_start:
+            continue
+        if t >= win_end:
+            break
+        pcm = bank.decode(name)
+        if pcm is None:
+            continue
+        placed += put(t - win_start, pcm, start, end)
+    # prerolls: per sample, the latest hit before the window whose sound is
+    # still running at the window start and is long enough to be background
+    latest = {}
+    for t, name, start, end in events:
+        if t >= win_start:
+            break
+        latest[name] = (t, start, end)
+    for name, (t, start, end) in latest.items():
+        pcm = bank.decode(name)
+        if pcm is None:
+            continue
+        length = len(pcm) / float(RATE)
+        if length < PREROLL_MIN:
+            continue
+        sound_end = t + ((end if end is not None else length) - start)
+        if sound_end <= win_start:
+            continue
+        placed += put(t - win_start, pcm, start, end)   # negative offset: seeked in
+        prerolls += 1
     if placed == 0:
         return None
+    # fades and level
+    fade = int(RATE * PREVIEW_FADE)
+    ramp = np.linspace(0.0, 1.0, fade)[:, None]
+    mix[:fade] = (mix[:fade] * ramp).astype(np.int64)
+    mix[-fade:] = (mix[-fade:] * ramp[::-1]).astype(np.int64)
     peak = int(np.abs(mix).max()) or 1
     if peak > 32000:
-        mix = (mix * (32000.0 / peak)).astype(np.int32)
+        mix = (mix * (32000.0 / peak)).astype(np.int64)
     write_ssf(os.path.join(out_dir, "preview.ssf"), mix.astype(np.int16).tobytes())
-    report.say("  preview: %d BGM notes mixed into the first %d s" % (placed, int(seconds)))
+    report.say("  preview: %d s from %.1f s in, %d notes and %d background preroll(s)"
+               % (int(PREVIEW_SECONDS), win_start, placed - prerolls, prerolls))
     return "preview.ssf"
 
 

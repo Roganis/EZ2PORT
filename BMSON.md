@@ -262,10 +262,15 @@ lowercase ASCII letters and digits, 15 at most, or `--key`):
                           [JudgmentDelta] the 9/27/53/73 norm scaled by judge_rank
                           [GaugeUpDownRate] the 0.2/0.1/-1.8/-4.8 defaults
       *.ssf               every keysound (and slice), 16-bit 44.1 kHz stereo
-      disc.abm            256x256, from eyecatch_image (the stagefile) - Final EX .abm
+      disc.abm            256x256, from eyecatch_image (the stagefile), cut to the
+                          radius-125 CIRCLE on keyed black every shipped disc uses,
+                          the art's own black lifted to (1,1,1) - Final EX .abm
       songname.abm        256x32, the TITLE RENDERED AS TEXT, white on keyed black
       eyecatch.abm        1024x512, from title_image
-      preview.ssf         preview_music, else 24 s of the BGM notes mixed down
+      preview.ssf         preview_music, else 20 s mixed down on rizu's keysound-
+                          preview plan (sphere/ui/keysound_plan.lua): EVERY note's
+                          sound, a window starting a quarter of the way in, long
+                          background samples already sounding seeked in, 1 s fades
       <movie>             the first bga_header file, copied (or symlinked with --link)
 
 The mode's file prefix is the `.gds` folder name (`streetmix1p-`,
