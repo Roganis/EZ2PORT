@@ -61,6 +61,11 @@ int ez2_vfs_child_ext(const char *dir, const char *ext, char *out, size_t n);
 int ez2_vfs_children_ext(const char *dir, const char *ext,
                          char *out, size_t stride, int max);
 
+/* Every SUBDIRECTORY of `dir` (names only, not paths), up to `max`, each
+ * `stride` bytes; returns how many. Dot-entries are skipped. This is what
+ * the user-songs root is walked with (usersongs.c). */
+int ez2_vfs_subdirs(const char *dir, char *out, size_t stride, int max);
+
 /* `dir/a/b/...` resolved one component at a time, each ignoring case. Pass the
  * components as a null-terminated argument list. Returns 1 on success. */
 int ez2_vfs_path(char *out, size_t n, const char *dir, ...);

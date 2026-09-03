@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "songdb.h"
+#include "usersongs.h"
 #include "mode.h"
 #include "keytable.h"
 #include "vfs.h"
@@ -261,6 +262,10 @@ int ez2_songdb_song_dir(const char *root, const ez2_song_entry *e,
     if (!ez2_vfs_child(root, "sound", sound, sizeof sound))
         return 0;
 
+    /* 0. A user-song package (usersongs.h) keeps the whole song in one folder. */
+    if (e->key[0] && ez2_usersongs_dir(e->key, out, n))
+        return 1;
+
     /* 1. The key, which is the folder for all twelve keys-mode tables. */
     if (e->key[0] && ez2_vfs_child(sound, e->key, out, n))
         return 1;
@@ -307,7 +312,16 @@ int ez2_songdb_open_for_mode(const char *root, const char *mode_name,
     }
     if (!ez2_vfs_child(dir, "song.bin", path, sizeof path))
         return EZ2_SONGDB_ERR_OPEN;
-    return ez2_songdb_load(path, exe_path, out);
+    {
+        int rc = ez2_songdb_load(path, exe_path, out);
+
+        /* The user-song packages join the table AFTER song.bin, so a
+         * package never shadows a shipped key and the shipped order is
+         * untouched (usersongs.h). */
+        if (rc == EZ2_SONGDB_OK)
+            ez2_usersongs_merge(out, mode_name);
+        return rc;
+    }
 }
 
 const char *ez2_songdb_tier_name(int tier)

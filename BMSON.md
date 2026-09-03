@@ -303,3 +303,37 @@ quarter): 2,815 records, 842 keysound slots, worst rounding 0.49 tick, 851
 record in order and every `.ezi` entry resolving. `TOKYO-RHYTHM No.524`
 (5K + 7K) converts too; its BMS-style image BGA is not a movie and is
 reported as such.
+
+## 8. The port side (2026-09-03) - done
+
+`ez2/usersongs.[ch]` is the module; `--songs DIR` names the packages'
+folder (default: the config directory's `songs/` when it has any). What was
+hooked, each a few lines:
+
+* `ez2_songdb_open_for_mode` merges every package offering charts for the
+  mode AFTER `song.bin` - one entry (key, title as the name, the four tier
+  levels) and the key into the song.ini's `Category` group (1..47, 1 when
+  unsaid); a shipped key is never shadowed.
+* `ez2_songdb_song_dir` and `ez2_stage_chart` look in the package folder
+  first, so the chart list and the stage runner find `streetmix1p-<key>.ez`
+  there; `ez2_ranking_path` keeps the package's `rank_*.bin` beside it.
+* `ez2_file_read_decrypted` recognises PLAINTEXT by content - a chart that
+  begins `EZFF`, an index or ini whose first bytes are printable - and hands
+  it over without a cipher or an executable.
+* `EZ2_EZI_SLOTS` is 0x10000, the record's key width; the original's 0x800
+  stays as `EZ2_EZI_SLOTS_ORIGINAL` for the converter's warning.
+* `ez2_bga_open_movie(path, start_seconds)` plays the package's movie,
+  offset to the bmson's first bga event; `play_chart` uses it for a
+  package song and the game tree's scene otherwise.
+* the wheel's disc, title plate, preview and the eyecatch, and the result's
+  plate and disc, ask `ez2_usersongs_asset` before the game tree.
+
+Verified with the converted `Cat's rule`: `--song catsrule --select` seats
+the package on the wheel and its eyecatch; the HD chart plays under
+`--auto` with all 842 samples resolved and the movie decoding, 623 KOOLs
+over the first 69 s. `tests/test_usersongs.c` covers the merge, the
+lookups, the plaintext readers and the ranking path.
+
+Not done, and known: the movie is stretched to the screen like a `.spv`
+(a 16:9 file is squashed); packages are listed at merge time only (a new
+one needs a restart); the title plate is a plain white font.

@@ -26,7 +26,11 @@ extern "C" {
 
 /* The engine's table is 0x800 entries: loadEZI rejects a note number outside
  * [0, 0x800) as an error rather than clamping it. */
-#define EZ2_EZI_SLOTS 0x800
+#define EZ2_EZI_SLOTS_ORIGINAL 0x800
+/* The port's own table is as wide as the chart record's key index (a u16 in
+ * the version-8 record, chart.c), so a user-song package (usersongs.h) with
+ * more keysound slices than the original's 0x800 still loads. */
+#define EZ2_EZI_SLOTS 0x10000
 #define EZ2_EZI_NAME  260
 
 typedef struct ez2_ezi_entry {

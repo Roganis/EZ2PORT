@@ -45,6 +45,7 @@ add_library(ez2core STATIC
   ez2/portcfg.c
   ez2/mixparam.c
   ez2/songdb.c
+  ez2/usersongs.c
   ez2/vfs.c
   ez2/cfgdir.c
   ez2/pluginmsg.c
@@ -577,6 +578,10 @@ add_test(NAME stage_courses COMMAND test_stageini)
 add_executable(test_songdb tests/test_songdb.c)
 target_link_libraries(test_songdb PRIVATE ez2core)
 add_test(NAME song_table COMMAND test_songdb)
+
+add_executable(test_usersongs tests/test_usersongs.c)
+target_link_libraries(test_usersongs PRIVATE ez2core)
+add_test(NAME user_songs COMMAND test_usersongs)
 
 add_executable(test_mix tests/test_mix.c)
 target_link_libraries(test_mix PRIVATE ez2core)

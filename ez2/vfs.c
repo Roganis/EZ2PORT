@@ -270,3 +270,32 @@ int ez2_vfs_makedirs(const char *file)
 
     return stat(dir, &st) == 0 && (st.st_mode & S_IFDIR) != 0;
 }
+
+#include <sys/stat.h>
+
+int ez2_vfs_subdirs(const char *dir, char *out, size_t stride, int max)
+{
+    DIR *d;
+    struct dirent *e;
+    int n = 0;
+
+    if (dir == 0 || out == 0 || stride == 0 || max <= 0)
+        return 0;
+    d = opendir(dir);
+    if (d == 0)
+        return 0;
+    while ((e = readdir(d)) != 0 && n < max) {
+        char full[2048];
+        struct stat st;
+
+        if (e->d_name[0] == '.')
+            continue;
+        snprintf(full, sizeof full, "%s/%s", dir, e->d_name);
+        if (stat(full, &st) != 0 || !S_ISDIR(st.st_mode))
+            continue;
+        snprintf(out + (size_t)n * stride, stride, "%s", e->d_name);
+        n++;
+    }
+    closedir(d);
+    return n;
+}

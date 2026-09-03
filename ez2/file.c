@@ -74,18 +74,50 @@ static int key_for(const char *exe, ez2_keykind kind, ez2_keytable *out)
     return 1;
 }
 
+static int looks_plain(ez2_keykind kind, const unsigned char *raw, size_t n)
+{
+    size_t i, lim = n < 512 ? n : 512;
+
+    if (kind == EZ2_KEY_EZ)
+        return n >= 4 && memcmp(raw, "EZFF", 4) == 0;
+    if (n == 0)
+        return 0;
+    for (i = 0; i < lim; i++) {
+        unsigned char c = raw[i];
+        if (c == 0x7f || (c < 0x20 && c != '\t' && c != '\n' && c != '\r'))
+            return 0;
+    }
+    return 1;
+}
+
 unsigned char *ez2_file_read_decrypted(const char *path, const char *exe_path,
                                        ez2_keykind kind, size_t *n)
 {
     ez2_keytable key;
     unsigned char *raw, *plain;
 
-    if (!path || !exe_path || !n)
-        return 0;
-    if (!key_for(exe_path, kind, &key))
+    if (!path || !n)
         return 0;
     if (!(raw = ez2_file_read(path, n)))
         return 0;
+    /* PLAINTEXT IS RECOGNISED BY CONTENT, so a user-song package (usersongs.h,
+     * written by tools/bmson2ez.py) needs no cipher and no executable: a
+     * chart that already begins "EZFF", or an index / ini whose first bytes
+     * are all printable text. A ciphered file is XOR noise and fails both
+     * tests on its first byte or two; a shipped file never passes them. */
+    if (looks_plain(kind, raw, *n)) {
+        plain = (unsigned char *)realloc(raw, *n + 1);
+        if (!plain) {
+            free(raw);
+            return 0;
+        }
+        plain[*n] = 0;
+        return plain;
+    }
+    if (!exe_path || !key_for(exe_path, kind, &key)) {
+        free(raw);
+        return 0;
+    }
     if (!(plain = (unsigned char *)malloc(*n + 1))) {
         free(raw);
         return 0;

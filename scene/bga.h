@@ -42,6 +42,11 @@ void ez2_bga_close(ez2_bga *b);
  * the sequencer's cursors move. Safe to call every frame. */
 void ez2_bga_draw(ez2_bga *b, double seconds);
 
+/* A BACKGROUND THAT IS ONE MOVIE FILE, started `start_seconds` into the
+ * song - a user-song package's bmson movie (usersongs.h). Any container the
+ * video backend opens; without EZ2_HAVE_VIDEO this returns EZ2_BGA_ABSENT. */
+int ez2_bga_open_movie(const char *path, double start_seconds, ez2_bga **out);
+
 /* How many sections drew something on the last ez2_bga_draw, and how many
  * clips could not be found. Diagnostics - a black frame and a missing asset
  * look identical otherwise. */

@@ -189,11 +189,13 @@ static void test_ezi_bad_note(void)
 {
     static const char text[] =
         "1 1 ok.wav\n"
-        "9999 1 toobig.wav\n";
+        "99999 1 toobig.wav\n";
     ez2_ezi e;
 
+    /* The port's table is EZ2_EZI_SLOTS (0x10000, a user-song package may
+     * need more than the original's 0x800 - ezi.h); the rule is the same. */
     check(ez2_ezi_parse(text, sizeof text - 1, &e) == EZ2_EZI_ERR_NOTE,
-          "a note number outside [0, 0x800) fails the whole file, as the "
+          "a note number outside the table fails the whole file, as the "
           "original does - it does not skip the line");
 
     check(ez2_ezi_parse("", 0, &e) == EZ2_EZI_ERR_EMPTY, "an empty .ezi fails");

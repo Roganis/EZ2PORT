@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "stageini.h"
+#include "usersongs.h"
 
 #include "crypt.h"
 #include "keytable.h"
@@ -440,10 +441,13 @@ int ez2_stage_chart(const char *root, const char *mode_name,
     if (dash)
         folder[dash - folder] = 0;
 
-    if (!ez2_vfs_child(root, "sound", sound, sizeof sound))
-        return 0;
-    if (!ez2_vfs_child(sound, folder, dir, sizeof dir))
-        return 0;
+    /* A user-song package holds its charts in its own folder (usersongs.h). */
+    if (!ez2_usersongs_dir(folder, dir, sizeof dir)) {
+        if (!ez2_vfs_child(root, "sound", sound, sizeof sound))
+            return 0;
+        if (!ez2_vfs_child(sound, folder, dir, sizeof dir))
+            return 0;
+    }
 
     m = ez2_mode_from_name(mode_name);
     if (m != EZ2_MODE_UNKNOWN)

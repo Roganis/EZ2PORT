@@ -1,0 +1,107 @@
+/* The user-song packages: song.ini merged into a table, the folder and
+ * asset lookups, and the plaintext readers (usersongs.h, file.c).
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE. */
+#include "../ez2/usersongs.h"
+#include "../ez2/songdb.h"
+#include "../ez2/file.h"
+#include "../ez2/keytable.h"
+#include "../ez2/ranking.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+static int fails;
+static void check(int ok, const char *what)
+{
+    printf("%s: %s\n", ok ? "ok  " : "FAIL", what);
+    if (!ok) fails++;
+}
+
+static void put(const char *path, const char *text)
+{
+    FILE *f = fopen(path, "wb");
+    if (f) { fputs(text, f); fclose(f); }
+}
+
+int main(void)
+{
+    char root[512], dir[600], path[700], out[2048];
+    ez2_songdb db;
+    const char *tmp = getenv("TMPDIR");
+    unsigned char *bytes;
+    size_t n;
+    int start = -1;
+
+    snprintf(root, sizeof root, "%s/ez2_usersongs_test", tmp ? tmp : "/tmp");
+    snprintf(dir, sizeof dir, "%s/MySong", root);
+    mkdir(root, 0755);
+    mkdir(dir, 0755);
+    snprintf(path, sizeof path, "%s/song.ini", dir);
+    put(path, "[Song]\nKey = mysong\nTitle = My Song\nCategory = 3\n\n"
+              "[Charts]\nStreetMix.NM = 4 ; streetmix1p-mysong.ez\n"
+              "StreetMix.HD = 8\n7StreetMix.NM = 5\n\n"
+              "[Assets]\nDisc = disc.abm\nPreview = preview.ssf\n\n"
+              "[Bga]\nFile = movie.mp4\nStartMs = 500\n");
+    snprintf(path, sizeof path, "%s/disc.abm", dir);        put(path, "x");
+    snprintf(path, sizeof path, "%s/movie.mp4", dir);       put(path, "x");
+    snprintf(path, sizeof path, "%s/streetmix1p-mysong.ez", dir);
+    {
+        static const unsigned char ez[] = "EZFF\0\x08 plaintext chart bytes follow";
+        FILE *f = fopen(path, "wb");
+        if (f) { fwrite(ez, 1, sizeof ez - 1, f); fclose(f); }
+    }
+    snprintf(path, sizeof path, "%s/streetmix1p-mysong.ezi", dir);
+    put(path, "1 1 kick.wav\n2 1 snare.wav\n");
+
+    /* off: nothing resolves */
+    ez2_usersongs_set_root(0);
+    check(!ez2_usersongs_dir("mysong", out, sizeof out), "no root: no package");
+
+    ez2_usersongs_set_root(root);
+    check(ez2_usersongs_dir("MYSONG", out, sizeof out) && strstr(out, "MySong") != 0,
+          "the package folder resolves case-insensitively");
+
+    memset(&db, 0, sizeof db);
+    check(ez2_usersongs_merge(&db, "StreetMix") == 1, "one package merged for StreetMix");
+    check(db.count == 1 && strcmp(db.entries[0].key, "mysong") == 0,
+          "  ...as the entry 'mysong'");
+    check(db.count == 1 && db.entries[0].steps[0].level == 4 &&
+          db.entries[0].steps[1].level == 8 && db.entries[0].steps[2].level == 0,
+          "  ...with NM 4 and HD 8, no SHD");
+    check(strcmp(db.entries[0].name, "My Song") == 0, "  ...the title as the name");
+    check(db.groups[2].count == 1 && strcmp(db.groups[2].keys[0], "mysong") == 0,
+          "  ...in category 3's group");
+    check(ez2_usersongs_merge(&db, "StreetMix") == 0 && db.count == 1,
+          "merging again adds nothing");
+    check(ez2_usersongs_merge(&db, "ClubMix") == 0, "no ClubMix chart: not merged there");
+    ez2_songdb_free(&db);
+
+    check(ez2_usersongs_asset("mysong", "Disc", out, sizeof out) && strstr(out, "disc.abm"),
+          "the Disc asset resolves");
+    check(!ez2_usersongs_asset("mysong", "Songname", out, sizeof out),
+          "an asset the ini does not name does not");
+    check(ez2_usersongs_bga("mysong", out, sizeof out, &start) && start == 500 &&
+          strstr(out, "movie.mp4"), "the movie and its 500 ms start");
+
+    /* the plaintext readers need no executable */
+    snprintf(path, sizeof path, "%s/streetmix1p-mysong.ez", dir);
+    bytes = ez2_file_read_decrypted(path, 0, EZ2_KEY_EZ, &n);
+    check(bytes && n > 4 && memcmp(bytes, "EZFF", 4) == 0, "a plaintext EZFF reads as-is");
+    free(bytes);
+    snprintf(path, sizeof path, "%s/streetmix1p-mysong.ezi", dir);
+    bytes = ez2_file_read_decrypted(path, 0, EZ2_KEY_EZI, &n);
+    check(bytes && strncmp((char *)bytes, "1 1 kick.wav", 12) == 0, "a plaintext .ezi reads as-is");
+    free(bytes);
+
+    /* the ranking table lives in the package */
+    check(ez2_ranking_path(root, "StreetMix", "mysong", 1, out, sizeof out) &&
+          strstr(out, "MySong") && strstr(out, "rank_StreetMix_mysong-hd.bin"),
+          "the package keeps its own ranking file");
+
+    printf("%s\n", fails ? "FAILED" : "PASSED");
+    return fails ? 1 : 0;
+}

@@ -1,0 +1,275 @@
+/* User songs - see usersongs.h.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ */
+#include "usersongs.h"
+#include "songdb.h"
+#include "vfs.h"
+#include "file.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static char g_root[2048];
+
+void ez2_usersongs_set_root(const char *dir)
+{
+    if (dir == 0 || dir[0] == 0)
+        g_root[0] = 0;
+    else
+        snprintf(g_root, sizeof g_root, "%s", dir);
+}
+
+const char *ez2_usersongs_root(void)
+{
+    return g_root[0] ? g_root : 0;
+}
+
+static int ci_equal(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++) {
+        int x = (unsigned char)*a, y = (unsigned char)*b;
+        if (x >= 'A' && x <= 'Z') x += 32;
+        if (y >= 'A' && y <= 'Z') y += 32;
+        if (x != y)
+            return 0;
+    }
+    return *a == 0 && *b == 0;
+}
+
+int ez2_usersongs_dir(const char *key, char *out, size_t n)
+{
+    if (!g_root[0] || key == 0 || key[0] == 0 || out == 0)
+        return 0;
+    return ez2_vfs_child(g_root, key, out, n);
+}
+
+/* ---- song.ini ------------------------------------------------------------ */
+
+typedef struct {
+    char key[EZ2_SONGDB_KEY + 1];
+    char title[EZ2_SONGDB_NAME + 1];
+    int  category;                       /* 1..47 */
+    /* [Charts] rows, as written: "<Mode>.<Tier> = <level>" */
+    struct { char mode[24]; int tier; int level; } charts[32];
+    int  nchart;
+    char asset[4][256];                  /* Disc, Songname, Eyecatch, Preview */
+    char bga[256];
+    int  bga_start_ms;
+} SongIni;
+
+static const char *const kAssetKeys[4] = { "Disc", "Songname", "Eyecatch", "Preview" };
+
+static char *trim(char *s)
+{
+    size_t n;
+    while (*s == ' ' || *s == '\t')
+        s++;
+    n = strlen(s);
+    while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r' ||
+                     s[n - 1] == '\n'))
+        s[--n] = 0;
+    return s;
+}
+
+static int tier_index(const char *t)
+{
+    if (ci_equal(t, "NM"))  return 0;
+    if (ci_equal(t, "HD"))  return 1;
+    if (ci_equal(t, "SHD")) return 2;
+    if (ci_equal(t, "EX"))  return 3;
+    return -1;
+}
+
+static int read_song_ini(const char *dir, SongIni *si)
+{
+    char path[2048], section[32] = "";
+    unsigned char *text;
+    size_t n, pos = 0;
+
+    memset(si, 0, sizeof *si);
+    si->category = 1;
+    if (!ez2_vfs_child(dir, "song.ini", path, sizeof path))
+        return 0;
+    text = ez2_file_read(path, &n);
+    if (text == 0)
+        return 0;
+    while (pos < n) {
+        char line[512], *p, *eq, *semi;
+        size_t len = 0;
+
+        while (pos < n && text[pos] != '\n') {
+            if (len < sizeof line - 1)
+                line[len++] = (char)text[pos];
+            pos++;
+        }
+        pos++;
+        line[len] = 0;
+        p = trim(line);
+        if (*p == 0 || *p == ';' || *p == '#')
+            continue;
+        if (*p == '[') {
+            char *end = strchr(p, ']');
+            if (end) {
+                *end = 0;
+                snprintf(section, sizeof section, "%s", p + 1);
+            }
+            continue;
+        }
+        eq = strchr(p, '=');
+        if (eq == 0)
+            continue;
+        *eq = 0;
+        {
+            char *key = trim(p), *val = trim(eq + 1);
+
+            /* a trailing "; comment" on a value */
+            semi = strchr(val, ';');
+            if (semi) {
+                *semi = 0;
+                val = trim(val);
+            }
+            if (ci_equal(section, "Song")) {
+                if (ci_equal(key, "Key"))
+                    snprintf(si->key, sizeof si->key, "%s", val);
+                else if (ci_equal(key, "Title"))
+                    snprintf(si->title, sizeof si->title, "%s", val);
+                else if (ci_equal(key, "Category")) {
+                    int c = atoi(val);
+                    if (c >= 1 && c <= EZ2_SONGDB_CATEGORIES)
+                        si->category = c;
+                }
+            } else if (ci_equal(section, "Charts")) {
+                char *dot = strchr(key, '.');
+                if (dot && si->nchart < (int)(sizeof si->charts / sizeof si->charts[0])) {
+                    int t;
+                    *dot = 0;
+                    t = tier_index(dot + 1);
+                    if (t >= 0) {
+                        snprintf(si->charts[si->nchart].mode,
+                                 sizeof si->charts[si->nchart].mode, "%s", key);
+                        si->charts[si->nchart].tier = t;
+                        si->charts[si->nchart].level = atoi(val);
+                        si->nchart++;
+                    }
+                }
+            } else if (ci_equal(section, "Assets")) {
+                int a;
+                for (a = 0; a < 4; a++)
+                    if (ci_equal(key, kAssetKeys[a]))
+                        snprintf(si->asset[a], sizeof si->asset[a], "%s", val);
+            } else if (ci_equal(section, "Bga")) {
+                if (ci_equal(key, "File"))
+                    snprintf(si->bga, sizeof si->bga, "%s", val);
+                else if (ci_equal(key, "StartMs"))
+                    si->bga_start_ms = atoi(val);
+            }
+        }
+    }
+    free(text);
+    return si->key[0] != 0;
+}
+
+/* ---- the merge ------------------------------------------------------------ */
+
+static int add_to_group(ez2_songdb *db, int cat, const char *key)
+{
+    ez2_song_group *g = &db->groups[cat];
+    char (*keys)[EZ2_SONGDB_KEY + 1];
+    int i;
+
+    for (i = 0; i < g->count; i++)
+        if (ci_equal(g->keys[i], key))
+            return 1;
+    keys = (char (*)[EZ2_SONGDB_KEY + 1])
+        realloc(g->keys, (size_t)(g->count + 1) * sizeof *keys);
+    if (keys == 0)
+        return 0;
+    g->keys = keys;
+    snprintf(g->keys[g->count], sizeof g->keys[g->count], "%s", key);
+    g->count++;
+    return 1;
+}
+
+int ez2_usersongs_merge(ez2_songdb *db, const char *mode_name)
+{
+    enum { MAX_PKG = 512, STRIDE = 128 };
+    char *names;
+    int count, k, added = 0;
+
+    if (!g_root[0] || db == 0 || mode_name == 0)
+        return 0;
+    names = (char *)malloc((size_t)MAX_PKG * STRIDE);
+    if (names == 0)
+        return 0;
+    count = ez2_vfs_subdirs(g_root, names, STRIDE, MAX_PKG);
+    for (k = 0; k < count; k++) {
+        const char *folder = names + (size_t)k * STRIDE;
+        char dir[2048];
+        SongIni si;
+        ez2_song_entry *e;
+        int i, any = 0;
+
+        if (!ez2_vfs_child(g_root, folder, dir, sizeof dir))
+            continue;
+        if (!read_song_ini(dir, &si))
+            continue;
+        for (i = 0; i < si.nchart; i++)
+            if (ci_equal(si.charts[i].mode, mode_name))
+                any = 1;
+        if (!any)
+            continue;
+        if (ez2_songdb_find(db, si.key) != 0)
+            continue;                        /* shipped or merged already */
+        e = (ez2_song_entry *)realloc(db->entries,
+                                      (size_t)(db->count + 1) * sizeof *e);
+        if (e == 0)
+            break;
+        db->entries = e;
+        e = &db->entries[db->count];
+        memset(e, 0, sizeof *e);
+        snprintf(e->key, sizeof e->key, "%s", si.key);
+        snprintf(e->name, sizeof e->name, "%s", si.title);
+        for (i = 0; i < si.nchart; i++)
+            if (ci_equal(si.charts[i].mode, mode_name) &&
+                si.charts[i].tier >= 0 && si.charts[i].tier < EZ2_SONGDB_STEPS)
+                e->steps[si.charts[i].tier].level = si.charts[i].level;
+        db->count++;
+        add_to_group(db, si.category - 1, si.key);
+        added++;
+    }
+    free(names);
+    return added;
+}
+
+int ez2_usersongs_asset(const char *key, const char *kind, char *out, size_t n)
+{
+    char dir[2048];
+    SongIni si;
+    int a;
+
+    if (!ez2_usersongs_dir(key, dir, sizeof dir) || kind == 0 || out == 0)
+        return 0;
+    if (!read_song_ini(dir, &si))
+        return 0;
+    for (a = 0; a < 4; a++)
+        if (ci_equal(kind, kAssetKeys[a]) && si.asset[a][0])
+            return ez2_vfs_child(dir, si.asset[a], out, n);
+    return 0;
+}
+
+int ez2_usersongs_bga(const char *key, char *out, size_t n, int *start_ms)
+{
+    char dir[2048];
+    SongIni si;
+
+    if (!ez2_usersongs_dir(key, dir, sizeof dir) || out == 0)
+        return 0;
+    if (!read_song_ini(dir, &si) || si.bga[0] == 0)
+        return 0;
+    if (start_ms)
+        *start_ms = si.bga_start_ms;
+    return ez2_vfs_child(dir, si.bga, out, n);
+}

@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "ranking.h"
+#include "usersongs.h"
 #include "vfs.h"
 
 #include <stdio.h>
@@ -91,11 +92,19 @@ int ez2_ranking_path(const char *root, const char *mode_name,
     if (tier < 0 || tier > 3)
         tier = 0;
 
+    snprintf(name, sizeof name, "%srank_%s_%s%s",
+             g_alt_tables ? "e_" : "", mode_name, song, suffix[tier]);
+    /* A user-song package (usersongs.h) keeps its tables beside its charts,
+     * so nothing is written into the game tree for it. */
+    if (ez2_usersongs_dir(song, sound, sizeof sound)) {
+        if (ez2_vfs_child(sound, name, out, n))
+            return 1;
+        return (size_t)snprintf(out, n, "%s/%s", sound, name) < n;
+    }
+
     if (!ez2_vfs_child(root, "sound", sound, sizeof sound))
         return 0;
 
-    snprintf(name, sizeof name, "%srank_%s_%s%s",
-             g_alt_tables ? "e_" : "", mode_name, song, suffix[tier]);
     if (ez2_vfs_child(sound, name, out, n))
         return 1;
 

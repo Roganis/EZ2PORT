@@ -30,6 +30,8 @@
 #include "../ez2/chart.h"
 #include "../ez2/crypt.h"
 #include "../ez2/ezi.h"
+#include "../ez2/usersongs.h"
+#include "../ez2/cfgdir.h"
 #include "../ez2/vfs.h"
 #include "../ez2/cfgdir.h"
 #include "../ez2/pluginmsg.h"
@@ -1615,6 +1617,10 @@ static void strip_variant(char *sw)
 static void select_title_path(const char *mode_name, const ez2_song_entry *e,
                               char *out, size_t n)
 {
+    /* A user-song package carries its own plate (usersongs.h); the loader
+     * takes the literal path. */
+    if (ez2_usersongs_asset(e->key, "Songname", out, n))
+        return;
     if (mode_name && strncmp(mode_name, "CV2", 3) == 0) {
         char stem[160];
 
@@ -1841,7 +1847,9 @@ static void select_refresh(SelectState *st, const ez2_songdb *db,
         if (st->bigdisc) { ezTextureFree(st->bigdisc); st->bigdisc = 0; }
         snprintf(rel, sizeof rel, "system\\disc\\%s%s.abm",
                  db->entries[st->cursor].key, kSuffix[t]);
-        if (!ez2_vfs_resolve(root, rel, full, sizeof full)) {
+        if (ez2_usersongs_asset(db->entries[st->cursor].key, "Disc", full, sizeof full)) {
+            /* one disc for every tier of a package */
+        } else if (!ez2_vfs_resolve(root, rel, full, sizeof full)) {
             snprintf(rel, sizeof rel, "system\\disc\\%s.abm",
                      db->entries[st->cursor].key);
             if (!ez2_vfs_resolve(root, rel, full, sizeof full))
@@ -1855,7 +1863,8 @@ static void select_refresh(SelectState *st, const ez2_songdb *db,
         if (t != 0) {
             snprintf(rel, sizeof rel, "system\\disc\\%s.abm",
                      db->entries[st->cursor].key);
-            if (ez2_vfs_resolve(root, rel, full, sizeof full))
+            if (ez2_usersongs_asset(db->entries[st->cursor].key, "Disc", full, sizeof full) ||
+                ez2_vfs_resolve(root, rel, full, sizeof full))
                 st->bigdisc_nm = ezTextureLoad(full);
         }
         st->bigdisc_for = st->cursor;
@@ -3609,7 +3618,8 @@ static void select_eyecatch(const char *root, const char *song_key,
     int level = 0, hold = 0, frames = 0;
 
     (void)root;
-    snprintf(rel, sizeof rel, "system\\eyecatch\\%s.bmp", song_key);
+    if (!ez2_usersongs_asset(song_key, "Eyecatch", rel, sizeof rel))
+        snprintf(rel, sizeof rel, "system\\eyecatch\\%s.bmp", song_key);
     pic = ezTextureLoad(rel);
     mask = ezTextureLoad("system\\Channel_Eyecatch\\common\\Stage_Mask.bmp");
     plate = ezTextureLoad("system\\Channel_Eyecatch\\common\\Stage_1.bmp");
@@ -3981,7 +3991,8 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
             prev_for = st->cursor;
             snprintf(leaf, sizeof leaf, "system\\preview\\%s.ssf",
                      db->entries[st->cursor].key);
-            if (ez2_vfs_resolve(root, leaf, pp, sizeof pp) &&
+            if ((ez2_usersongs_asset(db->entries[st->cursor].key, "Preview", pp, sizeof pp) ||
+                 ez2_vfs_resolve(root, leaf, pp, sizeof pp)) &&
                 (prev = ezSoundLoad(pp)) != 0)
                 ezSoundPlay(prev, 1);
         }
@@ -5000,14 +5011,16 @@ static int run_result(const PlayResult *r, const char *player,
             int d = (int)r->id.tier;
 
             snprintf(rel, sizeof rel, "system\\SongName\\%s.abm", r->id.stem);
-            if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
+            if (ez2_usersongs_asset(r->id.stem, "Songname", pp, sizeof pp) ||
+                ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(songdraw, 1, 0, pp);
             snprintf(rel, sizeof rel, "system\\Result\\Lvfont\\LV%02d.abm",
                      r->level >= 0 && r->level < 100 ? r->level : 0);
             if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(songdraw, 2, 0, pp);
             snprintf(rel, sizeof rel, "system\\resultdisc\\%s.abm", r->id.stem);
-            if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
+            if (ez2_usersongs_asset(r->id.stem, "Disc", pp, sizeof pp) ||
+                ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(songdraw, 3, 0, pp);
             /* THE RADIO MODES' CELL 4 IS A CHANNEL TAG in the original's
              * ctor (Channel_Tag\<family>\<channel>, modes 6..9 - and
@@ -9829,9 +9842,18 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         }
         if (!bgkey[0])
             snprintf(bgkey, sizeof bgkey, "%s", id.stem);
-        if (o_bga && root && bgkey[0] &&
-            ez2_bga_open(root, bgkey, &bga) != EZ2_BGA_OK)
-            bga = 0;
+        if (o_bga && root && bgkey[0]) {
+            char mpath[2048];
+            int start_ms = 0;
+
+            /* A user-song package's movie, started at the bmson's first
+             * bga event (usersongs.h); otherwise the game tree's scene. */
+            if (ez2_usersongs_bga(bgkey, mpath, sizeof mpath, &start_ms)) {
+                if (ez2_bga_open_movie(mpath, start_ms / 1000.0, &bga) != EZ2_BGA_OK)
+                    bga = 0;
+            } else if (ez2_bga_open(root, bgkey, &bga) != EZ2_BGA_OK)
+                bga = 0;
+        }
     }
 
     /* --- THE READY COUNT, and the stage waits for it ------------------------
@@ -11383,6 +11405,7 @@ int main(int argc, char **argv)
     ez2_player_opts p2opts;
     const char *p2_order_arg = 0;
     const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0, *keys_path = 0;
+    const char *songs_arg = 0;
     char root_here[1024];
     int  exe_found = 0;          /* discovered here, not named with --exe */
     char log_default[sizeof root_here + 32];
@@ -11415,6 +11438,7 @@ int main(int argc, char **argv)
         if (strcmp(argv[i], "--exe") == 0 && i + 1 < argc)        exe = argv[++i];
         else if (strcmp(argv[i], "--song") == 0 && i + 1 < argc) song_arg = argv[++i];
         else if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc) mode_arg = argv[++i];
+        else if (strcmp(argv[i], "--songs") == 0 && i + 1 < argc) songs_arg = argv[++i];
         else if (strcmp(argv[i], "--tier") == 0 && i + 1 < argc) tier_arg = argv[++i];
         else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)  root = argv[++i];
         else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) {
@@ -11682,6 +11706,26 @@ int main(int argc, char **argv)
     /* NAME A SONG INSTEAD OF A PATH, which is what select does. The table
      * gives the chart folder and the tiers the mode offers; see
      * ez2/songdb.h. A chart path still works and still wins. */
+    /* USER SONGS: --songs DIR, else the config directory's `songs/` when it
+     * exists (usersongs.h; the packages tools/bmson2ez.py writes). */
+    {
+        char songs_dir[2048];
+
+        if (songs_arg)
+            snprintf(songs_dir, sizeof songs_dir, "%s", songs_arg);
+        else if (ez2_cfgdir())
+            snprintf(songs_dir, sizeof songs_dir, "%s/songs", ez2_cfgdir());
+        else
+            songs_dir[0] = 0;
+        if (songs_dir[0]) {
+            char probe[2048];
+            if (songs_arg || ez2_vfs_subdirs(songs_dir, probe, sizeof probe, 1) > 0) {
+                ez2_usersongs_set_root(songs_dir);
+                printf("user songs: %s\n", songs_dir);
+            }
+        }
+    }
+
     if (!chart_path && song_arg && root && mode_arg) {
         ez2_songdb db;
 

@@ -47,8 +47,36 @@ struct ez2_bga {
 #ifdef EZ2_HAVE_VIDEO
     ez2_video *vid;
     EzTexture *vidtex;
+    double     vid_start;        /* song seconds at which the movie's 0 is */
 #endif
 };
+
+int ez2_bga_open_movie(const char *path, double start_seconds, ez2_bga **out)
+{
+#ifdef EZ2_HAVE_VIDEO
+    ez2_video *v = 0;
+    ez2_bga *b;
+    int i;
+
+    if (path == 0 || out == 0)
+        return EZ2_BGA_ERR_ARG;
+    *out = 0;
+    if (ez2_video_open(path, &v) != EZ2_VIDEO_OK)
+        return EZ2_BGA_ABSENT;
+    b = (ez2_bga *)calloc(1, sizeof *b);
+    if (b == 0) { ez2_video_close(v); return EZ2_BGA_ERR_MEM; }
+    for (i = 0; i < EZ2_SCR_SECTIONS; i++)
+        b->sec[i].event = -1;
+    b->vid = v;
+    b->vid_start = start_seconds;
+    *out = b;
+    return EZ2_BGA_OK;
+#else
+    (void)path; (void)start_seconds;
+    if (out) *out = 0;
+    return EZ2_BGA_ABSENT;
+#endif
+}
 
 const char *ez2_bga_strerror(int err)
 {
@@ -448,7 +476,8 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
     /* BEHIND EVERYTHING, and stretched: every .spv in the library is 256x256
      * while the screen is 640x480, which is what the game does too - its
      * placeholder for this layer is Video_Blank_256.bmp. */
-    if (b->vid && ez2_video_advance(b->vid, seconds) >= 0) {
+    if (b->vid && seconds >= b->vid_start &&
+        ez2_video_advance(b->vid, seconds - b->vid_start) >= 0) {
         const unsigned char *px = ez2_video_pixels(b->vid);
 
         if (px) {
