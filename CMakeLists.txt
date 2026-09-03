@@ -154,6 +154,19 @@ endif()
 
 set(EZ2_RENDERER "gl" CACHE STRING "Platform backend: gl | sdlrenderer")
 
+# THE PORT'S OWN FONT. An imported song's title plate, version badge and
+# category label are rendered in the game's style from Roboto Bold
+# (third_party/fonts, Apache-2.0), which the build copies beside the
+# executable so ez2/ttf.c finds it without a system font.
+add_custom_target(ez2_fonts ALL
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/fonts
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+          ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/Roboto-Bold.ttf
+          ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/LICENSE-Apache-2.0.txt
+          ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/NOTICE.txt
+          ${CMAKE_CURRENT_BINARY_DIR}/fonts
+  COMMENT "fonts/Roboto-Bold.ttf -> the output folder")
+
 # --- the shippable folder ---------------------------------------------------
 #
 # `cmake --build <dir> --target dropin` stages exactly what a person copies
@@ -191,6 +204,13 @@ function(ez2_dropin_target)
          COMMAND ${CMAKE_COMMAND} -E copy_if_different
                  $<TARGET_FILE:SDL3::SDL3> ${stage})
   endif()
+  list(APPEND copies
+       COMMAND ${CMAKE_COMMAND} -E make_directory ${stage}/fonts
+       COMMAND ${CMAKE_COMMAND} -E copy_if_different
+               ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/Roboto-Bold.ttf
+               ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/LICENSE-Apache-2.0.txt
+               ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/NOTICE.txt
+               ${stage}/fonts)
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/dropin-README.txt.in
                  ${stage}/README.txt COPYONLY)
   add_custom_target(dropin

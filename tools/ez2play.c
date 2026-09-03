@@ -32,6 +32,8 @@
 #include "../ez2/ezi.h"
 #include "../ez2/usersongs.h"
 #include "../ez2/bmson.h"
+#include "../ez2/ttf.h"
+#include "../ez2/abm.h"
 #ifdef EZ2_HAVE_VIDEO
 #include "../media/audio.h"
 #include "../media/image.h"
@@ -1412,8 +1414,21 @@ typedef struct {
      * (ez2_songdb_category_view - m435070's rule). */
     int             cat;
     float           strip_scroll;
-    EzTexture      *catart[47];
+    /* 47 banks from the table, plus the port's own CUSTOM bank after them
+     * when user songs are on (usersongs.h): a label rendered in the strip's
+     * style, since there is no 48th Sortimage. `ncat` is the ring's size. */
+    EzTexture      *catart[EZ2_SONGDB_GROUPS];
+    int             ncat;
     int             cat_tried;
+    /* THE VERSION BADGE under the focused song's name - ani_Version.str
+     * (m_be8d8), its cell 1 the 128x16 Version\version_%02d plate the row's
+     * version index picks (songselectpage.cpp:77, m439f00), re-armed per
+     * wheel step and held from frame 0x78 once done. The index is the
+     * song.bin record's kind byte (0..18 = 1ST TRAX .. FINAL EX). A user
+     * song wears a "CUSTOM SONG" plate rendered in the same style. */
+    ez2_bga_clip   *verbadge;
+    int             verbadge_for;
+    int             verbadge_frame;
     /* THE TEXT LIST IS A TOGGLE, OFF BY DEFAULT ON THE GAME'S PAGE. The
      * keys modes' own select page has no text list at all - the disc art
      * carries the song's name, and the only list overlay in the original
@@ -1777,11 +1792,13 @@ static void select_free(SelectState *st)
         }
         if (st->lv23_bar)    { ezTextureFree(st->lv23_bar);    st->lv23_bar = 0; }
         if (st->lv23_shadow) { ezTextureFree(st->lv23_shadow); st->lv23_shadow = 0; }
-        for (k = 0; k < 47; k++)
+        for (k = 0; k < EZ2_SONGDB_GROUPS; k++)
             if (st->catart[k]) {
                 ezTextureFree(st->catart[k]);
                 st->catart[k] = 0;
             }
+        if (st->verbadge) { ez2_bga_clip_free(st->verbadge); st->verbadge = 0; }
+        st->verbadge_for = -1;
         for (k = 0; k < 48; k++)
             if (st->rankglyph[k]) {
                 ezTextureFree(st->rankglyph[k]);
@@ -1798,6 +1815,75 @@ static void select_free(SelectState *st)
     st->songrank_for = -1;
     ez2_bga_clip_free(st->disccur);
     st->disccur = 0;
+}
+
+/* A label rendered with the port's TrueType face (ttf.h) into a texture:
+ * white-on-black coverage becomes straight alpha under `rgb`, so the strip's
+ * tint applies to it as it does to the shipped art. */
+static EzTexture *label_texture(const char *text, int w, int h, int x, int baseline,
+                                float cap, int align, unsigned rgb)
+{
+    static char font[1024];
+    static int font_state;
+    unsigned char *gray, *rgba;
+    EzTexture *t = 0;
+    int i;
+
+    if (font_state == 0)
+        font_state = ez2_ttf_find(font, sizeof font) ? 1 : -1;
+    if (font_state < 0)
+        return 0;
+    gray = (unsigned char *)calloc((size_t)w * h * 3, 1);
+    rgba = (unsigned char *)calloc((size_t)w * h * 4, 1);
+    if (gray && rgba && ez2_ttf_render_at(font, text, gray, w, h, x, baseline, cap, align)) {
+        for (i = 0; i < w * h; i++) {
+            rgba[i * 4 + 0] = (unsigned char)(rgb >> 16);
+            rgba[i * 4 + 1] = (unsigned char)(rgb >> 8);
+            rgba[i * 4 + 2] = (unsigned char)rgb;
+            rgba[i * 4 + 3] = gray[i * 3];
+        }
+        t = ezTextureFromPixels(rgba, w, h);
+    }
+    free(gray);
+    free(rgba);
+    return t;
+}
+
+/* The "CUSTOM SONG" version plate for a user song: the Version\version_NN
+ * style (128x16, right-aligned ink to x=123, eight-pixel capitals on row 12,
+ * the art's cyan), written once per run beside the packages so the badge
+ * clip can take it as a texture path like any other. 0 for a shipped song. */
+static int custom_version_plate(const char *key, char *out, size_t n)
+{
+    static int made;                 /* 0 untried, 1 written, -1 cannot */
+    static char path[2048];
+    char font[1024], dir[2048];
+
+    if (!ez2_usersongs_dir(key, dir, sizeof dir))
+        return 0;
+    if (made == 0) {
+        unsigned char plate[128 * 16 * 3];
+        int i;
+
+        made = -1;
+        memset(plate, 0, sizeof plate);
+        if (ez2_ttf_find(font, sizeof font) &&
+            ez2_ttf_render_at(font, "CUSTOM SONG", plate, 128, 16, 123, 12, 8.0f, 0)) {
+            for (i = 0; i < 128 * 16; i++) {
+                unsigned v = plate[i * 3];
+                plate[i * 3 + 0] = (unsigned char)(70 * v / 255);
+                plate[i * 3 + 1] = (unsigned char)(225 * v / 255);
+                plate[i * 3 + 2] = (unsigned char)(255 * v / 255);
+            }
+            snprintf(path, sizeof path, "%s/version_custom.abm", ez2_usersongs_root());
+            if (ez2_abm_write(path, plate, 128, 16))
+                made = 1;
+        }
+    }
+    if (made < 0)
+        return 0;
+    snprintf(out, n, "%s", path);
+    return 1;
 }
 
 static void select_refresh(SelectState *st, const ez2_songdb *db,
@@ -1911,6 +1997,25 @@ static void select_refresh(SelectState *st, const ez2_songdb *db,
         char full[2048];
         if (ez2_vfs_resolve(root, "system\\SongSelect\\TT_DiscCur.str", full, sizeof full))
             st->disccur = ez2_bga_clip_open(full);
+    }
+    if (!st->verbadge) {
+        char full[2048];
+        if (ez2_vfs_resolve(root, "system\\SongSelect\\Version\\ani_Version.str", full, sizeof full))
+            st->verbadge = ez2_bga_clip_open(full);
+        st->verbadge_for = -1;
+    }
+    if (st->verbadge && st->cursor >= 0 && st->cursor < db->count &&
+        st->verbadge_for != st->cursor) {
+        const ez2_song_entry *e = &db->entries[st->cursor];
+        char plate[2048];
+        int kind = e->kind >= 0 && e->kind <= 18 ? e->kind : 0;
+
+        if (!custom_version_plate(e->key, plate, sizeof plate))
+            snprintf(plate, sizeof plate,
+                     "System\\SongSelect\\Version\\version_%02d.bmp", kind);
+        ez2_bga_clip_set_texture(st->verbadge, 1, 0, plate);
+        st->verbadge_frame = 0;
+        st->verbadge_for = st->cursor;
     }
 
     if (st->charts_for == st->cursor)
@@ -2456,20 +2561,27 @@ static void draw_cat_strip(SelectState *st)
         char p[64];
 
         st->cat_tried = 1;
-        for (i = 0; i < 47; i++) {
+        st->ncat = ez2_usersongs_root() ? EZ2_SONGDB_GROUPS : EZ2_SONGDB_CATEGORIES;
+        for (i = 0; i < EZ2_SONGDB_CATEGORIES; i++) {
             snprintf(p, sizeof p,
                      "System\\SongSelect\\Sortimage\\category_%02d.bmp", i + 1);
             st->catart[i] = ezTextureLoad(p);
         }
+        /* the CUSTOM bank's label, in the Sortimage style: 128x16, centred,
+         * nine-pixel capitals on row 12, white for the strip's tint */
+        if (st->ncat > EZ2_SONGDB_CATEGORIES)
+            st->catart[EZ2_SONGDB_CATEGORIES] =
+                label_texture("CUSTOM", 128, 16, 64, 12, 9.0f, 1, 0xffffff);
     }
     ezSetBlend(2, 2);
-    for (i = 0; i < 47; i++) {
+    for (i = 0; i < st->ncat; i++) {
+        float ring = (float)st->ncat * 100.0f;
         float pos = (float)i * 100.0f - st->strip_scroll;
 
-        if (pos > 2350.0f)
-            pos -= 4700.0f;
-        if (-2350.0f > pos)
-            pos += 4700.0f;
+        if (pos > ring / 2)
+            pos -= ring;
+        if (-ring / 2 > pos)
+            pos += ring;
         if (2500.0f > pos && pos > -1500.0f && st->catart[i])
             draw_texture(st->catart[i], pos * 0.45f + 10.0f, 58.0f,
                          0.0f, 0.0f,
@@ -2483,26 +2595,27 @@ static void draw_cat_strip(SelectState *st)
  * rewrap into [0, 4700]. */
 static void ease_cat_strip(SelectState *st)
 {
+    float ring = (float)(st->ncat ? st->ncat : EZ2_SONGDB_CATEGORIES) * 100.0f;
     float target = (float)st->cat * 100.0f;
     float delta = target - st->strip_scroll;
     float t;
 
-    if (delta > 2350.0f) {
-        st->strip_scroll -= (4700.0f - delta) * 0.33333334f;
+    if (delta > ring / 2) {
+        st->strip_scroll -= (ring - delta) * 0.33333334f;
     } else {
         t = delta;
-        if (-2350.0f > delta)
-            t = delta + 4700.0f;
+        if (-ring / 2 > delta)
+            t = delta + ring;
         st->strip_scroll += t * 0.33333334f;
     }
     if (1.0f > delta && delta > -1.0f)
         st->strip_scroll = target;
-    if (-4699.0f > delta && delta > -4701.0f)
+    if (-(ring - 1.0f) > delta && delta > -(ring + 1.0f))
         st->strip_scroll = target;
-    if (st->strip_scroll > 4700.0f)
-        st->strip_scroll -= 4700.0f;
+    if (st->strip_scroll > ring)
+        st->strip_scroll -= ring;
     if (0.0f > st->strip_scroll)
-        st->strip_scroll += 4700.0f;
+        st->strip_scroll += ring;
 }
 
 /* One difficulty plate - drawDifficulty @0x432930 (src/songselectdiff.cpp,
@@ -3261,6 +3374,17 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             ez2_bga_clip_draw(st->disccur,
                               (int)(st->disccur_frame %
                                     (unsigned)ez2_bga_clip_frames(st->disccur)));
+        /* The version badge: m439f00 ticks it every frame and, once done,
+         * seeks to 0x78 and ticks on - so frames 0..119 play once and
+         * 120..end cycle. */
+        if (st->verbadge && ez2_bga_clip_frames(st->verbadge) > 0) {
+            int n = ez2_bga_clip_frames(st->verbadge), f = st->verbadge_frame;
+
+            if (f >= n)
+                f = n > 0x78 ? 0x78 + (f - n) % (n - 0x78) : n - 1;
+            ez2_bga_clip_draw(st->verbadge, f);
+            st->verbadge_frame++;
+        }
 
         /* The BPM readout, at the update tick's own coordinates - every
          * page arm calls m434080(235, 250, f84, ...). */
@@ -4608,7 +4732,9 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                 if (pm == EZ2_MODE_CV2)
                     break;
                 if (ev[i].channel == EZ_IN_EFFECT3) {       /* page down */
-                    if (v >= 0x2e)
+                    /* the wrap at 0x2e - the last bank - is one further
+                     * with the port's CUSTOM bank on the ring */
+                    if (v >= (st->ncat ? st->ncat : EZ2_SONGDB_CATEGORIES) - 1)
                         st->cat = 0;
                     else if (pm == EZ2_MODE_RUBY && v >= 0x1e && v <= 0x24)
                         st->cat = 0x25;
@@ -4625,7 +4751,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                         else
                             st->cat = v - 1;
                     } else {
-                        st->cat = 0x2e;
+                        st->cat = (st->ncat ? st->ncat : EZ2_SONGDB_CATEGORIES) - 1;
                     }
                 }
 
@@ -11414,6 +11540,20 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
 
 int main(int argc, char **argv)
 {
+    /* the port's own Roboto Bold sits in fonts/ beside the executable (the
+     * build copies it there) or in the source tree's third_party/ */
+    if (argc > 0 && argv[0]) {
+        char exe_dir[1024];
+        char *slash;
+
+        snprintf(exe_dir, sizeof exe_dir, "%s", argv[0]);
+        slash = strrchr(exe_dir, '/');
+#ifdef _WIN32
+        { char *bs = strrchr(exe_dir, '\\'); if (bs && (!slash || bs > slash)) slash = bs; }
+#endif
+        if (slash) { *slash = 0; ez2_ttf_set_dir(exe_dir); }
+        else ez2_ttf_set_dir(".");
+    }
     const char *exe = 0, *chart_path = 0, *root = 0, *shot = 0;
     const char *audio_excl = 0, *audio_device = 0;
     int audio_backend = -1;
@@ -12351,7 +12491,19 @@ tables_done:
             for (i = 0; i < SELECT_CACHE; i++)
                 st.rowtex[i].idx = -1;
             if (have_db)
-                seed_page(&db, song_arg ? -1 : 0, &page);
+                /* EZ2_SELECT_CAT=<0-based bank> opens the wheel on that
+             * category - a screenshot hook, like EZ2_PANEL_DEMO. */
+            {
+                const char *sc = getenv("EZ2_SELECT_CAT");
+                int open_cat = song_arg ? -1 : 0;
+
+                if (sc && sc[0] && atoi(sc) >= 0 && atoi(sc) < EZ2_SONGDB_GROUPS) {
+                    open_cat = atoi(sc);
+                    st.cat = open_cat;
+                    st.strip_scroll = (float)open_cat * 100.0f;
+                }
+                seed_page(&db, open_cat, &page);
+            }
             /* --song starts the cursor there AND plays it straight away, which
              * is what makes the whole chain runnable with nobody at the
              * keyboard. --tier picks which of its charts. */

@@ -384,3 +384,29 @@ Roboto, Open Sans, Liberation Sans, DejaVu Sans, or Windows' Arial / Segoe
 UI Bold, `EZ2_TITLE_FONT=<file>` to name one - sized by the face's capital
 height and squeezed to fit a long title; the Python tool does the same with
 Pillow. With no TrueType face at all, the game's bitmap font as before.
+
+## 10. The font, the badge and the category (2026-09-03, later)
+
+* **Roboto Bold ships with the port** - `third_party/fonts/` (Apache-2.0,
+  ATTRIBUTION.md), copied to `fonts/` beside the executable by the build
+  and into the drop-in folder. `ez2/ttf.c` looks there first, so no system
+  font is needed; `EZ2_TITLE_FONT` still overrides.
+* **The version badge under the focused song's name is now drawn for
+  every song**: `ani_Version.str` (m_be8d8), its cell 1 the 128x16
+  `Version\version_NN` plate picked by the song's version index, which is
+  the `song.bin` record's kind byte (0..18 = 1ST TRAX .. FINAL EX - the
+  table's 436 songs use exactly those nineteen values). Re-armed per wheel
+  step, held from frame 0x78 once done (m439f00). It was audit item 3.14's
+  "missing". An imported song wears a "CUSTOM SONG" plate rendered once per
+  run in the same style (right-aligned to x=123, eight-pixel capitals on
+  row 12, the art's cyan) to `<songs>/version_custom.abm`.
+* **A CUSTOM category**: the song table's 47 groups get a 48th
+  (`EZ2_SONGDB_GROUPS`), the default for a package's `song.ini` when it
+  names none; the select's strip becomes a 48-bank ring when user songs are
+  on, with a "CUSTOM" label rendered in the Sortimage style (128x16,
+  centred, nine-pixel capitals) for the bank that has no art. On the ring
+  it sits after the game's last bank (`category_47`, "OTH") and before its
+  first ("HOT"), so it is one step left of the opening page. The pager's
+  wrap moved from bank 0x2e to the ring's end.
+* `EZ2_SELECT_CAT=<0-based bank>` opens the wheel on a bank (a screenshot
+  hook, like EZ2_PANEL_DEMO).

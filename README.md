@@ -396,7 +396,9 @@ the package layout and what a bmson can carry that EZ2AC cannot.
     ./port/ez2port.sh StreetMix --songs /path/to/songs
 
 `ez2play --songs DIR --import FOLDER` converts one folder and exits;
-`tools/bmson2ez.py` is the same converter as a Python tool.
+`tools/bmson2ez.py` is the same converter as a Python tool. Imported songs
+get their own **CUSTOM** category, the last bank on the strip (one step left
+of HOT), and wear a "CUSTOM SONG" version badge under the name.
 
 ## A whole session
 

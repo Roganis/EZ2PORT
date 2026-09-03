@@ -13,8 +13,23 @@
 #include <stdlib.h>
 #include <string.h>
 
+static char g_dir[1024];
+
+void ez2_ttf_set_dir(const char *dir)
+{
+    if (dir && dir[0])
+        snprintf(g_dir, sizeof g_dir, "%s", dir);
+    else
+        g_dir[0] = 0;
+}
+
 int ez2_ttf_find(char *out, size_t n)
 {
+    static const char *const own[] = {
+        "%s/fonts/Roboto-Bold.ttf",
+        "%s/../third_party/fonts/Roboto-Bold.ttf",
+        "%s/third_party/fonts/Roboto-Bold.ttf",
+    };
     static const char *const cands[] = {
         "/usr/share/fonts/TTF/Roboto-Bold.ttf",
         "/usr/share/fonts/roboto/Roboto-Bold.ttf",
@@ -39,6 +54,17 @@ int ez2_ttf_find(char *out, size_t n)
         snprintf(out, n, "%s", env);
         return 1;
     }
+    if (g_dir[0])
+        for (i = 0; i < sizeof own / sizeof own[0]; i++) {
+            char p[2048];
+            snprintf(p, sizeof p, own[i], g_dir);
+            f = fopen(p, "rb");
+            if (f) {
+                fclose(f);
+                snprintf(out, n, "%s", p);
+                return 1;
+            }
+        }
     for (i = 0; i < sizeof cands / sizeof cands[0]; i++) {
         f = fopen(cands[i], "rb");
         if (f) {
@@ -76,6 +102,13 @@ int ez2_ttf_render(const char *font_path, const char *text,
                    unsigned char *rgb, int w, int h,
                    int right_x, int baseline_y, float cap_px)
 {
+    return ez2_ttf_render_at(font_path, text, rgb, w, h, right_x, baseline_y, cap_px, 0);
+}
+
+int ez2_ttf_render_at(const char *font_path, const char *text,
+                      unsigned char *rgb, int w, int h,
+                      int right_x, int baseline_y, float cap_px, int align)
+{
     unsigned char *data;
     size_t n;
     stbtt_fontinfo font;
@@ -112,10 +145,12 @@ int ez2_ttf_render(const char *font_path, const char *text,
         width += adv * scale;
         prev = cp;
     }
-    if (width > right_x - 6 && width > 0)
-        scale *= (right_x - 6) / width, width = (float)(right_x - 6);
-
-    pen = right_x - width;
+    {
+        float room = align == 0 ? right_x - 6 : align == 1 ? (float)w - 6 : (float)(w - right_x - 6);
+        if (width > room && width > 0)
+            scale *= room / width, width = room;
+    }
+    pen = align == 0 ? right_x - width : align == 1 ? right_x - width / 2 : (float)right_x;
     prev = 0;
     for (s = text; *s; ) {
         int cp = utf8_next(&s), adv, lsb, gx0, gy0, gx1, gy1, gw, gh, gx, gy;

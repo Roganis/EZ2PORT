@@ -72,6 +72,15 @@ file). Used by `ez2/ttf.c` to rasterise an imported song's title plate from
 a TrueType face found on the machine (or `EZ2_TITLE_FONT`). No font file is
 shipped with the port.
 
+## Roboto Bold
+
+`third_party/fonts/Roboto-Bold.ttf` - Copyright 2011 Google Inc., Apache
+License 2.0 (`third_party/fonts/LICENSE-Apache-2.0.txt`, `NOTICE.txt`). The
+face the game's own songname plates appear to be set in; the port renders an
+imported song's title plate, version badge and category label with it
+(ez2/ttf.c). The build copies the three files to `fonts/` beside the
+executable and into the drop-in folder.
+
 ## Rules when reusing it — these are obligations, not style
 
 1. **Keep every copyright and licence notice intact.** Do not strip kasaski's

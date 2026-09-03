@@ -20,8 +20,20 @@
 extern "C" {
 #endif
 
-/* The first usable face from the search list (or EZ2_TITLE_FONT); 1 if found. */
+/* Where the port's OWN copy lives: `<dir>/fonts/Roboto-Bold.ttf` (the build
+ * copies it beside the executable) or `<dir>/../third_party/fonts/` (a build
+ * tree). Set from the executable's folder; searched before the system. */
+void ez2_ttf_set_dir(const char *dir);
+
+/* The first usable face: EZ2_TITLE_FONT, the port's own Roboto Bold, then
+ * the system's bold sans faces; 1 if found. */
 int ez2_ttf_find(char *out, size_t n);
+
+/* As ez2_ttf_render, with `align`: 0 = the ink ends at `x`, 1 = centred on
+ * `x`, 2 = starts at `x`. */
+int ez2_ttf_render_at(const char *font_path, const char *text,
+                      unsigned char *rgb, int w, int h,
+                      int x, int baseline_y, float cap_px, int align);
 
 /* Render `text` (UTF-8) white on black into a top-down RGB buffer of w x h:
  * capitals `cap_px` tall, the last glyph ending at `right_x`, the baseline

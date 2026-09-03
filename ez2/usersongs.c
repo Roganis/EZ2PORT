@@ -96,7 +96,7 @@ static int read_song_ini(const char *dir, SongIni *si)
     size_t n, pos = 0;
 
     memset(si, 0, sizeof *si);
-    si->category = 1;
+    si->category = EZ2_SONGDB_GROUPS;          /* the port's CUSTOM category */
     if (!ez2_vfs_child(dir, "song.ini", path, sizeof path))
         return 0;
     text = ez2_file_read(path, &n);
@@ -144,7 +144,7 @@ static int read_song_ini(const char *dir, SongIni *si)
                     snprintf(si->title, sizeof si->title, "%s", val);
                 else if (ci_equal(key, "Category")) {
                     int c = atoi(val);
-                    if (c >= 1 && c <= EZ2_SONGDB_CATEGORIES)
+                    if (c >= 1 && c <= EZ2_SONGDB_GROUPS)
                         si->category = c;
                 }
             } else if (ci_equal(section, "Charts")) {

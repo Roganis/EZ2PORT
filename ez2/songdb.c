@@ -185,7 +185,7 @@ int ez2_songdb_category_view(const ez2_songdb *db, int cat,
     int found = 0;
     int i, j;
 
-    if (db == 0 || view == 0 || cat < 0 || cat >= EZ2_SONGDB_CATEGORIES)
+    if (db == 0 || view == 0 || cat < 0 || cat >= EZ2_SONGDB_GROUPS)
         return 0;
     for (i = 0; i < db->groups[cat].count && found < max; i++) {
         for (j = 0; j < db->count; j++) {
@@ -243,7 +243,7 @@ void ez2_songdb_free(ez2_songdb *db)
     free(db->entries);
     db->entries = 0;
     db->count = 0;
-    for (g = 0; g < EZ2_SONGDB_CATEGORIES; g++) {
+    for (g = 0; g < EZ2_SONGDB_GROUPS; g++) {
         free(db->groups[g].keys);
         db->groups[g].keys = 0;
         db->groups[g].count = 0;

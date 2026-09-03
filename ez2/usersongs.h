@@ -58,7 +58,8 @@ int ez2_usersongs_dir(const char *key, char *out, size_t n);
 
 /* Append every package that offers charts for `mode_name` to `db`: one entry
  * per song (key, title as the name, the four tier levels) and its key into
- * the song.ini's category group (1..47; 1 when unsaid). Returns how many
+ * the song.ini's category group (1..48; 48, the port's own CUSTOM category
+ * after the game's 47, when unsaid). Returns how many
  * were added. Idempotent for a table that already holds the key. */
 int ez2_usersongs_merge(struct ez2_songdb *db, const char *mode_name);
 

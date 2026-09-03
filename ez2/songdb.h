@@ -55,6 +55,9 @@ extern "C" {
 #define EZ2_SONGDB_STEPS 4
 #define EZ2_SONGDB_RECORD 0x56
 #define EZ2_SONGDB_CATEGORIES 47
+/* The table's 47 groups plus ONE the port adds for its user songs (the
+ * "CUSTOM" category the select shows after the game's own; usersongs.h). */
+#define EZ2_SONGDB_GROUPS     (EZ2_SONGDB_CATEGORIES + 1)
 
 typedef struct ez2_song_level {
     int   level;      /* the difficulty number the select screen prints */
@@ -84,7 +87,7 @@ typedef struct ez2_song_group {
 typedef struct ez2_songdb {
     int             count;
     ez2_song_entry *entries;
-    ez2_song_group  groups[EZ2_SONGDB_CATEGORIES];
+    ez2_song_group  groups[EZ2_SONGDB_GROUPS];
 } ez2_songdb;
 
 /* Decrypt and parse `song.bin`. `exe_path` is the user's own unpacked
