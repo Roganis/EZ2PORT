@@ -5,7 +5,8 @@
 # name entry -> outro, with the game's own art, sounds and transitions.
 #
 # Configuration comes from, in order:
-#   1. arguments:      ez2port.sh [MODE] [extra ez2play args...]
+#   1. arguments:      ez2port.sh [MODE] [extra ez2play args...]   (a leading
+#                      --flag is passed through, e.g. ez2port.sh --songs DIR)
 #   2. environment:    EZ2_ROOT, EZ2_EXE, EZ2_MODE
 #   3. config file:    ~/.config/ez2port.conf   (KEY=VALUE lines)
 #
@@ -40,8 +41,13 @@ ENV_MODE="${EZ2_MODE:-}"
 
 [ -f "$CONF" ] && . "$CONF"
 
-MODE="${1:-${ENV_MODE:-${EZ2_MODE:-}}}"
-[ $# -gt 0 ] && shift
+# A first argument that starts with "--" is an ez2play flag, not a mode -
+# `ez2port.sh --songs DIR` must not become `--mode --songs`.
+MODE="${ENV_MODE:-${EZ2_MODE:-}}"
+if [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; then
+    MODE="$1"
+    shift
+fi
 
 ROOT="${ENV_ROOT:-${EZ2_ROOT:-}}"
 EXE="${ENV_EXE:-${EZ2_EXE:-}}"
