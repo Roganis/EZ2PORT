@@ -210,7 +210,20 @@ port would read the source and get the behaviour wrong.
   `m406050` call; `KGraphics::m406050` @0x406050 for what each bit means
   (bit 0 fullscreen, bit 1 stereo-request, bit 2 build the z-buffer, bit 3
   suppresses DDSCL_MULTITHREADED in `m405680` @0x405680).
-- **status**: open
+- **status**: done (2026-09-03) - **not an issue, the dead term is the
+  original's.** The bytes at 0x4061ed..0x406225 are `mov edx,[esi+0x4c];
+  neg edx; sbb edx,edx; and edx,4; or edi,edx; or edi,4` - the unconditional
+  `or edi,4` is in the ORIGINAL, so the `m_fullscreen` term is dead there
+  too and the reconstruction is byte-faithful here (the 99.38% residue is
+  elsewhere in the function). And the field really is never written: no
+  store to +0x4c of this object exists anywhere in `.text` (every `+0x4c`
+  store in 0x404000..0x40d000 is `esp`-relative), the ctor @0x405f80 does
+  not touch it, and the .ini answer goes to a local and to flags bit 0. So
+  the header comment was the wrong part; `include/ez2acapp.h` now says
+  "never written, one dead read" instead of "the .ini's FullScreen answer",
+  and the flags line in `src/obj405f80.cpp` carries the 0x406225 note. For
+  the port: treat the field as nonexistent; the fullscreen decision is the
+  local and bit 0.
 
 ### Record what the `m_pairs` pair actually holds, at `m40f650` @0x40f650
 
@@ -238,9 +251,28 @@ port would read the source and get the behaviour wrong.
   recoverable by reading three TUs at once.
 - **evidence**: @0x40f800, @0x40f7b0, @0x40f650, @0x40fbf0, @0x40f880, and
   the `f04` bit-0 carve in `src/ksoundds.cpp`.
-- **status**: open. The port has NOT changed its audio layer on this - the
-  behavioural difference (a retriggered keysound ringing on instead of being
-  cut) wants confirming against the real game first.
+- **status**: done (2026-09-03) - **the reading above is correct and is now
+  recorded** in `m40f650`'s header (src/kezplayertable.cpp) and `m40f880`'s
+  (src/kezplayerreset.cpp): word 0 = the loader's own sample, borrowed
+  (only ever cleared), word 1 = the `_CreateSample` clone, owned (freed),
+  made only for a static sample (bit 0 of +0x04 clear; a stream keeps one
+  voice). All three functions are at 100% except m40f880 (82%, an
+  induction-variable merge, semantics verified).
+
+  **But the behavioural conclusion is narrower than "ringing on", and the
+  port's current layer is RIGHT for the common case.** The channel a note
+  goes to is `entries[lane]` - the event walk @0x40ffa0 / src/kezplayerslots.cpp:248
+  indexes the channel by the record's lane byte, one channel per lane. A
+  retrigger of the SAME sample id on the SAME lane hits `m40fbf0`'s early
+  `if (w == a->field_0x0c) return 1` - it never re-picks a voice - and then
+  `m40f520` stops, rewinds and plays that same voice: a CUT and restart,
+  exactly what `platform/common/ezaudio.c` does. The two voices only come
+  into play when the same sample id is bound on TWO lanes (each bind
+  steps the round-robin, so the lanes get different buffers and overlap),
+  or when a lane rebinds to a different id and back. So: keep the
+  per-sample restart; if you want the original's exact behaviour, give a
+  static sample two voices and let each LANE keep its own, alternating on
+  rebind. Streams: one voice, always cut.
 
 ### Mark `Obj40D230::m40d700` @0x40d700's uninitialized `fill` as a porting landmine
 
@@ -253,7 +285,9 @@ port would read the source and get the behaviour wrong.
   0x80 at 8-bit), so the note is worth having in the source next to the flag.
 - **evidence**: @0x40d700, the `else` arm where `streamPos + 0x5800 < fc`
   leaves `fill` unset.
-- **status**: open
+- **status**: done (2026-09-03) - a PORTING LANDMINE paragraph now sits in
+  the function's header in src/obj40d4e0.cpp, right after the C4700 note:
+  initialise `fill` to 0 on that path, do not reproduce the read.
 
 ---
 
@@ -291,10 +325,43 @@ port would read the source and get the behaviour wrong.
   call site without costing a callee. A missing receiver is exactly the
   shape the cross-jump explanation would hide.
 
-- **status**: open. The port draws the holder at its twin's origin
-  (833 - f_20c6c0, 317) rather than the ctor's pinned (322, 316), because
-  the twin's is rewritten every frame and a stacked pair almost certainly
-  shares one - that is a guess and the real arm would settle it.
+- **status**: done (2026-09-03) - **there is no missing tick. m_c07c4 is
+  dead in the ORIGINAL BYTES, and the cabinet's persistent preview has a
+  different, bytes-backed mechanism.**
+
+  The proof does not go through the 83% reconstruction of update at all: a
+  scan of the whole `.text` for the displacement 0xc07c4 finds SIX
+  references - the member ctor in the director ctor (0x4355d8), the attach
+  (0x438888), the origin stores through edi (0x4388bb/0x4388c3, which is
+  why +0x214/+0x218 off it appear nowhere), the setCell (0x4389fa), the
+  member dtor in the director dtor @0x431090 (0x43123d), and two EH unwind
+  funclets past the game code (0x484b37, 0x484dfe). The ctor is one
+  function from 0x435390 to its `ret` at 0x438ca6 (no other `ret` in the
+  span), so none of those sites is a hidden neighbour. The only way to
+  reach the chart without naming its offset is relative to its twin
+  (0xc07c4 = 0xc05a8 + 0x21c, and update holds `&m_c05a8` in edi), and
+  the displacements 0x21c, 0x430 and 0x434 occur NOWHERE in
+  0x443380..0x448700 (update, update2 and everything between). Attach
+  @0x4028b0 registers nothing (pure local state), so an engine-side draw
+  list is not a route either. The original never ticks or draws it.
+
+  **What keeps the plate on screen is the ONE-SHOT twin's re-arm.** In all
+  three of update's arms (bytes 0x4436f3..0x443702; src/songselectupdate.cpp:243,
+  363, 520):
+
+      (a quoted block of the reconstruction is left out of this copy)
+
+  `isDone` @0x402970 is `f20c >= head->fc` (every row past its last key);
+  `seek(n)` @0x402d60 does `if (f8 > n) reset(); while (f8 < n) step();`
+  - it rewinds the finished chart to tick 16 and steps it back there. So
+  STYLE_SELECT.str plays its intro (ticks 0..15) exactly once and then
+  cycles ticks 16..end forever: the plate never leaves. A player that
+  "flashes and leaves nothing" is a port that ticks the one-shot to its
+  end and stops - port the `isDone -> seek(0x10)` re-arm and drop the
+  holder draw. The origin question is then moot: the original draws ONE
+  chart here, at (833 - f_20c6c0, 317) every frame (the ctor's (322, 316)
+  is overwritten before the first tick; the bytes at 0x4436ce..0x4436e6
+  confirm the per-frame write).
 
 ### `rankingfall` - WITHDRAWN, it is played and I mis-grepped
 
@@ -341,14 +408,51 @@ origin, so the pointer clause clears it):
   for the scanline that IS ticked; and update @0x443380's callcmp note,
   which explains a 47-site shortfall as cross-jumped arms and cannot see a
   missing RECEIVER (same callee, one fewer site).
-- **status**: open, and **the title's scanline is now CONFIRMED REAL** -
-  the project owner checked the cabinet 2026-08-30 and its title screen
-  has a scanline. That is the SECOND of these confirmed after m_c07c4, so
-  the pattern is not a coincidence and the remaining six should be treated
-  as missing ticks rather than dead art until someone says otherwise. The
-  port draws the title's scanline now (over the background chart, under
-  the logo - the position is by analogy with the mode select's own, since
-  the tick is the missing part); it draws none of the other six.
+- **status**: done (2026-09-03) - **all eight are dead in the original
+  bytes; none is a missing tick.** Same method as m_c07c4 above, per
+  chart: every `.text` reference to the displacement, the enclosing
+  function resolved by its real `ret` (each ctor range was checked for
+  interior function ends - the title ctor's only `ret` is at 0x44f2da,
+  the mode select's at 0x44c668, the ranking's at 0x45984e), and a check
+  for indexed (SIB) addressing off each chart array's base:
+
+      title      m_10a4   0x44ea9b, 0x44f092 - both in the ctor @0x44e9b0
+                          (member ctor, attach); nothing else
+      modeselect m_2904   0x44c273 - the ctor @0x44b8f0; the two
+                          `mov ecx,[esi+0x2904]` at 0x4518e9/0x4518f4 are
+                          ResultDirector::update2 reading ITS OWN +0x2904
+                          (a different class)
+      modeselect m_2b20   0x44c29a - the ctor; 0x451534 / 0x452d27 are
+                          again the result director's own layout
+      songselect m_bd7f8  0x435471 (member ctor), 0x437998 (attach) - the
+      / bda14 / bdc30 /   ctor @0x435390 only, plus the dtor @0x431090
+      bde4c               (0x43133d..0x43136d) and the EH funclets. The
+                          array they sit in (m_bd3c0.., stride 0x21c) is
+                          addressed only by plain `lea ecx,[reg+off]` -
+                          the two ticked members have five sites each in
+                          update, the four after them have none, and no
+                          `(%reg,%idx,1)` form exists off 0xbd3c0/0xbd5dc
+      ranking    m_1310   0x457b78, 0x45957e - the ctor @0x457a90; 0x4567ba
+                          is the dtor @0x456750
+
+  Same for the neighbours 0x26e8/0x24cc/0x2094 (mode select) and
+  0xe88/0x10f4: only plain `lea`, all inside ctor/dtor/update as the
+  reconstruction already has them. The reconstructions' ctor arms are
+  correct and the ticks are absent because the ORIGINAL has none.
+
+  So the two cabinet confirmations need another explanation than a
+  missing receiver, and one of them has it: the STYLE preview is the
+  one-shot's `seek(0x10)` re-arm (m_c07c4 entry above). For the title's
+  scanline, the charts the title DOES tick every frame are
+  `TitleLoop\Title.str` (m_1d4, looping, first thing in update
+  @0x44df60), `Logo\Logo.str` (m_12c0) and the mode-specific m_a48 - the
+  scanline the cabinet shows is almost certainly a row INSIDE one of
+  those, Title.str first (the mode select needed a separate bg\Scanline
+  chart because its layout chart is a different file). The port has the
+  .str parser: check Title.str's rows for the scanline texture before
+  keeping the synthetic draw. If the cabinet's title has a scanline and
+  Title.str has no such row, the cabinet is running a different build
+  than this binary - the bytes leave no third option.
 
 ### Withdrawn from the earlier sound sweep: the result's bonus voice
 
@@ -388,7 +492,16 @@ choice is still unchallenged.
   guard plus `setKind(h, (g_1b5f2e0 != 0) + 1)` in the stage setup, and on
   autoplay's kind 2 being what makes autoplay audible. Only the naming is
   in question.
-- **status**: open.
+- **status**: done (2026-09-03) - **slot 4 is PLAY; m40f520 is a
+  retrigger.** The target behind `SoundParam+0x24` is the KSample
+  (Obj40D4E0, vtable @0x488320, include/obj40d4e0.h), whose slots read
+  straight out of `.rdata`: 4 -> 0x40d640 (`v4(on)`: latch the loop bit,
+  then the DirectSound buffer's `Play(0, 0, flags)` - buffer slot 12), 5
+  -> 0x40d6a0 (`v5`: buffer `Stop` slot 18 then `SetCurrentPosition(0)`
+  slot 13), 6 -> 0x40d290 (`SetPan`), 8 -> 0x40d2e0 (`SetVolume`, which is
+  why setLevel passes `q2 - 5000`, hundredths of dB). So `m40f520` =
+  stop, rewind, play once. The "mute" comment in src/tinyleaves.cpp and
+  the slot list in include/sound.h are corrected.
 
 ### Observation for the decomp side: `include/sound.h`'s `field_0x00`
 
@@ -402,7 +515,8 @@ choice is still unchallenged.
 - **evidence**: 0x40fc50, 0x40ffa0, src/stagesetup.cpp:132,
   src/gfstagesetup.cpp:118, src/catchstagesetup.cpp:114 (a hard 0),
   include/judge.h:25 (which settles `g_1b5f2e0` as autoplay).
-- **status**: open, informational.
+- **status**: done (2026-09-03) - agreed; include/sound.h now documents
+  the field as the lane KIND (0 auto, 1 the player's, 2 autoplay).
 
 ### What exactly does `g_1b2ea28` @0x1b2ea28 mean?
 
@@ -425,4 +539,269 @@ choice is still unchallenged.
 - **note**: nothing in the port depends on the answer today - it feeds the
   session its own gauge flag, which is the reading the runner's game-over
   arm supports. This is to stop the ambiguity living in a comment.
+- **status**: done (2026-09-03) - **it is the GAME-OVER latch, and the
+  "win" comments were wrong.** The ambiguity dissolves one call deeper:
+  every raise in `m420570` @0x420570 sits behind `if (d->m4204b0() == 0)
+  return;`, and `m4204b0` @0x4204b0 (src/ez2djgameover.cpp, 100%) answers
+  1 only when `PlayerSlot::m42e590` @0x42e590 says a run is over - the
+  gauge at 0.0 (either list-A player's when two are up), or survival's
+  published scale reaching the second gauge. So `m420570` is not "what a
+  finished song means" but "does a dead gauge end the session" - its
+  unlatch arms (audience panel, first-element radio, two-up) let the
+  stage play on with the gauge at zero. The other raises agree: gfsink's
+  `0.0f >= gauge`, update2's ramp (`g_1b2e898 >= 0x78`, the gauge-over
+  counter) and the audience case `g_1b2ea28 = (g_1b5f184 == 1)`.
+  `runMainGame` @0x416320 returns the screen's own run code (2 = the
+  song ended normally, 6 = escape to test mode); nothing clears the flag
+  between the finish and the runner's read because nothing needs to - a
+  normal finish never set it. Clears are exactly where a fresh attempt
+  starts: song select's update @0x443380 (0x443459), the stage-start init
+  (src/ez2djupdate2.cpp:67 and the catch twin at 0x46e578), the ranking
+  tick and the ending. One thing this does NOT settle: every `runResult`
+  @0x415ec0 call site in src/moderunner.cpp sits behind `g_1b2ea28 == 0`,
+  yet resultdraw / gfresultupdate / resultrank / rankingtick test the flag
+  for 1 - how those readers are reached (the audience case, which rewrites
+  the flag every frame, or a flow not read here) is open, and it does not
+  change what the flag means. The port's mapping - FAILED -> g_1b2ea28 -
+  is the right one. Comments fixed
+  in src/ez2djfinish.cpp, src/ez2djgameover.cpp and at the definition in
+  src/moderunner.cpp.
+
+---
+
+## 2026-09-03 - decomp session: how to apply the above to the port
+
+The eight verdicts above are each in their own entry. This is the same
+material re-sorted by what the port has to DO, so nothing has to be
+re-derived from the per-entry prose. Every claim below was checked against
+the original's bytes (byte scans of `.text` for the displacements and
+globals, vtable slots read out of `.rdata`, ctor extents resolved by their
+real `ret`), not against the reconstruction's score - the song select
+update is at 83% and its ctor at 79%, and none of this depends on either.
+
+### A. Song select: replace the holder draw with the one-shot's re-arm
+
+- **Remove** the draw of the `STYLE_SELECT_nend.str` holder (m_c07c4). The
+  original never ticks it: its offset is referenced only by the ctor, the
+  dtor and two EH funclets, and no register-relative path to it exists.
+- **Add** to the STR player the original's re-arm, exactly as
+  src/songselectupdate.cpp:243/363/520 has it and the bytes at
+  0x4436f3..0x443702 show:
+
+      (a quoted block of the reconstruction is left out of this copy)
+
+  `step` is the same per-row tween advance as `tick` without the draw
+  (@0x4029b0); `reset` zeroes f8, f20c and the row cursors. Net effect:
+  ticks 0..15 play once, ticks 16..end loop forever. Whatever the port's
+  STR player calls these, the observable contract is: a one-shot chart
+  that has finished is rewound to tick 16 and continues from there next
+  frame; a one-shot that has not finished is left alone.
+  In the port's frame-indexed clip API (`ez2_bga_clip_draw(c, frame)` over
+  `ez2_bga_clip_frames(c)`, scene/bga.h) that is: advance `frame` each
+  tick; when `frame >= frames` for this one-shot, set `frame = 16` instead
+  of stopping. (The original's f8 is the tick counter the tween keys are
+  keyed on - one per m403940 call - so "tick 16" is the 17th frame of the
+  clip, not a time in ms.)
+- **Origin**: one chart, at (833 - f_20c6c0, 317), written every frame
+  before the tick (0x4436ce..0x4436e6). The ctor's (322, 316) is dead.
+- **Check the data**: the port's .str parser can confirm that
+  STYLE_SELECT.str's plate rows are still keyed at tick 16 and beyond. If
+  they are, the cabinet's persistent preview is fully explained.
+
+### B. Title: keep the scanline only if Title.str does not already carry it
+
+- The title's `Common\Scanline.str` (m_10a4) is never ticked in the
+  original (ctor sites only, at 0x44ea9b / 0x44f092, both inside the
+  single function 0x44e9b0..0x44f2da).
+- The charts the title ticks every frame are `TitleLoop\Title.str`
+  (m_1d4, looping, first), `Logo\Logo.str` (m_12c0), the mode-specific
+  m_a48, and the coin / attract / idle charts conditionally
+  (src/titledirector.cpp:343-369). Parse Title.str: if a row references
+  the scanline texture, delete the port's synthetic scanline draw - the
+  looping background already produces it. If no row does, the cabinet
+  is not running this binary, and the synthetic draw is a deliberate
+  deviation that should be marked as one in SCREEN-AUDIT.md.
+- The other six (1PLAYERWait / 2PLAYERWait, the four song-select
+  InsertCoin / PressStart charts, VrankingBG_2) stay undrawn; the mode
+  select's InsertCoin / PressStart / 1Player / 2Player charts that ARE
+  ticked (src/modeselectupdate.cpp:942-957) are the ones to draw.
+
+### C. Audio: keep the per-sample restart, model voices per lane if you want exactness
+
+- `platform/common/ezaudio.c`'s "playing it again RESTARTS it" is correct
+  for the case that occurs: a channel is `entries[lane]`
+  (src/kezplayerslots.cpp:248), and a same-lane retrigger of the same
+  sample id short-circuits in `m40fbf0` (`w == a->field_0x0c`), keeps its
+  voice, and `m40f520` stops, rewinds and plays that voice. Its comment
+  should cite that, not "one buffer per sample".
+- Exact model, if wanted: a STATIC sample (bit 0 of +0x04 clear) owns two
+  voices - the loader's buffer and a DirectSound duplicate; a STREAMED one
+  owns one. Each lane keeps a round-robin cursor per sample id, stepped
+  only when the lane (re)binds to that id; binding does not stop the
+  voice the lane held before unless the event byte is 0x14. So two lanes
+  firing one static sample overlap on two buffers; a third lane cuts the
+  first. Nothing in a single-lane retrigger changes.
+- `m40f520` is play, not mute: stop + rewind + play-once. The port's
+  reading that the walk skips the player's own lanes (`!= 1` guard, kind
+  2 under autoplay) stands; rename anything the port called "mute".
+- Volume and pan units on the target are DirectSound's: level -10000..0
+  in hundredths of dB (`q2 - 5000` after the two /16129 scalings), pan
+  -10000..10000.
+
+### D. Session: the FAILED flag is right, and the "win" reading is gone
+
+- `ez2/session.h`'s `failed` <-> `g_1b2ea28` mapping is correct. The
+  flag is raised only behind a dead-gauge predicate (`m4204b0` ->
+  `m42e590`: gauge at 0.0, or survival's scale reached), or by the
+  gauge-over ramp, or per-frame from `g_1b5f184` under the audience
+  panel. A normal finish never sets it; `runMainGame` returns the
+  screen's run code (2 normal end, 6 test-mode escape) and the runner
+  reads the flag straight after. Result screen iff 0; game-over screen
+  iff 1 and the round threshold is met; else the loop continues.
+- Clears to mirror: song select's update on entry, the stage-start init,
+  the ranking tick's timeout arm, the ending.
+- Still open on the decomp side (does not affect the port's mapping): how
+  the result-side `== 1` readers are reached when every `runResult` site
+  is behind `== 0`.
+
+### E. Streaming ring: initialise `fill`
+
+- If the port reuses `m40d700`'s ring (sixteen 0x5800 chunks, refill four
+  behind the play cursor, 0x80 silence at 8-bit), set `fill = 0` on the
+  `streamPos + 0x5800 < fc` path. The original reads it uninitialized
+  there; the note is now in the function header.
+
+### F. Nothing to do
+
+- `m_fullscreen`: the field is never written and its one read is dead in
+  the original too. The fullscreen decision is the .ini answer's local
+  and bit 0 of the bring-up flags.
+- `field_0x00` is the lane kind; the port already reads it that way.
+
+---
+
+## 2026-09-03 - port session: the eight verdicts reviewed and applied
+
+Each of A..F above was checked against the port and acted on the same day.
+
+- **A (song select style plate)**: applied. The `STYLE_SELECT_nend.str`
+  holder is gone from `tools/ez2play.c` (field, load, free, draw); the
+  one-shot now re-arms exactly as update's arms do - past its last frame
+  the index becomes `16 + (over % (n - 16))`, so ticks 0..15 play once and
+  16..n-1 cycle. **Data check done**: `ez2bga` renders STYLE_SELECT.str as
+  30 frames at 60 fps; the plate is fully drawn from tick 15 to the end
+  and nothing at all is drawn past frame 30, so the 16..29 cycle holds the
+  plate steady. The origin is the per-frame (833 - slide, 317).
+- **B (title scanline)**: checked. `Title.str`'s rows reference only
+  `title0000..0019`; the backdrop frames are 256x512 tiles with no lines
+  baked in; `Logo.str` has none either. So the binary cannot draw one, and
+  the owner's 2026-08-30 observation is the only evidence for it. The
+  port keeps the draw as a MARKED deviation (comment rewritten at the
+  draw; `SCREEN-AUDIT.md` 1.14 and its DEAD table corrected) and asks the
+  owner one more thing (`NEEDS-OWNER.md` item J): is the title's scanline
+  a drawn overlay like the mode select's, or the monitor's own raster?
+  The other six charts stay undrawn.
+- **C (audio)**: `platform/common/ezaudio.c`'s header now cites the lane
+  channel and the same-lane short-circuit, and records the two-voice
+  static-sample case as the one thing it does not model. The port never
+  named anything "mute"; its two m40f520 comments already said
+  "retrigger".
+- **D (FAILED flag)**: nothing to change; `ez2/session.h`'s mapping stands.
+- **E (streaming ring)**: the port does not reuse the ring; nothing to do.
+- **F**: nothing to do.
+
+The decomp's own leftover from D - how the result-side `g_1b2ea28 == 1`
+readers are reached when every `runResult` site is behind `== 0` - is
+noted and does not affect the port.
+
+## New requests, filed 2026-09-03 from `SCREEN-AUDIT.md` and the roadmap's leftovers
+
+These were listed in the audit's "for the decomp side" section and never
+copied here; the last two come from `SCREEN-ROADMAP.md` section 20's
+still-open list and from `NEEDS-OWNER.md` item F.
+
+### `SongSelectDirector::update2` @0x446540, the non-radio chase's third arm
+
+- **why**: the decode reads `50.0f > d && d > nf * -50.0f`; the port
+  (`ez2/selectwheel.c`) has `d > -50.0f` and calls it "exactly as
+  compiled". If the lower bound really scales with `nf`, upward scrolling
+  is not a flat 5/tick and the wheel's feel is wrong in one direction.
+- **evidence**: the compare's operand in the third arm of the chase at
+  0x446540 (src/songselectupdate2.cpp); one read settles it.
 - **status**: open.
+
+### `KEZPlayer` slot 27 (`v27`) - what does it mean?
+
+- **why**: `EZ2DJMainGameDirector::update2` @0x4249e0 reads it to end the
+  stage. `include/ezscreen.h:457` calls it "nonzero while held", which
+  cannot be right - the caller has no key test. The play reviewer's reading
+  is the walk-end flag that `drainQueue` @0x40fd70 drops. Naming it decides
+  the song-end rule the port now implements as "the walk's end plus the
+  26-tick fade".
+- **evidence**: 0x4249e0's read of slot 27; 0x40fd70; include/ezscreen.h:457.
+- **status**: open.
+
+### Where `g_1b2efb4` drops again
+
+- **why**: it is latched on a first-stage death (src/catchpanelgds.cpp:547)
+  and the port mirrors that as `game_over_round = 1`; no clear site exists
+  in `src/`, so the port never releases it within a session. If the
+  original clears it somewhere unreconstructed, a second death in the same
+  session is handled differently from what the port does.
+- **evidence**: 0x1b2efb4's writers in `.text` (the byte-scan method above).
+- **status**: open.
+
+### Slots 0x1d / 0x1e - the physical control behind hold-to-repeat
+
+- **why**: the mode select's and channel select's hold-to-repeat read
+  input slots 0x1d and 0x1e, which are outside `bindButtons`' 26 entries.
+  The port has no channel to bind them to (`SCREEN-ROADMAP.md` 15, 20).
+- **evidence**: the slot readers in the mode select update @0x4491b0 and
+  the channel select; whatever writes slots 0x1d/0x1e in the input layer.
+- **status**: open.
+
+### Exit code 5 - the mid-session 2P replay
+
+- **why**: raised by `EZ2DJSink1` when its fader reports state 4
+  (src/ez2djsink.cpp:221, src/directors.cpp:1580). Which fade orders that,
+  and whether it is a join, is not in matched code; the audit lists it as
+  an unverified trigger and the port does not build it.
+- **evidence**: the fader's state-4 writer.
+- **status**: open.
+
+### The title's lamp walk - its strobe period
+
+- **why**: `SCREEN-ROADMAP.md` 17 left the title's `tickLamps` walk
+  unbuilt because its period is unverified; `scene/lights.c` needs a number.
+- **evidence**: the lamp tick in `TitleDirector::update` @0x44df60 and
+  whatever counter it divides.
+- **status**: open.
+
+### `ani_Version` / `Version_View` on the song select - where the value comes from
+
+- **why**: the version badge is live (audit 3.14, phase machine on
+  `f_bfdb4`) but the port's song record carries no version field, so the
+  port cannot fill it (`SCREEN-ROADMAP.md` 14, 20).
+- **evidence**: the ctor @0x435390 / update2 @0x446540 sites that pick the
+  `Version_View` cell, and what they index it by.
+- **status**: open.
+
+### PuzzleNote's trigger - which option words are `f4f4` / `f51c`?
+
+- **why**: `GAMEPLAY-AUDIT.md` #26: the per-note texture swap at
+  src/gamepanels.cpp:2086 is gated on `slot->f4f4 != 0 || slot->f51c != 0`,
+  and both are option words in the slot's 0x474..0x5b4 block
+  (src/stagesetup.cpp:11) whose player-facing option is unnamed. The port
+  has the table read and cannot turn it on. (Moved here from
+  `NEEDS-OWNER.md` item F: it is a question for the bytes, not the cabinet.)
+- **evidence**: the writers of +0x4f4 and +0x51c in the option steppers
+  (the forty-slot table) and in `m42f080` / `m42f1a0`.
+- **status**: open.
+
+### Confirm-only: `ResultDirector::f2c40` phases 2/3/5, and `g_1b2ef70`
+
+- **why**: the port's reachability pass found no writer of `f2c40` to 2, 3
+  or 5 and no raise of `g_1b2ef70` in `src/` or either Ghidra dump, and
+  acted on it (the roll-up was deleted; `suppress_ranking` is not fed from
+  the flag). A byte scan like the ones above would close both for good.
+- **status**: open, low priority - the port has already acted.

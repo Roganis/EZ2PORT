@@ -88,7 +88,7 @@ pacing.
 | 11 | Attract song gated on `AdvSound == 1` or coins present; port unconditional | contradicts (config) | 0x44e9b0 / 0x415a40 | 6634 |
 | 12 | After TEST the original rebuilds the title round; port resumes the old one | contradicts (minor) | 0x44f4d0 / 0x417e90 | 6758 |
 | 13 | ESC: quit, or jump into the game after START | missing (dev key) | 0x44f4d0 | none |
-| 14 | Scanline overlay drawn though the matched update never ticks `m_10a4` | invented-marked | 0x44df60 | 6561-6580 |
+| 14 | Scanline overlay drawn though the matched update never ticks `m_10a4` - and the original's bytes never tick it either (decomp, `REQUESTS.md` 2026-09-03); kept as a marked deviation on the owner's cabinet observation, pending `NEEDS-OWNER.md` item J | invented-marked | 0x44df60 | 6561-6580 |
 | 15 | "EZ2PORT - PRESS START" fallback text | invented | - | 6698 |
 
 The nuance on 4: the counter is bumped only by a coin pulse, SERVICE, or the
@@ -455,7 +455,7 @@ already built it.**
 | The ranking suppressor `g_1b2ef70` (7, 9.F5) | never raised; always 0. The port's `suppress_ranking` must not be fed from it. |
 | The 2P ranking columns (7.5) | 2P forces state 5/6 before the switch. |
 | The title's second-player fade path, `hiddencmd.wav` on the title | `m_1654` is only ever 0; the sample is created and never played. |
-| Title scanline (1.14) | attached, never ticked. |
+| Title scanline (1.14) | attached, never ticked - confirmed in the bytes 2026-09-03 (`REQUESTS.md`: ctor sites only). The port keeps its draw as a MARKED deviation because the owner saw one on the cabinet; `NEEDS-OWNER.md` item J asks whether that was a drawn overlay or the monitor. |
 | Mode select: the diff-style pick (`f95e4 = 5`), the label strips, the PatchNote bar, the category header (`f9454`) (2.16) | no setter / parked off-screen. |
 | `NoticeTap.wav`, `count.wav`, `SetBonus.wav` (6.4) | created, no play site. |
 

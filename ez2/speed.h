@@ -77,6 +77,13 @@
  * curve from the wrong variable. Documented so the next reader is not
  * misled the way this header was.
  *
+ * PARKED BY THE OWNER'S DECISION, 2026-09-03 (NEEDS-OWNER.md, item C):
+ * the in-game option panel is not being built for now, so CV2Mix keeps
+ * the effector's own index and ladder - wrong in exactly the way described
+ * above, and only in CV2Mix. The per-player option set (ez2/playeropts.h)
+ * already carries every option the panel would set, so building the panel
+ * later is UI and input work, not a session-model change.
+ *
  * `g_1b2e708` is the CHART's own scroll multiplier (see ez2/chart.h, on-disk
  * record type 6), 1.0 unless the chart says otherwise. The eased result
  * multiplies the lane's base rate, which is the .gds MeasureScale - so the

@@ -1513,12 +1513,10 @@ typedef struct {
        edge of a 640-wide screen, which is what makes it a slide-in. */
     ez2_bga_clip   *optpanel;                /* m_20cb10, EffectPanel.str */
     ez2_bga_clip   *stylepanel;              /* m_c05a8, STYLE_SELECT.str */
-    ez2_bga_clip   *stylehold;               /* m_c07c4, STYLE_SELECT_nend.str */
     int             optpanel_tried;
     int             optpanel_key;            /* page + all three indices */
     int             stylepanel_at;           /* frame the style chart restarted */
     int             stylepanel_style;        /* which style its row 2 shows */
-    int             stylehold_style;
     /* THE RANKING PANEL'S OWN EASE - g_1b2eb74 toggles it (FX4), and
        update2 @0x446540 runs the slide and the fade off that flag. */
     /* 2P'S OWN OPTIONS, and why they are not the same fields as 1P's above.
@@ -1699,13 +1697,11 @@ static void select_free(SelectState *st)
     if (st->optpanel)   { ez2_bga_clip_free(st->optpanel);   st->optpanel = 0; }
     if (st->optpanel2)  { ez2_bga_clip_free(st->optpanel2);  st->optpanel2 = 0; }
     if (st->stylepanel) { ez2_bga_clip_free(st->stylepanel); st->stylepanel = 0; }
-    if (st->stylehold)  { ez2_bga_clip_free(st->stylehold);  st->stylehold = 0; }
     st->optpanel_tried = 0;
     st->optpanel_key = -1;
     st->optpanel2_key = -1;
     st->stylepanel_at = 0;
     st->stylepanel_style = -1;
-    st->stylehold_style = -1;
     st->rank_on = 0;
     st->rank_slide = 0.0f;
     st->rank_ramp = 0.0f;
@@ -2850,7 +2846,6 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             st->optpanel_key = -1;
     st->stylepanel_at = 0;
     st->stylepanel_style = -1;
-    st->stylehold_style = -1;
     st->rank_on = 0;
     st->rank_slide = 0.0f;
     st->rank_ramp = 0.0f;
@@ -2879,21 +2874,16 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                                 "system\\SongSelect\\StyleSelect\\STYLE_SELECT.str",
                                 op, sizeof op))
                 st->stylepanel = ez2_bga_clip_open(op);
-            /* AND ITS STEADY-STATE TWIN. The ctor attaches TWO style charts
-               side by side and the loop flags tell them apart:
-
-                   m_c05a8  STYLE_SELECT.str       attach(res, 0)  one shot
-                   m_c07c4  STYLE_SELECT_nend.str  attach(res, 1)  LOOPS
-
-               "nend" is no-end, and it is the one that keeps the preview on
-               screen - the flash plays over it on a change and then gets out
-               of the way. Missing it is why the image vanished when the
-               animation finished. Both carry the same style cell
-               (`setCell(2, 0, f_c04b8[g_37dcf1c * 2])` twice, ctor:1651). */
-            if (ez2_vfs_resolve(root,
-                                "system\\SongSelect\\StyleSelect\\STYLE_SELECT_nend.str",
-                                op, sizeof op))
-                st->stylehold = ez2_bga_clip_open(op);
+            /* NOT ITS TWIN. The ctor also attaches STYLE_SELECT_nend.str
+               to m_c07c4 with the loop flag SET, and the port used to draw
+               that one as the steady-state holder under the flash. The
+               decomp side scanned the original's .text for the member's
+               displacement (REQUESTS.md, 2026-09-03): the ctor, the dtor
+               and two EH funclets are its only references, no
+               register-relative path reaches it, and attach registers
+               nothing - the original never ticks or draws it. What keeps
+               the plate on screen is the ONE-SHOT's re-arm in update
+               @0x443380, reproduced in the draw below. */
         }
 
         if (!st->carousel_tried) {
@@ -3416,35 +3406,6 @@ no_list:
         optpanel_draw(st->optpanel2, &st->optpanel2_key, st->p2_opt_page,
                       st->p2_order, st->p2_a4, st->p2_c8, st->p2_ee4,
                       st->p2_bga, 511.0f - st->p2_opt_slide, frames);
-    /* The steady preview first, the one-shot flash over it - the ctor's own
-       order, and the only order in which the flash can cover it. Its origin
-       is pinned in the ctor (`+0x214 = 322, +0x218 = 316`) and nothing in
-       the reconstructed tree ever ticks it, so both its slide and its y are
-       unevidenced. It is drawn at its twin's origin - (833 - slide, 317),
-       the value update @0x443380 writes to m_c05a8 EVERY FRAME - rather
-       than at the ctor's initial pin.
-
-       WHY: measured, the flash landed 1px right and 2px down of the holder.
-       One of those pixels is in the art and stays - the clips are authored
-       a pixel apart, nend's keys at pos(40,40) against SELECT's at
-       pos(41,41). The other was the ctor's 316 against the update's 317,
-       and a ctor pin that the update overwrites for the twin is the weaker
-       of the two readings, so it goes. */
-    if (st->stylehold && st->opt_slide > 0.0f &&
-        ez2_bga_clip_frames(st->stylehold) > 0) {
-        if (st->stylehold_style != g_mix_style) {
-            char sp[256];
-
-            snprintf(sp, sizeof sp,
-                     "system\\SongSelect\\StyleSelect\\STYLE_%s%d.bmp",
-                     mode_name, g_mix_style + 1);
-            ez2_bga_clip_set_texture(st->stylehold, 2, 0, sp);
-            st->stylehold_style = g_mix_style;
-        }
-        ez2_bga_clip_draw_at(st->stylehold,
-                             frames % ez2_bga_clip_frames(st->stylehold),
-                             p1_opt_dx + STYLE_PREVIEW_LEAD, 317.0f);
-    }
     if (st->stylepanel && st->opt_slide > 0.0f &&
         ez2_bga_clip_frames(st->stylepanel) > 0) {
         /* Its row 2 is the style's own name plate - the ctor seeds it
@@ -3459,16 +3420,26 @@ no_list:
             ez2_bga_clip_set_texture(st->stylepanel, 2, 0, sp);
             st->stylepanel_style = g_mix_style;
         }
-        /* IT PLAYS ONCE AND STOPS. The ctor attaches it with the loop flag
-         * CLEAR - `m_c05a8.attach(res, 0)`, against the effect panel's
-         * `attach(res, 1)` - and m403940 on a finished non-looping chart
-         * returns without drawing (`if (isDone()) { if (f4 == 0) return 0;
-         * reset(); }`). So it runs its animation on the frame the pedal was
-         * taken and then shows nothing until the next press resets it. The
-         * modulo here made it loop forever, which is what was reported. */
+        /* IT PLAYS ONCE, THEN CYCLES FROM TICK 16. The ctor attaches it
+         * with the loop flag CLEAR (`m_c05a8.attach(res, 0)`), so on its
+         * own it would run once and show nothing; but all three arms of
+         * update @0x443380 (../../src/songselectupdate.cpp:243, 363, 520;
+         * bytes 0x4436f3..0x443702) re-arm it every frame:
+         *
+         *     (a quoted block of the reconstruction is left out of this copy)
+         *
+         * so ticks 0..15 play once and ticks 16..end loop forever - the
+         * plate never leaves. That is the whole of the "persistent
+         * preview" the cabinet shows; there is no second chart under it
+         * (see the load site). The origin is the per-frame (833 - slide,
+         * 317); the ctor's (322, 316) is overwritten before the first
+         * tick. */
+        int n = ez2_bga_clip_frames(st->stylepanel);
         int sf = frames - st->stylepanel_at;
 
-        if (sf >= 0 && sf < ez2_bga_clip_frames(st->stylepanel))
+        if (sf >= n)
+            sf = n > 16 ? 16 + (sf - n) % (n - 16) : n - 1;
+        if (sf >= 0)
             ez2_bga_clip_draw_at(st->stylepanel, sf,
                                  p1_opt_dx + STYLE_PREVIEW_LEAD, 317.0f);
     }
@@ -7629,21 +7600,24 @@ static int run_title(const char *root, const char *exe, const char *shot,
        (m_12c0 = Logo\\Logo.str), the version plate (m_a48), and then either
        the attract chart or the prompt. The version plate wants its digits
        set through setCell and is not drawn yet. */
-    /* THE SCANLINE OVERLAY. The ctor @0x44e9b0 attaches
-       Common\Scanline.str to m_10a4 and update @0x44df60 never ticks it -
-       which the port read as "not drawn here" (f7e61ae) and was wrong
-       about. Confirmed against the cabinet 2026-08-30: the title screen
-       HAS a scanline. It is the second chart found attached-but-unticked
-       and then confirmed real, after the song select's style holder, and
-       both are filed in REQUESTS.md for the decomp side - update's own
-       callcmp note explains a 47-site shortfall as cross-jumped switch
-       arms, which cannot see a missing RECEIVER.
+    /* THE SCANLINE OVERLAY - A MARKED DEVIATION. The ctor @0x44e9b0
+       attaches Common\Scanline.str to m_10a4 and the ORIGINAL NEVER
+       TICKS IT: the decomp side scanned .text for the displacement
+       (REQUESTS.md, 2026-09-03) and found only the ctor's two sites,
+       0x44ea9b and 0x44f092, inside the one function 0x44e9b0..0x44f2da.
+       The song select's "persistent" style plate, which looked like the
+       same missing-tick pattern, turned out to be the one-shot's own
+       re-arm, so that precedent is gone too. Title.str's rows reference
+       only title0000..0019 and the backdrop art has no lines baked in.
 
-       WHERE it goes is by analogy, not by reading, because the tick is
-       the missing part: the MODE select's own bg\Scanline.str (m_2f58)
-       is ticked immediately after the backdrop movie and before the
-       gradient and layout - over the backdrop, under the UI - so the
-       title's goes over its background chart and under the logo. */
+       The owner nevertheless saw a scanline on the cabinet's title
+       (2026-08-30), and the binary leaves no way to draw one, so this
+       draw stays as a deliberate deviation until that observation is
+       pinned down (NEEDS-OWNER: is it the mode select's kind of drawn
+       overlay, or the monitor's own lines?). Position by analogy with
+       the mode select's ticked bg\Scanline.str (m_2f58): over the
+       backdrop, under the logo. Delete this block if the answer is
+       "the monitor's". */
     if (ez2_vfs_resolve(root, "system\\title\\Common\\Scanline.str",
                         path, sizeof path))
         scan = ez2_bga_clip_open(path);
@@ -10665,15 +10639,18 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
          *   x = paddle +/- v, clamped to [0, (lanes-1)*width - half]
          *
          * A cabinet feeds `delta` from a real turntable; a keyboard has one
-         * bit, so a held key is a steady delta of 1 - which the curve turns
-         * into 6px a frame, the same shape at the slow end. */
+         * bit, so a held key is a steady delta - a feel constant, not a
+         * reading (NEEDS-OWNER item D.2). A delta of 1 gave 6 px a frame,
+         * which the owner played and called a bit too fast (2026-09-03),
+         * so the key now feeds sqrt(0.5): half the speed, 3 px a frame,
+         * through the same curve so B1/B3/B5 still scale it. */
         if (catch_mode && lane_count > 0) {
             float width = (float)ez2_skin_lane_width(g_skin, lane_count);
             float v = 0.0f, hi;
             int li;
 
             if (ezInputDown(EZ_IN_SCRATCH_DOWN) || ezInputDown(EZ_IN_SCRATCH_UP)) {
-                v = 1.0f;
+                v = 0.70710678f;
                 if (ezInputDown(EZ_IN_KEY1)) v *= 0.8f;
                 if (ezInputDown(EZ_IN_KEY3)) v *= 1.2f;
                 if (ezInputDown(EZ_IN_KEY5)) v *= 1.5f;

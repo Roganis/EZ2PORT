@@ -3,11 +3,22 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../../LICENSE.
  *
- * The seam's sound API is shaped like the original's, and the original's shape
- * is exactly right for a keysound game: one buffer per sample, and playing it
- * again RESTARTS it rather than layering a second copy. That is DirectSound's
- * behaviour for a single buffer and it is what EZ2AC relies on - a chart that
- * retriggers a sample expects the previous one to be cut.
+ * The seam's sound API is shaped like the original's, and for the case that
+ * occurs the original's shape is: playing a sample again RESTARTS it rather
+ * than layering a second copy. Precisely (REQUESTS.md, 2026-09-03, read from
+ * the bytes): a channel is `entries[lane]` (../../src/kezplayerslots.cpp:248),
+ * one per lane; a retrigger of the same sample id on the same lane hits
+ * m40fbf0 @0x40fbf0's early `if (w == a->field_0x0c) return 1`, keeps its
+ * voice, and m40f520 @0x40f520 then STOPS, REWINDS and PLAYS that voice
+ * (KSample slots 5 then 4: buffer Stop + SetCurrentPosition(0), then Play).
+ * That is a cut and restart, which is what this file does.
+ *
+ * Where the original differs - and this file does NOT model it - is a STATIC
+ * sample bound on TWO lanes at once: a static sample owns two DirectSound
+ * buffers (the loader's and a duplicate), each lane's bind steps a
+ * round-robin over them, so two lanes firing one sample overlap on two
+ * voices and a third cuts the first. A streamed sample has one voice and is
+ * always cut. Single-lane retriggers, the common case, are identical.
  *
  * So an EzSound is one voice. Mixing happens in the audio callback; the game
  * thread only ever flips a voice's cursor back to zero.

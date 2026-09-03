@@ -49,7 +49,18 @@ int ez2_ssf_parse(const unsigned char *bytes, size_t n, ez2_ssf *out)
      * redundant fields are what make that possible: a WAVEFORMATEX's block
      * align and byte rate are derivable from the other three, so requiring
      * them to agree is a real check rather than a range test. Nothing else in
-     * the tree accidentally satisfies all of it. */
+     * the tree accidentally satisfies all of it.
+     *
+     * FOUR SHIPPED FILES FAIL IT - sound/7dolls/sl04.ssf, sl06.ssf and the
+     * same two under 7dolls2: 3 channels, 24 bits, block align 6, a byte
+     * rate that matches neither, and a payload that is plainly 16-bit PCM
+     * (0xffff dither, 365 KB of signal, then 5 MB of zeros). No reading of
+     * the header reconciles the fields, so there is no rate to play them at.
+     * The original copies the header verbatim into a WAVEFORMATEX
+     * (readSsfHeader @0x40cdf0) and lets DirectSound decide. The owner played
+     * 7dolls on the cabinet (2026-09-03) and heard nothing wrong, which is
+     * what a silently dropped keysound sounds like too; the port keeps
+     * rejecting them rather than guess a pitch. */
     if (out->channels < 1 || out->channels > 8)
         return EZ2_SSF_ERR_FORMAT;
     if (out->bits != 8 && out->bits != 16 && out->bits != 24 && out->bits != 32)
