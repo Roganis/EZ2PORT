@@ -5305,20 +5305,19 @@ static int run_clip_screen(ez2_bga_clip *clip, const char *sound_path,
 
     if (frame_limit >= 0 && (last <= 0 || frame_limit < last))
         last = frame_limit;
-    /* LOOPING, because the originals do: the game-over sample is made
-       `createSample("system\\gameover\\gameover.wav", 1, 0)`
-       (src/directors.cpp:853) and the mode intro's
-       `createSample("System\\ModeSelect\\ModeIntro.wav", 1, 0)`
-       (src/modeselectctor.cpp) - the second argument is the loop flag, the
-       same one ranking_bgm and the result BGM carry.
-       INAUDIBLE AS THINGS STAND, and said so rather than dressed up: both
-       samples outlast their clips (gameover 3.92s against 120 frames = 2.0s,
-       ModeIntro 4.64s against 65 = 1.08s) and this screen ends with its
-       clip, so the loop point is never reached. It matters the moment a
-       clip screen is held longer than its sound - which is what the flag is
-       there for. The stop below ends it either way. */
+    /* ONCE, NOT LOOPED. createSample's second argument - the 1 on
+       gameover.wav (src/directors.cpp:853) and ModeIntro.wav
+       (src/modeselectctor.cpp, src/rankingctor.cpp:227) - is the STREAMED
+       flag (bit 0 of KSample +0x04, src/ksoundds.cpp), not a loop flag.
+       KSample::v4 @0x40d640 passes DSBPLAY_LOOPING only when play(1) asks
+       or the sample is streamed - and a streamed sample's ring keeps
+       "playing" silence past the end of the file (m40d700's fill), which is
+       how the ranking's 420-tick interlude counts out under a 4.64 s voice:
+       `f109d9c++ while playing()` (rankingtick.cpp, state 5). The voice
+       sounds once. This screen used to loop it, and the owner heard
+       ModeIntro start again under the held plate (2026-09-03). */
     if (snd)
-        ezSoundPlay(snd, 1);
+        ezSoundPlay(snd, 0);
 
     while (ezPlatformPump()) {
         EzInputEvent ev[32];
@@ -6241,7 +6240,7 @@ static int run_eyecatch(const char *root, const char *mode_name,
 }
 
 static int run_name_entry(const char *root, const char *mode_name,
-                          char *name_io, size_t name_n,
+                          char *name_io, size_t name_n, long session_score,
                           int frame_limit, const char *shot)
 {
     g_screen = "name"; trace_screen();
@@ -6253,6 +6252,23 @@ static int run_name_entry(const char *root, const char *mode_name,
     ez2_mode_ranking mr;
     char name[EZ2_RANK_NAME + 1], snd[2048];
     EzSound *bgm = 0, *sfx_turn = 0, *sfx_move = 0, *sfx_ok = 0;
+    /* THE RANKING COLUMN BEHIND THE NAME. The 1P face of the ranking
+     * director draws m459870(400, f109b58, 0) in the entry states too
+     * (rankingupdate.cpp:134-136, 205-208): the mode-wide 99-row table
+     * scrolled to this session's row, the row itself drawn white with the
+     * session's score, and the letters landing in it AS THEY ARE TYPED
+     * (rankingname.cpp writes each glyph into the table row at
+     * f109b48 * 50). `1p_name.str` is the highlight bar beside that column
+     * - which is why, drawn without the column, it was a "strange box" on
+     * the middle right (the owner, 2026-09-03). THE COLUMN DOES NOT SCROLL
+     * ON THIS FACE: state 1 hands the VRanking face to state 3 directly
+     * (`f10 = (g_1b2f024 != 0) + 2`, rankingtick.cpp:131), skipping the
+     * ramp state, and the ctor never seeds f109b58 as a scroll, so the
+     * column sits at its pin (rows from the top at 189; an unplaced
+     * session forces the same 92). Only the alpha ramps, by ten a tick. */
+    RankArt art;
+    int place, calpha = 0;
+    const float t = 92.0f;
     /* THE VRANKING FACE - RankingDirector's ctor @0x457a90 under
      * g_1b2f024 (rankingctor.cpp:843-866): Bg\Vranking_bg.spv behind,
      * VRanking\VrankingBG_1.str over it (once, held), vranking_int.str
@@ -6289,6 +6305,22 @@ static int run_name_entry(const char *root, const char *mode_name,
     /* A duo session reads the game's own second spelling -
      * ranking_<mode>_battle.bin (RankingDirector's ctor @0x457a90). */
     ez2_mode_ranking_load(root, mode_name, NULL, g_p2_join, &mr);
+    rank_art_load(&art);
+    place = mode_rank_place(&mr, session_score);
+    if (place < EZ2_MODERANK_SLOTS) {
+        /* The ctor's table copy holds the session at its place - the rows
+         * below shift down one (never written back from here; the write is
+         * m4570a0's / m456b20's at the fade's end). */
+        int r;
+
+        for (r = EZ2_MODERANK_SLOTS - 1; r > place; r--)
+            mr.score[r] = mr.score[r - 1];
+        for (r = EZ2_MODERANK_NAMED - 1; r > place && r > 0; r--)
+            memcpy(mr.name[r], mr.name[r - 1], sizeof mr.name[r]);
+        mr.score[place] = (int)session_score;
+        if (place < EZ2_MODERANK_NAMED)
+            memset(mr.name[place], ' ', EZ2_RANK_NAME);
+    }
 
     /* The screen's own scenery and sounds, per the RankingDirector ctor's
      * manifest @0x457a90: rankingbg.str behind everything, and the move /
@@ -6438,6 +6470,14 @@ static int run_name_entry(const char *root, const char *mode_name,
             int ni = intro ? ez2_bga_clip_frames(intro) : 0;
             int fl = frames - ni;
 
+        /* The column first - m459870(400, ...) precedes m459bc0 in the
+         * entry states - with the letters typed so far in its own row. */
+        if (place < EZ2_MODERANK_NAMED) {
+            memset(mr.name[place], ' ', EZ2_RANK_NAME);
+            memcpy(mr.name[place], name, (size_t)(pos < 8 ? pos : 8));
+            mr.name[place][EZ2_RANK_NAME] = 0;
+        }
+        rank_column(&art, &mr, 400.0f, t, place, calpha, 0);
         /* The overlay, m459bc0's own numbers: the typed glyphs 64x64 across
          * y=221 from x=159 at a 40 stride, and the glyph wheel at the
          * cursor's column - the ring position scaled by 0.45 into the
@@ -6487,6 +6527,13 @@ static int run_name_entry(const char *root, const char *mode_name,
                 draw_texture(tfont[secs / 10 % 10], 186.0f, 330.0f, 32.0f,
                              32.0f, 0xffffffff);
             ezSetBlend(5, 6);
+        }
+        /* State 1's alpha ramp (f109b44 += 10), the only motion the
+         * column has on this face. */
+        if (calpha < 255) {
+            calpha += 10;
+            if (calpha > 255)
+                calpha = 255;
         }
         }
 
@@ -6615,6 +6662,7 @@ static int run_name_entry(const char *root, const char *mode_name,
     ez2_bga_clip_free(intro);
     ez2_bga_clip_free(loop);
     ez2_bga_clip_free(namepanel);
+    rank_art_free(&art);
     ez2_bga_clip_free(cursor);
     ez2_bga_video_free(bgvid);
     for (i = 0; i < 50; i++)
@@ -12041,6 +12089,19 @@ tables_done:
     }
     g_adv_sound = ez2_operator_ini_int(root, exe, "AdvSound", 1);
 
+    /* EZ2_NAME_DEMO=<score> runs the name entry on its own for the --mode
+     * given, with that session score - the screen is otherwise only
+     * reachable through a played stage, which a headless check cannot type
+     * through (this is how the ranking column behind the frame was
+     * verified, 2026-09-03). */
+    if (getenv("EZ2_NAME_DEMO") && root) {
+        char nm[EZ2_RANK_NAME + 1] = "ROGA";
+
+        run_name_entry(root, mode_arg ? mode_arg : "5KeyMix", nm, sizeof nm,
+                       atol(getenv("EZ2_NAME_DEMO")), frame_limit, shot);
+        ezPlatformShutdown();
+        return 0;
+    }
     if (test_menu) {
         ez2_credit_enter_test(&g_credit);
         run_test_menu(root, exe, 0, frame_limit, shot);
@@ -12567,7 +12628,7 @@ tables_done:
 
                         snprintf(ename, sizeof ename, "%s", player);
                         if (!run_name_entry(root, smode, ename, sizeof ename,
-                                            passive_limit, shot))
+                                            session_score, passive_limit, shot))
                             out.quit = 1;
                         /* m456b20 @0x456b20, at the fade's end: the ONE
                          * write, under the entered name. */

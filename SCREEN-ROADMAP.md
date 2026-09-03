@@ -548,3 +548,26 @@ the draw); the option panel is parked (item C, `ez2/speed.h`).
   re-reads every ranking file; the port keeps one SelectState across the
   session and its two ranking caches survived the stage. Both are dropped
   on every SONG_SELECT step now.
+
+### 21f. The name entry's box, and the interlude's voice
+
+* **"A strange box on the middle right" of the name entry** is
+  `1p_name.str`: the highlight bar beside the 99-row ranking column that
+  the ranking director draws at x=400 in the entry states too
+  (`m459870(400, f109b58, 0)`, rankingupdate.cpp:134-136 / 205-208), the
+  session's row white with its score, and the letters landing in that row
+  as they are typed (rankingname.cpp writes each glyph into the table row).
+  The port drew the bar and not the column. The column is drawn now, from
+  the mode-wide table with the session inserted at its place. It does NOT
+  scroll on this face: state 1 hands the VRanking face straight to state
+  3 (`f10 = (g_1b2f024 != 0) + 2`), skipping the ramp, and the ctor never
+  seeds the scroll, so the column sits at its pin with rows from the top;
+  only the alpha ramps. `EZ2_NAME_DEMO=<score>` runs the screen alone for
+  checks like this.
+* **The interlude's voice looped under the held plate.** createSample's
+  second argument is the STREAMED flag, not a loop flag: KSample::v4
+  @0x40d640 passes DSBPLAY_LOOPING only when asked or when streamed, and a
+  streamed sample's ring feeds silence past the file's end while the
+  buffer still reports playing - which is how the 420-tick interlude
+  counts out under a 4.64 s voice. The clip screen now plays its sound
+  once.
