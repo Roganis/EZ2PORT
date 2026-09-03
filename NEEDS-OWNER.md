@@ -12,8 +12,29 @@ where it went is kept at the bottom).
 
 ## THE SHORT VERSION, 2026-09-03
 
-Nothing open. Every item that was on this list is settled and recorded at
-the bottom; new ones go above this line.
+One open item.
+
+| # | What | What to do | What it unblocks |
+| --- | --- | --- | --- |
+| K | **Which keys erase on the name entry?** | one press of each on the cabinet's name entry | whether the port's key map (from the bytes) or your report (blue erases) is right |
+
+## K. The name entry's erase keys
+
+You reported: blue keys erase, white keys enter a letter. The bytes say the
+opposite. `g_rankKeyRows` @0x4ae498 holds `{0x0a, 0x0b, 0x0c, 0x0d, 0x0e}`
+for player 1 - input slots for keys 1..5 in order, the same slots the
+5keymix `.gds` maps to lanes 1..5 left to right - and the name entry
+(`../src/rankingname.cpp:199-222`, matched) erases on rows [0] and [2]
+(keys 1 and 3) and types on rows [1], [3] and [4] (keys 2, 4 and 5). Keys
+1, 3 and 5 are the white keys on every EZ2 panel, so the bytes say WHITE
+1 and 3 erase, and blue 2 and 4 plus white 5 type. The port does exactly
+that and is unchanged.
+
+**What to do:** on the cabinet's name entry, press key 1 (leftmost) once
+with a letter already typed. If it erases, the port is right and the
+report was the other way round. If it types, the cabinet's key wiring or
+its build differs from these bytes, and I will swap the map to match the
+cabinet and say so.
 
 ---
 

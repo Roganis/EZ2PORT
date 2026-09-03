@@ -315,7 +315,7 @@ int ez2_abm_decode(const unsigned char *data, size_t n, ez2_image *img)
 /* ---- colour key --------------------------------------------------------- */
 
 static int px_is_black(const unsigned char *p)
-{ return p[0] <= 6 && p[1] <= 6 && p[2] <= 6; }
+{ return p[0] == 0 && p[1] == 0 && p[2] == 0; }
 
 static int px_is_white(const unsigned char *p)
 { return p[0] >= 249 && p[1] >= 249 && p[2] >= 249; }
@@ -349,24 +349,39 @@ int ez2_image_punch_key(ez2_image *img, int allow_white)
     if (!key_black && !key_white)
         return 0;
 
-    /* A near-uniform image is a solid fill, not a cutout - keying it would
-     * erase the whole texture. */
-    for (y = 0; y < h; y += 2) {
-        for (x = 0; x < w; x += 2) {
-            const unsigned char *q = p + PX(x, y);
-            if ((key_black && px_is_black(q)) || (key_white && px_is_white(q)))
-                match++;
-            total++;
+    /* A near-uniform WHITE image is a solid fill, not a cutout - keying it
+     * would erase the whole texture. That exception is for the inspection
+     * tools' white path ONLY: the game keys every texture on zero with no
+     * exception (loadTexture @0x408d00), so a black fill IS transparent on
+     * the cabinet. The exception used to apply to the black key too, and it
+     * sampled every second row - so `o_bottom_line.abm` (512x8, one grey
+     * line on row 3, everything else black) read as 100% black, was left
+     * unkeyed, and the mode select's layout painted it ONE/ZERO as a black
+     * bar under the category labels (the owner, 2026-09-03). */
+    if (key_white) {
+        for (y = 0; y < h; y++) {
+            for (x = 0; x < w; x++) {
+                const unsigned char *q = p + PX(x, y);
+                if (px_is_white(q))
+                    match++;
+                total++;
+            }
         }
+        if (total > 0 && match >= (total * 99) / 100)
+            return 0;
     }
-    if (total > 0 && match >= (total * 99) / 100)
-        return 0;
 #undef PX
 
-    /* Alpha ramps with distance from the key colour, so the cutout edge is
-     * antialiased instead of stair-stepped. */
-    tol  = key_black ? 6 : 8;
-    ramp = key_black ? 10 : 160;
+    /* THE BLACK KEY IS EXACT. DirectDraw's source colour key drops a texel
+     * whose colour is IN THE KEY RANGE, and the game sets that range to
+     * {0, 0}: a (1,1,1) texel is opaque on the cabinet, and the artists
+     * lean on it - system\modeselect\0_black.abm is a solid (8,8,8) plate,
+     * and the category masks' text is (8,8,8) on white. The old tolerance
+     * (keyed up to 6, alpha ramping to 16) drew both at a fifth of their
+     * opacity. The white path keeps its ramp: it is for the inspection
+     * tools, not the game. */
+    tol  = key_black ? 0 : 8;
+    ramp = key_black ? 1 : 160;
     {
         size_t n = (size_t)w * (size_t)h * 4, k;
         for (k = 0; k < n; k += 4) {

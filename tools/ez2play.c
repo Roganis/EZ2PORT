@@ -9361,6 +9361,8 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     unsigned int start_ms = 0;
     int next_auto = 0;
     double end_ms = 0.0;
+    double end_all_ms = 0.0;          /* the last record of ANY type */
+    int end_all_type = 0;
     int end_ramp = 0;                 /* the end-of-round fade's tick count */
     /* THE GAUGE-OVER RAMP. An empty gauge does not stop the stage at once:
      * Panel::m429170 @0x429170 latches b118 when the filled-segment count
@@ -9841,6 +9843,21 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                 }
                 continue;
             }
+            /* EVERY RECORD IS PART OF THE WALK. drainQueue @0x40fd70 ends
+             * the run when the cursor passes the LAST RECORD of the merged
+             * list, whatever its type - a trailing volume, BPM, mark or
+             * type-8 record after the last note keeps the stage open until
+             * its own tick. The port ended at the last note or sample and
+             * cut such songs short (the owner, 2026-09-03). */
+            {
+                double w = ez2_tempo_ms(&g_tempo, e->tick,
+                                        chart.ticks_per_measure) + LEAD_IN_MS;
+
+                if (w > end_all_ms) {
+                    end_all_ms = w;
+                    end_all_type = e->type;
+                }
+            }
             if (e->type != EZ2_NOTE_NOTE)
                 continue;
             when = ez2_tempo_ms(&g_tempo, e->tick, chart.ticks_per_measure) + LEAD_IN_MS;
@@ -9998,6 +10015,12 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     }
     for (i = 0; i < g_auto_count; i++)
         if (g_auto[i].time_ms > end_ms) end_ms = g_auto[i].time_ms;
+    if (end_all_ms > end_ms) {
+        printf("  song end: last record is type %d at %.1f s, %.1f s after "
+               "the last note or sample\n", end_all_type, end_all_ms / 1000.0,
+               (end_all_ms - end_ms) / 1000.0);
+        end_ms = end_all_ms;
+    }
 
     /* --- samples --- */
     if (!ez2_vfs_sibling(chart_path, "ezi", sibling, sizeof sibling))

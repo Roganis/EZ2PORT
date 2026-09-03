@@ -493,3 +493,29 @@ the draw); the option panel is parked (item C, `ez2/speed.h`).
   the write key, and reloads on the way back from a stage.
 * **The title's scanline draw is removed.** The owner concluded the
   cabinet runs this binary; the bytes never tick the chart.
+
+### 21c. Third round: the song's end, the name keys, the black bar
+
+* **Songs ended early after the last note, sometimes.** drainQueue
+  @0x40fd70 ends the run when the cursor passes the LAST RECORD of the
+  merged list, whatever its type; the port ended at the last note or
+  sample. `5keymix1p-5lom.ez` carries a type-2 (volume) record 10.5 s
+  after its last note, and that is the cut the owner heard. `play_chart`
+  now takes the last record of any type as the end and prints when it
+  differs.
+* **"Blue keys erase, white keys type" on the name entry.** The bytes
+  say otherwise: `g_rankKeyRows` @0x4ae498 is `{0x0a..0x0e}` for P1 (keys
+  1..5 in order), and rankingname.cpp erases on rows [0] and [2] (keys 1
+  and 3) and types on [1], [3], [4] (keys 2, 4, 5). The port does exactly
+  that. Not changed; `NEEDS-OWNER.md` item K asks for a second look at
+  the cabinet, since keys 1 and 3 are white on every EZ2 panel.
+* **The black bar under LIGHT / STANDARD / COURSE / CASUAL.** The layout
+  clip draws `o_bottom_line.abm` (512x8, one grey line on row 3) with the
+  ONE/ZERO replace blend; its black is cut out by the colour key on the
+  cabinet. The port's key detector had a "solid fill" exception that
+  sampled every second row, never saw row 3, judged the texture uniform
+  and left it unkeyed. The exception is gone for the black key - the game
+  keys every texture on zero, no exception - and the black key is now
+  EXACT, as DirectDraw's is: the old tolerance keyed up to 6 with an
+  alpha ramp to 16, which drew the (8,8,8) fill plate `0_black.abm` and
+  the category masks' (8,8,8) text at a fifth of their opacity.

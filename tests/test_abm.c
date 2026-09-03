@@ -372,13 +372,25 @@ static void test_colour_key(void)
     }
     free(d);
 
-    /* A solid black image is a fill, not a cutout - keying it would erase the
-     * whole texture. system/modeselect/0_black.abm is exactly this. */
+    /* A solid ZERO image is keyed away entirely - the game keys every
+     * texture on exactly zero with no solid-fill exception, which is why the
+     * shipped fill plate system/modeselect/0_black.abm is (8,8,8), not zero:
+     * a near-black texel is OPAQUE, not partly keyed. */
     memset(body, 0, sizeof body);
     d = build(8, 8, 24, 0, 0, body, sizeof body, &n);
     if (d && ez2_abm_decode(d, n, &img) == EZ2_ABM_OK) {
-        check(ez2_image_punch_key(&img, 1) == 0,
-              "a near-uniform image is left alone, not erased");
+        check(ez2_image_punch_key(&img, 0) == 1,
+              "a solid zero image is keyed, as the game keys it");
+        check(img.rgba[3] == 0, "  ...and its texels are transparent");
+        ez2_image_free(&img);
+    }
+    free(d);
+    memset(body, 8, sizeof body);
+    d = build(8, 8, 24, 0, 0, body, sizeof body, &n);
+    if (d && ez2_abm_decode(d, n, &img) == EZ2_ABM_OK) {
+        int keyed = ez2_image_punch_key(&img, 0);
+        check(!keyed || img.rgba[3] == 255,
+              "an (8,8,8) plate stays fully opaque - the key is exact zero");
         ez2_image_free(&img);
     }
     free(d);
