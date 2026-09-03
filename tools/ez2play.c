@@ -1332,6 +1332,17 @@ static void lights_off(void)
  * mode, select, result, ranking, name, channel, course, clip, test. */
 static const char *g_screen_want;
 static const char *g_screen;
+/* EZ2_TRACE_SCREENS=1 prints every screen as it is entered - the cheap way
+ * to see a session's real order (which is how the doubled transition after
+ * a result was found, 2026-09-03). */
+static void trace_screen(void)
+{
+    static int on = -1;
+    if (on < 0)
+        on = getenv("EZ2_TRACE_SCREENS") != 0;
+    if (on)
+        printf("screen: %s\n", g_screen);
+}
 
 static void take_shot(const char *shot)
 {
@@ -3645,7 +3656,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                       ez2_song_chart *out, int frame_limit, const char *shot,
                       int auto_pick, int stage, int rounds)
 {
-    g_screen = "select";
+    g_screen = "select"; trace_screen();
     lights_off();
     int frames = 0, picked = 0;
     /* CV2Mix differs from every other mode on this screen in three ways -
@@ -4084,12 +4095,20 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
         draw_select(db, st, &wheel, mode_name, stage, rounds,
                     layout, phase, root, frames);
         timefont_draw((phase == 1 && expired) ? sub : secs);
+        credit_plate_draw(root);
+        draw_fade(fade_level(&fd, frames));
+        /* THE ENTRY PLATE SITS ABOVE THE FADE. update @0x443380 draws the
+         * (-5,-5) fade quad with f_bfdb8 in its alpha and THEN ticks
+         * m_bc674 (songselectupdate.cpp:455-459), so the Mode_Outro plate
+         * the ranking's interlude left on screen stays solid while the
+         * wheel fades in beneath it, and only then slides out - one
+         * continuous transition. Drawn under the fade, the plate blinked
+         * to black and came back: the "transition plays twice" the owner
+         * saw (2026-09-03). */
         if (outro && outro_frame < ez2_bga_clip_frames(outro)) {
             ez2_bga_clip_draw(outro, outro_frame);
             outro_frame++;
         }
-        credit_plate_draw(root);
-        draw_fade(fade_level(&fd, frames));
         ezEndFrame();
         if (frame_limit > 0 && frames == frame_limit - 1)
             take_shot(shot);
@@ -4723,7 +4742,7 @@ static int run_result(const PlayResult *r, const char *player,
                       int frame_limit, const char *shot,
                       int stage, int rounds)
 {
-    g_screen = "result";
+    g_screen = "result"; trace_screen();
     int frames = 0;
     static const char *const kJudge[] = { "KOOL", "COOL", "GOOD", "FAIL",
                                           "MISS" };
@@ -5268,7 +5287,7 @@ static int run_clip_screen(ez2_bga_clip *clip, const char *sound_path,
                            int hold, int skippable,
                            int frame_limit, const char *shot)
 {
-    g_screen = "clip";
+    g_screen = "clip"; trace_screen();
     int frames = 0, total = ez2_bga_clip_frames(clip);
     /* `hold`: the screen lasts at least this many frames, the clip's last
      * frame HELD once it is done (DrawModeIntroDirector::update @0x46a200
@@ -5632,7 +5651,7 @@ static int run_ranking_screen(const char *root, const char *mode_name,
                               long session_score, int frame_limit,
                               const char *shot)
 {
-    g_screen = "ranking";
+    g_screen = "ranking"; trace_screen();
     ez2_mode_ranking mr;
     RankArt art;
     ez2_bga_video *bgvid = 0;
@@ -5813,7 +5832,7 @@ static int run_channel_select(const char *root, const char *mode_name,
                               const ez2_course **out,
                               int frame_limit, const char *shot, int auto_go)
 {
-    g_screen = "channel";
+    g_screen = "channel"; trace_screen();
     const char *fam = radio_family(ez2_mode_from_name(mode_name));
     ez2_bga_video *bg = 0;
     ez2_bga_clip *bgclip = 0;
@@ -6177,7 +6196,7 @@ static int run_eyecatch(const char *root, const char *mode_name,
                         const char *channel, int stage_no,
                         int frame_limit, const char *shot)
 {
-    g_screen = "eyecatch";
+    g_screen = "eyecatch"; trace_screen();
     const char *fam = radio_family(ez2_mode_from_name(mode_name));
     char rel[300];
     EzTexture *pic = 0, *mask = 0, *plate = 0;
@@ -6225,7 +6244,7 @@ static int run_name_entry(const char *root, const char *mode_name,
                           char *name_io, size_t name_n,
                           int frame_limit, const char *shot)
 {
-    g_screen = "name";
+    g_screen = "name"; trace_screen();
     /* The game's own picker charset - kEntryChars @0x4ae454, fifty
      * characters, one per r_fon_%02d glyph; 48 and 49 are the END and DEL
      * slots the wheel clamps to, never typed. */
@@ -7174,7 +7193,7 @@ static int run_test_menu(const char *root, const char *exe,
                          const ez2_keyconf *kc, int frame_limit,
                          const char *shot)
 {
-    g_screen = "test";
+    g_screen = "test"; trace_screen();
     ez2_menu top, port, light;
     ez2_menu *cur;
     int page = 0, running = 1, input_page = 0, frames = 0, saved = 0;
@@ -7646,7 +7665,7 @@ static int run_test_menu(const char *root, const char *exe,
 static int run_title(const char *root, const char *exe, const char *shot,
                      int auto_go, int fast)
 {
-    g_screen = "title";
+    g_screen = "title"; trace_screen();
     lights_off();
     /* TitleDirector's ctor clears the secret-table flag (g_1b2eb70 = 0
      * @0x44e9b0's field defaults) - a new credit starts on the normal
@@ -8115,7 +8134,7 @@ static int run_mode_hold(const char *root, int mode_index,
 static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                            const char *shot, int auto_go)
 {
-    g_screen = "mode";
+    g_screen = "mode"; trace_screen();
     lights_off();
     char path[2048];
     ez2_bga_video *bg = 0;
@@ -8783,7 +8802,7 @@ static int run_total_result(const char *root, const char *mode_name,
                             const StageRec *st, int n, long total,
                             int frame_limit, const char *shot)
 {
-    g_screen = "totalresult";
+    g_screen = "totalresult"; trace_screen();
     static const char *const kGrade[11] = {
         "f", "e", "d", "c", "b", "a", "s", "s1", "s2", "s3", "s4"
     };
@@ -9009,7 +9028,7 @@ static int run_total_result(const char *root, const char *mode_name,
 static int run_game_over(const char *root, const char *mode_name,
                          int frame_limit, const char *shot)
 {
-    g_screen = "gameover";
+    g_screen = "gameover"; trace_screen();
     char path[2048], snd[2048];
     ez2_bga_clip *clip = 0;
     EzSound *sample = 0;
@@ -9093,7 +9112,7 @@ static int run_game_over(const char *root, const char *mode_name,
 static int run_ending(const char *root, const char *mode_name,
                       int frame_limit, const char *shot)
 {
-    g_screen = "ending";
+    g_screen = "ending"; trace_screen();
     char path[2048];
     ez2_bga_clip *first = 0, *second = 0;
     EzSound *sample = 0;
@@ -9172,7 +9191,7 @@ static int run_ending(const char *root, const char *mode_name,
 static int run_warning_short(const char *root, int frame_limit,
                              const char *shot)
 {
-    g_screen = "warningshort";
+    g_screen = "warningshort"; trace_screen();
     char path[2048];
     ez2_bga_clip *clip = 0;
     int frames = 0, total;
@@ -9214,7 +9233,7 @@ static int run_warning_short(const char *root, int frame_limit,
  * is loaded and never drawn by the matched update. SCREEN-AUDIT.md 1.1. */
 static int run_warning(const char *root, int frame_limit, const char *shot)
 {
-    g_screen = "warning";
+    g_screen = "warning"; trace_screen();
     char path[2048];
     ez2_bga_clip *clip = 0;
 
@@ -12317,6 +12336,14 @@ tables_done:
 
                 switch (step) {
                 case EZ2_STEP_SONG_SELECT:
+                    /* THE SELECT IS RE-CREATED PER STAGE in the original, so
+                     * its ctor re-reads every ranking file. The port keeps
+                     * one SelectState across the session; drop the two
+                     * ranking caches so the stage just played shows up on
+                     * the panel without scrolling away and back (the owner,
+                     * 2026-09-03). */
+                    st.rank_for = -1;
+                    st.songrank_for = -1;
                     if (have_courses) {
                         /* A course fixes the running order at the channel
                          * select (a POOL course drew its four at session

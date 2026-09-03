@@ -532,3 +532,19 @@ the draw); the option panel is parked (item C, `ez2/speed.h`).
   confirmed state) stops `sndBgm` on its first tick; the port let it run
   through the fade and the plate hold. Stopped at both confirm sites
   (the white keys and the countdown).
+
+### 21e. The doubled transition, and the stale rank panel
+
+* **The mode plate appeared twice between a result and the next select.**
+  The sequence itself was right (result, name entry, the ranking's 420-tick
+  Mode_Intro plate, the select with Mode_Outro on entry - traced with the
+  new `EZ2_TRACE_SCREENS=1`), but the select drew its entry plate UNDER the
+  9-frame fade-in, so the plate the interlude had left on screen blinked
+  to black and faded back before sliding out. update @0x443380 draws the
+  fade quad and then ticks the outro (songselectupdate.cpp:455-459): the
+  plate stays solid while the wheel fades in beneath it. Reordered.
+* **A score did not show on the rank panel until the cursor moved away and
+  back.** The original re-creates the select per stage, so its ctor
+  re-reads every ranking file; the port keeps one SelectState across the
+  session and its two ranking caches survived the stage. Both are dropped
+  on every SONG_SELECT step now.
