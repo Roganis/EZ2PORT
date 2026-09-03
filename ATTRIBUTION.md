@@ -64,6 +64,14 @@ vtable, in C. The row below records that.
 | --- | --- | --- |
 | `platform/common/ezasio.c` | Steinberg ASIO SDK 2.3 headers (`asio.h`, `asiosys.h`) | independent implementation written against the SDK's types; no upstream code copied. The SDK is used under its GPLv3 option. |
 
+## stb_truetype
+
+`third_party/stb_truetype.h` - v1.26, Sean Barrett / RAD Game Tools, public
+domain (or MIT, at the user's choice; the licence text is at the end of the
+file). Used by `ez2/ttf.c` to rasterise an imported song's title plate from
+a TrueType face found on the machine (or `EZ2_TITLE_FONT`). No font file is
+shipped with the port.
+
 ## Rules when reusing it — these are obligations, not style
 
 1. **Keep every copyright and licence notice intact.** Do not strip kasaski's

@@ -48,6 +48,7 @@ add_library(ez2core STATIC
   ez2/usersongs.c
   ez2/json.c
   ez2/bmson.c
+  ez2/ttf.c
   ez2/vfs.c
   ez2/cfgdir.c
   ez2/pluginmsg.c

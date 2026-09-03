@@ -1,0 +1,154 @@
+/* TrueType text - see ttf.h.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE. */
+#include "ttf.h"
+#include "file.h"
+
+#define STB_TRUETYPE_IMPLEMENTATION
+#define STBTT_STATIC
+#include "../third_party/stb_truetype.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int ez2_ttf_find(char *out, size_t n)
+{
+    static const char *const cands[] = {
+        "/usr/share/fonts/TTF/Roboto-Bold.ttf",
+        "/usr/share/fonts/roboto/Roboto-Bold.ttf",
+        "/usr/share/fonts/truetype/roboto/unhinted/Roboto-Bold.ttf",
+        "/usr/share/fonts/truetype/roboto/hinted/Roboto-Bold.ttf",
+        "/usr/share/fonts/TTF/OpenSans-Bold.ttf",
+        "/usr/share/fonts/truetype/open-sans/OpenSans-Bold.ttf",
+        "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "C:\\Windows\\Fonts\\arialbd.ttf",
+        "C:\\Windows\\Fonts\\segoeuib.ttf",
+    };
+    const char *env = getenv("EZ2_TITLE_FONT");
+    size_t i;
+    FILE *f;
+
+    if (env && env[0] && (f = fopen(env, "rb")) != 0) {
+        fclose(f);
+        snprintf(out, n, "%s", env);
+        return 1;
+    }
+    for (i = 0; i < sizeof cands / sizeof cands[0]; i++) {
+        f = fopen(cands[i], "rb");
+        if (f) {
+            fclose(f);
+            snprintf(out, n, "%s", cands[i]);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int utf8_next(const char **s)
+{
+    const unsigned char *p = (const unsigned char *)*s;
+    int cp, extra;
+
+    if (*p == 0)
+        return 0;
+    if (*p < 0x80) { cp = *p; extra = 0; }
+    else if ((*p & 0xe0) == 0xc0) { cp = *p & 0x1f; extra = 1; }
+    else if ((*p & 0xf0) == 0xe0) { cp = *p & 0x0f; extra = 2; }
+    else if ((*p & 0xf8) == 0xf0) { cp = *p & 0x07; extra = 3; }
+    else { *s = (const char *)p + 1; return '?'; }
+    p++;
+    while (extra-- > 0) {
+        if ((*p & 0xc0) != 0x80) { *s = (const char *)p; return '?'; }
+        cp = (cp << 6) | (*p & 0x3f);
+        p++;
+    }
+    *s = (const char *)p;
+    return cp;
+}
+
+int ez2_ttf_render(const char *font_path, const char *text,
+                   unsigned char *rgb, int w, int h,
+                   int right_x, int baseline_y, float cap_px)
+{
+    unsigned char *data;
+    size_t n;
+    stbtt_fontinfo font;
+    float scale, width;
+    int x0, y0, x1, y1, prev = 0;
+    const char *s;
+    float pen;
+
+    if (!font_path || !text || !rgb || w <= 0 || h <= 0)
+        return 0;
+    data = ez2_file_read(font_path, &n);
+    if (!data)
+        return 0;
+    if (!stbtt_InitFont(&font, data, stbtt_GetFontOffsetForIndex(data, 0))) {
+        free(data);
+        return 0;
+    }
+    /* the scale that makes a capital `cap_px` tall */
+    if (!stbtt_GetCodepointBox(&font, 'H', &x0, &y0, &x1, &y1) || y1 <= y0) {
+        int asc, desc, gap;
+        stbtt_GetFontVMetrics(&font, &asc, &desc, &gap);
+        y0 = 0; y1 = (int)(asc * 0.72f);
+    }
+    scale = cap_px / (float)(y1 - y0);
+
+    /* measure, and squeeze a long title into the plate */
+    width = 0.0f;
+    for (s = text; *s; ) {
+        int cp = utf8_next(&s), adv, lsb;
+        if (!cp) break;
+        stbtt_GetCodepointHMetrics(&font, cp, &adv, &lsb);
+        if (prev)
+            width += stbtt_GetCodepointKernAdvance(&font, prev, cp) * scale;
+        width += adv * scale;
+        prev = cp;
+    }
+    if (width > right_x - 6 && width > 0)
+        scale *= (right_x - 6) / width, width = (float)(right_x - 6);
+
+    pen = right_x - width;
+    prev = 0;
+    for (s = text; *s; ) {
+        int cp = utf8_next(&s), adv, lsb, gx0, gy0, gx1, gy1, gw, gh, gx, gy;
+        unsigned char *bmp;
+        float xshift;
+
+        if (!cp) break;
+        if (prev)
+            pen += stbtt_GetCodepointKernAdvance(&font, prev, cp) * scale;
+        stbtt_GetCodepointHMetrics(&font, cp, &adv, &lsb);
+        xshift = pen - (float)(int)pen;
+        stbtt_GetCodepointBitmapBoxSubpixel(&font, cp, scale, scale, xshift, 0, &gx0, &gy0, &gx1, &gy1);
+        gw = gx1 - gx0; gh = gy1 - gy0;
+        if (gw > 0 && gh > 0) {
+            bmp = (unsigned char *)calloc((size_t)gw * gh, 1);
+            if (bmp) {
+                stbtt_MakeCodepointBitmapSubpixel(&font, bmp, gw, gh, gw, scale, scale, xshift, 0, cp);
+                for (gy = 0; gy < gh; gy++)
+                    for (gx = 0; gx < gw; gx++) {
+                        int px = (int)pen + gx0 + gx, py = baseline_y + gy0 + gy;
+                        unsigned char v = bmp[gy * gw + gx];
+                        unsigned char *p;
+                        if (px < 0 || px >= w || py < 0 || py >= h || v == 0)
+                            continue;
+                        p = rgb + ((size_t)py * w + px) * 3;
+                        if (v > p[0]) p[0] = p[1] = p[2] = v;
+                    }
+                free(bmp);
+            }
+        }
+        pen += adv * scale;
+        prev = cp;
+    }
+    free(data);
+    return 1;
+}

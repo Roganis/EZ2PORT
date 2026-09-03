@@ -12,6 +12,7 @@
 #include "file.h"
 #include "abm.h"
 #include "font.h"
+#include "ttf.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -776,17 +777,28 @@ static void write_eyecatch(const unsigned char *rgba, int w, int h, const char *
     free(out);
 }
 
-/* the title plate: the game's own bitmap font, white on keyed black */
+/* the title plate, like the shipped ones (ttf.h): a bold sans, white,
+ * ink ending at x=246, nine-pixel capitals on a baseline at row 23 (the
+ * advance's side bearing puts the pen at 248).
+ * With no TrueType face on the machine, the game's own bitmap font. */
 static void write_plate(const char *game_root, const char *title, const char *path)
 {
     static ez2_font font;
     static int font_state = 0;          /* 0 untried, 1 loaded, -1 failed */
+    static char ttf[1024];
+    static int ttf_state = 0;
     unsigned char plate[256 * 32 * 3];
     const char *s = title;
     ez2_glyph g;
     int pen = 4;
 
     memset(plate, 0, sizeof plate);
+    if (ttf_state == 0)
+        ttf_state = ez2_ttf_find(ttf, sizeof ttf) ? 1 : -1;
+    if (ttf_state > 0 && ez2_ttf_render(ttf, title, plate, 256, 32, 248, 23, 9.0f)) {
+        ez2_abm_write(path, plate, 256, 32);
+        return;
+    }
     if (font_state == 0)
         font_state = ez2_font_load(game_root, &font) ? 1 : -1;
     if (font_state > 0) {

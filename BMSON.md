@@ -374,3 +374,13 @@ package.
 keysounds and no codec library, reads it back through chart.c, ezi.c and
 ssf.c, and checks the stop-to-gap shift, the lane-to-track map, the slice
 count, the resampled sample and both ini files.
+
+**The title plate (2026-09-03, later).** The shipped `system/songname/*.abm`
+are rasterised art: a bold humanist sans, white, antialiased, right-aligned
+with the ink ending at x=246, nine-pixel capitals on a baseline at row 23.
+Both converters now render that: `ez2/ttf.[ch]` through `third_party/
+stb_truetype.h` (public domain) and the closest bold sans the machine has -
+Roboto, Open Sans, Liberation Sans, DejaVu Sans, or Windows' Arial / Segoe
+UI Bold, `EZ2_TITLE_FONT=<file>` to name one - sized by the face's capital
+height and squeezed to fit a long title; the Python tool does the same with
+Pillow. With no TrueType face at all, the game's bitmap font as before.

@@ -501,25 +501,40 @@ def make_art(src_dir, info, out_dir, report):
         eye = load(info.get("title_image")) or load(info.get("back_image")) or jacket
         write_abm(os.path.join(out_dir, "eyecatch.abm"), eye.resize((1024, 512), Image.LANCZOS))
         made["Eyecatch"] = "eyecatch.abm"
-    # the title PLATE is art the wheel draws, not a string: render the text.
-    # Black is the colour key, so the ground is (0,0,0) and stays transparent.
+    # the title PLATE is art the wheel draws, not a string. The shipped ones
+    # are a bold sans, white, antialiased, RIGHT-aligned with the ink ending
+    # at x=246, nine-pixel capitals on a baseline at row 23 - so: the closest
+    # bold sans on the machine (EZ2_TITLE_FONT names one), sized by its
+    # capital height, squeezed to fit a long title. Black is the colour key.
     plate = Image.new("RGB", (256, 32), (0, 0, 0))
     draw = ImageDraw.Draw(plate)
     font = None
-    for cand in ("/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
-                 "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-                 "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf"):
-        if os.path.exists(cand):
-            font = ImageFont.truetype(cand, 20)
+    cands = [os.environ.get("EZ2_TITLE_FONT", "")] + [
+        "/usr/share/fonts/TTF/Roboto-Bold.ttf", "/usr/share/fonts/roboto/Roboto-Bold.ttf",
+        "/usr/share/fonts/truetype/roboto/unhinted/Roboto-Bold.ttf",
+        "/usr/share/fonts/TTF/OpenSans-Bold.ttf", "/usr/share/fonts/truetype/open-sans/OpenSans-Bold.ttf",
+        "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "C:\\Windows\\Fonts\\arialbd.ttf", "C:\\Windows\\Fonts\\segoeuib.ttf"]
+    title = str(info.get("title") or "")
+    for cand in cands:
+        if cand and os.path.exists(cand):
+            # size for a nine-pixel capital
+            probe = ImageFont.truetype(cand, 40)
+            hb = probe.getbbox("H")
+            cap40 = (hb[3] - hb[1]) if hb else 28
+            size = max(6, int(round(40 * 9.0 / cap40)))
+            font = ImageFont.truetype(cand, size)
+            while font.getlength(title) > 242 and size > 6:
+                size -= 1
+                font = ImageFont.truetype(cand, size)
             break
     if font is None:
         font = ImageFont.load_default()
-    title = str(info.get("title") or "")
-    size = 20
-    while font and hasattr(font, "getlength") and font.getlength(title) > 250 and size > 9:
-        size -= 1
-        font = ImageFont.truetype(font.path, size)
-    draw.text((4, 4), title, fill=(255, 255, 255), font=font)
+    width = font.getlength(title) if hasattr(font, "getlength") else 100
+    draw.text((246 - width, 23), title, fill=(255, 255, 255), font=font, anchor="ls")
     write_abm(os.path.join(out_dir, "songname.abm"), plate)
     made["Songname"] = "songname.abm"
     return made
