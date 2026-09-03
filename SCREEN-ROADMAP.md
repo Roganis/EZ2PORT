@@ -472,3 +472,24 @@ Answers the same day, folded into the code: the 5RadioMix result shows
 nothing specific beside the disc (settled item I, comment at the result's
 `Diff_` cell); the title's scanline is a drawn overlay (item J, comment at
 the draw); the option panel is parked (item C, `ez2/speed.h`).
+
+### 21b. The same evening, second round
+
+* **"The countdown is still black" and "the ranking in transparency"** -
+  the owner was running `build/ez2play` (what `ez2port.sh` launches),
+  built at 15:22, before every fix above; `build-check/` is what the tests
+  build. Both trees are now rebuilt. `ez2port.sh`'s own header warns about
+  exactly this trap.
+* **Scores did not appear on the song select.** They were written - the
+  tree holds six `sound\rank_*.bin` files from the evening's plays - but
+  the keys pages showed the wrong table: the port drew the cursor song's
+  `system\ranking\ranking_<mode>_<song>.bin` (eight rows), which the
+  original writes only at a RADIO course's end (m4570a0 @0x4570a0 under
+  `g_1b2f024 == 0`, keyed by the channel). The original's keys pages draw
+  `drawCourseRankTable(577, 152)` from the per-chart FIVE-row
+  `sound\rank_<mode>_<song><tier>.bin` (ctor -> m430cf0 per row and tier),
+  which is what the name entry writes (m456b20). The select now loads that
+  file for the cursor song and tier, parsed the same way play_chart parses
+  the write key, and reloads on the way back from a stage.
+* **The title's scanline draw is removed.** The owner concluded the
+  cabinet runs this binary; the bytes never tick the chart.

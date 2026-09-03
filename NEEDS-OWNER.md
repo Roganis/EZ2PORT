@@ -37,10 +37,12 @@ the bottom; new ones go above this line.
   what you saw either, so the cell now stays as it is and is not worth
   more of anyone's time. Recorded at the result's song draw in
   `tools/ez2play.c`.
-* **J. The title's scanline** - you looked 2026-09-03: a drawn overlay,
-  the mode select's kind. The binary the decomp matches cannot draw it
-  (`REQUESTS.md`), so the cabinet runs a build that differs there. The port
-  keeps its draw as a marked deviation; the comment at the draw says so.
+* **J. The title's scanline** - you first read it as a drawn overlay,
+  then (2026-09-03, later) concluded the cabinet runs this very binary and
+  that the assumption was probably wrong. The bytes cannot draw it
+  (`REQUESTS.md`), so the bytes are the authority: the port's synthetic
+  draw is removed. If a title scanline ever shows up on the cabinet again
+  in a way that is clearly part of the picture, reopen this with a photo.
 * **C. The in-game option panel** - PARKED by your decision 2026-09-03.
   CV2Mix keeps the effector's own ladder, documented as wrong in
   `ez2/speed.h`; every other mode's speed is correct. The per-player option

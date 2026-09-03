@@ -1474,16 +1474,29 @@ typedef struct {
      * A..Z, 0..9, then the punctuation row (verifiable against the table at
      * 0x4abd18) - so letters sit at [0..25] and a score digit d at [26+d],
      * which is exactly why the original's score loop indexes its second
-     * carved window with the bare digit. The table itself is the cursor
-     * song's `system\ranking\ranking_<mode>_<song>.bin`, the same 1188-byte
-     * shape as the mode-wide file (ez2_mode_ranking parses both; the select
-     * shows its top eight, defaults when no one has played the song). */
+     * carved window with the bare digit.
+     *
+     * TWO TABLES, ONE PER PAGE KIND. The radio wheel's drawRankTable(120,
+     * 89) shows `ranktab`: loadRankingFile @0x431420 reads
+     * `system\ranking\ranking_<mode>_<channel>.bin` (1188 bytes, eight rows
+     * shown), which the ranking screen writes at a course's end (m4570a0
+     * @0x4570a0, only when g_1b2f024 == 0). The keys pages'
+     * drawCourseRankTable(577, 152) shows `songrank`: the chart's own
+     * five-row `sound\rank_<mode>_<song><tier>.bin`, read per row and tier
+     * by the ctor (songselectctor.cpp:843 -> m430cf0 @0x430cf0) and WRITTEN
+     * BY THE NAME ENTRY (m456b20 @0x456b20). The port used to show the
+     * first table on both page kinds, and nothing ever writes it for a keys
+     * song - so a score you had just entered never appeared (the owner,
+     * 2026-09-03). */
     EzTexture      *rankpanel, *rankpanel_m;
     EzTexture      *rankglyph[48];
     signed char     rankmap[128];
     int             rank_tried;
     ez2_mode_ranking ranktab;
     int             rank_for;                /* which cursor it holds; -1 */
+    ez2_ranking     songrank;                /* the keys pages' five rows */
+    int             songrank_for;            /* cursor it holds; -1 */
+    int             songrank_tier;           /* and the tier */
     /* THE OPTION LAYER - f_20c6bc @0x20c6bc, toggled by FX1. While it is up
      * FX2/FX3/FX4 are the three player options instead of the category
      * pager; the counters are the game's own (cardreader/03). */
@@ -1738,6 +1751,7 @@ static void select_free(SelectState *st)
     st->cat_tried = 0;
     st->rank_tried = 0;
     st->rank_for = -1;
+    st->songrank_for = -1;
     ez2_bga_clip_free(st->disccur);
     st->disccur = 0;
 }
@@ -2575,8 +2589,41 @@ static void draw_difficulty_plate(SelectState *st, int level, float x, float y,
  * ease g_1b2eb74 drives. The original splats the brightness into all four
  * channels and adds the offset to every glyph's x, which is why they are
  * parameters here rather than baked into the call. */
+/* The keys pages' table for the cursor song at the cursor tier - the chart
+ * whose name the name entry wrote under, parsed the same way play_chart
+ * parses it for the write (stem + tier), so the two cannot disagree. The
+ * ctor reads every row's four tiers once (m430cf0 per row and tier); the
+ * port reads the one it is about to draw, and again after a stage (the
+ * select is re-created in the original, so it re-reads; here `songrank_for`
+ * is reset on the way back). */
+static void select_songrank(SelectState *st, const char *root)
+{
+    int i;
+
+    if (st->songrank_for == st->cursor && st->songrank_tier == st->tier)
+        return;
+    ez2_ranking_defaults(&st->songrank);
+    for (i = 0; i < st->chart_count; i++) {
+        if (st->charts[i].tier == st->tier) {
+            ez2_chart_id id;
+
+            if (ez2_chart_id_parse(st->charts[i].path, &id) && id.stem[0]) {
+                ez2_ranking_load(root, ez2_mode_name(id.mode), id.stem,
+                                 (int)id.tier, &st->songrank);
+                ez2_ranking_sort(&st->songrank);
+            }
+            break;
+        }
+    }
+    st->songrank_for = st->cursor;
+    st->songrank_tier = st->tier;
+}
+
+/* `five` is the keys pages' table (five rows, ez2_ranking); NULL draws
+ * `st->ranktab`, the radio wheel's. */
 static void draw_rank_table(SelectState *st, float x, float y,
-                            float dx, int bright, int rows)
+                            float dx, int bright, int rows,
+                            const ez2_ranking *five)
 {
     unsigned int col = ((unsigned int)bright << 24) |
                        ((unsigned int)bright << 16) |
@@ -2623,7 +2670,8 @@ static void draw_rank_table(SelectState *st, float x, float y,
      * is what put scores outside it. */
     for (i = 0; i < rows; i++) {
         for (j = 7; j >= 0; j--) {
-            unsigned char ch = (unsigned char)st->ranktab.name[i][j];
+            unsigned char ch = (unsigned char)
+                (five ? five->slots[i].name[j] : st->ranktab.name[i][j]);
 
             if (ch && ch != ' ' && ch < 128 && st->rankmap[ch] >= 0 &&
                 st->rankglyph[(int)st->rankmap[ch]])
@@ -2638,7 +2686,8 @@ static void draw_rank_table(SelectState *st, float x, float y,
             int div = 1000000;
 
             for (k = 7; k > 0; k--) {
-                int d = (st->ranktab.score[i] / div) % 10;
+                int d = ((five ? five->slots[i].score : st->ranktab.score[i])
+                         / div) % 10;
 
                 if (d >= 0 && st->rankglyph[26 + d])
                     draw_texture(st->rankglyph[26 + d],
@@ -3241,10 +3290,14 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
 
             if (radio)
                 draw_rank_table(st, 120.0f, 89.0f,
-                                st->rank_slide - 213.0f, st->rank_bright, 8);
-            else
+                                st->rank_slide - 213.0f, st->rank_bright, 8,
+                                0);
+            else {
+                select_songrank(st, root);
                 draw_rank_table(st, 577.0f, 152.0f,
-                                213.0f - st->rank_slide, st->rank_bright, 5);
+                                213.0f - st->rank_slide, st->rank_bright, 5,
+                                &st->songrank);
+            }
         }
 
         /* The scroll cursor on the layout's left rail track (m4394e0's
@@ -4529,6 +4582,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                 st->bigdisc_for = -1;
                 st->sw_for = -1;
                 st->rank_for = -1;
+    st->songrank_for = -1;
                 st->bar_y = -1.0f;
                 {
                     int rk;
@@ -7637,27 +7691,15 @@ static int run_title(const char *root, const char *exe, const char *shot,
        (m_12c0 = Logo\\Logo.str), the version plate (m_a48), and then either
        the attract chart or the prompt. The version plate wants its digits
        set through setCell and is not drawn yet. */
-    /* THE SCANLINE OVERLAY - A MARKED DEVIATION. The ctor @0x44e9b0
-       attaches Common\Scanline.str to m_10a4 and the ORIGINAL NEVER
-       TICKS IT: the decomp side scanned .text for the displacement
-       (REQUESTS.md, 2026-09-03) and found only the ctor's two sites,
-       0x44ea9b and 0x44f092, inside the one function 0x44e9b0..0x44f2da.
-       The song select's "persistent" style plate, which looked like the
-       same missing-tick pattern, turned out to be the one-shot's own
-       re-arm, so that precedent is gone too. Title.str's rows reference
-       only title0000..0019 and the backdrop art has no lines baked in.
-
-       The owner nevertheless saw a scanline on the cabinet's title
-       (2026-08-30) and, asked again (2026-09-03), confirmed it is a DRAWN
-       overlay of the mode select's kind, not the monitor's raster. The
-       binary the decomp matches cannot draw one, so the cabinet runs a
-       build that differs here, and this draw stays as a deliberate,
-       marked deviation. Position by analogy with the mode select's
-       ticked bg\Scanline.str (m_2f58): over the backdrop, under the
-       logo. */
-    if (ez2_vfs_resolve(root, "system\\title\\Common\\Scanline.str",
-                        path, sizeof path))
-        scan = ez2_bga_clip_open(path);
+    /* NO SCANLINE OVERLAY. The ctor @0x44e9b0 attaches Common\Scanline.str
+       to m_10a4 and the ORIGINAL NEVER TICKS IT: the decomp side scanned
+       .text for the displacement (REQUESTS.md, 2026-09-03) and found only
+       the ctor's two sites, 0x44ea9b and 0x44f092, inside the one function
+       0x44e9b0..0x44f2da; Title.str's rows reference only title0000..0019
+       and that art has no lines baked in. The port drew one for a while on
+       the owner's cabinet observation (2026-08-30); once the owner
+       concluded the cabinet runs this very binary (2026-09-03) the bytes
+       are the authority and the draw went, load and all. */
     if (ez2_vfs_resolve(root, "system\\title\\Logo\\Logo.str",
                         path, sizeof path))
         logo = ez2_bga_clip_open(path);
@@ -7795,8 +7837,6 @@ static int run_title(const char *root, const char *exe, const char *shot,
         ezPushAnchor(g_bg_anchor);
         if (loop && ez2_bga_clip_frames(loop) > 0)
             ez2_bga_clip_draw(loop, frames % ez2_bga_clip_frames(loop));
-        if (scan && ez2_bga_clip_frames(scan) > 0)
-            ez2_bga_clip_draw(scan, frames % ez2_bga_clip_frames(scan));
         ezPopAnchor();
         if (coin_intro && coin_intro_frame < ez2_bga_clip_frames(coin_intro)) {
             ez2_bga_clip_draw(coin_intro, coin_intro_frame);
@@ -12089,6 +12129,7 @@ tables_done:
             memset(&page, 0, sizeof page);
             st.charts_for = -1;
             st.rank_for = -1;
+    st.songrank_for = -1;
             st.order = order_opt;   /* --order seeds it; KEY7 cycles it */
             /* THE TWO SETS THE SCREEN FILLS IN. 1P's is the command line's;
              * 2P's is UNSET wherever --p2-* said nothing, which is what makes
