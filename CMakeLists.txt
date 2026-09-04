@@ -177,6 +177,7 @@ add_custom_target(ez2_text ALL
   COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/text
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
           ${CMAKE_CURRENT_SOURCE_DIR}/text/manifest.ini
+          ${CMAKE_CURRENT_SOURCE_DIR}/text/manifest.songs.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.en.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.fr.ini

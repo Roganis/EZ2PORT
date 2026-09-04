@@ -21,6 +21,7 @@ enum { FACE_BOLD, FACE_LIGHT, FACE_CJK, FACE_CJKBOLD, FACE_N };
 
 typedef struct {
     char     key[KEY_N];
+    char    *lit;                       /* a quoted literal instead of a key; malloc'd */
     int      x, baseline;
     float    cap;
     int      face;
@@ -183,7 +184,22 @@ static int parse_line(Entry *e, char *val)
         return 0;
     r = &e->run[e->nrun];
     memset(r, 0, sizeof *r);
-    snprintf(r->key, KEY_N, "%s", part[0]);
+    /* A LITERAL, "in quotes", carries its own words and needs no strings
+     * entry: the song title plates are 493 names that no translation
+     * touches (text/manifest.songs.ini, TEXT.md section 7). The quotes are
+     * the outermost pair, so a title may hold quotes of its own. */
+    if (part[0][0] == '"') {
+        char *end = strrchr(part[0] + 1, '"');
+        size_t len = end ? (size_t)(end - (part[0] + 1)) : strlen(part[0] + 1);
+
+        r->lit = (char *)malloc(len + 1);
+        if (!r->lit)
+            return 0;
+        memcpy(r->lit, part[0] + 1, len);
+        r->lit[len] = 0;
+    } else {
+        snprintf(r->key, KEY_N, "%s", part[0]);
+    }
     if (sscanf(part[1], "%d,%d,%f", &r->x, &r->baseline, &r->cap) != 3)
         return 0;
     face = face_by_name(part[2]);
@@ -302,6 +318,11 @@ static int read_manifest(const char *path)
         Entry *e = &g_entries[i];
         int usable = e->w > 0 && e->h > 0 && (e->nrun > 0 || e->mask_of >= 0);
         if (usable) { i++; continue; }
+        {
+            int r;
+            for (r = 0; r < e->nrun; r++)
+                free(e->run[r].lit);
+        }
         memmove(e, e + 1, (size_t)(g_n - i - 1) * sizeof *e);
         g_n--;
         /* mask indices above i shift down */
@@ -404,7 +425,10 @@ int ez2_textspec_languages(const char *dir, char *out, size_t stride, int max)
 
 void ez2_textspec_unload(void)
 {
-    int i;
+    int i, r;
+    for (i = 0; i < g_n; i++)
+        for (r = 0; r < g_entries[i].nrun; r++)
+            free(g_entries[i].run[r].lit);
     free(g_entries); g_entries = 0; g_n = g_cap = 0;
     for (i = 0; i < g_ns; i++) free(g_strings[i].text);
     free(g_strings); g_strings = 0; g_ns = g_scap = 0;
@@ -424,6 +448,10 @@ int ez2_textspec_load(const char *dir, const char *lang)
     snprintf(path, sizeof path, "%s/manifest.ini", dir);
     if (!read_manifest(path))
         return 0;
+    /* The song title plates, generated (tools/songtext.py) and kept apart
+     * so the hand-written manifest stays readable. Optional. */
+    snprintf(path, sizeof path, "%s/manifest.songs.ini", dir);
+    read_manifest(path);
     snprintf(path, sizeof path, "%s/strings.ini", dir);
     read_strings(path);
     if (lang && lang[0]) {
@@ -541,7 +569,7 @@ unsigned char *ez2_textspec_render(const char *rel, int scale,
     }
     for (i = 0; i < plate->nrun; i++) {
         const Run *r = &plate->run[i];
-        const char *text = ez2_textspec_string(r->key);
+        const char *text = r->lit ? r->lit : ez2_textspec_string(r->key);
         char fbuf[1100];
         const char *font = text ? run_face(r, text, fbuf, sizeof fbuf) : 0;
         size_t k;

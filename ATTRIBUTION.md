@@ -144,3 +144,11 @@ not be distributed; that has not been true since that commit. The wider risks
 that a licence does *not* address — the game's own assets, the key tables, the
 `bring-your-own-exe` model — are in `../docs/DISTRIBUTION.md`, and those are
 the ones still worth reading before publishing anything.
+
+## Song titles (`text/manifest.songs.ini`)
+
+The 492 song titles and subtitles in the generated manifest are the
+sibling `../../EZ2REWRITE` project's transcription of the game's own
+`system/songname/*.abm` banners (`reference-impl/chartbase-ez2/songdb.lua`,
+same author). They are the names of the songs as the game prints them, not
+code; `tools/songtext.py` regenerates the file from that list.
