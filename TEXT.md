@@ -38,7 +38,15 @@ Beside the executable, in `text/` (the build copies them from the repo's
 - `strings.<lang>.ini` - a language's overrides, only the keys it changes.
   Chosen by `Language = <lang>` in `settings.ini`, `--lang <lang>`, or
   `EZ2_LANG=<lang>`. `strings.en.ini` ships with English for the Korean
-  lines.
+  lines; `strings.fr.ini` is a full French pass - the category
+  abbreviations, the stage plates and the countdown; the version badges
+  are product names and stay.
+
+A translation has the tile's room and no more: a line wider than the tile
+is scaled down to fit (both axes, or only the width where the entry has a
+`max width`), so a long sentence comes out smaller rather than clipped.
+"Le jeu va bientôt commencer." filled the countdown tile edge to edge and
+was shortened to "Le jeu commence bientôt."; write short.
 
 ## 3. The manifest
 

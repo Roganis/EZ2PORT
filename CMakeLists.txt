@@ -179,6 +179,7 @@ add_custom_target(ez2_text ALL
           ${CMAKE_CURRENT_SOURCE_DIR}/text/manifest.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.en.ini
+          ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.fr.ini
           ${CMAKE_CURRENT_BINARY_DIR}/text
   COMMENT "text/manifest.ini -> the output folder")
 
@@ -234,6 +235,7 @@ function(ez2_dropin_target)
                ${CMAKE_CURRENT_SOURCE_DIR}/text/manifest.ini
                ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.ini
                ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.en.ini
+          ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.fr.ini
                ${stage}/text)
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/dropin-README.txt.in
                  ${stage}/README.txt COPYONLY)
