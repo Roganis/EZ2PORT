@@ -98,12 +98,14 @@ def write_abm32(path, rgba, w, h):
 
 
 def _dilate(rgb, known, passes):
-    """Spread the colour of `known` texels into the rest, `passes` rings of
-    it (0 = until nothing is left unknown). Returns the filled rgb."""
+    """Spread the colour of `known` texels `passes` rings outward. One ring
+    is four rolls of the whole image, so this is for a BOUNDED reach only -
+    the fringe repair. Filling a whole transparent region this way is
+    quadratic in its width and was measured at over ten minutes on one
+    4096x2048 plate; that is what `_flood` exists for."""
     import numpy as np
-    n = 0
-    while not known.all():
-        if passes and n >= passes:
+    for _ in range(max(0, passes)):
+        if known.all():
             break
         acc = np.zeros_like(rgb)
         cnt = np.zeros(known.shape, dtype=np.float32)
@@ -117,7 +119,6 @@ def _dilate(rgb, known, passes):
             break
         rgb[fill] = acc[fill] / cnt[fill][:, None]
         known = known | fill
-        n += 1
     return rgb
 
 
@@ -168,19 +169,33 @@ def plain_resize(args, img, scale):
     return sharp_resize(img, scale)
 
 
-def bleed(img):
-    """Colour under FULLY transparent texels = the nearest opaque colour, so
-    a linear sample - and every mipmap level, which averages the whole
-    footprint - mixes with the art rather than with the key's black. The
-    whole transparent region is filled, not a four-texel ring: mip level 3 of
-    a 4x texture averages sixteen texels, and the ring ran out before it."""
+def bleed(img, rings=8):
+    """Colour under transparent texels near the art = the nearest opaque
+    colour, so a linear sample at the edge mixes with the art rather than
+    with the key's black.
+
+    BOUNDED, AND THE BOUND IS NOT AN OPTIMISATION. Filling the WHOLE
+    transparent region - which looks like the thorough thing to do, and is
+    what makes every mipmap level clean - breaks this engine. Several of the
+    original's blend modes IGNORE ALPHA and rely on the colour key alone
+    (KGraphics::loadTexture @0x408d00 keys on zero; the port's shader
+    discards `texc.a <= 0.0`), so any texel the linear filter drags in paints
+    its colour at FULL strength. With the region left black - as the game's
+    own art has it - that adds nothing. Filled with the art's colour, the
+    score digits grew white tick marks above them and a bracket at each end
+    of the row, plainly visible at 1024x768. A ring a couple of source pixels
+    wide is all the filter can reach, and it is what cures the dark border.
+
+    (It was also quadratic: rings of neighbours cost O(the gap's width) full
+    passes, over ten minutes on one 4096x2048 plate. Bounded, that is gone
+    too - but the reason to bound it is correctness.)"""
     import numpy as np
     from PIL import Image
     a = np.asarray(img).copy()
     alpha = a[:, :, 3]
-    if (alpha > 0).all():
+    if (alpha > 0).all() or not (alpha > 0).any():
         return img
-    rgb = _dilate(a[:, :, :3].astype(np.float32), alpha > 0, 0)
+    rgb = _dilate(a[:, :, :3].astype(np.float32), alpha > 0, max(1, rings))
     a[:, :, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
     return Image.fromarray(a, "RGBA")
 
@@ -217,10 +232,10 @@ def unfringe(img, rings=8):
     opaque = alpha >= 255
     part = (alpha > 0) & (alpha < 255)
     if opaque.all() or not opaque.any() or part.mean() > 0.40:
-        return bleed(img)
+        return bleed(img, rings)
     rgb = _dilate(a[:, :, :3].astype(np.float32), opaque, max(1, rings))
     a[:, :, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
-    return bleed(Image.fromarray(a, "RGBA"))
+    return bleed(Image.fromarray(a, "RGBA"), rings)
 
 
 def source_is_cutout(img):
@@ -315,13 +330,14 @@ def one(args, tool, rel, src, dst):
         # at the key's black; upscaled, that black is mixed into every edge
         # and comes back as a dark border (see `unfringe`). Bleeding here is
         # what stops it being made in the first place.
-        img = bleed(img)
+        img = bleed(img, 2)
         img.save(lo)
         scale = args.big_scale if max(w, h) >= args.big else args.scale
         boxes = rects_for(args, rel)
         plain = is_plain(args, rel)
         if args.upscaler and not plain:
-            cmd = args.upscaler.format(**{"in": lo, "out": hi, "scale": args.model_scale})
+            cmd = args.upscaler.format(**{"in": lo, "out": hi,
+                                          "scale": args.model_scale or scale})
             r = subprocess.run(cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if r.returncode != 0 or not os.path.exists(hi):
                 return "upscaler failed"
@@ -334,7 +350,7 @@ def one(args, tool, rel, src, dst):
         else:
             # no model, or this texture is on the plain route: --plain-filter
             up = plain_resize(args, img, scale)
-        up = unfringe(up, 2 * scale) if cutout else bleed(up)
+        up = unfringe(up, 2 * scale) if cutout else bleed(up, 2 * scale)
         write_abm32(dst, up.tobytes(), up.size[0], up.size[1])
         return "ok"
 
@@ -386,6 +402,39 @@ def decode(tool, src, out, key):
     return rc.returncode == 0 and os.path.exists(out)
 
 
+def chunk_todo(todo, n):
+    """Split the work into runs of about `n` textures, KEEPING A COLOUR PLATE
+    AND ITS `_mask` TOGETHER (batch_dir re-derives the pairing inside the
+    chunk, so a pair split across two chunks would silently lose it).
+
+    Directory mode decodes the whole batch into a temp folder before the
+    upscaler runs once over it, and on this machine /tmp is a 16 GB tmpfs -
+    i.e. RAM. The 20,312 textures of the Panel trees at 4x would not fit; a
+    few hundred at a time always do, and the model still loads once per
+    chunk rather than once per texture."""
+    pairs = pair_masks(todo)
+    partner = {}
+    for c, m in pairs.items():
+        partner[c] = m
+        partner[m] = c
+    out, cur, used = [], [], set()
+    for i in range(len(todo)):
+        if i in used:
+            continue
+        unit = [i]
+        if i in partner and partner[i] not in used:
+            unit.append(partner[i])
+        for j in unit:
+            used.add(j)
+            cur.append(todo[j])
+        if len(cur) >= n:
+            out.append(cur)
+            cur = []
+    if cur:
+        out.append(cur)
+    return out
+
+
 def batch_dir(args, tool, todo):
     """Directory mode: decode every source to one folder per scale, run the
     upscaler once per folder (the model loads once), then post-process.
@@ -422,7 +471,7 @@ def batch_dir(args, tool, todo):
             cutout = source_is_cutout(im0)
             # bleed BEFORE the upscaler: see `unfringe` for why a keyed
             # texel's black must not reach the filter
-            bleed(im0).save(lo)
+            bleed(im0, 2).save(lo)
             if mi is not None:
                 lm = os.path.join(tmp, "in_%d.png" % mi)
                 if not decode(tool, todo[mi][1], lm, key=False) or Image.open(lm).size != (w, h):
@@ -449,7 +498,8 @@ def batch_dir(args, tool, todo):
                     im = Image.open(os.path.join(indir, f)).convert("RGBA")
                     plain_resize(args, im, scale).save(os.path.join(outdir, f))
             else:
-                cmd = args.upscaler_dir.format(indir=indir, outdir=outdir, scale=args.model_scale)
+                ms = args.model_scale if args.model_scale else scale
+                cmd = args.upscaler_dir.format(indir=indir, outdir=outdir, scale=ms)
                 print("  x%d: %d textures, running: %s" % (scale, len(items), cmd))
                 subprocess.run(cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             for i, rel, dst, w, h, mi, cutout, boxes in items:
@@ -484,7 +534,7 @@ def batch_dir(args, tool, todo):
                     mrgb = m.convert("RGB").convert("RGBA")
                     write_abm32(todo[mi][2], mrgb.tobytes(), mrgb.width, mrgb.height)
                     tally("mask")
-                up = unfringe(up, 2 * scale) if cutout else bleed(up)
+                up = unfringe(up, 2 * scale) if cutout else bleed(up, 2 * scale)
                 write_abm32(dst, up.tobytes(), up.size[0], up.size[1])
                 tally("ok")
     return counts
@@ -531,7 +581,7 @@ def repair(args, tool):
                 cutout = source_is_cutout(o)
                 if o.width and im.width % o.width == 0:
                     scale = max(1, im.width // o.width)
-            fixed = unfringe(im, 2 * scale) if cutout else bleed(im)
+            fixed = unfringe(im, 2 * scale) if cutout else bleed(im, 2 * scale)
             write_abm32(dst, fixed.tobytes(), fixed.size[0], fixed.size[1])
             tally("repaired" if cutout else "bled")
             if (n + 1) % 200 == 0:
@@ -566,7 +616,10 @@ def main():
     ap.add_argument("--model-scale", type=int, default=4,
                     help="the factor the upscaler's MODEL produces (4 for realesrgan-x4plus*); it is "
                          "always run at this and the result resized to the target, because "
-                         "realesrgan-ncnn-vulkan given -s 2 on a x4 model writes a shifted, cropped image")
+                         "realesrgan-ncnn-vulkan given -s 2 on a x4 model writes a shifted, "
+                         "cropped image. 0 runs it at the GROUP's own scale instead, which is "
+                         "right for a model with native factors - realesr-animevideov3 ships "
+                         "x2, x3 and x4")
     ap.add_argument("--plain", default="*font*",
                     help="comma-separated path patterns that take the plain resample "
                          "(--plain-filter) instead of the model - text a few pixels high, which the "
@@ -592,6 +645,9 @@ def main():
                          "border left by an older build (the colour under partial alpha comes from "
                          "the nearest opaque texel). Needs --root to tell a colour-keyed cutout "
                          "from art the artist painted semi-transparent")
+    ap.add_argument("--batch", type=int, default=400,
+                    help="textures per directory-mode run (default 400). Directory mode decodes a "
+                         "whole run into a temp folder first, and /tmp is often RAM")
     ap.add_argument("--upscaler-dir", default="",
                     help="a DIRECTORY-mode upscaler command with {indir} {outdir} {scale}: one process "
                          "per scale for the whole batch (realesrgan-ncnn-vulkan -i {indir} -o {outdir} ...)")
@@ -664,7 +720,12 @@ def main():
         return 0
     counts = {}
     if args.upscaler_dir:
-        counts = batch_dir(args, tool, todo)
+        chunks = chunk_todo(todo, max(1, args.batch))
+        for k, part in enumerate(chunks):
+            if len(chunks) > 1:
+                print("run %d/%d (%d textures)" % (k + 1, len(chunks), len(part)))
+            for key, v in batch_dir(args, tool, part).items():
+                counts[key] = counts.get(key, 0) + v
         print("done:", ", ".join("%s %d" % kv for kv in sorted(counts.items())))
         return 0
     with ThreadPoolExecutor(max_workers=args.jobs) as ex:

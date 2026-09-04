@@ -387,3 +387,78 @@ Two smaller things came out of the same pass:
 - `bg/<song>/` - the play screen's background, 83 of the textures a play
   loads and 4 GB of source.
 - The videos (route E), and a settings key for the pack folder.
+
+## 7. The model, chosen by looking (2026-09-04)
+
+`realesrgan-ncnn-vulkan` is installed permanently now:
+`~/.local/share/realesrgan-ncnn-vulkan` holds the binary and the models, and
+`~/.local/bin/realesrgan-ncnn-vulkan` is a wrapper that supplies `-m` so the
+models are found from any directory. It is upstream **xinntao/Real-ESRGAN
+v0.2.5.0**, the `realesrgan-ncnn-vulkan-20220424-ubuntu` build - that is the
+one that ships the models; the standalone repo's own v0.2.0 zip is the binary
+alone, 3.6 MB, and its `models/` folder does not exist.
+
+**The model is `realesr-animevideov3`, not `realesrgan-x4plus-anime`.** Three
+were built over the same ten representative textures and compared at the
+size the window actually draws them:
+
+| | `realesrgan-x4plus-anime` | `realesrgan-x4plus` | `realesr-animevideov3` |
+|---|---|---|---|
+| the panel's art (buttons, bevels) | very good | very good | very good |
+| the panel's 4 px `SCORE` | **"℞CORG"** - mangled | mangled | **legible, correct** |
+| a note sprite's edge | **a hard black contour** the art does not have | a fainter contour | clean |
+| 472 small textures | 21 s | 45 s | **21 s** |
+| native scales | x4 only | x4 only | **x2, x3, x4** |
+
+The anime ESRGAN model's taste for edges is what section 5 saw as "slightly
+darker and more contoured" on the glows; on a star note it draws an outline
+outright, and on small type it invents strokes. `realesr-animevideov3` is
+the conservative one - it smooths without deciding what it is looking at -
+and it is the right default for a game whose art is flat, hard-edged and
+small. Because it has a real x2 model, `--model-scale 0` now runs the
+upscaler at the GROUP's own factor and the x4-model workaround (section 5)
+is not needed for the big art.
+
+`--plain "*font*"` is still worth keeping: those files are whole glyph
+atlases and masks, and the sharp resample is exactly faithful there. The key
+panel is off the plain route entirely - it is art with a caption, and this
+model keeps the caption.
+
+The pack rebuilt from this one operator:
+
+    tools/hdpack.py --root "<game root>" --out <exe dir>/hd --force \
+        --model-scale 0 --batch 400 \
+        --only "*/panel,*/panel/*,system/InGameEffector,system/InGameEffector/*,system/BattleMode" \
+        --upscaler-dir "realesrgan-ncnn-vulkan -i {indir} -o {outdir} -s {scale} \
+                        -n realesr-animevideov3"
+
+**20,517 textures - every mode's play field**, not one mode's one noteskin.
+
+### Two things that run had to teach
+
+- **`--batch N` (default 400).** Directory mode decodes a whole run into a
+  temp folder before the upscaler sees it, and `/tmp` here is a 16 GB
+  **tmpfs - RAM**. 20,517 textures at 4x would not fit. The run is chunked,
+  and a colour plate and its `_mask` are kept in the same chunk, because
+  `batch_dir` re-derives the pairing inside the chunk and a split pair would
+  be silently lost.
+- **THE BLEED MUST BE BOUNDED, AND NOT FOR SPEED.** Filling the whole
+  transparent region with the nearest art colour is the thorough-looking
+  thing to do - it makes every mipmap level clean - and it is wrong for this
+  engine. Several of the original's blend modes IGNORE ALPHA and rely on the
+  colour key alone, so any texel the linear filter drags in paints its colour
+  at FULL strength. Black adds nothing, which is why the game's own art gets
+  away with it; the art's colour does not. Filled, the score digits grew
+  **white tick marks above every digit and a bracket at each end of the row**,
+  plainly visible at 1024x768 - and it took a screenshot to see it, because
+  the texture files themselves looked fine (the same alpha as the good pack,
+  only `RGB where alpha==0` mean 107 instead of 0). Clamping the sampler to
+  the edge changed nothing, which ruled out the wrap and pointed here.
+  `bleed` now stops after a couple of source pixels - all the filter can
+  reach, and all the dark border ever needed.
+
+  It was quadratic as well: rings of neighbours cost O(the gap's width) full
+  passes, **over ten minutes on one 4096x2048 plate**, and the first attempt
+  at the run was managing 150 textures a minute with all of it in there. A
+  push-pull pyramid fill fixed that in 0.99 s and was still the wrong answer.
+  Bounded, the same plate takes 6 s and the run takes thirteen minutes.
