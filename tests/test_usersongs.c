@@ -14,6 +14,13 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#ifdef _WIN32
+#include <direct.h>
+#define EZ2_TEST_MKDIR(p) _mkdir(p)
+#else
+#define EZ2_TEST_MKDIR(p) mkdir(p, 0755)
+#endif
+
 static int fails;
 static void check(int ok, const char *what)
 {
@@ -38,8 +45,8 @@ int main(void)
 
     snprintf(root, sizeof root, "%s/ez2_usersongs_test", tmp ? tmp : "/tmp");
     snprintf(dir, sizeof dir, "%s/MySong", root);
-    mkdir(root, 0755);
-    mkdir(dir, 0755);
+    EZ2_TEST_MKDIR(root);
+    EZ2_TEST_MKDIR(dir);
     snprintf(path, sizeof path, "%s/song.ini", dir);
     put(path, "[Song]\nKey = mysong\nTitle = My Song\nCategory = 3\n\n"
               "[Charts]\nStreetMix.NM = 4 ; streetmix1p-mysong.ez\n"

@@ -11,6 +11,13 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#ifdef _WIN32
+#include <direct.h>
+#define EZ2_TEST_MKDIR(p) _mkdir(p)
+#else
+#define EZ2_TEST_MKDIR(p) mkdir(p, 0755)
+#endif
+
 static int fails;
 static void check(int ok, const char *what)
 {
@@ -51,7 +58,7 @@ int main(void)
     int w, h, lw, lh, x0, y0, x1, y1, n;
 
     snprintf(dir, sizeof dir, "%s/ez2_textspec_test", tmp ? tmp : "/tmp");
-    mkdir(dir, 0755);
+    EZ2_TEST_MKDIR(dir);
     ez2_ttf_set_dir(EZ2_SOURCE_DIR "/tests");            /* ../third_party/fonts */
 
     snprintf(manifest, sizeof manifest,

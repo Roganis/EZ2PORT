@@ -17,6 +17,13 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#ifdef _WIN32
+#include <direct.h>
+#define EZ2_TEST_MKDIR(p) _mkdir(p)
+#else
+#define EZ2_TEST_MKDIR(p) mkdir(p, 0755)
+#endif
+
 static int fails;
 static void check(int ok, const char *what)
 {
@@ -94,7 +101,7 @@ int main(void)
     snprintf(base, sizeof base, "%s/ez2_bmson_test", tmp ? tmp : "/tmp");
     snprintf(src, sizeof src, "%s/My Test Song!", base);
     snprintf(out, sizeof out, "%s/songs", base);
-    mkdir(base, 0755); mkdir(src, 0755); mkdir(out, 0755);
+    EZ2_TEST_MKDIR(base); EZ2_TEST_MKDIR(src); EZ2_TEST_MKDIR(out);
     snprintf(path, sizeof path, "%s/kick.wav", src);  put_wav(path, 4000);
     snprintf(path, sizeof path, "%s/bgm.wav", src);   put_wav(path, 24000);
     snprintf(path, sizeof path, "%s/5k-HD.bmson", src);
