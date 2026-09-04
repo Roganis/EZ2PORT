@@ -29,13 +29,236 @@ typedef struct {
     int         cap;     /* how many the array holds */
 } LayerTex;
 
+/* THE ROW'S RUNTIME HALF - what the engine keeps beside each row of the cell
+ * table (include/obj402860.h): the cursor onto the key in force, and the
+ * accumulated VideoBlit the tween writes into (`outs[r]` at head+0x27810).
+ * `cp` is the copy the tick hands the blit - it differs from `out` only for
+ * the ping-pong frame mode, which computes its cell without storing it. An
+ * ez2_str_key IS a VideoBlit with the two ints in front (ez2/str.c reads it
+ * at the same offsets the engine leaves it at in the file), so it doubles as
+ * the accumulator. */
+typedef struct {
+    int          cursor;   /* -1 once past the row's last key: RETIRED */
+    ez2_str_key  out;
+    ez2_str_key  cp;
+    int          drawn;    /* the last tick reached this row's draw */
+} RowState;
+
 /* One section's loaded clip. `event` is the index into the scene's event list
- * that this was loaded for; -1 means nothing is loaded. */
+ * that this was loaded for; -1 means nothing is loaded.
+ *
+ * THE PLAYER IS STATEFUL, BECAUSE THE ENGINE'S IS. Obj402860's tick
+ * @0x403940 does not evaluate "the pose at frame f"; it ADDS the delta key in
+ * force to the accumulator once per frame. A stateless drawer that lerps
+ * between pose keys - which is what this was - gets the position right by
+ * accident (the authoring tool writes the delta as the difference over the
+ * span) and everything else wrong: the delta also carries the colour and
+ * alpha (every fade in the library is one), the uv offset (a panning
+ * backdrop), the quad corners (a zoom) and the angle, and none of those
+ * were applied. bg/Feel/s01.str fades its layers in at +5.1 a frame and out
+ * at -2.55; the old drawer snapped them. So the section keeps the engine's
+ * state - `f8` frames ticked, `retired` rows, the per-row cursors and
+ * accumulators - and a draw at frame f is "tick up to f" (seek @0x402d60 is
+ * exactly this loop) followed by the blits the last tick produced. */
 typedef struct {
     int        event;
     ez2_str    clip;
     LayerTex  *layers;
+    RowState  *rows;
+    int        f8;         /* frames ticked so far; the next tick is frame f8 */
+    int        retired;    /* f20c - rows whose cursor has run off the end */
+    int        fc;         /* how many must retire for the table to be done */
+    int        loop;       /* f4 - attach()'s flag: 1 rewinds, 0 detaches */
+    int        finished;   /* a one-shot that has run out: draws nothing */
 } Section;
+
+/* ---- the tween tick, Obj402860::m403940 @0x403940 -------------------------
+ *
+ * Transcribed from ../../src/accessors.cpp (100% match), minus the draw: this
+ * only advances the state and records, per row, the blit to draw. Per row
+ * with a track: skip when retired or before its first key; when a later key
+ * starts THIS frame, advance the cursor (retire it, and count that, once the
+ * last key is reached); a jump key (frametype 0) is copied into the
+ * accumulator, and the cursor moves once more if the next key shares its
+ * time - that is how the (pose, delta) pairs every clip is authored in hand
+ * the delta over; a delta key (frametype 1) is ADDED channel by channel,
+ * and its frame mode says how the cell index moves. The speed guard is the
+ * engine's own: a layer that does not animate carries +inf there.
+ *
+ * Two things the engine does by accident are not carried: it reads key[1]
+ * past a row's last key (which would be the next row's cell count), and it
+ * writes the zeroed speed back into the file image. Neither is reachable
+ * in the shipped library - no same-time pair ends at a row's last key
+ * (checked over every .str under bg/ and system/). */
+static void section_reset(Section *s)
+{
+    int r;
+
+    s->f8 = 0;
+    s->retired = 0;
+    s->finished = 0;
+    for (r = 0; r < s->clip.layer_count; r++) {
+        s->rows[r].cursor = 0;
+        s->rows[r].drawn = 0;
+    }
+}
+
+/* attach @0x4028b0: rows to retire = the row count, less one when row 0 has
+ * no track at all - which is nearly every clip, layer 0 being the clear
+ * colour's slot (see section_draw). Without that adjustment a clip with an
+ * empty first row could never finish and never loop. */
+static int section_prepare(Section *s, int loop)
+{
+    s->rows = (RowState *)calloc((size_t)(s->clip.layer_count > 0
+                                          ? s->clip.layer_count : 1),
+                                 sizeof *s->rows);
+    if (s->rows == 0)
+        return 0;
+    s->loop = loop;
+    s->fc = s->clip.layer_count;
+    if (s->clip.layer_count > 0 && s->clip.layers[0].key_count == 0)
+        s->fc--;
+    section_reset(s);
+    return 1;
+}
+
+static int key_time(const ez2_str_layer *la, int i)
+{
+    return (i >= 0 && i < la->key_count) ? la->keys[i].framenum : -1;
+}
+
+static void blit_add(ez2_str_key *out, const ez2_str_key *k)
+{
+    int i;
+
+    out->pos[0] += k->pos[0];
+    out->pos[1] += k->pos[1];
+    for (i = 0; i < 4; i++) out->uv0[i]  += k->uv0[i];
+    for (i = 0; i < 4; i++) out->uv1[i]  += k->uv1[i];
+    for (i = 0; i < 8; i++) out->quad[i] += k->quad[i];
+    for (i = 0; i < 4; i++) out->color[i] += k->color[i];
+    out->rotation += k->rotation;
+}
+
+/* One frame. Returns 0 when a one-shot table has run out - the engine's
+ * `return 0` before the row loop, after which the player draws nothing. */
+static int section_tick(Section *s)
+{
+    int r;
+
+    if (s->retired >= s->fc) {
+        if (!s->loop) {
+            s->finished = 1;
+            return 0;
+        }
+        section_reset(s);
+    }
+    for (r = 0; r < s->clip.layer_count; r++) {
+        const ez2_str_layer *la = &s->clip.layers[r];
+        RowState *rs = &s->rows[r];
+        const ez2_str_key *key;
+        int dt, cur;
+
+        rs->drawn = 0;
+        if (la->key_count == 0)
+            continue;
+        if (rs->cursor == -1)
+            continue;
+        cur = rs->cursor;
+        key = &la->keys[cur];
+        dt = s->f8 - key->framenum;
+        if (dt < 0)
+            continue;
+        if (dt != 0 && key_time(la, cur + 1) == s->f8) {
+            cur++;
+            rs->cursor = cur;
+            if (cur >= la->key_count - 1) {
+                rs->cursor = -1;
+                s->retired++;
+            }
+            key = &la->keys[cur];
+        }
+        if (key->frametype == 0) {
+            rs->out = *key;
+            rs->cp  = *key;
+            if (rs->cursor != -1 && key_time(la, cur + 1) == key->framenum)
+                rs->cursor++;
+        } else {
+            float speed = key->anim_delta;
+            float count = (float)la->texture_count;
+
+            if (!(speed <= 100000.0f))
+                speed = 0.0f;
+            blit_add(&rs->out, key);
+            rs->cp = rs->out;
+            switch (key->anim_type) {
+            case 1:
+                rs->out.texture_id = key->texture_id + rs->out.texture_id;
+                rs->cp.texture_id = rs->out.texture_id;
+                break;
+            case 2:
+                rs->out.texture_id = speed + rs->out.texture_id;
+                if (rs->out.texture_id >= count)
+                    rs->out.texture_id = count - 1.0f;
+                rs->cp.texture_id = rs->out.texture_id;
+                break;
+            case 3:
+                rs->out.texture_id = speed + rs->out.texture_id;
+                if (rs->out.texture_id >= count)
+                    rs->out.texture_id -=
+                        (float)(int)(rs->out.texture_id / count) * count;
+                rs->cp.texture_id = rs->out.texture_id;
+                break;
+            case 4:
+                rs->out.texture_id -= speed;
+                if (0.0f > rs->out.texture_id) {
+                    float f = rs->out.texture_id -
+                              (float)(int)(rs->out.texture_id / count) * count;
+                    if (0.0f > f)
+                        f = count + f;
+                    rs->out.texture_id = f;
+                }
+                rs->cp.texture_id = rs->out.texture_id;
+                break;
+            case 5: {
+                int n = (int)((float)dt * speed + rs->out.texture_id);
+                int per = la->texture_count - 1;
+                int q;
+
+                if (per > 0) {
+                    q = n / per;
+                    if (q & 1)
+                        n = (q + 1) * per - n;
+                    else
+                        n = n - q * per;
+                }
+                rs->cp.texture_id = (float)n;
+                break;
+            }
+            default:
+                break;
+            }
+        }
+        rs->drawn = 1;
+    }
+    s->f8++;
+    return 1;
+}
+
+/* seek @0x402d60: back to the start when asked for an earlier frame, then
+ * tick up to and including `frame`. A finished one-shot stays finished until
+ * it is rewound. */
+static void section_seek(Section *s, int frame)
+{
+    if (s->rows == 0)
+        return;
+    if (frame < 0)
+        frame = 0;
+    if (frame < s->f8 - 1 || (s->finished && frame < s->f8))
+        section_reset(s);
+    while (s->f8 <= frame && !s->finished)
+        section_tick(s);
+}
 
 struct ez2_bga {
     int      have_scene;
@@ -107,6 +330,8 @@ static void free_section(Section *s)
     }
     free(s->layers);
     s->layers = 0;
+    free(s->rows);
+    s->rows = 0;
     ez2_str_free(&s->clip);
     s->event = -1;
 }
@@ -169,6 +394,7 @@ static int section_load_textures(const char *dir, Section *s)
 static int load_section(ez2_bga *b, Section *s, const ez2_scr_event *e,
                         int event_index)
 {
+    int loop = (e->type == EZ2_SCR_LOOP);
     char clip[2048];
     unsigned char *bytes;
     size_t n = 0;
@@ -197,146 +423,130 @@ static int load_section(ez2_bga *b, Section *s, const ez2_scr_event *e,
 
     if (!section_load_textures(b->dir, s))
         return 0;
+    if (!section_prepare(s, loop))
+        return 0;
     s->event = event_index;
     return 1;
 }
 
 /* ---- drawing ------------------------------------------------------------- */
 
-/* ONLY `frametype` 0 IS A POSE. Type-1 records carry a zero quad, a zero
- * position and an alpha of zero - sometimes with negative colour components,
- * which is the tell that they are not colours. Drawing one renders the clip
- * black, which is exactly what the first build of this did. */
-static int key_at(const ez2_str_layer *la, int frame, int *next)
-{
-    int i, cur = -1;
-
-    *next = -1;
-    for (i = 0; i < la->key_count; i++) {
-        if (la->keys[i].frametype != 0)
-            continue;
-        if (la->keys[i].framenum <= frame) {
-            cur = i;
-        } else {
-            *next = i;
-            break;
-        }
-    }
-    if (*next < 0)
-        *next = cur;
-    return cur;
-}
-
-static float lerp(float a, float b, float t) { return a + (b - a) * t; }
-
-/* Rotation is an index into the engine's 1024-entry table, not radians. */
-static float rot_radians(float r)
-{
-    return (float)(((double)r / 1024.0) * 2.0 * 3.14159265358979323846);
-}
-
-/* The frame after which this layer draws nothing. The engine walks a cursor
- * per row and RETIRES it - `if (cursor[r] == -1) continue;` in
- * Obj402860::m403940 @0x403940 - once it passes the row's last key, and
- * isDone() @0x402990 is `f20c >= head->fc`: the count of retired rows against
- * the number of rows. So a row does not hold its last pose forever, it stops,
- * and the clip is over when every row has.
- *
- * This is what the attract screen's closing chart is built on: its moving
- * layer's last key is at frame 81 and the three black layers under it run to
- * 240, so the corridor RETIRES and the black takes over. Holding the last
- * pose instead - which is what this did - left the last frame of the pull-back
- * frozen on screen for the remaining 2.6 seconds. */
+/* The frame after which this layer draws nothing, which is where the clip is
+ * over: the engine retires a row's cursor once it passes the row's last key
+ * (section_tick above), and the table is done when every row has. What
+ * ez2_bga_clip_frames reports. */
 static int layer_last_frame(const ez2_str_layer *la)
 {
     return la->key_count > 0 ? la->keys[la->key_count - 1].framenum : -1;
 }
 
-static void draw_layer(const ez2_str_layer *la, const LayerTex *lt, int frame,
-                       float dx, float dy)
+static unsigned int colour_byte(float f)
 {
-    int nexti, i;
+    /* (int)(double)f, the engine's own truncation, then held to a byte: the
+     * engine lets an overshoot wrap into the neighbouring channel, which is
+     * only ever a float-rounding artefact at the end of a fade. */
+    int v = (int)(double)f;
 
-    if (la->key_count > 0 && frame > layer_last_frame(la))
-        return;
-    i = key_at(la, frame, &nexti);
-    const ez2_str_key *k, *nk;
-    float t = 0.0f, xy[8], uv[4], cx = 0.0f, cy = 0.0f, ang;
+    return v < 0 ? 0u : v > 255 ? 255u : (unsigned int)v;
+}
+
+/* THE SINGLE-TEXTURE BLIT, KGraphics::m402f70 @0x402f70 (100% match,
+ * ../../src/kgraphicsblit2.cpp) reduced to what the seam takes: the cell is
+ * `frames[(int)frame]`, the colour is the four channels truncated and
+ * packed, the four corners are the quad offsets ROTATED ABOUT THE ORIGIN
+ * (the engine's 1024-entry tables, so the angle is 1024 to the turn and an
+ * int) and then moved to (x, y) plus the chart's own origin. The corner-to-
+ * uv pairing is fixed - a with (u, v), b with (u+w, v), c with (u+w, v+h), d
+ * with (u, v+h) - whichever way round the quad is; the engine only reorders
+ * the vertex slots for the winding, which ezDrawQuad does not need. */
+static void draw_blit(const LayerTex *lt, const ez2_str_key *d,
+                      float dx, float dy)
+{
+    float xy[8], uv[4], s, c;
     unsigned int argb;
-    int tex;
+    int cell = (int)d->texture_id, a, i;
 
-    if (i < 0)
-        return;
-    k  = &la->keys[i];
-    nk = &la->keys[nexti];
-    if (nk->framenum > k->framenum)
-        t = (float)(frame - k->framenum) /
-            (float)(nk->framenum - k->framenum);
-
-    tex = ez2_str_cell(la, frame, lt->count);
-    if (tex < 0 || tex >= lt->count || lt->tex[tex] == 0)
+    if (cell < 0 || cell >= lt->count || lt->tex[cell] == 0)
         return;
 
-    /* The colour is 0..255 per channel, not 0..1. */
-    argb = ((unsigned)(k->color[3]) << 24) | ((unsigned)(k->color[0]) << 16) |
-           ((unsigned)(k->color[1]) <<  8) |  (unsigned)(k->color[2]);
+    argb = (colour_byte(d->color[3]) << 24) | (colour_byte(d->color[0]) << 16) |
+           (colour_byte(d->color[1]) <<  8) |  colour_byte(d->color[2]);
 
-    /* quad[] is all four x then all four y, and the corners go ROUND the quad
-     * - which is the order ezDrawQuad takes. */
+    a = (int)d->rotation;
+    if (a < 0) {
+        s = -(float)sin(((-a) & 0x3ff) * (2.0 * 3.14159265358979323846 / 1024.0));
+        a = -a;
+    } else {
+        s = (float)sin((a & 0x3ff) * (2.0 * 3.14159265358979323846 / 1024.0));
+    }
+    c = (float)cos((a & 0x3ff) * (2.0 * 3.14159265358979323846 / 1024.0));
+
+    /* quad[] is all four x then all four y, corners a, b, c, d going ROUND
+     * the quad - the order ezDrawQuad takes. */
     for (i = 0; i < 4; i++) {
-        xy[i * 2]     = k->quad[i];
-        xy[i * 2 + 1] = k->quad[4 + i];
-        cx += k->quad[i] * 0.25f;
-        cy += k->quad[4 + i] * 0.25f;
+        float qx = d->quad[i], qy = d->quad[4 + i];
+
+        xy[i * 2]     = qx * c - qy * s + d->pos[0] + dx;
+        xy[i * 2 + 1] = qx * s + qy * c + d->pos[1] + dy;
     }
 
-    ang = rot_radians(k->rotation);
-    if (ang != 0.0f) {
-        float c = (float)cos(ang), s = (float)sin(ang);
-        for (i = 0; i < 4; i++) {
-            float dx = xy[i * 2] - cx, dy = xy[i * 2 + 1] - cy;
-            xy[i * 2]     = cx + dx * c - dy * s;
-            xy[i * 2 + 1] = cy + dx * s + dy * c;
-        }
-    }
-    for (i = 0; i < 4; i++) {
-        xy[i * 2]     += lerp(k->pos[0], nk->pos[0], t) + dx;
-        xy[i * 2 + 1] += lerp(k->pos[1], nk->pos[1], t) + dy;
-    }
-
-    /* THE UV RECT IS AN OFFSET AND A SIZE, AND ONLY THE FIRST ONE IS DRAWN.
-     * This lerped uv0 toward uv1 on the reading that uv1 is "the next
-     * frame's rect, for interpolation" (ez2/str.h, from the RO prior art).
-     * The engine's single-texture blit says otherwise - m402f70 @0x402f70
-     * (../../src/kgraphicsblit2.cpp:60) reads
-     *
-     *     (a quoted block of the reconstruction is left out of this copy)
-     *
-     * and never touches u1/v1/uw1/vh1. Those belong to the two-texture blit
-     * m401d80, which m4038f0 @0x4038f0 dispatches to only for a multi-frame
-     * layer with stage mode >= 5: a second STAGE's rect, not a second
-     * keyframe's. 22.6% of the shipped library's layers have uv0 != uv1 and
-     * were being animated by this. */
+    /* THE UV RECT IS AN OFFSET AND A SIZE, AND ONLY THE FIRST ONE IS DRAWN:
+     * m402f70 reads u0/v0/uw0/vh0 and never the second set, which belongs to
+     * the two-texture blit m401d80 (stage mode >= 5, a handful of keys in
+     * the whole library - drawn single-stage here). */
     for (i = 0; i < 4; i++)
-        uv[i] = k->uv0[i];
+        uv[i] = d->uv0[i];
 
     /* THE KEY'S OWN BLEND. Every pose carries D3DBLEND src/dst factors -
      * 2/2 (ONE/ONE) for the additive digits and flashes, 9/6 for the disc
      * cursor's mask, 5/6 for the plain plates - and the original sets them
-     * per layer draw (the .str reader records them as D3DRS_SRCBLEND /
-     * DESTBLEND). A pose without them (both zero) draws SRCALPHA /
-     * INVSRCALPHA, which is what every layer used to get. */
+     * per layer draw. A pose without them (both zero) draws SRCALPHA /
+     * INVSRCALPHA. */
     ezSetCombiner(0);
-    if (k->src_blend > 0 && k->dst_blend > 0)
-        ezSetBlend(k->src_blend, k->dst_blend);
+    if (d->src_blend > 0 && d->dst_blend > 0)
+        ezSetBlend(d->src_blend, d->dst_blend);
     else
         ezSetBlend(5, 6);
-    ezBindTexture(0, lt->tex[tex]);
+    ezBindTexture(0, lt->tex[cell]);
     ezDrawQuad(xy, uv, argb);
     ezBindTexture(0, 0);
     /* and leave the ordinary blend behind, so a caller drawing its own
      * widgets after a clip is not additive by accident */
     ezSetBlend(5, 6);
+}
+
+/* What the last tick produced, in row order. Returns how many rows drew.
+ *
+ * ROW 0 IS THE CLEAR COLOUR, NOT A SPRITE: the tick's draw tail
+ * (@0x403940, `if (r == 0)`) packs row 0's colour and hands it to the
+ * device Clear through doOp10, and blits every other row. 363 clips under
+ * bg/ carry a track on layer 0 - no textures, a colour, a 128-wide dummy
+ * quad - and the old drawer, seeing no texture, drew nothing for them;
+ * bg/6dance/q_4.str opens on a (128, 0, 0) clear. A clear covers whatever
+ * was composited before it, which is what the engine does too. */
+static int section_draw(const Section *s, float dx, float dy)
+{
+    int r, n = 0;
+
+    if (s->rows == 0 || s->finished)
+        return 0;
+    for (r = 0; r < s->clip.layer_count; r++) {
+        const RowState *rs = &s->rows[r];
+
+        if (!rs->drawn)
+            continue;
+        if (r == 0) {
+            unsigned int rgb = (colour_byte(rs->cp.color[0]) << 16) |
+                               (colour_byte(rs->cp.color[1]) <<  8) |
+                                colour_byte(rs->cp.color[2]);
+
+            ezFillRect(0, 0, 640, 480, 0xff000000u | rgb);
+        } else {
+            draw_blit(&s->layers[r], &rs->cp, dx, dy);
+        }
+        n++;
+    }
+    return n;
 }
 
 /* ---- the scene ----------------------------------------------------------- */
@@ -511,7 +721,6 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
 
     for (i = 0; i < EZ2_SCR_SECTIONS; i++) {
         const ez2_scr_event *e;
-        int L;
 
         if (live[i] < 0) {
             free_section(&b->sec[i]);       /* a type-1 record stops a section */
@@ -539,27 +748,16 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
             }
         }
         /* A .scr tick and a .str frame are both 60 Hz, so a clip's frame is
-         * simply how long it has been running - MODULO the clip for a
-         * type-3 record and BOUNDED by it for a type-2: the player's
-         * advance @0x4029b0 rewinds a looping clip when every layer has
-         * finished and DETACHES a one-shot one, so a finished one-shot
-         * layer goes dark rather than freezing on its last pose. Legacy
-         * clips store no frame count and keep the old freeze. */
-        {
-            int fr = (int)(tick - e->tick);
-            int n = b->sec[i].clip.frame_count;
-
-            if (n > 0) {
-                if (e->type == EZ2_SCR_LOOP)
-                    fr %= n;
-                else if (fr >= n)
-                    continue;
-            }
-            for (L = 0; L < b->sec[i].clip.layer_count; L++)
-                draw_layer(&b->sec[i].clip.layers[L], &b->sec[i].layers[L],
-                           fr, 0.0f, 0.0f);
-        }
-        b->drawn++;
+         * simply how long it has been running. The player loops or
+         * finishes BY ITS OWN RULE (section_tick): a type-3 record's clip
+         * rewinds once every row has retired, a type-2's goes dark then
+         * and stays dark until the section's next record. The header's
+         * frame count plays no part - the engine never reads it for this,
+         * and using it here made a clip whose keys stop short of it hang
+         * on black, and one whose keys run past it cut early. */
+        section_seek(&b->sec[i], (int)(tick - e->tick));
+        if (section_draw(&b->sec[i], 0.0f, 0.0f) > 0)
+            b->drawn++;
     }
 }
 
@@ -605,6 +803,14 @@ ez2_bga_clip *ez2_bga_clip_open(const char *str_path)
     }
     free(bytes);
     if (!section_load_textures(c->dir, &c->s)) {
+        free(c);
+        return 0;
+    }
+    /* Looping, as the flavour screens attach theirs (m41b2f0 state 2): a
+     * caller that runs past the last key sees the clip start over rather
+     * than vanish, and every caller that wants a hold clamps the frame. */
+    if (!section_prepare(&c->s, 1)) {
+        free_section(&c->s);
         free(c);
         return 0;
     }
@@ -672,19 +878,17 @@ int ez2_bga_clip_set_texture(ez2_bga_clip *c, int layer, int slot,
     return 1;
 }
 
-void ez2_bga_clip_draw(const ez2_bga_clip *c, int frame)
+void ez2_bga_clip_draw(ez2_bga_clip *c, int frame)
 {
     ez2_bga_clip_draw_at(c, frame, 0.0f, 0.0f);
 }
 
-void ez2_bga_clip_draw_at(const ez2_bga_clip *c, int frame, float dx, float dy)
+void ez2_bga_clip_draw_at(ez2_bga_clip *c, int frame, float dx, float dy)
 {
-    int L;
-
     if (c == 0)
         return;
-    for (L = 0; L < c->s.clip.layer_count; L++)
-        draw_layer(&c->s.clip.layers[L], &c->s.layers[L], frame, dx, dy);
+    section_seek(&c->s, frame);
+    section_draw(&c->s, dx, dy);
 }
 
 void ez2_bga_clip_textures(const ez2_bga_clip *c, int *have, int *want)

@@ -61,7 +61,8 @@ below is what it is built from.
   handles all three `.str` variants the game ships (10,593 of 10,593 files);
   `ez2/scr.c` reads the background scene timelines (311 of 314 — the 3 holdouts
   are developer leftovers named `sdfdsfsdf.scr`). `ez2bga` **draws** a clip —
-  layers composited, poses interpolated, textures resolved beside it. Sections
+  layers composited, keys ticked as the engine ticks them, textures resolved
+  beside it. Sections
   9 and 17. The video layer (`.spv`) is ASF/WMV and decodes through ffmpeg —
   `ez2bga --video` plays one.
 * **EZFF charts.** `ez2/chart.c` reads the `.ez` note data — the one format in

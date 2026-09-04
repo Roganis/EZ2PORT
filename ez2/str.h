@@ -86,11 +86,12 @@ typedef struct ez2_str {
 
 /* WHICH CELL OF `la`'s TEXTURE LIST IS ON SCREEN AT `frame`, given that the
  * layer resolved `count` of them; -1 when it has none. This is the layer's
- * frame-CYCLING rule - `anim_type` / `anim_delta` - and it lives here rather
- * than in a drawer because it is format knowledge and there are two drawers
- * (scene/bga.c and tools/ez2bga.c). Having it in only one of them is how the
- * attract screen stayed frozen while the tool that was supposed to catch it
- * reported success. */
+ * frame-CYCLING rule - `anim_type` / `anim_delta` - in CLOSED FORM over the
+ * frame index. scene/bga.c no longer draws through it: it keeps the engine's
+ * own per-row state and ticks the delta keys (every channel, not just the
+ * cell), which is what the original's tween @0x403940 does. This stays as
+ * the format's statement of the rule and as the tests' cross-check; the two
+ * agree wherever the per-tick step is constant, which is every mode. */
 int  ez2_str_cell(const ez2_str_layer *la, int frame, int count);
 
 /* Returns 0, or a negative ez2_str_err. Caller must ez2_str_free on success. */
