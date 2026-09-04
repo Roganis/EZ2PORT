@@ -740,6 +740,8 @@ EzTexture *ezTextureLoad(const char *path)
      * whether the texture exists and how big it is in 640-space */
     if (ezHdPack()) {
         t = texture_from_hd_pack(resolved);
+        if (getenv("EZ2_TRACE_TEXTURES"))
+            fprintf(stderr, "  hd pack: %s\n", t ? "used" : "no counterpart");
         if (t) {
             fclose(f);
             return t;
