@@ -129,7 +129,7 @@ def one(args, tool, rel, src, dst):
         img = Image.open(lo).convert("RGBA")
         w, h = img.size
         scale = args.big_scale if max(w, h) >= args.big else args.scale
-        if args.upscaler:
+        if args.upscaler and not is_plain(args, rel):
             cmd = args.upscaler.format(**{"in": lo, "out": hi, "scale": args.model_scale})
             r = subprocess.run(cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if r.returncode != 0 or not os.path.exists(hi):
@@ -144,48 +144,134 @@ def one(args, tool, rel, src, dst):
         return "ok"
 
 
+def is_plain(args, rel):
+    """The per-file policy: a texture whose path matches one of --plain's
+    patterns is resampled with Lanczos instead of the model. Text a few
+    pixels high is below what the model can read - it reinvents the strokes -
+    so the speed fonts and the labels baked into the panel go here."""
+    import fnmatch
+    r = rel.replace("\\", "/").lower()
+    for pat in args.plain.split(","):
+        pat = pat.strip().lower()
+        if pat and fnmatch.fnmatch(r, pat):
+            return True
+    return False
+
+
+def pair_masks(todo):
+    """`X_mask.abm` beside `X.abm` is the plate's silhouette, drawn as a
+    second texture; upscaled apart from its colour the two edges no longer
+    coincide and the text gets fringes. Returns {colour index: mask index}
+    and the set of mask indices to skip as standalone textures."""
+    by_rel = {}
+    for i, (rel, src, dst) in enumerate(todo):
+        by_rel[rel.replace("\\", "/").lower()] = i
+    pairs = {}
+    for i, (rel, src, dst) in enumerate(todo):
+        r = rel.replace("\\", "/").lower()
+        if r.endswith("_mask.abm"):
+            c = by_rel.get(r[:-len("_mask.abm")] + ".abm")
+            if c is not None:
+                pairs[c] = i
+    return pairs
+
+
+def decode(tool, src, out, key):
+    argv = [tool, "png"] + (["--key-black"] if key else []) + [src, out]
+    rc = subprocess.run(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return rc.returncode == 0 and os.path.exists(out)
+
+
 def batch_dir(args, tool, todo):
     """Directory mode: decode every source to one folder per scale, run the
-    upscaler once per folder (the model loads once), then post-process."""
+    upscaler once per folder (the model loads once), then post-process.
+    A colour+mask pair is two entries of the SAME group, so both silhouettes
+    come from the same operator; the colour's alpha is then the upscaled
+    mask, and the mask file is that same channel written as grey."""
     from PIL import Image
     counts = {}
+    pairs = pair_masks(todo)
+    mask_idx = set(pairs.values())
+
+    def tally(k):
+        counts[k] = counts.get(k, 0) + 1
+
     with tempfile.TemporaryDirectory(prefix="hdpack_") as tmp:
-        groups = {}
+        groups = {}                  # (scale, plain) -> [(i, rel, dst, w, h, mask_i)]
         for i, (rel, src, dst) in enumerate(todo):
-            if os.path.exists(dst) and not args.force:
-                counts["skip"] = counts.get("skip", 0) + 1
+            if i in mask_idx:
+                continue                                  # handled with its colour
+            mi = pairs.get(i)
+            if os.path.exists(dst) and not args.force and \
+               (mi is None or os.path.exists(todo[mi][2])):
+                tally("skip")
                 continue
+            plain = is_plain(args, rel) or (mi is not None and is_plain(args, todo[mi][0]))
             lo = os.path.join(tmp, "in_%d.png" % i)
-            rc = subprocess.run([tool, "png", "--key-black", src, lo],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            if rc.returncode != 0 or not os.path.exists(lo):
-                counts["undecodable"] = counts.get("undecodable", 0) + 1
+            # a pair's colour is decoded WITHOUT the key: the mask says where
+            # the plate is, and a punched border would fight it
+            if not decode(tool, src, lo, key=(mi is None)):
+                tally("undecodable")
                 continue
             w, h = Image.open(lo).size
+            if mi is not None:
+                lm = os.path.join(tmp, "in_%d.png" % mi)
+                if not decode(tool, todo[mi][1], lm, key=False) or Image.open(lm).size != (w, h):
+                    tally("mask unusable")
+                    continue
+                Image.open(lm).convert("L").convert("RGB").save(lm)
             scale = args.big_scale if max(w, h) >= args.big else args.scale
-            indir = os.path.join(tmp, "in_x%d" % scale)
+            key_ = (scale, plain)
+            indir = os.path.join(tmp, "in_x%d%s" % (scale, "_plain" if plain else ""))
             os.makedirs(indir, exist_ok=True)
             os.replace(lo, os.path.join(indir, "%d.png" % i))
-            groups.setdefault(scale, []).append((i, rel, dst, w, h))
-        for scale, items in groups.items():
-            indir = os.path.join(tmp, "in_x%d" % scale)
-            outdir = os.path.join(tmp, "out_x%d" % scale)
+            if mi is not None:
+                os.replace(lm, os.path.join(indir, "%d.png" % mi))
+            groups.setdefault(key_, []).append((i, rel, dst, w, h, mi))
+        for (scale, plain), items in groups.items():
+            indir = os.path.join(tmp, "in_x%d%s" % (scale, "_plain" if plain else ""))
+            outdir = os.path.join(tmp, "out_x%d%s" % (scale, "_plain" if plain else ""))
             os.makedirs(outdir, exist_ok=True)
-            cmd = args.upscaler_dir.format(indir=indir, outdir=outdir,
-                                           scale=args.model_scale)
-            print("  x%d: %d textures, running: %s" % (scale, len(items), cmd))
-            subprocess.run(cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            for i, rel, dst, w, h in items:
+            if plain:
+                print("  x%d: %d textures through Lanczos (--plain)" % (scale, len(items)))
+                for f in os.listdir(indir):
+                    im = Image.open(os.path.join(indir, f)).convert("RGBA")
+                    im.resize((im.width * scale, im.height * scale), Image.LANCZOS).save(os.path.join(outdir, f))
+            else:
+                cmd = args.upscaler_dir.format(indir=indir, outdir=outdir, scale=args.model_scale)
+                print("  x%d: %d textures, running: %s" % (scale, len(items), cmd))
+                subprocess.run(cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            for i, rel, dst, w, h, mi in items:
                 hi = os.path.join(outdir, "%d.png" % i)
                 if not os.path.exists(hi):
-                    counts["upscaler failed"] = counts.get("upscaler failed", 0) + 1
+                    tally("upscaler failed")
                     continue
                 up = Image.open(hi).convert("RGBA")
                 if up.size != (w * scale, h * scale):
                     up = up.resize((w * scale, h * scale), Image.LANCZOS)
+                if mi is not None:
+                    hm = os.path.join(outdir, "%d.png" % mi)
+                    if not os.path.exists(hm):
+                        tally("upscaler failed")
+                        continue
+                    m = Image.open(hm).convert("L")
+                    if m.size != up.size:
+                        m = m.resize(up.size, Image.LANCZOS)
+                    # which way the mask reads: white where the plate is, or
+                    # white around it - decided by where the colour is bright
+                    import numpy as np
+                    c = np.asarray(up.convert("L"), dtype=np.float32)
+                    mm = np.asarray(m, dtype=np.float32)
+                    inverted = (c * mm).sum() < (c * (255 - mm)).sum()
+                    # the mask FILE keeps its own polarity - the game's blend
+                    # expects it - only the colour's alpha wants plate = opaque
+                    up.putalpha(Image.eval(m, lambda v: 255 - v) if inverted else m)
+                    mrgb = m.convert("RGB").convert("RGBA")
+                    write_abm32(todo[mi][2], mrgb.tobytes(), mrgb.width, mrgb.height)
+                    tally("mask")
                 up = bleed(up)
                 write_abm32(dst, up.tobytes(), up.size[0], up.size[1])
-                counts["ok"] = counts.get("ok", 0) + 1
+                tally("ok")
     return counts
 
 
@@ -208,6 +294,9 @@ def main():
                     help="the factor the upscaler's MODEL produces (4 for realesrgan-x4plus*); it is "
                          "always run at this and the result resized to the target, because "
                          "realesrgan-ncnn-vulkan given -s 2 on a x4 model writes a shifted, cropped image")
+    ap.add_argument("--plain", default="*font*",
+                    help="comma-separated path patterns resampled with Lanczos instead of the model "
+                         "(text a few pixels high, which the model reinvents); default *font*")
     ap.add_argument("--list", default="", help="a file of relative .abm paths to build, instead of --only")
     ap.add_argument("--upscaler-dir", default="",
                     help="a DIRECTORY-mode upscaler command with {indir} {outdir} {scale}: one process "

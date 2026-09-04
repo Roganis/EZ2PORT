@@ -239,6 +239,26 @@ A photographic model (`realesrgan-x4plus`) or Lanczos for the glow textures
 and the anime model for the plates is the obvious next split; the tool's
 per-file decision only knows the size today.
 
-Not done: the videos (route E), the game's own text (route D), a
-per-folder model choice, and a settings key for the pack folder (it is the
-executable's `hd/` or `--hd`).
+Third result, text (2026-09-04). Two things made text behave strangely:
+
+- **Text a few pixels high is below what the model can read**, so it
+  reinvents the strokes: the SCORE / COMBO labels baked into the panel came
+  back as blobs, and the effector's speed-font glyphs are the same class.
+  Large glyphs (the score digits, READY, START) survive. `--plain PATTERNS`
+  (default `*font*`) routes a texture through Lanczos instead: honest
+  letterforms, only softer. The play batch adds `*/fnex/panel_1p.abm` and
+  `*/fnex/combo.abm`.
+- **A colour plate and its `_mask` were upscaled apart**, so the two
+  silhouettes no longer coincided and the plate got fringes; with the mask
+  polarity wrong the countdown's whole backdrop went black. The tool now
+  pairs `X_mask.abm` with `X.abm`, sends BOTH through the same operator
+  (the mask as a grey RGB image - the ncnn build resamples an alpha channel
+  with bicubic, not with the model, so folding the mask into alpha does not
+  give coincident edges; measured: the output alpha is within 0.3 levels of
+  bicubic and 4.8 from the model), then writes the mask file in its OWN
+  polarity and gives the colour an alpha of plate = opaque, whichever way
+  the mask reads (decided by where the colour is bright).
+
+Not done: the videos (route E), the game's own text (route D), a mixed
+pass that keeps the model everywhere except named label rectangles, and a
+settings key for the pack folder (it is the executable's `hd/` or `--hd`).
