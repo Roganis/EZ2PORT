@@ -65,7 +65,8 @@ typedef struct {
     ez2_str    clip;
     LayerTex  *layers;
     RowState  *rows;
-    int        f8;         /* frames ticked so far; the next tick is frame f8 */
+    int        f8;         /* the engine's frame counter: the next tick is frame f8 */
+    int        played;     /* ticks run since the last seek rewind - NOT reset by a loop */
     int        retired;    /* f20c - rows whose cursor has run off the end */
     int        fc;         /* how many must retire for the table to be done */
     int        loop;       /* f4 - attach()'s flag: 1 rewinds, 0 detaches */
@@ -90,17 +91,28 @@ typedef struct {
  * writes the zeroed speed back into the file image. Neither is reachable
  * in the shipped library - no same-time pair ends at a row's last key
  * (checked over every .str under bg/ and system/). */
-static void section_reset(Section *s)
+/* reset @0x4029xx as the loop rewind calls it: the engine's counter, the
+ * retired count and the cursors go back to the start. NOT `played` - that
+ * is the port's own count of ticks run, which section_seek compares the
+ * caller's frame against, and a loop that reset it would rewind the seek
+ * too: every draw past the clip's length would tick forever. (It did.) */
+static void rows_reset(Section *s)
 {
     int r;
 
     s->f8 = 0;
     s->retired = 0;
-    s->finished = 0;
     for (r = 0; r < s->clip.layer_count; r++) {
         s->rows[r].cursor = 0;
         s->rows[r].drawn = 0;
     }
+}
+
+static void section_reset(Section *s)
+{
+    rows_reset(s);
+    s->played = 0;
+    s->finished = 0;
 }
 
 /* attach @0x4028b0: rows to retire = the row count, less one when row 0 has
@@ -151,7 +163,7 @@ static int section_tick(Section *s)
             s->finished = 1;
             return 0;
         }
-        section_reset(s);
+        rows_reset(s);
     }
     for (r = 0; r < s->clip.layer_count; r++) {
         const ez2_str_layer *la = &s->clip.layers[r];
@@ -242,6 +254,7 @@ static int section_tick(Section *s)
         rs->drawn = 1;
     }
     s->f8++;
+    s->played++;
     return 1;
 }
 
@@ -254,9 +267,9 @@ static void section_seek(Section *s, int frame)
         return;
     if (frame < 0)
         frame = 0;
-    if (frame < s->f8 - 1 || (s->finished && frame < s->f8))
+    if (frame < s->played - 1 || (s->finished && frame < s->played))
         section_reset(s);
-    while (s->f8 <= frame && !s->finished)
+    while (s->played <= frame && !s->finished)
         section_tick(s);
 }
 
