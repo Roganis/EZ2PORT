@@ -8381,8 +8381,8 @@ static int run_title(const char *root, const char *exe, const char *shot,
  * the window closed. */
 /* THE MODE SELECT'S OWN CONFIRM HOLD - ModeSelectDirector states 2 and 3
  * (update2 @0x44c860:590-665, SCREEN-AUDIT.md 2.4): state 2 fades to black
- * at -30 a frame while `m_1a40` (Mode_Intro.str) takes the mode's mask in
- * cell 1 and its plate in cell 5; state 3 plays ModeIntro.wav, pumps f9434
+ * at -30 a frame while `m_1a40` (Mode_Intro.str) takes the mode's mask and
+ * plate (cells 4 and 5 here - see the note at the store); state 3 plays ModeIntro.wav, pumps f9434
  * by 0x14 a frame while it plays, and leaves when the chart is done and
  * f9434 >= 0x1a4. CV2 (mode 12) holds `cv2mix\title\intro.str` with
  * `CV2Mix\title\start.wav` and leaves at f9434 >= 0xc8. No input is read.
@@ -8407,10 +8407,25 @@ static int run_mode_hold(const char *root, int mode_index,
                             path, sizeof path))
             clip = ez2_bga_clip_open(path);
         if (clip && mode_index >= 0 && mode_index < 12) {
+            /* THE MASK GOES IN CELL 4, NOT CELL 1. ModeSelectDirector's
+             * state 2 stores it with setCell(1, 0, ...) (update2
+             * @0x44c860:594) and the port copied that - but Mode_Intro.str's
+             * layer 1 is 00_black, the full-screen plate at DESTCOLOR that
+             * blacks the frame out, and its layer 4 is the mask slot, which
+             * the file fills with 5K ONLY's mask. Stored that way, every
+             * mode but the first drew 5K ONLY's dark cutout under its own
+             * plate through the burst - "a strange shadow that doesn't line
+             * up with the text" (the owner, 2026-09-04) - and the frame
+             * lost its black-out. DrawModeIntroDirector's ctor @0x46a260
+             * fills the same clip with setCell(4, 0, mask) / (5, 0, plate),
+             * which is what the file's layers mean; the port follows that
+             * here and treats the mode select's cell 1 as the original's own
+             * slip, visible on the cabinet only as far as the burst is
+             * bright behind it. */
             snprintf(img, sizeof img,
                      "system\\modeselect\\VF_ModeInOut\\modetext%02d_m.bmp",
                      mode_index + 1);
-            ez2_bga_clip_set_texture(clip, 1, 0, img);
+            ez2_bga_clip_set_texture(clip, 4, 0, img);
             snprintf(img, sizeof img,
                      "system\\modeselect\\VF_ModeInOut\\modetext%02d.bmp",
                      mode_index + 1);
