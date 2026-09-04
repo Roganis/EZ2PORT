@@ -269,3 +269,121 @@ there with the reason.
 Not done: the videos (route E), a mixed pass that keeps the model
 everywhere except named label rectangles, and a settings key for the pack
 folder (it is the executable's `hd/` or `--hd`).
+
+## 6. Three defects the owner found in the first pack (2026-09-04)
+
+Played, not inspected: *not all noteskins have been upscaled, the panel is
+blurry compared to the texture that replaces it when buttons are pressed,
+and some textures have borders that don't blend seamlessly with the rest.*
+All three were real, and all three were the tool's, not the port's.
+
+### 6.1 The pack held ONE noteskin of one mode
+
+The first pack was built from `--list play_abm.txt`, the texture trace of a
+single play — so it held `system/streetmix/Panel/note/bar_default` and
+nothing else. The `.pvi`'s `NoteAniTexture` is a `;`-separated LIST and the
+tree ships **thirteen skins per mode, 189 note folders, 5,808 textures**;
+every one but `bar_default` fell back to the game's 640-space art and drew
+blocky beside an upscaled panel. Switching the note style switched the
+upscaling off.
+
+A trace is the wrong selector for anything the player can change. `--only`
+now takes GLOBS as well as prefixes, matched against a directory's relative
+path, and `--dry-run` prints what a selection covers before an hours-long
+run:
+
+    tools/hdpack.py --root "<game root>" --out <exe dir>/hd \
+        --only "*/note/*" --dry-run          # 5808 textures
+    tools/hdpack.py --root "<game root>" --out <exe dir>/hd --only "*/note/*"
+
+Done: **5,808 of 5,808**, 757 MB of pack. The play screen's remaining gap is
+the song's own background (`bg/<song>/`), which is 4 GB of source and a
+separate run.
+
+### 6.2 The panel was blurry because `--plain` meant Lanczos
+
+`--plain` exists because a super-resolution model cannot read text a few
+pixels high - it invents strokes. The key panel is a 256x128 plate of art
+carrying `SCORE` at x 86..117, y 52..55 and `COMBO` at x 85..118, y 104..107,
+**four pixels tall**, so the whole file went on that route. But that route
+resampled with **Lanczos, a soft filter**: the panel came out mushy while the
+press art, the score digits and the judgement plates beside it - the model's -
+came out crisp. That difference is exactly what the owner saw.
+
+Lanczos is the wrong tool for hard-edged art: it invents intermediate values
+where the artist drew an edge. **`--plain-filter sharp` is now the default** -
+'sharp bilinear' offline: each output pixel takes its source texel flat, with
+the transition confined to one output pixel. The letterform is the one that
+was drawn, the stair step is gone, nothing is softened. `--plain-filter
+lanczos` keeps the old behaviour, and it is the better choice for the
+photographic art - the discs, the eyecatches, `bg/` - where there is no edge
+to preserve. The same filter now covers the no-upscaler case, so a pack built
+with no model at all is sharp rather than soft.
+
+Also `--plain-rect PATTERN:x,y,w,h[;x,y,w,h]`: the model everywhere, the
+plain resample composited back inside named rectangles with a `--feather`
+cross-fade - a mixed pass, for a plate of art with a caption in it. No
+default rectangles ship: a panel's labels are somewhere else on every mode
+(2P is mirrored, `tt` reads MAX COMBO, the panels are 256x128, 331x111 and
+512x128), and a rectangle aimed at the wrong place is silently wrong.
+Measure with `ez2asset png --key-black` and the ink's bounding box, as
+TEXT.md section 4 does.
+
+### 6.3 The dark border: the key's BLACK was upscaled with the art
+
+`ez2asset png --key-black` turns a keyed texel into alpha 0 and leaves its
+RGB at the key's own colour - **black**. Upscaled, any filter mixes that
+black into the texels either side of the edge, so a hard edge becomes a ring
+of half-transparent near-black texels; the port blends straight alpha, and
+every sprite gains a dark border. `bleed()` did not catch it: it only filled
+texels that were FULLY transparent.
+
+Measured on the first pack: **62 of its 115 textures**. The clearest case is
+`back_line_keyboard`, a lane line that ends in bright red - its last four
+rows read (255,3,57) a=228, (255,21,55) a=163, **(54,0,1) a=92**, (19,0,3)
+a=27. A dark soft band across the bottom of a bright line.
+
+Two fixes, both in the tool:
+
+- **The source is bled BEFORE the upscaler** (`one`, `batch_dir`), so the
+  filter never sees the key's black. This is the cure; it needs no model.
+- **`--repair`** fixes a pack that already exists, with no upscaler and no
+  rebuild: within two source pixels of the fully opaque art, the colour
+  comes from the nearest opaque texel. Alpha is never touched.
+
+      tools/hdpack.py --repair --out <exe dir>/hd --root "<game root>"
+
+  71 of the 115 repaired; `back_line_keyboard`'s last rows are now
+  (255,3,48) at every alpha, an ordinary antialiased edge. The 46 textures
+  whose edge is still dark are dark AS ART - the measure lines, the flares,
+  the judgement glows fade to black before the key eats them, and their
+  opaque bodies read 15, not 135.
+
+  **The repair must be BOUNDED.** Flooding the whole non-opaque region
+  instead ruins any plate whose alpha is a shade rather than a cutout:
+  unbounded, it smeared `typo_ready.abm` - a READY plate whose alpha comes
+  from its `_mask` twin, so 95% of it is partial - into garbage. `unfringe`
+  now stops after `2 * scale` rings and declines outright when more than 40%
+  of the texels are partial.
+
+Two smaller things came out of the same pass:
+
+- **`decode(key=False)` was not `--no-key`.** It passed no flag, and
+  `ez2asset png` with no flag keys by a border HEURISTIC that includes white
+  and overwrites a 32-bit file's existing alpha - so reading a pack texture
+  back replaced its antialiased edge with a cutout derived from its colours.
+  It now passes `--no-key`.
+- **A rerun SKIPS what exists**, so a policy change (a new `--plain` set, a
+  new filter) does not reach the textures already built. `--force`, or a
+  `--list` of just the files whose policy changed.
+
+### 6.4 Still open
+
+- The pack on this machine is a MIXTURE: 115 textures from Real-ESRGAN's
+  `realesrgan-x4plus-anime`, and 5,775 noteskins from the sharp resample,
+  because the ncnn binary is no longer installed here. Reinstalling it and
+  re-running `--only "*/note/*" --force` with `--upscaler-dir` gives one
+  pack from one operator.
+- `bg/<song>/` - the play screen's background, 83 of the textures a play
+  loads and 4 GB of source.
+- The videos (route E), and a settings key for the pack folder.

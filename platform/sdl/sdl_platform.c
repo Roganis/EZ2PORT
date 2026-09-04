@@ -27,6 +27,7 @@
 #include <SDL3/SDL.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 struct EzTexture {
@@ -260,6 +261,46 @@ static void split_argb(unsigned int argb, Uint8 *r, Uint8 *g, Uint8 *b, Uint8 *a
 /* ---- textures ----------------------------------------------------------- */
 
 static EzTexture *texture_from_hd_pack(const char *resolved);
+
+/* An RGBA buffer as a texture, with the LOGICAL size the draws see kept
+ * apart from the texel count - the native-text path (ez2/textspec.h) and the
+ * HD pack both hand over more texels than the 640-space art they stand in
+ * for. `smooth` picks linear filtering for them; the game's own art keeps
+ * nearest. The GL backend's `texture_from_rgba_ex` is the same contract; this
+ * backend was missing it, so the native-text commit left it uncompilable. */
+static EzTexture *texture_from_rgba_ex(const unsigned char *rgba, int w, int h,
+                                       int lw, int lh, int smooth)
+{
+    SDL_Surface *surf;
+    EzTexture *t;
+
+    if (rgba == 0 || w <= 0 || h <= 0)
+        return 0;
+    surf = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32,
+                                 (void *)rgba, w * 4);
+    if (surf == 0)
+        return 0;
+    t = (EzTexture *)SDL_calloc(1, sizeof *t);
+    if (t == 0) {
+        SDL_DestroySurface(surf);
+        return 0;
+    }
+    t->tex = SDL_CreateTextureFromSurface(g_renderer, surf);
+    t->src.x = 0;
+    t->src.y = 0;
+    t->src.w = (float)w;
+    t->src.h = (float)h;
+    t->lw = lw > 0 ? lw : w;
+    t->lh = lh > 0 ? lh : h;
+    SDL_DestroySurface(surf);
+    if (t->tex == 0) {
+        SDL_free(t);
+        return 0;
+    }
+    SDL_SetTextureScaleMode(t->tex, smooth ? SDL_SCALEMODE_LINEAR
+                                           : SDL_SCALEMODE_NEAREST);
+    return t;
+}
 
 EzTexture *ezTextureLoad(const char *path)
 {
