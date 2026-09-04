@@ -394,6 +394,34 @@ static void test_colour_key(void)
         ez2_image_free(&img);
     }
     free(d);
+
+    /* A WHITE BORDER DOES NOT SAVE A BLACK TEXEL: the game keys on zero
+     * whatever surrounds it (COLORKEYENABLE is on for every draw). A white
+     * plate with a black blob in it is a plate with a hole on the cabinet,
+     * and on the game path here; the inspection tools' white path keeps
+     * its border vote and sees a white cutout instead. */
+    memset(body, 0xff, sizeof body);
+    for (y = 2; y <= 5; y++)
+        for (x = 2; x <= 5; x++) {
+            unsigned char *p = body + y * 24 + x * 3;
+            p[0] = p[1] = p[2] = 0;
+        }
+    d = build(8, 8, 24, 0, 0, body, sizeof body, &n);
+    if (d && ez2_abm_decode(d, n, &img) == EZ2_ABM_OK) {
+        check(ez2_image_punch_key(&img, 0) == 1,
+              "a black blob on white is keyed on the game path");
+        check(pixel(&img, 3, 3)[3] == 0, "  ...the blob is the hole");
+        check(pixel(&img, 0, 0)[3] == 255, "  ...the white stays");
+        ez2_image_free(&img);
+    }
+    free(d);
+    d = build(8, 8, 24, 0, 0, body, sizeof body, &n);
+    if (d && ez2_abm_decode(d, n, &img) == EZ2_ABM_OK) {
+        check(ez2_image_punch_key(&img, 1) == 1 && pixel(&img, 0, 0)[3] == 0,
+              "  ...and the inspection path keys the white border instead");
+        ez2_image_free(&img);
+    }
+    free(d);
 }
 
 static void test_rejection(void)

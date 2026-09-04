@@ -344,7 +344,16 @@ int ez2_image_punch_key(ez2_image *img, int allow_white)
             white++;
     }
 
-    key_black = (black >= 3 && black >= white);
+    /* THE GAME PATH KEYS EVERY TEXTURE ON ZERO, WHATEVER ITS BORDER. The
+     * matched loader @0x408d00 calls SetColorKey(DDCKEY_SRCBLT, {0, 0}) on
+     * every surface and the device init @0x405f80 turns COLORKEYENABLE on
+     * (../src/obj405f80.cpp:172), so an exact-black texel is dropped on the
+     * cabinet wherever it sits. The border vote below used to gate the
+     * black key too, and it left 7,400 of the shipped textures - 1,900 of
+     * them more than 5% black, streetmix's 1p_panel.abm 73% - drawn with
+     * opaque black where the cabinet shows through (2026-09-05). The vote
+     * now serves only the inspection tools' white path. */
+    key_black = allow_white ? (black >= 3 && black >= white) : 1;
     key_white = (allow_white && !key_black && white >= 3);
     if (!key_black && !key_white)
         return 0;
