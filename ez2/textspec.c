@@ -6,6 +6,7 @@
 #include "textspec.h"
 #include "ttf.h"
 #include "file.h"
+#include "vfs.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -340,6 +341,49 @@ static int read_strings(const char *path)
         count++;
     }
     free(text);
+    return count;
+}
+
+static int cmp_str(const void *a, const void *b)
+{
+    return strcmp((const char *)a, (const char *)b);
+}
+
+int ez2_textspec_languages(const char *dir, char *out, size_t stride, int max)
+{
+    char *paths;
+    int n, i, count = 0;
+
+    if (!dir || !out || max <= 0 || stride < 2)
+        return 0;
+    paths = (char *)malloc((size_t)max * 4 * 1024);
+    if (!paths)
+        return 0;
+    n = ez2_vfs_children_ext(dir, ".ini", paths, 1024, max * 4);
+    for (i = 0; i < n && count < max; i++) {
+        const char *name = strrchr(paths + (size_t)i * 1024, '/');
+        const char *bs = strrchr(paths + (size_t)i * 1024, '\\');
+        size_t len;
+        char *code;
+
+        if (bs && (!name || bs > name)) name = bs;
+        name = name ? name + 1 : paths + (size_t)i * 1024;
+        if (strncmp(name, "strings.", 8) != 0)
+            continue;
+        name += 8;
+        len = strlen(name);
+        if (len <= 4 || strcmp(name + len - 4, ".ini") != 0)
+            continue;
+        len -= 4;                                   /* "strings.ini" itself has none */
+        if (len == 0 || len >= stride)
+            continue;
+        code = out + (size_t)count * stride;
+        memcpy(code, name, len);
+        code[len] = 0;
+        count++;
+    }
+    free(paths);
+    qsort(out, (size_t)count, stride, cmp_str);
     return count;
 }
 

@@ -73,6 +73,11 @@ int ez2_textspec_has(const char *rel);
 unsigned char *ez2_textspec_render(const char *rel, int scale,
                                    int *w, int *h, int *lw, int *lh);
 
+/* The languages `dir` offers: the `<lang>` of every `strings.<lang>.ini`
+ * in it, sorted, up to `max` codes of `stride` bytes each. Returns how
+ * many. The test menu's LANGUAGE row is built from this. */
+int ez2_textspec_languages(const char *dir, char *out, size_t stride, int max);
+
 /* The text for `key` after the language override, or NULL. */
 const char *ez2_textspec_string(const char *key);
 

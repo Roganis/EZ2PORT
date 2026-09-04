@@ -76,6 +76,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <time.h>
 
 /* THE TWO CHANNEL ENUMS HAVE TO AGREE, and this is the only file that sees
@@ -7247,6 +7248,14 @@ static void run_keymap_page(int frame_limit, const char *shot)
 static EzAudioDevice g_audiodev[EZ2_MAX_AUDIODEV];
 static int           g_audiodev_count;
 static char          g_audiodev_label[EZ2_MAX_AUDIODEV + 1][96];
+/* THE LANGUAGE ROW: "ORIGINAL" then one per text/strings.<lang>.ini beside
+ * the executable (ez2/textspec.h). The codes are the files'; the labels
+ * are the bitmap font's ASCII. */
+#define EZ2_MAX_LANGS 12
+static char          g_text_dir[1024];
+static char          g_lang_code[EZ2_MAX_LANGS][16];
+static char          g_lang_label[EZ2_MAX_LANGS + 1][40];
+static int           g_lang_count;
 
 /* THE PORT PAGE'S ROWS, by name. The first five ARE the settings file, in the
  * order it writes them; the rest of the page is doors and captions. */
@@ -7259,9 +7268,10 @@ static char          g_audiodev_label[EZ2_MAX_AUDIODEV + 1][96];
  * it, but its choices are the machine's, not a fixed list - so it is the last
  * of the persisted rows and the loop that copies values across has to stop
  * after it rather than at PORT_ROW_AUDIO. */
-#define PORT_ROW_AUDIODEV 5     /* ...and the last of the value rows */
-#define PORT_ROW_KEYMAP  7
-#define PORT_ROW_BACK   12
+#define PORT_ROW_AUDIODEV 5
+#define PORT_ROW_LANG    6      /* ...and the last of the value rows */
+#define PORT_ROW_KEYMAP  8
+#define PORT_ROW_BACK   13
 
 /* The LIGHTING TEST page's rows - TestLightingSink::onMenu @0x475e60's three,
  * with a caption between the values and the door. */
@@ -7278,6 +7288,36 @@ static char          g_audiodev_label[EZ2_MAX_AUDIODEV + 1][96];
  * built for one is nonsense under the other. Built here rather than inline
  * because it is needed twice: once when the page opens, and again whenever the
  * AUDIO row is stepped. Returns the number of choices, AUTO included. */
+static int lang_build(const char **labels)
+{
+    static const struct { const char *code, *name; } known[] = {
+        { "en", "ENGLISH" }, { "fr", "FRANCAIS" }, { "es", "ESPANOL" },
+        { "pt", "PORTUGUES" }, { "de", "DEUTSCH" }, { "ja", "JAPANESE" },
+        { "ko", "KOREAN" }, { "it", "ITALIANO" }, { "zh", "CHINESE" },
+    };
+    int q, k;
+
+    g_lang_count = ez2_textspec_languages(g_text_dir, g_lang_code[0],
+                                          sizeof g_lang_code[0], EZ2_MAX_LANGS);
+    snprintf(g_lang_label[0], sizeof g_lang_label[0], "ORIGINAL");
+    labels[0] = g_lang_label[0];
+    for (q = 0; q < g_lang_count; q++) {
+        const char *name = 0;
+        for (k = 0; k < (int)(sizeof known / sizeof known[0]); k++)
+            if (strcmp(known[k].code, g_lang_code[q]) == 0)
+                name = known[k].name;
+        if (name)
+            snprintf(g_lang_label[q + 1], sizeof g_lang_label[q + 1], "%s", name);
+        else {
+            snprintf(g_lang_label[q + 1], sizeof g_lang_label[q + 1], "%s", g_lang_code[q]);
+            for (k = 0; g_lang_label[q + 1][k]; k++)
+                g_lang_label[q + 1][k] = (char)toupper((unsigned char)g_lang_label[q + 1][k]);
+        }
+        labels[q + 1] = g_lang_label[q + 1];
+    }
+    return g_lang_count + 1;
+}
+
 static int audiodev_build(const char **labels)
 {
     int q;
@@ -7320,7 +7360,7 @@ static void menu_step_value(ez2_menu *cur, ez2_menu *port, int *saved, int dir)
         ez2_menu_next_choice(cur);
     else
         ez2_menu_prev_choice(cur);
-    if (cur != port || cur->index > PORT_ROW_AUDIODEV)
+    if (cur != port || cur->index > PORT_ROW_LANG)
         return;
     /* A port setting changes the moment it is stepped: the presentation ones
      * take effect on this frame. Only the STEPPED row is persisted - the
@@ -7364,6 +7404,20 @@ static void menu_step_value(ez2_menu *cur, ez2_menu *port, int *saved, int dir)
         snprintf(g_cfg_saved.audio_device, sizeof g_cfg_saved.audio_device,
                  "%s", g_cfg.audio_device);
         break;
+    case PORT_ROW_LANG: {
+        /* Index 0 is ORIGINAL, an empty Language. The manifest reloads at
+         * once; a plate a running screen already holds keeps its words until
+         * that screen is built again, which the row's note says. */
+        int sel = port->rows[PORT_ROW_LANG].value;
+
+        if (sel > 0 && sel - 1 < g_lang_count)
+            snprintf(g_cfg.language, sizeof g_cfg.language, "%s", g_lang_code[sel - 1]);
+        else
+            g_cfg.language[0] = 0;
+        snprintf(g_cfg_saved.language, sizeof g_cfg_saved.language, "%s", g_cfg.language);
+        ez2_textspec_load(g_text_dir, g_cfg.language);
+        break;
+    }
     }
     layout_apply();
     if (g_cfg_path[0]) {
@@ -7432,7 +7486,8 @@ static int run_test_menu(const char *root, const char *exe,
                                            "BLUE L", "BLUE R" };
     /* AUTO plus one per device. Not const: the list is this machine's. */
     static const char *kAudioDev[EZ2_MAX_AUDIODEV + 1];
-    int audiodev_count;
+    static const char *kLangRow[EZ2_MAX_LANGS + 1];
+    int audiodev_count, lang_count;
 
     (void)root; (void)exe;
     if (!kc)
@@ -7574,6 +7629,7 @@ static int run_test_menu(const char *root, const char *exe,
     /* The machine's playback devices, as a choice list, for whichever backend
      * the AUDIO row currently holds. */
     audiodev_count = audiodev_build(kAudioDev);
+    lang_count = lang_build(kLangRow);
 
     ez2_menu_init(&port, "PORT SETTINGS   (not in the original)");
     ez2_menu_entry(&port, PORT_ROW_WIDE,  "WIDESCREEN", kWide, 3);
@@ -7592,18 +7648,21 @@ static int run_test_menu(const char *root, const char *exe,
      * `hw:2,0`. AUTO is first and is what an unset AudioDevice means. */
     ez2_menu_entry(&port, PORT_ROW_AUDIODEV, "AUDIO DEVICE", kAudioDev,
                    audiodev_count);
-    ez2_menu_entry(&port, 6, "  audio takes effect at the next launch", 0, 0);
+    /* THE NATIVE TEXT'S WORDS (TEXT.md): ORIGINAL, then every language the
+     * text folder has a strings file for. */
+    ez2_menu_entry(&port, PORT_ROW_LANG, "TEXT LANGUAGE", kLangRow, lang_count);
+    ez2_menu_entry(&port, 7, "  audio: next launch. language: next screen", 0, 0);
     ez2_menu_entry(&port, PORT_ROW_KEYMAP, "INPUT MAP", kOnOff, 1);
-    ez2_menu_entry(&port, 8, "  keys, pad buttons, hats and the turntables", 0, 0);
-    ez2_menu_entry(&port, 9, "BACKGROUND (UseBackground)", kOnOff, 2);
-    ez2_menu_entry(&port, 10, "NOTE SKIN", 0, 0);
-    ez2_menu_entry(&port, 11, "  FX3 on the song select's option page", 0, 0);
+    ez2_menu_entry(&port, 9, "  keys, pad buttons, hats and the turntables", 0, 0);
+    ez2_menu_entry(&port, 10, "BACKGROUND (UseBackground)", kOnOff, 2);
+    ez2_menu_entry(&port, 11, "NOTE SKIN", 0, 0);
+    ez2_menu_entry(&port, 12, "  FX3 on the song select's option page", 0, 0);
     ez2_menu_entry(&port, PORT_ROW_BACK, "BACK", kOnOff, 1);
     port.rows[PORT_ROW_KEYMAP].choice_count = 0;   /* a door, not a value */
     port.rows[PORT_ROW_KEYMAP].enabled = 1;
     port.rows[PORT_ROW_BACK].choice_count = 0;
     port.rows[PORT_ROW_BACK].enabled = 1;
-    port.rows[9].value = 1;
+    port.rows[10].value = 1;
     /* The page opens showing what is actually in force. */
     port.rows[PORT_ROW_WIDE].value  = g_cfg.wide;
     port.rows[PORT_ROW_FULL].value  = g_cfg.fullscreen;
@@ -7622,6 +7681,14 @@ static int run_test_menu(const char *root, const char *exe,
                 at = q;
         port.rows[PORT_ROW_AUDIODEV].value =
             (g_cfg.audio_device[0] && at >= 0) ? at + 1 : 0;
+    }
+    {
+        int at = -1, q;
+
+        for (q = 0; q < g_lang_count; q++)
+            if (strcmp(g_lang_code[q], g_cfg.language) == 0)
+                at = q;
+        port.rows[PORT_ROW_LANG].value = (g_cfg.language[0] && at >= 0) ? at + 1 : 0;
     }
 
     /* THE LIGHTING TEST PAGE - TestLighting @0x476020, whose sink's onMenu
@@ -11913,20 +11980,23 @@ int main(int argc, char **argv)
      * the window's scale. `--text none` turns it off. --lang, EZ2_LANG or
      * Language= in settings.ini picks the strings file. */
     {
-        char tdir[1024];
         const char *env_lang = getenv("EZ2_LANG");
         const char *lang = lang_arg ? lang_arg
                          : (env_lang && env_lang[0]) ? env_lang : g_cfg.language;
         int n = 0;
 
         if (text_arg)
-            snprintf(tdir, sizeof tdir, "%s", text_arg);
+            snprintf(g_text_dir, sizeof g_text_dir, "%s", text_arg);
         else
-            snprintf(tdir, sizeof tdir, "%s/text", g_exe_dir[0] ? g_exe_dir : ".");
+            snprintf(g_text_dir, sizeof g_text_dir, "%s/text", g_exe_dir[0] ? g_exe_dir : ".");
+        /* a one-run override shows on the test menu's LANGUAGE row as what is
+         * in force; g_cfg_saved keeps the file's own value */
+        if (lang != g_cfg.language)
+            snprintf(g_cfg.language, sizeof g_cfg.language, "%s", lang);
         if (!text_arg || strcmp(text_arg, "none") != 0)
-            n = ez2_textspec_load(tdir, lang);
+            n = ez2_textspec_load(g_text_dir, lang);
         if (n)
-            printf("native text: %d plates from %s%s%s\n", n, tdir,
+            printf("native text: %d plates from %s%s%s\n", n, g_text_dir,
                    lang && lang[0] ? ", language " : "", lang && lang[0] ? lang : "");
     }
     /* USER SONGS: --songs DIR, else the config directory's `songs/` when it

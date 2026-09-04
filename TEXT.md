@@ -37,10 +37,15 @@ Beside the executable, in `text/` (the build copies them from the repo's
 - `strings.ini` - the words, by key, as the game has them.
 - `strings.<lang>.ini` - a language's overrides, only the keys it changes.
   Chosen by `Language = <lang>` in `settings.ini`, `--lang <lang>`, or
-  `EZ2_LANG=<lang>`. `strings.en.ini` ships with English for the Korean
-  lines; `strings.fr.ini` is a full French pass - the category
-  abbreviations, the stage plates and the countdown; the version badges
-  are product names and stay.
+  `EZ2_LANG=<lang>`, or the TEXT LANGUAGE row on the test menu's PORT
+  SETTINGS page, which lists ORIGINAL and every `strings.<lang>.ini` the
+  folder holds and takes effect on the next screen built (a plate a running
+  screen already holds keeps its words). `strings.en.ini` ships with
+  English for the Korean lines; French, Spanish, Portuguese and German
+  (`fr`, `es`, `pt`, `de`) are full passes - the category abbreviations,
+  the stage plates and the countdown; the version badges are product names
+  and stay. The original's own LANGUAGE row on the test menu's top page is
+  a different thing: the cabinet's Korean / English switch.
 
 A translation has the tile's room and no more: a line wider than the tile
 is scaled down to fit (both axes, or only the width where the entry has a
