@@ -164,3 +164,49 @@ model does worst on.
   the play skin)?
 * Should the original's pixel look remain selectable? (A `nearest` filter
   setting costs nothing and keeps the cabinet's appearance available.)
+
+## 5. Route C, implemented (2026-09-04)
+
+**The pack.** A folder mirroring the asset tree's relative paths - the
+same `system/...` and `bg/...` - holding upscaled textures as 32-bit `.abm`
+with a real alpha channel. It is found automatically as `hd/` beside the
+executable, or named with `--hd DIR`. It is never required, it never
+replaces a game file, and it may be partial: a texture the pack lacks
+comes from the game tree as before.
+
+**The port's side** (`platform/common/ezpath.c`, both backends'
+`ezTextureLoad`): the game-tree path is resolved first - the game's file
+is still what decides whether a texture exists - then the pack is asked
+for the same relative path (case-insensitively, with the `.bmp` -> `.abm`
+rule). A pack texture keeps the ORIGINAL's logical size, read from the
+original's header, so every draw, offset and natural-size quad stays in
+640-space; only the texels are more. It is sampled linearly with mipmaps,
+where the game's own art keeps nearest. Its alpha is taken as-is (32-bit
+with varying alpha); a flat 24-bit file in the pack gets the colour key
+punched like a game file.
+
+**The tool** (`tools/hdpack.py`): for every `.abm` under the chosen
+folders, `ez2asset png --key-black` decodes it with the game's own key
+(exact black -> transparent) BEFORE upscaling, an upscaler makes it
+larger - any command that takes a PNG in and writes a PNG out, `{in}`
+`{out}` `{scale}` substituted, e.g. Real-ESRGAN's
+`realesrgan-ncnn-vulkan -i {in} -o {out} -s {scale} -n realesrgan-x4plus-anime`;
+with none given, Pillow's Lanczos, which smooths without adding detail -
+the transparent texels get the nearest opaque colour bled under them so a
+linear sample at the edge does not darken, the size is checked to be an
+integer multiple so an atlas' cell grid survives, and the result is
+written as 32-bit `.abm`. `--scale 4` for the sprites and `--big-scale 2`
+from 512 px up by default; `--only system/disc,system/eyecatch,bg` limits
+the run; `--limit N` is a trial.
+
+    tools/hdpack.py --root "<game root>" --out port/build/hd --only system/disc
+    tools/hdpack.py --root "<game root>" --out port/build/hd \
+        --upscaler "realesrgan-ncnn-vulkan -i {in} -o {out} -s {scale} -n realesrgan-x4plus-anime"
+
+First result: the disc folder (1,763 textures) at 4x through Lanczos in a
+minute; on the select the disc's edge and its title text lose their stair
+steps against the untouched screen beside it. No AI upscaler is installed
+on this machine yet - Real-ESRGAN's ncnn build is the one to try first.
+
+Not done: the videos (route E), the game's own text (route D), and a
+settings key for the pack folder (it is the executable's `hd/` or `--hd`).

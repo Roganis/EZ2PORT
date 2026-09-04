@@ -691,6 +691,18 @@ int  ezPathResolve(const char *gamePath, char *out, int outSize);
  * this rule sits behind both the resolver and the literal-path fallback. */
 int  ezPathBmpToAbm(const char *path, char *out, int outSize);
 
+/* THE HD PACK (UPSCALING.md, route C): a folder mirroring the asset tree's
+ * relative paths with upscaled 32-bit .abm, used automatically when it sits
+ * beside the executable as `hd/`, or named with --hd. A texture the pack has
+ * is drawn from the pack at the ORIGINAL's logical size; a texture it lacks
+ * comes from the game tree as before. The pack never replaces the game's
+ * files. */
+void        ezHdPackSet(const char *dir);        /* NULL / "" = off */
+const char *ezHdPack(void);
+/* The pack's file for a resolved game-tree path, case-insensitively, with
+ * the .bmp -> .abm rule; 1 if the pack has it. */
+int         ezPathHdResolve(const char *resolvedGamePath, char *out, int outSize);
+
 #ifdef __cplusplus
 }
 #endif

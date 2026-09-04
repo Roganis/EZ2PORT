@@ -32,6 +32,7 @@ struct EzTexture {
     SDL_Texture *tex;      /* owned unless `parent` is set */
     EzTexture   *parent;   /* non-null for an atlas sub-rect (loadTXG) */
     SDL_FRect    src;      /* region within tex */
+    int          lw, lh;   /* the logical size, when the texels are an HD pack's */
 };
 
 /* The original's logical screen. 640x480 is hard-coded all over the game:
@@ -257,6 +258,8 @@ static void split_argb(unsigned int argb, Uint8 *r, Uint8 *g, Uint8 *b, Uint8 *a
 
 /* ---- textures ----------------------------------------------------------- */
 
+static EzTexture *texture_from_hd_pack(const char *resolved);
+
 EzTexture *ezTextureLoad(const char *path)
 {
     char resolved[1024];
@@ -285,6 +288,10 @@ EzTexture *ezTextureLoad(const char *path)
     if (f == 0) {
         SDL_Log("ezTextureLoad: %s: cannot open", resolved);
         return 0;
+    }
+    if (ezHdPack()) {
+        t = texture_from_hd_pack(resolved);
+        if (t) { fclose(f); return t; }
     }
     fseek(f, 0, SEEK_END);
     sz = ftell(f);
@@ -375,10 +382,68 @@ void ezTextureFree(EzTexture *t)
     SDL_free(t);
 }
 
+/* The HD pack's texture for a resolved game path (platform.h), linear
+ * filtered, at the original's logical size; NULL when the pack has none. */
+static EzTexture *texture_from_hd_pack(const char *resolved)
+{
+    char hd[1024];
+    unsigned char *bytes, head[0x36];
+    size_t n;
+    long sz;
+    FILE *f;
+    ez2_image img;
+    SDL_Surface *surf;
+    EzTexture *t;
+    int lw = 0, lh = 0, bpp, ver;
+
+    if (!ezPathHdResolve(resolved, hd, (int)sizeof hd))
+        return 0;
+    f = fopen(resolved, "rb");
+    if (f) {
+        n = fread(head, 1, sizeof head, f);
+        fclose(f);
+        if (n == sizeof head && ez2_abm_probe(head, n, &lw, &lh, &bpp, &ver) != EZ2_ABM_OK)
+            lw = lh = 0;
+        if (lh < 0) lh = -lh;
+    }
+    f = fopen(hd, "rb");
+    if (!f)
+        return 0;
+    fseek(f, 0, SEEK_END);
+    sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz <= 0) { fclose(f); return 0; }
+    bytes = (unsigned char *)SDL_malloc((size_t)sz);
+    if (!bytes) { fclose(f); return 0; }
+    n = fread(bytes, 1, (size_t)sz, f);
+    fclose(f);
+    if (ez2_abm_decode(bytes, n, &img) != EZ2_ABM_OK) {
+        SDL_free(bytes);
+        return 0;
+    }
+    SDL_free(bytes);
+    if (!img.has_alpha)
+        ez2_image_punch_key(&img, 0);
+    surf = SDL_CreateSurfaceFrom(img.width, img.height, SDL_PIXELFORMAT_RGBA32,
+                                 img.rgba, img.width * 4);
+    if (!surf) { ez2_image_free(&img); return 0; }
+    t = (EzTexture *)SDL_calloc(1, sizeof *t);
+    if (!t) { SDL_DestroySurface(surf); ez2_image_free(&img); return 0; }
+    t->tex = SDL_CreateTextureFromSurface(g_renderer, surf);
+    t->src.x = 0; t->src.y = 0;
+    t->src.w = (float)img.width; t->src.h = (float)img.height;
+    t->lw = lw; t->lh = lh;
+    SDL_DestroySurface(surf);
+    ez2_image_free(&img);
+    if (!t->tex) { SDL_free(t); return 0; }
+    SDL_SetTextureScaleMode(t->tex, SDL_SCALEMODE_LINEAR);
+    return t;
+}
+
 void ezTextureSize(EzTexture *t, int *w, int *h)
 {
-    if (w) *w = t ? (int)t->src.w : 0;
-    if (h) *h = t ? (int)t->src.h : 0;
+    if (w) *w = t ? (t->lw > 0 ? t->lw : (int)t->src.w) : 0;
+    if (h) *h = t ? (t->lh > 0 ? t->lh : (int)t->src.h) : 0;
 }
 
 /* ---- render state ------------------------------------------------------- */
@@ -547,8 +612,8 @@ void ezDrawTex(EzTexture *t, float x, float y, float w, float h,
         return;
 
     /* A zero width or height means the texture's own size. */
-    if (w == 0.0f) w = t->src.w;
-    if (h == 0.0f) h = t->src.h;
+    if (w == 0.0f) w = t->lw > 0 ? (float)t->lw : t->src.w;
+    if (h == 0.0f) h = t->lh > 0 ? (float)t->lh : t->src.h;
 
     top = y;
     bottom = y + h;

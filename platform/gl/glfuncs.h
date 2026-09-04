@@ -51,6 +51,7 @@ typedef ptrdiff_t     GLsizeiptr;
 #define GL_RGBA8            0x8058
 #define GL_NEAREST          0x2600
 #define GL_LINEAR           0x2601
+#define GL_LINEAR_MIPMAP_LINEAR 0x2703
 #define GL_TEXTURE_MAG_FILTER 0x2800
 #define GL_TEXTURE_MIN_FILTER 0x2801
 #define GL_TEXTURE_WRAP_S   0x2802
@@ -92,6 +93,7 @@ typedef ptrdiff_t     GLsizeiptr;
   X(glTexImage2D,            void,        (GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *)) \
   X(glTexSubImage2D,         void,        (GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *)) \
   X(glTexParameteri,         void,        (GLenum, GLenum, GLint)) \
+  X(glGenerateMipmap,        void,        (GLenum)) \
   X(glActiveTexture,         void,        (GLenum)) \
   X(glCreateShader,          GLuint,      (GLenum)) \
   X(glShaderSource,          void,        (GLuint, GLsizei, const GLchar * const *, const GLint *)) \

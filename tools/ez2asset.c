@@ -32,6 +32,8 @@
 #include <sys/stat.h>
 
 static int opt_key = 1;     /* apply the border colour key when writing PNGs */
+static int opt_key_white = 1; /* ...on white borders too (the inspection view);
+                               * --key-black keys exactly as the game does */
 static const char *g_exe;   /* --exe, for the formats that need decrypting */
 
 
@@ -231,7 +233,7 @@ static int cmd_png(const char *in, const char *out)
         return 1;
     }
 
-    keyed = opt_key ? ez2_image_punch_key(&img, 1) : 0;
+    keyed = opt_key ? ez2_image_punch_key(&img, opt_key_white) : 0;
     if (!ez2_image_write_png(&img, out)) {
         fprintf(stderr, "ez2asset: cannot write %s\n", out);
         ez2_image_free(&img);
@@ -722,7 +724,7 @@ static int usage(void)
 {
     fputs(
 "usage: ez2asset info  FILE...\n"
-"       ez2asset png   [--no-key] FILE OUT.png\n"
+"       ez2asset png   [--no-key | --key-black] FILE OUT.png\n"
 "       ez2asset sweep DIR [--exe UNPACKED_EXE]\n"
 "\n"
 "  info   one line per file: dimensions, depth, which game version's cipher\n"
@@ -742,8 +744,11 @@ int main(int argc, char **argv)
         return usage();
 
     for (i = 2; i < argc; i++) {
-        if (strcmp(argv[i], "--no-key") == 0) {
-            opt_key = 0;
+        if (strcmp(argv[i], "--no-key") == 0 || strcmp(argv[i], "--key-black") == 0) {
+            if (strcmp(argv[i], "--no-key") == 0)
+                opt_key = 0;
+            else
+                opt_key_white = 0;      /* the game's own rule: black only */
             memmove(&argv[i], &argv[i + 1], (size_t)(argc - i - 1) * sizeof *argv);
             argc--; i--;
         } else if (strcmp(argv[i], "--exe") == 0 && i + 1 < argc) {

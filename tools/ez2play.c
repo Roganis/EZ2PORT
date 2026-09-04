@@ -1347,6 +1347,7 @@ static const char *g_screen;
 /* The bmson importer usersongs.c calls for a folder that has charts and no
  * song.ini (bmson.h), with whatever decoders this build has. */
 static const char *g_import_root;
+static char g_exe_dir[1024];          /* the executable's folder, from argv[0] */
 
 static void import_log(const char *line, void *user)
 {
@@ -11565,6 +11566,7 @@ int main(int argc, char **argv)
 #endif
         if (slash) { *slash = 0; ez2_ttf_set_dir(exe_dir); }
         else ez2_ttf_set_dir(".");
+        snprintf(g_exe_dir, sizeof g_exe_dir, "%s", slash ? exe_dir : ".");
     }
     const char *exe = 0, *chart_path = 0, *root = 0, *shot = 0;
     const char *audio_excl = 0, *audio_device = 0;
@@ -11584,7 +11586,7 @@ int main(int argc, char **argv)
     ez2_player_opts p2opts;
     const char *p2_order_arg = 0;
     const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0, *keys_path = 0;
-    const char *songs_arg = 0, *import_arg = 0;
+    const char *songs_arg = 0, *import_arg = 0, *hd_arg = 0;
     char root_here[1024];
     int  exe_found = 0;          /* discovered here, not named with --exe */
     char log_default[sizeof root_here + 32];
@@ -11619,6 +11621,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc) mode_arg = argv[++i];
         else if (strcmp(argv[i], "--songs") == 0 && i + 1 < argc) songs_arg = argv[++i];
         else if (strcmp(argv[i], "--import") == 0 && i + 1 < argc) import_arg = argv[++i];
+        else if (strcmp(argv[i], "--hd") == 0 && i + 1 < argc)     hd_arg = argv[++i];
         else if (strcmp(argv[i], "--tier") == 0 && i + 1 < argc) tier_arg = argv[++i];
         else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)  root = argv[++i];
         else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) {
@@ -11886,6 +11889,21 @@ int main(int argc, char **argv)
     /* NAME A SONG INSTEAD OF A PATH, which is what select does. The table
      * gives the chart folder and the tiers the mode offers; see
      * ez2/songdb.h. A chart path still works and still wins. */
+    /* THE HD PACK: --hd DIR, else `hd/` beside the executable when it exists
+     * (UPSCALING.md route C; tools/hdpack.py builds one). Never required,
+     * never replacing the game's files. */
+    {
+        char hd[1024], probe[1024];
+
+        if (hd_arg)
+            snprintf(hd, sizeof hd, "%s", hd_arg);
+        else
+            snprintf(hd, sizeof hd, "%s/hd", g_exe_dir[0] ? g_exe_dir : ".");
+        if (hd_arg || ez2_vfs_subdirs(hd, probe, sizeof probe, 1) > 0) {
+            ezHdPackSet(hd);
+            printf("hd pack: %s\n", hd);
+        }
+    }
     /* USER SONGS: --songs DIR, else the config directory's `songs/` when it
      * exists (usersongs.h; the packages tools/bmson2ez.py writes). */
     {

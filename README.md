@@ -384,6 +384,15 @@ five — `sound/rank_<mode>_<song>.bin`, the same sixty-byte file the game reads
 you would rather not touch your game. `ez2judge` takes the same two options and
 needs no window or audio device.
 
+## Sharper art: an HD pack
+
+The game's textures are drawn for 640x480. A folder named `hd/` beside the
+executable (or `--hd DIR`) holding upscaled copies at the same relative
+paths is used automatically, at the originals' sizes, for whatever it has;
+everything else still comes from the game tree, which is never modified.
+`tools/hdpack.py` builds one, with any PNG-to-PNG upscaler or a plain
+resample; `UPSCALING.md` has the details and the other routes considered.
+
 ## Adding songs (bmson)
 
 Drop a bmson song folder - the format the rizu fork plays for EZ2AC - into

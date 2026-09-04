@@ -607,7 +607,11 @@ void ezSetOutputRect(const int *ltrb)
 
 /* ---- textures ----------------------------------------------------------- */
 
-static EzTexture *texture_from_rgba(const unsigned char *rgba, int w, int h)
+/* `lw`/`lh` is the LOGICAL size the draws see - the original's, for an HD
+ * pack texture that holds more texels than the art it stands in for -
+ * and `smooth` picks linear filtering with mipmaps for it. */
+static EzTexture *texture_from_rgba_ex(const unsigned char *rgba, int w, int h,
+                                       int lw, int lh, int smooth)
 {
     EzTexture *t = (EzTexture *)calloc(1, sizeof *t);
 
@@ -617,9 +621,15 @@ static EzTexture *texture_from_rgba(const unsigned char *rgba, int w, int h)
     glBindTexture(GL_TEXTURE_2D, t->id);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA,
                  GL_UNSIGNED_BYTE, rgba);
+    if (smooth) {
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    } else {
     /* Nearest, not linear: a fixed 640x480 arcade target with per-pixel art. */
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    }
     /* WRAP, because the engine asks for it and the art relies on it.
      * Obj405F80::v2 @0x406170 (../../../src/obj405f80.cpp:160) sets
      * D3DTSS_ADDRESSU and ADDRESSV - stage states 0xd and 0xe - to 1,
@@ -629,10 +639,66 @@ static EzTexture *texture_from_rgba(const unsigned char *rgba, int w, int h)
      * squashed copy with its bottom row smeared down the screen. */
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    t->tex_w = t->w = w;
-    t->tex_h = t->h = h;
+    t->tex_w = w;
+    t->tex_h = h;
+    t->w = lw > 0 ? lw : w;
+    t->h = lh > 0 ? lh : h;
     t->u0 = t->v0 = 0.0f;
     t->u1 = t->v1 = 1.0f;
+    return t;
+}
+
+static EzTexture *texture_from_rgba(const unsigned char *rgba, int w, int h)
+{
+    return texture_from_rgba_ex(rgba, w, h, w, h, 0);
+}
+
+/* The HD pack's version of a resolved game texture, at the original's
+ * logical size, or NULL when the pack has none (platform.h). The pack's
+ * files carry real alpha (32-bit .abm), so the colour key is not punched
+ * unless the file turns out to be flat 24-bit art. */
+static EzTexture *texture_from_hd_pack(const char *resolved)
+{
+    char hd[1024];
+    unsigned char *bytes, head[0x36];
+    size_t n;
+    long sz;
+    FILE *f;
+    ez2_image img;
+    int lw = 0, lh = 0, bpp, ver;
+    EzTexture *t;
+
+    if (!ezPathHdResolve(resolved, hd, (int)sizeof hd))
+        return 0;
+    f = fopen(resolved, "rb");
+    if (f) {
+        n = fread(head, 1, sizeof head, f);
+        fclose(f);
+        if (n == sizeof head && ez2_abm_probe(head, n, &lw, &lh, &bpp, &ver) != EZ2_ABM_OK)
+            lw = lh = 0;
+        if (lh < 0) lh = -lh;
+    }
+    f = fopen(hd, "rb");
+    if (!f)
+        return 0;
+    fseek(f, 0, SEEK_END);
+    sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz <= 0) { fclose(f); return 0; }
+    bytes = (unsigned char *)malloc((size_t)sz);
+    if (!bytes) { fclose(f); return 0; }
+    n = fread(bytes, 1, (size_t)sz, f);
+    fclose(f);
+    if (ez2_abm_decode(bytes, n, &img) != EZ2_ABM_OK) {
+        SDL_Log("hd pack: %s is not an .abm", hd);
+        free(bytes);
+        return 0;
+    }
+    free(bytes);
+    if (!img.has_alpha)
+        ez2_image_punch_key(&img, 0);
+    t = texture_from_rgba_ex(img.rgba, img.width, img.height, lw, lh, 1);
+    ez2_image_free(&img);
     return t;
 }
 
@@ -665,6 +731,15 @@ EzTexture *ezTextureLoad(const char *path)
     if (!f) {
         SDL_Log("ezTextureLoad: %s: cannot open", resolved);
         return 0;
+    }
+    /* the HD pack first - the game tree's file is still what decides
+     * whether the texture exists and how big it is in 640-space */
+    if (ezHdPack()) {
+        t = texture_from_hd_pack(resolved);
+        if (t) {
+            fclose(f);
+            return t;
+        }
     }
     fseek(f, 0, SEEK_END);
     sz = ftell(f);

@@ -70,7 +70,7 @@ static SDL_EnumerationResult SDLCALL find_case(void *userdata, const char *dir,
  * file that `ez2_ranking_save` may have just written - so a stale listing
  * would hide it. Paying a known 0.14 ms to avoid an unknown staleness bug is
  * the right trade until a profile says otherwise. */
-static int resolve_walk(const char *gamePath, char *out, int outSize)
+static int resolve_walk_in(const char *root, const char *gamePath, char *out, int outSize)
 {
     char want[256];
     char cur[1024];
@@ -80,7 +80,7 @@ static int resolve_walk(const char *gamePath, char *out, int outSize)
     if (gamePath == 0 || out == 0 || outSize <= 0)
         return 0;
 
-    SDL_strlcpy(cur, g_assetRoot, sizeof cur);
+    SDL_strlcpy(cur, root, sizeof cur);
     curlen = SDL_strlen(cur);
 
     while (*p) {
@@ -216,6 +216,53 @@ int ezPathBmpToAbm(const char *path, char *out, int outSize)
     SDL_memcpy(out, path, n - 4);
     SDL_memcpy(out + n - 4, ".abm", 5);
     return 1;
+}
+
+static int resolve_walk(const char *gamePath, char *out, int outSize)
+{
+    return resolve_walk_in(g_assetRoot, gamePath, out, outSize);
+}
+
+/* ---- the HD pack ---------------------------------------------------------- */
+
+static char g_hdPack[1024];
+
+void ezHdPackSet(const char *dir)
+{
+    if (dir && dir[0])
+        SDL_strlcpy(g_hdPack, dir, sizeof g_hdPack);
+    else
+        g_hdPack[0] = 0;
+}
+
+const char *ezHdPack(void)
+{
+    return g_hdPack[0] ? g_hdPack : 0;
+}
+
+int ezPathHdResolve(const char *resolved, char *out, int outSize)
+{
+    size_t rootlen;
+    const char *rel;
+    char swapped[1024];
+
+    if (!g_hdPack[0] || !resolved || !out)
+        return 0;
+    /* the path relative to the asset root - a literal path elsewhere (a
+     * user-song package, a tool's argument) has no pack counterpart */
+    rootlen = SDL_strlen(g_assetRoot);
+    while (rootlen > 0 && (g_assetRoot[rootlen - 1] == '/' || g_assetRoot[rootlen - 1] == '\\'))
+        rootlen--;
+    if (SDL_strncasecmp(resolved, g_assetRoot, rootlen) != 0)
+        return 0;
+    rel = resolved + rootlen;
+    if (*rel != '/' && *rel != '\\')
+        return 0;
+    if (resolve_walk_in(g_hdPack, rel, out, outSize))
+        return 1;
+    if (!ezPathBmpToAbm(rel, swapped, (int)sizeof swapped))
+        return 0;
+    return resolve_walk_in(g_hdPack, swapped, out, outSize);
 }
 
 int ezPathResolve(const char *gamePath, char *out, int outSize)
