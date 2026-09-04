@@ -28,6 +28,7 @@ add_library(ez2core STATIC
   ez2/keytable.c
   ez2/abm.c
   ez2/str.c
+  ez2/strplay.c
   ez2/scr.c
   ez2/chart.c
   ez2/ssf.c
@@ -505,6 +506,9 @@ add_test(NAME abm_decode COMMAND test_abm)
 add_executable(test_strscr tests/test_strscr.c)
 target_link_libraries(test_strscr PRIVATE ez2core)
 add_test(NAME str_scr_parse COMMAND test_strscr)
+add_executable(test_strplay tests/test_strplay.c)
+target_link_libraries(test_strplay PRIVATE ez2core)
+add_test(NAME str_player COMMAND test_strplay)
 
 add_executable(test_chart tests/test_chart.c)
 target_link_libraries(test_chart PRIVATE ez2core)
