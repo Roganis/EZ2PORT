@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <sys/stat.h>
 
 #ifdef _WIN32
@@ -26,6 +27,24 @@ static void check(int ok, const char *what)
 {
     printf("%s: %s\n", ok ? "ok  " : "FAIL", what);
     if (!ok) fails++;
+}
+
+/* Does `hay` contain `needle`, ignoring case? The package folder's on-disk
+ * spelling is what a case-sensitive file system hands back; on Windows the
+ * literal path exists as typed and the resolver returns THAT spelling, and
+ * either is the same folder. */
+static int has_ci(const char *hay, const char *needle)
+{
+    size_t n = strlen(needle), i;
+    for (i = 0; hay[i]; i++) {
+        size_t k;
+        for (k = 0; k < n && hay[i + k]; k++)
+            if (tolower((unsigned char)hay[i + k]) != tolower((unsigned char)needle[k]))
+                break;
+        if (k == n)
+            return 1;
+    }
+    return 0;
 }
 
 static void put(const char *path, const char *text)
@@ -69,7 +88,7 @@ int main(void)
     check(!ez2_usersongs_dir("mysong", out, sizeof out), "no root: no package");
 
     ez2_usersongs_set_root(root);
-    check(ez2_usersongs_dir("MYSONG", out, sizeof out) && strstr(out, "MySong") != 0,
+    check(ez2_usersongs_dir("MYSONG", out, sizeof out) && has_ci(out, "MySong"),
           "the package folder resolves case-insensitively");
 
     memset(&db, 0, sizeof db);
@@ -106,7 +125,7 @@ int main(void)
 
     /* the ranking table lives in the package */
     check(ez2_ranking_path(root, "StreetMix", "mysong", 1, out, sizeof out) &&
-          strstr(out, "MySong") && strstr(out, "rank_StreetMix_mysong-hd.bin"),
+          has_ci(out, "MySong") && strstr(out, "rank_StreetMix_mysong-hd.bin"),
           "the package keeps its own ranking file");
 
     printf("%s\n", fails ? "FAILED" : "PASSED");
