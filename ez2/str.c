@@ -72,7 +72,7 @@ static void read_key_v148(const unsigned char *p, ez2_str_key *k)
     for (i = 0; i < 4; i++) k->color[i] = rdf(p + 96 + i * 4);
     k->src_blend = (int)rd32(p + 112);
     k->dst_blend = (int)rd32(p + 116);
-    k->blend     = rdf(p + 120);
+    k->stage_mode = (int)rd32(p + 120);
 }
 
 /* The legacy keyframe is 88 bytes and is NOT a truncated v148: it drops uv1,
@@ -100,7 +100,7 @@ static void read_key_legacy(const unsigned char *p, ez2_str_key *k)
     k->dst_blend = (int)rd32(p + 84);
     /* uv1 mirrors uv0 so an interpolating renderer needs no special case. */
     memcpy(k->uv1, k->uv0, sizeof k->uv1);
-    k->blend = 0.0f;
+    k->stage_mode = 0;
 }
 
 /* --- header -------------------------------------------------------------- */

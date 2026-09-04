@@ -92,7 +92,7 @@ static void test_str_v148(void)
     putf(256.0f);        /* rotation - a LUT index, 1024 = a full turn */
     putf(255.0f); putf(128.0f); putf(64.0f); putf(32.0f);   /* RGBA 0..255 */
     put32(5); put32(6);  /* src/dst blend */
-    putf(0.25f);         /* inter-frame blend */
+    put32(2);            /* stage mode */
 
     check(ez2_str_parse(buf, at, &s) == EZ2_STR_OK, "v148 .str parses");
     check(s.variant == EZ2_STR_V148, "v148 variant detected");
@@ -112,7 +112,7 @@ static void test_str_v148(void)
         check(k->rotation == 256.0f, "rotation is a 1024-step LUT index");
         check(k->color[0] == 255.0f && k->color[3] == 32.0f, "colour is 0..255");
         check(k->src_blend == 5 && k->dst_blend == 6, "blend pair");
-        check(k->blend == 0.25f, "inter-frame blend factor");
+        check(k->stage_mode == 2, "stage mode");
     }
     ez2_str_free(&s);
 }

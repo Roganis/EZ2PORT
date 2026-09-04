@@ -515,7 +515,12 @@ static void draw_blit(const LayerTex *lt, const ez2_str_key *d,
      * cursor's mask, 5/6 for the plain plates - and the original sets them
      * per layer draw. A pose without them (both zero) draws SRCALPHA /
      * INVSRCALPHA. */
-    ezSetCombiner(0);
+    /* THE KEY'S STAGE RECIPE: m402f70 calls m408130(d->stageMode) before it
+     * draws. Modes 0..4 are the single-stage recipes and go through as
+     * they are; a mode of five and up belongs to the two-texture blit the
+     * port does not have (a handful of keys library-wide), and draws as
+     * mode 0 here. */
+    ezSetCombiner(d->stage_mode >= 0 && d->stage_mode < 5 ? d->stage_mode : 0);
     if (d->src_blend > 0 && d->dst_blend > 0)
         ezSetBlend(d->src_blend, d->dst_blend);
     else
@@ -523,8 +528,9 @@ static void draw_blit(const LayerTex *lt, const ez2_str_key *d,
     ezBindTexture(0, lt->tex[cell]);
     ezDrawQuad(xy, uv, argb);
     ezBindTexture(0, 0);
-    /* and leave the ordinary blend behind, so a caller drawing its own
-     * widgets after a clip is not additive by accident */
+    /* and leave the ordinary state behind, so a caller drawing its own
+     * widgets after a clip is not additive or modulated by accident */
+    ezSetCombiner(0);
     ezSetBlend(5, 6);
 }
 

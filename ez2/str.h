@@ -66,7 +66,14 @@ typedef struct ez2_str_key {
     float color[4];       /* R,G,B,A in 0..255, not 0..1 */
     int   src_blend;      /* D3DRS_SRCBLEND  */
     int   dst_blend;      /* D3DRS_DESTBLEND */
-    float blend;          /* inter-frame blend factor */
+    /* THE TEXTURE STAGE RECIPE, VideoBlit +0x70 `stageMode` - an INT, one of
+     * KGraphics::m408130's sixteen (../../src/kgraphics2.cpp). The blit
+     * dispatcher m4038f0 sends a multi-cell layer with a mode of five or
+     * more to the two-texture blit; everything else draws single-stage
+     * under this recipe. It was read as a float `blend` ("inter-frame
+     * blend factor", from the RO prior art) and never used; the library
+     * carries 0 on 99.97% of keys, with 2, 5, 13 and 15 on the rest. */
+    int   stage_mode;
 } ez2_str_key;
 
 typedef struct ez2_str_layer {
