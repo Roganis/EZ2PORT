@@ -40,6 +40,15 @@ int ez2_ttf_render_at(const char *font_path, const char *text,
                       unsigned char *rgb, int w, int h,
                       int x, int baseline_y, float cap_px, int align);
 
+/* As ez2_ttf_render_at, with a WIDTH cap: a line wider than `max_width`
+ * pixels is condensed horizontally to it - the capitals keep their height -
+ * which is how the shipped strip labels ("1.5-2.0", "3s-BE") fit their
+ * bank. 0 means the plate rule (scale both ways to the tile). */
+int ez2_ttf_render_box(const char *font_path, const char *text,
+                       unsigned char *rgb, int w, int h,
+                       int x, int baseline_y, float cap_px, int align,
+                       int max_width);
+
 /* Render `text` (UTF-8) white on black into a top-down RGB buffer of w x h:
  * capitals `cap_px` tall, the last glyph ending at `right_x`, the baseline
  * at `baseline_y`; a line too wide for the plate is scaled down to fit.

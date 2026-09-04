@@ -148,10 +148,18 @@ int ez2_ttf_render_at(const char *font_path, const char *text,
                       unsigned char *rgb, int w, int h,
                       int right_x, int baseline_y, float cap_px, int align)
 {
+    return ez2_ttf_render_box(font_path, text, rgb, w, h, right_x, baseline_y, cap_px, align, 0);
+}
+
+int ez2_ttf_render_box(const char *font_path, const char *text,
+                       unsigned char *rgb, int w, int h,
+                       int right_x, int baseline_y, float cap_px, int align,
+                       int max_width)
+{
     unsigned char *data;
     size_t n;
     stbtt_fontinfo font;
-    float scale, width;
+    float scale, scale_x, width;
     int x0, y0, x1, y1, prev = 0;
     const char *s;
     float pen;
@@ -184,10 +192,16 @@ int ez2_ttf_render_at(const char *font_path, const char *text,
         width += adv * scale;
         prev = cp;
     }
-    {
+    scale_x = scale;
+    if (max_width > 0) {
+        /* condense: the x scale alone shrinks, the capitals stay cap_px */
+        if (width > max_width && width > 0)
+            scale_x = scale * max_width / width, width = (float)max_width;
+    } else {
         float room = align == 0 ? right_x - 6 : align == 1 ? (float)w - 6 : (float)(w - right_x - 6);
         if (width > room && width > 0)
             scale *= room / width, width = room;
+        scale_x = scale;
     }
     pen = align == 0 ? right_x - width : align == 1 ? right_x - width / 2 : (float)right_x;
     prev = 0;
@@ -198,15 +212,15 @@ int ez2_ttf_render_at(const char *font_path, const char *text,
 
         if (!cp) break;
         if (prev)
-            pen += stbtt_GetCodepointKernAdvance(&font, prev, cp) * scale;
+            pen += stbtt_GetCodepointKernAdvance(&font, prev, cp) * scale_x;
         stbtt_GetCodepointHMetrics(&font, cp, &adv, &lsb);
         xshift = pen - (float)(int)pen;
-        stbtt_GetCodepointBitmapBoxSubpixel(&font, cp, scale, scale, xshift, 0, &gx0, &gy0, &gx1, &gy1);
+        stbtt_GetCodepointBitmapBoxSubpixel(&font, cp, scale_x, scale, xshift, 0, &gx0, &gy0, &gx1, &gy1);
         gw = gx1 - gx0; gh = gy1 - gy0;
         if (gw > 0 && gh > 0) {
             bmp = (unsigned char *)calloc((size_t)gw * gh, 1);
             if (bmp) {
-                stbtt_MakeCodepointBitmapSubpixel(&font, bmp, gw, gh, gw, scale, scale, xshift, 0, cp);
+                stbtt_MakeCodepointBitmapSubpixel(&font, bmp, gw, gh, gw, scale_x, scale, xshift, 0, cp);
                 for (gy = 0; gy < gh; gy++)
                     for (gx = 0; gx < gw; gx++) {
                         int px = (int)pen + gx0 + gx, py = baseline_y + gy0 + gy;
@@ -220,7 +234,7 @@ int ez2_ttf_render_at(const char *font_path, const char *text,
                 free(bmp);
             }
         }
-        pen += adv * scale;
+        pen += adv * scale_x;
         prev = cp;
     }
     free(data);

@@ -1821,7 +1821,8 @@ static void select_free(SelectState *st)
  * white-on-black coverage becomes straight alpha under `rgb`, so the strip's
  * tint applies to it as it does to the shipped art. */
 static EzTexture *label_texture(const char *text, int w, int h, int x, int baseline,
-                                float cap, int align, unsigned rgb, int light)
+                                float cap, int align, unsigned rgb, int light,
+                                int max_width)
 {
     static char font[2][1024];
     static int font_state[2];
@@ -1836,7 +1837,7 @@ static EzTexture *label_texture(const char *text, int w, int h, int x, int basel
         return 0;
     gray = (unsigned char *)calloc((size_t)w * h * 3, 1);
     rgba = (unsigned char *)calloc((size_t)w * h * 4, 1);
-    if (gray && rgba && ez2_ttf_render_at(font[k], text, gray, w, h, x, baseline, cap, align)) {
+    if (gray && rgba && ez2_ttf_render_box(font[k], text, gray, w, h, x, baseline, cap, align, max_width)) {
         /* COVERAGE GOES IN THE COLOUR, as the shipped art carries it: the
          * strip is drawn additively, which ignores alpha, so an antialiased
          * edge with alpha alone adds full brightness and the light face
@@ -2577,9 +2578,11 @@ static void draw_cat_strip(SelectState *st)
          * shipped ones: 128x16, a LIGHT geometric sans, centred on x=62,
          * eleven-pixel capitals sitting on row 13, white for the strip's
          * tint (ttf.h's light face: Fira Sans Light) */
+        /* ...and no wider than the widest shipped label ("1.5-2.0", 35 px),
+         * condensed to fit as those are, so it keeps its neighbours' room */
         if (st->ncat > EZ2_SONGDB_CATEGORIES)
             st->catart[EZ2_SONGDB_CATEGORIES] =
-                label_texture("CUSTOM", 128, 16, 62, 13, 11.0f, 1, 0xffffff, 1);
+                label_texture("CUSTOM", 128, 16, 62, 13, 11.0f, 1, 0xffffff, 1, 35);
     }
     ezSetBlend(2, 2);
     for (i = 0; i < st->ncat; i++) {
@@ -4773,7 +4776,8 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                 st->bigdisc_for = -1;
                 st->sw_for = -1;
                 st->rank_for = -1;
-    st->songrank_for = -1;
+                st->songrank_for = -1;
+                st->verbadge_for = -1;      /* cursor 0 -> 0 is a new song */
                 st->bar_y = -1.0f;
                 {
                     int rk;
@@ -12486,7 +12490,8 @@ tables_done:
             memset(&page, 0, sizeof page);
             st.charts_for = -1;
             st.rank_for = -1;
-    st.songrank_for = -1;
+            st.songrank_for = -1;
+            st.verbadge_for = -1;
             st.order = order_opt;   /* --order seeds it; KEY7 cycles it */
             /* THE TWO SETS THE SCREEN FILLS IN. 1P's is the command line's;
              * 2P's is UNSET wherever --p2-* said nothing, which is what makes
@@ -12655,6 +12660,7 @@ tables_done:
                      * 2026-09-03). */
                     st.rank_for = -1;
                     st.songrank_for = -1;
+                    st.verbadge_for = -1;
                     if (have_courses) {
                         /* A course fixes the running order at the channel
                          * select (a POOL course drew its four at session

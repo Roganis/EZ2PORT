@@ -409,7 +409,9 @@ Pillow. With no TrueType face at all, the game's bitmap font as before.
   Fira Sans Light (vendored, OFL 1.1; `EZ2_LABEL_FONT` overrides), with the
   antialiasing carried in the colour values as the shipped art carries it,
   because the strip draws additively and an alpha-only edge would add full
-  brightness and read as bold. On the ring
+  brightness and read as bold. A label wider than the widest shipped one
+  (35 px, "1.5-2.0") is CONDENSED to that width - the capitals keep their
+  height - which is how the shipped long names keep their bank's room. On the ring
   it sits after the game's last bank (`category_47`, "OTH") and before its
   first ("HOT"), so it is one step left of the opening page. The pager's
   wrap moved from bank 0x2e to the ring's end.
