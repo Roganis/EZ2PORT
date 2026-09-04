@@ -316,7 +316,7 @@ def one(args, tool, rel, src, dst):
     from PIL import Image
     if os.path.exists(dst) and not args.force:
         return "skip"
-    with tempfile.TemporaryDirectory(prefix="hdpack_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="hdpack_", dir=args.tmp or None) as tmp:
         lo = os.path.join(tmp, "in.png")
         hi = os.path.join(tmp, "out.png")
         rc = subprocess.run([tool, "png", "--key-black", src, lo],
@@ -449,7 +449,7 @@ def batch_dir(args, tool, todo):
     def tally(k):
         counts[k] = counts.get(k, 0) + 1
 
-    with tempfile.TemporaryDirectory(prefix="hdpack_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="hdpack_", dir=args.tmp or None) as tmp:
         groups = {}                  # (scale, plain) -> [(i, rel, dst, w, h, mask_i)]
         for i, (rel, src, dst) in enumerate(todo):
             if i in mask_idx:
@@ -561,7 +561,7 @@ def repair(args, tool):
     def tally(k):
         counts[k] = counts.get(k, 0) + 1
 
-    with tempfile.TemporaryDirectory(prefix="hdrepair_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="hdrepair_", dir=args.tmp or None) as tmp:
         png = os.path.join(tmp, "a.png")
         opng = os.path.join(tmp, "b.png")
         for n, rel in enumerate(todo):
@@ -648,6 +648,11 @@ def main():
     ap.add_argument("--batch", type=int, default=400,
                     help="textures per directory-mode run (default 400). Directory mode decodes a "
                          "whole run into a temp folder first, and /tmp is often RAM")
+    ap.add_argument("--tmp", default="",
+                    help="where the scratch folders go (default: the system temp). POINT THIS AT A "
+                         "DISK for a run over big art: the upscaler is given the MODEL's factor, so "
+                         "a 1024x512 eyecatch passes through as a 4096x2048 PNG - a few hundred of "
+                         "those is tens of GB, and /tmp here is a 16 GB tmpfs, i.e. RAM")
     ap.add_argument("--upscaler-dir", default="",
                     help="a DIRECTORY-mode upscaler command with {indir} {outdir} {scale}: one process "
                          "per scale for the whole batch (realesrgan-ncnn-vulkan -i {indir} -o {outdir} ...)")
