@@ -8462,7 +8462,7 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     ez2_bga_clip *glow[5] = { 0, 0, 0, 0, 0 };
     int glow_frame = 0;
     EzTexture *plate[5][4];
-    EzTexture *bgGrad = 0, *timeFont[10], *cateSpecial = 0;
+    EzTexture *bgGrad = 0, *timeFont[10], *cateSpecial = 0, *cateSpecialM = 0;
     ez2_bga_clip *layout = 0, *scanline = 0, *prompt = 0, *seated = 0;
     ez2_bga_clip *seated2 = 0, *prompt_coin = 0;
     /* The slide and the colour ramp, one set per page. */
@@ -8596,6 +8596,7 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     }
     bgGrad = ezTextureLoad("system\\modeselect\\bg\\bg_grad.bmp");
     cateSpecial = ezTextureLoad("system\\Modeselect\\t_cate_special.bmp");
+    cateSpecialM = ezTextureLoad("system\\Modeselect\\t_cate_special_m.bmp");
     /* The countdown digits - Time_0..9, the ctor's own names. */
     for (i = 0; i < 10; i++) {
         snprintf(path, sizeof path,
@@ -8783,9 +8784,20 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             draw_texture(plate[page][i], ease[page] + kPages[page].x[i],
                          kPages[page].y[i], 0.0f, 0.0f, col);
         }
-        /* The special page's category header, where update draws it. */
-        if (page == 4 && cateSpecial)
+        /* The special page's category header, where update @0x4491b0
+         * draws it (../../src/modeselectupdate.cpp:52): the _m mask first
+         * under DESTCOLOR / INVSRCALPHA, white - it darkens the backdrop
+         * to the text's shape - then the plate additive at 0x66. The port
+         * drew the plate alone, so the header sat on the raw backdrop. */
+        if (page == 4 && cateSpecial) {
+            if (cateSpecialM) {
+                ezSetBlend(9, 6);
+                draw_texture(cateSpecialM, 471.0f, 403.0f, 0.0f, 0.0f,
+                             0xffffffff);
+                ezSetBlend(2, 2);
+            }
             draw_texture(cateSpecial, 471.0f, 403.0f, 0.0f, 0.0f, 0x66666666);
+        }
         /* The countdown, top right - update's own coordinates and size. */
         if (timeFont[secs / 10 % 10])
             draw_texture(timeFont[secs / 10 % 10], 568.0f, 20.0f, 32.0f,
@@ -9002,6 +9014,7 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     ez2_bga_clip_free(seated2);
     if (bgGrad) ezTextureFree(bgGrad);
     if (cateSpecial) ezTextureFree(cateSpecial);
+    if (cateSpecialM) ezTextureFree(cateSpecialM);
     for (i = 0; i < 10; i++)
         if (timeFont[i]) ezTextureFree(timeFont[i]);
     for (i = 0; i < 5; i++)
