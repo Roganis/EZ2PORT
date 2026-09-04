@@ -535,6 +535,36 @@ static const char *run_face(const Run *r, const char *text, char *buf, size_t n)
     return path;
 }
 
+/* Can every run of `plate` be set in a face that has its script? The CJK
+ * finder (ttf.h) falls back to the Latin faces when the machine has no CJK
+ * font, and those draw hangul as boxes - so a plate with a Korean run and
+ * no real CJK face is NOT rendered: the loader falls through to the game's
+ * own bitmap, which was fine all along. 26 of the song titles are Korean. */
+static int plate_has_faces(const Entry *plate)
+{
+    int i;
+
+    for (i = 0; i < plate->nrun; i++) {
+        const Run *r = &plate->run[i];
+        const char *text = r->lit ? r->lit : ez2_textspec_string(r->key);
+        const char *path, *latin;
+
+        if (!text || !has_cjk(text))
+            continue;
+        path = face_path(r->face == FACE_LIGHT || r->face == FACE_CJK ? FACE_CJK
+                                                                       : FACE_CJKBOLD);
+        if (!path)
+            return 0;
+        latin = face_path(FACE_BOLD);
+        if (latin && strcmp(path, latin) == 0)
+            return 0;
+        latin = face_path(FACE_LIGHT);
+        if (latin && strcmp(path, latin) == 0)
+            return 0;
+    }
+    return 1;
+}
+
 unsigned char *ez2_textspec_render(const char *rel, int scale,
                                    int *w, int *h, int *lw, int *lh)
 {
@@ -547,6 +577,8 @@ unsigned char *ez2_textspec_render(const char *rel, int scale,
         return 0;
     e = find_entry(rel);
     if (!e)
+        return 0;
+    if (!plate_has_faces(e->mask_of >= 0 ? &g_entries[e->mask_of] : e))
         return 0;
     if (scale < 1) scale = 1;
     if (scale > 8) scale = 8;
