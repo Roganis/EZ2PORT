@@ -7294,6 +7294,7 @@ static int lang_build(const char **labels)
         { "en", "ENGLISH" }, { "fr", "FRANCAIS" }, { "es", "ESPANOL" },
         { "pt", "PORTUGUES" }, { "de", "DEUTSCH" }, { "ja", "JAPANESE" },
         { "ko", "KOREAN" }, { "it", "ITALIANO" }, { "zh", "CHINESE" },
+        { "zh-cn", "CHINESE (SIMPLIFIED)" }, { "zh-tw", "CHINESE (TRADITIONAL)" },
     };
     int q, k;
 

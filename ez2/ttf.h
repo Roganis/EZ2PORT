@@ -56,7 +56,9 @@ int ez2_ttf_render_box(const char *font_path, const char *text,
                        int x, int baseline_y, float cap_px, int align,
                        int max_width);
 
-/* Render `text` (UTF-8) white on black into a top-down RGB buffer of w x h:
+/* A font path may end in `#N` to pick face N of a collection (.ttc).
+ *
+ * Render `text` (UTF-8) white on black into a top-down RGB buffer of w x h:
  * capitals `cap_px` tall, the last glyph ending at `right_x`, the baseline
  * at `baseline_y`; a line too wide for the plate is scaled down to fit.
  * Returns 1 on success, 0 when the face cannot be read (the buffer is then

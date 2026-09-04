@@ -216,12 +216,28 @@ int ez2_ttf_render_box(const char *font_path, const char *text,
     const char *s;
     float pen;
 
+    char path_buf[1024];
+    int index = 0;
+
     if (!font_path || !text || !rgb || w <= 0 || h <= 0)
         return 0;
+    /* `file.ttc#2`: the third face of a collection - Noto Sans CJK keeps
+     * its Japanese, Korean, Simplified and Traditional forms as faces 0..4 */
+    {
+        const char *hash = strrchr(font_path, '#');
+        if (hash && hash[1] >= '0' && hash[1] <= '9' && (size_t)(hash - font_path) < sizeof path_buf) {
+            memcpy(path_buf, font_path, (size_t)(hash - font_path));
+            path_buf[hash - font_path] = 0;
+            index = atoi(hash + 1);
+            font_path = path_buf;
+        }
+    }
     data = ez2_file_read(font_path, &n);
     if (!data)
         return 0;
-    if (!stbtt_InitFont(&font, data, stbtt_GetFontOffsetForIndex(data, 0))) {
+    if (index < 0 || index >= stbtt_GetNumberOfFonts(data))
+        index = 0;
+    if (!stbtt_InitFont(&font, data, stbtt_GetFontOffsetForIndex(data, index))) {
         free(data);
         return 0;
     }

@@ -41,11 +41,20 @@ Beside the executable, in `text/` (the build copies them from the repo's
   SETTINGS page, which lists ORIGINAL and every `strings.<lang>.ini` the
   folder holds and takes effect on the next screen built (a plate a running
   screen already holds keeps its words). `strings.en.ini` ships with
-  English for the Korean lines; French, Spanish, Portuguese and German
-  (`fr`, `es`, `pt`, `de`) are full passes - the category abbreviations,
+  English for the Korean lines; French, Spanish, Portuguese, German,
+  Simplified and Traditional Chinese and Japanese (`fr`, `es`, `pt`, `de`,
+  `zh-cn`, `zh-tw`, `ja`) are full passes - the category abbreviations,
   the stage plates and the countdown; the version badges are product names
   and stay. The original's own LANGUAGE row on the test menu's top page is
   a different thing: the cabinet's Korean / English switch.
+
+A CJK translation needs no manifest change: a run the manifest set in a
+Latin face is rendered with the CJK face whenever its words hold CJK
+characters. A strings file may say `@cjk = jp | kr | sc | tc | hk`, which
+forms of the shared ideographs it wants - Noto Sans CJK keeps them as
+faces 0..4 of one collection and the renderer picks that face (a font path
+may end in `#N` for the same purpose); other CJK fonts have one set and
+ignore it. The originals say `kr`.
 
 A translation has the tile's room and no more: a line wider than the tile
 is scaled down to fit (both axes, or only the width where the entry has a
@@ -138,6 +147,8 @@ face is the look), `RSname/Song_name.abm` (per-song art).
 ## 6. Not done
 
 - A per-line horizontal scale for condensed faces (section 4).
+- The Japanese countdown lines are long for the tile and come out smaller
+  than the Korean; a native speaker may find shorter phrasings.
 - The mode-select texts (VF_ModeInout) and the how-to-play plates: not
   inventoried yet.
 - Digit atlases as native text, if a translation ever needs them (it does

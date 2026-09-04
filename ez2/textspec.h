@@ -36,6 +36,12 @@
  *     text/strings.ini             ; the originals, by key
  *     text/strings.<lang>.ini      ; overrides for a language (Language= in
  *                                  ; settings.ini, --lang, or EZ2_LANG)
+ *         @cjk = sc                ; jp | kr | sc | tc | hk: which forms of the
+ *                                  ; shared ideographs (Noto Sans CJK's faces)
+ *
+ * A run set in a Latin face whose words hold CJK characters is rendered
+ * with the CJK face instead, so a translation into Chinese or Japanese of
+ * a plate the manifest set in Roboto needs no manifest change.
  *
  * A mask twin is rendered from the same lines as its plate, black text on
  * white, which is how the game's own `_mask` files read; the loader uploads

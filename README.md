@@ -401,7 +401,8 @@ the executable holds a manifest of plain-text plates and their words, and
 the port renders them from a TrueType face at the window's scale. A
 `text/strings.<lang>.ini` translates them (the TEXT LANGUAGE row on the
 test menu's port settings page, `Language = en` in `settings.ini`, or
-`--lang en`; English, French, Spanish, Portuguese and German ship), and a
+`--lang en`; English, French, Spanish, Portuguese, German, Chinese in both
+scripts and Japanese ship), and a
 modder edits the manifest instead of repainting art. Only plain text is
 done this way, so the game keeps its styled type; see TEXT.md.
 

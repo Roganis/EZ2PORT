@@ -49,6 +49,10 @@ static int    g_ns, g_scap;
 static char   g_face[FACE_N][1024];
 static int    g_face_state[FACE_N];    /* 0 untried, 1 found, -1 none */
 static char   g_dir[1024];
+/* `@cjk = jp|kr|sc|tc|hk` in a strings file: which forms of the shared
+ * ideographs a language wants. Noto Sans CJK keeps them as faces 0..4 of
+ * one collection; other CJK fonts have one set and ignore this. */
+static int    g_cjk_face = -1;
 
 /* ---- small helpers -------------------------------------------------------- */
 
@@ -337,6 +341,17 @@ static int read_strings(const char *path)
         eq = strchr(s, '=');
         if (!eq) continue;
         *eq = 0;
+        if (*s == '@') {
+            char *k = trim(s + 1), *v = trim(eq + 1);
+            if (strcmp(k, "cjk") == 0) {
+                static const char *const names[] = { "jp", "kr", "sc", "tc", "hk" };
+                int q;
+                for (q = 0; q < 5; q++)
+                    if (strcmp(v, names[q]) == 0)
+                        g_cjk_face = q;
+            }
+            continue;
+        }
         set_string(trim(s), trim(eq + 1));
         count++;
     }
@@ -395,6 +410,7 @@ void ez2_textspec_unload(void)
     free(g_strings); g_strings = 0; g_ns = g_scap = 0;
     memset(g_face_state, 0, sizeof g_face_state);
     g_dir[0] = 0;
+    g_cjk_face = -1;
 }
 
 int ez2_textspec_load(const char *dir, const char *lang)
@@ -446,6 +462,51 @@ static const char *face_path(int face)
     return g_face_state[face] > 0 ? g_face[face] : 0;
 }
 
+/* 1 if `text` holds a character the Latin faces do not have: CJK
+ * ideographs, kana, hangul, the CJK punctuation and full-width forms. */
+static int has_cjk(const char *text)
+{
+    const unsigned char *p = (const unsigned char *)text;
+    while (*p) {
+        unsigned cp = 0;
+        if (*p < 0x80) { p++; continue; }
+        if ((*p & 0xe0) == 0xc0 && p[1]) { cp = ((*p & 0x1f) << 6) | (p[1] & 0x3f); p += 2; }
+        else if ((*p & 0xf0) == 0xe0 && p[1] && p[2]) {
+            cp = ((*p & 0x0f) << 12) | ((p[1] & 0x3f) << 6) | (p[2] & 0x3f); p += 3;
+        } else if ((*p & 0xf8) == 0xf0 && p[1] && p[2] && p[3]) {
+            cp = ((*p & 0x07) << 18) | ((p[1] & 0x3f) << 12) | ((p[2] & 0x3f) << 6) | (p[3] & 0x3f); p += 4;
+        } else { p++; continue; }
+        if ((cp >= 0x1100 && cp < 0x1200) || (cp >= 0x2e80 && cp < 0xa000) ||
+            (cp >= 0xac00 && cp < 0xd7b0) || (cp >= 0xf900 && cp < 0xfb00) ||
+            (cp >= 0xff00 && cp < 0xfff0) || cp >= 0x20000)
+            return 1;
+    }
+    return 0;
+}
+
+/* The face for a run, as a path the renderer takes: a Latin face is swapped
+ * for the CJK one when the words need it (a translation into Chinese or
+ * Japanese of a plate the manifest set in Roboto), and a Noto CJK
+ * collection gets the language's forms appended as `#N`. */
+static const char *run_face(const Run *r, const char *text, char *buf, size_t n)
+{
+    int face = r->face;
+    const char *path;
+
+    if ((face == FACE_BOLD || face == FACE_LIGHT) && has_cjk(text))
+        face = face == FACE_BOLD ? FACE_CJKBOLD : FACE_CJK;
+    path = face_path(face);
+    if (!path)
+        return 0;
+    if ((face == FACE_CJK || face == FACE_CJKBOLD) && g_cjk_face >= 0 &&
+        strstr(path, "NotoSansCJK") && strlen(path) > 4 &&
+        strcmp(path + strlen(path) - 4, ".ttc") == 0 && !strchr(path, '#')) {
+        snprintf(buf, n, "%s#%d", path, g_cjk_face);
+        return buf;
+    }
+    return path;
+}
+
 unsigned char *ez2_textspec_render(const char *rel, int scale,
                                    int *w, int *h, int *lw, int *lh)
 {
@@ -481,7 +542,8 @@ unsigned char *ez2_textspec_render(const char *rel, int scale,
     for (i = 0; i < plate->nrun; i++) {
         const Run *r = &plate->run[i];
         const char *text = ez2_textspec_string(r->key);
-        const char *font = face_path(r->face);
+        char fbuf[1100];
+        const char *font = text ? run_face(r, text, fbuf, sizeof fbuf) : 0;
         size_t k;
 
         if (!text || !font)
