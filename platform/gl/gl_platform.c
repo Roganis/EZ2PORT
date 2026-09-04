@@ -732,6 +732,10 @@ EzTexture *ezTextureLoad(const char *path)
         SDL_Log("ezTextureLoad: %s: cannot open", resolved);
         return 0;
     }
+    /* EZ2_TRACE_TEXTURES=1 lists every texture as it is loaded - what a
+     * screen really draws from, which is what an HD pack should cover. */
+    if (getenv("EZ2_TRACE_TEXTURES"))
+        fprintf(stderr, "texture: %s\n", resolved);
     /* the HD pack first - the game tree's file is still what decides
      * whether the texture exists and how big it is in 640-space */
     if (ezHdPack()) {

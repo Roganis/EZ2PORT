@@ -130,7 +130,7 @@ def one(args, tool, rel, src, dst):
         w, h = img.size
         scale = args.big_scale if max(w, h) >= args.big else args.scale
         if args.upscaler:
-            cmd = args.upscaler.format(**{"in": lo, "out": hi, "scale": scale})
+            cmd = args.upscaler.format(**{"in": lo, "out": hi, "scale": args.model_scale})
             r = subprocess.run(cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if r.returncode != 0 or not os.path.exists(hi):
                 return "upscaler failed"
@@ -142,6 +142,51 @@ def one(args, tool, rel, src, dst):
         up = bleed(up)
         write_abm32(dst, up.tobytes(), up.size[0], up.size[1])
         return "ok"
+
+
+def batch_dir(args, tool, todo):
+    """Directory mode: decode every source to one folder per scale, run the
+    upscaler once per folder (the model loads once), then post-process."""
+    from PIL import Image
+    counts = {}
+    with tempfile.TemporaryDirectory(prefix="hdpack_") as tmp:
+        groups = {}
+        for i, (rel, src, dst) in enumerate(todo):
+            if os.path.exists(dst) and not args.force:
+                counts["skip"] = counts.get("skip", 0) + 1
+                continue
+            lo = os.path.join(tmp, "in_%d.png" % i)
+            rc = subprocess.run([tool, "png", "--key-black", src, lo],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if rc.returncode != 0 or not os.path.exists(lo):
+                counts["undecodable"] = counts.get("undecodable", 0) + 1
+                continue
+            w, h = Image.open(lo).size
+            scale = args.big_scale if max(w, h) >= args.big else args.scale
+            indir = os.path.join(tmp, "in_x%d" % scale)
+            os.makedirs(indir, exist_ok=True)
+            os.replace(lo, os.path.join(indir, "%d.png" % i))
+            groups.setdefault(scale, []).append((i, rel, dst, w, h))
+        for scale, items in groups.items():
+            indir = os.path.join(tmp, "in_x%d" % scale)
+            outdir = os.path.join(tmp, "out_x%d" % scale)
+            os.makedirs(outdir, exist_ok=True)
+            cmd = args.upscaler_dir.format(indir=indir, outdir=outdir,
+                                           scale=args.model_scale)
+            print("  x%d: %d textures, running: %s" % (scale, len(items), cmd))
+            subprocess.run(cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            for i, rel, dst, w, h in items:
+                hi = os.path.join(outdir, "%d.png" % i)
+                if not os.path.exists(hi):
+                    counts["upscaler failed"] = counts.get("upscaler failed", 0) + 1
+                    continue
+                up = Image.open(hi).convert("RGBA")
+                if up.size != (w * scale, h * scale):
+                    up = up.resize((w * scale, h * scale), Image.LANCZOS)
+                up = bleed(up)
+                write_abm32(dst, up.tobytes(), up.size[0], up.size[1])
+                counts["ok"] = counts.get("ok", 0) + 1
+    return counts
 
 
 def main():
@@ -159,12 +204,28 @@ def main():
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--limit", type=int, default=0, help="stop after N textures (a trial)")
+    ap.add_argument("--model-scale", type=int, default=4,
+                    help="the factor the upscaler's MODEL produces (4 for realesrgan-x4plus*); it is "
+                         "always run at this and the result resized to the target, because "
+                         "realesrgan-ncnn-vulkan given -s 2 on a x4 model writes a shifted, cropped image")
+    ap.add_argument("--list", default="", help="a file of relative .abm paths to build, instead of --only")
+    ap.add_argument("--upscaler-dir", default="",
+                    help="a DIRECTORY-mode upscaler command with {indir} {outdir} {scale}: one process "
+                         "per scale for the whole batch (realesrgan-ncnn-vulkan -i {indir} -o {outdir} ...)")
     args = ap.parse_args()
     tool = find_asset_tool(args.asset)
     if not tool:
         sys.exit("ez2asset not found; build the port or pass --asset")
     todo = []
-    for sub in args.only.split(","):
+    if args.list:
+        for line in open(args.list, encoding="utf-8"):
+            rel = line.strip().replace("\\", "/")
+            if not rel or not rel.lower().endswith(".abm"):
+                continue
+            src = os.path.join(args.root, rel)
+            if os.path.exists(src):
+                todo.append((rel, src, os.path.join(args.out, rel)))
+    for sub in ([] if args.list else args.only.split(",")):
         base = None
         for e in os.listdir(args.root):
             if e.lower() == sub.strip().lower().split("/")[0]:
@@ -188,6 +249,10 @@ def main():
     print("%d textures -> %s (x%d, x%d from %d px; upscaler: %s)" %
           (len(todo), args.out, args.scale, args.big_scale, args.big, args.upscaler or "Lanczos"))
     counts = {}
+    if args.upscaler_dir:
+        counts = batch_dir(args, tool, todo)
+        print("done:", ", ".join("%s %d" % kv for kv in sorted(counts.items())))
+        return 0
     with ThreadPoolExecutor(max_workers=args.jobs) as ex:
         for i, res in enumerate(ex.map(lambda t: one(args, tool, *t), todo)):
             counts[res] = counts.get(res, 0) + 1

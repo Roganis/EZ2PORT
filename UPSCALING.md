@@ -208,5 +208,37 @@ minute; on the select the disc's edge and its title text lose their stair
 steps against the untouched screen beside it. No AI upscaler is installed
 on this machine yet - Real-ESRGAN's ncnn build is the one to try first.
 
-Not done: the videos (route E), the game's own text (route D), and a
-settings key for the pack folder (it is the executable's `hd/` or `--hd`).
+Second result, Real-ESRGAN (2026-09-04): `realesrgan-ncnn-vulkan` with the
+`realesrgan-x4plus-anime` model over the 115 textures the play screen
+loads - `EZ2_TRACE_TEXTURES=1` makes the GL loader print every texture it
+opens, and that list, saved to a file, is what `--list FILE` builds instead
+of a whole folder (the Panel folder alone holds 1,810 variants; the play
+draws 81 of them). Two things made the batch practical:
+
+- **Directory mode, `--upscaler-dir`.** Spawning the upscaler per texture
+  loads the model per texture (~3 s each; the Panel folder timed out at 186
+  files in ten minutes). `--upscaler-dir "realesrgan-ncnn-vulkan -i {indir}
+  -o {outdir} -s {scale} -n ... -m ..."` decodes the batch into one folder
+  per scale and runs the upscaler once per folder: the 115 textures took
+  four seconds on the desktop GPU.
+- **`--model-scale` (default 4).** The upscaler is always run at the
+  MODEL's factor and the result resized to the target. `-s 2` on a x4 model
+  is not a downscale in the ncnn build: it wrote the READY plate shifted
+  and cropped (content at x 400 instead of 216, the bottom rows gone).
+
+    tools/hdpack.py --root "<game root>" --out port/build/hd --list play_abm.txt \
+        --upscaler-dir "realesrgan-ncnn-vulkan -i {indir} -o {outdir} -s {scale} \
+                        -n realesrgan-x4plus-anime -m <models dir>"
+
+What it looks like: the plates and text (KOOL, READY, the effector panel's
+labels, the score and combo digits) come out clean, with every stair step
+gone and the letter edges crisp; the note flares and other soft glows come
+out slightly darker and more contoured than the originals, which is the
+anime model's taste for edges and shows on additive art as a dimmer flash.
+A photographic model (`realesrgan-x4plus`) or Lanczos for the glow textures
+and the anime model for the plates is the obvious next split; the tool's
+per-file decision only knows the size today.
+
+Not done: the videos (route E), the game's own text (route D), a
+per-folder model choice, and a settings key for the pack folder (it is the
+executable's `hd/` or `--hd`).
