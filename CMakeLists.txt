@@ -49,6 +49,7 @@ add_library(ez2core STATIC
   ez2/json.c
   ez2/bmson.c
   ez2/ttf.c
+  ez2/textspec.c
   ez2/vfs.c
   ez2/cfgdir.c
   ez2/pluginmsg.c
@@ -169,6 +170,18 @@ add_custom_target(ez2_fonts ALL
           ${CMAKE_CURRENT_BINARY_DIR}/fonts
   COMMENT "fonts/Roboto-Bold.ttf -> the output folder")
 
+# THE NATIVE TEXT MANIFEST (TEXT.md, ez2/textspec.h): the plain-text plates
+# the port renders itself, and their strings, copied beside the executable
+# as text/ so the loader finds them without a flag.
+add_custom_target(ez2_text ALL
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/text
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+          ${CMAKE_CURRENT_SOURCE_DIR}/text/manifest.ini
+          ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.ini
+          ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.en.ini
+          ${CMAKE_CURRENT_BINARY_DIR}/text
+  COMMENT "text/manifest.ini -> the output folder")
+
 # --- the shippable folder ---------------------------------------------------
 #
 # `cmake --build <dir> --target dropin` stages exactly what a person copies
@@ -215,6 +228,13 @@ function(ez2_dropin_target)
                ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/LICENSE-OFL-FiraSans.txt
                ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/NOTICE.txt
                ${stage}/fonts)
+  list(APPEND copies
+       COMMAND ${CMAKE_COMMAND} -E make_directory ${stage}/text
+       COMMAND ${CMAKE_COMMAND} -E copy_if_different
+               ${CMAKE_CURRENT_SOURCE_DIR}/text/manifest.ini
+               ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.ini
+               ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.en.ini
+               ${stage}/text)
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/dropin-README.txt.in
                  ${stage}/README.txt COPYONLY)
   add_custom_target(dropin
@@ -609,6 +629,11 @@ add_test(NAME song_table COMMAND test_songdb)
 add_executable(test_usersongs tests/test_usersongs.c)
 target_link_libraries(test_usersongs PRIVATE ez2core)
 add_test(NAME user_songs COMMAND test_usersongs)
+
+add_executable(test_textspec tests/test_textspec.c)
+target_link_libraries(test_textspec PRIVATE ez2core)
+target_compile_definitions(test_textspec PRIVATE EZ2_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME text_spec COMMAND test_textspec)
 
 add_executable(test_bmson tests/test_bmson.c)
 target_link_libraries(test_bmson PRIVATE ez2core)

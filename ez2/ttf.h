@@ -34,6 +34,13 @@ int ez2_ttf_find(char *out, size_t n);
  * Sans Light, then the system's light faces, then the bold one above. */
 int ez2_ttf_find_light(char *out, size_t n);
 
+/* A CJK face, for the game's Korean plates (textspec.h): EZ2_CJK_FONT,
+ * then the system's Noto Sans CJK / Noto Sans KR / Nanum Gothic, the bold
+ * cut when `bold` is set (falling back to the regular one, then to the
+ * Latin faces above, which draw boxes for hangul). Not vendored: a CJK
+ * face is 5 to 20 MB. */
+int ez2_ttf_find_cjk(char *out, size_t n, int bold);
+
 /* As ez2_ttf_render, with `align`: 0 = the ink ends at `x`, 1 = centred on
  * `x`, 2 = starts at `x`. */
 int ez2_ttf_render_at(const char *font_path, const char *text,

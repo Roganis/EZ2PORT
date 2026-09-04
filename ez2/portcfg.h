@@ -32,6 +32,7 @@
  *     UI        = bg           ; bg | center | cover
  *     Audio     = exclusive    ; shared | exclusive
  *     AudioDevice = hw:0,0     ; which card exclusive takes; empty = hw:0,0
+ *     Language  = en           ; text/strings.<lang>.ini for the native text; empty = originals
  *
  * `AudioDevice` is an ALSA device name. Empty means `hw:0,0`, which is card
  * ZERO - whatever the kernel enumerated first, and on most machines not the
@@ -94,6 +95,9 @@ typedef struct ez2_portcfg {
      * "Analog"), an ASIO driver index or name substring for asio. Empty means
      * "let the backend choose", which every backend can. */
     char audio_device[EZ2_PORTCFG_DEV];
+    /* `Language = en`: which text/strings.<lang>.ini overrides the native
+     * text's strings (ez2/textspec.h). Empty = the originals. */
+    char language[16];
 } ez2_portcfg;
 
 /* What the port does with no settings file at all: a 4:3 window, cover, bg,

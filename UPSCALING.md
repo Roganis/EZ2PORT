@@ -259,6 +259,13 @@ Third result, text (2026-09-04). Two things made text behave strangely:
   polarity and gives the colour an alpha of plate = opaque, whichever way
   the mask reads (decided by where the colour is bright).
 
-Not done: the videos (route E), the game's own text (route D), a mixed
-pass that keeps the model everywhere except named label rectangles, and a
-settings key for the pack folder (it is the executable's `hd/` or `--hd`).
+Route D grew into a general mechanism the same day: **TEXT.md** - a
+manifest names a plain-text bitmap and the port renders it from a
+TrueType face at the window's scale, translated by a strings file. The
+first batch covers the select's category strip, the version badges, the
+stage plates and the countdown lines; the labels that stay art are listed
+there with the reason.
+
+Not done: the videos (route E), a mixed pass that keeps the model
+everywhere except named label rectangles, and a settings key for the pack
+folder (it is the executable's `hd/` or `--hd`).

@@ -1,0 +1,120 @@
+/* The native-text manifest: parsing, lookup, rendering at scale, the mask
+ * twin, the language override (textspec.h).
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE. */
+#include "../ez2/textspec.h"
+#include "../ez2/ttf.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+static int fails;
+static void check(int ok, const char *what)
+{
+    printf("%s: %s\n", ok ? "ok  " : "FAIL", what);
+    if (!ok) fails++;
+}
+
+static void put(const char *path, const char *text)
+{
+    FILE *f = fopen(path, "wb");
+    if (f) { fputs(text, f); fclose(f); }
+}
+
+/* the ink's bounding box and its brightest colour */
+static void ink(const unsigned char *rgba, int w, int h, int mask,
+                int *x0, int *y0, int *x1, int *y1, unsigned char *bright)
+{
+    int x, y;
+    *x0 = w; *y0 = h; *x1 = -1; *y1 = -1;
+    bright[0] = bright[1] = bright[2] = 0;
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++) {
+            const unsigned char *p = rgba + ((size_t)y * w + x) * 4;
+            int is_ink = mask ? (p[0] != 255) : (p[3] != 0);
+            if (!is_ink) continue;
+            if (x < *x0) *x0 = x; if (x > *x1) *x1 = x;
+            if (y < *y0) *y0 = y; if (y > *y1) *y1 = y;
+            if (!mask && (int)p[0] + p[1] + p[2] > (int)bright[0] + bright[1] + bright[2])
+                memcpy(bright, p, 3);
+        }
+}
+
+int main(void)
+{
+    char dir[600], path[800], manifest[2048];
+    const char *tmp = getenv("TMPDIR");
+    unsigned char *px, bright[3];
+    int w, h, lw, lh, x0, y0, x1, y1, n;
+
+    snprintf(dir, sizeof dir, "%s/ez2_textspec_test", tmp ? tmp : "/tmp");
+    mkdir(dir, 0755);
+    ez2_ttf_set_dir(EZ2_SOURCE_DIR "/tests");            /* ../third_party/fonts */
+
+    snprintf(manifest, sizeof manifest,
+             "[fonts]\nbold = %s/third_party/fonts/Roboto-Bold.ttf\n"
+             "light = %s/third_party/fonts/FiraSans-Light.ttf\n\n"
+             "; a plate with a mask twin\n"
+             "[system\\Demo\\plate.bmp]\nsize = 128,16\n"
+             "mask = system/Demo/plate_mask.abm\n"
+             "line = demo.hello | 64,13,10 | bold | ff8000 | center | 0\n\n"
+             "[system/demo/broken.abm]\nline = demo.hello | 1,1,1 | bold | ffffff | left\n",
+             EZ2_SOURCE_DIR, EZ2_SOURCE_DIR);
+    snprintf(path, sizeof path, "%s/manifest.ini", dir);   put(path, manifest);
+    snprintf(path, sizeof path, "%s/strings.ini", dir);    put(path, "demo.hello = HELLO\n");
+    snprintf(path, sizeof path, "%s/strings.xx.ini", dir); put(path, "demo.hello = II\n");
+
+    check(ez2_textspec_count() == 0 && !ez2_textspec_has("system/Demo/plate.abm"),
+          "inert before load");
+    n = ez2_textspec_load(dir, 0);
+    check(n == 2, "load: the plate and its mask twin (the sizeless entry dropped)");
+    check(ez2_textspec_has("system/Demo/plate.abm"), "has: the manifest's path");
+    check(ez2_textspec_has("SYSTEM\\demo\\PLATE.BMP"), "has: any case, either slash, .bmp");
+    check(ez2_textspec_has("system/Demo/plate_mask.abm"), "has: the mask twin");
+    check(!ez2_textspec_has("system/demo/broken.abm"), "has: not the entry without a size");
+    check(ez2_textspec_string("demo.hello") && strcmp(ez2_textspec_string("demo.hello"), "HELLO") == 0,
+          "string: the original");
+
+    px = ez2_textspec_render("system/Demo/plate.abm", 1, &w, &h, &lw, &lh);
+    check(px != 0 && w == 128 && h == 16 && lw == 128 && lh == 16, "render x1: the tile");
+    if (px) {
+        ink(px, w, h, 0, &x0, &y0, &x1, &y1, bright);
+        check(x1 > x0 && y1 > y0, "render x1: there is ink");
+        check(x0 > 20 && x1 < 108 && (x0 + x1) / 2 > 56 && (x0 + x1) / 2 < 72,
+              "render x1: centred on column 64");
+        check(y1 == 13 && y0 >= 2 && y0 <= 4, "render x1: capitals ten tall on the baseline row 13");
+        check(bright[0] > 200 && bright[1] > 100 && bright[1] < 160 && bright[2] < 40,
+              "render x1: the colour is the entry's orange");
+        free(px);
+    }
+    px = ez2_textspec_render("system/Demo/plate.abm", 3, &w, &h, &lw, &lh);
+    check(px != 0 && w == 384 && h == 48 && lw == 128 && lh == 16, "render x3: three times the tile, same logical size");
+    if (px) {
+        ink(px, w, h, 0, &x0, &y0, &x1, &y1, bright);
+        check(y1 == 39 && (x0 + x1) / 2 > 180 && (x0 + x1) / 2 < 204, "render x3: geometry scaled with it");
+        free(px);
+    }
+    px = ez2_textspec_render("system/Demo/plate_mask.abm", 1, &w, &h, &lw, &lh);
+    check(px != 0 && w == 128 && h == 16, "mask: rendered from the plate's lines");
+    if (px) {
+        ink(px, w, h, 1, &x0, &y0, &x1, &y1, bright);
+        check(px[0] == 255 && px[1] == 255 && px[2] == 255 && px[3] == 255, "mask: white outside the text");
+        check(x1 > x0 && y1 == 13, "mask: black where the text is, same rows");
+        free(px);
+    }
+    check(ez2_textspec_render("system/nothing.abm", 1, &w, &h, &lw, &lh) == 0, "render: no entry, no pixels");
+
+    n = ez2_textspec_load(dir, "xx");
+    check(n == 2 && strcmp(ez2_textspec_string("demo.hello"), "II") == 0, "language: strings.xx.ini overrides");
+    n = ez2_textspec_load(dir, "zz");
+    check(n == 2 && strcmp(ez2_textspec_string("demo.hello"), "HELLO") == 0, "language: a missing file leaves the originals");
+    ez2_textspec_unload();
+    check(ez2_textspec_count() == 0 && ez2_textspec_string("demo.hello") == 0, "unload");
+    check(ez2_textspec_load("/nonexistent/dir", 0) == 0, "load: no manifest, inert");
+
+    printf("%s\n", fails ? "FAILED" : "all passed");
+    return fails ? 1 : 0;
+}

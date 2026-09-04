@@ -115,6 +115,58 @@ int ez2_ttf_find_light(char *out, size_t n)
     return ez2_ttf_find(out, n);
 }
 
+int ez2_ttf_find_cjk(char *out, size_t n, int bold)
+{
+    static const char *const regular[] = {
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc",
+        "/usr/share/fonts/OTF/NotoSansKR-Regular.otf",
+        "/usr/share/fonts/TTF/NotoSansKR-Regular.ttf",
+        "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+        "/usr/share/fonts/TTF/NanumGothic.ttf",
+        "/usr/share/fonts/nanum/NanumGothic.ttf",
+        "C:\\Windows\\Fonts\\malgun.ttf",
+        "/System/Library/Fonts/AppleSDGothicNeo.ttc",
+    };
+    static const char *const bolds[] = {
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+        "/usr/share/fonts/OTF/NotoSansKR-Bold.otf",
+        "/usr/share/fonts/TTF/NotoSansKR-Bold.ttf",
+        "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf",
+        "/usr/share/fonts/TTF/NanumGothicBold.ttf",
+        "/usr/share/fonts/nanum/NanumGothicBold.ttf",
+        "C:\\Windows\\Fonts\\malgunbd.ttf",
+    };
+    const char *env = getenv(bold ? "EZ2_CJK_FONT_BOLD" : "EZ2_CJK_FONT");
+    size_t i;
+    FILE *f;
+
+    if (env && env[0] && (f = fopen(env, "rb")) != 0) {
+        fclose(f);
+        snprintf(out, n, "%s", env);
+        return 1;
+    }
+    if (g_dir[0]) {
+        const char *own = bold ? "%s/fonts/cjk-bold.ttf" : "%s/fonts/cjk.ttf";
+        char p[2048];
+        snprintf(p, sizeof p, own, g_dir);
+        f = fopen(p, "rb");
+        if (f) { fclose(f); snprintf(out, n, "%s", p); return 1; }
+    }
+    if (bold)
+        for (i = 0; i < sizeof bolds / sizeof bolds[0]; i++) {
+            f = fopen(bolds[i], "rb");
+            if (f) { fclose(f); snprintf(out, n, "%s", bolds[i]); return 1; }
+        }
+    for (i = 0; i < sizeof regular / sizeof regular[0]; i++) {
+        f = fopen(regular[i], "rb");
+        if (f) { fclose(f); snprintf(out, n, "%s", regular[i]); return 1; }
+    }
+    return bold ? ez2_ttf_find(out, n) : ez2_ttf_find_light(out, n);
+}
+
 static int utf8_next(const char **s)
 {
     const unsigned char *p = (const unsigned char *)*s;

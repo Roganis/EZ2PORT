@@ -240,6 +240,25 @@ const char *ezHdPack(void)
     return g_hdPack[0] ? g_hdPack : 0;
 }
 
+int ezPathAssetRel(const char *resolved, char *out, int outSize)
+{
+    size_t rootlen;
+    const char *rel;
+
+    if (!resolved || !out || !g_assetRoot[0])
+        return 0;
+    rootlen = SDL_strlen(g_assetRoot);
+    while (rootlen > 0 && (g_assetRoot[rootlen - 1] == '/' || g_assetRoot[rootlen - 1] == '\\'))
+        rootlen--;
+    if (SDL_strncasecmp(resolved, g_assetRoot, rootlen) != 0)
+        return 0;
+    rel = resolved + rootlen;
+    if (*rel != '/' && *rel != '\\')
+        return 0;
+    SDL_strlcpy(out, rel + 1, (size_t)outSize);
+    return 1;
+}
+
 int ezPathHdResolve(const char *resolved, char *out, int outSize)
 {
     size_t rootlen;

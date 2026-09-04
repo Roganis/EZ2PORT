@@ -393,6 +393,17 @@ everything else still comes from the game tree, which is never modified.
 `tools/hdpack.py` builds one, with any PNG-to-PNG upscaler or a plain
 resample; `UPSCALING.md` has the details and the other routes considered.
 
+## Native text
+
+The select's category strip, the version badge under a title, the stage
+plates and the countdown's two lines are no longer bitmaps: `text/` beside
+the executable holds a manifest of plain-text plates and their words, and
+the port renders them from a TrueType face at the window's scale. A
+`text/strings.<lang>.ini` translates them (`Language = en` in
+`settings.ini`, or `--lang en`; English ships for the Korean lines), and a
+modder edits the manifest instead of repainting art. Only plain text is
+done this way, so the game keeps its styled type; see TEXT.md.
+
 ## Adding songs (bmson)
 
 Drop a bmson song folder - the format the rizu fork plays for EZ2AC - into

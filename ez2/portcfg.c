@@ -23,6 +23,7 @@ void ez2_portcfg_defaults(ez2_portcfg *c)
     c->ui_mode  = EZ2_UI_BG;
     c->audio    = EZ2_AUDIO_SHARED;  /* never take the card without being asked */
     c->audio_device[0] = 0;
+    c->language[0] = 0;
 }
 
 int ez2_portcfg_path(char *out, size_t n)
@@ -162,6 +163,8 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
                 c->audio = v;
         } else if (match(key, "AudioDevice")) {
             snprintf(c->audio_device, sizeof c->audio_device, "%s", val);
+        } else if (match(key, "Language")) {
+            snprintf(c->language, sizeof c->language, "%s", val);
         }
         /* anything else: a key from a newer build, left alone */
     }
@@ -211,13 +214,17 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         ";   exclusive  Windows an endpoint number or part of its name\n"
         ";   asio               a driver number or part of its name\n"
         "; empty always means \"let the backend choose\"\n"
-        "AudioDevice = %s\n",
+        "AudioDevice = %s\n"
+        "; the native text's strings (text/strings.<lang>.ini beside the\n"
+        "; executable; see TEXT.md). Empty = the game's own words\n"
+        "Language    = %s\n",
         c->wide,
         ez2_portcfg_onoff_name(c->fullscreen),
         ez2_portcfg_bga_name(c->bga_mode),
         ez2_portcfg_ui_name(c->ui_mode),
         ez2_portcfg_audio_name(c->audio),
-        c->audio_device);
+        c->audio_device,
+        c->language);
 
     return fclose(f) == 0;
 }

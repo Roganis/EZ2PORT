@@ -21,6 +21,7 @@
 #include "../platform.h"
 #include "../common/ezanchor.h"
 #include "../../ez2/abm.h"
+#include "../../ez2/textspec.h"
 #include "../common/ezinput.h"
 
 #include <SDL3/SDL.h>
@@ -288,6 +289,26 @@ EzTexture *ezTextureLoad(const char *path)
     if (f == 0) {
         SDL_Log("ezTextureLoad: %s: cannot open", resolved);
         return 0;
+    }
+    /* native text first, then the HD pack (see the GL backend) */
+    if (ez2_textspec_count()) {
+        char rel[1024];
+        if (ezPathAssetRel(resolved, rel, (int)sizeof rel) && ez2_textspec_has(rel)) {
+            int scale = 1, tw, th, lw, lh, ww = 0, wh = 0;
+            unsigned char *rgba;
+            if (g_window)
+                SDL_GetWindowSizeInPixels(g_window, &ww, &wh);
+            if (ww > 0)
+                scale = (ww + ez_canvas_w() - 1) / ez_canvas_w();
+            if (scale < 1) scale = 1;
+            if (scale > 4) scale = 4;
+            rgba = ez2_textspec_render(rel, scale, &tw, &th, &lw, &lh);
+            if (rgba) {
+                t = texture_from_rgba_ex(rgba, tw, th, lw, lh, 1);
+                free(rgba);
+                if (t) { fclose(f); return t; }
+            }
+        }
     }
     if (ezHdPack()) {
         t = texture_from_hd_pack(resolved);

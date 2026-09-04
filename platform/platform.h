@@ -701,6 +701,10 @@ void        ezHdPackSet(const char *dir);        /* NULL / "" = off */
 const char *ezHdPack(void);
 /* The pack's file for a resolved game-tree path, case-insensitively, with
  * the .bmp -> .abm rule; 1 if the pack has it. */
+/* `resolved` (an absolute path the resolver produced) relative to the asset
+ * root - "system/disc/foo.abm" - or 0 when it is not under the root. The
+ * text manifest (ez2/textspec.h) is keyed by this. */
+int         ezPathAssetRel(const char *resolved, char *out, int outSize);
 int         ezPathHdResolve(const char *resolvedGamePath, char *out, int outSize);
 
 #ifdef __cplusplus

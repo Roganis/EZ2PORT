@@ -36,6 +36,7 @@
 #include "glfuncs.h"
 
 #include "../../ez2/abm.h"
+#include "../../ez2/textspec.h"
 
 #include <SDL3/SDL.h>
 
@@ -736,7 +737,30 @@ EzTexture *ezTextureLoad(const char *path)
      * screen really draws from, which is what an HD pack should cover. */
     if (getenv("EZ2_TRACE_TEXTURES"))
         fprintf(stderr, "texture: %s\n", resolved);
-    /* the HD pack first - the game tree's file is still what decides
+    /* NATIVE TEXT FIRST (ez2/textspec.h): a plain-text plate the manifest
+     * covers is rasterised at the window's scale and uploaded at its tile
+     * size - sharp at any window, translated by a strings file. The game
+     * tree's file still decides that the texture exists. */
+    if (ez2_textspec_count()) {
+        char rel[1024];
+        if (ezPathAssetRel(resolved, rel, (int)sizeof rel) && ez2_textspec_has(rel)) {
+            int scale = 1, tw, th, lw, lh;
+            unsigned char *rgba;
+            if (g_out_w > 0)
+                scale = (g_out_w + ez_canvas_w() - 1) / ez_canvas_w();
+            if (scale < 1) scale = 1;
+            if (scale > 4) scale = 4;
+            rgba = ez2_textspec_render(rel, scale, &tw, &th, &lw, &lh);
+            if (getenv("EZ2_TRACE_TEXTURES"))
+                fprintf(stderr, "  text: %s\n", rgba ? "rendered" : "entry but no face");
+            if (rgba) {
+                t = texture_from_rgba_ex(rgba, tw, th, lw, lh, 1);
+                free(rgba);
+                if (t) { fclose(f); return t; }
+            }
+        }
+    }
+    /* the HD pack next - the game tree's file is still what decides
      * whether the texture exists and how big it is in 640-space */
     if (ezHdPack()) {
         t = texture_from_hd_pack(resolved);

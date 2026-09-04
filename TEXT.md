@@ -1,0 +1,134 @@
+# Native text (2026-09-04)
+
+The game's UI text is mostly baked into small bitmaps: the select's
+category strip, the version badge under a title, the stage plates, the two
+Korean lines under the countdown. The port can render such a bitmap
+itself, from a TrueType face, at the window's scale - so it is sharp at any
+window, a strings file in another language translates it, and a modder
+edits a text file instead of repainting art. This is UPSCALING.md's route D
+grown into a general mechanism.
+
+Nothing is required. The loader asks the manifest first, then the HD pack,
+then the game's own file; a texture the manifest does not name is untouched.
+Coverage grows one texture at a time.
+
+## 1. What belongs here, and what does not
+
+**Plain text only.** A plate whose look is a colour, a face and a size is a
+candidate. A plate whose look is an effect - a glow, a gradient, an outline,
+a techno display face, the score digits, READY / START, the judgement
+words - stays art, because rendering it from a font would restyle the game.
+Those get the HD pack (UPSCALING.md) instead.
+
+Three tiers, for reference:
+
+| tier | examples | handled by |
+|---|---|---|
+| plain UI text | category labels, version badges, stage plates, instruction lines | this manifest |
+| styled display type | READY, KOOL, digit fonts, mode logos | the HD pack, model or Lanczos |
+| art with letters in it | song title plates, disc art | the HD pack; custom songs are already native |
+
+## 2. The files
+
+Beside the executable, in `text/` (the build copies them from the repo's
+`text/`; `--text DIR` names another folder, `--text none` turns it off):
+
+- `manifest.ini` - which textures, and the geometry of each.
+- `strings.ini` - the words, by key, as the game has them.
+- `strings.<lang>.ini` - a language's overrides, only the keys it changes.
+  Chosen by `Language = <lang>` in `settings.ini`, `--lang <lang>`, or
+  `EZ2_LANG=<lang>`. `strings.en.ini` ships with English for the Korean
+  lines.
+
+## 3. The manifest
+
+    [fonts]                          ; optional - faces are found on their own
+    cjk     = /usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc
+    cjkbold = /usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc
+
+    [system/SongSelect/Sortimage/category_01.abm]
+    size = 128,16
+    line = cat.hot | 62,13,11 | light | ffffff | center | 35
+
+    [system/BattleMode/count.abm]
+    size = 256,256
+    mask = system/BattleMode/count_mask.abm
+    line = play.speed_hint | 128,119,13 | cjkbold | ffffff | center
+    line = play.start_soon | 128,151,15 | cjk | ffffff | center
+
+- The section name is the texture's path under the game root. Either
+  slash, any case, `.bmp` or `.abm` - the game asks for `.bmp` names and
+  the tree holds `.abm`.
+- `size` is the tile as the game's file has it, in 640-space pixels. It is
+  the logical size the texture is drawn at whatever the render scale.
+- `mask` names the plate's `_mask` twin when the game draws one; it is
+  rendered from the same lines, black text on white, as the game's masks
+  read. It needs no section of its own.
+- `line` is one run of text: `key | x,baseline,cap | face | rrggbb | align
+  | max width`. `x` is the anchor column (`left`: the ink starts there,
+  `center`: centred on it, `right`: the ink ends there), `baseline` the row
+  the capitals sit on, `cap` their height. A line wider than `max width` is
+  condensed horizontally to it, capitals keeping their height - the strip's
+  "1.5-2.0" is fitted that way; 0 means no cap. Up to eight lines per plate.
+- Faces: `bold` (Roboto Bold, vendored), `light` (Fira Sans Light,
+  vendored), `cjk` and `cjkbold` (Noto Sans CJK / Noto Sans KR / Nanum
+  Gothic from the machine, `fonts/cjk.ttf` and `fonts/cjk-bold.ttf` beside
+  the executable, or `EZ2_CJK_FONT` / `EZ2_CJK_FONT_BOLD`). A CJK face is
+  not vendored: it is 5 to 20 MB. Without one the Korean lines fall back to
+  the Latin faces and draw boxes - drop a face in `fonts/` or set
+  `Language = en`.
+
+Coverage goes into the colour and alpha is hard, the way the game's own
+colour-keyed plates carry it: the strip is drawn additively, where alpha is
+ignored, and an antialiased edge carried in alpha alone would come out
+bold.
+
+## 4. Measuring a plate
+
+The numbers come from the original bitmap. `ez2asset png --key-black` decodes
+it; the ink's bounding box gives the anchor column and the baseline (the
+bottom row of the capitals), its height the `cap`, its brightest pixel the
+colour. Render, measure the same box on the result, adjust. The first batch
+lands within a pixel or two on every axis:
+
+| plate | original ink box | native |
+|---|---|---|
+| category HOT | 49,2 - 76,13 | 49,2 - 77,13 |
+| category LV1 | 54,2 - 71,13 | 52,2 - 72,13 |
+| stage "1st Stage" | 45,4 - 93,16 | 46,4 - 96,16 |
+| version 1ST TRAX | 85,4 - 124,12 | 73,4 - 124,12 |
+| countdown, both lines | 43,104 - 214,152 | 37,104 - 219,153 |
+
+The version badge is the one visible difference: the original's face is a
+condensed bold, Roboto Bold is not, so the same capitals run a quarter wider
+before the 100 px cap condenses the long names. A per-line horizontal scale
+would close it; not done.
+
+`EZ2_TRACE_TEXTURES=1` prints every texture the loader opens and, for a
+manifest entry, `text: rendered` or `entry but no face`.
+
+## 5. The first batch
+
+- Song select: the 47 category labels (Sortimage), the 19 version badges
+  (Version), the four stage plates.
+- Result: the four stage plates.
+- Play: the two lines under the countdown, and their mask.
+
+Seen in the tree but left as art, with the reason: `combo.abm` and the
+labels baked into `panel_1p.abm` (outlined / mixed with art), the effector
+panels and the `TT_UseKey` strips (icons beside the text), `freeplay.abm`
+(a box), `cate_0.abm` (two styles in one), `t_selectmusic` and
+`TT_Result_Top` (an italic display face), the `credits_N` / `ver_N` /
+`bpm_N` / `timefont` digit atlases (one glyph per file - possible, but the
+face is the look), `RSname/Song_name.abm` (per-song art).
+
+## 6. Not done
+
+- A per-line horizontal scale for condensed faces (section 4).
+- The mode-select texts (VF_ModeInout) and the how-to-play plates: not
+  inventoried yet.
+- Digit atlases as native text, if a translation ever needs them (it does
+  not: digits are digits).
+- The port's own generated text (the CUSTOM label, the custom-song plates
+  and badges) still renders at 640-space; it should use the same
+  scale-aware path. UPSCALING.md route D.

@@ -31,6 +31,7 @@
 #include "../ez2/crypt.h"
 #include "../ez2/ezi.h"
 #include "../ez2/usersongs.h"
+#include "../ez2/textspec.h"
 #include "../ez2/bmson.h"
 #include "../ez2/ttf.h"
 #include "../ez2/abm.h"
@@ -11587,6 +11588,7 @@ int main(int argc, char **argv)
     const char *p2_order_arg = 0;
     const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0, *keys_path = 0;
     const char *songs_arg = 0, *import_arg = 0, *hd_arg = 0;
+    const char *text_arg = 0, *lang_arg = 0;
     char root_here[1024];
     int  exe_found = 0;          /* discovered here, not named with --exe */
     char log_default[sizeof root_here + 32];
@@ -11622,6 +11624,8 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--songs") == 0 && i + 1 < argc) songs_arg = argv[++i];
         else if (strcmp(argv[i], "--import") == 0 && i + 1 < argc) import_arg = argv[++i];
         else if (strcmp(argv[i], "--hd") == 0 && i + 1 < argc)     hd_arg = argv[++i];
+        else if (strcmp(argv[i], "--text") == 0 && i + 1 < argc)   text_arg = argv[++i];
+        else if (strcmp(argv[i], "--lang") == 0 && i + 1 < argc)   lang_arg = argv[++i];
         else if (strcmp(argv[i], "--tier") == 0 && i + 1 < argc) tier_arg = argv[++i];
         else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)  root = argv[++i];
         else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) {
@@ -11904,6 +11908,27 @@ int main(int argc, char **argv)
             printf("hd pack: %s\n", hd);
         }
     }
+    /* NATIVE TEXT: --text DIR, else `text/` beside the executable (TEXT.md,
+     * ez2/textspec.h) - the plain-text plates the port renders itself, at
+     * the window's scale. `--text none` turns it off. --lang, EZ2_LANG or
+     * Language= in settings.ini picks the strings file. */
+    {
+        char tdir[1024];
+        const char *env_lang = getenv("EZ2_LANG");
+        const char *lang = lang_arg ? lang_arg
+                         : (env_lang && env_lang[0]) ? env_lang : g_cfg.language;
+        int n = 0;
+
+        if (text_arg)
+            snprintf(tdir, sizeof tdir, "%s", text_arg);
+        else
+            snprintf(tdir, sizeof tdir, "%s/text", g_exe_dir[0] ? g_exe_dir : ".");
+        if (!text_arg || strcmp(text_arg, "none") != 0)
+            n = ez2_textspec_load(tdir, lang);
+        if (n)
+            printf("native text: %d plates from %s%s%s\n", n, tdir,
+                   lang && lang[0] ? ", language " : "", lang && lang[0] ? lang : "");
+    }
     /* USER SONGS: --songs DIR, else the config directory's `songs/` when it
      * exists (usersongs.h; the packages tools/bmson2ez.py writes). */
     {
@@ -12105,6 +12130,10 @@ tables_done:
               "  --wide N      0 = 640x480, 1 = 854x480 16:9 anchored, "
               "2 = 4:3 in a 1440x1080 window\n"
               "  --fullscreen / --windowed\n"
+              "  --text DIR    the native-text manifest (default text/ beside the "
+              "executable; none = off)\n"
+              "  --lang XX     text/strings.XX.ini for its words (Language= in "
+              "settings.ini)\n"
               "  --bga-mode M  cover | native | backdrop - what the PLAY "
               "background does with the width\n"
               "  --ui-mode M   bg | center | cover - what every OTHER screen "
