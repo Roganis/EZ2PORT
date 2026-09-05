@@ -16,6 +16,7 @@
  * user's own game data; the outputs are that data in another wrapper.
  */
 #include "../ez2/abm.h"
+#include "../ez2/dds.h"
 #include "../ez2/crypt.h"
 #include "../ez2/keytable.h"
 #include "../ez2/chart.h"
@@ -724,6 +725,7 @@ static int usage(void)
 {
     fputs(
 "usage: ez2asset info  FILE...\n"
+"       ez2asset dds   IN.abm OUT.dds [--halve]   a pack texture as BC3 + mips\n"
 "       ez2asset png   [--no-key | --key-black] FILE OUT.png\n"
 "       ez2asset sweep DIR [--exe UNPACKED_EXE]\n"
 "\n"
@@ -768,6 +770,37 @@ int main(int argc, char **argv)
     if (strcmp(argv[1], "png") == 0) {
         if (argc != 4) return usage();
         return cmd_png(argv[2], argv[3]);
+    }
+    if (strcmp(argv[1], "dds") == 0) {
+        /* ez2asset dds IN.abm OUT.dds [--halve]: a pack texture (32-bit
+         * .abm, real alpha) as BC3 with a mip chain, halved first when
+         * asked - the pack's 4x copies stored at 2x (UPSCALING.md 11). */
+        int halve = argc == 5 && strcmp(argv[4], "--halve") == 0;
+        FILE *f;
+        unsigned char *bytes, *src;
+        long sz;
+        size_t n;
+        ez2_image img;
+        int w, h, ok;
+        if (argc != 4 && !halve) return usage();
+        f = fopen(argv[2], "rb");
+        if (!f) { fprintf(stderr, "ez2asset: cannot read %s\n", argv[2]); return 1; }
+        fseek(f, 0, SEEK_END); sz = ftell(f); fseek(f, 0, SEEK_SET);
+        bytes = (unsigned char *)malloc(sz > 0 ? (size_t)sz : 1);
+        n = bytes && sz > 0 ? fread(bytes, 1, (size_t)sz, f) : 0;
+        fclose(f);
+        if (!bytes || ez2_abm_decode(bytes, n, &img) != EZ2_ABM_OK) { fprintf(stderr, "ez2asset: %s is not an .abm\n", argv[2]); free(bytes); return 1; }
+        free(bytes);
+        src = img.rgba; w = img.width; h = img.height;
+        if (halve) {
+            src = ez2_rgba_halve(img.rgba, img.width, img.height, &w, &h);
+            if (!src) { ez2_image_free(&img); return 1; }
+        }
+        ok = ez2_dds_write(argv[3], src, w, h);
+        if (halve) free(src);
+        ez2_image_free(&img);
+        if (!ok) { fprintf(stderr, "ez2asset: cannot write %s\n", argv[3]); return 1; }
+        return 0;
     }
     if (strcmp(argv[1], "sweep") == 0) {
         if (argc != 3) return usage();

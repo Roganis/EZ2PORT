@@ -792,6 +792,9 @@ def main():
                          "(--plain-filter) instead of the model - text a few pixels high, which the "
                          "model reinvents; default *font*")
     ap.add_argument("--list", default="", help="a file of relative .abm paths to build, instead of --only")
+    ap.add_argument("--dds", action="store_true",
+                    help="store BC3 .dds with a mip chain instead of raw .abm, the 4x copies halved "
+                         "to 2x first (tools/hdshrink.py does the same to an existing pack; UPSCALING.md 11)")
     ap.add_argument("--src", default="",
                     help="a folder of PNGs that stand in for decoded sources, <DIR>/<rel>.png - "
                          "the plates tools/textlift.py took the words out of")
@@ -922,6 +925,8 @@ def main():
             for key, v in batch_dir(args, tool, part).items():
                 counts[key] = counts.get(key, 0) + v
         print("done:", ", ".join("%s %d" % kv for kv in sorted(counts.items())))
+        if args.dds:
+            to_dds(args, tool, todo)
         return 0
     with ThreadPoolExecutor(max_workers=args.jobs) as ex:
         for i, res in enumerate(ex.map(lambda t: one(args, tool, *t), todo)):
@@ -929,7 +934,57 @@ def main():
             if (i + 1) % 200 == 0:
                 print("  %d / %d" % (i + 1, len(todo)))
     print("done:", ", ".join("%s %d" % kv for kv in sorted(counts.items())))
+    if args.dds:
+        to_dds(args, tool, todo)
     return 0
+
+
+def abm_dims(path):
+    """Width and height out of a .abm header, ours or the game's (the XOR masks)."""
+    try:
+        with open(path, "rb") as f:
+            h = f.read(0x36)
+    except OSError:
+        return None
+    if len(h) < 0x36:
+        return None
+    w = struct.unpack_from("<I", h, 0x12)[0] ^ ABM_XOR[1]
+    hh = struct.unpack_from("<I", h, 0x16)[0] ^ ABM_XOR[2]
+    if hh > 0x7fffffff:
+        hh = (hh ^ 0xffffffff) + 1
+    return w, hh
+
+
+def to_dds(args, tool, todo):
+    """`--dds`: every texture this run wrote, and its mask twin, as BC3 with a
+    mip chain (ez2asset dds); a 4x copy is halved to 2x on the way. The .abm
+    goes once the .dds is there."""
+    written = []
+    for t in todo:
+        rel, src, dst = t[0], t[1], t[2]
+        for d in (dst,) + tuple(m for m in mask_paths_for(dst)):
+            if os.path.exists(d) and d.lower().endswith(".abm"):
+                written.append((d, src))
+    ok = 0
+    for d, src in written:
+        out = d[:-4] + ".dds"
+        a = abm_dims(d)
+        s = abm_dims(src) if src and os.path.exists(src) else None
+        halve = bool(a and s and s[0] > 0 and a[0] // s[0] >= 4)
+        r = subprocess.run([tool, "dds", d, out] + (["--halve"] if halve else []), capture_output=True, text=True)
+        if r.returncode == 0 and os.path.exists(out):
+            os.remove(d)
+            ok += 1
+        else:
+            print("  dds failed:", d, r.stderr.strip())
+    print("dds: %d of %d" % (ok, len(written)))
+
+
+def mask_paths_for(dst):
+    """The pack paths a plate's mask twins would have been written to."""
+    base, ext = os.path.splitext(dst)
+    for suf in ("_m", "_mask", "_M"):
+        yield base + suf + ext
 
 
 if __name__ == "__main__":

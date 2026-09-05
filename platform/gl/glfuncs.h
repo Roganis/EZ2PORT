@@ -94,6 +94,7 @@ typedef ptrdiff_t     GLsizeiptr;
   X(glTexSubImage2D,         void,        (GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *)) \
   X(glTexParameteri,         void,        (GLenum, GLenum, GLint)) \
   X(glGenerateMipmap,        void,        (GLenum)) \
+  X(glCompressedTexImage2D,  void,        (GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void *)) \
   X(glActiveTexture,         void,        (GLenum)) \
   X(glCreateShader,          GLuint,      (GLenum)) \
   X(glShaderSource,          void,        (GLuint, GLsizei, const GLchar * const *, const GLint *)) \

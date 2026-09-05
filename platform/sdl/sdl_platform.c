@@ -21,6 +21,7 @@
 #include "../platform.h"
 #include "../common/ezanchor.h"
 #include "../../ez2/abm.h"
+#include "../../ez2/dds.h"
 #include "../../ez2/textspec.h"
 #include "../common/ezinput.h"
 
@@ -261,6 +262,7 @@ static void split_argb(unsigned int argb, Uint8 *r, Uint8 *g, Uint8 *b, Uint8 *a
 /* ---- textures ----------------------------------------------------------- */
 
 static EzTexture *texture_from_hd_pack(const char *resolved);
+static int read_abm_file(const char *path, ez2_image *img);
 static EzTexture *texture_over_base(const char *resolved, const char *rel);
 
 /* An RGBA buffer as a texture, with the LOGICAL size the draws see kept
@@ -494,14 +496,31 @@ void ezTextureFree(EzTexture *t)
 /* A LIFTED PLATE (the GL backend's texture_over_base, same contract): the
  * words rendered over the pack's cleaned copy, or over the game's own file
  * keyed when the pack has none. */
+static int path_is_dds(const char *p)
+{
+    size_t n = strlen(p);
+    return n > 4 && (strcmp(p + n - 4, ".dds") == 0 || strcmp(p + n - 4, ".DDS") == 0);
+}
+
 static int read_abm_file(const char *path, ez2_image *img)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f;
     unsigned char *bytes;
     long sz;
     size_t n;
     int ok;
 
+    if (path_is_dds(path)) {
+        /* the pack's compressed form (ez2/dds.h), decoded here since this
+         * backend has no GPU decode; its alpha is real */
+        memset(img, 0, sizeof *img);
+        if (!ez2_dds_read_rgba(path, &img->rgba, &img->width, &img->height))
+            return 0;
+        img->has_alpha = 1;
+        img->bpp = 32;
+        return 1;
+    }
+    f = fopen(path, "rb");
     if (!f)
         return 0;
     fseek(f, 0, SEEK_END); sz = ftell(f); fseek(f, 0, SEEK_SET);
@@ -590,6 +609,10 @@ static EzTexture *texture_from_hd_pack(const char *resolved)
             lw = lh = 0;
         if (lh < 0) lh = -lh;
     }
+    if (path_is_dds(hd)) {
+        if (!read_abm_file(hd, &img))
+            return 0;
+    } else {
     f = fopen(hd, "rb");
     if (!f)
         return 0;
@@ -606,6 +629,7 @@ static EzTexture *texture_from_hd_pack(const char *resolved)
         return 0;
     }
     SDL_free(bytes);
+    }
     /* A PACK FILE'S ALPHA IS THE WHOLE STORY. hdpack.py writes 32-bit with
      * the alpha it means - a cutout's edge, or 255 everywhere for art that
      * had no key - and the upscaler drives dark texels to exact zero where

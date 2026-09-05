@@ -27,6 +27,7 @@ add_library(ez2core STATIC
   ez2/crypt.c
   ez2/keytable.c
   ez2/abm.c
+  ez2/dds.c
   ez2/str.c
   ez2/strplay.c
   ez2/scr.c
@@ -505,6 +506,9 @@ add_test(NAME crypt_golden
 add_executable(test_abm tests/test_abm.c)
 target_link_libraries(test_abm PRIVATE ez2core)
 add_test(NAME abm_decode COMMAND test_abm)
+add_executable(test_dds tests/test_dds.c)
+target_link_libraries(test_dds PRIVATE ez2core)
+add_test(NAME dds_bc3 COMMAND test_dds)
 
 add_executable(test_strscr tests/test_strscr.c)
 target_link_libraries(test_strscr PRIVATE ez2core)

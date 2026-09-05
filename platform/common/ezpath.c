@@ -277,6 +277,18 @@ int ezPathHdResolve(const char *resolved, char *out, int outSize)
     rel = resolved + rootlen;
     if (*rel != '/' && *rel != '\\')
         return 0;
+    /* the pack's compressed form first (ez2/dds.h): the same name with
+     * .dds for .abm or .bmp, then the raw .abm the earlier packs wrote */
+    {
+        char dds[1024];
+        size_t len = SDL_strlen(rel);
+        if (len > 4 && len < sizeof dds && rel[len - 4] == '.') {
+            SDL_memcpy(dds, rel, len - 4);
+            SDL_memcpy(dds + len - 4, ".dds", 5);
+            if (resolve_walk_in(g_hdPack, dds, out, outSize))
+                return 1;
+        }
+    }
     if (resolve_walk_in(g_hdPack, rel, out, outSize))
         return 1;
     if (!ezPathBmpToAbm(rel, swapped, (int)sizeof swapped))

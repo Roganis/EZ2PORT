@@ -36,6 +36,7 @@
 #include "glfuncs.h"
 
 #include "../../ez2/abm.h"
+#include "../../ez2/dds.h"
 #include "../../ez2/textspec.h"
 
 #include <SDL3/SDL.h>
@@ -708,6 +709,66 @@ static EzTexture *texture_from_rgba(const unsigned char *rgba, int w, int h)
 /* The HD pack's pixels for a resolved game texture, decoded and keyed as the
  * pack means them, with the original's logical size; 0 when the pack has
  * none. The caller frees `img`. */
+static int path_is_dds(const char *p)
+{
+    size_t n = strlen(p);
+    return n > 4 && (strcmp(p + n - 4, ".dds") == 0 || strcmp(p + n - 4, ".DDS") == 0);
+}
+
+/* A DDS pack texture straight to the GPU: every BC3 level uploaded as it
+ * is, no decode, a quarter of the bytes of raw RGBA in VRAM too. The
+ * filtering and wrap are texture_from_rgba_ex's `smooth` case. */
+static EzTexture *texture_from_dds(const char *hd, int lw, int lh)
+{
+    FILE *f = fopen(hd, "rb");
+    unsigned char *bytes;
+    long sz;
+    size_t n;
+    ez2_dds d;
+    EzTexture *t;
+    int level;
+
+    if (!f)
+        return 0;
+    fseek(f, 0, SEEK_END); sz = ftell(f); fseek(f, 0, SEEK_SET);
+    if (sz <= 0) { fclose(f); return 0; }
+    bytes = (unsigned char *)malloc((size_t)sz);
+    if (!bytes) { fclose(f); return 0; }
+    n = fread(bytes, 1, (size_t)sz, f);
+    fclose(f);
+    if (!ez2_dds_parse(bytes, n, &d)) {
+        SDL_Log("hd pack: %s is not a BC3 .dds", hd);
+        free(bytes);
+        return 0;
+    }
+    free(bytes);
+    t = (EzTexture *)calloc(1, sizeof *t);
+    if (!t) { ez2_dds_free(&d); return 0; }
+    glGenTextures(1, &t->id);
+    glBindTexture(GL_TEXTURE_2D, t->id);
+    for (level = 0; level < d.mips; level++) {
+        int w, h;
+        size_t off, len = ez2_dds_level(&d, level, &w, &h, &off);
+        glCompressedTexImage2D(GL_TEXTURE_2D, level, 0x83F3 /* COMPRESSED_RGBA_S3TC_DXT5_EXT */,
+                               w, h, 0, (GLsizei)len, d.data + off);
+    }
+    glTexParameteri(GL_TEXTURE_2D, 0x813D /* GL_TEXTURE_MAX_LEVEL */, d.mips - 1);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, d.mips > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    t->tex_w = d.width;
+    t->tex_h = d.height;
+    t->w = lw > 0 ? lw : d.width;
+    t->h = lh > 0 ? lh : d.height;
+    t->u0 = t->v0 = 0.0f;
+    t->u1 = t->v1 = 1.0f;
+    t->smooth = 1;
+    t->wrap = GL_REPEAT;
+    ez2_dds_free(&d);
+    return t;
+}
+
 static int hd_pack_image(const char *resolved, ez2_image *img, int *lw_out, int *lh_out)
 {
     char hd[1024];
@@ -726,6 +787,17 @@ static int hd_pack_image(const char *resolved, ez2_image *img, int *lw_out, int 
         if (n == sizeof head && ez2_abm_probe(head, n, &lw, &lh, &bpp, &ver) != EZ2_ABM_OK)
             lw = lh = 0;
         if (lh < 0) lh = -lh;
+    }
+    if (path_is_dds(hd)) {
+        /* decoded in software for the over-base composite; its alpha is real */
+        memset(img, 0, sizeof *img);
+        if (!ez2_dds_read_rgba(hd, &img->rgba, &img->width, &img->height))
+            return 0;
+        img->has_alpha = 1;
+        img->bpp = 32;
+        if (lw_out) *lw_out = lw > 0 ? lw : img->width;
+        if (lh_out) *lh_out = lh > 0 ? lh : img->height;
+        return 1;
     }
     f = fopen(hd, "rb");
     if (!f)
@@ -826,6 +898,8 @@ static EzTexture *texture_from_hd_pack(const char *resolved)
             lw = lh = 0;
         if (lh < 0) lh = -lh;
     }
+    if (path_is_dds(hd))
+        return texture_from_dds(hd, lw, lh);
     f = fopen(hd, "rb");
     if (!f)
         return 0;

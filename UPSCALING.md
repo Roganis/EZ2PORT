@@ -639,3 +639,42 @@ system/, after dropping 140 the player's own code also draws by name
     tools/hdpack.py --root "<root>" --out <exe dir>/hd --tmp <a disk> --force \
         --list onblack_bg.txt --on-black "*" --model-scale 4 --batch 300 \
         --upscaler-dir "realesrgan-ncnn-vulkan -i {indir} -o {outdir} -s {scale} -n realesrgan-x4plus"
+
+
+## 11. The pack at a tenth of the size (2026-09-05)
+
+The pack was 123 GB: every texture raw 32-bit at four times the source, and
+64% of it per-frame background art whose frame-by-frame upscale had
+temporal artefacts anyway. Three changes, in the order they were made:
+
+1. **The background sequences are gone from the pack.** `bg/` and its
+   78.7 GB were deleted; when they come back it will be through a video
+   upscaler, as video, not frames. The game's own frames are used meanwhile.
+2. **Stored at 2x, not 4x.** The cabinet draws 640-space at 2.25x, so a 4x
+   texture carried pixels the screen never showed. The model still runs at
+   4x, where it cleans best; the copy is halved (a 2x2 box) before it is
+   stored. Textures from sources of 512 px and up were 2x already.
+3. **BC3 (DXT5) with a mip chain, in .dds.** A fixed 4:1 over raw RGBA that
+   every desktop GPU decodes in hardware, uploaded as it is
+   (`glCompressedTexImage2D`, level by level), a quarter of the VRAM too.
+   The software backend decodes it in `ez2/dds.c`, which also holds the
+   port's own encoder: a principal-axis fit of each block's colours to two
+   565 endpoints refined by least squares, and an eight-step alpha ramp.
+   Raw against BC3 on a text plate, a soft mask, the S rank and the result
+   panel: no visible difference (scratch sheet, 2026-09-05). A mask's
+   soft edge keeps 8 alpha levels per block, which is what the game's own
+   (8,8,8)-on-white masks had.
+
+The loader takes `.dds` first and `.abm` second for the same name
+(`ezPathHdResolve`), so an old pack and a new one, or a mix, both work.
+
+    tools/hdshrink.py --root "<game root>" --pack <exe dir>/hd      # an existing pack
+    tools/hdpack.py ... --dds                                       # a new build
+
+The whole pack was 42 GB after step 1 and lands near 8 GB after 2 and 3
+(34,210 textures, 29,103 of them halved; `hdshrink.py` resumes if stopped,
+skipping any texture that already has its .dds). The per-song art (eyecatch,
+disc) is 28 GB of that 123 as raw and about 1.7 GB now; a lossy JPEG/WebP
+tier would take it near 0.5 GB for a decoder the port does not have yet, so
+it was left at BC3. Junk variants (`_org`, `.512`, copies) in the pack come
+to 28 files and 40 MB, not worth a prune.
