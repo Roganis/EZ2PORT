@@ -10631,9 +10631,22 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
          * copy of it was deleted (SCREEN-AUDIT.md 5.4, Reachability). */
 
         /* --- backing audio, fired as its time arrives --- */
-        while (next_auto < g_auto_count && g_auto[next_auto].time_ms <= now) {
+        /* NOT DURING THE READY COUNT. The chart clock is held at zero while
+         * the count runs, and `time_ms <= now` is true at zero for a sample
+         * at tick 0 - which on an old song is the whole backing track. It
+         * fired on the count's first frame, five seconds before the chart:
+         * BLUE's rap came in three measures early and its track ran out
+         * before the last notes (the owner, 2026-09-04/05). The original
+         * restarts the pump only when the count is over (update2 @0x4249e0
+         * returns until pending->ready, then start() @0x41fa10 restarts
+         * it), so nothing plays before then. */
+        while (!counting && next_auto < g_auto_count &&
+               g_auto[next_auto].time_ms <= now) {
             AutoNote *a = &g_auto[next_auto++];
             EzSound *s = (a->key_index < EZ2_EZI_SLOTS) ? g_samples[a->key_index] : 0;
+            if (getenv("EZ2_TRACE_SCREENS") && a->time_ms < 1.0)
+                printf("backing: key %d fires at chart %.1f ms, frame %d\n",
+                       a->key_index, now, frames);
             if (s) {
                 /* THE MATCHED SETTERS, not a paraphrase of them. This path
                  * had its own hand-rolled arithmetic - `(v - 127)/127 *
