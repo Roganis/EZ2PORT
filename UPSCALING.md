@@ -586,15 +586,19 @@ un-premultiplied.** `ez2ac_logo.abm` is a big flat-shaded logotype with a
 `_mask` twin. The anime model mottles its faces and Lanczos leaves the ring
 round the 2 coarse; `realesrgan-x4plus` at `--model-scale 4` (the tool
 downsamples to the pack's 2x, which supersamples the edges) gives a clean
-ring and clean faces. What remains is a dark rim round every letter: the
-art was drawn on black, so a texel half covered by a white letter is
-half-white in the file, and once the mask supplies the coverage that
-half-white draws dark. `--unpremultiply` divides the colour by the mask's
-coverage and recovers the white. Rebuilt in place:
+ring and clean faces. The dark rim seen round every letter in a viewer is NOT seen in game:
+logo.str draws the mask at DESTCOLOR and the logo itself ADDITIVE (2/2),
+and additive ignores alpha - a half-covered texel stored half-white adds
+half its light, which is exactly right. So `--unpremultiply` (divide a
+masked pair's colour by the mask's coverage) must NOT be used on it: it
+would add a bright halo. The option exists for art a clip draws alpha-
+blended whose mask is its own edge, and is off by default. Rebuilt in
+place:
 
     tools/hdpack.py --root "<game root>" --out <exe dir>/hd --tmp <a disk> \
-        --model-scale 4 --batch 10 --list logo.txt --force --unpremultiply \
+        --model-scale 4 --batch 10 --list logo.txt --force \
         --upscaler-dir "realesrgan-ncnn-vulkan -i {indir} -o {outdir} -s {scale} -n realesrgan-x4plus"
 
-with `logo.txt` naming `ez2ac_logo.abm`, `_glow` and `_mask`. The option is
-for art whose mask is its own edge; it is not on by default.
+with `logo.txt` naming `ez2ac_logo.abm`, `_glow` and `_mask`. Read the
+clip's blend before deciding how a plate's edge should be built: a viewer
+shows the file on a colour, the game shows it through the blend.
