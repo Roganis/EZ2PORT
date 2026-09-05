@@ -1257,6 +1257,13 @@ static void fx_free(FxPanel *fx)
  * stays joined - and the field itself decides whether it means anything: a
  * chart with nothing in P2's key bank plays one book regardless. */
 static int g_p2_join;
+/* THE SEAT: which START opened the credit. 1 is a one-player game on the
+ * 2P side - the input module swaps the banks for the credit (ezInputSeat),
+ * the play field loads the mirrored STYLE_<mode>1_1.pvi, the lights take
+ * the right-hand panel. The original seats the director on the side whose
+ * START it saw; the port played every credit on 1P's (title.c's comment,
+ * before 2026-09-05). */
+static int g_seat;
 /* THE CREDIT COUNTER - Obj40C180's have/need, see ez2/credit.h. Free play
  * is need == 0, not "no counter": the title's START arm still reads it. */
 static ez2_credit g_credit;
@@ -1320,7 +1327,7 @@ static void lights_frame(int shape, const char *mode_name)
 
     ez2_lights_screen(shape);
     ez2_lights_mode(mi, mi == 4 || mi == 5 || mi == 8 || mi == 9);
-    ez2_lights_players(1, g_p2_join);
+    ez2_lights_players(g_seat ? g_p2_join : 1, g_seat ? 1 : g_p2_join);
     ez2_lights_credit(ez2_credit_enough(&g_credit));
     ez2_lights_frame(tick);
 }
@@ -8411,6 +8418,7 @@ static int run_title(const char *root, const char *exe, const char *shot,
                 title_start(bgm, snd_start);
                 if (!go) {
                     go = 1;
+                    g_seat = side;
                     go_frame = frames;
                     snd_bgm_after   = bgm ? ezSoundPlaying(bgm) : -1;
                     snd_start_after = snd_start ? ezSoundPlaying(snd_start) : -1;
@@ -10044,7 +10052,10 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
          * variant CV2 does not ship. */
         int style = cv2 ? 1 : g_mix_style + 1;
 
-        g_skin = ez2_skin_load_ex(root, skin_mode, 0, po[0].black,
+        /* a one-player credit on the 2P side plays the MIRRORED field,
+         * STYLE_<mode>1_1.pvi - the input banks are swapped for the credit,
+         * so the lanes still read 1P's channels */
+        g_skin = ez2_skin_load_ex(root, skin_mode, (g_seat && !duo) ? 1 : 0, po[0].black,
                                   po[0].note_style, style, cv2);
         if (g_skin)
             printf("skin: %s's own STYLE_%s%d_0.pvi%s - the game's field\n",
@@ -12481,6 +12492,7 @@ tables_done:
     ezAudioBackend(g_cfg.audio, g_cfg.audio_device);
     ezAudioMasterVolume(g_cfg.volume);
     ezSetVsync(g_cfg.vsync);
+    ezInputDebounce(g_cfg.debounce);
     ezAudioInit();
     if (g_cfg.audio != EZ2_AUDIO_SHARED) {
         int live = ezAudioActiveBackend();
@@ -12692,7 +12704,10 @@ tables_done:
                         break;
                 }
                 g_p2_join = 0;   /* each credit starts one-player; the title seats a second */
+                g_seat = 0;
+                ezInputSeat(0);
                 titled = run_title(root, exe, shot, auto_play, fast);
+                ezInputSeat(g_seat);     /* the credit's side, for every screen after the title */
 
                 if (g_title_probe) {
                     rc = 0;

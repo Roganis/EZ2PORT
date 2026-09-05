@@ -188,8 +188,47 @@ static int           g_forced[EZ_IN_COUNT];   /* raised by ez2_input_channel */
 static EzInputEvent  g_queue[EVENT_QUEUE];
 static int           g_queue_head, g_queue_count;
 
+/* THE SEAT. A credit opened from 2P's START alone is a one-player game on
+ * the 2P side: the field on the right, 2P's keys, 2P's turntable, and
+ * every menu answering to that panel. Rather than teach every screen a
+ * side, the two banks are SWAPPED here, at the seam, for the whole credit:
+ * the game sees 1P's channels, the player is sitting at 2P's. The state
+ * underneath stays physical; only what leaves this module is renamed. */
+static int g_seat;
+
+static int seat_map(int ch)
+{
+    if (!g_seat)
+        return ch;
+    if (ch >= EZ_IN_KEY1 && ch <= EZ_IN_START)
+        return ch - EZ_IN_KEY1 + EZ_IN_P2_KEY1;
+    if (ch >= EZ_IN_P2_KEY1 && ch <= EZ_IN_P2_START)
+        return ch - EZ_IN_P2_KEY1 + EZ_IN_KEY1;
+    return ch;
+}
+
+void ezInputSeat(int side)
+{
+    g_seat = side ? 1 : 0;
+}
+
+/* THE DEBOUNCE. A worn microswitch chatters for a few milliseconds on the
+ * way down and on the way up, and each chatter is a press: a double or a
+ * triple on one hit (the cabinet, 2026-09-05). An edge is taken at once,
+ * so it costs no latency; a second edge on the same channel within the
+ * window is ignored, and the level is re-read every frame, so a real
+ * change inside the window still lands as soon as it ends. 0 turns it off. */
+static unsigned int g_debounce_ms = 8;
+static unsigned int g_last_edge[EZ_IN_COUNT];
+
+void ezInputDebounce(int ms)
+{
+    g_debounce_ms = ms < 0 ? 0 : (unsigned int)ms;
+}
+
 static void emit(int ch, int down, unsigned int time_ms)
 {
+    ch = seat_map(ch);
     if (g_queue_count >= EVENT_QUEUE)
         return;
     {
@@ -238,6 +277,10 @@ static void resolve(int ch, unsigned int time_ms)
 
     if (now == g_down[ch])
         return;
+    if (g_debounce_ms && g_last_edge[ch] &&
+        time_ms - g_last_edge[ch] < g_debounce_ms)
+        return;                         /* chatter: the level is read again next frame */
+    g_last_edge[ch] = time_ms ? time_ms : 1;
     g_down[ch] = now;
     emit(ch, now, time_ms);
 }
@@ -334,7 +377,7 @@ int ezInputDown(int channel)
     bind_defaults();
     if (channel < 0 || channel >= EZ_IN_COUNT)
         return 0;
-    return g_down[channel];
+    return g_down[seat_map(channel)];
 }
 
 int ezInputEvents(EzInputEvent *out, int max)

@@ -30,6 +30,7 @@
  *     Volume    = 80           ; master gain, percent; 100 = unity
  *     Fullscreen = on          ; off | on
  *     Vsync     = on           ; off | on: the swap waits for the refresh
+ *     Debounce  = 8            ; ms of switch chatter ignored after an edge; 0 = off
  *     BGA       = cover        ; cover | native | backdrop
  *     UI        = bg           ; bg | center | cover
  *     Audio     = exclusive    ; shared | exclusive
@@ -111,6 +112,10 @@ typedef struct ez2_portcfg {
      * cabinet - instead of 230 torn ones (the cabinet trace, 2026-09-05).
      * Off shows the machine's own rate. */
     int  vsync;
+    /* `Debounce = 8`: milliseconds after an edge during which a second edge
+     * on the same input is chatter, not a press. A worn microswitch on the
+     * cabinet doubled and tripled a hit (2026-09-05). 0 = off. */
+    int  debounce;
 } ez2_portcfg;
 
 /* What the port does with no settings file at all: a 4:3 window, cover, bg,

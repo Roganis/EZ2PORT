@@ -171,6 +171,70 @@ static void test_analog(void)
           "an unbound turntable rests at the middle of the encoder's range");
 }
 
+/* THE DEBOUNCE: a second edge within the window is chatter and is dropped,
+ * the first edge is never delayed, and a change that outlives the window
+ * lands when the level is next read. */
+static void test_debounce(void)
+{
+    const char *one[1] = { "D" };
+    EzInputEvent ev[8];
+
+    ezBindControls(EZ_IN_KEY3, one, 1);
+    drain();
+    ezInputDebounce(8);
+    ez2_input_key(SDL_SCANCODE_D, 1, 1000);
+    check(ezInputEvents(ev, 8) == 1 && ev[0].down == 1 && ev[0].time_ms == 1000,
+          "the press lands at once");
+    ez2_input_key(SDL_SCANCODE_D, 0, 1002);         /* chatter */
+    ez2_input_key(SDL_SCANCODE_D, 1, 1004);         /* chatter */
+    check(ezInputEvents(ev, 8) == 0 && ezInputDown(EZ_IN_KEY3),
+          "two bounces inside the window are nothing");
+    ez2_input_key(SDL_SCANCODE_D, 0, 1040);
+    check(ezInputEvents(ev, 8) == 1 && ev[0].down == 0 && ev[0].time_ms == 1040,
+          "the real release, past the window, lands");
+    ez2_input_key(SDL_SCANCODE_D, 1, 1043);         /* chatter on the way up */
+    check(ezInputEvents(ev, 8) == 0 && !ezInputDown(EZ_IN_KEY3),
+          "a bounce on release is nothing either");
+    ez2_input_key(SDL_SCANCODE_D, 0, 1050);         /* level settles */
+    ez2_input_key(SDL_SCANCODE_D, 1, 1100);
+    check(ezInputEvents(ev, 8) == 1 && ev[0].down == 1,
+          "the next real press lands");
+    ez2_input_key(SDL_SCANCODE_D, 0, 1200);
+    drain();
+    ezInputDebounce(0);
+}
+
+/* THE SEAT: with side 1 the banks swap in everything reported - a press on
+ * 2P's key 1 is 1P's key 1 to the game, and ezInputDown agrees. */
+static void test_seat(void)
+{
+    const char *p1[1] = { "E" }, *p2[1] = { "F" };
+    EzInputEvent ev[8];
+
+    ezBindControls(EZ_IN_KEY1, p1, 1);
+    ezBindControls(EZ_IN_P2_KEY1, p2, 1);
+    drain();
+    ezInputSeat(1);
+    ez2_input_key(SDL_SCANCODE_F, 1, 2000);
+    check(ezInputEvents(ev, 8) == 1 && ev[0].channel == EZ_IN_KEY1 && ev[0].down,
+          "2P's key 1 reports as 1P's under seat 1");
+    check(ezInputDown(EZ_IN_KEY1) && !ezInputDown(EZ_IN_P2_KEY1),
+          "and the level reads the same way");
+    ez2_input_key(SDL_SCANCODE_F, 0, 2100);
+    drain();
+    ez2_input_key(SDL_SCANCODE_E, 1, 2200);
+    check(ezInputEvents(ev, 8) == 1 && ev[0].channel == EZ_IN_P2_KEY1,
+          "1P's key 1 reports as 2P's");
+    ez2_input_key(SDL_SCANCODE_E, 0, 2300);
+    drain();
+    ezInputSeat(0);
+    ez2_input_key(SDL_SCANCODE_F, 1, 2400);
+    check(ezInputEvents(ev, 8) == 1 && ev[0].channel == EZ_IN_P2_KEY1,
+          "seat 0 restores the banks");
+    ez2_input_key(SDL_SCANCODE_F, 0, 2500);
+    drain();
+}
+
 int main(void)
 {
     /* The resolver is backend code but needs no window; the harness asks for
@@ -180,11 +244,14 @@ int main(void)
         return 77;
     }
 
+    ezInputDebounce(0);      /* the timing cases tap faster than a switch chatters */
     test_or();
     test_timing();
     test_repeat();
     test_specs();
     test_analog();
+    test_debounce();
+    test_seat();
 
     SDL_Quit();
     printf(failures ? "\nFAILED (%d)\n" : "\nPASSED\n", failures);

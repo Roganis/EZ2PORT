@@ -538,6 +538,13 @@ int  ezAnalogPos(int tt);
 /* Signed movement since the last call, which this clears - the select wheel
  * wants deltas, not a position (ez2/selectwheel.h's accumulator). */
 int  ezAnalogDelta(int tt);
+/* The seat: 1 swaps the 1P and 2P banks (keys, scratch, pedal, START) in
+ * everything this module reports, for a one-player credit opened from 2P's
+ * START - the game keeps seeing 1P, the player sits at 2P. 0 restores. */
+void ezInputSeat(int side);
+/* Microswitch debounce: a second edge on a channel within `ms` of the last
+ * is ignored. The first edge is never delayed. 0 turns it off. */
+void ezInputDebounce(int ms);
 /* 1 when the turntable is the VIRTUAL one driven by the scratch keys (vtt:)
  * - its movement is those keys, so a menu's accumulator must not step on it
  * a second time. */
