@@ -8258,6 +8258,7 @@ static int run_title(const char *root, const char *exe, const char *shot,
         credit_plate_draw(root);
         draw_fade(fade_level(&fd, frames));
         ezEndFrame();
+        take_shot(shot);          /* --screen title --shot FILE [--shot-skip N] */
         if (g_title_probe) {
             int lv = ezFrameLuma();
 

@@ -85,6 +85,21 @@ static int   g_clip[4];       /* x, y, w, h in canvas coordinates */
 
 static GLint u_screen, u_colorop, u_colorarg1, u_colorarg2;
 static GLint u_alphaop, u_alphaarg1, u_alphaarg2, u_stagecount;
+/* COVERAGE INTO COLOUR. A texture from the HD pack or the native text has a
+ * SOFT alpha edge, where the game's own 24-bit art has a hard keyed one.
+ * The cabinet's blends mostly never read the source alpha: the credit box
+ * and the title logo draw ADDITIVE (2/2), a mask draws DESTCOLOR (9/6),
+ * ZERO/SRCCOLOR (1/3). Sample such a texture as stored and the colour the
+ * pack tool painted UNDER a half-transparent edge texel (its bleed, so the
+ * filter never sees the key's black) adds at full strength: a coloured
+ * line round the FREE PLAY box's rounded ends (the owner, 2026-09-05).
+ * Multiplying the sampled colour by its alpha - premultiplying - makes
+ * every blend see colour times coverage, which for a hard-keyed game
+ * texture changes nothing (alpha is 0 or 1) and for a soft edge is the
+ * only correct reading. NOT under a SRCALPHA blend, which applies the
+ * coverage itself; there it would apply twice. */
+static GLint u_premul;
+static int   g_premul;
 static GLint u_tex0, u_tex1;
 
 /* ---- shaders ------------------------------------------------------------ */
@@ -128,6 +143,7 @@ static const char *kFragmentSrc =
 "uniform int uAlphaArg1[2];\n"
 "uniform int uAlphaArg2[2];\n"
 "uniform int uStageCount;\n"
+"uniform int uPremul;\n"
 "\n"
 "vec4 pickArg(int arg, vec4 texc, vec4 diffuse, vec4 current) {\n"
 "    int base = arg & 0x7;\n"
@@ -177,6 +193,7 @@ static const char *kFragmentSrc =
 "           factors say - so a clip posed ONE/ZERO (fish.str in Babydance's\n"
 "           scene) does not paint its black corners. Same here. */\n"
 "        if (s == 0 && texc.a <= 0.0) discard;\n"
+"        if (uPremul == 1) texc.rgb *= texc.a;\n"
 "        vec4 a1c = pickArg(uColorArg1[s], texc, vColor, current);\n"
 "        vec4 a2c = pickArg(uColorArg2[s], texc, vColor, current);\n"
 "        vec4 a1a = pickArg(uAlphaArg1[s], texc, vColor, current);\n"
@@ -240,6 +257,7 @@ static int build_program(void)
     u_alphaarg1  = glGetUniformLocation(g_prog, "uAlphaArg1");
     u_alphaarg2  = glGetUniformLocation(g_prog, "uAlphaArg2");
     u_stagecount = glGetUniformLocation(g_prog, "uStageCount");
+    u_premul     = glGetUniformLocation(g_prog, "uPremul");
     u_tex0       = glGetUniformLocation(g_prog, "uTex0");
     u_tex1       = glGetUniformLocation(g_prog, "uTex1");
     glUniform1i(u_tex0, 0);
@@ -337,11 +355,27 @@ static GLenum gl_blend(int f)
 
 void ezSetBlend(int srcFactor, int dstFactor)
 {
+    int premul;
+
     g_src_blend = srcFactor;
     g_dst_blend = dstFactor;
     glEnable(GL_BLEND);
     glBlendFuncSeparate(gl_blend(srcFactor), gl_blend(dstFactor),
                         gl_blend(srcFactor), gl_blend(dstFactor));
+    /* D3DBLEND_SRCALPHA = 5, SRCALPHASAT = 11: the blend reads the coverage
+     * itself. Everything else gets it folded into the colour (u_premul). */
+    premul = !(srcFactor == 5 || srcFactor == 11);
+    {
+        /* EZ2_NO_PREMUL=1 turns it off, to compare */
+        static int off = -1;
+        if (off < 0) off = getenv("EZ2_NO_PREMUL") != 0;
+        if (off) premul = 0;
+    }
+    if (premul != g_premul) {
+        g_premul = premul;
+        if (g_prog)
+            glUniform1i(u_premul, g_premul);
+    }
 }
 
 void ezBindTexture(int stage, EzTexture *t)

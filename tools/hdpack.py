@@ -397,6 +397,17 @@ def src_override_exists(args, rel):
     return bool(p) and os.path.exists(p)
 
 
+def is_on_black(args, rel):
+    """`--on-black PAT,PAT`: art a clip draws additive, stored on black."""
+    import fnmatch
+    r = rel.replace("\\", "/").lower()
+    for pat in (args.on_black or "").split(","):
+        pat = pat.strip().lower()
+        if pat and fnmatch.fnmatch(r, pat):
+            return True
+    return False
+
+
 def is_plain(args, rel):
     """The per-file policy: a texture whose path matches one of --plain's
     patterns is resampled with Lanczos instead of the model. Text a few
@@ -540,20 +551,29 @@ def batch_dir(args, tool, todo):
             # the pairing only puts the two through the same operator.
             m_kind = "m" if (mi is not None and
                              todo[mi][0].replace("\\", "/").lower().endswith("_m.abm")) else "mask"
-            if not decode(tool, src, lo, key=(mi is None or m_kind == "m"),
+            # ON-BLACK ART (`--on-black` patterns): a plate a clip draws ADDITIVE
+            # - the title logo - is stored as colour times coverage on black,
+            # and black is the neutral of an additive draw. Punching the key,
+            # bleeding colour under it and repairing the fringe all put light
+            # where there should be none and left the model a ragged edge to
+            # chase; the raw colour through the model comes out clean. So: no
+            # key, no bleed, no fringe repair, alpha 255 - the shader folds
+            # coverage into colour under every non-alpha blend anyway.
+            on_black = is_on_black(args, rel)
+            if not decode(tool, src, lo, key=(not on_black and (mi is None or m_kind == "m")),
                           override=src_override(args, rel)):
                 tally("undecodable")
                 continue
             im0 = Image.open(lo).convert("RGBA")
             w, h = im0.size
-            cutout = source_is_cutout(im0)
+            cutout = source_is_cutout(im0) and not on_black
             # A LIFTED PLATE IS ART: its words are gone and what thin ink is
             # left is the frame's own rim, which read as text and sent the
             # FREE PLAY box to the sharp resample - blocky round ends in
             # game (the owner, 2026-09-05). A source override never takes
-            # the text rule.
+            # the text rule, and on-black art never does either.
             if not plain and not args.no_text_rule and not src_override_exists(args, rel) \
-               and looks_like_text(im0):
+               and not on_black and looks_like_text(im0):
                 plain = True
                 tally("text -> plain")
             if args.list_text:
@@ -563,8 +583,13 @@ def batch_dir(args, tool, todo):
                         args.list_text.write(todo[mi][0] + "\n")
                 continue
             # bleed BEFORE the upscaler: see `unfringe` for why a keyed
-            # texel's black must not reach the filter
-            bleed(im0, 2).save(lo)
+            # texel's black must not reach the filter - unless the black IS
+            # the art's ground (on-black), where it stays
+            if on_black:
+                im0.putalpha(255)
+                im0.save(lo)
+            else:
+                bleed(im0, 2).save(lo)
             if mi is not None:
                 lm = os.path.join(tmp, "in_%d.png" % mi)
                 if not decode(tool, todo[mi][1], lm, key=False) or Image.open(lm).size != (w, h):
@@ -607,7 +632,7 @@ def batch_dir(args, tool, todo):
             if mi is not None:
                 os.replace(lm, os.path.join(indir, "%d.png" % mi))
             groups.setdefault(key_, []).append((i, rel, dst, w, h, mi, cutout,
-                                               rects_for(args, rel), m_kind))
+                                               rects_for(args, rel), m_kind, on_black))
         for (scale, plain), items in groups.items():
             indir = os.path.join(tmp, "in_x%d%s" % (scale, "_plain" if plain else ""))
             outdir = os.path.join(tmp, "out_x%d%s" % (scale, "_plain" if plain else ""))
@@ -623,7 +648,7 @@ def batch_dir(args, tool, todo):
                 cmd = args.upscaler_dir.format(indir=indir, outdir=outdir, scale=ms)
                 print("  x%d: %d textures, running: %s" % (scale, len(items), cmd))
                 subprocess.run(cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            for i, rel, dst, w, h, mi, cutout, boxes, m_kind in items:
+            for i, rel, dst, w, h, mi, cutout, boxes, m_kind, on_black in items:
                 hi = os.path.join(outdir, "%d.png" % i)
                 if not os.path.exists(hi):
                     tally("upscaler failed")
@@ -655,7 +680,7 @@ def batch_dir(args, tool, todo):
                     # given the mask's, everything it draws OUTSIDE the
                     # silhouette - its glow - was discarded at load
                     # (f_time.abm keeps 41% of its light inside its mask).
-                    if m_kind == "mask":
+                    if m_kind == "mask" and not on_black:
                         up.putalpha(Image.eval(m, lambda v: 255 - v) if inverted else m)
                         if args.unpremultiply:
                             # THE ART WAS DRAWN ON BLACK: a texel half covered
@@ -673,7 +698,10 @@ def batch_dir(args, tool, todo):
                     mrgb = m.convert("RGB").convert("RGBA")
                     write_abm32(todo[mi][2], mrgb.tobytes(), mrgb.width, mrgb.height)
                     tally("mask")
-                up = unfringe(up, 2 * scale) if cutout else bleed(up, 2 * scale)
+                if on_black:
+                    up.putalpha(255)
+                else:
+                    up = unfringe(up, 2 * scale) if cutout else bleed(up, 2 * scale)
                 write_abm32(dst, up.tobytes(), up.size[0], up.size[1])
                 tally("ok")
     return counts
@@ -767,6 +795,9 @@ def main():
     ap.add_argument("--src", default="",
                     help="a folder of PNGs that stand in for decoded sources, <DIR>/<rel>.png - "
                          "the plates tools/textlift.py took the words out of")
+    ap.add_argument("--on-black", default="",
+                    help="patterns of plates a clip draws ADDITIVE on black (the title logo): no key, "
+                         "no bleed, no fringe repair, alpha 255 - the raw colour through the model")
     ap.add_argument("--unpremultiply", action="store_true",
                     help="for a colour+_mask pair: divide the colour by the mask's coverage - art "
                          "drawn on black keeps a dark rim round its edges at 4x otherwise. The "

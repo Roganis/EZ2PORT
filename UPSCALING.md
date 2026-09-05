@@ -581,14 +581,30 @@ silhouette - measured against the game's keyed plates, neither way cuts an
 art texel, but the plate's alpha is not the mask's business: the game lays
 the mask under it at DESTCOLOR and draws the plate additive on top.
 
-**The title logo is NOT in the pack, and the port filters linearly now.**
-Every model and every resampler left the logo rougher than the game's own
-file drawn bilinear at the window's scale - the ring round the 2 stayed
-coarse, the faces mottled, the edges ragged. The reason the file looked
-worse in the port than that comparison suggested is that the port drew
-the game's own textures with NEAREST filtering ("a fixed 640x480 target"),
-where the cabinet's device sets LINEAR (@0x405f80:169). Linear now, in
-both backends, for every texture; the logo trio is removed from the pack
-so the file draws. Read a clip's blend before building any plate's edge:
-logo.str draws the logo ADDITIVE over its mask at DESTCOLOR, so its
-on-black colour is right as stored and `--unpremultiply` would add a halo.
+**The title logo: raw colour through the photo model (`--on-black`), and
+the port filters linearly and premultiplies.** Three findings, in the order
+they were forced. The port drew the game's own textures with NEAREST
+filtering ("a fixed 640x480 target"), where the cabinet's device sets
+LINEAR (@0x405f80:169) - every sprite not in the pack was blocky at any
+real window. Linear now, in both backends. Then: logo.str draws the logo
+ADDITIVE over its mask at DESTCOLOR, so the file is colour times coverage
+on black, and black is the neutral of an additive draw - punching the
+key, bleeding colour under it and repairing the fringe put light where
+there should be none and left every model a ragged edge to chase; the raw
+colour through `realesrgan-x4plus` at its native 4x, downsampled to the
+pack's 2x, comes out with a clean ring and clean faces. That is
+`--on-black PAT`: no key, no bleed, no fringe repair, alpha 255. And the
+GL shader multiplies a sampled colour by its alpha under every blend that
+does not read the source alpha itself (2/2, 2/1, 9/6, 1/3 - not 5/6), so
+a pack texture with a soft edge adds colour times coverage: the coloured
+lines round the FREE PLAY box's rounded ends were the tool's bleed under a
+half-transparent edge adding at full strength. `EZ2_NO_PREMUL=1` turns it
+off to compare.
+
+    tools/hdpack.py --root "<game root>" --out <exe dir>/hd --tmp <a disk> \
+        --model-scale 4 --batch 10 --list logo.txt --force \
+        --on-black "*title/logo/ez2ac_logo*" \
+        --upscaler-dir "realesrgan-ncnn-vulkan -i {indir} -o {outdir} -s {scale} -n realesrgan-x4plus"
+
+Read a clip's blend before deciding how a plate's edge should be built:
+a viewer shows the file on a colour, the game shows it through the blend.
