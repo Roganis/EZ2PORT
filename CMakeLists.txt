@@ -179,6 +179,7 @@ add_custom_target(ez2_text ALL
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
           ${CMAKE_CURRENT_SOURCE_DIR}/text/manifest.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/text/manifest.songs.ini
+          ${CMAKE_CURRENT_SOURCE_DIR}/text/manifest.lift.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.en.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.fr.ini
@@ -242,6 +243,7 @@ function(ez2_dropin_target)
        COMMAND ${CMAKE_COMMAND} -E copy_if_different
                ${CMAKE_CURRENT_SOURCE_DIR}/text/manifest.ini
                ${CMAKE_CURRENT_SOURCE_DIR}/text/manifest.songs.ini
+               ${CMAKE_CURRENT_SOURCE_DIR}/text/manifest.lift.ini
                ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.ini
                ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.en.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.fr.ini

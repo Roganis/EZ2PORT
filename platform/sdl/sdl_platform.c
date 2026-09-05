@@ -261,6 +261,7 @@ static void split_argb(unsigned int argb, Uint8 *r, Uint8 *g, Uint8 *b, Uint8 *a
 /* ---- textures ----------------------------------------------------------- */
 
 static EzTexture *texture_from_hd_pack(const char *resolved);
+static EzTexture *texture_over_base(const char *resolved, const char *rel);
 
 /* An RGBA buffer as a texture, with the LOGICAL size the draws see kept
  * apart from the texel count - the native-text path (ez2/textspec.h) and the
@@ -373,6 +374,10 @@ EzTexture *ezTextureLoad(const char *path)
         if (ezPathAssetRel(resolved, rel, (int)sizeof rel) && ez2_textspec_has(rel)) {
             int scale = 1, tw, th, lw, lh, ww = 0, wh = 0;
             unsigned char *rgba;
+            if (ez2_textspec_over_base(rel)) {
+                t = texture_over_base(resolved, rel);
+                if (t) { fclose(f); return t; }
+            }
             if (g_window)
                 SDL_GetWindowSizeInPixels(g_window, &ww, &wh);
             if (ww > 0)
@@ -482,6 +487,69 @@ void ezTextureFree(EzTexture *t)
 
 /* The HD pack's texture for a resolved game path (platform.h), linear
  * filtered, at the original's logical size; NULL when the pack has none. */
+/* A LIFTED PLATE (the GL backend's texture_over_base, same contract): the
+ * words rendered over the pack's cleaned copy, or over the game's own file
+ * keyed when the pack has none. */
+static int read_abm_file(const char *path, ez2_image *img)
+{
+    FILE *f = fopen(path, "rb");
+    unsigned char *bytes;
+    long sz;
+    size_t n;
+    int ok;
+
+    if (!f)
+        return 0;
+    fseek(f, 0, SEEK_END); sz = ftell(f); fseek(f, 0, SEEK_SET);
+    if (sz <= 0) { fclose(f); return 0; }
+    bytes = (unsigned char *)malloc((size_t)sz);
+    if (!bytes) { fclose(f); return 0; }
+    n = fread(bytes, 1, (size_t)sz, f);
+    fclose(f);
+    ok = ez2_abm_decode(bytes, n, img) == EZ2_ABM_OK;
+    free(bytes);
+    return ok;
+}
+
+static EzTexture *texture_over_base(const char *resolved, const char *rel)
+{
+    char hd[1024], head[0x36];
+    ez2_image img;
+    int lw = 0, lh = 0, bpp, ver, have = 0;
+    unsigned char *rgba;
+    EzTexture *t = 0;
+    FILE *f;
+
+    f = fopen(resolved, "rb");
+    if (f) {
+        size_t n = fread(head, 1, sizeof head, f);
+        fclose(f);
+        if (n == sizeof head && ez2_abm_probe((unsigned char *)head, n, &lw, &lh, &bpp, &ver) != EZ2_ABM_OK)
+            lw = lh = 0;
+        if (lh < 0) lh = -lh;
+    }
+    if (ezHdPack() && ezPathHdResolve(resolved, hd, (int)sizeof hd) && read_abm_file(hd, &img)) {
+        if (!img.has_alpha && img.bpp < 32)
+            ez2_image_punch_key(&img, 0);
+        have = 1;
+    }
+    if (!have) {
+        if (!read_abm_file(resolved, &img))
+            return 0;
+        if (!img.has_alpha)
+            ez2_image_punch_key(&img, 0);
+        lw = img.width; lh = img.height;
+    }
+    if (lw <= 0) { lw = img.width; lh = img.height; }
+    rgba = ez2_textspec_render_over(rel, img.rgba, img.width, img.height, lw, lh);
+    if (rgba) {
+        t = texture_from_rgba_ex(rgba, img.width, img.height, lw, lh, 1);
+        free(rgba);
+    }
+    ez2_image_free(&img);
+    return t;
+}
+
 static EzTexture *texture_from_hd_pack(const char *resolved)
 {
     char hd[1024];

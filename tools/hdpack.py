@@ -385,6 +385,13 @@ def looks_like_text(img):
     return (1.0 - core.sum() / n) > 0.6
 
 
+def src_override(args, rel):
+    """`--src DIR`: `<DIR>/<rel>.png` replaces the decoded game source."""
+    if not args.src:
+        return None
+    return os.path.join(args.src, rel.replace("\\", "/") + ".png")
+
+
 def is_plain(args, rel):
     """The per-file policy: a texture whose path matches one of --plain's
     patterns is resampled with Lanczos instead of the model. Text a few
@@ -438,15 +445,23 @@ def pair_masks(todo):
     return pairs
 
 
-def decode(tool, src, out, key):
+def decode(tool, src, out, key, override=None):
     """`key` True: punch the game's own black key (a 24-bit source's cutout).
     False: `--no-key`, the texel's own alpha and nothing else.
+
+    `override`: a PNG that stands in for the decoded source - a plate
+    tools/textlift.py took the words out of (`--src DIR`, `<DIR>/<rel>.png`,
+    RGBA with the key already punched). Copied as it is; no decode.
 
     THE MIDDLE OPTION IS A TRAP. `ez2asset png` with NO flag keys by a border
     HEURISTIC that includes white, and it overwrites the alpha channel of a
     32-bit file that already has one - so reading a PACK texture back that way
     replaces its antialiased edge with a hard cutout derived from its colours.
     `--repair` did exactly that once."""
+    if override and os.path.exists(override):
+        import shutil
+        shutil.copyfile(override, out)
+        return True
     flag = ["--key-black"] if key else ["--no-key"]
     argv = [tool, "png"] + flag + [src, out]
     rc = subprocess.run(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -520,7 +535,8 @@ def batch_dir(args, tool, todo):
             # the pairing only puts the two through the same operator.
             m_kind = "m" if (mi is not None and
                              todo[mi][0].replace("\\", "/").lower().endswith("_m.abm")) else "mask"
-            if not decode(tool, src, lo, key=(mi is None or m_kind == "m")):
+            if not decode(tool, src, lo, key=(mi is None or m_kind == "m"),
+                          override=src_override(args, rel)):
                 tally("undecodable")
                 continue
             im0 = Image.open(lo).convert("RGBA")
@@ -724,6 +740,9 @@ def main():
                          "(--plain-filter) instead of the model - text a few pixels high, which the "
                          "model reinvents; default *font*")
     ap.add_argument("--list", default="", help="a file of relative .abm paths to build, instead of --only")
+    ap.add_argument("--src", default="",
+                    help="a folder of PNGs that stand in for decoded sources, <DIR>/<rel>.png - "
+                         "the plates tools/textlift.py took the words out of")
     ap.add_argument("--list-text", default="",
                     help="do not build: write to this file the textures the text rule (thin strokes on "
                          "a flat ground -> the sharp resample) would route past the model, so an "

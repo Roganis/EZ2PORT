@@ -70,6 +70,19 @@ int ez2_textspec_count(void);
  * .bmp or .abm - has an entry (a plate or a mask twin). */
 int ez2_textspec_has(const char *rel);
 
+/* 1 if `rel`'s entry is `base = pack`: its words go OVER the plate's own art
+ * (the HD pack's cleaned copy, or the game's file), and the loader renders
+ * it through ez2_textspec_render_over. */
+int ez2_textspec_over_base(const char *rel);
+
+/* The entry's lines composited over `base` - top-down RGBA, `bw` x `bh`,
+ * which is the tile `lw` x `lh` at some integer scale; the lines render at
+ * that scale. malloc'd, `bw` x `bh`; NULL when there is no entry, no face,
+ * or the sizes make no sense. */
+unsigned char *ez2_textspec_render_over(const char *rel,
+                                        const unsigned char *base, int bw, int bh,
+                                        int lw, int lh);
+
 /* Render the entry for `rel` `scale` times larger than its tile: top-down
  * RGBA, malloc'd, `*w` x `*h` = tile x scale; `*lw`,`*lh` the tile. A plate
  * carries its coverage in the colour (the game's plates are colour-keyed

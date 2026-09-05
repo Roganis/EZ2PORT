@@ -663,6 +663,93 @@ static EzTexture *texture_from_rgba(const unsigned char *rgba, int w, int h)
  * logical size, or NULL when the pack has none (platform.h). The pack's
  * files carry real alpha (32-bit .abm), so the colour key is not punched
  * unless the file turns out to be flat 24-bit art. */
+/* The HD pack's pixels for a resolved game texture, decoded and keyed as the
+ * pack means them, with the original's logical size; 0 when the pack has
+ * none. The caller frees `img`. */
+static int hd_pack_image(const char *resolved, ez2_image *img, int *lw_out, int *lh_out)
+{
+    char hd[1024];
+    unsigned char *bytes, head[0x36];
+    size_t n;
+    long sz;
+    FILE *f;
+    int lw = 0, lh = 0, bpp, ver;
+
+    if (!ezPathHdResolve(resolved, hd, (int)sizeof hd))
+        return 0;
+    f = fopen(resolved, "rb");
+    if (f) {
+        n = fread(head, 1, sizeof head, f);
+        fclose(f);
+        if (n == sizeof head && ez2_abm_probe(head, n, &lw, &lh, &bpp, &ver) != EZ2_ABM_OK)
+            lw = lh = 0;
+        if (lh < 0) lh = -lh;
+    }
+    f = fopen(hd, "rb");
+    if (!f)
+        return 0;
+    fseek(f, 0, SEEK_END);
+    sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz <= 0) { fclose(f); return 0; }
+    bytes = (unsigned char *)malloc((size_t)sz);
+    if (!bytes) { fclose(f); return 0; }
+    n = fread(bytes, 1, (size_t)sz, f);
+    fclose(f);
+    if (ez2_abm_decode(bytes, n, img) != EZ2_ABM_OK) {
+        SDL_Log("hd pack: %s is not an .abm", hd);
+        free(bytes);
+        return 0;
+    }
+    free(bytes);
+    if (!img->has_alpha && img->bpp < 32)
+        ez2_image_punch_key(img, 0);
+    *lw_out = lw > 0 ? lw : img->width;
+    *lh_out = lh > 0 ? lh : img->height;
+    return 1;
+}
+
+/* A LIFTED PLATE: art the words were taken out of (tools/textlift.py), the
+ * words rendered back over the pack's upscaled copy - or over the game's
+ * own file, keyed, when the pack has no copy. */
+static EzTexture *texture_over_base(const char *resolved, const char *rel)
+{
+    ez2_image img;
+    int lw, lh, have = 0;
+    unsigned char *rgba;
+    EzTexture *t = 0;
+
+    if (ezHdPack() && hd_pack_image(resolved, &img, &lw, &lh))
+        have = 1;
+    if (!have) {
+        FILE *f = fopen(resolved, "rb");
+        unsigned char *bytes;
+        long sz;
+        size_t n;
+
+        if (!f)
+            return 0;
+        fseek(f, 0, SEEK_END); sz = ftell(f); fseek(f, 0, SEEK_SET);
+        if (sz <= 0) { fclose(f); return 0; }
+        bytes = (unsigned char *)malloc((size_t)sz);
+        if (!bytes) { fclose(f); return 0; }
+        n = fread(bytes, 1, (size_t)sz, f);
+        fclose(f);
+        if (ez2_abm_decode(bytes, n, &img) != EZ2_ABM_OK) { free(bytes); return 0; }
+        free(bytes);
+        if (!img.has_alpha)
+            ez2_image_punch_key(&img, 0);
+        lw = img.width; lh = img.height;
+    }
+    rgba = ez2_textspec_render_over(rel, img.rgba, img.width, img.height, lw, lh);
+    if (rgba) {
+        t = texture_from_rgba_ex(rgba, img.width, img.height, lw, lh, 1);
+        free(rgba);
+    }
+    ez2_image_free(&img);
+    return t;
+}
+
 static EzTexture *texture_from_hd_pack(const char *resolved)
 {
     char hd[1024];
@@ -811,6 +898,12 @@ static EzTexture *texture_load_inner(const char *path)
         if (ezPathAssetRel(resolved, rel, (int)sizeof rel) && ez2_textspec_has(rel)) {
             int scale = 1, tw, th, lw, lh;
             unsigned char *rgba;
+            if (ez2_textspec_over_base(rel)) {
+                t = texture_over_base(resolved, rel);
+                if (getenv("EZ2_TRACE_TEXTURES"))
+                    fprintf(stderr, "  text over base: %s\n", t ? "rendered" : "no base or face");
+                if (t) { fclose(f); return t; }
+            }
             if (g_out_w > 0)
                 scale = (g_out_w + ez_canvas_w() - 1) / ez_canvas_w();
             if (scale < 1) scale = 1;

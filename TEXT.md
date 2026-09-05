@@ -204,3 +204,42 @@ manifest entry whose file does not exist the same way it renders one whose
 file does - the game's file only ever said the texture exists, and the
 manifest can say that too. `cat.custom` and `ver.custom` are their keys, so
 a strings file can translate them.
+
+## 9. Lifted plates: art with words on it (2026-09-05)
+
+A plate like `system/Common/freeplay.abm` is a box with FREE PLAY painted
+on it. Upscaled whole, the model reinvents the letters; resampled plainly,
+they stay pixels. `tools/textlift.py` lifts the words off:
+
+1. decode the plate with the game's key;
+2. read the words and their boxes with tesseract (`eng`, on an inverted
+   4x copy);
+3. mask the ink inside the boxes and fill it through ComfyUI's
+   `Resynthesize` node (comfyui-resynthesizer: a content-aware fill, no
+   diffusion model, a second per plate);
+4. write the cleaned plate to `build/hdsrc/<rel>.png`, which `hdpack.py
+   --src build/hdsrc` upscales in place of the game's file;
+5. append a section to `text/manifest.lift.ini` with `base = pack` and one
+   line per text line - baseline and cap off the boxes, centred when the
+   box straddles the plate's centre, the ink's own colour - and the words
+   as `lift.<stem>` keys in `strings.ini`, so a language file can override
+   them.
+
+`base = pack` is the new manifest key: the loader takes the HD pack's copy
+of the plate (or the game's file, keyed, without a pack) and renders the
+lines OVER it at the pack's scale (`ez2_textspec_render_over`), so the
+art is the upscaler's and the words are the font's. Without a pack the
+words render over the 640-space art, which is still sharper than the
+bitmap's letters.
+
+    export TESSDATA_PREFIX=~/.local/share/tessdata     # eng.traineddata there
+    tools/textlift.py --root "<game root>" --src build/hdsrc \
+        --manifest text/manifest.lift.ini --strings text/strings.ini \
+        --asset build/ez2asset --review system/Common/freeplay.abm   # look first
+    tools/textlift.py ... system/Common/freeplay.abm                  # then lift
+    tools/hdpack.py --root "<game root>" --out build/hd --src build/hdsrc \
+        --list <the lifted rels> --force ...                          # and upscale
+
+ComfyUI: `~/ComfyUI`, its own `.venv`, `python main.py --bf16-vae`; the
+node needed `scikit-image` and `resynthesizer` in that venv. The desktop GPU
+GRE is seen natively by the ROCm torch build, no override variables.

@@ -36,6 +36,7 @@ typedef struct {
     int  nrun;
     Run  run[MAX_RUNS];
     int  mask_of;                       /* a mask twin: the plate's index; else -1 */
+    int  over_base;                     /* `base = pack`: the lines go OVER the art */
 } Entry;
 
 typedef struct {
@@ -282,6 +283,14 @@ static int read_manifest(const char *path)
                 sscanf(val, "%d,%d", &cur->w, &cur->h);
             } else if (strcmp(key, "line") == 0) {
                 parse_line(cur, val);
+            } else if (strcmp(key, "base") == 0) {
+                /* `base = pack`: the plate is ART WITH WORDS ON IT. The art
+                 * comes from the HD pack (tools/textlift.py cleaned the
+                 * words out of the source before the upscale) and the lines
+                 * render over it at the pack's own scale; the loader asks
+                 * ez2_textspec_over_base and composites. Without a pack
+                 * copy the game's file is the base. */
+                cur->over_base = 1;
             } else if (strcmp(key, "mask") == 0) {
                 if (nm == mcap) {
                     int nc = mcap ? mcap * 2 : 16;
@@ -454,6 +463,10 @@ int ez2_textspec_load(const char *dir, const char *lang)
      * so the hand-written manifest stays readable. Optional. */
     snprintf(path, sizeof path, "%s/manifest.songs.ini", dir);
     read_manifest(path);
+    /* And the lifted plates - art the words were taken out of, the words
+     * rendered back over it (tools/textlift.py, TEXT.md section 9). */
+    snprintf(path, sizeof path, "%s/manifest.lift.ini", dir);
+    read_manifest(path);
     snprintf(path, sizeof path, "%s/strings.ini", dir);
     read_strings(path);
     if (lang && lang[0]) {
@@ -480,6 +493,66 @@ int ez2_textspec_count(void)
 int ez2_textspec_has(const char *rel)
 {
     return rel && g_n && find_entry(rel) != 0;
+}
+
+int ez2_textspec_over_base(const char *rel)
+{
+    Entry *e = rel && g_n ? find_entry(rel) : 0;
+
+    return e != 0 && e->over_base && e->mask_of < 0;
+}
+
+unsigned char *ez2_textspec_render_over(const char *rel,
+                                        const unsigned char *base, int bw, int bh,
+                                        int lw, int lh)
+{
+    unsigned char *text, *out;
+    int scale, tw, th, tlw, tlh;
+    size_t k, px;
+
+    if (!rel || !base || bw <= 0 || bh <= 0 || lw <= 0)
+        return 0;
+    scale = bw / lw;
+    if (scale < 1) scale = 1;
+    if (scale > 8) scale = 8;
+    text = ez2_textspec_render(rel, scale, &tw, &th, &tlw, &tlh);
+    if (!text)
+        return 0;
+    px = (size_t)bw * (size_t)bh;
+    out = (unsigned char *)malloc(px * 4);
+    if (!out) { free(text); return 0; }
+    memcpy(out, base, px * 4);
+    /* the text's coverage is in its colour (a plate carries alpha 255 where
+     * there is ink), so a source-over by the run's brightness: the ink's
+     * colour at full coverage, the base where there is none */
+    for (k = 0; k < px; k++) {
+        int x = (int)(k % (size_t)bw), y = (int)(k / (size_t)bw);
+        const unsigned char *t;
+        unsigned cov;
+
+        if (x >= tw || y >= th)
+            continue;
+        t = text + ((size_t)y * (size_t)tw + (size_t)x) * 4;
+        if (t[3] == 0)
+            continue;
+        cov = t[0] > t[1] ? t[0] : t[1];
+        if (t[2] > cov) cov = t[2];
+        if (cov == 0)
+            continue;
+        {
+            unsigned char *o = out + k * 4;
+            /* the ink colour is the run's rgb scaled by coverage; recover
+             * it by dividing out the coverage, then lerp */
+            unsigned r = t[0] * 255 / cov, g = t[1] * 255 / cov, b = t[2] * 255 / cov;
+
+            o[0] = (unsigned char)((r * cov + o[0] * (255 - cov)) / 255);
+            o[1] = (unsigned char)((g * cov + o[1] * (255 - cov)) / 255);
+            o[2] = (unsigned char)((b * cov + o[2] * (255 - cov)) / 255);
+            if (o[3] < cov) o[3] = (unsigned char)cov;
+        }
+    }
+    free(text);
+    return out;
 }
 
 /* ---- rendering ------------------------------------------------------------ */
