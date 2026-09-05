@@ -56,7 +56,9 @@ extern "C" {
 #endif
 
 /* The game's constants, named so the tests read like the listing. */
-#define EZ2_WHEEL_HOLD_ARM     0x96   /* ticks held before repeat counts */
+/* 0x96 is 150 MILLISECONDS: heldFor counts ms (effectorinput.cpp reads
+ * `>= 500` as half a second), so the arm is nine frames at 60, not 150. */
+#define EZ2_WHEEL_HOLD_ARM     9      /* frames held (150 ms) before repeat counts */
 #define EZ2_WHEEL_REP_SHORT    0xa    /* repeat counter threshold, count < 8 */
 #define EZ2_WHEEL_REP_LONG     3      /* and count >= 8 */
 /* THE RADIO WHEELS REPEAT DIFFERENTLY. inputRadioMix @0x43cf30 and its three

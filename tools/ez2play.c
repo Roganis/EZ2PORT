@@ -2141,13 +2141,23 @@ static int menu_events(EzInputEvent *ev, int cap)
             continue;
         if (d > 64 || d < -64)
             d = 0;
+        /* THE ORIGINAL'S OWN ACCUMULATOR, NOT A CONSUMED ONE. m40c4b0 throws
+         * the running total away once it is PAST 20 (`limit` = 0x14,
+         * modeselectctor) and then adds the tick's movement; the wheel
+         * handlers test `accum > 10` every tick and never reset it. So a
+         * slow turn steps on every tick the total sits between 11 and 20 -
+         * ten steps for twenty counts - and a fast one about every twelve
+         * counts. Consuming at ten, as this first did, was one step per ten
+         * counts at any speed: "not as sensitive as the original" (the
+         * cabinet, 2026-09-05). */
+        if (acc[tt] > 20 || acc[tt] < -20)
+            acc[tt] = 0;
         acc[tt] += d;
         if (acc[tt] > 10)
             ch = tt == EZ_TT_P2 ? EZ_IN_P2_SCRATCH_UP : EZ_IN_SCRATCH_UP;
         else if (acc[tt] < -10)
             ch = tt == EZ_TT_P2 ? EZ_IN_P2_SCRATCH_DOWN : EZ_IN_SCRATCH_DOWN;
         if (ch) {
-            acc[tt] = 0;
             if (n < cap) {
                 ev[n].channel = ch;
                 ev[n].down    = 1;
@@ -4411,7 +4421,14 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                     int period = st->opt_page == 0 ? 4 : 5;
 
                     (*h)++;
-                    if (*h > 150 && ((*h - 150) % period) == 0 &&
+                    /* THE ARM IS 150 MILLISECONDS, NOT 150 TICKS. heldFor is a
+                     * millisecond count - effectorinput.cpp reads `>= 500` as
+                     * half a second and ez2djupdate2 `>= 5000` as five - so
+                     * `heldFor(8) >= 0x96` arms after 150 ms, nine frames at
+                     * 60. The port held for 150 FRAMES, 2.5 s, which no player
+                     * reached: "the FX buttons can be held to cycle in the
+                     * original" (the cabinet, 2026-09-05). */
+                    if (*h > EZ2_WHEEL_HOLD_ARM && ((*h - EZ2_WHEEL_HOLD_ARM) % period) == 0 &&
                         nev < (int)(sizeof ev / sizeof ev[0])) {
                         memset(&ev[nev], 0, sizeof ev[nev]);
                         ev[nev].channel = ch;
