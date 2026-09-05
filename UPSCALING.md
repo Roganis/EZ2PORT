@@ -580,3 +580,9 @@ sprite. An `_m` pair's plate keeps its own alpha rather than the mask's
 silhouette - measured against the game's keyed plates, neither way cuts an
 art texel, but the plate's alpha is not the mask's business: the game lays
 the mask under it at DESTCOLOR and draws the plate additive on top.
+
+**The title logo goes on the plain route.** `ez2ac_logo.abm` and its glow and
+mask are a big flat-shaded logotype, and the model mottles its faces; Lanczos
+keeps them clean. Rebuilt in place with `--list` of the three files and
+`--plain "*title/logo/*" --plain-filter lanczos`; add that pattern to the
+`--plain` set of a fresh whole-tree build.
