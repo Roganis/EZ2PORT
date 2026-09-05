@@ -462,3 +462,87 @@ The pack rebuilt from this one operator:
   at the run was managing 150 textures a minute with all of it in there. A
   push-pull pyramid fill fixed that in 0.99 s and was still the wrong answer.
   Bounded, the same plate takes 6 s and the run takes thirteen minutes.
+
+## 8. The whole tree, and what covering it turned up (2026-09-05)
+
+Two more passes, split by what the art IS:
+
+    # the art and the photographs - realesrgan-x4plus, at the MODEL's factor
+    tools/hdpack.py --root "<game root>" --out <exe dir>/hd --tmp <a disk> \
+        --model-scale 4 --batch 300 \
+        --only "bg,system/disc,system/discsmall,system/resultdisc,system/eyecatch,\
+system/Channel_Disc,system/Channel_Eyecatch,system/songname,system/RSname,system/preview,\
+system/preview_10radio,system/preview_14radio,system/preview_5radio,system/preview_radio" \
+        --upscaler-dir "realesrgan-ncnn-vulkan -i {indir} -o {outdir} -s {scale} -n realesrgan-x4plus"
+
+    # everything else under system/ - realesr-animevideov3, native factors
+    tools/hdpack.py --root "<game root>" --out <exe dir>/hd --tmp <a disk> \
+        --model-scale 0 --batch 400 --only system \
+        --upscaler-dir "realesrgan-ncnn-vulkan -i {indir} -o {outdir} -s {scale} -n realesr-animevideov3"
+
+**62,151 of the tree's 62,201 textures, 115 GB.** The 50 that are not there
+are 25 colour plates whose `_mask` twin is a different SIZE (`difficulty.abm`
+is 64x64, `difficulty_mask.abm` 32x32 - the tool declines the pair rather
+than guess) and a handful the decoder cannot read. Every one of them falls
+back to the game's own file, which is what a partial pack is for.
+
+**`realesrgan-x4plus` MUST be given `--model-scale 4`.** It has no native x2,
+and `-s 2` on a x4 model writes a shifted, cropped image (section 5). The
+first art sample came back with the eyecatch's content moved sideways;
+`realesr-animevideov3` is the one that can take `--model-scale 0`.
+
+On the art the split is worth having: on `system/disc/10anti` - a parody
+medicine label, dense with small type - x4plus keeps "Active Ingredient /
+Purpose" legible where animevideov3 goes soft and noisy, and on a `bg/` LCD
+clock face its segment edges are cleaner.
+
+### 8.1 The pack must be keyed the way the GAME path is keyed
+
+Mid-run, the decomp side landed `00d22c9` - *the game path keys exact black
+on every texture, whatever its border* - which is right (the loader @0x408d00
+sets a zero key on every surface) and which changed `ez2asset png
+--key-black` under the tool. **7,197 pack textures had been built through the
+old border vote**, from a source decoded as fully opaque: the model saw the
+black as content, and the bleed and the fringe repair never ran on it. The
+port would then punch the key at load, on the MODEL's output, cutting only
+the texels that happen to land on exactly zero and leaving a near-black ring
+- the dark border again, by another route.
+
+Finding them cost nothing: a pack texture built from an unkeyed source has NO
+transparent texel at all, so the 62,151 were scanned for that (16,096
+candidates), and each candidate's source re-decoded to see whether the
+current decoder keys it. 7,197 did; rebuilt with the right model each, and
+the scan now reports **0 of 16,096**.
+
+The lesson is the check, not the count: **the pack and the game path must
+decode with the same rules, and only a re-decode proves they do.**
+
+### 8.2 A one-pixel seam down the disc: GL_REPEAT meets GL_LINEAR
+
+The song select's disc grew a dark line down it, one pixel wide, full
+height - 52 of 255 where its neighbours read 88 and 78, and absent without
+the pack. It is not in the disc texture (whose sharpest column step is 16,
+against the original's 30). It is the sampler.
+
+The engine asks for `D3DTADDRESS_WRAP` globally (Obj405F80::v2 @0x406170) and
+the art relies on it - the title's scanline asks for ten vertical repeats of
+a 32x32 texture. With `GL_NEAREST` that costs nothing at a texture's edge, a
+texel being a texel. With `GL_LINEAR`, which is what a pack texture is
+sampled with, the sample at u = 1 blends the LAST column with the FIRST.
+
+Clamping outright is not the fix - it flattens the scanline's repeats.
+`wrap_for` in the GL backend now decides per draw, from the draw's own UVs:
+inside [0, 1] cannot be relying on the wrap, so it clamps; anything reaching
+outside keeps `REPEAT`. The mode is cached on the texture (and on the PARENT
+of an atlas sub-rect, which shares the GL object), so a run of draws in one
+mode costs one call. Measured on the select screen: 2,640 pixels of 786,432
+changed, and the only column with a vertical run of them is the seam.
+
+### 8.3 What the play screen draws now
+
+Every texture of it: **283 used from the pack, 0 without a counterpart**,
+BGA included, on every note style. The song select is 274 from the pack plus
+66 native-text plates, also 0 missing.
+
+Still not done: the videos (route E, `.spv` at 256x256), and a settings key
+for the pack folder.

@@ -56,6 +56,9 @@ struct EzTexture {
     int        tex_w, tex_h;   /* the whole image */
     float      u0, v0, u1, v1; /* this sub-rect, normalised */
     int        w, h;           /* this sub-rect, in pixels */
+    int        smooth;         /* linear + mipmaps: an HD pack or native-text
+                                * texture, which is where WRAP can show */
+    int        wrap;           /* the wrap mode currently set on `id` */
 };
 
 /* One texture stage's state, exactly the fields m408130 writes. */
@@ -646,6 +649,8 @@ static EzTexture *texture_from_rgba_ex(const unsigned char *rgba, int w, int h,
     t->h = lh > 0 ? lh : h;
     t->u0 = t->v0 = 0.0f;
     t->u1 = t->v1 = 1.0f;
+    t->smooth = smooth;
+    t->wrap = GL_REPEAT;
     return t;
 }
 
@@ -866,6 +871,48 @@ void ezTextureSize(EzTexture *t, int *w, int *h)
 
 /* ---- drawing ------------------------------------------------------------ */
 
+/* WRAP OR CLAMP, DECIDED BY THE DRAW'S OWN UVs - and it only matters for a
+ * SMOOTH texture.
+ *
+ * The engine asks for D3DTADDRESS_WRAP globally (Obj405F80::v2 @0x406170) and
+ * the art relies on it: the title's scanline asks for ten vertical repeats of
+ * a 32x32 texture. With GL_NEAREST that costs nothing at a texture's edge -
+ * a texel is a texel. With GL_LINEAR, which is what an HD pack texture is
+ * sampled with, the sample at u = 1 blends the LAST column with the FIRST,
+ * and the two have nothing to do with each other: the song select's disc
+ * grew a one-pixel dark line down it, at 52 of 255 where its neighbours were
+ * 88 and 78, that the un-packed screen does not have.
+ *
+ * Clamping outright is not the fix - it would flatten the scanline's ten
+ * repeats into one. A draw whose UVs stay inside [0, 1] cannot be relying on
+ * the wrap, so it takes CLAMP_TO_EDGE; anything reaching outside keeps
+ * REPEAT. The mode is cached on the texture, so a run of draws in one mode
+ * costs one call. */
+#define GL_CLAMP_TO_EDGE_ 0x812F
+
+static void wrap_for(EzTexture *t, float u0, float v0, float u1, float v1)
+{
+    int want;
+    const float eps = 1.0f / 4096.0f;
+
+    /* An atlas sub-rect shares the parent's GL object, so the flag and the
+     * cached mode live there too (ezTextureSub copies neither). */
+    if (t && t->parent)
+        t = t->parent;
+    if (t == 0 || !t->smooth)
+        return;
+    want = (u0 >= -eps && u1 >= -eps && v0 >= -eps && v1 >= -eps &&
+            u0 <= 1.0f + eps && u1 <= 1.0f + eps &&
+            v0 <= 1.0f + eps && v1 <= 1.0f + eps)
+           ? GL_CLAMP_TO_EDGE_ : GL_REPEAT;
+    if (want == t->wrap)
+        return;
+    glBindTexture(GL_TEXTURE_2D, t->id);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, want);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, want);
+    t->wrap = want;
+}
+
 static void bind_stages(void)
 {
     int i;
@@ -911,6 +958,8 @@ static void draw_quad(float l, float t, float r, float b,
     const float us[4] = { u0, u0, u1, u1 };
     const float vs[4] = { v1, v0, v1, v0 };
 
+    wrap_for(g_stage_tex[0], u0, v0, u1, v1);
+    wrap_for(g_stage_tex[1], u0, v0, u1, v1);
     argb_floats(argb, &cr, &cg, &cb, &ca);
     for (i = 0; i < 4; i++) {
         GLfloat *p = v + i * 10;
@@ -950,6 +999,8 @@ void ezDrawQuad(const float *xy8, const float *uv4, unsigned int argb)
     us[2] = u1; vs[2] = v1;     /* BR */
     us[3] = u0; vs[3] = v1;     /* BL */
 
+    wrap_for(g_stage_tex[0], u0, v0, u1, v1);
+    wrap_for(g_stage_tex[1], u0, v0, u1, v1);
     argb_floats(argb, &cr, &cg, &cb, &ca);
     for (i = 0; i < 4; i++) {
         int c = kStrip[i];
