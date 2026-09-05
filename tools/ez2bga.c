@@ -6,6 +6,10 @@
  *   ez2bga --exe UNPACKED.exe --root ASSETS CLIP.str [--frame N] [--shot P]
  *   ez2bga --root ASSETS SCENE.scr [--at SECONDS] [--list]
  *   ez2bga --root ASSETS MOVIE.spv [--at SECONDS] [--frames N]
+ *   ez2bga --blends ROOT CLIP.str...   one line per texture a clip draws:
+ *                                      "dir|texture|src/dst" for each blend
+ *                                      pair its pose keys carry (hdpack.py's
+ *                                      --on-black set comes from this)
  *
  * THE BGA IS TWO THINGS AND ONLY ONE OF THEM IS VIDEO. A `.scr` sequences
  * `.str` layer-animation clips against the song (`ez2/scr.h`), and those clips
@@ -129,6 +133,61 @@ static int play_video(const char *path, double at, int frames, const char *shot)
 }
 #endif
 
+/* THE BLEND A TEXTURE IS DRAWN UNDER decides how its HD copy must be
+ * prepared (UPSCALING.md section 10): art drawn only additive is colour on
+ * black and wants the raw colour through the model; a mask wants its
+ * pairing; anything alpha-blended wants the key. A clip says which, per
+ * pose key, so this walks the clips given and prints, for every texture
+ * of every layer, one line per distinct (src, dst) pair over the layer's
+ * pose keys - a pair of zeros is the default SRCALPHA / INVSRCALPHA. Names
+ * are the clip's own, relative to the clip's folder under ROOT. */
+static int blends_mode(int argc, char **argv, int first)
+{
+    const char *root = argv[first];
+    size_t rl = strlen(root);
+    int a;
+
+    for (a = first + 1; a < argc; a++) {
+        size_t n = 0;
+        unsigned char *b = ez2_file_read(argv[a], &n);
+        ez2_str s;
+        const char *rel = argv[a];
+        char dir[2048], *sl;
+        int L, t, k;
+
+        if (!b || ez2_str_parse(b, n, &s) != EZ2_STR_OK) { free(b); continue; }
+        if (strncmp(rel, root, rl) == 0) rel += rl;
+        while (*rel == '/' || *rel == '\\') rel++;
+        snprintf(dir, sizeof dir, "%s", rel);
+        sl = strrchr(dir, '/');
+        if (!sl) sl = strrchr(dir, '\\');
+        if (sl) *sl = 0; else dir[0] = 0;
+        for (L = 0; L < s.layer_count; L++) {
+            const ez2_str_layer *la = &s.layers[L];
+            int seen[64][2], ns = 0;
+
+            for (k = 0; k < la->key_count; k++) {
+                const ez2_str_key *key = &la->keys[k];
+                int sb = key->src_blend, db = key->dst_blend, i;
+
+                if (key->frametype != 0) continue;
+                if (sb <= 0 || db <= 0) { sb = 5; db = 6; }
+                for (i = 0; i < ns; i++)
+                    if (seen[i][0] == sb && seen[i][1] == db) break;
+                if (i == ns && ns < 64) { seen[ns][0] = sb; seen[ns][1] = db; ns++; }
+            }
+            for (t = 0; t < la->texture_count; t++) {
+                int i;
+                for (i = 0; i < ns; i++)
+                    printf("%s|%s|%d/%d\n", dir, la->textures[t], seen[i][0], seen[i][1]);
+            }
+        }
+        ez2_str_free(&s);
+        free(b);
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *root = 0, *path = 0, *shot = 0;
@@ -139,6 +198,9 @@ int main(int argc, char **argv)
     size_t n = 0;
     ez2_str st;
     ez2_bga_clip *clip = 0;
+
+    if (argc >= 3 && strcmp(argv[1], "--blends") == 0)
+        return blends_mode(argc, argv, 2);
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)       root = argv[++i];

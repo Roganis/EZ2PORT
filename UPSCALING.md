@@ -608,3 +608,34 @@ off to compare.
 
 Read a clip's blend before deciding how a plate's edge should be built:
 a viewer shows the file on a colour, the game shows it through the blend.
+
+## 10. The blend decides the preparation (2026-09-05)
+
+What the pack tool does to a texture before the model sees it - punch the
+key, bleed colour under it, repair the fringe after - is right for a
+sprite the game alpha-blends and wrong for one it draws additive. The
+clips say which: every pose key carries its D3DBLEND pair, and
+`ez2bga --blends ROOT CLIP.str...` prints them per texture. Over the whole
+tree (system/ and bg/, 131,481 references, 31,232 textures):
+
+| drawn under | textures | preparation |
+|---|---|---|
+| 2/2 only (additive) | 15,288 | `--on-black`: raw colour, no key, no bleed, alpha 255 |
+| 2/1 only (opaque) | 8,522 | the key - black IS transparent there |
+| 2/2 and others | 3,710 | the key and the bleed; the shader premultiplies under the additive draws |
+| 9/6 only (a mask) | 1,686 | the mask pairing |
+| 5/6 only (alpha) | 150 | the key and the bleed |
+
+The additive-only set is 12,756 scene textures under bg/ and 2,392 under
+system/, after dropping 140 the player's own code also draws by name
+(those may go under another blend there). Rebuilt in place:
+
+    find "<root>/system" "<root>/bg" -iname "*.str" -print0 \
+        | xargs -0 -n 2000 build/ez2bga --blends "<root>/" > blends.txt
+    # classify (a few lines of python: a texture whose every pair is 2/2)
+    tools/hdpack.py --root "<root>" --out <exe dir>/hd --tmp <a disk> --force \
+        --list onblack_sys.txt --on-black "*" --model-scale 0 --batch 400 \
+        --upscaler-dir "realesrgan-ncnn-vulkan -i {indir} -o {outdir} -s {scale} -n realesr-animevideov3"
+    tools/hdpack.py --root "<root>" --out <exe dir>/hd --tmp <a disk> --force \
+        --list onblack_bg.txt --on-black "*" --model-scale 4 --batch 300 \
+        --upscaler-dir "realesrgan-ncnn-vulkan -i {indir} -o {outdir} -s {scale} -n realesrgan-x4plus"
