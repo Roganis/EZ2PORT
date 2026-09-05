@@ -2106,6 +2106,52 @@ static void select_refresh(SelectState *st, const ez2_songdb *db,
  * keeps every frame and skips the wait, as the title already did. */
 static int g_pace_fast;
 
+/* THE MENUS' TURNTABLE ACCUMULATOR. The original steps a wheel on the key
+ * edge OR on the encoder's running total passing ten counts
+ * (`accum[0] > 10 || getState(0xf) == 2`, src/effectorinput.cpp; the song
+ * wheel's m444ae0 the same), so a spin scrolls for as long as it turns. The
+ * port's menus saw only the edge - the one press a spin produces - and
+ * then waited on the 150-tick hold-repeat, which is what "the turntable
+ * behaves strangely when spun fast" was on the cabinet (2026-09-05). This
+ * wraps ezInputEvents for the menus: a real turntable's movement since the
+ * last call joins a per-side total, and every ten counts past zero puts a
+ * scratch PRESS on the list, the same direction the pad's own edge went
+ * (positive units are the UP channel there). The virtual wheel is left
+ * out - its movement is the keys already on the list. A pile-up from a
+ * screen that never asked (play consumes nothing here) is dropped, not
+ * spent. The play loop does not use this: there a press is a note hit. */
+static int menu_events(EzInputEvent *ev, int cap)
+{
+    static int acc[EZ_TT_COUNT];
+    int n = ezInputEvents(ev, cap);
+    int tt;
+
+    for (tt = 0; tt < EZ_TT_COUNT; tt++) {
+        int d = ezAnalogDelta(tt);
+        int ch = 0;
+
+        if (!ezAnalogBound(tt) || ezAnalogVirtual(tt))
+            continue;
+        if (d > 64 || d < -64)
+            d = 0;
+        acc[tt] += d;
+        if (acc[tt] > 10)
+            ch = tt == EZ_TT_P2 ? EZ_IN_P2_SCRATCH_UP : EZ_IN_SCRATCH_UP;
+        else if (acc[tt] < -10)
+            ch = tt == EZ_TT_P2 ? EZ_IN_P2_SCRATCH_DOWN : EZ_IN_SCRATCH_DOWN;
+        if (ch) {
+            acc[tt] = 0;
+            if (n < cap) {
+                ev[n].channel = ch;
+                ev[n].down    = 1;
+                ev[n].time_ms = ezTimeMs();
+                n++;
+            }
+        }
+    }
+    return n;
+}
+
 static void frame_pace(void)
 {
     static const unsigned int budget[3] = { 17, 17, 16 };
@@ -2113,7 +2159,10 @@ static void frame_pace(void)
     static int slot;
     unsigned int now;
 
-    if (!g_pace_fast) {
+    /* Under vsync the swap already holds each frame to a refresh, and a
+     * sleep on top of it can end just after a vblank and cost the next one
+     * whole - so the pacer only paces when nothing else does. */
+    if (!g_pace_fast && !ezVsyncActive()) {
         now = ezTimeMs();
         if (last_end != 0 && now - last_end < budget[slot])
             ezSleepMs(budget[slot] - (now - last_end));
@@ -4338,7 +4387,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
         ezPresent();
         frames++;
 
-        nev = ezInputEvents(ev, 32);
+        nev = menu_events(ev, 32);
         /* Hold-to-repeat, as an edge the arms below already handle: the
          * pager on either key with the layer down (armed at 150 ticks, one
          * page every 4), FX3 on the note skin with page one up (every 5).
@@ -5467,7 +5516,7 @@ static int run_result(const PlayResult *r, const char *player,
         ezPresent();
         frames++;
 
-        nev = ezInputEvents(ev, 32);
+        nev = menu_events(ev, 32);
         for (i = 0; i < nev; i++) {
             /* m419780 @0x419780: a seated side's keys 1/3/5 (0x0a/0x0c/0x0e,
              * P2 0x12/0x14/0x16) or cabinet slot 0, and case 1 reads it
@@ -5566,7 +5615,7 @@ static int run_clip_screen(ez2_bga_clip *clip, const char *sound_path,
         ezPresent();
         frames++;
 
-        nev = ezInputEvents(ev, 32);
+        nev = menu_events(ev, 32);
         for (i = 0; i < nev; i++)
             if (skippable && ev[i].down && ev[i].channel == EZ_IN_START)
                 skip = 1;
@@ -6024,7 +6073,7 @@ static int run_ranking_screen(const char *root, const char *mode_name,
 
         /* update2 @0x45bc30 reads no exit key on the scroll face - the
          * screen leaves on its own after the ramp (SCREEN-AUDIT.md 7.7). */
-        nev = ezInputEvents(ev, 16);
+        nev = menu_events(ev, 16);
         (void)nev;
     }
     if (sfx_fall) ezSoundFree(sfx_fall);
@@ -6335,7 +6384,7 @@ static int run_channel_select(const char *root, const char *mode_name,
             }
         }
 
-        nev = ezInputEvents(ev, 16);
+        nev = menu_events(ev, 16);
         for (k = 0; k < nev; k++) {
             if (!ev[k].down || picked)
                 continue;
@@ -6773,7 +6822,7 @@ static int run_name_entry(const char *root, const char *mode_name,
         ezPresent();
         frames++;
 
-        nev = ezInputEvents(ev, 32);
+        nev = menu_events(ev, 32);
         for (k = 0; k < nev; k++) {
             int ci;
 
@@ -7228,7 +7277,7 @@ static void run_keymap_page(int frame_limit, const char *shot)
             continue;                          /* do not also read it below */
         }
 
-        nev = ezInputEvents(ev, 32);
+        nev = menu_events(ev, 32);
         for (i = 0; i < nev; i++) {
             if (!ev[i].down)
                 continue;
@@ -7511,7 +7560,7 @@ static void run_video_page(void)
                    0xffffffff);
         ezEndFrame();
         ezPresent();
-        nev = ezInputEvents(ev, 16);
+        nev = menu_events(ev, 16);
         for (i = 0; i < nev; i++) {
             if (!ev[i].down)
                 continue;
@@ -7881,7 +7930,7 @@ static int run_test_menu(const char *root, const char *exe,
             running = 0;
         frame_pace();
 
-        nev = ezInputEvents(ev, 32);
+        nev = menu_events(ev, 32);
         for (i = 0; i < nev; i++) {
             if (!ev[i].down)
                 continue;
@@ -8306,7 +8355,7 @@ static int run_title(const char *root, const char *exe, const char *shot,
         ezPresent();
         frames++;
 
-        nev = ezInputEvents(ev, 32);
+        nev = menu_events(ev, 32);
         credit_pump(ev, nev);
         /* A coin landed (g_coinInserted): Common\Coin.str restarts over the
          * prompt in coin mode (`m_1638 == 0`), and a silent title starts
@@ -8918,7 +8967,7 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
         ezPresent();
         frames++;
 
-        nev = ezInputEvents(ev, 32);
+        nev = menu_events(ev, 32);
         credit_pump(ev, nev);
         for (k = 0; k < nev; k++) {
             if (!ev[k].down || go)
@@ -9365,7 +9414,7 @@ static int run_total_result(const char *root, const char *mode_name,
         ezPresent();
         frames++;
 
-        nev = ezInputEvents(ev, 32);
+        nev = menu_events(ev, 32);
         for (k = 0; k < nev; k++)
             if (any_play_key(&ev[k]) ||
                 (ev[k].down && (ev[k].channel == EZ_IN_START ||
@@ -9464,7 +9513,7 @@ static int run_game_over(const char *root, const char *mode_name,
         ezPresent();
         frames++;                       /* m_14 += 1 */
 
-        nev = ezInputEvents(ev, 32);
+        nev = menu_events(ev, 32);
         if (frames > 0x3c)
             for (i = 0; i < nev; i++)
                 if (any_play_key(&ev[i]))
@@ -9549,7 +9598,7 @@ static int run_ending(const char *root, const char *mode_name,
         frames++;
         age++;                          /* f450 += 1 */
 
-        nev = ezInputEvents(ev, 32);
+        nev = menu_events(ev, 32);
         for (i = 0; i < nev; i++)
             if (any_play_key(&ev[i]))
                 pressed = 1;
@@ -9609,7 +9658,7 @@ static int run_warning_short(const char *root, int frame_limit,
             take_shot(shot);
         ezPresent();
         frames++;
-        nev = ezInputEvents(ev, 16);
+        nev = menu_events(ev, 16);
         credit_pump(ev, nev);
         frame_pace();
     }
@@ -12431,6 +12480,7 @@ tables_done:
 
     ezAudioBackend(g_cfg.audio, g_cfg.audio_device);
     ezAudioMasterVolume(g_cfg.volume);
+    ezSetVsync(g_cfg.vsync);
     ezAudioInit();
     if (g_cfg.audio != EZ2_AUDIO_SHARED) {
         int live = ezAudioActiveBackend();

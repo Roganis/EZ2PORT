@@ -195,6 +195,17 @@ int ezPlatformPump(void)
 unsigned int ezTimeMs(void)       { return (unsigned int)SDL_GetTicks(); }
 void ezSleepMs(unsigned int ms)   { SDL_Delay(ms); }
 
+static int g_vsync = -1;
+void ezSetVsync(int on)
+{
+    const char *vs = getenv("EZ2_VSYNC");
+    if (vs && vs[0])
+        on = atoi(vs) != 0;
+    if (g_renderer && SDL_SetRenderVSync(g_renderer, on ? 1 : 0))
+        g_vsync = on ? 1 : 0;
+}
+int ezVsyncActive(void) { return g_vsync > 0; }
+
 /* ---- frame -------------------------------------------------------------- */
 
 void ezBeginFrame(void)

@@ -531,20 +531,11 @@ int ezPlatformInit(int width, int height, int fullscreen)
         return 0;
     }
     SDL_Log("ez2gl: %s / %s", glGetString(GL_RENDERER), glGetString(GL_VERSION));
-    /* EZ2_VSYNC=0|1: the swap interval, else the driver's default. A frame
-     * that takes longer than the screen's period under vsync is held to
-     * every second refresh - 30 on a 60 Hz cabinet - so 0 is the way to
-     * see the machine's own rate; 1 is the way to stop tearing. */
-    {
-        const char *vs = getenv("EZ2_VSYNC");
-        if (vs && vs[0]) {
-            int on = atoi(vs) != 0;
-            if (!SDL_GL_SetSwapInterval(on))
-                SDL_Log("ez2gl: swap interval %d refused: %s", on, SDL_GetError());
-            else
-                SDL_Log("ez2gl: vsync %s", on ? "on" : "off");
-        }
-    }
+    /* Vsync ON until told otherwise: the cabinet's trace showed 230
+     * unsynchronised frames a second on a 60 Hz CRT, torn and uneven,
+     * which is what "feels like 30" was. ezSetVsync applies the settings
+     * file after this; EZ2_VSYNC=0|1 overrides both. */
+    ezSetVsync(1);
 
     if (!build_program())
         return 0;
@@ -638,6 +629,31 @@ void ezSleepMs(unsigned int ms) { SDL_Delay(ms); }
 static int    g_trace_frames = -1;
 static Uint64 g_tf_last_begin, g_tf_window_start, g_tf_sum, g_tf_max, g_tf_swap;
 static unsigned g_tf_count;
+
+static int g_vsync = -1;
+
+void ezSetVsync(int on)
+{
+    const char *vs = getenv("EZ2_VSYNC");
+
+    if (vs && vs[0])
+        on = atoi(vs) != 0;
+    if (!g_window)
+        return;
+    if (!SDL_GL_SetSwapInterval(on ? 1 : 0)) {
+        SDL_Log("ez2gl: swap interval %d refused: %s", on, SDL_GetError());
+        g_vsync = 0;
+        return;
+    }
+    if (g_vsync != on)
+        SDL_Log("ez2gl: vsync %s", on ? "on" : "off");
+    g_vsync = on ? 1 : 0;
+}
+
+int ezVsyncActive(void)
+{
+    return g_vsync > 0;
+}
 
 void ezBeginFrame(void)
 {

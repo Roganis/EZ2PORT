@@ -18,6 +18,7 @@ void ez2_portcfg_defaults(ez2_portcfg *c)
         return;
     c->wide     = 0;                 /* 640x480 - what the port did before */
     c->volume   = 100;               /* unity - what the mixer did before */
+    c->vsync    = 1;
     c->fullscreen = 0;               /* a window; the port has never grabbed
                                         the display without being asked */
     c->bga_mode = EZ2_BGA_COVER;
@@ -170,6 +171,12 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
             v = atoi(val);
             if (v >= 0 && v <= 100)
                 c->volume = v;
+        } else if (match(key, "Vsync")) {
+            v = pick(val, kOnOff, 2);
+            if (v < 0 && (val[0] == '0' || val[0] == '1') && val[1] == 0)
+                v = val[0] - '0';
+            if (v >= 0)
+                c->vsync = v;
         }
         /* anything else: a key from a newer build, left alone */
     }
@@ -226,7 +233,10 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "; the mixer's master gain, 0..100 percent. Every voice is summed\n"
         "; and the sum runs past full scale on a dense chart, where the\n"
         "; port rounds the peak off; this backs the whole mix down first\n"
-        "Volume      = %d\n",
+        "Volume      = %d\n"
+        "; the swap waits for the screen's refresh: one whole frame per\n"
+        "; refresh on the cabinet's 60 Hz screen, no tearing\n"
+        "Vsync       = %s\n",
         c->wide,
         ez2_portcfg_onoff_name(c->fullscreen),
         ez2_portcfg_bga_name(c->bga_mode),
@@ -234,7 +244,8 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         ez2_portcfg_audio_name(c->audio),
         c->audio_device,
         c->language,
-        c->volume);
+        c->volume,
+        ez2_portcfg_onoff_name(c->vsync));
 
     return fclose(f) == 0;
 }

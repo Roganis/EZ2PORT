@@ -29,6 +29,7 @@
  *     Wide      = 1            ; 0 = 640x480, 1 = 854x480 16:9, 2 = big 4:3
  *     Volume    = 80           ; master gain, percent; 100 = unity
  *     Fullscreen = on          ; off | on
+ *     Vsync     = on           ; off | on: the swap waits for the refresh
  *     BGA       = cover        ; cover | native | backdrop
  *     UI        = bg           ; bg | center | cover
  *     Audio     = exclusive    ; shared | exclusive
@@ -105,6 +106,11 @@ typedef struct ez2_portcfg {
      * chart's sum runs past full scale, and the port's mixer clamps there.
      * This is the operator's knob to back the whole mix off. 100 = unity. */
     int  volume;
+    /* `Vsync = on`: the swap waits for the screen's refresh, so the CRT
+     * sees one whole frame per refresh - 60 clean frames on a 60 Hz
+     * cabinet - instead of 230 torn ones (the cabinet trace, 2026-09-05).
+     * Off shows the machine's own rate. */
+    int  vsync;
 } ez2_portcfg;
 
 /* What the port does with no settings file at all: a 4:3 window, cover, bg,

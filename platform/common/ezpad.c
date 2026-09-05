@@ -244,15 +244,18 @@ int ez2_pad_axis(int p, int axis)
  * than something read off the original:
  *
  *   - the step is in the same 0..255 units the cabinet's encoder byte uses, so
- *     a full turn of a 256-count wheel is 256 of them. Four is about a
- *     centimetre of rim on a typical controller - small enough to catch a
- *     flick, large enough that resting a hand on the wheel does not chatter;
+ *     a full turn of a 256-count wheel is 256 of them. ONE, as the original:
+ *     m40c4b0 @0x40c4b0 raises the direction bit on any non-zero movement in
+ *     a tick (src/analogread.cpp). It was four - "large enough that resting
+ *     a hand on the wheel does not chatter" - and on the cabinet's own wheel
+ *     (252 counts a turn, traced 2026-09-05) four counts were six degrees of
+ *     rim before a scratch registered, which read as the wheel misbehaving;
  *   - the hold is longer than a frame at 60 Hz (16.7 ms) on purpose. A steady
  *     spin delivers movement in bursts, and a hold shorter than the gap
  *     between them would read one continuous scratch as a stutter of presses -
  *     which is a MISS on a hold note.
  */
-#define TT_STEP_UNITS 4
+#define TT_STEP_UNITS 1
 #define TT_HOLD_MS    90
 
 typedef struct turntable {
@@ -313,6 +316,13 @@ int ezBindAnalog(int tt, const char *spec)
     g_tt[tt].bound = 1;
     g_tt[tt].pos   = 128;
     return 1;
+}
+
+int ezAnalogVirtual(int tt)
+{
+    if (tt < 0 || tt >= EZ_TT_COUNT)
+        return 0;
+    return g_tt[tt].bound && g_tt[tt].spec.kind == EZ2_BIND_VTT;
 }
 
 int ezAnalogBound(int tt)

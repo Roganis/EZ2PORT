@@ -51,6 +51,13 @@ typedef struct EzSound   EzSound;
 
 /* ---- lifecycle ---------------------------------------------------------- */
 int  ezPlatformInit(int width, int height, int fullscreen);
+/* The swap interval: 1 waits for the screen's refresh (one whole frame per
+ * refresh, no tearing - the cabinet's CRT wants exactly that), 0 does not.
+ * ezVsyncActive says what is in force, which the frame pacer reads: under
+ * vsync the swap paces the frame and the pacer's sleep must stand down, or
+ * a sleep that ends just after a vblank costs the whole next refresh. */
+void ezSetVsync(int on);
+int  ezVsyncActive(void);
 void ezPlatformShutdown(void);
 /* Pump the OS event queue. Returns 0 when the app has been asked to quit -
  * this replaces KEngineApp::pumpMessages @0x4011a0, which KGraphics::m405e10
@@ -531,6 +538,10 @@ int  ezAnalogPos(int tt);
 /* Signed movement since the last call, which this clears - the select wheel
  * wants deltas, not a position (ez2/selectwheel.h's accumulator). */
 int  ezAnalogDelta(int tt);
+/* 1 when the turntable is the VIRTUAL one driven by the scratch keys (vtt:)
+ * - its movement is those keys, so a menu's accumulator must not step on it
+ * a second time. */
+int  ezAnalogVirtual(int tt);
 
 /* Logical channels. The cabinet's own numbering is Obj40C180's 128-entry
  * table, which is not modelled yet; these are the port's, and the mapping to
