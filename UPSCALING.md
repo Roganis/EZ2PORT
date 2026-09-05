@@ -581,24 +581,14 @@ silhouette - measured against the game's keyed plates, neither way cuts an
 art texel, but the plate's alpha is not the mask's business: the game lays
 the mask under it at DESTCOLOR and draws the plate additive on top.
 
-**The title logo: the photo model at its native 4x, downsampled, and
-un-premultiplied.** `ez2ac_logo.abm` is a big flat-shaded logotype with a
-`_mask` twin. The anime model mottles its faces and Lanczos leaves the ring
-round the 2 coarse; `realesrgan-x4plus` at `--model-scale 4` (the tool
-downsamples to the pack's 2x, which supersamples the edges) gives a clean
-ring and clean faces. The dark rim seen round every letter in a viewer is NOT seen in game:
-logo.str draws the mask at DESTCOLOR and the logo itself ADDITIVE (2/2),
-and additive ignores alpha - a half-covered texel stored half-white adds
-half its light, which is exactly right. So `--unpremultiply` (divide a
-masked pair's colour by the mask's coverage) must NOT be used on it: it
-would add a bright halo. The option exists for art a clip draws alpha-
-blended whose mask is its own edge, and is off by default. Rebuilt in
-place:
-
-    tools/hdpack.py --root "<game root>" --out <exe dir>/hd --tmp <a disk> \
-        --model-scale 4 --batch 10 --list logo.txt --force \
-        --upscaler-dir "realesrgan-ncnn-vulkan -i {indir} -o {outdir} -s {scale} -n realesrgan-x4plus"
-
-with `logo.txt` naming `ez2ac_logo.abm`, `_glow` and `_mask`. Read the
-clip's blend before deciding how a plate's edge should be built: a viewer
-shows the file on a colour, the game shows it through the blend.
+**The title logo is NOT in the pack, and the port filters linearly now.**
+Every model and every resampler left the logo rougher than the game's own
+file drawn bilinear at the window's scale - the ring round the 2 stayed
+coarse, the faces mottled, the edges ragged. The reason the file looked
+worse in the port than that comparison suggested is that the port drew
+the game's own textures with NEAREST filtering ("a fixed 640x480 target"),
+where the cabinet's device sets LINEAR (@0x405f80:169). Linear now, in
+both backends, for every texture; the logo trio is removed from the pack
+so the file draws. Read a clip's blend before building any plate's edge:
+logo.str draws the logo ADDITIVE over its mask at DESTCOLOR, so its
+on-black colour is right as stored and `--unpremultiply` would add a halo.
