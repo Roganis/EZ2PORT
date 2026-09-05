@@ -6788,7 +6788,15 @@ static int run_name_entry(const char *root, const char *mode_name,
             memcpy(mr.name[place], name, (size_t)(pos < 8 ? pos : 8));
             mr.name[place][EZ2_RANK_NAME] = 0;
         }
-        rank_column(&art, &mr, 400.0f, t, place, calpha, 0);
+        /* NO RANKING COLUMN HERE. update @0x45a290's state 3 under the
+         * flag (src/rankingupdate.cpp:183-196) draws m459bc0 - the wheel
+         * overlay - then vranking_loop, 1p_name and the digits, and never
+         * m459870, the column at 63/383/400; that column belongs to the
+         * other face, the 99-row scroll the radio runners open. The port
+         * drew it behind the entry and it read as a ranking layout that is
+         * not in the game (the owner, 2026-09-05). The row the typed name
+         * lands in is still kept in `mr` for the write. */
+        (void)calpha; (void)t;
         /* The overlay, m459bc0's own numbers: the typed glyphs 64x64 across
          * y=221 from x=159 at a 40 stride, and the glyph wheel at the
          * cursor's column - the ring position scaled by 0.45 into the
