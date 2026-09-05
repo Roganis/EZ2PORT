@@ -11925,6 +11925,15 @@ int main(int argc, char **argv)
     if (root && root == root_here) {
         char cfgdir[sizeof root_here + 16];
 
+        /* AND NO ARGUMENTS MEANS THE ARCADE. Dropped into a data folder and
+         * started bare, the port is the cabinet's game: title, mode select,
+         * session, and back - the loop `--select` without `--mode` runs.
+         * Without this the first cabinet start printed the usage text and
+         * no window (the owner, 2026-09-05, from the cab). A chart, a mode
+         * or --test named on the line still wins. */
+        if (!chart_path && !mode_arg && !test_menu)
+            select_mode = 1;
+
         snprintf(cfgdir, sizeof cfgdir, "%s/ez2port", root_here);
         ez2_cfgdir_set(cfgdir);
 
