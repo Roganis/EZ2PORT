@@ -716,7 +716,28 @@ static EzTexture *texture_from_hd_pack(const char *resolved)
     return t;
 }
 
+static EzTexture *texture_load_inner(const char *path);
+
+/* The timed wrapper: with EZ2_TRACE_TEXTURES the cost of each load prints
+ * beside its name, which is how a hitch is attributed to the loads behind
+ * it rather than guessed at. */
 EzTexture *ezTextureLoad(const char *path)
+{
+    EzTexture *t;
+    Uint64 t0 = 0;
+    int trace = getenv("EZ2_TRACE_TEXTURES") != 0;
+
+    if (trace)
+        t0 = SDL_GetTicksNS();
+    t = texture_load_inner(path);
+    if (trace)
+        fprintf(stderr, "  took %.2f ms at %.1f s\n",
+                (double)(SDL_GetTicksNS() - t0) / 1e6,
+                (double)SDL_GetTicksNS() / 1e9);
+    return t;
+}
+
+static EzTexture *texture_load_inner(const char *path)
 {
     char resolved[1024];
     unsigned char *bytes;

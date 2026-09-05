@@ -203,6 +203,63 @@ int ez2_ttf_render_at(const char *font_path, const char *text,
     return ez2_ttf_render_box(font_path, text, rgb, w, h, right_x, baseline_y, cap_px, align, 0);
 }
 
+/* THE FONT'S BYTES, KEPT. Every render read its face from disk - and the
+ * CJK face is a 20 MB collection, so a Korean song title cost 16 ms where
+ * a Latin one cost 2, and a select page with a few of them hitched on
+ * every category switch (the owner, 2026-09-05). A handful of faces stay
+ * resident once read; the port renders from at most four. */
+#define EZ2_TTF_CACHE 6
+static struct {
+    char           path[1024];
+    unsigned char *data;
+    size_t         n;
+} g_fonts[EZ2_TTF_CACHE];
+static int g_font_count;
+
+static unsigned char *font_bytes(const char *path, size_t *n)
+{
+    int i;
+
+    for (i = 0; i < g_font_count; i++)
+        if (strcmp(g_fonts[i].path, path) == 0) {
+            *n = g_fonts[i].n;
+            return g_fonts[i].data;
+        }
+    {
+        unsigned char *d = ez2_file_read(path, n);
+
+        if (!d)
+            return 0;
+        if (g_font_count == EZ2_TTF_CACHE) {
+            free(g_fonts[0].data);
+            memmove(&g_fonts[0], &g_fonts[1], sizeof g_fonts[0] * (EZ2_TTF_CACHE - 1));
+            g_font_count--;
+        }
+        snprintf(g_fonts[g_font_count].path, sizeof g_fonts[0].path, "%s", path);
+        g_fonts[g_font_count].data = d;
+        g_fonts[g_font_count].n = *n;
+        g_font_count++;
+        return d;
+    }
+}
+
+void ez2_ttf_warm(const char *font_path)
+{
+    char buf[1024];
+    const char *hash;
+    size_t n;
+
+    if (!font_path || !font_path[0])
+        return;
+    hash = strrchr(font_path, '#');
+    if (hash && hash[1] >= '0' && hash[1] <= '9' && (size_t)(hash - font_path) < sizeof buf) {
+        memcpy(buf, font_path, (size_t)(hash - font_path));
+        buf[hash - font_path] = 0;
+        font_path = buf;
+    }
+    (void)font_bytes(font_path, &n);
+}
+
 int ez2_ttf_render_box(const char *font_path, const char *text,
                        unsigned char *rgb, int w, int h,
                        int right_x, int baseline_y, float cap_px, int align,
@@ -232,15 +289,13 @@ int ez2_ttf_render_box(const char *font_path, const char *text,
             font_path = path_buf;
         }
     }
-    data = ez2_file_read(font_path, &n);
+    data = font_bytes(font_path, &n);
     if (!data)
         return 0;
     if (index < 0 || index >= stbtt_GetNumberOfFonts(data))
         index = 0;
-    if (!stbtt_InitFont(&font, data, stbtt_GetFontOffsetForIndex(data, index))) {
-        free(data);
+    if (!stbtt_InitFont(&font, data, stbtt_GetFontOffsetForIndex(data, index)))
         return 0;
-    }
     /* the scale that makes a capital `cap_px` tall */
     if (!stbtt_GetCodepointBox(&font, 'H', &x0, &y0, &x1, &y1) || y1 <= y0) {
         int asc, desc, gap;
@@ -305,6 +360,5 @@ int ez2_ttf_render_box(const char *font_path, const char *text,
         pen += adv * scale_x;
         prev = cp;
     }
-    free(data);
     return 1;
 }

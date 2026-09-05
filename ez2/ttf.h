@@ -41,6 +41,12 @@ int ez2_ttf_find_light(char *out, size_t n);
  * face is 5 to 20 MB. */
 int ez2_ttf_find_cjk(char *out, size_t n, int bold);
 
+/* Read a face into the renderer's cache now rather than on its first use -
+ * the CJK collection is 20 MB, and its first render otherwise lands in the
+ * middle of a screen. A `#N` suffix is stripped. Harmless on a face that
+ * cannot be read. */
+void ez2_ttf_warm(const char *font_path);
+
 /* As ez2_ttf_render, with `align`: 0 = the ink ends at `x`, 1 = centred on
  * `x`, 2 = starts at `x`. */
 int ez2_ttf_render_at(const char *font_path, const char *text,

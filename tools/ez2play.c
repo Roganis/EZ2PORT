@@ -1943,7 +1943,32 @@ static void select_refresh(SelectState *st, const ez2_songdb *db,
         if (k == nwant)
             select_row_drop(&st->rowtex[i]);
     }
-    for (k = 0; k < nwant; k++) {
+    /* NEAREST THE CURSOR FIRST, AND THREE ROWS A FRAME. A page fill - the
+     * screen's entry, every category switch - used to load every wanted
+     * row in one frame: two textures each, ten or more rows, sixty
+     * milliseconds with the HD pack, a hitch a player feels on every
+     * switch (the owner, 2026-09-05). The rows load over a few frames now,
+     * the ones the eye is on first; a row still to come draws its art a
+     * frame or two late on a wheel that is sliding anyway. */
+    for (i = 1; i < nwant; i++) {
+        int v = want[i], j = i;
+        int dv = v - st->cursor < 0 ? st->cursor - v : v - st->cursor;
+
+        while (j > 0) {
+            int u = want[j - 1];
+            int du = u - st->cursor < 0 ? st->cursor - u : u - st->cursor;
+
+            if (du <= dv)
+                break;
+            want[j] = u;
+            j--;
+        }
+        want[j] = v;
+    }
+    {
+        int loaded = 0;
+
+    for (k = 0; k < nwant && loaded < 3; k++) {
         SelectRowTex *r;
         char path[512];
 
@@ -1952,12 +1977,14 @@ static void select_refresh(SelectState *st, const ez2_songdb *db,
         r = select_row_find(st, -1);
         if (r == 0)
             break;            /* unreachable: the eviction freed the room */
+        loaded++;
         r->idx = want[k];
         select_title_path(mode_name, &db->entries[want[k]], path, sizeof path);
         r->title = ezTextureLoad(path);
         if (select_disc_path(mode_name, &db->entries[want[k]], path,
                              sizeof path))
             r->disc = ezTextureLoad(path);
+    }
     }
 
     /* The cursor song's big disc, per tier where the tree has one. */

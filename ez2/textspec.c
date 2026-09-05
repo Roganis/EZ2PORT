@@ -486,6 +486,8 @@ static const char *face_path(int face)
         default:           ok = ez2_ttf_find_cjk(g_face[face], sizeof g_face[face], 1); break;
         }
         g_face_state[face] = ok ? 1 : -1;
+        if (ok)
+            ez2_ttf_warm(g_face[face]);
     }
     return g_face_state[face] > 0 ? g_face[face] : 0;
 }
