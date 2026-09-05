@@ -4332,6 +4332,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
             outro_frame++;
         }
         ezEndFrame();
+        take_shot(shot);          /* --screen select --shot FILE --shot-skip N: any frame of the wheel */
         if (frame_limit > 0 && frames == frame_limit - 1)
             take_shot(shot);
         ezPresent();
