@@ -119,6 +119,12 @@ const ez2_song_entry *ez2_songdb_find(const ez2_songdb *db, const char *key);
 int ez2_songdb_category_view(const ez2_songdb *db, int cat,
                              int *view, int max);
 
+/* The banks the strip shows, in order: HOT, NEW, ALL first (Sortimage's
+ * category_01..03). ALL is the one every table fills. */
+#define EZ2_SONGDB_CAT_HOT 0
+#define EZ2_SONGDB_CAT_NEW 1
+#define EZ2_SONGDB_CAT_ALL 2
+
 /* Where the cipher tables live, and how many bytes of them. */
 #define EZ2_SONGDB_TABLE_VA   0x4ae9dcUL
 #define EZ2_SONGDB_TABLE_SIZE 64

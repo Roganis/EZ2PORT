@@ -12849,7 +12849,14 @@ tables_done:
              * category - a screenshot hook, like EZ2_PANEL_DEMO. */
             {
                 const char *sc = getenv("EZ2_SELECT_CAT");
-                int open_cat = song_arg ? -1 : 0;
+                /* A MODE WITH NO CATEGORY PAGER OPENS ON ALL. CV2's table
+                 * has nothing in HOT or NEW and everything in ALL, and its
+                 * select cannot leave the bank it opens on - so opening on
+                 * HOT, as every other mode does, showed no songs once an
+                 * empty bank stopped falling back to the whole table (the
+                 * owner, 2026-09-05). */
+                int open_cat = song_arg ? -1
+                             : (ez2_mode_from_name(smode) == EZ2_MODE_CV2 ? EZ2_SONGDB_CAT_ALL : 0);
 
                 if (sc && sc[0] && atoi(sc) >= 0 && atoi(sc) < EZ2_SONGDB_GROUPS) {
                     open_cat = atoi(sc);
