@@ -152,7 +152,12 @@ def lines_of(words, plate_w):
 
 
 def key_for(rel, i):
-    stem = os.path.splitext(os.path.basename(rel))[0].lower()
+    """The key carries the PATH, not the bare stem: SongSelect/Stage/stage_3
+    is EXTRA STAGE and result/Stage/stage_3 is FINAL STAGE, and keyed by the
+    stem the second overwrote the first."""
+    stem = os.path.splitext(rel.replace("\\", "/"))[0].lower()
+    if stem.startswith("system/"):
+        stem = stem[len("system/"):]
     stem = "".join(c if c.isalnum() else "_" for c in stem)
     return "lift.%s%s" % (stem, "" if i == 0 else "_%d" % (i + 1))
 
