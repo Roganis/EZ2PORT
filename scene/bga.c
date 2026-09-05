@@ -592,10 +592,15 @@ ez2_bga_clip *ez2_bga_clip_open(const char *str_path)
         free(c);
         return 0;
     }
-    /* Looping, as the flavour screens attach theirs (m41b2f0 state 2): a
-     * caller that runs past the last key sees the clip start over rather
-     * than vanish, and every caller that wants a hold clamps the frame. */
-    if (!ez2_str_player_init(&c->s.play, &c->s.clip, 1)) {
+    /* ONE-SHOT, like attach's flag 0: a caller that runs its frame past
+     * the last key sees the clip go dark and STAY dark, which is what the
+     * stateless drawer did and what every caller was written against - the
+     * in-game effector panel lets its frame run on to 9999 so the .str's
+     * own tail slides the panel away, and with the player looping here it
+     * popped back up every period (the owner, 2026-09-05). A caller that
+     * wants a loop takes the frame modulo ez2_bga_clip_frames, as they all
+     * do; the rewind from a smaller frame replays from the start. */
+    if (!ez2_str_player_init(&c->s.play, &c->s.clip, 0)) {
         free_section(&c->s);
         free(c);
         return 0;
