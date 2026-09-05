@@ -630,9 +630,17 @@ static EzTexture *texture_from_rgba_ex(const unsigned char *rgba, int w, int h,
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     } else {
-    /* Nearest, not linear: a fixed 640x480 arcade target with per-pixel art. */
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    /* LINEAR, AS THE CABINET FILTERS. This was nearest, "a fixed 640x480
+     * arcade target with per-pixel art" - and at 640x480 the two cannot be
+     * told apart, since nothing is magnified. The device init @0x405f80
+     * sets D3DTSS_MINFILTER and MAGFILTER to LINEAR (../../src/obj405f80.cpp
+     * :169), so on the cabinet a sprite drawn bigger than its texels is
+     * bilinear. The port draws every screen at the window's size - 2.25x
+     * at 1440x1080 - and nearest there is the blockiness every "rough"
+     * report was about, the title logo first (the owner, 2026-09-05).
+     * No mipmaps, as the original has none. */
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     }
     /* WRAP, because the engine asks for it and the art relies on it.
      * Obj405F80::v2 @0x406170 (../../../src/obj405f80.cpp:160) sets

@@ -298,8 +298,10 @@ static EzTexture *texture_from_rgba_ex(const unsigned char *rgba, int w, int h,
         SDL_free(t);
         return 0;
     }
-    SDL_SetTextureScaleMode(t->tex, smooth ? SDL_SCALEMODE_LINEAR
-                                           : SDL_SCALEMODE_NEAREST);
+    /* linear for the game's own art too - the cabinet's device filters
+     * LINEAR (@0x405f80), see the GL backend */
+    (void)smooth;
+    SDL_SetTextureScaleMode(t->tex, SDL_SCALEMODE_LINEAR);
     return t;
 }
 
