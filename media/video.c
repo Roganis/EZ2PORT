@@ -106,6 +106,12 @@ int ez2_video_open(const char *path, ez2_video **out)
         ez2_video_close(v);
         return EZ2_VIDEO_ERR_CODEC;
     }
+    /* Every core the machine has: libavcodec's own default is ONE thread,
+     * and a cabinet's small CPU decodes on the main loop, so a frame that
+     * takes longer than the refresh is the whole game running late. Frame
+     * threading where the codec allows it, slices otherwise. */
+    v->dec->thread_count = 0;
+    v->dec->thread_type  = FF_THREAD_FRAME | FF_THREAD_SLICE;
     rc = avcodec_open2(v->dec, codec, 0);
     if (rc < 0) {
         ez2_video_close(v);
@@ -241,19 +247,29 @@ int ez2_video_advance(ez2_video *v, double t)
     if (v == 0)
         return EZ2_VIDEO_ERR_ARG;
 
-    /* Always decode at least one frame, so a fresh handle has pixels. */
-    while (v->cur_time < 0.0 || v->cur_time < t) {
-        int rc = next_frame(v);
+    /* Always decode at least one frame, so a fresh handle has pixels.
+     * And never more than a few: a machine that fell behind would
+     * otherwise spend the next frame decoding everything it missed and
+     * fall further behind, a stall that feeds itself. Four is a whole
+     * refresh of a 30 fps stream and then some; past that the picture
+     * skips ahead on the next call instead. */
+    {
+        int budget = 4;
+        while (v->cur_time < 0.0 || v->cur_time < t) {
+            int rc = next_frame(v);
 
-        if (rc < 0)
-            return rc;
-        if (rc == 0)
-            break;                 /* end of stream: hold the last frame */
-        got = 1;
-        /* A stream with no usable timestamps advances one frame per call
-         * rather than spinning to the end of the file. */
-        if (v->time_base == 0.0)
-            break;
+            if (rc < 0)
+                return rc;
+            if (rc == 0)
+                break;                 /* end of stream: hold the last frame */
+            got = 1;
+            /* A stream with no usable timestamps advances one frame per call
+             * rather than spinning to the end of the file. */
+            if (v->time_base == 0.0)
+                break;
+            if (--budget == 0)
+                break;
+        }
     }
     return got;
 }
