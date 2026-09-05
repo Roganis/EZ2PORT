@@ -265,3 +265,11 @@ strings.ini, so the Korean descriptions translate: strings.en.ini and
 strings.fr.ini carry them, the other languages fall back to Korean until
 someone writes theirs. The plates take the screen's tint like the bitmaps
 did, since coverage lives in the colour.
+
+The scene's header is the same treatment: `o_top_typo_one.abm` carries
+SELECT A MODE 24 tall on row 35 and the hint under it on row 57, with the
+game's `o_top_typo_mask.abm` shadow as a mask twin. The header is the one
+place the manifest slants a face: `bold+oblique` shears the run 12
+degrees about its baseline, for the italic display type the machine has
+no font for. The hint is `mode.hint`, translated in every strings file;
+the header word stays English everywhere, as the game had it.

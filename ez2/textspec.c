@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <ctype.h>
 
 #define MAX_RUNS  8
@@ -28,6 +29,7 @@ typedef struct {
     unsigned rgb;
     int      align;                     /* ttf.h: 0 right, 1 centre, 2 left */
     int      max_width;
+    int      oblique;                   /* face+oblique: sheared 12 degrees about the baseline */
 } Run;
 
 typedef struct {
@@ -203,7 +205,19 @@ static int parse_line(Entry *e, char *val)
     }
     if (sscanf(part[1], "%d,%d,%f", &r->x, &r->baseline, &r->cap) != 3)
         return 0;
-    face = face_by_name(part[2]);
+    /* `bold+oblique`: the face sheared about its baseline, for the display
+     * type the game set in an italic the machine has no font for (the mode
+     * select's SELECT A MODE). */
+    {
+        char *plus = strchr(part[2], '+');
+        if (plus) {
+            *plus++ = 0;
+            if (strcmp(trim(plus), "oblique") != 0)
+                return 0;
+            r->oblique = 1;
+        }
+    }
+    face = face_by_name(trim(part[2]));
     if (face < 0)
         return 0;
     r->face = face;
@@ -651,6 +665,37 @@ static int plate_has_faces(const Entry *plate)
     return 1;
 }
 
+/* An oblique: every row of the coverage slides right by a fifth of its
+ * height above the baseline (tan 12 degrees is 0.21), the fraction split
+ * between two columns so the edges stay smooth. The rgb buffer is grey
+ * three times over; the first channel is the one read back. */
+static void shear_rows(unsigned char *rgb, int W, int H, int baseline)
+{
+    unsigned char *row = (unsigned char *)malloc((size_t)W);
+    int y;
+
+    if (!row)
+        return;
+    for (y = 0; y < H; y++) {
+        float shift = (float)(baseline - y) * 0.21f;
+        int   whole = (int)floorf(shift);
+        float frac  = shift - (float)whole;
+        unsigned char *src = rgb + (size_t)y * (size_t)W * 3;
+        int x;
+
+        for (x = 0; x < W; x++)
+            row[x] = src[x * 3];
+        for (x = 0; x < W; x++) {
+            int   a = x - whole, b = a - 1;
+            float v = 0.0f;
+            if (a >= 0 && a < W) v += row[a] * (1.0f - frac);
+            if (b >= 0 && b < W) v += row[b] * frac;
+            src[x * 3] = src[x * 3 + 1] = src[x * 3 + 2] = (unsigned char)(v + 0.5f);
+        }
+    }
+    free(row);
+}
+
 unsigned char *ez2_textspec_render(const char *rel, int scale,
                                    int *w, int *h, int *lw, int *lh)
 {
@@ -698,6 +743,8 @@ unsigned char *ez2_textspec_render(const char *rel, int scale,
         if (!ez2_ttf_render_box(font, text, gray, W, H, r->x * scale, r->baseline * scale,
                                 r->cap * (float)scale, r->align, r->max_width * scale))
             continue;
+        if (r->oblique)
+            shear_rows(gray, W, H, r->baseline * scale);
         for (k = 0; k < px; k++) {
             unsigned v = gray[k * 3];
             unsigned char *o = rgba + k * 4;
