@@ -40,6 +40,17 @@ WHAT IS IN HERE
   ez2lights.exe   find a cabinet's lamp outputs and bind them
   ez2input.exe    find a controller's buttons and axes, and bind them
   SDL3.dll        the one library it needs
+  text/           the port's native text: the manifest of plates it renders
+                  from a font at the window's scale, and the words by
+                  language (TEXT.md). Leave the folder beside the exe.
+  fonts/          the two faces that text uses. A Korean or Japanese
+                  strings file also wants a CJK face - drop a Noto Sans CJK
+                  .ttc in here as cjk.ttf / cjk-bold.ttf, or the Korean
+                  plates keep the game's own bitmaps.
+
+OPTIONAL: an `hd` folder beside the exe holds an upscaled copy of the art
+(UPSCALING.md); without one the game's own textures are used. It is big -
+the whole tree is over 100 GB - so a first test does not need it.
 
 Each tool prints its own help when run with no arguments.
 
