@@ -471,9 +471,15 @@ def batch_dir(args, tool, todo):
                 continue
             plain = is_plain(args, rel) or (mi is not None and is_plain(args, todo[mi][0]))
             lo = os.path.join(tmp, "in_%d.png" % i)
-            # a pair's colour is decoded WITHOUT the key: the mask says where
-            # the plate is, and a punched border would fight it
-            if not decode(tool, src, lo, key=(mi is None)):
+            # a `_mask` pair's colour is decoded WITHOUT the key: the mask says
+            # where the plate is, and a punched border would fight it. An `_m`
+            # pair's colour is an ORDINARY SPRITE - the game lays the mask
+            # under it at DESTCOLOR and draws the plate additive on top, glow
+            # and all - so it is keyed like any other and keeps its own alpha;
+            # the pairing only puts the two through the same operator.
+            m_kind = "m" if (mi is not None and
+                             todo[mi][0].replace("\\", "/").lower().endswith("_m.abm")) else "mask"
+            if not decode(tool, src, lo, key=(mi is None or m_kind == "m")):
                 tally("undecodable")
                 continue
             im0 = Image.open(lo).convert("RGBA")
@@ -485,9 +491,37 @@ def batch_dir(args, tool, todo):
             if mi is not None:
                 lm = os.path.join(tmp, "in_%d.png" % mi)
                 if not decode(tool, todo[mi][1], lm, key=False) or Image.open(lm).size != (w, h):
-                    tally("mask unusable")
-                    continue
-                Image.open(lm).convert("L").convert("RGB").save(lm)
+                    # A MASK OF ANOTHER SIZE THAN ITS PLATE cannot be the
+                    # plate's alpha (difficulty.abm is 64x64, its mask 32x32).
+                    # It used to be declined outright, which left the game's
+                    # own low-resolution mask under an HD plate. It gets a
+                    # plain resample of its own instead - unkeyed, the model
+                    # kept away from a silhouette - and the plate keeps the
+                    # pack copy it already has, or goes on alone.
+                    if os.path.exists(lm) and not os.path.exists(todo[mi][2]):
+                        m0 = Image.open(lm).convert("RGBA")
+                        ms = args.big_scale if max(m0.size) >= args.big else args.scale
+                        mu = plain_resize(args, m0, ms)
+                        os.makedirs(os.path.dirname(todo[mi][2]), exist_ok=True)
+                        write_abm32(todo[mi][2], mu.tobytes(), mu.width, mu.height)
+                        tally("mask resampled alone")
+                    else:
+                        tally("mask unusable")
+                    # and the colour goes on ALONE, keyed like any sprite -
+                    # it used to be dropped here, which left the plate out of
+                    # the pack under an HD mask
+                    if os.path.exists(dst) and not args.force:
+                        tally("skip")
+                        continue
+                    mi = None
+                    if not decode(tool, src, lo, key=True):
+                        tally("undecodable")
+                        continue
+                    im0 = Image.open(lo).convert("RGBA")
+                    cutout = source_is_cutout(im0)
+                    bleed(im0, 2).save(lo)
+                if mi is not None:
+                    Image.open(lm).convert("L").convert("RGB").save(lm)
             scale = args.big_scale if max(w, h) >= args.big else args.scale
             key_ = (scale, plain)
             indir = os.path.join(tmp, "in_x%d%s" % (scale, "_plain" if plain else ""))
@@ -496,7 +530,7 @@ def batch_dir(args, tool, todo):
             if mi is not None:
                 os.replace(lm, os.path.join(indir, "%d.png" % mi))
             groups.setdefault(key_, []).append((i, rel, dst, w, h, mi, cutout,
-                                               rects_for(args, rel)))
+                                               rects_for(args, rel), m_kind))
         for (scale, plain), items in groups.items():
             indir = os.path.join(tmp, "in_x%d%s" % (scale, "_plain" if plain else ""))
             outdir = os.path.join(tmp, "out_x%d%s" % (scale, "_plain" if plain else ""))
@@ -512,7 +546,7 @@ def batch_dir(args, tool, todo):
                 cmd = args.upscaler_dir.format(indir=indir, outdir=outdir, scale=ms)
                 print("  x%d: %d textures, running: %s" % (scale, len(items), cmd))
                 subprocess.run(cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            for i, rel, dst, w, h, mi, cutout, boxes in items:
+            for i, rel, dst, w, h, mi, cutout, boxes, m_kind in items:
                 hi = os.path.join(outdir, "%d.png" % i)
                 if not os.path.exists(hi):
                     tally("upscaler failed")
@@ -539,8 +573,13 @@ def batch_dir(args, tool, todo):
                     mm = np.asarray(m, dtype=np.float32)
                     inverted = (c * mm).sum() < (c * (255 - mm)).sum()
                     # the mask FILE keeps its own polarity - the game's blend
-                    # expects it - only the colour's alpha wants plate = opaque
-                    up.putalpha(Image.eval(m, lambda v: 255 - v) if inverted else m)
+                    # expects it - only a `_mask` pair's colour takes the
+                    # silhouette as its alpha. An `_m` plate keeps its own:
+                    # given the mask's, everything it draws OUTSIDE the
+                    # silhouette - its glow - was discarded at load
+                    # (f_time.abm keeps 41% of its light inside its mask).
+                    if m_kind == "mask":
+                        up.putalpha(Image.eval(m, lambda v: 255 - v) if inverted else m)
                     mrgb = m.convert("RGB").convert("RGBA")
                     write_abm32(todo[mi][2], mrgb.tobytes(), mrgb.width, mrgb.height)
                     tally("mask")
