@@ -96,19 +96,70 @@ int ez2_lights_open(const char *cfg_path)
     }
 
     r = ez2_lampcfg_load(cfg_path, &g_cfg, &bad);
-    if (r == EZ2_LAMPCFG_ABSENT)
-        return 0;                       /* no lamps on this machine */
-    if (r < 0) {
+    if (r < 0 && r != EZ2_LAMPCFG_ABSENT) {
         fprintf(stderr, "lights: %s could not be read\n", cfg_path);
         return 0;
     }
-    if (bad)
+    if (r >= 0 && bad)
         fprintf(stderr, "lights: %s line %d names no lamp I know - ignored\n",
                 cfg_path, bad);
 
     g_bound = ez2_lampcfg_count(&g_cfg);
-    if (g_bound == 0)
-        return 0;
+    if (g_bound == 0) {
+        /* NOTHING BOUND - no file, or one that names nothing. The cabinet's
+         * own I/O bridge (EZ2USB/ez2_hid_bridge.ino) is one HID device with
+         * an output report of exactly 24 one-bit LED usages, 1..24, and the
+         * sketch's cheat sheet says which lamp each is: LED 1-5 P1 1-5, 6 P1
+         * turntable, 7-11 P2 1-5, 12 P2 turntable, 13/14 the STARTs, 15-18
+         * the effectors, 19 the neons, 20/21 red L/R, 22/23 blue L/R, 24
+         * spare. That shape is specific enough to bind on sight - the
+         * cabinet ran dark for want of a lights.ini (the owner, 2026-09-05)
+         * - and the binding is written out as lights.ini so it can be read
+         * and edited like one a person made. Any other board stays unbound:
+         * an index guessed wrong drives an unknown lamp. */
+        static const int kBridge[24] = {
+            EZ2_LAMP_P1_1, EZ2_LAMP_P1_2, EZ2_LAMP_P1_3, EZ2_LAMP_P1_4, EZ2_LAMP_P1_5,
+            EZ2_LAMP_P1_TT,
+            EZ2_LAMP_P2_1, EZ2_LAMP_P2_2, EZ2_LAMP_P2_3, EZ2_LAMP_P2_4, EZ2_LAMP_P2_5,
+            EZ2_LAMP_P2_TT,
+            EZ2_LAMP_P1_START, EZ2_LAMP_P2_START,
+            EZ2_LAMP_EFFECT1, EZ2_LAMP_EFFECT2, EZ2_LAMP_EFFECT3, EZ2_LAMP_EFFECT4,
+            EZ2_LAMP_NEON,
+            EZ2_LAMP_RED_L, EZ2_LAMP_RED_R, EZ2_LAMP_BLUE_L, EZ2_LAMP_BLUE_R,
+            -1
+        };
+        EzLightDevice devs[8];
+        int nd, i, found = 0;
+
+        g_devices = ezLightsOpen();
+        nd = g_devices > 0 ? ezLightDevices(devs, 8) : 0;
+        for (i = 0; i < nd && !found; i++) {
+            int o, ok = devs[i].outputs == 24;
+
+            for (o = 0; ok && o < 24; o++) {
+                int page = 0, usage = 0;
+                if (!ezLightOutputUsage(devs[i].key, o, &page, &usage) ||
+                    page != 0x08 || usage != o + 1)
+                    ok = 0;
+            }
+            if (!ok)
+                continue;
+            for (o = 0; o < 24; o++)
+                if (kBridge[o] >= 0)
+                    ez2_lampcfg_bind(&g_cfg, kBridge[o], devs[i].key, o);
+            found = 1;
+            g_bound = ez2_lampcfg_count(&g_cfg);
+            fprintf(stderr, "lights: the cabinet's I/O bridge (%s, %s) - %d lamps "
+                            "bound by its LED table\n", devs[i].key, devs[i].name, g_bound);
+            if (ez2_lampcfg_save(cfg_path, &g_cfg))
+                fprintf(stderr, "lights: written to %s\n", cfg_path);
+        }
+        if (!found) {
+            g_devices = 0;
+            return 0;                   /* no lamps on this machine */
+        }
+        return g_bound;
+    }
 
     g_devices = ezLightsOpen();
     if (g_devices <= 0) {

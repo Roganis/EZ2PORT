@@ -247,6 +247,17 @@ int ezLightOutputName(const char *key, int output, char *buf, int n)
     return 1;
 }
 
+int ezLightOutputUsage(const char *key, int output, int *page, int *usage)
+{
+    light_device *d = find(key);
+
+    if (!d || output < 0 || output >= d->outs.count)
+        return 0;
+    if (page)  *page  = d->outs.out[output].usage_page;
+    if (usage) *usage = d->outs.out[output].usage;
+    return 1;
+}
+
 /* ---- writing ------------------------------------------------------------ */
 
 void ezLightSet(const char *key, int output, float value)

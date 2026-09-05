@@ -62,7 +62,10 @@ Everything the port remembers goes in `ez2port` inside the data folder:
 
   settings.ini    screen mode, widescreen, audio
   keys.ini        the key and controller map
-  lights.ini      which physical output each lamp drives
+  lights.ini      which physical output each lamp drives. A cabinet on the
+                  EZ2USB Arduino bridge needs none: its 24-LED output
+                  report is recognised and bound by the sketch's own table,
+                  and this file is then written for you to edit
 
 That is deliberate - the game's own EZ2AC.ini lives in the data folder for
 the same reason. Copy the folder to another cabinet and it arrives with its

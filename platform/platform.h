@@ -638,6 +638,12 @@ int  ezLightDevices(EzLightDevice *out, int max);
  * binding list. Returns 0 when there is no such device or output. */
 int  ezLightOutputName(const char *key, int output, char *buf, int n);
 
+/* One output's HID usage page and usage (0x08 is the LED page, and on the
+ * cabinet's Arduino bridge the usage IS the lamp number 1..24), so a board
+ * can be recognised by its descriptor rather than its name. Returns 0 when
+ * there is no such device or output. */
+int  ezLightOutputUsage(const char *key, int output, int *page, int *usage);
+
 /* Set one bound output. `value` is 0..1; a one-bit output is on above 0.5,
  * which is setLight's own rule. Nothing is written to the device until
  * ezLightsFlush - a frame usually moves several lamps and they belong in one
