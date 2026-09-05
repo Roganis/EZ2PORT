@@ -4547,7 +4547,12 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
                 st->rank_on = 1;          /* m444ae0: g_1b2eb74 = 1 every tick */
                 if (up_edge)
                     down_edge = 0;   /* one step a tick, up wins ties */
-                if (up_edge || down_edge) {
+                /* NOT AFTER THE CONFIRM. The original leaves state 5 at the
+                 * decide and its steppers return at once; the port kept
+                 * stepping the tier on the blue keys and the wheel through
+                 * the fade to the game (the owner, 2026-09-05). The chart
+                 * was copied at the pick, so only the display moved. */
+                if ((up_edge || down_edge) && !picked) {
                     int k, cur = -1, next = -1;
 
                     for (k = 0; k < st->chart_count; k++)
@@ -4599,7 +4604,7 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
         }
 
         for (i = 0; i < nev; i++) {
-            if (!ev[i].down)
+            if (!ev[i].down || picked)   /* nothing after the confirm: the tier and the wheel are frozen through the fade */
                 continue;
             switch (ev[i].channel) {
             /* THE WHITE KEYS RUN THE FLOW, and they are cab 0x0a / 0x0c /
