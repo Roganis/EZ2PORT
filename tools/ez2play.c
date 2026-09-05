@@ -2176,10 +2176,15 @@ static void frame_pace(void)
     static int slot;
     unsigned int now;
 
-    /* Under vsync the swap already holds each frame to a refresh, and a
-     * sleep on top of it can end just after a vblank and cost the next one
-     * whole - so the pacer only paces when nothing else does. */
-    if (!g_pace_fast && !ezVsyncActive()) {
+    /* The pacer runs UNDER VSYNC TOO. It stood down for one build on the
+     * thought that a sleep on top of a blocking swap could cost a refresh -
+     * and on a 240 Hz screen every paced screen then ran at 240, four times
+     * too fast (the owner, at home, 2026-09-05). The swap paces to the
+     * screen's rate; this paces to the game's 60; both must hold. On a 60 Hz
+     * screen the two agree: `last_end` is taken after the sleep, so the
+     * swap's wait is inside the measured frame and the next sleep is
+     * nothing. */
+    if (!g_pace_fast) {
         now = ezTimeMs();
         if (last_end != 0 && now - last_end < budget[slot])
             ezSleepMs(budget[slot] - (now - last_end));
