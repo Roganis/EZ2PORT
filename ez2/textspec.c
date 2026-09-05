@@ -437,6 +437,8 @@ void ez2_textspec_unload(void)
     g_cjk_face = -1;
 }
 
+static const char *face_path(int face);
+
 int ez2_textspec_load(const char *dir, const char *lang)
 {
     char path[1400];
@@ -457,6 +459,15 @@ int ez2_textspec_load(const char *dir, const char *lang)
     if (lang && lang[0]) {
         snprintf(path, sizeof path, "%s/strings.%s.ini", dir, lang);
         read_strings(path);
+    }
+    /* Resolve - and so read - every face now, at load: the CJK collection
+     * is 20 MB and its first read used to land on the first Korean title a
+     * screen drew (ttf.h, ez2_ttf_warm). */
+    {
+        int f;
+
+        for (f = 0; f < FACE_N; f++)
+            (void)face_path(f);
     }
     return g_n;
 }
