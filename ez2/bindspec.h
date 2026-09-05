@@ -39,6 +39,8 @@
  *                             upleft - 2EZConfig's HS_* set, same order
  *     0810:e501/a2            axis 2            } analog sources: a turntable,
  *     0810:e501/a2:rev        axis 2, reversed  } not a button
+ *     0810:e501/a0:vel        a VELOCITY axis: speed about centre, not position;
+ *     0810:e501/a0:rev,vel    both
  *     mouse/x  mouse/y        a mouse axis
  *     mouse/x:8              ...at sensitivity 8 (1..20, default 5)
  *     vtt                     the VIRTUAL turntable - the channel's own two
@@ -92,6 +94,8 @@ typedef struct ez2_bindspec {
     int  index;                  /* button / hat / axis number; MOUSE: 0=X 1=Y */
     int  dir;                    /* HAT only: EZ2_HAT_* */
     int  reverse;                /* AXIS only */
+    int  velocity;               /* AXIS only: the axis reports SPIN SPEED, centred at rest,
+                                  * not a wrapping position - moved by its value each frame */
     int  amount;                 /* MOUSE sensitivity, or VTT step */
 } ez2_bindspec;
 

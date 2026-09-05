@@ -251,11 +251,27 @@ static int parse_inner(const char *text, ez2_bindspec *out)
 
         if (v < 0)
             return 0;
-        if (opt && !ieq(opt, "rev"))
-            return 0;
         out->kind    = EZ2_BIND_AXIS;
         out->index   = v;
-        out->reverse = opt ? 1 : 0;
+        out->reverse = 0;
+        out->velocity = 0;
+        if (opt) {
+            /* `rev`, `vel`, or both with a comma between: a controller whose
+             * axis is a spin SPEED about centre (an arcade I/O adapter, the
+             * cabinet's own board through one) rather than a wrapping
+             * position, which differenced reads every slowdown as a reversal */
+            char tmp[32], *q, *nx;
+            if (strlen(opt) >= sizeof tmp)
+                return 0;
+            strcpy(tmp, opt);
+            for (q = tmp; q && *q; q = nx) {
+                nx = strchr(q, ',');
+                if (nx) *nx++ = 0;
+                if (ieq(q, "rev"))      out->reverse = 1;
+                else if (ieq(q, "vel")) out->velocity = 1;
+                else return 0;
+            }
+        }
         return 1;
     }
     if (tail[0] == 'h' || tail[0] == 'H') {
@@ -320,7 +336,11 @@ int ez2_bindspec_format(const ez2_bindspec *b, char *out, size_t n)
                  ez2_hat_name(b->dir) ? ez2_hat_name(b->dir) : "up");
         break;
     case EZ2_BIND_AXIS:
-        if (b->reverse)
+        if (b->reverse && b->velocity)
+            snprintf(buf, sizeof(buf), "%s/a%d:rev,vel", b->device, b->index);
+        else if (b->velocity)
+            snprintf(buf, sizeof(buf), "%s/a%d:vel", b->device, b->index);
+        else if (b->reverse)
             snprintf(buf, sizeof(buf), "%s/a%d:rev", b->device, b->index);
         else
             snprintf(buf, sizeof(buf), "%s/a%d", b->device, b->index);

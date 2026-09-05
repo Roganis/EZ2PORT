@@ -531,6 +531,20 @@ int ezPlatformInit(int width, int height, int fullscreen)
         return 0;
     }
     SDL_Log("ez2gl: %s / %s", glGetString(GL_RENDERER), glGetString(GL_VERSION));
+    /* EZ2_VSYNC=0|1: the swap interval, else the driver's default. A frame
+     * that takes longer than the screen's period under vsync is held to
+     * every second refresh - 30 on a 60 Hz cabinet - so 0 is the way to
+     * see the machine's own rate; 1 is the way to stop tearing. */
+    {
+        const char *vs = getenv("EZ2_VSYNC");
+        if (vs && vs[0]) {
+            int on = atoi(vs) != 0;
+            if (!SDL_GL_SetSwapInterval(on))
+                SDL_Log("ez2gl: swap interval %d refused: %s", on, SDL_GetError());
+            else
+                SDL_Log("ez2gl: vsync %s", on ? "on" : "off");
+        }
+    }
 
     if (!build_program())
         return 0;
@@ -616,8 +630,39 @@ void ezSleepMs(unsigned int ms) { SDL_Delay(ms); }
 
 /* ---- frame -------------------------------------------------------------- */
 
+/* EZ2_TRACE_FRAMES=1: every two seconds, the frames since, the mean and
+ * worst wall time per frame, and how much of the mean was the SWAP (the
+ * vsync wait and the GPU) against the rest (the game's own work and the
+ * event pump). A cabinet at 30 fps says with these two numbers whether
+ * the machine is out of CPU or out of GPU, from its log. */
+static int    g_trace_frames = -1;
+static Uint64 g_tf_last_begin, g_tf_window_start, g_tf_sum, g_tf_max, g_tf_swap;
+static unsigned g_tf_count;
+
 void ezBeginFrame(void)
 {
+    if (g_trace_frames < 0)
+        g_trace_frames = getenv("EZ2_TRACE_FRAMES") != 0;
+    if (g_trace_frames) {
+        Uint64 now = SDL_GetTicksNS();
+        if (g_tf_last_begin) {
+            Uint64 dt = now - g_tf_last_begin;
+            g_tf_sum += dt;
+            if (dt > g_tf_max) g_tf_max = dt;
+            g_tf_count++;
+        } else {
+            g_tf_window_start = now;
+        }
+        g_tf_last_begin = now;
+        if (now - g_tf_window_start >= 2000000000ull && g_tf_count) {
+            ezLogf("frames: %u in %.1f s - %.1f fps, mean %.1f ms (swap %.1f, rest %.1f), worst %.1f ms\n",
+                   g_tf_count, (now - g_tf_window_start) / 1e9,
+                   g_tf_count * 1e9 / (double)(now - g_tf_window_start),
+                   g_tf_sum / 1e6 / g_tf_count, g_tf_swap / 1e6 / g_tf_count,
+                   (g_tf_sum - g_tf_swap) / 1e6 / g_tf_count, g_tf_max / 1e6);
+            g_tf_window_start = now; g_tf_sum = g_tf_max = g_tf_swap = 0; g_tf_count = 0;
+        }
+    }
     ezPlatformPump();
     glDisable(GL_SCISSOR_TEST);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
@@ -628,7 +673,10 @@ void ezEndFrame(void) { }
 
 void ezPresent(void)
 {
+    Uint64 t0 = g_trace_frames > 0 ? SDL_GetTicksNS() : 0;
     SDL_GL_SwapWindow(g_window);
+    if (g_trace_frames > 0)
+        g_tf_swap += SDL_GetTicksNS() - t0;
 }
 
 void ezSetOutputRect(const int *ltrb)

@@ -52,6 +52,7 @@
 #include <stdarg.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define MAX_PADS    8
@@ -262,12 +263,25 @@ typedef struct turntable {
     int   delta;               /* since the last ezAnalogDelta */
     int   raw;                 /* the axis reading it was last built from */
     int   have_raw;
+    int   vel_frac;            /* a velocity axis: movement not yet a whole unit */
     /* the synthesised digital pair */
     int   up_until, down_until;
     int   up_down, down_down;
 } turntable;
 
 static turntable g_tt[EZ_TT_COUNT];
+
+/* EZ2_TRACE_TT=1: every axis reading and every synthesised channel edge to
+ * the log, with the time - the way to see what a cabinet's turntable really
+ * sends (a wrapping position, or a speed that returns to centre) without
+ * standing at the cabinet. */
+static int tt_trace(void)
+{
+    static int on = -1;
+    if (on < 0)
+        on = getenv("EZ2_TRACE_TT") != 0;
+    return on;
+}
 
 /* Which two channels a turntable raises. */
 static void tt_channels(int tt, int *up, int *dn)
@@ -362,10 +376,12 @@ static void tt_move(int tt, int units, unsigned int now)
     if (t->up_until > (int)now && !t->up_down) {
         t->up_down = 1;
         ez2_input_channel(up, 1, now);
+        if (tt_trace()) ezLogf("tt%d %u: UP down (units %+d pos %d)\n", tt, now, units, t->pos);
     }
     if (t->down_until > (int)now && !t->down_down) {
         t->down_down = 1;
         ez2_input_channel(dn, 1, now);
+        if (tt_trace()) ezLogf("tt%d %u: DOWN down (units %+d pos %d)\n", tt, now, units, t->pos);
     }
 }
 
@@ -380,11 +396,36 @@ static void tt_expire(int tt, unsigned int now)
     if (t->up_down && t->up_until <= (int)now) {
         t->up_down = 0;
         ez2_input_channel(up, 0, now);
+        if (tt_trace()) ezLogf("tt%d %u: UP up\n", tt, now);
     }
     if (t->down_down && t->down_until <= (int)now) {
         t->down_down = 0;
         ez2_input_channel(dn, 0, now);
+        if (tt_trace()) ezLogf("tt%d %u: DOWN up\n", tt, now);
     }
+}
+
+/* A VELOCITY axis: the reading is a speed about centre, so the wheel moves
+ * by it every frame and stops when it returns to rest. Full deflection is
+ * eight units a frame - about two turns a second at 60 Hz - and a dead
+ * band of 1/32 of the range swallows a resting axis's noise. The fraction
+ * is kept between frames so a slow spin still turns. */
+static void tt_from_velocity(int tt, unsigned int now)
+{
+    turntable *t = &g_tt[tt];
+    int raw = t->raw, units;
+
+    if (!t->have_raw)
+        return;
+    if (t->spec.reverse)
+        raw = -raw;
+    if (raw > -1024 && raw < 1024)
+        raw = 0;
+    t->vel_frac += raw * 8;                 /* in 1/32768 units */
+    units = t->vel_frac / 32768;
+    t->vel_frac -= units * 32768;
+    if (units)
+        tt_move(tt, units, now);
 }
 
 /* An axis reading turned into encoder units. The full -32768..32767 swing is
@@ -397,6 +438,13 @@ static void tt_from_axis(int tt, int raw, unsigned int now)
     turntable *t = &g_tt[tt];
     int units, d;
 
+    if (tt_trace()) ezLogf("tt%d %u: axis %d\n", tt, now, raw);
+    if (t->spec.velocity) {
+        /* the latest reading only; ez2_pad_frame moves by it */
+        t->raw = raw;
+        t->have_raw = 1;
+        return;
+    }
     if (t->spec.reverse)
         raw = -raw;
     if (!t->have_raw) {
@@ -590,6 +638,8 @@ void ez2_pad_frame(unsigned int now)
                 t->delta += units;
             }
         } else {
+            if (t->bound && t->spec.kind == EZ2_BIND_AXIS && t->spec.velocity)
+                tt_from_velocity(tt, now);
             tt_expire(tt, now);
         }
     }

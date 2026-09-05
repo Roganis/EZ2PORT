@@ -457,3 +457,28 @@ That is also the honest answer to a 48 kHz-only card: 44.1 kHz exclusive fails,
 and it falls back to **shared** rather than resampling into an exclusive stream
 - resampling is exactly what exclusive mode exists to avoid, and the system
 mixer does it better than we would.
+
+
+## Reading a cabinet from its log (2026-09-05)
+
+Two switches, both environment variables, both writing to `ez2port/ez2play.log`
+beside the data folder (`set EZ2_TRACE_FRAMES=1` in the same cmd window, then
+`ez2play.exe`):
+
+* `EZ2_TRACE_FRAMES=1` - every two seconds: frames, fps, the mean and worst
+  frame time, and the mean split into `swap` (the vsync wait and the GPU) and
+  `rest` (the game's own work). A 30 fps cabinet with `swap` near 30 ms is
+  GPU-bound or held to every second refresh; with `rest` near 30 ms it is
+  CPU-bound. On the development machine the play loop's `rest` is 0.1-0.4 ms
+  and the paced screens sit at 16.7 ms, which is the pacer's sleep.
+* `EZ2_TRACE_TT=1` - every turntable axis reading and every synthesised
+  scratch edge, with the time. A wrapping POSITION axis runs 32767 to -32768
+  and back as the wheel turns; a VELOCITY axis climbs with speed and returns
+  to 0 at rest. The second kind needs `:vel` on its binding in keys.ini
+  (ez2/keyconf.h), or every slowdown reads as a reversal - a double scratch.
+
+`EZ2_VSYNC=0` turns the swap interval off (1 forces it on); the driver's
+default otherwise. With it off the frame trace shows the machine's own rate
+rather than a multiple of the refresh. `--wide 0` draws at 640x480, a quarter
+of the fill of the 1440x1080 canvas: if the rate jumps, the machine is
+fill-bound.

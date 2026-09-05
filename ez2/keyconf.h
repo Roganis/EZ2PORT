@@ -52,6 +52,10 @@
  *
  *     [Analog]
  *     Turntable   = 0810:e501/a0        ; or /a0:rev to flip it
+ *     Turntable   = 0810:e501/a0:vel    ; a VELOCITY axis: the value is the spin
+ *                                       ; speed about centre and returns to it at
+ *                                       ; rest (an arcade I/O adapter), not a
+ *                                       ; wrapping position; :rev,vel for both
  *     P2Turntable = vtt:4               ; the two P2 scratch keys, 4 a frame
  *
  * `P1 Turntable` and `P2 Turntable` - 2EZConfig's and lights.ini's spelling -
