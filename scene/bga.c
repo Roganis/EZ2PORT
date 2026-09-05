@@ -48,6 +48,15 @@ struct ez2_bga {
     ez2_scr  scr;
     char     dir[1024];          /* where the clips live - beside the .scr */
     Section  sec[EZ2_SCR_SECTIONS];
+    /* THE NEXT RECORD, LOADING AHEAD OF ITS TIME. A record switch used to
+     * read the clip and every one of its textures in the frame it arrived,
+     * and with an HD pack - four times the texels, 32-bit - that is tens
+     * of milliseconds: a visible hitch at every cut (the owner,
+     * 2026-09-05). Each section's next .str record is opened up to
+     * PREFETCH_TICKS early and its textures loaded ONE PER FRAME; when the
+     * record arrives the slot is handed over, finished synchronously only
+     * if the lead was too short. */
+    Section  pre[EZ2_SCR_SECTIONS];
     int      drawn, missing, decorations;
     unsigned last_tick;
 #ifdef EZ2_HAVE_VIDEO
@@ -72,7 +81,7 @@ int ez2_bga_open_movie(const char *path, double start_seconds, ez2_bga **out)
     b = (ez2_bga *)calloc(1, sizeof *b);
     if (b == 0) { ez2_video_close(v); return EZ2_BGA_ERR_MEM; }
     for (i = 0; i < EZ2_SCR_SECTIONS; i++)
-        b->sec[i].event = -1;
+        b->sec[i].event = b->pre[i].event = -1;
     b->vid = v;
     b->vid_start = start_seconds;
     *out = b;
@@ -103,8 +112,9 @@ static void free_section(Section *s)
 {
     int L, t;
 
-    if (s->event < 0)
-        return;
+    /* No early-out on `event`: a prefetch slot whose open failed halfway
+     * has a parsed clip and layer arrays with no event yet. Everything
+     * below is safe on a zeroed section. */
     for (L = 0; s->layers && L < s->clip.layer_count; L++) {
         for (t = 0; t < s->layers[L].count; t++)
             if (s->layers[L].tex[t])
@@ -118,11 +128,13 @@ static void free_section(Section *s)
     s->event = -1;
 }
 
-/* Load every layer's texture list relative to `dir` - shared between a
- * scene's sections and the bare-clip API below. */
-static int section_load_textures(const char *dir, Section *s)
+/* The per-layer texture arrays, empty. `count` then says how many of a
+ * layer's cells are loaded so far, which is what lets a section load a
+ * texture per frame ahead of its record (section_load_step) and still be
+ * drawable in between: the blit skips a cell that is not there yet. */
+static int section_alloc_layers(Section *s)
 {
-    int L, t;
+    int L;
 
     s->layers = (LayerTex *)calloc((size_t)s->clip.layer_count,
                                    sizeof *s->layers);
@@ -142,7 +154,23 @@ static int section_load_textures(const char *dir, Section *s)
             }
             s->layers[L].cap = la->texture_count;
         }
-        for (t = 0; t < la->texture_count; t++) {
+    }
+    return 1;
+}
+
+/* Load the next texture the clip still wants, relative to `dir`. Returns 0
+ * when every cell is loaded. */
+static int section_load_step(const char *dir, Section *s)
+{
+    int L, t;
+
+    for (L = 0; L < s->clip.layer_count; L++) {
+        const ez2_str_layer *la = &s->clip.layers[L];
+
+        if (s->layers[L].count >= la->texture_count)
+            continue;
+        t = s->layers[L].count;
+        {
             char leaf[EZ2_STR_NAME + 8], full[2048];
 
             /* A CLIP'S TEXTURE NAMES ARE BARE STEMS AS OFTEN AS NOT - most
@@ -169,11 +197,25 @@ static int section_load_textures(const char *dir, Section *s)
             }
             s->layers[L].tex[s->layers[L].count++] = ezTextureLoad(full);
         }
+        return 1;
     }
+    return 0;
+}
+
+/* Every layer's texture list at once - shared between a scene's sections
+ * and the bare-clip API below. */
+static int section_load_textures(const char *dir, Section *s)
+{
+    if (!section_alloc_layers(s))
+        return 0;
+    while (section_load_step(dir, s))
+        ;
     return 1;
 }
 
-static int load_section(ez2_bga *b, Section *s, const ez2_scr_event *e,
+/* Read and parse the record's clip and attach the player; no textures
+ * yet. `event` is set, so a caller can tell what the slot holds. */
+static int section_open(ez2_bga *b, Section *s, const ez2_scr_event *e,
                         int event_index)
 {
     int loop = (e->type == EZ2_SCR_LOOP);
@@ -203,12 +245,49 @@ static int load_section(ez2_bga *b, Section *s, const ez2_scr_event *e,
     }
     free(bytes);
 
-    if (!section_load_textures(b->dir, s))
+    if (!section_alloc_layers(s))
         return 0;
     if (!ez2_str_player_init(&s->play, &s->clip, loop))
         return 0;
     s->event = event_index;
     return 1;
+}
+
+static int load_section(ez2_bga *b, Section *s, const ez2_scr_event *e,
+                        int event_index)
+{
+    if (!section_open(b, s, e, event_index))
+        return 0;
+    while (section_load_step(b->dir, s))
+        ;
+    return 1;
+}
+
+/* Hand a prefetched slot over to the live one. The player borrows the
+ * clip by address, so it is re-pointed at the clip's new home. */
+static void section_move(Section *dst, Section *src)
+{
+    *dst = *src;
+    dst->play.clip = &dst->clip;
+    memset(src, 0, sizeof *src);
+    src->event = -1;
+}
+
+#define PREFETCH_TICKS 120   /* two seconds of 60 Hz frames ahead */
+
+/* The section's next .str record after `tick`, or -1. Events are stored
+ * in section order and, within a section, in the order the cursor walks. */
+static int next_str_event(const ez2_scr *s, int section, unsigned int tick)
+{
+    int i;
+
+    for (i = 0; i < s->count; i++) {
+        const ez2_scr_event *e = &s->events[i];
+
+        if (e->section == section && e->tick > tick && EZ2_SCR_IS_STR(e->type))
+            return i;
+    }
+    return -1;
 }
 
 /* ---- drawing ------------------------------------------------------------- */
@@ -366,7 +445,7 @@ int ez2_bga_open_file(const char *scr_path, ez2_bga **out)
              slash ? (int)(slash - scr_path) : 1, slash ? scr_path : ".");
 
     for (i = 0; i < EZ2_SCR_SECTIONS; i++)
-        b->sec[i].event = -1;
+        b->sec[i].event = b->pre[i].event = -1;
     for (i = 0; i < b->scr.count; i++)
         if (b->scr.events[i].tick > b->last_tick)
             b->last_tick = b->scr.events[i].tick;
@@ -421,7 +500,7 @@ int ez2_bga_open(const char *root, const char *song, ez2_bga **out)
                     {
                         int i;
                         for (i = 0; i < EZ2_SCR_SECTIONS; i++)
-                            b->sec[i].event = -1;
+                            b->sec[i].event = b->pre[i].event = -1;
                     }
                 }
                 b->vid = v;
@@ -442,8 +521,10 @@ void ez2_bga_close(ez2_bga *b)
 
     if (b == 0)
         return;
-    for (i = 0; i < EZ2_SCR_SECTIONS; i++)
+    for (i = 0; i < EZ2_SCR_SECTIONS; i++) {
         free_section(&b->sec[i]);
+        free_section(&b->pre[i]);
+    }
     if (b->have_scene)
         ez2_scr_free(&b->scr);
 #ifdef EZ2_HAVE_VIDEO
@@ -528,9 +609,34 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
 
         if (b->sec[i].event != live[i]) {
             free_section(&b->sec[i]);
-            if (!load_section(b, &b->sec[i], e, live[i])) {
+            if (b->pre[i].event == live[i]) {
+                /* the lead was long enough or not: finish what is left */
+                int late = 0;
+
+                while (section_load_step(b->dir, &b->pre[i]))
+                    late++;
+                if (getenv("EZ2_TRACE_TEXTURES"))
+                    fprintf(stderr, "bga: section %d takes record %d prefetched"
+                            " (%d cell%s loaded late)\n", i, live[i], late,
+                            late == 1 ? "" : "s");
+                section_move(&b->sec[i], &b->pre[i]);
+            } else if (!load_section(b, &b->sec[i], e, live[i])) {
                 b->missing++;
                 continue;
+            }
+        }
+        /* and look ahead: open the next record early, one texture a frame */
+        {
+            int nx = next_str_event(&b->scr, i, tick);
+
+            if (nx >= 0 && b->scr.events[nx].tick - tick <= PREFETCH_TICKS) {
+                if (b->pre[i].event != nx) {
+                    free_section(&b->pre[i]);
+                    if (!section_open(b, &b->pre[i], &b->scr.events[nx], nx))
+                        free_section(&b->pre[i]);
+                }
+                if (b->pre[i].event == nx)
+                    section_load_step(b->dir, &b->pre[i]);
             }
         }
         /* A .scr tick and a .str frame are both 60 Hz, so a clip's frame is
