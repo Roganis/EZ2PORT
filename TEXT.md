@@ -273,3 +273,29 @@ place the manifest slants a face: `bold+oblique` shears the run 12
 degrees about its baseline, for the italic display type the machine has
 no font for. The hint is `mode.hint`, translated in every strings file;
 the header word stays English everywhere, as the game had it.
+
+## 11. Song select, the option panel and the result screen (2026-09-05)
+
+The same two treatments cover the rest of the three screens:
+
+- Words on black, with the shadow twin declared: SELECT A MUSIC and
+  STAGE RESULT (the three top plates the clips pick), the result's place
+  plates and its two mode captions, the eight CATEGORY plates and
+  JUDGEMENT CHANGE.
+- Art with words, `base = pack`: the category hint keeps its E2/E3
+  icons, the difficulty strip its rule, the two result panels their box,
+  rules and bracket, the three option panels their frame and the OPTION
+  CONTROL diagram, and the 75 effect plates their icon and arrow. The
+  words were cleaned out of the sources in build/hdsrc (a horizontal
+  lerp across each label's box on the panels, the text column blacked on
+  the effect plates) and the pack rebuilt from them.
+
+Two things the engine learned for it. A mask twin of a lifted plate is
+lifted too: its silhouette darkens the pack's cleaned copy of the mask,
+so the hint's icons and the strip's rule keep their alpha. And a plate
+may carry sixteen lines; the result panel needs twelve.
+
+Every label is a key: `select.*`, `diff.*`, `result.*`, `judge.*`,
+`opt.*` and the 61 `eff.*` descriptions, translated in all nine files.
+Judgement names, mode names, EF 1-4, PEDAL and BLUE KEY stay as the
+game had them.
