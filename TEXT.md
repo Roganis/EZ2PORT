@@ -240,6 +240,15 @@ bitmap's letters.
     tools/hdpack.py --root "<game root>" --out build/hd --src build/hdsrc \
         --list <the lifted rels> --force ...                          # and upscale
 
+`--plain` is the other mode, for PURE text plates - words on black whose
+`_m` twin is the words' own shadow (PRESS START BUTTON, PLAYER 1, the mode
+select's category headers): no fill, no source written, a section without
+`base` and with the twin declared as `mask =`, one line per run of one
+colour. Both modes take `--review` first, which prints what was read and
+where and writes nothing. What stays art either way: a display face - the
+italic COURSE RANKING and STAGE RESULT, the techno HARD MODE, SYNCRATE's
+decorative face - because the face is the look.
+
 ComfyUI: `~/ComfyUI`, its own `.venv`, `python main.py --bf16-vae`; the
 node needed `scikit-image` and `resynthesizer` in that venv. The desktop GPU
 GRE is seen natively by the ROCm torch build, no override variables.

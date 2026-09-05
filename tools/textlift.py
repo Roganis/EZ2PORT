@@ -151,6 +151,64 @@ def lines_of(words, plate_w):
     return out
 
 
+def twin_of(root, rel):
+    """The plate's mask twin in the tree - `X_m.abm`, `X_mask.abm` - or None."""
+    d, base = os.path.split(rel)
+    stem = os.path.splitext(base)[0].lower()
+    try:
+        names = os.listdir(os.path.join(root, d))
+    except OSError:
+        return None
+    for f in names:
+        if f.lower() in (stem + "_m.abm", stem + "_mask.abm"):
+            return d + "/" + f
+    return None
+
+
+def word_colour(a, x, y, w, h):
+    """The ink colour of one word: its brightest common colour."""
+    x0, y0, x1, y1 = max(0, int(x)), max(0, int(y)), int(x + w) + 1, int(y + h) + 1
+    sub = a[y0:y1, x0:x1]
+    px = sub[(sub[:, :, 3] > 0) & (sub[:, :, :3].max(axis=2) > 40)][:, :3]
+    if len(px) == 0:
+        return "ffffff"
+    lum = px.astype(int).sum(axis=1)
+    top = px[lum >= np.percentile(lum, 85)]
+    r, g, b = np.median(top, axis=0).astype(int)
+    return "%02x%02x%02x" % (r, g, b)
+
+
+def runs_of(a, words, plate_w):
+    """PLAIN plates: per OCR line, consecutive words of one colour form a run
+    (PRESS START BUTTON is a yellow word and two white ones on one line).
+    Returns [(text, colour, x0, y0, x1, y1, centred)]; a line of one run that
+    straddles the plate's centre is centred, everything else is left."""
+    groups = {}
+    for t, x, y, w, h, ln in words:
+        groups.setdefault(ln, []).append((t, x, y, w, h))
+    out = []
+    for ln in sorted(groups):
+        ws = sorted(groups[ln], key=lambda q: q[1])
+        runs = []
+        for t, x, y, w, h in ws:
+            c = word_colour(a, x, y, w, h)
+            if runs and near_colour(runs[-1][1], c):
+                r = runs[-1]
+                runs[-1] = (r[0] + " " + t, r[1], r[2], min(r[3], y), x + w, max(r[5], y + h))
+            else:
+                runs.append((t, c, x, y, x + w, y + h))
+        for t, c, x0, y0, x1, y1 in runs:
+            centred = len(runs) == 1 and abs((x0 + x1) / 2.0 - plate_w / 2.0) <= 3
+            out.append((t, c, x0, y0, x1, y1, centred))
+    return out
+
+
+def near_colour(a, b):
+    ra, ga, ba = int(a[0:2], 16), int(a[2:4], 16), int(a[4:6], 16)
+    rb, gb, bb = int(b[0:2], 16), int(b[2:4], 16), int(b[4:6], 16)
+    return abs(ra - rb) + abs(ga - gb) + abs(ba - bb) < 90
+
+
 def key_for(rel, i):
     """The key carries the PATH, not the bare stem: SongSelect/Stage/stage_3
     is EXTRA STAGE and result/Stage/stage_3 is FINAL STAGE, and keyed by the
@@ -174,6 +232,11 @@ def main():
     ap.add_argument("--comfy", default="http://127.0.0.1:8188")
     ap.add_argument("--face", default="bold")
     ap.add_argument("--review", action="store_true")
+    ap.add_argument("--plain", action="store_true",
+                    help="PURE TEXT plates: no fill, no source written - a manifest section "
+                         "without `base`, its `_m`/`_mask` twin declared as the mask twin, one "
+                         "line per run of one colour. For text on black whose twin is the "
+                         "words' own shadow.")
     ap.add_argument("--tmp", default="/tmp/textlift")
     args = ap.parse_args()
     rels = list(args.rels)
@@ -201,6 +264,23 @@ def main():
             "'%s' box %d,%d-%d,%d %s" % (t, x0, y0, x1, y1, "centre" if c else "left")
             for t, x0, y0, x1, y1, c in lines)))
         if args.review:
+            continue
+        if args.plain:
+            twin = twin_of(args.root, rel)
+            man.append("[%s]\nsize = %d,%d\n" % (rel, w, h))
+            if twin:
+                man.append("mask = %s\n" % twin)
+            for i, (t, c, x0, y0, x1, y1, centred) in enumerate(runs_of(a, words, w)):
+                cap = int(round(y1 - y0))
+                baseline = int(round(y1)) - 1
+                if centred:
+                    man.append("line = %s | %d,%d,%d | %s | %s | center | %d\n"
+                               % (key_for(rel, i), w // 2, baseline, cap, args.face, c, int(x1 - x0) + 4))
+                else:
+                    man.append("line = %s | %d,%d,%d | %s | %s | left | %d\n"
+                               % (key_for(rel, i), int(x0), baseline, cap, args.face, c, int(x1 - x0) + 4))
+                strs.append("%s = %s\n" % (key_for(rel, i), t))
+            man.append("\n")
             continue
         Image.fromarray(a[:, :, :3]).save(base + ".rgb.png")
         Image.fromarray((m * 255).astype(np.uint8)).convert("RGB").save(base + ".mask.png")
