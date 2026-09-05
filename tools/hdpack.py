@@ -334,7 +334,7 @@ def one(args, tool, rel, src, dst):
         img.save(lo)
         scale = args.big_scale if max(w, h) >= args.big else args.scale
         boxes = rects_for(args, rel)
-        plain = is_plain(args, rel)
+        plain = is_plain(args, rel) or (not args.no_text_rule and looks_like_text(img))
         if args.upscaler and not plain:
             cmd = args.upscaler.format(**{"in": lo, "out": hi,
                                           "scale": args.model_scale or scale})
@@ -353,6 +353,36 @@ def one(args, tool, rel, src, dst):
         up = unfringe(up, 2 * scale) if cutout else bleed(up, 2 * scale)
         write_abm32(dst, up.tobytes(), up.size[0], up.size[1])
         return "ok"
+
+
+def looks_like_text(img):
+    """Thin strokes on a flat ground - a caption, a copyright line, a label -
+    which the model reads as shapes and reinvents (the panel's four-pixel
+    SCORE came back as "℞CORG"; the title's copyright line lost its
+    letters). Ink is what differs from the ground; a stroke is thin when a
+    3x3 erosion leaves little of it. Small ink, mostly thin: the sharp
+    resample keeps the artist's pixels, and that is exactly faithful for
+    such art."""
+    import numpy as np
+    a = np.asarray(img.convert("RGBA"))
+    h, w = a.shape[:2]
+    if h < 8 or w < 8:
+        return False
+    rgb = a[:, :, :3].astype(np.int16)
+    if (a[:, :, 3] == 0).any():
+        ink = (a[:, :, 3] > 0) & (rgb.max(axis=2) > 40)
+    else:
+        edge = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
+        ground = np.median(edge, axis=0)
+        ink = np.abs(rgb - ground).max(axis=2) > 40
+    n = int(ink.sum())
+    if n < 40 or n > 0.25 * w * h:
+        return False
+    core = ink.copy()
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            core &= np.roll(np.roll(ink, dy, 0), dx, 1)
+    return (1.0 - core.sum() / n) > 0.6
 
 
 def is_plain(args, rel):
@@ -388,12 +418,23 @@ def pair_masks(todo):
     pairs = {}
     for i, (rel, src, dst) in enumerate(todo):
         r = rel.replace("\\", "/").lower()
+        c = None
         for suffix in ("_mask.abm", "_m.abm"):
             if r.endswith(suffix):
                 c = by_rel.get(r[:-len(suffix)] + ".abm")
-                if c is not None and c not in pairs:
-                    pairs[c] = i
                 break
+        else:
+            # THE MARK IN THE MIDDLE: `copyrights_m_tex.abm` is the mask of
+            # `copyrights_tex.abm`, `s5_m_0003.abm` of `s5_0003.abm` - 287
+            # of them, animation frames mostly. Same pairing, the `_m`
+            # dropped from wherever it sits.
+            stem = r[:-len(".abm")]
+            k = stem.rfind("_m_")
+            while k > 0 and c is None:
+                c = by_rel.get(stem[:k] + stem[k + 2:] + ".abm")
+                k = stem.rfind("_m_", 0, k)
+        if c is not None and c not in pairs and c != i:
+            pairs[c] = i
     return pairs
 
 
@@ -485,6 +526,15 @@ def batch_dir(args, tool, todo):
             im0 = Image.open(lo).convert("RGBA")
             w, h = im0.size
             cutout = source_is_cutout(im0)
+            if not plain and not args.no_text_rule and looks_like_text(im0):
+                plain = True
+                tally("text -> plain")
+            if args.list_text:
+                if plain:
+                    args.list_text.write(rel + "\n")
+                    if mi is not None:
+                        args.list_text.write(todo[mi][0] + "\n")
+                continue
             # bleed BEFORE the upscaler: see `unfringe` for why a keyed
             # texel's black must not reach the filter
             bleed(im0, 2).save(lo)
@@ -674,6 +724,12 @@ def main():
                          "(--plain-filter) instead of the model - text a few pixels high, which the "
                          "model reinvents; default *font*")
     ap.add_argument("--list", default="", help="a file of relative .abm paths to build, instead of --only")
+    ap.add_argument("--list-text", default="",
+                    help="do not build: write to this file the textures the text rule (thin strokes on "
+                         "a flat ground -> the sharp resample) would route past the model, so an "
+                         "existing pack can rebuild just those with --list FILE --force")
+    ap.add_argument("--no-text-rule", action="store_true",
+                    help="never route a texture to the sharp resample for looking like text")
     ap.add_argument("--plain-filter", choices=("sharp", "lanczos"), default="sharp",
                     help="how a texture is resampled when the model is NOT used - the --plain "
                          "set, a --plain-rect box, and every texture when no upscaler is given. "
@@ -706,6 +762,13 @@ def main():
                     help="a DIRECTORY-mode upscaler command with {indir} {outdir} {scale}: one process "
                          "per scale for the whole batch (realesrgan-ncnn-vulkan -i {indir} -o {outdir} ...)")
     args = ap.parse_args()
+    if args.list_text:
+        # a scan, not a build: every texture is decoded and judged, none
+        # written (directory mode only - batch_dir does the judging)
+        args.list_text = open(args.list_text, "w", encoding="utf-8")
+        args.force = True
+    else:
+        args.list_text = None
     tool = find_asset_tool(args.asset)
     if not tool:
         sys.exit("ez2asset not found; build the port or pass --asset")

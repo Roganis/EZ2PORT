@@ -546,3 +546,37 @@ BGA included, on every note style. The song select is 274 from the pack plus
 
 Still not done: the videos (route E, `.spv` at 256x256), and a settings key
 for the pack folder.
+
+## 9. Text is not for the model, and a mask can hide its mark in the middle (2026-09-05)
+
+The title's copyright line came out unreadable: two-pixel text, which the
+model reads as shapes and reinvents, under a mask named `copyrights_m_tex`
+with the `_m` in the MIDDLE - which the pairing did not match, so the mask
+went through alone as a blur. Two rules in the tool now:
+
+- **Mid-name masks pair.** `X_m_Y.abm` is the mask of `X_Y.abm` (287 in the
+  tree, animation frames mostly), same as `X_m.abm` and `X_mask.abm`.
+- **Thin strokes on a flat ground go to the sharp resample**, automatically:
+  ink that mostly vanishes under a 3x3 erosion, covering under a quarter of
+  the tile. The copyright line, the song-name plates, the category labels,
+  the countdown; discs, panels, eyecatches and scene art stay with the
+  model. `--no-text-rule` turns it off; `--list-text FILE` scans an
+  existing pack's sources and writes what the rule would route, so only
+  those are rebuilt:
+
+      tools/hdpack.py --root "<game root>" --out <exe dir>/hd --tmp <a disk> \
+          --model-scale 0 --batch 400 --only "bg,system" --list-text text.txt \
+          --upscaler-dir "realesrgan-ncnn-vulkan -i {indir} -o {outdir} -s {scale} -n realesr-animevideov3"
+      tools/hdpack.py --root "<game root>" --out <exe dir>/hd --tmp <a disk> \
+          --model-scale 0 --batch 400 --list text.txt --force \
+          --upscaler-dir "realesrgan-ncnn-vulkan -i {indir} -o {outdir} -s {scale} -n realesr-animevideov3"
+
+  On this tree: 5,255 textures flagged, 7,115 with their pair partners, the
+  scan 7 minutes and the rebuild 22, no model involved.
+
+A pair whose mask is another size than its plate is no longer declined:
+the mask is resampled alone, unkeyed, and the plate goes on keyed like any
+sprite. An `_m` pair's plate keeps its own alpha rather than the mask's
+silhouette - measured against the game's keyed plates, neither way cuts an
+art texel, but the plate's alpha is not the mask's business: the game lays
+the mask under it at DESTCOLOR and draws the plate additive on top.
