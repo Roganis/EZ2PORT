@@ -1249,7 +1249,14 @@ static void wrap_for(EzTexture *t, float u0, float v0, float u1, float v1)
      * cached mode live there too (ezTextureSub copies neither). */
     if (t && t->parent)
         t = t->parent;
-    if (t == 0 || !t->smooth)
+    /* EVERY texture, not only the pack's and the text's. The game's own
+     * art was left on REPEAT because it was filtered nearest at 1:1, where
+     * the wrap cannot show; it has been LINEAR since the cabinet-filtering
+     * change, and a sprite with a transparent gap and an opaque far edge
+     * then draws that edge as a thin line along its border - the bleed of
+     * the last texel into the first (the owner, 2026-09-05, on background
+     * frames that no longer come from the pack). */
+    if (t == 0)
         return;
     want = (u0 >= -eps && u1 >= -eps && v0 >= -eps && v1 >= -eps &&
             u0 <= 1.0f + eps && u1 <= 1.0f + eps &&
