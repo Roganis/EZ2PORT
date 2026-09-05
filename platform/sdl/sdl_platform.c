@@ -379,6 +379,7 @@ EzTexture *ezTextureLoad(const char *path)
             if (ez2_textspec_over_base(rel)) {
                 t = texture_over_base(resolved, rel);
                 if (t) { fclose(f); return t; }
+                goto no_native;         /* the game's bitmap, never the words alone */
             }
             if (g_window)
                 SDL_GetWindowSizeInPixels(g_window, &ww, &wh);
@@ -394,6 +395,7 @@ EzTexture *ezTextureLoad(const char *path)
             }
         }
     }
+no_native:
     if (ezHdPack()) {
         t = texture_from_hd_pack(resolved);
         if (t) { fclose(f); return t; }
@@ -536,11 +538,25 @@ static EzTexture *texture_over_base(const char *resolved, const char *rel)
         have = 1;
     }
     if (!have) {
+        int ww = 0, wh = 0, k;
+        unsigned char *big;
         if (!read_abm_file(resolved, &img))
             return 0;
         if (!img.has_alpha)
             ez2_image_punch_key(&img, 0);
         lw = img.width; lh = img.height;
+        /* the game's own words are still in it: clean the manifest's boxes,
+         * then scale it up so the words render sharp at the window */
+        ez2_textspec_clean(rel, img.rgba, img.width, img.height, lw, lh);
+        if (g_window)
+            SDL_GetWindowSizeInPixels(g_window, &ww, &wh);
+        k = ww > 0 ? (ww + ez_canvas_w() - 1) / ez_canvas_w() : 1;
+        if (k < 1) k = 1;
+        if (k > 4) k = 4;
+        if (k > 1 && (big = ez2_textspec_upscale(img.rgba, img.width, img.height, k)) != 0) {
+            free(img.rgba);
+            img.rgba = big; img.width *= k; img.height *= k;
+        }
     }
     if (lw <= 0) { lw = img.width; lh = img.height; }
     rgba = ez2_textspec_render_over(rel, img.rgba, img.width, img.height, lw, lh);

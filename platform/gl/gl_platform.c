@@ -782,6 +782,19 @@ static EzTexture *texture_over_base(const char *resolved, const char *rel)
         if (!img.has_alpha)
             ez2_image_punch_key(&img, 0);
         lw = img.width; lh = img.height;
+        /* the game's own words are still in it: clean the manifest's boxes,
+         * then scale it up so the words render sharp at the window */
+        ez2_textspec_clean(rel, img.rgba, img.width, img.height, lw, lh);
+        {
+            int k = g_out_w > 0 ? (g_out_w + ez_canvas_w() - 1) / ez_canvas_w() : 1;
+            unsigned char *big;
+            if (k < 1) k = 1;
+            if (k > 4) k = 4;
+            if (k > 1 && (big = ez2_textspec_upscale(img.rgba, img.width, img.height, k)) != 0) {
+                free(img.rgba);
+                img.rgba = big; img.width *= k; img.height *= k;
+            }
+        }
     }
     rgba = ez2_textspec_render_over(rel, img.rgba, img.width, img.height, lw, lh);
     if (rgba) {
@@ -945,6 +958,9 @@ static EzTexture *texture_load_inner(const char *path)
                 if (getenv("EZ2_TRACE_TEXTURES"))
                     fprintf(stderr, "  text over base: %s\n", t ? "rendered" : "no base or face");
                 if (t) { fclose(f); return t; }
+                /* a lifted plate with no base is the game's own bitmap,
+                 * never its words alone */
+                goto no_native;
             }
             if (g_out_w > 0)
                 scale = (g_out_w + ez_canvas_w() - 1) / ez_canvas_w();
@@ -960,6 +976,7 @@ static EzTexture *texture_load_inner(const char *path)
             }
         }
     }
+no_native:
     /* the HD pack next - the game tree's file is still what decides
      * whether the texture exists and how big it is in 640-space */
     if (ezHdPack()) {

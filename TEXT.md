@@ -299,3 +299,13 @@ Every label is a key: `select.*`, `diff.*`, `result.*`, `judge.*`,
 `opt.*` and the 61 `eff.*` descriptions, translated in all nine files.
 Judgement names, mode names, EF 1-4, PEDAL and BLUE KEY stay as the
 game had them.
+
+**Without the pack.** A lifted plate's section also carries `clean =
+x0,y0,x1,y1` boxes, the game's own words' positions in the source. When
+no pack copy exists the loader bases on the game's file, fills those
+boxes across from their edges (a lerp per row, which is black on a black
+plate and the panel's gradient on a panel), scales it up nearest to the
+window, and renders the words over that - so a cabinet without the 100 GB
+pack still gets the native text, over its own art. A lifted plate never
+falls back to its words alone. Verified on the result screen with `--hd`
+pointed at an empty folder.

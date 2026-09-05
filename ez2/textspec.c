@@ -15,6 +15,7 @@
 #include <ctype.h>
 
 #define MAX_RUNS  16
+#define MAX_CLEAN 16
 #define KEY_N     64
 #define PATH_N    256
 
@@ -39,6 +40,8 @@ typedef struct {
     Run  run[MAX_RUNS];
     int  mask_of;                       /* a mask twin: the plate's index; else -1 */
     int  over_base;                     /* `base = pack`: the lines go OVER the art */
+    int  nclean;                        /* `clean = x0,y0,x1,y1`: the words' boxes in the source */
+    int  clean[MAX_CLEAN][4];
 } Entry;
 
 typedef struct {
@@ -305,6 +308,17 @@ static int read_manifest(const char *path)
                  * ez2_textspec_over_base and composites. Without a pack
                  * copy the game's file is the base. */
                 cur->over_base = 1;
+            } else if (strcmp(key, "clean") == 0) {
+                /* `clean = x0,y0,x1,y1`: a box the game's words sit in,
+                 * in the tile's pixels, inclusive. Without a pack copy the
+                 * loader takes the game's own file as the base and fills
+                 * these boxes across from their edges first (a lerp per
+                 * row), so the words are not drawn twice. The pack route
+                 * had the same boxes cleaned by tools before the upscale. */
+                int *c = cur->clean[cur->nclean];
+                if (cur->nclean < MAX_CLEAN &&
+                    sscanf(val, "%d,%d,%d,%d", &c[0], &c[1], &c[2], &c[3]) == 4)
+                    cur->nclean++;
             } else if (strcmp(key, "mask") == 0) {
                 if (nm == mcap) {
                     int nc = mcap ? mcap * 2 : 16;
@@ -522,6 +536,55 @@ int ez2_textspec_over_base(const char *rel)
     if (e->mask_of >= 0)
         return g_entries[e->mask_of].over_base;
     return e->over_base;
+}
+
+int ez2_textspec_clean(const char *rel, unsigned char *rgba, int w, int h, int lw, int lh)
+{
+    Entry *e = rel && g_n ? find_entry(rel) : 0;
+    int i, y;
+
+    if (!e || !rgba || w <= 0 || h <= 0 || lw <= 0 || lh <= 0)
+        return 0;
+    if (e->mask_of >= 0)
+        e = &g_entries[e->mask_of];         /* a twin shares its plate's boxes */
+    for (i = 0; i < e->nclean; i++) {
+        int x0 = e->clean[i][0] * w / lw, y0 = e->clean[i][1] * h / lh;
+        int x1 = (e->clean[i][2] + 1) * w / lw - 1, y1 = (e->clean[i][3] + 1) * h / lh - 1;
+        if (x0 < 1) x0 = 1;
+        if (y0 < 0) y0 = 0;
+        if (x1 > w - 2) x1 = w - 2;
+        if (y1 > h - 1) y1 = h - 1;
+        if (x1 < x0 || y1 < y0)
+            continue;
+        for (y = y0; y <= y1; y++) {
+            unsigned char *row = rgba + (size_t)y * (size_t)w * 4;
+            const unsigned char *l = row + (size_t)(x0 - 1) * 4, *r = row + (size_t)(x1 + 1) * 4;
+            int n = x1 - x0 + 2, x;
+            for (x = x0; x <= x1; x++) {
+                int t = x - x0 + 1, c;
+                for (c = 0; c < 4; c++)
+                    row[(size_t)x * 4 + c] = (unsigned char)((l[c] * (n - t) + r[c] * t) / n);
+            }
+        }
+    }
+    return e->nclean;
+}
+
+unsigned char *ez2_textspec_upscale(const unsigned char *rgba, int w, int h, int k)
+{
+    unsigned char *out;
+    int x, y;
+
+    if (!rgba || w <= 0 || h <= 0 || k < 1)
+        return 0;
+    out = (unsigned char *)malloc((size_t)w * (size_t)h * (size_t)k * (size_t)k * 4);
+    if (!out)
+        return 0;
+    for (y = 0; y < h * k; y++)
+        for (x = 0; x < w * k; x++)
+            memcpy(out + ((size_t)y * (size_t)(w * k) + (size_t)x) * 4,
+                   rgba + ((size_t)(y / k) * (size_t)w + (size_t)(x / k)) * 4, 4);
+    return out;
 }
 
 unsigned char *ez2_textspec_render_over(const char *rel,

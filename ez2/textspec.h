@@ -75,6 +75,13 @@ int ez2_textspec_has(const char *rel);
  * it through ez2_textspec_render_over. */
 int ez2_textspec_over_base(const char *rel);
 
+/* Without a pack copy of a lifted plate the loader bases on the game's own
+ * file: fill the manifest's `clean` boxes across from their edges (the words
+ * out of the art), then blow it up `k` times nearest so the words render at
+ * the window's scale. Returns the box count; 0 means nothing to clean. */
+int ez2_textspec_clean(const char *rel, unsigned char *rgba, int w, int h, int lw, int lh);
+unsigned char *ez2_textspec_upscale(const unsigned char *rgba, int w, int h, int k);
+
 /* The entry's lines composited over `base` - top-down RGBA, `bw` x `bh`,
  * which is the tile `lw` x `lh` at some integer scale; the lines render at
  * that scale. malloc'd, `bw` x `bh`; NULL when there is no entry, no face,
