@@ -17,6 +17,7 @@ void ez2_portcfg_defaults(ez2_portcfg *c)
     if (!c)
         return;
     c->wide     = 0;                 /* 640x480 - what the port did before */
+    c->volume   = 100;               /* unity - what the mixer did before */
     c->fullscreen = 0;               /* a window; the port has never grabbed
                                         the display without being asked */
     c->bga_mode = EZ2_BGA_COVER;
@@ -165,6 +166,10 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
             snprintf(c->audio_device, sizeof c->audio_device, "%s", val);
         } else if (match(key, "Language")) {
             snprintf(c->language, sizeof c->language, "%s", val);
+        } else if (match(key, "Volume")) {
+            v = atoi(val);
+            if (v >= 0 && v <= 100)
+                c->volume = v;
         }
         /* anything else: a key from a newer build, left alone */
     }
@@ -217,14 +222,19 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "AudioDevice = %s\n"
         "; the native text's strings (text/strings.<lang>.ini beside the\n"
         "; executable; see TEXT.md). Empty = the game's own words\n"
-        "Language    = %s\n",
+        "Language    = %s\n"
+        "; the mixer's master gain, 0..100 percent. Every voice is summed\n"
+        "; and the sum runs past full scale on a dense chart, where the\n"
+        "; port rounds the peak off; this backs the whole mix down first\n"
+        "Volume      = %d\n",
         c->wide,
         ez2_portcfg_onoff_name(c->fullscreen),
         ez2_portcfg_bga_name(c->bga_mode),
         ez2_portcfg_ui_name(c->ui_mode),
         ez2_portcfg_audio_name(c->audio),
         c->audio_device,
-        c->language);
+        c->language,
+        c->volume);
 
     return fclose(f) == 0;
 }

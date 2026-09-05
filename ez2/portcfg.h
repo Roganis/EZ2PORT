@@ -27,6 +27,7 @@
  *
  *     [Port]
  *     Wide      = 1            ; 0 = 640x480, 1 = 854x480 16:9, 2 = big 4:3
+ *     Volume    = 80           ; master gain, percent; 100 = unity
  *     Fullscreen = on          ; off | on
  *     BGA       = cover        ; cover | native | backdrop
  *     UI        = bg           ; bg | center | cover
@@ -98,6 +99,12 @@ typedef struct ez2_portcfg {
     /* `Language = en`: which text/strings.<lang>.ini overrides the native
      * text's strings (ez2/textspec.h). Empty = the originals. */
     char language[16];
+    /* `Volume = 80`: the mixer's master gain, 0..100 percent, applied to the
+     * sum of every voice before the output stage. The original hands each
+     * DirectSound buffer its own level and lets the card sum them; a dense
+     * chart's sum runs past full scale, and the port's mixer clamps there.
+     * This is the operator's knob to back the whole mix off. 100 = unity. */
+    int  volume;
 } ez2_portcfg;
 
 /* What the port does with no settings file at all: a 4:3 window, cover, bg,

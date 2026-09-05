@@ -100,6 +100,43 @@ static EzSound        **g_voices;
 static int              g_voice_count;
 static int              g_voice_cap;
 static Uint64           g_frames_mixed;
+/* The master gain (ezAudioMasterVolume), read by the mixer thread; a float
+ * store is atomic enough for a knob. */
+static float            g_master = 1.0f;
+static int              g_master_pct = 100;
+
+void ezAudioMasterVolume(int percent)
+{
+    if (percent < 0) percent = 0;
+    if (percent > 100) percent = 100;
+    g_master_pct = percent;
+    g_master = (float)percent / 100.0f;
+}
+
+int ezAudioMasterVolumeGet(void)
+{
+    return g_master_pct;
+}
+
+/* THE OUTPUT STAGE. A dense chart puts dozens of voices on one frame and the
+ * sum runs past full scale; a hard clamp there is a flat top on every such
+ * peak, heard as a crackle on the loud bars (the owner, 2026-09-05). The
+ * master gain is the operator's way to keep the sum in range; what still
+ * goes over is rounded with a soft knee - unity up to 0.9, then a curve that
+ * reaches 1.0 only asymptotically - so a peak loses its point, not its
+ * shape. Below the knee nothing is touched, which is why it is safe to
+ * leave on. */
+static float soft_knee(float x)
+{
+    const float knee = 0.9f, room = 1.0f - 0.9f;
+    float a = x < 0.0f ? -x : x, over, y;
+
+    if (a <= knee)
+        return x;
+    over = (a - knee) / room;                  /* 0.. */
+    y = knee + room * (over / (1.0f + over));  /* -> 1.0, never past */
+    return x < 0.0f ? -y : y;
+}
 
 /* DirectSound works in hundredths of a decibel, and the engine hands the seam
  * those units unchanged (see platform.h). */
@@ -172,11 +209,18 @@ static void mix_into(float *mix, int want_frames)
     g_frames_mixed += (Uint64)want_frames;
     SDL_UnlockMutex(g_lock);
 
-    /* Soft-clip rather than wrap: a dense chart can put dozens of voices
-     * on the same frame and a wrapped sample is a click. */
-    for (i = 0; i < want_frames * 2; i++) {
-        if (mix[i] >  1.0f) mix[i] =  1.0f;
-        if (mix[i] < -1.0f) mix[i] = -1.0f;
+    /* The master gain, then the knee (see soft_knee); a wrapped sample is
+     * a click, so the range is still enforced after it. */
+    {
+        float g = g_master;
+
+        for (i = 0; i < want_frames * 2; i++) {
+            float v = soft_knee(mix[i] * g);
+
+            if (v >  1.0f) v =  1.0f;
+            if (v < -1.0f) v = -1.0f;
+            mix[i] = v;
+        }
     }
 }
 

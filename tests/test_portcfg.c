@@ -49,6 +49,7 @@ static void test_defaults(void)
     check(c.fullscreen == 0, "...in a window; the display is never grabbed unasked");
     check(c.bga_mode == EZ2_BGA_COVER, "the play background covers by default");
     check(c.ui_mode == EZ2_UI_BG, "menu screens scale their backdrop only");
+    check(c.volume == 100, "the master gain is unity by default");
     check(c.audio == EZ2_AUDIO_SHARED,
           "audio is SHARED by default - the card is never taken unasked");
     check(c.audio_device[0] == 0, "and no device is named");
@@ -178,8 +179,37 @@ static void test_names(void)
     }
 }
 
+static void test_volume(void)
+{
+    ez2_portcfg c;
+    const char *path = tmp_path();
+    FILE *f;
+    char text[4096];
+    size_t n;
+
+    ez2_portcfg_defaults(&c);
+    write_text(path, "[Port]\nVolume = 80\n");
+    check(ez2_portcfg_load(path, &c) == 1 && c.volume == 80, "Volume = 80 reads as 80");
+    write_text(path, "[Port]\nVolume = 250\n");
+    ez2_portcfg_defaults(&c);
+    ez2_portcfg_load(path, &c);
+    check(c.volume == 100, "a Volume outside 0..100 is ignored");
+    c.volume = 65;
+    check(ez2_portcfg_save(path, &c) == 1, "a settings file with Volume writes");
+    f = fopen(path, "rb");
+    n = f ? fread(text, 1, sizeof text - 1, f) : 0;
+    if (f) fclose(f);
+    text[n] = 0;
+    check(strstr(text, "Volume      = 65") != 0, "  ...and carries the value");
+    ez2_portcfg_defaults(&c);
+    ez2_portcfg_load(path, &c);
+    check(c.volume == 65, "  ...which reads back");
+    remove(path);
+}
+
 int main(void)
 {
+    test_volume();
     test_defaults();
     test_round_trip();
     test_partial_and_junk();

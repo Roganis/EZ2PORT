@@ -7269,9 +7269,11 @@ static int           g_lang_count;
  * of the persisted rows and the loop that copies values across has to stop
  * after it rather than at PORT_ROW_AUDIO. */
 #define PORT_ROW_AUDIODEV 5
-#define PORT_ROW_LANG    6      /* ...and the last of the value rows */
-#define PORT_ROW_KEYMAP  8
-#define PORT_ROW_BACK   13
+#define PORT_ROW_LANG    6
+#define PORT_ROW_VOLUME  7      /* ...and the last of the value rows */
+#define PORT_ROW_KEYMAP  9
+#define PORT_ROW_BACK   14
+#define PORT_ROW_BG     11      /* BACKGROUND (UseBackground) */
 
 /* The LIGHTING TEST page's rows - TestLightingSink::onMenu @0x475e60's three,
  * with a caption between the values and the door. */
@@ -7361,7 +7363,7 @@ static void menu_step_value(ez2_menu *cur, ez2_menu *port, int *saved, int dir)
         ez2_menu_next_choice(cur);
     else
         ez2_menu_prev_choice(cur);
-    if (cur != port || cur->index > PORT_ROW_LANG)
+    if (cur != port || cur->index > PORT_ROW_VOLUME)
         return;
     /* A port setting changes the moment it is stepped: the presentation ones
      * take effect on this frame. Only the STEPPED row is persisted - the
@@ -7419,6 +7421,13 @@ static void menu_step_value(ez2_menu *cur, ez2_menu *port, int *saved, int dir)
         ez2_textspec_load(g_text_dir, g_cfg.language);
         break;
     }
+    case PORT_ROW_VOLUME:
+        /* Five percent a step, 0..100; the mixer takes it on its next
+         * buffer, so the page's own tones show the change at once. */
+        g_cfg.volume = port->rows[PORT_ROW_VOLUME].value * 5;
+        g_cfg_saved.volume = g_cfg.volume;
+        ezAudioMasterVolume(g_cfg.volume);
+        break;
     }
     layout_apply();
     if (g_cfg_path[0]) {
@@ -7629,6 +7638,12 @@ static int run_test_menu(const char *root, const char *exe,
 
     /* The machine's playback devices, as a choice list, for whichever backend
      * the AUDIO row currently holds. */
+    static const char *const kVolume[21] = {
+        "0%", "5%", "10%", "15%", "20%", "25%", "30%", "35%", "40%", "45%",
+        "50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%",
+        "100%"
+    };
+
     audiodev_count = audiodev_build(kAudioDev);
     lang_count = lang_build(kLangRow);
 
@@ -7652,18 +7667,23 @@ static int run_test_menu(const char *root, const char *exe,
     /* THE NATIVE TEXT'S WORDS (TEXT.md): ORIGINAL, then every language the
      * text folder has a strings file for. */
     ez2_menu_entry(&port, PORT_ROW_LANG, "TEXT LANGUAGE", kLangRow, lang_count);
-    ez2_menu_entry(&port, 7, "  audio: next launch. language: next screen", 0, 0);
+    /* THE MASTER GAIN (portcfg.h's Volume): the mixer sums every voice and
+     * a dense chart's sum runs past full scale; this is the knob to back it
+     * off. 5% a step; the mixer's knee rounds what still goes over. */
+    ez2_menu_entry(&port, PORT_ROW_VOLUME, "MASTER VOLUME", kVolume, 21);
+    ez2_menu_entry(&port, 8, "  audio: next launch. language: next screen", 0, 0);
     ez2_menu_entry(&port, PORT_ROW_KEYMAP, "INPUT MAP", kOnOff, 1);
-    ez2_menu_entry(&port, 9, "  keys, pad buttons, hats and the turntables", 0, 0);
-    ez2_menu_entry(&port, 10, "BACKGROUND (UseBackground)", kOnOff, 2);
-    ez2_menu_entry(&port, 11, "NOTE SKIN", 0, 0);
-    ez2_menu_entry(&port, 12, "  FX3 on the song select's option page", 0, 0);
+    ez2_menu_entry(&port, 10, "  keys, pad buttons, hats and the turntables", 0, 0);
+    ez2_menu_entry(&port, PORT_ROW_BG, "BACKGROUND (UseBackground)", kOnOff, 2);
+    ez2_menu_entry(&port, 12, "NOTE SKIN", 0, 0);
+    ez2_menu_entry(&port, 13, "  FX3 on the song select's option page", 0, 0);
     ez2_menu_entry(&port, PORT_ROW_BACK, "BACK", kOnOff, 1);
     port.rows[PORT_ROW_KEYMAP].choice_count = 0;   /* a door, not a value */
     port.rows[PORT_ROW_KEYMAP].enabled = 1;
     port.rows[PORT_ROW_BACK].choice_count = 0;
     port.rows[PORT_ROW_BACK].enabled = 1;
-    port.rows[10].value = 1;
+    port.rows[PORT_ROW_BG].value = 1;
+    port.rows[PORT_ROW_VOLUME].value = g_cfg.volume / 5;
     /* The page opens showing what is actually in force. */
     port.rows[PORT_ROW_WIDE].value  = g_cfg.wide;
     port.rows[PORT_ROW_FULL].value  = g_cfg.fullscreen;
@@ -12340,6 +12360,7 @@ tables_done:
     }
 
     ezAudioBackend(g_cfg.audio, g_cfg.audio_device);
+    ezAudioMasterVolume(g_cfg.volume);
     ezAudioInit();
     if (g_cfg.audio != EZ2_AUDIO_SHARED) {
         int live = ezAudioActiveBackend();

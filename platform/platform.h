@@ -398,6 +398,11 @@ enum {
  * the two actually happened. */
 void         ezAudioBackend(int backend, const char *device);
 
+/* THE MASTER GAIN, 0..100 percent, over the summed mix (ez2/portcfg.h's
+ * Volume). Set any time; takes effect on the next buffer. */
+void         ezAudioMasterVolume(int percent);
+int          ezAudioMasterVolumeGet(void);
+
 /* Which backend is actually LIVE, which is not always the one asked for: every
  * path falls back to shared rather than refusing to start. EZ_AUDIO_* again,
  * and it is what the settings page reports. */
