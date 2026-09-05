@@ -252,3 +252,16 @@ decorative face - because the face is the look.
 ComfyUI: `~/ComfyUI`, its own `.venv`, `python main.py --bf16-vae`; the
 node needed `scikit-image` and `resynthesizer` in that venv. The desktop GPU
 GRE is seen natively by the ROCm torch build, no override variables.
+
+## 10. The mode select's plates
+
+The fifteen `system/modeselect/ModeText/*.abm` plates are manifest text
+(manifest.ini's ModeText section), words on black like the song titles:
+the mode's name in two weights on row 31 of a 512x64 plate, 23 tall, and
+its description on row 54 in the bold CJK face, 12 tall and centred with a
+350-pixel bound; the 128x64 square plates carry the name 35 tall over a
+7-pixel caption. Every word is a `mode.<stem>.a/.b/.desc` key in
+strings.ini, so the Korean descriptions translate: strings.en.ini and
+strings.fr.ini carry them, the other languages fall back to Korean until
+someone writes theirs. The plates take the screen's tint like the bitmaps
+did, since coverage lives in the colour.
