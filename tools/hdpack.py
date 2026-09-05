@@ -373,17 +373,27 @@ def pair_masks(todo):
     """`X_mask.abm` beside `X.abm` is the plate's silhouette, drawn as a
     second texture; upscaled apart from its colour the two edges no longer
     coincide and the text gets fringes. Returns {colour index: mask index}
-    and the set of mask indices to skip as standalone textures."""
+    and the set of mask indices to skip as standalone textures.
+
+    `X_m.abm` IS THE SAME THING UNDER THE OLDER NAME - the select's ALV
+    plates, the scroll cursor, the mode plates, the panels' key flashes:
+    a dark silhouette the game lays under the plate at DESTCOLOR before
+    the plate goes on additive. 571 of them ship. Left unpaired they went
+    through the model on their own, keyed on black like a sprite, and came
+    out with edges that no longer sat under their plate's (the owner,
+    2026-09-05)."""
     by_rel = {}
     for i, (rel, src, dst) in enumerate(todo):
         by_rel[rel.replace("\\", "/").lower()] = i
     pairs = {}
     for i, (rel, src, dst) in enumerate(todo):
         r = rel.replace("\\", "/").lower()
-        if r.endswith("_mask.abm"):
-            c = by_rel.get(r[:-len("_mask.abm")] + ".abm")
-            if c is not None:
-                pairs[c] = i
+        for suffix in ("_mask.abm", "_m.abm"):
+            if r.endswith(suffix):
+                c = by_rel.get(r[:-len(suffix)] + ".abm")
+                if c is not None and c not in pairs:
+                    pairs[c] = i
+                break
     return pairs
 
 

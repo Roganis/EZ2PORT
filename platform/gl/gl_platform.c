@@ -701,7 +701,15 @@ static EzTexture *texture_from_hd_pack(const char *resolved)
         return 0;
     }
     free(bytes);
-    if (!img.has_alpha)
+    /* A PACK FILE'S ALPHA IS THE WHOLE STORY. hdpack.py writes 32-bit with
+     * the alpha it means - a cutout's edge, or 255 everywhere for art that
+     * had no key - and the upscaler drives dark texels to exact zero where
+     * the game's own art never has one (its masks are (8,8,8) on white).
+     * Punching the game's key into such a file cut holes in every mask of
+     * the pack once the key stopped depending on the border (the owner,
+     * 2026-09-05). So the key is punched only into a 24-bit file in the
+     * pack, which is hand-dropped game-style art, never into the tool's. */
+    if (!img.has_alpha && img.bpp < 32)
         ez2_image_punch_key(&img, 0);
     t = texture_from_rgba_ex(img.rgba, img.width, img.height, lw, lh, 1);
     ez2_image_free(&img);
