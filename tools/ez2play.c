@@ -1871,6 +1871,12 @@ static int custom_version_plate(const char *key, char *out, size_t n)
 
     if (!ez2_usersongs_dir(key, dir, sizeof dir))
         return 0;
+    /* the manifest's own plate first: version_19, rendered at the window's
+     * scale like the nineteen before it (text/manifest.ini) */
+    if (ez2_textspec_has("system/SongSelect/Version/version_19.abm")) {
+        snprintf(out, n, "system\\SongSelect\\Version\\version_19.bmp");
+        return 1;
+    }
     if (made == 0) {
         unsigned char plate[128 * 16 * 3];
         int i;
@@ -2578,10 +2584,16 @@ static void seed_page(const ez2_songdb *full, int cat, ez2_songdb *page)
         for (i = 0; i < n; i++)
             page->entries[i] = full->entries[view[i]];
         page->count = n;
-    } else {
+    } else if (cat < 0 || cat >= EZ2_SONGDB_GROUPS) {
+        /* no category at all - the --song path - is the whole table */
         memcpy(page->entries, full->entries,
                (size_t)full->count * sizeof *page->entries);
         page->count = full->count;
+    } else {
+        /* A CATEGORY WITH NOTHING IN IT FOR THIS MODE IS EMPTY, not the whole
+         * table: the CUSTOM bank showed every shipped song in a mode none of
+         * the packages had a chart for (the owner, 2026-09-05). */
+        page->count = 0;
     }
     free(view);
 }
@@ -2610,9 +2622,16 @@ static void draw_cat_strip(SelectState *st)
          * tint (ttf.h's light face: Fira Sans Light) */
         /* ...and no wider than the widest shipped label ("1.5-2.0", 35 px),
          * condensed to fit as those are, so it keeps its neighbours' room */
-        if (st->ncat > EZ2_SONGDB_CATEGORIES)
+        if (st->ncat > EZ2_SONGDB_CATEGORIES) {
+            /* the manifest's own plate first (text/manifest.ini,
+             * category_48 - rendered at the window's scale like the 47
+             * before it); the once-rendered bitmap only without a manifest */
             st->catart[EZ2_SONGDB_CATEGORIES] =
-                label_texture("CUSTOM", 128, 16, 62, 13, 11.0f, 1, 0xffffff, 1, 35);
+                ezTextureLoad("System\\SongSelect\\Sortimage\\category_48.bmp");
+            if (!st->catart[EZ2_SONGDB_CATEGORIES])
+                st->catart[EZ2_SONGDB_CATEGORIES] =
+                    label_texture("CUSTOM", 128, 16, 62, 13, 11.0f, 1, 0xffffff, 1, 35);
+        }
     }
     ezSetBlend(2, 2);
     for (i = 0; i < st->ncat; i++) {

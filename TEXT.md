@@ -192,3 +192,15 @@ round the white (the imported songs' plates never had it either), and the
 odd coloured title (Stargazer's orange). Both are the look, not the words;
 a title that wants them back is one `[section]` to delete from the
 generated file, and the game's bitmap comes through again.
+
+## 8. The port's own plates (2026-09-05)
+
+Two labels have no game file behind them: the CUSTOM bank on the category
+strip (`category_48`, after the table's 47) and the CUSTOM SONG version
+badge (`version_19`, after the nineteen versions). They were rendered once
+as 640-space bitmaps and drawn blurry beside labels that were native. Now
+they are manifest sections like any other, and the loader renders a
+manifest entry whose file does not exist the same way it renders one whose
+file does - the game's file only ever said the texture exists, and the
+manifest can say that too. `cat.custom` and `ver.custom` are their keys, so
+a strings file can translate them.

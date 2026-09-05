@@ -764,6 +764,37 @@ static EzTexture *texture_load_inner(const char *path)
         }
     }
     if (!f) {
+        /* A PLATE THE MANIFEST NAMES NEEDS NO FILE. The port's own labels -
+         * the CUSTOM bank on the category strip, the CUSTOM SONG badge -
+         * have no game file to stand in for, and were rendered once as
+         * 640-space bitmaps: blurry where every other label is native
+         * (the owner, 2026-09-05). Such an entry renders here as any
+         * other; the game's file only ever decided the texture EXISTS, and
+         * the manifest can say that too. */
+        if (ez2_textspec_count()) {
+            char rel[1024];
+            /* the requested name itself when the path is not under the
+             * root - which it is not, when no file resolved it there */
+            if (!(ezPathAssetRel(resolved, rel, (int)sizeof rel) && ez2_textspec_has(rel)))
+                SDL_strlcpy(rel, path, sizeof rel);
+            if (ez2_textspec_has(rel)) {
+                int scale = 1, tw, th, lw, lh;
+                unsigned char *rgba;
+                if (g_out_w > 0)
+                    scale = (g_out_w + ez_canvas_w() - 1) / ez_canvas_w();
+                if (scale < 1) scale = 1;
+                if (scale > 4) scale = 4;
+                rgba = ez2_textspec_render(rel, scale, &tw, &th, &lw, &lh);
+                if (getenv("EZ2_TRACE_TEXTURES"))
+                    fprintf(stderr, "texture: %s\n  text: %s (no file behind it)\n",
+                            rel, rgba ? "rendered" : "entry but no face");
+                if (rgba) {
+                    t = texture_from_rgba_ex(rgba, tw, th, lw, lh, 1);
+                    free(rgba);
+                    if (t) return t;
+                }
+            }
+        }
         SDL_Log("ezTextureLoad: %s: cannot open", resolved);
         return 0;
     }
