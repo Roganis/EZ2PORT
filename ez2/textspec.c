@@ -14,7 +14,7 @@
 #include <math.h>
 #include <ctype.h>
 
-#define MAX_RUNS  8
+#define MAX_RUNS  16
 #define KEY_N     64
 #define PATH_N    256
 
@@ -513,7 +513,15 @@ int ez2_textspec_over_base(const char *rel)
 {
     Entry *e = rel && g_n ? find_entry(rel) : 0;
 
-    return e != 0 && e->over_base && e->mask_of < 0;
+    if (!e)
+        return 0;
+    /* a mask twin of a lifted plate is lifted too: the words' silhouette
+     * goes over the pack's copy of the mask, whose own words were cleaned
+     * out with the plate's (the song select's category hint keeps its
+     * button icons in both) */
+    if (e->mask_of >= 0)
+        return g_entries[e->mask_of].over_base;
+    return e->over_base;
 }
 
 unsigned char *ez2_textspec_render_over(const char *rel,
@@ -536,6 +544,26 @@ unsigned char *ez2_textspec_render_over(const char *rel,
     out = (unsigned char *)malloc(px * 4);
     if (!out) { free(text); return 0; }
     memcpy(out, base, px * 4);
+    /* A MASK TWIN renders white with the words cut to black (keep = 255 -
+     * coverage); over its base that is a darken, channel by channel. */
+    {
+        Entry *e = find_entry(rel);
+        if (e && e->mask_of >= 0) {
+            for (k = 0; k < px; k++) {
+                int x = (int)(k % (size_t)bw), y = (int)(k / (size_t)bw);
+                const unsigned char *t;
+                unsigned char *o = out + k * 4;
+                if (x >= tw || y >= th)
+                    continue;
+                t = text + ((size_t)y * (size_t)tw + (size_t)x) * 4;
+                if (t[0] < o[0]) o[0] = t[0];
+                if (t[1] < o[1]) o[1] = t[1];
+                if (t[2] < o[2]) o[2] = t[2];
+            }
+            free(text);
+            return out;
+        }
+    }
     /* the text's coverage is in its colour (a plate carries alpha 255 where
      * there is ink), so a source-over by the run's brightness: the ink's
      * colour at full coverage, the base where there is none */
