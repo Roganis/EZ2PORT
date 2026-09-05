@@ -581,8 +581,20 @@ silhouette - measured against the game's keyed plates, neither way cuts an
 art texel, but the plate's alpha is not the mask's business: the game lays
 the mask under it at DESTCOLOR and draws the plate additive on top.
 
-**The title logo goes on the plain route.** `ez2ac_logo.abm` and its glow and
-mask are a big flat-shaded logotype, and the model mottles its faces; Lanczos
-keeps them clean. Rebuilt in place with `--list` of the three files and
-`--plain "*title/logo/*" --plain-filter lanczos`; add that pattern to the
-`--plain` set of a fresh whole-tree build.
+**The title logo: the photo model at its native 4x, downsampled, and
+un-premultiplied.** `ez2ac_logo.abm` is a big flat-shaded logotype with a
+`_mask` twin. The anime model mottles its faces and Lanczos leaves the ring
+round the 2 coarse; `realesrgan-x4plus` at `--model-scale 4` (the tool
+downsamples to the pack's 2x, which supersamples the edges) gives a clean
+ring and clean faces. What remains is a dark rim round every letter: the
+art was drawn on black, so a texel half covered by a white letter is
+half-white in the file, and once the mask supplies the coverage that
+half-white draws dark. `--unpremultiply` divides the colour by the mask's
+coverage and recovers the white. Rebuilt in place:
+
+    tools/hdpack.py --root "<game root>" --out <exe dir>/hd --tmp <a disk> \
+        --model-scale 4 --batch 10 --list logo.txt --force --unpremultiply \
+        --upscaler-dir "realesrgan-ncnn-vulkan -i {indir} -o {outdir} -s {scale} -n realesrgan-x4plus"
+
+with `logo.txt` naming `ez2ac_logo.abm`, `_glow` and `_mask`. The option is
+for art whose mask is its own edge; it is not on by default.

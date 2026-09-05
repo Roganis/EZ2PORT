@@ -392,6 +392,11 @@ def src_override(args, rel):
     return os.path.join(args.src, rel.replace("\\", "/") + ".png")
 
 
+def src_override_exists(args, rel):
+    p = src_override(args, rel)
+    return bool(p) and os.path.exists(p)
+
+
 def is_plain(args, rel):
     """The per-file policy: a texture whose path matches one of --plain's
     patterns is resampled with Lanczos instead of the model. Text a few
@@ -542,7 +547,13 @@ def batch_dir(args, tool, todo):
             im0 = Image.open(lo).convert("RGBA")
             w, h = im0.size
             cutout = source_is_cutout(im0)
-            if not plain and not args.no_text_rule and looks_like_text(im0):
+            # A LIFTED PLATE IS ART: its words are gone and what thin ink is
+            # left is the frame's own rim, which read as text and sent the
+            # FREE PLAY box to the sharp resample - blocky round ends in
+            # game (the owner, 2026-09-05). A source override never takes
+            # the text rule.
+            if not plain and not args.no_text_rule and not src_override_exists(args, rel) \
+               and looks_like_text(im0):
                 plain = True
                 tally("text -> plain")
             if args.list_text:
@@ -646,6 +657,19 @@ def batch_dir(args, tool, todo):
                     # (f_time.abm keeps 41% of its light inside its mask).
                     if m_kind == "mask":
                         up.putalpha(Image.eval(m, lambda v: 255 - v) if inverted else m)
+                        if args.unpremultiply:
+                            # THE ART WAS DRAWN ON BLACK: a texel half covered
+                            # by a white letter is half-white in the file, and
+                            # once the mask supplies the coverage that half-
+                            # white draws as a dark rim round every letter - a
+                            # ragged one, four texels wide, at 4x (the title
+                            # logo, the owner, 2026-09-05). Dividing the colour
+                            # by the coverage recovers the white the artist
+                            # painted; the mask keeps the edge soft.
+                            arr = np.asarray(up).astype(np.float32)
+                            al = arr[:, :, 3:4] / 255.0
+                            rgb = np.where(al > 0.02, np.clip(arr[:, :, :3] / np.maximum(al, 0.02), 0, 255), arr[:, :, :3])
+                            up = Image.fromarray(np.concatenate([rgb, arr[:, :, 3:4]], axis=2).astype(np.uint8), "RGBA")
                     mrgb = m.convert("RGB").convert("RGBA")
                     write_abm32(todo[mi][2], mrgb.tobytes(), mrgb.width, mrgb.height)
                     tally("mask")
@@ -743,6 +767,10 @@ def main():
     ap.add_argument("--src", default="",
                     help="a folder of PNGs that stand in for decoded sources, <DIR>/<rel>.png - "
                          "the plates tools/textlift.py took the words out of")
+    ap.add_argument("--unpremultiply", action="store_true",
+                    help="for a colour+_mask pair: divide the colour by the mask's coverage - art "
+                         "drawn on black keeps a dark rim round its edges at 4x otherwise. The "
+                         "title logo wants it; a plate whose mask is not its own edge does not")
     ap.add_argument("--list-text", default="",
                     help="do not build: write to this file the textures the text rule (thin strokes on "
                          "a flat ground -> the sharp resample) would route past the model, so an "
