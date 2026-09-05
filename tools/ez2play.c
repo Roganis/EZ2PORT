@@ -8616,10 +8616,14 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
      * @0x44b8f0:390-396): the current page's runs every frame, looping
      * from frame 0x1e, the previous page's is reset (2.12). The table that
      * names them is placeholder .rdata; the tree's five names are mapped
-     * to the pages by their meaning - standard, Light, course, casual,
-     * special - which is inferred. */
+     * to the pages by the STRIP'S OWN ORDER - LIGHT, STANDARD, COURSE,
+     * CASUAL, SPECIAL left to right, which is the order FX1 walks the
+     * pages: the basic modes (5K Only, Ruby, Street) are the LIGHT tab and
+     * the 5K..14K standard page the STANDARD one. It was the other way
+     * round, and FX1 lit STANDARD, then LIGHT, then COURSE - "the order of
+     * the tabs is messed up" (the owner, 2026-09-05). */
     static const char *const kGlowName[5] = {
-        "standard", "Light", "course", "casual", "special"
+        "Light", "standard", "course", "casual", "special"
     };
     ez2_bga_clip *glow[5] = { 0, 0, 0, 0, 0 };
     int glow_frame = 0;
