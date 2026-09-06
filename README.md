@@ -333,8 +333,28 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     platform/win32/       DDraw7/DSound/DInput reference implementation (todo)
     shims/                COM-shaped adapters so reconstructed code compiles
                           unchanged against the seam (todo)
+
+The documents, all at this level (the audits are cited by name from source
+comments, so they stay where they are):
+
     OWNERSHIP.md          who may edit what, and why
     REQUESTS.md           changes the port needs in src/ or include/
+    NEEDS-OWNER.md        decisions only the owner can settle (empty when clean)
+    ATTRIBUTION.md        what came from 2EZConfig, and the licence terms
+    BINDINGS.md           binding the port to real hardware
+    LIGHTS.md             the cabinet's lamps: model, bindings, output
+    LATENCY.md            latency, measured
+    WIDESCREEN.md         the wide canvas, by anchoring
+    UPSCALING.md          the HD pack: how the art is upscaled and loaded
+    TEXT.md               native text: the manifest and the strings
+    BMSON.md              adding songs: bmson into the port
+    BMSTWO-EZ2.md         the BmsTWO editor's EZ2 profile, what it lacks
+    PLUGINS.md            the per-stage plugin protocol
+    WINDOWS.md            the Windows cross build and the drop-in folder
+    MODDING.md            modding tools, reviewed and deferred
+    GAMEPLAY-AUDIT.md     play against the decomp, mechanic by mechanic (2026-08-30)
+    SCREEN-AUDIT.md       every screen against the decomp (2026-09-03)
+    SCREEN-ROADMAP.md     the ordered list that closes SCREEN-AUDIT.md
 
 ## The key tables are not here, and must never be
 

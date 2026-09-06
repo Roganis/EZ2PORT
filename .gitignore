@@ -28,3 +28,7 @@ thirdparty/*
 # userdata/songs/ the converted output. Both are other people's charts.
 /bmson/
 /userdata/
+
+# What test_ranking and test_vfs leave behind when run by hand from here
+# (ctest runs them in the build tree).
+/test_*_tmp/
