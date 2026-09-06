@@ -193,6 +193,15 @@ add_custom_target(ez2_text ALL
           ${CMAKE_CURRENT_BINARY_DIR}/text
   COMMENT "text/manifest.ini -> the output folder")
 
+# THE BUILD NUMBER (cmake/version.cmake): gen/ez2_version.h, rewritten each
+# build from git's commit count - the title's version digits show it.
+set(EZ2_VERSION_H ${CMAKE_CURRENT_BINARY_DIR}/gen/ez2_version.h)
+add_custom_target(ez2_version ALL
+  COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -DOUT=${EZ2_VERSION_H}
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/version.cmake
+  BYPRODUCTS ${EZ2_VERSION_H}
+  COMMENT "gen/ez2_version.h <- git rev-list --count")
+
 # --- the shippable folder ---------------------------------------------------
 #
 # `cmake --build <dir> --target dropin` stages exactly what a person copies
@@ -280,6 +289,8 @@ if(SDL3_FOUND OR SDL2_FOUND)
 
     # And the player itself, now that the fallback has an input path.
     add_executable(ez2play tools/ez2play.c)
+    add_dependencies(ez2play ez2_version)
+    target_include_directories(ez2play PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
     target_link_libraries(ez2play PRIVATE ez2scene ez2platform_sdl ez2core m)
 
     add_executable(ez2lights tools/ez2lights.c)
@@ -383,6 +394,8 @@ if(SDL3_FOUND OR SDL2_FOUND)
 
     # The first thing in the port that is a game rather than a tool.
     add_executable(ez2play tools/ez2play.c)
+    add_dependencies(ez2play ez2_version)
+    target_include_directories(ez2play PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
     # ez2scene BEFORE the platform library: scene/lights.c calls the seam's
     # ezLights*, and a static archive listed first cannot be revisited for a
     # symbol a later archive turns out to need.
