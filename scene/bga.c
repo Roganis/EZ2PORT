@@ -57,6 +57,19 @@ struct ez2_bga {
      * record arrives the slot is handed over, finished synchronously only
      * if the lead was too short. */
     Section  pre[EZ2_SCR_SECTIONS];
+    /* THE WHOLE SCENE, LOADED BEFORE THE STAGE. The prefetch above is one
+     * texture a frame with a two-second lead, which is enough on a machine
+     * where a texture costs a few milliseconds and not on the cabinet,
+     * where the same loads - a disk seek, an .abm decode, an upload on a
+     * slower GPU - made "micro freezes at every scene change" (the owner,
+     * 2026-09-05, Dance Machine). The original never streams: its .scr
+     * parser (BackGround::m41b680, ../../src/bgparse.cpp) loads every
+     * record's clip through m402de0 as it parses, at stage load. So
+     * ez2_bga_preload does the same - every .str record's clip and every
+     * texture, indexed by event, handed over as the records arrive. The
+     * prefetch remains for a caller that does not preload (ez2bga). */
+    Section *cache;
+    int      cache_n;
     int      drawn, missing, decorations;
     unsigned last_tick;
 #ifdef EZ2_HAVE_VIDEO
@@ -525,6 +538,9 @@ void ez2_bga_close(ez2_bga *b)
         free_section(&b->sec[i]);
         free_section(&b->pre[i]);
     }
+    for (i = 0; i < b->cache_n; i++)
+        free_section(&b->cache[i]);
+    free(b->cache);
     if (b->have_scene)
         ez2_scr_free(&b->scr);
 #ifdef EZ2_HAVE_VIDEO
@@ -609,7 +625,10 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
 
         if (b->sec[i].event != live[i]) {
             free_section(&b->sec[i]);
-            if (b->pre[i].event == live[i]) {
+            if (b->cache && live[i] < b->cache_n && b->cache[live[i]].event == live[i]) {
+                /* preloaded at stage load: nothing to read or decode now */
+                section_move(&b->sec[i], &b->cache[live[i]]);
+            } else if (b->pre[i].event == live[i]) {
                 /* the lead was long enough or not: finish what is left */
                 int late = 0;
 
@@ -629,7 +648,8 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
         {
             int nx = next_str_event(&b->scr, i, tick);
 
-            if (nx >= 0 && b->scr.events[nx].tick - tick <= PREFETCH_TICKS) {
+            if (nx >= 0 && b->scr.events[nx].tick - tick <= PREFETCH_TICKS &&
+                !(b->cache && nx < b->cache_n && b->cache[nx].event == nx)) {
                 if (b->pre[i].event != nx) {
                     free_section(&b->pre[i]);
                     if (!section_open(b, &b->pre[i], &b->scr.events[nx], nx))
@@ -651,6 +671,42 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
         if (section_draw(&b->sec[i], 0.0f, 0.0f) > 0)
             b->drawn++;
     }
+}
+
+int ez2_bga_preload(ez2_bga *b, int *clips, int *textures)
+{
+    int i, L, nclips = 0, ntex = 0;
+
+    if (clips) *clips = 0;
+    if (textures) *textures = 0;
+    if (b == 0 || !b->have_scene || b->scr.count <= 0)
+        return 0;
+    if (b->cache == 0) {
+        b->cache = (Section *)calloc((size_t)b->scr.count, sizeof *b->cache);
+        if (b->cache == 0)
+            return 0;
+        b->cache_n = b->scr.count;
+        for (i = 0; i < b->cache_n; i++)
+            b->cache[i].event = -1;
+    }
+    for (i = 0; i < b->cache_n; i++) {
+        const ez2_scr_event *e = &b->scr.events[i];
+        Section *s = &b->cache[i];
+
+        if (!EZ2_SCR_IS_STR(e->type) || s->event == i)
+            continue;
+        if (!section_open(b, s, e, i)) {
+            free_section(s);
+            continue;
+        }
+        section_load_textures(b->dir, s);
+        nclips++;
+        for (L = 0; L < s->clip.layer_count; L++)
+            ntex += s->layers[L].count;
+    }
+    if (clips) *clips = nclips;
+    if (textures) *textures = ntex;
+    return 1;
 }
 
 int    ez2_bga_drawn(const ez2_bga *b)   { return b ? b->drawn : 0; }

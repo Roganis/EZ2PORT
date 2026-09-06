@@ -46,6 +46,11 @@ void ez2_bga_draw(ez2_bga *b, double seconds);
  * song - a user-song package's bmson movie (usersongs.h). Any container the
  * video backend opens; without EZ2_HAVE_VIDEO this returns EZ2_BGA_ABSENT. */
 int ez2_bga_open_movie(const char *path, double start_seconds, ez2_bga **out);
+/* Load every .str record's clip and textures now, indexed by record, so a
+ * record switch during play reads and decodes nothing - the original's own
+ * model (its .scr parser loads each clip as it parses). Counts what it
+ * loaded; a scene that has nothing to preload (a bare movie) returns 0. */
+int ez2_bga_preload(ez2_bga *b, int *clips, int *textures);
 
 /* How many sections drew something on the last ez2_bga_draw, and how many
  * clips could not be found. Diagnostics - a black frame and a missing asset
