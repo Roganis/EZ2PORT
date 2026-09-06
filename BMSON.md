@@ -417,3 +417,32 @@ Pillow. With no TrueType face at all, the game's bitmap font as before.
   wrap moved from bank 0x2e to the ring's end.
 * `EZ2_SELECT_CAT=<0-based bank>` opens the wheel on a bank (a screenshot
   hook, like EZ2_PANEL_DEMO).
+
+## 11. What the cabinet taught (2026-09-05)
+
+Three conversions that worked on Linux and not on the cabinet, each a
+Windows fact the importer now honours (`ez2/bmson.c`, `media/mpath.h`,
+`thirdparty/fetch-ffmpeg.sh`):
+
+* **The minimal ffmpeg decides what converts.** The Windows build links a
+  cross-built ffmpeg with `--disable-everything`; the first cut had the
+  `.spv` movie codecs only, so a bmson's OGG keysounds and PNG jacket were
+  "missing or undecodable" while its charts converted fine. The script now
+  carries OGG/Vorbis, WAV, FLAC, MP3, PNG (with a cross-built zlib), JPEG,
+  BMP, and for a bmson BGA H.264/MPEG-4 in MP4/MOV and VP8/VP9 in WebM/MKV.
+* **ffmpeg takes UTF-8 paths on Windows; the port's are ANSI.** A folder
+  with non-ASCII characters in its name converted its charts (read through
+  `fopen`) and none of its samples (read through `avformat_open_input`,
+  which could not find the folder). The media layer converts at the
+  boundary.
+* **Windows is case-insensitive, and so must the `.ssf` names be.** Cat's
+  rule ships `LH_1.wav` and `lh.1.wav` (36 such pairs); the stem rule turns
+  the dot into an underscore, and on the cabinet's disk the two `.ssf`
+  files were one. Linux never saw it. A stem another source already owns,
+  case aside, gets `~2`, `~3`...
+
+Also from that day: BGM notes go on the first auto track free at their tick,
+from 20 up, as `tools/bmson2ez.py` does (the C importer round-robined them
+over every unused track); and a folder converting on the way into the song
+select draws "ADDING NEW SONGS / <folder> / CONVERTING k OF n" instead of a
+frozen frame (`ez2_usersongs_set_progress`).

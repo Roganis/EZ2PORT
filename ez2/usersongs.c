@@ -20,6 +20,15 @@ void ez2_usersongs_set_importer(ez2_usersongs_importer fn)
     g_importer = fn;
 }
 
+static ez2_usersongs_progress g_progress;
+static void *g_progress_user;
+
+void ez2_usersongs_set_progress(ez2_usersongs_progress fn, void *user)
+{
+    g_progress = fn;
+    g_progress_user = user;
+}
+
 void ez2_usersongs_set_root(const char *dir)
 {
     if (dir == 0 || dir[0] == 0)
@@ -199,6 +208,31 @@ static int add_to_group(ez2_songdb *db, int cat, const char *key)
     return 1;
 }
 
+static int already_imported(const char *folder_name);
+
+/* The subfolders of the root the importer has yet to convert: a folder with
+ * .bmson files, no song.ini, and (`skip_done`) no package named by its key.
+ * Compacted into `names` in place; returns how many. */
+static int pending_folders(char *names, size_t stride, int max, int skip_done)
+{
+    int count = ez2_vfs_subdirs(g_root, names, stride, max), k, n = 0;
+
+    for (k = 0; k < count; k++) {
+        const char *folder = names + (size_t)k * stride;
+        char dir[2048], ini[2048], one[2048];
+
+        if (!ez2_vfs_child(g_root, folder, dir, sizeof dir) ||
+            ez2_vfs_child(dir, "song.ini", ini, sizeof ini) ||
+            !ez2_vfs_child_ext(dir, ".bmson", one, sizeof one) ||
+            (skip_done && already_imported(folder)))
+            continue;
+        if (n != k)
+            memmove(names + (size_t)n * stride, folder, stride);
+        n++;
+    }
+    return n;
+}
+
 int ez2_usersongs_import_pending(void)
 {
     enum { MAX_PKG = 512, STRIDE = 128 };
@@ -210,17 +244,15 @@ int ez2_usersongs_import_pending(void)
     names = (char *)malloc((size_t)MAX_PKG * STRIDE);
     if (names == 0)
         return 0;
-    count = ez2_vfs_subdirs(g_root, names, STRIDE, MAX_PKG);
+    count = pending_folders(names, STRIDE, MAX_PKG, 0);
     for (k = 0; k < count; k++) {
         const char *folder = names + (size_t)k * STRIDE;
-        char dir[2048], ini[2048], one[2048], key[16], pkg[2048];
+        char dir[2048], key[16], pkg[2048];
 
         if (!ez2_vfs_child(g_root, folder, dir, sizeof dir))
             continue;
-        if (ez2_vfs_child(dir, "song.ini", ini, sizeof ini))
-            continue;                          /* already a package */
-        if (!ez2_vfs_child_ext(dir, ".bmson", one, sizeof one))
-            continue;                          /* not a bmson folder either */
+        if (g_progress)
+            g_progress(folder, k, count, g_progress_user);
         /* converted on an earlier start? the package is named by the key */
         key[0] = 0;
         if (g_importer(dir, g_root, key, sizeof key) <= 0)
@@ -263,16 +295,15 @@ int ez2_usersongs_merge(ez2_songdb *db, const char *mode_name)
     if (g_importer) {
         names = (char *)malloc((size_t)MAX_PKG * STRIDE);
         if (names) {
-            count = ez2_vfs_subdirs(g_root, names, STRIDE, MAX_PKG);
+            count = pending_folders(names, STRIDE, MAX_PKG, 1);
             for (k = 0; k < count; k++) {
                 const char *folder = names + (size_t)k * STRIDE;
-                char dir[2048], ini[2048], one[2048], key[16];
+                char dir[2048], key[16];
 
-                if (!ez2_vfs_child(g_root, folder, dir, sizeof dir) ||
-                    ez2_vfs_child(dir, "song.ini", ini, sizeof ini) ||
-                    !ez2_vfs_child_ext(dir, ".bmson", one, sizeof one) ||
-                    already_imported(folder))
+                if (!ez2_vfs_child(g_root, folder, dir, sizeof dir))
                     continue;
+                if (g_progress)
+                    g_progress(folder, k, count, g_progress_user);
                 g_importer(dir, g_root, key, sizeof key);
             }
             free(names);

@@ -49,6 +49,14 @@ typedef int (*ez2_usersongs_importer)(const char *folder, const char *out_root,
                                       char *key_out, size_t key_n);
 void ez2_usersongs_set_importer(ez2_usersongs_importer fn);
 
+/* Called before each folder the importer is about to convert: its name, its
+ * position (0-based) and how many folders this pass converts in all. A
+ * player sees the conversion as a pause before the song select, so the
+ * caller can draw a screen saying which song and how many are left. */
+typedef void (*ez2_usersongs_progress)(const char *folder, int index, int total,
+                                       void *user);
+void ez2_usersongs_set_progress(ez2_usersongs_progress fn, void *user);
+
 /* Run the importer over the root now (the merge does this too). Returns how
  * many folders were converted. */
 int ez2_usersongs_import_pending(void);

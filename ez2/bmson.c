@@ -427,6 +427,37 @@ static int keysound_index(Keysounds *ks, const char *src, double start_s, double
         snprintf(base, sizeof base, "%s_%ld_end", stem, sm);
     else
         snprintf(base, sizeof base, "%s_%ld_%ld", stem, sm, em);
+    /* UNIQUE WITHOUT REGARD TO CASE. The package lands on the cabinet's
+     * Windows disk, where `LH_1.ssf` and `lh_1.ssf` are one file - and
+     * Cat's rule ships both `LH_1.wav` and `lh.1.wav`, 36 such pairs, the
+     * dot made an underscore by the rule above. Linux kept them apart and
+     * the cabinet overwrote one with the other: "some samples aren't on the
+     * right notes" (the owner, 2026-09-05). A stem that another source
+     * already owns, case aside, takes a ~2, ~3... */
+    {
+        int suffix = 1, again = 1;
+        char want[260];
+
+        snprintf(want, sizeof want, "%s", base);
+        while (again) {
+            again = 0;
+            for (i = 0; i < ks->n; i++) {
+                char other[260];
+                size_t ol;
+
+                snprintf(other, sizeof other, "%s", ks->k[i].name);
+                ol = strlen(other);
+                if (ol > 4) other[ol - 4] = 0;              /* drop .wav */
+                if (ci_equal(other, want)) {
+                    suffix++;
+                    snprintf(want, sizeof want, "%s~%d", base, suffix);
+                    again = 1;
+                    break;
+                }
+            }
+        }
+        snprintf(base, sizeof base, "%s", want);
+    }
     if (ks->n == ks->cap) {
         int ncap = ks->cap ? ks->cap * 2 : 256;
         Keysound *nk = (Keysound *)realloc(ks->k, (size_t)ncap * sizeof *nk);
@@ -614,7 +645,17 @@ static int walk_channels(Chart *c, const char *mode_hint, const int *slot_to_tra
     const ez2_json *chans = ez2_json_get(c->doc, "sound_channels");
     const ez2_json *ch;
     Event *events = 0;
-    int nevents = 0, cap = 0, chan_idx = 0, rr = 0;
+    int nevents = 0, cap = 0, chan_idx = 0;
+    /* THE AUTO TRACK IS THE FIRST ONE FREE AT THAT TICK (bmson2ez.py's
+     * rule), not a round-robin over all of them: a backing that fits on
+     * track 20 stays there, and the low tracks the shipped charts leave
+     * empty are touched only when twenty-odd samples fire at once. One
+     * bit per (track, tick), grown as the chart runs on. */
+    unsigned char *busy[TRACK_COUNT];
+    size_t busy_n[TRACK_COUNT];
+    int bi;
+
+    for (bi = 0; bi < TRACK_COUNT; bi++) { busy[bi] = 0; busy_n[bi] = 0; }
 
     for (ch = chans ? chans->first : 0; ch; ch = ch->next, chan_idx++) {
         const ez2_json *notes_arr = ez2_json_get(ch, "notes");
@@ -629,7 +670,7 @@ static int walk_channels(Chart *c, const char *mode_hint, const int *slot_to_tra
             continue;
         list = (const ez2_json **)malloc((size_t)notes_arr->count * sizeof *list);
         times = (double *)malloc((size_t)notes_arr->count * sizeof *times);
-        if (!list || !times) { free(list); free(times); free(events); return 0; }
+        if (!list || !times) { free(list); free(times); free(events); goto fail; }
         for (e = notes_arr->first; e; e = e->next) {
             if (ez2_json_bool(e, "up", 0)) { (*dropped_up)++; continue; }
             list[n++] = e;
@@ -660,7 +701,7 @@ static int walk_channels(Chart *c, const char *mode_hint, const int *slot_to_tra
             if (nevents == cap) {
                 int ncap = cap ? cap * 2 : 1024;
                 Event *ne = (Event *)realloc(events, (size_t)ncap * sizeof *ne);
-                if (!ne) { free(list); free(times); free(events); return 0; }
+                if (!ne) { free(list); free(times); free(events); goto fail; }
                 events = ne; cap = ncap;
             }
             events[nevents].t = t; events[nevents].start = start;
@@ -676,7 +717,7 @@ static int walk_channels(Chart *c, const char *mode_hint, const int *slot_to_tra
                 key = keysound_index(ks, name, start, end);
                 (*slices)++;
             }
-            if (key <= 0) { free(list); free(times); free(events); return 0; }
+            if (key <= 0) { free(list); free(times); free(events); goto fail; }
             tick = tl_tick(&c->tl, (long)ez2_json_num(list[i], "y", 0));
             hold = tl_ticks(&c->tl, (long)ez2_json_num(list[i], "l", 0));
             slot = x == 0 ? -1 : slot_for_x(x, mode_hint, c->mode);
@@ -684,7 +725,30 @@ static int walk_channels(Chart *c, const char *mode_hint, const int *slot_to_tra
             if (x != 0 && track < 0)
                 (*unmapped)++;
             if (track < 0) {
-                track = auto_tracks[rr++ % n_auto];
+                int a, pick = auto_tracks[0];
+                size_t byte = tick >> 3;
+
+                for (a = 0; a < n_auto; a++) {
+                    int t = auto_tracks[a];
+                    if (byte >= busy_n[t] || !(busy[t][byte] & (1u << (tick & 7)))) {
+                        pick = t;
+                        break;
+                    }
+                }
+                if (byte >= busy_n[pick]) {
+                    size_t nn = busy_n[pick] ? busy_n[pick] : 4096;
+                    unsigned char *nb;
+                    while (nn <= byte) nn *= 2;
+                    nb = (unsigned char *)realloc(busy[pick], nn);
+                    if (nb) {
+                        memset(nb + busy_n[pick], 0, nn - busy_n[pick]);
+                        busy[pick] = nb;
+                        busy_n[pick] = nn;
+                    }
+                }
+                if (byte < busy_n[pick])
+                    busy[pick][byte] |= (unsigned char)(1u << (tick & 7));
+                track = pick;
                 (*autos)++;
                 note_record(rec, tick, key, 0);
             } else {
@@ -692,14 +756,20 @@ static int walk_channels(Chart *c, const char *mode_hint, const int *slot_to_tra
                 if (hold) (*holds)++;
                 note_record(rec, tick, key, hold);
             }
-            if (!track_add(&tracks[track], rec)) { free(list); free(times); free(events); return 0; }
+            if (!track_add(&tracks[track], rec)) { free(list); free(times); free(events); goto fail; }
         }
         free(list);
         free(times);
     }
+    for (bi = 0; bi < TRACK_COUNT; bi++)
+        free(busy[bi]);
     *events_out = events;
     *nevents_out = nevents;
     return 1;
+fail:
+    for (bi = 0; bi < TRACK_COUNT; bi++)
+        free(busy[bi]);
+    return 0;
 }
 
 /* ---- art ------------------------------------------------------------------- */
