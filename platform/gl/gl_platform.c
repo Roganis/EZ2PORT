@@ -32,6 +32,7 @@
  */
 #include "../platform.h"
 #include "../common/ezanchor.h"
+#include "../common/ezlate.h"
 #include "combiner.h"
 #include "glfuncs.h"
 
@@ -617,6 +618,7 @@ int ezPlatformPump(void)
 }
 
 unsigned int ezTimeMs(void)     { return (unsigned int)SDL_GetTicks(); }
+double       ezTimeMsF(void)    { return (double)SDL_GetTicksNS() / 1e6; }
 void ezSleepMs(unsigned int ms) { SDL_Delay(ms); }
 
 /* ---- frame -------------------------------------------------------------- */
@@ -671,11 +673,15 @@ void ezBeginFrame(void)
         }
         g_tf_last_begin = now;
         if (now - g_tf_window_start >= 2000000000ull && g_tf_count) {
-            ezLogf("frames: %u in %.1f s - %.1f fps, mean %.1f ms (swap %.1f, rest %.1f), worst %.1f ms\n",
+            unsigned shown = 0, skipped = 0, missed = 0;
+
+            ez2_late_stats(&shown, &skipped, &missed);
+            ezLogf("frames: %u in %.1f s - %.1f fps, mean %.1f ms (swap %.1f, rest %.1f), worst %.1f ms, presented %u, skipped %u, missed %u\n",
                    g_tf_count, (now - g_tf_window_start) / 1e9,
                    g_tf_count * 1e9 / (double)(now - g_tf_window_start),
                    g_tf_sum / 1e6 / g_tf_count, g_tf_swap / 1e6 / g_tf_count,
-                   (g_tf_sum - g_tf_swap) / 1e6 / g_tf_count, g_tf_max / 1e6);
+                   (g_tf_sum - g_tf_swap) / 1e6 / g_tf_count, g_tf_max / 1e6,
+                   shown, skipped, missed);
             g_tf_window_start = now; g_tf_sum = g_tf_max = g_tf_swap = 0; g_tf_count = 0;
         }
     }
@@ -689,10 +695,18 @@ void ezEndFrame(void) { }
 
 void ezPresent(void)
 {
-    Uint64 t0 = g_trace_frames > 0 ? SDL_GetTicksNS() : 0;
+    Uint64 t0 = SDL_GetTicksNS(), t1;
+
+    /* The late present (ezlate.h): under vsync the play loop's swap is
+     * made only when the refresh is near, and a pass that is early keeps
+     * its input path running instead of blocking here. */
+    if (!ez2_late_gate(t0))
+        return;
     SDL_GL_SwapWindow(g_window);
+    t1 = SDL_GetTicksNS();
+    ez2_late_returned(t1);
     if (g_trace_frames > 0)
-        g_tf_swap += SDL_GetTicksNS() - t0;
+        g_tf_swap += t1 - t0;
 }
 
 void ezSetOutputRect(const int *ltrb)
@@ -897,8 +911,12 @@ static EzTexture *texture_over_base(const char *resolved, const char *rel)
     unsigned char *rgba;
     EzTexture *t = 0;
 
-    if (ezHdPack() && hd_pack_image(resolved, &img, &lw, &lh))
+    if (ezHdPack() && hd_pack_image(resolved, &img, &lw, &lh)) {
         have = 1;
+        /* a pack copy upscaled with the words in it: clean them here */
+        if (ez2_textspec_clean_pack(rel))
+            ez2_textspec_clean(rel, img.rgba, img.width, img.height, lw, lh);
+    }
     if (!have) {
         FILE *f = fopen(resolved, "rb");
         unsigned char *bytes;

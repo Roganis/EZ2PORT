@@ -1,0 +1,40 @@
+/* THE LATE PRESENT - keeping the input path off the vsync wait.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../../LICENSE.
+ *
+ * Under vsync the swap blocks until the next refresh, and a loop that
+ * pumps input at the top of the frame then handles a press only once per
+ * refresh: on the cabinet's 60 Hz screen a keysound came up to 16.7 ms
+ * after the key, 8 ms on average, on top of the audio chain (the owner,
+ * 2026-09-05: "audio latency is much worse when vsync is enabled").
+ * LATENCY.md measured the unsynchronised loop at ~1 ms for the same path.
+ *
+ * The fix keeps vsync and moves the wait. ezPresent, when the play loop has
+ * opted in, SKIPS the swap while the next refresh is still further away than
+ * a margin, and the loop goes round again - pump, judge, sound, redraw,
+ * ~1.3 ms - so a press is heard within a loop period. Just before the
+ * predicted vblank the swap is made and blocks for the margin only. The
+ * prediction is the interval between the swaps that blocked, taken as the
+ * smallest recent one: a swap that was called too late returns a whole
+ * refresh later and would only overestimate, and overestimating is the
+ * direction that misses frames. A miss costs one refresh and re-syncs on the
+ * next return; nothing is ever shown torn.
+ *
+ * Only the play loop turns this on. The menus pace themselves to 60 with a
+ * sleep and present once per pass, and a skipped present there would be a
+ * frame nobody saw. */
+#ifndef EZ_LATE_H
+#define EZ_LATE_H
+
+#include <stdint.h>
+
+/* 1 = swap now, 0 = skip this present. `now_ns` on SDL_GetTicksNS. */
+int  ez2_late_gate(uint64_t now_ns);
+/* The swap returned at `ret_ns`. */
+void ez2_late_returned(uint64_t ret_ns);
+/* For the frame trace: presents made and skipped since the last call. */
+void ez2_late_stats(unsigned *presented, unsigned *skipped, unsigned *missed);
+int  ez2_late_on(void);
+
+#endif

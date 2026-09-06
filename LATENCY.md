@@ -103,10 +103,54 @@ choice is right.
 Writing a real resampler would change this, and would be worth it for the 7% of
 off-rate samples on its own merits.
 
+## Vsync, and the late present (2026-09-05)
+
+Vsync is now ON by default (the cabinet's CRT showed 230 unsynchronised
+frames a second, torn), and the first build with it made the keysound path
+much worse there: the swap blocks until the refresh, the loop pumps input at
+the top of the pass, so a press was handled once per refresh - up to 16.7 ms
+late on 60 Hz, 8 on average - on top of the audio chain below.
+
+The fix keeps vsync and moves the wait (`platform/common/ezlate.c`). In the
+play loop `ezPresent` SKIPS the swap while the next refresh is further away
+than a margin (3 ms, `EZ2_PRESENT_MARGIN_MS`), and the loop goes round again:
+pump, judge, keysound, redraw. The swap is made just before the predicted
+vblank and blocks for the margin only. The refresh is predicted from the
+smallest recent interval between blocking swaps; a miss costs one refresh and
+re-syncs on the next return; nothing is shown torn. Measured here at 240 Hz
+with `EZ2_TRACE_FRAMES=1`:
+
+    margin 3 ms:  240 fps, 480 presented / 2 s, 120 skipped, swap 2.2 ms
+    margin 1 ms:  720 passes/s, 480 presented / 2 s, 960 skipped, swap 0.3 ms
+
+Both present every refresh with none missed; at 1 ms the input path is back
+to the unsynchronised loop's ~1.4 ms mean. On a 60 Hz screen the 3 ms default
+leaves ten passes between refreshes. The menus do not opt in: they pace
+themselves to 60 and present once per pass.
+
+**And the picture is drawn for the moment it is shown** (later the same
+day: "the scrolling isn't as smooth as the original on the CRT"). Two
+things made the field step unevenly on a 60 Hz screen. The shared audio
+clock advances once per device period - 2.9 ms here, but WASAPI shared
+pulls ten milliseconds at a time - and a note placed by a clock that moves
+in 10 ms steps lands on a 16.7 ms grid unevenly; `ezAudioTimeMsF` now
+carries the time forward on the wall clock between device steps, never
+past the step it is inside and never backwards. And the pass that presents
+is the first one inside the margin, so its render sat a variable
+millisecond or so before the vblank; the play loop now draws the field for
+`now + ezPresentEtaMs()`, the predicted refresh, so consecutive frames are
+exactly one refresh apart in chart time. Judgement still uses `now`. The
+gate's refresh estimate is the median of the last sixteen blocking swaps
+(the minimum undershot under compositor jitter and reported misses that
+were not), and a swap that comes back three quarters of a refresh late
+counts as a miss and widens the margin by half a millisecond, to 8 at most;
+the frame trace prints `missed`.
+
 ## On a 60 Hz screen
 
-Asked directly, and the answer turns on one measured fact: **the port's loop is
-not display-paced.** It never calls `SDL_GL_SetSwapInterval`, the default here
+Written when vsync was off by default; with it on, the late present above
+keeps the input path at the loop's rate. The rest still holds: **the port's
+loop is not display-paced.** It never calls `SDL_GL_SetSwapInterval`, the default here
 is 0, and with a properly mapped window (the first attempt at this measured a
 window that was not presenting, and read 0 for both):
 

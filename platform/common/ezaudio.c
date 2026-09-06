@@ -512,7 +512,58 @@ void ezAudioShutdown(void)
  * played. That subtraction is the difference between "the game asked for this
  * sound" and "the player heard it", and at a 20 ms buffer it is 20 ms of
  * judgement error if you skip it. */
+/* THE RAW CLOCK STEPS, THE SMOOTHED ONE DOES NOT. What the device has
+ * consumed is known once per callback - 2.9 ms apart on PipeWire at 128
+ * frames, but the shared WASAPI path pulls a device period at a time, ten
+ * milliseconds, and a note drawn where a clock that moves in 10 ms steps
+ * says it is lands on a 16.7 ms frame grid unevenly: "the scrolling isn't
+ * as smooth as the original on the CRT" (the owner, 2026-09-05; the
+ * original steps its field a fixed amount per vblank). So between two
+ * device steps the wall clock carries the time forward, never further
+ * than the size of the step it is inside, and never backwards. */
+static double audio_time_raw_ms(void);
+
+double ezAudioTimeMsF(void)
+{
+    static double last_raw = -1.0, last_raw_wall = 0.0, step = 0.0, last_out = 0.0;
+    double raw = audio_time_raw_ms();
+    double wall = (double)SDL_GetTicksNS() / 1e6, out;
+
+    if (raw <= 0.0) {
+        last_raw = -1.0;
+        last_out = 0.0;
+        return raw;
+    }
+    if (raw != last_raw) {
+        if (last_raw >= 0.0 && raw > last_raw) {
+            double d = raw - last_raw;
+            step = step > 0.0 ? step * 0.8 + d * 0.2 : d;
+        }
+        last_raw = raw;
+        last_raw_wall = wall;
+    }
+    /* Until a step has been seen there is nothing to interpolate inside,
+     * and a device that never steps (the stalled-clock probe in play_chart)
+     * must read as exactly what it says. */
+    if (step > 0.0) {
+        out = raw + (wall - last_raw_wall);
+        if (out > raw + step)
+            out = raw + step;
+    } else
+        out = raw;
+    if (out < last_out)
+        out = last_out;
+    last_out = out;
+    return out;
+}
+
 unsigned int ezAudioTimeMs(void)
+{
+    double t = ezAudioTimeMsF();
+    return t > 0.0 ? (unsigned int)t : 0u;
+}
+
+static double audio_time_raw_ms(void)
 {
     Uint64 mixed;
     int queued_bytes;
@@ -525,12 +576,12 @@ unsigned int ezAudioTimeMs(void)
      * subtracting what is still queued. Judgement reads this, so it has to be
      * what the player has heard whichever backend is live. */
     if (ezAsioActive())
-        return (unsigned int)(ezAsioFramesPlayed() * 1000 / OUT_RATE);
+        return (double)ezAsioFramesPlayed() * 1000.0 / OUT_RATE;
     if (ezWasapiActive())
-        return (unsigned int)(ezWasapiFramesPlayed() * 1000 / OUT_RATE);
+        return (double)ezWasapiFramesPlayed() * 1000.0 / OUT_RATE;
 #endif
     if (!g_stream)
-        return 0;
+        return 0.0;
     SDL_LockMutex(g_lock);
     mixed = g_frames_mixed;
     SDL_UnlockMutex(g_lock);
@@ -539,8 +590,8 @@ unsigned int ezAudioTimeMs(void)
     queued_frames = (queued_bytes > 0)
                   ? (double)queued_bytes / (double)(sizeof(float) * 2) : 0.0;
     if ((double)mixed <= queued_frames)
-        return 0;
-    return (unsigned int)(((double)mixed - queued_frames) * 1000.0 / OUT_RATE);
+        return 0.0;
+    return ((double)mixed - queued_frames) * 1000.0 / OUT_RATE;
 }
 
 EzSound *ezSoundLoad(const char *path)

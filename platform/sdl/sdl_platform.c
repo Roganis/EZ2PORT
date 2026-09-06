@@ -20,6 +20,7 @@
  */
 #include "../platform.h"
 #include "../common/ezanchor.h"
+#include "../common/ezlate.h"
 #include "../../ez2/abm.h"
 #include "../../ez2/dds.h"
 #include "../../ez2/textspec.h"
@@ -193,6 +194,7 @@ int ezPlatformPump(void)
 /* ---- time --------------------------------------------------------------- */
 
 unsigned int ezTimeMs(void)       { return (unsigned int)SDL_GetTicks(); }
+double       ezTimeMsF(void)    { return (double)SDL_GetTicksNS() / 1e6; }
 void ezSleepMs(unsigned int ms)   { SDL_Delay(ms); }
 
 static int g_vsync = -1;
@@ -225,7 +227,11 @@ void ezEndFrame(void)
 
 void ezPresent(void)
 {
+    /* The late present (ezlate.h), the same gate the GL backend keeps. */
+    if (!ez2_late_gate(SDL_GetTicksNS()))
+        return;
     SDL_RenderPresent(g_renderer);
+    ez2_late_returned(SDL_GetTicksNS());
 }
 
 void ezSetOutputRect(const int *ltrb)
@@ -589,6 +595,9 @@ static EzTexture *texture_over_base(const char *resolved, const char *rel)
         }
     }
     if (lw <= 0) { lw = img.width; lh = img.height; }
+    /* a pack copy upscaled with the words in it: clean them here */
+    if (have && ez2_textspec_clean_pack(rel))
+        ez2_textspec_clean(rel, img.rgba, img.width, img.height, lw, lh);
     rgba = ez2_textspec_render_over(rel, img.rgba, img.width, img.height, lw, lh);
     if (rgba) {
         t = texture_from_rgba_ex(rgba, img.width, img.height, lw, lh, 1);

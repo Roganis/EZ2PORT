@@ -68,6 +68,7 @@ int  ezPlatformPump(void);
 /* Milliseconds since start. Replaces timeGetTime, which the original calls
  * both through the IAT and through a 5-byte thunk (see CLAUDE.md). */
 unsigned int ezTimeMs(void);
+double       ezTimeMsF(void);     /* the same, with the fraction */
 void         ezSleepMs(unsigned int ms);
 
 /* ---- frame ---------------------------------------------------------------
@@ -82,6 +83,16 @@ void         ezSleepMs(unsigned int ms);
 void ezBeginFrame(void);   /* 0x405e10 - begin the scene */
 void ezEndFrame(void);     /* 0x405e30 - end the scene */
 void ezPresent(void);      /* 0x405d80 - put it on screen */
+/* NEW. Under vsync, let ezPresent SKIP a swap that would block for longer
+ * than a few milliseconds, so the caller's loop keeps pumping input and
+ * sounding keys until just before the refresh (platform/common/ezlate.h).
+ * Only a loop that redraws every pass and needs no particular frame shown
+ * may turn this on - the play loop does; the paced menus must not. */
+void ezSetLatePresent(int on);
+/* Under the late present: how far ahead, in ms, the frame drawn NOW will be
+ * shown - the time to the predicted refresh. Drawing the field at now +
+ * this steps it exactly one refresh per frame. 0 when not gating. */
+double ezPresentEtaMs(void);
 
 /* NEW. m405d80 presents one of two ways: Flip() the surface chain, or Blt()
  * the back buffer into KGraphics::m_destRect (+0x18). The rectangle is the
@@ -434,6 +445,9 @@ void         ezAudioShutdown(void);
  * handed to it. Judgement reads this, so a stall in the render loop moves the
  * picture and never the music. */
 unsigned int ezAudioTimeMs(void);
+/* The same clock with the fraction, smoothed across the device's steps
+ * (platform/common/ezaudio.c) - what the play loop draws by. */
+double       ezAudioTimeMsF(void);
 
 /* ---- input -------------------------------------------------------------- */
 /* The engine polls; it does not take events. Obj40C180 keeps a 128-entry table
