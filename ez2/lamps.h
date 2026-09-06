@@ -177,6 +177,7 @@ typedef struct ez2_lamps {
     int         blink_phase;               /* g_blinkPhase @0x37dd068 */
     int         select_phase;              /* g_37dd044, the select screen's */
     int         battle_phase;              /* BattleMode's m_f38 */
+    int         title_phase;               /* TitleDirector's m_step (m_attract == 1 arm) */
 } ez2_lamps;
 
 /* ---- the model ---------------------------------------------------------- */
@@ -230,6 +231,16 @@ void ez2_lamps_player(ez2_lamps *l, int mode, int p1, int p2, int on);
  * of thirty, for an occupied seat only, and the 0xa..0xd bank held down
  * throughout. Bumps the phase counter itself, so call it once a frame. */
 void ez2_lamps_blink(ez2_lamps *l, int p1, int p2);
+
+/* TitleDirector::tickLamps @0x44e050 (../src/titledirector.cpp), the title's
+ * own program - NOT blinkAlternateLamps, which the title never calls (only
+ * modeselectupdate2.cpp:74 does). With no seat taken the sixteen lamps hold
+ * one still picture: the four effector lamps lit, both rows of keys dark
+ * (the step counter that would walk the chase advances only on a coin-lamp
+ * strobe, and nothing in the binary ever arms one). Once a seat is taken
+ * (m44dec0 from the START press, m_attract = 1) every lamp flashes on an
+ * eleven-frame cycle: six frames dark, five lit. */
+void ez2_lamps_title(ez2_lamps *l, int seated);
 
 /* SongSelectDirector::update2 @0x446540's blink - the SELECT screen's, and not
  * the same one: a SIXTY-tick counter with thirty on, over the three odd key

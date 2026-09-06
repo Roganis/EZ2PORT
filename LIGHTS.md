@@ -110,7 +110,9 @@ not something re-decided every tick.
 
 | screen | what it runs |
 | --- | --- |
-| title, mode select | `blinkAlternateLamps @0x44b330` - every other key lamp, **15 frames on of 30**, occupied seats only, the 0xa..0xd bank held down throughout |
+| mode select | `blinkAlternateLamps @0x44b330` - every other key lamp, **15 frames on of 30**, occupied seats only, the 0xa..0xd bank held down throughout. Only `modeselectupdate2.cpp:74` calls it; the title does not |
+| title | `TitleDirector::tickLamps @0x44e050` - with no seat taken, one still picture: the four effector lamps lit, both key rows dark (the chase step advances only on a coin-lamp strobe that nothing in the binary arms). From the START press that takes a seat (`m44dec0`, `m_attract = 1`) every lamp flashes on an **11-frame cycle, 6 dark / 5 lit**. The port ran the mode select's blink here until 2026-09-05 |
+| song select | keys **2 and 4 follow their buttons** for a joined seat (`inputRubyMix @0x43b8d0` and every mode handler: `getState(0xb) == 3 -> setOutput(0x11, 1)`, else 0) on top of the blink below |
 | song select | `SongSelectDirector::update2 @0x446540` - a **different** blink: **30 of 60**, no shared bank, and ClubMix / SpaceMix / 10RadioMix / 14RadioMix light both rows whether or not each seat is occupied |
 | title, select | `updateStartLamps @0x44b2c0` - with enough credit a START lamp lights for a seat that has **not** joined. It is an invitation, so the sense is inverted |
 | in game | `BattleMode::update2 @0x41c660` - a 60-tick counter driving `setPlayerLamps` on below 40 and off from 40 |

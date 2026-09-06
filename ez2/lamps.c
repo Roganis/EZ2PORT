@@ -369,6 +369,37 @@ void ez2_lamps_select_blink(ez2_lamps *l, int both_banks, int p1, int p2)
     }
 }
 
+void ez2_lamps_title(ez2_lamps *l, int seated)
+{
+    static const int keys[12] = {
+        EZ2_LAMP_P1_1, EZ2_LAMP_P1_2, EZ2_LAMP_P1_3, EZ2_LAMP_P1_4, EZ2_LAMP_P1_5, EZ2_LAMP_P1_TT,
+        EZ2_LAMP_P2_1, EZ2_LAMP_P2_2, EZ2_LAMP_P2_3, EZ2_LAMP_P2_4, EZ2_LAMP_P2_5, EZ2_LAMP_P2_TT
+    };
+    int i, on;
+
+    if (!l)
+        return;
+    if (seated) {
+        /* `m_step++; if (m_step >= 0) all off; if (m_step > 5) all on;
+         * if (m_step > 10) m_step = 0;` - the later block wins its frames. */
+        l->title_phase++;
+        if (l->title_phase > 10)
+            l->title_phase = 0;
+        on = l->title_phase > 5;
+        for (i = 0; i < 4; i++)
+            ez2_lamps_set(l, EZ2_LAMP_EFFECT1 + i, on);
+        for (i = 0; i < 12; i++)
+            ez2_lamps_set(l, keys[i], on);
+        return;
+    }
+    /* the m_step >= 0 block, and the step never moves */
+    l->title_phase = 0;
+    for (i = 0; i < 4; i++)
+        ez2_lamps_set(l, EZ2_LAMP_EFFECT1 + i, 1);
+    for (i = 0; i < 12; i++)
+        ez2_lamps_set(l, keys[i], 0);
+}
+
 /* BattleMode::update2 @0x41c660: the counter is incremented, wrapped at 60 and
  * only then tested, so the on-phase is 0..0x27 of the NEW value - forty ticks
  * lit, twenty dark. */

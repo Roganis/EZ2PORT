@@ -198,6 +198,12 @@ void ez2_lights_close(void)
 void ez2_lights_screen(int screen)   { g_screen = screen; }
 void ez2_lights_players(int p1, int p2) { g_p1 = p1; g_p2 = p2; }
 void ez2_lights_credit(int enough)   { g_credit = enough; }
+static int g_title_seated, g_sel_k[4];
+void ez2_lights_title_seated(int seated) { g_title_seated = seated; }
+void ez2_lights_select_keys(int p1_k2, int p1_k4, int p2_k2, int p2_k4)
+{
+    g_sel_k[0] = p1_k2; g_sel_k[1] = p1_k4; g_sel_k[2] = p2_k2; g_sel_k[3] = p2_k4;
+}
 static int g_ready_pulse, g_beat_on = -1;
 void ez2_lights_ready(int on)        { g_ready_pulse = on; }
 void ez2_lights_beat(int on)
@@ -274,11 +280,27 @@ void ez2_lights_frame(int advance)
      * on a tick. Everything else in this function runs every call. */
     switch (advance ? g_screen : -1) {
     case EZ2_LIGHTS_TITLE:
+        /* tickLamps then updateTitleStartLamps, titleupdate.cpp:205-206.
+         * The port ran the mode select's alternate blink here: "attract
+         * mode lights are not accurate" (the owner, 2026-09-05). */
+        ez2_lamps_title(&g_lamps, g_title_seated);
+        ez2_lamps_start(&g_lamps, g_credit, g_p1, g_p2);
+        break;
+    case EZ2_LIGHTS_MODESELECT:
         ez2_lamps_blink(&g_lamps, g_p1, g_p2);
         ez2_lamps_start(&g_lamps, g_credit, g_p1, g_p2);
         break;
     case EZ2_LIGHTS_SELECT:
         ez2_lamps_select_blink(&g_lamps, g_both_banks, g_p1, g_p2);
+        /* and keys 2 and 4 follow their buttons for a joined seat */
+        if (g_p1) {
+            ez2_lamps_set(&g_lamps, EZ2_LAMP_P1_2, g_sel_k[0]);
+            ez2_lamps_set(&g_lamps, EZ2_LAMP_P1_4, g_sel_k[1]);
+        }
+        if (g_p2) {
+            ez2_lamps_set(&g_lamps, EZ2_LAMP_P2_2, g_sel_k[2]);
+            ez2_lamps_set(&g_lamps, EZ2_LAMP_P2_4, g_sel_k[3]);
+        }
         ez2_lamps_start(&g_lamps, g_credit, g_p1, g_p2);
         break;
     case EZ2_LIGHTS_PLAY:

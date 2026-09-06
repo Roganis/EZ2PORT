@@ -57,7 +57,8 @@ extern "C" {
 /* Which shape the current screen wants. */
 enum {
     EZ2_LIGHTS_DARK = 0,   /* every lamp off - a screen's teardown */
-    EZ2_LIGHTS_TITLE,      /* blinkAlternateLamps + the START lamps */
+    EZ2_LIGHTS_TITLE,      /* TitleDirector::tickLamps + the START lamps */
+    EZ2_LIGHTS_MODESELECT, /* blinkAlternateLamps + the START lamps */
     EZ2_LIGHTS_SELECT,     /* the select screen's own blink + the START lamps */
     EZ2_LIGHTS_PLAY,       /* routed to the buttons + the intro pulse */
     /* The operator's LIGHTING TEST page - TestLighting @0x476020, whose ctor
@@ -89,6 +90,12 @@ void ez2_lights_screen(int screen);
 void ez2_lights_mode(int mode, int both_banks);
 void ez2_lights_players(int p1_joined, int p2_joined);
 void ez2_lights_credit(int enough_credit);
+/* The title: a seat has been taken (the START press), so the lamps flash. */
+void ez2_lights_title_seated(int seated);
+/* The song select: keys 2 and 4 follow their buttons (inputRubyMix @0x43b8d0
+ * and the other mode handlers: `getState(0xb) == 3 -> setOutput(0x11, 1)`,
+ * else 0, for a joined seat). Whether each is held now. */
+void ez2_lights_select_keys(int p1_k2, int p1_k4, int p2_k2, int p2_k4);
 /* BattleMode::update2 @0x41c660: the intro pulse runs only while the READY
  * clip is up and past frame 0xcd; once the count latches the player lamps
  * go off. Tell the frame which state the play screen is in. */
