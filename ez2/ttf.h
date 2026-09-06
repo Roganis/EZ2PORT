@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../LICENSE.
  *
- * The shipped `system/songname/*.abm` plates are rasterised art: a bold
+ * The shipped plates under `system/songname/` (.abm) are rasterised art: a bold
  * humanist sans, white, antialiased, RIGHT-aligned nine pixels from the
  * plate's edge, capitals nine pixels tall on a baseline at row 23 of 32. The
  * game's bitmap font (font.h) cannot make that, so an imported song's plate

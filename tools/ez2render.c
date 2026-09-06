@@ -232,7 +232,6 @@ int main(int argc, char **argv)
 
             if (e->type != EZ2_NOTE_NOTE)
                 continue;
-            if (e->key_index >= EZ2_EZI_SLOTS) { unmapped++; continue; }
             s = &bank[e->key_index];
             if (!s->loaded) { unmapped++; continue; }
 

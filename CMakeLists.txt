@@ -19,7 +19,10 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-  add_compile_options(-Wall -Wextra -Wno-unused-parameter)
+  # -Wformat-truncation is off on purpose: `snprintf(buf, sizeof buf, "%s",
+  # src)` is this tree's deliberate bounded copy, and the warning fires on
+  # every one of them without finding a defect.
+  add_compile_options(-Wall -Wextra -Wno-unused-parameter -Wno-format-truncation)
 endif()
 
 # --- ez2core: portable engine pieces with no platform dependency ------------
@@ -73,6 +76,9 @@ add_library(ez2core STATIC
   ez2/lampcfg.c
   ez2/hidout.c
 )
+# stb_truetype is somebody else's header: SYSTEM keeps its warnings out of
+# our build (every STBTT_STATIC function it does not use is "unused").
+target_include_directories(ez2core SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 target_include_directories(ez2core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ez2core PUBLIC m)
 
@@ -469,40 +475,34 @@ endif()
 
 # --- tests ------------------------------------------------------------------
 
+# A self-contained test on the core library: one source file under tests/,
+# linked against ez2core only, registered under NAME. Thirty-odd tests are
+# exactly this shape; the ones that need an argument, a define or another
+# library are still spelled out below.
+function(ez2_core_test target name)
+  add_executable(${target} tests/${target}.c)
+  target_link_libraries(${target} PRIVATE ez2core)
+  add_test(NAME ${name} COMMAND ${target})
+endfunction()
+
 add_executable(test_crypt tests/test_crypt.c)
 target_link_libraries(test_crypt PRIVATE ez2core)
 
 add_test(NAME crypt_golden
          COMMAND test_crypt ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/synthetic.hex)
 
-add_executable(test_abm tests/test_abm.c)
-target_link_libraries(test_abm PRIVATE ez2core)
-add_test(NAME abm_decode COMMAND test_abm)
-add_executable(test_dds tests/test_dds.c)
-target_link_libraries(test_dds PRIVATE ez2core)
-add_test(NAME dds_bc3 COMMAND test_dds)
-add_executable(test_hidbridge tests/test_hidbridge.c)
-target_link_libraries(test_hidbridge PRIVATE ez2core)
-add_test(NAME hid_bridge COMMAND test_hidbridge)
+ez2_core_test(test_abm abm_decode)
+ez2_core_test(test_dds dds_bc3)
+ez2_core_test(test_hidbridge hid_bridge)
 
-add_executable(test_strscr tests/test_strscr.c)
-target_link_libraries(test_strscr PRIVATE ez2core)
-add_test(NAME str_scr_parse COMMAND test_strscr)
-add_executable(test_strplay tests/test_strplay.c)
-target_link_libraries(test_strplay PRIVATE ez2core)
-add_test(NAME str_player COMMAND test_strplay)
+ez2_core_test(test_strscr str_scr_parse)
+ez2_core_test(test_strplay str_player)
 
-add_executable(test_chart tests/test_chart.c)
-target_link_libraries(test_chart PRIVATE ez2core)
-add_test(NAME chart_parse COMMAND test_chart)
+ez2_core_test(test_chart chart_parse)
 
-add_executable(test_audio tests/test_audio.c)
-target_link_libraries(test_audio PRIVATE ez2core)
-add_test(NAME audio_parse COMMAND test_audio)
+ez2_core_test(test_audio audio_parse)
 
-add_executable(test_score tests/test_score.c)
-target_link_libraries(test_score PRIVATE ez2core)
-add_test(NAME score_judge COMMAND test_score)
+ez2_core_test(test_score score_judge)
 
 # The differential oracle: the ORIGINAL's own scoring code, compiled with the
 # decomp's VC7.1 toolchain and run against the port's. Skips itself (77) when
@@ -524,17 +524,11 @@ set_tests_properties(oracle_trace PROPERTIES
   SKIP_RETURN_CODE 77
   ENVIRONMENT "EZ2_SKIP_IF_ABSENT=1")
 
-add_executable(test_ranking tests/test_ranking.c)
-target_link_libraries(test_ranking PRIVATE ez2core)
-add_test(NAME ranking COMMAND test_ranking)
+ez2_core_test(test_ranking ranking)
 
-add_executable(test_font tests/test_font.c)
-target_link_libraries(test_font PRIVATE ez2core)
-add_test(NAME font COMMAND test_font)
+ez2_core_test(test_font font)
 
-add_executable(test_keyconf tests/test_keyconf.c)
-target_link_libraries(test_keyconf PRIVATE ez2core)
-add_test(NAME keyconf COMMAND test_keyconf)
+ez2_core_test(test_keyconf keyconf)
 
 # CV2Mix judged NOTHING until the whole-library sweep caught it: ez2judge
 # resolved .gds lanes for display but judged against mode.c's static set,
@@ -587,130 +581,80 @@ if(FFMPEG_FOUND)
     FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 endif()
 
-add_executable(test_vfs tests/test_vfs.c)
-target_link_libraries(test_vfs PRIVATE ez2core)
-add_test(NAME vfs_resolve COMMAND test_vfs)
+ez2_core_test(test_vfs vfs_resolve)
 
-add_executable(test_session tests/test_session.c)
-target_link_libraries(test_session PRIVATE ez2core)
-add_test(NAME session_flow COMMAND test_session)
+ez2_core_test(test_session session_flow)
 
-add_executable(test_credit tests/test_credit.c)
-target_link_libraries(test_credit PRIVATE ez2core)
-add_test(NAME credit_counter COMMAND test_credit)
+ez2_core_test(test_credit credit_counter)
 
-add_executable(test_noteorder tests/test_noteorder.c)
-target_link_libraries(test_noteorder PRIVATE ez2core)
-add_test(NAME note_order COMMAND test_noteorder)
+ez2_core_test(test_noteorder note_order)
 
-add_executable(test_selectwheel tests/test_selectwheel.c)
-target_link_libraries(test_selectwheel PRIVATE ez2core)
-add_test(NAME select_wheel COMMAND test_selectwheel)
+ez2_core_test(test_selectwheel select_wheel)
 
-add_executable(test_scroll tests/test_scroll.c)
-target_link_libraries(test_scroll PRIVATE ez2core)
-add_test(NAME note_scroll COMMAND test_scroll)
+ez2_core_test(test_scroll note_scroll)
 
-add_executable(test_testmenu tests/test_testmenu.c)
-target_link_libraries(test_testmenu PRIVATE ez2core)
-add_test(NAME test_menu COMMAND test_testmenu)
+ez2_core_test(test_testmenu test_menu)
 
-add_executable(test_speed tests/test_speed.c)
-target_link_libraries(test_speed PRIVATE ez2core)
-add_test(NAME speed_steps COMMAND test_speed)
+ez2_core_test(test_speed speed_steps)
 
-add_executable(test_stageini tests/test_stageini.c)
-target_link_libraries(test_stageini PRIVATE ez2core)
-add_test(NAME stage_courses COMMAND test_stageini)
+ez2_core_test(test_stageini stage_courses)
 
-add_executable(test_songdb tests/test_songdb.c)
-target_link_libraries(test_songdb PRIVATE ez2core)
-add_test(NAME song_table COMMAND test_songdb)
+ez2_core_test(test_songdb song_table)
 
-add_executable(test_usersongs tests/test_usersongs.c)
-target_link_libraries(test_usersongs PRIVATE ez2core)
-add_test(NAME user_songs COMMAND test_usersongs)
+ez2_core_test(test_usersongs user_songs)
 
 add_executable(test_textspec tests/test_textspec.c)
 target_link_libraries(test_textspec PRIVATE ez2core)
 target_compile_definitions(test_textspec PRIVATE EZ2_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME text_spec COMMAND test_textspec)
 
-add_executable(test_bmson tests/test_bmson.c)
-target_link_libraries(test_bmson PRIVATE ez2core)
-add_test(NAME bmson_import COMMAND test_bmson)
+ez2_core_test(test_bmson bmson_import)
 
-add_executable(test_mix tests/test_mix.c)
-target_link_libraries(test_mix PRIVATE ez2core)
-add_test(NAME mix_units COMMAND test_mix)
+ez2_core_test(test_mix mix_units)
 
-add_executable(test_gds tests/test_gds.c)
-target_link_libraries(test_gds PRIVATE ez2core)
-add_test(NAME gds_slots COMMAND test_gds)
+ez2_core_test(test_gds gds_slots)
 
-add_executable(test_pvi tests/test_pvi.c)
-target_link_libraries(test_pvi PRIVATE ez2core)
-add_test(NAME pvi_skin COMMAND test_pvi)
+ez2_core_test(test_pvi pvi_skin)
 
 # The Wide switch and the anchor rule. No renderer: it links ez2core only and
 # includes platform.h purely to check the two anchor enums still agree.
-add_executable(test_layout tests/test_layout.c)
-target_link_libraries(test_layout PRIVATE ez2core)
-add_test(NAME layout_anchors COMMAND test_layout)
+ez2_core_test(test_layout layout_anchors)
 
 # The port's own settings file - defaults, round trip, and what a hand-edited
 # or partial file does.
-add_executable(test_portcfg tests/test_portcfg.c)
-target_link_libraries(test_portcfg PRIVATE ez2core)
-add_test(NAME port_settings COMMAND test_portcfg)
+ez2_core_test(test_portcfg port_settings)
 
 # Where the port's own settings live. The four hand-rolled copies of this
 # resolver all returned "nowhere" on Windows, so nothing saved or loaded; this
 # pins every branch by moving the environment out from under it.
-add_executable(test_cfgdir tests/test_cfgdir.c)
-target_link_libraries(test_cfgdir PRIVATE ez2core)
-add_test(NAME config_dir COMMAND test_cfgdir)
+ez2_core_test(test_cfgdir config_dir)
 
 # Which sound cards a machine has, out of /proc/asound - the list the AUDIO
 # DEVICE row offers. Canned text, so it runs on a build box with no sound.
-add_executable(test_audiodev tests/test_audiodev.c)
-target_link_libraries(test_audiodev PRIVATE ez2core)
-add_test(NAME audio_devices COMMAND test_audiodev)
+ez2_core_test(test_audiodev audio_devices)
 
 # The binding grammar - a key, a pad button, a hat direction, a turntable -
 # and the file it lives in. Text only: no SDL, no window, nothing plugged in.
-add_executable(test_bindspec tests/test_bindspec.c)
-target_link_libraries(test_bindspec PRIVATE ez2core)
-add_test(NAME bindings COMMAND test_bindspec)
+ez2_core_test(test_bindspec bindings)
 
 # The cabinet's lamps: the model transcribed from the matched functions, the
 # binding file, and the HID output-report parser that makes an output index
 # mean what it means in 2EZConfig. No device is touched, so it runs anywhere.
-add_executable(test_lamps tests/test_lamps.c)
-target_link_libraries(test_lamps PRIVATE ez2core)
-add_test(NAME lamps COMMAND test_lamps)
+ez2_core_test(test_lamps lamps)
 
 # THE PLUGIN PROTOCOL'S WIRE TEXT. Escaping is the whole risk: one unescaped
 # quote in a player name does not corrupt a field, it ends the line early and
 # every parser downstream rejects the record.
-add_executable(test_pluginmsg tests/test_pluginmsg.c)
-target_link_libraries(test_pluginmsg PRIVATE ez2core)
-add_test(NAME plugin_messages COMMAND test_pluginmsg)
+ez2_core_test(test_pluginmsg plugin_messages)
 
 # PER-PLAYER OPTIONS, and the equality rule the play loop branches on: when
 # the two sides match it takes the single-skin path that predates any of this,
 # which is what keeps one-player runs bit-identical.
-add_executable(test_playeropts tests/test_playeropts.c)
-target_link_libraries(test_playeropts PRIVATE ez2core)
-add_test(NAME player_options COMMAND test_playeropts)
+ez2_core_test(test_playeropts player_options)
 
-add_executable(test_rng tests/test_rng.c)
-target_link_libraries(test_rng PRIVATE ez2core)
-add_test(NAME rng_msvc COMMAND test_rng)
+ez2_core_test(test_rng rng_msvc)
 
-add_executable(test_mode tests/test_mode.c)
-target_link_libraries(test_mode PRIVATE ez2core)
-add_test(NAME mode_lanes COMMAND test_mode)
+ez2_core_test(test_mode mode_lanes)
 
 add_executable(test_oracle tests/test_oracle.c)
 target_link_libraries(test_oracle PRIVATE ez2core)

@@ -43,8 +43,10 @@ static void ink(const unsigned char *rgba, int w, int h, int mask,
             const unsigned char *p = rgba + ((size_t)y * w + x) * 4;
             int is_ink = mask ? (p[0] != 255) : (p[3] != 0);
             if (!is_ink) continue;
-            if (x < *x0) *x0 = x; if (x > *x1) *x1 = x;
-            if (y < *y0) *y0 = y; if (y > *y1) *y1 = y;
+            if (x < *x0) *x0 = x;
+            if (x > *x1) *x1 = x;
+            if (y < *y0) *y0 = y;
+            if (y > *y1) *y1 = y;
             if (!mask && (int)p[0] + p[1] + p[2] > (int)bright[0] + bright[1] + bright[2])
                 memcpy(bright, p, 3);
         }

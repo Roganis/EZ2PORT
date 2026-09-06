@@ -7,7 +7,7 @@
 
 #define STB_TRUETYPE_IMPLEMENTATION
 #define STBTT_STATIC
-#include "../third_party/stb_truetype.h"
+#include <stb_truetype.h>   /* third_party/, a SYSTEM include in CMakeLists.txt */
 
 #include <stdio.h>
 #include <stdlib.h>

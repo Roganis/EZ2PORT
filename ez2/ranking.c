@@ -162,9 +162,13 @@ void ez2_ranking_insert(ez2_ranking *r, int place, const char *name, int score)
     for (i = EZ2_RANK_SLOTS - 1; i > place; i--)
         r->slots[i] = r->slots[i - 1];
 
-    memset(r->slots[place].name, 0, sizeof r->slots[place].name);
-    strncpy(r->slots[place].name, name, EZ2_RANK_NAME);
-    r->slots[place].name[EZ2_RANK_NAME] = 0;
+    {
+        size_t n = strlen(name);
+        if (n > EZ2_RANK_NAME)
+            n = EZ2_RANK_NAME;
+        memset(r->slots[place].name, 0, sizeof r->slots[place].name);
+        memcpy(r->slots[place].name, name, n);
+    }
     r->slots[place].score = score;
 }
 
