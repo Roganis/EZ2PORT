@@ -406,6 +406,10 @@ test menu's port settings page, `Language = en` in `settings.ini`, or
 scripts and Japanese ship), and a
 modder edits the manifest instead of repainting art. Only plain text is
 done this way, so the game keeps its styled type; see TEXT.md.
+Modding tools (writers, a mod overlay, scene manifests, a tutorial screen)
+are designed but deferred until the port has no open issues: MODDING.md.
+What the BmsTWO editor's EZ2 profile still lacks against the original's chart
+model, for a later editor session: BMSTWO-EZ2.md.
 
 ## Adding songs (bmson)
 
@@ -469,6 +473,13 @@ variables work by hand:
 `--shot` fires **once**, at `frames - 1` of whichever screen reaches it
 first, so with no `--mode` you get the title. To reach a later one, **name
 it**:
+
+The version number on the title (and the result) is the port's **build
+number**: the repository's commit count, generated into the executable at
+build time (`cmake/version.cmake`), spelled through the game's own version
+clip - 1510 shows as 15.10. The same number is printed at start-up
+(`ez2play build 1510 (ab41c9b)`, a `+` when the tree has uncommitted changes). Built without git it falls back to the
+data's own GameVersion.
 
     --screen ranking
 

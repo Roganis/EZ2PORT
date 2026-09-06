@@ -58,6 +58,7 @@
 #include "../ez2/opini.h"
 #include "../ez2/ranking.h"
 #include "../ez2/score.h"
+#include "ez2_version.h"           /* generated: EZ2PORT_BUILD, the commit count */
 #include "../ez2/scroll.h"
 #include "../ez2/selectwheel.h"
 #include "../ez2/songdb.h"
@@ -1053,7 +1054,7 @@ typedef struct {
  * `idx % SELECT_CACHE`: the rail's window wraps the ring, so its indices
  * are two runs (`count-6..count-1` and `0..8`) and a modulo key collides
  * between them for most list sizes, silently losing a plate. */
-#define SELECT_CACHE  20
+#define SELECT_CACHE  48    /* rows kept: a category's worth either side, so a switch back is free */
 
 /* --shot writes ONCE per process. A session draws three screens and they
  * would otherwise take turns overwriting the file; first-to-its-budget wins,
@@ -1362,6 +1363,76 @@ static void import_log(const char *line, void *user)
 {
     (void)user;
     printf("import: %s\n", line);
+}
+
+/* THE CONVERSION SCREEN. A bmson folder converts on the way into the song
+ * select - a thousand samples through the decoder - and the player saw a
+ * frozen picture for as long as it took (the owner, at the cabinet,
+ * 2026-09-05: "a loading text explaining which song is being converted and
+ * how many are left"). Drawn once per folder from the importer's progress
+ * hook, with the port's own face; the frame is presented and left there
+ * while the folder converts, then the next replaces it. Only armed once
+ * the window exists (main, after ezPlatformInit); --import on the command
+ * line prints and draws nothing. */
+static void text_plate_draw(const char *font, const char *text, float y,
+                            float cap, int align, unsigned int color)
+{
+    enum { W = 640, H = 48 };
+    unsigned char *rgb = (unsigned char *)calloc((size_t)W * H * 3, 1);
+    unsigned char *rgba = (unsigned char *)malloc((size_t)W * H * 4);
+    EzTexture *t;
+    int i;
+
+    if (!rgb || !rgba) { free(rgb); free(rgba); return; }
+    if (ez2_ttf_render_at(font, text, rgb, W, H, align == 1 ? W / 2 : 24, H - 14, cap, align)) {
+        for (i = 0; i < W * H; i++) {
+            rgba[i * 4 + 0] = 255;
+            rgba[i * 4 + 1] = 255;
+            rgba[i * 4 + 2] = 255;
+            rgba[i * 4 + 3] = rgb[i * 3];
+        }
+        t = ezTextureFromPixels(rgba, W, H);
+        if (t) {
+            draw_texture(t, 0.0f, y, (float)W, (float)H, color);
+            ezTextureFree(t);
+        }
+    }
+    free(rgb);
+    free(rgba);
+}
+
+static int g_window_up;               /* set once ezPlatformInit has returned */
+
+static void import_progress(const char *folder, int index, int total, void *user)
+{
+    static char font[1024];
+    static int have_font = -1;
+    char line[256];
+    const char *shot = getenv("EZ2_IMPORT_SHOT");
+
+    (void)user;
+    printf("import: converting %d of %d: %s\n", index + 1, total, folder);
+    fflush(stdout);
+    if (!g_window_up)
+        return;                       /* --select / --song: before the window */
+    if (have_font < 0)
+        have_font = ez2_ttf_find(font, sizeof font) ? 1 : 0;
+    ezBeginFrame();
+    if (have_font) {
+        text_plate_draw(font, "ADDING NEW SONGS", 150.0f, 22.0f, 1, 0xff70e1ff);
+        text_plate_draw(font, folder, 215.0f, 20.0f, 1, 0xffffffff);
+        snprintf(line, sizeof line, "CONVERTING %d OF %d", index + 1, total);
+        text_plate_draw(font, line, 275.0f, 16.0f, 1, 0xffc0c0c0);
+        if (total - index - 1 > 0)
+            snprintf(line, sizeof line, "%d MORE TO GO", total - index - 1);
+        else
+            snprintf(line, sizeof line, "LAST ONE");
+        text_plate_draw(font, line, 310.0f, 16.0f, 1, 0xffc0c0c0);
+    }
+    ezEndFrame();
+    if (shot && shot[0])
+        ezScreenShot(shot);
+    ezPresent();
 }
 
 static int import_bmson(const char *folder, const char *out_root, char *key, size_t n)
@@ -1981,7 +2052,13 @@ static void select_refresh(SelectState *st, const ez2_songdb *db,
     {
         int loaded = 0;
 
-    for (k = 0; k < nwant && loaded < 3; k++) {
+    /* ONE ROW A FRAME. Three a frame was fine at a millisecond a load; on
+     * the cabinet a plate is rasterised and a disc decoded at several
+     * milliseconds each inside a 16.7 ms frame that already spends four,
+     * and a category change - every visible row new at once - dropped
+     * frames "for a second or so" (the owner, 2026-09-05). The rows load
+     * nearest the cursor first, so the centre fills within a few frames. */
+    for (k = 0; k < nwant && loaded < 1; k++) {
         SelectRowTex *r;
         char path[512];
 
@@ -2000,9 +2077,15 @@ static void select_refresh(SelectState *st, const ez2_songdb *db,
     }
     }
 
-    /* The cursor song's big disc, per tier where the tree has one. */
+    /* The cursor song's big disc, per tier where the tree has one. ONCE PER
+     * CURSOR AND TIER, whether or not a disc came of it: the `!st->bigdisc`
+     * retry this carried made a song with no disc - a package whose bmson
+     * had no jacket - re-read its song.ini and rescan system\disc (a
+     * thousand-odd files, case-insensitively, twice) on EVERY frame it was
+     * under the cursor: "Tokyo Rhythm makes the game lag when the focus is
+     * on it" (the owner, 2026-09-05). */
     if (st->cursor >= 0 && st->cursor < db->count &&
-        (st->bigdisc_for != st->cursor || st->bigdisc_tier != st->tier || !st->bigdisc)) {
+        (st->bigdisc_for != st->cursor || st->bigdisc_tier != st->tier)) {
         static const char *const kSuffix[] = { "", "-hd", "-shd", "-ex" };
         char rel[300], full[2048];
         int t = st->tier >= 0 && st->tier < 4 ? st->tier : 0;
@@ -2114,20 +2197,45 @@ static void select_refresh(SelectState *st, const ez2_songdb *db,
 static int g_pace_fast;
 
 /* THE MENUS' TURNTABLE ACCUMULATOR. The original steps a wheel on the key
- * edge OR on the encoder's running total passing ten counts
+ * edge OR on the encoder's running total passing a threshold
  * (`accum[0] > 10 || getState(0xf) == 2`, src/effectorinput.cpp; the song
  * wheel's m444ae0 the same), so a spin scrolls for as long as it turns. The
  * port's menus saw only the edge - the one press a spin produces - and
  * then waited on the 150-tick hold-repeat, which is what "the turntable
  * behaves strangely when spun fast" was on the cabinet (2026-09-05). This
  * wraps ezInputEvents for the menus: a real turntable's movement since the
- * last call joins a per-side total, and every ten counts past zero puts a
- * scratch PRESS on the list, the same direction the pad's own edge went
- * (positive units are the UP channel there). The virtual wheel is left
- * out - its movement is the keys already on the list. A pile-up from a
- * screen that never asked (play consumes nothing here) is dropped, not
- * spent. The play loop does not use this: there a press is a note hit. */
-static int menu_events(EzInputEvent *ev, int cap)
+ * last call joins a per-side total, and the total passing the screen's
+ * threshold puts a scratch PRESS on the list, the same direction the pad's
+ * own edge went (positive units are the UP channel there). The virtual
+ * wheel is left out - its movement is the keys already on the list. A
+ * pile-up from a screen that never asked (play consumes nothing here) is
+ * dropped, not spent. The play loop does not use this: there a press is a
+ * note hit.
+ *
+ * THE TOTAL IS THE ORIGINAL'S OWN, AND ITS LIMIT IS THE SCREEN'S. m40c4b0
+ * @0x40c4b0 (src/analogread.cpp) runs once a tick: a total PAST `limit` is
+ * thrown away, THEN the tick's movement is added; the handlers test the
+ * total against their threshold every tick and never reset it. Each screen
+ * sets the limit in its ctor - the mode select 0x14 (modeselectctor), the
+ * song select 10 (songselectctor, and the in-game speed dial inherits it),
+ * the name entry 5 (rankingctor) - and tests: the song wheel `> 0x14` with
+ * fewer than eight entries and `> 0xa` otherwise (songselectinput), the
+ * difficulty column and the effector panel `> 10`, the mode select `> 0x14`,
+ * the name entry `> 5`. With the threshold at or above the limit the test
+ * holds for ONE tick - the tick the total crosses - and the next tick's
+ * m40c4b0 discards it, so a spin is one step per crossing at any speed.
+ *
+ * The port applied the mode select's 20 to every menu with a `> 10` test,
+ * which on the song select was two things the cabinet called out
+ * (2026-09-05): "way too sensitive" - a total that sat between 11 and 20
+ * passed the test on EVERY tick, ten steps for twenty counts - and "a
+ * locked movement if swiped too much" - a swipe that stopped with the
+ * total in that band, and no further movement to push it past 20, stepped
+ * the wheel forever. A screen that does not read the accumulator at all
+ * (the title, the result, the radio wheels - nothing in the original tests
+ * `accum` there) passes 0 for both and gets the pad's digital edge only,
+ * which is what its getState(0xf) == 2 saw. */
+static int menu_events(EzInputEvent *ev, int cap, int limit, int thresh)
 {
     static int acc[EZ_TT_COUNT];
     int n = ezInputEvents(ev, cap);
@@ -2139,23 +2247,18 @@ static int menu_events(EzInputEvent *ev, int cap)
 
         if (!ezAnalogBound(tt) || ezAnalogVirtual(tt))
             continue;
+        if (limit <= 0 || thresh <= 0) {
+            acc[tt] = 0;
+            continue;
+        }
         if (d > 64 || d < -64)
             d = 0;
-        /* THE ORIGINAL'S OWN ACCUMULATOR, NOT A CONSUMED ONE. m40c4b0 throws
-         * the running total away once it is PAST 20 (`limit` = 0x14,
-         * modeselectctor) and then adds the tick's movement; the wheel
-         * handlers test `accum > 10` every tick and never reset it. So a
-         * slow turn steps on every tick the total sits between 11 and 20 -
-         * ten steps for twenty counts - and a fast one about every twelve
-         * counts. Consuming at ten, as this first did, was one step per ten
-         * counts at any speed: "not as sensitive as the original" (the
-         * cabinet, 2026-09-05). */
-        if (acc[tt] > 20 || acc[tt] < -20)
+        if (acc[tt] > limit || acc[tt] < -limit)
             acc[tt] = 0;
         acc[tt] += d;
-        if (acc[tt] > 10)
+        if (acc[tt] > thresh)
             ch = tt == EZ_TT_P2 ? EZ_IN_P2_SCRATCH_UP : EZ_IN_SCRATCH_UP;
-        else if (acc[tt] < -10)
+        else if (acc[tt] < -thresh)
             ch = tt == EZ_TT_P2 ? EZ_IN_P2_SCRATCH_DOWN : EZ_IN_SCRATCH_DOWN;
         if (ch) {
             if (n < cap) {
@@ -2168,6 +2271,13 @@ static int menu_events(EzInputEvent *ev, int cap)
     }
     return n;
 }
+
+/* The screens' limits and thresholds, from the ctors and handlers named
+ * above. TT_NONE is a screen the original never reads the total on. */
+#define TT_NONE          0, 0
+#define TT_MODE_SELECT   0x14, 0x14
+#define TT_SONG_SELECT   10, 10
+#define TT_NAME_ENTRY    5, 5
 
 static void frame_pace(void)
 {
@@ -4158,6 +4268,8 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
         EzInputEvent ev[32];
         int nev, i;
 
+        ez2_lights_select_keys(ezInputDown(EZ_IN_KEY2), ezInputDown(EZ_IN_KEY4),
+                               ezInputDown(EZ_IN_P2_KEY2), ezInputDown(EZ_IN_P2_KEY4));
         lights_frame(EZ2_LIGHTS_SELECT, mode_name);
         /* Phase 7 ramps the preview down with the picture:
          * `m_sndPreview->q8((f_bfdb8 - 0xff) * 10000 / 300)`. */
@@ -4409,7 +4521,17 @@ static int run_select(ez2_songdb *db, const ez2_songdb *full,
         ezPresent();
         frames++;
 
-        nev = menu_events(ev, 32);
+        /* The song select's rule: limit 10 (songselectctor), the wheel's
+         * threshold by its length (songselectinput), the difficulty
+         * column's 10 (songselectdiffsel). The radio wheels (inputRadioMix
+         * @0x43cf30 and siblings) never read the total: edge only. */
+        {
+            ez2_mode sm = ez2_mode_from_name(mode_name);
+            int radio_wheel = (sm >= EZ2_MODE_5RADIO && sm <= EZ2_MODE_14RADIO);
+
+            nev = menu_events(ev, 32, radio_wheel ? 0 : 10,
+                              phase == 1 ? 10 : (wheel.count < 8 ? 0x14 : 0xa));
+        }
         /* Hold-to-repeat, as an edge the arms below already handle: the
          * pager on either key with the layer down (armed at 150 ticks, one
          * page every 4), FX3 on the note skin with page one up (every 5).
@@ -5550,7 +5672,7 @@ static int run_result(const PlayResult *r, const char *player,
         ezPresent();
         frames++;
 
-        nev = menu_events(ev, 32);
+        nev = menu_events(ev, 32, TT_NONE);
         for (i = 0; i < nev; i++) {
             /* m419780 @0x419780: a seated side's keys 1/3/5 (0x0a/0x0c/0x0e,
              * P2 0x12/0x14/0x16) or cabinet slot 0, and case 1 reads it
@@ -5649,7 +5771,7 @@ static int run_clip_screen(ez2_bga_clip *clip, const char *sound_path,
         ezPresent();
         frames++;
 
-        nev = menu_events(ev, 32);
+        nev = menu_events(ev, 32, TT_NONE);
         for (i = 0; i < nev; i++)
             if (skippable && ev[i].down && ev[i].channel == EZ_IN_START)
                 skip = 1;
@@ -6107,7 +6229,7 @@ static int run_ranking_screen(const char *root, const char *mode_name,
 
         /* update2 @0x45bc30 reads no exit key on the scroll face - the
          * screen leaves on its own after the ramp (SCREEN-AUDIT.md 7.7). */
-        nev = menu_events(ev, 16);
+        nev = menu_events(ev, 16, TT_NONE);
         (void)nev;
     }
     if (sfx_fall) ezSoundFree(sfx_fall);
@@ -6418,7 +6540,7 @@ static int run_channel_select(const char *root, const char *mode_name,
             }
         }
 
-        nev = menu_events(ev, 16);
+        nev = menu_events(ev, 16, TT_NONE);
         for (k = 0; k < nev; k++) {
             if (!ev[k].down || picked)
                 continue;
@@ -6864,7 +6986,7 @@ static int run_name_entry(const char *root, const char *mode_name,
         ezPresent();
         frames++;
 
-        nev = menu_events(ev, 32);
+        nev = menu_events(ev, 32, TT_NAME_ENTRY);
         for (k = 0; k < nev; k++) {
             int ci;
 
@@ -7319,7 +7441,7 @@ static void run_keymap_page(int frame_limit, const char *shot)
             continue;                          /* do not also read it below */
         }
 
-        nev = menu_events(ev, 32);
+        nev = menu_events(ev, 32, TT_NONE);
         for (i = 0; i < nev; i++) {
             if (!ev[i].down)
                 continue;
@@ -7602,7 +7724,7 @@ static void run_video_page(void)
                    0xffffffff);
         ezEndFrame();
         ezPresent();
-        nev = menu_events(ev, 16);
+        nev = menu_events(ev, 16, TT_NONE);
         for (i = 0; i < nev; i++) {
             if (!ev[i].down)
                 continue;
@@ -7972,7 +8094,7 @@ static int run_test_menu(const char *root, const char *exe,
             running = 0;
         frame_pace();
 
-        nev = menu_events(ev, 32);
+        nev = menu_events(ev, 32, TT_NONE);
         for (i = 0; i < nev; i++) {
             if (!ev[i].down)
                 continue;
@@ -8203,6 +8325,12 @@ static int run_title(const char *root, const char *exe, const char *shot,
         if (ez2_vfs_resolve(root, "system\\title\\common\\version.ini",
                             path, sizeof path))
             vn = ez2_ini_int_at(path, exe, "GameVersion", 0);
+        /* THE PORT'S OWN BUILD, when the build knows it (cmake/version.cmake:
+         * the repository's commit count, 1510 reading "15.10") - the number
+         * on the title tracks the executable, not the data (the owner,
+         * 2026-09-06). Built without git it is 0 and the data's stays. */
+        if (EZ2PORT_BUILD > 0)
+            vn = EZ2PORT_BUILD;
         if (ez2_vfs_resolve(root,
                             vn > 999 ? "system\\title\\common\\ver_over.str"
                                      : "system\\title\\common\\ver.str",
@@ -8279,6 +8407,7 @@ static int run_title(const char *root, const char *exe, const char *shot,
         EzInputEvent ev[32];
         int nev, k;
 
+        ez2_lights_title_seated(seat[0] || seat[1]);
         lights_frame(EZ2_LIGHTS_TITLE, 0);
         if (go && outro && ez2_bga_clip_frames(outro) > 0) {
             int n = ez2_bga_clip_frames(outro);
@@ -8397,7 +8526,7 @@ static int run_title(const char *root, const char *exe, const char *shot,
         ezPresent();
         frames++;
 
-        nev = menu_events(ev, 32);
+        nev = menu_events(ev, 32, TT_NONE);
         credit_pump(ev, nev);
         /* A coin landed (g_coinInserted): Common\Coin.str restarts over the
          * prompt in coin mode (`m_1638 == 0`), and a silent title starts
@@ -8829,7 +8958,7 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
         int clock = frames - 25 < 0 ? 0 : frames - 25;
         int secs = 40 - clock / 60;
 
-        lights_frame(EZ2_LIGHTS_TITLE, 0);
+        lights_frame(EZ2_LIGHTS_MODESELECT, 0);
         if (secs < 0)
             secs = 0;
         /* m44b750 plays the tick on the second's edge: `f95d8 -= 1; if
@@ -9014,7 +9143,7 @@ static int run_mode_select(const char *root, char *mode_out, size_t mode_n,
         ezPresent();
         frames++;
 
-        nev = menu_events(ev, 32);
+        nev = menu_events(ev, 32, TT_MODE_SELECT);
         credit_pump(ev, nev);
         for (k = 0; k < nev; k++) {
             if (!ev[k].down || go)
@@ -9461,7 +9590,7 @@ static int run_total_result(const char *root, const char *mode_name,
         ezPresent();
         frames++;
 
-        nev = menu_events(ev, 32);
+        nev = menu_events(ev, 32, TT_NONE);
         for (k = 0; k < nev; k++)
             if (any_play_key(&ev[k]) ||
                 (ev[k].down && (ev[k].channel == EZ_IN_START ||
@@ -9560,7 +9689,7 @@ static int run_game_over(const char *root, const char *mode_name,
         ezPresent();
         frames++;                       /* m_14 += 1 */
 
-        nev = menu_events(ev, 32);
+        nev = menu_events(ev, 32, TT_NONE);
         if (frames > 0x3c)
             for (i = 0; i < nev; i++)
                 if (any_play_key(&ev[i]))
@@ -9645,7 +9774,7 @@ static int run_ending(const char *root, const char *mode_name,
         frames++;
         age++;                          /* f450 += 1 */
 
-        nev = menu_events(ev, 32);
+        nev = menu_events(ev, 32, TT_NONE);
         for (i = 0; i < nev; i++)
             if (any_play_key(&ev[i]))
                 pressed = 1;
@@ -9705,7 +9834,7 @@ static int run_warning_short(const char *root, int frame_limit,
             take_shot(shot);
         ezPresent();
         frames++;
-        nev = menu_events(ev, 16);
+        nev = menu_events(ev, 16, TT_NONE);
         credit_pump(ev, nev);
         frame_pace();
     }
@@ -9881,7 +10010,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
     int i, t, j, frames = 0, running = 1, use_wall = 0, quit = 0;
     ez2_bga *bga = 0;
     double last_now = 0.0;
-    unsigned int start_ms = 0;
+    double start_ms = 0.0;             /* the stage clock's zero, fractional */
     int next_auto = 0;
     double end_ms = 0.0;
     double end_all_ms = 0.0;          /* the last record of ANY type */
@@ -10279,10 +10408,27 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             /* A user-song package's movie, started at the bmson's first
              * bga event (usersongs.h); otherwise the game tree's scene. */
             if (ez2_usersongs_bga(bgkey, mpath, sizeof mpath, &start_ms)) {
-                if (ez2_bga_open_movie(mpath, start_ms / 1000.0, &bga) != EZ2_BGA_OK)
+                if (ez2_bga_open_movie(mpath, start_ms / 1000.0, &bga) != EZ2_BGA_OK) {
                     bga = 0;
-            } else if (ez2_bga_open(root, bgkey, &bga) != EZ2_BGA_OK)
+                    printf("background: movie %s did not open (codec?)\n", mpath);
+                } else
+                    printf("background: movie %s from %d ms\n", mpath, start_ms);
+            } else if (ez2_bga_open(root, bgkey, &bga) != EZ2_BGA_OK) {
                 bga = 0;
+                printf("background: none for %s\n", bgkey);
+            } else {
+                /* THE WHOLE SCENE NOW, not a clip at a time during play:
+                 * see ez2_bga_preload. Under --fast the loads are free. */
+                unsigned t0 = ezTimeMs();
+                int clips = 0, texs = 0;
+
+                if (ez2_bga_preload(bga, &clips, &texs))
+                    printf("background: scene %s, %d clip%s / %d texture%s loaded in %u ms\n",
+                           bgkey, clips, clips == 1 ? "" : "s", texs, texs == 1 ? "" : "s",
+                           ezTimeMs() - t0);
+                else
+                    printf("background: %s\n", bgkey);
+            }
         }
     }
 
@@ -10663,21 +10809,32 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
      * the first headless run scored nothing. So: audio when it is moving,
      * wall clock when it is not, and a virtual clock under --fast so a whole
      * chart can be checked in a second instead of two minutes. */
-    start_ms = ezAudioTimeMs();
+    start_ms = ezAudioTimeMsF();
     {
         unsigned int t0 = ezTimeMs();
         ezSleepMs(30);
-        if (ezAudioTimeMs() == start_ms) {
+        if (ezAudioTimeMsF() == start_ms) {
             use_wall = 1;
-            start_ms = ezTimeMs();
+            start_ms = ezTimeMsF();
             printf("  (no audio clock - using the wall clock)\n");
         }
         (void)t0;
     }
 
     lights_off();
+    /* THE LATE PRESENT. Under vsync the swap paces this loop to the screen,
+     * and a press pumped at the top of the pass is then heard a refresh
+     * late - up to 16.7 ms on the cabinet's 60 Hz, 8 on average, where the
+     * unsynchronised loop measured ~1 (LATENCY.md). With this on, ezPresent
+     * skips a swap the refresh is not yet close to and the pass comes round
+     * again - pump, judge, keysound, redraw - so the sound follows the key
+     * within a loop period and the swap blocks only for its last few
+     * milliseconds (platform/common/ezlate.h). Not under --fast or a frame
+     * budget: those count every pass as a frame and expect it shown. */
+    if (frame_limit < 0 && !fast)
+        ezSetLatePresent(1);
     while (running && (frame_limit < 0 || frames < frame_limit)) {
-        double now;
+        double now, disp;
         EzInputEvent ev[32];
         int nev;
 
@@ -10709,7 +10866,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             vclock += 8.0;                       /* 8 ms a frame, virtual */
             now = vclock;
         } else {
-            now = (double)((use_wall ? ezTimeMs() : ezAudioTimeMs()) - start_ms);
+            now = (use_wall ? ezTimeMsF() : ezAudioTimeMsF()) - start_ms;
         }
 
         /* THE READY COUNT holds the whole stage, exactly as @0x4249e0's
@@ -10722,7 +10879,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             if (fast)
                 vclock = 0.0;
             else
-                start_ms = use_wall ? ezTimeMs() : ezAudioTimeMs();
+                start_ms = use_wall ? ezTimeMsF() : ezAudioTimeMsF();
             now = 0.0;
 
             /* THE CLIP IS AUTHORED AT 60 fps AND THIS LOOP IS NOT PACED.
@@ -10767,7 +10924,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
                 if (fast)
                     vclock = 0.0;
                 else
-                    start_ms = use_wall ? ezTimeMs() : ezAudioTimeMs();
+                    start_ms = use_wall ? ezTimeMsF() : ezAudioTimeMsF();
             }
         }
 
@@ -11433,6 +11590,13 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         /* Keys 8/9 fire on the edge OR every tick while held half a second
          * (`st == 2 || (st == 3 && heldFor(8) >= 500)`), outside the two
          * families above. */
+        /* THE DISPLAY TIME. Under the late present the frame drawn now is
+         * shown at the next refresh, a few milliseconds on; drawing the
+         * field for THAT moment steps it exactly one refresh per frame,
+         * which is what the original's per-vblank tick did on the CRT.
+         * Judgement keeps `now`; only the picture is projected. */
+        disp = (fast || counting) ? now : now + ezPresentEtaMs();
+
         {
             static double fx3_at = -1.0, fx4_at = -1.0;
             ez2_mode em = ez2_mode_from_name(o->mode_name);
@@ -11517,7 +11681,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
              * the ABSOLUTE time it is handed - the video advances to a
              * timestamp, the scene picks a frame - so drawing the same
              * instant twice draws the same picture twice. */
-            double at = (now - LEAD_IN_MS) / 1000.0;
+            double at = (disp - LEAD_IN_MS) / 1000.0;
             int cw = SCREEN_W, ch = SCREEN_H, half;
 
             ezGetCanvas(&cw, &ch);
@@ -11556,7 +11720,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
              * 1.6px at a time. Then the chart's own multiplier catches up to
              * it and the live rate eases a tenth of the way, which is what
              * chaseKeysScrollRate does per panel tick. */
-            now_tick = ez2_tempo_tick_at_ms_f(&g_tempo, now - LEAD_IN_MS,
+            now_tick = ez2_tempo_tick_at_ms_f(&g_tempo, disp - LEAD_IN_MS,
                                               g_tpm);
             /* update2 @0x4249e0: output 4 on for two thirds of every beat
              * (`f34c` = the 48-tick beat the sink's tempo query returns). */
@@ -11569,7 +11733,7 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
             ez2_scroll_tick(&g_scroll[0], ez2_scroll_target(live_pct,
                                                          g_chart_mult));
         }
-        draw_playfield(lane_count, now, now_tick, lane_down, &sc, &ini,
+        draw_playfield(lane_count, disp, now_tick, lane_down, &sc, &ini,
                        total_notes, last_judge, last_judge_at);
 
         /* The overlay, over the field the player is about to play on - which
@@ -11682,6 +11846,8 @@ static int play_chart(const PlayOpts *o, PlayResult *res)
         if (frame_limit < 0 && !fast)
             ezSleepMs(1);
     }
+
+    ezSetLatePresent(0);
 
     /* The stage is over: setFlags(0) and the three unroutes, which is what
      * MainGameDirector's teardown does (src/maingame.cpp, four sites). */
@@ -12030,8 +12196,15 @@ int main(int argc, char **argv)
          * Without this the first cabinet start printed the usage text and
          * no window (the owner, 2026-09-05, from the cab). A chart, a mode
          * or --test named on the line still wins. */
-        if (!chart_path && !mode_arg && !test_menu)
+        if (!chart_path && !mode_arg && !test_menu) {
             select_mode = 1;
+            /* AND THE ARCADE WRITES ITS RANKINGS. `save` was a developer's
+             * opt-in (--save / --name), so a stage that placed never went
+             * to the name entry on the cabinet: "the name entry scene
+             * never appears" (the owner, 2026-09-05). The game's own
+             * sessions always write. */
+            save = 1;
+        }
 
         snprintf(cfgdir, sizeof cfgdir, "%s/ez2port", root_here);
         ez2_cfgdir_set(cfgdir);
@@ -12178,6 +12351,55 @@ int main(int argc, char **argv)
     /* NAME A SONG INSTEAD OF A PATH, which is what select does. The table
      * gives the chart folder and the tiers the mode offers; see
      * ez2/songdb.h. A chart path still works and still wins. */
+    /* THE PORT'S SETTINGS, before the window exists - AND BEFORE THE HD PACK
+     * AND THE NATIVE TEXT BELOW, which read g_cfg. This block sat after them
+     * from the day the text landed (2026-09-04), so `Language = fr` in the
+     * file was read into g_cfg only after the strings had been chosen: the
+     * game came up in Korean on every boot, and only --lang, EZ2_LANG or the
+     * TEST MENU row (which reloads) ever translated it. The row also wrote a
+     * one-run --lang into g_cfg.language before g_cfg_saved was taken, so the
+     * flag leaked into the file. Both fixed by the order.
+     *
+     * The file is the port's own (~/.config/ez2port/settings.ini) and the
+     * game's EZ2AC.ini is not read for any of this - see ../ez2/portcfg.h.
+     * A flag beats the file, so a one-off run needs no edit and an edit
+     * needs no flag. Everything defaults to what the port did before any of
+     * it existed: 640x480, shared audio. */
+    ez2_portcfg_defaults(&g_cfg);
+    if (ez2_portcfg_path(g_cfg_path, sizeof g_cfg_path))
+        ez2_portcfg_load(g_cfg_path, &g_cfg);
+    /* The file's own values, BEFORE the flags land on g_cfg - this copy is
+     * what the settings page writes back, so a one-run flag never leaks into
+     * the file. */
+    g_cfg_saved = g_cfg;
+    if (wide >= 0)
+        g_cfg.wide = wide;
+    if (bga_mode >= 0)
+        g_cfg.bga_mode = bga_mode;
+    if (ui_mode >= 0)
+        g_cfg.ui_mode = ui_mode;
+    if (fullscreen >= 0)
+        g_cfg.fullscreen = fullscreen;
+    if (audio_excl) {
+        g_cfg.audio = EZ2_AUDIO_EXCLUSIVE;
+        if (audio_excl[0])
+            snprintf(g_cfg.audio_device, sizeof g_cfg.audio_device, "%s",
+                     audio_excl);
+    }
+    if (audio_backend >= 0) {
+        g_cfg.audio = audio_backend;
+        /* --audio-backend on its own does NOT clear a device the settings
+         * file names: switching path and keeping the card is the common
+         * case. --audio-device is how you change that. */
+    }
+    if (audio_device)
+        snprintf(g_cfg.audio_device, sizeof g_cfg.audio_device, "%s",
+                 audio_device);
+
+    /* WHICH BUILD THIS IS - the first line of every log, and the number the
+     * title's version digits show (cmake/version.cmake). */
+    if (EZ2PORT_BUILD > 0)
+        printf("ez2play build %d (%s%s)\n", EZ2PORT_BUILD, EZ2PORT_GIT, EZ2PORT_DIRTY);
     /* THE HD PACK: --hd DIR, else `hd/` beside the executable when it exists
      * (UPSCALING.md route C; tools/hdpack.py builds one). Never required,
      * never replacing the game's files. */
@@ -12239,8 +12461,10 @@ int main(int argc, char **argv)
         /* A bmson folder dropped into that root converts itself on the next
          * start (bmson.h); --import FOLDER converts one now and exits. */
         g_import_root = root;
-        if (root)
+        if (root) {
             ez2_usersongs_set_importer(import_bmson);
+            ez2_usersongs_set_progress(import_progress, 0);
+        }
         if (import_arg) {
             char key[16];
             int n;
@@ -12439,43 +12663,6 @@ tables_done:
     if (!load_keys(exe))
         return 1;
 
-    /* THE PORT'S SETTINGS, before the window exists.
-     *
-     * The file is the port's own (~/.config/ez2port/settings.ini) and the
-     * game's EZ2AC.ini is not read for any of this - see ../ez2/portcfg.h.
-     * A flag beats the file, so a one-off run needs no edit and an edit
-     * needs no flag. Everything defaults to what the port did before any of
-     * it existed: 640x480, shared audio. */
-    ez2_portcfg_defaults(&g_cfg);
-    if (ez2_portcfg_path(g_cfg_path, sizeof g_cfg_path))
-        ez2_portcfg_load(g_cfg_path, &g_cfg);
-    /* The file's own values, BEFORE the flags land on g_cfg - this copy is
-     * what the settings page writes back, so a one-run flag never leaks into
-     * the file. */
-    g_cfg_saved = g_cfg;
-    if (wide >= 0)
-        g_cfg.wide = wide;
-    if (bga_mode >= 0)
-        g_cfg.bga_mode = bga_mode;
-    if (ui_mode >= 0)
-        g_cfg.ui_mode = ui_mode;
-    if (fullscreen >= 0)
-        g_cfg.fullscreen = fullscreen;
-    if (audio_excl) {
-        g_cfg.audio = EZ2_AUDIO_EXCLUSIVE;
-        if (audio_excl[0])
-            snprintf(g_cfg.audio_device, sizeof g_cfg.audio_device, "%s",
-                     audio_excl);
-    }
-    if (audio_backend >= 0) {
-        g_cfg.audio = audio_backend;
-        /* --audio-backend on its own does NOT clear a device the settings
-         * file names: switching path and keeping the card is the common
-         * case. --audio-device is how you change that. */
-    }
-    if (audio_device)
-        snprintf(g_cfg.audio_device, sizeof g_cfg.audio_device, "%s",
-                 audio_device);
     layout_apply();
     if (g_layout.gutter)
         printf("layout: Wide = %d, canvas %dx%d, window %dx%d, bga %s, ui %s\n",
@@ -12495,6 +12682,7 @@ tables_done:
     }
     if (root)
         ezSetAssetRoot(root);
+    g_window_up = 1;                  /* a conversion from here on draws */
 
     /* THE CABINET'S LAMPS. Nothing bound and no board is the normal case on a
      * PC and is not an error - the model still runs, so the channels are right
@@ -12524,7 +12712,10 @@ tables_done:
     if (plugin_cmd && plugin_cmd[0] && ezPluginStart(plugin_cmd)) {
         char line[512];
 
-        if (ez2_plugin_msg_hello(line, sizeof line, "ez2play"))
+        char ver[64];
+        snprintf(ver, sizeof ver, "ez2play build %d%s%s%s", EZ2PORT_BUILD,
+                 EZ2PORT_GIT[0] ? " " : "", EZ2PORT_GIT, EZ2PORT_DIRTY);
+        if (ez2_plugin_msg_hello(line, sizeof line, ver))
             ezPluginSend(line);
     }
 
@@ -12666,6 +12857,8 @@ tables_done:
         if (ez2_vfs_resolve(root, "system\\title\\common\\version.ini",
                             vpath, sizeof vpath))
             g_game_version = ez2_ini_int_at(vpath, exe, "GameVersion", 0);
+        if (EZ2PORT_BUILD > 0)          /* the result's ver.str shows the build too */
+            g_game_version = EZ2PORT_BUILD;
     }
     g_adv_sound = ez2_operator_ini_int(root, exe, "AdvSound", 1);
 

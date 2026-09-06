@@ -24,3 +24,7 @@ traces/
 thirdparty/*
 !thirdparty/fetch.sh
 !thirdparty/fetch-ffmpeg.sh
+# Imported songs: bmson/ holds the BMS sources dropped in for conversion and
+# userdata/songs/ the converted output. Both are other people's charts.
+/bmson/
+/userdata/
