@@ -5,6 +5,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE. */
 #include "audio.h"
 
+#include "mpath.h"
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
 #include <libswresample/swresample.h>
@@ -19,6 +20,7 @@
 
 int ez2_audio_decode(const char *path, short **pcm, size_t *frames)
 {
+    char upath[2048];
     AVFormatContext *fmt = 0;
     AVCodecContext *dec = 0;
     const AVCodec *codec = 0;
@@ -35,7 +37,7 @@ int ez2_audio_decode(const char *path, short **pcm, size_t *frames)
     *pcm = 0;
     *frames = 0;
     av_log_set_level(AV_LOG_ERROR);
-    if (avformat_open_input(&fmt, path, 0, 0) < 0)
+    if (avformat_open_input(&fmt, ez2_media_path(path, upath, sizeof upath), 0, 0) < 0)
         return 0;
     if (avformat_find_stream_info(fmt, 0) < 0)
         goto out;

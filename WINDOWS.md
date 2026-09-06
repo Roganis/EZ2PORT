@@ -186,9 +186,28 @@ difference between a drop-in folder and an install.
 
 So `thirdparty/fetch-ffmpeg.sh` cross-builds a minimal one instead:
 `--disable-everything`, then the ASF demuxer and the WMV decoders back on, no
-x86 assembly, static. It takes a couple of minutes. LGPL, not GPL - the WMV
-decoders do not need `--enable-gpl`, and LGPL-2.1-or-later combines fine into
+x86 assembly, static. It takes a couple of minutes. LGPL, not GPL - none of
+its decoders need `--enable-gpl`, and LGPL-2.1-or-later combines fine into
 this project's GPL-3.0-or-later.
+
+The same ffmpeg is what the bmson importer decodes with (`media/audio.c`,
+`media/image.c`), so the minimal build also carries the keysound formats a
+bmson folder ships - OGG Vorbis, WAV, FLAC, MP3 - and the jacket formats,
+PNG (with a cross-built static zlib, since mingw-w64 has none), JPEG and
+BMP. The first cut of the script had only the movie codecs, and on the
+cabinet a dropped-in bmson converted its charts and none of its samples:
+the importer logged every keysound "missing or undecodable" while the
+`.ez`/`.ezi` came out fine, and the Linux build never showed it because it
+links the distribution's full ffmpeg. The script writes the component list
+it built into `ffmpeg-win/.components` and rebuilds when the list changes.
+After pulling a change to it, re-run the script, then clear CMake's cached
+pkg-config answer before rebuilding - the cache remembers the OLD library
+list (it had no `-lz`, and the link failed on `inflate`):
+
+    sh thirdparty/fetch-ffmpeg.sh
+    cmake -U '__pkg_config_checked_FFMPEG' -U 'FFMPEG_*' -U 'pkgcfg_lib_FFMPEG_*' \
+          -S . -B build-win -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake
+    cmake --build build-win -j"$(nproc)"
 
     ez2play.exe   1.8 MB   no video
                  14.5 MB   + static ffmpeg, unstripped

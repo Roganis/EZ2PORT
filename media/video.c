@@ -6,6 +6,7 @@
 #include "video.h"
 
 #include <libavcodec/avcodec.h>
+#include "mpath.h"
 #include <libavformat/avformat.h>
 #include <libavutil/imgutils.h>
 #include <libswscale/swscale.h>
@@ -56,6 +57,7 @@ void ez2_video_close(ez2_video *v)
 
 int ez2_video_open(const char *path, ez2_video **out)
 {
+    char upath[2048];
     ez2_video *v;
     const AVCodec *codec;
     int rc;
@@ -74,7 +76,7 @@ int ez2_video_open(const char *path, ez2_video **out)
     v->stream   = -1;
     v->cur_time = -1.0;
 
-    if (avformat_open_input(&v->fmt, path, 0, 0) < 0) {
+    if (avformat_open_input(&v->fmt, ez2_media_path(path, upath, sizeof upath), 0, 0) < 0) {
         ez2_video_close(v);
         return EZ2_VIDEO_ERR_OPEN;
     }

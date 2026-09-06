@@ -1,30 +1,81 @@
 #!/bin/sh
-# A MINIMAL ffmpeg for the port's `.spv` movies, cross-built for Windows.
+# A MINIMAL ffmpeg for the port's `.spv` movies and its bmson import, cross-built
+# for Windows.
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part of the EZ2DECOMP port. See ../LICENSE.
 #
 # WHY BUILD IT RATHER THAN FETCH ONE. The prebuilt Windows ffmpeg packages are
 # around 70 MB of shared DLLs covering every format there is. The port needs
-# ASF and three WMV decoders and nothing else (media/video.h surveyed all 162
-# shipped movies: wmv3 x112, wmv2 x30, wmv1 x30, every one 256x256), so
-# everything else is turned off and the result is linked STATICALLY. That puts
-# the whole game in one 2.4 MB executable instead of one with five codec DLLs
-# beside it, which is the difference between a drop-in folder and an install.
+# ASF and three WMV decoders for the movies (media/video.h surveyed all 162
+# shipped movies: wmv3 x112, wmv2 x30, wmv1 x30, every one 256x256), plus what
+# the bmson importer (ez2/bmson.c) feeds through media/audio.c and
+# media/image.c: the keysounds a bmson folder ships - OGG Vorbis nearly always,
+# WAV/FLAC/MP3 by the importer's extension fallback - and the jacket, a PNG or
+# JPEG (or a BMP, bmson tooling permitting). Everything else is turned off and
+# the result is linked STATICALLY. That puts the whole game in one small
+# executable instead of one with five codec DLLs beside it, which is the
+# difference between a drop-in folder and an install.
 #
-# LGPL, not GPL: no --enable-gpl, because the WMV decoders do not need it.
+# THE AUDIO AND IMAGE LIST IS NOT OPTIONAL. The first build of this script had
+# only the movie codecs, and on the cabinet's Windows build a dropped-in bmson
+# converted its charts and none of its samples: avformat_open_input fails on
+# an .ogg with no ogg demuxer, the importer's own fallback reads plain PCM
+# .wav only, and every keysound was logged "missing or undecodable" while the
+# .ez/.ezi came out fine. The Linux build never showed it because it links the
+# distribution's full ffmpeg.
+#
+# zlib: the PNG decoder needs it, mingw-w64 ships none, so a static one is
+# cross-built into the same prefix first.
+#
+# LGPL, not GPL: no --enable-gpl, because none of these decoders need it.
 # LGPL-2.1-or-later combines fine into this project's GPL-3.0-or-later.
 #
 # Needs a mingw-w64 cross compiler. Takes a couple of minutes.
 set -eu
 VER=7.1
+ZVER=1.3.1
 DIR=$(cd "$(dirname "$0")" && pwd)
 cd "$DIR"
 
-if [ -f "ffmpeg-win/lib/libavcodec.a" ]; then
+CROSS=x86_64-w64-mingw32
+PREFIX="$DIR/ffmpeg-win"
+
+# The movies: ASF/WMV for the game's own .spv, and for a bmson's BGA the
+# containers and codecs the editors emit - MP4/MOV with H.264 or MPEG-4
+# part 2, WebM/MKV with VP8/VP9. All LGPL native decoders. (Cat's rule's
+# bga2.mp4 is 1280x960 H.264 and drew nothing on the cabinet, 2026-09-05.)
+DEMUXERS=asf,mov,matroska,ogg,wav,flac,mp3,image_png_pipe,image_jpeg_pipe,image_bmp_pipe
+DECODERS=wmv1,wmv2,wmv3,vc1,msmpeg4v1,msmpeg4v2,msmpeg4v3
+DECODERS=$DECODERS,h264,mpeg4,vp8,vp9
+DECODERS=$DECODERS,vorbis,flac,mp3,mp3float
+DECODERS=$DECODERS,pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le
+DECODERS=$DECODERS,png,mjpeg,bmp
+PARSERS=vc1,mpeg4video,h264,vp8,vp9,vorbis,flac,mpegaudio,png,mjpeg,bmp
+
+# The component list IS the build: a rebuilt list with the old libraries
+# beside it is exactly the bug described above, so the signature of the list
+# decides whether the existing build is the wanted one.
+SIG="ffmpeg-$VER zlib-$ZVER demuxers=$DEMUXERS decoders=$DECODERS parsers=$PARSERS"
+if [ -f "$PREFIX/lib/libavcodec.a" ] && [ -f "$PREFIX/.components" ] &&
+   [ "$(cat "$PREFIX/.components")" = "$SIG" ]; then
     echo "the minimal ffmpeg is already built"
     exit 0
 fi
+rm -rf "$PREFIX"
+
+if [ ! -d "zlib-$ZVER" ]; then
+    echo "fetching zlib-$ZVER"
+    curl -fL -o zlib.tar.gz "https://github.com/madler/zlib/releases/download/v$ZVER/zlib-$ZVER.tar.gz"
+    tar xf zlib.tar.gz
+    rm -f zlib.tar.gz
+fi
+( cd "zlib-$ZVER"
+  make -f win32/Makefile.gcc distclean >/dev/null 2>&1 || true
+  make -f win32/Makefile.gcc PREFIX="$CROSS-" libz.a
+  mkdir -p "$PREFIX/include" "$PREFIX/lib"
+  cp zlib.h zconf.h "$PREFIX/include/"
+  cp libz.a "$PREFIX/lib/" )
 
 if [ ! -d "ffmpeg-$VER" ]; then
     echo "fetching ffmpeg-$VER"
@@ -37,15 +88,17 @@ cd "ffmpeg-$VER"
 # --disable-x86asm: no nasm is needed, and a 256x256 frame thirty times a
 # second is not work the assembly kernels are required for.
 ./configure \
-    --prefix="$DIR/ffmpeg-win" \
+    --prefix="$PREFIX" \
     --arch=x86_64 --target-os=mingw32 \
-    --cross-prefix=x86_64-w64-mingw32- --enable-cross-compile \
+    --cross-prefix="$CROSS-" --enable-cross-compile \
     --disable-x86asm --disable-autodetect \
     --disable-everything \
-    --enable-demuxer=asf \
-    --enable-decoder=wmv1,wmv2,wmv3,vc1,msmpeg4v1,msmpeg4v2,msmpeg4v3 \
-    --enable-parser=vc1,mpeg4video \
+    --enable-demuxer="$DEMUXERS" \
+    --enable-decoder="$DECODERS" \
+    --enable-parser="$PARSERS" \
     --enable-protocol=file \
+    --enable-zlib \
+    --extra-cflags="-I$PREFIX/include" --extra-ldflags="-L$PREFIX/lib" \
     --disable-programs --disable-doc \
     --disable-avdevice --disable-avfilter --disable-postproc \
     --disable-network --disable-encoders --disable-muxers --disable-devices \
@@ -53,4 +106,7 @@ cd "ffmpeg-$VER"
 
 make -j"$(nproc)"
 make install
-echo "the minimal ffmpeg is in $DIR/ffmpeg-win"
+echo "$SIG" > "$PREFIX/.components"
+echo "the minimal ffmpeg is in $PREFIX"
+echo "if build-win already exists, clear its cached ffmpeg answer before rebuilding:"
+echo "  cmake -U __pkg_config_checked_FFMPEG -U 'FFMPEG_*' -U 'pkgcfg_lib_FFMPEG_*' -S . -B build-win -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake"

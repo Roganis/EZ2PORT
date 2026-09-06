@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE. */
 #include "image.h"
 
+#include "mpath.h"
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
 #include <libswscale/swscale.h>
@@ -12,6 +13,7 @@
 
 int ez2_image_decode_file(const char *path, unsigned char **rgba, int *w, int *h)
 {
+    char upath[2048];
     AVFormatContext *fmt = 0;
     AVCodecContext *dec = 0;
     const AVCodec *codec = 0;
@@ -25,7 +27,7 @@ int ez2_image_decode_file(const char *path, unsigned char **rgba, int *w, int *h
         return 0;
     *rgba = 0;
     av_log_set_level(AV_LOG_ERROR);
-    if (avformat_open_input(&fmt, path, 0, 0) < 0)
+    if (avformat_open_input(&fmt, ez2_media_path(path, upath, sizeof upath), 0, 0) < 0)
         return 0;
     if (avformat_find_stream_info(fmt, 0) < 0)
         goto done;
