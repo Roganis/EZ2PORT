@@ -8,6 +8,7 @@
  * machine with nothing plugged in.
  */
 #include "lampcfg.h"
+#include "util.h"
 
 #include "cfgdir.h"
 
@@ -77,21 +78,6 @@ int ez2_lampcfg_count(const ez2_lampcfg *c)
 
 /* ---- reading ------------------------------------------------------------ */
 
-static void trim(char *s)
-{
-    char *p = s;
-    size_t len;
-
-    while (*p == ' ' || *p == '\t')
-        p++;
-    if (p != s)
-        memmove(s, p, strlen(p) + 1);
-    len = strlen(s);
-    while (len > 0 && (s[len - 1] == ' ' || s[len - 1] == '\t' ||
-                       s[len - 1] == '\r' || s[len - 1] == '\n'))
-        s[--len] = 0;
-}
-
 /* A light name may contain spaces ("P1 Turntable"), so the key is everything
  * left of the first '=' with its edges trimmed - not the first token. */
 int ez2_lampcfg_parse(const char *text, size_t n, ez2_lampcfg *c, int *bad_line)
@@ -134,7 +120,7 @@ int ez2_lampcfg_parse(const char *text, size_t n, ez2_lampcfg *c, int *bad_line)
             if (h)
                 *h = 0;
         }
-        trim(buf);
+        ez2_trim(buf);
         if (!buf[0])
             continue;
         if (buf[0] == '[')              /* the section header, and any other */
@@ -147,7 +133,7 @@ int ez2_lampcfg_parse(const char *text, size_t n, ez2_lampcfg *c, int *bad_line)
             continue;
         }
         *eq = 0;
-        trim(buf);
+        ez2_trim(buf);
 
         channel = ez2_lamp_from_name(buf);
         if (channel < 0) {
@@ -162,7 +148,7 @@ int ez2_lampcfg_parse(const char *text, size_t n, ez2_lampcfg *c, int *bad_line)
             char value[128];
 
             snprintf(value, sizeof(value), "%s", eq + 1);
-            trim(value);
+            ez2_trim(value);
             comma = strrchr(value, ',');
             if (!comma) {
                 if (bad_line && !*bad_line)
@@ -170,7 +156,7 @@ int ez2_lampcfg_parse(const char *text, size_t n, ez2_lampcfg *c, int *bad_line)
                 continue;
             }
             *comma = 0;
-            trim(value);
+            ez2_trim(value);
 
             {
                 char *end = 0;
@@ -178,7 +164,7 @@ int ez2_lampcfg_parse(const char *text, size_t n, ez2_lampcfg *c, int *bad_line)
                 char idx[64];
 
                 snprintf(idx, sizeof(idx), "%s", comma + 1);
-                trim(idx);
+                ez2_trim(idx);
                 v = strtol(idx, &end, 10);
                 if (end == idx || (end && *end) || v < 0 || v > 0xffff) {
                     if (bad_line && !*bad_line)

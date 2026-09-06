@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "portcfg.h"
+#include "util.h"
 
 #include "cfgdir.h"
 #include "layout.h"
@@ -62,21 +63,6 @@ const char *ez2_portcfg_audio_name(int m)
 
 /* ---- reading ------------------------------------------------------------ */
 
-static void trim(char *s)
-{
-    char *p = s;
-    size_t n;
-
-    while (*p == ' ' || *p == '\t')
-        p++;
-    if (p != s)
-        memmove(s, p, strlen(p) + 1);
-    n = strlen(s);
-    while (n && (s[n - 1] == ' ' || s[n - 1] == '\t' ||
-                 s[n - 1] == '\r' || s[n - 1] == '\n'))
-        s[--n] = 0;
-}
-
 static int match(const char *key, const char *want)
 {
     size_t i;
@@ -127,7 +113,7 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
         eq = strchr(line, ';');
         if (eq)
             *eq = 0;
-        trim(line);
+        ez2_trim(line);
         if (line[0] == 0 || line[0] == '[' || line[0] == '#')
             continue;
         eq = strchr(line, '=');
@@ -136,8 +122,8 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
         *eq = 0;
         key = line;
         val = eq + 1;
-        trim(key);
-        trim(val);
+        ez2_trim(key);
+        ez2_trim(val);
 
         if (match(key, "Wide")) {
             v = atoi(val);

@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "keyconf.h"
+#include "util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,18 +67,6 @@ static const char *const kAnalogAlias[EZ2_KEY_ANALOGS] = {
     "P1 Turntable", "P2 Turntable"
 };
 
-static int ci_equal(const char *a, const char *b)
-{
-    for (; *a && *b; a++, b++) {
-        int x = (unsigned char)*a, y = (unsigned char)*b;
-        if (x >= 'A' && x <= 'Z') x += 32;
-        if (y >= 'A' && y <= 'Z') y += 32;
-        if (x != y)
-            return 0;
-    }
-    return *a == 0 && *b == 0;
-}
-
 const char *ez2_keyconf_channel_name(int channel)
 {
     if (channel < 0 || channel >= EZ2_KEY_CHANNELS)
@@ -92,7 +81,7 @@ int ez2_keyconf_channel_from_name(const char *name)
     if (name == 0)
         return -1;
     for (i = 0; i < EZ2_KEY_CHANNELS; i++)
-        if (ci_equal(name, kChannelNames[i]))
+        if (ez2_ci_equal(name, kChannelNames[i]))
             return i;
     return -1;
 }
@@ -204,7 +193,7 @@ int ez2_keyconf_analog_from_name(const char *name)
     if (name == 0)
         return -1;
     for (i = 0; i < EZ2_KEY_ANALOGS; i++) {
-        if (ci_equal(kAnalogNames[i], name) || ci_equal(kAnalogAlias[i], name))
+        if (ez2_ci_equal(kAnalogNames[i], name) || ez2_ci_equal(kAnalogAlias[i], name))
             return i;
     }
     return -1;

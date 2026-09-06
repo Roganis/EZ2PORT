@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "alsadev.h"
+#include "util.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -26,20 +27,6 @@ static int next_line(const char **text, char *buf, size_t n)
     buf[len] = 0;
     *text = p;
     return 1;
-}
-
-static void trim(char *s)
-{
-    char *p = s;
-    size_t n;
-
-    while (*p == ' ' || *p == '\t')
-        p++;
-    if (p != s)
-        memmove(s, p, strlen(p) + 1);
-    n = strlen(s);
-    while (n && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r'))
-        s[--n] = 0;
 }
 
 /* The card's long name, from /proc/asound/cards.
@@ -78,7 +65,7 @@ static void card_name(const char *cards, int want, char *out, size_t n)
             snprintf(out, n, "%s", dash + 3);
         else
             snprintf(out, n, "%s", br + 2);
-        trim(out);
+        ez2_trim(out);
         return;
     }
 }
@@ -123,7 +110,7 @@ int ez2_alsadev_parse(const char *pcm, const char *cards,
             if (cut)
                 *cut = 0;
         }
-        trim(pname);
+        ez2_trim(pname);
 
         card_name(cards, card, cname, sizeof cname);
 

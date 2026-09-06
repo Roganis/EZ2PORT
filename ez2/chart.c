@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "chart.h"
+#include "util.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -50,20 +51,9 @@ const char *ez2_chart_strerror(int err)
     }
 }
 
-static unsigned int rd16(const unsigned char *p)
-{
-    return (unsigned int)p[0] | ((unsigned int)p[1] << 8);
-}
-
-static unsigned int rd32(const unsigned char *p)
-{
-    return (unsigned int)p[0] | ((unsigned int)p[1] << 8) |
-           ((unsigned int)p[2] << 16) | ((unsigned int)p[3] << 24);
-}
-
 static float rdf(const unsigned char *p)
 {
-    unsigned int u = rd32(p);
+    unsigned int u = ez2_rd32(p);
     float f;
     memcpy(&f, &u, sizeof f);
     return f;
@@ -110,23 +100,23 @@ static void read_note(const unsigned char *p, int version, ez2_note *n)
     int wide = (version >= 7);
 
     memset(n, 0, sizeof *n);
-    n->tick = rd32(p);
+    n->tick = ez2_rd32(p);
     n->type = p[4];
 
     switch (n->type) {
     case EZ2_NOTE_NOTE:
         if (wide) {
-            n->key_index = (unsigned short)rd16(p + 5);
+            n->key_index = (unsigned short)ez2_rd16(p + 5);
             n->velocity  = p[7];
             n->pan       = p[8];
             n->unknown   = p[9];
-            n->length    = (unsigned short)rd16(p + 10);
+            n->length    = (unsigned short)ez2_rd16(p + 10);
         } else {
             n->key_index = p[5];
             n->velocity  = p[6];
             n->pan       = p[7];
             n->unknown   = p[8];
-            n->length    = (unsigned short)rd16(p + 9);
+            n->length    = (unsigned short)ez2_rd16(p + 9);
         }
         break;
 
@@ -137,7 +127,7 @@ static void read_note(const unsigned char *p, int version, ez2_note *n)
 
     case EZ2_NOTE_BPM:
         n->bpm    = rdf(p + 5);
-        n->raw[0] = rd32(p + 5);
+        n->raw[0] = ez2_rd32(p + 5);
         break;
 
     case EZ2_NOTE_MARK:
@@ -148,8 +138,8 @@ static void read_note(const unsigned char *p, int version, ez2_note *n)
          * converter reads one u32 for 6 and 7 and two for >= 8; reading both
          * here is harmless because the record is fixed width and the second
          * is simply ignored by callers that do not want it. */
-        n->raw[0] = rd32(p + 5);
-        n->raw[1] = rd32(p + 9);
+        n->raw[0] = ez2_rd32(p + 5);
+        n->raw[1] = ez2_rd32(p + 9);
         break;
     }
 }
@@ -185,10 +175,10 @@ int ez2_chart_parse(const unsigned char *data, size_t n, ez2_chart *out)
 
     copy_name(out->name,  data + HDR_NAME);
     copy_name(out->name2, data + HDR_NAME2);
-    out->ticks_per_measure = rd16(data + HDR_TPM);
+    out->ticks_per_measure = ez2_rd16(data + HDR_TPM);
     out->bpm               = rdf(data + HDR_BPM);
-    out->track_count       = (int)rd16(data + HDR_TRACKS);
-    out->total_ticks       = rd32(data + HDR_TOTAL);
+    out->track_count       = (int)ez2_rd16(data + HDR_TRACKS);
+    out->total_ticks       = ez2_rd32(data + HDR_TOTAL);
     out->bpm2              = rdf(data + HDR_BPM2);
 
     /* The engine's own table is 96 tracks wide (g_tracks[96] in
@@ -212,8 +202,8 @@ int ez2_chart_parse(const unsigned char *data, size_t n, ez2_chart *out)
         if (memcmp(data + o, "EZTR", 4) != 0) { rc = EZ2_CHART_ERR_TRACK; goto fail; }
 
         copy_name(t->name, data + o + TRK_NAME);
-        t->ticks = rd32(data + o + TRK_TICKS);
-        bytes    = rd32(data + o + TRK_BYTES);
+        t->ticks = ez2_rd32(data + o + TRK_TICKS);
+        bytes    = ez2_rd32(data + o + TRK_BYTES);
         o += TRK_SIZE;
 
         if (bytes > n - o) { rc = EZ2_CHART_ERR_TRUNC; goto fail; }

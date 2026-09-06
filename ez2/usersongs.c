@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "usersongs.h"
+#include "util.h"
 #include "songdb.h"
 #include "vfs.h"
 #include "file.h"
@@ -42,18 +43,6 @@ const char *ez2_usersongs_root(void)
     return g_root[0] ? g_root : 0;
 }
 
-static int ci_equal(const char *a, const char *b)
-{
-    for (; *a && *b; a++, b++) {
-        int x = (unsigned char)*a, y = (unsigned char)*b;
-        if (x >= 'A' && x <= 'Z') x += 32;
-        if (y >= 'A' && y <= 'Z') y += 32;
-        if (x != y)
-            return 0;
-    }
-    return *a == 0 && *b == 0;
-}
-
 int ez2_usersongs_dir(const char *key, char *out, size_t n)
 {
     if (!g_root[0] || key == 0 || key[0] == 0 || out == 0)
@@ -77,24 +66,12 @@ typedef struct {
 
 static const char *const kAssetKeys[4] = { "Disc", "Songname", "Eyecatch", "Preview" };
 
-static char *trim(char *s)
-{
-    size_t n;
-    while (*s == ' ' || *s == '\t')
-        s++;
-    n = strlen(s);
-    while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r' ||
-                     s[n - 1] == '\n'))
-        s[--n] = 0;
-    return s;
-}
-
 static int tier_index(const char *t)
 {
-    if (ci_equal(t, "NM"))  return 0;
-    if (ci_equal(t, "HD"))  return 1;
-    if (ci_equal(t, "SHD")) return 2;
-    if (ci_equal(t, "EX"))  return 3;
+    if (ez2_ci_equal(t, "NM"))  return 0;
+    if (ez2_ci_equal(t, "HD"))  return 1;
+    if (ez2_ci_equal(t, "SHD")) return 2;
+    if (ez2_ci_equal(t, "EX"))  return 3;
     return -1;
 }
 
@@ -122,7 +99,7 @@ static int read_song_ini(const char *dir, SongIni *si)
         }
         pos++;
         line[len] = 0;
-        p = trim(line);
+        p = ez2_trim(line);
         if (*p == 0 || *p == ';' || *p == '#')
             continue;
         if (*p == '[') {
@@ -138,25 +115,25 @@ static int read_song_ini(const char *dir, SongIni *si)
             continue;
         *eq = 0;
         {
-            char *key = trim(p), *val = trim(eq + 1);
+            char *key = ez2_trim(p), *val = ez2_trim(eq + 1);
 
             /* a trailing "; comment" on a value */
             semi = strchr(val, ';');
             if (semi) {
                 *semi = 0;
-                val = trim(val);
+                val = ez2_trim(val);
             }
-            if (ci_equal(section, "Song")) {
-                if (ci_equal(key, "Key"))
+            if (ez2_ci_equal(section, "Song")) {
+                if (ez2_ci_equal(key, "Key"))
                     snprintf(si->key, sizeof si->key, "%s", val);
-                else if (ci_equal(key, "Title"))
+                else if (ez2_ci_equal(key, "Title"))
                     snprintf(si->title, sizeof si->title, "%s", val);
-                else if (ci_equal(key, "Category")) {
+                else if (ez2_ci_equal(key, "Category")) {
                     int c = atoi(val);
                     if (c >= 1 && c <= EZ2_SONGDB_GROUPS)
                         si->category = c;
                 }
-            } else if (ci_equal(section, "Charts")) {
+            } else if (ez2_ci_equal(section, "Charts")) {
                 char *dot = strchr(key, '.');
                 if (dot && si->nchart < (int)(sizeof si->charts / sizeof si->charts[0])) {
                     int t;
@@ -170,15 +147,15 @@ static int read_song_ini(const char *dir, SongIni *si)
                         si->nchart++;
                     }
                 }
-            } else if (ci_equal(section, "Assets")) {
+            } else if (ez2_ci_equal(section, "Assets")) {
                 int a;
                 for (a = 0; a < 4; a++)
-                    if (ci_equal(key, kAssetKeys[a]))
+                    if (ez2_ci_equal(key, kAssetKeys[a]))
                         snprintf(si->asset[a], sizeof si->asset[a], "%s", val);
-            } else if (ci_equal(section, "Bga")) {
-                if (ci_equal(key, "File"))
+            } else if (ez2_ci_equal(section, "Bga")) {
+                if (ez2_ci_equal(key, "File"))
                     snprintf(si->bga, sizeof si->bga, "%s", val);
-                else if (ci_equal(key, "StartMs"))
+                else if (ez2_ci_equal(key, "StartMs"))
                     si->bga_start_ms = atoi(val);
             }
         }
@@ -196,7 +173,7 @@ static int add_to_group(ez2_songdb *db, int cat, const char *key)
     int i;
 
     for (i = 0; i < g->count; i++)
-        if (ci_equal(g->keys[i], key))
+        if (ez2_ci_equal(g->keys[i], key))
             return 1;
     keys = (char (*)[EZ2_SONGDB_KEY + 1])
         realloc(g->keys, (size_t)(g->count + 1) * sizeof *keys);
@@ -325,7 +302,7 @@ int ez2_usersongs_merge(ez2_songdb *db, const char *mode_name)
         if (!read_song_ini(dir, &si))
             continue;
         for (i = 0; i < si.nchart; i++)
-            if (ci_equal(si.charts[i].mode, mode_name))
+            if (ez2_ci_equal(si.charts[i].mode, mode_name))
                 any = 1;
         if (!any)
             continue;
@@ -341,7 +318,7 @@ int ez2_usersongs_merge(ez2_songdb *db, const char *mode_name)
         snprintf(e->key, sizeof e->key, "%s", si.key);
         snprintf(e->name, sizeof e->name, "%s", si.title);
         for (i = 0; i < si.nchart; i++)
-            if (ci_equal(si.charts[i].mode, mode_name) &&
+            if (ez2_ci_equal(si.charts[i].mode, mode_name) &&
                 si.charts[i].tier >= 0 && si.charts[i].tier < EZ2_SONGDB_STEPS)
                 e->steps[si.charts[i].tier].level = si.charts[i].level;
         db->count++;
@@ -363,7 +340,7 @@ int ez2_usersongs_asset(const char *key, const char *kind, char *out, size_t n)
     if (!read_song_ini(dir, &si))
         return 0;
     for (a = 0; a < 4; a++)
-        if (ci_equal(kind, kAssetKeys[a]) && si.asset[a][0])
+        if (ez2_ci_equal(kind, kAssetKeys[a]) && si.asset[a][0])
             return ez2_vfs_child(dir, si.asset[a], out, n);
     return 0;
 }

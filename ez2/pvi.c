@@ -12,6 +12,7 @@
  * Nested block keys are qualified with the block name (`LeftBoader.LineWidth`),
  * which is how the two border blocks of a track are told apart. */
 #include "pvi.h"
+#include "util.h"
 #include "vfs.h"
 #include "file.h"
 
@@ -36,17 +37,6 @@ static int ci_starts(const char *s, const char *prefix)
         if (tolower((unsigned char)*s) != tolower((unsigned char)*prefix))
             return 0;
     return 1;
-}
-
-static void trim(char *s)
-{
-    size_t n = strlen(s), i = 0;
-    while (n > 0 && isspace((unsigned char)s[n - 1]))
-        s[--n] = 0;
-    while (s[i] && isspace((unsigned char)s[i]))
-        i++;
-    if (i)
-        memmove(s, s + i, n - i + 1);
 }
 
 /* Up to `max` comma-separated ints out of a value. Returns how many. */
@@ -95,7 +85,7 @@ static void str(const char *v, char *out, size_t n)
         out[len] = 0;
     } else {
         snprintf(out, n, "%s", v);
-        trim(out);
+        ez2_trim(out);
     }
 }
 
@@ -112,7 +102,7 @@ static int strlist(const char *v, char out[][EZ2_PVI_PATH], int max)
         save = strchr(p, ';');
         if (save)
             *save++ = 0;
-        trim(p);
+        ez2_trim(p);
         if (*p)
             snprintf(out[n++], EZ2_PVI_PATH, "%.*s", EZ2_PVI_PATH - 1, p);
         p = save;
@@ -351,7 +341,7 @@ int ez2_pvi_parse(const char *text, size_t n, ez2_pvi *out)
                 else if (*p == '\'' && !inq) { *p = 0; break; }
             }
         }
-        trim(line);
+        ez2_trim(line);
         if (!line[0])
             continue;
 
@@ -362,7 +352,7 @@ int ez2_pvi_parse(const char *text, size_t n, ez2_pvi *out)
             if (len >= sizeof name) len = sizeof name - 1;
             memcpy(name, line + 1, len);
             name[len] = 0;
-            trim(name);
+            ez2_trim(name);
             sec = section_of(name, &idx);
             if (sec == S_GENERAL)
                 seen_general = 1;
@@ -378,9 +368,9 @@ int ez2_pvi_parse(const char *text, size_t n, ez2_pvi *out)
         if (!eq)
             continue;
         *eq = 0;
-        trim(line);
+        ez2_trim(line);
         p = eq + 1;
-        trim(p);
+        ez2_trim(p);
         if (*p == '{' || (*p == 0 && strchr(eq + 1, '{'))) {
             /* `Key = {` opens a block; its lines get the block's name */
             snprintf(block, sizeof block, "%s", line);

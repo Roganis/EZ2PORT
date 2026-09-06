@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "songdb.h"
+#include "util.h"
 #include "usersongs.h"
 #include "mode.h"
 #include "keytable.h"
@@ -60,17 +61,6 @@ void ez2_songdb_decrypt(unsigned char *buf, size_t n,
     }
 }
 
-static unsigned rd16(const unsigned char *p)
-{
-    return (unsigned)p[0] | ((unsigned)p[1] << 8);
-}
-
-static unsigned long rd32(const unsigned char *p)
-{
-    return (unsigned long)p[0] | ((unsigned long)p[1] << 8) |
-           ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24);
-}
-
 /* The record's floats are at ODD offsets, so they are assembled byte-wise
  * rather than by overlaying a packed struct - which is what keeps this
  * portable to a machine that traps unaligned loads (PORTING.md 4c). */
@@ -110,8 +100,8 @@ int ez2_songdb_parse(const unsigned char *data, size_t n, ez2_songdb *out)
 
     /* +6 is the count `loadBinFile` reads into the table's own +0x9278 slot,
      * and +8 is where the records start. */
-    count = rd16(data + 6);
-    off   = rd32(data + 8);
+    count = ez2_rd16(data + 6);
+    off   = ez2_rd32(data + 8);
 
     if (off > n || (n - off) / EZ2_SONGDB_RECORD < count)
         return EZ2_SONGDB_ERR_SHORT;
@@ -147,7 +137,7 @@ int ez2_songdb_parse(const unsigned char *data, size_t n, ez2_songdb *out)
      * leaves every group empty rather than failing the whole parse, since
      * the entries are already good. */
     if (n >= 0x10) {
-        unsigned long p = rd32(data + 0xc);
+        unsigned long p = ez2_rd32(data + 0xc);
         int g;
 
         for (g = 0; g < EZ2_SONGDB_CATEGORIES; g++) {
@@ -156,7 +146,7 @@ int ez2_songdb_parse(const unsigned char *data, size_t n, ez2_songdb *out)
 
             if (p + 2 > n)
                 break;
-            cnt = rd16(data + p);
+            cnt = ez2_rd16(data + p);
             p += 2;
             if (cnt > (n - p) / EZ2_SONGDB_KEY)
                 break;
@@ -177,7 +167,6 @@ int ez2_songdb_parse(const unsigned char *data, size_t n, ez2_songdb *out)
     return EZ2_SONGDB_OK;
 }
 
-static int ci_equal(const char *a, const char *b);
 
 int ez2_songdb_category_view(const ez2_songdb *db, int cat,
                              int *view, int max)
@@ -189,7 +178,7 @@ int ez2_songdb_category_view(const ez2_songdb *db, int cat,
         return 0;
     for (i = 0; i < db->groups[cat].count && found < max; i++) {
         for (j = 0; j < db->count; j++) {
-            if (ci_equal(db->groups[cat].keys[i], db->entries[j].key)) {
+            if (ez2_ci_equal(db->groups[cat].keys[i], db->entries[j].key)) {
                 /* m435070 keeps the rows whose first level float is
                  * non-zero; the level byte is the same fact here. */
                 if (db->entries[j].steps[0].level > 0)
@@ -406,18 +395,6 @@ int ez2_songdb_charts(const char *root, const ez2_song_entry *e,
     return n;
 }
 
-static int ci_equal(const char *a, const char *b)
-{
-    for (; *a && *b; a++, b++) {
-        int x = (unsigned char)*a, y = (unsigned char)*b;
-        if (x >= 'A' && x <= 'Z') x += 32;
-        if (y >= 'A' && y <= 'Z') y += 32;
-        if (x != y)
-            return 0;
-    }
-    return *a == 0 && *b == 0;
-}
-
 const ez2_song_entry *ez2_songdb_find(const ez2_songdb *db, const char *key)
 {
     int i;
@@ -427,7 +404,7 @@ const ez2_song_entry *ez2_songdb_find(const ez2_songdb *db, const char *key)
     /* A linear walk, because that is what find @0x469ed0 does - and with 436
      * records at most there is nothing to gain by being cleverer. */
     for (i = 0; i < db->count; i++)
-        if (ci_equal(db->entries[i].key, key))
+        if (ez2_ci_equal(db->entries[i].key, key))
             return &db->entries[i];
     return 0;
 }
@@ -475,7 +452,7 @@ const char *ez2_songdb_cv2_submode(const char *root, const char *exe_path,
     /* The CV2 table's `name` field is the chart (`11ambit-5o1`); its `key` is
      * a number. So this matches on the name, unlike every other mode. */
     for (i = 0; i < g_cv2.count; i++)
-        if (ci_equal(g_cv2.entries[i].name, stem))
+        if (ez2_ci_equal(g_cv2.entries[i].name, stem))
             return ez2_cv2_submode(g_cv2.entries[i].kind);
     return 0;
 }

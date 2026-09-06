@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "ssf.h"
+#include "util.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -20,17 +21,6 @@ const char *ez2_ssf_strerror(int err)
     }
 }
 
-static unsigned int rd16(const unsigned char *p)
-{
-    return (unsigned int)p[0] | ((unsigned int)p[1] << 8);
-}
-
-static unsigned int rd32(const unsigned char *p)
-{
-    return (unsigned int)p[0] | ((unsigned int)p[1] << 8) |
-           ((unsigned int)p[2] << 16) | ((unsigned int)p[3] << 24);
-}
-
 int ez2_ssf_parse(const unsigned char *bytes, size_t n, ez2_ssf *out)
 {
     memset(out, 0, sizeof *out);
@@ -38,12 +28,12 @@ int ez2_ssf_parse(const unsigned char *bytes, size_t n, ez2_ssf *out)
     if (n < EZ2_SSF_HEADER)
         return EZ2_SSF_ERR_SHORT;
 
-    out->channels    = (int)rd16(bytes + 0x00);
-    out->sample_rate = (int)rd32(bytes + 0x02);
-    out->byte_rate   = (int)rd32(bytes + 0x06);
-    out->block_align = (int)rd16(bytes + 0x0a);
-    out->bits        = (int)rd16(bytes + 0x0c);
-    out->data_bytes  = (size_t)rd32(bytes + 0x0e);
+    out->channels    = (int)ez2_rd16(bytes + 0x00);
+    out->sample_rate = (int)ez2_rd32(bytes + 0x02);
+    out->byte_rate   = (int)ez2_rd32(bytes + 0x06);
+    out->block_align = (int)ez2_rd16(bytes + 0x0a);
+    out->bits        = (int)ez2_rd16(bytes + 0x0c);
+    out->data_bytes  = (size_t)ez2_rd32(bytes + 0x0e);
 
     /* THERE IS NO MAGIC NUMBER, so the header has to validate itself. The two
      * redundant fields are what make that possible: a WAVEFORMATEX's block

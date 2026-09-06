@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE and trace.h for the format.
  */
 #include "trace.h"
+#include "util.h"
 
 #include <string.h>
 
@@ -13,15 +14,9 @@
  * rdf: floats go through a u32 and memcpy, which survives alignment and
  * strict aliasing on every host. */
 
-static unsigned long rd32(const unsigned char *p)
-{
-    return (unsigned long)p[0] | ((unsigned long)p[1] << 8) |
-           ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24);
-}
-
 static long rds32(const unsigned char *p)
 {
-    unsigned long u = rd32(p);
+    unsigned long u = ez2_rd32(p);
     /* portable u32 -> s32 without relying on implementation-defined casts */
     if (u >= 0x80000000ul)
         return (long)(u - 0x80000000ul) - 0x40000000l - 0x40000000l;
@@ -30,7 +25,7 @@ static long rds32(const unsigned char *p)
 
 static float rdf32(const unsigned char *p)
 {
-    unsigned int u = (unsigned int)rd32(p);
+    unsigned int u = (unsigned int)ez2_rd32(p);
     float f;
     memcpy(&f, &u, 4);
     return f;
@@ -73,7 +68,7 @@ int ez2_trace_reader_init(ez2_trace_reader *r, const void *buf, size_t n)
         return EZ2_TRACE_ERR;
     if (memcmp(p, EZ2_TRACE_MAGIC, 4) != 0)
         return EZ2_TRACE_ERR;
-    if (rd32(p + 4) != EZ2_TRACE_VERSION)
+    if (ez2_rd32(p + 4) != EZ2_TRACE_VERSION)
         return EZ2_TRACE_ERR;
     r->p = p + 8;
     r->end = p + n;
@@ -113,8 +108,8 @@ int ez2_trace_next(ez2_trace_reader *r, ez2_trace_stage *stage,
         if ((size_t)(r->end - r->p) < 8)
             return EZ2_TRACE_ERR;
 
-        tag = rd32(r->p);
-        size = rd32(r->p + 4);
+        tag = ez2_rd32(r->p);
+        size = ez2_rd32(r->p + 4);
         p = r->p + 8;
         if ((size_t)(r->end - p) < size)
             return EZ2_TRACE_ERR;
@@ -123,8 +118,8 @@ int ez2_trace_next(ez2_trace_reader *r, ez2_trace_stage *stage,
         if (tag == TAG_STAG && size >= STAGE_PAYLOAD) {
             int g;
 
-            stage->stage_id = rd32(p);       p += 4;
-            stage->slot     = rd32(p);       p += 4;
+            stage->stage_id = ez2_rd32(p);       p += 4;
+            stage->slot     = ez2_rd32(p);       p += 4;
             stage->rate[0] = 0.0f;
             for (g = 1; g <= 5; g++) {
                 stage->rate[g] = rdf32(p);
@@ -136,21 +131,21 @@ int ez2_trace_next(ez2_trace_reader *r, ez2_trace_stage *stage,
                 p += 4;
             }
             stage->f794         = rdf32(p);  p += 4;
-            stage->fd18         = rd32(p);   p += 4;
-            stage->note_count   = rd32(p);   p += 4;
-            stage->cv2_flag     = rd32(p);   p += 4;
-            stage->mode         = rd32(p);   p += 4;
-            stage->alt_values   = rd32(p);   p += 4;
-            stage->use_audience = rd32(p);   p += 4;
-            stage->g_1b2e7d4    = rd32(p);   p += 4;
-            stage->elem_count   = rd32(p);
+            stage->fd18         = ez2_rd32(p);   p += 4;
+            stage->note_count   = ez2_rd32(p);   p += 4;
+            stage->cv2_flag     = ez2_rd32(p);   p += 4;
+            stage->mode         = ez2_rd32(p);   p += 4;
+            stage->alt_values   = ez2_rd32(p);   p += 4;
+            stage->use_audience = ez2_rd32(p);   p += 4;
+            stage->g_1b2e7d4    = ez2_rd32(p);   p += 4;
+            stage->elem_count   = ez2_rd32(p);
             return EZ2_TRACE_STAGE;
         }
         if (tag == TAG_EVNT && size >= EVENT_PAYLOAD) {
-            event->seq      = rd32(p);       p += 4;
-            event->stage_id = rd32(p);       p += 4;
-            event->slot     = rd32(p);       p += 4;
-            event->ret_addr = rd32(p);       p += 4;
+            event->seq      = ez2_rd32(p);       p += 4;
+            event->stage_id = ez2_rd32(p);       p += 4;
+            event->slot     = ez2_rd32(p);       p += 4;
+            event->ret_addr = ez2_rd32(p);       p += 4;
             event->grade    = rds32(p);      p += 4;
             event->count    = rds32(p);      p += 4;
             event->flag     = rds32(p);      p += 4;

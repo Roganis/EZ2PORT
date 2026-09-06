@@ -6,6 +6,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "bmson.h"
+#include "util.h"
 #include "json.h"
 #include "gds.h"
 #include "vfs.h"
@@ -51,14 +52,6 @@ static void say(Log *l, const char *fmt, ...)
 }
 
 /* ---- small helpers --------------------------------------------------------- */
-
-static int ci_equal(const char *a, const char *b)
-{
-    for (; *a && *b; a++, b++)
-        if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
-            return 0;
-    return *a == 0 && *b == 0;
-}
 
 static int ci_find(const char *hay, const char *needle)
 {
@@ -106,7 +99,7 @@ static const Mode *mode_by_hint(const char *hint)
 {
     size_t i;
     for (i = 0; i < sizeof kModes / sizeof kModes[0]; i++)
-        if (ci_equal(kModes[i].hint, hint))
+        if (ez2_ci_equal(kModes[i].hint, hint))
             return &kModes[i];
     return 0;
 }
@@ -127,10 +120,10 @@ static const Mode *detect_mode(const ez2_json *info, const char *path, const cha
     for (i = 0; i < sizeof kw / sizeof kw[0]; i++)
         if (ci_find(name, kw[i].kw)) { *how = "chart_name"; return mode_by_hint(kw[i].hint); }
     if (mode_by_hint(hint)) { *how = "mode_hint"; return mode_by_hint(hint); }
-    if (ci_equal(hint, "beat-5k") || ci_equal(hint, "beat-5k-fp")) { *how = "mode_hint(legacy)"; return mode_by_hint("ez2-5k"); }
-    if (ci_equal(hint, "beat-7k"))  { *how = "mode_hint(legacy)"; return mode_by_hint("ez2-7k"); }
-    if (ci_equal(hint, "beat-10k") || ci_equal(hint, "beat-10k-fp")) { *how = "mode_hint(legacy)"; return mode_by_hint("ez2-10k"); }
-    if (ci_equal(hint, "beat-14k")) { *how = "mode_hint(legacy)"; return mode_by_hint("ez2-14k"); }
+    if (ez2_ci_equal(hint, "beat-5k") || ez2_ci_equal(hint, "beat-5k-fp")) { *how = "mode_hint(legacy)"; return mode_by_hint("ez2-5k"); }
+    if (ez2_ci_equal(hint, "beat-7k"))  { *how = "mode_hint(legacy)"; return mode_by_hint("ez2-7k"); }
+    if (ez2_ci_equal(hint, "beat-10k") || ez2_ci_equal(hint, "beat-10k-fp")) { *how = "mode_hint(legacy)"; return mode_by_hint("ez2-10k"); }
+    if (ez2_ci_equal(hint, "beat-14k")) { *how = "mode_hint(legacy)"; return mode_by_hint("ez2-14k"); }
     return 0;
 }
 
@@ -186,27 +179,27 @@ static int slot_for_x(int x, const char *mode_hint, const Mode *m)
     if (fp) {
         if (x == 6) return 17;
         if (x == 8) return 15;
-        if (ci_equal(m->hint, "ez2-10k")) {
+        if (ez2_ci_equal(m->hint, "ez2-10k")) {
             if (x >= 9 && x <= 13) return 9 + x;       /* 2P keys 18..22 */
             if (x == 14) return 17;
             if (x == 16) return 23;
         }
         return -1;
     }
-    if (ci_equal(m->hint, "ez2-7k")) {
+    if (ez2_ci_equal(m->hint, "ez2-7k")) {
         if (x == 6 || x == 7) return x;
         if (x == 8) return 15;
         if (x == 9) return 17;
         return -1;
     }
-    if (ci_equal(m->hint, "ez2-10k")) {
+    if (ez2_ci_equal(m->hint, "ez2-10k")) {
         if (x == 7) return 17;
         if (x == 8) return 15;
         if (x >= 11 && x <= 15) return 7 + x;         /* 18..22 */
         if (x == 16) return 23;
         return -1;
     }
-    if (ci_equal(m->hint, "ez2-14k")) {
+    if (ez2_ci_equal(m->hint, "ez2-14k")) {
         if (x == 6 || x == 7) return x;
         if (x == 8) return 15;
         if (x >= 9 && x <= 10) return x - 1;          /* keys 8, 9 -> slots 8, 9 */
@@ -448,7 +441,7 @@ static int keysound_index(Keysounds *ks, const char *src, double start_s, double
                 snprintf(other, sizeof other, "%s", ks->k[i].name);
                 ol = strlen(other);
                 if (ol > 4) other[ol - 4] = 0;              /* drop .wav */
-                if (ci_equal(other, want)) {
+                if (ez2_ci_equal(other, want)) {
                     suffix++;
                     snprintf(want, sizeof want, "%s~%d", base, suffix);
                     again = 1;
@@ -1328,9 +1321,9 @@ cleanup:
             if (name) {
                 const char *ext = strrchr(name, '.');
                 char src[PATHN];
-                int movie = ext && (ci_equal(ext, ".mp4") || ci_equal(ext, ".webm") || ci_equal(ext, ".mkv") ||
-                                    ci_equal(ext, ".avi") || ci_equal(ext, ".wmv") || ci_equal(ext, ".mpg") ||
-                                    ci_equal(ext, ".mpeg") || ci_equal(ext, ".mov"));
+                int movie = ext && (ez2_ci_equal(ext, ".mp4") || ez2_ci_equal(ext, ".webm") || ez2_ci_equal(ext, ".mkv") ||
+                                    ez2_ci_equal(ext, ".avi") || ez2_ci_equal(ext, ".wmv") || ez2_ci_equal(ext, ".mpg") ||
+                                    ez2_ci_equal(ext, ".mpeg") || ez2_ci_equal(ext, ".mov"));
                 if (movie && ez2_vfs_child(folder, name, src, sizeof src)) {
                     snprintf(path, sizeof path, "%s/%s", out_dir, base_name(src));
                     if (copy_file(src, path)) {

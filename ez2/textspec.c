@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "textspec.h"
+#include "util.h"
 #include "ttf.h"
 #include "file.h"
 #include "vfs.h"
@@ -81,16 +82,6 @@ static void normalise(const char *in, char *out, size_t n)
     len = strlen(out);
     if (len > 4 && strcmp(out + len - 4, ".bmp") == 0)
         memcpy(out + len - 4, ".abm", 4);
-}
-
-static char *trim(char *s)
-{
-    char *e;
-    while (*s == ' ' || *s == '\t') s++;
-    e = s + strlen(s);
-    while (e > s && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r' || e[-1] == '\n'))
-        *--e = 0;
-    return s;
 }
 
 /* A `;` starts a comment unless it is inside double quotes - a literal
@@ -190,7 +181,7 @@ static int parse_line(Entry *e, char *val)
     while (np < 6 && p) {
         char *bar = strchr(p, '|');
         if (bar) *bar++ = 0;
-        part[np++] = trim(p);
+        part[np++] = ez2_trim(p);
         p = bar;
     }
     if (np < 5 || e->nrun == MAX_RUNS)
@@ -222,12 +213,12 @@ static int parse_line(Entry *e, char *val)
         char *plus = strchr(part[2], '+');
         if (plus) {
             *plus++ = 0;
-            if (strcmp(trim(plus), "oblique") != 0)
+            if (strcmp(ez2_trim(plus), "oblique") != 0)
                 return 0;
             r->oblique = 1;
         }
     }
-    face = face_by_name(trim(part[2]));
+    face = face_by_name(ez2_trim(part[2]));
     if (face < 0)
         return 0;
     r->face = face;
@@ -287,14 +278,14 @@ static int read_manifest(const char *path)
         next = strchr(line, '\n');
         if (next) *next++ = 0;
         strip_comment(line);
-        s = trim(line);
+        s = ez2_trim(line);
         if (!*s)
             continue;
         if (*s == '[') {
             char *close = strchr(s, ']');
             if (!close) continue;
             *close = 0;
-            s = trim(s + 1);
+            s = ez2_trim(s + 1);
             if (strcmp(s, "fonts") == 0) { in_fonts = 1; cur = 0; continue; }
             in_fonts = 0;
             cur = add_entry(s);
@@ -304,7 +295,7 @@ static int read_manifest(const char *path)
         if (!eq) continue;
         *eq = 0;
         {
-            char *key = trim(s), *val = trim(eq + 1);
+            char *key = ez2_trim(s), *val = ez2_trim(eq + 1);
             if (in_fonts) {
                 int f = face_by_name(key);
                 if (f >= 0) {
@@ -417,14 +408,14 @@ static int read_strings(const char *path)
         char *s, *eq;
         next = strchr(line, '\n');
         if (next) *next++ = 0;
-        s = trim(line);
+        s = ez2_trim(line);
         if (!*s || *s == ';' || *s == '#' || *s == '[')
             continue;
         eq = strchr(s, '=');
         if (!eq) continue;
         *eq = 0;
         if (*s == '@') {
-            char *k = trim(s + 1), *v = trim(eq + 1);
+            char *k = ez2_trim(s + 1), *v = ez2_trim(eq + 1);
             if (strcmp(k, "cjk") == 0) {
                 static const char *const names[] = { "jp", "kr", "sc", "tc", "hk" };
                 int q;
@@ -434,7 +425,7 @@ static int read_strings(const char *path)
             }
             continue;
         }
-        set_string(trim(s), trim(eq + 1));
+        set_string(ez2_trim(s), ez2_trim(eq + 1));
         count++;
     }
     free(text);

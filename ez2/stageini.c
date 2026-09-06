@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "stageini.h"
+#include "util.h"
 #include "usersongs.h"
 
 #include "crypt.h"
@@ -28,18 +29,6 @@ const char *ez2_stageini_strerror(int err)
     }
 }
 
-static int ci_equal(const char *a, const char *b)
-{
-    for (; *a && *b; a++, b++) {
-        int x = (unsigned char)*a, y = (unsigned char)*b;
-        if (x >= 'A' && x <= 'Z') x += 32;
-        if (y >= 'A' && y <= 'Z') y += 32;
-        if (x != y)
-            return 0;
-    }
-    return *a == 0 && *b == 0;
-}
-
 /* Does `name` end with `suffix`, ignoring case? Returns the length before it. */
 static int ends_with_ci(const char *name, const char *suffix, size_t *stem)
 {
@@ -47,7 +36,7 @@ static int ends_with_ci(const char *name, const char *suffix, size_t *stem)
 
     if (n <= sfx)
         return 0;
-    if (!ci_equal(name + n - sfx, suffix))
+    if (!ez2_ci_equal(name + n - sfx, suffix))
         return 0;
     *stem = n - sfx;
     return 1;
@@ -86,7 +75,7 @@ static ez2_course *find_mut(ez2_stageini *s, const char *key)
     int i;
 
     for (i = 0; i < s->count; i++)
-        if (ci_equal(s->courses[i].key, key))
+        if (ez2_ci_equal(s->courses[i].key, key))
             return &s->courses[i];
     return 0;
 }
@@ -98,7 +87,7 @@ const ez2_course *ez2_stageini_find(const ez2_stageini *s, const char *key)
     if (s == 0 || key == 0)
         return 0;
     for (i = 0; i < s->count; i++)
-        if (ci_equal(s->courses[i].key, key))
+        if (ez2_ci_equal(s->courses[i].key, key))
             return &s->courses[i];
     return 0;
 }
@@ -185,7 +174,7 @@ int ez2_stageini_parse(const char *text, size_t n, ez2_stageini *out)
 
         if (!split_line(line, key, sizeof key, val, sizeof val))
             continue;
-        if (ci_equal(key, "channel_normal")) {
+        if (ez2_ci_equal(key, "channel_normal")) {
             ncourse = split_semi(val, courses, 512);
             break;
         }

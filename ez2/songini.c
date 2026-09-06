@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "songini.h"
+#include "util.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -22,31 +23,6 @@ void ez2_song_ini_defaults(ez2_song_ini *out)
     out->gauge_kool = 0.2f;       /* the parser mirrors COOL into KOOL */
     out->gauge_miss = -1.8f;
     out->gauge_fail = -4.8f;
-}
-
-static int ci_equal(const char *a, const char *b)
-{
-    for (; *a && *b; a++, b++) {
-        int x = *a, y = *b;
-        if (x >= 'A' && x <= 'Z') x += 32;
-        if (y >= 'A' && y <= 'Z') y += 32;
-        if (x != y)
-            return 0;
-    }
-    return *a == *b;
-}
-
-static void trim(char *s)
-{
-    size_t n = strlen(s);
-    size_t i = 0;
-
-    while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r'))
-        s[--n] = 0;
-    while (s[i] == ' ' || s[i] == '\t')
-        i++;
-    if (i)
-        memmove(s, s + i, n - i + 1);
 }
 
 /* Strip the quotes EZ2AC.ini puts around names. The per-chart files do not use
@@ -83,7 +59,7 @@ int ez2_song_ini_parse(const char *text, size_t n, ez2_song_ini *out)
         }
         pos++;                      /* step over the newline */
         line[len] = 0;
-        trim(line);
+        ez2_trim(line);
 
         if (line[0] == 0 || line[0] == ';')
             continue;
@@ -94,10 +70,10 @@ int ez2_song_ini_parse(const char *text, size_t n, ez2_song_ini *out)
                 *close = 0;
                 strncpy(section, line + 1, sizeof section - 1);
                 section[sizeof section - 1] = 0;
-                trim(section);
-                if (ci_equal(section, "General"))        out->had_general = 1;
-                else if (ci_equal(section, "JudgmentDelta")) out->had_judgment = 1;
-                else if (ci_equal(section, "GaugeUpDownRate")) out->had_gauge = 1;
+                ez2_trim(section);
+                if (ez2_ci_equal(section, "General"))        out->had_general = 1;
+                else if (ez2_ci_equal(section, "JudgmentDelta")) out->had_judgment = 1;
+                else if (ez2_ci_equal(section, "GaugeUpDownRate")) out->had_gauge = 1;
             }
             continue;
         }
@@ -108,34 +84,34 @@ int ez2_song_ini_parse(const char *text, size_t n, ez2_song_ini *out)
         *eq = 0;
         key = line;
         val = eq + 1;
-        trim(key);
-        trim(val);
+        ez2_trim(key);
+        ez2_trim(val);
         unquote(key);
         unquote(val);
 
-        if (ci_equal(section, "General")) {
-            if (ci_equal(key, "Level"))
+        if (ez2_ci_equal(section, "General")) {
+            if (ez2_ci_equal(key, "Level"))
                 out->level = (int)strtol(val, 0, 10);
-            else if (ci_equal(key, "MeasureScale"))
+            else if (ez2_ci_equal(key, "MeasureScale"))
                 out->measure_scale = (float)atof(val);
-        } else if (ci_equal(section, "JudgmentDelta")) {
+        } else if (ez2_ci_equal(section, "JudgmentDelta")) {
             int ticks = (int)strtol(val, 0, 10);
-            if (ci_equal(key, "Kool"))      out->kool_ticks = ticks;
-            else if (ci_equal(key, "Cool")) out->cool_ticks = ticks;
-            else if (ci_equal(key, "Good")) out->good_ticks = ticks;
-            else if (ci_equal(key, "Miss")) out->miss_ticks = ticks;
-        } else if (ci_equal(section, "GaugeUpDownRate")) {
+            if (ez2_ci_equal(key, "Kool"))      out->kool_ticks = ticks;
+            else if (ez2_ci_equal(key, "Cool")) out->cool_ticks = ticks;
+            else if (ez2_ci_equal(key, "Good")) out->good_ticks = ticks;
+            else if (ez2_ci_equal(key, "Miss")) out->miss_ticks = ticks;
+        } else if (ez2_ci_equal(section, "GaugeUpDownRate")) {
             float v = (float)atof(val);
-            if (ci_equal(key, "Cool")) {
+            if (ez2_ci_equal(key, "Cool")) {
                 out->gauge_cool = v;
                 /* @0x4206e0 mirrors COOL into the KOOL slot at +0x31c: there
                  * is no separate Kool key, and KOOL's gauge rate IS COOL's. */
                 out->gauge_kool = v;
-            } else if (ci_equal(key, "Good")) {
+            } else if (ez2_ci_equal(key, "Good")) {
                 out->gauge_good = v;
-            } else if (ci_equal(key, "Miss")) {
+            } else if (ez2_ci_equal(key, "Miss")) {
                 out->gauge_miss = v;
-            } else if (ci_equal(key, "Fail")) {
+            } else if (ez2_ci_equal(key, "Fail")) {
                 out->gauge_fail = v;
             }
         }

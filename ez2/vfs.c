@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "vfs.h"
+#include "util.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -19,22 +20,10 @@
 #define EZ2_MKDIR(p) mkdir(p, 0777)
 #endif
 
-static int ci_equal(const char *a, const char *b)
-{
-    for (; *a && *b; a++, b++) {
-        int x = (unsigned char)*a, y = (unsigned char)*b;
-        if (x >= 'A' && x <= 'Z') x += 32;
-        if (y >= 'A' && y <= 'Z') y += 32;
-        if (x != y)
-            return 0;
-    }
-    return *a == 0 && *b == 0;
-}
-
 static int ci_ends_with(const char *name, const char *ext)
 {
     size_t n = strlen(name), e = strlen(ext);
-    return n > e && ci_equal(name + n - e, ext);
+    return n > e && ez2_ci_equal(name + n - e, ext);
 }
 
 static int join(char *out, size_t n, const char *dir, const char *leaf)
@@ -64,7 +53,7 @@ int ez2_vfs_child(const char *dir, const char *name, char *out, size_t n)
     while ((e = readdir(d)) != 0) {
         if (e->d_name[0] == '.')
             continue;
-        if (ci_equal(e->d_name, name)) {
+        if (ez2_ci_equal(e->d_name, name)) {
             found = join(out, n, dir, e->d_name);
             break;
         }

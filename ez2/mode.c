@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "mode.h"
+#include "util.h"
 
 #include <string.h>
 
@@ -110,18 +111,6 @@ const char *ez2_tier_name(ez2_tier t)
     }
 }
 
-static int ci_equal(const char *a, const char *b)
-{
-    for (; *a && *b; a++, b++) {
-        int x = *a, y = *b;
-        if (x >= 'A' && x <= 'Z') x += 32;
-        if (y >= 'A' && y <= 'Z') y += 32;
-        if (x != y)
-            return 0;
-    }
-    return *a == *b;
-}
-
 ez2_mode ez2_mode_from_name(const char *name)
 {
     int i;
@@ -129,7 +118,7 @@ ez2_mode ez2_mode_from_name(const char *name)
     if (name == 0)
         return EZ2_MODE_UNKNOWN;
     for (i = 0; i < MODE_NAME_COUNT; i++)
-        if (ci_equal(name, kModeNames[i].name))
+        if (ez2_ci_equal(name, kModeNames[i].name))
             return kModeNames[i].mode;
     return EZ2_MODE_UNKNOWN;
 }
@@ -170,7 +159,7 @@ int ez2_chart_id_parse(const char *path, ez2_chart_id *out)
     out->players = split[0] - '0';
 
     for (i = 0; i < MODE_NAME_COUNT; i++)
-        if (ci_equal(out->mode_name, kModeNames[i].name)) {
+        if (ez2_ci_equal(out->mode_name, kModeNames[i].name)) {
             out->mode = kModeNames[i].mode;
             break;
         }
@@ -206,9 +195,9 @@ int ez2_chart_id_parse(const char *path, ez2_chart_id *out)
             size_t sl = strlen(dash + 1);
             if (sl < sizeof out->suffix) {
                 memcpy(out->suffix, dash + 1, sl + 1);
-                if (ci_equal(out->suffix, "hd"))       out->tier = EZ2_TIER_HD;
-                else if (ci_equal(out->suffix, "shd")) out->tier = EZ2_TIER_SHD;
-                else if (ci_equal(out->suffix, "ex"))  out->tier = EZ2_TIER_EX;
+                if (ez2_ci_equal(out->suffix, "hd"))       out->tier = EZ2_TIER_HD;
+                else if (ez2_ci_equal(out->suffix, "shd")) out->tier = EZ2_TIER_SHD;
+                else if (ez2_ci_equal(out->suffix, "ex"))  out->tier = EZ2_TIER_EX;
                 /* Only a TIER suffix comes off the stem. A radio stage's
                  * `-r1` or a CV2 variant's `-5o1` is part of the name. */
                 if (out->tier != EZ2_TIER_NONE)

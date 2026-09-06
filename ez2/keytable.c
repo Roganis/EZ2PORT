@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "keytable.h"
+#include "util.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -49,17 +50,6 @@ const char *ez2_keykind_name(ez2_keykind kind)
 /* ASCII case-insensitive compare. Not strcasecmp: that is POSIX, and these are
  * the game's own fixed extensions, so a locale-aware fold would be wrong even
  * where it exists. */
-static int ci_equal(const char *a, const char *b)
-{
-    for (; *a && *b; a++, b++) {
-        int ca = *a, cb = *b;
-        if (ca >= 'A' && ca <= 'Z') ca += 'a' - 'A';
-        if (cb >= 'A' && cb <= 'Z') cb += 'a' - 'A';
-        if (ca != cb)
-            return 0;
-    }
-    return *a == *b;
-}
 
 ez2_keykind ez2_keykind_for_path(const char *path)
 {
@@ -75,11 +65,11 @@ ez2_keykind ez2_keykind_for_path(const char *path)
     if (dot == 0)
         return EZ2_KEY_COUNT;
 
-    if (ci_equal(dot, ".ez"))
+    if (ez2_ci_equal(dot, ".ez"))
         return EZ2_KEY_EZ;
-    if (ci_equal(dot, ".ezi"))
+    if (ez2_ci_equal(dot, ".ezi"))
         return EZ2_KEY_EZI;
-    if (ci_equal(dot, ".ini"))
+    if (ez2_ci_equal(dot, ".ini"))
         return EZ2_KEY_INI;
     return EZ2_KEY_COUNT;
 }
@@ -107,13 +97,6 @@ int ez2_keytable_verify(const ez2_keytable *table, ez2_keykind kind)
     return fnv1a64(table->t, EZ2_KEYTABLE_SIZE) == kTableHash[kind];
 }
 
-static unsigned rd16(const unsigned char *p) { return p[0] | (p[1] << 8); }
-static unsigned long rd32(const unsigned char *p)
-{
-    return (unsigned long)p[0] | ((unsigned long)p[1] << 8) |
-           ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24);
-}
-
 /* Map a virtual address to a file offset through the PE section table.
  *
  * For our packer-dumped target this is the identity minus the image base
@@ -133,17 +116,17 @@ static long pe_va_to_offset(FILE *f, unsigned long va, unsigned long need)
     if (got < 0x40 || hdr[0] != 'M' || hdr[1] != 'Z')
         return 0;
 
-    pe = rd32(hdr + 0x3c);
+    pe = ez2_rd32(hdr + 0x3c);
     if (pe + 24 + 96 > got)
         return 0;
     if (memcmp(hdr + pe, "PE\0\0", 4) != 0)
         return 0;
-    if (rd16(hdr + pe + 24) != 0x10b)     /* PE32 only; the game is 32-bit */
+    if (ez2_rd16(hdr + pe + 24) != 0x10b)     /* PE32 only; the game is 32-bit */
         return 0;
 
-    nsec    = rd16(hdr + pe + 6);
-    optsize = rd16(hdr + pe + 20);
-    base    = rd32(hdr + pe + 24 + 28);
+    nsec    = ez2_rd16(hdr + pe + 6);
+    optsize = ez2_rd16(hdr + pe + 20);
+    base    = ez2_rd32(hdr + pe + 24 + 28);
     secoff  = pe + 24 + optsize;
 
     if (va < base)
@@ -155,9 +138,9 @@ static long pe_va_to_offset(FILE *f, unsigned long va, unsigned long need)
 
     for (i = 0; i < nsec; i++) {
         const unsigned char *s = hdr + secoff + i * 40;
-        unsigned long vaddr = rd32(s + 12);
-        unsigned long rsize = rd32(s + 16);
-        unsigned long raddr = rd32(s + 20);
+        unsigned long vaddr = ez2_rd32(s + 12);
+        unsigned long rsize = ez2_rd32(s + 16);
+        unsigned long raddr = ez2_rd32(s + 20);
 
         if (va >= vaddr && va - vaddr < rsize) {
             unsigned long d = va - vaddr;

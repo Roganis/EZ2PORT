@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "abm.h"
+#include "util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,12 +59,6 @@ const char *ez2_abm_strerror(int err)
     }
 }
 
-static unsigned int rd32(const unsigned char *p)
-{
-    return (unsigned int)p[0] | ((unsigned int)p[1] << 8) |
-           ((unsigned int)p[2] << 16) | ((unsigned int)p[3] << 24);
-}
-
 /* The most palette bytes a depth can have: 4 per entry, 2^bpp entries, none
  * above 8 bits. A file may carry FEWER (BMP's biClrUsed) - the palette is
  * simply whatever lies between the header and bfOffBits. */
@@ -92,8 +87,8 @@ static int bpp_is_legal(unsigned int bpp)
  * between the 0x36-byte header and bfOffBits. Returns 0 if no table fits. */
 static int detect_version(const unsigned char *d)
 {
-    unsigned int enc_off = rd32(d + OFF_DATASTART);
-    unsigned int enc_bpp = rd32(d + OFF_BPP);
+    unsigned int enc_off = ez2_rd32(d + OFF_DATASTART);
+    unsigned int enc_bpp = ez2_rd32(d + OFF_BPP);
     int v;
 
     for (v = 0; v < ABM_VERSIONS; v++) {
@@ -128,9 +123,9 @@ static int read_header(const unsigned char *d, size_t n,
     k = kXor[v - 1];
 
     *version = v;
-    *w   = (int)(rd32(d + OFF_WIDTH)  ^ k[1]);
-    *h   = (int)(rd32(d + OFF_HEIGHT) ^ k[2]);
-    *bpp = (int)((rd32(d + OFF_BPP)   ^ k[3]) & 0xffff);
+    *w   = (int)(ez2_rd32(d + OFF_WIDTH)  ^ k[1]);
+    *h   = (int)(ez2_rd32(d + OFF_HEIGHT) ^ k[2]);
+    *bpp = (int)((ez2_rd32(d + OFF_BPP)   ^ k[3]) & 0xffff);
 
     if (!bpp_is_legal((unsigned int)*bpp))
         return EZ2_ABM_ERR_BPP;
@@ -187,7 +182,7 @@ int ez2_abm_decode(const unsigned char *data, size_t n, ez2_image *img)
     /* Pixels start at bfOffBits; the palette, if any, is what lies between the
      * header and it. */
     {
-        unsigned int off = rd32(data + OFF_DATASTART) ^ kXor[version - 1][0];
+        unsigned int off = ez2_rd32(data + OFF_DATASTART) ^ kXor[version - 1][0];
         if ((size_t)off > n)
             return EZ2_ABM_ERR_SHORT;
         palette     = data + ABM_HEADER;      /* BGRX, 4 bytes per entry */

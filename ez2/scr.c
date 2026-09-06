@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "scr.h"
+#include "util.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -19,12 +20,6 @@ const char *ez2_scr_strerror(int err)
     case EZ2_SCR_ERR_MEM:   return "out of memory";
     default:                return "unknown error";
     }
-}
-
-static unsigned int rd32(const unsigned char *p)
-{
-    return (unsigned int)p[0] | ((unsigned int)p[1] << 8) |
-           ((unsigned int)p[2] << 16) | ((unsigned int)p[3] << 24);
 }
 
 static int lower(int c)
@@ -158,7 +153,7 @@ static int parse_sections(const unsigned char *d, size_t n, ez2_scr *out,
 
         if (o + 8 > n)
             return EZ2_SCR_ERR_SHORT;
-        count = rd32(d + o + 4);         /* the size word at +0 is ignored */
+        count = ez2_rd32(d + o + 4);         /* the size word at +0 is ignored */
         o += 8;
         if (count > 0x100000)
             return EZ2_SCR_ERR_TRUNC;
@@ -171,8 +166,8 @@ static int parse_sections(const unsigned char *d, size_t n, ez2_scr *out,
 
             if (o + 8 > n)
                 return EZ2_SCR_ERR_TRUNC;
-            tick = rd32(d + o);
-            type = rd32(d + o + 4);
+            tick = ez2_rd32(d + o);
+            type = ez2_rd32(d + o + 4);
             size = rec_size(type);
             if (size == 0)
                 return EZ2_SCR_ERR_TYPE;
@@ -244,11 +239,11 @@ int ez2_scr_parse(const unsigned char *data, size_t n, ez2_scr *out)
         /* The type word is the second check, and it is what lets the name rule
          * above stay loose enough for bare stems: a real record's type is a
          * small enum, while four bytes of ASCII read as a u32 never is. */
-        type = rd32(data + o - 4);
+        type = ez2_rd32(data + o - 4);
         if (type > 255)
             continue;
 
-        if (!push_event(out, &cap, rd32(data + o - 8), type, -1,
+        if (!push_event(out, &cap, ez2_rd32(data + o - 8), type, -1,
                         data + o, len)) {
             ez2_scr_free(out);
             return EZ2_SCR_ERR_MEM;
@@ -333,7 +328,7 @@ static int scr1_walk(const unsigned char *d, size_t n, ez2_scr1 *out)
     if (n >= 4 && memcmp(d, "SCR0", 4) == 0)
         return EZ2_SCR_ERR_SHORT;    /* the other parser's file */
 
-    frames = (int)rd32(d);
+    frames = (int)ez2_rd32(d);
     if (frames < 0 || (unsigned)frames > n / 12)
         return EZ2_SCR_ERR_TRUNC;    /* 12 = the smallest possible frame */
     o = 4;
@@ -352,8 +347,8 @@ static int scr1_walk(const unsigned char *d, size_t n, ez2_scr1 *out)
         if (o + 8 > n)
             goto trunc;
         if (fr != 0) {
-            fr->a = (int)rd32(d + o);
-            fr->b = (int)rd32(d + o + 4);
+            fr->a = (int)ez2_rd32(d + o);
+            fr->b = (int)ez2_rd32(d + o + 4);
         }
         o += 8;
 
@@ -362,7 +357,7 @@ static int scr1_walk(const unsigned char *d, size_t n, ez2_scr1 *out)
 
             if (o + 4 > n)
                 goto trunc;
-            kind = (int)rd32(d + o);
+            kind = (int)ez2_rd32(d + o);
             o += 4;
             if (fr != 0)
                 fr->sub[j].kind = kind;
