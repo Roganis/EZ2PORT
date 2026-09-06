@@ -136,12 +136,9 @@ target_link_libraries(ez2trace PRIVATE ez2core m)
 enable_testing()
 
 # --- platform layer ---------------------------------------------------------
-# SDL3 preferred, SDL2 accepted. Absent = the core and tools still build, which
-# is what keeps the crypt pipeline testable on a machine with no graphics.
+# SDL3. Absent = the core and tools still build, which is what keeps the crypt
+# pipeline testable on a machine with no graphics.
 find_package(SDL3 QUIET)
-if(NOT SDL3_FOUND)
-  find_package(SDL2 QUIET)
-endif()
 
 # A WINDOWS BUILD IS A FOLDER, NOT AN EXECUTABLE. The point of the Windows
 # target is that it can be copied into an arcade data folder and double
@@ -154,8 +151,6 @@ if(WIN32 AND SDL3_FOUND)
             $<TARGET_FILE:SDL3::SDL3> ${CMAKE_CURRENT_BINARY_DIR}
     COMMENT "SDL3.dll -> the output folder")
 endif()
-
-set(EZ2_RENDERER "gl" CACHE STRING "Platform backend: gl | sdlrenderer")
 
 # THE PORT'S OWN FONT. An imported song's title plate, version badge and
 # category label are rendered in the game's style from Roboto Bold
@@ -273,239 +268,200 @@ function(ez2_dropin_target)
 endfunction()
 
 
-set_property(CACHE EZ2_RENDERER PROPERTY STRINGS gl sdlrenderer)
+if(SDL3_FOUND)
+  add_subdirectory(platform/gl)
 
-if(SDL3_FOUND OR SDL2_FOUND)
-  add_subdirectory(platform/sdl)
-  if(SDL3_FOUND)
-    add_subdirectory(platform/gl)
+  add_executable(ez2gfxdemo tools/ez2gfxdemo.c)
+  target_link_libraries(ez2gfxdemo PRIVATE ez2platform_gl)
+
+  # RUNNING A PLUGIN - the spawn, the pipe, and the three ways it goes
+  # wrong. Self-spawning, so it needs no interpreter and runs identically as
+  # a Windows binary under wine.
+  add_executable(test_plugin tests/test_plugin.c)
+  target_link_libraries(test_plugin PRIVATE ez2platform_gl)
+  add_test(NAME plugin_process COMMAND test_plugin)
+  set_tests_properties(plugin_process PROPERTIES
+    PASS_REGULAR_EXPRESSION "PASSED"
+    FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+
+  # THE CHANNEL RESOLVER, which is backend code and cannot live in ez2core:
+  # a channel is the OR of its bindings, and an event carries the time it
+  # arrived. Needs no window and no device.
+  add_executable(test_inputchannel tests/test_inputchannel.c)
+  target_link_libraries(test_inputchannel PRIVATE ez2platform_gl)
+  add_test(NAME input_channel COMMAND test_inputchannel)
+  set_tests_properties(input_channel PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy"
+    PASS_REGULAR_EXPRESSION "PASSED|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+
+  # A voice is a LANE, not a sample - see the test's own header.
+  add_executable(test_audiochannel tests/test_audiochannel.c)
+  target_link_libraries(test_audiochannel PRIVATE ez2platform_gl)
+  add_test(NAME audio_channel COMMAND test_audiochannel)
+  set_tests_properties(audio_channel PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=offscreen"
+    PASS_REGULAR_EXPRESSION "PASSED|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+
+  # The background animation: .str clips and the .scr that sequences them.
+  add_executable(ez2bga tools/ez2bga.c)
+  target_link_libraries(ez2bga PRIVATE ez2scene ez2platform_gl ez2core m)
+  if(FFMPEG_FOUND)
+    target_link_libraries(ez2bga PRIVATE ez2media)
+    target_compile_definitions(ez2bga PRIVATE EZ2_HAVE_VIDEO=1)
   endif()
-  # THE FALLBACK BACKEND IS ONLY A SECOND OPINION IF SOMETHING RUNS ON IT.
-  # ez2bga needs no input, so it builds against either - which makes it the
-  # cross-backend check: the same scene, drawn twice, compared as pixels.
-  if(EZ2_RENDERER STREQUAL "sdlrenderer")
-    add_executable(ez2bga tools/ez2bga.c)
-    target_link_libraries(ez2bga PRIVATE ez2scene ez2platform_sdl ez2core m)
 
-    # And the player itself, now that the fallback has an input path.
-    add_executable(ez2play tools/ez2play.c)
-    add_dependencies(ez2play ez2_version)
-    target_include_directories(ez2play PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
-    target_link_libraries(ez2play PRIVATE ez2scene ez2platform_sdl ez2core m)
-
-    add_executable(ez2lights tools/ez2lights.c)
-    target_link_libraries(ez2lights PRIVATE ez2platform_sdl ez2core)
-
-    add_executable(ez2input tools/ez2input.c)
-    target_link_libraries(ez2input PRIVATE ez2platform_sdl ez2core)
-
-    # The same invariant the GL build checks, on the other backend. If the two
-    # ever disagree the shared core is not the shared core.
-    add_test(NAME play_autoplay_sdl
-             COMMAND ez2play --auto --fast --frames 20000)
-    set_tests_properties(play_autoplay_sdl PROPERTIES
-      SKIP_RETURN_CODE 77
-      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
-      PASS_REGULAR_EXPRESSION "AUTOPLAY PERFECT")
-    if(FFMPEG_FOUND)
-      target_link_libraries(ez2bga PRIVATE ez2media)
-      target_compile_definitions(ez2bga PRIVATE EZ2_HAVE_VIDEO=1)
-    endif()
-  endif()
-
-  if(EZ2_RENDERER STREQUAL "gl" AND SDL3_FOUND)
-    add_executable(ez2gfxdemo tools/ez2gfxdemo.c)
-    target_link_libraries(ez2gfxdemo PRIVATE ez2platform_gl)
-
-    # RUNNING A PLUGIN - the spawn, the pipe, and the three ways it goes
-    # wrong. Self-spawning, so it needs no interpreter and runs identically as
-    # a Windows binary under wine.
-    add_executable(test_plugin tests/test_plugin.c)
-    target_link_libraries(test_plugin PRIVATE ez2platform_gl)
-    add_test(NAME plugin_process COMMAND test_plugin)
-    set_tests_properties(plugin_process PROPERTIES
-      PASS_REGULAR_EXPRESSION "PASSED"
-      FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
-
-    # THE CHANNEL RESOLVER, which is backend code and cannot live in ez2core:
-    # a channel is the OR of its bindings, and an event carries the time it
-    # arrived. Needs no window and no device.
-    add_executable(test_inputchannel tests/test_inputchannel.c)
-    target_link_libraries(test_inputchannel PRIVATE ez2platform_gl)
-    add_test(NAME input_channel COMMAND test_inputchannel)
-    set_tests_properties(input_channel PROPERTIES
-      SKIP_RETURN_CODE 77
-      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy"
-      PASS_REGULAR_EXPRESSION "PASSED|SKIP"
-      FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
-
-    # A voice is a LANE, not a sample - see the test's own header.
-    add_executable(test_audiochannel tests/test_audiochannel.c)
-    target_link_libraries(test_audiochannel PRIVATE ez2platform_gl)
-    add_test(NAME audio_channel COMMAND test_audiochannel)
-    set_tests_properties(audio_channel PROPERTIES
-      SKIP_RETURN_CODE 77
-      ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=offscreen"
-      PASS_REGULAR_EXPRESSION "PASSED|SKIP"
-      FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
-
-    # The background animation: .str clips and the .scr that sequences them.
-    add_executable(ez2bga tools/ez2bga.c)
-    target_link_libraries(ez2bga PRIVATE ez2scene ez2platform_gl ez2core m)
-    if(FFMPEG_FOUND)
-      target_link_libraries(ez2bga PRIVATE ez2media)
-      target_compile_definitions(ez2bga PRIVATE EZ2_HAVE_VIDEO=1)
-    endif()
-
-    # A clip has to actually put pixels on the screen. Needs the game, so it
-    # skips itself when EZ2_STR is unset.
-    add_test(NAME bga_render
-             COMMAND ez2bga --frame 17
-                     --shot ${CMAKE_CURRENT_BINARY_DIR}/bga.bmp)
-    if(FFMPEG_FOUND)
-      # The .spv movie decoded and on the screen. Skips without the game.
-      add_test(NAME bga_video
-               COMMAND ez2bga --video --at 20 --frames 3
-                       --shot ${CMAKE_CURRENT_BINARY_DIR}/bgavideo.bmp)
-      set_tests_properties(bga_video PROPERTIES
-        SKIP_RETURN_CODE 77
-        ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
-        # "held frame at" only comes from the video path, so this test cannot
-        # pass by rendering something else.
-        PASS_REGULAR_EXPRESSION "held frame at")
-    endif()
-
-    # A whole SCENE: ten sections against one clock, composited. Its own env
-    # var, so it cannot pass by rendering what another test named.
-    add_test(NAME bga_scene
-             COMMAND ez2bga --scene --at 20
-                     --shot ${CMAKE_CURRENT_BINARY_DIR}/bgascene.bmp)
-    set_tests_properties(bga_scene PROPERTIES
+  # A clip has to actually put pixels on the screen. Needs the game, so it
+  # skips itself when EZ2_STR is unset.
+  add_test(NAME bga_render
+           COMMAND ez2bga --frame 17
+                   --shot ${CMAKE_CURRENT_BINARY_DIR}/bga.bmp)
+  if(FFMPEG_FOUND)
+    # The .spv movie decoded and on the screen. Skips without the game.
+    add_test(NAME bga_video
+             COMMAND ez2bga --video --at 20 --frames 3
+                     --shot ${CMAKE_CURRENT_BINARY_DIR}/bgavideo.bmp)
+    set_tests_properties(bga_video PROPERTIES
       SKIP_RETURN_CODE 77
       ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
-      PASS_REGULAR_EXPRESSION "clips drawn"
-      FAIL_REGULAR_EXPRESSION "0 clips drawn|MISSING")
-
-    set_tests_properties(bga_render PROPERTIES
-      SKIP_RETURN_CODE 77
-      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
-      PASS_REGULAR_EXPRESSION "screenshot: written"
-      FAIL_REGULAR_EXPRESSION "textures: 0 of")
-
-    # The first thing in the port that is a game rather than a tool.
-    add_executable(ez2play tools/ez2play.c)
-    add_dependencies(ez2play ez2_version)
-    target_include_directories(ez2play PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
-    # ez2scene BEFORE the platform library: scene/lights.c calls the seam's
-    # ezLights*, and a static archive listed first cannot be revisited for a
-    # symbol a later archive turns out to need.
-    target_link_libraries(ez2play PRIVATE ez2scene ez2platform_gl ez2core m)
-
-    # The lamp binding helper - 2EZConfig's light page as a command line. It
-    # needs the HID half of the platform layer and nothing else; it opens no
-    # window, so it runs on a cabinet over ssh.
-    add_executable(ez2lights tools/ez2lights.c)
-    target_link_libraries(ez2lights PRIVATE ez2platform_gl ez2core)
-
-    # The input side of the same job: find a controller's button numbers, and
-    # bind them. --watch needs the event pump, so it links the whole backend.
-    add_executable(ez2input tools/ez2input.c)
-    target_link_libraries(ez2input PRIVATE ez2platform_gl ez2core)
-
-    # The whole loop, end to end: an auto-play run must judge every note KOOL
-    # and score exactly the theoretical maximum. Needs the game, so it skips
-    # itself when EZ2_CHART is unset.
-    add_test(NAME play_autoplay
-             COMMAND ez2play --auto --fast --frames 20000)
-    set_tests_properties(play_autoplay PROPERTIES
-      SKIP_RETURN_CODE 77
-      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
-      PASS_REGULAR_EXPRESSION "AUTOPLAY PERFECT")
-    # The BGA behind the notes. Asserts on "bga: loaded" so it cannot pass on
-    # a song that simply has no scene - 153 of the library's 436 do not.
-    add_test(NAME play_bga
-             COMMAND ez2play --auto --fast --bga --frames 4000)
-    set_tests_properties(play_bga PROPERTIES
-      SKIP_RETURN_CODE 77
-      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
-      PASS_REGULAR_EXPRESSION "bga: scene")
-
-    # The VIDEO background inside the play loop, which is a different path
-    # from bga_video (the decoder alone) and from play_bga (the .str scene).
-    # It names a song rather than taking one from the environment, because
-    # which songs have a movie is a property of the library, not of the run:
-    # 152 of 436 do, and 10asterios is one.
-    add_test(NAME play_bga_video
-             COMMAND ez2play --select --mode StreetMix --song 10asterios
-                     --auto --fast --bga --frames 2)
-    set_tests_properties(play_bga_video PROPERTIES
-      SKIP_RETURN_CODE 77
-      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
-      PASS_REGULAR_EXPRESSION "bga: video")
-
-    # THE WHOLE SESSION, driven by nobody: three stages and the runner's own
-    # ending, now that ez2/session.c decides the flow. --song preselects the
-    # first stage; --auto makes song select PICK when its frame budget runs
-    # out rather than quitting, which is what lets stages 2 and 3 happen with
-    # nobody at the keyboard. It writes nothing: --select does not imply
-    # --save.
-    #
-    # A session that stops after ONE stage would pass any check that only
-    # looks for a screenshot, which is what this test used to do - so the
-    # assertion is the ending, and the failure regex is the two wrong endings.
-    add_test(NAME play_session
-             COMMAND ez2play --select --mode StreetMix --song babydance
-                     --tier hd --auto --fast --frames 4
-                     --shot ${CMAKE_CURRENT_BINARY_DIR}/session.bmp)
-    set_tests_properties(play_session PROPERTIES
-      SKIP_RETURN_CODE 77
-      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
-      PASS_REGULAR_EXPRESSION "session: all stages played"
-      FAIL_REGULAR_EXPRESSION "session: left song select|GAME OVER")
-    # THE ATTRACT SCREEN, and the only test that walks it. play_session and
-    # play_course both pass --mode, and that skips run_title entirely - so
-    # until this existed the suite said nothing at all about the title, and
-    # the three defects it shipped with were all found by eye: an animation
-    # frozen on cell 0, bright art flickering black under a colour key the
-    # game does not have, and a logo chart nobody opened.
-    #
-    # None of the three changes the exit code, and none of them stops a
-    # screenshot being written - so the probe reads the FRAMEBUFFER back
-    # (ezFrameLuma) and judges itself, printing "title: ok" or "title: FAIL
-    # <why>". Its thresholds live in ez2play.c next to the measurements they
-    # came from. Each was checked by putting the defect back: dropping the
-    # logo gives "a chart did not open", stubbing ez2_str_cell to return the
-    # raw texture_id gives "the picture never changes", and passing
-    # allow_white = 1 to the colour key gives "the picture jumps".
-    add_test(NAME title_screen COMMAND ez2play --title-probe --fast)
-    set_tests_properties(title_screen PROPERTIES
-      SKIP_RETURN_CODE 77
-      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
-      PASS_REGULAR_EXPRESSION "title: ok"
-      FAIL_REGULAR_EXPRESSION "title: FAIL")
-    # A RADIO COURSE, which has no song table at all - four stages from
-    # stage.ini, which is the only four-stage path in the game and so the only
-    # thing that exercises MaxBaseStage=4 end to end. --seed fixes the pool
-    # draw; without one it follows the clock, as the game does.
-    add_test(NAME play_course
-             COMMAND ez2play --select --mode 5RadioMix --course 5d
-                     --auto --fast --frames 4)
-    set_tests_properties(play_course PROPERTIES
-      SKIP_RETURN_CODE 77
-      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
-      PASS_REGULAR_EXPRESSION "stage 4 of 4"
-      FAIL_REGULAR_EXPRESSION "no song table|no course|no chart for stage")
-
-    add_test(NAME gfx_smoke
-             COMMAND ez2gfxdemo --frames 2 --shot ${CMAKE_CURRENT_BINARY_DIR}/smoke.bmp)
-    set_tests_properties(gfx_smoke PROPERTIES
-      SKIP_RETURN_CODE 77
-      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
-      PASS_REGULAR_EXPRESSION "screenshot: written"
-      FAIL_REGULAR_EXPRESSION "FAILED|blank frame")
+      # "held frame at" only comes from the video path, so this test cannot
+      # pass by rendering something else.
+      PASS_REGULAR_EXPRESSION "held frame at")
   endif()
+
+  # A whole SCENE: ten sections against one clock, composited. Its own env
+  # var, so it cannot pass by rendering what another test named.
+  add_test(NAME bga_scene
+           COMMAND ez2bga --scene --at 20
+                   --shot ${CMAKE_CURRENT_BINARY_DIR}/bgascene.bmp)
+  set_tests_properties(bga_scene PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "clips drawn"
+    FAIL_REGULAR_EXPRESSION "0 clips drawn|MISSING")
+
+  set_tests_properties(bga_render PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "screenshot: written"
+    FAIL_REGULAR_EXPRESSION "textures: 0 of")
+
+  # The first thing in the port that is a game rather than a tool.
+  add_executable(ez2play tools/ez2play.c)
+  add_dependencies(ez2play ez2_version)
+  target_include_directories(ez2play PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
+  # ez2scene BEFORE the platform library: scene/lights.c calls the seam's
+  # ezLights*, and a static archive listed first cannot be revisited for a
+  # symbol a later archive turns out to need.
+  target_link_libraries(ez2play PRIVATE ez2scene ez2platform_gl ez2core m)
+
+  # The lamp binding helper - 2EZConfig's light page as a command line. It
+  # needs the HID half of the platform layer and nothing else; it opens no
+  # window, so it runs on a cabinet over ssh.
+  add_executable(ez2lights tools/ez2lights.c)
+  target_link_libraries(ez2lights PRIVATE ez2platform_gl ez2core)
+
+  # The input side of the same job: find a controller's button numbers, and
+  # bind them. --watch needs the event pump, so it links the whole backend.
+  add_executable(ez2input tools/ez2input.c)
+  target_link_libraries(ez2input PRIVATE ez2platform_gl ez2core)
+
+  # The whole loop, end to end: an auto-play run must judge every note KOOL
+  # and score exactly the theoretical maximum. Needs the game, so it skips
+  # itself when EZ2_CHART is unset.
+  add_test(NAME play_autoplay
+           COMMAND ez2play --auto --fast --frames 20000)
+  set_tests_properties(play_autoplay PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "AUTOPLAY PERFECT")
+  # The BGA behind the notes. Asserts on "bga: loaded" so it cannot pass on
+  # a song that simply has no scene - 153 of the library's 436 do not.
+  add_test(NAME play_bga
+           COMMAND ez2play --auto --fast --bga --frames 4000)
+  set_tests_properties(play_bga PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "bga: scene")
+
+  # The VIDEO background inside the play loop, which is a different path
+  # from bga_video (the decoder alone) and from play_bga (the .str scene).
+  # It names a song rather than taking one from the environment, because
+  # which songs have a movie is a property of the library, not of the run:
+  # 152 of 436 do, and 10asterios is one.
+  add_test(NAME play_bga_video
+           COMMAND ez2play --select --mode StreetMix --song 10asterios
+                   --auto --fast --bga --frames 2)
+  set_tests_properties(play_bga_video PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "bga: video")
+
+  # THE WHOLE SESSION, driven by nobody: three stages and the runner's own
+  # ending, now that ez2/session.c decides the flow. --song preselects the
+  # first stage; --auto makes song select PICK when its frame budget runs
+  # out rather than quitting, which is what lets stages 2 and 3 happen with
+  # nobody at the keyboard. It writes nothing: --select does not imply
+  # --save.
+  #
+  # A session that stops after ONE stage would pass any check that only
+  # looks for a screenshot, which is what this test used to do - so the
+  # assertion is the ending, and the failure regex is the two wrong endings.
+  add_test(NAME play_session
+           COMMAND ez2play --select --mode StreetMix --song babydance
+                   --tier hd --auto --fast --frames 4
+                   --shot ${CMAKE_CURRENT_BINARY_DIR}/session.bmp)
+  set_tests_properties(play_session PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "session: all stages played"
+    FAIL_REGULAR_EXPRESSION "session: left song select|GAME OVER")
+  # THE ATTRACT SCREEN, and the only test that walks it. play_session and
+  # play_course both pass --mode, and that skips run_title entirely - so
+  # until this existed the suite said nothing at all about the title, and
+  # the three defects it shipped with were all found by eye: an animation
+  # frozen on cell 0, bright art flickering black under a colour key the
+  # game does not have, and a logo chart nobody opened.
+  #
+  # None of the three changes the exit code, and none of them stops a
+  # screenshot being written - so the probe reads the FRAMEBUFFER back
+  # (ezFrameLuma) and judges itself, printing "title: ok" or "title: FAIL
+  # <why>". Its thresholds live in ez2play.c next to the measurements they
+  # came from. Each was checked by putting the defect back: dropping the
+  # logo gives "a chart did not open", stubbing ez2_str_cell to return the
+  # raw texture_id gives "the picture never changes", and passing
+  # allow_white = 1 to the colour key gives "the picture jumps".
+  add_test(NAME title_screen COMMAND ez2play --title-probe --fast)
+  set_tests_properties(title_screen PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "title: ok"
+    FAIL_REGULAR_EXPRESSION "title: FAIL")
+  # A RADIO COURSE, which has no song table at all - four stages from
+  # stage.ini, which is the only four-stage path in the game and so the only
+  # thing that exercises MaxBaseStage=4 end to end. --seed fixes the pool
+  # draw; without one it follows the clock, as the game does.
+  add_test(NAME play_course
+           COMMAND ez2play --select --mode 5RadioMix --course 5d
+                   --auto --fast --frames 4)
+  set_tests_properties(play_course PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "stage 4 of 4"
+    FAIL_REGULAR_EXPRESSION "no song table|no course|no chart for stage")
+
+  add_test(NAME gfx_smoke
+           COMMAND ez2gfxdemo --frames 2 --shot ${CMAKE_CURRENT_BINARY_DIR}/smoke.bmp)
+  set_tests_properties(gfx_smoke PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "screenshot: written"
+    FAIL_REGULAR_EXPRESSION "FAILED|blank frame")
 else()
-  message(STATUS "ez2port: no SDL found - building core and tools only")
+  message(STATUS "ez2port: no SDL3 found - building core and tools only")
 endif()
 
 # --- tests ------------------------------------------------------------------

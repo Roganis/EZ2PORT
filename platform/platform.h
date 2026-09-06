@@ -4,12 +4,11 @@
 /* The porting seam.
  *
  * Everything the game needs from the machine, expressed without Win32, COM or
- * DirectX. Two implementations are planned:
- *
- *   platform/win32/  - DDraw7 + DSound + DInput, i.e. what the original does.
- *                      Kept as the reference so the port can be diffed against
- *                      the original binary running under Wine.
- *   platform/sdl/    - the portable one.
+ * DirectX. One implementation exists, platform/gl/ (OpenGL 3.3 core on an
+ * SDL3 window), with the machine-facing halves shared in platform/common/.
+ * An SDL_Renderer backend proved the seam first and was retired on
+ * 2026-09-06; a platform/win32/ reference (DDraw7 + DSound + DInput, what the
+ * original does) was planned and never needed.
  *
  * The engine classes that sit on top of this are KGraphics, EzSubsystem and
  * Obj40C180's input half; see docs/PORTING.md section 3 for why those are the

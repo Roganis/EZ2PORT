@@ -34,10 +34,10 @@ below is what it is built from.
   chosen renderer. It emulates the two-stage fixed-function pipeline in one
   shader driven by the sixteen combiner recipes transcribed from `m408130`, so
   all sixteen work rather than the five `SDL_Renderer` can express — and it
-  loads the game's `.abm` textures directly. `platform/sdl/`
-  (`-DEZ2_RENDERER=sdlrenderer`) is the fallback, and **both `ez2bga` and
-  `ez2play` build against either** — which is what makes it a real second
-  opinion rather than a claim. The same scene through both agrees to within
+  loads the game's `.abm` textures directly. It is the only backend: the
+  SDL_Renderer fallback that proved the seam was retired on 2026-09-06 once it
+  had nothing left to prove and every renderer change was being paid twice.
+  While it existed the same scene through both agreed to within
   blending and filtering (1.9% of pixels, mean channel-sum difference 6 of
   765), and the same chart autoplays to the same score, combo and grade on
   both. Input and audio are backend-independent and live in
@@ -315,8 +315,7 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     tools/ez2gfxdemo.c    drives the platform seam; also the headless smoke test
     tests/                golden-file (self-contained) and oracle (skippable)
     platform/platform.h   the seam - everything the game needs from the machine
-    platform/gl/          the OpenGL 3.3 core backend (default)
-    platform/sdl/         the SDL_Renderer backend (fallback)
+    platform/gl/          the OpenGL 3.3 core backend
     media/video.[ch]      .spv (ASF/WMV) decoding, via ffmpeg - its own target
     scene/bga.[ch]        the .scr scene composited - ten sections, one clock
     scene/lights.[ch]     the lamp path wired up: model + bindings + hardware

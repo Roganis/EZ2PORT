@@ -258,19 +258,6 @@ is a small number of places because every draw already funnels through them:
 | 836 | `ezFillRect` | it computes its own scissor from `g_out_*` (859-865); the transform goes in there too |
 | 983, 1006 | `ezFrameLuma`, `ezScreenShot` | read back the canvas size |
 
-*`platform/sdl/sdl_platform.c`*
-
-| line | what |
-| --- | --- |
-| 39-40 | `EZ_SCREEN_W/H` -> canvas variables |
-| 74, 138, 151 | `SDL_SetRenderLogicalPresentation` takes the canvas |
-| 417, 437, 460, 490, 548, 619 | `ezDrawRect`, `ezDrawRectV`, `ezDrawTex`, `ezFillRect`, `ezDrawQuad`, `ezDrawText` - the same transform |
-
-The `479.0f` in `flip_edges` (`gl_platform.c:676`) is a *vertical* constant and
-stays exactly as it is; it is the original's own off-by-one
-(`KGraphics::m40a6a0` @0x40a6a0 mirrors about 480, `drawRect` @0x40a4c0 about
-479) and nothing here touches y.
-
 ### 6b. The policy (`ez2/layout.c`, new) - DONE
 
 ```c
