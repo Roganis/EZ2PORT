@@ -1,0 +1,1532 @@
+/* ez2play/main.c - the command line and the session loop.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../../LICENSE.
+ */
+#include "ez2play.h"
+
+
+
+int main(int argc, char **argv)
+{
+    /* the port's own Roboto Bold sits in fonts/ beside the executable (the
+     * build copies it there) or in the source tree's third_party/ */
+    if (argc > 0 && argv[0]) {
+        char exe_dir[1024];
+        char *slash;
+
+        snprintf(exe_dir, sizeof exe_dir, "%s", argv[0]);
+        slash = strrchr(exe_dir, '/');
+#ifdef _WIN32
+        { char *bs = strrchr(exe_dir, '\\'); if (bs && (!slash || bs > slash)) slash = bs; }
+#endif
+        if (slash) { *slash = 0; ez2_ttf_set_dir(exe_dir); }
+        else ez2_ttf_set_dir(".");
+        snprintf(g_exe_dir, sizeof g_exe_dir, "%s", slash ? exe_dir : ".");
+    }
+    const char *exe = 0, *chart_path = 0, *root = 0, *shot = 0;
+    const char *audio_excl = 0, *audio_device = 0;
+    int audio_backend = -1;
+    int auto_play = 0, frame_limit = -1, fast = 0, save = 0;
+    const char *player = "EZ2AC_FN";
+    /* --speed IS THE DIAL NOW, not a pixel rate. The field scrolls in chart
+     * ticks (ez2/scroll.h), so pixels-per-millisecond was never a thing the
+     * game had; what it has is a percent. A value under 50 is read as a
+     * multiplier (2.5 -> 250%) because that is how a player says it, and 50
+     * is the dial's own floor so the two cannot be confused. */
+    int speed_pct = -1;
+    /* PLAYER TWO'S SET, as the command line leaves it: UNSET wherever they
+     * said nothing, which is what makes "2P chose nothing" different from "2P
+     * chose the default" - ez2/playeropts.h. play_chart resolves it against
+     * 1P's before reading either. */
+    ez2_player_opts p2opts;
+    const char *p2_order_arg = 0;
+    const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0, *keys_path = 0;
+    const char *songs_arg = 0, *import_arg = 0, *hd_arg = 0;
+    const char *text_arg = 0, *lang_arg = 0;
+    char root_here[1024];
+    int  exe_found = 0;          /* discovered here, not named with --exe */
+    char log_default[sizeof root_here + 32];
+    const char *log_path = 0, *plugin_cmd = 0;
+    char picked[1024];
+    ez2_songdb db;
+    /* -1 = ask the operator's EZ2AC.ini (UseBackground), which is what the
+     * game does; --bga and --no-bga override it either way. */
+    int select_mode = 0, have_db = 0, want_bga = -1, speed_index = -1;
+    int test_menu = 0;
+    int players = 1, black = 0, note_style = 0, list_audio = 0;
+    /* -1 = "not named on the command line", so the settings file's value
+     * stands. Every one of these has a row on the test menu's PORT SETTINGS
+     * page; the flags are for a one-off run. */
+    int wide = -1, bga_mode = -1, ui_mode = -1, fullscreen = -1;
+    int pick_channel = 0;
+    const char *order_arg = 0;
+    int order_opt = EZ2_OPT_NONE, order_seed_set = 0;
+    unsigned order_seed = 0;
+    const char *course_arg = 0, *seed_arg = 0;
+    ez2_stageini courses;
+    const ez2_course *course = 0;
+    int have_courses = 0;
+    int i, rc;
+
+    /* BEFORE THE ARGUMENTS ARE READ, because --p2-* writes into it. */
+    ez2_player_opts_unset(&p2opts);
+
+    for (i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--exe") == 0 && i + 1 < argc)        exe = argv[++i];
+        else if (strcmp(argv[i], "--song") == 0 && i + 1 < argc) song_arg = argv[++i];
+        else if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc) mode_arg = argv[++i];
+        else if (strcmp(argv[i], "--songs") == 0 && i + 1 < argc) songs_arg = argv[++i];
+        else if (strcmp(argv[i], "--import") == 0 && i + 1 < argc) import_arg = argv[++i];
+        else if (strcmp(argv[i], "--hd") == 0 && i + 1 < argc)     hd_arg = argv[++i];
+        else if (strcmp(argv[i], "--text") == 0 && i + 1 < argc)   text_arg = argv[++i];
+        else if (strcmp(argv[i], "--lang") == 0 && i + 1 < argc)   lang_arg = argv[++i];
+        else if (strcmp(argv[i], "--tier") == 0 && i + 1 < argc) tier_arg = argv[++i];
+        else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)  root = argv[++i];
+        else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) {
+            double v = atof(argv[++i]);
+            speed_pct = (int)(v < 50.0 ? v * 100.0 + 0.5 : v + 0.5);
+        }
+        else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) frame_limit = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc)  shot = argv[++i];
+        else if (strcmp(argv[i], "--shot-skip") == 0 && i + 1 < argc)
+            g_shot_skip = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--screen") == 0 && i + 1 < argc)
+            g_screen_want = argv[++i];
+        else if (strcmp(argv[i], "--audio-devices") == 0)
+            list_audio = 1;
+        else if (strcmp(argv[i], "--audio-backend") == 0 && i + 1 < argc) {
+            const char *m = argv[++i];
+            audio_backend = strcmp(m, "asio") == 0      ? EZ2_AUDIO_ASIO
+                          : strcmp(m, "exclusive") == 0 ? EZ2_AUDIO_EXCLUSIVE
+                          : strcmp(m, "shared") == 0    ? EZ2_AUDIO_SHARED
+                                                        : -1;
+            if (audio_backend < 0) {
+                fprintf(stderr, "ez2play: --audio-backend takes shared, "
+                                "exclusive or asio, not '%s'\n", m);
+                return 2;
+            }
+        }
+        else if (strcmp(argv[i], "--audio-device") == 0 && i + 1 < argc)
+            audio_device = argv[++i];
+        else if (strcmp(argv[i], "--audio-exclusive") == 0)
+            audio_excl = (i + 1 < argc && argv[i + 1][0] != '-')
+                             ? argv[++i] : EZ_EXCL_DEFAULT;
+        else if (strcmp(argv[i], "--title-probe") == 0)
+            g_title_probe = select_mode = auto_play = 1;
+        else if (strcmp(argv[i], "--auto") == 0)                  auto_play = 1;
+        else if (strcmp(argv[i], "--fast") == 0)                  fast = g_pace_fast = 1;
+        else if (strcmp(argv[i], "--save") == 0)                  save = 1;
+        else if (strcmp(argv[i], "--select") == 0)                select_mode = 1;
+        else if (strcmp(argv[i], "--course") == 0 && i + 1 < argc) course_arg = argv[++i];
+        else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc)   seed_arg = argv[++i];
+        else if (strcmp(argv[i], "--bga") == 0)                   want_bga = 1;
+        else if (strcmp(argv[i], "--no-bga") == 0)                want_bga = 0;
+        else if (strcmp(argv[i], "--test") == 0)                  test_menu = 1;
+        else if (strcmp(argv[i], "--speed-index") == 0 && i + 1 < argc)
+            speed_index = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--order") == 0 && i + 1 < argc)
+            order_arg = argv[++i];
+        else if (strcmp(argv[i], "--order-seed") == 0 && i + 1 < argc) {
+            order_seed = (unsigned)strtoul(argv[++i], 0, 0);
+            order_seed_set = 1;
+        }
+        else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc)  keys_path = argv[++i];
+        else if (strcmp(argv[i], "--log") == 0 && i + 1 < argc)   log_path = argv[++i];
+        else if (strcmp(argv[i], "--plugin") == 0 && i + 1 < argc) plugin_cmd = argv[++i];
+        else if (strcmp(argv[i], "--p2-note-style") == 0 && i + 1 < argc)
+            p2opts.note_style = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--p2-order") == 0 && i + 1 < argc)
+            p2_order_arg = argv[++i];
+        else if (strcmp(argv[i], "--p2-black") == 0)
+            p2opts.black = 1;
+        else if (strcmp(argv[i], "--p2-speed") == 0 && i + 1 < argc) {
+            p2opts.speed_pct = atoi(argv[++i]);
+            if (p2opts.speed_pct < 50 || p2opts.speed_pct > 999) {
+                fprintf(stderr, "ez2play: --p2-speed takes a percent from 50 "
+                                "to 999, not '%s'\n", argv[i]);
+                return 2;
+            }
+        }
+        else if (strcmp(argv[i], "--players") == 0 && i + 1 < argc)
+            players = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--wide") == 0 && i + 1 < argc) {
+            wide = atoi(argv[++i]);
+            if (wide < 0 || wide > 2) {
+                fprintf(stderr, "ez2play: --wide takes 0 (640x480), "
+                                "1 (854x480) or 2 (1440x1080 window), "
+                                "not '%s'\n", argv[i]);
+                return 2;
+            }
+        }
+        else if (strcmp(argv[i], "--fullscreen") == 0)             fullscreen = 1;
+        else if (strcmp(argv[i], "--windowed") == 0)               fullscreen = 0;
+        else if (strcmp(argv[i], "--ui-mode") == 0 && i + 1 < argc) {
+            const char *m = argv[++i];
+            ui_mode = strcmp(m, "cover") == 0  ? EZ2_UI_COVER :
+                      strcmp(m, "center") == 0 ? EZ2_UI_CENTER :
+                                                 EZ2_UI_BG;
+        }
+        else if (strcmp(argv[i], "--bga-mode") == 0 && i + 1 < argc) {
+            const char *m = argv[++i];
+            bga_mode = strcmp(m, "native") == 0   ? EZ2_BGA_NATIVE :
+                       strcmp(m, "backdrop") == 0 ? EZ2_BGA_BACKDROP :
+                                                    EZ2_BGA_COVER;
+        }
+        else if (strcmp(argv[i], "--black") == 0)                 black = 1;
+        else if (strcmp(argv[i], "--note-style") == 0 && i + 1 < argc)
+            note_style = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--name") == 0 && i + 1 < argc) { player = argv[++i]; save = 1; }
+        else if (!chart_path)                                     chart_path = argv[i];
+    }
+    if (!exe)        exe        = getenv("EZ2_EXE");
+    if (!chart_path) chart_path = getenv("EZ2_CHART");
+    if (!root)       root       = getenv("EZ2_ROOT");
+    /* AND IF NOBODY SAID, LOOK WHERE WE ARE STANDING. The drop-in case is the
+     * exe copied into the data folder and run with no arguments at all, which
+     * is how it will be started on a cabinet - see ../WINDOWS.md. It probes
+     * for `sound` and `system` beside the executable rather than assuming, so
+     * running out of a build tree still behaves exactly as before. */
+    if (!root && ezAssetRootHere(root_here, (int)sizeof root_here))
+        root = root_here;
+    if (!exe && root) {
+        exe = find_game_exe(root);
+        exe_found = exe != 0;
+    }
+    /* AND THE SETTINGS GO WITH THE FOLDER. Only when the port really is
+     * running from a data folder - `root_here` is set by the probe above and
+     * by nothing else, so `--root` pointing at a data tree does NOT move a
+     * developer's settings out of ~/.config. ez2/cfgdir.h argues the case;
+     * the short version is that the game's own EZ2AC.ini lives in the data
+     * folder, and a cabinet copied to a second cabinet should arrive with its
+     * bindings. */
+    if (root && root == root_here) {
+        char cfgdir[sizeof root_here + 16];
+
+        /* AND NO ARGUMENTS MEANS THE ARCADE. Dropped into a data folder and
+         * started bare, the port is the cabinet's game: title, mode select,
+         * session, and back - the loop `--select` without `--mode` runs.
+         * Without this the first cabinet start printed the usage text and
+         * no window (the owner, 2026-09-05, from the cab). A chart, a mode
+         * or --test named on the line still wins. */
+        if (!chart_path && !mode_arg && !test_menu) {
+            select_mode = 1;
+            /* AND THE ARCADE WRITES ITS RANKINGS. `save` was a developer's
+             * opt-in (--save / --name), so a stage that placed never went
+             * to the name entry on the cabinet: "the name entry scene
+             * never appears" (the owner, 2026-09-05). The game's own
+             * sessions always write. */
+            save = 1;
+        }
+
+        snprintf(cfgdir, sizeof cfgdir, "%s/ez2port", root_here);
+        ez2_cfgdir_set(cfgdir);
+
+        /* AND A LOG, but only here: running from a data folder is the cabinet
+         * case, where nobody is watching a console. A developer's run out of a
+         * build tree writes nothing it was not asked to write - `--log` is how
+         * they ask. The three lines below then go to both. */
+        if (!log_path) {
+            snprintf(log_default, sizeof log_default, "%s/ez2play.log",
+                     cfgdir);
+            log_path = log_default;      /* function scope, not this block's */
+        }
+        if (log_path[0]) {
+            ez2_vfs_makedirs(log_path);
+            ezLogOpen(log_path);
+        }
+        ezLogf("root: %s%s\n", root,
+               root == root_here ? " (the folder this executable is in)" : "");
+        if (exe)
+            ezLogf("exe:  %s%s\n", exe,
+                   exe_found ? " (found in the folder)" : "");
+        ezLogf("cfg:  %s\n", cfgdir);
+    } else if (log_path && log_path[0]) {
+        ez2_vfs_makedirs(log_path);
+        ezLogOpen(log_path);
+    }
+    if (!keys_path)  keys_path  = getenv("EZ2_KEYS");
+    /* Set-but-EMPTY is unset - `EZ2_WIDE= ez2play` must not read as Wide=0
+     * and silently override a Wide=1 settings file. An out-of-range value is
+     * ignored with a word, not persisted or blanked onto the menu row. */
+    if (wide < 0 && getenv("EZ2_WIDE") && getenv("EZ2_WIDE")[0]) {
+        wide = atoi(getenv("EZ2_WIDE"));
+        if (wide < 0 || wide > 2) {
+            fprintf(stderr, "ez2play: EZ2_WIDE '%s' ignored - Wide is 0, 1 "
+                            "or 2\n", getenv("EZ2_WIDE"));
+            wide = -1;
+        }
+    }
+
+    if (order_arg) {
+        order_opt = ez2_order_option_parse(order_arg);
+        if (order_opt < 0) {
+            fprintf(stderr, "ez2play: unknown note order '%s' - one of "
+                            "RANDOM SRANDOM PS FR MRANDOM HRANDOM MIRROR "
+                            "MIRROR_A KEY SP, or OFF\n", order_arg);
+            return 2;
+        }
+    }
+    if (p2_order_arg) {
+        p2opts.order = ez2_order_option_parse(p2_order_arg);
+        if (p2opts.order < 0) {
+            fprintf(stderr, "ez2play: unknown note order '%s' for --p2-order "
+                            "- one of RANDOM SRANDOM PS FR MRANDOM HRANDOM "
+                            "MIRROR MIRROR_A KEY SP, or OFF\n", p2_order_arg);
+            return 2;
+        }
+    }
+
+    /* WHICH CARD IS WHICH, before anything is opened - no window, no audio
+     * device, so it answers on a machine that cannot run the game. `hw:0,0`
+     * is card zero and card zero is whatever enumerated first, which is why
+     * this is worth having rather than a documented guess.
+     *
+     * AND IT HAS TO STAY ABOVE THE KEY-TABLE CHECK. "Answers on a machine
+     * that cannot run the game" includes a machine with no usable EZ2AC
+     * executable, which is exactly the machine somebody is setting up when
+     * they need this list. Putting the key check first - which is right for
+     * every other path, see the block below - broke that, and nothing caught
+     * it: no test names --audio-devices, because what it prints is a fact
+     * about the machine. */
+    if (list_audio) {
+        EzAudioDevice dev[EZ2_MAX_AUDIODEV];
+        int n, q;
+
+        /* The settings file is not read until later - this runs before the
+         * usage check so it needs no `--exe` - so read it here to say which
+         * device is already chosen. Marking the current one is most of the
+         * value: the list alone does not tell you whether you already picked. */
+        ez2_portcfg_defaults(&g_cfg);
+        if (ez2_portcfg_path(g_cfg_path, sizeof g_cfg_path))
+            ez2_portcfg_load(g_cfg_path, &g_cfg);
+
+        /* EVERY BACKEND'S LIST, not just the selected one. A person running
+         * this is deciding WHICH backend to use, so showing only the devices
+         * for the one already chosen answers the wrong question - and on
+         * Windows the two lists are completely different things (endpoints
+         * versus drivers) that happen to share a row on the settings page. */
+        int shown = 0;
+
+        for (q = 0; q < 2; q++) {
+            int backend = q == 0 ? EZ2_AUDIO_EXCLUSIVE : EZ2_AUDIO_ASIO;
+            int m = ezAudioDevicesFor(backend, dev, EZ2_MAX_AUDIODEV), k;
+
+            if (m == 0)
+                continue;
+            printf("%s%s:\n\n", shown ? "\n" : "",
+                   backend == EZ2_AUDIO_ASIO ? "ASIO drivers"
+                                             : "playback devices");
+            for (k = 0; k < m; k++)
+                printf("  %-10s %s%s\n", dev[k].id, dev[k].name,
+                       g_cfg.audio == backend &&
+                       strcmp(dev[k].id, g_cfg.audio_device) == 0
+                           ? "   <- settings.ini names this one" : "");
+            shown++;
+        }
+        n = shown;
+
+        if (n == 0) {
+            printf("no %ss found, and no ASIO driver either\n",
+                   EZ_DEVICE_WORD);
+            return 1;
+        }
+        if (g_cfg.audio_device[0] == 0)
+            printf("\nsettings.ini names no device, so each backend would "
+                   "choose for itself.\n");
+        /* No device is suggested by name here on purpose: which one is right
+         * is a fact about the cabinet's wiring, and picking one out of the
+         * list for the reader would be the same guess the default already
+         * makes wrongly. */
+        printf("\nPick a path and a device with:\n"
+               "  ez2play --audio-backend shared|exclusive|asio "
+               "[--audio-device <id above>]\n"
+               "or on the TEST MENU's PORT SETTINGS page, AUDIO and "
+               "AUDIO DEVICE.\n");
+        return 0;
+    }
+
+    /* THE KEY TABLES, CHECKED HERE RATHER THAN DEEP IN THE RUN. `load_keys`
+     * has always done this and always said the right thing, but it was called
+     * after the song table had already been opened - and the song table is
+     * ENCRYPTED with the same tables, so a wrong `--exe` failed first as
+     *
+     *     ez2play: no song table for mode 'StreetMix' under <folder>
+     *
+     * which blames the mode, or the folder, or the game's data - anything but
+     * the one thing that was actually wrong. Checked before the first thing
+     * that depends on it, the message names the executable instead. (Pointing
+     * --exe at 2EZConfig.exe is how this was found; on the drop-in path
+     * find_game_exe never picks a wrong one, but a person naming it can.) */
+    if (exe && !load_keys(exe))
+        return 2;
+
+    /* NAME A SONG INSTEAD OF A PATH, which is what select does. The table
+     * gives the chart folder and the tiers the mode offers; see
+     * ez2/songdb.h. A chart path still works and still wins. */
+    /* THE PORT'S SETTINGS, before the window exists - AND BEFORE THE HD PACK
+     * AND THE NATIVE TEXT BELOW, which read g_cfg. This block sat after them
+     * from the day the text landed (2026-09-04), so `Language = fr` in the
+     * file was read into g_cfg only after the strings had been chosen: the
+     * game came up in Korean on every boot, and only --lang, EZ2_LANG or the
+     * TEST MENU row (which reloads) ever translated it. The row also wrote a
+     * one-run --lang into g_cfg.language before g_cfg_saved was taken, so the
+     * flag leaked into the file. Both fixed by the order.
+     *
+     * The file is the port's own (~/.config/ez2port/settings.ini) and the
+     * game's EZ2AC.ini is not read for any of this - see ../ez2/portcfg.h.
+     * A flag beats the file, so a one-off run needs no edit and an edit
+     * needs no flag. Everything defaults to what the port did before any of
+     * it existed: 640x480, shared audio. */
+    ez2_portcfg_defaults(&g_cfg);
+    if (ez2_portcfg_path(g_cfg_path, sizeof g_cfg_path))
+        ez2_portcfg_load(g_cfg_path, &g_cfg);
+    /* The file's own values, BEFORE the flags land on g_cfg - this copy is
+     * what the settings page writes back, so a one-run flag never leaks into
+     * the file. */
+    g_cfg_saved = g_cfg;
+    if (wide >= 0)
+        g_cfg.wide = wide;
+    if (bga_mode >= 0)
+        g_cfg.bga_mode = bga_mode;
+    if (ui_mode >= 0)
+        g_cfg.ui_mode = ui_mode;
+    if (fullscreen >= 0)
+        g_cfg.fullscreen = fullscreen;
+    if (audio_excl) {
+        g_cfg.audio = EZ2_AUDIO_EXCLUSIVE;
+        if (audio_excl[0])
+            snprintf(g_cfg.audio_device, sizeof g_cfg.audio_device, "%s",
+                     audio_excl);
+    }
+    if (audio_backend >= 0) {
+        g_cfg.audio = audio_backend;
+        /* --audio-backend on its own does NOT clear a device the settings
+         * file names: switching path and keeping the card is the common
+         * case. --audio-device is how you change that. */
+    }
+    if (audio_device)
+        snprintf(g_cfg.audio_device, sizeof g_cfg.audio_device, "%s",
+                 audio_device);
+
+    /* WHICH BUILD THIS IS - the first line of every log, and the number the
+     * title's version digits show (cmake/version.cmake). */
+    if (EZ2PORT_BUILD > 0)
+        printf("ez2play build %d (%s%s)\n", EZ2PORT_BUILD, EZ2PORT_GIT, EZ2PORT_DIRTY);
+    /* THE HD PACK: --hd DIR, else `hd/` beside the executable when it exists
+     * (UPSCALING.md route C; tools/hdpack.py builds one). Never required,
+     * never replacing the game's files. */
+    {
+        char hd[1024], probe[1024];
+
+        if (hd_arg)
+            snprintf(hd, sizeof hd, "%s", hd_arg);
+        else
+            snprintf(hd, sizeof hd, "%s/hd", g_exe_dir[0] ? g_exe_dir : ".");
+        if (hd_arg || ez2_vfs_subdirs(hd, probe, sizeof probe, 1) > 0) {
+            ezHdPackSet(hd);
+            printf("hd pack: %s\n", hd);
+        }
+    }
+    /* NATIVE TEXT: --text DIR, else `text/` beside the executable (TEXT.md,
+     * ez2/textspec.h) - the plain-text plates the port renders itself, at
+     * the window's scale. `--text none` turns it off. --lang, EZ2_LANG or
+     * Language= in settings.ini picks the strings file. */
+    {
+        const char *env_lang = getenv("EZ2_LANG");
+        const char *lang = lang_arg ? lang_arg
+                         : (env_lang && env_lang[0]) ? env_lang : g_cfg.language;
+        int n = 0;
+
+        if (text_arg)
+            snprintf(g_text_dir, sizeof g_text_dir, "%s", text_arg);
+        else
+            snprintf(g_text_dir, sizeof g_text_dir, "%s/text", g_exe_dir[0] ? g_exe_dir : ".");
+        /* a one-run override shows on the test menu's LANGUAGE row as what is
+         * in force; g_cfg_saved keeps the file's own value */
+        if (lang != g_cfg.language)
+            snprintf(g_cfg.language, sizeof g_cfg.language, "%s", lang);
+        if (!text_arg || strcmp(text_arg, "none") != 0)
+            n = ez2_textspec_load(g_text_dir, lang);
+        if (n)
+            printf("native text: %d plates from %s%s%s\n", n, g_text_dir,
+                   lang && lang[0] ? ", language " : "", lang && lang[0] ? lang : "");
+    }
+    /* USER SONGS: --songs DIR, else the config directory's `songs/` when it
+     * exists (usersongs.h; the packages tools/bmson2ez.py writes). */
+    {
+        char songs_dir[2048];
+
+        if (songs_arg)
+            snprintf(songs_dir, sizeof songs_dir, "%s", songs_arg);
+        else if (ez2_cfgdir())
+            snprintf(songs_dir, sizeof songs_dir, "%s/songs", ez2_cfgdir());
+        else
+            songs_dir[0] = 0;
+        if (songs_dir[0]) {
+            char probe[2048];
+            if (songs_arg || import_arg ||
+                ez2_vfs_subdirs(songs_dir, probe, sizeof probe, 1) > 0) {
+                ez2_usersongs_set_root(songs_dir);
+                printf("user songs: %s\n", songs_dir);
+            }
+        }
+        /* A bmson folder dropped into that root converts itself on the next
+         * start (bmson.h); --import FOLDER converts one now and exits. */
+        g_import_root = root;
+        if (root) {
+            ez2_usersongs_set_importer(import_bmson);
+            ez2_usersongs_set_progress(import_progress, 0);
+        }
+        if (import_arg) {
+            char key[16];
+            int n;
+
+            if (!ez2_usersongs_root()) {
+                fprintf(stderr, "ez2play: --import needs a --songs folder to write into\n");
+                return 2;
+            }
+            n = import_bmson(import_arg, ez2_usersongs_root(), key, sizeof key);
+            printf("import: %s\n", n ? "done" : "nothing converted");
+            return n ? 0 : 1;
+        }
+    }
+
+    if (!chart_path && song_arg && root && mode_arg) {
+        ez2_songdb db;
+
+        if (ez2_songdb_open_for_mode(root, mode_arg, exe, &db) == EZ2_SONGDB_OK) {
+            order_by_allsong(root, mode_arg, exe, &db);
+            const ez2_song_entry *e = ez2_songdb_find(&db, song_arg);
+            ez2_song_chart ch[EZ2_SONGDB_STEPS];
+            int k, want = ez2_songdb_tier_from_name(tier_arg), m;
+
+            if (e && (k = ez2_songdb_charts(root, e, mode_arg, 1, ch,
+                                            EZ2_SONGDB_STEPS)) > 0) {
+                for (m = 0; m < k; m++)
+                    if (want < 0 || ch[m].tier == want) {
+                        snprintf(picked, sizeof picked, "%s", ch[m].path);
+                        chart_path = picked;
+                        break;
+                    }
+            }
+            if (!chart_path)
+                fprintf(stderr, "ez2play: no %s chart for '%s'%s%s\n", mode_arg,
+                        song_arg, tier_arg ? " at tier " : "",
+                        tier_arg ? tier_arg : "");
+            ez2_songdb_free(&db);
+        } else {
+            fprintf(stderr, "ez2play: no song table for mode '%s' under %s\n",
+                    mode_arg, root);
+        }
+    }
+
+    /* --select browses a mode's table instead of naming one chart, so the
+     * "no chart" check below must not fire for it. WITHOUT --mode it is the
+     * ARCADE LOOP: title, mode select, session, and back - the tables load
+     * per chosen mode inside the loop. */
+    if (select_mode) {
+        if (!exe || !root) {
+            if (getenv("EZ2_SKIP_IF_ABSENT")) {
+                fputs("SKIP: --select needs --exe and --root\n", stdout);
+                return 77;
+            }
+            fputs("ez2play: --select needs --exe and --root\n", stderr);
+            return 2;
+        }
+        if (!mode_arg) {
+            chart_path = "";
+            goto tables_done;
+        }
+        if (ez2_songdb_open_for_mode(root, mode_arg, exe, &db) != 0) {
+            /* THE RADIO MODES HAVE NO SONG TABLE BECAUSE THEY OFFER COURSES.
+             * Refusing here is what made the only four-stage modes in the
+             * game unplayable while ez2judge could already score them. */
+            if (ez2_stageini_load(root, mode_arg, exe, &courses) ==
+                EZ2_STAGEINI_OK && courses.count > 0) {
+                have_courses = 1;
+                /* --course names one outright; otherwise the channel select
+                 * runs (under --auto it settles on the first after a beat,
+                 * which keeps the scripted path deterministic AND on the
+                 * screen). */
+                if (course_arg) {
+                    course = ez2_stageini_find(&courses, course_arg);
+                } else {
+                    /* No --course: the CHANNEL SELECT will pick once the
+                     * renderer is up (this branch runs before
+                     * ezPlatformInit; a screen here has nothing to draw
+                     * with). The first course stands in until then. */
+                    course = &courses.courses[0];
+                    pick_channel = 1;
+                }
+                if (!course) {
+                    fprintf(stderr, "ez2play: %s has no course '%s'\n",
+                            mode_arg, course_arg);
+                    ez2_stageini_free(&courses);
+                    return 1;
+                }
+            } else {
+                if (getenv("EZ2_SKIP_IF_ABSENT")) {
+                    fputs("SKIP: no song table for that mode\n", stdout);
+                    return 77;
+                }
+                fprintf(stderr, "ez2play: no song table for mode '%s' under "
+                                "%s\n", mode_arg, root);
+                return 1;
+            }
+        } else {
+            order_by_allsong(root, mode_arg, exe, &db);
+            have_db = 1;
+        }
+        chart_path = "";           /* the select screen supplies it per stage */
+    }
+tables_done:
+
+    /* --test needs neither: it is the operator menu, and on the cabinet the
+     * TEST button works with no credit and no song. */
+    if (!test_menu && (!exe || !chart_path)) {
+        /* Exit 77 is ctest's skip code: the game is not in this repository, so
+         * a machine without it must not fail the suite. */
+        if (getenv("EZ2_SKIP_IF_ABSENT")) {
+            fputs("SKIP: EZ2_EXE / EZ2_CHART are not set\n", stdout);
+            return 77;
+        }
+        fputs("usage: ez2play --exe UNPACKED.exe CHART.ez [--root ASSETS] "
+              "[--auto] [--fast] [--speed N] [--frames N] [--shot PATH]\n"
+              "       ez2play --exe UNPACKED.exe --root ASSETS --mode MODE "
+              "--song KEY [--tier nm|hd|shd|ex]\n"
+              "       ez2play --exe UNPACKED.exe --root ASSETS --mode MODE "
+              "--select\n"
+              "  --select runs the whole session: song select, play, result, "
+              "repeat\n"
+              "  --save / --name NNNNNNNN writes the result into the chart's "
+              "top five\n"
+              "  --keys FILE rebinds the keyboard; see port/ez2/keyconf.h\n"
+              "  --plugin CMD  run CMD and write one JSON line per finished\n"
+              "                stage to its stdin. See port/PLUGINS.md and\n"
+              "                port/plugins/ez2rank.py. EZ2_PLUGIN also works.\n"
+              "  --log FILE  a copy of what it says, on disk. Automatic when\n"
+              "              run from a data folder - nobody watches a console\n"
+              "              on a cabinet - and off otherwise.\n"
+              "  --bga / --no-bga override the operator ini's UseBackground\n"
+              "  --test        opens the operator test menu (or press TEST, F1)\n"
+              "  --audio-devices  list every playback device and ASIO "
+              "driver, and exit\n"
+              "  --audio-backend shared|exclusive|asio\n"
+              "                shared    the system mixer, like anything else\n"
+              "                exclusive the card outright - no mixer, no "
+              "resampler\n"
+              "                asio      an ASIO driver (Windows only)\n"
+              "                the last two hold the device: nothing else can "
+              "play, and\n"
+              "                each falls back to shared rather than refusing "
+              "to start\n"
+              "  --audio-device DEV  which one - an id from --audio-devices, "
+              "or part of\n"
+              "                its name. Empty lets the backend choose\n"
+              "  --audio-exclusive [DEV]  the old spelling of "
+              "--audio-backend exclusive\n"
+              "  --screen NAME the shot is for that screen, not the first one "
+              "to reach\n"
+              "                its shot point: title mode select result "
+              "ranking name\n"
+              "                channel course clip test\n"
+              "  --speed N     the dial: a percent (50..999) or a multiplier under 50\n"
+              "  --p2-speed N / --p2-note-style N / --p2-order OPT / "
+              "--p2-black\n"
+              "                player two's OWN set, in a two-player "
+              "credit. Anything\n"
+              "                not named here follows 1P, so a credit "
+              "that names none\n"
+              "                of them plays exactly as it did before "
+              "they existed.\n"
+              "                The port draws ONE field today, so it "
+              "says which of\n"
+              "                these it cannot honour yet rather than "
+              "ignoring them.\n"
+              "  --speed-index 0..20 is CV2Mix's own index (0.25x..5.25x)\n"
+              "  --order OPT sets the note order: RANDOM SRANDOM PS FR "
+              "MRANDOM HRANDOM MIRROR MIRROR_A KEY SP\n"
+              "  --order-seed N fixes the shuffle so a run repeats\n"
+              "  the four below live in ~/.config/ez2port/settings.ini and "
+              "on the TEST MENU's\n"
+              "  PORT SETTINGS page; a flag here overrides the file for one "
+              "run\n"
+              "  --wide N      0 = 640x480, 1 = 854x480 16:9 anchored, "
+              "2 = 4:3 in a 1440x1080 window\n"
+              "  --fullscreen / --windowed\n"
+              "  --text DIR    the native-text manifest (default text/ beside the "
+              "executable; none = off)\n"
+              "  --lang XX     text/strings.XX.ini for its words (Language= in "
+              "settings.ini)\n"
+              "  --bga-mode M  cover | native | backdrop - what the PLAY "
+              "background does with the width\n"
+              "  --ui-mode M   bg | center | cover - what every OTHER screen "
+              "does with it\n"
+              "  (ez2judge --list prints a mode's songs)\n",
+              stderr);
+        return 2;
+    }
+
+    /* --- the platform outlives the chart ---------------------------------
+     *
+     * It used to be opened AFTER the chart parsed, which read better for a
+     * one-shot tool and is wrong for a session: the select screen has to be
+     * drawn before there is a chart to open at all. */
+    if (!load_keys(exe))
+        return 1;
+
+    layout_apply();
+    if (g_layout.gutter)
+        printf("layout: Wide = %d, canvas %dx%d, window %dx%d, bga %s, ui %s\n",
+               g_cfg.wide, g_layout.canvas_w, g_layout.canvas_h,
+               g_layout.window_w, g_layout.window_h,
+               ez2_portcfg_bga_name(g_cfg.bga_mode),
+               ez2_portcfg_ui_name(g_cfg.ui_mode));
+
+    if (!ezPlatformInit(g_layout.window_w, g_layout.window_h,
+                        g_cfg.fullscreen)) {
+        if (getenv("EZ2_SKIP_IF_ABSENT")) {
+            fputs("SKIP: no platform (no display?)\n", stdout);
+            return 77;
+        }
+        ezLogErrf("ez2play: platform init failed\n");
+        return 1;
+    }
+    if (root)
+        ezSetAssetRoot(root);
+    g_window_up = 1;                  /* a conversion from here on draws */
+
+    /* THE CABINET'S LAMPS. Nothing bound and no board is the normal case on a
+     * PC and is not an error - the model still runs, so the channels are right
+     * whether or not anything is listening. `ez2lights --list` is what finds a
+     * board; scene/lights.h and ez2/lampcfg.h are the reasoning. */
+    {
+        int lamps = ez2_lights_open(0);
+
+        if (lamps > 0)
+            printf("lights: %d lamp%s on %d device%s\n",
+                   lamps, lamps == 1 ? "" : "s",
+                   ez2_lights_devices(),
+                   ez2_lights_devices() == 1 ? "" : "s");
+    }
+    /* Before the device is opened, or it has no effect - which is also why
+     * the settings page says this one takes the next launch. An EMPTY device
+     * is fine now and means "let the backend choose": ALSA takes hw:0,0,
+     * WASAPI the default endpoint, ASIO the first driver registered. It used
+     * to be substituted here, which put a `hw:0,0` into the Windows path
+     * where it means nothing. `--audio-devices` prints what this machine
+     * actually has, for every backend it has one for. */
+    /* Started before the first stage can finish and after the settings are
+     * known, so `--plugin` and a future settings key land in the same place.
+     * Failure here is not failure: ezPluginStart says so and returns 0. */
+    if (!plugin_cmd)
+        plugin_cmd = getenv("EZ2_PLUGIN");
+    if (plugin_cmd && plugin_cmd[0] && ezPluginStart(plugin_cmd)) {
+        char line[512];
+
+        char ver[64];
+        snprintf(ver, sizeof ver, "ez2play build %d%s%s%s", EZ2PORT_BUILD,
+                 EZ2PORT_GIT[0] ? " " : "", EZ2PORT_GIT, EZ2PORT_DIRTY);
+        if (ez2_plugin_msg_hello(line, sizeof line, ver))
+            ezPluginSend(line);
+    }
+
+    ezAudioBackend(g_cfg.audio, g_cfg.audio_device);
+    ezAudioMasterVolume(g_cfg.volume);
+    ezSetVsync(g_cfg.vsync);
+    ezInputDebounce(g_cfg.debounce);
+    ezAudioInit();
+    if (g_cfg.audio != EZ2_AUDIO_SHARED) {
+        int live = ezAudioActiveBackend();
+
+        /* WHAT ACTUALLY HAPPENED, not what was asked for. Every backend falls
+         * back to shared rather than refusing to start, so the two differ
+         * exactly when something went wrong - and that is the moment a line
+         * saying so is worth having. */
+        ezLogf("audio: %s\n",
+               live == EZ2_AUDIO_ASIO
+                   ? "ASIO - the driver's own buffer, no mixer in the path"
+               : live == EZ2_AUDIO_EXCLUSIVE
+                   ? "EXCLUSIVE - the card is ours, no system mixer in the path"
+                   : "shared - the open failed, see the log above");
+    }
+
+    /* WHICH KEYS. The seam's channels are what the mode's .gds routes to lanes;
+     * which physical key raises a channel is a preference, and this is where a
+     * player states it. See ez2/keyconf.h for why the two are separate. */
+    {
+        /* Static so the test menu's INPUT page can show which physical key
+         * each channel ended up on - the one thing a remap page has to be
+         * able to answer. */
+        static ez2_keyconf kc;
+        int ch, bad = 0, rc, keys_arg;
+
+        ez2_keyconf_defaults(&kc);
+        g_keyconf = &kc;
+        /* WHERE A REMAP LIVES. --keys names the file; without one the port's
+         * own config path is both loaded and saved to, so a rebind made in
+         * the test menu survives the next launch. Absent is not an error -
+         * the built-in defaults stand. */
+        keys_arg = keys_path != 0;
+        if (keys_path)
+            snprintf(g_keys_path, sizeof g_keys_path, "%s", keys_path);
+        else if (keys_default_path(g_keys_path, sizeof g_keys_path))
+            keys_path = g_keys_path;
+        if (keys_path) {
+            rc = ez2_keyconf_load(keys_path, &kc, &bad);
+            /* A MISSING FILE IS ONLY NEWS WHEN IT WAS ASKED FOR. The default
+             * path does not exist until the test menu's rebind page writes
+             * one, so complaining about it would be a warning on every
+             * ordinary launch. An explicit --keys still reports. */
+            if (rc < 0 && keys_path == g_keys_path && !keys_arg)
+                ;                                    /* the ordinary case */
+            else if (rc == EZ2_KEYCONF_ABSENT)
+                fprintf(stderr, "ez2play: no key config at %s - using the "
+                                "defaults\n", keys_path);
+            else if (rc < 0)
+                fprintf(stderr, "ez2play: %s could not be read\n", keys_path);
+            else if (bad)
+                fprintf(stderr, "ez2play: %s line %d names no channel\n",
+                        keys_path, bad);
+        }
+        for (ch = 0; ch < EZ2_KEY_CHANNELS; ch++) {
+            const char *ptrs[EZ2_KEY_ALTS];
+            int a, got;
+
+            for (a = 0; a < kc.count[ch]; a++)
+                ptrs[a] = kc.names[ch][a];
+            for (a = 0; a < kc.count[ch]; a++)
+                if (!ezControlNameValid(ptrs[a]))
+                    fprintf(stderr, "ez2play: %s: no key is called \"%s\"\n",
+                            ez2_keyconf_channel_name(ch), ptrs[a]);
+            got = ezBindControls(ch, ptrs, kc.count[ch]);
+            if (got == 0 && kc.count[ch] > 0)
+                fprintf(stderr, "ez2play: %s is now unbound\n",
+                        ez2_keyconf_channel_name(ch));
+        }
+        /* THE TWO TURNTABLES. Devices have to be open before a binding can
+         * name one, and hot-plug re-resolves after this, so a controller
+         * plugged in later still lands. */
+        ezPadRescan();
+        for (ch = 0; ch < EZ2_KEY_ANALOGS; ch++) {
+            if (!kc.analog[ch][0])
+                continue;
+            if (!ezBindAnalog(ch, kc.analog[ch]))
+                fprintf(stderr, "ez2play: %s: \"%s\" is not a turntable "
+                                "binding\n",
+                        ez2_keyconf_analog_name(ch), kc.analog[ch]);
+        }
+        {
+            EzPadDevice pads[8];
+            int np = ezPadDevices(pads, 8);
+
+            if (np > 0) {
+                int q;
+
+                printf("pads: %d device%s\n", np, np == 1 ? "" : "s");
+                for (q = 0; q < np; q++)
+                    printf("  %s  %s  (%d buttons, %d axes, %d hats)\n",
+                           pads[q].key, pads[q].name, pads[q].buttons,
+                           pads[q].axes, pads[q].hats);
+            }
+        }
+    }
+
+    /* The real font if the game tree has it, the 3x5 fallback otherwise. Both
+     * screens below assume 16px glyphs when it is there, which is why the
+     * scale drops to 1. */
+    if (root && ez2_font_load(root, &g_font)) {
+        g_font_ok = 1;
+        ezSetTextFont(font_decode, &g_font);
+    }
+
+    /* --test goes straight to the operator menu, which is what the TEST
+     * button does from anywhere on the cabinet. It needs no game data - but
+     * it does need the platform up and the font chosen, so it sits here
+     * rather than beside the argument parsing. */
+    /* THE CREDIT COUNTER, before any screen reads it. `need` is the
+     * operator's CreditCoins (Obj40C180's reader @0x418c90 path, read at
+     * src/obj40c180.cpp:274; 0 = free play). `have` starts from the
+     * bookkeeping file's "Coins" (readBookkeeping @0x415070,
+     * .\EZ2DJ1st\bookkeeping.ini) when there is one; the shipped tree
+     * carries none, so it starts at zero and the first coin or SERVICE
+     * pulse is what makes START live - the cabinet's own rule. */
+    ez2_credit_init(&g_credit,
+                    ez2_operator_ini_int(root, exe, "CreditCoins", 0),
+                    read_bookkeeping_coins(root));
+    /* SEED THE FREE-PLAY LATCH. A cabinet's counter has been pulsed at
+     * least once in its life and its bookkeeping file remembers it, so on
+     * the cabinet START simply works at need == 0. A PC tree has no such
+     * file, and the owner found START dead until SERVICE (F2) was pressed
+     * once (2026-09-03). So with no bookkeeping and free play configured
+     * the latch starts closed, as it is on any machine that has ever seen a
+     * coin; a coin-mode operator keeps the real rule. */
+    if (g_credit.need == 0 && g_credit.have == 0)
+        g_credit.have = 1;
+    {
+        char vpath[2048];
+
+        if (ez2_vfs_resolve(root, "system\\title\\common\\version.ini",
+                            vpath, sizeof vpath))
+            g_game_version = ez2_ini_int_at(vpath, exe, "GameVersion", 0);
+        if (EZ2PORT_BUILD > 0)          /* the result's ver.str shows the build too */
+            g_game_version = EZ2PORT_BUILD;
+    }
+    g_adv_sound = ez2_operator_ini_int(root, exe, "AdvSound", 1);
+
+    /* EZ2_NAME_DEMO=<score> runs the name entry on its own for the --mode
+     * given, with that session score - the screen is otherwise only
+     * reachable through a played stage, which a headless check cannot type
+     * through (this is how the ranking column behind the frame was
+     * verified, 2026-09-03). */
+    if (getenv("EZ2_NAME_DEMO") && root) {
+        char nm[EZ2_RANK_NAME + 1] = "ROGA";
+
+        run_name_entry(root, mode_arg ? mode_arg : "5KeyMix", nm, sizeof nm,
+                       atol(getenv("EZ2_NAME_DEMO")), frame_limit, shot);
+        ezPlatformShutdown();
+        return 0;
+    }
+    if (test_menu) {
+        ez2_credit_enter_test(&g_credit);
+        run_test_menu(root, exe, 0, frame_limit, shot);
+        ez2_credit_leave_test(&g_credit);
+        credit_plate_free();
+        timefont_free();
+        ezPlatformShutdown();
+        ezLogClose();
+        return 0;
+    }
+
+    {
+        PlayOpts o;
+        PlayResult res;
+
+        o.exe = exe; o.root = root; o.chart_path = chart_path;
+        o.shot = shot; o.player = player; o.rank_key = 0; o.bga = want_bga;
+        o.auto_play = auto_play; o.fast = fast; o.save = save;
+        o.frame_limit = frame_limit;
+        o.players = players;
+        o.mode_name = mode_arg;
+
+        /* PLAYER ONE'S SET IS THE COMMAND LINE'S, on top of the defaults -
+         * which are a transcription of what the port did before any of this
+         * existed, so an option nobody named plays exactly as it always has.
+         * Player two's is whatever --p2-* said and UNSET everywhere else. */
+        ez2_player_opts_defaults(&o.opts[0]);
+        o.opts[0].speed_pct      = speed_pct;
+        o.opts[0].speed_index    = speed_index;
+        o.opts[0].order          = order_opt;
+        o.opts[0].order_seed     = order_seed;
+        o.opts[0].order_seed_set = order_seed_set;
+        o.opts[0].note_style     = note_style;
+        o.opts[0].black          = black;
+        o.opts[1] = p2opts;
+
+        if (!select_mode) {
+            reset_chart_state();
+            rc = play_chart(&o, &res);
+        } else {
+          /* THE ARCADE LOOP. With --mode the old contract holds: one session
+           * in that mode. Without it, the flow is the cabinet's own - title,
+           * mode select, session, and back to the title - with the chosen
+           * mode's tables loaded per round. */
+          int warned = 0;
+
+          for (;;) {
+            const char *smode = mode_arg;
+            char mode_buf[24];
+
+            if (!mode_arg) {
+                int titled;
+
+                /* Once per process, before the first title: runGame's
+                 * `if (m_f18 == 1)` round (ez2acapp.cpp:163). */
+                if (!warned) {
+                    warned = 1;
+                    if (!run_warning(root, auto_play ? 60 : frame_limit, shot))
+                        break;
+                }
+                g_p2_join = 0;   /* each credit starts one-player; the title seats a second */
+                g_seat = 0;
+                ezInputSeat(0);
+                titled = run_title(root, exe, shot, auto_play, fast);
+                ezInputSeat(g_seat);     /* the credit's side, for every screen after the title */
+
+                if (g_title_probe) {
+                    rc = 0;
+                    break;
+                }
+                if (!titled)
+                    break;
+                if (titled == 2) {
+                    /* runGame's `code == 2`: the test screen, then a new
+                     * title round. */
+                    ez2_credit_enter_test(&g_credit);
+                    run_test_menu(root, exe, 0, auto_play ? 60 : frame_limit,
+                                  shot);
+                    ez2_credit_leave_test(&g_credit);
+                    continue;
+                }
+                if (titled == 3) {
+                    /* `code == 3`: WarningShort, then a new title round. */
+                    if (!run_warning_short(root, auto_play ? 60 : frame_limit,
+                                           shot))
+                        break;
+                    continue;
+                }
+                g_credit.total_play += 1;    /* g_totalPlay++ (runGame) */
+                if (!run_mode_select(root, mode_buf, sizeof mode_buf, shot,
+                                     auto_play))
+                    break;
+                smode = mode_buf;
+
+                have_db = 0;
+                have_courses = 0;
+                course = 0;
+                if (ez2_songdb_open_for_mode(root, smode, exe, &db) ==
+                    EZ2_SONGDB_OK) {
+                    order_by_allsong(root, smode, exe, &db);
+                    have_db = 1;
+                } else if (ez2_stageini_load(root, smode, exe, &courses) ==
+                               EZ2_STAGEINI_OK && courses.count > 0) {
+                    /* A radio mode: the CHANNEL SELECT picks the course -
+                     * the game's own step between the mode wheel and the
+                     * stages. Backing out returns to the title. */
+                    have_courses = 1;
+                    course = 0;
+                    if (!run_channel_select(root, smode, &courses, &course,
+                                            frame_limit, shot, auto_play) ||
+                        !course)
+                        continue;
+                } else {
+                    printf("(%s has no song table or courses here - back to "
+                           "the title)\n", smode);
+                    continue;
+                }
+            }
+
+            {
+            /* SELECT -> PLAY -> RESULT -> SELECT. The session loop.
+             *
+             * It does NOT imply --save. A cabinet writes the file on every
+             * stage, but a tool that edits the player's game tree because
+             * they looked at a menu is not the same thing - and it would make
+             * the session's own smoke test leave records behind. */
+            SelectState st;
+            ez2_song_chart pick;
+
+            /* The deferred channel pick from the --mode path - the renderer
+             * exists now. */
+            if (pick_channel && have_courses) {
+                const ez2_course *chosen = 0;
+
+                if (run_channel_select(root, smode, &courses, &chosen,
+                                       frame_limit, shot, auto_play) && chosen)
+                    course = chosen;
+                pick_channel = 0;
+            }
+            /* The category-seeded PAGE the select browses; `db` stays the
+             * full table it reseeds from. With --song the page falls back
+             * to the whole table so the preselect always finds its song;
+             * interactively it opens on category 0, the game's own start. */
+            ez2_songdb page;
+
+            memset(&st, 0, sizeof st);
+            memset(&page, 0, sizeof page);
+            st.charts_for = -1;
+            st.rank_for = -1;
+            st.songrank_for = -1;
+            st.verbadge_for = -1;
+            st.order = order_opt;   /* --order seeds it; KEY7 cycles it */
+            /* THE TWO SETS THE SCREEN FILLS IN. 1P's is the command line's;
+             * 2P's is UNSET wherever --p2-* said nothing, which is what makes
+             * a credit where nobody opens the 2P panel behave exactly as it
+             * did before the panel existed. */
+            st.opts[0] = o.opts[0];
+            st.opts[1] = o.opts[1];
+            st.bar_y = -1.0f;       /* the cursor bar snaps on first draw */
+            st.sw_for = -1;         /* no disc latched yet */
+            for (i = 0; i < SELECT_CACHE; i++)
+                st.rowtex[i].idx = -1;
+            if (have_db)
+                /* EZ2_SELECT_CAT=<0-based bank> opens the wheel on that
+             * category - a screenshot hook, like EZ2_PANEL_DEMO. */
+            {
+                const char *sc = getenv("EZ2_SELECT_CAT");
+                /* A MODE WITH NO CATEGORY PAGER OPENS ON ALL. CV2's table
+                 * has nothing in HOT or NEW and everything in ALL, and its
+                 * select cannot leave the bank it opens on - so opening on
+                 * HOT, as every other mode does, showed no songs once an
+                 * empty bank stopped falling back to the whole table (the
+                 * owner, 2026-09-05). */
+                int open_cat = song_arg ? -1
+                             : (ez2_mode_from_name(smode) == EZ2_MODE_CV2 ? EZ2_SONGDB_CAT_ALL : 0);
+
+                if (sc && sc[0] && atoi(sc) >= 0 && atoi(sc) < EZ2_SONGDB_GROUPS) {
+                    open_cat = atoi(sc);
+                    st.cat = open_cat;
+                    st.strip_scroll = (float)open_cat * 100.0f;
+                }
+                seed_page(&db, open_cat, &page);
+            }
+            /* --song starts the cursor there AND plays it straight away, which
+             * is what makes the whole chain runnable with nobody at the
+             * keyboard. --tier picks which of its charts. */
+            for (i = 0; song_arg && i < page.count; i++)
+                if (strcmp(page.entries[i].key, song_arg) == 0) {
+                    st.cursor = i;
+                    break;
+                }
+            if (tier_arg && ez2_songdb_tier_from_name(tier_arg) >= 0)
+                st.tier = ez2_songdb_tier_from_name(tier_arg);
+            /* --frames bounds EACH STAGE here, not the session. Forcing -1
+             * made a session unbounded, which is fine for a person and makes
+             * it untestable: three full charts in real time is no smoke test.
+             * The select screen keeps its own limit so it auto-advances. */
+            o.shot = 0;
+
+            /* THE FLOW IS ez2/session.c, NOT A LOOP WRITTEN HERE. It is the
+             * mode runner @0x417670 as a state machine, so this drives it
+             * rather than re-deciding when a session ends: three stages, a
+             * retry that is replayed rather than spent, and game over on a
+             * failed gauge from the threshold round on. The screens it asks
+             * for that the port does not have yet are announced and skipped -
+             * saying so beats pretending the step did not exist. */
+            ez2_session sess;
+            ez2_session_rules rules;
+            char order[8][EZ2_STAGE_NAME];
+            int  order_idx[8];
+            /* The teardown @0x42e360 accumulates every stage's score into
+             * the course summary; this is that number for the screens. */
+            long session_score = 0;
+            float carry_gauge = -1.0f;
+            StageRec stage_rec[4];
+            int stage_n = 0;
+            int last_auto = 0, last_failed = 0;
+            /* Placements waiting for the name-entry screen's name. */
+            PendingName pending[8];
+            int npending = 0;
+            /* The PASSIVE screens (result, ranking, intro, outro, game
+             * over) hold for a person and only briefly for --auto - an
+             * unattended session should not sit through five timeouts a
+             * stage. Their screenshots still fire, at the capped frame -
+             * 150, past the result readouts' fade-in (result_1p.str's digit
+             * cells are alpha 0 until frame 76..106 and the rank until 120),
+             * so an --auto shot of the result shows the numbers. */
+            int passive_limit = auto_play
+                ? ((frame_limit >= 0 && frame_limit < 150) ? frame_limit : 150)
+                : frame_limit;
+
+            ez2_session_rules_default(&rules);
+            {
+                ez2_mode rm = ez2_mode_from_name(smode);
+
+                rules.rank_at_end_only =
+                    rm >= EZ2_MODE_5RADIO && rm <= EZ2_MODE_14RADIO;
+                rules.cv2 = rm == EZ2_MODE_CV2;
+                /* runRadioMix @0x416d60 has no round test at all: a code 3,
+                 * or a code 2 with the fail flag up, is runGameOver at ANY
+                 * stage (moderunner.cpp:1102-1109). */
+                if (rules.rank_at_end_only)
+                    rules.game_over_round = 0;
+            }
+            /* HOW MANY STAGES COMES FROM THE MODE, not from a constant. The
+             * Radio modes' descriptors say MaxBaseStage=4 where every other
+             * one says 3, so a hardcoded three plays three stages of a
+             * four-stage course and stops. */
+            {
+                ez2_gds gsd;
+                if (ez2_gds_load_for_mode(root, smode, &gsd) == EZ2_GDS_OK &&
+                    gsd.max_base_stage > 0)
+                    rules.rounds = gsd.max_base_stage;
+            }
+            /* A COURSE'S LIST IS NOT ALWAYS ITS RUNNING ORDER. 233 of the
+             * library's 239 list exactly MaxBaseStage entries; six list
+             * between 51 and 90, and those are POOLS the game draws from with
+             * rand() % n (InGame::pickDistinct @0x433cf0). Draw distinct
+             * entries here for the same reason, rather than playing the first
+             * four of ninety every time. */
+            if (have_courses) {
+                ez2_rng rng = EZ2_RNG_INIT;
+                int k;
+
+                /* The game reseeds `srand(time(0))` on every pickDistinct
+                 * @0x433cf0, so a pool gives a different four each run. A
+                 * fixed --seed makes that reproducible for a test without
+                 * making it wrong for a player. */
+                ez2_rng_seed(&rng, seed_arg ? (unsigned)atoi(seed_arg)
+                                            : (unsigned)time(0));
+                if (rules.rounds > (int)(sizeof order / sizeof order[0]))
+                    rules.rounds = (int)(sizeof order / sizeof order[0]);
+                if (course->stage_count < rules.rounds)
+                    rules.rounds = course->stage_count;
+                for (k = 0; k < rules.rounds; k++) {
+                    int pick = k;
+                    if (course->stage_count > rules.rounds) {
+                        int tries;
+                        for (tries = 0; tries < 64; tries++) {
+                            int c = ez2_rng_below(&rng, course->stage_count), j;
+                            for (j = 0; j < k; j++)
+                                if (order_idx[j] == c) break;
+                            if (j == k) { pick = c; break; }
+                        }
+                    }
+                    order_idx[k] = pick;
+                    snprintf(order[k], sizeof order[k], "%s",
+                             course->stage[pick]);
+                }
+                printf("course %s (%d stages listed, playing %d)\n",
+                       course->key, course->stage_count, rules.rounds);
+            }
+
+            ez2_session_begin(&sess, &rules);
+            carry_gauge = -1.0f;
+            stage_n = 0;
+            memset(stage_rec, 0, sizeof stage_rec);
+            if (mode_arg)
+                g_p2_join = 0;   /* --mode: no title to seat a second side */
+
+            /* NO INTRO BEFORE THE FIRST SONG SELECT. runModeIntro @0x416020
+             * is called only after a result, on g_1b2ea34 (a first-stage
+             * death) or a 2P condition (moderunner.cpp:893); what a player
+             * sees on the way in is the mode select's own confirm hold
+             * (SCREEN-AUDIT.md 2.4, 9.F2). The session's MODE_INTRO step is
+             * where it runs. */
+
+            rc = 0;
+            for (;;) {
+                ez2_session_step step = ez2_session_next(&sess);
+                ez2_session_outcome out;
+
+                if (step == EZ2_STEP_DONE)
+                    break;
+                memset(&out, 0, sizeof out);
+
+                switch (step) {
+                case EZ2_STEP_SONG_SELECT:
+                    /* THE SELECT IS RE-CREATED PER STAGE in the original, so
+                     * its ctor re-reads every ranking file. The port keeps
+                     * one SelectState across the session; drop the two
+                     * ranking caches so the stage just played shows up on
+                     * the panel without scrolling away and back (the owner,
+                     * 2026-09-03). */
+                    st.rank_for = -1;
+                    st.songrank_for = -1;
+                    st.verbadge_for = -1;
+                    if (have_courses) {
+                        /* A course fixes the running order at the channel
+                         * select (a POOL course drew its four at session
+                         * start, as pickDistinct @0x433cf0 does). From the
+                         * second stage on the runner shows the channel's
+                         * eyecatch with the stage plate instead of any
+                         * select (moderunner.cpp:1093-1099). */
+                        int r = ez2_session_stage(&sess) - 1;
+
+                        if (course && r >= 1 && r < rules.rounds &&
+                            !run_eyecatch(root, smode, course->key, r + 1,
+                                          passive_limit, shot))
+                            out.quit = 1;
+                        if (r < 0 || r >= rules.rounds ||
+                            !ez2_stage_chart(root, smode, order[r], 1,
+                                             pick.path, sizeof pick.path)) {
+                            fprintf(stderr, "ez2play: no chart for stage '%s'\n",
+                                    r >= 0 && r < rules.rounds ? order[r] : "?");
+                            out.quit = 1;
+                        }
+                    } else if (song_arg) {
+                        /* the preselected first stage */
+                        int k;
+                        select_refresh(&st, &page, root, smode, 0);
+                        pick.path[0] = 0;
+                        for (k = 0; k < st.chart_count; k++)
+                            if (st.charts[k].tier == st.tier) {
+                                pick = st.charts[k];
+                                break;
+                            }
+                        song_arg = 0;
+                        if (!pick.path[0])
+                            out.quit = 1;
+                    } else if (!run_select(&page, &db, root, smode, &st, &pick,
+                                           frame_limit, shot, auto_play,
+                                           ez2_session_stage(&sess),
+                                           ez2_session_rounds(&sess))) {
+                        out.quit = 1;
+                    }
+                    break;
+
+                case EZ2_STEP_MAIN_GAME:
+                    printf("stage %d of %d: %s\n", ez2_session_stage(&sess),
+                           ez2_session_rounds(&sess), pick.path);
+                    o.chart_path = pick.path;
+                    o.opts[0] = st.opts[0];
+                    o.opts[1] = st.opts[1];
+                    o.opts[0].order = st.order;   /* the in-select choice */
+                    o.opts[0].auto_assist = st.opt_auto;
+                    /* AND THE NOTE SKIN. st->opt_a4 is g_37dcea4, which FX3
+                     * cycles 0..11 on the option panel's first page, and
+                     * update2 @0x446540 hands to g_1b2ea30 at stage start
+                     * (src/songselectupdate2.cpp:1321). g_1b2ea30 is what
+                     * picks which of a Track's twelve ;-separated
+                     * NoteAniTexture prefixes loads (loadGdsItem @0x427820:
+                     * `if (n >= g_1b2ea30) n = g_1b2ea30;` then walk that
+                     * many). The port cycled the counter and read it only
+                     * for the option readout, so the note skin never
+                     * changed while the PANEL skin - a different option,
+                     * on the pedal - did. */
+                    o.opts[0].note_style = st.opt_a4 % 12;
+                    o.players    = (players >= 2 || g_p2_join) ? 2 : 1;
+                    o.rank_key   = have_courses ? order[ez2_session_stage(&sess) - 1]
+                                                : page.entries[st.cursor].key;
+                    o.defer_rank = 1;
+                    o.gauge_in   = carry_gauge;
+                    reset_chart_state();
+                    if (play_chart(&o, &res) != 0) {
+                        /* An unreadable chart is not a played stage. Ask for
+                         * the round again rather than burning one. */
+                        out.game_code = EZ2_GAME_RETRY;
+                    } else if (res.test) {
+                        ez2_credit_enter_test(&g_credit);
+                        run_test_menu(root, exe, 0, passive_limit, shot);
+                        ez2_credit_leave_test(&g_credit);
+                        out.game_code = 6;   /* falls to the round bump */
+                    } else if (res.quit) {
+                        out.quit = 1;        /* ESC or the window closed */
+                    } else {
+                        out.game_code = EZ2_GAME_STAGE_END;
+                        out.failed = res.sc.failed;
+                        last_failed = res.sc.failed;
+                        last_auto = res.auto_assist;
+                        session_score += res.sc.score;
+                        if (stage_n < 4) {
+                            StageRec *sr = &stage_rec[stage_n++];
+                            double rt = ez2_score_rate(&res.sc, res.total_notes);
+
+                            sr->score = res.sc.score;
+                            sr->rate10 = (int)(rt * 10.0);
+                            sr->max_combo = (int)res.sc.max_combo;
+                            sr->failed = res.sc.failed;
+                            sr->allcombo = res.sc.counts[EZ2_J_MISS] == 0 &&
+                                           res.sc.counts[EZ2_J_FAIL] == 0 &&
+                                           res.sc.notes > 0;
+                            sr->grade = ez2_score_rank(rt);
+                            snprintf(sr->stem, sizeof sr->stem, "%s",
+                                     res.rank_key);
+                        }
+                        /* Modes 6..9 carry the gauge (stagesetup.cpp:262). */
+                        {
+                            ez2_mode gm = ez2_mode_from_name(smode);
+
+                            carry_gauge = (gm >= EZ2_MODE_5RADIO &&
+                                           gm <= EZ2_MODE_14RADIO && !res.sc.failed)
+                                              ? res.sc.gauge : -1.0f;
+                        }
+                        if (save && res.place >= 0 && res.have_table &&
+                            npending < (int)(sizeof pending / sizeof pending[0])) {
+                            PendingName *p = &pending[npending++];
+
+                            snprintf(p->mode, sizeof p->mode, "%s",
+                                     ez2_mode_name(res.id.mode));
+                            snprintf(p->key, sizeof p->key, "%s", res.rank_key);
+                            p->tier = res.rank_tier;
+                            p->place = res.place;
+                            p->score = (int)res.sc.score;
+                        }
+                    }
+                    break;
+
+                case EZ2_STEP_RESULT:
+                    /* THE PLUGIN HEARS ABOUT IT HERE, before the screen is
+                     * drawn - this is the moment the stage's numbers are
+                     * final and still in hand, and it is a stage boundary, so
+                     * a write cannot be in anyone's way. ez2/pluginmsg.h
+                     * explains why per-stage is the only rate this is allowed
+                     * to run at without a queue behind it. */
+                    if (ezPluginRunning()) {
+                        ez2_plugin_result pr;
+                        char line[2048];
+
+                        memset(&pr, 0, sizeof pr);
+                        pr.score  = &res.sc;
+                        pr.notes  = res.total_notes;
+                        pr.mode   = res.id.mode_name;
+                        pr.song   = res.id.stem[0] ? res.id.stem : res.id.song;
+                        pr.tier   = ez2_tier_name(res.id.tier);
+                        pr.player = player ? player : "";
+                        pr.level  = res.level;
+                        pr.stage  = ez2_session_stage(&sess);
+                        pr.rounds = ez2_session_rounds(&sess);
+                        pr.cleared = !res.stage_failed;
+                        pr.place  = res.place;
+                        pr.unix_time = (long)time(0);
+                        if (ez2_plugin_msg_result(line, sizeof line, &pr))
+                            ezPluginSend(line);
+                    }
+                    /* A closed window is a QUIT, not the result screen asking
+                     * for game over. The port has no result screen that can
+                     * ask, so nothing sets result_game_over yet - and saying
+                     * so is better than borrowing the wrong outcome. */
+                    if (!run_result(&res, player, root, passive_limit, shot,
+                                    ez2_session_stage(&sess),
+                                    ez2_session_rounds(&sess)))
+                        out.quit = 1;
+                    /* The radio runners' second runResult after the fourth
+                     * stage, one player only (`countListA() != 2 &&
+                     * g_elemCount >= 3`): the TOTAL RESULT. */
+                    {
+                        ez2_mode tm = ez2_mode_from_name(smode);
+
+                        if (!out.quit && tm >= EZ2_MODE_5RADIO &&
+                            tm <= EZ2_MODE_14RADIO && !g_p2_join && course &&
+                            ez2_session_stage(&sess) >= 4 &&
+                            !run_total_result(root, smode, course->key,
+                                              course->level, stage_rec,
+                                              stage_n, session_score,
+                                              passive_limit, shot))
+                            out.quit = 1;
+                    }
+                    break;
+
+                case EZ2_STEP_GAME_OVER:
+                    puts("GAME OVER");
+                    if (!run_game_over(root, smode, passive_limit, shot))
+                        out.quit = 1;
+                    break;
+
+                case EZ2_STEP_RANKING: {
+                    /* ONE CLASS, TWO FACES. RankingDirector switches on
+                     * g_1b2f024: the twelve standard runners set it to 1
+                     * around the call (moderunner.cpp:1511), and under it
+                     * state 1 goes straight to 3 - NAME ENTRY, on the
+                     * VRanking backdrops - so the 99-row scroll is never
+                     * shown after a keys stage. The `g_1b2f024 == 0` face
+                     * (the scroll with its ramp, then the entry in place) is
+                     * the four radio runners' course-end call (:1124),
+                     * which rank_at_end_only has already made the last
+                     * stage. SCREEN-AUDIT.md 7.1. */
+                    ez2_mode rm = ez2_mode_from_name(smode);
+                    int radio = rm >= EZ2_MODE_5RADIO && rm <= EZ2_MODE_14RADIO;
+
+                    if (radio &&
+                        !run_ranking_screen(root, smode, session_score,
+                                            passive_limit >= 0 &&
+                                                    passive_limit < 240
+                                                ? passive_limit : 240,
+                                            shot))
+                        out.quit = 1;
+                    /* THE NAME ENTRY, when the stage placed: m456870
+                     * @0x456870 answers yes on a strict place in the
+                     * song's five, which `res.place` already is. Its
+                     * duplicate test compares against a mode-wide row the
+                     * ctor has not loaded yet (rankingctor.cpp:262 vs
+                     * :337), so it never suppresses anything and is not
+                     * modelled. TODO: the auto-scratch / auto-pedal gate
+                     * (ctor:269, `g_1b2f050`, `g_1b2ef80`, `g_1b2efbc`)
+                     * skips the entry AND the write; the port does not carry
+                     * that option into the session yet. */
+                    if (npending > 0 && last_auto) {
+                        /* The ctor's `!(g_1b2f050 == 0 && g_1b2ef80 == 0 &&
+                         * g_1b2efbc == 0) -> phase 5`: under any auto assist
+                         * there is no entry AND no write (m456b20 is inside
+                         * the same test at the fade's end). */
+                        npending = 0;
+                    }
+                    if (npending > 0 && !out.quit) {
+                        char ename[EZ2_RANK_NAME + 1];
+                        int k;
+
+                        snprintf(ename, sizeof ename, "%s", player);
+                        if (!run_name_entry(root, smode, ename, sizeof ename,
+                                            session_score, passive_limit, shot))
+                            out.quit = 1;
+                        /* m456b20 @0x456b20, at the fade's end: the ONE
+                         * write, under the entered name. */
+                        for (k = 0; k < npending; k++) {
+                            ez2_ranking t;
+
+                            ez2_ranking_submit(root, pending[k].mode,
+                                               pending[k].key, pending[k].tier,
+                                               ename, pending[k].score, &t);
+                        }
+                        npending = 0;
+                    }
+                    /* States 5/6: the Mode_Intro plate for 420 ticks on
+                     * every stage but the last, outside the radio family
+                     * and CV2 (`g_elemCount < 2 && g_1b2eb6c == 0`). */
+                    if (!out.quit && !radio && rm != EZ2_MODE_CV2 &&
+                        ez2_session_stage(&sess) < rules.rounds &&
+                        !run_mode_interlude(root, smode, passive_limit, shot))
+                        out.quit = 1;
+                    break;
+                }
+                    break;
+
+                case EZ2_STEP_MODE_INTRO:
+                    if (!run_mode_intro(root, smode, passive_limit, shot))
+                        out.quit = 1;
+                    break;
+
+                default:
+                    break;
+                }
+                ez2_session_report(&sess, &out);
+            }
+
+            switch (ez2_session_result(&sess)) {
+            case EZ2_END_QUIT:        puts("session: left song select");   break;
+            case EZ2_END_GAME_OVER:   puts("session: game over");          break;
+            case EZ2_END_STAGES_DONE: puts("session: all stages played");  break;
+            default:                  break;
+            }
+            /* THE ENDING, at every runner's tail (runEnding @0x415db0:
+             * moderunner.cpp:918, 1127). A quit is the player already gone;
+             * game over had its own screen. (CV2's runner sends a fail that
+             * is still up after three rounds to GAME OVER instead - not
+             * modelled yet, SCREEN-AUDIT.md 9.F8.) */
+            if (ez2_session_result(&sess) == EZ2_END_STAGES_DONE) {
+                /* runCv2Mix's tail: `if (g_1b2ea28 != 0) game over` else
+                 * the ending; every other runner runs the ending. */
+                if (rules.cv2 && last_failed)
+                    run_game_over(root, smode, passive_limit, shot);
+                else
+                    run_ending(root, smode, passive_limit, shot);
+            }
+            select_free(&st);
+            free(page.entries);
+            }
+
+            if (mode_arg)
+                break;             /* the fixed-mode contract: one session */
+            if (auto_play) {
+                puts("arcade: one credit under --auto");
+                break;
+            }
+            if (have_db) {
+                ez2_songdb_free(&db);
+                have_db = 0;
+            }
+            if (have_courses) {
+                ez2_stageini_free(&courses);
+                have_courses = 0;
+                course = 0;
+            }
+          }
+        }
+    }
+
+    reset_chart_state();
+    ez2_lights_close();
+    ezAudioShutdown();
+    ezPluginStop();
+    credit_plate_free();
+    timefont_free();
+    ezPlatformShutdown();
+    ezLogClose();
+    if (have_db)
+        ez2_songdb_free(&db);
+    if (have_courses)
+        ez2_stageini_free(&courses);
+    return rc;
+}
+

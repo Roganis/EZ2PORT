@@ -1,0 +1,3203 @@
+/* ez2play/select.c - the song select.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../../LICENSE.
+ */
+#include "ez2play.h"
+
+
+/* ---- the two screens either side of a chart ------------------------------ */
+
+/* SELECT -> PLAY -> RESULT -> SELECT is the loop this file was missing, and
+ * it is what makes the port a session rather than a demo. The pieces were all
+ * here already: ez2/songdb.c lists a mode's songs, ez2_songdb_charts resolves
+ * an entry to its playable tiers, and ez2/ranking.c writes the result.
+ *
+ * INPUT USES THE CABINET'S OWN CONTROLS, not arrow keys. Song select on the
+ * real machine scrolls with the turntable and picks with START, so the
+ * scratch channel moves the cursor (A/Q), KEY1/KEY5 (S/K) change the tier and
+ * RETURN plays. Nothing new was added to the seam for this.
+ *
+ * The list is drawn with the 3x5 HUD font, which has no lower case and no
+ * CP949 - so a Korean title renders as blanks. That is Block 4 of the
+ * roadmap, not a defect here; the KEY is always ASCII, so the cursor line
+ * prints it and something is always readable. */
+
+/* Ten wheel rows: each holds a 256x32 title picture plus disc art, so the
+ * row pitch is the title's height with a little air, not a text line's. */
+#define SELECT_ROWS   10
+#define SELECT_ROW_H  36
+#define SELECT_TOP_Y  44
+
+/* --shot writes ONCE per process. A session draws three screens and they
+ * would otherwise take turns overwriting the file; first-to-its-budget wins,
+ * which is the one the run was aimed at. */
+int g_shot_taken;
+/* --shot-skip N: let N screens hit their shot point before taking the one
+ * screenshot. A session shows several screens back to back and --shot alone
+ * always catches the first; this is how a test aims at the third. */
+int g_shot_skip;
+
+/* --title-probe: walk the attract screen and REPORT WHAT IT DREW, then stop.
+ *
+ * The suite could not see this screen at all - play_session and play_course
+ * both pass --mode, and that skips run_title - so the three defects it
+ * shipped with (an animation frozen on cell 0, bright art flickering black
+ * under a colour key the game does not have, and a logo chart nobody opened)
+ * were all found by eye. Each of the three is visible in two numbers per
+ * frame: whether the charts opened, and what the frame's luminance did.
+ *
+ * The probe judges itself and prints "title: ok" or "title: FAIL <why>", so
+ * the thresholds live here next to their reasons rather than in a regex in
+ * CMakeLists.txt. */
+int g_title_probe;
+
+/* g_37dcf1c / g_1b2e7c8 - THE PLAY FIELD'S STYLE, 0-based here as the game
+ * has it and 1-based in the STYLE_<mode><n>_<player>.pvi filename. The song
+ * select's PEDAL cycles it while the option panel is up; the ctor @0x435390
+ * publishes it to g_1b2e7c8 for the panel loader, which is what this global
+ * stands in for. A mode's count is ez2_mode_style_count. */
+int g_mix_style;
+
+/* The game's own mode index - the 13-entry table @0x488ce0 that setModeName
+ * @0x414e50 searches. The effector panel's asset picks and cell layouts key
+ * on this index, not on the port's enum. -1 = not the game's name. */
+int game_mode_index(const char *name)
+{
+    static const char *kModeNames[13] = {
+        "5KeyMix",    "RubyMix",    "StreetMix",  "7StreetMix",
+        "ClubMix",    "SpaceMix",   "5RadioMix",  "RadioMix",
+        "10RadioMix", "14RadioMix", "EZ2CATCH",   "ScratchMix",
+        "CV2Mix"
+    };
+    int i;
+
+    if (name)
+        for (i = 0; i < 13; i++)
+            if (strcasecmp(name, kModeNames[i]) == 0)
+                return i;
+    return -1;
+}
+
+static const char *fx_digit(char *buf, size_t n, const char *font, int d)
+{
+    snprintf(buf, n, "system\\InGameEffector\\TT\\%s_%d.bmp", font, d);
+    return buf;
+}
+
+/* Stamp every cell the two update functions write - called on load and after
+ * any effector action, not per frame (set_texture reloads its image). */
+void fx_stamp(FxPanel *fx, int song_bpm, int pct, int scroll_bpm)
+{
+    char p[128];
+    int mi = fx->mi;
+    int sh = (mi >= 6 && mi <= 9) ? 2 : 0;   /* the radio modes' layouts */
+
+    if (!fx->main)
+        return;
+    /* update @0x41d920: bass at cell 4, treble at 5; the non-space modes
+     * add the three percent digits at 6/7/8 out of Speedfont. */
+    ez2_bga_clip_set_texture(fx->main, 4, 0, fx->bass_on
+        ? "system\\InGameEffector\\TT\\effect_on.bmp"
+        : "system\\InGameEffector\\TT\\effect_off.bmp");
+    ez2_bga_clip_set_texture(fx->main, 5, 0, fx->treble_on
+        ? "system\\InGameEffector\\TT\\effect_on.bmp"
+        : "system\\InGameEffector\\TT\\effect_off.bmp");
+    if (mi != 5 && mi != 9) {
+        ez2_bga_clip_set_texture(fx->main, 6, 0,
+            fx_digit(p, sizeof p, "Speedfont", pct % 10));
+        ez2_bga_clip_set_texture(fx->main, 7, 0,
+            fx_digit(p, sizeof p, "Speedfont", pct / 10 % 10));
+        ez2_bga_clip_set_texture(fx->main, 8, 0,
+            fx_digit(p, sizeof p, "Speedfont", pct / 100 % 10));
+    }
+    /* updateSpeedDigits @0x41d1d0: song bpm (M+W), percent (M+W), scroll
+     * bpm (M+G), the radio modes shifted two layers up. */
+    if (fx->point) {
+        static const char *kM = "speedfontm", *kW = "speedfontw",
+                          *kG = "speedfontG";
+        int base = 7 + sh;
+
+        ez2_bga_clip_set_texture(fx->point, base + 0, 0,
+            fx_digit(p, sizeof p, kM, song_bpm / 100 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 2, 0,
+            fx_digit(p, sizeof p, kM, song_bpm / 10 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 4, 0,
+            fx_digit(p, sizeof p, kM, song_bpm % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 1, 0,
+            fx_digit(p, sizeof p, kW, song_bpm / 100 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 3, 0,
+            fx_digit(p, sizeof p, kW, song_bpm / 10 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 5, 0,
+            fx_digit(p, sizeof p, kW, song_bpm % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 6, 0,
+            fx_digit(p, sizeof p, kM, pct / 100 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 8, 0,
+            fx_digit(p, sizeof p, kM, pct / 10 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 10, 0,
+            fx_digit(p, sizeof p, kM, pct % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 7, 0,
+            fx_digit(p, sizeof p, kW, pct / 100 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 9, 0,
+            fx_digit(p, sizeof p, kW, pct / 10 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 11, 0,
+            fx_digit(p, sizeof p, kW, pct % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 12, 0,
+            fx_digit(p, sizeof p, kM, scroll_bpm / 1000 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 14, 0,
+            fx_digit(p, sizeof p, kM, scroll_bpm / 100 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 16, 0,
+            fx_digit(p, sizeof p, kM, scroll_bpm / 10 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 18, 0,
+            fx_digit(p, sizeof p, kM, scroll_bpm % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 13, 0,
+            fx_digit(p, sizeof p, kG, scroll_bpm / 1000 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 15, 0,
+            fx_digit(p, sizeof p, kG, scroll_bpm / 100 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 17, 0,
+            fx_digit(p, sizeof p, kG, scroll_bpm / 10 % 10));
+        ez2_bga_clip_set_texture(fx->point, base + 19, 0,
+            fx_digit(p, sizeof p, kG, scroll_bpm % 10));
+    }
+}
+
+/* The ctor's asset table @0x41dcc0, keys-mix half. */
+void fx_load(FxPanel *fx, const char *root, const char *mode_name)
+{
+    int mi = game_mode_index(mode_name);
+    const char *main_s, *point_s;
+    char full[2048];
+
+    memset(fx, 0, sizeof *fx);
+    fx->mi = mi;
+    if (!root || mi < 0 || mi == 12)  /* no tree, not the game's name, or
+                                       * CV2Mix's world */
+        return;
+    if (mi == 3 || mi == 7) {
+        main_s  = "system\\InGameEffector\\TT\\7k_effect.str";
+        point_s = mi == 3 ? "system\\InGameEffector\\TT\\7k_effect_point.str"
+                          : "system\\InGameEffector\\TT\\7k_effect_point_c.str";
+    } else if (mi == 5 || mi == 9) {
+        main_s  = "system\\InGameEffector\\TT\\spacemix_effect.str";
+        point_s = mi == 5 ? "system\\InGameEffector\\TT\\14k_effect_point.str"
+                          : "system\\InGameEffector\\TT\\14k_effect_point_c.str";
+    } else {
+        main_s  = "system\\InGameEffector\\TT\\normal_effect.str";
+        point_s = mi == 4 ? "system\\InGameEffector\\TT\\10k_effect_point.str"
+                : mi == 8 ? "system\\InGameEffector\\TT\\10k_effect_point_c.str"
+                : mi == 6 ? "system\\InGameEffector\\TT\\normal_effect_point_c.str"
+                          : "system\\InGameEffector\\TT\\normal_effect_point.str";
+    }
+    if (ez2_vfs_resolve(root, main_s, full, sizeof full))
+        fx->main = ez2_bga_clip_open(full);
+    if (ez2_vfs_resolve(root, point_s, full, sizeof full))
+        fx->point = ez2_bga_clip_open(full);
+    /* The ctor's per-mode chart origin: RubyMix sits 55 down, the 10K
+     * panels 239 left. */
+    if (mi == 1)              { fx->x = 0.0f;    fx->y = 55.0f; }
+    else if (mi == 4 || mi == 8) { fx->x = -239.0f; fx->y = 0.0f; }
+    /* The charts start at frame 0, so the panel plays its pop-up once at
+     * stage start - the cabinet's own behaviour. */
+    fx->frame = 0;
+}
+
+void fx_free(FxPanel *fx)
+{
+    ez2_bga_clip_free(fx->main);
+    ez2_bga_clip_free(fx->point);
+    fx->main = fx->point = 0;
+}
+
+/* CV2Mix is the exception, gated on g_1b2eb6c @0x43625d, and it differs in
+ * BOTH halves: the directory is `system\CV2Mix\SongName\%s.bmp` (@0x4937a8)
+ * and the `%s` is a different field of the record.
+ *
+ * The ordinary path formats the string at record+0x104 - the same one
+ * readRanking @0x430cf0 is given, which is what ties the title asset, the disc
+ * art and the ranking file to one key. CV2's goes through @0x430f50 first,
+ * which reads record+0 and strips a trailing variant tag. That fits what the
+ * table holds: CV2 is the one mode whose key is a NUMBER ("92") and whose name
+ * field carries the chart ("11ambit-5o1"), so only the name can name an asset.
+ * Measured: all 54 CV2 names, stripped, hit one of the 58 shipped assets.
+ *
+ * @0x430f50 tests for the dash at len-3, then len-4, then len-5, in that
+ * order, and truncates at the first hit - so a tag of two, three or four
+ * characters comes off and a longer one does not. Reproduced rather than
+ * approximated, because "-5o1" and "-tm1" are three and the rule has to keep
+ * a real hyphen in a title. */
+void strip_variant(char *sw)
+{
+    size_t n = strlen(sw);
+    size_t k;
+
+    for (k = 3; k <= 5; k++)
+        if (n >= k && sw[n - k] == '-') {
+            sw[n - k] = 0;
+            return;
+        }
+}
+
+static void select_title_path(const char *mode_name, const ez2_song_entry *e,
+                              char *out, size_t n)
+{
+    /* A user-song package carries its own plate (usersongs.h); the loader
+     * takes the literal path. */
+    if (ez2_usersongs_asset(e->key, "Songname", out, n))
+        return;
+    if (mode_name && strncmp(mode_name, "CV2", 3) == 0) {
+        char stem[160];
+
+        snprintf(stem, sizeof stem, "%s", e->name[0] ? e->name : e->key);
+        strip_variant(stem);
+        snprintf(out, n, "system\\CV2Mix\\SongName\\%s.bmp", stem);
+        return;
+    }
+    snprintf(out, n, "system\\songname\\%s.bmp", e->key);
+}
+
+/* Where the visible window starts: cursor mid-list when the list allows. */
+/* THE ORIGINAL'S OPTION PANEL, drawn for ONE player.
+ *
+ * EffectPanel.str with its four value cells bound to that player's counters.
+ * Hoisted out of draw_select so the same panel can serve 2P beside 1P and,
+ * later, both of them over the play field - it was inline, which is why the
+ * port's first per-player panel was a drawn rectangle instead of this.
+ *
+ * The layer numbers, the two pages and which counter each cell shows are the
+ * original's (input5KeyMix @0x43ff00 switches on g_37dced4); only the fact
+ * that the values arrive as arguments is new. `dx` places it: 0 is where the
+ * art is authored, which is the right-hand side.
+ *
+ * SPEED IS NOT A ROW HERE, and that is the original's design rather than an
+ * omission - the art has no cell for it. Speed is the effector dial and
+ * START + turntable, both of which are already per player. */
+static int select_top(const SelectState *st, int count)
+{
+    int top = st->cursor - SELECT_ROWS / 2;
+
+    if (top > count - SELECT_ROWS) top = count - SELECT_ROWS;
+    if (top < 0) top = 0;
+    return top;
+}
+
+/* CV2's Discsmall is a set of GENERIC level discs (tglv01..) picked by a
+ * record field that has not been read, so CV2 rows get no disc rather than
+ * a guessed one. The ordinary path is the preload loop's own (@0x48cfd0). */
+static int select_disc_path(const char *mode_name, const ez2_song_entry *e,
+                            char *out, size_t n)
+{
+    if (mode_name && strncmp(mode_name, "CV2", 3) == 0)
+        return 0;
+    snprintf(out, n, "system\\discsmall\\%s.bmp", e->key);
+    return 1;
+}
+
+/* The slot holding entry `idx`, or NULL. `idx` -1 finds a free slot. */
+static SelectRowTex *select_row_find(SelectState *st, int idx)
+{
+    int i;
+
+    for (i = 0; i < SELECT_CACHE; i++)
+        if (st->rowtex[i].idx == idx)
+            return &st->rowtex[i];
+    return 0;
+}
+
+static void select_row_drop(SelectRowTex *r)
+{
+    if (r->title) ezTextureFree(r->title);
+    if (r->disc)  ezTextureFree(r->disc);
+    r->title = r->disc = 0;
+    r->idx = -1;
+}
+
+void select_free(SelectState *st)
+{
+    int i;
+
+    for (i = 0; i < SELECT_CACHE; i++)
+        select_row_drop(&st->rowtex[i]);
+    if (st->bigdisc) { ezTextureFree(st->bigdisc); st->bigdisc = 0; }
+    if (st->bigdisc_nm) { ezTextureFree(st->bigdisc_nm); st->bigdisc_nm = 0; }
+    if (st->discmask)  { ezTextureFree(st->discmask);  st->discmask = 0; }
+    if (st->shapemask) { ezTextureFree(st->shapemask); st->shapemask = 0; }
+    if (st->scrollcur)   { ezTextureFree(st->scrollcur);   st->scrollcur = 0; }
+    if (st->scrollcur_m) { ezTextureFree(st->scrollcur_m); st->scrollcur_m = 0; }
+    if (st->railstrip)   { ezTextureFree(st->railstrip);   st->railstrip = 0; }
+    {
+        int cv;
+
+        if (st->cv2_panel)   { ezTextureFree(st->cv2_panel);   st->cv2_panel = 0; }
+        if (st->cv2_panel_m) { ezTextureFree(st->cv2_panel_m); st->cv2_panel_m = 0; }
+        for (cv = 0; cv < 10; cv++)
+            if (st->cv2_lv[cv]) { ezTextureFree(st->cv2_lv[cv]); st->cv2_lv[cv] = 0; }
+        st->cv2_tried = 0;
+        st->ukey_tried = 0;
+        st->ukey_fade = 0;
+    }
+    if (st->railcursor)  { ez2_bga_clip_free(st->railcursor); st->railcursor = 0; }
+    {
+        int lv;
+
+        if (st->lvgrad) { ezTextureFree(st->lvgrad); st->lvgrad = 0; }
+        if (st->lvtop)  { ezTextureFree(st->lvtop);  st->lvtop = 0; }
+        for (lv = 0; lv < 24; lv++)
+            if (st->lvbig[lv]) { ezTextureFree(st->lvbig[lv]); st->lvbig[lv] = 0; }
+        if (st->lvcursor)  { ez2_bga_clip_free(st->lvcursor);  st->lvcursor = 0; }
+        if (st->lvcursor2) { ez2_bga_clip_free(st->lvcursor2); st->lvcursor2 = 0; }
+    }
+    st->carousel_tried = 0;
+    if (st->optpanel)   { ez2_bga_clip_free(st->optpanel);   st->optpanel = 0; }
+    if (st->optpanel2)  { ez2_bga_clip_free(st->optpanel2);  st->optpanel2 = 0; }
+    if (st->stylepanel) { ez2_bga_clip_free(st->stylepanel); st->stylepanel = 0; }
+    st->optpanel_tried = 0;
+    st->optpanel_key = -1;
+    st->optpanel2_key = -1;
+    st->stylepanel_at = 0;
+    st->stylepanel_style = -1;
+    st->rank_on = 0;
+    st->rank_slide = 0.0f;
+    st->rank_ramp = 0.0f;
+    st->rank_bright = 0;
+    st->opt_slide = 0.0f;
+    {
+        int k;
+        for (k = 0; k < 12; k++)
+            if (st->bpmglyph[k]) {
+                ezTextureFree(st->bpmglyph[k]);
+                st->bpmglyph[k] = 0;
+            }
+        for (k = 0; k < 21; k++) {
+            if (st->lv_bar[k])    { ezTextureFree(st->lv_bar[k]);    st->lv_bar[k] = 0; }
+            if (st->lv_shadow[k]) { ezTextureFree(st->lv_shadow[k]); st->lv_shadow[k] = 0; }
+        }
+        if (st->lv23_bar)    { ezTextureFree(st->lv23_bar);    st->lv23_bar = 0; }
+        if (st->lv23_shadow) { ezTextureFree(st->lv23_shadow); st->lv23_shadow = 0; }
+        for (k = 0; k < EZ2_SONGDB_GROUPS; k++)
+            if (st->catart[k]) {
+                ezTextureFree(st->catart[k]);
+                st->catart[k] = 0;
+            }
+        if (st->verbadge) { ez2_bga_clip_free(st->verbadge); st->verbadge = 0; }
+        st->verbadge_for = -1;
+        for (k = 0; k < 48; k++)
+            if (st->rankglyph[k]) {
+                ezTextureFree(st->rankglyph[k]);
+                st->rankglyph[k] = 0;
+            }
+        if (st->rankpanel)   { ezTextureFree(st->rankpanel);   st->rankpanel = 0; }
+        if (st->rankpanel_m) { ezTextureFree(st->rankpanel_m); st->rankpanel_m = 0; }
+    }
+    st->bpm_tried = 0;
+    st->lv_tried = 0;
+    st->cat_tried = 0;
+    st->rank_tried = 0;
+    st->rank_for = -1;
+    st->songrank_for = -1;
+    ez2_bga_clip_free(st->disccur);
+    st->disccur = 0;
+}
+
+/* A label rendered with the port's TrueType face (ttf.h) into a texture:
+ * white-on-black coverage becomes straight alpha under `rgb`, so the strip's
+ * tint applies to it as it does to the shipped art. */
+static EzTexture *label_texture(const char *text, int w, int h, int x, int baseline,
+                                float cap, int align, unsigned rgb, int light,
+                                int max_width)
+{
+    static char font[2][1024];
+    static int font_state[2];
+    unsigned char *gray, *rgba;
+    EzTexture *t = 0;
+    int i, k = light ? 1 : 0;
+
+    if (font_state[k] == 0)
+        font_state[k] = (light ? ez2_ttf_find_light(font[k], sizeof font[k])
+                               : ez2_ttf_find(font[k], sizeof font[k])) ? 1 : -1;
+    if (font_state[k] < 0)
+        return 0;
+    gray = (unsigned char *)calloc((size_t)w * h * 3, 1);
+    rgba = (unsigned char *)calloc((size_t)w * h * 4, 1);
+    if (gray && rgba && ez2_ttf_render_box(font[k], text, gray, w, h, x, baseline, cap, align, max_width)) {
+        /* COVERAGE GOES IN THE COLOUR, as the shipped art carries it: the
+         * strip is drawn additively, which ignores alpha, so an antialiased
+         * edge with alpha alone adds full brightness and the light face
+         * comes out bold. Black stays keyed through the alpha. */
+        for (i = 0; i < w * h; i++) {
+            unsigned v = gray[i * 3];
+            rgba[i * 4 + 0] = (unsigned char)(((rgb >> 16) & 0xff) * v / 255);
+            rgba[i * 4 + 1] = (unsigned char)(((rgb >> 8) & 0xff) * v / 255);
+            rgba[i * 4 + 2] = (unsigned char)((rgb & 0xff) * v / 255);
+            rgba[i * 4 + 3] = (unsigned char)(v ? 255 : 0);
+        }
+        t = ezTextureFromPixels(rgba, w, h);
+    }
+    free(gray);
+    free(rgba);
+    return t;
+}
+
+/* The "CUSTOM SONG" version plate for a user song: the Version\version_NN
+ * style (128x16, right-aligned ink to x=123, eight-pixel capitals on row 12,
+ * the art's cyan), written once per run beside the packages so the badge
+ * clip can take it as a texture path like any other. 0 for a shipped song. */
+static int custom_version_plate(const char *key, char *out, size_t n)
+{
+    static int made;                 /* 0 untried, 1 written, -1 cannot */
+    static char path[2048];
+    char font[1024], dir[2048];
+
+    if (!ez2_usersongs_dir(key, dir, sizeof dir))
+        return 0;
+    /* the manifest's own plate first: version_19, rendered at the window's
+     * scale like the nineteen before it (text/manifest.ini) */
+    if (ez2_textspec_has("system/SongSelect/Version/version_19.abm")) {
+        snprintf(out, n, "system\\SongSelect\\Version\\version_19.bmp");
+        return 1;
+    }
+    if (made == 0) {
+        unsigned char plate[128 * 16 * 3];
+        int i;
+
+        made = -1;
+        memset(plate, 0, sizeof plate);
+        if (ez2_ttf_find(font, sizeof font) &&
+            ez2_ttf_render_at(font, "CUSTOM SONG", plate, 128, 16, 123, 12, 8.0f, 0)) {
+            for (i = 0; i < 128 * 16; i++) {
+                unsigned v = plate[i * 3];
+                plate[i * 3 + 0] = (unsigned char)(70 * v / 255);
+                plate[i * 3 + 1] = (unsigned char)(225 * v / 255);
+                plate[i * 3 + 2] = (unsigned char)(255 * v / 255);
+            }
+            snprintf(path, sizeof path, "%s/version_custom.abm", ez2_usersongs_root());
+            if (ez2_abm_write(path, plate, 128, 16))
+                made = 1;
+        }
+    }
+    if (made < 0)
+        return 0;
+    snprintf(out, n, "%s", path);
+    return 1;
+}
+
+void select_refresh(SelectState *st, const ez2_songdb *db,
+                           const char *root, const char *mode_name,
+                           const ez2_select_wheel *wheel)
+{
+    int want[SELECT_CACHE];
+    int nwant = 0;
+    int i, k, top;
+
+    /* WHAT THIS FRAME WILL ASK FOR. The rail first - it is what a player
+     * reads - and then the text fallback's window for the no-layout case.
+     * The two overlap almost entirely; duplicates are dropped here so the
+     * eviction pass below cannot throw away a row the rail still wants. */
+    if (wheel) {
+        ez2_select_rail r;
+
+        for (k = 0; k < ez2_select_rail_slots(wheel) && nwant < SELECT_CACHE;
+             k++) {
+            if (!ez2_select_rail_place(wheel, k, &r))
+                continue;
+            if (r.entry < 0 || r.entry >= db->count)
+                continue;
+            for (i = 0; i < nwant; i++)
+                if (want[i] == r.entry)
+                    break;
+            if (i == nwant)
+                want[nwant++] = r.entry;
+        }
+    }
+    top = select_top(st, db->count);
+    for (k = top; k < top + SELECT_ROWS && k < db->count &&
+                  nwant < SELECT_CACHE; k++) {
+        for (i = 0; i < nwant; i++)
+            if (want[i] == k)
+                break;
+        if (i == nwant)
+            want[nwant++] = k;
+    }
+
+    for (i = 0; i < SELECT_CACHE; i++) {
+        if (st->rowtex[i].idx < 0)
+            continue;
+        for (k = 0; k < nwant; k++)
+            if (want[k] == st->rowtex[i].idx)
+                break;
+        if (k == nwant)
+            select_row_drop(&st->rowtex[i]);
+    }
+    /* NEAREST THE CURSOR FIRST, AND THREE ROWS A FRAME. A page fill - the
+     * screen's entry, every category switch - used to load every wanted
+     * row in one frame: two textures each, ten or more rows, sixty
+     * milliseconds with the HD pack, a hitch a player feels on every
+     * switch (the owner, 2026-09-05). The rows load over a few frames now,
+     * the ones the eye is on first; a row still to come draws its art a
+     * frame or two late on a wheel that is sliding anyway. */
+    for (i = 1; i < nwant; i++) {
+        int v = want[i], j = i;
+        int dv = v - st->cursor < 0 ? st->cursor - v : v - st->cursor;
+
+        while (j > 0) {
+            int u = want[j - 1];
+            int du = u - st->cursor < 0 ? st->cursor - u : u - st->cursor;
+
+            if (du <= dv)
+                break;
+            want[j] = u;
+            j--;
+        }
+        want[j] = v;
+    }
+    {
+        int loaded = 0;
+
+    /* ONE ROW A FRAME. Three a frame was fine at a millisecond a load; on
+     * the cabinet a plate is rasterised and a disc decoded at several
+     * milliseconds each inside a 16.7 ms frame that already spends four,
+     * and a category change - every visible row new at once - dropped
+     * frames "for a second or so" (the owner, 2026-09-05). The rows load
+     * nearest the cursor first, so the centre fills within a few frames. */
+    for (k = 0; k < nwant && loaded < 1; k++) {
+        SelectRowTex *r;
+        char path[512];
+
+        if (select_row_find(st, want[k]))
+            continue;
+        r = select_row_find(st, -1);
+        if (r == 0)
+            break;            /* unreachable: the eviction freed the room */
+        loaded++;
+        r->idx = want[k];
+        select_title_path(mode_name, &db->entries[want[k]], path, sizeof path);
+        r->title = ezTextureLoad(path);
+        if (select_disc_path(mode_name, &db->entries[want[k]], path,
+                             sizeof path))
+            r->disc = ezTextureLoad(path);
+    }
+    }
+
+    /* The cursor song's big disc, per tier where the tree has one. ONCE PER
+     * CURSOR AND TIER, whether or not a disc came of it: the `!st->bigdisc`
+     * retry this carried made a song with no disc - a package whose bmson
+     * had no jacket - re-read its song.ini and rescan system\disc (a
+     * thousand-odd files, case-insensitively, twice) on EVERY frame it was
+     * under the cursor: "Tokyo Rhythm makes the game lag when the focus is
+     * on it" (the owner, 2026-09-05). */
+    if (st->cursor >= 0 && st->cursor < db->count &&
+        (st->bigdisc_for != st->cursor || st->bigdisc_tier != st->tier)) {
+        static const char *const kSuffix[] = { "", "-hd", "-shd", "-ex" };
+        char rel[300], full[2048];
+        int t = st->tier >= 0 && st->tier < 4 ? st->tier : 0;
+
+        if (st->bigdisc) { ezTextureFree(st->bigdisc); st->bigdisc = 0; }
+        snprintf(rel, sizeof rel, "system\\disc\\%s%s.abm",
+                 db->entries[st->cursor].key, kSuffix[t]);
+        if (ez2_usersongs_asset(db->entries[st->cursor].key, "Disc", full, sizeof full)) {
+            /* one disc for every tier of a package */
+        } else if (!ez2_vfs_resolve(root, rel, full, sizeof full)) {
+            snprintf(rel, sizeof rel, "system\\disc\\%s.abm",
+                     db->entries[st->cursor].key);
+            if (!ez2_vfs_resolve(root, rel, full, sizeof full))
+                full[0] = 0;
+        }
+        if (full[0])
+            st->bigdisc = ezTextureLoad(full);
+        /* And the NM face for the swing's under-180 half, when the selected
+         * tier is not already it. */
+        if (st->bigdisc_nm) { ezTextureFree(st->bigdisc_nm); st->bigdisc_nm = 0; }
+        if (t != 0) {
+            snprintf(rel, sizeof rel, "system\\disc\\%s.abm",
+                     db->entries[st->cursor].key);
+            if (ez2_usersongs_asset(db->entries[st->cursor].key, "Disc", full, sizeof full) ||
+                ez2_vfs_resolve(root, rel, full, sizeof full))
+                st->bigdisc_nm = ezTextureLoad(full);
+        }
+        st->bigdisc_for = st->cursor;
+        st->bigdisc_tier = st->tier;
+    }
+
+    /* The cursor song's ranking table, keyed like the big disc - the game
+     * reloads it on every move (loadRankingFile @0x431420); an absent file
+     * comes back as the EZ2AC_FN defaults, which is what a fresh tree shows. */
+    if (st->cursor >= 0 && st->cursor < db->count &&
+        st->rank_for != st->cursor) {
+        ez2_mode_ranking_load(root, mode_name, db->entries[st->cursor].key, 0,
+                              &st->ranktab);
+        st->rank_for = st->cursor;
+    }
+    if (!st->disccur) {
+        char full[2048];
+        if (ez2_vfs_resolve(root, "system\\SongSelect\\TT_DiscCur.str", full, sizeof full))
+            st->disccur = ez2_bga_clip_open(full);
+    }
+    if (!st->verbadge) {
+        char full[2048];
+        if (ez2_vfs_resolve(root, "system\\SongSelect\\Version\\ani_Version.str", full, sizeof full))
+            st->verbadge = ez2_bga_clip_open(full);
+        st->verbadge_for = -1;
+    }
+    if (st->verbadge && st->cursor >= 0 && st->cursor < db->count &&
+        st->verbadge_for != st->cursor) {
+        const ez2_song_entry *e = &db->entries[st->cursor];
+        char plate[2048];
+        int kind = e->kind >= 0 && e->kind <= 18 ? e->kind : 0;
+
+        if (!custom_version_plate(e->key, plate, sizeof plate))
+            snprintf(plate, sizeof plate,
+                     "System\\SongSelect\\Version\\version_%02d.bmp", kind);
+        ez2_bga_clip_set_texture(st->verbadge, 1, 0, plate);
+        st->verbadge_frame = 0;
+        st->verbadge_for = st->cursor;
+    }
+
+    if (st->charts_for == st->cursor)
+        return;
+    st->chart_count = 0;
+    if (st->cursor >= 0 && st->cursor < db->count)
+        st->chart_count = ez2_songdb_charts(root, &db->entries[st->cursor],
+                                            mode_name, 1, st->charts,
+                                            EZ2_SONGDB_STEPS);
+    st->charts_for = st->cursor;
+
+    /* Keep the cursor on a tier this song actually has. */
+    for (i = 0; i < st->chart_count; i++)
+        if (st->charts[i].tier == st->tier)
+            return;
+    st->tier = st->chart_count ? st->charts[0].tier : 0;
+}
+
+/* THE WHEEL. Every visible row shows the song's own pictures - the disc at
+ * the left, the 256x32 title beside it - the way the cabinet's select does,
+ * with the text key as the fallback for a row whose asset is missing.
+ * `stage`/`rounds` are the session's position, 0/0 outside a session. */
+/* The BACKGROUND is the caller's: an opaque fill without a backdrop, the
+ * screen's own movie plus a dark veil with one. */
+/* The BPM readout - m434080 @0x434080 (src/songselectpage.cpp) transcribed:
+ * both values printed through a magnitude-picked zero-pad into "DDD.DD",
+ * drawn right-to-left in 16px glyphs, 7px a step and 5px around the point,
+ * leading zeros and a trailing ".00"/"0" trimmed; the high value first, and
+ * only a non-zero low value brings the range dash at wx-3 with its own text
+ * 11px on. The songdb's per-step floats are the same pair the game's row
+ * carries at +0x344/+0x348 - `a` is zero on every shipped entry, so the
+ * dash path is data-dead today, and drawn anyway for the day it is not. */
+static float bpm_walk(SelectState *st, const char *buf, int start, int stop,
+                      float wx, float y)
+{
+    int i;
+
+    for (i = start - 1; i >= stop; i--) {
+        int g = buf[i] - '0';
+
+        if (g == -2)
+            g = 10;
+        if (g >= 0 && g <= 10 && st->bpmglyph[g])
+            draw_texture(st->bpmglyph[g], wx, y, 16.0f, 16.0f, 0xffffffff);
+        /* The original reads buf[i-1] even at i == 0 (a byte before the
+         * buffer - its own bug, spacing-only); the port stops at the edge. */
+        if ((i > 0 && buf[i - 1] == '.') || g == 10)
+            wx -= 5.0f;
+        else
+            wx -= 7.0f;
+    }
+    return wx;
+}
+
+static void bpm_format(float v, char *buf, size_t n)
+{
+    if (v >= 100.0f)
+        snprintf(buf, n, "%3.2f", (double)v);
+    else if (v >= 10.0f)
+        snprintf(buf, n, "0%3.2f", (double)v);
+    else
+        snprintf(buf, n, "00%3.2f", (double)v);
+}
+
+static void draw_bpm_readout(SelectState *st, float x, float y,
+                             float lo, float hi)
+{
+    char  bufA[8], bufB[8];
+    float wx = x;
+    int   stop1 = 0, stop2 = 0, i = 6, start2 = 6;
+
+    if (!st->bpm_tried) {
+        char p[64];
+        int  k;
+
+        st->bpm_tried = 1;
+        for (k = 0; k < 12; k++) {
+            snprintf(p, sizeof p, "System\\SongSelect\\bpm\\bpm_%02d.bmp", k);
+            st->bpmglyph[k] = ezTextureLoad(p);
+        }
+    }
+    if (hi <= 0.0f)
+        return;
+
+    bpm_format(lo, bufA, sizeof bufA);
+    bpm_format(hi, bufB, sizeof bufB);
+
+    ezSetBlend(2, 2);
+    if (bufB[0] == '0')
+        stop1 = 1 + (bufB[1] == '0');
+    if (bufB[4] == '0') {
+        if (bufB[5] == '0')
+            i = 3;
+    } else if (bufB[5] == '0') {
+        i = 5;
+    }
+    wx = bpm_walk(st, bufB, i, stop1, wx, y);
+
+    if (lo != 0.0f) {
+        if (bufA[0] == '0')
+            stop2 = 1 + (bufA[1] == '0');
+        if (bufA[4] == '0') {
+            if (bufA[5] == '0')
+                start2 = 3;
+        } else if (bufA[5] == '0') {
+            start2 = 5;
+        }
+        if (st->bpmglyph[11])
+            draw_texture(st->bpmglyph[11], wx - 3.0f, y, 16.0f, 16.0f,
+                         0xffffffff);
+        wx -= 11.0f;
+        (void)bpm_walk(st, bufA, start2, stop2, wx, y);
+    }
+    ezSetBlend(5, 6);
+}
+
+/* PUT THE TABLE IN THE WHEEL'S ORDER. The game builds its entry array from
+ * `stage.ini`'s ALLSONG and looks each song's metadata up in `song.bin`
+ * (SongSelectDirector's ctor @0x435390, ../../src/songselectctor.cpp:432);
+ * the port loaded `song.bin` and used ITS order for the wheel. For every keys
+ * mode the two agree, which is why this went unnoticed - but CV2Mix's songs
+ * are folders named `1`..`99`, ALLSONG lists them in order and the table does
+ * not, so its wheel came out shuffled. The disc art went with it: the ctor
+ * indexes `cv2disc_%02d.bmp` by LOOP POSITION, `i + 1`, so a mis-ordered list
+ * also hands every song the wrong disc.
+ *
+ * Entries ALLSONG does not name keep their table order at the end rather than
+ * being dropped. The game would not show them at all, but silently losing a
+ * song to a parse slip is the worse failure of the two. */
+void order_by_allsong(const char *root, const char *mode_name,
+                             const char *exe, ez2_songdb *db)
+{
+    char (*keys)[EZ2_STAGEINI_KEY];
+    ez2_song_entry *ordered;
+    char *taken;
+    int n, i, k, w = 0;
+
+    if (!db || db->count <= 0 || !root || !mode_name || !exe)
+        return;
+    keys = malloc((size_t)db->count * sizeof *keys);
+    ordered = calloc((size_t)db->count, sizeof *ordered);
+    taken = calloc((size_t)db->count, 1);
+    if (!keys || !ordered || !taken) { free(keys); free(ordered); free(taken); return; }
+
+    n = ez2_stageini_allsong(root, mode_name, exe, keys, db->count);
+    if (n <= 0) { free(keys); free(ordered); free(taken); return; }
+
+    for (i = 0; i < n && w < db->count; i++)
+        for (k = 0; k < db->count; k++)
+            if (!taken[k] && strcasecmp(db->entries[k].key, keys[i]) == 0) {
+                ordered[w++] = db->entries[k];
+                taken[k] = 1;
+                break;
+            }
+    for (k = 0; k < db->count && w < db->count; k++)
+        if (!taken[k])
+            ordered[w++] = db->entries[k];
+
+    memcpy(db->entries, ordered, (size_t)db->count * sizeof *ordered);
+    free(keys); free(ordered); free(taken);
+}
+
+/* Seed the select PAGE from one category, the way the game's page seed
+ * m435070 @0x435070 copies the matching rows into the director's own page
+ * table. `cat` out of range (or a category this table resolves nothing
+ * from) falls back to the WHOLE table - a port choice, so `--song`
+ * preselects and thin categories degrade to browsable rather than empty. */
+void seed_page(const ez2_songdb *full, int cat, ez2_songdb *page)
+{
+    int *view = 0;
+    int n = 0, i;
+
+    free(page->entries);
+    memset(page, 0, sizeof *page);
+    if (full->count <= 0)
+        return;
+    view = (int *)malloc((size_t)full->count * sizeof *view);
+    if (view)
+        n = ez2_songdb_category_view(full, cat, view, full->count);
+    page->entries = (ez2_song_entry *)
+        calloc((size_t)(n > 0 ? n : full->count), sizeof *page->entries);
+    if (!page->entries) { free(view); return; }
+    if (n > 0) {
+        for (i = 0; i < n; i++)
+            page->entries[i] = full->entries[view[i]];
+        page->count = n;
+    } else if (cat < 0 || cat >= EZ2_SONGDB_GROUPS) {
+        /* no category at all - the --song path - is the whole table */
+        memcpy(page->entries, full->entries,
+               (size_t)full->count * sizeof *page->entries);
+        page->count = full->count;
+    } else {
+        /* A CATEGORY WITH NOTHING IN IT FOR THIS MODE IS EMPTY, not the whole
+         * table: the CUSTOM bank showed every shipped song in a mode none of
+         * the packages had a chart for (the owner, 2026-09-05). */
+        page->count = 0;
+    }
+    free(view);
+}
+
+/* The category strip - drawGenreStrip @0x432200: the 47 banks on a
+ * 4700-unit ring, each at x = pos*0.45 + 10, y = 58, natural size under
+ * blend 2,2 - the current one in the select's own bright cyan, the rest in
+ * the dim blue. */
+static void draw_cat_strip(SelectState *st)
+{
+    int i;
+
+    if (!st->cat_tried) {
+        char p[64];
+
+        st->cat_tried = 1;
+        st->ncat = ez2_usersongs_root() ? EZ2_SONGDB_GROUPS : EZ2_SONGDB_CATEGORIES;
+        for (i = 0; i < EZ2_SONGDB_CATEGORIES; i++) {
+            snprintf(p, sizeof p,
+                     "System\\SongSelect\\Sortimage\\category_%02d.bmp", i + 1);
+            st->catart[i] = ezTextureLoad(p);
+        }
+        /* the CUSTOM bank's label, in the Sortimage style - measured off the
+         * shipped ones: 128x16, a LIGHT geometric sans, centred on x=62,
+         * eleven-pixel capitals sitting on row 13, white for the strip's
+         * tint (ttf.h's light face: Fira Sans Light) */
+        /* ...and no wider than the widest shipped label ("1.5-2.0", 35 px),
+         * condensed to fit as those are, so it keeps its neighbours' room */
+        if (st->ncat > EZ2_SONGDB_CATEGORIES) {
+            /* the manifest's own plate first (text/manifest.ini,
+             * category_48 - rendered at the window's scale like the 47
+             * before it); the once-rendered bitmap only without a manifest */
+            st->catart[EZ2_SONGDB_CATEGORIES] =
+                ezTextureLoad("System\\SongSelect\\Sortimage\\category_48.bmp");
+            if (!st->catart[EZ2_SONGDB_CATEGORIES])
+                st->catart[EZ2_SONGDB_CATEGORIES] =
+                    label_texture("CUSTOM", 128, 16, 62, 13, 11.0f, 1, 0xffffff, 1, 35);
+        }
+    }
+    ezSetBlend(2, 2);
+    for (i = 0; i < st->ncat; i++) {
+        float ring = (float)st->ncat * 100.0f;
+        float pos = (float)i * 100.0f - st->strip_scroll;
+
+        if (pos > ring / 2)
+            pos -= ring;
+        if (-ring / 2 > pos)
+            pos += ring;
+        if (2500.0f > pos && pos > -1500.0f && st->catart[i])
+            draw_texture(st->catart[i], pos * 0.45f + 10.0f, 58.0f,
+                         0.0f, 0.0f,
+                         i == st->cat ? 0xff46e1ffu : 0xff1e4678u);
+    }
+    ezSetBlend(5, 6);
+}
+
+/* The strip's ease - m4445c0's tail: a third of the ring-shortest way per
+ * tick, snapping in the one-unit bands at zero and at the seam, then the
+ * rewrap into [0, 4700]. */
+static void ease_cat_strip(SelectState *st)
+{
+    float ring = (float)(st->ncat ? st->ncat : EZ2_SONGDB_CATEGORIES) * 100.0f;
+    float target = (float)st->cat * 100.0f;
+    float delta = target - st->strip_scroll;
+    float t;
+
+    if (delta > ring / 2) {
+        st->strip_scroll -= (ring - delta) * 0.33333334f;
+    } else {
+        t = delta;
+        if (-ring / 2 > delta)
+            t = delta + ring;
+        st->strip_scroll += t * 0.33333334f;
+    }
+    if (1.0f > delta && delta > -1.0f)
+        st->strip_scroll = target;
+    if (-(ring - 1.0f) > delta && delta > -(ring + 1.0f))
+        st->strip_scroll = target;
+    if (st->strip_scroll > ring)
+        st->strip_scroll -= ring;
+    if (0.0f > st->strip_scroll)
+        st->strip_scroll += ring;
+}
+
+/* One difficulty plate - drawDifficulty @0x432930 (src/songselectdiff.cpp,
+ * decoded): the _m shadow half a pixel down-right under blend 9,6, the level
+ * bar squarely on the position under 2,2 - bright blue 0xff46e1ff when this
+ * column is the selection, grey 0xdcdcdcdc when not. Levels at or past 0x15
+ * use the single alv_23 pair; below it the ALV_00..ALV_20 run. */
+/* THE DIFFICULTY PANEL - drawLevels @0x4343b0 (src/songselect.cpp).
+ *
+ * It runs on EVERY tick of the select page and is PARKED OFF SCREEN until a
+ * song is taken: `f_c0470` eases toward 512 while the page is in state 5 and
+ * toward 0 otherwise, a fifth of the gap per frame, and every y is written
+ * `<rest> - (512 - f_c0470)` - so at rest the whole thing sits 512px above
+ * the screen and it slides down into place on the selection. That is the
+ * panel; the port had a "SELECT DIFFICULTY" caption in its place.
+ *
+ * What it draws, in the original's order:
+ *
+ *   level_sel_Grad   (-5, 157) 645 wide, its own height, blend 9/6
+ *   Level_top_font   (64, 168) its own size, blend 2/2   - the NM/HD/SHD/EX
+ *                                                          caption row
+ *   Level_%02d       x = 169/249/329/409, y = 207, the 64x64 glyph for each
+ *                    tier's level - the SELECTED column tinted 0xff46e1ff,
+ *                    the others white
+ *   levelcursor.str  (f_c0474 + 193, 257), f_c0474 easing a third of the way
+ *                    toward (g_4abd14 - 1) * 80
+ *
+ * Two departures, both flagged. The glyphs go through m404950 @0x404950, the
+ * quad family's two-COLOUR member - 0xff46e1ff over 0xf53cd7f5 lit, white
+ * over 0x64646464 unlit, a vertical ramp - and the port has no two-colour
+ * textured quad, so each is drawn in its top colour alone; the unlit columns
+ * come out brighter than the cabinet's. And the original draws all four
+ * columns unconditionally, so a tier with no chart indexes Level_00, which
+ * is a solid black 64x64 and therefore invisible under blend (2,2) - kept,
+ * because it is why the game needs no availability test here. */
+static void draw_level_panel(SelectState *st, const ez2_song_entry *e,
+                             int phase, int frames)
+{
+    static const float kBigX[4] = { 169.0f, 249.0f, 329.0f, 409.0f };
+    float target = (phase == 1) ? 512.0f : 0.0f;
+    float off;
+    int   k;
+
+    /* ease(): a fraction of the gap per call, snapping inside half a unit -
+     * the file-scope helper drawLevels shares with the cursor chase. */
+    st->lv_slide += (target - st->lv_slide) * 0.2f;
+    if (target - st->lv_slide < 0.5f && target - st->lv_slide > -0.5f)
+        st->lv_slide = target;
+    target = (float)st->tier * 80.0f;      /* (g_4abd14 - 1) * 80 */
+    st->lv_curx += (target - st->lv_curx) * 0.33333334f;
+    if (target - st->lv_curx < 0.5f && target - st->lv_curx > -0.5f)
+        st->lv_curx = target;
+
+    off = 512.0f - st->lv_slide;
+    if (off >= 511.0f)
+        return;                            /* fully parked - nothing to draw */
+
+    if (st->lvgrad) {
+        ezSetBlend(9, 6);
+        draw_texture(st->lvgrad, -5.0f, 157.0f - off, 645.0f, 0.0f, 0xffffffff);
+    }
+    ezSetBlend(2, 2);
+    if (st->lvtop)
+        draw_texture(st->lvtop, 64.0f, 168.0f - off, 0.0f, 0.0f, 0xffffffff);
+
+    for (k = 0; k < 4; k++) {
+        int lv = (k < EZ2_SONGDB_STEPS) ? e->steps[k].level : 0;
+        EzTexture *g;
+
+        if (lv < 0 || lv > 23)
+            lv = 0;
+        g = st->lvbig[lv];
+        if (!g)
+            continue;
+        draw_texture(g, kBigX[k], 207.0f - off, 0.0f, 0.0f,
+                     k == st->tier ? 0xff46e1ff : 0xffffffff);
+    }
+
+    if (st->lvcursor && ez2_bga_clip_frames(st->lvcursor) > 0)
+        ez2_bga_clip_draw_at(st->lvcursor,
+                             frames % ez2_bga_clip_frames(st->lvcursor),
+                             st->lv_curx + 193.0f, 257.0f - off);
+    ezSetBlend(5, 6);
+}
+
+static void draw_difficulty_plate(SelectState *st, int level, float x, float y,
+                                  int lit)
+{
+    EzTexture *bar, *shadow;
+    unsigned tint = lit ? 0xff46e1ffu : 0xdcdcdcdcu;
+
+    if (!st->lv_tried) {
+        char p[64];
+        int  k;
+
+        st->lv_tried = 1;
+        for (k = 0; k < 21; k++) {
+            snprintf(p, sizeof p, "System\\SongSelect\\lvfont\\ALV_%02d.bmp", k);
+            st->lv_bar[k] = ezTextureLoad(p);
+            snprintf(p, sizeof p, "System\\SongSelect\\lvfont\\ALV_%02d_m.bmp", k);
+            st->lv_shadow[k] = ezTextureLoad(p);
+        }
+        st->lv23_bar = ezTextureLoad("system\\songselect\\lvfont\\alv_23.bmp");
+        st->lv23_shadow =
+            ezTextureLoad("system\\songselect\\lvfont\\alv_23_m.bmp");
+    }
+    if (level >= 0x15) {
+        bar = st->lv23_bar;
+        shadow = st->lv23_shadow;
+    } else if (level >= 0) {
+        bar = st->lv_bar[level];
+        shadow = st->lv_shadow[level];
+    } else {
+        return;
+    }
+    ezSetBlend(9, 6);
+    if (shadow)
+        draw_texture(shadow, x + 0.5f, y + 0.5f, 64.0f, 32.0f, 0xffffffff);
+    ezSetBlend(2, 2);
+    if (bar)
+        draw_texture(bar, x, y, 64.0f, 32.0f, tint);
+    ezSetBlend(5, 6);
+}
+
+/* The in-select ranking table - drawRankTable @0x432bb0 (src/songselect.cpp,
+ * 100%), at the slide's rest position and full brightness (the slide state
+ * f_20c69c/f_20c698 is update2's entry animation; at rest the origin term
+ * cancels). Two walking y's, exactly as the original keeps them: `ry` for
+ * the name rows, `y` for the score rows, both stepping 37 a row. */
+/* `dx` is the panel's slide offset and `bright` its fade, both from the
+ * ease g_1b2eb74 drives. The original splats the brightness into all four
+ * channels and adds the offset to every glyph's x, which is why they are
+ * parameters here rather than baked into the call. */
+/* The keys pages' table for the cursor song at the cursor tier - the chart
+ * whose name the name entry wrote under, parsed the same way play_chart
+ * parses it for the write (stem + tier), so the two cannot disagree. The
+ * ctor reads every row's four tiers once (m430cf0 per row and tier); the
+ * port reads the one it is about to draw, and again after a stage (the
+ * select is re-created in the original, so it re-reads; here `songrank_for`
+ * is reset on the way back). */
+static void select_songrank(SelectState *st, const char *root)
+{
+    int i;
+
+    if (st->songrank_for == st->cursor && st->songrank_tier == st->tier)
+        return;
+    ez2_ranking_defaults(&st->songrank);
+    for (i = 0; i < st->chart_count; i++) {
+        if (st->charts[i].tier == st->tier) {
+            ez2_chart_id id;
+
+            if (ez2_chart_id_parse(st->charts[i].path, &id) && id.stem[0]) {
+                ez2_ranking_load(root, ez2_mode_name(id.mode), id.stem,
+                                 (int)id.tier, &st->songrank);
+                ez2_ranking_sort(&st->songrank);
+            }
+            break;
+        }
+    }
+    st->songrank_for = st->cursor;
+    st->songrank_tier = st->tier;
+}
+
+/* `five` is the keys pages' table (five rows, ez2_ranking); NULL draws
+ * `st->ranktab`, the radio wheel's. */
+static void draw_rank_table(SelectState *st, float x, float y,
+                            float dx, int bright, int rows,
+                            const ez2_ranking *five)
+{
+    unsigned int col = ((unsigned int)bright << 24) |
+                       ((unsigned int)bright << 16) |
+                       ((unsigned int)bright <<  8) |
+                        (unsigned int)bright;
+    float cx = x + 24.0f;
+    float wx = cx;
+    float ry = y;
+    int i, j, k;
+
+    if (!st->rank_tried) {
+        static const char order[] =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<>()*^_/-;.";
+        char p[80];
+
+        st->rank_tried = 1;
+        st->rankpanel_m =
+            ezTextureLoad("System\\SongSelect\\Rank\\p_Rank_panel_mask.bmp");
+        st->rankpanel =
+            ezTextureLoad("System\\SongSelect\\Rank\\p_Rank_panel.bmp");
+        for (i = 0; i < 128; i++)
+            st->rankmap[i] = -1;
+        for (i = 0; i < 48 && order[i]; i++) {
+            snprintf(p, sizeof p,
+                     "System\\SongSelect\\rank\\font\\srf_%02d.bmp", i);
+            st->rankglyph[i] = ezTextureLoad(p);
+            st->rankmap[(unsigned char)order[i]] = (signed char)i;
+        }
+    }
+
+    ezSetBlend(9, 6);
+    if (st->rankpanel_m)
+        draw_texture(st->rankpanel_m, x - 72.0f - 41.0f + dx, y - 21.0f,
+                     0.0f, 0.0f, col);
+    ezSetBlend(2, 2);
+    if (st->rankpanel)
+        draw_texture(st->rankpanel, x - 72.0f - 41.0f + dx, y - 21.0f,
+                     0.0f, 0.0f, col);
+
+    /* HOW MANY ROWS IS THE TABLE'S, NOT THE DATA'S. drawRankTable @0x4332xx
+     * - the radio wheel's, at (120, 89) - runs `i < 8`; the keys pages'
+     * drawCourseRankTable at (577, 152) runs its two loops to 5, and its
+     * panel art only has room for five. Drawing eight into the five-row box
+     * is what put scores outside it. */
+    for (i = 0; i < rows; i++) {
+        for (j = 7; j >= 0; j--) {
+            unsigned char ch = (unsigned char)
+                (five ? five->slots[i].name[j] : st->ranktab.name[i][j]);
+
+            if (ch && ch != ' ' && ch < 128 && st->rankmap[ch] >= 0 &&
+                st->rankglyph[(int)st->rankmap[ch]])
+                draw_texture(st->rankglyph[(int)st->rankmap[ch]],
+                             wx - 41.0f + dx, ry + 17.0f, 16.0f, 16.0f,
+                             col);
+            wx -= 8.0f;
+        }
+        wx = cx;
+        ry += 37.0f;
+        {
+            int div = 1000000;
+
+            for (k = 7; k > 0; k--) {
+                int d = ((five ? five->slots[i].score : st->ranktab.score[i])
+                         / div) % 10;
+
+                if (d >= 0 && st->rankglyph[26 + d])
+                    draw_texture(st->rankglyph[26 + d],
+                                 (wx - 55.0f) - 41.0f + dx, y + 31.0f,
+                                 16.0f, 16.0f, col);
+                wx += 8.0f;
+                div = div / 10;
+            }
+        }
+        wx = cx;
+        y += 37.0f;
+    }
+    ezSetBlend(5, 6);
+}
+
+/* `layout` is songselect_layout.str, the game's own frame - passed in
+   rather than drawn by the caller because m439f00 ticks it AFTER the page's
+   own two halves, so it belongs between the name rail and everything the
+   update tick draws over the page. NULL means the tree has no layout and
+   the port falls back to its text list; `native` is exactly that test. */
+static void draw_select(const ez2_songdb *db, SelectState *st,
+                        const ez2_select_wheel *wheel,
+                        const char *mode_name, int stage, int rounds,
+                        ez2_bga_clip *layout, int phase, const char *root,
+                        int frames)
+{
+    float p1_opt_dx;   /* 1P's whole option layer, panel and preview */
+    char line[128];
+    int native = layout != 0;
+    int top, row, i;
+    /* Over the game's own layout the widgets keep to ITS list panel - the
+     * left column - and the screen's own "SELECT A MUSIC" replaces the
+     * port's header. */
+    int panel_w = native ? 340 : SCREEN_W - 16;
+
+    /* The game font is 16px tall at scale 1; the 3x5 fallback needs 2 to be
+     * readable at all. One knob, two fonts. */
+    ezSetTextScale(g_font_ok ? 1 : 2);
+    /* No header, no "STAGE n/n", no "2P JOINED", no "NOTE ..." readout:
+     * the original draws no free text here (SCREEN-AUDIT.md 3.12). The
+     * stage is the TT_Stage plate drawn after the category strip below; a
+     * joined second player is 2PLAYER.str; the option's icon is on the
+     * option panel. */
+    if (!native) {
+        snprintf(line, sizeof line, "%s   %d SONGS", mode_name, db->count);
+        ezDrawText(16, 12, line, 0xffffff40);   /* the no-layout fallback */
+    }
+
+    /* THE DISC CAROUSEL - the game's own select page (m439f00 @0x439f00 /
+     * m431ae0 @0x431ae0): every entry near the scroll flies the arc as a
+     * disc, the base under it, the ring 3px larger over it, sized and dimmed
+     * by distance, the focused one carrying the big disc art. The placement
+     * is ez2_select_wheel_place - the same math, unit-tested - and the
+     * focus lands at (473.6, 231), which is why the hand-placed 454,230 big
+     * disc this replaces always looked nearly right. */
+    /* CV2MIX HAS ITS OWN SELECT PAGE and it is not this one. update
+     * @0x443380's `case 12` calls m439dc0 @0x439dc0 - which runs m4391b0
+     * @0x4391b0 and its own chart refreshes - where every other keys arm
+     * calls m439f00. No disc carousel, no name rail: one column of entry
+     * panels at x 45, the focus at d == 500 rather than 700, and a flat
+     * 39.06 pitch with no cosine arc. The placement is
+     * ez2_select_cv2_place, unit-tested beside the other two. */
+    if (native && wheel && ez2_mode_from_name(mode_name) == EZ2_MODE_CV2) {
+        int k;
+
+        if (!st->cv2_tried) {
+            int lv;
+
+            st->cv2_tried = 1;
+            st->cv2_panel = ezTextureLoad(
+                "system\\CV2Mix\\Targetname\\0-BackPanel.bmp");
+            st->cv2_panel_m = ezTextureLoad(
+                "system\\CV2Mix\\Targetname\\0-BackPanel_mask.bmp");
+            for (lv = 0; lv < 10; lv++) {
+                char lp[256];
+
+                snprintf(lp, sizeof lp,
+                         "System\\CV2Mix\\modeselect\\Lvfont\\lv_%02d.bmp",
+                         lv);
+                st->cv2_lv[lv] = ezTextureLoad(lp);
+            }
+        }
+
+        for (k = 0; k < ez2_select_cv2_slots(wheel); k++) {
+            ez2_select_cv2 c;
+            const SelectRowTex *rt;
+            unsigned col;
+            float py;
+            int tw = 0, th = 0, lvl = 0, q;
+
+            if (!ez2_select_cv2_place(wheel, k, &c))
+                continue;
+            if (c.entry < 0 || c.entry >= db->count)
+                continue;
+            rt = select_row_find(st, c.entry);
+            col = ((unsigned)c.bright << 24) | ((unsigned)c.bright << 16) |
+                  ((unsigned)c.bright << 8) | (unsigned)c.bright;
+
+            /* m4324b0 centres everything on the ENTRY texture's own height,
+             * so without one there is nothing to place against. */
+            if (!rt || !rt->title)
+                continue;
+            ezTextureSize(rt->title, &tw, &th);
+            py = c.y + (float)th * 0.5f;
+
+            /* The panel pair, mask under 9/6 then plate under 2/2, at the
+             * entry's width - the drawer passes the ENTRY's width to both. */
+            if (st->cv2_panel_m) {
+                ezSetBlend(9, 6);
+                draw_texture(st->cv2_panel_m, c.x, py + EZ2_CV2_PANEL_DY,
+                             (float)tw, 0.0f, col);
+            }
+            if (st->cv2_panel) {
+                ezSetBlend(2, 2);
+                draw_texture(st->cv2_panel, c.x, py + EZ2_CV2_PANEL_DY,
+                             (float)tw, 0.0f, col);
+            }
+            ezSetBlend(2, 2);
+            draw_texture(rt->title, c.x + EZ2_CV2_NAME_DX,
+                         py + EZ2_CV2_NAME_DY, (float)tw, (float)th, col);
+
+            /* The chart's level, one or two 32x32 digits. */
+            for (q = 0; q < EZ2_SONGDB_STEPS; q++)
+                if (db->entries[c.entry].steps[q].level > 0) {
+                    lvl = db->entries[c.entry].steps[q].level;
+                    break;
+                }
+            if (lvl <= 9) {
+                if (st->cv2_lv[lvl])
+                    draw_texture(st->cv2_lv[lvl], c.x + EZ2_CV2_LEVEL_DX,
+                                 c.y + EZ2_CV2_LEVEL_DY, 32.0f, 32.0f, col);
+            } else {
+                if (st->cv2_lv[lvl / 10 % 10])
+                    draw_texture(st->cv2_lv[lvl / 10 % 10],
+                                 c.x + EZ2_CV2_LEVEL_DX2,
+                                 c.y + EZ2_CV2_LEVEL_DY, 32.0f, 32.0f, col);
+                if (st->cv2_lv[lvl % 10])
+                    draw_texture(st->cv2_lv[lvl % 10],
+                                 c.x + EZ2_CV2_LEVEL_DX3,
+                                 c.y + EZ2_CV2_LEVEL_DY, 32.0f, 32.0f, col);
+            }
+        }
+        if (layout && ez2_bga_clip_frames(layout) > 0)
+            ez2_bga_clip_draw(layout, frames % ez2_bga_clip_frames(layout));
+        ezSetBlend(5, 6);
+    } else if (native && wheel) {
+        int ci;
+
+        /* THE RANKING PANEL'S EASE, update2 @0x446540's own, run only in the
+         * wheel phases there ("phases 4 and 5 only"). Out: a ramp counter
+         * climbs to 300 by 16 a frame and the slide takes (300 - ramp) * .08
+         * of it, so it arrives fast and settles, capped at 213; the fade
+         * climbs by 0x19. In: a flat -25 a frame and -0x19, floored at 0. */
+        if (st->rank_on) {
+            st->rank_ramp += 16.0f;
+            if (st->rank_ramp >= 300.0f)
+                st->rank_ramp = 300.0f;
+            st->rank_slide += (300.0f - st->rank_ramp) * 0.02f * 4.0f;
+            if (st->rank_slide >= 213.0f)
+                st->rank_slide = 213.0f;
+            st->rank_bright += 0x19;
+            if (st->rank_bright >= 0xfe)
+                st->rank_bright = 0xff;
+        } else {
+            st->rank_ramp = 0.0f;
+            st->rank_slide -= 25.0f;
+            if (st->rank_slide <= 1.0f)
+                st->rank_slide = 0.0f;
+            st->rank_bright -= 0x19;
+            if (st->rank_bright <= 1)
+                st->rank_bright = 0;
+        }
+
+        /* THE OPTION PANEL'S SLIDE - update2 @0x446540's own step: +-50 a
+         * frame toward 511 while the layer is up and toward 0 while it is
+         * down, clamped at both ends. Nothing eases it; the game moves it
+         * in flat 50-pixel jumps, which is ten frames end to end. */
+        if (st->opt_page >= 1) {
+            st->opt_slide += 50.0f;
+            if (st->opt_slide >= 511.0f)
+                st->opt_slide = 511.0f;
+        } else {
+            st->opt_slide -= 50.0f;
+            if (st->opt_slide <= 0.0f)
+                st->opt_slide = 0.0f;
+        }
+        /* 2P's layer eases exactly as 1P's does above - the same 50 a frame
+         * to the same 511. */
+        if (st->p2_opt_page >= 1) {
+            st->p2_opt_slide += 50.0f;
+            if (st->p2_opt_slide >= 511.0f)
+                {
+            const char *sl = getenv("EZ2_PANEL_SLIDE");
+            st->p2_opt_slide = sl ? (float)atof(sl) : 511.0f;
+        }
+        } else {
+            st->p2_opt_slide -= 50.0f;
+            if (st->p2_opt_slide <= 0.0f)
+                st->p2_opt_slide = 0.0f;
+        }
+        if (!st->optpanel_tried) {
+            char op[1024];
+
+            st->optpanel_tried = 1;
+            st->optpanel_key = -1;
+    st->stylepanel_at = 0;
+    st->stylepanel_style = -1;
+    st->rank_on = 0;
+    st->rank_slide = 0.0f;
+    st->rank_ramp = 0.0f;
+    st->rank_bright = 0;
+            /* The ctor takes EffectPanel_catch.str in EZ2Catch and
+             * EffectPanel.str everywhere else (@0x435390). */
+            if (ez2_vfs_resolve(root,
+                                ez2_mode_from_name(mode_name) == EZ2_MODE_CATCH
+                                  ? "system\\SongSelect\\Effector\\EffectPanel_catch.str"
+                                : ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY
+                                  ? "system\\SongSelect\\Effector\\EffectPanel_Ruby.str"
+                                  : "system\\SongSelect\\Effector\\EffectPanel.str",
+                                op, sizeof op))
+                st->optpanel = ez2_bga_clip_open(op);
+            /* The same file again for 2P - see the struct's note on why it
+             * cannot be the same clip. */
+            if (ez2_vfs_resolve(root,
+                                ez2_mode_from_name(mode_name) == EZ2_MODE_CATCH
+                                  ? "system\\SongSelect\\Effector\\EffectPanel_catch.str"
+                                : ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY
+                                  ? "system\\SongSelect\\Effector\\EffectPanel_Ruby.str"
+                                  : "system\\SongSelect\\Effector\\EffectPanel.str",
+                                op, sizeof op))
+                st->optpanel2 = ez2_bga_clip_open(op);
+            if (ez2_vfs_resolve(root,
+                                "system\\SongSelect\\StyleSelect\\STYLE_SELECT.str",
+                                op, sizeof op))
+                st->stylepanel = ez2_bga_clip_open(op);
+            /* NOT ITS TWIN. The ctor also attaches STYLE_SELECT_nend.str
+               to m_c07c4 with the loop flag SET, and the port used to draw
+               that one as the steady-state holder under the flash. The
+               decomp side scanned the original's .text for the member's
+               displacement (REQUESTS.md, 2026-09-03): the ctor, the dtor
+               and two EH funclets are its only references, no
+               register-relative path reaches it, and attach registers
+               nothing - the original never ticks or draws it. What keeps
+               the plate on screen is the ONE-SHOT's re-arm in update
+               @0x443380, reproduced in the draw below. */
+        }
+
+        if (!st->carousel_tried) {
+            st->carousel_tried = 1;
+            st->discmask  = ezTextureLoad("system\\disc\\disc-mask.bmp");
+            st->shapemask = ezTextureLoad("system\\disc\\shape_mask.bmp");
+            st->scrollcur =
+                ezTextureLoad("system\\SongSelect\\VF\\o_scrollcusor.bmp");
+            st->scrollcur_m =
+                ezTextureLoad("system\\SongSelect\\VF\\o_scrollcusor_m.bmp");
+            /* The rail's backing strip (512x32, stretched to 490 tall) and
+             * the highlight clip that marks the focused row - m438d30's
+             * first two draws. */
+            st->railstrip =
+                ezTextureLoad("system\\SongSelect\\VF\\b_mask_2.bmp");
+            {
+                char rp[2048];
+                int  lvi;
+
+                if (ez2_vfs_resolve(root,
+                                    "system\\SongSelect\\VF\\Selectcursor.str",
+                                    rp, sizeof rp))
+                    st->railcursor = ez2_bga_clip_open(rp);
+
+                /* The difficulty panel's art, from the ctor's own manifest
+                 * (@0x435390): an 8x128 gradient the draw stretches 645
+                 * wide, the 512x64 NM/HD/SHD/EX caption, twenty-two 64x64
+                 * level glyphs and the two cursor charts. The ctor loads
+                 * Level_00..Level_21 in its loop and then OVERWRITES slot
+                 * 21 with Level_23 - reproduced, because a level of 21
+                 * draws the 23 glyph in the original too. */
+                st->lvgrad = ezTextureLoad(
+                    "system\\songselect\\largeLvFont\\level_sel_Grad.bmp");
+                st->lvtop = ezTextureLoad(
+                    "system\\songselect\\largeLvFont\\Level_top_font.bmp");
+                for (lvi = 0; lvi < 22; lvi++) {
+                    snprintf(rp, sizeof rp,
+                             "System\\SongSelect\\LargeLvFont\\Level_%02d.bmp",
+                             lvi);
+                    st->lvbig[lvi] = ezTextureLoad(rp);
+                }
+                if (st->lvbig[21])
+                    ezTextureFree(st->lvbig[21]);
+                st->lvbig[21] = ezTextureLoad(
+                    "system\\songselect\\LargeLvFont\\Level_23.bmp");
+                if (ez2_vfs_resolve(root,
+                        "system\\songselect\\LargeLvFont\\levelcursor.str",
+                        rp, sizeof rp))
+                    st->lvcursor = ez2_bga_clip_open(rp);
+                if (ez2_vfs_resolve(root,
+                        "system\\songselect\\Lvfont\\levelcursor2.str",
+                        rp, sizeof rp))
+                    st->lvcursor2 = ez2_bga_clip_open(rp);
+            }
+        }
+        for (ci = 0; ci < db->count; ci++) {
+            ez2_select_place p;
+            const SelectRowTex *r = select_row_find(st, ci);
+            unsigned col;
+            float dx, dy;
+            int focused;
+
+            if (!ez2_select_wheel_place(wheel, ci, &p))
+                continue;
+            col = ((unsigned)p.bright << 24) | ((unsigned)p.bright << 16) |
+                  ((unsigned)p.bright << 8) | (unsigned)p.bright;
+            dx = p.x - p.size * 0.5f;
+            dy = p.y - p.size * 0.5f;
+
+            focused = (p.size >= 176.0f && ci == st->cursor &&
+                       st->bigdisc_for == st->cursor && st->bigdisc);
+
+            if (!focused) {
+                /* The drawer's unfocused layering: base (9,6), discsmall
+                 * thumb (2,2), ring (9,6) at s+3. */
+                if (st->discmask) {
+                    ezSetBlend(9, 6);
+                    draw_texture(st->discmask, dx, dy, p.size, p.size, col);
+                }
+                if (r && r->disc) {
+                    ezSetBlend(2, 2);
+                    draw_texture(r->disc, dx, dy, p.size, p.size, col);
+                }
+                if (st->shapemask) {
+                    ezSetBlend(9, 6);
+                    draw_texture(st->shapemask, dx, dy, p.size + 3.0f,
+                                 p.size + 3.0f, col);
+                }
+                continue;
+            }
+
+            /* THE FOCUS - m431ae0's swing machine. Reaching full scale on a
+             * new entry latches it (angle 0, step -30); the base draws twice
+             * ROTATED by the swing under (9,6), the art under (2,2) - the NM
+             * face below 180 degrees, the tier's own past it - and the ring
+             * at angle 0. Two simplifications, both flagged: the pulse
+             * globals g_37dcf30/34/38 (a size heartbeat whose writer is
+             * unread) are taken as 0, and the four per-tier sprites collapse
+             * to the two faces the flip can actually show. */
+            if (st->sw_for != ci) {
+                st->sw_for = ci;
+                st->sw_angle = 0.0f;
+                st->sw_diff = 0;
+                st->sw_step = -30.0f;
+            }
+            {
+                static const int kDiffIdx[4] = { 0, 1, 3, 4 };  /* f_f4 */
+                int di = (st->tier >= 0 && st->tier < 4)
+                             ? kDiffIdx[st->tier] : 0;
+                EzTexture *nm_face =
+                    st->bigdisc_nm ? st->bigdisc_nm : st->bigdisc;
+                EzTexture *art =
+                    (180.0f > st->sw_angle) ? nm_face : st->bigdisc;
+
+                if (di != st->sw_diff) {
+                    st->sw_step = 0.0f - st->sw_step;
+                    st->sw_diff = di;
+                }
+
+                if (st->discmask) {
+                    ezSetBlend(9, 6);
+                    draw_texture_rot(st->discmask, dx, dy, p.size, p.size,
+                                     st->sw_angle, col);
+                    draw_texture_rot(st->discmask, dx, dy, p.size, p.size,
+                                     st->sw_angle, col);
+                }
+                ezSetBlend(2, 2);
+                draw_texture_rot(art, dx, dy, p.size, p.size,
+                                 st->sw_angle, col);
+                if (st->shapemask) {
+                    ezSetBlend(9, 6);
+                    draw_texture_rot(st->shapemask, dx, dy, p.size, p.size,
+                                     0.0f, col);
+                }
+
+                /* The spring - the ladder and advance live in the wheel
+                 * module so the rest angles are unit-tested. */
+                ez2_select_swing_tick(st->sw_diff, &st->sw_angle,
+                                      &st->sw_step);
+            }
+        }
+
+        /* THE SONG-NAME RAIL - m438d30 @0x438d30, the page draw's second
+         * half and the half a player reads. It runs AFTER the carousel and
+         * BEFORE the layout frame, which is the order m439f00 has:
+         *
+         *     the disc loop; m438d30(); m_bccc8.m403940()
+         *
+         * so the layout's own frame art lands over the plates rather than
+         * under them - which is why `layout` is drawn from here and not
+         * from the frame loop.
+         *
+         * Every plate is a 256x32 picture (`system\songname\<key>.bmp`,
+         * the same key as the disc art) placed by ez2_select_rail_place -
+         * the same math, unit-tested. The focused row is the one at d==700,
+         * sitting in the widened gap the y bands open for it. */
+        {
+            int slots = ez2_select_rail_slots(wheel);
+            int k;
+
+            if (st->railstrip) {
+                ezSetBlend(9, 6);
+                draw_texture(st->railstrip, 0.0f, 64.0f, 0.0f, 490.0f,
+                             0xffffffff);
+            }
+            if (st->railcursor && ez2_bga_clip_frames(st->railcursor) > 0)
+                ez2_bga_clip_draw(st->railcursor,
+                                  frames % ez2_bga_clip_frames(st->railcursor));
+
+            ezSetBlend(2, 2);
+            for (k = 0; k < slots; k++) {
+                ez2_select_rail r;
+                const SelectRowTex *rt;
+                unsigned col;
+                int tw = 0, th = 0;
+
+                if (!ez2_select_rail_place(wheel, k, &r))
+                    continue;
+                if (r.entry < 0 || r.entry >= db->count)
+                    continue;
+                rt = select_row_find(st, r.entry);
+                if (!rt || !rt->title)
+                    continue;
+                ezTextureSize(rt->title, &tw, &th);
+                col = ((unsigned)r.bright << 24) | ((unsigned)r.bright << 16) |
+                      ((unsigned)r.bright << 8) | (unsigned)r.bright;
+                /* drawOne's own placement: the plate's top is the drawer's
+                 * y plus half the texture's height plus 41. */
+                draw_texture(rt->title, r.x,
+                             r.y + (float)th * 0.5f + EZ2_SELECT_RAIL_DY,
+                             (float)tw, (float)th, col);
+            }
+        }
+        if (layout && ez2_bga_clip_frames(layout) > 0)
+            ez2_bga_clip_draw(layout, frames % ez2_bga_clip_frames(layout));
+
+        /* THE CATEGORY STRIP GOES OVER THE LAYOUT, not under it. update
+         * @0x443380's wheel arm (src/songselectupdate.cpp, case 4) runs
+         * m439f00 - which is the discs, the rail and the layout tick - and
+         * only near its END calls drawGenreStrip @0x432200. It was drawn
+         * first here, which was invisible while the layout was drawn from
+         * the frame loop and would have buried it now. */
+        draw_cat_strip(st);
+        /* drawGenreStrip @0x432200's tail: `drawTex(f_c0084[g_elemCount],
+         * 138, 35)` - System\SongSelect\Stage\TT_Stage_<stage index>.bmp
+         * (ctor @0x435390:1446). */
+        if (rounds > 0) {
+            static EzTexture *plate;
+            static int plate_for = -1;
+
+            if (plate_for != stage - 1) {
+                char rel[96];
+
+                if (plate) ezTextureFree(plate);
+                snprintf(rel, sizeof rel,
+                         "System\\SongSelect\\Stage\\TT_Stage_%d.bmp",
+                         stage - 1);
+                plate = ezTextureLoad(rel);
+                plate_for = stage - 1;
+            }
+            if (plate) {
+                ezSetCombiner(0);
+                ezSetBlend(5, 6);
+                draw_texture(plate, 138.0f, 35.0f, 0.0f, 0.0f, 0xffffffff);
+            }
+        }
+        /* THE "USES KEYS" PANEL, at (24, 292) - the pair drawn on the way out
+         * of m435730 (../../src/songselectpage.cpp:338). One MASK for every
+         * mode under blend 9/6, then a per-mode PLATE under 2/2:
+         *
+         *     mode 10 (EZ2Catch)  TT_UseKey_catch_panel.bmp
+         *     mode 1  (RubyMix)   TT_UseKey_ruby_panel.bmp
+         *     otherwise           TT_UseKey2_panel.bmp
+         *
+         * IT IS HIDDEN AT REST. f_c04b4 steps **+30 while f_20c6bc >= 1 and
+         * -30 to zero while it is 0**, and f_20c6bc is raised while the
+         * OPTION overlay is up - so this legend belongs to the options, not
+         * to the wheel. Drawing it always put it over a song row, which is
+         * how the direction got checked. The port's own flag for that overlay
+         * is `opt_page`. */
+        {
+            ez2_mode um = ez2_mode_from_name(mode_name);
+
+            if (!st->ukey_tried) {
+                st->ukey_tried = 1;
+                st->ukey_mask = ezTextureLoad(
+                    "system\\SongSelect\\TT_UseKey2_panel_m.bmp");
+                st->ukey[0] = ezTextureLoad(
+                    "system\\SongSelect\\TT_UseKey2_panel.bmp");
+                st->ukey[1] = ezTextureLoad(
+                    "system\\SongSelect\\TT_UseKey_ruby_panel.bmp");
+                st->ukey[2] = ezTextureLoad(
+                    "system\\SongSelect\\TT_UseKey_catch_panel.bmp");
+            }
+            st->ukey_fade += (st->opt_page >= 1) ? 30 : -30;
+            if (st->ukey_fade > 255) st->ukey_fade = 255;
+            if (st->ukey_fade < 0)   st->ukey_fade = 0;
+            if (st->ukey_fade > 0) {
+                EzTexture *plate = (um == EZ2_MODE_CATCH) ? st->ukey[2]
+                                 : (um == EZ2_MODE_RUBY)  ? st->ukey[1]
+                                                          : st->ukey[0];
+                unsigned a = (unsigned)st->ukey_fade;
+                unsigned col = (a << 24) | (a << 16) | (a << 8) | a;
+
+                if (st->ukey_mask) {
+                    ezSetBlend(9, 6);
+                    draw_texture(st->ukey_mask, 24.0f, 292.0f, 0.0f, 0.0f, col);
+                }
+                if (plate) {
+                    ezSetBlend(2, 2);
+                    draw_texture(plate, 24.0f, 292.0f, 0.0f, 0.0f, col);
+                }
+            }
+        }
+        ezSetBlend(5, 6);
+
+        /* The disc cursor clip keeps turning over the focus. */
+        if (st->disccur && ez2_bga_clip_frames(st->disccur) > 0)
+            ez2_bga_clip_draw(st->disccur,
+                              (int)(st->disccur_frame %
+                                    (unsigned)ez2_bga_clip_frames(st->disccur)));
+        /* The version badge: m439f00 ticks it every frame and, once done,
+         * seeks to 0x78 and ticks on - so frames 0..119 play once and
+         * 120..end cycle. */
+        if (st->verbadge && ez2_bga_clip_frames(st->verbadge) > 0) {
+            int n = ez2_bga_clip_frames(st->verbadge), f = st->verbadge_frame;
+
+            if (f >= n)
+                f = n > 0x78 ? 0x78 + (f - n) % (n - 0x78) : n - 1;
+            ez2_bga_clip_draw(st->verbadge, f);
+            st->verbadge_frame++;
+        }
+
+        /* The BPM readout, at the update tick's own coordinates - every
+         * page arm calls m434080(235, 250, f84, ...). */
+        if (st->cursor >= 0 && st->cursor < db->count) {
+            const ez2_song_entry *ce = &db->entries[st->cursor];
+            float lo = 0.0f, hi = 0.0f;
+            int k;
+
+            for (k = 0; k < EZ2_SONGDB_STEPS; k++)
+                if (ce->steps[k].level > 0) {
+                    lo = ce->steps[k].a;
+                    hi = ce->steps[k].b;
+                    break;
+                }
+            draw_bpm_readout(st, 235.0f, 250.0f, lo, hi);
+
+            /* update @0x443380's cluster order is m434080, drawLevels,
+             * drawCourseRankTable, m4394e0 - so the panel goes here, over
+             * the BPM readout and UNDER the rank table and the plates. */
+            draw_level_panel(st, ce, phase, frames);
+
+            /* The four difficulty plates (m4394e0's row): one column per
+             * tier with a chart, at the game's own 371/417/463/509 and
+             * y = 362, the selected column lit. The layout clip carries the
+             * NM/HD/SHD/EX captions these sit under. */
+            {
+                static const float kPlateX[4] =
+                    { 371.0f, 417.0f, 463.0f, 509.0f };
+                float t2 = (float)st->tier * 46.0f;   /* (g_4abd14 - 1) * 46 */
+
+                for (k = 0; k < 4 && k < EZ2_SONGDB_STEPS; k++)
+                    if (ce->steps[k].level > 0)
+                        draw_difficulty_plate(st, ce->steps[k].level,
+                                              kPlateX[k], 362.0f,
+                                              k == st->tier);
+
+                /* AND ITS CURSOR. m4394e0 eases f_c047c toward the column a
+                 * third of the way per tick and puts levelcursor2.str at
+                 * (f_c047c + 394, 387) - the marker that says which column
+                 * B2/B4 are on while the wheel still has the focus. */
+                st->lv_curx2 += (t2 - st->lv_curx2) * 0.33333334f;
+                if (t2 - st->lv_curx2 < 0.5f && t2 - st->lv_curx2 > -0.5f)
+                    st->lv_curx2 = t2;
+                if (st->lvcursor2 && ez2_bga_clip_frames(st->lvcursor2) > 0)
+                    ez2_bga_clip_draw_at(st->lvcursor2,
+                        frames % ez2_bga_clip_frames(st->lvcursor2),
+                        st->lv_curx2 + 394.0f, 387.0f);
+            }
+        }
+
+        /* AFTER THE DISCS. update @0x443380 draws the course-panel cluster
+         * - the BPM, drawLevels, drawCourseRankTable, m4394e0 - after the
+         * page's own draw, so the ranking sits OVER the carousel. It was
+         * emitted before it here and the focused disc covered it. */
+        /* WHICH SIDE THE RANKING SITS ON IS THE PAGE'S, NOT A CHOICE.
+         * drawWheel - the RADIO modes' page - calls drawRankTable(120, 89)
+         * and offsets every glyph by `f_20c69c - k_tableOriginX`, so it
+         * comes in from the LEFT. The keys pages call
+         * drawCourseRankTable(577, 152) instead, four sites in update
+         * @0x443380, and that one's offset is `k_tableOriginX - f_20c69c` -
+         * the opposite sign, so it comes in from the RIGHT. k_tableOriginX
+         * is 213, which is also the slide's cap: at rest both offsets are
+         * zero and the table sits where its call puts it.
+         *
+         * The port drew the left one for every mode and drew it always.
+         *
+         * WHAT THE PORT SHOWS THERE IS ITS OWN RANKING - the song's top
+         * eight out of rank_<mode>_<chart>.bin - where a keys page's
+         * drawCourseRankTable reads per-course, per-stage rows the port has
+         * no model for. Same slot, same ease, the data it has. */
+        if (st->rank_bright > 0) {
+            int radio = (ez2_mode_from_name(mode_name) >= EZ2_MODE_5RADIO &&
+                         ez2_mode_from_name(mode_name) <= EZ2_MODE_14RADIO);
+
+            if (radio)
+                draw_rank_table(st, 120.0f, 89.0f,
+                                st->rank_slide - 213.0f, st->rank_bright, 8,
+                                0);
+            else {
+                select_songrank(st, root);
+                draw_rank_table(st, 577.0f, 152.0f,
+                                213.0f - st->rank_slide, st->rank_bright, 5,
+                                &st->songrank);
+            }
+        }
+
+        /* The scroll cursor on the layout's left rail track (m4394e0's
+         * tail): the wheel fraction 0..100 - capped to 100 from 99.8 -
+         * rides x=12, y = frac*3 + 110, the _m shadow under 9,6 and the
+         * cursor under 2,2, both at natural size and angle 0. */
+        {
+            float frac = wheel->scroll / (float)wheel->count;
+
+            if (frac >= 99.8f)
+                frac = 100.0f;
+            ezSetBlend(9, 6);
+            if (st->scrollcur_m)
+                draw_texture(st->scrollcur_m, 12.0f, frac * 3.0f + 110.0f,
+                             0.0f, 0.0f, 0xffffffff);
+            ezSetBlend(2, 2);
+            if (st->scrollcur)
+                draw_texture(st->scrollcur, 12.0f, frac * 3.0f + 110.0f,
+                             0.0f, 0.0f, 0xffffffff);
+            ezSetBlend(5, 6);
+        }
+    }
+
+    /* THE TEXT LIST IS THE NO-LAYOUT FALLBACK, and nothing else. The game's
+     * own select page has no text list - f_dc, the only list panel in the
+     * tree, is CV2Mix's alone (src/songselectcv2page.cpp) - and it used to
+     * be toggleable here, which put a menu panel on a play key. Without the
+     * layout chart there is no other way to see what the wheel holds, so it
+     * stays for that case: necessary, and only then. */
+    if (native)
+        goto no_list;
+
+    top = select_top(st, db->count);
+
+    /* The cursor bar, EASED the way the game's list panel eases its own
+     * (drawListPanel @0x432f00): a third of the remaining gap per frame,
+     * snapping once inside half a pixel. The bar is one rectangle chasing
+     * the cursor's row, not a per-row highlight. */
+    {
+        float cy = (float)(SELECT_TOP_Y + (st->cursor - top) * SELECT_ROW_H);
+        float d;
+
+        if (st->bar_y < 0.0f)
+            st->bar_y = cy;
+        d = cy - st->bar_y;
+        if (d < 0.5f && d > -0.5f)
+            st->bar_y = cy;
+        else
+            st->bar_y += d * 0.33333334f;
+        ezFillRect(8, (int)(st->bar_y + 0.5f) - 2, panel_w, SELECT_ROW_H - 1,
+                   native ? 0xff28304c : 0xff303048);
+    }
+
+    for (row = 0; row < SELECT_ROWS && top + row < db->count; row++) {
+        const ez2_song_entry *e = &db->entries[top + row];
+        const SelectRowTex *r = select_row_find(st, top + row);
+        int y = SELECT_TOP_Y + row * SELECT_ROW_H;
+        int on = (top + row == st->cursor);
+
+        if (r && r->disc)
+            draw_texture(r->disc, 16.0f, (float)y, 32.0f, 32.0f,
+                         on ? 0xffffffff : 0xffb0b0b0);
+
+        if (r && r->title) {
+            int tw = 0, th = 0;
+
+            ezTextureSize(r->title, &tw, &th);
+            draw_texture(r->title, 56.0f, (float)y, (float)tw, (float)th,
+                         on ? 0xffffffff : 0xffa0a0a0);
+        } else {
+            /* The key IS the title in twelve of the thirteen tables; the
+             * name field is only filled in for CV2Mix, where the key is a
+             * number instead. Print the name when there is one and the BPM
+             * otherwise, which is the other thing the table knows and a
+             * player can use. */
+            if (e->name[0])
+                snprintf(line, sizeof line, "%-16.16s %.24s", e->key, e->name);
+            else
+                snprintf(line, sizeof line, "%-24.24s %3d BPM", e->key,
+                         (int)e->steps[0].b);
+            ezDrawText(56, y + 8, line, on ? 0xffffffff : 0xff909090);
+        }
+
+        /* The cursor row carries its level too, at the panel's edge, so the
+         * wheel answers "what am I about to play" without a second look. */
+        if (on && !native) {   /* the native layout's bottom bar carries it */
+            for (i = 0; i < st->chart_count; i++)
+                if (st->charts[i].tier == st->tier) {
+                    snprintf(line, sizeof line, "LV %d", st->charts[i].level);
+                    ezDrawText(SCREEN_W - 90, y + 8, line, 0xffffff40);
+                    break;
+                }
+        }
+    }
+
+    /* The cursor song's tiers and their levels. Which one is chosen is shown
+     * by COLOUR, not by a marker character: the HUD font is 3x5 and has no
+     * punctuation to spare. */
+    {
+        int x = 16;
+        int y = SELECT_TOP_Y + SELECT_ROWS * SELECT_ROW_H + 8;
+
+        for (i = 0; i < st->chart_count; i++) {
+            int here = st->charts[i].tier == st->tier;
+            snprintf(line, sizeof line, "%s %d",
+                     ez2_songdb_tier_name(st->charts[i].tier),
+                     st->charts[i].level);
+            ezDrawText(x, y, line, here ? 0xffffffff : 0xff606060);
+            x += 90;
+        }
+        if (!st->chart_count)
+            ezDrawText(16, y, "NO CHART", 0xffff6060);
+    }
+
+no_list:
+    /* THE OPTION PANEL IS DRAWN LAST, over everything else. update
+       @0x443380 refreshes its two charts AFTER the page draw and after the
+       course-panel cluster - m434080's BPM, drawLevels,
+       drawCourseRankTable, m4394e0 - so it covers the disc and the
+       difficulty numbers rather than sliding in behind them. It used to be
+       emitted right after the ranking table, which is near the TOP of the
+       page's own drawing. */
+    /* THE PANEL'S FOUR READOUT ROWS, and they are DIFFERENT PER PAGE -
+     * the per-mode handler re-seeds all four every tick under
+     * `if (f_20c6bc >= 1)` (songselectinput.cpp:638), switching on
+     * g_37dced4:
+     *
+     *   page one  row3 EFFECTOR_CATE_1          row4 f_bfee8[g_37dcecc]
+     *             row5 f_bfe9c[g_37dcea4]       row6 f_bff54 (fixed)
+     *   page two  row3 EFFECTOR_CATE_2          row4 f_bfed4[g_37dcec8]
+     *             row5 f_bfe5c[g_37dcee4]       row6 f_bff58[g_37dced0]
+     *
+     * ALL FOUR ARE DRIVEN NOW. The first pass drove rows 3, 4 and 6 and
+     * keyed its dirty check on `order` alone - which is CONSTANT on page
+     * two, so after the first frame there nothing was ever re-set again
+     * and every button but page one's FX2 changed a counter that no cell
+     * read. The key is the whole row set. */
+    /* 1P's panel is the ORIGINAL's, at the original's place - until a second
+     * player exists, at which point the two need different edges and 1P's
+     * takes the left. One player sees the reconstruction untouched; that is
+     * the same rule the split scroll follows.
+     *
+     * THE STYLE PREVIEW MOVES WITH IT. STYLE_SELECT.str is part of this
+     * layer - it is gated on the same `opt_slide` - but it is positioned
+     * independently, at 833 - slide against the panel's 511 - slide. Shifting
+     * only the panel left me a panel on the left with its skin preview still
+     * over on the right, which is what `p1_opt_dx` now prevents: one offset,
+     * computed once, and the preview keeps its authored 322 px lead. */
+    p1_opt_dx = st->p2_joined
+                  ? -OPTPANEL_X - (511.0f - st->opt_slide)
+                  :               (511.0f - st->opt_slide);
+    if (st->optpanel && st->opt_slide > 0.0f)
+        optpanel_draw(st->optpanel, &st->optpanel_key, st->opt_page,
+                      st->order, st->opt_a4, st->opt_c8, st->opt_ee4,
+                      st->opt_bga, p1_opt_dx, frames);
+    /* AND 2P'S, at the authored place - the art is drawn for the right-hand
+     * side, which is 2P's own, so it is 1P's that has to move. */
+    if (st->optpanel2 && st->p2_opt_slide > 0.0f)
+        optpanel_draw(st->optpanel2, &st->optpanel2_key, st->p2_opt_page,
+                      st->p2_order, st->p2_a4, st->p2_c8, st->p2_ee4,
+                      st->p2_bga, 511.0f - st->p2_opt_slide, frames);
+    if (st->stylepanel && st->opt_slide > 0.0f &&
+        ez2_bga_clip_frames(st->stylepanel) > 0) {
+        /* Its row 2 is the style's own name plate - the ctor seeds it
+         * `setCell(2, 0, f_c04b8[g_37dcf1c * 2])` over
+         * StyleSelect\STYLE_<mode><n>.bmp, numbered from 1. */
+        if (st->stylepanel_style != g_mix_style) {
+            char sp[256];
+
+            snprintf(sp, sizeof sp,
+                     "system\\SongSelect\\StyleSelect\\STYLE_%s%d.bmp",
+                     mode_name, g_mix_style + 1);
+            ez2_bga_clip_set_texture(st->stylepanel, 2, 0, sp);
+            st->stylepanel_style = g_mix_style;
+        }
+        /* IT PLAYS ONCE, THEN CYCLES FROM TICK 16. The ctor attaches it
+         * with the loop flag CLEAR (`m_c05a8.attach(res, 0)`), so on its
+         * own it would run once and show nothing; but all three arms of
+         * update @0x443380 (../../src/songselectupdate.cpp:243, 363, 520;
+         * bytes 0x4436f3..0x443702) re-arm it every frame:
+         *
+         *     (a quoted block of the reconstruction is left out of this copy)
+         *
+         * so ticks 0..15 play once and ticks 16..end loop forever - the
+         * plate never leaves. That is the whole of the "persistent
+         * preview" the cabinet shows; there is no second chart under it
+         * (see the load site). The origin is the per-frame (833 - slide,
+         * 317); the ctor's (322, 316) is overwritten before the first
+         * tick. */
+        int n = ez2_bga_clip_frames(st->stylepanel);
+        int sf = frames - st->stylepanel_at;
+
+        if (sf >= n)
+            sf = n > 16 ? 16 + (sf - n) % (n - 16) : n - 1;
+        if (sf >= 0)
+            ez2_bga_clip_draw_at(st->stylepanel, sf,
+                                 p1_opt_dx + STYLE_PREVIEW_LEAD, 317.0f);
+    }
+
+    /* NO "SELECT DIFFICULTY" CAPTION. The game has no such text: what
+     * appears on the selection is drawLevels' PANEL (draw_level_panel
+     * above), which slides down from off screen carrying the gradient
+     * banner, the NM/HD/SHD/EX caption strip and the four big level
+     * glyphs. The port drew a line of its own font in its place. */
+    /* And no key legend at the bottom either - the keys are in README.md
+     * and in ez2port.sh's header. */
+}
+
+/* Run the select screen until something is chosen. Returns 1 with `out` set,
+ * or 0 if the player quit.
+ *
+ * `frame_limit` and `shot` are what make a screen testable with nobody at the
+ * keyboard: the same pair play_chart already takes, for the same reason. */
+/* THE SONG SELECT'S COUNTDOWN, from the ctor @0x435390 (`f_bfd48 = 0x50`,
+ * `f_bfd58 = 10`, songselectctor.cpp:1708) and update2 @0x446540's phases 4
+ * and 5 (songselectupdate2.cpp:819-906):
+ *
+ *   phase 4 (the wheel):  f_bfd5c += 1; at 60: f_bfd48 -= 1, and under ten
+ *                         timecount.wav; at 0: f_bfda4 = 1, f_bfd58 = 10, the
+ *                         option layer closes, DECIDE plays, and the keys
+ *                         modes go to phase 5 (the difficulty page) while
+ *                         the radio four and CV2 go straight to 7 (confirm).
+ *   phase 5 (difficulty): while f_bfda4 == 0 the same 80 s clock keeps
+ *                         (a quoted block of the reconstruction is left out of this copy)
+ *
+ * drawCounter @0x434a30 (songselect.cpp:298) draws two 32x32 digits of
+ * `VF\TimeFont\Time_%d.bmp` at (568,20) and (590,20), blend (2,2), from
+ * f_bfd58 on the expired difficulty page and f_bfd48 everywhere else, on
+ * every frame of phases 2, 4, 5, 6 and 7. The ten glyphs and the tick are
+ * shared by the song select and the radio channel page, so they live
+ * here and are freed with the plate at shutdown. */
+static EzTexture *g_timefont[10];
+static int g_timefont_tried;
+static EzSound *g_snd_timecount;
+
+void timefont_draw(int value)
+{
+    int i;
+
+    if (!g_timefont_tried) {
+        char path[96];
+
+        g_timefont_tried = 1;
+        for (i = 0; i < 10; i++) {
+            snprintf(path, sizeof path,
+                     "system\\SongSelect\\VF\\TimeFont\\Time_%d.bmp", i);
+            g_timefont[i] = ezTextureLoad(path);
+        }
+    }
+    if (value < 0) value = 0;
+    ezSetCombiner(0);
+    ezSetBlend(2, 2);
+    if (g_timefont[value % 10])
+        draw_texture(g_timefont[value % 10], 590.0f, 20.0f, 32.0f, 32.0f,
+                     0xffffffff);
+    if (g_timefont[value / 10 % 10])
+        draw_texture(g_timefont[value / 10 % 10], 568.0f, 20.0f, 32.0f, 32.0f,
+                     0xffffffff);
+}
+
+void timecount_play(const char *root)
+{
+    if (!g_snd_timecount) {
+        char path[2048];
+
+        if (ez2_vfs_resolve(root, "system\\ModeSelect\\timecount.ssf", path,
+                            sizeof path))
+            g_snd_timecount = ezSoundLoad(path);
+        if (!g_snd_timecount)
+            return;
+    }
+    ezSoundStop(g_snd_timecount);
+    ezSoundPlay(g_snd_timecount, 0);
+}
+
+void timefont_free(void)
+{
+    int i;
+
+    for (i = 0; i < 10; i++)
+        if (g_timefont[i]) { ezTextureFree(g_timefont[i]); g_timefont[i] = 0; }
+    g_timefont_tried = 0;
+    if (g_snd_timecount) { ezSoundFree(g_snd_timecount); g_snd_timecount = 0; }
+}
+
+/* THE SONG SELECT'S EXIT EYECATCH - update2 @0x446540 phases 8 and 9 and
+ * update @0x443380's cases 8/9: `system\eyecatch\<song>.bmp` drawn plain
+ * (blend 2,1) under `channel_eyecatch\common\Stage_Mask.bmp` (9,6) and
+ * `Stage_1.bmp` (2,2), fading in from black ten a tick (phase 8), then held
+ * sixty ticks (phase 9, `f_a0 >= 0x3c`) before the hand-over. The radio
+ * family and CV2 pick their own pictures; the radio page runs run_eyecatch
+ * for stage 1 instead. */
+static void select_eyecatch(const char *root, const char *song_key,
+                            int frame_limit, const char *shot)
+{
+    char rel[300];
+    EzTexture *pic, *mask, *plate;
+    int level = 0, hold = 0, frames = 0;
+
+    (void)root;
+    if (!ez2_usersongs_asset(song_key, "Eyecatch", rel, sizeof rel))
+        snprintf(rel, sizeof rel, "system\\eyecatch\\%s.bmp", song_key);
+    pic = ezTextureLoad(rel);
+    mask = ezTextureLoad("system\\Channel_Eyecatch\\common\\Stage_Mask.bmp");
+    plate = ezTextureLoad("system\\Channel_Eyecatch\\common\\Stage_1.bmp");
+    if (!pic && !mask && !plate)
+        return;
+    while (ezPlatformPump()) {
+        EzInputEvent ev[16];
+
+        if (frame_limit >= 0 && frames >= frame_limit)
+            break;
+        ezBeginFrame();
+        fill_screen(0xff000000);
+        ezSetCombiner(0);
+        ezSetBlend(2, 1);
+        if (pic)   draw_texture(pic, 0.0f, 0.0f, 0.0f, 0.0f, 0xffffffff);
+        ezSetBlend(9, 6);
+        if (mask)  draw_texture(mask, 0.0f, 0.0f, 0.0f, 0.0f, 0xffffffff);
+        ezSetBlend(2, 2);
+        if (plate) draw_texture(plate, 0.0f, 0.0f, 0.0f, 0.0f, 0xffffffff);
+        ezSetBlend(5, 6);
+        draw_fade(level);
+        ezEndFrame();
+        ezPresent();
+        frames++;
+        (void)ezInputEvents(ev, 16);          /* no input is read */
+        if (level < 255) {
+            level += 10;
+            if (level > 0xfe)
+                level = 0xff;
+        } else if (++hold >= 0x3c) {
+            take_shot(shot);
+            break;
+        }
+        frame_pace();
+    }
+    if (pic)   ezTextureFree(pic);
+    if (mask)  ezTextureFree(mask);
+    if (plate) ezTextureFree(plate);
+}
+
+int run_select(ez2_songdb *db, const ez2_songdb *full,
+                      const char *root,
+                      const char *mode_name, SelectState *st,
+                      ez2_song_chart *out, int frame_limit, const char *shot,
+                      int auto_pick, int stage, int rounds)
+{
+    g_screen = "select"; trace_screen();
+    lights_off();
+    int frames = 0, picked = 0;
+    /* CV2Mix differs from every other mode on this screen in three ways -
+     * its music, its confirm, and its panel. See the three blocks below. */
+    const int cv2m = (ez2_mode_from_name(mode_name) == EZ2_MODE_CV2);
+    /* THE DIFFICULTY PHASE - m444ae0 @0x444ae0's state 5, the port's shape:
+     * START on a song opens the tier pick instead of playing at once. The
+     * wheel freezes, the scratch and level keys move the TIER - the disc's
+     * swing and the lit plate are the game's own feedback for it - the
+     * confirm is refused for the first 30 ticks exactly as the original
+     * gates its white keys, and F backs out (the original's key 4). */
+    int phase = 0, phase_age = 0;
+    /* The countdown - see timefont_draw. `secs` is f_bfd48, `sub` f_bfd58,
+     * `subsec` f_bfd5c, `expired` f_bfda4. */
+    int secs = 80, sub = 10, subsec = 0, expired = 0;
+    /* The pager's and FX3's hold-to-repeat counters (m4445c0 @0x4445c0:
+     * `f_c0e28/2c` armed at 150 ticks, one page every 4; input5KeyMix
+     * @0x43ff00: FX3 held 150 ticks steps the note skin every 5). */
+    int hold2 = 0, hold3 = 0;
+    /* Mode_Outro.str - the mode plate animating OUT over the wheel as it
+     * fades in: the ctor @0x435390 loads it with modetext%02d(_m) in cells
+     * 4/5 (songselectctor.cpp:1157-1163), phase 1 plays modeoutro.wav
+     * (songselectupdate2.cpp:467) and update draws it, once, until done
+     * (songselectupdate.cpp:80, :263). The port used to play this clip at
+     * the END of a session (SCREEN-AUDIT.md 2.2, 3.13). */
+    ez2_bga_clip *outro = 0;
+    EzSound *snd_outro = 0;
+    int outro_frame = 0;
+    int p2_start_held = 0;   /* for 2P's START + KEY3 panel gesture */
+    /* Closed on entry. play_chart clears the same struct on ITS entry, so
+     * neither screen can inherit the other's panel. */
+    if (getenv("EZ2_PANEL_DEMO")) {          /* see play_chart's hook */
+        st->p2_opt_page = 1;
+        st->p2_opt_slide = 511.0f;
+        st->p2_a4 = 2;                       /* a visibly different note skin */
+        st->p2_order = 7;                    /* MIRROR, so the cell differs */
+        st->p2_joined = 1;
+        /* The hook is "as if 2P had stepped these", so it records the CHOICE
+         * as the panel keys do - otherwise a demo run draws 2P's values and
+         * tells the stage they chose nothing. */
+        st->opts[1].note_style = st->p2_a4 % 12;
+        st->opts[1].order      = st->p2_order;
+        if (getenv("EZ2_PANEL_BOTH")) {      /* both, to SEE why only one */
+            st->opt_page = 1;
+            st->opt_slide = 511.0f;
+            st->order = 5;
+            st->opt_a4 = 6;
+        }
+        if (getenv("EZ2_PANEL_P1")) {        /* 1P's instead, on the left */
+            st->p2_opt_page = 0;
+            st->p2_opt_slide = 0.0f;
+            st->opt_page = 1;
+            st->opt_slide = 511.0f;
+            st->order = 7;
+            st->opt_a4 = 2;
+        }
+    }
+    Fade fd;
+    ez2_bga_video *bg = 0;
+    ez2_bga_clip *bgclip = 0, *layout = 0;
+    /* The wheel model - the game's step thresholds, hold-repeat and chase
+     * (ez2/selectwheel.[ch]). The scratch channels feed it; held state is
+     * tracked from the down/up event pairs. */
+    ez2_select_wheel wheel;
+    int up_held = 0, down_held = 0;
+    EzSound *snd_move = 0, *snd_decide = 0;
+    /* THE REST OF THE CTOR'S VOICES (@0x435390). The port had the move and
+       the confirm and used the move for everything else, which is why the
+       buttons sounded wrong rather than silent: the original plays a
+       DIFFERENT sample for each of these. */
+    EzSound *snd_level = 0, *snd_nolevel = 0;   /* m_bfd38 / m_bfd3c */
+    EzSound *snd_efftab = 0, *snd_effsnd = 0;   /* m_bfd18 / m_bfd1c */
+    EzSound *snd_skin = 0;                     /* m_bfd40, SkinChange.wav */
+    /* THE PREVIEW: system\preview\<key>.ssf, 462 of them shipped - the
+     * wheel plays the cursor song's snippet after a short dwell, looped,
+     * the way the cabinet does. */
+    EzSound *prev = 0;
+    int prev_for = -1;
+    {
+        char op[2048], img[96];
+        ez2_mode om = ez2_mode_from_name(mode_name);
+
+        if (ez2_vfs_resolve(root, "system\\modeselect\\VF_ModeInout\\Mode_Outro.str",
+                            op, sizeof op))
+            outro = ez2_bga_clip_open(op);
+        if (outro && (int)om >= 0 && (int)om < 12) {
+            snprintf(img, sizeof img,
+                     "system\\modeselect\\VF_ModeInOut\\modetext%02d_m.bmp", (int)om + 1);
+            ez2_bga_clip_set_texture(outro, 4, 0, img);
+            snprintf(img, sizeof img,
+                     "system\\modeselect\\VF_ModeInOut\\modetext%02d.bmp", (int)om + 1);
+            ez2_bga_clip_set_texture(outro, 5, 0, img);
+        }
+        if (ez2_vfs_resolve(root, "system\\modeselect\\modeoutro.ssf", op, sizeof op))
+            snd_outro = ezSoundLoad(op);
+        if (snd_outro)
+            ezSoundPlay(snd_outro, 0);
+    }
+
+    /* The screen's own scenery, per the ctor's manifest @0x435390: the
+     * SongSelect_BG movie at the back, songselect_bg.str's animated layer
+     * over it, and the VF layout frame over that (players +0xbc890 and
+     * +0xbccc8 in the original). The port's widgets ride on top. */
+    {
+        char vp[2048];
+
+        /* CV2MIX BRINGS ITS OWN BACKDROP. The ctor @0x435390 branches on the
+         * CV2 flag for this exact chart (../../src/songselectctor.cpp:1088):
+         *
+         *     g_1b2eb6c ? "system\\CV2Mix\\ModeSelect\\BG\\tgbg.str"
+         *               : "system\\SongSelect\\bg\\default\\songselect_bg.str"
+         *
+         * and the port took the second arm for every mode, which is why CV2's
+         * select screen wore the ordinary one. There is no CV2 movie in the
+         * ctor's manifest - tgbg.str IS the animation - so the .spv stays on
+         * the normal path only. */
+        if (ez2_mode_from_name(mode_name) == EZ2_MODE_CV2) {
+            if (ez2_vfs_resolve(root,
+                                "system\\CV2Mix\\ModeSelect\\BG\\tgbg.str",
+                                vp, sizeof vp))
+                bgclip = ez2_bga_clip_open(vp);
+        } else {
+            if (ez2_vfs_resolve(root,
+                                "system\\SongSelect\\bg\\SongSelect_BG.spv",
+                                vp, sizeof vp))
+                bg = ez2_bga_video_open(vp);
+            if (ez2_vfs_resolve(root,
+                                "system\\SongSelect\\bg\\default\\songselect_bg.str",
+                                vp, sizeof vp))
+                bgclip = ez2_bga_clip_open(vp);
+        }
+        /* AND ITS OWN LAYOUT FRAME. The same block that picks the backdrop
+         * picks this one (../../src/songselectctor.cpp:1111 against :1130):
+         * the keys modes attach `SongSelect\VF\songselect_layout.str` to
+         * +0xbccc8, CV2 attaches `CV2Mix\ModeSelect\tgselect.str` to the
+         * same member, and the radio modes 6..9 take neither - they get
+         * `SongSelect\CourseLayout.str` on a different member (+0xbcaac).
+         * Only the CV2 half is corrected here; the port has never drawn the
+         * course layout and that is its own gap. */
+        if (ez2_vfs_resolve(root,
+                            ez2_mode_from_name(mode_name) == EZ2_MODE_CV2
+                                ? "system\\CV2Mix\\ModeSelect\\tgselect.str"
+                                : "system\\SongSelect\\VF\\songselect_layout.str",
+                            vp, sizeof vp))
+            layout = ez2_bga_clip_open(vp);
+
+        /* The move and confirm sounds the ctor loads (@0x435390): select2
+         * for the keys modes, select for the radio modes 6..9, decide for
+         * the confirm - the code says .wav, the tree ships .ssf, the same
+         * substitution the preview already makes. */
+        {
+            ez2_mode m = ez2_mode_from_name(mode_name);
+            int cv2 = (m == EZ2_MODE_CV2);
+            /* AND ITS OWN VOICES. The same ctor branches the move and the
+             * confirm on the CV2 flag too (../../src/songselectctor.cpp:921
+             * and :938), from `system\CV2Mix\Common\`:
+             *
+             *     move    CV2 select.wav | radio 6..9 select.wav | select2.wav
+             *     decide  CV2 decide.wav | decide.wav
+             *
+             * The port played the shared pair for CV2, the same way it wore
+             * the shared backdrop. */
+            const char *mv = cv2 ? "system\\CV2Mix\\Common\\select.ssf"
+                           : (m >= EZ2_MODE_5RADIO && m <= EZ2_MODE_14RADIO)
+                                 ? "system\\SongSelect\\select.ssf"
+                                 : "system\\SongSelect\\select2.ssf";
+            const char *dc = cv2 ? "system\\CV2Mix\\Common\\decide.ssf"
+                                 : "system\\SongSelect\\Decide.ssf";
+
+            if (ez2_vfs_resolve(root, mv, vp, sizeof vp))
+                snd_move = ezSoundLoad(vp);
+            if (ez2_vfs_resolve(root, dc, vp, sizeof vp))
+                snd_decide = ezSoundLoad(vp);
+            /* LevelChange when the difficulty column MOVED and NoLevelChange
+               when it could not - m444ae0 @0x444ae0 picks between them on
+               `if (g_4abd14 != prev)`, which is the pair's whole point. */
+            if (ez2_vfs_resolve(root, "system\\SongSelect\\LevelChange.ssf",
+                                vp, sizeof vp))
+                snd_level = ezSoundLoad(vp);
+            if (ez2_vfs_resolve(root, "system\\SongSelect\\NoLevelChange.ssf",
+                                vp, sizeof vp))
+                snd_nolevel = ezSoundLoad(vp);
+            /* EffectTab on the option layer's own toggle, EffectSound on a
+               step inside it - update2 @0x446540, the m_bfd18 site beside
+               `f_ec = (f_ec == 0)` and the m_bfd1c one gated on
+               `f_20c6bc >= 1 && (getState(7)|| (8) || (9))`. */
+            if (ez2_vfs_resolve(root, "system\\SongSelect\\EffectTab.ssf",
+                                vp, sizeof vp))
+                snd_efftab = ezSoundLoad(vp);
+            if (ez2_vfs_resolve(root, "system\\SongSelect\\EffectSound.ssf",
+                                vp, sizeof vp))
+                snd_effsnd = ezSoundLoad(vp);
+            /* The PEDAL's own voice - update2 @0x446540 sounds m_bfd40 on
+               the skin step. */
+            if (ez2_vfs_resolve(root, "system\\SongSelect\\SkinChange.ssf",
+                                vp, sizeof vp))
+                snd_skin = ezSoundLoad(vp);
+        }
+    }
+
+    ez2_select_wheel_init(&wheel, db->count, st->cursor);
+    fade_reset(&fd);
+    fd.in_frames = 9;      /* phase 2: f_bfdb8 += 0x1e */
+    fd.out_frames = 51;    /* phase 7: f_bfdb8 -= 5, TT_DiscCloseUp over it */
+
+    while (ezPlatformPump()) {
+        EzInputEvent ev[32];
+        int nev, i;
+
+        ez2_lights_select_keys(ezInputDown(EZ_IN_KEY2), ezInputDown(EZ_IN_KEY4),
+                               ezInputDown(EZ_IN_P2_KEY2), ezInputDown(EZ_IN_P2_KEY4));
+        lights_frame(EZ2_LIGHTS_SELECT, mode_name);
+        /* Phase 7 ramps the preview down with the picture:
+         * `m_sndPreview->q8((f_bfdb8 - 0xff) * 10000 / 300)`. */
+        if (picked && prev && fd.leave_at >= 0)
+            ezSoundVolume(prev, (fade_level(&fd, frames) - 255) * 10000 / 300);
+        if (picked && fade_gone(&fd, frames)) {
+            if (prev) { ezSoundStop(prev); ezSoundFree(prev); prev = 0; }
+            if (!cv2m)
+                select_eyecatch(root, db->entries[st->cursor].key,
+                                frame_limit, shot);
+            ez2_bga_clip_free(outro);
+            if (snd_outro) { ezSoundStop(snd_outro); ezSoundFree(snd_outro); }
+            ez2_bga_video_free(bg);
+            ez2_bga_clip_free(bgclip);
+            ez2_bga_clip_free(layout);
+            if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
+            if (snd_move)   { ezSoundStop(snd_move);   ezSoundFree(snd_move); }
+            if (snd_decide) { ezSoundStop(snd_decide); ezSoundFree(snd_decide); }
+            if (snd_level)  { ezSoundStop(snd_level);  ezSoundFree(snd_level); }
+            if (snd_nolevel){ ezSoundStop(snd_nolevel);ezSoundFree(snd_nolevel);}
+            if (snd_efftab) { ezSoundStop(snd_efftab); ezSoundFree(snd_efftab); }
+            if (snd_effsnd) { ezSoundStop(snd_effsnd); ezSoundFree(snd_effsnd); }
+            if (snd_skin)   { ezSoundStop(snd_skin);   ezSoundFree(snd_skin); }
+            return 1;
+        }
+
+        /* WITH NOBODY AT THE KEYBOARD the frame limit means "time is up".
+         * For a person that is a quit; under --auto it is a PICK, and it
+         * happens after a short beat rather than the whole budget - an
+         * unattended session should not idle at a menu. */
+        if (!picked && auto_pick &&
+            frames >= ((frame_limit >= 0 && frame_limit < 30) ? frame_limit
+                                                              : 30)) {
+            int k;
+            take_shot(shot);       /* the wheel as last presented */
+            select_refresh(st, db, root, mode_name, &wheel);
+            for (k = 0; k < st->chart_count; k++)
+                if (st->charts[k].tier == st->tier) {
+                    *out = st->charts[k];
+                    picked = 1;
+                    fade_leave(&fd, frames);
+                    break;
+                }
+            if (!picked) {
+                ez2_bga_video_free(bg);
+                ez2_bga_clip_free(bgclip);
+                ez2_bga_clip_free(layout);
+                if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
+                if (snd_move)   { ezSoundStop(snd_move);   ezSoundFree(snd_move); }
+                if (snd_decide) { ezSoundStop(snd_decide); ezSoundFree(snd_decide); }
+                return 0;          /* the cursor's song has no such tier */
+            }
+        }
+        if (frame_limit >= 0 && frames >= frame_limit) {
+            ez2_bga_video_free(bg);
+            ez2_bga_clip_free(bgclip);
+            ez2_bga_clip_free(layout);
+            if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
+            if (snd_move)   { ezSoundStop(snd_move);   ezSoundFree(snd_move); }
+            if (snd_decide) { ezSoundStop(snd_decide); ezSoundFree(snd_decide); }
+            if (snd_level)  { ezSoundStop(snd_level);  ezSoundFree(snd_level); }
+            if (snd_nolevel){ ezSoundStop(snd_nolevel);ezSoundFree(snd_nolevel);}
+            if (snd_efftab) { ezSoundStop(snd_efftab); ezSoundFree(snd_efftab); }
+            if (snd_effsnd) { ezSoundStop(snd_effsnd); ezSoundFree(snd_effsnd); }
+            if (snd_skin)   { ezSoundStop(snd_skin);   ezSoundFree(snd_skin); }
+            ez2_bga_clip_free(outro);
+            if (snd_outro) { ezSoundStop(snd_outro); ezSoundFree(snd_outro); }
+            return picked;
+        }
+
+        /* The preview waits for the game's own dwell - the idle counter
+         * @0x43b8d0 reaches 0x1e ticks after the last step (the old 20-frame
+         * guess is retired). */
+        /* CV2MIX PLAYS A LOOPING BGM, NOT PER-SONG PREVIEWS.
+         *
+         * update2 @0x446540's pump says it outright - "restart whichever
+         * voice this mode owns":
+         *
+         *     (a quoted block of the reconstruction is left out of this copy)
+         *
+         * and the ctor loads m_bfd44 as
+         * `System\CV2Mix\ModeSelect\Modeselect.wav` with the LOOP flag set
+         * (src/songselectctor.cpp:918). The port ran the preview path for
+         * every mode, and CV2's table keys by NUMBER - "92" for `11ambit-5o1`
+         * - so it asked for `system\preview\92.ssf`, found nothing, and the
+         * screen sat in silence. That is the reported "no background music".
+         *
+         * Loaded into `prev` deliberately: it is the same handle the preview
+         * uses, so every teardown on this screen already stops and frees it. */
+        if (cv2m && prev_for != -2) {
+            char bp[2048];
+
+            /* Tried ONCE, whether or not it loads - keyed on the cursor
+             * sentinel rather than on `prev` being null, or a tree without the
+             * file would re-resolve a path every frame for the whole screen. */
+            prev_for = -2;
+            if (ez2_vfs_resolve(root,
+                                "system\\CV2Mix\\ModeSelect\\ModeSelect.ssf",
+                                bp, sizeof bp) &&
+                (prev = ezSoundLoad(bp)) != 0)
+                ezSoundPlay(prev, 1);
+        }
+        if (!cv2m &&
+            prev_for != st->cursor && ez2_select_wheel_wants_preview(&wheel) &&
+            st->cursor >= 0 && st->cursor < db->count) {
+            char pp[2048], leaf[160];
+
+            if (prev) {
+                ezSoundStop(prev);
+                ezSoundFree(prev);
+                prev = 0;
+            }
+            prev_for = st->cursor;
+            snprintf(leaf, sizeof leaf, "system\\preview\\%s.ssf",
+                     db->entries[st->cursor].key);
+            if ((ez2_usersongs_asset(db->entries[st->cursor].key, "Preview", pp, sizeof pp) ||
+                 ez2_vfs_resolve(root, leaf, pp, sizeof pp)) &&
+                (prev = ezSoundLoad(pp)) != 0)
+                ezSoundPlay(prev, 1);
+        }
+
+        select_refresh(st, db, root, mode_name, &wheel);
+        st->disccur_frame++;
+        ezBeginFrame();
+        fill_screen(0xff101018);
+        /* The backdrop, and only the backdrop, takes the canvas. */
+        ezPushAnchor(g_bg_anchor);
+        if (bg)
+            ez2_bga_video_draw(bg, frames / 60.0);
+        if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
+            ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
+        ezPopAnchor();
+        if (bg && !layout) {
+            /* Without the layout frame the list fights the movie - the
+             * veil only serves the degraded case now. Over the whole CANVAS,
+             * like draw_fade: a veil that stops at the design width leaves
+             * the 16:9 gutters showing the movie at full brightness. */
+            int cw = SCREEN_W, ch = SCREEN_H;
+
+            ezGetCanvas(&cw, &ch);
+            ezSetCombiner(0);
+            ezSetBlend(5, 6);
+            ezPushAnchor(EZ_ANCHOR_CANVAS);
+            ezDrawRect(0.0f, 0.0f, (float)cw, (float)ch, 0x8c000000);
+            ezPopAnchor();
+        }
+        /* THE COUNTDOWN, before the draw as update2 runs before update. */
+        if (!picked) {
+            int confirm_now = 0;
+
+            subsec++;
+            if (phase == 0) {
+                if (subsec == 60) {
+                    secs--;
+                    subsec = 0;
+                    if (secs < 10 && !expired)
+                        timecount_play(root);
+                }
+                if (secs <= 0) {
+                    expired = 1;
+                    secs = 0;
+                    sub = 10;
+                }
+                if (expired && secs == 0) {
+                    st->opt_page = 0;             /* f_20c6bc = 0 */
+                    if (snd_decide) {
+                        ezSoundStop(snd_decide);
+                        ezSoundPlay(snd_decide, 0);
+                    }
+                    if (cv2m) {
+                        confirm_now = 1;          /* phase 7 outright */
+                    } else if (st->chart_count > 0) {
+                        phase = 1;                /* phase 5 */
+                        phase_age = 0;
+                    } else {
+                        confirm_now = 1;
+                    }
+                }
+            } else if (!expired) {
+                if (subsec == 60) {
+                    secs--;
+                    subsec = 0;
+                    if (secs < 6)
+                        timecount_play(root);
+                }
+                if (secs <= 0) {
+                    secs = 0;
+                    confirm_now = 1;
+                }
+            } else {
+                if (subsec == 60) {
+                    sub--;
+                    subsec = 0;
+                    if (sub < 6)
+                        timecount_play(root);
+                }
+                if (sub <= 0) {
+                    sub = 0;
+                    confirm_now = 1;
+                }
+            }
+            if (confirm_now) {
+                int k;
+
+                /* phase5_out: DECIDE, then the confirm the white keys make -
+                 * the thirty-tick gate does not apply to the clock. */
+                if (snd_decide) {
+                    ezSoundStop(snd_decide);
+                    ezSoundPlay(snd_decide, 0);
+                }
+                if (cv2m && st->chart_count > 0) {
+                    *out = st->charts[0];
+                    picked = 1;
+                } else {
+                    for (k = 0; k < st->chart_count; k++)
+                        if (st->charts[k].tier == st->tier) {
+                            *out = st->charts[k];
+                            picked = 1;
+                            break;
+                        }
+                }
+                if (picked)
+                    fade_leave(&fd, frames);
+                else
+                    expired = 0;                  /* nothing at this tier: stay */
+            }
+        }
+        draw_select(db, st, &wheel, mode_name, stage, rounds,
+                    layout, phase, root, frames);
+        timefont_draw((phase == 1 && expired) ? sub : secs);
+        credit_plate_draw(root);
+        draw_fade(fade_level(&fd, frames));
+        /* THE ENTRY PLATE SITS ABOVE THE FADE. update @0x443380 draws the
+         * (-5,-5) fade quad with f_bfdb8 in its alpha and THEN ticks
+         * m_bc674 (songselectupdate.cpp:455-459), so the Mode_Outro plate
+         * the ranking's interlude left on screen stays solid while the
+         * wheel fades in beneath it, and only then slides out - one
+         * continuous transition. Drawn under the fade, the plate blinked
+         * to black and came back: the "transition plays twice" the owner
+         * saw (2026-09-03). */
+        if (outro && outro_frame < ez2_bga_clip_frames(outro)) {
+            ez2_bga_clip_draw(outro, outro_frame);
+            outro_frame++;
+        }
+        ezEndFrame();
+        take_shot(shot);          /* --screen select --shot FILE --shot-skip N: any frame of the wheel */
+        if (frame_limit > 0 && frames == frame_limit - 1)
+            take_shot(shot);
+        ezPresent();
+        frames++;
+
+        /* The song select's rule: limit 10 (songselectctor), the wheel's
+         * threshold by its length (songselectinput), the difficulty
+         * column's 10 (songselectdiffsel). The radio wheels (inputRadioMix
+         * @0x43cf30 and siblings) never read the total: edge only. */
+        {
+            ez2_mode sm = ez2_mode_from_name(mode_name);
+            int radio_wheel = (sm >= EZ2_MODE_5RADIO && sm <= EZ2_MODE_14RADIO);
+
+            nev = menu_events(ev, 32, radio_wheel ? 0 : 10,
+                              phase == 1 ? 10 : (wheel.count < 8 ? 0x14 : 0xa));
+        }
+        /* Hold-to-repeat, as an edge the arms below already handle: the
+         * pager on either key with the layer down (armed at 150 ticks, one
+         * page every 4), FX3 on the note skin with page one up (every 5).
+         * The order-option key has no repeat in input5KeyMix. */
+        if (!picked && phase == 0) {
+            int c;
+
+            for (c = 0; c < 2; c++) {
+                int ch = c ? EZ_IN_EFFECT3 : EZ_IN_EFFECT2;
+                int *h = c ? &hold3 : &hold2;
+                int allow = st->opt_page == 0 || (c && st->opt_page == 1);
+
+                if (allow && ezInputDown(ch)) {
+                    int period = st->opt_page == 0 ? 4 : 5;
+
+                    (*h)++;
+                    /* THE ARM IS 150 MILLISECONDS, NOT 150 TICKS. heldFor is a
+                     * millisecond count - effectorinput.cpp reads `>= 500` as
+                     * half a second and ez2djupdate2 `>= 5000` as five - so
+                     * `heldFor(8) >= 0x96` arms after 150 ms, nine frames at
+                     * 60. The port held for 150 FRAMES, 2.5 s, which no player
+                     * reached: "the FX buttons can be held to cycle in the
+                     * original" (the cabinet, 2026-09-05). */
+                    if (*h > EZ2_WHEEL_HOLD_ARM && ((*h - EZ2_WHEEL_HOLD_ARM) % period) == 0 &&
+                        nev < (int)(sizeof ev / sizeof ev[0])) {
+                        memset(&ev[nev], 0, sizeof ev[nev]);
+                        ev[nev].channel = ch;
+                        ev[nev].down = 1;
+                        nev++;
+                    }
+                } else {
+                    *h = 0;
+                }
+            }
+        }
+
+        /* 2P'S OWN OPTION PANEL, taken before anything else looks at the
+         * events - while it is open, 2P's bank belongs to it.
+         *
+         * The layer above this one is 1P's, and it is the ORIGINAL's: FX1
+         * toggles it, FX2/FX3/FX4 step the counters. The cabinet has one
+         * effector row and it is on 1P's side, so that layer cannot be 2P's -
+         * which is why this exists rather than 2P sharing it. Same
+         * START + KEY3 as the in-play panel, on 2P's own bank, so the gesture
+         * is learned once. */
+        for (i = 0; i < nev; i++) {
+            int ch = ev[i].channel;
+
+            if (ch == EZ_IN_P2_START) {
+                p2_start_held = ev[i].down;
+                continue;
+            }
+            if (!ev[i].down)
+                continue;
+            /* KEY3 IS 2P'S FX1: it toggles the layer and pages it, which is
+             * exactly what FX1 does for 1P (update2 @0x446540 pages
+             * g_37dced4 and closes at the last page). Same behaviour, 2P's
+             * own bank, because the cabinet's one effector row is 1P's. */
+            if (ch == EZ_IN_P2_KEY3) {
+                if (p2_start_held || st->p2_opt_page > 0) {
+                    int last = (ez2_mode_from_name(mode_name)
+                                  == EZ2_MODE_RUBY) ? 1 : 2;
+
+                    st->p2_opt_page = (st->p2_opt_page >= last)
+                                        ? 0 : st->p2_opt_page + 1;
+                    /* The panel is 363 of 640 px wide; two will not fit, so
+                     * opening one closes the other. */
+                    if (st->p2_opt_page > 0)
+                        st->opt_page = 0;
+                    st->p2_joined = 1;
+                }
+                ev[i].down = 0;          /* consumed */
+                continue;
+            }
+            if (st->p2_opt_page < 1)
+                continue;                /* the layer is down */
+            /* WITH THE LAYER UP, 2P's keys 2 and 4 are 1P's FX2 and FX3 -
+             * the same two counters per page (input5KeyMix @0x43ff00: the
+             * default arm steps g_37dcecc and g_37dcea4, `case 1:` steps
+             * g_37dcec8 and g_37dcee4). */
+            /* AND EACH ONE WRITES ITS OWN OPTION, not the whole set.
+             * `p2_*` are the panel's COUNTERS - what it draws - and
+             * `opts[1]` is what the stage is told; stepping the note skin
+             * must not also record "2P chose no arrangement", because an
+             * option 2P never touched has to keep saying FOLLOW 1P
+             * (ez2/playeropts.h). `order` travels now either way: it used to
+             * be stepped, drawn, and then dropped on the way to the stage. */
+            if (ch == EZ_IN_P2_KEY2) {
+                if (st->p2_opt_page == 1) {
+                    st->p2_order = (int)ez2_order_option_next(
+                        ez2_mode_from_name(mode_name),
+                        (ez2_order_option)st->p2_order);
+                    st->opts[1].order = st->p2_order;
+                } else
+                    st->p2_c8 = (st->p2_c8 + 1) % 4;
+            } else if (ch == EZ_IN_P2_KEY4) {
+                if (st->p2_opt_page == 1) {
+                    st->p2_a4 = (st->p2_a4 + 1) % 12;
+                    st->opts[1].note_style = st->p2_a4 % 12;
+                } else
+                    st->p2_ee4 = (st->p2_ee4 + 1) % 4;
+            } else if (ch == EZ_IN_P2_KEY5) {
+                /* 2P's FX4: the BGA counter on the last page, as 1P's is. */
+                if (st->p2_opt_page == 2 ||
+                    ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY)
+                    st->p2_bga = (st->p2_bga + 1) % 3;
+            } else {
+                continue;                /* not a panel key; leave it alone */
+            }
+            ev[i].down = 0;              /* 2P's keys are the panel's */
+        }
+
+        {
+            int up_edge = 0, down_edge = 0, moved;
+
+            for (i = 0; i < nev; i++) {
+                if (ev[i].channel == EZ_IN_SCRATCH_UP) {
+                    up_held = ev[i].down;
+                    if (ev[i].down) up_edge = 1;
+                } else if (ev[i].channel == EZ_IN_SCRATCH_DOWN) {
+                    down_held = ev[i].down;
+                    if (ev[i].down) down_edge = 1;
+                }
+            }
+
+            /* The wheel: edges step at once, held keys repeat on the game's
+             * 150-tick arm, and the scroll chases at the stepped velocity
+             * (ez2/selectwheel.[ch] - inputRubyMix @0x43b8d0 / update2
+             * @0x446540). The port's list wraps with it, as the game's does.
+             * In the DIFFICULTY phase the wheel freezes and the scratch
+             * moves the tier instead - m444ae0's own wheel-past-+-10 does
+             * the same; the edges stand in for its accumulator here. */
+            if (phase == 1) {
+                phase_age++;
+                st->rank_on = 1;          /* m444ae0: g_1b2eb74 = 1 every tick */
+                if (up_edge)
+                    down_edge = 0;   /* one step a tick, up wins ties */
+                /* NOT AFTER THE CONFIRM. The original leaves state 5 at the
+                 * decide and its steppers return at once; the port kept
+                 * stepping the tier on the blue keys and the wheel through
+                 * the fade to the game (the owner, 2026-09-05). The chart
+                 * was copied at the pick, so only the display moved. */
+                if ((up_edge || down_edge) && !picked) {
+                    int k, cur = -1, next = -1;
+
+                    for (k = 0; k < st->chart_count; k++)
+                        if (st->charts[k].tier == st->tier)
+                            cur = k;
+                    if (cur >= 0) {
+                        EzSound *v = snd_nolevel;
+
+                        /* m444ae0's turntable arms: accum BELOW -10 is the
+                           DOWN block (cur - 1) and above +10 the UP block,
+                           and the port's SCRATCH_DOWN carries the positive
+                           accumulator - the same sign the wheel steps on. */
+                        next = up_edge ? cur - 1 : cur + 1;
+                        if (next >= 0 && next < st->chart_count) {
+                            st->tier = st->charts[next].tier;
+                            v = snd_level;
+                        }
+                        /* m444ae0 sounds EITHER WAY - LevelChange when the
+                           column moved, NoLevelChange when it was already at
+                           the end. The port used to play the move sound on
+                           the one and nothing on the other. */
+                        if (v) {
+                            ezSoundStop(v);
+                            ezSoundPlay(v, 0);
+                        }
+                    }
+                }
+                up_edge = down_edge = 0;
+                moved = 0;
+            } else {
+                moved = ez2_select_wheel_step(&wheel, up_edge, down_edge,
+                                              up_held, down_held, 0);
+            }
+            ez2_select_wheel_chase(&wheel);
+            ease_cat_strip(st);
+            if (moved != 0 && !picked) {
+                st->cursor = wheel.cursor;
+                if (prev) {       /* a step silences the preview at once */
+                    ezSoundStop(prev);
+                    ezSoundFree(prev);
+                    prev = 0;
+                    prev_for = -1;
+                }
+                if (snd_move) {
+                    ezSoundStop(snd_move);
+                    ezSoundPlay(snd_move, 0);
+                }
+            }
+        }
+
+        for (i = 0; i < nev; i++) {
+            if (!ev[i].down || picked)   /* nothing after the confirm: the tier and the wheel are frozen through the fade */
+                continue;
+            switch (ev[i].channel) {
+            /* THE WHITE KEYS RUN THE FLOW, and they are cab 0x0a / 0x0c /
+             * 0x0e - B1, B3, B5. On the wheel inputRubyMix @0x43b8d0 opens
+             * the difficulty page on any of the three (f_bfdb4 = 5), gated
+             * on FX1 and both starts being up; IN that page m444ae0
+             * @0x444ae0's header names the same three as the CONFIRM,
+             * "after 30 ticks with the m_sndMove2 voice". One set of keys,
+             * two meanings, picked by the phase - which is why the port's
+             * START-to-enter had to go. */
+            case EZ_IN_KEY1: case EZ_IN_KEY3: case EZ_IN_KEY5: {
+                int k;
+
+                if (picked)
+                    break;
+                /* WITH THE PANEL UP THE WHITE KEYS CONFIRM THE OPTIONS, not
+                 * the song: update2's `confirm:` block closes on
+                 * getState(0xa|0xc|0xe), clearing f_20c6bc and g_37dced4 and
+                 * sounding EffectTab - and inputRubyMix's difficulty-open is
+                 * gated `f_20c6bc == 0`, so the two can never both fire. */
+                if (st->opt_page >= 1) {
+                    st->opt_page = 0;
+                    if (snd_efftab) {
+                        ezSoundStop(snd_efftab);
+                        ezSoundPlay(snd_efftab, 0);
+                    }
+                    break;
+                }
+                if (phase == 0) {
+                    /* CV2MIX HAS NO SECOND TAB. Its table does not use tiers
+                     * at all - it names by `<song>-<variant>` and ships ONE
+                     * chart per entry (ez2/songdb.h records the sweep: all 99
+                     * resolve that way and the tier walk finds none of them) -
+                     * so there is nothing for a difficulty page to offer and
+                     * the confirm goes straight to the game. */
+                    if (cv2m && st->chart_count > 0) {
+                        *out = st->charts[0];
+                        picked = 1;
+                        fade_leave(&fd, frames);
+                        if (snd_decide)
+                            ezSoundPlay(snd_decide, 0);
+                        break;
+                    }
+                    if (st->chart_count > 0) {
+                        phase = 1;
+                        phase_age = 0;
+                        /* inputRubyMix sounds m_sndMove2 - DECIDE - beside
+                           `f_bfdb4 = 5`, not the move voice. Same sample the
+                           confirm uses, which is why the page opens and
+                           closes on the one sound. */
+                        if (snd_decide) {
+                            ezSoundStop(snd_decide);
+                            ezSoundPlay(snd_decide, 0);
+                        }
+                    }
+                    break;
+                }
+                if (phase_age < 30)
+                    break;
+                for (k = 0; k < st->chart_count; k++)
+                    if (st->charts[k].tier == st->tier) {
+                        *out = st->charts[k];
+                        picked = 1;
+                        fade_leave(&fd, frames);
+                        if (snd_decide)
+                            ezSoundPlay(snd_decide, 0);
+                        break;
+                    }
+                break;
+            }
+            /* THE BLACK KEYS STEP THE DIFFICULTY COLUMN - ON THE WHEEL TOO.
+             * m444ae0 @0x444ae0 is the state-5 stepper and returns at once
+             * unless `f_bfdb4 == 5`, which is what the port read; but
+             * update2 @0x446540's state-4 arm calls its REDUCED TWIN
+             * m4458d0 @0x4458d0 right after the mode's own input handler,
+             * for every mode but the radio four (src/songselectupdate2.cpp:
+             * `if (g_modeIndex != 6 && ... != 9) m4458d0(1);`). That twin is
+             * "the same difficulty-column walk with only the two step keys
+             * per side (no wheel, no back-out, no confirm)" - so on the
+             * cabinet the difficulty IS chosen while browsing, and only the
+             * turntable stops working for it there, because the turntable is
+             * scrolling songs.
+             *
+             * AND THE DIRECTION IS THE OTHER WAY ROUND. Both steppers read
+             * key 0x0b as the DOWN block (`cur = cur - 1`) and key 0x0d as
+             * the UP block (`cur = cur + 1`), and the cabinet's P1 bank is
+             * 0x0a..0x0e = B1..B5 - so 0x0b is B2 and 0x0d is B4. B2 moves
+             * left toward NM, B4 right toward EX. The port had them swapped.
+             *
+             * Both are gated on the option layer being closed (`f_20c6bc ==
+             * 0`, the first test in each function). Stepping through the
+             * available-chart list stands in for the original's per-column
+             * skip ladder: both land on the next column that has a chart. */
+            case EZ_IN_KEY2: case EZ_IN_KEY4: {
+                int k, cur = -1, next;
+
+                if (st->opt_page >= 1) {
+                    /* WITH THE LAYER UP the black keys step the panel skin:
+                     * update2 @0x446540:218-330 - key 0xb `g_37dcf1c -= 1`
+                     * and 0xd `+= 1`, bounded 0..f_c09e0-1 (no wrap),
+                     * SkinChange when it moved and the style panel replays
+                     * (SCREEN-AUDIT.md 3.4). */
+                    int n = ez2_mode_style_count(ez2_mode_from_name(mode_name));
+                    int nv = g_mix_style + (ev[i].channel == EZ_IN_KEY2 ? -1 : 1);
+
+                    if (n > 0 && nv >= 0 && nv < n && nv != g_mix_style) {
+                        g_mix_style = nv;
+                        st->stylepanel_at = frames;
+                        if (snd_skin) {
+                            ezSoundStop(snd_skin);
+                            ezSoundPlay(snd_skin, 0);
+                        }
+                    }
+                    break;
+                }
+                for (k = 0; k < st->chart_count; k++)
+                    if (st->charts[k].tier == st->tier)
+                        cur = k;
+                if (cur < 0)
+                    break;
+                next = (ev[i].channel == EZ_IN_KEY2) ? cur - 1 : cur + 1;
+                {
+                    EzSound *v = snd_nolevel;
+
+                    if (next >= 0 && next < st->chart_count) {
+                        st->tier = st->charts[next].tier;
+                        v = snd_level;
+                    }
+                    if (v) {
+                        ezSoundStop(v);
+                        ezSoundPlay(v, 0);
+                    }
+                }
+                break;
+            }
+            case EZ_IN_EFFECT1:
+                if (phase == 1)
+                    break;
+                /* THE OPTION LAYER. update2 @0x446540 toggles f_20c6bc on
+                 * cab input 6 - FX1 - with neither pedal (0x11, 0x19) down,
+                 * and that one flag is what re-points FX2/FX3/FX4 from the
+                 * category pager to the three player options. Pressing it
+                 * again closes the layer. */
+                {
+                    /* RubyMix has one page and closes at 1; everything else
+                       closes at 2. */
+                    int last = (ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY)
+                                 ? 1 : 2;
+
+                    st->opt_page = (st->opt_page >= last) ? 0
+                                                          : st->opt_page + 1;
+                    if (st->opt_page > 0)
+                        st->p2_opt_page = 0;   /* only one fits; see above */
+                }
+                if (snd_efftab) {
+                    ezSoundStop(snd_efftab);
+                    ezSoundPlay(snd_efftab, 0);
+                }
+                break;
+
+            case EZ_IN_EFFECT4:
+                if (phase == 1)
+                    break;
+                /* The BGA counter is the LAST page's row 6 - page two
+                 * where there are two, page one in RubyMix which has only
+                 * the one (its handler is flat, no g_37dced4 switch). */
+                if (st->opt_page >= 1 &&
+                    (st->opt_page == 2 ||
+                     ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY)) {
+                    /* BGA display, g_37dced0 @0x37dced0 - 0 BG ON, 1 BLACK,
+                     * 2 BG OFF (cardreader/03-player-options.md).
+                     * It sits on the SECOND page's arm in input5KeyMix
+                     * @0x43ff00 (`case 1:`).
+                     * The port draws the BGA off --bga rather than off an
+                     * option, so this tracks the counter and nothing reads
+                     * it yet. */
+                    st->opt_bga = (st->opt_bga + 1) % 3;
+                    if (snd_effsnd) {
+                        ezSoundStop(snd_effsnd);
+                        ezSoundPlay(snd_effsnd, 0);
+                    }
+                    break;
+                }
+                /* 7StreetMix, StreetMix, ClubMix and SpaceMix step the auto
+                 * assist g_37dcee8 on button 9 with the first page up
+                 * (docs/PORT-DELTAS.md, song-select behaviour 2). */
+                if (st->opt_page == 1) {
+                    ez2_mode am = ez2_mode_from_name(mode_name);
+
+                    if (am == EZ2_MODE_7STREET || am == EZ2_MODE_STREET ||
+                        am == EZ2_MODE_CLUB || am == EZ2_MODE_SPACE) {
+                        st->opt_auto = (st->opt_auto + 1) % 4;
+                        if (snd_effsnd) {
+                            ezSoundStop(snd_effsnd);
+                            ezSoundPlay(snd_effsnd, 0);
+                        }
+                    }
+                    break;
+                }
+                /* With the layer up on any other page the key reads nothing
+                 * (input5KeyMix page 0 has no FX4 arm), and g_1b2eb74 flips
+                 * only when `f_20c6bc == 0` (update2:790). */
+                if (st->opt_page >= 1)
+                    break;
+                /* THE RANKING PANEL. With the layer DOWN cab 9 flips
+                 * g_1b2eb74 (update2 @0x446540, gated on neither pedal), and
+                 * that flag is what the ranking panel's slide and fade run
+                 * off - "the ranking-panel ease, phases 4 and 5 only". The
+                 * port had this arm empty on the reading that g_1b2eb74 was
+                 * a play-field target bar; its one consumer says otherwise.
+                 * The table used to be drawn unconditionally, which is why
+                 * it was up before anyone pressed anything. */
+                st->rank_on = !st->rank_on;
+                break;
+            case EZ_IN_EFFECT2:
+            case EZ_IN_EFFECT3: {
+                ez2_mode pm = ez2_mode_from_name(mode_name);
+                int v = st->cat;
+
+                if (phase == 1)
+                    break;
+                /* WITH THE LAYER UP the same two buttons are two of the
+                 * three player options: cab 7 steps the note arrangement
+                 * (g_37dcecc, 0..10 OFF..SP) and cab 8 the auto assist
+                 * (g_37dcee8, 0..3). The order ring differs per mode
+                 * (PORT-DELTAS, song-select behaviour 1) -
+                 * ez2_order_option_next carries the handlers' hop tables. */
+                if (st->opt_page >= 1) {
+                    /* THE TWO PAGES CARRY DIFFERENT COUNTERS, which is
+                     * what the second one is FOR. input5KeyMix @0x43ff00
+                     * switches on g_37dced4: the `default:` arm (page one)
+                     * steps g_37dcecc on FX2 and g_37dcea4 on FX3, `case 1:`
+                     * (page two) g_37dcec8 on FX2 and g_37dcee4/g_37dcee0 on
+                     * FX3. Only the note arrangement is modelled; the rest
+                     * are tracked and nothing reads them yet. */
+                    if (st->opt_page == 1) {
+                        if (ev[i].channel == EZ_IN_EFFECT2)
+                            st->order = (int)ez2_order_option_next(
+                                ez2_mode_from_name(mode_name),
+                                (ez2_order_option)st->order);
+                        else if (pm == EZ2_MODE_RUBY)
+                            /* inputRubyMix @0x43b8d0: FX3 -> g_37dcee8 */
+                            st->opt_auto = (st->opt_auto + 1) % 4;
+                        else
+                            st->opt_a4 = (st->opt_a4 + 1) % 12;
+                    } else {
+                        if (ev[i].channel == EZ_IN_EFFECT2)
+                            st->opt_c8 = (st->opt_c8 + 1) % 4;
+                        else
+                            st->opt_ee4 = (st->opt_ee4 + 1) % 4;
+                    }
+                    if (snd_effsnd) {
+                        ezSoundStop(snd_effsnd);
+                        ezSoundPlay(snd_effsnd, 0);
+                    }
+                    break;
+                }
+                /* THE CATEGORY PAGER - m4445c0 @0x4445c0, keys 7 (up) and
+                 * 8 (down) by its own header, gated on neither pedal being
+                 * down, with the per-mode skip ranges preserved (RubyMix
+                 * and 5KeyMix each lack a run of banks) and the wrap at
+                 * 0x2e. The port used to page on KEY6 and the pedal, from a
+                 * comment that read "the game pages on its keys 7/8" and
+                 * took 7/8 for play keys; src/effectorinput.cpp reads
+                 * getState(6..9) as its four buttons, so they are FX2/FX3.
+                 * Radio modes and CV2 have no pager. */
+                if (pm >= EZ2_MODE_5RADIO && pm <= EZ2_MODE_14RADIO)
+                    break;
+                if (pm == EZ2_MODE_CV2)
+                    break;
+                if (ev[i].channel == EZ_IN_EFFECT3) {       /* page down */
+                    /* the wrap at 0x2e - the last bank - is one further
+                     * with the port's CUSTOM bank on the ring */
+                    if (v >= (st->ncat ? st->ncat : EZ2_SONGDB_CATEGORIES) - 1)
+                        st->cat = 0;
+                    else if (pm == EZ2_MODE_RUBY && v >= 0x1e && v <= 0x24)
+                        st->cat = 0x25;
+                    else if (pm == EZ2_MODE_5KEY && v >= 0x23 && v <= 0x24)
+                        st->cat = 0x25;
+                    else
+                        st->cat = v + 1;
+                } else {                                    /* page up */
+                    if (v > 0) {
+                        if (pm == EZ2_MODE_RUBY && v <= 0x25 && v >= 0x1f)
+                            st->cat = 0x1e;
+                        else if (pm == EZ2_MODE_5KEY && v <= 0x25 && v >= 0x24)
+                            st->cat = 0x23;
+                        else
+                            st->cat = v - 1;
+                    } else {
+                        st->cat = (st->ncat ? st->ncat : EZ2_SONGDB_CATEGORIES) - 1;
+                    }
+                }
+
+                /* The step's aftermath, as the pager has it: reseed the
+                 * page, cursor to zero, the move sound, the preview
+                 * silenced, every per-entry cache dropped (the indices
+                 * changed under them). */
+                seed_page(full, st->cat, db);
+                st->cursor = 0;
+                st->charts_for = -1;
+                st->bigdisc_for = -1;
+                st->sw_for = -1;
+                st->rank_for = -1;
+                st->songrank_for = -1;
+                st->verbadge_for = -1;      /* cursor 0 -> 0 is a new song */
+                st->bar_y = -1.0f;
+                {
+                    int rk;
+                    for (rk = 0; rk < SELECT_CACHE; rk++) {
+                        select_row_drop(&st->rowtex[rk]);
+                    }
+                }
+                ez2_select_wheel_init(&wheel, db->count, 0);
+                if (prev) {
+                    ezSoundStop(prev);
+                    ezSoundFree(prev);
+                    prev = 0;
+                    prev_for = -1;
+                }
+                if (snd_move) {
+                    ezSoundStop(snd_move);
+                    ezSoundPlay(snd_move, 0);
+                }
+                break;
+            }
+            case EZ_IN_PEDAL:
+                /* THE PEDAL CHANGES THE PLAY FIELD'S SKIN, and only while
+                 * the option panel is up. update2 @0x446540:
+                 *
+                 *     getState(0x11) == 2 && getState(6) != 3 &&
+                 *     f_20c6bc >= 1
+                 *         -> m_bfd40 (SkinChange), g_37dcf1c += 1,
+                 *            m_c05a8.reset()
+                 *
+                 * 0x11 is P1's pedal, and the FX1 test is "not HELD", so the
+                 * two do not fight. The count is the mode's own (f_c09e0 in
+                 * the ctor - ez2_mode_style_count here) and the style panel
+                 * replays its clip on each step, which is what m_c05a8's
+                 * reset does. */
+                if (phase == 1 || st->opt_page == 0)
+                    break;
+                {
+                    int n = ez2_mode_style_count(ez2_mode_from_name(mode_name));
+
+                    if (n > 0)
+                        g_mix_style = (g_mix_style + 1) % n;
+                    st->stylepanel_at = frames;   /* the chart restarts */
+                }
+                if (snd_skin) {
+                    ezSoundStop(snd_skin);
+                    ezSoundPlay(snd_skin, 0);
+                }
+                break;
+            /* NO JOINING HERE. The song select never seats a player: every
+             * seat in the tree is taken at the TITLE (m44e680 @0x44e680,
+             * src/titleseat.cpp) or at the MODE select (m44b290 and its
+             * callers in src/modeselect*.cpp), and grepping the song
+             * select's own sources for addPlayer / addToListA / consume
+             * finds nothing at all. Its handlers read start only as a GATE -
+             * inputRubyMix @0x43b8d0 refuses the difficulty-open while
+             * `getState(4)` or `getState(5)` is down.
+             *
+             * The port let P2 toggle in here freely, so a game begun with
+             * one player could grow a second one at the song wheel. Both
+             * starts fall through to the back-out below, which is what
+             * m444ae0's "Key 4 (P1) / key 5 (P2) backs out to state 4"
+             * gives them. */
+            case EZ_IN_TEST:
+                /* update2 @0x446540:459: TEST leaves with code 2, the
+                 * runner runs the test screen and returns to the title
+                 * (SCREEN-AUDIT.md 8.10). */
+                ez2_credit_enter_test(&g_credit);
+                run_test_menu(root, 0, 0, 0, 0);
+                ez2_credit_leave_test(&g_credit);
+                picked = 0;
+                frame_limit = frames;   /* the frame-limit exit, next frame */
+                break;
+            case EZ_IN_P2_START:
+            case EZ_IN_START:
+                /* BACK OUT, and nothing else - for EITHER side, which is
+                 * why P2's start falls in here. m444ae0: "Key 4 (P1) / key 5
+                 * (P2) backs out to state 4". On the wheel START is only a
+                 * GATE in the original - inputRubyMix refuses the
+                 * difficulty-open while it is down - so it opens nothing. */
+                if (phase == 1 && !picked) {
+                    phase = 0;
+                    st->rank_on = 0;      /* m444ae0's back-out: g_1b2eb74 = 0 */
+                }
+                break;
+            default:
+                break;
+            }
+        }
+        frame_pace();
+    }
+    ez2_bga_video_free(bg);
+    ez2_bga_clip_free(bgclip);
+    ez2_bga_clip_free(layout);
+    if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
+    if (snd_move)   { ezSoundStop(snd_move);   ezSoundFree(snd_move); }
+    if (snd_decide) { ezSoundStop(snd_decide); ezSoundFree(snd_decide); }
+    return 0;
+}

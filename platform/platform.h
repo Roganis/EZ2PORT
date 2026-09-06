@@ -292,6 +292,8 @@ typedef int (*EzTextDecode)(void *ctx, const char **s, EzTextGlyph *g);
  * from ezSetTextScale still multiplies, so an application wanting the game
  * font at its native 16px asks for scale 1. */
 void ezSetTextFont(EzTextDecode fn, void *ctx);
+/* The integer scale ezDrawText multiplies every glyph by; 1 is the font's own size. */
+void ezSetTextScale(int scale);
 
 /* Save the back buffer. KGraphics::screenShot @0x40a7b0 - MATCHED. The
  * original writes a 24-bit BMP to ScreenShot\shot%04d.bmp via GetDC/BitBlt,

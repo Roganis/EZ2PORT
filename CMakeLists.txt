@@ -350,7 +350,10 @@ if(SDL3_FOUND)
     FAIL_REGULAR_EXPRESSION "textures: 0 of")
 
   # The first thing in the port that is a game rather than a tool.
-  add_executable(ez2play tools/ez2play.c)
+  add_executable(ez2play
+    tools/ez2play/main.c tools/ez2play/core.c tools/ez2play/play.c
+    tools/ez2play/select.c tools/ez2play/title.c tools/ez2play/result.c
+    tools/ez2play/clips.c tools/ez2play/ranking.c tools/ez2play/testmenu.c)
   add_dependencies(ez2play ez2_version)
   target_include_directories(ez2play PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
   # ez2scene BEFORE the platform library: scene/lights.c calls the seam's

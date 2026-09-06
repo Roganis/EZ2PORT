@@ -308,7 +308,16 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     tools/ez2render.c     mix a chart's keysounds to a WAV, headless
     tools/ez2judge.c      play a chart with synthetic input, report the result
     tools/ez2lanes.c      check every mode's lane set against the whole library
-    tools/ez2play.c       the playable loop: notes, sound, judgement, score
+    tools/ez2play/        the game, one file per screen, sharing ez2play.h:
+      main.c                the command line and the session loop
+      core.c                config, layout, fades, credit plate, frame pacer
+      play.c                the playable loop: notes, sound, judgement, score
+      select.c              the song select
+      title.c               title, mode select, mode hold, channel select
+      result.c              stage result, total result, game over, ending
+      ranking.c             the ranking screen and name entry
+      clips.c               mode intro, interlude, eyecatch, warnings
+      testmenu.c            the operator test menu and the port's settings
     tools/ez2lights.c     find a cabinet's lamp outputs and bind them
     tools/ez2input.c      find a controller's buttons and axes, and bind them
     tools/ez2bga.c        draws a .str background clip; dumps a .scr timeline

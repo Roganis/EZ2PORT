@@ -1,0 +1,260 @@
+/* ez2play/clips.c - the clip screens - mode intro, interlude, eyecatch, warnings.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../../LICENSE.
+ */
+#include "ez2play.h"
+
+
+/* ---- the flavour screens: full-screen .str clips -------------------------
+ *
+ * Play one clip at its own 60 Hz until it ends, START skips it. Returns 0
+ * only when the window closed. The optional sound is the clip's own (.ssf
+ * beside it, or the sample the matched ctor names). */
+int run_clip_screen(ez2_bga_clip *clip, const char *sound_path,
+                           int hold, int skippable,
+                           int frame_limit, const char *shot)
+{
+    g_screen = "clip"; trace_screen();
+    int frames = 0, total = ez2_bga_clip_frames(clip);
+    /* `hold`: the screen lasts at least this many frames, the clip's last
+     * frame HELD once it is done (DrawModeIntroDirector::update @0x46a200
+     * re-seeks to f8 - 1; RankingDirector's states 5/6 count 420 ticks of
+     * ModeIntro.wav). `skippable`: whether START ends it - neither of those
+     * two reads any input. */
+    int end = total;
+
+    if (hold > end)
+        end = hold;
+    /* The screen's own last frame - the clip's end or the test bound,
+     * whichever comes first - which is where the screenshot belongs. */
+    int last = total;
+    EzSound *snd = sound_path ? ezSoundLoad(sound_path) : 0;
+
+    if (frame_limit >= 0 && (last <= 0 || frame_limit < last))
+        last = frame_limit;
+    /* ONCE, NOT LOOPED. createSample's second argument - the 1 on
+       gameover.wav (src/directors.cpp:853) and ModeIntro.wav
+       (src/modeselectctor.cpp, src/rankingctor.cpp:227) - is the STREAMED
+       flag (bit 0 of KSample +0x04, src/ksoundds.cpp), not a loop flag.
+       KSample::v4 @0x40d640 passes DSBPLAY_LOOPING only when play(1) asks
+       or the sample is streamed - and a streamed sample's ring keeps
+       "playing" silence past the end of the file (m40d700's fill), which is
+       how the ranking's 420-tick interlude counts out under a 4.64 s voice:
+       `f109d9c++ while playing()` (rankingtick.cpp, state 5). The voice
+       sounds once. This screen used to loop it, and the owner heard
+       ModeIntro start again under the held plate (2026-09-03). */
+    if (snd)
+        ezSoundPlay(snd, 0);
+
+    while (ezPlatformPump()) {
+        EzInputEvent ev[32];
+        int nev, i, skip = 0;
+
+        if (frame_limit >= 0 && frames >= frame_limit)
+            break;
+        if (end > 0 && frames >= end)
+            break;
+
+        ezBeginFrame();
+        fill_screen(0xff000000);
+        ez2_bga_clip_draw(clip, (total > 0 && frames >= total) ? total - 1
+                                                                : frames);
+        ezEndFrame();
+        if (last > 0 && frames == last - 1)
+            take_shot(shot);
+        ezPresent();
+        frames++;
+
+        nev = menu_events(ev, 32, TT_NONE);
+        for (i = 0; i < nev; i++)
+            if (skippable && ev[i].down && ev[i].channel == EZ_IN_START)
+                skip = 1;
+        if (skip)
+            break;
+        frame_pace();                   /* the clip's own frame rate */
+    }
+    if (snd) {
+        ezSoundStop(snd);
+        ezSoundFree(snd);
+    }
+    return ezPlatformPump();
+}
+
+/* A MODE IN/OUT CLIP, straight from the matched ctor @0x46a260: the clip
+ * with the mode's OWN text plate stored into layers 4 (mask) and 5 (plate),
+ * slot 0 - modetext%02d(_m), numbered from 1 by the game's mode index,
+ * which the port's ez2_mode enum matches with no translation. Mode_Intro
+ * and Mode_Outro share the shape; the ctor's sample is the intro's only.
+ * A missing clip skips the screen and says so - the session step still
+ * completes. */
+static int run_mode_clip(const char *root, const char *mode_name,
+                         const char *str_ref, const char *snd_path,
+                         int hold, int skippable,
+                         int frame_limit, const char *shot)
+{
+    char path[2048], img[2048];
+    ez2_bga_clip *clip;
+    ez2_mode m = ez2_mode_from_name(mode_name);
+    int rc;
+
+    if (!ez2_vfs_resolve(root, str_ref, path, sizeof path) ||
+        (clip = ez2_bga_clip_open(path)) == 0) {
+        printf("(%s: clip missing - skipped)\n", str_ref);
+        return 1;
+    }
+
+    if ((int)m >= 0 && (int)m < 12) {
+        /* The paths go game-relative straight to set_texture: its
+         * ezTextureLoad resolves case AND the .bmp->.abm fallback, which
+         * ez2_vfs_resolve cannot - the ctor asks for .bmp and the tree
+         * ships .abm, exactly the Block 4 lesson. */
+        snprintf(img, sizeof img,
+                 "system\\modeselect\\VF_ModeInOut\\modetext%02d_m.bmp",
+                 (int)m + 1);
+        ez2_bga_clip_set_texture(clip, 4, 0, img);
+        snprintf(img, sizeof img,
+                 "system\\modeselect\\VF_ModeInOut\\modetext%02d.bmp",
+                 (int)m + 1);
+        ez2_bga_clip_set_texture(clip, 5, 0, img);
+    }
+
+    rc = run_clip_screen(clip, snd_path, hold, skippable, frame_limit, shot);
+    ez2_bga_clip_free(clip);
+    return rc;
+}
+
+/* CV2MIX HAS NO MODE INTRO. `EZ2AC::runCv2Mix` @0x417a30
+ * (../../src/runcv2mix.cpp) flags CV2, sets the mode name, loads the song
+ * table and goes STRAIGHT to runSongSelect - it never calls runModeIntro,
+ * where every other runner does (../../src/moderunner.cpp:894 and 1025,
+ * ../../src/runspacemix.cpp:99).
+ *
+ * The port ran it for every mode, and what it drew was wrong twice over. The
+ * plate comes from `modetext%02d.bmp` and only TWELVE ship (01..12) for
+ * thirteen modes, so CV2 asked for a thirteenth, got nothing, and the clip
+ * kept whatever cell 5 already held - which is why it looked like 5K ONLY's
+ * screen. The original has its own version of that off-by-one, incidentally:
+ * ModeSelectDirector's ctor @0x448550 fills `modeText[12]` in a `for (i = 0;
+ * i < 12; i++)` and update2 indexes it `modeText[g_modeIndex]`, so mode 12
+ * reads one past the end - straight into `modeTextM[0]`, the 5K ONLY MASK,
+ * since the two arrays abut at 0x9528/0x9558 (../../include/modeselect.h).
+ * Neither is worth reproducing when the screen does not run at all. */
+static int mode_has_intro(const char *mode_name)
+{
+    return ez2_mode_from_name(mode_name) != EZ2_MODE_CV2;
+}
+
+int run_mode_intro(const char *root, const char *mode_name,
+                          int frame_limit, const char *shot)
+{
+    if (!mode_has_intro(mode_name))
+        return 1;
+
+    char snd[2048];
+
+    /* The ctor names ModeIntro.wav; the tree ships ModeIntro.ssf. */
+    if (!ez2_vfs_resolve(root, "system\\modeselect\\ModeIntro.wav",
+                         snd, sizeof snd) &&
+        !ez2_vfs_resolve(root, "system\\modeselect\\ModeIntro.ssf",
+                         snd, sizeof snd))
+        snd[0] = 0;
+    /* DrawModeIntroDirector::update2 @0x46a1a0: `if (chart done && f230 >=
+     * 0x1cc) notify(0)`, f230 counting ticks while the looped sample plays -
+     * 460 ticks, the last frame held (update @0x46a200 re-seeks to f8 - 1),
+     * no input read (SCREEN-AUDIT.md 2.3). */
+    return run_mode_clip(root, mode_name,
+                         "system\\modeselect\\VF_ModeInout\\Mode_Intro.str",
+                         snd[0] ? snd : 0, 460, 0, frame_limit, shot);
+}
+
+/* THE RANKING'S INTERLUDE - RankingDirector states 5/6 (rankingtick.cpp:
+ * 216-234, rankingupdate.cpp:290-315): once the name entry is done, or
+ * skipped, and the stage is not the last (`g_elemCount < 2`) and this is
+ * not CV2, the director blacks the frame, draws Mode_Intro.str with the
+ * mode's plate in cells 4/5 (rankingctor.cpp:225-243 builds it exactly as
+ * DrawModeIntro does) and plays ModeIntro.wav, for 420 ticks, reading no
+ * input. The same assets as the mode intro, held. */
+int run_mode_interlude(const char *root, const char *mode_name,
+                              int frame_limit, const char *shot)
+{
+    char snd[2048];
+
+    if (!ez2_vfs_resolve(root, "system\\modeselect\\ModeIntro.wav",
+                         snd, sizeof snd) &&
+        !ez2_vfs_resolve(root, "system\\modeselect\\ModeIntro.ssf",
+                         snd, sizeof snd))
+        snd[0] = 0;
+    return run_mode_clip(root, mode_name,
+                         "system\\modeselect\\VF_ModeInout\\Mode_Intro.str",
+                         snd[0] ? snd : 0, 420, 0, frame_limit, shot);
+}
+
+/* THE IN-GAME COURSE WHEEL - a pool course's between-stage pick, on
+ * InGameSongSelect's own ellipse (m425b40 @0x425b40, read in
+ * src/ingamewheel.cpp): entries 100 apart on a count*100 ring, culled
+ * outside +-450, the y from sin(pos*0.8) and the x from cos(|pos|*0.6),
+ * both scaled -250 and biased 240, shrinking 128 - |pos|/2 to a floor of
+ * ten and dimming past a hundred - and the scroll eased a third of the
+ * ring-shortest way, the same ease the name-entry wheel cites as "the
+ * in-game wheel's". The 1P field base (the original's f4c) is taken as a
+ * fixed 40 until the skin exposes its own. Runs only interactively - the
+ * scripted path keeps its seeded pre-draw. */
+/* THE RADIO COURSE'S EYECATCH - EZ2AC::crossFade @0x415200 (src/moderunner.
+ * cpp:552), which runRadioMix @0x416d60 and its three twins call before
+ * every stage but the first (`if (stage >= 1) crossFade(eyecatch, mask,
+ * plate, 10)`): the channel's `Channel_Eyecatch\<family>\<channel>.bmp`
+ * additively at (0,0), `common\Stage_Mask.bmp` with blend (9,6) at (-2,-2),
+ * `common\Stage_<n>.bmp` additively at (-2,-2), under a fade that steps
+ * `setFade(level)` from 0 to 255 by ten - twenty-six frames, no input,
+ * then straight into the main game. The runner never re-selects between
+ * stages: the song select runs ONCE before its loop, and the wheel the
+ * port used to show here was borrowed from InGameSongSelect, an in-game
+ * overlay that every shipped .gds leaves at Use=0 (SCREEN-AUDIT.md 4.1). */
+int run_eyecatch(const char *root, const char *mode_name,
+                        const char *channel, int stage_no,
+                        int frame_limit, const char *shot)
+{
+    g_screen = "eyecatch"; trace_screen();
+    const char *fam = radio_family(ez2_mode_from_name(mode_name));
+    char rel[300];
+    EzTexture *pic = 0, *mask = 0, *plate = 0;
+    int level, frames = 0;
+
+    (void)root;
+    if (!fam)
+        return 1;
+    snprintf(rel, sizeof rel, "system\\Channel_Eyecatch\\%s\\%s.bmp", fam,
+             channel);
+    pic = ezTextureLoad(rel);
+    mask = ezTextureLoad("system\\Channel_Eyecatch\\common\\Stage_Mask.bmp");
+    snprintf(rel, sizeof rel, "system\\Channel_Eyecatch\\common\\Stage_%d.bmp",
+             stage_no);
+    plate = ezTextureLoad(rel);
+
+    for (level = 0; level <= 255 && ezPlatformPump(); level += 10) {
+        if (frame_limit >= 0 && frames >= frame_limit)
+            break;
+        ezBeginFrame();
+        fill_screen(0xff000000);
+        ezSetCombiner(0);
+        ezSetBlend(2, 2);
+        if (pic)   draw_texture(pic, 0.0f, 0.0f, 0.0f, 0.0f, 0xffffffff);
+        ezSetBlend(9, 6);
+        if (mask)  draw_texture(mask, -2.0f, -2.0f, 0.0f, 0.0f, 0xffffffff);
+        ezSetBlend(2, 2);
+        if (plate) draw_texture(plate, -2.0f, -2.0f, 0.0f, 0.0f, 0xffffffff);
+        ezSetBlend(5, 6);
+        draw_fade(level);
+        ezEndFrame();
+        if (level + 10 > 255)
+            take_shot(shot);
+        ezPresent();
+        frames++;
+        frame_pace();
+    }
+    if (pic)   ezTextureFree(pic);
+    if (mask)  ezTextureFree(mask);
+    if (plate) ezTextureFree(plate);
+    return ezPlatformPump();
+}
