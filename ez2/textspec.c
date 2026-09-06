@@ -31,6 +31,8 @@ typedef struct {
     int      align;                     /* ttf.h: 0 right, 1 centre, 2 left */
     int      max_width;
     int      oblique;                   /* face+oblique: sheared 12 degrees about the baseline */
+    int      has_glow;                  /* rrggbb/gggggg: a halo of the second colour round the ink */
+    unsigned glow;
 } Run;
 
 typedef struct {
@@ -40,6 +42,7 @@ typedef struct {
     Run  run[MAX_RUNS];
     int  mask_of;                       /* a mask twin: the plate's index; else -1 */
     int  over_base;                     /* `base = pack`: the lines go OVER the art */
+    int  clean_pack;                    /* `base = pack+clean`: the pack's copy still holds the words - clean it too */
     int  nclean;                        /* `clean = x0,y0,x1,y1`: the words' boxes in the source */
     int  clean[MAX_CLEAN][4];
 } Entry;
@@ -90,12 +93,16 @@ static char *trim(char *s)
     return s;
 }
 
-/* A `;` starts a comment unless it is inside the value of a strings line,
- * where a translator may want one; the manifest never needs a literal `;`. */
+/* A `;` starts a comment unless it is inside double quotes - a literal
+ * that IS the semicolon, the name entry's 45th glyph - or inside the value
+ * of a strings line, where a translator may want one. */
 static void strip_comment(char *s)
 {
-    char *p = strchr(s, ';');
-    if (p) *p = 0;
+    int quoted = 0;
+    for (; *s; s++) {
+        if (*s == '"') quoted = !quoted;
+        else if (*s == ';' && !quoted) { *s = 0; return; }
+    }
 }
 
 static Entry *find_entry(const char *rel)
@@ -224,7 +231,18 @@ static int parse_line(Entry *e, char *val)
     if (face < 0)
         return 0;
     r->face = face;
+    /* `rrggbb`, or `rrggbb/gggggg`: the ink and a halo round it in the
+     * second colour, two pixels wide at the tile's scale - the song title
+     * plates' version tint (white letters in an orange or cyan glow;
+     * TEXT.md section 7). A mask twin ignores the halo. */
     r->rgb = (unsigned)strtoul(part[3], 0, 16);
+    {
+        const char *slash = strchr(part[3], '/');
+        if (slash && slash[1]) {
+            r->has_glow = 1;
+            r->glow = (unsigned)strtoul(slash + 1, 0, 16);
+        }
+    }
     if (strcmp(part[4], "right") == 0)       r->align = 0;
     else if (strcmp(part[4], "center") == 0 ||
              strcmp(part[4], "centre") == 0) r->align = 1;
@@ -306,8 +324,14 @@ static int read_manifest(const char *path)
                  * words out of the source before the upscale) and the lines
                  * render over it at the pack's own scale; the loader asks
                  * ez2_textspec_over_base and composites. Without a pack
-                 * copy the game's file is the base. */
+                 * copy the game's file is the base.
+                 * `base = pack+clean`: the pack's copy was upscaled from the
+                 * game's file WITH its words (the whole tree, not a lifted
+                 * source), so the loader fills the `clean` boxes in that
+                 * copy too, at its scale. For a plate measured by hand,
+                 * without the lift tools' cleaned source. */
                 cur->over_base = 1;
+                cur->clean_pack = strstr(val, "clean") != 0;
             } else if (strcmp(key, "clean") == 0) {
                 /* `clean = x0,y0,x1,y1`: a box the game's words sit in,
                  * in the tile's pixels, inclusive. Without a pack copy the
@@ -523,6 +547,17 @@ int ez2_textspec_has(const char *rel)
     return rel && g_n && find_entry(rel) != 0;
 }
 
+int ez2_textspec_clean_pack(const char *rel)
+{
+    Entry *e = rel && g_n ? find_entry(rel) : 0;
+
+    if (!e)
+        return 0;
+    if (e->mask_of >= 0)
+        return g_entries[e->mask_of].clean_pack;
+    return e->clean_pack;
+}
+
 int ez2_textspec_over_base(const char *rel)
 {
     Entry *e = rel && g_n ? find_entry(rel) : 0;
@@ -558,10 +593,35 @@ int ez2_textspec_clean(const char *rel, unsigned char *rgba, int w, int h, int l
             continue;
         for (y = y0; y <= y1; y++) {
             unsigned char *row = rgba + (size_t)y * (size_t)w * 4;
-            const unsigned char *l = row + (size_t)(x0 - 1) * 4, *r = row + (size_t)(x1 + 1) * 4;
-            int n = x1 - x0 + 2, x;
+            unsigned char l[4], r[4];
+            int n = x1 - x0 + 2, x, c;
+            /* Each edge is the DARKEST of the three pixels just outside the
+             * box: the words' own soft glow reaches a pixel or two past the
+             * ink, and a neighbouring icon's glow a pixel or two towards it,
+             * and either on the edge pixel alone would streak across the
+             * whole row (the course notices, 2026-09-06). Glow only ever
+             * brightens, so the darkest nearby sample is the panel. */
+            for (c = 0; c < 4; c++) {
+                int k;
+                l[c] = row[(size_t)(x0 - 1) * 4 + c];
+                r[c] = row[(size_t)(x1 + 1) * 4 + c];
+                for (k = 2; k <= 3; k++) {
+                    if (x0 - k >= 0 && row[(size_t)(x0 - k) * 4 + c] < l[c]) l[c] = row[(size_t)(x0 - k) * 4 + c];
+                    if (x1 + k < w && row[(size_t)(x1 + k) * 4 + c] < r[c]) r[c] = row[(size_t)(x1 + k) * 4 + c];
+                }
+            }
+            /* and an edge that abuts an icon outright (no dark pixel within
+             * three) takes the other edge's value: a flat fill, not a ramp
+             * up into the icon */
+            {
+                int lb = l[0] > l[1] ? l[0] : l[1], rb = r[0] > r[1] ? r[0] : r[1];
+                if (l[2] > lb) lb = l[2];
+                if (r[2] > rb) rb = r[2];
+                if (2 * rb > 3 * lb + 20) memcpy(r, l, 4);
+                else if (2 * lb > 3 * rb + 20) memcpy(l, r, 4);
+            }
             for (x = x0; x <= x1; x++) {
-                int t = x - x0 + 1, c;
+                int t = x - x0 + 1;
                 for (c = 0; c < 4; c++)
                     row[(size_t)x * 4 + c] = (unsigned char)((l[c] * (n - t) + r[c] * t) / n);
             }
@@ -608,10 +668,42 @@ unsigned char *ez2_textspec_render_over(const char *rel,
     if (!out) { free(text); return 0; }
     memcpy(out, base, px * 4);
     /* A MASK TWIN renders white with the words cut to black (keep = 255 -
-     * coverage); over its base that is a darken, channel by channel. */
+     * coverage); over its base that is a darken, channel by channel.
+     *
+     * UNLESS THE TWIN IS DARK WHERE THE WORDS GO. The game's masks are
+     * mostly white sheets with the words' shadow in black, and a darken
+     * reproduces that. The V-ranking name panel's twin is the other kind:
+     * a grey panel with the letters LIGHTER in it, a glow - and cutting
+     * black words into that would draw a shadow the game never had, while
+     * leaving the twin as the game made it drew the old letters under the
+     * new ones (the doubled DJ NAME, 2026-09-05). Such a twin carries no
+     * words: it is its cleaned base and the plate alone shows them. The
+     * tell is the base's brightness inside the plate's clean boxes. */
     {
         Entry *e = find_entry(rel);
         if (e && e->mask_of >= 0) {
+            const Entry *p = &g_entries[e->mask_of];
+            unsigned long sum = 0, cnt = 0;
+            int i;
+            for (i = 0; i < p->nclean; i++) {
+                int x0 = p->clean[i][0] * bw / lw, y0 = p->clean[i][1] * bh / lh;
+                int x1 = (p->clean[i][2] + 1) * bw / lw - 1, y1 = (p->clean[i][3] + 1) * bh / lh - 1;
+                int x, y;
+                if (x0 < 0) x0 = 0;
+                if (y0 < 0) y0 = 0;
+                if (x1 > bw - 1) x1 = bw - 1;
+                if (y1 > bh - 1) y1 = bh - 1;
+                for (y = y0; y <= y1; y++)
+                    for (x = x0; x <= x1; x++) {
+                        const unsigned char *b = base + ((size_t)y * (size_t)bw + (size_t)x) * 4;
+                        sum += (unsigned long)b[0] + b[1] + b[2];
+                        cnt += 3;
+                    }
+            }
+            if (cnt && sum / cnt < 128) {
+                free(text);
+                return out;
+            }
             for (k = 0; k < px; k++) {
                 int x = (int)(k % (size_t)bw), y = (int)(k / (size_t)bw);
                 const unsigned char *t;
@@ -787,6 +879,52 @@ static void shear_rows(unsigned char *rgb, int W, int H, int baseline)
     free(row);
 }
 
+/* The halo: the run's coverage (channel 0 of `gray`, W x H) box-blurred
+ * twice at `radius`, then tripled and clamped so it is solid against the
+ * letters' edge and fades over the radius - the shape of the game's own
+ * plates, whose glow is solid for two pixels round nine-pixel capitals
+ * and fades over one more.
+ * `out` is W x H bytes. */
+static void halo_from(const unsigned char *gray, unsigned char *out, int W, int H, int radius)
+{
+    size_t px = (size_t)W * (size_t)H, k;
+    unsigned *a = (unsigned *)malloc(px * sizeof *a), *b = (unsigned *)malloc(px * sizeof *b);
+    int pass, x, y;
+
+    if (!a || !b) { free(a); free(b); memset(out, 0, px); return; }
+    for (k = 0; k < px; k++) a[k] = gray[k * 3] * 256;
+    for (pass = 0; pass < 2; pass++) {
+        /* rows */
+        for (y = 0; y < H; y++) {
+            unsigned *row = a + (size_t)y * W, *dst = b + (size_t)y * W;
+            unsigned long sum = 0;
+            int n = 2 * radius + 1;
+            for (x = -radius; x <= radius; x++) sum += row[x < 0 ? 0 : x >= W ? W - 1 : x];
+            for (x = 0; x < W; x++) {
+                dst[x] = (unsigned)(sum / n);
+                sum += row[x + radius + 1 >= W ? W - 1 : x + radius + 1];
+                sum -= row[x - radius < 0 ? 0 : x - radius];
+            }
+        }
+        /* columns */
+        for (x = 0; x < W; x++) {
+            unsigned long sum = 0;
+            int n = 2 * radius + 1;
+            for (y = -radius; y <= radius; y++) sum += b[(size_t)(y < 0 ? 0 : y >= H ? H - 1 : y) * W + x];
+            for (y = 0; y < H; y++) {
+                a[(size_t)y * W + x] = (unsigned)(sum / n);
+                sum += b[(size_t)(y + radius + 1 >= H ? H - 1 : y + radius + 1) * W + x];
+                sum -= b[(size_t)(y - radius < 0 ? 0 : y - radius) * W + x];
+            }
+        }
+    }
+    for (k = 0; k < px; k++) {
+        unsigned v = a[k] / 85;                     /* /256 for the scale, x3 for the gain */
+        out[k] = (unsigned char)(v > 255 ? 255 : v);
+    }
+    free(a); free(b);
+}
+
 unsigned char *ez2_textspec_render(const char *rel, int scale,
                                    int *w, int *h, int *lw, int *lh)
 {
@@ -836,6 +974,26 @@ unsigned char *ez2_textspec_render(const char *rel, int scale,
             continue;
         if (r->oblique)
             shear_rows(gray, W, H, r->baseline * scale);
+        if (r->has_glow && !mask) {
+            unsigned char *halo = (unsigned char *)malloc(px);
+            if (halo) {
+                halo_from(gray, halo, W, H, 3 * scale);
+                for (k = 0; k < px; k++) {
+                    unsigned v = halo[k];
+                    unsigned char *o = rgba + k * 4;
+                    unsigned cr, cg, cb;
+                    if (!v) continue;
+                    cr = ((r->glow >> 16) & 0xff) * v / 255;
+                    cg = ((r->glow >> 8) & 0xff) * v / 255;
+                    cb = (r->glow & 0xff) * v / 255;
+                    if (cr > o[0]) o[0] = (unsigned char)cr;
+                    if (cg > o[1]) o[1] = (unsigned char)cg;
+                    if (cb > o[2]) o[2] = (unsigned char)cb;
+                    o[3] = 255;
+                }
+                free(halo);
+            }
+        }
         for (k = 0; k < px; k++) {
             unsigned v = gray[k * 3];
             unsigned char *o = rgba + k * 4;

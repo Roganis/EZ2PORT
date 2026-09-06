@@ -68,7 +68,14 @@ int main(void)
              "[system\\Demo\\plate.bmp]\nsize = 128,16\n"
              "mask = system/Demo/plate_mask.abm\n"
              "line = demo.hello | 64,13,10 | bold | ff8000 | center | 0\n\n"
-             "[system/demo/broken.abm]\nline = demo.hello | 1,1,1 | bold | ffffff | left\n",
+             "[system/demo/broken.abm]\nline = demo.hello | 1,1,1 | bold | ffffff | left\n\n"
+             "; art with words: the pack's copy still holds them\n"
+             "[system/Demo/lifted.abm]\nsize = 64,16\nclean = 4,2,40,12\n"
+             "base = pack+clean\nmask = system/Demo/lifted_m.abm\n"
+             "line = demo.hello | 6,12,8 | bold | ffffff | left | 34\n\n"
+             "; white ink in a red halo\n"
+             "[system/Demo/glow.abm]\nsize = 64,16\n"
+             "line = demo.hello | 32,12,8 | bold | ffffff/ff0000 | center | 0\n",
              EZ2_SOURCE_DIR, EZ2_SOURCE_DIR);
     snprintf(path, sizeof path, "%s/manifest.ini", dir);   put(path, manifest);
     snprintf(path, sizeof path, "%s/strings.ini", dir);    put(path, "demo.hello = HELLO\n");
@@ -77,7 +84,28 @@ int main(void)
     check(ez2_textspec_count() == 0 && !ez2_textspec_has("system/Demo/plate.abm"),
           "inert before load");
     n = ez2_textspec_load(dir, 0);
-    check(n == 2, "load: the plate and its mask twin (the sizeless entry dropped)");
+    check(n == 5, "load: the plates and their mask twins (the sizeless entry dropped)");
+    check(ez2_textspec_over_base("system/Demo/lifted.abm") &&
+          ez2_textspec_clean_pack("system/Demo/lifted.abm") &&
+          ez2_textspec_clean_pack("system/Demo/lifted_m.abm"),
+          "base = pack+clean: over the art, and the pack copy is cleaned too, twin included");
+    check(!ez2_textspec_clean_pack("system/Demo/plate.bmp"), "a plain plate cleans no pack copy");
+    {
+        /* a DARK mask twin carries no words: the words would be a shadow the
+         * game never drew (the V-ranking name panel, TEXT.md section 9) */
+        unsigned char *base = (unsigned char *)malloc(64 * 16 * 4), *over;
+        int k, any = 0;
+        for (k = 0; k < 64 * 16; k++) { base[k * 4] = base[k * 4 + 1] = base[k * 4 + 2] = 60; base[k * 4 + 3] = 255; }
+        over = ez2_textspec_render_over("system/Demo/lifted_m.abm", base, 64, 16, 64, 16);
+        if (over) { for (k = 0; k < 64 * 16 * 4; k++) if (over[k] != base[k]) any = 1; free(over); }
+        check(over && !any, "a dark mask twin stays its cleaned base - no words cut into it");
+        for (k = 0; k < 64 * 16; k++) base[k * 4] = base[k * 4 + 1] = base[k * 4 + 2] = 255;
+        over = ez2_textspec_render_over("system/Demo/lifted_m.abm", base, 64, 16, 64, 16);
+        any = 0;
+        if (over) { for (k = 0; k < 64 * 16 * 4; k++) if (over[k] != base[k]) any = 1; free(over); }
+        check(over && any, "a white mask twin takes the words as a darken");
+        free(base);
+    }
     check(ez2_textspec_has("system/Demo/plate.abm"), "has: the manifest's path");
     check(ez2_textspec_has("SYSTEM\\demo\\PLATE.BMP"), "has: any case, either slash, .bmp");
     check(ez2_textspec_has("system/Demo/plate_mask.abm"), "has: the mask twin");
@@ -113,11 +141,24 @@ int main(void)
         free(px);
     }
     check(ez2_textspec_render("system/nothing.abm", 1, &w, &h, &lw, &lh) == 0, "render: no entry, no pixels");
+    px = ez2_textspec_render("system/Demo/glow.abm", 2, &w, &h, &lw, &lh);
+    check(px != 0 && w == 128, "glow: rendered at scale 2");
+    if (px) {
+        /* the letters are white; just outside them the halo is red and
+         * nothing else is - so somewhere a pixel is red with little green */
+        int k, red = 0, white = 0;
+        for (k = 0; k < w * h; k++) {
+            if (px[k * 4] > 200 && px[k * 4 + 1] > 200) white++;
+            else if (px[k * 4] > 100 && px[k * 4 + 1] < 40) red++;
+        }
+        check(white > 0 && red > 0, "glow: white ink with red round it");
+        free(px);
+    }
 
     n = ez2_textspec_load(dir, "xx");
-    check(n == 2 && strcmp(ez2_textspec_string("demo.hello"), "II") == 0, "language: strings.xx.ini overrides");
+    check(n == 5 && strcmp(ez2_textspec_string("demo.hello"), "II") == 0, "language: strings.xx.ini overrides");
     n = ez2_textspec_load(dir, "zz");
-    check(n == 2 && strcmp(ez2_textspec_string("demo.hello"), "HELLO") == 0, "language: a missing file leaves the originals");
+    check(n == 5 && strcmp(ez2_textspec_string("demo.hello"), "HELLO") == 0, "language: a missing file leaves the originals");
     ez2_textspec_unload();
     check(ez2_textspec_count() == 0 && ez2_textspec_string("demo.hello") == 0, "unload");
     check(ez2_textspec_load("/nonexistent/dir", 0) == 0, "load: no manifest, inert");

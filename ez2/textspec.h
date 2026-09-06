@@ -25,7 +25,7 @@
  *         [system/SongSelect/Sortimage/category_01.abm]
  *         size = 128,16                ; the tile, as the game's file has it
  *         line = cat.hot | 62,13,11 | light | ffffff | center | 35
- *                ; key | x,baseline,cap | face | rrggbb | align | max width (0 = none)
+ *                ; key | x,baseline,cap | face | rrggbb[/glow] | align | max width (0 = none)
  *
  *         [system/BattleMode/count.abm]
  *         size = 256,256
@@ -74,6 +74,12 @@ int ez2_textspec_has(const char *rel);
  * (the HD pack's cleaned copy, or the game's file), and the loader renders
  * it through ez2_textspec_render_over. */
 int ez2_textspec_over_base(const char *rel);
+
+/* 1 if `rel`'s entry is `base = pack+clean`: the pack's copy of the plate was
+ * upscaled with the game's words still in it, so the loader runs
+ * ez2_textspec_clean over that copy as well (at the copy's scale) before
+ * rendering. A mask twin answers for its plate. */
+int ez2_textspec_clean_pack(const char *rel);
 
 /* Without a pack copy of a lifted plate the loader bases on the game's own
  * file: fill the manifest's `clean` boxes across from their edges (the words
