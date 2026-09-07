@@ -678,3 +678,327 @@ disc) is 28 GB of that 123 as raw and about 1.7 GB now; a lossy JPEG/WebP
 tier would take it near 0.5 GB for a decoder the port does not have yet, so
 it was left at BC3. Junk variants (`_org`, `.512`, copies) in the pack come
 to 28 files and 40 MB, not worth a prune.
+
+## 12. The videos, done the same way (2026-09-06)
+
+Route E's offline half, built. The pack now carries movies as well as
+textures, and the same rule finds them: `ezPathHdVideo` takes a resolved
+`.spv` and looks in the pack for the same relative path with `.mp4`.
+
+    game   system/SongSelect/bg/SongSelect_BG.spv
+    pack   system/SongSelect/bg/SongSelect_BG.mp4
+
+    game   Video/10chiara/10chiara.spv
+    pack   Video/10chiara/10chiara.mp4
+
+Every path that plays a movie goes through one `open_video` in `scene/bga.c`,
+so the song BGA, the looping screen backdrops and `ez2_bga_open_movie` all
+pick the pack up together; a movie the pack lacks plays from the game tree as
+before. The frame is stretched to 640x480 with normalised UVs either way, so
+the pack's copy does not have to be 256x256 - and is not: it is 512x512.
+
+### 12.1 The model, and why not 1024
+
+**SeedVR2 3B fp16** (`numz/ComfyUI-SeedVR2_VideoUpscaler`), temporal - it
+upscales a batch of frames together and carries detail across them, which is
+what the 256x256 source needs and what a per-frame image model cannot do.
+FlashVSR was tried and rejected: without SageAttention its sparse mask falls
+back to dense attention and the CG clips come out smeared at both 2x and 4x.
+
+1024 works and looks slightly better, but it costs **3.1 s/frame** against
+**0.7** - 26 GPU-days for the library against 6 - because the VAE decode is
+1.8 s of it, and on ROCm there is no lever left there (ComfyUI disables
+MIOpen on AMD, so torch's fallback 3D conv im2col-expands its input ~27x;
+`configs_3b/main.yaml` has `conv_max_mem` capped at 0.16 to stop the VAE's
+own splitter asking for 9 GiB). 512 is also the honest target for a cabinet
+whose CRT is 480p.
+
+### 12.2 Three things sit between the .spv and the model
+
+`tools/vsr/upscale_video.py` does one movie; `tools/vsr/upscale_pack.py`
+walks the tree into the pack, system backdrops first, songs shortest first,
+resumable (a movie whose `.mp4` exists is skipped).
+
+* **Duplicate frames - OFF by default, and section 12.3 says why.** Some
+  60 fps clips are 30 fps content stored with frames repeated, and upscaling
+  only the unique ones would take 15-25% off the batch. Deciding WHICH clips
+  those are turned out not to be decidable, and a wrong answer is judder in a
+  shipped asset. It is `--dedup`, per clip, after looking.
+* **Shots - but a strobe is not a shot.** A batch that straddles a cut
+  carries the old shot's detail into the new one, so the clip is split on
+  scene cuts. The threshold matters more than it looks: at 0.3 Modeselect_BG
+  reports 114 cuts in 1500 frames and becomes 42 jobs; at 0.5 it reports 5,
+  at 0.7 one. A cliff that steep is the flashing, not the editing. It also
+  costs directly - a job pays ~10 s of model upload whatever its length, and
+  those 42 ran at 1.26 s/frame where a 594-frame job runs at 0.55. Now 0.5,
+  with shots under two seconds merged (`--minseg 60`).
+* **Pixel art.** The model softens hard pixel edges and leaves ghost trails
+  on scrolling backgrounds - 9dream is the clear case. Those take
+  `--lanczos`, a plain sharp resize, listed in `tools/vsr/lanczos.txt`.
+
+### 12.3 The two settings that decide temporal coherence (2026-09-06)
+
+The owner watched the first backdrops and said they were not very temporally
+coherent. Right twice, and neither cause was the model.
+
+**`temporal_overlap` was 0** - the node's default, which stitches one batch of
+33 frames to the next end to end with no blend. Measured on SongSelect_BG:
+mean absolute change between consecutive frames, output minus source,
+averaged by position modulo the batch stride.
+
+| | stride-33 excess, peak | mean | spread |
+|---|---|---|---|
+| overlap 0 | **+0.15** | +0.01 | 0.04 |
+| overlap 4 | +0.05 | +0.01 | 0.02 |
+
+On a clip whose source moves by 0.21 a frame, a +0.15 excess at one phase of
+every 33 is a picture that visibly pulses twice a second. The node's own
+tooltip says 1-4; 4 costs `batch/(batch-overlap)` = 14% compute.
+
+**AND THE BLENDING IS INSIDE ONE JOB.** Nothing blends across two ComfyUI
+jobs, so every segment boundary stays a hard seam - SongSelect_BG's largest
+frame steps sat at 607-643, just past its job boundary at 594. Hence
+`--maxseg 1782` and the scene threshold above: few, long jobs.
+
+**And the dedup was eating real frames.** SongSelect_BG is 1,978 frames of a
+backdrop so slow that its LARGEST inter-frame step in the whole clip is 0.65
+out of 255, and only 13 frames repeat the one before exactly. `mpdecimate`,
+at thresholds picked to be strict, dropped 109 - so 96 frames of genuine slow
+drift were replaced by a hold, and smooth motion became micro-judder. Three
+rules were tried and all three failed:
+
+* an absolute threshold ate those 96 frames;
+* a threshold relative to the clip's own motion then said "no" to 10diamond,
+  which really IS 30 fps in a 60 fps container (62% of its steps are under
+  0.1, and its even-indexed steps average twice its odd-indexed ones);
+* periodicity does not separate stored duplicates from quiet passages -
+  10chiara, genuine 30 fps, shows the same 42% near-zero step fraction as the
+  clips that are duplicated.
+
+Exact frame identity IS decidable (`ffmpeg -f framemd5`) but finds almost
+nothing: the repeats are re-encoded, so they are not bit-identical after a
+WMV decode - SongSelect 99% unique, 10diamond 98%. The saving is real only
+under a perceptual test and no perceptual test could be trusted, so dedup is
+opt-in. The 152-song batch is ~6 GPU-days rather than ~4-5. Compute is the
+cheaper thing to spend.
+
+### 12.4 A movie beside a screen's art is not necessarily ON the screen
+
+`SongSelect_BG.spv` was upscaled twice and analysed at length before the
+owner pointed out it is a dev placeholder that never appears: the port opened
+it AND `songselect_bg.str`, whose 75 `loop####` frames are 512x512 drawn
+`2/1` - opaque - over the whole screen. The movie was decoded every frame to
+be painted under an opaque layer. It is now out of the port
+(tools/ez2play/select.c and title.c) and out of the batch
+(tools/vsr/skip.txt), along with the veil that existed only to darken it.
+
+CHECK THE BLEND OF WHAT IS DRAWN OVER A MOVIE BEFORE SPENDING TWENTY MINUTES
+ON IT. `ez2bga --blends` answers it in one line, and the five other movies
+the port opens all pass:
+
+| screen | over the movie | |
+|---|---|---|
+| song select | `loop####` **2/1**, full screen | hidden |
+| mode select | `e_scanline` 9/6 | visible |
+| ranking | `scanline` 9/6 | visible |
+| v-ranking | `scanline` + name panel 9/6 | visible |
+| result | `scanline` 9/6 | visible |
+| total result | `scanline` 9/6 | visible |
+
+9/6 is `DESTCOLOR`/`INVSRCALPHA` - a multiply that MODULATES what is behind
+rather than covering it. Rendered on its own each of those clips comes out
+100% black, which is the proof rather than a failure: it has nothing of its
+own to draw and needs the movie underneath to show anything at all. 2/1 is
+`ONE`/`ZERO`, a straight copy, and that is the one that hides.
+
+Four more movies have no call site anywhere in the port - `VRanking_bg2`,
+`Course_BG`, `TotalResult`, `Result_Gameover`. `result.c` names the last two
+as the 2P course and 2P game-over backdrops, so those are screens not yet
+built rather than dead assets; the other two are unaccounted for.
+
+### 12.5 ONE MOVIE, MANY NAMES
+
+162 `.spv` files hold **124 distinct movies**. One generic BGA is shared by 25
+songs, another by 7, a third by 6, and three of the ten `system/` backdrops
+are byte-identical to another (Ranking_bg = VRanking_bg, TRCourse_bg =
+TotalResult, Course_BG = Result_bg - each upscaled twice before this was
+noticed). `upscale_pack.py` hashes the source, renders one per hash and
+copies the result to the other names: **139,093 frames**, 19% of the batch,
+~27 GPU-hours.
+
+The flipbooks are the same story - 56 runs, **44 distinct**. One 8-frame
+panel effect ships in eleven folders (every 14radiomix and spacemix panel
+tier, plus CV2Mix's), and CV2's title and extra sequences each ship twice.
+`flipbook.py` copies those frames rather than re-running the model.
+
+Both dedupe on a byte-identical source, so the copies are exact.
+
+### 12.6 The five-movie trial (2026-09-07)
+
+Five songs first, chosen for coverage rather than convenience - the three
+movies that many songs SHARE, plus the 60 fps case and a plain 30 fps
+baseline. 21,912 frames, 4.1 GPU-hours, and they fanned out to **40 of the
+152 songs** because of section 12.5.
+
+| | frames | | |
+|---|---|---|---|
+| 11spoint | 3,966 | 43.4 min | + 24 copies |
+| 12basic | 3,839 | 42.8 | + 6 |
+| 11forbidden | 4,098 | 46.1 | + 5 |
+| 10diamond | 7,699 | 86.5 | the 60 fps wmv2 case |
+| Dieoxin | 2,310 | 27.7 | |
+
+The owner's verdict: good on all five, **10diamond included**, and no fizzle
+anywhere - which is the answer to section 12.3's worry. The placeholder that
+fizzled was a smooth gradient with nothing for the model to recover; dense
+art has real detail and the model resolves it rather than inventing it.
+
+**And the `--lanczos` route was finally exercised**: 9dream, the pixel-art
+case, took **9 seconds** against the ~75 minutes the model would have cost.
+Anything else in the library that is pixel art is nearly free, so the list is
+worth extending if more turn up.
+
+The remaining 112 songs are ~110 GPU-hours and are NOT started - the owner
+holds that signal.
+
+### 12.7 The pixel-art sweep, and two detectors that do not work
+
+`9dream` is the ONLY pixel art in the library. All 111 remaining movies were
+swept on contact sheets - one frame each, eight to a row - and nothing else
+resembles it. Worth doing (a Lanczos render is 9 seconds against ~75 minutes
+of model), but the answer was no additions.
+
+Two automatic detectors were tried first and both failed, in the same way the
+dedup classifier did: they rank the KNOWN case below its opposites.
+
+* **block phase**, looking for nearest-upscaled k x k blocks, scored 9dream
+  1.00 - last of six. It is not upscaled low-res art; it is drawn at 256x256.
+* **flatness / palette size** scored 10diamond 0.367 against 9dream's 0.337.
+  WMV compression flattens everything at this resolution.
+
+111 thumbnails take a minute to scan by eye, and that is the tool:
+
+    for each distinct .spv:  ffmpeg -ss <40% of duration> -i X.spv \
+        -vf scale=170:170 -frames:v 1 thumb.png    # then tile with labels
+
+Six clips ARE flat vector/graphic art - `11houseplan`, `10rebel`, `7mm`,
+`7espresso`, `12CtrlAltDel`, `15mac` - the same class of risk (the model
+inventing detail in a plain fill) but milder. They go through the model and
+get looked at afterwards rather than being routed away in advance.
+
+### 12.8 Running it
+
+ComfyUI is not a service; the server line, the ROCm settings and the models
+are in the memory note and in `tools/vsr/`. `--dedup` is off; add it only for
+a clip you have checked. In short:
+
+    cd ~/ComfyUI && PYTORCH_HIP_ALLOC_CONF=expandable_segments:True \
+        .venv/bin/python main.py --bf16-vae &
+    tools/vsr/upscale_pack.py --root "<game root>" --out build/hd --only system
+    tools/vsr/upscale_pack.py --root "<game root>" --out build/hd
+
+## 13. The sprite runs that are really video (2026-09-06)
+
+Some of the game's animation is neither a `.spv` movie nor a tweened sprite:
+it is a numbered RUN of full frames that a `.str` layer flips through, one
+per frame. `system/title/titleloop/title0000.abm .. title0149.abm` is the
+attract loop - 150 frames of 256x512, 59 MB of textures - and there are 55
+more runs: the mode-select transitions, the gameover and gauge-over
+sequences, the ending, the course-select backdrop. 2005 hardware had no
+video decoder to spare for them, so a video shipped as textures.
+
+The pack already upscaled every one of those frames. It did it ONE AT A
+TIME, with an image model that cannot see the frame before or after - which
+is exactly the case a temporal model is for. `tools/vsr/flipbook.py`
+assembles each run into a video, upscales it as one sequence with the same
+SeedVR2 the movies go through, and **puts it back as frames**. Nothing about
+playback changes: the `.str` still drives it, every keyframe, blend and
+position still applies, and the pack simply holds better texels. Baking the
+composite to a movie instead would have thrown away the layer blends, the
+tweens and the resolution independence.
+
+### 13.1 Finding them: the clips are the oracle, similarity is not
+
+A run is a flipbook when ONE `.str` draws every one of its frames -
+`ez2bga --blends` says which textures a clip draws. That is what separates
+`title0000..0149` from `Ranking/Font/r_fon_00..49`, which is a glyph atlas
+the CODE indexes; feeding letters to a temporal model would smear one into
+the next. 105 numbered runs exist under `system/`; 56 of them, 1,888
+frames, are animation.
+
+A similarity test was tried first and is not reliable in either direction.
+The title loop STROBES, so its consecutive frames differ more than its
+distant ones (adjacent 8.6, distant 6.4 on a 32x32 luma) and it classified
+as a set; a digit font's frames barely differ at all and classified as an
+animation. Both wrong, and the errors are the expensive ones.
+
+### 13.2 Three rules the pack already had, and one it did not
+
+* **The blend decides the preparation** (section 10), and the title loop
+  needs both halves at once: `title####` is drawn `2/1` and `2/2` and takes
+  the colour key; `part####` is `2/2` alone - additive, stored ON BLACK -
+  and keyed it decodes 99.8% transparent. The tool reads each run's blend
+  pairs from the same `--blends` map it found the runs with.
+* **Type goes round the model** (section 9), decided per RUN rather than per
+  frame: a run half modelled and half resampled would change texture
+  halfway through the animation. It fires on more than type, and rightly:
+  `TT_Inout/bgform05_` is 19 frames of a magenta DOT GRID on black and reads
+  as text on all 19, because `looks_like_text` really asks "sparse fine ink
+  on a flat ground" - and a sharp resample is what keeps dots as dots.
+* **...but not on an additive layer.** `looks_like_text` asks whether thin
+  ink sits on a flat ground, and on a `2/2` layer everything bright IS thin
+  ink on black: the title's `part####` sparkle field came back "79/150
+  frames read as text" and went round the model, the opposite of the rule's
+  intent. A caption is drawn opaque or alpha-blended; an additive-only run
+  is a light or particle effect. That exemption is the one rule this file
+  did not already have.
+* **The batch seam is here too** (section 12.3): a 150-frame run at batch 33
+  has five batch boundaries inside it, every one a hard stitch at
+  `temporal_overlap: 0` - which is more seams per second than a movie has.
+  `--overlap 4` here as well.
+* **The alpha is not the model's job.** SeedVR2 returns RGB - `convert
+  ("RGBA")` on its output would make every keyed sprite fully opaque. The
+  cutout comes from a sharp resample of the alpha channel, which is exact
+  for a hard edge, and the colour is bled before and unfringed after exactly
+  as `hdpack.py` does it (its helpers are imported, not reimplemented).
+
+### 13.3 What it costs, and the one setting that had to change
+
+The pack stores **2x everywhere** - `hdpack.py` builds small art at 4x but
+`hdshrink.py` halves those on the way to BC3 - so this goes straight to 2x,
+four times cheaper and without a resample the model's output does not need.
+
+|  | frames |  |
+|---|---|---|
+| 512x512 -> 1024 | 838 | ~6.3 s/frame |
+| 256x512, 512x256 -> 2x | 432 | |
+| 256x256 -> 512 | 380 | |
+| 64x64 -> 128 | 88 | |
+| 8x8 | 100 | skipped - nothing there for a temporal model |
+
+**`conv_max_mem: 0.16 -> 0.04`** in the node's `configs_3b/main.yaml` is
+required for this path and was not for the movies. THE ENCODE IS SIZED BY
+THE INPUT, THE DECODE BY THE OUTPUT: a movie is 256x256 in, so its VAE
+encode is never the wall, but a 512x512 sprite is four times that and
+Phase 1 dies with `OOM during InflatedCausalConv3d.pad_and_forward: tried to
+allocate 2.66 GiB`. Capping the VAE's own conv splitter lower splits that
+convolution further; it was measured to cost nothing at 512 (section 12).
+`--enc-tile` tiles the encode as well, if a bigger run ever needs it.
+
+**One job at a time**, and *killing a driver does not stop its job* - ComfyUI
+keeps running the prompt it was already handed, so the next run queues behind
+a zombie and looks hung. `curl -X POST -d {} http://127.0.0.1:8188/interrupt`
+cancels it. This and `upscale_pack.py` must not run together either:
+ComfyUI serialises the prompts but the model stays cached in VRAM between
+them, so the second run finds ~1.9 GB free where it needs 2.7 and fails
+with an OOM that reads like a bad tile setting rather than contention.
+
+### 13.4 Running it
+
+    tools/vsr/flipbook.py --root "<game root>" --pack build/hd --list
+    tools/vsr/flipbook.py --root "<game root>" --pack build/hd
+
+Finished runs are recorded in `<pack>/.flipbook-done` and skipped on the
+next run - presence of the output file proves nothing here, since every
+frame already has a pack entry from the per-texture build. ~2 GPU-hours for
+all 56, which is long enough to be interrupted.

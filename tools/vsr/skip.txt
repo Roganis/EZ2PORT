@@ -1,0 +1,9 @@
+# Movies the batch must not render: the port never draws them. Each line is a
+# substring of the path relative to the game root.
+#
+# A movie beside a screen's art is not necessarily ON the screen - check what
+# the `.str` over it covers before spending twenty minutes on it. The one
+# here was a dev placeholder (the owner, 2026-09-07): a smooth blue gradient
+# that `songselect_bg.str`'s 75 opaque loop#### frames hide completely, and
+# the port no longer even opens it (tools/ez2play/select.c).
+system/SongSelect/bg/SongSelect_BG.spv

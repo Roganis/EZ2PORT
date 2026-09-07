@@ -2187,7 +2187,6 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         }
     }
     Fade fd;
-    ez2_bga_video *bg = 0;
     ez2_bga_clip *bgclip = 0, *layout = 0;
     /* The wheel model - the game's step thresholds, hold-repeat and chase
      * (ez2/selectwheel.[ch]). The scratch channels feed it; held state is
@@ -2251,10 +2250,14 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                                 vp, sizeof vp))
                 bgclip = ez2_bga_clip_open(vp);
         } else {
-            if (ez2_vfs_resolve(root,
-                                "system\\SongSelect\\bg\\SongSelect_BG.spv",
-                                vp, sizeof vp))
-                bg = ez2_bga_video_open(vp);
+            /* NO MOVIE HERE. `bg/SongSelect_BG.spv` sits beside the clip
+             * and the port used to draw it behind - but `songselect_bg.str`
+             * is 75 opaque 512x512 `loop####` frames over the whole screen
+             * (plus an e_scanline mask), so the movie is never once visible.
+             * It is a dev placeholder (the owner, 2026-09-07): a smooth blue
+             * gradient nothing like the screen's real backdrop. Decoding a
+             * 1978-frame movie every frame to draw it under an opaque layer
+             * is pure waste. */
             if (ez2_vfs_resolve(root,
                                 "system\\SongSelect\\bg\\default\\songselect_bg.str",
                                 vp, sizeof vp))
@@ -2352,7 +2355,6 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                                 frame_limit, shot);
             ez2_bga_clip_free(outro);
             if (snd_outro) { ezSoundStop(snd_outro); ezSoundFree(snd_outro); }
-            ez2_bga_video_free(bg);
             ez2_bga_clip_free(bgclip);
             ez2_bga_clip_free(layout);
             if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
@@ -2384,8 +2386,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     break;
                 }
             if (!picked) {
-                ez2_bga_video_free(bg);
-                ez2_bga_clip_free(bgclip);
+                    ez2_bga_clip_free(bgclip);
                 ez2_bga_clip_free(layout);
                 if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
                 if (snd_move)   { ezSoundStop(snd_move);   ezSoundFree(snd_move); }
@@ -2394,7 +2395,6 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             }
         }
         if (frame_limit >= 0 && frames >= frame_limit) {
-            ez2_bga_video_free(bg);
             ez2_bga_clip_free(bgclip);
             ez2_bga_clip_free(layout);
             if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
@@ -2467,25 +2467,13 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         fill_screen(0xff101018);
         /* The backdrop, and only the backdrop, takes the canvas. */
         ezPushAnchor(g_bg_anchor);
-        if (bg)
-            ez2_bga_video_draw(bg, frames / 60.0);
         if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
             ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
         ezPopAnchor();
-        if (bg && !layout) {
-            /* Without the layout frame the list fights the movie - the
-             * veil only serves the degraded case now. Over the whole CANVAS,
-             * like draw_fade: a veil that stops at the design width leaves
-             * the 16:9 gutters showing the movie at full brightness. */
-            int cw = SCREEN_W, ch = SCREEN_H;
-
-            ezGetCanvas(&cw, &ch);
-            ezSetCombiner(0);
-            ezSetBlend(5, 6);
-            ezPushAnchor(EZ_ANCHOR_CANVAS);
-            ezDrawRect(0.0f, 0.0f, (float)cw, (float)ch, 0x8c000000);
-            ezPopAnchor();
-        }
+        /* The veil that used to sit here darkened the MOVIE when no layout
+         * frame covered it. With the movie gone (see above) there is nothing
+         * to veil: `songselect_bg.str` is the backdrop, and it is authored
+         * at the brightness the screen wants. */
         /* THE COUNTDOWN, before the draw as update2 runs before update. */
         if (!picked) {
             int confirm_now = 0;
@@ -3193,7 +3181,6 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         }
         frame_pace();
     }
-    ez2_bga_video_free(bg);
     ez2_bga_clip_free(bgclip);
     ez2_bga_clip_free(layout);
     if (prev) { ezSoundStop(prev); ezSoundFree(prev); }

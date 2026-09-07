@@ -1,0 +1,27 @@
+# Movies that must NOT go through SeedVR2: the model softens hard pixel edges
+# and leaves ghost trails on scrolling backgrounds, which is exactly what
+# pixel art is made of. Each line is a case-insensitive substring matched
+# against the movie's path relative to the game root.
+#
+# Measured 2026-09-06 (see UPSCALING.md): 9dream is the clear case - per-frame
+# deviation dips at the batch stride, i.e. the model is inventing the frames
+# between its anchors.
+9dream
+
+# SWEPT THE WHOLE LIBRARY 2026-09-07 AND FOUND NOTHING TO ADD. All 111
+# remaining movies were looked at on contact sheets (one frame each, made by
+# the snippet in UPSCALING.md 12.7): 9dream is the ONLY pixel art in the
+# library - a one-off faux-retro platformer screen - and nothing else is like
+# it. The ~106 GPU-hour estimate has no hidden saving here.
+#
+# TWO AUTOMATIC DETECTORS WERE TRIED AND BOTH FAILED; do not rebuild them.
+#   - block phase (nearest-upscaled k x k blocks): scored 9dream 1.00, LAST.
+#     It is not upscaled low-res art, it is drawn at 256x256.
+#   - flatness / palette size: scored 10diamond 0.367 over 9dream's 0.337.
+#     WMV flattens everything at this resolution and neither separates.
+# 111 thumbnails take a minute to scan by eye. That is the tool.
+#
+# WATCH THESE SIX WHEN THEY COME OUT OF THE BATCH - flat vector/graphic art,
+# hard-edged fills with no photographic texture, so the same class of risk as
+# pixel art (the model inventing detail in a plain fill), but milder:
+#   11houseplan  10rebel  7mm  7espresso  12CtrlAltDel  15mac

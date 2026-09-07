@@ -1,0 +1,19 @@
+# Flipbook runs the model must NOT touch: the pack's existing per-texture
+# upscale is better on them, and a re-run of flipbook.py leaves them alone.
+#
+# THE MODEL'S DETAIL AND ITS TEMPORAL INSTABILITY ARE THE SAME THING. SeedVR2
+# invents fine texture and re-invents it slightly differently each frame - on
+# the attract loop that is +1.04 excess inter-frame motion against a source
+# step of 14.04 (7.4% more movement than the source has), where the pack's
+# per-frame upscale moves 0.12 LESS because it smooths. The excess is
+# broadband, not at the batch seams, so --overlap does not touch it and
+# tools/vsr/temper.py only trades it back against the detail.
+#
+# Judge by eye - tools/vsr/flippreview.py plays a run old-pack beside new -
+# and put the losers here. Each line is a run prefix.
+#
+# 2026-09-06, the owner on titleloop_old_vs_new.mp4 and titleloop_temper.mp4:
+# the attract loop's 3D CG is dense enough that the old pack's steadiness
+# wins outright, tempering included. `gameover`, an additive 256x256 effect,
+# is clearly better modelled - so this is per run, not a global verdict.
+system/title/titleloop/title

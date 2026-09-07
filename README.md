@@ -423,6 +423,21 @@ everything else still comes from the game tree, which is never modified.
 resample; `UPSCALING.md` has the details and the other routes considered.
 
 ## Native text
+The pack carries the **movies** too, under the same rule with the extension
+swapped: `Video/10chiara/10chiara.spv` is answered by the pack's
+`Video/10chiara/10chiara.mp4`, and the screens' looping backdrops
+(`system/SongSelect/bg/SongSelect_BG.spv` and the nine beside it) the same
+way. `tools/vsr/upscale_pack.py` builds that half with a temporal
+super-resolution model in a local ComfyUI - 256x256 to 512x512, one movie at
+a time, resumable - and `UPSCALING.md` section 12 has the settings.
+
+And some of the game's animation is video shipped AS textures: a `.str`
+layer flipping through a numbered run of full frames, the 150-frame attract
+loop among 56 of them. `tools/vsr/flipbook.py` upscales each run as one
+video and puts it back as frames, so the pack holds temporally coherent
+texels while the `.str` keeps driving playback unchanged (`UPSCALING.md`
+section 13).
+
 
 The select's category strip, the version badge under a title, the stage
 plates and the countdown's two lines are no longer bitmaps: `text/` beside

@@ -1,0 +1,8 @@
+# Flipbook runs dialled part-way back from SeedVR2 toward a sharp resample.
+# `<run prefix> <factor>`; 0 is the model alone, 1 the resample alone.
+#
+# See the note at the top of temper.py. Nothing is listed yet: the first
+# candidate, the attract loop, turned out to want the old pack outright
+# rather than a blend - it is in keep.txt instead. This stays because the
+# dial is measurable and costs no GPU (it blends two files already on disk),
+# so a run that is close can be nudged rather than abandoned.

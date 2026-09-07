@@ -94,6 +94,20 @@ void ez2_bga_clip_textures(const ez2_bga_clip *c, int *have, int *want);
  * that a screen's loops. Stretched full screen like the in-game layer.
  * Without EZ2_HAVE_VIDEO, open returns 0 and a caller keeps its plain
  * background - the same degradation the BGA path has. */
+/* WHICH FILE A MOVIE PATH ACTUALLY PLAYS. The HD pack answers a `.spv` with
+ * the same relative path as `.mp4` (ezPathHdVideo); this returns the pack's
+ * copy when it has one and can be opened, and `path` itself otherwise.
+ *
+ * IT IS PUBLIC SO THERE IS ONE PLACE. Every player inside this file goes
+ * through it, and so must any tool that opens a movie of its own - ez2bga's
+ * `--hd` reported the game's 256x256 `.spv` while the game played the pack's
+ * 512x512 `.mp4`, because the tool called ez2_video_open directly. That is
+ * the same drift the clip drawer was pulled in here to stop.
+ *
+ * `buf` holds the answer when it is the pack's; the return value points at
+ * `buf` or at `path`. */
+const char *ez2_bga_video_source(const char *path, char *buf, int bufSize);
+
 typedef struct ez2_bga_video ez2_bga_video;
 
 ez2_bga_video *ez2_bga_video_open(const char *path);

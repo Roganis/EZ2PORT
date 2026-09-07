@@ -756,3 +756,6 @@ int         ezPathHdResolve(const char *resolvedGamePath, char *out, int outSize
 #endif
 
 #endif /* EZ2_PLATFORM_H */
+/* The pack's upscaled movie for a resolved `.spv`: the same relative path
+ * with `.mp4`, 1 if the pack has one. See the comment in ezpath.c. */
+int         ezPathHdVideo(const char *resolvedSpvPath, char *out, int outSize);

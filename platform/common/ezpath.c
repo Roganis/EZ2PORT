@@ -296,6 +296,33 @@ int ezPathHdResolve(const char *resolved, char *out, int outSize)
     return resolve_walk_in(g_hdPack, swapped, out, outSize);
 }
 
+/* THE PACK CARRIES VIDEO TOO, and it cannot do it under the source's own
+ * name: the game's movies are `.spv` (ASF/WMV, media/video.h) and what an
+ * upscaler writes is an `.mp4`, so the mirror rule that works for textures -
+ * same relative path, same name - needs the extension swapped. A song's
+ * `Video/10chiara/10chiara.spv` is the pack's
+ * `Video/10chiara/10chiara.mp4`, and a screen's
+ * `system/SongSelect/bg/SongSelect_BG.spv` its `.mp4` beside it; nothing
+ * else about the walk changes, so a pack with only some of the 162 movies
+ * upscaled is fine and the rest play from the game tree.
+ *
+ * (tools/vsr/upscale_video.py writes exactly these paths.) */
+int ezPathHdVideo(const char *resolved, char *out, int outSize)
+{
+    char rel[1024];
+    size_t len;
+
+    if (!g_hdPack[0] || !resolved || !out)
+        return 0;
+    if (!ezPathAssetRel(resolved, rel, (int)sizeof rel))
+        return 0;
+    len = SDL_strlen(rel);
+    if (len < 5 || len + 1 > sizeof rel || rel[len - 4] != '.')
+        return 0;
+    SDL_memcpy(rel + len - 4, ".mp4", 5);
+    return resolve_walk_in(g_hdPack, rel, out, outSize);
+}
+
 int ezPathResolve(const char *gamePath, char *out, int outSize)
 {
     char swapped[1024];

@@ -79,6 +79,42 @@ struct ez2_bga {
 #endif
 };
 
+#ifdef EZ2_HAVE_VIDEO
+/* THE HD PACK STANDS IN FOR A MOVIE THE WAY IT STANDS IN FOR A TEXTURE, and
+ * every path that plays one goes through here so it does. The pack's copy is
+ * the same relative path with `.mp4` (ezPathHdVideo); when it has none, or
+ * when it fails to open, the game's own `.spv` plays and nothing else
+ * changes. The frame is stretched to 640x480 with normalised UVs either way,
+ * so the pack's size does not have to be the original's. */
+static int open_video(const char *path, ez2_video **v)
+{
+    char hd[1024];
+
+    if (ezPathHdVideo(path, hd, (int)sizeof hd) &&
+        ez2_video_open(hd, v) == EZ2_VIDEO_OK)
+        return EZ2_VIDEO_OK;
+    return ez2_video_open(path, v);
+}
+
+const char *ez2_bga_video_source(const char *path, char *buf, int bufSize)
+{
+    ez2_video *v = 0;
+
+    if (path && buf && bufSize > 0 && ezPathHdVideo(path, buf, bufSize) &&
+        ez2_video_open(buf, &v) == EZ2_VIDEO_OK) {
+        ez2_video_close(v);
+        return buf;
+    }
+    return path;
+}
+#else
+const char *ez2_bga_video_source(const char *path, char *buf, int bufSize)
+{
+    (void)buf; (void)bufSize;   /* no decoder, so nothing can stand in */
+    return path;
+}
+#endif
+
 int ez2_bga_open_movie(const char *path, double start_seconds, ez2_bga **out)
 {
 #ifdef EZ2_HAVE_VIDEO
@@ -89,7 +125,7 @@ int ez2_bga_open_movie(const char *path, double start_seconds, ez2_bga **out)
     if (path == 0 || out == 0)
         return EZ2_BGA_ERR_ARG;
     *out = 0;
-    if (ez2_video_open(path, &v) != EZ2_VIDEO_OK)
+    if (open_video(path, &v) != EZ2_VIDEO_OK)
         return EZ2_BGA_ABSENT;
     b = (ez2_bga *)calloc(1, sizeof *b);
     if (b == 0) { ez2_video_close(v); return EZ2_BGA_ERR_MEM; }
@@ -506,7 +542,7 @@ int ez2_bga_open(const char *root, const char *song, ez2_bga **out)
             ez2_vfs_child_ext(dir, ".spv", vpath, sizeof vpath)) {
             ez2_video *v = 0;
 
-            if (ez2_video_open(vpath, &v) == EZ2_VIDEO_OK) {
+            if (open_video(vpath, &v) == EZ2_VIDEO_OK) {
                 if (b == 0) {
                     b = (ez2_bga *)calloc(1, sizeof *b);
                     if (b == 0) { ez2_video_close(v); return EZ2_BGA_ERR_MEM; }
@@ -885,7 +921,7 @@ ez2_bga_video *ez2_bga_video_open(const char *path)
     ez2_video *v = 0;
     ez2_bga_video *b;
 
-    if (ez2_video_open(path, &v) != EZ2_VIDEO_OK)
+    if (open_video(path, &v) != EZ2_VIDEO_OK)
         return 0;
     b = (ez2_bga_video *)calloc(1, sizeof *b);
     if (b == 0) {

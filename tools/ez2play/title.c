@@ -33,7 +33,6 @@ int run_channel_select(const char *root, const char *mode_name,
 {
     g_screen = "channel"; trace_screen();
     const char *fam = radio_family(ez2_mode_from_name(mode_name));
-    ez2_bga_video *bg = 0;
     ez2_bga_clip *bgclip = 0;
     EzSound *prev = 0, *snd_move = 0, *snd_decide = 0;
     EzTexture *disc = 0, *info = 0;
@@ -87,9 +86,14 @@ int run_channel_select(const char *root, const char *mode_name,
         layout = ez2_bga_clip_open(pp);
     if (ez2_vfs_resolve(root, "System\\SongSelect\\info_Panel.str", pp, sizeof pp))
         infopanel = ez2_bga_clip_open(pp);
-    if (ez2_vfs_resolve(root, "system\\SongSelect\\bg\\SongSelect_BG.spv",
-                        pp, sizeof pp))
-        bg = ez2_bga_video_open(pp);
+    /* NO MOVIE HERE. `bg/SongSelect_BG.spv` sits beside the clip
+     * and the port used to draw it behind - but `songselect_bg.str`
+     * is 75 opaque 512x512 `loop####` frames over the whole screen
+     * (plus an e_scanline mask), so the movie is never once visible.
+     * It is a dev placeholder (the owner, 2026-09-07): a smooth blue
+     * gradient nothing like the screen's real backdrop. Decoding a
+     * 1978-frame movie every frame to draw it under an opaque layer
+     * is pure waste. */
     if (ez2_vfs_resolve(root,
                         "system\\SongSelect\\bg\\default\\songselect_bg.str",
                         pp, sizeof pp))
@@ -167,8 +171,6 @@ int run_channel_select(const char *root, const char *mode_name,
         fill_screen(0xff101018);
         /* The backdrop, and only the backdrop, takes the canvas. */
         ezPushAnchor(g_bg_anchor);
-        if (bg)
-            ez2_bga_video_draw(bg, frames / 60.0);
         if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
             ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
         ezPopAnchor();
@@ -366,7 +368,6 @@ int run_channel_select(const char *root, const char *mode_name,
     if (info) ezTextureFree(info);
     rank_art_free(&art);
     ez2_bga_clip_free(bgclip);
-    ez2_bga_video_free(bg);
     return *out != 0;
 }
 

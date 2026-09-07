@@ -6,6 +6,7 @@
  *   ez2bga --exe UNPACKED.exe --root ASSETS CLIP.str [--frame N] [--shot P]
  *   ez2bga --root ASSETS SCENE.scr [--at SECONDS] [--list]
  *   ez2bga --root ASSETS MOVIE.spv [--at SECONDS] [--frames N]
+ *   ...any of the three with [--hd PACK] to play the HD pack's copy
  *   ez2bga --blends ROOT CLIP.str...   one line per texture a clip draws:
  *                                      "dir|texture|src/dst" for each blend
  *                                      pair its pose keys carry (hdpack.py's
@@ -64,7 +65,15 @@ static int play_video(const char *path, double at, int frames, const char *shot)
 {
     ez2_video *v = 0;
     EzTexture *tex = 0;
-    int rc = ez2_video_open(path, &v), i;
+    char hd[1024];
+    /* WHAT THE GAME WOULD PLAY, not what was typed: with --hd, the pack's
+     * .mp4 stands in for the .spv (scene/bga.h). Opening the argument
+     * directly is what made this tool report 256x256 while the game drew
+     * the pack's 512x512. */
+    int rc, i;
+
+    path = ez2_bga_video_source(path, hd, (int)sizeof hd);
+    rc = ez2_video_open(path, &v);
 
     if (rc != EZ2_VIDEO_OK) {
         fprintf(stderr, "ez2bga: %s: %s\n", path, ez2_video_strerror(rc));
@@ -190,7 +199,7 @@ static int blends_mode(int argc, char **argv, int first)
 
 int main(int argc, char **argv)
 {
-    const char *root = 0, *path = 0, *shot = 0;
+    const char *root = 0, *path = 0, *shot = 0, *hd = 0;
     double at = 0.0;
     int frame = 0, frames = 1, i, is_scr = 0, is_spv = 0, want_video = 0;
     int list_only = 0, is_scene = 0, check_only = 0;
@@ -212,9 +221,16 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--list") == 0)                  list_only = 1;
         else if (strcmp(argv[i], "--check") == 0)                 check_only = 1;
         else if (strcmp(argv[i], "--scene") == 0)                 is_scene = 1;
+        /* THE HD PACK, so a movie can be checked from the pack HEADLESSLY.
+         * `.spv` -> the pack's `.mp4` (ezPathHdVideo) happens inside
+         * scene/bga.c, and the game applies it automatically from `hd/`
+         * beside the executable; without this there is no way to see which
+         * of the two a screen would actually play except by running it. */
+        else if (strcmp(argv[i], "--hd") == 0 && i + 1 < argc)    hd = argv[++i];
         else if (!path)                                           path = argv[i];
     }
     if (!root) root = getenv("EZ2_ROOT");
+    if (hd) ezHdPackSet(hd);
     /* --video says "the movie", which is what lets the video test name its own
      * source: both tests run this one binary, and sharing EZ2_STR let the
      * video test quietly render a .str and pass. */
@@ -227,7 +243,7 @@ int main(int argc, char **argv)
             fputs("SKIP: no clip given\n", stdout);
             return 77;
         }
-        fputs("usage: ez2bga [--root ASSETS] CLIP.str [--frame N] "
+        fputs("usage: ez2bga [--root ASSETS] [--hd PACK] CLIP.str [--frame N] "
               "[--frames N] [--shot PATH]\n", stderr);
         return 2;
     }
