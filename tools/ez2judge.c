@@ -107,6 +107,7 @@ int main(int argc, char **argv)
     unsigned order_seed = 0;
     int order_seed_set = 0;
     long total_notes = 0, holds = 0, hold_ticks = 0, backing = 0;
+    int dump_notes = 0;      /* --dump-notes: one line per lane note, for tools/oracle */
     int i, t, j, rc = 1;
 
     for (i = 1; i < argc; i++) {
@@ -117,6 +118,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--list") == 0)                   list_songs = 1;
         else if (strcmp(argv[i], "--courses") == 0)                list_courses = 1;
         else if (strcmp(argv[i], "--course") == 0 && i + 1 < argc) course_arg = argv[++i];
+        if (strcmp(argv[i], "--dump-notes") == 0) { dump_notes = 1; continue; }
         else if (strcmp(argv[i], "--offset") == 0 && i + 1 < argc) offset_ms = atof(argv[++i]);
         else if (strcmp(argv[i], "--jitter") == 0 && i + 1 < argc) jitter_ms = atof(argv[++i]);
         else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc)   rng_state = (unsigned)atoi(argv[++i]);
@@ -489,6 +491,14 @@ int main(int argc, char **argv)
             total_notes += ez2_note_counted(e->unknown, chart.ticks_per_measure,
                                             (unsigned)e->length, 0);
 
+            if (dump_notes)
+                printf("N %d %.3f %.3f\n", t,
+                       ez2_tempo_ms(&g_tempo, e->tick, chart.ticks_per_measure),
+                       ez2_note_hold_ticks(e)
+                           ? ez2_tempo_ms(&g_tempo, e->tick + ez2_note_hold_ticks(e),
+                                          chart.ticks_per_measure)
+                             - ez2_tempo_ms(&g_tempo, e->tick, chart.ticks_per_measure)
+                           : 0.0);
             dt = offset_ms + (jitter_ms > 0.0 ? jitter_next(jitter_ms) : 0.0);
             /* ms -> judge ticks, at the BPM this note is played at. */
             verdict = ez2_judge_ms(dt, ez2_tempo_bpm_at(&g_tempo, e->tick), &ini);

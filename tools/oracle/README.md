@@ -99,14 +99,49 @@ Texture names are normalised to `system/title/logo/ez2ac_logo` on both
 sides (the original loads by relative and absolute path both, the port by
 absolute path; case and extension vary).
 
-## Pacing
+## Pacing and clocks
 
-The launcher's "VSync Frame Pacing" patch NOPs the game's own 17/17/16 ms
-sleep pacer, and under DXVK the present does not wait either, so the game
-free-runs - 225 fps was measured, four frames per wall-clock frame. The
-driver turns that patch off for a recording and the game's own pacer holds
-60. The port is run paced, not `--fast`, for the same reason: the play
-screen keys on time.
+Full screen, the game's loop is paced by the present alone (its own
+17/17/16 ms sleep pacer is windowed-only), so under vsync it runs at the
+monitor's rate - 234 fps on this 240 Hz desktop, four frames per cabinet
+frame - and DXVK's own limiter did not take through the ddraw wrapper. The
+DLL's present hook therefore holds the cabinet's 60 itself
+(`oracle_screen_fps`, QPC-timed sleep and spin after the present). The
+driver also turns the launcher's "VSync Frame Pacing" patch off for a
+recording.
+
+The port is run paced, not `--fast`, and on the WALL clock: under the
+SDL dummy audio driver the audio clock moves but not at real time, and a
+chart ran at half speed against the frames. Its late-present gate is off
+too (`EZ2_VSYNC=0`): under it the play loop draws about ten passes per
+swap and only the last is shown, so a frame's draw list was ten lists
+deep. The recorder keeps only the pass that reached the present in any
+case (`ez2_oracle_begin` discards the one before).
+
+## Playing a chart
+
+`gen_play.py --mode 5KeyMix --song 11stargazer --prefix scripts/head5k.osc`
+turns every lane note of a chart (`ez2judge --dump-notes`) into a press on
+its frame, so both sides are driven through the same performance and
+their judgement, score, result and ranking can be compared. The chart's zero
+is not on the same frame on the two sides - play frame 316 on the
+original, 380 on the port (SCREEN-AUDIT.md, the READY count) - so the
+script says `zero orig 316` and `zero port 380` under `screen play` and
+every `at` counts from its own side's zero. The generator writes those;
+the numbers were measured from the note quads crossing the target bar in
+a recording, and from the port's own judgement (`presses landed ... ms`
+in its log).
+
+## Navigating the mode select
+
+Measured on the original: FX1 held while START is pressed steps to the
+next page (LIGHT, STANDARD, COURSE, CASUAL, SPECIAL); the turntable moves
+the cursor: a spin of ONE unit a frame for five frames moves exactly one
+plate on both sides (a spin that crosses the screen's threshold of 20,
+21 or 24 units, moves two - the digital edge and the accumulator both
+step). Key 1 confirms. On the song select key 1 picks the song and opens the
+difficulty page, and a second key 1 confirms it; a press during the entry
+phase is ignored. `scripts/head*.osc` reach every mode this way.
 
 ## Limits
 

@@ -14,6 +14,7 @@
  *   "oracle_screen_script":  "S:\\ez2oracle\\run\\session.osc"
  *   "oracle_screen_pixels":  1     dump the back buffer every N frames, 0 = never
  *   "oracle_screen_max_frames": 36000   safety stop
+ *   "oracle_screen_fps":     60    the present hook holds this rate (0 = free)
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */

@@ -1,0 +1,26 @@
+# Exploration: what the page chord and the turntable do on the mode select.
+# FX1 held with START is the page chord; the turntable moves the cursor.
+screen title
+at 120
+press start1 6
+screen mode
+at 120
+down fx1
+at 126
+press start1 6
+at 140
+up fx1
+at 300
+tt p1 3 8
+at 480
+tt p1 3 8
+at 660
+tt p1 -3 8
+at 840
+down fx1
+at 846
+press start1 6
+at 860
+up fx1
+at 1020
+quit

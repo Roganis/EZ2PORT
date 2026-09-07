@@ -36,6 +36,34 @@ static int      g_quit;
 static Uint64   g_t0;
 static osc     *g_script;
 static int      g_coin_up_due;     /* release the coin channel next frame */
+static Uint64   g_next_frame_ns;   /* the pacer's next frame boundary */
+
+/* THE PACER. The play loop is deliberately unpaced (play.c) and leans on
+ * vsync; the offscreen driver has none, so headless it spun at ~500 fps
+ * while the chart ran on the wall clock, and every frame-stamped press
+ * came eight times too early. A recording holds the cabinet's 60 the same
+ * way the DLL's present hook does on the original: sleep to within a
+ * millisecond of the boundary, then spin. */
+static void pace(void)
+{
+    const Uint64 budget = 1000000000ull / 60;
+    Uint64 now = SDL_GetTicksNS();
+
+    if (g_next_frame_ns == 0 || now > g_next_frame_ns + budget * 4)
+        g_next_frame_ns = now;
+    g_next_frame_ns += budget;
+    for (;;) {
+        now = SDL_GetTicksNS();
+        if (now >= g_next_frame_ns)
+            break;
+        if (g_next_frame_ns - now > 2000000ull)
+            SDL_DelayNS(1000000ull);
+    }
+}
+
+/* the current pass's records, written out at the present */
+static unsigned char *g_pass;
+static unsigned       g_pass_n, g_pass_cap;
 
 typedef struct { char name[192]; unsigned id; } texname;
 static texname *g_tex;
@@ -100,7 +128,7 @@ static int init(void)
     script = getenv("EZ2_ORACLE_SCRIPT");
     if (script && script[0]) {
         char err[256] = "";
-        g_script = osc_load(script, err, sizeof err);
+        g_script = osc_load(script, "port", err, sizeof err);
         if (!g_script) {
             fprintf(stderr, "oracle: script: %s\n", err);
             closeall();
@@ -186,8 +214,21 @@ void ez2_oracle_draw(int type, const char *tex0, const char *tex1, int mode,
         putf(v + 12, uv8 ? uv8[i * 2 + 1] : 0.0f);
         put32(v + 16, argb4 ? argb4[i] : 0);
     }
-    fwrite(rec, sizeof rec, 1, g_draws);
-    g_draw_count++;
+    if (g_pass_n == g_pass_cap) {
+        unsigned n = g_pass_cap ? g_pass_cap * 2 : 1024;
+        unsigned char *p = (unsigned char *)realloc(g_pass, (size_t)n * sizeof rec);
+        if (!p)
+            return;
+        g_pass = p;
+        g_pass_cap = n;
+    }
+    memcpy(g_pass + (size_t)g_pass_n * sizeof rec, rec, sizeof rec);
+    g_pass_n++;
+}
+
+void ez2_oracle_begin(void)
+{
+    g_pass_n = 0;              /* whatever the last pass drew was never shown */
 }
 
 int ez2_oracle_wants_pixels(void)
@@ -281,6 +322,11 @@ void ez2_oracle_frame(const unsigned char *rgba, int w, int h)
 
     if (init() != 1)
         return;
+    if (g_draws && g_pass_n) {
+        fwrite(g_pass, 116, g_pass_n, g_draws);
+        g_draw_count += g_pass_n;
+        g_pass_n = 0;
+    }
     if (rgba && g_pixels && ez2_oracle_wants_pixels()) {
         if (!g_pixel_header) {
             g_pixel_header = 1;
@@ -297,6 +343,7 @@ void ez2_oracle_frame(const unsigned char *rgba, int w, int h)
     g_frame++;
     g_frame_in_screen++;
     g_draw_first = g_draw_count;
+    pace();
 
     if (g_coin_up_due) {
         g_coin_up_due = 0;

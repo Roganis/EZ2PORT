@@ -1,0 +1,239 @@
+# Head: title -> mode (5K ONLY) -> song select, first HOT song, NM.
+# (5K ONLY on the LIGHT page) with key 1 -> song select, key 1 on whatever
+# the wheel shows -> play with no input at all, and quit 100 s after the
+# play screen was entered, wherever the session is by then.
+screen title
+at 120
+press start1 6
+screen mode
+at 120
+press p1k1 6
+screen select
+at 900
+press p1k1 6        # picks the song: the difficulty page opens
+at 1020
+press p1k1 6        # confirms the difficulty: the game starts
+# 5KeyMix / 11stargazer: 110 lane notes, chart 0 ms at play frame 180
+screen play
+at 317
+press p1k3 3
+at 547
+press p1k3 3
+at 785
+press p1k5 3
+at 842
+press p1k5 3
+at 900
+press p1k5 3
+at 958
+press p1k5 3
+at 1015
+press p1k1 3
+at 1073
+press p1k1 3
+at 1130
+press p1k1 3
+at 1188
+press p1k1 3
+at 1217
+press p1k2 3
+at 1289
+press p1k2 3
+at 1332
+press p1k3 3
+at 1404
+press p1k3 3
+at 1447
+press p1k4 3
+at 1519
+press p1k4 3
+at 1562
+press p1k1 3
+at 1634
+press p1k1 3
+at 1678
+press p1k2 3
+at 1750
+press p1k2 3
+at 1793
+press p1k3 3
+at 1865
+press p1k3 3
+at 1908
+press p1k4 3
+at 1980
+press p1k4 3
+at 2023
+press p1k3 3
+at 2095
+press p1k3 3
+at 2138
+press p1k2 3
+at 2210
+press p1k2 3
+at 2254
+press p1k3 3
+at 2326
+press p1k3 3
+at 2369
+press p1k4 3
+at 2441
+press p1k4 3
+at 2484
+press p1k1 3
+at 2556
+press p1k1 3
+at 2599
+press p1k2 3
+at 2671
+press p1k2 3
+at 2714
+press p1k3 3
+at 2786
+press p1k3 3
+at 2830
+press p1k4 3
+at 2902
+press p1k4 3
+at 2945
+press p1k3 3
+at 3017
+press p1k3 3
+at 3060
+press p1k5 3
+at 3118
+press p1k4 3
+at 3161
+press p1k3 3
+at 3218
+press p1k1 3
+at 3276
+press p1k2 3
+at 3362
+press p1k3 3
+at 3478
+press p1k4 3
+at 3521
+press p1k5 3
+at 3578
+press p1k4 3
+at 3622
+press p1k2 3
+at 3679
+press p1k3 3
+at 3737
+press p1k1 3
+at 3823
+press p1k3 3
+at 3938
+press p1k4 3
+at 3982
+press p1k5 3
+at 4039
+press p1k4 3
+at 4082
+press p1k3 3
+at 4140
+press p1k1 3
+at 4198
+press p1k2 3
+at 4284
+press p1k3 3
+at 4399
+press p1k4 3
+at 4442
+press p1k5 3
+at 4500
+press p1k4 3
+at 4543
+press p1k3 3
+at 4601
+press p1k2 3
+at 4658
+press p1k4 3
+at 4745
+press p1k5 3
+at 4788
+press p1k3 3
+at 4903
+press p1k1 3
+at 5018
+press p1k5 3
+at 5134
+press p1k5 3
+at 5249
+press p1k3 3
+at 5364
+press p1k1 3
+at 5479
+press p1k5 3
+at 5594
+press p1k5 3
+at 5710
+press p1k3 3
+at 5825
+press p1k5 3
+at 5882
+press p1k4 3
+at 5926
+press p1k3 3
+at 5983
+press p1k1 3
+at 6041
+press p1k2 3
+at 6127
+press p1k3 3
+at 6242
+press p1k4 3
+at 6286
+press p1k5 3
+at 6343
+press p1k4 3
+at 6386
+press p1k2 3
+at 6444
+press p1k3 3
+at 6502
+press p1k1 3
+at 6588
+press p1k3 3
+at 6703
+press p1k4 3
+at 6746
+press p1k5 3
+at 6804
+press p1k4 3
+at 6847
+press p1k3 3
+at 6905
+press p1k1 3
+at 6962
+press p1k2 3
+at 7049
+press p1k3 3
+at 7164
+press p1k4 3
+at 7207
+press p1k5 3
+at 7265
+press p1k4 3
+at 7308
+press p1k3 3
+at 7366
+press p1k2 3
+at 7423
+press p1k4 3
+at 7510
+press p1k5 3
+at 7553
+press p1k3 3
+at 7668
+press p1k1 3
+at 7783
+press p1k5 3
+at 7898
+press p1k5 3
+at 8014
+press p1k3 3
+at 8617
+quit

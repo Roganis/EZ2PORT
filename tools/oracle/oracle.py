@@ -108,17 +108,35 @@ def deploy_dll():
     print("oracle: deployed", DLL_BUILT)
 
 
+def restore_settings(settings_path, backup_path):
+    """The launcher's settings as they were before a recording, if a driver
+    died with its edit in place (a SIGTERM skips Python's finally)."""
+    if os.path.exists(backup_path):
+        with open(backup_path) as f:
+            text = f.read()
+        with open(settings_path, "w") as f:
+            f.write(text)
+        os.remove(backup_path)
+        print("oracle: restored game-settings.json from a previous run's backup")
+
+
 def run_orig(script, out, pixels, max_frames, timeout):
-    if wait_present("EZ2AC_UNPACKED", 0.1):
-        sys.exit("oracle: the game is already running")
+    if game_running():
+        print("oracle: the game is already running - waiting for it")
+        if not wait_gone("EZ2AC_UNPACKED", timeout):
+            sys.exit("oracle: the game is still running")
     deploy_dll()
     os.makedirs(out, exist_ok=True)
     script_copy = os.path.join(out, "session.osc")
     shutil.copy2(script, script_copy)
 
     settings_path = os.path.join(GAME, "game-settings.json")
+    backup_path = settings_path + ".oracle-bak"
+    restore_settings(settings_path, backup_path)   # a driver killed mid-run left its edit
     with open(settings_path) as f:
         original_text = f.read()
+    with open(backup_path, "w") as f:
+        f.write(original_text)
     settings = json.loads(original_text)
     settings["skip_ui"] = True
     settings["trace_screens"] = True
@@ -146,8 +164,15 @@ def run_orig(script, out, pixels, max_frames, timeout):
             os.remove(log)
         print("oracle: launching the original (this takes the desktop)")
         t0 = time.time()
+        # THE DESKTOP IS 240 Hz. Full screen, the game's loop is paced by the
+        # present alone (its own sleep pacer is windowed-only), so under vsync
+        # it runs at the monitor's rate - 234 fps measured - and the play
+        # screen, which keys on time, would see four frames per cabinet
+        # frame. DXVK's limiter holds it at the cabinet's 60.
+        env = dict(os.environ)
+        env["DXVK_FRAME_RATE"] = "60"
         launcher = subprocess.Popen([os.path.join(GAME, "launch-ez2ac.sh"), "-skip-config"],
-                                    cwd=GAME, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                    cwd=GAME, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if not wait_present("EZ2AC_UNPACKED", 60):
             launcher.wait(timeout=5)
             sys.exit("oracle: the game never started")
@@ -166,6 +191,8 @@ def run_orig(script, out, pixels, max_frames, timeout):
     finally:
         with open(settings_path, "w") as f:
             f.write(original_text)
+        if os.path.exists(backup_path):
+            os.remove(backup_path)
     summary(out)
 
 
@@ -183,6 +210,8 @@ def run_port(script, out, pixels, max_frames, timeout, extra):
         "EZ2_ORACLE_MAX_FRAMES": str(max_frames),
         "EZ2_TRACE_SCREENS": "1",
         "EZ2_FAITHFUL": "1",
+        # no late-present gate: one draw pass is one frame, as in the original
+        "EZ2_VSYNC": "0",
     })
     cmd = [EZ2PLAY, "--root", GAME, "--exe", EXE, "--select", "--hd", "/nonexistent",
            "--wide", "0", "--windowed", "--text", "none"] + extra
@@ -207,15 +236,22 @@ def summary(out):
     n = 0
     screens = []
     ended = "not ended"
+    first_ms = last_ms = None
     with open(frames) as f:
         for line in f:
             if line.startswith("F "):
                 n += 1
+                ms = int(line.split()[5])
+                if first_ms is None:
+                    first_ms = ms
+                last_ms = ms
             elif line.startswith("S ") and " enter " in line:
                 screens.append(line.split()[4])
             elif line.startswith("# ended"):
                 ended = line.strip()
-    print("oracle: %s: %d frames, screens %s, %s" % (out, n, " > ".join(screens), ended))
+    fps = (1000.0 * (n - 1) / (last_ms - first_ms)) if n > 1 and last_ms > first_ms else 0.0
+    print("oracle: %s: %d frames at %.1f fps, screens %s, %s"
+          % (out, n, fps, " > ".join(screens), ended))
 
 
 def main():

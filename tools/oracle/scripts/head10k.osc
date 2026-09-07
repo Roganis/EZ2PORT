@@ -1,0 +1,23 @@
+# Head: title -> mode select -> 10K / ClubMix (two plates right) -> song select, first HOT song, NM.
+screen title
+at 120
+press start1 6
+screen mode
+at 120
+at 120
+down fx1
+at 126
+press start1 6
+at 140
+up fx1
+at 280
+tt p1 1 5
+at 370
+tt p1 1 5
+at 460
+press p1k1 6
+screen select
+at 900
+press p1k1 6
+at 1020
+press p1k1 6

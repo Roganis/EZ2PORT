@@ -104,6 +104,35 @@ DWORD         g_t0          = 0;
 osc*  g_script = nullptr;
 bool  g_quitting = false;
 
+// THE PACER. Full screen the game's loop is paced by the present alone (its
+// own 17/17/16 ms sleep pacer is windowed-only), so under vsync it runs at
+// the monitor's rate - 234 fps on a 240 Hz desktop - and the play screen,
+// which keys on time, sees four frames per cabinet frame. DXVK's limiter did
+// not take through the ddraw wrapper (142 fps), so the present hook holds
+// the cabinet's rate itself: after the original present, wait out the rest
+// of the frame's budget on the QPC clock, sleeping to within a millisecond
+// and spinning the last stretch.
+int      g_fps = 60;
+LONGLONG g_qpcFreq = 0;
+LONGLONG g_nextFrameQpc = 0;
+
+void paceFrame() {
+    if (g_fps <= 0 || !g_qpcFreq) return;
+    const LONGLONG budget = g_qpcFreq / g_fps;
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    if (g_nextFrameQpc == 0 || now.QuadPart > g_nextFrameQpc + budget * 4)
+        g_nextFrameQpc = now.QuadPart;   // first frame, or we fell far behind: resync
+    g_nextFrameQpc += budget;
+    for (;;) {
+        QueryPerformanceCounter(&now);
+        const LONGLONG left = g_nextFrameQpc - now.QuadPart;
+        if (left <= 0) break;
+        if (left > g_qpcFreq / 500) Sleep(1);   // more than 2 ms to go
+        else YieldProcessor();
+    }
+}
+
 std::map<void*, uint32_t> g_texIds;
 uint32_t g_nextTexId = 1;
 struct SurfSize { DWORD w, h; };
@@ -497,6 +526,7 @@ int __attribute__((thiscall)) HookedPresent(void* self) {
     const int rc = g_origPresent(self);
 
     if (g_armed) {
+        paceFrame();
         if (g_script && !osc_done(g_script))
             osc_frame(g_script, &g_cb);
         if (!g_quitting && g_maxFrames && g_frame >= g_maxFrames) {
@@ -566,6 +596,11 @@ void install(SettingsManager* settings, const std::string& gameId) {
     const std::string out    = settings->gameSettings().value("oracle_screen_out", std::string());
     const std::string script = settings->gameSettings().value("oracle_screen_script", std::string());
     g_pixelsEvery = settings->gameSettings().value("oracle_screen_pixels", 1);
+    g_fps         = settings->gameSettings().value("oracle_screen_fps", 60);
+    {
+        LARGE_INTEGER f;
+        if (QueryPerformanceFrequency(&f)) g_qpcFreq = f.QuadPart;
+    }
     g_maxFrames   = (unsigned long)settings->gameSettings().value("oracle_screen_max_frames", 36000);
     if (out.empty()) {
         Logger::error("[OracleScreen] oracle_screen_out not set");
@@ -580,7 +615,7 @@ void install(SettingsManager* settings, const std::string& gameId) {
 
     if (!script.empty()) {
         char err[256] = "";
-        g_script = osc_load(script.c_str(), err, sizeof(err));
+        g_script = osc_load(script.c_str(), "orig", err, sizeof(err));
         if (!g_script) {
             Logger::error(std::string("[OracleScreen] script: ") + err);
             closeAll();

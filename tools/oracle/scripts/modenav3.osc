@@ -1,0 +1,21 @@
+# Exploration 3: small spins on the STANDARD page - one plate at a time?
+screen title
+at 120
+press start1 6
+screen mode
+at 120
+down fx1
+at 126
+press start1 6
+at 140
+up fx1
+at 300
+tt p1 1 5
+at 480
+tt p1 1 5
+at 660
+tt p1 -1 5
+at 840
+tt p1 2 5
+at 1020
+quit

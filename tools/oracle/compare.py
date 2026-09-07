@@ -176,6 +176,16 @@ def canon_xy(rec, x, y):
     return x, y
 
 
+import re
+NUM_RE = re.compile(r"\d+")
+
+
+def group_of(tex):
+    """`srf_26`, `title0015`, `time_3` -> `srf_#`, `title#`, `time_#`: the
+    offender table is per picture family, not per glyph."""
+    return NUM_RE.sub("#", tex) if tex else tex
+
+
 def draw_key(rec, d):
     """A hashable summary of one draw, coordinates to the half pixel and
     the vertices as a set, since the two sides wind their strips differently."""
@@ -244,6 +254,40 @@ def pixel_diff(pa, pb):
     mean = float(d.mean())
     share = float((d.max(axis=2) > 16).mean())
     return mean, share, d
+
+
+def best_shift(A, fa_list, B, fb_list, span=150, samples=12):
+    """For a screen keyed on time rather than frames (play), the frame
+    offset of B against A that makes the pixels agree best: the median over
+    a few sample frames of the shift with the least mean difference. Frames
+    with a video quad are skipped. Returns (shift, mean diff at it) or None."""
+    n = min(len(fa_list), len(fb_list))
+    if n < span * 3:
+        return None
+    picks = [int(n * (k + 1) / (samples + 1)) for k in range(samples)]
+    shifts = []
+    for i in picks:
+        pa = A.pixels(fa_list[i])
+        if pa is None or any(is_video(A, d) for d in A.frame_draws(fa_list[i])):
+            continue
+        best = None
+        for sft in range(-span, span + 1, 3):
+            j = i + sft
+            if j < 0 or j >= len(fb_list):
+                continue
+            pb = B.pixels(fb_list[j])
+            if pb is None:
+                continue
+            m = float(np.abs(pa.astype(np.int16) - pb.astype(np.int16)).mean())
+            if best is None or m < best[1]:
+                best = (sft, m)
+        if best:
+            shifts.append(best)
+    if not shifts:
+        return None
+    shifts.sort()
+    mid = shifts[len(shifts) // 2]
+    return mid
 
 
 def align_screens(A, B):
@@ -344,13 +388,24 @@ def main(argv):
       % (A.side, B.side))
     w("|---|---|---|---|---|---|---|")
     details = []
+    shifts = {}
     for sa, sb in pairs:
         fa_list, fb_list = A.by_seq[sa[1]], B.by_seq[sb[1]]
+        if sa[0] == "play":
+            bs = best_shift(A, fa_list, B, fb_list)
+            if bs and bs[0]:
+                # the port's list is re-based so frame i pairs with i + shift
+                shifts[(sa, sb)] = bs[0]
+                if bs[0] > 0:
+                    fb_list = fb_list[bs[0]:]
+                else:
+                    fa_list = fa_list[-bs[0]:]
         n = min(len(fa_list), len(fb_list))
         tot_common = tot_a = tot_b = 0
         pix_means, pix_shares = [], []
         n_video = 0
         worst = (0.0, -1)
+        tl_common, tl_total, tl_pix = Counter(), Counter(), defaultdict(list)
         offenders = Counter()
         offsets_by_tex = defaultdict(list)
         examples = {}
@@ -361,13 +416,13 @@ def main(argv):
             tot_a += len(oa)
             tot_b += len(ob)
             for k in oa:
-                offenders[("only-" + A.side, k[0])] += 1
-                examples.setdefault(("only-" + A.side, k[0]), (i, k))
+                offenders[("only-" + A.side, group_of(k[0]))] += 1
+                examples.setdefault(("only-" + A.side, group_of(k[0])), (i, k))
             for k in ob:
-                offenders[("only-" + B.side, k[0])] += 1
-                examples.setdefault(("only-" + B.side, k[0]), (i, k))
+                offenders[("only-" + B.side, group_of(k[0]))] += 1
+                examples.setdefault(("only-" + B.side, group_of(k[0])), (i, k))
             for tex, dx, dy, ka, kb in offs:
-                offsets_by_tex[tex].append((dx, dy))
+                offsets_by_tex[group_of(tex)].append((dx, dy))
             video = any(is_video(A, d) for d in A.frame_draws(fa)) or \
                     any(is_video(B, d) for d in B.frame_draws(fb))
             pd = None if video else pixel_diff(A.pixels(fa), B.pixels(fb))
@@ -378,23 +433,46 @@ def main(argv):
                 pix_shares.append(pd[1])
                 if pd[0] > worst[0]:
                     worst = (pd[0], i)
+            bucket = i // 60
+            tl_common[bucket] += common
+            tl_total[bucket] += common + max(len(oa), len(ob))
+            if pd:
+                tl_pix[bucket].append(pd[0])
         total = tot_common + max(tot_a, tot_b)
         match = (100.0 * tot_common / total) if total else 100.0
         pm = ("%.2f" % np.mean(pix_means)) if pix_means else ("video" if n_video else "-")
         ps = ("%.1f%%" % (100 * np.mean(pix_shares))) if pix_shares else "-"
         wf = ("%d (%.1f)" % (worst[1], worst[0])) if worst[1] >= 0 else "-"
         w("| %s | %d | %d | %.1f%% | %s | %s | %s |" % (sa[0], len(fa_list), len(fb_list), match, pm, ps, wf))
-        details.append((sa, sb, n, offenders, offsets_by_tex, examples, worst, fa_list, fb_list))
+        details.append((sa, sb, n, offenders, offsets_by_tex, examples, worst, fa_list, fb_list,
+                        (tl_common, tl_total, tl_pix)))
     w("")
 
-    for sa, sb, n, offenders, offsets_by_tex, examples, worst, fa_list, fb_list in details:
+    for sa, sb, n, offenders, offsets_by_tex, examples, worst, fa_list, fb_list, tl in details:
         w("## %s (%s seq %d, %s seq %d)\n" % (sa[0], A.side, sa[1], B.side, sb[1]))
+        if sa[0] == "play":
+            bs = best_shift(A, fa_list, B, fb_list)
+            if bs:
+                w("Timing: the port's frames agree best with the original's shifted by "
+                  "%+d frames (mean pixel diff %.1f there). A shift of zero means the "
+                  "chart starts on the same frame after the screen's entry. The draw "
+                  "and pixel figures below are taken at that shift.\n" % bs)
         if len(fa_list) != len(fb_list):
             w("Length differs: %d vs %d frames; compared the first %d.\n" % (len(fa_list), len(fb_list), n))
+        tl_common, tl_total, tl_pix = tl
+        if tl_total:
+            # one cell per second: draw match %, then the pixel mean diff
+            cells = []
+            for b in sorted(tl_total):
+                m = 100.0 * tl_common[b] / tl_total[b] if tl_total[b] else 100.0
+                px = ("%.0f" % np.mean(tl_pix[b])) if tl_pix.get(b) else "-"
+                cells.append("%d:%.0f%%/%s" % (b, m, px))
+            w("Timeline, one cell a second - `s:draw-match/pixel-diff`:\n")
+            w("    " + "  ".join(cells) + "\n")
         if offenders:
             w("| where | texture | frames | typical offset (dx, dy) | example |")
             w("|---|---|---|---|---|")
-            for (where, tex), cnt in offenders.most_common(25):
+            for (where, tex), cnt in offenders.most_common(30):
                 offs = offsets_by_tex.get(tex)
                 if offs:
                     dx = np.median([o[0] for o in offs])

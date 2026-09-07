@@ -571,3 +571,47 @@ plates, HD pack and the play readouts all off), the first two scripts said:
   creates its surface (`VIDEOTEX`) but never draws it under Proton, so a
   video background is black there and the comparer leaves those frames'
   pixels out.
+
+### Later the same day: through a whole 5K stage
+
+The scripts now reach every mode (`tools/oracle/scripts/head*.osc`) and play
+a chart from its note list (`gen_play.py`). What a silent and a played
+5KeyMix stage on `11stargazer` said, faithful mode on:
+
+* **MODE SELECT, navigation.** The FX1+START page chord and the turntable
+  agree on both sides plate for plate (five single-unit frames = one plate;
+  21 or 24 units = two). Mode select's plates sit one pixel left on the
+  port (x 63/90/213 against 64/91/214). The port leaves mode select 74
+  frames after the confirm, the original 430: the original's leaving
+  slide-out and intro state (audit findings 4 and 11) are what is missing.
+* **SONG SELECT.** The ranking panel's text sits 41 px left and 27 px low
+  on the port (glyph rows at x 503.5 y 168.5 against 544.5 / 141.5). The
+  disc art and its masks sit 1.2 px high (y 142.7 against 143.9). The
+  first tab reads CUSTOM where the original reads OTH. Key 1 opens the
+  difficulty page and a second key 1 starts the stage on both sides; both
+  leave the wheel 137 frames after the second press.
+* **PLAY.** With no input the original plays the whole song on an empty
+  gauge (7833 frames, then a mode intro and the next song select); the
+  port leaves the play screen at gauge death after ~4000 frames. The
+  original draws the credit plate (FREE PLAY, 260..380 x 448..462) over
+  the play screen; the port draws none. The judgement graphic differs in
+  size and place (the original's FAIL is larger and higher).
+* **BETWEEN STAGES.** The original runs DrawModeIntro (0x48d444, 460
+  frames); the port's clip took 65 and was named `clip` - it is named
+  `modeintro` now so the two align.
+* **Recording conditions that matter.** The original's play is keyed on
+  time, so it must hold 60 fps: the DLL's present hook paces it (the
+  desktop is 240 Hz and DXVK's limiter did not take), and nothing else may
+  load the GPU during a recording - a concurrent headless port run pulled
+  it down to 48 fps. The port under the SDL dummy audio device must use
+  the wall clock, and its unpaced play loop is paced by the recorder.
+* **PLAY, the READY count.** The chart's zero falls at play frame 316 on
+  the original (measured from the note quads crossing the target bar at
+  y 362.5: the 10080/11040/12000/12960 ms notes cross at frames 921, 978,
+  1036, 1094) and at frame 380 on the port (a press scripted at 380 + t is
+  KOOL, 110 of 110). The original also shows its READY from the screen's
+  first frame and stalls twice while loading (frames 5 and 26); the port
+  shows the song select's last picture for 23 frames, then loads, then
+  starts READY. So the port's stage starts 64 frames (1.07 s) late.
+  `tools/oracle` scripts carry both zeros (`zero orig 316` / `zero port
+  380`) until this is fixed.

@@ -103,10 +103,10 @@ static void fail(char *err, size_t errn, int line, const char *msg)
         snprintf(err, errn, "line %d: %s", line, msg);
 }
 
-osc *osc_parse(const char *text, char *err, size_t errn)
+osc *osc_parse(const char *text, const char *side, char *err, size_t errn)
 {
     osc *s = (osc *)calloc(1, sizeof *s);
-    unsigned screen = 0, cursor = 0;
+    unsigned screen = 0, cursor = 0, base = 0;
     int line = 0;
     const char *p = text;
 
@@ -139,9 +139,14 @@ osc *osc_parse(const char *text, char *err, size_t errn)
             if (!add_screen(s, w[1])) { osc_free(s); return 0; }
             screen++;
             cursor = 0;
+            base = 0;
+        } else if (strcmp(w[0], "zero") == 0) {
+            if (nw != 3) { fail(err, errn, line, "zero SIDE N"); osc_free(s); return 0; }
+            if (side && strcmp(w[1], side) == 0)
+                base = (unsigned)atoi(w[2]);
         } else if (strcmp(w[0], "at") == 0) {
             if (nw != 2) { fail(err, errn, line, "at N"); osc_free(s); return 0; }
-            cursor = (unsigned)atoi(w[1]);
+            cursor = base + (unsigned)atoi(w[1]);
         } else if (strcmp(w[0], "wait") == 0) {
             if (nw != 2) { fail(err, errn, line, "wait N"); osc_free(s); return 0; }
             cursor += (unsigned)atoi(w[1]);
@@ -192,7 +197,7 @@ osc *osc_parse(const char *text, char *err, size_t errn)
     return s;
 }
 
-osc *osc_load(const char *path, char *err, size_t errn)
+osc *osc_load(const char *path, const char *side, char *err, size_t errn)
 {
     FILE *f = fopen(path, "rb");
     long sz;
@@ -216,7 +221,7 @@ osc *osc_load(const char *path, char *err, size_t errn)
     }
     fclose(f);
     text[sz] = 0;
-    s = osc_parse(text, err, errn);
+    s = osc_parse(text, side, err, errn);
     free(text);
     return s;
 }

@@ -762,6 +762,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     int same;
     int live_pct;
     double vclock = 0.0;
+    double dt_sum = 0.0;         /* the oracle's press error, signed ms */
+    long   dt_n = 0;
     double now_tick = 0.0;                     /* the scroll's cursor */
     int    o_bga = 1;                          /* resolved from the ini */
     int    sample_count = 0;
@@ -1645,7 +1647,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     {
         unsigned int t0 = ezTimeMs();
         ezSleepMs(30);
-        if (ezAudioTimeMsF() == start_ms) {
+        /* Under the screen oracle the audio device is SDL's dummy, whose
+         * clock moves but not at real time (a chart ran at half speed
+         * against the frames, 2026-09-08); the wall clock is what the
+         * original's recording is keyed to. */
+        if (ezAudioTimeMsF() == start_ms || getenv("EZ2_ORACLE_OUT")) {
             use_wall = 1;
             start_ms = ezTimeMsF();
             printf("  (no audio clock - using the wall clock)\n");
@@ -1751,6 +1757,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             }
             if (ready_frame >= ready_total) {
                 counting = 0;
+                /* for the screen oracle: which recorded frame is the chart's
+                 * zero (frames.txt carries the same clock) */
+                if (getenv("EZ2_ORACLE_OUT"))
+                    printf("  chart zero at %u ms\n", ezTimeMs());
                 /* start() fires on the frame after the latch, so the song's
                  * clock begins here and not when the stage was loaded. */
                 if (fast)
@@ -2162,6 +2172,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                         (press - g_notes[best].time_ms) / g_notes[best].tick_ms_size,
                         &ini);
                     if (v != EZ2_J_NONE) {
+                        /* for the screen oracle: where the presses land */
+                        dt_sum += press - g_notes[best].time_ms;
+                        dt_n++;
                         g_notes[best].judged = 1;
                         if (v != EZ2_J_MISS && g_notes[best].hold_ticks) {
                             /* The head commits like a tap and the hold
@@ -2689,6 +2702,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     printf("  %d frames, %.1f s of chart on the %s clock\n",
            frames, last_now / 1000.0,
            fast ? "virtual" : (use_wall ? "wall" : "audio"));
+    if (dt_n)
+        printf("  presses landed %+.1f ms from their notes on average (%ld judged)\n",
+               dt_sum / dt_n, dt_n);
     printf("  KOOL %ld  COOL %ld  GOOD %ld  MISS %ld\n",
            sc.counts[EZ2_J_KOOL], sc.counts[EZ2_J_COOL],
            sc.counts[EZ2_J_GOOD], sc.counts[EZ2_J_MISS]);

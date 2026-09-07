@@ -667,6 +667,8 @@ int ezVsyncActive(void)
 
 void ezBeginFrame(void)
 {
+    if (ez2_oracle_on())
+        ez2_oracle_begin();
     if (g_trace_frames < 0)
         g_trace_frames = getenv("EZ2_TRACE_FRAMES") != 0;
     if (g_trace_frames) {

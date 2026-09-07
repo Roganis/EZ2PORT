@@ -1,0 +1,33 @@
+# Head: title -> mode select -> SCRATCH MIX (CASUAL page, second plate) -> song select, first HOT song, NM.
+screen title
+at 120
+press start1 6
+screen mode
+at 120
+at 120
+down fx1
+at 126
+press start1 6
+at 140
+up fx1
+at 280
+down fx1
+at 286
+press start1 6
+at 300
+up fx1
+at 440
+down fx1
+at 446
+press start1 6
+at 460
+up fx1
+at 600
+tt p1 1 5
+at 690
+press p1k1 6
+screen select
+at 900
+press p1k1 6
+at 1020
+press p1k1 6

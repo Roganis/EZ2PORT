@@ -150,6 +150,10 @@ int run_mode_intro(const char *root, const char *mode_name,
 {
     if (!mode_has_intro(mode_name))
         return 1;
+    /* Named for the screen oracle: the original runs this as its own
+     * screen (DrawModeIntro, vftable 0x48d444), and the clip helper below
+     * would otherwise call it "clip", which the oracle does not count. */
+    g_screen = "modeintro"; trace_screen();
 
     char snd[2048];
 

@@ -24,6 +24,11 @@
  *     tt SIDE UNITS N      turntable p1|p2 moves UNITS a frame for N frames,
  *                          starting at the cursor (the cursor does not move)
  *     quit                 end the run at the cursor
+ *     zero SIDE N          on the runner named SIDE (orig or port), every
+ *                          `at` of the current screen counts from frame N.
+ *                          For a screen the two sides key differently - the
+ *                          original's chart starts at play frame 316, the
+ *                          port's at 380 - so one script hits on both
  *
  * A frame is one present. Actions stamped for a frame are delivered by
  * osc_frame() AFTER that frame's present, so they are what the NEXT frame's
@@ -67,8 +72,8 @@ typedef struct osc_callbacks {
 typedef struct osc osc;
 
 /* Parse a script. On failure returns null and writes why into `err`. */
-osc *osc_load(const char *path, char *err, size_t errn);
-osc *osc_parse(const char *text, char *err, size_t errn);
+osc *osc_load(const char *path, const char *side, char *err, size_t errn);
+osc *osc_parse(const char *text, const char *side, char *err, size_t errn);
 void osc_free(osc *s);
 
 /* The runner entered a screen. A name matching the next `screen` statement

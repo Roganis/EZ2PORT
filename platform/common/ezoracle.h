@@ -22,6 +22,11 @@
  * record. */
 int  ez2_oracle_on(void);
 
+/* A draw pass begins (ezBeginFrame). The play loop under its late-present
+ * gate draws several passes per swap and only the last is shown; a pass
+ * that starts before a present discards the one before it. */
+void ez2_oracle_begin(void);
+
 /* One draw, before it is issued. Coordinates are the ones handed to the
  * quad emitter (canvas pixels, after the original's one-pixel bias), so
  * they compare with the original's vertex x/y directly. `type` follows
