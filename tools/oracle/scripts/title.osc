@@ -1,0 +1,4 @@
+# Smoke test: sit on the title for five seconds, then quit.
+screen title
+at 300
+quit

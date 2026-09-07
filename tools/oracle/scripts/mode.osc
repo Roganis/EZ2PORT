@@ -1,0 +1,7 @@
+# Title -> START -> mode select, sit there, then quit.
+screen title
+at 120
+press start1 6
+screen mode
+at 240
+quit

@@ -1,3 +1,8 @@
+// Modified 2026-09-08 by the EZ2DECOMP project (GPL-3.0-or-later): adds the
+// SCRIPTED port state the screen oracle drives (oracle_screen.cpp) - when a
+// script is running the poll thread stops writing the port cache and the
+// script's button levels, coin pulses and turntable position are what the
+// game's IN reads. Marked blocks; see port/ATTRIBUTION.md.
 #include "ez2dj_io_input.h"
 #include "instant_keysound.h"
 #include "bindings.h"
@@ -15,6 +20,14 @@ static std::atomic<uint8_t> s_portCache[7] = { 0xFF, 0xFF, 0xFF, 0x80, 0x80, 0xF
 
 static bool s_coinWasHeld = false;
 static std::atomic<bool> s_coinPending{false};
+
+// EZ2DECOMP addition: the scripted state (see the file header). Levels are
+// written by the game thread (from the present hook) and read by the poll
+// thread, hence the atomics; a turntable is the 8-bit position the port
+// carries, moved by the script's per-frame units.
+static std::atomic<bool>    s_scripted{false};
+static std::atomic<uint8_t> s_scriptHeld[static_cast<int>(DJButton::COUNT)];
+static std::atomic<uint8_t> s_scriptTT[2] = { 0x80, 0x80 };
 
 struct BoundDevice {
     std::string path;
@@ -103,7 +116,51 @@ bool handleDJIn(uint16_t port, uint8_t& out) {
     }
 }
 
+// EZ2DECOMP addition: the port cache from the script's levels alone.
+static void updatePortCacheScripted() {
+    auto isHeld = [](int button) {
+        return s_scriptHeld[button].load() != 0;
+    };
+    s_portCache[DJ_SYSTEM].store(computePort(0xFF, djSystemButtons, std::size(djSystemButtons), isHeld));
+    s_portCache[DJ_P1_KEYS].store(computePort(0xFF, djP1Buttons, std::size(djP1Buttons), isHeld));
+    s_portCache[DJ_P2_KEYS].store(computePort(0xFF, djP2Buttons, std::size(djP2Buttons), isHeld));
+    s_portCache[DJ_P1_TT].store(s_scriptTT[0].load());
+    s_portCache[DJ_P2_TT].store(s_scriptTT[1].load());
+}
+
+void EZ2DJIO::scriptEnable(bool on) {
+    for (auto& h : s_scriptHeld) h.store(0);
+    s_scriptTT[0].store(0x80);
+    s_scriptTT[1].store(0x80);
+    s_scripted.store(on);
+    if (on) updatePortCacheScripted();
+}
+
+void EZ2DJIO::scriptButton(int djButton, bool down) {
+    if (djButton < 0 || djButton >= static_cast<int>(DJButton::COUNT)) return;
+    if (djButton == static_cast<int>(DJButton::COIN)) {
+        if (down) s_coinPending.store(true);
+        return;
+    }
+    s_scriptHeld[djButton].store(down ? 1 : 0);
+    updatePortCacheScripted();
+}
+
+void EZ2DJIO::scriptCoin() {
+    s_coinPending.store(true);
+}
+
+void EZ2DJIO::scriptTurntable(int side, int units) {
+    if (side < 0 || side > 1) return;
+    s_scriptTT[side].store(static_cast<uint8_t>((s_scriptTT[side].load() + units) & 0xFF));
+    updatePortCacheScripted();
+}
+
 static void updatePortCache(BindingStore& bindings) {
+    if (s_scripted.load()) {   // EZ2DECOMP addition: the script owns the ports
+        updatePortCacheScripted();
+        return;
+    }
     BindingStore::DeviceSnapshotMap deviceSnapshots;
     for (const auto& device : s_boundDevices) {
         DeviceSnapshot snapshot;

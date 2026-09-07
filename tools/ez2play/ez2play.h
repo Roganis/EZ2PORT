@@ -705,6 +705,7 @@ void lights_off(void);
 void import_progress(const char *folder, int index, int total, void *user);
 int import_bmson(const char *folder, const char *out_root, char *key, size_t n);
 void trace_screen(void);
+int  ez2_faithful(void);      /* core.c: the deliberate departures switched off */
 void take_shot(const char *shot);
 void strip_variant(char *sw);
 void select_free(SelectState *st);

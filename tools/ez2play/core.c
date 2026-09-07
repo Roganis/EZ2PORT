@@ -282,6 +282,22 @@ int import_bmson(const char *folder, const char *out_root, char *key, size_t n)
     return ez2_bmson_import(folder, g_import_root, out_root, 0, &dec, import_log, 0, key, n);
 }
 
+/* FAITHFUL MODE - every deliberate departure from the original switched
+ * off at once: the build number on the title and result, the native text
+ * plates, the HD pack, the port's own readouts on the play field. It is
+ * what the screen oracle (tools/oracle) compares under, so a difference it
+ * reports is a defect and not a choice. EZ2_FAITHFUL=1 asks for it by
+ * hand; a recording run (EZ2_ORACLE_OUT) implies it. */
+int ez2_faithful(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *f = getenv("EZ2_FAITHFUL");
+        on = (f && f[0] && f[0] != '0') || getenv("EZ2_ORACLE_OUT") != 0;
+    }
+    return on;
+}
+
 void trace_screen(void)
 {
     static int on = -1;
@@ -289,6 +305,7 @@ void trace_screen(void)
         on = getenv("EZ2_TRACE_SCREENS") != 0;
     if (on)
         printf("screen: %s\n", g_screen);
+    ezOracleScreen(g_screen);     /* the screen oracle keys its frames by this */
 }
 
 void take_shot(const char *shot)

@@ -1,0 +1,122 @@
+# The screen oracle - testing the port against the running original, alone
+
+The port used to be checked by a person looking at the original and saying
+what was right. This replaces that loop: a SCRIPT drives both games through
+the same session with nobody at the cabinet, each side records what it
+drew, and a comparer diffs the two recordings frame by frame.
+
+    tools/oracle/oracle.py both scripts/title.osc --run title
+    # -> /path/to/ez2oracle/title/{orig,port,report}
+
+`orig` launches the real game through its launcher on the desktop - it
+takes the screen for as long as the script runs - and `port` runs `ez2play`
+headlessly (the SDL offscreen driver, no window). `report/report.md` is the
+verdict, with side-by-side PNGs of the frames that differ most.
+
+## The three pieces
+
+**The script** (`ez2/oscript.[ch]`, one interpreter compiled into BOTH
+sides so it cannot mean two things):
+
+    screen title        # wait for the title; the frame cursor restarts at 0
+    at 120              # frame 120 of that screen
+    press start1 6      # START down for six frames
+    screen mode
+    at 300
+    quit
+
+A frame is one present. Actions land after the present of the frame they
+are stamped for, so they are what the next frame's update sees - the same
+relation a real press has to the frame it falls on. Nothing has a clock,
+which is what makes the two sides comparable: menus in this game step per
+frame, and the recording is keyed by frame.
+
+Buttons are the cabinet's - `start1 start2 fx1..fx4 service test
+p1k1..p1k5 p1pedal p2k1..p2k5 p2pedal`, plus `coin` and `tt p1|p2 UNITS
+FRAMES` for the turntables.
+
+**The recorder inside the original** (`2EZConfig-V2-master/src/2ez-dll/
+oracle_screen.cpp`, riding the DLL the launcher already injects). It hooks,
+by address in EZ2AC FINAL EX:
+
+| address | what | why |
+|---|---|---|
+| 0x405d80 | `KGraphics::m405d80`, the present | one frame; the back buffer (+0x38) is locked and dumped before it |
+| 0x408d00 | `KGraphics::loadTexture` | names the surface every later draw binds |
+| 0x409200 | `KGraphics::findOrCreateTexture` | the video player's surfaces |
+| 0x408130 | `KGraphics::m408130` | the combiner recipe a draw is issued under |
+| `IDirect3DDevice7::DrawPrimitive` | every quad (via ddraw7_fix.cpp's hook) | texture, blend, four vertices |
+| `IDirectDrawSurface7::Blt/BltFast` on the back buffer | the warning picture, the fades | the draws that never reach D3D |
+| 0x401930 | `Obj401780::run`, the screen driver (via screen_trace.cpp) | which screen a frame belongs to |
+
+Input goes through the launcher's own I/O-board emulation
+(`ez2dj_io_input.cpp`): under a script the poll thread stands down and the
+script's button levels, coin pulses and turntable positions are what the
+game's `IN` instructions read. `quit` flushes and exits the process.
+
+**The recorder inside the port** (`platform/common/ezoracle.c`) does the
+same from the GL backend: every quad emitter reports to it, `ezPresent`
+reads the frame back, each screen names itself through `ezOracleScreen`,
+and the script's actions go in through `ez2_input_channel` and the
+turntable mover.
+
+## The recording
+
+One folder per side:
+
+    frames.txt     F frame screen_seq vft frame_in_screen ms draw_first draw_count pixel_index
+                   S frame enter|exit vft name seq depth        I frame action
+    draws.bin      116-byte records: frame type fvf tex0 tex1 mode src dst nverts, 4 x (x y u v argb)
+    textures.txt   id \t name \t key \t how \t pointer
+    pixels.raw     packed frames, format in frames.txt's header
+
+`type` is 5 for a triangle strip (both sides), 1/3 for a Blt/BltFast and
+2 for a COLORFILL (original), 0 for `ezFillRect` (port).
+
+## What the comparer does, and the conventions it knows
+
+Screens are paired by canonical name in order (`warning title mode select
+play result ranking ...`), frame i with frame i. Per frame the draw lists
+are diffed as multisets - a draw on one side only is reported with the
+nearest same-texture draw on the other and the offset to it - and the
+pixels, where both sides dumped that frame, as a mean difference and a
+share of pixels off by more than 16.
+
+Two conventions are folded before comparing, and both were measured, not
+assumed:
+
+* **Screen names.** The launcher's own labels for two vftables are wrong:
+  0x48d40c ("FirstRound") is the health warning and 0x48d348 ("Round") is
+  the title/attract loop. The port's `clip` helper screen is not a screen
+  in the original and stays with the screen that ran it.
+* **Half a pixel.** Direct3D 7 centres a pixel on the integer, so the
+  original writes a sprite at x as a quad from x - 0.5; OpenGL centres it
+  on the half, so the port writes x - 1 and covers the same pixels. The
+  warning screen compares pixel-identical, so port + 0.5 = original is the
+  rule, and the comparer applies it.
+
+Texture names are normalised to `system/title/logo/ez2ac_logo` on both
+sides (the original loads by relative and absolute path both, the port by
+absolute path; case and extension vary).
+
+## Pacing
+
+The launcher's "VSync Frame Pacing" patch NOPs the game's own 17/17/16 ms
+sleep pacer, and under DXVK the present does not wait either, so the game
+free-runs - 225 fps was measured, four frames per wall-clock frame. The
+driver turns that patch off for a recording and the game's own pacer holds
+60. The port is run paced, not `--fast`, for the same reason: the play
+screen keys on time.
+
+## Limits
+
+* Recordings are the game's own pictures. They live outside the repo
+  (`$EZ2_ORACLE_RUNS`, default `/path/to/ez2oracle`) and
+  must never be committed. A frame is 1.2 MB; `--pixels N` dumps every
+  N-th frame of each screen (3 by default).
+* Random choices (song order, a random mode) are not seeded on either
+  side yet; script around them.
+* The original's I/O is the emulated board: nothing here tests a real
+  HID device or a real turntable's encoder.
+* Anything the original draws through a path not listed above would go
+  unrecorded - the draw count per frame in `frames.txt` is the check.

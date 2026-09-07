@@ -300,6 +300,12 @@ void ezSetTextScale(int scale);
  * which is pure Win32; the port owes only the pixels. */
 int ezScreenShot(const char *path);
 
+/* THE SCREEN ORACLE (common/ezoracle.h): a screen names itself here as it
+ * is entered - the port's names, title mode select play result ranking ...
+ * - and the recorder keys its frames by it while a script keys its input.
+ * A no-op unless EZ2_ORACLE_OUT is set. */
+void ezOracleScreen(const char *name);
+
 /* Mean luminance of the frame just drawn, 0..255, or -1 where the backend
  * cannot read the framebuffer back. Call it where ezScreenShot is called -
  * after ezEndFrame, before ezPresent.
@@ -750,12 +756,12 @@ const char *ezHdPack(void);
  * text manifest (ez2/textspec.h) is keyed by this. */
 int         ezPathAssetRel(const char *resolved, char *out, int outSize);
 int         ezPathHdResolve(const char *resolvedGamePath, char *out, int outSize);
+/* The pack's upscaled movie for a resolved `.spv`: the same relative path
+ * with `.mp4`, 1 if the pack has one. See the comment in ezpath.c. */
+int         ezPathHdVideo(const char *resolvedSpvPath, char *out, int outSize);
 
 #ifdef __cplusplus
 }
 #endif
 
 #endif /* EZ2_PLATFORM_H */
-/* The pack's upscaled movie for a resolved `.spv`: the same relative path
- * with `.mp4`, 1 if the pack has one. See the comment in ezpath.c. */
-int         ezPathHdVideo(const char *resolvedSpvPath, char *out, int outSize);

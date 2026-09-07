@@ -1,0 +1,431 @@
+#!/usr/bin/env python3
+"""Diff two screen-oracle recordings - the ORIGINAL's and the PORT's - frame
+by frame, and write a report a person (or Claude) can read without either
+game running.
+
+SPDX-License-Identifier: GPL-3.0-or-later
+Part of the EZ2DECOMP port. See ../../LICENSE.
+
+    compare.py RUN_DIR            (RUN_DIR/orig and RUN_DIR/port -> RUN_DIR/report)
+    compare.py A_DIR B_DIR OUT    (any two recordings)
+
+What is compared, per aligned frame:
+
+  * the DRAW LIST - every quad the frame issued: texture (by asset name),
+    combiner mode, blend factors, the four vertices and their colours. A
+    draw present on one side only is reported with the nearest same-texture
+    draw on the other side and the offset to it, which is the one number
+    that says "three pixels low" rather than "different".
+  * the PIXELS, when both sides dumped them: mean absolute RGB difference
+    and the share of pixels off by more than 16, plus side-by-side PNGs for
+    the worst frames of every screen.
+
+Alignment is by SCREEN, then by frame within the screen: each side's
+recording lists the screens it entered by canonical name (S lines), the
+common subsequence is matched, and frame i of one screen pairs with frame i
+of its partner. A screen only one side has is reported, not paired.
+"""
+import os
+import struct
+import sys
+from collections import Counter, defaultdict
+
+import numpy as np
+
+DRAW_REC = 116
+DRAW_DT = np.dtype([
+    ("frame", "<u4"), ("type", "<u4"), ("fvf", "<u4"), ("tex0", "<u4"),
+    ("tex1", "<u4"), ("mode", "<u4"), ("src", "<u4"), ("dst", "<u4"),
+    ("nverts", "<u4"),
+    ("v", [("x", "<f4"), ("y", "<f4"), ("u", "<f4"), ("v", "<f4"), ("c", "<u4")], (4,)),
+])
+assert DRAW_DT.itemsize == DRAW_REC
+
+TOP_DIRS = ("system", "bg", "sound", "video")
+
+
+def norm_tex(name):
+    """One spelling for an asset on both sides: lower case, forward slashes,
+    no extension, and nothing above the game's own top folders."""
+    if not name or name in ("?", "-"):
+        return name or ""
+    n = name.replace("\\", "/").lower()
+    parts = n.split("/")
+    for i, p in enumerate(parts):
+        if p in TOP_DIRS:
+            parts = parts[i:]
+            break
+    n = "/".join(parts)
+    base, ext = os.path.splitext(n)
+    if ext in (".bmp", ".abm", ".dds", ".png", ".tga"):
+        n = base
+    # The original loads the credit plate and a few others by bare file
+    # name ("Credits_mask.bmp"), the port by full path: match on the file
+    # name, keep the path for the report.
+    return n.rsplit("/", 1)[-1]
+
+
+class Recording:
+    def __init__(self, d):
+        self.dir = d
+        self.side = os.path.basename(d)
+        self.frames = []        # dicts per F line
+        self.screens = []       # (name, seq, frame_at_entry)
+        self.inputs = []        # (frame, text)
+        self.header = {}
+        self.ended = None
+        self.pixfmt = None
+        self.tex = {}           # id -> normalised name
+        self.tex_raw = {}
+        self.draws = None
+        self._pix = None
+        self.load()
+
+    def load(self):
+        with open(os.path.join(self.dir, "frames.txt")) as f:
+            for line in f:
+                w = line.split()
+                if not w:
+                    continue
+                if w[0] == "F":
+                    self.frames.append(dict(
+                        frame=int(w[1]), seq=int(w[2]), vft=w[3], fis=int(w[4]),
+                        ms=int(w[5]), d0=int(w[6]), dn=int(w[7]), pix=int(w[8])))
+                elif w[0] == "S" and w[2] == "enter":
+                    self.screens.append((w[4], int(w[5]), int(w[1])))
+                elif w[0] == "I":
+                    self.inputs.append((int(w[1]), " ".join(w[2:])))
+                elif w[0] == "#":
+                    if len(w) > 1 and w[1] == "pixel_format":
+                        self.pixfmt = dict(kv.split("=") for kv in w[2:])
+                    elif len(w) > 1 and w[1] == "ended":
+                        self.ended = " ".join(w[2:])
+                    elif len(w) > 1 and w[1] == "side":
+                        self.side = w[2]
+        tp = os.path.join(self.dir, "textures.txt")
+        if os.path.exists(tp):
+            with open(tp, errors="replace") as f:
+                for line in f:
+                    w = line.rstrip("\r\n").split("\t")
+                    if len(w) >= 2:
+                        self.tex_raw[int(w[0])] = w[1]
+                        self.tex[int(w[0])] = norm_tex(w[1])
+        dp = os.path.join(self.dir, "draws.bin")
+        if os.path.exists(dp):
+            self.draws = np.fromfile(dp, dtype=DRAW_DT)
+        else:
+            self.draws = np.zeros(0, dtype=DRAW_DT)
+        # frames by (screen seq) for pairing
+        self.by_seq = defaultdict(list)
+        for fr in self.frames:
+            self.by_seq[fr["seq"]].append(fr)
+
+    def texname(self, i):
+        if i == 0:
+            return ""
+        return self.tex.get(int(i), "?%d" % i)
+
+    def frame_draws(self, fr):
+        return self.draws[fr["d0"]:fr["d0"] + fr["dn"]]
+
+    def pixels(self, fr):
+        """The frame as an HxWx3 uint8 RGB array, or None."""
+        if fr["pix"] < 0 or not self.pixfmt:
+            return None
+        w, h = int(self.pixfmt["w"]), int(self.pixfmt["h"])
+        bpp = int(self.pixfmt["bpp"])
+        if self._pix is None:
+            self._pix = np.memmap(os.path.join(self.dir, "pixels.raw"), dtype=np.uint8, mode="r")
+        n = w * h * (bpp // 8)
+        off = fr["pix"] * n
+        if off + n > self._pix.shape[0]:
+            return None
+        raw = np.array(self._pix[off:off + n]).reshape(h, w, bpp // 8)
+        rmask = int(self.pixfmt.get("rmask", "00ff0000"), 16)
+        if bpp == 32:
+            if rmask == 0x000000ff:      # RGBA in memory (the port)
+                return raw[:, :, :3]
+            return raw[:, :, [2, 1, 0]]  # BGRX in memory (the original)
+        if bpp == 16:
+            v = raw[:, :, 0].astype(np.uint16) | (raw[:, :, 1].astype(np.uint16) << 8)
+            r = ((v >> 11) & 31) << 3
+            g = ((v >> 5) & 63) << 2
+            b = (v & 31) << 3
+            return np.stack([r, g, b], axis=-1).astype(np.uint8)
+        return None
+
+
+# The record's `type`: 5 a D3D triangle strip (both sides), 1 a DirectDraw
+# Blt and 3 a BltFast (the original only), 2 a COLORFILL Blt (original) and
+# 0 the port's ezFillRect. A blit and a quad of the same picture at the same
+# place are the same draw for the comparison, so both fold to "q" and the
+# two fills to "f"; the combiner and blend are meaningless for a blit and
+# are not compared there.
+def kind_of(t):
+    return "f" if t in (0, 2) else "q"
+
+
+# COORDINATES. Direct3D 7 puts a pixel's centre on the integer, so the
+# original writes a sprite at x as a quad from x - 0.5; OpenGL puts it on the
+# half, so the port writes the same sprite from x - 1 and lands on the same
+# pixels (the warning screen compares pixel-identical). The port's vertex
+# plus a half is the original's vertex, and that is the convention compared.
+def canon_xy(rec, x, y):
+    if rec.side == "port":
+        return x + 0.5, y + 0.5
+    return x, y
+
+
+def draw_key(rec, d):
+    """A hashable summary of one draw, coordinates to the half pixel and
+    the vertices as a set, since the two sides wind their strips differently."""
+    v = d["v"]
+    t = int(d["type"])
+    verts = tuple(sorted((lambda xy: (round(xy[0] * 2) / 2, round(xy[1] * 2) / 2))(canon_xy(rec, float(v[i]["x"]), float(v[i]["y"]))) + (
+                          round(float(v[i]["u"]), 3), round(float(v[i]["v"]), 3),
+                          int(v[i]["c"])) for i in range(min(4, int(d["nverts"])))))
+    blit = t in (1, 2, 3)
+    return (rec.texname(d["tex0"]), rec.texname(d["tex1"]) if not blit else "",
+            kind_of(t), -1 if blit else int(d["mode"]),
+            0 if blit else int(d["src"]), 0 if blit else int(d["dst"]), verts)
+
+
+def draw_bbox(d):
+    v = d["v"]
+    n = min(4, int(d["nverts"]))
+    xs = [float(v[i]["x"]) for i in range(n)]
+    ys = [float(v[i]["y"]) for i in range(n)]
+    return (min(xs), min(ys), max(xs), max(ys)) if n else (0, 0, 0, 0)
+
+
+# VIDEO. The original's video player creates its surface ("VIDEOTEX") but
+# under Proton never draws it - the WMV decode yields nothing - so a video
+# background is black on that side and a moving picture on the port's
+# ("pixels", the frame texture). Neither the draw nor the pixels can be
+# compared there: the video quads are left out of the draw diff, and a frame
+# that had one is flagged so its pixel numbers are read as "video present".
+VIDEO_TEX = ("pixels", "videotex")
+
+
+def is_video(rec, d):
+    return rec.texname(d["tex0"]) in VIDEO_TEX
+
+
+def compare_draws(A, fa, B, fb):
+    """Multiset diff of the two frames' draws. Returns (common, onlyA, onlyB,
+    offsets) where offsets lists (tex, dx, dy) for A-only draws that have a
+    same-texture partner on B."""
+    da, db = A.frame_draws(fa), B.frame_draws(fb)
+    ka = Counter(draw_key(A, d) for d in da if not is_video(A, d))
+    kb = Counter(draw_key(B, d) for d in db if not is_video(B, d))
+    common = sum((ka & kb).values())
+    onlyA = list((ka - kb).elements())
+    onlyB = list((kb - ka).elements())
+    # nearest same-texture partner for the unmatched, for an offset
+    offsets = []
+    b_by_tex = defaultdict(list)
+    for k in onlyB:
+        b_by_tex[k[0]].append(k)
+    for k in onlyA:
+        cands = b_by_tex.get(k[0])
+        if not cands or not k[6]:
+            continue
+        ax, ay = k[6][0][0], k[6][0][1]
+        best = min(cands, key=lambda c: abs(c[6][0][0] - ax) + abs(c[6][0][1] - ay) if c[6] else 1e9)
+        if best[6]:
+            offsets.append((k[0], best[6][0][0] - ax, best[6][0][1] - ay, k, best))
+    return common, onlyA, onlyB, offsets
+
+
+def pixel_diff(pa, pb):
+    if pa is None or pb is None or pa.shape != pb.shape:
+        return None
+    d = np.abs(pa.astype(np.int16) - pb.astype(np.int16))
+    mean = float(d.mean())
+    share = float((d.max(axis=2) > 16).mean())
+    return mean, share, d
+
+
+def align_screens(A, B):
+    """Pairs of (screenA, screenB) by canonical name in order, longest common
+    subsequence over the names both sides can produce."""
+    na = [s[0] for s in A.screens]
+    nb = [s[0] for s in B.screens]
+    L = [[0] * (len(nb) + 1) for _ in range(len(na) + 1)]
+    for i in range(len(na) - 1, -1, -1):
+        for j in range(len(nb) - 1, -1, -1):
+            if na[i] == nb[j]:
+                L[i][j] = L[i + 1][j + 1] + 1
+            else:
+                L[i][j] = max(L[i + 1][j], L[i][j + 1])
+    pairs, i, j = [], 0, 0
+    while i < len(na) and j < len(nb):
+        if na[i] == nb[j]:
+            pairs.append((A.screens[i], B.screens[j]))
+            i += 1
+            j += 1
+        elif L[i + 1][j] >= L[i][j + 1]:
+            i += 1
+        else:
+            j += 1
+    return pairs
+
+
+def save_png(path, arr):
+    from PIL import Image
+    Image.fromarray(np.ascontiguousarray(arr)).save(path)
+
+
+def side_by_side(pa, pb, d):
+    h, w = pa.shape[:2]
+    out = np.zeros((h, w * 3 + 8, 3), dtype=np.uint8)
+    out[:, :w] = pa
+    out[:, w + 4:2 * w + 4] = pb
+    amp = np.clip(d.max(axis=2) * 4, 0, 255).astype(np.uint8)
+    out[:, 2 * w + 8:, 0] = amp
+    out[:, 2 * w + 8:, 1] = amp // 3
+    out[:, 2 * w + 8:, 2] = amp // 3
+    return out
+
+
+def fmt_draw(k):
+    tex, tex1, typ, mode, src, dst, verts = k
+    if verts:
+        xs = [v[0] for v in verts]
+        ys = [v[1] for v in verts]
+        box = "%g,%g-%g,%g" % (min(xs), min(ys), max(xs), max(ys))
+        col = "%08x" % verts[0][4]
+    else:
+        box, col = "-", "-"
+    return "%s%s %s m%d b%d/%d [%s] %s" % (tex or "(none)", "+" + tex1 if tex1 else "",
+                                           typ, mode, src, dst, box, col)
+
+
+def main(argv):
+    if len(argv) == 1:
+        run = argv[0]
+        adir, bdir, out = os.path.join(run, "orig"), os.path.join(run, "port"), os.path.join(run, "report")
+    elif len(argv) == 3:
+        adir, bdir, out = argv
+    else:
+        sys.exit(__doc__)
+    A, B = Recording(adir), Recording(bdir)
+    os.makedirs(out, exist_ok=True)
+    rep = []
+    w = rep.append
+
+    w("# Screen oracle report\n")
+    w("| side | dir | frames | screens | ended |")
+    w("|---|---|---|---|---|")
+    for R in (A, B):
+        w("| %s | %s | %d | %s | %s |" % (R.side, R.dir, len(R.frames),
+                                         " > ".join(s[0] for s in R.screens), R.ended or "NOT ENDED"))
+    w("")
+    if A.inputs or B.inputs:
+        w("## Script input as delivered\n")
+        w("| %s frame | %s frame | action |" % (A.side, B.side))
+        w("|---|---|---|")
+        for (fa, ta), (fb, tb) in zip(A.inputs, B.inputs):
+            w("| %d | %d | %s%s |" % (fa, fb, ta, "" if ta == tb else " / " + tb))
+        if len(A.inputs) != len(B.inputs):
+            w("\n%d vs %d actions delivered - the sides diverged in what they reached.\n"
+              % (len(A.inputs), len(B.inputs)))
+        w("")
+
+    pairs = align_screens(A, B)
+    onlyA = [s[0] for s in A.screens if s not in [p[0] for p in pairs]]
+    onlyB = [s[0] for s in B.screens if s not in [p[1] for p in pairs]]
+    if onlyA or onlyB:
+        w("Screens without a partner: %s only %s; %s only %s.\n"
+          % (A.side, onlyA or "-", B.side, onlyB or "-"))
+
+    w("## Per screen\n")
+    w("| screen | %s frames | %s frames | draw match | pixel mean diff | pixels off >16 | worst frame |"
+      % (A.side, B.side))
+    w("|---|---|---|---|---|---|---|")
+    details = []
+    for sa, sb in pairs:
+        fa_list, fb_list = A.by_seq[sa[1]], B.by_seq[sb[1]]
+        n = min(len(fa_list), len(fb_list))
+        tot_common = tot_a = tot_b = 0
+        pix_means, pix_shares = [], []
+        n_video = 0
+        worst = (0.0, -1)
+        offenders = Counter()
+        offsets_by_tex = defaultdict(list)
+        examples = {}
+        for i in range(n):
+            fa, fb = fa_list[i], fb_list[i]
+            common, oa, ob, offs = compare_draws(A, fa, B, fb)
+            tot_common += common
+            tot_a += len(oa)
+            tot_b += len(ob)
+            for k in oa:
+                offenders[("only-" + A.side, k[0])] += 1
+                examples.setdefault(("only-" + A.side, k[0]), (i, k))
+            for k in ob:
+                offenders[("only-" + B.side, k[0])] += 1
+                examples.setdefault(("only-" + B.side, k[0]), (i, k))
+            for tex, dx, dy, ka, kb in offs:
+                offsets_by_tex[tex].append((dx, dy))
+            video = any(is_video(A, d) for d in A.frame_draws(fa)) or \
+                    any(is_video(B, d) for d in B.frame_draws(fb))
+            pd = None if video else pixel_diff(A.pixels(fa), B.pixels(fb))
+            if video:
+                n_video += 1
+            if pd:
+                pix_means.append(pd[0])
+                pix_shares.append(pd[1])
+                if pd[0] > worst[0]:
+                    worst = (pd[0], i)
+        total = tot_common + max(tot_a, tot_b)
+        match = (100.0 * tot_common / total) if total else 100.0
+        pm = ("%.2f" % np.mean(pix_means)) if pix_means else ("video" if n_video else "-")
+        ps = ("%.1f%%" % (100 * np.mean(pix_shares))) if pix_shares else "-"
+        wf = ("%d (%.1f)" % (worst[1], worst[0])) if worst[1] >= 0 else "-"
+        w("| %s | %d | %d | %.1f%% | %s | %s | %s |" % (sa[0], len(fa_list), len(fb_list), match, pm, ps, wf))
+        details.append((sa, sb, n, offenders, offsets_by_tex, examples, worst, fa_list, fb_list))
+    w("")
+
+    for sa, sb, n, offenders, offsets_by_tex, examples, worst, fa_list, fb_list in details:
+        w("## %s (%s seq %d, %s seq %d)\n" % (sa[0], A.side, sa[1], B.side, sb[1]))
+        if len(fa_list) != len(fb_list):
+            w("Length differs: %d vs %d frames; compared the first %d.\n" % (len(fa_list), len(fb_list), n))
+        if offenders:
+            w("| where | texture | frames | typical offset (dx, dy) | example |")
+            w("|---|---|---|---|---|")
+            for (where, tex), cnt in offenders.most_common(25):
+                offs = offsets_by_tex.get(tex)
+                if offs:
+                    dx = np.median([o[0] for o in offs])
+                    dy = np.median([o[1] for o in offs])
+                    off = "%+g, %+g" % (dx, dy)
+                else:
+                    off = "-"
+                i, k = examples[(where, tex)]
+                w("| %s | %s | %d | %s | f%d %s |" % (where, tex or "(none)", cnt, off, i, fmt_draw(k)))
+            w("")
+        else:
+            w("Every draw matched on every compared frame.\n")
+        # pictures: the worst frame and a few spread over the screen
+        picks = sorted(set([worst[1]] + [int(n * t) for t in (0.0, 0.25, 0.5, 0.75)] + [n - 1]))
+        for i in picks:
+            if i < 0 or i >= n:
+                continue
+            pa, pb = A.pixels(fa_list[i]), B.pixels(fb_list[i])
+            pd = pixel_diff(pa, pb)
+            if not pd:
+                continue
+            name = "%s-%02d-f%04d.png" % (sa[0], sa[1], i)
+            save_png(os.path.join(out, name), side_by_side(pa, pb, pd[2]))
+            w("* frame %d: mean diff %.2f, %.1f%% off - ![%s](%s)" % (i, pd[0], 100 * pd[1], name, name))
+        w("")
+
+    with open(os.path.join(out, "report.md"), "w") as f:
+        f.write("\n".join(rep) + "\n")
+    print("\n".join(rep[:40]))
+    print("compare: report in", os.path.join(out, "report.md"))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

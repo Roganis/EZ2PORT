@@ -541,3 +541,33 @@ Each reviewer's headline was re-read in `../src` before it went in:
 The nine full reports, with the evidence lines behind every row above, were
 written to the session scratchpad and are not committed; the tables here
 carry the addresses needed to re-derive any of them.
+
+## Addendum 2026-09-08: what the screen oracle measured
+
+`tools/oracle/` now runs the ORIGINAL and the port through one input script
+and diffs the recordings frame by frame (README there). Under the port's
+faithful mode (`EZ2_FAITHFUL=1`, implied by a recording: build number, text
+plates, HD pack and the play readouts all off), the first two scripts said:
+
+* **WARNING: pixel-identical**, 600 frames, mean difference 0.00. The
+  original draws the picture with a DirectDraw `Blt`; the port's quad lands
+  on the same pixels, which is also what fixed the half-pixel rule between
+  the two APIs.
+* **TITLE: the original's first frame is fully lit; the port fades in from
+  black over ten frames** (`core.c`'s fader, `FADE_IN_FRAMES`, applied at
+  every screen entry). 93.9% of draws match; the rest is the logo glow's
+  alpha (the port's fade colour rounds to 02020202 where the original has
+  00000000) and the port's own full-screen black fill each frame, which
+  the original never issues. START leaves the title 241 frames after the
+  press on both sides.
+* **MODE SELECT: the countdown digits sit one pixel left (port x 567.5
+  against 568.5) and step one frame late** (`time_3` first drawn on frame 84
+  there, 85 here). The original keeps every tab's plates parked off screen
+  (`casual_*` at x -448, `stco_*` at -421.., `speicalmode_cv2mix` at 575,
+  the turntable notice at 645) for the whole screen; the port draws only
+  the visible tab, so a tab switch's slide-in has nothing to slide.
+  `press_s` fades with alpha 05050505 where the original has 00000000.
+* **Video cannot be verified this way**: the original's video player
+  creates its surface (`VIDEOTEX`) but never draws it under Proton, so a
+  video background is black there and the comparer leaves those frames'
+  pixels out.

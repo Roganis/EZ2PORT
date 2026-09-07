@@ -423,7 +423,8 @@ int main(int argc, char **argv)
             snprintf(hd, sizeof hd, "%s", hd_arg);
         else
             snprintf(hd, sizeof hd, "%s/hd", g_exe_dir[0] ? g_exe_dir : ".");
-        if (hd_arg || ez2_vfs_subdirs(hd, probe, sizeof probe, 1) > 0) {
+        if (!ez2_faithful() &&
+            (hd_arg || ez2_vfs_subdirs(hd, probe, sizeof probe, 1) > 0)) {
             ezHdPackSet(hd);
             printf("hd pack: %s\n", hd);
         }
@@ -446,7 +447,7 @@ int main(int argc, char **argv)
          * in force; g_cfg_saved keeps the file's own value */
         if (lang != g_cfg.language)
             snprintf(g_cfg.language, sizeof g_cfg.language, "%s", lang);
-        if (!text_arg || strcmp(text_arg, "none") != 0)
+        if ((!text_arg || strcmp(text_arg, "none") != 0) && !ez2_faithful())
             n = ez2_textspec_load(g_text_dir, lang);
         if (n)
             printf("native text: %d plates from %s%s%s\n", n, g_text_dir,
@@ -870,7 +871,7 @@ tables_done:
         if (ez2_vfs_resolve(root, "system\\title\\common\\version.ini",
                             vpath, sizeof vpath))
             g_game_version = ez2_ini_int_at(vpath, exe, "GameVersion", 0);
-        if (EZ2PORT_BUILD > 0)          /* the result's ver.str shows the build too */
+        if (EZ2PORT_BUILD > 0 && !ez2_faithful())   /* the result's ver.str shows the build too */
             g_game_version = EZ2PORT_BUILD;
     }
     g_adv_sound = ez2_operator_ini_int(root, exe, "AdvSound", 1);
@@ -926,6 +927,7 @@ tables_done:
 
         if (!select_mode) {
             reset_chart_state();
+            g_screen = "play"; trace_screen();
             rc = play_chart(&o, &res);
         } else {
           /* THE ARCADE LOOP. With --mode the old contract holds: one session
@@ -1282,6 +1284,7 @@ tables_done:
                     o.defer_rank = 1;
                     o.gauge_in   = carry_gauge;
                     reset_chart_state();
+                    g_screen = "play"; trace_screen();
                     if (play_chart(&o, &res) != 0) {
                         /* An unreadable chart is not a played stage. Ask for
                          * the round again rather than burning one. */

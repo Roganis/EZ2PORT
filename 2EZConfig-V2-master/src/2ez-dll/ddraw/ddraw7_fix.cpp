@@ -1,3 +1,7 @@
+// Modified 2026-09-08 by the EZ2DECOMP project (GPL-3.0-or-later): the
+// DrawPrimitive hook reports each draw to the screen oracle
+// (oracle_screen.cpp), and the hook chain is installed when the oracle asks
+// for it. Marked lines; see port/ATTRIBUTION.md.
 /**
  * DDraw7 Fixes/patches for 2nd TraX and onwards
  */
@@ -8,6 +12,7 @@
 #include "hooks.h"
 #include "logger.h"
 #include "settings.h"
+#include "../oracle_screen.h"   // EZ2DECOMP addition
 
 #include <windows.h>
 #include <d3d.h>
@@ -39,6 +44,7 @@ static bool s_force32bpp = false;
 static bool s_force60hz = false;
 static bool s_pointFilter = false;
 static bool s_texelAlignment = false;
+static bool s_oracle = false;   // EZ2DECOMP addition: the draw hook is wanted for its own sake
 
 static PFN_DirectDrawCreateEx g_origDirectDrawCreateEx = nullptr;
 static PFN_SetDisplayMode g_origSetDisplayMode = nullptr;
@@ -49,6 +55,7 @@ static PFN_DrawPrimitive7 g_origDrawPrimitive = nullptr;
 // DrawPrimitive hook — point filtering + texel-to-pixel alignment
 
 static HRESULT STDMETHODCALLTYPE Hooked_DrawPrimitive(IDirect3DDevice7* self, D3DPRIMITIVETYPE type, DWORD fvf, void* vertices, DWORD vertCount, DWORD flags) {
+    OracleScreen::onDrawPrimitive(self, type, fvf, vertices, vertCount);   // EZ2DECOMP addition
     DWORD savedMag = 0, savedMin = 0, savedMip = 0;
     DWORD savedAddrU = 0, savedAddrV = 0;
     bool didFilter = false, didAlign = false, didClamp = false;
@@ -153,7 +160,7 @@ static HRESULT WINAPI Hooked_DirectDrawCreateEx(GUID* lpGuid, LPVOID* lplpDD, RE
             Logger::info("[DDraw7Fix] Hooked IDirectDraw7::SetDisplayMode");
     }
 
-    if ((s_pointFilter || s_texelAlignment) && !g_origDDraw7QueryInterface) {
+    if ((s_pointFilter || s_texelAlignment || s_oracle) && !g_origDDraw7QueryInterface) {   // EZ2DECOMP: || s_oracle
         if (hook_create(vtable[VT::IDirectDraw7::QueryInterface], (void*)Hooked_DDraw7QueryInterface, (void**)&g_origDDraw7QueryInterface))
             Logger::info("[DDraw7Fix] Hooked IDirectDraw7::QueryInterface");
     }
@@ -194,8 +201,9 @@ void DDraw7Fix::install(SettingsManager* settings) {
     s_force60hz      = settings->gameSettings().value("force_60hz", false);
     s_pointFilter    = settings->gameSettings().value("point_filtering", false);
     s_texelAlignment = settings->gameSettings().value("texel_alignment", false);
+    s_oracle         = settings->gameSettings().value("oracle_screen", false);   // EZ2DECOMP addition
 
-    if (!s_force32bpp && !s_force60hz && !s_pointFilter && !s_texelAlignment) return;
+    if (!s_force32bpp && !s_force60hz && !s_pointFilter && !s_texelAlignment && !s_oracle) return;
 
     if (TryHookInline()) {
         Logger::info("[DDraw7Fix] Installed (32bpp=" + std::to_string(s_force32bpp) +

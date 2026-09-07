@@ -61,6 +61,8 @@ struct EzTexture {
     int        smooth;         /* linear + mipmaps: an HD pack or native-text
                                 * texture, which is where WRAP can show */
     int        wrap;           /* the wrap mode currently set on `id` */
+    char       name[160];      /* the game path it was loaded as, for the
+                                * screen oracle's draw record (ezoracle.h) */
 };
 
 /* One texture stage's state, exactly the fields m408130 writes. */
@@ -310,6 +312,8 @@ static void upload_stage_state(void)
     glUniform1i(u_stagecount, count);
 }
 
+static int g_combiner_mode = -1;   /* the last recipe, for the oracle's draw record */
+
 void ezSetCombiner(int mode)
 {
     const CombinerRecipe *r;
@@ -317,6 +321,7 @@ void ezSetCombiner(int mode)
 
     if (mode < 0 || mode >= 16)
         return;                 /* the original's switch has no default either */
+    g_combiner_mode = mode;
     r = &kRecipes[mode];
     for (i = 0; i < r->count; i++) {
         const CombinerWrite *w = &r->writes[i];
@@ -579,6 +584,7 @@ void ezPlatformShutdown(void)
 }
 
 #include "../common/ezinput.h"
+#include "../common/ezoracle.h"
 
 int ezPlatformPump(void)
 {
@@ -614,6 +620,8 @@ int ezPlatformPump(void)
     /* After the queue is drained: the virtual turntable steps, and a
      * synthesised scratch hold that has run out is released. */
     ez2_pad_frame((unsigned int)SDL_GetTicks());
+    if (ez2_oracle_quit_requested())
+        running = 0;
     return running;
 }
 
@@ -702,6 +710,38 @@ void ezPresent(void)
      * its input path running instead of blocking here. */
     if (!ez2_late_gate(t0))
         return;
+    if (ez2_oracle_on()) {
+        /* the frame as drawn, read back BEFORE the swap and handed over
+         * top-down, the way the original's back buffer is dumped */
+        unsigned char *px = 0;
+        if (ez2_oracle_wants_pixels()) {
+            px = (unsigned char *)malloc((size_t)g_out_w * (size_t)g_out_h * 4);
+            if (px) {
+                unsigned char *tmp = (unsigned char *)malloc((size_t)g_out_w * 4);
+                int y;
+                glReadPixels(g_out_x, g_out_y, g_out_w, g_out_h, GL_RGBA,
+                             GL_UNSIGNED_BYTE, px);
+                if (tmp) {
+                    for (y = 0; y < g_out_h / 2; y++) {
+                        unsigned char *a = px + (size_t)y * (size_t)g_out_w * 4;
+                        unsigned char *b = px + (size_t)(g_out_h - 1 - y) * (size_t)g_out_w * 4;
+                        memcpy(tmp, a, (size_t)g_out_w * 4);
+                        memcpy(a, b, (size_t)g_out_w * 4);
+                        memcpy(b, tmp, (size_t)g_out_w * 4);
+                    }
+                    free(tmp);
+                }
+            }
+        }
+        SDL_GL_SwapWindow(g_window);
+        ez2_oracle_frame(px, g_out_w, g_out_h);
+        free(px);
+        t1 = SDL_GetTicksNS();
+        ez2_late_returned(t1);
+        if (g_trace_frames > 0)
+            g_tf_swap += t1 - t0;
+        return;
+    }
     SDL_GL_SwapWindow(g_window);
     t1 = SDL_GetTicksNS();
     ez2_late_returned(t1);
@@ -1028,6 +1068,8 @@ EzTexture *ezTextureLoad(const char *path)
     if (trace)
         t0 = SDL_GetTicksNS();
     t = texture_load_inner(path);
+    if (t && path)
+        SDL_strlcpy(t->name, path, sizeof t->name);
     if (trace)
         fprintf(stderr, "  took %.2f ms at %.1f s\n",
                 (double)(SDL_GetTicksNS() - t0) / 1e6,
@@ -1186,7 +1228,12 @@ EzTexture *ezTextureFromPixels(const void *rgba, int w, int h)
 {
     if (!rgba || w <= 0 || h <= 0)
         return 0;
-    return texture_from_rgba((const unsigned char *)rgba, w, h);
+    {
+        EzTexture *t = texture_from_rgba((const unsigned char *)rgba, w, h);
+        if (t)
+            SDL_strlcpy(t->name, "pixels", sizeof t->name);
+        return t;
+    }
 }
 
 void ezTextureUpdate(EzTexture *t, const void *rgba)
@@ -1211,6 +1258,7 @@ EzTexture *ezTextureSub(EzTexture *atlas, int x, int y, int w, int h)
         return 0;
     t->id     = atlas->id;
     t->parent = atlas->parent ? atlas->parent : atlas;
+    SDL_strlcpy(t->name, t->parent->name, sizeof t->name);
     t->tex_w  = atlas->tex_w;
     t->tex_h  = atlas->tex_h;
     t->w = w;
@@ -1335,6 +1383,18 @@ static void draw_quad(float l, float t, float r, float b,
 
     wrap_for(g_stage_tex[0], u0, v0, u1, v1);
     wrap_for(g_stage_tex[1], u0, v0, u1, v1);
+    if (ez2_oracle_on()) {
+        float xy[8], uv[8];
+        unsigned int c4[4];
+        for (i = 0; i < 4; i++) {
+            xy[i * 2] = xs[i]; xy[i * 2 + 1] = ys[i];
+            uv[i * 2] = us[i]; uv[i * 2 + 1] = vs[i];
+            c4[i] = argb;
+        }
+        ez2_oracle_draw(5, g_stage_tex[0] ? g_stage_tex[0]->name : 0,
+                        g_stage_tex[1] ? g_stage_tex[1]->name : 0,
+                        g_combiner_mode, g_src_blend, g_dst_blend, xy, uv, c4, 4);
+    }
     argb_floats(argb, &cr, &cg, &cb, &ca);
     for (i = 0; i < 4; i++) {
         GLfloat *p = v + i * 10;
@@ -1376,6 +1436,21 @@ void ezDrawQuad(const float *xy8, const float *uv4, unsigned int argb)
 
     wrap_for(g_stage_tex[0], u0, v0, u1, v1);
     wrap_for(g_stage_tex[1], u0, v0, u1, v1);
+    if (ez2_oracle_on()) {
+        float xy[8], uv[8];
+        unsigned int c4[4];
+        for (i = 0; i < 4; i++) {
+            float y = xy8[i * 2 + 1];
+            if (g_flipY)
+                y = 479.0f - y;
+            xy[i * 2] = xy8[i * 2] - 1.0f; xy[i * 2 + 1] = y - 1.0f;
+            uv[i * 2] = us[i]; uv[i * 2 + 1] = vs[i];
+            c4[i] = argb;
+        }
+        ez2_oracle_draw(5, g_stage_tex[0] ? g_stage_tex[0]->name : 0,
+                        g_stage_tex[1] ? g_stage_tex[1]->name : 0,
+                        g_combiner_mode, g_src_blend, g_dst_blend, xy, uv, c4, 4);
+    }
     argb_floats(argb, &cr, &cg, &cb, &ca);
     for (i = 0; i < 4; i++) {
         int c = kStrip[i];
@@ -1421,6 +1496,16 @@ void ezDrawRectV(float left, float top, float right, float bottom,
     const float tops[4] = { 0, 1, 0, 1 };      /* which vertices are the top edge */
 
     flip_edges(&top, &bottom);
+    if (ez2_oracle_on()) {
+        /* the original's strip: (l,b) (l,t) (r,b) (r,t), colour by row */
+        float xy[8] = { left - 1.0f, bottom - 1.0f, left - 1.0f, top - 1.0f,
+                        right - 1.0f, bottom - 1.0f, right - 1.0f, top - 1.0f };
+        float uv[8] = { 0, 1, 0, 0, 1, 1, 1, 0 };
+        unsigned int c4[4] = { bottom_argb, top_argb, bottom_argb, top_argb };
+        ez2_oracle_draw(5, g_stage_tex[0] ? g_stage_tex[0]->name : 0,
+                        g_stage_tex[1] ? g_stage_tex[1]->name : 0,
+                        g_combiner_mode, g_src_blend, g_dst_blend, xy, uv, c4, 4);
+    }
     l = ez_xf_x(left - 1.0f);  r = ez_xf_x(right - 1.0f);
     t = ez_xf_y(top - 1.0f);   b = ez_xf_y(bottom - 1.0f);
     argb_floats(top_argb, &tr, &tg, &tb, &ta);
@@ -1472,6 +1557,16 @@ void ezFillRect(int x, int y, int w, int h, unsigned int argb)
     int top, height;
     double sx, sy;
     float fx0, fx1, fy0, fy1;
+
+    if (ez2_oracle_on()) {
+        /* the DirectDraw COLORFILL: a blit, recorded as type 0 with the
+         * rectangle it was asked for, zero meaning the whole screen */
+        int fw = w ? w : ez_canvas_w(), fh = h ? h : ez_canvas_h();
+        float xy[8] = { (float)x, (float)(y + fh), (float)x, (float)y,
+                        (float)(x + fw), (float)(y + fh), (float)(x + fw), (float)y };
+        unsigned int c4[4] = { argb, argb, argb, argb };
+        ez2_oracle_draw(0, 0, 0, -1, 0, 0, xy, 0, c4, 4);
+    }
 
     /* A zero width or height is "the whole screen" (m40a6a0 substitutes
      * m_width/m_height), or the whole CANVAS under EZ_ANCHOR_CANVAS - which

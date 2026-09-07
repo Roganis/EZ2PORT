@@ -112,6 +112,12 @@ into the drop-in folder with the other font.
 | `2EZConfig-V2-master/src/2ez-dll/dll.cpp` | same path upstream | modified 2026-08-10 (EZ2DECOMP): include + install + shutdown calls for the oracle-trace feature, three lines, each marked |
 | `2EZConfig-V2-master/src/2ez-dll/CMakeLists.txt` | same path upstream | modified 2026-08-10 (EZ2DECOMP): adds `oracle_trace.cpp` and `../ez2/trace.c` to the 2EZ target, marked |
 | `2EZConfig-V2-master/src/2ez-dll/oracle_trace.{h,cpp}` | *(new files, ours)* | the capture hook (docs/oracle-trace.md); written for this tree's hook/logger/settings APIs, GPL-3.0 like everything here |
+| `2EZConfig-V2-master/src/2ez-dll/oracle_screen.{h,cpp}` | *(new files, ours)* | the screen oracle (tools/oracle/README.md): records every present, draw and blit of the running game and drives it from an input script; GPL-3.0 |
+| `2EZConfig-V2-master/src/2ez-dll/screen_trace.{h,cpp}` | same path upstream | modified 2026-09-08 (EZ2DECOMP): a screen observer callback and the current screen's vftable, for the screen oracle; installs when `oracle_screen` asks even without `trace_screens`; marked |
+| `2EZConfig-V2-master/src/2ez-dll/ddraw/ddraw7_fix.cpp` | same path upstream | modified 2026-09-08 (EZ2DECOMP): the DrawPrimitive hook reports each draw to the screen oracle, and the hook chain installs when `oracle_screen` asks; marked lines |
+| `2EZConfig-V2-master/src/2ez-dll/ez2dj-io/ez2dj_io_input.{h,cpp}` | same path upstream | modified 2026-09-08 (EZ2DECOMP): a scripted port state - the input poll stands down and the script's button levels, coin pulses and turntable positions feed the emulated I/O board; marked blocks |
+| `2EZConfig-V2-master/src/2ez-dll/dll.cpp` | same path upstream | modified 2026-09-08 (EZ2DECOMP): install + shutdown for the screen oracle, two marked lines |
+| `2EZConfig-V2-master/src/2ez-dll/CMakeLists.txt` | same path upstream | modified 2026-09-08 (EZ2DECOMP): adds `oracle_screen.cpp` and `../ez2/oscript.c`, marked |
 
 ## Knowledge sources — a different obligation
 

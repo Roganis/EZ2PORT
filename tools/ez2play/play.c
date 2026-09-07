@@ -567,6 +567,10 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
         /* The port's own readouts, kept small and out of the field: the
          * grade and rate, and the windows. This one is pinned to the screen's
          * right edge rather than the field's, so it takes the canvas edge. */
+        if (ez2_faithful()) {
+            (void)last_judge; (void)last_judge_at; (void)ini;
+            return;
+        }
         ezPushAnchor(EZ_ANCHOR_RIGHT);
         ezSetTextScale(g_font_ok ? 1 : 2);
         snprintf(line, sizeof line, "%s %d.%02d%%",

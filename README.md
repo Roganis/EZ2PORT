@@ -321,6 +321,7 @@ The `oracle_ini` test skips itself unless you point it at the real game:
     tools/ez2lights.c     find a cabinet's lamp outputs and bind them
     tools/ez2input.c      find a controller's buttons and axes, and bind them
     tools/ez2bga.c        draws a .str background clip; dumps a .scr timeline
+    tools/vsr/            upscale the .spv movies into the HD pack (ComfyUI)
     tools/ez2gfxdemo.c    drives the platform seam; also the headless smoke test
     tests/                golden-file (self-contained) and oracle (skippable)
     platform/platform.h   the seam - everything the game needs from the machine
@@ -422,7 +423,6 @@ everything else still comes from the game tree, which is never modified.
 `tools/hdpack.py` builds one, with any PNG-to-PNG upscaler or a plain
 resample; `UPSCALING.md` has the details and the other routes considered.
 
-## Native text
 The pack carries the **movies** too, under the same rule with the extension
 swapped: `Video/10chiara/10chiara.spv` is answered by the pack's
 `Video/10chiara/10chiara.mp4`, and the screens' looping backdrops
@@ -438,6 +438,7 @@ video and puts it back as frames, so the pack holds temporally coherent
 texels while the `.str` keeps driving playback unchanged (`UPSCALING.md`
 section 13).
 
+## Native text
 
 The select's category strip, the version badge under a title, the stage
 plates and the countdown's two lines are no longer bitmaps: `text/` beside
@@ -500,6 +501,21 @@ song select never reads it: it formats the key into a path and loads a picture
 Expect a **3-second lead-in**, and note that a chart's first note can be much
 later still - this one starts at 12.6 s. Both are printed at startup, along
 with that chart's own judgement windows, so nothing has to be guessed at.
+
+## Testing against the running original, alone
+
+`tools/oracle/` drives the ORIGINAL (through the launcher's injected DLL)
+and the port through one input script, records what each drew - every
+quad, every blit, the pixels - and diffs the two frame by frame:
+
+    tools/oracle/oracle.py both tools/oracle/scripts/mode.osc --run mode
+
+The report names the texture, the offset and the frame of every
+difference. The port runs in FAITHFUL mode for it (`EZ2_FAITHFUL=1`): the
+build number on the title, the native text plates, the HD pack and the
+play readouts are switched off together, so a reported difference is a
+defect and not a choice. `tools/oracle/README.md` has the design and the
+conventions it measured (screen names, the half pixel, pacing).
 
 ## Seeing a screen WITHOUT opening a window
 

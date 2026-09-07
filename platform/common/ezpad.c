@@ -397,6 +397,23 @@ static void tt_move(int tt, int units, unsigned int now)
 
 /* The hold expiring is not an event anything sends, so it is checked once a
  * frame. Called from ez2_pad_frame. */
+/* THE SCRIPTED TURNTABLE (ezoracle.c): the screen oracle moves a side by
+ * whole units a frame, as an encoder would. A side nothing is bound to is
+ * bound to the script - as an axis, so the menus' accumulator (which skips
+ * the virtual wheel) sees it. */
+void ez2_pad_script_move(int tt, int units, unsigned int now)
+{
+    if (tt < 0 || tt >= EZ_TT_COUNT)
+        return;
+    if (!g_tt[tt].bound || g_tt[tt].spec.kind == EZ2_BIND_VTT) {
+        memset(&g_tt[tt], 0, sizeof g_tt[tt]);
+        g_tt[tt].bound = 1;
+        g_tt[tt].pos = 128;
+        g_tt[tt].spec.kind = EZ2_BIND_AXIS;
+    }
+    tt_move(tt, units, now);
+}
+
 static void tt_expire(int tt, unsigned int now)
 {
     turntable *t = &g_tt[tt];

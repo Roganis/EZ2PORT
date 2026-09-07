@@ -6,6 +6,10 @@ add_library(2EZ SHARED
     crash_log.cpp
     screen_trace.cpp
     oracle_trace.cpp
+    oracle_screen.cpp
+    # EZ2DECOMP addition (2026-09-08): the screen oracle's input script, one
+    # interpreter shared with the port (port/ez2/oscript.c).
+    ${CMAKE_SOURCE_DIR}/../ez2/oscript.c
     # EZ2DECOMP addition: the oracle-trace wire format, shared VERBATIM with
     # the replay tool (port/tools/ez2trace) so the two cannot drift. This
     # vendored tree lives inside port/, so the relative path is stable.

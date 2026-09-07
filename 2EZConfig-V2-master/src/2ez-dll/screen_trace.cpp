@@ -41,6 +41,11 @@ PFN_PlayerCount g_playerCount = nullptr;
 uintptr_t g_base = 0;
 int       g_depth = 0;
 
+// EZ2DECOMP addition (2026-09-08): the screen oracle listens to the same
+// hook - a screen stack so the current screen survives a nested one.
+ScreenTrace::Observer g_observer = nullptr;
+unsigned g_stack[16];
+
 // Names for the screens we have identified, so the log reads in English.
 const char* screenName(unsigned vft) {
     switch (vft) {
@@ -59,6 +64,8 @@ int __attribute__((thiscall)) HookedRun(void* screen, void* profile) {
     const unsigned vft = screen ? *reinterpret_cast<unsigned*>(screen) : 0;
     const DWORD t0 = timeGetTime();
     const int depth = g_depth++;
+    if (depth < 16) g_stack[depth] = vft;
+    if (g_observer) g_observer(vft, 1, depth);
 
     char buf[192];
     _snprintf(buf, sizeof(buf), "[Screen] %*s> enter vft=0x%08X %s players=%d",
@@ -70,6 +77,7 @@ int __attribute__((thiscall)) HookedRun(void* screen, void* profile) {
     const int rc = g_origRun(screen, profile);
 
     --g_depth;
+    if (g_observer) g_observer(vft, 0, depth);
     _snprintf(buf, sizeof(buf), "[Screen] %*s< exit  vft=0x%08X %s  rc=%d  %lu ms",
               depth * 2, "", vft, screenName(vft), rc,
               static_cast<unsigned long>(timeGetTime() - t0));
@@ -83,8 +91,18 @@ int __attribute__((thiscall)) HookedRun(void* screen, void* profile) {
 
 namespace ScreenTrace {
 
+void setObserver(Observer fn) { g_observer = fn; }
+
+unsigned currentVft() {
+    return g_depth > 0 && g_depth <= 16 ? g_stack[g_depth - 1] : 0;
+}
+
 void install(SettingsManager* settings, const std::string& gameId) {
-    if (!settings || !settings->gameSettings().value("trace_screens", false)) {
+    if (!settings) return;
+    // EZ2DECOMP: the screen oracle needs this hook whether or not the log
+    // wants the lifecycle lines.
+    if (!settings->gameSettings().value("trace_screens", false) &&
+        !settings->gameSettings().value("oracle_screen", false)) {
         return;
     }
     if (gameId != "ez2ac_fn_ex") {

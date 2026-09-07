@@ -16,6 +16,7 @@
 #include "crash_log.h"
 #include "screen_trace.h"
 #include "oracle_trace.h"   // EZ2DECOMP addition - see the file's header
+#include "oracle_screen.h"  // EZ2DECOMP addition (2026-09-08) - the screen oracle
 #include "ez2dancer_io.h"
 #include "sabin_io.h"
 #include "bindings.h"
@@ -123,6 +124,7 @@ static DWORD WINAPI InitThread(void*) {
         FramePacing::install(s_settings, s_gameId);
         ScreenTrace::install(s_settings, s_gameId);
         OracleTrace::install(s_settings, s_gameId);  // EZ2DECOMP addition
+        OracleScreen::install(s_settings, s_gameId); // EZ2DECOMP addition (2026-09-08)
     }
 
 
@@ -272,6 +274,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID) {
         CreateThread(nullptr, 0, reinterpret_cast<LPTHREAD_START_ROUTINE>(InitThread), nullptr, 0, nullptr);
     } else if (reason == DLL_PROCESS_DETACH) {
         OracleTrace::shutdown();  // EZ2DECOMP addition - flush the trace
+        OracleScreen::shutdown(); // EZ2DECOMP addition (2026-09-08)
         hooks_shutdown();
     }
     return TRUE;

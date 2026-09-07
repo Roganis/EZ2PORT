@@ -484,7 +484,7 @@ int run_title(const char *root, const char *exe, const char *shot,
          * the repository's commit count, 1510 reading "15.10") - the number
          * on the title tracks the executable, not the data (the owner,
          * 2026-09-06). Built without git it is 0 and the data's stays. */
-        if (EZ2PORT_BUILD > 0)
+        if (EZ2PORT_BUILD > 0 && !ez2_faithful())
             vn = EZ2PORT_BUILD;
         if (ez2_vfs_resolve(root,
                             vn > 999 ? "system\\title\\common\\ver_over.str"

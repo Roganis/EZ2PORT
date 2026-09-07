@@ -20,6 +20,10 @@ add_library(ez2platform_gl STATIC
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezlight.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezpad.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezlate.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezoracle.c
+  # the screen oracle's input script, ONE interpreter shared with the
+  # injected 2EZ.dll (2EZConfig-V2-master/src/2ez-dll/oracle_screen.cpp)
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../ez2/oscript.c
 )
 target_include_directories(ez2platform_gl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 # ez2core for the .abm decoder: textures load straight from the game's own
