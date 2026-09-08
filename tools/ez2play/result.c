@@ -893,6 +893,7 @@ int run_game_over(const char *root, const char *mode_name,
         fill_screen(0xff000000);
         ez2_bga_clip_draw(clip, (total > 0 && frames >= total) ? total - 1
                                                                 : frames);
+        credit_plate_draw(root);          /* measured: on every game-over frame */
         draw_fade(level);
         ezEndFrame();
         if (frame_limit > 0 && frames == frame_limit - 1)

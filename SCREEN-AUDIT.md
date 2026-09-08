@@ -723,7 +723,15 @@ latency (corrected since: 0 ms, KOOL 110 / MISS 0). Then:
   never draws here - is not drawn on this face. Ranking draw match 59.9%
   -> 95.3%; the entry's first sixty frames match frame for frame. (The
   134 vs 191 frame lengths are the two sides' shutdown tails after the
-  script's quit, not a difference in the screen.)
+  script's quit, not a difference in the screen.) With a typed name
+(ranking5k: A, A, START at 540): the entry reads NO input before state 3
+(the original ignored a START on its first frame and ran the whole
+course; the port confirmed an empty name at once), and a scripted press
+delivered down-and-up on one frame had its up taken for switch chatter
+by the port's 8 ms debounce, leaving START down and the confirm at 540
+without an edge - forced (scripted) edges now bypass the debounce.
+Ranking 987 vs 986 frames, draw match 92.5%. The game-over screen draws
+the credit plate the original has on every frame (32% -> 65%).
 * **RESULT.** The original writes the mode name (5K ONLY) at the top
   right; the port writes "1st Stage" there a second time. The level reads 2
   on the original and 1 on the port. The grade plate is silver on the

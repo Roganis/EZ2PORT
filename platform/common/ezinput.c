@@ -361,7 +361,21 @@ void ez2_input_channel(int channel, int down, unsigned int time_ms)
     if (channel < 0 || channel >= EZ_IN_COUNT)
         return;
     g_forced[channel] = (down != 0);
-    resolve(channel, time_ms);
+    /* NO DEBOUNCE ON A FORCED EDGE. A scripted press is exact by
+     * definition, and the oracle's script can deliver a press's down and
+     * up on the SAME frame (a press at a screen's first frame): the up was
+     * taken for chatter, START stayed down, and the next START never made
+     * an edge - the name entry's confirm at frame 540 of ranking5k was
+     * lost that way (2026-09-08). */
+    {
+        int now = level(channel);
+
+        if (now != g_down[channel]) {
+            g_last_edge[channel] = time_ms ? time_ms : 1;
+            g_down[channel] = now;
+            emit(channel, now, time_ms);
+        }
+    }
 }
 
 /* ---- the seam ----------------------------------------------------------- */

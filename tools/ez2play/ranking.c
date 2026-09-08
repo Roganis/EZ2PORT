@@ -666,6 +666,12 @@ int run_name_entry(const char *root, const char *mode_name,
         frames++;
 
         nev = menu_events(ev, 32, TT_NAME_ENTRY);
+        /* NOTHING IS READ BEFORE STATE 3. The intro (state 0) and the fade
+         * (state 1) take no input - measured on ranking5k: a START on the
+         * entry's first frame left the original's entry untouched for its
+         * whole course, where the port confirmed an empty name at once. */
+        if (entry_fl < RANK_FADE_IN)
+            nev = 0;
         for (k = 0; k < nev; k++) {
             int ci;
 
