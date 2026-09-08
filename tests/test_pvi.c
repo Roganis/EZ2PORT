@@ -120,7 +120,15 @@ static void test_sample(void)
     check(p.target.count == 2 && p.target.bars[1].x == 41 && p.target.bars[1].h == 32 &&
           strcmp(p.target.bars[1].tex, "system\\target\\target_circle_") == 0,
           "[TargetBar]: one entry per Coord");
-    check(p.unknown_sections == 1, "an unmodelled section is counted, not rejected");
+    /* [RubyGauge] USED TO BE THE UNMODELLED ONE HERE, and this asserted that
+       an unknown section is counted rather than rejected. It is modelled now
+       (Panel::m42ce40 @0x42ce40 - the port draws the Ruby gauge's items from
+       it), so the sample has no unknown section left; the fixture keeps its
+       stray `Whatever=3` key, which is skipped inside a section the parser
+       does know. */
+    check(p.ruby.present && p.ruby.enable,
+          "[RubyGauge] is parsed, not skipped");
+    check(p.unknown_sections == 0, "and nothing in the sample is unmodelled");
     check(ez2_pvi_parse("Enable=1\n", 8, &p) == 0, "no [General] is not a .pvi");
 }
 

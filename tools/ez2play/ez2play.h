@@ -398,6 +398,19 @@ typedef struct {
     EzTexture      *cv2_panel, *cv2_panel_m;
     EzTexture      *cv2_lv[10];
     int             cv2_tried;
+    /* AND THE REST OF ITS SCREEN. m4391b0's tail draws a list bar and its
+     * thumb; m439dc0 @0x439dc0 ticks three charts of its own - the disc
+     * (CV2Mix\Disc\tglevelicon.str, whose cell 4 carries the cursor
+     * song's cv2disc plate) and the four-dial effector readout
+     * (CV2Mix\modeselect\effector\effector.str) are two of them - and
+     * then paints a 64x64 countdown out of CV2Mix\ModeSelect\Time
+     * instead of the keys screen's 32x32 one. */
+    ez2_bga_clip   *cv2_disc;
+    ez2_bga_clip   *cv2_fx;
+    EzTexture      *cv2_bar, *cv2_cursor;
+    EzTexture      *cv2_time[10], *cv2_time_m[10];
+    int             cv2_disc_for;            /* the cursor its cell shows */
+    int             cv2_disc_frame;          /* reset by a cursor step */
     /* The "uses keys" panel's mask and its three per-mode plates. */
     EzTexture      *ukey_mask, *ukey[3];
     int             ukey_tried, ukey_fade;
@@ -733,6 +746,7 @@ void draw_texture_rot(EzTexture *t, float x, float y, float w, float h, float an
 void order_by_allsong(const char *root, const char *mode_name, const char *exe, ez2_songdb *db);
 void seed_page(const ez2_songdb *full, int cat, ez2_songdb *page);
 void timefont_draw(int value);
+void cv2_timefont_draw(SelectState *st, int value);
 void timecount_play(const char *root);
 void timefont_free(void);
 int run_select(ez2_songdb *db, const ez2_songdb *full, const char *root, const char *mode_name, SelectState *st, ez2_song_chart *out, int frame_limit, const char *shot, int auto_pick, int stage, int rounds);

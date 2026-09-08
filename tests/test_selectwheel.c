@@ -339,9 +339,14 @@ static void test_name_rail(void)
           "the topmost row is dim (bright = d)");
     check(ez2_select_rail_place(&w, 30, &r) == 1 && r.bright == 155,
           "and the bottom ones fade back out (1455 - d)");
+    /* AND THE BOTTOM OF THE RAIL GOES NEGATIVE TOO, for the same reason the
+       CV2 page's does: `1455 - (int)d` against a cull that stops at 1500.
+       The function's own comment has said so since it was written; this
+       check still asserted a byte and had been failing on it. */
     for (k = 0; k < ez2_select_rail_slots(&w); k++)
         if (ez2_select_rail_place(&w, k, &r))
-            check(r.bright >= 0 && r.bright <= 255, "brightness stays a byte");
+            check(r.bright >= -45 && r.bright <= 255,
+                  "brightness is a byte at the top and runs to -45 at the bottom");
 
     /* A SHORT LIST REPEATS. Under 30 entries the walk runs count*60 slots
        with a wider wrap, so the rail stays full instead of showing ten
@@ -419,10 +424,16 @@ static void test_cv2_page(void)
     /* Both ends fade, on this page's own numbers. */
     check(ez2_select_cv2_place(&w, 18, &c) == 1 && c.bright == 100,
           "the top panel is dim (bright = d)");
+    /* THE BOTTOM OF THE RUN GOES NEGATIVE AND THE ORIGINAL KEEPS IT. The
+       fade past d == 900 is `1155 - (int)d` and d runs to 1200, so the last
+       panel asks for -45; m4324b0 @0x4324b0 ORs the value into itself rather
+       than packing four bytes, so -45 comes out 0xffffffd3 - which is what
+       the original draws its bottom row with (measured, playcv2_hits). A
+       clamp to zero made that row invisible in the port. */
     for (k = 0; k < ez2_select_cv2_slots(&w); k++)
         if (ez2_select_cv2_place(&w, k, &c))
-            check(c.bright >= 0 && c.bright <= 255,
-                  "brightness stays a byte");
+            check(c.bright >= -45 && c.bright <= 255,
+                  "brightness is a byte at the top and runs to -45 at the bottom");
 
     /* And it is NOT the keys page: same wheel, different answers. */
     {

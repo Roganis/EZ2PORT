@@ -370,9 +370,13 @@ int ez2_select_cv2_place(const ez2_select_wheel *w, int slot,
          * and with the same answer: every neighbouring arm gives 255 here. */
         out->bright = 0xff;
     }
-    if (out->bright < 0)
-        out->bright = 0;
-
+    /* AND IT IS NOT CLAMPED. `1155 - (int)d` goes negative for the last
+     * panel of the run - d reaches 1200, so bright bottoms out at -45 - and
+     * the original does not fence it: m4324b0 @0x4324b0 builds the colour by
+     * OR-ing the value into itself four times, which for -45 leaves
+     * 0xffffffd3 rather than a byte. Measured on the original's own bottom
+     * row (playcv2_hits, the CV2 select): 0xffffffd3, where a clamp to zero
+     * had the port drawing that row invisible. */
     /* One chained run, written in the original's order - no cosine. */
     out->y = d * 0.390625f + 10.0f + 34.0f - 112.0f + 25.3f;
     out->x = CV2_X;

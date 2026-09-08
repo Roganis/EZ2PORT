@@ -818,9 +818,66 @@ What remains open on CV2 is the oracle's anchor, not the port.
 The CV2 SONG SELECT is its own screen with its own art (measured
 2026-09-08): a vertical list of 256x32 song-name plates at x -6 (y 52,
 130, 170, 209...), the 0-backpanel plates, a 64x64 time00 timer plate
-at 565,-1, ef_mask and cv2disc_mask; the port draws it with the keys
-select's layout (lv_ digits at y 211, time_ digits at 589,19). Draw
-match 44% / 30% on its two visits. Still to do, as a screen of its own.
+at 565,-1, ef_mask and cv2disc_mask; the port drew it with the keys
+select's layout (lv_ digits at y 211, time_ digits at 589,19).
+
+**FIXED 2026-09-08, and the screen carried seven separate faults.**
+Draw match 37% -> **97.1%** on the first visit (1038 frames against
+1037), 32% -> 87% on the two after it, and the whole session now runs
+the original's own screen sequence - three stages, GAME OVER and the
+title - where the port used to reach one stage and a result.
+
+1. **The wheel was in the wrong order.** The ctor @0x435390 seeds the
+   page from a category only for the modes that have the genre strip
+   (`if (f78 != 6 && != 7 && != 8 && != 9 && != 0xc)`,
+   ../../src/songselectctor.cpp:894), and the pager @0x4445c0 carries
+   the same test - so CV2 never calls m435070 and its wheel IS the
+   entry table, built from `stage.ini`'s ALLSONG (1..99). The port
+   opened it on the ALL bank, whose own order is not 1..99: its first
+   row was key "92" (11ambit) where the original's is key "1" (7top).
+   CV2's "level" column is the song NUMBER, so the original's wheel
+   reads 1, 2, 3... straight down the screen and the mistake is
+   visible without a diff. Fixing the order also fixed the disc art,
+   which is indexed by loop position, and the chart the stage plays.
+2. **The disc and the effector readout were missing.** m439dc0
+   @0x439dc0 ticks two charts of its own: `CV2Mix\Disc\tglevelicon.str`
+   (three masks, the cursor song's `cv2disc_%02d` in cell 4, and the
+   `o_disc_glow` halo) and
+   `CV2Mix\modeselect\effector\effector.str` (four 47x47 dials at
+   y 380, cells 5..8 from efbp / efnote / efSpeed / efR). The disc
+   chart restarts on a cursor step and, once done, loops from frame 61
+   over its PERIOD - measured against the original's own glow alpha,
+   which holds pose 180 before jumping back.
+3. **The countdown was the keys screen's.** CV2 paints 64x64 glyphs
+   from `CV2Mix\ModeSelect\Time` at (566,0) and (526,0), mask under
+   blend (9,6) then plate under (2,2), never the 32x32 pair at (590,20).
+4. **The fade-in is 51 frames, not 9.** Its fade quad goes from alpha 1
+   at +5 a frame; the keys screens do +30. Everything keyed on the
+   fade moved with it: the countdown first ticks at frame 111 here and
+   69 on a keys select, both exactly 60 after the fade ends.
+5. **Input was read during the fade.** The original ignored white keys
+   at frames 13, 29, 48 and 50 of its later selects and took the one at
+   82/84; the port took the first and left the screen 80 frames early.
+6. **The seat plates come from CV2's own tree** - 256-wide, at (0,448)
+   and (384,448), not the shared 128-wide pair at (-12,445)/(506,445).
+7. **The exit eyecatch was skipped.** The port ran it for every mode but
+   CV2, which is 87 frames of the screen's length: one picture,
+   `CV2Mix\eyecatch\<stripped name>.bmp` at 1024x512 under blend (2,1)
+   with neither the stage mask nor the stage plate, 26 frames of fade
+   at ten a tick and 60 of hold.
+
+Also corrected while measuring it: the CV2 page's brightness is NOT
+clamped at zero. `1155 - (int)d` bottoms out at -45 for the last panel
+and m4324b0 @0x4324b0 ORs the value into itself rather than packing
+four bytes, so the original's bottom row is 0xffffffd3 where the port's
+clamp drew it invisible. The rail page's own comment had said the same
+since it was written and its unit test still asserted a byte - it had
+been failing on that.
+
+Left on this screen: two draws of `effector_judgechange` that the
+original makes at alpha 0 all through (invisible, and its meaning is
+unread), and the fade itself, which the original draws as a textured
+quad and the port as an untextured fill.
 
 ### Three silent stages: when a stage ends
 

@@ -329,8 +329,17 @@ void select_free(SelectState *st)
 
         if (st->cv2_panel)   { ezTextureFree(st->cv2_panel);   st->cv2_panel = 0; }
         if (st->cv2_panel_m) { ezTextureFree(st->cv2_panel_m); st->cv2_panel_m = 0; }
-        for (cv = 0; cv < 10; cv++)
+        for (cv = 0; cv < 10; cv++) {
             if (st->cv2_lv[cv]) { ezTextureFree(st->cv2_lv[cv]); st->cv2_lv[cv] = 0; }
+            if (st->cv2_time[cv]) { ezTextureFree(st->cv2_time[cv]); st->cv2_time[cv] = 0; }
+            if (st->cv2_time_m[cv]) { ezTextureFree(st->cv2_time_m[cv]); st->cv2_time_m[cv] = 0; }
+        }
+        if (st->cv2_bar)    { ezTextureFree(st->cv2_bar);    st->cv2_bar = 0; }
+        if (st->cv2_cursor) { ezTextureFree(st->cv2_cursor); st->cv2_cursor = 0; }
+        if (st->cv2_disc)   { ez2_bga_clip_free(st->cv2_disc); st->cv2_disc = 0; }
+        if (st->cv2_fx)     { ez2_bga_clip_free(st->cv2_fx);   st->cv2_fx = 0; }
+        st->cv2_disc_for = -1;
+        st->cv2_disc_frame = 0;
         st->cv2_tried = 0;
         st->ukey_tried = 0;
         st->ukey_fade = 0;
@@ -1249,6 +1258,56 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                          "System\\CV2Mix\\modeselect\\Lvfont\\lv_%02d.bmp",
                          lv);
                 st->cv2_lv[lv] = ezTextureLoad(lp);
+                snprintf(lp, sizeof lp,
+                         "System\\CV2Mix\\ModeSelect\\Time\\time%02d.bmp", lv);
+                st->cv2_time[lv] = ezTextureLoad(lp);
+                snprintf(lp, sizeof lp,
+                         "System\\CV2Mix\\ModeSelect\\Time\\time%02d_mask.bmp", lv);
+                st->cv2_time_m[lv] = ezTextureLoad(lp);
+            }
+            st->cv2_bar = ezTextureLoad(
+                "System\\CV2Mix\\modeselect\\o_ListBar.bmp");
+            st->cv2_cursor = ezTextureLoad(
+                "System\\CV2Mix\\modeselect\\o_ListCursor.bmp");
+            st->cv2_disc_for = -1;
+            st->cv2_disc_frame = 0;
+            if (root) {
+                char cp[2048];
+
+                /* THE DISC AND THE READOUT ARE CHARTS, not hand-placed
+                 * sprites: m439dc0 @0x439dc0 ticks m_bf05c and m_bf278
+                 * every frame (../../src/songselect.cpp) and the ctor
+                 * @0x435390 attaches these two files to them
+                 * (../../wip/songselect-ctor.cpp's manifest). */
+                if (ez2_vfs_resolve(root,
+                                    "system\\CV2Mix\\Disc\\tglevelicon.str",
+                                    cp, sizeof cp))
+                    st->cv2_disc = ez2_bga_clip_open(cp);
+                if (ez2_vfs_resolve(root,
+                        "system\\CV2Mix\\modeselect\\effector\\effector.str",
+                        cp, sizeof cp))
+                    st->cv2_fx = ez2_bga_clip_open(cp);
+            }
+            /* THE FOUR DIALS, cells 5..8 of the readout - inputCV2Mix
+             * @0x441fa0's tail (../../src/songselectinput.cpp:4161):
+             *
+             *   cell 8  efR_%02d      [g_37dcecc]   reverse
+             *   cell 7  efSpeed_%02d  [g_37dcef8]   the 0..20 speed index
+             *   cell 6  efnote_%02d   [g_37dcea4]   note skin
+             *   cell 5  efbp_%02d     [g_1b2eb7c]   the BP readout
+             *
+             * The port has no CV2 option dial on this screen, so every
+             * plate is the one the original shows on entry - measured on
+             * playcv2_hits: efbp_01, efnote_01, efSpeed_02, efR_01. */
+            if (st->cv2_fx) {
+                ez2_bga_clip_set_texture(st->cv2_fx, 5, 0,
+                    "System\\cv2mix\\modeselect\\effector\\efbp_01.bmp");
+                ez2_bga_clip_set_texture(st->cv2_fx, 6, 0,
+                    "System\\cv2mix\\modeselect\\effector\\efnote_01.bmp");
+                ez2_bga_clip_set_texture(st->cv2_fx, 7, 0,
+                    "System\\cv2mix\\modeselect\\effector\\efSpeed_02.bmp");
+                ez2_bga_clip_set_texture(st->cv2_fx, 8, 0,
+                    "System\\cv2mix\\modeselect\\effector\\efR_01.bmp");
             }
         }
 
@@ -1311,8 +1370,65 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                                  c.y + EZ2_CV2_LEVEL_DY, 32.0f, 32.0f, col);
             }
         }
+        /* m4391b0's own tail, after the rows: the list bar at (23,89) under
+         * blend (2,1) with an alpha-less white - the plate is opaque, the
+         * colour only tints it - and the thumb over it, riding the scroll.
+         *   f_20c640 = f_c4 / count, capped 96;  y = f_20c640 * 2.65 + 90
+         * (../../src/songselectcv2page.cpp:83-92). */
+        if (st->cv2_bar) {
+            ezSetBlend(2, 1);
+            draw_texture(st->cv2_bar, 23.0f, 89.0f, 0.0f, 0.0f, 0x00ffffffu);
+        }
+        if (st->cv2_cursor) {
+            float f = wheel->count > 0
+                ? wheel->scroll / (float)wheel->count : 0.0f;
+
+            if (f >= 96.0f)
+                f = 96.0f;
+            ezSetBlend(2, 2);
+            draw_texture(st->cv2_cursor, 24.0f, f * 2.65f + 90.0f,
+                         0.0f, 0.0f, 0xffffffffu);
+        }
         if (layout && ez2_bga_clip_frames(layout) > 0)
             ez2_bga_clip_draw(layout, frames % ez2_bga_clip_period(layout));
+        /* The effector readout - four 47x47 dials at y 380, x 426..611 -
+         * and then the disc. Both are charts m439dc0 ticks after the page
+         * (../../src/songselect.cpp:105). */
+        if (st->cv2_fx && ez2_bga_clip_frames(st->cv2_fx) > 0)
+            ez2_bga_clip_draw(st->cv2_fx,
+                              frames % ez2_bga_clip_period(st->cv2_fx));
+        if (st->cv2_disc && ez2_bga_clip_frames(st->cv2_disc) > 0) {
+            int n = ez2_bga_clip_period(st->cv2_disc);
+            int f;
+
+            /* THE DISC'S PLATE IS THE CURSOR SONG'S, and the chart RESTARTS
+             * on a step: m4391b0 sets cell 4 from the entry's own texture
+             * every tick and inputCV2Mix @0x441fa0 calls m_bf05c.reset()
+             * whenever the cursor moved. The plate itself is a NUMBERED
+             * generic - the ctor takes `cv2disc_%02d` by loop position, not
+             * by song key (../../src/songselectctor.cpp:858). */
+            if (st->cv2_disc_for != wheel->cursor) {
+                char dp[256];
+
+                snprintf(dp, sizeof dp,
+                         "system\\CV2Mix\\Disc\\cv2disc_%02d.bmp",
+                         wheel->cursor + 1);
+                ez2_bga_clip_set_texture(st->cv2_disc, 4, 0, dp);
+                st->cv2_disc_for = wheel->cursor;
+                st->cv2_disc_frame = 0;
+            }
+            /* `if (isDone()) seek(0x3d)` - the slide-in runs to the chart's
+             * last pose and the glow's pulse then loops from 61
+             * (songselectcv2page.cpp:80). Measured on the original's glow
+             * alpha: it holds pose 180 - the file's last - and only then
+             * jumps back to 61, so the wrap is over the PERIOD (181), not
+             * the frame count, and the cycle is 120 frames. */
+            f = st->cv2_disc_frame;
+            if (f >= n)
+                f = n > 61 ? 61 + (f - n) % (n - 61) : 0;
+            ez2_bga_clip_draw(st->cv2_disc, f);
+            st->cv2_disc_frame++;
+        }
         ezSetBlend(5, 6);
     } else if (native && wheel) {
         int ci;
@@ -2061,6 +2177,32 @@ void timefont_draw(int value)
                      0xffffffff);
 }
 
+/* CV2MIX COUNTS DOWN IN ITS OWN 64x64 GLYPHS, and not through drawCounter:
+ * its update arm is m439dc0 @0x439dc0 (../../src/songselect.cpp:105), which
+ * paints the mask run under blend (9,6) and the solid run under (2,2) at
+ * (566,0) and (526,0), always from f_bfd48 - there is no difficulty page on
+ * this screen to give the expired ten-second count a use. */
+void cv2_timefont_draw(SelectState *st, int value)
+{
+    if (value < 0)
+        value = 0;
+    ezSetCombiner(0);
+    ezSetBlend(9, 6);
+    if (st->cv2_time_m[value % 10])
+        draw_texture(st->cv2_time_m[value % 10], 566.0f, 0.0f, 64.0f, 64.0f,
+                     0xffffffff);
+    if (st->cv2_time_m[value / 10 % 10])
+        draw_texture(st->cv2_time_m[value / 10 % 10], 526.0f, 0.0f, 64.0f,
+                     64.0f, 0xffffffff);
+    ezSetBlend(2, 2);
+    if (st->cv2_time[value % 10])
+        draw_texture(st->cv2_time[value % 10], 566.0f, 0.0f, 64.0f, 64.0f,
+                     0xffffffff);
+    if (st->cv2_time[value / 10 % 10])
+        draw_texture(st->cv2_time[value / 10 % 10], 526.0f, 0.0f, 64.0f,
+                     64.0f, 0xffffffff);
+}
+
 void timecount_play(const char *root)
 {
     if (!g_snd_timecount) {
@@ -2092,20 +2234,37 @@ void timefont_free(void)
  * `Stage_1.bmp` (2,2), fading in from black ten a tick (phase 8), then held
  * sixty ticks (phase 9, `f_a0 >= 0x3c`) before the hand-over. The radio
  * family and CV2 pick their own pictures; the radio page runs run_eyecatch
- * for stage 1 instead. */
-static void select_eyecatch(const char *root, const char *song_key,
-                            int frame_limit, const char *shot)
+ * for stage 1 instead.
+ *
+ * CV2 RUNS IT TOO, and the port used to skip it. Measured on playcv2_hits:
+ * the original's select screen is 1038 frames where the port's was 951, and
+ * the missing 87 are exactly this - 26 of fade at ten a tick and 60 of hold.
+ * It draws ONE picture, `system\CV2Mix\eyecatch\<name>.bmp` at 1024x512
+ * over the whole screen under blend (2,1), with neither the stage mask nor
+ * the stage plate; and it is keyed by the song's stripped NAME, as every
+ * other CV2 asset is, not by the numeric key. */
+static void select_eyecatch(const char *root, const ez2_song_entry *e,
+                            int cv2, int frame_limit, const char *shot)
 {
     char rel[300];
     EzTexture *pic, *mask, *plate;
     int level = 0, hold = 0, frames = 0;
 
     (void)root;
-    if (!ez2_usersongs_asset(song_key, "Eyecatch", rel, sizeof rel))
-        snprintf(rel, sizeof rel, "system\\eyecatch\\%s.bmp", song_key);
+    if (cv2) {
+        char stem[160];
+
+        snprintf(stem, sizeof stem, "%s", e->name[0] ? e->name : e->key);
+        strip_variant(stem);
+        snprintf(rel, sizeof rel, "system\\CV2Mix\\eyecatch\\%s.bmp", stem);
+    } else if (!ez2_usersongs_asset(e->key, "Eyecatch", rel, sizeof rel)) {
+        snprintf(rel, sizeof rel, "system\\eyecatch\\%s.bmp", e->key);
+    }
     pic = ezTextureLoad(rel);
-    mask = ezTextureLoad("system\\Channel_Eyecatch\\common\\Stage_Mask.bmp");
-    plate = ezTextureLoad("system\\Channel_Eyecatch\\common\\Stage_1.bmp");
+    mask = cv2 ? 0
+         : ezTextureLoad("system\\Channel_Eyecatch\\common\\Stage_Mask.bmp");
+    plate = cv2 ? 0
+          : ezTextureLoad("system\\Channel_Eyecatch\\common\\Stage_1.bmp");
     if (!pic && !mask && !plate)
         return;
     while (ezPlatformPump()) {
@@ -2144,6 +2303,14 @@ static void select_eyecatch(const char *root, const char *song_key,
 }
 
 static ez2_bga_clip *seat_p1, *seat_p2, *wait_p2;   /* the seat plates, see run_select */
+/* WHICH TREE THEY CAME FROM. CV2Mix ships its own copies under
+ * System\CV2Mix\Common and they are not the shared ones: measured on
+ * playcv2_hits, its player plate is 256 wide at (0,448) where the shared one
+ * is 128 at (-12,445), and its wait plate sits at (384,448) rather than
+ * (506,445). The clips are held across screens, so the tree they were opened
+ * from has to be remembered or a CV2 stage would leave the wrong plates
+ * behind for the next mode. */
+static int seat_from_cv2 = -1;
 
 /* THE RADIO WHEEL'S RANK TABLE IS THE SAME drawRankTable(120, 89): the
  * course wheel runs on the song select's class, and its table is the keys
@@ -2387,17 +2554,33 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
      * pleasewait at (506.5,445.5) on every wheel frame with P1 alone. Kept
      * for the process, like the stage plate above. */
     {
-        char pp[2048];
+        char rel[256], pp[2048];
+        const char *dir = cv2m ? "CV2Mix\\Common" : "Common";
 
-        if (!seat_p1 && ez2_vfs_resolve(root, "system\\Common\\1Player.str", pp, sizeof pp))
+        if (seat_from_cv2 != cv2m) {
+            ez2_bga_clip_free(seat_p1); seat_p1 = 0;
+            ez2_bga_clip_free(seat_p2); seat_p2 = 0;
+            ez2_bga_clip_free(wait_p2); wait_p2 = 0;
+            seat_from_cv2 = cv2m;
+        }
+        snprintf(rel, sizeof rel, "system\\%s\\1Player.str", dir);
+        if (!seat_p1 && ez2_vfs_resolve(root, rel, pp, sizeof pp))
             seat_p1 = ez2_bga_clip_open(pp);
-        if (!seat_p2 && ez2_vfs_resolve(root, "system\\Common\\2Player.str", pp, sizeof pp))
+        snprintf(rel, sizeof rel, "system\\%s\\2Player.str", dir);
+        if (!seat_p2 && ez2_vfs_resolve(root, rel, pp, sizeof pp))
             seat_p2 = ez2_bga_clip_open(pp);
-        if (!wait_p2 && ez2_vfs_resolve(root, "system\\Common\\2PLAYERWait.str", pp, sizeof pp))
+        snprintf(rel, sizeof rel, "system\\%s\\2PLAYERWait.str", dir);
+        if (!wait_p2 && ez2_vfs_resolve(root, rel, pp, sizeof pp))
             wait_p2 = ez2_bga_clip_open(pp);
     }
     fade_reset(&fd);
-    fd.in_frames = 9;      /* phase 2: f_bfdb8 += 0x1e */
+    /* CV2 FADES IN AT FIVE A FRAME WHERE THE KEYS MODES DO THIRTY. Measured
+     * off the original's own fade quad on the select screen: playcv2_hits
+     * has `modeselect\fadeblack` at alpha 1 on frame 0 and +5 a frame to
+     * 0xfb on frame 50, so its phase 2 is 51 frames long, not 9 - and the
+     * countdown, which update2 only runs once the screen is up, first ticks
+     * on frame 111 there against frame 69 on every keys select. */
+    fd.in_frames = cv2m ? 51 : 9;   /* phase 2: f_bfdb8 += 0x1e (CV2: 5) */
     fd.out_frames = 51;    /* phase 7: f_bfdb8 -= 5, TT_DiscCloseUp over it */
 
     while (ezPlatformPump()) {
@@ -2413,9 +2596,8 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             ezSoundVolume(prev, (fade_level(&fd, frames) - 255) * 10000 / 300);
         if (picked && fade_gone(&fd, frames)) {
             if (prev) { ezSoundStop(prev); ezSoundFree(prev); prev = 0; }
-            if (!cv2m)
-                select_eyecatch(root, db->entries[st->cursor].key,
-                                frame_limit, shot);
+            select_eyecatch(root, &db->entries[st->cursor], cv2m,
+                            frame_limit, shot);
             ez2_bga_clip_free(outro);
             if (snd_outro) { ezSoundStop(snd_outro); ezSoundFree(snd_outro); }
             ez2_bga_clip_free(bgclip);
@@ -2541,7 +2723,16 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         if (!picked) {
             int confirm_now = 0;
 
-            subsec++;
+            /* AND THE CLOCK ONLY RUNS ONCE THE SCREEN IS UP. update2
+             * @0x446540 counts f_bfd5c in phase 4, and phase 2 - the fade -
+             * comes first; measured, the first tick lands 60 frames after
+             * the fade ends on both screens (keys 9 + 60 = 69, CV2
+             * 51 + 60 = 111). Counting from frame 0 put the port's whole
+             * countdown a fade ahead of the original's. */
+            if (frames <= fd.in_frames)
+                subsec = 0;
+            else
+                subsec++;
             if (phase == 0) {
                 if (subsec == 60) {
                     secs--;
@@ -2629,7 +2820,10 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             st->rank_on = 0;
         draw_select(db, st, &wheel, mode_name, stage, rounds,
                     layout, phase, root, frames);
-        timefont_draw((phase == 1 && expired) ? sub : secs);
+        if (cv2m)
+            cv2_timefont_draw(st, secs);
+        else
+            timefont_draw((phase == 1 && expired) ? sub : secs);
         credit_plate_draw(root);
         if (layout) {
             if (seat_p1 && ez2_bga_clip_frames(seat_p1) > 0)
@@ -2672,6 +2866,20 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             nev = menu_events(ev, 32, radio_wheel ? 0 : 10,
                               phase == 1 ? 10 : (wheel.count < 8 ? 0x14 : 0xa));
         }
+        /* AND NOTHING IS READ WHILE THE SCREEN IS STILL FADING IN. update2
+         * @0x446540 runs the wheel's input in phase 4 and the fade is phase
+         * 2, so a press that lands during it is simply not there when the
+         * handler next looks. Measured on the original's CV2 selects, where
+         * the fade is 51 frames and so the window is wide enough to see: on
+         * its third select a white key at frame 29 and another at 50 did
+         * nothing and the one at 82 confirmed, and on its second the keys at
+         * 13 and 48 did nothing where the one at 84 confirmed. The port took
+         * the first of them every time and left the screen 80 frames early.
+         * (Which of frames 50 and 51 is the first live one the recordings
+         * cannot separate - there is no press between 51 and 82 - so the
+         * gate is drawn where the countdown's is.) */
+        if (frames <= fd.in_frames)
+            nev = 0;
         /* Hold-to-repeat, as an edge the arms below already handle: the
          * pager on either key with the layer down (armed at 150 ticks, one
          * page every 4), FX3 on the note skin with page one up (every 5).

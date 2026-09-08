@@ -1062,14 +1062,24 @@ tables_done:
              * category - a screenshot hook, like EZ2_PANEL_DEMO. */
             {
                 const char *sc = getenv("EZ2_SELECT_CAT");
-                /* A MODE WITH NO CATEGORY PAGER OPENS ON ALL. CV2's table
-                 * has nothing in HOT or NEW and everything in ALL, and its
-                 * select cannot leave the bank it opens on - so opening on
-                 * HOT, as every other mode does, showed no songs once an
-                 * empty bank stopped falling back to the whole table (the
-                 * owner, 2026-09-05). */
+                /* A MODE WITH NO CATEGORY PAGER TAKES THE WHOLE TABLE,
+                 * IN ALLSONG ORDER. The ctor @0x435390 seeds the page from a
+                 * category only for the modes that HAVE the strip -
+                 * `if (f78 != 6 && f78 != 7 && f78 != 8 && f78 != 9 &&
+                 * f78 != 0xc)` (../../src/songselectctor.cpp:894) - and the
+                 * pager @0x4445c0 carries the same test, so CV2Mix never
+                 * calls m435070 at all and its wheel is the entry table the
+                 * ctor built from `stage.ini`'s ALLSONG.
+                 *
+                 * Opening it on the ALL bank instead put the wheel in the
+                 * bank's own order, which for CV2 is not 1..99: measured on
+                 * playcv2_hits, the original's first row is key "1" (7top,
+                 * level 1) where the port's was key "92" (11ambit). The
+                 * level column gives it away - CV2's "level" is the song
+                 * NUMBER, so the original's wheel reads 1, 2, 3... down the
+                 * screen. Passing -1 is seed_page's whole-table path. */
                 int open_cat = song_arg ? -1
-                             : (ez2_mode_from_name(smode) == EZ2_MODE_CV2 ? EZ2_SONGDB_CAT_ALL : 0);
+                             : (ez2_mode_from_name(smode) == EZ2_MODE_CV2 ? -1 : 0);
 
                 if (sc && sc[0] && atoi(sc) >= 0 && atoi(sc) < EZ2_SONGDB_GROUPS) {
                     open_cat = atoi(sc);
