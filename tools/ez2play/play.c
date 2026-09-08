@@ -1934,7 +1934,17 @@ int play_chart(const PlayOpts *o, PlayResult *res)
              * and the +-25 is on the PEDALS (0x11 down, 0x19 up) without
              * START - and with START held the pedals are the boosts. */
             {
-                ez2_mode em = ez2_mode_from_name(o->mode_name);
+                /* THE ROLE OF THE EFFECTOR ROW FOLLOWS THE DESCRIPTOR THE
+                 * LANES CAME FROM, and on CV2 that is the SUB-mode. A CV2
+                 * stage runs 5-key, 7-key, club or space charts under
+                 * `CV2Mix`, so asking the session's mode name gave EZ2_MODE_CV2
+                 * here, `is37` came out false, and its 7-key charts had their
+                 * two extra lanes - which ARE the effector buttons - eaten by
+                 * the boost toggles instead of judged (the owner, 2026-09-08:
+                 * "for 7k mode the two effector keys didn't register").
+                 * gds_mode is the same name gds_key_for_channel resolved the
+                 * lanes with, so the two cannot disagree again. */
+                ez2_mode em = ez2_mode_from_name(gds_mode);
                 int start_any = start_held[0] || (duo && start_held[1]);
                 int is37 = em == EZ2_MODE_7STREET || em == EZ2_MODE_RADIO;
                 int is59 = em == EZ2_MODE_SPACE || em == EZ2_MODE_14RADIO;
@@ -2551,7 +2561,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
 
         {
             static double fx3_at = -1.0, fx4_at = -1.0;
-            ez2_mode em = ez2_mode_from_name(o->mode_name);
+            /* The same rule and the same reason as the edge arm above: the
+             * descriptor the lanes came from, not the session's mode. */
+            ez2_mode em = ez2_mode_from_name(gds_mode);
             int start_any = start_held[0] || (duo && start_held[1]);
             int blocked = (em == EZ2_MODE_SPACE || em == EZ2_MODE_14RADIO) ||
                           ((em == EZ2_MODE_7STREET || em == EZ2_MODE_RADIO) &&

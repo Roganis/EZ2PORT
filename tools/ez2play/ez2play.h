@@ -428,6 +428,16 @@ typedef struct {
     EzTexture      *cv2_time[10], *cv2_time_m[10];
     int             cv2_disc_for;            /* the cursor its cell shows */
     int             cv2_disc_frame;          /* reset by a cursor step */
+    /* THE FOUR DIALS THE EFFECTOR ROW STEPS - inputCV2Mix @0x441fa0's tail.
+     * CV2's select has no option layer and no genre pager: the four buttons
+     * ARE the options, each stepping one counter that the readout's cells
+     * 5..8 show. `cv2_speed` is seeded to 1 because the ctor @0x435390 forces
+     * the low byte of g_37dcef8 to 1 (songselectctor.cpp:214), which is the
+     * efSpeed_02 the original shows on entry. */
+    int             cv2_r;                   /* g_37dcecc - reverse, 0..1 */
+    int             cv2_speed;               /* g_37dcef8 - the 0..20 dial */
+    int             cv2_note;                /* g_37dcea4 - note skin, 0..1 */
+    int             cv2_bp;                  /* g_1b2eb7c - the BP readout */
     /* The "uses keys" panel's mask and its three per-mode plates. */
     EzTexture      *ukey_mask, *ukey[3];
     int             ukey_tried, ukey_fade;
@@ -761,6 +771,8 @@ void draw_texture_hgrad(EzTexture *t, float x, float y, float w, float h,
 void draw_texture(EzTexture *t, float x, float y, float w, float h, unsigned int color);
 void draw_texture_rot(EzTexture *t, float x, float y, float w, float h, float angle, unsigned int color);
 void order_by_allsong(const char *root, const char *mode_name, const char *exe, ez2_songdb *db);
+void cv2_fx_stamp(SelectState *st);
+void cv2_fx_press(SelectState *st, int which, int kind, const char *name);
 void seed_page(const ez2_songdb *full, int cat, ez2_songdb *page);
 void timefont_draw(int value);
 void cv2_timefont_draw(SelectState *st, int value);

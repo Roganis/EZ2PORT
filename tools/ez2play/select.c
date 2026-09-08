@@ -818,6 +818,81 @@ static void draw_bpm_readout(SelectState *st, float x, float y,
     ezSetBlend(5, 6);
 }
 
+/* CV2'S FOUR DIALS, cells 5..8 of the effector readout - inputCV2Mix
+ * @0x441fa0's tail (../../src/songselectinput.cpp:4161):
+ *
+ *   cell 8  efR_%02d      [g_37dcecc]   reverse
+ *   cell 7  efSpeed_%02d  [g_37dcef8]   the 0..20 speed index
+ *   cell 6  efnote_%02d   [g_37dcea4]   note skin, forced to 0 on sub-mode 8
+ *   cell 5  efbp_%02d     [g_1b2eb7c]   the BP readout
+ *
+ * Each texture is the counter PLUS ONE, the way the ctor's loops number
+ * them. Called on load and after every step. */
+void cv2_fx_stamp(SelectState *st)
+{
+    static const char *const kName[4] = { "efbp", "efnote", "efSpeed", "efR" };
+    int v[4];
+    int i;
+
+    if (!st->cv2_fx)
+        return;
+    v[0] = st->cv2_bp;
+    v[1] = st->cv2_note;
+    v[2] = st->cv2_speed;
+    v[3] = st->cv2_r;
+    for (i = 0; i < 4; i++) {
+        char p[160];
+
+        if (v[i] < 0)
+            v[i] = 0;
+        snprintf(p, sizeof p,
+                 "System\\cv2mix\\modeselect\\effector\\%s_%02d.bmp",
+                 kName[i], v[i] + 1);
+        ez2_bga_clip_set_texture(st->cv2_fx, 5 + i, 0, p);
+    }
+}
+
+/* One press of the effector row on the CV2 select. `which` is 0..3 for
+ * FX1..FX4, `kind` the cursor song's CV2 sub-mode byte (the original's
+ * g_selectedKey, which m4391b0 also publishes as g_mixStyle) and `name` its
+ * variant-stripped title, both of which the speed ladder reads. */
+void cv2_fx_press(SelectState *st, int which, int kind, const char *name)
+{
+    int ambit = name && strcasecmp(name, "11ambit") == 0;
+
+    switch (which) {
+    case 0:                                  /* FX1 - reverse */
+        st->cv2_r = (st->cv2_r + 1) % 2;
+        break;
+    case 1:                                  /* FX2 - the speed dial */
+        st->cv2_speed++;
+        if (ambit) {
+            /* ONE SONG HAS A FLOOR OF TWO, and the wrap honours it. */
+            if (st->cv2_speed == 0 || st->cv2_speed >= 0x15)
+                st->cv2_speed = 2;
+        } else if (kind == 7) {
+            /* StreetMix1st's dial is four stops, not twenty-one: the
+             * handler hops 1 -> 2, 3 -> 6, 7 -> 10 and wraps past 10. */
+            if (st->cv2_speed == 1)      st->cv2_speed = 2;
+            else if (st->cv2_speed == 3) st->cv2_speed = 6;
+            else if (st->cv2_speed == 7) st->cv2_speed = 0xa;
+            else if (st->cv2_speed >= 0xb) st->cv2_speed = 0;
+        } else if (st->cv2_speed >= 0x15) {
+            st->cv2_speed = 0;
+        }
+        break;
+    case 2:                                  /* FX3 - the note skin */
+        if (kind == 8)                       /* `if (g_selectedKey != 8)` */
+            break;
+        st->cv2_note = (st->cv2_note + 1) % 2;
+        break;
+    default:                                 /* FX4 - the BP readout */
+        st->cv2_bp = (st->cv2_bp + 1) % 2;
+        break;
+    }
+    cv2_fx_stamp(st);
+}
+
 /* PUT THE TABLE IN THE WHEEL'S ORDER. The game builds its entry array from
  * `stage.ini`'s ALLSONG and looks each song's metadata up in `song.bin`
  * (SongSelectDirector's ctor @0x435390, ../../src/songselectctor.cpp:432);
@@ -1332,27 +1407,8 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                         cp, sizeof cp))
                     st->cv2_fx = ez2_bga_clip_open(cp);
             }
-            /* THE FOUR DIALS, cells 5..8 of the readout - inputCV2Mix
-             * @0x441fa0's tail (../../src/songselectinput.cpp:4161):
-             *
-             *   cell 8  efR_%02d      [g_37dcecc]   reverse
-             *   cell 7  efSpeed_%02d  [g_37dcef8]   the 0..20 speed index
-             *   cell 6  efnote_%02d   [g_37dcea4]   note skin
-             *   cell 5  efbp_%02d     [g_1b2eb7c]   the BP readout
-             *
-             * The port has no CV2 option dial on this screen, so every
-             * plate is the one the original shows on entry - measured on
-             * playcv2_hits: efbp_01, efnote_01, efSpeed_02, efR_01. */
-            if (st->cv2_fx) {
-                ez2_bga_clip_set_texture(st->cv2_fx, 5, 0,
-                    "System\\cv2mix\\modeselect\\effector\\efbp_01.bmp");
-                ez2_bga_clip_set_texture(st->cv2_fx, 6, 0,
-                    "System\\cv2mix\\modeselect\\effector\\efnote_01.bmp");
-                ez2_bga_clip_set_texture(st->cv2_fx, 7, 0,
-                    "System\\cv2mix\\modeselect\\effector\\efSpeed_02.bmp");
-                ez2_bga_clip_set_texture(st->cv2_fx, 8, 0,
-                    "System\\cv2mix\\modeselect\\effector\\efR_01.bmp");
-            }
+            st->cv2_speed = 1;      /* the ctor forces g_37dcef8's low byte */
+            cv2_fx_stamp(st);
         }
 
         for (k = 0; k < ez2_select_cv2_slots(wheel); k++) {
@@ -2461,6 +2517,16 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
      * wheel plays the cursor song's snippet after a short dwell, looped,
      * the way the cabinet does. */
     EzSound *prev = 0;
+    /* AND CV2'S LOOPING BGM ITS OWN, which is the whole point of the second
+     * handle. It used to share `prev`, and `prev` is stopped and freed on
+     * every cursor step - that is the preview's rule, m_sndPreview->q5() in
+     * inputCV2Mix's `moved` arm - so the background music restarted each
+     * time the wheel moved. They are two objects in the original: the pump
+     * in update2 @0x446540 restarts m_sndPreview under the CV2 flag CLEAR
+     * and m_bfd44 under it set, and nothing in the move arm touches the
+     * second. */
+    EzSound *bgm = 0;
+    int bgm_tried = 0;
     int prev_for = -1;
     {
         char op[2048], img[96];
@@ -2647,6 +2713,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             ez2_bga_clip_free(bgclip);
             ez2_bga_clip_free(layout);
             if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
+            if (bgm)  { ezSoundStop(bgm);  ezSoundFree(bgm);  bgm = 0; }
             if (snd_move)   { ezSoundStop(snd_move);   ezSoundFree(snd_move); }
             if (snd_decide) { ezSoundStop(snd_decide); ezSoundFree(snd_decide); }
             if (snd_level)  { ezSoundStop(snd_level);  ezSoundFree(snd_level); }
@@ -2678,6 +2745,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     ez2_bga_clip_free(bgclip);
                 ez2_bga_clip_free(layout);
                 if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
+                if (bgm)  { ezSoundStop(bgm);  ezSoundFree(bgm);  bgm = 0; }
                 if (snd_move)   { ezSoundStop(snd_move);   ezSoundFree(snd_move); }
                 if (snd_decide) { ezSoundStop(snd_decide); ezSoundFree(snd_decide); }
                 return 0;          /* the cursor's song has no such tier */
@@ -2687,6 +2755,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             ez2_bga_clip_free(bgclip);
             ez2_bga_clip_free(layout);
             if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
+            if (bgm)  { ezSoundStop(bgm);  ezSoundFree(bgm);  bgm = 0; }
             if (snd_move)   { ezSoundStop(snd_move);   ezSoundFree(snd_move); }
             if (snd_decide) { ezSoundStop(snd_decide); ezSoundFree(snd_decide); }
             if (snd_level)  { ezSoundStop(snd_level);  ezSoundFree(snd_level); }
@@ -2716,20 +2785,24 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
          * - so it asked for `system\preview\92.ssf`, found nothing, and the
          * screen sat in silence. That is the reported "no background music".
          *
-         * Loaded into `prev` deliberately: it is the same handle the preview
-         * uses, so every teardown on this screen already stops and frees it. */
-        if (cv2m && prev_for != -2) {
+         * IT HAS ITS OWN HANDLE. It used to share `prev` with the preview,
+         * and `prev` is stopped and freed on every cursor step - which is
+         * the PREVIEW's rule, not this one's - so the background music
+         * restarted each time the wheel moved (the owner, 2026-09-08). The
+         * two are separate objects in the original and the move arm touches
+         * only m_sndPreview. */
+        if (cv2m && !bgm_tried) {
             char bp[2048];
 
-            /* Tried ONCE, whether or not it loads - keyed on the cursor
-             * sentinel rather than on `prev` being null, or a tree without the
-             * file would re-resolve a path every frame for the whole screen. */
-            prev_for = -2;
+            /* Tried ONCE, whether or not it loads, or a tree without the
+             * file would re-resolve a path every frame for the whole
+             * screen. */
+            bgm_tried = 1;
             if (ez2_vfs_resolve(root,
                                 "system\\CV2Mix\\ModeSelect\\ModeSelect.ssf",
                                 bp, sizeof bp) &&
-                (prev = ezSoundLoad(bp)) != 0)
-                ezSoundPlay(prev, 1);
+                (bgm = ezSoundLoad(bp)) != 0)
+                ezSoundPlay(bgm, 1);
         }
         if (!cv2m &&
             prev_for != st->cursor && ez2_select_wheel_wants_preview(&wheel) &&
@@ -3120,6 +3193,36 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         for (i = 0; i < nev; i++) {
             if (!ev[i].down || picked)   /* nothing after the confirm: the tier and the wheel are frozen through the fade */
                 continue;
+            /* CV2'S EFFECTOR ROW IS ITS OPTIONS, and it has no layer to open
+             * first. inputCV2Mix @0x441fa0 steps one counter per button -
+             * reverse, the speed dial, the note skin, the BP readout - and
+             * the readout at the bottom right shows all four; the keys
+             * modes' FX1 opens a panel and FX2/FX3 page the genre strip
+             * instead, which is why this is its own arm and not a case in
+             * the switch below. Handled before it so neither can reach the
+             * other's. */
+            if (cv2m && phase != 1 &&
+                ev[i].channel >= EZ_IN_EFFECT1 &&
+                ev[i].channel <= EZ_IN_EFFECT4) {
+                const ez2_song_entry *e =
+                    (st->cursor >= 0 && st->cursor < db->count)
+                        ? &db->entries[st->cursor] : 0;
+                char stem[160];
+
+                stem[0] = 0;
+                if (e) {
+                    snprintf(stem, sizeof stem, "%s",
+                             e->name[0] ? e->name : e->key);
+                    strip_variant(stem);
+                }
+                cv2_fx_press(st, ev[i].channel - EZ_IN_EFFECT1,
+                             e ? e->kind : -1, stem);
+                if (snd_effsnd) {
+                    ezSoundStop(snd_effsnd);
+                    ezSoundPlay(snd_effsnd, 0);
+                }
+                continue;
+            }
             switch (ev[i].channel) {
             /* THE WHITE KEYS RUN THE FLOW, and they are cab 0x0a / 0x0c /
              * 0x0e - B1, B3, B5. On the wheel inputRubyMix @0x43b8d0 opens
@@ -3518,6 +3621,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
     ez2_bga_clip_free(bgclip);
     ez2_bga_clip_free(layout);
     if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
+    if (bgm)  { ezSoundStop(bgm);  ezSoundFree(bgm);  }
     if (snd_move)   { ezSoundStop(snd_move);   ezSoundFree(snd_move); }
     if (snd_decide) { ezSoundStop(snd_decide); ezSoundFree(snd_decide); }
     return 0;

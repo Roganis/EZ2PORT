@@ -1,0 +1,45 @@
+# THE NOTE SKIN, and the ghost note it puts on the judgement line.
+#
+# The panel file carries one [TargetBar] entry per NoteAniTexture variant and
+# they are not the same picture: the first seven are the flat `target_bar_` at
+# y 363, the last five are `target_circle_`, `target_disc_`, `target_star_`,
+# `target_turtle_` and `target_gem_`, 32 tall at y 341 - the note's own shape
+# sitting on the line as the thing to hit. No other script here ever leaves
+# skin 0, so nothing tested that.
+#
+# Title -> mode (5K ONLY) -> song select; FX1 opens the option layer, seven
+# FX3 presses step the note skin from 0 to 7 (CIRCLE, the first ghost), FX1
+# closes it again, then the ordinary pick and a minute of chart.
+screen title
+at 120
+press start1 6
+screen mode
+at 120
+press p1k1 6
+screen select
+at 120
+press fx1 6         # the option layer up
+at 180
+press fx3 6         # note skin 1
+at 210
+press fx3 6         # 2
+at 240
+press fx3 6         # 3
+at 270
+press fx3 6         # 4
+at 300
+press fx3 6         # 5
+at 330
+press fx3 6         # 6
+at 360
+press fx3 6         # 7 - CIRCLE, the first ghost target
+at 420
+press fx1 6         # the layer down
+at 900
+press p1k1 6        # picks the song: the difficulty page opens
+at 1020
+press p1k1 6        # confirms it
+screen play
+screen chart
+at 3600
+quit

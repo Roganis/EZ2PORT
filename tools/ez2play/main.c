@@ -1053,6 +1053,14 @@ tables_done:
              * did before the panel existed. */
             st.opts[0] = o.opts[0];
             st.opts[1] = o.opts[1];
+            /* AND THE PANEL'S NOTE-SKIN COUNTER STARTS WHERE THE OPTIONS DO.
+             * The select hands `st.opt_a4 % 12` back as 1P's note style when
+             * the stage begins, so leaving the counter at the memset's zero
+             * threw `--note-style` away the moment a session went through the
+             * wheel - and the panel showed skin 0 while the flag asked for
+             * another. */
+            if (st.opts[0].note_style > 0)
+                st.opt_a4 = st.opts[0].note_style % 12;
             st.bar_y = -1.0f;       /* the cursor bar snaps on first draw */
             st.sw_for = -1;         /* no disc latched yet */
             /* AND NEITHER IS THE BIG DISC. These two say WHICH cursor and

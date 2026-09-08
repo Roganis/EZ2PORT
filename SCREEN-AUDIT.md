@@ -954,6 +954,50 @@ The wheel is 738 frames on both sides now, and it opens under the
 Mode_Outro plate like the song select (the same clip, cells 4/5, drawn
 above the fade); its pixel difference fell from 26.5 to 4.3.
 
+### Four the ORACLE COULD NOT HAVE FOUND (the owner, 2026-09-08)
+
+Reported from playing, not from a recording, and worth writing down as a
+statement about the harness as much as about the port.
+
+1. **THE GHOST NOTE.** `[TargetBar]` carries ONE ENTRY PER NoteAniTexture
+   variant - twelve on the keys styles - and they are not the same
+   picture. Entries 0..6 are the flat `target_bar_` at (460,363) 140x6;
+   7..11 are `target_circle_`, `target_disc_`, `target_star_`,
+   `target_turtle_` and `target_gem_`, 32 tall at y 341 with their own x -
+   the note's own shape sitting on the judgement line as the thing to hit.
+   The port took `bars[0]` always, so every skin past the sixth drew a flat
+   bar. **The recordings could not have caught it: no script had ever left
+   note skin 0.** `scripts/note5k.osc` now steps the skin to 7 (CIRCLE) on
+   the option panel before picking a song, and both sides draw
+   `target_circle_3` at the same place - chart 70.9%, select 78.9%.
+2. **CV2's effector row did nothing**, and that was this port's own note
+   saying so: the four dials were stamped to the values the original shows
+   on entry with a comment that there was no dial. inputCV2Mix @0x441fa0's
+   tail is four counters, one per button - reverse (0..1), the speed dial
+   (0..0x14, with the `11ambit` floor of 2 and the StreetMix1st four-stop
+   hop 1->2, 3->6, 7->10), the note skin (0..1, skipped on sub-mode 8) and
+   the BP readout (0..1) - and the readout's cells 5..8 show them. **No
+   script had ever pressed an effector on the CV2 select.**
+3. **CV2's background music restarted on every cursor step.** Its select
+   plays a looping `ModeSelect.ssf` where the other modes play a per-song
+   preview, and the port had put it in the PREVIEW's handle - which is
+   stopped and freed on every step, because that is the preview's rule
+   (`m_sndPreview->q5()` in the `moved` arm). They are two objects in the
+   original and the step touches only the first. **The oracle records no
+   audio at all and never could have seen this.**
+4. **CV2's 7-key charts lost their two extra lanes.** The role of the
+   effector row is decided by mode - in the 7-key family the buttons ARE
+   keys six and seven - and the port asked the SESSION's mode, which on a
+   CV2 stage is `CV2Mix`. So the test came out false and the two lanes'
+   presses were eaten by the boost toggles instead of judged. It now asks
+   the descriptor the LANES came from, which is the sub-mode, so the two
+   cannot disagree again.
+
+Also fixed in passing: `--note-style` was thrown away by any session that
+went through the wheel, because the select hands its own counter back as
+1P's note skin at stage start and that counter began at zero whatever the
+flag said.
+
 ### The flavour screens' credit plate, and what the RESULT's gap really is
 
 **The mode intro scored exactly 66.6% in every run that had one, and the

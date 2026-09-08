@@ -53,6 +53,7 @@ struct ez2_skin {
     EzTexture *gauge_back, *gauge_fill;
     EzTexture *target;                   /* target bar frame 0 */
     EzTexture *target_frames[6];         /* target_bar_0..5, the cycling marker */
+    int        target_style;             /* which [TargetBar] entry - the note skin's */
     int        target_count;
     /* The chart position and its beat, for the panel's counters keyed on
      * f28 % f2c: the bar's frame and the groove light's pulse. */
@@ -250,7 +251,21 @@ ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
                                              sizeof s->measure[0]));
     if (s->pvi.target.enable && s->pvi.target.count > 0) {
         char ref[EZ2_PVI_PATH + 16];
-        snprintf(ref, sizeof ref, "%s0.bmp", s->pvi.target.bars[0].tex);
+
+        /* THE TARGET IS PER NOTE SKIN, AND THAT IS THE GHOST NOTE. The
+         * section carries ONE ENTRY PER NoteAniTexture variant - twelve on
+         * the keys styles - and they are not the same picture: the first
+         * seven are the flat `target_bar_` at (460,363) 140x6, and the last
+         * five are `target_circle_`, `target_disc_`, `target_star_`,
+         * `target_turtle_` and `target_gem_`, 32 tall at y 341, which draw
+         * the note's own shape sitting on the judgement line as the thing to
+         * hit. Coord and Size differ per entry too. The port took bars[0]
+         * always, so every skin past the sixth showed a flat bar where the
+         * original shows the ghost of its note. */
+        s->target_style = (note_style >= 0 && note_style < s->pvi.target.count)
+                              ? note_style : 0;
+        snprintf(ref, sizeof ref, "%s0.bmp",
+                 s->pvi.target.bars[s->target_style].tex);
         s->target = tex(s, ref);
         /* THE MARKER CYCLES. Panel::m42bce0 @0x42bce0 draws f1854[frame]
          * with frame = cycleFrame(f28, f2c): the chart position modulo the
@@ -258,7 +273,8 @@ ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
          * so frame 0 shows for a third of the beat and 1..4 a sixth each
          * (measured: 0 for 166 ms, then 1, 2, 3, 4 for 83 ms each at 125
          * BPM). The port held frame 0. */
-        s->target_count = tex_series(s, s->pvi.target.bars[0].tex, s->target_frames,
+        s->target_count = tex_series(s, s->pvi.target.bars[s->target_style].tex,
+                                     s->target_frames,
                                      (int)(sizeof s->target_frames / sizeof s->target_frames[0]));
     }
     if (s->pvi.score.enable)
@@ -961,7 +977,7 @@ void ez2_skin_draw_bed(ez2_skin *s)
     /* The target line - only when the section is enabled (the catch style
      * carries a disabled 1x1 TargetBar and the original draws nothing). */
     if (s->pvi.target.count > 0 && s->pvi.target.enable) {
-        const ez2_pvi_target *tb = &s->pvi.target.bars[0];
+        const ez2_pvi_target *tb = &s->pvi.target.bars[s->target_style];
         /* One pixel above its Coord (bar_y), and ADDITIVE: the original's
          * target_bar_N quads are blend 2/2 (measured), not 5/6. */
         if (s->target) {
@@ -1045,13 +1061,24 @@ static void beam(float lx, float rx, float y, float h, unsigned c0, unsigned c1)
  * them apart); 6.28, not two pi, decides the exact frame the truncation
  * flips on. The beam's clamp (f18d4 = f1848 + the texture's height) moves
  * with it. */
-static float bar_y(const ez2_skin *s)
+static float target_sway(const ez2_skin *s)
 {
     unsigned t = (unsigned)(s->now * 2.0);
     unsigned u = (t >> 3) % 480u;
     double y = sin((double)u * 6.28 / 240.0);
 
-    return (float)s->pvi.target.bars[0].y + (float)(int)(y + y);
+    return (float)(int)(y + y);
+}
+
+/* The sway around the CHOSEN entry's Coord - which is the note skin's, and
+ * the ghost skins sit 22 px higher than the flat bar (341 against 363). The
+ * judgement ROW is deliberately not moved with it: that is where the notes
+ * are scored, the .pvi puts the ghost's 32-pixel picture around the same
+ * line rather than on a different one, and nothing measured says otherwise
+ * yet - no recording here has a note skin past the sixth. */
+static float bar_y(const ez2_skin *s)
+{
+    return (float)s->pvi.target.bars[s->target_style].y + target_sway(s);
 }
 
 static float beam_bottom(const ez2_skin *s)
@@ -1349,8 +1376,7 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
              * - f18d8) + hot - the second term being the sway's offset
              * from the .pvi Coord. Measured on 7K: flare_bar at y 290.5 =
              * 375 - 1 - 83 - 0.5; the port's judge-row form gave 279.5. */
-            float sway = s->pvi.target.count > 0
-                       ? bar_y(s) - (float)s->pvi.target.bars[0].y : 0.0f;
+            float sway = s->pvi.target.count > 0 ? target_sway(s) : 0.0f;
             float cy = (float)(t->y + t->h) + sway + (float)s->pvi.cool_bomb.hot_y;
             float w = (float)s->pvi.cool_bomb.w, h = (float)s->pvi.cool_bomb.h;
 
