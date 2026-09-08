@@ -850,7 +850,9 @@ The port's `eyecatch` screen is now the select's own tail (phase 7 loads
 the channel's eyecatch and stage plates, phase 8 lifts the fade 10 a
 tick from 1, phase 9 holds 60 ticks) and is named `clip` so the oracle
 folds it into the select; the channel's fade-out is phase 7's 51 frames.
-The wheel is 738 frames on both sides now.
+The wheel is 738 frames on both sides now, and it opens under the
+Mode_Outro plate like the song select (the same clip, cells 4/5, drawn
+above the fade); its pixel difference fell from 26.5 to 4.3.
 
 ### The operator test menu
 

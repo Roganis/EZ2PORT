@@ -48,6 +48,14 @@ int run_channel_select(const char *root, const char *mode_name,
     ez2_bga_clip *layout = 0, *infopanel = 0, *info_u = 0, *info_d = 0;
     ez2_bga_clip *seat1 = 0, *wait2 = 0;
     int info_up = 0;           /* f_20c0e0: 1 after an upward move */
+    /* THE ENTRY PLATE, as on the song select: the course wheel runs on
+     * the same class, so Mode_Outro.str with the mode's plate in cells 4/5
+     * slides out over the wheel's first sixty frames, drawn ABOVE the fade
+     * (measured on course5k: modetext07 at 191.5,175.5 fading and sliding
+     * away from frame 27 to 55). The port's channel opened lit. */
+    ez2_bga_clip *outro = 0;
+    EzSound *snd_outro = 0;
+    int outro_frame = 0;
     float scroll = 0.0f;
     int ndiscs = 0;
     /* The same 80 s clock as the song select (this IS the song select:
@@ -101,6 +109,26 @@ int run_channel_select(const char *root, const char *mode_name,
         info_u = ez2_bga_clip_open(pp);
     if (ez2_vfs_resolve(root, "System\\Channel_Info\\common\\info_d.str", pp, sizeof pp))
         info_d = ez2_bga_clip_open(pp);
+    {
+        char img[96];
+        ez2_mode om = ez2_mode_from_name(mode_name);
+
+        if (ez2_vfs_resolve(root, "system\\modeselect\\VF_ModeInout\\Mode_Outro.str",
+                            pp, sizeof pp))
+            outro = ez2_bga_clip_open(pp);
+        if (outro && (int)om >= 0 && (int)om < 12) {
+            snprintf(img, sizeof img,
+                     "system\\modeselect\\VF_ModeInOut\\modetext%02d_m.bmp", (int)om + 1);
+            ez2_bga_clip_set_texture(outro, 4, 0, img);
+            snprintf(img, sizeof img,
+                     "system\\modeselect\\VF_ModeInOut\\modetext%02d.bmp", (int)om + 1);
+            ez2_bga_clip_set_texture(outro, 5, 0, img);
+        }
+        if (ez2_vfs_resolve(root, "system\\modeselect\\modeoutro.ssf", pp, sizeof pp))
+            snd_outro = ezSoundLoad(pp);
+        if (snd_outro)
+            ezSoundPlay(snd_outro, 0);
+    }
     /* The seat plates and the other side's wait, as on every song select. */
     if (ez2_vfs_resolve(root, "system\\Common\\1Player.str", pp, sizeof pp))
         seat1 = ez2_bga_clip_open(pp);
@@ -308,6 +336,10 @@ int run_channel_select(const char *root, const char *mode_name,
         if (!g_p2_join && wait2 && ez2_bga_clip_frames(wait2) > 0)
             ez2_bga_clip_draw(wait2, frames % ez2_bga_clip_period(wait2));
         draw_fade(fade_level(&fd, frames));
+        if (outro && outro_frame < ez2_bga_clip_frames(outro)) {
+            ez2_bga_clip_draw(outro, outro_frame);
+            outro_frame++;
+        }
         ezEndFrame();
         if (frame_limit > 0 && frames == frame_limit - 1)
             take_shot(shot);
@@ -403,6 +435,8 @@ int run_channel_select(const char *root, const char *mode_name,
     ez2_bga_clip_free(layout);
     ez2_bga_clip_free(infopanel);
     ez2_bga_clip_free(info_u);
+    ez2_bga_clip_free(outro);
+    if (snd_outro) { ezSoundStop(snd_outro); ezSoundFree(snd_outro); }
     ez2_bga_clip_free(info_d);
     ez2_bga_clip_free(seat1);
     ez2_bga_clip_free(wait2);
