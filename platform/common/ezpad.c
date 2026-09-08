@@ -272,7 +272,16 @@ typedef struct turntable {
     int   up_down, down_down;
 } turntable;
 
-static turntable g_tt[EZ_TT_COUNT];
+/* THE ENCODER RESTS AT 128, WHETHER OR NOT ANYTHING IS BOUND. The cabinet's
+ * board reports a byte and the game reads it raw - the operator's INPUT TEST
+ * page prints it as three digits, and on the original it reads 128 with
+ * nobody at the turntable (measured). ezBindAnalog already seeds 128; this is
+ * the same value for the case where no analog device is bound at all, where
+ * the port used to report 000. */
+static turntable g_tt[EZ_TT_COUNT] = {
+    { { 0 }, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+    { { 0 }, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+};
 
 /* EZ2_TRACE_TT=1: every axis reading and every synthesised channel edge to
  * the log, with the time - the way to see what a cabinet's turntable really

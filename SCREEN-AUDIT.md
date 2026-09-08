@@ -969,6 +969,38 @@ stop (buildMenu adds rows 1..7 alike and nextRow skips only a disabled
 row; the port had VIDEO TEST, SOUND TEST and BOOKKEEPING unselectable, so
 two SERVICE presses overshot to LIGHTING TEST), and FX1 is the enter key
 like TEST (SystemMenu::update2 handles states 1 and 6 in one arm).
+
+**AND THE INPUT TEST PAGE ITSELF, FIXED 2026-09-08 (second pass).** The
+port drew a two-column table of channel names and their key bindings
+there; the original draws the CABINET, and the two screens shared 0.1% of
+their pixels. TestInput's constructor @0x4754b0 IS the layout and it is
+reconstructed byte-for-byte in ../src/testinput.cpp: twenty
+`add(kind, x, y, lit, dim)` markers, `kind` the cabinet slot (ez2/lamps.h
+has the map), the two colours one hue at full and half alpha - white for
+the keys and STARTs, red for the effector row, blue for the two raised
+keys of each side. drawItem @0x475a90 has three shapes, which is why the
+count is twenty and only eighteen rectangles appear: slots 0x0f and 0x17
+PRINT their turntable's raw encoder byte as three digits instead of
+drawing a box, the two pedals draw 54x21, everything else 22x33. All
+eighteen quads now match the original's exactly.
+Two more came out of it: the encoder rests at **128**, not 0 - the port
+seeded that value only when an analog device was bound, so an unbound
+turntable read 000 where the cabinet reads 128 - and the port's own
+`PORT SETTINGS` row is now off in faithful mode, leaving the cabinet's
+eight rows and nothing else.
+Measured: the page's mean pixel difference went 25.24 to **1.56** and the
+share off by more than 16 went **99.9% to 0.6%**; over the whole screen,
+17.89/61.0% to 3.40/1.4%.
+What is left there is CAPTIONS ONLY, and it is not fixable: the original
+was recorded with its Korean language setting, and its strings are the
+binary's own .rdata - the decomp carries their addresses, not their
+bytes, and copying them in is what the project's handling rules forbid.
+The port draws the English captions the reconstruction does carry
+("Input Test", "Effect 1 + 3  to Exit", "Version %d.%02d" at (460,440)).
+The draw MATCH on this screen is not a usable signal either way: the
+original's text never reaches Direct3D at all - its menu page issues zero
+draws - while the port paints each glyph as a run of untextured quads.
+Only the pixel figures mean anything here.
 * **7K / STREET, from the 2026-09-08 batch - FIXED** (scene/skin.c): the
   lane guide lines sit OUTSIDE the lane (m462e00: the left at x -
   LineWidth, the right at x + w; 7K's 3-pixel lines were three pixels

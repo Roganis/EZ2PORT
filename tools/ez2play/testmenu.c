@@ -99,37 +99,136 @@ void testmenu_draw(const ez2_menu *m, const char *hint,
     (void)hint2;
 }
 
-/* The INPUT TEST page. The original's is twenty button markers in five rows
- * and it lights the one you press (TestInput's ctor "is the whole screen
- * layout"); the port has 28 channels and shows them by name, which is what
- * makes it useful for checking a remap. TEST, or FX1+FX3 together, leaves -
- * the original's own pair (`getState(6) != 3 || getState(8) != 3`). */
+/* ---- THE INPUT TEST PAGE - TestInput @0x4754b0 / @0x475a90 / @0x475bc0 ---
+ *
+ * The port used to draw a two-column table of channel names and their key
+ * bindings here. That is not what the page is: the original draws the CABINET,
+ * twenty markers laid out where the buttons physically are, each lit while its
+ * switch is down. Measured against the original on testmenu, the two screens
+ * had 99.9% of their pixels different from the moment the page opened.
+ *
+ * The constructor IS the layout and it is reconstructed byte-for-byte in
+ * ../../src/testinput.cpp: twenty `add(kind, x, y, lit, dim)` calls. `kind` is
+ * the cabinet slot (ez2/lamps.h has the map), and the two colours are the same
+ * hue at full and half alpha - which under the page's own blend (2,1) means
+ * the RGB is what changes, white/grey for the keys, red for the effector row,
+ * blue for the two raised keys of each side.
+ *
+ * drawItem @0x475a90 has three shapes, and they are why the count is twenty
+ * and only eighteen rectangles ever appear: slots 0x0f and 0x17 PRINT the raw
+ * encoder byte of their turntable as three digits rather than drawing a box,
+ * the two pedals draw 54x21, and everything else draws 22x33.
+ *
+ * The binding list is not lost - INPUT MAP, on the port's own settings page,
+ * lists every channel with the key bound to it and lets you rebind it, which
+ * is the job the table was doing. */
+static const struct {
+    int          slot;          /* the cabinet's own input index */
+    float        x, y;
+    unsigned int lit, dim;
+} kInputItems[20] = {
+    { 0x04, 165.0f,  53.0f, 0xffffffffu, 0x80808080u },   /* 1P START */
+    { 0x06, 245.0f,  53.0f, 0xffff0000u, 0x80800000u },   /* the effector row */
+    { 0x07, 286.0f,  53.0f, 0xffff0000u, 0x80800000u },
+    { 0x08, 332.0f,  53.0f, 0xffff0000u, 0x80800000u },
+    { 0x09, 378.0f,  53.0f, 0xffff0000u, 0x80800000u },
+    { 0x05, 462.0f,  53.0f, 0xffffffffu, 0x80808080u },   /* 2P START */
+    { 0x0b, 195.0f, 180.0f, 0xff0000ffu, 0x80000080u },   /* 1P keys 2 and 4 */
+    { 0x0d, 252.0f, 180.0f, 0xff0000ffu, 0x80000080u },
+    { 0x13, 380.0f, 180.0f, 0xff0000ffu, 0x80000080u },   /* 2P keys 2 and 4 */
+    { 0x15, 436.0f, 180.0f, 0xff0000ffu, 0x80000080u },
+    { 0x0a, 180.0f, 233.0f, 0xffffffffu, 0x80808080u },   /* 1P keys 1, 3, 5 */
+    { 0x0c, 225.0f, 233.0f, 0xffffffffu, 0x80808080u },
+    { 0x0e, 272.0f, 233.0f, 0xffffffffu, 0x80808080u },
+    { 0x12, 365.0f, 233.0f, 0xffffffffu, 0x80808080u },   /* 2P keys 1, 3, 5 */
+    { 0x14, 411.0f, 233.0f, 0xffffffffu, 0x80808080u },
+    { 0x16, 458.0f, 233.0f, 0xffffffffu, 0x80808080u },
+    { 0x0f,  55.0f, 223.0f, 0xffffffffu, 0x80808080u },   /* the two encoders */
+    { 0x17, 545.0f, 223.0f, 0xffffffffu, 0x80808080u },
+    { 0x11, 209.0f, 292.0f, 0xffffffffu, 0x80808080u },   /* the two pedals */
+    { 0x19, 394.0f, 292.0f, 0xffffffffu, 0x80808080u }
+};
+
+/* The cabinet slot a marker watches, as one of the port's channels. The map is
+ * ez2/lamps.h's, which three independent readings agree on; -1 for a slot the
+ * port has no channel for. `alt` is the same physical button under the port's
+ * other name - the effector row doubles as keys six and seven, and a player
+ * who bound those rather than the effectors should still light the marker. */
+static int input_slot_channel(int slot, int *alt)
+{
+    *alt = -1;
+    switch (slot) {
+    case 0x04: return EZ_IN_START;
+    case 0x05: return EZ_IN_P2_START;
+    case 0x06: *alt = EZ_IN_KEY6;    return EZ_IN_EFFECT1;
+    case 0x07: *alt = EZ_IN_KEY7;    return EZ_IN_EFFECT2;
+    case 0x08: *alt = EZ_IN_P2_KEY6; return EZ_IN_EFFECT3;
+    case 0x09: *alt = EZ_IN_P2_KEY7; return EZ_IN_EFFECT4;
+    case 0x0a: return EZ_IN_KEY1;
+    case 0x0b: return EZ_IN_KEY2;
+    case 0x0c: return EZ_IN_KEY3;
+    case 0x0d: return EZ_IN_KEY4;
+    case 0x0e: return EZ_IN_KEY5;
+    case 0x11: return EZ_IN_PEDAL;
+    case 0x12: return EZ_IN_P2_KEY1;
+    case 0x13: return EZ_IN_P2_KEY2;
+    case 0x14: return EZ_IN_P2_KEY3;
+    case 0x15: return EZ_IN_P2_KEY4;
+    case 0x16: return EZ_IN_P2_KEY5;
+    case 0x19: return EZ_IN_P2_PEDAL;
+    default:   return -1;
+    }
+}
+
 void testmenu_input_page(const ez2_keyconf *kc)
 {
-    int ch, y, col2;
+    int i;
 
+    (void)kc;
     ezSetCombiner(0);
     ezSetBlend(2, 1);
-    fill_screen(0xff101018);
+    fill_screen(0xff000000);
     ezSetTextScale(g_font_ok ? 1 : 2);
-    ezDrawText(32, 16, "INPUT TEST", 0xffffc040);
 
-    y = 16 + (g_font_ok ? 34 : 28);
-    col2 = SCREEN_W / 2;
-    for (ch = 0; ch < EZ2_KEY_CHANNELS && ch < EZ_IN_COUNT; ch++) {
-        const char *name = ez2_keyconf_channel_name(ch);
-        int down = ezInputDown(ch);
-        int x = (ch < 14) ? 32 : col2;
-        int ry = y + (ch % 14) * (g_font_ok ? 20 : 16);
-        char line[96];
+    /* update @0x475bc0's own three captions: the title at (20,20), the way
+     * out at (20,440), and the build number at (460,440) in 0xffc8c8 - the
+     * page prints it here, not at the menu's (525,22). */
+    ezDrawText(20, 20, "Input Test", 0xffffffff);
+    ezDrawText(20, 440, "Effect 1 + 3  to Exit", 0xffffffff);
+    {
+        char ver[32];
 
-        snprintf(line, sizeof line, "%-11s %-12s", name ? name : "?",
-                 (kc && kc->count[ch] > 0) ? kc->names[ch][0] : "-");
-        ezDrawText(x, ry, line, down ? 0xff40ff80 : 0xff808090);
+        snprintf(ver, sizeof ver, "Version %d.%02d", g_game_version / 100,
+                 g_game_version % 100);
+        ezDrawText(460, 440, ver, 0xffffc8c8);
     }
-    ezDrawText(32, SCREEN_H - 40,
-               "press anything to light it   TEST or FX1+FX3 leaves",
-               0xff707070);
+
+    for (i = 0; i < 20; i++) {
+        int slot = kInputItems[i].slot;
+        float x = kInputItems[i].x, y = kInputItems[i].y;
+        int alt, ch;
+
+        /* The two encoder readouts: `drawTextf("%03d", port103/port104)`,
+         * which is the 0..255 byte ezAnalogPos reports. */
+        if (slot == 0x0f || slot == 0x17) {
+            char num[8];
+
+            snprintf(num, sizeof num, "%03d",
+                     ezAnalogPos(slot == 0x0f ? EZ_TT_P1 : EZ_TT_P2) & 0xff);
+            ezDrawText((int)x, (int)y, num, 0xffffffff);
+            continue;
+        }
+        ch = input_slot_channel(slot, &alt);
+        {
+            int down = ch >= 0 && (ezInputDown(ch) ||
+                                   (alt >= 0 && ezInputDown(alt)));
+            unsigned int c = down ? kInputItems[i].lit : kInputItems[i].dim;
+            float w = (slot == 0x11 || slot == 0x19) ? 54.0f : 22.0f;
+            float h = (slot == 0x11 || slot == 0x19) ? 21.0f : 33.0f;
+
+            ezDrawRect(x, y, x + w, y + h, c);
+        }
+    }
 }
 
 /* Returns 1 when the operator asked to leave the machine's test mode. */
@@ -595,7 +694,13 @@ int run_test_menu(const char *root, const char *exe,
     /* buildMenu @0x476260: eight rows, EXIT the seventh. The port's own
      * page hangs off a ninth row, marked (SCREEN-AUDIT.md 8.4). */
     ez2_menu_entry(&top, 7, "EXIT", kOnOff, 1);
-    ez2_menu_entry(&top, 8, "PORT SETTINGS   (not in the original)", kOnOff, 1);
+    /* AND IT IS OFF IN FAITHFUL MODE, like every other deliberate departure:
+     * with EZ2_FAITHFUL set the menu is the cabinet's eight rows and nothing
+     * else. The rebind page is what it costs, which is why the switch exists
+     * rather than the row being dropped. */
+    if (!ez2_faithful())
+        ez2_menu_entry(&top, 8, "PORT SETTINGS   (not in the original)",
+                       kOnOff, 1);
     /* The rows the port does not serve stay VISIBLE and unselectable, which
      * is what a caption row already is - the cabinet has them and hiding
      * them would misdescribe the machine. */
@@ -617,7 +722,8 @@ int run_test_menu(const char *root, const char *exe,
     top.rows[6].choice_count = 0;
     top.rows[6].enabled = 1;
     top.rows[7].choice_count = 0;
-    top.rows[8].choice_count = 0;
+    if (top.row_count > 8)
+        top.rows[8].choice_count = 0;
 
     /* GAME OPTION - TestGameOption @0x475220 / onMenu @0x474ee0: row 0
      * coins-per-credit as a four-way list over the raw 0/1/4/5, row 1
