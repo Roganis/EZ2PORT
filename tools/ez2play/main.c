@@ -1055,6 +1055,17 @@ tables_done:
             st.opts[1] = o.opts[1];
             st.bar_y = -1.0f;       /* the cursor bar snaps on first draw */
             st.sw_for = -1;         /* no disc latched yet */
+            /* AND NEITHER IS THE BIG DISC. These two say WHICH cursor and
+             * tier the loaded disc art belongs to, and the loader skips its
+             * work when they already agree with the cursor - so left at the
+             * memset's zero, with the cursor at zero too, the FIRST song
+             * never loaded its art at all. The port drew the 64-pixel
+             * discsmall thumb blown up to 176 instead, and only a cursor
+             * move fixed it. Measured on play5k_hits: the original loads
+             * `system\disc\<key>.bmp` on the select's first frame and the
+             * port loaded it on none. */
+            st.bigdisc_for = -1;
+            st.bigdisc_tier = -1;
             for (i = 0; i < SELECT_CACHE; i++)
                 st.rowtex[i].idx = -1;
             if (have_db)
