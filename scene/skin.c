@@ -44,6 +44,11 @@ struct ez2_skin {
     EzTexture *light_back, *light_front;
     EzTexture *gauge_back, *gauge_fill;
     EzTexture *target;                   /* target bar frame 0 */
+    EzTexture *target_frames[6];         /* target_bar_0..5, the cycling marker */
+    int        target_count;
+    /* The chart position and its beat, for the panel's counters keyed on
+     * f28 % f2c: the bar's frame and the groove light's pulse. */
+    int        chart_tick, chart_beat;
     EzTexture *measure[8];               /* the measure line's frames */
     int        measure_frames;
     double     beat_ms;                  /* the groove light's pulse period */
@@ -203,6 +208,14 @@ ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
         char ref[EZ2_PVI_PATH + 16];
         snprintf(ref, sizeof ref, "%s0.bmp", s->pvi.target.bars[0].tex);
         s->target = tex(s, ref);
+        /* THE MARKER CYCLES. Panel::m42bce0 @0x42bce0 draws f1854[frame]
+         * with frame = cycleFrame(f28, f2c): the chart position modulo the
+         * beat, scaled to six steps and stepped back one, floored at 0 -
+         * so frame 0 shows for a third of the beat and 1..4 a sixth each
+         * (measured: 0 for 166 ms, then 1, 2, 3, 4 for 83 ms each at 125
+         * BPM). The port held frame 0. */
+        s->target_count = tex_series(s, s->pvi.target.bars[0].tex, s->target_frames,
+                                     (int)(sizeof s->target_frames / sizeof s->target_frames[0]));
     }
     if (s->pvi.score.enable)
         tex_series(s, s->pvi.score.tex, s->score_font, FONT_DIGITS);
@@ -279,6 +292,8 @@ void ez2_skin_free(ez2_skin *s)
     if (s->gauge_back)  ezTextureFree(s->gauge_back);
     if (s->gauge_fill)  ezTextureFree(s->gauge_fill);
     if (s->target)      ezTextureFree(s->target);
+    for (i = 0; i < s->target_count; i++)
+        if (s->target_frames[i]) ezTextureFree(s->target_frames[i]);
     for (i = 0; i < s->measure_frames; i++)
         if (s->measure[i]) ezTextureFree(s->measure[i]);
     for (k = 0; k < FONT_DIGITS; k++) {
@@ -596,6 +611,14 @@ void ez2_skin_draw_measure_span(ez2_skin *s, float y, float x, float w)
              w, (float)s->pvi.measure.h, 0xffffffff, 2, 2);
 }
 
+void ez2_skin_set_chart_pos(ez2_skin *s, int tick, int beat)
+{
+    if (!s)
+        return;
+    s->chart_tick = tick;
+    s->chart_beat = beat;
+}
+
 void ez2_skin_tick(ez2_skin *s, double now_ms, const int *lane_down, int lanes)
 {
     int dt60, tick;
@@ -792,10 +815,20 @@ void ez2_skin_draw_bed(ez2_skin *s)
         /* m42cf40 @0x42cf40's second layer: additive, every channel the
          * same grey, fading across the period and snapping back - the
          * pulse. step = (counter %% period) * 255 / period - 1, floored. */
-        int step = (int)(((double)((long)s->now % (long)s->beat_ms))
-                         * 255.0 / s->beat_ms) - 1;
+        int step;
         unsigned int g;
 
+        /* ON THE CHART'S TICKS, NOT THE CLOCK: fadeStep(f28, f2c) is
+         * cycleFrame with 255 steps - (pos % beat) * 255 / beat - 1, floored
+         * - so the pulse walks ~9 a frame at 125 BPM and restarts on the
+         * beat (measured: fd f3 ea e2 d9 ... 04, then fa). The ms form is
+         * the fallback for a skin without a chart position. */
+        if (s->chart_beat > 0)
+            step = (int)(((unsigned)s->chart_tick % (unsigned)s->chart_beat) * 255u /
+                         (unsigned)s->chart_beat) - 1;
+        else
+            step = (int)(((double)((long)s->now % (long)s->beat_ms))
+                         * 255.0 / s->beat_ms) - 1;
         if (step < 0)
             step = 0;
         g = (unsigned int)(255 - step);
@@ -813,9 +846,21 @@ void ez2_skin_draw_bed(ez2_skin *s)
         const ez2_pvi_target *tb = &s->pvi.target.bars[0];
         /* One pixel above its Coord (bar_y), and ADDITIVE: the original's
          * target_bar_N quads are blend 2/2 (measured), not 5/6. */
-        if (s->target)
-            blit(s->target, (float)tb->x, bar_y(s), (float)tb->w, (float)tb->h,
+        if (s->target) {
+            EzTexture *bar = s->target;
+
+            if (s->target_count > 0 && s->chart_beat > 0) {
+                int i = (int)(((unsigned)s->chart_tick % (unsigned)s->chart_beat) * 6u /
+                              (unsigned)s->chart_beat) - 1;
+
+                if (i < 0)
+                    i = 0;
+                if (i < s->target_count && s->target_frames[i])
+                    bar = s->target_frames[i];
+            }
+            blit(bar, (float)tb->x, bar_y(s), (float)tb->w, (float)tb->h,
                  0xffffffff, 2, 2);
+        }
         else {
             ezSetCombiner(0);
             ezSetBlend(5, 6);

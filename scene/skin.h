@@ -131,6 +131,11 @@ void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top,
 /* Layer 2b: the press glows, over the notes. `lane_down` by lane. */
 void ez2_skin_draw_press(ez2_skin *s, const int *lane_down);
 
+/* The chart position (ticks) and the beat (ticks), for the counters the
+ * original keys on f28 % f2c: the target bar's cycling frame and the groove
+ * light's pulse. Set once a frame before the draw. */
+void ez2_skin_set_chart_pos(ez2_skin *s, int tick, int beat);
+
 /* Layer 3: the readouts and effects - the gauge fill, score, max combo, the
  * combo clip, the judgement flash and the bombs. `gauge01` is 0..1. */
 void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,

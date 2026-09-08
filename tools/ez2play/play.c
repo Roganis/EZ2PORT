@@ -2633,6 +2633,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             ez2_scroll_tick(&g_scroll[0], ez2_scroll_target(live_pct,
                                                          g_chart_mult));
         }
+        ez2_skin_set_chart_pos(g_skin, (int)now_tick, EZ2_SCROLL_BEAT);
         draw_playfield(lane_count, disp, now_tick, lane_down, &sc, &ini,
                        total_notes, last_judge, last_judge_at);
 

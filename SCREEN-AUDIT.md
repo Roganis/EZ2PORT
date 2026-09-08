@@ -695,6 +695,15 @@ latency (corrected since: 0 ms, KOOL 110 / MISS 0). Then:
   SIDES STALL during the chart (the original for up to 2.5 s a frame under
   Proton, the port for up to 0.7 s at the song's start), so the comparer
   pairs chart frames by ms since the song's start rather than by index.
+  The target bar's marker CYCLES (m42bce0: cycleFrame(f28, f2c) - the
+  chart position modulo the beat in six steps, stepped back one and
+  floored, so frame 0 for a third of the beat then 1..4) and the groove
+  light's pulse is the same counter with 255 steps (fadeStep), both on
+  the CHART'S ticks, not the clock; the port held frame 0 and pulsed on
+  the ms. Both now follow the beat, the port about a frame ahead of the
+  original relative to the recordings' chart mark (its zero is the READY
+  count's last frame, the original's the frame after start()). Chart draw
+  match 49.4% -> 52.2%.
 * **RESULT.** The original writes the mode name (5K ONLY) at the top
   right; the port writes "1st Stage" there a second time. The level reads 2
   on the original and 1 on the port. The grade plate is silver on the
