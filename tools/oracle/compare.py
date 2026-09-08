@@ -170,11 +170,20 @@ def kind_of(t):
 # original writes a sprite at x as a quad from x - 0.5; OpenGL puts it on the
 # half, so the port writes the same sprite from x - 1 and lands on the same
 # pixels (the warning screen compares pixel-identical). The port's vertex
-# plus a half is the original's vertex, and that is the convention compared.
+# plus a half is the original's vertex for that family. The original's
+# OTHER family (drawRect @0x40a4c0 and the digit draws through it) writes
+# whole-pixel coordinates, x - 1, and the port's whole-pixel quad covers the
+# same pixels; comparing after a floor() serves both families, where a
+# half-pixel quantum reported every digit on the field as "+0.5, +0.5".
 def canon_xy(rec, x, y):
     if rec.side == "port":
         return x + 0.5, y + 0.5
     return x, y
+
+
+def quant(v):
+    import math
+    return float(math.floor(v + 1e-6))
 
 
 import re
@@ -192,7 +201,7 @@ def draw_key(rec, d):
     the vertices as a set, since the two sides wind their strips differently."""
     v = d["v"]
     t = int(d["type"])
-    verts = tuple(sorted((lambda xy: (round(xy[0] * 2) / 2, round(xy[1] * 2) / 2))(canon_xy(rec, float(v[i]["x"]), float(v[i]["y"]))) + (
+    verts = tuple(sorted((lambda xy: (quant(xy[0]), quant(xy[1])))(canon_xy(rec, float(v[i]["x"]), float(v[i]["y"]))) + (
                           round(float(v[i]["u"]), 3), round(float(v[i]["v"]), 3),
                           int(v[i]["c"])) for i in range(min(4, int(d["nverts"])))))
     blit = t in (1, 2, 3)

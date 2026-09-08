@@ -619,13 +619,14 @@ a chart from its note list (`gen_play.py`). What a silent and a played
 
 With presses stamped from `screen chart`, the original scored KOOL 106 /
 MISS 4 (max combo 58, 31800) and the port KOOL 100 / COOL 6 / MISS 4 (max
-combo 48, 30900); the port's own log says its presses landed +17 ms from
-their notes under the same delivery, one frame later than the original
-sees them - an input-latency difference to look at, since the six COOLs
-and the 900 points are exactly that. Then:
+combo 48, 30900); the port's own log said its presses landed +17 ms from
+their notes - which turned out to be the recorder's stamp, not the port's
+latency (corrected since: 0 ms, KOOL 110 / MISS 0). Then:
 
-* **PLAY.** The score digits sit at x 58.5 y 412.5 on the port against
-  76 / 439 on the original (17.5 px left, 26.5 px high). The field frame -
+* **PLAY.** (An earlier line here put the score digits 17.5 px left and
+  26.5 px high; that paired the port's score row with the original's
+  max-combo row. Both sides draw the score row at y 412 and the max-combo
+  row at y 439 - retracted 2026-09-08.) The field frame -
   `1p_panel`, `1p_right`, `target_bar`, `1p_gauge` - is drawn opaque (blend
   ONE/ZERO) by the original and alpha-blended (SRCALPHA/INVSRCALPHA) by the
   port. The field's dark overlay is at integer coordinates (39,-1..180,374,
@@ -654,8 +655,8 @@ and the 900 points are exactly that. Then:
   and draws Ruby's own gauge: the `gaugebck`/`gaugebcm` plates at
   191.5..447.5 x 7.5..71.5 and the `gauge_#` percentage digits at 239.5,
   22.5. The port draws the 5K field and gauge in the 5K place (audit
-  finding 6 extends from the effector panel to the whole field). Score
-  digits are 18.5 px left and 28.5 px high, as on 5K.
+  finding 6 extends from the effector panel to the whole field). (The score-digit offset reported here was the same pairing artefact as
+  5K's - retracted.)
 * **RESULT.** The original's mode icon (`icon_rubymix`, 499.5..627.5 x
   23.5..55.5) is the port's `tt_stage_0` plate; the `place_#` plate
   (1ST PLACE) is missing; the grade is `rank_s3` on the original (silver)
@@ -683,6 +684,7 @@ MISS 1 and 14K KOOL 401 / MISS 0 on the port, against the original's
 10K's play draws a speed readout (`speedfont*` at 20.5,331.5 and 127.5,
 59.5) and an `effect_off` plate (112.5,20.5) that the original's ClubMix
 does not draw; the port's blue notes sit 2.5 px lower than the original's.
+(Its score-digit line was the same pairing artefact as 5K's - retracted.)
 
 ### CV2MIX
 
@@ -763,8 +765,7 @@ leaves no trace either.
 
 ### ScratchMix
 
-The same family as 5K: score digits 17.5 px left and 25.5 px high (51.5,
-413.5 against 69,439), a `speedfont*` readout the original does not draw,
+The same family as 5K: a `speedfont*` readout the original does not draw,
 notes entering 3.5 px lower, the field overlay on the half instead of the
 integer, the frame alpha-blended instead of opaque. The turntable presses
 the generator writes (`tt p1 4 N`) register on neither side, so the
@@ -781,10 +782,11 @@ song select - its ranking and name-entry screens never ran between stages
 2026-09-08** with the place decision above: the port now runs result,
 name entry (the original's ranking screen's keys-mode face, 447 frames
 against the original's 987 - its look is a separate matter, 98% of pixels
-differ) and the next select, 110 KOOL. With
-the intended-time stamps the port judged KOOL 87 / COOL 23 / MISS 0 on
-the same presses the original judged KOOL 108 / MISS 2: the port's press
-lands ~15 ms late relative to the original's under identical delivery.
+differ) and the next select, 110 KOOL. (The
+"~15 ms late" the port's presses showed under the oracle was the
+recorder's own stamp - a press delivered after frame f's present is what
+frame f+1 samples, on the original too - and with the stamp corrected the
+port's presses land at 0 ms: KOOL 110 / MISS 0 on this stage.)
 
 ### The sweep, in one table (tools/oracle/summarize.py, 2026-09-08)
 
