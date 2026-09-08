@@ -954,6 +954,33 @@ The wheel is 738 frames on both sides now, and it opens under the
 Mode_Outro plate like the song select (the same clip, cells 4/5, drawn
 above the fade); its pixel difference fell from 26.5 to 4.3.
 
+### The final 2026-09-08 sweep - fifteen runs, after the last three fixes
+
+The parked option layer, the key panel at its texture's size and the GF
+overlay's four pixels, measured across every recording:
+
+* **every keys SELECT gained two to three points** - 5K 50.8 -> 53.0,
+  7K/10K/14K/scratch 52.8 -> 55.0, Street/catch 52.4 -> 54.5, Ruby 51.9
+  -> 54.6, silent3 54.1 -> 56.3, and the between-stage selects 47.7 ->
+  50.1/50.6 and 49.7 -> 52.1. That is the parked layer, which is
+  invisible; the pixel figures on those screens did not move, as they
+  should not have.
+* **ScratchMix's chart 53.4 -> 55.9%**, which is the four pixels.
+* **the CV2 7-key run 81.4 -> 84.2% on its READY screen and 31.1 -> 32.3%
+  on its chart**, which is the key panel no longer squashed.
+* the note-skin run held at 81.0% / 71.2%.
+
+The rest of the table moves by one to three points in both directions
+between runs and that is the noise floor, not a change: a READY screen
+recorded 360 frames against 382 when the machine was busy, and every
+chart carries the judgement divergence described above. Where a number
+matters, read the pixel columns and the static screens.
+
+**The state of the board.** Title 95%, ranking 96%, the CV2 select 97%,
+the mode intro 86%, the course wheel 93%, the mode select pixel-identical
+on the frame it samples, the test menu's input page 0.6% of pixels off.
+The charts sit where the two effects above put them.
+
 ### THE ORIGINAL'S RECORDINGS HAVE NO BGA - a harness limit, not a defect
 
 Measured 2026-09-08: on every chart the original draws nothing at all
