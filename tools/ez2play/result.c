@@ -475,7 +475,7 @@ int run_result(const PlayResult *r, const char *player,
         }
         ezPushAnchor(g_bg_anchor);
         if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
-            ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
+            ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_period(bgclip));
         ezPopAnchor();
         if (panel && ez2_bga_clip_frames(panel) > 0) {
             int n = ez2_bga_clip_frames(panel);
@@ -492,13 +492,13 @@ int run_result(const PlayResult *r, const char *player,
             ez2_bga_clip_draw(songdraw, fr);
         }
         if (ver && ez2_bga_clip_frames(ver) > 0)
-            ez2_bga_clip_draw(ver, frames % ez2_bga_clip_frames(ver));
+            ez2_bga_clip_draw(ver, frames % ez2_bga_clip_period(ver));
         if (readout && ez2_bga_clip_frames(readout) > 0) {
             int n = ez2_bga_clip_frames(readout);
             ez2_bga_clip_draw(readout, frames < n ? frames : n - 1);
         }
         if (songrank && ez2_bga_clip_frames(songrank) > 0)
-            ez2_bga_clip_draw(songrank, frames % ez2_bga_clip_frames(songrank));
+            ez2_bga_clip_draw(songrank, frames % ez2_bga_clip_period(songrank));
         if (effstrip && ez2_bga_clip_frames(effstrip) > 0) {
             int n = ez2_bga_clip_frames(effstrip);
             ez2_bga_clip_draw(effstrip, frames < n ? frames : n - 1);
@@ -767,7 +767,7 @@ int run_total_result(const char *root, const char *mode_name,
             ezSetBlend(5, 6);
         }
         if (bg && ez2_bga_clip_frames(bg) > 0)
-            ez2_bga_clip_draw(bg, frames % ez2_bga_clip_frames(bg));
+            ez2_bga_clip_draw(bg, frames % ez2_bga_clip_period(bg));
         if (main_clip && ez2_bga_clip_frames(main_clip) > 0) {
             int m = ez2_bga_clip_frames(main_clip);
             ez2_bga_clip_draw(main_clip, frames < m ? frames : m - 1);

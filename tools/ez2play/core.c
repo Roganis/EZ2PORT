@@ -699,6 +699,36 @@ void draw_texture(EzTexture *t, float x, float y, float w, float h,
     ezBindTexture(0, 0);
 }
 
+/* draw_texture with the LEFT corners in `left` and the RIGHT corners in
+ * `right` - the song select's name rail (m438d30 @0x438d30 through drawOne):
+ * measured on the original, every plate's left vertices are ffffffff and its
+ * right ones the row's band. No rotation; the plate is axis-aligned. */
+void draw_texture_hgrad(EzTexture *t, float x, float y, float w, float h,
+                        unsigned int left, unsigned int right)
+{
+    float xy[8];
+    unsigned int c4[4];
+    static const float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+
+    if (!t)
+        return;
+    if (w == 0.0f || h == 0.0f) {
+        int tw = 0, th = 0;
+        ezTextureSize(t, &tw, &th);
+        if (w == 0.0f) w = (float)tw;
+        if (h == 0.0f) h = (float)th;
+    }
+    xy[0] = x;     xy[1] = y;
+    xy[2] = x + w; xy[3] = y;
+    xy[4] = x + w; xy[5] = y + h;
+    xy[6] = x;     xy[7] = y + h;
+    c4[0] = left; c4[1] = right; c4[2] = right; c4[3] = left;
+    ezSetCombiner(0);
+    ezBindTexture(0, t);
+    ezDrawQuadColors(xy, uv, c4);
+    ezBindTexture(0, 0);
+}
+
 /* KGraphics::m404250 @0x404250 (wip/rotdraw.cpp, decoded): the draw family's
  * rotated member - the quad turns about its own CENTRE, the angle in
  * DEGREES, corners (+-w/2, +-h/2) through the standard rotation. The

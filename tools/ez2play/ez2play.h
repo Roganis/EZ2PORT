@@ -725,6 +725,8 @@ void fade_reset(Fade *f);
 void fade_leave(Fade *f, int frame);
 int fade_gone(const Fade *f, int frame);
 int fade_level(const Fade *f, int frame);
+void draw_texture_hgrad(EzTexture *t, float x, float y, float w, float h,
+                        unsigned int left, unsigned int right);
 void draw_texture(EzTexture *t, float x, float y, float w, float h, unsigned int color);
 void draw_texture_rot(EzTexture *t, float x, float y, float w, float h, float angle, unsigned int color);
 void order_by_allsong(const char *root, const char *mode_name, const char *exe, ez2_songdb *db);

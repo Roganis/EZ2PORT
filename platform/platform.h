@@ -255,6 +255,13 @@ void ezDrawTex(EzTexture *t, float x, float y, float w, float h,
  * `uv4` is u, v, width, height in 0..1. */
 void ezDrawQuad(const float *xy8, const float *uv4, unsigned int argb);
 
+/* The same quad with a colour PER CORNER (TL, TR, BR, BL, the xy8 order).
+ * The song select's name rail is drawn this way in the original: the left
+ * corners white and the right ones the row's band, a gradient across the
+ * plate (m438d30 @0x438d30 via drawOne; measured, tools/oracle 2026-09-08). */
+void ezDrawQuadColors(const float *xy8, const float *uv4,
+                      const unsigned int *argb4);
+
 /* A solid fill straight into the back buffer, bypassing the 3D pipeline.
  * KGraphics::m40a6a0 @0x40a6a0 - decoded in wip/kgraphics-colorfill.cpp: a
  * DDBLT_COLORFILL Blt on the surface at +0x38. INTEGER coordinates, and a

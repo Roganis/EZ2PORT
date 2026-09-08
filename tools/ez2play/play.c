@@ -349,7 +349,7 @@ void optpanel_draw(ez2_bga_clip *panel, int *keycache, int page,
         *keycache = key;
     }
     if (ez2_bga_clip_frames(panel) > 0)
-        ez2_bga_clip_draw_at(panel, frames % ez2_bga_clip_frames(panel),
+        ez2_bga_clip_draw_at(panel, frames % ez2_bga_clip_period(panel),
                              dx, 0.0f);
 }
 

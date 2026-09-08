@@ -827,6 +827,23 @@ int ez2_bga_clip_frames(const ez2_bga_clip *c)
     return last > 0 ? last : c->s.clip.frame_count;
 }
 
+/* THE LOOP IS ONE FRAME LONGER THAN THE CLIP. m403940 @0x403940 ticks a
+ * chart, and only on the NEXT tick does isDone() (every row retired, i.e.
+ * the tick that reached the last key) reset it - so the state at the last
+ * key is drawn once, and then frame 0. Measured on the original (tools/
+ * oracle, 2026-09-08): Title.str's flipbook, two frames an image, holds
+ * image 0 for THREE frames at the wrap (chart frames 300, 0, 1);
+ * songselect_layout.str's `loop` layer the same at 301; Title_Intro\
+ * Coin.str shows its frame 0 once more after 0..118. A looping draw takes
+ * `frame % ez2_bga_clip_period()`, and frame == ez2_bga_clip_frames() is
+ * the last key's own picture. */
+int ez2_bga_clip_period(const ez2_bga_clip *c)
+{
+    int n = ez2_bga_clip_frames(c);
+
+    return n > 0 ? n + 1 : 0;
+}
+
 /* The engine's setCell (@0x402910's texture form): the intro clip's layers
  * 4 and 5 carry the MODE'S own text plate, stored into slot 0 of each by
  * the matched constructor @0x46a260. The image path goes through

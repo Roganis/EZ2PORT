@@ -1007,7 +1007,7 @@ static void draw_level_panel(SelectState *st, const ez2_song_entry *e,
 
     if (st->lvcursor && ez2_bga_clip_frames(st->lvcursor) > 0)
         ez2_bga_clip_draw_at(st->lvcursor,
-                             frames % ez2_bga_clip_frames(st->lvcursor),
+                             frames % ez2_bga_clip_period(st->lvcursor),
                              st->lv_curx + 193.0f, 257.0f - off);
     ezSetBlend(5, 6);
 }
@@ -1302,7 +1302,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             }
         }
         if (layout && ez2_bga_clip_frames(layout) > 0)
-            ez2_bga_clip_draw(layout, frames % ez2_bga_clip_frames(layout));
+            ez2_bga_clip_draw(layout, frames % ez2_bga_clip_period(layout));
         ezSetBlend(5, 6);
     } else if (native && wheel) {
         int ci;
@@ -1571,7 +1571,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             }
             if (st->railcursor && ez2_bga_clip_frames(st->railcursor) > 0)
                 ez2_bga_clip_draw(st->railcursor,
-                                  frames % ez2_bga_clip_frames(st->railcursor));
+                                  frames % ez2_bga_clip_period(st->railcursor));
 
             ezSetBlend(2, 2);
             for (k = 0; k < slots; k++) {
@@ -1588,17 +1588,24 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                 if (!rt || !rt->title)
                     continue;
                 ezTextureSize(rt->title, &tw, &th);
-                col = ((unsigned)r.bright << 24) | ((unsigned)r.bright << 16) |
-                      ((unsigned)r.bright << 8) | (unsigned)r.bright;
-                /* drawOne's own placement: the plate's top is the drawer's
-                 * y plus half the texture's height plus 41. */
-                draw_texture(rt->title, r.x,
-                             r.y + (float)th * 0.5f + EZ2_SELECT_RAIL_DY,
-                             (float)tw, (float)th, col);
+                /* A GRADIENT, NOT A TINT. m438d30 hands drawOne a banded
+                 * `bright`, and the original's plate has its LEFT corners
+                 * white and its RIGHT corners the band (play5k_hits select
+                 * frame 300: 15tyr ffffffff/ffffffff/64646464/64646464) -
+                 * drawOne @0x4323c0 is a STUB, and the port had tinted the
+                 * whole plate. The word is built with the original's shifts
+                 * and ORs, so a negative band gives its ffffffd3. And HALF A
+                 * PIXEL: the rows sit at x 26.5, y 189.8 there; this call put
+                 * them at 26.0 / 189.3. */
+                col = (unsigned)(r.bright << 24) | (unsigned)(r.bright << 16) |
+                      (unsigned)(r.bright << 8) | (unsigned)r.bright;
+                draw_texture_hgrad(rt->title, r.x + 0.5f,
+                                   r.y + (float)th * 0.5f + EZ2_SELECT_RAIL_DY + 0.5f,
+                                   (float)tw, (float)th, 0xffffffff, col);
             }
         }
         if (layout && ez2_bga_clip_frames(layout) > 0)
-            ez2_bga_clip_draw(layout, frames % ez2_bga_clip_frames(layout));
+            ez2_bga_clip_draw(layout, frames % ez2_bga_clip_period(layout));
 
         /* THE CATEGORY STRIP GOES OVER THE LAYOUT, not under it. update
          * @0x443380's wheel arm (src/songselectupdate.cpp, case 4) runs
@@ -1626,8 +1633,9 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             }
             if (plate) {
                 ezSetCombiner(0);
-                ezSetBlend(5, 6);
+                ezSetBlend(2, 2);   /* the original's, measured: b2/2 */
                 draw_texture(plate, 138.0f, 35.0f, 0.0f, 0.0f, 0xffffffff);
+                ezSetBlend(5, 6);
             }
         }
         /* THE "USES KEYS" PANEL, at (24, 292) - the pair drawn on the way out
@@ -1741,7 +1749,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                     st->lv_curx2 = t2;
                 if (st->lvcursor2 && ez2_bga_clip_frames(st->lvcursor2) > 0)
                     ez2_bga_clip_draw_at(st->lvcursor2,
-                        frames % ez2_bga_clip_frames(st->lvcursor2),
+                        frames % ez2_bga_clip_period(st->lvcursor2),
                         st->lv_curx2 + 394.0f, 387.0f);
             }
         }
@@ -2471,7 +2479,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         /* The backdrop, and only the backdrop, takes the canvas. */
         ezPushAnchor(g_bg_anchor);
         if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
-            ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
+            ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_period(bgclip));
         ezPopAnchor();
         /* The veil that used to sit here darkened the MOVIE when no layout
          * frame covered it. With the movie gone (see above) there is nothing

@@ -296,11 +296,10 @@ int ez2_select_rail_place(const ez2_select_wheel *w, int slot,
 
     /* The bottom fade runs 1455 - d and the cull only stops at 1500, so the
      * original's own arithmetic goes NEGATIVE for d in (1455, 1500] and
-     * splats a signed byte through the colour. Those four rows sit below
-     * y 480 - off the bottom edge - so nothing ever showed it; clamped here
-     * rather than reproduced, because the port's draw path would. */
-    if (out->bright < 0)
-        out->bright = 0;
+     * splats a signed byte through the colour word (a row at d 1500 is
+     * ffffffd3 on the original - measured). Those rows sit below y 480, off
+     * the bottom edge, so nothing shows it; left signed so the draw list
+     * matches - select.c builds the word with the same shifts and ORs. */
 
     idx = (int)((d - 500.0f) * 5.0f);
     if (idx < 0)

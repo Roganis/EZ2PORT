@@ -464,7 +464,10 @@ int main(int argc, char **argv)
             snprintf(songs_dir, sizeof songs_dir, "%s/songs", ez2_cfgdir());
         else
             songs_dir[0] = 0;
-        if (songs_dir[0]) {
+        /* No user songs in faithful mode: the CUSTOM bank is the port's
+         * own, and with it the wheel's first tab read CUSTOM where the
+         * original's reads OTH (tools/oracle, 2026-09-08). */
+        if (songs_dir[0] && !ez2_faithful()) {
             char probe[2048];
             if (songs_arg || import_arg ||
                 ez2_vfs_subdirs(songs_dir, probe, sizeof probe, 1) > 0) {

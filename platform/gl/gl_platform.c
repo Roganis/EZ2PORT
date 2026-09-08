@@ -1415,6 +1415,15 @@ static void draw_quad(float l, float t, float r, float b,
 
 void ezDrawQuad(const float *xy8, const float *uv4, unsigned int argb)
 {
+    unsigned int c4[4];
+
+    c4[0] = c4[1] = c4[2] = c4[3] = argb;
+    ezDrawQuadColors(xy8, uv4, c4);
+}
+
+void ezDrawQuadColors(const float *xy8, const float *uv4,
+                      const unsigned int *argb4)
+{
     /* The caller hands the corners round the quad (TL, TR, BR, BL); a strip
      * wants TL, TR, BL, BR. This is that permutation and the UVs that go with
      * it, kept here so no caller has to know. */
@@ -1424,7 +1433,7 @@ void ezDrawQuad(const float *xy8, const float *uv4, unsigned int argb)
     float u0, v0, u1, v1, us[4], vs[4];
     int i;
 
-    if (!xy8 || !uv4)
+    if (!xy8 || !uv4 || !argb4)
         return;
 
     u0 = uv4[0];
@@ -1447,17 +1456,18 @@ void ezDrawQuad(const float *xy8, const float *uv4, unsigned int argb)
                 y = 479.0f - y;
             xy[i * 2] = xy8[i * 2] - 1.0f; xy[i * 2 + 1] = y - 1.0f;
             uv[i * 2] = us[i]; uv[i * 2 + 1] = vs[i];
-            c4[i] = argb;
+            c4[i] = argb4[i];
         }
         ez2_oracle_draw(5, g_stage_tex[0] ? g_stage_tex[0]->name : 0,
                         g_stage_tex[1] ? g_stage_tex[1]->name : 0,
                         g_combiner_mode, g_src_blend, g_dst_blend, xy, uv, c4, 4);
     }
-    argb_floats(argb, &cr, &cg, &cb, &ca);
     for (i = 0; i < 4; i++) {
         int c = kStrip[i];
         GLfloat *p = v + i * 10;
         float y = xy8[c * 2 + 1];
+
+        argb_floats(argb4[c], &cr, &cg, &cb, &ca);
 
         /* flip_edges works on a top/bottom PAIR; an arbitrary quad has no such
          * pair, so the same mirror is applied per vertex. */

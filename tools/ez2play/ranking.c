@@ -211,7 +211,7 @@ int run_ranking_screen(const char *root, const char *mode_name,
                 ez2_bga_video_draw(bgvid, frames / 60.0);
             if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
                 ez2_bga_clip_draw(bgclip,
-                                  frames % ez2_bga_clip_frames(bgclip));
+                                  frames % ez2_bga_clip_period(bgclip));
 
             /* No gutter pass under ui-mode cover: the base anchor already
              * covered the whole canvas with the draws above, and a second
@@ -233,7 +233,7 @@ int run_ranking_screen(const char *root, const char *mode_name,
                         ez2_bga_video_redraw(bgvid);
                     if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
                         ez2_bga_clip_draw(bgclip,
-                                          frames % ez2_bga_clip_frames(bgclip));
+                                          frames % ez2_bga_clip_period(bgclip));
                 }
                 ezClearClip();
                 ezPopAnchor();
@@ -590,13 +590,13 @@ int run_name_entry(const char *root, const char *mode_name,
                                  g == wi ? 0xff646464u : 0xff323232u);
             }
             if (loop && ez2_bga_clip_frames(loop) > 0)
-                ez2_bga_clip_draw(loop, fl % ez2_bga_clip_frames(loop));
+                ez2_bga_clip_draw(loop, fl % ez2_bga_clip_period(loop));
             if (cursor && ez2_bga_clip_frames(cursor) > 0)
-                ez2_bga_clip_draw_at(cursor, fl % ez2_bga_clip_frames(cursor),
+                ez2_bga_clip_draw_at(cursor, fl % ez2_bga_clip_period(cursor),
                                      wx - 10.0f, 209.0f);
             if (namepanel && ez2_bga_clip_frames(namepanel) > 0)
                 ez2_bga_clip_draw(namepanel,
-                                  fl % ez2_bga_clip_frames(namepanel));
+                                  fl % ez2_bga_clip_period(namepanel));
             ezSetBlend(2, 2);
             if (tfont[secs % 10])
                 draw_texture(tfont[secs % 10], 196.0f, 330.0f, 32.0f, 32.0f,

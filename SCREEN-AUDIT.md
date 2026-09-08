@@ -607,7 +607,22 @@ a chart from its note list (`gen_play.py`). What a silent and a played
   the original draws the panel at every brightness (an invisible quad at
   x 717 while it is out) and slides it out at 25 px a frame from the
   confirm (state 7's unconditional shrink); the port gated the draw on
-  brightness and left the panel up through the fade. The
+  brightness and left the panel up through the fade. Then, from the same
+  frame's draw list (select frame 300 of play5k_hits): the name rail's
+  plates sat half a pixel left and up (26.0/189.3 against 26.5/189.8)
+  and were TINTED by the band where the original draws a GRADIENT - left
+  corners white, right corners the band (15tyr ffffffff/64646464), a
+  signed band ORed into the word as-is (ffffffd3 off the bottom); the
+  stage plate was drawn 5/6 where the original draws 2/2; the first tab
+  read CUSTOM because the user-song bank was on (off in faithful mode
+  now). And EVERY LOOPING CHART WAS A FRAME SHORT: the engine resets a
+  chart on the tick AFTER the one that reached its last key, so the
+  state at the last key is drawn once and then frame 0 - Title.str holds
+  image 0 for three frames at its wrap, songselect_layout.str's loop
+  wraps at 301, Coin.str shows frame 0 once more after 0..118. The port
+  looped at `frames % last`; it is `% (last + 1)` everywhere now
+  (ez2_bga_clip_period). Title 92.8% -> 95.2%, mode 67% -> 74.7%, select
+  35% -> 48.9% draw match, select pixel diff 10.95 -> 4.73. The
   disc art and its masks sit 1.2 px high (y 142.7 against 143.9). The
   first tab reads CUSTOM where the original reads OTH. Key 1 opens the
   difficulty page and a second key 1 starts the stage on both sides; both

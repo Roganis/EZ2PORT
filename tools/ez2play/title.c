@@ -172,7 +172,7 @@ int run_channel_select(const char *root, const char *mode_name,
         /* The backdrop, and only the backdrop, takes the canvas. */
         ezPushAnchor(g_bg_anchor);
         if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
-            ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_frames(bgclip));
+            ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_period(bgclip));
         ezPopAnchor();
 
         /* The scroll chases the cursor by thirds of the ring-shortest way
@@ -222,7 +222,7 @@ int run_channel_select(const char *root, const char *mode_name,
             ezSetBlend(5, 6);
         }
         if (layout && ez2_bga_clip_frames(layout) > 0)
-            ez2_bga_clip_draw(layout, frames % ez2_bga_clip_frames(layout));
+            ez2_bga_clip_draw(layout, frames % ez2_bga_clip_period(layout));
         if (infopanel && ez2_bga_clip_frames(infopanel) > 0) {
             int n = ez2_bga_clip_frames(infopanel);
 
@@ -607,18 +607,24 @@ int run_title(const char *root, const char *exe, const char *shot,
          * version plate and the START prompt are the screen's own. */
         ezPushAnchor(g_bg_anchor);
         if (loop && ez2_bga_clip_frames(loop) > 0)
-            ez2_bga_clip_draw(loop, frames % ez2_bga_clip_frames(loop));
+            ez2_bga_clip_draw(loop, frames % ez2_bga_clip_period(loop));
         ezPopAnchor();
-        if (coin_intro && coin_intro_frame < ez2_bga_clip_frames(coin_intro)) {
-            ez2_bga_clip_draw(coin_intro, coin_intro_frame);
+        /* ONE FRAME PAST ITS END, AT FRAME 0: the original's coin chart is
+         * reset on isDone and drawn once more before the director drops it
+         * (play5k_hits title frame 119 shows coin0000 after 0..58 over
+         * frames 0..118, then nothing). */
+        if (coin_intro && coin_intro_frame <= ez2_bga_clip_frames(coin_intro)) {
+            int cn = ez2_bga_clip_frames(coin_intro);
+
+            ez2_bga_clip_draw(coin_intro, coin_intro_frame < cn ? coin_intro_frame : 0);
             coin_intro_frame++;
         }
         if (logo && ez2_bga_clip_frames(logo) > 0)
-            ez2_bga_clip_draw(logo, frames % ez2_bga_clip_frames(logo));
+            ez2_bga_clip_draw(logo, frames % ez2_bga_clip_period(logo));
         /* update @0x44df60's order: background, coin chart, logo, THEN the
          * version plate, then the attract chart or the prompt. */
         if (ver && ez2_bga_clip_frames(ver) > 0)
-            ez2_bga_clip_draw(ver, frames % ez2_bga_clip_frames(ver));
+            ez2_bga_clip_draw(ver, frames % ez2_bga_clip_period(ver));
         /* The prompt until START, the closing chart after it - the same
            either/or the original's update makes on m_attract. */
         if (go && outro && ez2_bga_clip_frames(outro) > 0)
@@ -628,7 +634,7 @@ int run_title(const char *root, const char *exe, const char *shot,
                                                                        : insert;
 
             if (pr && ez2_bga_clip_frames(pr) > 0)
-                ez2_bga_clip_draw(pr, frames % ez2_bga_clip_frames(pr));
+                ez2_bga_clip_draw(pr, frames % ez2_bga_clip_period(pr));
             if (coin && coin_frame >= 0 && coin_frame < ez2_bga_clip_frames(coin)) {
                 ez2_bga_clip_draw(coin, coin_frame);
                 coin_frame++;
@@ -1211,7 +1217,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             ez2_bga_video_draw(bg, frames / 60.0);
         if (scanline && ez2_bga_clip_frames(scanline) > 0)
             ez2_bga_clip_draw(scanline,
-                              frames % ez2_bga_clip_frames(scanline));
+                              frames % ez2_bga_clip_period(scanline));
         ezPopAnchor();
         if (bgGrad) {
             ezSetBlend(9, 6);
@@ -1220,7 +1226,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
         }
         if (!holding) {
         if (layout && ez2_bga_clip_frames(layout) > 0)
-            ez2_bga_clip_draw(layout, frames % ez2_bga_clip_frames(layout));
+            ez2_bga_clip_draw(layout, frames % ez2_bga_clip_period(layout));
 
         /* THE PAGE'S PLATES, all of them, on the page's own slide. The
          * selected one takes the ramp's full triple and the rest take its
@@ -1316,12 +1322,12 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                                                              : prompt_coin;
 
             if (pr && ez2_bga_clip_frames(pr) > 0)
-                ez2_bga_clip_draw(pr, frames % ez2_bga_clip_frames(pr));
+                ez2_bga_clip_draw(pr, frames % ez2_bga_clip_period(pr));
         }
         if (seated && ez2_bga_clip_frames(seated) > 0)
-            ez2_bga_clip_draw(seated, frames % ez2_bga_clip_frames(seated));
+            ez2_bga_clip_draw(seated, frames % ez2_bga_clip_period(seated));
         if (g_p2_join && seated2 && ez2_bga_clip_frames(seated2) > 0)
-            ez2_bga_clip_draw(seated2, frames % ez2_bga_clip_frames(seated2));
+            ez2_bga_clip_draw(seated2, frames % ez2_bga_clip_period(seated2));
 
         /* The port's key hint used to live here. It sits exactly where
            1Player.str puts PLAYER 1, and now that the screen draws its own

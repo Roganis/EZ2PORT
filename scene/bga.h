@@ -74,6 +74,9 @@ typedef struct ez2_bga_clip ez2_bga_clip;
 
 ez2_bga_clip *ez2_bga_clip_open(const char *str_path);
 int  ez2_bga_clip_frames(const ez2_bga_clip *c);
+/* frames + 1: the length of one loop of the chart - the state at the last
+ * key is drawn once before the reset. Use it for `frame % period`. */
+int ez2_bga_clip_period(const ez2_bga_clip *c);
 int  ez2_bga_clip_set_texture(ez2_bga_clip *c, int layer, int slot,
                               const char *image_path);
 void ez2_bga_clip_draw(ez2_bga_clip *c, int frame);
