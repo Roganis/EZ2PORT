@@ -703,7 +703,13 @@ latency (corrected since: 0 ms, KOOL 110 / MISS 0). Then:
   the ms. Both now follow the beat, the port about a frame ahead of the
   original relative to the recordings' chart mark (its zero is the READY
   count's last frame, the original's the frame after start()). Chart draw
-  match 49.4% -> 52.2%.
+  match 49.4% -> 52.2%. The judgement flash MATCHES FRAME FOR FRAME
+  (twenty-six frames of decision_kool: the same sizes, places and rainbow
+  colours) once the port stopped skipping the clip's frame 0 - the event
+  is now re-based to the tick the first draw sees; the combo clip the
+  same. The original's four misses with the same scripted presses are its
+  own stalls (a 1.4 s frame at chart frame 109), not a judgement
+  difference. Chart draw match 53.4%.
 * **RESULT.** The original writes the mode name (5K ONLY) at the top
   right; the port writes "1st Stage" there a second time. The level reads 2
   on the original and 1 on the port. The grade plate is silver on the

@@ -67,6 +67,15 @@ struct ez2_skin {
     ez2_bga_clip *catcher_clip;
     int        judge_active;             /* which clip, or -1 */
     double     judge_at, combo_at, now, last;
+    /* THE FIRST DRAW AFTER A JUDGEMENT IS THE CLIP'S FRAME 0. The original
+     * resets the chart on the event and the next update draws it before
+     * ticking it; the port stamps the event with the last tick's clock and
+     * the tick that follows already puts the first draw on frame 1
+     * (measured: its KOOL flash began at 23.2,277.4 171x45 where the
+     * original's began at 12.5,277.5 192x48, then matched frame for
+     * frame). So an event marks itself fresh and the next tick re-bases
+     * it to the clock the draw will see. */
+    int        judge_fresh, combo_fresh;
     int        combo_active;             /* which unit clip, or -1 */
     long       combo_shown;
     unsigned   frame;                    /* 60 Hz ticks elapsed - drives animations */
@@ -644,6 +653,8 @@ void ez2_skin_tick(ez2_skin *s, double now_ms, const int *lane_down, int lanes)
     s->tick_prev = tick;
     s->last = now_ms;
     s->now  = now_ms;
+    if (s->judge_fresh) { s->judge_at = now_ms; s->judge_fresh = 0; }
+    if (s->combo_fresh) { s->combo_at = now_ms; s->combo_fresh = 0; }
     s->frame += (unsigned)dt60;
 
     for (i = 0; i < MAX_LANES && i < lanes; i++) {
@@ -1215,6 +1226,7 @@ void ez2_skin_on_judge(ez2_skin *s, ez2_judgement j, int lane, int timing)
         return;
     s->judge_active = (int)j;
     s->judge_at = s->now;
+    s->judge_fresh = 1;
     /* Panel::m4280a0 @0x4280a0: with [JudgmentTex] Enable, cell 1 of the
      * attached judgement chart takes the grade's plate - KoolTex, Slow/
      * FastCoolTex (neither when no timing is known), GoodTex, FailTex,
@@ -1271,5 +1283,6 @@ void ez2_skin_on_combo(ez2_skin *s, long combo)
     }
     s->combo_active = unit;
     s->combo_at = s->now;
+    s->combo_fresh = 1;
     s->combo_shown = combo;
 }
