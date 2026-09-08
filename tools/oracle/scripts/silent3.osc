@@ -1,0 +1,32 @@
+# Head: title -> mode (5K ONLY) -> song select, first HOT song, NM.
+# (5K ONLY on the LIGHT page) with key 1 -> song select, key 1 on whatever
+# the wheel shows -> play with no input at all, and quit 100 s after the
+# play screen was entered, wherever the session is by then.
+screen title
+at 120
+press start1 6
+screen mode
+at 120
+press p1k1 6
+screen select
+at 900
+press p1k1 6        # picks the song: the difficulty page opens
+at 1020
+press p1k1 6        # confirms the difficulty: the game starts
+screen play
+at 9000
+screen select
+at 600
+press p1k1 6
+at 720
+press p1k1 6
+screen play
+at 9000
+screen select
+at 600
+press p1k1 6
+at 720
+press p1k1 6
+screen play
+at 9000
+quit

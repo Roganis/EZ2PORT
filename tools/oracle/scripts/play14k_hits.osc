@@ -60,14 +60,40 @@ at 425
 press p2k2 4
 at 446
 press p2k4 4
+at 461
+press fx1 4
+at 475
+press fx3 4
+at 490
+press fx3 4
+at 504
+press fx1 4
+at 518
+press fx3 4
+at 533
+press fx1 4
+at 540
+press fx3 4
+at 554
+press fx2 4
+at 562
+press fx4 4
 at 576
 press p1k3 4
 at 598
 tt p1 4 4
+at 605
+press fx4 4
 at 634
 press p1k3 4
+at 662
+press fx4 4
+at 691
+press fx1 4
 at 720
 press p2k3 4
+at 749
+press fx1 4
 at 778
 press p2k3 4
 at 828
@@ -76,6 +102,18 @@ at 835
 press p1k3 4
 at 893
 press p2k3 4
+at 922
+press fx1 4
+at 936
+press fx4 4
+at 950
+press fx1 4
+at 965
+press fx4 4
+at 979
+press fx1 4
+at 994
+press fx4 4
 at 1008
 tt p1 4 4
 at 1037
@@ -96,6 +134,22 @@ at 1224
 press p2k2 4
 at 1224
 press p2k4 4
+at 1267
+press fx2 4
+at 1267
+press fx4 4
+at 1339
+press fx2 4
+at 1339
+press fx4 4
+at 1382
+press fx1 4
+at 1382
+press fx3 4
+at 1454
+press fx1 4
+at 1454
+press fx3 4
 at 1498
 press p1k4 4
 at 1498
@@ -104,6 +158,14 @@ at 1570
 press p1k4 4
 at 1570
 press p2k2 4
+at 1613
+press fx1 4
+at 1613
+press fx4 4
+at 1685
+press fx1 4
+at 1685
+press fx4 4
 at 1728
 press p1k3 4
 at 1728
@@ -112,8 +174,30 @@ at 1800
 press p1k3 4
 at 1800
 press p2k3 4
+at 1843
+press fx1 4
+at 1843
+press fx4 4
+at 1901
+press fx4 4
+at 1915
+press fx3 4
+at 1930
+press fx2 4
+at 1944
+press fx1 4
+at 1958
+press fx4 4
+at 1987
+press fx4 4
+at 2016
+press fx4 4
 at 2038
 press p1k3 4
+at 2052
+press fx2 4
+at 2059
+press fx3 4
 at 2088
 press p1k5 4
 at 2102
@@ -122,10 +206,50 @@ at 2131
 press p1k5 4
 at 2153
 press p1k5 4
+at 2174
+press fx3 4
+at 2182
+press fx4 4
+at 2189
+press fx1 4
+at 2218
+press fx1 4
+at 2246
+press fx1 4
+at 2268
+press fx1 4
+at 2290
+press fx1 4
+at 2304
+press fx4 4
+at 2333
+press fx4 4
+at 2362
+press fx4 4
+at 2383
+press fx4 4
+at 2405
+press fx3 4
+at 2419
+press fx2 4
+at 2448
+press fx2 4
+at 2477
+press fx2 4
+at 2498
+press fx1 4
 at 2513
 press p2k2 4
 at 2520
 press p2k4 4
+at 2549
+press fx3 4
+at 2563
+press fx3 4
+at 2592
+press fx3 4
+at 2614
+press fx3 4
 at 2635
 press p2k2 4
 at 2642
@@ -140,6 +264,12 @@ at 2729
 press p1k3 4
 at 2750
 press p1k3 4
+at 2765
+press fx3 4
+at 2794
+press fx3 4
+at 2822
+press fx3 4
 at 2851
 tt p1 4 4
 at 2880
@@ -154,6 +284,18 @@ at 2981
 press p2k2 4
 at 3010
 press p2k1 4
+at 3038
+press fx1 4
+at 3067
+press fx2 4
+at 3096
+press fx3 4
+at 3182
+press fx2 4
+at 3197
+press fx3 4
+at 3211
+press fx4 4
 at 3298
 press p1k2 4
 at 3312
@@ -172,6 +314,18 @@ at 3442
 press p2k2 4
 at 3470
 press p2k1 4
+at 3499
+press fx1 4
+at 3528
+press fx3 4
+at 3557
+press fx2 4
+at 3643
+press fx2 4
+at 3658
+press fx3 4
+at 3672
+press fx4 4
 at 3758
 press p1k3 4
 at 3773
@@ -188,6 +342,28 @@ at 3874
 press p2k2 4
 at 3902
 press p2k1 4
+at 3931
+press fx2 4
+at 3960
+press fx2 4
+at 3989
+press fx1 4
+at 4018
+press fx3 4
+at 4104
+press fx2 4
+at 4118
+press fx3 4
+at 4133
+press fx4 4
+at 4219
+press fx1 4
+at 4234
+press fx2 4
+at 4248
+press fx3 4
+at 4262
+press fx4 4
 at 4291
 press p2k4 4
 at 4320
@@ -196,12 +372,46 @@ at 4334
 press p2k2 4
 at 4363
 press p2k1 4
+at 4392
+press fx2 4
+at 4421
+press fx2 4
+at 4450
+press fx1 4
+at 4478
+press fx3 4
+at 4565
+press fx4 4
+at 4591
+press fx3 4
+at 4608
+press fx2 4
 at 4694
 tt p2 4 4
 at 4723
+press fx1 112
+at 4723
 tt p2 4 4
+at 4838
+press fx2 112
+at 4954
+press fx3 112
+at 5069
+press fx4 112
 at 5184
 tt p1 4 4
+at 5184
+press fx3 4
+at 5213
+press fx3 4
+at 5242
+press fx3 4
+at 5263
+press fx1 4
+at 5278
+press fx2 4
+at 5285
+press fx4 4
 at 5314
 press p1k5 4
 at 5328
@@ -214,6 +424,16 @@ at 5400
 press p2k2 4
 at 5407
 press p2k4 4
+at 5414
+press fx1 4
+at 5443
+press fx1 4
+at 5472
+press fx1 4
+at 5494
+press fx1 4
+at 5515
+press fx1 4
 at 5544
 press p1k5 4
 at 5558
@@ -260,64 +480,184 @@ at 5846
 press p2k3 4
 at 5861
 press p1k3 4
+at 5875
+press fx4 4
+at 5890
+press fx1 4
+at 5904
+press fx2 4
+at 5918
+press fx3 4
+at 5933
+press fx1 4
+at 5947
+press fx2 4
+at 5962
+press fx3 4
+at 5976
+press fx1 4
+at 5990
+press fx4 4
+at 6005
+press fx2 4
+at 6019
+press fx3 4
+at 6034
+press fx4 4
+at 6048
+press fx1 4
+at 6062
+press fx2 4
+at 6077
+press fx3 4
+at 6091
+press fx4 4
+at 6106
+press fx3 4
 at 6120
 press p1k2 4
 at 6134
 press p1k4 4
+at 6149
+press fx3 4
 at 6163
 press p1k2 4
 at 6178
 press p1k4 4
+at 6192
+press fx3 4
 at 6206
 press p1k2 4
+at 6221
+press fx4 4
 at 6235
 press p1k3 4
 at 6250
 press p1k5 4
+at 6264
+press fx4 4
 at 6278
 press p1k3 4
 at 6293
 press p1k5 4
+at 6307
+press fx4 4
 at 6322
 press p1k3 4
 at 6336
 press p2k1 4
+at 6350
+press fx1 4
+at 6365
+press fx2 4
 at 6379
 press p2k1 4
+at 6394
+press fx1 4
+at 6408
+press fx2 4
 at 6422
 press p2k1 4
+at 6437
+press fx1 4
 at 6451
 press p2k2 4
+at 6466
+press fx2 4
+at 6480
+press fx3 4
 at 6494
 press p2k2 4
+at 6509
+press fx2 4
+at 6523
+press fx1 4
+at 6538
+press fx2 4
+at 6552
+press fx3 4
+at 6566
+press fx4 4
 at 6595
 press p1k3 4
+at 6595
+press fx4 4
+at 6624
+press fx3 4
+at 6638
+press fx2 4
 at 6653
 press p1k3 4
+at 6667
+press fx1 4
+at 6696
+press fx2 4
 at 6710
 press p1k3 4
+at 6725
+press fx2 4
+at 6754
+press fx1 4
 at 6768
 press p1k3 4
+at 6782
+press fx3 4
 at 6826
 press p1k3 4
+at 6869
+press fx2 4
 at 6883
 press p1k3 4
+at 6883
+press fx3 4
+at 6898
+press fx4 4
 at 6941
 press p1k3 4
+at 6984
+press fx1 4
 at 6998
 press p1k3 4
+at 6998
+press fx2 4
+at 7013
+press fx3 4
+at 7027
+press fx4 4
+at 7056
+press fx4 4
 at 7056
 press p2k3 4
+at 7085
+press fx3 4
+at 7099
+press fx2 4
 at 7114
 press p2k3 4
+at 7128
+press fx1 4
+at 7157
+press fx2 4
 at 7171
 press p2k3 4
+at 7186
+press fx2 4
+at 7214
+press fx1 4
 at 7229
 press p2k3 4
+at 7243
+press fx3 4
 at 7286
 press p2k3 4
+at 7330
+press fx4 4
 at 7344
 press p2k3 4
+at 7356
+press fx3 4
+at 7373
+press fx2 4
 at 7402
 press p2k3 4
 at 7459
@@ -336,6 +676,18 @@ at 7582
 press p2k2 4
 at 7589
 press p2k4 4
+at 7618
+press fx1 4
+at 7632
+press fx1 4
+at 7661
+press fx1 4
+at 7682
+press fx1 4
+at 7704
+press fx3 4
+at 7711
+press fx4 4
 at 7718
 press p1k3 4
 at 7747

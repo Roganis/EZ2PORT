@@ -615,3 +615,59 @@ a chart from its note list (`gen_play.py`). What a silent and a played
   starts READY. So the port's stage starts 64 frames (1.07 s) late.
   `tools/oracle` scripts carry both zeros (`zero orig 316` / `zero port
   380`) until this is fixed.
+
+### A played 5K stage, both sides from the chart's own zero
+
+With presses stamped from `screen chart`, the original scored KOOL 106 /
+MISS 4 (max combo 58, 31800) and the port KOOL 100 / COOL 6 / MISS 4 (max
+combo 48, 30900); the port's own log says its presses landed +17 ms from
+their notes under the same delivery, one frame later than the original
+sees them - an input-latency difference to look at, since the six COOLs
+and the 900 points are exactly that. Then:
+
+* **PLAY.** The score digits sit at x 58.5 y 412.5 on the port against
+  76 / 439 on the original (17.5 px left, 26.5 px high). The field frame -
+  `1p_panel`, `1p_right`, `target_bar`, `1p_gauge` - is drawn opaque (blend
+  ONE/ZERO) by the original and alpha-blended (SRCALPHA/INVSRCALPHA) by the
+  port. The field's dark overlay is at integer coordinates (39,-1..180,374,
+  the drawRect family) on the original and on the half on the port. The
+  note quads themselves match. `1pGrvLight` fades with a different
+  rounding (fd vs f8 alpha).
+* **RESULT.** The original writes the mode name (5K ONLY) at the top
+  right; the port writes "1st Stage" there a second time. The level reads 2
+  on the original and 1 on the port. The grade plate is silver on the
+  original and orange on the port. The original shows `1ST PLACE` under
+  RANK; the port shows nothing. The original's result lasts 1782 frames
+  and fades to black into the ranking; the port's is still up at 1917 and
+  plays a mode plate over it.
+
+### RubyMix, the same stage
+
+* **PLAY.** The original lays Ruby's field out differently from 5K's -
+  `1p_panel` from x -1.5, `1p_left` at -8.5, `target_default` from 23.5 -
+  and draws Ruby's own gauge: the `gaugebck`/`gaugebcm` plates at
+  191.5..447.5 x 7.5..71.5 and the `gauge_#` percentage digits at 239.5,
+  22.5. The port draws the 5K field and gauge in the 5K place (audit
+  finding 6 extends from the effector panel to the whole field). Score
+  digits are 18.5 px left and 28.5 px high, as on 5K.
+* **RESULT.** The original's mode icon (`icon_rubymix`, 499.5..627.5 x
+  23.5..55.5) is the port's `tt_stage_0` plate; the `place_#` plate
+  (1ST PLACE) is missing; the grade is `rank_s3` on the original (silver)
+  where the port draws its own; the small digits sit 4.5 px left and 19 px
+  high and the big ones 2 px right of the original's.
+
+### 7K, 10K, 14K: the effector buttons are lanes
+
+The chart's tracks 8 and 9 (EF1, EF2 - the panel's FX1/FX2) are 7K's sixth
+and seventh lanes, and the 2P pair 12/13 the same for 14K; a script that
+presses them scores KOOL 388 / MISS 13 on the original's SpaceMix and
+clears the stage. The port ignores an effector event during play in
+7StreetMix unless START is held (play.c, `is37 && !start_any`) and drops
+EFFECT3/4 in SpaceMix (`is59`), keeping separate KEY6/KEY7 channels for
+those lanes instead - so the same presses score KOOL 35 / MISS 27 there
+and the stage fails. On a cabinet the FX buttons are the only way to play
+those lanes.
+
+10K's play draws a speed readout (`speedfont*` at 20.5,331.5 and 127.5,
+59.5) and an `effect_off` plate (112.5,20.5) that the original's ClubMix
+does not draw; the port's blue notes sit 2.5 px lower than the original's.

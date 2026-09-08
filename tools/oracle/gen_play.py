@@ -24,7 +24,10 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = os.path.abspath(os.path.join(HERE, "..", ".."))
 
-BUTTON = {3: "p1k1", 4: "p1k2", 5: "p1k3", 6: "p1k4", 7: "p1k5", 11: "p1pedal",
+# Tracks 8-9 are the 1P effector pair (EF1, EF2 - 7K's sixth and seventh
+# lanes) and 12-13 the 2P pair (EF3, EF4); see ez2/mode.h's track roles.
+BUTTON = {3: "p1k1", 4: "p1k2", 5: "p1k3", 6: "p1k4", 7: "p1k5", 8: "fx1", 9: "fx2",
+          11: "p1pedal", 12: "fx3", 13: "fx4",
           14: "p2k1", 15: "p2k2", 16: "p2k3", 17: "p2k4", 18: "p2k5", 20: "p2pedal"}
 TT = {10: "p1", 19: "p2"}
 

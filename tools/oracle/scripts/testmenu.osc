@@ -1,0 +1,15 @@
+# The operator test menu: TEST at the title, walk down twice, back out.
+screen title
+at 120
+press test 6
+screen test
+at 120
+press service 6
+at 240
+press service 6
+at 360
+press fx1 6
+at 600
+press start1 6
+at 900
+quit

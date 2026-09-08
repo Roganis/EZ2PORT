@@ -147,6 +147,18 @@ step). Key 1 confirms. On the song select key 1 picks the song and opens the
 difficulty page, and a second key 1 confirms it; a press during the entry
 phase is ignored. `scripts/head*.osc` reach every mode this way.
 
+## What the launcher adds, and is off for a recording
+
+2EZConfig's own features - instant keysound, late input sampling, the 2P
+ranking patch, the vsync pacing patch - are not the original's behaviour,
+and the driver turns them off in game-settings.json for the duration of a
+recording (and restores the file after, from a backup that survives a
+killed run). Two of its features stay ON because they correct DXVK toward
+the cabinet's own hardware rather than change the game: point filtering
+(D3D7's default sampling, which the game never overrides) and texel
+alignment. Measured: with them off the warning screen, pixel-identical
+before, differed by a mean of 15.
+
 ## Limits
 
 * Recordings are the game's own pictures. They live outside the repo

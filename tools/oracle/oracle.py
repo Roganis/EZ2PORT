@@ -23,6 +23,7 @@ after. It steals the desktop for as long as the script runs.
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -108,6 +109,35 @@ def deploy_dll():
     print("oracle: deployed", DLL_BUILT)
 
 
+def preread_song(script):
+    """Pull the song's own files through the page cache before the game
+    opens them: a 12 s stall fifteen frames into a stage was seen once,
+    and a cold disk must not be a candidate for it."""
+    song = None
+    with open(script) as f:
+        for line in f:
+            m = re.search(r"^# \S+ / (\S+):", line)
+            if m:
+                song = m.group(1)
+                break
+    if not song:
+        return
+    n = 0
+    for sub in ("sound", "video"):
+        for root, dirs, files in os.walk(os.path.join(GAME, sub)):
+            if os.path.basename(root).lower().startswith(song.lower().rstrip("0123456789") or song.lower()) \
+               or song.lower() in root.lower():
+                for fn in files:
+                    try:
+                        with open(os.path.join(root, fn), "rb") as f:
+                            while f.read(1 << 20):
+                                pass
+                        n += 1
+                    except OSError:
+                        pass
+    print("oracle: pre-read %d files of %s" % (n, song))
+
+
 def restore_settings(settings_path, backup_path):
     """The launcher's settings as they were before a recording, if a driver
     died with its edit in place (a SIGTERM skips Python's finally)."""
@@ -152,6 +182,19 @@ def run_orig(script, out, pixels, max_frames, timeout):
     # own pacer is the reference behaviour; keep it for the recording.
     settings.setdefault("patches", {}).setdefault("ez2ac_fn_ex", {}).setdefault(
         "vsync_pacing", {})["enabled"] = False
+    # THE LAUNCHER'S OWN ADDITIONS ARE NOT THE ORIGINAL. Instant keysound and
+    # late input sampling change when a press is heard and read, and the 2P
+    # ranking patch changes a screen: off. Point filtering and texel
+    # alignment STAY ON: they restore Direct3D 7's own sampling under DXVK
+    # (the game never sets a filter, and D3D7's default is POINT) - with
+    # them off the warning screen, pixel-identical before, differed by 15.
+    for key in ("instant_keysound", "late_input_sampling"):
+        settings[key] = False
+    for key in ("point_filtering", "texel_alignment"):
+        settings[key] = True
+    for patch in ("ranking_2p", "fix_spotlight_obo", "keyboard_fix", "timer_freeze"):
+        settings["patches"]["ez2ac_fn_ex"].setdefault(patch, {})["enabled"] = False
+    preread_song(script)
     busy = gpu_busy()
     if busy > 50:
         print("oracle: WARNING the GPU is %d%% busy with something else; the "

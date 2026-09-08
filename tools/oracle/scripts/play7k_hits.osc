@@ -22,10 +22,18 @@ press p1k1 6
 # 7StreetMix / 11stargazer: 557 lane notes, pressed from the chart's own zero
 screen play
 screen chart      # raised by both sides when the song's clock starts
+at 115
+press fx1 4
 at 137
 tt p1 4 4
+at 144
+press fx1 4
+at 173
+press fx1 4
 at 194
 press p1k4 4
+at 216
+press fx1 4
 at 245
 press p1k3 4
 at 259
@@ -36,10 +44,18 @@ at 310
 press p1k5 4
 at 331
 press p1k2 4
+at 346
+press fx1 4
 at 367
 tt p1 4 4
+at 374
+press fx1 4
+at 403
+press fx1 4
 at 425
 press p1k4 4
+at 446
+press fx1 4
 at 461
 press p1k1 4
 at 475
@@ -56,6 +72,8 @@ at 540
 press p1k5 4
 at 554
 press p1k2 4
+at 562
+press fx1 4
 at 576
 press p1k3 4
 at 590
@@ -78,24 +96,46 @@ at 677
 press p1k5 4
 at 691
 press p1k2 4
+at 706
+press fx1 4
+at 720
+press fx1 4
 at 734
 press p1k2 4
+at 749
+press fx1 4
 at 763
 press p1k2 4
+at 770
+press fx1 4
 at 785
 press p1k2 4
+at 792
+press fx1 4
 at 806
 press p1k3 4
+at 821
+press fx2 4
 at 828
 tt p1 4 4
+at 835
+press fx2 4
 at 850
 press p1k3 4
+at 864
+press fx2 4
 at 878
 press p1k3 4
+at 886
+press fx2 4
 at 900
 press p1k3 4
+at 907
+press fx2 4
 at 922
 tt p1 4 112
+at 1037
+press fx1 4
 at 1037
 press p1pedal 4
 at 1051
@@ -104,18 +144,24 @@ at 1066
 press p1k4 4
 at 1080
 press p1k2 4
+at 1094
+press fx1 4
 at 1109
 press p1k2 4
 at 1123
 press p1k4 4
 at 1138
 press p1k2 4
+at 1152
+press fx1 4
 at 1166
 press p1k3 4
 at 1181
 press p1k5 4
 at 1195
 press p1k3 4
+at 1210
+press fx1 4
 at 1224
 press p1k3 4
 at 1238
@@ -124,20 +170,38 @@ at 1253
 press p1k3 4
 at 1267
 press p1k1 4
+at 1282
+press fx1 4
 at 1296
 tt p1 4 4
+at 1310
+press fx1 4
 at 1325
 press p1k1 4
+at 1339
+press fx1 4
 at 1354
 tt p1 4 4
+at 1368
+press fx1 4
 at 1382
 press p1k2 4
+at 1397
+press fx2 4
 at 1411
 tt p1 4 4
+at 1426
+press fx2 4
 at 1440
 press p1k2 4
+at 1454
+press fx2 4
 at 1469
 tt p1 4 4
+at 1483
+press fx2 4
+at 1498
+press fx1 4
 at 1512
 press p1k2 4
 at 1526
@@ -146,12 +210,16 @@ at 1541
 press p1k2 4
 at 1547
 press p1k4 4
+at 1555
+press fx1 4
 at 1570
 press p1k2 4
 at 1584
 press p1k4 4
 at 1598
 press p1k2 4
+at 1613
+press fx1 4
 at 1627
 press p1k3 4
 at 1642
@@ -160,6 +228,8 @@ at 1656
 press p1k3 4
 at 1662
 press p1k5 4
+at 1670
+press fx1 4
 at 1685
 press p1k3 4
 at 1699
@@ -168,24 +238,40 @@ at 1714
 press p1k3 4
 at 1728
 press p1k1 4
+at 1742
+press fx1 4
 at 1757
 tt p1 4 4
+at 1771
+press fx1 4
 at 1777
 press p1k4 4
 at 1786
 press p1k1 4
+at 1800
+press fx1 4
 at 1814
 tt p1 4 4
+at 1829
+press fx1 4
 at 1843
 press p1k2 4
+at 1858
+press fx2 4
 at 1872
 tt p1 4 4
+at 1886
+press fx2 4
 at 1892
 press p1k4 4
 at 1901
 press p1k1 4
+at 1915
+press fx2 4
 at 1930
 tt p1 4 4
+at 1944
+press fx2 4
 at 1958
 press p1k2 32
 at 1958
@@ -205,6 +291,8 @@ press p1pedal 4
 at 2074
 press p1k3 32
 at 2074
+press fx1 32
+at 2074
 press p1pedal 4
 at 2102
 press p1pedal 4
@@ -212,10 +300,14 @@ at 2131
 press p1pedal 4
 at 2146
 press p1k3 32
+at 2146
+press fx1 32
 at 2160
 press p1pedal 4
 at 2189
 press p1k4 32
+at 2189
+press fx2 32
 at 2189
 press p1pedal 4
 at 2218
@@ -224,10 +316,14 @@ at 2246
 press p1pedal 4
 at 2261
 press p1k4 32
+at 2261
+press fx2 32
 at 2275
 press p1pedal 4
 at 2304
 press p1k3 32
+at 2304
+press fx1 32
 at 2304
 press p1pedal 4
 at 2333
@@ -236,6 +332,8 @@ at 2362
 press p1pedal 4
 at 2376
 press p1k3 32
+at 2376
+press fx1 32
 at 2390
 press p1pedal 4
 at 2419
@@ -245,6 +343,8 @@ press p1k4 32
 at 2419
 press p1pedal 4
 at 2448
+press fx2 4
+at 2448
 press p1pedal 4
 at 2477
 press p1pedal 4
@@ -253,7 +353,13 @@ press p1k2 32
 at 2491
 press p1k4 32
 at 2506
+press fx2 4
+at 2506
 press p1pedal 4
+at 2534
+press fx1 32
+at 2534
+press fx2 32
 at 2534
 press p1pedal 4
 at 2563
@@ -262,6 +368,10 @@ at 2563
 press p1pedal 4
 at 2592
 press p1pedal 4
+at 2606
+press fx1 32
+at 2606
+press fx2 32
 at 2621
 press p1k3 4
 at 2621
@@ -273,6 +383,8 @@ press p1k4 32
 at 2650
 press p1pedal 4
 at 2678
+press fx2 4
+at 2678
 press p1pedal 4
 at 2707
 press p1pedal 4
@@ -281,7 +393,13 @@ press p1k2 32
 at 2722
 press p1k4 32
 at 2736
+press fx2 4
+at 2736
 press p1pedal 4
+at 2765
+press fx1 32
+at 2765
+press fx2 32
 at 2765
 tt p1 4 112
 at 2765
@@ -292,6 +410,10 @@ at 2794
 press p1pedal 4
 at 2822
 press p1pedal 4
+at 2837
+press fx1 32
+at 2837
+press fx2 32
 at 2851
 press p1k4 4
 at 2851
@@ -300,30 +422,48 @@ at 2880
 press p1k1 4
 at 2880
 press p1pedal 4
+at 2894
+press fx1 4
 at 2909
 press p1k3 4
+at 2923
+press fx1 4
 at 2929
 press p1k4 4
 at 2938
 press p1k2 4
+at 2952
+press fx1 4
 at 2966
 press p1k3 4
+at 2981
+press fx1 4
 at 2995
 press p1k1 4
+at 3010
+press fx1 4
 at 3024
 press p1k3 4
+at 3038
+press fx1 4
 at 3044
 press p1k4 4
 at 3053
 press p1k2 4
 at 3061
 press p1k4 4
+at 3067
+press fx1 4
 at 3082
 press p1k3 4
+at 3096
+press fx1 4
 at 3110
 press p1k5 4
 at 3125
 press p1k1 4
+at 3139
+press fx1 4
 at 3154
 press p1k1 4
 at 3160
@@ -332,12 +472,16 @@ at 3168
 press p1k5 4
 at 3182
 press p1k1 4
+at 3197
+press fx1 4
 at 3211
 press p1k1 4
 at 3226
 press p1k5 4
 at 3240
 press p1k2 4
+at 3254
+press fx1 4
 at 3269
 press p1k2 4
 at 3275
@@ -348,34 +492,54 @@ at 3292
 press p1k4 4
 at 3298
 press p1k2 4
+at 3312
+press fx1 4
 at 3326
 press p1k2 4
 at 3341
 press p1k1 4
+at 3355
+press fx1 4
 at 3370
 press p1k3 4
+at 3384
+press fx1 4
 at 3390
 press p1k4 4
 at 3398
 press p1k2 4
+at 3413
+press fx1 4
 at 3427
 press p1k3 4
+at 3442
+press fx1 4
 at 3456
 press p1k1 4
+at 3470
+press fx1 4
 at 3485
 press p1k3 4
+at 3499
+press fx1 4
 at 3505
 press p1k4 4
 at 3514
 press p1k2 4
 at 3522
 press p1k4 4
+at 3528
+press fx1 4
 at 3542
 press p1k3 4
+at 3557
+press fx1 4
 at 3571
 press p1k5 4
 at 3586
 press p1k1 4
+at 3600
+press fx1 4
 at 3614
 press p1k1 4
 at 3620
@@ -384,6 +548,8 @@ at 3629
 press p1k5 4
 at 3643
 press p1k1 4
+at 3658
+press fx1 4
 at 3672
 press p1k1 4
 at 3686
@@ -402,12 +568,16 @@ at 3752
 press p1k4 4
 at 3758
 press p1k2 4
+at 3773
+press fx1 4
 at 3787
 press p1k2 4
 at 3802
 press p1k4 11
 at 3802
 press p1pedal 4
+at 3830
+press fx1 4
 at 3830
 press p1pedal 4
 at 3859
@@ -448,6 +618,8 @@ at 4118
 press p1k5 4
 at 4118
 press p1pedal 4
+at 4133
+press fx1 68
 at 4147
 press p1pedal 4
 at 4176
@@ -466,6 +638,8 @@ at 4262
 press p1k4 11
 at 4262
 press p1pedal 4
+at 4291
+press fx1 4
 at 4291
 press p1pedal 4
 at 4320
@@ -494,10 +668,38 @@ at 4464
 press p1pedal 4
 at 4478
 press p1k3 68
+at 4493
+press fx1 4
+at 4507
+press fx1 4
+at 4522
+press fx1 4
+at 4536
+press fx1 4
+at 4550
+press fx1 4
 at 4565
 press p1k4 4
+at 4565
+press fx1 4
+at 4579
+press fx1 4
+at 4594
+press fx1 4
 at 4608
 press p1k2 68
+at 4608
+press fx2 4
+at 4622
+press fx2 4
+at 4637
+press fx2 4
+at 4651
+press fx2 4
+at 4666
+press fx1 4
+at 4680
+press fx1 4
 at 4694
 press p1k1 4
 at 4702
@@ -528,6 +730,20 @@ at 5263
 press p1k3 4
 at 5278
 press p1k5 4
+at 5285
+press fx1 4
+at 5314
+press fx1 4
+at 5328
+press fx1 4
+at 5357
+press fx1 4
+at 5378
+press fx1 4
+at 5400
+press fx1 4
+at 5407
+press fx2 4
 at 5414
 press p1k3 4
 at 5414
@@ -546,32 +762,56 @@ at 5530
 tt p1 4 4
 at 5558
 press p1k5 4
+at 5587
+press fx1 4
+at 5609
+press fx1 4
+at 5630
+press fx2 4
+at 5645
+press fx1 4
 at 5645
 tt p1 4 4
 at 5645
 press p1pedal 4
 at 5659
 press p1k4 4
+at 5674
+press fx2 4
 at 5688
 press p1k4 4
 at 5694
 press p1k2 4
+at 5702
+press fx1 4
 at 5717
 press p1k4 4
+at 5731
+press fx2 4
 at 5746
 press p1k4 4
+at 5760
+press fx1 4
 at 5774
 press p1k2 4
+at 5789
+press fx2 4
 at 5803
 press p1k2 4
 at 5809
 press p1k4 4
+at 5818
+press fx1 4
 at 5826
 press p1k4 4
 at 5832
 press p1k2 4
+at 5846
+press fx2 4
 at 5861
 press p1k2 4
+at 5875
+press fx1 4
 at 5890
 press p1k1 4
 at 5904
@@ -580,12 +820,16 @@ at 5918
 press p1k1 4
 at 5924
 press p1k3 4
+at 5933
+press fx1 4
 at 5947
 press p1k1 4
 at 5962
 press p1k4 4
 at 5976
 press p1k1 4
+at 5990
+press fx1 4
 at 6005
 press p1k1 4
 at 6019
@@ -594,34 +838,54 @@ at 6034
 press p1k1 4
 at 6040
 press p1k3 4
+at 6048
+press fx1 4
 at 6056
 press p1k3 4
 at 6062
 press p1k1 4
 at 6077
 press p1k4 4
+at 6091
+press fx1 4
 at 6106
 press p1k2 4
+at 6120
+press fx1 4
 at 6134
 press p1k2 4
+at 6149
+press fx1 4
 at 6155
 press p1k5 4
 at 6163
 press p1k2 4
+at 6178
+press fx1 4
 at 6192
 press p1k2 4
+at 6206
+press fx1 4
 at 6221
 press p1k3 4
+at 6235
+press fx1 4
 at 6250
 press p1k3 4
+at 6264
+press fx1 4
 at 6270
 press p1k5 4
 at 6278
 press p1k3 4
 at 6287
 press p1k5 4
+at 6293
+press fx1 4
 at 6307
 press p1k3 4
+at 6322
+press fx1 4
 at 6336
 press p1k2 4
 at 6350
@@ -630,6 +894,8 @@ at 6365
 tt p1 4 4
 at 6379
 press p1k5 4
+at 6385
+press fx1 4
 at 6394
 press p1k2 4
 at 6408
@@ -646,52 +912,84 @@ at 6480
 tt p1 4 4
 at 6494
 press p1k5 4
+at 6500
+press fx1 4
 at 6509
 press p1k1 4
+at 6517
+press fx1 4
 at 6523
 press p1k5 4
 at 6538
 tt p1 4 4
 at 6552
 press p1k5 4
+at 6566
+press fx1 4
 at 6581
 press p1k1 4
 at 6595
 press p1k4 4
+at 6610
+press fx1 4
 at 6624
 press p1k3 4
 at 6638
 press p1k4 4
+at 6653
+press fx1 4
 at 6667
 press p1k4 4
+at 6682
+press fx2 4
 at 6696
 press p1k1 4
 at 6710
 press p1k4 4
+at 6725
+press fx2 4
 at 6739
 press p1k3 4
 at 6754
 press p1k4 4
+at 6768
+press fx2 4
 at 6782
 press p1k4 4
+at 6797
+press fx1 4
 at 6811
 press p1k2 4
 at 6826
 press p1k5 4
+at 6840
+press fx1 4
 at 6854
 press p1k3 4
 at 6869
 press p1k5 4
+at 6883
+press fx1 4
 at 6898
 press p1k5 4
+at 6912
+press fx2 4
 at 6926
 press p1k2 4
 at 6941
 press p1k5 4
+at 6955
+press fx1 4
+at 6970
+press fx2 4
 at 6984
 press p1k3 4
 at 6998
 press p1k5 4
+at 7013
+press fx2 4
+at 7027
+press fx1 4
 at 7027
 press p1pedal 4
 at 7042
@@ -700,6 +998,8 @@ at 7056
 press p1k4 4
 at 7056
 press p1pedal 4
+at 7070
+press fx1 4
 at 7085
 press p1k3 4
 at 7085
@@ -707,9 +1007,13 @@ press p1pedal 4
 at 7099
 press p1k4 4
 at 7114
+press fx1 4
+at 7114
 press p1pedal 4
 at 7128
 press p1k4 4
+at 7142
+press fx2 4
 at 7142
 press p1pedal 4
 at 7157
@@ -718,6 +1022,8 @@ at 7171
 press p1k4 4
 at 7171
 press p1pedal 4
+at 7186
+press fx2 4
 at 7200
 press p1k3 4
 at 7200
@@ -725,9 +1031,13 @@ press p1pedal 4
 at 7214
 press p1k4 4
 at 7229
+press fx2 4
+at 7229
 press p1pedal 4
 at 7243
 press p1k4 4
+at 7258
+press fx1 4
 at 7258
 tt p1 4 4
 at 7258
@@ -738,6 +1048,8 @@ at 7286
 press p1k5 4
 at 7286
 press p1pedal 4
+at 7301
+press fx1 4
 at 7315
 press p1k3 4
 at 7315
@@ -745,9 +1057,13 @@ press p1pedal 4
 at 7330
 press p1k5 4
 at 7344
+press fx1 4
+at 7344
 press p1pedal 4
 at 7358
 press p1k5 4
+at 7373
+press fx2 4
 at 7373
 tt p1 4 4
 at 7373
@@ -758,6 +1074,8 @@ at 7402
 press p1k5 4
 at 7402
 press p1pedal 4
+at 7416
+press fx2 4
 at 7430
 press p1k3 4
 at 7430
@@ -765,7 +1083,11 @@ press p1pedal 4
 at 7445
 press p1k5 4
 at 7459
+press fx2 4
+at 7459
 press p1pedal 4
+at 7474
+press fx1 4
 at 7488
 press p1k4 4
 at 7488
@@ -780,6 +1102,16 @@ at 7567
 press p1k3 4
 at 7582
 press p1k4 4
+at 7589
+press fx1 4
+at 7618
+press fx1 4
+at 7632
+press fx1 4
+at 7661
+press fx1 4
+at 7682
+press fx1 4
 at 7704
 press p1k3 4
 at 7711
@@ -794,5 +1126,15 @@ at 7798
 press p1k3 4
 at 7819
 press p1k3 4
+at 7834
+press fx1 4
+at 7862
+press fx1 4
+at 7891
+press fx1 4
+at 7913
+press fx1 4
+at 7934
+press fx1 4
 at 10338
 quit
