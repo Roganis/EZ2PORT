@@ -136,6 +136,11 @@ void ez2_skin_draw_press(ez2_skin *s, const int *lane_down);
  * light's pulse. Set once a frame before the draw. */
 void ez2_skin_set_chart_pos(ez2_skin *s, int tick, int beat);
 
+/* The GF panel family (ScratchMix, the 6th style's director): its key
+ * panel and target bar are alpha-blended 5/6 where Panel's are opaque and
+ * additive (measured on playscratch_hits). Set once after open. */
+void ez2_skin_set_gf(ez2_skin *s, int gf);
+
 /* The lane's note texture height in pixels (the first variant), or 0 when
  * the lane has none. The drawers cull a note when its top edge is a whole
  * texture height above the field (`e->f08 - vh > y`), so the window a

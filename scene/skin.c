@@ -45,6 +45,7 @@ struct ez2_skin {
     /* Where the paddle drawer last put the catcher (field x + paddle x):
      * the catch judgement plate rides it. */
     float      paddle_anchor;
+    int        gf;                       /* the GF panel family: 5/6 panel and bar */
     /* [RubyGauge]: the BackStr chart and the item frames. */
     ez2_bga_clip *ruby_back;
     EzTexture *ruby_item[8];
@@ -681,6 +682,12 @@ float ez2_skin_note_h(const ez2_skin *s, int lane)
     return (float)th;
 }
 
+void ez2_skin_set_gf(ez2_skin *s, int gf)
+{
+    if (s)
+        s->gf = gf;
+}
+
 void ez2_skin_set_chart_pos(ez2_skin *s, int tick, int beat)
 {
     if (!s)
@@ -905,7 +912,7 @@ void ez2_skin_draw_bed(ez2_skin *s)
     if (s->key_panel)
         blit(s->key_panel, (float)s->pvi.key_panel.x, (float)s->pvi.key_panel.y,
              (float)s->pvi.key_panel.w, (float)s->pvi.key_panel.h, 0xffffffff,
-             s->catcher_clip ? 5 : 2, s->catcher_clip ? 6 : 1);   /* catch: alpha, measured */
+             (s->catcher_clip || s->gf) ? 5 : 2, (s->catcher_clip || s->gf) ? 6 : 1);   /* catch and GF: alpha, measured */
     for (li = 0; li < s->pvi.light_count; li++) {
     const struct ez2_pvi_light *lt = &s->pvi.lights[li];
 
@@ -965,7 +972,8 @@ void ez2_skin_draw_bed(ez2_skin *s)
              * @0x42bce0 draws f1854[frame] with w = h = 0. Measured: 7K's
              * style says 300x6 and the bar is 215 wide, Street's 160 and it
              * is 162; the .pvi Size only coincides on 5K. */
-            blit(bar, (float)tb->x, bar_y(s), 0.0f, 0.0f, 0xffffffff, 2, 2);
+            blit(bar, (float)tb->x, bar_y(s), 0.0f, 0.0f, 0xffffffff,
+                 s->gf ? 5 : 2, s->gf ? 6 : 2);   /* GF: 5/6, measured on scratch */
         }
         else {
             ezSetCombiner(0);

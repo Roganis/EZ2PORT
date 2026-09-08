@@ -1102,6 +1102,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * so the lanes still read 1P's channels */
         g_skin = ez2_skin_load_ex(root, skin_mode, (g_seat && !duo) ? 1 : 0, po[0].black,
                                   po[0].note_style, style, cv2);
+        ez2_skin_set_gf(g_skin, id.mode == EZ2_MODE_SCRATCH);
         if (g_skin)
             printf("skin: %s's own STYLE_%s%d_0.pvi%s - the game's field\n",
                    skin_mode, skin_mode, style, cv2 ? " (CV2Mix's)" : "");
@@ -2719,7 +2720,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * unseated side every frame. Measured: pleasewait at (506.5,445.5)
          * on every Ruby play frame, none in 5K. */
         if (!duo && (id.mode == EZ2_MODE_RUBY || id.mode == EZ2_MODE_STREET ||
-                     id.mode == EZ2_MODE_7STREET)) {
+                     id.mode == EZ2_MODE_7STREET || id.mode == EZ2_MODE_SCRATCH)) {
+            /* ...and the GF director's (maingame.cpp:600): countListC() < 2. */
             static ez2_bga_clip *wait2;
             static int wait2_tried, wait2_frame;
 

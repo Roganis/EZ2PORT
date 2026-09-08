@@ -961,6 +961,14 @@ notes entering 3.5 px lower, the field overlay on the half instead of the
 integer, the frame alpha-blended instead of opaque. The turntable presses
 the generator writes (`tt p1 4 N`) register on neither side, so the
 mode's judgement is untested.
+**FIXED 2026-09-08** (scene/skin.c, play.c): ScratchMix runs on the GF
+panel family, whose key panel and target bar are alpha-blended 5/6
+where Panel's are opaque and additive; the bar is its texture's 150
+(the style says 160); a lone player gets the other side's wait plate
+(the GF director's countListC() < 2). Scratch chart draw match 43% ->
+53%. Still open there: the field overlay is 4 px narrower on the
+original (ff0 - 4) than the port's track union, and the notes sit a
+pixel or two off in the recorders' jitter.
 
 ### After the result: the ranking screen
 
