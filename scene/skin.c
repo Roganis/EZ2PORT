@@ -860,10 +860,14 @@ void ez2_skin_draw_bed(ez2_skin *s)
          * backdrop above. */
         ezSetCombiner(0);
         ezSetBlend(5, 6);
+        /* OUTSIDE THE LANE: m462e00 / m42a240 put the left guide line at
+         * `x - LineWidth` (the side flag down) and the right at `x + w` -
+         * measured on 7K: the original's 3-pixel line at 20..23 for a lane
+         * at 23, the port's at 23..26. */
         if (t->left_line_w > 0)
-            ezDrawRect(x, y, x + (float)t->left_line_w, y + h, argb(t->left_line));
-        if (t->right_line_w > 0)
-            ezDrawRect(x + w - (float)t->right_line_w, y, x + w, y + h,
+            ezDrawRect(x - (float)t->left_line_w, y, x, y + h, argb(t->left_line));
+        if (t->right_line_w > 0)          /* likewise outside: x + w .. */
+            ezDrawRect(x + w, y, x + w + (float)t->right_line_w, y + h,
                        argb(t->right_line));
 
         /* THE PRESS BEAM. m42a450 @0x42a450 draws it under a fixed 2/2 -
@@ -941,8 +945,11 @@ void ez2_skin_draw_bed(ez2_skin *s)
                 if (i < s->target_count && s->target_frames[i])
                     bar = s->target_frames[i];
             }
-            blit(bar, (float)tb->x, bar_y(s), (float)tb->w, (float)tb->h,
-                 0xffffffff, 2, 2);
+            /* AT THE TEXTURE'S OWN SIZE, NOT THE .pvi Size: Panel::m42bce0
+             * @0x42bce0 draws f1854[frame] with w = h = 0. Measured: 7K's
+             * style says 300x6 and the bar is 215 wide, Street's 160 and it
+             * is 162; the .pvi Size only coincides on 5K. */
+            blit(bar, (float)tb->x, bar_y(s), 0.0f, 0.0f, 0xffffffff, 2, 2);
         }
         else {
             ezSetCombiner(0);
@@ -1018,9 +1025,12 @@ static float bar_y(const ez2_skin *s)
 static float beam_bottom(const ez2_skin *s)
 {
     if (s->pvi.target.count > 0) {
-        int h = s->pvi.target.bars[0].h;
+        int tw = 0, th = 0;
 
-        return bar_y(s) + (float)(h > 0 ? h : 6);
+        /* f1850 = heightOf(f1854[0]): the texture's, not the Size's. */
+        if (s->target)
+            ezTextureSize(s->target, &tw, &th);
+        return bar_y(s) + (float)(th > 0 ? th : 6);
     }
     return ez2_skin_judge_y(s) + 6.0f;
 }
@@ -1282,7 +1292,14 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
              * above the line it is supposed to burst on. A zero Size takes
              * the texture's own, as everywhere else in this family. */
             float cx = (float)t->x + (float)t->w * 0.5f;
-            float cy = ez2_skin_judge_y(s) + (float)s->pvi.cool_bomb.hot_y;
+            /* THE ROW IS THE TRACK'S BOTTOM PLUS THE BAR'S SWAY:
+             * gamepanels.cpp:5733 - (item.h + item.y) + (f1848 - g_1b2ef8c
+             * - f18d8) + hot - the second term being the sway's offset
+             * from the .pvi Coord. Measured on 7K: flare_bar at y 290.5 =
+             * 375 - 1 - 83 - 0.5; the port's judge-row form gave 279.5. */
+            float sway = s->pvi.target.count > 0
+                       ? bar_y(s) - (float)s->pvi.target.bars[0].y : 0.0f;
+            float cy = (float)(t->y + t->h) + sway + (float)s->pvi.cool_bomb.hot_y;
             float w = (float)s->pvi.cool_bomb.w, h = (float)s->pvi.cool_bomb.h;
 
             blit(s->bomb[L->bomb_frame], cx - w * 0.5f, cy, w, h,

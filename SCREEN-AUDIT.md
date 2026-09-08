@@ -853,6 +853,22 @@ stop (buildMenu adds rows 1..7 alike and nextRow skips only a disabled
 row; the port had VIDEO TEST, SOUND TEST and BOOKKEEPING unselectable, so
 two SERVICE presses overshot to LIGHTING TEST), and FX1 is the enter key
 like TEST (SystemMenu::update2 handles states 1 and 6 in one arm).
+* **7K / STREET, from the 2026-09-08 batch - FIXED** (scene/skin.c): the
+  lane guide lines sit OUTSIDE the lane (m462e00: the left at x -
+  LineWidth, the right at x + w; 7K's 3-pixel lines were three pixels
+  inside); the target bar draws at its TEXTURE'S size, not the .pvi Size
+  (m42bce0 passes w = h = 0: 7K's style says 300 and the bar is 215,
+  Street's 160 and it is 162), and the beam clamp takes the texture's
+  height (f1850 = heightOf); the judgement bomb's row is the track's
+  bottom plus the bar's sway plus HeightHotSpot (gamepanels.cpp:5733),
+  not the judge row - 7K's flare_bar was 11 px high. What still keeps
+  these charts near 35%: the port's chart runs 3-5 px (a sub-frame)
+  ahead of the original's at the same recorded time, so every note and
+  beam pairs by texture but not by pixel; the effector lanes' notes are
+  variant _1 on the original and _0 on the port; and the score and
+  combo digits differ in value. A Street rerun's play screen lasted 96
+  frames instead of 380: a load stall at play entry ran the READY count's
+  wall clock down with no presents - environmental, seen once.
 
 ### StreetMix, replayed with the launcher's additions off
 
