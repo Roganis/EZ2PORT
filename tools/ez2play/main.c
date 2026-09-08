@@ -910,6 +910,7 @@ tables_done:
         o.frame_limit = frame_limit;
         o.players = players;
         o.mode_name = mode_arg;
+        o.round = 0;
 
         /* PLAYER ONE'S SET IS THE COMMAND LINE'S, on top of the defaults -
          * which are a transcription of what the port did before any of this
@@ -1279,6 +1280,7 @@ tables_done:
                      * on the pedal - did. */
                     o.opts[0].note_style = st.opt_a4 % 12;
                     o.players    = (players >= 2 || g_p2_join) ? 2 : 1;
+                    o.round      = ez2_session_stage(&sess) - 1;
                     o.rank_key   = have_courses ? order[ez2_session_stage(&sess) - 1]
                                                 : page.entries[st.cursor].key;
                     o.defer_rank = 1;

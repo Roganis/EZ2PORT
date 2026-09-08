@@ -232,6 +232,10 @@ typedef struct {
      * (see the lane-set error in play_chart), so the flag has to be able to
      * say. NULL means "infer from the filename", which is every other run. */
     const char *mode_name;
+    /* The session's 0-based round (`g_elemCount`): the first stage of a
+     * credit plays on through an empty gauge, later ones leave (play.c,
+     * the gauge-over ramp). A chart played on its own is round 0. */
+    int      round;
 } PlayOpts;
 
 typedef struct {

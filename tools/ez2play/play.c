@@ -860,6 +860,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * dead gauge play the chart out to its last note. */
     int dead_ticks = 0;               /* the stage's own age, in 60 Hz ticks */
     int dead_ramp = -1;               /* -1 until the gauge-over is raised */
+    long dead_breaks_at = -1;         /* MISS+FAIL count when the gauge died */
     /* Effector6thStyle::update2 @0x41e620 plays System\GaugeOver\GaugeOver
      * .wav on the ramp's FIRST tick (`g_1b2e898 == 1`), and in RubyMix
      * alone update @0x41d920 draws GaugeOver.str over the field while the
@@ -2490,9 +2491,34 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * own raise (checkBothPlayers @0x42e83e, which the oracle checks)
          * only fires when BOTH sides are down, so the port asks for both. */
         dead_ticks += dticks;
-        if (dead_ramp < 0 && dead_ticks >= 50 &&
-            (duo ? (sc.failed && sc2.failed) : sc.failed != 0))
-            dead_ramp = 0;
+        /* WHETHER A DEAD GAUGE ENDS THE STAGE is m420570 @0x420570's
+         * decision (../../src/ez2djfinish.cpp), arm by arm: under CV2
+         * always; in RubyMix only once fifty combo breaks have run up
+         * since the death (the sink zeroes g_1b5f19c on every break while
+         * the latch is clear, so the count starts at the death); with two
+         * players never through this path; and in the FIRST element of
+         * the credit (`g_elemCount == 0`) not at all - the stage plays to
+         * its last note, the sink's g_1b2ea34 marks the first-stage death
+         * and the session goes on to the mode intro and the next select
+         * with no result (ez2/session.c). Measured against the running
+         * original (tools/oracle, silent3, 2026-09-08): stage 1 played all
+         * 8178 frames on a gauge dead at its 21st miss, stage 2 left 120
+         * ticks after its own death. The port used to leave on either. */
+        if (dead_ramp < 0 &&
+            (duo ? (sc.failed && sc2.failed) : sc.failed != 0)) {
+            long breaks = sc.counts[EZ2_J_MISS] + sc.counts[EZ2_J_FAIL];
+            if (dead_breaks_at < 0)
+                dead_breaks_at = breaks;
+            if (id.mode == EZ2_MODE_CV2)
+                dead_ramp = 0;
+            else if (id.mode == EZ2_MODE_RUBY) {
+                if (breaks - dead_breaks_at >= 50)
+                    dead_ramp = 0;
+            } else if (o->round == 0 && !duo)
+                ;                                 /* the first stage plays on */
+            else if (dead_ticks >= 50)
+                dead_ramp = 0;
+        }
         if (dead_ramp == 0 && dticks > 0 && snd_gaugeover) {
             ezSoundStop(snd_gaugeover);
             ezSoundPlay(snd_gaugeover, 0);

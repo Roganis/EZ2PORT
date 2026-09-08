@@ -693,10 +693,14 @@ intro and the next song select; the SECOND stage it ended 1772 frames in,
 at gauge death (MISS 21), straight into GAME OVER (237 frames) and the
 title. The port ends the first stage at gauge death too (1706 frames),
 and otherwise follows the same path - mode intro, select, a second stage
-ended at 1740, GAME OVER 236 frames, title. So the rule the port lacks is
+ended at 1740, GAME OVER 236 frames, title. So the rule the port lacked was
 the first stage's protection: a stage-1 gauge death plays on; from stage
 2 it ends the stage. The game-over screen itself compares to a mean pixel
-difference of 1.0.
+difference of 1.0. **FIXED 2026-09-08** (play.c, the gauge-over ramp now
+follows m420570's arms; PlayOpts carries the round): replayed, the port's
+first stage runs all 8320 frames of its chart, then the mode intro and the
+next select, and its second stage leaves at gauge death into GAME OVER and
+the title - the original's sequence exactly.
 
 ### The course wheel (5K COURSE)
 
