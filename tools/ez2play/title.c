@@ -837,19 +837,18 @@ int run_title(const char *root, const char *exe, const char *shot,
  * `CV2Mix\title\start.wav` and leaves at f9434 >= 0xc8. No input is read.
  * This, not DrawModeIntroDirector, is the intro a player sees on the way
  * in; the runner never calls runModeIntro before the first song select. */
-static int run_mode_hold(const char *root, int mode_index,
-                         int frame_limit, const char *shot)
+static ez2_bga_clip *mode_hold_open(const char *root, int mode_index,
+                                    char *snd, size_t snd_n)
 {
-    char path[2048], snd[2048], img[96];
+    char path[2048], img[96];
     ez2_bga_clip *clip = 0;
-    int rc;
 
     if (mode_index == (int)EZ2_MODE_CV2) {
         if (ez2_vfs_resolve(root, "system\\cv2mix\\title\\intro.str", path,
                             sizeof path))
             clip = ez2_bga_clip_open(path);
         if (!ez2_vfs_resolve(root, "system\\CV2Mix\\title\\start.ssf", snd,
-                             sizeof snd))
+                             snd_n))
             snd[0] = 0;
     } else {
         if (ez2_vfs_resolve(root, "system\\modeselect\\VF_ModeInout\\Mode_Intro.str",
@@ -881,27 +880,12 @@ static int run_mode_hold(const char *root, int mode_index,
             ez2_bga_clip_set_texture(clip, 5, 0, img);
         }
         if (!ez2_vfs_resolve(root, "system\\modeselect\\ModeIntro.ssf", snd,
-                             sizeof snd))
+                             snd_n))
             snd[0] = 0;
     }
-    if (!clip)
-        return 1;
-    /* HOW LONG STATE 3 LASTS - MEASURED, NOT THE DECOMP'S PUMP. Every
-     * original recording holds this state for exactly 421 frames from the
-     * frame the digits vanish to the song select's first (201 in CV2):
-     * course5k, play5k, play7k..play14k, catch, ruby, scratch, street,
-     * ranking5k, silent3 all agree. That is f9434 counting ONE a tick under
-     * the streamed voice (the ranking's 420-tick interlude, above), to the
-     * 0x1a4 / 0xc8 bound and out on the tick after; update2 @0x44c860 is an
-     * 80% match and its `+= 0x14` reading would leave in 21 frames. The clip
-     * itself is 65 frames (its own header), so its last frame - the plate on
-     * black - is what holds for the other 356. */
-    rc = run_clip_screen(clip, snd[0] ? snd : 0,
-                         mode_index == (int)EZ2_MODE_CV2 ? 201 : 421,
-                         0, frame_limit, shot);
-    ez2_bga_clip_free(clip);
-    return rc;
+    return clip;
 }
+
 
 int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                            const char *shot, int auto_go)
@@ -922,6 +906,15 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     Fade fd;
     int frames = 0, cur = 0 /* the basic page's own seed: 5KeyMix */;
     int go = 0, page = 0, i, j;
+    /* State 3 - the confirmed hold - runs INSIDE this loop: the original
+     * keeps drawing the backdrop, the prompts and the credit plate under
+     * Mode_Intro.str (play5k_hits frame 189: e_scanline, bg_grad, press_s,
+     * player_1, fadeblack, the clip, credits_mask/freeplay), so a separate
+     * clip screen on black was a different picture. */
+    ez2_bga_clip *hold_clip = 0;
+    EzSound *hold_voice = 0;
+    int holding = 0, hold_frames = 0, hold_len = 0;
+    char hold_snd[2048];
     /* The page that is LEAVING: update @0x4491b0 grows its ease by 2.6 a
      * frame (cap 512) and drops its three channels by 0x32 while drawing
      * it at `x - ease` (SCREEN-AUDIT.md 2.11). */
@@ -1148,11 +1141,27 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             }
             last_tick_secs = secs;
         }
-        if (go && fade_gone(&fd, frames)) {
-            /* State 3: the plate hold, on the black state 2 faded to. */
-            if (!run_mode_hold(root, cur, auto_go ? 150 : -1, shot))
-                return 0;
-            break;
+        if (go && !holding && fade_gone(&fd, frames)) {
+            /* State 3: the plate hold, drawn over the backdrop state 2
+             * faded to (nearly) black. HOW LONG IT LASTS IS MEASURED, NOT
+             * THE DECOMP'S PUMP: every original recording holds this state
+             * for exactly 421 frames from the frame the digits vanish to
+             * the song select's first (201 in CV2) - course5k, play5k,
+             * play7k..play14k, catch, ruby, scratch, street, ranking5k and
+             * silent3 all agree. That is f9434 counting ONE a tick under
+             * the streamed voice (the ranking's 420-tick interlude works
+             * the same way, clips.c) to the 0x1a4 / 0xc8 bound and out on
+             * the tick after; update2 @0x44c860 is an 80% match and its
+             * `+= 0x14` reading would leave in 21 frames. The clip itself
+             * is 65 frames (its own header); its last frame holds. */
+            hold_clip = mode_hold_open(root, cur, hold_snd, sizeof hold_snd);
+            hold_len = cur == (int)EZ2_MODE_CV2 ? 201 : 421;
+            if (auto_go && hold_len > 150)
+                hold_len = 150;
+            if (hold_clip && hold_snd[0] && (hold_voice = ezSoundLoad(hold_snd)) != 0)
+                ezSoundPlay(hold_voice, 0);
+            holding = 1;
+            hold_frames = 0;
         }
         /* The countdown confirms for you - m44b750 sets f95fc and the
            screen decides on whatever f18 is holding, with the DECIDE voice
@@ -1209,6 +1218,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             draw_texture(bgGrad, 0.0f, 100.0f, 0.0f, 0.0f, 0x96969696);
             ezSetBlend(5, 6);
         }
+        if (!holding) {
         if (layout && ez2_bga_clip_frames(layout) > 0)
             ez2_bga_clip_draw(layout, frames % ez2_bga_clip_frames(layout));
 
@@ -1295,6 +1305,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             draw_texture(timeFont[secs % 10], 591.0f, 20.0f, 32.0f, 32.0f,
                          0xffffffff);
         ezSetBlend(5, 6);
+        }   /* !holding: state 3 draws none of the layout, plates or digits */
 
         /* The press-start prompt is gated on the mode - modes 0..6 only,
            which is where the original tests `f18 >= 0 && f18 <= 6`. */
@@ -1316,13 +1327,47 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
            1Player.str puts PLAYER 1, and now that the screen draws its own
            prompt art the hint is the thing that does not belong. The keys
            are in README.md and in ez2port.sh's header. */
+        /* THE FADE, AS THE ORIGINAL DRAWS IT. f95e8 starts at 10 and state
+         * 0 adds 10 before the draw, so the first frame is lit at 20 (not
+         * black); state 2 takes 30 a frame and floors at 1, which is what
+         * state 3 keeps drawing. It is drawn TWICE a frame in states 0..2
+         * (fadeblack after player_1 and again after the notice, both at the
+         * same level - play5k_hits frame 0) and once in state 3, and the
+         * credit plate is drawn AFTER it, unfaded, on every frame. */
+        {
+            int lv = 20 + 10 * frames;
+
+            if (lv > 255)
+                lv = 255;
+            if (fd.leave_at >= 0) {
+                lv = 255 - 30 * (frames - fd.leave_at);
+                if (lv < 2)
+                    lv = 1;
+            }
+            draw_fade(lv);
+            if (!holding)
+                draw_fade(lv);
+        }
+        if (holding && hold_clip) {
+            int hn = ez2_bga_clip_frames(hold_clip);
+
+            if (hn > 0)
+                ez2_bga_clip_draw(hold_clip, hold_frames < hn ? hold_frames : hn - 1);
+        }
         credit_plate_draw(root);
-        draw_fade(fade_level(&fd, frames));
         ezEndFrame();
         if (frames == 25)
             take_shot(shot);
         ezPresent();
         frames++;
+        if (holding) {
+            hold_frames++;
+            if (hold_frames >= hold_len)
+                break;
+            /* No input is read in state 3. */
+            menu_events(ev, 32, TT_MODE_SELECT);
+            continue;
+        }
 
         nev = menu_events(ev, 32, TT_MODE_SELECT);
         credit_pump(ev, nev);
@@ -1492,6 +1537,8 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     if (snd_decide) { ezSoundStop(snd_decide); ezSoundFree(snd_decide); }
     if (snd_tick)   { ezSoundStop(snd_tick);   ezSoundFree(snd_tick); }
 
+    ez2_bga_clip_free(hold_clip);
+    if (hold_voice) { ezSoundStop(hold_voice); ezSoundFree(hold_voice); }
     ez2_bga_video_free(bg);
     ez2_bga_clip_free(scanline);
     ez2_bga_clip_free(layout);

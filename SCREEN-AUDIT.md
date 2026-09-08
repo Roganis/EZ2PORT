@@ -591,8 +591,13 @@ a chart from its note list (`gen_play.py`). What a silent and a played
   both sides. The countdown was also a frame late (39 at frame 85, the
   original's 84) and its digits a column left: the clock starts at frame
   24 and the digits sit at 569/591. The title's frame 0 was a black
-  fade-in the original does not have; removed. Mode pixel diff 3.14 ->
-  0.81.
+  fade-in the original does not have; removed. Then the hold moved INTO
+  the mode loop: the original keeps drawing the backdrop, the prompts
+  and the credit plate under Mode_Intro.str (frame 189's list), its fade
+  starts lit at 20 and steps 10, floors at 1 through state 3, is drawn
+  twice a frame in states 0..2 and once after, and the credit plate goes
+  over it unfaded. Mode draw match 45% -> 67%; frame 549 pixel-identical,
+  frame 0 differs only by the video the original cannot draw.
 * **SONG SELECT.** The ranking panel's text sits 41 px left and 27 px low
   on the port (glyph rows at x 503.5 y 168.5 against 544.5 / 141.5).
   **FIXED 2026-09-08** (select.c): the panel, name rows and score rows
