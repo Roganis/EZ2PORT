@@ -954,6 +954,43 @@ The wheel is 738 frames on both sides now, and it opens under the
 Mode_Outro plate like the song select (the same clip, cells 4/5, drawn
 above the fade); its pixel difference fell from 26.5 to 4.3.
 
+### The READY screen and the effector panel - FIXED 2026-09-08
+
+Three faults, found on play10k_hits (its READY screen was the worst on
+the board at 39.7%) and all three general.
+
+1. **The effector panel ran on the SONG's clock, not the director's.**
+   It is the director's own chart, ticked once a frame from construction,
+   so on the original it pops up and slides away again BEFORE the READY
+   count ends: measured, its 182 frames are the first 182 of the play
+   screen and it never appears on the chart at all. The port advanced it
+   by the song's ticks, which are zero until the music starts - so the
+   panel sat frozen through the whole READY hold and then played out over
+   the first 183 frames of the song, on screen for three seconds of chart
+   the original has it gone for. Ticking it on the entry clock took the
+   READY screen from 39.7% to 90.0% on 10K, 58.9% to 75.7% on 14K and
+   59.2% to 89.6% on 5K.
+2. **The speed readout carried the panel's origin.** The ctor @0x41dcc0
+   gives RubyMix's pair BOTH charts (0,55), but hands modes 4 and 8 their
+   -239 to chart0 ALONE (../src/panels.cpp:898-910). The port moved both,
+   putting ClubMix's three speed digits 239 pixels left of where they
+   belong.
+3. **The credit plate's row is per director, and two modes park it off
+   the bottom.** Two different rules:
+   * the keys director's m420d90 @0x420d90 places it at 735 for mode
+     (a quoted block of the reconstruction is left out of this copy)
+   * the catch and GF directors read theirs from the mode's own `.gds`
+     `[ShowCredit] Coord1` (../src/maingame.cpp:406 and :597) - 664 for
+     EZ2CATCH, 435 for ScratchMix in the shipped tree.
+
+   setPos adds five, which is where the plate's 440 comes from. Measured
+   across the recordings: **740 on ClubMix and SpaceMix, 668 on catch,
+   440 on the other seven.** The port drew 440 everywhere but catch.
+   And the setting is module-level where the original gives every screen
+   its own ShowCredit, so a stage that moves it has to put it back - it
+   did not, and 10K's result and ranking inherited the field's 740 (the
+   ranking fell from 95.9% to 88.5% until the restore was added).
+
 ### The keys song select, and what its 50% is made of
 
 Measured 2026-09-08 on play5k_hits. The screen scores about 50% on the

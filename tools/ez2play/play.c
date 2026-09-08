@@ -931,6 +931,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * clock; one frame an iteration under --fast). */
     double entry_at = -1.0, entry_ms = 0.0;
     int entry_tick = 0;
+    int fx_prev_tick = 0;        /* what the effector panel has already spent */
     int stage_failed = 0;
 
     /* BEFORE ANYTHING READS AN OPTION. See the declaration above.
@@ -2731,19 +2732,58 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 mf = fx.frame % ez2_bga_clip_period(fx.main);
             /* It is the player's own panel, so it travels with the field. */
             ezPushAnchor(g_field_anchor);
-            ez2_bga_clip_draw_at(fx.point, fx.frame, fx.x, fx.y);
+            ez2_bga_clip_draw_at(fx.point, fx.frame, fx.px, fx.py);
             ez2_bga_clip_draw_at(fx.main, mf, fx.x, fx.y);
             ezPopAnchor();
-            if (fx.frame < 9999)
-                fx.frame += dticks;      /* the clip is 60 fps: one frame a tick */
+            /* IT RUNS ON THE ENTRY CLOCK, NOT THE SONG'S. The panel is the
+             * director's own chart, ticked once a frame from construction,
+             * so on the original it has popped up and slid away again before
+             * the READY count ends: measured on play10k_hits, its 182 frames
+             * are the FIRST 182 of the play screen and it never appears on
+             * the chart. The port advanced it by the song's ticks, which are
+             * zero until the music starts, so the panel sat frozen through
+             * READY and then played out over the first 183 frames of the
+             * song - on screen for three seconds of the chart the original
+             * has it gone for. */
+            if (fx.frame < 9999) {
+                fx.frame += entry_tick - fx_prev_tick;
+                fx_prev_tick = entry_tick;
+            }
         }
         /* THE CREDIT PLATE, over the play screen too: the original draws
          * credits_mask + freeplay at (191.5, 439.5) on every play frame
          * (play5k_hits, chart frame 1000), the same plate the select and
          * mode screens carry. The port drew none here. */
-        /* EZ2CATCH parks the plate off the bottom (its director's setPos,
-         * maingame.cpp:597; measured at y 668 on every catch frame). */
-        credit_plate_set_y(catch_mode ? 669.0f : 0.0f);
+        /* AND THE BOTH-BANK MODES PARK IT OFF THE BOTTOM, as EZ2CATCH does.
+         * Two different rules, one per director:
+         *
+         *   the keys director's m420d90 @0x420d90 places it at 735 for mode
+         *   indices 4, 5, 8 and 9 - ClubMix, SpaceMix and the two radio
+         *   twins, the modes whose field spans both banks and would have the
+         *   plate sitting over player two - and 435 for everything else; in
+         *   CV2 the same test is against the mix STYLE (3, 4, 5 or 7)
+         *   (../../src/showcreditsetup.cpp);
+         *
+         *   the catch and GF directors read theirs from the mode's own .gds
+         *   `[ShowCredit] Coord1` (../../src/maingame.cpp:406 and :597) -
+         *   664 for EZ2CATCH and 435 for ScratchMix in the shipped tree.
+         *
+         * setPos adds five to whichever it is, which is where the 440 the
+         * plate defaults to comes from. Measured on the recordings: 740 on
+         * ClubMix and SpaceMix, 668 on catch, 440 on the other seven. */
+        {
+            int cmi = game_mode_index(o->mode_name);
+            float cy = 0.0f;                       /* 0 = the plate's 440 */
+
+            if (catch_mode)
+                cy = 669.0f;                       /* 664 + 5, from its .gds */
+            else if (id.mode == EZ2_MODE_CV2)
+                cy = (g_mix_style == 3 || g_mix_style == 4 ||
+                      g_mix_style == 5 || g_mix_style == 7) ? 740.0f : 0.0f;
+            else if (cmi == 4 || cmi == 5 || cmi == 8 || cmi == 9)
+                cy = 740.0f;                       /* 735 + 5 */
+            credit_plate_set_y(cy);
+        }
         credit_plate_draw(root);
         /* THE OTHER SIDE'S WAIT PLATE, on the play screen: ShowCredit's
          * setup (showcreditsetup.cpp:60) raises b10 for a lone player in
@@ -2968,6 +3008,12 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     if (bga)
         ez2_bga_close(bga);
     fx_free(&fx);
+    /* AND THE PLATE GOES BACK WHERE THE OTHER SCREENS WANT IT. Its y is a
+     * module-level setting, and every screen in the original places its OWN
+     * ShowCredit (ezscreens.cpp calls setPos(-1, 435) on each) - so a stage
+     * that moved it must put it back or the result and the ranking inherit
+     * the field's 740 and draw the plate off the bottom. */
+    credit_plate_set_y(0.0f);
     if (snd_gaugeover) { ezSoundStop(snd_gaugeover); ezSoundFree(snd_gaugeover); }
     ez2_bga_clip_free(gaugeover_clip);
     if (ready_clip) ez2_bga_clip_free(ready_clip);

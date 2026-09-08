@@ -302,7 +302,12 @@ typedef struct {
     int cv2;                 /* g_1b2eb6c - the CV2 branch of the ctor */
     int speed_index;         /* m_speedIndex = g_1b2e914, CV2's 0..20 dial */
     int frame;               /* the shared chart frame (f8) */
-    float x, y;              /* the ctor's f214/f218 for this mode */
+    float x, y;              /* the ctor's f214/f218 for the MAIN chart */
+    /* AND THE READOUT'S OWN, which is not always the main chart's. The ctor
+     * @0x41dcc0 gives RubyMix's pair BOTH charts (0,55) but hands modes 4 and
+     * 8 their -239 on chart0 ALONE (../../src/panels.cpp:898-910); the port
+     * moved both and put ClubMix's speed digits 239 pixels off the field. */
+    float px, py;
     int bass_on, treble_on;  /* the two boosts - stamped, no DSP yet */
 } FxPanel;
 

@@ -232,10 +232,14 @@ void fx_load(FxPanel *fx, const char *root, const char *mode_name, int cv2)
         fx->main = ez2_bga_clip_open(full);
     if (ez2_vfs_resolve(root, point_s, full, sizeof full))
         fx->point = ez2_bga_clip_open(full);
-    /* The ctor's per-mode chart origin: RubyMix sits 55 down, the 10K
-     * panels 239 left. */
-    if (mi == 1)              { fx->x = 0.0f;    fx->y = 55.0f; }
-    else if (mi == 4 || mi == 8) { fx->x = -239.0f; fx->y = 0.0f; }
+    /* The ctor's per-mode chart origin: RubyMix sits 55 down - BOTH charts -
+     * and the 10K panel 239 left, which is chart0's alone. */
+    if (mi == 1) {
+        fx->x = 0.0f;    fx->y = 55.0f;
+        fx->px = 0.0f;   fx->py = 55.0f;
+    } else if (mi == 4 || mi == 8) {
+        fx->x = -239.0f; fx->y = 0.0f;
+    }
     /* The charts start at frame 0, so the panel plays its pop-up once at
      * stage start - the cabinet's own behaviour. */
     fx->frame = 0;
