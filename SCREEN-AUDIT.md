@@ -671,3 +671,15 @@ those lanes.
 10K's play draws a speed readout (`speedfont*` at 20.5,331.5 and 127.5,
 59.5) and an `effect_off` plate (112.5,20.5) that the original's ClubMix
 does not draw; the port's blue notes sit 2.5 px lower than the original's.
+
+### CV2MIX
+
+The original runs CV2 on the ordinary main-game screen (0x48d2f4) and
+leaves it at gauge death - 952 frames after the chart started here - for
+the song select again (222 frames, no mode intro) and, after the third
+failed stage, GAME OVER and the title. The port's CV2 stage never ended:
+16000 frames at the cap, still on the chart. (The 5K rule is the other
+way round: there the original plays on through an empty gauge and the
+port leaves.) The wheel picked the same song on both sides
+(`cv2mix1p-11ambit-5o1`); the generated presses missed on both, so CV2's
+note timing is not yet scriptable from the dump.

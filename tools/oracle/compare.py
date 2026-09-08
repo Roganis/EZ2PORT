@@ -423,9 +423,29 @@ def main(argv):
                 examples.setdefault(("only-" + B.side, group_of(k[0])), (i, k))
             for tex, dx, dy, ka, kb in offs:
                 offsets_by_tex[group_of(tex)].append((dx, dy))
-            video = any(is_video(A, d) for d in A.frame_draws(fa)) or \
-                    any(is_video(B, d) for d in B.frame_draws(fb))
-            pd = None if video else pixel_diff(A.pixels(fa), B.pixels(fb))
+            # A frame with a video quad is compared OUTSIDE it: the port's
+            # frame texture names where the movie lands, and everything
+            # else on the frame - the field, the panels, the digits - is
+            # still the game's own drawing on both sides.
+            vboxes = [draw_bbox(d) for d in B.frame_draws(fb) if is_video(B, d)] + \
+                     [draw_bbox(d) for d in A.frame_draws(fa) if is_video(A, d)]
+            video = bool(vboxes)
+            pa, pb = A.pixels(fa), B.pixels(fb)
+            if video and pa is not None and pb is not None and pa.shape == pb.shape:
+                mask = np.ones(pa.shape[:2], dtype=bool)
+                for (x0, y0, x1, y1) in vboxes:
+                    ys, ye = max(0, int(y0)), min(pa.shape[0], int(y1) + 1)
+                    xs, xe = max(0, int(x0)), min(pa.shape[1], int(x1) + 1)
+                    if ye > ys and xe > xs:
+                        mask[ys:ye, xs:xe] = False
+                if mask.any():
+                    da = np.abs(pa.astype(np.int16) - pb.astype(np.int16))
+                    dm = da[mask]
+                    pd = (float(dm.mean()), float((dm.max(axis=1) > 16).mean()), da * mask[:, :, None])
+                else:
+                    pd = None
+            else:
+                pd = None if video else pixel_diff(pa, pb)
             if video:
                 n_video += 1
             if pd:
@@ -440,7 +460,7 @@ def main(argv):
                 tl_pix[bucket].append(pd[0])
         total = tot_common + max(tot_a, tot_b)
         match = (100.0 * tot_common / total) if total else 100.0
-        pm = ("%.2f" % np.mean(pix_means)) if pix_means else ("video" if n_video else "-")
+        pm = ("%.2f%s" % (np.mean(pix_means), " (outside the video)" if n_video else "")) if pix_means else ("video" if n_video else "-")
         ps = ("%.1f%%" % (100 * np.mean(pix_shares))) if pix_shares else "-"
         wf = ("%d (%.1f)" % (worst[1], worst[0])) if worst[1] >= 0 else "-"
         w("| %s | %d | %d | %.1f%% | %s | %s | %s |" % (sa[0], len(fa_list), len(fb_list), match, pm, ps, wf))

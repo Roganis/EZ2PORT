@@ -170,8 +170,10 @@ const char* canonicalName(unsigned vft) {
         case 0x0048D40C: return "warning";    // the health warning, 2ez calls it FirstRound
         case 0x0048D428: return "continue";
         case 0x0048D444: return "modeintro";
-        case 0x0048D460: return "catch";
-        case 0x0048D47C: return "cv2mix";
+        // EZ2CATCH and CV2MIX run their own main-game screens; the port
+        // names every stage "play", and a script says `screen play`
+        case 0x0048D460: return "play";
+        case 0x0048D47C: return "play";
         case 0x0048D498: return "gfresult";
         default:         return "unknown";
     }
