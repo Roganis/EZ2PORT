@@ -954,6 +954,22 @@ The wheel is 738 frames on both sides now, and it opens under the
 Mode_Outro plate like the song select (the same clip, cells 4/5, drawn
 above the fade); its pixel difference fell from 26.5 to 4.3.
 
+### THE ORIGINAL'S RECORDINGS HAVE NO BGA - a harness limit, not a defect
+
+Measured 2026-09-08: on every chart the original draws nothing at all
+behind the field. Its largest draw on a 5-key frame is the 155x372 lane
+fill and the right half of the screen is black; the port plays the song's
+`.spv` full screen. The song ships one, the cabinet plays it, and the
+owner confirms the original is supposed to - the movie is ASF/WMV and
+wants Windows Media through the launcher's Proton prefix, which is not
+decoding it here.
+
+**The port must not be changed to match this.** Matching would be a
+fidelity regression. It is why every chart row prints `video` in the
+pixel column rather than a number, and it costs one unmatched
+full-screen quad a frame in the draw list. Until that prefix has a
+decoder, the right half of a chart frame cannot be compared at all.
+
 ### Why the CHARTS split 32%-89%, and what that number measures
 
 The chart screens run from 31.9% (ClubMix) to 89.5% (catch) and the

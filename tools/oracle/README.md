@@ -171,6 +171,20 @@ before, differed by a mean of 15.
 
 ## Limits
 
+* **THE ORIGINAL'S RECORDINGS HAVE NO BGA, AND THE PORT'S DO.** Measured
+  2026-09-08: the original draws NOTHING behind the field on any chart -
+  its largest draw on a 5-key frame is the 155x372 lane fill, and the
+  right half of the screen is black - while the port plays the song's
+  `.spv` full screen. The song ships one (`video/11stargazer/`), the
+  cabinet plays it, and the owner confirms the original is supposed to:
+  the movie is ASF/WMV and wants Windows Media through the launcher's
+  Proton prefix, which is not decoding it here. **So this is the
+  HARNESS's limitation, not the port's, and the port must NOT be changed
+  to match it** - matching would be a fidelity regression. It is why
+  every chart row prints `video` in the pixel column instead of a
+  number, and it costs one unmatched full-screen quad a frame in the
+  draw list. Fixing it means giving that prefix a WMV decoder; nothing
+  in this repo can.
 * Recordings are the game's own pictures. They live outside the repo
   (`$EZ2_ORACLE_RUNS`, default `/path/to/ez2oracle`) and
   must never be committed. A frame is 1.2 MB; `--pixels N` dumps every

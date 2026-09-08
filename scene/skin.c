@@ -886,7 +886,16 @@ void ez2_skin_draw_bed(ez2_skin *s)
             ezSetCombiner(0);
             ezSetBlend(t0->bk_src > 0 ? t0->bk_src : 5,
                        t0->bk_dst > 0 ? t0->bk_dst : 6);
-            ezDrawRectV(x0, y0, x1, y1, 0x96000000u, 0xff000000u);
+            /* AND THE GF FAMILY'S IS FOUR PIXELS NARROWER. The two frame
+             * drawers differ by exactly that: Panel::m42a240 @0x42a240
+             * passes its width straight through
+             * (`m40a5a0(na, f120, f124, f128, ...)`) where GFPanel::m462e00
+             * @0x462e00 passes `ff0 - 4.0f`
+             * (../src/gamepanels.cpp:2272 against :2330). Measured on
+             * playscratch_hits: the port's union is 159 wide and the
+             * original's overlay 155. */
+            ezDrawRectV(x0, y0, s->gf ? x1 - 4.0f : x1, y1,
+                        0x96000000u, 0xff000000u);
         }
     }
 
@@ -933,9 +942,17 @@ void ez2_skin_draw_bed(ez2_skin *s)
     /* OPAQUE, like 1p_left: the original draws 1p_panel, 1p_right and the
      * gauge fill ONE/ZERO (measured 2/1 on play5k_hits); the port had them
      * alpha-blended. */
+    /* AT ITS TEXTURE'S SIZE, NOT THE .pvi Size - the same rule the target bar
+     * has. Every ordinary mode writes `Size= 0,0` here, which already means
+     * the texture's own, so this only shows on the CV2 sub-modes, whose
+     * panels carry a real one: CV2's 7-key style says 256,256 and its
+     * `8th\1pbottom` is 278x128, and the original draws 278x128 (measured on
+     * cv27k). The port obeyed the Size and squashed a 278-wide plate into a
+     * 256-wide box twice as tall - "the panel was all stretched and strange"
+     * (the owner, 2026-09-08). */
     if (s->key_panel)
         blit(s->key_panel, (float)s->pvi.key_panel.x, (float)s->pvi.key_panel.y,
-             (float)s->pvi.key_panel.w, (float)s->pvi.key_panel.h, 0xffffffff,
+             0.0f, 0.0f, 0xffffffff,
              (s->catcher_clip || s->gf) ? 5 : 2, (s->catcher_clip || s->gf) ? 6 : 1);   /* catch and GF: alpha, measured */
     for (li = 0; li < s->pvi.light_count; li++) {
     const struct ez2_pvi_light *lt = &s->pvi.lights[li];

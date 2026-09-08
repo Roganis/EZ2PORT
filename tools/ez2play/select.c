@@ -2168,7 +2168,19 @@ no_list:
     p1_opt_dx = st->p2_joined
                   ? -OPTPANEL_X - (511.0f - st->opt_slide)
                   :               (511.0f - st->opt_slide);
-    if (st->optpanel && st->opt_slide > 0.0f)
+    /* AND IT IS DRAWN WHILE IT IS CLOSED, PARKED OFF THE RIGHT EDGE. The
+     * original does not stop drawing the layer when it slides away - it
+     * draws it at slide 0, which is 511 px right of its authored place, so
+     * `p_effectpop` sits at x 714 and the three option rows at 827..1339,
+     * entirely off a 640-wide screen. Measured on play5k_hits: it is there
+     * on frames 9..1070 of a select nobody opened the layer on, always at
+     * the same x. The port drew nothing at all there, which is eight of the
+     * ~20 draws a frame it was missing on that screen. Invisible either way;
+     * it is the draw list that was wrong. CV2 has no option layer (its
+     * effector row IS the options) and never loads one. */
+    if (st->optpanel && (st->opt_slide > 0.0f ||
+                         (frames > 9 &&
+                          ez2_mode_from_name(mode_name) != EZ2_MODE_CV2)))
         optpanel_draw(st->optpanel, &st->optpanel_key, st->opt_page,
                       st->order, st->opt_a4, st->opt_c8, st->opt_ee4,
                       st->opt_bga, p1_opt_dx, frames);
@@ -2178,7 +2190,9 @@ no_list:
         optpanel_draw(st->optpanel2, &st->optpanel2_key, st->p2_opt_page,
                       st->p2_order, st->p2_a4, st->p2_c8, st->p2_ee4,
                       st->p2_bga, 511.0f - st->p2_opt_slide, frames);
-    if (st->stylepanel && st->opt_slide > 0.0f &&
+    if (st->stylepanel && (st->opt_slide > 0.0f ||
+                           (frames > 9 &&
+                            ez2_mode_from_name(mode_name) != EZ2_MODE_CV2)) &&
         ez2_bga_clip_frames(st->stylepanel) > 0) {
         /* Its row 2 is the style's own name plate - the ctor seeds it
          * `setCell(2, 0, f_c04b8[g_37dcf1c * 2])` over
