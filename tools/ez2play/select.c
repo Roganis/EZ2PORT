@@ -2133,6 +2133,8 @@ static void select_eyecatch(const char *root, const char *song_key,
     if (plate) ezTextureFree(plate);
 }
 
+static ez2_bga_clip *seat_p1, *seat_p2, *wait_p2;   /* the seat plates, see run_select */
+
 int run_select(ez2_songdb *db, const ez2_songdb *full,
                       const char *root,
                       const char *mode_name, SelectState *st,
@@ -2344,6 +2346,24 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
     }
 
     ez2_select_wheel_init(&wheel, db->count, st->cursor);
+    /* THE SEAT PLATES. update @0x443380's wheel state ticks 1PLAYER.str for
+     * a seated P1 (`countListA() == 2 || (getListAF8() == 0 && countListA()
+     * == 1)`), 2PLAYER.str for a seated P2, and for a lone player the OTHER
+     * side's wait plate (`countListA() != 2`: getListAF8() == 1 ->
+     * 1PLAYERWait.str, else 2PLAYERWait.str) - the ctor @0x435390 loads all
+     * of them from System\common. Measured: player_1 at (-12.5,445.5) and
+     * pleasewait at (506.5,445.5) on every wheel frame with P1 alone. Kept
+     * for the process, like the stage plate above. */
+    {
+        char pp[2048];
+
+        if (!seat_p1 && ez2_vfs_resolve(root, "system\\Common\\1Player.str", pp, sizeof pp))
+            seat_p1 = ez2_bga_clip_open(pp);
+        if (!seat_p2 && ez2_vfs_resolve(root, "system\\Common\\2Player.str", pp, sizeof pp))
+            seat_p2 = ez2_bga_clip_open(pp);
+        if (!wait_p2 && ez2_vfs_resolve(root, "system\\Common\\2PLAYERWait.str", pp, sizeof pp))
+            wait_p2 = ez2_bga_clip_open(pp);
+    }
     fade_reset(&fd);
     fd.in_frames = 9;      /* phase 2: f_bfdb8 += 0x1e */
     fd.out_frames = 51;    /* phase 7: f_bfdb8 -= 5, TT_DiscCloseUp over it */
@@ -2579,6 +2599,16 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     layout, phase, root, frames);
         timefont_draw((phase == 1 && expired) ? sub : secs);
         credit_plate_draw(root);
+        if (layout) {
+            if (seat_p1 && ez2_bga_clip_frames(seat_p1) > 0)
+                ez2_bga_clip_draw(seat_p1, frames % ez2_bga_clip_period(seat_p1));
+            if (g_p2_join) {
+                if (seat_p2 && ez2_bga_clip_frames(seat_p2) > 0)
+                    ez2_bga_clip_draw(seat_p2, frames % ez2_bga_clip_period(seat_p2));
+            } else if (wait_p2 && ez2_bga_clip_frames(wait_p2) > 0) {
+                ez2_bga_clip_draw(wait_p2, frames % ez2_bga_clip_period(wait_p2));
+            }
+        }
         draw_fade(fade_level(&fd, frames));
         /* THE ENTRY PLATE SITS ABOVE THE FADE. update @0x443380 draws the
          * (-5,-5) fade quad with f_bfdb8 in its alpha and THEN ticks
