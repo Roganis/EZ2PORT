@@ -954,6 +954,54 @@ The wheel is 738 frames on both sides now, and it opens under the
 Mode_Outro plate like the song select (the same clip, cells 4/5, drawn
 above the fade); its pixel difference fell from 26.5 to 4.3.
 
+### Why the CHARTS split 32%-89%, and what that number measures
+
+The chart screens run from 31.9% (ClubMix) to 89.5% (catch) and the
+effector-panel fix barely moved them. Measured 2026-09-08, it is two
+things and NEITHER is a drawing defect.
+
+**One: the score is dominated by JUDGEMENT AGREEMENT, not by drawing.**
+The control is exact. `play5k_hits` and `silent3` are the same mode, the
+same song and the same 110 notes; one presses them and the other presses
+nothing at all. Their charts score **55.3% and 76.6%**. Twenty-one points
+of difference with an identical draw list, because a press that lands in
+a different window changes the score, the combo and the judgement flash -
+and those three SCALE with the combo count, so a differing combo also
+moves and resizes them. On play5k_hits the original judged KOOL 106 /
+MISS 4 against the port's KOOL 87 / COOL 23 / MISS 0: the port hits
+everything, twenty-three of them a window late. That is an input-timing
+question and it belongs to GAMEPLAY-AUDIT.md; this screen will follow it
+without being touched.
+
+**Two: everything that scrolls pairs only to a sub-frame**, which is the
+metric limit already recorded, and it costs in proportion to how much of
+the frame is scrolling. The beams are two-vertex lines and are countable:
+
+| run | chart | draws/frame | beam lines/frame | lines |
+|---|---|---|---|---|
+| playcatch_hits   | 89.5% | 35.5 |  0.0 |  0% |
+| silent3          | 76.6% | 25.5 |  4.1 | 16% |
+| playruby_hits    | 63.5% | 38.0 |  4.5 | 12% |
+| play5k_hits      | 55.3% | 29.0 |  3.9 | 13% |
+| playscratch_hits | 53.4% | 38.9 | 12.4 | 32% |
+| playcv2_hits     | 47.5% | 54.8 | 15.5 | 28% |
+| play7k_hits      | 37.3% | 62.8 | 21.1 | 34% |
+| playstreet_hits  | 36.9% | 46.1 | 12.7 | 28% |
+| play14k_hits     | 34.4% | 47.6 |  8.7 | 18% |
+| course5k         | 35.9% | 57.2 | 26.2 | 46% |
+| play10k_hits     | 31.9% | 56.4 | 19.3 | 34% |
+
+EZ2CATCH draws no beams at all and scores 89.5%; the busiest keys charts
+are a third beams and score in the thirties. The two effects compound -
+a busy chart is also one with more notes to judge differently.
+
+**So a chart's percentage is not a fidelity figure and should not be read
+as one.** The screens whose draw lists are static - title 95%, ranking
+96%, mode intro 86%, the CV2 select 97% - are where this metric says
+something. On a chart, only a texture the port does not draw AT ALL, or
+draws in the wrong place by a whole element, is a finding; the rest is
+the two effects above.
+
 ### The 2026-09-08 sweep, every run refreshed
 
 Every port recording re-taken against the kept originals after the day's
