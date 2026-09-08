@@ -123,6 +123,7 @@ int run_channel_select(const char *root, const char *mode_name,
     if (ez2_vfs_resolve(root, "system\\SongSelect\\Decide.ssf", pp, sizeof pp))
         snd_decide = ezSoundLoad(pp);
     fade_reset(&fd);
+    fd.out_frames = 51;    /* phase 7: f_bfdb8 -= 5 from 255, as the song select */
 
     while (ezPlatformPump()) {
         EzInputEvent ev[16];

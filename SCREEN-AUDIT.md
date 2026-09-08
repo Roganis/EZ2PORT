@@ -846,6 +846,11 @@ rows +27, the 128x512 radio_rank panel) the keys table does not have -
 drawn at every brightness, the seat plates and credit plate draw, and
 the disc array's cap of 64 hid the 5radio list's last courses (86). Draw
 match 13% -> 93%; what is left is the parked effector layer at x 827.
+The port's `eyecatch` screen is now the select's own tail (phase 7 loads
+the channel's eyecatch and stage plates, phase 8 lifts the fade 10 a
+tick from 1, phase 9 holds 60 ticks) and is named `clip` so the oracle
+folds it into the select; the channel's fade-out is phase 7's 51 frames.
+The wheel is 738 frames on both sides now.
 
 ### The operator test menu
 
