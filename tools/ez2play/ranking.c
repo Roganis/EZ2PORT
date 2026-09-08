@@ -364,6 +364,11 @@ int run_name_entry(const char *root, const char *mode_name,
     float wt = 0.0f;
     int wi = 0;
     int frames = 0, pos = 0, i;
+    /* State 1's fade: f109b44 += 10 a tick to 255, 26 ticks; the face's
+     * state 3 (the cursor, the countdown) begins after it. */
+    enum { RANK_FADE_IN = 26 };
+    int tramp = 0;            /* f109b30, the digits' grey ramp */
+    int entry_fl = -1;        /* frames since the entry face opened */
     Fade fd;
 
     fade_reset(&fd);
@@ -533,11 +538,17 @@ int run_name_entry(const char *root, const char *mode_name,
 
             ez2_bga_clip_draw(bg1, frames < nb ? frames : nb - 1);
         }
+        /* The intro runs its PERIOD - the state-0 tick leaves on isDone,
+         * which is the tick after the last key (scene/bga.c, the last+1
+         * rule), so the face opens one frame later than the clip's count
+         * (measured: entry frame 31 on the original, 30 on the port). */
         if (intro && ez2_bga_clip_frames(intro) > 0 &&
-            frames < ez2_bga_clip_frames(intro)) {
-            ez2_bga_clip_draw(intro, frames);
+            frames < ez2_bga_clip_period(intro)) {
+            int ni = ez2_bga_clip_frames(intro);
+
+            ez2_bga_clip_draw(intro, frames < ni ? frames : ni);
         } else {
-            int ni = intro ? ez2_bga_clip_frames(intro) : 0;
+            int ni = intro ? ez2_bga_clip_period(intro) : 0;
             int fl = frames - ni;
 
         /* The column first - m459870(400, ...) precedes m459bc0 in the
@@ -565,9 +576,15 @@ int run_name_entry(const char *root, const char *mode_name,
             float gx = 159.0f, wx;
             int g;
 
+            /* ALL EIGHT SLOTS, EVERY FRAME. m459bc0 walks i = 0..7 and
+             * draws m_glyphMap[row.name[i]] for each - the row's name is
+             * eight SPACES before anything is typed, and the space is glyph
+             * 47, the underscore-like placeholder (measured: eight r_fon_47
+             * at x 158.5 + 40i on every entry frame). The port drew only the
+             * typed ones. */
             ezSetBlend(2, 2);
-            for (i = 0; i < pos && i < 8; i++, gx += 40.0f) {
-                const char *at = strchr(charset, name[i]);
+            for (i = 0; i < 8; i++, gx += 40.0f) {
+                const char *at = strchr(charset, i < pos ? name[i] : ' ');
 
                 g = at ? (int)(at - charset) : -1;
                 if (g >= 0 && g < 50 && rfon[g])
@@ -591,20 +608,45 @@ int run_name_entry(const char *root, const char *mode_name,
             }
             if (loop && ez2_bga_clip_frames(loop) > 0)
                 ez2_bga_clip_draw(loop, fl % ez2_bga_clip_period(loop));
-            if (cursor && ez2_bga_clip_frames(cursor) > 0)
-                ez2_bga_clip_draw_at(cursor, fl % ez2_bga_clip_period(cursor),
+            /* THE CURSOR CHART TICKS IN STATE 3 ONLY (update @0x45a290:
+             * m_152c.m403940() sits in case 3, not in cases 1/2), and the
+             * VRanking face goes 1 -> 3 after state 1's 26-frame fade
+             * (f109b44 += 10 to 255). Measured: the wheel from entry frame
+             * 31 of play5k_hits, the cursor from 57. 1p_name.str is the
+             * keys face's panel, not this one's - the original draws no
+             * cranking_cser here. */
+            if (fl >= RANK_FADE_IN && cursor && ez2_bga_clip_frames(cursor) > 0)
+                ez2_bga_clip_draw_at(cursor,
+                                     (fl - RANK_FADE_IN) % ez2_bga_clip_period(cursor),
                                      wx - 10.0f, 209.0f);
-            if (namepanel && ez2_bga_clip_frames(namepanel) > 0)
-                ez2_bga_clip_draw(namepanel,
-                                  fl % ez2_bga_clip_period(namepanel));
-            ezSetBlend(2, 2);
-            if (tfont[secs % 10])
-                draw_texture(tfont[secs % 10], 196.0f, 330.0f, 32.0f, 32.0f,
-                             0xffffffff);
-            if (tfont[secs / 10 % 10])
-                draw_texture(tfont[secs / 10 % 10], 186.0f, 330.0f, 32.0f,
-                             32.0f, 0xffffffff);
-            ezSetBlend(5, 6);
+            (void)namepanel;
+            /* THE DIGITS' WORD HAS NO ALPHA: states 1/2 build it as
+             * f109b30 << 16 | << 8 | f109b30 (the +9 a frame ramp, alpha
+             * byte 0), state 3 passes 0xffffff. Additive, so the alpha is
+             * moot on the picture and the ramp is the fade. */
+            {
+                unsigned int tcol;
+
+                /* += 9 BEFORE the draw (update @0x45a290 case 1: m459bc0,
+                 * the loop's tick, f109b30 += 9, then the digits), so the
+                 * face's first frame already shows 09. */
+                if (fl < RANK_FADE_IN) {
+                    tramp += 9;
+                    if (tramp > 255)
+                        tramp = 255;
+                }
+                tcol = fl >= RANK_FADE_IN ? 0x00ffffffu
+                    : (unsigned int)((tramp << 16) | (tramp << 8) | tramp);
+                ezSetBlend(2, 2);
+                if (tfont[secs % 10])
+                    draw_texture(tfont[secs % 10], 196.0f, 330.0f, 32.0f, 32.0f,
+                                 tcol);
+                if (tfont[secs / 10 % 10])
+                    draw_texture(tfont[secs / 10 % 10], 186.0f, 330.0f, 32.0f,
+                                 32.0f, tcol);
+                ezSetBlend(5, 6);
+                entry_fl = fl;
+            }
         }
         /* State 1's alpha ramp (f109b44 += 10), the only motion the
          * column has on this face. */
@@ -704,8 +746,12 @@ int run_name_entry(const char *root, const char *mode_name,
                 break;
             }
         }
-        /* State 3's clock. Expiry is a confirm, with rank.wav. */
-        if (fd.leave_at < 0 && !done) {
+
+        /* State 3's clock - from the fade's end, not the face's first
+         * frame (measured: the original still showed 40 at entry frame
+         * 100; its first decrement is 60 ticks into state 3). Expiry is a
+         * confirm, with rank.wav. */
+        if (fd.leave_at < 0 && !done && entry_fl >= RANK_FADE_IN) {
             subsec++;
             if (subsec == 60) {
                 secs--;

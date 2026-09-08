@@ -710,6 +710,20 @@ latency (corrected since: 0 ms, KOOL 110 / MISS 0). Then:
   same. The original's four misses with the same scripted presses are its
   own stalls (a 1.4 s frame at chart frame 109), not a judgement
   difference. Chart draw match 53.4%.
+* **RANKING (name entry) - FIXED 2026-09-08** (ranking.c): the VRanking
+  face draws ALL EIGHT slots every frame (m459bc0: the row's name is
+  eight spaces before anything is typed, and the space is glyph 47, the
+  placeholder art); the cursor chart ticks in state 3 only, i.e. after
+  state 1's 26-frame fade (the wheel from entry frame 31, the cursor from
+  57 on both sides now); the countdown's 60-tick counter runs from state
+  3 too (the original still showed 40 at frame 100); the digits' word is
+  f109b30 << 16 | << 8 | f109b30 with no alpha byte (the +9 ramp, then
+  0xffffff); the intro runs its period (one frame past its count); and
+  1p_name.str - the keys face's panel, whose cranking_cser the original
+  never draws here - is not drawn on this face. Ranking draw match 59.9%
+  -> 95.3%; the entry's first sixty frames match frame for frame. (The
+  134 vs 191 frame lengths are the two sides' shutdown tails after the
+  script's quit, not a difference in the screen.)
 * **RESULT.** The original writes the mode name (5K ONLY) at the top
   right; the port writes "1st Stage" there a second time. The level reads 2
   on the original and 1 on the port. The grade plate is silver on the
