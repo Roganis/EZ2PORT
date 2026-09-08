@@ -683,3 +683,41 @@ way round: there the original plays on through an empty gauge and the
 port leaves.) The wheel picked the same song on both sides
 (`cv2mix1p-11ambit-5o1`); the generated presses missed on both, so CV2's
 note timing is not yet scriptable from the dump.
+
+### Three silent stages: when a stage ends
+
+With no input at all the original played the FIRST stage to the end of
+the song (8178 frames of chart, MISS 110, gauge 0) and then ran the mode
+intro and the next song select; the SECOND stage it ended 1772 frames in,
+at gauge death (MISS 21), straight into GAME OVER (237 frames) and the
+title. The port ends the first stage at gauge death too (1706 frames),
+and otherwise follows the same path - mode intro, select, a second stage
+ended at 1740, GAME OVER 236 frames, title. So the rule the port lacks is
+the first stage's protection: a stage-1 gauge death plays on; from stage
+2 it ends the stage. The game-over screen itself compares to a mean pixel
+difference of 1.0.
+
+### The course wheel (5K COURSE)
+
+The original runs the course wheel on the song select's screen class and
+draws a `tt_course_info_panel` (192.5..704.5 x 122.5..378.5, with its
+mask), `tt_hud_line_g`, a `radiomask`ed course art plate (`15fex` at
+48.5,-104), the course's song list in `srf_#` glyphs (78,000 glyph draws
+over 738 frames) and an `eff_temp` plate; the course plate (`5d`) sits at
+92.5,127 with alpha aa. The port's channel wheel draws the plate at
+23.5,95.5 (69 px left, 31 px high) fully opaque and none of the rest:
+10.7% of draws match, mean pixel difference 36. The port also runs an
+`eyecatch` screen between the wheel and the stage that the original does
+not have as a screen of its own.
+
+### The operator test menu
+
+TEST at the title, SERVICE twice, FX1: the original is inside INPUT TEST
+(the button and turntable state page, 입력 테스트, FX1 shown held, the
+128 encoder readouts), the port is still on the top list with the cursor
+on LIGHTING TEST - one row further than two SERVICE presses should reach -
+and FX1 opened nothing, though the port's own hint reads "Effect 1 Button
+to Enter". The port paints its text as 5,000 fill rectangles a frame
+(the pixel font); the original's page is eight quads. Note the original's
+"2EZConfig V2.0" footer is the launcher's own version patch, not the
+game's.

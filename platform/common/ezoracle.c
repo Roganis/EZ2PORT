@@ -278,13 +278,25 @@ static void script_line(const char *what)
         fprintf(g_frames, "I %u %s\n", g_frame, what);
 }
 
+/* The time a delivered action is stamped with. On the clock-keyed chart
+ * that is the action's INTENDED time - the screen's entry plus its script
+ * frame at 60 Hz - not the moment of delivery: a present that stalls
+ * (the GPU is shared) delivers late, and a press stamped late is judged
+ * late, which is the delivery's fault and not the port's. */
+static unsigned int action_time(void)
+{
+    if (g_time_keyed)
+        return (unsigned int)(g_screen_enter_ms + (Uint64)g_script_frames * 1000 / 60);
+    return ezTimeMs();
+}
+
 static void cb_button(void *u, int btn, int down)
 {
     char buf[64];
     (void)u;
     snprintf(buf, sizeof buf, "%s %s", down ? "down" : "up", osc_button_name(btn));
     script_line(buf);
-    ez2_input_channel(channel_for(btn), down, ezTimeMs());
+    ez2_input_channel(channel_for(btn), down, action_time());
 }
 
 static void cb_coin(void *u)
@@ -391,6 +403,10 @@ void ezOracleScreen(const char *name)
      * with the screen that started it. */
     if (strcmp(name, "clip") == 0)
         return;
+    /* the course wheel (RadioMix's channel select) is the song select's
+     * own screen class in the original (0x48d3b8) */
+    if (strcmp(name, "channel") == 0)
+        name = "select";
     g_screen_seq++;
     g_frame_in_screen = 0;
     if (g_frames)
