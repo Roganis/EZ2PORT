@@ -678,11 +678,12 @@ The original runs CV2 on the ordinary main-game screen (0x48d2f4) and
 leaves it at gauge death - 952 frames after the chart started here - for
 the song select again (222 frames, no mode intro) and, after the third
 failed stage, GAME OVER and the title. The port's CV2 stage never ended:
-16000 frames at the cap, still on the chart. (The 5K rule is the other
-way round: there the original plays on through an empty gauge and the
-port leaves.) The wheel picked the same song on both sides
-(`cv2mix1p-11ambit-5o1`); the generated presses missed on both, so CV2's
-note timing is not yet scriptable from the dump.
+16000 frames at the cap, still on the chart - and judging KOOL 997 / COOL
+41 / MISS 4 on the generated presses, which the original missed
+entirely (its `chart` anchor fired 198 frames into the stage, not at the
+note clock's zero: CV2 starts its song player somewhere else). The wheel
+picked the same song on both sides (`cv2mix1p-11ambit-5o1`). CV2's
+timing on the original is not yet scriptable; its screens are recorded.
 
 ### Three silent stages: when a stage ends
 
@@ -721,3 +722,161 @@ to Enter". The port paints its text as 5,000 fill rectangles a frame
 (the pixel font); the original's page is eight quads. Note the original's
 "2EZConfig V2.0" footer is the launcher's own version patch, not the
 game's.
+
+### StreetMix, replayed with the launcher's additions off
+
+KOOL 792 / MISS 8 on the original, KOOL 798 / MISS 5 on the port, both to
+the result. A 12-second freeze fifteen frames into this stage, seen once
+with the launcher's instant keysound and late input sampling on (the
+original's clock ran through it and its first 52 notes were missed), did
+not recur with them off; the driver now records the game with both
+disabled.
+
+### EZ2CATCH
+
+The original's catch field: `panel_left` at x -0.5 and `panel_right` at
+535.5 (opaque, ONE/ZERO), the score digits top right at 549,90, the
+catcher `bar####`/`barm####` at 93.5,366.5, the notes entering at y
+-127.5. The port draws `panel_right` on the LEFT (-0.5) and no
+`panel_left`, the score bottom left at 159.5,438.5 (the 5K place), the
+bar 28 px right and 10.5 px low, and its notes enter at y -69.5, with the
+panels alpha-blended. Key presses cannot play catch on either side (a
+note is caught by moving the catcher), so its judgement is untested; the
+original's catch director scores through a different sink (@0x472fc0) and
+leaves no trace either.
+
+### ScratchMix
+
+The same family as 5K: score digits 17.5 px left and 25.5 px high (51.5,
+413.5 against 69,439), a `speedfont*` readout the original does not draw,
+notes entering 3.5 px lower, the field overlay on the half instead of the
+integer, the frame alpha-blended instead of opaque. The turntable presses
+the generator writes (`tt p1 4 N`) register on neither side, so the
+mode's judgement is untested.
+
+### After the result: the ranking screen
+
+After a cleared 5K stage the original leaves the result on its own after
+1782 frames and runs the RANKING screen (0x48d3f0, 987 frames here: the
+top five, then the name entry that key 1, key 3 and START drove) before
+the next song select. The port goes from its result straight to the next
+song select - its ranking and name-entry screens never ran between stages
+- and its result stayed up 2147 frames, until the scripted START. With
+the intended-time stamps the port judged KOOL 87 / COOL 23 / MISS 0 on
+the same presses the original judged KOOL 108 / MISS 2: the port's press
+lands ~15 ms late relative to the original's under identical delivery.
+
+### The sweep, in one table (tools/oracle/summarize.py, 2026-09-08)
+
+Every run: what each side reached, what each judged. Recordings under
+`/path/to/ez2oracle/<run>/`, report in `report/report.md`.
+
+| run | original screens | port screens | orig judged | port judged |
+|---|---|---|---|---|
+| play5k_hits | warning > title > mode > select > play > chart > result > ranking | warning > title > mode > select > play > chart > result | stage 1: KOOL 106  COOL 0  GOOD 0  FAIL 0  MISS 4  max combo 58  score 31800  gauge 100.0  (110 events) | (+11.5 ms) KOOL 100 COOL 6 GOOD 0 MISS 4 |
+| playruby_hits | warning > title > mode > select > play > chart > result > ranking | warning > title > mode > select > play > chart > result | stage 1: KOOL 131  COOL 0  GOOD 0  FAIL 0  MISS 2  max combo 97  score 39300  gauge 97.2  (133 events) | (+11.1 ms) KOOL 129 COOL 0 GOOD 1 MISS 3 |
+| playstreet_hits | warning > title > mode > select > play > chart > result > ranking | warning > title > mode > select > play > chart > result | stage 1: KOOL 792  COOL 2  GOOD 0  FAIL 2  MISS 8  max combo 363  score 237900  gauge 100.0  (804 events) | (+8.7 ms) KOOL 798 COOL 0 GOOD 0 MISS 5 |
+| play7k_hits | warning > title > mode > select > play > chart > result > ranking | warning > title > mode > select > play > chart > modeintro > select > play > chart > gameover > title | stage 1: KOOL 731  COOL 2  GOOD 0  FAIL 0  MISS 20  max combo 376  score 219600  gauge 74.4  (753 events) | (-13.8 ms) KOOL 61 COOL 10 GOOD 0 MISS 28 (+33.2 ms) KOOL 0 COOL 1 GOOD 0 MISS 33 |
+| play10k_hits | warning > title > mode > select > play > chart > result > ranking | warning > title > mode > select > play > chart > result | stage 1: KOOL 947  COOL 0  GOOD 3  FAIL 3  MISS 12  max combo 348  score 284223  gauge 100.0  (965 events) | (-16.6 ms) KOOL 833 COOL 131 GOOD 0 MISS 0 |
+| play14k_hits | warning > title > mode > select > play > chart > result > ranking | warning > title > mode > select > play > chart > modeintro > select > play > chart > gameover > title | stage 1: KOOL 389  COOL 0  GOOD 0  FAIL 0  MISS 12  max combo 205  score 116700  gauge 91.0  (401 events) | (-8.3 ms) KOOL 7 COOL 1 GOOD 0 MISS 31 (+130.3 ms) KOOL 0 COOL 0 GOOD 1 MISS 29 |
+| playcatch_hits | warning > title > mode > select > play > chart > modeintro > select | warning > title > mode > select > play > chart > modeintro > select > play > chart > gameover > title |  | KOOL 0 COOL 0 GOOD 0 MISS 27 KOOL 0 COOL 0 GOOD 0 MISS 27 |
+| playscratch_hits | warning > title > mode > select > play > chart > modeintro > select | warning > title > mode > select > play > chart > modeintro > select > play > chart > gameover > title |  | KOOL 0 COOL 0 GOOD 0 MISS 34 KOOL 0 COOL 0 GOOD 0 MISS 34 |
+| playcv2_hits | warning > title > mode > select > play > chart > select > play > chart > select > play > chart > gameover > title | warning > title > mode > select > play > chart |  | (+6.0 ms) KOOL 997 COOL 41 GOOD 3 MISS 4 |
+| ranking5k | warning > title > mode > select > play > chart > result > ranking > select | warning > title > mode > select > play > chart > result > select | stage 1: KOOL 108  COOL 0  GOOD 0  FAIL 0  MISS 2  max combo 42  score 32400  gauge 100.0  (110 events) | (-17.2 ms) KOOL 87 COOL 23 GOOD 0 MISS 0 |
+| silent3 | warning > title > mode > select > play > chart > modeintro > select > play > chart > gameover > title | warning > title > mode > select > play > chart > modeintro > select > play > chart > gameover > title | stage 1: KOOL 0  COOL 0  GOOD 0  FAIL 0  MISS 110  max combo 0  score 0  gauge 0.0  (131 events); stage 2: KOOL 0  COOL 0  GOOD 0  FAIL 0  MISS 21  max combo 0  score 0  gauge 0.0  (131 events) | KOOL 0 COOL 0 GOOD 0 MISS 23 KOOL 0 COOL 0 GOOD 0 MISS 23 |
+| course5k | warning > title > mode > select > play > chart | warning > title > mode > channel > eyecatch > play > chart > modeintro > eyecatch > play > chart > gameover > title | stage 1: KOOL 0  COOL 0  GOOD 0  FAIL 0  MISS 299  max combo 0  score 0  gauge 0.0  (299 events) | KOOL 0 COOL 0 GOOD 0 MISS 69 KOOL 0 COOL 0 GOOD 0 MISS 49 |
+| testmenu | warning > title > test | warning > title > test |  |  |
+
+| run | screen | orig frames | port frames | draw match | pixel diff | off >16 |
+|---|---|---|---|---|---|---|
+| play5k_hits | warning | 601 | 600 | 50.0% | 0.00 | 0.0% |
+| play5k_hits | title | 361 | 360 | 92.7% | 3.30 | 6.6% |
+| play5k_hits | mode | 550 | 194 | 60.5% | 3.14 | 7.3% |
+| play5k_hits | select | 1158 | 1157 | 27.4% | 1.75 | 1.1% |
+| play5k_hits | play | 382 | 380 | 28.8% | video | - |
+| play5k_hits | chart | 7894 | 8243 | 4.5% | video | - |
+| play5k_hits | result | 1782 | 1917 | 80.3% | 100.15 | 96.8% |
+| playruby_hits | warning | 601 | 600 | 50.0% | 0.00 | 0.0% |
+| playruby_hits | title | 361 | 360 | 92.7% | 3.30 | 6.6% |
+| playruby_hits | mode | 640 | 284 | 61.8% | 3.14 | 7.2% |
+| playruby_hits | select | 1158 | 1157 | 26.0% | 1.75 | 1.1% |
+| playruby_hits | play | 382 | 351 | 30.3% | video | - |
+| playruby_hits | chart | 8173 | 8246 | 3.2% | video | - |
+| playruby_hits | result | 1736 | 1917 | 71.9% | 78.78 | 91.3% |
+| playstreet_hits | warning | 601 | 600 | 50.0% | 0.00 | 0.0% |
+| playstreet_hits | title | 361 | 360 | 92.7% | 3.30 | 6.6% |
+| playstreet_hits | mode | 730 | 374 | 62.5% | 3.14 (outside the video) | 7.2% |
+| playstreet_hits | select | 1158 | 1157 | 26.7% | 11.43 (outside the video) | 19.5% |
+| playstreet_hits | play | 382 | 380 | 27.5% | video | - |
+| playstreet_hits | chart | 8067 | 8225 | 1.0% | video | - |
+| playstreet_hits | result | 1782 | 2018 | 78.0% | 85.67 (outside the video) | 91.5% |
+| play7k_hits | warning | 601 | 600 | 50.0% | 0.00 | 0.0% |
+| play7k_hits | title | 361 | 360 | 92.7% | 3.30 | 6.6% |
+| play7k_hits | mode | 800 | 444 | 68.0% | 3.25 (outside the video) | 7.5% |
+| play7k_hits | select | 1158 | 1157 | 27.4% | 11.46 (outside the video) | 19.5% |
+| play7k_hits | play | 382 | 380 | 27.8% | video | - |
+| play7k_hits | chart | 7997 | 1394 | 1.8% | video | - |
+| play10k_hits | warning | 601 | 600 | 50.0% | 0.00 | 0.0% |
+| play10k_hits | title | 361 | 360 | 92.7% | 3.30 | 6.6% |
+| play10k_hits | mode | 890 | 534 | 68.7% | 3.24 (outside the video) | 7.4% |
+| play10k_hits | select | 1158 | 1157 | 27.4% | 11.46 (outside the video) | 19.5% |
+| play10k_hits | play | 382 | 370 | 8.2% | video | - |
+| play10k_hits | chart | 8170 | 8274 | 1.7% | video | - |
+| play10k_hits | result | 1782 | 2018 | 65.7% | 99.52 (outside the video) | 96.6% |
+| play14k_hits | warning | 601 | 600 | 50.0% | 0.00 | 0.0% |
+| play14k_hits | title | 361 | 360 | 92.7% | 3.30 | 6.6% |
+| play14k_hits | mode | 980 | 624 | 69.3% | 3.24 (outside the video) | 7.4% |
+| play14k_hits | select | 1158 | 1157 | 27.4% | 11.45 (outside the video) | 19.5% |
+| play14k_hits | play | 382 | 309 | 30.3% | video | - |
+| play14k_hits | chart | 7976 | 380 | 0.8% | video | - |
+| playcatch_hits | warning | 601 | 600 | 50.0% | 0.00 | 0.0% |
+| playcatch_hits | title | 361 | 360 | 92.7% | 3.30 | 6.6% |
+| playcatch_hits | mode | 1030 | 674 | 69.8% | 3.15 (outside the video) | 7.3% |
+| playcatch_hits | select | 1158 | 1157 | 26.7% | 11.46 (outside the video) | 19.5% |
+| playcatch_hits | play | 382 | 380 | 3.5% | video | - |
+| playcatch_hits | chart | 8226 | 1255 | 2.8% | video | - |
+| playcatch_hits | modeintro | 460 | 460 | 66.6% | 0.77 | 1.6% |
+| playcatch_hits | select | 1513 | 794 | 23.8% | 20.51 (outside the video) | 30.6% |
+| playscratch_hits | warning | 601 | 600 | 50.0% | 0.00 | 0.0% |
+| playscratch_hits | title | 361 | 360 | 92.7% | 3.30 | 6.6% |
+| playscratch_hits | mode | 1120 | 764 | 70.2% | 3.15 (outside the video) | 7.3% |
+| playscratch_hits | select | 1158 | 1157 | 26.7% | 11.46 (outside the video) | 19.5% |
+| playscratch_hits | play | 382 | 380 | 30.7% | video | - |
+| playscratch_hits | chart | 8191 | 708 | 6.2% | video | - |
+| playscratch_hits | modeintro | 460 | 460 | 66.6% | 0.77 | 1.7% |
+| playscratch_hits | select | 1526 | 194 | 16.0% | 35.96 (outside the video) | 50.9% |
+| playcv2_hits | warning | 601 | 600 | 50.0% | 0.00 | 0.0% |
+| playcv2_hits | title | 361 | 360 | 92.7% | 3.30 | 6.6% |
+| playcv2_hits | mode | 970 | 959 | 68.7% | 8.37 (outside the video) | 21.7% |
+| playcv2_hits | select | 1038 | 951 | 37.2% | 33.52 | 35.7% |
+| playcv2_hits | play | 198 | 189 | 4.2% | video | - |
+| playcv2_hits | chart | 952 | 12941 | 2.0% | video | - |
+| ranking5k | warning | 601 | 600 | 50.0% | 0.00 | 0.0% |
+| ranking5k | title | 361 | 360 | 92.7% | 3.30 | 6.6% |
+| ranking5k | mode | 550 | 194 | 60.5% | 3.14 (outside the video) | 7.3% |
+| ranking5k | select | 1158 | 1157 | 27.4% | 11.44 (outside the video) | 19.5% |
+| ranking5k | play | 382 | 380 | 28.8% | video | - |
+| ranking5k | chart | 8173 | 8239 | 5.0% | video | - |
+| ranking5k | result | 1782 | 2147 | 67.8% | 96.80 (outside the video) | 91.7% |
+| ranking5k | select | 513 | 2923 | 28.5% | 12.39 (outside the video) | 20.2% |
+| silent3 | warning | 601 | 600 | 50.0% | 0.00 | 0.0% |
+| silent3 | title | 361 | 360 | 92.7% | 3.30 | 6.6% |
+| silent3 | mode | 550 | 194 | 60.5% | 3.14 (outside the video) | 7.3% |
+| silent3 | select | 1158 | 1157 | 28.2% | 11.43 (outside the video) | 19.5% |
+| silent3 | play | 382 | 380 | 28.8% | video | - |
+| silent3 | chart | 8178 | 1706 | 4.0% | video | - |
+| silent3 | modeintro | 460 | 460 | 66.6% | 0.77 | 1.6% |
+| silent3 | select | 858 | 857 | 28.4% | 12.69 (outside the video) | 20.1% |
+| silent3 | play | 382 | 370 | 29.2% | video | - |
+| silent3 | chart | 1772 | 1740 | 4.1% | video | - |
+| silent3 | gameover | 237 | 236 | 31.9% | 1.01 | 1.8% |
+| silent3 | title | 1061 | 7940 | 82.5% | 9.41 | 16.2% |
+| course5k | warning | 601 | 600 | 50.0% | 0.00 | 0.0% |
+| course5k | title | 361 | 360 | 92.7% | 3.30 | 6.6% |
+| course5k | mode | 870 | 514 | 68.2% | 3.03 (outside the video) | 6.9% |
+| course5k | select | 738 | 4809 | 10.7% | 35.68 | 55.3% |
+| course5k | play | 382 | 370 | 25.6% | 3.47 | 5.2% |
+| course5k | chart | 812 | 274 | 5.5% | 7.26 | 8.8% |
+| testmenu | warning | 601 | 600 | 50.0% | 0.00 | 0.0% |
+| testmenu | title | 121 | 120 | 95.0% | 8.33 | 15.8% |
+| testmenu | test | 900 | 900 | 0.0% | 7.91 | 5.1% |

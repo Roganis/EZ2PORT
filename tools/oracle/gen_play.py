@@ -32,6 +32,46 @@ BUTTON = {3: "p1k1", 4: "p1k2", 5: "p1k3", 6: "p1k4", 7: "p1k5", 8: "fx1", 9: "f
 TT = {10: "p1", 19: "p2"}
 
 
+# The cabinet's input numbering the descriptors use (ez2/gds.h): 10..14 the
+# 1P keys, 15/16 the 1P scratch, 17 the pedal, 6/7 EF1/EF2, 8/9 EF3/EF4,
+# 18..22 the 2P keys, 23/24 the 2P scratch, 25 the 2P pedal.
+KEY_BUTTON = {10: "p1k1", 11: "p1k2", 12: "p1k3", 13: "p1k4", 14: "p1k5", 17: "p1pedal",
+              6: "fx1", 7: "fx2", 8: "fx3", 9: "fx4",
+              18: "p2k1", 19: "p2k2", 20: "p2k3", 21: "p2k4", 22: "p2k5", 25: "p2pedal"}
+KEY_TT = {15: "p1", 16: "p1", 23: "p2", 24: "p2"}
+
+
+def gds_map(root, mode):
+    """track -> ("button", name) or ("tt", side), from the mode's own .gds:
+    which physical input plays which chart track differs per mode (ClubMix
+    puts chart tracks 12..16 on the 2P buttons, SpaceMix on EF3/EF4 and the
+    2P buttons)."""
+    import re
+    path = None
+    for d in os.listdir(os.path.join(root, "system")):
+        if d.lower() == mode.lower():
+            for fn in os.listdir(os.path.join(root, "system", d)):
+                if fn.lower().endswith(".gds"):
+                    path = os.path.join(root, "system", d, fn)
+    if not path:
+        return {}
+    out = {}
+    key = None
+    for line in open(path, errors="replace"):
+        m = re.match(r"\s*Key\s*=\s*(-?\d+)", line)
+        if m:
+            key = int(m.group(1))
+        m = re.match(r"\s*SongTrack\s*=\s*(\d+)", line)
+        if m and key is not None:
+            t = int(m.group(1))
+            if key in KEY_TT:
+                out[t] = ("tt", KEY_TT[key])
+            elif key in KEY_BUTTON:
+                out[t] = ("button", KEY_BUTTON[key])
+            key = None
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mode", required=True)
@@ -61,23 +101,26 @@ def main():
     if not notes:
         sys.exit("gen_play: no lane notes from ez2judge:\n" + out[-800:])
 
+    mapping = gds_map(a.root, a.mode)
     lines = []
     if a.prefix:
         lines.append(open(a.prefix).read().rstrip("\n"))
-    lines.append("# %s / %s: %d lane notes, pressed from the chart's own zero" %
-                 (a.mode, a.song, len(notes)))
+    lines.append("# %s / %s: %d lane notes, pressed from the chart's own zero%s" %
+                 (a.mode, a.song, len(notes), "" if mapping else " (no .gds: the built-in track map)"))
     lines.append("screen play")
     lines.append("screen chart      # raised by both sides when the song's clock starts")
     last = 0
     for track, ms, hold_ms in sorted(notes, key=lambda n: n[1]):
         frame = int(round((a.lead_ms + ms) * a.fps / 1000.0))
         hold = max(3, int(round(hold_ms * a.fps / 1000.0))) if hold_ms > 0 else 4
-        if track in BUTTON:
+        kind, what = mapping.get(track, ("button", BUTTON[track]) if track in BUTTON
+                                 else ("tt", TT[track]) if track in TT else (None, None))
+        if kind == "button":
             lines.append("at %d" % frame)
-            lines.append("press %s %d" % (BUTTON[track], hold))
-        elif track in TT:
+            lines.append("press %s %d" % (what, hold))
+        elif kind == "tt":
             lines.append("at %d" % frame)
-            lines.append("tt %s 4 %d" % (TT[track], max(2, hold)))
+            lines.append("tt %s 4 %d" % (what, max(2, hold)))
         last = max(last, frame + hold)
     lines.append("at %d" % (last + a.tail_frames))
     lines.append("quit")

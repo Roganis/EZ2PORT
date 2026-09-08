@@ -36,10 +36,14 @@ at 115
 press p1pedal 4
 at 144
 press p1pedal 4
+at 173
+press p2k1 4
 at 245
 press p1pedal 4
 at 288
 press p1pedal 4
+at 310
+press p2k1 4
 at 346
 press p1pedal 4
 at 374
@@ -72,20 +76,54 @@ at 864
 press p1k4 4
 at 1008
 press p1pedal 25
+at 1037
+press p2k1 4
+at 1109
+press p2k1 4
+at 1152
+press p2k2 4
 at 1224
-press p2k1 4
+press p2k3 4
 at 1267
-press p2k2 4
+press p2k4 4
 at 1339
-press p2k2 4
+press p2k4 4
 at 1382
+press p2k3 4
+at 1454
+press p2k2 4
+at 1498
 press p2k1 4
+at 1570
+press p2k1 4
+at 1613
+press p2k2 4
+at 1685
+press p2k2 4
 at 1728
-press p2k1 4
+press p2k3 4
 at 1800
+press p2k3 4
+at 1843
+press p2k2 4
+at 1915
+press p2k2 4
+at 1958
+press p2k1 4
+at 1987
+press p2k2 4
+at 2045
+press p2k2 4
+at 2074
+press p2k1 4
+at 2102
+press p2k2 4
+at 2160
 press p2k1 4
 at 2189
 press p1pedal 4
+at 2218
+press p2k1 4
 at 2275
 press p1pedal 4
 at 2304
@@ -138,6 +176,8 @@ at 3298
 press p1k5 4
 at 3341
 press p1pedal 4
+at 3370
+press p2k1 4
 at 3398
 press p1pedal 4
 at 3442
@@ -152,8 +192,18 @@ at 3557
 press p1k5 4
 at 3643
 press p1pedal 4
+at 3672
+press p2k1 4
 at 3758
 press p1pedal 4
+at 3802
+press p2k1 4
+at 3830
+press p2k2 4
+at 3859
+press p2k2 4
+at 3902
+press p2k1 4
 at 3931
 press p1pedal 4
 at 3960
@@ -164,8 +214,18 @@ at 4018
 press p1pedal 4
 at 4104
 press p1pedal 4
+at 4133
+press p2k1 4
 at 4219
 press p1pedal 4
+at 4262
+press p2k1 4
+at 4291
+press p2k2 4
+at 4320
+press p2k2 4
+at 4363
+press p2k1 4
 at 4392
 press p1pedal 4
 at 4421
@@ -194,57 +254,93 @@ at 5299
 press p1pedal 4
 at 5414
 press p1pedal 4
-at 5645
+at 5530
 press p2k1 4
-at 5760
+at 5645
 press p2k2 4
+at 5645
+press p2k3 4
 at 5760
+press p2k4 4
+at 5760
+press p2k5 4
+at 5875
 press p2k3 4
 at 5875
-press p2k1 4
-at 5875
+press p2k4 4
+at 5990
 press p2k2 4
 at 5990
+press p2k3 4
+at 6106
 press p2k1 4
-at 6221
-press p2k1 4
-at 6221
+at 6106
 press p2k2 4
+at 6134
+press p2k2 4
+at 6192
+press p2k2 4
+at 6221
+press p2k3 4
+at 6221
+press p2k4 4
 at 6250
-press p2k2 4
+press p2k4 4
 at 6307
-press p2k2 4
+press p2k4 4
 at 6336
-press p2k1 4
+press p2k3 4
 at 6336
-press p2k2 4
+press p2k4 4
 at 6365
-press p2k2 4
+press p2k4 4
 at 6422
-press p2k1 4
+press p2k3 4
 at 6451
+press p2k2 4
+at 6451
+press p2k3 4
+at 6480
+press p2k2 4
+at 6538
 press p2k1 4
 at 6566
 press p1pedal 4
+at 6566
+press p2k1 4
+at 6595
+press p2k1 4
+at 6653
+press p2k2 4
 at 6682
-press p2k1 4
-at 6710
-press p2k1 4
-at 6768
 press p2k2 4
-at 6797
-press p2k2 4
-at 6797
+at 6682
 press p2k3 4
+at 6710
+press p2k3 4
+at 6768
+press p2k4 4
+at 6797
+press p2k4 4
+at 6797
+press p2k5 4
 at 6826
-press p2k2 4
+press p2k4 4
 at 6883
-press p2k1 4
+press p2k3 4
 at 6912
-press p2k1 4
+press p2k3 4
 at 6912
-press p2k2 4
+press p2k4 4
 at 6941
+press p2k3 4
+at 6998
+press p2k2 4
+at 7027
+press p2k1 4
+at 7027
+press p2k2 4
+at 7056
 press p2k1 4
 at 7114
 press p1pedal 4
@@ -268,7 +364,17 @@ at 7488
 press p1k5 4
 at 7546
 press p1pedal 4
+at 7603
+press p2k1 4
 at 7661
 press p1pedal 4
+at 7718
+press p2k1 4
+at 7776
+press p2k2 4
+at 7834
+press p2k1 4
+at 7891
+press p2k2 4
 at 10295
 quit

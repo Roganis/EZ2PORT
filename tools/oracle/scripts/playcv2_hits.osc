@@ -35,7 +35,7 @@ at 900
 press p1k1 6
 at 1020
 press p1k1 6
-# CV2Mix / 92: 596 lane notes, pressed from the chart's own zero
+# CV2Mix / 92: 596 lane notes, pressed from the chart's own zero (no .gds: the built-in track map)
 screen play
 screen chart      # raised by both sides when the song's clock starts
 at 254
