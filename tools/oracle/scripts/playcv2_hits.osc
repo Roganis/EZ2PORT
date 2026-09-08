@@ -35,38 +35,37 @@ at 900
 press p1k1 6
 at 1020
 press p1k1 6
-# CV2Mix / 92: 596 lane notes; chart zero at play frame 316 (original) / 380 (port)
+# CV2Mix / 92: 596 lane notes, pressed from the chart's own zero
 screen play
-zero orig 316
-zero port 380
+screen chart      # raised by both sides when the song's clock starts
 at 254
-press p1k1 3
+press p1k1 4
 at 254
-press p1k5 3
+press p1k5 4
 at 889
-press p1k5 3
+press p1k5 4
 at 900
-press p1k1 3
+press p1k1 4
 at 916
-press p1k2 3
+press p1k2 4
 at 932
-press p1k3 3
+press p1k3 4
 at 948
-press p1k4 3
+press p1k4 4
 at 964
-press p1k5 3
+press p1k5 4
 at 999
-press p1k3 3
+press p1k3 4
 at 1035
-press p1k1 3
+press p1k1 4
 at 1099
-press p1k5 3
+press p1k5 4
 at 1198
-press p1k3 3
+press p1k3 4
 at 1341
-press p1k1 3
+press p1k1 4
 at 1821
-press p1k3 3
+press p1k3 4
 at 2054
 press p1k4 8
 at 2065
@@ -104,7 +103,7 @@ press p1k2 8
 at 2234
 press p1k1 8
 at 2245
-press p1k3 3
+press p1k3 4
 at 2245
 press p1k5 8
 at 2255
@@ -160,7 +159,7 @@ press p1k3 8
 at 2520
 press p1k4 8
 at 2520
-press p1k5 3
+press p1k5 4
 at 2531
 press p1k2 8
 at 2541
@@ -338,209 +337,209 @@ press p1k3 8
 at 3452
 press p1k5 225
 at 3685
-press p1k2 3
+press p1k2 4
 at 3701
-press p1k4 3
+press p1k4 4
 at 3717
 press p1k3 21
 at 3769
-press p1k1 3
+press p1k1 4
 at 3785
-press p1k5 3
+press p1k5 4
 at 3801
-press p1k1 3
+press p1k1 4
 at 3801
 press p1k2 13
 at 3833
 press p1k4 8
 at 3836
-press p1k3 3
+press p1k3 4
 at 3854
-press p1k2 3
+press p1k2 4
 at 3870
-press p1k5 3
+press p1k5 4
 at 3918
-press p1k4 3
+press p1k4 4
 at 3934
-press p1k2 3
+press p1k2 4
 at 3949
-press p1k1 3
+press p1k1 4
 at 3949
 press p1k3 21
 at 3981
-press p1k5 3
+press p1k5 4
 at 4018
-press p1k4 3
+press p1k4 4
 at 4034
-press p1k1 3
+press p1k1 4
 at 4034
 press p1k2 19
 at 4066
 press p1k4 8
 at 4069
-press p1k3 3
+press p1k3 4
 at 4087
-press p1k1 3
+press p1k1 4
 at 4103
-press p1k5 3
+press p1k5 4
 at 4135
-press p1k3 3
+press p1k3 4
 at 4140
-press p1k1 3
+press p1k1 4
 at 4156
-press p1k2 3
+press p1k2 4
 at 4172
-press p1k4 3
+press p1k4 4
 at 4188
-press p1k5 3
+press p1k5 4
 at 4204
-press p1k1 3
+press p1k1 4
 at 4220
-press p1k4 3
+press p1k4 4
 at 4235
-press p1k1 3
+press p1k1 4
 at 4235
 press p1k3 21
 at 4288
-press p1k5 3
+press p1k5 4
 at 4304
-press p1k4 3
+press p1k4 4
 at 4320
 press p1k2 19
 at 4320
-press p1k5 3
+press p1k5 4
 at 4352
 press p1k4 8
 at 4355
-press p1k3 3
+press p1k3 4
 at 4373
-press p1k2 3
+press p1k2 4
 at 4384
-press p1k3 3
+press p1k3 4
 at 4389
-press p1k5 3
+press p1k5 4
 at 4415
-press p1k2 3
+press p1k2 4
 at 4431
-press p1k4 3
+press p1k4 4
 at 4437
-press p1k1 3
+press p1k1 4
 at 4453
-press p1k3 3
+press p1k3 4
 at 4468
-press p1k2 3
+press p1k2 4
 at 4468
 press p1k4 21
 at 4500
-press p1k5 3
+press p1k5 4
 at 4537
-press p1k4 3
+press p1k4 4
 at 4548
-press p1k1 3
+press p1k1 4
 at 4553
 press p1k3 19
 at 4569
-press p1k1 3
+press p1k1 4
 at 4574
-press p1k5 3
+press p1k5 4
 at 4590
-press p1k4 3
+press p1k4 4
 at 4897
-press p1k1 3
+press p1k1 4
 at 5331
-press p1k3 3
+press p1k3 4
 at 5765
-press p1k5 3
+press p1k5 4
 at 6009
 press p1k3 21
 at 6009
-press p1k5 3
+press p1k5 4
 at 6057
-press p1k2 3
+press p1k2 4
 at 6062
-press p1k1 3
+press p1k1 4
 at 6062
-press p1k4 3
+press p1k4 4
 at 6094
 press p1k5 19
 at 6125
-press p1k1 3
+press p1k1 4
 at 6125
 press p1k4 8
 at 6128
-press p1k2 3
+press p1k2 4
 at 6141
-press p1k3 3
+press p1k3 4
 at 6168
 press p1k2 45
 at 6226
-press p1k1 3
+press p1k1 4
 at 6237
-press p1k5 3
+press p1k5 4
 at 6253
-press p1k2 3
+press p1k2 4
 at 6268
-press p1k4 3
+press p1k4 4
 at 6284
-press p1k2 3
+press p1k2 4
 at 6284
 press p1k3 21
 at 6327
-press p1k1 3
+press p1k1 4
 at 6327
-press p1k5 3
+press p1k5 4
 at 6337
-press p1k4 3
+press p1k4 4
 at 6490
-press p1k3 3
+press p1k3 4
 at 6496
-press p1k4 3
+press p1k4 4
 at 6506
-press p1k2 3
+press p1k2 4
 at 6522
-press p1k5 3
+press p1k5 4
 at 6538
-press p1k2 3
+press p1k2 4
 at 6570
-press p1k3 3
+press p1k3 4
 at 6586
-press p1k1 3
+press p1k1 4
 at 6601
 press p1k2 21
 at 6601
-press p1k5 3
+press p1k5 4
 at 6649
-press p1k4 3
+press p1k4 4
 at 6654
-press p1k1 3
+press p1k1 4
 at 6734
-press p1k4 3
+press p1k4 4
 at 6739
 press p1k5 3
 at 6755
-press p1k1 3
+press p1k1 4
 at 6760
-press p1k2 3
+press p1k2 4
 at 6781
 press p1k3 56
 at 6824
-press p1k1 3
+press p1k1 4
 at 6829
-press p1k4 3
+press p1k4 4
 at 7104
-press p1k5 3
+press p1k5 4
 at 7152
-press p1k5 3
+press p1k5 4
 at 7205
-press p1k5 3
+press p1k5 4
 at 7237
-press p1k5 3
+press p1k5 4
 at 7269
-press p1k1 3
+press p1k1 4
 at 7269
-press p1k5 3
+press p1k5 4
 at 7470
-press p1k3 3
+press p1k3 4
 at 7501
 press p1k4 8
 at 7512
@@ -644,11 +643,11 @@ press p1k5 8
 at 8031
 press p1k2 8
 at 8031
-press p1k3 3
+press p1k3 4
 at 8041
 press p1k1 8
 at 8041
-press p1pedal 3
+press p1pedal 4
 at 8052
 press p1k5 8
 at 8063
@@ -814,421 +813,421 @@ press p1k5 230
 at 9132
 press p1k3 61
 at 9199
-press p1k1 3
+press p1k1 4
 at 9453
-press p1k5 3
+press p1k5 4
 at 9540
-press p1k4 3
+press p1k4 4
 at 9716
-press p1k3 3
+press p1k3 4
 at 9760
-press p1k2 3
+press p1k2 4
 at 9776
-press p1k1 3
+press p1k1 4
 at 9840
-press p1k4 3
+press p1k4 4
 at 9884
-press p1k3 3
+press p1k3 4
 at 9947
-press p1k2 3
+press p1k2 4
 at 9955
-press p1k5 3
+press p1k5 4
 at 9983
-press p1k4 3
+press p1k4 4
 at 10011
-press p1k3 3
+press p1k3 4
 at 10018
-press p1k2 3
+press p1k2 4
 at 10082
-press p1k1 3
+press p1k1 4
 at 10145
-press p1k5 3
+press p1k5 4
 at 10157
-press p1k1 3
+press p1k1 4
 at 10173
-press p1k5 3
+press p1k5 4
 at 10189
-press p1k1 3
+press p1k1 4
 at 10189
-press p1k2 3
+press p1k2 4
 at 10189
 press p1k4 29
 at 10222
-press p1k2 3
+press p1k2 4
 at 10224
-press p1k1 3
+press p1k1 4
 at 10245
-press p1k1 3
+press p1k1 4
 at 10259
-press p1k5 3
+press p1k5 4
 at 10275
-press p1k1 3
+press p1k1 4
 at 10275
 press p1k3 11
 at 10289
-press p1k1 3
+press p1k1 4
 at 10292
-press p1k2 3
+press p1k2 4
 at 10296
-press p1k3 3
+press p1k3 4
 at 10299
-press p1k4 3
+press p1k4 4
 at 10303
-press p1k5 3
+press p1k5 4
 at 10306
-press p1k1 3
+press p1k1 4
 at 10306
-press p1k2 3
+press p1k2 4
 at 10338
-press p1k1 3
+press p1k1 4
 at 10338
-press p1k4 3
+press p1k4 4
 at 10343
-press p1k5 3
+press p1k5 4
 at 10354
-press p1k2 3
+press p1k2 4
 at 10357
-press p1k3 3
+press p1k3 4
 at 10391
-press p1k1 3
+press p1k1 4
 at 10391
-press p1k4 3
+press p1k4 4
 at 10407
-press p1k5 3
+press p1k5 4
 at 10423
-press p1k1 3
+press p1k1 4
 at 10423
-press p1k2 3
+press p1k2 4
 at 10423
 press p1k4 29
 at 10455
-press p1k2 3
+press p1k2 4
 at 10458
-press p1k1 3
+press p1k1 4
 at 10476
-press p1k1 3
+press p1k1 4
 at 10492
-press p1k5 3
+press p1k5 4
 at 10508
-press p1k1 3
+press p1k1 4
 at 10508
 press p1k3 11
 at 10522
-press p1k1 3
+press p1k1 4
 at 10526
-press p1k2 3
+press p1k2 4
 at 10529
-press p1k3 3
+press p1k3 4
 at 10533
-press p1k4 3
+press p1k4 4
 at 10536
-press p1k5 3
+press p1k5 4
 at 10540
-press p1k2 3
+press p1k2 4
 at 10543
-press p1k1 3
+press p1k1 4
 at 10543
-press p1k3 3
+press p1k3 4
 at 10561
-press p1k1 3
+press p1k1 4
 at 10566
-press p1k3 3
+press p1k3 4
 at 10577
-press p1k5 3
+press p1k5 4
 at 10593
-press p1k1 3
+press p1k1 4
 at 10603
-press p1k3 3
+press p1k3 4
 at 10609
-press p1k4 3
+press p1k4 4
 at 10614
-press p1k1 3
+press p1k1 4
 at 10617
-press p1k2 3
+press p1k2 4
 at 10619
-press p1k3 3
+press p1k3 4
 at 10622
-press p1k4 3
+press p1k4 4
 at 10625
-press p1k1 3
+press p1k1 4
 at 10625
-press p1k2 3
+press p1k2 4
 at 10640
-press p1k5 3
+press p1k5 4
 at 10656
-press p1k1 3
+press p1k1 4
 at 10656
-press p1k3 3
+press p1k3 4
 at 10656
 press p1k4 29
 at 10689
 press p1k2 29
 at 10691
-press p1k1 3
+press p1k1 4
 at 10710
-press p1k1 3
+press p1k1 4
 at 10726
-press p1k5 3
+press p1k5 4
 at 10742
-press p1k1 3
+press p1k1 4
 at 10742
 press p1k3 11
 at 10752
-press p1k5 3
+press p1k5 4
 at 10756
-press p1k1 3
+press p1k1 4
 at 10759
-press p1k2 3
+press p1k2 4
 at 10763
-press p1k3 3
+press p1k3 4
 at 10766
-press p1k4 3
+press p1k4 4
 at 10770
-press p1k5 3
+press p1k5 4
 at 10773
-press p1k2 3
+press p1k2 4
 at 10776
-press p1k1 3
+press p1k1 4
 at 10776
-press p1k3 3
+press p1k3 4
 at 10784
-press p1k4 3
+press p1k4 4
 at 10795
-press p1k1 3
+press p1k1 4
 at 10805
-press p1k2 3
+press p1k2 4
 at 10816
-press p1k4 3
+press p1k4 4
 at 10816
-press p1k5 3
+press p1k5 4
 at 10933
-press p1k2 3
+press p1k2 4
 at 10933
-press p1k3 3
+press p1k3 4
 at 10944
-press p1k4 3
+press p1k4 4
 at 10944
-press p1k5 3
+press p1k5 4
 at 10949
-press p1k1 3
+press p1k1 4
 at 10949
-press p1k2 3
+press p1k2 4
 at 10973
-press p1k3 3
+press p1k3 4
 at 10973
-press p1k4 3
+press p1k4 4
 at 10989
-press p1k1 3
+press p1k1 4
 at 10989
-press p1k3 3
+press p1k3 4
 at 10989
 press p1k4 29
 at 11021
-press p1k3 3
+press p1k3 4
 at 11022
-press p1k1 3
+press p1k1 4
 at 11058
-press p1k5 3
+press p1k5 4
 at 11069
-press p1k1 3
+press p1k1 4
 at 11074
 press p1k3 11
 at 11090
-press p1k1 3
+press p1k1 4
 at 11090
-press p1k5 3
+press p1k5 4
 at 11093
-press p1k4 3
+press p1k4 4
 at 11095
-press p1k1 3
+press p1k1 4
 at 11111
 press p1k4 34
 at 11127
-press p1k5 3
+press p1k5 4
 at 11138
-press p1k3 3
+press p1k3 4
 at 11148
 press p1k2 40
 at 11154
-press p1k1 3
+press p1k1 4
 at 11164
-press p1k4 3
+press p1k4 4
 at 11180
-press p1k3 3
+press p1k3 4
 at 11180
-press p1k4 3
+press p1k4 4
 at 11180
-press p1k5 3
+press p1k5 4
 at 11191
-press p1k1 3
+press p1k1 4
 at 11206
-press p1k5 3
+press p1k5 4
 at 11212
-press p1k3 3
+press p1k3 4
 at 11222
-press p1k1 3
+press p1k1 4
 at 11222
 press p1k4 29
 at 11255
-press p1k2 3
+press p1k2 4
 at 11265
-press p1k4 3
+press p1k4 4
 at 11271
-press p1k1 3
+press p1k1 4
 at 11276
-press p1k3 3
+press p1k3 4
 at 11276
-press p1k5 3
+press p1k5 4
 at 11530
 press p1k3 11
 at 11541
-press p1k4 3
+press p1k4 4
 at 11544
-press p1k1 3
+press p1k1 4
 at 11548
-press p1k2 3
+press p1k2 4
 at 11551
-press p1k3 3
+press p1k3 4
 at 11555
-press p1k4 3
+press p1k4 4
 at 11558
-press p1k5 3
+press p1k5 4
 at 11562
-press p1k1 3
+press p1k1 4
 at 11562
 press p1k2 11
 at 11564
-press p1k4 3
+press p1k4 4
 at 11578
-press p1k5 3
+press p1k5 4
 at 11604
-press p1k4 3
+press p1k4 4
 at 11620
 press p1k3 29
 at 11662
-press p1k1 3
+press p1k1 4
 at 11673
-press p1k5 3
+press p1k5 4
 at 11678
-press p1k4 3
+press p1k4 4
 at 11705
-press p1k5 3
+press p1k5 4
 at 11721
-press p1k1 3
+press p1k1 4
 at 11721
 press p1k3 3
 at 11736
-press p1k4 3
+press p1k4 4
 at 11880
-press p1k2 3
+press p1k2 4
 at 12134
-press p1k4 3
+press p1k4 4
 at 12142
-press p1k1 3
+press p1k1 4
 at 12142
-press p1k2 3
+press p1k2 4
 at 12147
-press p1k4 3
+press p1k4 4
 at 12152
-press p1k3 3
+press p1k3 4
 at 12173
-press p1k2 3
+press p1k2 4
 at 12184
-press p1k4 3
+press p1k4 4
 at 12195
-press p1k1 3
+press p1k1 4
 at 12211
-press p1k5 3
+press p1k5 4
 at 12226
-press p1k1 3
+press p1k1 4
 at 12232
-press p1k3 3
+press p1k3 4
 at 12258
-press p1k1 3
+press p1k1 4
 at 12258
-press p1k4 3
+press p1k4 4
 at 12274
-press p1k5 3
+press p1k5 4
 at 12279
-press p1k3 3
+press p1k3 4
 at 12290
-press p1k1 3
+press p1k1 4
 at 12290
-press p1k2 3
+press p1k2 4
 at 12290
 press p1k4 29
 at 12338
-press p1k1 3
+press p1k1 4
 at 12343
-press p1k3 3
+press p1k3 4
 at 12343
-press p1k5 3
+press p1k5 4
 at 12598
 press p1k3 11
 at 12608
-press p1k5 3
+press p1k5 4
 at 12612
-press p1k1 3
+press p1k1 4
 at 12615
-press p1k2 3
+press p1k2 4
 at 12619
-press p1k3 3
+press p1k3 4
 at 12622
-press p1k4 3
+press p1k4 4
 at 12626
-press p1k5 3
+press p1k5 4
 at 12629
-press p1k1 3
+press p1k1 4
 at 12629
 press p1k2 11
 at 12632
-press p1k4 3
+press p1k4 4
 at 12645
-press p1k5 3
+press p1k5 4
 at 12656
-press p1k4 3
+press p1k4 4
 at 12672
-press p1k3 3
+press p1k3 4
 at 12682
-press p1k1 3
+press p1k1 4
 at 12693
 press p1k2 50
 at 12703
-press p1k4 3
+press p1k4 4
 at 13021
-press p1k5 3
+press p1k5 4
 at 13063
-press p1k5 3
+press p1k5 4
 at 13116
-press p1k5 3
+press p1k5 4
 at 13148
-press p1k5 3
+press p1k5 4
 at 13180
-press p1k5 3
+press p1k5 4
 at 13196
-press p1k2 3
+press p1k2 4
 at 13212
-press p1k5 3
+press p1k5 4
 at 13222
 press p1k3 43
 at 13279
-press p1k5 3
+press p1k5 4
 at 13314
-press p1k1 3
+press p1k1 4
 at 13387
-press p1k2 3
+press p1k2 4
 at 13455
-press p1k5 3
+press p1k5 4
 at 13466
-press p1k3 3
+press p1k3 4
 at 13512
-press p1k5 3
+press p1k5 4
 at 13522
-press p1k2 3
+press p1k2 4
 at 13533
-press p1k1 3
+press p1k1 4
 at 13639
-press p1k4 3
+press p1k4 4
 at 13685
 press p1k3 254
 at 16339

@@ -29,247 +29,246 @@ at 900
 press p1k1 6
 at 1020
 press p1k1 6
-# EZ2CATCH / 11stargazer: 172 lane notes; chart zero at play frame 316 (original) / 380 (port)
+# EZ2CATCH / 11stargazer: 172 lane notes, pressed from the chart's own zero
 screen play
-zero orig 316
-zero port 380
+screen chart      # raised by both sides when the song's clock starts
 at 115
-press p1pedal 3
+press p1pedal 4
 at 144
-press p1pedal 3
+press p1pedal 4
 at 245
-press p1pedal 3
+press p1pedal 4
 at 288
-press p1pedal 3
+press p1pedal 4
 at 346
-press p1pedal 3
+press p1pedal 4
 at 374
-press p1pedal 3
+press p1pedal 4
 at 403
-press p1k5 3
+press p1k5 4
 at 461
-press p1k5 3
+press p1k5 4
 at 518
-press p1pedal 3
+press p1pedal 4
 at 562
-press p1pedal 3
+press p1pedal 4
 at 576
-press p1pedal 3
+press p1pedal 4
 at 605
-press p1pedal 3
+press p1pedal 4
 at 634
-press p1k5 3
+press p1k5 4
 at 720
-press p1k4 3
+press p1k4 4
 at 749
-press p1k5 3
+press p1k5 4
 at 770
-press p1k5 3
+press p1k5 4
 at 806
-press p1k5 3
+press p1k5 4
 at 835
-press p1k4 3
+press p1k4 4
 at 864
-press p1k4 3
+press p1k4 4
 at 1008
 press p1pedal 25
 at 1224
-press p2k1 3
+press p2k1 4
 at 1267
-press p2k2 3
+press p2k2 4
 at 1339
-press p2k2 3
+press p2k2 4
 at 1382
-press p2k1 3
+press p2k1 4
 at 1728
-press p2k1 3
+press p2k1 4
 at 1800
-press p2k1 3
+press p2k1 4
 at 2189
-press p1pedal 3
+press p1pedal 4
 at 2275
-press p1pedal 3
+press p1pedal 4
 at 2304
-press p1k5 3
+press p1k5 4
 at 2333
-press p1pedal 3
+press p1pedal 4
 at 2390
-press p1k5 3
+press p1k5 4
 at 2419
-press p1k4 3
+press p1k4 4
 at 2448
-press p1k5 3
+press p1k5 4
 at 2506
-press p1k4 3
+press p1k4 4
 at 2534
-press p1k3 3
+press p1k3 4
 at 2563
-press p1k4 3
+press p1k4 4
 at 2621
-press p1k3 3
+press p1k3 4
 at 2650
-press p1k2 3
+press p1k2 4
 at 2678
-press p1k3 3
+press p1k3 4
 at 2736
-press p1k2 3
+press p1k2 4
 at 2765
-press p1k1 3
+press p1k1 4
 at 2794
-press p1k2 3
+press p1k2 4
 at 2851
-press p1k1 3
+press p1k1 4
 at 2880
-press p1k3 3
+press p1k3 4
 at 2981
-press p1k3 3
+press p1k3 4
 at 3010
-press p1k2 3
+press p1k2 4
 at 3038
-press p1k1 3
+press p1k1 4
 at 3067
-press p1k2 3
+press p1k2 4
 at 3096
-press p1k3 3
+press p1k3 4
 at 3182
-press p1k3 3
+press p1k3 4
 at 3211
-press p1k4 3
+press p1k4 4
 at 3298
-press p1k5 3
+press p1k5 4
 at 3341
-press p1pedal 3
+press p1pedal 4
 at 3398
-press p1pedal 3
+press p1pedal 4
 at 3442
-press p1pedal 3
+press p1pedal 4
 at 3470
-press p1k5 3
+press p1k5 4
 at 3499
-press p1k4 3
+press p1k4 4
 at 3528
-press p1k5 3
+press p1k5 4
 at 3557
-press p1k5 3
+press p1k5 4
 at 3643
-press p1pedal 3
+press p1pedal 4
 at 3758
-press p1pedal 3
+press p1pedal 4
 at 3931
-press p1pedal 3
+press p1pedal 4
 at 3960
-press p1pedal 3
+press p1pedal 4
 at 3989
-press p1k5 3
+press p1k5 4
 at 4018
-press p1pedal 3
+press p1pedal 4
 at 4104
-press p1pedal 3
+press p1pedal 4
 at 4219
-press p1pedal 3
+press p1pedal 4
 at 4392
-press p1pedal 3
+press p1pedal 4
 at 4421
-press p1pedal 3
+press p1pedal 4
 at 4450
-press p1k5 3
+press p1k5 4
 at 4478
-press p1pedal 3
+press p1pedal 4
 at 4565
-press p1pedal 3
+press p1pedal 4
 at 4591
-press p1k5 3
+press p1k5 4
 at 4608
-press p1k4 3
+press p1k4 4
 at 4723
-press p1k4 3
+press p1k4 4
 at 4838
-press p1k5 3
+press p1k5 4
 at 4954
-press p1k5 3
+press p1k5 4
 at 5069
-press p1k4 3
+press p1k4 4
 at 5184
-press p1k5 3
+press p1k5 4
 at 5299
-press p1pedal 3
+press p1pedal 4
 at 5414
-press p1pedal 3
+press p1pedal 4
 at 5645
-press p2k1 3
+press p2k1 4
 at 5760
-press p2k2 3
+press p2k2 4
 at 5760
-press p2k3 3
+press p2k3 4
 at 5875
-press p2k1 3
+press p2k1 4
 at 5875
-press p2k2 3
+press p2k2 4
 at 5990
-press p2k1 3
+press p2k1 4
 at 6221
-press p2k1 3
+press p2k1 4
 at 6221
-press p2k2 3
+press p2k2 4
 at 6250
-press p2k2 3
+press p2k2 4
 at 6307
-press p2k2 3
+press p2k2 4
 at 6336
-press p2k1 3
+press p2k1 4
 at 6336
-press p2k2 3
+press p2k2 4
 at 6365
-press p2k2 3
+press p2k2 4
 at 6422
-press p2k1 3
+press p2k1 4
 at 6451
-press p2k1 3
+press p2k1 4
 at 6566
-press p1pedal 3
+press p1pedal 4
 at 6682
-press p2k1 3
+press p2k1 4
 at 6710
-press p2k1 3
+press p2k1 4
 at 6768
-press p2k2 3
+press p2k2 4
 at 6797
-press p2k2 3
+press p2k2 4
 at 6797
-press p2k3 3
+press p2k3 4
 at 6826
-press p2k2 3
+press p2k2 4
 at 6883
-press p2k1 3
+press p2k1 4
 at 6912
-press p2k1 3
+press p2k1 4
 at 6912
-press p2k2 3
+press p2k2 4
 at 6941
-press p2k1 3
+press p2k1 4
 at 7114
-press p1pedal 3
+press p1pedal 4
 at 7142
-press p1k5 3
+press p1k5 4
 at 7142
-press p1pedal 3
+press p1pedal 4
 at 7171
-press p1k5 3
+press p1k5 4
 at 7229
-press p1k4 3
+press p1k4 4
 at 7258
-press p1k3 3
+press p1k3 4
 at 7258
-press p1k4 3
+press p1k4 4
 at 7373
-press p1k3 3
+press p1k3 4
 at 7373
-press p1k4 3
+press p1k4 4
 at 7488
-press p1k5 3
+press p1k5 4
 at 7546
-press p1pedal 3
+press p1pedal 4
 at 7661
-press p1pedal 3
-at 10294
+press p1pedal 4
+at 10295
 quit

@@ -123,14 +123,18 @@ case (`ez2_oracle_begin` discards the one before).
 `gen_play.py --mode 5KeyMix --song 11stargazer --prefix scripts/head5k.osc`
 turns every lane note of a chart (`ez2judge --dump-notes`) into a press on
 its frame, so both sides are driven through the same performance and
-their judgement, score, result and ranking can be compared. The chart's zero
-is not on the same frame on the two sides - play frame 316 on the
-original, 380 on the port (SCREEN-AUDIT.md, the READY count) - so the
-script says `zero orig 316` and `zero port 380` under `screen play` and
-every `at` counts from its own side's zero. The generator writes those;
-the numbers were measured from the note quads crossing the target bar in
-a recording, and from the port's own judgement (`presses landed ... ms`
-in its log).
+their judgement, score, result and ranking can be compared. The presses are
+stamped from the CHART'S OWN ZERO: both sides raise a pseudo-screen
+`chart` when the song's clock starts (the original from
+`KSongPlayerBase::start` @0x414630 while the play screen runs, the port
+when its READY count ends), the script waits on `screen chart`, and from
+there it advances by elapsed 60 Hz time rather than by presents - the
+play screen is keyed on the clock, and under a loaded GPU the original
+held 53 fps against the pacer's 60, which drifted frame-stamped presses
+off their notes. Frames re-base at `chart` in the recordings too, so the
+comparer pairs play frames from the same note-clock zero on both sides
+(the zero falls at play frame 316 on the original and 380 on the port;
+SCREEN-AUDIT.md, the READY count).
 
 ## Navigating the mode select
 

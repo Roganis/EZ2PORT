@@ -61,15 +61,14 @@ def main():
     lines = []
     if a.prefix:
         lines.append(open(a.prefix).read().rstrip("\n"))
-    lines.append("# %s / %s: %d lane notes; chart zero at play frame %d (original) / %d (port)" %
-                 (a.mode, a.song, len(notes), a.zero_orig, a.zero_port))
+    lines.append("# %s / %s: %d lane notes, pressed from the chart's own zero" %
+                 (a.mode, a.song, len(notes)))
     lines.append("screen play")
-    lines.append("zero orig %d" % a.zero_orig)
-    lines.append("zero port %d" % a.zero_port)
+    lines.append("screen chart      # raised by both sides when the song's clock starts")
     last = 0
     for track, ms, hold_ms in sorted(notes, key=lambda n: n[1]):
         frame = int(round((a.lead_ms + ms) * a.fps / 1000.0))
-        hold = max(2, int(round(hold_ms * a.fps / 1000.0))) if hold_ms > 0 else 3
+        hold = max(3, int(round(hold_ms * a.fps / 1000.0))) if hold_ms > 0 else 4
         if track in BUTTON:
             lines.append("at %d" % frame)
             lines.append("press %s %d" % (BUTTON[track], hold))

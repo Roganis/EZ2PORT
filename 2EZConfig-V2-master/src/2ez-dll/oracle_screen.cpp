@@ -60,12 +60,14 @@ const uint32_t RVA_PRESENT      = 0x5d80;
 const uint32_t RVA_LOADTEXTURE  = 0x8d00;
 const uint32_t RVA_FINDORCREATE = 0x9200;
 const uint32_t RVA_STAGEMODE    = 0x8130;
+const uint32_t RVA_SONGSTART    = 0x14630;   // KSongPlayerBase::start - the chart's zero
 const uint32_t OFF_BACK         = 0x38;    // KGraphics::m_back
 
 typedef int  (__attribute__((thiscall)) *PFN_Present)(void* self);
 typedef int  (__attribute__((thiscall)) *PFN_LoadTexture)(void* self, char* name, void** out, char* key);
 typedef int  (__attribute__((thiscall)) *PFN_FindOrCreate)(void* self, char* name, void** out, char* key, int flag);
 typedef void (__attribute__((thiscall)) *PFN_StageMode)(void* self, int mode);
+typedef void (__attribute__((thiscall)) *PFN_SongStart)(void* self);
 typedef HRESULT (STDMETHODCALLTYPE *PFN_Blt)(IDirectDrawSurface7* self, LPRECT dst, IDirectDrawSurface7* src, LPRECT srcRect, DWORD flags, LPDDBLTFX fx);
 typedef HRESULT (STDMETHODCALLTYPE *PFN_BltFast)(IDirectDrawSurface7* self, DWORD x, DWORD y, IDirectDrawSurface7* src, LPRECT srcRect, DWORD trans);
 
@@ -73,6 +75,8 @@ PFN_Present      g_origPresent      = nullptr;
 PFN_LoadTexture  g_origLoadTexture  = nullptr;
 PFN_FindOrCreate g_origFindOrCreate = nullptr;
 PFN_StageMode    g_origStageMode    = nullptr;
+PFN_SongStart    g_origSongStart    = nullptr;
+bool             g_chartRaised      = false;   // one "chart" per play screen
 PFN_Blt          g_origBlt          = nullptr;
 PFN_BltFast      g_origBltFast      = nullptr;
 IDirectDrawSurface7* g_back         = nullptr;   // the back buffer, once seen
@@ -103,6 +107,17 @@ DWORD         g_t0          = 0;
 
 osc*  g_script = nullptr;
 bool  g_quitting = false;
+
+// THE PLAY SCREEN IS KEYED ON TIME, not on frames: its notes fall on the
+// clock whatever the frame rate does, and under a loaded GPU the game held
+// 53 fps against the pacer's 60. So while the play screen runs the script
+// is advanced by ELAPSED TIME - as many frames as 60 Hz would have shown
+// since the screen was entered - and a press lands on the note whatever
+// the present count says. Every other screen steps per frame, as its
+// logic does.
+bool  g_timeKeyed = false;
+DWORD g_screenEnterMs = 0;
+unsigned long g_scriptFrames = 0;   // frames delivered on this screen
 
 // THE PACER. Full screen the game's loop is paced by the present alone (its
 // own 17/17/16 ms sleep pacer is windowed-only), so under vsync it runs at
@@ -498,8 +513,13 @@ void onScreen(unsigned vft, int entering, int depth) {
         fprintf(g_frames, "S %lu %s 0x%08X %s %lu %d\n", g_frame,
                 entering ? "enter" : "exit", vft, canonicalName(vft), g_screenSeq, depth);
     LeaveCriticalSection(&g_lock);
-    if (entering && g_script)
+    if (entering) g_chartRaised = false;
+    if (entering && g_script) {
         osc_screen(g_script, canonicalName(vft));
+        g_timeKeyed = false;          // frames, until the chart starts
+        g_screenEnterMs = timeGetTime();
+        g_scriptFrames = 0;
+    }
 }
 
 int __attribute__((thiscall)) HookedPresent(void* self) {
@@ -527,8 +547,20 @@ int __attribute__((thiscall)) HookedPresent(void* self) {
 
     if (g_armed) {
         paceFrame();
-        if (g_script && !osc_done(g_script))
-            osc_frame(g_script, &g_cb);
+        if (g_script && !osc_done(g_script)) {
+            if (g_timeKeyed) {
+                const unsigned long due =
+                    (unsigned long)((timeGetTime() - g_screenEnterMs) * 60ull / 1000ull);
+                if (g_scriptFrames == 0) { osc_frame(g_script, &g_cb); g_scriptFrames = 1; }
+                while (g_scriptFrames < due && !osc_done(g_script)) {
+                    osc_frame(g_script, &g_cb);
+                    g_scriptFrames++;
+                }
+            } else {
+                osc_frame(g_script, &g_cb);
+                g_scriptFrames++;
+            }
+        }
         if (!g_quitting && g_maxFrames && g_frame >= g_maxFrames) {
             Logger::warn("[OracleScreen] frame cap reached; stopping");
             g_quitting = true;
@@ -553,6 +585,31 @@ int __attribute__((thiscall)) HookedFindOrCreate(void* self, char* name, void** 
     if (g_armed && out && *out)
         labelSurface(*static_cast<void**>(*out), name, key, "created");
     return rc;
+}
+
+// THE CHART'S ZERO. KSongPlayerBase::start @0x414630 is what the main game
+// calls when READY is over and the song's clock begins; raised once per
+// play screen as the pseudo-screen "chart", so a script's presses count
+// from the note clock itself and the recorder's frames re-base there too.
+// From here the script advances by elapsed time (the play screen is keyed
+// on the clock, not on presents).
+void __attribute__((thiscall)) HookedSongStart(void* self) {
+    g_origSongStart(self);
+    if (!g_armed || g_chartRaised) return;
+    if (strcmp(canonicalName(ScreenTrace::currentVft()), "play") != 0) return;
+    g_chartRaised = true;
+    EnterCriticalSection(&g_lock);
+    g_screenSeq++;
+    g_frameInScr = 0;
+    if (g_frames)
+        fprintf(g_frames, "S %lu enter 0x00000000 chart %lu 1\n", g_frame, g_screenSeq);
+    LeaveCriticalSection(&g_lock);
+    if (g_script) {
+        osc_screen(g_script, "chart");
+        g_timeKeyed = true;
+        g_screenEnterMs = timeGetTime();
+        g_scriptFrames = 0;
+    }
 }
 
 void __attribute__((thiscall)) HookedStageMode(void* self, int mode) {
@@ -642,6 +699,10 @@ void install(SettingsManager* settings, const std::string& gameId) {
                      reinterpret_cast<void*>(&HookedFindOrCreate),
                      reinterpret_cast<void**>(&g_origFindOrCreate)))
         Logger::warn("[OracleScreen] findOrCreateTexture hook failed");
+    if (!hook_create(reinterpret_cast<void*>(g_base + RVA_SONGSTART),
+                     reinterpret_cast<void*>(&HookedSongStart),
+                     reinterpret_cast<void**>(&g_origSongStart)))
+        Logger::warn("[OracleScreen] song-start hook failed; no chart pseudo-screen");
     if (!hook_create(reinterpret_cast<void*>(g_base + RVA_STAGEMODE),
                      reinterpret_cast<void*>(&HookedStageMode),
                      reinterpret_cast<void**>(&g_origStageMode)))

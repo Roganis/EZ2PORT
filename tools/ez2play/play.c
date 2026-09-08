@@ -1759,8 +1759,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 counting = 0;
                 /* for the screen oracle: which recorded frame is the chart's
                  * zero (frames.txt carries the same clock) */
-                if (getenv("EZ2_ORACLE_OUT"))
+                if (getenv("EZ2_ORACLE_OUT")) {
                     printf("  chart zero at %u ms\n", ezTimeMs());
+                    ezOracleScreen("chart");   /* the oracle's chart pseudo-screen */
+                }
                 /* start() fires on the frame after the latch, so the song's
                  * clock begins here and not when the stage was loaded. */
                 if (fast)

@@ -13,10 +13,9 @@ at 900
 press p1k1 6        # picks the song: the difficulty page opens
 at 1020
 press p1k1 6        # confirms the difficulty: the game starts
-# 5KeyMix / 11stargazer: 110 lane notes; chart zero at play frame 316 (original) / 380 (port)
+# 5KeyMix / 11stargazer: 110 lane notes, pressed from the chart's own zero
 screen play
-zero orig 316
-zero port 380
+screen chart      # raised by both sides when the song's clock starts
 at 137
 press p1k3 3
 at 367

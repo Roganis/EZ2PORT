@@ -37,6 +37,11 @@ static Uint64   g_t0;
 static osc     *g_script;
 static int      g_coin_up_due;     /* release the coin channel next frame */
 static Uint64   g_next_frame_ns;   /* the pacer's next frame boundary */
+/* the play screen is keyed on time (see the DLL's note): while it runs
+ * the script advances by elapsed 60 Hz frames, not by presents */
+static int      g_time_keyed;
+static Uint64   g_screen_enter_ms;
+static unsigned g_script_frames;
 
 /* THE PACER. The play loop is deliberately unpaced (play.c) and leans on
  * vsync; the offscreen driver has none, so headless it spun at ~500 fps
@@ -349,8 +354,19 @@ void ez2_oracle_frame(const unsigned char *rgba, int w, int h)
         g_coin_up_due = 0;
         ez2_input_channel(EZ_IN_COIN, 0, ezTimeMs());
     }
-    if (g_script && !osc_done(g_script))
-        osc_frame(g_script, &g_cb);
+    if (g_script && !osc_done(g_script)) {
+        if (g_time_keyed) {
+            unsigned due = (unsigned)((SDL_GetTicks() - g_screen_enter_ms) * 60 / 1000);
+            if (g_script_frames == 0) { osc_frame(g_script, &g_cb); g_script_frames = 1; }
+            while (g_script_frames < due && !osc_done(g_script)) {
+                osc_frame(g_script, &g_cb);
+                g_script_frames++;
+            }
+        } else {
+            osc_frame(g_script, &g_cb);
+            g_script_frames++;
+        }
+    }
     if (!g_quit && g_max_frames && g_frame >= g_max_frames) {
         fprintf(stderr, "oracle: frame cap reached; stopping\n");
         g_quit = 2;
@@ -379,6 +395,13 @@ void ezOracleScreen(const char *name)
     g_frame_in_screen = 0;
     if (g_frames)
         fprintf(g_frames, "S %u enter 0x00000000 %s %u 0\n", g_frame, name, g_screen_seq);
-    if (g_script)
+    if (g_script) {
         osc_screen(g_script, name);
+        /* the pseudo-screen "chart" (play.c raises it when READY ends and
+         * the song's clock starts) is keyed on the clock: from there the
+         * script advances by elapsed time, everywhere else per frame */
+        g_time_keyed = strcmp(name, "chart") == 0;
+        g_screen_enter_ms = SDL_GetTicks();
+        g_script_frames = 0;
+    }
 }
