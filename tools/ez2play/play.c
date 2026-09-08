@@ -145,6 +145,17 @@ static int gds_key_for_channel(int ch)
     case EZ_IN_SCRATCH_UP:   return EZ2_GDS_SCRATCH_UP;
     case EZ_IN_SCRATCH_DOWN: return EZ2_GDS_SCRATCH_DOWN;
     case EZ_IN_PEDAL:        return EZ2_GDS_PEDAL;
+    /* THE EFFECTOR ROW IS THE CABINET'S KEYS 6..9: the descriptors give
+     * 7StreetMix's sixth and seventh lanes Key=6 and 7 (EF1, EF2) and
+     * SpaceMix's four extra lanes 6..9, and those are the buttons the
+     * cabinet has there - the KEY6/KEY7 channels above are a keyboard's
+     * way of reaching the same lanes. Measured 2026-09-08 (tools/oracle):
+     * the original clears 7K and 14K on presses of these buttons; the
+     * port dropped them. */
+    case EZ_IN_EFFECT1: return 6;
+    case EZ_IN_EFFECT2: return 7;
+    case EZ_IN_EFFECT3: return 8;
+    case EZ_IN_EFFECT4: return 9;
     /* Player 2's bank, as the shipped descriptors spell it: 18..22 for the
      * five keys, 8/9 for keys six and seven (spacemix.gds), 23/24 for the
      * scratch pair, 25 for the pedal. One ClubMix/SpaceMix slot spans both
@@ -1817,6 +1828,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         nev = ezInputEvents(ev, 32);
         for (i = 0; i < nev; i++) {
             int lane = -1;
+            int fx_lane = 0;          /* an effector button playing a lane */
             /* Which lanes this event actually plays. One, normally; in
              * ScratchMix a strum fires every fret that is down. */
             int fire[EZ2_MAX_LANES], nfire = 0, fi;
@@ -1851,11 +1863,21 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 int is37 = em == EZ2_MODE_7STREET || em == EZ2_MODE_RADIO;
                 int is59 = em == EZ2_MODE_SPACE || em == EZ2_MODE_14RADIO;
 
-                if (is37 && !start_any &&
+                /* In the 7-key and 14-key families the effector buttons
+                 * ARE lanes (gds_key_for_channel: keys 6/7, and 8/9 in the
+                 * 14-key ones), so with START up they go to the lane switch
+                 * below and skip every gesture. START held keeps them the
+                 * gestures they are everywhere else. */
+                fx_lane = !start_any &&
+                          ((is37 && (ev[i].channel == EZ_IN_EFFECT1 ||
+                                     ev[i].channel == EZ_IN_EFFECT2)) ||
+                           (is59 && ev[i].channel >= EZ_IN_EFFECT1 &&
+                                    ev[i].channel <= EZ_IN_EFFECT4));
+                if (is37 && !start_any && !fx_lane &&
                     ev[i].channel >= EZ_IN_EFFECT1 &&
                     ev[i].channel <= EZ_IN_EFFECT4)
                     continue;
-                if (is59 && ev[i].down &&
+                if (is59 && !fx_lane && ev[i].down &&
                     (ev[i].channel == EZ_IN_EFFECT3 ||
                      ev[i].channel == EZ_IN_EFFECT4))
                     continue;
@@ -1880,8 +1902,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     /* the pedal is still a lane in these modes: fall on */
                 }
             }
-            if (ev[i].down && (ev[i].channel == EZ_IN_EFFECT1 ||
-                               ev[i].channel == EZ_IN_EFFECT2)) {
+            if (!fx_lane && ev[i].down && (ev[i].channel == EZ_IN_EFFECT1 ||
+                                           ev[i].channel == EZ_IN_EFFECT2)) {
                 /* Effector keys 1/2 (control ids 6/7): the boost toggles
                  * (commands 0x1b/0x1c). Stamped only - the EQ itself is DSP
                  * the port does not have yet. */
@@ -1904,7 +1926,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
 
                 int side = 0;   /* whose dial this gesture turns */
 
-                if (ev[i].down) {
+                if (ev[i].down && !fx_lane) {
                     /* The effector row is 1P's hardware - there is no second
                      * one on the cabinet (platform.h's channel list), so
                      * these stay 1P's. */
@@ -2792,7 +2814,13 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             ez2_ranking_load(root, ez2_mode_name(id.mode), rank_key,
                              (int)id.tier, &table);
             ez2_ranking_sort(&table);
-            place = save ? ez2_ranking_place(&table, (int)sc.score) : -1;
+            /* The PLACE is always decided - the original's result shows
+             * the plate and runs the name entry whether or not anything
+             * is later written; only the WRITE is the port's --save
+             * business (main.c). Measured 2026-09-08: a cleared 5K stage
+             * showed 1ST PLACE and ran the ranking on the original and
+             * neither on the port. */
+            place = ez2_ranking_place(&table, (int)sc.score);
         }
         res->place = place;
         res->table = table;

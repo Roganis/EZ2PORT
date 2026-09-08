@@ -605,16 +605,15 @@ a chart from its note list (`gen_play.py`). What a silent and a played
   load the GPU during a recording - a concurrent headless port run pulled
   it down to 48 fps. The port under the SDL dummy audio device must use
   the wall clock, and its unpaced play loop is paced by the recorder.
-* **PLAY, the READY count.** The chart's zero falls at play frame 316 on
-  the original (measured from the note quads crossing the target bar at
-  y 362.5: the 10080/11040/12000/12960 ms notes cross at frames 921, 978,
-  1036, 1094) and at frame 380 on the port (a press scripted at 380 + t is
-  KOOL, 110 of 110). The original also shows its READY from the screen's
-  first frame and stalls twice while loading (frames 5 and 26); the port
+* **PLAY, the READY count - CORRECTED.** An early estimate from the note
+  quads crossing the target bar put the original's chart zero at play
+  frame 316; the song-start hook (KSongPlayerBase::start @0x414630, the
+  oracle's `chart` pseudo-screen) then measured it at frame 382, against
+  the port's 380. The stage does NOT start late on the port. What differs
+  is the first ~27 frames: the original shows its READY from the screen's
+  first frame and stalls twice while loading (frames 5 and 26), the port
   shows the song select's last picture for 23 frames, then loads, then
-  starts READY. So the port's stage starts 64 frames (1.07 s) late.
-  `tools/oracle` scripts carry both zeros (`zero orig 316` / `zero port
-  380`) until this is fixed.
+  starts READY - a picture difference, not a timing one.
 
 ### A played 5K stage, both sides from the chart's own zero
 
@@ -639,7 +638,14 @@ and the 900 points are exactly that. Then:
   original and orange on the port. The original shows `1ST PLACE` under
   RANK; the port shows nothing. The original's result lasts 1782 frames
   and fades to black into the ranking; the port's is still up at 1917 and
-  plays a mode plate over it.
+  plays a mode plate over it. **FIXED 2026-09-08**, three of the four:
+  the stage plate's cell 2 is `Result\ModeIcon\Icon_<mode>` (the running
+  original draws it, whatever the reconstructed ctor seeds), the LV plate
+  takes the song table's level, and the place is decided for every stage
+  (only the WRITE stays behind --save). Replayed, both sides draw
+  icon_5keymix, lv02 and place_1 at frame 300 of the result; the grade
+  variant then differed only with the performance (rank_s4 for the port's
+  110/110 against rank_s3 for the original's 108/110).
 
 ### RubyMix, the same stage
 
@@ -666,7 +672,13 @@ clears the stage. The port ignores an effector event during play in
 EFFECT3/4 in SpaceMix (`is59`), keeping separate KEY6/KEY7 channels for
 those lanes instead - so the same presses score KOOL 35 / MISS 27 there
 and the stage fails. On a cabinet the FX buttons are the only way to play
-those lanes.
+those lanes. **FIXED 2026-09-08**: the effector channels map to the
+descriptor's keys 6..9 and, in the 7-key and 14-key families with START
+up, reach the lane switch instead of the gestures; and the session now
+hands the play loop its mode (it read the absent --mode flag before, so
+the family tests were never true in a session). Replayed: 7K KOOL 752 /
+MISS 1 and 14K KOOL 401 / MISS 0 on the port, against the original's
+731/20 and 389/12; both reach the result and the ranking.
 
 10K's play draws a speed readout (`speedfont*` at 20.5,331.5 and 127.5,
 59.5) and an `effect_off` plate (112.5,20.5) that the original's ClubMix
@@ -763,9 +775,13 @@ mode's judgement is untested.
 After a cleared 5K stage the original leaves the result on its own after
 1782 frames and runs the RANKING screen (0x48d3f0, 987 frames here: the
 top five, then the name entry that key 1, key 3 and START drove) before
-the next song select. The port goes from its result straight to the next
+the next song select. The port went from its result straight to the next
 song select - its ranking and name-entry screens never ran between stages
-- and its result stayed up 2147 frames, until the scripted START. With
+- and its result stayed up 2147 frames, until the scripted START. **FIXED
+2026-09-08** with the place decision above: the port now runs result,
+name entry (the original's ranking screen's keys-mode face, 447 frames
+against the original's 987 - its look is a separate matter, 98% of pixels
+differ) and the next select, 110 KOOL. With
 the intended-time stamps the port judged KOOL 87 / COOL 23 / MISS 0 on
 the same presses the original judged KOOL 108 / MISS 2: the port's press
 lands ~15 ms late relative to the original's under identical delivery.

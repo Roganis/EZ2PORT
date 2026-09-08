@@ -903,6 +903,7 @@ tables_done:
     {
         PlayOpts o;
         PlayResult res;
+            int played = 0;
 
         o.exe = exe; o.root = root; o.chart_path = chart_path;
         o.shot = shot; o.player = player; o.rank_key = 0; o.bga = want_bga;
@@ -1281,13 +1282,27 @@ tables_done:
                     o.opts[0].note_style = st.opt_a4 % 12;
                     o.players    = (players >= 2 || g_p2_join) ? 2 : 1;
                     o.round      = ez2_session_stage(&sess) - 1;
+                    /* The session's mode, which the play loop's 7-key and
+                     * 14-key input rules key on; without it they read the
+                     * --mode flag, absent in a session, and every effector
+                     * press became a gesture (2026-09-08, tools/oracle). */
+                    o.mode_name  = smode;
                     o.rank_key   = have_courses ? order[ez2_session_stage(&sess) - 1]
                                                 : page.entries[st.cursor].key;
                     o.defer_rank = 1;
                     o.gauge_in   = carry_gauge;
                     reset_chart_state();
                     g_screen = "play"; trace_screen();
-                    if (play_chart(&o, &res) != 0) {
+                    played = play_chart(&o, &res) == 0;
+                    /* The result's LV plate shows the SONG TABLE's
+                     * difficulty - the number the select screen prints -
+                     * not the chart .ini's [General] Level. Measured
+                     * 2026-09-08 (tools/oracle): the original's 5KeyMix
+                     * result read 2 for 11stargazer, where the .ini says 1
+                     * and the table says 2. */
+                    if (played && pick.level > 0)
+                        res.level = pick.level;
+                    if (!played) {
                         /* An unreadable chart is not a played stage. Ask for
                          * the round again rather than burning one. */
                         out.game_code = EZ2_GAME_RETRY;
@@ -1327,7 +1342,10 @@ tables_done:
                                            gm <= EZ2_MODE_14RADIO && !res.sc.failed)
                                               ? res.sc.gauge : -1.0f;
                         }
-                        if (save && res.place >= 0 && res.have_table &&
+                        /* A placed stage runs the name entry (m456870
+                         * @0x456870); whether its name is then WRITTEN is
+                         * --save's business, below. */
+                        if (res.place >= 0 && res.have_table &&
                             npending < (int)(sizeof pending / sizeof pending[0])) {
                             PendingName *p = &pending[npending++];
 
@@ -1447,7 +1465,7 @@ tables_done:
                             out.quit = 1;
                         /* m456b20 @0x456b20, at the fade's end: the ONE
                          * write, under the entered name. */
-                        for (k = 0; k < npending; k++) {
+                        for (k = 0; save && k < npending; k++) {
                             ez2_ranking t;
 
                             ez2_ranking_submit(root, pending[k].mode,

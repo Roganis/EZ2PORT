@@ -92,7 +92,7 @@ class Recording:
                         frame=int(w[1]), seq=int(w[2]), vft=w[3], fis=int(w[4]),
                         ms=int(w[5]), d0=int(w[6]), dn=int(w[7]), pix=int(w[8])))
                 elif w[0] == "S" and w[2] == "enter":
-                    name = {"channel": "select"}.get(w[4], w[4])   # older port recordings
+                    name = {"channel": "select", "name": "ranking"}.get(w[4], w[4])   # older port recordings
                     self.screens.append((name, int(w[5]), int(w[1])))
                 elif w[0] == "I":
                     self.inputs.append((int(w[1]), " ".join(w[2:])))

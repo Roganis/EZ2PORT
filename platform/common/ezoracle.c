@@ -285,8 +285,11 @@ static void script_line(const char *what)
  * late, which is the delivery's fault and not the port's. */
 static unsigned int action_time(void)
 {
+    /* +1: an action delivered after frame f's present is what frame f+1
+     * samples, on the original too; stamped at f the port read it a frame
+     * early (-17 ms on average against the notes). */
     if (g_time_keyed)
-        return (unsigned int)(g_screen_enter_ms + (Uint64)g_script_frames * 1000 / 60);
+        return (unsigned int)(g_screen_enter_ms + (Uint64)(g_script_frames + 1) * 1000 / 60);
     return ezTimeMs();
 }
 
@@ -407,6 +410,10 @@ void ezOracleScreen(const char *name)
      * own screen class in the original (0x48d3b8) */
     if (strcmp(name, "channel") == 0)
         name = "select";
+    /* and the name entry is the original's ranking screen's keys-mode face
+     * (RankingDirector under g_1b2f024 = 1 goes straight to the entry) */
+    if (strcmp(name, "name") == 0)
+        name = "ranking";
     g_screen_seq++;
     g_frame_in_screen = 0;
     if (g_frames)

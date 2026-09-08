@@ -344,13 +344,23 @@ int run_result(const PlayResult *r, const char *player,
             snprintf(rel, sizeof rel, "system\\Result\\Stage\\TT_stage_%d.abm", idx);
             if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(stageplate, 1, 0, pp);
-            /* Cell 2 is TT_stage_0, not the mode icon: the ctor @0x451f10
-             * does `if (g_1b2eb6c == 0) m_197c.setCell(2, 0, ttStage[0])`;
-             * ModeIcon\Icon_<mode> is loaded into +0x2ad8 and never set
-             * or drawn by reconstructed code (SCREEN-AUDIT.md 6.8). */
-            if (ez2_vfs_resolve(root_for_result,
-                                "system\\Result\\Stage\\TT_stage_0.abm",
-                                pp, sizeof pp))
+            /* Cell 2 IS the mode icon. The ctor @0x451f10 seeds it with
+             * ttStage[0] (`if (g_1b2eb6c == 0) m_197c.setCell(2, 0, ...)`)
+             * and the reconstructed code never showed the icon at +0x2ad8
+             * being set - but the running original draws
+             * System\Result\ModeIcon\Icon_<mode> at 499.5..627.5 x
+             * 23.5..55.5 on every keys result (tools/oracle, 2026-09-08:
+             * "5K ONLY" on a 5KeyMix result, icon_rubymix on Ruby's), where
+             * this drew a second "1st Stage". Outside CV2, which keeps the
+             * stage plate. */
+            if (r->id.mode != EZ2_MODE_CV2) {
+                snprintf(rel, sizeof rel, "system\\Result\\ModeIcon\\Icon_%s.abm",
+                         ez2_mode_name(r->id.mode));
+                if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
+                    ez2_bga_clip_set_texture(stageplate, 2, 0, pp);
+            } else if (ez2_vfs_resolve(root_for_result,
+                                       "system\\Result\\Stage\\TT_stage_0.abm",
+                                       pp, sizeof pp))
                 ez2_bga_clip_set_texture(stageplate, 2, 0, pp);
         }
 
