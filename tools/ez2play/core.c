@@ -474,6 +474,18 @@ typedef struct CreditPlate {
     int loaded, need;
 } CreditPlate;
 static CreditPlate g_plate;
+/* A screen's own row for the plate (ShowCredit::setPos): 0 = the usual
+ * 440. The catch director parks it off the bottom (measured: credits_mask
+ * and freeplay at y 668 on every EZ2CATCH play frame). */
+static float g_credit_plate_y;
+
+void credit_plate_set_y(float y)
+{
+    if (g_credit_plate_y != y) {
+        g_credit_plate_y = y;
+        credit_plate_free();          /* re-place on the next draw */
+    }
+}
 
 static void credit_plate_load(const char *root)
 {
@@ -503,6 +515,8 @@ static void credit_plate_load(const char *root)
         ezTextureSize(p->sprite, &w, &h);
     p->x = (640.0f - (float)w) * 0.5f;
     p->y = 435.0f + 5.0f;
+    if (g_credit_plate_y > 0.0f)
+        p->y = g_credit_plate_y;
     if (ez2_vfs_resolve(root, "system\\Common\\coin0.ssf", path, sizeof path))
         p->coin0 = ezSoundLoad(path);
     if (ez2_vfs_resolve(root, "system\\Common\\coin1.ssf", path, sizeof path))

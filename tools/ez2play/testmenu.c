@@ -601,6 +601,16 @@ int run_test_menu(const char *root, const char *exe,
      * them would misdescribe the machine. */
     top.rows[3].choice_count = 0;   /* LIGHTING TEST is a door, and served */
     top.rows[3].enabled = 1;
+    /* EVERY PAGE ROW IS A STOP FOR THE CURSOR. buildMenu @0x476260 adds
+     * rows 1..7 with addEntry alike, and SystemMenu::nextRow only skips a
+     * row addEntry left disabled - none of these. The port had VIDEO TEST,
+     * SOUND TEST and BOOKKEEPING unselectable, so two SERVICE presses from
+     * row 0 landed on LIGHTING TEST where the original lands on INPUT TEST
+     * (SCREEN-AUDIT.md, the operator test menu). A row the port does not
+     * serve is still a stop; entering it does nothing. */
+    top.rows[1].enabled = 1; top.rows[1].choice_count = 0;
+    top.rows[4].enabled = 1; top.rows[4].choice_count = 0;
+    top.rows[5].enabled = 1; top.rows[5].choice_count = 0;
     ez2_menu_label(&top, 2, "INPUT TEST");
     top.rows[2].enabled = 1;
     top.rows[2].choice_count = 0;
@@ -944,12 +954,15 @@ int run_test_menu(const char *root, const char *exe,
              * value row is `value++` wrapping to 0; EFFECT 4 (9) is
              * prevChoice @0x474490. The port stepped down on both and had
              * no EFFECT 4 (8.2). */
-            case EZ_IN_EFFECT1:
-                menu_step_value(cur, &port, &saved, +1);
-                break;
             case EZ_IN_EFFECT4:
                 menu_step_value(cur, &port, &saved, -1);
                 break;
+            /* FX1 IS THE ENTER KEY, LIKE TEST: the same update2 handles
+             * states 1 and 6 in one arm - a page row opens (onMenu(0, row)),
+             * a value row steps up. The port had FX1 stepping only, so it
+             * opened nothing (the audit's INPUT TEST case: SERVICE twice
+             * then FX1 entered it on the original). */
+            case EZ_IN_EFFECT1:
             case EZ_IN_TEST:
                 /* A row with values CYCLES; a row without them is a door and
                  * TEST opens it. That is the whole rule, and it is why TEST

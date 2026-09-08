@@ -800,6 +800,13 @@ entirely (its `chart` anchor fired 198 frames into the stage, not at the
 note clock's zero: CV2 starts its song player somewhere else). The wheel
 picked the same song on both sides (`cv2mix1p-11ambit-5o1`). CV2's
 timing on the original is not yet scriptable; its screens are recorded.
+**CORRECTED 2026-09-08**: the port's stage did not hang. The song's last
+record is at 234.8 s (the port's own log), 14,000 frames of chart, and
+the recording's 16,000-frame cap fell 219 s in; with its gauge alive the
+port would have ended the stage at the song's end as it does elsewhere.
+The original ended in 952 frames only because its presses missed
+(the `chart` anchor fires 198 frames late in CV2) and its gauge died.
+What remains open on CV2 is the oracle's anchor, not the port.
 
 ### Three silent stages: when a stage ends
 
@@ -841,7 +848,11 @@ and FX1 opened nothing, though the port's own hint reads "Effect 1 Button
 to Enter". The port paints its text as 5,000 fill rectangles a frame
 (the pixel font); the original's page is eight quads. Note the original's
 "2EZConfig V2.0" footer is the launcher's own version patch, not the
-game's.
+game's. **FIXED 2026-09-08** (testmenu.c): every page row is a cursor
+stop (buildMenu adds rows 1..7 alike and nextRow skips only a disabled
+row; the port had VIDEO TEST, SOUND TEST and BOOKKEEPING unselectable, so
+two SERVICE presses overshot to LIGHTING TEST), and FX1 is the enter key
+like TEST (SystemMenu::update2 handles states 1 and 6 in one arm).
 
 ### StreetMix, replayed with the launcher's additions off
 
@@ -863,7 +874,21 @@ bar 28 px right and 10.5 px low, and its notes enter at y -69.5, with the
 panels alpha-blended. Key presses cannot play catch on either side (a
 note is caught by moving the catcher), so its judgement is untested; the
 original's catch director scores through a different sink (@0x472fc0) and
-leaves no trace either.
+leaves no trace either. **FIXED 2026-09-08** (ez2/pvi.c, scene/skin.c,
+play.c, from the 2026-09-08 catch recording): the catch styles spell the
+GrooveLight keys BackCoord/BackSize/BackBitmap and the parser matched
+names where the original reads values in order - so panel_left and
+panel_right had no coordinates and panel_right drew at 0; the "score at
+549,90" is the MaxCoolCombo readout (the style's own Coord 550,91), the
+score is at 160,439 on both sides; the catcher chart sits at (field x +
+paddle x - 10, target y - 10) (CatchPanel's update, gamepanels.cpp:4693)
+where the port centred it on the paddle at the row (28 right, 10 low);
+a catch fruit enters two sprite heights above the field (the drawer's y
+is the fruit's bottom); the catch panel fills all thirteen lanes with
+their bk colours (alpha 0) where the keys panel draws one overlay; its
+key panel is alpha-blended; and the credit plate is parked at y 668, off
+the screen, by the catch director. Verified against the recording in the
+next batch.
 
 ### ScratchMix
 

@@ -718,6 +718,7 @@ int menu_events(EzInputEvent *ev, int cap, int limit, int thresh);
 void frame_pace(void);
 void credit_plate_free(void);
 void credit_plate_draw(const char *root);
+void credit_plate_set_y(float y);     /* 0 = the usual 440; catch: 669 */
 void credit_pump(const EzInputEvent *ev, int nev);
 int read_bookkeeping_coins(const char *root);
 void draw_fade(int level);

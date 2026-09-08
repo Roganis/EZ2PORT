@@ -545,8 +545,25 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
              * hold vanished the moment its head passed the line however much
              * of its body was still coming: "they disappear sooner than
              * their actual range". */
-            if (hold_top > jy + 40.0f || y < top - 40.0f)
-                continue;
+            /* THE WINDOW ABOVE IS THE SPRITE'S OWN HEIGHT, not forty: the
+             * drawers return 2 when `e->f08 - vh > y` - the note's top edge
+             * a whole texture height above the field's top - so a 6-pixel
+             * bar enters at -6 and the catch's 128-pixel fruit at -128
+             * (measured: catch notes born at y -127.5 on the original,
+             * -69.5 on the port). `y` here is the head's centre. */
+            {
+                float nh = ez2_skin_note_h(g_skin, n->lane);
+
+                if (nh <= 0.0f)
+                    nh = 80.0f;
+                /* The catch drawer's y is the fruit's BOTTOM (its quad is
+                 * drawn from y - vh), so the same `f08 - vh > y` test lets
+                 * a fruit in with its top two heights above the field
+                 * (measured: 64-pixel fruit born at -128). */
+                if (hold_top > jy + 40.0f ||
+                    y < top - nh * (g_catch_paddle ? 1.5f : 0.5f))
+                    continue;
+            }
             /* NO TOP CLAMP. This used to pull the tail down to the field's
              * top edge, and a long note's tail is above that for most of its
              * life - so `hold_top` came out BELOW `y` (measured: y -39.9,
@@ -2667,6 +2684,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * credits_mask + freeplay at (191.5, 439.5) on every play frame
          * (play5k_hits, chart frame 1000), the same plate the select and
          * mode screens carry. The port drew none here. */
+        /* EZ2CATCH parks the plate off the bottom (its director's setPos,
+         * maingame.cpp:597; measured at y 668 on every catch frame). */
+        credit_plate_set_y(catch_mode ? 669.0f : 0.0f);
         credit_plate_draw(root);
         /* THE OTHER SIDE'S WAIT PLATE, on the play screen: ShowCredit's
          * setup (showcreditsetup.cpp:60) raises b10 for a lone player in

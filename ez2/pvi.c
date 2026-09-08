@@ -253,10 +253,17 @@ static void apply(ez2_pvi *o, int sec, int idx, const char *k, const char *v)
     case S_LIGHT: {
         struct ez2_pvi_light *L = &o->lights[o->light_count > 0 ? o->light_count - 1 : 0];
 
+        /* The catch styles spell the back plate's keys BackCoord/BackSize
+         * (and BackBitmap); the original reads the section's VALUES in
+         * order (m470ee0/m429400) and never sees the names, so both
+         * spellings are the same fields. */
         if (ci_eq(k, "Enable"))             L->enable = atoi(v);
-        else if (ci_eq(k, "Coord"))         pair(v, &L->x, &L->y);
-        else if (ci_eq(k, "Size"))          pair(v, &L->w, &L->h);
-        else if (ci_eq(k, "BackTexture"))   str(v, L->back, EZ2_PVI_PATH);
+        else if (ci_eq(k, "Coord") || ci_eq(k, "BackCoord"))
+                                            pair(v, &L->x, &L->y);
+        else if (ci_eq(k, "Size") || ci_eq(k, "BackSize"))
+                                            pair(v, &L->w, &L->h);
+        else if (ci_eq(k, "BackTexture") || ci_eq(k, "BackBitmap"))
+                                            str(v, L->back, EZ2_PVI_PATH);
         else if (ci_eq(k, "FrontCoord"))    pair(v, &L->front_x, &L->front_y);
         else if (ci_eq(k, "FrontSize"))     pair(v, &L->front_w, &L->front_h);
         else if (ci_eq(k, "FrontTexture"))  str(v, L->front, EZ2_PVI_PATH);

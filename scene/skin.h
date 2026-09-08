@@ -136,6 +136,12 @@ void ez2_skin_draw_press(ez2_skin *s, const int *lane_down);
  * light's pulse. Set once a frame before the draw. */
 void ez2_skin_set_chart_pos(ez2_skin *s, int tick, int beat);
 
+/* The lane's note texture height in pixels (the first variant), or 0 when
+ * the lane has none. The drawers cull a note when its top edge is a whole
+ * texture height above the field (`e->f08 - vh > y`), so the window a
+ * note enters through is the sprite's own size. */
+float ez2_skin_note_h(const ez2_skin *s, int lane);
+
 /* Layer 3: the readouts and effects - the gauge fill, score, max combo, the
  * combo clip, the judgement flash and the bombs. `gauge01` is 0..1. */
 void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,

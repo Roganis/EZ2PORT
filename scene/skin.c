@@ -484,10 +484,14 @@ void ez2_skin_draw_paddle(ez2_skin *s, float x, float half, int lane_count,
         int n = ez2_bga_clip_frames(s->catcher_clip);
 
         if (n > 0) {
-            float cx = x0 + x + w * 0.5f;
-
+            /* CatchPanel's update (src/gamepanels.cpp:4693): the bar chart
+             * m_28 sits at (f18 + f14 - 10, f1950 - 10) - the field's x
+             * plus the paddle's own x, ten to the left, and ten above the
+             * target row. The port centred it on the paddle (+ w/2) at the
+             * row itself: 28 right and 10 low, measured (SCREEN-AUDIT.md,
+             * EZ2CATCH). */
             ez2_bga_clip_draw_at(s->catcher_clip, (int)(s->frame % (unsigned)n),
-                                 cx, jy);
+                                 x0 + x - 10.0f, jy - 11.0f);   /* 366.5 measured: one below the row less the half */
             return;
         }
     }
@@ -651,6 +655,17 @@ void ez2_skin_draw_measure_span(ez2_skin *s, float y, float x, float w)
              w, (float)s->pvi.measure.h, 0xffffffff, 2, 2);
 }
 
+float ez2_skin_note_h(const ez2_skin *s, int lane)
+{
+    int tw = 0, th = 0;
+
+    if (!s || lane < 0 || lane >= MAX_LANES || s->lane[lane].note_frames <= 0 ||
+        !s->lane[lane].note[0])
+        return 0.0f;
+    ezTextureSize(s->lane[lane].note[0], &tw, &th);
+    return (float)th;
+}
+
 void ez2_skin_set_chart_pos(ez2_skin *s, int tick, int beat)
 {
     if (!s)
@@ -799,7 +814,27 @@ void ez2_skin_draw_bed(ez2_skin *s)
             if ((float)(t->y + t->h) > y1) y1 = (float)(t->y + t->h);
             any = 1;
         }
-        if (any && x1 > x0 && y1 > y0 &&
+        if (s->catcher_clip) {
+            /* THE CATCH PANEL FILLS EVERY LANE: CatchPanel's frame drawer
+             * (GFPanel::m462e00's twin) runs setBlend(f14, f18) and m40a5a0
+             * (x, y, w, h, bk1, bk2) for each of its thirteen items, colour
+             * or none - measured: thirteen 36x480 quads at alpha 0 on every
+             * catch frame, and no single overlay. */
+            int li2;
+
+            ezSetCombiner(0);
+            for (li2 = 0; li2 < MAX_LANES; li2++) {
+                const ez2_pvi_track *tk = &s->pvi.tracks[li2];
+
+                if (!tk->present || !tk->enable)
+                    continue;
+                ezSetBlend(tk->bk_src > 0 ? tk->bk_src : 5,
+                           tk->bk_dst > 0 ? tk->bk_dst : 6);
+                ezDrawRectV((float)tk->x, (float)tk->y,
+                            (float)(tk->x + tk->w), (float)(tk->y + tk->h),
+                            argb(tk->bk1), argb(tk->bk2));
+            }
+        } else if (any && x1 > x0 && y1 > y0 &&
             (t0->bk1.a || t0->bk1.r || t0->bk1.g || t0->bk1.b ||
              t0->bk2.a || t0->bk2.r || t0->bk2.g || t0->bk2.b)) {
             ezSetCombiner(0);
@@ -850,7 +885,8 @@ void ez2_skin_draw_bed(ez2_skin *s)
      * alpha-blended. */
     if (s->key_panel)
         blit(s->key_panel, (float)s->pvi.key_panel.x, (float)s->pvi.key_panel.y,
-             (float)s->pvi.key_panel.w, (float)s->pvi.key_panel.h, 0xffffffff, 2, 1);
+             (float)s->pvi.key_panel.w, (float)s->pvi.key_panel.h, 0xffffffff,
+             s->catcher_clip ? 5 : 2, s->catcher_clip ? 6 : 1);   /* catch: alpha, measured */
     for (li = 0; li < s->pvi.light_count; li++) {
     const struct ez2_pvi_light *lt = &s->pvi.lights[li];
 
