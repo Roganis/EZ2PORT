@@ -2668,6 +2668,29 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * (play5k_hits, chart frame 1000), the same plate the select and
          * mode screens carry. The port drew none here. */
         credit_plate_draw(root);
+        /* THE OTHER SIDE'S WAIT PLATE, on the play screen: ShowCredit's
+         * setup (showcreditsetup.cpp:60) raises b10 for a lone player in
+         * modes 1, 2 and 3 - Ruby, Street, 7Street, the 1P layouts - and
+         * ShowCredit::update @0x450040 then runs %dPLAYERWAIT.str for the
+         * unseated side every frame. Measured: pleasewait at (506.5,445.5)
+         * on every Ruby play frame, none in 5K. */
+        if (!duo && (id.mode == EZ2_MODE_RUBY || id.mode == EZ2_MODE_STREET ||
+                     id.mode == EZ2_MODE_7STREET)) {
+            static ez2_bga_clip *wait2;
+            static int wait2_tried, wait2_frame;
+
+            if (!wait2_tried) {
+                char wp[2048];
+
+                wait2_tried = 1;
+                if (ez2_vfs_resolve(root, "system\\Common\\2PLAYERWait.str", wp, sizeof wp))
+                    wait2 = ez2_bga_clip_open(wp);
+            }
+            if (wait2 && ez2_bga_clip_frames(wait2) > 0) {
+                ez2_bga_clip_draw(wait2, wait2_frame % ez2_bga_clip_period(wait2));
+                wait2_frame += dticks;
+            }
+        }
         if (duo) {
             /* Player 2's book, compact - the shared field draws once and the
              * two sides keep separate score/gauge, as BattleMode's readouts

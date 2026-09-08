@@ -41,7 +41,11 @@ struct ez2_skin {
     char      root[1024];
     LaneTex   lane[MAX_LANES];
     EzTexture *key_panel;
-    EzTexture *light_back, *light_front;
+    EzTexture *light_back[EZ2_PVI_LIGHTS], *light_front[EZ2_PVI_LIGHTS];
+    /* [RubyGauge]: the BackStr chart and the item frames. */
+    ez2_bga_clip *ruby_back;
+    EzTexture *ruby_item[8];
+    int        ruby_frames;
     EzTexture *gauge_back, *gauge_fill;
     EzTexture *target;                   /* target bar frame 0 */
     EzTexture *target_frames[6];         /* target_bar_0..5, the cycling marker */
@@ -201,9 +205,31 @@ ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
         }
     }
     if (s->pvi.key_panel.enable) s->key_panel   = tex(s, s->pvi.key_panel.bitmap);
-    if (s->pvi.light.enable) {
-        s->light_back  = tex(s, s->pvi.light.back);
-        s->light_front = tex(s, s->pvi.light.front);
+    {
+        int li;
+    
+        for (li = 0; li < s->pvi.light_count; li++)
+            if (s->pvi.lights[li].enable) {
+                s->light_back[li]  = tex(s, s->pvi.lights[li].back);
+                s->light_front[li] = s->pvi.lights[li].front[0]
+                                   ? tex(s, s->pvi.lights[li].front) : 0;
+            }
+    }
+    if (s->pvi.ruby.enable) {
+        char full[EZ2_PVI_PATH + 64];
+
+        /* Through the skin's own resolver: the Ruby style ships its chart
+         * under its panel directory (rubymix\panel\system\gauge\). */
+        if (s->pvi.ruby.back_str[0] &&
+            resolve(s, s->pvi.ruby.back_str, full, sizeof full))
+            s->ruby_back = ez2_bga_clip_open(full);
+        if (s->pvi.ruby.item_tex[0]) {
+            int want = s->pvi.ruby.max_frame > 0 ? s->pvi.ruby.max_frame : 4;
+
+            if (want > (int)(sizeof s->ruby_item / sizeof s->ruby_item[0]))
+                want = (int)(sizeof s->ruby_item / sizeof s->ruby_item[0]);
+            s->ruby_frames = tex_series(s, s->pvi.ruby.item_tex, s->ruby_item, want);
+        }
     }
     if (s->pvi.gauge.enable) {
         s->gauge_back = tex(s, s->pvi.gauge.back);
@@ -296,8 +322,13 @@ void ez2_skin_free(ez2_skin *s)
             if (L->note[k]) ezTextureFree(L->note[k]);
     }
     if (s->key_panel)   ezTextureFree(s->key_panel);
-    if (s->light_back)  ezTextureFree(s->light_back);
-    if (s->light_front) ezTextureFree(s->light_front);
+    for (i = 0; i < EZ2_PVI_LIGHTS; i++) {
+        if (s->light_back[i])  ezTextureFree(s->light_back[i]);
+        if (s->light_front[i]) ezTextureFree(s->light_front[i]);
+    }
+    ez2_bga_clip_free(s->ruby_back);
+    for (i = 0; i < s->ruby_frames; i++)
+        if (s->ruby_item[i]) ezTextureFree(s->ruby_item[i]);
     if (s->gauge_back)  ezTextureFree(s->gauge_back);
     if (s->gauge_fill)  ezTextureFree(s->gauge_fill);
     if (s->target)      ezTextureFree(s->target);
@@ -723,6 +754,7 @@ void ez2_skin_tick(ez2_skin *s, double now_ms, const int *lane_down, int lanes)
 
 void ez2_skin_draw_bed(ez2_skin *s)
 {
+    int li;
     int i;
 
     if (!s)
@@ -819,10 +851,13 @@ void ez2_skin_draw_bed(ez2_skin *s)
     if (s->key_panel)
         blit(s->key_panel, (float)s->pvi.key_panel.x, (float)s->pvi.key_panel.y,
              (float)s->pvi.key_panel.w, (float)s->pvi.key_panel.h, 0xffffffff, 2, 1);
-    if (s->light_back)
-        blit(s->light_back, (float)s->pvi.light.x, (float)s->pvi.light.y,
-             (float)s->pvi.light.w, (float)s->pvi.light.h, 0xffffffff, 2, 1);
-    if (s->light_front && s->beat_ms > 1.0) {
+    for (li = 0; li < s->pvi.light_count; li++) {
+    const struct ez2_pvi_light *lt = &s->pvi.lights[li];
+
+    if (s->light_back[li])
+        blit(s->light_back[li], (float)lt->x, (float)lt->y,
+             (float)lt->w, (float)lt->h, 0xffffffff, 2, 1);
+    if (s->light_front[li] && s->beat_ms > 1.0) {
         /* m42cf40 @0x42cf40's second layer: additive, every channel the
          * same grey, fading across the period and snapping back - the
          * pulse. step = (counter %% period) * 255 / period - 1, floored. */
@@ -843,10 +878,11 @@ void ez2_skin_draw_bed(ez2_skin *s)
         if (step < 0)
             step = 0;
         g = (unsigned int)(255 - step);
-        blit(s->light_front,
-             (float)s->pvi.light.front_x, (float)s->pvi.light.front_y,
-             (float)s->pvi.light.front_w, (float)s->pvi.light.front_h,
+        blit(s->light_front[li],
+             (float)lt->front_x, (float)lt->front_y,
+             (float)lt->front_w, (float)lt->front_h,
              (g << 24) | (g << 16) | (g << 8) | g, 2, 2);
+    }
     }
     if (s->gauge_back)
         blit(s->gauge_back, (float)s->pvi.gauge.back_x, (float)s->pvi.gauge.back_y,
@@ -1133,6 +1169,42 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
             ezDrawQuad(xy, uv, 0xffffffff);
             ezBindTexture(0, 0);
         }
+    }
+
+    /* THE RUBY GAUGE. [RubyGauge]'s chart (RubyGauge.str: gaugebck 2/2 under
+     * its gaugebcm mask 1/3) at its HotSpot, then MaxItem items of ItemSize
+     * from Coord, opaque 2/1, every item the SAME frame: cycleFrame with
+     * MaxFrame steps on the chart's beat - (pos % beat) * 4 / beat - 1,
+     * floored (measured on playruby_hits: gauge_0 for half the beat, then
+     * gauge_1 and gauge_2 a quarter each, all five at 240 + 32i, 23). How
+     * many items a lower gauge shows is UNMEASURED (both recordings sat
+     * near full); ceil(gauge * MaxItem) here. */
+    if (s->pvi.ruby.enable) {
+        int n = s->pvi.ruby.max_item > 0 ? s->pvi.ruby.max_item : 5;
+        int shown = (int)(gauge01 * (float)n + 0.999f);
+        int fi = 0, k;
+
+        if (s->ruby_back && ez2_bga_clip_frames(s->ruby_back) > 0)
+            ez2_bga_clip_draw_at(s->ruby_back,
+                                 (int)(s->frame % (unsigned)ez2_bga_clip_period(s->ruby_back)),
+                                 (float)s->pvi.ruby.hot_x, (float)s->pvi.ruby.hot_y);
+        if (s->ruby_frames > 0 && s->chart_beat > 0) {
+            fi = (int)(((unsigned)s->chart_tick % (unsigned)s->chart_beat) *
+                       (unsigned)s->ruby_frames / (unsigned)s->chart_beat) - 1;
+            if (fi < 0)
+                fi = 0;
+            if (fi >= s->ruby_frames)
+                fi = s->ruby_frames - 1;
+        }
+        if (shown > n)
+            shown = n;
+        for (k = 0; k < shown && s->ruby_frames > 0; k++)
+            if (s->ruby_item[fi])
+                blit(s->ruby_item[fi],
+                     (float)(s->pvi.ruby.x + k * s->pvi.ruby.item_w),
+                     (float)s->pvi.ruby.y,
+                     (float)s->pvi.ruby.item_w, (float)s->pvi.ruby.item_h,
+                     0xffffffff, 2, 1);
     }
 
     /* Score and max combo in their digit fonts, with the file's format. */

@@ -136,7 +136,10 @@ class Recording:
         w, h = int(self.pixfmt["w"]), int(self.pixfmt["h"])
         bpp = int(self.pixfmt["bpp"])
         if self._pix is None:
-            self._pix = np.memmap(os.path.join(self.dir, "pixels.raw"), dtype=np.uint8, mode="r")
+            pr = os.path.join(self.dir, "pixels.raw")
+            if not os.path.exists(pr):      # recorded with --pixels 0
+                return None
+            self._pix = np.memmap(pr, dtype=np.uint8, mode="r")
         n = w * h * (bpp // 8)
         off = fr["pix"] * n
         if off + n > self._pix.shape[0]:

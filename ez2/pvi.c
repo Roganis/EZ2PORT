@@ -165,7 +165,7 @@ static void font_kv(ez2_pvi_font *f, const char *k, const char *v)
 enum {
     S_NONE, S_GENERAL, S_TRACK, S_MEASURE, S_COOLBOMB, S_GOODBOMB, S_LONGBOMB,
     S_JUDGMENT, S_JUDGMENTTEX, S_COMBO, S_KEYPANEL, S_MAXCOMBO, S_SCORE,
-    S_GAUGE, S_LIGHT, S_TARGET, S_SKIP
+    S_GAUGE, S_LIGHT, S_TARGET, S_RUBY, S_SKIP
 };
 
 static int section_of(const char *name, int *index)
@@ -189,6 +189,7 @@ static int section_of(const char *name, int *index)
     if (ci_eq(name, "GrooveGauge"))   return S_GAUGE;
     if (ci_eq(name, "GrooveLight"))   return S_LIGHT;
     if (ci_eq(name, "TargetBar"))     return S_TARGET;
+    if (ci_eq(name, "RubyGauge"))     return S_RUBY;
     return S_SKIP;
 }
 
@@ -249,14 +250,27 @@ static void apply(ez2_pvi *o, int sec, int idx, const char *k, const char *v)
         else if (ci_eq(k, "GaugeCoord"))   pair(v, &o->gauge.gauge_x, &o->gauge.gauge_y);
         else if (ci_eq(k, "GaugeBitmap"))  str(v, o->gauge.gauge, EZ2_PVI_PATH);
         break;
-    case S_LIGHT:
-        if (ci_eq(k, "Enable"))             o->light.enable = atoi(v);
-        else if (ci_eq(k, "Coord"))         pair(v, &o->light.x, &o->light.y);
-        else if (ci_eq(k, "Size"))          pair(v, &o->light.w, &o->light.h);
-        else if (ci_eq(k, "BackTexture"))   str(v, o->light.back, EZ2_PVI_PATH);
-        else if (ci_eq(k, "FrontCoord"))    pair(v, &o->light.front_x, &o->light.front_y);
-        else if (ci_eq(k, "FrontSize"))     pair(v, &o->light.front_w, &o->light.front_h);
-        else if (ci_eq(k, "FrontTexture"))  str(v, o->light.front, EZ2_PVI_PATH);
+    case S_LIGHT: {
+        struct ez2_pvi_light *L = &o->lights[o->light_count > 0 ? o->light_count - 1 : 0];
+
+        if (ci_eq(k, "Enable"))             L->enable = atoi(v);
+        else if (ci_eq(k, "Coord"))         pair(v, &L->x, &L->y);
+        else if (ci_eq(k, "Size"))          pair(v, &L->w, &L->h);
+        else if (ci_eq(k, "BackTexture"))   str(v, L->back, EZ2_PVI_PATH);
+        else if (ci_eq(k, "FrontCoord"))    pair(v, &L->front_x, &L->front_y);
+        else if (ci_eq(k, "FrontSize"))     pair(v, &L->front_w, &L->front_h);
+        else if (ci_eq(k, "FrontTexture"))  str(v, L->front, EZ2_PVI_PATH);
+        break;
+    }
+    case S_RUBY:
+        if (ci_eq(k, "Enable"))              o->ruby.enable = atoi(v);
+        else if (ci_eq(k, "HotSpot"))        pair(v, &o->ruby.hot_x, &o->ruby.hot_y);
+        else if (ci_eq(k, "BackStr"))        str(v, o->ruby.back_str, EZ2_PVI_PATH);
+        else if (ci_eq(k, "Coord"))          pair(v, &o->ruby.x, &o->ruby.y);
+        else if (ci_eq(k, "ItemSize"))       pair(v, &o->ruby.item_w, &o->ruby.item_h);
+        else if (ci_eq(k, "MaxItem"))        o->ruby.max_item = atoi(v);
+        else if (ci_eq(k, "MaxFrame"))       o->ruby.max_frame = atoi(v);
+        else if (ci_eq(k, "ItemAniTexture")) str(v, o->ruby.item_tex, EZ2_PVI_PATH);
         break;
     case S_TARGET:
         /* Repeated Coord/Size/AniTexture triples, one per target style; a
@@ -295,7 +309,14 @@ static void mark_present(ez2_pvi *o, int sec, int idx)
     case S_MAXCOMBO:    o->max_combo.present = 1;     break;
     case S_SCORE:       o->score.present = 1;         break;
     case S_GAUGE:       o->gauge.present = 1;         break;
-    case S_LIGHT:       o->light.present = 1;         break;
+    case S_LIGHT:
+        /* Each [GrooveLight] is its own entry, as m429400's f1cd4++. */
+        if (o->light_count < EZ2_PVI_LIGHTS) {
+            o->lights[o->light_count].present = 1;
+            o->light_count++;
+        }
+        break;
+    case S_RUBY:        o->ruby.present = 1;          break;
     case S_TARGET:      o->target.present = 1;        break;
     case S_SKIP:        o->unknown_sections++;        break;
     default: break;

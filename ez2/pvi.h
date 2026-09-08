@@ -42,6 +42,8 @@ extern "C" {
 #define EZ2_PVI_NOTE_STYLES 8
 #define EZ2_PVI_TARGET_BARS 16
 
+#define EZ2_PVI_LIGHTS 4
+
 typedef struct ez2_pvi_color { int r, g, b, a; } ez2_pvi_color;
 
 typedef struct ez2_pvi_track {
@@ -122,11 +124,23 @@ typedef struct ez2_pvi {
         int  back_x, back_y, gauge_x, gauge_y;
         char back[EZ2_PVI_PATH], gauge[EZ2_PVI_PATH];
     } gauge;
-    struct {                            /* [GrooveLight] */
+    /* [GrooveLight] - REPEATABLE. Panel::m429400 @0x429400 appends each
+     * section to s1cd8[f1cd4++]; the Ruby style has two (1p_left with the
+     * pulsing 1pGrvLight in front, and 1p_right with no front). */
+    struct ez2_pvi_light {
         int  present, enable;
         int  x, y, w, h, front_x, front_y, front_w, front_h;
         char back[EZ2_PVI_PATH], front[EZ2_PVI_PATH];
-    } light;
+    } lights[EZ2_PVI_LIGHTS];
+    int light_count;
+    /* [RubyGauge] - Panel::m42ce40 @0x42ce40: Enable, HotSpot (where the
+     * BackStr chart sits), BackStr, Coord, ItemSize, MaxItem, MaxFrame,
+     * ItemAniTexture (a series of MaxFrame). */
+    struct {
+        int  present, enable;
+        int  hot_x, hot_y, x, y, item_w, item_h, max_item, max_frame;
+        char back_str[EZ2_PVI_PATH], item_tex[EZ2_PVI_PATH];
+    } ruby;
     struct {                            /* [TargetBar] - one entry per style */
         int  present, enable;
         int  count;
