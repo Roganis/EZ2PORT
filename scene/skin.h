@@ -121,8 +121,12 @@ void ez2_skin_draw_bed(ez2_skin *s);
 
 /* A note on `lane` whose head is at `y`; a hold reaches up to `hold_top`
  * (pass y for a tap). `judged` dims it. */
+/* `rate` is the lane's scroll factor (the original's e->fe8: MeasureScale
+ * times the live rate) - it sizes the BEAM, the pair of lane-edge lines the
+ * tap and hold drawers run a fourteenth of the field above and below every
+ * note in the lane's bk1/bk2 colours; 0 draws none. */
 void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top,
-                        int judged);
+                        int judged, float rate);
 
 /* Layer 2b: the press glows, over the notes. `lane_down` by lane. */
 void ez2_skin_draw_press(ez2_skin *s, const int *lane_down);

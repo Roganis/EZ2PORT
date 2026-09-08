@@ -669,7 +669,19 @@ latency (corrected since: 0 ms, KOOL 110 / MISS 0). Then:
   port. The field's dark overlay is at integer coordinates (39,-1..180,374,
   the drawRect family) on the original and on the half on the port. The
   note quads themselves match. `1pGrvLight` fades with a different
-  rounding (fd vs f8 alpha).
+  rounding (fd vs f8 alpha). **THE NOTE BEAMS WERE MISSING - FIXED
+  2026-09-08** (scene/skin.c, platform ezDrawLine): four two-vertex
+  D3DPT_LINELIST draws ride every note on the original - the tap and hold
+  drawers run Panel::m427bd0 (a rectangle's two vertical edges, at the
+  lane's x and x + w - 1) a fourteenth of the field times the scroll rate
+  above and below the note, the lower one clamped at the target bar's
+  bottom (f18d4 = 368), in the lane's BkColor1 alpha with each colour
+  channel scaled 255/200 (c80000ff -> 000000ff on a blue lane, 96ffffff
+  -> 00ffffff on a white one). The recorder had read those records as
+  colour fills (type 2 is both a LINELIST and a COLORFILL in the format).
+  With them the target bar was found ONE PIXEL LOW and alpha-blended
+  where the original's is at Coord y - 1 (361.5) and additive 2/2. All
+  ten lane edges now match colour for colour and pixel for pixel.
 * **RESULT.** The original writes the mode name (5K ONLY) at the top
   right; the port writes "1st Stage" there a second time. The level reads 2
   on the original and 1 on the port. The grade plate is silver on the

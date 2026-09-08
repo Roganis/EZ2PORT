@@ -1488,6 +1488,53 @@ void ezDrawQuadColors(const float *xy8, const float *uv4,
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
+#ifndef GL_LINES
+#define GL_LINES 0x0001
+#endif
+
+void ezDrawLine(float x0, float y0, float x1, float y1,
+                unsigned int c0, unsigned int c1)
+{
+    GLfloat v[2 * 10];
+    float cr, cg, cb, ca;
+    float xs[2], ys[2];
+    int i;
+
+    xs[0] = x0; ys[0] = y0;
+    xs[1] = x1; ys[1] = y1;
+    for (i = 0; i < 2; i++) {
+        if (g_flipY)
+            ys[i] = 479.0f - ys[i];
+        xs[i] -= 1.0f;
+        ys[i] -= 1.0f;
+    }
+    if (ez2_oracle_on()) {
+        float xy[8] = { 0 }, uv[8] = { 0 };
+        unsigned int c4[4] = { c0, c1, 0, 0 };
+
+        xy[0] = xs[0]; xy[1] = ys[0]; xy[2] = xs[1]; xy[3] = ys[1];
+        /* type 2 with two vertices: what the original's DrawPrimitive
+         * hook records for a D3DPT_LINELIST. */
+        ez2_oracle_draw(2, 0, 0, g_combiner_mode, g_src_blend, g_dst_blend,
+                        xy, uv, c4, 2);
+    }
+    for (i = 0; i < 2; i++) {
+        GLfloat *p = v + i * 10;
+
+        argb_floats(i ? c1 : c0, &cr, &cg, &cb, &ca);
+        p[0] = ez_xf_x(xs[i]); p[1] = ez_xf_y(ys[i]);
+        p[2] = cr; p[3] = cg; p[4] = cb; p[5] = ca;
+        p[6] = 0.0f; p[7] = 0.0f;
+        p[8] = 0.0f; p[9] = 0.0f;
+    }
+    ezBindTexture(0, 0);
+    bind_stages();
+    glBindVertexArray(g_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof v, v, GL_STREAM_DRAW);
+    glDrawArrays(GL_LINES, 0, 2);
+}
+
 void ezDrawRect(float left, float top, float right, float bottom,
                 unsigned int argb)
 {

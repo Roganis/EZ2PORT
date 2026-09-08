@@ -201,7 +201,12 @@ def draw_key(rec, d):
     the vertices as a set, since the two sides wind their strips differently."""
     v = d["v"]
     t = int(d["type"])
-    verts = tuple(sorted((lambda xy: (quant(xy[0]), quant(xy[1])))(canon_xy(rec, float(v[i]["x"]), float(v[i]["y"]))) + (
+    # A LINE (two vertices) carries the original's own one-pixel bias, not
+    # the texture family's half: the port's line at x records at x - 1 as
+    # the original's does, so it takes no half-pixel shift.
+    line = int(d["nverts"]) == 2
+    cxy = (lambda x, y: (x, y)) if line else (lambda x, y: canon_xy(rec, x, y))
+    verts = tuple(sorted((lambda xy: (quant(xy[0]), quant(xy[1])))(cxy(float(v[i]["x"]), float(v[i]["y"]))) + (
                           round(float(v[i]["u"]), 3), round(float(v[i]["v"]), 3),
                           int(v[i]["c"])) for i in range(min(4, int(d["nverts"])))))
     blit = t in (1, 2, 3)

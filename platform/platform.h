@@ -262,6 +262,16 @@ void ezDrawQuad(const float *xy8, const float *uv4, unsigned int argb);
 void ezDrawQuadColors(const float *xy8, const float *uv4,
                       const unsigned int *argb4);
 
+/* A one-pixel LINE, untextured, `c0` at its first end and `c1` at its
+ * second - KGraphics::m40ac80 @0x40ac80's width-1.0 path, a two-vertex
+ * D3DPT_LINELIST. The play field's note beams are these: Panel::m427bd0
+ * @0x427bd0 draws a rectangle's two vertical edges with it, and the tap and
+ * hold drawers run one such rectangle above and below every note. The
+ * same one-pixel-low bias as the quads; the caller passes the source's
+ * coordinates. */
+void ezDrawLine(float x0, float y0, float x1, float y1,
+                unsigned int c0, unsigned int c1);
+
 /* A solid fill straight into the back buffer, bypassing the 3D pipeline.
  * KGraphics::m40a6a0 @0x40a6a0 - decoded in wip/kgraphics-colorfill.cpp: a
  * DDBLT_COLORFILL Blt on the surface at +0x38. INTEGER coordinates, and a

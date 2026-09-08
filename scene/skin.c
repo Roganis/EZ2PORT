@@ -303,6 +303,8 @@ void ez2_skin_free(ez2_skin *s)
 
 /* ---- geometry ------------------------------------------------------------- */
 
+static float bar_y(const ez2_skin *s);   /* the target bar's row, see below */
+
 static const ez2_pvi_track *track(const ez2_skin *s, int lane)
 {
     if (!s || lane < 0 || lane >= MAX_LANES)
@@ -805,14 +807,16 @@ void ez2_skin_draw_bed(ez2_skin *s)
     /* The target line. */
     if (s->pvi.target.count > 0) {
         const ez2_pvi_target *tb = &s->pvi.target.bars[0];
+        /* One pixel above its Coord (bar_y), and ADDITIVE: the original's
+         * target_bar_N quads are blend 2/2 (measured), not 5/6. */
         if (s->target)
-            blit(s->target, (float)tb->x, (float)tb->y, (float)tb->w, (float)tb->h,
-                 0xffffffff, 5, 6);
+            blit(s->target, (float)tb->x, bar_y(s), (float)tb->w, (float)tb->h,
+                 0xffffffff, 2, 2);
         else {
             ezSetCombiner(0);
             ezSetBlend(5, 6);
-            ezDrawRect((float)tb->x, (float)tb->y, (float)(tb->x + tb->w),
-                       (float)(tb->y + tb->h), 0xc0ffffff);
+            ezDrawRect((float)tb->x, bar_y(s), (float)(tb->x + tb->w),
+                       bar_y(s) + (float)tb->h, 0xc0ffffff);
         }
     }
 }
@@ -834,7 +838,50 @@ void ez2_skin_draw_press(ez2_skin *s, const int *lane_down)
     }
 }
 
-void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top, int judged)
+/* THE BEAM. Panel's tap drawer m42af30 @0x42af30 and hold drawer m42a630
+ * @0x42a630 (src/panelhold.cpp, src/panelholdbar.cpp) run, unless mix style
+ * 7 or the lane's bk colours are both zero, a rectangle's two vertical edges
+ * (m427bd0 @0x427bd0: one-pixel lines at x and x + w - 1, colour c0 at the
+ * start and c1 at the end) ABOVE and BELOW the note, each bodyH = h * fe8 /
+ * 14 long, the lower one clamped at the target bar's bottom (f18d4 = the
+ * bar's y + its texture's height). Measured on the original (tools/oracle,
+ * play5k_hits chart frame 1000): a lane-4 note at y 226 with lines at x
+ * 123/150 from 117.86 to 225 and from 226 to 333.14, colour c80000ff - the
+ * lane's own bk colour - blend 5/6. The port drew none. */
+static int sat200(int v)
+{
+    int s = v * 255 / 200;
+
+    return s > 255 ? 255 : s < 0 ? 0 : s;
+}
+
+static void beam(float lx, float rx, float y, float h, unsigned c0, unsigned c1)
+{
+    ezDrawLine(lx, y, lx, y + h, c0, c1);
+    ezDrawLine(rx, y, rx, y + h, c0, c1);
+}
+
+/* THE TARGET BAR SITS ONE PIXEL ABOVE ITS .pvi Coord. Measured: the 5K
+ * style says 40,363 and the original's bar quad is at y 361.5 (raw 362) with
+ * the beam clamp at 368 = 362 + the 6-pixel texture; the port drew it at
+ * 363. m428ae0 @0x428ae0's placement, taken as the measurement. */
+static float bar_y(const ez2_skin *s)
+{
+    return (float)s->pvi.target.bars[0].y - 1.0f;
+}
+
+static float beam_bottom(const ez2_skin *s)
+{
+    if (s->pvi.target.count > 0) {
+        int h = s->pvi.target.bars[0].h;
+
+        return bar_y(s) + (float)(h > 0 ? h : 6);
+    }
+    return ez2_skin_judge_y(s) + 6.0f;
+}
+
+void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top, int judged,
+                        float rate)
 {
     (void)judged;
     const ez2_pvi_track *t = track(s, lane);
@@ -880,6 +927,57 @@ void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top, int judg
     ezTextureSize(n, &tw, &th);
     w = (float)t->w;
     x = (float)t->x + (w - (float)tw) * 0.5f;
+    if (rate > 0.0f &&
+        (t->bk1.a || t->bk1.r || t->bk1.g || t->bk1.b ||
+         t->bk2.a || t->bk2.r || t->bk2.g || t->bk2.b)) {
+        float bodyH = (float)t->h * rate * (1.0f / 14.0f);
+        float bottom = beam_bottom(s);
+        float lx = (float)t->x, rx = (float)t->x + w - 1.0f;
+        /* THE BEAM'S COLOUR IS NOT BkColor1 AS WRITTEN. Measured on every 5K
+         * lane: a lane with BkColor1 200,200,200,150 beams 96ffffff ->
+         * 00ffffff, one with 0,0,200,200 beams c80000ff -> 000000ff. The
+         * alpha is BkColor1's; each colour channel is scaled 255/200 and
+         * clamped (200 -> 255, 0 -> 0 - only those two values occur in the
+         * shipped styles, so the scale is the port's reading of them); the
+         * far end is the same colour at alpha 0. */
+        unsigned c0 = ((unsigned)t->bk1.a << 24) |
+                      ((unsigned)sat200(t->bk1.r) << 16) |
+                      ((unsigned)sat200(t->bk1.g) << 8) |
+                      (unsigned)sat200(t->bk1.b);
+        unsigned c1 = c0 & 0x00ffffffu;
+        float half = (float)th * 0.5f;
+        float h3;
+
+        ezSetCombiner(0);
+        ezSetBlend(5, 6);
+        if (hold_top < y - 1.0f) {
+            /* m42a630: y1 = yTop + vh/4, the body from y1 + 1 for
+             * capEnd - yTop, the tail beam below capEnd + 1. */
+            float ytop = hold_top - half;
+            float y1 = ytop + half * 0.5f;
+
+            beam(lx, rx, y1, -bodyH, c0, c1);
+            beam(lx, rx, y1 + 1.0f, y - ytop, c0, c1);
+            h3 = bodyH;
+            if (bodyH + y + 1.0f > bottom) {
+                h3 = bottom - y - 1.0f;
+                if (h3 <= 0.0f)
+                    h3 = 0.0f;
+            }
+            beam(lx, rx, y + 1.0f, h3, c0, c1);
+        } else {
+            /* m42af30: from the note's middle up, and from a pixel below
+             * it down. */
+            beam(lx, rx, y, -bodyH, c0, c1);
+            h3 = bodyH;
+            if (y + bodyH + 1.0f > bottom) {
+                h3 = bottom - (y + 1.0f) + 1.0f;
+                if (h3 <= 0.0f)
+                    h3 = 0.0f;
+            }
+            beam(lx, rx, y + 1.0f, h3, c0, c1);
+        }
+    }
     if (hold_top < y - 1.0f) {
         /* A HOLD IS A THREE-SLICE BAR, not a stretched texture. Panel's hold
          * drawer m42a630 @0x42a630 (../../src/panelholdbar.cpp) lays it out

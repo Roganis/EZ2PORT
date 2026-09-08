@@ -560,7 +560,12 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
              * body and dropping the tail cap - and lets the top run off the
              * field. Clamping the head to the line is that same shortening. */
             if (y > jy) y = jy;                 /* the head stops on the line */
-            ez2_skin_draw_note(g_skin, n->lane, y, hold_top, n->judged);
+            {
+                const ez2_scroll *bs = scroll_for_lane(n->lane);
+
+                ez2_skin_draw_note(g_skin, n->lane, y, hold_top, n->judged,
+                                   bs ? bs->base * bs->rate : 0.0f);
+            }
         }
         if (g_catch_paddle)
             ez2_skin_draw_paddle(g_skin, g_paddle_x, g_paddle_half,
