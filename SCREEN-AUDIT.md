@@ -954,6 +954,44 @@ The wheel is 738 frames on both sides now, and it opens under the
 Mode_Outro plate like the song select (the same clip, cells 4/5, drawn
 above the fade); its pixel difference fell from 26.5 to 4.3.
 
+### The 2026-09-08 sweep, every run refreshed
+
+Every port recording re-taken against the kept originals after the day's
+fixes. The READY screen is the headline - it was the effector panel
+running on the song's clock, and it was wrong in every mode:
+
+| run | READY before | after | mode intro | chart before | after |
+|---|---|---|---|---|---|
+| play5k_hits      | 59.2% | 89.6% | - | 54.9% | 55.3% |
+| play7k_hits      | 61.8% | 90.4% | - | 37.1% | 37.3% |
+| play10k_hits     | 39.7% | 90.0% | - | 27.9% | 31.9% |
+| play14k_hits     | 58.9% | 75.7% | - | 32.4% | 34.4% |
+| playstreet_hits  | 60.7% | 90.0% | - | 33.1% | 36.9% |
+| playscratch_hits | 58.8% | 83.7% | 66.6 -> 85.7% | 52.9% | 53.4% |
+| playcatch_hits   | 61.1% | 85.5% | 66.6 -> 85.7% | 89.0% | 89.5% |
+| playruby_hits    | 65.4% | 94.6% | - | 70.7% | 63.5% |
+| course5k         | 55.3% | 83.6% | - | 31.1% | 35.9% |
+| silent3          | 59.2% | 89.6% | 66.6 -> 85.7% | 73.8% | 76.6% |
+| playcv2_hits     | 28.2% | 81.7% | - |  2.0% | 47.5% |
+
+TWO OF THOSE NUMBERS ARE THE MEASUREMENT, NOT THE PORT, and both were
+checked rather than assumed:
+
+* **playruby_hits' chart fell 70.7% -> 63.5%.** Its effector panel now
+  matches the original exactly (182 frames, 0..181, gone before the
+  chart) and its score readout is drawn digit-for-digit at the same
+  eleven positions. What differs is the score's VALUE: the two sides
+  judge the scripted presses differently, the digits diverge, and the
+  comparer pairs a mismatched glyph to the nearest same-texture draw and
+  reports a spurious "+7, +0". The same row on play5k_hits reads the same
+  way and was dismissed once before as a pairing artefact - correctly.
+  This whole family follows the judgement, not the drawing.
+* **playscratch_hits' READY screen recorded 145 frames against 382.** The
+  port ran that one slowly - six recordings back to back - and dropped
+  frames; the chart mark still fired at the right TIME, which is exactly
+  what the latch is for. Before the latch it would have missed entirely
+  and taken the whole run's pairing with it.
+
 ### Four the ORACLE COULD NOT HAVE FOUND (the owner, 2026-09-08)
 
 Reported from playing, not from a recording, and worth writing down as a
