@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "skin.h"
+#include <math.h>
 #include "bga.h"
 #include "../ez2/vfs.h"
 #include "../ez2/scr.h"
@@ -864,13 +865,26 @@ static void beam(float lx, float rx, float y, float h, unsigned c0, unsigned c1)
     ezDrawLine(rx, y, rx, y + h, c0, c1);
 }
 
-/* THE TARGET BAR SITS ONE PIXEL ABOVE ITS .pvi Coord. Measured: the 5K
- * style says 40,363 and the original's bar quad is at y 361.5 (raw 362) with
- * the beam clamp at 368 = 362 + the 6-pixel texture; the port drew it at
- * 363. m428ae0 @0x428ae0's placement, taken as the measurement. */
+/* THE TARGET BAR SWAYS. Panel::m428c60 @0x428c60 (src/gamepanels.cpp), the
+ * keys panel's swaying readout: with FIX TARGETBAR off,
+ *
+ *     t = clock * 2;  y = sin((t >> 3) % span * 6.28 / (span * 0.5))
+ *     f1848 = (int)(y + y) + f18d8 + g_1b2ea80
+ *
+ * f18d8 being the .pvi Coord (363 in the 5K style) and g_1b2ea80 zero
+ * unless the fix is on. Measured on play5k_hits: the bar's row runs 363,
+ * 364, 363, 362, 363, 364 ... with a 960 ms period, i.e. the clock is the
+ * stage's ms and the span 480 (or ms/10 and 48 - the frames cannot tell
+ * them apart); 6.28, not two pi, decides the exact frame the truncation
+ * flips on. The beam's clamp (f18d4 = f1848 + the texture's height) moves
+ * with it. */
 static float bar_y(const ez2_skin *s)
 {
-    return (float)s->pvi.target.bars[0].y - 1.0f;
+    unsigned t = (unsigned)(s->now * 2.0);
+    unsigned u = (t >> 3) % 480u;
+    double y = sin((double)u * 6.28 / 240.0);
+
+    return (float)s->pvi.target.bars[0].y + (float)(int)(y + y);
 }
 
 static float beam_bottom(const ez2_skin *s)

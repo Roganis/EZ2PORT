@@ -688,7 +688,13 @@ latency (corrected since: 0 ms, KOOL 110 / MISS 0). Then:
   wrong quad), and the credit plate is drawn over the play screen. The
   comparer now knows the drawRect family (untextured quads) carries the
   original's own one-pixel bias, so the dark overlay pairs. Play draw
-  match 50.5% -> 64.6%, chart 37.7% -> 51.1% on play5k_hits.
+  match 50.5% -> 64.6%, chart 37.7% -> 51.1% on play5k_hits. The target
+  bar SWAYS (m428c60: (int)(2 sin) on the stage clock, a 960 ms period,
+  rows 362..364 around its Coord 363) - the port's is on the same clock
+  now, and the earlier "one pixel low" was one phase of the sway. BOTH
+  SIDES STALL during the chart (the original for up to 2.5 s a frame under
+  Proton, the port for up to 0.7 s at the song's start), so the comparer
+  pairs chart frames by ms since the song's start rather than by index.
 * **RESULT.** The original writes the mode name (5K ONLY) at the top
   right; the port writes "1st Stage" there a second time. The level reads 2
   on the original and 1 on the port. The grade plate is silver on the

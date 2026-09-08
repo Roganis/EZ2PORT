@@ -418,6 +418,25 @@ def main(argv):
                     fb_list = fb_list[bs[0]:]
                 else:
                     fa_list = fa_list[-bs[0]:]
+        # THE CHART IS PAIRED BY ITS CLOCK, NOT BY FRAME INDEX. Both sides
+        # stall - the original for whole seconds under Proton (frame 328 of
+        # play5k_hits took 2.5 s), the port for a few hundred ms - and the
+        # play screen is keyed on the stage clock, so frame i on one side is
+        # a different chart time from frame i on the other. Each original
+        # chart frame takes the port frame nearest in ms since the chart's
+        # first present; the two clocks were zeroed at the same event (the
+        # song's start) on both sides.
+        if sa[0] == "chart" and fa_list and fb_list:
+            ta0, tb0 = fa_list[0]["ms"], fb_list[0]["ms"]
+            tb = [fr["ms"] - tb0 for fr in fb_list]
+            paired = []
+            j = 0
+            for fr in fa_list:
+                t = fr["ms"] - ta0
+                while j + 1 < len(tb) and abs(tb[j + 1] - t) <= abs(tb[j] - t):
+                    j += 1
+                paired.append(fb_list[j])
+            fb_list = paired
         n = min(len(fa_list), len(fb_list))
         tot_common = tot_a = tot_b = 0
         pix_means, pix_shares = [], []
