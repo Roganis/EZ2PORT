@@ -1075,7 +1075,25 @@ void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top, int judg
      *
      * The array stays because the reskin option indexes it; nothing sets a
      * per-note skin yet, so every note takes the first. */
+    /* ...EXCEPT THAT THE VOICE IS PICKED PER FRAME BY THE BEAT. Panel::m42b470
+     * @0x42b470 calls the note-run drawer with `frame = cycleFrame(f28,
+     * f2c)` - the chart position modulo the beat in six steps, stepped
+     * back one and floored, the target bar's own counter - and m42b2f0
+     * takes e->f68[col] with that column: so every note shows variant 0
+     * for a third of the beat and 1..4 a sixth each, in step across the
+     * field (measured: note_bar_blue_3 on 5K, note_bar_effect_1 on 7K).
+     * The old (frame / 4) % count was the flicker; pinning 0 was the
+     * over-correction. The reskin override (st.skin) still comes first
+     * when set. */
     f = 0;
+    if (s->chart_beat > 0 && L->note_frames > 1) {
+        f = (int)(((unsigned)s->chart_tick % (unsigned)s->chart_beat) * 6u /
+                  (unsigned)s->chart_beat) - 1;
+        if (f < 0)
+            f = 0;
+        if (f >= L->note_frames)
+            f = L->note_frames - 1;
+    }
     n = L->note[f];
     if (!n)
         return;

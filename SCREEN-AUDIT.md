@@ -869,6 +869,22 @@ like TEST (SystemMenu::update2 handles states 1 and 6 in one arm).
   combo digits differ in value. A Street rerun's play screen lasted 96
   frames instead of 380: a load stall at play entry ran the READY count's
   wall clock down with no presents - environmental, seen once.
+* **THE NOTE TEXTURES CYCLE WITH THE BEAT - FIXED 2026-09-08**
+  (scene/skin.c): Panel::m42b470 hands the note-run drawer `frame =
+  cycleFrame(f28, f2c)` - the target bar's own counter - so every note
+  shows variant 0 for a third of the beat and 1..4 a sixth each
+  (measured: note_bar_blue_3 on 5K, note_bar_effect_1 on 7K). The port
+  had pinned variant 0 after the old (frame/4)%count flicker; the six
+  files are the animation after all, beat-locked. **THE SUB-FRAME LEAD**:
+  faithful mode no longer draws the chart at the predicted present time
+  (the port's latency trim), the oracle's chart mark is raised a frame
+  before the port's zero (the original's song clock starts some 12 ms
+  after the hooked start() call), and the comparer searches a small clock
+  offset when pairing chart frames. What remains is the two recorders'
+  frame-time jitter - up to half a frame, 3 px at 7 px a frame - so a
+  scrolling note pairs by texture and lane but rarely by pixel; the chart
+  draw match tops out near 55% on 5K by this metric while every static
+  element pairs.
 
 ### StreetMix, replayed with the launcher's additions off
 

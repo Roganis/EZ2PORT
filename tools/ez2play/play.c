@@ -1789,13 +1789,22 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 ezSoundStop(snd);
                 ezSoundPlay(snd, 0);
             }
+            /* THE ORACLE'S CHART MARK GOES ONE FRAME BEFORE THE ZERO. The
+             * recorder hooks the original at KSongPlayerBase::start, and
+             * its song clock - the audio position - begins some 12 ms after
+             * that call, so the original's mark leads its zero; the port's
+             * mark and zero fell on the same tick and every note and beam
+             * sat 3-5 px (a sub-frame) ahead of the original's at the same
+             * recorded time. Marking on the count's last frame puts the two
+             * marks in the same relation to their zeros within a few ms. */
+            if (ready_frame == ready_total - 1 && getenv("EZ2_ORACLE_OUT"))
+                ezOracleScreen("chart");       /* the oracle's chart pseudo-screen */
             if (ready_frame >= ready_total) {
                 counting = 0;
                 /* for the screen oracle: which recorded frame is the chart's
                  * zero (frames.txt carries the same clock) */
                 if (getenv("EZ2_ORACLE_OUT")) {
                     printf("  chart zero at %u ms\n", ezTimeMs());
-                    ezOracleScreen("chart");   /* the oracle's chart pseudo-screen */
                 }
                 /* start() fires on the frame after the latch, so the song's
                  * clock begins here and not when the stage was loaded. */
@@ -2487,7 +2496,12 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * field for THAT moment steps it exactly one refresh per frame,
          * which is what the original's per-vblank tick did on the CRT.
          * Judgement keeps `now`; only the picture is projected. */
-        disp = (fast || counting) ? now : now + ezPresentEtaMs();
+        /* NO LEAD IN FAITHFUL MODE: the original draws the chart at the
+         * clock it reads, not at the time the picture will be shown, and
+         * the port's half-frame prediction put every note and beam 3-5 px
+         * ahead of the original's at the same recorded time (tools/oracle,
+         * 2026-09-08). The lead is the port's own latency trim. */
+        disp = (fast || counting || ez2_faithful()) ? now : now + ezPresentEtaMs();
 
         {
             static double fx3_at = -1.0, fx4_at = -1.0;

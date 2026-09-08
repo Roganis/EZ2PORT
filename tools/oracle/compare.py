@@ -432,14 +432,30 @@ def main(argv):
         if sa[0] == "chart" and fa_list and fb_list:
             ta0, tb0 = fa_list[0]["ms"], fb_list[0]["ms"]
             tb = [fr["ms"] - tb0 for fr in fb_list]
-            paired = []
-            j = 0
-            for fr in fa_list:
-                t = fr["ms"] - ta0
-                while j + 1 < len(tb) and abs(tb[j + 1] - t) <= abs(tb[j] - t):
-                    j += 1
-                paired.append(fb_list[j])
-            fb_list = paired
+
+            def pair_at(offset, frames_a):
+                out = []
+                j = 0
+                for fr in frames_a:
+                    t = fr["ms"] - ta0 + offset
+                    while j + 1 < len(tb) and abs(tb[j + 1] - t) <= abs(tb[j] - t):
+                        j += 1
+                    out.append(fb_list[j])
+                return out
+
+            # The two marks are not the same instant relative to their
+            # zeros (the original's song clock starts some ms after the
+            # hooked start() call): search a small clock offset on a sample
+            # of frames and keep the one that pairs the most draws.
+            sample = fa_list[100:3000:37]
+            best = (None, 0)
+            for off in range(-24, 25, 2):
+                pb = pair_at(off, sample)
+                common = sum(compare_draws(A, fa, B, fb)[0] for fa, fb in zip(sample, pb))
+                if common > best[1]:
+                    best = (off, common)
+            shifts[(sa, sb)] = "%+d ms" % best[0]
+            fb_list = pair_at(best[0], fa_list)
         n = min(len(fa_list), len(fb_list))
         tot_common = tot_a = tot_b = 0
         pix_means, pix_shares = [], []
