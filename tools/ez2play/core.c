@@ -655,7 +655,8 @@ void draw_fade(int level)
 }
 
 void fade_reset(Fade *f) { f->leave_at = -1; f->in_frames = 0; f->out_frames = 0; }
-static int fade_in_len(const Fade *f) { return f->in_frames > 0 ? f->in_frames : FADE_IN_FRAMES; }
+/* in_frames < 0 = no fade-in at all: the screen's first frame is lit. */
+static int fade_in_len(const Fade *f) { return f->in_frames < 0 ? 0 : f->in_frames > 0 ? f->in_frames : FADE_IN_FRAMES; }
 static int fade_out_len(const Fade *f) { return f->out_frames > 0 ? f->out_frames : FADE_OUT_FRAMES; }
 
 void fade_leave(Fade *f, int frame)

@@ -1127,11 +1127,11 @@ static void draw_rank_table(SelectState *st, float x, float y,
 
     ezSetBlend(9, 6);
     if (st->rankpanel_m)
-        draw_texture(st->rankpanel_m, x - 72.0f - 41.0f + dx, y - 21.0f,
+        draw_texture(st->rankpanel_m, x - 72.0f + dx, y - 48.0f,
                      0.0f, 0.0f, col);
     ezSetBlend(2, 2);
     if (st->rankpanel)
-        draw_texture(st->rankpanel, x - 72.0f - 41.0f + dx, y - 21.0f,
+        draw_texture(st->rankpanel, x - 72.0f + dx, y - 48.0f,
                      0.0f, 0.0f, col);
 
     /* HOW MANY ROWS IS THE TABLE'S, NOT THE DATA'S. drawRankTable @0x4332xx
@@ -1147,7 +1147,7 @@ static void draw_rank_table(SelectState *st, float x, float y,
             if (ch && ch != ' ' && ch < 128 && st->rankmap[ch] >= 0 &&
                 st->rankglyph[(int)st->rankmap[ch]])
                 draw_texture(st->rankglyph[(int)st->rankmap[ch]],
-                             wx - 41.0f + dx, ry + 17.0f, 16.0f, 16.0f,
+                             wx + dx, ry - 10.0f, 16.0f, 16.0f,
                              col);
             wx -= 8.0f;
         }
@@ -1162,7 +1162,7 @@ static void draw_rank_table(SelectState *st, float x, float y,
 
                 if (d >= 0 && st->rankglyph[26 + d])
                     draw_texture(st->rankglyph[26 + d],
-                                 (wx - 55.0f) - 41.0f + dx, y + 31.0f,
+                                 (wx - 55.0f) + dx, y + 4.0f,
                                  16.0f, 16.0f, col);
                 wx += 8.0f;
                 div = div / 10;
@@ -1766,7 +1766,10 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
          * eight out of rank_<mode>_<chart>.bin - where a keys page's
          * drawCourseRankTable reads per-course, per-stage rows the port has
          * no model for. Same slot, same ease, the data it has. */
-        if (st->rank_bright > 0) {
+        /* Drawn at every brightness, as the original does: fully out it is
+         * an invisible quad at x 717, off the 640 screen, but it is in the
+         * draw list (ranking5k, select frames 0..900). */
+        {
             int radio = (ez2_mode_from_name(mode_name) >= EZ2_MODE_5RADIO &&
                          ez2_mode_from_name(mode_name) <= EZ2_MODE_14RADIO);
 
@@ -2555,6 +2558,15 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     expired = 0;                  /* nothing at this tier: stay */
             }
         }
+        /* Phase 7 (the confirm's fade) shrinks the ranking slide every tick,
+         * unconditionally - update2 @0x446540's own tail after the eyecatch
+         * loads: f_20c69c -= 25, f_20c698 -= 0x19. The port's phase-1 arm
+         * raises rank_on each tick, so the leave clears it after input and
+         * before the draw, where the ease reads it. Measured on ranking5k:
+         * the panel left at 25 px a frame from the confirm on the original
+         * and sat at rest on the port. */
+        if (fd.leave_at >= 0)
+            st->rank_on = 0;
         draw_select(db, st, &wheel, mode_name, stage, rounds,
                     layout, phase, root, frames);
         timefont_draw((phase == 1 && expired) ? sub : secs);

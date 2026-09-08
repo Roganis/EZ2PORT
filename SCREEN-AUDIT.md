@@ -584,8 +584,25 @@ a chart from its note list (`gen_play.py`). What a silent and a played
   port (x 63/90/213 against 64/91/214). The port leaves mode select 74
   frames after the confirm, the original 430: the original's leaving
   slide-out and intro state (audit findings 4 and 11) are what is missing.
+  **FIXED 2026-09-08** (title.c): the confirmed state holds 421 frames on
+  every original recording (201 in CV2), the plate on black once the
+  65-frame clip is done - f9434 counts one a tick under the streamed
+  voice, not the decomp's 0x14. The mode screen is now 550 frames on
+  both sides. The countdown was also a frame late (39 at frame 85, the
+  original's 84) and its digits a column left: the clock starts at frame
+  24 and the digits sit at 569/591. The title's frame 0 was a black
+  fade-in the original does not have; removed. Mode pixel diff 3.14 ->
+  0.81.
 * **SONG SELECT.** The ranking panel's text sits 41 px left and 27 px low
-  on the port (glyph rows at x 503.5 y 168.5 against 544.5 / 141.5). The
+  on the port (glyph rows at x 503.5 y 168.5 against 544.5 / 141.5).
+  **FIXED 2026-09-08** (select.c): the panel, name rows and score rows
+  moved 41 right and 27 up; the panel rests at 504,103 on both sides and
+  its slide-in from 717 matches frame for frame (ease and alpha, frames
+  901-918 of ranking5k). Two more differences found and fixed with it:
+  the original draws the panel at every brightness (an invisible quad at
+  x 717 while it is out) and slides it out at 25 px a frame from the
+  confirm (state 7's unconditional shrink); the port gated the draw on
+  brightness and left the panel up through the fade. The
   disc art and its masks sit 1.2 px high (y 142.7 against 143.9). The
   first tab reads CUSTOM where the original reads OTH. Key 1 opens the
   difficulty page and a second key 1 starts the stage on both sides; both

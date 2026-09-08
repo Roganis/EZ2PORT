@@ -543,7 +543,7 @@ typedef struct {
  * for FADE_OUT_FRAMES once something called fade_leave. */
 typedef struct {
     int leave_at;                  /* frame the screen decided to end, or -1 */
-    int in_frames, out_frames;     /* 0 = the defaults above; a ScrFader's own
+    int in_frames, out_frames;     /* 0 = the defaults above, < 0 = no fade-in; a ScrFader's own
                                       step is 256/step frames (@0x450420) */
 } Fade;
 

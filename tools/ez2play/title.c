@@ -557,6 +557,11 @@ int run_title(const char *root, const char *exe, const char *shot,
                loop != 0, logo != 0, press != 0, outro != 0);
 
     fade_reset(&fd);
+    /* THE TITLE DOES NOT FADE IN. Its first frame is fully lit on the
+     * original - measured 2026-09-08 (tools/oracle): frame 0 of the title
+     * screen draws the logo, the prompt and the copyright at full colour
+     * where this ramped from black for twelve frames. */
+    fd.in_frames = -1;
 
     while (ezPlatformPump()) {
         EzInputEvent ev[32];
@@ -881,7 +886,19 @@ static int run_mode_hold(const char *root, int mode_index,
     }
     if (!clip)
         return 1;
-    rc = run_clip_screen(clip, snd[0] ? snd : 0, 0, 0, frame_limit, shot);
+    /* HOW LONG STATE 3 LASTS - MEASURED, NOT THE DECOMP'S PUMP. Every
+     * original recording holds this state for exactly 421 frames from the
+     * frame the digits vanish to the song select's first (201 in CV2):
+     * course5k, play5k, play7k..play14k, catch, ruby, scratch, street,
+     * ranking5k, silent3 all agree. That is f9434 counting ONE a tick under
+     * the streamed voice (the ranking's 420-tick interlude, above), to the
+     * 0x1a4 / 0xc8 bound and out on the tick after; update2 @0x44c860 is an
+     * 80% match and its `+= 0x14` reading would leave in 21 frames. The clip
+     * itself is 65 frames (its own header), so its last frame - the plate on
+     * black - is what holds for the other 356. */
+    rc = run_clip_screen(clip, snd[0] ? snd : 0,
+                         mode_index == (int)EZ2_MODE_CV2 ? 201 : 421,
+                         0, frame_limit, shot);
     ez2_bga_clip_free(clip);
     return rc;
 }
@@ -1108,9 +1125,13 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
         EzInputEvent ev[32];
         int nev, k;
         /* f95d8, seeded 0x28 by the ctor, and m44b750 @0x44b750 runs only
-           from state 1 - AFTER the 25-frame fade-in - so the clock starts
-           there (SCREEN-AUDIT.md 2.8). */
-        int clock = frames - 25 < 0 ? 0 : frames - 25;
+           from state 1 - AFTER the fade-in - so the clock starts there
+           (SCREEN-AUDIT.md 2.8). Measured: the original shows 39 from frame
+           84 of the screen, i.e. the timer's sixtieth tick is in frame 84's
+           update, so its first is frame 24's - the fade reaches its cap on
+           the 24th step and state 1 ticks that same frame. 25 put the
+           port's every second one frame late (play5k_hits, 2026-09-08). */
+        int clock = frames - 24 < 0 ? 0 : frames - 24;
         int secs = 40 - clock / 60;
 
         lights_frame(EZ2_LIGHTS_MODESELECT, 0);
@@ -1261,12 +1282,17 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             }
             draw_texture(cateSpecial, 471.0f, 403.0f, 0.0f, 0.0f, 0x66666666);
         }
-        /* The countdown, top right - update's own coordinates and size. */
+        /* The countdown, top right - update's own coordinates and size.
+         * The original's digit quads start on column 568 (the drawRect
+         * family's whole-pixel vertex, x - 1 of 569); this draw's texture
+         * family sits one pixel left at 568, so the x is 569/591 - measured
+         * 2026-09-08 (tools/oracle: the port's digits one column left of
+         * the original's on every mode-select frame). */
         if (timeFont[secs / 10 % 10])
-            draw_texture(timeFont[secs / 10 % 10], 568.0f, 20.0f, 32.0f,
+            draw_texture(timeFont[secs / 10 % 10], 569.0f, 20.0f, 32.0f,
                          32.0f, 0xffffffff);
         if (timeFont[secs % 10])
-            draw_texture(timeFont[secs % 10], 590.0f, 20.0f, 32.0f, 32.0f,
+            draw_texture(timeFont[secs % 10], 591.0f, 20.0f, 32.0f, 32.0f,
                          0xffffffff);
         ezSetBlend(5, 6);
 
