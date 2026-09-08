@@ -747,7 +747,18 @@ latency (corrected since: 0 ms, KOOL 110 / MISS 0). Then:
   191.5..447.5 x 7.5..71.5 and the `gauge_#` percentage digits at 239.5,
   22.5. The port draws the 5K field and gauge in the 5K place (audit
   finding 6 extends from the effector panel to the whole field). (The score-digit offset reported here was the same pairing artefact as
-  5K's - retracted.)
+  5K's - retracted.) **FIXED 2026-09-08** (ez2/pvi.c, scene/skin.c,
+  play.c): the Ruby style's .pvi has TWO [GrooveLight] sections (1p_left
+  at -8 with the pulsing 1pGrvLight, and 1p_right at 232 with no front)
+  and the parser kept only the last - the original's m429400 appends
+  each to a list; and a [RubyGauge] section the port did not read:
+  RubyGauge.str (gaugebck under its gaugebcm mask) at its HotSpot and
+  MaxItem 32x32 items from Coord 240,23, every item the same frame,
+  cycleFrame with MaxFrame steps on the chart's beat (gauge_0 for half
+  the beat, 1 and 2 a quarter each - measured), opaque 2/1. The play
+  screen also carries the OTHER side's wait plate for a lone player in
+  Ruby, Street and 7Street (ShowCredit's b10, showcreditsetup.cpp:60).
+  Ruby chart draw match 47% -> 71%; the field now pairs plate for plate.
 * **RESULT.** The original's mode icon (`icon_rubymix`, 499.5..627.5 x
   23.5..55.5) is the port's `tt_stage_0` plate; the `place_#` plate
   (1ST PLACE) is missing; the grade is `rank_s3` on the original (silver)
