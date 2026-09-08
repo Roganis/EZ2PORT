@@ -44,8 +44,10 @@ int run_channel_select(const char *root, const char *mode_name,
      * cursor by thirds (update2's radio arm); then CourseLayout.str,
      * info_Panel.str parked on frame 15, and drawRankTable at (120,89)
      * with eight rows 37 apart (SCREEN-AUDIT.md 4.6-4.8). */
-    EzTexture *discs[64], *mask = 0;
-    ez2_bga_clip *layout = 0, *infopanel = 0;
+    EzTexture *discs[128], *mask = 0;   /* 5radio lists 86 courses */
+    ez2_bga_clip *layout = 0, *infopanel = 0, *info_u = 0, *info_d = 0;
+    ez2_bga_clip *seat1 = 0, *wait2 = 0;
+    int info_up = 0;           /* f_20c0e0: 1 after an upward move */
     float scroll = 0.0f;
     int ndiscs = 0;
     /* The same 80 s clock as the song select (this IS the song select:
@@ -55,7 +57,7 @@ int run_channel_select(const char *root, const char *mode_name,
     RankArt art;
     ez2_mode_ranking mr;
     char pp[2048], rel[300];
-    int frames = 0, cur = 0, picked = 0, art_for = -1, prev_for = -1;
+    int frames = 0, cur = 0, picked = 0, art_for = -1, prev_for = -1, info_for = -1;
     int idle = 0;
     /* The hold-to-spin counters, one per direction - see the block in the
      * loop below for the rule they implement. */
@@ -74,7 +76,7 @@ int run_channel_select(const char *root, const char *mode_name,
     if (fam) {
         int i;
 
-        for (i = 0; i < courses->count && i < 64; i++) {
+        for (i = 0; i < courses->count && i < 128; i++) {
             snprintf(rel, sizeof rel, "system\\Channel_Disc\\%s\\%s.bmp", fam,
                      courses->courses[i].key);
             discs[i] = ezTextureLoad(rel);
@@ -84,8 +86,26 @@ int run_channel_select(const char *root, const char *mode_name,
     }
     if (ez2_vfs_resolve(root, "System\\SongSelect\\CourseLayout.str", pp, sizeof pp))
         layout = ez2_bga_clip_open(pp);
-    if (ez2_vfs_resolve(root, "System\\SongSelect\\info_Panel.str", pp, sizeof pp))
+    /* The ctor @0x435390 changes into System\Channel_Info\common\ for
+     * info_Panel.str (and info_u/info_d): the port looked under SongSelect
+     * and drew no panel (tt_course_info_panel, its mask and tt_hud_line_g
+     * are that chart's layers - measured on course5k). */
+    if (ez2_vfs_resolve(root, "System\\Channel_Info\\common\\info_Panel.str", pp, sizeof pp))
         infopanel = ez2_bga_clip_open(pp);
+    /* THE COURSE'S PLATE RIDES info_u.str / info_d.str - m_20d164 / m_20d380,
+     * cell 1 set to the channel's info texture (songselectinput.cpp:1982),
+     * info_d after an upward move (f_20c0e0 = 1), info_u after a downward
+     * one or at rest (0). Measured: '5d' 512x256 at 92.5,126.5 additive on
+     * the original; the port blitted it at 24,96 alpha-blended. */
+    if (ez2_vfs_resolve(root, "System\\Channel_Info\\common\\info_u.str", pp, sizeof pp))
+        info_u = ez2_bga_clip_open(pp);
+    if (ez2_vfs_resolve(root, "System\\Channel_Info\\common\\info_d.str", pp, sizeof pp))
+        info_d = ez2_bga_clip_open(pp);
+    /* The seat plates and the other side's wait, as on every song select. */
+    if (ez2_vfs_resolve(root, "system\\Common\\1Player.str", pp, sizeof pp))
+        seat1 = ez2_bga_clip_open(pp);
+    if (ez2_vfs_resolve(root, "system\\Common\\2PLAYERWait.str", pp, sizeof pp))
+        wait2 = ez2_bga_clip_open(pp);
     /* NO MOVIE HERE. `bg/SongSelect_BG.spv` sits beside the clip
      * and the port used to draw it behind - but `songselect_bg.str`
      * is 75 opaque 512x512 `loop####` frames over the whole screen
@@ -228,8 +248,22 @@ int run_channel_select(const char *root, const char *mode_name,
 
             ez2_bga_clip_draw(infopanel, frames < n ? frames : (n > 15 ? 15 : n - 1));
         }
-        if (info)
-            draw_texture(info, 24.0f, 96.0f, 0.0f, 0.0f, 0xffffffff);
+        {
+            ez2_bga_clip *ic = info_up ? info_d : info_u;
+
+            if (ic && ez2_bga_clip_frames(ic) > 0) {
+                if (info_for != cur) {
+                    snprintf(rel, sizeof rel, "system\\Channel_info\\%s\\%s.bmp",
+                             fam ? fam : "", courses->courses[cur].key);
+                    if (info_u) ez2_bga_clip_set_texture(info_u, 1, 0, rel);
+                    if (info_d) ez2_bga_clip_set_texture(info_d, 1, 0, rel);
+                    info_for = cur;
+                }
+                ez2_bga_clip_draw(ic, frames % ez2_bga_clip_period(ic));
+            } else if (info) {
+                draw_texture(info, 24.0f, 96.0f, 0.0f, 0.0f, 0xffffffff);
+            }
+        }
         (void)disc;
 
         /* drawRankTable(120, 89): eight rows, 37 apart - BEHIND THE RANK
@@ -255,16 +289,23 @@ int run_channel_select(const char *root, const char *mode_name,
             rank_bright -= 0x19;
             if (rank_bright <= 1) rank_bright = 0;
         }
-        if (rank_bright > 0) {
-            int r;
-            for (r = 0; r < 8; r++)
-                rank_row(&art, &mr, 120.0f + rank_slide - 213.0f,
-                         89.0f + (float)r * 37.0f, r, 0, rank_bright);
+        /* Drawn at every brightness, as drawRankTable is (the original's
+         * panel and glyphs are in the list at alpha 0, parked at x -206). */
+        {
+            select_rank_table_draw(root, mode_name, courses->courses[cur].key,
+                                   120.0f, 89.0f, rank_slide - 213.0f,
+                                   rank_bright);
+            (void)art; (void)mr;
         }
 
         /* No caption, no legend: the level is not drawn on this page, only
          * published on confirm (SCREEN-AUDIT.md 4.17). */
         timefont_draw(secs);
+        credit_plate_draw(root);
+        if (seat1 && ez2_bga_clip_frames(seat1) > 0)
+            ez2_bga_clip_draw(seat1, frames % ez2_bga_clip_period(seat1));
+        if (!g_p2_join && wait2 && ez2_bga_clip_frames(wait2) > 0)
+            ez2_bga_clip_draw(wait2, frames % ez2_bga_clip_period(wait2));
         draw_fade(fade_level(&fd, frames));
         ezEndFrame();
         if (frame_limit > 0 && frames == frame_limit - 1)
@@ -301,6 +342,7 @@ int run_channel_select(const char *root, const char *mode_name,
             }
             if (step) {
                 cur = (cur + courses->count + step) % courses->count;
+                info_up = step < 0;          /* f_20c0e0: 1 after an upward move */
                 idle = 0;
                 if (snd_move) {
                     ezSoundStop(snd_move);
@@ -359,6 +401,10 @@ int run_channel_select(const char *root, const char *mode_name,
     if (mask) ezTextureFree(mask);
     ez2_bga_clip_free(layout);
     ez2_bga_clip_free(infopanel);
+    ez2_bga_clip_free(info_u);
+    ez2_bga_clip_free(info_d);
+    ez2_bga_clip_free(seat1);
+    ez2_bga_clip_free(wait2);
     /* Phases 8/9 for the radio family: the channel's eyecatch with the
      * Stage_1 plate before the first stage (update2:955-985). */
     if (picked && ezPlatformPump())

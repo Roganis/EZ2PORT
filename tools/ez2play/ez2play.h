@@ -743,6 +743,10 @@ int run_mode_interlude(const char *root, const char *mode_name, int frame_limit,
 void rank_art_load(RankArt *a);
 void rank_art_free(RankArt *a);
 void rank_row(const RankArt *a, const ez2_mode_ranking *mr, float x, float y, int c, int white, int alpha);
+/* The song select's drawRankTable for another screen (the course wheel). */
+void select_rank_table_draw(const char *root, const char *mode_name,
+                            const char *key, float x, float y, float dx,
+                            int bright);
 int run_ranking_screen(const char *root, const char *mode_name, long session_score, int frame_limit, const char *shot);
 const char *radio_family(ez2_mode m);
 int run_channel_select(const char *root, const char *mode_name, const ez2_stageini *courses, const ez2_course **out, int frame_limit, const char *shot, int auto_go);

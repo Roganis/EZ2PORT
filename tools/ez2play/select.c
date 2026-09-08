@@ -1094,8 +1094,16 @@ static void select_songrank(SelectState *st, const char *root)
  * `st->ranktab`, the radio wheel's. */
 static void draw_rank_table(SelectState *st, float x, float y,
                             float dx, int bright, int rows,
-                            const ez2_ranking *five)
+                            const ez2_ranking *five, int radio)
 {
+    /* TWO TABLES, TWO ORIGINS. drawRankTable @0x4332xx (the radio wheel's,
+     * songselect.cpp:713) places everything at `x - 41` with the rows at
+     * ry + 17 and the scores at y + 31; drawCourseRankTable (the keys
+     * pages', :782) has no -41 and sits 27 higher. Measured both:
+     * course5k parks the radio panel at -206.5,67.5 with glyph rows at
+     * 105.5; play5k_hits rests the keys panel at 504,103 with rows at 141. */
+    const float ox = radio ? 41.0f : 0.0f;
+    const float oy = radio ? 27.0f : 0.0f;
     unsigned int col = ((unsigned int)bright << 24) |
                        ((unsigned int)bright << 16) |
                        ((unsigned int)bright <<  8) |
@@ -1112,9 +1120,11 @@ static void draw_rank_table(SelectState *st, float x, float y,
 
         st->rank_tried = 1;
         st->rankpanel_m =
-            ezTextureLoad("System\\SongSelect\\Rank\\p_Rank_panel_mask.bmp");
+            ezTextureLoad((radio ? "System\\SongSelect\\radio_rank\\p_Rank_panel_mask.bmp"
+                          : "System\\SongSelect\\Rank\\p_Rank_panel_mask.bmp"));
         st->rankpanel =
-            ezTextureLoad("System\\SongSelect\\Rank\\p_Rank_panel.bmp");
+            ezTextureLoad((radio ? "System\\SongSelect\\radio_rank\\p_Rank_panel.bmp"
+                          : "System\\SongSelect\\Rank\\p_Rank_panel.bmp"));
         for (i = 0; i < 128; i++)
             st->rankmap[i] = -1;
         for (i = 0; i < 48 && order[i]; i++) {
@@ -1127,11 +1137,11 @@ static void draw_rank_table(SelectState *st, float x, float y,
 
     ezSetBlend(9, 6);
     if (st->rankpanel_m)
-        draw_texture(st->rankpanel_m, x - 72.0f + dx, y - 48.0f,
+        draw_texture(st->rankpanel_m, x - 72.0f - ox + dx, y - 48.0f + oy,
                      0.0f, 0.0f, col);
     ezSetBlend(2, 2);
     if (st->rankpanel)
-        draw_texture(st->rankpanel, x - 72.0f + dx, y - 48.0f,
+        draw_texture(st->rankpanel, x - 72.0f - ox + dx, y - 48.0f + oy,
                      0.0f, 0.0f, col);
 
     /* HOW MANY ROWS IS THE TABLE'S, NOT THE DATA'S. drawRankTable @0x4332xx
@@ -1147,7 +1157,7 @@ static void draw_rank_table(SelectState *st, float x, float y,
             if (ch && ch != ' ' && ch < 128 && st->rankmap[ch] >= 0 &&
                 st->rankglyph[(int)st->rankmap[ch]])
                 draw_texture(st->rankglyph[(int)st->rankmap[ch]],
-                             wx + dx, ry - 10.0f, 16.0f, 16.0f,
+                             wx - ox + dx, ry - 10.0f + oy, 16.0f, 16.0f,
                              col);
             wx -= 8.0f;
         }
@@ -1162,7 +1172,7 @@ static void draw_rank_table(SelectState *st, float x, float y,
 
                 if (d >= 0 && st->rankglyph[26 + d])
                     draw_texture(st->rankglyph[26 + d],
-                                 (wx - 55.0f) + dx, y + 4.0f,
+                                 (wx - 55.0f) - ox + dx, y + 4.0f + oy,
                                  16.0f, 16.0f, col);
                 wx += 8.0f;
                 div = div / 10;
@@ -1784,12 +1794,12 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             if (radio)
                 draw_rank_table(st, 120.0f, 89.0f,
                                 st->rank_slide - 213.0f, st->rank_bright, 8,
-                                0);
+                                0, 1);
             else {
                 select_songrank(st, root);
                 draw_rank_table(st, 577.0f, 152.0f,
                                 213.0f - st->rank_slide, st->rank_bright, 5,
-                                &st->songrank);
+                                &st->songrank, 0);
             }
         }
 
@@ -2134,6 +2144,28 @@ static void select_eyecatch(const char *root, const char *song_key,
 }
 
 static ez2_bga_clip *seat_p1, *seat_p2, *wait_p2;   /* the seat plates, see run_select */
+
+/* THE RADIO WHEEL'S RANK TABLE IS THE SAME drawRankTable(120, 89): the
+ * course wheel runs on the song select's class, and its table is the keys
+ * page's own drawer with the course's ranking (loadRankingFile on every
+ * move). The channel screen used to draw a different art set (nrf/scfont
+ * glyphs on white_entry rows); measured on course5k the original parks
+ * p_rank_panel at -206.5 and srf glyph rows at -166.5.. - exactly what
+ * draw_rank_table gives at (120, 89) with dx = slide - 213. A file-static
+ * state of its own: the drawer loads its glyphs and panel lazily. */
+void select_rank_table_draw(const char *root, const char *mode_name,
+                            const char *key, float x, float y, float dx,
+                            int bright)
+{
+    static SelectState cst;
+    static char loaded_key[128];
+
+    if (key && strcmp(loaded_key, key) != 0) {
+        ez2_mode_ranking_load(root, mode_name, key, 0, &cst.ranktab);
+        snprintf(loaded_key, sizeof loaded_key, "%s", key);
+    }
+    draw_rank_table(&cst, x, y, dx, bright, 8, 0, 1);
+}
 
 int run_select(ez2_songdb *db, const ez2_songdb *full,
                       const char *root,

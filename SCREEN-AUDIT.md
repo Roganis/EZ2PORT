@@ -836,7 +836,16 @@ over 738 frames) and an `eff_temp` plate; the course plate (`5d`) sits at
 23.5,95.5 (69 px left, 31 px high) fully opaque and none of the rest:
 10.7% of draws match, mean pixel difference 36. The port also runs an
 `eyecatch` screen between the wheel and the stage that the original does
-not have as a screen of its own.
+not have as a screen of its own. **FIXED 2026-09-08** (title.c, select.c):
+the info panel chart lives in System\Channel_Info\common (the port looked
+under SongSelect and drew none), the course plate rides info_u.str /
+info_d.str with the channel's plate in cell 1 (info_d after an upward
+move), the radio rank table is the song select's own drawRankTable(120,
+89) - lent through select_rank_table_draw, with the RADIO origin (x - 41,
+rows +27, the 128x512 radio_rank panel) the keys table does not have -
+drawn at every brightness, the seat plates and credit plate draw, and
+the disc array's cap of 64 hid the 5radio list's last courses (86). Draw
+match 13% -> 93%; what is left is the parked effector layer at x 827.
 
 ### The operator test menu
 
