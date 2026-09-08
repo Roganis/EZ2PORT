@@ -954,6 +954,42 @@ The wheel is 738 frames on both sides now, and it opens under the
 Mode_Outro plate like the song select (the same clip, cells 4/5, drawn
 above the fade); its pixel difference fell from 26.5 to 4.3.
 
+### The flavour screens' credit plate, and what the RESULT's gap really is
+
+**The mode intro scored exactly 66.6% in every run that had one, and the
+whole of it was one missing pair of draws.** The original carries the
+credit overlay there - credits_mask + freeplay at (191,439) on all 460
+frames - and so does the ranking's interlude, measured on ranking5k's
+tail. The port drew neither. With three draws a frame on the original
+against the port's one, 66.6% is arithmetic rather than a coincidence,
+which is what made the figure identical across runs. Measured after:
+catch's mode intro 66.6% -> 85.7%, and ranking5k's ranking - which the
+interlude folds into - 92.5% -> 92.9%.
+
+The plate is NOT universal on these screens and the flag is per screen:
+the health warning compares pixel-identical with ONE draw and the select's
+exit eyecatch has two, so neither carries it. The original gives every
+screen its own ShowCredit, which is why this is a list and not a rule.
+
+**The result screen's 67-80% is not a drawing defect at all.** Its diff is
+15,525 small-font and 12,075 big-font glyphs, on both sides, at exactly
+the same rectangles - the port's NUMBERS differ. So do the grade plate
+(rank_s2 against rank_a), the place (1 against 2) and the all-combo
+badge, all of which follow from them. On play5k_hits the original judged
+KOOL 106 / COOL 0 / MISS 4 where the port judged KOOL 87 / COOL 23 /
+MISS 0 from the same scripted presses. That is a judgement-window or
+input-latency question and it belongs to GAMEPLAY-AUDIT.md, not here; the
+result screen will follow it without being touched. The one thing on that
+screen that is drawing is `tt_result_round`, one pixel left.
+
+**And the mode select's 75% is invisible furniture, like the song
+select's.** Its diff is three `tt_modeselect_notice` draws a frame (one of
+them zero pixels wide, the other two parked at x 645 with alpha 0), the
+mode plates the wheel keeps off-screen at x -449 and 575 at alpha 0, and
+the original's fade quad against the port's fill. Frame 549 of that screen
+compares **pixel-identical, 0.0% off**, and frame 0 is 0.4% off. Nothing
+to do there; the score is the metric's floor and not a defect.
+
 ### The READY screen and the effector panel - FIXED 2026-09-08
 
 Three faults, found on play10k_hits (its READY screen was the worst on

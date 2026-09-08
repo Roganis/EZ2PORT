@@ -131,7 +131,17 @@ when its READY count ends), the script waits on `screen chart`, and from
 there it advances by elapsed 60 Hz time rather than by presents - the
 play screen is keyed on the clock, and under a loaded GPU the original
 held 53 fps against the pacer's 60, which drifted frame-stamped presses
-off their notes. Frames re-base at `chart` in the recordings too, so the
+off their notes.
+
+THE PORT'S MARK IS LATCHED, and has to be: `ready_frame` is derived from
+the wall clock, so a single long frame steps it past the count's last one
+and an equality test never fires at all. When that happened the whole
+stage recorded as one `play` screen - 6782 frames of it on a catch run,
+with no `chart` at all - and the comparer paired a chart against a READY
+count, which reads as a collapse across every screen after it rather than
+as the recording fault it is.
+
+Frames re-base at `chart` in the recordings too, so the
 comparer pairs play frames from the same note-clock zero on both sides
 (the zero falls at play frame 316 on the original and 380 on the port;
 SCREEN-AUDIT.md, the READY count).

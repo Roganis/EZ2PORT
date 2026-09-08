@@ -1073,7 +1073,7 @@ int run_warning(const char *root, int frame_limit, const char *shot)
         return 1;
     }
     {
-        int rc = run_clip_screen(clip, 0, 0, 0, frame_limit, shot);
+        int rc = run_clip_screen(clip, 0, 0, 0, frame_limit, shot, 0);
 
         ez2_bga_clip_free(clip);
         return rc;

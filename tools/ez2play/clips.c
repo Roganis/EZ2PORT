@@ -11,9 +11,18 @@
  * Play one clip at its own 60 Hz until it ends, START skips it. Returns 0
  * only when the window closed. The optional sound is the clip's own (.ssf
  * beside it, or the sample the matched ctor names). */
+/* `credit_root`, when given, is the game tree and the screen carries the
+ * credit overlay. It is NOT universal: the original gives each screen its own
+ * ShowCredit and the flavour screens differ. Measured - the mode intro draws
+ * credits_mask + freeplay at (191,439) on all 460 of its frames and so does
+ * the ranking's interlude, while the health warning is pixel-identical with
+ * ONE draw and the select's exit eyecatch has two. The port drew none of
+ * them, which is the whole of the mode intro's 66.6%: three draws a frame on
+ * the original against one on the port. */
 int run_clip_screen(ez2_bga_clip *clip, const char *sound_path,
                            int hold, int skippable,
-                           int frame_limit, const char *shot)
+                           int frame_limit, const char *shot,
+                           const char *credit_root)
 {
     g_screen = "clip"; trace_screen();
     int frames = 0, total = ez2_bga_clip_frames(clip);
@@ -60,6 +69,8 @@ int run_clip_screen(ez2_bga_clip *clip, const char *sound_path,
         fill_screen(0xff000000);
         ez2_bga_clip_draw(clip, (total > 0 && frames >= total) ? total - 1
                                                                 : frames);
+        if (credit_root)
+            credit_plate_draw(credit_root);
         ezEndFrame();
         if (last > 0 && frames == last - 1)
             take_shot(shot);
@@ -91,7 +102,7 @@ int run_clip_screen(ez2_bga_clip *clip, const char *sound_path,
 static int run_mode_clip(const char *root, const char *mode_name,
                          const char *str_ref, const char *snd_path,
                          int hold, int skippable,
-                         int frame_limit, const char *shot)
+                         int frame_limit, const char *shot, int credit)
 {
     char path[2048], img[2048];
     ez2_bga_clip *clip;
@@ -119,7 +130,8 @@ static int run_mode_clip(const char *root, const char *mode_name,
         ez2_bga_clip_set_texture(clip, 5, 0, img);
     }
 
-    rc = run_clip_screen(clip, snd_path, hold, skippable, frame_limit, shot);
+    rc = run_clip_screen(clip, snd_path, hold, skippable, frame_limit, shot,
+                         credit ? root : 0);
     ez2_bga_clip_free(clip);
     return rc;
 }
@@ -169,7 +181,7 @@ int run_mode_intro(const char *root, const char *mode_name,
      * no input read (SCREEN-AUDIT.md 2.3). */
     return run_mode_clip(root, mode_name,
                          "system\\modeselect\\VF_ModeInout\\Mode_Intro.str",
-                         snd[0] ? snd : 0, 460, 0, frame_limit, shot);
+                         snd[0] ? snd : 0, 460, 0, frame_limit, shot, 1);
 }
 
 /* THE RANKING'S INTERLUDE - RankingDirector states 5/6 (rankingtick.cpp:
@@ -191,7 +203,7 @@ int run_mode_interlude(const char *root, const char *mode_name,
         snd[0] = 0;
     return run_mode_clip(root, mode_name,
                          "system\\modeselect\\VF_ModeInout\\Mode_Intro.str",
-                         snd[0] ? snd : 0, 420, 0, frame_limit, shot);
+                         snd[0] ? snd : 0, 420, 0, frame_limit, shot, 1);
 }
 
 /* THE IN-GAME COURSE WHEEL - a pool course's between-stage pick, on

@@ -932,6 +932,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     double entry_at = -1.0, entry_ms = 0.0;
     int entry_tick = 0;
     int fx_prev_tick = 0;        /* what the effector panel has already spent */
+    int chart_marked = 0;        /* the oracle's chart mark, raised once */
     int stage_failed = 0;
 
     /* BEFORE ANYTHING READS AN OPTION. See the declaration above.
@@ -1832,8 +1833,17 @@ int play_chart(const PlayOpts *o, PlayResult *res)
              * sat 3-5 px (a sub-frame) ahead of the original's at the same
              * recorded time. Marking on the count's last frame puts the two
              * marks in the same relation to their zeros within a few ms. */
-            if (ready_frame == ready_total - 1 && getenv("EZ2_ORACLE_OUT"))
-                ezOracleScreen("chart");       /* the oracle's chart pseudo-screen */
+            /* AND IT IS LATCHED, NOT AN EQUALITY. `ready_frame` is derived
+             * from the wall clock, so one long frame steps it past the
+             * count's last and the mark was never raised at all - the whole
+             * stage then recorded as one `play` screen and the comparer
+             * paired a chart against a READY count (measured on
+             * playcatch_hits: 6782 frames of "play" and no "chart"). */
+            if (!chart_marked && ready_frame >= ready_total - 1 &&
+                getenv("EZ2_ORACLE_OUT")) {
+                chart_marked = 1;
+                ezOracleScreen("chart");   /* the oracle's chart pseudo-screen */
+            }
             if (ready_frame >= ready_total) {
                 counting = 0;
                 /* for the screen oracle: which recorded frame is the chart's

@@ -768,7 +768,7 @@ void timecount_play(const char *root);
 void timefont_free(void);
 int run_select(ez2_songdb *db, const ez2_songdb *full, const char *root, const char *mode_name, SelectState *st, ez2_song_chart *out, int frame_limit, const char *shot, int auto_pick, int stage, int rounds);
 int run_result(const PlayResult *r, const char *player, const char *root_for_result, int frame_limit, const char *shot, int stage, int rounds);
-int run_clip_screen(ez2_bga_clip *clip, const char *sound_path, int hold, int skippable, int frame_limit, const char *shot);
+int run_clip_screen(ez2_bga_clip *clip, const char *sound_path, int hold, int skippable, int frame_limit, const char *shot, const char *credit_root);
 int run_mode_intro(const char *root, const char *mode_name, int frame_limit, const char *shot);
 int run_mode_interlude(const char *root, const char *mode_name, int frame_limit, const char *shot);
 void rank_art_load(RankArt *a);
