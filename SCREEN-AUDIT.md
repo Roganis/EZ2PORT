@@ -807,6 +807,12 @@ port would have ended the stage at the song's end as it does elsewhere.
 The original ended in 952 frames only because its presses missed
 (the `chart` anchor fires 198 frames late in CV2) and its gauge died.
 What remains open on CV2 is the oracle's anchor, not the port.
+The CV2 SONG SELECT is its own screen with its own art (measured
+2026-09-08): a vertical list of 256x32 song-name plates at x -6 (y 52,
+130, 170, 209...), the 0-backpanel plates, a 64x64 time00 timer plate
+at 565,-1, ef_mask and cv2disc_mask; the port draws it with the keys
+select's layout (lv_ digits at y 211, time_ digits at 589,19). Draw
+match 44% / 30% on its two visits. Still to do, as a screen of its own.
 
 ### Three silent stages: when a stage ends
 
@@ -936,7 +942,17 @@ is the fruit's bottom); the catch panel fills all thirteen lanes with
 their bk colours (alpha 0) where the keys panel draws one overlay; its
 key panel is alpha-blended; and the credit plate is parked at y 668, off
 the screen, by the catch director. Verified against the recording in the
-next batch.
+next batch: catch chart draw match 37% -> 89%. Then (same day): the
+catch styles list MissStr before FailStr and CatchPanel::m4700f0 reads
+the five strings positionally (kool, cool, good, FAIL, MISS), so a
+dropped fruit - a MISS judge - shows the file's Fail.str plate; the
+parser is positional for those two now. The catch judgement plate rides
+the paddle (field x + paddle x - 280, gamepanels.cpp:4686); the fruit
+keeps variant 0 (no beat cycle); the catcher chart's first frame is
+bar0001; the disabled TargetBar draws nothing; a missed fruit keeps
+falling to the field's bottom (the port hid it at the paddle), and a
+note is dropped once its top edge passes the track's bottom, as the tap
+drawer does.
 
 ### ScratchMix
 

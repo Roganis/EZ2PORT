@@ -42,6 +42,9 @@ struct ez2_skin {
     LaneTex   lane[MAX_LANES];
     EzTexture *key_panel;
     EzTexture *light_back[EZ2_PVI_LIGHTS], *light_front[EZ2_PVI_LIGHTS];
+    /* Where the paddle drawer last put the catcher (field x + paddle x):
+     * the catch judgement plate rides it. */
+    float      paddle_anchor;
     /* [RubyGauge]: the BackStr chart and the item frames. */
     ez2_bga_clip *ruby_back;
     EzTexture *ruby_item[8];
@@ -461,6 +464,7 @@ void ez2_skin_draw_paddle(ez2_skin *s, float x, float half, int lane_count,
 
     left  = x0 + x - half;
     right = x0 + x + w;
+    s->paddle_anchor = x0 + x;
 
     ezSetCombiner(0);
     /* NO LIT-LANE FILL. This used to additively paint a 150px translucent
@@ -490,7 +494,9 @@ void ez2_skin_draw_paddle(ez2_skin *s, float x, float half, int lane_count,
              * target row. The port centred it on the paddle (+ w/2) at the
              * row itself: 28 right and 10 low, measured (SCREEN-AUDIT.md,
              * EZ2CATCH). */
-            ez2_bga_clip_draw_at(s->catcher_clip, (int)(s->frame % (unsigned)n),
+            /* One ahead: the update ticks m_28 before its first draw, so
+             * the original's first frame shows bar0001 (measured). */
+            ez2_bga_clip_draw_at(s->catcher_clip, (int)((s->frame + 1u) % (unsigned)ez2_bga_clip_period(s->catcher_clip)),
                                  x0 + x - 10.0f, jy - 11.0f);   /* 366.5 measured: one below the row less the half */
             return;
         }
@@ -653,6 +659,15 @@ void ez2_skin_draw_measure_span(ez2_skin *s, float y, float x, float w)
     if (s->measure[f])
         blit(s->measure[f], x, y - (float)s->pvi.measure.h * 0.5f,
              w, (float)s->pvi.measure.h, 0xffffffff, 2, 2);
+}
+
+float ez2_skin_lane_bottom(const ez2_skin *s, int lane)
+{
+    const ez2_pvi_track *t = track(s, lane);
+
+    if (!t)
+        return 480.0f;
+    return (float)(t->y + t->h);
 }
 
 float ez2_skin_note_h(const ez2_skin *s, int lane)
@@ -928,8 +943,9 @@ void ez2_skin_draw_bed(ez2_skin *s)
         blit(s->gauge_back, (float)s->pvi.gauge.back_x, (float)s->pvi.gauge.back_y,
              0.0f, 0.0f, 0xffffffff, 2, 1);
 
-    /* The target line. */
-    if (s->pvi.target.count > 0) {
+    /* The target line - only when the section is enabled (the catch style
+     * carries a disabled 1x1 TargetBar and the original draws nothing). */
+    if (s->pvi.target.count > 0 && s->pvi.target.enable) {
         const ez2_pvi_target *tb = &s->pvi.target.bars[0];
         /* One pixel above its Coord (bar_y), and ADDITIVE: the original's
          * target_bar_N quads are blend 2/2 (measured), not 5/6. */
@@ -1086,7 +1102,9 @@ void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top, int judg
      * over-correction. The reskin override (st.skin) still comes first
      * when set. */
     f = 0;
-    if (s->chart_beat > 0 && L->note_frames > 1) {
+    /* ...but not on the catch field: its fruit stays note_0 (measured on
+     * playcatch_hits; CatchPanel's note runs take no beat frame). */
+    if (s->chart_beat > 0 && L->note_frames > 1 && !s->catcher_clip) {
         f = (int)(((unsigned)s->chart_tick % (unsigned)s->chart_beat) * 6u /
                   (unsigned)s->chart_beat) - 1;
         if (f < 0)
@@ -1355,7 +1373,14 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
         int n = ez2_bga_clip_frames(c);
         int f = (int)((s->now - s->judge_at) / (1000.0 / 60.0));
         if (n > 0 && f < n)
-            ez2_bga_clip_draw_at(c, f, (float)s->pvi.judgment.hot_x,
+            /* THE CATCH PLATE RIDES THE PADDLE: CatchPanel's update
+             * (gamepanels.cpp:4686) puts its judgement chart at (f18 + f14
+             * - 280, f154c) - the field's x plus the paddle's, 280 left,
+             * at the section's own y. Measured: decision_fail at 111.5 with
+             * the bar at 93.5; the port drew it at the field's centre. */
+            ez2_bga_clip_draw_at(c, f,
+                                 (float)s->pvi.judgment.hot_x +
+                                 (s->catcher_clip ? s->paddle_anchor - 280.0f : 0.0f),
                                  (float)s->pvi.judgment.hot_y);
         else
             s->judge_active = -1;

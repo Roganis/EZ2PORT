@@ -14,6 +14,10 @@ typedef struct {
     unsigned char velocity, pan;
     unsigned tick;               /* the note's own time, in chart ticks */
     unsigned hold_ticks;
+    /* A catch fruit the paddle missed: judged, but still falling - the
+     * original draws it to the field's bottom (measured: fruit to y 478
+     * on playcatch_hits, none below the paddle on the port). */
+    unsigned char fell;
     double   hold_ms;
     unsigned char kind;          /* the record's kind byte - picks the hold's
                                     instalment step, see ez2/score.h */
@@ -522,7 +526,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
             PlayNote *n = &g_notes[i];
             float y, hold_top;
 
-            if (n->judged && n->hold_ticks == 0)
+            if (n->judged && n->hold_ticks == 0 && !n->fell)
                 continue;
             if (!ez2_skin_lane_enabled(g_skin, n->lane))
                 continue;
@@ -560,7 +564,12 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
                  * drawn from y - vh), so the same `f08 - vh > y` test lets
                  * a fruit in with its top two heights above the field
                  * (measured: 64-pixel fruit born at -128). */
-                if (hold_top > jy + 40.0f ||
+                /* And below: the tap drawer returns 0 once the note's top
+                 * edge passes the track's bottom (`yv >= f10 + f08`), 375
+                 * on 5K and 480 on the catch field - the port cut at the
+                 * judge row + 40, which dropped the falling fruit at the
+                 * paddle (measured: 19,600 note-frames against 12,300). */
+                if (hold_top - nh * 0.5f >= ez2_skin_lane_bottom(g_skin, n->lane) ||
                     y < top - nh * (g_catch_paddle ? 1.5f : 0.5f))
                     continue;
             }
@@ -576,7 +585,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
              * bottom) { h = bottom - capY; q3gate = 0; }`, shortening the
              * body and dropping the tail cap - and lets the top run off the
              * field. Clamping the head to the line is that same shortening. */
-            if (y > jy) y = jy;                 /* the head stops on the line */
+            if (y > jy && !g_catch_paddle) y = jy;   /* the head stops on the line - a fruit does not */
             {
                 const ez2_scroll *bs = scroll_for_lane(n->lane);
 
@@ -2270,6 +2279,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 if (catch_mode && !auto_play &&
                     (p->lane >= EZ2_MAX_LANES || !paddle_open[p->lane])) {
                     p->judged = 1;
+                    p->fell = 1;
                     ez2_score_apply(duo && lane_player[p->lane] ? &sc2 : &sc,
                                     EZ2_JUDGE_UNHIT, &ini);
                     ez2_skin_on_judge(g_skin, EZ2_JUDGE_UNHIT, p->lane, -1);

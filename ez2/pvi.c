@@ -214,8 +214,18 @@ static void apply(ez2_pvi *o, int sec, int idx, const char *k, const char *v)
         else if (ci_eq(k, "CoolStr")) str(v, o->judgment.cool, EZ2_PVI_PATH);
         else if (ci_eq(k, "GoolStr") || ci_eq(k, "GoodStr"))
                                       str(v, o->judgment.good, EZ2_PVI_PATH);
-        else if (ci_eq(k, "MissStr")) str(v, o->judgment.miss, EZ2_PVI_PATH);
-        else if (ci_eq(k, "FailStr")) str(v, o->judgment.fail, EZ2_PVI_PATH);
+        /* POSITIONAL, NOT BY NAME: CatchPanel::m4700f0 reads the five
+         * strings in file order into kool, cool, good, FAIL, MISS. The
+         * catch styles list MissStr before FailStr, so their Miss.str lands
+         * in the fail slot and Fail.str in the miss slot - which is why a
+         * dropped fruit (a MISS judge) shows decision_fail on the original.
+         * The keys styles list Fail before Miss and are unaffected. */
+        else if (ci_eq(k, "MissStr") || ci_eq(k, "FailStr")) {
+            if (o->judgment.fail[0] == 0)
+                str(v, o->judgment.fail, EZ2_PVI_PATH);
+            else
+                str(v, o->judgment.miss, EZ2_PVI_PATH);
+        }
         break;
     case S_JUDGMENTTEX:
         if (ci_eq(k, "Enable"))            o->judgment_tex.enable = atoi(v);

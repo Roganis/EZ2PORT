@@ -141,6 +141,9 @@ void ez2_skin_set_chart_pos(ez2_skin *s, int tick, int beat);
  * texture height above the field (`e->f08 - vh > y`), so the window a
  * note enters through is the sprite's own size. */
 float ez2_skin_note_h(const ez2_skin *s, int lane);
+/* The lane's bottom edge (Coord y + Size h): where the drawers drop a note
+ * whose top edge has passed it (`yv >= e->f10 + e->f08`). */
+float ez2_skin_lane_bottom(const ez2_skin *s, int lane);
 
 /* Layer 3: the readouts and effects - the gauge fill, score, max combo, the
  * combo clip, the judgement flash and the bombs. `gauge01` is 0..1. */
