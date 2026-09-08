@@ -778,9 +778,12 @@ void ez2_skin_draw_bed(ez2_skin *s)
     }
 
     /* The key panel bitmap and the groove light's back plate. */
+    /* OPAQUE, like 1p_left: the original draws 1p_panel, 1p_right and the
+     * gauge fill ONE/ZERO (measured 2/1 on play5k_hits); the port had them
+     * alpha-blended. */
     if (s->key_panel)
         blit(s->key_panel, (float)s->pvi.key_panel.x, (float)s->pvi.key_panel.y,
-             (float)s->pvi.key_panel.w, (float)s->pvi.key_panel.h, 0xffffffff, 5, 6);
+             (float)s->pvi.key_panel.w, (float)s->pvi.key_panel.h, 0xffffffff, 2, 1);
     if (s->light_back)
         blit(s->light_back, (float)s->pvi.light.x, (float)s->pvi.light.y,
              (float)s->pvi.light.w, (float)s->pvi.light.h, 0xffffffff, 2, 1);
@@ -802,7 +805,7 @@ void ez2_skin_draw_bed(ez2_skin *s)
     }
     if (s->gauge_back)
         blit(s->gauge_back, (float)s->pvi.gauge.back_x, (float)s->pvi.gauge.back_y,
-             0.0f, 0.0f, 0xffffffff, 5, 6);
+             0.0f, 0.0f, 0xffffffff, 2, 1);
 
     /* The target line. */
     if (s->pvi.target.count > 0) {
@@ -1036,7 +1039,14 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
     if (s->gauge_fill) {
         int gw = 0, gh = 0;
         float g = gauge01 < 0.0f ? 0.0f : (gauge01 > 1.0f ? 1.0f : gauge01);
-        float x0 = (float)s->pvi.gauge.gauge_x, y0 = (float)s->pvi.gauge.gauge_y;
+        /* ONE PIXEL RIGHT AND DOWN OF THE COORD, AND OPAQUE. The original
+         * draws the fill through KGraphics::m404660 @0x404660 - the crop
+         * quad whose half-texel bias lands on the wrong (shared) quad, so
+         * its vertices go out UNBIASED: GaugeCoord 190,53 is a quad from
+         * exactly 190.0 (measured: x 190.0, bottom 358.0, blend 2/1). The
+         * texture family's x - 0.5 is what the rest of this file draws with,
+         * so the fill takes + 1 here to land on the same pixels. */
+        float x0 = (float)s->pvi.gauge.gauge_x + 1.0f, y0 = (float)s->pvi.gauge.gauge_y + 1.0f;
         float xy[8], uv[4];
 
         ezTextureSize(s->gauge_fill, &gw, &gh);
@@ -1048,7 +1058,7 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
             xy[6] = x0;              xy[7] = y0 + (float)gh;
             uv[0] = 0.0f; uv[1] = 1.0f - g; uv[2] = 1.0f; uv[3] = g;
             ezSetCombiner(0);
-            ezSetBlend(5, 6);
+            ezSetBlend(2, 1);
             ezBindTexture(0, s->gauge_fill);
             ezDrawQuad(xy, uv, 0xffffffff);
             ezBindTexture(0, 0);

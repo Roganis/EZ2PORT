@@ -681,7 +681,14 @@ latency (corrected since: 0 ms, KOOL 110 / MISS 0). Then:
   colour fills (type 2 is both a LINELIST and a COLORFILL in the format).
   With them the target bar was found ONE PIXEL LOW and alpha-blended
   where the original's is at Coord y - 1 (361.5) and additive 2/2. All
-  ten lane edges now match colour for colour and pixel for pixel.
+  ten lane edges now match colour for colour and pixel for pixel. Then
+  (same day): 1p_panel, 1p_right and the gauge fill are drawn ONE/ZERO
+  like the original's; the gauge fill sits at its Coord unbiased (the
+  original draws it through m404660, whose half-texel bias lands on the
+  wrong quad), and the credit plate is drawn over the play screen. The
+  comparer now knows the drawRect family (untextured quads) carries the
+  original's own one-pixel bias, so the dark overlay pairs. Play draw
+  match 50.5% -> 64.6%, chart 37.7% -> 51.1% on play5k_hits.
 * **RESULT.** The original writes the mode name (5K ONLY) at the top
   right; the port writes "1st Stage" there a second time. The level reads 2
   on the original and 1 on the port. The grade plate is silver on the

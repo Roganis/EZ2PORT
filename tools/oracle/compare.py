@@ -204,7 +204,10 @@ def draw_key(rec, d):
     # A LINE (two vertices) carries the original's own one-pixel bias, not
     # the texture family's half: the port's line at x records at x - 1 as
     # the original's does, so it takes no half-pixel shift.
-    line = int(d["nverts"]) == 2
+    # ...and so does an UNTEXTURED quad: the original's drawRect family
+    # (m40a5a0 and kin) writes x - 1 like the lines, and the port's
+    # ezDrawRect does the same, so neither takes the texture family's half.
+    line = int(d["nverts"]) == 2 or (t == 5 and rec.texname(d["tex0"]) in ("", "-", "?"))
     cxy = (lambda x, y: (x, y)) if line else (lambda x, y: canon_xy(rec, x, y))
     verts = tuple(sorted((lambda xy: (quant(xy[0]), quant(xy[1])))(cxy(float(v[i]["x"]), float(v[i]["y"]))) + (
                           round(float(v[i]["u"]), 3), round(float(v[i]["v"]), 3),

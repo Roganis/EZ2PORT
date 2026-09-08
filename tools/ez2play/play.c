@@ -2662,6 +2662,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             if (fx.frame < 9999)
                 fx.frame += dticks;      /* the clip is 60 fps: one frame a tick */
         }
+        /* THE CREDIT PLATE, over the play screen too: the original draws
+         * credits_mask + freeplay at (191.5, 439.5) on every play frame
+         * (play5k_hits, chart frame 1000), the same plate the select and
+         * mode screens carry. The port drew none here. */
+        credit_plate_draw(root);
         if (duo) {
             /* Player 2's book, compact - the shared field draws once and the
              * two sides keep separate score/gauge, as BattleMode's readouts
