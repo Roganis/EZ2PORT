@@ -283,12 +283,24 @@ typedef struct {
  * the three number readouts into the point chart, and update2 @0x41e620 is
  * the input: effector keys 6/7 toggle the boosts, START held + the turntable
  * steps the speed, and every action resets the charts so the panel replays
- * its pop-up; while START is held the charts park at frame 60. The CV2 style
- * path is a separate world and is not built here. */
+ * its pop-up; while START is held the charts park at frame 60.
+ *
+ * THE CV2 PATH IS THE SAME CLASS DOWN A DIFFERENT BRANCH. Everything above
+ * sits behind `g_1b2eb6c == 0`; with the CV2 flag up the ctor takes its art
+ * from System\CV2Mix\InGameEffector - `icon.str` on chart1 rather than one
+ * of the three keys charts - loads bass/treble plates and twenty-one
+ * `Effector_Speed_%02d` dials of its own, and has NO number readout at all
+ * (no point chart, no speedfont). Its origin comes from the panel style
+ * rather than the mode: (-235,0) for style 3, (0,0) for the rest. `mi` is
+ * useless for telling this apart, because a CV2 stage runs under its SUB
+ * mode's descriptor - "5keymix" and the rest - which is exactly how the port
+ * came to draw the keys panel over a CV2 field. */
 typedef struct {
-    ez2_bga_clip *main;      /* chart0 / chart2 / chart3 by mode */
-    ez2_bga_clip *point;     /* chart4 - the number readouts */
+    ez2_bga_clip *main;      /* chart0 / chart2 / chart3 by mode, chart1 on CV2 */
+    ez2_bga_clip *point;     /* chart4 - the number readouts (never on CV2) */
     int mi;                  /* game_mode_index */
+    int cv2;                 /* g_1b2eb6c - the CV2 branch of the ctor */
+    int speed_index;         /* m_speedIndex = g_1b2e914, CV2's 0..20 dial */
     int frame;               /* the shared chart frame (f8) */
     float x, y;              /* the ctor's f214/f218 for this mode */
     int bass_on, treble_on;  /* the two boosts - stamped, no DSP yet */
@@ -715,7 +727,7 @@ void optpanel_draw(ez2_bga_clip *panel, int *keycache, int page, int order, int 
 int font_decode(void *ctx, const char **s, EzTextGlyph *g);
 int game_mode_index(const char *name);
 void fx_stamp(FxPanel *fx, int song_bpm, int pct, int scroll_bpm);
-void fx_load(FxPanel *fx, const char *root, const char *mode_name);
+void fx_load(FxPanel *fx, const char *root, const char *mode_name, int cv2);
 void fx_free(FxPanel *fx);
 void lights_frame(int shape, const char *mode_name);
 void lights_off(void);

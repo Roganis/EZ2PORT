@@ -1158,14 +1158,38 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         live_pct = EZ2_SPEED_PCT_DEFAULT;
     }
 
-    fx_load(&fx, root, gds_mode);
+    /* THE PANEL IS CV2'S WHEN THE MODE IS, not the sub-mode's. A CV2 stage
+     * runs its lanes off a sub-mode descriptor ("5keymix" and the rest), and
+     * passing that name here loaded the keys panel - the normal_panel plate
+     * and three speedfont readouts - over a field the original gives
+     * icon.str and three 42x42 dials (measured, playcv2_hits). */
+    fx_load(&fx, root, gds_mode, id.mode == EZ2_MODE_CV2);
+    if (po[0].speed_index >= 0)
+        fx.speed_index = po[0].speed_index;
     {
         char gop[2048];
 
-        if (ez2_vfs_resolve(root, "system\\gaugeover\\Gaugeover.ssf", gop, sizeof gop))
+        /* AND CV2 HAS ITS OWN OVERLAY AND ITS OWN STING. The effector ctor
+         * @0x41dcc0 picks the .str three ways (../../src/panels.cpp:995):
+         * `System\\GaugeOver\\GaugeOver.str` with the CV2 flag down,
+         * `System\\CV2Mix\\Streetmix1st\\GaugeOver\\GaugeOver.str` for
+         * panel style 7, and CV2Mix's own otherwise. Measured on
+         * playcv2_hits: the original's dying stage paints ga_panel1 and
+         * out_txt02 out of `CV2Mix\GaugeOver` for the last 260 frames and
+         * the port painted nothing. */
+        int cv2 = (id.mode == EZ2_MODE_CV2);
+        const char *gsnd = cv2 ? "system\\cv2mix\\gaugeover\\GaugeOver.ssf"
+                               : "system\\gaugeover\\Gaugeover.ssf";
+        const char *gstr = !cv2 ? "system\\gaugeover\\gaugeover.str"
+                         : g_mix_style == 7
+                             ? "system\\CV2Mix\\Streetmix1st\\GaugeOver\\GaugeOver.str"
+                             : "system\\CV2Mix\\GaugeOver\\GaugeOver.str";
+
+        if (ez2_vfs_resolve(root, gsnd, gop, sizeof gop) ||
+            ez2_vfs_resolve(root, "system\\gaugeover\\Gaugeover.ssf", gop, sizeof gop))
             snd_gaugeover = ezSoundLoad(gop);
-        if (ez2_mode_from_name(o->mode_name) == EZ2_MODE_RUBY &&
-            ez2_vfs_resolve(root, "system\\gaugeover\\gaugeover.str", gop, sizeof gop))
+        if ((cv2 || ez2_mode_from_name(o->mode_name) == EZ2_MODE_RUBY) &&
+            ez2_vfs_resolve(root, gstr, gop, sizeof gop))
             gaugeover_clip = ez2_bga_clip_open(gop);
     }
     fx_stamp(&fx, (int)(chart.bpm + 0.5f), live_pct,
@@ -2695,12 +2719,20 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * charts park at frame 60 (update2's seek), otherwise the frame
          * runs on and the .str's own tail slides the panel away. */
         if (fx.main || fx.point) {
+            int mf = fx.frame;
+
             if (start_held[0] && fx.frame >= 60)
                 fx.frame = 60;
+            /* CV2'S PANEL LOOPS. The ctor attaches the keys charts with 0 and
+             * `icon.str` with 1 (../../src/panels.cpp:919), and icon.str is
+             * ten frames: played once it vanished after ten, where the
+             * original's panel is on the screen for the whole stage. */
+            if (fx.cv2 && fx.main && ez2_bga_clip_period(fx.main) > 0)
+                mf = fx.frame % ez2_bga_clip_period(fx.main);
             /* It is the player's own panel, so it travels with the field. */
             ezPushAnchor(g_field_anchor);
             ez2_bga_clip_draw_at(fx.point, fx.frame, fx.x, fx.y);
-            ez2_bga_clip_draw_at(fx.main, fx.frame, fx.x, fx.y);
+            ez2_bga_clip_draw_at(fx.main, mf, fx.x, fx.y);
             ezPopAnchor();
             if (fx.frame < 9999)
                 fx.frame += dticks;      /* the clip is 60 fps: one frame a tick */

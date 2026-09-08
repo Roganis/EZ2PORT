@@ -95,6 +95,29 @@ void fx_stamp(FxPanel *fx, int song_bpm, int pct, int scroll_bpm)
 
     if (!fx->main)
         return;
+    if (fx->cv2) {
+        /* The ctor's own three: `chart1.setCell(3, bassOff)`,
+         * `setCell(5, trebleOff)` and, behind the CV2 flag,
+         * `setCell(7, m_speed[m_speedIndex])` - cells 3/5/7 over the pairs,
+         * and m_speed[i] is `Effector_Speed_%02d` at i + 1
+         * (../../src/panels.cpp:966 and :657). */
+        int ix = fx->speed_index;
+
+        if (ix < 0)  ix = 0;
+        if (ix > 20) ix = 20;
+        ez2_bga_clip_set_texture(fx->main, 3, 0, fx->bass_on
+            ? "System\\CV2Mix\\InGameEffector\\effector_bass_on.bmp"
+            : "System\\CV2Mix\\InGameEffector\\effector_bass_off.bmp");
+        ez2_bga_clip_set_texture(fx->main, 5, 0, fx->treble_on
+            ? "System\\CV2Mix\\InGameEffector\\effector_treble_on.bmp"
+            : "System\\CV2Mix\\InGameEffector\\effector_treble_off.bmp");
+        snprintf(p, sizeof p,
+                 "System\\CV2Mix\\InGameEffector\\Effector_Speed_%02d.bmp",
+                 ix + 1);
+        ez2_bga_clip_set_texture(fx->main, 7, 0, p);
+        (void)song_bpm; (void)pct; (void)scroll_bpm; (void)sh;
+        return;
+    }
     /* update @0x41d920: bass at cell 4, treble at 5; the non-space modes
      * add the three percent digits at 6/7/8 out of Speedfont. */
     ez2_bga_clip_set_texture(fx->main, 4, 0, fx->bass_on
@@ -161,8 +184,8 @@ void fx_stamp(FxPanel *fx, int song_bpm, int pct, int scroll_bpm)
     }
 }
 
-/* The ctor's asset table @0x41dcc0, keys-mix half. */
-void fx_load(FxPanel *fx, const char *root, const char *mode_name)
+/* The ctor's asset table @0x41dcc0, both halves. */
+void fx_load(FxPanel *fx, const char *root, const char *mode_name, int cv2)
 {
     int mi = game_mode_index(mode_name);
     const char *main_s, *point_s;
@@ -170,8 +193,25 @@ void fx_load(FxPanel *fx, const char *root, const char *mode_name)
 
     memset(fx, 0, sizeof *fx);
     fx->mi = mi;
-    if (!root || mi < 0 || mi == 12)  /* no tree, not the game's name, or
-                                       * CV2Mix's world */
+    fx->cv2 = cv2;
+    fx->speed_index = 1;
+    if (!root)
+        return;
+    if (cv2) {
+        /* `changeDir("System\\CV2Mix\\InGameEffector"); loadStr("icon.str")`
+         * onto chart1, placed at the panel style's own origin
+         * (../../src/panels.cpp:917). Nine layers: the panel's mask and
+         * plate around three (q_mask, dial) pairs, and no readout chart -
+         * the CV2 field carries no speed digits. */
+        if (ez2_vfs_resolve(root, "System\\CV2Mix\\InGameEffector\\icon.str",
+                            full, sizeof full))
+            fx->main = ez2_bga_clip_open(full);
+        fx->x = (g_mix_style == 3) ? -235.0f : 0.0f;
+        fx->y = 0.0f;
+        fx->frame = 0;
+        return;
+    }
+    if (mi < 0)                       /* not one of the game's mode names */
         return;
     if (mi == 3 || mi == 7) {
         main_s  = "system\\InGameEffector\\TT\\7k_effect.str";

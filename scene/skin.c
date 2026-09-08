@@ -61,6 +61,11 @@ struct ez2_skin {
     int        measure_frames;
     double     beat_ms;                  /* the groove light's pulse period */
     EzTexture *score_font[FONT_DIGITS];
+    /* [MaxCoolCombo] CARRIES ITS OWN FontTexture and it is not the score's.
+     * The keys skins point both at the same prefix, so drawing the readout
+     * in the score's font went unseen until CV2, whose panel asks for
+     * `cv\mc_` at 11x13 beside a `cv\s_` score at 14x14. */
+    EzTexture *mc_font[FONT_DIGITS];
     EzTexture *combo_font[FONT_DIGITS];
     EzTexture *bomb[BOMB_FRAMES];
     int        bomb_frames;
@@ -258,6 +263,8 @@ ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
     }
     if (s->pvi.score.enable)
         tex_series(s, s->pvi.score.tex, s->score_font, FONT_DIGITS);
+    if (s->pvi.max_combo.enable)
+        tex_series(s, s->pvi.max_combo.tex, s->mc_font, FONT_DIGITS);
     if (s->pvi.combo.enable)
         tex_series(s, s->pvi.combo.font, s->combo_font, FONT_DIGITS);
     if (s->pvi.cool_bomb.enable && s->pvi.cool_bomb.style_count > 0)
@@ -342,6 +349,7 @@ void ez2_skin_free(ez2_skin *s)
         if (s->measure[i]) ezTextureFree(s->measure[i]);
     for (k = 0; k < FONT_DIGITS; k++) {
         if (s->score_font[k]) ezTextureFree(s->score_font[k]);
+        if (s->mc_font[k]) ezTextureFree(s->mc_font[k]);
         if (s->combo_font[k]) ezTextureFree(s->combo_font[k]);
     }
     {
@@ -1306,11 +1314,11 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
                (float)(s->pvi.score.pitch > 0 ? s->pvi.score.pitch : s->pvi.score.font_w),
                s->pvi.score.src, s->pvi.score.dst);
     }
-    if (s->pvi.max_combo.enable && s->score_font[0]) {
+    if (s->pvi.max_combo.enable && s->mc_font[0]) {
         snprintf(buf, sizeof buf,
                  s->pvi.max_combo.format[0] ? s->pvi.max_combo.format : "%04d",
                  (int)max_combo);
-        digits(s->score_font, buf, (float)s->pvi.max_combo.x, (float)s->pvi.max_combo.y,
+        digits(s->mc_font, buf, (float)s->pvi.max_combo.x, (float)s->pvi.max_combo.y,
                (float)s->pvi.max_combo.font_w, (float)s->pvi.max_combo.font_h,
                (float)(s->pvi.max_combo.pitch > 0 ? s->pvi.max_combo.pitch
                                                   : s->pvi.max_combo.font_w),

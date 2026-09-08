@@ -879,6 +879,35 @@ original makes at alpha 0 all through (invisible, and its meaning is
 unread), and the fade itself, which the original draws as a textured
 quad and the port as an untextured fill.
 
+**AND THE CV2 PLAY FIELD HAD THE SAME SHAPE OF FAULT** (fixed the same
+day; draw match 28.2% -> 82.4% on the play screen, 29.3% -> 47.4% on
+the chart):
+
+* **The in-game effector panel was the keys one.** A CV2 stage runs its
+  lanes off a SUB-mode descriptor - "5keymix" and the rest - and the
+  port passed that name to the panel loader, so it drew
+  `normal_panel` and three speedfont readouts over a field the original
+  gives `CV2Mix\InGameEffector\icon.str`: a 256x64 plate and three
+  42x42 dials at y 28, cells 3/5/7 from bass, treble and
+  `Effector_Speed_%02d`, with no number readout at all. Its origin is
+  the panel style's, not the mode's, and the chart LOOPS where the keys
+  ones play once (the ctor's own attach flag) - played once, its ten
+  frames left the panel on screen for a sixth of a second.
+* **[MaxCoolCombo] has its own FontTexture** and the port drew that
+  readout in the score's. Every keys skin points both at one prefix, so
+  it took CV2 - `cv\mc_` at 11x13 against a `cv\s_` score at 14x14 -
+  to show it. It is a skin-wide fix, not a CV2 one.
+* **The gauge-over overlay is per mix.** The effector ctor picks
+  `CV2Mix\GaugeOver\GaugeOver.str` (or streetmix1st's for panel style
+  7) where the port only ever loaded RubyMix's, so CV2's dying stage
+  showed none of the ga_panel / out_txt / failed run the original paints
+  over its last 260 frames.
+
+Still open on the CV2 field: the note and measure-line positions (the
+same sub-frame scroll limit the keys charts have), `1pgrooveg`'s three
+pixels and its blend, and the groove light's pulse phase (0xfe against
+0xfb).
+
 ### Three silent stages: when a stage ends
 
 With no input at all the original played the FIRST stage to the end of
