@@ -284,6 +284,7 @@ static int           g_scroll_split;
  * are what every per-lane skin call goes through. */
 static ez2_skin     *g_skin_p[EZ2_PLAYERS];
 static unsigned char g_lane_track[EZ2_MAX_LANES];
+static int           g_two_players;   /* the stage has two seats - see lane_pan_pos */
 static int           g_field_anchor_p[EZ2_PLAYERS];
 
 static ez2_skin *skin_for_lane(int lane)
@@ -299,6 +300,30 @@ static int track_for_lane(int lane)
     if (lane < 0 || lane >= EZ2_MAX_LANES)
         return 0;
     return (int)g_lane_track[lane];
+}
+
+/* TWO PLAYERS SPLIT THE KEYSOUNDS BETWEEN THE SPEAKERS, and the rule is in
+ * the stage setup rather than anywhere near the mixer. PlayerSlot::beginStage
+ * @0x4305a0 (../../src/stagesetup.cpp), and its catch and GF twins, open with
+ *
+ *     (a quoted block of the reconstruction is left out of this copy)
+ *
+ * - only when two players are seated, and per slot. The clock's slot 17 is
+ * KEZPlayer::setEntryPan @0x40fb70, which does NOT set the pan: it sets the
+ * entry's pan POSITION at +0x20, the bias `setPan` @0x40f550 then folds into
+ * every later pan the notes carry (ez2/mixparam.c is that function). A bias
+ * of 0 collapses any note's pan to hard left and one of 0x7f to hard right,
+ * so player one's whole lane set comes out of the left speaker and player
+ * two's out of the right, whatever the chart wrote per note. With ONE player
+ * the loop never runs and the notes keep their own pan - which is why this is
+ * a two-player-only rule and not a mixer default.
+ *
+ * The backing track is not in either player's TrackList and is not panned. */
+static int lane_pan_pos(int lane)
+{
+    if (!g_two_players || lane < 0 || lane >= EZ2_MAX_LANES)
+        return EZ2_PAN_CENTRE;
+    return g_lane_player[lane] ? 0x7f : 0;
 }
 
 /* THE ORIGINAL'S OPTION PANEL, drawn for ONE player.
@@ -844,6 +869,7 @@ void reset_chart_state(void)
      * stage would be read by the next one with a stale lane map. */
     g_scroll_split   = 0;
     memset(g_lane_player, 0, sizeof g_lane_player);
+    g_two_players    = 0;
     /* AND THE LANE->PANEL MAP BACK TO THE IDENTITY. `g_lane_track` says where
      * a flat lane sits in ITS OWN player's panel, and only the two-player
      * setup fills it; left at zero, every note in a one-player stage drew
@@ -1786,6 +1812,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         for (li = 0; li < EZ2_MAX_LANES; li++)
             g_lane_player[li] = (unsigned char)(lane_player[li] ? 1 : 0);
     }
+    /* AND WHETHER THE SEATS ARE BOTH TAKEN, which is what decides the
+     * keysound pan (lane_pan_pos). Not the same question as the split. */
+    g_two_players = duo;
     if (g_scroll_split)
         printf("  scroll: 2P runs %d%% where 1P runs %d%% - the field is "
                "split\n", live_pct2, live_pct);
@@ -2472,7 +2501,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     ezSoundVolume(v, ez2_ds_level(EZ2_MIX_UNITY, EZ2_MIX_UNITY,
                                                   EZ2_MIX_UNITY,
                                                   g_notes[k].velocity));
-                    ezSoundPan(v, ez2_ds_pan(EZ2_PAN_CENTRE, g_notes[k].pan));
+                    ezSoundPan(v, ez2_ds_pan(lane_pan_pos(lane), g_notes[k].pan));
                     ezSoundStop(v);
                     ezSoundPlay(v, 0);
                 }
@@ -2612,7 +2641,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                                                       EZ2_MIX_UNITY,
                                                       EZ2_MIX_UNITY,
                                                       p->velocity));
-                        ezSoundPan(v, ez2_ds_pan(EZ2_PAN_CENTRE, p->pan));
+                        ezSoundPan(v, ez2_ds_pan(lane_pan_pos(p->lane), p->pan));
                         ezSoundStop(v);
                         ezSoundPlay(v, 0);
                     }
@@ -2667,7 +2696,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                      * themselves. Unity mix: the port has no per-lane mixer. */
                     ezSoundVolume(s, ez2_ds_level(EZ2_MIX_UNITY, EZ2_MIX_UNITY,
                                                   EZ2_MIX_UNITY, p->velocity));
-                    ezSoundPan(s, ez2_ds_pan(EZ2_PAN_CENTRE, p->pan));
+                    ezSoundPan(s, ez2_ds_pan(lane_pan_pos(p->lane), p->pan));
                     ezSoundPlay(s, 0);
                 }
             }

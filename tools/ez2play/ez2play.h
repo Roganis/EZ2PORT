@@ -716,6 +716,9 @@ extern int g_title_probe;
 extern int g_mix_style;
 extern int g_p2_join;
 extern int g_seat;
+/* The 1P channel a 2P one stands for while both seats are taken - see
+ * core.c. Returns `ch` unchanged with one player. */
+int menu_channel(int ch);
 extern ez2_credit g_credit;
 extern int g_game_version;
 extern int g_adv_sound;

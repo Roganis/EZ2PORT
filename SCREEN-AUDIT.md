@@ -1044,6 +1044,63 @@ reconciling before either is moved; and the original panned every sound of
 a second player (`setPan(h, 0x7f)` in `PlayerSlot::beginStage` @0x4305a0),
 which the port does not.
 
+### A JOINED PLAYER DRIVES THE MENUS, AND TWO PLAYERS SPLIT THE KEYSOUNDS
+
+Two more from the owner, 2026-09-09, both settled out of the decomp rather
+than out of a recording.
+
+**Every menu block in the original is written twice, once per bank**, and
+each copy acts when the lone seated player is on that side OR when two are
+seated:
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+`ModeSelectDirector::update2` @0x44c860 has four such step blocks writing
+the ONE cursor `f18`, so either turntable moves the mode wheel, and its
+diff-style pick is gated on `findListA(0)` / `findListA(1)` with 2P's white
+keys 0x12/0x14/0x16 confirming and their black 0x13/0x15 backing out.
+`SongSelectDirector::input5KeyMix` @0x43ff00 steps the song wheel the same
+way (2P's turntable is 0x17/0x18), and update2 @0x446540's `confirm:` falls
+straight into `confirm_p2:` when `findListA(1)`. The option page is the one
+thing that is genuinely per side - the OPTION button is 0x11 for 1P and
+0x19 for 2P, which is the PEDAL, and each opens that player's own page.
+
+The port answered to 1P's bank alone, so a joined player could watch. It
+now aliases 2P's five keys and turntable onto 1P's while both seats are
+taken (`menu_channel`, core.c) - one alias rather than a second copy of
+every block - and leaves the pedal and START alone, 2P's own option page
+being on their START + KEY3. `scripts/two5k_p2drive.osc` drives a whole
+session from 2P's bank and reaches title > mode > select > play > chart;
+before, nothing in either wheel read those channels at all. One bug fell
+out of it: 2P's KEY3 was being consumed by the panel toggle even when the
+panel was closed, which swallowed the middle of their three white keys.
+
+**And two players pan the keysounds to their own side.**
+`PlayerSlot::beginStage` @0x4305a0 (and its catch and GF twins) opens with
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+Only with two seated, and per slot. The clock's slot 17 is
+`KEZPlayer::setEntryPan` @0x40fb70, which does not set the pan: it sets the
+entry's pan POSITION at +0x20, the bias that `setPan` @0x40f550 folds into
+every later pan the notes carry. A bias of 0 collapses any note's pan to
+hard left and 0x7f to hard right, so player one's lane sounds come out of
+the left speaker and player two's out of the right, whatever the chart
+wrote per note - and with one player the loop never runs, so the notes keep
+their own pan. The port models `setPan` already (`ez2_ds_pan`, ez2/mixparam.c)
+and was passing the neutral 64 everywhere; it now passes the player's bias
+on lane voices, and still nothing on the backing track, which is in neither
+player's TrackList.
+
+**One thing left unresolved there.** `entries[]` in the sound player is
+indexed by the chart TRACK, not by field, and both players' lanes carry the
+same tracks - so on the real engine two players share one voice per track,
+each hit retriggering the other's, and the two `setEntryPan` passes write
+the same entries with the last one winning. The port gives every lane its
+own voice and each player their own bias, which is what the code means per
+slot rather than what the shared table would do. Worth a listen against the
+original before it is called settled; the oracle cannot record audio.
+
 ### The sweep after the timing fix - sixteen runs, 2026-09-09
 
 The screens that follow the TALLY moved, and nothing else did. The result

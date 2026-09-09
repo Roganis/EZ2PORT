@@ -3081,8 +3081,12 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     if (st->p2_opt_page > 0)
                         st->opt_page = 0;
                     st->p2_joined = 1;
+                    ev[i].down = 0;      /* consumed by the panel */
                 }
-                ev[i].down = 0;          /* consumed */
+                /* AND OTHERWISE IT IS A WHITE KEY. update2 @0x446540 falls
+                 * from `confirm:` into `confirm_p2:` when findListA(1), so
+                 * 2P's keys 1/3/5 pick the song like 1P's. Zeroing this
+                 * unconditionally swallowed the middle one of the three. */
                 continue;
             }
             if (st->p2_opt_page < 1)
@@ -3122,6 +3126,15 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             }
             ev[i].down = 0;              /* 2P's keys are the panel's */
         }
+
+        /* AND THE REST OF 2P'S BANK IS 1P'S, now that 2P's own panel has
+         * taken what belongs to it. The wheel, the difficulty tier and the
+         * confirm all answer to either side once both seats are taken -
+         * see menu_channel (core.c) for the original's own per-bank
+         * blocks. */
+        if (g_p2_join)
+            for (i = 0; i < nev; i++)
+                ev[i].channel = menu_channel(ev[i].channel);
 
         {
             int up_edge = 0, down_edge = 0, moved;

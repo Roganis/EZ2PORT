@@ -388,7 +388,8 @@ int run_channel_select(const char *root, const char *mode_name,
         for (k = 0; k < nev; k++) {
             if (!ev[k].down || picked)
                 continue;
-            switch (ev[k].channel) {
+            /* Either panel, once both seats are taken (core.c). */
+            switch (menu_channel(ev[k].channel)) {
             case EZ_IN_SCRATCH_UP:
                 /* Direct, no ease - the radio handlers' own shape: a bare
                  * `f84 -= 1` with no chart reset and no angle step, unlike
@@ -1531,7 +1532,11 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             }
             if (page >= npages)
                 page = 0;
-            switch (ev[k].channel) {
+            /* EITHER PANEL DRIVES THE WHEEL once both seats are taken - the
+             * cursor f18 is one value and all four of update2's step blocks
+             * write it (core.c). Read AFTER the code pad above, which wants
+             * 2P's keys under their own cab codes 18..22. */
+            switch (menu_channel(ev[k].channel)) {
             case EZ_IN_EFFECT1:
                 /* THE PAGE CYCLE IS FX1. update2 @0x44c860 spells the chord
                    `getState(6) == 2` with neither join key (4, 1P start, and

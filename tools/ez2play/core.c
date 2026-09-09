@@ -100,6 +100,44 @@ int g_p2_join;
  * START it saw; the port played every credit on 1P's (title.c's comment,
  * before 2026-09-05). */
 int g_seat;
+
+/* BOTH SEATS TAKEN MEANS BOTH PANELS DRIVE THE MENUS, which is the shape
+ * every menu block in the original has:
+ *
+ *     (a quoted block of the reconstruction is left out of this copy)
+ *
+ * - one block per bank, each acting when the lone seated player is on that
+ * side OR when two are seated. ModeSelectDirector::update2 @0x44c860 writes
+ * the wheel's four step blocks that way (the shared cursor f18 moves from
+ * either turntable) and gates its diff-style pick on findListA(0) /
+ * findListA(1); SongSelectDirector::input5KeyMix @0x43ff00 steps the song
+ * wheel the same way (2P's turntable is 0x17/0x18); and update2 @0x446540's
+ * confirm falls from `confirm:` into `confirm_p2:` when findListA(1), so 2P's
+ * white keys 0x12/0x14/0x16 pick the song exactly as 1P's 0xa/0xc/0xe do.
+ *
+ * The port reaches this with an alias rather than a second copy of every
+ * block: with two seats taken, 2P's five keys and turntable stand in for 1P's
+ * wherever a menu reads them. A lone player on the 2P side is already served
+ * by the seat swap (ezInputSeat), so this is only ever the both-seated case.
+ *
+ * NOT the pedal and NOT START: the pedal is the original's OPTION button
+ * (0x11 / 0x19) and each side's opens its OWN option page - the port hangs
+ * 2P's on their START + KEY3 - and START is the join. */
+int menu_channel(int ch)
+{
+    if (!g_p2_join)
+        return ch;
+    switch (ch) {
+    case EZ_IN_P2_KEY1: return EZ_IN_KEY1;
+    case EZ_IN_P2_KEY2: return EZ_IN_KEY2;
+    case EZ_IN_P2_KEY3: return EZ_IN_KEY3;
+    case EZ_IN_P2_KEY4: return EZ_IN_KEY4;
+    case EZ_IN_P2_KEY5: return EZ_IN_KEY5;
+    case EZ_IN_P2_SCRATCH_UP:   return EZ_IN_SCRATCH_UP;
+    case EZ_IN_P2_SCRATCH_DOWN: return EZ_IN_SCRATCH_DOWN;
+    default: return ch;
+    }
+}
 /* THE CREDIT COUNTER - Obj40C180's have/need, see ez2/credit.h. Free play
  * is need == 0, not "no counter": the title's START arm still reads it. */
 ez2_credit g_credit;
