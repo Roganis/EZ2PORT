@@ -954,6 +954,48 @@ The wheel is 738 frames on both sides now, and it opens under the
 Mode_Outro plate like the song select (the same clip, cells 4/5, drawn
 above the fade); its pixel difference fell from 26.5 to 4.3.
 
+### TWO PLAYERS - built 2026-09-09, and the chart model was the surprise
+
+Reported as "2P doesn't work, it only takes the first side that pressed
+play" (the owner). The JOIN was never broken: the title seats both sides
+correctly and always has. The play loop then refused the second player on
+purpose and said so in its own log - two-player play needs a second FIELD
+and the model had never been built.
+
+**The original's own two-player field, recorded for the first time**
+(`scripts/two5k.osc`, nothing had ever pressed the second START): two
+whole fields drawn one after the other, 1P's `1p_*` art at x 18..190 and
+2P's `2p_*` at 428..500, each with its own gauge, score row, combo,
+target bar and measure grid, and `battle_obj` / `battle_counter` between
+them at 260..290. Two panels, `STYLE_<mode>N_0.pvi` and `_1`, not one
+drawn twice.
+
+**AND BOTH PLAYERS PLAY THE SAME MUSIC.** This is the part that would
+have been got wrong by reading the descriptors alone. Each mode's `.gds`
+carries two slots and slot 1 looks like a second chart - 5KeyMix's slot 0
+is tracks 10/3-7/11 and its slot 1 is 20/14-18/19 - so the obvious model
+is "player two plays the second bank's tracks". It is wrong: the shipped
+charts carry NOTHING on those tracks, and the original draws the same
+number of notes on both fields (1407 each, measured). Slot 1 is a KEY MAP
+- which of player two's buttons drives which of their lanes - and the
+lane carries the FIRST player's track for the same ROLE. The two slots
+are mirrored, slot 0 opening on the scratch and closing on the pedal and
+slot 1 the reverse, so it is the role that has to match and not the
+position. Built the other way, player two's field is empty.
+
+What that took: two skins rather than one, a lane's track index within
+its OWN player's panel (a flat lane 7 is that player's track 0), an
+anchor per field, a note object per field so the two are judged and
+scored apart, and player two's presses resolved through slot 1. The
+judging, the two scrolls, the two scores, the gauge failure rule, the
+battle overlay, the result and the ranking were already written for it.
+
+Measured: the two-player chart compares at 65.3% against the original,
+its two fields carrying an equal share of the notes as the original's do,
+and the one-player runs are unchanged (5K chart 54.6%, catch 87.5%).
+What is left there is the battle meter, which the port draws as text and
+a needle where the original has the full dial.
+
 ### The final 2026-09-08 sweep - fifteen runs, after the last three fixes
 
 The parked option layer, the key panel at its texture's size and the GF

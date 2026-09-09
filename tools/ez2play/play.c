@@ -136,6 +136,19 @@ const char *find_game_exe(const char *root)
 static ez2_tempo g_tempo;
 static unsigned  g_tpm;        /* ticks per measure, for the measure lines */
 
+/* The FIRST player's track that plays the same role as a second-bank one -
+ * 2P key n is 1P key n, 2P scratch is 1P scratch, 2P pedal is 1P pedal, and
+ * the two effector lanes likewise (ez2/mode.h's track roles). Anything that
+ * is already a first-bank track is its own answer. */
+static int p1_track_for(int t)
+{
+    if (t >= 14 && t <= 18) return t - 11;   /* 2P keys 1..5 -> 3..7 */
+    if (t == 19)            return 10;       /* 2P scratch  -> 1P scratch */
+    if (t == 20)            return 11;       /* 2P pedal    -> 1P pedal */
+    if (t == 12 || t == 13) return t - 4;    /* EF3/EF4     -> EF1/EF2 */
+    return t;
+}
+
 static int gds_key_for_channel(int ch)
 {
     switch (ch) {
@@ -268,6 +281,39 @@ static ez2_scroll    g_scroll[EZ2_PLAYERS];
 static unsigned char g_lane_player[EZ2_MAX_LANES];
 static int           g_scroll_split;
 
+/* ---- TWO FIELDS -----------------------------------------------------------
+ *
+ * Two players is two FIELDS, and the original draws them from two different
+ * panel files: `STYLE_<mode>N_0.pvi` on the left and `_1` on the right, each
+ * with its own tracks, gauge, score, combo and target bar, with the battle
+ * meter between them. Recorded on the original for the first time
+ * (scripts/two5k.osc): 1P's panel art is `1p_*` at x 18..190, 2P's is `2p_*`
+ * at 428..500, and `battle_obj` / `battle_counter` sit at 260..290.
+ *
+ * `lanes[]` is one flat list - slot 0's lanes then slot 1's - because the
+ * judge, the note store and the scroll are all keyed by that index already.
+ * What the SKIN needs is different: each player's lanes are tracks 0..n-1 of
+ * THEIR OWN panel, so a flat lane 7 is that player's track 0. These two maps
+ * are what every per-lane skin call goes through. */
+static ez2_skin     *g_skin_p[EZ2_PLAYERS];
+static unsigned char g_lane_track[EZ2_MAX_LANES];
+static int           g_field_anchor_p[EZ2_PLAYERS];
+
+static ez2_skin *skin_for_lane(int lane)
+{
+    if (lane < 0 || lane >= EZ2_MAX_LANES)
+        return g_skin_p[0];
+    return g_skin_p[g_lane_player[lane]] ? g_skin_p[g_lane_player[lane]]
+                                         : g_skin_p[0];
+}
+
+static int track_for_lane(int lane)
+{
+    if (lane < 0 || lane >= EZ2_MAX_LANES)
+        return 0;
+    return (int)g_lane_track[lane];
+}
+
 /* THE ORIGINAL'S OPTION PANEL, drawn for ONE player.
  *
  * EffectPanel.str with its four value cells bound to that player's counters.
@@ -389,10 +435,10 @@ static int lane_span(int player, float *x, float *w)
 
         if (g_lane_player[lane] != (unsigned char)player)
             continue;
-        if (!ez2_skin_lane_enabled(g_skin, lane))
+        if (!ez2_skin_lane_enabled(skin_for_lane(lane), track_for_lane(lane)))
             continue;
-        lx = ez2_skin_lane_x(g_skin, lane);
-        lw = ez2_skin_lane_w(g_skin, lane);
+        lx = ez2_skin_lane_x(skin_for_lane(lane), track_for_lane(lane));
+        lw = ez2_skin_lane_w(skin_for_lane(lane), track_for_lane(lane));
         if (!any || lx < lo)        lo = lx;
         if (!any || lx + lw > hi)   hi = lx + lw;
         any = 1;
@@ -448,12 +494,24 @@ static void scroll_mult_advance(double now_tick)
 static void draw_playfield(int lane_count, double now_ms, double now_tick,
                            const int *lane_down, const ez2_score *sc,
                            const ez2_song_ini *ini, long total_notes,
-                           const char *last_judge, double last_judge_at)
+                           const char *last_judge, double last_judge_at,
+                           const ez2_score *sc_p2)
 {
     float field_w = 44.0f * lane_count;
     float x0 = (SCREEN_W - field_w) * 0.5f;
     char line[96];
     int i, lh;
+    int pl, players = (sc_p2 && g_skin_p[1]) ? 2 : 1;
+
+    /* ONE FIELD PER PLAYER, IN TURN, which is the order the original draws
+     * them: its whole left field - bed, grid, notes, panel, score, gauge -
+     * then its whole right one (measured, two5k). Each is a skin of its own
+     * with its own anchor, so the loop is around the field and not inside
+     * it. `players` is 1 unless a second skin actually loaded, which keeps
+     * every one-player path exactly as it was. */
+    for (pl = 0; pl < players; pl++) {
+    ez2_skin *g_skin = g_skin_p[pl];
+    const ez2_score *scp = pl ? sc_p2 : sc;
 
     if (g_skin) {
         /* THE GAME'S OWN FIELD: geometry, art and effects all come from the
@@ -465,7 +523,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
          * key panel, gauge, score, combo, bombs. Every coordinate below stays
          * in design space; the anchor puts the group against the canvas edge
          * the .pvi says it belongs to. */
-        ezPushAnchor(g_field_anchor);
+        ezPushAnchor(g_field_anchor_p[pl]);
 
         ez2_skin_tick(g_skin, now_ms, lane_down, lane_count);
         /* The groove light pulses on the beat - one period per quarter at
@@ -528,7 +586,9 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
 
             if (n->judged && n->hold_ticks == 0 && !n->fell)
                 continue;
-            if (!ez2_skin_lane_enabled(g_skin, n->lane))
+            if ((int)g_lane_player[n->lane] != pl)
+                continue;             /* this pass is one player's field */
+            if (!ez2_skin_lane_enabled(skin_for_lane(n->lane), track_for_lane(n->lane)))
                 continue;
             {
                 const ez2_scroll *sc = scroll_for_lane(n->lane);
@@ -556,7 +616,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
              * (measured: catch notes born at y -127.5 on the original,
              * -69.5 on the port). `y` here is the head's centre. */
             {
-                float nh = ez2_skin_note_h(g_skin, n->lane);
+                float nh = ez2_skin_note_h(skin_for_lane(n->lane), track_for_lane(n->lane));
 
                 if (nh <= 0.0f)
                     nh = 80.0f;
@@ -569,7 +629,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
                  * on 5K and 480 on the catch field - the port cut at the
                  * judge row + 40, which dropped the falling fruit at the
                  * paddle (measured: 19,600 note-frames against 12,300). */
-                if (hold_top - nh * 0.5f >= ez2_skin_lane_bottom(g_skin, n->lane) ||
+                if (hold_top - nh * 0.5f >= ez2_skin_lane_bottom(skin_for_lane(n->lane), track_for_lane(n->lane)) ||
                     y < top - nh * (g_catch_paddle ? 1.5f : 0.5f))
                     continue;
             }
@@ -589,7 +649,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
             {
                 const ez2_scroll *bs = scroll_for_lane(n->lane);
 
-                ez2_skin_draw_note(g_skin, n->lane, y, hold_top, n->judged,
+                ez2_skin_draw_note(skin_for_lane(n->lane), track_for_lane(n->lane), y, hold_top, n->judged,
                                    bs ? bs->base * bs->rate : 0.0f);
             }
         }
@@ -598,11 +658,14 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
                                  lane_count, g_paddle_open);
         else
             ez2_skin_draw_press(g_skin, lane_down);
-        ez2_skin_draw_front(g_skin, sc->score, sc->max_combo, sc->combo,
-                            (float)(sc->gauge / sc->gauge_max));
+        ez2_skin_draw_front(g_skin, scp->score, scp->max_combo, scp->combo,
+                            (float)(scp->gauge / scp->gauge_max));
 
         ezPopAnchor();
+    }
+    }   /* one field per player */
 
+    if (g_skin_p[0]) {
         /* THE PANELS, over everything and outside the field anchor - each
          * slides from its own player's screen edge, so they take the canvas
          * edges rather than the field's. */
@@ -851,6 +914,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * by their .gds key bank, each side judged on its own half. */
     ez2_score sc2;
     int duo = 0;
+    int lane_p1 = 0;      /* where player two's lanes begin in the flat list */
     int lane_player[EZ2_MAX_LANES];
     long total_p2 = 0;
     /* The battle meter - BattleMode::m41c060 @0x41c060's needle state
@@ -1036,6 +1100,50 @@ int play_chart(const PlayOpts *o, PlayResult *res)
              * is better than quietly halving their field. */
             printf("  %s is a ONE-PLAYER mode (it uses both halves of the "
                    "cabinet) - playing it as one\n", id.mode_name);
+        } else if (1) {
+            /* TWO PLAYERS, AND IT IS THE SECOND SLOT THAT MAKES IT ONE.
+             *
+             * The mode's descriptor carries a slot per side and slot 1 is
+             * the mirrored bank: 5KeyMix's slot 0 is tracks 10/3-7/11 -
+             * scratch, five keys, pedal - and its slot 1 is 20/14-18/19,
+             * the same row read from the other end. Appending it gives one
+             * flat lane list the judge, the note store and the two scrolls
+             * are already keyed by, with `lane_player` saying whose each is
+             * and `lane_track` where it sits in THAT player's panel. */
+            int p2[EZ2_MAX_LANES];
+            int n2 = ez2_gds_lanes(&gds, 1, p2, EZ2_MAX_LANES);
+            int k;
+
+            if (n2 <= 0 || lane_count + n2 > EZ2_MAX_LANES) {
+                printf("  %s has no second slot to give player two - "
+                       "playing as one\n", id.mode_name);
+            } else {
+                lane_p1 = lane_count;
+                for (k = 0; k < lane_count; k++) {
+                    lane_player[k] = 0;
+                    g_lane_track[k] = (unsigned char)k;
+                }
+                /* BOTH PLAYERS PLAY THE SAME MUSIC, and that is measured
+                 * rather than assumed: on the original's own two-player
+                 * recording the two fields draw the SAME number of notes
+                 * (1407 each on two5k) while the chart carries nothing at
+                 * all on the second bank's tracks. So slot 1 is a KEY MAP,
+                 * not a second score - it says which of player two's
+                 * buttons drives which of their lanes - and the lane itself
+                 * carries the FIRST player's track for the same role. The
+                 * two slots are mirrored (slot 0 opens on the scratch and
+                 * ends on the pedal, slot 1 the other way round), so the
+                 * role is what has to match, not the position. */
+                for (k = 0; k < n2; k++) {
+                    lanes[lane_count + k] = p1_track_for(p2[k]);
+                    lane_player[lane_count + k] = 1;
+                    g_lane_track[lane_count + k] = (unsigned char)k;
+                }
+                lane_count += n2;
+                duo = 1;
+                printf("  two players: %d lanes each, the same chart on both\n",
+                       n2);
+            }
         } else {
             /* TWO PLAYERS IS TWO FIELDS, AND THE PORT HAS ONE.
              *
@@ -1084,6 +1192,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
 
     /* The skin: the game's own field for this mode, if the tree has it. */
     if (g_skin) { ez2_skin_free(g_skin); g_skin = 0; }
+    if (g_skin_p[1]) { ez2_skin_free(g_skin_p[1]); g_skin_p[1] = 0; }
+    g_skin_p[0] = 0;
 
     if (root) {
         /* The mode's canonical name (the filename spells EZ2CATCH "catch"),
@@ -1108,6 +1218,26 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         if (g_skin)
             printf("skin: %s's own STYLE_%s%d_0.pvi%s - the game's field\n",
                    skin_mode, skin_mode, style, cv2 ? " (CV2Mix's)" : "");
+        g_skin_p[0] = g_skin;
+        /* AND THE SECOND PLAYER'S OWN PANEL. Not a mirror of the first and
+         * not the same file: `_1` is a panel in its own right, with its
+         * lanes on the right of the screen, its own gauge and its own score
+         * row - which is why two fields need two skins and not one drawn
+         * twice. Its note skin is that player's. */
+        if (duo) {
+            g_skin_p[1] = ez2_skin_load_ex(root, skin_mode, 1, po[1].black,
+                                           po[1].note_style, style, cv2);
+            ez2_skin_set_gf(g_skin_p[1], id.mode == EZ2_MODE_SCRATCH);
+            if (g_skin_p[1])
+                printf("skin: and STYLE_%s%d_1.pvi for player two\n",
+                       skin_mode, style);
+            else {
+                printf("  player two's field (STYLE_%s%d_1.pvi) is missing - "
+                       "playing as one\n", skin_mode, style);
+                duo = 0;
+                lane_count = lane_p1;   /* drop the lanes nobody can see */
+            }
+        }
     }
     /* WHICH EDGE THIS FIELD BELONGS TO. Two-player modes put 1P hard against
      * the left edge and 2P against the right; single-field modes sit centred.
@@ -1116,15 +1246,24 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * way, since every anchor is the identity. */
     {
         int fl = 0, fr = 0;
+        int pl;
 
-        g_field_anchor = EZ2_ANCHOR_CENTER;
-        if (g_skin && ez2_skin_field_bounds(g_skin, &fl, &fr)) {
-            g_field_anchor = ez2_layout_anchor_for_box(fl, fr);
-            if (g_layout.gutter)
-                printf("layout: field %d..%d -> %s\n", fl, fr,
-                       g_field_anchor == EZ2_ANCHOR_LEFT   ? "LEFT" :
-                       g_field_anchor == EZ2_ANCHOR_RIGHT  ? "RIGHT" : "CENTER");
+        /* ONE ANSWER PER FIELD. Each player's panel classifies itself from
+         * its OWN bounds, which is the whole point of the two files: 1P's
+         * lanes sit at 39..180 and 2P's at 459..600, so on a wide canvas one
+         * belongs against the left edge and the other against the right. */
+        for (pl = 0; pl < EZ2_PLAYERS; pl++) {
+            g_field_anchor_p[pl] = EZ2_ANCHOR_CENTER;
+            if (g_skin_p[pl] && ez2_skin_field_bounds(g_skin_p[pl], &fl, &fr)) {
+                g_field_anchor_p[pl] = ez2_layout_anchor_for_box(fl, fr);
+                if (g_layout.gutter)
+                    printf("layout: field %d %d..%d -> %s\n", pl, fl, fr,
+                           g_field_anchor_p[pl] == EZ2_ANCHOR_LEFT  ? "LEFT" :
+                           g_field_anchor_p[pl] == EZ2_ANCHOR_RIGHT ? "RIGHT"
+                                                                    : "CENTER");
+            }
         }
+        g_field_anchor = g_field_anchor_p[0];
     }
 
     /* The effector panel - by the mode the lanes came from, which for CV2
@@ -1405,8 +1544,13 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     /* --- split the chart into lanes and backing --- */
     for (t = 0; t < chart.track_count; t++) {
         int lane = -1;
+        int lane2 = -1;     /* the second field's copy of the same track */
+
         for (i = 0; i < lane_count; i++)
-            if (lanes[i] == t) { lane = i; break; }
+            if (lanes[i] == t) {
+                if (lane < 0) lane = i;
+                else if (lane2 < 0) lane2 = i;
+            }
 
         for (j = 0; j < chart.tracks[t].note_count; j++) {
             const ez2_note *e = &chart.tracks[t].notes[j];
@@ -1476,6 +1620,22 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     total_p2 += ez2_note_counted(p->kind,
                                                  chart.ticks_per_measure,
                                                  (unsigned)e->length, 0);
+                /* AND THE OTHER FIELD'S COPY. Two players is two notes to
+                 * hit, judged and scored apart - one note object each, the
+                 * same tick. */
+                if (lane2 >= 0 && g_note_count < MAX_NOTES) {
+                    PlayNote *q = &g_notes[g_note_count++];
+
+                    *q = *p;
+                    q->lane = lane2;
+                    total_notes += ez2_note_counted(q->kind,
+                                                    chart.ticks_per_measure,
+                                                    (unsigned)e->length, 0);
+                    if (lane_player[lane2])
+                        total_p2 += ez2_note_counted(q->kind,
+                                                     chart.ticks_per_measure,
+                                                     (unsigned)e->length, 0);
+                }
             } else if (lane < 0 && g_auto_count < MAX_NOTES) {
                 AutoNote *a = &g_auto[g_auto_count++];
                 a->time_ms   = when;
@@ -1551,16 +1711,21 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * select panel's arrangement, fade and BG rows are pre-song choices, and
      * a 363 px page over the play field to show them was covering the notes
      * the player was trying to hit. */
-    if (g_scroll_split) {
+    /* The map the file-scope draw helpers read. `lane_player[]` is this
+     * function's local and they cannot see it. It is published for ANY
+     * two-player stage, not only a speed-split one: it is what picks a
+     * lane's FIELD, and with two fields that decides which half of the
+     * screen a note is drawn on. Gated on the split, both players' notes
+     * came out on player one's field. */
+    if (duo || g_scroll_split) {
         int li;
 
-        /* The map the file-scope draw helpers read. `lane_player[]` is this
-         * function's local and they cannot see it. */
         for (li = 0; li < EZ2_MAX_LANES; li++)
             g_lane_player[li] = (unsigned char)(lane_player[li] ? 1 : 0);
+    }
+    if (g_scroll_split)
         printf("  scroll: 2P runs %d%% where 1P runs %d%% - the field is "
                "split\n", live_pct2, live_pct);
-    }
 
     /* AND 2P'S OWN NOTES, on 2P's own lanes. Independent of the scroll split:
      * two players can share a speed and want different notes, or the reverse.
@@ -2104,8 +2269,19 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             if (gds_ok) {
                 int gk = gds_key_for_channel(ev[i].channel);
                 int gl = (gk >= 0) ? ez2_gds_lane_for_key(&gds, 0, gk) : -1;
+
                 if (gl >= 0)
                     lane = gl;
+                else if (duo && gk >= 0) {
+                    /* AND PLAYER TWO'S HANDS FIND THEIRS IN SLOT 1. The
+                     * second slot is the mirrored bank - 5KeyMix's is tracks
+                     * 20/14-18/19 against slot 0's 10/3-7/11 - and its lanes
+                     * were appended after the first player's, so its index
+                     * is offset by however many the first has. */
+                    gl = ez2_gds_lane_for_key(&gds, 1, gk);
+                    if (gl >= 0)
+                        lane = lane_p1 + gl;
+                }
             }
             if (lane < 0 || lane >= lane_count)
                 continue;
@@ -2723,8 +2899,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                                                          g_chart_mult));
         }
         ez2_skin_set_chart_pos(g_skin, (int)now_tick, EZ2_SCROLL_BEAT);
+        if (duo && g_skin_p[1])
+            ez2_skin_set_chart_pos(g_skin_p[1], (int)now_tick, EZ2_SCROLL_BEAT);
         draw_playfield(lane_count, disp, now_tick, lane_down, &sc, &ini,
-                       total_notes, last_judge, last_judge_at);
+                       total_notes, last_judge, last_judge_at,
+                       duo ? &sc2 : 0);
 
         /* The overlay, over the field the player is about to play on - which
          * is where BattleMode's charts draw, the director having drawn its
@@ -3050,6 +3229,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     free(ezi_text);
 
     if (g_skin) { ez2_skin_free(g_skin); g_skin = 0; }
+    if (g_skin_p[1]) { ez2_skin_free(g_skin_p[1]); g_skin_p[1] = 0; }
+    g_skin_p[0] = 0;
 
     /* CUT THE BACKING TRACK ON THE WAY OUT. reset_chart_state frees every
      * loaded sample, and ezSoundFree unregisters it from the mixer, so a

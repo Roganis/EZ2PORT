@@ -1,0 +1,25 @@
+# TWO PLAYERS. The title seats either side on its own START and BOTH can be
+# seated: update2 @0x44f4d0 tests getState(4) and getState(5) independently
+# every frame, and a second START on the other side while the outro plays
+# seats the second player, so the mode runs two-player from the title.
+#
+# Nothing here had ever pressed the second START - every other script is one
+# player - and the owner reports the port takes only the side that pressed
+# first (2026-09-08).
+screen title
+at 120
+press start1 6
+at 140
+press start2 6
+screen mode
+at 120
+press p1k1 6
+screen select
+at 900
+press p1k1 6
+at 1020
+press p1k1 6
+screen play
+screen chart
+at 1800
+quit
