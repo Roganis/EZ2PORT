@@ -2026,7 +2026,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             if (!chart_marked && ready_frame >= ready_total - 1 &&
                 getenv("EZ2_ORACLE_OUT")) {
                 chart_marked = 1;
-                ezOracleScreen("chart");   /* the oracle's chart pseudo-screen */
+                /* THE RECORDING'S MARK ONLY. The script's chart clock is
+                 * raised a frame later, when the song's clock actually
+                 * starts - see the note on ezOracleMark. Sharing the one
+                 * call stamped every generated press a frame early. */
+                ezOracleMark("chart");
             }
             if (ready_frame >= ready_total) {
                 counting = 0;
@@ -2035,6 +2039,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 if (getenv("EZ2_ORACLE_OUT")) {
                     printf("  chart zero at %u ms\n", ezTimeMs());
                 }
+                /* AND THE SCRIPT'S CHART CLOCK STARTS HERE, with the song's
+                 * - the zero every generated press is stamped from. */
+                if (getenv("EZ2_ORACLE_OUT"))
+                    ezOracleScriptScreen("chart");
                 /* start() fires on the frame after the latch, so the song's
                  * clock begins here and not when the stage was loaded. */
                 if (fast)

@@ -322,6 +322,11 @@ int ezScreenShot(const char *path);
  * - and the recorder keys its frames by it while a script keys its input.
  * A no-op unless EZ2_ORACLE_OUT is set. */
 void ezOracleScreen(const char *name);
+/* The recording's screen mark WITHOUT starting the script's clock for it -
+ * see the note in platform/common/ezoracle.c. Only the chart needs this. */
+void ezOracleMark(const char *name);
+/* And the other half - the script's clock without a second S line. */
+void ezOracleScriptScreen(const char *name);
 
 /* Mean luminance of the frame just drawn, 0..255, or -1 where the backend
  * cannot read the framebuffer back. Call it where ezScreenShot is called -

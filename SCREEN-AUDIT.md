@@ -954,6 +954,44 @@ The wheel is 738 frames on both sides now, and it opens under the
 Mode_Outro plate like the song select (the same clip, cells 4/5, drawn
 above the fade); its pixel difference fell from 26.5 to 4.3.
 
+### THE JUDGEMENT GAP WAS THE HARNESS - fixed 2026-09-09
+
+On play5k_hits the original judged KOOL 106 / COOL 0 / MISS 4 while the
+port judged KOOL 87 / COOL 23 / MISS 0 from the SAME scripted presses,
+and every chart's score, combo and judgement art follows that. The port's
+own instrumentation said why: **presses landed 17.2 ms from their notes
+on average, early** (16.8 on Ruby), against a KOOL window of 22 ms. One
+frame.
+
+**The cause was one knob doing two jobs.** `ezOracleScreen("chart")` both
+wrote the recording's mark - what the two recordings are PAIRED by - and
+started the script's clock, which is the zero every generated press is
+stamped from. The mark is deliberately raised one frame BEFORE the port's
+song clock starts, because the original's recorder hooks the song's start
+call while its audio clock only begins some 12 ms later, and without that
+shift every note sat 3-5 px ahead of the original's in the comparison. So
+the drawing was tuned by moving the mark, and that moved every press a
+frame early with it.
+
+Split in two: `ezOracleMark` writes the recording's S line only, raised
+where it was, and `ezOracleScriptScreen` starts the script's clock at the
+song's own zero a frame later. Measured after:
+
+    presses landed -0.9 ms from their notes (was -17.2)
+    KOOL 110  COOL 0  GOOD 0  MISS 0   (was 87 / 23 / 0 / 0)
+    the RESULT screen 70.9% -> 77.4%
+
+The port now hits every note where the original hits 106 of 110 - its own
+four misses are its emulated I/O board's, not the port's. The chart's own
+percentage does not move (54.1%), which is the point already made above:
+its gap is the sub-frame scroll and the beams, not the judging.
+
+**And a warning for anyone reading these numbers.** A slow recording
+loses presses: the port drops an input event whose age exceeds 200 ms, and
+a run at 51 fps lost twenty of them and turned them into misses. The same
+script at 59 fps loses none. Check the fps line before believing a
+judgement tally.
+
 ### TWO PLAYERS - built 2026-09-09, and the chart model was the surprise
 
 Reported as "2P doesn't work, it only takes the first side that pressed

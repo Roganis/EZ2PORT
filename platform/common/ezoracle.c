@@ -397,6 +397,40 @@ int ez2_oracle_quit_requested(void)
 
 /* The screens call this (platform.h) with their own name; the canonical
  * names are the port's already. */
+/* THE RECORDING'S MARK AND THE SCRIPT'S CLOCK ARE NOT THE SAME INSTANT, and
+ * on the chart they must not be. The mark is what pairs the two recordings
+ * frame by frame, and it is deliberately raised one frame BEFORE the port's
+ * song clock starts, because the original's recorder hooks the song's start
+ * call while its audio clock only begins some 12 ms later - without that
+ * shift every note sat 3-5 px ahead of the original's in the comparison.
+ *
+ * The script's chart clock is the zero every generated press is stamped
+ * from, and that has to be the SONG's zero. Sharing one call made every
+ * scripted press land a frame early: the port judged them 17.2 ms before
+ * their notes on average (its own log, and 16.8 on Ruby) against a 22 ms
+ * KOOL window, which is what turned 23 of 110 KOOLs into COOLs while the
+ * original hit 106 of 110 with no COOL at all. One knob, two purposes.
+ *
+ * So `ezOracleMark` writes the recording's S line only, and the ordinary
+ * call still does both for every other screen. */
+static int g_mark_only, g_script_only;
+
+void ezOracleMark(const char *name)
+{
+    g_mark_only = 1;
+    ezOracleScreen(name);
+    g_mark_only = 0;
+}
+
+/* And the other half: start the script's clock for a screen the recording
+ * has already marked, without a second S line. */
+void ezOracleScriptScreen(const char *name)
+{
+    g_script_only = 1;
+    ezOracleScreen(name);
+    g_script_only = 0;
+}
+
 void ezOracleScreen(const char *name)
 {
     if (init() != 1 || !name)
@@ -414,11 +448,14 @@ void ezOracleScreen(const char *name)
      * (RankingDirector under g_1b2f024 = 1 goes straight to the entry) */
     if (strcmp(name, "name") == 0)
         name = "ranking";
-    g_screen_seq++;
-    g_frame_in_screen = 0;
-    if (g_frames)
-        fprintf(g_frames, "S %u enter 0x00000000 %s %u 0\n", g_frame, name, g_screen_seq);
-    if (g_script) {
+    if (!g_script_only) {
+        g_screen_seq++;
+        g_frame_in_screen = 0;
+        if (g_frames)
+            fprintf(g_frames, "S %u enter 0x00000000 %s %u 0\n",
+                    g_frame, name, g_screen_seq);
+    }
+    if (g_script && !g_mark_only) {
         osc_screen(g_script, name);
         /* the pseudo-screen "chart" (play.c raises it when READY ends and
          * the song's clock starts) is keyed on the clock: from there the
