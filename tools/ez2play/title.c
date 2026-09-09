@@ -837,6 +837,15 @@ int run_title(const char *root, const char *exe, const char *shot,
                         fade_leave(&fd, frames);
                 } else {
                     g_p2_join = 1;
+                    /* AND THE SEAT FICTION ENDS HERE. A lone player is
+                     * moved onto 1P's channels whatever side they sit at
+                     * (ezInputSeat, platform/common/ezinput.c); with both
+                     * seats taken there is nothing left to move them onto -
+                     * each panel drives its own field - and leaving the
+                     * swap on would have the player at the left panel
+                     * playing the right-hand field. main.c applies g_seat
+                     * for every screen after the title. */
+                    g_seat = 0;
                 }
             }
         }
@@ -1597,6 +1606,10 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                 if (g_p2_join || !ez2_credit_consume(&g_credit))
                     break;
                 g_p2_join = 1;
+                /* Both seats taken: no more bank swap (the title's join
+                 * carries the same note). */
+                g_seat = 0;
+                ezInputSeat(0);
                 prev_page = page;
                 glow_frame = 0;
                 page = 0;

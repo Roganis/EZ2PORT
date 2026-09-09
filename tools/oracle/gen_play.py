@@ -15,6 +15,13 @@ is where the chart's 0 ms falls after the play screen's first present -
 measure it with compare.py's shift search when in doubt. Track 3..7 are
 keys 1..5, 10 the turntable (a short spin), 11 the pedal; a hold is held
 for its length. 2P tracks 14..20 go to the 2P buttons.
+
+`--two` presses BOTH banks: two people playing the same chart, which is what
+a two-player stage is (the descriptor's second slot is a key map, not a
+second book - docs/gds-slots.md). The second bank's button is the one at the
+SAME LANE INDEX in `[Slot2]`, so it follows the mode's own row order rather
+than any arithmetic on track numbers. Pair it with a two-player prefix
+(scripts/head5k2p.osc).
 """
 import argparse
 import os
@@ -41,11 +48,8 @@ KEY_BUTTON = {10: "p1k1", 11: "p1k2", 12: "p1k3", 13: "p1k4", 14: "p1k5", 17: "p
 KEY_TT = {15: "p1", 16: "p1", 23: "p2", 24: "p2"}
 
 
-def gds_map(root, mode):
-    """track -> ("button", name) or ("tt", side), from the mode's own .gds:
-    which physical input plays which chart track differs per mode (ClubMix
-    puts chart tracks 12..16 on the 2P buttons, SpaceMix on EF3/EF4 and the
-    2P buttons)."""
+def gds_slots(root, mode):
+    """[(key, track), ...] per [SlotN], in file order - which is lane order."""
     import re
     path = None
     for d in os.listdir(os.path.join(root, "system")):
@@ -54,21 +58,58 @@ def gds_map(root, mode):
                 if fn.lower().endswith(".gds"):
                     path = os.path.join(root, "system", d, fn)
     if not path:
-        return {}
-    out = {}
-    key = None
+        return []
+    slots, cur, key = [], None, None
     for line in open(path, errors="replace"):
+        m = re.match(r"\s*\[Slot(\d+)\]", line)
+        if m:
+            while len(slots) < int(m.group(1)):
+                slots.append([])
+            cur = slots[int(m.group(1)) - 1]
+            continue
+        m = re.match(r"\s*\[", line)
+        if m:
+            cur = None
+            continue
+        if cur is None:
+            continue
         m = re.match(r"\s*Key\s*=\s*(-?\d+)", line)
         if m:
             key = int(m.group(1))
         m = re.match(r"\s*SongTrack\s*=\s*(\d+)", line)
         if m and key is not None:
-            t = int(m.group(1))
-            if key in KEY_TT:
-                out[t] = ("tt", KEY_TT[key])
-            elif key in KEY_BUTTON:
-                out[t] = ("button", KEY_BUTTON[key])
+            cur.append((key, int(m.group(1))))
             key = None
+    return slots
+
+
+def press_for(key):
+    """A cabinet input number -> the script's word for that button."""
+    if key in KEY_TT:
+        return ("tt", KEY_TT[key])
+    if key in KEY_BUTTON:
+        return ("button", KEY_BUTTON[key])
+    return (None, None)
+
+
+def gds_map(root, mode, two=False):
+    """track -> [("button", name) or ("tt", side)], from the mode's own .gds:
+    which physical input plays which chart track differs per mode (ClubMix
+    puts chart tracks 12..16 on the 2P buttons, SpaceMix on EF3/EF4 and the
+    2P buttons). With `two`, a track also gets the SECOND slot's button at
+    the same lane index - both players playing the one chart."""
+    slots = gds_slots(root, mode)
+    if not slots:
+        return {}
+    out = {}
+    for lane, (key, track) in enumerate(slots[0]):
+        kind, what = press_for(key)
+        if kind:
+            out.setdefault(track, []).append((kind, what))
+        if two and len(slots) > 1 and lane < len(slots[1]):
+            kind, what = press_for(slots[1][lane][0])
+            if kind:
+                out.setdefault(track, []).append((kind, what))
     return out
 
 
@@ -84,6 +125,8 @@ def main():
     ap.add_argument("--fps", type=float, default=60.0)
     ap.add_argument("--prefix", default=None, help="script text to put first")
     ap.add_argument("--tail-frames", type=int, default=600, help="quit this many frames after the last note")
+    ap.add_argument("--two", action="store_true",
+                    help="press both banks - a two-player stage on one chart")
     ap.add_argument("--exe", default=os.environ.get("EZ2_EXE", os.path.join(PORT, "..", "original", "EZ2AC_Unpacked.exe")))
     ap.add_argument("--root", default=os.environ.get("EZ2_GAME_DIR", "/path/to/Final EX"))
     a = ap.parse_args()
@@ -101,7 +144,7 @@ def main():
     if not notes:
         sys.exit("gen_play: no lane notes from ez2judge:\n" + out[-800:])
 
-    mapping = gds_map(a.root, a.mode)
+    mapping = gds_map(a.root, a.mode, a.two)
     lines = []
     if a.prefix:
         lines.append(open(a.prefix).read().rstrip("\n"))
@@ -113,15 +156,16 @@ def main():
     for track, ms, hold_ms in sorted(notes, key=lambda n: n[1]):
         frame = int(round((a.lead_ms + ms) * a.fps / 1000.0))
         hold = max(3, int(round(hold_ms * a.fps / 1000.0))) if hold_ms > 0 else 4
-        kind, what = mapping.get(track, ("button", BUTTON[track]) if track in BUTTON
-                                 else ("tt", TT[track]) if track in TT else (None, None))
-        if kind == "button":
-            lines.append("at %d" % frame)
-            lines.append("press %s %d" % (what, hold))
-        elif kind == "tt":
-            lines.append("at %d" % frame)
-            lines.append("tt %s 4 %d" % (what, max(2, hold)))
-        last = max(last, frame + hold)
+        fallback = ([("button", BUTTON[track])] if track in BUTTON
+                    else [("tt", TT[track])] if track in TT else [])
+        for kind, what in mapping.get(track, fallback):
+            if kind == "button":
+                lines.append("at %d" % frame)
+                lines.append("press %s %d" % (what, hold))
+            elif kind == "tt":
+                lines.append("at %d" % frame)
+                lines.append("tt %s 4 %d" % (what, max(2, hold)))
+            last = max(last, frame + hold)
     lines.append("at %d" % (last + a.tail_frames))
     lines.append("quit")
     print("\n".join(lines))

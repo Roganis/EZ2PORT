@@ -954,6 +954,96 @@ The wheel is 738 frames on both sides now, and it opens under the
 Mode_Outro plate like the song select (the same clip, cells 4/5, drawn
 above the fade); its pixel difference fell from 26.5 to 4.3.
 
+### THE TWO-PLAYER KEY MAP, and the one-player note lane it uncovered
+
+Reported by the owner 2026-09-09: "the two player mode loads the panels
+but the keymap is completely messed up". Four separate faults, and the
+worst of them was not in two-player code at all.
+
+**1. Player two's lanes carried the wrong TRACKS.** The port mapped slot
+1's track numbers back to first-bank ones by arithmetic (14-18 -> 3-7, 19
+-> 10, 20 -> 11). Those numbers do not survive it. 5KeyMix's slot 1 reads
+20,14-18,19 - the scratch lane's track is 20 and the pedal's 19 - so the
+map put the pedal's track on the turntable and the turntable's on the
+pedal; on 5-key both are empty, which is why the first two-player run
+looked right, but on StreetMix and RubyMix both carry notes and they
+swapped. 7StreetMix and RadioMix read 12,13,20,14-19 and came out a nine
+lane permutation: player two's second key played player one's seventh.
+
+The rule is LANE INDEX, not track number. Both slots list the same row -
+scratch, five keys, pedal, then the extras - so lane k of slot 1 is lane
+k of slot 0, and the binary does exactly that copy itself: the tail of
+`EZ2DJMainGameDirector::m421190` @0x421190 walks slot 1's entries writing
+slot 0's handle into each (`f380[0x77 + i*4] = f380[0x77 + i*4 - 0x71]`)
+and keeps slot 1's own keys. Two measurements agree: the original's
+two-player recording draws the same five note counts on both fields
+(698/466/724/460/466, the right field 416 px over), and not one of the
+1114 shipped 5-key charts puts a note on the second bank's tracks
+(`tools/ez2lanes` over the whole library).
+
+**2. AND EVERY NOTE IN A ONE-PLAYER STAGE WAS DRAWN IN LANE 0.** Chasing
+the map turned this up, and it is the more serious of the two.
+`g_lane_track` - which panel row a flat lane sits in - is filled ONLY by
+the two-player setup, and nothing initialised it otherwise, so with one
+player it was all zeros and every note took lane 0's texture, width,
+height and enable flag. Measured in the last sweep's own recordings,
+which had already recorded it: RubyMix's notes all drew at x 24 where the
+original spreads them 24..192; StreetMix and 7K drew `note_bar_scratch_*`
+on every lane where the original draws white and blue; and 5KeyMix, whose
+lane 0 (the turntable) is disabled, drew NO NOTES AT ALL - silent3's
+report says `only-original note_bar_white_# 3992` and `note_bar_blue_#
+2251` with no port row facing them. The regression dates from the
+two-player commit (`710e8ba`) and the report that caught it was sitting
+in the run directory unread. One player is the identity map: lane i is
+row i.
+
+**3. A second player joining did not clear the SEAT SWAP.** A lone player
+is moved onto 1P's channels whichever side they sit at (`ezInputSeat`).
+With both seats taken there is nothing to move them onto - each panel
+drives its own field - and leaving the swap on had the player at the left
+panel playing the right-hand field. Cleared at both join sites.
+
+**Measured after the fixes.** A new script presses BOTH banks through a
+whole stage (`scripts/two5k_hits.osc`, from `gen_play.py --two`, which now
+emits the second slot's button at the same lane index): the port's two
+fields draw the original's five note counts twice over
+(1896/1784/3688/2678/2228 against 1780/1684/3612/2628/2144, the right
+field the same again), 110 KOOL and no misses at -0.4 ms, and the chart
+compares at 57.8%. RubyMix one-player, re-recorded on the same build,
+spreads its notes over the original's seven positions again
+(554/2710/3112/2638/3032/1278/664 against 568/2940/3138/2930/3168/1358/682)
+where every one of them had been at x 24, and its chart went 69.8% ->
+72.0%.
+
+Two things that run at under ~52 fps eat presses, and one of these runs
+did: the first re-record came in at 49.7 fps and reported 17 misses that
+the clean one does not have. Record the port half with `--pixels 0` when
+only the draw list matters - it is the 4.6 GB pixel dump that slows both
+the run and the compare.
+
+**4. Three things drawn for one field only.** Player two's skin was fed
+the FLAT `lane_down` array, so its press beams and pressed-key art
+followed player one's hands and player two's own keys lit nothing; every
+judgement plate and bomb was raised on player one's panel (`g_skin`
+rather than the lane's own skin); and the combo readout and the hold
+instalment plate read player one's score. ScratchMix had a fifth: one
+strum latch and one lane sweep for the whole field, so each player's
+scratch fired the other's held frets - m45d200 reads 0x0f/0x10 and
+0x17/0x18 as two players and sweeps only its own side. And in a 7-key
+duo, buttons 8/9 are player two's sixth and seventh keys, where with one
+player they belong to nobody and are dropped.
+
+**Still open on the two-player stage:** the RESULT screen compares at
+20.2% because it draws one player's panel - `PlayResult` carries `sc2` and
+nothing reads it. And two other findings from the same recordings, both
+outside the key map: an unhit note draws `decision_fail` on the original
+and `decision_miss` on the port (silent3's report: 3156 against 3086 at
+the same frames), so the plate the game picks for grade 1 is FailTex while
+the port's verified SCORING model calls grade 1 a MISS - the two need
+reconciling before either is moved; and the original panned every sound of
+a second player (`setPan(h, 0x7f)` in `PlayerSlot::beginStage` @0x4305a0),
+which the port does not.
+
 ### The sweep after the timing fix - sixteen runs, 2026-09-09
 
 The screens that follow the TALLY moved, and nothing else did. The result
@@ -1044,10 +1134,13 @@ is "player two plays the second bank's tracks". It is wrong: the shipped
 charts carry NOTHING on those tracks, and the original draws the same
 number of notes on both fields (1407 each, measured). Slot 1 is a KEY MAP
 - which of player two's buttons drives which of their lanes - and the
-lane carries the FIRST player's track for the same ROLE. The two slots
-are mirrored, slot 0 opening on the scratch and closing on the pedal and
-slot 1 the reverse, so it is the role that has to match and not the
-position. Built the other way, player two's field is empty.
+lane carries the FIRST player's track for the same ROLE. Built the other
+way, player two's field is empty.
+
+*(Corrected 2026-09-09: the two slots are NOT mirrored - both open on the
+scratch, then the five keys, then the pedal, and the roles line up LANE
+FOR LANE. The paragraph below said otherwise and the code matched it; see
+"THE TWO-PLAYER KEY MAP" further down.)*
 
 What that took: two skins rather than one, a lane's track index within
 its OWN player's panel (a flat lane 7 is that player's track 0), an
