@@ -1033,9 +1033,9 @@ scratch fired the other's held frets - m45d200 reads 0x0f/0x10 and
 duo, buttons 8/9 are player two's sixth and seventh keys, where with one
 player they belong to nobody and are dropped.
 
-**Still open on the two-player stage:** the RESULT screen compares at
-20.2% because it draws one player's panel - `PlayResult` carries `sc2` and
-nothing reads it. And two other findings from the same recordings, both
+**Still open on the two-player stage:** *(the result screen was: built the
+same day, see "THE TWO-PLAYER RESULT IS THE BATTLE RESULT")*. Two other
+findings from the same recordings, both
 outside the key map: an unhit note draws `decision_fail` on the original
 and `decision_miss` on the port (silent3's report: 3156 against 3086 at
 the same frames), so the plate the game picks for grade 1 is FailTex while
@@ -1101,6 +1101,56 @@ and it is "not pleasant and pretty much a bug". The port therefore keeps a
 voice per LANE, so the two sides sound independently, and reproduces only
 the intent of the same code - each player's sounds on their own side.
 Recorded in NEEDS-OWNER.md item L; do not "fix" it back.
+
+### THE TWO-PLAYER RESULT IS THE BATTLE RESULT - built 2026-09-09
+
+The last two-player gap: the result screen drew one player's panel and
+compared at 20.2%. It is not the one-player screen with a second row - it
+is a different screen, and the ctor @0x451f10 lists it in full:
+
+    Battle\Battle_Panel.str          the panel (Battle_PanelR in the radio family)
+    Battle\Battle_%dp.str            a readout per seated side
+    Battle\SmlFnt_ / BigFnt_ / ntf_  its own digit families
+    RSname\RSongDraw_b.str           the song plate, 12 px left and 8 up
+    Result_Eff_B.str                 the option strip
+    Battle\1p_Allcombo / 2p_Allcombo one stamp per side
+    battle_result_1p / _2p / _draw    the WINNER banner
+    BattleMessage.ssf                 its voice
+
+The cell bases are the same table (`@0x495770`: seven four-digit rows from
+1, the rate at 31, the score at 35, the rank at 42/43), so one filler
+serves both screens - only the art and the positions differ. The PLACE
+plate is one player's alone: drawResult @0x451b80 reaches m450b50 inside
+`countListA() == 1`, and the original's two-player result draws none.
+
+**AND IT IS TWO PHASES, NOT ONE.** update2 @0x451550 runs a one-player
+result as 0 -> 1 -> 7; two players go 0 -> 1 -> 4 -> 7. Case 1 hands over
+to case 4 at 0x258 (600 ticks, or a press past 158) and case 4 is the
+WINNER BANNER: it fires BattleMessage when the clip reaches frame 0x19 and
+leaves at 0x1e0 (480), or on a press past 0x3c. The winner comes from
+m451200 @0x451200, comparing the two players' stage column - or -1 for a
+draw. Measured on the original: the banner comes up at result frame 600 on
+both sides now, its art runs 610..1095, and it ENDS rather than holding -
+battle_rback1 over 600..1099 and then nothing, where the port's clamped
+last frame had kept it on screen to the end.
+
+**Two more things a two-player session does differently**, both from the
+runners' own guard `if (countListA() < 2 && g_1b2ea34 == 0)`
+(moderunner.cpp:892, :1023, :1517): there is NO ranking screen and NO name
+entry after a battle stage - and therefore no score written - and the plate
+between stages is the standalone DrawModeIntro (`else if (countListA() >= 2
+&& g_elemCount <= 1) runModeIntro()`, 460 ticks, its own screen) rather
+than the ranking director's own states 5/6 (420 ticks, drawn inside that
+director, which is why it has no screen name). The original's session goes
+result > modeintro > select and the port now does too.
+
+Result 20.2% -> **99.0%**, on a script that stays for the whole screen
+(`scripts/two5k_battle.osc`). What is left is three rows: the port's
+screen-clear fill, which is charged against every screen; the original's
+`fadeblack` quad, which the port draws untextured so it cannot pair; and
+ONE frame of battle_rback1, where the original's last banner pose is 300 px
+tall and the port's 290 - the clip player is one pose short at the very
+end. The mode intro that follows sits at the 85.7% the one-player one does.
 
 ### The sweep after the timing fix - sixteen runs, 2026-09-09
 

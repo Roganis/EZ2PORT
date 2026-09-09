@@ -19,6 +19,10 @@
  * 42/43 the rank art - read off the ctor's readout table @0x495770 (cell
  * bases 1, 5, 9, 13, 17, 21, 25, 31, 35) and the clip's own default
  * textures. */
+/* `family` carries its FOLDER as well as its prefix, because the two-player
+ * result has a font set of its own: the ctor @0x451f10 loads `Font\SmlFnt_`
+ * and `Font\BigFnt_` for one player and `Battle\SmlFnt_`, `Battle\BigFnt_`
+ * (and `Battle\ntf_`) for two. */
 static void result_set_number(ez2_bga_clip *clip, const char *root,
                               int base_cell, long value, const char *family)
 {
@@ -32,7 +36,7 @@ static void result_set_number(ez2_bga_clip *clip, const char *root,
     for (i = len - 1, cell = base_cell; i >= 0; i--, cell++) {
         if (digits[i] < '0' || digits[i] > '9')
             continue;
-        snprintf(rel, sizeof rel, "system\\Result\\Font\\%s%c.abm", family,
+        snprintf(rel, sizeof rel, "system\\Result\\%s%c.abm", family,
                  digits[i]);
         if (ez2_vfs_resolve(root, rel, full, sizeof full))
             ez2_bga_clip_set_texture(clip, cell, 0, full);
@@ -60,8 +64,10 @@ int run_result(const PlayResult *r, const char *player,
      * `f2c48 >= f3108 - 1` = 1599 ticks (the ctor @0x451f10 seeds f3108 =
      * 0x640), or on input (`m419780()` @0x419780: keys 1/3/5 of a seated
      * side, or cabinet slot 0) once `f2c48 >= 0x9e` = 158; the Rank /
-     * Rank_Fail voice fires at `f2c48 == f3100` = 155. 0x1e0 (480) - what
-     * the port used to wait - is case 4's bound, the TWO-player arm.
+     * Rank_Fail voice fires at `f2c48 == f3100` = 155. TWO players go
+     * 0 -> 1 -> 4 -> 7 instead: case 1 hands over to case 4 at 0x258 (or on
+     * a press past 158) and case 4 - the winner banner - runs its own 0x1e0
+     * (480), which is what the port used to wait for the whole screen.
      * Phase 7 then fades -10 a tick from 255 (26 ticks), plays NextStage
      * (fNextStage on a fail) once the Rank voice is idle, and hands over
      * when the fade has bottomed AND that sample is done (SCREEN-AUDIT.md
@@ -84,6 +90,27 @@ int run_result(const PlayResult *r, const char *player,
      * clip whose layers are the digit cells - the pair the ctor attaches for
      * a 1P keys stage (@0x451f10: `m_cd4` and `m_2c[player]`). */
     ez2_bga_clip *panel = 0, *readout = 0;
+    /* THE TWO-PLAYER RESULT IS ITS OWN SCREEN, and the ctor @0x451f10 spells
+     * it out: `Battle\Battle_Panel.str` (`_PanelR` in the radio family) for
+     * the panel, a readout per seated side (`Battle\Battle_%dp.str`), the
+     * Battle font set, `Result_Eff_B.str` for the option strip, an all-combo
+     * stamp per side, and a WINNER banner - battle_result_1p / _2p / _draw,
+     * picked by m451200 @0x451200 comparing the two players' stage column.
+     * The PLACE plate is one player's alone (drawResult @0x451b80 calls
+     * m450b50 only under `countListA() == 1`), which the recording agrees
+     * with. */
+    const int duo = r->duo;
+    double rate2 = duo ? ez2_score_rate(&r->sc2, r->t2) : 0.0;
+    ez2_bga_clip *readout2 = 0, *allcombo2 = 0, *banner = 0;
+    EzSound *snd_battle = 0;
+    int played_battle = 0;
+    /* Which tick the winner banner came up on, or -1 while the page is still
+     * the ordinary result. update2 @0x451550's case 1 leaves for case 4 once
+     * `f2c48 >= 0x9e` and either a press or `f2c48 >= 0x258`; case 4 leaves
+     * for the fade at `f2c48 >= 0x1e0`, or on a press past 0x3c. */
+    int battle_from = -1;
+    const char *fsml = duo ? "Battle\\SmlFnt_" : "Font\\SmlFnt_";
+    const char *fbig = duo ? "Battle\\BigFnt_" : "Font\\BigFnt_";
     /* RSongDraw.str carries the song's own plate - cell 1 the title
      * (system\SongName\<key>), 2 the LV plate (Result\Lvfont\LV%02d), 3
      * the disc (system\resultdisc\<key>), 4 the difficulty tag
@@ -97,6 +124,8 @@ int run_result(const PlayResult *r, const char *player,
     ez2_bga_clip *allcombo = 0;
     int full_combo = r->sc.counts[EZ2_J_MISS] == 0 && r->sc.counts[EZ2_J_FAIL] == 0
                      && r->sc.notes > 0;
+    int full_combo2 = duo && r->sc2.counts[EZ2_J_MISS] == 0 &&
+                      r->sc2.counts[EZ2_J_FAIL] == 0 && r->sc2.notes > 0;
     EzSound *bgm = 0, *sting = 0;
     /* THE LAYERS update @0x451b80 draws that the port did not (SCREEN-AUDIT
      * .md 6.5): the panel's header in cell 6 (TT_Result_Top_c, _f on a fail,
@@ -132,7 +161,15 @@ int run_result(const PlayResult *r, const char *player,
         {
             ez2_mode rm = r->id.mode;
             const char *pn =
-                (rm >= EZ2_MODE_5RADIO && rm <= EZ2_MODE_14RADIO)
+                /* TWO PLAYERS TAKE THE BATTLE PANEL, and it is a two-way
+                 * ladder of its own (:818) - the radio family's own file,
+                 * else the plain one. Neither Catch nor CV2 has a two-player
+                 * arm there, because neither is a two-player mode. */
+                duo
+                    ? ((rm >= EZ2_MODE_5RADIO && rm <= EZ2_MODE_14RADIO)
+                           ? "system\\Result\\Battle\\Battle_PanelR.str"
+                           : "system\\Result\\Battle\\Battle_Panel.str")
+                : (rm >= EZ2_MODE_5RADIO && rm <= EZ2_MODE_14RADIO)
                     ? "system\\Result\\Result_PanelR.str"
                 : (rm == EZ2_MODE_CATCH)
                     ? "system\\Result\\CatchResult_Panel.str"
@@ -166,32 +203,93 @@ int run_result(const PlayResult *r, const char *player,
         {
             ez2_mode rm = r->id.mode;
             const char *rd =
-                (rm == EZ2_MODE_CATCH) ? "system\\Result\\CatchResult_1p.str"
+                duo                    ? "system\\Result\\Battle\\Battle_1p.str"
+              : (rm == EZ2_MODE_CATCH) ? "system\\Result\\CatchResult_1p.str"
               : (rm == EZ2_MODE_CV2)   ? "system\\Result\\CV2\\font\\result_1p.str"
                                        : "system\\Result\\result_1p.str";
 
             if (ez2_vfs_resolve(root_for_result, rd, pp, sizeof pp))
                 readout = ez2_bga_clip_open(pp);
+            /* AND ONE PER SEATED SIDE. The ctor's per-player loop attaches
+             * `Battle\Battle_%dp.str` for `cur->f8 + 1`, and drawResult
+             * @0x451b80 walks the same list drawing every `m_2c[id]` - so
+             * the second field's row is a clip of its own, not the first
+             * one drawn twice. */
+            if (duo &&
+                ez2_vfs_resolve(root_for_result,
+                                "system\\Result\\Battle\\Battle_2p.str",
+                                pp, sizeof pp))
+                readout2 = ez2_bga_clip_open(pp);
         }
 
         /* The readouts, in the order and at the cells the ctor's 1P keys arm
          * draws them (0x42f2d0's counts, the sink's grade block, the stage
          * record's max combo, rate x10, score). MISS is the global tally
          * @0x1b2e704 in the original, which for one stage is the count. */
-        result_set_number(readout, root_for_result, 1, r->total_notes, "SmlFnt_");
-        result_set_number(readout, root_for_result, 5, r->sc.counts[EZ2_J_KOOL], "SmlFnt_");
-        result_set_number(readout, root_for_result, 9, r->sc.counts[EZ2_J_COOL], "SmlFnt_");
-        result_set_number(readout, root_for_result, 13, r->sc.counts[EZ2_J_GOOD], "SmlFnt_");
-        result_set_number(readout, root_for_result, 17, r->sc.counts[EZ2_J_FAIL], "SmlFnt_");
-        result_set_number(readout, root_for_result, 21, r->sc.counts[EZ2_J_MISS], "SmlFnt_");
-        result_set_number(readout, root_for_result, 25, r->sc.max_combo, "SmlFnt_");
-        result_set_number(readout, root_for_result, 31, (long)(rate * 10.0), "BigFnt_");
-        result_set_number(readout, root_for_result, 35, r->sc.score, "BigFnt_");
+        {
+            /* The cell bases are the ctor's readout table @0x495770 and they
+             * are the SAME for the battle clips - seven four-digit rows from
+             * 1, the rate at 31 and the score at 35 - which the original's
+             * own two-player result draws exactly (seven SmlFnt rows per
+             * side, BigFnt rate and score, the rank at 42/43). Only the art
+             * and the positions differ, so one filler serves both. */
+            const long notes1 = duo ? r->t1 : r->total_notes;
 
+            result_set_number(readout, root_for_result, 1, notes1, fsml);
+            result_set_number(readout, root_for_result, 5, r->sc.counts[EZ2_J_KOOL], fsml);
+            result_set_number(readout, root_for_result, 9, r->sc.counts[EZ2_J_COOL], fsml);
+            result_set_number(readout, root_for_result, 13, r->sc.counts[EZ2_J_GOOD], fsml);
+            result_set_number(readout, root_for_result, 17, r->sc.counts[EZ2_J_FAIL], fsml);
+            result_set_number(readout, root_for_result, 21, r->sc.counts[EZ2_J_MISS], fsml);
+            result_set_number(readout, root_for_result, 25, r->sc.max_combo, fsml);
+            result_set_number(readout, root_for_result, 31, (long)(rate * 10.0), fbig);
+            result_set_number(readout, root_for_result, 35, r->sc.score, fbig);
+        }
+        if (readout2) {
+            result_set_number(readout2, root_for_result, 1, r->t2, fsml);
+            result_set_number(readout2, root_for_result, 5, r->sc2.counts[EZ2_J_KOOL], fsml);
+            result_set_number(readout2, root_for_result, 9, r->sc2.counts[EZ2_J_COOL], fsml);
+            result_set_number(readout2, root_for_result, 13, r->sc2.counts[EZ2_J_GOOD], fsml);
+            result_set_number(readout2, root_for_result, 17, r->sc2.counts[EZ2_J_FAIL], fsml);
+            result_set_number(readout2, root_for_result, 21, r->sc2.counts[EZ2_J_MISS], fsml);
+            result_set_number(readout2, root_for_result, 25, r->sc2.max_combo, fsml);
+            result_set_number(readout2, root_for_result, 31, (long)(rate2 * 10.0), fbig);
+            result_set_number(readout2, root_for_result, 35, r->sc2.score, fbig);
+        }
+
+        /* The all-combo stamp is per SIDE with two players - drawResult's
+         * `if (f24 == 1) m_1db4; if (f28 == 1) m_1fd0` over the pair the
+         * ctor loads as Battle\1p_Allcombo.str and 2p_Allcombo.str. */
         if (full_combo &&
-            ez2_vfs_resolve(root_for_result, "system\\Result\\Allcombo.str",
+            ez2_vfs_resolve(root_for_result,
+                            duo ? "system\\Result\\Battle\\1p_Allcombo.str"
+                                : "system\\Result\\Allcombo.str",
                             pp, sizeof pp))
             allcombo = ez2_bga_clip_open(pp);
+        if (full_combo2 &&
+            ez2_vfs_resolve(root_for_result,
+                            "system\\Result\\Battle\\2p_Allcombo.str",
+                            pp, sizeof pp))
+            allcombo2 = ez2_bga_clip_open(pp);
+        /* THE WINNER BANNER. m451200 @0x451200 compares the two players'
+         * stage column and records the winner's id, or -1 on a tie; the ctor
+         * attaches battle_result_1p / _2p / _draw accordingly, drawResult
+         * shows it only from phase 4 (`if (f2c40 >= 4 && g_modeIndex != 1)`),
+         * and case 4 fires BattleMessage when the clip reaches frame 0x19. */
+        if (duo) {
+            const char *bn = r->sc.score > r->sc2.score
+                                 ? "system\\Result\\battle_result_1p.str"
+                           : r->sc2.score > r->sc.score
+                                 ? "system\\Result\\battle_result_2p.str"
+                                 : "system\\Result\\battle_result_draw.str";
+
+            if (ez2_vfs_resolve(root_for_result, bn, pp, sizeof pp))
+                banner = ez2_bga_clip_open(pp);
+            if (ez2_vfs_resolve(root_for_result,
+                                "system\\Result\\BattleMessage.ssf",
+                                pp, sizeof pp))
+                snd_battle = ezSoundLoad(pp);
+        }
         grad = ezTextureLoad("system\\result\\result_grad.bmp");
         /* ver.str, as the title builds it (ctor @0x451f10:340-365): the
          * ten common\ver_%d glyphs into cells 2, 4, 5 (and 1 over 999). */
@@ -220,7 +318,10 @@ int run_result(const PlayResult *r, const char *player,
          * (`g_1b5f178 < 1`), PLACE_c otherwise. EZ2Catch reads its own
          * 1psongrank_c.str. Names and the other four scores are never
          * shown - the port's TOP FIVE table was its own. */
-        if (!radio && r->id.mode != EZ2_MODE_CV2 &&
+        /* AND IT IS ONE PLAYER'S ALONE: drawResult @0x451b80 reaches
+         * m450b50 inside `if (countListA() == 1)`, and the original's own
+         * two-player result draws no PLACE plate at all. */
+        if (!duo && !radio && r->id.mode != EZ2_MODE_CV2 &&
             ez2_vfs_resolve(root_for_result,
                             r->id.mode == EZ2_MODE_CATCH
                                 ? "system\\Result\\1psongrank_c.str"
@@ -247,7 +348,9 @@ int run_result(const PlayResult *r, const char *player,
          * AUTO_SPEDAL_OFF otherwise - the "off" of each, the port not
          * carrying that option either. Not drawn under CV2. */
         if (r->id.mode != EZ2_MODE_CV2 &&
-            ez2_vfs_resolve(root_for_result, "system\\Result\\Result_Eff.str",
+            ez2_vfs_resolve(root_for_result,
+                            duo ? "system\\Result\\Result_Eff_B.str"
+                                : "system\\Result\\Result_Eff.str",
                             pp, sizeof pp))
             effstrip = ez2_bga_clip_open(pp);
         if (effstrip) {
@@ -297,7 +400,14 @@ int run_result(const PlayResult *r, const char *player,
                                          : "system\\Result\\NextStage.ssf",
                             pp, sizeof pp))
             snd_next = ezSoundLoad(pp);
-        if (ez2_vfs_resolve(root_for_result, "system\\RSname\\RSongDraw.str",
+        /* AND THE SONG PLATE HAS A TWO-PLAYER FILE OF ITS OWN - the ctor's
+         * ladder at :425 is CV2\nametag.str, RSongDraw.str for one player,
+         * RSongDraw_b.str for two. Same cells, twelve pixels left and eight
+         * up, which is exactly what the recording showed the port drawing
+         * late. */
+        if (ez2_vfs_resolve(root_for_result,
+                            duo ? "system\\RSname\\RSongDraw_b.str"
+                                : "system\\RSname\\RSongDraw.str",
                             pp, sizeof pp))
             songdraw = ez2_bga_clip_open(pp);
         if (songdraw) {
@@ -379,6 +489,27 @@ int run_result(const PlayResult *r, const char *player,
             if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(readout, 42, 0, pp);
         }
+        /* And the second side's own grade into its own clip's pair. */
+        if (readout2) {
+            const char *rn2 = ez2_rank_name(ez2_score_rank(rate2));
+            char low2[8];
+            size_t k2;
+
+            for (k2 = 0; rn2[k2] && k2 < sizeof low2 - 1; k2++)
+                low2[k2] = (char)((rn2[k2] >= 'A' && rn2[k2] <= 'Z')
+                                      ? rn2[k2] + 32 : rn2[k2]);
+            low2[k2] = 0;
+            if (rn2[0] != '?') {
+                snprintf(rel, sizeof rel,
+                         "system\\Result\\Rank\\rank_%s.abm", low2);
+                if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
+                    ez2_bga_clip_set_texture(readout2, 43, 0, pp);
+                snprintf(rel, sizeof rel,
+                         "system\\Result\\Rank\\rank_%s_m.abm", low2);
+                if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
+                    ez2_bga_clip_set_texture(readout2, 42, 0, pp);
+            }
+        }
 
         /* AND CV2 BRINGS ITS OWN BACKDROP, WITH NO MOVIE. The ctor's 1P
          * clear arm (../../src/resultctor.cpp:684): the radio modes take
@@ -439,6 +570,10 @@ int run_result(const PlayResult *r, const char *player,
             ez2_bga_clip_free(bgclip);
             ez2_bga_clip_free(panel);
             ez2_bga_clip_free(readout);
+            ez2_bga_clip_free(readout2);
+            ez2_bga_clip_free(allcombo2);
+            ez2_bga_clip_free(banner);
+            if (snd_battle) { ezSoundStop(snd_battle); ezSoundFree(snd_battle); }
             ez2_bga_clip_free(songdraw);
             ez2_bga_clip_free(stageplate);
             ez2_bga_clip_free(allcombo);
@@ -497,16 +632,53 @@ int run_result(const PlayResult *r, const char *player,
             int n = ez2_bga_clip_frames(readout);
             ez2_bga_clip_draw(readout, frames < n ? frames : n - 1);
         }
+        /* The second side's row, straight after the first - drawResult
+         * @0x451b80 walks the seated list and draws each `m_2c[id]`. */
+        if (readout2 && ez2_bga_clip_frames(readout2) > 0) {
+            int n = ez2_bga_clip_frames(readout2);
+            ez2_bga_clip_draw(readout2, frames < n ? frames : n - 1);
+        }
         if (songrank && ez2_bga_clip_frames(songrank) > 0)
             ez2_bga_clip_draw(songrank, frames % ez2_bga_clip_period(songrank));
         if (effstrip && ez2_bga_clip_frames(effstrip) > 0) {
             int n = ez2_bga_clip_frames(effstrip);
-            ez2_bga_clip_draw(effstrip, frames < n ? frames : n - 1);
+            int fr = frames;
+
+            /* Case 4 loops it: `if (m_89c.isDone()) m_89c.seek(0x78)`. */
+            if (fr >= n)
+                fr = (battle_from >= 0 && n > 0x78)
+                         ? 0x78 + (fr - n) % (n - 0x78) : n - 1;
+            ez2_bga_clip_draw(effstrip, fr);
         }
         if (allcombo && ez2_bga_clip_frames(allcombo) > 0) {
             /* AllCombo.str is attached with loop = 1 (ctor @0x451f10). */
             int n = ez2_bga_clip_frames(allcombo);
             ez2_bga_clip_draw(allcombo, frames % n);
+        }
+        if (allcombo2 && ez2_bga_clip_frames(allcombo2) > 0) {
+            int n = ez2_bga_clip_frames(allcombo2);
+            ez2_bga_clip_draw(allcombo2, frames % n);
+        }
+        /* THE WINNER BANNER, from phase 4 on and over everything but the
+         * option strip and the stage plate. BattleMessage fires when the
+         * clip reaches frame 0x19 (case 4's `if (m_110c.f8 == 0x19)`). */
+        if (banner && battle_from >= 0 && ez2_bga_clip_frames(banner) > 0) {
+            int n = ez2_bga_clip_frames(banner);
+            int bf = frames - battle_from;
+
+            /* IT ENDS RATHER THAN HOLDING, and its last frame is held one
+             * tick longer than the clip is long: measured, the original
+             * draws battle_rback1 over the result's frames 600..1099 - five
+             * hundred of them against the clip's 499 - and then nothing at
+             * all, where a clamped last frame kept the port drawing it to
+             * the end of the screen. */
+            if (bf <= n)
+                ez2_bga_clip_draw(banner, bf < n ? bf : n - 1);
+            if (!played_battle && bf >= 0x19) {
+                played_battle = 1;
+                if (snd_battle)
+                    ezSoundPlay(snd_battle, 0);
+            }
         }
         if (stageplate && ez2_bga_clip_frames(stageplate) > 0) {
             int n = ez2_bga_clip_frames(stageplate);
@@ -543,8 +715,8 @@ int run_result(const PlayResult *r, const char *player,
             ezDrawText(24, y + 40, line, 0xffffffff);
         }
         /* No 2P text stand-in: the battle result is its own set of clips
-         * (Battle_Panel, battle_result_1p/2p/draw) and the port refuses a
-         * duo credit until it draws them. */
+         * (Battle_Panel, Battle_1p/2p, battle_result_1p/2p/draw) and it is
+         * drawn above. */
         /* No "STAGE FAILED", no TOP FIVE table, no footer: the original
          * draws no free text on this screen (SCREEN-AUDIT.md 6.6) - the
          * fail is the header plate and PLACE_f, the place is one plate. */
@@ -566,13 +738,32 @@ int run_result(const PlayResult *r, const char *player,
                           ch == EZ_IN_KEY5 || ch == EZ_IN_P2_KEY1 ||
                           ch == EZ_IN_P2_KEY3 || ch == EZ_IN_P2_KEY5;
 
-            if (ev[i].down && confirm && frames >= 0x9e &&
-                fd.leave_at < 0) {
+            if (!ev[i].down || !confirm)
+                continue;
+            /* TWO PLAYERS GO THROUGH THE BANNER, not straight to the fade.
+             * Case 1's 2P arm leaves for case 4 - it does not end the
+             * screen - and case 4 is what ends it: `if (m419780() == 0 ||
+             * f2c48 < 0x3c) { if (f2c48 >= 0x1e0) f2c40 = 7; } else f2c40 =
+             * 7`, so a press past sixty ticks ends it and otherwise it runs
+             * its 480. */
+            if (duo && battle_from < 0) {
+                if (frames >= 0x9e)
+                    battle_from = frames;
+            } else if (frames >= 0x9e && fd.leave_at < 0 &&
+                       (!duo || frames - battle_from >= 0x3c)) {
                 fade_leave(&fd, frames);
                 next_pending = 1;
             }
         }
-        if (frames >= result_ticks && fd.leave_at < 0) {
+        if (duo) {
+            if (battle_from < 0) {
+                if (frames >= 0x258)
+                    battle_from = frames;
+            } else if (frames - battle_from >= 0x1e0 && fd.leave_at < 0) {
+                fade_leave(&fd, frames);
+                next_pending = 1;
+            }
+        } else if (frames >= result_ticks && fd.leave_at < 0) {
             fade_leave(&fd, frames);
             next_pending = 1;
         }
@@ -582,6 +773,10 @@ int run_result(const PlayResult *r, const char *player,
     ez2_bga_clip_free(bgclip);
     ez2_bga_clip_free(panel);
     ez2_bga_clip_free(readout);
+    ez2_bga_clip_free(readout2);
+    ez2_bga_clip_free(allcombo2);
+    ez2_bga_clip_free(banner);
+    if (snd_battle) { ezSoundStop(snd_battle); ezSoundFree(snd_battle); }
     ez2_bga_clip_free(songdraw);
     ez2_bga_clip_free(stageplate);
     ez2_bga_clip_free(allcombo);

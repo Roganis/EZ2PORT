@@ -1462,8 +1462,17 @@ tables_done:
                      * stage. SCREEN-AUDIT.md 7.1. */
                     ez2_mode rm = ez2_mode_from_name(smode);
                     int radio = rm >= EZ2_MODE_5RADIO && rm <= EZ2_MODE_14RADIO;
+                    /* AND NEITHER FACE RUNS FOR TWO PLAYERS. Every runner
+                     * guards the call `if (countListA() < 2 && g_1b2ea34 ==
+                     * 0)` (moderunner.cpp:892, :1023, :1517, ...) and then
+                     * goes straight to the mode intro on the two-player arm
+                     * below it - so a battle stage has no ranking scroll and
+                     * no name entry, which is also why its result draws no
+                     * PLACE plate. Measured: the original's own two-player
+                     * session goes result > modeintro > select. */
+                    int alone = !g_p2_join;
 
-                    if (radio &&
+                    if (radio && alone &&
                         !run_ranking_screen(root, smode, session_score,
                                             passive_limit >= 0 &&
                                                     passive_limit < 240
@@ -1487,6 +1496,8 @@ tables_done:
                          * the same test at the fade's end). */
                         npending = 0;
                     }
+                    if (!alone)
+                        npending = 0;      /* no entry, and no write */
                     if (npending > 0 && !out.quit) {
                         char ename[EZ2_RANK_NAME + 1];
                         int k;
@@ -1509,9 +1520,24 @@ tables_done:
                     /* States 5/6: the Mode_Intro plate for 420 ticks on
                      * every stage but the last, outside the radio family
                      * and CV2 (`g_elemCount < 2 && g_1b2eb6c == 0`). */
+                    /* AND THE PLATE BETWEEN STAGES IS A DIFFERENT SCREEN
+                     * FOR EACH. One player gets the RANKING director's own
+                     * states 5/6 - 420 ticks inside that director, which is
+                     * why it has no screen name of its own. Two players
+                     * never enter that director at all, so the runner's
+                     * `else if (countListA() >= 2 && g_elemCount <= 1)
+                     * runModeIntro()` (moderunner.cpp:901) gives them the
+                     * standalone DrawModeIntro instead: its own screen,
+                     * 460 ticks. Measured: the original's two-player
+                     * session shows `modeintro` for 460 frames where the
+                     * port had 364 untraced ones. */
                     if (!out.quit && !radio && rm != EZ2_MODE_CV2 &&
                         ez2_session_stage(&sess) < rules.rounds &&
-                        !run_mode_interlude(root, smode, passive_limit, shot))
+                        !(alone
+                              ? run_mode_interlude(root, smode, passive_limit,
+                                                   shot)
+                              : run_mode_intro(root, smode, passive_limit,
+                                               shot)))
                         out.quit = 1;
                     break;
                 }
