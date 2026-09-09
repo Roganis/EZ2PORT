@@ -993,8 +993,19 @@ battle overlay, the result and the ranking were already written for it.
 Measured: the two-player chart compares at 65.3% against the original,
 its two fields carrying an equal share of the notes as the original's do,
 and the one-player runs are unchanged (5K chart 54.6%, catch 87.5%).
-What is left there is the battle meter, which the port draws as text and
-a needle where the original has the full dial.
+**AND THE BATTLE METER IS TWO CLIPS**, which is why the port only had a
+needle: it drew `battle_counter` and a hand-placed banner and none of the
+dial. The original's six draws, in this order - `battle_OBJ.str` gives
+the mask and plate at (259.5,205.5) 120x140 under blends 1/3 then 2/2 and
+carries the WINNER plate in its third cell at (283,219) 73x13, latched
+rather than redrawn; then the needle over it; then `battle_OBJ2.str` puts
+battle_obj2 at (290,276) 59x61. All six now match, sizes and blends
+included, and the chart went 65.3% -> 72.9%.
+
+One measurement worth keeping: `draw_texture_rot`'s origin is NOT
+`draw_texture`'s - it turns the quad about its centre, so the corner the
+recorder logs is not the argument. Moving the needle to the (268,236) the
+recording shows put it 2.5 px out; the (270,238) it already had is right.
 
 ### The final 2026-09-08 sweep - fifteen runs, after the last three fixes
 

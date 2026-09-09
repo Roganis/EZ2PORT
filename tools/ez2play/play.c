@@ -921,6 +921,15 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * (f20/f24/f28/f2c) and m41bca0 @0x41bca0's winner banner, drawn only
      * in duo. */
     EzTexture *bt_needle = 0, *bt_win[3] = { 0, 0, 0 };
+    /* THE METER'S BODY IS TWO CLIPS, not hand-placed plates. Measured on the
+     * original's own two-player recording: `battle_OBJ.str` draws
+     * battle_obj's mask and plate at (259.5,205.5) 120x140 and carries the
+     * WINNER plate in its third cell at (283,219) 73x13, then the needle is
+     * drawn over it, then `battle_OBJ2.str` puts battle_obj2 at (290,276)
+     * 59x61 - six draws in that order. The port drew the needle and a
+     * hand-placed banner and none of the dial. */
+    ez2_bga_clip *bt_obj = 0, *bt_obj2 = 0;
+    int bt_shown = -1;      /* which winner plate the clip's cell holds */
     float bm_target = 0.0f, bm_base = 0.0f, bm_step = 0.0f;
     int bm_phase = 0;
     /* The effector panel and its input state (update2 @0x41e620): START held
@@ -1166,6 +1175,16 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         /* The overlay's own art, System\BattleMode\ (the ctor changes into
          * that directory for its loads - src/gfpanelctor.cpp). */
         bt_needle = ezTextureLoad("system\\BattleMode\\battle_counter.abm");
+        {
+            char bp[2048];
+
+            if (root && ez2_vfs_resolve(root, "system\\BattleMode\\battle_OBJ.str",
+                                        bp, sizeof bp))
+                bt_obj = ez2_bga_clip_open(bp);
+            if (root && ez2_vfs_resolve(root, "system\\BattleMode\\battle_OBJ2.str",
+                                        bp, sizeof bp))
+                bt_obj2 = ez2_bga_clip_open(bp);
+        }
         bt_win[0] = ezTextureLoad("system\\BattleMode\\battle_1pwin.abm");
         bt_win[1] = ezTextureLoad("system\\BattleMode\\battle_2pwin.abm");
         bt_win[2] = ezTextureLoad("system\\BattleMode\\battle_3pwin.abm");
@@ -3021,6 +3040,28 @@ int play_chart(const PlayOpts *o, PlayResult *res)
              * back toward it with a two-degree jitter alternating on the
              * phase, clamped to +/-135, and the needle draws additive at
              * (270, 238). */
+            /* THE DIAL, UNDER THE NEEDLE. Its third cell is the winner
+             * plate - 1p, 2p or 3p for a draw - which the original latches
+             * rather than redrawing, so it is stamped only when the answer
+             * changes. */
+            {
+                int w = sc.score > sc2.score ? 0
+                      : sc.score < sc2.score ? 1 : 2;
+
+                if (bt_obj && w != bt_shown) {
+                    static const char *const kWin[3] = {
+                        "system\\BattleMode\\battle_1pwin.bmp",
+                        "system\\BattleMode\\battle_2pwin.bmp",
+                        "system\\BattleMode\\battle_3pwin.bmp"
+                    };
+
+                    ez2_bga_clip_set_texture(bt_obj, 3, 0, kWin[w]);
+                    bt_shown = w;
+                }
+            }
+            if (bt_obj && ez2_bga_clip_frames(bt_obj) > 0)
+                ez2_bga_clip_draw(bt_obj,
+                                  entry_tick % ez2_bga_clip_period(bt_obj));
             if (bt_needle) {
                 int   bdiff = (int)(sc2.score - sc.score);
                 float br = sqrtf((float)labs((long)bdiff));
@@ -3045,21 +3086,20 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 if (bx > 135.0f)       bx = 135.0f;
                 else if (bx < -135.0f) bx = -135.0f;
                 ezSetBlend(2, 2);                    /* ONE / ONE, additive */
+                /* (270,238) AND NOT THE 268,236 THE RECORDING SHOWS.
+                 * draw_texture_rot's origin is not draw_texture's: it turns
+                 * the quad about its centre, so the corner the recorder logs
+                 * is not the argument. Measured both ways - 268 put the
+                 * needle 2.5 px from the original's, 270 puts it the half
+                 * pixel every textured quad differs by. */
                 draw_texture_rot(bt_needle, 270.0f, 238.0f, 0.0f, 0.0f,
                                  bx, 0xffffffff);
                 ezSetBlend(5, 6);
             }
-            /* The winner banner - m41bca0's pick (1P ahead / 2P ahead /
-             * tie); the original latches it into a layout cell whose place
-             * battle_OBJ.str decides, so the position here is the port's. */
-            {
-                int w = sc.score > sc2.score ? 0
-                      : sc.score < sc2.score ? 1 : 2;
-
-                if (bt_win[w])
-                    draw_texture(bt_win[w], 240.0f, 140.0f, 0.0f, 0.0f,
-                                 0xffffffff);
-            }
+            /* And the sub-plate over the needle's hub. */
+            if (bt_obj2 && ez2_bga_clip_frames(bt_obj2) > 0)
+                ez2_bga_clip_draw(bt_obj2,
+                                  entry_tick % ez2_bga_clip_period(bt_obj2));
         }
 
         if (gaugeover_clip && dead_ramp >= 0 &&
@@ -3221,6 +3261,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     if (ready_a) { ezSoundStop(ready_a); ezSoundFree(ready_a); }
     if (ready_b) { ezSoundStop(ready_b); ezSoundFree(ready_b); }
     if (bt_needle) ezTextureFree(bt_needle);
+    ez2_bga_clip_free(bt_obj);
+    ez2_bga_clip_free(bt_obj2);
     for (i = 0; i < 3; i++)
         if (bt_win[i]) ezTextureFree(bt_win[i]);
     ez2_chart_free(&chart);
