@@ -954,6 +954,34 @@ The wheel is 738 frames on both sides now, and it opens under the
 Mode_Outro plate like the song select (the same clip, cells 4/5, drawn
 above the fade); its pixel difference fell from 26.5 to 4.3.
 
+### The sweep after the timing fix - sixteen runs, 2026-09-09
+
+The screens that follow the TALLY moved, and nothing else did. The result
+screen is the clearest, since its whole content is the numbers:
+
+| run | result before | after | chart before | after |
+|---|---|---|---|---|
+| playruby_hits    | 76.1% | **88.6%** | 63.5% | 69.8% |
+| play7k_hits      | 71.2% | **80.5%** | 35.4% | 36.9% |
+| play14k_hits     | 68.5% | **79.4%** | 32.1% | 37.6% |
+| play5k_hits      | 70.9% | **77.4%** | 54.6% | 54.4% |
+| ranking5k        | 70.9% | **76.7%** | 55.3% | 55.3% |
+| playstreet_hits  | 71.3% | 72.0%     | 36.2% | 38.1% |
+
+CV2's three charts gained most of all - 47.5/45.4/47.9% -> **59.8/57.2/
+53.8%** - because they are short, so the judgement art is a larger share
+of every frame. Ruby's chart recovering 63.5 -> 69.8% is the confirmation
+of the diagnosis two entries above: that drop WAS the divergence and not
+a regression.
+
+Everything else is unchanged inside the noise: the selects 53-55%, the
+READY screens 86-90%, the mode intro 85.7%, the CV2 select 97.1%, catch's
+chart 89.0%, the rankings 93-96%, the two-player chart 73.2%.
+
+**Four of the sixteen recorded below 52 fps** (10K, catch, note5k,
+ranking5k) and their tallies survived it this time, but that is luck
+rather than safety - see the 200 ms note above.
+
 ### THE JUDGEMENT GAP WAS THE HARNESS - fixed 2026-09-09
 
 On play5k_hits the original judged KOOL 106 / COOL 0 / MISS 4 while the
