@@ -1092,14 +1092,15 @@ and was passing the neutral 64 everywhere; it now passes the player's bias
 on lane voices, and still nothing on the backing track, which is in neither
 player's TrackList.
 
-**One thing left unresolved there.** `entries[]` in the sound player is
-indexed by the chart TRACK, not by field, and both players' lanes carry the
-same tracks - so on the real engine two players share one voice per track,
-each hit retriggering the other's, and the two `setEntryPan` passes write
-the same entries with the last one winning. The port gives every lane its
-own voice and each player their own bias, which is what the code means per
-slot rather than what the shared table would do. Worth a listen against the
-original before it is called settled; the oracle cannot record audio.
+**And one DELIBERATE DEVIATION, settled by the owner the same day.**
+`entries[]` in the sound player is indexed by the chart TRACK, not by field,
+and both players' lanes carry the same tracks - so on the real engine two
+players share one voice per track and each hit retriggers the other's. The
+owner listened: the original does cut voices that way in a two-player game,
+and it is "not pleasant and pretty much a bug". The port therefore keeps a
+voice per LANE, so the two sides sound independently, and reproduces only
+the intent of the same code - each player's sounds on their own side.
+Recorded in NEEDS-OWNER.md item L; do not "fix" it back.
 
 ### The sweep after the timing fix - sixteen runs, 2026-09-09
 

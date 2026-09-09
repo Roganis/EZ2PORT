@@ -19,6 +19,17 @@ the bottom; new ones go above this line.
 
 ## Settled, and where each answer went
 
+* **L. Two players sharing one voice per track** - you listened 2026-09-09:
+  the original does cut voices in a two-player game, "not pleasant and
+  pretty much a bug". So the port does NOT reproduce it. The engine's sound
+  entries are indexed by chart TRACK and both players' lanes carry the same
+  tracks, so on the cabinet each hit retriggers the other player's voice;
+  the port gives every lane its own voice, and both players sound
+  independently. What IS reproduced is the intent behind the same code -
+  `PlayerSlot::beginStage` @0x4305a0 pans slot 0's tracks to 0 and slot 1's
+  to 0x7f, so each player's keysounds come out of their own speaker
+  (`lane_pan_pos`, tools/ez2play/play.c). **A deliberate deviation: do not
+  "fix" it back to a shared voice in the name of fidelity.**
 * **A. Where the TOTAL RESULT goes** - the screen audit's reachability
   pass: its flag is raised only by the four radio runners at the fourth
   stage. Built there (`SCREEN-ROADMAP.md` item 13). Standard sets never

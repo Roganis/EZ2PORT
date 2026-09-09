@@ -318,7 +318,15 @@ static int track_for_lane(int lane)
  * the loop never runs and the notes keep their own pan - which is why this is
  * a two-player-only rule and not a mixer default.
  *
- * The backing track is not in either player's TrackList and is not panned. */
+ * The backing track is not in either player's TrackList and is not panned.
+ *
+ * WHAT IS DELIBERATELY NOT COPIED: the engine's sound entries are indexed by
+ * the chart TRACK and both players' lanes carry the same tracks, so on the
+ * cabinet the two share one voice per track and each hit cuts the other's.
+ * The owner listened to it (2026-09-09) and called it what it is - "not
+ * pleasant and pretty much a bug" - so the port keeps a voice per LANE and
+ * both sides sound independently. The pan below is the same code's intent,
+ * which is worth having; the cutting is not. ../../NEEDS-OWNER.md item L. */
 static int lane_pan_pos(int lane)
 {
     if (!g_two_players || lane < 0 || lane >= EZ2_MAX_LANES)
