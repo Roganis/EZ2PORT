@@ -1152,6 +1152,71 @@ ONE frame of battle_rback1, where the original's last banner pose is 300 px
 tall and the port's 290 - the clip player is one pose short at the very
 end. The mode intro that follows sits at the 85.7% the one-player one does.
 
+### THE SWEEP AFTER THE NOTE-LANE FIX - seventeen runs, 2026-09-10
+
+Every chart figure in the entry below was measured against a build that
+drew one-player notes in lane 0 - or, in 5KeyMix, drew none at all - so
+the whole column was stale. Re-recorded port-half-only against the kept
+originals (no game launched), on one binary, after the note-lane, plate
+and two-player work.
+
+| run | chart | result | select | play | other |
+|---|---|---|---|---|---|
+| play5k_hits     | 53.9% | 77.4% | 53.0% | 89.6% | ranking 95.3% |
+| playruby_hits   | **72.7%** | 80.0% | 54.6% | 94.6% | ranking 95.7% |
+| playstreet_hits | 37.6% | 72.0% | 54.5% | 90.0% | |
+| play7k_hits     | 37.8% | 74.8% | 55.0% | 90.4% | ranking 95.9% |
+| play10k_hits    | 34.2% | 70.8% | 55.0% | 90.0% | ranking 95.9% |
+| play14k_hits    | 36.7% | 76.1% | 55.0% | 75.7% | ranking 96.0% |
+| playscratch_hits| 55.4% | - | 55.0% | 90.1% | modeintro 85.7% |
+| playcatch_hits  | 89.5% | - | 54.5% | 85.6% | modeintro 85.7% |
+| playcv2_hits    | 47.4 / 45.5 / 45.6% | - | **97.1 / 88.2 / 87.3%** | 82.4% | gameover 67.5% |
+| cv27k           | 32.3% | - | 65.5% | 84.2% | |
+| note5k          | - | - | 81.0% | 89.6% | |
+| silent3         | 76.8 / 74.8% | - | 56.3% | 89.6% | gameover 64.7% |
+| ranking5k       | 58.7% | 77.4% | 53.0% | 89.6% | ranking 92.9% |
+| course5k        | 36.4% | - | **93.2%** | 83.6% | |
+| two5k           | 73.5% | - | 56.3% | 89.1% | |
+| two5k_hits      | 58.3% | 76.6% | 56.3% | 89.1% | |
+| testmenu        | - | - | - | - | test 0.4% draw, **1.4% of pixels off** |
+
+**Ruby is the one that moved: 69.8 -> 72.7%.** Nothing else did, and that
+is worth understanding rather than filing as a disappointment. Before the
+fix the port drew Street's and 7K's notes with lane 0's ART but at their
+own x; Ruby drew them all at ONE x; 5-key drew none. Restoring them puts
+every note on screen in the right lane - and they then miss their partner
+by the same few pixels of sub-frame scroll that the rest of the chart
+does, which the metric charges exactly as harshly as an absent draw. The
+draw lists are right now; the number cannot show it. Read the static
+screens, as this file has said since the 32-89% entry.
+
+**Two rows in the residual tables looked like defects and are not.**
+`score_#` and `combo_#` lead every chart's list (30,523 draws on
+play5k_hits) at the SAME coordinates on both sides - only the digits
+differ, because the original's stalls cost it notes the port does not
+lose. `1p_gauge` is the same story a third time: the original's bar
+breathes between y 66 and 90 where the port's sits at 53, which is not a
+missing drain but four misses draining the original's gauge and the port's
+perfect play never touching its own.
+
+**AND CV2'S SCROLL IS OFF BY A MEASURABLE FACTOR** (the charts' 12-point
+drop from the previous sweep is the same metric artefact as above - the
+notes are all drawn now, all in the wrong place). Measured on the measure
+lines, which move one clean step a frame: the original runs **3.0 px a
+frame** for 950 frames of the first chart and **3.6** for 272 (a tempo
+change), where the port runs a dead-constant **2.091** and never follows
+the change. The port's own log says why it is constant - `scroll: 100% x
+MeasureScale 1.60` on CV2 against `250% x 1.60` on 5KeyMix. The ratio
+wanted is 1.435, which is neither the ladder's 1.5 nor anything the
+current model can produce.
+
+This is the speed model PARKED by the owner in NEEDS-OWNER.md item C:
+CV2's rung lives in the in-game option panel, which is deliberately not
+built, and ez2/speed.h says swapping the ladder alone "would drive the
+right curve from the wrong variable". The measurement is recorded here so
+that whoever unparks it has a number to hit: 2.091 -> 3.0 px a frame at
+the default rung, and the tempo change followed.
+
 ### The sweep after the timing fix - sixteen runs, 2026-09-09
 
 The screens that follow the TALLY moved, and nothing else did. The result

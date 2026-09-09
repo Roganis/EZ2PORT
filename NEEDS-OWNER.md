@@ -10,10 +10,34 @@ where it went is kept at the bottom).
 
 ---
 
-## THE SHORT VERSION, 2026-09-03
+## THE SHORT VERSION, 2026-09-10
 
-Nothing open. Every item that was on this list is settled and recorded at
+**One open: M.** Everything else on this list is settled and recorded at
 the bottom; new ones go above this line.
+
+## M. CV2Mix's scroll speed - unpark item C, or leave it wrong?
+
+Measured 2026-09-10 against the original, on the measure lines (they move
+one clean step a frame): the original runs **3.0 px a frame** through most
+of a CV2 chart and **3.6** after its tempo change; the port runs a
+dead-constant **2.091** and never follows the change. Its own log says
+`scroll: 100% x MeasureScale 1.60` where every other mode reads 250%.
+
+The right model needs CV2's per-player speed RUNG, which lives in the
+in-game option panel - the thing you parked as item C on 2026-09-03. The
+ladder is known (1, 1.5, 2, quarter steps to 6, 10, 99, at 0x490228) and
+ez2/speed.h warns that swapping it alone "would drive the right curve from
+the wrong variable". The ratio the recording asks for is 1.435, which is
+not a ladder entry - so a guess would be a fudge, not a fix.
+
+Three ways out, and it is your call which:
+1. leave it parked and accept that CV2's notes fall two-thirds as fast as
+   the cabinet's;
+2. build the in-game option panel (UI and input work, no session-model
+   change - the per-player option set already carries every option it
+   would set);
+3. let me hard-code CV2's default rung to whatever makes the recording
+   match, and say plainly in the code that it is fitted rather than read.
 
 ---
 
