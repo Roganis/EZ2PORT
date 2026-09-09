@@ -1455,9 +1455,27 @@ void ez2_skin_on_judge(ez2_skin *s, ez2_judgement j, int lane, int timing)
     s->judge_at = s->now;
     s->judge_fresh = 1;
     /* Panel::m4280a0 @0x4280a0: with [JudgmentTex] Enable, cell 1 of the
-     * attached judgement chart takes the grade's plate - KoolTex, Slow/
-     * FastCoolTex (neither when no timing is known), GoodTex, FailTex,
-     * MissTex - for EVERY grade, not COOL alone (SCREEN-AUDIT.md 5.9). */
+     * attached judgement chart takes the grade's plate - for EVERY grade,
+     * not COOL alone (SCREEN-AUDIT.md 5.9).
+     *
+     * AND THE LAST TWO KEY NAMES ARE CROSSED. The block is read
+     * POSITIONALLY - `Panel::m428000` @0x428000 takes Enable and then six
+     * textures straight into f1448[0..5], in the file's order, which is
+     * KoolTex, FastCoolTex, SlowCoolTex, GoodTex, MissTex, FailTex - and
+     * m4280a0 then indexes it by the GAME's grade:
+     *
+     *     grade 5 (KOOL) -> [0]        grade 2 -> [4], the file's MissTex
+     *     grade 4 (COOL) -> [2] / [1]  grade 1 -> [5], the file's FailTex
+     *     grade 3 (GOOD) -> [3]
+     *
+     * Game grade 1 is a note that was never pressed (ez2/score.h) and game
+     * grade 2 is the mash band - so an UNHIT note wears the plate the .pvi
+     * calls FailTex and a mashed one wears MissTex, which is the opposite
+     * of what the two key names suggest. Measured: a silent stage draws
+     * decision_fail 3156 times on the original where the port drew
+     * decision_miss at the same frames. The COUNTS are not crossed - the
+     * original's own log calls those notes MISS, as the port does - only
+     * the plates. */
     if (s->judge_clip[j] && s->pvi.judgment_tex.enable) {
         const char *plate = (const char *)0;
         char full[2048];
@@ -1468,8 +1486,8 @@ void ez2_skin_on_judge(ez2_skin *s, ez2_judgement j, int lane, int timing)
                                : timing == 0 ? s->pvi.judgment_tex.cool_slow
                                : (const char *)0; break;
         case EZ2_J_GOOD: plate = s->pvi.judgment_tex.good; break;
-        case EZ2_J_FAIL: plate = s->pvi.judgment_tex.fail; break;
-        case EZ2_J_MISS: plate = s->pvi.judgment_tex.miss; break;
+        case EZ2_J_FAIL: plate = s->pvi.judgment_tex.miss; break;
+        case EZ2_J_MISS: plate = s->pvi.judgment_tex.fail; break;
         default: break;
         }
         if (plate && plate[0] && resolve(s, plate, full, sizeof full))
