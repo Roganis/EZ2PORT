@@ -1166,7 +1166,8 @@ half) and a tail past the last stage's result.
 
 **The ending itself: 75.5%**, 399 frames against 396, and its one real
 defect is that the port drew NO CREDIT PLATE - the original draws
-credits_mask + freeplay at (191,439) on all 396 frames. Fixed. The rest is
+credits_mask + freeplay at (191,439) on all 396 frames. Fixed, and
+re-recorded: **75.5% -> 87.5%**, the two rows gone. What is left there is
 the clear animation running 85 frames on the port against 60 on the
 original, and the last three seconds diverging with it.
 
