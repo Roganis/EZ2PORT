@@ -116,7 +116,7 @@ do (radio/CV2: confirm outright) and start a 10 s counter that confirms.
 **Check.** Idle on the select for 80 s wall time: the difficulty page
 opens on its own; 10 s later the stage starts. `--auto` still works.
 
-## 5. The ranking faces   [DONE in this session, uncommitted - name entry only for the standard modes on the VRanking set with the 40 s drawn clock and rank.wav expiry, the scroll only at radio course end (session rule rank_at_end_only), the file written once after the entry, the 420-tick Mode_Intro interlude; still open: the auto-assist gate, which needs the option carried into the session]
+## 5. The ranking faces   [DONE in this session, uncommitted - name entry only for the standard modes on the VRanking set with the 40 s drawn clock and rank.wav expiry, the scroll only at radio course end (session rule rank_at_end_only), the file written once after the entry, the 420-tick Mode_Intro interlude; the auto-assist gate is BUILT (main.c: `if (npending > 0 && last_auto) npending = 0;`) - this note went stale, verified 2026-09-10]
 
 **Original.** One `RankingDirector` on `g_1b2f024`: standard runners set
 1 around the call (`moderunner.cpp:1511`) so state 1 goes to 3
@@ -274,7 +274,7 @@ holds (`update` re-seeks to `f8 - 1`); no input read.
 
 **Change.** Hold 460 ticks, no skip, then item 8 routes it.
 
-## 12. The radio course   [DONE in this session, uncommitted - the course wheel deleted for the 26-frame crossFade eyecatch, the gauge carried through PlayOpts.gauge_in, radio game_over_round = 0, the channel page confirms on keys 1/3/5; still open: the channel page layout (disc column, 8-row table), channel_secret banks]
+## 12. The radio course   [DONE in this session, uncommitted - the course wheel deleted for the 26-frame crossFade eyecatch, the gauge carried through PlayOpts.gauge_in, radio game_over_round = 0, the channel page confirms on keys 1/3/5; the channel page measures 93.2% against the original in all four radio families (2026-09-10), so its layout is done; channel_secret banks remain]
 
 **Original.** `runRadioMix` @0x416d60 (`moderunner.cpp:1078-1136`): song
 select once; `stages = loadModeGds()` (`MaxBaseStage=4`); per stage:
@@ -389,7 +389,7 @@ output 4 (`now % f34c < f34c*2/3`); the per-beat gauge texture run
 coin furniture behind item 3's `need != 0`; rebuild the title after test
 mode; ESC.
 
-## 18. Test menu: the rest   [DONE in this session, uncommitted - the original layout, colours, hint and version plate, the eight-row top level with the port page marked as a ninth, GAME OPTION (applied to the running counters, not written to EZ2AC.ini), the four entry lamps; left: VIDEO / SOUND / BOOKKEEPING pages, the Korean captions, TEST from the select and in-game]
+## 18. Test menu: the rest   [DONE in this session, uncommitted - the original layout, colours, hint and version plate, the eight-row top level with the port page marked as a ninth, GAME OPTION (applied to the running counters, not written to EZ2AC.ini), the four entry lamps; left: the Korean captions, TEST from the select and in-game. **The VIDEO / SOUND / BOOKKEEPING pages were built after this note and it went stale - verified 2026-09-10, testmenu.c wires cases 1, 4, 5 and 6.**]
 
 The four pages (VIDEO @0x477390: `Grid.bmp`/`ColorBar.bmp`; SOUND
 @0x477000: five tone rows, volume, reset, commit; BOOKKEEPING @0x474d80:

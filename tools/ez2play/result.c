@@ -1172,6 +1172,11 @@ int run_ending(const char *root, const char *mode_name,
         fill_screen(0xff000000);
         if (cur && n > 0 && (phase != 3 || level > 0))
             ez2_bga_clip_draw(cur, age < n ? age : n - 1);
+        /* THE CREDIT PLATE IS ON THIS SCREEN TOO. Measured 2026-09-10 on
+         * the first ending anyone had recorded: the original draws
+         * credits_mask + freeplay at (191,439) on all 396 of its frames
+         * and the port drew neither. */
+        credit_plate_draw(root);
         if (phase == 3)
             draw_fade(level > 0 ? level : 0);
         ezEndFrame();
@@ -1236,6 +1241,7 @@ int run_warning_short(const char *root, int frame_limit,
         ezBeginFrame();
         fill_screen(0xff000000);
         ez2_bga_clip_draw(clip, frames);
+        credit_plate_draw(root);
         ezEndFrame();
         if (frame_limit > 0 && frames == frame_limit - 1)
             take_shot(shot);

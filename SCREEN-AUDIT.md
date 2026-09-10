@@ -1152,6 +1152,43 @@ ONE frame of battle_rback1, where the original's last banner pose is 300 px
 tall and the port's 290 - the clip player is one pose short at the very
 end. The mode intro that follows sits at the 85.7% the one-player one does.
 
+### THE ENDING, AND WHAT A THREE-STAGE SESSION FOUND ON THE WAY
+
+The last screen the oracle had never seen. Reaching it needs a credit that
+CLEARS all three stages - every runner's tail calls runEnding @0x415db0 on
+`EZ2_END_STAGES_DONE` and a dead gauge goes to GAME OVER instead - so no
+short script can get there. What makes it buildable is that the wheel opens
+on the same first HOT song every stage (measured), so one press body serves
+all three, re-synced on `screen chart`. `scripts/ending5k.osc`, 52,000
+frames, both sides, at 59.8 fps. Two things it needs that no other run
+does: `--max-frames 60000` (the 36,000 default cuts the third stage in
+half) and a tail past the last stage's result.
+
+**The ending itself: 75.5%**, 399 frames against 396, and its one real
+defect is that the port drew NO CREDIT PLATE - the original draws
+credits_mask + freeplay at (191,439) on all 396 frames. Fixed. The rest is
+the clear animation running 85 frames on the port against 60 on the
+original, and the last three seconds diverging with it.
+
+**And the run found something no single-stage script could.** The name
+entry is right on the FIRST stage (95.6%) and collapses on the second and
+third (56.6%, 55.4%). The cursor says why: the original parks
+`tt_rankcusor` at **x 148 on stage one and x 468 on stages two and three**,
+where the port draws it at 148 every time - exactly 320 px, half the
+screen. The name glyphs (`r_fon_#`) move 120 px with it. Not built here,
+because the rule behind it is not established: what IS known is that the
+ctor @0x457a90 loads TWO VRanking backdrops - `VrankingBG_1.str` (m_10f4)
+and `VrankingBG_2.str` (m_1310, looped) - and the port loads only the
+first, which is where anyone picking this up should start. The stage-1 and
+stage-2+ layouts differing is consistent with two backdrops.
+
+*(The results in this run land at 98.2 / 96.9 / 96.9%, against 77.4% for
+the same screen in the sweep, and the charts at 70.0 / 71.8 / 71.7%
+against 53.9% - the same screens, the same build. The difference is that
+here the original and the port agreed on the tally and in the sweep they
+did not. It is the sharpest demonstration yet that these percentages
+measure judgement agreement first and drawing second.)*
+
 ### THE THREE RADIO MODES NOBODY HAD EVER RECORDED
 
 RadioMix, 10RadioMix and 14RadioMix - the three of the four course families
