@@ -285,6 +285,14 @@ static int           g_scroll_split;
 static ez2_skin     *g_skin_p[EZ2_PLAYERS];
 static unsigned char g_lane_track[EZ2_MAX_LANES];
 static int           g_two_players;   /* the stage has two seats - see lane_pan_pos */
+/* THE READY COUNT IS RUNNING. Its own frames draw the field, but not the
+ * measure GRID: the original draws no measure line at all through the count,
+ * where the port drew one for every one of its 379 frames - the boundary at
+ * tick 0, sitting on the judgement line because the chart clock has not
+ * started. Measured in every keys mode (2026-09-10: 379 draws against zero
+ * on 5K, Ruby, 7K, the 5K course and RadioMix alike; EZ2Catch, which draws
+ * no grid, is the one that does not show it). */
+static int           g_ready_counting;
 static int           g_field_anchor_p[EZ2_PLAYERS];
 
 static ez2_skin *skin_for_lane(int lane)
@@ -587,7 +595,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
          * a time window would cull a different set at every tempo. */
         /* The measure grid, under the notes (the panel draw @0x42dab0's
          * order): every boundary whose scrolled y is on the field. */
-        if (g_tpm > 0) {
+        if (g_tpm > 0 && !g_ready_counting) {
             /* THE GRID IS PER PLAYER ONCE THE SPEEDS DIFFER. A boundary is at
              * a different height for each side, so one full-width line would
              * be at the wrong height for one of them. Split, it is drawn once
@@ -878,6 +886,7 @@ void reset_chart_state(void)
     g_scroll_split   = 0;
     memset(g_lane_player, 0, sizeof g_lane_player);
     g_two_players    = 0;
+    g_ready_counting = 0;
     /* AND THE LANE->PANEL MAP BACK TO THE IDENTITY. `g_lane_track` says where
      * a flat lane sits in ITS OWN player's panel, and only the two-player
      * setup fills it; left at zero, every note in a one-player stage drew
@@ -2865,6 +2874,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * the port's half-frame prediction put every note and beam 3-5 px
          * ahead of the original's at the same recorded time (tools/oracle,
          * 2026-09-08). The lead is the port's own latency trim. */
+        g_ready_counting = counting;
         disp = (fast || counting || ez2_faithful()) ? now : now + ezPresentEtaMs();
 
         {

@@ -1152,6 +1152,45 @@ ONE frame of battle_rback1, where the original's last banner pose is 300 px
 tall and the port's 290 - the clip player is one pose short at the very
 end. The mode intro that follows sits at the 85.7% the one-player one does.
 
+### THE THREE RADIO MODES NOBODY HAD EVER RECORDED
+
+RadioMix, 10RadioMix and 14RadioMix - the three of the four course families
+the oracle had never seen (only the 5K course had been). Recorded both
+sides 2026-09-10, `scripts/radio{7,10,14}k.osc`, silent runs that reach the
+channel page and the first chart.
+
+**All three are structurally correct.** The screen sequences match, the
+channel page lands at 93.2% - the same as the 5K course's, so that page is
+right across the family - and every chart's residual is the ordinary
+sub-frame scroll: `+0,+4` on the beams and notes, counts matching within
+1.2% (10K: 42241 note draws against 42241 and 26691 against 26374, with
+`note_bar_pedal_#` pairing too). 10K's chart scores 25.1%, the lowest
+number in the whole file, and it is the metric rather than the mode: a
+13-lane field draws an enormous number of beams and each is four pixels
+out. Nothing new was found in any of them.
+
+**One general defect DID come out of it, in every keys mode at once.** The
+port drew a MEASURE LINE through the whole READY count - 379 draws, one a
+frame, the boundary at tick 0 sitting on the judgement line because the
+chart clock has not started - where the original draws none. Confirmed on
+5K, Ruby, 7K, the 5K course and RadioMix alike; EZ2Catch, which draws no
+grid at all, is the one mode that did not show it. Fixed by gating the grid
+on the count, and the row is gone from the re-recorded report.
+
+**And one measured but NOT fixed.** During the count the original keeps its
+speed readout parked at the origin with zero alpha - `speedfontm_#` and
+`speedfontg_#` at [-1,-1-15,15] colour 00000000, 373 draws each - while the
+port draws the digits at their final place, opaque, from the first frame.
+Same shape as the measure line: the port shows during the count what the
+original reveals after it. The panel's own chart is already on the
+director's clock (that was the fix that took the READY screens from 39-65%
+to 76-95%); this is its readout sub-chart, which is evidently a frame or
+two behind it. Left for the next pass with the numbers above.
+
+*(A third row, `1p_gauge` / `guage_1p` / `all_guage_1p` at 785 draws, is a
+zero-alpha parked pose like the speed readout's and is invisible either
+way - the same category as the select screen's hundred off-screen draws.)*
+
 ### TWO PLAYERS ON THE MODES WHERE THE KEY MAP ACTUALLY BROKE
 
 The key-map fix was verified on 5KeyMix - the one mode where the old bug
