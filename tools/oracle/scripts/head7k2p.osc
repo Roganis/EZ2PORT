@@ -1,0 +1,25 @@
+# Head: title -> mode select -> 7K / 7StreetMix (STANDARD page, one plate right) -> song select, first HOT song, NM.
+screen title
+at 120
+press start1 6
+at 140
+press start2 6
+screen mode
+at 120
+at 120
+down fx1
+at 126
+press start1 6
+at 140
+press start2 6
+at 140
+up fx1
+at 280
+tt p1 1 5
+at 370
+press p1k1 6
+screen select
+at 900
+press p1k1 6
+at 1020
+press p1k1 6

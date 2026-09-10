@@ -1152,6 +1152,42 @@ ONE frame of battle_rback1, where the original's last banner pose is 300 px
 tall and the port's 290 - the clip player is one pose short at the very
 end. The mode intro that follows sits at the 85.7% the one-player one does.
 
+### TWO PLAYERS ON THE MODES WHERE THE KEY MAP ACTUALLY BROKE
+
+The key-map fix was verified on 5KeyMix - the one mode where the old bug
+was INVISIBLE, because its scratch and pedal tracks are empty. StreetMix,
+RubyMix and 7StreetMix are where the tracks genuinely swapped or permuted,
+and none had ever been recorded two-up. Three new scripts (`gen_play.py
+--two` over `head<mode>2p.osc`), both sides, 2026-09-10.
+
+**Ruby and Street pass, lane for lane.** Ruby's two fields draw the
+original's seven note counts and the second field is the MIRROR of the
+first - the original's left reads 566/2940/3282/2938/3274/1362/678 and its
+right the same reversed, which the port reproduces to within 2%. Street's
+seven lanes match the same way. Their battle results land at **98.1%** and
+**99.1%**, and the chart at 61.4% and 48.1%.
+
+*(A trap worth writing down: binning those x positions into 24-px buckets
+manufactured a two-lane discrepancy on Street that does not exist. The
+original draws each lane at TWO x values half a pixel apart - the white and
+blue note textures differ in width - and a coarse bucket splits the pair
+across a boundary. Read the exact x values.)*
+
+**7StreetMix does not pass, and the cause is not isolated.** The port's
+second player hits all 753 notes; the ORIGINAL's second player does not -
+its right field draws 8128 frames of decision_fail against 5710 of
+decision_kool, and its result gives that side rank F where the port gives
+an all-combo. The first player is clean on both sides. Two candidates,
+both in the HARNESS rather than in demonstrated port behaviour: the second
+turntable (this file already records that generated turntable presses
+"register on neither side") and cabinet buttons 8 and 9, which the
+descriptor gives to player two's sixth and seventh lanes and which the
+generator drives as fx3/fx4. Counting notes drawn past the judgement line
+per lane does not separate them - both sides drop similar numbers on every
+lane. Left open rather than called a pass: 7K two-up is UNVERIFIED, and
+what would settle it is a script that presses only the five keys and the
+pedal on the second bank.
+
 ### THE SWEEP AFTER THE NOTE-LANE FIX - seventeen runs, 2026-09-10
 
 Every chart figure in the entry below was measured against a build that

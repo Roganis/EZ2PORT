@@ -1,0 +1,59 @@
+# CV2MIX'S 7-KEY SUB-MODE, whose panel the owner reports as "all stretched
+# and strange" (2026-09-08). Nothing here had ever played one: the CV2 wheel
+# opens on key "1", a 5-key chart, and every CV2 script picks it.
+#
+# Key "6" is `o2ghost-7s1`, sub-mode 7StreetMix, and the wheel is in ALLSONG
+# order - so it is five steps down. Its panel is
+# System\CV2Mix\7streetmix\Panel\STYLE_7streetmix1_*.pvi, nine tracks with
+# 19-pixel lanes, which is a different shape from every other CV2 sub-mode's.
+#
+# Title -> mode select -> SPECIAL page -> CV2 MIX -> five wheel steps -> play.
+screen title
+at 120
+press start1 6
+screen mode
+at 120
+down fx1
+at 126
+press start1 6
+at 140
+up fx1
+at 280
+down fx1
+at 286
+press start1 6
+at 300
+up fx1
+at 440
+down fx1
+at 446
+press start1 6
+at 460
+up fx1
+at 600
+down fx1
+at 606
+press start1 6
+at 620
+up fx1
+at 760
+press p1k1 6
+screen select
+at 120
+tt p1 1 5
+at 180
+tt p1 1 5
+at 240
+tt p1 1 5
+at 300
+tt p1 1 5
+at 360
+tt p1 1 5
+at 900
+press p1k1 6
+at 1020
+press p1k1 6
+screen play
+screen chart
+at 2400
+quit

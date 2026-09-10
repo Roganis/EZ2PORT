@@ -1,0 +1,1448 @@
+# Head: title -> mode select -> 5K STANDARD / StreetMix (two plates down) -> song select, first HOT song, NM.
+screen title
+at 120
+press start1 6
+at 140
+press start2 6
+screen mode
+at 120
+at 120
+tt p1 1 5
+at 210
+tt p1 1 5
+at 300
+press p1k1 6
+screen select
+at 900
+press p1k1 6
+at 1020
+press p1k1 6
+# StreetMix / 11stargazer: 356 lane notes, pressed from the chart's own zero
+screen play
+screen chart      # raised by both sides when the song's clock starts
+at 115
+press p1k3 4
+at 115
+press p2k3 4
+at 144
+press p1k3 4
+at 144
+press p2k3 4
+at 173
+press p1k3 4
+at 173
+press p2k3 4
+at 194
+press p1k1 4
+at 194
+press p2k1 4
+at 216
+press p1k3 4
+at 216
+press p2k3 4
+at 245
+press p1k3 4
+at 245
+press p2k3 4
+at 259
+press p1k3 4
+at 259
+press p2k3 4
+at 288
+press p1k3 4
+at 288
+press p2k3 4
+at 310
+press p1k3 4
+at 310
+press p2k3 4
+at 331
+press p1k5 4
+at 331
+press p2k5 4
+at 346
+press p1k3 4
+at 346
+press p2k3 4
+at 374
+press p1k3 4
+at 374
+press p2k3 4
+at 403
+press p1k3 4
+at 403
+press p2k3 4
+at 425
+press p1k1 4
+at 425
+press p2k1 4
+at 446
+press p1k3 4
+at 446
+press p2k3 4
+at 475
+press p1k3 4
+at 475
+press p2k3 4
+at 490
+press p1k3 4
+at 490
+press p2k3 4
+at 518
+press p1k3 4
+at 518
+press p2k3 4
+at 540
+press p1k3 4
+at 540
+press p2k3 4
+at 562
+press p1k5 4
+at 562
+press p2k5 4
+at 576
+press p1k1 4
+at 576
+press p2k1 4
+at 590
+press p1k3 4
+at 590
+press p2k3 4
+at 605
+press p1k3 4
+at 605
+press p2k3 4
+at 619
+press p1k1 4
+at 619
+press p2k1 4
+at 634
+press p1k3 4
+at 634
+press p2k3 4
+at 648
+press p1k1 4
+at 648
+press p2k1 4
+at 655
+press p1k3 4
+at 655
+press p2k3 4
+at 670
+press p1k1 4
+at 670
+press p2k1 4
+at 677
+press p1k3 4
+at 677
+press p2k3 4
+at 691
+press p1k2 4
+at 691
+press p2k2 4
+at 706
+press p1k4 4
+at 706
+press p2k4 4
+at 720
+press p1k4 4
+at 720
+press p2k4 4
+at 734
+press p1k2 4
+at 734
+press p2k2 4
+at 749
+press p1k4 4
+at 749
+press p2k4 4
+at 763
+press p1k2 4
+at 763
+press p2k2 4
+at 770
+press p1k4 4
+at 770
+press p2k4 4
+at 785
+press p1k2 4
+at 785
+press p2k2 4
+at 792
+press p1k4 4
+at 792
+press p2k4 4
+at 806
+press p1k1 4
+at 806
+press p2k1 4
+at 821
+press p1k3 4
+at 821
+press p2k3 4
+at 835
+press p1k3 4
+at 835
+press p2k3 4
+at 850
+press p1k1 4
+at 850
+press p2k1 4
+at 864
+press p1k3 4
+at 864
+press p2k3 4
+at 878
+press p1k1 4
+at 878
+press p2k1 4
+at 886
+press p1k3 4
+at 886
+press p2k3 4
+at 900
+press p1k1 4
+at 900
+press p2k1 4
+at 907
+press p1k3 4
+at 907
+press p2k3 4
+at 922
+press p1k2 4
+at 922
+press p2k2 4
+at 936
+press p1k4 4
+at 936
+press p2k4 4
+at 950
+press p1k4 4
+at 950
+press p2k4 4
+at 965
+press p1k2 4
+at 965
+press p2k2 4
+at 979
+press p1k4 4
+at 979
+press p2k4 4
+at 994
+press p1k2 4
+at 994
+press p2k2 4
+at 1001
+press p1k4 4
+at 1001
+press p2k4 4
+at 1015
+press p1k2 4
+at 1015
+press p2k2 4
+at 1022
+press p1k5 4
+at 1022
+press p2k5 4
+at 1037
+press p1k3 4
+at 1037
+press p2k3 4
+at 1037
+tt p1 4 4
+at 1037
+tt p2 4 4
+at 1037
+press p1pedal 4
+at 1037
+press p2pedal 4
+at 1066
+press p1k3 4
+at 1066
+press p2k3 4
+at 1094
+press p1k3 4
+at 1094
+press p2k3 4
+at 1116
+press p1k4 4
+at 1116
+press p2k4 4
+at 1130
+press p1k3 4
+at 1130
+press p2k3 4
+at 1138
+press p1k2 4
+at 1138
+press p2k2 4
+at 1166
+press p1k1 4
+at 1166
+press p2k1 4
+at 1181
+press p1k2 4
+at 1181
+press p2k2 4
+at 1210
+press p1k2 4
+at 1210
+press p2k2 4
+at 1231
+press p1k2 4
+at 1231
+press p2k2 4
+at 1253
+press p1k4 4
+at 1253
+press p2k4 4
+at 1260
+press p1k5 4
+at 1260
+press p2k5 4
+at 1267
+press p1k3 4
+at 1267
+press p2k3 4
+at 1296
+press p1k3 4
+at 1296
+press p2k3 4
+at 1325
+press p1k3 4
+at 1325
+press p2k3 4
+at 1346
+press p1k3 4
+at 1346
+press p2k3 4
+at 1368
+press p1k3 4
+at 1368
+press p2k3 4
+at 1382
+press p1k2 4
+at 1382
+press p2k2 4
+at 1411
+press p1k2 4
+at 1411
+press p2k2 4
+at 1440
+press p1k2 4
+at 1440
+press p2k2 4
+at 1462
+press p1k2 4
+at 1462
+press p2k2 4
+at 1483
+press p1k1 4
+at 1483
+press p2k1 4
+at 1498
+press p1k3 4
+at 1498
+press p2k3 4
+at 1526
+press p1k3 4
+at 1526
+press p2k3 4
+at 1555
+press p1k3 4
+at 1555
+press p2k3 4
+at 1577
+press p1k4 4
+at 1577
+press p2k4 4
+at 1591
+press p1k3 4
+at 1591
+press p2k3 4
+at 1598
+press p1k2 4
+at 1598
+press p2k2 4
+at 1627
+press p1k1 4
+at 1627
+press p2k1 4
+at 1642
+press p1k2 4
+at 1642
+press p2k2 4
+at 1670
+press p1k2 4
+at 1670
+press p2k2 4
+at 1692
+press p1k2 4
+at 1692
+press p2k2 4
+at 1714
+press p1k4 4
+at 1714
+press p2k4 4
+at 1721
+press p1k5 4
+at 1721
+press p2k5 4
+at 1728
+press p1k3 4
+at 1728
+press p2k3 4
+at 1757
+press p1k3 4
+at 1757
+press p2k3 4
+at 1786
+press p1k3 4
+at 1786
+press p2k3 4
+at 1807
+press p1k3 4
+at 1807
+press p2k3 4
+at 1829
+press p1k3 4
+at 1829
+press p2k3 4
+at 1843
+press p1k2 4
+at 1843
+press p2k2 4
+at 1872
+press p1k2 4
+at 1872
+press p2k2 4
+at 1901
+press p1k2 4
+at 1901
+press p2k2 4
+at 1901
+tt p1 4 4
+at 1901
+tt p2 4 4
+at 1915
+tt p1 4 4
+at 1915
+tt p2 4 4
+at 1922
+press p1k2 4
+at 1922
+press p2k2 4
+at 1930
+tt p1 4 4
+at 1930
+tt p2 4 4
+at 1944
+press p1k4 4
+at 1944
+press p2k4 4
+at 1944
+tt p1 4 4
+at 1944
+tt p2 4 4
+at 1958
+press p1k3 4
+at 1958
+press p2k3 4
+at 1958
+tt p1 4 4
+at 1958
+tt p2 4 4
+at 1987
+press p1k3 4
+at 1987
+press p2k3 4
+at 2016
+press p1k3 4
+at 2016
+press p2k3 4
+at 2038
+press p1k4 4
+at 2038
+press p2k4 4
+at 2052
+press p1k3 4
+at 2052
+press p2k3 4
+at 2059
+press p1k2 4
+at 2059
+press p2k2 4
+at 2088
+press p1k1 4
+at 2088
+press p2k1 4
+at 2102
+press p1k2 4
+at 2102
+press p2k2 4
+at 2131
+press p1k2 4
+at 2131
+press p2k2 4
+at 2153
+press p1k2 4
+at 2153
+press p2k2 4
+at 2174
+press p1k4 4
+at 2174
+press p2k4 4
+at 2182
+press p1k5 4
+at 2182
+press p2k5 4
+at 2189
+press p1k3 4
+at 2189
+press p2k3 4
+at 2218
+press p1k3 4
+at 2218
+press p2k3 4
+at 2246
+press p1k3 4
+at 2246
+press p2k3 4
+at 2268
+press p1k3 4
+at 2268
+press p2k3 4
+at 2290
+press p1k3 4
+at 2290
+press p2k3 4
+at 2304
+press p1k2 4
+at 2304
+press p2k2 4
+at 2333
+press p1k2 4
+at 2333
+press p2k2 4
+at 2362
+press p1k2 4
+at 2362
+press p2k2 4
+at 2383
+press p1k2 4
+at 2383
+press p2k2 4
+at 2405
+press p1k1 4
+at 2405
+press p2k1 4
+at 2419
+press p1k3 4
+at 2419
+press p2k3 4
+at 2448
+press p1k3 4
+at 2448
+press p2k3 4
+at 2477
+press p1k3 4
+at 2477
+press p2k3 4
+at 2498
+press p1k4 4
+at 2498
+press p2k4 4
+at 2513
+press p1k3 4
+at 2513
+press p2k3 4
+at 2520
+press p1k2 4
+at 2520
+press p2k2 4
+at 2549
+press p1k1 4
+at 2549
+press p2k1 4
+at 2563
+press p1k2 4
+at 2563
+press p2k2 4
+at 2592
+press p1k2 4
+at 2592
+press p2k2 4
+at 2614
+press p1k2 4
+at 2614
+press p2k2 4
+at 2635
+press p1k4 4
+at 2635
+press p2k4 4
+at 2642
+press p1k5 4
+at 2642
+press p2k5 4
+at 2650
+press p1k3 4
+at 2650
+press p2k3 4
+at 2678
+press p1k3 4
+at 2678
+press p2k3 4
+at 2707
+press p1k3 4
+at 2707
+press p2k3 4
+at 2729
+press p1k3 4
+at 2729
+press p2k3 4
+at 2750
+press p1k3 4
+at 2750
+press p2k3 4
+at 2765
+press p1k2 4
+at 2765
+press p2k2 4
+at 2794
+press p1k2 4
+at 2794
+press p2k2 4
+at 2822
+press p1k2 4
+at 2822
+press p2k2 4
+at 2844
+press p1k2 4
+at 2844
+press p2k2 4
+at 2866
+press p1k4 4
+at 2866
+press p2k4 4
+at 2880
+press p1k3 4
+at 2880
+press p2k3 4
+at 2880
+tt p1 4 4
+at 2880
+tt p2 4 4
+at 2880
+press p1pedal 4
+at 2880
+press p2pedal 4
+at 2909
+press p1k5 4
+at 2909
+press p2k5 4
+at 2938
+press p1k4 4
+at 2938
+press p2k4 4
+at 2952
+press p1k3 4
+at 2952
+press p2k3 4
+at 2981
+press p1k2 4
+at 2981
+press p2k2 4
+at 3010
+press p1k1 4
+at 3010
+press p2k1 4
+at 3038
+press p1k2 4
+at 3038
+press p2k2 4
+at 3067
+press p1k3 4
+at 3067
+press p2k3 4
+at 3096
+press p1k2 76
+at 3096
+press p2k2 76
+at 3096
+press p1k4 76
+at 3096
+press p2k4 76
+at 3182
+press p1k1 4
+at 3182
+press p2k1 4
+at 3197
+press p1k3 4
+at 3197
+press p2k3 4
+at 3211
+press p1k2 76
+at 3211
+press p2k2 76
+at 3211
+press p1k4 76
+at 3211
+press p2k4 76
+at 3298
+press p1k1 4
+at 3298
+press p2k1 4
+at 3312
+press p1k2 4
+at 3312
+press p2k2 4
+at 3326
+press p1k3 4
+at 3326
+press p2k3 4
+at 3341
+press p1k4 4
+at 3341
+press p2k4 4
+at 3370
+press p1k5 4
+at 3370
+press p2k5 4
+at 3398
+press p1k4 4
+at 3398
+press p2k4 4
+at 3413
+press p1k3 4
+at 3413
+press p2k3 4
+at 3442
+press p1k2 4
+at 3442
+press p2k2 4
+at 3470
+press p1k1 4
+at 3470
+press p2k1 4
+at 3499
+press p1k2 4
+at 3499
+press p2k2 4
+at 3528
+press p1k4 4
+at 3528
+press p2k4 4
+at 3557
+press p1k3 76
+at 3557
+press p2k3 76
+at 3557
+press p1k5 76
+at 3557
+press p2k5 76
+at 3643
+press p1k1 4
+at 3643
+press p2k1 4
+at 3658
+press p1k3 4
+at 3658
+press p2k3 4
+at 3672
+press p1k2 76
+at 3672
+press p2k2 76
+at 3672
+press p1k4 76
+at 3672
+press p2k4 76
+at 3744
+tt p1 4 4
+at 3744
+tt p2 4 4
+at 3758
+press p1k1 4
+at 3758
+press p2k1 4
+at 3758
+tt p1 4 4
+at 3758
+tt p2 4 4
+at 3773
+press p1k2 4
+at 3773
+press p2k2 4
+at 3773
+tt p1 4 4
+at 3773
+tt p2 4 4
+at 3787
+press p1k3 4
+at 3787
+press p2k3 4
+at 3787
+tt p1 4 4
+at 3787
+tt p2 4 4
+at 3802
+press p1k4 4
+at 3802
+press p2k4 4
+at 3802
+tt p1 4 4
+at 3802
+tt p2 4 4
+at 3830
+press p1k5 4
+at 3830
+press p2k5 4
+at 3859
+press p1k4 4
+at 3859
+press p2k4 4
+at 3874
+press p1k3 4
+at 3874
+press p2k3 4
+at 3902
+press p1k2 4
+at 3902
+press p2k2 4
+at 3931
+press p1k1 4
+at 3931
+press p2k1 4
+at 3960
+press p1k2 4
+at 3960
+press p2k2 4
+at 3989
+press p1k1 4
+at 3989
+press p2k1 4
+at 4018
+press p1k2 76
+at 4018
+press p2k2 76
+at 4018
+press p1k4 76
+at 4018
+press p2k4 76
+at 4104
+press p1k1 4
+at 4104
+press p2k1 4
+at 4118
+press p1k3 4
+at 4118
+press p2k3 4
+at 4133
+press p1k2 76
+at 4133
+press p2k2 76
+at 4133
+press p1k4 76
+at 4133
+press p2k4 76
+at 4219
+press p1k1 4
+at 4219
+press p2k1 4
+at 4234
+press p1k2 4
+at 4234
+press p2k2 4
+at 4248
+press p1k3 4
+at 4248
+press p2k3 4
+at 4262
+press p1k4 4
+at 4262
+press p2k4 4
+at 4291
+press p1k5 4
+at 4291
+press p2k5 4
+at 4320
+press p1k4 4
+at 4320
+press p2k4 4
+at 4334
+press p1k3 4
+at 4334
+press p2k3 4
+at 4363
+press p1k2 4
+at 4363
+press p2k2 4
+at 4392
+press p1k1 4
+at 4392
+press p2k1 4
+at 4421
+press p1k2 4
+at 4421
+press p2k2 4
+at 4450
+press p1k1 4
+at 4450
+press p2k1 4
+at 4478
+press p1k2 76
+at 4478
+press p2k2 76
+at 4478
+press p1k4 76
+at 4478
+press p2k4 76
+at 4565
+press p1k5 4
+at 4565
+press p2k5 4
+at 4591
+press p1k4 4
+at 4591
+press p2k4 4
+at 4596
+press p1k2 4
+at 4596
+press p2k2 4
+at 4601
+press p1k1 4
+at 4601
+press p2k1 4
+at 4608
+press p1k3 104
+at 4608
+press p2k3 104
+at 4608
+press p1k5 104
+at 4608
+press p2k5 104
+at 4723
+press p1k1 104
+at 4723
+press p2k1 104
+at 4723
+press p1k4 104
+at 4723
+press p2k4 104
+at 4723
+tt p1 4 4
+at 4723
+tt p2 4 4
+at 4723
+press p1pedal 4
+at 4723
+press p2pedal 4
+at 4838
+press p1k2 104
+at 4838
+press p2k2 104
+at 4838
+press p1k5 104
+at 4838
+press p2k5 104
+at 4954
+press p1k1 104
+at 4954
+press p2k1 104
+at 4954
+press p1k3 104
+at 4954
+press p2k3 104
+at 5069
+press p1k2 104
+at 5069
+press p2k2 104
+at 5069
+press p1k4 104
+at 5069
+press p2k4 104
+at 5184
+press p1k3 4
+at 5184
+press p2k3 4
+at 5184
+press p1pedal 4
+at 5184
+press p2pedal 4
+at 5213
+press p1k3 4
+at 5213
+press p2k3 4
+at 5242
+press p1k3 4
+at 5242
+press p2k3 4
+at 5263
+press p1k2 4
+at 5263
+press p2k2 4
+at 5278
+press p1k3 4
+at 5278
+press p2k3 4
+at 5285
+press p1k4 4
+at 5285
+press p2k4 4
+at 5314
+press p1k1 4
+at 5314
+press p2k1 4
+at 5328
+press p1k2 4
+at 5328
+press p2k2 4
+at 5357
+press p1k2 4
+at 5357
+press p2k2 4
+at 5378
+press p1k2 4
+at 5378
+press p2k2 4
+at 5400
+press p1k4 4
+at 5400
+press p2k4 4
+at 5407
+press p1k5 4
+at 5407
+press p2k5 4
+at 5414
+press p1k3 4
+at 5414
+press p2k3 4
+at 5443
+press p1k3 4
+at 5443
+press p2k3 4
+at 5472
+press p1k3 4
+at 5472
+press p2k3 4
+at 5494
+press p1k3 4
+at 5494
+press p2k3 4
+at 5515
+press p1k3 4
+at 5515
+press p2k3 4
+at 5530
+press p1k4 4
+at 5530
+press p2k4 4
+at 5558
+press p1k4 4
+at 5558
+press p2k4 4
+at 5587
+press p1k4 4
+at 5587
+press p2k4 4
+at 5609
+press p1k4 4
+at 5609
+press p2k4 4
+at 5630
+press p1k5 4
+at 5630
+press p2k5 4
+at 5645
+press p1k3 4
+at 5645
+press p2k3 4
+at 5645
+tt p1 4 4
+at 5645
+tt p2 4 4
+at 5645
+press p1pedal 4
+at 5645
+press p2pedal 4
+at 5674
+press p1k5 4
+at 5674
+press p2k5 4
+at 5702
+press p1k4 4
+at 5702
+press p2k4 4
+at 5717
+press p1k3 4
+at 5717
+press p2k3 4
+at 5746
+press p1k2 4
+at 5746
+press p2k2 4
+at 5774
+press p1k1 4
+at 5774
+press p2k1 4
+at 5803
+press p1k2 4
+at 5803
+press p2k2 4
+at 5832
+press p1k3 4
+at 5832
+press p2k3 4
+at 5861
+press p1k2 76
+at 5861
+press p2k2 76
+at 5861
+press p1k4 76
+at 5861
+press p2k4 76
+at 5947
+press p1k1 4
+at 5947
+press p2k1 4
+at 5962
+press p1k3 4
+at 5962
+press p2k3 4
+at 5976
+press p1k2 76
+at 5976
+press p2k2 76
+at 5976
+press p1k4 76
+at 5976
+press p2k4 76
+at 6062
+press p1k1 4
+at 6062
+press p2k1 4
+at 6077
+press p1k2 4
+at 6077
+press p2k2 4
+at 6091
+press p1k3 4
+at 6091
+press p2k3 4
+at 6106
+press p1k4 4
+at 6106
+press p2k4 4
+at 6134
+press p1k5 4
+at 6134
+press p2k5 4
+at 6163
+press p1k4 4
+at 6163
+press p2k4 4
+at 6178
+press p1k3 4
+at 6178
+press p2k3 4
+at 6206
+press p1k1 4
+at 6206
+press p2k1 4
+at 6235
+press p1k2 4
+at 6235
+press p2k2 4
+at 6264
+press p1k3 4
+at 6264
+press p2k3 4
+at 6293
+press p1k4 4
+at 6293
+press p2k4 4
+at 6322
+press p1k2 76
+at 6322
+press p2k2 76
+at 6322
+press p1k4 76
+at 6322
+press p2k4 76
+at 6408
+press p1k1 4
+at 6408
+press p2k1 4
+at 6422
+press p1k3 4
+at 6422
+press p2k3 4
+at 6437
+press p1k2 76
+at 6437
+press p2k2 76
+at 6437
+press p1k4 76
+at 6437
+press p2k4 76
+at 6509
+tt p1 4 4
+at 6509
+tt p2 4 4
+at 6523
+press p1k1 4
+at 6523
+press p2k1 4
+at 6523
+tt p1 4 4
+at 6523
+tt p2 4 4
+at 6538
+press p1k2 4
+at 6538
+press p2k2 4
+at 6538
+tt p1 4 4
+at 6538
+tt p2 4 4
+at 6552
+press p1k3 4
+at 6552
+press p2k3 4
+at 6552
+tt p1 4 4
+at 6552
+tt p2 4 4
+at 6566
+press p1k4 4
+at 6566
+press p2k4 4
+at 6566
+tt p1 4 4
+at 6566
+tt p2 4 4
+at 6595
+press p1k5 4
+at 6595
+press p2k5 4
+at 6624
+press p1k4 4
+at 6624
+press p2k4 4
+at 6638
+press p1k3 4
+at 6638
+press p2k3 4
+at 6667
+press p1k2 4
+at 6667
+press p2k2 4
+at 6696
+press p1k1 4
+at 6696
+press p2k1 4
+at 6725
+press p1k3 4
+at 6725
+press p2k3 4
+at 6754
+press p1k1 4
+at 6754
+press p2k1 4
+at 6782
+press p1k2 76
+at 6782
+press p2k2 76
+at 6782
+press p1k4 76
+at 6782
+press p2k4 76
+at 6869
+press p1k1 4
+at 6869
+press p2k1 4
+at 6883
+press p1k2 4
+at 6883
+press p2k2 4
+at 6898
+press p1k3 76
+at 6898
+press p2k3 76
+at 6898
+press p1k5 76
+at 6898
+press p2k5 76
+at 6984
+press p1k1 4
+at 6984
+press p2k1 4
+at 6998
+press p1k2 4
+at 6998
+press p2k2 4
+at 7013
+press p1k3 4
+at 7013
+press p2k3 4
+at 7027
+press p1k4 4
+at 7027
+press p2k4 4
+at 7056
+press p1k5 4
+at 7056
+press p2k5 4
+at 7085
+press p1k4 4
+at 7085
+press p2k4 4
+at 7099
+press p1k3 4
+at 7099
+press p2k3 4
+at 7128
+press p1k1 4
+at 7128
+press p2k1 4
+at 7157
+press p1k3 4
+at 7157
+press p2k3 4
+at 7186
+press p1k2 4
+at 7186
+press p2k2 4
+at 7214
+press p1k1 4
+at 7214
+press p2k1 4
+at 7243
+press p1k2 76
+at 7243
+press p2k2 76
+at 7243
+press p1k4 76
+at 7243
+press p2k4 76
+at 7330
+press p1k5 4
+at 7330
+press p2k5 4
+at 7356
+press p1k4 4
+at 7356
+press p2k4 4
+at 7361
+press p1k2 4
+at 7361
+press p2k2 4
+at 7366
+press p1k1 4
+at 7366
+press p2k1 4
+at 7373
+press p1k3 104
+at 7373
+press p2k3 104
+at 7373
+press p1k5 104
+at 7373
+press p2k5 104
+at 7488
+press p1k4 4
+at 7488
+press p2k4 4
+at 7488
+tt p1 4 4
+at 7488
+tt p2 4 4
+at 7488
+press p1pedal 4
+at 7488
+press p2pedal 4
+at 7517
+press p1k4 4
+at 7517
+press p2k4 4
+at 7546
+press p1k4 4
+at 7546
+press p2k4 4
+at 7567
+press p1k3 4
+at 7567
+press p2k3 4
+at 7582
+press p1k4 4
+at 7582
+press p2k4 4
+at 7589
+press p1k5 4
+at 7589
+press p2k5 4
+at 7618
+press p1k2 4
+at 7618
+press p2k2 4
+at 7632
+press p1k2 4
+at 7632
+press p2k2 4
+at 7661
+press p1k2 4
+at 7661
+press p2k2 4
+at 7682
+press p1k2 4
+at 7682
+press p2k2 4
+at 7704
+press p1k4 4
+at 7704
+press p2k4 4
+at 7711
+press p1k5 4
+at 7711
+press p2k5 4
+at 7718
+press p1k3 4
+at 7718
+press p2k3 4
+at 7747
+press p1k3 4
+at 7747
+press p2k3 4
+at 7776
+press p1k3 4
+at 7776
+press p2k3 4
+at 7798
+press p1k3 4
+at 7798
+press p2k3 4
+at 7819
+press p1k3 4
+at 7819
+press p2k3 4
+at 7834
+press p1k1 4
+at 7834
+press p2k1 4
+at 7862
+press p1k1 4
+at 7862
+press p2k1 4
+at 7891
+press p1k1 4
+at 7891
+press p2k1 4
+at 7913
+press p1k1 4
+at 7913
+press p2k1 4
+at 7934
+press p1k1 4
+at 7934
+press p2k1 4
+at 9438
+quit
