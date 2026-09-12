@@ -309,6 +309,13 @@ typedef struct {
      * moved both and put ClubMix's speed digits 239 pixels off the field. */
     float px, py;
     int bass_on, treble_on;  /* the two boosts - stamped, no DSP yet */
+    /* THE DIGIT CACHE - the ctor's own m_speed[] / speedfont arrays
+     * (panels.pp:966): every tile the stamp can put in a cell, loaded once
+     * at fx_load and lent to the cells (ez2_bga_clip_set_texture_ref), so a
+     * dial step is a handful of pointer stores. Rows: 0 Speedfont (16x32),
+     * 1 speedfontm, 2 speedfontw, 3 speedfontG; the two ON/OFF plates. */
+    EzTexture *dig[4][10];
+    EzTexture *on_plate, *off_plate;
 } FxPanel;
 
 /* One wheel row's assets. `idx` is the db entry the slot currently holds

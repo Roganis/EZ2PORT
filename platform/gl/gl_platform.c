@@ -1037,7 +1037,13 @@ static EzTexture *texture_over_base(const char *resolved, const char *rel)
         {
             int k = g_out_w > 0 ? (g_out_w + ez_canvas_w() - 1) / ez_canvas_w() : 1;
             unsigned char *big;
-            if (k < 1) k = 1;
+            /* NEVER BELOW 2. At a 640-wide output the ratio is 1 and the words
+             * were rasterised at the plate's own 256x64, then drawn through
+             * the game's magnified quad: "the translated text under PRESS
+             * START is still too pixelated" (the owner, cabinet 2026-09-12,
+             * no HD pack). Rendering at twice the tile and letting the GPU
+             * minify is what the pack path already gets for free. */
+            if (k < 2) k = 2;
             if (k > 4) k = 4;
             if (k > 1 && (big = ez2_textspec_upscale(img.rgba, img.width, img.height, k)) != 0) {
                 free(img.rgba);
@@ -1217,7 +1223,7 @@ static EzTexture *texture_load_inner(const char *path)
             }
             if (g_out_w > 0)
                 scale = (g_out_w + ez_canvas_w() - 1) / ez_canvas_w();
-            if (scale < 1) scale = 1;
+            if (scale < 2) scale = 2;      /* see texture_over_base: never at 1x */
             if (scale > 4) scale = 4;
             rgba = ez2_textspec_render(rel, scale, &tw, &th, &lw, &lh);
             if (getenv("EZ2_TRACE_TEXTURES"))

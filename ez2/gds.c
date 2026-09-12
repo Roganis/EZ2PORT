@@ -134,16 +134,59 @@ int ez2_gds_parse(const char *text, size_t n, ez2_gds *out)
     c.p = text;
     c.end = text + n;
 
+    int in_link = 0, link_slot = -1, link_group = -1;
+
     while ((line = next_line(&c, &len)) != 0) {
         int si = slot_index(line, len);
 
         if (si != -2) {                     /* a section header */
             slot = 0;
             have_key = 0;
+            in_link = (len >= 14 && ci_equal_n(line, "[JudgmentLink]", 14));
+            link_slot = link_group = -1;
+            if (in_link)
+                continue;
             if (si >= 0 && si < EZ2_GDS_MAX_SLOTS) {
                 slot = &out->slots[si];
                 if (si + 1 > out->slots_seen)
                     out->slots_seen = si + 1;
+            }
+            continue;
+        }
+
+        if (in_link) {
+            /* Slot1 = { NumberOfGroup=1 Group1 = { NumberOfTrack=5
+             * SongTracks=3,4,5,6,7 } } - brace lines carry nothing. */
+            if (ci_equal_n(line, "Slot", 4)) {
+                link_slot = value_int(line, len, 0);   /* "Slot1 =" reads 0 */
+                {
+                    int v = 0; size_t k = 4;
+                    while (k < len && line[k] >= '0' && line[k] <= '9')
+                        v = v * 10 + (line[k++] - '0');
+                    link_slot = v - 1;
+                }
+                link_group = -1;
+            } else if (ci_equal_n(line, "Group", 5) &&
+                       link_slot >= 0 && link_slot < EZ2_GDS_MAX_SLOTS) {
+                if (out->links[link_slot].group_count < 8)
+                    link_group = out->links[link_slot].group_count++;
+                else
+                    link_group = -1;
+            } else if (ci_equal_n(line, "SongTracks", 10) &&
+                       link_slot >= 0 && link_slot < EZ2_GDS_MAX_SLOTS &&
+                       link_group >= 0) {
+                const char *q = memchr(line, '=', len);
+                const char *e = line + len;
+                int *cnt = &out->links[link_slot].groups[link_group].count;
+
+                while (q && ++q < e) {
+                    int v = 0, any = 0;
+                    while (q < e && (*q == ' ' || *q == '\t')) q++;
+                    while (q < e && *q >= '0' && *q <= '9') { v = v * 10 + (*q++ - '0'); any = 1; }
+                    if (any && *cnt < 16)
+                        out->links[link_slot].groups[link_group].tracks[(*cnt)++] = v;
+                    while (q < e && *q != ',') q++;
+                }
             }
             continue;
         }

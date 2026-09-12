@@ -2592,6 +2592,58 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                         if (a < best_dt) { best_dt = a; best = j; }
                     } else { best_dt = 0; best = j; }
                 }
+                /* THE WRONG-KEY RULE. A press that hits nothing on its own
+                 * track is not free: judgePress @0x426700 hands a grade-0
+                 * stray to m4266c0, which walks the OTHER tracks the
+                 * descriptor's JudgmentLink groups with this one (5keymix:
+                 * all five keys) and answers 1 - grade 2, a FAIL committed
+                 * to the lane, combo broken and the .ini's Miss rate taken -
+                 * when any of them has a plain hit inside the window
+                 * (m4265b0 @0x4265b0: a hit starting before now + late, or
+                 * at/after now - early; whether it was already hit is not
+                 * asked). So mashing every key through a dense chart FAILs
+                 * once per wrong press near a note, which the port did not
+                 * do: "I can still cheese through Bedlam level 16 by
+                 * mashing keys" (the owner, cabinet 2026-09-12). Not for
+                 * EZ2Catch (no presses), ScratchMix (PlayerRecord's own
+                 * judge) or the auto-assists. */
+                if (best < 0 && gds_ok && !auto_play && !catch_mode && !scratch_mode) {
+                    int slot = (duo && lane_player[lane]) ? 1 : 0;
+                    int my_track = track_for_lane(lane), g, k, hit = 0;
+                    const int *grp = 0;
+                    int gn = 0;
+
+                    if (slot < EZ2_GDS_MAX_SLOTS) {
+                        for (g = 0; g < gds.links[slot].group_count && !grp; g++)
+                            for (k = 0; k < gds.links[slot].groups[g].count; k++)
+                                if (gds.links[slot].groups[g].tracks[k] == my_track) {
+                                    grp = gds.links[slot].groups[g].tracks;
+                                    gn  = gds.links[slot].groups[g].count;
+                                    break;
+                                }
+                    }
+                    for (j = 0; grp && !hit && j < g_note_count; j++) {
+                        PlayNote *p = &g_notes[j];
+                        double dt, win;
+
+                        if (p->track == my_track || p->hold_ticks)
+                            continue;              /* plain hits only (kind 1) */
+                        dt = press - p->time_ms;
+                        if (dt < -miss_window_ms) break;       /* sorted by time */
+                        win = (double)ini.miss_ticks * p->tick_ms_size;
+                        if (dt > win || dt < -win) continue;
+                        for (k = 0; k < gn; k++)
+                            if (grp[k] == p->track) { hit = 1; break; }
+                    }
+                    if (hit) {
+                        ez2_score_apply(duo && lane_player[lane] ? &sc2 : &sc,
+                                        EZ2_J_FAIL, &ini);
+                        ez2_skin_on_judge(skin_for_lane(lane), EZ2_J_FAIL,
+                                          track_for_lane(lane), 0);
+                        last_judge = ez2_judgement_name(EZ2_J_FAIL);
+                        last_judge_at = now;
+                    }
+                }
                 if (best >= 0) {
                     ez2_judgement v = ez2_judge(
                         (press - g_notes[best].time_ms) / g_notes[best].tick_ms_size,
@@ -3379,7 +3431,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         ez2_ranking table;
         int place, k;
 
-        if (save && !o->defer_rank) {
+        if (save && !o->defer_rank && !sc.failed) {   /* a dead gauge writes nothing (main.c) */
             place = ez2_ranking_submit(root, ez2_mode_name(id.mode), rank_key,
                                        (int)id.tier, player, (int)sc.score,
                                        &table);

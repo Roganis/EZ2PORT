@@ -120,67 +120,39 @@ void fx_stamp(FxPanel *fx, int song_bpm, int pct, int scroll_bpm)
     }
     /* update @0x41d920: bass at cell 4, treble at 5; the non-space modes
      * add the three percent digits at 6/7/8 out of Speedfont. */
-    ez2_bga_clip_set_texture(fx->main, 4, 0, fx->bass_on
-        ? "system\\InGameEffector\\TT\\effect_on.bmp"
-        : "system\\InGameEffector\\TT\\effect_off.bmp");
-    ez2_bga_clip_set_texture(fx->main, 5, 0, fx->treble_on
-        ? "system\\InGameEffector\\TT\\effect_on.bmp"
-        : "system\\InGameEffector\\TT\\effect_off.bmp");
+    ez2_bga_clip_set_texture_ref(fx->main, 4, 0, fx->bass_on ? fx->on_plate : fx->off_plate);
+    ez2_bga_clip_set_texture_ref(fx->main, 5, 0, fx->treble_on ? fx->on_plate : fx->off_plate);
     if (mi != 5 && mi != 9) {
-        ez2_bga_clip_set_texture(fx->main, 6, 0,
-            fx_digit(p, sizeof p, "Speedfont", pct % 10));
-        ez2_bga_clip_set_texture(fx->main, 7, 0,
-            fx_digit(p, sizeof p, "Speedfont", pct / 10 % 10));
-        ez2_bga_clip_set_texture(fx->main, 8, 0,
-            fx_digit(p, sizeof p, "Speedfont", pct / 100 % 10));
+        ez2_bga_clip_set_texture_ref(fx->main, 6, 0, fx->dig[0][pct % 10]);
+        ez2_bga_clip_set_texture_ref(fx->main, 7, 0, fx->dig[0][pct / 10 % 10]);
+        ez2_bga_clip_set_texture_ref(fx->main, 8, 0, fx->dig[0][pct / 100 % 10]);
     }
+    (void)p;
     /* updateSpeedDigits @0x41d1d0: song bpm (M+W), percent (M+W), scroll
      * bpm (M+G), the radio modes shifted two layers up. */
     if (fx->point) {
-        static const char *kM = "speedfontm", *kW = "speedfontw",
-                          *kG = "speedfontG";
         int base = 7 + sh;
 
-        ez2_bga_clip_set_texture(fx->point, base + 0, 0,
-            fx_digit(p, sizeof p, kM, song_bpm / 100 % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 2, 0,
-            fx_digit(p, sizeof p, kM, song_bpm / 10 % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 4, 0,
-            fx_digit(p, sizeof p, kM, song_bpm % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 1, 0,
-            fx_digit(p, sizeof p, kW, song_bpm / 100 % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 3, 0,
-            fx_digit(p, sizeof p, kW, song_bpm / 10 % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 5, 0,
-            fx_digit(p, sizeof p, kW, song_bpm % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 6, 0,
-            fx_digit(p, sizeof p, kM, pct / 100 % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 8, 0,
-            fx_digit(p, sizeof p, kM, pct / 10 % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 10, 0,
-            fx_digit(p, sizeof p, kM, pct % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 7, 0,
-            fx_digit(p, sizeof p, kW, pct / 100 % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 9, 0,
-            fx_digit(p, sizeof p, kW, pct / 10 % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 11, 0,
-            fx_digit(p, sizeof p, kW, pct % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 12, 0,
-            fx_digit(p, sizeof p, kM, scroll_bpm / 1000 % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 14, 0,
-            fx_digit(p, sizeof p, kM, scroll_bpm / 100 % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 16, 0,
-            fx_digit(p, sizeof p, kM, scroll_bpm / 10 % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 18, 0,
-            fx_digit(p, sizeof p, kM, scroll_bpm % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 13, 0,
-            fx_digit(p, sizeof p, kG, scroll_bpm / 1000 % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 15, 0,
-            fx_digit(p, sizeof p, kG, scroll_bpm / 100 % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 17, 0,
-            fx_digit(p, sizeof p, kG, scroll_bpm / 10 % 10));
-        ez2_bga_clip_set_texture(fx->point, base + 19, 0,
-            fx_digit(p, sizeof p, kG, scroll_bpm % 10));
+        ez2_bga_clip_set_texture_ref(fx->point, base + 0, 0, fx->dig[1][song_bpm / 100 % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 2, 0, fx->dig[1][song_bpm / 10 % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 4, 0, fx->dig[1][song_bpm % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 1, 0, fx->dig[2][song_bpm / 100 % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 3, 0, fx->dig[2][song_bpm / 10 % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 5, 0, fx->dig[2][song_bpm % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 6, 0, fx->dig[1][pct / 100 % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 8, 0, fx->dig[1][pct / 10 % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 10, 0, fx->dig[1][pct % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 7, 0, fx->dig[2][pct / 100 % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 9, 0, fx->dig[2][pct / 10 % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 11, 0, fx->dig[2][pct % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 12, 0, fx->dig[1][scroll_bpm / 1000 % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 14, 0, fx->dig[1][scroll_bpm / 100 % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 16, 0, fx->dig[1][scroll_bpm / 10 % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 18, 0, fx->dig[1][scroll_bpm % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 13, 0, fx->dig[3][scroll_bpm / 1000 % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 15, 0, fx->dig[3][scroll_bpm / 100 % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 17, 0, fx->dig[3][scroll_bpm / 10 % 10]);
+        ez2_bga_clip_set_texture_ref(fx->point, base + 19, 0, fx->dig[3][scroll_bpm % 10]);
     }
 }
 
@@ -232,6 +204,19 @@ void fx_load(FxPanel *fx, const char *root, const char *mode_name, int cv2)
         fx->main = ez2_bga_clip_open(full);
     if (ez2_vfs_resolve(root, point_s, full, sizeof full))
         fx->point = ez2_bga_clip_open(full);
+    /* The digit cache (ez2play.h): forty tiles and the two plates, once. */
+    {
+        static const char *const kFam[4] = { "Speedfont", "speedfontm",
+                                             "speedfontw", "speedfontG" };
+        char p[128];
+        int f, d;
+
+        for (f = 0; f < 4; f++)
+            for (d = 0; d < 10; d++)
+                fx->dig[f][d] = ezTextureLoad(fx_digit(p, sizeof p, kFam[f], d));
+        fx->on_plate  = ezTextureLoad("system\\InGameEffector\\TT\\effect_on.bmp");
+        fx->off_plate = ezTextureLoad("system\\InGameEffector\\TT\\effect_off.bmp");
+    }
     /* The ctor's per-mode chart origin: RubyMix sits 55 down - BOTH charts -
      * and the 10K panel 239 left, which is chart0's alone. */
     if (mi == 1) {
@@ -247,9 +232,16 @@ void fx_load(FxPanel *fx, const char *root, const char *mode_name, int cv2)
 
 void fx_free(FxPanel *fx)
 {
+    int f, d;
+
     ez2_bga_clip_free(fx->main);
     ez2_bga_clip_free(fx->point);
     fx->main = fx->point = 0;
+    for (f = 0; f < 4; f++)
+        for (d = 0; d < 10; d++)
+            if (fx->dig[f][d]) { ezTextureFree(fx->dig[f][d]); fx->dig[f][d] = 0; }
+    if (fx->on_plate)  { ezTextureFree(fx->on_plate);  fx->on_plate = 0; }
+    if (fx->off_plate) { ezTextureFree(fx->off_plate); fx->off_plate = 0; }
 }
 
 /* CV2Mix is the exception, gated on g_1b2eb6c @0x43625d, and it differs in

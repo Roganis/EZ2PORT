@@ -1147,6 +1147,17 @@ int run_test_menu(const char *root, const char *exe,
                     } else if (cur->index == 3) {
                         g_credit.need = kCoinRaw[game.rows[0].value & 3];
                         g_adv_sound = game.rows[1].value ? 1 : 0;
+                        /* AND IT IS KEPT. The original re-encrypts its
+                         * EZ2AC.ini here; the port writes its own
+                         * settings.ini (ez2/portcfg.h) and reads it back
+                         * over the operator ini at boot (main.c). The
+                         * page used to land in the running counters only,
+                         * so the attract sound came back on the next boot
+                         * (the owner, cabinet 2026-09-12). */
+                        g_cfg.adv_sound = g_cfg_saved.adv_sound = g_adv_sound;
+                        g_cfg.coins = g_cfg_saved.coins = g_credit.need;
+                        if (g_cfg_path[0])
+                            ez2_portcfg_save(g_cfg_path, &g_cfg_saved);
                         cur = &top;
                         page = 0;
                     }

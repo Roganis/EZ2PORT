@@ -63,6 +63,21 @@ the same play scoring higher. The oracle's judgement-sink trace on the
 original (tools/oracle, `play5k_hits` and its twins) is the instrument if
 it is the windows.
 
+**FOUND AND FIXED (2026-09-12, second pass): THE WRONG-KEY RULE.** The
+original's judge does not let a press go free just because its own key has
+no note: judgePress @0x426700 hands a grade-0 stray to m4266c0, which walks
+the other tracks the descriptor's `[JudgmentLink]` groups with the pressed
+one - 5keymix.gds links all five key tracks 3..7 in one group - and answers
+grade 2, a FAIL committed to the lane (combo broken, the .ini's Miss rate
+taken), whenever any of them has a hit inside the window (m4265b0
+@0x4265b0, whether or not that hit was already played). So on the cabinet a
+wrong key near ANY note is a FAIL, and mashing every key through a dense
+chart FAILs once per wrong press. The port had no such rule - every stray
+press was free - which is exactly "I can still cheese through Bedlam 16 by
+mashing." The port now parses `[JudgmentLink]` (ez2/gds.c) and applies the
+rule at the press (play.c). Try Bedlam again; the hard/expert question
+below still stands on its own.
+
 ONE CONCRETE GAP FOUND. There is a player-toggleable HARD/EXPERT option in
 the original - `g_1b2e89c`, set on the mode-select's second page and by a
 song-select toggle (keysrank.cpp:61, songselecttoggle.cpp:43) - that DOUBLES

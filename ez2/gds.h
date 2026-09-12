@@ -87,6 +87,20 @@ typedef struct ez2_gds {
     int          use_chain_play;              /* UseChainPlay - 0 everywhere */
 
     ez2_gds_slot slots[EZ2_GDS_MAX_SLOTS];
+
+    /* [JudgmentLink] - WHICH TRACKS THE JUDGE TREATS AS ONE KEYBOARD. Per
+     * slot, up to eight groups of up to sixteen chart tracks; the stage
+     * setup @0x4305a0 opens one judge lane per group and claims every
+     * track in it (stagesetup.cpp:167). 5keymix.gds links tracks 3..7 - the
+     * five keys - in one group. The judge reads it for the WRONG-KEY rule:
+     * a press that hits nothing on its own track is graded 2 (FAIL) when
+     * another track of the group has a hit inside the window
+     * (Obj426CA0::m4265b0 @0x4265b0 through the stray tail of judgePress
+     * @0x426700), which is what stops a player mashing every key. */
+    struct {
+        int group_count;
+        struct { int count; int tracks[16]; } groups[8];
+    } links[EZ2_GDS_MAX_SLOTS];
 } ez2_gds;
 
 /* Parse `.gds` text. Returns 0 on success. The text is NOT encrypted - pass

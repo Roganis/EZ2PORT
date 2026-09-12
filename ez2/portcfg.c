@@ -28,6 +28,8 @@ void ez2_portcfg_defaults(ez2_portcfg *c)
     c->audio    = EZ2_AUDIO_SHARED;  /* never take the card without being asked */
     c->audio_device[0] = 0;
     c->language[0] = 0;
+    c->adv_sound = -1;
+    c->coins = -1;
 }
 
 int ez2_portcfg_path(char *out, size_t n)
@@ -168,6 +170,16 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
                 v = val[0] - '0';
             if (v >= 0)
                 c->vsync = v;
+        } else if (match(key, "AttractSound")) {
+            v = pick(val, kOnOff, 2);
+            if (v < 0 && (val[0] == '0' || val[0] == '1') && val[1] == 0)
+                v = val[0] - '0';
+            if (v >= 0)
+                c->adv_sound = v;
+        } else if (match(key, "CreditCoins")) {
+            v = atoi(val);
+            if (v >= 0 && v <= 9)
+                c->coins = v;
         }
         /* anything else: a key from a newer build, left alone */
     }
@@ -230,7 +242,13 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "Vsync       = %s\n"
         "; milliseconds after a press or release during which a second edge\n"
         "; on the same input is a worn switch's chatter, not a hit; 0 = off\n"
-        "Debounce    = %d\n",
+        "Debounce    = %d\n"
+        "; the TEST MENU's GAME OPTION page, kept here since the game's own\n"
+        "; EZ2AC.ini is never written. Delete a line to fall back to that ini\n"
+        "; on = Title.wav plays on the attract screen with no coin in\n"
+        "%s%s%s"
+        "; coins per credit, 0 = free play\n"
+        "%s%s%s",
         c->wide,
         ez2_portcfg_onoff_name(c->fullscreen),
         ez2_portcfg_bga_name(c->bga_mode),
@@ -240,7 +258,13 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         c->language,
         c->volume,
         ez2_portcfg_onoff_name(c->vsync),
-        c->debounce);
+        c->debounce,
+        c->adv_sound >= 0 ? "AttractSound = " : "; AttractSound = on",
+        c->adv_sound >= 0 ? ez2_portcfg_onoff_name(c->adv_sound) : "",
+        "\n",
+        c->coins >= 0 ? "CreditCoins = " : "; CreditCoins = 0",
+        c->coins >= 0 ? (const char *[]){"0","1","2","3","4","5","6","7","8","9"}[c->coins] : "",
+        "\n");
 
     return fclose(f) == 0;
 }

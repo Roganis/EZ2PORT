@@ -26,6 +26,7 @@
  * the end of the array and every cell past 63 drew nothing. */
 typedef struct {
     EzTexture **tex;
+    unsigned char *lent; /* 1 = the slot's texture is the caller's, not freed here */
     int         count;   /* how many slots are filled */
     int         cap;     /* how many the array holds */
 } LayerTex;
@@ -166,9 +167,11 @@ static void free_section(Section *s)
      * below is safe on a zeroed section. */
     for (L = 0; s->layers && L < s->clip.layer_count; L++) {
         for (t = 0; t < s->layers[L].count; t++)
-            if (s->layers[L].tex[t])
+            if (s->layers[L].tex[t] &&
+                !(s->layers[L].lent && s->layers[L].lent[t]))
                 ezTextureFree(s->layers[L].tex[t]);
         free(s->layers[L].tex);
+        free(s->layers[L].lent);
     }
     free(s->layers);
     s->layers = 0;
@@ -848,17 +851,13 @@ int ez2_bga_clip_period(const ez2_bga_clip *c)
  * 4 and 5 carry the MODE'S own text plate, stored into slot 0 of each by
  * the matched constructor @0x46a260. The image path goes through
  * ezTextureLoad, so the platform's case and .bmp->.abm fallbacks apply. */
-int ez2_bga_clip_set_texture(ez2_bga_clip *c, int layer, int slot,
-                             const char *image_path)
+/* Store `t` into a cell. `lent` = the caller keeps ownership (the FX panel's
+ * digit cache, ez2play/select.c) and the clip will neither free it nor free
+ * it on replacement; 0 = the clip owns it, as every path-loaded cell. */
+static int clip_store(ez2_bga_clip *c, int layer, int slot, EzTexture *t, int lent)
 {
     LayerTex *lt;
-    EzTexture *t;
 
-    if (c == 0 || layer < 0 || layer >= c->s.clip.layer_count || slot < 0)
-        return 0;
-    t = ezTextureLoad(image_path);
-    if (t == 0)
-        return 0;
     lt = &c->s.layers[layer];
     /* A caller may store into a slot the clip itself never declared - the
      * intro's mode plate goes into slot 0 of a layer with no texture list
@@ -868,20 +867,58 @@ int ez2_bga_clip_set_texture(ez2_bga_clip *c, int layer, int slot,
         EzTexture **nt = (EzTexture **)realloc(lt->tex,
                                                (size_t)ncap * sizeof *nt);
 
+        unsigned char *nl;
+
         if (nt == 0) {
-            ezTextureFree(t);
+            if (!lent) ezTextureFree(t);
             return 0;
         }
         memset(nt + lt->cap, 0, (size_t)(ncap - lt->cap) * sizeof *nt);
         lt->tex = nt;
+        nl = (unsigned char *)realloc(lt->lent, (size_t)ncap);
+        if (nl == 0) {
+            if (!lent) ezTextureFree(t);
+            return 0;
+        }
+        memset(nl + lt->cap, 0, (size_t)(ncap - lt->cap));
+        lt->lent = nl;
         lt->cap = ncap;
     }
-    if (slot < lt->count && lt->tex[slot])
+    if (lt->lent == 0) {
+        lt->lent = (unsigned char *)calloc((size_t)(lt->cap > 0 ? lt->cap : 1), 1);
+        if (lt->lent == 0) {
+            if (!lent) ezTextureFree(t);
+            return 0;
+        }
+    }
+    if (slot < lt->count && lt->tex[slot] && !lt->lent[slot])
         ezTextureFree(lt->tex[slot]);
     while (lt->count <= slot)
         lt->tex[lt->count++] = 0;
-    lt->tex[slot] = t;
+    lt->tex[slot]  = t;
+    lt->lent[slot] = (unsigned char)(lent != 0);
     return 1;
+}
+
+int ez2_bga_clip_set_texture(ez2_bga_clip *c, int layer, int slot,
+                             const char *image_path)
+{
+    EzTexture *t;
+
+    if (c == 0 || layer < 0 || layer >= c->s.clip.layer_count || slot < 0)
+        return 0;
+    t = ezTextureLoad(image_path);
+    if (t == 0)
+        return 0;
+    return clip_store(c, layer, slot, t, 0);
+}
+
+int ez2_bga_clip_set_texture_ref(ez2_bga_clip *c, int layer, int slot,
+                                 EzTexture *t)
+{
+    if (c == 0 || layer < 0 || layer >= c->s.clip.layer_count || slot < 0 || t == 0)
+        return 0;
+    return clip_store(c, layer, slot, t, 1);
 }
 
 void ez2_bga_clip_draw(ez2_bga_clip *c, int frame)

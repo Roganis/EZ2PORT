@@ -116,6 +116,15 @@ typedef struct ez2_portcfg {
      * on the same input is chatter, not a press. A worn microswitch on the
      * cabinet doubled and tripled a hit (2026-09-05). 0 = off. */
     int  debounce;
+    /* THE TEST MENU'S GAME OPTION PAGE, persisted here because the port never
+     * writes the game's own EZ2AC.ini (the original commits CreditCoins and
+     * AdvSound into it, TestGameOption @0x475220). -1 = not set: the
+     * operator ini's value stands. `AttractSound = off` silences the title's
+     * Title.wav with no coin in; `CreditCoins = 0` is free play. The owner
+     * turned the attract sound off on the cabinet and it came back on the
+     * next boot (2026-09-12). */
+    int  adv_sound;
+    int  coins;
 } ez2_portcfg;
 
 /* What the port does with no settings file at all: a 4:3 window, cover, bg,

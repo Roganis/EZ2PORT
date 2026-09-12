@@ -77,6 +77,16 @@ int  ez2_bga_clip_frames(const ez2_bga_clip *c);
 /* frames + 1: the length of one loop of the chart - the state at the last
  * key is drawn once before the reset. Use it for `frame % period`. */
 int ez2_bga_clip_period(const ez2_bga_clip *c);
+/* The same cell, given a texture the CALLER owns and keeps: the clip never
+ * frees it, so a cache of digit tiles can be swapped in and out of a
+ * readout every frame at the cost of a pointer store - the original's
+ * m_speed[] / speedfont arrays are exactly such a cache (panels.cpp:966).
+ * Loading a tile through the path form on every stamp rasterised its text
+ * anew each time: "the quick settings during gameplay drop the framerate"
+ * (the owner, cabinet 2026-09-12). */
+struct EzTexture;
+int  ez2_bga_clip_set_texture_ref(ez2_bga_clip *c, int layer, int slot,
+                                  struct EzTexture *t);
 int  ez2_bga_clip_set_texture(ez2_bga_clip *c, int layer, int slot,
                               const char *image_path);
 void ez2_bga_clip_draw(ez2_bga_clip *c, int frame);

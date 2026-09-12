@@ -610,6 +610,17 @@ int ez2_textspec_clean(const char *rel, unsigned char *rgba, int w, int h, int l
                 if (r[2] > rb) rb = r[2];
                 if (2 * rb > 3 * lb + 20) memcpy(r, l, 4);
                 else if (2 * lb > 3 * rb + 20) memcpy(l, r, 4);
+                /* AND A KEYED EDGE WINS OUTRIGHT. On a colour-keyed plate the
+                 * words sit on transparency, and the box's far edge is the
+                 * key (alpha 0) while its near edge abuts the icon - opaque
+                 * and often dark, so the brightness test above keeps it. A
+                 * lerp from an opaque edge to a transparent one painted the
+                 * whole box as a ramp of black: the option strips' words on
+                 * a black box on the select screen (the owner, cabinet
+                 * 2026-09-12, without an HD pack). The box is a cutout of
+                 * transparent ground: the transparent edge is the fill. */
+                if (l[3] == 0 && r[3] != 0) memcpy(r, l, 4);
+                else if (r[3] == 0 && l[3] != 0) memcpy(l, r, 4);
             }
             for (x = x0; x <= x1; x++) {
                 int t = x - x0 + 1;

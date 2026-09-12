@@ -878,6 +878,12 @@ tables_done:
             g_game_version = EZ2PORT_BUILD;
     }
     g_adv_sound = ez2_operator_ini_int(root, exe, "AdvSound", 1);
+    /* The test menu's GAME OPTION page, as the port keeps it (ez2/portcfg.h):
+     * over the operator ini when it has been set there. */
+    if (g_cfg.adv_sound >= 0)
+        g_adv_sound = g_cfg.adv_sound;
+    if (g_cfg.coins >= 0)
+        g_credit.need = g_cfg.coins;
 
     /* EZ2_NAME_DEMO=<score> runs the name entry on its own for the --mode
      * given, with that session score - the screen is otherwise only
@@ -958,6 +964,25 @@ tables_done:
                 g_p2_join = 0;   /* each credit starts one-player; the title seats a second */
                 g_seat = 0;
                 ezInputSeat(0);
+                /* AND EVERY CREDIT STARTS FROM THE DEFAULT OPTIONS. The
+                 * select seeds its panel from o.opts and the stage writes
+                 * the panel's choices back (main.c, both directions), which
+                 * is right WITHIN a credit - the original keeps the option
+                 * words across its three stages - but the block was seeded
+                 * once per process, so the next credit inherited the last
+                 * player's skin, note style and order ("between credits
+                 * settings are saved even though they should reset", the
+                 * owner, cabinet 2026-09-12). The title's ctor @0x44e9b0
+                 * zeroes the option globals; this is that. */
+                ez2_player_opts_defaults(&o.opts[0]);
+                o.opts[0].speed_pct      = speed_pct;
+                o.opts[0].speed_index    = speed_index;
+                o.opts[0].order          = order_opt;
+                o.opts[0].order_seed     = order_seed;
+                o.opts[0].order_seed_set = order_seed_set;
+                o.opts[0].note_style     = note_style;
+                o.opts[0].black          = black;
+                o.opts[1] = p2opts;
                 titled = run_title(root, exe, shot, auto_play, fast);
                 ezInputSeat(g_seat);     /* the credit's side, for every screen after the title */
 
@@ -1384,7 +1409,17 @@ tables_done:
                         /* A placed stage runs the name entry (m456870
                          * @0x456870); whether its name is then WRITTEN is
                          * --save's business, below. */
-                        if (res.place >= 0 && res.have_table &&
+                        /* NOT AFTER A DEATH. RankingDirector::update2
+                         * @0x45bc30 opens with `if (g_1b2ea28 == 1 ||
+                         * g_1b2ebdc == 1) f10 = 6` - the game-over latch a
+                         * dead gauge raises sends the director straight to
+                         * its leave state: no entry, no write - and a
+                         * first-stage death blocks the screen at the runner
+                         * (`g_1b2ea34 == 0`). The port placed a failed
+                         * stage's score and ran the entry ("the DJ name
+                         * entry came even after a failed stage and registers
+                         * a score", the owner, cabinet 2026-09-12). */
+                        if (res.place >= 0 && res.have_table && !res.sc.failed &&
                             npending < (int)(sizeof pending / sizeof pending[0])) {
                             PendingName *p = &pending[npending++];
 
