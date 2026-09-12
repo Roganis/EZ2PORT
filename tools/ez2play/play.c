@@ -1006,6 +1006,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * section, START + turntable is the 0.01 dial); what was missing is that
      * it belongs to whoever pressed START. */
     int    start_held[EZ2_PLAYERS] = { 0, 0 };
+    /* THE START-DIAL'S ANALOG ACCUMULATOR, per side - the encoder units
+     * banked toward the next 0.01 step while START is held (see the read
+     * after the input loop). */
+    int    dial_acc[EZ2_PLAYERS] = { 0, 0 };
     int lanes[EZ2_MAX_LANES], lane_count = 0, lane_down[EZ2_MAX_LANES];
     /* EZ2CATCH IS NOT A KEYS MODE. You do not press a lane; you move a
      * PADDLE across the field, and a lane the paddle covers catches whatever
@@ -1435,8 +1439,18 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         if (ez2_vfs_resolve(root, gsnd, gop, sizeof gop) ||
             ez2_vfs_resolve(root, "system\\gaugeover\\Gaugeover.ssf", gop, sizeof gop))
             snd_gaugeover = ezSoundLoad(gop);
-        if ((cv2 || ez2_mode_from_name(o->mode_name) == EZ2_MODE_RUBY) &&
-            ez2_vfs_resolve(root, gstr, gop, sizeof gop))
+        /* THE STGFAIL ANIMATION IS EVERY MODE'S, not RubyMix's alone. The
+         * Effector's own chart7 (effectorupdate.cpp) is Ruby/CV2 only, but
+         * the full-screen fail sequence GaugeOver.str carries - stgfail_seq
+         * 0..39, blend 2/2 additive - plays over the field on a gauge death
+         * in the keys and street modes too: measured on the original's own
+         * silent3 (5KeyMix, ez2oracle), which paints stgfail_seq0000..0022
+         * over the last 150 frames of a dead stage 2 and none of the port's.
+         * The owner saw exactly this on the cabinet (2026-09-12): "when the
+         * bar is depleted the fail sound triggers and only when it ends the
+         * fail movie appears; in the original that fail screen appears
+         * directly." EZ2Catch dies its own way and is left out. */
+        if (!catch_mode && ez2_vfs_resolve(root, gstr, gop, sizeof gop))
             gaugeover_clip = ez2_bga_clip_open(gop);
     }
     fx_stamp(&fx, (int)(chart.bpm + 0.5f), live_pct,
@@ -2295,19 +2309,18 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     if (ev[i].channel == EZ_IN_EFFECT4)      sd =  25;
                     else if (ev[i].channel == EZ_IN_EFFECT3) sd = -25;
                     else if (start_held[0]) {
-                        if (ev[i].channel == EZ_IN_SCRATCH_UP)        sd = 1;
-                        else if (ev[i].channel == EZ_IN_SCRATCH_DOWN) sd = -1;
-                        else if (ev[i].channel == EZ_IN_KEY4)         sd = 10;
+                        /* START + keys 4/2 stay digital edges (+/-10); the
+                         * turntable dial is read from the analog encoder
+                         * after this loop, not as a scratch edge. */
+                        if (ev[i].channel == EZ_IN_KEY4)              sd = 10;
                         else if (ev[i].channel == EZ_IN_KEY2)         sd = -10;
                     }
                     /* AND 2P'S OWN, off 2P's own bank. Checked second so a
                      * 1P gesture is never reattributed; the two banks are
                      * disjoint channels, so nothing can match both. */
                     if (sd == 0 && duo && start_held[1]) {
-                        if (ev[i].channel == EZ_IN_P2_SCRATCH_UP)        sd = 1;
-                        else if (ev[i].channel == EZ_IN_P2_SCRATCH_DOWN) sd = -1;
-                        else if (ev[i].channel == EZ_IN_P2_KEY4)         sd = 10;
-                        else if (ev[i].channel == EZ_IN_P2_KEY2)         sd = -10;
+                        if (ev[i].channel == EZ_IN_P2_KEY4)             sd = 10;
+                        else if (ev[i].channel == EZ_IN_P2_KEY2)        sd = -10;
                         if (sd != 0)
                             side = 1;
                     }
@@ -2608,6 +2621,54 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     }
                 }
               }
+            }
+        }
+
+        /* --- THE START + TURNTABLE SPEED DIAL, analog ---------------------
+         *
+         * m422f20's dial arm reads the encoder's RUNNING TOTAL (accum[side]
+         * past +/-10, effectorinput.cpp @0x41d... ) and steps the 0.01 dial
+         * once per crossing, so a spin moves the speed for as long and as
+         * fast as it turns. A digital scratch EDGE fires once for a whole
+         * spin, which is why holding START and turning the platter moved the
+         * speed by a single 0.01 and no more (the owner, cabinet 2026-09-12).
+         * Read here from ezAnalogDelta, one player or two; drained every
+         * frame so a dial opened mid-song does not jump on the movement the
+         * platter banked while it was playing scratch notes. Ten encoder
+         * units is the effector's threshold - about 14 degrees of a 256-count
+         * wheel. */
+        {
+            const int DIAL_UNITS = 10;
+            int dprim = ezAnalogDelta(EZ_TT_P1);
+            int dsec  = ezAnalogDelta(EZ_TT_P2);
+            int side;
+
+            for (side = 0; side < (duo ? 2 : 1); side++) {
+                int d = duo ? (side == 0 ? dprim : dsec) : dprim + dsec;
+                int steps = 0;
+
+                if (!start_held[side] || auto_play) { dial_acc[side] = 0; continue; }
+                dial_acc[side] += d;
+                while (dial_acc[side] >=  DIAL_UNITS) { dial_acc[side] -= DIAL_UNITS; steps++; }
+                while (dial_acc[side] <= -DIAL_UNITS) { dial_acc[side] += DIAL_UNITS; steps--; }
+                if (!steps)
+                    continue;
+                if (side == 1) {
+                    int li;
+
+                    live_pct2 = ez2_speed_step_by(live_pct2, steps);
+                    if (live_pct2 != live_pct && !g_scroll_split) {
+                        for (li = 0; li < EZ2_MAX_LANES; li++)
+                            g_lane_player[li] =
+                                (unsigned char)(lane_player[li] ? 1 : 0);
+                        g_scroll_split = 1;
+                    }
+                } else {
+                    live_pct = ez2_speed_step_by(live_pct, steps);
+                    fx_stamp(&fx, (int)(chart.bpm + 0.5f), live_pct,
+                             ez2_scroll_bpm((int)(chart.bpm + 0.5f), live_pct));
+                    fx.frame = 0;
+                }
             }
         }
 

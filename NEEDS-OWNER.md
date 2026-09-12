@@ -63,28 +63,52 @@ the same play scoring higher. The oracle's judgement-sink trace on the
 original (tools/oracle, `play5k_hits` and its twins) is the instrument if
 it is the windows.
 
-## N. Game over on a failed stage - which stage, and what did it do?
+ONE CONCRETE GAP FOUND. There is a player-toggleable HARD/EXPERT option in
+the original - `g_1b2e89c`, set on the mode-select's second page and by a
+song-select toggle (keysrank.cpp:61, songselecttoggle.cpp:43) - that DOUBLES
+every gauge rate (the gauge falls twice as fast on a MISS/FAIL, @0x4206e0)
+and lowers the note values. The port has the arithmetic
+(`ez2_song_ini_apply_hard_gauge`) but nothing calls it: the session never
+sets that option, and the port's mode select has no page-2 toggle to reach
+it. So if the option was on for the original plays this feeling comes from,
+the port's gauge falls half as fast - "kept my meter when it shouldn't." Do
+you use the hard/expert page on the cabinet? If yes, the port needs the
+toggle wired (a session flag, and eventually the mode-select page).
 
-"Game over needs to be instant when a song is failed because of a low
-bar." What the port does is the runners' rule as reconstructed
-(`EZ2AC::runStreetMix` @0x4168c0 and its twins, moderunner.cpp:876; the
-gauge-over ramp m420570 @0x420570 / update2 @0x4249e0):
+And note: on a DENSE hard chart, mashing that lands GOOD or better keeps the
+combo and lifts the gauge, and a stray press between notes is a no-op that
+breaks nothing - that is EZ2AC's own judging (game grade 0 consumes no note,
+score.c / judgegrade.cpp), not a port bug. So some of "mashing kept my
+combo" is the real game; the gauge staying UP under mashing is the part the
+hard option would change.
 
-- the gauge dies on the FIRST stage: the song plays to its last note, no
-  result, the mode intro, and the next select - and the credit's game-over
-  threshold drops from the third stage to the second (`g_1b2efb4`);
-- it dies on a LATER stage: 50 ticks, then a 120-tick gauge-over ramp,
-  then the leave fade; game over if this is the last stage or a first-stage
-  death already happened, otherwise the ranking/interlude and the next
-  select.
+## N. Game over on a failed stage - the fail SCREEN now appears directly (part fixed)
 
-Both were measured against the running original (silent3, 2026-09-08:
-stage 1 played all 8178 frames dead; stage 2 left 120 ticks after its
-death). So before changing it: on which stage did the bar die, and what
-followed - the song went on, a result, a next select, or a game over after
-a wait? If the cabinet's original really ends a credit the moment ANY bar
-dies, that contradicts the bytes at 0x417702 (`g_elemCount >= 2`) and a
-recording of the original doing it is what would settle it.
+"Game over needs to be instant when a song is failed because of a low bar.
+Currently when bar is depleted a fail sound triggers and when it ends the
+fail movie appears; in the original that fail screen appears directly."
+(the owner, stages 2 and 3, cabinet 2026-09-12).
+
+**Fixed the visible half.** The original draws the full-screen fail
+animation - GaugeOver.str's stgfail_seq0..39, additive over the field - the
+moment the gauge dies, in EVERY keys/street mode, not RubyMix alone.
+Measured on the original's own silent3 5KeyMix run (ez2oracle): stgfail_seq
+paints over the last ~150 frames of the dead stage 2 where the port drew
+nothing but the fail sound, then let the song's section run out before the
+game-over screen. The port now opens and draws that clip for all non-catch
+modes during the gauge-over ramp (play.c), so the fail screen appears at
+the death, not after it.
+
+**Open: the stage RULE.** With the fail animation in place the timing is
+already the original's - the ramp runs ~120 ticks then the stage ends. What
+follows still obeys the runners' round test (moderunner.cpp:876, m420570
+@0x420570): a death on the LAST stage is game over; a death on an EARLIER
+stage plays the fail animation, ends the stage, and goes to the next one -
+the credit is not ended. Measured against the running original (silent3,
+2026-09-08). If the cabinet's original really ends the credit the instant a
+bar dies on stage 2, that contradicts the bytes at 0x417702
+(`g_elemCount >= 2` before game over) - a recording of the original doing it
+is what would settle it. Otherwise the fix above is the whole of it.
 
 
 ## M. CV2Mix's scroll speed - unpark item C, or leave it wrong?
