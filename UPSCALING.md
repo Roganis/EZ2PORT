@@ -43,6 +43,19 @@ minification. Smooth instead of blocky, no data, no CPU. Two catches:
   from the `.str` keyframes (D3D pairs), the shader has to output
   premultiplied colour and the factor table map accordingly. Additive draws
   (the strip, the badges) are unaffected: black adds nothing.
+* **Atlas bleed** (found 2026-09-12, FIXED). Half a texel past a uv rect is
+  not "more of the same texture" - the BGA's art ships as merged sheets and
+  a `.str` pose key names one CELL of one (`0, 0, 0.5, 0.5` of
+  BeMyBaby's `_merged0000`, four 32x32 sprites in a 64x64 file). At 1:1 the
+  sample lands on a texel centre and the neighbour never matters; magnified,
+  the far tap of the filter belongs to the next sprite, and a bright
+  neighbour paints a white line down the edge - which is what "strange lines
+  at the edges of the turtle" was. `GL_CLAMP_TO_EDGE` cannot help: the
+  cell's edge is not the texture's. The sampler is clamped to the DRAW's own
+  rect, inset by half a texel (`uv_clamp_stage` in `gl_platform.c`), which is
+  a no-op for a whole-texture draw and off entirely for one that repeats.
+  `ctest -R gfx_uvclamp` is the regression test; it draws its own atlas, so
+  it needs no game data.
 * **Blur.** Linear at 2-3x is soft. "Sharp bilinear" (sample at the texel
   centre, blend only across the last fraction of a pixel - the emulator
   trick) keeps the pixel look crisp at non-integer scales without the

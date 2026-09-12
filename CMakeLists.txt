@@ -469,6 +469,22 @@ if(SDL3_FOUND)
     ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
     PASS_REGULAR_EXPRESSION "screenshot: written"
     FAIL_REGULAR_EXPRESSION "FAILED|blank frame")
+
+  # ONE CELL OF AN ATLAS, MAGNIFIED, MUST NOT CARRY ITS NEIGHBOUR. A `.str`
+  # layer names a uv RECT and the BGA's art is merged sheets, so half a texel
+  # past the rect is another sprite; at 640x480 the sample never goes there
+  # and at any larger window it does. Nothing else in the suite can see this -
+  # a shot of the real thing at 1:1 is clean by construction - so the test
+  # draws its own 2x2 atlas and reads the frame back. Without the clamp in
+  # gl_platform.c it reports 15,323 contaminated pixels.
+  add_test(NAME gfx_uvclamp
+           COMMAND ez2gfxdemo --uvclamp
+                   --shot ${CMAKE_CURRENT_BINARY_DIR}/uvclamp.bmp)
+  set_tests_properties(gfx_uvclamp PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "uvclamp: ok"
+    FAIL_REGULAR_EXPRESSION "uvclamp: FAIL")
 else()
   message(STATUS "ez2port: no SDL3 found - building core and tools only")
 endif()

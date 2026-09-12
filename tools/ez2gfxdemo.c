@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  *
  *   ez2gfxdemo [ASSET_ROOT] [--frames N]
+ *   ez2gfxdemo --uvclamp --shot PATH      one self-checking frame, no assets
  *
  * With an ASSET_ROOT it also loads a real texture through ezPathResolve, using
  * a path spelled the way the game spells it (mixed case, backslashes) - that
@@ -14,6 +15,11 @@
  * initialises, draws and shuts down without a display. Use
  * SDL_VIDEODRIVER=offscreen for the GL backend (it needs a real context) and
  * =dummy for the SDL_Renderer one.
+ *
+ * --uvclamp is a different kind of run: it draws ONE cell of a synthetic atlas
+ * magnified and reads the frame back to prove nothing of the neighbouring cell
+ * got into it. See uvclamp_check() for what that catches and why 1:1 rendering
+ * cannot see it.
  */
 #include "../platform/platform.h"
 
@@ -58,19 +64,154 @@ static int frame_has_content(const char *path)
     return n > 0 && distinct;
 }
 
+/* ---- the atlas-bleed self check ------------------------------------------
+ *
+ * A `.str` layer names a RECT of a texture, not a texture: the BGA's art ships
+ * as merged atlases and a pose key asks for `0, 0, 0.5, 0.5` of one. Drawn
+ * 1:1 - the cabinet's whole world - a bilinear sample lands on a texel centre
+ * and what lies past the rect never matters. Magnified, it does: the tap on
+ * the far side of the boundary belongs to the NEXT cell, and a bright
+ * neighbour paints a white line down the sprite's edge (BeMyBaby, 2026-09-12).
+ *
+ * So: a 16x16 atlas of four 8x8 cells, the top-left one pure red and the other
+ * three pure white, that cell drawn 50x. Every pixel of the quad must be red.
+ * Any green or blue in it came from a neighbour, and this is the only test in
+ * the suite that can see that - a 640x480 shot of the real thing cannot.
+ *
+ * It needs no game data, which is why it lives here and not beside ez2bga. */
+
+static int bmp_pixel(const unsigned char *b, size_t n, int x, int y,
+                     unsigned char *rgb)
+{
+    unsigned int off, bpp, row;
+    int w, h, top_down;
+
+    if (n < 54 || b[0] != 'B' || b[1] != 'M')
+        return 0;
+    off = (unsigned)b[10] | ((unsigned)b[11] << 8) |
+          ((unsigned)b[12] << 16) | ((unsigned)b[13] << 24);
+    w =  (int)((unsigned)b[18] | ((unsigned)b[19] << 8) |
+               ((unsigned)b[20] << 16) | ((unsigned)b[21] << 24));
+    h =  (int)((unsigned)b[22] | ((unsigned)b[23] << 8) |
+               ((unsigned)b[24] << 16) | ((unsigned)b[25] << 24));
+    bpp = (unsigned)b[28] | ((unsigned)b[29] << 8);
+    top_down = h < 0;
+    if (h < 0) h = -h;
+    if (w <= 0 || h <= 0 || (bpp != 24 && bpp != 32)) return 0;
+    if (x < 0 || y < 0 || x >= w || y >= h) return 0;
+    row = ((unsigned)w * bpp / 8u + 3u) & ~3u;
+    {
+        size_t at = (size_t)off +
+                    (size_t)row * (size_t)(top_down ? y : h - 1 - y) +
+                    (size_t)x * (bpp / 8u);
+        if (at + 3 > n) return 0;
+        rgb[2] = b[at];        /* BMP is BGR */
+        rgb[1] = b[at + 1];
+        rgb[0] = b[at + 2];
+    }
+    return 1;
+}
+
+static int uvclamp_check(const char *shot)
+{
+    unsigned char atlas[16 * 16 * 4];
+    float xy[8], uv[4];
+    EzTexture *tex;
+    unsigned char *b;
+    size_t n;
+    FILE *f;
+    long sz;
+    int x, y, bad = 0, worst = 0;
+
+    for (y = 0; y < 16; y++)
+        for (x = 0; x < 16; x++) {
+            unsigned char *p = atlas + ((size_t)y * 16 + (size_t)x) * 4;
+            int mine = (x < 8 && y < 8);
+            p[0] = 255;
+            p[1] = mine ? 0 : 255;
+            p[2] = mine ? 0 : 255;
+            p[3] = 255;
+        }
+    tex = ezTextureFromPixels(atlas, 16, 16);
+    if (!tex) {
+        printf("uvclamp: FAIL - no texture\n");
+        return 1;
+    }
+
+    ezBeginFrame();
+    ezSetCombiner(0);
+    ezSetBlend(2, 1);                   /* ONE / ZERO, as a .str plate asks */
+    ezBindTexture(0, tex);
+    ezBindTexture(1, 0);
+    /* corners round the quad: TL, TR, BR, BL - ezDrawQuad's order */
+    xy[0] = 120.0f; xy[1] =  60.0f;
+    xy[2] = 520.0f; xy[3] =  60.0f;
+    xy[4] = 520.0f; xy[5] = 460.0f;
+    xy[6] = 120.0f; xy[7] = 460.0f;
+    uv[0] = 0.0f; uv[1] = 0.0f;         /* offset and SIZE, not corners */
+    uv[2] = 0.5f; uv[3] = 0.5f;
+    ezDrawQuad(xy, uv, 0xffffffff);
+    ezBindTexture(0, 0);
+    ezEndFrame();
+
+    if (!ezScreenShot(shot)) {
+        printf("uvclamp: FAIL - no screenshot\n");
+        ezTextureFree(tex);
+        return 1;
+    }
+    ezTextureFree(tex);
+
+    f = fopen(shot, "rb");
+    if (!f) { printf("uvclamp: FAIL - cannot reread %s\n", shot); return 1; }
+    fseek(f, 0, SEEK_END); sz = ftell(f); fseek(f, 0, SEEK_SET);
+    if (sz <= 0) { fclose(f); printf("uvclamp: FAIL - empty shot\n"); return 1; }
+    b = (unsigned char *)malloc((size_t)sz);
+    if (!b) { fclose(f); return 1; }
+    n = fread(b, 1, (size_t)sz, f);
+    fclose(f);
+
+    /* Well inside the quad - ezDrawQuad biases every coordinate one pixel low,
+     * so the drawn rect is 119..519 by 59..459; four pixels of margin keeps
+     * the check off its own antialiased border. */
+    for (y = 63; y <= 455; y++)
+        for (x = 123; x <= 515; x++) {
+            unsigned char rgb[3];
+            int g;
+            if (!bmp_pixel(b, n, x, y, rgb)) {
+                printf("uvclamp: FAIL - cannot read pixel %d,%d\n", x, y);
+                free(b);
+                return 1;
+            }
+            g = rgb[1] > rgb[2] ? rgb[1] : rgb[2];
+            if (g > worst) worst = g;
+            if (g > 8) bad++;
+        }
+    free(b);
+    if (bad) {
+        printf("uvclamp: FAIL - %d pixels carry the neighbouring cell "
+               "(worst %d of 255)\n", bad, worst);
+        return 1;
+    }
+    printf("uvclamp: ok - the cell is clean (worst stray channel %d of 255)\n",
+           worst);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *root = 0;
     const char *shot = 0;
     int frames = -1;
     EzTexture *tex = 0;
-    int i, n = 0;
+    int i, n = 0, uvclamp = 0;
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc)
             frames = atoi(argv[++i]);
         else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc)
             shot = argv[++i];
+        else if (strcmp(argv[i], "--uvclamp") == 0)
+            uvclamp = 1;
         else
             root = argv[i];
     }
@@ -92,6 +233,12 @@ int main(int argc, char **argv)
          * those two do not. So under wine the GL tests cannot run; they must
          * skip honestly rather than fail. */
         return getenv("EZ2_SKIP_IF_ABSENT") ? 77 : 1;
+    }
+
+    if (uvclamp) {
+        int rc = uvclamp_check(shot ? shot : "uvclamp.bmp");
+        ezPlatformShutdown();
+        return rc;
     }
 
     if (root) {

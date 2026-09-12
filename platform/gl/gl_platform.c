@@ -106,6 +106,12 @@ static GLint u_premul;
 static int   g_premul;
 static GLint u_tex0, u_tex1;
 
+/* THE DRAW'S OWN UV RECT, INSET BY HALF A TEXEL - the sub-rect a sampler may
+ * not leave. See uv_clamp_for() below for why an atlas needs it. */
+static GLint u_clamp;
+static float g_clamp[2][4];
+static int   g_clamp_dirty;
+
 /* ---- shaders ------------------------------------------------------------ */
 
 static const char *kVertexSrc =
@@ -148,6 +154,7 @@ static const char *kFragmentSrc =
 "uniform int uAlphaArg2[2];\n"
 "uniform int uStageCount;\n"
 "uniform int uPremul;\n"
+"uniform vec4 uClamp[2];\n"
 "\n"
 "vec4 pickArg(int arg, vec4 texc, vec4 diffuse, vec4 current) {\n"
 "    int base = arg & 0x7;\n"
@@ -190,7 +197,13 @@ static const char *kFragmentSrc =
 "    for (int s = 0; s < 2; s++) {\n"
 "        if (s >= uStageCount) break;\n"
 "        if (uColorOp[s] == 1) break;\n"                /* DISABLE ends it */
-"        vec4 texc = (s == 0) ? texture(uTex0, vUV0) : texture(uTex1, vUV1);\n"
+"        /* NEVER SAMPLE OUTSIDE THE DRAW'S OWN UV RECT: a .str layer names a\n"
+"           CELL of a merged atlas, and half a texel past its edge is another\n"
+"           sprite. uClamp is that rect inset by half a texel, or the whole\n"
+"           plane when the draw repeats. */\n"
+"        vec2 uv = (s == 0) ? clamp(vUV0, uClamp[0].xy, uClamp[0].zw)\n"
+"                           : clamp(vUV1, uClamp[1].xy, uClamp[1].zw);\n"
+"        vec4 texc = (s == 0) ? texture(uTex0, uv) : texture(uTex1, uv);\n"
 "        /* THE COLOUR KEY. A keyed texel (the .abm border colour, decoded\n"
 "           to alpha 0) is not drawn at all in the original - DirectDraw's\n"
 "           source colour key drops it before blending, whatever the blend\n"
@@ -262,10 +275,18 @@ static int build_program(void)
     u_alphaarg2  = glGetUniformLocation(g_prog, "uAlphaArg2");
     u_stagecount = glGetUniformLocation(g_prog, "uStageCount");
     u_premul     = glGetUniformLocation(g_prog, "uPremul");
+    u_clamp      = glGetUniformLocation(g_prog, "uClamp");
     u_tex0       = glGetUniformLocation(g_prog, "uTex0");
     u_tex1       = glGetUniformLocation(g_prog, "uTex1");
     glUniform1i(u_tex0, 0);
     glUniform1i(u_tex1, 1);
+    {   /* no clamp until a draw asks for one */
+        int i, j;
+        for (i = 0; i < 2; i++)
+            for (j = 0; j < 4; j++)
+                g_clamp[i][j] = (j < 2) ? -1.0e9f : 1.0e9f;
+        glUniform4fv(u_clamp, 2, &g_clamp[0][0]);
+    }
     glUniform2f(u_screen, (GLfloat)ez_canvas_w(), (GLfloat)ez_canvas_h());
     return 1;
 }
@@ -1338,6 +1359,73 @@ static void wrap_for(EzTexture *t, float u0, float v0, float u1, float v1)
     t->wrap = want;
 }
 
+/* HALF A TEXEL PAST A CELL'S EDGE IS THE NEXT SPRITE.
+ *
+ * A `.str` layer does not name a texture, it names a RECT of one: the BGA's
+ * art ships as merged atlases - BeMyBaby's `_merged0000.abm` is a 64x64 sheet
+ * holding four 32x32 cells - and a pose key's uv0 is `0, 0, 0.4966, 0.495`,
+ * or bluntly `0, 0, 0.5, 0.5` (scene06.str). At 640x480, drawn 1:1, the
+ * sample lands on a texel centre and the number past the edge never matters.
+ * Magnified - the port draws every screen at the window's size - GL_LINEAR
+ * reads the two texels either side of the rect's boundary, and one of them
+ * belongs to the neighbouring cell. `_merged0000`'s bottom-left cell starts
+ * with a bright row at y = 32, so the cell above it grew a WHITE line along
+ * its lower edge; a dark neighbour gives a black one. That is the "strange
+ * line at the edge of the texture" on Be My Baby's turtle (the owner,
+ * 2026-09-12).
+ *
+ * GL_CLAMP_TO_EDGE cannot help: the cell's edge is not the texture's. So the
+ * sampler is clamped to the DRAW'S OWN rect instead, inset by half a texel so
+ * the filter's second tap stays inside it too - the same thing CLAMP_TO_EDGE
+ * does for a whole texture, applied to the rect the key actually asked for.
+ * A draw that reaches outside [0, 1] is repeating on purpose (the title's
+ * scanline) and gets no clamp at all.
+ *
+ * The rect is per STAGE, because the two stages can hold textures of
+ * different sizes, and it is cached: a run of draws in one rect costs no
+ * upload. */
+static void uv_clamp_stage(int stage, EzTexture *t,
+                           float u0, float v0, float u1, float v1)
+{
+    const float eps = 1.0f / 4096.0f;
+    float lo_u, hi_u, lo_v, hi_v, du, dv;
+    float *c = g_clamp[stage];
+    static int off = -1;        /* EZ2_NO_UVCLAMP=1 turns it off, to compare */
+
+    if (off < 0) off = getenv("EZ2_NO_UVCLAMP") != 0;
+    if (u1 < u0) { float s = u0; u0 = u1; u1 = s; }
+    if (v1 < v0) { float s = v0; v0 = v1; v1 = s; }
+
+    if (off || t == 0 || t->tex_w <= 0 || t->tex_h <= 0 ||
+        u0 < -eps || v0 < -eps || u1 > 1.0f + eps || v1 > 1.0f + eps) {
+        lo_u = lo_v = -1.0e9f;
+        hi_u = hi_v =  1.0e9f;
+    } else {
+        du = 0.5f / (float)t->tex_w;
+        dv = 0.5f / (float)t->tex_h;
+        lo_u = u0 + du; hi_u = u1 - du;
+        lo_v = v0 + dv; hi_v = v1 - dv;
+        /* A rect narrower than one texel collapses onto its own centre
+         * rather than inverting. */
+        if (hi_u < lo_u) lo_u = hi_u = (u0 + u1) * 0.5f;
+        if (hi_v < lo_v) lo_v = hi_v = (v0 + v1) * 0.5f;
+    }
+    if (c[0] == lo_u && c[1] == lo_v && c[2] == hi_u && c[3] == hi_v)
+        return;
+    c[0] = lo_u; c[1] = lo_v; c[2] = hi_u; c[3] = hi_v;
+    g_clamp_dirty = 1;
+}
+
+static void uv_clamp_for(float u0, float v0, float u1, float v1)
+{
+    uv_clamp_stage(0, g_stage_tex[0], u0, v0, u1, v1);
+    uv_clamp_stage(1, g_stage_tex[1], u0, v0, u1, v1);
+    if (g_clamp_dirty && g_prog) {
+        glUniform4fv(u_clamp, 2, &g_clamp[0][0]);
+        g_clamp_dirty = 0;
+    }
+}
+
 static void bind_stages(void)
 {
     int i;
@@ -1385,6 +1473,7 @@ static void draw_quad(float l, float t, float r, float b,
 
     wrap_for(g_stage_tex[0], u0, v0, u1, v1);
     wrap_for(g_stage_tex[1], u0, v0, u1, v1);
+    uv_clamp_for(u0, v0, u1, v1);
     if (ez2_oracle_on()) {
         float xy[8], uv[8];
         unsigned int c4[4];
@@ -1447,6 +1536,7 @@ void ezDrawQuadColors(const float *xy8, const float *uv4,
 
     wrap_for(g_stage_tex[0], u0, v0, u1, v1);
     wrap_for(g_stage_tex[1], u0, v0, u1, v1);
+    uv_clamp_for(u0, v0, u1, v1);
     if (ez2_oracle_on()) {
         float xy[8], uv[8];
         unsigned int c4[4];
@@ -1528,6 +1618,7 @@ void ezDrawLine(float x0, float y0, float x1, float y1,
         p[8] = 0.0f; p[9] = 0.0f;
     }
     ezBindTexture(0, 0);
+    uv_clamp_for(0.0f, 0.0f, 1.0f, 1.0f);
     bind_stages();
     glBindVertexArray(g_vao);
     glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
@@ -1582,6 +1673,7 @@ void ezDrawRectV(float left, float top, float right, float bottom,
         p[6] = xs[i]; p[7] = (float)!is_top;
         p[8] = xs[i]; p[9] = (float)!is_top;
     }
+    uv_clamp_for(0.0f, 0.0f, 1.0f, 1.0f);
     bind_stages();
     glBindVertexArray(g_vao);
     glBindBuffer(GL_ARRAY_BUFFER, g_vbo);

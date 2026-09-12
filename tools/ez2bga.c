@@ -4,6 +4,8 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  *
  *   ez2bga --exe UNPACKED.exe --root ASSETS CLIP.str [--frame N] [--shot P]
+ *   ...any of them with [--size WxH] to draw into a window of that size, which
+ *      is what makes a magnified texture's filtering visible in a shot
  *   ez2bga --root ASSETS SCENE.scr [--at SECONDS] [--list]
  *   ez2bga --root ASSETS MOVIE.spv [--at SECONDS] [--frames N]
  *   ...any of the three with [--hd PACK] to play the HD pack's copy
@@ -47,6 +49,13 @@ void ezSetAssetRoot(const char *root);
 
 #define SCREEN_W 640
 #define SCREEN_H 480
+/* THE WINDOW, WHICH IS NOT THE CANVAS. Every draw below stays in the
+ * original's 640x480 design space; only the window the letterbox maps it onto
+ * changes. `--size WxH` exists because a whole class of defect is invisible
+ * at 1:1 - a texture magnified is filtered, and the filtering is what drags a
+ * colour-keyed sprite's key colour into its own edge. A shot taken at 640x480
+ * cannot show it. */
+static int g_win_w = SCREEN_W, g_win_h = SCREEN_H;
 /* THE CLIP DRAWER LIVES IN scene/bga.c, and this tool uses it rather than
  * carrying its own. It used to carry a copy, and the copy fell three fixes
  * behind the original without anything failing: a 64-texture cap the library
@@ -83,7 +92,7 @@ static int play_video(const char *path, double at, int frames, const char *shot)
            ez2_video_width(v), ez2_video_height(v), ez2_video_fps(v),
            ez2_video_duration(v));
 
-    if (!ezPlatformInit(SCREEN_W, SCREEN_H, 0)) {
+    if (!ezPlatformInit(g_win_w, g_win_h, 0)) {
         if (getenv("EZ2_SKIP_IF_ABSENT")) {
             fputs("SKIP: no platform\n", stdout);
             ez2_video_close(v);
@@ -216,6 +225,13 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--frame") == 0 && i + 1 < argc) frame = atoi(argv[++i]);
         else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) frames = atoi(argv[++i]);
         else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc)  shot = argv[++i];
+        else if (strcmp(argv[i], "--size") == 0 && i + 1 < argc) {
+            int w = 0, h = 0;
+            if (sscanf(argv[++i], "%dx%d", &w, &h) == 2 && w > 0 && h > 0) {
+                g_win_w = w;
+                g_win_h = h;
+            }
+        }
         else if (strcmp(argv[i], "--at") == 0 && i + 1 < argc)    at = atof(argv[++i]);
         else if (strcmp(argv[i], "--video") == 0)                 want_video = 1;
         else if (strcmp(argv[i], "--list") == 0)                  list_only = 1;
@@ -311,7 +327,7 @@ int main(int argc, char **argv)
             ez2_scr_free(&sc);
             free(bytes);
             bytes = 0;
-            if (!ezPlatformInit(SCREEN_W, SCREEN_H, 0)) {
+            if (!ezPlatformInit(g_win_w, g_win_h, 0)) {
                 fputs("SKIP: no platform\n", stdout);
                 return 77;
             }
@@ -343,7 +359,7 @@ int main(int argc, char **argv)
         free(bytes);
         bytes = 0;
 
-        if (!ezPlatformInit(SCREEN_W, SCREEN_H, 0)) {
+        if (!ezPlatformInit(g_win_w, g_win_h, 0)) {
             if (getenv("EZ2_SKIP_IF_ABSENT")) {
                 fputs("SKIP: no platform\n", stdout);
                 return 77;
@@ -395,7 +411,7 @@ int main(int argc, char **argv)
            ez2_str_variant_name(st.variant), st.layer_count, st.frame_count,
            st.fps);
 
-    if (!ezPlatformInit(SCREEN_W, SCREEN_H, 0)) {
+    if (!ezPlatformInit(g_win_w, g_win_h, 0)) {
         if (getenv("EZ2_SKIP_IF_ABSENT")) {
             fputs("SKIP: no platform\n", stdout);
             ez2_str_free(&st);
