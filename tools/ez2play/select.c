@@ -2375,11 +2375,19 @@ static void select_eyecatch(const char *root, const ez2_song_entry *e,
         snprintf(rel, sizeof rel, "system\\eyecatch\\%s.bmp", e->key);
     }
     pic = ezTextureLoad(rel);
-    mask = cv2 ? 0
-         : ezTextureLoad("system\\Channel_Eyecatch\\common\\Stage_Mask.bmp");
-    plate = cv2 ? 0
-          : ezTextureLoad("system\\Channel_Eyecatch\\common\\Stage_1.bmp");
-    if (!pic && !mask && !plate)
+    /* THE STAGE PLATE IS THE RADIO FAMILY'S ONLY. Phase 7 of update2
+     * @0x446540 loads Stage_Mask and Stage_1 inside the `f78 == 6/7/8/9`
+     * arm (songselectupdate2.cpp:980-985) and nowhere else, and update
+     * @0x443380 draws the two handles unconditionally - unloaded, they
+     * draw nothing. So a keys mode's eyecatch is the song's picture alone;
+     * the port drew the mask and the "1st stage" plate over every one of
+     * them, on every stage (the owner, cabinet 2026-09-12). The original's
+     * own 5KeyMix session (ez2oracle/ending5k, orig/textures.txt) loads
+     * system\eyecatch\<song>.bmp and neither plate. The radio page's
+     * stage-1 pick goes through run_eyecatch, which keeps its plate. */
+    mask = 0;
+    plate = 0;
+    if (!pic)
         return;
     while (ezPlatformPump()) {
         EzInputEvent ev[16];

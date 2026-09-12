@@ -10,10 +10,82 @@ where it went is kept at the bottom).
 
 ---
 
-## THE SHORT VERSION, 2026-09-10
+## THE SHORT VERSION, 2026-09-12
 
-**One open: M.** Everything else on this list is settled and recorded at
-the bottom; new ones go above this line.
+**Five open: M, N, O, P, Q.** N..Q are the cabinet-day items of 2026-09-12
+that the code alone cannot settle; each says what was checked and what
+would settle it. Everything else is settled and recorded at the bottom;
+new ones go above this line.
+
+## Q. Freezes during gameplay - a frame log, and which songs
+
+"There are some freezes sometimes during gameplay, is everything properly
+loaded before song starts?" It is, as far as the code says: the BGA scene
+(every clip and texture, `ez2_bga_preload`) and every keysound are loaded
+before the READY count, and the only load inside the play loop is the
+2P WAIT plate on the first drawn frame of a one-player Ruby/Street/7K/
+Scratch stage. What runs on the main loop during play and CAN stall it:
+the song's movie decoding (ffmpeg, all cores, four frames of catch-up a
+call - an HD-pack `.mp4` at 2x is more work than the game's `.spv`), the
+late-present gate under vsync (a mispredicted vblank costs a refresh and
+re-syncs), and audio underruns. Run a session with `EZ2_TRACE_FRAMES=1`
+(a line every two seconds with the mean, the worst frame time, and the
+presented/skipped/missed counts) and `EZ2_TRACE_SCREENS=1`, note the songs
+that froze and whether they have a movie, and send the log. Locally
+(2026-09-12) a three-stage 5KeyMix session showed no stall.
+
+## P. The black screen between the result and the name entry / select
+
+"The switch from result screen to either name entry or song select is with
+a long black screen for no reason." The frames are the original's (the
+oracle's ending5k run: result 1726 vs 1782, ranking 2903 vs 2904), so the
+black is real time the frame count does not show - loading. Measured
+locally 2026-09-12 with the new timestamps: result > name entry, name
+entry > interlude, interlude > select each ~100 ms of load. The suspects on
+a slower cabinet PC: the name entry opens `VRanking_bg.spv` (ffmpeg probe)
+and 60 glyph/digit textures from the HD pack, the select rebuilds its song
+list. `EZ2_TRACE_SCREENS=1` now prints `screen: NAME (t=N ms)` on every
+screen change; a log from the cabinet says which gap it is and how long,
+and then the load can be moved or cached.
+
+## O. "The gauge/timing seems easier than in original game" - which chart, and what was easier
+
+What was checked 2026-09-12: the gauge rates come from the chart's `.ini`
+by the parser's positional slots (ez2/score.c, @0x4206e0 / @0x4207a0); the
+windows are chart ticks, not milliseconds; the stage starts at 100 as the
+ScoreKeeper's reset seeds it; a dead gauge stays dead (@0x42e7e6); and the
+operator's `GameLevel` is read by exactly ONE function in the original's
+.text besides its loader - EZ2Catch's gauge table (two references to
+0x4a8d74 in the whole binary), so it does not scale the keys modes. Nothing
+found. To chase it I need a song and a tier, and what "easier" was: the
+gauge falling less per MISS, more per COOL, the windows feeling wider, or
+the same play scoring higher. The oracle's judgement-sink trace on the
+original (tools/oracle, `play5k_hits` and its twins) is the instrument if
+it is the windows.
+
+## N. Game over on a failed stage - which stage, and what did it do?
+
+"Game over needs to be instant when a song is failed because of a low
+bar." What the port does is the runners' rule as reconstructed
+(`EZ2AC::runStreetMix` @0x4168c0 and its twins, moderunner.cpp:876; the
+gauge-over ramp m420570 @0x420570 / update2 @0x4249e0):
+
+- the gauge dies on the FIRST stage: the song plays to its last note, no
+  result, the mode intro, and the next select - and the credit's game-over
+  threshold drops from the third stage to the second (`g_1b2efb4`);
+- it dies on a LATER stage: 50 ticks, then a 120-tick gauge-over ramp,
+  then the leave fade; game over if this is the last stage or a first-stage
+  death already happened, otherwise the ranking/interlude and the next
+  select.
+
+Both were measured against the running original (silent3, 2026-09-08:
+stage 1 played all 8178 frames dead; stage 2 left 120 ticks after its
+death). So before changing it: on which stage did the bar die, and what
+followed - the song went on, a result, a next select, or a game over after
+a wait? If the cabinet's original really ends a credit the moment ANY bar
+dies, that contradicts the bytes at 0x417702 (`g_elemCount >= 2`) and a
+recording of the original doing it is what would settle it.
+
 
 ## M. CV2Mix's scroll speed - unpark item C, or leave it wrong?
 

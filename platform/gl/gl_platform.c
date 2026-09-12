@@ -917,7 +917,7 @@ static int hd_pack_image(const char *resolved, ez2_image *img, int *lw_out, int 
     size_t n;
     long sz;
     FILE *f;
-    int lw = 0, lh = 0, bpp, ver;
+    int lw = 0, lh = 0, bpp = 0, ver;
 
     if (!ezPathHdResolve(resolved, hd, (int)sizeof hd))
         return 0;
@@ -926,7 +926,7 @@ static int hd_pack_image(const char *resolved, ez2_image *img, int *lw_out, int 
         n = fread(head, 1, sizeof head, f);
         fclose(f);
         if (n == sizeof head && ez2_abm_probe(head, n, &lw, &lh, &bpp, &ver) != EZ2_ABM_OK)
-            lw = lh = 0;
+            lw = lh = bpp = 0;
         if (lh < 0) lh = -lh;
     }
     if (path_is_dds(hd)) {
@@ -936,6 +936,38 @@ static int hd_pack_image(const char *resolved, ez2_image *img, int *lw_out, int 
             return 0;
         img->has_alpha = 1;
         img->bpp = 32;
+        /* A PACK COPY WITH NO TRANSPARENT TEXEL OF A PLATE THE GAME KEYS IS
+         * KEYED HERE. The cabinet drops every exact-black texel (loadTexture
+         * @0x408d00 keys on zero, ez2/abm.c), so the option panel's word
+         * strips - effector_bg_on and its family, black outside the icon and
+         * the words - show the panel through. hdpack.py keys before it
+         * upscales, but the copies of these strips in the pack came out
+         * alpha 255 edge to edge (measured 2026-09-12: effector_bg_on.dds
+         * min alpha 255 over the whole 1024x128), and the words rendered over
+         * an opaque black strip drew a black box on the select screen ("some
+         * translation text seems to have no transparency under it - the FX2
+         * and FX3 functions", the owner, cabinet 2026-09-12). Only when the
+         * game's own file is keyed (no alpha channel) and the copy has no
+         * alpha at all; the BC3 of a black block is exact black, so the key
+         * is the cabinet's own zero with a texel of tolerance for the
+         * compressor. An (8,8,8) plate stays opaque, as on the cabinet. */
+        if (bpp > 0 && bpp < 32) {
+            size_t n = (size_t)img->width * (size_t)img->height * 4, k;
+            int any_clear = 0;
+
+            for (k = 3; k < n; k += 4)
+                if (img->rgba[k] != 255) { any_clear = 1; break; }
+            if (!any_clear) {
+                for (k = 0; k < n; k += 4) {
+                    unsigned char *q = img->rgba + k;
+                    int d = q[0] > q[1] ? q[0] : q[1];
+
+                    if (q[2] > d) d = q[2];
+                    if (d <= 2)
+                        q[3] = 0;
+                }
+            }
+        }
         if (lw_out) *lw_out = lw > 0 ? lw : img->width;
         if (lh_out) *lh_out = lh > 0 ? lh : img->height;
         return 1;

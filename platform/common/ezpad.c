@@ -267,6 +267,8 @@ typedef struct turntable {
     int   raw;                 /* the axis reading it was last built from */
     int   have_raw;
     int   vel_frac;            /* a velocity axis: movement not yet a whole unit */
+    int   pending;             /* this tick's movement, not yet applied */
+    unsigned int tick_at;      /* when the pending movement was last applied */
     /* the synthesised digital pair */
     int   up_until, down_until;
     int   up_down, down_down;
@@ -279,9 +281,28 @@ typedef struct turntable {
  * the same value for the case where no analog device is bound at all, where
  * the port used to report 000. */
 static turntable g_tt[EZ_TT_COUNT] = {
-    { { 0 }, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
-    { { 0 }, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+    { { 0 }, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+    { { 0 }, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
 };
+
+/* THE MOVEMENT IS NETTED PER TICK, NOT PER EVENT. m40c4b0 @0x40c4b0 reads
+ * the encoder byte ONCE a tick and takes the difference: a forward flick
+ * and the one count of backlash a real platter settles by in the same
+ * 16 ms are +3 and -1 = +2, one UP. The port handed every USB axis report
+ * to tt_move as it arrived - at the device's own rate, many a tick - so
+ * the same flick was +3 then -1: an UP edge, then a reversal that dropped
+ * it and raised DOWN, and the judge saw two scratches for one gesture
+ * ("some double input during gameplay", the owner, cabinet 2026-09-12).
+ * The reports now pile into `pending` and ez2_pad_frame spends the total
+ * at the original's 60 Hz - a tick's jitter that nets to nothing is
+ * nothing. The virtual and velocity tables already move per frame. */
+#define TT_TICK_MS 16
+
+static void tt_queue(int tt, int units)
+{
+    if (tt >= 0 && tt < EZ_TT_COUNT)
+        g_tt[tt].pending += units;
+}
 
 /* EZ2_TRACE_TT=1: every axis reading and every synthesised channel edge to
  * the log, with the time - the way to see what a cabinet's turntable really
@@ -502,7 +523,8 @@ static void tt_from_axis(int tt, int raw, unsigned int now)
         t->raw -= d;
         return;
     }
-    tt_move(tt, units, now);
+    (void)now;
+    tt_queue(tt, units);
 }
 
 /* ---- the SDL events ----------------------------------------------------- */
@@ -636,7 +658,7 @@ void ez2_pad_event(const SDL_Event *e)
             rel = (b->index == 1) ? e->motion.yrel : e->motion.xrel;
             /* Sensitivity 1..20 around 2EZConfig's default of 5: a pixel is
              * one encoder unit at 5, and scales linearly either side. */
-            tt_move(tt, (int)(rel * (float)b->amount / 5.0f), now);
+            tt_queue(tt, (int)(rel * (float)b->amount / 5.0f));
         }
         return;
     }
@@ -676,6 +698,16 @@ void ez2_pad_frame(unsigned int now)
         } else {
             if (t->bound && t->spec.kind == EZ2_BIND_AXIS && t->spec.velocity)
                 tt_from_velocity(tt, now);
+            /* The tick's netted movement (see tt_queue). The play loop is
+             * unpaced and calls this many times a tick; the paced screens
+             * once, at 60, where the gate is always open. */
+            if (now - t->tick_at >= TT_TICK_MS) {
+                t->tick_at = now;
+                if (t->pending) {
+                    tt_move(tt, t->pending, now);
+                    t->pending = 0;
+                }
+            }
             tt_expire(tt, now);
         }
     }

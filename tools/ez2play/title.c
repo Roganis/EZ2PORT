@@ -1564,25 +1564,32 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
              * all four edge blocks alike. The port wrapped, so scrolling
              * up off StreetMix rolled round to 5KeyMix, which the cabinet
              * will not do. */
+            /* AND THE BLIP IS THE SELECTION'S, NOT THE DIAL'S. update2
+             * @0x44c860 sounds sndSelect only under `if (f18 != f1c)`
+             * after the walk - a step clamped at the page's end changes
+             * nothing and is silent. The port sounded every swipe, so
+             * turning past the top or bottom entry kept blipping (the
+             * owner, cabinet 2026-09-12). */
             case EZ_IN_SCRATCH_UP:
                 if (cur < pgHi[page]) {
                     cur++;
                     if (cur > pgHi[page])
                         cur = pgHi[page];
-                }
-                if (snd_move) {
-                    ezSoundStop(snd_move);
-                    ezSoundPlay(snd_move, 0);
+                    if (snd_move) {
+                        ezSoundStop(snd_move);
+                        ezSoundPlay(snd_move, 0);
+                    }
                 }
                 break;
             case EZ_IN_SCRATCH_DOWN:
-                if (cur > pgLo[page])
+                if (cur > pgLo[page]) {
                     cur--;
-                if (cur < pgLo[page])
-                    cur = pgLo[page];
-                if (snd_move) {
-                    ezSoundStop(snd_move);
-                    ezSoundPlay(snd_move, 0);
+                    if (cur < pgLo[page])
+                        cur = pgLo[page];
+                    if (snd_move) {
+                        ezSoundStop(snd_move);
+                        ezSoundPlay(snd_move, 0);
+                    }
                 }
                 break;
             /* THE WHITE KEYS CONFIRM, not START. update2 @0x44c860:

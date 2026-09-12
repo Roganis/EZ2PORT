@@ -805,3 +805,27 @@ still-open list and from `NEEDS-OWNER.md` item F.
   acted on it (the roll-up was deleted; `suppress_ranking` is not fed from
   the flag). A byte scan like the ones above would close both for good.
 - **status**: open, low priority - the port has already acted.
+
+### Who fires the title's coin-lamp strobe - the writer of `TitleDirector::m_strobe` (+0x1618)
+
+- **why**: the title's lamp walk never moves. `tickLamps` @0x44e050
+  (src/titledirector.cpp) advances `m_step` (+0x1658) only when
+  `m_strobeLeft` (+0x161c) counts down to zero, and `m_strobeLeft` is
+  loaded only under `if (m_strobe != 0)`; the only writers of `m_strobe`
+  in `src/` are the ctor's zero (titlector.cpp:310) and tickLamps' own
+  clear. So in reconstructed code the credit-less title holds its first
+  step for ever - FX1..4 lit, the twelve key lamps dark, the START lamps
+  by credit - which is exactly what the port's lamp model reproduces and
+  what the cabinet shows: "attract mode's light show is stuck with only
+  FX1/2/3/4 and P2 start lit up" (the owner, 2026-09-12). The original
+  cabinet walks the pattern (steps 0 / 2 / 4 / 6 light the FX bank, the six
+  keys, the six pedals/effects, then all), so something outside `src/`
+  raises `m_strobe` - on a beat of the attract song, a timer, or the coin
+  path. The port cannot animate the attract lights until that writer is
+  known, and it should not invent a period.
+- **evidence**: a byte scan for stores to `[reg+0x1618]` in the TitleDirector
+  TUs (0x44d000..0x44f800) and in whatever the title's sound objects
+  (`m_14e0` / `m_14e4`, the TitleLampDev views) call back into; tickLamps
+  @0x44e050 is the reader.
+- **status**: open.
+

@@ -1144,6 +1144,13 @@ tables_done:
             /* Placements waiting for the name-entry screen's name. */
             PendingName pending[8];
             int npending = 0;
+            /* THE NAME ENTERED THIS CREDIT, carried stage to stage - the
+             * original's g_savedName @0x4a8e8c / the player node's name
+             * under its entered flag: a second placing stage opens its
+             * entry with this name filled in (ranking.c). Empty until the
+             * first entry confirms; the default `player` is only the name
+             * a --save without any entry writes under. */
+            char credit_name[EZ2_RANK_NAME + 1] = "";
             /* The PASSIVE screens (result, ranking, intro, outro, game
              * over) hold for a person and only briefly for --auto - an
              * unattended session should not sit through five timeouts a
@@ -1502,10 +1509,11 @@ tables_done:
                         char ename[EZ2_RANK_NAME + 1];
                         int k;
 
-                        snprintf(ename, sizeof ename, "%s", player);
+                        snprintf(ename, sizeof ename, "%s", credit_name);
                         if (!run_name_entry(root, smode, ename, sizeof ename,
                                             session_score, passive_limit, shot))
                             out.quit = 1;
+                        snprintf(credit_name, sizeof credit_name, "%s", ename);
                         /* m456b20 @0x456b20, at the fade's end: the ONE
                          * write, under the entered name. */
                         for (k = 0; save && k < npending; k++) {

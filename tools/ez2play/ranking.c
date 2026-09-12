@@ -454,6 +454,21 @@ int run_name_entry(const char *root, const char *mode_name,
      * the untouched/all-'A' name is rewritten to the default on the way
      * out (m45aaf0's own easter egg). */
     snprintf(name, sizeof name, "%-8.8s", "");
+    /* BUT A NAME ENTERED EARLIER THIS CREDIT COMES BACK FILLED IN. The
+     * ctor @0x457a90 (rankingctor.cpp:653-673) copies the player node's
+     * name into the row when its entered flag (f228) is set, parks the
+     * cursor at 8 and the wheel on END (f109db0 = 8, f109da8 = 0x30) - so
+     * the second stage's entry opens showing the first stage's name and
+     * a single white key confirms it; DEL still backs it out to edit. The
+     * caller hands that name in through name_io; an empty one is a fresh
+     * credit. (The owner, cabinet 2026-09-12: "DJ name needs to stay
+     * between stages after song result".) */
+    if (name_io && name_io[0]) {
+        snprintf(name, sizeof name, "%-8.8s", name_io);
+        pos = 8;
+        wi = 48;
+        wt = 4800.0f;
+    }
 
     if (ez2_vfs_resolve(root, "system\\ranking\\ranking_bgm.wav",
                         snd, sizeof snd) ||

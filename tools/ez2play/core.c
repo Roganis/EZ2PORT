@@ -341,8 +341,17 @@ void trace_screen(void)
     static int on = -1;
     if (on < 0)
         on = getenv("EZ2_TRACE_SCREENS") != 0;
-    if (on)
-        printf("screen: %s\n", g_screen);
+    if (on) {
+        /* With the wall clock, so a gap between two screens - a load, not
+         * a frame the oracle would count - shows as the number it is. */
+        static unsigned int t0;
+        unsigned int now = ezTimeMs();
+
+        if (!t0)
+            t0 = now;
+        printf("screen: %s (t=%u ms)\n", g_screen, now - t0);
+        fflush(stdout);
+    }
     ezOracleScreen(g_screen);     /* the screen oracle keys its frames by this */
 }
 
