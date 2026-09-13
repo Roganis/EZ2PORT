@@ -689,6 +689,18 @@ int ezVsyncActive(void)
     return g_vsync > 0;
 }
 
+double ezDisplayRefreshHz(void)
+{
+    const SDL_DisplayMode *m;
+
+    if (!g_window)
+        return 0.0;
+    m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(g_window));
+    if (!m || m->refresh_rate <= 0.0f)
+        return 0.0;
+    return (double)m->refresh_rate;
+}
+
 void ezBeginFrame(void)
 {
     if (ez2_oracle_on())

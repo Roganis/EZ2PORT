@@ -57,6 +57,10 @@ int  ezPlatformInit(int width, int height, int fullscreen);
  * a sleep that ends just after a vblank costs the whole next refresh. */
 void ezSetVsync(int on);
 int  ezVsyncActive(void);
+/* The display's refresh in Hz as the display mode reports it (SDL), 0 if
+ * unknown. The frame pacer's fallback period on a driver whose swap does
+ * not block on the refresh (platform/common/ezlate.c). */
+double ezDisplayRefreshHz(void);
 void ezPlatformShutdown(void);
 /* Pump the OS event queue. Returns 0 when the app has been asked to quit -
  * this replaces KEngineApp::pumpMessages @0x4011a0, which KGraphics::m405e10
