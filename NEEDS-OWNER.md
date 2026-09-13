@@ -17,7 +17,26 @@ that the code alone cannot settle; each says what was checked and what
 would settle it. Everything else is settled and recorded at the bottom;
 new ones go above this line.
 
-## Q. Freezes during gameplay - a frame log, and which songs
+## Q. Freezes during gameplay - FOUND (2026-09-13): the late-present gate starved the screen
+
+The owner's log (build 1585, "unplayable, maybe 15 fps"): the play loop ran
+200 passes a second, but `presented` fell window by window from 120 to 36
+per two seconds - 18 fps - while `skipped` climbed, with `swap 0.2 ms`. On
+the cabinet's Windows AMD GL driver a swap does not block on the refresh
+(it queues), so the gate's refresh estimate had no anchor: it measured the
+interval between its OWN presents, fed that back, and every time the queue
+filled and one swap blocked two or three refreshes the median ratcheted up.
+It could only grow. Linux blocks every swap, which is why it never showed
+here. Fixed in platform/common/ezlate.c: only a swap that blocked (>= 1 ms)
+feeds the period and the anchor, and with no blocking swap in the last
+eight the gate stands down and every pass presents. The entry below is kept
+for the second thing the same log shows: the loads.
+
+The same log times the loads on that machine: 2.9 s into the title, 0.9 +
+0.8 s into the select, 4.0 s into the first stage (chart, keysounds, the
+BGA preload) - these are the "black screens" of item P, and the per-pass
+redraw costs 5 ms there against ~1 on a desktop.
+
 
 "There are some freezes sometimes during gameplay, is everything properly
 loaded before song starts?" It is, as far as the code says: the BGA scene

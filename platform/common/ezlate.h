@@ -33,6 +33,10 @@
 int  ez2_late_gate(uint64_t now_ns);
 /* The swap returned at `ret_ns`. */
 void ez2_late_returned(uint64_t ret_ns);
+/* The swap called at `call_ns` returned at `ret_ns` - the pair says whether
+ * it BLOCKED (returned on a vblank) or was queued, which is what the
+ * refresh estimate must know. Prefer this form. */
+void ez2_late_swapped(uint64_t call_ns, uint64_t ret_ns);
 /* For the frame trace: presents made and skipped since the last call. */
 void ez2_late_stats(unsigned *presented, unsigned *skipped, unsigned *missed);
 int  ez2_late_on(void);

@@ -37,6 +37,9 @@
 #include "glfuncs.h"
 
 #include "../../ez2/abm.h"
+#ifdef EZ2_HAVE_VIDEO
+#include "../../media/image.h"   /* ez2_image_decode_file: PNG/JPG for DJMAX BGA */
+#endif
 #include "../../ez2/dds.h"
 #include "../../ez2/textspec.h"
 
@@ -760,14 +763,14 @@ void ezPresent(void)
         ez2_oracle_frame(px, g_out_w, g_out_h);
         free(px);
         t1 = SDL_GetTicksNS();
-        ez2_late_returned(t1);
+        ez2_late_swapped(t0, t1);
         if (g_trace_frames > 0)
             g_tf_swap += t1 - t0;
         return;
     }
     SDL_GL_SwapWindow(g_window);
     t1 = SDL_GetTicksNS();
-    ez2_late_returned(t1);
+    ez2_late_swapped(t0, t1);
     if (g_trace_frames > 0)
         g_tf_swap += t1 - t0;
 }
@@ -1236,6 +1239,27 @@ static EzTexture *texture_load_inner(const char *path)
         }
     }
 no_native:
+#ifdef EZ2_HAVE_VIDEO
+    /* DJMAX BGA frames are PNG/JPG, not .abm (scene/bga.c plays .vcq/.vce
+     * clips whose textures are these). Decode them through the ffmpeg image
+     * path and upload as straight RGBA - no colour key, the alpha is real. */
+    {
+        const char *ext = strrchr(resolved, '.');
+        if (ext && (SDL_strcasecmp(ext, ".png") == 0 ||
+                    SDL_strcasecmp(ext, ".jpg") == 0 ||
+                    SDL_strcasecmp(ext, ".jpeg") == 0)) {
+            unsigned char *rgba = 0;
+            int iw = 0, ih = 0;
+            fclose(f);
+            if (ez2_image_decode_file(resolved, &rgba, &iw, &ih) && rgba) {
+                t = texture_from_rgba(rgba, iw, ih);
+                free(rgba);
+                return t;
+            }
+            return 0;
+        }
+    }
+#endif
     /* the HD pack next - the game tree's file is still what decides
      * whether the texture exists and how big it is in 640-space */
     if (ezHdPack()) {
