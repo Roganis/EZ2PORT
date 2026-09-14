@@ -1,0 +1,61 @@
+# Songs whose BGA is PHOTOGRAPHIC. In these, a texture that is not a mask goes
+# to CCSR rather than to the anime model; elsewhere the `-bg`/`-back` naming
+# rule decides per texture.
+#
+# WHY A LIST AND NOT A CLASSIFIER. Four automatic attempts failed this session
+# (frame dedup, pixel art, font matching, and photo-vs-illustration itself);
+# the last was measured on Feel's own labelled set - 8 photo plates against 17
+# illustrations - and the distributions overlap: `s01-bg` is a photograph of
+# bare branches, and thin dark branches score as line art (0.041) in the
+# middle of the illustration range. Nothing separates them.
+# 281 song thumbnails take a couple of minutes to read by eye, and that is the
+# method that has worked every time. Built from
+# ~/Documents/ez2vsr/preview/songs_{1,2,3}.png (2026-09-10).
+#
+# The rock-face family: one photo shared across many songs.
+Commonbg7
+Commonbg8
+Commonbg10
+5darkness
+5kafat
+5shottime
+5trash
+7rossini
+7top
+Panic
+# Landscape, sky and city photography
+5dreamy
+5endof
+5lucid
+5lom
+5gray
+Combination
+Sentimental
+8Crisp
+8satellite
+9artemis
+Spot
+Tokyo
+Oneforme
+Nwatcher
+Streetmix
+# Aerial / satellite imagery
+8oobt
+8ootb
+# Space photography
+5world
+Futurist
+ztarwarz
+ztarwarz_f
+# Photographed figures and objects
+5un2
+5hunter
+5hyper
+6bacardi
+6bemine
+7eraser
+7kamui
+6upanddown
+cadillac
+safari
+9stranger

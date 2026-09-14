@@ -268,6 +268,32 @@ def main():
     name = a.name or os.path.splitext(os.path.basename(a.spv))[0]
     os.makedirs(a.outdir, exist_ok=True)
     final = os.path.join(a.outdir, name + ".mp4")
+
+    indir = os.path.join(COMFY, "input", "vsr", "job", name)
+    outsub = os.path.join("vsr", "job", name)
+    outabs = os.path.join(COMFY, "output", outsub)
+
+    # CLEAN UP THE INTERMEDIATES ON EVERY EXIT, NOT ONLY THE GOOD ONE. Every
+    # job writes a PNG per frame and this used to leave them: 25 movies filled
+    # 41 GB of ComfyUI/output plus 4.6 GB of input segments, on the ROOT
+    # filesystem, which had 71 GB left. A batch that runs for days cannot leave
+    # its intermediates behind - and the exits that leak are the ones a long
+    # batch actually takes. upscale_pack.py CONTINUES past a movie that failed,
+    # and every way this can fail after the first segment renders (an OOM
+    # reported by wait(), the frame-count mismatch below, a raising encode)
+    # exits with the PNGs on disk; a batch resumed after --hours returns at
+    # `skip (exists)` below for every movie already rendered, so it never
+    # reclaims what the run before it left.
+    # Nothing in these two directories is ever an INPUT - uniq.mp4 and the
+    # segments are both produced inside this run - so clearing them on the way
+    # in is safe too, and that covers the lanczos and skip-existing returns
+    # plus any earlier run that was killed outright.
+    def cleanup():
+        shutil.rmtree(outabs, ignore_errors=True)
+        shutil.rmtree(indir, ignore_errors=True)
+
+    cleanup()
+
     if a.skip_existing and os.path.exists(final):
         print("skip (exists):", final, flush=True); return
 
@@ -275,57 +301,56 @@ def main():
     if a.lanczos:
         lanczos(a, name, fps); return
 
-    indir = os.path.join(COMFY, "input", "vsr", "job", name); os.makedirs(indir, exist_ok=True)
-    outsub = os.path.join("vsr", "job", name)
-    outabs = os.path.join(COMFY, "output", outsub)
-    if os.path.isdir(outabs):
-        shutil.rmtree(outabs)
+    os.makedirs(indir, exist_ok=True)
 
-    # the frames the model actually sees, and where each one belongs in the output
-    if not a.dedup:
-        src = os.path.abspath(a.spv)
-        keep = list(range(n))
-    else:
-        has_duplicates(a.spv)
-        src = os.path.join(indir, "uniq.mp4")
-        keep = unique_frames(a.spv, fps, src)
+    try:
+        # the frames the model actually sees, and where each one belongs in the output
+        if not a.dedup:
+            src = os.path.abspath(a.spv)
+            keep = list(range(n))
+        else:
+            has_duplicates(a.spv)
+            src = os.path.join(indir, "uniq.mp4")
+            keep = unique_frames(a.spv, fps, src)
 
-    cuts = scene_cuts(a.spv, fps, a.scene)
-    # a cut is a SOURCE frame index; the segments are over the kept sequence
-    pos = {f: i for i, f in enumerate(keep)}
-    kcuts = sorted(set(pos[c] for c in cuts if c in pos))
-    segs = segments(len(keep), kcuts, a.maxseg, a.minseg)
-    print("%s: %d frames @ %.3f fps -> %d unique (%.0f%%), %d cuts, %d segments"
-          % (name, n, fps, len(keep), 100.0 * len(keep) / n, len(cuts), len(segs)), flush=True)
+        cuts = scene_cuts(a.spv, fps, a.scene)
+        # a cut is a SOURCE frame index; the segments are over the kept sequence
+        pos = {f: i for i, f in enumerate(keep)}
+        kcuts = sorted(set(pos[c] for c in cuts if c in pos))
+        segs = segments(len(keep), kcuts, a.maxseg, a.minseg)
+        print("%s: %d frames @ %.3f fps -> %d unique (%.0f%%), %d cuts, %d segments"
+              % (name, n, fps, len(keep), 100.0 * len(keep) / n, len(cuts), len(segs)), flush=True)
 
-    t0 = time.time(); done = 0
-    for k, (s, e) in enumerate(segs):
-        seg = os.path.join(indir, "seg%03d.mp4" % k)
-        sh(["ffmpeg", "-v", "error", "-y", "-i", src, "-vf",
-            "trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS" % (s, e),
-            "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", "-an", seg])
-        pid = submit(os.path.join("vsr", "job", name, "seg%03d.mp4" % k),
-                     os.path.join(outsub, "seg%03d/f" % k), a)
-        got = wait(pid)
-        if got != e - s:
-            raise SystemExit("frame count mismatch: wanted %d got %d" % (e - s, got))
-        done += got
-        el = time.time() - t0
-        print("seg %d/%d unique %d-%d -> %d; %.2f s/frame; eta %.0f min"
-              % (k + 1, len(segs), s, e, got, el / done, (len(keep) - done) * el / done / 60), flush=True)
+        t0 = time.time(); done = 0
+        for k, (s, e) in enumerate(segs):
+            seg = os.path.join(indir, "seg%03d.mp4" % k)
+            sh(["ffmpeg", "-v", "error", "-y", "-i", src, "-vf",
+                "trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS" % (s, e),
+                "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", "-an", seg])
+            pid = submit(os.path.join("vsr", "job", name, "seg%03d.mp4" % k),
+                         os.path.join(outsub, "seg%03d/f" % k), a)
+            got = wait(pid)
+            if got != e - s:
+                raise SystemExit("frame count mismatch: wanted %d got %d" % (e - s, got))
+            done += got
+            el = time.time() - t0
+            print("seg %d/%d unique %d-%d -> %d; %.2f s/frame; eta %.0f min"
+                  % (k + 1, len(segs), s, e, got, el / done, (len(keep) - done) * el / done / 60), flush=True)
 
-    # rebuild constant rate: hold each unique frame over its duplicates' span
-    png = []
-    for k in range(len(segs)):
-        png += sorted(glob.glob(os.path.join(outabs, "seg%03d" % k, "f_*.png")))
-    if len(png) != len(keep):
-        raise SystemExit("have %d frames for %d unique" % (len(png), len(keep)))
-    frames = []
-    for i, f in enumerate(keep):
-        nxt = keep[i + 1] if i + 1 < len(keep) else n
-        frames += [png[i]] * max(1, nxt - f)
-    encode(frames, fps, final, a.crf)
-    print("done:", final, "%d frames, %.1f min" % (len(frames), (time.time() - t0) / 60), flush=True)
+        # rebuild constant rate: hold each unique frame over its duplicates' span
+        png = []
+        for k in range(len(segs)):
+            png += sorted(glob.glob(os.path.join(outabs, "seg%03d" % k, "f_*.png")))
+        if len(png) != len(keep):
+            raise SystemExit("have %d frames for %d unique" % (len(png), len(keep)))
+        frames = []
+        for i, f in enumerate(keep):
+            nxt = keep[i + 1] if i + 1 < len(keep) else n
+            frames += [png[i]] * max(1, nxt - f)
+        encode(frames, fps, final, a.crf)
+        print("done:", final, "%d frames, %.1f min" % (len(frames), (time.time() - t0) / 60), flush=True)
+    finally:
+        cleanup()
 
 
 if __name__ == "__main__":
