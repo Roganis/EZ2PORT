@@ -29,6 +29,15 @@
  * the end of the array and every cell past 63 drew nothing. */
 typedef struct {
     EzTexture **tex;
+    /* WHERE IN ITS FILE EACH CELL IS, normalised: {u, v, width, height}, and
+     * {0,0,1,1} for a cell that is the whole file. A VCMF texture entry
+     * carries a source rect (ez2/str.h) and the ten layers of the DJMAX
+     * common background all name `pannel.png`, each taking a different piece
+     * of that one sheet. It is folded in here rather than at the draw because
+     * this is where the texture's pixel size is known; ezDrawQuad's own
+     * half-texel clamp then follows the piece, so a frame's corner cannot
+     * bleed its neighbour on the sheet. */
+    float     (*cell_uv)[4];
     unsigned char *lent; /* 1 = the slot's texture is the caller's, not freed here */
     int         count;   /* how many slots are filled */
     int         cap;     /* how many the array holds */
@@ -185,6 +194,7 @@ static void free_section(Section *s)
                 !(s->layers[L].lent && s->layers[L].lent[t]))
                 ezTextureFree(s->layers[L].tex[t]);
         free(s->layers[L].tex);
+        free(s->layers[L].cell_uv);
         free(s->layers[L].lent);
     }
     free(s->layers);
@@ -214,7 +224,9 @@ static int section_alloc_layers(Section *s)
         if (la->texture_count > 0) {
             s->layers[L].tex = (EzTexture **)calloc((size_t)la->texture_count,
                                                     sizeof *s->layers[L].tex);
-            if (s->layers[L].tex == 0) {
+            s->layers[L].cell_uv = (float (*)[4])calloc((size_t)la->texture_count,
+                                                       sizeof *s->layers[L].cell_uv);
+            if (s->layers[L].tex == 0 || s->layers[L].cell_uv == 0) {
                 ez2_str_free(&s->clip);
                 return 0;
             }
@@ -265,7 +277,30 @@ static int section_load_step(const char *dir, const char *over, Section *s)
                     !ez2_vfs_child(dir, alt, full, sizeof full))
                     snprintf(full, sizeof full, "%s/%s", dir, leaf);
             }
-            s->layers[L].tex[s->layers[L].count++] = ezTextureLoad(full);
+            {
+                EzTexture *tx = ezTextureLoad(full);
+                const ez2_str_rect *r = la->rects ? &la->rects[t] : 0;
+                float *cu = s->layers[L].cell_uv[s->layers[L].count];
+                int tw = 0, th = 0;
+
+                cu[0] = cu[1] = 0.0f;
+                cu[2] = cu[3] = 1.0f;
+                /* A CELL THAT IS A PIECE OF ITS FILE (ez2/str.h). The rect is
+                 * in the file's own pixels, so it is CHECKED against the
+                 * texture rather than trusted: 164 entries in the library name
+                 * a rect that does not fit the picture, and those mean the
+                 * whole file, exactly as the unset 0xffff does. */
+                if (tx && r && r->valid) {
+                    ezTextureSize(tx, &tw, &th);
+                    if (tw > 0 && th > 0 && r->x1 <= tw && r->y1 <= th) {
+                        cu[0] = (float)r->x0 / (float)tw;
+                        cu[1] = (float)r->y0 / (float)th;
+                        cu[2] = (float)(r->x1 - r->x0) / (float)tw;
+                        cu[3] = (float)(r->y1 - r->y0) / (float)th;
+                    }
+                }
+                s->layers[L].tex[s->layers[L].count++] = tx;
+            }
         }
         return 1;
     }
@@ -432,9 +467,26 @@ static void draw_blit(const LayerTex *lt, const ez2_str_key *d,
     /* THE UV RECT IS AN OFFSET AND A SIZE, AND ONLY THE FIRST ONE IS DRAWN:
      * m402f70 reads u0/v0/uw0/vh0 and never the second set, which belongs to
      * the two-texture blit m401d80 (stage mode >= 5, a handful of keys in
-     * the whole library - drawn single-stage here). */
-    for (i = 0; i < 4; i++)
-        uv[i] = d->uv0[i];
+     * the whole library - drawn single-stage here).
+     *
+     * ...and it is RELATIVE TO THE CELL, which is the whole file for an EZ2
+     * clip and may be a piece of one for a VCMF cell (LayerTex.cell_uv). The
+     * two compose, so a key that asks for the whole cell gets the piece and a
+     * key that pans within it pans within the piece; a cell that IS the whole
+     * file has {0,0,1,1} here and nothing changes. */
+    {
+        const float *c = lt->cell_uv ? lt->cell_uv[cell] : 0;
+
+        if (c) {
+            uv[0] = c[0] + d->uv0[0] * c[2];
+            uv[1] = c[1] + d->uv0[1] * c[3];
+            uv[2] = d->uv0[2] * c[2];
+            uv[3] = d->uv0[3] * c[3];
+        } else {
+            for (i = 0; i < 4; i++)
+                uv[i] = d->uv0[i];
+        }
+    }
 
     /* THE KEY'S OWN BLEND. Every pose carries D3DBLEND src/dst factors -
      * 2/2 (ONE/ONE) for the additive digits and flashes, 9/6 for the disc

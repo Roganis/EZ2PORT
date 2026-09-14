@@ -78,11 +78,32 @@ typedef struct ez2_str_key {
     int   stage_mode;
 } ez2_str_key;
 
+/* WHERE IN ITS FILE A CELL ACTUALLY IS - a VCMF texture entry's 12 trailing
+ * bytes, `u16 x0, y0, x1, y1` and a word. The same picture file is named by
+ * ten layers of the DJMAX common background and each one takes a DIFFERENT
+ * PIECE of it: `pannel.png` is a 128x128 sheet holding the four corners and
+ * the four edges of one picture frame, and the ten layers assemble them
+ * around the song's jacket. Drawing the whole sheet in each slot - which is
+ * what an entry without this read does - puts ten complete little frames on
+ * the screen instead of one big one (the owner, 2026-09-14).
+ *
+ * `x0 == 0xffff` is the unset rect: use the whole file, which is what 26,085
+ * of the library's 29,500 entries say. 599 carry a real sub-rect. A rect that
+ * does not fit the file it names is ignored the same way - 164 do not, all of
+ * them entries whose word is 1, so the word is not a flag this needs.
+ *
+ * `valid` is 0 for an STRM clip, which has no such bytes at all. */
+typedef struct ez2_str_rect {
+    int valid;
+    int x0, y0, x1, y1;
+} ez2_str_rect;
+
 typedef struct ez2_str_layer {
-    int          texture_count;
-    char       (*textures)[EZ2_STR_NAME];
-    int          key_count;
-    ez2_str_key *keys;
+    int            texture_count;
+    char         (*textures)[EZ2_STR_NAME];
+    ez2_str_rect  *rects;        /* texture_count of them, or null */
+    int            key_count;
+    ez2_str_key   *keys;
 } ez2_str_layer;
 
 typedef struct ez2_str {
