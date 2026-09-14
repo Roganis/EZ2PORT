@@ -64,11 +64,19 @@ if [ -f "$PREFIX/lib/libavcodec.a" ] && [ -f "$PREFIX/.components" ] &&
 fi
 rm -rf "$PREFIX"
 
+# A TARBALL SITTING HERE IS USED IN PLACE OF THE DOWNLOAD, and that is not a
+# convenience: release.sh puts `ffmpeg-$VER.tar.xz` in this folder when it
+# packages a binary, because LGPL-2.1 wants the library's source ACCOMPANYING
+# the executable and a relink that needs a live network is not that. Same rule
+# for zlib. Delete the tarball to go back to fetching.
 if [ ! -d "zlib-$ZVER" ]; then
-    echo "fetching zlib-$ZVER"
-    curl -fL -o zlib.tar.gz "https://github.com/madler/zlib/releases/download/v$ZVER/zlib-$ZVER.tar.gz"
-    tar xf zlib.tar.gz
-    rm -f zlib.tar.gz
+    if [ -f "zlib-$ZVER.tar.gz" ]; then
+        echo "unpacking zlib-$ZVER.tar.gz"
+    else
+        echo "fetching zlib-$ZVER"
+        curl -fL -o "zlib-$ZVER.tar.gz" "https://github.com/madler/zlib/releases/download/v$ZVER/zlib-$ZVER.tar.gz"
+    fi
+    tar xf "zlib-$ZVER.tar.gz"
 fi
 ( cd "zlib-$ZVER"
   make -f win32/Makefile.gcc distclean >/dev/null 2>&1 || true
@@ -78,10 +86,13 @@ fi
   cp libz.a "$PREFIX/lib/" )
 
 if [ ! -d "ffmpeg-$VER" ]; then
-    echo "fetching ffmpeg-$VER"
-    curl -fL -o ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-$VER.tar.xz"
-    tar xf ffmpeg.tar.xz
-    rm -f ffmpeg.tar.xz
+    if [ -f "ffmpeg-$VER.tar.xz" ]; then
+        echo "unpacking ffmpeg-$VER.tar.xz"
+    else
+        echo "fetching ffmpeg-$VER"
+        curl -fL -o "ffmpeg-$VER.tar.xz" "https://ffmpeg.org/releases/ffmpeg-$VER.tar.xz"
+    fi
+    tar xf "ffmpeg-$VER.tar.xz"
 fi
 
 cd "ffmpeg-$VER"
@@ -109,4 +120,4 @@ make install
 echo "$SIG" > "$PREFIX/.components"
 echo "the minimal ffmpeg is in $PREFIX"
 echo "if build-win already exists, clear its cached ffmpeg answer before rebuilding:"
-echo "  cmake -U __pkg_config_checked_FFMPEG -U 'FFMPEG_*' -U 'pkgcfg_lib_FFMPEG_*' -S . -B build-win -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake"
+echo "  cmake -U __pkg_config_checked_FFMPEG -U 'FFMPEG_*' -U 'pkgcfg_lib_FFMPEG_*' -S . -B build-win -DCMAKE_TOOLCHAIN_FILE=\$PWD/cmake/mingw-w64.cmake"

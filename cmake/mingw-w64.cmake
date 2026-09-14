@@ -4,7 +4,14 @@
 # Part of the EZ2DECOMP port. See ../LICENSE.
 #
 #   cmake -S port -B port/build-win \
-#         -DCMAKE_TOOLCHAIN_FILE=port/cmake/mingw-w64.cmake
+#         -DCMAKE_TOOLCHAIN_FILE="$PWD/port/cmake/mingw-w64.cmake"
+#
+# THE PATH HAS TO BE ABSOLUTE. CMake resolves a relative CMAKE_TOOLCHAIN_FILE
+# against the BUILD tree, not the working directory, so the obvious
+# `-DCMAKE_TOOLCHAIN_FILE=port/cmake/mingw-w64.cmake` fails with "Could not
+# find toolchain file" on a fresh build directory - and then, having no
+# compiler, with three more errors that say nothing about the cause. check.sh
+# and release.sh both pass an absolute path, which is why nothing caught it.
 #   cmake --build port/build-win
 #
 # WHY MINGW AND NOT MSVC. The port is C99 and leans on `dirent.h` in two
