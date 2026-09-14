@@ -5,6 +5,9 @@
  */
 #include "bga.h"
 
+#include "bm3bga.h"
+#include "../ez2/bm3.h"
+
 #include "../ez2/scr.h"
 #include "../ez2/str.h"
 #include "../ez2/strplay.h"
@@ -46,8 +49,19 @@ typedef struct {
 
 struct ez2_bga {
     int      have_scene;
+    /* A beatmania III scene: a bytecode program over sprite pages, nothing
+     * like a .scr. It owns its own reader, VM and renderer (bm3bga.h). */
+    ez2_bm3_scene *bm3;
     ez2_scr  scr;
     char     dir[1024];          /* where the clips live - beside the .scr */
+    /* AN OVERRIDE FOLDER SEARCHED BEFORE `dir` FOR A TEXTURE, and nothing
+     * else. It exists for the shared fallback scene (ez2_bga_set_texture_dir):
+     * `Song\Common\<mode>\BG_Base.vce` is ONE clip standing in for every
+     * song that has no BGA of its own, and the original personalises it by
+     * loading `Song\%s\MiniEyeCatch` over the clip's `Dummy.png` placeholder
+     * (the fallback loader @0x401ae7 names both). A per-song folder searched
+     * first is that substitution, with no per-song copy of the scene. */
+    char     over[1024];
     Section  sec[EZ2_SCR_SECTIONS];
     /* THE NEXT RECORD, LOADING AHEAD OF ITS TIME. A record switch used to
      * read the clip and every one of its textures in the frame it arrived,
@@ -212,7 +226,7 @@ static int section_alloc_layers(Section *s)
 
 /* Load the next texture the clip still wants, relative to `dir`. Returns 0
  * when every cell is loaded. */
-static int section_load_step(const char *dir, Section *s)
+static int section_load_step(const char *dir, const char *over, Section *s)
 {
     int L, t;
 
@@ -225,12 +239,15 @@ static int section_load_step(const char *dir, Section *s)
         {
             char leaf[EZ2_STR_NAME + 8], full[2048];
 
-            /* A CLIP'S TEXTURE NAMES ARE BARE STEMS AS OFTEN AS NOT - most
-             * carry ".bmp", but bg/7Tempus names `back` and
-             * `checkerboard0001`. Same set-extension rule as a scene record
-             * (@0x413000); the .bmp then resolves to the .abm on disk through
-             * the platform's own fallback. */
-            if (!ez2_scr_asset_name(la->textures[t], ".bmp", leaf, sizeof leaf))
+            /* A DJMAX VCMF clip names its frames WITH the real extension
+             * (.jpg / .png), mixed within one clip, so use them verbatim -
+             * ezTextureLoad decodes those through the ffmpeg image path. An
+             * EZ2 clip's texture names are bare stems as often as not (most
+             * carry ".bmp", but bg/7Tempus names `back`); set the ".bmp"
+             * extension, which resolves to the .abm on disk via the platform. */
+            if (s->clip.variant == EZ2_STR_VCMF)
+                snprintf(leaf, sizeof leaf, "%s", la->textures[t]);
+            else if (!ez2_scr_asset_name(la->textures[t], ".bmp", leaf, sizeof leaf))
                 snprintf(leaf, sizeof leaf, "%s", la->textures[t]);
 
             /* AND THE SPELLING IS NOT THE FILE'S EITHER: a clip names
@@ -240,7 +257,8 @@ static int section_load_step(const char *dir, Section *s)
              * ezPathResolve cannot match against the asset root, so it fell
              * to the case-sensitive literal. Resolve both spellings of the
              * extension here, where the directory is known. */
-            if (!ez2_vfs_child(dir, leaf, full, sizeof full)) {
+            if (!(over && over[0] && ez2_vfs_child(over, leaf, full, sizeof full)) &&
+                !ez2_vfs_child(dir, leaf, full, sizeof full)) {
                 char alt[EZ2_STR_NAME + 8];
 
                 if (!ez2_scr_asset_name(leaf, ".abm", alt, sizeof alt) ||
@@ -256,11 +274,11 @@ static int section_load_step(const char *dir, Section *s)
 
 /* Every layer's texture list at once - shared between a scene's sections
  * and the bare-clip API below. */
-static int section_load_textures(const char *dir, Section *s)
+static int section_load_textures(const char *dir, const char *over, Section *s)
 {
     if (!section_alloc_layers(s))
         return 0;
-    while (section_load_step(dir, s))
+    while (section_load_step(dir, over, s))
         ;
     return 1;
 }
@@ -282,7 +300,12 @@ static int section_open(ez2_bga *b, Section *s, const ez2_scr_event *e,
     {
         char leaf[EZ2_SCR_NAME + 8];
 
-        if (!ez2_scr_asset_name(e->name, ".str", leaf, sizeof leaf))
+        /* A DJMAX "VCQF" scene names its clips WITH the extension already
+         * ("valley.vce"), so use the name verbatim; an EZ2 "SCR0" scene names
+         * bare stems and DRUM.str for drum.str, so set the ".str" extension. */
+        if (b->scr.is_vcqf)
+            snprintf(leaf, sizeof leaf, "%s", e->name);
+        else if (!ez2_scr_asset_name(e->name, ".str", leaf, sizeof leaf))
             return 0;
         if (!ez2_vfs_child(b->dir, leaf, clip, sizeof clip))
             snprintf(clip, sizeof clip, "%s/%s", b->dir, leaf);
@@ -310,7 +333,7 @@ static int load_section(ez2_bga *b, Section *s, const ez2_scr_event *e,
 {
     if (!section_open(b, s, e, event_index))
         return 0;
-    while (section_load_step(b->dir, s))
+    while (section_load_step(b->dir, b->over, s))
         ;
     return 1;
 }
@@ -484,12 +507,67 @@ int ez2_bga_open_file(const char *scr_path, ez2_bga **out)
     if (bytes == 0)
         return EZ2_BGA_ABSENT;
 
+    /* A beatmania III INDEX.IDX is a whole other engine - its own reader, VM
+     * and sprite-page renderer (bm3bga.h) - so it is recognised here and the
+     * .scr path skipped entirely. */
+    if (ez2_bm3_looks_like(bytes, n)) {
+        ez2_bm3_scene *m = 0;
+
+        free(bytes);
+        if (!ez2_bm3_scene_open(scr_path, &m))
+            return EZ2_BGA_ERR_PARSE;
+        b = (ez2_bga *)calloc(1, sizeof *b);
+        if (b == 0) { ez2_bm3_scene_close(m); return EZ2_BGA_ERR_MEM; }
+        for (i = 0; i < EZ2_SCR_SECTIONS; i++)
+            b->sec[i].event = b->pre[i].event = -1;
+        b->bm3 = m;
+        *out = b;
+        return EZ2_BGA_OK;
+    }
+
     b = (ez2_bga *)calloc(1, sizeof *b);
     if (b == 0) { free(bytes); return EZ2_BGA_ERR_MEM; }
 
-    rc = ez2_scr_parse(bytes, n, &b->scr);
+    /* A BARE CLIP IS A ONE-RECORD SCENE, and the original's own fallback is
+     * one: a song with no `Song\<key>\BGA` folder - or whose `.vcq` fails to
+     * load - lands on @0x401ae7, which plays the shared
+     * `Song\Common\<mode>\BG_Base.vce` with no sequencer around it
+     * (common.pak carries a `BG_Base.vce` per mode and not one `.vcq`).
+     * Rather than carry a second code path for that, wrap the clip in the
+     * scene it would have been: section 0, tick 0, type 3 = LOOPING.
+     * `is_vcqf` makes section_open take the name verbatim, which is what a
+     * real name with its extension wants whether it is .vce or .str.
+     *
+     * AND THE CLIP MAGIC IS TESTED FIRST, NOT AFTER A FAILED SCENE PARSE:
+     * ez2_scr_parse does not fail on a clip. Its headerless "EZ2DJ 1st
+     * Background" fallback scans any buffer for plausible names, so a
+     * `.vce` came back as a three-event scene of garbage with every
+     * section -1, and nothing drew. */
+    rc = (n >= 4 && (memcmp(bytes, "VCMF", 4) == 0 ||
+                     memcmp(bytes, "STRM", 4) == 0))
+         ? EZ2_BGA_ERR_PARSE : ez2_scr_parse(bytes, n, &b->scr);
+    if (rc != EZ2_SCR_OK) {
+        ez2_str probe;
+
+        if (ez2_str_parse(bytes, n, &probe) != EZ2_STR_OK) {
+            free(bytes); free(b); return EZ2_BGA_ERR_PARSE;
+        }
+        ez2_str_free(&probe);
+        memset(&b->scr, 0, sizeof b->scr);
+        b->scr.events = (ez2_scr_event *)calloc(1, sizeof *b->scr.events);
+        if (b->scr.events == 0) { free(bytes); free(b); return EZ2_BGA_ERR_MEM; }
+        b->scr.count = 1;
+        b->scr.has_magic = 1;
+        b->scr.is_vcqf = 1;
+        b->scr.section_count[0] = 1;
+        b->scr.events[0].tick = 0;
+        b->scr.events[0].type = EZ2_SCR_LOOP;
+        b->scr.events[0].section = 0;
+        slash = strrchr(scr_path, '/');
+        snprintf(b->scr.events[0].name, sizeof b->scr.events[0].name, "%s",
+                 slash ? slash + 1 : scr_path);
+    }
     free(bytes);
-    if (rc != EZ2_SCR_OK) { free(b); return EZ2_BGA_ERR_PARSE; }
     b->have_scene = 1;
 
     slash = strrchr(scr_path, '/');
@@ -504,6 +582,37 @@ int ez2_bga_open_file(const char *scr_path, ez2_bga **out)
 
     *out = b;
     return EZ2_BGA_OK;
+}
+
+void ez2_bga_set_rect(ez2_bga *b, int x, int y, int w, int h)
+{
+    if (b && b->bm3)
+        ez2_bm3_scene_set_rect(b->bm3, x, y, w, h);
+}
+
+void ez2_bga_hit(ez2_bga *b, unsigned int lane_mask)
+{
+    if (b && b->bm3)
+        ez2_bm3_scene_hit(b->bm3, lane_mask);
+}
+
+void ez2_bga_miss(ez2_bga *b)
+{
+    if (b && b->bm3)
+        ez2_bm3_scene_miss(b->bm3);
+}
+
+void ez2_bga_set_bar_seconds(ez2_bga *b, double seconds)
+{
+    if (b && b->bm3)
+        ez2_bm3_scene_set_bar_seconds(b->bm3, seconds);
+}
+
+void ez2_bga_set_texture_dir(ez2_bga *b, const char *dir)
+{
+    if (b == 0)
+        return;
+    snprintf(b->over, sizeof b->over, "%s", dir ? dir : "");
 }
 
 /* A SONG'S BACKGROUND IS EITHER A SCENE OR A MOVIE, and measuring the library
@@ -580,6 +689,8 @@ void ez2_bga_close(ez2_bga *b)
     for (i = 0; i < b->cache_n; i++)
         free_section(&b->cache[i]);
     free(b->cache);
+    if (b->bm3)
+        ez2_bm3_scene_close(b->bm3);
     if (b->have_scene)
         ez2_scr_free(&b->scr);
 #ifdef EZ2_HAVE_VIDEO
@@ -602,6 +713,11 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
     b->drawn = b->missing = 0;
     if (seconds < 0.0)
         seconds = 0.0;
+    if (b->bm3) {
+        ez2_bm3_scene_draw(b->bm3, seconds);
+        b->drawn = ez2_bm3_scene_drawn(b->bm3);
+        return;
+    }
     tick = (unsigned int)(seconds * 60.0);   /* a .scr tick is a 60 Hz frame */
 
 #ifdef EZ2_HAVE_VIDEO
@@ -671,7 +787,7 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
                 /* the lead was long enough or not: finish what is left */
                 int late = 0;
 
-                while (section_load_step(b->dir, &b->pre[i]))
+                while (section_load_step(b->dir, b->over, &b->pre[i]))
                     late++;
                 if (getenv("EZ2_TRACE_TEXTURES"))
                     fprintf(stderr, "bga: section %d takes record %d prefetched"
@@ -695,7 +811,7 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
                         free_section(&b->pre[i]);
                 }
                 if (b->pre[i].event == nx)
-                    section_load_step(b->dir, &b->pre[i]);
+                    section_load_step(b->dir, b->over, &b->pre[i]);
             }
         }
         /* A .scr tick and a .str frame are both 60 Hz, so a clip's frame is
@@ -738,7 +854,7 @@ int ez2_bga_preload(ez2_bga *b, int *clips, int *textures)
             free_section(s);
             continue;
         }
-        section_load_textures(b->dir, s);
+        section_load_textures(b->dir, b->over, s);
         nclips++;
         for (L = 0; L < s->clip.layer_count; L++)
             ntex += s->layers[L].count;
@@ -746,6 +862,12 @@ int ez2_bga_preload(ez2_bga *b, int *clips, int *textures)
     if (clips) *clips = nclips;
     if (textures) *textures = ntex;
     return 1;
+}
+
+void ez2_bga_set_trace(ez2_bga *b, int on)
+{
+    if (b && b->bm3)
+        ez2_bm3_scene_set_trace(b->bm3, on);
 }
 
 int    ez2_bga_drawn(const ez2_bga *b)   { return b ? b->drawn : 0; }
@@ -789,7 +911,7 @@ ez2_bga_clip *ez2_bga_clip_open(const char *str_path)
         return 0;
     }
     free(bytes);
-    if (!section_load_textures(c->dir, &c->s)) {
+    if (!section_load_textures(c->dir, 0, &c->s)) {
         free(c);
         return 0;
     }
@@ -1093,7 +1215,7 @@ int ez2_bga_has_video(const ez2_bga *b)
 #endif
 }
 
-int ez2_bga_has_scene(const ez2_bga *b) { return b && b->have_scene; }
+int ez2_bga_has_scene(const ez2_bga *b) { return b && (b->have_scene || b->bm3 != 0); }
 
 int ez2_bga_check(ez2_bga *b, int *clips_ok, int *clips_missing,
                   int *tex_ok, int *tex_missing)

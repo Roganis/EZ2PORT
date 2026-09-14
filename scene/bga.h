@@ -33,8 +33,19 @@ typedef struct ez2_bga ez2_bga;
  */
 int  ez2_bga_open(const char *root, const char *song, ez2_bga **out);
 
-/* The same from an explicit `.scr` path. */
+/* The same from an explicit `.scr` path - or a `.vcq`, or a BARE CLIP. A path
+ * naming a `.str`/`.vce` that is not a scene at all is wrapped in the
+ * one-record looping scene it would have been, which is what the original's
+ * no-BGA fallback plays (@0x401ae7: `Song\Common\<mode>\BG_Base.vce`, a clip
+ * with no `.vcq` anywhere beside it). */
 int  ez2_bga_open_file(const char *scr_path, ez2_bga **out);
+
+/* A FOLDER SEARCHED BEFORE THE SCENE'S OWN FOR EACH TEXTURE, so one shared
+ * scene can be personalised per song without a copy of it: the original
+ * loads `Song\%s\MiniEyeCatch` over the common background's `Dummy.png`
+ * placeholder the same way. "" or NULL turns it off. Set it before the first
+ * draw or preload; textures already loaded are not reconsidered. */
+void ez2_bga_set_texture_dir(ez2_bga *b, const char *dir);
 
 void ez2_bga_close(ez2_bga *b);
 
@@ -52,10 +63,33 @@ int ez2_bga_open_movie(const char *path, double start_seconds, ez2_bga **out);
  * loaded; a scene that has nothing to preload (a bare movie) returns 0. */
 int ez2_bga_preload(ez2_bga *b, int *clips, int *textures);
 
+/* A beatmania III scene's program is authored BAR BY BAR - its segment
+ * playlist advances when the bar counter reaches each segment's own measure
+ * (../BM3-BGA.md) - so it has to be told how long a bar is or it drifts away
+ * from the music. Four beats at the chart's BPM; ignored by every other
+ * scene kind. */
+void ez2_bga_set_bar_seconds(ez2_bga *b, double seconds);
+
+/* Put a beatmania III scene in this rectangle of the 640x480 design space
+ * rather than across the whole screen, so it does not sit under the play
+ * field (bm3bga.h). Ignored by every other scene kind. */
+void ez2_bga_set_rect(ez2_bga *b, int x, int y, int w, int h);
+
+/* A note was judged. Only a beatmania III scene uses this, and it needs it:
+ * those backgrounds change picture on every hit, and a generic one has no
+ * other source of movement at all (../BM3-BGA.md). Harmless on every other
+ * scene kind. */
+void ez2_bga_hit(ez2_bga *b, unsigned int lane_mask);
+void ez2_bga_miss(ez2_bga *b);
+
 /* How many sections drew something on the last ez2_bga_draw, and how many
  * clips could not be found. Diagnostics - a black frame and a missing asset
  * look identical otherwise. */
 int  ez2_bga_drawn(const ez2_bga *b);
+
+/* Print every composited sprite of a beatmania III scene as it is drawn; a
+ * no-op for every other kind of background. See scene/bm3bga.h. */
+void ez2_bga_set_trace(ez2_bga *b, int on);
 int  ez2_bga_missing(const ez2_bga *b);
 /* How many flag/cloth decoration records (.scr types 4 and 5 - see scr.h)
  * have become current so far. The port recognizes them and does not render

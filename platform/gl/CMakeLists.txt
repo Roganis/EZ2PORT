@@ -30,6 +30,14 @@ target_include_directories(ez2platform_gl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 # format rather than through an intermediate conversion.
 target_link_libraries(ez2platform_gl PUBLIC SDL3::SDL3 ez2core)
 
+# ez2media (ffmpeg) so ezTextureLoad can also decode PNG/JPG - the DJMAX BGA
+# frame format (scene/bga.c drives .vcq/.vce natively; its textures are not
+# .abm). Guarded, so a no-ffmpeg build simply cannot show those frames.
+if(FFMPEG_FOUND)
+  target_link_libraries(ez2platform_gl PUBLIC ez2media)
+  target_compile_definitions(ez2platform_gl PRIVATE EZ2_HAVE_VIDEO=1)
+endif()
+
 # WASAPI EXCLUSIVE (../common/ezwasapi.c) is straight COM, so it needs the COM
 # libraries by name: ole32 for CoCreateInstance, oleaut32 for the PROPVARIANT
 # the endpoint's friendly name arrives in, and avrt for the "Pro Audio" MMCSS

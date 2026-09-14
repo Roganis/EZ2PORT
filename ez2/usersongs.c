@@ -62,6 +62,7 @@ typedef struct {
     char asset[4][256];                  /* Disc, Songname, Eyecatch, Preview */
     char bga[256];
     int  bga_start_ms;
+    char scene[256];                     /* [Bga] Scene - a .vcq/.scr scene */
 } SongIni;
 
 static const char *const kAssetKeys[4] = { "Disc", "Songname", "Eyecatch", "Preview" };
@@ -157,6 +158,8 @@ static int read_song_ini(const char *dir, SongIni *si)
                     snprintf(si->bga, sizeof si->bga, "%s", val);
                 else if (ez2_ci_equal(key, "StartMs"))
                     si->bga_start_ms = atoi(val);
+                else if (ez2_ci_equal(key, "Scene"))
+                    snprintf(si->scene, sizeof si->scene, "%s", val);
             }
         }
     }
@@ -357,4 +360,23 @@ int ez2_usersongs_bga(const char *key, char *out, size_t n, int *start_ms)
     if (start_ms)
         *start_ms = si.bga_start_ms;
     return ez2_vfs_child(dir, si.bga, out, n);
+}
+
+int ez2_usersongs_bga_scene(const char *key, char *out, size_t n)
+{
+    char dir[2048];
+    SongIni si;
+
+    if (!ez2_usersongs_dir(key, dir, sizeof dir) || out == 0)
+        return 0;
+    if (!read_song_ini(dir, &si) || si.scene[0] == 0)
+        return 0;
+    /* RESOLVED, NOT LOOKED UP AS A CHILD: a package may point at a scene it
+     * SHARES rather than one it owns. The 136 DJMAX songs with no BGA of
+     * their own all name `../_common/Concert/BG_Base.vce`, one folder for
+     * the lot, the way the original plays one `Song\Common\<mode>\
+     * BG_Base.vce` for every such song (@0x401ae7). ez2_vfs_resolve walks
+     * the components case-insensitively and pops `..` (vfs.h), so a plain
+     * file name in the package folder still resolves exactly as before. */
+    return ez2_vfs_resolve(dir, si.scene, out, n);
 }

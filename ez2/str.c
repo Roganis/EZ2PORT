@@ -14,6 +14,9 @@
 #define HDR_V148     36   /* "STRM" + version + fps + frames + layers + 16 pad */
 #define HDR_ASCII    40   /* 12-byte ASCII magic, then the same fields          */
 #define HDR_LEGACY   12
+#define HDR_VCMF     36   /* "VCMF" + version + subtype + f0c + f10 + layers    */
+#define TEX_VCMF    140   /* VCMF texture entry: 128-byte name + 12 trailing    */
+#define LAYER_VCMF   92   /* VCMF subtype-2/3 per-layer header (0x5c)           */
 
 const char *ez2_str_strerror(int err)
 {
@@ -34,6 +37,7 @@ const char *ez2_str_variant_name(ez2_str_variant v)
     case EZ2_STR_V148:   return "v148";
     case EZ2_STR_ASCII:  return "ascii";
     case EZ2_STR_LEGACY: return "legacy";
+    case EZ2_STR_VCMF:   return "vcmf";
     default:             return "?";
     }
 }
@@ -128,6 +132,23 @@ static int read_header(const unsigned char *d, size_t n, ez2_str *s,
         return EZ2_STR_OK;
     }
 
+    /* DJMAX "VCMF" clip - the DJMAX evolution of STRM (same devs, EZ2DJ ->
+     * DJMAX). Header: "VCMF" u32 version(4) u32 subtype(8) f0c(12) f10(16)
+     * u32 layer_count(20); first layer at offset 36. Per layer the texture
+     * entry is 140 bytes (128-byte name + 12 trailing) rather than STRM's 128,
+     * and subtype 2/3 prefixes each layer with a 92-byte header. The 124-byte
+     * keyframe is v148 verbatim. Validated: 2167/2167 .vce parse to EOF. */
+    if (n >= HDR_VCMF && memcmp(d, "VCMF", 4) == 0) {
+        s->variant     = EZ2_STR_VCMF;
+        s->subtype     = (int)ez2_rd32(d + 8);
+        s->fps         = 60;
+        s->frame_count = (int)ez2_rd32(d + 16);
+        s->layer_count = (int)ez2_rd32(d + 20);
+        *body_off      = HDR_VCMF;
+        *key_size      = KEY_V148;
+        return EZ2_STR_OK;
+    }
+
     /* Legacy: no magic. The header is three words, of which the first is the
      * layer count PLUS ONE and the other two are zero. The +1 is not a guess -
      * it agrees with parsing to EOF on all 13 files independently. */
@@ -183,28 +204,42 @@ int ez2_str_parse(const unsigned char *data, size_t n, ez2_str *out)
     if (out->layers == 0)
         return EZ2_STR_ERR_MEM;
 
+    /* VCMF stores each texture name in a 140-byte entry (128 name + 12) and,
+     * for subtype 2/3, prefixes each layer with a 92-byte header. STRM stores
+     * names contiguous at 128 and has neither. */
+    {
+    size_t tex_stride = (out->variant == EZ2_STR_VCMF) ? TEX_VCMF : EZ2_STR_NAME;
+    int    layer_skip = (out->variant == EZ2_STR_VCMF
+                         && (out->subtype == 2 || out->subtype == 3))
+                        ? LAYER_VCMF : 0;
+
     for (i = 0; i < out->layer_count; i++) {
         ez2_str_layer *L = &out->layers[i];
         unsigned int count;
         int j;
 
+        if (layer_skip) {
+            if (o + (size_t)layer_skip > n) { rc = EZ2_STR_ERR_TRUNC; goto fail; }
+            o += (size_t)layer_skip;
+        }
+
         if (o + 4 > n) { rc = EZ2_STR_ERR_TRUNC; goto fail; }
         count = ez2_rd32(data + o);
         o += 4;
         if (count > 4096) { rc = EZ2_STR_ERR_COUNT; goto fail; }
-        if (o + (size_t)count * EZ2_STR_NAME > n) { rc = EZ2_STR_ERR_TRUNC; goto fail; }
+        if (o + (size_t)count * tex_stride > n) { rc = EZ2_STR_ERR_TRUNC; goto fail; }
 
         L->texture_count = (int)count;
         if (count) {
             L->textures = (char (*)[EZ2_STR_NAME])calloc((size_t)count, EZ2_STR_NAME);
             if (L->textures == 0) { rc = EZ2_STR_ERR_MEM; goto fail; }
             for (j = 0; j < (int)count; j++) {
-                memcpy(L->textures[j], data + o + (size_t)j * EZ2_STR_NAME,
+                memcpy(L->textures[j], data + o + (size_t)j * tex_stride,
                        EZ2_STR_NAME);
                 L->textures[j][EZ2_STR_NAME - 1] = 0;
             }
         }
-        o += (size_t)count * EZ2_STR_NAME;
+        o += (size_t)count * tex_stride;
 
         if (o + 4 > n) { rc = EZ2_STR_ERR_TRUNC; goto fail; }
         count = ez2_rd32(data + o);
@@ -225,6 +260,33 @@ int ez2_str_parse(const unsigned char *data, size_t n, ez2_str *out)
             }
         }
         o += (size_t)count * (size_t)key_size;
+    }
+    }
+
+    /* DJMAX authors its BGA in an 800x600 screen (a keyframe's centre is
+     * (400,300) and a full-screen quad is +-400,+-300); the port draws the BGA
+     * in EZ2's 640x480 space (scene/bga.c). Scale every screen coordinate by
+     * 640/800 = 0.8 so (400,300)->(320,240) and +-400 -> +-320 = exactly
+     * 640x480. UVs and colours are untouched. */
+    if (out->variant == EZ2_STR_VCMF) {
+        int L, k, q;
+        for (L = 0; L < out->layer_count; L++) {
+            ez2_str_layer *la = &out->layers[L];
+            for (k = 0; k < la->key_count; k++) {
+                ez2_str_key *ky = &la->keys[k];
+                ky->pos[0] *= 0.8f;
+                ky->pos[1] *= 0.8f;
+                for (q = 0; q < 8; q++)
+                    ky->quad[q] *= 0.8f;
+                /* DJMAX stores frametype as 0x1_00NN - the low 16 bits are the
+                 * EZ2 frametype (0 = instant pose key, 1 = animated key, the
+                 * same start/end key PAIR at each time EZ2 uses), the high word
+                 * 0x0001 a VCMF flag. Without the mask every key reads as
+                 * "animated" and the tween never poses, so a scene draws black
+                 * (SIN) or sticks on its first frame (white_in). */
+                ky->frametype &= 0xffff;
+            }
+        }
     }
     return EZ2_STR_OK;
 

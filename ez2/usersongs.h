@@ -79,6 +79,16 @@ int ez2_usersongs_asset(const char *key, const char *kind, char *out, size_t n);
 /* The package's movie and its start offset in ms; 1 if there is one. */
 int ez2_usersongs_bga(const char *key, char *out, size_t n, int *start_ms);
 
+/* The package's BGA SCENE file - a `.vcq` (DJMAX) or `.scr`, resolved in the
+ * package folder; 1 if the song.ini's [Bga] Scene names one. Opened with
+ * ez2_bga_open_file (scene/bga.h).
+ *
+ * The name is RESOLVED against the package folder rather than looked up in
+ * it, so it may be a relative path (`../_common/Concert/BG_Base.vce`) and
+ * several packages may share one scene - which is how the songs with no BGA
+ * of their own get a background, as they do in the original. */
+int ez2_usersongs_bga_scene(const char *key, char *out, size_t n);
+
 #ifdef __cplusplus
 }
 #endif
