@@ -12,7 +12,7 @@ Tiers d0..d4 = EZ/NM/HD/MX/SC; MX (d3) is dropped; EZ/NM/HD/SC -> NM/HD/SHD/EX.
   djmax_offline.py --pt <decoded .pt root> --out <songs> --inventory X.tsv \
       --paks <pak dir> --root <EZ2AC root> [--system S] [--csv D] [--only key,key]
 """
-import argparse, glob, os, sys
+import argparse, glob, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bmson2ez as b            # noqa: E402
 import djmax2ez as dj           # noqa: E402
@@ -418,6 +418,46 @@ def build_song(key, charts, inv, args, report):
     return True
 
 
+def retrofit_art(keys, inv, args, report):
+    """Rewrite disc / eyecatch / songname for packages ALREADY BUILT.
+
+    The art is a few hundred milliseconds a song where the keysounds are
+    minutes, so a change to make_art does not need the library rebuilt - this
+    walks the finished packages and redraws just the pictures, from the same
+    unpacked pak the build used.
+    """
+    n = 0
+    for key in keys:
+        out_dir = os.path.join(args.out, key)
+        ini = os.path.join(out_dir, "song.ini")
+        if not os.path.exists(ini):
+            continue
+        pak = inv[key][0] if key in inv else key + ".pak"
+        pak_path = b.find_ci(args.paks, pak) or os.path.join(args.paks, pak)
+        song_dir = cv.unpack_pak(pak_path, args.workdir, report)
+        if not song_dir:
+            continue
+        csv_rows, _ = dj.load_csv(args.csv) if args.csv else ({}, None)
+        row = dj.csv_row_for(csv_rows, key, key) if csv_rows else None
+        tag = (row.get("Tag").strip() if row else "") or key
+        title = (row.get("Title").strip().replace("_", " ") if row else key) or key
+        made = dj.make_art(song_dir, args.system, key, tag, title, out_dir, report)
+        if not made:
+            continue
+        # rewrite [Assets] in place, keeping Preview and everything else
+        text = open(ini, encoding="utf-8").read()
+        for kk, v in made.items():
+            if re.search(r"(?m)^%s = .*$" % kk, text):
+                text = re.sub(r"(?m)^%s = .*$" % kk, "%s = %s" % (kk, v), text)
+            else:
+                text = re.sub(r"(?m)^\[Assets\]$", "[Assets]\n%s = %s" % (kk, v),
+                              text, count=1)
+        open(ini, "w", encoding="utf-8").write(text)
+        report.say("  %s: art redrawn (%s)" % (key, ", ".join(sorted(made))))
+        n += 1
+    return n
+
+
 def retrofit_fallback(keys, inv, args, report):
     """Give the common BGA to packages ALREADY BUILT that have no scene.
 
@@ -469,6 +509,9 @@ def main():
     ap.add_argument("--common", help="unpacked common.pak - the shared "
                     "Song/Common/<mode>/BG_Base.vce played by every song "
                     "that has no BGA of its own, as the original does")
+    ap.add_argument("--art-only", action="store_true",
+                    help="do not build anything: only redraw disc / eyecatch / "
+                    "songname for the packages already in --out")
     ap.add_argument("--fallback-only", action="store_true",
                     help="do not build anything: only install the common BGA "
                     "into an existing --out and give it to the packages "
@@ -503,6 +546,10 @@ def main():
         keys = keys[:args.limit]
     if args.common and not install_common_bga(args.out, args.common, report):
         args.common = None
+    if args.art_only:
+        report.say("redrew the art of %d package(s)"
+                   % retrofit_art(keys, inv, args, report))
+        return
     if args.fallback_only:
         report.say("retrofitted %d package(s)"
                    % retrofit_fallback(keys, inv, args, report))

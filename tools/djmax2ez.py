@@ -387,14 +387,26 @@ def fit_disc(rgba, target_r=125.0, size=256):
         return rgb.crop(((w - s) // 2, (h - s) // 2, (w - s) // 2 + s,
                          (h - s) // 2 + s)).resize((size, size), Image.LANCZOS)
     a = np.asarray(rgba)
-    bright = np.asarray(rgb).astype(int).sum(2) > 30
-    opaque = a[:, :, 3] > 10 if a.shape[2] == 4 else np.ones(bright.shape, bool)
-    content = bright & opaque
-    ys, xs = np.where(content)
+    # THE ALPHA IS THE DISC, AND ITS BOUNDING BOX IS THE CIRCLE. A DJMAX disc
+    # is a 256x256 whose alpha marks a perfectly centred round jacket - bbox
+    # x 14..241, y 14..241 on `1st`, and within a pixel or two on every other.
+    # So the centre and the radius are the bbox's, exactly.
+    #
+    # This used to take the CENTROID of the bright AND opaque pixels with a
+    # 99th-percentile radius, and a centroid is not a centre: art that is
+    # bright on one side pulls it that way, and the jacket came out off-centre
+    # and mis-scaled inside the ring - `angel` and `angelictears` are the ones
+    # the owner spotted (2026-09-14). The bright test also excluded the disc's
+    # own dark areas, which is what made the centroid move at all.
+    opaque = a[:, :, 3] > 10 if a.shape[2] == 4 else \
+        (np.asarray(rgb).astype(int).sum(2) > 30)
+    ys, xs = np.where(opaque)
     if len(xs) < 16:
         return rgb.resize((size, size), Image.LANCZOS)
-    cx, cy = float(xs.mean()), float(ys.mean())
-    rad = float(np.percentile(np.hypot(xs - cx, ys - cy), 99.0)) or 1.0
+    cx = (float(xs.min()) + float(xs.max())) / 2.0
+    cy = (float(ys.min()) + float(ys.max())) / 2.0
+    rad = max((float(xs.max()) - float(xs.min())) / 2.0,
+              (float(ys.max()) - float(ys.min())) / 2.0) or 1.0
     s = target_r / rad
     # output (ox,oy) samples input at centre + (out-half)/s
     half = size / 2.0
@@ -458,20 +470,37 @@ def make_art(songdir, system, key, tag, title, out_dir, report):
         report.warn("disc art not found for %s in System/Disc" % key)
     eye = load(ep)
     if eye:
-        # DJMAX eyecatches are 1024x1024 SQUARE. The eyecatch is drawn to fill
-        # the 640x480 screen, and the platform normalises an oversized texture
-        # to the canvas WIDTH - so a 2:1 image became 640x320 and left a third
-        # of the screen black under it, and squashing the square to 2:1 also
-        # distorted it. Centre-crop to the screen's 4:3 and emit 1024x768:
-        # normalised to 640 wide it is exactly 480 tall, filling the screen
-        # undistorted, cropping only the square's top/bottom margins.
+        # AN EYECATCH IS A 640x480 PICTURE IN THE TOP-LEFT OF A 1024x512
+        # TEXTURE, and measuring the shipped ones is what says so: every
+        # `system/eyecatch/*.abm` in the tree is 1024x512 with its artwork
+        # inside x 0..639, y 0..479 and BLACK everywhere else. The texture is
+        # a power of two; the picture is the screen.
+        #
+        # That is why the engine, and the port after it, draws the eyecatch at
+        # the texture's own size with no scaling (drawTex @0x403f80 takes
+        # tex->w when the caller passes 0, and songselectupdate.cpp:565 does):
+        # the visible top-left 640x480 IS the art. So an eyecatch that fills
+        # its whole 1024x768 - which is what this wrote before - is shown as
+        # its top-left corner blown up, and that is the "doesn't fit the
+        # screen" the owner reported twice (2026-09-14).
+        #
+        # AND DJMAX'S OWN EYECATCH IS THE SAME IDEA AT ITS OWN RESOLUTION: a
+        # 1024x1024 sheet holding an 800x600 picture in its top-left corner.
+        # Measured over the library's 248 of them - every one is 1024x1024, and
+        # the content's far corner lands in 750..799 x 550..599 on 225 of them,
+        # inside 800x600 on all but two. So the picture is that rectangle, and
+        # 800x600 -> 640x480 is a straight resolution change, 4:3 to 4:3.
+        #
+        # Centre-cropping the square to 4:3 - which is what this did before -
+        # takes the middle 768 rows of a picture that lives in the top 600 and
+        # is black below, so half the result was the sheet's own padding. That
+        # is what left the art sitting in the top of the screen.
         ew, eh = eye.size
-        ch = int(round(ew * 3.0 / 4.0))
-        if eh > ch:
-            top = (eh - ch) // 2
-            eye = eye.crop((0, top, ew, top + ch))
-        b.write_abm(os.path.join(out_dir, "eyecatch.abm"),
-                    eye.resize((1024, 768), Image.LANCZOS))
+        eye = eye.crop((0, 0, int(round(ew * 800.0 / 1024.0)),
+                        int(round(eh * 600.0 / 1024.0))))
+        sheet = Image.new("RGB", (1024, 512), (0, 0, 0))
+        sheet.paste(eye.resize((640, 480), Image.LANCZOS), (0, 0))
+        b.write_abm(os.path.join(out_dir, "eyecatch.abm"), sheet)
         made["Eyecatch"] = "eyecatch.abm"
 
     # title plate: the port's is a 256x32 strip, but DJMAX's System\SongName art
