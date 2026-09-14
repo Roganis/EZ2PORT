@@ -981,27 +981,50 @@ static void draw_cat_strip(SelectState *st)
         char p[64];
 
         st->cat_tried = 1;
-        st->ncat = ez2_usersongs_root() ? EZ2_SONGDB_GROUPS : EZ2_SONGDB_CATEGORIES;
+        /* the game's 47, then the port's own banks as far as the LAST one
+         * this mode has songs in (or that says `Show = always`), so an absent
+         * bank in the middle is an empty slot rather than a hole in the
+         * numbering - the strip index IS the group index. Which banks exist,
+         * in what order, and what they are called is `categories.ini`
+         * (ez2/usercats.h), not this file. */
+        st->ncat = EZ2_SONGDB_CATEGORIES;
+        if (ez2_usersongs_root())
+            for (i = 0; i < ez2_usercats_count(); i++)
+                if (ez2_usercats_always(i) || st->has_user[i])
+                    st->ncat = EZ2_SONGDB_CATEGORIES + i + 1;
         for (i = 0; i < EZ2_SONGDB_CATEGORIES; i++) {
             snprintf(p, sizeof p,
                      "System\\SongSelect\\Sortimage\\category_%02d.bmp", i + 1);
             st->catart[i] = ezTextureLoad(p);
         }
-        /* the CUSTOM bank's label, in the Sortimage style - measured off the
-         * shipped ones: 128x16, a LIGHT geometric sans, centred on x=62,
-         * eleven-pixel capitals sitting on row 13, white for the strip's
-         * tint (ttf.h's light face: Fira Sans Light) */
-        /* ...and no wider than the widest shipped label ("1.5-2.0", 35 px),
-         * condensed to fit as those are, so it keeps its neighbours' room */
-        if (st->ncat > EZ2_SONGDB_CATEGORIES) {
-            /* the manifest's own plate first (text/manifest.ini,
-             * category_48 - rendered at the window's scale like the 47
-             * before it); the once-rendered bitmap only without a manifest */
-            st->catart[EZ2_SONGDB_CATEGORIES] =
-                ezTextureLoad("System\\SongSelect\\Sortimage\\category_48.bmp");
-            if (!st->catart[EZ2_SONGDB_CATEGORIES])
-                st->catart[EZ2_SONGDB_CATEGORIES] =
-                    label_texture("CUSTOM", 128, 16, 62, 13, 11.0f, 1, 0xffffff, 1, 35);
+        /* Each user bank's tab: its `Art` if the file names one and the tree
+         * has it (the manifest's own plate goes through the same load, so it
+         * is rendered at the window's scale like the 47 before it), else the
+         * label rendered in the Sortimage style - measured off the shipped
+         * ones: 128x16, a LIGHT geometric sans, centred on x=62, eleven-pixel
+         * capitals sitting on row 13, white for the strip's tint (ttf.h's
+         * light face: Fira Sans Light), and no wider than the widest shipped
+         * label ("1.5-2.0", 35 px), condensed to fit as those are so it keeps
+         * its neighbours' room. */
+        for (i = 0; EZ2_SONGDB_CATEGORIES + i < st->ncat; i++) {
+            int g = EZ2_SONGDB_CATEGORIES + i;
+            const char *art = ez2_usercats_art(i);
+
+            /* ONLY WHAT THE FILE NAMES, never a plate picked by POSITION:
+             * `category_48.bmp` is CUSTOM's, and falling back to
+             * `category_<index+1>` put that plate under whichever bank had
+             * moved into slot 47 - two tabs reading CUSTOM. The default file
+             * names category_48/49/50 on the three banks that have always
+             * used them, so nothing that had a plate loses it. */
+            st->catart[g] = 0;
+            if (art && art[0]) {
+                snprintf(p, sizeof p,
+                         "System\\SongSelect\\Sortimage\\%s", art);
+                st->catart[g] = ezTextureLoad(p);
+            }
+            if (!st->catart[g])
+                st->catart[g] = label_texture(ez2_usercats_label(i), 128, 16,
+                                              62, 13, 11.0f, 1, 0xffffff, 1, 35);
         }
     }
     ezSetBlend(2, 2);

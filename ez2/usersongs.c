@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "usersongs.h"
+#include "usercats.h"
 #include "util.h"
 #include "songdb.h"
 #include "vfs.h"
@@ -36,6 +37,8 @@ void ez2_usersongs_set_root(const char *dir)
         g_root[0] = 0;
     else
         snprintf(g_root, sizeof g_root, "%s", dir);
+    /* the banks live beside the packages, so they arrive with the root */
+    ez2_usercats_load(ez2_usersongs_root());
 }
 
 const char *ez2_usersongs_root(void)
@@ -83,7 +86,14 @@ static int read_song_ini(const char *dir, SongIni *si)
     size_t n, pos = 0;
 
     memset(si, 0, sizeof *si);
-    si->category = EZ2_SONGDB_GROUPS;          /* the port's CUSTOM category */
+    /* the first bank in categories.ini, which the shipped file makes CUSTOM.
+     * With no file at all (no root) that is group 47, where CUSTOM has always
+     * been - a default that is one of the GAME'S banks would be wrong. */
+    {
+        int b = ez2_usercats_default();
+
+        si->category = EZ2_SONGDB_CATEGORIES + (b < 0 ? 0 : b) + 1;
+    }
     if (!ez2_vfs_child(dir, "song.ini", path, sizeof path))
         return 0;
     text = ez2_file_read(path, &n);
@@ -130,9 +140,26 @@ static int read_song_ini(const char *dir, SongIni *si)
                 else if (ez2_ci_equal(key, "Title"))
                     snprintf(si->title, sizeof si->title, "%s", val);
                 else if (ez2_ci_equal(key, "Category")) {
-                    int c = atoi(val);
-                    if (c >= 1 && c <= EZ2_SONGDB_GROUPS)
-                        si->category = c;
+                    /* A BANK NAME, looked up in categories.ini (usercats.h) -
+                     * and a name that file does not have yet is APPENDED to
+                     * it, so a library dropped in with a Category of its own
+                     * gets a tab without anything being edited first. A bare
+                     * 1..47 still picks one of the game's own banks. */
+                    int digits = val[0] != 0, b;
+
+                    for (b = 0; val[b]; b++)
+                        if (val[b] < '0' || val[b] > '9')
+                            digits = 0;
+                    /* A NUMBER IS A NUMBER, and is tested first: handing
+                     * "3" to the name lookup would REGISTER a bank called
+                     * "3", because that lookup appends what it does not
+                     * know. */
+                    if (digits) {
+                        int c = atoi(val);
+                        if (c >= 1 && c <= EZ2_SONGDB_GROUPS)
+                            si->category = c;
+                    } else if ((b = ez2_usercats_find(val)) >= 0)
+                        si->category = EZ2_SONGDB_CATEGORIES + b + 1;
                 }
             } else if (ez2_ci_equal(section, "Charts")) {
                 char *dot = strchr(key, '.');

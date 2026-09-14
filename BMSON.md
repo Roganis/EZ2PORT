@@ -317,8 +317,11 @@ hooked, each a few lines:
 
 * `ez2_songdb_open_for_mode` merges every package offering charts for the
   mode AFTER `song.bin` - one entry (key, title as the name, the four tier
-  levels) and the key into the song.ini's `Category` group (1..47, 1 when
-  unsaid); a shipped key is never shadowed.
+  levels) and the key into the song.ini's `Category` group; a shipped key is
+  never shadowed. `Category` is a BANK NAME (`CUSTOM`, `DJM`, ...) resolved
+  through `<songs>/categories.ini` (ez2/usercats.h, section 8.1), or a bare
+  1..47 for one of the game's own banks; unsaid means the first bank in that
+  file.
 * `ez2_songdb_song_dir` and `ez2_stage_chart` look in the package folder
   first, so the chart list and the stage runner find `streetmix1p-<key>.ez`
   there; `ez2_ranking_path` keeps the package's `rank_*.bin` beside it.
@@ -338,6 +341,44 @@ the package on the wheel and its eyecatch; the HD chart plays under
 `--auto` with all 842 samples resolved and the movie decoding, 623 KOOLs
 over the first 69 s. `tests/test_usersongs.c` covers the merge, the
 lookups, the plaintext readers and the ranking path.
+
+### 8.1 The port's own banks are a FILE, not three constants
+
+The game's 47 categories come out of `song.bin` and are the original's. The
+banks the port adds after them - CUSTOM for these bmson imports, DJM for
+converted DJMAX Online songs, BM3 for beatmania III - were three fixed
+indices compiled into `songdb.h`, `usersongs.c` and `select.c`, so a fourth
+set, a different label, or the tabs in another order meant a rebuild.
+
+They now come from **`<songs root>/categories.ini`** (`ez2/usercats.h`), one
+`[section]` per bank in the order they appear on the strip:
+
+    [CUSTOM]
+    Name = CUSTOM            ; the tab's label (default: the section name)
+    Show = always            ; always | nonempty (default) - whether an EMPTY
+                             ; bank still gets a tab
+    Art  = category_48.bmp   ; a Sortimage plate instead of the rendered label
+
+A song joins a bank by NAME, which is what the converters already write, so:
+
+* **the file is optional** - when it is missing it is WRITTEN with exactly the
+  three the port has always had, `Art` and all, so a tree that has never seen
+  it behaves as it did before it existed;
+* **an unknown name is APPENDED to it** rather than dropped, so a library
+  arriving with `Category = TECHNIKA` gets a tab with nothing edited first,
+  and the file then says so and can be reordered or renamed;
+* **reordering the sections reorders the tabs**, and the songs follow because
+  they name their bank. The strip index IS the group index, so a bank's
+  position in the file decides both.
+
+Two things this deliberately does NOT do: it does not reorder the game's own
+47, and it never rewrites the file wholesale - appending only, so the
+player's order, labels and comments survive. `EZ2_USERCAT_MAX` (16) is the
+ceiling, and it is what sizes `ez2_songdb`'s group array.
+
+A plate is used ONLY when `Art` names one. An earlier draft fell back to
+`category_<index+1>.bmp`, which is a POSITIONAL plate: move a bank into slot
+47 and it wore CUSTOM's `category_48.bmp`, so two tabs read CUSTOM.
 
 Not done, and known: the movie is stretched to the screen like a `.spv`
 (a 16:9 file is squashed); packages are listed at merge time only (a new
