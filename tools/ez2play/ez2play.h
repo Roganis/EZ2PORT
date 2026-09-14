@@ -343,12 +343,19 @@ typedef struct {
      * (ez2_songdb_category_view - m435070's rule). */
     int             cat;
     float           strip_scroll;
-    /* 47 banks from the table, plus the port's own CUSTOM bank after them
-     * when user songs are on (usersongs.h): a label rendered in the strip's
-     * style, since there is no 48th Sortimage. `ncat` is the ring's size. */
+    /* 47 banks from the table, plus the port's own after them when user songs
+     * are on - the ones `<songs>/categories.ini` defines (ez2/usercats.h):
+     * each a label rendered in the strip's style, since the game ships no
+     * Sortimage past 47. `ncat` is the ring's size. */
     EzTexture      *catart[EZ2_SONGDB_GROUPS];
     int             ncat;
     int             cat_tried;
+    /* Whether each user bank has any songs in THIS mode - filled from the
+     * full db before the select loop. A bank marked `Show = always` gets a
+     * tab regardless (CUSTOM is, since a bmson folder has to have somewhere
+     * to land); the rest appear only once they hold something, so a
+     * bmson-only library never grows an idle DJM tab. */
+    int             has_user[EZ2_USERCAT_MAX];
     /* THE VERSION BADGE under the focused song's name - ani_Version.str
      * (m_be8d8), its cell 1 the 128x16 Version\version_%02d plate the row's
      * version index picks (songselectpage.cpp:77, m439f00), re-armed per

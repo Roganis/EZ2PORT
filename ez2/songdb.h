@@ -46,6 +46,8 @@
 
 #include <stddef.h>
 
+#include "usercats.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -55,9 +57,16 @@ extern "C" {
 #define EZ2_SONGDB_STEPS 4
 #define EZ2_SONGDB_RECORD 0x56
 #define EZ2_SONGDB_CATEGORIES 47
-/* The table's 47 groups plus ONE the port adds for its user songs (the
- * "CUSTOM" category the select shows after the game's own; usersongs.h). */
-#define EZ2_SONGDB_GROUPS     (EZ2_SONGDB_CATEGORIES + 1)
+/* The table's 47 groups, plus the banks the PORT adds for its user songs and
+ * shows on the select strip after the game's own. Those used to be three
+ * fixed indices here - CUSTOM, DJM, BM3 - which meant a fourth set, a
+ * different label or another order needed a rebuild. They are now read from
+ * `<songs root>/categories.ini` (ez2/usercats.h); this is only the ceiling on
+ * how many the group array holds. A user bank's group index is
+ * EZ2_SONGDB_CATEGORIES + its position in that file, and the numeric
+ * `Category` in a song.ini is that index + 1. */
+#define EZ2_SONGDB_USER       EZ2_USERCAT_MAX
+#define EZ2_SONGDB_GROUPS     (EZ2_SONGDB_CATEGORIES + EZ2_SONGDB_USER)
 
 typedef struct ez2_song_level {
     int   level;      /* the difficulty number the select screen prints */

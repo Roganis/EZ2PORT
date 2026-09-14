@@ -1071,6 +1071,11 @@ tables_done:
             st.rank_for = -1;
             st.songrank_for = -1;
             st.verbadge_for = -1;
+            /* a user bank shows only when one of its songs reached this
+             * mode, unless categories.ini says `Show = always` */
+            for (i = 0; i < ez2_usercats_count(); i++)
+                st.has_user[i] =
+                    db.groups[EZ2_SONGDB_CATEGORIES + i].count > 0;
             st.order = order_opt;   /* --order seeds it; KEY7 cycles it */
             /* THE TWO SETS THE SCREEN FILLS IN. 1P's is the command line's;
              * 2P's is UNSET wherever --p2-* said nothing, which is what makes

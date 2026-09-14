@@ -52,6 +52,7 @@ add_library(ez2core STATIC
   ez2/mixparam.c
   ez2/songdb.c
   ez2/usersongs.c
+  ez2/usercats.c
   ez2/json.c
   ez2/bmson.c
   ez2/ttf.c
@@ -664,6 +665,7 @@ ez2_core_test(test_stageini stage_courses)
 ez2_core_test(test_songdb song_table)
 
 ez2_core_test(test_usersongs user_songs)
+ez2_core_test(test_usercats user_categories)
 
 add_executable(test_textspec tests/test_textspec.c)
 target_link_libraries(test_textspec PRIVATE ez2core)
