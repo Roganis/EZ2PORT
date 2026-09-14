@@ -176,6 +176,7 @@ void ez2_str_free(ez2_str *s)
         return;
     for (i = 0; i < s->layer_count; i++) {
         free(s->layers[i].textures);
+        free(s->layers[i].rects);
         free(s->layers[i].keys);
     }
     free(s->layers);
@@ -233,10 +234,24 @@ int ez2_str_parse(const unsigned char *data, size_t n, ez2_str *out)
         if (count) {
             L->textures = (char (*)[EZ2_STR_NAME])calloc((size_t)count, EZ2_STR_NAME);
             if (L->textures == 0) { rc = EZ2_STR_ERR_MEM; goto fail; }
+            L->rects = (ez2_str_rect *)calloc((size_t)count, sizeof *L->rects);
+            if (L->rects == 0) { rc = EZ2_STR_ERR_MEM; goto fail; }
             for (j = 0; j < (int)count; j++) {
-                memcpy(L->textures[j], data + o + (size_t)j * tex_stride,
-                       EZ2_STR_NAME);
+                const unsigned char *e = data + o + (size_t)j * tex_stride;
+
+                memcpy(L->textures[j], e, EZ2_STR_NAME);
                 L->textures[j][EZ2_STR_NAME - 1] = 0;
+                /* the entry's source rect, when the entry is long enough to
+                 * have one and it is not the unset 0xffff (str.h) */
+                if (tex_stride >= EZ2_STR_NAME + 8) {
+                    ez2_str_rect *r = &L->rects[j];
+
+                    r->x0 = (int)ez2_rd16(e + EZ2_STR_NAME);
+                    r->y0 = (int)ez2_rd16(e + EZ2_STR_NAME + 2);
+                    r->x1 = (int)ez2_rd16(e + EZ2_STR_NAME + 4);
+                    r->y1 = (int)ez2_rd16(e + EZ2_STR_NAME + 6);
+                    r->valid = (r->x0 != 0xffff && r->x1 > r->x0 && r->y1 > r->y0);
+                }
             }
         }
         o += (size_t)count * tex_stride;
