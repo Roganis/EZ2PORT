@@ -168,6 +168,17 @@ static int parse_sections(const unsigned char *d, size_t n, ez2_scr *out,
                 return EZ2_SCR_ERR_TRUNC;
             tick = ez2_rd32(d + o);
             type = ez2_rd32(d + o + 4);
+            /* A TICK IS SIGNED, AND FOUR RECORDS IN THE LIBRARY ARE NEGATIVE:
+             * three in ChronoBreakers at -80 and one in OUTLAW at -1. Read
+             * unsigned they become 4.29 BILLION, which is never `<=` the
+             * current frame, so those clips never played and the scene's
+             * length came out as 71,582,786 seconds. The engine's sequencer
+             * compares a signed frame counter against the record's own tick
+             * (@0x45c6a0, scr.h), so a tick before zero is simply due at
+             * once - which is what clamping to 0 reproduces. None of EZ2's
+             * own 293 SCR0 files carries one, so this is VCQF's alone. */
+            if ((int)tick < 0)
+                tick = 0;
             size = rec_size(type);
             if (size == 0)
                 return EZ2_SCR_ERR_TYPE;
