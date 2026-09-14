@@ -149,6 +149,7 @@ typedef struct ez2_scr {
     int            count;
     ez2_scr_event *events;
     int            has_magic;          /* 0 for the legacy headerless files */
+    int            is_vcqf;            /* DJMAX "VCQF" scene - clips are .vce */
     int            section_count[EZ2_SCR_SECTIONS];
 } ez2_scr;
 

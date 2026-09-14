@@ -9,6 +9,10 @@
  *   ez2bga --root ASSETS SCENE.scr [--at SECONDS] [--list]
  *   ez2bga --root ASSETS MOVIE.spv [--at SECONDS] [--frames N]
  *   ...any of the three with [--hd PACK] to play the HD pack's copy
+ *   ez2bga SCENE/INDEX.IDX [--at S] [--beat N] [--miss N]   beatmania III:
+ *      a scene reacts to PLAY, so --beat fires a synthetic note hit every N
+ *      frames and --miss a miss; without them most scenes are correct and
+ *      completely still (BM3-BGA.md)
  *   ez2bga --blends ROOT CLIP.str...   one line per texture a clip draws:
  *                                      "dir|texture|src/dst" for each blend
  *                                      pair its pose keys carry (hdpack.py's
@@ -34,6 +38,7 @@
 #include "../ez2/vfs.h"
 #include "../scene/bga.h"
 #include "../ez2/str.h"
+#include "../ez2/bm3.h"
 #include "../ez2/file.h"
 #include "../platform/platform.h"
 #ifdef EZ2_HAVE_VIDEO
@@ -211,7 +216,8 @@ int main(int argc, char **argv)
     const char *root = 0, *path = 0, *shot = 0, *hd = 0;
     double at = 0.0;
     int frame = 0, frames = 1, i, is_scr = 0, is_spv = 0, want_video = 0;
-    int list_only = 0, is_scene = 0, check_only = 0;
+    int beat = 0, missbeat = 0;
+    int list_only = 0, is_scene = 0, check_only = 0, trace = 0;
     unsigned char *bytes = 0;
     size_t n = 0;
     ez2_str st;
@@ -235,8 +241,11 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--at") == 0 && i + 1 < argc)    at = atof(argv[++i]);
         else if (strcmp(argv[i], "--video") == 0)                 want_video = 1;
         else if (strcmp(argv[i], "--list") == 0)                  list_only = 1;
+        else if (strcmp(argv[i], "--beat") == 0 && i + 1 < argc)  beat = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--miss") == 0 && i + 1 < argc)  missbeat = atoi(argv[++i]);
         else if (strcmp(argv[i], "--check") == 0)                 check_only = 1;
         else if (strcmp(argv[i], "--scene") == 0)                 is_scene = 1;
+        else if (strcmp(argv[i], "--trace") == 0)                  trace = 1;
         /* THE HD PACK, so a movie can be checked from the pack HEADLESSLY.
          * `.spv` -> the pack's `.mp4` (ezPathHdVideo) happens inside
          * scene/bga.c, and the game applies it automatically from `hd/`
@@ -271,7 +280,16 @@ int main(int argc, char **argv)
         is_scr = is_scene ||
                  (l > 4 && (ext[0] == 's' || ext[0] == 'S') &&
                            (ext[1] == 'c' || ext[1] == 'C') &&
-                           (ext[2] == 'r' || ext[2] == 'R'));
+                           (ext[2] == 'r' || ext[2] == 'R')) ||
+                 /* DJMAX "VCQF" scene (ez2/scr.h) - same sequencer as .scr */
+                 (l > 4 && (ext[0] == 'v' || ext[0] == 'V') &&
+                           (ext[1] == 'c' || ext[1] == 'C') &&
+                           (ext[2] == 'q' || ext[2] == 'Q')) ||
+                 /* a beatmania III scene index (BM3-BGA.md); ez2_bga_open_file
+                  * recognises it by content and runs its own engine */
+                 (l > 4 && (ext[0] == 'i' || ext[0] == 'I') &&
+                           (ext[1] == 'd' || ext[1] == 'D') &&
+                           (ext[2] == 'x' || ext[2] == 'X'));
         is_spv = want_video ||
                  (l > 4 && (ext[0] == 's' || ext[0] == 'S') &&
                            (ext[1] == 'p' || ext[1] == 'P') &&
@@ -300,21 +318,97 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    /* A BEATMANIA III SCENE is a different engine end to end - a bytecode VM
+     * over sprite pages (BM3-BGA.md) - so it gets its own short path: open it
+     * through the seam, draw the moment asked for, and shoot it. */
+    if (ez2_bm3_looks_like(bytes, n)) {
+        ez2_bga *bga = 0;
+        int k;
+
+        free(bytes);
+        bytes = 0;
+        if (!ezPlatformInit(g_win_w, g_win_h, 0)) {
+            fputs("SKIP: no platform\n", stdout);
+            return 77;
+        }
+        if (root)
+            ezSetAssetRoot(root);
+        if (ez2_bga_open_file(path, &bga) != EZ2_BGA_OK) {
+            fprintf(stderr, "ez2bga: %s: not a readable beatmania III scene\n",
+                    path);
+            ezPlatformShutdown();
+            return 1;
+        }
+        /* A GENERIC SCENE NEEDS TO BE PLAYED AT. Its setup thread runs once
+         * and every later picture is a reaction to a note (BM3-BGA.md), so
+         * --beat N drives one synthetic hit every N frames; without it such
+         * a scene is correct and completely still. */
+        if (beat > 0 || missbeat > 0) {
+            int f;
+
+            for (f = 0; f < (int)(at * 60.0); f++) {
+                ez2_bga_draw(bga, (double)f / 60.0);
+                if (beat > 0 && f % beat == 0)
+                    ez2_bga_hit(bga, 1u << ((f / beat) & 7));
+                if (missbeat > 0 && f % missbeat == 0)
+                    ez2_bga_miss(bga);
+            }
+        }
+        /* The trace goes on only for the frames actually shot; the warm-up
+         * above runs hundreds of frames and would bury the interesting one. */
+        ez2_bga_set_trace(bga, trace);
+        for (k = 0; k < (frames > 1 ? frames : 1); k++) {
+            double t = at + (double)k / 60.0;
+
+            ezBeginFrame();
+            ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff000000);
+            ez2_bga_draw(bga, t);
+            ezEndFrame();
+            /* THE SHOT COMES BEFORE THE SWAP, like every other path here:
+             * ezPresent leaves the back buffer undefined, so a screenshot
+             * taken after it is black however much was drawn. */
+            if (shot && k == (frames > 1 ? frames : 1) - 1)
+                printf("screenshot: %s\n",
+                       ezScreenShot(shot) ? "written" : "FAILED");
+            ezPresent();
+        }
+        printf("%s\n  beatmania III scene, %d sprites at %.2fs\n",
+               path, ez2_bga_drawn(bga), at);
+        ez2_bga_close(bga);
+        ezPlatformShutdown();
+        return 0;
+    }
+
     if (is_scr) {
         /* THE WHOLE SCENE: ten sections played at once, each with its own clip
          * player, all against one 60 Hz clock (scr.h). ez2_scr_state_at is the
          * sequencer @0x45c6a0 asked as a question, so a headless render can
          * ask for any moment without running the loop up to it. */
         ez2_scr sc;
-        int rc = ez2_scr_parse(bytes, n, &sc);
+        int bare = (n >= 4 && (memcmp(bytes, "VCMF", 4) == 0 ||
+                               memcmp(bytes, "STRM", 4) == 0));
+        int rc;
 
-        if (rc != EZ2_SCR_OK) {
-            fprintf(stderr, "ez2bga: %s\n", ez2_scr_strerror(rc));
-            free(bytes);
-            return 1;
+        /* `--scene` ON A BARE CLIP is the no-BGA fallback (scene/bga.h): one
+         * looping record, no sequencer. ez2_scr_parse does not refuse a clip -
+         * its headerless fallback scans any buffer for names - so the magic
+         * decides here exactly as it does in ez2_bga_open_file, or the listing
+         * would describe a scene the renderer is not playing. */
+        if (bare) {
+            memset(&sc, 0, sizeof sc);
+            sc.has_magic = 1;
+            sc.section_count[0] = 1;   /* and count 0: there is no event list */
+            printf("%s\n  a bare clip, played as one looping record\n", path);
+        } else {
+            rc = ez2_scr_parse(bytes, n, &sc);
+            if (rc != EZ2_SCR_OK) {
+                fprintf(stderr, "ez2bga: %s\n", ez2_scr_strerror(rc));
+                free(bytes);
+                return 1;
+            }
+            printf("%s\n  %d events%s\n", path, sc.count,
+                   sc.has_magic ? "" : "  (headerless legacy file)");
         }
-        printf("%s\n  %d events%s\n", path, sc.count,
-               sc.has_magic ? "" : "  (headerless legacy file)");
         for (i = 0; i < EZ2_SCR_SECTIONS; i++)
             if (sc.section_count[i])
                 printf("   section %d: %d records\n", i, sc.section_count[i]);

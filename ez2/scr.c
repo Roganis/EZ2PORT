@@ -142,9 +142,9 @@ static int push_event(ez2_scr *out, int *cap, unsigned int tick,
 }
 
 static int parse_sections(const unsigned char *d, size_t n, ez2_scr *out,
-                          int *cap)
+                          int *cap, size_t start)
 {
-    size_t o = 12;                       /* `lea 0x6a0(%ecx),%esi; add $0xc` */
+    size_t o = start;                    /* SCR0: 12; VCQF: 8 (see below) */
     int sec;
 
     for (sec = 0; sec < EZ2_SCR_SECTIONS; sec++) {
@@ -210,14 +210,21 @@ int ez2_scr_parse(const unsigned char *data, size_t n, ez2_scr *out)
     if (n < 12)
         return EZ2_SCR_ERR_SHORT;
 
+    /* SCR0 (EZ2) and VCQF (DJMAX) are the same ten-section sequencer - the
+     * DJMax.exe loader @0x4011a4 dispatches both to identical code, skipping
+     * 8 bytes after "SCR0" but only 4 after "VCQF" (so its sections start at
+     * offset 8, not 12). The records, types and name field are identical; the
+     * clips a VCQF names are `.vce` (VCMF) rather than `.str`, which the
+     * consumer resolves. */
     out->has_magic = (memcmp(data, "SCR0", 4) == 0);
+    out->is_vcqf   = (memcmp(data, "VCQF", 4) == 0);
 
     out->events = (ez2_scr_event *)malloc((size_t)cap * sizeof *out->events);
     if (out->events == 0)
         return EZ2_SCR_ERR_MEM;
 
-    if (out->has_magic) {
-        rc = parse_sections(data, n, out, &cap);
+    if (out->has_magic || out->is_vcqf) {
+        rc = parse_sections(data, n, out, &cap, out->is_vcqf ? 8 : 12);
         if (rc != EZ2_SCR_OK) {
             ez2_scr_free(out);
             return rc;

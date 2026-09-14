@@ -295,6 +295,43 @@ static int           g_two_players;   /* the stage has two seats - see lane_pan_
 static int           g_ready_counting;
 static int           g_field_anchor_p[EZ2_PLAYERS];
 
+/* A BEATMANIA III BACKGROUND CHANGES PICTURE AS YOU PLAY, and for the generic
+ * scenes - which is what most of that set draws - it IS the whole animation:
+ * the setup thread runs once and every later picture is a reaction to a note
+ * (../BM3-BGA.md). Fed nothing they are correct and completely still, so
+ * every judgement is forwarded. Harmless on every other background kind. */
+/* ACCUMULATED OVER THE FRAME, NOT FIRED PER NOTE. The original collects the
+ * judged lanes into two masks and calls once a frame (FUN_8003caf4 fills them,
+ * FUN_8007a638 acts on them); a hit steps the cut list ON BY ONE, so firing
+ * per note runs a chord straight through several cuts and a dense chart
+ * through the whole list every second - each picture replaced before it can
+ * be seen. */
+static unsigned int g_bga_hits;
+static int g_bga_missed;
+
+static void bga_judge(ez2_bga *b, int lane, int judgement)
+{
+    if (b == 0)
+        return;
+    if (judgement == EZ2_J_MISS || judgement == EZ2_J_FAIL ||
+        judgement == EZ2_JUDGE_UNHIT)
+        g_bga_missed = 1;
+    else
+        g_bga_hits |= 1u << (lane & 7);
+}
+
+static void bga_flush(ez2_bga *b)
+{
+    if (b) {
+        if (g_bga_hits)
+            ez2_bga_hit(b, g_bga_hits);
+        if (g_bga_missed)
+            ez2_bga_miss(b);
+    }
+    g_bga_hits = 0;
+    g_bga_missed = 0;
+}
+
 static ez2_skin *skin_for_lane(int lane)
 {
     if (lane < 0 || lane >= EZ2_MAX_LANES)
@@ -1568,6 +1605,43 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             char mpath[2048];
             int start_ms = 0;
 
+            /* A user-song package's BGA scene (a DJMAX `.vcq` or a `.scr`,
+             * scene/bga.h) - preferred over the movie so DJM songs get their
+             * native, resolution-independent sprite BGA. */
+            if (ez2_usersongs_bga_scene(bgkey, mpath, sizeof mpath) &&
+                ez2_bga_open_file(mpath, &bga) == EZ2_BGA_OK) {
+                char pdir[2048];
+                int clips = 0, texs = 0;
+
+                /* A SHARED SCENE IS PERSONALISED FROM THE PACKAGE FOLDER.
+                 * The songs with no BGA of their own point at one common
+                 * clip (usersongs.h), so its `Dummy.png` placeholder is
+                 * overridden by the package's own copy - the substitution
+                 * the original makes with `Song\%s\MiniEyeCatch`
+                 * (@0x401ae7). Only for a scene that lives OUTSIDE the
+                 * package: a song with its own `bga/` keeps its own names. */
+                if (ez2_usersongs_dir(bgkey, pdir, sizeof pdir) &&
+                    strncmp(mpath, pdir, strlen(pdir)) != 0)
+                    ez2_bga_set_texture_dir(bga, pdir);
+                /* A beatmania III scene advances its program on the BAR, so
+                 * it needs the song's own tempo or it drifts away from the
+                 * music (scene/bga.h). Four beats to the bar. */
+                if (chart.bpm > 1.0f)
+                    ez2_bga_set_bar_seconds(bga, 240.0 / (double)chart.bpm);
+                /* AND IT IS DRAWN FULL SCREEN, as beatmania III draws it:
+                 * the background fills the display and the play field sits
+                 * on top. The original centres its field so the middle of
+                 * the picture is what the field covers, while EZ2 puts the
+                 * field at an edge and covers one side instead - but the
+                 * background is full screen either way, so it is left as
+                 * authored and takes the same COVER / NATIVE / BACKDROP
+                 * treatment as an EZ2 scene. `ez2_bga_set_rect` can box it
+                 * into part of the screen; nothing asks for that. */
+
+                ez2_bga_preload(bga, &clips, &texs);
+                printf("background: scene %s (%d clips / %d textures)\n",
+                       mpath, clips, texs);
+            } else
             /* A user-song package's movie, started at the bmson's first
              * bga event (usersongs.h); otherwise the game tree's scene. */
             if (ez2_usersongs_bga(bgkey, mpath, sizeof mpath, &start_ms)) {
@@ -2638,6 +2712,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     if (hit) {
                         ez2_score_apply(duo && lane_player[lane] ? &sc2 : &sc,
                                         EZ2_J_FAIL, &ini);
+                        bga_judge(bga, lane, EZ2_J_FAIL);
                         ez2_skin_on_judge(skin_for_lane(lane), EZ2_J_FAIL,
                                           track_for_lane(lane), 0);
                         last_judge = ez2_judgement_name(EZ2_J_FAIL);
@@ -2665,6 +2740,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                         } else {
                             ez2_score_apply(duo && lane_player[lane] ? &sc2 : &sc, v, &ini);
                         }
+                        bga_judge(bga, lane, v);
                         ez2_skin_on_judge(skin_for_lane(lane), v,
                                           track_for_lane(lane),
                                           press < g_notes[best].time_ms ? 1 : 0);
@@ -2743,6 +2819,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     p->fell = 1;
                     ez2_score_apply(duo && lane_player[p->lane] ? &sc2 : &sc,
                                     EZ2_JUDGE_UNHIT, &ini);
+                    bga_judge(bga, p->lane, EZ2_JUDGE_UNHIT);
                     ez2_skin_on_judge(skin_for_lane(p->lane), EZ2_JUDGE_UNHIT,
                                       track_for_lane(p->lane), -1);
                     last_judge = "MISS";
@@ -2782,6 +2859,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                                          chart.ticks_per_measure, &ini);
                 else
                     ez2_score_apply(duo && lane_player[p->lane] ? &sc2 : &sc, EZ2_J_KOOL, &ini);
+                bga_judge(bga, p->lane, EZ2_J_KOOL);
                 ez2_skin_on_judge(skin_for_lane(p->lane), EZ2_J_KOOL,
                                   track_for_lane(p->lane), -1);
                 last_judge = "KOOL";
@@ -3102,6 +3180,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
              * timestamp, the scene picks a frame - so drawing the same
              * instant twice draws the same picture twice. */
             double at = (disp - LEAD_IN_MS) / 1000.0;
+
+            /* one advance per frame, from everything judged since the last */
+            bga_flush(bga);
             int cw = SCREEN_W, ch = SCREEN_H, half;
 
             ezGetCanvas(&cw, &ch);

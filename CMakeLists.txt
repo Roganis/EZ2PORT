@@ -34,6 +34,7 @@ add_library(ez2core STATIC
   ez2/str.c
   ez2/strplay.c
   ez2/scr.c
+  ez2/bm3.c
   ez2/chart.c
   ez2/ssf.c
   ez2/ezi.c
@@ -112,7 +113,7 @@ endif()
 # It draws, so it cannot live in ez2core; both ez2bga and ez2play want it, so
 # it should not live in either. The platform symbols it calls are resolved by
 # whichever backend the linking tool pulls in.
-add_library(ez2scene STATIC scene/bga.c scene/skin.c scene/lights.c)
+add_library(ez2scene STATIC scene/bga.c scene/bm3bga.c scene/skin.c scene/lights.c)
 target_include_directories(ez2scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ez2scene PUBLIC ez2core)
 if(FFMPEG_FOUND)
@@ -318,6 +319,51 @@ if(SDL3_FOUND)
   if(FFMPEG_FOUND)
     target_link_libraries(ez2bga PRIVATE ez2media)
     target_compile_definitions(ez2bga PRIVATE EZ2_HAVE_VIDEO=1)
+  endif()
+
+  # A beatmania III scene, run through its own VM and put on the screen
+  # (BM3-BGA.md). The library is not shipped, so point BM3_SCENE at an
+  # INDEX.IDX to exercise it; without one the path does not exist and the
+  # test skips exactly as the other game-data tests do.
+  if(DEFINED ENV{BM3_SCENE})
+    set(BM3_SCENE_PATH $ENV{BM3_SCENE})
+  else()
+    set(BM3_SCENE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/tests/absent/INDEX.IDX)
+  endif()
+  add_test(NAME bm3_render
+           COMMAND ez2bga ${BM3_SCENE_PATH} --at 4
+                   --shot ${CMAKE_CURRENT_BINARY_DIR}/bm3.bmp)
+  set_tests_properties(bm3_render PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
+    # only the beatmania III path prints this, so the test cannot pass by
+    # rendering something else
+    PASS_REGULAR_EXPRESSION "beatmania III scene")
+
+  # EVERY SCENE ON THE DISC, CHECKED AGAINST THE FORMAT, without a window and
+  # without the renderer: tools/bm3audit.py walks every thread of every scene
+  # with the real instruction lengths and reads every keyframe track, and both
+  # have to come out at 100%. It is a second reading of BM3-BGA.md rather than
+  # a second call into ez2/bm3.c, so a disagreement is a finding either way.
+  #
+  # `--selftest` is what makes the number worth printing: it re-runs the sweep
+  # with each decode fault this port actually shipped put back - the opcode
+  # table five slots out, the keyframe pool read from section[2] - and fails
+  # unless the rate collapses. A check that cannot fail is not a check.
+  #
+  # Point BM3_LIBRARY at the extracted disc to run it.
+  if(DEFINED ENV{BM3_LIBRARY})
+    find_package(Python3 COMPONENTS Interpreter)
+  endif()
+  if(DEFINED ENV{BM3_LIBRARY} AND Python3_Interpreter_FOUND)
+    add_test(NAME bm3_audit
+             COMMAND ${Python3_EXECUTABLE}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/tools/bm3audit.py
+                     $ENV{BM3_LIBRARY})
+    add_test(NAME bm3_audit_selftest
+             COMMAND ${Python3_EXECUTABLE}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/tools/bm3audit.py
+                     $ENV{BM3_LIBRARY} --selftest)
   endif()
 
   # A clip has to actually put pixels on the screen. Needs the game, so it

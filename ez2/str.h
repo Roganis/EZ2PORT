@@ -33,7 +33,9 @@ extern "C" {
 typedef enum ez2_str_variant {
     EZ2_STR_V148 = 0,     /* "STRM" + u32 148 */
     EZ2_STR_ASCII,        /* "STRM 1.0.0 \0"  */
-    EZ2_STR_LEGACY        /* no magic; 88-byte keyframes */
+    EZ2_STR_LEGACY,       /* no magic; 88-byte keyframes */
+    EZ2_STR_VCMF          /* DJMAX "VCMF" clip: 140-byte texture entries, the
+                           * same 124-byte v148 keyframe (see str.c) */
 } ez2_str_variant;
 
 typedef struct ez2_str_key {
@@ -88,6 +90,8 @@ typedef struct ez2_str {
     int             fps;           /* 60 in every file seen */
     int             frame_count;
     int             layer_count;
+    int             subtype;       /* VCMF only: file+8; 2/3 add a 92-byte
+                                    * per-layer header (0 for BGA clips) */
     ez2_str_layer  *layers;
 } ez2_str;
 
