@@ -8,7 +8,7 @@ was decided along the way.
 
     port/thirdparty/fetch.sh          # SDL3's Windows package
     port/thirdparty/fetch-ffmpeg.sh   # optional: the .spv video backgrounds
-    cmake -S port -B port/build-win -DCMAKE_TOOLCHAIN_FILE=port/cmake/mingw-w64.cmake
+    cmake -S port -B port/build-win -DCMAKE_TOOLCHAIN_FILE="$PWD/port/cmake/mingw-w64.cmake"
     cmake --build port/build-win -j8
     ctest --test-dir port/build-win
     cmake --build port/build-win --target dropin
@@ -117,18 +117,55 @@ was read from is worse than one that did not save.
 
     cmake --build port/build-win --target dropin
 
-stages `port/build-win/dropin/` - five files, 8 MB, of which
-5.4 MB is SDL:
+stages `port/build-win/dropin/` - 12 MB, of which 5.2 MB is SDL and 5.5 MB is
+the game with a video decoder, a PNG/JPEG decoder and four audio decoders
+statically inside it:
 
-    ez2play.exe  ez2lights.exe  ez2input.exe  SDL3.dll  README.txt
+    ez2play.exe  ez2lights.exe  ez2input.exe  SDL3.dll  README.txt  fonts/  text/
 
-    2.4 MB       74 KB         76 KB         5.4 MB    3 KB
+    5.5 MB       76 KB         164 KB        5.2 MB    8 KB        844 KB  224 KB
 
 The build directory is not that folder: it holds 31 test executables beside
 the three tools, and "copy these four and ignore the other forty" is an
 instruction people get wrong. `README.txt` is the whole setup story in one
 page - copy the files in, put an unpacked EZ2AC executable beside them, run
 `ez2play.exe`.
+
+(`ez2play.exe` was 2.4 MB when this was first written and only decoded WMV.
+The bmson importer's codec list - OGG/FLAC/MP3/WAV keysounds, PNG/JPEG/BMP
+jackets, and the H.264/VP8/VP9 a bmson's own BGA arrives as - is the rest of
+it. Still one file, still nothing to install.)
+
+## The bundle you hand somebody
+
+    ./port/release.sh
+
+does the whole thing: fetches SDL3 and cross-builds the minimal ffmpeg if they
+are not there, configures, builds, stages the drop-in folder, and writes
+`port/dist/ez2port-b<build>-win64/` plus a zip of it. The build number in the
+name is the one the title screen shows (`cmake/version.cmake`), so a person
+reporting a bug from the title bar names a folder that exists.
+`--no-build` packages whatever `build-win/` already holds.
+
+**The zip has two folders and they are not alternatives.** `dropin/` is what
+gets copied onto the cabinet; `source/` is the tree it was built from, plus
+`thirdparty/ffmpeg-7.1.tar.xz`. That is not tidiness - `ez2play.exe` links a
+static ffmpeg under LGPL-2.1, which wants the library's source *accompanying*
+the binary and the executable relinkable, and the port itself is GPL-3, which
+wants its own. Two separate downloads is how the second one goes missing.
+`THIRD-PARTY.txt` at the top of the zip is the notice page for everything
+inside the binaries: SDL3, ffmpeg, zlib, the two fonts, stb_truetype, the
+vendored 2EZConfig, and the Steinberg ASIO headers the Windows ASIO backend
+compiles against.
+
+The source half is `git ls-files`, not `git archive HEAD`: the binaries beside
+it were built from the working tree, and a source folder that does not rebuild
+them is worse than none. It also means nothing gitignored can reach the zip -
+no build tree, no fetched third-party binary, no keytable dump, nothing
+decrypted out of the game. Two things are left out on purpose: the decomp half
+of the repository, which the port does not link and does not need to build, and
+`docs/DISTRIBUTION.md`, which is the owner's internal assessment of the
+project's legal exposure rather than part of the corresponding source.
 
 ## A log, because nobody watches a console on a cabinet
 
@@ -206,7 +243,7 @@ list (it had no `-lz`, and the link failed on `inflate`):
 
     sh thirdparty/fetch-ffmpeg.sh
     cmake -U '__pkg_config_checked_FFMPEG' -U 'FFMPEG_*' -U 'pkgcfg_lib_FFMPEG_*' \
-          -S . -B build-win -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake
+          -S . -B build-win -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/mingw-w64.cmake"
     cmake --build build-win -j"$(nproc)"
 
     ez2play.exe   1.8 MB   no video

@@ -1,5 +1,8 @@
-EZ2AC PORT - drop-in build
-==========================
+EZ2PORT - drop-in build
+=======================
+
+EZ2PORT plays EZ2AC's charts and data. It is not EZ2AC, and it is not made by
+or connected to EZ2AC's rights holder.
 
 WHAT TO DO
 ----------
@@ -125,5 +128,10 @@ server.
 LICENCE
 -------
 
-GPL-3.0-or-later. Source, and the reasoning behind every part of this,
-is in the EZ2DECOMP repository - see LICENSE and port/WINDOWS.md.
+GPL-3.0-or-later. If you got this folder inside a bundle zip, the
+corresponding source is in `source/` beside it and THIRD-PARTY.txt there
+lists what else is linked in (SDL3, a static ffmpeg, the fonts). Otherwise
+it is the EZ2DECOMP repository - see LICENSE and port/WINDOWS.md.
+
+It ships no game content. The charts, sounds, textures and the executable
+the key tables come from are the game's, and stay yours.

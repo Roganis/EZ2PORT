@@ -1,6 +1,9 @@
 # Build trees
 build/
 build-*/
+# What release.sh stages: a copy of the tree beside the binaries it built.
+# Committing a release folder would duplicate the whole port inside itself.
+dist/
 
 # Extracted key tables are 512 bytes of the original executable's .rdata.
 # They are the game's data, not ours - see ez2/keytable.h. Never commit one.
