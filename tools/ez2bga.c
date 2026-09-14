@@ -407,6 +407,7 @@ int main(int argc, char **argv)
                 return 1;
             }
             printf("%s\n  %d events%s\n", path, sc.count,
+                   sc.is_vcqf ? "  (DJMAX VCQF)" :
                    sc.has_magic ? "" : "  (headerless legacy file)");
         }
         for (i = 0; i < EZ2_SCR_SECTIONS; i++)

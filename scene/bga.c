@@ -300,12 +300,15 @@ static int section_open(ez2_bga *b, Section *s, const ez2_scr_event *e,
     {
         char leaf[EZ2_SCR_NAME + 8];
 
-        /* A DJMAX "VCQF" scene names its clips WITH the extension already
-         * ("valley.vce"), so use the name verbatim; an EZ2 "SCR0" scene names
-         * bare stems and DRUM.str for drum.str, so set the ".str" extension. */
-        if (b->scr.is_vcqf)
-            snprintf(leaf, sizeof leaf, "%s", e->name);
-        else if (!ez2_scr_asset_name(e->name, ".str", leaf, sizeof leaf))
+        /* THE EXTENSION IS SET FOR BOTH KINDS, only the extension differs: a
+         * VCQF's clips are `.vce`, an SCR0's `.str`. Taking a VCQF name
+         * VERBATIM works only while every record already says `.vce`, and
+         * 174 records across four songs (luvflow, extreme, fevergj,
+         * savemydream) say **`.clp`** instead - `1-001.clp` for the file
+         * `1-001.vce`. Luv Flow played on a black screen because not one of
+         * its 66 records resolved. */
+        if (!ez2_scr_asset_name(e->name, b->scr.is_vcqf ? ".vce" : ".str",
+                                leaf, sizeof leaf))
             return 0;
         if (!ez2_vfs_child(b->dir, leaf, clip, sizeof clip))
             snprintf(clip, sizeof clip, "%s/%s", b->dir, leaf);
