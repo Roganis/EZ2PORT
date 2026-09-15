@@ -824,6 +824,8 @@ ez2_bga_clip *screen_clip_open(const struct ez2_screen_spec *s, const char *root
  * literal the code was written with (the manifest's, or the literal). */
 struct ez2_screen_spec *screen_spec_reload(struct ez2_screen_spec *old, const char *file);
 const char  *screen_role_ref(const struct ez2_screen_spec *s, const char *literal);
+EzTexture   *screen_texture_load(const struct ez2_screen_spec *s, const char *path);
+ez2_bga_clip *screen_clip_load(const struct ez2_screen_spec *s, const char *path);
 /* An overlay on the play screen (screens.c): a custom manifest's first phase
  * drawn each frame until its press or ticks. */
 int  screen_overlay_begin(const char *root, const char *mode_name, const char *file);

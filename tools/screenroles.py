@@ -26,16 +26,16 @@ KIND = {'.str': 'clip', '.scr': 'clip', '.abm': 'texture', '.bmp': 'texture', '.
 FILES = [
     ('select.ini', 'tools/ez2play/select.c', None,
      "THE SONG SELECT (and CV2's own) - SongSelectDirector @0x435390, a screen that stays in C.",
-     "Positions are not yet honoured on this screen; the wheel, the countdown and the pages are the code's."),
+     "`x = / y =` on any role offsets its every draw; the wheel, the countdown and the pages are the code's."),
     ('result.ini', 'tools/ez2play/result.c', 'int run_game_over(',
      "THE RESULT and the radio TOTAL RESULT - ResultDirector @0x451f10, a screen that stays in C.",
-     "The readout cells are filled by the code from these font families; the phases and ticks are the code's."),
+     "`x = / y =` on any role offsets its every draw; the readout cells, the phases and the ticks are the code's."),
     ('ranking.ini', 'tools/ez2play/ranking.c', None,
      "THE RANKING and the NAME ENTRY - RankingDirector @0x48d3f0, a screen that stays in C.",
-     "The wheel, the 40 s clock and the write are the code's."),
+     "`x = / y =` on any role offsets its every draw; the wheel, the 40 s clock and the write are the code's."),
     ('testmenu.ini', 'tools/ez2play/testmenu.c', None,
      "THE TEST MENU - SystemMenu, a screen that stays in C.",
-     "The operator pages and their rows are the code's."),
+     "`x = / y =` on any role offsets its every draw; the operator pages and their rows are the code's."),
 ]
 SR = re.compile(r'SR\("((?:[^"\\]|\\.)*)"\)')
 

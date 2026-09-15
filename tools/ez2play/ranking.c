@@ -28,14 +28,14 @@ void rank_art_load(RankArt *a)
         a->map[i] = -1;
     for (i = 0; i < 10; i++) {
         snprintf(p, sizeof p, SR("system\\ranking\\white_entry_%1d.bmp"), i);
-        a->place[i] = ezTextureLoad(p);
+        a->place[i] = screen_texture_load(g_spec, p);
         snprintf(p, sizeof p, SR("system\\ranking\\font\\scfont_%1d.bmp"), i);
-        a->score[i] = ezTextureLoad(p);
+        a->score[i] = screen_texture_load(g_spec, p);
     }
-    a->place[10] = ezTextureLoad(SR("system\\ranking\\white_entry_10.bmp"));
+    a->place[10] = screen_texture_load(g_spec, SR("system\\ranking\\white_entry_10.bmp"));
     for (i = 0; i < 50 && order[i]; i++) {
         snprintf(p, sizeof p, SR("system\\ranking\\font\\nrf_%02d.bmp"), i);
-        a->glyph[i] = ezTextureLoad(p);
+        a->glyph[i] = screen_texture_load(g_spec, p);
         a->map[(unsigned char)order[i]] = (signed char)i;
     }
 }
@@ -187,7 +187,7 @@ int run_ranking_screen(const char *root, const char *mode_name,
         bgvid = ez2_bga_video_open(pp);
     if (ez2_vfs_resolve(root, SR("system\\ranking\\BG\\rankingbg.str"),
                         pp, sizeof pp))
-        bgclip = ez2_bga_clip_open(pp);
+        bgclip = screen_clip_load(g_spec, pp);
     /* sample[1] @0x109d88 - `rankingfall`, the tick the ramp plays on every
      * row it crosses (the ctor's manifest @0x457a90). */
     if (ez2_vfs_resolve(root, SR("system\\ranking\\rankingfall.ssf"),
@@ -417,19 +417,19 @@ int run_name_entry(const char *root, const char *mode_name,
         bgvid = ez2_bga_video_open(snd);
     if (ez2_vfs_resolve(root, SR("system\\ranking\\VRanking\\VRankingBG_1.str"),
                         snd, sizeof snd))
-        bg1 = ez2_bga_clip_open(snd);
+        bg1 = screen_clip_load(g_spec, snd);
     if (ez2_vfs_resolve(root, SR("system\\ranking\\VRanking\\vranking_int.str"),
                         snd, sizeof snd))
-        intro = ez2_bga_clip_open(snd);
+        intro = screen_clip_load(g_spec, snd);
     if (ez2_vfs_resolve(root, SR("system\\ranking\\VRanking\\vranking_loop.str"),
                         snd, sizeof snd))
-        loop = ez2_bga_clip_open(snd);
+        loop = screen_clip_load(g_spec, snd);
     if (ez2_vfs_resolve(root, SR("system\\ranking\\1p_name.str"),
                         snd, sizeof snd))
-        namepanel = ez2_bga_clip_open(snd);
+        namepanel = screen_clip_load(g_spec, snd);
     if (ez2_vfs_resolve(root, SR("system\\ranking\\TT_RankCusor.str"),
                         snd, sizeof snd))
-        cursor = ez2_bga_clip_open(snd);
+        cursor = screen_clip_load(g_spec, snd);
     {
         char icon[160];
 
@@ -441,7 +441,7 @@ int run_name_entry(const char *root, const char *mode_name,
         for (i = 0; i < 10; i++) {
             snprintf(icon, sizeof icon,
                      SR("system\\Ranking\\VRanking\\Font\\time_%d.bmp"), i);
-            tfont[i] = ezTextureLoad(icon);
+            tfont[i] = screen_texture_load(g_spec, icon);
         }
     }
     if (ez2_vfs_resolve(root, SR("system\\ranking\\rankingmove.ssf"),
@@ -459,7 +459,7 @@ int run_name_entry(const char *root, const char *mode_name,
         for (i = 0; i < 50; i++) {
             snprintf(rp, sizeof rp,
                      SR("system\\ranking\\VRanking\\Font\\r_fon_%02d.bmp"), i);
-            rfon[i] = ezTextureLoad(rp);
+            rfon[i] = screen_texture_load(g_spec, rp);
         }
     }
     /* The typewriter starts EMPTY - eight spaces, the cursor at the head;

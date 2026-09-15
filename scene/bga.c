@@ -1043,6 +1043,8 @@ struct ez2_bga_clip {
     int     tdrawn;
     /* the file it was read from, for the inspector's hot reload */
     char    fpath[1024];
+    /* a theme's standing offset for this clip (ez2_bga_clip_set_offset) */
+    float   ox, oy;
 };
 
 /* THE INSPECTOR'S RELOAD (platform/common/ezinspect.h): the clip's file
@@ -1266,10 +1268,20 @@ void ez2_bga_clip_draw(ez2_bga_clip *c, int frame)
     ez2_bga_clip_draw_at(c, frame, 0.0f, 0.0f);
 }
 
+void ez2_bga_clip_set_offset(ez2_bga_clip *c, float x, float y)
+{
+    if (c) {
+        c->ox = x;
+        c->oy = y;
+    }
+}
+
 void ez2_bga_clip_draw_at(ez2_bga_clip *c, int frame, float dx, float dy)
 {
     if (c == 0)
         return;
+    dx += c->ox;
+    dy += c->oy;
     if (!c->tdrawn && ez2_scenetrace_on()) {
         char more[96];
         c->tdrawn = 1;

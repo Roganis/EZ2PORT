@@ -90,6 +90,27 @@ int main(void)
         check(ez2_screenspec_overlay_text("[clip.new]\npath = x\n", 21, &s) == 0 && s.refused == 1,
               "an overlay may not add a role");
     }
+    {
+        static const char kPos[] =
+            "[texture.system/songselect/vf/o_scrollcusor.bmp]\nx = 10\ny = 20\n"
+            "[texture.system/disc/%s.abm]\nx = -3\n"
+            "[clip.system/songselect/effector/effectpanel_%d.str]\ny = 7\n"
+            "[texture.system/nowhere/a.bmp]\npath = elsewhere\n";
+        float x = 0, y = 0;
+        check(ez2_screenspec_parse(kPos, sizeof kPos - 1, &s), "positions parse");
+        check(ez2_screen_role_offset(&s, "/games/ez2/system/SongSelect/VF/O_SCROLLCUSOR.abm", &x, &y) == 0,
+              "a different extension is a different file");
+        check(ez2_screen_role_offset(&s, "/games/ez2/system/SongSelect/VF/O_SCROLLCUSOR.bmp", &x, &y) &&
+              x == 10.0f && y == 20.0f, "a resolved path matches by its tail, any case");
+        check(ez2_screen_role_offset(&s, "system\\disc\\11stargazer.abm", &x, &y) && x == -3.0f,
+              "%s matches a component");
+        check(!ez2_screen_role_offset(&s, "system\\disc\\sub\\11stargazer.abm", &x, &y),
+              "but not across a separator");
+        check(ez2_screen_role_offset(&s, "System/SongSelect/Effector/EffectPanel_7.str", &x, &y) && y == 7.0f,
+              "%d matches digits");
+        check(!ez2_screen_role_offset(&s, "system/nowhere/a.bmp", &x, &y),
+              "a role without a position gives none");
+    }
     printf("%s\n", failures ? "screenspec: FAIL" : "screenspec: ok");
     return failures ? 1 : 0;
 }

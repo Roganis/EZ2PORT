@@ -113,6 +113,87 @@ const ez2_screen_text *ez2_screen_text_get(const ez2_screen_spec *s, const char 
     return 0;
 }
 
+/* A role pattern against the tail of a path. `%s` matches within one
+ * component, `%d` and `%0Nd` a run of digits; letters ignore case and the
+ * two separators are one. */
+static int pat_match(const char *p, const char *t)
+{
+    while (*p) {
+        if (p[0] == '%') {
+            const char *q = p + 1;
+            while (*q >= '0' && *q <= '9') q++;
+            if (*q == 's') {
+                const char *rest = q + 1;
+                const char *e = t;
+                /* the shortest run first, then longer, within the component */
+                for (;;) {
+                    if (pat_match(rest, e))
+                        return 1;
+                    if (*e == 0 || *e == '/' || *e == '\\')
+                        return 0;
+                    e++;
+                }
+            }
+            if (*q == 'd') {
+                const char *rest = q + 1, *e = t;
+                if (!(*e >= '0' && *e <= '9'))
+                    return 0;
+                while (*e >= '0' && *e <= '9') {
+                    e++;
+                    if (pat_match(rest, e))
+                        return 1;
+                }
+                return 0;
+            }
+            /* a stray percent is itself */
+        }
+        {
+            int a = (unsigned char)*p, b = (unsigned char)*t;
+            if (b == 0) return 0;
+            if (a == '\\') a = '/';
+            if (b == '\\') b = '/';
+            if (a >= 'A' && a <= 'Z') a += 32;
+            if (b >= 'A' && b <= 'Z') b += 32;
+            if (a != b) return 0;
+        }
+        p++;
+        t++;
+    }
+    return *t == 0;
+}
+
+static int tail_matches(const char *pattern, const char *path)
+{
+    const char *t;
+    if (!pattern || !pattern[0] || !path)
+        return 0;
+    for (t = path; *t; t++)
+        if ((t == path || t[-1] == '/' || t[-1] == '\\') && pat_match(pattern, t))
+            return 1;
+    return 0;
+}
+
+int ez2_screen_role_offset(const ez2_screen_spec *s, const char *path,
+                           float *x, float *y)
+{
+    int i;
+    if (!s || !path)
+        return 0;
+    for (i = 0; i < s->ntexture; i++)
+        if (s->texture[i].has_xy && tail_matches(s->texture[i].role, path)) {
+            *x = s->texture[i].x;
+            *y = s->texture[i].y;
+            return 1;
+        }
+    for (i = 0; i < s->nclip; i++)
+        if (s->clip[i].has_xy && tail_matches(s->clip[i].role, path)) {
+            *x = s->clip[i].x;
+            *y = s->clip[i].y;
+            return 1;
+        }
+    return 0;
+}
+
 const char *ez2_screen_any_ref(const ez2_screen_spec *s, const char *literal)
 {
     const ez2_screen_clip *c = ez2_screen_clip_get(s, literal);
@@ -179,8 +260,8 @@ static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v
             snprintf(c->cell[i].path, sizeof c->cell[i].path, "%s", v);
             return 1;
         }
-        if (ez2_ci_equal(k, "x")) { c->x = (float)atof(v); return 1; }
-        if (ez2_ci_equal(k, "y")) { c->y = (float)atof(v); return 1; }
+        if (ez2_ci_equal(k, "x")) { c->x = (float)atof(v); c->has_xy = 1; return 1; }
+        if (ez2_ci_equal(k, "y")) { c->y = (float)atof(v); c->has_xy = 1; return 1; }
         if (ez2_ci_equal(k, "past_end")) {
             if (art_only) { s->refused++; return 0; }
             c->hold = ez2_ci_equal(v, "hold");

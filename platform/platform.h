@@ -193,6 +193,11 @@ EzTexture *ezTextureSub(EzTexture *atlas, int x, int y, int w, int h);
  * `rgba` is width*height*4 bytes, top-down. ezTextureUpdate replaces the whole
  * image and is the per-frame call, so it must not reallocate. */
 EzTexture *ezTextureFromPixels(const void *rgba, int w, int h);
+/* A standing offset a theme gives this texture's every draw (the draw helpers
+ * in tools/ez2play/core.c add it): a role's position for a screen that
+ * stays in C (ez2/screenspec.h). 0,0 until set; dies with the texture. */
+void       ezTextureSetOffset(EzTexture *t, float x, float y);
+void       ezTextureOffset(const EzTexture *t, float *x, float *y);
 void       ezTextureUpdate(EzTexture *t, const void *rgba);
 
 /* ---- drawing -------------------------------------------------------------

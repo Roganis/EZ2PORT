@@ -359,6 +359,30 @@ static int press_matches(const ez2_screen_phase *ph, const EzInputEvent *e)
     return 0;
 }
 
+/* A texture or clip opened by a C screen, given the offset its role sets
+ * (ez2_screen_role_offset, by the path's tail) - so a theme's `x = / y =`
+ * on any of the four screens' roles moves the thing without a role name at
+ * the draw. */
+EzTexture *screen_texture_load(const ez2_screen_spec *s, const char *path)
+{
+    EzTexture *t = ezTextureLoad(path);
+    float x, y;
+
+    if (t && s && ez2_screen_role_offset(s, path, &x, &y))
+        ezTextureSetOffset(t, x, y);
+    return t;
+}
+
+ez2_bga_clip *screen_clip_load(const ez2_screen_spec *s, const char *path)
+{
+    ez2_bga_clip *c = ez2_bga_clip_open(path);
+    float x, y;
+
+    if (c && s && ez2_screen_role_offset(s, path, &x, &y))
+        ez2_bga_clip_set_offset(c, x, y);
+    return c;
+}
+
 int run_screen_spec(const char *root, const char *mode_name, const char *file,
                     int frame_limit, const char *shot)
 {
