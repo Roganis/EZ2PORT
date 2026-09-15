@@ -44,7 +44,8 @@ int main(void)
 
     check(ez2_screenspec_parse(kGameOver, sizeof kGameOver - 1, &s), "parses");
     check(strcmp(s.name, "gameover") == 0 && s.credit == 1 && s.coins == 0, "[screen]");
-    check(s.nclip == 1 && s.clip[0].npath == 2 && s.clip[0].hold == 1, "clip 1");
+    check(s.nclip == 1 && s.clip[0].npath == 2 && s.clip[0].hold == 1 &&
+          strcmp(s.clip[0].role, "1") == 0 && ez2_screen_clip_get(&s, "1") == &s.clip[0], "clip 1");
     check(strcmp(ez2_screen_variant_path(s.clip[0].path, s.clip[0].npath, "cv2"),
                  "System\\cv2mix\\Gameover\\gameover.str") == 0, "the cv2 variant");
     check(strcmp(ez2_screen_variant_path(s.clip[0].path, s.clip[0].npath, "catch"),
@@ -52,7 +53,7 @@ int main(void)
     check(s.clip[0].ncell == 1 && s.clip[0].cell[0].layer == 4 &&
           strcmp(s.clip[0].cell[0].path, "a%02d_m.bmp") == 0, "cell.4");
     check(s.nsound == 1 && s.sound[0].loop == 1, "sound 1 loops");
-    check(s.nphase == 2 && s.phase[0].clip == 1 && s.phase[0].sound == 1 &&
+    check(s.nphase == 2 && strcmp(s.phase[0].clip, "1") == 0 && strcmp(s.phase[0].sound, "1") == 0 &&
           s.phase[0].min_ticks == 60 && s.phase[0].press == EZ2_SCREEN_PRESS_PLAYKEY &&
           s.phase[0].press_leaves == 1 && s.phase[0].fade_at == 200 && s.phase[0].fade == 7,
           "phase 1 timing");
@@ -70,7 +71,25 @@ int main(void)
     check(strcmp(ez2_screen_variant_path(s.sound[0].path, s.sound[0].npath, "cv2"),
                  "mine.wav") == 0, "the theme's sound");
 
-    check(!ez2_screenspec_parse("[screen]\nname=x\n", 16, &s), "no phase = no screen");
+    check(!ez2_screenspec_parse("[screen]\nname=x\n", 16, &s), "no phase and no role = nothing");
+    {
+        static const char kRoles[] =
+            "[clip.logo]\npath = a\\Logo.str\nx = 4\n"
+            "[texture.plate]\npath = p\\%s.bmp\n"
+            "[texture.plate.one]\nx = 64\ny = 131\n"
+            "[movie.bg]\npath = m.spv\n[sound.bgm]\npath = t.wav\n";
+        check(ez2_screenspec_parse(kRoles, sizeof kRoles - 1, &s) && s.nphase == 0,
+              "a role manifest parses without phases");
+        check(ez2_screen_clip_get(&s, "LOGO") && ez2_screen_clip_get(&s, "logo")->x == 4.0f,
+              "a clip role, ignoring case");
+        check(ez2_screen_texture_get(&s, "plate") && !ez2_screen_texture_get(&s, "plate")->has_xy &&
+              ez2_screen_texture_get(&s, "plate.one") && ez2_screen_texture_get(&s, "plate.one")->has_xy &&
+              ez2_screen_texture_get(&s, "plate.one")->y == 131.0f, "texture roles with and without a position");
+        check(ez2_screen_movie_get(&s, "bg") && ez2_screen_sound_get(&s, "bgm") &&
+              !ez2_screen_clip_get(&s, "nothere"), "movie and sound roles, and a miss");
+        check(ez2_screenspec_overlay_text("[clip.new]\npath = x\n", 21, &s) == 0 && s.refused == 1,
+              "an overlay may not add a role");
+    }
     printf("%s\n", failures ? "screenspec: FAIL" : "screenspec: ok");
     return failures ? 1 : 0;
 }

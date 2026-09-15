@@ -470,7 +470,11 @@ the ranking's interlude, GAME OVER and the ENDING - are manifests under
 theme's `screens/<name>.ini` replaces their clips, cells, offsets and sounds;
 their ticks and keys are the port's and a theme's copy of them is ignored.
 A theme may ship a clip as text: `NAME.str.json` (from `ez2asset to-json`)
-stands in for `NAME.str`, and the same for `.scr`.
+stands in for `NAME.str`, and the same for `.scr`. The title and the mode
+select name their art by role in `screens/title.ini` and
+`screens/modeselect.ini` (the logo, the prompts, every mode plate with its
+position, every sound), so a theme can restyle them while the code keeps
+their rules.
 
 ## Native text
 

@@ -148,8 +148,17 @@ which stay as the fallback for a tree without the folder. A theme's
 `screens/<name>.ini` overlays the ART keys only - the reader refuses and
 counts timing keys (decisions 1 and 7). Verified against the kept oracle
 recordings (silent3, ending5k) at the same per-screen figures as the C.
-Not converted: the eyecatch (it is the song select's own tail), the title
-and the mode select (next), and the four screens that stay in C.
+The TITLE and the MODE SELECT (2026-09-15, later the same day) are
+manifests BY ROLE: `screens/title.ini` and `screens/modeselect.ini` name
+every clip, sound, texture and movie the screen draws - `[clip.logo]`,
+`[texture.plate.stco_7k]` with its position, `[sound.decide]` - and the C
+code asks for each by name and keeps the credits, seats, timers, wheel and
+codes. A role the manifest lacks falls back to the code's own path. A
+theme's copy changes paths, cells and positions; `past_end`, `loop`, a new
+role or a phase are refused. The reader accepts a manifest with no phases
+for exactly this. Not converted: the eyecatch (the song select's own
+tail) and the four screens that stay in C - which can take the same
+role treatment later without changing what they do.
 
 * One INI per screen, in the port's `.pvi` / `manifest.ini` style:
   a `[clip.N]` list (path, x, y, loop, layer), a `[bind]` table from

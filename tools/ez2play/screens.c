@@ -33,7 +33,7 @@ static const char *family_of(const char *mode_name)
 /* The default manifest beside the executable, then the FIRST theme that
  * carries one overlays its art (ez2/theme.h; a theme's timing keys are
  * refused by the reader and counted). */
-static int load_spec(const char *file, ez2_screen_spec *spec)
+int screen_spec_for(const char *file, ez2_screen_spec *spec)
 {
     char path[2048], rel[300];
     int i;
@@ -74,6 +74,106 @@ static EzSound *open_sound(const char *root, const char *ref)
     return 0;
 }
 
+/* Start the phase's sound, if it names one that opened. */
+static void phase_sound(const ez2_screen_spec *spec, EzSound *const *snd, int phase)
+{
+    const ez2_screen_sound *d = ez2_screen_sound_get(spec, spec->phase[phase].sound);
+
+    if (d && snd[d - spec->sound])
+        ezSoundPlay(snd[d - spec->sound], d->loop);
+}
+
+/* ---- the roles a C screen asks for ------------------------------------- */
+
+const char *screen_clip_ref(const ez2_screen_spec *s, const char *mode_name,
+                            const char *role, const char *fallback)
+{
+    const ez2_screen_clip *c = ez2_screen_clip_get(s, role);
+    const char *p = c ? ez2_screen_variant_path(c->path, c->npath, family_of(mode_name)) : 0;
+    return p && p[0] ? p : fallback;
+}
+
+const char *screen_sound_ref(const ez2_screen_spec *s, const char *mode_name,
+                             const char *role, const char *fallback)
+{
+    const ez2_screen_sound *d = ez2_screen_sound_get(s, role);
+    const char *p = d ? ez2_screen_variant_path(d->path, d->npath, family_of(mode_name)) : 0;
+    return p && p[0] ? p : fallback;
+}
+
+const char *screen_texture_ref(const ez2_screen_spec *s, const char *mode_name,
+                               const char *role, const char *fallback)
+{
+    const ez2_screen_texture *t = ez2_screen_texture_get(s, role);
+    const char *p = t ? ez2_screen_variant_path(t->path, t->npath, family_of(mode_name)) : 0;
+    return p && p[0] ? p : fallback;
+}
+
+const char *screen_movie_ref(const ez2_screen_spec *s, const char *mode_name,
+                             const char *role, const char *fallback)
+{
+    const ez2_screen_movie *mv = ez2_screen_movie_get(s, role);
+    const char *p = mv ? ez2_screen_variant_path(mv->path, mv->npath, family_of(mode_name)) : 0;
+    return p && p[0] ? p : fallback;
+}
+
+void screen_clip_xy(const ez2_screen_spec *s, const char *role, float *x, float *y)
+{
+    const ez2_screen_clip *c = ez2_screen_clip_get(s, role);
+    *x = c ? c->x : 0.0f;
+    *y = c ? c->y : 0.0f;
+}
+
+void screen_texture_xy(const ez2_screen_spec *s, const char *role,
+                       float dx, float dy, float *x, float *y)
+{
+    const ez2_screen_texture *t = ez2_screen_texture_get(s, role);
+    *x = t && t->has_xy ? t->x : dx;
+    *y = t && t->has_xy ? t->y : dy;
+}
+
+/* A clip by role: the manifest's path (or the code's), resolved and opened,
+ * with the role's cells stored. `arg` fills a `%s` in the path, or is 0. */
+ez2_bga_clip *screen_clip_open(const ez2_screen_spec *s, const char *root,
+                               const char *mode_name, const char *role,
+                               const char *fallback, const char *arg)
+{
+    const char *ref = screen_clip_ref(s, mode_name, role, fallback);
+    const ez2_screen_clip *c = ez2_screen_clip_get(s, role);
+    char full[EZ2_SCREEN_PATH + 64], path[2048];
+    ez2_bga_clip *clip;
+    int k;
+
+    if (!ref || !ref[0])
+        return 0;
+    if (arg && strstr(ref, "%s"))
+        snprintf(full, sizeof full, ref, arg);
+    else
+        snprintf(full, sizeof full, "%s", ref);
+    if (!ez2_vfs_resolve(root, full, path, sizeof path) ||
+        (clip = ez2_bga_clip_open(path)) == 0)
+        return 0;
+    for (k = 0; c && k < c->ncell; k++) {
+        ez2_mode m = mode_name ? ez2_mode_from_name(mode_name) : EZ2_MODE_UNKNOWN;
+        char img[EZ2_SCREEN_PATH + 16];
+        if (strstr(c->cell[k].path, "%02d")) {
+            if ((int)m < 0) continue;
+            snprintf(img, sizeof img, c->cell[k].path, (int)m + 1);
+        } else {
+            snprintf(img, sizeof img, "%s", c->cell[k].path);
+        }
+        ez2_bga_clip_set_texture(clip, c->cell[k].layer, 0, img);
+    }
+    return clip;
+}
+
+EzSound *screen_sound_open(const ez2_screen_spec *s, const char *root,
+                           const char *mode_name, const char *role,
+                           const char *fallback)
+{
+    return open_sound(root, screen_sound_ref(s, mode_name, role, fallback));
+}
+
 int run_screen_spec(const char *root, const char *mode_name, const char *file,
                     int frame_limit, const char *shot)
 {
@@ -85,7 +185,7 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
     int i, opened = 0, frames = 0, age = 0, phase = 0, level = 255, fading = 0;
     int rc;
 
-    if (!load_spec(file, &spec))
+    if (!screen_spec_for(file, &spec) || spec.nphase < 1)
         return -1;                                  /* no manifest: the caller's C */
 
     g_screen = spec.name[0] ? spec.name : "clip"; trace_screen();
@@ -125,13 +225,12 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
                                                           spec.sound[i].npath, fam));
 
     /* the first phase's sound starts with the screen */
-    if (spec.phase[0].sound > 0 && snd[spec.phase[0].sound - 1])
-        ezSoundPlay(snd[spec.phase[0].sound - 1], spec.sound[spec.phase[0].sound - 1].loop);
+    phase_sound(&spec, snd, 0);
 
     while (ezPlatformPump()) {
         const ez2_screen_phase *ph = &spec.phase[phase];
-        const ez2_screen_clip *pc = ph->clip > 0 ? &spec.clip[ph->clip - 1] : 0;
-        ez2_bga_clip *cur = ph->clip > 0 ? clip[ph->clip - 1] : 0;
+        const ez2_screen_clip *pc = ez2_screen_clip_get(&spec, ph->clip);
+        ez2_bga_clip *cur = pc ? clip[pc - spec.clip] : 0;
         int n = cur ? ez2_bga_clip_frames(cur) : 0;
         EzInputEvent ev[32];
         int nev, k, pressed = 0, ended = 0, leave = 0, done;
@@ -191,9 +290,7 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
                 else if (phase + 1 < spec.nphase) {
                     phase++;
                     age = 0;
-                    if (spec.phase[phase].sound > 0 && snd[spec.phase[phase].sound - 1])
-                        ezSoundPlay(snd[spec.phase[phase].sound - 1],
-                                    spec.sound[spec.phase[phase].sound - 1].loop);
+                    phase_sound(&spec, snd, phase);
                 } else {
                     leave = 1;
                 }

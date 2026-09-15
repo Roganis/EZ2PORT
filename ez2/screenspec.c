@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { S_NONE, S_SCREEN, S_CLIP, S_SOUND, S_PHASE };
+enum { S_NONE, S_SCREEN, S_CLIP, S_SOUND, S_TEXTURE, S_MOVIE, S_PHASE };
 
 static int yes(const char *v)
 {
@@ -48,6 +48,46 @@ const char *ez2_screen_variant_path(const ez2_screen_variant *v, int n,
     return 0;
 }
 
+const ez2_screen_clip *ez2_screen_clip_get(const ez2_screen_spec *s, const char *role)
+{
+    int i;
+    if (s && role)
+        for (i = 0; i < s->nclip; i++)
+            if (ez2_ci_equal(s->clip[i].role, role))
+                return &s->clip[i];
+    return 0;
+}
+
+const ez2_screen_sound *ez2_screen_sound_get(const ez2_screen_spec *s, const char *role)
+{
+    int i;
+    if (s && role)
+        for (i = 0; i < s->nsound; i++)
+            if (ez2_ci_equal(s->sound[i].role, role))
+                return &s->sound[i];
+    return 0;
+}
+
+const ez2_screen_texture *ez2_screen_texture_get(const ez2_screen_spec *s, const char *role)
+{
+    int i;
+    if (s && role)
+        for (i = 0; i < s->ntexture; i++)
+            if (ez2_ci_equal(s->texture[i].role, role))
+                return &s->texture[i];
+    return 0;
+}
+
+const ez2_screen_movie *ez2_screen_movie_get(const ez2_screen_spec *s, const char *role)
+{
+    int i;
+    if (s && role)
+        for (i = 0; i < s->nmovie; i++)
+            if (ez2_ci_equal(s->movie[i].role, role))
+                return &s->movie[i];
+    return 0;
+}
+
 /* `end = done|ticks 460|coin` */
 static void parse_end(ez2_screen_phase *p, char *v)
 {
@@ -66,7 +106,7 @@ static void parse_end(ez2_screen_phase *p, char *v)
 
 /* One key of one section. `art_only` is the overlay's rule: a timing key
  * is refused and counted. Returns 1 when applied. */
-static int apply(ez2_screen_spec *s, int sec, int idx, char *k, char *v,
+static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v,
                  int art_only)
 {
     if (sec == S_SCREEN) {
@@ -78,14 +118,12 @@ static int apply(ez2_screen_spec *s, int sec, int idx, char *k, char *v,
         return 1;
     }
     if (sec == S_CLIP) {
-        ez2_screen_clip *c;
-        if (idx < 1 || idx > EZ2_SCREEN_CLIPS)
-            return 0;
-        c = &s->clip[idx - 1];
-        if (idx > s->nclip) {
-            if (art_only)            /* an overlay may not add a clip */
-                { s->refused++; return 0; }
-            s->nclip = idx;
+        ez2_screen_clip *c = (ez2_screen_clip *)ez2_screen_clip_get(s, role);
+        if (!c) {
+            if (art_only || s->nclip >= EZ2_SCREEN_CLIPS)  /* an overlay may not add a role */
+                { if (art_only) s->refused++; return 0; }
+            c = &s->clip[s->nclip++];
+            snprintf(c->role, sizeof c->role, "%s", role);
         }
         if (ez2_ci_equal(k, "path")) { set_variant(c->path, &c->npath, "", v); return 1; }
         if (strncmp(k, "path.", 5) == 0) { set_variant(c->path, &c->npath, k + 5, v); return 1; }
@@ -111,13 +149,12 @@ static int apply(ez2_screen_spec *s, int sec, int idx, char *k, char *v,
         return 0;
     }
     if (sec == S_SOUND) {
-        ez2_screen_sound *d;
-        if (idx < 1 || idx > EZ2_SCREEN_SOUNDS)
-            return 0;
-        d = &s->sound[idx - 1];
-        if (idx > s->nsound) {
-            if (art_only) { s->refused++; return 0; }
-            s->nsound = idx;
+        ez2_screen_sound *d = (ez2_screen_sound *)ez2_screen_sound_get(s, role);
+        if (!d) {
+            if (art_only || s->nsound >= EZ2_SCREEN_SOUNDS)
+                { if (art_only) s->refused++; return 0; }
+            d = &s->sound[s->nsound++];
+            snprintf(d->role, sizeof d->role, "%s", role);
         }
         if (ez2_ci_equal(k, "path")) { set_variant(d->path, &d->npath, "", v); return 1; }
         if (strncmp(k, "path.", 5) == 0) { set_variant(d->path, &d->npath, k + 5, v); return 1; }
@@ -128,16 +165,43 @@ static int apply(ez2_screen_spec *s, int sec, int idx, char *k, char *v,
         }
         return 0;
     }
+    if (sec == S_TEXTURE) {
+        ez2_screen_texture *t = (ez2_screen_texture *)ez2_screen_texture_get(s, role);
+        if (!t) {
+            if (art_only || s->ntexture >= EZ2_SCREEN_TEXTURES)
+                { if (art_only) s->refused++; return 0; }
+            t = &s->texture[s->ntexture++];
+            snprintf(t->role, sizeof t->role, "%s", role);
+        }
+        if (ez2_ci_equal(k, "path")) { set_variant(t->path, &t->npath, "", v); return 1; }
+        if (strncmp(k, "path.", 5) == 0) { set_variant(t->path, &t->npath, k + 5, v); return 1; }
+        if (ez2_ci_equal(k, "x")) { t->x = (float)atof(v); t->has_xy = 1; return 1; }
+        if (ez2_ci_equal(k, "y")) { t->y = (float)atof(v); t->has_xy = 1; return 1; }
+        return 0;
+    }
+    if (sec == S_MOVIE) {
+        ez2_screen_movie *mv = (ez2_screen_movie *)ez2_screen_movie_get(s, role);
+        if (!mv) {
+            if (art_only || s->nmovie >= EZ2_SCREEN_MOVIES)
+                { if (art_only) s->refused++; return 0; }
+            mv = &s->movie[s->nmovie++];
+            snprintf(mv->role, sizeof mv->role, "%s", role);
+        }
+        if (ez2_ci_equal(k, "path")) { set_variant(mv->path, &mv->npath, "", v); return 1; }
+        if (strncmp(k, "path.", 5) == 0) { set_variant(mv->path, &mv->npath, k + 5, v); return 1; }
+        return 0;
+    }
     if (sec == S_PHASE) {
         ez2_screen_phase *p;
+        int idx = atoi(role);
         if (art_only) { s->refused++; return 0; }
         if (idx < 1 || idx > EZ2_SCREEN_PHASES)
             return 0;
         p = &s->phase[idx - 1];
         if (idx > s->nphase)
             s->nphase = idx;
-        if (ez2_ci_equal(k, "clip"))         p->clip = atoi(v);
-        else if (ez2_ci_equal(k, "sound"))   p->sound = atoi(v);
+        if (ez2_ci_equal(k, "clip"))         snprintf(p->clip, sizeof p->clip, "%s", v);
+        else if (ez2_ci_equal(k, "sound"))   snprintf(p->sound, sizeof p->sound, "%s", v);
         else if (ez2_ci_equal(k, "min"))     p->min_ticks = atoi(v);
         else if (ez2_ci_equal(k, "end"))     parse_end(p, v);
         else if (ez2_ci_equal(k, "press"))
@@ -156,7 +220,8 @@ static int apply(ez2_screen_spec *s, int sec, int idx, char *k, char *v,
 static int walk(const char *text, size_t n, ez2_screen_spec *s, int art_only)
 {
     char *buf = (char *)malloc(n + 1), *line, *save = 0;
-    int sec = S_NONE, idx = 0, applied = 0;
+    char role[EZ2_SCREEN_ROLE] = "";
+    int sec = S_NONE, applied = 0;
 
     if (buf == 0)
         return 0;
@@ -174,13 +239,18 @@ static int walk(const char *text, size_t n, ez2_screen_spec *s, int art_only)
             if (!end) continue;
             *end = 0;
             dot = strchr(line + 1, '.');
-            idx = dot ? atoi(dot + 1) : 0;
+            snprintf(role, sizeof role, "%s", dot ? ez2_trim(dot + 1) : "");
             if (dot) *dot = 0;
-            if (ez2_ci_equal(line + 1, "screen"))      sec = S_SCREEN;
-            else if (ez2_ci_equal(line + 1, "clip"))   sec = S_CLIP;
-            else if (ez2_ci_equal(line + 1, "sound"))  sec = S_SOUND;
-            else if (ez2_ci_equal(line + 1, "phase"))  sec = S_PHASE;
+            ez2_trim(line + 1);
+            if (ez2_ci_equal(line + 1, "screen"))        sec = S_SCREEN;
+            else if (ez2_ci_equal(line + 1, "clip"))     sec = S_CLIP;
+            else if (ez2_ci_equal(line + 1, "sound"))    sec = S_SOUND;
+            else if (ez2_ci_equal(line + 1, "texture"))  sec = S_TEXTURE;
+            else if (ez2_ci_equal(line + 1, "movie"))    sec = S_MOVIE;
+            else if (ez2_ci_equal(line + 1, "phase"))    sec = S_PHASE;
             else sec = S_NONE;
+            if (role[0] == 0 && sec != S_SCREEN)
+                sec = S_NONE;                       /* a role-less section is nothing */
             continue;
         }
         eq = strchr(line, '=');
@@ -189,7 +259,7 @@ static int walk(const char *text, size_t n, ez2_screen_spec *s, int art_only)
         *eq = 0;
         ez2_trim(line);
         ez2_trim(eq + 1);
-        applied += apply(s, sec, idx, line, eq + 1, art_only);
+        applied += apply(s, sec, role, line, eq + 1, art_only);
     }
     free(buf);
     return applied;
@@ -218,7 +288,8 @@ int ez2_screenspec_parse(const char *text, size_t n, ez2_screen_spec *out)
 {
     memset(out, 0, sizeof *out);
     walk(text, n, out, 0);
-    return out->nphase >= 1;
+    return out->nphase >= 1 || out->nclip > 0 || out->nsound > 0 ||
+           out->ntexture > 0 || out->nmovie > 0;
 }
 
 int ez2_screenspec_load(const char *path, ez2_screen_spec *out)
