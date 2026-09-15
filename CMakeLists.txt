@@ -367,6 +367,34 @@ if(SDL3_FOUND)
                      $ENV{BM3_LIBRARY} --selftest)
   endif()
 
+  # THE BACKGROUND HAS TO CHANGE DURING THE SONG. A beatmania III song names
+  # measures at which the scene is replaced rather than one scene throughout
+  # (BM3-BGA.md 8.3), and showing the first one for four minutes was a real
+  # defect the owner reported. Two scenes, a half-second measure, and the
+  # second change has to be reached and announced.
+  # A change is scheduled in one of two spellings and both have to land at the
+  # right SECOND, which is what the compositor works in since 2026-09-15: a
+  # bare measure, multiplied by --bar-seconds, and a time with a trailing `s`
+  # that is used as it stands. Measure 2 at half a second a bar is 1.000 s.
+  if(DEFINED ENV{BM3_LIBRARY})
+    add_test(NAME bm3_change
+             COMMAND ez2bga $ENV{BM3_LIBRARY}/MEM/HUNYAKO/INDEX.IDX
+                     --bar-seconds 0.5 --trace --at 3 --beat 30
+                     --changes "0:$ENV{BM3_LIBRARY}/MEM/HUNYAKO/INDEX.IDX,2:$ENV{BM3_LIBRARY}/MEM/BUS/INDEX.IDX")
+    set_tests_properties(bm3_change PROPERTIES
+      SKIP_RETURN_CODE 77
+      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
+      PASS_REGULAR_EXPRESSION "CHANGE at 1\\.000 s")
+    add_test(NAME bm3_change_timed
+             COMMAND ez2bga $ENV{BM3_LIBRARY}/MEM/HUNYAKO/INDEX.IDX
+                     --bar-seconds 0.5 --trace --at 3 --beat 30
+                     --changes "2.25s:$ENV{BM3_LIBRARY}/MEM/BUS/INDEX.IDX")
+    set_tests_properties(bm3_change_timed PROPERTIES
+      SKIP_RETURN_CODE 77
+      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
+      PASS_REGULAR_EXPRESSION "CHANGE at 2\\.2[0-9]* s")
+  endif()
+
   # A clip has to actually put pixels on the screen. Needs the game, so it
   # skips itself when EZ2_STR is unset.
   add_test(NAME bga_render
@@ -579,6 +607,21 @@ set_tests_properties(score_oracle PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 # with the right caller attribution). Needs no game data and no capture.
 add_test(NAME trace_selftest
          COMMAND ez2trace --selftest ${CMAKE_CURRENT_BINARY_DIR}/selftest.trace)
+
+# THE CHART CONVERTER'S TICK GRID. bmson2ez writes the .ez the port then reads,
+# and its fixed 192-a-measure grid put 81% of `The Least 100 sec`'s notes more
+# than 100 ms from where its source puts them - a soflan chart spends its
+# length at the low BPM, where a tick is 89 ms rather than 5. `--selftest`
+# builds that shape in memory, so it needs no game data and no bmson: it fails
+# if the chosen grid misses, if two tempo records land on one tick (qsort in
+# ez2_tempo_build cannot break that tie), and - the half that makes it a check
+# rather than a formality - if the OLD fixed grid looks fine on it.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME bmson_grid
+           COMMAND ${Python3_EXECUTABLE}
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tools/bmson2ez.py --selftest)
+endif()
 
 # And the real thing, once a capture exists: replay it against the port.
 # Point EZ2_TRACE at a captured file; skips (77) while none is present.

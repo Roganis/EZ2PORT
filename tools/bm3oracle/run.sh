@@ -4,11 +4,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part of the EZ2DECOMP port. See ../../LICENSE.
 #
-#   tools/bm3oracle/run.sh play       # a window, to play it by hand
+#   tools/bm3oracle/run.sh window     # a window, to play it by hand
 #   tools/bm3oracle/run.sh probe      # read the engine's object table
 #   tools/bm3oracle/run.sh capture    # photograph the screen
 #
-# `play` is the one a person runs. Everything else is headless and starts from
+# `window` is the one a person runs. Everything else is headless and starts from
 # the beginning, which is why it has never got past song select: the option
 # panel eats the Start button and only a human knows what to press next. Play
 # once, SAVE A STATE the moment a song is under way, and every later headless
@@ -68,7 +68,7 @@ fi
 # nothing opens a window.
 mkdir -p "$W/sta"
 
-if [ "$script" = "play" ]; then
+if [ "$script" = "window" ]; then
     # A WINDOW, SOUND, AND THE KEYBOARD. MAME's defaults on this cabinet:
     #   5          insert a coin
     #   1          1 Player Start

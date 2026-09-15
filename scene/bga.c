@@ -61,6 +61,16 @@ struct ez2_bga {
     /* A beatmania III scene: a bytecode program over sprite pages, nothing
      * like a .scr. It owns its own reader, VM and renderer (bm3bga.h). */
     ez2_bm3_scene *bm3;
+    /* AND THE ONE AFTER IT. A beatmania III song replaces its background at
+     * scheduled measures (bga.h), and a scene costs a hundred milliseconds or
+     * more to open, so the next is opened the moment the current one starts
+     * and its pages are stepped in one per frame. By the time the measure
+     * arrives the swap is a pointer. */
+    ez2_bm3_scene *bm3_next;
+    struct { double at; char path[1024]; } *bm3_chg;
+    int      bm3_nchg, bm3_chg_cap, bm3_chg_at;
+    int      bm3_trace;
+    double   bm3_bar_seconds;
     ez2_scr  scr;
     char     dir[1024];          /* where the clips live - beside the .scr */
     /* AN OVERRIDE FOLDER SEARCHED BEFORE `dir` FOR A TEXTURE, and nothing
@@ -178,6 +188,10 @@ const char *ez2_bga_strerror(int err)
     }
 }
 
+
+/* The beatmania III change schedule, implemented beside the other bm3 entry
+ * points further down. */
+static void bm3_apply_changes(ez2_bga *b, double seconds);
 
 /* ---- one clip ------------------------------------------------------------ */
 
@@ -659,6 +673,8 @@ void ez2_bga_miss(ez2_bga *b)
 
 void ez2_bga_set_bar_seconds(ez2_bga *b, double seconds)
 {
+    if (b)
+        b->bm3_bar_seconds = seconds;
     if (b && b->bm3)
         ez2_bm3_scene_set_bar_seconds(b->bm3, seconds);
 }
@@ -746,6 +762,9 @@ void ez2_bga_close(ez2_bga *b)
     free(b->cache);
     if (b->bm3)
         ez2_bm3_scene_close(b->bm3);
+    if (b->bm3_next)
+        ez2_bm3_scene_close(b->bm3_next);
+    free(b->bm3_chg);
     if (b->have_scene)
         ez2_scr_free(&b->scr);
 #ifdef EZ2_HAVE_VIDEO
@@ -769,6 +788,7 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
     if (seconds < 0.0)
         seconds = 0.0;
     if (b->bm3) {
+        bm3_apply_changes(b, seconds);
         ez2_bm3_scene_draw(b->bm3, seconds);
         b->drawn = ez2_bm3_scene_drawn(b->bm3);
         return;
@@ -919,9 +939,87 @@ int ez2_bga_preload(ez2_bga *b, int *clips, int *textures)
     return 1;
 }
 
+
+/* ---- the beatmania III change schedule ---------------------------------- */
+
+static void bm3_open_next(ez2_bga *b)
+{
+    if (b->bm3_next || b->bm3_chg_at >= b->bm3_nchg)
+        return;
+    if (!ez2_bm3_scene_open_deferred(b->bm3_chg[b->bm3_chg_at].path,
+                                     &b->bm3_next))
+        b->bm3_next = 0;
+}
+
+/* Bring the next scene's pages in, a page a frame. Two a frame while it is
+ * already overdue, which only happens when a schedule puts two changes within
+ * a couple of bars of each other. */
+static void bm3_step_next(ez2_bga *b, double seconds)
+{
+    int budget = 1;
+
+    if (b->bm3_next == 0 || b->bm3_chg_at >= b->bm3_nchg)
+        return;
+    if (seconds >= b->bm3_chg[b->bm3_chg_at].at)
+        budget = 2;
+    while (budget-- > 0 && ez2_bm3_scene_load_step(b->bm3_next))
+        ;
+}
+
+static void bm3_apply_changes(ez2_bga *b, double seconds)
+{
+    if (b->bm3_nchg <= 0)
+        return;
+
+    bm3_open_next(b);
+    bm3_step_next(b, seconds);
+
+    /* A CHANGE ONLY HAPPENS WHEN THE NEXT SCENE IS READY. Swapping to a
+     * half-loaded one would show a background with holes in it, which is worse
+     * than the old one staying a moment longer; the schedule is not so tight
+     * that a frame or two matters. */
+    while (b->bm3_chg_at < b->bm3_nchg &&
+           seconds >= b->bm3_chg[b->bm3_chg_at].at &&
+           b->bm3_next != 0 && ez2_bm3_scene_ready(b->bm3_next)) {
+        ez2_bm3_scene_close(b->bm3);
+        b->bm3 = b->bm3_next;
+        b->bm3_next = 0;
+        b->bm3_chg_at++;
+        ez2_bm3_scene_set_bar_seconds(b->bm3, b->bm3_bar_seconds);
+        ez2_bm3_scene_set_trace(b->bm3, b->bm3_trace);
+        if (b->bm3_trace)
+            fprintf(stderr, "CHANGE at %.3f s -> %s\n", seconds,
+                    b->bm3_chg[b->bm3_chg_at - 1].path);
+        bm3_open_next(b);
+    }
+}
+
+int ez2_bga_add_change(ez2_bga *b, double seconds, const char *scene_path)
+{
+    if (b == 0 || scene_path == 0 || scene_path[0] == 0)
+        return 0;
+    if (b->bm3_nchg >= b->bm3_chg_cap) {
+        int cap = b->bm3_chg_cap ? b->bm3_chg_cap * 2 : 8;
+        void *p = realloc(b->bm3_chg, (size_t)cap * sizeof *b->bm3_chg);
+
+        if (p == 0)
+            return 0;
+        b->bm3_chg = p;
+        b->bm3_chg_cap = cap;
+    }
+    b->bm3_chg[b->bm3_nchg].at = seconds;
+    snprintf(b->bm3_chg[b->bm3_nchg].path,
+             sizeof b->bm3_chg[b->bm3_nchg].path, "%s", scene_path);
+    b->bm3_nchg++;
+    return 1;
+}
+
 void ez2_bga_set_trace(ez2_bga *b, int on)
 {
-    if (b && b->bm3)
+    if (b == 0)
+        return;
+    b->bm3_trace = on;
+    if (b->bm3)
         ez2_bm3_scene_set_trace(b->bm3, on);
 }
 

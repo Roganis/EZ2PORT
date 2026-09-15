@@ -31,12 +31,15 @@ into the package, because a scene is a few megabytes and is shared by many
 songs. Pass --copy for a self-contained tree (a USB stick, another machine).
 """
 import argparse
+import glob
 import hashlib
 import json
 import os
 import re
 import shutil
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
 def song_key(folder):
@@ -127,6 +130,190 @@ def set_scene(ini_path, scene_name):
         f.write("\n".join(out).rstrip() + "\n")
 
 
+
+def load_schedules(path):
+    """`bm3sched.py`'s output: the 123-entry pool with its selectors, and each
+    song's list of measures at which the background is replaced."""
+    with open(path, encoding="utf-8") as f:
+        d = json.load(f)
+    return d["pool"], {int(k): v for k, v in d["songs"].items()}
+
+
+def resolve_schedule(cd, pool, changes, key, alive, copy_ok):
+    """Turn a song's schedule into concrete scenes.
+
+    A change either NAMES a scene - a zero selector, with the path in the same
+    record - or asks for a random one matching its selector. The arcade picks
+    at random and marks it used so the same scene is not shown twice in one
+    song; here the pick is a stable hash of the song key and the change's place
+    in the list, so a song looks the same every time it is played and
+    re-running the installer changes nothing.
+
+    A scene that draws nothing is skipped rather than shown: the pool's own
+    entries include reaction clips, and a black stretch mid-song is worse than
+    holding the previous picture a little longer.
+    """
+    import bm3sched
+
+    out, used = [], set()
+    for i, ch in enumerate(changes):
+        measure, selector = ch[0], ch[1]
+        named = ch[2] if len(ch) > 2 else None
+        cand = []
+        if named:
+            cand = [named]
+        else:
+            cand = [pool[j]["path"] for j in bm3sched.eligible(pool, selector)]
+        if not cand:
+            continue
+        h = int(hashlib.sha1(("%s/%d" % (key, i)).encode()).hexdigest()[:8], 16)
+        pick = None
+        for k in range(len(cand)):
+            p = cand[(h + k) % len(cand)]
+            full = os.path.join(cd, *p.split("/"))
+            if not os.path.isfile(full):
+                continue
+            # THE ALIVE FILTER IS FOR THE POOL, NOT FOR A SONG'S OWN SCENE.
+            # It exists so a random pick is never a background that draws
+            # nothing; a NAMED change is the song's authored choice and there
+            # is no alternative to fall back to, so vetoing it does not
+            # substitute anything - it deletes the change. `The Least 100 sec`
+            # names FINAL/V149_A..D, none of which is in the generic pool, and
+            # with the veto applied its eleven changes came out as one.
+            if alive and not named and os.path.abspath(full) not in alive:
+                continue
+            if p in used and len(cand) > len(used):
+                continue                       # the arcade does not repeat one
+            pick = (p, full)
+            break
+        if pick is None:
+            continue
+        used.add(pick[0])
+        out.append((measure, pick[1]))
+    return out
+
+
+def bars_for(folder):
+    """A song's bar START TIMES, or None if they cannot be read.
+
+    From the first .bmson in the extract's song folder: every chart of one song
+    shares its tempo map and its bar grid, so any of them will do."""
+    try:
+        import bmson2ez
+    except ImportError:
+        return None
+    for f in sorted(glob.glob(os.path.join(folder, "*.bmson"))):
+        try:
+            with open(f, encoding="utf-8-sig") as fh:
+                return bmson2ez.bar_line_seconds(json.load(fh))
+        except (OSError, ValueError, KeyError):
+            continue
+    return None
+
+
+def schedule_line(entries, bars=None):
+    """The `[Bga] Scenes` value for a resolved schedule.
+
+    A change is written as `<seconds>s:<path>` when `bars` - the song's bar
+    START TIMES, from bmson2ez.bar_line_seconds - can time its measure, and as
+    the bare `<measure>:<path>` when it cannot. The port reads both, and the
+    measure form is what every package written before 2026-09-15 carries: it
+    made the reader divide the elapsed time by one bar of the header BPM, which
+    is only the truth on a song whose tempo never moves.
+
+    CONSECUTIVE CHANGES TO THE SAME SCENE ARE ONE CHANGE. The schedules repeat
+    a path across neighbouring measures - `The Least 100 sec` names the same
+    scene at measures 2, 10 and 19 - and once those are timed properly they
+    fall half a second apart, where re-opening the scene means three full page
+    loads that each take longer than the gap. The first one wins."""
+    parts, last = [], None
+    for measure, path in entries:
+        if path == last:
+            continue
+        last = path
+        at = bar_time(bars, measure)
+        parts.append("%.3fs:%s" % (at, path) if at is not None
+                     else "%d:%s" % (measure, path))
+    return " ".join(parts)
+
+
+def bar_time(bars, measure):
+    """When measure `measure` starts, or None without a bar table.
+
+    A SCHEDULE RUNS PAST THE LAST BAR LINE. The bmson stops listing bars where
+    the chart stops, and several songs name a change a bar or two beyond that -
+    a change that never happens, but one that still has to be written in the
+    same unit as the rest or the reader has to guess which. The last spacing
+    carries on."""
+    if not bars or measure < 0:
+        return None
+    if measure < len(bars):
+        return bars[measure]
+    if len(bars) < 2:
+        return bars[-1]
+    return bars[-1] + (measure - (len(bars) - 1)) * (bars[-1] - bars[-2])
+
+
+def schedule_entries(changes):
+    """`(measure, "bgaN/INDEX.IDX")` per change - one folder per DISTINCT scene,
+    numbered in order of first appearance.
+
+    Split out of `install_schedule` so the numbering can be reproduced without
+    touching the package: it is a pure function of the resolved change list,
+    which is itself deterministic, so re-deriving a schedule for an already
+    installed song gives the same folders it was installed into."""
+    folders, entries = {}, []
+    for measure, idx in changes:
+        if idx not in folders:
+            folders[idx] = ("bga%d" % len(folders), idx)
+        sub, src = folders[idx]
+        entries.append((measure, "%s/%s" % (sub, os.path.basename(src))))
+    return entries, folders
+
+
+def install_schedule(pkg, changes, copy, bars=None):
+    """One folder per distinct scene, `bga0/`, `bga1/`, ... and the `[Bga]
+    Scenes` line that names them. Returns the line, or "" when nothing was
+    installed."""
+    for old in sorted(os.listdir(pkg)):
+        if old.startswith("bga") and os.path.isdir(os.path.join(pkg, old)):
+            shutil.rmtree(os.path.join(pkg, old), ignore_errors=True)
+    entries, folders = schedule_entries(changes)
+    for sub, src in folders.values():
+        os.makedirs(os.path.join(pkg, sub), exist_ok=True)
+        for f in scene_files(src):
+            place(f, os.path.join(pkg, sub, os.path.basename(f)), copy)
+    return schedule_line(entries, bars)
+
+
+def set_scenes(ini_path, line):
+    """Write `[Bga] Scenes = ...`, replacing any previous value."""
+    lines = []
+    if os.path.isfile(ini_path):
+        with open(ini_path, "r", encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    out, in_bga, done = [], False, False
+    for ln in lines:
+        t = ln.strip()
+        if t.startswith("[") and t.endswith("]"):
+            if in_bga and not done:
+                out.append("Scenes = %s" % line)
+                done = True
+            in_bga = t.lower() == "[bga]"
+        if in_bga and t.lower().replace(" ", "").startswith("scenes="):
+            continue
+        out.append(ln)
+    if in_bga and not done:
+        out.append("Scenes = %s" % line)
+        done = True
+    if not done:
+        out.append("")
+        out.append("[Bga]")
+        out.append("Scenes = %s" % line)
+    with open(ini_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(out).rstrip() + "\n")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--extract", required=True,
@@ -150,6 +337,13 @@ def main():
                          "which is the point of separating this from the "
                          "generic pool: an authored scene belongs to one song "
                          "and must not be handed out to the other 269")
+    ap.add_argument("--schedules",
+                    help="bm3sched.py's JSON. WITH IT A SONG GETS ITS WHOLE "
+                         "SEQUENCE of backgrounds rather than one for the "
+                         "duration, which is what the arcade does: 274 of the "
+                         "312 song-table entries name measures at which the "
+                         "scene is replaced, four to thirty-one times over "
+                         "(../BM3-BGA.md 8.3)")
     ap.add_argument("--limit", type=int, default=0)
     args = ap.parse_args()
 
@@ -168,7 +362,13 @@ def main():
     if args.alive_list:
         print("scenes that draw: %d" % len(alive))
 
+    schedules, pool_tbl = None, []
+    if args.schedules:
+        pool_tbl, schedules = load_schedules(args.schedules)
+        print("schedules: %d songs, pool of %d" % (len(schedules), len(pool_tbl)))
+
     authored = generic = missing = skipped = 0
+    scheduled = changes_total = 0
     for s in songs:
         folder = "%04d %s" % (s["entry"], re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_",
                                                  s["title"]).strip() or "untitled")
@@ -177,6 +377,35 @@ def main():
         if not os.path.isdir(pkg):
             skipped += 1
             continue
+
+        sched = schedules.get(s["entry"]) if schedules else None
+        if sched and sched.get("changes"):
+            chg = resolve_schedule(cd, pool_tbl, sched["changes"], key, alive,
+                                   args.copy)
+            if chg:
+                try:
+                    for old in os.listdir(pkg):   # the old single-scene layout
+                        if old.lower().endswith(".gcz") or (
+                                old.upper().startswith("INDEX") and
+                                old.upper().endswith(".IDX")):
+                            os.remove(os.path.join(pkg, old))
+                    # bars_for wants the extract's SONG FOLDER, and `folder`
+                    # here is only its name - song_key never needed the path.
+                    line = install_schedule(
+                        pkg, chg, args.copy,
+                        bars_for(os.path.join(args.extract, "songs", folder)))
+                    ini = os.path.join(pkg, "song.ini")
+                    set_scenes(ini, line)
+                    set_scene(ini, line.split(":", 1)[1].split(" ")[0])
+                except OSError as e:
+                    print("  !! %s: %s" % (key, e))
+                    missing += 1
+                    continue
+                scheduled += 1
+                changes_total += len(chg)
+                if args.limit and authored + generic + scheduled >= args.limit:
+                    break
+                continue
 
         idx = None
         kind = ""
@@ -217,6 +446,9 @@ def main():
             break
 
     print("scenes installed: %d authored, %d generic" % (authored, generic))
+    if scheduled:
+        print("songs with a schedule: %d (%d changes, %.1f a song)"
+              % (scheduled, changes_total, changes_total / float(scheduled)))
     if skipped:
         print("packages not found (convert them first): %d" % skipped)
     if missing:

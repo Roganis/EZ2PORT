@@ -66,6 +66,12 @@ typedef struct {
     char bga[256];
     int  bga_start_ms;
     char scene[256];                     /* [Bga] Scene - a .vcq/.scr scene */
+    /* [Bga] Scenes - a beatmania III song does not have ONE background. Its
+     * table entry carries a SCHEDULE of measures at which the engine throws
+     * the current scene away and starts another (../BM3-BGA.md 8.3), four to
+     * thirty-one times a song. Written here as `<measure>:<path>` pairs,
+     * resolved at import so the runtime only has to switch on a bar number. */
+    char scenes[2048];
 } SongIni;
 
 static const char *const kAssetKeys[4] = { "Disc", "Songname", "Eyecatch", "Preview" };
@@ -187,6 +193,8 @@ static int read_song_ini(const char *dir, SongIni *si)
                     si->bga_start_ms = atoi(val);
                 else if (ez2_ci_equal(key, "Scene"))
                     snprintf(si->scene, sizeof si->scene, "%s", val);
+                else if (ez2_ci_equal(key, "Scenes"))
+                    snprintf(si->scenes, sizeof si->scenes, "%s", val);
             }
         }
     }
@@ -387,6 +395,61 @@ int ez2_usersongs_bga(const char *key, char *out, size_t n, int *start_ms)
     if (start_ms)
         *start_ms = si.bga_start_ms;
     return ez2_vfs_child(dir, si.bga, out, n);
+}
+
+int ez2_usersongs_bga_schedule(const char *key, ez2_usersong_scene *out,
+                               int max)
+{
+    char dir[2048];
+    SongIni si;
+    const char *p;
+    int n = 0;
+
+    if (!ez2_usersongs_dir(key, dir, sizeof dir) || out == 0 || max <= 0)
+        return 0;
+    if (!read_song_ini(dir, &si) || si.scenes[0] == 0)
+        return 0;
+
+    /* `<when>:<path>` separated by spaces, `<when>` a measure or a time with a
+     * trailing `s`. A path with a space in it would need quoting; none is
+     * written, and the importer makes the names. */
+    for (p = si.scenes; *p && n < max; ) {
+        const char *colon, *end;
+        char rel[1024];
+        size_t len;
+
+        while (*p == ' ' || *p == '\t')
+            p++;
+        if (*p == 0)
+            break;
+        end = p;
+        while (*end && *end != ' ' && *end != '\t')
+            end++;
+        colon = p;
+        while (colon < end && *colon != ':')
+            colon++;
+        if (colon < end) {
+            /* The `s` is the whole distinction, so read it off the character
+             * in front of the colon rather than from what atoi/atof stopped
+             * at - `2:` and `2s:` differ by nothing else. */
+            if (colon > p && (colon[-1] == 's' || colon[-1] == 'S')) {
+                out[n].measure = 0;
+                out[n].seconds = atof(p);
+            } else {
+                out[n].measure = atoi(p);
+                out[n].seconds = -1.0;
+            }
+            len = (size_t)(end - colon - 1);
+            if (len >= sizeof rel)
+                len = sizeof rel - 1;
+            memcpy(rel, colon + 1, len);
+            rel[len] = 0;
+            if (ez2_vfs_resolve(dir, rel, out[n].path, sizeof out[n].path))
+                n++;
+        }
+        p = end;
+    }
+    return n;
 }
 
 int ez2_usersongs_bga_scene(const char *key, char *out, size_t n)

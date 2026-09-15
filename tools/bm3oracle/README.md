@@ -92,27 +92,50 @@ during the attract mode identifies scene 3 as `BG/DEMO` - one of the forty
 scenes whose script section is empty, confirming from the other side that the
 game creates those objects itself.
 
-## What is left, and the one step that needs a person
+## Getting it into a song
 
-The measurement this exists for is the object-table diff: read the engine's
-objects for a song's background out of the real machine, run the same scene
-through `ez2/bm3.c`, and compare record by record. It needs a song playing, and
-the headless runs cannot get there. They reach song select and the inputs land -
-`DOUBLE`, `BATTLE` and `TRANSLUCENT` all toggle - but Start only toggles
-`DOUBLE` on that panel and never confirms a song, with or without spinning the
-turntable first.
+**THE MACHINE WANTS TWO COINS.** `1P PLAY 2 coin(s)`, as the screen says. With
+one coin in it sits on an option panel that looks exactly like song select -
+Start toggles `DOUBLE` there, the pedal toggles `TRANSLUCENT` - and six runs
+went into button theories before anyone read the screen. `credit.lua` puts six
+coins in, a couple of frames apart so each is counted, and then presses Start.
 
-So play it once by hand and leave a save state behind:
+`session.lua` is `probe.lua` and `credit.lua` together: it plays the machine and
+reads the engine at the same time, which is the run you want.
 
 ```bash
-tools/bm3oracle/run.sh play
+tools/bm3oracle/run.sh session
 ```
 
-Coin up with **5**, start with **1**, and get a song under way. The keys are
-**Z X C V B** and the turntable is **Left/Right**; **Tab** opens MAME's own menu
-if something needs remapping. Once the song is playing and its background is on
-screen, press **Shift+F7** and then **1** to save into slot 1.
+## Matching a scene in memory to a file on the disc
 
-That is the whole manual part. From then on every headless run resumes from that
-state rather than the boot screen - `run.sh` picks the state up on its own if
-`$BM3_WORK/sta/bm3final/1.sta` exists - and the diff can run unattended.
+By its **cell table**, which is near-unique: `MEM/HUNYAKO` has exactly one
+candidate across the whole disc.
+
+**Not by its anim table.** Those are shared wholesale - the first sixteen
+records of 114 scenes are identical, being the standard two-frame flipbook
+header - so an anim match tells you nothing. Matching on anims first produced a
+confident wrong answer and a hunt for a bug that did not exist.
+
+**AND MATCH THE ROW OFFSETS, NOT JUST THE RECTANGLES.** A cell record is
+`{x, y, w, h}` and `y` is a row in the whole stacked VRAM, so it is shifted by
+wherever the scene was loaded - but the shift is the SAME for every cell of one
+scene. Requiring a constant offset is what makes the fingerprint sharp;
+comparing only `x`, `w` and `h` matches any scene with the same grid, which for
+the tiled ones is over a hundred of them. `probe.lua`'s own change detection
+has the same weakness - it watches the first eight cells - so a slot that
+switches to a similarly laid out scene is not re-fingerprinted, and a
+screenshot can end up compared against the wrong file. Trust an identification
+only when the offset test leaves ONE candidate.
+
+**The disc is complete.** Every one of the 123 pool scenes and all 365 scenes
+named by a song exist under `cd/`, so an unidentified slot is an ambiguous
+fingerprint and never a missing file.
+
+## What it found
+
+The object tables agree. For the two scenes that could be identified without
+ambiguity, every authored field the arcade's engine set is the field this port
+sets: the anim record, the run's frame count, the position, the scale and the
+alpha. Only the runtime flag bits differ, and only in the transient ones the
+tick sets and clears.

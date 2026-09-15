@@ -1126,13 +1126,22 @@ void ez2_bm3_vm_init(ez2_bm3_vm *vm, const ez2_bm3 *sc, int variant)
 }
 
 /* FUN_80009340: advance every anim object's frame counter. */
+/* FUN_80009340's object step, transcribed.
+ *
+ * Two things here are easy to get wrong and both were. The frame handed to the
+ * compositor is taken BEFORE the counter advances, so the stored counter is
+ * always one ahead of the picture - comparing the two against the running
+ * arcade is what showed it. And a REVERSED object does not count down: the
+ * counter still climbs and the drawn index is mirrored, `endframe - frame - 1`,
+ * which reaches the same pictures in the opposite order but keeps the
+ * end-of-run test the same for both directions. */
 static void vm_tick_objects(ez2_bm3_vm *vm)
 {
     int i;
 
     for (i = 0; i < vm->nobj; i++) {
         ez2_bm3_obj *o = &vm->obj[i];
-        int sp;
+        int sp, before;
 
         if (!o->alive || o->kind != EZ2_BM3_ANIM)
             continue;
@@ -1140,14 +1149,18 @@ static void vm_tick_objects(ez2_bm3_vm *vm)
             continue;
         if ((o->flags & 0x1b) == 8)
             continue;
+        before = o->frame;
         sp = o->speed;
         if (sp == 100) {
+            o->draw_frame = o->frame;
             o->frame++;
         } else if (sp < 0) {
+            o->draw_frame = (o->endframe - o->frame) - 1;
             o->frac += (-sp) % 100;
-            o->frame -= o->frac / 100 + (-sp) / 100;
+            o->frame += o->frac / 100 + (-sp) / 100;
             o->frac %= 100;
         } else {
+            o->draw_frame = o->frame;
             o->frac += sp % 100;
             o->frame += o->frac / 100 + sp / 100;
             o->frac %= 100;
@@ -1158,10 +1171,14 @@ static void vm_tick_objects(ez2_bm3_vm *vm)
             else if (o->flags & 1)  { o->frame = 0; }
             else if (o->flags & 0x10) {
                 o->frame = o->endframe > 0 ? o->endframe - 1 : 0;
+            } else if (o->flags & 0x20) {
+                o->frame = before;          /* hold on the frame it reached */
             }
         }
         if (o->frame < 0)
             o->frame = 0;
+        if (o->draw_frame < 0)
+            o->draw_frame = 0;
     }
 }
 
@@ -1266,9 +1283,20 @@ int ez2_bm3_vm_draw_list(const ez2_bm3_vm *vm, int *out, int max)
 
         if (!o->alive || (o->flags & 4))
             continue;
-        /* insertion sort by layer, keeping creation order inside a layer */
+        /* THE HIGHEST LAYER IS THE FURTHEST BACK, so the list runs from high
+         * to low and the last one drawn is the front.
+         *
+         * `layer` is `10 - the byte at +3` of the create instruction, which is
+         * what the original hands the display list as a priority, and the
+         * direction is not a guess: `BG/KICK` - the background of `12.4` -
+         * spends its second half with a full-screen fire at layer 10 and two
+         * dancers at 8 and 9. Sorted the other way the fire is painted last
+         * and the song loses both dancers behind a wall of flame, which is
+         * exactly what the owner reported.
+         *
+         * Creation order is kept inside a layer. */
         for (j = n; j > 0; j--) {
-            if (vm->obj[out[j - 1]].layer <= o->layer)
+            if (vm->obj[out[j - 1]].layer >= o->layer)
                 break;
             out[j] = out[j - 1];
         }

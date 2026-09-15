@@ -149,8 +149,16 @@ def main():
     ap.add_argument("--stage", default=None,
                     help="where to stage re-tagged charts (default: <out>/.bm3stage)")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--only", default=None,
+                    help="comma-separated index.json entry numbers: re-import "
+                         "just those songs (leaves every other package alone)")
     ap.add_argument("--force", action="store_true", help="replace packages")
     ap.add_argument("--no-bga", action="store_true")
+    ap.add_argument("--schedules",
+                    help="bm3sched.py's JSON: gives each song its whole "
+                         "SEQUENCE of backgrounds rather than one for the "
+                         "duration, which is what the arcade does "
+                         "(../BM3-BGA.md 8.3)")
     ap.add_argument("--copy-bga", action="store_true",
                     help="copy the scene files instead of symlinking them")
     ap.add_argument("--keep-stage", action="store_true")
@@ -160,15 +168,24 @@ def main():
     if not os.path.isfile(index):
         sys.exit("no %s" % index)
     songs = json.load(open(index, encoding="utf-8"))
+    if args.only:
+        want = set(int(x) for x in args.only.replace(",", " ").split())
+        songs = [s for s in songs if s["entry"] in want]
+        if not songs:
+            sys.exit("--only matched no entry in %s" % index)
     cd = os.path.join(args.extract, "cd")
     pool = [] if args.no_bga else bm3install.generic_pool(cd)
+    alive = {os.path.abspath(p) for p in pool}
+    pool_tbl, schedules = ([], None)
+    if args.schedules and not args.no_bga:
+        pool_tbl, schedules = bm3install.load_schedules(args.schedules)
 
     staging = args.stage or os.path.join(args.out, ".bm3stage")
     os.makedirs(args.out, exist_ok=True)
     report = bmson2ez.Report()
 
     done = skipped_alt = missing = 0
-    authored = generic = 0
+    authored = generic = scheduled = 0
     for s in songs:
         title = s["title"] or ""
         if is_alternate(title):
@@ -201,6 +218,33 @@ def main():
         set_category(os.path.join(pkg, "song.ini"), "BM3")
 
         if not args.no_bga and os.path.isdir(pkg):
+            sched = schedules.get(s["entry"]) if schedules else None
+            if sched and sched.get("changes"):
+                # THE SAME ALIVE SET bm3install USES, so the two tools
+                # resolve a schedule identically and re-installing an imported
+                # bank changes nothing. It filters the RANDOM picks only: a
+                # named scene is the song's own and has no alternative.
+                chg = bm3install.resolve_schedule(cd, pool_tbl,
+                                                  sched["changes"], key,
+                                                  alive, args.copy_bga)
+                if chg:
+                    try:
+                        line = bm3install.install_schedule(
+                            pkg, chg, args.copy_bga,
+                            bm3install.bars_for(folder))
+                        ini = os.path.join(pkg, "song.ini")
+                        bm3install.set_scenes(ini, line)
+                        bm3install.set_scene(
+                            ini, line.split(":", 1)[1].split(" ")[0])
+                        scheduled += 1
+                        done += 1
+                        if done % 20 == 0:
+                            print("  %d songs..." % done, flush=True)
+                        if args.limit and done >= args.limit:
+                            break
+                        continue
+                    except OSError as e:
+                        report.warn("%s: bga: %s" % (key, e))
             idx, kind = None, ""
             rel = (s.get("bga") or "").lstrip("/\\")
             if rel:
@@ -235,7 +279,8 @@ def main():
         shutil.rmtree(staging, ignore_errors=True)
 
     print("\nimported %d songs into %s" % (done, args.out))
-    print("  backgrounds: %d authored, %d generic" % (authored, generic))
+    print("  backgrounds: %d authored, %d generic, %d scheduled"
+          % (authored, generic, scheduled))
     print("  alternates skipped: %d" % skipped_alt)
     if missing:
         print("  could not import: %d" % missing)

@@ -92,7 +92,9 @@ and title `.abm`s, the preview `.ssf`, and a background.
 * **It writes into the player's game tree** and edits `song.bin` in place.
   A mistake corrupts a shipped table; the tool must back up and be
   idempotent (re-import = replace, keyed by song key).
-* **Lossy by construction**: EZFF quantises to 192 ticks per measure, has
+* **Lossy by construction**: EZFF quantises to a fixed tick grid - 192 to
+  the measure in every shipped chart, and the converter raises it per chart
+  where 192 is not enough (see Quantisation in section 4) - has
   BPM changes but NO stops, one sample per note (no slicing), velocity
   and pan per note (bmson has neither: defaults 127/64), and 0x800
   keysound slots. See section 4 for what each costs.
@@ -171,6 +173,30 @@ Effort: the tool (shared with A) plus a day of port work.
   rizu's converted charts use 6144 -> 24576 = 128 a tick). Anything else
   rounds; report the worst rounding error per chart in the tool's output
   and refuse above a threshold rather than ship a chart that drifts.
+* **AND THE GRID IS PER CHART, BECAUSE 192 IS NOT ALWAYS ENOUGH.** A tick's
+  length in TIME is `60 / (bpm * ticks_per_beat)`, so the same grid that puts
+  a note within 5 ms at 263 BPM puts it 89 ms out at 7. A soflan chart spends
+  most of its length at the low BPM, which is where all of its notes are:
+  `The Least 100 sec` (bm3-365) has 515 of its 675 notes inside a BPM-7
+  stretch and converted, on 192, with **81% of them more than 100 ms from
+  where the source puts them** and a median error of 373 ms - the chart the
+  owner reported as "completely broken".
+  `bmson2ez.choose_grid` therefore picks the grid per chart: the lowest rung
+  of the chart's own divisor ladder (the multiples of 48 that divide
+  `lcm(48, resolution)`) whose worst note lands inside 5 ms, keeping 48 for
+  anything ordinary. Swept over the 1,187 BM3 bmson: 1,114 stay at 48, 59 go
+  to 96, and four songs need more - `The Least 100 sec` takes the top rung,
+  3840 a quarter, where the conversion is EXACT.
+  Two things bound it. The header's ticks-per-measure is a **u16**
+  (chart.c `HDR_TPM`), so `tpq <= 16383`; and a hold's `length` is a u16 too,
+  so a fine grid can overflow a long hold - `choose_grid` stops climbing
+  before it does.
+  **THE PORT HAD TO LEARN THIS TOO.** The scroll is pixels per CHART TICK, and
+  `ez2_scroll_offset` scales by `48 / beat` for exactly this reason - but
+  every call site handed it the constant 48, right for the twelve thousand
+  shipped charts and wrong by a factor of eighty for this one. play.c's
+  `chart_beat()` now passes `ticks_per_measure / 4`, to the scroll, to
+  `ez2_skin_set_chart_pos` and to the beat the lights strobe on.
 * **Stops**: not representable in EZFF or in `ez2_tempo`. Reject charts
   with `stop_events` (with a clear message) until someone wants the
   port-only extension.
@@ -292,9 +318,19 @@ How the converter decides things:
   31-34 effectors) -> `.gds` input slot -> `SongTrack`. `x=0` and any
   lane the mode lacks go to auto tracks (20 upward, then the rest),
   packed so no two land on one track at the same tick.
-* time: tick = round(pulse * 48 / resolution); the worst rounding is
+* time: tick = round(pulse * tpq / resolution) with `tpq` from
+  `choose_grid` (48 unless the chart's own BPM range needs finer - see
+  Quantisation above); the worst rounding and the chosen grid are both
   reported. Stops become gaps: everything after a stop shifts by its
   duration, exact in time, the scroll does not freeze.
+* tempo: ONE record per tick. Quantising pulses onto a coarser grid can land
+  two BPM events on one tick, and the engine cannot break that tie -
+  `ez2_tempo_build` qsorts on the tick alone and qsort is not stable - so the
+  file must not contain the ambiguity. The later event wins; a change landing
+  on tick 0 becomes the header BPM, which is the engine's own implicit point
+  there. (Sorting the collapsed pair by `(tick, bpm)` is what the converter
+  used to do, and on `The Least 100 sec` it handed the rest of the chart to
+  the wrong tempo twice.)
 * keysounds: a fresh hit followed by another fresh hit is the whole file
   (the engine's own retrigger cuts it); a note followed by a continuation,
   and every continuation, is its own `[offset, next)` slice, cut with
