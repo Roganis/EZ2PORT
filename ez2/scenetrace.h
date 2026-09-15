@@ -44,6 +44,9 @@ void ez2_scenetrace_close(void);
 void ez2_scenetrace_frame(void);
 /* A screen change: resets the frame counter and records the wall clock. */
 void ez2_scenetrace_screen(const char *name);
+/* The screen most recently announced - kept whether or not tracing is on,
+ * for the inspector overlay. */
+const char *ez2_scenetrace_current(void);
 
 /* One event. `fields` is the rest of the JSON object, already formed
  * (`"path":"...","loop":1`), or null for none. */

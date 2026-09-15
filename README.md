@@ -479,6 +479,13 @@ asset they draw in `screens/select.ini`, `result.ini`, `ranking.ini` and
 `testmenu.ini`, keyed by the game path; `tools/screenroles.py` regenerates
 those four from the code.
 
+Press **F12** on any screen for the inspector (or start with `EZ2_INSPECT=1`):
+it lists every clip on screen with its game path and offset, the last inputs
+and the themes in force, and it reloads a clip whose file you save - a
+`.str` or `.str.json` in a theme - in place, so an edit shows without leaving
+the screen. A theme's folder may carry a `theme.ini` card (Name, Version,
+Author, GameVersion); a card built for other game data is refused.
+
 ## Native text
 
 The select's category strip, the version badge under a title, the stage

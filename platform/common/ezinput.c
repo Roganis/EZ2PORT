@@ -33,6 +33,7 @@
  */
 #include "../platform.h"
 #include "../../ez2/scenetrace.h"
+#include "ezinspect.h"
 
 #include <stdio.h>
 #include "ezinput.h"
@@ -415,6 +416,11 @@ int ezInputEvents(EzInputEvent *out, int max)
             snprintf(f, sizeof f, "\"channel\":%d,\"down\":%d", out[i].channel, out[i].down);
             ez2_scenetrace_event("input", f);
         }
+    }
+    {   /* the inspector's "last inputs" line (ezinspect.h) */
+        int i;
+        for (i = 0; i < n; i++)
+            ezInspectInput(out[i].channel, out[i].down);
     }
     return n;
 }

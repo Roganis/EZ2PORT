@@ -15,6 +15,7 @@
 #include "../ez2/file.h"
 #include "../ez2/scenetrace.h"
 #include "../platform/platform.h"
+#include "../platform/common/ezinspect.h"
 #ifdef EZ2_HAVE_VIDEO
 #include "../media/video.h"
 #endif
@@ -1040,7 +1041,45 @@ struct ez2_bga_clip {
      * for, and whether its first draw has been recorded */
     char    tpath[1024];
     int     tdrawn;
+    /* the file it was read from, for the inspector's hot reload */
+    char    fpath[1024];
 };
+
+/* THE INSPECTOR'S RELOAD (platform/common/ezinspect.h): the clip's file
+ * re-read and re-parsed - a .str or a .str.json alike, ez2_str_parse tells
+ * them apart - its textures reloaded, and the new section swapped in under
+ * the SAME handle, so the screen that holds it keeps drawing and sees the
+ * edit. The player restarts from frame 0; every caller seeks by frame each
+ * draw, so nothing else notices. Returns 1 on success; a file that no
+ * longer parses leaves the clip as it was. */
+static int clip_reload(void *handle)
+{
+    ez2_bga_clip *c = (ez2_bga_clip *)handle;
+    Section fresh;
+    unsigned char *bytes;
+    size_t n = 0;
+
+    if (c == 0 || c->fpath[0] == 0)
+        return 0;
+    memset(&fresh, 0, sizeof fresh);
+    bytes = ez2_file_read(c->fpath, &n);
+    if (bytes == 0)
+        return 0;
+    if (ez2_str_parse(bytes, n, &fresh.clip) != EZ2_STR_OK) {
+        free(bytes);
+        return 0;
+    }
+    free(bytes);
+    if (!section_load_textures(c->dir, 0, &fresh))
+        return 0;
+    if (!ez2_str_player_init(&fresh.play, &fresh.clip, 0)) {
+        free_section(&fresh);
+        return 0;
+    }
+    free_section(&c->s);
+    c->s = fresh;
+    return 1;
+}
 
 static void clip_trace(const char *ev, const ez2_bga_clip *c, const char *more)
 {
@@ -1084,13 +1123,16 @@ ez2_bga_clip *ez2_bga_clip_open(const char *str_path)
         free(c);
         return 0;
     }
+    snprintf(c->fpath, sizeof c->fpath, "%s", str_path);
+    ez2_scenetrace_path(str_path, c->tpath, (int)sizeof c->tpath);
     if (ez2_scenetrace_on()) {
         char more[96];
-        ez2_scenetrace_path(str_path, c->tpath, (int)sizeof c->tpath);
         snprintf(more, sizeof more, "\"layers\":%d,\"frames\":%d,\"fps\":%d",
                  c->s.clip.layer_count, c->s.clip.frame_count, c->s.clip.fps);
         clip_trace("clip_open", c, more);
     }
+    ezInspectSetReloader(clip_reload);
+    ezInspectClipOpen(c, c->tpath, c->fpath, c->s.clip.layer_count, c->s.clip.frame_count);
     /* ONE-SHOT, like attach's flag 0: a caller that runs its frame past
      * the last key sees the clip go dark and STAY dark, which is what the
      * stateless drawer did and what every caller was written against - the
@@ -1234,6 +1276,7 @@ void ez2_bga_clip_draw_at(ez2_bga_clip *c, int frame, float dx, float dy)
         snprintf(more, sizeof more, "\"clipframe\":%d,\"dx\":%g,\"dy\":%g", frame, dx, dy);
         clip_trace("clip_draw", c, more);
     }
+    ezInspectClipDraw(c, frame, dx, dy);
     ez2_str_player_seek(&c->s.play, frame);
     section_draw(&c->s, dx, dy);
 }
@@ -1255,7 +1298,8 @@ void ez2_bga_clip_textures(const ez2_bga_clip *c, int *have, int *want)
 void ez2_bga_clip_free(ez2_bga_clip *c)
 {
     if (c) {
-        if (c->tpath[0])
+        ezInspectClipClose(c);
+        if (c->tpath[0] && ez2_scenetrace_on())
             clip_trace("clip_free", c, 0);
         free_section(&c->s);
         free(c);

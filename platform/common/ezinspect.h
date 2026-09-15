@@ -1,0 +1,55 @@
+/* THE INSPECTOR (MODDING.md 2.6) - an overlay on any screen, and hot reload.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../../LICENSE.
+ *
+ * F12 toggles it (EZ2_INSPECT=1 starts with it on). It draws, over whatever
+ * the screen drew: the screen's name and its frame counter, every clip that
+ * is open right now - its game path, layers, the frame it last drew and
+ * where - the last inputs that arrived, and the themes in force. It is what
+ * a theme author looks at to learn which role a thing on screen is.
+ *
+ * HOT RELOAD: every open clip's file is watched, and a clip whose file
+ * changed on disk (a `.str` or `.str.json` saved from an editor, in a theme
+ * or the tree) is reloaded in place within half a second, keeping its
+ * handle, so the screen shows the edit without leaving it. A screen
+ * manifest that changes is noted on the overlay - the screen reads it on its
+ * next visit. Textures are not yet reloaded.
+ *
+ * All of this is a port tool: ez2play enables it only outside faithful mode,
+ * and with it disabled every hook below is one integer test. The clip player
+ * registers its clips (scene/bga.c) and lends the reloader. */
+#ifndef EZ_INSPECT_H
+#define EZ_INSPECT_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+void ezInspectEnable(int on);           /* may it be toggled at all */
+void ezInspectToggle(void);
+int  ezInspectOn(void);
+
+/* From the platform: one per frame, and the draw at present time. */
+void ezInspectFrame(void);
+void ezInspectDraw(void);
+/* An input event the screen drained (channel, down). */
+void ezInspectInput(int channel, int down);
+
+/* From the clip player. `game_path` is what the screen asked for (relative
+ * to the game root), `file` the file that answered it. */
+void ezInspectClipOpen(void *clip, const char *game_path, const char *file,
+                       int layers, int frames);
+void ezInspectClipDraw(void *clip, int frame, float dx, float dy);
+void ezInspectClipClose(void *clip);
+/* The reloader the clip player lends: re-read `clip` from its file. */
+void ezInspectSetReloader(int (*reload)(void *clip));
+
+/* A manifest the screens read (a screens/ ini): watched for the overlay's
+ * "changed" note. */
+void ezInspectWatchManifest(const char *file);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
