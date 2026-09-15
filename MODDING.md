@@ -173,7 +173,13 @@ manifest is the complete table of what the screen draws - 100, 81, 22 and
 on a role is a standing offset carried on the texture or clip itself
 (ezTextureSetOffset, ez2_bga_clip_set_offset, matched to the role's path
 pattern when the asset is opened) and added by every draw helper, so no
-draw site needs a role name. The code's rules are untouched. Not converted:
+draw site needs a role name. The code's rules are untouched. AND A
+TEXTURE INSIDE A CLIP: `[texture.system/title/common/pressstart_tex.abm]
+x = 40` on the title's manifest moves that plate wherever the prompt clip
+blits it - the clip player asks the active manifest for every texture a
+clip loads (ez2_bga_set_texture_offset_hook) and its blit adds the
+texture's offset - so a theme moves a piece of a clip without editing
+the clip, and a manifest reload re-asks. Not converted:
 the eyecatch (the song select's own tail).
 
 * One INI per screen, in the port's `.pvi` / `manifest.ini` style:

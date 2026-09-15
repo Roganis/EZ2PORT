@@ -154,6 +154,14 @@ void ez2_bga_clip_set_offset(ez2_bga_clip *c, float x, float y);
  * re-pointed its role while the screen was up. The offset stays; 1 on
  * success, the old clip on failure. */
 int  ez2_bga_clip_reload_from(ez2_bga_clip *c, const char *str_path);
+/* POSITIONS FOR THE TEXTURES INSIDE CLIPS. A hook the screens install
+ * (tools/ez2play/screens.c): asked with the path of every texture a clip
+ * loads, it answers a theme's x / y for that texture's role, which then
+ * rides on the texture and shifts every blit of it - so a theme moves a
+ * plate inside a clip without editing the clip. ez2_bga_clip_refresh_offsets
+ * asks again for every texture the clip holds (a manifest reload). */
+void ez2_bga_set_texture_offset_hook(int (*hook)(const char *path, float *x, float *y));
+void ez2_bga_clip_refresh_offsets(ez2_bga_clip *c);
 void ez2_bga_clip_draw_at(ez2_bga_clip *c, int frame, float dx, float dy);
 void ez2_bga_clip_free(ez2_bga_clip *c);
 /* How much of the clip actually resolved: `want` texture references, `have`

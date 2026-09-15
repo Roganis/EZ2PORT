@@ -289,8 +289,12 @@ static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v
     if (sec == S_TEXTURE) {
         ez2_screen_texture *t = (ez2_screen_texture *)ez2_screen_texture_get(s, role);
         if (!t) {
-            if (art_only || s->ntexture >= EZ2_SCREEN_TEXTURES)
-                { if (art_only) s->refused++; return 0; }
+            /* A TEXTURE ROLE MAY BE ADDED BY AN OVERLAY - unlike a clip, a
+             * sound or a phase - because a texture role is art and nothing
+             * else: a position for a texture INSIDE a clip has no default
+             * entry to overlay, and adding one changes no rule. */
+            if (s->ntexture >= EZ2_SCREEN_TEXTURES)
+                return 0;
             t = &s->texture[s->ntexture++];
             snprintf(t->role, sizeof t->role, "%s", role);
         }

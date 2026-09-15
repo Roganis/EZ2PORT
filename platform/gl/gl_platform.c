@@ -1444,6 +1444,11 @@ void ezTextureSetOffset(EzTexture *t, float x, float y)
     }
 }
 
+const char *ezTextureName(const EzTexture *t)
+{
+    return t ? t->name : "";
+}
+
 void ezTextureOffset(const EzTexture *t, float *x, float *y)
 {
     *x = t ? t->ox : 0.0f;
