@@ -46,6 +46,8 @@ extern "C" {
 #define EZ2_SCREEN_SOUNDS   24
 #define EZ2_SCREEN_TEXTURES 96
 #define EZ2_SCREEN_MOVIES   4
+#define EZ2_SCREEN_TEXTS    16
+#define EZ2_SCREEN_TEXT_LEN 160
 #define EZ2_SCREEN_PHASES   4
 #define EZ2_SCREEN_VARIANTS 4
 #define EZ2_SCREEN_CELLS    4
@@ -88,7 +90,17 @@ typedef struct ez2_screen_movie {
     int   npath;
 } ez2_screen_movie;
 
-enum { EZ2_SCREEN_PRESS_NONE = 0, EZ2_SCREEN_PRESS_START, EZ2_SCREEN_PRESS_PLAYKEY };
+typedef struct ez2_screen_text {
+    char  role[EZ2_SCREEN_ROLE];
+    char  key[64];                      /* the strings file's key, or "" */
+    char  text[EZ2_SCREEN_TEXT_LEN];    /* the literal, or "" */
+    float x, y, size;
+    int   align;                        /* 0 left, 1 center, 2 right */
+    unsigned color;
+    int   phase;                        /* 1-based; 0 = every phase */
+} ez2_screen_text;
+
+enum { EZ2_SCREEN_PRESS_NONE = 0, EZ2_SCREEN_PRESS_START, EZ2_SCREEN_PRESS_PLAYKEY, EZ2_SCREEN_PRESS_ANY };
 
 typedef struct ez2_screen_phase {
     char clip[EZ2_SCREEN_ROLE];         /* a clip role, "" = none */
@@ -113,6 +125,8 @@ typedef struct ez2_screen_spec {
     int  ntexture;
     ez2_screen_movie movie[EZ2_SCREEN_MOVIES];
     int  nmovie;
+    ez2_screen_text text[EZ2_SCREEN_TEXTS];
+    int  ntext;
     ez2_screen_phase phase[EZ2_SCREEN_PHASES];
     int  nphase;
     /* what an overlay refused, for the log: count of ignored timing keys */
@@ -151,6 +165,7 @@ const ez2_screen_clip    *ez2_screen_clip_get(const ez2_screen_spec *s, const ch
 const ez2_screen_sound   *ez2_screen_sound_get(const ez2_screen_spec *s, const char *role);
 const ez2_screen_texture *ez2_screen_texture_get(const ez2_screen_spec *s, const char *role);
 const ez2_screen_movie   *ez2_screen_movie_get(const ez2_screen_spec *s, const char *role);
+const ez2_screen_text    *ez2_screen_text_get(const ez2_screen_spec *s, const char *role);
 
 #ifdef __cplusplus
 }

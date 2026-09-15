@@ -479,6 +479,12 @@ asset they draw in `screens/select.ini`, `result.ini`, `ranking.ini` and
 `testmenu.ini`, keyed by the game path; `tools/screenroles.py` regenerates
 those four from the code.
 
+A theme may also INSERT screens of its own between the game's - a tutorial
+after the title, a hint over the first stage - through `screens/flow.ini`
+(`[insert.NAME]` / `[overlay.NAME]`, additive only; `ez2/flowspec.h`) and a
+custom manifest of clips, sounds and native text plates such as the shipped
+`screens/tutorial.ini`. The game's own sequence never changes.
+
 Press **F12** on any screen for the inspector (or start with `EZ2_INSPECT=1`):
 it lists every clip on screen with its game path and offset, the last inputs
 and the themes in force, and it reloads a clip whose file you save - a

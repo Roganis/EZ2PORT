@@ -960,6 +960,12 @@ void reset_chart_state(void)
 
 /* 0 played it, 1 something was wrong, 77 ctest's skip. The platform and the
  * audio device belong to the CALLER - they outlive any one chart. */
+/* The frame's drained events, kept for the flow file's overlay (screens.c),
+ * which is drawn after the field and dismissed by a press the game also
+ * sees. */
+static EzInputEvent g_overlay_ev[32];
+static int          g_overlay_events;
+
 int play_chart(const PlayOpts *o, PlayResult *res)
 {
     const char *exe = o->exe, *root = o->root, *chart_path = o->chart_path;
@@ -2321,6 +2327,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
 
         /* --- input --- */
         nev = ezInputEvents(ev, 32);
+        /* THE FLOW FILE'S OVERLAY (flow.c / screens.c): drawn at the end of
+         * this frame, dismissed by its own press - which the game still
+         * sees; a hint never eats a note. */
+        if (screen_overlay_live())
+            g_overlay_events = nev, memcpy(g_overlay_ev, ev, sizeof ev);
         for (i = 0; i < nev; i++) {
             int lane = -1;
             int fx_lane = 0;          /* an effector button playing a lane */
@@ -3506,6 +3517,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
 
         /* No "SPEED %d%%" flash: the effector panel's own digits are the
          * game's only readout (SCREEN-AUDIT.md 5.11). */
+        if (screen_overlay_live()) {
+            screen_overlay_frame(g_overlay_ev, g_overlay_events);
+            g_overlay_events = 0;
+        }
         ezEndFrame();
         /* Capture the LAST frame, not the first: at frame 1 the lead-in has
          * not elapsed and the field is empty, which looks like a broken

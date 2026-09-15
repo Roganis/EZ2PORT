@@ -1082,10 +1082,18 @@ tables_done:
                     continue;
                 }
                 g_credit.total_play += 1;    /* g_totalPlay++ (runGame) */
+                /* THE FLOW FILE'S INSERTS (flow.c): a custom screen after
+                 * the title / before the mode select, with the credit new. */
+                flow_new_credit();
+                if (!flow_run(root, 0, 0, 1, "title", auto_play ? 60 : frame_limit, shot) ||
+                    !flow_run(root, 0, 0, 0, "mode", auto_play ? 60 : frame_limit, shot))
+                    break;
                 if (!run_mode_select(root, mode_buf, sizeof mode_buf, shot,
                                      auto_play))
                     break;
                 smode = mode_buf;
+                if (!flow_run(root, smode, 0, 1, "mode", auto_play ? 60 : frame_limit, shot))
+                    break;
 
                 have_db = 0;
                 have_courses = 0;
@@ -1396,10 +1404,14 @@ tables_done:
                         song_arg = 0;
                         if (!pick.path[0])
                             out.quit = 1;
-                    } else if (!run_select(&page, &db, root, smode, &st, &pick,
+                    } else if (!flow_run(root, smode, ez2_session_stage(&sess), 0,
+                                         "select", passive_limit, shot) ||
+                               !run_select(&page, &db, root, smode, &st, &pick,
                                            frame_limit, shot, auto_play,
                                            ez2_session_stage(&sess),
-                                           ez2_session_rounds(&sess))) {
+                                           ez2_session_rounds(&sess)) ||
+                               !flow_run(root, smode, ez2_session_stage(&sess), 1,
+                                         "select", passive_limit, shot)) {
                         out.quit = 1;
                     }
                     break;
@@ -1436,8 +1448,17 @@ tables_done:
                     o.defer_rank = 1;
                     o.gauge_in   = carry_gauge;
                     reset_chart_state();
+                    if (!flow_run(root, smode, ez2_session_stage(&sess), 0, "play",
+                                  passive_limit, shot))
+                        out.quit = 1;
                     g_screen = "play"; trace_screen();
+                    flow_overlay_begin(root, smode, ez2_session_stage(&sess), "play");
                     played = play_chart(&o, &res) == 0;
+                    screen_overlay_end();
+                    if (!out.quit &&
+                        !flow_run(root, smode, ez2_session_stage(&sess), 1, "play",
+                                  passive_limit, shot))
+                        out.quit = 1;
                     /* The result's LV plate shows the SONG TABLE's
                      * difficulty - the number the select screen prints -
                      * not the chart .ini's [General] Level. Measured
@@ -1546,7 +1567,9 @@ tables_done:
                      * so is better than borrowing the wrong outcome. */
                     if (!run_result(&res, player, root, passive_limit, shot,
                                     ez2_session_stage(&sess),
-                                    ez2_session_rounds(&sess)))
+                                    ez2_session_rounds(&sess)) ||
+                        !flow_run(root, smode, ez2_session_stage(&sess), 1, "result",
+                                  passive_limit, shot))
                         out.quit = 1;
                     /* The radio runners' second runResult after the fourth
                      * stage, one player only (`countListA() != 2 &&
@@ -1567,7 +1590,9 @@ tables_done:
 
                 case EZ2_STEP_GAME_OVER:
                     puts("GAME OVER");
-                    if (!run_game_over(root, smode, passive_limit, shot))
+                    if (!flow_run(root, smode, ez2_session_stage(&sess), 0, "gameover",
+                                  passive_limit, shot) ||
+                        !run_game_over(root, smode, passive_limit, shot))
                         out.quit = 1;
                     break;
 
@@ -1691,10 +1716,13 @@ tables_done:
             if (ez2_session_result(&sess) == EZ2_END_STAGES_DONE) {
                 /* runCv2Mix's tail: `if (g_1b2ea28 != 0) game over` else
                  * the ending; every other runner runs the ending. */
-                if (rules.cv2 && last_failed)
+                if (rules.cv2 && last_failed) {
+                    flow_run(root, smode, 0, 0, "gameover", passive_limit, shot);
                     run_game_over(root, smode, passive_limit, shot);
-                else
+                } else {
+                    flow_run(root, smode, 0, 0, "ending", passive_limit, shot);
                     run_ending(root, smode, passive_limit, shot);
+                }
             }
             select_free(&st);
             free(page.entries);
