@@ -1,5 +1,10 @@
 # Modding tools - a review for later (written 2026-09-04)
 
+> **GATE LIFTED BY THE OWNER, 2026-09-15** - work on the theming support
+> has begun (2.1 first); the note below is kept for what it says about
+> building on a moving screen model. Outstanding at the lift: NEEDS-OWNER
+> items N, O and P, which are unrelated to skins.
+>
 > **NOT YET. Do not start any item here until the port is fully functional
 > with no open issues** - `SCREEN-AUDIT.md` closed, `SCREEN-ROADMAP.md`
 > landed, `GAMEPLAY-AUDIT.md` clean, `NEEDS-OWNER.md` empty and `./check.sh`
@@ -23,10 +28,12 @@ assets changed, and whatever else the port's own tools make interesting.
 
 ## 1. Where the port stands today (the evidence)
 
-* **Every format is read, none is written.** `ez2/str.c`, `ez2/scr.c`,
-  `ez2/abm.c` are parse-only and bulk-verified against the library (10,593
-  of 10,593 clips, 294 of 294 `SCR0` timelines, 62,201 of 62,201 textures -
-  README). `tools/ez2asset` converts *out* to PNG only.
+* **Every format is read; `.str` and `.scr` are now WRITTEN too** (2.1,
+  landed 2026-09-15: `ez2_str_write` / `ez2_scr_write`, byte-identical over
+  10,579 of 10,579 v148 clips and 302 of 302 `SCR0` scenes, checked by
+  `tools/ez2roundtrip.c` under `./check.sh`). `ez2/abm.c` has had a writer
+  since the HD pack. `tools/ez2asset` still converts *out* to PNG only; the
+  JSON forms are next.
 * **Screens are code, not data.** Each screen is a `run_*` function in
   `tools/ez2play.c` (`run_title` ~7971, `run_mode_select` ~8440,
   `run_select` ~3837, `run_result` ~4929, `run_warning` ~9540, ...). Each
@@ -61,7 +68,7 @@ what make them cheap.
   `.str.json`, `.scr` <-> `.scr.json`. `ez2asset` grows `to-json`,
   `from-json` and `png -> abm`.
 * **Acceptance test is the readers' own:** parse then write every file in
-  the library and require byte identity - all 10,593 clips, all 294 `SCR0`
+  the library and require byte identity - all 10,593 clips, all 302 `SCR0`
   timelines, every texture at every depth. Add it to `./check.sh` under the
   game-dependent group.
 * **Gotchas already known.** Floats must survive the round trip exactly -

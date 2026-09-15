@@ -141,6 +141,10 @@ target_link_libraries(ez2lanes PRIVATE ez2core)
 add_executable(ez2trace tools/ez2trace.c)
 target_link_libraries(ez2trace PRIVATE ez2core m)
 
+# The .str/.scr writers' acceptance test (MODDING.md 2.1): core only, no SDL.
+add_executable(ez2roundtrip tools/ez2roundtrip.c)
+target_link_libraries(ez2roundtrip PRIVATE ez2core)
+
 enable_testing()
 
 # --- platform layer ---------------------------------------------------------
@@ -588,6 +592,20 @@ ez2_core_test(test_hidbridge hid_bridge)
 
 ez2_core_test(test_strscr str_scr_parse)
 ez2_core_test(test_strplay str_player)
+ez2_core_test(test_strscrwrite str_scr_write)
+
+# THE WRITERS' ACCEPTANCE TEST IS THE READERS' OWN (MODDING.md 2.1): parse
+# then write every .str and .scr in the shipped library and require byte
+# identity - all of the v148 clips and all of the SCR0 scenes; the 14 clips
+# the writer converts to v148 by decision and the headerless scenes are
+# listed, not failed. Needs the game, so it skips itself (77) when EZ2_ROOT
+# is unset; the tool reads the root from the environment as ez2judge does.
+add_test(NAME str_scr_roundtrip COMMAND ez2roundtrip)
+set_tests_properties(str_scr_roundtrip PROPERTIES
+  SKIP_RETURN_CODE 77
+  ENVIRONMENT "EZ2_SKIP_IF_ABSENT=1"
+  PASS_REGULAR_EXPRESSION "roundtrip: ok"
+  FAIL_REGULAR_EXPRESSION "roundtrip: FAIL")
 
 ez2_core_test(test_chart chart_parse)
 

@@ -6,6 +6,7 @@
 #include "scr.h"
 #include "util.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,6 +19,8 @@ const char *ez2_scr_strerror(int err)
     case EZ2_SCR_ERR_TYPE:  return "unknown record type";
     case EZ2_SCR_ERR_TRUNC: return "a section runs past the end of the file";
     case EZ2_SCR_ERR_MEM:   return "out of memory";
+    case EZ2_SCR_ERR_UNWRITABLE: return "no writable form for this scene";
+    case EZ2_SCR_ERR_IO:    return "cannot write the file";
     default:                return "unknown error";
     }
 }
@@ -116,9 +119,11 @@ static int rec_name_off(unsigned int type)
     }
 }
 
+/* `deco` is the 28 parameter bytes of a type-4/5 record (scr.h), or null. */
 static int push_event(ez2_scr *out, int *cap, unsigned int tick,
                       unsigned int type, int section,
-                      const unsigned char *name, size_t namelen)
+                      const unsigned char *name, size_t namelen,
+                      const unsigned char *deco)
 {
     ez2_scr_event *e;
 
@@ -138,6 +143,10 @@ static int push_event(ez2_scr *out, int *cap, unsigned int tick,
         namelen = EZ2_SCR_NAME - 1;
     memcpy(e->name, name, namelen);
     e->name[namelen] = 0;
+    if (deco)
+        memcpy(e->deco, deco, sizeof e->deco);
+    else
+        memset(e->deco, 0, sizeof e->deco);
     return 1;
 }
 
@@ -191,10 +200,11 @@ static int parse_sections(const unsigned char *d, size_t n, ez2_scr *out,
                 size_t room = (size_t)size - (size_t)noff;
                 while (len < room && nm[len] != 0)
                     len++;
-                if (!push_event(out, cap, tick, type, sec, nm, len))
+                if (!push_event(out, cap, tick, type, sec, nm, len,
+                                noff == 36 ? d + o + 8 : 0))
                     return EZ2_SCR_ERR_MEM;
             } else if (!push_event(out, cap, tick, type, sec,
-                                   (const unsigned char *)"", 0)) {
+                                   (const unsigned char *)"", 0, 0)) {
                 return EZ2_SCR_ERR_MEM;
             }
             o += (size_t)size;
@@ -235,6 +245,8 @@ int ez2_scr_parse(const unsigned char *data, size_t n, ez2_scr *out)
         return EZ2_SCR_ERR_MEM;
 
     if (out->has_magic || out->is_vcqf) {
+        out->head[0] = ez2_rd32(data + 4);
+        out->head[1] = out->is_vcqf ? 0 : ez2_rd32(data + 8);
         rc = parse_sections(data, n, out, &cap, out->is_vcqf ? 8 : 12);
         if (rc != EZ2_SCR_OK) {
             ez2_scr_free(out);
@@ -262,7 +274,7 @@ int ez2_scr_parse(const unsigned char *data, size_t n, ez2_scr *out)
             continue;
 
         if (!push_event(out, &cap, ez2_rd32(data + o - 8), type, -1,
-                        data + o, len)) {
+                        data + o, len, 0)) {
             ez2_scr_free(out);
             return EZ2_SCR_ERR_MEM;
         }
@@ -273,6 +285,133 @@ int ez2_scr_parse(const unsigned char *data, size_t n, ez2_scr *out)
         ez2_scr_free(out);
         return EZ2_SCR_ERR_EMPTY;
     }
+    return EZ2_SCR_OK;
+}
+
+/* ---- the writer ----------------------------------------------------------- */
+
+static void wr32(unsigned char *p, unsigned int v)
+{
+    p[0] = (unsigned char)v;         p[1] = (unsigned char)(v >> 8);
+    p[2] = (unsigned char)(v >> 16); p[3] = (unsigned char)(v >> 24);
+}
+
+/* WHAT THE AUTHORING TOOL PUTS IN THE SECTION'S `size` WORD, which is not
+ * what the engine advances by. Every one of the library's 2,940 section
+ * headers sums its records with 8 / 136 / 144 - the 144 for a type-4/5 record
+ * that actually occupies 164 bytes, as if the tool sized it as a type-2/3
+ * record plus its 8-byte tail and forgot the 20-byte gap before the name. It
+ * is only VISIBLE in the 23 sections that hold such a record (scr.h), but
+ * the arithmetic is uniform, so a writer that summed the true sizes would
+ * break byte identity on those 13 files and would not be what the tool
+ * writes. The engine never reads the word (it overwrites it with a pointer),
+ * so reproducing the wrong number costs nothing at runtime. */
+static unsigned int rec_size_as_authored(unsigned int type)
+{
+    return (type == 4 || type == 5) ? 144 : (unsigned int)rec_size(type);
+}
+
+int ez2_scr_encode(const ez2_scr *s, unsigned char **out, size_t *n)
+{
+    size_t total, o, start;
+    unsigned char *d;
+    int i, sec;
+
+    if (s == 0 || out == 0 || n == 0)
+        return EZ2_SCR_ERR_UNWRITABLE;
+    /* A headerless scene's events carry no section (they were found by
+     * scanning for names), and the 1st format is a different file entirely
+     * (scr.h): there is nothing to lay them into. */
+    if (!s->has_magic && !s->is_vcqf)
+        return EZ2_SCR_ERR_UNWRITABLE;
+    if (s->count < 0 || (s->count > 0 && s->events == 0))
+        return EZ2_SCR_ERR_UNWRITABLE;
+
+    start = s->is_vcqf ? 8 : 12;
+    total = start + EZ2_SCR_SECTIONS * 8;
+    for (i = 0; i < s->count; i++) {
+        const ez2_scr_event *e = &s->events[i];
+        int size = rec_size(e->type);
+
+        if (size == 0)
+            return EZ2_SCR_ERR_TYPE;
+        if (e->section < 0 || e->section >= EZ2_SCR_SECTIONS)
+            return EZ2_SCR_ERR_UNWRITABLE;
+        total += (size_t)size;
+    }
+
+    /* calloc: a name's 128-byte field is zero past its NUL in every shipped
+     * record, and a control record's tail does not exist. */
+    d = (unsigned char *)calloc(total, 1);
+    if (d == 0)
+        return EZ2_SCR_ERR_MEM;
+
+    memcpy(d, s->is_vcqf ? "VCQF" : "SCR0", 4);
+    wr32(d + 4, s->head[0]);
+    if (!s->is_vcqf)
+        wr32(d + 8, s->head[1]);
+    o = start;
+
+    /* Ten passes over the event list, one per section, keep the events in
+     * the order the file listed them - which is the order the sequencer's
+     * cursor walks (scr.h) - without asking the caller to sort. */
+    for (sec = 0; sec < EZ2_SCR_SECTIONS; sec++) {
+        unsigned char *hdr = d + o;
+        unsigned int count = 0, size = 0;
+
+        o += 8;
+        for (i = 0; i < s->count; i++) {
+            const ez2_scr_event *e = &s->events[i];
+            int rsz, noff;
+
+            if (e->section != sec)
+                continue;
+            rsz  = rec_size(e->type);
+            noff = rec_name_off(e->type);
+            wr32(d + o, e->tick);
+            wr32(d + o + 4, e->type);
+            if (noff) {
+                size_t len = strlen(e->name);
+                if (len > EZ2_SCR_NAME - 1)
+                    len = EZ2_SCR_NAME - 1;
+                memcpy(d + o + noff, e->name, len);
+            }
+            if (noff == 36)
+                memcpy(d + o + 8, e->deco, sizeof e->deco);
+            o += (size_t)rsz;
+            count++;
+            size += rec_size_as_authored(e->type);
+        }
+        wr32(hdr, size);
+        wr32(hdr + 4, count);
+    }
+
+    *out = d;
+    *n = total;
+    return EZ2_SCR_OK;
+}
+
+int ez2_scr_write(const char *path, const ez2_scr *s)
+{
+    unsigned char *d;
+    size_t n, put;
+    FILE *f;
+    int rc;
+
+    if (path == 0)
+        return EZ2_SCR_ERR_IO;
+    rc = ez2_scr_encode(s, &d, &n);
+    if (rc != EZ2_SCR_OK)
+        return rc;
+    f = fopen(path, "wb");
+    if (f == 0) {
+        free(d);
+        return EZ2_SCR_ERR_IO;
+    }
+    put = fwrite(d, 1, n, f);
+    free(d);
+    if (fclose(f) != 0 || put != n)
+        return EZ2_SCR_ERR_IO;
     return EZ2_SCR_OK;
 }
 

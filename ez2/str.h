@@ -130,13 +130,35 @@ int  ez2_str_cell(const ez2_str_layer *la, int frame, int count);
 int  ez2_str_parse(const unsigned char *data, size_t n, ez2_str *out);
 void ez2_str_free(ez2_str *s);
 
+/* THE WRITER, AND IT WRITES v148 ONLY (MODDING.md section 5, decision 4).
+ *
+ * `ez2_str_encode` lays the clip out as a v148 file in a malloc'd buffer the
+ * caller frees; `ez2_str_write` does the same to a path. A clip that came in
+ * as v148 comes out BYTE-IDENTICAL - verified over the whole library by
+ * tools/ez2roundtrip.c, and it can be, because the reader drops nothing: the
+ * 16 header pad bytes are zero in all 10,579 files, every 128-byte texture
+ * name is zero past its NUL, and no file carries a byte after its last key.
+ * An `ascii` or `legacy` clip is written as v148 too and is therefore NOT
+ * byte-identical to its source - the engine reads the result the same way,
+ * which is what a mod needs; the 14 such files are excluded from the identity
+ * test by variant. A VCMF clip is refused (EZ2_STR_ERR_UNWRITABLE): the
+ * reader rescaled it into EZ2's screen and masked its frametypes, and the
+ * cabinet has no reader for it anyway.
+ *
+ * Floats are written as their bits. Counts are checked against the reader's
+ * own limits, so what this writes always parses back. */
+int  ez2_str_encode(const ez2_str *s, unsigned char **out, size_t *n);
+int  ez2_str_write(const char *path, const ez2_str *s);
+
 enum ez2_str_err {
     EZ2_STR_OK        =  0,
     EZ2_STR_ERR_SHORT = -1,
     EZ2_STR_ERR_MAGIC = -2,   /* no variant's header fits */
     EZ2_STR_ERR_COUNT = -3,   /* a count is implausible */
     EZ2_STR_ERR_TRUNC = -4,   /* the body runs past the end of the file */
-    EZ2_STR_ERR_MEM   = -5
+    EZ2_STR_ERR_MEM   = -5,
+    EZ2_STR_ERR_UNWRITABLE = -6,   /* the writer has no form for this clip */
+    EZ2_STR_ERR_IO    = -7    /* the file could not be created or written */
 };
 
 const char *ez2_str_strerror(int err);
