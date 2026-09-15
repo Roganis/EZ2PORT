@@ -824,6 +824,19 @@ ez2_bga_clip *screen_clip_open(const struct ez2_screen_spec *s, const char *root
  * literal the code was written with (the manifest's, or the literal). */
 struct ez2_screen_spec *screen_spec_reload(struct ez2_screen_spec *old, const char *file);
 const char  *screen_role_ref(const struct ez2_screen_spec *s, const char *literal);
+/* An overlay on the play screen (screens.c): a custom manifest's first phase
+ * drawn each frame until its press or ticks. */
+int  screen_overlay_begin(const char *root, const char *mode_name, const char *file);
+void screen_overlay_frame(const EzInputEvent *ev, int nev);
+int  screen_overlay_live(void);
+void screen_overlay_end(void);
+/* THE FLOW FILE (flow.c, ez2/flowspec.h): custom screens inserted at the
+ * session's points, and overlays on the play. flow_run returns 0 only when
+ * the window closed. */
+int  flow_run(const char *root, const char *mode_name, int stage, int after,
+              const char *point, int frame_limit, const char *shot);
+int  flow_overlay_begin(const char *root, const char *mode_name, int stage, const char *point);
+void flow_new_credit(void);
 EzSound     *screen_sound_open(const struct ez2_screen_spec *s, const char *root, const char *mode_name, const char *role, const char *fallback);
 int run_result(const PlayResult *r, const char *player, const char *root_for_result, int frame_limit, const char *shot, int stage, int rounds);
 int run_clip_screen(ez2_bga_clip *clip, const char *sound_path, int hold, int skippable, int frame_limit, const char *shot, const char *credit_root);

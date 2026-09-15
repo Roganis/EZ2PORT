@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { S_NONE, S_SCREEN, S_CLIP, S_SOUND, S_TEXTURE, S_MOVIE, S_PHASE };
+enum { S_NONE, S_SCREEN, S_CLIP, S_SOUND, S_TEXTURE, S_MOVIE, S_TEXT, S_PHASE };
 
 static int yes(const char *v)
 {
@@ -100,6 +100,16 @@ const ez2_screen_movie *ez2_screen_movie_get(const ez2_screen_spec *s, const cha
         for (i = 0; i < s->nmovie; i++)
             if (role_eq(s->movie[i].role, role))
                 return &s->movie[i];
+    return 0;
+}
+
+const ez2_screen_text *ez2_screen_text_get(const ez2_screen_spec *s, const char *role)
+{
+    int i;
+    if (s && role)
+        for (i = 0; i < s->ntext; i++)
+            if (role_eq(s->text[i].role, role))
+                return &s->text[i];
     return 0;
 }
 
@@ -221,6 +231,35 @@ static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v
         if (strncmp(k, "path.", 5) == 0) { set_variant(mv->path, &mv->npath, k + 5, v); return 1; }
         return 0;
     }
+    if (sec == S_TEXT) {
+        /* A THEME MAY PLACE AND STYLE A PLATE, NEVER WORD IT (decision 8):
+         * the words are the language layer's. */
+        ez2_screen_text *t = (ez2_screen_text *)ez2_screen_text_get(s, role);
+        if (!t) {
+            if (art_only || s->ntext >= EZ2_SCREEN_TEXTS)
+                { if (art_only) s->refused++; return 0; }
+            t = &s->text[s->ntext++];
+            snprintf(t->role, sizeof t->role, "%s", role);
+            t->size = 16.0f;
+            t->color = 0xffffffffu;
+        }
+        if (ez2_ci_equal(k, "string") || ez2_ci_equal(k, "text") || ez2_ci_equal(k, "phase")) {
+            if (art_only) { s->refused++; return 0; }
+            if (ez2_ci_equal(k, "string"))     snprintf(t->key, sizeof t->key, "%s", v);
+            else if (ez2_ci_equal(k, "text"))  snprintf(t->text, sizeof t->text, "%s", v);
+            else                               t->phase = atoi(v);
+            return 1;
+        }
+        if (ez2_ci_equal(k, "x"))     { t->x = (float)atof(v); return 1; }
+        if (ez2_ci_equal(k, "y"))     { t->y = (float)atof(v); return 1; }
+        if (ez2_ci_equal(k, "size"))  { t->size = (float)atof(v); return 1; }
+        if (ez2_ci_equal(k, "align")) {
+            t->align = ez2_ci_equal(v, "center") ? 1 : ez2_ci_equal(v, "right") ? 2 : 0;
+            return 1;
+        }
+        if (ez2_ci_equal(k, "color")) { t->color = (unsigned)strtoul(v, 0, 16); return 1; }
+        return 0;
+    }
     if (sec == S_PHASE) {
         ez2_screen_phase *p;
         int idx = atoi(role);
@@ -237,6 +276,7 @@ static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v
         else if (ez2_ci_equal(k, "press"))
             p->press = ez2_ci_equal(v, "start") ? EZ2_SCREEN_PRESS_START
                      : ez2_ci_equal(v, "playkey") ? EZ2_SCREEN_PRESS_PLAYKEY
+                     : ez2_ci_equal(v, "any") ? EZ2_SCREEN_PRESS_ANY
                      : EZ2_SCREEN_PRESS_NONE;
         else if (ez2_ci_equal(k, "press_leaves")) p->press_leaves = yes(v);
         else if (ez2_ci_equal(k, "fade_at")) p->fade_at = atoi(v);
@@ -277,6 +317,7 @@ static int walk(const char *text, size_t n, ez2_screen_spec *s, int art_only)
             else if (ez2_ci_equal(line + 1, "sound"))    sec = S_SOUND;
             else if (ez2_ci_equal(line + 1, "texture"))  sec = S_TEXTURE;
             else if (ez2_ci_equal(line + 1, "movie"))    sec = S_MOVIE;
+            else if (ez2_ci_equal(line + 1, "text"))     sec = S_TEXT;
             else if (ez2_ci_equal(line + 1, "phase"))    sec = S_PHASE;
             else sec = S_NONE;
             if (role[0] == 0 && sec != S_SCREEN)
@@ -319,7 +360,7 @@ int ez2_screenspec_parse(const char *text, size_t n, ez2_screen_spec *out)
     memset(out, 0, sizeof *out);
     walk(text, n, out, 0);
     return out->nphase >= 1 || out->nclip > 0 || out->nsound > 0 ||
-           out->ntexture > 0 || out->nmovie > 0;
+           out->ntexture > 0 || out->nmovie > 0 || out->ntext > 0;
 }
 
 int ez2_screenspec_load(const char *path, ez2_screen_spec *out)

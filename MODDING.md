@@ -190,7 +190,22 @@ the eyecatch (the song select's own tail).
   manifest cannot say; a mod overrides a manifest the same way it overrides
   a clip.
 
-### 2.5 A flow file and a custom screen type
+### 2.5 A flow file and a custom screen type   [LANDED 2026-09-15 - ez2/flowspec.h, tools/ez2play/flow.c]
+
+THE FLOW ITSELF STAYS THE SESSION MACHINE (decision 1): no file changes
+which screen follows which. What `screens/flow.ini` holds is ADDITIVE -
+`[insert.NAME]` with `screen = <manifest>`, `before = / after =` one of
+title, mode, select, play, result, gameover, ending, `when =` solo | duo |
+credited | freeplay | first_stage | later_stage | mode:<name>, `once =`
+process | credit | never - and `[overlay.NAME]` with `on = play`, drawn
+over the field by the play loop until its press or ticks. The port's file
+ships empty of inserts and a theme's ADDS to it; faithful mode reads none.
+A CUSTOM SCREEN is a manifest of the runner's vocabulary plus `[text.N]`
+native plates (`string =` a strings-file key, translated for free, or
+`text =` a literal; x, y, size, align, color, phase) and `press = any`;
+`screens/tutorial.ini` is the shipped example, inserted by nothing until a
+flow file names it. A theme may place and style a plate, never word it
+(decision 8).
 
 * `flow.ini`: which screen follows which, with the conditions the original
   has (credit gate, seat count, mode). A mod inserts a screen between two

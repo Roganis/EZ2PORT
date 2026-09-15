@@ -32,6 +32,7 @@ add_library(ez2core STATIC
   ez2/theme.c
   ez2/scenetrace.c
   ez2/screenspec.c
+  ez2/flowspec.c
   ez2/abm.c
   ez2/dds.c
   ez2/str.c
@@ -221,6 +222,8 @@ add_custom_target(ez2_screens ALL
           ${CMAKE_CURRENT_SOURCE_DIR}/screens/result.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/screens/ranking.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/screens/testmenu.ini
+          ${CMAKE_CURRENT_SOURCE_DIR}/screens/flow.ini
+          ${CMAKE_CURRENT_SOURCE_DIR}/screens/tutorial.ini
           ${CMAKE_CURRENT_BINARY_DIR}/screens
   COMMENT "screens/*.ini -> the output folder")
 
@@ -309,6 +312,8 @@ function(ez2_dropin_target)
                ${CMAKE_CURRENT_SOURCE_DIR}/screens/result.ini
                ${CMAKE_CURRENT_SOURCE_DIR}/screens/ranking.ini
                ${CMAKE_CURRENT_SOURCE_DIR}/screens/testmenu.ini
+               ${CMAKE_CURRENT_SOURCE_DIR}/screens/flow.ini
+               ${CMAKE_CURRENT_SOURCE_DIR}/screens/tutorial.ini
                ${stage}/screens)
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/dropin-README.txt.in
                  ${stage}/README.txt COPYONLY)
@@ -478,6 +483,7 @@ if(SDL3_FOUND)
     tools/ez2play/main.c tools/ez2play/core.c tools/ez2play/play.c
     tools/ez2play/select.c tools/ez2play/title.c tools/ez2play/result.c
   tools/ez2play/screens.c
+  tools/ez2play/flow.c
     tools/ez2play/clips.c tools/ez2play/ranking.c tools/ez2play/testmenu.c)
   add_dependencies(ez2play ez2_version)
   target_include_directories(ez2play PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
@@ -761,6 +767,7 @@ endif()
 ez2_core_test(test_vfs vfs_resolve)
 ez2_core_test(test_theme theme_overlay)
 ez2_core_test(test_screenspec screen_manifest)
+ez2_core_test(test_flowspec flow_file)
 
 ez2_core_test(test_session session_flow)
 

@@ -18,6 +18,8 @@
 #include "../../ez2/screenspec.h"
 #include "../../ez2/util.h"
 #include "../../platform/common/ezinspect.h"
+#include "../../ez2/textspec.h"
+#include "../../ez2/ttf.h"
 
 #include <stdlib.h>
 
@@ -204,30 +206,86 @@ const char *screen_role_ref(const ez2_screen_spec *s, const char *literal)
     return p ? p : literal;
 }
 
-int run_screen_spec(const char *root, const char *mode_name, const char *file,
-                    int frame_limit, const char *shot)
+/* ---- native text plates ------------------------------------------------- */
+
+/* A plate rendered once with the port's face (ez2/ttf.h, the same rule as
+ * core.c's conversion screen): white ink, the alpha from the ink, in a
+ * screen-wide strip whose top is the plate's y. The words are the strings
+ * file's for `string`, else the literal. 0 when no face is installed - the
+ * caller then prints the pixel font. */
+typedef struct { EzTexture *tex; int h; const char *words; } TextPlate;
+
+static const char *plate_words(const ez2_screen_text *t)
 {
-    static ez2_screen_spec spec;            /* too big for the stack */
-    ez2_bga_clip *clip[EZ2_SCREEN_CLIPS] = { 0 };
-    EzSound *snd[EZ2_SCREEN_SOUNDS] = { 0 };
+    const char *s = t->key[0] ? ez2_textspec_string(t->key) : 0;
+    return s && s[0] ? s : t->text;
+}
+
+static void plate_render(const ez2_screen_text *t, TextPlate *out)
+{
+    static char font[1024];
+    static int have_font = -1;
+    int W = 640, H = (int)(t->size * 2.0f) + 8, i, ax;
+    unsigned char *rgb, *rgba;
+
+    memset(out, 0, sizeof *out);
+    out->words = plate_words(t);
+    out->h = H;
+    if (!out->words || !out->words[0])
+        return;
+    if (have_font < 0)
+        have_font = ez2_ttf_find(font, sizeof font) ? 1 : 0;
+    if (!have_font)
+        return;
+    rgb = (unsigned char *)calloc((size_t)W * (size_t)H * 3, 1);
+    rgba = (unsigned char *)malloc((size_t)W * (size_t)H * 4);
+    if (!rgb || !rgba) { free(rgb); free(rgba); return; }
+    ax = (int)t->x;
+    if (ez2_ttf_render_at(font, out->words, rgb, W, H, ax, H - (int)(t->size * 0.5f) - 4,
+                          t->size, t->align == 1 ? 1 : t->align == 2 ? 0 : 2)) {
+        for (i = 0; i < W * H; i++) {
+            rgba[i * 4 + 0] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 255;
+            rgba[i * 4 + 3] = rgb[i * 3];
+        }
+        out->tex = ezTextureFromPixels(rgba, W, H);
+    }
+    free(rgb);
+    free(rgba);
+}
+
+static void plate_draw(const ez2_screen_text *t, const TextPlate *p)
+{
+    if (p->tex)
+        draw_texture(p->tex, 0.0f, t->y, 640.0f, (float)p->h, t->color);
+    else if (p->words && p->words[0])
+        ezDrawText((int)t->x - (t->align == 1 ? (int)strlen(p->words) * 4 : 0),
+                   (int)t->y, p->words, t->color);
+}
+
+/* Open a spec's clips (the cells filled), sounds and plates - shared by the
+ * screen runner and the play overlay. Returns how many clips opened. */
+typedef struct {
+    ez2_bga_clip *clip[EZ2_SCREEN_CLIPS];
+    EzSound      *snd[EZ2_SCREEN_SOUNDS];
+    TextPlate     plate[EZ2_SCREEN_TEXTS];
+} SpecAssets;
+
+static int assets_open(const ez2_screen_spec *spec, SpecAssets *a,
+                       const char *root, const char *mode_name)
+{
     const char *fam = family_of(mode_name);
     ez2_mode m = mode_name ? ez2_mode_from_name(mode_name) : EZ2_MODE_UNKNOWN;
-    int i, opened = 0, frames = 0, age = 0, phase = 0, level = 255, fading = 0;
-    int rc;
+    int i, opened = 0;
 
-    if (!screen_spec_for(file, &spec) || spec.nphase < 1)
-        return -1;                                  /* no manifest: the caller's C */
-
-    g_screen = spec.name[0] ? spec.name : "clip"; trace_screen();
-
-    for (i = 0; i < spec.nclip; i++) {
-        const ez2_screen_clip *c = &spec.clip[i];
+    memset(a, 0, sizeof *a);
+    for (i = 0; i < spec->nclip; i++) {
+        const ez2_screen_clip *c = &spec->clip[i];
         const char *ref = ez2_screen_variant_path(c->path, c->npath, fam);
         char path[2048];
         int k;
 
         if (!ref || !ez2_vfs_resolve(root, ref, path, sizeof path) ||
-            (clip[i] = ez2_bga_clip_open(path)) == 0)
+            (a->clip[i] = ez2_bga_clip_open(path)) == 0)
             continue;
         opened++;
         for (k = 0; k < c->ncell; k++) {
@@ -243,16 +301,74 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
             } else {
                 snprintf(img, sizeof img, "%s", c->cell[k].path);
             }
-            ez2_bga_clip_set_texture(clip[i], c->cell[k].layer, 0, img);
+            ez2_bga_clip_set_texture(a->clip[i], c->cell[k].layer, 0, img);
         }
     }
-    if (opened == 0) {
+    for (i = 0; i < spec->nsound; i++)
+        a->snd[i] = open_sound(root, ez2_screen_variant_path(spec->sound[i].path,
+                                                             spec->sound[i].npath, fam));
+    for (i = 0; i < spec->ntext; i++)
+        plate_render(&spec->text[i], &a->plate[i]);
+    return opened;
+}
+
+static void assets_free(SpecAssets *a)
+{
+    int i;
+    for (i = 0; i < EZ2_SCREEN_SOUNDS; i++)
+        if (a->snd[i]) { ezSoundStop(a->snd[i]); ezSoundFree(a->snd[i]); }
+    for (i = 0; i < EZ2_SCREEN_CLIPS; i++)
+        ez2_bga_clip_free(a->clip[i]);
+    for (i = 0; i < EZ2_SCREEN_TEXTS; i++)
+        if (a->plate[i].tex) ezTextureFree(a->plate[i].tex);
+}
+
+/* The plates of a phase (1-based), and the ones for every phase. */
+static void plates_draw(const ez2_screen_spec *spec, const SpecAssets *a, int phase1)
+{
+    int i;
+    for (i = 0; i < spec->ntext; i++)
+        if (spec->text[i].phase == 0 || spec->text[i].phase == phase1)
+            plate_draw(&spec->text[i], &a->plate[i]);
+}
+
+static int press_matches(const ez2_screen_phase *ph, const EzInputEvent *e)
+{
+    if (!e->down)
+        return 0;
+    if (ph->press == EZ2_SCREEN_PRESS_ANY)
+        return 1;
+    if (ph->press == EZ2_SCREEN_PRESS_PLAYKEY)
+        return any_play_key(e);
+    if (ph->press == EZ2_SCREEN_PRESS_START)
+        return e->channel == EZ_IN_START || e->channel == EZ_IN_P2_START;
+    return 0;
+}
+
+int run_screen_spec(const char *root, const char *mode_name, const char *file,
+                    int frame_limit, const char *shot)
+{
+    static ez2_screen_spec spec;            /* too big for the stack */
+    static SpecAssets a;
+    ez2_bga_clip **clip = a.clip;
+    EzSound **snd = a.snd;
+    int i, opened, frames = 0, age = 0, phase = 0, level = 255, fading = 0;
+    int rc;
+
+    if (!screen_spec_for(file, &spec) || spec.nphase < 1)
+        return -1;                                  /* no manifest: the caller's C */
+
+    g_screen = spec.name[0] ? spec.name : "clip"; trace_screen();
+
+    opened = assets_open(&spec, &a, root, mode_name);
+    /* A screen of clips with none of them found is skipped, as the C screens
+     * skip theirs; a custom screen of plates alone has nothing to miss. */
+    if (opened == 0 && spec.nclip > 0) {
         printf("(%s: clip missing - skipped)\n", spec.name);
+        assets_free(&a);
         return 1;
     }
-    for (i = 0; i < spec.nsound; i++)
-        snd[i] = open_sound(root, ez2_screen_variant_path(spec.sound[i].path,
-                                                          spec.sound[i].npath, fam));
+    (void)i;
 
     /* the first phase's sound starts with the screen */
     phase_sound(&spec, snd, 0);
@@ -276,6 +392,7 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
                 f = pc->hold ? n - 1 : f;
             ez2_bga_clip_draw_at(cur, f, pc->x, pc->y);
         }
+        plates_draw(&spec, &a, phase + 1);
         if (spec.credit)
             credit_plate_draw(root);
         if (fading)
@@ -290,13 +407,9 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
         nev = menu_events(ev, 32, TT_NONE);
         if (spec.coins)
             credit_pump(ev, nev);
-        for (k = 0; k < nev; k++) {
-            if (ph->press == EZ2_SCREEN_PRESS_PLAYKEY && any_play_key(&ev[k]))
+        for (k = 0; k < nev; k++)
+            if (press_matches(ph, &ev[k]))
                 pressed = 1;
-            else if (ph->press == EZ2_SCREEN_PRESS_START && ev[k].down &&
-                     ev[k].channel == EZ_IN_START)
-                pressed = 1;
-        }
 
         done = !cur || n <= 0 || age >= n;
         if (!fading) {
@@ -338,9 +451,76 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
         frame_pace();
     }
     rc = ezPlatformPump();
-    for (i = 0; i < EZ2_SCREEN_SOUNDS; i++)
-        if (snd[i]) { ezSoundStop(snd[i]); ezSoundFree(snd[i]); }
-    for (i = 0; i < EZ2_SCREEN_CLIPS; i++)
-        ez2_bga_clip_free(clip[i]);
+    assets_free(&a);
+    (void)clip; (void)snd;
     return rc;
+}
+
+/* ---- an overlay on the play screen (ez2/flowspec.h's [overlay.*]) --------
+ *
+ * The same manifest, its FIRST phase only, drawn over the play field each
+ * frame by the play loop: the phase's clip at its age, the plates, until
+ * the phase's press or its ticks. No sound, no fade, no credit plate - it is
+ * a hint over a game in progress, and it never touches the game. */
+static struct {
+    ez2_screen_spec *spec;
+    SpecAssets a;
+    int age, live;
+} g_ov;
+
+int screen_overlay_begin(const char *root, const char *mode_name, const char *file)
+{
+    screen_overlay_end();
+    g_ov.spec = screen_spec_reload(0, file);
+    if (!g_ov.spec || g_ov.spec->nphase < 1) {
+        free(g_ov.spec);
+        g_ov.spec = 0;
+        return 0;
+    }
+    assets_open(g_ov.spec, &g_ov.a, root, mode_name);
+    g_ov.age = 0;
+    g_ov.live = 1;
+    return 1;
+}
+
+void screen_overlay_frame(const EzInputEvent *ev, int nev)
+{
+    const ez2_screen_phase *ph;
+    const ez2_screen_clip *pc;
+    ez2_bga_clip *cur;
+    int k, n;
+
+    if (!g_ov.live)
+        return;
+    ph = &g_ov.spec->phase[0];
+    pc = ez2_screen_clip_get(g_ov.spec, ph->clip);
+    cur = pc ? g_ov.a.clip[pc - g_ov.spec->clip] : 0;
+    n = cur ? ez2_bga_clip_frames(cur) : 0;
+    if (cur && n > 0) {
+        int f = g_ov.age;
+        if (f >= n)
+            f = pc->hold ? n - 1 : f;
+        ez2_bga_clip_draw_at(cur, f, pc->x, pc->y);
+    }
+    plates_draw(g_ov.spec, &g_ov.a, 1);
+    g_ov.age++;
+    for (k = 0; k < nev; k++)
+        if (g_ov.age > ph->min_ticks && press_matches(ph, &ev[k]))
+            g_ov.live = 0;
+    if (ph->end_ticks > 0 && g_ov.age >= ph->end_ticks)
+        g_ov.live = 0;
+    if (ph->end_done && n > 0 && g_ov.age >= n && g_ov.age >= ph->min_ticks)
+        g_ov.live = 0;
+}
+
+int screen_overlay_live(void) { return g_ov.live; }
+
+void screen_overlay_end(void)
+{
+    if (g_ov.spec) {
+        assets_free(&g_ov.a);
+        free(g_ov.spec);
+        g_ov.spec = 0;
+    }
+    g_ov.live = 0;
 }
