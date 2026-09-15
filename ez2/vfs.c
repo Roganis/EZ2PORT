@@ -169,6 +169,21 @@ static int theme_first(const char *dir, const char *ref, char *out, size_t n)
         return 0;
     in_theme = 1;
     hit = ez2_theme_find(full, out, n);
+    /* A THEME MAY CARRY A CLIP AS ITS JSON FORM (ez2/clipjson.h, MODDING.md
+     * 2.2): `NAME.str.json` stands in for `NAME.str`, `NAME.scr.json` for
+     * `NAME.scr`, and the readers recognise the text when they open it - so
+     * an author never touches the binary layout. The JSON is looked for only
+     * where the binary was not found, in the same theme walk. */
+    if (!hit) {
+        size_t len = strlen(full);
+        if (len > 4 && (ez2_ci_equal(full + len - 4, ".str") ||
+                        ez2_ci_equal(full + len - 4, ".scr")) &&
+            len + 6 < sizeof full) {
+            char json[4096];
+            snprintf(json, sizeof json, "%s.json", full);
+            hit = ez2_theme_find(json, out, n);
+        }
+    }
     in_theme = 0;
     /* EZ2_TRACE_THEME=1: every redirect, for whoever is building a theme
      * and wants to see it take. */

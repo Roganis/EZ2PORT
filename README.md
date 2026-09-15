@@ -464,6 +464,14 @@ mode (`EZ2_FAITHFUL=1`, and every oracle run) registers no theme at all.
 `MODDING.md` section 5 has the rules, and `.str`/`.scr` clips can be written
 back byte-exact (`tools/ez2roundtrip.c` proves the writers over the library).
 
+The flavour screens - the boot warning, the short warning, the mode intro,
+the ranking's interlude, GAME OVER and the ENDING - are manifests under
+`screens/` beside the executable (`ez2/screenspec.h` has the vocabulary). A
+theme's `screens/<name>.ini` replaces their clips, cells, offsets and sounds;
+their ticks and keys are the port's and a theme's copy of them is ignored.
+A theme may ship a clip as text: `NAME.str.json` (from `ez2asset to-json`)
+stands in for `NAME.str`, and the same for `.scr`.
+
 ## Native text
 
 The select's category strip, the version badge under a title, the stage
