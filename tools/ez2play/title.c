@@ -509,6 +509,11 @@ int run_title(const char *root, const char *exe, const char *shot,
     /* --title-probe's tally: how the frame's luminance moved. */
     int luma_prev = -1, luma_min = 256, luma_max = -1;
     int luma_jumps = 0, luma_read = 0;
+    /* The one frame the coin intro is drawn PAST its end, at its frame 0
+       (below): a single dark frame the original also shows, and one the
+       jump detector must not count - it is a step of ~60%, twice the
+       colour-key threshold, and it is the cabinet's own picture. */
+    int intro_reset_frame = -1;
     /* Counted only while the screen is IDLE - before START. That is the
        window where the ONLY thing moving is the background chart cycling
        its cells, so it isolates the animation from the closing chart and
@@ -699,6 +704,8 @@ int run_title(const char *root, const char *exe, const char *shot,
             int cn = ez2_bga_clip_frames(coin_intro);
 
             ez2_bga_clip_draw(coin_intro, coin_intro_frame < cn ? coin_intro_frame : 0);
+            if (coin_intro_frame == cn)
+                intro_reset_frame = frames;
             coin_intro_frame++;
         }
         if (logo && ez2_bga_clip_frames(logo) > 0)
@@ -752,7 +759,9 @@ int run_title(const char *root, const char *exe, const char *shot,
                        darkens on purpose) and only after the fade-IN has
                        finished, which ramps 0 to 130 in twelve frames and is
                        nothing but large steps. */
-                    if (!go && frames > 20 && luma_prev >= 20) {
+                    if (!go && frames > 20 && luma_prev >= 20 &&
+                        frames != intro_reset_frame &&
+                        frames != intro_reset_frame + 1) {
                         int d = lv - luma_prev;
 
                         if (d < 0)
@@ -1463,6 +1472,14 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                 break;
             /* No input is read in state 3. */
             menu_events(ev, 32, TT_MODE_SELECT);
+            /* AND STATE 3 IS PACED LIKE EVERY OTHER FRAME. This `continue`
+             * used to jump the loop's own frame_pace() at the bottom, so
+             * the 421-frame hold ran at the SCREEN's rate rather than the
+             * game's 60 - about 1.8 s on a 240 Hz panel, which is what made
+             * the step into song select look abnormally fast (and cut the
+             * mode's voice off mid-word). core.c's pacer note applies here
+             * too: the swap paces to the screen, this paces to the game. */
+            frame_pace();
             continue;
         }
 
