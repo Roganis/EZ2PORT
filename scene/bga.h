@@ -147,6 +147,9 @@ void ez2_bga_clip_draw(ez2_bga_clip *c, int frame);
 /* The same shifted by (dx, dy) - the engine charts carry a per-object origin
  * (f214/f218: the effector ctor @0x41dcc0 gives RubyMix's panel y=55 and the
  * 10K panels x=-239), and the layout inside the .str is authored against it. */
+/* A standing offset added to every draw of this clip - a theme's position
+ * for a role (ez2/screenspec.h); 0,0 until set. */
+void ez2_bga_clip_set_offset(ez2_bga_clip *c, float x, float y);
 void ez2_bga_clip_draw_at(ez2_bga_clip *c, int frame, float dx, float dy);
 void ez2_bga_clip_free(ez2_bga_clip *c);
 /* How much of the clip actually resolved: `want` texture references, `have`

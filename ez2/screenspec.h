@@ -66,6 +66,7 @@ typedef struct ez2_screen_clip {
     struct { int layer; char path[EZ2_SCREEN_PATH]; } cell[EZ2_SCREEN_CELLS];
     int   ncell;
     float x, y;
+    int   has_xy;                       /* the manifest set a position */
     int   hold;                         /* past_end = hold */
 } ez2_screen_clip;
 
@@ -159,6 +160,15 @@ const char *ez2_screen_variant_path(const ez2_screen_variant *v, int n,
  * the role (the code fills it). ez2_screen_any_ref answers the path for a
  * literal whatever its kind, or 0 when the manifest has no such role. */
 const char *ez2_screen_any_ref(const ez2_screen_spec *s, const char *literal);
+
+/* THE OFFSET A PATH-KEYED ROLE GIVES AN ASSET. `path` is what was opened -
+ * the game-relative literal or the resolved file, either way ending in the
+ * game path - and a clip or texture role whose pattern matches its tail
+ * (`%s` any component, `%d` / `%02d` digits, case and separators free)
+ * and that set x / y answers them. 0 when none does. This is how the four
+ * C screens honour a theme's positions without a role name at each draw. */
+int ez2_screen_role_offset(const ez2_screen_spec *s, const char *path,
+                           float *x, float *y);
 
 /* A role's entry, or 0. Roles compare ignoring case, `\\` and `/` equal. */
 const ez2_screen_clip    *ez2_screen_clip_get(const ez2_screen_spec *s, const char *role);

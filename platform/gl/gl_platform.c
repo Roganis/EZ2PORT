@@ -68,6 +68,7 @@ struct EzTexture {
     int        wrap;           /* the wrap mode currently set on `id` */
     char       name[160];      /* the game path it was loaded as, for the
                                 * screen oracle's draw record (ezoracle.h) */
+    float      ox, oy;         /* a theme's standing offset (ezTextureSetOffset) */
 };
 
 /* One texture stage's state, exactly the fields m408130 writes. */
@@ -1374,6 +1375,20 @@ EzTexture *ezTextureSub(EzTexture *atlas, int x, int y, int w, int h)
     t->u1 = (float)(x + w) / (float)atlas->tex_w;
     t->v1 = (float)(y + h) / (float)atlas->tex_h;
     return t;
+}
+
+void ezTextureSetOffset(EzTexture *t, float x, float y)
+{
+    if (t) {
+        t->ox = x;
+        t->oy = y;
+    }
+}
+
+void ezTextureOffset(const EzTexture *t, float *x, float *y)
+{
+    *x = t ? t->ox : 0.0f;
+    *y = t ? t->oy : 0.0f;
 }
 
 void ezTextureFree(EzTexture *t)

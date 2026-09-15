@@ -169,8 +169,11 @@ through `SR("...")` and writes `screens/select.ini`, `result.ini`,
 `ranking.ini`, `testmenu.ini` with a role per literal keyed by the game
 path itself (`[texture.system/songselect/vf/o_scrollcusor.bmp]`), so each
 manifest is the complete table of what the screen draws - 100, 81, 22 and
-4 roles - and a theme's copy re-points any entry. Positions are not yet
-honoured on those four; the code's rules are untouched. Not converted:
+4 roles - and a theme's copy re-points any entry or MOVES it: `x = / y =`
+on a role is a standing offset carried on the texture or clip itself
+(ezTextureSetOffset, ez2_bga_clip_set_offset, matched to the role's path
+pattern when the asset is opened) and added by every draw helper, so no
+draw site needs a role name. The code's rules are untouched. Not converted:
 the eyecatch (the song select's own tail).
 
 * One INI per screen, in the port's `.pvi` / `manifest.ini` style:

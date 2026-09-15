@@ -216,7 +216,7 @@ int run_result(const PlayResult *r, const char *player,
                     : SR("system\\Result\\Result_Panel.str");
 
             if (ez2_vfs_resolve(root_for_result, pn, pp, sizeof pp))
-                panel = ez2_bga_clip_open(pp);
+                panel = screen_clip_load(g_spec, pp);
             /* update @0x451b80's first act: `m_ab8.setCell(6, 0, plate)` -
              * texTopF on `g_1b2ea28 == 1`, else texTopC, which the ctor
              * loads as TT_Result_Top_course for modes 6..9 and _c otherwise
@@ -247,7 +247,7 @@ int run_result(const PlayResult *r, const char *player,
                                        : SR("system\\Result\\result_1p.str");
 
             if (ez2_vfs_resolve(root_for_result, rd, pp, sizeof pp))
-                readout = ez2_bga_clip_open(pp);
+                readout = screen_clip_load(g_spec, pp);
             /* AND ONE PER SEATED SIDE. The ctor's per-player loop attaches
              * `Battle\Battle_%dp.str` for `cur->f8 + 1`, and drawResult
              * @0x451b80 walks the same list drawing every `m_2c[id]` - so
@@ -257,7 +257,7 @@ int run_result(const PlayResult *r, const char *player,
                 ez2_vfs_resolve(root_for_result,
                                 SR("system\\Result\\Battle\\Battle_2p.str"),
                                 pp, sizeof pp))
-                readout2 = ez2_bga_clip_open(pp);
+                readout2 = screen_clip_load(g_spec, pp);
         }
 
         /* The readouts, in the order and at the cells the ctor's 1P keys arm
@@ -303,12 +303,12 @@ int run_result(const PlayResult *r, const char *player,
                             duo ? SR("system\\Result\\Battle\\1p_Allcombo.str")
                                 : SR("system\\Result\\Allcombo.str"),
                             pp, sizeof pp))
-            allcombo = ez2_bga_clip_open(pp);
+            allcombo = screen_clip_load(g_spec, pp);
         if (full_combo2 &&
             ez2_vfs_resolve(root_for_result,
                             SR("system\\Result\\Battle\\2p_Allcombo.str"),
                             pp, sizeof pp))
-            allcombo2 = ez2_bga_clip_open(pp);
+            allcombo2 = screen_clip_load(g_spec, pp);
         if (cv2) {
             const long notes = r->total_notes;
             const long kool = r->sc.counts[EZ2_J_KOOL];
@@ -359,13 +359,13 @@ int run_result(const PlayResult *r, const char *player,
                                  : SR("system\\Result\\battle_result_draw.str");
 
             if (ez2_vfs_resolve(root_for_result, bn, pp, sizeof pp))
-                banner = ez2_bga_clip_open(pp);
+                banner = screen_clip_load(g_spec, pp);
             if (ez2_vfs_resolve(root_for_result,
                                 SR("system\\Result\\BattleMessage.ssf"),
                                 pp, sizeof pp))
                 snd_battle = ezSoundLoad(pp);
         }
-        grad = ezTextureLoad(SR("system\\result\\result_grad.bmp"));
+        grad = screen_texture_load(g_spec, SR("system\\result\\result_grad.bmp"));
         /* ver.str, as the title builds it (ctor @0x451f10:340-365): the
          * ten common\ver_%d glyphs into cells 2, 4, 5 (and 1 over 999). */
         if (ez2_vfs_resolve(root_for_result,
@@ -373,7 +373,7 @@ int run_result(const PlayResult *r, const char *player,
                                 ? SR("system\\title\\common\\ver_over.str")
                                 : SR("system\\title\\common\\ver.str"),
                             pp, sizeof pp))
-            ver = ez2_bga_clip_open(pp);
+            ver = screen_clip_load(g_spec, pp);
         if (ver) {
             static const int cell[4] = { 1, 2, 4, 5 };
             int digit[4], q;
@@ -402,7 +402,7 @@ int run_result(const PlayResult *r, const char *player,
                                 ? SR("system\\Result\\1psongrank_c.str")
                                 : SR("system\\Result\\1psongrank.str"),
                             pp, sizeof pp))
-            songrank = ez2_bga_clip_open(pp);
+            songrank = screen_clip_load(g_spec, pp);
         if (songrank) {
             if (r->sc.failed)
                 snprintf(rel, sizeof rel, SR("system\\result\\PLACE_f.bmp"));
@@ -427,7 +427,7 @@ int run_result(const PlayResult *r, const char *player,
                             duo ? SR("system\\Result\\Result_Eff_B.str")
                                 : SR("system\\Result\\Result_Eff.str"),
                             pp, sizeof pp))
-            effstrip = ez2_bga_clip_open(pp);
+            effstrip = screen_clip_load(g_spec, pp);
         if (effstrip) {
             static const char *const kOrderIcon[11] = {
                 "RANDOM_OFF", "RANDOM", "SRANDOM", "PS", "FR", "MRANDOM",
@@ -484,7 +484,7 @@ int run_result(const PlayResult *r, const char *player,
                             duo ? SR("system\\RSname\\RSongDraw_b.str")
                                 : SR("system\\RSname\\RSongDraw.str"),
                             pp, sizeof pp))
-            songdraw = ez2_bga_clip_open(pp);
+            songdraw = screen_clip_load(g_spec, pp);
         if (songdraw) {
             static const char *const kDiff[] = { "Normal", "Hard", "SHard", "Ex" };
             int d = (int)r->id.tier;
@@ -518,7 +518,7 @@ int run_result(const PlayResult *r, const char *player,
         if (ez2_vfs_resolve(root_for_result,
                             SR("system\\Result\\Stage\\Result_Stage.str"),
                             pp, sizeof pp))
-            stageplate = ez2_bga_clip_open(pp);
+            stageplate = screen_clip_load(g_spec, pp);
         if (stageplate) {
             /* The ctor picks plate 3 ("Final Stage") for the session's last
              * stage and the stage index otherwise. */
@@ -606,7 +606,7 @@ int run_result(const PlayResult *r, const char *player,
                                    ? SR("system\\Result\\coursebg.str")
                                    : SR("system\\Result\\BG.str")),
                             pp, sizeof pp))
-            bgclip = ez2_bga_clip_open(pp);
+            bgclip = screen_clip_load(g_spec, pp);
         if (ez2_vfs_resolve(root_for_result, SR("system\\Result\\result_bgm.wav"),
                             pp, sizeof pp) ||
             ez2_vfs_resolve(root_for_result, SR("system\\Result\\result_bgm.ssf"),
@@ -934,17 +934,17 @@ int run_total_result(const char *root, const char *mode_name,
     if (ez2_vfs_resolve(root, SR("system\\TotalResult\\BG\\TRCourse_bg.spv"), pp, sizeof pp))
         bgvid = ez2_bga_video_open(pp);
     if (ez2_vfs_resolve(root, SR("system\\TotalResult\\BG_R.str"), pp, sizeof pp))
-        bg = ez2_bga_clip_open(pp);
+        bg = screen_clip_load(g_spec, pp);
     if (ez2_vfs_resolve(root, SR("system\\TotalResult\\totalresult_R.str"), pp, sizeof pp))
-        main_clip = ez2_bga_clip_open(pp);
+        main_clip = screen_clip_load(g_spec, pp);
     if (ez2_vfs_resolve(root, SR("system\\TotalResult\\TotalR_csName_R.str"), pp, sizeof pp))
-        csname = ez2_bga_clip_open(pp);
+        csname = screen_clip_load(g_spec, pp);
     if (ez2_vfs_resolve(root, SR("system\\TotalResult\\totalresult_scR.str"), pp, sizeof pp))
-        sc = ez2_bga_clip_open(pp);
+        sc = screen_clip_load(g_spec, pp);
     if (ez2_vfs_resolve(root, SR("system\\TotalResult\\TotalR_SongName_R.str"), pp, sizeof pp))
-        songs = ez2_bga_clip_open(pp);
+        songs = screen_clip_load(g_spec, pp);
     if (ez2_vfs_resolve(root, SR("system\\TotalResult\\TotalR_Allcombo_R.str"), pp, sizeof pp))
-        allc = ez2_bga_clip_open(pp);
+        allc = screen_clip_load(g_spec, pp);
     if (!main_clip && !sc) {
         puts("(total result: clips missing - skipped)");
         ez2_bga_video_free(bgvid);
@@ -954,7 +954,7 @@ int run_total_result(const char *root, const char *mode_name,
         ez2_bga_clip_free(allc);
         return 1;
     }
-    grad = ezTextureLoad(SR("system\\result\\result_grad.bmp"));
+    grad = screen_texture_load(g_spec, SR("system\\result\\result_grad.bmp"));
 
     snprintf(rel, sizeof rel, SR("System\\result\\ModeIcon\\Icon_%s.bmp"), mode_name);
     if (main_clip) ez2_bga_clip_set_texture(main_clip, 7, 0, rel);

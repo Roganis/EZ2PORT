@@ -635,8 +635,8 @@ void run_video_page(void)
     EzTexture *tex[2];
     int index = 0, running = 1;
 
-    tex[0] = ezTextureLoad(SR("system\\TestMode\\Grid.bmp"));
-    tex[1] = ezTextureLoad(SR("system\\TestMode\\ColorBar.bmp"));
+    tex[0] = screen_texture_load(g_spec, SR("system\\TestMode\\Grid.bmp"));
+    tex[1] = screen_texture_load(g_spec, SR("system\\TestMode\\ColorBar.bmp"));
     while (running && ezPlatformPump()) {
         EzInputEvent ev[16];
         int nev, i;

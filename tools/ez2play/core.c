@@ -761,6 +761,11 @@ int fade_level(const Fade *f, int frame)
 void draw_texture(EzTexture *t, float x, float y, float w, float h,
                          unsigned int color)
 {
+    float ox, oy;
+
+    ezTextureOffset(t, &ox, &oy);       /* a theme's position for the role */
+    x += ox;
+    y += oy;
     ezSetCombiner(0);
     ezBindTexture(0, t);
     ezDrawTex(t, x, y, w, h, color);
@@ -774,6 +779,7 @@ void draw_texture(EzTexture *t, float x, float y, float w, float h,
 void draw_texture_hgrad(EzTexture *t, float x, float y, float w, float h,
                         unsigned int left, unsigned int right)
 {
+    { float ox, oy; ezTextureOffset(t, &ox, &oy); x += ox; y += oy; }
     float xy[8];
     unsigned int c4[4];
     static const float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
@@ -805,6 +811,7 @@ void draw_texture_hgrad(EzTexture *t, float x, float y, float w, float h,
 void draw_texture_rot(EzTexture *t, float x, float y, float w, float h,
                              float angle, unsigned int color)
 {
+    { float ox, oy; ezTextureOffset(t, &ox, &oy); x += ox; y += oy; }
     float hw, hh, cx, cy, c, s;
     float xy[8];
     static const float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
