@@ -32,6 +32,9 @@
  * actually changed. That also makes the pad and the keyboard compose for free.
  */
 #include "../platform.h"
+#include "../../ez2/scenetrace.h"
+
+#include <stdio.h>
 #include "ezinput.h"
 #include "../../ez2/bindspec.h"
 
@@ -402,6 +405,16 @@ int ezInputEvents(EzInputEvent *out, int max)
         out[n++] = g_queue[g_queue_head];
         g_queue_head = (g_queue_head + 1) % EVENT_QUEUE;
         g_queue_count--;
+    }
+    /* the scene tracer (ez2/scenetrace.h): every event a screen drains,
+     * so a scripted run reads as "channel N pressed at frame F on screen S" */
+    if (n > 0 && ez2_scenetrace_on()) {
+        int i;
+        for (i = 0; i < n; i++) {
+            char f[64];
+            snprintf(f, sizeof f, "\"channel\":%d,\"down\":%d", out[i].channel, out[i].down);
+            ez2_scenetrace_event("input", f);
+        }
     }
     return n;
 }

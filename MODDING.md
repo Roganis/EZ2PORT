@@ -108,7 +108,17 @@ yet built.
 * Keeps the original data out of the repo for free: a mod is only the
   files it changes.
 
-### 2.3 Generate the scene tree, do not draw it
+### 2.3 Generate the scene tree, do not draw it   [LANDED 2026-09-15 - ez2/scenetrace.h]
+
+Built as a JSON-lines sink in the core fed from the choke points every
+screen already passes through: the clip player's open / first draw / free
+(path, offset, layers, length), the sound loader and player, the movie
+opener, the input queue and the screen change, each stamped with the
+screen and the frame since it began. `EZ2_TRACE_SCENES=<file>` records;
+`tools/scenetrace.py` renders the per-screen tables and a Mermaid flow
+graph with the frames each screen lasted. What it does NOT give is "what
+a channel does" - that is the screen's code, and it shows only as the
+transition that follows a press; the timers show as screen lengths.
 
 * `ez2play --trace-scenes`: per screen, log every clip opened (path,
   position, loop flag, layer order), every input channel the screen polls

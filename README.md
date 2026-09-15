@@ -543,6 +543,15 @@ play readouts are switched off together, so a reported difference is a
 defect and not a choice. `tools/oracle/README.md` has the design and the
 conventions it measured (screen names, the half pixel, pacing).
 
+## What a screen opens, plays and receives
+
+`EZ2_TRACE_SCENES=run.jsonl ez2play ...` records every clip a screen opens
+(with its first-draw frame and offset), every sound it plays, every movie,
+every input it drains and every screen change, one JSON object per line,
+from the code paths themselves. `python3 tools/scenetrace.py run.jsonl`
+turns that into per-screen tables and a Mermaid flow graph; it is what the
+screen manifests in `MODDING.md` 2.4 are written from.
+
 ## Seeing a screen WITHOUT opening a window
 
 Every screen can be captured headlessly, which is how a visual change gets
