@@ -215,6 +215,8 @@ add_custom_target(ez2_screens ALL
           ${CMAKE_CURRENT_SOURCE_DIR}/screens/interlude.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/screens/gameover.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/screens/ending.ini
+          ${CMAKE_CURRENT_SOURCE_DIR}/screens/title.ini
+          ${CMAKE_CURRENT_SOURCE_DIR}/screens/modeselect.ini
           ${CMAKE_CURRENT_BINARY_DIR}/screens
   COMMENT "screens/*.ini -> the output folder")
 
@@ -297,6 +299,8 @@ function(ez2_dropin_target)
                ${CMAKE_CURRENT_SOURCE_DIR}/screens/interlude.ini
                ${CMAKE_CURRENT_SOURCE_DIR}/screens/gameover.ini
                ${CMAKE_CURRENT_SOURCE_DIR}/screens/ending.ini
+               ${CMAKE_CURRENT_SOURCE_DIR}/screens/title.ini
+               ${CMAKE_CURRENT_SOURCE_DIR}/screens/modeselect.ini
                ${stage}/screens)
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/dropin-README.txt.in
                  ${stage}/README.txt COPYONLY)

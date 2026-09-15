@@ -805,6 +805,22 @@ int run_select(ez2_songdb *db, const ez2_songdb *full, const char *root, const c
  * closed, like every screen. */
 int run_screen_spec(const char *root, const char *mode_name, const char *file,
                     int frame_limit, const char *shot);
+/* THE ROLES A C SCREEN ASKS FOR (ez2/screenspec.h). screen_spec_for loads
+ * screens/<file> with a theme's overlay (0 when there is none - every helper
+ * then answers the fallback). The _ref helpers hand back the manifest's path
+ * template for a role, or the code's own; _xy the position the manifest set,
+ * or the code's default. screen_clip_open resolves, opens and fills the
+ * role's cells (`arg` fills a %s in the path). */
+struct ez2_screen_spec;
+int          screen_spec_for(const char *file, struct ez2_screen_spec *spec);
+const char  *screen_clip_ref(const struct ez2_screen_spec *s, const char *mode_name, const char *role, const char *fallback);
+const char  *screen_sound_ref(const struct ez2_screen_spec *s, const char *mode_name, const char *role, const char *fallback);
+const char  *screen_texture_ref(const struct ez2_screen_spec *s, const char *mode_name, const char *role, const char *fallback);
+const char  *screen_movie_ref(const struct ez2_screen_spec *s, const char *mode_name, const char *role, const char *fallback);
+void         screen_clip_xy(const struct ez2_screen_spec *s, const char *role, float *x, float *y);
+void         screen_texture_xy(const struct ez2_screen_spec *s, const char *role, float dx, float dy, float *x, float *y);
+ez2_bga_clip *screen_clip_open(const struct ez2_screen_spec *s, const char *root, const char *mode_name, const char *role, const char *fallback, const char *arg);
+EzSound     *screen_sound_open(const struct ez2_screen_spec *s, const char *root, const char *mode_name, const char *role, const char *fallback);
 int run_result(const PlayResult *r, const char *player, const char *root_for_result, int frame_limit, const char *shot, int stage, int rounds);
 int run_clip_screen(ez2_bga_clip *clip, const char *sound_path, int hold, int skippable, int frame_limit, const char *shot, const char *credit_root);
 int run_mode_intro(const char *root, const char *mode_name, int frame_limit, const char *shot);

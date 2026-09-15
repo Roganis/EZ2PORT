@@ -12,50 +12,24 @@
  * style, and ONE runner (tools/ez2play/screens.c) plays whichever it is
  * handed. The vocabulary is deliberately small and is not a language:
  *
- *     [screen]
- *     name   = gameover        ; the screen name the oracle and the trace use
- *     credit = yes             ; the credit plate is drawn (per screen - it
- *                              ; is NOT universal, SCREEN-AUDIT.md)
- *     coins  = no              ; the screen takes coins (the short warning)
+ *     (a quoted block of the reconstruction is left out of this copy)
  *
- *     [clip.1]                 ; numbered from 1, drawn in that order
- *     path       = System\Gameover\gameover.str
- *     path.catch = System\EZ2Catch\Gameover\c_gameover.str   ; per family
- *     path.cv2   = System\cv2mix\Gameover\gameover.str        ; (cv2, catch,
- *                                                             ;  radio)
- *     cell.4     = system\modeselect\VF_ModeInOut\modetext%02d_m.bmp
- *                              ; a texture stored into layer 4, slot 0;
- *                              ; %02d is the mode's index + 1
- *     x = 0                    ; the draw offset
- *     y = 0
- *     past_end   = hold        ; hold = the last frame stays; dark = one-shot
- *
- *     [sound.1]
- *     path = system\gameover\gameover.wav   ; .wav asked, .ssf accepted
- *     loop = yes
- *
- *     [phase.1]                ; run in order; the last one's end leaves
- *     clip  = 1                ; the clip on screen (0 = none)
- *     sound = 1                ; started when the phase begins (0 = none)
- *     min   = 60               ; ticks before any end below is honoured
- *     end   = done             ; what ends the phase: done (the clip's
- *                              ; last frame), ticks N, coin - any, joined
- *                              ; with |, e.g. "done|coin"
- *     press = playkey          ; a press that ends it: none, start, playkey
- *     press_leaves = yes       ; that press leaves the SCREEN at once
- *     fade_at = 200            ; a fade-out that starts at this tick anyway
- *     fade  = 7                ; the fade's step per tick; a phase with a
- *                              ; fade and no fade_at fades when it ENDS
- *                              ; (the picture held under it), and the
- *                              ; fade's end leaves the screen
+ * THE SCREENS THAT STAY IN C USE THE SAME FILE BY ROLE. The title and the
+ * mode select are credits, seats, timers and a wheel - logic a theme may not
+ * own (decisions 1 and 7) - so their manifests (title.ini, modeselect.ini)
+ * carry no phases: only [clip.NAME] / [sound.NAME] / [texture.NAME] /
+ * [movie.NAME] roles the code asks for by name, with their paths, cells and
+ * positions, and the code keeps every rule. A path may hold a `%s` / `%d`
+ * the code fills (a page's glow, a digit); a role the manifest lacks falls
+ * back to the code's own path, so a tree without screens/ is unchanged.
  *
  * A THEME MAY CHANGE THE ART, NOT THE TIMING (MODDING.md section 5,
  * decisions 1 and 7). ez2_screenspec_overlay takes a theme's copy of the
- * manifest and applies its [clip.N] paths, cells and offsets and its
- * [sound.N] paths - and nothing else: a [phase.N] key, `credit`, `coins` or
- * `loop` in a theme manifest is ignored and reported, so a theme cannot make
- * the port unfaithful by accident. Ticks are the original's 60 Hz frames,
- * paced by the frame pacer. */
+ * manifest and applies the paths, cells and positions of roles the default
+ * already has - and nothing else: a [phase.N] key, `credit`, `coins`,
+ * `loop`, `past_end` or a new role in a theme manifest is ignored and
+ * counted, so a theme cannot make the port unfaithful by accident. Ticks are
+ * the original's 60 Hz frames, paced by the frame pacer. */
 #ifndef EZ2_SCREENSPEC_H
 #define EZ2_SCREENSPEC_H
 
@@ -65,12 +39,15 @@
 extern "C" {
 #endif
 
-#define EZ2_SCREEN_CLIPS    4
-#define EZ2_SCREEN_SOUNDS   2
+#define EZ2_SCREEN_CLIPS    16
+#define EZ2_SCREEN_SOUNDS   8
+#define EZ2_SCREEN_TEXTURES 24
+#define EZ2_SCREEN_MOVIES   2
 #define EZ2_SCREEN_PHASES   4
 #define EZ2_SCREEN_VARIANTS 4
 #define EZ2_SCREEN_CELLS    4
 #define EZ2_SCREEN_PATH     256
+#define EZ2_SCREEN_ROLE     32
 
 typedef struct ez2_screen_variant {
     char family[16];                    /* "" = the default */
@@ -78,6 +55,7 @@ typedef struct ez2_screen_variant {
 } ez2_screen_variant;
 
 typedef struct ez2_screen_clip {
+    char  role[EZ2_SCREEN_ROLE];
     ez2_screen_variant path[EZ2_SCREEN_VARIANTS];
     int   npath;
     struct { int layer; char path[EZ2_SCREEN_PATH]; } cell[EZ2_SCREEN_CELLS];
@@ -87,16 +65,31 @@ typedef struct ez2_screen_clip {
 } ez2_screen_clip;
 
 typedef struct ez2_screen_sound {
+    char  role[EZ2_SCREEN_ROLE];
     ez2_screen_variant path[EZ2_SCREEN_VARIANTS];
     int   npath;
     int   loop;
 } ez2_screen_sound;
 
+typedef struct ez2_screen_texture {
+    char  role[EZ2_SCREEN_ROLE];
+    ez2_screen_variant path[EZ2_SCREEN_VARIANTS];
+    int   npath;
+    float x, y;
+    int   has_xy;                       /* the manifest set a position */
+} ez2_screen_texture;
+
+typedef struct ez2_screen_movie {
+    char  role[EZ2_SCREEN_ROLE];
+    ez2_screen_variant path[EZ2_SCREEN_VARIANTS];
+    int   npath;
+} ez2_screen_movie;
+
 enum { EZ2_SCREEN_PRESS_NONE = 0, EZ2_SCREEN_PRESS_START, EZ2_SCREEN_PRESS_PLAYKEY };
 
 typedef struct ez2_screen_phase {
-    int clip;                           /* 1-based, 0 = none */
-    int sound;                          /* 1-based, 0 = none */
+    char clip[EZ2_SCREEN_ROLE];         /* a clip role, "" = none */
+    char sound[EZ2_SCREEN_ROLE];        /* a sound role, started with the phase */
     int min_ticks;
     int end_done, end_ticks, end_coin;
     int press;                          /* EZ2_SCREEN_PRESS_* */
@@ -113,14 +106,19 @@ typedef struct ez2_screen_spec {
     int  nclip;
     ez2_screen_sound sound[EZ2_SCREEN_SOUNDS];
     int  nsound;
+    ez2_screen_texture texture[EZ2_SCREEN_TEXTURES];
+    int  ntexture;
+    ez2_screen_movie movie[EZ2_SCREEN_MOVIES];
+    int  nmovie;
     ez2_screen_phase phase[EZ2_SCREEN_PHASES];
     int  nphase;
     /* what an overlay refused, for the log: count of ignored timing keys */
     int  refused;
 } ez2_screen_spec;
 
-/* Parse a manifest. Returns 1, or 0 when the file is missing or has no
- * [phase.1]. */
+/* Parse a manifest. Returns 1, or 0 when the file is missing or names
+ * nothing at all. A runner checks `nphase` itself: a role manifest for a C
+ * screen has none. */
 int ez2_screenspec_load(const char *path, ez2_screen_spec *out);
 /* Parse `text` (n bytes) instead of a file - the tests' way in. */
 int ez2_screenspec_parse(const char *text, size_t n, ez2_screen_spec *out);
@@ -134,6 +132,12 @@ int ez2_screenspec_overlay_text(const char *text, size_t n, ez2_screen_spec *spe
  * the default; 0 when the clip has none. */
 const char *ez2_screen_variant_path(const ez2_screen_variant *v, int n,
                                     const char *family);
+
+/* A role's entry, or 0. Roles compare ignoring case. */
+const ez2_screen_clip    *ez2_screen_clip_get(const ez2_screen_spec *s, const char *role);
+const ez2_screen_sound   *ez2_screen_sound_get(const ez2_screen_spec *s, const char *role);
+const ez2_screen_texture *ez2_screen_texture_get(const ez2_screen_spec *s, const char *role);
+const ez2_screen_movie   *ez2_screen_movie_get(const ez2_screen_spec *s, const char *role);
 
 #ifdef __cplusplus
 }
