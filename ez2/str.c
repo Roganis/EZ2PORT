@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "str.h"
+#include "clipjson.h"
 #include "util.h"
 
 #include <stdio.h>
@@ -189,6 +190,14 @@ void ez2_str_free(ez2_str *s)
 
 int ez2_str_parse(const unsigned char *data, size_t n, ez2_str *out)
 {
+    /* The JSON form (ez2/clipjson.h): a text that opens with `{` and names
+     * its "format" in its first line is the editable clip, and it parses
+     * to the same struct. No binary variant can start that way - STRM has
+     * its magic, the ascii variant too, and a legacy file's first word is a
+     * small count. */
+    if (ez2_clipjson_probe((const char *)data, n) == EZ2_CLIPJSON_STR)
+        return ez2_str_from_json((const char *)data, n, out) == 0
+               ? EZ2_STR_OK : EZ2_STR_ERR_MAGIC;
     size_t o;
     int key_size, i, rc;
 

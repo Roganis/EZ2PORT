@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "scr.h"
+#include "clipjson.h"
 #include "util.h"
 
 #include <stdio.h>
@@ -224,6 +225,10 @@ void ez2_scr_free(ez2_scr *s)
 
 int ez2_scr_parse(const unsigned char *data, size_t n, ez2_scr *out)
 {
+    /* The JSON form (ez2/clipjson.h) - see ez2_str_parse. */
+    if (ez2_clipjson_probe((const char *)data, n) == EZ2_CLIPJSON_SCR)
+        return ez2_scr_from_json((const char *)data, n, out) == 0
+               ? EZ2_SCR_OK : EZ2_SCR_ERR_TYPE;
     size_t o;
     int cap = 64, rc;
 

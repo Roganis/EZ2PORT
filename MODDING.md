@@ -28,12 +28,14 @@ assets changed, and whatever else the port's own tools make interesting.
 
 ## 1. Where the port stands today (the evidence)
 
-* **Every format is read; `.str` and `.scr` are now WRITTEN too** (2.1,
-  landed 2026-09-15: `ez2_str_write` / `ez2_scr_write`, byte-identical over
-  10,579 of 10,579 v148 clips and 302 of 302 `SCR0` scenes, checked by
-  `tools/ez2roundtrip.c` under `./check.sh`). `ez2/abm.c` has had a writer
-  since the HD pack. `tools/ez2asset` still converts *out* to PNG only; the
-  JSON forms are next.
+* **Every format is read; `.str` and `.scr` are now WRITTEN too, and EDITED
+  AS JSON** (2.1, landed 2026-09-15: `ez2_str_write` / `ez2_scr_write`,
+  byte-identical over 10,579 of 10,579 v148 clips and 302 of 302 `SCR0`
+  scenes; `ez2/clipjson.h` for the JSON forms both ways, identical over the
+  same library through the text hop - `tools/ez2roundtrip.c --json` under
+  `./check.sh`; `ez2asset to-json` / `from-json`). `ez2/abm.c` has had a
+  writer since the HD pack. The library turned out to hold 339,604 +inf
+  `anim_delta` fields and 691 NaN keys, which the JSON carries as strings.
 * **Screens are code, not data.** Each screen is a `run_*` function in
   `tools/ez2play.c` (`run_title` ~7971, `run_mode_select` ~8440,
   `run_select` ~3837, `run_result` ~4929, `run_warning` ~9540, ...). Each
@@ -60,7 +62,7 @@ Each step is usable on its own and the next one stands on it. Do them in
 this order; the later ones are the expensive ones and the early ones are
 what make them cheap.
 
-### 2.1 Writers and a plain-text interchange form
+### 2.1 Writers and a plain-text interchange form   [LANDED 2026-09-15 - ez2/str.h, ez2/scr.h, ez2/clipjson.h]
 
 * `ez2_str_write`, `ez2_scr_write`, and an `.abm` encoder, beside the
   readers in `ez2/`.
@@ -92,8 +94,12 @@ platform's texture and movie lookups with the pack's `.dds` / `.abm`
 spellings per theme. `--theme DIR`, `Themes = a;b` in settings.ini
 (`<config>/themes/<name>`), the HD pack appended last; nothing registered
 in faithful mode; `EZ2_TRACE_THEME=1` logs every redirect;
-tests/test_theme.c. The `.str.json` acceptance and `mod.ini` below are not
-yet built.
+tests/test_theme.c. A theme may carry a clip as `NAME.str.json` /
+`NAME.scr.json` where the game has `NAME.str` / `NAME.scr`: the theme walk
+looks for the JSON where the binary is absent and the readers recognise the
+text (ez2_str_parse / ez2_scr_parse probe for the JSON form), so an author
+never touches the binary layout - verified with the title's InsertCoin
+clip shipped as JSON. `mod.ini` is not yet built.
 
 * `<config>/themes/<name>/system/...` resolved *before* the game tree
   (section 5, decisions 5 and 6: the HD pack becomes the first theme in the
@@ -131,7 +137,19 @@ transition that follows a press; the timers show as screen lengths.
 * This is the cheap step and it is what tells you the exact contents of
   each screen manifest in 2.4.
 
-### 2.4 Screen manifests, cheapest screens first
+### 2.4 Screen manifests, cheapest screens first   [LANDED 2026-09-15 for the six clip screens]
+
+`ez2/screenspec.h` is the reader and the vocabulary (clips by family with
+cells and offsets, sounds, phases with min / end / press / fade), and
+`tools/ez2play/screens.c` the one runner. `screens/warning.ini`,
+`warningshort.ini`, `modeintro.ini`, `interlude.ini`, `gameover.ini` and
+`ending.ini` ship beside the executable and replace the six C screens,
+which stay as the fallback for a tree without the folder. A theme's
+`screens/<name>.ini` overlays the ART keys only - the reader refuses and
+counts timing keys (decisions 1 and 7). Verified against the kept oracle
+recordings (silent3, ending5k) at the same per-screen figures as the C.
+Not converted: the eyecatch (it is the song select's own tail), the title
+and the mode select (next), and the four screens that stay in C.
 
 * One INI per screen, in the port's `.pvi` / `manifest.ini` style:
   a `[clip.N]` list (path, x, y, loop, layer), a `[bind]` table from
