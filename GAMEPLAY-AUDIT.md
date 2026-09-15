@@ -436,19 +436,30 @@ phases 1, 4 and 7, nothing in `src/` or the Ghidra dumps writes 2, 3 or 5 to
 The number is complete from tick 0 and `result_1p.str`'s own alpha reveals
 it. The roll-up the port built on this entry has been removed.
 
-### 14. TWO PHASES THE PORT DOES NOT RUN AT ALL - open
+### 14. TWO PHASES THE PORT DOES NOT RUN AT ALL - CLOSED 2026-09-15
 
-* **Phase 2, the bonus.** `m451180` @0x451180 pays a pending bonus into the
-  same word the roll-up gates on, stopping and replaying `m_28ec`
-  (`bonus.wav`) as it does. It is gated `g_1b2eb6c != 0 && m_2c3c == 1` -
-  CV2, and the all-combo latch - so it is a CV2 all-combo reward. The port
-  computes `full_combo` already and shows the stamp; it pays nothing.
-* **Phase 5, the battle transfer.** `m450fa0` @0x450fa0 rolls the winner's
-  counter up and the loser's down until they meet, then snaps both. Excluded
-  in mode 1. The port shows two final numbers side by side.
-
-Neither is wrong on a 1P keys stage, which is why they have not been felt.
-Both are needed before the two-player and CV2 results are honest.
+* **The bonus - BUILT.** It is not a phase: `m451180` @0x451180 pays from
+  case 1 at tick 0xaa = 170, when the ctor's all-combo ladder raised one of
+  f18 / f14 / f10 (resultctor.cpp:1233-1237, CV2 only) - `m_2c3c` is set
+  there and nowhere else. The amount is `g_gradeCell[grade]`
+  (resultctor.cpp:1084-1093), four ints at 0x495880 that the port reads
+  from the user's own executable at run time (`ez2_exe_read`; the
+  repository carries the address, never the values). The payment restarts
+  bonus.wav (bonus.ssf in the tree) and adds to the PUBLISHED score word
+  `m_2c64` that drawPlayers prints, so the score on screen jumps at tick
+  170; drawResult @0x451b80 also stamps the grade's `bonus_%02d` pair
+  into readout cells 0x2c/0x2d. result.c does all of it for one player,
+  and the --auto result cap is 180 so an autoplayed CV2 run reaches it:
+  verified on a paced all-KOOL 7top run, grade 3 paid at tick 170. What
+  is NOT modelled: the ctor also writes the bonus into `rec->bonus` and
+  `g_1b2e650[stage]`, and nothing reconstructed reads either.
+* **The battle transfer - DEAD CODE, like the roll-up.** Phase 5 is entered
+  from nowhere: two players run 0 -> 1 -> 4 -> 7 (measured on the
+  original's own two-player session, SCREEN-AUDIT.md "THE TWO-PLAYER
+  RESULT IS THE BATTLE RESULT"), no writer of phase 2, 3 or 5 exists in
+  `src/` or the Ghidra dumps (REQUESTS.md, still open as a confirm-only),
+  and `m450fa0` @0x450fa0 is reached only from case 5. The two final
+  numbers side by side ARE the cabinet's screen. Not built, on purpose.
 
 ## Sixth pass, 2026-08-31: the NAME ENTRY screen
 
