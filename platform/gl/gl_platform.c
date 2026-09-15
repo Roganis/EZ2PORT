@@ -1183,6 +1183,19 @@ static int texture_reload(void *handle)
     return 1;
 }
 
+int ezTextureReloadFrom(EzTexture *t, const char *name)
+{
+    if (!t || !name || !name[0] || t->parent)
+        return 0;
+    SDL_strlcpy(t->name, name, sizeof t->name);
+    if (!texture_reload(t))
+        return 0;
+    ezInspectTextureClose(t);
+    if (t->file[0])
+        ezInspectTextureOpen(t, t->name, t->file);
+    return 1;
+}
+
 EzTexture *ezTextureLoad(const char *path)
 {
     EzTexture *t;

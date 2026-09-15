@@ -231,8 +231,7 @@ static void poll_files(void)
         if (m != 0 && m != g_manifests[i].mtime) {
             g_manifests[i].mtime = m;
             g_manifests[i].changed = 1;
-            fprintf(stderr, "inspector: manifest changed: %s (read on the next visit)\n",
-                    g_manifests[i].file);
+            fprintf(stderr, "inspector: manifest changed: %s\n", g_manifests[i].file);
         }
     }
 }
@@ -306,8 +305,7 @@ void ezInspectDraw(void)
     }
     for (i = 0; i < g_nmanifests; i++)
         if (g_manifests[i].changed) {
-            snprintf(line, sizeof line, "manifest changed: %s - shown on the next visit",
-                     g_manifests[i].file);
+            snprintf(line, sizeof line, "manifest changed: %s", g_manifests[i].file);
             ezDrawText(4, y, line, 0xffffc080); y += 11;
         }
 }

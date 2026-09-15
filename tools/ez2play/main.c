@@ -221,6 +221,7 @@ int main(int argc, char **argv)
         exe_found = exe != 0;
     }
     g_game_exe = exe;
+    screen_spec_set_root(root);         /* the manifest hot reload's resolves */
     /* AND THE SETTINGS GO WITH THE FOLDER. Only when the port really is
      * running from a data folder - `root_here` is set by the probe above and
      * by nothing else, so `--root` pointing at a data tree does NOT move a

@@ -825,6 +825,12 @@ ez2_bga_clip *screen_clip_open(const struct ez2_screen_spec *s, const char *root
 struct ez2_screen_spec *screen_spec_reload(struct ez2_screen_spec *old, const char *file);
 const char  *screen_role_ref(const struct ez2_screen_spec *s, const char *literal);
 EzTexture   *screen_texture_load(const struct ez2_screen_spec *s, const char *path);
+EzTexture   *screen_texture_open(const struct ez2_screen_spec *s, const char *mode_name, const char *role, const char *fallback, const char *arg);
+/* The manifest hot reload (screens.c): the active spec, and the tick the
+ * frame pacer gives it. */
+void         screen_spec_activate(struct ez2_screen_spec *spec, const char *file);
+void         screen_spec_set_root(const char *root);
+void         screen_spec_tick(void);
 ez2_bga_clip *screen_clip_load(const struct ez2_screen_spec *s, const char *path);
 /* An overlay on the play screen (screens.c): a custom manifest's first phase
  * drawn each frame until its press or ticks. */

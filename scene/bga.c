@@ -1293,6 +1293,36 @@ void ez2_bga_clip_draw(ez2_bga_clip *c, int frame)
     ez2_bga_clip_draw_at(c, frame, 0.0f, 0.0f);
 }
 
+int ez2_bga_clip_reload_from(ez2_bga_clip *c, const char *str_path)
+{
+    char keep_f[1024], keep_d[1024], keep_t[1024];
+    size_t i, cut = 0;
+
+    if (!c || !str_path || !str_path[0])
+        return 0;
+    memcpy(keep_f, c->fpath, sizeof keep_f);
+    memcpy(keep_d, c->dir, sizeof keep_d);
+    memcpy(keep_t, c->tpath, sizeof keep_t);
+    snprintf(c->fpath, sizeof c->fpath, "%s", str_path);
+    for (i = 0; str_path[i]; i++)
+        if (str_path[i] == '/' || str_path[i] == '\\')
+            cut = i;
+    if (cut > 0 && cut < sizeof c->dir)
+        snprintf(c->dir, sizeof c->dir, "%.*s", (int)cut, str_path);
+    else
+        snprintf(c->dir, sizeof c->dir, ".");
+    ez2_scenetrace_path(str_path, c->tpath, (int)sizeof c->tpath);
+    if (!clip_reload(c)) {
+        memcpy(c->fpath, keep_f, sizeof c->fpath);
+        memcpy(c->dir, keep_d, sizeof c->dir);
+        memcpy(c->tpath, keep_t, sizeof c->tpath);
+        return 0;
+    }
+    ezInspectClipClose(c);
+    ezInspectClipOpen(c, c->tpath, c->fpath, c->s.clip.layer_count, c->s.clip.frame_count);
+    return 1;
+}
+
 void ez2_bga_clip_set_offset(ez2_bga_clip *c, float x, float y)
 {
     if (c) {

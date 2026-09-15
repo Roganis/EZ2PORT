@@ -22,6 +22,7 @@
 #include "../../ez2/ttf.h"
 
 #include <stdlib.h>
+#include <sys/stat.h>
 
 /* The family a mode's variant paths are picked by: cv2, catch, radio or
  * the default. */
@@ -38,16 +39,114 @@ static const char *family_of(const char *mode_name)
 /* The default manifest beside the executable, then the FIRST theme that
  * carries one overlays its art (ez2/theme.h; a theme's timing keys are
  * refused by the reader and counted). */
+/* ---- MANIFEST HOT RELOAD (MODDING.md 2.6) --------------------------------
+ *
+ * The screen that is up holds an ACTIVE spec - the runner's, the title's,
+ * the mode select's, or one of the four C screens' - and every asset it
+ * opened through the helpers here is on a REGISTRY with what it was asked
+ * for: a path-keyed literal, or a role with its fallback and its %s
+ * argument. The frame pacer (core.c) ticks this every frame; every thirty
+ * frames the manifest files the spec was read from are stat'ed, and when
+ * one moved the spec is re-read IN PLACE (its storage is the screen's, so
+ * every pointer into it stays good) and the registry is walked: an asset
+ * whose role now names another path is re-read under the same handle
+ * (ezTextureReloadFrom, ez2_bga_clip_reload_from), and every asset takes
+ * its position again. The runner's text plates are re-rendered. Timing
+ * keys change in place too, since the runner reads them from the spec each
+ * frame - which is what editing the port's own manifests wants; a theme's
+ * copy is still refused those. */
+#define REG_MAX 512
+typedef struct {
+    void *h;
+    int   kind;                         /* 0 texture, 1 clip */
+    int   is_role;
+    char  key[EZ2_SCREEN_ROLE];         /* the literal, or the role */
+    char  fallback[EZ2_SCREEN_PATH];
+    char  arg[64];
+    char  mode[32];
+    char  ref[EZ2_SCREEN_PATH + 64];    /* the path it was opened from */
+} RegEntry;
+
+static struct {
+    ez2_screen_spec *spec;
+    char  file[64];
+    char  root[1024];
+    struct { char f[1024]; long m; } w[8];
+    int   nw;
+    RegEntry reg[REG_MAX];
+    int   nreg;
+    void (*on_change)(void);            /* the runner's plate re-render */
+    long  frame;
+} g_act;
+
+/* the files the last screen_spec_for read, in order */
+static struct { char f[1024]; long m; } g_read[8];
+static int g_nread;
+
+static long mtime_of(const char *file)
+{
+    struct stat st;
+    return stat(file, &st) == 0 ? (long)st.st_mtime : 0;
+}
+
+static void note_read(const char *path)
+{
+    if (g_nread < 8) {
+        snprintf(g_read[g_nread].f, sizeof g_read[0].f, "%s", path);
+        g_read[g_nread].m = mtime_of(path);
+        g_nread++;
+    }
+}
+
+void screen_spec_activate(ez2_screen_spec *spec, const char *file)
+{
+    int i;
+    g_act.spec = spec;
+    snprintf(g_act.file, sizeof g_act.file, "%s", file ? file : "");
+    for (i = 0; i < g_nread; i++) {
+        snprintf(g_act.w[i].f, sizeof g_act.w[i].f, "%s", g_read[i].f);
+        g_act.w[i].m = g_read[i].m;
+    }
+    g_act.nw = g_nread;
+    g_act.nreg = 0;
+    g_act.on_change = 0;
+}
+
+void screen_spec_set_root(const char *root)
+{
+    snprintf(g_act.root, sizeof g_act.root, "%s", root ? root : "");
+}
+
+static void reg_add(void *h, int kind, int is_role, const char *key,
+                    const char *fallback, const char *arg, const char *mode,
+                    const char *ref)
+{
+    RegEntry *e;
+    if (!h || g_act.nreg >= REG_MAX)
+        return;
+    e = &g_act.reg[g_act.nreg++];
+    e->h = h;
+    e->kind = kind;
+    e->is_role = is_role;
+    snprintf(e->key, sizeof e->key, "%s", key ? key : "");
+    snprintf(e->fallback, sizeof e->fallback, "%s", fallback ? fallback : "");
+    snprintf(e->arg, sizeof e->arg, "%s", arg ? arg : "");
+    snprintf(e->mode, sizeof e->mode, "%s", mode ? mode : "");
+    snprintf(e->ref, sizeof e->ref, "%s", ref ? ref : "");
+}
+
 int screen_spec_for(const char *file, ez2_screen_spec *spec)
 {
     char path[2048], rel[300];
     int i, have = 0;
 
+    g_nread = 0;
     snprintf(rel, sizeof rel, "screens/%s", file);
     snprintf(path, sizeof path, "%s/screens/%s", g_exe_dir[0] ? g_exe_dir : ".", file);
     if (ez2_screenspec_load(path, spec)) {
         have = 1;
         ezInspectWatchManifest(path);
+        note_read(path);
     }
     for (i = 0; i < ez2_theme_count(); i++) {
         if (ez2_theme_find_in(i, rel, path, sizeof path)) {
@@ -60,12 +159,14 @@ int screen_spec_for(const char *file, ez2_screen_spec *spec)
             if (!have) {
                 have = ez2_screenspec_load(path, spec);
                 ezInspectWatchManifest(path);
+                note_read(path);
                 if (have)
                     printf("theme: %s - a custom screen\n", path);
                 continue;
             }
             applied = ez2_screenspec_overlay(path, spec);
             ezInspectWatchManifest(path);
+            note_read(path);
             printf("theme: %s - %d art key%s applied%s\n", path, applied,
                    applied == 1 ? "" : "s",
                    spec->refused ? " (timing keys ignored: a theme may not change them)" : "");
@@ -155,6 +256,34 @@ void screen_texture_xy(const ez2_screen_spec *s, const char *role,
 
 /* A clip by role: the manifest's path (or the code's), resolved and opened,
  * with the role's cells stored. `arg` fills a `%s` in the path, or is 0. */
+/* The cells a role sets on its clip, stored (again) into the handle. */
+static void clip_set_cells(const ez2_screen_clip *c, ez2_bga_clip *clip, const char *mode_name)
+{
+    int k;
+    for (k = 0; c && k < c->ncell; k++) {
+        ez2_mode m = mode_name ? ez2_mode_from_name(mode_name) : EZ2_MODE_UNKNOWN;
+        char img[EZ2_SCREEN_PATH + 16];
+        if (strstr(c->cell[k].path, "%02d")) {
+            if ((int)m < 0) continue;
+            snprintf(img, sizeof img, c->cell[k].path, (int)m + 1);
+        } else {
+            snprintf(img, sizeof img, "%s", c->cell[k].path);
+        }
+        ez2_bga_clip_set_texture(clip, c->cell[k].layer, 0, img);
+    }
+}
+
+/* A role's path with its argument filled in. */
+static void role_ref(const char *ref, const char *arg, char *out, size_t n)
+{
+    if (arg && ref && strstr(ref, "%s"))
+        snprintf(out, n, ref, arg);
+    else if (arg && ref && strstr(ref, "%d"))
+        snprintf(out, n, ref, atoi(arg));
+    else
+        snprintf(out, n, "%s", ref ? ref : "");
+}
+
 ez2_bga_clip *screen_clip_open(const ez2_screen_spec *s, const char *root,
                                const char *mode_name, const char *role,
                                const char *fallback, const char *arg)
@@ -167,13 +296,15 @@ ez2_bga_clip *screen_clip_open(const ez2_screen_spec *s, const char *root,
 
     if (!ref || !ref[0])
         return 0;
-    if (arg && strstr(ref, "%s"))
-        snprintf(full, sizeof full, ref, arg);
-    else
-        snprintf(full, sizeof full, "%s", ref);
+    role_ref(ref, arg, full, sizeof full);
+    if (root && root[0])
+        screen_spec_set_root(root);
     if (!ez2_vfs_resolve(root, full, path, sizeof path) ||
         (clip = ez2_bga_clip_open(path)) == 0)
         return 0;
+    if (c && c->has_xy)
+        ez2_bga_clip_set_offset(clip, c->x, c->y);
+    reg_add(clip, 1, 1, role, fallback, arg, mode_name, full);
     for (k = 0; c && k < c->ncell; k++) {
         ez2_mode m = mode_name ? ez2_mode_from_name(mode_name) : EZ2_MODE_UNKNOWN;
         char img[EZ2_SCREEN_PATH + 16];
@@ -195,6 +326,122 @@ EzSound *screen_sound_open(const ez2_screen_spec *s, const char *root,
     return open_sound(root, screen_sound_ref(s, mode_name, role, fallback));
 }
 
+/* A texture by role, registered for the hot reload. `role` may be
+ * `base.leaf` with `arg` = leaf: the role's own path if it has one, else
+ * the base role's pattern (or `fallback`) with the argument filled in -
+ * the mode select's plates. */
+EzTexture *screen_texture_open(const ez2_screen_spec *s, const char *mode_name,
+                               const char *role, const char *fallback,
+                               const char *arg)
+{
+    char base[EZ2_SCREEN_ROLE], full[EZ2_SCREEN_PATH + 64];
+    const char *own = screen_texture_ref(s, mode_name, role, 0), *ref;
+    const char *dot;
+    EzTexture *t;
+    float x, y;
+
+    snprintf(base, sizeof base, "%s", role);
+    if (arg && (dot = strchr(base, '.')) != 0)
+        base[dot - base] = 0;
+    ref = own ? own : screen_texture_ref(s, mode_name, base, fallback);
+    role_ref(own ? own : ref, own ? 0 : arg, full, sizeof full);
+    t = ezTextureLoad(full);
+    if (t && (ez2_screen_texture_get(s, role) ? ez2_screen_texture_get(s, role)->has_xy : 0)) {
+        screen_texture_xy(s, role, 0.0f, 0.0f, &x, &y);
+        (void)x; (void)y;               /* positions are the screen's to read */
+    }
+    reg_add(t, 0, 1, role, fallback, arg, mode_name, full);
+    return t;
+}
+
+/* THE TICK, from the frame pacer. */
+void screen_spec_tick(void)
+{
+    int i, moved = 0, refreshed = 0;
+
+    if (!g_act.spec || g_act.nw == 0)
+        return;
+    if (++g_act.frame % 30)
+        return;
+    for (i = 0; i < g_act.nw; i++) {
+        long m = mtime_of(g_act.w[i].f);
+        if (m != 0 && m != g_act.w[i].m) {
+            g_act.w[i].m = m;
+            moved = 1;
+        }
+    }
+    if (!moved)
+        return;
+    {
+        char file[64];
+        ez2_screen_spec *spec = g_act.spec;
+        RegEntry reg[REG_MAX];
+        int nreg = g_act.nreg;
+        void (*on_change)(void) = g_act.on_change;
+
+        snprintf(file, sizeof file, "%s", g_act.file);
+        memcpy(reg, g_act.reg, (size_t)nreg * sizeof reg[0]);
+        if (!screen_spec_for(file, spec))
+            return;
+        screen_spec_activate(spec, file);         /* fresh watch times */
+        memcpy(g_act.reg, reg, (size_t)nreg * sizeof reg[0]);
+        g_act.nreg = nreg;
+        g_act.on_change = on_change;
+        for (i = 0; i < nreg; i++) {
+            RegEntry *e = &g_act.reg[i];
+            char full[EZ2_SCREEN_PATH + 64];
+            float x = 0, y = 0;
+            int has = 0;
+
+            if (e->is_role) {
+                if (e->kind == 1) {
+                    const ez2_screen_clip *c = ez2_screen_clip_get(spec, e->key);
+                    role_ref(screen_clip_ref(spec, e->mode, e->key, e->fallback), e->arg,
+                             full, sizeof full);
+                    if (c && c->has_xy) { x = c->x; y = c->y; has = 1; }
+                } else {
+                    char base[EZ2_SCREEN_ROLE];
+                    const char *own = screen_texture_ref(spec, e->mode, e->key, 0), *dot;
+                    snprintf(base, sizeof base, "%s", e->key);
+                    if (e->arg[0] && (dot = strchr(base, '.')) != 0)
+                        base[dot - base] = 0;
+                    role_ref(own ? own : screen_texture_ref(spec, e->mode, base, e->fallback),
+                             own ? 0 : e->arg, full, sizeof full);
+                }
+            } else {
+                snprintf(full, sizeof full, "%s", screen_role_ref(spec, e->key));
+                has = ez2_screen_role_offset(spec, full, &x, &y);
+            }
+            if (strcmp(full, e->ref) != 0) {
+                int ok = 0;
+                if (e->kind == 0)
+                    ok = ezTextureReloadFrom((EzTexture *)e->h, full);
+                else {
+                    char path[2048];
+                    if (ez2_vfs_resolve(g_act.root, full, path, sizeof path))
+                        ok = ez2_bga_clip_reload_from((ez2_bga_clip *)e->h, path);
+                }
+                printf("manifest: %s -> %s%s\n", e->key, full, ok ? "" : " (could not reload)");
+                if (ok) {
+                    snprintf(e->ref, sizeof e->ref, "%s", full);
+                    refreshed++;
+                }
+            }
+            if (e->kind == 0)
+                ezTextureSetOffset((EzTexture *)e->h, has ? x : 0.0f, has ? y : 0.0f);
+            else {
+                ez2_bga_clip_set_offset((ez2_bga_clip *)e->h, has ? x : 0.0f, has ? y : 0.0f);
+                if (e->is_role)
+                    clip_set_cells(ez2_screen_clip_get(spec, e->key), (ez2_bga_clip *)e->h, e->mode);
+            }
+        }
+        if (on_change)
+            on_change();
+        printf("manifest: %s reloaded while the screen was up (%d asset%s re-read)\n",
+               file, refreshed, refreshed == 1 ? "" : "s");
+    }
+}
+
 /* A screen's spec on the heap (a spec is ~180 KB, screenspec.h), replacing
  * the one a previous visit loaded; null when there is no manifest. */
 ez2_screen_spec *screen_spec_reload(ez2_screen_spec *old, const char *file)
@@ -206,8 +453,10 @@ ez2_screen_spec *screen_spec_reload(ez2_screen_spec *old, const char *file)
         return 0;
     if (!screen_spec_for(file, s)) {
         free(s);
+        screen_spec_activate(0, 0);
         return 0;
     }
+    screen_spec_activate(s, file);
     return s;
 }
 
@@ -302,21 +551,13 @@ static int assets_open(const ez2_screen_spec *spec, SpecAssets *a,
             (a->clip[i] = ez2_bga_clip_open(path)) == 0)
             continue;
         opened++;
-        for (k = 0; k < c->ncell; k++) {
-            char img[EZ2_SCREEN_PATH + 16];
-            /* %02d is the mode's index + 1 (modetext01..12); a cell with
-             * no pattern is stored as written. Game-relative, straight to
-             * set_texture: its ezTextureLoad resolves case AND the
-             * .bmp -> .abm fallback, which ez2_vfs_resolve cannot. */
-            if (strstr(c->cell[k].path, "%02d")) {
-                if ((int)m < 0)
-                    continue;
-                snprintf(img, sizeof img, c->cell[k].path, (int)m + 1);
-            } else {
-                snprintf(img, sizeof img, "%s", c->cell[k].path);
-            }
-            ez2_bga_clip_set_texture(a->clip[i], c->cell[k].layer, 0, img);
-        }
+        (void)k; (void)m;
+        if (c->has_xy)
+            ez2_bga_clip_set_offset(a->clip[i], c->x, c->y);
+        clip_set_cells(c, a->clip[i], mode_name);
+        if (root && root[0])
+            screen_spec_set_root(root);
+        reg_add(a->clip[i], 1, 1, c->role, 0, 0, mode_name, ref);
     }
     for (i = 0; i < spec->nsound; i++)
         a->snd[i] = open_sound(root, ez2_screen_variant_path(spec->sound[i].path,
@@ -370,6 +611,8 @@ EzTexture *screen_texture_load(const ez2_screen_spec *s, const char *path)
 
     if (t && s && ez2_screen_role_offset(s, path, &x, &y))
         ezTextureSetOffset(t, x, y);
+    if (t && s == g_act.spec)
+        reg_add(t, 0, 0, path, 0, 0, 0, path);
     return t;
 }
 
@@ -380,25 +623,50 @@ ez2_bga_clip *screen_clip_load(const ez2_screen_spec *s, const char *path)
 
     if (c && s && ez2_screen_role_offset(s, path, &x, &y))
         ez2_bga_clip_set_offset(c, x, y);
+    if (c && s == g_act.spec)
+        reg_add(c, 1, 0, path, 0, 0, 0, path);
     return c;
+}
+
+static ez2_screen_spec *g_runner_spec;
+static SpecAssets       g_runner_assets;
+static const char      *g_runner_root, *g_runner_mode;
+
+/* On a manifest change: the runner's plates re-rendered from the new
+ * spec (clips and their positions are handled by the registry). */
+static void runner_on_change(void)
+{
+    int i;
+    for (i = 0; i < EZ2_SCREEN_TEXTS; i++)
+        if (g_runner_assets.plate[i].tex) {
+            ezTextureFree(g_runner_assets.plate[i].tex);
+            g_runner_assets.plate[i].tex = 0;
+        }
+    for (i = 0; i < g_runner_spec->ntext; i++)
+        plate_render(&g_runner_spec->text[i], &g_runner_assets.plate[i]);
 }
 
 int run_screen_spec(const char *root, const char *mode_name, const char *file,
                     int frame_limit, const char *shot)
 {
-    static ez2_screen_spec spec;            /* too big for the stack */
-    static SpecAssets a;
-    ez2_bga_clip **clip = a.clip;
-    EzSound **snd = a.snd;
+    ez2_screen_spec *specp = screen_spec_reload(g_runner_spec, file);
+    SpecAssets *ap = &g_runner_assets;
+    ez2_bga_clip **clip = ap->clip;
+    EzSound **snd = ap->snd;
     int i, opened, frames = 0, age = 0, phase = 0, level = 255, fading = 0;
     int rc;
 
-    if (!screen_spec_for(file, &spec) || spec.nphase < 1)
+    g_runner_spec = specp;
+    if (!specp || specp->nphase < 1)
         return -1;                                  /* no manifest: the caller's C */
+#define spec (*specp)
+#define a (*ap)
 
     g_screen = spec.name[0] ? spec.name : "clip"; trace_screen();
-
+    g_runner_root = root;
+    g_runner_mode = mode_name;
     opened = assets_open(&spec, &a, root, mode_name);
+    g_act.on_change = runner_on_change;
     /* A screen of clips with none of them found is skipped, as the C screens
      * skip theirs; a custom screen of plates alone has nothing to miss. */
     if (opened == 0 && spec.nclip > 0) {
@@ -490,8 +758,11 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
     }
     rc = ezPlatformPump();
     assets_free(&a);
+    g_act.on_change = 0;
     (void)clip; (void)snd;
     return rc;
+#undef spec
+#undef a
 }
 
 /* ---- an overlay on the play screen (ez2/flowspec.h's [overlay.*]) --------
