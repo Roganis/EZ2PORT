@@ -4,10 +4,12 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "vfs.h"
+#include "theme.h"
 #include "util.h"
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <dirent.h>
@@ -139,6 +141,47 @@ int ez2_vfs_path(char *out, size_t n, const char *dir, ...)
     return (size_t)snprintf(out, n, "%s", cur) < n;
 }
 
+/* THE THEMES ARE ASKED FIRST (ez2/theme.h). When `dir` lies under the game
+ * root and `ref` names a kind of file a theme may replace, the enabled themes
+ * are tried in order for the same relative path before the game tree is; a
+ * hit is the theme's file, spelled as the theme spells it. The guard keeps the
+ * theme lookups themselves - which resolve inside a theme folder through this
+ * same function - from asking the themes again. With no theme registered
+ * (every tool, and ez2play in faithful mode) none of this runs. */
+static int in_theme;
+
+static int theme_first(const char *dir, const char *ref, char *out, size_t n)
+{
+    char rel[2048], full[4096];
+    const char *r = ref;
+    int hit;
+
+    if (in_theme || ez2_theme_count() == 0 || !ez2_theme_allows(ref))
+        return 0;
+    if (!ez2_theme_rel(dir, rel, sizeof rel))
+        return 0;
+    while (*r == '/' || *r == '\\')
+        r++;
+    if (strstr(r, "..") != 0)
+        return 0;
+    if ((size_t)snprintf(full, sizeof full, "%s%s%s", rel, rel[0] ? "/" : "", r)
+        >= sizeof full)
+        return 0;
+    in_theme = 1;
+    hit = ez2_theme_find(full, out, n);
+    in_theme = 0;
+    /* EZ2_TRACE_THEME=1: every redirect, for whoever is building a theme
+     * and wants to see it take. */
+    if (hit) {
+        static int trace = -1;
+        if (trace < 0)
+            trace = getenv("EZ2_TRACE_THEME") != 0;
+        if (trace)
+            fprintf(stderr, "theme: %s -> %s\n", full, out);
+    }
+    return hit;
+}
+
 int ez2_vfs_resolve(const char *dir, const char *ref, char *out, size_t n)
 {
     char cur[2048];
@@ -146,6 +189,8 @@ int ez2_vfs_resolve(const char *dir, const char *ref, char *out, size_t n)
 
     if (dir == 0 || ref == 0 || out == 0)
         return 0;
+    if (theme_first(dir, ref, out, n))
+        return 1;
     if ((size_t)snprintf(cur, sizeof cur, "%s", dir) >= sizeof cur)
         return 0;
 

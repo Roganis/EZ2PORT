@@ -29,6 +29,7 @@ endif()
 add_library(ez2core STATIC
   ez2/crypt.c
   ez2/keytable.c
+  ez2/theme.c
   ez2/abm.c
   ez2/dds.c
   ez2/str.c
@@ -706,6 +707,7 @@ if(FFMPEG_FOUND)
 endif()
 
 ez2_core_test(test_vfs vfs_resolve)
+ez2_core_test(test_theme theme_overlay)
 
 ez2_core_test(test_session session_flow)
 

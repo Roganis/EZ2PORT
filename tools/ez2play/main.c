@@ -43,6 +43,8 @@ int main(int argc, char **argv)
     const char *p2_order_arg = 0;
     const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0, *keys_path = 0;
     const char *songs_arg = 0, *import_arg = 0, *hd_arg = 0;
+    const char *theme_arg[EZ2_THEME_MAX];
+    int ntheme_arg = 0;
     const char *text_arg = 0, *lang_arg = 0;
     char root_here[1024];
     int  exe_found = 0;          /* discovered here, not named with --exe */
@@ -79,6 +81,12 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--songs") == 0 && i + 1 < argc) songs_arg = argv[++i];
         else if (strcmp(argv[i], "--import") == 0 && i + 1 < argc) import_arg = argv[++i];
         else if (strcmp(argv[i], "--hd") == 0 && i + 1 < argc)     hd_arg = argv[++i];
+        else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc) {
+            if (ntheme_arg < EZ2_THEME_MAX)
+                theme_arg[ntheme_arg++] = argv[++i];
+            else
+                i++;
+        }
         else if (strcmp(argv[i], "--text") == 0 && i + 1 < argc)   text_arg = argv[++i];
         else if (strcmp(argv[i], "--lang") == 0 && i + 1 < argc)   lang_arg = argv[++i];
         else if (strcmp(argv[i], "--tier") == 0 && i + 1 < argc) tier_arg = argv[++i];
@@ -414,20 +422,50 @@ int main(int argc, char **argv)
      * title's version digits show (cmake/version.cmake). */
     if (EZ2PORT_BUILD > 0)
         printf("ez2play build %d (%s%s)\n", EZ2PORT_BUILD, EZ2PORT_GIT, EZ2PORT_DIRTY);
-    /* THE HD PACK: --hd DIR, else `hd/` beside the executable when it exists
-     * (UPSCALING.md route C; tools/hdpack.py builds one). Never required,
-     * never replacing the game's files. */
-    {
+    /* THEMES (ez2/theme.h, MODDING.md section 5): --theme DIR, repeatable,
+     * first wins; then `Themes = a;b` from settings.ini, each a folder under
+     * the config directory's themes/ (beside songs/); then THE HD PACK, last
+     * - --hd DIR, else `hd/` beside the executable when it exists
+     * (UPSCALING.md route C; tools/hdpack.py builds one). A theme only ever
+     * overlays the game tree, and never in faithful mode (decision 2), where
+     * nothing is registered at all. */
+    if (root)
+        ez2_theme_set_root(root);
+    if (!ez2_faithful()) {
         char hd[1024], probe[1024];
+        int k;
 
+        for (k = 0; k < ntheme_arg; k++)
+            if (ez2_theme_add(theme_arg[k]))
+                printf("theme: %s\n", theme_arg[k]);
+        if (g_cfg.themes[0] && ez2_cfgdir()) {
+            char list[256], *name, *save = 0;
+
+            snprintf(list, sizeof list, "%s", g_cfg.themes);
+            for (name = strtok_r(list, ";,", &save); name;
+                 name = strtok_r(0, ";,", &save)) {
+                char dir[2048];
+
+                while (*name == ' ') name++;
+                if (!*name || strstr(name, "..") || strchr(name, '/') || strchr(name, '\\'))
+                    continue;
+                snprintf(dir, sizeof dir, "%s/themes/%s", ez2_cfgdir(), name);
+                if (ez2_vfs_subdirs(dir, probe, sizeof probe, 1) > 0 ||
+                    ez2_vfs_children_ext(dir, "", probe, sizeof probe, 1) > 0) {
+                    if (ez2_theme_add(dir))
+                        printf("theme: %s\n", dir);
+                } else {
+                    printf("theme: %s is not there (%s)\n", name, dir);
+                }
+            }
+        }
         if (hd_arg)
             snprintf(hd, sizeof hd, "%s", hd_arg);
         else
             snprintf(hd, sizeof hd, "%s/hd", g_exe_dir[0] ? g_exe_dir : ".");
-        if (!ez2_faithful() &&
-            (hd_arg || ez2_vfs_subdirs(hd, probe, sizeof probe, 1) > 0)) {
+        if (hd_arg || ez2_vfs_subdirs(hd, probe, sizeof probe, 1) > 0) {
             ezHdPackSet(hd);
-            printf("hd pack: %s\n", hd);
+            printf("hd pack: %s (the last theme)\n", hd);
         }
     }
     /* NATIVE TEXT: --text DIR, else `text/` beside the executable (TEXT.md,

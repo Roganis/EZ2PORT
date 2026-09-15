@@ -772,8 +772,13 @@ int  ezPathBmpToAbm(const char *path, char *out, int outSize);
  * beside the executable as `hd/`, or named with --hd. A texture the pack has
  * is drawn from the pack at the ORIGINAL's logical size; a texture it lacks
  * comes from the game tree as before. The pack never replaces the game's
- * files. */
-void        ezHdPackSet(const char *dir);        /* NULL / "" = off */
+ * files.
+ *
+ * SINCE 2026-09-15 THE PACK IS A THEME (ez2/theme.h, MODDING.md section 5):
+ * ezHdPackSet appends it as the last entry of the theme list, and the two
+ * lookups below walk EVERY theme in order, so a theme's own texture or movie
+ * beats the pack's. ezHdPack answers whether any theme is registered. */
+void        ezHdPackSet(const char *dir);        /* appends; NULL / "" = nothing */
 const char *ezHdPack(void);
 /* The pack's file for a resolved game-tree path, case-insensitively, with
  * the .bmp -> .abm rule; 1 if the pack has it. */

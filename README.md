@@ -446,6 +446,24 @@ video and puts it back as frames, so the pack holds temporally coherent
 texels while the `.str` keeps driving playback unchanged (`UPSCALING.md`
 section 13).
 
+## Themes
+
+A theme is a folder shaped like the game tree that holds ONLY the files it
+changes: clips (`.str`, `.scr`), textures (`.abm`, `.bmp`, `.dds`, `.png`),
+sounds (`.wav`, `.ssf`), movies (`.spv`, `.mp4`) and play-field skins
+(`.pvi`). Whatever a theme does not carry comes from the next theme down and
+finally the game's own file, so an empty theme is the original. A theme never
+changes a mode's `.gds`, a chart, an `.ini` or a timer - those are the game.
+
+Themes live beside the port's `songs/` folder, in `themes/<name>/` under the
+config directory (`~/.config/ez2port/`), and `Themes = a;b` in `settings.ini`
+enables them in order, earlier winning. `--theme DIR` adds one for a run. The
+HD pack is the last theme in the list, so a theme's art beats the pack's
+upscale. `EZ2_TRACE_THEME=1` prints every file a theme takes over. Faithful
+mode (`EZ2_FAITHFUL=1`, and every oracle run) registers no theme at all.
+`MODDING.md` section 5 has the rules, and `.str`/`.scr` clips can be written
+back byte-exact (`tools/ez2roundtrip.c` proves the writers over the library).
+
 ## Native text
 
 The select's category strip, the version badge under a title, the stage

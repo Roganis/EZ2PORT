@@ -6,6 +6,7 @@
  * Backend-independent: it needs a window and a renderer no more than a file
  * does, and both the SDL_Renderer and the OpenGL backends need it identically.
  */
+#include "../../ez2/theme.h"
 #include "../platform.h"
 
 #include <SDL3/SDL.h>
@@ -223,21 +224,27 @@ static int resolve_walk(const char *gamePath, char *out, int outSize)
     return resolve_walk_in(g_assetRoot, gamePath, out, outSize);
 }
 
-/* ---- the HD pack ---------------------------------------------------------- */
-
-static char g_hdPack[1024];
+/* ---- the HD pack, which is a THEME ----------------------------------------
+ *
+ * The pack used to be a layer of its own between the mods and the game tree.
+ * MODDING.md section 5, decision 5, folds it into the theme list
+ * (ez2/theme.h): ezHdPackSet appends it as the LAST theme, so a theme's own
+ * art beats the pack's upscale of the original's, and the texture lookup
+ * below walks every theme in order with the pack's spellings (`.dds`, the
+ * raw `.abm`, the `.bmp` -> `.abm` swap) tried per theme. Nothing about what
+ * a pack contains changes; tools/hdpack.py's layout is a theme's layout. */
 
 void ezHdPackSet(const char *dir)
 {
     if (dir && dir[0])
-        SDL_strlcpy(g_hdPack, dir, sizeof g_hdPack);
-    else
-        g_hdPack[0] = 0;
+        ez2_theme_add(dir);
 }
 
 const char *ezHdPack(void)
 {
-    return g_hdPack[0] ? g_hdPack : 0;
+    /* "is there anything that could carry a texture" - the callers only
+     * test the pointer */
+    return ez2_theme_count() > 0 ? ez2_theme_dir(0) : 0;
 }
 
 int ezPathAssetRel(const char *resolved, char *out, int outSize)
@@ -261,39 +268,36 @@ int ezPathAssetRel(const char *resolved, char *out, int outSize)
 
 int ezPathHdResolve(const char *resolved, char *out, int outSize)
 {
-    size_t rootlen;
-    const char *rel;
-    char swapped[1024];
+    char rel[1024], dds[1024], swapped[1024];
+    size_t len;
+    int i, n = ez2_theme_count();
 
-    if (!g_hdPack[0] || !resolved || !out)
+    if (n == 0 || !resolved || !out)
         return 0;
     /* the path relative to the asset root - a literal path elsewhere (a
-     * user-song package, a tool's argument) has no pack counterpart */
-    rootlen = SDL_strlen(g_assetRoot);
-    while (rootlen > 0 && (g_assetRoot[rootlen - 1] == '/' || g_assetRoot[rootlen - 1] == '\\'))
-        rootlen--;
-    if (SDL_strncasecmp(resolved, g_assetRoot, rootlen) != 0)
+     * user-song package, a tool's argument) has no theme counterpart */
+    if (!ezPathAssetRel(resolved, rel, (int)sizeof rel))
         return 0;
-    rel = resolved + rootlen;
-    if (*rel != '/' && *rel != '\\')
-        return 0;
-    /* the pack's compressed form first (ez2/dds.h): the same name with
-     * .dds for .abm or .bmp, then the raw .abm the earlier packs wrote */
-    {
-        char dds[1024];
-        size_t len = SDL_strlen(rel);
-        if (len > 4 && len < sizeof dds && rel[len - 4] == '.') {
-            SDL_memcpy(dds, rel, len - 4);
-            SDL_memcpy(dds + len - 4, ".dds", 5);
-            if (resolve_walk_in(g_hdPack, dds, out, outSize))
-                return 1;
-        }
+    /* per theme: the pack's compressed form first (ez2/dds.h) - the same
+     * name with .dds for .abm or .bmp - then the raw .abm the earlier packs
+     * wrote, then the .bmp -> .abm swap the game tree itself needs */
+    len = SDL_strlen(rel);
+    dds[0] = 0;
+    if (len > 4 && len < sizeof dds && rel[len - 4] == '.') {
+        SDL_memcpy(dds, rel, len - 4);
+        SDL_memcpy(dds + len - 4, ".dds", 5);
     }
-    if (resolve_walk_in(g_hdPack, rel, out, outSize))
-        return 1;
     if (!ezPathBmpToAbm(rel, swapped, (int)sizeof swapped))
-        return 0;
-    return resolve_walk_in(g_hdPack, swapped, out, outSize);
+        swapped[0] = 0;
+    for (i = 0; i < n; i++) {
+        if (dds[0] && ez2_theme_find_in(i, dds, out, (size_t)outSize))
+            return 1;
+        if (ez2_theme_find_in(i, rel, out, (size_t)outSize))
+            return 1;
+        if (swapped[0] && ez2_theme_find_in(i, swapped, out, (size_t)outSize))
+            return 1;
+    }
+    return 0;
 }
 
 /* THE PACK CARRIES VIDEO TOO, and it cannot do it under the source's own
@@ -312,7 +316,7 @@ int ezPathHdVideo(const char *resolved, char *out, int outSize)
     char rel[1024];
     size_t len;
 
-    if (!g_hdPack[0] || !resolved || !out)
+    if (ez2_theme_count() == 0 || !resolved || !out)
         return 0;
     if (!ezPathAssetRel(resolved, rel, (int)sizeof rel))
         return 0;
@@ -320,7 +324,7 @@ int ezPathHdVideo(const char *resolved, char *out, int outSize)
     if (len < 5 || len + 1 > sizeof rel || rel[len - 4] != '.')
         return 0;
     SDL_memcpy(rel + len - 4, ".mp4", 5);
-    return resolve_walk_in(g_hdPack, rel, out, outSize);
+    return ez2_theme_find(rel, out, (size_t)outSize);
 }
 
 int ezPathResolve(const char *gamePath, char *out, int outSize)
