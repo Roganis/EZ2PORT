@@ -58,7 +58,7 @@ static const char *family_of(const char *mode_name)
 #define REG_MAX 512
 typedef struct {
     void *h;
-    int   kind;                         /* 0 texture, 1 clip */
+    int   kind;                         /* 0 texture, 1 clip, 2 sound */
     int   is_role;
     char  key[EZ2_SCREEN_ROLE];         /* the literal, or the role */
     char  fallback[EZ2_SCREEN_PATH];
@@ -331,7 +331,33 @@ EzSound *screen_sound_open(const ez2_screen_spec *s, const char *root,
                            const char *mode_name, const char *role,
                            const char *fallback)
 {
-    return open_sound(root, screen_sound_ref(s, mode_name, role, fallback));
+    const char *ref = screen_sound_ref(s, mode_name, role, fallback);
+    EzSound *snd = open_sound(root, ref);
+
+    if (root && root[0])
+        screen_spec_set_root(root);
+    if (snd)
+        reg_add(snd, 2, 1, role, fallback, 0, mode_name, ref);
+    return snd;
+}
+
+/* A sound's file for a ref the way open_sound finds it - the .wav asked,
+ * the .ssf shipped. */
+static int sound_file_for(const char *root, const char *ref, char *out, size_t n)
+{
+    size_t len;
+    char alt[EZ2_SCREEN_PATH + 8];
+
+    if (!ref || !ref[0])
+        return 0;
+    if (ez2_vfs_resolve(root, ref, out, n))
+        return 1;
+    len = strlen(ref);
+    if (len > 4 && ez2_ci_equal(ref + len - 4, ".wav")) {
+        snprintf(alt, sizeof alt, "%.*s.ssf", (int)(len - 4), ref);
+        return ez2_vfs_resolve(root, alt, out, n);
+    }
+    return 0;
 }
 
 /* A texture by role, registered for the hot reload. `role` may be
@@ -402,7 +428,10 @@ void screen_spec_tick(void)
             int has = 0;
 
             if (e->is_role) {
-                if (e->kind == 1) {
+                if (e->kind == 2) {
+                    snprintf(full, sizeof full, "%s",
+                             screen_sound_ref(spec, e->mode, e->key, e->fallback));
+                } else if (e->kind == 1) {
                     const ez2_screen_clip *c = ez2_screen_clip_get(spec, e->key);
                     role_ref(screen_clip_ref(spec, e->mode, e->key, e->fallback), e->arg,
                              full, sizeof full);
@@ -424,7 +453,11 @@ void screen_spec_tick(void)
                 int ok = 0;
                 if (e->kind == 0)
                     ok = ezTextureReloadFrom((EzTexture *)e->h, full);
-                else {
+                else if (e->kind == 2) {
+                    char path[2048];
+                    if (sound_file_for(g_act.root, full, path, sizeof path))
+                        ok = ezSoundReloadFrom((EzSound *)e->h, path);
+                } else {
                     char path[2048];
                     if (ez2_vfs_resolve(g_act.root, full, path, sizeof path))
                         ok = ez2_bga_clip_reload_from((ez2_bga_clip *)e->h, path);
@@ -435,7 +468,9 @@ void screen_spec_tick(void)
                     refreshed++;
                 }
             }
-            if (e->kind == 0)
+            if (e->kind == 2)
+                ;                               /* a sound has no position */
+            else if (e->kind == 0)
                 ezTextureSetOffset((EzTexture *)e->h, has ? x : 0.0f, has ? y : 0.0f);
             else {
                 ez2_bga_clip_set_offset((ez2_bga_clip *)e->h, has ? x : 0.0f, has ? y : 0.0f);
@@ -568,9 +603,12 @@ static int assets_open(const ez2_screen_spec *spec, SpecAssets *a,
             screen_spec_set_root(root);
         reg_add(a->clip[i], 1, 1, c->role, 0, 0, mode_name, ref);
     }
-    for (i = 0; i < spec->nsound; i++)
-        a->snd[i] = open_sound(root, ez2_screen_variant_path(spec->sound[i].path,
-                                                             spec->sound[i].npath, fam));
+    for (i = 0; i < spec->nsound; i++) {
+        const char *ref = ez2_screen_variant_path(spec->sound[i].path, spec->sound[i].npath, fam);
+        a->snd[i] = open_sound(root, ref);
+        if (a->snd[i])
+            reg_add(a->snd[i], 2, 1, spec->sound[i].role, 0, 0, mode_name, ref);
+    }
     for (i = 0; i < spec->ntext; i++)
         plate_render(&spec->text[i], &a->plate[i]);
     return opened;

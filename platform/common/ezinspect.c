@@ -45,6 +45,12 @@ static int   g_ntex, g_texcap, g_texcursor, g_tex_reloaded;
 static int   (*g_tex_reload)(void *tex);
 #define TEX_SLICE 64
 
+/* Sounds: a screen holds a handful, all polled every time. */
+#define SOUNDS 64
+static struct { void *snd; char path[160]; char file[1024]; long mtime; } g_snd[SOUNDS];
+static int g_nsnd, g_snd_reloaded;
+static int (*g_snd_reload)(void *snd);
+
 static long mtime_of(const char *file)
 {
     struct stat st;
@@ -164,6 +170,33 @@ void ezInspectTextureClose(void *tex)
         }
 }
 
+void ezInspectSetSoundReloader(int (*reload)(void *snd)) { g_snd_reload = reload; }
+
+void ezInspectSoundOpen(void *snd, const char *game_path, const char *file)
+{
+    if (!g_enabled || !snd || !file || !file[0] || g_nsnd >= SOUNDS)
+        return;
+    g_snd[g_nsnd].snd = snd;
+    snprintf(g_snd[g_nsnd].path, sizeof g_snd[0].path, "%s", game_path ? game_path : "");
+    snprintf(g_snd[g_nsnd].file, sizeof g_snd[0].file, "%s", file);
+    g_snd[g_nsnd].mtime = mtime_of(file);
+    if (tracing())
+        fprintf(stderr, "inspector: watching sound %s = %s\n", g_snd[g_nsnd].path, file);
+    g_nsnd++;
+}
+
+void ezInspectSoundClose(void *snd)
+{
+    int i;
+    if (!g_enabled || !snd)
+        return;
+    for (i = 0; i < g_nsnd; i++)
+        if (g_snd[i].snd == snd) {
+            g_snd[i] = g_snd[--g_nsnd];
+            return;
+        }
+}
+
 void ezInspectWatchManifest(const char *file)
 {
     int i;
@@ -223,6 +256,18 @@ static void poll_files(void)
                 fprintf(stderr, "inspector: reloaded %s\n", t->path);
             } else {
                 fprintf(stderr, "inspector: %s changed but did not reload\n", t->path);
+            }
+        }
+    }
+    for (i = 0; i < g_nsnd; i++) {
+        long m = mtime_of(g_snd[i].file);
+        if (m != 0 && m != g_snd[i].mtime) {
+            g_snd[i].mtime = m;
+            if (g_snd_reload && g_snd_reload(g_snd[i].snd)) {
+                g_snd_reloaded++;
+                fprintf(stderr, "inspector: reloaded %s\n", g_snd[i].path);
+            } else {
+                fprintf(stderr, "inspector: %s changed but did not reload\n", g_snd[i].path);
             }
         }
     }
@@ -291,10 +336,11 @@ void ezInspectDraw(void)
                           g_inputs[i].down ? "" : "^", g_inputs[i].frame);
         ezDrawText(4, y, line, 0xff80c0ff); y += 11;
     }
-    snprintf(line, sizeof line, "%d texture%s watched%s%s", g_ntex, g_ntex == 1 ? "" : "s",
-             g_tex_reloaded ? ", reloaded " : "", g_tex_reloaded ? "" : "");
-    if (g_tex_reloaded)
-        snprintf(line + strlen(line), sizeof line - strlen(line), "%d", g_tex_reloaded);
+    snprintf(line, sizeof line, "%d texture%s and %d sound%s watched", g_ntex, g_ntex == 1 ? "" : "s",
+             g_nsnd, g_nsnd == 1 ? "" : "s");
+    if (g_tex_reloaded || g_snd_reloaded)
+        snprintf(line + strlen(line), sizeof line - strlen(line), ", %d reloaded",
+                 g_tex_reloaded + g_snd_reloaded);
     ezDrawText(4, y, line, 0xffa0a0a0); y += 11;
     for (i = 0; i < ez2_theme_count(); i++) {
         snprintf(line, sizeof line, "theme %d: %s", i + 1, ez2_theme_dir(i));

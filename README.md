@@ -487,9 +487,9 @@ custom manifest of clips, sounds and native text plates such as the shipped
 
 Press **F12** on any screen for the inspector (or start with `EZ2_INSPECT=1`):
 it lists every clip on screen with its game path and offset, the last inputs
-and the themes in force, and it reloads a clip or a texture whose file you
-save - a `.str`, `.str.json`, `.abm` or `.dds` in a theme - in place, so an
-edit shows without leaving the screen. A theme's folder may carry a `theme.ini` card (Name, Version,
+and the themes in force, and it reloads a clip, a texture or a sound whose
+file you save - a `.str`, `.str.json`, `.abm`, `.dds` or `.ssf` in a theme -
+in place, so an edit shows without leaving the screen. A theme's folder may carry a `theme.ini` card (Name, Version,
 Author, GameVersion); a card built for other game data is refused.
 
 To edit a clip visually, `python3 tools/clipedit.py --root ROOT --theme DIR
