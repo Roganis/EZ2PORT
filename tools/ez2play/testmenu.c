@@ -5,6 +5,16 @@
  */
 #include "ez2play.h"
 
+#include "../../ez2/screenspec.h"
+
+/* THE ART BY ROLE (screens/testmenu.ini, ez2/screenspec.h): every themeable path
+ * this file opens goes through SR(), which answers the manifest's path for
+ * the role keyed by that literal, or the literal itself. The roles are
+ * GENERATED from these literals (tools/screenroles.py), so the manifest is
+ * the complete table of what the screen draws; the rules stay here. */
+static ez2_screen_spec *g_spec;
+#define SR(lit) screen_role_ref(g_spec, (lit))
+
 
 /* ---- THE OPERATOR TEST MENU ----------------------------------------------
  *
@@ -625,8 +635,8 @@ void run_video_page(void)
     EzTexture *tex[2];
     int index = 0, running = 1;
 
-    tex[0] = ezTextureLoad("system\\TestMode\\Grid.bmp");
-    tex[1] = ezTextureLoad("system\\TestMode\\ColorBar.bmp");
+    tex[0] = ezTextureLoad(SR("system\\TestMode\\Grid.bmp"));
+    tex[1] = ezTextureLoad(SR("system\\TestMode\\ColorBar.bmp"));
     while (running && ezPlatformPump()) {
         EzInputEvent ev[16];
         int nev, i;
@@ -664,6 +674,7 @@ int run_test_menu(const char *root, const char *exe,
                          const ez2_keyconf *kc, int frame_limit,
                          const char *shot)
 {
+    g_spec = screen_spec_reload(g_spec, "testmenu.ini");
     g_screen = "test"; trace_screen();
     ez2_menu top, port, light;
     ez2_menu *cur;
@@ -787,9 +798,9 @@ int run_test_menu(const char *root, const char *exe,
     {
         char sp[2048];
 
-        if (ez2_vfs_resolve(root, "system\\TestMode\\SoundTest_Bass.ssf", sp, sizeof sp))
+        if (ez2_vfs_resolve(root, SR("system\\TestMode\\SoundTest_Bass.ssf"), sp, sizeof sp))
             tone_bass = ezSoundLoad(sp);
-        if (ez2_vfs_resolve(root, "system\\TestMode\\SoundTest_Treble.ssf", sp, sizeof sp))
+        if (ez2_vfs_resolve(root, SR("system\\TestMode\\SoundTest_Treble.ssf"), sp, sizeof sp))
             tone_treble = ezSoundLoad(sp);
     }
     ez2_menu_init(&book, "BOOKKEEPING");

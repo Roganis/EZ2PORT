@@ -156,9 +156,18 @@ code asks for each by name and keeps the credits, seats, timers, wheel and
 codes. A role the manifest lacks falls back to the code's own path. A
 theme's copy changes paths, cells and positions; `past_end`, `loop`, a new
 role or a phase are refused. The reader accepts a manifest with no phases
-for exactly this. Not converted: the eyecatch (the song select's own
-tail) and the four screens that stay in C - which can take the same
-role treatment later without changing what they do.
+for exactly this.
+
+THE FOUR C SCREENS (song select with CV2's, result with the total result,
+ranking / name entry, test menu) have role manifests too, GENERATED:
+`tools/screenroles.py` reads every themeable literal those files open
+through `SR("...")` and writes `screens/select.ini`, `result.ini`,
+`ranking.ini`, `testmenu.ini` with a role per literal keyed by the game
+path itself (`[texture.system/songselect/vf/o_scrollcusor.bmp]`), so each
+manifest is the complete table of what the screen draws - 100, 81, 22 and
+4 roles - and a theme's copy re-points any entry. Positions are not yet
+honoured on those four; the code's rules are untouched. Not converted:
+the eyecatch (the song select's own tail).
 
 * One INI per screen, in the port's `.pvi` / `manifest.ini` style:
   a `[clip.N]` list (path, x, y, loop, layer), a `[bind]` table from

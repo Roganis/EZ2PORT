@@ -4,6 +4,16 @@
  * Part of the EZ2DECOMP port. See ../../LICENSE.
  */
 #include "ez2play.h"
+
+#include "../../ez2/screenspec.h"
+
+/* THE ART BY ROLE (screens/result.ini, ez2/screenspec.h): every themeable path
+ * this file opens goes through SR(), which answers the manifest's path for
+ * the role keyed by that literal, or the literal itself. The roles are
+ * GENERATED from these literals (tools/screenroles.py), so the manifest is
+ * the complete table of what the screen draws; the rules stay here. */
+static ez2_screen_spec *g_spec;
+#define SR(lit) screen_role_ref(g_spec, (lit))
 #include "../../ez2/keytable.h"
 
 
@@ -37,7 +47,7 @@ static void result_set_number(ez2_bga_clip *clip, const char *root,
     for (i = len - 1, cell = base_cell; i >= 0; i--, cell++) {
         if (digits[i] < '0' || digits[i] > '9')
             continue;
-        snprintf(rel, sizeof rel, "system\\Result\\%s%c.abm", family,
+        snprintf(rel, sizeof rel, SR("system\\Result\\%s%c.abm"), family,
                  digits[i]);
         if (ez2_vfs_resolve(root, rel, full, sizeof full))
             ez2_bga_clip_set_texture(clip, cell, 0, full);
@@ -52,6 +62,7 @@ int run_result(const PlayResult *r, const char *player,
                       int frame_limit, const char *shot,
                       int stage, int rounds)
 {
+    g_spec = screen_spec_reload(g_spec, "result.ini");
     g_screen = "result"; trace_screen();
     int frames = 0;
     static const char *const kJudge[] = { "KOOL", "COOL", "GOOD", "FAIL",
@@ -194,15 +205,15 @@ int run_result(const PlayResult *r, const char *player,
                  * arm there, because neither is a two-player mode. */
                 duo
                     ? ((rm >= EZ2_MODE_5RADIO && rm <= EZ2_MODE_14RADIO)
-                           ? "system\\Result\\Battle\\Battle_PanelR.str"
-                           : "system\\Result\\Battle\\Battle_Panel.str")
+                           ? SR("system\\Result\\Battle\\Battle_PanelR.str")
+                           : SR("system\\Result\\Battle\\Battle_Panel.str"))
                 : (rm >= EZ2_MODE_5RADIO && rm <= EZ2_MODE_14RADIO)
-                    ? "system\\Result\\Result_PanelR.str"
+                    ? SR("system\\Result\\Result_PanelR.str")
                 : (rm == EZ2_MODE_CATCH)
-                    ? "system\\Result\\CatchResult_Panel.str"
+                    ? SR("system\\Result\\CatchResult_Panel.str")
                 : (rm == EZ2_MODE_CV2)
-                    ? "system\\Result\\CV2\\resultUI.str"
-                    : "system\\Result\\Result_Panel.str";
+                    ? SR("system\\Result\\CV2\\resultUI.str")
+                    : SR("system\\Result\\Result_Panel.str");
 
             if (ez2_vfs_resolve(root_for_result, pn, pp, sizeof pp))
                 panel = ez2_bga_clip_open(pp);
@@ -212,9 +223,9 @@ int run_result(const PlayResult *r, const char *player,
              * (resultctor.cpp:580-597). */
             if (panel)
                 ez2_bga_clip_set_texture(panel, 6, 0,
-                    r->sc.failed ? "system\\Result\\TT_Result_Top_f.bmp"
-                    : radio      ? "system\\Result\\TT_Result_Top_course.bmp"
-                                 : "system\\Result\\TT_Result_Top_c.bmp");
+                    r->sc.failed ? SR("system\\Result\\TT_Result_Top_f.bmp")
+                    : radio      ? SR("system\\Result\\TT_Result_Top_course.bmp")
+                                 : SR("system\\Result\\TT_Result_Top_c.bmp"));
         }
         /* AND THE PER-PLAYER READOUT IS THE SAME LADDER (:944). EZ2Catch has
          * its OWN clip, which is what settles the question the panel fix left
@@ -230,10 +241,10 @@ int run_result(const PlayResult *r, const char *player,
         {
             ez2_mode rm = r->id.mode;
             const char *rd =
-                duo                    ? "system\\Result\\Battle\\Battle_1p.str"
-              : (rm == EZ2_MODE_CATCH) ? "system\\Result\\CatchResult_1p.str"
-              : (rm == EZ2_MODE_CV2)   ? "system\\Result\\CV2\\font\\result_1p.str"
-                                       : "system\\Result\\result_1p.str";
+                duo                    ? SR("system\\Result\\Battle\\Battle_1p.str")
+              : (rm == EZ2_MODE_CATCH) ? SR("system\\Result\\CatchResult_1p.str")
+              : (rm == EZ2_MODE_CV2)   ? SR("system\\Result\\CV2\\font\\result_1p.str")
+                                       : SR("system\\Result\\result_1p.str");
 
             if (ez2_vfs_resolve(root_for_result, rd, pp, sizeof pp))
                 readout = ez2_bga_clip_open(pp);
@@ -244,7 +255,7 @@ int run_result(const PlayResult *r, const char *player,
              * one drawn twice. */
             if (duo &&
                 ez2_vfs_resolve(root_for_result,
-                                "system\\Result\\Battle\\Battle_2p.str",
+                                SR("system\\Result\\Battle\\Battle_2p.str"),
                                 pp, sizeof pp))
                 readout2 = ez2_bga_clip_open(pp);
         }
@@ -289,13 +300,13 @@ int run_result(const PlayResult *r, const char *player,
          * ctor loads as Battle\1p_Allcombo.str and 2p_Allcombo.str. */
         if (full_combo &&
             ez2_vfs_resolve(root_for_result,
-                            duo ? "system\\Result\\Battle\\1p_Allcombo.str"
-                                : "system\\Result\\Allcombo.str",
+                            duo ? SR("system\\Result\\Battle\\1p_Allcombo.str")
+                                : SR("system\\Result\\Allcombo.str"),
                             pp, sizeof pp))
             allcombo = ez2_bga_clip_open(pp);
         if (full_combo2 &&
             ez2_vfs_resolve(root_for_result,
-                            "system\\Result\\Battle\\2p_Allcombo.str",
+                            SR("system\\Result\\Battle\\2p_Allcombo.str"),
                             pp, sizeof pp))
             allcombo2 = ez2_bga_clip_open(pp);
         if (cv2) {
@@ -311,11 +322,11 @@ int run_result(const PlayResult *r, const char *player,
                 cv2_grade = 2;
             else
                 cv2_grade = notes > 0 && kool + cool + good == notes;
-            snprintf(rel, sizeof rel, "system\\result\\cv2\\bonus_%02d_mask.bmp",
+            snprintf(rel, sizeof rel, SR("system\\result\\cv2\\bonus_%02d_mask.bmp"),
                      cv2_grade);
             if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(readout, 0x2c, 0, pp);
-            snprintf(rel, sizeof rel, "system\\result\\cv2\\bonus_%02d.bmp",
+            snprintf(rel, sizeof rel, SR("system\\result\\cv2\\bonus_%02d.bmp"),
                      cv2_grade);
             if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(readout, 0x2d, 0, pp);
@@ -328,9 +339,9 @@ int run_result(const PlayResult *r, const char *player,
                                    ((unsigned long)b[3] << 24));
                 /* The ctor asks for bonus.wav; the tree ships bonus.ssf,
                  * the same spelling gap result_bgm has below. */
-                if (ez2_vfs_resolve(root_for_result, "system\\Result\\bonus.wav",
+                if (ez2_vfs_resolve(root_for_result, SR("system\\Result\\bonus.wav"),
                                     pp, sizeof pp) ||
-                    ez2_vfs_resolve(root_for_result, "system\\Result\\bonus.ssf",
+                    ez2_vfs_resolve(root_for_result, SR("system\\Result\\bonus.ssf"),
                                     pp, sizeof pp))
                     snd_bonus = ezSoundLoad(pp);
             }
@@ -342,25 +353,25 @@ int run_result(const PlayResult *r, const char *player,
          * and case 4 fires BattleMessage when the clip reaches frame 0x19. */
         if (duo) {
             const char *bn = r->sc.score > r->sc2.score
-                                 ? "system\\Result\\battle_result_1p.str"
+                                 ? SR("system\\Result\\battle_result_1p.str")
                            : r->sc2.score > r->sc.score
-                                 ? "system\\Result\\battle_result_2p.str"
-                                 : "system\\Result\\battle_result_draw.str";
+                                 ? SR("system\\Result\\battle_result_2p.str")
+                                 : SR("system\\Result\\battle_result_draw.str");
 
             if (ez2_vfs_resolve(root_for_result, bn, pp, sizeof pp))
                 banner = ez2_bga_clip_open(pp);
             if (ez2_vfs_resolve(root_for_result,
-                                "system\\Result\\BattleMessage.ssf",
+                                SR("system\\Result\\BattleMessage.ssf"),
                                 pp, sizeof pp))
                 snd_battle = ezSoundLoad(pp);
         }
-        grad = ezTextureLoad("system\\result\\result_grad.bmp");
+        grad = ezTextureLoad(SR("system\\result\\result_grad.bmp"));
         /* ver.str, as the title builds it (ctor @0x451f10:340-365): the
          * ten common\ver_%d glyphs into cells 2, 4, 5 (and 1 over 999). */
         if (ez2_vfs_resolve(root_for_result,
                             g_game_version > 999
-                                ? "system\\title\\common\\ver_over.str"
-                                : "system\\title\\common\\ver.str",
+                                ? SR("system\\title\\common\\ver_over.str")
+                                : SR("system\\title\\common\\ver.str"),
                             pp, sizeof pp))
             ver = ez2_bga_clip_open(pp);
         if (ver) {
@@ -373,7 +384,7 @@ int run_result(const PlayResult *r, const char *player,
             digit[3] = g_game_version % 10;
             for (q = (g_game_version > 999) ? 0 : 1; q < 4; q++) {
                 snprintf(rel, sizeof rel,
-                         "system\\title\\common\\ver_%d.bmp", digit[q]);
+                         SR("system\\title\\common\\ver_%d.bmp"), digit[q]);
                 ez2_bga_clip_set_texture(ver, cell[q], 0, rel);
             }
         }
@@ -388,18 +399,18 @@ int run_result(const PlayResult *r, const char *player,
         if (!duo && !radio && r->id.mode != EZ2_MODE_CV2 &&
             ez2_vfs_resolve(root_for_result,
                             r->id.mode == EZ2_MODE_CATCH
-                                ? "system\\Result\\1psongrank_c.str"
-                                : "system\\Result\\1psongrank.str",
+                                ? SR("system\\Result\\1psongrank_c.str")
+                                : SR("system\\Result\\1psongrank.str"),
                             pp, sizeof pp))
             songrank = ez2_bga_clip_open(pp);
         if (songrank) {
             if (r->sc.failed)
-                snprintf(rel, sizeof rel, "system\\result\\PLACE_f.bmp");
+                snprintf(rel, sizeof rel, SR("system\\result\\PLACE_f.bmp"));
             else if (r->place >= 0 && r->place < 5 && !r->auto_assist)
-                snprintf(rel, sizeof rel, "system\\result\\PLACE_%u.bmp",
+                snprintf(rel, sizeof rel, SR("system\\result\\PLACE_%u.bmp"),
                          (unsigned)r->place + 1);
             else
-                snprintf(rel, sizeof rel, "system\\result\\PLACE_c.bmp");
+                snprintf(rel, sizeof rel, SR("system\\result\\PLACE_c.bmp"));
             ez2_bga_clip_set_texture(songrank, 1, 0, rel);
         }
         /* The option strip, m4512b0's three cells. Cell 1 is the note
@@ -413,8 +424,8 @@ int run_result(const PlayResult *r, const char *player,
          * carrying that option either. Not drawn under CV2. */
         if (r->id.mode != EZ2_MODE_CV2 &&
             ez2_vfs_resolve(root_for_result,
-                            duo ? "system\\Result\\Result_Eff_B.str"
-                                : "system\\Result\\Result_Eff.str",
+                            duo ? SR("system\\Result\\Result_Eff_B.str")
+                                : SR("system\\Result\\Result_Eff.str"),
                             pp, sizeof pp))
             effstrip = ez2_bga_clip_open(pp);
         if (effstrip) {
@@ -425,10 +436,10 @@ int run_result(const PlayResult *r, const char *player,
             int oi = (r->order >= 0 && r->order < 11) ? r->order : 0;
 
             snprintf(rel, sizeof rel,
-                     "System\\Result\\Effector\\EFFECTOR_%s.bmp", kOrderIcon[oi]);
+                     SR("System\\Result\\Effector\\EFFECTOR_%s.bmp"), kOrderIcon[oi]);
             ez2_bga_clip_set_texture(effstrip, 1, 0, rel);
             ez2_bga_clip_set_texture(effstrip, 2, 0,
-                "System\\Result\\Effector\\EFFECTOR_FADEOUT_OFF.bmp");
+                SR("System\\Result\\Effector\\EFFECTOR_FADEOUT_OFF.bmp"));
             {
                 /* m4512b0's cell 3 over g_1b5f178 (= g_37dcee8): modes 5/9
                  * AUTOS_off / _L / _R / _on; modes 0/10 AUTO_DISABLE; the
@@ -450,7 +461,7 @@ int run_result(const PlayResult *r, const char *player,
                         : kStd[av];
 
                 snprintf(rel, sizeof rel,
-                         "System\\Result\\Effector\\EFFECTOR_%s.bmp", nm);
+                         SR("System\\Result\\Effector\\EFFECTOR_%s.bmp"), nm);
                 ez2_bga_clip_set_texture(effstrip, 3, 0, rel);
             }
         }
@@ -460,8 +471,8 @@ int run_result(const PlayResult *r, const char *player,
          * neither of which the game does. The one voice is Rank / Rank_Fail
          * at tick 155, then NextStage / fNextStage on the way out. */
         if (ez2_vfs_resolve(root_for_result,
-                            r->sc.failed ? "system\\Result\\fNextStage.ssf"
-                                         : "system\\Result\\NextStage.ssf",
+                            r->sc.failed ? SR("system\\Result\\fNextStage.ssf")
+                                         : SR("system\\Result\\NextStage.ssf"),
                             pp, sizeof pp))
             snd_next = ezSoundLoad(pp);
         /* AND THE SONG PLATE HAS A TWO-PLAYER FILE OF ITS OWN - the ctor's
@@ -470,23 +481,23 @@ int run_result(const PlayResult *r, const char *player,
          * up, which is exactly what the recording showed the port drawing
          * late. */
         if (ez2_vfs_resolve(root_for_result,
-                            duo ? "system\\RSname\\RSongDraw_b.str"
-                                : "system\\RSname\\RSongDraw.str",
+                            duo ? SR("system\\RSname\\RSongDraw_b.str")
+                                : SR("system\\RSname\\RSongDraw.str"),
                             pp, sizeof pp))
             songdraw = ez2_bga_clip_open(pp);
         if (songdraw) {
             static const char *const kDiff[] = { "Normal", "Hard", "SHard", "Ex" };
             int d = (int)r->id.tier;
 
-            snprintf(rel, sizeof rel, "system\\SongName\\%s.abm", r->id.stem);
+            snprintf(rel, sizeof rel, SR("system\\SongName\\%s.abm"), r->id.stem);
             if (ez2_usersongs_asset(r->id.stem, "Songname", pp, sizeof pp) ||
                 ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(songdraw, 1, 0, pp);
-            snprintf(rel, sizeof rel, "system\\Result\\Lvfont\\LV%02d.abm",
+            snprintf(rel, sizeof rel, SR("system\\Result\\Lvfont\\LV%02d.abm"),
                      r->level >= 0 && r->level < 100 ? r->level : 0);
             if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(songdraw, 2, 0, pp);
-            snprintf(rel, sizeof rel, "system\\resultdisc\\%s.abm", r->id.stem);
+            snprintf(rel, sizeof rel, SR("system\\resultdisc\\%s.abm"), r->id.stem);
             if (ez2_usersongs_asset(r->id.stem, "Disc", pp, sizeof pp) ||
                 ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(songdraw, 3, 0, pp);
@@ -499,13 +510,13 @@ int run_result(const PlayResult *r, const char *player,
              * folder. Left as the difficulty tag: no evidence of anything
              * else to draw (NEEDS-OWNER.md, settled item I). */
             if (d >= 0 && d < 4) {
-                snprintf(rel, sizeof rel, "system\\Result\\Diff_%s.abm", kDiff[d]);
+                snprintf(rel, sizeof rel, SR("system\\Result\\Diff_%s.abm"), kDiff[d]);
                 if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                     ez2_bga_clip_set_texture(songdraw, 4, 0, pp);
             }
         }
         if (ez2_vfs_resolve(root_for_result,
-                            "system\\Result\\Stage\\Result_Stage.str",
+                            SR("system\\Result\\Stage\\Result_Stage.str"),
                             pp, sizeof pp))
             stageplate = ez2_bga_clip_open(pp);
         if (stageplate) {
@@ -515,7 +526,7 @@ int run_result(const PlayResult *r, const char *player,
 
             if (idx < 0) idx = 0;
             if (idx > 3) idx = 3;
-            snprintf(rel, sizeof rel, "system\\Result\\Stage\\TT_stage_%d.abm", idx);
+            snprintf(rel, sizeof rel, SR("system\\Result\\Stage\\TT_stage_%d.abm"), idx);
             if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(stageplate, 1, 0, pp);
             /* Cell 2 IS the mode icon. The ctor @0x451f10 seeds it with
@@ -528,12 +539,12 @@ int run_result(const PlayResult *r, const char *player,
              * this drew a second "1st Stage". Outside CV2, which keeps the
              * stage plate. */
             if (r->id.mode != EZ2_MODE_CV2) {
-                snprintf(rel, sizeof rel, "system\\Result\\ModeIcon\\Icon_%s.abm",
+                snprintf(rel, sizeof rel, SR("system\\Result\\ModeIcon\\Icon_%s.abm"),
                          ez2_mode_name(r->id.mode));
                 if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                     ez2_bga_clip_set_texture(stageplate, 2, 0, pp);
             } else if (ez2_vfs_resolve(root_for_result,
-                                       "system\\Result\\Stage\\TT_stage_0.abm",
+                                       SR("system\\Result\\Stage\\TT_stage_0.abm"),
                                        pp, sizeof pp))
                 ez2_bga_clip_set_texture(stageplate, 2, 0, pp);
         }
@@ -546,10 +557,10 @@ int run_result(const PlayResult *r, const char *player,
             low[k] = (char)((rn[k] >= 'A' && rn[k] <= 'Z') ? rn[k] + 32 : rn[k]);
         low[k] = 0;
         if (rn[0] != '?' && readout) {
-            snprintf(rel, sizeof rel, "system\\Result\\Rank\\rank_%s.abm", low);
+            snprintf(rel, sizeof rel, SR("system\\Result\\Rank\\rank_%s.abm"), low);
             if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(readout, 43, 0, pp);
-            snprintf(rel, sizeof rel, "system\\Result\\Rank\\rank_%s_m.abm", low);
+            snprintf(rel, sizeof rel, SR("system\\Result\\Rank\\rank_%s_m.abm"), low);
             if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(readout, 42, 0, pp);
         }
@@ -565,11 +576,11 @@ int run_result(const PlayResult *r, const char *player,
             low2[k2] = 0;
             if (rn2[0] != '?') {
                 snprintf(rel, sizeof rel,
-                         "system\\Result\\Rank\\rank_%s.abm", low2);
+                         SR("system\\Result\\Rank\\rank_%s.abm"), low2);
                 if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                     ez2_bga_clip_set_texture(readout2, 43, 0, pp);
                 snprintf(rel, sizeof rel,
-                         "system\\Result\\Rank\\rank_%s_m.abm", low2);
+                         SR("system\\Result\\Rank\\rank_%s_m.abm"), low2);
                 if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                     ez2_bga_clip_set_texture(readout2, 42, 0, pp);
             }
@@ -583,27 +594,27 @@ int run_result(const PlayResult *r, const char *player,
          * which is why the movie is conditional here. EZ2Catch is not
          * special-cased for the background - only for the panel. */
         if (r->id.mode != EZ2_MODE_CV2 &&
-            ez2_vfs_resolve(root_for_result, "system\\Result\\bg\\Result_bg.spv",
+            ez2_vfs_resolve(root_for_result, SR("system\\Result\\bg\\Result_bg.spv"),
                             pp, sizeof pp))
             bgvid = ez2_bga_video_open(pp);
         if (ez2_vfs_resolve(root_for_result,
                             r->sc.failed
-                                ? "system\\Result\\bg_GameOver.str"
+                                ? SR("system\\Result\\bg_GameOver.str")
                             : (r->id.mode == EZ2_MODE_CV2)
-                                ? "system\\Result\\CV2\\bg\\resultbg.str"
+                                ? SR("system\\Result\\CV2\\bg\\resultbg.str")
                             : ((r->id.mode >= EZ2_MODE_5RADIO && r->id.mode <= EZ2_MODE_14RADIO)
-                                   ? "system\\Result\\coursebg.str"
-                                   : "system\\Result\\BG.str"),
+                                   ? SR("system\\Result\\coursebg.str")
+                                   : SR("system\\Result\\BG.str")),
                             pp, sizeof pp))
             bgclip = ez2_bga_clip_open(pp);
-        if (ez2_vfs_resolve(root_for_result, "system\\Result\\result_bgm.wav",
+        if (ez2_vfs_resolve(root_for_result, SR("system\\Result\\result_bgm.wav"),
                             pp, sizeof pp) ||
-            ez2_vfs_resolve(root_for_result, "system\\Result\\result_bgm.ssf",
+            ez2_vfs_resolve(root_for_result, SR("system\\Result\\result_bgm.ssf"),
                             pp, sizeof pp))
             bgm = ezSoundLoad(pp);
         if (ez2_vfs_resolve(root_for_result,
-                            r->sc.failed ? "system\\Result\\Rank_Fail.ssf"
-                                         : "system\\Result\\Rank.ssf",
+                            r->sc.failed ? SR("system\\Result\\Rank_Fail.ssf")
+                                         : SR("system\\Result\\Rank.ssf"),
                             pp, sizeof pp))
             sting = ezSoundLoad(pp);
         /* result_bgm plays from the ctor (`t4(0)`) only when the stage was
@@ -891,7 +902,7 @@ static void tres_number(ez2_bga_clip *clip, const char *root, int cell,
     snprintf(digits, sizeof digits, "%0*ld", width, value);
     len = (int)strlen(digits);
     for (i = len - 1, c = cell; i >= 0; i--, c++) {
-        snprintf(rel, sizeof rel, "system\\TotalResult\\font\\%s%c.abm",
+        snprintf(rel, sizeof rel, SR("system\\TotalResult\\font\\%s%c.abm"),
                  family, digits[i]);
         if (ez2_vfs_resolve(root, rel, full, sizeof full))
             ez2_bga_clip_set_texture(clip, c, 0, full);
@@ -903,6 +914,7 @@ int run_total_result(const char *root, const char *mode_name,
                             const StageRec *st, int n, long total,
                             int frame_limit, const char *shot)
 {
+    g_spec = screen_spec_reload(g_spec, "result.ini");
     g_screen = "totalresult"; trace_screen();
     static const char *const kGrade[11] = {
         "f", "e", "d", "c", "b", "a", "s", "s1", "s2", "s3", "s4"
@@ -919,19 +931,19 @@ int run_total_result(const char *root, const char *mode_name,
 
     if (!fam)
         return 1;
-    if (ez2_vfs_resolve(root, "system\\TotalResult\\BG\\TRCourse_bg.spv", pp, sizeof pp))
+    if (ez2_vfs_resolve(root, SR("system\\TotalResult\\BG\\TRCourse_bg.spv"), pp, sizeof pp))
         bgvid = ez2_bga_video_open(pp);
-    if (ez2_vfs_resolve(root, "system\\TotalResult\\BG_R.str", pp, sizeof pp))
+    if (ez2_vfs_resolve(root, SR("system\\TotalResult\\BG_R.str"), pp, sizeof pp))
         bg = ez2_bga_clip_open(pp);
-    if (ez2_vfs_resolve(root, "system\\TotalResult\\totalresult_R.str", pp, sizeof pp))
+    if (ez2_vfs_resolve(root, SR("system\\TotalResult\\totalresult_R.str"), pp, sizeof pp))
         main_clip = ez2_bga_clip_open(pp);
-    if (ez2_vfs_resolve(root, "system\\TotalResult\\TotalR_csName_R.str", pp, sizeof pp))
+    if (ez2_vfs_resolve(root, SR("system\\TotalResult\\TotalR_csName_R.str"), pp, sizeof pp))
         csname = ez2_bga_clip_open(pp);
-    if (ez2_vfs_resolve(root, "system\\TotalResult\\totalresult_scR.str", pp, sizeof pp))
+    if (ez2_vfs_resolve(root, SR("system\\TotalResult\\totalresult_scR.str"), pp, sizeof pp))
         sc = ez2_bga_clip_open(pp);
-    if (ez2_vfs_resolve(root, "system\\TotalResult\\TotalR_SongName_R.str", pp, sizeof pp))
+    if (ez2_vfs_resolve(root, SR("system\\TotalResult\\TotalR_SongName_R.str"), pp, sizeof pp))
         songs = ez2_bga_clip_open(pp);
-    if (ez2_vfs_resolve(root, "system\\TotalResult\\TotalR_Allcombo_R.str", pp, sizeof pp))
+    if (ez2_vfs_resolve(root, SR("system\\TotalResult\\TotalR_Allcombo_R.str"), pp, sizeof pp))
         allc = ez2_bga_clip_open(pp);
     if (!main_clip && !sc) {
         puts("(total result: clips missing - skipped)");
@@ -942,14 +954,14 @@ int run_total_result(const char *root, const char *mode_name,
         ez2_bga_clip_free(allc);
         return 1;
     }
-    grad = ezTextureLoad("system\\result\\result_grad.bmp");
+    grad = ezTextureLoad(SR("system\\result\\result_grad.bmp"));
 
-    snprintf(rel, sizeof rel, "System\\result\\ModeIcon\\Icon_%s.bmp", mode_name);
+    snprintf(rel, sizeof rel, SR("System\\result\\ModeIcon\\Icon_%s.bmp"), mode_name);
     if (main_clip) ez2_bga_clip_set_texture(main_clip, 7, 0, rel);
     if (csname) {
-        snprintf(rel, sizeof rel, "System\\Channel_Tag\\%s\\%s.bmp", fam, channel);
+        snprintf(rel, sizeof rel, SR("System\\Channel_Tag\\%s\\%s.bmp"), fam, channel);
         ez2_bga_clip_set_texture(csname, 1, 0, rel);
-        snprintf(rel, sizeof rel, "System\\TotalResult\\LvFont\\lv%02d.bmp",
+        snprintf(rel, sizeof rel, SR("System\\TotalResult\\LvFont\\lv%02d.bmp"),
                  channel_level >= 0 && channel_level < 48 ? channel_level : 0);
         ez2_bga_clip_set_texture(csname, 2, 0, rel);
     }
@@ -978,13 +990,13 @@ int run_total_result(const char *root, const char *mode_name,
 
             tres_number(sc, root, 0x47, mc >= 9999 ? 9999 : mc, 4, "SmlFnt_");
         }
-        snprintf(rel, sizeof rel, "system\\TotalResult\\rank_%s.bmp", kGrade[grade]);
+        snprintf(rel, sizeof rel, SR("system\\TotalResult\\rank_%s.bmp"), kGrade[grade]);
         ez2_bga_clip_set_texture(sc, 0x38, 0, rel);
         for (i = 0; i < n && i < 4; i++)
             if (st[i].failed) {
                 int g = st[i].grade >= 0 && st[i].grade < 11 ? st[i].grade : 0;
 
-                snprintf(rel, sizeof rel, "system\\TotalResult\\srank_f_%s.bmp",
+                snprintf(rel, sizeof rel, SR("system\\TotalResult\\srank_f_%s.bmp"),
                          kGrade[g]);
                 ez2_bga_clip_set_texture(sc, kArtCell[i], 0, rel);
             }
@@ -994,9 +1006,9 @@ int run_total_result(const char *root, const char *mode_name,
             char trimmed[EZ2_STAGE_NAME];
 
             tres_trim(trimmed, sizeof trimmed, st[i].stem);
-            snprintf(rel, sizeof rel, "system\\SongName\\%s.bmp", trimmed);
+            snprintf(rel, sizeof rel, SR("system\\SongName\\%s.bmp"), trimmed);
             ez2_bga_clip_set_texture(songs, 1 + i, 0, rel);
-            snprintf(rel, sizeof rel, "system\\disc\\%s.bmp", trimmed);
+            snprintf(rel, sizeof rel, SR("system\\disc\\%s.bmp"), trimmed);
             ez2_bga_clip_set_texture(songs, 5 + i, 0, rel);
         }
     }
@@ -1004,16 +1016,16 @@ int run_total_result(const char *root, const char *mode_name,
         for (i = 0; i < n && i < 4; i++)
             if (!st[i].allcombo) {
                 ez2_bga_clip_set_texture(allc, 3 * i + 1, 0,
-                    "System\\TotalResult\\AllCombo_not_m.bmp");
+                    SR("System\\TotalResult\\AllCombo_not_m.bmp"));
                 ez2_bga_clip_set_texture(allc, 3 * i + 2, 0,
-                    "System\\TotalResult\\AllCombo_not.bmp");
+                    SR("System\\TotalResult\\AllCombo_not.bmp"));
                 ez2_bga_clip_set_texture(allc, 3 * i + 3, 0,
-                    "System\\TotalResult\\AllCombo_not.bmp");
+                    SR("System\\TotalResult\\AllCombo_not.bmp"));
             }
     }
-    if (ez2_vfs_resolve(root, "system\\TotalResult\\TotalResult_bgm.ssf", pp, sizeof pp))
+    if (ez2_vfs_resolve(root, SR("system\\TotalResult\\TotalResult_bgm.ssf"), pp, sizeof pp))
         bgm = ezSoundLoad(pp);
-    if (ez2_vfs_resolve(root, "system\\modeselect\\decide.ssf", pp, sizeof pp))
+    if (ez2_vfs_resolve(root, SR("system\\modeselect\\decide.ssf"), pp, sizeof pp))
         decide = ezSoundLoad(pp);
     if (bgm)
         ezSoundPlay(bgm, 1);

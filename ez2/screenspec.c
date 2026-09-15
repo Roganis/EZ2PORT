@@ -48,12 +48,27 @@ const char *ez2_screen_variant_path(const ez2_screen_variant *v, int n,
     return 0;
 }
 
+/* Roles compare ignoring case, with `\\` and `/` the same separator. */
+static int role_eq(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++) {
+        int x = (unsigned char)*a, y = (unsigned char)*b;
+        if (x == '\\') x = '/';
+        if (y == '\\') y = '/';
+        if (x >= 'A' && x <= 'Z') x += 32;
+        if (y >= 'A' && y <= 'Z') y += 32;
+        if (x != y)
+            return 0;
+    }
+    return *a == 0 && *b == 0;
+}
+
 const ez2_screen_clip *ez2_screen_clip_get(const ez2_screen_spec *s, const char *role)
 {
     int i;
     if (s && role)
         for (i = 0; i < s->nclip; i++)
-            if (ez2_ci_equal(s->clip[i].role, role))
+            if (role_eq(s->clip[i].role, role))
                 return &s->clip[i];
     return 0;
 }
@@ -63,7 +78,7 @@ const ez2_screen_sound *ez2_screen_sound_get(const ez2_screen_spec *s, const cha
     int i;
     if (s && role)
         for (i = 0; i < s->nsound; i++)
-            if (ez2_ci_equal(s->sound[i].role, role))
+            if (role_eq(s->sound[i].role, role))
                 return &s->sound[i];
     return 0;
 }
@@ -73,7 +88,7 @@ const ez2_screen_texture *ez2_screen_texture_get(const ez2_screen_spec *s, const
     int i;
     if (s && role)
         for (i = 0; i < s->ntexture; i++)
-            if (ez2_ci_equal(s->texture[i].role, role))
+            if (role_eq(s->texture[i].role, role))
                 return &s->texture[i];
     return 0;
 }
@@ -83,9 +98,24 @@ const ez2_screen_movie *ez2_screen_movie_get(const ez2_screen_spec *s, const cha
     int i;
     if (s && role)
         for (i = 0; i < s->nmovie; i++)
-            if (ez2_ci_equal(s->movie[i].role, role))
+            if (role_eq(s->movie[i].role, role))
                 return &s->movie[i];
     return 0;
+}
+
+const char *ez2_screen_any_ref(const ez2_screen_spec *s, const char *literal)
+{
+    const ez2_screen_clip *c = ez2_screen_clip_get(s, literal);
+    const ez2_screen_texture *t = c ? 0 : ez2_screen_texture_get(s, literal);
+    const ez2_screen_sound *d = c || t ? 0 : ez2_screen_sound_get(s, literal);
+    const ez2_screen_movie *m = c || t || d ? 0 : ez2_screen_movie_get(s, literal);
+    const char *p = 0;
+
+    if (c) p = ez2_screen_variant_path(c->path, c->npath, "");
+    else if (t) p = ez2_screen_variant_path(t->path, t->npath, "");
+    else if (d) p = ez2_screen_variant_path(d->path, d->npath, "");
+    else if (m) p = ez2_screen_variant_path(m->path, m->npath, "");
+    return p && p[0] ? p : 0;
 }
 
 /* `end = done|ticks 460|coin` */

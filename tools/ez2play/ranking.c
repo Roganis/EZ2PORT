@@ -5,6 +5,16 @@
  */
 #include "ez2play.h"
 
+#include "../../ez2/screenspec.h"
+
+/* THE ART BY ROLE (screens/ranking.ini, ez2/screenspec.h): every themeable path
+ * this file opens goes through SR(), which answers the manifest's path for
+ * the role keyed by that literal, or the literal itself. The roles are
+ * GENERATED from these literals (tools/screenroles.py), so the manifest is
+ * the complete table of what the screen draws; the rules stay here. */
+static ez2_screen_spec *g_spec;
+#define SR(lit) screen_role_ref(g_spec, (lit))
+
 
 void rank_art_load(RankArt *a)
 {
@@ -17,14 +27,14 @@ void rank_art_load(RankArt *a)
     for (i = 0; i < 128; i++)
         a->map[i] = -1;
     for (i = 0; i < 10; i++) {
-        snprintf(p, sizeof p, "system\\ranking\\white_entry_%1d.bmp", i);
+        snprintf(p, sizeof p, SR("system\\ranking\\white_entry_%1d.bmp"), i);
         a->place[i] = ezTextureLoad(p);
-        snprintf(p, sizeof p, "system\\ranking\\font\\scfont_%1d.bmp", i);
+        snprintf(p, sizeof p, SR("system\\ranking\\font\\scfont_%1d.bmp"), i);
         a->score[i] = ezTextureLoad(p);
     }
-    a->place[10] = ezTextureLoad("system\\ranking\\white_entry_10.bmp");
+    a->place[10] = ezTextureLoad(SR("system\\ranking\\white_entry_10.bmp"));
     for (i = 0; i < 50 && order[i]; i++) {
-        snprintf(p, sizeof p, "system\\ranking\\font\\nrf_%02d.bmp", i);
+        snprintf(p, sizeof p, SR("system\\ranking\\font\\nrf_%02d.bmp"), i);
         a->glyph[i] = ezTextureLoad(p);
         a->map[(unsigned char)order[i]] = (signed char)i;
     }
@@ -153,6 +163,7 @@ int run_ranking_screen(const char *root, const char *mode_name,
                               long session_score, int frame_limit,
                               const char *shot)
 {
+    g_spec = screen_spec_reload(g_spec, "ranking.ini");
     g_screen = "ranking"; trace_screen();
     ez2_mode_ranking mr;
     RankArt art;
@@ -171,17 +182,17 @@ int run_ranking_screen(const char *root, const char *mode_name,
     rank_art_load(&art);
     two_up = g_p2_join ? 1 : 0;
     place = mode_rank_place(&mr, session_score);
-    if (ez2_vfs_resolve(root, "system\\ranking\\BG\\Ranking_bg.spv",
+    if (ez2_vfs_resolve(root, SR("system\\ranking\\BG\\Ranking_bg.spv"),
                         pp, sizeof pp))
         bgvid = ez2_bga_video_open(pp);
-    if (ez2_vfs_resolve(root, "system\\ranking\\BG\\rankingbg.str",
+    if (ez2_vfs_resolve(root, SR("system\\ranking\\BG\\rankingbg.str"),
                         pp, sizeof pp))
         bgclip = ez2_bga_clip_open(pp);
     /* sample[1] @0x109d88 - `rankingfall`, the tick the ramp plays on every
      * row it crosses (the ctor's manifest @0x457a90). */
-    if (ez2_vfs_resolve(root, "system\\ranking\\rankingfall.ssf",
+    if (ez2_vfs_resolve(root, SR("system\\ranking\\rankingfall.ssf"),
                         pp, sizeof pp) ||
-        ez2_vfs_resolve(root, "system\\ranking\\rankingfall.wav",
+        ez2_vfs_resolve(root, SR("system\\ranking\\rankingfall.wav"),
                         pp, sizeof pp))
         sfx_fall = ezSoundLoad(pp);
 
@@ -313,6 +324,7 @@ int run_name_entry(const char *root, const char *mode_name,
                           char *name_io, size_t name_n, long session_score,
                           int frame_limit, const char *shot)
 {
+    g_spec = screen_spec_reload(g_spec, "ranking.ini");
     g_screen = "name"; trace_screen();
     /* The game's own picker charset - kEntryChars @0x4ae454, fifty
      * characters, one per r_fon_%02d glyph; 48 and 49 are the END and DEL
@@ -400,45 +412,45 @@ int run_name_entry(const char *root, const char *mode_name,
     /* The screen's own scenery and sounds, per the RankingDirector ctor's
      * manifest @0x457a90: rankingbg.str behind everything, and the move /
      * next / rank samples on the picker's actions. */
-    if (ez2_vfs_resolve(root, "system\\ranking\\bg\\VRanking_bg.spv",
+    if (ez2_vfs_resolve(root, SR("system\\ranking\\bg\\VRanking_bg.spv"),
                         snd, sizeof snd))
         bgvid = ez2_bga_video_open(snd);
-    if (ez2_vfs_resolve(root, "system\\ranking\\VRanking\\VRankingBG_1.str",
+    if (ez2_vfs_resolve(root, SR("system\\ranking\\VRanking\\VRankingBG_1.str"),
                         snd, sizeof snd))
         bg1 = ez2_bga_clip_open(snd);
-    if (ez2_vfs_resolve(root, "system\\ranking\\VRanking\\vranking_int.str",
+    if (ez2_vfs_resolve(root, SR("system\\ranking\\VRanking\\vranking_int.str"),
                         snd, sizeof snd))
         intro = ez2_bga_clip_open(snd);
-    if (ez2_vfs_resolve(root, "system\\ranking\\VRanking\\vranking_loop.str",
+    if (ez2_vfs_resolve(root, SR("system\\ranking\\VRanking\\vranking_loop.str"),
                         snd, sizeof snd))
         loop = ez2_bga_clip_open(snd);
-    if (ez2_vfs_resolve(root, "system\\ranking\\1p_name.str",
+    if (ez2_vfs_resolve(root, SR("system\\ranking\\1p_name.str"),
                         snd, sizeof snd))
         namepanel = ez2_bga_clip_open(snd);
-    if (ez2_vfs_resolve(root, "system\\ranking\\TT_RankCusor.str",
+    if (ez2_vfs_resolve(root, SR("system\\ranking\\TT_RankCusor.str"),
                         snd, sizeof snd))
         cursor = ez2_bga_clip_open(snd);
     {
         char icon[160];
 
         snprintf(icon, sizeof icon,
-                 "system\\Ranking\\VRanking\\Modeicon\\icon_%s.bmp",
+                 SR("system\\Ranking\\VRanking\\Modeicon\\icon_%s.bmp"),
                  mode_name);
         if (intro) ez2_bga_clip_set_texture(intro, 8, 0, icon);
         if (loop)  ez2_bga_clip_set_texture(loop, 8, 0, icon);
         for (i = 0; i < 10; i++) {
             snprintf(icon, sizeof icon,
-                     "system\\Ranking\\VRanking\\Font\\time_%d.bmp", i);
+                     SR("system\\Ranking\\VRanking\\Font\\time_%d.bmp"), i);
             tfont[i] = ezTextureLoad(icon);
         }
     }
-    if (ez2_vfs_resolve(root, "system\\ranking\\rankingmove.ssf",
+    if (ez2_vfs_resolve(root, SR("system\\ranking\\rankingmove.ssf"),
                         snd, sizeof snd))
         sfx_turn = ezSoundLoad(snd);
-    if (ez2_vfs_resolve(root, "system\\ranking\\rankingnext.ssf",
+    if (ez2_vfs_resolve(root, SR("system\\ranking\\rankingnext.ssf"),
                         snd, sizeof snd))
         sfx_move = ezSoundLoad(snd);
-    if (ez2_vfs_resolve(root, "system\\ranking\\rank.ssf",
+    if (ez2_vfs_resolve(root, SR("system\\ranking\\rank.ssf"),
                         snd, sizeof snd))
         sfx_ok = ezSoundLoad(snd);
     {
@@ -446,7 +458,7 @@ int run_name_entry(const char *root, const char *mode_name,
 
         for (i = 0; i < 50; i++) {
             snprintf(rp, sizeof rp,
-                     "system\\ranking\\VRanking\\Font\\r_fon_%02d.bmp", i);
+                     SR("system\\ranking\\VRanking\\Font\\r_fon_%02d.bmp"), i);
             rfon[i] = ezTextureLoad(rp);
         }
     }
@@ -470,9 +482,9 @@ int run_name_entry(const char *root, const char *mode_name,
         wt = 4800.0f;
     }
 
-    if (ez2_vfs_resolve(root, "system\\ranking\\ranking_bgm.wav",
+    if (ez2_vfs_resolve(root, SR("system\\ranking\\ranking_bgm.wav"),
                         snd, sizeof snd) ||
-        ez2_vfs_resolve(root, "system\\ranking\\Ranking_bgm.ssf",
+        ez2_vfs_resolve(root, SR("system\\ranking\\Ranking_bgm.ssf"),
                         snd, sizeof snd))
         bgm = ezSoundLoad(snd);
     if (bgm)

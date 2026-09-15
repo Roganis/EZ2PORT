@@ -5,6 +5,16 @@
  */
 #include "ez2play.h"
 
+#include "../../ez2/screenspec.h"
+
+/* THE ART BY ROLE (screens/select.ini, ez2/screenspec.h): every themeable path
+ * this file opens goes through SR(), which answers the manifest's path for
+ * the role keyed by that literal, or the literal itself. The roles are
+ * GENERATED from these literals (tools/screenroles.py), so the manifest is
+ * the complete table of what the screen draws; the rules stay here. */
+static ez2_screen_spec *g_spec;
+#define SR(lit) screen_role_ref(g_spec, (lit))
+
 
 /* ---- the two screens either side of a chart ------------------------------ */
 
@@ -81,7 +91,7 @@ int game_mode_index(const char *name)
 
 static const char *fx_digit(char *buf, size_t n, const char *font, int d)
 {
-    snprintf(buf, n, "system\\InGameEffector\\TT\\%s_%d.bmp", font, d);
+    snprintf(buf, n, SR("system\\InGameEffector\\TT\\%s_%d.bmp"), font, d);
     return buf;
 }
 
@@ -106,13 +116,13 @@ void fx_stamp(FxPanel *fx, int song_bpm, int pct, int scroll_bpm)
         if (ix < 0)  ix = 0;
         if (ix > 20) ix = 20;
         ez2_bga_clip_set_texture(fx->main, 3, 0, fx->bass_on
-            ? "System\\CV2Mix\\InGameEffector\\effector_bass_on.bmp"
-            : "System\\CV2Mix\\InGameEffector\\effector_bass_off.bmp");
+            ? SR("System\\CV2Mix\\InGameEffector\\effector_bass_on.bmp")
+            : SR("System\\CV2Mix\\InGameEffector\\effector_bass_off.bmp"));
         ez2_bga_clip_set_texture(fx->main, 5, 0, fx->treble_on
-            ? "System\\CV2Mix\\InGameEffector\\effector_treble_on.bmp"
-            : "System\\CV2Mix\\InGameEffector\\effector_treble_off.bmp");
+            ? SR("System\\CV2Mix\\InGameEffector\\effector_treble_on.bmp")
+            : SR("System\\CV2Mix\\InGameEffector\\effector_treble_off.bmp"));
         snprintf(p, sizeof p,
-                 "System\\CV2Mix\\InGameEffector\\Effector_Speed_%02d.bmp",
+                 SR("System\\CV2Mix\\InGameEffector\\Effector_Speed_%02d.bmp"),
                  ix + 1);
         ez2_bga_clip_set_texture(fx->main, 7, 0, p);
         (void)song_bpm; (void)pct; (void)scroll_bpm; (void)sh;
@@ -175,7 +185,7 @@ void fx_load(FxPanel *fx, const char *root, const char *mode_name, int cv2)
          * (../../src/panels.cpp:917). Nine layers: the panel's mask and
          * plate around three (q_mask, dial) pairs, and no readout chart -
          * the CV2 field carries no speed digits. */
-        if (ez2_vfs_resolve(root, "System\\CV2Mix\\InGameEffector\\icon.str",
+        if (ez2_vfs_resolve(root, SR("System\\CV2Mix\\InGameEffector\\icon.str"),
                             full, sizeof full))
             fx->main = ez2_bga_clip_open(full);
         fx->x = (g_mix_style == 3) ? -235.0f : 0.0f;
@@ -186,19 +196,19 @@ void fx_load(FxPanel *fx, const char *root, const char *mode_name, int cv2)
     if (mi < 0)                       /* not one of the game's mode names */
         return;
     if (mi == 3 || mi == 7) {
-        main_s  = "system\\InGameEffector\\TT\\7k_effect.str";
-        point_s = mi == 3 ? "system\\InGameEffector\\TT\\7k_effect_point.str"
-                          : "system\\InGameEffector\\TT\\7k_effect_point_c.str";
+        main_s  = SR("system\\InGameEffector\\TT\\7k_effect.str");
+        point_s = mi == 3 ? SR("system\\InGameEffector\\TT\\7k_effect_point.str")
+                          : SR("system\\InGameEffector\\TT\\7k_effect_point_c.str");
     } else if (mi == 5 || mi == 9) {
-        main_s  = "system\\InGameEffector\\TT\\spacemix_effect.str";
-        point_s = mi == 5 ? "system\\InGameEffector\\TT\\14k_effect_point.str"
-                          : "system\\InGameEffector\\TT\\14k_effect_point_c.str";
+        main_s  = SR("system\\InGameEffector\\TT\\spacemix_effect.str");
+        point_s = mi == 5 ? SR("system\\InGameEffector\\TT\\14k_effect_point.str")
+                          : SR("system\\InGameEffector\\TT\\14k_effect_point_c.str");
     } else {
-        main_s  = "system\\InGameEffector\\TT\\normal_effect.str";
-        point_s = mi == 4 ? "system\\InGameEffector\\TT\\10k_effect_point.str"
-                : mi == 8 ? "system\\InGameEffector\\TT\\10k_effect_point_c.str"
-                : mi == 6 ? "system\\InGameEffector\\TT\\normal_effect_point_c.str"
-                          : "system\\InGameEffector\\TT\\normal_effect_point.str";
+        main_s  = SR("system\\InGameEffector\\TT\\normal_effect.str");
+        point_s = mi == 4 ? SR("system\\InGameEffector\\TT\\10k_effect_point.str")
+                : mi == 8 ? SR("system\\InGameEffector\\TT\\10k_effect_point_c.str")
+                : mi == 6 ? SR("system\\InGameEffector\\TT\\normal_effect_point_c.str")
+                          : SR("system\\InGameEffector\\TT\\normal_effect_point.str");
     }
     if (ez2_vfs_resolve(root, main_s, full, sizeof full))
         fx->main = ez2_bga_clip_open(full);
@@ -214,8 +224,8 @@ void fx_load(FxPanel *fx, const char *root, const char *mode_name, int cv2)
         for (f = 0; f < 4; f++)
             for (d = 0; d < 10; d++)
                 fx->dig[f][d] = ezTextureLoad(fx_digit(p, sizeof p, kFam[f], d));
-        fx->on_plate  = ezTextureLoad("system\\InGameEffector\\TT\\effect_on.bmp");
-        fx->off_plate = ezTextureLoad("system\\InGameEffector\\TT\\effect_off.bmp");
+        fx->on_plate  = ezTextureLoad(SR("system\\InGameEffector\\TT\\effect_on.bmp"));
+        fx->off_plate = ezTextureLoad(SR("system\\InGameEffector\\TT\\effect_off.bmp"));
     }
     /* The ctor's per-mode chart origin: RubyMix sits 55 down - BOTH charts -
      * and the 10K panel 239 left, which is chart0's alone. */
@@ -285,10 +295,10 @@ static void select_title_path(const char *mode_name, const ez2_song_entry *e,
 
         snprintf(stem, sizeof stem, "%s", e->name[0] ? e->name : e->key);
         strip_variant(stem);
-        snprintf(out, n, "system\\CV2Mix\\SongName\\%s.bmp", stem);
+        snprintf(out, n, SR("system\\CV2Mix\\SongName\\%s.bmp"), stem);
         return;
     }
-    snprintf(out, n, "system\\songname\\%s.bmp", e->key);
+    snprintf(out, n, SR("system\\songname\\%s.bmp"), e->key);
 }
 
 /* Where the visible window starts: cursor mid-list when the list allows. */
@@ -324,7 +334,7 @@ static int select_disc_path(const char *mode_name, const ez2_song_entry *e,
 {
     if (mode_name && strncmp(mode_name, "CV2", 3) == 0)
         return 0;
-    snprintf(out, n, "system\\discsmall\\%s.bmp", e->key);
+    snprintf(out, n, SR("system\\discsmall\\%s.bmp"), e->key);
     return 1;
 }
 
@@ -497,7 +507,7 @@ static int custom_version_plate(const char *key, char *out, size_t n)
     /* the manifest's own plate first: version_19, rendered at the window's
      * scale like the nineteen before it (text/manifest.ini) */
     if (ez2_textspec_has("system/SongSelect/Version/version_19.abm")) {
-        snprintf(out, n, "system\\SongSelect\\Version\\version_19.bmp");
+        snprintf(out, n, SR("system\\SongSelect\\Version\\version_19.bmp"));
         return 1;
     }
     if (made == 0) {
@@ -636,12 +646,12 @@ void select_refresh(SelectState *st, const ez2_songdb *db,
         int t = st->tier >= 0 && st->tier < 4 ? st->tier : 0;
 
         if (st->bigdisc) { ezTextureFree(st->bigdisc); st->bigdisc = 0; }
-        snprintf(rel, sizeof rel, "system\\disc\\%s%s.abm",
+        snprintf(rel, sizeof rel, SR("system\\disc\\%s%s.abm"),
                  db->entries[st->cursor].key, kSuffix[t]);
         if (ez2_usersongs_asset(db->entries[st->cursor].key, "Disc", full, sizeof full)) {
             /* one disc for every tier of a package */
         } else if (!ez2_vfs_resolve(root, rel, full, sizeof full)) {
-            snprintf(rel, sizeof rel, "system\\disc\\%s.abm",
+            snprintf(rel, sizeof rel, SR("system\\disc\\%s.abm"),
                      db->entries[st->cursor].key);
             if (!ez2_vfs_resolve(root, rel, full, sizeof full))
                 full[0] = 0;
@@ -652,7 +662,7 @@ void select_refresh(SelectState *st, const ez2_songdb *db,
          * tier is not already it. */
         if (st->bigdisc_nm) { ezTextureFree(st->bigdisc_nm); st->bigdisc_nm = 0; }
         if (t != 0) {
-            snprintf(rel, sizeof rel, "system\\disc\\%s.abm",
+            snprintf(rel, sizeof rel, SR("system\\disc\\%s.abm"),
                      db->entries[st->cursor].key);
             if (ez2_usersongs_asset(db->entries[st->cursor].key, "Disc", full, sizeof full) ||
                 ez2_vfs_resolve(root, rel, full, sizeof full))
@@ -673,12 +683,12 @@ void select_refresh(SelectState *st, const ez2_songdb *db,
     }
     if (!st->disccur) {
         char full[2048];
-        if (ez2_vfs_resolve(root, "system\\SongSelect\\TT_DiscCur.str", full, sizeof full))
+        if (ez2_vfs_resolve(root, SR("system\\SongSelect\\TT_DiscCur.str"), full, sizeof full))
             st->disccur = ez2_bga_clip_open(full);
     }
     if (!st->verbadge) {
         char full[2048];
-        if (ez2_vfs_resolve(root, "system\\SongSelect\\Version\\ani_Version.str", full, sizeof full))
+        if (ez2_vfs_resolve(root, SR("system\\SongSelect\\Version\\ani_Version.str"), full, sizeof full))
             st->verbadge = ez2_bga_clip_open(full);
         st->verbadge_for = -1;
     }
@@ -690,7 +700,7 @@ void select_refresh(SelectState *st, const ez2_songdb *db,
 
         if (!custom_version_plate(e->key, plate, sizeof plate))
             snprintf(plate, sizeof plate,
-                     "System\\SongSelect\\Version\\version_%02d.bmp", kind);
+                     SR("System\\SongSelect\\Version\\version_%02d.bmp"), kind);
         ez2_bga_clip_set_texture(st->verbadge, 1, 0, plate);
         st->verbadge_frame = 0;
         st->verbadge_for = st->cursor;
@@ -771,7 +781,7 @@ static void draw_bpm_readout(SelectState *st, float x, float y,
 
         st->bpm_tried = 1;
         for (k = 0; k < 12; k++) {
-            snprintf(p, sizeof p, "System\\SongSelect\\bpm\\bpm_%02d.bmp", k);
+            snprintf(p, sizeof p, SR("System\\SongSelect\\bpm\\bpm_%02d.bmp"), k);
             st->bpmglyph[k] = ezTextureLoad(p);
         }
     }
@@ -838,7 +848,7 @@ void cv2_fx_stamp(SelectState *st)
         if (v[i] < 0)
             v[i] = 0;
         snprintf(p, sizeof p,
-                 "System\\cv2mix\\modeselect\\effector\\%s_%02d.bmp",
+                 SR("System\\cv2mix\\modeselect\\effector\\%s_%02d.bmp"),
                  kName[i], v[i] + 1);
         ez2_bga_clip_set_texture(st->cv2_fx, 5 + i, 0, p);
     }
@@ -994,7 +1004,7 @@ static void draw_cat_strip(SelectState *st)
                     st->ncat = EZ2_SONGDB_CATEGORIES + i + 1;
         for (i = 0; i < EZ2_SONGDB_CATEGORIES; i++) {
             snprintf(p, sizeof p,
-                     "System\\SongSelect\\Sortimage\\category_%02d.bmp", i + 1);
+                     SR("System\\SongSelect\\Sortimage\\category_%02d.bmp"), i + 1);
             st->catart[i] = ezTextureLoad(p);
         }
         /* Each user bank's tab: its `Art` if the file names one and the tree
@@ -1167,14 +1177,14 @@ static void draw_difficulty_plate(SelectState *st, int level, float x, float y,
 
         st->lv_tried = 1;
         for (k = 0; k < 21; k++) {
-            snprintf(p, sizeof p, "System\\SongSelect\\lvfont\\ALV_%02d.bmp", k);
+            snprintf(p, sizeof p, SR("System\\SongSelect\\lvfont\\ALV_%02d.bmp"), k);
             st->lv_bar[k] = ezTextureLoad(p);
-            snprintf(p, sizeof p, "System\\SongSelect\\lvfont\\ALV_%02d_m.bmp", k);
+            snprintf(p, sizeof p, SR("System\\SongSelect\\lvfont\\ALV_%02d_m.bmp"), k);
             st->lv_shadow[k] = ezTextureLoad(p);
         }
-        st->lv23_bar = ezTextureLoad("system\\songselect\\lvfont\\alv_23.bmp");
+        st->lv23_bar = ezTextureLoad(SR("system\\songselect\\lvfont\\alv_23.bmp"));
         st->lv23_shadow =
-            ezTextureLoad("system\\songselect\\lvfont\\alv_23_m.bmp");
+            ezTextureLoad(SR("system\\songselect\\lvfont\\alv_23_m.bmp"));
     }
     if (level >= 0x15) {
         bar = st->lv23_bar;
@@ -1263,16 +1273,16 @@ static void draw_rank_table(SelectState *st, float x, float y,
 
         st->rank_tried = 1;
         st->rankpanel_m =
-            ezTextureLoad((radio ? "System\\SongSelect\\radio_rank\\p_Rank_panel_mask.bmp"
-                          : "System\\SongSelect\\Rank\\p_Rank_panel_mask.bmp"));
+            ezTextureLoad((radio ? SR("System\\SongSelect\\radio_rank\\p_Rank_panel_mask.bmp")
+                          : SR("System\\SongSelect\\Rank\\p_Rank_panel_mask.bmp")));
         st->rankpanel =
-            ezTextureLoad((radio ? "System\\SongSelect\\radio_rank\\p_Rank_panel.bmp"
-                          : "System\\SongSelect\\Rank\\p_Rank_panel.bmp"));
+            ezTextureLoad((radio ? SR("System\\SongSelect\\radio_rank\\p_Rank_panel.bmp")
+                          : SR("System\\SongSelect\\Rank\\p_Rank_panel.bmp")));
         for (i = 0; i < 128; i++)
             st->rankmap[i] = -1;
         for (i = 0; i < 48 && order[i]; i++) {
             snprintf(p, sizeof p,
-                     "System\\SongSelect\\rank\\font\\srf_%02d.bmp", i);
+                     SR("System\\SongSelect\\rank\\font\\srf_%02d.bmp"), i);
             st->rankglyph[i] = ezTextureLoad(p);
             st->rankmap[(unsigned char)order[i]] = (signed char)i;
         }
@@ -1382,27 +1392,27 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
 
             st->cv2_tried = 1;
             st->cv2_panel = ezTextureLoad(
-                "system\\CV2Mix\\Targetname\\0-BackPanel.bmp");
+                SR("system\\CV2Mix\\Targetname\\0-BackPanel.bmp"));
             st->cv2_panel_m = ezTextureLoad(
-                "system\\CV2Mix\\Targetname\\0-BackPanel_mask.bmp");
+                SR("system\\CV2Mix\\Targetname\\0-BackPanel_mask.bmp"));
             for (lv = 0; lv < 10; lv++) {
                 char lp[256];
 
                 snprintf(lp, sizeof lp,
-                         "System\\CV2Mix\\modeselect\\Lvfont\\lv_%02d.bmp",
+                         SR("System\\CV2Mix\\modeselect\\Lvfont\\lv_%02d.bmp"),
                          lv);
                 st->cv2_lv[lv] = ezTextureLoad(lp);
                 snprintf(lp, sizeof lp,
-                         "System\\CV2Mix\\ModeSelect\\Time\\time%02d.bmp", lv);
+                         SR("System\\CV2Mix\\ModeSelect\\Time\\time%02d.bmp"), lv);
                 st->cv2_time[lv] = ezTextureLoad(lp);
                 snprintf(lp, sizeof lp,
-                         "System\\CV2Mix\\ModeSelect\\Time\\time%02d_mask.bmp", lv);
+                         SR("System\\CV2Mix\\ModeSelect\\Time\\time%02d_mask.bmp"), lv);
                 st->cv2_time_m[lv] = ezTextureLoad(lp);
             }
             st->cv2_bar = ezTextureLoad(
-                "System\\CV2Mix\\modeselect\\o_ListBar.bmp");
+                SR("System\\CV2Mix\\modeselect\\o_ListBar.bmp"));
             st->cv2_cursor = ezTextureLoad(
-                "System\\CV2Mix\\modeselect\\o_ListCursor.bmp");
+                SR("System\\CV2Mix\\modeselect\\o_ListCursor.bmp"));
             st->cv2_disc_for = -1;
             st->cv2_disc_frame = 0;
             if (root) {
@@ -1414,11 +1424,11 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                  * @0x435390 attaches these two files to them
                  * (../../wip/songselect-ctor.cpp's manifest). */
                 if (ez2_vfs_resolve(root,
-                                    "system\\CV2Mix\\Disc\\tglevelicon.str",
+                                    SR("system\\CV2Mix\\Disc\\tglevelicon.str"),
                                     cp, sizeof cp))
                     st->cv2_disc = ez2_bga_clip_open(cp);
                 if (ez2_vfs_resolve(root,
-                        "system\\CV2Mix\\modeselect\\effector\\effector.str",
+                        SR("system\\CV2Mix\\modeselect\\effector\\effector.str"),
                         cp, sizeof cp))
                     st->cv2_fx = ez2_bga_clip_open(cp);
             }
@@ -1526,7 +1536,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                 char dp[256];
 
                 snprintf(dp, sizeof dp,
-                         "system\\CV2Mix\\Disc\\cv2disc_%02d.bmp",
+                         SR("system\\CV2Mix\\Disc\\cv2disc_%02d.bmp"),
                          wheel->cursor + 1);
                 ez2_bga_clip_set_texture(st->cv2_disc, 4, 0, dp);
                 st->cv2_disc_for = wheel->cursor;
@@ -1615,24 +1625,24 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
              * EffectPanel.str everywhere else (@0x435390). */
             if (ez2_vfs_resolve(root,
                                 ez2_mode_from_name(mode_name) == EZ2_MODE_CATCH
-                                  ? "system\\SongSelect\\Effector\\EffectPanel_catch.str"
+                                  ? SR("system\\SongSelect\\Effector\\EffectPanel_catch.str")
                                 : ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY
-                                  ? "system\\SongSelect\\Effector\\EffectPanel_Ruby.str"
-                                  : "system\\SongSelect\\Effector\\EffectPanel.str",
+                                  ? SR("system\\SongSelect\\Effector\\EffectPanel_Ruby.str")
+                                  : SR("system\\SongSelect\\Effector\\EffectPanel.str"),
                                 op, sizeof op))
                 st->optpanel = ez2_bga_clip_open(op);
             /* The same file again for 2P - see the struct's note on why it
              * cannot be the same clip. */
             if (ez2_vfs_resolve(root,
                                 ez2_mode_from_name(mode_name) == EZ2_MODE_CATCH
-                                  ? "system\\SongSelect\\Effector\\EffectPanel_catch.str"
+                                  ? SR("system\\SongSelect\\Effector\\EffectPanel_catch.str")
                                 : ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY
-                                  ? "system\\SongSelect\\Effector\\EffectPanel_Ruby.str"
-                                  : "system\\SongSelect\\Effector\\EffectPanel.str",
+                                  ? SR("system\\SongSelect\\Effector\\EffectPanel_Ruby.str")
+                                  : SR("system\\SongSelect\\Effector\\EffectPanel.str"),
                                 op, sizeof op))
                 st->optpanel2 = ez2_bga_clip_open(op);
             if (ez2_vfs_resolve(root,
-                                "system\\SongSelect\\StyleSelect\\STYLE_SELECT.str",
+                                SR("system\\SongSelect\\StyleSelect\\STYLE_SELECT.str"),
                                 op, sizeof op))
                 st->stylepanel = ez2_bga_clip_open(op);
             /* NOT ITS TWIN. The ctor also attaches STYLE_SELECT_nend.str
@@ -1649,23 +1659,23 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
 
         if (!st->carousel_tried) {
             st->carousel_tried = 1;
-            st->discmask  = ezTextureLoad("system\\disc\\disc-mask.bmp");
-            st->shapemask = ezTextureLoad("system\\disc\\shape_mask.bmp");
+            st->discmask  = ezTextureLoad(SR("system\\disc\\disc-mask.bmp"));
+            st->shapemask = ezTextureLoad(SR("system\\disc\\shape_mask.bmp"));
             st->scrollcur =
-                ezTextureLoad("system\\SongSelect\\VF\\o_scrollcusor.bmp");
+                ezTextureLoad(SR("system\\SongSelect\\VF\\o_scrollcusor.bmp"));
             st->scrollcur_m =
-                ezTextureLoad("system\\SongSelect\\VF\\o_scrollcusor_m.bmp");
+                ezTextureLoad(SR("system\\SongSelect\\VF\\o_scrollcusor_m.bmp"));
             /* The rail's backing strip (512x32, stretched to 490 tall) and
              * the highlight clip that marks the focused row - m438d30's
              * first two draws. */
             st->railstrip =
-                ezTextureLoad("system\\SongSelect\\VF\\b_mask_2.bmp");
+                ezTextureLoad(SR("system\\SongSelect\\VF\\b_mask_2.bmp"));
             {
                 char rp[2048];
                 int  lvi;
 
                 if (ez2_vfs_resolve(root,
-                                    "system\\SongSelect\\VF\\Selectcursor.str",
+                                    SR("system\\SongSelect\\VF\\Selectcursor.str"),
                                     rp, sizeof rp))
                     st->railcursor = ez2_bga_clip_open(rp);
 
@@ -1677,25 +1687,25 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                  * 21 with Level_23 - reproduced, because a level of 21
                  * draws the 23 glyph in the original too. */
                 st->lvgrad = ezTextureLoad(
-                    "system\\songselect\\largeLvFont\\level_sel_Grad.bmp");
+                    SR("system\\songselect\\largeLvFont\\level_sel_Grad.bmp"));
                 st->lvtop = ezTextureLoad(
-                    "system\\songselect\\largeLvFont\\Level_top_font.bmp");
+                    SR("system\\songselect\\largeLvFont\\Level_top_font.bmp"));
                 for (lvi = 0; lvi < 22; lvi++) {
                     snprintf(rp, sizeof rp,
-                             "System\\SongSelect\\LargeLvFont\\Level_%02d.bmp",
+                             SR("System\\SongSelect\\LargeLvFont\\Level_%02d.bmp"),
                              lvi);
                     st->lvbig[lvi] = ezTextureLoad(rp);
                 }
                 if (st->lvbig[21])
                     ezTextureFree(st->lvbig[21]);
                 st->lvbig[21] = ezTextureLoad(
-                    "system\\songselect\\LargeLvFont\\Level_23.bmp");
+                    SR("system\\songselect\\LargeLvFont\\Level_23.bmp"));
                 if (ez2_vfs_resolve(root,
-                        "system\\songselect\\LargeLvFont\\levelcursor.str",
+                        SR("system\\songselect\\LargeLvFont\\levelcursor.str"),
                         rp, sizeof rp))
                     st->lvcursor = ez2_bga_clip_open(rp);
                 if (ez2_vfs_resolve(root,
-                        "system\\songselect\\Lvfont\\levelcursor2.str",
+                        SR("system\\songselect\\Lvfont\\levelcursor2.str"),
                         rp, sizeof rp))
                     st->lvcursor2 = ez2_bga_clip_open(rp);
             }
@@ -1867,7 +1877,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
 
                 if (plate) ezTextureFree(plate);
                 snprintf(rel, sizeof rel,
-                         "System\\SongSelect\\Stage\\TT_Stage_%d.bmp",
+                         SR("System\\SongSelect\\Stage\\TT_Stage_%d.bmp"),
                          stage - 1);
                 plate = ezTextureLoad(rel);
                 plate_for = stage - 1;
@@ -1899,13 +1909,13 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             if (!st->ukey_tried) {
                 st->ukey_tried = 1;
                 st->ukey_mask = ezTextureLoad(
-                    "system\\SongSelect\\TT_UseKey2_panel_m.bmp");
+                    SR("system\\SongSelect\\TT_UseKey2_panel_m.bmp"));
                 st->ukey[0] = ezTextureLoad(
-                    "system\\SongSelect\\TT_UseKey2_panel.bmp");
+                    SR("system\\SongSelect\\TT_UseKey2_panel.bmp"));
                 st->ukey[1] = ezTextureLoad(
-                    "system\\SongSelect\\TT_UseKey_ruby_panel.bmp");
+                    SR("system\\SongSelect\\TT_UseKey_ruby_panel.bmp"));
                 st->ukey[2] = ezTextureLoad(
-                    "system\\SongSelect\\TT_UseKey_catch_panel.bmp");
+                    SR("system\\SongSelect\\TT_UseKey_catch_panel.bmp"));
             }
             st->ukey_fade += (st->opt_page >= 1) ? 30 : -30;
             if (st->ukey_fade > 255) st->ukey_fade = 255;
@@ -2216,7 +2226,7 @@ no_list:
             char sp[256];
 
             snprintf(sp, sizeof sp,
-                     "system\\SongSelect\\StyleSelect\\STYLE_%s%d.bmp",
+                     SR("system\\SongSelect\\StyleSelect\\STYLE_%s%d.bmp"),
                      mode_name, g_mix_style + 1);
             ez2_bga_clip_set_texture(st->stylepanel, 2, 0, sp);
             st->stylepanel_style = g_mix_style;
@@ -2291,7 +2301,7 @@ void timefont_draw(int value)
         g_timefont_tried = 1;
         for (i = 0; i < 10; i++) {
             snprintf(path, sizeof path,
-                     "system\\SongSelect\\VF\\TimeFont\\Time_%d.bmp", i);
+                     SR("system\\SongSelect\\VF\\TimeFont\\Time_%d.bmp"), i);
             g_timefont[i] = ezTextureLoad(path);
         }
     }
@@ -2337,7 +2347,7 @@ void timecount_play(const char *root)
     if (!g_snd_timecount) {
         char path[2048];
 
-        if (ez2_vfs_resolve(root, "system\\ModeSelect\\timecount.ssf", path,
+        if (ez2_vfs_resolve(root, SR("system\\ModeSelect\\timecount.ssf"), path,
                             sizeof path))
             g_snd_timecount = ezSoundLoad(path);
         if (!g_snd_timecount)
@@ -2385,9 +2395,9 @@ static void select_eyecatch(const char *root, const ez2_song_entry *e,
 
         snprintf(stem, sizeof stem, "%s", e->name[0] ? e->name : e->key);
         strip_variant(stem);
-        snprintf(rel, sizeof rel, "system\\CV2Mix\\eyecatch\\%s.bmp", stem);
+        snprintf(rel, sizeof rel, SR("system\\CV2Mix\\eyecatch\\%s.bmp"), stem);
     } else if (!ez2_usersongs_asset(e->key, "Eyecatch", rel, sizeof rel)) {
-        snprintf(rel, sizeof rel, "system\\eyecatch\\%s.bmp", e->key);
+        snprintf(rel, sizeof rel, SR("system\\eyecatch\\%s.bmp"), e->key);
     }
     pic = ezTextureLoad(rel);
     /* THE STAGE PLATE IS THE RADIO FAMILY'S ONLY. Phase 7 of update2
@@ -2477,6 +2487,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                       ez2_song_chart *out, int frame_limit, const char *shot,
                       int auto_pick, int stage, int rounds)
 {
+    g_spec = screen_spec_reload(g_spec, "select.ini");
     g_screen = "select"; trace_screen();
     lights_off();
     int frames = 0, picked = 0;
@@ -2569,18 +2580,18 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         char op[2048], img[96];
         ez2_mode om = ez2_mode_from_name(mode_name);
 
-        if (ez2_vfs_resolve(root, "system\\modeselect\\VF_ModeInout\\Mode_Outro.str",
+        if (ez2_vfs_resolve(root, SR("system\\modeselect\\VF_ModeInout\\Mode_Outro.str"),
                             op, sizeof op))
             outro = ez2_bga_clip_open(op);
         if (outro && (int)om >= 0 && (int)om < 12) {
             snprintf(img, sizeof img,
-                     "system\\modeselect\\VF_ModeInOut\\modetext%02d_m.bmp", (int)om + 1);
+                     SR("system\\modeselect\\VF_ModeInOut\\modetext%02d_m.bmp"), (int)om + 1);
             ez2_bga_clip_set_texture(outro, 4, 0, img);
             snprintf(img, sizeof img,
-                     "system\\modeselect\\VF_ModeInOut\\modetext%02d.bmp", (int)om + 1);
+                     SR("system\\modeselect\\VF_ModeInOut\\modetext%02d.bmp"), (int)om + 1);
             ez2_bga_clip_set_texture(outro, 5, 0, img);
         }
-        if (ez2_vfs_resolve(root, "system\\modeselect\\modeoutro.ssf", op, sizeof op))
+        if (ez2_vfs_resolve(root, SR("system\\modeselect\\modeoutro.ssf"), op, sizeof op))
             snd_outro = ezSoundLoad(op);
         if (snd_outro)
             ezSoundPlay(snd_outro, 0);
@@ -2605,7 +2616,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
          * the normal path only. */
         if (ez2_mode_from_name(mode_name) == EZ2_MODE_CV2) {
             if (ez2_vfs_resolve(root,
-                                "system\\CV2Mix\\ModeSelect\\BG\\tgbg.str",
+                                SR("system\\CV2Mix\\ModeSelect\\BG\\tgbg.str"),
                                 vp, sizeof vp))
                 bgclip = ez2_bga_clip_open(vp);
         } else {
@@ -2618,7 +2629,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
              * 1978-frame movie every frame to draw it under an opaque layer
              * is pure waste. */
             if (ez2_vfs_resolve(root,
-                                "system\\SongSelect\\bg\\default\\songselect_bg.str",
+                                SR("system\\SongSelect\\bg\\default\\songselect_bg.str"),
                                 vp, sizeof vp))
                 bgclip = ez2_bga_clip_open(vp);
         }
@@ -2632,8 +2643,8 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
          * course layout and that is its own gap. */
         if (ez2_vfs_resolve(root,
                             ez2_mode_from_name(mode_name) == EZ2_MODE_CV2
-                                ? "system\\CV2Mix\\ModeSelect\\tgselect.str"
-                                : "system\\SongSelect\\VF\\songselect_layout.str",
+                                ? SR("system\\CV2Mix\\ModeSelect\\tgselect.str")
+                                : SR("system\\SongSelect\\VF\\songselect_layout.str"),
                             vp, sizeof vp))
             layout = ez2_bga_clip_open(vp);
 
@@ -2653,12 +2664,12 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
              *
              * The port played the shared pair for CV2, the same way it wore
              * the shared backdrop. */
-            const char *mv = cv2 ? "system\\CV2Mix\\Common\\select.ssf"
+            const char *mv = cv2 ? SR("system\\CV2Mix\\Common\\select.ssf")
                            : (m >= EZ2_MODE_5RADIO && m <= EZ2_MODE_14RADIO)
-                                 ? "system\\SongSelect\\select.ssf"
-                                 : "system\\SongSelect\\select2.ssf";
-            const char *dc = cv2 ? "system\\CV2Mix\\Common\\decide.ssf"
-                                 : "system\\SongSelect\\Decide.ssf";
+                                 ? SR("system\\SongSelect\\select.ssf")
+                                 : SR("system\\SongSelect\\select2.ssf");
+            const char *dc = cv2 ? SR("system\\CV2Mix\\Common\\decide.ssf")
+                                 : SR("system\\SongSelect\\Decide.ssf");
 
             if (ez2_vfs_resolve(root, mv, vp, sizeof vp))
                 snd_move = ezSoundLoad(vp);
@@ -2667,25 +2678,25 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             /* LevelChange when the difficulty column MOVED and NoLevelChange
                when it could not - m444ae0 @0x444ae0 picks between them on
                `if (g_4abd14 != prev)`, which is the pair's whole point. */
-            if (ez2_vfs_resolve(root, "system\\SongSelect\\LevelChange.ssf",
+            if (ez2_vfs_resolve(root, SR("system\\SongSelect\\LevelChange.ssf"),
                                 vp, sizeof vp))
                 snd_level = ezSoundLoad(vp);
-            if (ez2_vfs_resolve(root, "system\\SongSelect\\NoLevelChange.ssf",
+            if (ez2_vfs_resolve(root, SR("system\\SongSelect\\NoLevelChange.ssf"),
                                 vp, sizeof vp))
                 snd_nolevel = ezSoundLoad(vp);
             /* EffectTab on the option layer's own toggle, EffectSound on a
                step inside it - update2 @0x446540, the m_bfd18 site beside
                `f_ec = (f_ec == 0)` and the m_bfd1c one gated on
                `f_20c6bc >= 1 && (getState(7)|| (8) || (9))`. */
-            if (ez2_vfs_resolve(root, "system\\SongSelect\\EffectTab.ssf",
+            if (ez2_vfs_resolve(root, SR("system\\SongSelect\\EffectTab.ssf"),
                                 vp, sizeof vp))
                 snd_efftab = ezSoundLoad(vp);
-            if (ez2_vfs_resolve(root, "system\\SongSelect\\EffectSound.ssf",
+            if (ez2_vfs_resolve(root, SR("system\\SongSelect\\EffectSound.ssf"),
                                 vp, sizeof vp))
                 snd_effsnd = ezSoundLoad(vp);
             /* The PEDAL's own voice - update2 @0x446540 sounds m_bfd40 on
                the skin step. */
-            if (ez2_vfs_resolve(root, "system\\SongSelect\\SkinChange.ssf",
+            if (ez2_vfs_resolve(root, SR("system\\SongSelect\\SkinChange.ssf"),
                                 vp, sizeof vp))
                 snd_skin = ezSoundLoad(vp);
         }
@@ -2710,13 +2721,13 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             ez2_bga_clip_free(wait_p2); wait_p2 = 0;
             seat_from_cv2 = cv2m;
         }
-        snprintf(rel, sizeof rel, "system\\%s\\1Player.str", dir);
+        snprintf(rel, sizeof rel, SR("system\\%s\\1Player.str"), dir);
         if (!seat_p1 && ez2_vfs_resolve(root, rel, pp, sizeof pp))
             seat_p1 = ez2_bga_clip_open(pp);
-        snprintf(rel, sizeof rel, "system\\%s\\2Player.str", dir);
+        snprintf(rel, sizeof rel, SR("system\\%s\\2Player.str"), dir);
         if (!seat_p2 && ez2_vfs_resolve(root, rel, pp, sizeof pp))
             seat_p2 = ez2_bga_clip_open(pp);
-        snprintf(rel, sizeof rel, "system\\%s\\2PLAYERWait.str", dir);
+        snprintf(rel, sizeof rel, SR("system\\%s\\2PLAYERWait.str"), dir);
         if (!wait_p2 && ez2_vfs_resolve(root, rel, pp, sizeof pp))
             wait_p2 = ez2_bga_clip_open(pp);
     }
@@ -2836,7 +2847,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
              * screen. */
             bgm_tried = 1;
             if (ez2_vfs_resolve(root,
-                                "system\\CV2Mix\\ModeSelect\\ModeSelect.ssf",
+                                SR("system\\CV2Mix\\ModeSelect\\ModeSelect.ssf"),
                                 bp, sizeof bp) &&
                 (bgm = ezSoundLoad(bp)) != 0)
                 ezSoundPlay(bgm, 1);
@@ -2852,7 +2863,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                 prev = 0;
             }
             prev_for = st->cursor;
-            snprintf(leaf, sizeof leaf, "system\\preview\\%s.ssf",
+            snprintf(leaf, sizeof leaf, SR("system\\preview\\%s.ssf"),
                      db->entries[st->cursor].key);
             if ((ez2_usersongs_asset(db->entries[st->cursor].key, "Preview", pp, sizeof pp) ||
                  ez2_vfs_resolve(root, leaf, pp, sizeof pp)) &&

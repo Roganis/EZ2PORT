@@ -820,6 +820,10 @@ const char  *screen_movie_ref(const struct ez2_screen_spec *s, const char *mode_
 void         screen_clip_xy(const struct ez2_screen_spec *s, const char *role, float *x, float *y);
 void         screen_texture_xy(const struct ez2_screen_spec *s, const char *role, float dx, float dy, float *x, float *y);
 ez2_bga_clip *screen_clip_open(const struct ez2_screen_spec *s, const char *root, const char *mode_name, const char *role, const char *fallback, const char *arg);
+/* The four C screens: a heap spec reloaded per visit, and the path for a
+ * literal the code was written with (the manifest's, or the literal). */
+struct ez2_screen_spec *screen_spec_reload(struct ez2_screen_spec *old, const char *file);
+const char  *screen_role_ref(const struct ez2_screen_spec *s, const char *literal);
 EzSound     *screen_sound_open(const struct ez2_screen_spec *s, const char *root, const char *mode_name, const char *role, const char *fallback);
 int run_result(const PlayResult *r, const char *player, const char *root_for_result, int frame_limit, const char *shot, int stage, int rounds);
 int run_clip_screen(ez2_bga_clip *clip, const char *sound_path, int hold, int skippable, int frame_limit, const char *shot, const char *credit_root);

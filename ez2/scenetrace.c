@@ -78,6 +78,7 @@ void ez2_scenetrace_event(const char *ev, const char *fields)
     ez2_scenetrace_quote(g_screen, q, (int)sizeof q);
     fprintf(g_out, "{\"ev\":\"%s\",\"screen\":%s,\"frame\":%ld%s%s}\n",
             ev, q, g_frame, fields && fields[0] ? "," : "", fields ? fields : "");
+    fflush(g_out);              /* a run cut short still shows its last screen */
 }
 
 int ez2_scenetrace_quote(const char *s, char *out, int n)
