@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../../LICENSE.
  */
 #include "ez2play.h"
+#include "../../ez2/keytable.h"
 
 
 /* THE RESULT CLIP'S DIGIT CELLS. `EzObject::drawLine` @0x467670 prints the
@@ -127,6 +128,32 @@ int run_result(const PlayResult *r, const char *player,
     int full_combo2 = duo && r->sc2.counts[EZ2_J_MISS] == 0 &&
                       r->sc2.counts[EZ2_J_FAIL] == 0 && r->sc2.notes > 0;
     EzSound *bgm = 0, *sting = 0;
+    /* THE CV2 ALL-COMBO BONUS (GAMEPLAY-AUDIT.md finding 14). The ctor
+     * @0x451f10 grades a CV2 stage from the record's KOOL / COOL / GOOD
+     * counts against its note total (../../src/resultctor.cpp:1084-1093):
+     *
+     *     KOOL == notes                 3
+     *     KOOL + COOL == notes          2
+     *     KOOL + COOL + GOOD == notes   1   (an all-combo of any grade)
+     *     otherwise                     0
+     *
+     * and the bonus is g_gradeCell[grade] - four ints at 0x495880 in the
+     * executable's .rdata (resultctor.cpp:160), read from the user's own
+     * copy through ez2_exe_read because the repository must not carry them.
+     * The same ladder raises f18 / f14 / f10 (:1233-1237), and update2
+     * @0x451550 pays at tick 0xaa = 170 when any of the three is up: it sets
+     * m_2c3c, and m451180 @0x451180 restarts bonus.wav (stop through slot 5,
+     * play through slot 4) and adds the bonus to the PUBLISHED score word
+     * m_2c64 that drawPlayers prints - so the score on screen jumps by the
+     * bonus at tick 170 and the sound fires with it. The grade also picks the
+     * stamp drawResult @0x451b80 stores into the readout's cells 0x2c / 0x2d
+     * (resultdraw.cpp:95-120): bonus_%02d_mask.bmp and bonus_%02d.bmp for
+     * the grade, cell 0x2c the mask. CV2 has no two-player arm, so this is
+     * one player's alone. */
+    const int cv2 = r->id.mode == EZ2_MODE_CV2 && !duo;
+    int cv2_grade = 0, paid_bonus = 0;
+    long cv2_bonus = 0;
+    EzSound *snd_bonus = 0;
     /* THE LAYERS update @0x451b80 draws that the port did not (SCREEN-AUDIT
      * .md 6.5): the panel's header in cell 6 (TT_Result_Top_c, _f on a fail,
      * _course in the radio modes), result_grad.bmp at (-5,-1) 645 wide
@@ -271,6 +298,43 @@ int run_result(const PlayResult *r, const char *player,
                             "system\\Result\\Battle\\2p_Allcombo.str",
                             pp, sizeof pp))
             allcombo2 = ez2_bga_clip_open(pp);
+        if (cv2) {
+            const long notes = r->total_notes;
+            const long kool = r->sc.counts[EZ2_J_KOOL];
+            const long cool = r->sc.counts[EZ2_J_COOL];
+            const long good = r->sc.counts[EZ2_J_GOOD];
+            unsigned char tbl[16];
+
+            if (notes > 0 && kool == notes)
+                cv2_grade = 3;
+            else if (notes > 0 && kool + cool == notes)
+                cv2_grade = 2;
+            else
+                cv2_grade = notes > 0 && kool + cool + good == notes;
+            snprintf(rel, sizeof rel, "system\\result\\cv2\\bonus_%02d_mask.bmp",
+                     cv2_grade);
+            if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
+                ez2_bga_clip_set_texture(readout, 0x2c, 0, pp);
+            snprintf(rel, sizeof rel, "system\\result\\cv2\\bonus_%02d.bmp",
+                     cv2_grade);
+            if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
+                ez2_bga_clip_set_texture(readout, 0x2d, 0, pp);
+            if (cv2_grade > 0 && g_game_exe &&
+                ez2_exe_read(g_game_exe, 0x495880ul, tbl, sizeof tbl) == 0) {
+                const unsigned char *b = tbl + cv2_grade * 4;
+
+                cv2_bonus = (long)((unsigned long)b[0] | ((unsigned long)b[1] << 8) |
+                                   ((unsigned long)b[2] << 16) |
+                                   ((unsigned long)b[3] << 24));
+                /* The ctor asks for bonus.wav; the tree ships bonus.ssf,
+                 * the same spelling gap result_bgm has below. */
+                if (ez2_vfs_resolve(root_for_result, "system\\Result\\bonus.wav",
+                                    pp, sizeof pp) ||
+                    ez2_vfs_resolve(root_for_result, "system\\Result\\bonus.ssf",
+                                    pp, sizeof pp))
+                    snd_bonus = ezSoundLoad(pp);
+            }
+        }
         /* THE WINNER BANNER. m451200 @0x451200 compares the two players'
          * stage column and records the winner's id, or -1 on a tie; the ctor
          * attaches battle_result_1p / _2p / _draw accordingly, drawResult
@@ -583,6 +647,7 @@ int run_result(const PlayResult *r, const char *player,
             if (grad) ezTextureFree(grad);
             if (bgm) { ezSoundStop(bgm); ezSoundFree(bgm); }
             if (sting) ezSoundFree(sting);
+            if (snd_bonus) { ezSoundStop(snd_bonus); ezSoundFree(snd_bonus); }
             if (snd_next) { ezSoundStop(snd_next); ezSoundFree(snd_next); }
             return 1;
         }
@@ -687,6 +752,19 @@ int run_result(const PlayResult *r, const char *player,
         if (sting && !played_sting && frames >= 155) {
             ezSoundPlay(sting, 0);
             played_sting = 1;
+        }
+        /* Tick 0xaa: the bonus is paid into the score on screen, once. */
+        if (cv2 && cv2_grade > 0 && cv2_bonus > 0 && !paid_bonus &&
+            frames >= 170) {
+            paid_bonus = 1;
+            result_set_number(readout, root_for_result, 35,
+                              r->sc.score + cv2_bonus, fbig);
+            if (snd_bonus) {
+                ezSoundStop(snd_bonus);
+                ezSoundPlay(snd_bonus, 0);
+            }
+            printf("result: cv2 grade %d, bonus paid at tick %d\n",
+                   cv2_grade, frames);
         }
         if (next_pending && !(sting && ezSoundPlaying(sting))) {
             if (snd_next)

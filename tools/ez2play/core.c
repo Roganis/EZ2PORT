@@ -231,6 +231,12 @@ const char *g_screen;
  * song.ini (bmson.h), with whatever decoders this build has. */
 const char *g_import_root;
 char g_exe_dir[1024];          /* the executable's folder, from argv[0] */
+/* THE GAME'S OWN EXECUTABLE, once main.c has settled which one (--exe, or
+ * find_game_exe's probe of the root). A screen that needs a table the
+ * repository must not carry (ez2/keytable.h's rule) reads it from here at
+ * run time; null when no executable was found, and every such read then
+ * simply does not happen. */
+const char *g_game_exe;
 
 static void import_log(const char *line, void *user)
 {

@@ -193,6 +193,7 @@ int main(int argc, char **argv)
         exe = find_game_exe(root);
         exe_found = exe != 0;
     }
+    g_game_exe = exe;
     /* AND THE SETTINGS GO WITH THE FOLDER. Only when the port really is
      * running from a data folder - `root_here` is set by the probe above and
      * by nothing else, so `--root` pointing at a data tree does NOT move a
@@ -1185,11 +1186,13 @@ tables_done:
              * over) hold for a person and only briefly for --auto - an
              * unattended session should not sit through five timeouts a
              * stage. Their screenshots still fire, at the capped frame -
-             * 150, past the result readouts' fade-in (result_1p.str's digit
-             * cells are alpha 0 until frame 76..106 and the rank until 120),
-             * so an --auto shot of the result shows the numbers. */
+             * 180, past the result readouts' fade-in (result_1p.str's digit
+             * cells are alpha 0 until frame 76..106 and the rank until 120)
+             * and past tick 170, where a CV2 all-combo pays its bonus into
+             * the score (result.c) - so an --auto shot of the result shows
+             * the numbers, and an --auto CV2 run exercises the payment. */
             int passive_limit = auto_play
-                ? ((frame_limit >= 0 && frame_limit < 150) ? frame_limit : 150)
+                ? ((frame_limit >= 0 && frame_limit < 180) ? frame_limit : 180)
                 : frame_limit;
 
             ez2_session_rules_default(&rules);
