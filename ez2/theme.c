@@ -7,6 +7,7 @@
 #include "vfs.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static char g_root[1024];
@@ -122,6 +123,54 @@ int ez2_theme_find_in(int i, const char *rel, char *out, size_t n)
     if (i < 0 || i >= g_count || rel == 0 || out == 0)
         return 0;
     return ez2_vfs_resolve(g_dirs[i], rel, out, n);
+}
+
+int ez2_theme_read_info(const char *dir, ez2_theme_info *info)
+{
+    char path[2048], line[512];
+    const char *leaf;
+    FILE *f = 0;
+    int in_theme = 1;                   /* keys before any [section] count */
+
+    memset(info, 0, sizeof *info);
+    if (dir == 0 || dir[0] == 0)
+        return 0;
+    leaf = dir + trimmed(dir);
+    while (leaf > dir && leaf[-1] != '/' && leaf[-1] != '\\')
+        leaf--;
+    snprintf(info->name, sizeof info->name, "%.*s", (int)(trimmed(dir) - (size_t)(leaf - dir)), leaf);
+    if (ez2_vfs_resolve(dir, "theme.ini", path, sizeof path) ||
+        ez2_vfs_resolve(dir, "mod.ini", path, sizeof path))
+        f = fopen(path, "rb");
+    if (f == 0)
+        return 0;
+    while (fgets(line, sizeof line, f)) {
+        char *c = strchr(line, ';'), *eq, *k, *v;
+        if (c) *c = 0;
+        k = line;
+        while (*k == ' ' || *k == '\t') k++;
+        if (*k == '[') {
+            in_theme = strncmp(k, "[theme]", 7) == 0 || strncmp(k, "[mod]", 5) == 0;
+            continue;
+        }
+        if (!in_theme || (eq = strchr(k, '=')) == 0)
+            continue;
+        *eq = 0;
+        v = eq + 1;
+        while (*v == ' ' || *v == '\t') v++;
+        {   /* trim both */
+            size_t n;
+            for (n = strlen(k); n && (k[n-1] == ' ' || k[n-1] == '\t'); n--) k[n-1] = 0;
+            for (n = strlen(v); n && (v[n-1] == ' ' || v[n-1] == '\t' || v[n-1] == '\r' || v[n-1] == '\n'); n--) v[n-1] = 0;
+        }
+        if (strcmp(k, "Name") == 0 && v[0])          snprintf(info->name, sizeof info->name, "%s", v);
+        else if (strcmp(k, "Version") == 0)          snprintf(info->version, sizeof info->version, "%s", v);
+        else if (strcmp(k, "Author") == 0)           snprintf(info->author, sizeof info->author, "%s", v);
+        else if (strcmp(k, "Description") == 0)      snprintf(info->description, sizeof info->description, "%s", v);
+        else if (strcmp(k, "GameVersion") == 0)      info->game_version = atoi(v);
+    }
+    fclose(f);
+    return 1;
 }
 
 int ez2_theme_find(const char *rel, char *out, size_t n)

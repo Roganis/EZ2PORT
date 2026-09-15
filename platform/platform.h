@@ -778,6 +778,9 @@ int  ezPathBmpToAbm(const char *path, char *out, int outSize);
  * ezHdPackSet appends it as the last entry of the theme list, and the two
  * lookups below walk EVERY theme in order, so a theme's own texture or movie
  * beats the pack's. ezHdPack answers whether any theme is registered. */
+/* The inspector overlay (common/ezinspect.h): F12, or EZ2_INSPECT=1. */
+void        ezInspectEnable(int on);
+void        ezInspectToggle(void);
 void        ezHdPackSet(const char *dir);        /* appends; NULL / "" = nothing */
 const char *ezHdPack(void);
 /* The pack's file for a resolved game-tree path, case-insensitively, with

@@ -32,6 +32,7 @@
  */
 #include "../platform.h"
 #include "../../ez2/scenetrace.h"
+#include "../common/ezinspect.h"
 #include "../common/ezanchor.h"
 #include "../common/ezlate.h"
 #include "combiner.h"
@@ -623,6 +624,8 @@ int ezPlatformPump(void)
                    e.type == SDL_EVENT_KEY_UP) {
             if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE)
                 running = 0;
+            if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F12)
+                ezInspectToggle();      /* the inspector (ezinspect.h) */
             /* The event carries the time it ARRIVED, which is what judgement
              * needs - see platform.h. SDL timestamps in nanoseconds. */
             ez2_input_key(e.key.scancode, e.type == SDL_EVENT_KEY_DOWN,
@@ -705,6 +708,7 @@ double ezDisplayRefreshHz(void)
 void ezBeginFrame(void)
 {
     ez2_scenetrace_frame();
+    ezInspectFrame();
     if (ez2_oracle_on())
         ez2_oracle_begin();
     if (g_trace_frames < 0)
@@ -739,7 +743,10 @@ void ezBeginFrame(void)
     glClear(GL_COLOR_BUFFER_BIT);
 }
 
-void ezEndFrame(void) { }
+/* The inspector draws here, over everything the screen drew and BEFORE the
+ * screen's own screenshot (every screen shoots between ezEndFrame and
+ * ezPresent), so a --shot carries the overlay too. */
+void ezEndFrame(void) { ezInspectDraw(); }
 
 void ezPresent(void)
 {

@@ -7,6 +7,25 @@
 
 
 
+/* Register one theme folder after reading its card (ez2/theme.h): a card
+ * naming a GameVersion other than the data's is refused - the pack was built
+ * against different files and would overlay the wrong art. */
+static void theme_register(const char *dir, int game_version)
+{
+    ez2_theme_info info;
+
+    ez2_theme_read_info(dir, &info);
+    if (info.game_version > 0 && game_version > 0 && info.game_version != game_version) {
+        printf("theme: %s refused - built for game version %d, this data is %d (%s)\n",
+               info.name, info.game_version, game_version, dir);
+        return;
+    }
+    if (ez2_theme_add(dir))
+        printf("theme: %s%s%s%s%s (%s)\n", info.name,
+               info.version[0] ? " v" : "", info.version,
+               info.author[0] ? " by " : "", info.author, dir);
+}
+
 int main(int argc, char **argv)
 {
     /* the port's own Roboto Bold sits in fonts/ beside the executable (the
@@ -437,11 +456,17 @@ int main(int argc, char **argv)
         ez2_theme_set_root(root);
     if (!ez2_faithful()) {
         char hd[1024], probe[1024];
-        int k;
+        int k, game_version = 0;
+
+        /* THE DATA'S OWN VERSION NUMBER, for the cards' GameVersion gate:
+         * what the title reads (system\title\common\version.ini,
+         * GameVersion, through the game's profile loader). */
+        if (root && ez2_vfs_resolve(root, "system\\title\\common\\version.ini",
+                                    probe, sizeof probe))
+            game_version = ez2_ini_int_at(probe, exe, "GameVersion", 0);
 
         for (k = 0; k < ntheme_arg; k++)
-            if (ez2_theme_add(theme_arg[k]))
-                printf("theme: %s\n", theme_arg[k]);
+            theme_register(theme_arg[k], game_version);
         if (g_cfg.themes[0] && ez2_cfgdir()) {
             char list[256], *name, *save = 0;
 
@@ -456,8 +481,7 @@ int main(int argc, char **argv)
                 snprintf(dir, sizeof dir, "%s/themes/%s", ez2_cfgdir(), name);
                 if (ez2_vfs_subdirs(dir, probe, sizeof probe, 1) > 0 ||
                     ez2_vfs_children_ext(dir, "", probe, sizeof probe, 1) > 0) {
-                    if (ez2_theme_add(dir))
-                        printf("theme: %s\n", dir);
+                    theme_register(dir, game_version);
                 } else {
                     printf("theme: %s is not there (%s)\n", name, dir);
                 }
@@ -471,6 +495,12 @@ int main(int argc, char **argv)
             ezHdPackSet(hd);
             printf("hd pack: %s (the last theme)\n", hd);
         }
+        /* THE INSPECTOR (platform/common/ezinspect.h): F12 on any screen,
+         * or EZ2_INSPECT=1 from the start. A port tool, so never under
+         * faithful mode. */
+        ezInspectEnable(1);
+        if (getenv("EZ2_INSPECT") && getenv("EZ2_INSPECT")[0] != '0')
+            ezInspectToggle();
     }
     /* NATIVE TEXT: --text DIR, else `text/` beside the executable (TEXT.md,
      * ez2/textspec.h) - the plain-text plates the port renders itself, at

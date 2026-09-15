@@ -123,6 +123,26 @@ int main(void)
         snprintf(longer, sizeof longer, "%sx", game);
         check(!ez2_theme_rel(longer, out, sizeof out), "a lookalike root is not the root");
     }
+    /* The card: theme.ini's fields, and a folder without one named for itself. */
+    {
+        ez2_theme_info info;
+        char p[700];
+        FILE *f;
+
+        snprintf(p, sizeof p, "%s/theme.ini", theme1);
+        f = fopen(p, "wb");
+        if (f) {
+            fputs("; a card\n[theme]\nName = Neon\nVersion = 1.2\nAuthor = me\n"
+                  "GameVersion = 1510\nDescription = glow\n", f);
+            fclose(f);
+        }
+        check(ez2_theme_read_info(theme1, &info) && strcmp(info.name, "Neon") == 0 &&
+              strcmp(info.version, "1.2") == 0 && strcmp(info.author, "me") == 0 &&
+              info.game_version == 1510 && strcmp(info.description, "glow") == 0,
+              "theme.ini is read");
+        check(!ez2_theme_read_info(theme2, &info) && strcmp(info.name, "t2") == 0 &&
+              info.game_version == 0, "no card: named for the folder, any data");
+    }
     /* Cleared, the game tree is back. */
     ez2_theme_clear();
     check(ez2_vfs_resolve(game, "system\\title\\Title.str", out, sizeof out) &&

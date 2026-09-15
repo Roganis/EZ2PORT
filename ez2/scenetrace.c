@@ -55,13 +55,18 @@ void ez2_scenetrace_frame(void)
         g_frame++;
 }
 
+const char *ez2_scenetrace_current(void)
+{
+    return g_screen;
+}
+
 void ez2_scenetrace_screen(const char *name)
 {
     char q[128];
 
+    snprintf(g_screen, sizeof g_screen, "%s", name ? name : "");
     if (!g_on)
         return;
-    snprintf(g_screen, sizeof g_screen, "%s", name ? name : "");
     g_frame = 0;
     g_screen_ms = now_ms();
     ez2_scenetrace_quote(g_screen, q, (int)sizeof q);
@@ -112,13 +117,40 @@ int ez2_scenetrace_quote(const char *s, char *out, int n)
     return o;
 }
 
+/* `path` relative to `dir`, ignoring case and separators; 0 if not under it. */
+static int rel_under(const char *path, const char *dir, char *out, int n)
+{
+    size_t i, len = strlen(dir);
+
+    while (len > 0 && (dir[len - 1] == '/' || dir[len - 1] == '\\'))
+        len--;
+    for (i = 0; i < len; i++) {
+        int a = (unsigned char)path[i], b = (unsigned char)dir[i];
+        if (a == 0) return 0;
+        if (a == '\\') a = '/';
+        if (b == '\\') b = '/';
+        if (a >= 'A' && a <= 'Z') a += 32;
+        if (b >= 'A' && b <= 'Z') b += 32;
+        if (a != b) return 0;
+    }
+    if (path[len] != '/' && path[len] != '\\')
+        return 0;
+    return snprintf(out, (size_t)n, "%s", path + len + 1) < n;
+}
+
 int ez2_scenetrace_path(const char *path, char *out, int n)
 {
     char rel[2048];
+    int i;
 
     if (path == 0 || out == 0 || n <= 0)
         return 0;
     if (ez2_theme_rel(path, rel, sizeof rel) && rel[0])
         return snprintf(out, (size_t)n, "%s", rel) < n;
+    /* a theme's file reports the game path it stands in for, so a trace
+     * and the inspector read the same whichever layer answered */
+    for (i = 0; i < ez2_theme_count(); i++)
+        if (rel_under(path, ez2_theme_dir(i), out, n))
+            return 1;
     return snprintf(out, (size_t)n, "%s", path) < n;
 }

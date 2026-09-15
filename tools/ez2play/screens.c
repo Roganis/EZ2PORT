@@ -17,6 +17,7 @@
 
 #include "../../ez2/screenspec.h"
 #include "../../ez2/util.h"
+#include "../../platform/common/ezinspect.h"
 
 #include <stdlib.h>
 
@@ -43,10 +44,12 @@ int screen_spec_for(const char *file, ez2_screen_spec *spec)
     snprintf(path, sizeof path, "%s/screens/%s", g_exe_dir[0] ? g_exe_dir : ".", file);
     if (!ez2_screenspec_load(path, spec))
         return 0;
+    ezInspectWatchManifest(path);
     snprintf(rel, sizeof rel, "screens/%s", file);
     for (i = 0; i < ez2_theme_count(); i++) {
         if (ez2_theme_find_in(i, rel, path, sizeof path)) {
             int applied = ez2_screenspec_overlay(path, spec);
+            ezInspectWatchManifest(path);
             printf("theme: %s - %d art key%s applied%s\n", path, applied,
                    applied == 1 ? "" : "s",
                    spec->refused ? " (timing keys ignored: a theme may not change them)" : "");

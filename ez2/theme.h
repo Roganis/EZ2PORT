@@ -44,6 +44,32 @@ void ez2_theme_set_root(const char *game_root);
  * when the list is full or `dir` is empty. */
 int  ez2_theme_add(const char *dir);
 void ez2_theme_clear(void);
+
+/* A THEME'S OWN CARD - `theme.ini` (or `mod.ini`) in its folder, optional:
+ *
+ *     [theme]
+ *     Name        = Neon
+ *     Version     = 1.2
+ *     Author      = someone
+ *     GameVersion = 1510      ; the version.ini number the data it was
+ *                             ; built against reports; a theme carrying one
+ *                             ; is REFUSED on a tree whose number differs
+ *     Description = one line
+ *
+ * Everything is optional; a folder with no card is a theme named after its
+ * folder, accepted on any data. */
+typedef struct ez2_theme_info {
+    char name[64];
+    char version[32];
+    char author[64];
+    char description[160];
+    int  game_version;                  /* 0 = not stated */
+} ez2_theme_info;
+
+/* Read the card. Returns 1 when a card was found (fields it lacks are
+ * empty / 0), 0 when the folder has none - `info` is then the folder's own
+ * name and nothing else. */
+int  ez2_theme_read_info(const char *dir, ez2_theme_info *info);
 int  ez2_theme_count(void);
 const char *ez2_theme_dir(int i);
 

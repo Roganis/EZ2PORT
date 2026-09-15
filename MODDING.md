@@ -99,7 +99,11 @@ tests/test_theme.c. A theme may carry a clip as `NAME.str.json` /
 looks for the JSON where the binary is absent and the readers recognise the
 text (ez2_str_parse / ez2_scr_parse probe for the JSON form), so an author
 never touches the binary layout - verified with the title's InsertCoin
-clip shipped as JSON. `mod.ini` is not yet built.
+clip shipped as JSON. The card is `theme.ini` (or `mod.ini`) in the theme's
+folder - Name, Version, Author, Description, GameVersion - and a card whose
+GameVersion is not the data's version.ini number is REFUSED with a log
+line, so a pack built against other files never overlays the wrong art
+(ez2/theme.h; a folder without a card is a theme named for itself).
 
 * `<config>/themes/<name>/system/...` resolved *before* the game tree
   (section 5, decisions 5 and 6: the HD pack becomes the first theme in the
@@ -198,7 +202,15 @@ the eyecatch (the song select's own tail).
   reminder) are the same thing as an overlay layer on the play screen with
   its own binding table and a `dismiss` action.
 
-### 2.6 Inspector overlay and hot reload
+### 2.6 Inspector overlay and hot reload   [LANDED 2026-09-15 - platform/common/ezinspect.h]
+
+F12 on any screen (EZ2_INSPECT=1 to start with it on; never in faithful
+mode): the screen's name and frame counter, every open clip with its game
+path, layers, last frame and offset, the last inputs, the themes in force.
+Every open clip's file is watched and a changed `.str` / `.str.json` is
+reloaded in place within half a second under the same handle; a changed
+screen manifest is noted on the overlay and read on the next visit.
+Textures are not yet reloaded.
 
 * A key that toggles, on any screen: layer names, positions, the current
   binding table, the frame counter. Reload the screen manifest and any
