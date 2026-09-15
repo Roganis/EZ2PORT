@@ -8,6 +8,8 @@
  *   ez2asset sweep DIR                decode everything under DIR, report
  *   ez2asset to-json   FILE.str|.scr [OUT.json]   a clip or scene as text
  *   ez2asset from-json FILE.json OUT.str|.scr     and back (MODDING.md 2.1)
+ *   ez2asset stats FILE... | @LIST     one TSV line per texture / clip texture,
+ *                                      for tools/theme/census.py
  *
  * `sweep` is the bulk correctness test. The game ships 283 background folders,
  * 58 system trees and 487 sound folders; every asset in them is a test case
@@ -248,6 +250,140 @@ static int cmd_png(const char *in, const char *out)
            keyed ? ", colour-keyed" : (img.has_alpha ? ", alpha" : ""));
     ez2_image_free(&img);
     return 0;
+}
+
+/* ---- stats -------------------------------------------------------------- */
+
+/* One tab-separated line per .abm, after the GAME's colour key (black only,
+ * ez2_image_punch_key(.., 0)) so the alpha figures are what the renderer
+ * draws, and one line per texture a .str names. This is the bulk survey
+ * behind tools/theme/census.py: 34,000 textures in one process rather than
+ * 34,000 `png` runs. `@LIST` reads paths from a file, one per line.
+ *
+ *   abm  PATH  W  H  BPP  ALPHA  KEYED  COVER  X0 Y0 X1 Y1  COLOURS  LUMA  SAT  BORDER
+ *   str  PATH  FRAMES  FPS  LAYER  TEXTURE  SRCBLEND  DSTBLEND
+ *
+ * The blends are the layer's first drawn key's (D3DBLEND numbers: 2/2 is
+ * additive, 9/6 multiplies the destination - a mask), which is what tells
+ * a mask or an additive plate from a sprite when the name does not.
+ *
+ * COVER is opaque texels (alpha >= 128) per mille; the box is theirs;
+ * COLOURS counts distinct RGB555 values among them (a 32 K-bin histogram,
+ * so a photograph saturates it); LUMA and SAT are their mean luma and
+ * HSV saturation, 0..255; BORDER is the share per mille of edge texels
+ * that are opaque, which tells a sprite from a fill. */
+static int stats_abm(const char *path)
+{
+    size_t n = 0;
+    unsigned char *d = ez2_file_read(path, &n);
+    ez2_image img;
+    int rc, keyed, x, y, src_alpha;
+    long cover = 0, border = 0, border_n = 0, luma = 0, sat = 0;
+    int x0 = 1 << 30, y0 = 1 << 30, x1 = -1, y1 = -1;
+    static unsigned char seen[32768 / 8];
+    int colours = 0, i;
+
+    if (!d) { printf("bad\t%s\tcannot read\n", path); return 1; }
+    rc = ez2_abm_decode(d, n, &img);
+    free(d);
+    if (rc != EZ2_ABM_OK) { printf("bad\t%s\t%s\n", path, ez2_abm_strerror(rc)); return 1; }
+
+    src_alpha = img.has_alpha;
+    keyed = src_alpha ? 0 : ez2_image_punch_key(&img, 0);
+    memset(seen, 0, sizeof seen);
+    for (y = 0; y < img.height; y++) {
+        for (x = 0; x < img.width; x++) {
+            const unsigned char *p = img.rgba + 4 * ((size_t)y * img.width + x);
+            int edge = x == 0 || y == 0 || x == img.width - 1 || y == img.height - 1;
+            int opaque = p[3] >= 128;
+            int r = p[0], g = p[1], b = p[2], mx, mn, bin;
+            if (edge) { border_n++; border += opaque; }
+            if (!opaque)
+                continue;
+            cover++;
+            if (x < x0) x0 = x;
+            if (y < y0) y0 = y;
+            if (x > x1) x1 = x;
+            if (y > y1) y1 = y;
+            mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+            mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+            luma += (r * 299 + g * 587 + b * 114) / 1000;
+            sat += mx ? (mx - mn) * 255 / mx : 0;
+            bin = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+            seen[bin >> 3] |= (unsigned char)(1 << (bin & 7));
+        }
+    }
+    for (i = 0; i < (int)sizeof seen; i++) {
+        unsigned char v = seen[i];
+        while (v) { colours += v & 1; v >>= 1; }
+    }
+    if (cover == 0) { x0 = y0 = 0; x1 = y1 = -1; }
+    printf("abm\t%s\t%d\t%d\t%d\t%d\t%d\t%ld\t%d\t%d\t%d\t%d\t%d\t%ld\t%ld\t%ld\n",
+           path, img.width, img.height, img.bpp, src_alpha, keyed,
+           cover * 1000 / ((long)img.width * img.height), x0, y0, x1, y1, colours,
+           cover ? luma / cover : 0, cover ? sat / cover : 0,
+           border_n ? border * 1000 / border_n : 0);
+    ez2_image_free(&img);
+    return 0;
+}
+
+static int stats_str(const char *path)
+{
+    size_t n = 0;
+    unsigned char *d = ez2_file_read(path, &n);
+    ez2_str s;
+    int rc, i, t;
+
+    if (!d) { printf("bad\t%s\tcannot read\n", path); return 1; }
+    rc = ez2_str_parse(d, n, &s);
+    free(d);
+    if (rc != EZ2_STR_OK) { printf("bad\t%s\t%s\n", path, ez2_str_strerror(rc)); return 1; }
+    if (s.layer_count == 0)
+        printf("str\t%s\t%d\t%d\t-1\t\t0\t0\n", path, s.frame_count, s.fps);
+    for (i = 0; i < s.layer_count; i++) {
+        int k, sb = 0, db = 0;
+        for (k = 0; k < s.layers[i].key_count; k++)
+            if (s.layers[i].keys[k].frametype == 0) {
+                sb = s.layers[i].keys[k].src_blend;
+                db = s.layers[i].keys[k].dst_blend;
+                break;
+            }
+        for (t = 0; t < s.layers[i].texture_count; t++)
+            printf("str\t%s\t%d\t%d\t%d\t%s\t%d\t%d\n", path, s.frame_count, s.fps, i,
+                   s.layers[i].textures[t], sb, db);
+    }
+    ez2_str_free(&s);
+    return 0;
+}
+
+static int stats_one(const char *path)
+{
+    if (ext_is(path, "str"))
+        return stats_str(path);
+    return stats_abm(path);
+}
+
+static int cmd_stats(int argc, char **argv)
+{
+    int i, rc = 0;
+    for (i = 0; i < argc; i++) {
+        if (argv[i][0] == '@') {
+            char line[4096];
+            FILE *f = fopen(argv[i] + 1, "r");
+            if (!f) { fprintf(stderr, "ez2asset: cannot read %s\n", argv[i] + 1); return 1; }
+            while (fgets(line, sizeof line, f)) {
+                size_t len = strlen(line);
+                while (len && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+                    line[--len] = 0;
+                if (len)
+                    rc |= stats_one(line);
+            }
+            fclose(f);
+        } else {
+            rc |= stats_one(argv[i]);
+        }
+    }
+    return rc;
 }
 
 /* ---- sweep -------------------------------------------------------------- */
@@ -865,6 +1001,9 @@ static int usage(void)
 "  info   one line per file: dimensions, depth, which game version's cipher\n"
 "  png    decode a texture to RGBA PNG (border colour key applied by default)\n"
 "  sweep  decode every asset under DIR and report - the bulk correctness test\n"
+"  stats  a TSV line per texture (size, depth, alpha cover and box after the\n"
+"         game's black key, colours, luma, saturation) or per clip texture;\n"
+"         @LIST reads the paths from a file - tools/theme/census.py's survey\n"
 "         --exe additionally decrypts every .ez/.ezi/.ini it finds\n"
 "  to-json    a clip or scene as the JSON edit form (ez2/clipjson.h)\n"
 "  from-json  the edit form back to the binary; the kind is the JSON's own\n"
@@ -937,6 +1076,10 @@ int main(int argc, char **argv)
         ez2_image_free(&img);
         if (!ok) { fprintf(stderr, "ez2asset: cannot write %s\n", argv[3]); return 1; }
         return 0;
+    }
+    if (strcmp(argv[1], "stats") == 0) {
+        if (argc < 3) return usage();
+        return cmd_stats(argc - 2, argv + 2);
     }
     if (strcmp(argv[1], "sweep") == 0) {
         if (argc != 3) return usage();
