@@ -38,6 +38,7 @@
 #include "../ez2/vfs.h"
 #include "../scene/bga.h"
 #include "../ez2/str.h"
+#include "../ez2/theme.h"
 #include "../ez2/bm3.h"
 #include "../ez2/file.h"
 #include "../platform/platform.h"
@@ -230,6 +231,7 @@ int main(int argc, char **argv)
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)       root = argv[++i];
+        else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc) ez2_theme_add(argv[++i]);
         else if (strcmp(argv[i], "--frame") == 0 && i + 1 < argc) frame = atoi(argv[++i]);
         else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) frames = atoi(argv[++i]);
         else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc)  shot = argv[++i];
@@ -265,6 +267,7 @@ int main(int argc, char **argv)
         else if (!path)                                           path = argv[i];
     }
     if (!root) root = getenv("EZ2_ROOT");
+    if (root) ez2_theme_set_root(root);    /* a theme's clip finds the game's textures */
     if (hd) ezHdPackSet(hd);
     /* --video says "the movie", which is what lets the video test name its own
      * source: both tests run this one binary, and sharing EZ2_STR let the
@@ -278,7 +281,7 @@ int main(int argc, char **argv)
             fputs("SKIP: no clip given\n", stdout);
             return 77;
         }
-        fputs("usage: ez2bga [--root ASSETS] [--hd PACK] CLIP.str [--frame N] "
+        fputs("usage: ez2bga [--root ASSETS] [--hd PACK] [--theme DIR] CLIP.str [--frame N] "
               "[--frames N] [--shot PATH]\n", stderr);
         return 2;
     }

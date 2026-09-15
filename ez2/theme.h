@@ -80,6 +80,10 @@ int  ez2_theme_allows(const char *path);
 /* The path of `resolved` relative to the game root, or 0 when it is not
  * under it. `resolved` may be the root itself (rel = ""). */
 int  ez2_theme_rel(const char *resolved, char *out, size_t n);
+/* The same, under the game root OR any theme folder - the game path a file
+ * of any layer stands in for. */
+int  ez2_theme_rel_any(const char *path, char *out, size_t n);
+const char *ez2_theme_root(void);          /* "" until set */
 
 /* The first theme that holds `rel` (relative to the game root, any spelling),
  * as a full path. 0 when none does - which is the normal case. */

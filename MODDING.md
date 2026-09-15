@@ -240,7 +240,20 @@ file and is not.
 * Editing text with a live preview gets most of the value of a visual
   editor for a small fraction of the cost. Build this before any GUI.
 
-### 2.7 A visual clip editor - last, and only if used
+### 2.7 A visual clip editor - last, and only if used   [LANDED 2026-09-15 - tools/clipedit.py]
+
+The external-tool shape: `python3 tools/clipedit.py --root ROOT --theme DIR
+"system\\title\\Common\\InsertCoin.str"` serves a page at 127.0.0.1:8765
+(no dependency beyond Python 3 and a browser) - the layers as rows on a
+timeline, the keyframes as markers (drag to move, click to edit every
+field, shift-click a row to add), the layer's texture list with a picker
+over the clip's folder, and a preview of any frame rendered by `ez2bga`
+so the author sees the port's own combiner recipes. Save writes the
+theme's `.str.json`, which a running `ez2play --theme DIR` reloads in
+place; Export writes the binary `.str` beside it. Two fixes came with it:
+a theme's clip now finds the game's textures at the same relative place
+(before, a theme's InsertCoin clip drew with none), and `ez2bga` takes
+`--theme DIR`.
 
 * Timeline, layer stack, keyframe drag, texture picker, live preview
   through the port's own renderer (so the sixteen combiner recipes are
