@@ -83,7 +83,17 @@ what make them cheap.
   also read, which keeps every mod portable back to the cabinet, and every
   later tool reads and writes through this.
 
-### 2.2 A mod overlay in the VFS
+### 2.2 A mod overlay in the VFS   [LANDED 2026-09-15 - ez2/theme.h]
+
+Built as `ez2/theme.[ch]`: an ordered list of theme folders over the game
+root, asked first by `ez2_vfs_resolve` for any path under the root whose
+extension is a theme's to replace (decision 1's list), and walked by the
+platform's texture and movie lookups with the pack's `.dds` / `.abm`
+spellings per theme. `--theme DIR`, `Themes = a;b` in settings.ini
+(`<config>/themes/<name>`), the HD pack appended last; nothing registered
+in faithful mode; `EZ2_TRACE_THEME=1` logs every redirect;
+tests/test_theme.c. The `.str.json` acceptance and `mod.ini` below are not
+yet built.
 
 * `<config>/themes/<name>/system/...` resolved *before* the game tree
   (section 5, decisions 5 and 6: the HD pack becomes the first theme in the

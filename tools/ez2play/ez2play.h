@@ -81,6 +81,7 @@
 #include "../../ez2/rng.h"
 #include "../../scene/bga.h"
 #include "../../scene/skin.h"
+#include "../../ez2/theme.h"
 #include "../../scene/lights.h"
 #include "../../platform/platform.h"
 

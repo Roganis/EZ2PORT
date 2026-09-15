@@ -28,6 +28,7 @@ void ez2_portcfg_defaults(ez2_portcfg *c)
     c->audio    = EZ2_AUDIO_SHARED;  /* never take the card without being asked */
     c->audio_device[0] = 0;
     c->language[0] = 0;
+    c->themes[0] = 0;
     c->adv_sound = -1;
     c->coins = -1;
 }
@@ -156,6 +157,8 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
             snprintf(c->audio_device, sizeof c->audio_device, "%s", val);
         } else if (match(key, "Language")) {
             snprintf(c->language, sizeof c->language, "%s", val);
+        } else if (match(key, "Themes")) {
+            snprintf(c->themes, sizeof c->themes, "%s", val);
         } else if (match(key, "Volume")) {
             v = atoi(val);
             if (v >= 0 && v <= 100)
@@ -233,6 +236,9 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "; the native text's strings (text/strings.<lang>.ini beside the\n"
         "; executable; see TEXT.md). Empty = the game's own words\n"
         "Language    = %s\n"
+        "; the enabled themes, in order (earlier wins), each a folder under\n"
+        "; the config directory's themes/ - see MODDING.md. Empty = none\n"
+        "Themes      = %s\n"
         "; the mixer's master gain, 0..100 percent. Every voice is summed\n"
         "; and the sum runs past full scale on a dense chart, where the\n"
         "; port rounds the peak off; this backs the whole mix down first\n"
@@ -256,6 +262,7 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         ez2_portcfg_audio_name(c->audio),
         c->audio_device,
         c->language,
+        c->themes,
         c->volume,
         ez2_portcfg_onoff_name(c->vsync),
         c->debounce,
