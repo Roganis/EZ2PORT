@@ -386,8 +386,18 @@ static int section_open(ez2_bga *b, Section *s, const ez2_scr_event *e,
         if (!ez2_scr_asset_name(e->name, b->scr.is_vcqf ? ".vce" : ".str",
                                 leaf, sizeof leaf))
             return 0;
-        if (!ez2_vfs_child(b->dir, leaf, clip, sizeof clip))
-            snprintf(clip, sizeof clip, "%s/%s", b->dir, leaf);
+        if (!ez2_vfs_child(b->dir, leaf, clip, sizeof clip)) {
+            /* A THEME'S SCENE KEEPS THE GAME'S CLIPS - a .scr or .scr.json a
+             * theme ships names its clips beside itself, and they are the
+             * game's, beside the original: asked for at the same relative
+             * place under the game root, through every layer (as a theme
+             * clip's textures are, section_load_step). */
+            char rel[1024], ref[1200];
+            if (!(ez2_theme_root()[0] && ez2_theme_rel_any(b->dir, rel, sizeof rel) &&
+                  (snprintf(ref, sizeof ref, "%s%s%s", rel, rel[0] ? "/" : "", leaf),
+                   ez2_vfs_resolve(ez2_theme_root(), ref, clip, sizeof clip))))
+                snprintf(clip, sizeof clip, "%s/%s", b->dir, leaf);
+        }
     }
 
     bytes = ez2_file_read(clip, &n);

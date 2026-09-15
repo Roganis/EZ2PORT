@@ -495,7 +495,9 @@ Author, GameVersion); a card built for other game data is refused.
 To edit a clip visually, `python3 tools/clipedit.py --root ROOT --theme DIR
 "system\\title\\Common\\InsertCoin.str"` opens a page with the timeline,
 the keys, the textures and a preview rendered by the port; Save writes the
-theme's `.str.json` for the running game to pick up, Export the `.str`.
+theme's `.str.json` for the running game to pick up, Export the `.str`. Give
+it a `.scr` instead and it edits the scene: the ten sections, their events
+on a tick axis, and the preview at any second.
 
 ## Native text
 
