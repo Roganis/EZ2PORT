@@ -488,6 +488,8 @@ void frame_pace(void)
     static int slot;
     unsigned int now;
 
+    screen_spec_tick();                 /* the manifest hot reload (screens.c) */
+
     /* The pacer runs UNDER VSYNC TOO. It stood down for one build on the
      * thought that a sleep on top of a blocking swap could cost a refresh -
      * and on a 240 Hz screen every paced screen then ran at 240, four times

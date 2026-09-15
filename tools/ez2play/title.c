@@ -7,6 +7,8 @@
 
 #include "../../ez2/screenspec.h"
 
+static ez2_screen_spec *g_title_spec, *g_mode_spec;
+
 
 /* THE CHANNEL SELECT - the radio modes' course pick. On the cabinet this
  * is SongSelectDirector with channels for rows (the ctor's radio arm loads
@@ -530,21 +532,12 @@ int run_title(const char *root, const char *exe, const char *shot,
      * sound and glyph pattern below is asked of the manifest by name and
      * falls back to the path written here; the rules stay in this file.
      * A theme's title.ini changes the art and offsets, nothing else. */
-    ez2_screen_spec spec;
-    float bg_x, bg_y, logo_x, logo_y, ver_x, ver_y, outro_x, outro_y;
-    float press_x, press_y, insert_x, insert_y, coin_x, coin_y, ci_x, ci_y;
+    /* On the heap and ACTIVE: a role's position rides on its clip, and the
+     * manifest hot reload (screens.c) re-points and re-places them while
+     * the screen is up. */
+    ez2_screen_spec *spec = (g_title_spec = screen_spec_reload(g_title_spec, "title.ini"));
 
-    screen_spec_for("title.ini", &spec);
-    screen_clip_xy(&spec, "background", &bg_x, &bg_y);
-    screen_clip_xy(&spec, "logo", &logo_x, &logo_y);
-    screen_clip_xy(&spec, "version", &ver_x, &ver_y);
-    screen_clip_xy(&spec, "outro", &outro_x, &outro_y);
-    screen_clip_xy(&spec, "prompt", &press_x, &press_y);
-    screen_clip_xy(&spec, "insertcoin", &insert_x, &insert_y);
-    screen_clip_xy(&spec, "coin", &coin_x, &coin_y);
-    screen_clip_xy(&spec, "coin_intro", &ci_x, &ci_y);
-
-    loop = screen_clip_open(&spec, root, 0, "background",
+    loop = screen_clip_open(spec, root, 0, "background",
                             "system\\title\\titleloop\\Title.str", 0);
     /* THE LOGO IS ITS OWN CHART, and it was simply never opened - which is
        why the attract screen had a corridor and no EZ2AC on it. The matched
@@ -564,7 +557,7 @@ int run_title(const char *root, const char *exe, const char *shot,
        the owner's cabinet observation (2026-08-30); once the owner
        concluded the cabinet runs this very binary (2026-09-03) the bytes
        are the authority and the draw went, load and all. */
-    logo = screen_clip_open(&spec, root, 0, "logo",
+    logo = screen_clip_open(spec, root, 0, "logo",
                             "system\\title\\Logo\\Logo.str", 0);
     /* THE VERSION PLATE - the ctor's +0xa48 chart (../../src/titlector.cpp:163),
      * ticked by update @0x44df60 right after the logo. Two spellings: at or
@@ -591,9 +584,9 @@ int run_title(const char *root, const char *exe, const char *shot,
         if (EZ2PORT_BUILD > 0 && !ez2_faithful())
             vn = EZ2PORT_BUILD;
         ver = vn > 999
-            ? screen_clip_open(&spec, root, 0, "version_over",
+            ? screen_clip_open(spec, root, 0, "version_over",
                                "system\\title\\common\\ver_over.str", 0)
-            : screen_clip_open(&spec, root, 0, "version",
+            : screen_clip_open(spec, root, 0, "version",
                                "system\\title\\common\\ver.str", 0);
         if (ver) {
             static const int cell[4] = { 1, 2, 4, 5 };
@@ -611,21 +604,21 @@ int run_title(const char *root, const char *exe, const char *shot,
                  * .bmp -> .abm fallback (platform/common/ezpath.c). Resolving
                  * the .bmp here would simply fail and set no digit at all. */
                 snprintf(leaf, sizeof leaf,
-                         screen_texture_ref(&spec, 0, "ver_digit",
+                         screen_texture_ref(spec, 0, "ver_digit",
                                             "system\\title\\common\\ver_%d.bmp"),
                          digit[q]);
                 ez2_bga_clip_set_texture(ver, cell[q], 0, leaf);
             }
         }
     }
-    press = screen_clip_open(&spec, root, 0, "prompt",
+    press = screen_clip_open(spec, root, 0, "prompt",
                              "system\\title\\Common\\pressstart.str", 0);
-    insert = screen_clip_open(&spec, root, 0, "insertcoin",
+    insert = screen_clip_open(spec, root, 0, "insertcoin",
                               "system\\title\\Common\\InsertCoin.str", 0);
-    coin = screen_clip_open(&spec, root, 0, "coin",
+    coin = screen_clip_open(spec, root, 0, "coin",
                             "system\\title\\Common\\Coin.str", 0);
     if (g_credit.have != 0 || g_credit.need == 0)
-        coin_intro = screen_clip_open(&spec, root, 0, "coin_intro",
+        coin_intro = screen_clip_open(spec, root, 0, "coin_intro",
                                       "system\\title\\Title_Intro\\Coin.str", 0);
     /* THE CLOSING ANIMATION. START does not cut to the mode select: the
        handoff @0x44dec0 (TitleDirector::m44dec0, matched) sets m_attract, and
@@ -636,16 +629,16 @@ int run_title(const char *root, const char *exe, const char *shot,
        running underneath, because update ticks them before the branch.
        The clip carries its own black layers (0_black.bmp on three of its
        six), so it fades itself out and wants no fade of ours over it. */
-    outro = screen_clip_open(&spec, root, 0, "outro",
+    outro = screen_clip_open(spec, root, 0, "outro",
                              "system\\title\\Title_Outro\\Intro.str", 0);
-    bgm = screen_sound_open(&spec, root, 0, "bgm", "system\\title\\Title.wav");
+    bgm = screen_sound_open(spec, root, 0, "bgm", "system\\title\\Title.wav");
     /* THE START SOUND. m44e680 @0x44e680 (TitleDirector::m44e680, matched -
        src/titleseat.cpp) is what a START press reaches, and after it seats
        the player and runs the handoff it PLAYS the sample the ctor made from
        "start.wav": `m_14e8->s4(0)`, slot 4 being play. The tree ships it as
        system\title\start.ssf, the same .wav -> .ssf redirection the
        textures get. */
-    snd_start = screen_sound_open(&spec, root, 0, "start", "system\\title\\start.wav");
+    snd_start = screen_sound_open(spec, root, 0, "start", "system\\title\\start.wav");
     /* The ctor starts Title.wav only with `AdvSound == 1` or coins in;
      * update2 re-issues the play every frame while `have != 0` (1.11). */
     if (bgm && (g_adv_sound == 1 || g_credit.have != 0))
@@ -706,7 +699,7 @@ int run_title(const char *root, const char *exe, const char *shot,
          * version plate and the START prompt are the screen's own. */
         ezPushAnchor(g_bg_anchor);
         if (loop && ez2_bga_clip_frames(loop) > 0)
-            ez2_bga_clip_draw_at(loop, frames % ez2_bga_clip_period(loop), bg_x, bg_y);
+            ez2_bga_clip_draw(loop, frames % ez2_bga_clip_period(loop));
         ezPopAnchor();
         /* ONE FRAME PAST ITS END, AT FRAME 0: the original's coin chart is
          * reset on isDone and drawn once more before the director drops it
@@ -715,32 +708,29 @@ int run_title(const char *root, const char *exe, const char *shot,
         if (coin_intro && coin_intro_frame <= ez2_bga_clip_frames(coin_intro)) {
             int cn = ez2_bga_clip_frames(coin_intro);
 
-            ez2_bga_clip_draw_at(coin_intro, coin_intro_frame < cn ? coin_intro_frame : 0,
-                                 ci_x, ci_y);
+            ez2_bga_clip_draw(coin_intro, coin_intro_frame < cn ? coin_intro_frame : 0);
             if (coin_intro_frame == cn)
                 intro_reset_frame = frames;
             coin_intro_frame++;
         }
         if (logo && ez2_bga_clip_frames(logo) > 0)
-            ez2_bga_clip_draw_at(logo, frames % ez2_bga_clip_period(logo), logo_x, logo_y);
+            ez2_bga_clip_draw(logo, frames % ez2_bga_clip_period(logo));
         /* update @0x44df60's order: background, coin chart, logo, THEN the
          * version plate, then the attract chart or the prompt. */
         if (ver && ez2_bga_clip_frames(ver) > 0)
-            ez2_bga_clip_draw_at(ver, frames % ez2_bga_clip_period(ver), ver_x, ver_y);
+            ez2_bga_clip_draw(ver, frames % ez2_bga_clip_period(ver));
         /* The prompt until START, the closing chart after it - the same
            either/or the original's update makes on m_attract. */
         if (go && outro && ez2_bga_clip_frames(outro) > 0)
-            ez2_bga_clip_draw_at(outro, frames - go_frame, outro_x, outro_y);
+            ez2_bga_clip_draw(outro, frames - go_frame);
         else {
             int use_press = ez2_credit_enough(&g_credit) || !insert;
             ez2_bga_clip *pr = use_press ? press : insert;
 
             if (pr && ez2_bga_clip_frames(pr) > 0)
-                ez2_bga_clip_draw_at(pr, frames % ez2_bga_clip_period(pr),
-                                     use_press ? press_x : insert_x,
-                                     use_press ? press_y : insert_y);
+                ez2_bga_clip_draw(pr, frames % ez2_bga_clip_period(pr));
             if (coin && coin_frame >= 0 && coin_frame < ez2_bga_clip_frames(coin)) {
-                ez2_bga_clip_draw_at(coin, coin_frame, coin_x, coin_y);
+                ez2_bga_clip_draw(coin, coin_frame);
                 coin_frame++;
             }
         }
@@ -1046,7 +1036,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     int holding = 0, hold_frames = 0, hold_len = 0;
     /* THE ART BY ROLE (screens/modeselect.ini, ez2/screenspec.h) - see
      * run_title. The page graph, the wheel and the clock stay here. */
-    ez2_screen_spec spec;
+    ez2_screen_spec *spec;
     float plate_x[5][4], plate_y[5][4];
     float grad_x, grad_y, cate_x, cate_y, catem_x, catem_y;
     float tens_x, tens_y, ones_x, ones_y;
@@ -1148,24 +1138,19 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     codes[0] = kCode0;
     codes[1] = kCode1;
 
-    screen_spec_for("modeselect.ini", &spec);
-    screen_texture_xy(&spec, "bg_grad", 0.0f, 100.0f, &grad_x, &grad_y);
-    screen_texture_xy(&spec, "cate_special", 471.0f, 403.0f, &cate_x, &cate_y);
-    screen_texture_xy(&spec, "cate_special_m", 471.0f, 403.0f, &catem_x, &catem_y);
-    screen_texture_xy(&spec, "timefont_tens", 569.0f, 20.0f, &tens_x, &tens_y);
-    screen_texture_xy(&spec, "timefont_ones", 591.0f, 20.0f, &ones_x, &ones_y);
+    spec = (g_mode_spec = screen_spec_reload(g_mode_spec, "modeselect.ini"));
 
-    if (ez2_vfs_resolve(root, screen_movie_ref(&spec, 0, "bg",
+    if (ez2_vfs_resolve(root, screen_movie_ref(spec, 0, "bg",
                                                "system\\modeselect\\bg\\Modeselect_BG.spv"),
                         path, sizeof path))
         bg = ez2_bga_video_open(path);
-    bgm = screen_sound_open(&spec, root, 0, "bgm", "system\\modeselect\\Modeselect_BGM.wav");
-    snd_hidden = screen_sound_open(&spec, root, 0, "hidden", "system\\ModeSelect\\hiddencmd.wav");
+    bgm = screen_sound_open(spec, root, 0, "bgm", "system\\modeselect\\Modeselect_BGM.wav");
+    snd_hidden = screen_sound_open(spec, root, 0, "hidden", "system\\ModeSelect\\hiddencmd.wav");
     /* The screen's own backdrop, in the order update @0x4491b0 draws it:
        the movie, the scanline chart, the gradient, then the layout chart. */
-    scanline = screen_clip_open(&spec, root, 0, "scanline",
+    scanline = screen_clip_open(spec, root, 0, "scanline",
                                 "system\\modeselect\\bg\\Scanline.str", 0);
-    layout = screen_clip_open(&spec, root, 0, "layout",
+    layout = screen_clip_open(spec, root, 0, "layout",
                               "system\\modeselect\\ModeSelect_Layout.str", 0);
     /* THE PROMPTS, from the block update @0x4491b0 falls into after the
        page arms. The ctor loads eight charts out of System\common and the
@@ -1178,35 +1163,32 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
        case) the prompt is the invitation to P2 - 2PLAYERPressStart.str, or
        2PLAYERInsertCoin.str while `have < need`. The port used to show the
        1PLAYER chart, which is the P2-seated arm (SCREEN-AUDIT.md 2.1). */
-    prompt = screen_clip_open(&spec, root, 0, "prompt",
+    prompt = screen_clip_open(spec, root, 0, "prompt",
                               "system\\Common\\2PLAYERPressStart.str", 0);
-    prompt_coin = screen_clip_open(&spec, root, 0, "prompt_coin",
+    prompt_coin = screen_clip_open(spec, root, 0, "prompt_coin",
                                    "system\\Common\\2PLAYERInsertCoin.str", 0);
-    seated = screen_clip_open(&spec, root, 0, "seated_1p",
+    seated = screen_clip_open(spec, root, 0, "seated_1p",
                               "system\\Common\\1Player.str", 0);
     /* AND THE OTHER SIDE'S. update @0x4491b0's tail runs one per seated
        player - `if (findListA(0)) m_3174.m403940(); if (findListA(1))
        m_3390.m403940();` - m_3174 being 1Player.str and m_3390
        2Player.str. The port opened only the first, so a joined P2 made its
        sound and put nothing on screen. */
-    seated2 = screen_clip_open(&spec, root, 0, "seated_2p",
+    seated2 = screen_clip_open(spec, root, 0, "seated_2p",
                                "system\\Common\\2Player.str", 0);
     for (i = 0; i < 5; i++)
-        glow[i] = screen_clip_open(&spec, root, 0, "glow",
+        glow[i] = screen_clip_open(spec, root, 0, "glow",
                                    "system\\ModeSelect\\CategoryGlow\\category_glow_%s.str",
                                    kGlowName[i]);
-    bgGrad = ezTextureLoad(screen_texture_ref(&spec, 0, "bg_grad",
-                                              "system\\modeselect\\bg\\bg_grad.bmp"));
-    cateSpecial = ezTextureLoad(screen_texture_ref(&spec, 0, "cate_special",
-                                                   "system\\Modeselect\\t_cate_special.bmp"));
-    cateSpecialM = ezTextureLoad(screen_texture_ref(&spec, 0, "cate_special_m",
-                                                    "system\\Modeselect\\t_cate_special_m.bmp"));
+    bgGrad = screen_texture_open(spec, 0, "bg_grad", "system\\modeselect\\bg\\bg_grad.bmp", 0);
+    cateSpecial = screen_texture_open(spec, 0, "cate_special", "system\\Modeselect\\t_cate_special.bmp", 0);
+    cateSpecialM = screen_texture_open(spec, 0, "cate_special_m", "system\\Modeselect\\t_cate_special_m.bmp", 0);
     /* The countdown digits - Time_0..9, the ctor's own names. */
     for (i = 0; i < 10; i++) {
-        snprintf(path, sizeof path,
-                 screen_texture_ref(&spec, 0, "timefont",
-                                    "system\\ModeSelect\\TimeFont\\Time_%d.bmp"), i);
-        timeFont[i] = ezTextureLoad(path);
+        char digit[4];
+        snprintf(digit, sizeof digit, "%d", i);
+        timeFont[i] = screen_texture_open(spec, 0, "timefont",
+                                          "system\\ModeSelect\\TimeFont\\Time_%d.bmp", digit);
     }
     /* THE PLATES, LOADED ONCE. This used to ezTextureLoad and ezTextureFree
        the selected plate on every single frame. The manifest's `plate` role
@@ -1224,24 +1206,19 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             if (j >= kPages[i].count)
                 continue;
             snprintf(role, sizeof role, "plate.%s", kPages[i].leaf[j]);
-            own = screen_texture_ref(&spec, 0, role, 0);
-            if (own)
-                snprintf(path, sizeof path, "%s", own);
-            else
-                snprintf(path, sizeof path,
-                         screen_texture_ref(&spec, 0, "plate",
-                                            "system\\ModeSelect\\ModeText\\%s.bmp"),
-                         kPages[i].leaf[j]);
-            plate[i][j] = ezTextureLoad(path);
-            screen_texture_xy(&spec, role, kPages[i].x[j], kPages[i].y[j],
+            (void)own;
+            plate[i][j] = screen_texture_open(spec, 0, role,
+                                              "system\\ModeSelect\\ModeText\\%s.bmp",
+                                              kPages[i].leaf[j]);
+            screen_texture_xy(spec, role, kPages[i].x[j], kPages[i].y[j],
                               &plate_x[i][j], &plate_y[i][j]);
         }
     }
 
-    snd_move = screen_sound_open(&spec, root, 0, "move", "system\\ModeSelect\\select.wav");
-    snd_tap = screen_sound_open(&spec, root, 0, "tap", "system\\ModeSelect\\ModeTap_fx.wav");
-    snd_decide = screen_sound_open(&spec, root, 0, "decide", "system\\ModeSelect\\decide.wav");
-    snd_tick = screen_sound_open(&spec, root, 0, "tick", "system\\ModeSelect\\timecount.wav");
+    snd_move = screen_sound_open(spec, root, 0, "move", "system\\ModeSelect\\select.wav");
+    snd_tap = screen_sound_open(spec, root, 0, "tap", "system\\ModeSelect\\ModeTap_fx.wav");
+    snd_decide = screen_sound_open(spec, root, 0, "decide", "system\\ModeSelect\\decide.wav");
+    snd_tick = screen_sound_open(spec, root, 0, "tick", "system\\ModeSelect\\timecount.wav");
 
     if (bgm)
         ezSoundPlay(bgm, 1);
@@ -1264,6 +1241,22 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
            port's every second one frame late (play5k_hits, 2026-09-08). */
         int clock = frames - 24 < 0 ? 0 : frames - 24;
         int secs = 40 - clock / 60;
+
+        /* THE POSITIONS, READ EVERY FRAME - a handful of lookups - so the
+         * manifest hot reload (screens.c) moves things while the screen is
+         * up. The textures' own contents reload through the registry. */
+        screen_texture_xy(spec, "bg_grad", 0.0f, 100.0f, &grad_x, &grad_y);
+        screen_texture_xy(spec, "cate_special", 471.0f, 403.0f, &cate_x, &cate_y);
+        screen_texture_xy(spec, "cate_special_m", 471.0f, 403.0f, &catem_x, &catem_y);
+        screen_texture_xy(spec, "timefont_tens", 569.0f, 20.0f, &tens_x, &tens_y);
+        screen_texture_xy(spec, "timefont_ones", 591.0f, 20.0f, &ones_x, &ones_y);
+        for (i = 0; i < 5; i++)
+            for (j = 0; j < kPages[i].count; j++) {
+                char role[64];
+                snprintf(role, sizeof role, "plate.%s", kPages[i].leaf[j]);
+                screen_texture_xy(spec, role, kPages[i].x[j], kPages[i].y[j],
+                                  &plate_x[i][j], &plate_y[i][j]);
+            }
 
         lights_frame(EZ2_LIGHTS_MODESELECT, 0);
         if (secs < 0)
@@ -1292,7 +1285,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
              * the tick after; update2 @0x44c860 is an 80% match and its
              * `+= 0x14` reading would leave in 21 frames. The clip itself
              * is 65 frames (its own header); its last frame holds. */
-            hold_clip = mode_hold_open(&spec, root, cur, &hold_voice);
+            hold_clip = mode_hold_open(spec, root, cur, &hold_voice);
             hold_len = cur == (int)EZ2_MODE_CV2 ? 201 : 421;
             if (auto_go && hold_len > 150)
                 hold_len = 150;

@@ -227,8 +227,13 @@ mode): the screen's name and frame counter, every open clip with its game
 path, layers, last frame and offset, the last inputs, the themes in force.
 Every open clip's file is watched and a changed `.str` / `.str.json` is
 reloaded in place within half a second under the same handle; a changed
-screen manifest is noted on the overlay and read on the next visit. A
-texture with a file behind it - a theme's `.abm` / `.dds` or the tree's -
+screen manifest is RE-READ IN PLACE while the screen is up: every asset
+a screen opened through the role helpers is on a registry with what it
+asked for, and on a change a role that now names another path is re-read
+under the same handle (ezTextureReloadFrom, ez2_bga_clip_reload_from),
+every asset takes its position again, the runner's plates re-render and
+its timing keys change in place - the frame pacer ticks it. A texture
+with a file behind it - a theme's `.abm` / `.dds` or the tree's -
 is watched too (polled in slices of 64, since a screen may hold thousands)
 and re-read into the same handle, so every clip cell and screen holding it
 shows the new pixels; a native-text plate or a pixel-built texture has no
