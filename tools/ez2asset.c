@@ -6,6 +6,8 @@
  *   ez2asset info  FILE...            one line per file: kind, size, version
  *   ez2asset png   FILE OUT.png       decode a texture to PNG
  *   ez2asset sweep DIR                decode everything under DIR, report
+ *   ez2asset to-json   FILE.str|.scr [OUT.json]   a clip or scene as text
+ *   ez2asset from-json FILE.json OUT.str|.scr     and back (MODDING.md 2.1)
  *
  * `sweep` is the bulk correctness test. The game ships 283 background folders,
  * 58 system trees and 487 sound folders; every asset in them is a test case
@@ -24,6 +26,7 @@
 #include "../ez2/ssf.h"
 #include "../ez2/scr.h"
 #include "../ez2/str.h"
+#include "../ez2/clipjson.h"
 #include "../ez2/file.h"
 
 #include <stdio.h>
@@ -719,6 +722,134 @@ static int cmd_sweep(const char *dir, const char *exe)
             s.ssf_fail || s.ezi_fail) ? 1 : 0;
 }
 
+/* ---- to-json / from-json ------------------------------------------------ */
+
+/* Write `n` bytes to `path`, or to stdout for a null path. */
+static int write_out(const char *path, const void *d, size_t n)
+{
+    FILE *f = path ? fopen(path, "wb") : stdout;
+    size_t put;
+
+    if (!f) { fprintf(stderr, "ez2asset: cannot write %s\n", path); return 0; }
+    put = fwrite(d, 1, n, f);
+    if (path ? fclose(f) != 0 : fflush(f) != 0)
+        put = 0;
+    if (put != n) {
+        fprintf(stderr, "ez2asset: cannot write %s\n", path ? path : "stdout");
+        return 0;
+    }
+    return 1;
+}
+
+/* A clip or a scene as its JSON edit form (ez2/clipjson.h). The kind is the
+ * input's extension - the two binary formats are told apart by their magic
+ * anyway, but a `.scr` that does not parse as one should say so rather than
+ * be tried as a clip. */
+static int cmd_to_json(const char *in, const char *out)
+{
+    size_t n = 0, tn = 0;
+    unsigned char *d = ez2_file_read(in, &n);
+    char *text = 0;
+    int rc;
+
+    if (!d) { fprintf(stderr, "ez2asset: cannot read %s\n", in); return 1; }
+    if (ext_is(in, "str")) {
+        ez2_str s;
+        rc = ez2_str_parse(d, n, &s);
+        if (rc != EZ2_STR_OK) {
+            fprintf(stderr, "ez2asset: %s: %s\n", in, ez2_str_strerror(rc));
+            free(d);
+            return 1;
+        }
+        rc = ez2_str_to_json(&s, &text, &tn);
+        ez2_str_free(&s);
+    } else if (ext_is(in, "scr")) {
+        ez2_scr s;
+        rc = ez2_scr_parse(d, n, &s);
+        if (rc != EZ2_SCR_OK) {
+            fprintf(stderr, "ez2asset: %s: %s\n", in, ez2_scr_strerror(rc));
+            free(d);
+            return 1;
+        }
+        rc = ez2_scr_to_json(&s, &text, &tn);
+        ez2_scr_free(&s);
+    } else {
+        fprintf(stderr, "ez2asset: %s: to-json takes a .str or a .scr\n", in);
+        free(d);
+        return 1;
+    }
+    free(d);
+    if (rc != 0) {
+        fprintf(stderr, "ez2asset: %s: %s\n", in, ez2_clipjson_strerror(rc));
+        return 1;
+    }
+    rc = write_out(out, text, tn) ? 0 : 1;
+    free(text);
+    if (rc == 0 && out)
+        printf("%s -> %s (%zu bytes of JSON)\n", in, out, tn);
+    return rc;
+}
+
+/* The inverse. THE OUTPUT KIND COMES FROM THE JSON'S OWN "format" FIELD,
+ * not from the output name; the name is only checked against it, because
+ * a scene written to `x.str` is a file the engine will try to read as a
+ * clip, and that is the mistake worth catching here. */
+static int cmd_from_json(const char *in, const char *out)
+{
+    size_t n = 0;
+    unsigned char *d = ez2_file_read(in, &n);
+    const char *text = (const char *)d;
+    ez2_clipjson_kind kind;
+    int rc;
+
+    if (!d) { fprintf(stderr, "ez2asset: cannot read %s\n", in); return 1; }
+    kind = ez2_clipjson_probe(text, n);
+    if (kind == EZ2_CLIPJSON_NONE) {
+        fprintf(stderr, "ez2asset: %s: not a clip or scene document (no "
+                "\"format\": \"str\" or \"scr\")\n", in);
+        free(d);
+        return 1;
+    }
+    if ((kind == EZ2_CLIPJSON_STR && ext_is(out, "scr")) ||
+        (kind == EZ2_CLIPJSON_SCR && ext_is(out, "str"))) {
+        fprintf(stderr, "ez2asset: %s says \"format\": \"%s\" but %s is named as "
+                "the other kind\n", in, kind == EZ2_CLIPJSON_STR ? "str" : "scr", out);
+        free(d);
+        return 1;
+    }
+    if (kind == EZ2_CLIPJSON_STR) {
+        ez2_str s;
+        rc = ez2_str_from_json(text, n, &s);
+        if (rc != 0) {
+            fprintf(stderr, "ez2asset: %s: %s: %s\n", in, ez2_clipjson_strerror(rc),
+                    ez2_clipjson_detail());
+            free(d);
+            return 1;
+        }
+        rc = ez2_str_write(out, &s);
+        ez2_str_free(&s);
+        if (rc != EZ2_STR_OK)
+            fprintf(stderr, "ez2asset: %s: %s\n", out, ez2_str_strerror(rc));
+    } else {
+        ez2_scr s;
+        rc = ez2_scr_from_json(text, n, &s);
+        if (rc != 0) {
+            fprintf(stderr, "ez2asset: %s: %s: %s\n", in, ez2_clipjson_strerror(rc),
+                    ez2_clipjson_detail());
+            free(d);
+            return 1;
+        }
+        rc = ez2_scr_write(out, &s);
+        ez2_scr_free(&s);
+        if (rc != EZ2_SCR_OK)
+            fprintf(stderr, "ez2asset: %s: %s\n", out, ez2_scr_strerror(rc));
+    }
+    free(d);
+    if (rc == 0)
+        printf("%s -> %s (%s)\n", in, out, kind == EZ2_CLIPJSON_STR ? "v148 .str" : ".scr");
+    return rc == 0 ? 0 : 1;
+}
+
 /* ---- main --------------------------------------------------------------- */
 
 static int usage(void)
@@ -728,11 +859,16 @@ static int usage(void)
 "       ez2asset dds   IN.abm OUT.dds [--halve]   a pack texture as BC3 + mips\n"
 "       ez2asset png   [--no-key | --key-black] FILE OUT.png\n"
 "       ez2asset sweep DIR [--exe UNPACKED_EXE]\n"
+"       ez2asset to-json   FILE.str|.scr [OUT.json]   (stdout when no OUT)\n"
+"       ez2asset from-json FILE.json OUT.str|.scr\n"
 "\n"
 "  info   one line per file: dimensions, depth, which game version's cipher\n"
 "  png    decode a texture to RGBA PNG (border colour key applied by default)\n"
 "  sweep  decode every asset under DIR and report - the bulk correctness test\n"
-"         --exe additionally decrypts every .ez/.ezi/.ini it finds\n",
+"         --exe additionally decrypts every .ez/.ezi/.ini it finds\n"
+"  to-json    a clip or scene as the JSON edit form (ez2/clipjson.h)\n"
+"  from-json  the edit form back to the binary; the kind is the JSON's own\n"
+"             \"format\" field, and a .str is always written as v148\n",
         stderr);
     return 2;
 }
@@ -805,6 +941,14 @@ int main(int argc, char **argv)
     if (strcmp(argv[1], "sweep") == 0) {
         if (argc != 3) return usage();
         return cmd_sweep(argv[2], exe);
+    }
+    if (strcmp(argv[1], "to-json") == 0) {
+        if (argc != 3 && argc != 4) return usage();
+        return cmd_to_json(argv[2], argc == 4 ? argv[3] : 0);
+    }
+    if (strcmp(argv[1], "from-json") == 0) {
+        if (argc != 4) return usage();
+        return cmd_from_json(argv[2], argv[3]);
     }
     return usage();
 }

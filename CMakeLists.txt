@@ -31,6 +31,7 @@ add_library(ez2core STATIC
   ez2/keytable.c
   ez2/theme.c
   ez2/scenetrace.c
+  ez2/screenspec.c
   ez2/abm.c
   ez2/dds.c
   ez2/str.c
@@ -56,6 +57,7 @@ add_library(ez2core STATIC
   ez2/usersongs.c
   ez2/usercats.c
   ez2/json.c
+  ez2/clipjson.c
   ez2/bmson.c
   ez2/ttf.c
   ez2/textspec.c
@@ -202,6 +204,20 @@ add_custom_target(ez2_text ALL
           ${CMAKE_CURRENT_BINARY_DIR}/text
   COMMENT "text/manifest.ini -> the output folder")
 
+# THE SCREEN MANIFESTS (MODDING.md 2.4, ez2/screenspec.h): the flavour
+# screens as data, copied beside the executable as screens/.
+add_custom_target(ez2_screens ALL
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/screens
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+          ${CMAKE_CURRENT_SOURCE_DIR}/screens/warning.ini
+          ${CMAKE_CURRENT_SOURCE_DIR}/screens/warningshort.ini
+          ${CMAKE_CURRENT_SOURCE_DIR}/screens/modeintro.ini
+          ${CMAKE_CURRENT_SOURCE_DIR}/screens/interlude.ini
+          ${CMAKE_CURRENT_SOURCE_DIR}/screens/gameover.ini
+          ${CMAKE_CURRENT_SOURCE_DIR}/screens/ending.ini
+          ${CMAKE_CURRENT_BINARY_DIR}/screens
+  COMMENT "screens/*.ini -> the output folder")
+
 # THE BUILD NUMBER (cmake/version.cmake): gen/ez2_version.h, rewritten each
 # build from git's commit count - the title's version digits show it.
 set(EZ2_VERSION_H ${CMAKE_CURRENT_BINARY_DIR}/gen/ez2_version.h)
@@ -272,7 +288,16 @@ function(ez2_dropin_target)
           ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.zh-cn.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.zh-tw.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/text/strings.ja.ini
-               ${stage}/text)
+               ${stage}/text
+       COMMAND ${CMAKE_COMMAND} -E make_directory ${stage}/screens
+       COMMAND ${CMAKE_COMMAND} -E copy_if_different
+               ${CMAKE_CURRENT_SOURCE_DIR}/screens/warning.ini
+               ${CMAKE_CURRENT_SOURCE_DIR}/screens/warningshort.ini
+               ${CMAKE_CURRENT_SOURCE_DIR}/screens/modeintro.ini
+               ${CMAKE_CURRENT_SOURCE_DIR}/screens/interlude.ini
+               ${CMAKE_CURRENT_SOURCE_DIR}/screens/gameover.ini
+               ${CMAKE_CURRENT_SOURCE_DIR}/screens/ending.ini
+               ${stage}/screens)
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/dropin-README.txt.in
                  ${stage}/README.txt COPYONLY)
   add_custom_target(dropin
@@ -440,6 +465,7 @@ if(SDL3_FOUND)
   add_executable(ez2play
     tools/ez2play/main.c tools/ez2play/core.c tools/ez2play/play.c
     tools/ez2play/select.c tools/ez2play/title.c tools/ez2play/result.c
+  tools/ez2play/screens.c
     tools/ez2play/clips.c tools/ez2play/ranking.c tools/ez2play/testmenu.c)
   add_dependencies(ez2play ez2_version)
   target_include_directories(ez2play PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
@@ -609,6 +635,19 @@ set_tests_properties(str_scr_roundtrip PROPERTIES
   PASS_REGULAR_EXPRESSION "roundtrip: ok"
   FAIL_REGULAR_EXPRESSION "roundtrip: FAIL")
 
+# THE JSON EDIT FORM'S ACCEPTANCE TEST IS THE SAME SWEEP WITH THE TEXT FORM IN
+# THE MIDDLE (ez2/clipjson.h): parse -> to-json -> from-json -> encode, and
+# the bytes must still be the file's. What it proves beyond the binary
+# round-trip is that every float in the library survives its decimal spelling
+# and that every non-finite one survives its string form. Same skip rule.
+ez2_core_test(test_clipjson clip_json)
+add_test(NAME str_scr_json_roundtrip COMMAND ez2roundtrip --json)
+set_tests_properties(str_scr_json_roundtrip PROPERTIES
+  SKIP_RETURN_CODE 77
+  ENVIRONMENT "EZ2_SKIP_IF_ABSENT=1"
+  PASS_REGULAR_EXPRESSION "roundtrip: ok"
+  FAIL_REGULAR_EXPRESSION "roundtrip: FAIL")
+
 ez2_core_test(test_chart chart_parse)
 
 ez2_core_test(test_audio audio_parse)
@@ -709,6 +748,7 @@ endif()
 
 ez2_core_test(test_vfs vfs_resolve)
 ez2_core_test(test_theme theme_overlay)
+ez2_core_test(test_screenspec screen_manifest)
 
 ez2_core_test(test_session session_flow)
 

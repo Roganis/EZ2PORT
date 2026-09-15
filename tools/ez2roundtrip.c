@@ -3,11 +3,16 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../LICENSE.
  *
- *   ez2roundtrip [ROOT]          ROOT defaults to $EZ2_ROOT
+ *   ez2roundtrip [--json] [ROOT]     ROOT defaults to $EZ2_ROOT
  *
  * Walks every `.str` and `.scr` under ROOT (extension compared ignoring
  * case), parses each with the reader in ez2/, encodes it again with the
- * writer beside that reader, and compares the bytes. MODDING.md section 2.1
+ * writer beside that reader, and compares the bytes. With `--json` the
+ * parsed file goes THROUGH THE TEXT FORM first - ez2_str_to_json then
+ * ez2_str_from_json (ez2/clipjson.h), and likewise for a scene - and the
+ * copy that comes back is what gets encoded, so the same identity check now
+ * also proves that every float in the library survives its decimal spelling
+ * and every name its quoting. The two modes share everything but that step. MODDING.md section 2.1
  * says why this is THE test for a writer: a clip that comes back
  * byte-identical is a clip the original engine reads exactly as it did, so
  * every mod that goes through the writer stays portable back to the cabinet.
@@ -27,6 +32,7 @@
  * NOTHING IT READS MAY BE COMMITTED - it is the user's game data. The output
  * names files, never their contents.
  */
+#include "../ez2/clipjson.h"
 #include "../ez2/file.h"
 #include "../ez2/scr.h"
 #include "../ez2/str.h"
@@ -47,6 +53,8 @@ static struct {
     tally str_v148, str_ascii, str_legacy, str_vcmf;
     tally scr_scr0, scr_vcqf, scr_headerless;
     int   str_unparsed, scr_unparsed;
+    int   json;                  /* --json: through the text form as well */
+    long  json_bytes;            /* how much JSON was written, for the summary */
 } g;
 
 /* Compare the source bytes with the encoding and report a mismatch by NAME
@@ -97,6 +105,72 @@ static void account(tally *t, const char *path, const unsigned char *src,
     free(enc);
 }
 
+/* The encode step. In --json mode the clip is serialised, parsed back into
+ * a fresh ez2_str, and THAT is encoded, so a field the text form dropped or
+ * a float it rounded shows up as a byte difference like any writer bug. A
+ * failure in either text direction is reported here by name with the
+ * library's own detail, and returns a non-zero code so account() counts it
+ * as a refusal. */
+static int encode_str(const char *path, const ez2_str *s, unsigned char **enc,
+                      size_t *en)
+{
+    ez2_str copy;
+    char *text = 0;
+    size_t tn = 0;
+    int rc;
+
+    if (!g.json)
+        return ez2_str_encode(s, enc, en);
+    rc = ez2_str_to_json(s, &text, &tn);
+    if (rc != 0) {
+        printf("FAIL: %s: to-json: %s\n", path, ez2_clipjson_strerror(rc));
+        return rc;
+    }
+    g.json_bytes += (long)tn;
+    rc = ez2_str_from_json(text, tn, &copy);
+    free(text);
+    if (rc != 0) {
+        printf("FAIL: %s: from-json: %s (%s)\n", path, ez2_clipjson_strerror(rc),
+               ez2_clipjson_detail());
+        return rc;
+    }
+    rc = ez2_str_encode(&copy, enc, en);
+    ez2_str_free(&copy);
+    return rc;
+}
+
+static int encode_scr(const char *path, const ez2_scr *s, unsigned char **enc,
+                      size_t *en)
+{
+    ez2_scr copy;
+    char *text = 0;
+    size_t tn = 0;
+    int rc;
+
+    if (!g.json)
+        return ez2_scr_encode(s, enc, en);
+    rc = ez2_scr_to_json(s, &text, &tn);
+    if (rc != 0) {
+        /* the one expected refusal is the headerless scene, which has no
+         * section structure to serialise - account() names it by decision;
+         * anything else is printed here so the cause is not lost */
+        if (rc != EZ2_CLIPJSON_ERR_UNWRITABLE)
+            printf("FAIL: %s: to-json: %s\n", path, ez2_clipjson_strerror(rc));
+        return rc;
+    }
+    g.json_bytes += (long)tn;
+    rc = ez2_scr_from_json(text, tn, &copy);
+    free(text);
+    if (rc != 0) {
+        printf("FAIL: %s: from-json: %s (%s)\n", path, ez2_clipjson_strerror(rc),
+               ez2_clipjson_detail());
+        return rc;
+    }
+    rc = ez2_scr_encode(&copy, enc, en);
+    ez2_scr_free(&copy);
+    return rc;
+}
+
 static void do_str(const char *path, const unsigned char *d, size_t n)
 {
     ez2_str s;
@@ -117,7 +191,7 @@ static void do_str(const char *path, const unsigned char *d, size_t n)
     case EZ2_STR_LEGACY: t = &g.str_legacy; expected = 1; break;
     default:             t = &g.str_vcmf;   expected = 1; break;
     }
-    rc = ez2_str_encode(&s, &enc, &en);
+    rc = encode_str(path, &s, &enc, &en);
     account(t, path, d, n, enc, en, rc, expected);
     ez2_str_free(&s);
 }
@@ -139,7 +213,7 @@ static void do_scr(const char *path, const unsigned char *d, size_t n)
     if (s.is_vcqf)        { t = &g.scr_vcqf;       expected = 0; }
     else if (s.has_magic) { t = &g.scr_scr0;       expected = 0; }
     else                  { t = &g.scr_headerless; expected = 1; }
-    rc = ez2_scr_encode(&s, &enc, &en);
+    rc = encode_scr(path, &s, &enc, &en);
     account(t, path, d, n, enc, en, rc, expected);
     ez2_scr_free(&s);
 }
@@ -213,16 +287,21 @@ static void row(const char *label, const tally *t)
 
 int main(int argc, char **argv)
 {
-    const char *root = argc > 1 ? argv[1] : getenv("EZ2_ROOT");
+    const char *root;
     struct stat st;
-    int str_total, scr_total, failures;
+    int str_total, scr_total, failures, a = 1;
 
+    if (a < argc && strcmp(argv[a], "--json") == 0) {
+        g.json = 1;
+        a++;
+    }
+    root = a < argc ? argv[a] : getenv("EZ2_ROOT");
     if (root == 0 || *root == 0) {
         if (getenv("EZ2_SKIP_IF_ABSENT")) {
             fputs("SKIP: EZ2_ROOT is not set\n", stdout);
             return 77;
         }
-        fputs("usage: ez2roundtrip [ROOT]   (or set EZ2_ROOT)\n", stderr);
+        fputs("usage: ez2roundtrip [--json] [ROOT]   (or set EZ2_ROOT)\n", stderr);
         return 2;
     }
     if (stat(root, &st) != 0 || !S_ISDIR(st.st_mode)) {
@@ -237,7 +316,7 @@ int main(int argc, char **argv)
     scr_total = g.scr_scr0.total + g.scr_vcqf.total + g.scr_headerless.total +
                 g.scr_unparsed;
 
-    printf("roundtrip: %s\n", root);
+    printf("roundtrip: %s%s\n", root, g.json ? " (through JSON)" : "");
     printf(".str %d files, %d unparsed\n", str_total, g.str_unparsed);
     row("v148",       &g.str_v148);
     row("ascii",      &g.str_ascii);
@@ -262,7 +341,10 @@ int main(int argc, char **argv)
         printf("roundtrip: FAIL - %d file(s) did not round-trip\n", failures);
         return 1;
     }
-    printf("roundtrip: ok - %d v148 .str and %d SCR0 .scr byte-identical\n",
-           g.str_v148.identical, g.scr_scr0.identical);
+    printf("roundtrip: ok - %d v148 .str and %d SCR0 .scr byte-identical%s\n",
+           g.str_v148.identical, g.scr_scr0.identical,
+           g.json ? " through JSON" : "");
+    if (g.json)
+        printf("  %.1f MB of JSON written and read back\n", g.json_bytes / 1048576.0);
     return 0;
 }
