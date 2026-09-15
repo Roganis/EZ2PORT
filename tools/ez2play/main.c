@@ -422,6 +422,10 @@ int main(int argc, char **argv)
      * title's version digits show (cmake/version.cmake). */
     if (EZ2PORT_BUILD > 0)
         printf("ez2play build %d (%s%s)\n", EZ2PORT_BUILD, EZ2PORT_GIT, EZ2PORT_DIRTY);
+    /* THE SCENE TRACER (ez2/scenetrace.h, MODDING.md 2.3): EZ2_TRACE_SCENES=
+     * <file> records what every screen opens, draws, plays and receives. */
+    if (getenv("EZ2_TRACE_SCENES") && ez2_scenetrace_open(getenv("EZ2_TRACE_SCENES")))
+        printf("scene trace: %s\n", getenv("EZ2_TRACE_SCENES"));
     /* THEMES (ez2/theme.h, MODDING.md section 5): --theme DIR, repeatable,
      * first wins; then `Themes = a;b` from settings.ini, each a folder under
      * the config directory's themes/ (beside songs/); then THE HD PACK, last

@@ -31,6 +31,7 @@
  * ---------------------------------------------------------------------------
  */
 #include "../platform.h"
+#include "../../ez2/scenetrace.h"
 #include "../common/ezanchor.h"
 #include "../common/ezlate.h"
 #include "combiner.h"
@@ -703,6 +704,7 @@ double ezDisplayRefreshHz(void)
 
 void ezBeginFrame(void)
 {
+    ez2_scenetrace_frame();
     if (ez2_oracle_on())
         ez2_oracle_begin();
     if (g_trace_frames < 0)

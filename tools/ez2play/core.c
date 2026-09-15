@@ -358,6 +358,7 @@ void trace_screen(void)
         printf("screen: %s (t=%u ms)\n", g_screen, now - t0);
         fflush(stdout);
     }
+    ez2_scenetrace_screen(g_screen);  /* the scene tracer (ez2/scenetrace.h) */
     ezOracleScreen(g_screen);     /* the screen oracle keys its frames by this */
 }
 

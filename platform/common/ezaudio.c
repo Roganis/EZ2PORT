@@ -34,6 +34,7 @@
  * fallback had no sound and so could not run the player at all.
  */
 #include "../platform.h"
+#include "../../ez2/scenetrace.h"
 #include "../../ez2/ssf.h"
 #include "../../ez2/alsadev.h"
 #include "ezwasapi.h"
@@ -86,6 +87,9 @@ struct EzSound {
     int            playing;
     int            loop;
     float          gain_l, gain_r;
+    /* the scene tracer's (ez2/scenetrace.h): the game path, for the play
+     * event - a channel carries its bound sound's */
+    char           tpath[512];
 };
 
 static SDL_AudioStream *g_stream;
@@ -630,6 +634,13 @@ EzSound *ezSoundLoad(const char *path)
     s->frames = ez2_ssf_frames(&s->ssf);
     s->cursor = s->frames;          /* stopped */
     s->gain_l = s->gain_r = 1.0f;
+    if (ez2_scenetrace_on()) {
+        char q[600], f[640];
+        ez2_scenetrace_path(resolved, s->tpath, (int)sizeof s->tpath);
+        ez2_scenetrace_quote(s->tpath, q, (int)sizeof q);
+        snprintf(f, sizeof f, "\"path\":%s", q);
+        ez2_scenetrace_event("sound_load", f);
+    }
 
     SDL_LockMutex(g_lock);
     if (g_voice_count == g_voice_cap) {
@@ -737,6 +748,12 @@ void ezSoundPlay(EzSound *s, int loop)
 {
     if (!s)
         return;
+    if (ez2_scenetrace_on()) {
+        char q[600], f[640];
+        ez2_scenetrace_quote(s->tpath, q, (int)sizeof q);
+        snprintf(f, sizeof f, "\"path\":%s,\"loop\":%d", q, loop ? 1 : 0);
+        ez2_scenetrace_event("sound_play", f);
+    }
     SDL_LockMutex(g_lock);
     /* RESTART, not layer - see the file header. */
     s->cursor  = 0;

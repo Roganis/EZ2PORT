@@ -13,6 +13,7 @@
 #include "../ez2/strplay.h"
 #include "../ez2/vfs.h"
 #include "../ez2/file.h"
+#include "../ez2/scenetrace.h"
 #include "../platform/platform.h"
 #ifdef EZ2_HAVE_VIDEO
 #include "../media/video.h"
@@ -1035,7 +1036,22 @@ int    ez2_bga_decorations(const ez2_bga *b) { return b ? b->decorations : 0; }
 struct ez2_bga_clip {
     char    dir[1024];
     Section s;
+    /* the scene tracer's (ez2/scenetrace.h): the game path this clip stands
+     * for, and whether its first draw has been recorded */
+    char    tpath[1024];
+    int     tdrawn;
 };
+
+static void clip_trace(const char *ev, const ez2_bga_clip *c, const char *more)
+{
+    char q[1100], f[1300];
+
+    if (!ez2_scenetrace_on())
+        return;
+    ez2_scenetrace_quote(c->tpath, q, (int)sizeof q);
+    snprintf(f, sizeof f, "\"path\":%s%s%s", q, more ? "," : "", more ? more : "");
+    ez2_scenetrace_event(ev, f);
+}
 
 ez2_bga_clip *ez2_bga_clip_open(const char *str_path)
 {
@@ -1067,6 +1083,13 @@ ez2_bga_clip *ez2_bga_clip_open(const char *str_path)
     if (!section_load_textures(c->dir, 0, &c->s)) {
         free(c);
         return 0;
+    }
+    if (ez2_scenetrace_on()) {
+        char more[96];
+        ez2_scenetrace_path(str_path, c->tpath, (int)sizeof c->tpath);
+        snprintf(more, sizeof more, "\"layers\":%d,\"frames\":%d,\"fps\":%d",
+                 c->s.clip.layer_count, c->s.clip.frame_count, c->s.clip.fps);
+        clip_trace("clip_open", c, more);
     }
     /* ONE-SHOT, like attach's flag 0: a caller that runs its frame past
      * the last key sees the clip go dark and STAY dark, which is what the
@@ -1205,6 +1228,12 @@ void ez2_bga_clip_draw_at(ez2_bga_clip *c, int frame, float dx, float dy)
 {
     if (c == 0)
         return;
+    if (!c->tdrawn && ez2_scenetrace_on()) {
+        char more[96];
+        c->tdrawn = 1;
+        snprintf(more, sizeof more, "\"clipframe\":%d,\"dx\":%g,\"dy\":%g", frame, dx, dy);
+        clip_trace("clip_draw", c, more);
+    }
     ez2_str_player_seek(&c->s.play, frame);
     section_draw(&c->s, dx, dy);
 }
@@ -1226,6 +1255,8 @@ void ez2_bga_clip_textures(const ez2_bga_clip *c, int *have, int *want)
 void ez2_bga_clip_free(ez2_bga_clip *c)
 {
     if (c) {
+        if (c->tpath[0])
+            clip_trace("clip_free", c, 0);
         free_section(&c->s);
         free(c);
     }
@@ -1259,6 +1290,13 @@ ez2_bga_video *ez2_bga_video_open(const char *path)
     }
     b->vid = v;
     b->duration = ez2_video_duration(v);
+    if (ez2_scenetrace_on()) {
+        char rel[1024], q[1100], f[1200];
+        ez2_scenetrace_path(path, rel, (int)sizeof rel);
+        ez2_scenetrace_quote(rel, q, (int)sizeof q);
+        snprintf(f, sizeof f, "\"path\":%s,\"seconds\":%.3f", q, b->duration);
+        ez2_scenetrace_event("video_open", f);
+    }
     return b;
 #else
     (void)path;
