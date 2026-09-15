@@ -198,6 +198,23 @@ static void bm3_apply_changes(ez2_bga *b, double seconds);
 
 /* ---- one clip ------------------------------------------------------------ */
 
+/* POSITIONS FOR THE TEXTURES INSIDE CLIPS (bga.h): the screens' hook, asked
+ * with every texture path a clip loads; a yes rides on the texture and
+ * every blit of it adds it (draw_blit). */
+static int (*g_tex_offset_hook)(const char *path, float *x, float *y);
+
+void ez2_bga_set_texture_offset_hook(int (*hook)(const char *path, float *x, float *y))
+{
+    g_tex_offset_hook = hook;
+}
+
+static void texture_take_offset(EzTexture *tx, const char *path)
+{
+    float x = 0, y = 0;
+    if (tx && g_tex_offset_hook && g_tex_offset_hook(path, &x, &y))
+        ezTextureSetOffset(tx, x, y);
+}
+
 static void free_section(Section *s)
 {
     int L, t;
@@ -321,6 +338,8 @@ static int section_load_step(const char *dir, const char *over, Section *s)
             {
                 EzTexture *tx = ezTextureLoad(full);
                 const ez2_str_rect *r = la->rects ? &la->rects[t] : 0;
+
+                texture_take_offset(tx, full);
                 float *cu = s->layers[L].cell_uv[s->layers[L].count];
                 int tw = 0, th = 0;
 
@@ -487,12 +506,17 @@ static unsigned int colour_byte(float f)
 static void draw_blit(const LayerTex *lt, const ez2_str_key *d,
                       float dx, float dy)
 {
-    float xy[8], uv[4], s, c;
+    float xy[8], uv[4], s, c, ox, oy;
     unsigned int argb;
     int cell = (int)d->texture_id, a, i;
 
     if (cell < 0 || cell >= lt->count || lt->tex[cell] == 0)
         return;
+    /* the texture's own standing offset - a theme's position for its role
+     * (ez2_bga_set_texture_offset_hook) - on top of the clip's */
+    ezTextureOffset(lt->tex[cell], &ox, &oy);
+    dx += ox;
+    dy += oy;
 
     argb = (colour_byte(d->color[3]) << 24) | (colour_byte(d->color[0]) << 16) |
            (colour_byte(d->color[1]) <<  8) |  colour_byte(d->color[2]);
@@ -1331,6 +1355,22 @@ int ez2_bga_clip_reload_from(ez2_bga_clip *c, const char *str_path)
     ezInspectClipClose(c);
     ezInspectClipOpen(c, c->tpath, c->fpath, c->s.clip.layer_count, c->s.clip.frame_count);
     return 1;
+}
+
+void ez2_bga_clip_refresh_offsets(ez2_bga_clip *c)
+{
+    int L, t;
+    if (!c || !g_tex_offset_hook)
+        return;
+    for (L = 0; L < c->s.clip.layer_count; L++)
+        for (t = 0; t < c->s.layers[L].count; t++) {
+            EzTexture *tx = c->s.layers[L].tex[t];
+            float x = 0, y = 0;
+            if (!tx) continue;
+            if (!g_tex_offset_hook(ezTextureName(tx), &x, &y))
+                x = y = 0.0f;
+            ezTextureSetOffset(tx, x, y);
+        }
 }
 
 void ez2_bga_clip_set_offset(ez2_bga_clip *c, float x, float y)

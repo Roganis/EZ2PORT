@@ -98,9 +98,17 @@ static void note_read(const char *path)
     }
 }
 
+/* The clip player's question (scene/bga.h): a theme's position for a
+ * texture a clip loaded, from the active spec's roles. */
+static int spec_texture_offset(const char *path, float *x, float *y)
+{
+    return g_act.spec ? ez2_screen_role_offset(g_act.spec, path, x, y) : 0;
+}
+
 void screen_spec_activate(ez2_screen_spec *spec, const char *file)
 {
     int i;
+    ez2_bga_set_texture_offset_hook(spec_texture_offset);
     g_act.spec = spec;
     snprintf(g_act.file, sizeof g_act.file, "%s", file ? file : "");
     for (i = 0; i < g_nread; i++) {
@@ -433,6 +441,7 @@ void screen_spec_tick(void)
                 ez2_bga_clip_set_offset((ez2_bga_clip *)e->h, has ? x : 0.0f, has ? y : 0.0f);
                 if (e->is_role)
                     clip_set_cells(ez2_screen_clip_get(spec, e->key), (ez2_bga_clip *)e->h, e->mode);
+                ez2_bga_clip_refresh_offsets((ez2_bga_clip *)e->h);
             }
         }
         if (on_change)

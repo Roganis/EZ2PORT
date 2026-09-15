@@ -26,9 +26,11 @@
  * A THEME MAY CHANGE THE ART, NOT THE TIMING (MODDING.md section 5,
  * decisions 1 and 7). ez2_screenspec_overlay takes a theme's copy of the
  * manifest and applies the paths, cells and positions of roles the default
- * already has - and nothing else: a [phase.N] key, `credit`, `coins`,
- * `loop`, `past_end` or a new role in a theme manifest is ignored and
- * counted, so a theme cannot make the port unfaithful by accident. Ticks are
+ * already has (a new [texture.NAME] is allowed - art and nothing else, and
+ * a texture inside a clip has no default entry to overlay) - and nothing
+ * else: a [phase.N] key, `credit`, `coins`, `loop`, `past_end` or a new
+ * clip / sound role in a theme manifest is ignored and counted, so a
+ * theme cannot make the port unfaithful by accident. Ticks are
  * the original's 60 Hz frames, paced by the frame pacer. */
 #ifndef EZ2_SCREENSPEC_H
 #define EZ2_SCREENSPEC_H

@@ -202,6 +202,7 @@ void       ezTextureSetOffset(EzTexture *t, float x, float y);
  * screens.c). The offset stays; 1 on success, the old contents on failure. */
 int        ezTextureReloadFrom(EzTexture *t, const char *name);
 void       ezTextureOffset(const EzTexture *t, float *x, float *y);
+const char *ezTextureName(const EzTexture *t);   /* the game path it was loaded as */
 void       ezTextureUpdate(EzTexture *t, const void *rgba);
 
 /* ---- drawing -------------------------------------------------------------
