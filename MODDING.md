@@ -7,6 +7,14 @@
 > port from *playing the game's data* to *authoring it*, and authoring on top
 > of a screen model that is still changing would be built twice. This file
 > records the design so it is not re-derived when the time comes.
+>
+> **Gate status, 2026-09-15.** `SCREEN-ROADMAP.md` has landed (21/21) and
+> `SCREEN-AUDIT.md` has no drawing defect left open; `./check.sh` with the
+> game data is green (63/63, EZ2_CHECK_WINDOWS=no). Still open:
+> `GAMEPLAY-AUDIT.md` finding 14 (the CV2 all-combo bonus payout and the
+> two-player battle transfer) and `NEEDS-OWNER.md` items N, O and P, which
+> wait on cabinet answers. Section 5 below holds the owner's decisions, so
+> the design is fixed even though the gate is not yet lifted.
 
 The ask that produced it: a suite of tools to change the game's `.str` /
 `.scr` clips and timelines, a tree of the buttons and actions on every
@@ -70,9 +78,11 @@ what make them cheap.
 
 ### 2.2 A mod overlay in the VFS
 
-* `mods/<name>/system/...` resolved *before* the game tree, with the
-  text loader's precedence: mod, then HD pack, then the game's own file. An
-  ordered list of enabled mods in `settings.ini` and a `--mod DIR` flag.
+* `<config>/themes/<name>/system/...` resolved *before* the game tree
+  (section 5, decisions 5 and 6: the HD pack becomes the first theme in the
+  list rather than a layer of its own, and themes live beside the port's
+  `songs` folder). An ordered list of enabled themes in `settings.ini` and
+  a `--theme DIR` flag.
 * The clip loader accepts a `.str.json` where it looked for a `.str`, so a
   modder never touches the binary format.
 * A `mod.ini` per pack: name, version, the game data version it targets
@@ -180,3 +190,55 @@ what make them cheap.
 * This is EZ2PORT's tooling, not EZ2AC's; see `../docs/DISTRIBUTION.md`.
 * `port/` is owned by the port session (`OWNERSHIP.md`); requests from the
   decomp side still arrive in `REQUESTS.md`.
+
+## 5. Design decisions - the owner, 2026-09-15
+
+Settled in conversation on 2026-09-15; each is a rule the work above obeys.
+Numbered as they were asked.
+
+1. **A theme changes ART, LAYOUT, CLIPS and SOUNDS.** Not timers, not
+   flow, not rules. The tick counts the roadmap made faithful stay in the
+   code or in the flow file (2.5); a theme cannot make the port unfaithful
+   by accident.
+2. **Faithful mode is faithful.** `EZ2_FAITHFUL` (and an oracle run, which
+   implies it) switches the whole overlay off: no theme, no HD textures,
+   nothing but the game's own tree. A difference the oracle reports is
+   therefore always the port's.
+3. **The runtime format is the original's** - `.pvi`, `.str`, `.scr`,
+   `.abm`, `.ssf` - **and JSON is the edit form** (2.1). A themed clip is
+   still a clip the cabinet reads.
+4. **The `.str` writer writes v148 only.** The 13 legacy files and the one
+   ASCII file do not round-trip; the identity test excludes them by name
+   and says so.
+5. **The HD pack is a theme.** The three-layer precedence (mod, HD pack,
+   game) collapses to an ordered theme list over the game tree; the pack
+   is the first entry, textures only. `ezPathHdResolve` / `ezPathHdVideo`
+   become the resolver's first layer rather than a special case.
+6. **Themes live in `themes/` beside the port's `songs/` folder** - under
+   `$XDG_CONFIG_HOME/ez2port/` (ez2/portcfg.h), one folder per theme,
+   enabled and ordered from `settings.ini`.
+7. **Four screens stay in C**: song select (and CV2's own select), result,
+   name entry, test menu. Their logic is the game. A theme still replaces
+   their art, layout, clips and sounds through the overlay; it cannot add
+   or remove steps, rebind actions or insert a screen around them. Every
+   other screen becomes a manifest (2.4) and a theme may restructure it.
+8. **Text: a theme may change a plate's FONT, STYLE and PLACEMENT.** The
+   strings stay with the language layer (TEXT.md); a theme never carries
+   words.
+9. **Anchors are the theme's too.** A manifest clip may set its widescreen
+   anchor (WIDESCREEN.md section 4) for heavier theming, provided the
+   per-element policy's invariants hold - a clip with no anchor set keeps
+   the code's.
+10. **CV2Mix is outside the theme scope** for now, and so is the in-game
+    option panel (NEEDS-OWNER.md item M). Nothing here waits on it.
+11. **A theme is a diff.** Any file a theme does not carry resolves to the
+    next theme down and ends at the game's own file, by the same path and
+    name. An empty theme is the original, so no sample theme ships and
+    the repository never needs one.
+12. **The unparsed `.pvi` sections are not this plan's.** They are being
+    worked on separately and land as need arises (GAMEPLAY-AUDIT.md
+    finding 10: ComboGauge, Effector, SpecialNote, PuzzleNote,
+    ComboEffect, RubyKeyPanel, PlayerSide; RubyGauge is already drawn).
+    The skin editor (section 3) shows what the parser reads and nothing
+    else, so a field the port ignores is never offered.
+
