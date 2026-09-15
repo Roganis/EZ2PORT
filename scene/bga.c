@@ -14,6 +14,7 @@
 #include "../ez2/vfs.h"
 #include "../ez2/file.h"
 #include "../ez2/scenetrace.h"
+#include "../ez2/theme.h"
 #include "../platform/platform.h"
 #include "../platform/common/ezinspect.h"
 #ifdef EZ2_HAVE_VIDEO
@@ -287,10 +288,34 @@ static int section_load_step(const char *dir, const char *over, Section *s)
              * extension here, where the directory is known. */
             if (!(over && over[0] && ez2_vfs_child(over, leaf, full, sizeof full)) &&
                 !ez2_vfs_child(dir, leaf, full, sizeof full)) {
-                char alt[EZ2_STR_NAME + 8];
+                char alt[EZ2_STR_NAME + 8], rel[1024];
+                int found = 0;
 
-                if (!ez2_scr_asset_name(leaf, ".abm", alt, sizeof alt) ||
-                    !ez2_vfs_child(dir, alt, full, sizeof full))
+                if (ez2_scr_asset_name(leaf, ".abm", alt, sizeof alt) &&
+                    ez2_vfs_child(dir, alt, full, sizeof full))
+                    found = 1;
+                /* A THEME'S CLIP KEEPS THE GAME'S TEXTURES. A clip a theme
+                 * ships - a .str or a .str.json at the game path it stands
+                 * in for - names its textures beside itself as the game's
+                 * does, and the theme usually carries none of them: they
+                 * are the game's. So a texture missing beside the clip is
+                 * asked for at the SAME relative place under the game root,
+                 * which the resolver answers through every theme and then
+                 * the tree (ez2/theme.h). Before this, a theme's InsertCoin
+                 * clip drew with no textures at all. */
+                if (!found && ez2_theme_root()[0] &&
+                    ez2_theme_rel_any(dir, rel, sizeof rel)) {
+                    char ref[1200];
+                    snprintf(ref, sizeof ref, "%s%s%s", rel, rel[0] ? "/" : "", leaf);
+                    if (ez2_vfs_resolve(ez2_theme_root(), ref, full, sizeof full))
+                        found = 1;
+                    else if (ez2_scr_asset_name(leaf, ".abm", alt, sizeof alt)) {
+                        snprintf(ref, sizeof ref, "%s%s%s", rel, rel[0] ? "/" : "", alt);
+                        if (ez2_vfs_resolve(ez2_theme_root(), ref, full, sizeof full))
+                            found = 1;
+                    }
+                }
+                if (!found)
                     snprintf(full, sizeof full, "%s/%s", dir, leaf);
             }
             {

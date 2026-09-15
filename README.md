@@ -492,6 +492,11 @@ save - a `.str`, `.str.json`, `.abm` or `.dds` in a theme - in place, so an
 edit shows without leaving the screen. A theme's folder may carry a `theme.ini` card (Name, Version,
 Author, GameVersion); a card built for other game data is refused.
 
+To edit a clip visually, `python3 tools/clipedit.py --root ROOT --theme DIR
+"system\\title\\Common\\InsertCoin.str"` opens a page with the timeline,
+the keys, the textures and a preview rendered by the port; Save writes the
+theme's `.str.json` for the running game to pick up, Export the `.str`.
+
 ## Native text
 
 The select's category strip, the version badge under a title, the stage

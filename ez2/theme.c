@@ -118,6 +118,37 @@ int ez2_theme_rel(const char *resolved, char *out, size_t n)
     return (size_t)snprintf(out, n, "%s", rel) < n;
 }
 
+const char *ez2_theme_root(void)
+{
+    return g_root;
+}
+
+/* `path` relative to `dir`, ignoring case and separators; 0 if not under it. */
+static int rel_under(const char *path, const char *dir, char *out, size_t n)
+{
+    size_t len = dir ? trimmed(dir) : 0;
+
+    if (len == 0 || !same_prefix(path, dir, len))
+        return 0;
+    if (path[len] != '/' && path[len] != '\\')
+        return 0;
+    return (size_t)snprintf(out, n, "%s", path + len + 1) < n;
+}
+
+int ez2_theme_rel_any(const char *path, char *out, size_t n)
+{
+    int i;
+
+    if (!path || !out || n == 0)
+        return 0;
+    if (ez2_theme_rel(path, out, n))
+        return 1;
+    for (i = 0; i < g_count; i++)
+        if (rel_under(path, g_dirs[i], out, n))
+            return 1;
+    return 0;
+}
+
 int ez2_theme_find_in(int i, const char *rel, char *out, size_t n)
 {
     if (i < 0 || i >= g_count || rel == 0 || out == 0)
