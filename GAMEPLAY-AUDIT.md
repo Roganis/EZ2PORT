@@ -365,12 +365,12 @@ each:
 | General, Track1..18, KeyPanel, GrooveGauge, GrooveLight, Judgment, JudgmentTex, CoolBomb, GoodBomb, LongNoteBomb, CoolCombo, MaxCoolCombo, Score, MeasureLine, TargetBar | 637-1076 | the field | yes |
 | **ComboGauge** | 160 | a Back/Gauge coord + bitmap pair (`Enable=0` in the one read) | no |
 | **Effector** | 62 | the in-game effector panel's layout | no |
-| **SpecialNote** | 49 | `NoteAniTexture` - Catch's banana gem | no |
+| **SpecialNote** | 49 | **CORRECTED - finding 32.** Row 21 of the PuzzleNote table: the rotate-once note's texture, drawn | no |
 | **PuzzleNote** | 48 | **CORRECTED - see the thirteenth pass.** Not an indicator: a per-note TEXTURE table `[skin][lane]`, swapped in when either of two slot option words is set | no |
 | **RubyGauge** | 48 | RubyMix's own gauge | no |
 | **ComboEffect** | 48 | `Enable` + three `.str` - the combo burst | no |
-| **RubyKeyPanel** | 8 | RubyMix's key panel | no |
-| **PlayerSide** | 8 | which side a player's field sits on | no |
+| **RubyKeyPanel** | 8 | **finding 30.** RubyMix styles 9/11's key panel, REPLACING [KeyPanel] - the port draws none | no |
+| **PlayerSide** | 8 | **CORRECTED - finding 33.** Not a section any reader knows; aborts the loader's tail on eight files | no |
 
 None of them changes behaviour. `PuzzleNote` is the *indicator* for options
 `ez2/noteorder.c` already implements; `SpecialNote` is one texture prefix;
@@ -928,7 +928,8 @@ indicator", read off the section's field names (FadeOut / FadeIn / Blink /
 Random / SuperRandom / ManiacRandom / 4D). Its **use** says otherwise.
 
 `m429770` @0x429770 parses an Enable and then **nine** six-texture series -
-eight into `f1e0c[0..7][0..5]` and a ninth into `f268c`. The Enable is never
+eight into `f1e0c[0..7][0..5]` and a ninth into `f268c`. (**Eleven**, and one
+table - corrected in finding 31.) The Enable is never
 tested anywhere. The table is, at `../src/gamepanels.cpp:2086`:
 
     (a quoted block of the reconstruction is left out of this copy)
@@ -952,7 +953,7 @@ is named, the port cannot know when to turn the swap on, and building the
 table without the trigger would draw nothing or draw it always.
 
 Filed rather than built. This is the honest state: the mechanism is fully
-read, the trigger is not.
+read, the trigger is not. **Trigger found 2026-09-15: finding 31.**
 
 ## Fourteenth pass, 2026-08-31: the CV2 scroll reads a DIFFERENT ladder AND a
 ## different variable
@@ -1179,6 +1180,175 @@ that is not also in `Radio\` would find no tag at all on the cabinet.
 That reads as a copy-paste slip in the original, and reproducing it faithfully
 means some 5Radio results show no tag. Whether to match the cabinet or fix it
 is the owner's call, so it is in `NEEDS-OWNER.md`.
+
+## Nineteenth pass, 2026-09-15: the four sections nobody had opened
+
+Finding 10 listed eight unparsed `.pvi` sections. ComboEffect (finding 25)
+and the gate check (thirteenth pass) covered some; four had never been read
+past their names: RubyKeyPanel, SpecialNote, PuzzleNote and PlayerSide. Each
+was taken to its loader, its draw site and the shipped files. Two of finding
+10's descriptions were wrong, one section is not a section at all, and one
+is a real gap in the port.
+
+### 30. RUBYKEYPANEL IS THE KEY PANEL OF TWO RUBYMIX SKINS, AND THE PORT DRAWS NOTHING THERE
+
+**BUILT 2026-09-15**: `ez2/pvi.c` parses it, `scene/skin.c` draws the
+bitmap after the key panel and plays FailStr from `ez2_skin_on_judge` on
+MISS / FAIL, hiding the bitmap while it runs; `tests/test_pvi.c` covers the
+section.
+
+The eight files carrying `[RubyKeyPanel]` are RubyMix styles 9 and 11 (both
+players, plain and Black), and **none of the eight has a `[KeyPanel]`
+section** - RubyKeyPanel replaces it. `ez2/pvi.c` skips the section, so in
+those two styles the port plays with no key panel under the lanes. That is
+the one visible defect in this pass.
+
+The section as `Panel::m4296e0` @0x4296e0 reads it (positionally):
+
+    Enable      -> f1de8
+    Coord       -> f1dec, f1df0   (x is added to the panel origin fe4)
+    Size        -> f1df4, f1df8   (read and never used - the loader is its
+                                   only reference, dispscan on 0x1df4)
+    Bitmap      -> f1dfc          (a texture)
+    FailStr     -> f1e00          (a chart head; f1e04 = g_panelCharts3[slot])
+
+Two uses, both reconstructed. The draw, `Panel::m42d290` @0x42d290, runs
+in `update2` immediately after `m42bbe0` (the [KeyPanel] blit) and before
+the item fade and the GrooveLights, so in `scene/skin.c` it belongs right
+after the key_panel blit:
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+The trigger is in the press flash `m42d370` @0x42d370
+(src/panelpress.cpp:69), which receives the game grade as `shown`
+(src/playerslot.cpp, the commit m42fd90: `shown = grade`):
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+Game grade 1 is an unhit note and grade 2 the mash band (ez2/score.h), so
+the panel's `T_Panel_2p.str` plays on MISS or FAIL and every better grade
+detaches it - which puts the bitmap back. In the port's terms:
+`ez2_skin_on_judge` with `EZ2_J_MISS` / `EZ2_J_FAIL` attaches, anything else
+detaches. The refresh's "nonzero while playing" is the same `m403940` rule
+the other charts use.
+
+Build it: parse five keys, one texture, one clip, one draw line after the
+key panel, one branch in on_judge. GFPanel has the same section
+(`m4624f0` @0x4624f0, drawn at 0x46517b), so the scratch panel gets it for
+free once the keys one exists.
+
+### 31. PUZZLENOTE IS ONE 32-WIDE TABLE INDEXED BY *OPTION NUMBER*, AND THE TRIGGER IS NOW KNOWN
+
+Finding 26 read `m429770` @0x429770 as "nine six-texture series". It reads
+**Enable plus eleven**, positionally, and the shipped files carry twelve
+keys:
+
+    file key             series -> field        row of f1e0c   option it is
+    FadeOutAniTexture    f1e0c[0]               0              0
+    FadeInAniTexture     f1e0c[1]               1              1
+    BlinkAniTexture      f1e0c[2]               2              2
+    RandomAniTexture     f1e0c[3]               3              3   scramble (m421c30, with check)
+    SuperRandomAniTexture f1e0c[4]              4              4   quarter-slice shuffle (m4219c0)
+    ManiacRandomAniTexture f1e0c[5]             5              5   scramble, no check
+    4DAniTexture         f1e0c[6]               6              6   (m429910: lane 6 resets the lanes)
+    5DAniTexture         f1e0c[7]               7              7
+    BombAniTexture       f268c                  17  (0x11)     re-apply the tracks
+    0_5XAniTexture       f278c                  19  (0x13)     speed down
+    2XAniTexture         f280c                  20  (0x14)     speed up
+    GaugeUpAniTexture    (not read)             18  (0x12)     +5 life - the slot at 0x270c stays NULL
+
+The header's separate arrays are one table. The swap site at
+src/gamepanels.cpp:2086 compiles to `shl eax,5; add eax,ebp;
+mov eax,[esi+eax*4+0x1e0c]` (0x42b3f2..0x42b3f7): row stride 32 pointers
+(0x80 bytes), row = `st.skin`, column = lane, no bound. 0x1e0c + 17*0x80 =
+0x268c, + 19*0x80 = 0x278c, + 20*0x80 = 0x280c - exactly the three "extra"
+series - and **+ 21*0x80 = 0x288c, which is `[SpecialNote]`'s
+NoteAniTexture** (finding 32). The rows are the forty-slot option numbers
+of finding 6.
+
+**What `st.skin` is.** Not a skin: the OPTION a note carries. Stage setup
+(src/stagesetup.cpp:152) runs two passes:
+
+* `m42f080` @0x42f080, gated on `f4f4`: walks the chart's notes on this
+  player's lanes and, for each note further than 1.5x the hold interval
+  (`ht.f8`; 8..15x in event mode) from the last one claimed, writes
+  `pickSample42de50()` into the record's +0x1c; every other note gets -1.
+  `pickSample42de50` @0x42de50 (src/picksample.cpp) is a weighted pick from
+  {0x13, 0x14, 0, 3, 6, 4, 1, 5, 2, 7, 0x12} - the same set as the table's
+  rows, plus 0x12 whose texture the loader never reads.
+* `m42f1a0` @0x42f1a0, gated on `f51c`: type-6 notes only, spaced 8x
+  further, on a movable lane (`laneMovable` @0x42df20), get **0x15** - the
+  rotate-once option, drawn from row 21, the SpecialNote texture.
+
+And when such a note is hit, the hold walkers (src/holdtick.cpp:851, :943)
+call `m42ebf0(st.skin, 1)` - the option switches ON - and `m429910` stamps
+the panel's per-option timer `f3c[opt]`; `Panel::m4298c0` @0x4298c0 turns
+it back off after eight periods (`f2c * 8`). That is the whole mechanism:
+RubyMix's puzzle notes are notes that carry an option, wear that option's
+texture, and apply it for eight beats when struck.
+
+**The trigger (REQUESTS.md's open question) is answered from the layout.**
+The forty pairs start at +0x474, eight bytes each (src/playeroption.cpp:20):
+
+    0x4f4 = 0x474 + 16*8   ->  f4f4 = opts[0x10].a
+    0x51c = 0x474 + 21*8   ->  f51c = opts[0x15].a
+
+So `f51c` IS the rotate option's own word (0x15 - the one `m42f1a0` hands
+out), and `f4f4` is option 0x10, which `m42ebf0` gives no immediate effect
+- it is purely the mode word that arms the puzzle pass. Which song-select
+item sets option 0x10 is the remaining half of finding 6 (the forty-slot
+option table is unmodelled in the port); the mechanism no longer waits on
+the decomp side. The old request is closed with a pointer here.
+
+Do not build the table before finding 6: without the option words it would
+draw nothing (every `skin` is -1) or, forced on, draw always.
+
+### 32. SPECIALNOTE IS ROW 21 OF THE PUZZLENOTE TABLE - it IS drawn
+
+Finding 10 called it "one texture prefix, not parsed", and the thirteenth
+pass said "six textures, no Enable". Both true, and `dispscan 0x288c`
+reports the loader `m429890` @0x429890 as the ONLY reference - which made
+it look dead. It is not: the swap site reaches it as `f1e0c[21][lane]`
+(finding 31), for a type-6 note that `m42f1a0` tagged with the rotate
+option. That is what `Gem_Banana_` / `T_Banana_` is: the banana is the
+rotate-once note. GFPanel's `m4626a0` @0x4626a0 into 0x2690 is the same
+row of its own table. `StaffRoll.pvi` carries the key empty.
+
+It follows PuzzleNote: same gate, same build.
+
+### 33. PLAYERSIDE IS NOT A SECTION THE GAME KNOWS - and it ABORTS the loader on eight files
+
+No reader dispatches it: `Panel::LoadPVI` @0x42d700 has 27 arms
+(src/panelgds.cpp), GFPanel's 23, CatchPanel's 17, and "PlayerSide" is in
+none. An unknown section logs `Panel::LoadPVI: '%s' Unknown Section` and
+**returns 0 on the spot** - the loop's `else` falls into `return 0`
+(src/panelgds.cpp:187).
+
+The eight files are StreetMix and 5RadioMix styles 2, 3, 4 (1P side) and
+style 2 Black, always `[PlayerSide] Side=1`, always the LAST section. Both
+modes offer 22 styles on the song select (`f_c09e0`; ez2/mode.c agrees),
+and the song select's `STYLE_%s%d_` prefix (src/songselectupdate2.cpp:433)
+is what the keys player loads outside CV2 - so these files ARE reached.
+On the original, for those eight:
+
+* every section before it was already read - the field is complete;
+* the caller (src/playersink.cpp:52) logs `Player: Can't PVI` and carries
+  on with `init`;
+* what is SKIPPED is LoadPVI's tail: `m427750` (the bounding box, gated on
+  f534 anyway), the `System\common\auto.bmp` load and the `f114` auto
+  marker y, and the `System\infoview\infoview.pvi` `[Score]` override
+  (`m428ea0`, which the shipped infoview.pvi fills with a `%04d` font at
+  90,411).
+
+So on the cabinet those two modes' 1P styles 2-4 show the panel's own
+[Score] and no auto marker. The port reads neither infoview.pvi nor
+auto.bmp today, so nothing diverges yet; **if either is ever built, it must
+be withheld when the file carries a section the original's chain does not
+know** - `ez2_pvi` already counts them in `unknown_sections`, and that
+count is the flag. `Side=1` itself has no reader anywhere and means
+nothing.
+
+Finding 10's table rows for these four are superseded by 30-33.
 
 ## What was checked and found CLEAN
 

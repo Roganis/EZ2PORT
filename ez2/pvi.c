@@ -165,7 +165,7 @@ static void font_kv(ez2_pvi_font *f, const char *k, const char *v)
 enum {
     S_NONE, S_GENERAL, S_TRACK, S_MEASURE, S_COOLBOMB, S_GOODBOMB, S_LONGBOMB,
     S_JUDGMENT, S_JUDGMENTTEX, S_COMBO, S_KEYPANEL, S_MAXCOMBO, S_SCORE,
-    S_GAUGE, S_LIGHT, S_TARGET, S_RUBY, S_SKIP
+    S_GAUGE, S_LIGHT, S_TARGET, S_RUBY, S_RUBYKEY, S_SKIP
 };
 
 static int section_of(const char *name, int *index)
@@ -190,6 +190,7 @@ static int section_of(const char *name, int *index)
     if (ci_eq(name, "GrooveLight"))   return S_LIGHT;
     if (ci_eq(name, "TargetBar"))     return S_TARGET;
     if (ci_eq(name, "RubyGauge"))     return S_RUBY;
+    if (ci_eq(name, "RubyKeyPanel"))  return S_RUBYKEY;
     return S_SKIP;
 }
 
@@ -250,6 +251,13 @@ static void apply(ez2_pvi *o, int sec, int idx, const char *k, const char *v)
         else if (ci_eq(k, "Coord"))   pair(v, &o->key_panel.x, &o->key_panel.y);
         else if (ci_eq(k, "Size"))    pair(v, &o->key_panel.w, &o->key_panel.h);
         else if (ci_eq(k, "Bitmap"))  str(v, o->key_panel.bitmap, EZ2_PVI_PATH);
+        break;
+    case S_RUBYKEY:
+        if (ci_eq(k, "Enable"))       o->ruby_key.enable = atoi(v);
+        else if (ci_eq(k, "Coord"))   pair(v, &o->ruby_key.x, &o->ruby_key.y);
+        else if (ci_eq(k, "Size"))    pair(v, &o->ruby_key.w, &o->ruby_key.h);
+        else if (ci_eq(k, "Bitmap"))  str(v, o->ruby_key.bitmap, EZ2_PVI_PATH);
+        else if (ci_eq(k, "FailStr")) str(v, o->ruby_key.fail_str, EZ2_PVI_PATH);
         break;
     case S_MAXCOMBO: font_kv(&o->max_combo, k, v); break;
     case S_SCORE:    font_kv(&o->score, k, v);     break;
@@ -334,6 +342,7 @@ static void mark_present(ez2_pvi *o, int sec, int idx)
         }
         break;
     case S_RUBY:        o->ruby.present = 1;          break;
+    case S_RUBYKEY:     o->ruby_key.present = 1;      break;
     case S_TARGET:      o->target.present = 1;        break;
     case S_SKIP:        o->unknown_sections++;        break;
     default: break;
