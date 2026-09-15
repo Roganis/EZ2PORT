@@ -740,6 +740,7 @@ extern const char *g_screen_want;
 extern const char *g_screen;
 extern const char *g_import_root;
 extern char g_exe_dir[1024];
+extern const char *g_game_exe;   /* core.c: the unpacked game exe, or null */
 extern int g_window_up;
 extern int g_pace_fast;
 extern ez2_keyconf *g_keyconf;
