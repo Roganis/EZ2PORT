@@ -9,6 +9,7 @@
 #include "../../ez2/theme.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 
@@ -36,10 +37,27 @@ static int   g_ninputs;
 static struct { char file[1024]; long mtime; int changed; } g_manifests[MANIFESTS];
 static int   g_nmanifests;
 
+/* Textures: a growing array, polled TEX_SLICE at a time round-robin so a
+ * screen with two thousand of them costs a few stats a frame. */
+typedef struct { void *tex; char path[160]; char file[1024]; long mtime; } Tex;
+static Tex  *g_tex;
+static int   g_ntex, g_texcap, g_texcursor, g_tex_reloaded;
+static int   (*g_tex_reload)(void *tex);
+#define TEX_SLICE 64
+
 static long mtime_of(const char *file)
 {
     struct stat st;
     return stat(file, &st) == 0 ? (long)st.st_mtime : 0;
+}
+
+/* EZ2_INSPECT_TRACE=1: every watch taken and every change seen. */
+static int tracing(void)
+{
+    static int on = -1;
+    if (on < 0)
+        on = getenv("EZ2_INSPECT_TRACE") != 0;
+    return on;
 }
 
 void ezInspectEnable(int on) { g_enabled = on; }
@@ -108,6 +126,44 @@ void ezInspectInput(int channel, int down)
     }
 }
 
+void ezInspectSetTextureReloader(int (*reload)(void *tex)) { g_tex_reload = reload; }
+
+void ezInspectTextureOpen(void *tex, const char *game_path, const char *file)
+{
+    Tex *t;
+    if (!g_enabled || !tex || !file || !file[0])
+        return;
+    if (g_ntex == g_texcap) {
+        int cap = g_texcap ? g_texcap * 2 : 256;
+        Tex *grown = (Tex *)realloc(g_tex, (size_t)cap * sizeof *grown);
+        if (!grown)
+            return;
+        g_tex = grown;
+        g_texcap = cap;
+    }
+    t = &g_tex[g_ntex++];
+    t->tex = tex;
+    snprintf(t->path, sizeof t->path, "%s", game_path ? game_path : "");
+    snprintf(t->file, sizeof t->file, "%s", file);
+    t->mtime = mtime_of(file);
+    if (tracing())
+        fprintf(stderr, "inspector: watching texture %s = %s (%ld)\n", t->path, t->file, t->mtime);
+}
+
+void ezInspectTextureClose(void *tex)
+{
+    int i;
+    if (!g_enabled || !tex)
+        return;
+    for (i = 0; i < g_ntex; i++)
+        if (g_tex[i].tex == tex) {
+            g_tex[i] = g_tex[--g_ntex];
+            if (g_texcursor > g_ntex)
+                g_texcursor = 0;
+            return;
+        }
+}
+
 void ezInspectWatchManifest(const char *file)
 {
     int i;
@@ -150,6 +206,26 @@ static void poll_files(void)
             }
         }
     }
+    /* the textures, one slice per poll */
+    for (i = 0; i < TEX_SLICE && g_ntex > 0; i++) {
+        Tex *t;
+        long m;
+        if (g_texcursor >= g_ntex)
+            g_texcursor = 0;
+        t = &g_tex[g_texcursor++];
+        m = mtime_of(t->file);
+        if (tracing() && m != t->mtime)
+            fprintf(stderr, "inspector: %s moved %ld -> %ld\n", t->file, t->mtime, m);
+        if (m != 0 && m != t->mtime) {
+            t->mtime = m;
+            if (g_tex_reload && g_tex_reload(t->tex)) {
+                g_tex_reloaded++;
+                fprintf(stderr, "inspector: reloaded %s\n", t->path);
+            } else {
+                fprintf(stderr, "inspector: %s changed but did not reload\n", t->path);
+            }
+        }
+    }
     for (i = 0; i < g_nmanifests; i++) {
         long m = mtime_of(g_manifests[i].file);
         if (m != 0 && m != g_manifests[i].mtime) {
@@ -189,7 +265,7 @@ void ezInspectDraw(void)
 
     if (!g_on)
         return;
-    rows = 3 + g_nclips + (g_ninputs ? 1 : 0) + ez2_theme_count() + 1;
+    rows = 4 + g_nclips + (g_ninputs ? 1 : 0) + ez2_theme_count() + 1;
     n = 0;
     for (i = 0; i < g_nmanifests; i++) n += g_manifests[i].changed;
     rows += n;
@@ -216,6 +292,11 @@ void ezInspectDraw(void)
                           g_inputs[i].down ? "" : "^", g_inputs[i].frame);
         ezDrawText(4, y, line, 0xff80c0ff); y += 11;
     }
+    snprintf(line, sizeof line, "%d texture%s watched%s%s", g_ntex, g_ntex == 1 ? "" : "s",
+             g_tex_reloaded ? ", reloaded " : "", g_tex_reloaded ? "" : "");
+    if (g_tex_reloaded)
+        snprintf(line + strlen(line), sizeof line - strlen(line), "%d", g_tex_reloaded);
+    ezDrawText(4, y, line, 0xffa0a0a0); y += 11;
     for (i = 0; i < ez2_theme_count(); i++) {
         snprintf(line, sizeof line, "theme %d: %s", i + 1, ez2_theme_dir(i));
         ezDrawText(4, y, line, 0xffc0ffc0); y += 11;

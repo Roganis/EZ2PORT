@@ -14,7 +14,11 @@
  * or the tree) is reloaded in place within half a second, keeping its
  * handle, so the screen shows the edit without leaving it. A screen
  * manifest that changes is noted on the overlay - the screen reads it on its
- * next visit. Textures are not yet reloaded.
+ * next visit. A TEXTURE with a file behind it - a theme's .abm / .dds or the
+ * tree's own - is watched too, polled in slices, and re-read into the same
+ * handle, so every clip cell and every screen holding it shows the new
+ * pixels; a native-text plate or a pixel-built texture has no file and is
+ * not.
  *
  * All of this is a port tool: ez2play enables it only outside faithful mode,
  * and with it disabled every hook below is one integer test. The clip player
@@ -44,6 +48,13 @@ void ezInspectClipDraw(void *clip, int frame, float dx, float dy);
 void ezInspectClipClose(void *clip);
 /* The reloader the clip player lends: re-read `clip` from its file. */
 void ezInspectSetReloader(int (*reload)(void *clip));
+
+/* From the texture loader: every texture with a file behind it (a theme's
+ * or the tree's), and the reloader that re-reads one into the same handle.
+ * Thousands may be open at once, so they are polled in slices. */
+void ezInspectTextureOpen(void *tex, const char *game_path, const char *file);
+void ezInspectTextureClose(void *tex);
+void ezInspectSetTextureReloader(int (*reload)(void *tex));
 
 /* A manifest the screens read (a screens/ ini): watched for the overlay's
  * "changed" note. */

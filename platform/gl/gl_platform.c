@@ -69,6 +69,7 @@ struct EzTexture {
     char       name[160];      /* the game path it was loaded as, for the
                                 * screen oracle's draw record (ezoracle.h) */
     float      ox, oy;         /* a theme's standing offset (ezTextureSetOffset) */
+    char       file[1024];     /* the file that answered, for the hot reload */
 };
 
 /* One texture stage's state, exactly the fields m408130 writes. */
@@ -1085,6 +1086,11 @@ static EzTexture *texture_over_base(const char *resolved, const char *rel)
     return t;
 }
 
+/* THE FILE THAT ANSWERED THE LAST LOAD, for the inspector's hot reload
+ * (ezinspect.h): a theme's file, the tree's, or nothing for a plate the
+ * manifest renders and a texture built from pixels. */
+static char g_last_file[1024];
+
 static EzTexture *texture_from_hd_pack(const char *resolved)
 {
     char hd[1024];
@@ -1098,6 +1104,7 @@ static EzTexture *texture_from_hd_pack(const char *resolved)
 
     if (!ezPathHdResolve(resolved, hd, (int)sizeof hd))
         return 0;
+    SDL_strlcpy(g_last_file, hd, sizeof g_last_file);
     f = fopen(resolved, "rb");
     if (f) {
         n = fread(head, 1, sizeof head, f);
@@ -1145,6 +1152,37 @@ static EzTexture *texture_load_inner(const char *path);
 /* The timed wrapper: with EZ2_TRACE_TEXTURES the cost of each load prints
  * beside its name, which is how a hitch is attributed to the loads behind
  * it rather than guessed at. */
+/* THE HOT RELOAD (ezinspect.h): the texture loaded again by the name it was
+ * asked as - every layer, the theme's file or the tree's, the plate rule -
+ * and the NEW GL contents moved into the OLD handle, which every clip cell
+ * and screen keeps holding; the old contents go with the temporary. The
+ * name, the offset and the sub-rect status stay. */
+static int texture_reload(void *handle)
+{
+    EzTexture *t = (EzTexture *)handle, *n;
+    GLuint old_id;
+
+    if (!t || t->parent || !t->name[0])
+        return 0;
+    g_last_file[0] = 0;
+    n = texture_load_inner(t->name);
+    if (!n || n->parent) {
+        if (n) ezTextureFree(n);
+        return 0;
+    }
+    old_id = t->id;
+    t->id = n->id;
+    t->tex_w = n->tex_w; t->tex_h = n->tex_h;
+    t->u0 = n->u0; t->v0 = n->v0; t->u1 = n->u1; t->v1 = n->v1;
+    t->w = n->w; t->h = n->h;
+    t->smooth = n->smooth; t->wrap = n->wrap;
+    SDL_strlcpy(t->file, g_last_file, sizeof t->file);
+    free(n);                            /* its GL id now lives in t */
+    if (old_id)
+        glDeleteTextures(1, &old_id);
+    return 1;
+}
+
 EzTexture *ezTextureLoad(const char *path)
 {
     EzTexture *t;
@@ -1153,9 +1191,15 @@ EzTexture *ezTextureLoad(const char *path)
 
     if (trace)
         t0 = SDL_GetTicksNS();
+    g_last_file[0] = 0;
     t = texture_load_inner(path);
     if (t && path)
         SDL_strlcpy(t->name, path, sizeof t->name);
+    if (t && !t->parent && g_last_file[0]) {
+        SDL_strlcpy(t->file, g_last_file, sizeof t->file);
+        ezInspectSetTextureReloader(texture_reload);
+        ezInspectTextureOpen(t, t->name, t->file);
+    }
     if (trace)
         fprintf(stderr, "  took %.2f ms at %.1f s\n",
                 (double)(SDL_GetTicksNS() - t0) / 1e6,
@@ -1273,6 +1317,7 @@ no_native:
             unsigned char *rgba = 0;
             int iw = 0, ih = 0;
             fclose(f);
+            SDL_strlcpy(g_last_file, resolved, sizeof g_last_file);
             if (ez2_image_decode_file(resolved, &rgba, &iw, &ih) && rgba) {
                 t = texture_from_rgba(rgba, iw, ih);
                 free(rgba);
@@ -1293,6 +1338,7 @@ no_native:
             return t;
         }
     }
+    SDL_strlcpy(g_last_file, resolved, sizeof g_last_file);
     fseek(f, 0, SEEK_END);
     sz = ftell(f);
     fseek(f, 0, SEEK_SET);
@@ -1395,6 +1441,7 @@ void ezTextureFree(EzTexture *t)
 {
     if (!t)
         return;
+    ezInspectTextureClose(t);
     if (t->parent == 0 && t->id)
         glDeleteTextures(1, &t->id);
     free(t);

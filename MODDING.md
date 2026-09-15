@@ -227,8 +227,12 @@ mode): the screen's name and frame counter, every open clip with its game
 path, layers, last frame and offset, the last inputs, the themes in force.
 Every open clip's file is watched and a changed `.str` / `.str.json` is
 reloaded in place within half a second under the same handle; a changed
-screen manifest is noted on the overlay and read on the next visit.
-Textures are not yet reloaded.
+screen manifest is noted on the overlay and read on the next visit. A
+texture with a file behind it - a theme's `.abm` / `.dds` or the tree's -
+is watched too (polled in slices of 64, since a screen may hold thousands)
+and re-read into the same handle, so every clip cell and screen holding it
+shows the new pixels; a native-text plate or a pixel-built texture has no
+file and is not.
 
 * A key that toggles, on any screen: layer names, positions, the current
   binding table, the frame counter. Reload the screen manifest and any
