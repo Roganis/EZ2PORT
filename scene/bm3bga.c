@@ -45,6 +45,7 @@ struct ez2_bm3_scene {
     int            drawn;
     int            trace;
     int            straddled;     /* the cross-page cells have been built */
+    int            pages_done;    /* every sprite page is in, or none is left */
     int            frame;         /* the VM's current 60 Hz frame */
     int            bar;           /* the last bar handed to the VM */
     double         bar_seconds;
@@ -76,36 +77,52 @@ static int page_path(ez2_bm3_scene *s, int i, char *out, size_t n)
     return 0;
 }
 
-static void load_pages(ez2_bm3_scene *s)
+/* ONE SPRITE PAGE, and the row it starts at. Loading all of them costs a
+ * hundred milliseconds or more - four megabytes of LZSS to inflate, convert
+ * and upload per page - which is a visible stall if it happens while the song
+ * is playing. A beatmania III song changes background four to thirty-one
+ * times (../BM3-BGA.md 8.3), so the pages of the NEXT scene are brought in one
+ * per frame, well before it is needed, the same way this file already
+ * prefetches a `.str` record's textures a texture at a time. */
+static int load_page_step(ez2_bm3_scene *s)
 {
-    unsigned int i;
-    int y = 0;
+    unsigned int i = (unsigned int)s->npages;
+    char path[2048];
+    unsigned char *bytes, *rgba = 0;
+    size_t n = 0;
+    int w = 0, h = 0, y;
 
-    for (i = 0; i < s->idx.npages && i < MAX_PAGES; i++) {
-        char path[2048];
-        unsigned char *bytes, *rgba = 0;
-        size_t n = 0;
-        int w = 0, h = 0;
-
-        if (!page_path(s, (int)i, path, sizeof path))
-            break;
-        bytes = ez2_file_read(path, &n);
-        if (bytes == 0)
-            break;
-        if (!ez2_bm3_gcz_decode(bytes, n, &rgba, &w, &h)) {
-            free(bytes);
-            break;
-        }
-        free(bytes);
-        s->page[i].tex = ezTextureFromPixels(rgba, w, h);
-        free(rgba);
-        s->page[i].y0 = y;
-        s->page[i].w = w;
-        s->page[i].h = h;
-        y += h;
-        s->npages = (int)i + 1;
+    if (s->pages_done || i >= s->idx.npages || i >= MAX_PAGES) {
+        s->pages_done = 1;
+        return 0;
     }
+    y = i ? s->page[i - 1].y0 + s->page[i - 1].h : 0;
+    if (!page_path(s, (int)i, path, sizeof path)) {
+        s->pages_done = 1;
+        return 0;
+    }
+    bytes = ez2_file_read(path, &n);
+    if (bytes == 0) {
+        s->pages_done = 1;
+        return 0;
+    }
+    if (!ez2_bm3_gcz_decode(bytes, n, &rgba, &w, &h)) {
+        free(bytes);
+        s->pages_done = 1;
+        return 0;
+    }
+    free(bytes);
+    s->page[i].tex = ezTextureFromPixels(rgba, w, h);
+    free(rgba);
+    s->page[i].y0 = y;
+    s->page[i].w = w;
+    s->page[i].h = h;
+    s->npages = (int)i + 1;
+    if (s->npages >= (int)s->idx.npages)
+        s->pages_done = 1;
+    return 1;
 }
+
 
 /* The sub-texture for a cell, made on first use. */
 
@@ -126,7 +143,9 @@ static void build_straddling_cells(ez2_bm3_scene *s)
     unsigned char **buf;
     int i, j, stack_h;
 
-    if (s->straddled || s->ncells <= 0 || s->npages <= 0)
+    /* It needs the height of EVERY page to know where the stack ends, so it
+     * cannot run while pages are still arriving one per frame. */
+    if (s->straddled || s->ncells <= 0 || s->npages <= 0 || !s->pages_done)
         return;
     s->straddled = 1;
     stack_h = s->page[s->npages - 1].y0 + s->page[s->npages - 1].h;
@@ -240,7 +259,7 @@ static EzTexture *cell_tex(ez2_bm3_scene *s, int idx)
     return s->cell[idx];
 }
 
-int ez2_bm3_scene_open(const char *idx_path, ez2_bm3_scene **out)
+static int scene_open(const char *idx_path, ez2_bm3_scene **out, int all)
 {
     ez2_bm3_scene *s;
     unsigned char *bytes;
@@ -274,7 +293,9 @@ int ez2_bm3_scene_open(const char *idx_path, ez2_bm3_scene **out)
     snprintf(s->dir, sizeof s->dir, "%.*s",
              slash ? (int)(slash - idx_path) : 1, slash ? idx_path : ".");
 
-    load_pages(s);
+    if (all)
+        while (load_page_step(s))
+            ;
     s->ncells = s->idx.ncells;
     if (s->ncells > 0) {
         s->cell = (EzTexture **)calloc((size_t)s->ncells, sizeof *s->cell);
@@ -291,6 +312,27 @@ int ez2_bm3_scene_open(const char *idx_path, ez2_bm3_scene **out)
     *out = s;
     return 1;
 }
+
+int ez2_bm3_scene_open(const char *idx_path, ez2_bm3_scene **out)
+{
+    return scene_open(idx_path, out, 1);
+}
+
+int ez2_bm3_scene_open_deferred(const char *idx_path, ez2_bm3_scene **out)
+{
+    return scene_open(idx_path, out, 0);
+}
+
+int ez2_bm3_scene_load_step(ez2_bm3_scene *s)
+{
+    return s ? load_page_step(s) : 0;
+}
+
+int ez2_bm3_scene_ready(const ez2_bm3_scene *s)
+{
+    return s && s->pages_done;
+}
+
 
 void ez2_bm3_scene_close(ez2_bm3_scene *s)
 {
@@ -459,8 +501,19 @@ static void draw_record(ez2_bm3_scene *s, const ez2_bm3_anim *a, int frame,
         fy = 64.0f / (float)(flipy ? -sy : sy);
         w = (float)c->w * fx;
         h = (float)c->h * fy;
-        if (w < 1.0f || h < 1.0f || w > 4096.0f || h > 4096.0f)
+        /* TOO SMALL TO SEE IS NOT AN ERROR. A scale key of 0% is how a
+         * sprite is authored to be absent - `MEM/HEYDJ` shrinks each of its
+         * dancers to nothing and pops it out a few frames later - and the
+         * engine's own reciprocal turns that into the 0xfff clamp, which is a
+         * sprite a pixel or two across. Skipping those is right; the trace
+         * says so plainly so nobody reads it as a fault. */
+        if (w < 1.0f || h < 1.0f || w > 4096.0f || h > 4096.0f) {
+            if (s->trace)
+                fprintf(stderr, "  .. cell %d %dx%d is %.1fx%.1f at scale "
+                        "(%d,%d) - too small to see\n",
+                        a->cell, c->w, c->h, w, h, sx, sy);
             return;
+        }
         /* THE PIVOT IS AN ANCHOR, AND IT IS SCALED. `p6`/`p7` name the point
          * inside the cell that sits at the object's position - usually the
          * centre - and the blit subtracts it in the same units the sprite is
@@ -605,11 +658,12 @@ void ez2_bm3_scene_draw(ez2_bm3_scene *s, double seconds)
             if (o->index < 0)
                 continue;
             if (s->trace)
-                fprintf(stderr, "obj %d: anim rec %d frame %d at (%d,%d) "
-                        "scale (%d,%d) alpha %d layer %d flags %#x\n",
-                        list[i], o->index, o->frame, o->x, o->y, o->sx, o->sy,
-                        o->alpha, o->layer, o->flags);
-            draw_run(s, o->index, o->frame, o->x, o->y,
+                fprintf(stderr, "obj %d: anim rec %d frame %d(draw %d) end %d "
+                        "at (%d,%d) scale (%d,%d) alpha %d layer %d flags %#x\n",
+                        list[i], o->index, o->frame, o->draw_frame,
+                        o->endframe, o->x, o->y,
+                        o->sx, o->sy, o->alpha, o->layer, o->flags);
+            draw_run(s, o->index, o->draw_frame, o->x, o->y,
                      o->sx ? o->sx : 0x40, o->sy ? o->sy : 0x40, o->alpha, 0);
         } else if (o->kind == EZ2_BM3_CELL) {
             EzTexture *t = cell_tex(s, o->index);

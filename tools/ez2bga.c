@@ -218,6 +218,8 @@ int main(int argc, char **argv)
     int frame = 0, frames = 1, i, is_scr = 0, is_spv = 0, want_video = 0;
     int beat = 0, missbeat = 0;
     int list_only = 0, is_scene = 0, check_only = 0, trace = 0;
+    const char *changes = 0;
+    double bar_seconds = 0.0;
     unsigned char *bytes = 0;
     size_t n = 0;
     ez2_str st;
@@ -246,6 +248,14 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--check") == 0)                 check_only = 1;
         else if (strcmp(argv[i], "--scene") == 0)                 is_scene = 1;
         else if (strcmp(argv[i], "--trace") == 0)                  trace = 1;
+        /* A BEATMANIA III SONG REPLACES ITS BACKGROUND several times over
+         * (../BM3-BGA.md 8.3), so the switch needs driving without a song:
+         * `--changes 0:a/INDEX.IDX 8:b/INDEX.IDX` names the measures (or
+         * `12.5s:...` the times) and the
+         * scenes, and `--bar-seconds` says how long a measure is. */
+        else if (strcmp(argv[i], "--changes") == 0 && i + 1 < argc) changes = argv[++i];
+        else if (strcmp(argv[i], "--bar-seconds") == 0 && i + 1 < argc)
+                                                                   bar_seconds = atof(argv[++i]);
         /* THE HD PACK, so a movie can be checked from the pack HEADLESSLY.
          * `.spv` -> the pack's `.mp4` (ezPathHdVideo) happens inside
          * scene/bga.c, and the game applies it automatically from `hd/`
@@ -339,6 +349,42 @@ int main(int argc, char **argv)
             ezPlatformShutdown();
             return 1;
         }
+        if (bar_seconds > 0.0)
+            ez2_bga_set_bar_seconds(bga, bar_seconds);
+        if (changes) {
+            const char *p = changes;
+
+            while (*p) {
+                const char *colon, *end = p;
+
+                while (*end && *end != ' ' && *end != ',')
+                    end++;
+                colon = p;
+                while (colon < end && *colon != ':')
+                    colon++;
+                if (colon < end) {
+                    char rel[1024];
+                    size_t len = (size_t)(end - colon - 1);
+                    double at;
+
+                    if (len >= sizeof rel)
+                        len = sizeof rel - 1;
+                    memcpy(rel, colon + 1, len);
+                    rel[len] = 0;
+                    /* A measure unless it ends in `s`, the same two spellings
+                     * `[Bga] Scenes` uses (ez2/usersongs.h). A measure needs
+                     * --bar-seconds to become a time. */
+                    if (colon > p && (colon[-1] == 's' || colon[-1] == 'S'))
+                        at = atof(p);
+                    else
+                        at = atoi(p) * (bar_seconds > 0.0 ? bar_seconds : 1.0);
+                    ez2_bga_add_change(bga, at, rel);
+                }
+                p = *end ? end + 1 : end;
+            }
+        }
+        ez2_bga_set_trace(bga, trace);
+
         /* A GENERIC SCENE NEEDS TO BE PLAYED AT. Its setup thread runs once
          * and every later picture is a reaction to a note (BM3-BGA.md), so
          * --beat N drives one synthetic hit every N frames; without it such
@@ -356,7 +402,6 @@ int main(int argc, char **argv)
         }
         /* The trace goes on only for the frames actually shot; the warm-up
          * above runs hundreds of frames and would bury the interesting one. */
-        ez2_bga_set_trace(bga, trace);
         for (k = 0; k < (frames > 1 ? frames : 1); k++) {
             double t = at + (double)k / 60.0;
 

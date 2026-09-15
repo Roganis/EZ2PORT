@@ -129,6 +129,12 @@ typedef struct ez2_bm3_obj {
     int x, y;
     int sx, sy;            /* 6.6 fixed scale; 0x40 is 1:1 */
     int frame, frac, speed;
+    /* THE FRAME THE OBJECT IS DRAWN AT, which is not `frame`. FUN_80009340
+     * takes a copy BEFORE it advances the counter and hands that to the
+     * compositor, so the stored value always runs one ahead of the picture.
+     * A reversed object is stranger still: the counter counts UP and the drawn
+     * index is `endframe - frame - 1`. */
+    int draw_frame;
     int endframe;
     int alpha;             /* 0..16 */
     int flags;             /* 1 loop, 2 ping-pong, 4 hidden, 8 finished, 0x10 hold */

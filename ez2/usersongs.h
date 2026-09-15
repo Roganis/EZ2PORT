@@ -89,6 +89,32 @@ int ez2_usersongs_bga(const char *key, char *out, size_t n, int *start_ms);
  * of their own get a background, as they do in the original. */
 int ez2_usersongs_bga_scene(const char *key, char *out, size_t n);
 
+/* THE SCENE CHANGES DURING THE SONG, and this is the schedule. A beatmania III
+ * song's table entry names measures at which the background is replaced
+ * (../BM3-BGA.md 8.3); `bm3install.py` resolves each one to a scene and writes
+ * them as `[Bga] Scenes = <when>:<path> ...`.
+ *
+ * `<when>` IS EITHER A TIME OR A MEASURE, and the trailing `s` says which:
+ * `28.915s` is seconds from the first note, `53` is a measure index. The
+ * measure form is what every package written before 2026-09-15 carries and it
+ * cannot be timed without the song's bar lines - the reader has to divide by
+ * one bar of the header BPM, which is right only while the tempo never moves.
+ * The importer now times each measure against the bmson's own `lines` and
+ * writes the seconds; `seconds` is negative when the entry gave a measure.
+ *
+ * Fills `out` with up to `max` entries in schedule order, each path already
+ * resolved against the package, and returns how many. Zero means the song has
+ * no schedule, which is every song that is not a beatmania III one and the 38
+ * that name a single scene of their own. */
+typedef struct {
+    int    measure;      /* 0 when the entry gave a time */
+    double seconds;      /* < 0 when the entry gave a measure */
+    char   path[1024];
+} ez2_usersong_scene;
+
+int ez2_usersongs_bga_schedule(const char *key, ez2_usersong_scene *out,
+                               int max);
+
 #ifdef __cplusplus
 }
 #endif

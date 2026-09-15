@@ -90,6 +90,26 @@ int  ez2_bga_drawn(const ez2_bga *b);
 /* Print every composited sprite of a beatmania III scene as it is drawn; a
  * no-op for every other kind of background. See scene/bm3bga.h. */
 void ez2_bga_set_trace(ez2_bga *b, int on);
+
+/* THE BACKGROUND CHANGES DURING THE SONG. A beatmania III song's table entry
+ * does not name one scene: it names MEASURES at which the engine throws the
+ * current background away and starts another, four to thirty-one times a song
+ * (../BM3-BGA.md 8.3). Showing one scene throughout leaves a picture up for
+ * four minutes that was meant to be seen for eight bars.
+ *
+ * A CHANGE IS A TIME, NOT A MEASURE, BY THE TIME IT GETS HERE. This used to
+ * take the measure and divide the elapsed time by one bar of the header BPM,
+ * which is only the truth on a song whose tempo never moves: bars are not
+ * evenly spaced (bmson carries them one by one, and `The Least 100 sec` has
+ * 109 of them from 0.1 to 4 beats long), so that put its last change twenty
+ * seconds late and two of them past the end of the music. The importer times
+ * every measure against the song's own bar lines and writes seconds; whoever
+ * still has only a measure multiplies it by the bar themselves.
+ *
+ * Add the changes in time order, once, before playing. The NEXT scene is
+ * opened as soon as the current one starts and its sprite pages are brought in
+ * one per frame, so a change costs nothing at the moment it happens. */
+int  ez2_bga_add_change(ez2_bga *b, double seconds, const char *scene_path);
 int  ez2_bga_missing(const ez2_bga *b);
 /* How many flag/cloth decoration records (.scr types 4 and 5 - see scr.h)
  * have become current so far. The port recognizes them and does not render

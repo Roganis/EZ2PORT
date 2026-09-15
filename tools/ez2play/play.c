@@ -136,6 +136,18 @@ const char *find_game_exe(const char *root)
 static ez2_tempo g_tempo;
 static unsigned  g_tpm;        /* ticks per measure, for the measure lines */
 
+/* THE SCROLL IS PIXELS PER CHART TICK, SO IT HAS TO KNOW HOW LONG A TICK IS.
+ * ez2_scroll_offset scales by `48 / beat` for exactly this reason, and every
+ * call site used to hand it the constant 48 - right for the twelve thousand
+ * shipped charts, which are all 192 to the measure, and wrong the moment a
+ * converted chart needs a finer grid. bmson2ez raises the grid on a soflan
+ * chart (see its choose_grid), and with the constant in place such a chart
+ * scrolled at eighty times the speed. The beat is the chart's own. */
+static int chart_beat(void)
+{
+    return g_tpm >= 4 ? (int)(g_tpm / 4) : EZ2_SCROLL_BEAT;
+}
+
 static int gds_key_for_channel(int ch)
 {
     switch (ch) {
@@ -313,10 +325,16 @@ static void bga_judge(ez2_bga *b, int lane, int judgement)
 {
     if (b == 0)
         return;
-    if (judgement == EZ2_J_MISS || judgement == EZ2_J_FAIL ||
-        judgement == EZ2_JUDGE_UNHIT)
+    /* A MISS IS A NOTE THAT WENT UNHIT, AND NOTHING ELSE. `EZ2_J_FAIL` is a
+     * key pressed where no note was, and an instalment of a hold let go - both
+     * EZ2 ideas that beatmania III's background has no notion of: what reaches
+     * it is a mask of notes the player did not take (FUN_8007a638's third
+     * argument). Counting a wrong key as a miss restarts the reaction
+     * animation far more often than the arcade would, and the reaction is a
+     * full-screen one, so it flashes instead of playing. */
+    if (judgement == EZ2_J_MISS || judgement == EZ2_JUDGE_UNHIT)
         g_bga_missed = 1;
-    else
+    else if (judgement != EZ2_J_FAIL)
         g_bga_hits |= 1u << (lane & 7);
 }
 
@@ -1628,6 +1646,51 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                  * music (scene/bga.h). Four beats to the bar. */
                 if (chart.bpm > 1.0f)
                     ez2_bga_set_bar_seconds(bga, 240.0 / (double)chart.bpm);
+                /* AND ITS BACKGROUND CHANGES SEVERAL TIMES OVER. A beatmania
+                 * III song names measures at which the scene is replaced
+                 * rather than one scene for the whole song (scene/bga.h), four
+                 * to thirty-one of them; the importer resolved each to a scene
+                 * in the package. The bar length above has to be set first,
+                 * which is why this follows it. */
+                {
+                    ez2_usersong_scene chg[64];
+                    int nchg = ez2_usersongs_bga_schedule(bgkey, chg,
+                                                          (int)(sizeof chg / sizeof chg[0]));
+                    double bar = chart.bpm > 1.0f ? 240.0 / (double)chart.bpm : 0.0;
+                    int ci, added = 0;
+
+                    /* THE FIRST CHANGE IS THE SCENE ALREADY OPEN. The
+                     * installer writes `Scene` from the schedule's own first
+                     * entry, so honouring that entry re-opens what is on
+                     * screen - a whole scene load for no picture. Later
+                     * returns to it are real changes and are kept. */
+                    for (ci = 0; ci < nchg &&
+                                 strcmp(chg[ci].path, mpath) == 0; ci++)
+                        ;
+                    for (; ci < nchg; ci++) {
+                        /* A package written before the importer timed its own
+                         * measures carries the measure, and the only thing to
+                         * do with one here is what the reader used to do
+                         * inside the compositor: multiply by a bar of the
+                         * header BPM. Re-import the song to get the real
+                         * times (BM3-BGA.md 8.3). */
+                        added += ez2_bga_add_change(
+                            bga,
+                            chg[ci].seconds >= 0.0 ? chg[ci].seconds
+                                                   : chg[ci].measure * bar,
+                            chg[ci].path);
+                    }
+                    /* EZ2_BGA_TRACE=1 makes the compositor say when each
+                     * one actually lands - the only way to check a schedule
+                     * without watching four minutes of song. */
+                    if (getenv("EZ2_BGA_TRACE"))
+                        ez2_bga_set_trace(bga, 1);
+                    if (added)
+                        printf("background: %d scheduled changes%s\n", added,
+                               chg[0].seconds < 0.0
+                                   ? " (by measure - re-import to time them)"
+                                   : "");
+                }
                 /* AND IT IS DRAWN FULL SCREEN, as beatmania III draws it:
                  * the background fills the display and the play field sits
                  * on top. The original centres its field so the middle of
@@ -1849,7 +1912,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * MeasureScale is the lane's base rate (resetLanes @0x427680 out of the
      * director's f320), forced to 1.6 outside modes 6/7/8/9/12 by m420640
      * @0x420640 - ez2_song_ini_apply_measure_scale has already done that. */
-    ez2_scroll_init(&g_scroll[0], ini.measure_scale, EZ2_SCROLL_BEAT,
+    ez2_scroll_init(&g_scroll[0], ini.measure_scale, chart_beat(),
                     ez2_scroll_target(live_pct, g_chart_mult));
 
     /* PLAYER TWO'S OWN OPTIONS, and what can be done with them today.
@@ -1895,7 +1958,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             g_scroll_split = (live_pct2 != live_pct);
         }
     }
-    ez2_scroll_init(&g_scroll[1], ini.measure_scale, EZ2_SCROLL_BEAT,
+    ez2_scroll_init(&g_scroll[1], ini.measure_scale, chart_beat(),
                     ez2_scroll_target(live_pct2, g_chart_mult));
     /* NO OPTION PANEL OVER THE FIELD. The song select's EffectPanel.str was
      * drawn here for a while and it was the wrong asset: the original has a
@@ -3224,9 +3287,12 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             now_tick = ez2_tempo_tick_at_ms_f(&g_tempo, disp - LEAD_IN_MS,
                                               g_tpm);
             /* update2 @0x4249e0: output 4 on for two thirds of every beat
-             * (`f34c` = the 48-tick beat the sink's tempo query returns). */
-            if (!counting)
-                ez2_lights_beat(((int)now_tick % 48 + 48) % 48 < 32);
+             * (`f34c` = the beat the sink's tempo query returns - 48 on a
+             * shipped chart, the chart's own on a converted one). */
+            if (!counting) {
+                int b = chart_beat();
+                ez2_lights_beat(((int)now_tick % b + b) % b < b * 2 / 3);
+            }
             scroll_mult_advance(now_tick);
             if (g_scroll_split)
                 ez2_scroll_tick(&g_scroll[1],
@@ -3234,9 +3300,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             ez2_scroll_tick(&g_scroll[0], ez2_scroll_target(live_pct,
                                                          g_chart_mult));
         }
-        ez2_skin_set_chart_pos(g_skin, (int)now_tick, EZ2_SCROLL_BEAT);
+        ez2_skin_set_chart_pos(g_skin, (int)now_tick, chart_beat());
         if (duo && g_skin_p[1])
-            ez2_skin_set_chart_pos(g_skin_p[1], (int)now_tick, EZ2_SCROLL_BEAT);
+            ez2_skin_set_chart_pos(g_skin_p[1], (int)now_tick, chart_beat());
         draw_playfield(lane_count, disp, now_tick, lane_down, &sc, &ini,
                        total_notes, last_judge, last_judge_at,
                        duo ? &sc2 : 0);

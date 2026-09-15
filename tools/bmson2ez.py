@@ -46,6 +46,19 @@ from collections import OrderedDict
 # ---- constants that mirror ../ez2 ---------------------------------------------
 
 TICKS_PER_QUARTER = 48        # 192 per 4/4 measure, chart.c / songini.h
+# THE GRID IS PER CHART, AND 48 IS ONLY THE FLOOR. A bmson carries its notes on
+# `resolution` pulses to the quarter (3840 is common); folding that onto 48
+# rounds every note to half a tick, which is 5 ms at 263 BPM and 89 ms at 7.
+# A soflan chart spends most of its length at the low BPM, so the fold is the
+# difference between a playable chart and a broken one - "The Least 100 sec"
+# (bm3-365) has 515 of its 675 notes inside a BPM-7 stretch and came out with
+# 81% of them more than 100 ms from where the source puts them.
+# `choose_grid` therefore keeps 48 wherever 48 is good enough (every ordinary
+# chart, so nothing already converted moves) and climbs the chart's own
+# divisor ladder until the worst note is inside GRID_TOLERANCE_MS. The ceiling
+# is the header field: ticks-per-MEASURE is a u16 (chart.c HDR_TPM).
+TPQ_MAX = 0xffff // 4          # 16383: 4 * tpq must fit the u16 header field
+GRID_TOLERANCE_MS = 5.0        # worst acceptable per-note error, in ms
 EZFF_VERSION = 8              # wide records: 13 bytes (chart.c record_size)
 TRACK_COUNT = 64              # "64 in every modern chart"
 KEYSOUND_SLOTS = 0x800        # ezi.c: the ORIGINAL's table; the port may raise it
@@ -238,8 +251,9 @@ class Timeline(object):
     scrolling through the gap where the original would have frozen them;
     that is the one visible difference, and it is reported."""
 
-    def __init__(self, resolution, stops):
+    def __init__(self, resolution, stops, tpq=TICKS_PER_QUARTER):
         self.res = float(resolution)
+        self.tpq = int(tpq)
         self.stops = sorted(((int(s["y"]), int(s.get("duration", 0))) for s in stops),
                             key=lambda s: s[0])
         self.worst_err = 0.0        # in ticks
@@ -254,34 +268,175 @@ class Timeline(object):
         return y + d
 
     def tick(self, y):
-        exact = self.shift(y) * TICKS_PER_QUARTER / self.res
+        exact = self.shift(y) * self.tpq / self.res
         t = int(math.floor(exact + 0.5))
         self.worst_err = max(self.worst_err, abs(exact - t))
         return t
 
     def ticks(self, pulses):
-        exact = pulses * TICKS_PER_QUARTER / self.res
+        exact = pulses * self.tpq / self.res
         return int(math.floor(exact + 0.5))
 
 
 class Tempo(object):
-    """tick -> seconds, from the (shifted) BPM points. Mirrors ez2_tempo_seconds."""
+    """tick -> seconds, from the (shifted) BPM points. Mirrors ez2_tempo_seconds.
 
-    def __init__(self, init_bpm, points):
-        pts = [(0, float(init_bpm) if init_bpm else 120.0)]
-        for t, b in sorted(points):
-            if b > 0:
-                pts.append((t, float(b)))
-        self.points = pts
+    TWO POINTS ON ONE TICK ARE ONE POINT, AND IT IS THE LATER ONE. Quantising
+    pulses onto a coarser grid collapses adjacent BPM events - `The Least 100
+    sec` has two pairs 44 and 15 pulses apart - and this used to sort the
+    collapsed pair by `(tick, bpm)`, which put the LOWER bpm second and handed
+    the whole rest of the chart to the wrong tempo. The engine cannot break the
+    tie either: ez2_tempo_build @chart.c qsorts on the tick alone and qsort is
+    not stable, so the file must not contain the ambiguity in the first place.
+    `records` is what gets written, and it carries one point per tick."""
+
+    def __init__(self, init_bpm, points, tpq=TICKS_PER_QUARTER):
+        self.tpq = int(tpq)
+        self.high = [b for _, b in points if b > 1000.0]   # ez2_tempo_build drops these
+        usable = [(t, b) for t, b in points if 0 < b <= 1000.0]
+        merged = OrderedDict()
+        for t, b in sorted(usable, key=lambda p: p[0]):
+            merged[t] = float(b)                           # source order, last wins
+        self.folded = len(usable) - len(merged)            # collisions, for the report
+        # The header BPM is the engine's implicit point at tick 0, so a change
+        # that lands there IS the header BPM rather than a second point on it.
+        head = merged.pop(0, None)
+        self.header_bpm = head if head else (float(init_bpm) if init_bpm else 120.0)
+        self.records = list(merged.items())
+        self.points = [(0, self.header_bpm)] + self.records
 
     def seconds(self, tick):
         sec = 0.0
         for i, (t, b) in enumerate(self.points):
             nxt = self.points[i + 1][0] if i + 1 < len(self.points) else None
             if nxt is None or tick < nxt:
-                return sec + max(0, tick - t) * 60.0 / (b * TICKS_PER_QUARTER)
-            sec += (nxt - t) * 60.0 / (b * TICKS_PER_QUARTER)
+                return sec + max(0, tick - t) * 60.0 / (b * self.tpq)
+            sec += (nxt - t) * 60.0 / (b * self.tpq)
         return sec
+
+
+
+def source_seconds(d):
+    """The bmson's OWN note times, exactly - the thing a conversion has to
+    reproduce. Pulses run at `resolution` to the quarter under the bpm_events,
+    and a stop adds its duration in pulses at the BPM in force where it sits."""
+    info = d.get("info") or {}
+    res = float(info.get("resolution") or 240)
+    pts = [(0, float(info.get("init_bpm") or 120.0))]
+    pts += sorted(((int(e["y"]), float(e["bpm"])) for e in d.get("bpm_events") or []
+                   if float(e["bpm"]) > 0), key=lambda p: p[0])
+    stops = sorted(((int(s["y"]), int(s.get("duration", 0)))
+                    for s in d.get("stop_events") or []), key=lambda s: s[0])
+
+    def bpm_at(y):
+        b = pts[0][1]
+        for t, bb in pts:
+            if t <= y:
+                b = bb
+        return b
+
+    def sec(y):
+        s = 0.0
+        for i, (t, b) in enumerate(pts):
+            nxt = pts[i + 1][0] if i + 1 < len(pts) else None
+            if nxt is None or y < nxt:
+                s += max(0, y - t) * 60.0 / (b * res)
+                break
+            s += (nxt - t) * 60.0 / (b * res)
+        for sy, sd in stops:
+            if sy < y:
+                s += sd * 60.0 / (bpm_at(sy) * res)
+        return s
+    return sec
+
+
+def bar_line_seconds(d):
+    """When each BAR starts, in seconds - the bmson's own `lines`, timed.
+
+    THE BAR GRID IS NOT A DIVISION OF THE TICK GRID. bmson carries the bar
+    lines explicitly and they are not evenly spaced: `The Least 100 sec` has
+    109 of them and the first are 408 pulses apart against 15360 at the end.
+    Anything that counts in MEASURES - beatmania III's background schedule
+    does (BM3-BGA.md 8.3) - has to read them rather than divide the length by
+    a bar, which on that song put the last change 20 seconds late and two of
+    them past the end of the music.
+
+    Falls back to a uniform 4/4 bar at the initial BPM when a chart carries no
+    `lines`, which is what dividing always assumed."""
+    info = d.get("info") or {}
+    sec = source_seconds(d)
+    # AND EVERY BAR LINE IS LISTED TWICE IN MOST OF THIS SET. 45 bars come
+    # through as 89 entries (`[{y:0},{y:0},{y:15359},{y:15359},...]`), which
+    # taken at face value halves every measure index and put a schedule's last
+    # change at 34 s on a 68-second song - the arithmetic looking plausible is
+    # exactly what makes it dangerous. One line per pulse.
+    lines = sorted(set(int(l["y"]) for l in (d.get("lines") or [])))
+    if lines:
+        if lines[0] != 0:
+            lines.insert(0, 0)
+        return [sec(y) for y in lines]
+    bpm = float(info.get("init_bpm") or 120.0)
+    res = float(info.get("resolution") or 240)
+    ys = [int(n["y"]) for ch in d.get("sound_channels") or []
+          for n in ch.get("notes") or []]
+    last = max(ys) if ys else 0
+    bar = 4.0 * res
+    return [sec(int(i * bar)) for i in range(int(last / bar) + 2)]
+
+
+def grid_ladder(res):
+    """The tick grids worth trying, ascending: the multiples of 48 that divide
+    the chart's EXACT grid, lcm(48, resolution). Every rung is a whole number
+    of source pulses per tick where the source divides evenly, and the top rung
+    is lossless. Rungs past the u16 header field are not offered."""
+    res = max(1, int(res))
+    exact = TICKS_PER_QUARTER * res // math.gcd(TICKS_PER_QUARTER, res)
+    k = exact // TICKS_PER_QUARTER
+    fs = sorted(f for f in range(1, k + 1) if k % f == 0) if k <= 4096 else [1, k]
+    return [v for v in (TICKS_PER_QUARTER * f for f in fs) if v <= TPQ_MAX]
+
+
+def choose_grid(d, res, stops, report):
+    """Pick the chart's ticks-per-quarter: the lowest rung whose worst note
+    lands inside GRID_TOLERANCE_MS of where the source puts it, and whose
+    holds still fit the record's u16 length. 48 for anything ordinary."""
+    ys, holds = [], [0]
+    for ch in d.get("sound_channels") or []:
+        for n in ch.get("notes") or []:
+            ys.append(int(n["y"]))
+            holds.append(int(n.get("l") or 0))
+    if not ys:
+        return TICKS_PER_QUARTER, 0.0
+    exact = source_seconds(d)
+    want = {y: exact(y) for y in set(ys)}
+    bpms = [(int(e["y"]), float(e["bpm"])) for e in d.get("bpm_events") or []]
+    init = float((d.get("info") or {}).get("init_bpm") or 120.0)
+    fits, worst_of = None, {}
+    for tpq in grid_ladder(res):
+        tl = Timeline(res, stops, tpq)
+        if tl.ticks(max(holds)) + HOLD_BIAS > 0xffff:
+            break                      # and every rung above it is worse
+        fits = tpq
+        tempo = Tempo(init, [(tl.tick(y), b) for y, b in bpms], tpq)
+        got = {y: tempo.seconds(t) for y, t in ((y, tl.tick(y)) for y in want)}
+        worst = max(abs(got[y] - want[y]) for y in want) * 1000.0
+        worst_of[tpq] = worst
+        if worst <= GRID_TOLERANCE_MS:
+            if tpq != TICKS_PER_QUARTER:
+                report.say("    tick grid raised to %d/quarter (%d a measure): "
+                           "48 left the worst note %.0f ms out, this leaves %.1f"
+                           % (tpq, tpq * 4, worst_of[TICKS_PER_QUARTER], worst))
+            return tpq, worst
+    tpq = fits if fits else TICKS_PER_QUARTER
+    if fits and fits * 2 <= TPQ_MAX:
+        why = "a finer one would overflow a hold's u16 length"
+    elif fits:
+        why = "a finer one would overflow the u16 ticks-per-measure field"
+    else:
+        why = "even 48 a quarter overflows a hold's u16 length"
+    report.warn("no tick grid reproduces this chart: the worst note is %.0f ms "
+                "out at %d/quarter, and %s" % (worst_of.get(tpq, 0.0), tpq, why))
+    return tpq, worst_of.get(tpq, 0.0)
 
 
 # ---- audio ----------------------------------------------------------------------
@@ -377,6 +532,10 @@ def name_field(s):
 
 def note_record(tick, key_index, hold_ticks):
     length = hold_ticks + HOLD_BIAS if hold_ticks > 0 else 0
+    if length > 0xffff:
+        length = 0xffff        # choose_grid keeps holds inside the field; a
+                               # chart that still overflows loses the tail, not
+                               # the note, and not the rest of the record
     # tick u32, type, key u16, velocity, pan, kind, length u16 = 12 bytes; the
     # version-8 record is 5 + 8 = 13 (chart.c record_size), one pad byte.
     return struct.pack("<IBHBBBH", tick, 1, key_index, 127, 64, 0, length) + b"\0"
@@ -386,7 +545,7 @@ def bpm_record(tick, bpm):
     return struct.pack("<IBf", tick, 3, bpm) + b"\0" * 4
 
 
-def write_ezff(path, title, bpm, tracks, total_ticks):
+def write_ezff(path, title, bpm, tracks, total_ticks, tpq=TICKS_PER_QUARTER):
     """chart.c's layout, inverted: 0x96 header, then per track a 0x4e header
     ("EZTR", name at +6, ticks u32 at +0x46, bytes u32 at +0x4a) and the
     fixed-width records."""
@@ -395,7 +554,7 @@ def write_ezff(path, title, bpm, tracks, total_ticks):
     hdr[5] = EZFF_VERSION
     hdr[0x06:0x46] = name_field(title)
     hdr[0x46:0x86] = name_field("")
-    struct.pack_into("<H", hdr, 0x86, 4 * TICKS_PER_QUARTER)
+    struct.pack_into("<H", hdr, 0x86, 4 * tpq)
     struct.pack_into("<f", hdr, 0x88, float(bpm))
     struct.pack_into("<H", hdr, 0x8c, TRACK_COUNT)
     struct.pack_into("<I", hdr, 0x8e, total_ticks)
@@ -574,15 +733,22 @@ def convert_chart(path, root, key, out_dir, bank, report, judge_scale):
     report.say("  %s -> %s %s (%s, %s lanes)" % (os.path.basename(path), mode_name, tier, how, numbering))
 
     res = int(info.get("resolution") or 240)
-    tl = Timeline(res, d.get("stop_events") or [])
+    tpq, _grid_err = choose_grid(d, res, d.get("stop_events") or [], report)
+    tl = Timeline(res, d.get("stop_events") or [], tpq)
     if tl.stops:
         report.warn("%d stop(s) converted to gaps: timing kept, the scroll does not freeze"
                     % len(tl.stops))
 
     # tempo points on the shifted tick grid
     bpm_points = [(tl.tick(int(e["y"])), float(e["bpm"])) for e in d.get("bpm_events") or []]
-    init_bpm = float(info.get("init_bpm") or 120.0)
-    tempo = Tempo(init_bpm, bpm_points)
+    tempo = Tempo(float(info.get("init_bpm") or 120.0), bpm_points, tpq)
+    init_bpm = tempo.header_bpm
+    if tempo.high:
+        report.warn("%d BPM change(s) above 1000 dropped: ez2_tempo_build ignores them"
+                    % len(tempo.high))
+    if tempo.folded:
+        report.warn("%d BPM change(s) share a tick with the next one and were "
+                    "folded into it" % tempo.folded)
 
     # tracks: key lanes from the .gds, everything else is an auto track
     used = set(slot_to_track.values())
@@ -669,7 +835,7 @@ def convert_chart(path, root, key, out_dir, bank, report, judge_scale):
     for _ in d.get("key_channels") or []:
         dropped["invisible"] += 1
 
-    for tick, bpm in bpm_points:
+    for tick, bpm in tempo.records:
         tracks.setdefault(0, []).append((tick, bpm_record(tick, bpm)))
 
     total = 0
@@ -679,7 +845,7 @@ def convert_chart(path, root, key, out_dir, bank, report, judge_scale):
     suffix = {"NM": "", "HD": "-hd", "SHD": "-shd", "EX": "-ex"}[tier]
     stem = "%s1p-%s%s" % (folder, key, suffix)
     write_ezff(os.path.join(out_dir, stem + ".ez"), str(info.get("title") or key),
-               init_bpm, tracks, total + TICKS_PER_QUARTER)
+               init_bpm, tracks, total + tpq, tpq)
 
     with open(os.path.join(out_dir, stem + ".ezi"), "w", encoding="latin-1", errors="replace") as f:
         for name, idx in keysounds.items():
@@ -696,8 +862,10 @@ def convert_chart(path, root, key, out_dir, bank, report, judge_scale):
         for k in ("Cool", "Good", "Miss", "Fail"):
             f.write("%s = %g\n" % (k, GAUGE_DEFAULT[k]))
 
-    report.say("    notes %d (holds %d), auto %d, keysound slots %d, worst rounding %.3f tick"
-               % (stats["notes"], stats["holds"], stats["auto"], len(keysounds), tl.worst_err))
+    report.say("    notes %d (holds %d), auto %d, keysound slots %d, "
+               "grid %d/quarter, worst rounding %.3f tick (%.1f ms)"
+               % (stats["notes"], stats["holds"], stats["auto"], len(keysounds),
+                  tpq, tl.worst_err, _grid_err))
     if len(keysounds) > KEYSOUND_SLOTS:
         report.warn("%d keysound slots: over the original's 0x800 (the port can be raised)"
                     % len(keysounds))
@@ -865,8 +1033,15 @@ def convert_song(folder, args, report):
         if not args.force:
             report.warn("%s exists; --force replaces it" % out_dir)
             return
-        shutil.rmtree(out_dir)
-    os.makedirs(out_dir)
+        # A PACKAGE MAY BE A SYMLINK INTO THE CONFIG DIRECTORY, which is the
+        # arrangement BM3-BGA.md section 9 describes, and shutil.rmtree refuses
+        # one outright ("Cannot call rmtree on a symbolic link"). Empty the
+        # thing it points at and leave the link where the game found it.
+        shutil.rmtree(os.path.realpath(out_dir))
+        if os.path.islink(out_dir):
+            os.makedirs(os.path.realpath(out_dir))
+    if not os.path.isdir(out_dir):
+        os.makedirs(out_dir)
     report.say("%s -> %s" % (folder, out_dir))
 
     bank = AudioBank(folder, out_dir, report)
@@ -922,10 +1097,93 @@ def convert_song(folder, args, report):
     report.say("  wrote %d chart(s), %d .ssf, song.ini" % (len(charts), n_ssf))
 
 
+# ---- the self-test --------------------------------------------------------------
+
+def selftest():
+    """THE TICK GRID, CHECKED AGAINST A CHART THAT BREAKS THE OLD ONE. Needs
+    no game data and no bmson: it builds a soflan chart in memory with the
+    shape that broke `The Least 100 sec` - a 3840-pulse source whose BPM drops
+    to 7 for most of its length, with two BPM events close enough to collapse
+    onto one coarse tick - and asserts both halves. A grid that reproduces it
+    is not interesting unless the OLD grid demonstrably did not, so the fixed
+    48 is measured too and the test fails if it looks fine."""
+    res = 3840
+    bpms = [{"y": 4 * res, "bpm": 3.0}, {"y": 4 * res + 44, "bpm": 2.0},
+            {"y": 4 * res + 60, "bpm": 7.0}]
+    notes = [{"x": 1 + (i % 5), "y": 4 * res + 60 + i * 37, "l": 0} for i in range(400)]
+    d = {"info": {"resolution": res, "init_bpm": 263.0},
+         "bpm_events": bpms,
+         "sound_channels": [{"name": "a.wav", "notes": notes}]}
+    exact = source_seconds(d)
+    ys = [int(n["y"]) for n in notes]
+
+    def worst_at(tpq):
+        tl = Timeline(res, [], tpq)
+        t = Tempo(263.0, [(tl.tick(int(e["y"])), e["bpm"]) for e in bpms], tpq)
+        return max(abs(t.seconds(tl.tick(y)) - exact(y)) for y in ys) * 1000.0, tl, t
+
+    bad, _, t48 = worst_at(TICKS_PER_QUARTER)
+    print("fixed 48 a quarter: worst note %.0f ms out, %d tempo point(s) folded"
+          % (bad, t48.folded))
+    ok = True
+    if bad <= 100.0:
+        print("FAIL: 48 a quarter should be far out on this chart"); ok = False
+    if t48.folded < 1:
+        print("FAIL: the two close BPM events should collide at 48"); ok = False
+
+    class Quiet(object):
+        def say(self, s): pass
+        def warn(self, s): print("  ! " + s)
+
+    tpq, err = choose_grid(d, res, [], Quiet())
+    got, tl, tempo = worst_at(tpq)
+    print("chosen %d a quarter (%d a measure): worst note %.3f ms out"
+          % (tpq, tpq * 4, got))
+    if tpq <= TICKS_PER_QUARTER:
+        print("FAIL: the grid should have been raised"); ok = False
+    if got > GRID_TOLERANCE_MS or abs(got - err) > 0.001:
+        print("FAIL: %.3f ms is outside the %.1f ms the chooser promised"
+              % (got, GRID_TOLERANCE_MS)); ok = False
+    if tpq * 4 > 0xffff:
+        print("FAIL: %d does not fit the u16 ticks-per-measure field" % (tpq * 4)); ok = False
+
+    # ONE TEMPO RECORD PER TICK, because ez2_tempo_build cannot break a tie.
+    ticks = [t for t, _ in tempo.records]
+    if len(set(ticks)) != len(ticks):
+        print("FAIL: two tempo records share a tick"); ok = False
+    if tempo.folded:
+        print("FAIL: nothing should collide on the chosen grid"); ok = False
+    # and the later of a collided pair is the one that survives
+    coarse = Tempo(263.0, [(0, 100.0), (0, 200.0), (5, 1.0), (5, 9.0)], 48)
+    if coarse.header_bpm != 200.0 or coarse.records != [(5, 9.0)]:
+        print("FAIL: a collision must keep the LATER point (%r, %r)"
+              % (coarse.header_bpm, coarse.records)); ok = False
+
+    # and the file the writer produces says the same thing
+    import tempfile
+    tracks = {0: [(t, bpm_record(t, b)) for t, b in tempo.records]}
+    tracks[3] = [(tl.tick(y), note_record(tl.tick(y), 1, 0)) for y in ys]
+    with tempfile.NamedTemporaryFile(suffix=".ez", delete=False) as f:
+        path = f.name
+    write_ezff(path, "selftest", tempo.header_bpm, tracks, max(ys) + tpq, tpq)
+    raw = open(path, "rb").read()
+    os.unlink(path)
+    if struct.unpack_from("<H", raw, 0x86)[0] != 4 * tpq:
+        print("FAIL: the header does not carry the chosen grid"); ok = False
+
+    print("bmson2ez selftest: %s" % ("PASS" if ok else "FAIL"))
+    return 0 if ok else 1
+
+
 def main():
+    if "--selftest" in sys.argv[1:]:
+        return selftest()
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("folders", nargs="+", help="bmson song folder(s)")
+    ap.add_argument("--selftest", action="store_true",
+                    help="check the tick-grid chooser against a synthetic "
+                         "soflan chart; needs no game data")
     ap.add_argument("--root", required=True, help="the game root (for system/<mode>/<mode>.gds)")
     ap.add_argument("--out", default="userdata/songs", help="package root (default userdata/songs)")
     ap.add_argument("--key", help="song key (default: from the folder name; 15 chars max)")

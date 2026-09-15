@@ -22,6 +22,16 @@ typedef struct ez2_bm3_scene ez2_bm3_scene;
 
 /* Open `INDEX.IDX` and load every sprite page it names. Returns 1 on success. */
 int  ez2_bm3_scene_open(const char *idx_path, ez2_bm3_scene **out);
+
+/* THE SAME, BUT PAY FOR IT A FRAME AT A TIME. A scene's sprite pages cost a
+ * hundred milliseconds or more to inflate and upload, and a beatmania III song
+ * replaces its background four to thirty-one times (../BM3-BGA.md 8.3), so the
+ * next one is opened this way and stepped while the current one is still on
+ * screen. `..._load_step` brings in one page and returns 1 while there is more
+ * to do; `..._ready` says whether it can be shown. */
+int  ez2_bm3_scene_open_deferred(const char *idx_path, ez2_bm3_scene **out);
+int  ez2_bm3_scene_load_step(ez2_bm3_scene *s);
+int  ez2_bm3_scene_ready(const ez2_bm3_scene *s);
 void ez2_bm3_scene_close(ez2_bm3_scene *s);
 
 /* Composite the scene as it stands at `seconds`. The VM is stateful, so this

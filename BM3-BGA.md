@@ -601,6 +601,17 @@ Two more that were making the picture wrong rather than absent:
   saturated colours, since that bit is the opacity flag - is a colour and not
   a switch. Treating every negative halfword as "no backdrop" threw the ground
   out from under those scenes.
+- **THE HIGHEST LAYER IS THE FURTHEST BACK.** An object's layer is
+  `10 - the byte at +3` of the create instruction, which the original hands the
+  display list as a priority, and a HIGHER number is further away. Sorted the
+  other way the backdrop is painted last and swallows everything in front of
+  it. `BG/KICK`, the background of `12.4`, settles it: its second half is a
+  full-screen fire at layer 10 with two dancers at 8 and 9, and painted the
+  wrong way round the song loses both dancers behind a wall of flame - which is
+  what the owner reported. Measured across the library with
+  `tools/bm3fingerprint.py`: 42 of the 498 scenes render differently at the
+  four sample instants, and the ones that do are the ones with something
+  behind something else.
 - **A RUN'S MEMBERS PAINT BACK TO FRONT.** `FUN_80009268` submits a run's
   records first to last, but the display list is consumed the other way, so the
   LAST record is the furthest back. This is measured, not read out of the
@@ -711,11 +722,72 @@ scenes loaded during the attract mode by their cell tables identifies one as
 Its objects exist in the engine's list while no program is running, so a player
 built on the VM alone is right to draw nothing for it.
 
-**WHAT IS STILL MISSING is the measurement the harness exists for**: the
-object-table diff against a song's background. The scripts reach song select
-and work the option panel, but Start does not confirm a song there - it toggles
-`DOUBLE` - so no song background has been reached yet. `tools/bm3oracle/README.md`
-records where that stands and the two cheapest ways through it.
+**AND THE OBJECT TABLES AGREE.** This is the measurement the harness exists
+for: read what the arcade's own engine created for a song's background, run the
+same scene through `ez2/bm3.c`, and compare field by field.
+
+| scene | the arcade's engine | this port |
+|-------|--------------------|-----------|
+| `MEM/HUNYAKO` | record 58, endframe 180, (0,0), scale 64x64, alpha 16 | record 58, endframe 180, (0,0), scale 64x64, alpha 16 |
+| `BG/DJKONAMI` | record 6, endframe 20, (0,0), scale 64x64, alpha 16 | the same |
+| `BG/DJKONAMI` | record 210, endframe 720, (0,70), scale 64x64, alpha 16 | the same |
+
+Identify scenes by their CELL TABLE, not their anim table. Anim tables are
+shared wholesale - the first sixteen records of 114 scenes are identical, being
+the standard two-frame flipbook header - so an anim match means nothing. Cell
+tables are near-unique: `MEM/HUNYAKO` has exactly one candidate on the disc.
+Matching on anims first sent me chasing a disagreement in `COMMON/BALL` that
+was only ever a misidentification.
+
+**WHAT TOOK SIX RUNS TO SEE: THE MACHINE WANTS TWO COINS.** The screen says so -
+`1P PLAY 2 coin(s)` - and with one coin in it sits on an option panel that
+looks exactly like song select, where Start toggles `DOUBLE` and the pedal
+toggles `TRANSLUCENT`. Every button theory was wrong; the machine was simply
+never in credit.
+
+### THE FRAME AN OBJECT IS DRAWN AT IS NOT THE ONE IT STORES
+
+`FUN_80009340` takes a copy of the frame counter BEFORE it advances it and
+hands that copy to the compositor, so the stored counter always runs one ahead
+of the picture. Drawing with the stored value put every animation in the
+library one frame early. 369 of the 498 scenes render differently once it is
+right.
+
+And a REVERSED object does not count down. The counter still climbs; the drawn
+index is mirrored, `endframe - frame - 1`. That reaches the same pictures in
+the opposite order while keeping one end-of-run test for both directions, and
+a renderer that decrements instead shows a different frame every time.
+
+Both came out of a frame-exact comparison against the running machine, and
+neither is visible in a still - the picture is *a* frame of the right
+animation either way.
+
+**AND THERE IS NO DIMNESS DIFFERENCE**, which is what the comparison was
+started to look into. Measured over the background area of a matched frame the
+port is 2.8% BRIGHTER than the arcade, flat regions agree to within one level
+of 255, and the disagreement is entirely the animation phase above. The
+impression of dimness came from the side-by-side: an arcade frame carries the
+play field's dark panels across the top and bottom and a note lane down each
+side, which makes the whole thumbnail read darker than the background it is
+covering.
+
+**A caveat on the harness.** A snapshot taken in MAME's frame-done callback is
+the frame just presented, while a memory read in the same callback is the state
+after that frame's update. The two are one frame apart, so an object's stored
+counter and the picture beside it do not correspond directly; expect the
+pictures to line up one index away from where the arithmetic says.
+
+### A MISS IS A NOTE THAT WENT UNHIT, AND NOTHING ELSE
+
+What reaches the background is a mask of notes the player did not take
+(`FUN_8007a638`'s third argument), and a miss RESTARTS the current group-3
+thread - it does not advance it, which is the one place the miss stepper
+differs from the hit stepper. A scene's reaction is usually full-screen, so
+restarting it too often makes it flash instead of play.
+
+`EZ2_J_FAIL` is a key pressed where no note was, and an instalment of a hold
+let go. Both are EZ2 ideas that beatmania III has no notion of, and counting
+them as misses fired the reaction several times a second.
 
 ### Two traps worth keeping
 
@@ -726,6 +798,119 @@ records where that stands and the two cheapest ways through it.
 - **A screenshot belongs before `ezPresent`, not after.** The swap leaves the
   back buffer undefined, so a shot taken after it is black however much was
   drawn. Every other path in `ez2bga` already did it in that order.
+
+## 8.3 THE BACKGROUND CHANGES SEVERAL TIMES A SONG - AND THIS PORT NEVER SWITCHES IT
+
+A song does not have *a* background. 274 of the 312 song-table entries carry a
+SCHEDULE instead of a scene path, and the engine walks it as the measure counter
+climbs, throwing the current background away and picking a new one each time it
+passes an entry. `RUGGED ASH` changes at measures 0, 9, 17, 24, 34 and 44;
+`I LIVE JUST 4U` changes every four bars, seven times. This port picks one scene
+per song at import and shows it from beginning to end, which is the whole of the
+owner's report that "most songs never change from the first scene they load".
+
+It also explains the other half of that report. `BRILLIANT 2U` draws `MEM/TOTAL`,
+a mosaic that tiles one animated cell at two scales - authored, and verified
+member by member: every nested instance draws exactly one cell, the right one
+for its frame. It only looks like "all of its scenes at once" because it is on
+screen for four minutes when the arcade would have replaced it after eight bars.
+
+**The song-table entry.** The BGA sub-record sits at `entry + 0x20`
+(`TABLE_BASE - 8 + n * 0x3c + 0x20`, the numbering `bm3extract.py` already uses):
+
+| offset | meaning |
+|-------:|---------|
+| `+0x00` | the authored scene path, or zero - 38 songs |
+| `+0x04` | the CHANGE SCHEDULE, or zero - the other 274 |
+| `+0x08`, `+0x0c` | a movie, checked before either |
+| `+0x10` | the selector struct `FUN_80079b04` reads |
+
+**The schedule** is a list of 8-byte records, `{s16 measure, u16 selector, u16,
+u16}`, ending at a negative measure. `FUN_8007a700` compares the running measure
+against the head and `FUN_80079ed0` consumes one entry (`ptr += 8`), stops the
+current scene, advances a FOUR-SLOT VRAM rotation, starts the next and picks the
+one after that.
+
+**WHERE THE SCHEDULES LIVE, AND WHY NOTHING KNEW ABOUT THEM.** At
+`0x801089ac..0x8010cf84` - immediately past the end of the 1 MiB RAM dump every
+other finding in this document came from, and empty at boot because they are
+loaded with the song. `tools/bm3oracle/run.sh schedrun` dumps the region out of
+the running machine while a song plays, which is the only way anything here has
+seen them.
+
+**The pool** is 123 entries at `0x8007a85c`, each `{char *path, u16 intensity,
+u16 mask}` with intensity 1..4. `FUN_80079b04` keeps an entry when
+`mask & (selector & 0xff)` is set, when its intensity falls in the band the
+selector's bits choose - `0x2000` gives 1..1, `0x4000` gives 1..2, neither gives
+2..4 - and when bits `0x100` and `0x200` match exactly. A used scene is marked so
+the same one is not handed out twice.
+
+**BUILT.** Three pieces:
+
+`tools/bm3sched.py` reads the pool out of the executable and the schedules out
+of a dump taken from the running machine, and writes both as JSON.
+`tools/bm3install.py --schedules` resolves each change to a scene - the named
+one for a zero selector, otherwise a stable pick from the eligible set, skipping
+anything that draws nothing and not repeating one within a song - installs each
+into `bga0/`, `bga1/`, ... inside the package, and writes
+`[Bga] Scenes = <when>:<path> ...`. `ez2_bga_add_change` takes them, and
+`ez2_bga_draw` swaps as each one comes due.
+
+**AND `<when>` IS A TIME, NOT A MEASURE - BARS ARE NOT EVENLY SPACED.** The
+schedule counts measures and the port used to place them by dividing the
+elapsed time by one bar of the header BPM. That is only the truth on a song
+whose tempo never moves. bmson carries the bar lines one at a time in `lines`,
+and on `The Least 100 sec` there are **109 of them, from 0.1 to 4 beats long**:
+its last change came out twenty seconds late and two of them fell past the end
+of the music, so they never happened at all. Swept over the bank, **15 of the
+241 scheduled songs were more than two seconds out and three had a change past
+the end**, the worst by 34 seconds on a 68-second song.
+
+So the importer times every measure against the song's own bar lines
+(`bmson2ez.bar_line_seconds`) and writes seconds with a trailing `s` -
+`28.915s:bga3/INDEX.IDX`. `ez2/usersongs.c` reads both spellings and
+`ez2_usersong_scene.seconds` is negative when the entry gave a measure, which
+is what every package written before 2026-09-15 carries; play.c then falls back
+to the old multiply and says so on the console. **An installed bank is brought
+up to date by re-running `bm3install.py --schedules`** - it re-resolves and
+re-installs the scenes over the existing packages and rewrites the line, in
+minutes rather than the hours a full `bm3import.py` costs. A measure past the
+last bar line - the bmson stops listing bars where the chart stops, and a few
+songs schedule a change beyond that - is extrapolated from the last spacing
+rather than left in the other unit.
+
+Two things fall out of timing them properly. **Consecutive changes to the same
+scene are one change**: the schedules name a path again at the next measure or
+two - `The Least 100 sec` names one at measures 2, 10 and 19 - and once those
+land 0.2 seconds apart, re-opening the scene means three full page loads that
+each take longer than the gap. `bm3install.schedule_line` keeps the first.
+**And the first change is the scene already open**, because `Scene` is written
+from it; play.c skips a leading entry that names what it has just opened rather
+than loading it twice.
+
+**AND "SKIPPING ANYTHING THAT DRAWS NOTHING" IS FOR THE POOL ONLY.** The
+alive-list veto in `resolve_schedule` was applied to every candidate, a NAMED
+scene included - and a named change has no alternative to fall back to, so
+vetoing it does not substitute anything, it deletes the change. `The Least 100
+sec` names `FINAL/V149_A..D`, none of which is in the generic pool, and all ten
+of its named changes were being dropped; across the bank the veto was silently
+deleting **695 of 2,090 changes** (5.8 a song instead of 8.7). The filter now
+applies only where there is a pool to pick from.
+
+**A CHANGE COSTS NOTHING AT THE MOMENT IT HAPPENS.** A scene is a hundred
+milliseconds or more to open - four megabytes of LZSS to inflate, convert and
+upload per page - and a song does this up to thirty-one times, so the next scene
+is opened the moment the current one starts and its pages are brought in ONE PER
+FRAME (`ez2_bm3_scene_open_deferred` / `..._load_step`), the same way this file
+already prefetches a `.str` record's textures. The swap itself is a pointer, and
+it is held back until the new scene is whole: a background with holes in it is
+worse than the old one staying a moment longer.
+
+Measured on `RUGGED ASH`: six backgrounds, changing at measures 0, 9, 17, 24, 34
+and 44. `ez2bga --changes 0:a,8:b --bar-seconds S --trace` drives the mechanism
+without a song (and `--changes 2.25s:b` the timed spelling); the `bm3_change`
+and `bm3_change_timed` ctests hold both. In a real run,
+`EZ2_BGA_TRACE=1 ez2play ...` prints each change as it lands.
 
 ## 9. The songs - the BM3 bank on the wheel
 
