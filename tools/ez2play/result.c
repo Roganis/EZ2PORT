@@ -1129,6 +1129,9 @@ int run_total_result(const char *root, const char *mode_name,
 int run_game_over(const char *root, const char *mode_name,
                          int frame_limit, const char *shot)
 {
+    int mrc = run_screen_spec(root, mode_name, "gameover.ini", frame_limit, shot);
+    if (mrc >= 0)
+        return mrc;
     g_screen = "gameover"; trace_screen();
     char path[2048], snd[2048];
     ez2_bga_clip *clip = 0;
@@ -1214,6 +1217,9 @@ int run_game_over(const char *root, const char *mode_name,
 int run_ending(const char *root, const char *mode_name,
                       int frame_limit, const char *shot)
 {
+    int mrc = run_screen_spec(root, mode_name, "ending.ini", frame_limit, shot);
+    if (mrc >= 0)
+        return mrc;
     g_screen = "ending"; trace_screen();
     char path[2048];
     ez2_bga_clip *first = 0, *second = 0;
@@ -1298,6 +1304,9 @@ int run_ending(const char *root, const char *mode_name,
 int run_warning_short(const char *root, int frame_limit,
                              const char *shot)
 {
+    int mrc = run_screen_spec(root, 0, "warningshort.ini", frame_limit, shot);
+    if (mrc >= 0)
+        return mrc;
     g_screen = "warningshort"; trace_screen();
     char path[2048];
     ez2_bga_clip *clip = 0;
@@ -1341,6 +1350,9 @@ int run_warning_short(const char *root, int frame_limit,
  * is loaded and never drawn by the matched update. SCREEN-AUDIT.md 1.1. */
 int run_warning(const char *root, int frame_limit, const char *shot)
 {
+    int mrc = run_screen_spec(root, 0, "warning.ini", frame_limit, shot);
+    if (mrc >= 0)
+        return mrc;
     g_screen = "warning"; trace_screen();
     char path[2048];
     ez2_bga_clip *clip = 0;

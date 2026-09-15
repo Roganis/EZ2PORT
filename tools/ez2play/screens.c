@@ -1,0 +1,219 @@
+/* ez2play/screens.c - the manifest screens: one runner for every flavour
+ * screen that is a clip, a timer and a key (ez2/screenspec.h, MODDING.md 2.4).
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../../LICENSE.
+ *
+ * The manifest says WHAT: the clips by family, their cells and offsets, the
+ * sounds, and the phases with their ticks and keys. This says HOW, once, the
+ * way the six C screens it replaces did: a black frame, the phase's clip at
+ * its age (or its last frame held), the credit plate where the manifest asks
+ * for it, a fade-out when the phase says so, START or any play key read only
+ * after the phase's minimum, and the frame pacer between frames. The C
+ * screens remain as the fallback for a tree with no screens/ folder, and
+ * they are what the manifests were transcribed from - the addresses are in
+ * the .ini files' own comments. */
+#include "ez2play.h"
+
+#include "../../ez2/screenspec.h"
+#include "../../ez2/util.h"
+
+/* The family a mode's variant paths are picked by: cv2, catch, radio or
+ * the default. */
+static const char *family_of(const char *mode_name)
+{
+    ez2_mode m = mode_name ? ez2_mode_from_name(mode_name) : EZ2_MODE_UNKNOWN;
+
+    if (m == EZ2_MODE_CV2)   return "cv2";
+    if (m == EZ2_MODE_CATCH) return "catch";
+    if (m >= EZ2_MODE_5RADIO && m <= EZ2_MODE_14RADIO) return "radio";
+    return "";
+}
+
+/* The default manifest beside the executable, then the FIRST theme that
+ * carries one overlays its art (ez2/theme.h; a theme's timing keys are
+ * refused by the reader and counted). */
+static int load_spec(const char *file, ez2_screen_spec *spec)
+{
+    char path[2048], rel[300];
+    int i;
+
+    snprintf(path, sizeof path, "%s/screens/%s", g_exe_dir[0] ? g_exe_dir : ".", file);
+    if (!ez2_screenspec_load(path, spec))
+        return 0;
+    snprintf(rel, sizeof rel, "screens/%s", file);
+    for (i = 0; i < ez2_theme_count(); i++) {
+        if (ez2_theme_find_in(i, rel, path, sizeof path)) {
+            int applied = ez2_screenspec_overlay(path, spec);
+            printf("theme: %s - %d art key%s applied%s\n", path, applied,
+                   applied == 1 ? "" : "s",
+                   spec->refused ? " (timing keys ignored: a theme may not change them)" : "");
+            break;
+        }
+    }
+    return 1;
+}
+
+/* A sound the manifest names as the ctor does (.wav) where the tree ships
+ * .ssf - the same spelling gap every C screen bridged by hand. */
+static EzSound *open_sound(const char *root, const char *ref)
+{
+    char path[2048], alt[EZ2_SCREEN_PATH + 8];
+    size_t n;
+
+    if (!ref || !ref[0])
+        return 0;
+    if (ez2_vfs_resolve(root, ref, path, sizeof path))
+        return ezSoundLoad(path);
+    n = strlen(ref);
+    if (n > 4 && ez2_ci_equal(ref + n - 4, ".wav")) {
+        snprintf(alt, sizeof alt, "%.*s.ssf", (int)(n - 4), ref);
+        if (ez2_vfs_resolve(root, alt, path, sizeof path))
+            return ezSoundLoad(path);
+    }
+    return 0;
+}
+
+int run_screen_spec(const char *root, const char *mode_name, const char *file,
+                    int frame_limit, const char *shot)
+{
+    ez2_screen_spec spec;
+    ez2_bga_clip *clip[EZ2_SCREEN_CLIPS] = { 0 };
+    EzSound *snd[EZ2_SCREEN_SOUNDS] = { 0 };
+    const char *fam = family_of(mode_name);
+    ez2_mode m = mode_name ? ez2_mode_from_name(mode_name) : EZ2_MODE_UNKNOWN;
+    int i, opened = 0, frames = 0, age = 0, phase = 0, level = 255, fading = 0;
+    int rc;
+
+    if (!load_spec(file, &spec))
+        return -1;                                  /* no manifest: the caller's C */
+
+    g_screen = spec.name[0] ? spec.name : "clip"; trace_screen();
+
+    for (i = 0; i < spec.nclip; i++) {
+        const ez2_screen_clip *c = &spec.clip[i];
+        const char *ref = ez2_screen_variant_path(c->path, c->npath, fam);
+        char path[2048];
+        int k;
+
+        if (!ref || !ez2_vfs_resolve(root, ref, path, sizeof path) ||
+            (clip[i] = ez2_bga_clip_open(path)) == 0)
+            continue;
+        opened++;
+        for (k = 0; k < c->ncell; k++) {
+            char img[EZ2_SCREEN_PATH + 16];
+            /* %02d is the mode's index + 1 (modetext01..12); a cell with
+             * no pattern is stored as written. Game-relative, straight to
+             * set_texture: its ezTextureLoad resolves case AND the
+             * .bmp -> .abm fallback, which ez2_vfs_resolve cannot. */
+            if (strstr(c->cell[k].path, "%02d")) {
+                if ((int)m < 0)
+                    continue;
+                snprintf(img, sizeof img, c->cell[k].path, (int)m + 1);
+            } else {
+                snprintf(img, sizeof img, "%s", c->cell[k].path);
+            }
+            ez2_bga_clip_set_texture(clip[i], c->cell[k].layer, 0, img);
+        }
+    }
+    if (opened == 0) {
+        printf("(%s: clip missing - skipped)\n", spec.name);
+        return 1;
+    }
+    for (i = 0; i < spec.nsound; i++)
+        snd[i] = open_sound(root, ez2_screen_variant_path(spec.sound[i].path,
+                                                          spec.sound[i].npath, fam));
+
+    /* the first phase's sound starts with the screen */
+    if (spec.phase[0].sound > 0 && snd[spec.phase[0].sound - 1])
+        ezSoundPlay(snd[spec.phase[0].sound - 1], spec.sound[spec.phase[0].sound - 1].loop);
+
+    while (ezPlatformPump()) {
+        const ez2_screen_phase *ph = &spec.phase[phase];
+        const ez2_screen_clip *pc = ph->clip > 0 ? &spec.clip[ph->clip - 1] : 0;
+        ez2_bga_clip *cur = ph->clip > 0 ? clip[ph->clip - 1] : 0;
+        int n = cur ? ez2_bga_clip_frames(cur) : 0;
+        EzInputEvent ev[32];
+        int nev, k, pressed = 0, ended = 0, leave = 0, done;
+
+        if (frame_limit >= 0 && frames >= frame_limit)
+            break;
+
+        ezBeginFrame();
+        fill_screen(0xff000000);
+        if (cur && n > 0 && (!fading || level > 0)) {
+            int f = age;
+            if (f >= n)
+                f = pc->hold ? n - 1 : f;
+            ez2_bga_clip_draw_at(cur, f, pc->x, pc->y);
+        }
+        if (spec.credit)
+            credit_plate_draw(root);
+        if (fading)
+            draw_fade(level > 0 ? level : 0);
+        ezEndFrame();
+        if (frame_limit > 0 && frames == frame_limit - 1)
+            take_shot(shot);
+        ezPresent();
+        frames++;
+        age++;
+
+        nev = menu_events(ev, 32, TT_NONE);
+        if (spec.coins)
+            credit_pump(ev, nev);
+        for (k = 0; k < nev; k++) {
+            if (ph->press == EZ2_SCREEN_PRESS_PLAYKEY && any_play_key(&ev[k]))
+                pressed = 1;
+            else if (ph->press == EZ2_SCREEN_PRESS_START && ev[k].down &&
+                     ev[k].channel == EZ_IN_START)
+                pressed = 1;
+        }
+
+        done = !cur || n <= 0 || age >= n;
+        if (!fading) {
+            if (ph->end_done && done && age >= ph->min_ticks)
+                ended = 1;
+            if (ph->end_ticks > 0 && age >= ph->end_ticks)
+                ended = 1;
+            if (ph->end_coin && g_credit.have != 0)
+                ended = 1;
+            if (pressed && age > ph->min_ticks) {
+                if (ph->press_leaves)
+                    leave = 1;
+                else
+                    ended = 1;
+            }
+            if (ph->fade_at > 0 && age >= ph->fade_at)
+                fading = 1;
+            if (ended && !leave) {
+                if (ph->fade > 0 && ph->fade_at == 0)
+                    fading = 1;                  /* fade in place, picture held */
+                else if (phase + 1 < spec.nphase) {
+                    phase++;
+                    age = 0;
+                    if (spec.phase[phase].sound > 0 && snd[spec.phase[phase].sound - 1])
+                        ezSoundPlay(snd[spec.phase[phase].sound - 1],
+                                    spec.sound[spec.phase[phase].sound - 1].loop);
+                } else {
+                    leave = 1;
+                }
+            }
+        }
+        if (fading) {
+            level -= ph->fade > 0 ? ph->fade : 255;
+            if (level <= 0)
+                leave = 1;
+        }
+        if (leave) {
+            take_shot(shot);                     /* the screen's last frame */
+            break;
+        }
+        frame_pace();
+    }
+    rc = ezPlatformPump();
+    for (i = 0; i < EZ2_SCREEN_SOUNDS; i++)
+        if (snd[i]) { ezSoundStop(snd[i]); ezSoundFree(snd[i]); }
+    for (i = 0; i < EZ2_SCREEN_CLIPS; i++)
+        ez2_bga_clip_free(clip[i]);
+    return rc;
+}
