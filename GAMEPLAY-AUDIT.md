@@ -493,13 +493,28 @@ noting that the same channel drives the SONG SELECT wheel +1
 the same physical scratch motion; that is the cabinet's behaviour, not a
 transcription slip, and the port reproduces it.
 
-### 17. P2 NAME ENTRY DOES NOT EXIST - open
+### 17. P2 NAME ENTRY - CLOSED 2026-09-15: the original never runs it
 
-`run_name_entry` is one side. The original runs both, keyed by `a`/`b`, with
-two 50-byte record tables (`this+0x20cc` and `this+0x85e04`), the second
-written only when `f85df8 != 0` - the duo flag - and the per-side mirrored
-step above. Nothing here is unknown; it is unbuilt, and it lands with the
-rest of the two-player work alongside finding 14's battle transfer.
+The finding as first filed read the ranking director's second record table
+(`this+0x85e04`, written under the duo flag `f85df8`) as a P2 name entry the
+port had not built. That was wrong about the cabinet. **In a two-player
+credit neither player enters a name and neither score is saved** - the
+owner's statement of the cabinet's behaviour, 2026-09-15, and what the
+bytes say once the CALLER is read rather than the director: every runner
+guards the ranking call with `countListA() < 2 && g_1b2ea34 == 0`
+(moderunner.cpp:892, :1023, :1517, ...) and takes the mode-intro arm for
+two players, so the director's duo table is dead on the shipped flow. The
+oracle measured the same: the original's two-player session goes result >
+modeintro > select with no ranking screen of any face (SCREEN-AUDIT.md,
+"THE TWO-PLAYER RESULT IS THE BATTLE RESULT").
+
+The port already does this - main.c's ranking step drops every pending
+write when P2 has joined (`if (!alone) npending = 0;`, no entry and no
+write) - so there is nothing to build. Saving both players' scores would be
+a port EXTENSION of the same kind as the per-player options
+(ez2/playeropts.h): default on, off under `EZ2_FAITHFUL`, with the
+invariant that a solo credit writes exactly what the original writes. It
+is not scheduled.
 
 ## Seventh pass, 2026-08-31: the RANKING screen
 
