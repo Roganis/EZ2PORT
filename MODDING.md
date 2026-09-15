@@ -258,7 +258,13 @@ theme's `.str.json`, which a running `ez2play --theme DIR` reloads in
 place; Export writes the binary `.str` beside it. Two fixes came with it:
 a theme's clip now finds the game's textures at the same relative place
 (before, a theme's InsertCoin clip drew with none), and `ez2bga` takes
-`--theme DIR`.
+`--theme DIR`. The same page opens a `.scr` SCENE in its scene mode: the
+ten sections as rows on a tick axis (a frame at 60 Hz), the events as
+markers with their tick, type, name and a flag's or cloth's decoration
+bytes, a picker over the scene folder's clips, the preview at any second;
+Save writes `<theme>/<game path>.scr.json` and the port plays it in the
+scene's place, its clips found beside the original (the scene loader's
+theme fallback).
 
 * Timeline, layer stack, keyframe drag, texture picker, live preview
   through the port's own renderer (so the sixteen combiner recipes are

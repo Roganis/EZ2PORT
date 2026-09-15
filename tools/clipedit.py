@@ -7,6 +7,7 @@ Part of the EZ2DECOMP port. See ../LICENSE.
 
     python3 tools/clipedit.py --root "/path/to/Final EX" --theme ~/.config/ez2port/themes/mine \\
                               "system\\title\\Common\\InsertCoin.str" [--port 8765]
+    python3 tools/clipedit.py --root ... --theme ... "bg\\Complex\\Complex.scr"     # a SCENE
 
 Opens http://127.0.0.1:8765/ - a timeline with the layers as rows and the
 keyframes as markers (drag one along the timeline to move it, click to edit
@@ -16,6 +17,14 @@ with a picker over the clip's folder, and a preview of any frame rendered by
 is what the port draws. Save writes `<theme>/<game path>.str.json`, which
 a running `ez2play --theme <theme>` (with F12's inspector) reloads in place
 within half a second; Export writes the binary `.str` beside it.
+
+A `.scr` SCENE opens the same page in its scene mode: the ten sections as
+rows on a tick axis (a tick is a frame at 60 Hz), the events as markers -
+drag, click to edit its tick, type, name and the decoration bytes of a flag
+or cloth record, shift-click a row to add a clip record - a picker over the
+scene folder's clips, and the preview at any second from `ez2bga`. Save
+writes `<theme>/<game path>.scr.json`, which the port plays in the scene's
+place (its clips stay the game's, beside the original).
 
 No dependency beyond Python 3 and a browser: the page is served by this
 script, the conversions are `ez2asset to-json / from-json`, the preview is
@@ -69,6 +78,7 @@ class State:
         self.rel = a.clip.replace("\\", "/").strip("/")
         if self.rel.lower().endswith(".json"):
             self.rel = self.rel[:-5]
+        self.is_scene = self.rel.lower().endswith(".scr")
         self.game_file = resolve_ci(self.root, self.rel)
         self.theme_json = os.path.join(self.theme, *self.rel.split("/")) + ".json"
         self.theme_str = os.path.join(self.theme, *self.rel.split("/"))
@@ -97,7 +107,7 @@ class State:
         self.doc = doc
         # prove it parses back, the way the port will read it
         chk = subprocess.run([self.asset, "from-json", self.theme_json,
-                              os.path.join(self.scratch, "check.str")],
+                              os.path.join(self.scratch, "check.scr" if self.is_scene else "check.str")],
                              capture_output=True, text=True)
         return chk.returncode == 0, (chk.stderr or chk.stdout).strip()
 
@@ -115,8 +125,12 @@ class State:
         with open(scratch_json, "w", encoding="utf-8") as f:
             json.dump(doc, f)
         shot = os.path.join(self.scratch, "preview.bmp")
-        cmd = [self.bga, "--root", self.root, "--theme", self.scratch, "--theme", self.theme,
-               scratch_json, "--frame", str(frame), "--shot", shot]
+        if self.is_scene:
+            cmd = [self.bga, "--root", self.root, "--theme", self.scratch, "--theme", self.theme,
+                   "--scene", scratch_json, "--at", "%.4f" % (frame / 60.0), "--shot", shot]
+        else:
+            cmd = [self.bga, "--root", self.root, "--theme", self.scratch, "--theme", self.theme,
+                   scratch_json, "--frame", str(frame), "--shot", shot]
         env = dict(os.environ, SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy")
         out = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=60)
         if out.returncode != 0 or not os.path.exists(shot):
@@ -125,15 +139,18 @@ class State:
             return f.read(), ""
 
     def textures(self):
-        """Texture files beside the clip - the theme's folder and the game's."""
+        """Files a record may name beside the clip or scene - the theme's folder
+        and the game's: textures for a clip, clips (and textures) for a scene."""
         names = set()
+        kinds = ("str", "abm", "bmp") if self.is_scene else ("abm", "bmp", "dds", "png")
         for d in (os.path.dirname(self.theme_json),
                   os.path.dirname(self.game_file) if self.game_file else None):
             if d and os.path.isdir(d):
                 for n in os.listdir(d):
-                    if n.lower().rsplit(".", 1)[-1] in ("abm", "bmp", "dds", "png"):
+                    if n.lower().rsplit(".", 1)[-1] in kinds:
                         names.add(n)
-        return sorted(names, key=str.lower)
+        # a scene's picker leads with the clips its records name
+        return sorted(names, key=lambda n: (not n.lower().endswith(".str"), n.lower()))
 
 
 PAGE = r"""<!doctype html>
@@ -171,52 +188,64 @@ PAGE = r"""<!doctype html>
 <div id="props"></div>
 <div id="status">ready</div>
 <script>
-let doc=null, sel={layer:0,key:-1}, drag=null, playing=false, previewTimer=null, dirty=false;
+let doc=null, sel={layer:0,key:-1}, drag=null, playing=false, previewTimer=null, dirty=false, scene=false;
 const KEYFIELDS=["framenum","frametype","pos","uv0","uv1","quad","texture_id","anim_type","anim_delta","rotation","color","src_blend","dst_blend","stage_mode"];
+const EVFIELDS=["tick","type","name","deco"];
+/* SCENE MODE: the ten sections stand in for the layers, the events for the
+   keys, and a tick (a frame at 60 Hz) for a frame. rows() / keysOf() /
+   frameOf() are the one seam; everything else is shared. */
+function rows(){return scene?doc.sections:doc.layers;}
+function keysOf(i){return scene?doc.sections[i]:doc.layers[i].keys;}
+function frameOf(k){return scene?(k.tick||0):(k.framenum||0);}
+function setFrame(k,f){if(scene)k.tick=f;else k.framenum=f;}
+function totalFrames(){if(!scene)return Math.max(1,doc.frame_count||1);let m=0;doc.sections.forEach(s=>s.forEach(e=>{m=Math.max(m,e.tick||0);}));return m+600;}
 async function load(){
-  const r=await fetch("/clip"); const j=await r.json(); doc=j.json;
-  document.getElementById("title").textContent=j.path;
-  const fr=document.getElementById("frame"); fr.max=Math.max(1,(doc.frame_count||1)-1);
+  const r=await fetch("/clip"); const j=await r.json(); doc=j.json; scene=(doc.format==="scr");
+  document.getElementById("title").textContent=j.path+(scene?"  (scene: ticks at 60 Hz)":"");
+  const fr=document.getElementById("frame"); fr.max=Math.max(1,totalFrames()-1);
   renderLayers(); renderTimeline(); renderProps(); preview();
 }
 function st(s,ok=true){const e=document.getElementById("status");e.textContent=s;e.style.color=ok?"#9c9":"#f88";}
 function renderLayers(){
-  const el=document.getElementById("layers"); el.innerHTML="<h4>layers</h4>";
-  doc.layers.forEach((L,i)=>{const d=document.createElement("div");d.className="l"+(i===sel.layer?" sel":"");
-    d.textContent=`${i}: ${L.textures.length} tex, ${L.keys.length} keys`;
+  const el=document.getElementById("layers"); el.innerHTML=scene?"<h4>sections</h4>":"<h4>layers</h4>";
+  rows().forEach((L,i)=>{const d=document.createElement("div");d.className="l"+(i===sel.layer?" sel":"");
+    d.textContent=scene?`${i}: ${L.length} events`:`${i}: ${L.textures.length} tex, ${L.keys.length} keys`;
     d.onclick=()=>{sel={layer:i,key:-1};renderLayers();renderTimeline();renderProps();};el.appendChild(d);});
+  if(scene)return;
   const b=document.createElement("button");b.textContent="+ layer";b.style.marginTop="8px";
   b.onclick=()=>{doc.layers.push({textures:[],keys:[]});dirty=true;renderLayers();renderTimeline();};el.appendChild(b);
   const b2=document.createElement("button");b2.textContent="- layer";b2.style.marginLeft="6px";
   b2.onclick=()=>{if(doc.layers.length>1){doc.layers.splice(sel.layer,1);sel={layer:0,key:-1};dirty=true;renderLayers();renderTimeline();renderProps();}};el.appendChild(b2);
 }
 function tlGeom(){const c=document.getElementById("timeline");const w=c.parentElement.clientWidth;c.width=w;
-  return {c,w,left:40,rowH:Math.max(14,Math.min(28,(c.height-30)/Math.max(1,doc.layers.length))),frames:Math.max(1,doc.frame_count||1)};}
+  return {c,w,left:40,rowH:Math.max(14,Math.min(28,(c.height-30)/Math.max(1,rows().length))),frames:totalFrames()};}
 function xOf(g,f){return g.left+(f/g.frames)*(g.w-g.left-10);}
 function fOf(g,x){return Math.max(0,Math.min(g.frames-1,Math.round((x-g.left)/(g.w-g.left-10)*g.frames)));}
 function renderTimeline(){
   const g=tlGeom(), ctx=g.c.getContext("2d"); ctx.fillStyle="#111";ctx.fillRect(0,0,g.w,g.c.height);
   ctx.strokeStyle="#333"; for(let f=0;f<=g.frames;f+=Math.max(1,Math.round(g.frames/12))){const x=xOf(g,f);ctx.beginPath();ctx.moveTo(x,20);ctx.lineTo(x,g.c.height);ctx.stroke();ctx.fillStyle="#666";ctx.fillText(f,x+2,12);}
-  doc.layers.forEach((L,i)=>{const y=25+i*g.rowH+g.rowH/2; ctx.fillStyle=i===sel.layer?"#9ab":"#666";ctx.fillText(i,6,y+4);
+  rows().forEach((L,i)=>{const y=25+i*g.rowH+g.rowH/2; ctx.fillStyle=i===sel.layer?"#9ab":"#666";ctx.fillText(i,6,y+4);
     ctx.strokeStyle=i===sel.layer?"#345":"#222";ctx.beginPath();ctx.moveTo(g.left,y);ctx.lineTo(g.w-10,y);ctx.stroke();
-    L.keys.forEach((k,j)=>{const x=xOf(g,k.framenum||0);ctx.fillStyle=(i===sel.layer&&j===sel.key)?"#ff8":(k.frametype?"#8bd":"#6c9");
+    keysOf(i).forEach((k,j)=>{const x=xOf(g,frameOf(k));ctx.fillStyle=(i===sel.layer&&j===sel.key)?"#ff8":(scene?({clip:"#6c9",loop:"#6cf",control:"#c66",flag:"#fc6",cloth:"#c9f"}[k.type]||"#999"):(k.frametype?"#8bd":"#6c9"));
       ctx.beginPath();ctx.moveTo(x,y-6);ctx.lineTo(x+5,y);ctx.lineTo(x,y+6);ctx.lineTo(x-5,y);ctx.closePath();ctx.fill();});});
   const cur=+document.getElementById("frame").value; ctx.strokeStyle="#f55";ctx.beginPath();ctx.moveTo(xOf(g,cur),18);ctx.lineTo(xOf(g,cur),g.c.height);ctx.stroke();
 }
 function hit(ev){const g=tlGeom();const r=g.c.getBoundingClientRect();const x=ev.clientX-r.left,y=ev.clientY-r.top;
-  const li=Math.floor((y-25)/g.rowH); if(li<0||li>=doc.layers.length)return {layer:-1};
-  let best=-1,bd=8; doc.layers[li].keys.forEach((k,j)=>{const d=Math.abs(xOf(g,k.framenum||0)-x);if(d<bd){bd=d;best=j;}});
+  const li=Math.floor((y-25)/g.rowH); if(li<0||li>=rows().length)return {layer:-1};
+  let best=-1,bd=8; keysOf(li).forEach((k,j)=>{const d=Math.abs(xOf(g,frameOf(k))-x);if(d<bd){bd=d;best=j;}});
   return {layer:li,key:best,frame:fOf(g,x)};}
 const tl=document.getElementById("timeline");
 tl.onmousedown=ev=>{const h=hit(ev);if(h.layer<0)return;
-  if(h.key<0&&ev.shiftKey){const L=doc.layers[h.layer];const src=L.keys.length?L.keys[L.keys.length-1]:{framenum:0,frametype:0,pos:[0,0],uv0:[0,0,1,1],uv1:[0,0,1,1],quad:[0,0,0,0,0,0,0,0],texture_id:0,anim_type:0,anim_delta:0,rotation:0,color:[255,255,255,255],src_blend:5,dst_blend:6,stage_mode:0};
-    const k=JSON.parse(JSON.stringify(src));k.framenum=h.frame;L.keys.push(k);L.keys.sort((a,b)=>a.framenum-b.framenum);h.key=L.keys.indexOf(k);dirty=true;}
+  if(h.key<0&&ev.shiftKey){const K=keysOf(h.layer);
+    const src=scene?{tick:0,type:"clip",name:""}:(K.length?K[K.length-1]:{framenum:0,frametype:0,pos:[0,0],uv0:[0,0,1,1],uv1:[0,0,1,1],quad:[0,0,0,0,0,0,0,0],texture_id:0,anim_type:0,anim_delta:0,rotation:0,color:[255,255,255,255],src_blend:5,dst_blend:6,stage_mode:0});
+    const k=JSON.parse(JSON.stringify(src));setFrame(k,h.frame);K.push(k);K.sort((a,b)=>frameOf(a)-frameOf(b));h.key=K.indexOf(k);dirty=true;}
   sel={layer:h.layer,key:h.key}; if(h.key>=0)drag={layer:h.layer,key:h.key}; renderLayers();renderTimeline();renderProps();};
 tl.onmousemove=ev=>{if(!drag)return;const g=tlGeom();const r=g.c.getBoundingClientRect();const f=fOf(g,ev.clientX-r.left);
-  const k=doc.layers[drag.layer].keys[drag.key]; if(k.framenum!==f){k.framenum=f;dirty=true;renderTimeline();renderProps();schedulePreview();}};
-window.onmouseup=()=>{if(drag){const L=doc.layers[drag.layer];const k=L.keys[drag.key];L.keys.sort((a,b)=>a.framenum-b.framenum);sel.key=L.keys.indexOf(k);drag=null;renderTimeline();renderProps();}};
+  const k=keysOf(drag.layer)[drag.key]; if(frameOf(k)!==f){setFrame(k,f);dirty=true;renderTimeline();renderProps();schedulePreview();}};
+window.onmouseup=()=>{if(drag){const K=keysOf(drag.layer);const k=K[drag.key];K.sort((a,b)=>frameOf(a)-frameOf(b));sel.key=K.indexOf(k);drag=null;renderTimeline();renderProps();}};
 function renderProps(){
   const el=document.getElementById("props"); el.innerHTML="";
+  if(scene){renderSceneProps(el);return;}
   const L=doc.layers[sel.layer]; if(!L)return;
   el.insertAdjacentHTML("beforeend","<h4>layer "+sel.layer+" textures</h4>");
   L.textures.forEach((t,i)=>{const d=document.createElement("div");d.className="tex";d.textContent=i+": "+t;
@@ -236,7 +265,23 @@ function renderProps(){
     lab.appendChild(inp);el.appendChild(lab);});
   const del=document.createElement("button");del.textContent="delete key";del.onclick=()=>{L.keys.splice(sel.key,1);sel.key=-1;dirty=true;renderTimeline();renderProps();renderLayers();schedulePreview();};el.appendChild(del);
 }
-function onFrame(){document.getElementById("fnum").textContent=document.getElementById("frame").value;renderTimeline();schedulePreview();}
+function renderSceneProps(el){
+  const K=keysOf(sel.layer); el.insertAdjacentHTML("beforeend","<h4>section "+sel.layer+" - "+K.length+" events</h4>");
+  if(sel.key<0){el.insertAdjacentHTML("beforeend","<div>click a marker; shift-click a row to add a clip record</div>");return;}
+  const k=K[sel.key]; el.insertAdjacentHTML("beforeend","<h4>event "+sel.key+" @ tick "+k.tick+" ("+((k.tick||0)/60).toFixed(2)+" s)</h4>");
+  EVFIELDS.forEach(f=>{if(f==="deco"&&!(k.type==="flag"||k.type==="cloth"))return;
+    const lab=document.createElement("label");lab.textContent=f;let inp;
+    if(f==="type"){inp=document.createElement("select");["control","clip","loop","flag","cloth"].forEach(t=>{const o=document.createElement("option");o.value=t;o.textContent=t;if(k.type===t)o.selected=true;inp.appendChild(o);});
+      inp.onchange=()=>{k.type=inp.value;if((k.type==="flag"||k.type==="cloth")&&!k.deco)k.deco=new Array(28).fill(0);dirty=true;renderTimeline();renderProps();schedulePreview();};}
+    else if(f==="name"){inp=document.createElement("select");const cur=k.name||"";const opts=[""].concat(window.texlist||[]);if(cur&&!opts.includes(cur))opts.push(cur);
+      opts.forEach(n=>{const o=document.createElement("option");o.value=n;o.textContent=n||"(none)";if(n===cur)o.selected=true;inp.appendChild(o);});
+      inp.onchange=()=>{k.name=inp.value;dirty=true;renderLayers();schedulePreview();};}
+    else{inp=document.createElement("input");inp.value=Array.isArray(k[f])?k[f].join(", "):(k[f]===undefined?"":k[f]);
+      inp.onchange=()=>{let v=inp.value.trim();if(f==="deco")v=v.split(",").map(x=>Number(x)|0);else v=Number(v)|0;k[f]=v;dirty=true;renderTimeline();renderProps();schedulePreview();};}
+    lab.appendChild(inp);el.appendChild(lab);});
+  const del=document.createElement("button");del.textContent="delete event";del.onclick=()=>{K.splice(sel.key,1);sel.key=-1;dirty=true;renderTimeline();renderProps();renderLayers();schedulePreview();};el.appendChild(del);
+}
+function onFrame(){const v=document.getElementById("frame").value;document.getElementById("fnum").textContent=scene?(v+" ("+(v/60).toFixed(2)+" s)"):v;renderTimeline();schedulePreview();}
 function schedulePreview(){clearTimeout(previewTimer);previewTimer=setTimeout(preview,250);}
 async function preview(){const f=+document.getElementById("frame").value;
   const r=await fetch("/preview?frame="+f,{method:"POST",body:JSON.stringify(doc)});
@@ -244,7 +289,7 @@ async function preview(){const f=+document.getElementById("frame").value;
 async function save(){const r=await fetch("/save",{method:"POST",body:JSON.stringify(doc)});const t=await r.text();st(t,r.ok);if(r.ok)dirty=false;}
 async function exportStr(){const r=await fetch("/export",{method:"POST"});st(await r.text(),r.ok);}
 function toggle(){playing=!playing;if(playing)tick();}
-function tick(){if(!playing)return;const fr=document.getElementById("frame");fr.value=(+fr.value+1)%(+fr.max+1);onFrame();setTimeout(tick,1000/(doc.fps||60)*4);}
+function tick(){if(!playing)return;const fr=document.getElementById("frame");fr.value=(+fr.value+(scene?30:1))%(+fr.max+1);onFrame();setTimeout(tick,scene?500:1000/(doc.fps||60)*4);}
 fetch("/textures").then(r=>r.json()).then(j=>{window.texlist=j;}).then(load);
 window.onbeforeunload=()=>dirty?"unsaved edits":null;
 window.onresize=renderTimeline;
