@@ -162,6 +162,11 @@ int run_mode_intro(const char *root, const char *mode_name,
 {
     if (!mode_has_intro(mode_name))
         return 1;
+    {
+        int mrc = run_screen_spec(root, mode_name, "modeintro.ini", frame_limit, shot);
+        if (mrc >= 0)
+            return mrc;
+    }
     /* Named for the screen oracle: the original runs this as its own
      * screen (DrawModeIntro, vftable 0x48d444), and the clip helper below
      * would otherwise call it "clip", which the oracle does not count. */
@@ -195,6 +200,10 @@ int run_mode_interlude(const char *root, const char *mode_name,
                               int frame_limit, const char *shot)
 {
     char snd[2048];
+    int mrc = run_screen_spec(root, mode_name, "interlude.ini", frame_limit, shot);
+
+    if (mrc >= 0)
+        return mrc;
 
     if (!ez2_vfs_resolve(root, "system\\modeselect\\ModeIntro.wav",
                          snd, sizeof snd) &&
