@@ -368,6 +368,10 @@ void ezSetProjection(float nearZ, float farZ, float fovRadians);
 EzSound *ezSoundLoad(const char *path);
 void     ezSoundFree(EzSound *s);
 void     ezSoundPlay(EzSound *s, int loop);
+/* Re-read the sound under the SAME handle from another game path - a
+ * manifest re-pointed its role while the screen was up (tools/ez2play/
+ * screens.c). 1 on success, the old data on failure. */
+int      ezSoundReloadFrom(EzSound *s, const char *path);
 void     ezSoundStop(EzSound *s);
 /* The original works in DirectSound units: volume is hundredths of a dB in
  * [-10000, 0] and pan the same range. Keep that so game code is unchanged. */

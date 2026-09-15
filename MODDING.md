@@ -243,7 +243,10 @@ with a file behind it - a theme's `.abm` / `.dds` or the tree's -
 is watched too (polled in slices of 64, since a screen may hold thousands)
 and re-read into the same handle, so every clip cell and screen holding it
 shows the new pixels; a native-text plate or a pixel-built texture has no
-file and is not.
+file and is not. A sound with a file behind it is watched too and re-read
+into its handle under the mixer's lock (a looping song starts over, a
+one-shot is ready for its next play), and a sound role a manifest
+re-points is re-read from the new file the same way.
 
 * A key that toggles, on any screen: layer names, positions, the current
   binding table, the frame counter. Reload the screen manifest and any

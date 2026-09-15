@@ -18,7 +18,9 @@
  * tree's own - is watched too, polled in slices, and re-read into the same
  * handle, so every clip cell and every screen holding it shows the new
  * pixels; a native-text plate or a pixel-built texture has no file and is
- * not.
+ * not. A SOUND with a file behind it is watched the same way and re-read
+ * into its handle - a looping song restarts, a one-shot is ready for its
+ * next play - and a channel that borrowed the old data is unbound.
  *
  * All of this is a port tool: ez2play enables it only outside faithful mode,
  * and with it disabled every hook below is one integer test. The clip player
@@ -55,6 +57,12 @@ void ezInspectSetReloader(int (*reload)(void *clip));
 void ezInspectTextureOpen(void *tex, const char *game_path, const char *file);
 void ezInspectTextureClose(void *tex);
 void ezInspectSetTextureReloader(int (*reload)(void *tex));
+
+/* From the sound loader: every sound with a file behind it, and the
+ * reloader that re-reads one into the same handle. */
+void ezInspectSoundOpen(void *snd, const char *game_path, const char *file);
+void ezInspectSoundClose(void *snd);
+void ezInspectSetSoundReloader(int (*reload)(void *snd));
 
 /* A manifest the screens read (a screens/ ini): watched for the overlay's
  * "changed" note. */

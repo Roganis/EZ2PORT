@@ -35,6 +35,7 @@
  */
 #include "../platform.h"
 #include "../../ez2/scenetrace.h"
+#include "ezinspect.h"
 #include "../../ez2/ssf.h"
 #include "../../ez2/alsadev.h"
 #include "ezwasapi.h"
@@ -90,6 +91,8 @@ struct EzSound {
     /* the scene tracer's (ez2/scenetrace.h): the game path, for the play
      * event - a channel carries its bound sound's */
     char           tpath[512];
+    /* the file it was read from, for the inspector's hot reload */
+    char           file[1024];
 };
 
 static SDL_AudioStream *g_stream;
@@ -598,6 +601,84 @@ static double audio_time_raw_ms(void)
     return ((double)mixed - queued_frames) * 1000.0 / OUT_RATE;
 }
 
+/* THE HOT RELOAD (ezinspect.h): the sound's file read and parsed again -
+ * or another file, when a manifest re-pointed its role - and the sample
+ * data swapped under the mixer's lock into the same handle. A looping song
+ * starts over, a one-shot keeps its state with its cursor clamped; a CHANNEL
+ * that borrowed the old data (ezSoundChannel) is unbound rather than left
+ * pointing into freed memory. 1 on success, the old data on failure. */
+static int sound_reload_from(EzSound *s, const char *file)
+{
+    unsigned char *bytes, *old;
+    ez2_ssf ssf;
+    size_t n, oldsize, i;
+    FILE *f;
+    long sz;
+
+    if (!s || !s->bytes || !file || !file[0])
+        return 0;
+    f = fopen(file, "rb");
+    if (!f)
+        return 0;
+    fseek(f, 0, SEEK_END);
+    sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz <= 0) { fclose(f); return 0; }
+    bytes = (unsigned char *)malloc((size_t)sz);
+    if (!bytes) { fclose(f); return 0; }
+    n = fread(bytes, 1, (size_t)sz, f);
+    fclose(f);
+    if (ez2_ssf_parse(bytes, n, &ssf) != EZ2_SSF_OK) {
+        free(bytes);
+        return 0;
+    }
+    SDL_LockMutex(g_lock);
+    old = s->bytes;
+    oldsize = s->ssf.data ? (size_t)(s->ssf.data - old) + s->frames * (size_t)s->ssf.channels * 2 : 0;
+    for (i = 0; i < (size_t)g_voice_count; i++) {
+        EzSound *ch = g_voices[i];
+        if (ch != s && ch->bytes == 0 && ch->ssf.data &&
+            ch->ssf.data >= old && ch->ssf.data < old + oldsize) {
+            ch->playing = 0;
+            ch->ssf.data = 0;
+            ch->frames = 0;
+        }
+    }
+    s->bytes = bytes;
+    s->ssf = ssf;
+    s->frames = ez2_ssf_frames(&ssf);
+    if (s->loop && s->playing)
+        s->cursor = 0;
+    else if (s->cursor > s->frames)
+        s->cursor = s->frames;
+    SDL_UnlockMutex(g_lock);
+    free(old);
+    SDL_strlcpy(s->file, file, sizeof s->file);
+    return 1;
+}
+
+static int sound_reload(void *handle)
+{
+    EzSound *s = (EzSound *)handle;
+    return s ? sound_reload_from(s, s->file) : 0;
+}
+
+int ezSoundReloadFrom(EzSound *s, const char *path)
+{
+    char resolved[1024];
+
+    if (!s || !path || !path[0])
+        return 0;
+    if (ezPathResolve(path, resolved, (int)sizeof resolved) == 0)
+        SDL_strlcpy(resolved, path, sizeof resolved);
+    if (!sound_reload_from(s, resolved))
+        return 0;
+    ez2_scenetrace_path(resolved, s->tpath, (int)sizeof s->tpath);
+    ezInspectSoundClose(s);
+    ezInspectSoundOpen(s, s->tpath, s->file);
+    return 1;
+}
+
 EzSound *ezSoundLoad(const char *path)
 {
     char resolved[1024];
@@ -634,13 +715,16 @@ EzSound *ezSoundLoad(const char *path)
     s->frames = ez2_ssf_frames(&s->ssf);
     s->cursor = s->frames;          /* stopped */
     s->gain_l = s->gain_r = 1.0f;
+    SDL_strlcpy(s->file, resolved, sizeof s->file);
+    ez2_scenetrace_path(resolved, s->tpath, (int)sizeof s->tpath);
     if (ez2_scenetrace_on()) {
         char q[600], f[640];
-        ez2_scenetrace_path(resolved, s->tpath, (int)sizeof s->tpath);
         ez2_scenetrace_quote(s->tpath, q, (int)sizeof q);
         snprintf(f, sizeof f, "\"path\":%s", q);
         ez2_scenetrace_event("sound_load", f);
     }
+    ezInspectSetSoundReloader(sound_reload);
+    ezInspectSoundOpen(s, s->tpath, s->file);
 
     SDL_LockMutex(g_lock);
     if (g_voice_count == g_voice_cap) {
@@ -677,6 +761,7 @@ void ezSoundFree(EzSound *s)
 
     if (!s)
         return;
+    ezInspectSoundClose(s);
     SDL_LockMutex(g_lock);
     for (i = 0; i < g_voice_count; i++)
         if (g_voices[i] == s) {
