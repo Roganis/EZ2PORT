@@ -41,16 +41,30 @@ static const char *family_of(const char *mode_name)
 int screen_spec_for(const char *file, ez2_screen_spec *spec)
 {
     char path[2048], rel[300];
-    int i;
+    int i, have = 0;
 
-    snprintf(path, sizeof path, "%s/screens/%s", g_exe_dir[0] ? g_exe_dir : ".", file);
-    if (!ez2_screenspec_load(path, spec))
-        return 0;
-    ezInspectWatchManifest(path);
     snprintf(rel, sizeof rel, "screens/%s", file);
+    snprintf(path, sizeof path, "%s/screens/%s", g_exe_dir[0] ? g_exe_dir : ".", file);
+    if (ez2_screenspec_load(path, spec)) {
+        have = 1;
+        ezInspectWatchManifest(path);
+    }
     for (i = 0; i < ez2_theme_count(); i++) {
         if (ez2_theme_find_in(i, rel, path, sizeof path)) {
-            int applied = ez2_screenspec_overlay(path, spec);
+            int applied;
+            /* A SCREEN THE PORT DOES NOT SHIP IS THE THEME'S OWN - a custom
+             * screen its flow file inserts (ez2/flowspec.h) - and the first
+             * theme carrying it is read in FULL, phases and all; a later
+             * theme's copy overlays its art as for any screen. The art-only
+             * rule guards the port's screens, not a theme's. */
+            if (!have) {
+                have = ez2_screenspec_load(path, spec);
+                ezInspectWatchManifest(path);
+                if (have)
+                    printf("theme: %s - a custom screen\n", path);
+                continue;
+            }
+            applied = ez2_screenspec_overlay(path, spec);
             ezInspectWatchManifest(path);
             printf("theme: %s - %d art key%s applied%s\n", path, applied,
                    applied == 1 ? "" : "s",
@@ -58,7 +72,7 @@ int screen_spec_for(const char *file, ez2_screen_spec *spec)
             break;
         }
     }
-    return 1;
+    return have;
 }
 
 /* A sound the manifest names as the ctor does (.wav) where the tree ships
