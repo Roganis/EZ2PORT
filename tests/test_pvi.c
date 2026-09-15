@@ -80,7 +80,13 @@ static const char kSample[] =
     "AniTexture=\"system\\target\\target_circle_\"\r\n"
     "[RubyGauge]\r\n"
     "Enable=1\r\n"
-    "Whatever=3\r\n";
+    "Whatever=3\r\n"
+    "[RubyKeyPanel]\r\n"
+    "Enable=1\r\n"
+    "Coord= 369,375\r\n"
+    "Size= 0,0\r\n"
+    "Bitmap=\"turtle\\T_Panel_2P.bmp\"\r\n"
+    "FailStr=\"turtle\\T_Panel_2p.str\"\r\n";
 
 static void test_sample(void)
 {
@@ -128,6 +134,11 @@ static void test_sample(void)
        does know. */
     check(p.ruby.present && p.ruby.enable,
           "[RubyGauge] is parsed, not skipped");
+    check(p.ruby_key.present && p.ruby_key.enable && p.ruby_key.x == 369 &&
+          p.ruby_key.y == 375 &&
+          strcmp(p.ruby_key.bitmap, "turtle\\T_Panel_2P.bmp") == 0 &&
+          strcmp(p.ruby_key.fail_str, "turtle\\T_Panel_2p.str") == 0,
+          "[RubyKeyPanel], the two Ruby styles' key panel");
     check(p.unknown_sections == 0, "and nothing in the sample is unmodelled");
     check(ez2_pvi_parse("Enable=1\n", 8, &p) == 0, "no [General] is not a .pvi");
 }

@@ -796,7 +796,12 @@ still-open list and from `NEEDS-OWNER.md` item F.
   `NEEDS-OWNER.md` item F: it is a question for the bytes, not the cabinet.)
 - **evidence**: the writers of +0x4f4 and +0x51c in the option steppers
   (the forty-slot table) and in `m42f080` / `m42f1a0`.
-- **status**: open.
+- **status**: answered from the layout, 2026-09-15, no src change needed.
+  The forty pairs start at +0x474, eight bytes each, so +0x4f4 is
+  `opts[0x10].a` and +0x51c is `opts[0x15].a` - the rotate-once option's own
+  word. `GAMEPLAY-AUDIT.md` finding 31 has the whole mechanism; what is
+  still open is the port-side half (finding 6: which song-select item sets
+  option 0x10).
 
 ### Confirm-only: `ResultDirector::f2c40` phases 2/3/5, and `g_1b2ef70`
 

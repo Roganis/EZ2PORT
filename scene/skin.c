@@ -50,6 +50,13 @@ struct ez2_skin {
     ez2_bga_clip *ruby_back;
     EzTexture *ruby_item[8];
     int        ruby_frames;
+    /* [RubyKeyPanel]: the bitmap, and the FailStr chart that hides it while
+     * it plays (Panel::m42d290 @0x42d290 draws the bitmap only when the
+     * chart's refresh says it is idle). */
+    EzTexture *ruby_key;
+    ez2_bga_clip *ruby_fail;
+    int        ruby_fail_active, ruby_fail_fresh;
+    double     ruby_fail_at;
     EzTexture *gauge_back, *gauge_fill;
     EzTexture *target;                   /* target bar frame 0 */
     EzTexture *target_frames[6];         /* target_bar_0..5, the cycling marker */
@@ -215,6 +222,12 @@ ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
         }
     }
     if (s->pvi.key_panel.enable) s->key_panel   = tex(s, s->pvi.key_panel.bitmap);
+    if (s->pvi.ruby_key.enable) {
+        s->ruby_key = tex(s, s->pvi.ruby_key.bitmap);
+        if (s->pvi.ruby_key.fail_str[0])
+            s->ruby_fail = clip(s, s->pvi.ruby_key.fail_str);
+    }
+    s->ruby_fail_active = 0;
     {
         int li;
     
@@ -354,6 +367,8 @@ void ez2_skin_free(ez2_skin *s)
         if (s->light_front[i]) ezTextureFree(s->light_front[i]);
     }
     ez2_bga_clip_free(s->ruby_back);
+    if (s->ruby_key) ezTextureFree(s->ruby_key);
+    ez2_bga_clip_free(s->ruby_fail);
     for (i = 0; i < s->ruby_frames; i++)
         if (s->ruby_item[i]) ezTextureFree(s->ruby_item[i]);
     if (s->gauge_back)  ezTextureFree(s->gauge_back);
@@ -747,6 +762,7 @@ void ez2_skin_tick(ez2_skin *s, double now_ms, const int *lane_down, int lanes)
     s->now  = now_ms;
     if (s->judge_fresh) { s->judge_at = now_ms; s->judge_fresh = 0; }
     if (s->combo_fresh) { s->combo_at = now_ms; s->combo_fresh = 0; }
+    if (s->ruby_fail_fresh) { s->ruby_fail_at = now_ms; s->ruby_fail_fresh = 0; }
     s->frame += (unsigned)dt60;
 
     for (i = 0; i < MAX_LANES && i < lanes; i++) {
@@ -954,6 +970,29 @@ void ez2_skin_draw_bed(ez2_skin *s)
         blit(s->key_panel, (float)s->pvi.key_panel.x, (float)s->pvi.key_panel.y,
              0.0f, 0.0f, 0xffffffff,
              (s->catcher_clip || s->gf) ? 5 : 2, (s->catcher_clip || s->gf) ? 6 : 1);   /* catch and GF: alpha, measured */
+    /* [RubyKeyPanel], drawn right after the key panel as Panel::update2
+     * orders it (m42bbe0 then m42d290 @0x42d290). The FailStr chart sits at
+     * the panel origin and plays once through; while it is on screen the
+     * bitmap is NOT drawn - m42d290 returns after the chart's refresh says
+     * it is still playing. Grade 1/2 starts it, any better grade detaches
+     * it (ez2_skin_on_judge), which puts the bitmap straight back. */
+    if (s->pvi.ruby_key.enable) {
+        int playing = 0;
+
+        if (s->ruby_fail_active && s->ruby_fail) {
+            int n = ez2_bga_clip_frames(s->ruby_fail);
+            int f = (int)((s->now - s->ruby_fail_at) / (1000.0 / 60.0));
+
+            if (n > 0 && f < n) {
+                ez2_bga_clip_draw_at(s->ruby_fail, f, 0.0f, 0.0f);
+                playing = 1;
+            } else
+                s->ruby_fail_active = 0;
+        }
+        if (!playing && s->ruby_key)
+            blit(s->ruby_key, (float)s->pvi.ruby_key.x, (float)s->pvi.ruby_key.y,
+                 0.0f, 0.0f, 0xffffffff, 2, 1);
+    }
     for (li = 0; li < s->pvi.light_count; li++) {
     const struct ez2_pvi_light *lt = &s->pvi.lights[li];
 
@@ -1454,6 +1493,17 @@ void ez2_skin_on_judge(ez2_skin *s, ez2_judgement j, int lane, int timing)
     s->judge_active = (int)j;
     s->judge_at = s->now;
     s->judge_fresh = 1;
+    /* [RubyKeyPanel]'s FailStr: the press flash m42d370 @0x42d370
+     * (src/panelpress.cpp:69) attaches it on game grade 1 or 2 - an unhit
+     * note or the mash band - and attaches NOTHING on any other grade. */
+    if (s->pvi.ruby_key.enable) {
+        if (j == EZ2_J_MISS || j == EZ2_J_FAIL) {
+            s->ruby_fail_active = 1;
+            s->ruby_fail_at = s->now;
+            s->ruby_fail_fresh = 1;
+        } else
+            s->ruby_fail_active = 0;
+    }
     /* Panel::m4280a0 @0x4280a0: with [JudgmentTex] Enable, cell 1 of the
      * attached judgement chart takes the grade's plate - for EVERY grade,
      * not COOL alone (SCREEN-AUDIT.md 5.9).

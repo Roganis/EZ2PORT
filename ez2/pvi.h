@@ -19,8 +19,8 @@
  * value. It is not a reconstruction of the game's tokenizer, and it covers
  * the sections the port DRAWS - the tracks, the key panel, the gauge, the
  * combo and score fonts, the judgement art, the measure line, the target
- * bar, the bombs. Sections it does not model (RubyGauge, PuzzleNote,
- * SpecialNote, Effector, AudienceRating, ...) are skipped by name, never
+ * bar, the bombs, the two Ruby sections. Sections it does not model
+ * (PuzzleNote, SpecialNote, Effector, AudienceRating, ...) are skipped by name, never
  * rejected: a skin the game plays, the port plays.
  *
  * Paths inside are as the file spells them - backslashes, `.bmp` where the
@@ -118,6 +118,19 @@ typedef struct ez2_pvi {
         int  x, y, w, h;
         char bitmap[EZ2_PVI_PATH];
     } key_panel;
+    /* [RubyKeyPanel] - Panel::m4296e0 @0x4296e0: Enable, Coord, Size (read,
+     * never used - the loader is its only reference), Bitmap, FailStr. The
+     * key panel of RubyMix styles 9 and 11, which carry NO [KeyPanel]: the
+     * bitmap sits at Coord (x off the panel origin) and is hidden while the
+     * FailStr chart plays, which the press flash m42d370 @0x42d370 starts on
+     * game grade 1 or 2 (an unhit note, the mash band) and stops on any
+     * better grade. GAMEPLAY-AUDIT.md finding 30. */
+    struct {
+        int  present, enable;
+        int  x, y, w, h;
+        char bitmap[EZ2_PVI_PATH];
+        char fail_str[EZ2_PVI_PATH];
+    } ruby_key;
     ez2_pvi_font max_combo, score;
     struct {                            /* [GrooveGauge] */
         int  present, enable;
