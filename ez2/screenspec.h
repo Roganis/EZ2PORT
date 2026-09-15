@@ -39,15 +39,18 @@
 extern "C" {
 #endif
 
-#define EZ2_SCREEN_CLIPS    16
-#define EZ2_SCREEN_SOUNDS   8
-#define EZ2_SCREEN_TEXTURES 24
-#define EZ2_SCREEN_MOVIES   2
+/* Sized for the song select's role table (screens/select.ini), where a role
+ * is a game path. A spec is ~180 KB: hold it on the heap, never on the stack
+ * (screens.c's screen_spec_reload). */
+#define EZ2_SCREEN_CLIPS    64
+#define EZ2_SCREEN_SOUNDS   24
+#define EZ2_SCREEN_TEXTURES 96
+#define EZ2_SCREEN_MOVIES   4
 #define EZ2_SCREEN_PHASES   4
 #define EZ2_SCREEN_VARIANTS 4
 #define EZ2_SCREEN_CELLS    4
-#define EZ2_SCREEN_PATH     256
-#define EZ2_SCREEN_ROLE     32
+#define EZ2_SCREEN_PATH     224
+#define EZ2_SCREEN_ROLE     128
 
 typedef struct ez2_screen_variant {
     char family[16];                    /* "" = the default */
@@ -133,7 +136,17 @@ int ez2_screenspec_overlay_text(const char *text, size_t n, ez2_screen_spec *spe
 const char *ez2_screen_variant_path(const ez2_screen_variant *v, int n,
                                     const char *family);
 
-/* A role's entry, or 0. Roles compare ignoring case. */
+/* THE FOUR SCREENS THAT STAY IN C (song select, result, ranking / name
+ * entry, test menu) key their roles BY THE GAME PATH THE CODE ASKS FOR -
+ * `[texture.system/songselect/vf/o_scrollcusor.bmp]` - generated from the
+ * code's own literals, so the manifest is a complete table of what the
+ * screen draws and a theme's copy re-points any entry. A path role compares
+ * ignoring case and with `\\` and `/` equal; a `%s` / `%d` in it is part of
+ * the role (the code fills it). ez2_screen_any_ref answers the path for a
+ * literal whatever its kind, or 0 when the manifest has no such role. */
+const char *ez2_screen_any_ref(const ez2_screen_spec *s, const char *literal);
+
+/* A role's entry, or 0. Roles compare ignoring case, `\\` and `/` equal. */
 const ez2_screen_clip    *ez2_screen_clip_get(const ez2_screen_spec *s, const char *role);
 const ez2_screen_sound   *ez2_screen_sound_get(const ez2_screen_spec *s, const char *role);
 const ez2_screen_texture *ez2_screen_texture_get(const ez2_screen_spec *s, const char *role);

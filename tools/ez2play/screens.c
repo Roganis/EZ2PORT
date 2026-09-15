@@ -18,6 +18,8 @@
 #include "../../ez2/screenspec.h"
 #include "../../ez2/util.h"
 
+#include <stdlib.h>
+
 /* The family a mode's variant paths are picked by: cv2, catch, radio or
  * the default. */
 static const char *family_of(const char *mode_name)
@@ -174,10 +176,35 @@ EzSound *screen_sound_open(const ez2_screen_spec *s, const char *root,
     return open_sound(root, screen_sound_ref(s, mode_name, role, fallback));
 }
 
+/* A screen's spec on the heap (a spec is ~180 KB, screenspec.h), replacing
+ * the one a previous visit loaded; null when there is no manifest. */
+ez2_screen_spec *screen_spec_reload(ez2_screen_spec *old, const char *file)
+{
+    ez2_screen_spec *s = (ez2_screen_spec *)malloc(sizeof *s);
+
+    free(old);
+    if (s == 0)
+        return 0;
+    if (!screen_spec_for(file, s)) {
+        free(s);
+        return 0;
+    }
+    return s;
+}
+
+/* The path a C screen should use for a literal it was written with: the
+ * manifest's, when a role keyed by that path exists (screenspec.h), else
+ * the literal itself. */
+const char *screen_role_ref(const ez2_screen_spec *s, const char *literal)
+{
+    const char *p = s ? ez2_screen_any_ref(s, literal) : 0;
+    return p ? p : literal;
+}
+
 int run_screen_spec(const char *root, const char *mode_name, const char *file,
                     int frame_limit, const char *shot)
 {
-    ez2_screen_spec spec;
+    static ez2_screen_spec spec;            /* too big for the stack */
     ez2_bga_clip *clip[EZ2_SCREEN_CLIPS] = { 0 };
     EzSound *snd[EZ2_SCREEN_SOUNDS] = { 0 };
     const char *fam = family_of(mode_name);

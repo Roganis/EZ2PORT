@@ -474,7 +474,10 @@ stands in for `NAME.str`, and the same for `.scr`. The title and the mode
 select name their art by role in `screens/title.ini` and
 `screens/modeselect.ini` (the logo, the prompts, every mode plate with its
 position, every sound), so a theme can restyle them while the code keeps
-their rules.
+their rules. The song select, result, ranking and test menu list every
+asset they draw in `screens/select.ini`, `result.ini`, `ranking.ini` and
+`testmenu.ini`, keyed by the game path; `tools/screenroles.py` regenerates
+those four from the code.
 
 ## Native text
 
