@@ -35,7 +35,16 @@
  * it overwrites the header with pointers - and just as well, because the word
  * is computed with 144 for a type-4/5 record where the engine advances 164. It
  * is short by exactly 20 per such record in 23 of the library's 2,940 section
- * headers.
+ * headers - AND THOSE 23 ARE EVERY SECTION THAT HOLDS SUCH A RECORD (13
+ * files; swept 2026-09-15 for the writer). No section anywhere is summed with
+ * 164, so 144 is not an occasional slip but the authoring tool's one rule,
+ * and the writer below reproduces it unconditionally.
+ *
+ * The two words between the magic and the first section are `{1, 1}` in 279
+ * files and `{1, 0}` in 23 - the engine skips both, nothing here reads them,
+ * and the second one is NOT the arithmetic above (none of the `{1, 0}` files
+ * has a type-4/5 record). They are kept in `head[]` so a file writes back as
+ * it came.
  *
  * ---- what a section IS, read off the sequencer @0x45c6a0 -----------------
  *
@@ -143,6 +152,16 @@ typedef struct ez2_scr_event {
     unsigned int type;                 /* an ez2_scr_rectype */
     int          section;              /* 0..9, or -1 in a headerless file */
     char         name[EZ2_SCR_NAME];   /* "" for a control record */
+    /* A TYPE-4/5 RECORD'S PARAMETERS, bytes +0x08..+0x24 of the record kept
+     * VERBATIM - the flag's or mesh's four values at +0x08..+0x14 and the
+     * blend pair at +0x18/+0x1c as the header comment lays them out, then a
+     * word at +0x20 nothing reads. Raw rather than typed because the two
+     * types disagree on what +0x08 and +0x14 are (float / int), and because
+     * +0x20 is uninitialised memory in the tool that wrote it: 32 records
+     * carry 0xffffffff and three carry a debug-fill pattern (0xbdbdbdbd,
+     * 0xc2c2c2c2, 0x9c9c9c9c). A typed field would have to invent a value
+     * for those and the file would not write back. Zero for types 1-3. */
+    unsigned char deco[28];
 } ez2_scr_event;
 
 typedef struct ez2_scr {
@@ -151,6 +170,10 @@ typedef struct ez2_scr {
     int            has_magic;          /* 0 for the legacy headerless files */
     int            is_vcqf;            /* DJMAX "VCQF" scene - clips are .vce */
     int            section_count[EZ2_SCR_SECTIONS];
+    /* The words after the magic that the loader skips: both for SCR0, the
+     * first only for VCQF (header comment). `{1, 1}` is what a scene built
+     * from nothing should carry - it is what 279 of the 302 files say. */
+    unsigned int   head[2];
 } ez2_scr;
 
 /* 1 if this record names a `.str` clip, 0 if a `.bmp` or a control record. */
@@ -162,6 +185,24 @@ typedef struct ez2_scr {
  * sections. */
 int  ez2_scr_parse(const unsigned char *data, size_t n, ez2_scr *out);
 void ez2_scr_free(ez2_scr *s);
+
+/* THE WRITER. `ez2_scr_encode` lays the scene out as a SCR0 (or, if
+ * `is_vcqf`, a VCQF) file in a malloc'd buffer the caller frees;
+ * `ez2_scr_write` does the same to a path. Events are emitted section by
+ * section in their array order, each section's `size` word summed with the
+ * authoring tool's arithmetic (144 per type-4/5 record - header comment), so
+ * a parsed SCR0 writes back BYTE-IDENTICAL: verified over the whole library
+ * by tools/ez2roundtrip.c. `section_count[]` is not consulted; the events'
+ * own `section` fields are.
+ *
+ * A headerless scene (`has_magic == 0`, the EZ2DJ 1st format, whose events
+ * carry `section == -1`) has no SCR0 form and is refused with
+ * EZ2_SCR_ERR_UNWRITABLE, as is any event whose section is out of range. An
+ * event whose type is not a record type is EZ2_SCR_ERR_TYPE, the same error
+ * the reader gives it. (A VCQF's negative ticks were clamped to 0 by the
+ * reader and stay 0 - four records in the DJMAX library, none in EZ2's.) */
+int  ez2_scr_encode(const ez2_scr *s, unsigned char **out, size_t *n);
+int  ez2_scr_write(const char *path, const ez2_scr *s);
 
 /* ---- the EZ2DJ 1st BACKGROUND FORMAT - what a headerless file really is --
  *
@@ -251,7 +292,9 @@ enum ez2_scr_err {
     EZ2_SCR_ERR_EMPTY = -2,   /* headerless, and no names found in it */
     EZ2_SCR_ERR_MEM   = -3,
     EZ2_SCR_ERR_TYPE  = -4,   /* a record type the original rejects too */
-    EZ2_SCR_ERR_TRUNC = -5    /* a section runs past the end of the file */
+    EZ2_SCR_ERR_TRUNC = -5,   /* a section runs past the end of the file */
+    EZ2_SCR_ERR_UNWRITABLE = -6,  /* the writer has no form for this scene */
+    EZ2_SCR_ERR_IO    = -7    /* the file could not be created or written */
 };
 
 const char *ez2_scr_strerror(int err);

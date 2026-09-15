@@ -6,6 +6,7 @@
 #include "str.h"
 #include "util.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -27,6 +28,8 @@ const char *ez2_str_strerror(int err)
     case EZ2_STR_ERR_COUNT: return "implausible layer/texture/keyframe count";
     case EZ2_STR_ERR_TRUNC: return "body runs past the end of the file";
     case EZ2_STR_ERR_MEM:   return "out of memory";
+    case EZ2_STR_ERR_UNWRITABLE: return "no writable form for this clip";
+    case EZ2_STR_ERR_IO:    return "cannot write the file";
     default:                return "unknown error";
     }
 }
@@ -308,6 +311,142 @@ int ez2_str_parse(const unsigned char *data, size_t n, ez2_str *out)
 fail:
     ez2_str_free(out);
     return rc;
+}
+
+/* --- write --------------------------------------------------------------- */
+
+static void wr32(unsigned char *p, unsigned int v)
+{
+    p[0] = (unsigned char)v;         p[1] = (unsigned char)(v >> 8);
+    p[2] = (unsigned char)(v >> 16); p[3] = (unsigned char)(v >> 24);
+}
+
+/* The float's BITS, little-endian - the inverse of rdf. Never through text:
+ * a clip's floats are exactly what the tool stored, and `%g` would round
+ * 0.00012f to something that is not 0.00012f. */
+static void wrf(unsigned char *p, float f)
+{
+    unsigned int u;
+    memcpy(&u, &f, sizeof u);
+    wr32(p, u);
+}
+
+/* The inverse of read_key_v148, field for field at the same offsets. */
+static void write_key_v148(unsigned char *p, const ez2_str_key *k)
+{
+    int i;
+    wr32(p +   0, (unsigned int)k->framenum);
+    wr32(p +   4, (unsigned int)k->frametype);
+    wrf (p +   8, k->pos[0]);
+    wrf (p +  12, k->pos[1]);
+    for (i = 0; i < 4; i++) wrf(p +  16 + i * 4, k->uv0[i]);
+    for (i = 0; i < 4; i++) wrf(p +  32 + i * 4, k->uv1[i]);
+    for (i = 0; i < 8; i++) wrf(p +  48 + i * 4, k->quad[i]);
+    wrf (p +  80, k->texture_id);
+    wr32(p +  84, (unsigned int)k->anim_type);
+    wrf (p +  88, k->anim_delta);
+    wrf (p +  92, k->rotation);
+    for (i = 0; i < 4; i++) wrf(p + 96 + i * 4, k->color[i]);
+    wr32(p + 112, (unsigned int)k->src_blend);
+    wr32(p + 116, (unsigned int)k->dst_blend);
+    wr32(p + 120, (unsigned int)k->stage_mode);
+}
+
+int ez2_str_encode(const ez2_str *s, unsigned char **out, size_t *n)
+{
+    size_t total, o;
+    unsigned char *d;
+    int i, j;
+
+    if (s == 0 || out == 0 || n == 0)
+        return EZ2_STR_ERR_UNWRITABLE;
+    /* A VCMF clip was rescaled by 0.8 and had its frametypes masked on the
+     * way in (ez2_str_parse), so its bytes are gone; and a written clip is
+     * for the cabinet, which reads STRM only. */
+    if (s->variant == EZ2_STR_VCMF)
+        return EZ2_STR_ERR_UNWRITABLE;
+    /* The reader's own limits, so a written clip always parses back - and so
+     * a corrupt count cannot size a multi-gigabyte buffer here. */
+    if (s->layer_count < 0 || s->layer_count > 4096)
+        return EZ2_STR_ERR_COUNT;
+    if (s->layer_count > 0 && s->layers == 0)
+        return EZ2_STR_ERR_COUNT;
+
+    total = HDR_V148;
+    for (i = 0; i < s->layer_count; i++) {
+        const ez2_str_layer *L = &s->layers[i];
+        if (L->texture_count < 0 || L->texture_count > 4096)
+            return EZ2_STR_ERR_COUNT;
+        if (L->key_count < 0 || L->key_count > 1000000)
+            return EZ2_STR_ERR_COUNT;
+        if ((L->texture_count && L->textures == 0) || (L->key_count && L->keys == 0))
+            return EZ2_STR_ERR_COUNT;
+        total += 4 + (size_t)L->texture_count * EZ2_STR_NAME
+               + 4 + (size_t)L->key_count * KEY_V148;
+    }
+
+    /* calloc, not malloc: the header's 16 pad bytes and every name's tail
+     * past its NUL are zero in the shipped files, and zero is what a fresh
+     * buffer gives without a memset per field. */
+    d = (unsigned char *)calloc(total, 1);
+    if (d == 0)
+        return EZ2_STR_ERR_MEM;
+
+    memcpy(d, "STRM", 4);
+    wr32(d + 4, 148);
+    wr32(d + 8, (unsigned int)s->fps);
+    wr32(d + 12, (unsigned int)s->frame_count);
+    wr32(d + 16, (unsigned int)s->layer_count);
+    o = HDR_V148;
+
+    for (i = 0; i < s->layer_count; i++) {
+        const ez2_str_layer *L = &s->layers[i];
+
+        wr32(d + o, (unsigned int)L->texture_count);
+        o += 4;
+        for (j = 0; j < L->texture_count; j++) {
+            size_t len = strlen(L->textures[j]);
+            /* the reader forces a NUL at [127], so a name is at most 127 */
+            if (len > EZ2_STR_NAME - 1)
+                len = EZ2_STR_NAME - 1;
+            memcpy(d + o, L->textures[j], len);
+            o += EZ2_STR_NAME;
+        }
+        wr32(d + o, (unsigned int)L->key_count);
+        o += 4;
+        for (j = 0; j < L->key_count; j++) {
+            write_key_v148(d + o, &L->keys[j]);
+            o += KEY_V148;
+        }
+    }
+
+    *out = d;
+    *n = total;
+    return EZ2_STR_OK;
+}
+
+int ez2_str_write(const char *path, const ez2_str *s)
+{
+    unsigned char *d;
+    size_t n, put;
+    FILE *f;
+    int rc;
+
+    if (path == 0)
+        return EZ2_STR_ERR_IO;
+    rc = ez2_str_encode(s, &d, &n);
+    if (rc != EZ2_STR_OK)
+        return rc;
+    f = fopen(path, "wb");
+    if (f == 0) {
+        free(d);
+        return EZ2_STR_ERR_IO;
+    }
+    put = fwrite(d, 1, n, f);
+    free(d);
+    if (fclose(f) != 0 || put != n)
+        return EZ2_STR_ERR_IO;
+    return EZ2_STR_OK;
 }
 
 /* WHICH CELL OF THE LAYER'S TEXTURE LIST IS ON SCREEN AT `frame`.
