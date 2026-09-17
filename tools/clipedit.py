@@ -854,7 +854,7 @@ async function importTo(path,file){status("importing "+file.name+"...");
 function pickFile(path,accept){const i=document.createElement("input");i.type="file";i.accept=accept||"image/*,.zip";i.onchange=()=>{if(i.files[0])importTo(path,i.files[0]);};i.click();}
 function pickRun(n,route,accept){const i=document.createElement("input");i.type="file";i.accept=accept;
   i.onchange=async()=>{const f=i.files[0];if(!f)return;status("importing "+f.name+" (a video takes a while)...");
-    const key=route==="/import-movie"?"path":"first";
+    const key=(route==="/import-movie"||route==="/sound/import")?"path":"first";
     const r=await fetch(route+"?"+key+"="+encodeURIComponent(n.path)+"&clip="+encodeURIComponent(n.clip||"")+"&name="+encodeURIComponent(f.name),{method:"POST",body:await f.arrayBuffer()});
     status("");alert(await r.text());if(r.ok)rebuild();};i.click();}
 function actions(n,d){
@@ -872,6 +872,14 @@ function actions(n,d){
     if(n.clip)btn(d,"\u2912 still","replace this flipbook with ONE picture (the clip's layers are rewritten in the theme)",()=>pickRun(n,"/still","image/*"));
     if(n.theme)btn(d,"\u21ba","reset: delete the theme's frames (and a still's clip rewrite)",async()=>{if(!confirm("delete the theme's "+n.run.length+" frames?"))return;
       const r=await fetch("/reset-run?first="+encodeURIComponent(n.path)+"&clip="+encodeURIComponent(n.clip||""),{method:"POST"});alert(await r.text());rebuild();});}
+  if(n.kind==="sound"&&n.path){
+    btn(d,"\u25b6","play it here (the theme's copy when it has one)",()=>{const a=new Audio("/sound?path="+encodeURIComponent(n.path)+"&t="+Date.now());a.play();});
+    btn(d,"\u2913","download as WAV",()=>{location.href="/sound?download=1&path="+encodeURIComponent(n.path);});
+    btn(d,"\u2912","replace with an audio file (WAV, or anything ffmpeg reads) - written into the theme as the game's 16-bit sound",()=>pickRun(n,"/sound/import","audio/*,.wav,.ogg,.mp3,.flac"));
+    d.ondragover=e=>{e.preventDefault();d.classList.add("drop");};d.ondragleave=()=>d.classList.remove("drop");
+    d.ondrop=async e=>{e.preventDefault();d.classList.remove("drop");const f=e.dataTransfer.files[0];if(!f)return;
+      const r=await fetch("/sound/import?path="+encodeURIComponent(n.path)+"&name="+encodeURIComponent(f.name),{method:"POST",body:await f.arrayBuffer()});alert(await r.text());if(r.ok)rebuild();};
+    if(n.theme)btn(d,"\u21ba","reset: delete the theme's copy",async()=>{const r=await fetch("/sound/reset?path="+encodeURIComponent(n.path),{method:"POST"});alert(await r.text());rebuild();});}
   if(n.kind==="movie"&&n.path){
     btn(d,"\u2912 video","replace this movie with a video file (it becomes <path>.mp4 in the theme)",()=>pickRun(n,"/import-movie","video/*"));
     btn(d,"\u21ba","reset: delete the theme's .mp4",async()=>{const r=await fetch("/reset-movie?path="+encodeURIComponent(n.path),{method:"POST"});alert(await r.text());rebuild();});}
@@ -895,8 +903,8 @@ setInterval(()=>fetch("/ping").catch(()=>{}),5000);
 
 def extensions(h, state, method, u):
     """The pages of tools/editor: True when one of them answered."""
-    from editor import flipbooks, screens, text, textures, themes
-    for mod in (screens, textures, flipbooks, themes, text):
+    from editor import flipbooks, screens, sounds, text, textures, themes
+    for mod in (screens, textures, flipbooks, themes, text, sounds):
         if mod.handle(h, state, method, u):
             return True
     return False
