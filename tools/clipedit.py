@@ -51,6 +51,7 @@ theme's folder and a scratch folder for previews of unsaved edits.
 """
 import argparse
 import gzip
+import io
 import http.server
 import json
 import os
@@ -362,29 +363,60 @@ class State:
             self.proc = None
             return []
 
-    def add_asset(self, name, data):
-        """A dropped picture as an .abm beside the theme's clip: 32-bit with
-        its alpha when it varies, 24-bit on black otherwise (the game keys
-        black). Returns ({name, w, h}, error)."""
+    def add_asset(self, name, data, bg=None):
+        """A dropped file as one or more .abm beside the theme's clip, for a
+        layer's cells. Anything tools/editor/decode.py reads is taken, and an
+        ANIMATED file (a GIF, an APNG, a video) becomes every one of its
+        frames - which is what a layer that cycles cells wants.
+
+        `bg`: "white" keys a near-white background to black, for the
+        additive layers where black is the transparency. Returns
+        ({names, w, h, frames, cells_per_tick}, error)."""
         if self.rel is None:
             return None, "no clip is open - a picture for a texture ROLE goes through /import"
         try:
-            import io
-            from PIL import Image
             sys.path.insert(0, HERE)
             import hdpack
+            from editor import decode
         except ImportError as e:
             return None, "a dropped picture needs Pillow (and tools/hdpack.py): %s" % e
-        im = Image.open(io.BytesIO(data)).convert("RGBA")
-        w, h = im.size
-        leaf = "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in os.path.splitext(os.path.basename(name))[0])
-        dst = os.path.join(os.path.dirname(self.theme_json), leaf + ".abm")
-        lo, hi = im.getextrema()[3]
-        if lo != hi:
-            hdpack.write_abm32(dst, im.tobytes(), w, h)
-        else:
-            hdpack.write_abm24(dst, im.convert("RGB").tobytes(), w, h)
-        return {"name": leaf + ".bmp", "w": w, "h": h}, ""
+        frames, how, err = decode.to_frames(self, [(name, data)], None, None)
+        if frames is None:
+            return None, err
+        leaf = "".join(ch if ch.isalnum() or ch in "_-" else "_"
+                       for ch in os.path.splitext(os.path.basename(name))[0]) or "dropped"
+        w, h = frames[0].size
+        names = []
+        for i, im in enumerate(frames):
+            if im.size != (w, h):
+                im = im.resize((w, h))
+            if bg == "white":
+                im = decode.key_white(im)
+            stem = leaf if len(frames) == 1 else "%s%04d" % (leaf, i)
+            dst = os.path.join(os.path.dirname(self.theme_json), stem + ".abm")
+            lo, hi = im.getextrema()[3]
+            if lo != hi:
+                hdpack.write_abm32(dst, im.tobytes(), w, h)
+            else:
+                from PIL import Image
+                flat = Image.new("RGBA", im.size, (0, 0, 0, 255))
+                flat.alpha_composite(im)
+                hdpack.write_abm24(dst, flat.convert("RGB").tobytes(), w, h)
+            names.append(stem + ".bmp")
+        # how fast the cells advance: `anim_delta` is CELLS PER TICK, and a
+        # dropped animation keeps its own speed (its frame delay, or 60 Hz)
+        delay_ms = 0
+        try:
+            from PIL import Image
+            probe = Image.open(io.BytesIO(data))
+            delay_ms = probe.info.get("duration", 0) or 0
+        except Exception:                                   # noqa: BLE001
+            pass
+        fps = self.doc.get("fps", 60) if isinstance(self.doc, dict) else 60
+        per_tick = 1.0 if not delay_ms else max(0.01, round(1000.0 / (delay_ms * (fps or 60)), 3))
+        self._clips = None
+        return {"names": names, "name": names[0], "w": w, "h": h, "frames": len(names),
+                "cells_per_tick": per_tick, "how": how}, ""
 
     def close(self):
         if self.composer:
@@ -790,15 +822,50 @@ const pv0=document.getElementById("preview");
 pv0.ondragover=ev=>{ev.preventDefault();pv0.classList.add("drop");};
 pv0.ondragleave=()=>pv0.classList.remove("drop");
 pv0.ondrop=async ev=>{ev.preventDefault();pv0.classList.remove("drop");if(scene||!doc)return;
-  for(const file of ev.dataTransfer.files){const r=await fetch("/asset?name="+encodeURIComponent(file.name),{method:"POST",body:await file.arrayBuffer()});
-    if(!r.ok){st("drop: "+await r.text(),false);continue;}const j=await r.json();
-    mutate(()=>{const L=doc.layers[sel.layer];L.textures.push(j.name);
-      if(!kfs(L).length){const f=curFrame();const hw=j.w/2,hh=j.h/2;
-        const k={framenum:f,frametype:0,pos:[320,240],uv0:[0,0,1,1],uv1:[0,0,1,1],quad:[-hw,hw,hw,-hw,-hh,-hh,hh,hh],texture_id:L.textures.length-1,anim_type:0,anim_delta:"inf",rotation:0,color:[255,255,255,255],src_blend:5,dst_blend:6,stage_mode:0,_tween:false};
+  const files=await filesOfDT(ev.dataTransfer);
+  for(const [fname,file] of files){
+    const L=doc.layers[sel.layer]||{textures:[],keys:[]};
+    const k0=activeKf(L,curFrame());
+    /* THE LAYER MAY BE A FLIPBOOK. Title.str's layers cycle 150 cells
+       (anim_type 3), so one more texture on the end is never seen - ask
+       whether the drop REPLACES the cells instead of joining them. */
+    const cycles=L.textures.length>1&&k0&&k0.anim_type&&k0.anim_type!==0;
+    let replace=cycles?confirm("Layer "+sel.layer+" flips through "+L.textures.length+" cells.\n\n"+
+      "OK: replace them with what you are dropping.\nCancel: add it as one more cell."):false;
+    /* black is the transparency on an additive layer (blend 2/1, 2/2), so a
+       picture on white shows as a white box unless the white goes */
+    let bg="";
+    if(k0&&(k0.src_blend===2&&(k0.dst_blend===1||k0.dst_blend===2))&&
+       confirm("This layer draws ADDITIVELY: black is transparent.\n\nRemove a white background from the picture?"))bg="&bg=white";
+    st("reading "+fname+"...");
+    const r=await fetch("/asset?name="+encodeURIComponent(fname)+bg,{method:"POST",body:await file.arrayBuffer()});
+    if(!r.ok){st("drop: "+await r.text(),false);continue;}
+    const j=await r.json();
+    mutate(()=>{const L=doc.layers[sel.layer];
+      const start=replace?0:L.textures.length;
+      if(replace)L.textures=j.names.slice();else L.textures=L.textures.concat(j.names);
+      const hw=j.w/2,hh=j.h/2;
+      if(!kfs(L).length){const f=curFrame();
+        const k={framenum:f,frametype:0,pos:[320,240],uv0:[0,0,1,1],uv1:[0,0,1,1],quad:[-hw,hw,hw,-hw,-hh,-hh,hh,hh],texture_id:start,anim_type:j.frames>1?3:0,anim_delta:j.frames>1?j.cells_per_tick:"inf",rotation:0,color:[255,255,255,255],src_blend:5,dst_blend:6,stage_mode:0};
         L.keys.push(k,zeroDelta(f));sel.key=0;}
-      else{const k=activeKf(L,curFrame());if(k)k.texture_id=L.textures.length-1;}});
-    st("added "+j.name+" ("+j.w+"x"+j.h+") to layer "+sel.layer);}
+      else{const k=activeKf(L,curFrame());
+        if(k){k.texture_id=start;
+          if(j.frames>1){k.anim_type=3;k.anim_delta=j.cells_per_tick;}
+          else if(replace){k.anim_type=0;}}}});
+    st(j.frames>1?("added "+j.frames+" cells ("+j.how+") to layer "+sel.layer+" at "+j.cells_per_tick+" cells a tick")
+                 :("added "+j.name+" ("+j.w+"x"+j.h+") to layer "+sel.layer));}
   fetch("/textures").then(r=>r.json()).then(j=>{window.texlist=j;renderProps();});};
+/* a drop may be several files or a folder (the picker page's walker) */
+async function filesOfDT(dt){
+  const items=dt.items?[...dt.items]:[];const out=[];
+  const walk=(entry,prefix)=>new Promise(res=>{
+    if(entry.isFile)entry.file(f=>{out.push([prefix+f.name,f]);res();},()=>res());
+    else if(entry.isDirectory){const rd=entry.createReader();const all=[];
+      const step=()=>rd.readEntries(async es=>{if(!es.length){await Promise.all(all.map(e=>walk(e,prefix+entry.name+"/")));res();return;}all.push(...es);step();},()=>res());step();}
+    else res();});
+  const entries=items.map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(Boolean);
+  if(entries.length){await Promise.all(entries.map(e=>walk(e,"")));if(out.length)return out.sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true}));}
+  return [...dt.files].map(f=>[f.name,f]);}
 /* keys: arrows step the frame (shift: 10), space plays, ctrl+z/y undo/redo, delete removes the key */
 window.addEventListener("keydown",ev=>{if(["INPUT","SELECT","TEXTAREA"].includes(document.activeElement.tagName))return;const fr=document.getElementById("frame");
   if(ev.key==="ArrowRight"||ev.key==="ArrowLeft"){fr.value=Math.max(0,Math.min(+fr.max,+fr.value+(ev.key==="ArrowRight"?1:-1)*(ev.shiftKey?10:1)));onFrame();ev.preventDefault();}
@@ -1164,7 +1231,8 @@ def make_handler(state):
                     q = urllib.parse.parse_qs(u.query)
                     n = int(self.headers.get("Content-Length", "0") or 0)
                     data = self.rfile.read(n)
-                    info, err = state.add_asset(q.get("name", ["dropped.png"])[0], data)
+                    info, err = state.add_asset(q.get("name", ["dropped.png"])[0], data,
+                                                q.get("bg", [None])[0])
                     if info is None:
                         self.send(400, err)
                     else:

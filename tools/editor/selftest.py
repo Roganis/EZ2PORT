@@ -237,6 +237,31 @@ def run(c, a, tmp, theme, Image):
           "flipbooks: a movie role takes a video")
     c.req("/reset-movie?path=system/modeselect/bg/Modeselect_BG.spv", b"")
 
+    # ---- the clip editor's own drop (/asset): a layer's cells
+    c.req("/open", {"path": "system/title/titleloop/Title.str"})
+    fr = []
+    for i in range(6):
+        im = Image.new("RGB", (64, 64), (255, 255, 255))
+        im.paste(Image.new("RGB", (20, 20), (90, 70, 70)), (10 + i * 4, 20))
+        fr.append(im)
+    gif = os.path.join(tmp, "anim2.gif")
+    fr[0].save(gif, save_all=True, append_images=fr[1:], duration=100, loop=0)
+    with open(gif, "rb") as f:
+        code, j = c.json("/asset?name=anim2.gif&bg=white", f.read())
+    check(code == 200 and j["frames"] == 6 and len(j["names"]) == 6,
+          "clip drop: an animated GIF becomes the layer's cells")
+    check(code == 200 and abs(j["cells_per_tick"] - 1000.0 / (100 * 60)) < 0.01,
+          "clip drop: at the GIF's own speed (cells per tick)")
+    keyed = os.path.join(theme, "system/title/titleloop", j["names"][0].replace(".bmp", ".abm"))
+    png = os.path.join(tmp, "keyed.png")
+    subprocess.run([asset, "png", "--no-key", keyed, png], capture_output=True)
+    check(Image.open(png).convert("RGB").getpixel((1, 1)) == (0, 0, 0),
+          "clip drop: bg=white keys the white background to black (additive layers)")
+    for n in j["names"]:
+        f = os.path.join(theme, "system/title/titleloop", n.replace(".bmp", ".abm"))
+        if os.path.exists(f):
+            os.unlink(f)
+
     # ---- step 4: text
     p = "system/SongSelect/Sortimage/category_01.abm"
     code, plate = c.json("/text/plate?path=" + p)

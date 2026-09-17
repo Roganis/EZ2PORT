@@ -286,6 +286,43 @@ def to_frames(state, files, size=None, fit=None):
     return out, ", ".join(hows[:3]) + ("..." if len(hows) > 3 else ""), ""
 
 
+def key_white(im, threshold=230):
+    """A near-white background turned BLACK (and transparent), for the
+    layers the engine draws additively - there black is the transparency, so
+    art that came on white (a GIF from the web) shows as a white box
+    otherwise. Only pixels connected to the border are taken, so white
+    INSIDE the subject stays."""
+    Image = _pillow()
+    im = im.convert("RGBA")
+    w, h = im.size
+    px = im.load()
+
+    def whiteish(p):
+        return p[0] >= threshold and p[1] >= threshold and p[2] >= threshold
+
+    seen = bytearray(w * h)
+    stack = []
+    for x in range(w):
+        for y in (0, h - 1):
+            if whiteish(px[x, y]):
+                stack.append((x, y))
+    for y in range(h):
+        for x in (0, w - 1):
+            if whiteish(px[x, y]):
+                stack.append((x, y))
+    while stack:
+        x, y = stack.pop()
+        i = y * w + x
+        if seen[i]:
+            continue
+        seen[i] = 1
+        px[x, y] = (0, 0, 0, 0)
+        for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+            if 0 <= nx < w and 0 <= ny < h and not seen[ny * w + nx] and whiteish(px[nx, ny]):
+                stack.append((nx, ny))
+    return im
+
+
 def png_bytes(im):
     b = io.BytesIO()
     im.save(b, "PNG")
