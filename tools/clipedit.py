@@ -755,8 +755,14 @@ let inflight=false, wantPreview=false, boxes=[], docSent=true;   /* the server l
 function stripped(){return JSON.stringify(doc,(k,v)=>k==="_tween"?undefined:v);}
 function docBody(){if(docSent)return "";docSent=true;return stripped();}
 function schedulePreview(){clearTimeout(previewTimer);previewTimer=setTimeout(preview,15);}
+/* DRAGGING IS A HOT LOOP: a sprite drag re-renders on every mouse move, so
+   it takes the same shortcuts playback does - the small JPEG instead of the
+   1.2 MB BMP, no second round trip for the boxes (the quad being dragged is
+   already known here), and no property panel rebuild. Everything exact is
+   restored on mouseup. */
+function busy(){return playing||!!dragBox||!!drag;}
 async function preview(){if(inflight){wantPreview=true;return;}inflight=true;const f=curFrame();
-  try{const body=docBody();const r=await fetch("/preview?frame="+f+(playing?"&lossy=1":""),{method:"POST",body});
+  try{const body=docBody();const r=await fetch("/preview?frame="+f+(busy()?"&lossy=1":""),{method:"POST",body});
     if(!r.ok&&body===""){docSent=false;wantPreview=true;return;}   /* the server lost the doc (restart): resend */
     if(r.ok){const bm=await createImageBitmap(await r.blob());const c=document.getElementById("shot");const cx=c.getContext("2d");cx.globalAlpha=1;cx.drawImage(bm,0,0);bm.close();
       if(document.getElementById("onion").checked&&!playing){const mx=+document.getElementById("frame").max;
@@ -765,7 +771,7 @@ async function preview(){if(inflight){wantPreview=true;return;}inflight=true;con
         cx.globalAlpha=1;
         /* the renderer holds frame f again for the boxes */
         await fetch("/preview?frame="+f,{method:"POST",body:""});}
-      if(!playing){const rb=await fetch("/boxes?frame="+f,{method:"POST",body:""});boxes=rb.ok?await rb.json():[];}
+      if(!busy()){const rb=await fetch("/boxes?frame="+f,{method:"POST",body:""});boxes=rb.ok?await rb.json():[];}
       drawOverlay();}
     else st("preview: "+await r.text(),false);}
   finally{inflight=false;if(wantPreview){wantPreview=false;preview();}}}
@@ -815,10 +821,17 @@ ov0.onmousedown=ev=>{if(scene&&doc){const b=sceneHit(ev);if(b){sel={layer:b.laye
       dragBox={mode:"move",L,ks,x0:x,y0:y,p0:ks.map(k=>k.pos.slice())};return;}}};
 window.addEventListener("mousemove",ev=>{if(!dragBox)return;const g=geom();const r=ov0.getBoundingClientRect();const x=(ev.clientX-r.left)/g.sx,y=(ev.clientY-r.top)/g.sy;
   const L=doc.layers[sel.layer];
-  if(dragBox.mode==="move"){dragBox.ks.forEach((k,i)=>{k.pos=[Math.round(dragBox.p0[i][0]+x-dragBox.x0),Math.round(dragBox.p0[i][1]+y-dragBox.y0)];});}
-  else{const f=(Math.hypot(x-dragBox.cx,y-dragBox.cy)||1)/dragBox.d0;dragBox.k.quad=dragBox.q0.map(v=>Math.round(v*f));}
-  retween(L);dirty=true;docSent=false;renderProps();schedulePreview();});
-window.addEventListener("mouseup",()=>{dragBox=null;});
+  if(dragBox.mode==="move"){const dx=Math.round(x-dragBox.x0),dy=Math.round(y-dragBox.y0);
+    dragBox.ks.forEach((k,i)=>{k.pos=[dragBox.p0[i][0]+dx,dragBox.p0[i][1]+dy];});
+    /* the boxes follow the drag here rather than being asked for again */
+    if(!dragBox.b0)dragBox.b0=boxes.map(b=>b.xy.slice());
+    boxes.forEach((b,i)=>{if(b.layer===sel.layer)b.xy=dragBox.b0[i].map((v,j)=>j%2?v+dy:v+dx);});}
+  else{const f=(Math.hypot(x-dragBox.cx,y-dragBox.cy)||1)/dragBox.d0;dragBox.k.quad=dragBox.q0.map(v=>Math.round(v*f));
+    if(!dragBox.b0)dragBox.b0=boxes.map(b=>b.xy.slice());
+    boxes.forEach((b,i)=>{if(b.layer===sel.layer){const cx=(b.xy[0]+b.xy[4])/2,cy=(b.xy[1]+b.xy[5])/2;
+      b.xy=dragBox.b0[i].map((v,j)=>{const c=j%2?cy:cx;return c+(v-c)*f;});}});}
+  dirty=true;docSent=false;schedulePreview();drawOverlay();});
+window.addEventListener("mouseup",()=>{if(!dragBox)return;dragBox=null;renderProps();schedulePreview();});
 ov0.onwheel=ev=>{if(scene||!doc)return;const L=doc.layers[sel.layer]||{keys:[]};const k=activeKf(L,curFrame());if(!k)return;
   ev.preventDefault();mutate(()=>{k.rotation=(((k.rotation||0)+(ev.deltaY>0?16:-16))%1024+1024)%1024;retween(L);sel.key=kfs(L).indexOf(k);});};
 /* DROP A PICTURE: it becomes an .abm beside the theme's clip and a texture of

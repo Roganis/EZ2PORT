@@ -236,6 +236,7 @@ static int blends_mode(int argc, char **argv, int first)
 static int serve_mode(const char *root)
 {
     char line[4096];
+    char open_path[2048] = "";
     ez2_bga_clip *clip = 0;
     ez2_bga *bga = 0;
 
@@ -260,8 +261,24 @@ static int serve_mode(const char *root)
         if (strcmp(line, "quit") == 0)
             break;
         if (strcmp(line, "open") == 0 && arg) {
+            /* THE SAME CLIP AGAIN IS A RELOAD, NOT AN OPEN: the editor posts
+             * the clip on every drag of a sprite, and a reload keeps the
+             * textures whose cells did not change (scene/bga.c
+             * section_adopt_textures) - 300 ms a frame becomes a few. */
+            if (clip && strcmp(open_path, arg) == 0) {
+                if (ez2_bga_clip_reload_from(clip, arg)) {
+                    int have = 0, want = 0;
+                    ez2_bga_clip_textures(clip, &have, &want);
+                    printf("ok clip %d textures %d/%d\n", ez2_bga_clip_frames(clip), have, want);
+                    fflush(stdout);
+                    continue;
+                }
+                ez2_bga_clip_free(clip);
+                clip = 0;
+            }
             if (clip) { ez2_bga_clip_free(clip); clip = 0; }
             if (bga)  { ez2_bga_close(bga); bga = 0; }
+            snprintf(open_path, sizeof open_path, "%s", arg);
             clip = ez2_bga_clip_open(arg);
             if (clip) {
                 int have = 0, want = 0;
@@ -271,6 +288,7 @@ static int serve_mode(const char *root)
                 printf("err cannot open %s\n", arg);
             }
         } else if (strcmp(line, "scene") == 0 && arg) {
+            open_path[0] = 0;
             if (clip) { ez2_bga_clip_free(clip); clip = 0; }
             if (bga)  { ez2_bga_close(bga); bga = 0; }
             if (ez2_bga_open_file(arg, &bga) == EZ2_BGA_OK && bga)

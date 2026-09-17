@@ -246,6 +246,8 @@ static int section_alloc_layers(Section *s)
 {
     int L;
 
+    if (s->layers)
+        return 1;                       /* already there (an adopting reload) */
     s->layers = (LayerTex *)calloc((size_t)s->clip.layer_count,
                                    sizeof *s->layers);
     if (s->layers == 0) {
@@ -365,6 +367,69 @@ static int section_load_step(const char *dir, const char *over, Section *s)
         return 1;
     }
     return 0;
+}
+
+/* THE TEXTURES A RELOAD CAN KEEP. Re-reading a clip - the inspector's hot
+ * reload, and the theme editor on every drag of a sprite - re-read every
+ * cell from disk and re-uploaded it: Title.str alone is 450 cells and
+ * 300 ms, which is what made dragging in the editor crawl. A cell whose
+ * layer, NAME and source rect are unchanged is the same picture, so its
+ * handle moves to the new section and the old slot gives up ownership.
+ *
+ * Cells are adopted from index 0 up and stop at the first that cannot be:
+ * `count` is a PREFIX (section_load_step fills at `count`), so a gap would
+ * make the loader skip what it has not got. The common edit - a key moved,
+ * the texture list untouched - adopts everything and reads nothing. */
+static int same_cell(const ez2_str_layer *a, int i, const ez2_str_layer *b, int j)
+{
+    const ez2_str_rect *ra = a->rects ? &a->rects[i] : 0;
+    const ez2_str_rect *rb = b->rects ? &b->rects[j] : 0;
+
+    if (strcmp(a->textures[i], b->textures[j]) != 0)
+        return 0;
+    if ((ra && ra->valid) != (rb && rb->valid))
+        return 0;
+    if (ra && ra->valid && rb && rb->valid)
+        return ra->x0 == rb->x0 && ra->y0 == rb->y0 &&
+               ra->x1 == rb->x1 && ra->y1 == rb->y1;
+    return 1;
+}
+
+static int section_adopt_textures(Section *dst, Section *src)
+{
+    int L, t, kept = 0;
+
+    if (!dst->layers || !src->layers)
+        return 0;
+    for (L = 0; L < dst->clip.layer_count && L < src->clip.layer_count; L++) {
+        const ez2_str_layer *nd = &dst->clip.layers[L];
+        const ez2_str_layer *od = &src->clip.layers[L];
+        LayerTex *dl = &dst->layers[L], *sl = &src->layers[L];
+
+        for (t = 0; t < nd->texture_count && t < dl->cap; t++) {
+            int u, hit = -1;
+
+            for (u = 0; u < sl->count && u < od->texture_count; u++)
+                if (sl->tex[u] && same_cell(nd, t, od, u)) {
+                    hit = u;
+                    break;
+                }
+            if (hit < 0)
+                break;                  /* the prefix ends here */
+            dl->tex[t] = sl->tex[hit];
+            memcpy(dl->cell_uv[t], sl->cell_uv[hit], sizeof dl->cell_uv[t]);
+            if (sl->lent && sl->lent[hit]) {
+                if (!dl->lent)
+                    dl->lent = (unsigned char *)calloc((size_t)(dl->cap > 0 ? dl->cap : 1), 1);
+                if (dl->lent)
+                    dl->lent[t] = 1;
+            }
+            sl->tex[hit] = 0;           /* the old section no longer owns it */
+            dl->count = t + 1;
+            kept++;
+        }
+    }
+    return kept;
 }
 
 /* Every layer's texture list at once - shared between a scene's sections
@@ -1139,6 +1204,10 @@ static int clip_reload(void *handle)
         return 0;
     }
     free(bytes);
+    /* what the clip already holds, kept (section_adopt_textures) */
+    if (!section_alloc_layers(&fresh))
+        return 0;
+    section_adopt_textures(&fresh, &c->s);
     if (!section_load_textures(c->dir, 0, &fresh))
         return 0;
     if (!ez2_str_player_init(&fresh.play, &fresh.clip, 0)) {
@@ -1146,7 +1215,11 @@ static int clip_reload(void *handle)
         return 0;
     }
     free_section(&c->s);
-    c->s = fresh;
+    /* section_move, not a raw copy: the player BORROWS its clip pointer
+     * (ez2/strplay.h - "must outlive the player"), so a struct copy would
+     * leave it pointing at this function's local and the reloaded clip
+     * would draw nothing at all. */
+    section_move(&c->s, &fresh);
     return 1;
 }
 
