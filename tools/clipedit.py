@@ -1165,6 +1165,15 @@ def main():
                     srv.shutdown()
                     return
         threading.Thread(target=watch, daemon=True).start()
+    # a SIGTERM (pkill, a session manager) ends it the way Ctrl+C does, so the
+    # renderers are told to quit and the scratch folder goes
+    import signal
+    def on_term(signum, frame):
+        threading.Thread(target=srv.shutdown, daemon=True).start()
+    try:
+        signal.signal(signal.SIGTERM, on_term)
+    except (ValueError, AttributeError):
+        pass
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
