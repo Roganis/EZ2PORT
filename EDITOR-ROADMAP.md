@@ -18,7 +18,7 @@ LAYOUT, CLIPS and SOUNDS; never timers, flow, rules or words.
 | 5. theme as an object | DONE 2026-09-17: tools/editor/themes.py, `/themes` |
 | 6. scene parity | DONE 2026-09-17: boxes from the draw list, click / double-click, clip drop, thumbnails |
 | 7. sounds | DONE 2026-09-17: `ez2_ssf_from_wav` / `ez2_ssf_write`, `ez2asset from-wav / to-wav`, tools/editor/sounds.py |
-| 8. editor comfort | open |
+| 8. editor comfort | DONE 2026-09-17: copy/paste, layer reorder, multi-select group move, onion skin, ease |
 | 9. show me in the game | DONE 2026-09-17: composer launch / original below / hold-to-compare; the clip editor's "on: screen [launch]" |
 
 ### P. What the steps needed from the port (landed first)
@@ -154,6 +154,22 @@ record has no position, so there is nothing to drag on the picture.
 * Checked in the game: a corrupt `start.ssf` in a theme drops the title's
   start sound, so the theme's copy is the one read - and that silence is
   now logged (`ezSoundLoad: FILE: reason`), which it never was.
+
+### Step 8 as built
+
+In the clip editor, all through `mutate()` (undo covers each):
+* Ctrl+C / Ctrl+V (and buttons): a keyframe with its delta and tween flag,
+  in localStorage with its texture's NAME - a paste into another layer or
+  another clip finds that texture there or adds it.
+* Layer rows drag to reorder (draw order); layer 0, the clear colour,
+  stays first.
+* Ctrl-click dots on the timeline, across layers, to gather them; dragging
+  one moves all by the same frames (never before frame 0); Delete removes
+  them all. (Shift-click already meant "add a key", so the gather is Ctrl.)
+* "onion" in the bar: frame-1 and frame+1 at 30 % over the picture when
+  paused.
+* "ease to next" on a keyframe: the move to the next keyframe as N tweened
+  pieces on an ease-in-out curve.
 
 ### Step 5 as built
 

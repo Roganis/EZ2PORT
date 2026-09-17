@@ -453,6 +453,7 @@ PAGE = r"""<!doctype html>
  <label>frame <input id="frame" type="range" min="0" max="0" value="0" oninput="onFrame()"> <span id="fnum">0</span></label>
  <button id="playB" onclick="toggle()" title="Space">Play</button>
  <label><input id="loopP" type="checkbox" checked> loop</label>
+ <label title="the frames before and after, faintly, over the picture (paused only)"><input id="onion" type="checkbox" onchange="schedulePreview()"> onion</label>
  <label>zoom <select id="zoom" onchange="applyZoom()"><option>50</option><option>75</option><option selected>100</option><option>125</option><option>150</option><option>200</option></select>%</label>
  <span id="onscreens"></span>
 </div>
@@ -516,6 +517,13 @@ function renderLayers(){
   rows().forEach((L,i)=>{const d=document.createElement("div");d.className="l"+(i===sel.layer?" sel":"");
     d.textContent=scene?`${i}: ${L.length} events`:`Layer ${i}  (${L.textures.length} tex, ${kfs(L).length} keys)`;
     d.onclick=()=>{sel={layer:i,key:-1};renderLayers();renderTimeline();renderProps();drawOverlay();};
+    if(!scene&&i>0){ /* layer 0 is the clear colour: it stays first */
+      d.draggable=true;d.title="drag to reorder: the order is the draw order";
+      d.ondragstart=e=>{e.dataTransfer.setData("text/x-layer",String(i));};
+      d.ondragover=e=>{if([...e.dataTransfer.types].includes("text/x-layer")){e.preventDefault();d.style.outline="2px dashed #6cf";}};
+      d.ondragleave=()=>{d.style.outline="";};
+      d.ondrop=e=>{e.preventDefault();d.style.outline="";const from=+e.dataTransfer.getData("text/x-layer");if(!from||from===i)return;
+        mutate(()=>{const [L]=doc.layers.splice(from,1);doc.layers.splice(i,0,L);sel={layer:i,key:-1};multi.clear();});};}
     if(scene){d.ondragover=e=>{e.preventDefault();d.style.outline="2px dashed #fc6";};d.ondragleave=()=>{d.style.outline="";};
       d.ondrop=e=>{e.preventDefault();d.style.outline="";const name=e.dataTransfer.getData("text/x-clip");if(!name)return;
         mutate(()=>{doc.sections[i].push({tick:curFrame(),type:"clip",name});doc.sections[i].sort((a,b)=>(a.tick||0)-(b.tick||0));
@@ -547,7 +555,7 @@ let tlCache=null, tlKey="";
 function renderTimeline(){
   /* the rows, bars and dots are drawn once per change into an offscreen
      canvas; a frame step only blits it and draws the playhead */
-  const g=tlGeom();const key=[g.w,g.c.height,sel.layer,sel.key,rows().length,playing?"":stripped().length].join("|");
+  const g=tlGeom();const key=[g.w,g.c.height,sel.layer,sel.key,rows().length,multi.size,playing?"":stripped().length].join("|");
   if(!tlCache||tlKey!==key||!playing){tlCache=document.createElement("canvas");tlCache.width=g.w;tlCache.height=g.c.height;tlKey=key;renderTimelineStatic(g,tlCache.getContext("2d"));}
   const ctx=g.c.getContext("2d");ctx.drawImage(tlCache,0,0);
   const cur=curFrame(); ctx.strokeStyle="#f55";ctx.beginPath();ctx.moveTo(xOf(g,cur),14);ctx.lineTo(xOf(g,cur),g.c.height);ctx.stroke();
@@ -563,6 +571,7 @@ function renderTimelineStatic(g,ctx){
     if(!scene){K.forEach((k,j)=>{const nx=(j+1<K.length)?xOf(g,frameOf(K[j+1])):xOf(g,frameOf(k))+2;
       ctx.fillStyle=k._tween?"#4a6a8a":"#555";ctx.fillRect(xOf(g,frameOf(k)),y-5,Math.max(2,nx-xOf(g,frameOf(k))),10);});}
     K.forEach((k,j)=>{const x=xOf(g,frameOf(k));const on=(i===sel.layer&&selKey()===k);
+      if(multi.has(k)){ctx.strokeStyle="#fa3";ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,7,0,6.283);ctx.stroke();ctx.lineWidth=1;}
       ctx.fillStyle=on?"#ff8":(scene?({clip:"#6c9",loop:"#6cf",control:"#c66",flag:"#fc6",cloth:"#c9f"}[k.type]||"#999"):"#ddd");
       ctx.beginPath();ctx.arc(x,y,on?5:4,0,6.283);ctx.fill();});});
 }
@@ -572,16 +581,32 @@ function hit(ev){const g=tlGeom();const r=g.c.getBoundingClientRect();const x=ev
   const K=scene?keysOf(li):kfs(doc.layers[li]);let best=-1,bd=7; K.forEach((k,j)=>{const d=Math.abs(xOf(g,frameOf(k))-x);if(d<bd){bd=d;best=j;}});
   return {layer:li,key:best,frame:fOf(g,x)};}
 const tl=document.getElementById("timeline");
+/* MULTI-SELECT: ctrl-click dots (any layers) to gather them; dragging one of
+   them moves them all by the same number of frames. */
+const multi=new Set();
+function keyLayer(k){return scene?doc.sections.findIndex(S=>S.includes(k)):doc.layers.findIndex(L=>L.keys.includes(k));}
 tl.onmousedown=ev=>{const h=hit(ev);
   if(h.layer<0){document.getElementById("frame").value=h.frame;onFrame();return;}
   if(ev.shiftKey||ev.detail===2){addKeyAt(h.layer,h.frame);return;}
+  if((ev.ctrlKey||ev.metaKey)&&h.key>=0){const K=scene?keysOf(h.layer):kfs(doc.layers[h.layer]);const k=K[h.key];
+    const cur=selKey();if(cur&&multi.size===0&&cur!==k)multi.add(cur);   /* the key already selected joins */
+    if(multi.has(k))multi.delete(k);else multi.add(k);
+    sel={layer:h.layer,key:h.key};tlKey="";renderTimeline();renderProps();st(multi.size+" keys selected - drag one to move them together");return;}
   sel={layer:h.layer,key:h.key};
-  if(h.key<0){document.getElementById("frame").value=h.frame;onFrame();}
-  else{drag={layer:h.layer,key:h.key,moved:false};document.getElementById("frame").value=frameOf(selKey());onFrame();}
-  renderLayers();renderTimeline();renderProps();drawOverlay();};
+  if(h.key<0){multi.clear();document.getElementById("frame").value=h.frame;onFrame();}
+  else{const k=selKey();if(!multi.has(k))multi.clear();
+    drag={layer:h.layer,key:h.key,moved:false,k,f0:frameOf(k),group:[...multi].map(x=>({x,f0:frameOf(x),layer:keyLayer(x)}))};
+    document.getElementById("frame").value=frameOf(k);onFrame();}
+  tlKey="";renderLayers();renderTimeline();renderProps();drawOverlay();};
 tl.onmousemove=ev=>{if(!drag)return;const g=tlGeom();const r=g.c.getBoundingClientRect();const f=fOf(g,ev.clientX-r.left);
-  const k=selKey(); if(k&&frameOf(k)!==f){if(!drag.moved){snap();drag.moved=true;}moveKey(drag.layer,k,f);dirty=true;docSent=false;renderTimeline();renderProps();schedulePreview();}};
-window.addEventListener("mouseup",()=>{if(drag){if(!scene){const L=doc.layers[drag.layer];sortKeys(L);retween(L);const k=selKey();sel.key=kfs(L).indexOf(k);}drag=null;docSent=false;renderTimeline();renderProps();schedulePreview();}});
+  const k=drag.k; if(k&&frameOf(k)!==f){if(!drag.moved){snap();drag.moved=true;}
+    if(drag.group.length>1){const dd=f-drag.f0;const lo=Math.min(...drag.group.map(e=>e.f0));const d2=Math.max(dd,-lo);
+      drag.group.forEach(e=>moveKey(e.layer,e.x,e.f0+d2));}
+    else moveKey(drag.layer,k,f);
+    dirty=true;docSent=false;tlKey="";renderTimeline();renderProps();schedulePreview();}};
+window.addEventListener("mouseup",()=>{if(drag){if(!scene){const ls=new Set([drag.layer].concat(drag.group.map(e=>e.layer)));
+      ls.forEach(li=>{const L=doc.layers[li];sortKeys(L);retween(L);});sel.key=kfs(doc.layers[drag.layer]).indexOf(drag.k);}
+    drag=null;docSent=false;tlKey="";renderTimeline();renderProps();schedulePreview();}});
 function moveKey(li,k,f){if(scene){k.tick=f;return;}const L=doc.layers[li];const d=deltaOf(L,k);k.framenum=f;d.framenum=f;}
 function addKeyAt(li,f){if(scene){mutate(()=>{doc.sections[li].push({tick:f,type:"clip",name:""});sel={layer:li,key:doc.sections[li].length-1};});return;}
   const L=doc.layers[li];if(kfs(L).some(k=>(k.framenum||0)===f)){sel={layer:li,key:kfs(L).findIndex(k=>(k.framenum||0)===f)};renderTimeline();renderProps();return;}
@@ -623,12 +648,21 @@ function renderProps(){
   const k=selKey();
   if(k){const del=document.createElement("button");del.textContent="delete key";del.onclick=()=>mutate(()=>{const d=deltaOf(L,k);L.keys=L.keys.filter(x=>x!==k&&x!==d);sel.key=-1;retween(L);});rowB.appendChild(del);}
   el.appendChild(rowB);
-  if(!k){el.insertAdjacentHTML("beforeend","<h4>no key selected</h4><div>click a dot on the timeline, or drag a sprite on the picture (that edits the key active at the frame); double-click a row for a new key</div>");return;}
+  if(!k){el.insertAdjacentHTML("beforeend","<h4>no key selected</h4><div>click a dot on the timeline, or drag a sprite on the picture (that edits the key active at the frame); double-click a row for a new key; Ctrl+V pastes a copied key at the frame</div>");
+    const pb=document.createElement("button");pb.textContent="paste at frame";pb.onclick=pasteKey;el.appendChild(pb);return;}
   const d=deltaOf(L,k);const K=kfs(L);const idx=K.indexOf(k);
   el.insertAdjacentHTML("beforeend","<h4>key "+idx+" of layer "+sel.layer+"</h4>");
   field(el,"frame",()=>k.framenum||0,v=>{moveKey(sel.layer,k,Math.max(0,num(v)|0));sortKeys(L);retween(L);sel.key=kfs(L).indexOf(k);});
   const tw=document.createElement("label");tw.innerHTML="tween to next";const cb=document.createElement("input");cb.type="checkbox";cb.checked=!!k._tween;cb.disabled=idx>=K.length-1;
   cb.onchange=()=>mutate(()=>{k._tween=cb.checked;if(!cb.checked){TWEEN.forEach(f=>{d[f]=Array.isArray(k[f])?k[f].map(()=>0):0;});}retween(L);});tw.appendChild(cb);el.appendChild(tw);
+  if(idx<K.length-1){const er=document.createElement("div");er.className="row";
+    const en=document.createElement("input");en.type="number";en.value=6;en.min=2;en.style.width="48px";en.title="pieces";
+    const eb=document.createElement("button");eb.textContent="ease to next";eb.title="the move to the next keyframe on an ease-in-out curve, in this many linear pieces";
+    eb.onclick=()=>easeToNext(num(en.value,6)|0);er.append(eb,en);el.appendChild(er);}
+  const cr0=document.createElement("div");cr0.className="row";
+  const cb1=document.createElement("button");cb1.textContent="copy key";cb1.title="Ctrl+C - with its tween; paste into any layer or clip";cb1.onclick=copyKey;
+  const cb2=document.createElement("button");cb2.textContent="paste at frame";cb2.title="Ctrl+V - at the current frame of the selected layer";cb2.onclick=pasteKey;
+  cr0.append(cb1,cb2);el.appendChild(cr0);
   const cl=document.createElement("div");cl.className="pair";cl.innerHTML="<span>colour</span>";const cp=document.createElement("input");cp.type="color";
   const hex=n=>("0"+Math.max(0,Math.min(255,Math.round(n))).toString(16)).slice(-2);cp.value="#"+hex(k.color[0])+hex(k.color[1])+hex(k.color[2]);
   cp.onchange=()=>mutate(()=>{k.color[0]=parseInt(cp.value.slice(1,3),16);k.color[1]=parseInt(cp.value.slice(3,5),16);k.color[2]=parseInt(cp.value.slice(5,7),16);retween(L);});
@@ -681,7 +715,13 @@ function schedulePreview(){clearTimeout(previewTimer);previewTimer=setTimeout(pr
 async function preview(){if(inflight){wantPreview=true;return;}inflight=true;const f=curFrame();
   try{const body=docBody();const r=await fetch("/preview?frame="+f+(playing?"&lossy=1":""),{method:"POST",body});
     if(!r.ok&&body===""){docSent=false;wantPreview=true;return;}   /* the server lost the doc (restart): resend */
-    if(r.ok){const bm=await createImageBitmap(await r.blob());const c=document.getElementById("shot");c.getContext("2d").drawImage(bm,0,0);bm.close();
+    if(r.ok){const bm=await createImageBitmap(await r.blob());const c=document.getElementById("shot");const cx=c.getContext("2d");cx.globalAlpha=1;cx.drawImage(bm,0,0);bm.close();
+      if(document.getElementById("onion").checked&&!playing){const mx=+document.getElementById("frame").max;
+        for(const of of [f-1,f+1]){if(of<0||of>mx)continue;const ro=await fetch("/preview?frame="+of,{method:"POST",body:""});
+          if(ro.ok){const ob=await createImageBitmap(await ro.blob());cx.globalAlpha=0.3;cx.drawImage(ob,0,0);ob.close();}}
+        cx.globalAlpha=1;
+        /* the renderer holds frame f again for the boxes */
+        await fetch("/preview?frame="+f,{method:"POST",body:""});}
       if(!playing){const rb=await fetch("/boxes?frame="+f,{method:"POST",body:""});boxes=rb.ok?await rb.json():[];}
       drawOverlay();}
     else st("preview: "+await r.text(),false);}
@@ -759,7 +799,40 @@ window.addEventListener("keydown",ev=>{if(["INPUT","SELECT","TEXTAREA"].includes
   else if(ev.key===" "){toggle();ev.preventDefault();}
   else if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==="z"){ev.shiftKey?redo():undo();ev.preventDefault();}
   else if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==="y"){redo();ev.preventDefault();}
-  else if(ev.key==="Delete"&&!scene){const k=selKey();if(k){const L=doc.layers[sel.layer];mutate(()=>{const d=deltaOf(L,k);L.keys=L.keys.filter(x=>x!==k&&x!==d);sel.key=-1;retween(L);});}}});
+  else if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==="c"&&!scene){copyKey();ev.preventDefault();}
+  else if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==="v"&&!scene){pasteKey();ev.preventDefault();}
+  else if(ev.key==="Delete"&&!scene){const ks=multi.size?[...multi]:[selKey()].filter(Boolean);if(ks.length)mutate(()=>{
+    ks.forEach(k=>{const L=doc.layers[keyLayer(k)];if(!L)return;const d=deltaOf(L,k);L.keys=L.keys.filter(x=>x!==k&&x!==d);retween(L);});sel.key=-1;multi.clear();});}});
+/* COPY / PASTE A KEYFRAME, its delta with it, across layers and clips: kept
+   in localStorage with the texture's NAME, so a paste into another layer or
+   another clip finds (or adds) that texture there. */
+function copyKey(){const k=selKey();if(!k)return;const L=doc.layers[sel.layer];const d=deltaOf(L,k);
+  const clean=o=>JSON.parse(JSON.stringify(o,(kk,v)=>kk==="_tween"?undefined:v));
+  const item={key:clean(k),delta:clean(d),tween:!!k._tween,texture:L.textures[k.texture_id]||null};
+  try{localStorage.setItem("clipedit.key",JSON.stringify(item));st("copied the keyframe at "+k.framenum+" (layer "+sel.layer+")");}catch(e){st("cannot copy: "+e,false);}}
+function pasteKey(){let item=null;try{item=JSON.parse(localStorage.getItem("clipedit.key")||"null");}catch(e){}
+  if(!item){st("nothing copied",false);return;}const L=doc.layers[sel.layer];if(!L)return;const f=curFrame();
+  mutate(()=>{const old=kfs(L).find(k=>(k.framenum||0)===f);if(old){const od=deltaOf(L,old);L.keys=L.keys.filter(x=>x!==old&&x!==od);}
+    const k=JSON.parse(JSON.stringify(item.key)),d=JSON.parse(JSON.stringify(item.delta));k.framenum=f;d.framenum=f;k._tween=item.tween;
+    if(item.texture!==null){let ti=L.textures.findIndex(t=>t.toLowerCase()===item.texture.toLowerCase());if(ti<0){L.textures.push(item.texture);ti=L.textures.length-1;}
+      k.texture_id=ti;}
+    L.keys.push(k,d);sortKeys(L);retween(L);sel.key=kfs(L).indexOf(k);});
+  st("pasted at frame "+f+" (layer "+sel.layer+")");}
+/* EASE: the segment from the selected keyframe to the next becomes N linear
+   pieces on an ease-in-out curve (the format tweens linearly per frame). */
+function easeToNext(n){const L=doc.layers[sel.layer];const K=kfs(L);const a=selKey();const i=K.indexOf(a);const b=K[i+1];
+  if(!a||!b){st("ease needs a next keyframe",false);return;}const f0=a.framenum||0,f1=b.framenum||0;n=Math.max(2,Math.min(n,f1-f0));
+  const ease=t=>t<0.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
+  const mix=(x,y,t)=>x+(y-x)*t;
+  mutate(()=>{a._tween=true;
+    for(let s2=1;s2<n;s2++){const t=s2/n,e=ease(t),f=Math.round(f0+(f1-f0)*t);if(kfs(L).some(k=>(k.framenum||0)===f))continue;
+      const k=JSON.parse(JSON.stringify(a));delete k._tween;k.framenum=f;k._tween=true;
+      k.pos=a.pos.map((v,j)=>Math.round(mix(v,b.pos[j],e)));k.quad=a.quad.map((v,j)=>Math.round(mix(v,b.quad[j],e)));
+      k.color=a.color.map((v,j)=>Math.round(mix(v,b.color[j],e)));k.rotation=Math.round(mix(a.rotation||0,b.rotation||0,e));
+      k.uv0=a.uv0.map((v,j)=>mix(v,b.uv0[j],e));
+      const d=zeroDelta(f);const ad=deltaOf(L,a);d.anim_type=ad.anim_type;d.anim_delta=ad.anim_delta;L.keys.push(k,d);}
+    sortKeys(L);retween(L);sel.key=kfs(L).indexOf(a);});
+  st("eased frames "+f0+".."+f1+" in "+n+" pieces");}
 window.addEventListener("resize",drawOverlay);
 async function save(){if(!scene)doc.layers.forEach(L=>{sortKeys(L);retween(L);});const r=await fetch("/save",{method:"POST",body:stripped()});const t=await r.text();st(t,r.ok);if(r.ok)dirty=false;}
 async function exportStr(){const r=await fetch("/export",{method:"POST"});st(await r.text(),r.ok);}
