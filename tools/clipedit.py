@@ -287,6 +287,7 @@ class State:
                 return None, err
             shot = os.path.join(self.scratch, "preview.bmp")
             ans = self._cmd("frame %d %s" % (frame, shot))
+            self._last_frame = (frame, self.opened)
             if not ans.startswith("ok") or not os.path.exists(shot):
                 return None, ans
             with open(shot, "rb") as f:
@@ -312,7 +313,7 @@ class State:
         """Every layer's drawn quad at the frame, as the port places it:
         [{layer, xy:[x0,y0,...x3,y3], tw, th, cell, rot}]."""
         if self.is_scene:
-            return []
+            return self.scene_boxes(doc, frame)
         try:
             if self._ensure(doc):
                 return []
@@ -324,6 +325,34 @@ class State:
                                 "tw": int(c[10]), "th": int(c[11]), "cell": int(c[12]), "rot": float(c[13])})
             return out
         except (OSError, RuntimeError):
+            self.proc = None
+            return []
+
+    def scene_boxes(self, doc, frame):
+        """A scene's drawn quads at the tick, from the renderer's draw list
+        (the section and record that drew each): [{layer: section, record,
+        name, xy}]. The frame is rendered again only when the last one was
+        another tick."""
+        try:
+            if self._ensure(doc):
+                return []
+            if getattr(self, "_last_frame", None) != (frame, self.opened):
+                self._cmd("frame %d %s" % (frame, os.path.join(self.scratch, "preview.bmp")))
+            out_f = os.path.join(self.scratch, "draws.jsonl")
+            if not self._cmd("draws " + out_f).startswith("ok"):
+                return []
+            out = []
+            with open(out_f, encoding="utf-8") as f:
+                for line in f:
+                    d = json.loads(line)
+                    tag = d.get("clip") or ""
+                    if not tag.startswith("scr:"):
+                        continue
+                    _, sec, rec, name = tag.split(":", 3)
+                    out.append({"layer": int(sec), "record": int(rec), "name": name, "xy": d["xy"],
+                                "tex": os.path.basename(d["tex"])})
+            return out
+        except (OSError, RuntimeError, ValueError):
             self.proc = None
             return []
 
@@ -486,8 +515,19 @@ function renderLayers(){
   const el=document.getElementById("layers"); el.innerHTML=scene?"<h4>sections</h4>":"<h4>layers</h4>";
   rows().forEach((L,i)=>{const d=document.createElement("div");d.className="l"+(i===sel.layer?" sel":"");
     d.textContent=scene?`${i}: ${L.length} events`:`Layer ${i}  (${L.textures.length} tex, ${kfs(L).length} keys)`;
-    d.onclick=()=>{sel={layer:i,key:-1};renderLayers();renderTimeline();renderProps();drawOverlay();};el.appendChild(d);});
-  if(scene)return;
+    d.onclick=()=>{sel={layer:i,key:-1};renderLayers();renderTimeline();renderProps();drawOverlay();};
+    if(scene){d.ondragover=e=>{e.preventDefault();d.style.outline="2px dashed #fc6";};d.ondragleave=()=>{d.style.outline="";};
+      d.ondrop=e=>{e.preventDefault();d.style.outline="";const name=e.dataTransfer.getData("text/x-clip");if(!name)return;
+        mutate(()=>{doc.sections[i].push({tick:curFrame(),type:"clip",name});doc.sections[i].sort((a,b)=>(a.tick||0)-(b.tick||0));
+          sel={layer:i,key:doc.sections[i].findIndex(k=>k.name===name&&k.tick===curFrame())};});};}
+    el.appendChild(d);});
+  if(scene){
+    const h=document.createElement("h4");h.textContent="clips - drag onto a section: a record at this tick";el.appendChild(h);
+    (window.texlist||[]).filter(n=>/\.str$/i.test(n)).forEach(n=>{const c=document.createElement("div");c.className="l";c.draggable=true;c.title=n;
+      c.style.display="flex";c.style.gap="4px";c.style.alignItems="center";
+      const im=document.createElement("img");im.src="/thumb?path="+encodeURIComponent(sceneDir()+n);im.style.width="48px";im.style.height="36px";im.style.background="#000";im.onerror=()=>{im.style.visibility="hidden";};
+      c.append(im,n);c.ondragstart=e=>{e.dataTransfer.setData("text/x-clip",n);};el.appendChild(c);});
+    return;}
   const b=document.createElement("button");b.textContent="+ layer";b.style.marginTop="8px";
   b.onclick=()=>mutate(()=>{doc.layers.push({textures:[],keys:[]});sel={layer:doc.layers.length-1,key:-1};});el.appendChild(b);
   const b2=document.createElement("button");b2.textContent="- layer";b2.style.marginLeft="6px";
@@ -613,6 +653,8 @@ function renderSceneProps(el){
   const K=keysOf(sel.layer); el.insertAdjacentHTML("beforeend","<h4>section "+sel.layer+" - "+K.length+" events</h4>");
   if(sel.key<0){el.insertAdjacentHTML("beforeend","<div>click a marker; shift-click a row to add a clip record</div>");return;}
   const k=K[sel.key]; el.insertAdjacentHTML("beforeend","<h4>event "+sel.key+" @ tick "+k.tick+" ("+((k.tick||0)/60).toFixed(2)+" s)</h4>");
+  if(k.name&&/\.str$/i.test(k.name)){const im=document.createElement("img");im.src="/thumb?big=1&path="+encodeURIComponent(sceneDir()+k.name);im.style.width="240px";im.style.background="#000";im.title="double-click: edit this clip";
+    im.ondblclick=async()=>{if(dirty&&!confirm("unsaved edits to the scene - open the clip anyway?"))return;const r=await fetch("/open",{method:"POST",body:JSON.stringify({path:sceneDir()+k.name})});if(r.ok)location.reload();};el.appendChild(im);}
   EVFIELDS.forEach(f=>{if(f==="deco"&&!(k.type==="flag"||k.type==="cloth"))return;
     const lab=document.createElement("label");lab.textContent=f;let inp;
     if(f==="type"){inp=document.createElement("select");["control","clip","loop","flag","cloth"].forEach(t=>{const o=document.createElement("option");o.value=t;o.textContent=t;if(k.type===t)o.selected=true;inp.appendChild(o);});
@@ -640,7 +682,7 @@ async function preview(){if(inflight){wantPreview=true;return;}inflight=true;con
   try{const body=docBody();const r=await fetch("/preview?frame="+f+(playing?"&lossy=1":""),{method:"POST",body});
     if(!r.ok&&body===""){docSent=false;wantPreview=true;return;}   /* the server lost the doc (restart): resend */
     if(r.ok){const bm=await createImageBitmap(await r.blob());const c=document.getElementById("shot");c.getContext("2d").drawImage(bm,0,0);bm.close();
-      if(!scene&&!playing){const rb=await fetch("/boxes?frame="+f,{method:"POST",body:""});boxes=rb.ok?await rb.json():[];}
+      if(!playing){const rb=await fetch("/boxes?frame="+f,{method:"POST",body:""});boxes=rb.ok?await rb.json():[];}
       drawOverlay();}
     else st("preview: "+await r.text(),false);}
   finally{inflight=false;if(wantPreview){wantPreview=false;preview();}}}
@@ -661,12 +703,23 @@ function drawOverlay(){const ov=document.getElementById("ov"),g=geom();ov.style.
     if(on){ctx.fillStyle="#f33";for(let i=0;i<4;i++){const [x,y]=toScreen(g,b.xy[i*2],b.xy[i*2+1]);ctx.fillRect(x-4,y-4,8,8);}
       const cx=(b.xy[0]+b.xy[2]+b.xy[4]+b.xy[6])/4,cy=(b.xy[1]+b.xy[3]+b.xy[5]+b.xy[7])/4;const [sx,sy]=toScreen(g,cx,cy);
       ctx.strokeStyle="#f88";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(sx-8,sy);ctx.lineTo(sx+8,sy);ctx.moveTo(sx,sy-8);ctx.lineTo(sx,sy+8);ctx.stroke();
-      const [lx,ly]=toScreen(g,b.xy[0],b.xy[1]);ctx.fillStyle="#f88";ctx.font="11px system-ui";ctx.fillText("layer "+b.layer+"  cell "+b.cell+"  "+b.tw+"x"+b.th,lx+4,ly-6);}});}
+      const [lx,ly]=toScreen(g,b.xy[0],b.xy[1]);ctx.fillStyle="#f88";ctx.font="11px system-ui";
+      ctx.fillText(scene?("section "+b.layer+"  "+b.name+"  ("+b.tex+")  double-click: edit the clip"):("layer "+b.layer+"  cell "+b.cell+"  "+b.tw+"x"+b.th),lx+4,ly-6);}});}
+/* A SCENE'S BOXES: a click selects the section and the record playing at the
+   tick; a double-click opens that record's clip in this editor. */
+function liveRecord(sec,f){const K=keysOf(sec);let best=-1;K.forEach((k,j)=>{if((k.tick||0)<=f&&(best<0||(k.tick||0)>=(K[best].tick||0)))best=j;});return best;}
+function sceneHit(ev){const g=geom();const r=ov0.getBoundingClientRect();const x=(ev.clientX-r.left)/g.sx,y=(ev.clientY-r.top)/g.sy;
+  for(let i=boxes.length-1;i>=0;i--)if(inQuad(boxes[i],x,y))return boxes[i];return null;}
+function sceneDir(){const p=document.getElementById("title").textContent.split("  (")[0];return p.replace(/[^\/]*$/,"");}
 function inQuad(b,x,y){let c=false;for(let i=0,j=3;i<4;j=i++){const xi=b.xy[i*2],yi=b.xy[i*2+1],xj=b.xy[j*2],yj=b.xy[j*2+1];
   if(((yi>y)!==(yj>y))&&(x<(xj-xi)*(y-yi)/(yj-yi)+xi))c=!c;}return c;}
 let dragBox=null;
 const ov0=document.getElementById("ov");
-ov0.onmousedown=ev=>{if(scene||!doc)return;const g=geom();const r=ov0.getBoundingClientRect();const x=(ev.clientX-r.left)/g.sx,y=(ev.clientY-r.top)/g.sy;
+ov0.ondblclick=async ev=>{if(!scene||!doc)return;const b=sceneHit(ev);if(!b)return;
+  if(dirty&&!confirm("unsaved edits to the scene - open the clip anyway?"))return;
+  const r=await fetch("/open",{method:"POST",body:JSON.stringify({path:sceneDir()+b.name})});if(r.ok)location.reload();else st(await r.text(),false);};
+ov0.onmousedown=ev=>{if(scene&&doc){const b=sceneHit(ev);if(b){sel={layer:b.layer,key:liveRecord(b.layer,curFrame())};renderLayers();renderTimeline();renderProps();drawOverlay();}return;}
+  if(scene||!doc)return;const g=geom();const r=ov0.getBoundingClientRect();const x=(ev.clientX-r.left)/g.sx,y=(ev.clientY-r.top)/g.sy;
   const f=curFrame();
   const selBox=boxes.find(b=>b.layer===sel.layer);
   if(selBox){for(let i=0;i<4;i++){if(Math.abs(selBox.xy[i*2]-x)*g.sx<6&&Math.abs(selBox.xy[i*2+1]-y)*g.sy<6){

@@ -959,8 +959,14 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
          * and using it here made a clip whose keys stop short of it hang
          * on black, and one whose keys run past it cut early. */
         ez2_str_player_seek(&b->sec[i].play, (int)(tick - e->tick));
+        {   /* the theme editor's hit boxes: which section and record drew */
+            char tag[160];
+            snprintf(tag, sizeof tag, "scr:%d:%d:%s", i, live[i], e->name);
+            ezDrawListTag(tag);
+        }
         if (section_draw(&b->sec[i], 0.0f, 0.0f) > 0)
             b->drawn++;
+        ezDrawListTag(0);
     }
 }
 
