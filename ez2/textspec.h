@@ -63,6 +63,14 @@ extern "C" {
  * Calling it again replaces everything. */
 int ez2_textspec_load(const char *dir, const char *lang);
 
+/* Apply a THEME's copy of the manifest over what is loaded (MODDING.md
+ * decision 8: font, style and placement, never words): a `line` restyles the
+ * run of an existing plate that shows the same key or literal, `[fonts]`
+ * re-points a face (relative paths from `path`'s folder). New plates, keys a
+ * plate does not show, size / mask / base / clean are ignored and counted in
+ * `*refused` (may be NULL). Returns the number of lines and faces applied. */
+int ez2_textspec_overlay(const char *path, int *refused);
+
 /* How many textures the manifest covers; 0 when unloaded. */
 int ez2_textspec_count(void);
 

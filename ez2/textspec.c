@@ -528,6 +528,121 @@ int ez2_textspec_load(const char *dir, const char *lang)
     return g_n;
 }
 
+/* A THEME'S COPY OF THE MANIFEST (MODDING.md section 5, decision 8): the
+ * FONT, STYLE and PLACEMENT of plates the default already has, never their
+ * words. A `line` restyles the entry's run with the same key (or the same
+ * literal) - position, cap, face, colour, halo, align, width - and leaves the
+ * others alone, so a theme cannot drop words either. `[fonts]` points a face
+ * at a file (relative to the theme manifest's folder). Everything else -
+ * a new plate, a key the plate does not show, `size`, `mask`, `base`,
+ * `clean` - is ignored and counted in `*refused`. */
+static void restyle_section(Entry *target, Entry *tmp, int *applied, int *refused)
+{
+    int r, t;
+
+    for (r = 0; r < tmp->nrun; r++) {
+        Run *src = &tmp->run[r];
+        int hit = -1;
+
+        for (t = 0; target && t < target->nrun && hit < 0; t++) {
+            Run *dst = &target->run[t];
+            if (src->lit ? (dst->lit && strcmp(dst->lit, src->lit) == 0)
+                         : (!dst->lit && strcmp(dst->key, src->key) == 0))
+                hit = t;
+        }
+        if (hit < 0) {
+            (*refused)++;
+        } else {
+            Run *dst = &target->run[hit];
+            char *lit = dst->lit;
+            char key[KEY_N];
+
+            memcpy(key, dst->key, KEY_N);
+            *dst = *src;                    /* the style, then the words back */
+            dst->lit = lit;
+            memcpy(dst->key, key, KEY_N);
+            (*applied)++;
+        }
+        free(src->lit);
+    }
+    tmp->nrun = 0;
+}
+
+int ez2_textspec_overlay(const char *path, int *refused)
+{
+    static Entry tmp;                   /* MAX_RUNS runs: not for the stack */
+    size_t n;
+    unsigned char *bytes;
+    char *text, *line, *next, dir[1024];
+    Entry *cur = 0;
+    int in_fonts = 0, applied = 0, dummy = 0, in_section = 0;
+
+    if (!refused)
+        refused = &dummy;
+    if (!g_n || !path || !(bytes = ez2_file_read(path, &n)))
+        return 0;
+    text = (char *)malloc(n + 1);
+    if (!text) { free(bytes); return 0; }
+    memcpy(text, bytes, n);
+    text[n] = 0;
+    free(bytes);
+    snprintf(dir, sizeof dir, "%s", path);
+    {
+        char *slash = strrchr(dir, '/'), *bs = strrchr(dir, '\\');
+        if (bs > slash) slash = bs;
+        if (slash) *slash = 0; else snprintf(dir, sizeof dir, ".");
+    }
+    tmp.nrun = 0;
+    for (line = text + ((n >= 3 && (unsigned char)text[0] == 0xef) ? 3 : 0); line; line = next) {
+        char *s, *eq;
+        next = strchr(line, '\n');
+        if (next) *next++ = 0;
+        strip_comment(line);
+        s = ez2_trim(line);
+        if (!*s)
+            continue;
+        if (*s == '[') {
+            char *close = strchr(s, ']');
+            if (!close) continue;
+            *close = 0;
+            s = ez2_trim(s + 1);
+            if (in_section)
+                restyle_section(cur, &tmp, &applied, refused);
+            in_fonts = strcmp(s, "fonts") == 0;
+            in_section = !in_fonts;
+            cur = in_section ? find_entry(s) : 0;
+            if (cur && cur->mask_of >= 0)
+                cur = 0;                    /* a mask twin follows its plate */
+            continue;
+        }
+        eq = strchr(s, '=');
+        if (!eq) continue;
+        *eq = 0;
+        {
+            char *key = ez2_trim(s), *val = ez2_trim(eq + 1);
+            if (in_fonts) {
+                int f = face_by_name(key);
+                if (f < 0) { (*refused)++; continue; }
+                if (val[0] == '/' || (isalpha((unsigned char)val[0]) && val[1] == ':'))
+                    snprintf(g_face[f], sizeof g_face[f], "%s", val);
+                else
+                    snprintf(g_face[f], sizeof g_face[f], "%s/%s", dir, val);
+                g_face_state[f] = 1;
+                applied++;
+            } else if (in_section && strcmp(key, "line") == 0) {
+                if (!parse_line(&tmp, val))
+                    (*refused)++;
+            } else {
+                (*refused)++;
+            }
+        }
+    }
+    if (in_section)
+        restyle_section(cur, &tmp, &applied, refused);
+    free(text);
+    return applied;
+}
+
 int ez2_textspec_count(void)
 {
     return g_n;

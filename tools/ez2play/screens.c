@@ -378,7 +378,10 @@ EzTexture *screen_texture_open(const ez2_screen_spec *s, const char *mode_name,
     if (arg && (dot = strchr(base, '.')) != 0)
         base[dot - base] = 0;
     ref = own ? own : screen_texture_ref(s, mode_name, base, fallback);
-    role_ref(own ? own : ref, own ? 0 : arg, full, sizeof full);
+    /* the argument fills a pattern the manifest's own path still holds
+     * (`Time_%d`); a `plate.<leaf>` role's own full path has none, and
+     * role_ref copies it unchanged */
+    role_ref(own ? own : ref, arg, full, sizeof full);
     t = ezTextureLoad(full);
     if (t && (ez2_screen_texture_get(s, role) ? ez2_screen_texture_get(s, role)->has_xy : 0)) {
         screen_texture_xy(s, role, 0.0f, 0.0f, &x, &y);
@@ -443,7 +446,7 @@ void screen_spec_tick(void)
                     if (e->arg[0] && (dot = strchr(base, '.')) != 0)
                         base[dot - base] = 0;
                     role_ref(own ? own : screen_texture_ref(spec, e->mode, base, e->fallback),
-                             own ? 0 : e->arg, full, sizeof full);
+                             e->arg, full, sizeof full);
                 }
             } else {
                 snprintf(full, sizeof full, "%s", screen_role_ref(spec, e->key));

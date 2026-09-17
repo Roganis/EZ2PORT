@@ -66,6 +66,19 @@ void ezPlatformShutdown(void);
  * this replaces KEngineApp::pumpMessages @0x4011a0, which KGraphics::m405e10
  * @0x405e10 calls once per frame immediately before BeginScene. */
 int  ezPlatformPump(void);
+/* Sticky: 1 once any pump has seen the quit (window closed, ESC, SIGTERM).
+ * A caller that re-enters a screen after it returned - ez2play --start -
+ * asks this, since the pump that saw the quit has already consumed it. */
+int  ezPlatformQuitRequested(void);
+/* THE DRAW LIST, for the theme editor's hit boxes (ez2play --shot-draws):
+ * while enabled, every textured quad of the pass in progress is kept with
+ * its texture's game path, the clip that drew it (ezDrawListTag, set by the
+ * clip player around a clip's draw; 0 or "" for none) and its four corners
+ * in canvas pixels. Write writes the pass as JSON lines
+ * {"tex","clip","xy":[8]} - call it after the pass, before the next begins. */
+void ezDrawListEnable(int on);
+void ezDrawListTag(const char *game_path);
+int  ezDrawListWrite(const char *path);
 
 /* ---- time --------------------------------------------------------------- */
 /* Milliseconds since start. Replaces timeGetTime, which the original calls

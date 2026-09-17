@@ -223,6 +223,8 @@ void lights_off(void)
  * and take_shot only fires on a match. Names are the run_* suffix: title,
  * mode, select, result, ranking, name, channel, course, clip, test. */
 const char *g_screen_want;
+int g_shot_exit;
+const char *g_shot_draws;
 const char *g_screen;
 /* EZ2_TRACE_SCREENS=1 prints every screen as it is entered - the cheap way
  * to see a session's real order (which is how the doubled transition after
@@ -374,6 +376,14 @@ void take_shot(const char *shot)
     }
     g_shot_taken = 1;
     printf("screenshot: %s\n", ezScreenShot(shot) ? "written" : "FAILED");
+    if (g_shot_draws)
+        ezDrawListWrite(g_shot_draws);
+    if (g_shot_exit) {
+        /* --shot-exit: a headless caller (review.py, the theme editor) has
+         * what it came for; the screen may otherwise wait for START */
+        fflush(stdout);
+        exit(0);
+    }
 }
 
 /* ---- screen transitions ---------------------------------------------------
