@@ -760,7 +760,7 @@ PICKER = r"""<!doctype html>
  .n:hover button.act{opacity:1}
  .n.drop{outline:2px dashed #fc6}
 </style></head><body>
-<div id="bar"><b>the game</b><input id="q" placeholder="filter - e.g. title, insertcoin, 5keymix combo" autofocus><span id="n"></span><button onclick="pickFile('')" title="import a zip of <game path>.png files (an export, painted) into the theme">import zip</button><button onclick="rebuild()" title="re-read the manifests, the tree and the theme">rebuild</button></div>
+<div id="bar"><b>the game</b><input id="q" placeholder="filter - e.g. title, insertcoin, 5keymix combo" autofocus><span id="n"></span><a href="/themes" title="the themes: what this one changes, its card, export / import, which one the editor writes into"><button>themes</button></a><button onclick="pickFile('')" title="import a zip of <game path>.png files (an export, painted) into the theme">import zip</button><button onclick="rebuild()" title="re-read the manifests, the tree and the theme">rebuild</button></div>
 <div id="info"><span id="where"></span> - screens in play order; under a screen its manifest's roles, under a clip its textures; <span class="b theme">theme</span> = the theme holds its own copy, <span class="b trace">trace</span> = seen in a recorded run only. Click a clip to edit it, a texture to see it.</div>
 <div id="tree"></div>
 <div id="side"><div style="color:#9ab">preview</div><img id="big"><div id="bigname" class="crumb"></div></div>
@@ -839,8 +839,8 @@ setInterval(()=>fetch("/ping").catch(()=>{}),5000);
 
 def extensions(h, state, method, u):
     """The pages of tools/editor: True when one of them answered."""
-    from editor import flipbooks, screens, textures
-    for mod in (screens, textures, flipbooks):
+    from editor import flipbooks, screens, textures, themes
+    for mod in (screens, textures, flipbooks, themes):
         if mod.handle(h, state, method, u):
             return True
     return False

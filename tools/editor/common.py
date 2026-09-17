@@ -100,13 +100,16 @@ def send_json(h, obj, code=200):
 def read_ini(path):
     """[(section, {key: value})] in file order; `;` comments dropped. A
     repeated section merges into the first."""
-    out, index, cur = [], {}, None
     try:
         with open(path, encoding="utf-8-sig", errors="replace") as f:
-            lines = f.read().splitlines()
+            return read_ini_text(f.read())
     except OSError:
-        return out
-    for line in lines:
+        return []
+
+
+def read_ini_text(text):
+    out, index, cur = [], {}, None
+    for line in text.lstrip("\ufeff").splitlines():
         s = line.split(";", 1)[0].strip()
         if not s:
             continue
