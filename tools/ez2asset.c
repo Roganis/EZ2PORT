@@ -8,6 +8,7 @@
  *   ez2asset sweep DIR                decode everything under DIR, report
  *   ez2asset to-json   FILE.str|.scr [OUT.json]   a clip or scene as text
  *   ez2asset from-json FILE.json OUT.str|.scr     and back (MODDING.md 2.1)
+ *   ez2asset gameversion ROOT --exe EXE the data's GameVersion (a theme card's gate)
  *   ez2asset stats FILE... | @LIST     one TSV line per texture / clip texture,
  *                                      for tools/theme/census.py
  *
@@ -30,6 +31,8 @@
 #include "../ez2/str.h"
 #include "../ez2/clipjson.h"
 #include "../ez2/file.h"
+#include "../ez2/opini.h"
+#include "../ez2/vfs.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -997,6 +1000,7 @@ static int usage(void)
 "       ez2asset sweep DIR [--exe UNPACKED_EXE]\n"
 "       ez2asset to-json   FILE.str|.scr [OUT.json]   (stdout when no OUT)\n"
 "       ez2asset from-json FILE.json OUT.str|.scr\n"
+"       ez2asset gameversion ROOT --exe UNPACKED_EXE   the data's GameVersion\n"
 "\n"
 "  info   one line per file: dimensions, depth, which game version's cipher\n"
 "  png    decode a texture to RGBA PNG (border colour key applied by default)\n"
@@ -1036,6 +1040,18 @@ int main(int argc, char **argv)
         }
     }
 
+    if (strcmp(argv[1], "gameversion") == 0) {
+        /* what ez2play reads for a theme card's GameVersion gate:
+         * system\title\common\version.ini through the game's profile loader */
+        char vpath[2048];
+        if (argc < 3 || !exe) return usage();
+        if (!ez2_vfs_resolve(argv[2], "system\\title\\common\\version.ini", vpath, sizeof vpath)) {
+            fprintf(stderr, "ez2asset: no version.ini under %s\n", argv[2]);
+            return 1;
+        }
+        printf("%d\n", ez2_ini_int_at(vpath, exe, "GameVersion", 0));
+        return 0;
+    }
     if (strcmp(argv[1], "info") == 0) {
         if (argc < 3) return usage();
         for (i = 2; i < argc; i++)
