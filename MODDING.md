@@ -387,6 +387,15 @@ composer, the texture round-trip, flipbooks and video, text plates, the
 theme as an object, scene parity, sounds, editor comfort and the in-game
 buttons - each with the routes, files and functions to reuse.
 
+**2026-09-17 - the theming editor grows pages** (EDITOR-ROADMAP.md is the
+plan and its status table the state). The screen composer
+(`/screen?screen=NAME`) edits a screen's roles on the port's own picture of
+it, with hit boxes from `ez2play --shot-draws`; the game tree exports and
+imports textures as PNG (one, or a zip of a node) in the game file's own
+format. ez2play gained `--start NAME` (one screen alone, the "launch here"),
+`--shot-exit` and `--shot-draws`, and a theme's `text/manifest.ini` now
+restyles native-text plates (TEXT.md section 3).
+
 ## 3. What else the port's own tools make interesting
 
 * **A skin editor.** `.pvi` is already parsed (`ez2/pvi.c`, `scene/skin.c`);

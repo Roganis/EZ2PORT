@@ -6,6 +6,135 @@ history behind it. Read MODDING.md section 2.7 first (what exists and the
 lessons), and section 5 for the rules a theme obeys: a theme changes ART,
 LAYOUT, CLIPS and SOUNDS; never timers, flow, rules or words.
 
+## Status (kept current as steps land)
+
+| step | state |
+|---|---|
+| P. port-side prerequisites | DONE 2026-09-17: `ez2play --start`, `--shot-exit`, `--shot-draws`, `ezPlatformQuitRequested`, review.py covers every screen, theme text overlay |
+| 1. screen composer | DONE 2026-09-17: tools/editor/screens.py, `/screen?screen=NAME` |
+| 2. texture round-trip | DONE 2026-09-17: tools/editor/textures.py (`/download`, `/download.zip`, `/import`, `/reset`) |
+| 3. flipbooks and video | DONE 2026-09-17: tools/editor/flipbooks.py (`/import-run`, `/still`, `/import-movie`, resets) |
+| 4. text plates | open (the loader half is done, see P) |
+| 5. theme as an object | open |
+| 6. scene parity | open |
+| 7. sounds | open |
+| 8. editor comfort | open |
+| 9. show me in the game | DONE 2026-09-17: composer launch / original below / hold-to-compare; the clip editor's "on: screen [launch]" |
+
+### P. What the steps needed from the port (landed first)
+
+Reading the roadmap against the code turned up four things it assumed and
+the port did not have:
+
+* **`ez2play --start NAME`** runs one screen alone, round after round,
+  until the window closes: warning, warningshort, title, mode, modeintro,
+  gameover, ending, test, name, or any `screens/NAME.ini` (`--mode` picks
+  the mode, default 5KeyMix). `--screen` never did this - it only filters
+  which screen `take_shot` photographs - and `--frames 1` ENDS a run after
+  one frame, so the "launch here" line the roadmap gave would have closed
+  at once. Launch here is `--start NAME` with no `--frames`.
+* **`--shot-exit`** quits as soon as the shot is written. Without it the
+  title's shot only returned when review.py's 120 s timeout fired.
+* **`ezPlatformQuitRequested()`** (platform.h): sticky, so a caller that
+  re-enters a screen knows the pump already consumed the quit. Without it
+  `--start test` restarted the menu forever after SIGTERM.
+* **review.py covers every screen**, and its table is the one recipe
+  source: `review.SCREENS` (args, shot skip, the screen name `take_shot`
+  compares - interlude.ini calls itself `modeintro` - and the manifest
+  file: `mode` is modeselect.ini, `name` is ranking.ini, `test` is
+  testmenu.ini, `play` has none), `review.shot_cmd`, `review.manifest_of`.
+  A manifest screen's natural shot is its LAST frame, black after the fade,
+  so its recipe passes `--frames 90` (the shot is frame 89). Select, play
+  and result come from an autoplayed 5KeyMix session (result in ~8 s).
+* **The text loader reads a theme's `text/manifest.ini`**
+  (`ez2_textspec_overlay`, TEXT.md section 3): restyles only.
+
+And for any page that runs ez2play: SIGTERM ends it now, but keep a SIGKILL
+fallback after a few seconds.
+
+### Where the new pages live
+
+`tools/editor/` - one module per step, each with a `handle(h, state,
+method, url)` that clipedit's handler asks before its 404, and its page as
+a string constant. `editor/common.py` holds what they share (`resolve_ci`,
+`find_tool`, `read_ini` / `ini_merge` - an ini edited in place, comments
+kept - `asset_info`, `run` with the SIGKILL fallback). clipedit.py stays
+the server and the clip editor. The editor pages do not take `state.lock`
+(they never talk to the persistent renderer).
+
+### Step 1 as built
+
+* **Hit boxes come from the port, not from the manifest.** `ez2play
+  --shot-draws FILE` writes the shot frame's textured quads as JSON lines
+  (texture game path, the clip that drew it - `ezDrawListTag`, set by
+  `ez2_bga_clip_draw_at` - and the four corners). A role's box is every
+  quad whose clip (clip roles) or texture (texture roles, drawn outside a
+  clip) matches its path or pattern; an exact path wins over a pattern.
+  The corners arrive as a strip or as P1..P4 depending on the draw site,
+  so the server sorts them into outline order.
+* **What `x = / y =` means depends on the role**, and the page says so:
+  a NAMED texture role on the title / mode select is the absolute position
+  (`screen_texture_xy`, defaulting to the code's own - the draw list's
+  top-left + 1, the quad emitter's bias); a clip role, a manifest screen's
+  role and the four C screens' path-keyed roles are an OFFSET from 0. A
+  drag adds its delta to the current value, or to the drawn position for
+  an absolute role that had none.
+* Saves are merged into `<theme>/screens/<manifest>` with `ini_merge`;
+  anything but `path`, `x`, `y` on an existing role is refused before it is
+  written; a copy with no section left is deleted. Shots are cached per
+  theme generation (bumped by every write) and cost 0.5 s (a manifest or C
+  screen) to 8 s (result, through an autoplayed stage).
+* A texture row takes a dropped picture through `/import` at the role's
+  file.
+
+### Step 3 as built
+
+* A run is found from its first path (`/run?first=`): the numbered
+  siblings in the game folder. Pictures (a zip, natural name order) or a
+  video (the system ffmpeg, scaled to the frames' size) are resampled to
+  the run's length, and EVERY size is checked before a frame is written.
+  A 2 s clip became the title's 150 frames in 1.3 s.
+* The still rewrites the layers of the clip whose texture lists are mostly
+  the run (title.str: layers 1 and 2, the mirrored halves) to the one cell,
+  `anim_type` 0, in the theme's `.str.json`, and proves it parses back.
+* A movie is copied when ffprobe says h264/mpeg4/vp8/vp9 in yuv420p (what
+  thirdparty/fetch-ffmpeg.sh builds the decoder with), else re-encoded to
+  h264; the tree badges a `.spv` whose `.mp4` the theme holds.
+
+### Step 9 as built
+
+The composer's "launch here" runs `ez2play --theme --windowed` with the
+screen's recipe minus `--frames` (an `--start` screen, or an autoplayed
+session for select / result), replacing the previous one; its log is read
+back (`/screen/launchlog`; ez2play's stdout is now line-buffered) so a save
+reports "manifest: ... reloaded while the screen was up". "original below"
+and "hold: original" compare. The clip editor's bar lists the screens that
+reach the open clip (`/screen/of`), each a composer link and a launch.
+
+### Found on the way
+
+* **The mode select's countdown digits never loaded** (57b703b):
+  `screen_texture_open` dropped the argument whenever the manifest named
+  the role, so `Time_%d.bmp` was opened literally. Fixed in screens.c, both
+  at open and in the hot-reload tick.
+* Shots come at the window's size (1024x768 here), the draw list in canvas
+  pixels (640x480); the page shows the picture at 640x480.
+
+### Step 2 as built
+
+* The export flags a texture ADDITIVE or MASK from the blends of the clip
+  that draws it (`ez2asset stats` on the clip; `clip=` on `/download`, the
+  tree's texture nodes carry it) or a `_m` / `_mask` name, and exports
+  those unkeyed.
+* Import checked by round trip: an unchanged export of a 24-bit texture,
+  a mask and a 32-bit one re-imports pixel-identical to the game's.
+* Writing one spelling removes the theme's other spellings of the same
+  texture (a `.dds` beats an `.abm` in the same theme,
+  ezPathHdResolve). `hdpack.write_abm24` is the bytes-only 24-bit writer
+  (gen.py's needs numpy); clipedit's picture drop uses it too.
+* An import clears the thumbnail cache and the tree, so badges and
+  pictures refresh.
+
 ## 0. What exists, and the pieces every step reuses
 
 The editor is ONE Python file, `tools/clipedit.py`, serving two pages from
@@ -62,8 +191,9 @@ Build:
 
 1. **A screen page** `/?screen=title` (new constant `SCREEN_PAGE`). Left:
    the port's shot of the screen (route `/shot?screen=title&theme=1`,
-   which runs the `review.py` recipe once and caches the BMP per
-   screen+theme mtime; 640x480 like the clip preview). Right: the roles
+   which runs `review.shot_cmd` once and caches the BMP per screen and
+   theme mtime; 640x480 like the clip preview). The manifest file of a
+   screen is `review.manifest_of(name)`, not always `<name>.ini`. Right: the roles
    from `screens/<name>.ini` as rows (name, kind, path, x, y).
 2. **Hit boxes.** For a `[texture.x]` role the box is the texture's size
    (from `ez2asset info`) at its position; for a `[clip.x]` role ask the
@@ -75,20 +205,23 @@ Build:
 3. **Save** writes the theme's copy `<theme>/screens/<name>.ini`
    (`ez2_screen_spec` overlays ART keys only; timing keys are refused and
    counted - keep them out of what you write: copy only the sections you
-   changed, with `path`, `x`, `y`). The manifest reader is the port's, so
+   changed, with `path`, `x`, `y`, and MERGE into the theme's existing copy,
+   never overwrite it - it may hold sections this page did not touch). The manifest reader is the port's, so
    verify with `./build/ez2play --theme DIR --screen NAME --shot` after
    a save (the route can run it and return the new shot).
 4. **Swap.** A role row gets a "pick" button that opens the tree filtered
    to that kind; picking writes `path =`. A picture dropped on a role row
-   goes through the existing `/asset` route into the theme at the ROLE'S
-   game path (not beside a clip), so the swap is the file itself and the
+   goes through step 2's `/import` (not `/asset`, which always writes a NEW
+   file beside the open clip and needs a clip open) into the theme at the
+   ROLE'S game path (not beside a clip), so the swap is the file itself and the
    manifest needs no change.
 5. **Live.** If ez2play is running with `--theme` on that screen, the
    manifest write is picked up within a frame by `screen_spec_tick`; add
    a "launch here" button that runs
-   `./build/ez2play --exe ... --root ... --theme DIR --select --screen NAME`
-   (non-headless, `--frames 1`, no `--auto`) so the author sees drags land
-   in the real screen.
+   `./build/ez2play --exe ... --root ... --theme DIR --windowed --start NAME`
+   (non-headless, no `--frames`, no `--auto`) so the author sees drags land
+   in the real screen. (The first draft said `--select --screen NAME
+   --frames 1`, which plays from the warning and quits after one frame.)
 
 Pitfalls: the four C screens (select, result, ranking, testmenu) have
 GENERATED manifests keyed by path (`[texture.system/songselect/...]`);
@@ -104,7 +237,8 @@ whole screen's as PNGs; re-import the edited PNGs as the right kind.
 
 Build:
 
-1. `/export?path=...` for one texture: `ez2asset png --key-black` on the
+1. `/download?path=...` for one texture (`/export` is taken: it writes the
+   open clip's binary `.str`): `ez2asset png --key-black` on the
    theme's file if present, else the game's, streamed as
    `image/png` with `Content-Disposition: attachment`. For a clip or a
    screen node: a zip (`zipfile`, stdlib) of every texture the node
@@ -114,8 +248,12 @@ Build:
    the census `additive` flag, or `ez2asset stats` blends 2/2) and which
    are MASKS (`_m`, `_mask`, drawn 9/6: keep them black-and-white).
 2. `/import` takes a PNG (or a zip of them) with their game paths and
-   writes each into the theme: alpha varying -> `hdpack.write_abm32`;
-   otherwise `write_abm24` on black. A `.dds` variant through
+   writes each into the theme in the FORMAT OF THE GAME'S FILE
+   (`ez2asset info`: 32-bit -> `hdpack.write_abm32`, 24-bit -> flattened
+   on black, `write_abm24`). Not "alpha varies -> 32-bit": the export keys
+   black to alpha 0, so every unchanged 24-bit texture would come back
+   32-bit. For the same reason an ADDITIVE texture exports on black
+   (`--no-key`), not keyed. A `.dds` variant through
    `ez2asset dds` only when the file is 2x the game's size (the pack
    convention, UPSCALING.md 11) - otherwise sizes must match the original
    (`ez2asset info` on the game file), and a mismatch is refused with the
@@ -137,10 +275,11 @@ Goal: the largest surfaces - runs of frames a clip flips through, and
    carries `run: [paths]`): write frame i to the run's i-th game path (the
    count must match; pad by repeating the last frame or refuse). No clip
    edit is needed - the clip already flips through those paths.
-2. **Video -> flipbook.** With ffmpeg (`thirdparty/ffmpeg-7.1`, or the
-   system one) decode a dropped mp4 at the clip's fps into that many
-   frames (`-vf fps=60,scale=WxH`), then the step above. Frame count of
-   the run is the clip's texture count for that layer (`ez2asset stats`).
+2. **Video -> flipbook.** With the system ffmpeg (`thirdparty/ffmpeg-7.1`
+   is a source tree, no binary) decode a dropped mp4 scaled to the run's
+   texture size, then pick N frames evenly over it, N = the run's length
+   (the tree's `run` list). Not "decode at 60 fps": a layer's `anim_delta`
+   holds each cell for several ticks, so 60 fps frames are not the cells.
 3. **Still for a run** (the theme-gen "still" mode in tools/theme/gen.py,
    `emit`'s clip rewrite): one picture, and the clip's `.str.json`
    rewritten so the layer's texture list is that one cell (`full` puts it
@@ -166,8 +305,9 @@ the census does, `native-text` class): face select (`bold`, `light`,
 x / baseline / cap numbers, align. Save writes the theme's
 `text/manifest.ini` overlay if the loader supports one; if it does not
 yet, this step first needs the text loader to read `<theme>/text/manifest.ini`
-before `text/` beside the executable (ask the port session; ezpath.c's
-theme walk is the pattern). Preview: the port renders plates at load, so
+before `text/` beside the executable. DONE (step P): a theme's
+`text/manifest.ini` restyles lines by key; write only `line` entries for
+plates the port's manifests have, with the plate's own keys. Preview: the port renders plates at load, so
 the check is a `review.py` shot of the screen that shows the plate.
 
 ## 5. The theme as an object   (~0.5 day)
@@ -224,6 +364,12 @@ with the theme, windowed) and "compare" (`review.py` for that screen,
 original beside theme, shown in the side panel). The launch needs the
 game root and exe: `state.root`, and the exe defaults to
 `<root>/EZ2AC_Unpacked.exe` as `clipedit.sh` and `ez2port.sh` assume.
+
+## Also missing from the first draft
+
+* **Widescreen anchors (decision 9).** A manifest clip may set its anchor;
+  screenspec has no anchor key yet. When it lands, the composer shows it
+  as a role field.
 
 ## What not to build
 

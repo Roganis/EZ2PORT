@@ -97,6 +97,34 @@ def write_abm32(path, rgba, w, h):
         f.write(pixels)
 
 
+def write_abm24(path, rgb, w, h):
+    """A 24-bit bottom-up BMP under the Final EX .abm header masks: `rgb` is
+    top-down RGB bytes, written as BGR rows padded to four bytes - the tree's
+    own depth for art the game colour-keys on black."""
+    row = (w * 3 + 3) & ~3
+    pixels = bytearray(row * h)
+    for y in range(h):
+        src = rgb[(h - 1 - y) * w * 3:(h - y) * w * 3]
+        dst = memoryview(pixels)[y * row:y * row + w * 3]
+        dst[0::3] = src[2::3]
+        dst[1::3] = src[1::3]
+        dst[2::3] = src[0::3]
+    hdr = bytearray(0x36)
+    hdr[0:2] = b"AW"
+    struct.pack_into("<I", hdr, 2, 0x36 + len(pixels))
+    struct.pack_into("<I", hdr, 0x0a, 0x36 ^ ABM_XOR[0])
+    struct.pack_into("<I", hdr, 0x0e, 40)
+    struct.pack_into("<I", hdr, 0x12, w ^ ABM_XOR[1])
+    struct.pack_into("<I", hdr, 0x16, h ^ ABM_XOR[2])
+    struct.pack_into("<H", hdr, 0x1a, 1)
+    struct.pack_into("<I", hdr, 0x1c, 24 ^ ABM_XOR[3])
+    struct.pack_into("<I", hdr, 0x22, len(pixels))
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(hdr)
+        f.write(pixels)
+
+
 def _dilate(rgb, known, passes):
     """Spread the colour of `known` texels `passes` rings outward. One ring
     is four rolls of the whole image, so this is for a BOUNDED reach only -

@@ -61,27 +61,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PORT_DIR = os.path.abspath(os.path.join(HERE, ".."))
 
 
-def find_tool(name):
-    for d in ("build", "build-check", "."):
-        p = os.path.join(PORT_DIR, d, name)
-        if os.path.exists(p) or os.path.exists(p + ".exe"):
-            return p
-    return name
-
-
-def resolve_ci(root, rel):
-    """The game's path walked case-insensitively, one component at a time."""
-    cur = root
-    for comp in [c for c in rel.replace("\\", "/").split("/") if c and c != "."]:
-        try:
-            names = os.listdir(cur)
-        except OSError:
-            return None
-        hit = comp if comp in names else next((n for n in names if n.lower() == comp.lower()), None)
-        if hit is None:
-            return None
-        cur = os.path.join(cur, hit)
-    return cur
+sys.path.insert(0, HERE)
+from editor.common import find_tool, resolve_ci  # noqa: E402
 
 
 class State:
@@ -103,6 +84,7 @@ class State:
         self.trace = getattr(a, "trace", None)
         self._tree = None           # the game's structure (tools/gametree.py), built on first ask
         self.thumbproc = None       # a second ez2bga --serve for thumbnails, so editing is never disturbed
+        self.composer = None        # the screen composer (tools/editor/screens.py), made on first use
         self.thumb_open = None
         if a.clip:
             err = self.open(a.clip)
@@ -349,6 +331,8 @@ class State:
         """A dropped picture as an .abm beside the theme's clip: 32-bit with
         its alpha when it varies, 24-bit on black otherwise (the game keys
         black). Returns ({name, w, h}, error)."""
+        if self.rel is None:
+            return None, "no clip is open - a picture for a texture ROLE goes through /import"
         try:
             import io
             from PIL import Image
@@ -364,30 +348,12 @@ class State:
         if lo != hi:
             hdpack.write_abm32(dst, im.tobytes(), w, h)
         else:
-            rgb = im.convert("RGB")
-            import struct
-            row = (w * 3 + 3) & ~3
-            px = bytearray(row * h)
-            raw = rgb.tobytes()
-            for y in range(h):
-                line = raw[(h - 1 - y) * w * 3:(h - y) * w * 3]
-                px[y * row:y * row + w * 3] = bytes(b for i in range(0, len(line), 3) for b in (line[i + 2], line[i + 1], line[i]))
-            hdr = bytearray(0x36)
-            hdr[0:2] = b"AW"
-            struct.pack_into("<I", hdr, 2, 0x36 + len(px))
-            struct.pack_into("<I", hdr, 0x0a, 0x36 ^ hdpack.ABM_XOR[0])
-            struct.pack_into("<I", hdr, 0x0e, 40)
-            struct.pack_into("<I", hdr, 0x12, w ^ hdpack.ABM_XOR[1])
-            struct.pack_into("<I", hdr, 0x16, h ^ hdpack.ABM_XOR[2])
-            struct.pack_into("<H", hdr, 0x1a, 1)
-            struct.pack_into("<I", hdr, 0x1c, 24 ^ hdpack.ABM_XOR[3])
-            struct.pack_into("<I", hdr, 0x22, len(px))
-            with open(dst, "wb") as f:
-                f.write(hdr)
-                f.write(px)
+            hdpack.write_abm24(dst, im.convert("RGB").tobytes(), w, h)
         return {"name": leaf + ".bmp", "w": w, "h": h}, ""
 
     def close(self):
+        if self.composer:
+            self.composer.close()
         for pr in (self.thumbproc,):
             if pr and pr.poll() is None:
                 try:
@@ -459,6 +425,7 @@ PAGE = r"""<!doctype html>
  <button id="playB" onclick="toggle()" title="Space">Play</button>
  <label><input id="loopP" type="checkbox" checked> loop</label>
  <label>zoom <select id="zoom" onchange="applyZoom()"><option>50</option><option>75</option><option selected>100</option><option>125</option><option>150</option><option>200</option></select>%</label>
+ <span id="onscreens"></span>
 </div>
 <div id="layers"></div>
 <div id="mid"><div id="tlwrap"><canvas id="timeline" height="160"></canvas></div><div id="preview"><canvas id="shot" width="640" height="480"></canvas><canvas id="ov"></canvas></div></div>
@@ -755,6 +722,13 @@ function tick(){if(!playing)return;const fr=document.getElementById("frame");con
   if(playing)setTimeout(tick,Math.max(4,500/fps));}
 fetch("/textures").then(r=>r.json()).then(j=>{window.texlist=j;}).then(load);
 setInterval(()=>fetch("/ping").catch(()=>{}),5000);   /* keeps a --auto-exit server alive */
+/* SHOW ME IN THE GAME (EDITOR-ROADMAP.md 9): the screens that use this clip,
+   each with its composer (the picture, original beside theme) and a launch */
+fetch("/clip").then(r=>r.json()).then(c=>c.path&&fetch("/screen/of?path="+encodeURIComponent(c.path))).then(r=>r&&r.json()).then(l=>{
+  const el=document.getElementById("onscreens");if(!l||!l.length)return;el.append("on: ");
+  l.forEach(s=>{const a=document.createElement("a");a.href="/screen?screen="+s.name;a.textContent=s.label;a.title="the screen composer: this screen's picture, with and without the theme";a.style.color="#9cf";el.append(a," ");
+    const b=document.createElement("button");b.textContent="launch";b.title="ez2play in a window on "+s.label+", with the theme - a saved clip reloads in it live";
+    b.onclick=async()=>{const r=await fetch("/screen/launch?screen="+s.name,{method:"POST"});document.getElementById("status").textContent=await r.text();};el.append(b," ");});}).catch(()=>{});
 window.onbeforeunload=()=>dirty?"unsaved edits":null;
 </script></body></html>
 """
@@ -782,8 +756,11 @@ PICKER = r"""<!doctype html>
  .crumb{color:#778;font-size:11px}
  .screen>.nm{font-weight:bold;color:#cde}
  button{background:#3a4152;color:#eee;border:1px solid #555;border-radius:3px;padding:4px 10px;cursor:pointer}
+ button.act{padding:0 6px;font-size:11px;opacity:.55}
+ .n:hover button.act{opacity:1}
+ .n.drop{outline:2px dashed #fc6}
 </style></head><body>
-<div id="bar"><b>the game</b><input id="q" placeholder="filter - e.g. title, insertcoin, 5keymix combo" autofocus><span id="n"></span><button onclick="rebuild()" title="re-read the manifests, the tree and the theme">rebuild</button></div>
+<div id="bar"><b>the game</b><input id="q" placeholder="filter - e.g. title, insertcoin, 5keymix combo" autofocus><span id="n"></span><button onclick="pickFile('')" title="import a zip of <game path>.png files (an export, painted) into the theme">import zip</button><button onclick="rebuild()" title="re-read the manifests, the tree and the theme">rebuild</button></div>
 <div id="info"><span id="where"></span> - screens in play order; under a screen its manifest's roles, under a clip its textures; <span class="b theme">theme</span> = the theme holds its own copy, <span class="b trace">trace</span> = seen in a recorded run only. Click a clip to edit it, a texture to see it.</div>
 <div id="tree"></div>
 <div id="side"><div style="color:#9ab">preview</div><img id="big"><div id="bigname" class="crumb"></div></div>
@@ -801,6 +778,7 @@ function row(n,depth){
   if(n.missing){const b=document.createElement("span");b.className="b missing";b.textContent="missing";d.appendChild(b);}
   if(n.kind!=="screen"&&n.kind!=="group"&&n.kind!=="role"&&n.kind!=="mode"){const b=document.createElement("span");b.className="b";b.textContent=n.kind;d.appendChild(b);}
   if(n.path){const c=document.createElement("span");c.className="crumb";c.textContent=n.path;d.appendChild(c);}
+  actions(n,d);
   const wrap=document.createElement("div");wrap.appendChild(d);let kids=null;
   const toggle=()=>{if(!has)return;if(kids){kids.remove();kids=null;car.textContent="▸";return;}kids=document.createElement("div");kids.className="kids";n.children.forEach(c=>kids.appendChild(row(c,depth+1)));wrap.appendChild(kids);car.textContent="▾";};
   car.onclick=toggle;
@@ -808,6 +786,42 @@ function row(n,depth){
     else if(n.kind==="texture"&&n.path){show(n);}else toggle();};
   if(n.kind==="texture"||n.kind==="clip"){d.onmouseenter=()=>{if(n.path)show(n,true);};}
   return wrap;}
+let screenOf={};
+fetch("/screens").then(r=>r.json()).then(l=>{l.forEach(s=>{screenOf[s.manifest.replace(/\.ini$/,"")]=s.name;});});
+function btn(d,label,title,fn){const b=document.createElement("button");b.className="act";b.textContent=label;b.title=title;b.onclick=e=>{e.stopPropagation();fn();};d.appendChild(b);return b;}
+function texturesUnder(n){const out=[],clips=[];const walk=m=>{if(m.kind==="texture"&&m.path)(m.run||[m.path]).forEach(p=>out.push(p));if(m.kind==="clip"&&m.path&&/\.str$/i.test(m.path))clips.push(m.path);(m.children||[]).forEach(walk);};walk(n);return {paths:out,clips};}
+async function zip(n){const body=texturesUnder(n);body.name=(n.name||"textures").split(/\s/)[0];
+  status("exporting "+(body.paths.length+body.clips.length)+" items...");
+  const r=await fetch("/download.zip",{method:"POST",body:JSON.stringify(body)});if(!r.ok){alert(await r.text());return;}
+  const a=document.createElement("a");a.href=URL.createObjectURL(await r.blob());a.download=body.name+".zip";a.click();status("");}
+async function importTo(path,file){status("importing "+file.name+"...");
+  const r=await fetch("/import?path="+encodeURIComponent(path||"")+"&name="+encodeURIComponent(file.name),{method:"POST",body:await file.arrayBuffer()});
+  const t=await r.text();status("");alert(t);if(r.ok)rebuild();}
+function pickFile(path,accept){const i=document.createElement("input");i.type="file";i.accept=accept||"image/*,.zip";i.onchange=()=>{if(i.files[0])importTo(path,i.files[0]);};i.click();}
+function pickRun(n,route,accept){const i=document.createElement("input");i.type="file";i.accept=accept;
+  i.onchange=async()=>{const f=i.files[0];if(!f)return;status("importing "+f.name+" (a video takes a while)...");
+    const key=route==="/import-movie"?"path":"first";
+    const r=await fetch(route+"?"+key+"="+encodeURIComponent(n.path)+"&clip="+encodeURIComponent(n.clip||"")+"&name="+encodeURIComponent(f.name),{method:"POST",body:await f.arrayBuffer()});
+    status("");alert(await r.text());if(r.ok)rebuild();};i.click();}
+function actions(n,d){
+  if(n.kind==="screen"&&n.screen&&screenOf[n.screen])btn(d,"compose","edit this screen's layout on its picture",()=>{location.href="/screen?screen="+screenOf[n.screen];});
+  if(n.kind==="screen"||n.kind==="mode"||(n.kind==="clip"&&/\.str$/i.test(n.path||""))||(n.kind==="group"&&n.from==="skin"))btn(d,"\u2913 zip","export every texture under this node as PNGs (a zip)",()=>zip(n));
+  if(n.kind==="texture"&&n.path&&!n.run){
+    btn(d,"\u2913","download this texture as PNG (the theme's copy when it has one)",()=>{location.href="/download?path="+encodeURIComponent(n.path)+(n.clip?"&clip="+encodeURIComponent(n.clip):"");});
+    btn(d,"\u2912","import a picture (or a zip) over this texture, into the theme",()=>pickFile(n.path));
+    d.ondragover=e=>{e.preventDefault();d.classList.add("drop");};d.ondragleave=()=>d.classList.remove("drop");
+    d.ondrop=e=>{e.preventDefault();d.classList.remove("drop");if(e.dataTransfer.files[0])importTo(n.path,e.dataTransfer.files[0]);};}
+  if(n.kind==="texture"&&n.run){
+    btn(d,"\u2912 frames","replace the "+n.run.length+" frames: a zip of pictures or a video (resampled to "+n.run.length+")",()=>pickRun(n,"/import-run","image/*,video/*,.zip"));
+    if(n.clip)btn(d,"\u2912 still","replace this flipbook with ONE picture (the clip's layers are rewritten in the theme)",()=>pickRun(n,"/still","image/*"));
+    if(n.theme)btn(d,"\u21ba","reset: delete the theme's frames (and a still's clip rewrite)",async()=>{if(!confirm("delete the theme's "+n.run.length+" frames?"))return;
+      const r=await fetch("/reset-run?first="+encodeURIComponent(n.path)+"&clip="+encodeURIComponent(n.clip||""),{method:"POST"});alert(await r.text());rebuild();});}
+  if(n.kind==="movie"&&n.path){
+    btn(d,"\u2912 video","replace this movie with a video file (it becomes <path>.mp4 in the theme)",()=>pickRun(n,"/import-movie","video/*"));
+    btn(d,"\u21ba","reset: delete the theme's .mp4",async()=>{const r=await fetch("/reset-movie?path="+encodeURIComponent(n.path),{method:"POST"});alert(await r.text());rebuild();});}
+  if(n.theme&&n.path&&n.kind==="texture"&&!n.run)btn(d,"\u21ba","reset: delete the theme's copy, back to the game's",async()=>{if(!confirm("delete the theme's copy of "+n.path+"?"))return;await fetch("/reset?path="+encodeURIComponent(n.path),{method:"POST"});rebuild();});
+}
+function status(t){document.getElementById("n").textContent=t;}
 function show(n,hover){const big=document.getElementById("big");big.src="/thumb?big=1&path="+encodeURIComponent(n.path);document.getElementById("bigname").textContent=n.path+(n.run?"  ("+n.run.length+" frames, first shown)":"");}
 function render(){el.innerHTML="";if(!tree)return;const t=q.value.toLowerCase().split(/\s+/).filter(Boolean);
   if(!t.length){tree.children.forEach(s=>el.appendChild(row(s,0)));document.getElementById("n").textContent="";return;}
@@ -821,6 +835,15 @@ fetch("/theme").then(r=>r.json()).then(j=>{document.getElementById("where").text
 setInterval(()=>fetch("/ping").catch(()=>{}),5000);
 </script></body></html>
 """
+
+
+def extensions(h, state, method, u):
+    """The pages of tools/editor: True when one of them answered."""
+    from editor import flipbooks, screens, textures
+    for mod in (screens, textures, flipbooks):
+        if mod.handle(h, state, method, u):
+            return True
+    return False
 
 
 def make_handler(state):
@@ -898,11 +921,15 @@ def make_handler(state):
                           "application/json")
             elif u.path == "/textures":
                 self.send(200, json.dumps(state.textures()), "application/json")
-            else:
+            elif not extensions(self, state, "GET", u):
                 self.send(404, "not here")
 
         def do_POST(self):
             u = urllib.parse.urlparse(self.path)
+            # the editor pages (tools/editor) run ez2play and ez2asset, never
+            # the persistent renderer, so they do not hold state.lock
+            if extensions(self, state, "POST", u):
+                return
             with state.lock:
                 if u.path == "/open":
                     err = state.open((self.body_json() or {}).get("path", ""))
