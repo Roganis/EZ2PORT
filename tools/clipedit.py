@@ -892,7 +892,7 @@ PICKER = r"""<!doctype html>
  .n:hover button.act{opacity:1}
  .n.drop{outline:2px dashed #fc6}
 </style></head><body>
-<div id="bar"><b>the game</b><input id="q" placeholder="filter - e.g. title, insertcoin, 5keymix combo" autofocus><span id="n"></span><a href="/text" title="the native-text plates: a theme restyles their font, colour and placement"><button>text</button></a><a href="/themes" title="the themes: what this one changes, its card, export / import, which one the editor writes into"><button>themes</button></a><button onclick="pickFile('')" title="import a zip of <game path>.png files (an export, painted) into the theme">import zip</button><button onclick="rebuild()" title="re-read the manifests, the tree and the theme">rebuild</button></div>
+<div id="bar"><b>the game</b><input id="q" placeholder="filter - e.g. title, insertcoin, 5keymix combo" autofocus><span id="n"></span><a href="/text" title="the native-text plates: a theme restyles their font, colour and placement"><button>text</button></a><a href="/themes" title="the themes: what this one changes, its card, export / import, which one the editor writes into"><button>themes</button></a><button onclick="pickFile('')" title="import a zip (or a folder) whose files are named by their game path - an export, painted">import zip</button><button onclick="rebuild()" title="re-read the manifests, the tree and the theme">rebuild</button></div>
 <div id="info"><span id="where"></span> - screens in play order; under a screen its manifest's roles, under a clip its textures; <span class="b theme">theme</span> = the theme holds its own copy, <span class="b trace">trace</span> = seen in a recorded run only. Click a clip to edit it, a texture to see it.</div>
 <div id="tree"></div>
 <div id="side"><div style="color:#9ab">preview</div><img id="big"><div id="bigname" class="crumb"></div></div>
@@ -927,15 +927,54 @@ async function zip(n){const body=texturesUnder(n);body.name=(n.name||"textures")
   status("exporting "+(body.paths.length+body.clips.length)+" items...");
   const r=await fetch("/download.zip",{method:"POST",body:JSON.stringify(body)});if(!r.ok){alert(await r.text());return;}
   const a=document.createElement("a");a.href=URL.createObjectURL(await r.blob());a.download=body.name+".zip";a.click();status("");}
-async function importTo(path,file){status("importing "+file.name+"...");
-  const r=await fetch("/import?path="+encodeURIComponent(path||"")+"&name="+encodeURIComponent(file.name),{method:"POST",body:await file.arrayBuffer()});
-  const t=await r.text();status("");alert(t);if(r.ok)rebuild();}
-function pickFile(path,accept){const i=document.createElement("input");i.type="file";i.accept=accept||"image/*,.zip";i.onchange=()=>{if(i.files[0])importTo(path,i.files[0]);};i.click();}
-function pickRun(n,route,accept){const i=document.createElement("input");i.type="file";i.accept=accept;
-  i.onchange=async()=>{const f=i.files[0];if(!f)return;status("importing "+f.name+" (a video takes a while)...");
-    const key=(route==="/import-movie"||route==="/sound/import")?"path":"first";
-    const r=await fetch(route+"?"+key+"="+encodeURIComponent(n.path)+"&clip="+encodeURIComponent(n.clip||"")+"&name="+encodeURIComponent(f.name),{method:"POST",body:await f.arrayBuffer()});
-    status("");alert(await r.text());if(r.ok)rebuild();};i.click();}
+async function importTo(path,named,fit){
+  if(!Array.isArray(named))named=[[named.name,named]];
+  status("importing "+(named.length>1?named.length+" files":named[0][0])+"...");
+  let r=await sendFiles("/import?path="+encodeURIComponent(path||"")+(fit?"&fit="+fit:""),named);
+  let t=await r.text();status("");
+  const f=await askFit(t);if(f)return importTo(path,named,f);
+  alert(t);if(r.ok)rebuild();}
+/* A PICTURE OF ANOTHER SIZE is refused; this is the offer to scale it. */
+async function askFit(msg){
+  if(!/Drop it again with fit|Drop again with fit/.test(msg))return null;
+  const how=prompt(msg+"\n\nScale it how? contain (whole picture, padded), cover (fill and crop) or stretch - empty to cancel.","contain");
+  return how&&["contain","cover","stretch"].includes(how.trim())?how.trim():null;}
+function pickFile(path,accept){const i=document.createElement("input");i.type="file";i.accept=accept||ACCEPT_IMG;i.multiple=true;
+  i.onchange=()=>{if(i.files.length)importTo(path,[...i.files]);};i.click();}
+/* WHAT A DROP MAY BE (tools/editor/decode.py): any picture Pillow reads,
+   the game's own .abm or a pack .dds, an SVG, a video's frame, a zip or a
+   folder of any of those. The accept lists are hints, not the rule - the
+   server decodes what actually arrives. */
+const ACCEPT_IMG="image/*,.png,.jpg,.jpeg,.webp,.avif,.tif,.tiff,.tga,.psd,.bmp,.gif,.dds,.abm,.svg,.zip";
+const ACCEPT_RUN=ACCEPT_IMG+",video/*,.mp4,.webm,.mkv,.mov,.avi,.wmv,.gif";
+const ACCEPT_VID="video/*,.mp4,.webm,.mkv,.mov,.avi,.wmv,.gif,.zip,image/*";
+const ACCEPT_SND="audio/*,.wav,.ogg,.mp3,.flac,.opus,.m4a,.aiff,video/*";
+/* a drop may carry a FOLDER: walk it so "drop the frames folder" works */
+async function filesOf(dt){
+  const out=[];const items=dt.items?[...dt.items]:[];
+  const walk=(entry,prefix)=>new Promise(res=>{
+    if(entry.isFile)entry.file(f=>{out.push([prefix+f.name,f]);res();},()=>res());
+    else if(entry.isDirectory){const rd=entry.createReader();const all=[];
+      const step=()=>rd.readEntries(async es=>{if(!es.length){await Promise.all(all.map(e=>walk(e,prefix+entry.name+"/")));res();return;}all.push(...es);step();},()=>res());step();}
+    else res();});
+  const entries=items.map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(Boolean);
+  if(entries.length){await Promise.all(entries.map(e=>walk(e,"")));if(out.length)return out;}
+  return [...dt.files].map(f=>[f.name,f]);}
+/* one file goes as the raw body (what every route took before); several go
+   as multipart, names kept - a folder's names are its game paths */
+async function sendFiles(url,named){
+  if(named.length===1)return fetch(url+"&name="+encodeURIComponent(named[0][0]),{method:"POST",body:await named[0][1].arrayBuffer()});
+  const fd=new FormData();named.forEach(([n,f])=>fd.append("f",f,n));
+  return fetch(url,{method:"POST",body:fd});}
+function pickRun(n,route,accept){const i=document.createElement("input");i.type="file";i.accept=accept;i.multiple=(route==="/import-run"||route==="/import-movie");
+  i.onchange=()=>{if(i.files.length)sendRun(n,route,[...i.files].map(f=>[f.name,f]));};i.click();}
+async function sendRun(n,route,named,fit){
+  status("importing "+(named.length>1?named.length+" files":named[0][0])+" (a video takes a while)...");
+  const key=(route==="/import-movie"||route==="/sound/import")?"path":"first";
+  const url=route+"?"+key+"="+encodeURIComponent(n.path)+"&clip="+encodeURIComponent(n.clip||"")+(fit?"&fit="+fit:"");
+  const r=await sendFiles(url,named);const t=await r.text();status("");
+  const f=await askFit(t);if(f)return sendRun(n,route,named,f);
+  alert(t);if(r.ok)rebuild();}
 function actions(n,d){
   if(n.kind==="screen"&&n.screen&&screenOf[n.screen])btn(d,"compose","edit this screen's layout on its picture",()=>{location.href="/screen?screen="+screenOf[n.screen];});
   if(n.kind==="screen"||n.kind==="mode"||(n.kind==="clip"&&/\.str$/i.test(n.path||""))||(n.kind==="group"&&n.from==="skin"))btn(d,"\u2913 zip","export every texture under this node as PNGs (a zip)",()=>zip(n));
@@ -943,24 +982,27 @@ function actions(n,d){
     btn(d,"text","this texture is a native-text plate: restyle its font, colour and placement",()=>{location.href="/text?path="+encodeURIComponent(n.path);});
   if(n.kind==="texture"&&n.path&&!n.run){
     btn(d,"\u2913","download this texture as PNG (the theme's copy when it has one)",()=>{location.href="/download?path="+encodeURIComponent(n.path)+(n.clip?"&clip="+encodeURIComponent(n.clip):"");});
-    btn(d,"\u2912","import a picture (or a zip) over this texture, into the theme",()=>pickFile(n.path));
+    btn(d,"\u2912","replace it: any picture, an .abm or .dds, an SVG, a video frame - or a zip of them",()=>pickFile(n.path));
     d.ondragover=e=>{e.preventDefault();d.classList.add("drop");};d.ondragleave=()=>d.classList.remove("drop");
-    d.ondrop=e=>{e.preventDefault();d.classList.remove("drop");if(e.dataTransfer.files[0])importTo(n.path,e.dataTransfer.files[0]);};}
+    d.ondrop=async e=>{e.preventDefault();d.classList.remove("drop");const fs=await filesOf(e.dataTransfer);if(fs.length)importTo(n.path,fs);};}
   if(n.kind==="texture"&&n.run){
-    btn(d,"\u2912 frames","replace the "+n.run.length+" frames: a zip of pictures or a video (resampled to "+n.run.length+")",()=>pickRun(n,"/import-run","image/*,video/*,.zip"));
-    if(n.clip)btn(d,"\u2912 still","replace this flipbook with ONE picture (the clip's layers are rewritten in the theme)",()=>pickRun(n,"/still","image/*"));
+    btn(d,"\u2912 frames","replace the "+n.run.length+" frames: a video, an animated GIF, a zip or a folder of pictures (resampled to "+n.run.length+")",()=>pickRun(n,"/import-run",ACCEPT_RUN));
+    d.ondragover=e=>{e.preventDefault();d.classList.add("drop");};d.ondragleave=()=>d.classList.remove("drop");
+    d.ondrop=async e=>{e.preventDefault();d.classList.remove("drop");const fs=await filesOf(e.dataTransfer);if(fs.length)sendRun(n,"/import-run",fs);};
+    if(n.clip)btn(d,"\u2912 still","replace this flipbook with ONE picture (the clip's layers are rewritten in the theme)",()=>pickRun(n,"/still",ACCEPT_IMG));
     if(n.theme)btn(d,"\u21ba","reset: delete the theme's frames (and a still's clip rewrite)",async()=>{if(!confirm("delete the theme's "+n.run.length+" frames?"))return;
       const r=await fetch("/reset-run?first="+encodeURIComponent(n.path)+"&clip="+encodeURIComponent(n.clip||""),{method:"POST"});alert(await r.text());rebuild();});}
   if(n.kind==="sound"&&n.path){
     btn(d,"\u25b6","play it here (the theme's copy when it has one)",()=>{const a=new Audio("/sound?path="+encodeURIComponent(n.path)+"&t="+Date.now());a.play();});
     btn(d,"\u2913","download as WAV",()=>{location.href="/sound?download=1&path="+encodeURIComponent(n.path);});
-    btn(d,"\u2912","replace with an audio file (WAV, or anything ffmpeg reads) - written into the theme as the game's 16-bit sound",()=>pickRun(n,"/sound/import","audio/*,.wav,.ogg,.mp3,.flac"));
+    btn(d,"\u2912","replace with an audio file (WAV, or anything ffmpeg reads) - written into the theme as the game's 16-bit sound",()=>pickRun(n,"/sound/import",ACCEPT_SND));
     d.ondragover=e=>{e.preventDefault();d.classList.add("drop");};d.ondragleave=()=>d.classList.remove("drop");
-    d.ondrop=async e=>{e.preventDefault();d.classList.remove("drop");const f=e.dataTransfer.files[0];if(!f)return;
-      const r=await fetch("/sound/import?path="+encodeURIComponent(n.path)+"&name="+encodeURIComponent(f.name),{method:"POST",body:await f.arrayBuffer()});alert(await r.text());if(r.ok)rebuild();};
+    d.ondrop=async e=>{e.preventDefault();d.classList.remove("drop");const fs=await filesOf(e.dataTransfer);if(fs.length)sendRun(n,"/sound/import",fs);};
     if(n.theme)btn(d,"\u21ba","reset: delete the theme's copy",async()=>{const r=await fetch("/sound/reset?path="+encodeURIComponent(n.path),{method:"POST"});alert(await r.text());rebuild();});}
   if(n.kind==="movie"&&n.path){
-    btn(d,"\u2912 video","replace this movie with a video file (it becomes <path>.mp4 in the theme)",()=>pickRun(n,"/import-movie","video/*"));
+    btn(d,"\u2912 video","replace this movie: a video in any format, or pictures to encode (it becomes <path>.mp4 in the theme)",()=>pickRun(n,"/import-movie",ACCEPT_VID));
+    d.ondragover=e=>{e.preventDefault();d.classList.add("drop");};d.ondragleave=()=>d.classList.remove("drop");
+    d.ondrop=async e=>{e.preventDefault();d.classList.remove("drop");const fs=await filesOf(e.dataTransfer);if(fs.length)sendRun(n,"/import-movie",fs);};
     btn(d,"\u21ba","reset: delete the theme's .mp4",async()=>{const r=await fetch("/reset-movie?path="+encodeURIComponent(n.path),{method:"POST"});alert(await r.text());rebuild();});}
   if(n.theme&&n.path&&n.kind==="texture"&&!n.run)btn(d,"\u21ba","reset: delete the theme's copy, back to the game's",async()=>{if(!confirm("delete the theme's copy of "+n.path+"?"))return;await fetch("/reset?path="+encodeURIComponent(n.path),{method:"POST"});rebuild();});
 }

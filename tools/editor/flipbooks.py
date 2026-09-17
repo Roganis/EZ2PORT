@@ -9,36 +9,35 @@ collapses one into a node carrying `run`). A MOVIE is a `.spv` a screen
 role or a song plays; a theme replaces it with an `.mp4` at the same game
 path (ezPathHdVideo).
 
-    POST /import-run?first=GAME&name=FILE   body: a zip of pictures, or a video
-         the run's N frames written into the theme at the run's own paths;
-         pictures are taken in name order, a video is decoded at the frames'
-         size; either is resampled to N evenly when the count differs
+    POST /import-run?first=GAME&name=FILE[&fit=...]   body: one file, or a
+         multipart of several (a folder the page walked). A zip, a video in
+         any format ffprobe reads, an animated GIF / APNG / WebP, or loose
+         pictures in name order - decode.py takes them all; the run's N
+         frames are written at the run's own paths, resampled to N
     POST /still?first=GAME&clip=GAME&name=FILE   body: one picture
          "replace this flipbook with one picture": written at the run's
          first path, and the clip's layers that flip through the run are
          rewritten (in the theme's `<clip>.str.json`) to show that one cell
     POST /reset-run?first=GAME[&clip=GAME]   the theme's frames deleted (and
          the clip's .str.json when a still made it)
-    POST /import-movie?path=GAME.spv&name=FILE   body: a video
-         copied to <theme>/<path>.mp4, re-encoded to h264 yuv420p (no audio)
-         unless it already is h264/mpeg4/vp8/vp9 in yuv420p - what the
-         port's decoder is built with (thirdparty/fetch-ffmpeg.sh)
+    POST /import-movie?path=GAME.spv&name=FILE[&fps=N]   body: a video in
+         any format, or a run of pictures to encode at `fps` (60 default);
+         it becomes <theme>/<path>.mp4, copied when it is already
+         h264/mpeg4/vp8/vp9 in yuv420p - what the port's decoder is built
+         with (thirdparty/fetch-ffmpeg.sh) - and re-encoded otherwise
     POST /reset-movie?path=GAME.spv
 """
-import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import tempfile
-import zipfile
 
-from . import common, textures
+from . import common, decode, textures
 
 RUN_RE = re.compile(r"^(.*?)(\d{2,5})(\.[a-z0-9]+)$", re.I)
 PLAYABLE = {"h264", "mpeg4", "vp8", "vp9"}
-VIDEO_EXT = (".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".gif", ".wmv", ".asf", ".spv", ".ogv")
 
 
 def run_of(state, first):
@@ -73,99 +72,42 @@ def ffmpeg():
     return shutil.which("ffmpeg")
 
 
-def probe(path):
-    """(codec, pix_fmt) of the first video stream, or (None, None)."""
-    fp = shutil.which("ffprobe")
-    if not fp:
-        return None, None
-    r = subprocess.run([fp, "-v", "error", "-select_streams", "v:0", "-show_entries",
-                        "stream=codec_name,pix_fmt", "-of", "json", path], capture_output=True, text=True)
-    try:
-        s = json.loads(r.stdout)["streams"][0]
-        return s.get("codec_name"), s.get("pix_fmt")
-    except (ValueError, KeyError, IndexError):
-        return None, None
-
-
-def video_frames(state, data, name, w, h):
-    """[png bytes] of every frame of a video, scaled to w x h; or (None, error)."""
-    ff = ffmpeg()
-    if not ff:
-        return None, "decoding a video needs ffmpeg on the PATH"
-    tmp = tempfile.mkdtemp(dir=state.scratch)
-    src = os.path.join(tmp, "in" + (os.path.splitext(name)[1] or ".mp4"))
-    with open(src, "wb") as f:
-        f.write(data)
-    r = subprocess.run([ff, "-v", "error", "-i", src, "-vf",
-                        "scale=%d:%d:flags=lanczos,format=rgba" % (w, h), "-an",
-                        os.path.join(tmp, "f%06d.png")], capture_output=True, text=True)
-    frames = sorted(f for f in os.listdir(tmp) if f.startswith("f") and f.endswith(".png"))
-    out = []
-    for f in frames:
-        with open(os.path.join(tmp, f), "rb") as fh:
-            out.append(fh.read())
-    shutil.rmtree(tmp, ignore_errors=True)
-    if not out:
-        return None, "ffmpeg decoded no frames: %s" % r.stderr.strip()[-400:]
-    return out, ""
-
-
-def zip_pictures(data):
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        names = sorted((n for n in z.namelist()
-                        if not n.startswith("__MACOSX") and not n.endswith("/")
-                        and n.lower().endswith((".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tga"))),
-                       key=lambda n: [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", n)])
-        return [z.read(n) for n in names]
-
-
-def import_run(state, first, name, data):
+def import_run(state, first, files, fit=None):
+    """The run's frames from what was dropped (decode.to_frames: a zip, a
+    folder, several pictures, an animated picture, a video, or a mix),
+    resampled to the run's length. Nothing is written until every frame is
+    the right size."""
     run = run_of(state, first)
     if not run:
         return None, "%s is not a numbered run of the game" % first
     info = common.asset_info(state.asset, textures.game_file(state, run[0]))
     if not info:
         return None, "cannot read %s" % run[0]
-    low = name.lower()
-    if low.endswith(VIDEO_EXT):
-        pics, err = video_frames(state, data, name, info[0], info[1])
-        if pics is None:
-            return None, err
-        source = "%d video frames" % len(pics)
-    elif low.endswith(".zip") or data[:4] == b"PK\x03\x04":
-        pics = zip_pictures(data)
-        source = "%d pictures" % len(pics)
-    else:
-        return None, "give a zip of numbered pictures or a video (%s)" % " ".join(VIDEO_EXT)
-    if not pics:
-        return None, "nothing to import"
+    pics, how, err = decode.to_frames(state, files, (info[0], info[1]), fit)
+    if pics is None:
+        return None, err
     n_src = len(pics)
     pics = resample(pics, len(run))
-    # every size checked before anything is written: no half-replaced run
-    try:
-        from PIL import Image
-    except ImportError:
-        return None, "importing pictures needs Pillow"
     ok = {(info[0], info[1]), (info[0] * 2, info[1] * 2)}
-    for i, png in enumerate(pics):
-        try:
-            size = Image.open(io.BytesIO(png)).size
-        except Exception as e:  # noqa: BLE001
-            return None, "picture %d is not a picture: %s" % (i + 1, e)
-        if size not in ok:
-            return None, "picture %d is %dx%d; the run's frames are %dx%d (or %dx%d for a 2x copy) - nothing written" % (
-                i + 1, size[0], size[1], info[0], info[1], info[0] * 2, info[1] * 2)
+    for i, im in enumerate(pics):
+        if im.size not in ok:
+            fitted = decode.fit_image(im, info[0], info[1], fit)
+            if fitted is None:
+                return None, ("frame %d is %dx%d; the run's frames are %dx%d - nothing written. "
+                              "Drop again with fit=contain, cover or stretch to scale them."
+                              % (i + 1, im.size[0], im.size[1], info[0], info[1]))
+            pics[i] = fitted
     errs = []
-    for rel, png in zip(run, pics):
-        m, e = textures.import_picture(state, rel, png)
+    for rel, im in zip(run, pics):
+        m, e = textures.import_picture(state, rel, decode.png_bytes(im), os.path.basename(rel), fit)
         if e:
             errs.append(e)
             if len(errs) > 3:
                 break
     if errs:
         return None, "stopped: " + "\n".join(errs)
-    return "%s -> %d frames of %s%s" % (source, len(run), os.path.basename(run[0]),
-                                       "" if n_src == len(run) else " (resampled)"), ""
+    return "%s -> %d frames of %s%s" % (how, len(run), os.path.basename(run[0]),
+                                        "" if n_src == len(run) else " (%d resampled to %d)" % (n_src, len(run))), ""
 
 
 def clip_json_path(state, clip):
@@ -187,7 +129,7 @@ def load_clip(state, clip):
     return json.loads(r.stdout) if r.returncode == 0 else None
 
 
-def still(state, first, clip, data):
+def still(state, first, clip, data, name="", fit=None):
     run = run_of(state, first)
     if not run:
         return None, "%s is not a numbered run of the game" % first
@@ -204,7 +146,7 @@ def still(state, first, clip, data):
             layers.append(li)
     if not layers:
         return None, "no layer of %s flips through %s" % (clip, os.path.basename(run[0]))
-    m, e = textures.import_picture(state, run[0], data)
+    m, e = textures.import_picture(state, run[0], data, name, fit)
     if e:
         return None, e
     leaf = os.path.splitext(os.path.basename(run[0]))[0] + ".bmp"
@@ -241,7 +183,12 @@ def reset_run(state, first, clip):
     return gone
 
 
-def import_movie(state, path, name, data):
+def import_movie(state, path, files, fps=60):
+    """Replace a `.spv` movie role with `<theme>/<path>.mp4`. Takes any
+    video ffprobe reads - copied when it is already h264/mpeg4/vp8/vp9 in
+    yuv420p (what thirdparty/fetch-ffmpeg.sh builds the decoder with),
+    re-encoded otherwise - or a run of pictures (a zip, a folder, an
+    animated GIF...), which is encoded at `fps`."""
     if not path.lower().endswith(".spv"):
         return None, "a movie role's path ends in .spv (%s)" % path
     g = common.resolve_ci(state.root, path)
@@ -250,24 +197,58 @@ def import_movie(state, path, name, data):
     rel = os.path.relpath(g, state.root)
     dst = os.path.join(state.theme, rel[:-4] + ".mp4")
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    tmp = os.path.join(state.scratch, "movie-in" + (os.path.splitext(name)[1] or ".mp4"))
-    with open(tmp, "wb") as f:
-        f.write(data)
-    codec, pix = probe(tmp)
-    if codec in PLAYABLE and pix in ("yuv420p", "yuvj420p") and name.lower().endswith((".mp4", ".m4v", ".mov")):
-        shutil.move(tmp, dst)
-        how = "copied (%s %s)" % (codec, pix)
-    else:
-        ff = ffmpeg()
+    tmp = tempfile.mkdtemp(dir=state.scratch)
+    try:
+        name, data = files[0]
+        src = os.path.join(tmp, "in" + (os.path.splitext(name)[1].lower() or ".mp4"))
+        with open(src, "wb") as f:
+            f.write(data)
+        video, codec, _native = decode.is_video(src)
+        if len(files) == 1 and video:
+            pix = probe_pix(src)
+            if codec in PLAYABLE and pix in ("yuv420p", "yuvj420p") and name.lower().endswith((".mp4", ".m4v", ".mov")):
+                shutil.move(src, dst)
+                return "%s -> %s (copied, %s %s)" % (path, os.path.relpath(dst, state.theme), codec, pix), ""
+            ff = decode.have("ffmpeg")
+            if not ff:
+                return None, "%s is %s/%s; re-encoding it needs ffmpeg on the PATH" % (name, codec, pix)
+            r = subprocess.run([ff, "-v", "error", "-y", "-i", src, "-c:v", "libx264", "-preset", "medium",
+                                "-crf", "18", "-pix_fmt", "yuv420p", "-an", dst], capture_output=True, text=True)
+            if r.returncode != 0:
+                return None, "ffmpeg failed: %s" % r.stderr.strip()[-400:]
+            return "%s -> %s (re-encoded from %s/%s to h264 yuv420p)" % (
+                path, os.path.relpath(dst, state.theme), codec, pix), ""
+        # a run of pictures becomes the movie
+        pics, how, err = decode.to_frames(state, files, None, None)
+        if pics is None:
+            return None, err
+        ff = decode.have("ffmpeg")
         if not ff:
-            return None, "%s is %s/%s; re-encoding it needs ffmpeg on the PATH" % (name, codec, pix)
-        r = subprocess.run([ff, "-v", "error", "-y", "-i", tmp, "-c:v", "libx264", "-preset", "medium",
-                            "-crf", "18", "-pix_fmt", "yuv420p", "-an", dst], capture_output=True, text=True)
-        os.unlink(tmp)
+            return None, "making a movie out of pictures needs ffmpeg on the PATH"
+        w, h = pics[0].size
+        w, h = w - (w & 1), h - (h & 1)          # h264 wants even dimensions
+        seq = os.path.join(tmp, "seq")
+        os.makedirs(seq, exist_ok=True)
+        for i, im in enumerate(pics):
+            im.convert("RGB").resize((w, h)).save(os.path.join(seq, "f%06d.png" % i))
+        r = subprocess.run([ff, "-v", "error", "-y", "-framerate", str(fps), "-i",
+                            os.path.join(seq, "f%06d.png"), "-c:v", "libx264", "-preset", "medium",
+                            "-crf", "18", "-pix_fmt", "yuv420p", dst], capture_output=True, text=True)
         if r.returncode != 0:
             return None, "ffmpeg failed: %s" % r.stderr.strip()[-400:]
-        how = "re-encoded from %s/%s to h264 yuv420p" % (codec, pix)
-    return "%s -> %s (%s)" % (path, os.path.relpath(dst, state.theme), how), ""
+        return "%s -> %s (%s, encoded at %d fps, %dx%d)" % (
+            path, os.path.relpath(dst, state.theme), how, fps, w, h), ""
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def probe_pix(path):
+    fp = shutil.which("ffprobe")
+    if not fp:
+        return ""
+    r = subprocess.run([fp, "-v", "error", "-select_streams", "v:0", "-show_entries",
+                        "stream=pix_fmt", "-of", "default=nw=1:nk=1", path], capture_output=True, text=True)
+    return r.stdout.strip()
 
 
 def handle(h, state, method, u):
@@ -281,16 +262,16 @@ def handle(h, state, method, u):
     if method != "POST":
         h.send(404, "not here")
         return True
-    n = int(h.headers.get("Content-Length", "0") or 0)
-    data = h.rfile.read(n) if p in ("/import-run", "/still", "/import-movie") else b""
+    files = common.read_upload(h, q.get("name", "")) if p in ("/import-run", "/still", "/import-movie") else []
+    fit = q.get("fit")
     if p == "/import-run":
-        msg, err = import_run(state, q.get("first", ""), q.get("name", ""), data)
+        msg, err = import_run(state, q.get("first", ""), files, fit)
     elif p == "/still":
-        msg, err = still(state, q.get("first", ""), q.get("clip", ""), data)
+        msg, err = still(state, q.get("first", ""), q.get("clip", ""), files[0][1], files[0][0], fit)
     elif p == "/reset-run":
         msg, err = "removed: " + ", ".join(reset_run(state, q.get("first", ""), q.get("clip", ""))), ""
     elif p == "/import-movie":
-        msg, err = import_movie(state, q.get("path", ""), q.get("name", ""), data)
+        msg, err = import_movie(state, q.get("path", ""), files, int(q.get("fps", "60") or 60))
     else:
         g = common.resolve_ci(state.root, q.get("path", ""))
         f = os.path.join(state.theme, os.path.relpath(g, state.root)[:-4] + ".mp4") if g else None

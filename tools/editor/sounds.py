@@ -128,8 +128,8 @@ def handle(h, state, method, u):
             h.end_headers()
             h.wfile.write(data)
     elif method == "POST" and p == "/sound/import":
-        n = int(h.headers.get("Content-Length", "0") or 0)
-        msg, err = import_sound(state, rel, q.get("name", "sound.wav"), h.rfile.read(n))
+        files = common.read_upload(h, q.get("name", "sound.wav"))
+        msg, err = import_sound(state, rel, files[0][0], files[0][1])
         if msg:
             state._tree = None
         h.send(400 if err else 200, err or msg)

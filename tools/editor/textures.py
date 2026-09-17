@@ -9,10 +9,13 @@ Part of the EZ2DECOMP port. See ../../LICENSE.
     POST /download.zip   {"paths": [GAME...], "clips": [GAME...], "name": "x"}
          a zip: <game path>.png for each texture (and every texture of each
          clip), plus README.txt saying which are additive and which masks
-    POST /import?path=GAME&name=FILE   body: a picture, or a zip of <game path>.png
-         written into the theme IN THE GAME FILE'S FORMAT (32-bit keeps
-         alpha, 24-bit is flattened on black); 2x the game's size -> BC3 .dds
-         (the pack convention); any other size is refused
+    POST /import?path=GAME&name=FILE[&fit=contain|cover|stretch]
+         body: any picture decode.py reads (PNG, JPEG, WebP, AVIF, TIFF,
+         TGA, PSD, an .abm or .dds of the game's, an SVG, a video's first
+         frame), or a zip of them, written into the theme IN THE GAME
+         FILE'S FORMAT (32-bit keeps alpha, 24-bit is flattened on black);
+         2x the game's size -> BC3 .dds (the pack convention); another size
+         is refused unless `fit` says how to scale it
     POST /reset?path=GAME   the theme's copy (any spelling) deleted
 
 The format comes from the game's file, never from the picture: an exported
@@ -26,7 +29,7 @@ import subprocess
 import tempfile
 import zipfile
 
-from . import common
+from . import common, decode
 
 import hdpack  # noqa: E402  write_abm32, write_abm24
 
@@ -119,12 +122,11 @@ def export_one(state, rel, blends=None, key=None):
     return data, err, note
 
 
-def import_picture(state, rel, data):
-    """Write one picture into the theme at `rel`. Returns (message, error)."""
-    try:
-        from PIL import Image
-    except ImportError:
-        return None, "importing a picture needs Pillow"
+def import_picture(state, rel, data, name="", fit=None):
+    """Write one dropped file into the theme at `rel`, in the format of the
+    GAME's file. Anything decode.py reads is accepted (pictures, the game's
+    own .abm, vectors, a video's first frame); `fit` (contain / cover /
+    stretch) scales a picture of another size. Returns (message, error)."""
     g = game_file(state, rel)
     if not g:
         return None, "%s is not a texture of the game - a theme replaces files, it does not add them" % rel
@@ -132,27 +134,38 @@ def import_picture(state, rel, data):
     if not info:
         return None, "cannot read the game's %s" % g
     gw, gh, bpp = info
-    try:
-        im = Image.open(io.BytesIO(data))
-        im.load()
-    except Exception as e:  # noqa: BLE001
-        return None, "not a picture: %s" % e
-    im = im.convert("RGBA")
+    vector = (name or rel).lower().endswith(decode.VECTOR_EXT)
+    # a vector is RENDERED at the size that is wanted; everything else is
+    # decoded as it is, so a 2x picture can still become the pack's .dds
+    im, how, err = decode.to_image(state, data, name or os.path.basename(rel),
+                                   (gw, gh) if vector else None, fit)
+    if im is None:
+        return None, err
     w, h = im.size
     drel = os.path.relpath(g, state.root)
     base = os.path.join(state.theme, os.path.splitext(drel)[0])
     old = theme_files(state, rel)
+    if (w, h) not in ((gw, gh), (gw * 2, gh * 2)):
+        fitted = decode.fit_image(im, gw, gh, fit)
+        if fitted is None:
+            return None, ("%s is %dx%d; the game's is %dx%d (or %dx%d for a 2x pack copy). "
+                          "Drop it again with fit=contain, cover or stretch to scale it."
+                          % (name or rel, w, h, gw, gh, gw * 2, gh * 2))
+        im = fitted
+        how += ", %s to %dx%d" % (fit, gw, gh)
+        w, h = im.size
     if (w, h) == (gw, gh):
         dst = base + os.path.splitext(drel)[1]
         if bpp == 32:
             hdpack.write_abm32(dst, im.tobytes(), w, h)
             kind = "32-bit with its alpha"
         else:
+            from PIL import Image
             flat = Image.new("RGBA", im.size, (0, 0, 0, 255))
             flat.alpha_composite(im)
             hdpack.write_abm24(dst, flat.convert("RGB").tobytes(), w, h)
             kind = "24-bit on black"
-    elif (w, h) == (gw * 2, gh * 2):
+    else:
         dst = base + ".dds"
         fd, tmp = tempfile.mkstemp(suffix=".abm", dir=state.scratch)
         os.close(fd)
@@ -163,32 +176,44 @@ def import_picture(state, rel, data):
         if r.returncode != 0:
             return None, "ez2asset dds failed: %s" % (r.stderr or r.stdout).strip()
         kind = "BC3 .dds at 2x (the pack's form)"
-    else:
-        return None, "%s is %dx%d; the game's is %dx%d (or %dx%d for a 2x pack copy)" % (
-            rel, w, h, gw, gh, gw * 2, gh * 2)
     # one spelling per texture: the .dds would win over a new .abm
     for f in old:
         if os.path.abspath(f) != os.path.abspath(dst):
             os.unlink(f)
-    return "%s -> %s (%s)" % (rel, os.path.relpath(dst, state.theme), kind), ""
+    return "%s -> %s (%s%s)" % (rel, os.path.relpath(dst, state.theme), kind,
+                                (", read by " + how) if how else ""), ""
 
 
-def import_any(state, rel, name, data):
+def game_rel_of(state, name):
+    """A dropped file's own game path, when its name is one (a folder drop
+    keeps `system/...` in the name); else None."""
+    stem = os.path.splitext(name)[0] if name.lower().endswith(".png") else name
+    for cand in (name, stem):
+        if ("/" in cand or "\\" in cand) and game_file(state, cand):
+            return cand
+    return None
+
+
+def import_any(state, rel, name, data, fit=None):
     if name.lower().endswith(".zip") or data[:4] == b"PK\x03\x04":
         msgs, errs = [], []
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             for n in z.namelist():
-                if not n.lower().endswith(".png") or n.startswith("__MACOSX"):
+                if n.endswith("/") or n.startswith("__MACOSX"):
                     continue
-                r = n[:-4]
-                m, e = import_picture(state, r, z.read(n))
+                # <game path>.png as the export writes it, or the game path
+                # itself with any picture behind it
+                r = n[:-4] if n.lower().endswith(".png") else n
+                if not game_file(state, r) and game_file(state, os.path.splitext(n)[0]):
+                    r = os.path.splitext(n)[0]
+                m, e = import_picture(state, r, z.read(n), os.path.basename(n), fit)
                 (msgs if m else errs).append(m or e)
         if not msgs and not errs:
             return None, "the zip holds no <game path>.png"
         return "\n".join(msgs + (["NOT imported:"] + errs if errs else [])), ""
     if not rel:
         return None, "no target path"
-    return import_picture(state, rel, data)
+    return import_picture(state, rel, data, name, fit)
 
 
 def reset(state, rel):
@@ -290,9 +315,17 @@ def handle(h, state, method, u):
         h.end_headers()
         h.wfile.write(data)
     elif method == "POST" and p == "/import":
-        n = int(h.headers.get("Content-Length", "0") or 0)
-        data = h.rfile.read(n)
-        msg, err = import_any(state, rel, q.get("name", ""), data)
+        files = common.read_upload(h, q.get("name", ""))
+        msgs, errs = [], []
+        for name, data in files:
+            # several files at once: each goes to its own game path when the
+            # drop named one (a folder), else they all target `path`
+            target = rel if len(files) == 1 else (rel if not game_rel_of(state, name) else game_rel_of(state, name))
+            m, e = import_any(state, target, name, data, q.get("fit"))
+            (msgs if m else errs).append(m or e)
+        msg, err = "\n".join(msgs), "\n".join(errs) if errs and not msgs else ""
+        if errs and msgs:
+            msg += "\nNOT imported:\n" + "\n".join(errs)
         if msg:
             invalidate(state)
         h.send(400 if err else 200, err or msg)

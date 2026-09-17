@@ -95,6 +95,29 @@ def send_json(h, obj, code=200):
     h.send(code, json.dumps(obj), "application/json")
 
 
+def read_upload(h, default_name=""):
+    """What a drop posted, as [(name, bytes)]: a multipart/form-data body -
+    several files, or a folder the page walked - or the raw body as one file
+    named by `?name=`. The pages send multipart only when there is more
+    than one file."""
+    n = int(h.headers.get("Content-Length", "0") or 0)
+    body = h.rfile.read(n) if n else b""
+    ctype = h.headers.get("Content-Type", "") or ""
+    if not ctype.lower().startswith("multipart/form-data"):
+        return [(default_name or "drop", body)]
+    from email.parser import BytesParser
+    from email.policy import HTTP
+    msg = BytesParser(policy=HTTP).parsebytes(
+        b"Content-Type: " + ctype.encode() + b"\r\nMIME-Version: 1.0\r\n\r\n" + body)
+    out = []
+    for part in msg.iter_parts() if msg.is_multipart() else []:
+        name = part.get_filename() or part.get_param("name", header="content-disposition") or "drop"
+        payload = part.get_payload(decode=True)
+        if payload is not None:
+            out.append((os.path.basename(str(name)), payload))
+    return out or [(default_name or "drop", b"")]
+
+
 # ---- ini files, edited in place ---------------------------------------------
 
 def read_ini(path):
