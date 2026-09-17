@@ -136,6 +136,7 @@ class Composer:
                 "pattern": "%" in (path or ""),
                 "x": float(eff.get("x", 0) or 0), "y": float(eff.get("y", 0) or 0),
                 "has_xy": has_xy,
+                "anchor": eff.get("anchor", "").lower(),
                 "default_x": kv.get("x"), "default_y": kv.get("y"),
                 "theme_keys": sorted(tkv.keys()),
                 # screen_texture_xy: a named texture role's x/y is where it is
@@ -174,8 +175,15 @@ class Composer:
                 return "%s is not a role of %s (a theme may only re-point or move existing roles)" % (sec, manifest)
             out = {}
             for k, v in kv.items():
-                if k not in ("path", "x", "y"):
-                    return "%s: only path, x and y are a theme's to set" % k
+                if k not in ("path", "x", "y", "anchor"):
+                    return "%s: only path, x, y and anchor are a theme's to set" % k
+                if k == "anchor":
+                    if not known[sec]["movable"]:
+                        return "%s has no position" % sec
+                    if v not in (None, "", "left", "center", "right", "cover"):
+                        return "anchor %r: left, center, right or cover (WIDESCREEN.md section 4)" % v
+                    out[k] = v or None
+                    continue
                 if k in ("x", "y"):
                     if not known[sec]["movable"]:
                         return "%s has no position" % sec
@@ -218,9 +226,11 @@ class Composer:
 
     # ---- the picture -------------------------------------------------------------
 
-    def shot(self, name, themed, refresh=False):
-        """(bmp path, draws path, log) for the screen, shot once per theme generation."""
-        key = (name, bool(themed))
+    def shot(self, name, themed, refresh=False, wide=False):
+        """(bmp path, draws path, log) for the screen, shot once per theme
+        generation. `wide`: at 16:9 (--wide 1), for the anchors - its draw
+        list is in design space and does not match the picture."""
+        key = (name, bool(themed), bool(wide))
         with self.lock:
             lk = self.locks.setdefault(key, threading.Lock())
         with lk:
@@ -228,7 +238,7 @@ class Composer:
             if have and have[0] == self.gen and not refresh and os.path.exists(have[1]):
                 return have[1], have[2], ""
             st = self.state
-            bmp = os.path.join(self.dir, "%s-%d.bmp" % (name, int(bool(themed))))
+            bmp = os.path.join(self.dir, "%s-%d%s.bmp" % (name, int(bool(themed)), "-wide" if wide else ""))
             draws = bmp[:-4] + ".jsonl"
             for f in (bmp, draws):
                 if os.path.exists(f):
@@ -236,7 +246,7 @@ class Composer:
             gen = self.gen
             cmd = review.shot_cmd(common.find_tool("ez2play"), common.game_exe(st), st.root,
                                   [st.theme] if themed else [], name, bmp)
-            cmd += ["--shot-draws", draws]
+            cmd += ["--shot-draws", draws] + (["--wide", "1"] if wide else [])
             t0 = time.time()
             rc, out = common.run(cmd, 90, common.headless_env())
             if not os.path.exists(bmp):
@@ -379,7 +389,7 @@ def handle(h, state, method, u):
         else:
             common.send_json(h, info)
     elif method == "GET" and p == "/screen/shot":
-        bmp, _, err = c.shot(name, q.get("theme", "1") != "0", "refresh" in q)
+        bmp, _, err = c.shot(name, q.get("theme", "1") != "0", "refresh" in q, q.get("wide") == "1")
         if not bmp:
             h.send(500, err)
         else:
@@ -455,6 +465,7 @@ PAGE = r"""<!doctype html>
  <button id="launch" title="run ez2play in a window on this screen with the theme; saves land in it live">launch here</button>
  <button id="compare" title="hold to see the original">hold: original</button>
  <label title="the original's picture below the theme's"><input type="checkbox" id="beside"> original below</label>
+ <label title="shoot at 16:9 (ez2play --wide 1) to see the anchors"><input type="checkbox" id="wide"> wide</label>
  <span id="status" class="dim"></span>
 </div>
 <div id="view">
@@ -462,7 +473,7 @@ PAGE = r"""<!doctype html>
  <img id="orig" hidden style="width:640px;height:480px;margin-top:6px;image-rendering:pixelated;background:#000" title="the original, no theme">
  <div id="msg">Click a box to select its role, drag it to move it (arrows nudge 1 px, shift 10). A move is written into the theme's copy of the manifest and the screen is shot again. Drop a picture on a texture row to replace that file in the theme.</div>
 </div>
-<div id="side"><table><thead><tr><th>role</th><th>kind</th><th>path</th><th>x</th><th>y</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+<div id="side"><table><thead><tr><th>role</th><th>kind</th><th>path</th><th>x</th><th>y</th><th title="widescreen anchor (--wide): where the role sits when the canvas is wider than 640">anchor</th><th></th></tr></thead><tbody id="rows"></tbody></table>
 <div id="foot" class="dim" style="padding:6px"></div></div>
 <div id="pick"><div style="display:flex;gap:6px"><input id="pq" placeholder="filter" style="flex:1"><button onclick="closePick()">close</button></div><ul id="pl"></ul></div>
 <script>
@@ -478,24 +489,26 @@ async function loadScreens(){
   $("scr").value=screen;}
 $("scr").onchange=()=>{screen=$("scr").value;history.replaceState(null,"","/screen?screen="+screen);sel=null;load();};
 $("themed").onchange=()=>shoot();
+$("wide").onchange=()=>{const w=$("wide").checked;$("stack").style.width=(w?853:640)+"px";document.querySelectorAll("#stack img,#stack canvas").forEach(e=>e.style.width=(w?853:640)+"px");shoot();};
+function wideQ(){return $("wide").checked?"&wide=1":"";}
 $("reshoot").onclick=()=>shoot(true);
 $("launch").onclick=async()=>{const r=await fetch("/screen/launch?screen="+screen,{method:"POST"});status(await r.text());};
 $("beside").onchange=()=>{$("orig").hidden=!$("beside").checked;if($("beside").checked)$("orig").src="/screen/shot?theme=0&screen="+screen;};
-$("compare").onmousedown=()=>{$("shot").src="/screen/shot?theme=0&screen="+screen;};
+$("compare").onmousedown=()=>{$("shot").src="/screen/shot?theme=0&screen="+screen+wideQ();};
 $("compare").onmouseup=$("compare").onmouseleave=()=>{$("shot").src=curSrc;};
 let curSrc="";
 async function load(){info=await (await fetch("/screen/roles?screen="+screen)).json();rows();await shoot();}
 async function shoot(refresh){
   const tok=++shotTok;status("shooting...");const t0=performance.now();
-  const src="/screen/shot?theme="+themed()+"&screen="+screen+"&t="+Date.now()+(refresh?"&refresh=1":"");
+  const src="/screen/shot?theme="+themed()+"&screen="+screen+"&t="+Date.now()+(refresh?"&refresh=1":"")+wideQ();
   const r=await fetch(src);
   if(tok!==shotTok)return;
   if(!r.ok){status("");$("msg").textContent=await r.text();return;}
   const blob=await r.blob();curSrc=URL.createObjectURL(blob);$("shot").src=curSrc;
-  boxes=await (await fetch("/screen/boxes?theme="+themed()+"&screen="+screen)).json();
+  boxes=$("wide").checked?{}:await (await fetch("/screen/boxes?theme="+themed()+"&screen="+screen)).json();
   if(tok!==shotTok)return;
-  status("shot in "+((performance.now()-t0)/1000).toFixed(1)+" s");draw();rows();
-  if($("beside").checked)$("orig").src="/screen/shot?theme=0&screen="+screen;}
+  status("shot in "+((performance.now()-t0)/1000).toFixed(1)+" s"+($("wide").checked?" - wide: the anchors as the game places them; boxes and drags are off at 16:9":""));draw();rows();
+  if($("beside").checked)$("orig").src="/screen/shot?theme=0&screen="+screen+wideQ();}
 function quadPath(q,dx,dy){ctx.beginPath();ctx.moveTo(q[0]+dx,q[1]+dy);for(let i=2;i<8;i+=2)ctx.lineTo(q[i]+dx,q[i+1]+dy);ctx.closePath();}
 function draw(){
   ctx.clearRect(0,0,640,480);
@@ -538,7 +551,7 @@ function rows(){
   info.roles.forEach(r=>{const tr=document.createElement("tr");tr.dataset.s=r.section;if(r.section===sel)tr.classList.add("sel");
     const td=t=>{const c=document.createElement("td");if(t!==undefined)c.textContent=t;tr.appendChild(c);return c;};
     const n=td(r.role);if(r.theme_keys.length){const b=document.createElement("span");b.className="b theme";b.textContent="theme: "+r.theme_keys.join(",");n.append(" ",b);}
-    if(r.movable&&!boxes[r.section]){const b=document.createElement("span");b.className="b nobox";b.textContent="not drawn";b.title="not drawn in this shot";n.append(" ",b);}
+    if(r.movable&&!boxes[r.section]&&!$("wide").checked){const b=document.createElement("span");b.className="b nobox";b.textContent="not drawn";b.title="not drawn in this shot";n.append(" ",b);}
     td(r.kind+(r.absolute?" (pos)":r.movable?" (offset)":""));
     const pc=td();pc.className="path";const pi=document.createElement("input");pi.value=r.path;pi.title=r.inherited?"from the pattern role":"";if(r.inherited)pi.classList.add("dim");
     pi.onchange=()=>save(r.section,{path:pi.value});pc.appendChild(pi);
@@ -546,6 +559,8 @@ function rows(){
     for(const k of ["x","y"]){const c=td();if(!r.movable)continue;const i=document.createElement("input");i.className="n";i.type="number";
       i.value=r.has_xy?r[k]:"";i.placeholder=r.absolute&&boxes[r.section]?boxes[r.section].anchor[k==="x"?0:1]:"0";
       i.onchange=()=>{const o={};o[k]=i.value===""?null:i.value;save(r.section,o);};c.appendChild(i);}
+    const an=td();if(r.movable){const sel2=document.createElement("select");["","left","center","right","cover"].forEach(v=>{const o=document.createElement("option");o.value=v;o.textContent=v||"(code's)";sel2.appendChild(o);});
+      sel2.value=r.anchor||"";sel2.onchange=()=>save(r.section,{anchor:sel2.value||null});an.appendChild(sel2);}
     const act=td();
     if(r.kind==="sound"&&r.path&&!r.pattern){const b=document.createElement("button");b.textContent="▶";b.title="play it (the theme's copy when it has one)";
       b.onclick=()=>new Audio("/sound?path="+encodeURIComponent(r.file||r.path)+"&t="+Date.now()).play();act.appendChild(b);}

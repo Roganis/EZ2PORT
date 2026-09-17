@@ -452,9 +452,19 @@ game root and exe: `state.root`, and the exe defaults to
 
 ## Also missing from the first draft
 
-* **Widescreen anchors (decision 9).** A manifest clip may set its anchor;
-  screenspec has no anchor key yet. When it lands, the composer shows it
-  as a role field.
+* **Widescreen anchors (decision 9).** DONE 2026-09-17. A clip or texture
+  role takes `anchor = left | center | right | cover` (screenspec.h
+  `EZ2_SCREEN_ANCHOR_*`, the platform's EZ_ANCHOR_* + 1; `canvas` refused -
+  it is for fills), in the port's manifest or a theme's copy, named or
+  path-keyed (`ez2_screen_role_anchor`). The handle carries it
+  (`ez2_bga_clip_set_anchor`, `ezTextureSetAnchor`) and every draw of it is
+  made under that anchor - a clip's layers together, so a plate and its
+  mask stay aligned; a texture role anchors that texture only, so give its
+  mask twin the same anchor. Applied at registration and in the hot-reload
+  tick (`apply_anchor`, screens.c). Checked: `--wide 1` with
+  `[clip.logo] anchor = right` moves the title logo into the right gutter.
+  The composer has an anchor column and a "wide" toggle that shoots at 16:9
+  (boxes off there - the draw list is in design space).
 
 ## What not to build
 
