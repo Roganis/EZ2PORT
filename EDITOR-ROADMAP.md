@@ -250,6 +250,20 @@ more cell on the end is never seen. Now:
   stays);
 * the preview drop takes several files or a folder too.
 
+**And the second report, "all the frames loaded but it plays a blank
+still": two more.** ROW 0 IS THE CLIP'S CLEAR COLOUR - section_draw
+(scene/bga.c, @0x403940) fills the screen with row 0's colour and draws no
+texture from it - and layer 0 is what the editor has selected when a clip
+opens, so an unaimed drop wrote its cells into the one row that cannot
+show them and filled the screen with the new key's colour. The layer list
+now says `Layer 0 (clear colour, not a sprite)` and a drop there offers a
+new layer on top instead. THE CELL CYCLING LIVES ON THE DELTA KEY
+(ez2/strplay.c: the frametype-1 key is what the player steps every tick;
+the keyframe only sets state), so `anim_type` / `anim_delta` are written to
+both - on a fresh layer the delta was left at 0 and the layer stood still.
+Checked in the editor: the cells advance one per six ticks for a 100 ms
+GIF, which is its own 10 fps.
+
 ### Found on the way
 
 * **The mode select's countdown digits never loaded** (57b703b):
