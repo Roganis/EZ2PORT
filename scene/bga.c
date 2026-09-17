@@ -1398,6 +1398,28 @@ void ez2_bga_clip_draw_at(ez2_bga_clip *c, int frame, float dx, float dy)
     section_draw(&c->s, dx, dy);
 }
 
+int ez2_bga_clip_row(ez2_bga_clip *c, int frame, int layer, struct ez2_str_key *out,
+                     int *tex_w, int *tex_h)
+{
+    const ez2_str_key *d;
+    int cell;
+
+    if (tex_w) *tex_w = 0;
+    if (tex_h) *tex_h = 0;
+    if (!c || layer < 0 || layer >= c->s.clip.layer_count)
+        return 0;
+    ez2_str_player_seek(&c->s.play, frame);
+    d = ez2_str_player_row(&c->s.play, layer);
+    if (!d)
+        return 0;
+    if (out)
+        *out = *d;
+    cell = (int)d->texture_id;
+    if (cell >= 0 && cell < c->s.layers[layer].count && c->s.layers[layer].tex[cell])
+        ezTextureSize(c->s.layers[layer].tex[cell], tex_w, tex_h);
+    return 1;
+}
+
 void ez2_bga_clip_textures(const ez2_bga_clip *c, int *have, int *want)
 {
     int L, t, h = 0, w = 0;

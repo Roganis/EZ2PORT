@@ -163,6 +163,13 @@ int  ez2_bga_clip_reload_from(ez2_bga_clip *c, const char *str_path);
 void ez2_bga_set_texture_offset_hook(int (*hook)(const char *path, float *x, float *y));
 void ez2_bga_clip_refresh_offsets(ez2_bga_clip *c);
 void ez2_bga_clip_draw_at(ez2_bga_clip *c, int frame, float dx, float dy);
+/* THE EDITOR'S PROBE (tools/clipedit.py through `ez2bga --serve`): seek to
+ * `frame` and copy what row `layer` would draw there - the tweened key,
+ * so the page can put a hit box exactly where the port puts the sprite -
+ * plus the drawn cell's pixel size. 0 when the row draws nothing. */
+struct ez2_str_key;
+int  ez2_bga_clip_row(ez2_bga_clip *c, int frame, int layer, struct ez2_str_key *out,
+                      int *tex_w, int *tex_h);
 void ez2_bga_clip_free(ez2_bga_clip *c);
 /* How much of the clip actually resolved: `want` texture references, `have`
  * of them loaded. A blank frame is usually a missing texture rather than a
