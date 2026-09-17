@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
 static char g_root[1024];
 static char g_dirs[EZ2_THEME_MAX][1024];
@@ -156,6 +157,17 @@ int ez2_theme_find_in(int i, const char *rel, char *out, size_t n)
     return ez2_vfs_resolve(g_dirs[i], rel, out, n);
 }
 
+static int ci_prefix(const char *a, const char *b, size_t n)
+{
+    size_t i;
+    for (i = 0; i < n; i++) {
+        int ca = tolower((unsigned char)a[i]), cb = tolower((unsigned char)b[i]);
+        if (ca != cb || ca == 0)
+            return ca - cb;
+    }
+    return 0;
+}
+
 int ez2_theme_read_info(const char *dir, ez2_theme_info *info)
 {
     char path[2048], line[512];
@@ -181,7 +193,10 @@ int ez2_theme_read_info(const char *dir, ez2_theme_info *info)
         k = line;
         while (*k == ' ' || *k == '\t') k++;
         if (*k == '[') {
-            in_theme = strncmp(k, "[theme]", 7) == 0 || strncmp(k, "[mod]", 5) == 0;
+            /* any case: clipedit.sh and gen.py write [Theme], and an
+             * author's hand-written card may too */
+            in_theme = ci_prefix(k, "[theme]", 7) == 0 ||
+                       ci_prefix(k, "[mod]", 5) == 0;
             continue;
         }
         if (!in_theme || (eq = strchr(k, '=')) == 0)

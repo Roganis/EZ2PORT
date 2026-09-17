@@ -140,6 +140,13 @@ int main(void)
               strcmp(info.version, "1.2") == 0 && strcmp(info.author, "me") == 0 &&
               info.game_version == 1510 && strcmp(info.description, "glow") == 0,
               "theme.ini is read");
+        f = fopen(p, "wb");
+        if (f) {
+            fputs("[Theme]\nName = Caps\nGameVersion = 150\n", f);
+            fclose(f);
+        }
+        check(ez2_theme_read_info(theme1, &info) && strcmp(info.name, "Caps") == 0 &&
+              info.game_version == 150, "[Theme] in any case is the card");
         check(!ez2_theme_read_info(theme2, &info) && strcmp(info.name, "t2") == 0 &&
               info.game_version == 0, "no card: named for the folder, any data");
     }
