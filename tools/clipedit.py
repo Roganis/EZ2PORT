@@ -8,13 +8,25 @@ Part of the EZ2DECOMP port. See ../LICENSE.
     python3 tools/clipedit.py --root "/path/to/Final EX" --theme ~/.config/ez2port/themes/mine \\
                               "system\\title\\Common\\InsertCoin.str" [--port 8765]
     python3 tools/clipedit.py --root ... --theme ... "bg\\Complex\\Complex.scr"     # a SCENE
+    python3 tools/clipedit.py --root ... --theme ...                              # a PICKER page
+    ./clipedit.sh [--install]      the one-click launcher (root and theme from
+                                   ~/.config/ez2port.conf; --install writes the
+                                   desktop entry)
 
 Opens http://127.0.0.1:8765/ - a timeline with the layers as rows and the
 keyframes as markers (drag one along the timeline to move it, click to edit
 every field of it, shift-click a row to add one), the layer's texture list
-with a picker over the clip's folder, and a preview of any frame rendered by
-`ez2bga` - the same combiner recipes the game uses, so what the author sees
-is what the port draws. Save writes `<theme>/<game path>.str.json`, which
+with a picker over the clip's folder, and a LIVE preview rendered by one
+persistent `ez2bga --serve` (the same combiner recipes the game uses, so
+what the author sees is what the port draws) - tens of milliseconds a
+frame, so the frame slider scrubs, Play plays, and the sprites are DRAGGED
+ON THE PICTURE: every layer's drawn quad is a hit box (asked of the
+renderer, so it sits exactly where the port draws), drag moves the key
+that is active at the frame (shift: every key of the layer), the corner
+handles scale it about its centre, the wheel rotates it. A picture
+dropped on the preview (PNG, BMP...) is written as an .abm beside the
+theme's clip and added to the selected layer, with a key at the frame
+when the layer had none. Save writes `<theme>/<game path>.str.json`, which
 a running `ez2play --theme <theme>` (with F12's inspector) reloads in place
 within half a second; Export writes the binary `.str` beside it.
 
@@ -26,12 +38,13 @@ scene folder's clips, and the preview at any second from `ez2bga`. Save
 writes `<theme>/<game path>.scr.json`, which the port plays in the scene's
 place (its clips stay the game's, beside the original).
 
-No dependency beyond Python 3 and a browser: the page is served by this
-script, the conversions are `ez2asset to-json / from-json`, the preview is
-`ez2bga --shot`. Nothing here reads or writes the game tree - only the
+No dependency beyond Python 3 and a browser (Pillow only for the drop of a
+picture): the page is served by this script, the conversions are
+`ez2asset to-json / from-json`, the preview is `ez2bga --serve`. Nothing here reads or writes the game tree - only the
 theme's folder and a scratch folder for previews of unsaved edits.
 """
 import argparse
+import gzip
 import http.server
 import json
 import os
@@ -40,6 +53,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.parse
 import webbrowser
 
@@ -75,32 +89,146 @@ class State:
         self.root = a.root
         self.theme = os.path.abspath(a.theme)
         self.exe = a.exe
-        self.rel = a.clip.replace("\\", "/").strip("/")
-        if self.rel.lower().endswith(".json"):
-            self.rel = self.rel[:-5]
-        self.is_scene = self.rel.lower().endswith(".scr")
-        self.game_file = resolve_ci(self.root, self.rel)
-        self.theme_json = os.path.join(self.theme, *self.rel.split("/")) + ".json"
-        self.theme_str = os.path.join(self.theme, *self.rel.split("/"))
         self.scratch = tempfile.mkdtemp(prefix="clipedit_")
         self.asset = find_tool("ez2asset")
         self.bga = find_tool("ez2bga")
+        self.proc = None            # the persistent renderer, started on first use
+        self.opened = None          # the doc it holds, as sorted JSON
         self.lock = threading.Lock()
-        self.doc = self.load()
+        self.last_ping = time.time()
+        self.times = []             # when each preview was served (the /stats jitter figures)
+        self.rel = None             # nothing open: the page is the clip picker
+        self.doc = None
+        self._clips = None
+        self.trace = getattr(a, "trace", None)
+        self._tree = None           # the game's structure (tools/gametree.py), built on first ask
+        self.thumbproc = None       # a second ez2bga --serve for thumbnails, so editing is never disturbed
+        self.thumb_open = None
+        if a.clip:
+            err = self.open(a.clip)
+            if err:
+                sys.exit("clipedit: " + err)
 
-    def load(self):
-        if os.path.exists(self.theme_json):
-            with open(self.theme_json, encoding="utf-8") as f:
-                return json.load(f)
-        src = self.theme_str if os.path.exists(self.theme_str) else self.game_file
+    def open(self, rel):
+        """Make `rel` (a game path, .str or .scr, JSON or not) the clip being
+        edited. Returns "" or the reason it could not be."""
+        rel = rel.replace("\\", "/").strip("/")
+        if rel.lower().endswith(".json"):
+            rel = rel[:-5]
+        is_scene = rel.lower().endswith(".scr")
+        game_file = resolve_ci(self.root, rel)
+        theme_json = os.path.join(self.theme, *rel.split("/")) + ".json"
+        theme_str = os.path.join(self.theme, *rel.split("/"))
+        if os.path.exists(theme_json):
+            with open(theme_json, encoding="utf-8") as f:
+                doc = json.load(f)
+        else:
+            src = theme_str if os.path.exists(theme_str) else game_file
+            if not src:
+                return "%s is neither in the theme nor in the game tree" % rel
+            out = subprocess.run([self.asset, "to-json", src], capture_output=True, text=True)
+            if out.returncode != 0:
+                return "ez2asset to-json failed: %s" % out.stderr.strip()
+            doc = json.loads(out.stdout)
+        self.rel, self.is_scene, self.game_file = rel, is_scene, game_file
+        self.theme_json, self.theme_str, self.doc = theme_json, theme_str, doc
+        self.opened = None
+        return ""
+
+    def game_tree(self, refresh=False):
+        """The screens / roles / clips / textures tree (tools/gametree.py),
+        built once; a save or a drop invalidates it (the theme badges)."""
+        if self._tree is None or refresh:
+            sys.path.insert(0, HERE)
+            import gametree
+            self._tree = gametree.Builder(self.root, self.theme).build(self.trace)
+        return self._tree
+
+    def thumb(self, path, big=False):
+        """A small PNG of a game path: a clip at a third of its length through
+        a second serve renderer, a texture decoded by ez2asset. Cached in the
+        scratch folder. None without Pillow."""
+        try:
+            from PIL import Image
+        except ImportError:
+            return None
+        key = "%s-%s.png" % (path.replace("/", "_").replace("\\", "_"), "big" if big else "s")
+        cache = os.path.join(self.scratch, "thumbs")
+        os.makedirs(cache, exist_ok=True)
+        out = os.path.join(cache, key)
+        if os.path.exists(out):
+            with open(out, "rb") as f:
+                return f.read()
+        low = path.lower()
+        src = resolve_ci(self.theme, path) if self.theme else None
+        if src and low.endswith((".str", ".scr")) and not os.path.exists(src):
+            src = src + ".json" if os.path.exists(src + ".json") else None
         if not src:
-            sys.exit("clipedit: %s is neither in the theme nor in the game tree" % self.rel)
-        out = subprocess.run([self.asset, "to-json", src], capture_output=True, text=True)
-        if out.returncode != 0:
-            sys.exit("clipedit: ez2asset to-json failed: %s" % out.stderr.strip())
-        return json.loads(out.stdout)
+            src = resolve_ci(self.root, path)
+        if not src:
+            return None
+        bmp = os.path.join(cache, "frame.bmp")
+        if low.endswith((".str", ".scr")):
+            env = dict(os.environ, SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy")
+            if not self.thumbproc or self.thumbproc.poll() is not None:
+                self.thumbproc = subprocess.Popen([self.bga, "--serve", "--root", self.root, "--theme", self.theme],
+                                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                                  text=True, bufsize=1, env=env)
+                self.thumb_open = None
+                while self.thumbproc.stdout.readline().strip() != "ready":
+                    pass
+            p = self.thumbproc
+            def cmd(l):
+                p.stdin.write(l + "\n"); p.stdin.flush(); return p.stdout.readline().strip()
+            if self.thumb_open != src:
+                ans = cmd(("scene " if low.endswith(".scr") else "open ") + src)
+                if not ans.startswith("ok"):
+                    return None
+                self.thumb_open = src
+                self.thumb_frames = int(ans.split()[2]) if ans.startswith("ok clip") else 300
+            frame = max(0, self.thumb_frames // 3) if low.endswith(".str") else 120
+            if not cmd("frame %d %s" % (frame, bmp)).startswith("ok"):
+                return None
+            im = Image.open(bmp).convert("RGB")
+        else:
+            png = os.path.join(cache, "tex.png")
+            if subprocess.run([self.asset, "png", "--key-black", src, png], capture_output=True).returncode != 0:
+                return None
+            im = Image.open(png).convert("RGBA")
+            # a keyed sprite on a checker, so a white plate and a black one both read
+            bg = Image.new("RGBA", im.size, (40, 40, 40, 255))
+            for y in range(0, im.height, 16):
+                for x in range(0, im.width, 16):
+                    if (x // 16 + y // 16) % 2:
+                        bg.paste((64, 64, 64, 255), (x, y, x + 16, y + 16))
+            im = Image.alpha_composite(bg, im).convert("RGB")
+        im.thumbnail((640, 480) if big else (160, 120))
+        im.save(out, "PNG", optimize=False)
+        with open(out, "rb") as f:
+            return f.read()
+
+    def clips(self):
+        """Every clip and scene the picker offers: the theme's own first, then
+        the game's system tree, as game paths. Walked once."""
+        if self._clips is not None:
+            return self._clips
+        found = {}
+        for base, tag in ((self.theme, "theme"), (os.path.join(self.root, "system"), "game")):
+            top = self.theme if tag == "theme" else self.root
+            for dp, dn, fn in os.walk(base):
+                dn.sort()
+                for f in sorted(fn):
+                    low = f.lower()
+                    if low.endswith((".str", ".scr", ".str.json", ".scr.json")):
+                        rel = os.path.relpath(os.path.join(dp, f), top).replace(os.sep, "/")
+                        if rel.lower().endswith(".json"):
+                            rel = rel[:-5]
+                        found.setdefault(rel.lower(), (rel, tag))
+        self._clips = sorted(found.values(), key=lambda t: (t[1] != "theme", t[0].lower()))
+        return self._clips
 
     def save(self, doc):
+        self._tree = None
         os.makedirs(os.path.dirname(self.theme_json), exist_ok=True)
         with open(self.theme_json, "w", encoding="utf-8") as f:
             json.dump(doc, f, indent=1)
@@ -116,27 +244,163 @@ class State:
                              capture_output=True, text=True)
         return out.returncode == 0, (out.stderr or out.stdout).strip() or self.theme_str
 
-    def preview(self, doc, frame):
-        """The frame rendered by ez2bga from a scratch copy of the (unsaved) doc,
-        placed at the clip's own game path under a scratch theme so its
-        textures resolve as they will in the port."""
+    # ---- the persistent renderer (ez2bga --serve) ----------------------------
+
+    def _serve(self):
+        """One ez2bga for the session: the platform stays up, a frame is a
+        command on its stdin. Restarted if it died."""
+        if self.proc and self.proc.poll() is None:
+            return self.proc
+        env = dict(os.environ, SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy")
+        cmd = [self.bga, "--serve", "--root", self.root, "--theme", self.scratch, "--theme", self.theme]
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True, bufsize=1, env=env)
+        self.opened = None
+        while True:
+            line = self.proc.stdout.readline()
+            if not line:
+                raise RuntimeError("ez2bga --serve did not start")
+            if line.strip() == "ready":
+                break
+        return self.proc
+
+    def _cmd(self, line, until=None):
+        """Send one command; the answer line, or every line up to `until`."""
+        p = self._serve()
+        p.stdin.write(line + "\n")
+        p.stdin.flush()
+        if until is None:
+            return p.stdout.readline().strip()
+        out = []
+        while True:
+            l = p.stdout.readline()
+            if not l or l.strip() == until:
+                break
+            out.append(l.strip())
+        return out
+
+    def _ensure(self, doc):
+        """The renderer holds the doc as last posted; re-open only on a change.
+        The scratch copy sits at the clip's own game path under a scratch
+        theme, so its textures resolve as they will in the port."""
+        key = json.dumps(doc, sort_keys=True)
+        if key == self.opened:
+            return ""
         scratch_json = os.path.join(self.scratch, *self.rel.split("/")) + ".json"
         os.makedirs(os.path.dirname(scratch_json), exist_ok=True)
         with open(scratch_json, "w", encoding="utf-8") as f:
             json.dump(doc, f)
-        shot = os.path.join(self.scratch, "preview.bmp")
+        ans = self._cmd(("scene " if self.is_scene else "open ") + scratch_json)
+        if not ans.startswith("ok"):
+            self.opened = None
+            return ans
+        self.opened = key
+        return ""
+
+    def preview(self, doc, frame):
+        """The frame rendered by the persistent ez2bga: (bmp bytes, error)."""
+        try:
+            err = self._ensure(doc)
+            if err:
+                return None, err
+            shot = os.path.join(self.scratch, "preview.bmp")
+            ans = self._cmd("frame %d %s" % (frame, shot))
+            if not ans.startswith("ok") or not os.path.exists(shot):
+                return None, ans
+            with open(shot, "rb") as f:
+                return f.read(), ""
+        except (OSError, RuntimeError) as e:
+            self.proc = None
+            return None, "renderer: %s" % e
+
+    def lossy(self, bmp):
+        """The frame as a JPEG for playback: 20x less to move and to collect
+        per frame than the BMP, 2 ms to make. None without Pillow, and the
+        caller sends the BMP instead."""
+        try:
+            import io
+            from PIL import Image
+        except ImportError:
+            return None
+        out = io.BytesIO()
+        Image.open(io.BytesIO(bmp)).convert("RGB").save(out, "JPEG", quality=90)
+        return out.getvalue()
+
+    def boxes(self, doc, frame):
+        """Every layer's drawn quad at the frame, as the port places it:
+        [{layer, xy:[x0,y0,...x3,y3], tw, th, cell, rot}]."""
         if self.is_scene:
-            cmd = [self.bga, "--root", self.root, "--theme", self.scratch, "--theme", self.theme,
-                   "--scene", scratch_json, "--at", "%.4f" % (frame / 60.0), "--shot", shot]
+            return []
+        try:
+            if self._ensure(doc):
+                return []
+            out = []
+            for l in self._cmd("boxes %d" % frame, until="end"):
+                c = l.split()
+                if c[0] == "box":
+                    out.append({"layer": int(c[1]), "xy": [float(x) for x in c[2:10]],
+                                "tw": int(c[10]), "th": int(c[11]), "cell": int(c[12]), "rot": float(c[13])})
+            return out
+        except (OSError, RuntimeError):
+            self.proc = None
+            return []
+
+    def add_asset(self, name, data):
+        """A dropped picture as an .abm beside the theme's clip: 32-bit with
+        its alpha when it varies, 24-bit on black otherwise (the game keys
+        black). Returns ({name, w, h}, error)."""
+        try:
+            import io
+            from PIL import Image
+            sys.path.insert(0, HERE)
+            import hdpack
+        except ImportError as e:
+            return None, "a dropped picture needs Pillow (and tools/hdpack.py): %s" % e
+        im = Image.open(io.BytesIO(data)).convert("RGBA")
+        w, h = im.size
+        leaf = "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in os.path.splitext(os.path.basename(name))[0])
+        dst = os.path.join(os.path.dirname(self.theme_json), leaf + ".abm")
+        lo, hi = im.getextrema()[3]
+        if lo != hi:
+            hdpack.write_abm32(dst, im.tobytes(), w, h)
         else:
-            cmd = [self.bga, "--root", self.root, "--theme", self.scratch, "--theme", self.theme,
-                   scratch_json, "--frame", str(frame), "--shot", shot]
-        env = dict(os.environ, SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy")
-        out = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=60)
-        if out.returncode != 0 or not os.path.exists(shot):
-            return None, (out.stderr or out.stdout).strip()
-        with open(shot, "rb") as f:
-            return f.read(), ""
+            rgb = im.convert("RGB")
+            import struct
+            row = (w * 3 + 3) & ~3
+            px = bytearray(row * h)
+            raw = rgb.tobytes()
+            for y in range(h):
+                line = raw[(h - 1 - y) * w * 3:(h - y) * w * 3]
+                px[y * row:y * row + w * 3] = bytes(b for i in range(0, len(line), 3) for b in (line[i + 2], line[i + 1], line[i]))
+            hdr = bytearray(0x36)
+            hdr[0:2] = b"AW"
+            struct.pack_into("<I", hdr, 2, 0x36 + len(px))
+            struct.pack_into("<I", hdr, 0x0a, 0x36 ^ hdpack.ABM_XOR[0])
+            struct.pack_into("<I", hdr, 0x0e, 40)
+            struct.pack_into("<I", hdr, 0x12, w ^ hdpack.ABM_XOR[1])
+            struct.pack_into("<I", hdr, 0x16, h ^ hdpack.ABM_XOR[2])
+            struct.pack_into("<H", hdr, 0x1a, 1)
+            struct.pack_into("<I", hdr, 0x1c, 24 ^ hdpack.ABM_XOR[3])
+            struct.pack_into("<I", hdr, 0x22, len(px))
+            with open(dst, "wb") as f:
+                f.write(hdr)
+                f.write(px)
+        return {"name": leaf + ".bmp", "w": w, "h": h}, ""
+
+    def close(self):
+        for pr in (self.thumbproc,):
+            if pr and pr.poll() is None:
+                try:
+                    pr.stdin.write("quit\n"); pr.stdin.flush(); pr.wait(timeout=5)
+                except (OSError, subprocess.TimeoutExpired):
+                    pr.kill()
+        if self.proc and self.proc.poll() is None:
+            try:
+                self.proc.stdin.write("quit\n")
+                self.proc.stdin.flush()
+                self.proc.wait(timeout=5)
+            except (OSError, subprocess.TimeoutExpired):
+                self.proc.kill()
 
     def textures(self):
         """Files a record may name beside the clip or scene - the theme's folder
@@ -157,113 +421,226 @@ PAGE = r"""<!doctype html>
 <html><head><meta charset="utf-8"><title>clipedit</title>
 <style>
  body{margin:0;font:13px system-ui,sans-serif;background:#1b1d22;color:#ddd;display:grid;
-      grid-template-rows:auto 1fr auto;grid-template-columns:220px 1fr 300px;height:100vh}
- #bar{grid-column:1/4;padding:6px 10px;background:#262a33;display:flex;gap:10px;align-items:center}
- #bar input[type=range]{flex:1}
+      grid-template-rows:auto 1fr auto;grid-template-columns:150px 1fr 330px;height:100vh}
+ #bar{grid-column:1/4;padding:6px 10px;background:#262a33;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+ #bar input[type=range]{flex:1;min-width:200px}
  button{background:#3a4152;color:#eee;border:1px solid #555;border-radius:3px;padding:4px 10px;cursor:pointer}
- button:hover{background:#4a5266}
+ button:hover{background:#4a5266} button:disabled{opacity:.4;cursor:default}
  #layers{overflow:auto;border-right:1px solid #333;padding:6px}
- #layers div.l{padding:4px 6px;cursor:pointer;border-radius:3px}
+ #layers div.l{padding:4px 6px;cursor:pointer;border-radius:3px;white-space:nowrap}
  #layers div.l.sel{background:#3a5a8a}
  #mid{display:flex;flex-direction:column;min-width:0}
- #timeline{background:#111;flex:0 0 auto}
- #preview{flex:1;display:flex;align-items:center;justify-content:center;background:#000;min-height:0}
- #preview img{max-width:100%;max-height:100%;image-rendering:pixelated}
+ #preview{flex:1;display:flex;align-items:center;justify-content:center;background:#000;min-height:0;position:relative;overflow:auto}
+ #shot{image-rendering:pixelated;display:block}
+ #ov{position:absolute;left:0;top:0;cursor:crosshair}
+ #preview.drop{outline:3px dashed #9ab;outline-offset:-3px}
+ #tlwrap{flex:0 0 auto;overflow:auto;background:#111;max-height:40%}
+ #timeline{display:block}
  #props{overflow:auto;border-left:1px solid #333;padding:6px}
- #props label{display:grid;grid-template-columns:90px 1fr;gap:6px;margin:3px 0;align-items:center}
+ #props label{display:grid;grid-template-columns:78px 1fr;gap:6px;margin:3px 0;align-items:center}
+ #props .pair{display:grid;grid-template-columns:78px 1fr 1fr;gap:6px;margin:3px 0;align-items:center}
+ #props .quad{display:grid;grid-template-columns:36px 1fr 1fr 36px 1fr 1fr;gap:4px;margin:3px 0;align-items:center}
+ #props .rgba{display:grid;grid-template-columns:14px 1fr 14px 1fr 14px 1fr 14px 1fr;gap:4px;margin:3px 0;align-items:center}
  #props input,#props select{background:#111;color:#eee;border:1px solid #444;padding:2px 4px;width:100%;box-sizing:border-box}
+ #props input[type=color]{padding:0;height:22px}
+ #props input[type=checkbox]{width:auto;justify-self:start}
  #status{grid-column:1/4;padding:4px 10px;background:#262a33;color:#9c9;white-space:pre}
  h4{margin:8px 0 4px;color:#9ab}
  .tex{padding:2px 4px;cursor:pointer}.tex.sel{background:#3a5a8a}
+ .row{display:flex;gap:6px;margin:4px 0;flex-wrap:wrap}
 </style></head><body>
 <div id="bar">
+ <button onclick="if(!dirty||confirm('unsaved edits - open another clip?'))location.href='/?pick=1'" title="open another clip">&#9776;</button>
  <b id="title"></b>
  <button onclick="save()">Save (.str.json)</button>
  <button onclick="exportStr()">Export .str</button>
+ <button id="undoB" onclick="undo()" title="Ctrl+Z">Undo</button><button id="redoB" onclick="redo()" title="Ctrl+Y">Redo</button>
  <label>frame <input id="frame" type="range" min="0" max="0" value="0" oninput="onFrame()"> <span id="fnum">0</span></label>
- <button onclick="toggle()">Play</button>
+ <button id="playB" onclick="toggle()" title="Space">Play</button>
+ <label><input id="loopP" type="checkbox" checked> loop</label>
+ <label>zoom <select id="zoom" onchange="applyZoom()"><option>50</option><option>75</option><option selected>100</option><option>125</option><option>150</option><option>200</option></select>%</label>
 </div>
 <div id="layers"></div>
-<div id="mid"><canvas id="timeline" height="160"></canvas><div id="preview"><img id="shot"></div></div>
+<div id="mid"><div id="tlwrap"><canvas id="timeline" height="160"></canvas></div><div id="preview"><canvas id="shot" width="640" height="480"></canvas><canvas id="ov"></canvas></div></div>
 <div id="props"></div>
 <div id="status">ready</div>
 <script>
 let doc=null, sel={layer:0,key:-1}, drag=null, playing=false, previewTimer=null, dirty=false, scene=false;
-const KEYFIELDS=["framenum","frametype","pos","uv0","uv1","quad","texture_id","anim_type","anim_delta","rotation","color","src_blend","dst_blend","stage_mode"];
+/* THE FILE'S MODEL, AS THE ENGINE PLAYS IT (ez2/strplay.c): a KEYFRAME
+   (frametype 0) sets a layer's state at its frame; the DELTA key (frametype
+   1) at the same frame right after it is ADDED to that state every tick
+   until the next keyframe - pos, quad, colour, rotation and uv - and its
+   anim_type / anim_delta cycle the texture cell. A layer draws from its
+   first keyframe to its LAST key and then retires. The page shows keyframes;
+   the deltas are derived: "tween to next" makes the delta
+   (next - this) / frames, off makes it zero (a hold). */
+const BLENDS=[[0,"(default)"],[1,"Zero"],[2,"One"],[3,"SrcColor"],[4,"InvSrcColor"],[5,"SrcAlpha"],[6,"InvSrcAlpha"],[7,"DestAlpha"],[8,"InvDestAlpha"],[9,"DestColor"],[10,"InvDestColor"],[11,"SrcAlphaSat"]];
+const ANIMS=[[0,"still (one cell)"],[1,"step by texture_id"],[2,"forward, stop at last"],[3,"forward, loop"],[4,"backward, loop"],[5,"ping-pong"]];
 const EVFIELDS=["tick","type","name","deco"];
-/* SCENE MODE: the ten sections stand in for the layers, the events for the
-   keys, and a tick (a frame at 60 Hz) for a frame. rows() / keysOf() /
-   frameOf() are the one seam; everything else is shared. */
+const TWEEN=["pos","quad","color","rotation","uv0"];
 function rows(){return scene?doc.sections:doc.layers;}
 function keysOf(i){return scene?doc.sections[i]:doc.layers[i].keys;}
 function frameOf(k){return scene?(k.tick||0):(k.framenum||0);}
 function setFrame(k,f){if(scene)k.tick=f;else k.framenum=f;}
 function totalFrames(){if(!scene)return Math.max(1,doc.frame_count||1);let m=0;doc.sections.forEach(s=>s.forEach(e=>{m=Math.max(m,e.tick||0);}));return m+600;}
+function curFrame(){return +document.getElementById("frame").value;}
+/* keyframes of a layer, in order; the delta that follows one (made if absent) */
+function kfs(L){return L.keys.filter(k=>k.frametype===0).sort((a,b)=>(a.framenum||0)-(b.framenum||0));}
+function zeroDelta(f){return {framenum:f,frametype:1,pos:[0,0],uv0:[0,0,0,0],uv1:[0,0,0,0],quad:[0,0,0,0,0,0,0,0],texture_id:0,anim_type:0,anim_delta:"inf",rotation:0,color:[0,0,0,0],src_blend:0,dst_blend:0,stage_mode:0};}
+function deltaOf(L,k){const i=L.keys.indexOf(k);const d=L.keys[i+1];if(d&&d.frametype===1&&(d.framenum||0)===(k.framenum||0))return d;
+  const z=zeroDelta(k.framenum||0);L.keys.splice(i+1,0,z);return z;}
+function isTween(d){return d.pos.some(v=>v)||d.quad.some(v=>v)||d.color.some(v=>v)||!!d.rotation||d.uv0.some(v=>v);}
+function sortKeys(L){/* keyframes by frame, each delta right after its keyframe */
+  const out=[];kfs(L).forEach(k=>{const d=deltaOf(L,k);out.push(k,d);});L.keys.filter(k=>!out.includes(k)).forEach(k=>out.push(k));L.keys=out;}
+function retween(L){/* every tweened keyframe's delta re-derived from its successor */
+  const K=kfs(L);K.forEach((k,i)=>{const d=deltaOf(L,k);if(!isTween(d)&&!k._tween)return;const n=K[i+1];
+    if(!n){TWEEN.forEach(f=>{d[f]=Array.isArray(k[f])?k[f].map(()=>0):0;});k._tween=false;return;}
+    const fr=Math.max(1,(n.framenum||0)-(k.framenum||0));
+    d.pos=[(n.pos[0]-k.pos[0])/fr,(n.pos[1]-k.pos[1])/fr];d.quad=k.quad.map((v,j)=>(n.quad[j]-v)/fr);
+    d.color=k.color.map((v,j)=>(n.color[j]-v)/fr);d.rotation=((n.rotation||0)-(k.rotation||0))/fr;d.uv0=k.uv0.map((v,j)=>(n.uv0[j]-v)/fr);});}
+function activeKf(L,f){const K=kfs(L);let b=null;K.forEach(k=>{if((k.framenum||0)<=f)b=k;});return b||K[0]||null;}
+/* undo / redo: whole-document snapshots around every mutation */
+const undoS=[],redoS=[];
+function snap(){undoS.push(JSON.stringify(doc));if(undoS.length>200)undoS.shift();redoS.length=0;btns();}
+function btns(){document.getElementById("undoB").disabled=!undoS.length;document.getElementById("redoB").disabled=!redoS.length;}
+function restore(js){doc=JSON.parse(js);sel.key=-1;dirty=true;docSent=false;renderLayers();renderTimeline();renderProps();schedulePreview();btns();}
+function undo(){if(!undoS.length)return;redoS.push(JSON.stringify(doc));restore(undoS.pop());}
+function redo(){if(!redoS.length)return;undoS.push(JSON.stringify(doc));restore(redoS.pop());}
+function mutate(fn){snap();fn();dirty=true;docSent=false;renderLayers();renderTimeline();renderProps();schedulePreview();}
 async function load(){
   const r=await fetch("/clip"); const j=await r.json(); doc=j.json; scene=(doc.format==="scr");
   document.getElementById("title").textContent=j.path+(scene?"  (scene: ticks at 60 Hz)":"");
+  if(!scene)doc.layers.forEach(L=>{kfs(L).forEach(k=>{k._tween=isTween(deltaOf(L,k));});sortKeys(L);});
   const fr=document.getElementById("frame"); fr.max=Math.max(1,totalFrames()-1);
-  renderLayers(); renderTimeline(); renderProps(); preview();
+  renderLayers(); renderTimeline(); renderProps(); preview(); btns();
 }
 function st(s,ok=true){const e=document.getElementById("status");e.textContent=s;e.style.color=ok?"#9c9":"#f88";}
 function renderLayers(){
   const el=document.getElementById("layers"); el.innerHTML=scene?"<h4>sections</h4>":"<h4>layers</h4>";
   rows().forEach((L,i)=>{const d=document.createElement("div");d.className="l"+(i===sel.layer?" sel":"");
-    d.textContent=scene?`${i}: ${L.length} events`:`${i}: ${L.textures.length} tex, ${L.keys.length} keys`;
-    d.onclick=()=>{sel={layer:i,key:-1};renderLayers();renderTimeline();renderProps();};el.appendChild(d);});
+    d.textContent=scene?`${i}: ${L.length} events`:`Layer ${i}  (${L.textures.length} tex, ${kfs(L).length} keys)`;
+    d.onclick=()=>{sel={layer:i,key:-1};renderLayers();renderTimeline();renderProps();drawOverlay();};el.appendChild(d);});
   if(scene)return;
   const b=document.createElement("button");b.textContent="+ layer";b.style.marginTop="8px";
-  b.onclick=()=>{doc.layers.push({textures:[],keys:[]});dirty=true;renderLayers();renderTimeline();};el.appendChild(b);
+  b.onclick=()=>mutate(()=>{doc.layers.push({textures:[],keys:[]});sel={layer:doc.layers.length-1,key:-1};});el.appendChild(b);
   const b2=document.createElement("button");b2.textContent="- layer";b2.style.marginLeft="6px";
-  b2.onclick=()=>{if(doc.layers.length>1){doc.layers.splice(sel.layer,1);sel={layer:0,key:-1};dirty=true;renderLayers();renderTimeline();renderProps();}};el.appendChild(b2);
+  b2.onclick=()=>{if(doc.layers.length>1)mutate(()=>{doc.layers.splice(sel.layer,1);sel={layer:Math.max(0,sel.layer-1),key:-1};});};el.appendChild(b2);
+  const b3=document.createElement("button");b3.textContent="duplicate";b3.style.marginTop="6px";
+  b3.onclick=()=>mutate(()=>{doc.layers.splice(sel.layer+1,0,JSON.parse(JSON.stringify(doc.layers[sel.layer])));sel={layer:sel.layer+1,key:-1};});el.appendChild(b3);
 }
-function tlGeom(){const c=document.getElementById("timeline");const w=c.parentElement.clientWidth;c.width=w;
-  return {c,w,left:40,rowH:Math.max(14,Math.min(28,(c.height-30)/Math.max(1,rows().length))),frames:totalFrames()};}
+/* THE TIMELINE: a row per layer, a dot per keyframe, a bar from a keyframe to
+   the next key (the layer retires at its last key). Click a row: that frame
+   and layer; click a dot: that key; drag a dot: move it in time;
+   double-click a row: a new keyframe there. */
+function tlGeom(){const c=document.getElementById("timeline");const w=Math.max(c.parentElement.clientWidth,totalFrames()*4+60);c.width=w;
+  const rowH=22;c.height=30+rows().length*rowH;return {c,w,left:64,rowH,frames:totalFrames()};}
 function xOf(g,f){return g.left+(f/g.frames)*(g.w-g.left-10);}
 function fOf(g,x){return Math.max(0,Math.min(g.frames-1,Math.round((x-g.left)/(g.w-g.left-10)*g.frames)));}
+let tlCache=null, tlKey="";
 function renderTimeline(){
-  const g=tlGeom(), ctx=g.c.getContext("2d"); ctx.fillStyle="#111";ctx.fillRect(0,0,g.w,g.c.height);
-  ctx.strokeStyle="#333"; for(let f=0;f<=g.frames;f+=Math.max(1,Math.round(g.frames/12))){const x=xOf(g,f);ctx.beginPath();ctx.moveTo(x,20);ctx.lineTo(x,g.c.height);ctx.stroke();ctx.fillStyle="#666";ctx.fillText(f,x+2,12);}
-  rows().forEach((L,i)=>{const y=25+i*g.rowH+g.rowH/2; ctx.fillStyle=i===sel.layer?"#9ab":"#666";ctx.fillText(i,6,y+4);
-    ctx.strokeStyle=i===sel.layer?"#345":"#222";ctx.beginPath();ctx.moveTo(g.left,y);ctx.lineTo(g.w-10,y);ctx.stroke();
-    keysOf(i).forEach((k,j)=>{const x=xOf(g,frameOf(k));ctx.fillStyle=(i===sel.layer&&j===sel.key)?"#ff8":(scene?({clip:"#6c9",loop:"#6cf",control:"#c66",flag:"#fc6",cloth:"#c9f"}[k.type]||"#999"):(k.frametype?"#8bd":"#6c9"));
-      ctx.beginPath();ctx.moveTo(x,y-6);ctx.lineTo(x+5,y);ctx.lineTo(x,y+6);ctx.lineTo(x-5,y);ctx.closePath();ctx.fill();});});
-  const cur=+document.getElementById("frame").value; ctx.strokeStyle="#f55";ctx.beginPath();ctx.moveTo(xOf(g,cur),18);ctx.lineTo(xOf(g,cur),g.c.height);ctx.stroke();
+  /* the rows, bars and dots are drawn once per change into an offscreen
+     canvas; a frame step only blits it and draws the playhead */
+  const g=tlGeom();const key=[g.w,g.c.height,sel.layer,sel.key,rows().length,playing?"":stripped().length].join("|");
+  if(!tlCache||tlKey!==key||!playing){tlCache=document.createElement("canvas");tlCache.width=g.w;tlCache.height=g.c.height;tlKey=key;renderTimelineStatic(g,tlCache.getContext("2d"));}
+  const ctx=g.c.getContext("2d");ctx.drawImage(tlCache,0,0);
+  const cur=curFrame(); ctx.strokeStyle="#f55";ctx.beginPath();ctx.moveTo(xOf(g,cur),14);ctx.lineTo(xOf(g,cur),g.c.height);ctx.stroke();
+  ctx.fillStyle="#f55";ctx.fillRect(xOf(g,cur)-14,0,28,14);ctx.fillStyle="#fff";ctx.font="11px system-ui";ctx.fillText(cur,xOf(g,cur)-10,11);
 }
+function renderTimelineStatic(g,ctx){
+  ctx.fillStyle="#111";ctx.fillRect(0,0,g.w,g.c.height);ctx.font="11px system-ui";
+  const step=Math.max(1,Math.pow(10,Math.floor(Math.log10(g.frames/8))));
+  for(let f=0;f<=g.frames;f+=step){const x=xOf(g,f);ctx.strokeStyle="#2a2a2a";ctx.beginPath();ctx.moveTo(x,18);ctx.lineTo(x,g.c.height);ctx.stroke();ctx.fillStyle="#777";ctx.fillText(f,x+2,12);}
+  rows().forEach((L,i)=>{const y=30+i*g.rowH+g.rowH/2; ctx.fillStyle=i===sel.layer?"#cde":"#777";ctx.fillText((scene?"sec ":"Layer ")+i,4,y+4);
+    ctx.fillStyle=i===sel.layer?"#1e2430":"#161616";ctx.fillRect(g.left,y-g.rowH/2+1,g.w-g.left-10,g.rowH-2);
+    const K=scene?keysOf(i):kfs(L);
+    if(!scene){K.forEach((k,j)=>{const nx=(j+1<K.length)?xOf(g,frameOf(K[j+1])):xOf(g,frameOf(k))+2;
+      ctx.fillStyle=k._tween?"#4a6a8a":"#555";ctx.fillRect(xOf(g,frameOf(k)),y-5,Math.max(2,nx-xOf(g,frameOf(k))),10);});}
+    K.forEach((k,j)=>{const x=xOf(g,frameOf(k));const on=(i===sel.layer&&selKey()===k);
+      ctx.fillStyle=on?"#ff8":(scene?({clip:"#6c9",loop:"#6cf",control:"#c66",flag:"#fc6",cloth:"#c9f"}[k.type]||"#999"):"#ddd");
+      ctx.beginPath();ctx.arc(x,y,on?5:4,0,6.283);ctx.fill();});});
+}
+function selKey(){if(sel.key<0)return null;return scene?keysOf(sel.layer)[sel.key]:kfs(doc.layers[sel.layer])[sel.key];}
 function hit(ev){const g=tlGeom();const r=g.c.getBoundingClientRect();const x=ev.clientX-r.left,y=ev.clientY-r.top;
-  const li=Math.floor((y-25)/g.rowH); if(li<0||li>=rows().length)return {layer:-1};
-  let best=-1,bd=8; keysOf(li).forEach((k,j)=>{const d=Math.abs(xOf(g,frameOf(k))-x);if(d<bd){bd=d;best=j;}});
+  const li=Math.floor((y-30)/g.rowH); if(li<0||li>=rows().length)return {layer:-1,frame:fOf(g,x)};
+  const K=scene?keysOf(li):kfs(doc.layers[li]);let best=-1,bd=7; K.forEach((k,j)=>{const d=Math.abs(xOf(g,frameOf(k))-x);if(d<bd){bd=d;best=j;}});
   return {layer:li,key:best,frame:fOf(g,x)};}
 const tl=document.getElementById("timeline");
-tl.onmousedown=ev=>{const h=hit(ev);if(h.layer<0)return;
-  if(h.key<0&&ev.shiftKey){const K=keysOf(h.layer);
-    const src=scene?{tick:0,type:"clip",name:""}:(K.length?K[K.length-1]:{framenum:0,frametype:0,pos:[0,0],uv0:[0,0,1,1],uv1:[0,0,1,1],quad:[0,0,0,0,0,0,0,0],texture_id:0,anim_type:0,anim_delta:0,rotation:0,color:[255,255,255,255],src_blend:5,dst_blend:6,stage_mode:0});
-    const k=JSON.parse(JSON.stringify(src));setFrame(k,h.frame);K.push(k);K.sort((a,b)=>frameOf(a)-frameOf(b));h.key=K.indexOf(k);dirty=true;}
-  sel={layer:h.layer,key:h.key}; if(h.key>=0)drag={layer:h.layer,key:h.key}; renderLayers();renderTimeline();renderProps();};
+tl.onmousedown=ev=>{const h=hit(ev);
+  if(h.layer<0){document.getElementById("frame").value=h.frame;onFrame();return;}
+  if(ev.shiftKey||ev.detail===2){addKeyAt(h.layer,h.frame);return;}
+  sel={layer:h.layer,key:h.key};
+  if(h.key<0){document.getElementById("frame").value=h.frame;onFrame();}
+  else{drag={layer:h.layer,key:h.key,moved:false};document.getElementById("frame").value=frameOf(selKey());onFrame();}
+  renderLayers();renderTimeline();renderProps();drawOverlay();};
 tl.onmousemove=ev=>{if(!drag)return;const g=tlGeom();const r=g.c.getBoundingClientRect();const f=fOf(g,ev.clientX-r.left);
-  const k=keysOf(drag.layer)[drag.key]; if(frameOf(k)!==f){setFrame(k,f);dirty=true;renderTimeline();renderProps();schedulePreview();}};
-window.onmouseup=()=>{if(drag){const K=keysOf(drag.layer);const k=K[drag.key];K.sort((a,b)=>frameOf(a)-frameOf(b));sel.key=K.indexOf(k);drag=null;renderTimeline();renderProps();}};
+  const k=selKey(); if(k&&frameOf(k)!==f){if(!drag.moved){snap();drag.moved=true;}moveKey(drag.layer,k,f);dirty=true;docSent=false;renderTimeline();renderProps();schedulePreview();}};
+window.addEventListener("mouseup",()=>{if(drag){if(!scene){const L=doc.layers[drag.layer];sortKeys(L);retween(L);const k=selKey();sel.key=kfs(L).indexOf(k);}drag=null;docSent=false;renderTimeline();renderProps();schedulePreview();}});
+function moveKey(li,k,f){if(scene){k.tick=f;return;}const L=doc.layers[li];const d=deltaOf(L,k);k.framenum=f;d.framenum=f;}
+function addKeyAt(li,f){if(scene){mutate(()=>{doc.sections[li].push({tick:f,type:"clip",name:""});sel={layer:li,key:doc.sections[li].length-1};});return;}
+  const L=doc.layers[li];if(kfs(L).some(k=>(k.framenum||0)===f)){sel={layer:li,key:kfs(L).findIndex(k=>(k.framenum||0)===f)};renderTimeline();renderProps();return;}
+  mutate(()=>{/* the new keyframe carries the state the layer shows at f (the active keyframe plus its delta so far) */
+    const a=activeKf(L,f);let k;
+    if(a){k=JSON.parse(JSON.stringify(a));delete k._tween;const d=deltaOf(L,a);const n=f-(a.framenum||0);
+      if(n>0&&isTween(d)){k.pos=[a.pos[0]+d.pos[0]*n,a.pos[1]+d.pos[1]*n];k.quad=a.quad.map((v,j)=>v+d.quad[j]*n);k.color=a.color.map((v,j)=>Math.max(0,Math.min(255,v+d.color[j]*n)));k.rotation=(a.rotation||0)+d.rotation*n;k.uv0=a.uv0.map((v,j)=>v+d.uv0[j]*n);}
+      k.pos=k.pos.map(Math.round);k.quad=k.quad.map(Math.round);k.color=k.color.map(Math.round);k.rotation=Math.round(k.rotation||0);}
+    else{k={framenum:f,frametype:0,pos:[320,240],uv0:[0,0,1,1],uv1:[0,0,1,1],quad:[-64,64,64,-64,-64,-64,64,64],texture_id:0,anim_type:0,anim_delta:"inf",rotation:0,color:[255,255,255,255],src_blend:5,dst_blend:6,stage_mode:0};}
+    k.framenum=f;k._tween=false;const nd=zeroDelta(f);if(a){const ad=deltaOf(L,a);nd.anim_type=ad.anim_type;nd.anim_delta=ad.anim_delta;}
+    L.keys.push(k,nd);sortKeys(L);retween(L);sel={layer:li,key:kfs(L).indexOf(k)};});}
+/* THE PROPERTIES of the selected keyframe - the reference editor's panel:
+   frame, colour, blends, offset, angle, the four corners, texture, anim
+   and delay, plus the tween switch. */
+function num(v,d=0){const n=Number(v);return isNaN(n)?d:n;}
+function field(el,name,get,set,type="number",attrs={}){const lab=document.createElement("label");lab.textContent=name;const inp=document.createElement("input");inp.type=type;Object.assign(inp,attrs);
+  inp.value=get();inp.onchange=()=>mutate(()=>set(inp.value));lab.appendChild(inp);el.appendChild(lab);return inp;}
+function pair(el,name,get,set){const w=document.createElement("div");w.className="pair";const t=document.createElement("span");t.textContent=name;w.appendChild(t);
+  [0,1].forEach(i=>{const inp=document.createElement("input");inp.type="number";inp.value=get()[i];inp.onchange=()=>mutate(()=>{const v=get().slice();v[i]=num(inp.value);set(v);});w.appendChild(inp);});el.appendChild(w);}
+function selectF(el,name,opts,get,set){const lab=document.createElement("label");lab.textContent=name;const s=document.createElement("select");
+  opts.forEach(([v,t])=>{const o=document.createElement("option");o.value=v;o.textContent=t;if(String(get())===String(v))o.selected=true;s.appendChild(o);});
+  s.onchange=()=>mutate(()=>set(s.value));lab.appendChild(s);el.appendChild(lab);return s;}
 function renderProps(){
   const el=document.getElementById("props"); el.innerHTML="";
   if(scene){renderSceneProps(el);return;}
   const L=doc.layers[sel.layer]; if(!L)return;
+  el.insertAdjacentHTML("beforeend","<h4>clip</h4>");
+  field(el,"max frame",()=>doc.frame_count,v=>{doc.frame_count=Math.max(1,num(v,1));document.getElementById("frame").max=doc.frame_count-1;});
+  field(el,"fps",()=>doc.fps,v=>{doc.fps=Math.max(1,num(v,60));});
   el.insertAdjacentHTML("beforeend","<h4>layer "+sel.layer+" textures</h4>");
   L.textures.forEach((t,i)=>{const d=document.createElement("div");d.className="tex";d.textContent=i+": "+t;
-    d.onclick=()=>{if(sel.key>=0){L.keys[sel.key].texture_id=i;dirty=true;renderProps();schedulePreview();}};
-    const x=document.createElement("span");x.textContent=" ✖";x.style.cursor="pointer";x.onclick=e=>{e.stopPropagation();L.textures.splice(i,1);dirty=true;renderProps();renderLayers();};d.appendChild(x);el.appendChild(d);});
+    d.onclick=()=>{const k=selKey();if(k)mutate(()=>{k.texture_id=i;});};
+    const x=document.createElement("span");x.textContent=" ✖";x.style.cursor="pointer";x.onclick=e=>{e.stopPropagation();mutate(()=>{L.textures.splice(i,1);});};d.appendChild(x);el.appendChild(d);});
   const pick=document.createElement("select");pick.innerHTML="<option value=''>+ add texture...</option>";
   (window.texlist||[]).forEach(n=>{const o=document.createElement("option");o.value=n;o.textContent=n;pick.appendChild(o);});
-  pick.onchange=()=>{if(pick.value){L.textures.push(pick.value);dirty=true;renderProps();renderLayers();}};el.appendChild(pick);
-  if(sel.key<0){el.insertAdjacentHTML("beforeend","<h4>no key selected</h4><div>click a marker; shift-click a row to add one</div>");return;}
-  const k=L.keys[sel.key]; el.insertAdjacentHTML("beforeend","<h4>key "+sel.key+" @ "+k.framenum+"</h4>");
-  KEYFIELDS.forEach(f=>{const lab=document.createElement("label");lab.textContent=f;const inp=document.createElement("input");
-    inp.value=Array.isArray(k[f])?k[f].join(", "):(k[f]===undefined?"":k[f]);
-    inp.onchange=()=>{let v=inp.value.trim();
-      if(Array.isArray(k[f]))v=v.split(",").map(s=>{const n=Number(s);return isNaN(n)?s.trim():n;});
-      else{const n=Number(v);v=(v!==""&&!isNaN(n))?n:v;}
-      k[f]=v;dirty=true;renderTimeline();schedulePreview();};
-    lab.appendChild(inp);el.appendChild(lab);});
-  const del=document.createElement("button");del.textContent="delete key";del.onclick=()=>{L.keys.splice(sel.key,1);sel.key=-1;dirty=true;renderTimeline();renderProps();renderLayers();schedulePreview();};el.appendChild(del);
+  pick.onchange=()=>{if(pick.value)mutate(()=>{L.textures.push(pick.value);});};el.appendChild(pick);
+  const rowB=document.createElement("div");rowB.className="row";
+  const addB=document.createElement("button");addB.textContent="+ key at "+curFrame();addB.onclick=()=>addKeyAt(sel.layer,curFrame());rowB.appendChild(addB);
+  const k=selKey();
+  if(k){const del=document.createElement("button");del.textContent="delete key";del.onclick=()=>mutate(()=>{const d=deltaOf(L,k);L.keys=L.keys.filter(x=>x!==k&&x!==d);sel.key=-1;retween(L);});rowB.appendChild(del);}
+  el.appendChild(rowB);
+  if(!k){el.insertAdjacentHTML("beforeend","<h4>no key selected</h4><div>click a dot on the timeline, or drag a sprite on the picture (that edits the key active at the frame); double-click a row for a new key</div>");return;}
+  const d=deltaOf(L,k);const K=kfs(L);const idx=K.indexOf(k);
+  el.insertAdjacentHTML("beforeend","<h4>key "+idx+" of layer "+sel.layer+"</h4>");
+  field(el,"frame",()=>k.framenum||0,v=>{moveKey(sel.layer,k,Math.max(0,num(v)|0));sortKeys(L);retween(L);sel.key=kfs(L).indexOf(k);});
+  const tw=document.createElement("label");tw.innerHTML="tween to next";const cb=document.createElement("input");cb.type="checkbox";cb.checked=!!k._tween;cb.disabled=idx>=K.length-1;
+  cb.onchange=()=>mutate(()=>{k._tween=cb.checked;if(!cb.checked){TWEEN.forEach(f=>{d[f]=Array.isArray(k[f])?k[f].map(()=>0):0;});}retween(L);});tw.appendChild(cb);el.appendChild(tw);
+  const cl=document.createElement("div");cl.className="pair";cl.innerHTML="<span>colour</span>";const cp=document.createElement("input");cp.type="color";
+  const hex=n=>("0"+Math.max(0,Math.min(255,Math.round(n))).toString(16)).slice(-2);cp.value="#"+hex(k.color[0])+hex(k.color[1])+hex(k.color[2]);
+  cp.onchange=()=>mutate(()=>{k.color[0]=parseInt(cp.value.slice(1,3),16);k.color[1]=parseInt(cp.value.slice(3,5),16);k.color[2]=parseInt(cp.value.slice(5,7),16);retween(L);});
+  const al=document.createElement("input");al.type="number";al.value=k.color[3];al.title="alpha";al.onchange=()=>mutate(()=>{k.color[3]=num(al.value);retween(L);});cl.appendChild(cp);cl.appendChild(al);el.appendChild(cl);
+  const cr=document.createElement("div");cr.className="rgba";["R","G","B","A"].forEach((n,i)=>{const t=document.createElement("span");t.textContent=n;cr.appendChild(t);const inp=document.createElement("input");inp.type="number";inp.value=k.color[i];inp.onchange=()=>mutate(()=>{k.color[i]=num(inp.value);retween(L);});cr.appendChild(inp);});el.appendChild(cr);
+  selectF(el,"blend src",BLENDS,()=>k.src_blend||0,v=>{k.src_blend=num(v);});
+  selectF(el,"blend dst",BLENDS,()=>k.dst_blend||0,v=>{k.dst_blend=num(v);});
+  pair(el,"offset",()=>k.pos,v=>{k.pos=v;retween(L);});
+  const ang=field(el,"angle",()=>k.rotation||0,v=>{k.rotation=num(v);retween(L);});ang.title="1024 = one turn ("+(((k.rotation||0)*360/1024).toFixed(1))+" deg)";
+  const q=document.createElement("div");q.className="quad";
+  ["P1","P2","P3","P4"].forEach((n,i)=>{const t=document.createElement("span");t.textContent=n;q.appendChild(t);
+    [0,4].forEach(o=>{const inp=document.createElement("input");inp.type="number";inp.value=k.quad[i+o];inp.onchange=()=>mutate(()=>{k.quad[i+o]=num(inp.value);retween(L);});q.appendChild(inp);});});
+  el.appendChild(q);
+  selectF(el,"texture",L.textures.map((t,i)=>[i,i+": "+t]),()=>k.texture_id|0,v=>{k.texture_id=num(v);});
+  selectF(el,"anim",ANIMS,()=>d.anim_type||0,v=>{d.anim_type=num(v);});
+  field(el,"delay",()=>d.anim_delta,v=>{const n=Number(v);d.anim_delta=(v===""||v==="inf"||isNaN(n))?"inf":n;},"text");
+  const uv=document.createElement("div");uv.className="quad";["u","v","w","h"].forEach((n,i)=>{const t=document.createElement("span");t.textContent="uv "+n;uv.appendChild(t);const inp=document.createElement("input");inp.type="number";inp.step="0.01";inp.value=k.uv0[i];inp.onchange=()=>mutate(()=>{k.uv0[i]=num(inp.value);retween(L);});uv.appendChild(inp);if(i%2)uv.appendChild(document.createElement("span"));});el.appendChild(uv);
+  field(el,"stage mode",()=>k.stage_mode||0,v=>{k.stage_mode=num(v)|0;});
+  if(isTween(d)){el.insertAdjacentHTML("beforeend","<h4>per-frame delta (derived)</h4><div style='color:#9ab'>offset "+d.pos.map(v=>v.toFixed(2)).join(", ")+"  angle "+d.rotation.toFixed(2)+"<br>colour "+d.color.map(v=>v.toFixed(2)).join(", ")+"</div>");}
 }
 function renderSceneProps(el){
   const K=keysOf(sel.layer); el.insertAdjacentHTML("beforeend","<h4>section "+sel.layer+" - "+K.length+" events</h4>");
@@ -281,32 +658,191 @@ function renderSceneProps(el){
     lab.appendChild(inp);el.appendChild(lab);});
   const del=document.createElement("button");del.textContent="delete event";del.onclick=()=>{K.splice(sel.key,1);sel.key=-1;dirty=true;renderTimeline();renderProps();renderLayers();schedulePreview();};el.appendChild(del);
 }
-function onFrame(){const v=document.getElementById("frame").value;document.getElementById("fnum").textContent=scene?(v+" ("+(v/60).toFixed(2)+" s)"):v;renderTimeline();schedulePreview();}
-function schedulePreview(){clearTimeout(previewTimer);previewTimer=setTimeout(preview,250);}
-async function preview(){const f=+document.getElementById("frame").value;
-  const r=await fetch("/preview?frame="+f,{method:"POST",body:JSON.stringify(doc)});
-  if(r.ok){const b=await r.blob();document.getElementById("shot").src=URL.createObjectURL(b);}else st("preview: "+await r.text(),false);}
-async function save(){const r=await fetch("/save",{method:"POST",body:JSON.stringify(doc)});const t=await r.text();st(t,r.ok);if(r.ok)dirty=false;}
+function onFrame(){const v=curFrame();document.getElementById("fnum").textContent=scene?(v+" ("+(v/60).toFixed(2)+" s)"):v;renderTimeline();if(!playing)renderProps();schedulePreview();}
+/* LIVE PREVIEW: one request in flight at a time; a request that arrives
+   while one runs is coalesced into the next, so a scrub or a drag never
+   queues up behind stale frames. The frame is decoded straight into the
+   canvas (createImageBitmap) - no blob URLs, nothing to leak when a frame
+   is superseded before it has loaded. The boxes are asked only when not
+   playing: they are for editing, and they doubled the traffic. */
+let inflight=false, wantPreview=false, boxes=[], docSent=true;   /* the server loaded the same doc we did */
+function stripped(){return JSON.stringify(doc,(k,v)=>k==="_tween"?undefined:v);}
+function docBody(){if(docSent)return "";docSent=true;return stripped();}
+function schedulePreview(){clearTimeout(previewTimer);previewTimer=setTimeout(preview,15);}
+async function preview(){if(inflight){wantPreview=true;return;}inflight=true;const f=curFrame();
+  try{const body=docBody();const r=await fetch("/preview?frame="+f+(playing?"&lossy=1":""),{method:"POST",body});
+    if(!r.ok&&body===""){docSent=false;wantPreview=true;return;}   /* the server lost the doc (restart): resend */
+    if(r.ok){const bm=await createImageBitmap(await r.blob());const c=document.getElementById("shot");c.getContext("2d").drawImage(bm,0,0);bm.close();
+      if(!scene&&!playing){const rb=await fetch("/boxes?frame="+f,{method:"POST",body:""});boxes=rb.ok?await rb.json():[];}
+      drawOverlay();}
+    else st("preview: "+await r.text(),false);}
+  finally{inflight=false;if(wantPreview){wantPreview=false;preview();}}}
+function applyZoom(){const z=+document.getElementById("zoom").value/100;const img=document.getElementById("shot");img.style.width=(640*z)+"px";img.style.height=(480*z)+"px";drawOverlay();}
+applyZoom();
+/* THE OVERLAY: every layer's drawn quad, as the renderer places it, over the
+   picture; the selected layer in red with its centre cross and corner
+   handles, like the reference editor. */
+function geom(){const img=document.getElementById("shot"),pv=document.getElementById("preview");
+  const r=img.getBoundingClientRect(),p=pv.getBoundingClientRect();
+  return {x:r.left-p.left+pv.scrollLeft,y:r.top-p.top+pv.scrollTop,w:r.width||640,h:r.height||480,sx:(r.width||640)/640,sy:(r.height||480)/480};}
+function toScreen(g,x,y){return [x*g.sx,y*g.sy];}
+function drawOverlay(){const ov=document.getElementById("ov"),g=geom();ov.style.left=g.x+"px";ov.style.top=g.y+"px";ov.width=g.w;ov.height=g.h;
+  const ctx=ov.getContext("2d");ctx.clearRect(0,0,g.w,g.h);
+  ctx.strokeStyle="rgba(255,255,255,0.25)";ctx.beginPath();ctx.moveTo(g.w/2,0);ctx.lineTo(g.w/2,g.h);ctx.moveTo(0,g.h/2);ctx.lineTo(g.w,g.h/2);ctx.stroke();
+  boxes.forEach(b=>{const on=b.layer===sel.layer;ctx.strokeStyle=on?"#f33":"rgba(150,180,220,0.45)";ctx.lineWidth=on?2:1;
+    ctx.beginPath();for(let i=0;i<4;i++){const [x,y]=toScreen(g,b.xy[i*2],b.xy[i*2+1]);if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);}ctx.closePath();ctx.stroke();
+    if(on){ctx.fillStyle="#f33";for(let i=0;i<4;i++){const [x,y]=toScreen(g,b.xy[i*2],b.xy[i*2+1]);ctx.fillRect(x-4,y-4,8,8);}
+      const cx=(b.xy[0]+b.xy[2]+b.xy[4]+b.xy[6])/4,cy=(b.xy[1]+b.xy[3]+b.xy[5]+b.xy[7])/4;const [sx,sy]=toScreen(g,cx,cy);
+      ctx.strokeStyle="#f88";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(sx-8,sy);ctx.lineTo(sx+8,sy);ctx.moveTo(sx,sy-8);ctx.lineTo(sx,sy+8);ctx.stroke();
+      const [lx,ly]=toScreen(g,b.xy[0],b.xy[1]);ctx.fillStyle="#f88";ctx.font="11px system-ui";ctx.fillText("layer "+b.layer+"  cell "+b.cell+"  "+b.tw+"x"+b.th,lx+4,ly-6);}});}
+function inQuad(b,x,y){let c=false;for(let i=0,j=3;i<4;j=i++){const xi=b.xy[i*2],yi=b.xy[i*2+1],xj=b.xy[j*2],yj=b.xy[j*2+1];
+  if(((yi>y)!==(yj>y))&&(x<(xj-xi)*(y-yi)/(yj-yi)+xi))c=!c;}return c;}
+let dragBox=null;
+const ov0=document.getElementById("ov");
+ov0.onmousedown=ev=>{if(scene||!doc)return;const g=geom();const r=ov0.getBoundingClientRect();const x=(ev.clientX-r.left)/g.sx,y=(ev.clientY-r.top)/g.sy;
+  const f=curFrame();
+  const selBox=boxes.find(b=>b.layer===sel.layer);
+  if(selBox){for(let i=0;i<4;i++){if(Math.abs(selBox.xy[i*2]-x)*g.sx<6&&Math.abs(selBox.xy[i*2+1]-y)*g.sy<6){
+      const k=activeKf(doc.layers[sel.layer],f);if(!k)return;snap();sel.key=kfs(doc.layers[sel.layer]).indexOf(k);
+      const cx=k.pos[0],cy=k.pos[1];dragBox={mode:"scale",k,cx,cy,d0:Math.hypot(x-cx,y-cy)||1,q0:k.quad.slice()};return;}}}
+  const order=boxes.slice().sort((a,b)=>(a.layer===sel.layer)-(b.layer===sel.layer));
+  for(let i=order.length-1;i>=0;i--){const b=order[i];if(inQuad(b,x,y)){if(sel.layer!==b.layer){sel={layer:b.layer,key:-1};renderLayers();}
+      const L=doc.layers[b.layer];const a=activeKf(L,f);if(!a)return;snap();sel.key=kfs(L).indexOf(a);
+      const ks=ev.shiftKey?kfs(L):[a];renderTimeline();renderProps();drawOverlay();
+      dragBox={mode:"move",L,ks,x0:x,y0:y,p0:ks.map(k=>k.pos.slice())};return;}}};
+window.addEventListener("mousemove",ev=>{if(!dragBox)return;const g=geom();const r=ov0.getBoundingClientRect();const x=(ev.clientX-r.left)/g.sx,y=(ev.clientY-r.top)/g.sy;
+  const L=doc.layers[sel.layer];
+  if(dragBox.mode==="move"){dragBox.ks.forEach((k,i)=>{k.pos=[Math.round(dragBox.p0[i][0]+x-dragBox.x0),Math.round(dragBox.p0[i][1]+y-dragBox.y0)];});}
+  else{const f=(Math.hypot(x-dragBox.cx,y-dragBox.cy)||1)/dragBox.d0;dragBox.k.quad=dragBox.q0.map(v=>Math.round(v*f));}
+  retween(L);dirty=true;docSent=false;renderProps();schedulePreview();});
+window.addEventListener("mouseup",()=>{dragBox=null;});
+ov0.onwheel=ev=>{if(scene||!doc)return;const L=doc.layers[sel.layer]||{keys:[]};const k=activeKf(L,curFrame());if(!k)return;
+  ev.preventDefault();mutate(()=>{k.rotation=(((k.rotation||0)+(ev.deltaY>0?16:-16))%1024+1024)%1024;retween(L);sel.key=kfs(L).indexOf(k);});};
+/* DROP A PICTURE: it becomes an .abm beside the theme's clip and a texture of
+   the selected layer - with a keyframe at the current frame if the layer had none. */
+const pv0=document.getElementById("preview");
+pv0.ondragover=ev=>{ev.preventDefault();pv0.classList.add("drop");};
+pv0.ondragleave=()=>pv0.classList.remove("drop");
+pv0.ondrop=async ev=>{ev.preventDefault();pv0.classList.remove("drop");if(scene||!doc)return;
+  for(const file of ev.dataTransfer.files){const r=await fetch("/asset?name="+encodeURIComponent(file.name),{method:"POST",body:await file.arrayBuffer()});
+    if(!r.ok){st("drop: "+await r.text(),false);continue;}const j=await r.json();
+    mutate(()=>{const L=doc.layers[sel.layer];L.textures.push(j.name);
+      if(!kfs(L).length){const f=curFrame();const hw=j.w/2,hh=j.h/2;
+        const k={framenum:f,frametype:0,pos:[320,240],uv0:[0,0,1,1],uv1:[0,0,1,1],quad:[-hw,hw,hw,-hw,-hh,-hh,hh,hh],texture_id:L.textures.length-1,anim_type:0,anim_delta:"inf",rotation:0,color:[255,255,255,255],src_blend:5,dst_blend:6,stage_mode:0,_tween:false};
+        L.keys.push(k,zeroDelta(f));sel.key=0;}
+      else{const k=activeKf(L,curFrame());if(k)k.texture_id=L.textures.length-1;}});
+    st("added "+j.name+" ("+j.w+"x"+j.h+") to layer "+sel.layer);}
+  fetch("/textures").then(r=>r.json()).then(j=>{window.texlist=j;renderProps();});};
+/* keys: arrows step the frame (shift: 10), space plays, ctrl+z/y undo/redo, delete removes the key */
+window.addEventListener("keydown",ev=>{if(["INPUT","SELECT","TEXTAREA"].includes(document.activeElement.tagName))return;const fr=document.getElementById("frame");
+  if(ev.key==="ArrowRight"||ev.key==="ArrowLeft"){fr.value=Math.max(0,Math.min(+fr.max,+fr.value+(ev.key==="ArrowRight"?1:-1)*(ev.shiftKey?10:1)));onFrame();ev.preventDefault();}
+  else if(ev.key===" "){toggle();ev.preventDefault();}
+  else if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==="z"){ev.shiftKey?redo():undo();ev.preventDefault();}
+  else if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==="y"){redo();ev.preventDefault();}
+  else if(ev.key==="Delete"&&!scene){const k=selKey();if(k){const L=doc.layers[sel.layer];mutate(()=>{const d=deltaOf(L,k);L.keys=L.keys.filter(x=>x!==k&&x!==d);sel.key=-1;retween(L);});}}});
+window.addEventListener("resize",drawOverlay);
+async function save(){if(!scene)doc.layers.forEach(L=>{sortKeys(L);retween(L);});const r=await fetch("/save",{method:"POST",body:stripped()});const t=await r.text();st(t,r.ok);if(r.ok)dirty=false;}
 async function exportStr(){const r=await fetch("/export",{method:"POST"});st(await r.text(),r.ok);}
-function toggle(){playing=!playing;if(playing)tick();}
-function tick(){if(!playing)return;const fr=document.getElementById("frame");fr.value=(+fr.value+(scene?30:1))%(+fr.max+1);onFrame();setTimeout(tick,scene?500:1000/(doc.fps||60)*4);}
+let playT0=0, playF0=0;
+function toggle(){playing=!playing;document.getElementById("playB").textContent=playing?"Stop":"Play";
+  if(playing){playT0=performance.now();playF0=curFrame();tick();}else{renderProps();docSent=docSent;schedulePreview();}}
+/* paced by the wall clock, on a timer rather than requestAnimationFrame so a
+   background tab keeps playing; a slow frame is skipped, never queued */
+function tick(){if(!playing)return;const fr=document.getElementById("frame");const fps=scene?60:(doc.fps||60);
+  let v=playF0+Math.floor((performance.now()-playT0)/1000*fps);const max=+fr.max;
+  if(v>max){if(document.getElementById("loopP").checked){playT0=performance.now();playF0=0;v=0;}else{v=max;playing=false;document.getElementById("playB").textContent="Play";}}
+  if(v!==+fr.value){fr.value=v;onFrame();}
+  if(playing)setTimeout(tick,Math.max(4,500/fps));}
 fetch("/textures").then(r=>r.json()).then(j=>{window.texlist=j;}).then(load);
+setInterval(()=>fetch("/ping").catch(()=>{}),5000);   /* keeps a --auto-exit server alive */
 window.onbeforeunload=()=>dirty?"unsaved edits":null;
-window.onresize=renderTimeline;
+</script></body></html>
+"""
+
+
+PICKER = r"""<!doctype html>
+<html><head><meta charset="utf-8"><title>clipedit - the game</title>
+<style>
+ body{margin:0;font:13px system-ui,sans-serif;background:#1b1d22;color:#ddd;display:grid;grid-template-rows:auto auto 1fr;grid-template-columns:1fr 660px;height:100vh}
+ #bar{grid-column:1/3;padding:8px 12px;background:#262a33;display:flex;gap:10px;align-items:center}
+ #bar input{flex:1;background:#111;color:#eee;border:1px solid #444;padding:6px 8px;font-size:14px}
+ #info{grid-column:1/3;color:#9ab;padding:4px 12px 6px;font-size:12px}
+ #tree{overflow:auto;padding:4px 8px}
+ #side{overflow:auto;border-left:1px solid #333;padding:8px;display:flex;flex-direction:column;gap:6px}
+ #side img{max-width:640px;image-rendering:pixelated;background:#000}
+ .n{display:flex;align-items:center;gap:6px;padding:2px 4px;border-radius:3px;white-space:nowrap}
+ .n:hover{background:#2a3446}
+ .n .car{width:14px;color:#889;cursor:pointer;text-align:center;user-select:none}
+ .n .th{width:48px;height:36px;object-fit:contain;background:#000;border:1px solid #333;flex:none}
+ .n .nm{cursor:pointer}
+ .n.clip .nm:hover,.n.screen .nm:hover{text-decoration:underline}
+ .b{font-size:10px;padding:0 5px;border-radius:8px;background:#3a4152;color:#cde}
+ .b.theme{background:#6a5a1a;color:#fe8}.b.trace{background:#1a5a3a;color:#8fc}.b.missing{background:#5a1a1a;color:#f88}
+ .kids{margin-left:20px;border-left:1px solid #2a2f3a;padding-left:4px}
+ .crumb{color:#778;font-size:11px}
+ .screen>.nm{font-weight:bold;color:#cde}
+ button{background:#3a4152;color:#eee;border:1px solid #555;border-radius:3px;padding:4px 10px;cursor:pointer}
+</style></head><body>
+<div id="bar"><b>the game</b><input id="q" placeholder="filter - e.g. title, insertcoin, 5keymix combo" autofocus><span id="n"></span><button onclick="rebuild()" title="re-read the manifests, the tree and the theme">rebuild</button></div>
+<div id="info"><span id="where"></span> - screens in play order; under a screen its manifest's roles, under a clip its textures; <span class="b theme">theme</span> = the theme holds its own copy, <span class="b trace">trace</span> = seen in a recorded run only. Click a clip to edit it, a texture to see it.</div>
+<div id="tree"></div>
+<div id="side"><div style="color:#9ab">preview</div><img id="big"><div id="bigname" class="crumb"></div></div>
+<script>
+let tree=null;
+const q=document.getElementById("q"),el=document.getElementById("tree");
+const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){const im=e.target;if(im.dataset.src&&!im.src){im.src=im.dataset.src;}io.unobserve(im);}});},{root:el,rootMargin:"200px"});
+function row(n,depth){
+  const d=document.createElement("div");d.className="n "+n.kind;
+  const car=document.createElement("span");car.className="car";const has=(n.children&&n.children.length);car.textContent=has?"▸":"";d.appendChild(car);
+  if(n.path&&(n.kind==="clip"||n.kind==="texture")){const im=document.createElement("img");im.className="th";im.dataset.src="/thumb?path="+encodeURIComponent(n.path);im.onerror=()=>{im.style.visibility="hidden";};io.observe(im);d.appendChild(im);}
+  const nm=document.createElement("span");nm.className="nm";nm.textContent=n.name;d.appendChild(nm);
+  if(n.theme){const b=document.createElement("span");b.className="b theme";b.textContent="theme";d.appendChild(b);}
+  if(n.from==="trace"){const b=document.createElement("span");b.className="b trace";b.textContent="trace";d.appendChild(b);}
+  if(n.missing){const b=document.createElement("span");b.className="b missing";b.textContent="missing";d.appendChild(b);}
+  if(n.kind!=="screen"&&n.kind!=="group"&&n.kind!=="role"&&n.kind!=="mode"){const b=document.createElement("span");b.className="b";b.textContent=n.kind;d.appendChild(b);}
+  if(n.path){const c=document.createElement("span");c.className="crumb";c.textContent=n.path;d.appendChild(c);}
+  const wrap=document.createElement("div");wrap.appendChild(d);let kids=null;
+  const toggle=()=>{if(!has)return;if(kids){kids.remove();kids=null;car.textContent="▸";return;}kids=document.createElement("div");kids.className="kids";n.children.forEach(c=>kids.appendChild(row(c,depth+1)));wrap.appendChild(kids);car.textContent="▾";};
+  car.onclick=toggle;
+  nm.onclick=async()=>{if(n.kind==="clip"&&n.path){const r=await fetch("/open",{method:"POST",body:JSON.stringify({path:n.path})});if(r.ok)location.href="/";else alert(await r.text());}
+    else if(n.kind==="texture"&&n.path){show(n);}else toggle();};
+  if(n.kind==="texture"||n.kind==="clip"){d.onmouseenter=()=>{if(n.path)show(n,true);};}
+  return wrap;}
+function show(n,hover){const big=document.getElementById("big");big.src="/thumb?big=1&path="+encodeURIComponent(n.path);document.getElementById("bigname").textContent=n.path+(n.run?"  ("+n.run.length+" frames, first shown)":"");}
+function render(){el.innerHTML="";if(!tree)return;const t=q.value.toLowerCase().split(/\s+/).filter(Boolean);
+  if(!t.length){tree.children.forEach(s=>el.appendChild(row(s,0)));document.getElementById("n").textContent="";return;}
+  const hits=[];const walk=(n,crumbs)=>{const hay=(n.name+" "+(n.path||"")).toLowerCase();if(t.every(w=>hay.includes(w)))hits.push([n,crumbs]);(n.children||[]).forEach(c=>walk(c,crumbs.concat(n.name)));};
+  tree.children.forEach(s=>walk(s,[]));document.getElementById("n").textContent=hits.length+" matches";
+  hits.slice(0,300).forEach(([n,c])=>{const w=row(n,0);const cr=document.createElement("div");cr.className="crumb";cr.style.marginLeft="20px";cr.textContent=c.join("  ›  ");w.insertBefore(cr,w.firstChild);el.appendChild(w);});}
+async function load(){el.textContent="reading the game's structure...";tree=await (await fetch("/tree")).json();render();}
+async function rebuild(){el.textContent="rebuilding...";tree=await (await fetch("/tree?refresh=1")).json();render();}
+q.oninput=render;load();
+fetch("/theme").then(r=>r.json()).then(j=>{document.getElementById("where").textContent="theme: "+j.theme+"   game: "+j.root;});
+setInterval(()=>fetch("/ping").catch(()=>{}),5000);
 </script></body></html>
 """
 
 
 def make_handler(state):
     class H(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"    # keep-alive: the page asks 60 times a second
+        # headers and body leave as two small writes; with Nagle on, the
+        # second waits for the client's delayed ACK - a flat 40 ms a frame
+        disable_nagle_algorithm = True
         def log_message(self, *a):
             pass
 
-        def send(self, code, body, ctype="text/plain; charset=utf-8"):
+        def send(self, code, body, ctype="text/plain; charset=utf-8", gz=False):
             if isinstance(body, str):
                 body = body.encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", ctype)
+            if gz and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+                # a 1.2 MB frame is mostly black: zlib level 1 makes it a few
+                # tens of KB in a couple of ms, and the browser inflates it
+                # natively - far less to allocate and collect per frame
+                body = gzip.compress(body, compresslevel=1)
+                self.send_header("Content-Encoding", "gzip")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -318,7 +854,45 @@ def make_handler(state):
         def do_GET(self):
             u = urllib.parse.urlparse(self.path)
             if u.path == "/":
-                self.send(200, PAGE, "text/html; charset=utf-8")
+                if state.rel is None or "pick" in u.query:
+                    self.send(200, PICKER, "text/html; charset=utf-8")
+                else:
+                    self.send(200, PAGE, "text/html; charset=utf-8")
+            elif u.path == "/ping":
+                state.last_ping = time.time()
+                self.send(200, "ok")
+            elif u.path == "/stats":
+                # the gaps between served previews over the last 1,200: a
+                # freeze in playback is a long gap here
+                t = state.times[-1200:]
+                gaps = [(b - a) * 1000 for a, b in zip(t, t[1:])]
+                self.send(200, json.dumps({"frames": len(t), "mean_ms": sum(gaps) / len(gaps) if gaps else 0,
+                                           "max_ms": max(gaps) if gaps else 0,
+                                           "over40": sum(1 for g in gaps if g > 40), "over100": sum(1 for g in gaps if g > 100)}),
+                          "application/json")
+                if "reset" in u.query:
+                    state.times = []
+            elif u.path == "/clips":
+                self.send(200, json.dumps(state.clips()), "application/json")
+            elif u.path == "/tree":
+                with state.lock:
+                    t = state.game_tree("refresh" in u.query)
+                self.send(200, json.dumps(t), "application/json")
+            elif u.path == "/thumb":
+                q = urllib.parse.parse_qs(u.query)
+                with state.lock:
+                    png = state.thumb(q.get("path", [""])[0], "big" in q)
+                if png is None:
+                    self.send(404, "no thumbnail")
+                else:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/png")
+                    self.send_header("Content-Length", str(len(png)))
+                    self.send_header("Cache-Control", "max-age=3600")
+                    self.end_headers()
+                    self.wfile.write(png)
+            elif u.path == "/theme":
+                self.send(200, json.dumps({"theme": state.theme, "root": state.root}), "application/json")
             elif u.path == "/clip":
                 self.send(200, json.dumps({"path": state.rel, "theme": state.theme, "json": state.doc}),
                           "application/json")
@@ -330,7 +904,10 @@ def make_handler(state):
         def do_POST(self):
             u = urllib.parse.urlparse(self.path)
             with state.lock:
-                if u.path == "/save":
+                if u.path == "/open":
+                    err = state.open((self.body_json() or {}).get("path", ""))
+                    self.send(400 if err else 200, err or "opened " + state.rel)
+                elif u.path == "/save":
                     ok, msg = state.save(self.body_json())
                     self.send(200 if ok else 400, "saved %s%s" % (state.theme_json, ("\n" + msg) if msg else "")
                               if ok else "NOT saved as a valid clip: " + msg)
@@ -340,11 +917,46 @@ def make_handler(state):
                 elif u.path == "/preview":
                     q = urllib.parse.parse_qs(u.query)
                     frame = int(q.get("frame", ["0"])[0])
-                    img, err = state.preview(self.body_json(), frame)
+                    # an empty body means "the doc you already hold": the page
+                    # sends the clip only after an edit, not 60 times a second
+                    doc = self.body_json()
+                    if doc is None:
+                        doc = state.doc
+                    else:
+                        state.doc = doc
+                    img, err = state.preview(doc, frame)
                     if img is None:
                         self.send(500, err or "no image")
                     else:
-                        self.send(200, img, "image/bmp")
+                        state.times.append(time.time())
+                        if len(state.times) > 5000:
+                            del state.times[:2500]
+                        # playing: a JPEG (a photographic frame gzips to half
+                        # its size in 6 ms; it JPEGs to a twentieth in 2);
+                        # paused or scrubbing: the exact BMP, gzipped when
+                        # the browser takes it (a mostly black frame shrinks
+                        # to a few tens of KB)
+                        jpg = state.lossy(img) if "lossy" in q else None
+                        if jpg is not None:
+                            self.send(200, jpg, "image/jpeg")
+                        else:
+                            self.send(200, img, "image/bmp", gz=True)
+                elif u.path == "/boxes":
+                    q = urllib.parse.parse_qs(u.query)
+                    frame = int(q.get("frame", ["0"])[0])
+                    doc = self.body_json()
+                    if doc is None:
+                        doc = state.doc
+                    self.send(200, json.dumps(state.boxes(doc, frame)), "application/json")
+                elif u.path == "/asset":
+                    q = urllib.parse.parse_qs(u.query)
+                    n = int(self.headers.get("Content-Length", "0") or 0)
+                    data = self.rfile.read(n)
+                    info, err = state.add_asset(q.get("name", ["dropped.png"])[0], data)
+                    if info is None:
+                        self.send(400, err)
+                    else:
+                        self.send(200, json.dumps(info), "application/json")
                 else:
                     self.send(404, "not here")
     return H
@@ -352,26 +964,43 @@ def make_handler(state):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("clip", help="the clip's GAME path, e.g. system\\title\\Common\\InsertCoin.str")
+    ap.add_argument("clip", nargs="?", default=None,
+                    help="the clip's GAME path, e.g. system\\title\\Common\\InsertCoin.str; none = a picker page")
     ap.add_argument("--root", default=os.environ.get("EZ2_ROOT"), help="the game data folder")
     ap.add_argument("--theme", required=True, help="the theme folder to write into")
     ap.add_argument("--exe", default=os.environ.get("EZ2_EXE"))
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--trace", default=os.environ.get("EZ2_TRACE_SCENES_FILE"),
+                    help="a scene trace (EZ2_TRACE_SCENES=file run) whose openings the picker's tree adds per screen")
+    ap.add_argument("--auto-exit", type=float, default=0, metavar="SECONDS",
+                    help="quit when no page has pinged for this long (the desktop launcher's way to end)")
     a = ap.parse_args()
     if not a.root:
         sys.exit("clipedit: --root or EZ2_ROOT is needed")
     state = State(a)
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(state))
     url = "http://127.0.0.1:%d/" % a.port
-    print("clipedit: %s -> %s\n          %s" % (state.rel, state.theme_json, url))
+    print("clipedit: %s -> %s\n          %s" % (state.rel or "(picker)", state.theme_json if state.rel else state.theme, url))
     if not a.no_browser:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+    if a.auto_exit > 0:
+        # launched from a desktop entry there is nothing to close the server
+        # from, so it ends itself once the browser tab has gone
+        def watch():
+            while True:
+                time.sleep(2)
+                if time.time() - state.last_ping > a.auto_exit:
+                    print("clipedit: no page for %.0f s - exiting" % a.auto_exit)
+                    srv.shutdown()
+                    return
+        threading.Thread(target=watch, daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        state.close()
         shutil.rmtree(state.scratch, ignore_errors=True)
     return 0
 

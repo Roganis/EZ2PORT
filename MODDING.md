@@ -283,6 +283,110 @@ theme fallback).
 * Start it only when people are actually authoring clips through 2.1 and
   2.6 and the text form is what slows them down.
 
+**2026-09-17 - the live editor.** `ez2bga --serve` is a persistent renderer
+(the platform stays up; `open`/`scene`, `frame N OUT.bmp`, `boxes N` on
+stdin, answered on stdout) and clipedit drives one for the session:
+4 ms a frame, 10 ms for an edit that re-opens the clip, so the slider
+scrubs and Play plays. Every layer's drawn quad is asked of the renderer
+(`ez2_bga_clip_row`, the tweened key at the frame) and drawn over the
+picture as a hit box exactly where the port draws the sprite: drag moves
+the key active at that frame (shift: every key of the layer), the corner
+handles scale the quad about its centre, the wheel turns `rotation` in
+steps of 16 (1024 is a turn). A picture dropped on the preview becomes an
+.abm beside the theme's clip (32-bit when its alpha varies, else 24-bit
+on black) and a texture of the selected layer, with a key at the frame
+when the layer had none. Pillow is needed only for the drop.
+
+**Later the same day - the reference editor's vocabulary.** The page now
+edits the format the way the engine plays it (ez2/strplay.c): a KEYFRAME
+sets a layer's state, and the DELTA key right after it at the same frame
+is added every tick until the next keyframe (pos, quad, colour, rotation,
+uv), with its anim type and delay cycling the texture cell. The page shows
+keyframes only and derives the deltas: "tween to next" on a key makes its
+delta (next - this) / frames, off makes a hold. The panel is the reference
+Str Editor's: frame, max frame and fps, colour (picker + RGBA), blend src
+and dst by D3DBLEND name, offset, angle (1024 = a turn), P1..P4 corners,
+texture, anim (still / step / forward-stop / forward-loop / backward /
+ping-pong) and delay, uv rect, stage mode. Timeline: a dot per keyframe, a
+bar to the next key (blue when tweened), click a row for that frame,
+double-click for a new keyframe carrying the state shown there, drag a dot
+in time. Undo/redo on every edit (Ctrl+Z / Ctrl+Y), arrows step the
+frame, space plays, Delete removes the key, zoom 50..200 %. A drag on the
+picture edits the keyframe active at the frame and re-derives the tweens,
+so "key at 10, go to 61, drag" IS a movement.
+
+**One click:** `./clipedit.sh` (root and theme from `~/.config/ez2port.conf`
+and the environment, theme default `<config>/ez2port/themes/mine` created
+with its card; builds ez2bga / ez2asset when missing) opens the browser on
+a PICKER of every clip and scene - the theme's own first - and
+`./clipedit.sh --install` writes the desktop entry. The pages ping the
+server, which ends itself 30 s after the last tab closes (`--auto-exit`),
+so a desktop launch leaves nothing behind. The &#9776; button on the editor
+returns to the picker.
+
+**Playback slowed down over time (owner, 2026-09-17) - the page, not the
+renderer.** `ez2bga --serve` measured flat over 1,440 frames (3 ms a frame,
+116 MB). The page fed each frame to an `<img>` through a blob URL revoked
+on load, so every frame superseded before it loaded leaked its 1.2 MB, and
+every frame also rebuilt the property panel and fetched the boxes. Now the
+frame is decoded straight into a canvas (`createImageBitmap`, nothing to
+leak), playback is paced by the wall clock on a timer (a slow frame is
+skipped, never queued; a background tab keeps playing - requestAnimationFrame
+would stop there), and the panel and the boxes are refreshed only when not
+playing. Measured visible: 1,199 frames in 20 s (59.9 fps) with the JS
+heap flat at 2 MB.
+
+**Micro freezes in a loop (owner, later):** the renderer measured from a
+client was already flat (4.4 ms a frame, 5.9 worst), so the stutter was
+the browser's per-frame work: a 1.2 MB frame to allocate and collect
+sixty times a second, a new connection per request (the server spoke
+HTTP/1.0), the whole clip's JSON serialised and posted with every frame,
+and the timeline redrawn in full each frame. Now: HTTP/1.1 keep-alive
+WITH `disable_nagle_algorithm` (without it the headers-then-body writes
+hit the delayed ACK and every frame cost a flat 45 ms), the frame gzipped
+at level 1 when the browser accepts it (17 KB instead of 1,200 on the
+wire, inflated natively), an empty preview body means "the doc you hold"
+so the clip is sent only after an edit (`docSent`), and the timeline's
+static part is cached in an offscreen canvas with only the playhead drawn
+per frame. `/stats` reports the gaps between served frames.
+
+**And the original title loop still stuttered** (owner): its frames are
+bright, noisy corridor art, which gzip shrinks only to half (662 KB in
+6 ms), so with the browser's inflate and decode on top each frame ran at
+the 16.7 ms budget. While PLAYING the page now asks for a lossy frame and
+gets a JPEG at quality 90 through Pillow (60 KB, 2 ms to make; 6.8 ms a
+frame end to end over three loops, 8.8 worst); paused or scrubbing it
+gets the exact BMP as before, so what is edited is never a JPEG. Without
+Pillow the BMP path is used throughout.
+`clipedit.sh` picks the theme from settings.ini's `Themes=` line, else the
+most recently touched theme folder that has content (a `system/` folder -
+a card-only "mine" does not count), else a new "mine"; the picker page
+says which theme and game root are in use.
+
+**The picker is the GAME'S TREE, not a list (owner, 2026-09-17).**
+`tools/gametree.py` derives it and nothing maintains it by hand: the
+screens in play order (tools/ez2play/main.c's session), under each screen
+the roles its `screens/<name>.ini` names - clip, texture, sound, movie,
+patterns resolved against the tree - under a clip its layers' textures
+(`ez2asset stats`, numbered runs collapsed to one "title0000 .. title0149
+(150 frames)" node), play as a node per mode with the skin's textures and
+the mode folder's clips, the song backgrounds under "songs", and what no
+screen reaches under "unreferenced". A scene trace (`--trace FILE`, the
+EZ2_TRACE_SCENES JSONL) adds a "recorded run" group per screen with the
+run-time openings the manifests only pattern. Badges: `theme` when the
+theme holds its own copy of the file, `trace` when only a run showed it,
+`missing` when a manifest names a file the tree lacks. Thumbnails come
+from a SECOND `ez2bga --serve` (a clip at a third of its length; a
+texture over a checker) so editing is never disturbed, lazily as rows
+scroll into view, cached in the scratch folder; hover shows it large.
+Search filters the whole tree and shows each hit with its breadcrumb.
+1 s to build against the full tree (12,000 nodes), `rebuild` re-reads.
+
+**What comes next is EDITOR-ROADMAP.md** (2026-09-17): the screen
+composer, the texture round-trip, flipbooks and video, text plates, the
+theme as an object, scene parity, sounds, editor comfort and the in-game
+buttons - each with the routes, files and functions to reuse.
+
 ## 3. What else the port's own tools make interesting
 
 * **A skin editor.** `.pvi` is already parsed (`ez2/pvi.c`, `scene/skin.c`);
