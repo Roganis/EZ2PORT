@@ -157,6 +157,32 @@ int main(void)
         free(px);
     }
 
+    /* A THEME'S COPY restyles a plate the default has, never its words. */
+    {
+        int refused = 0, applied;
+
+        snprintf(path, sizeof path, "%s/theme_manifest.ini", dir);
+        put(path, "[system/Demo/plate.bmp]\n"
+                  "line = demo.hello | 4,13,10 | light | 00ff00 | left | 0\n"
+                  "line = demo.other | 4,13,10 | light | 00ff00 | left | 0\n"
+                  "size = 1,1\nmask = system/Demo/x.abm\n\n"
+                  "[system/Demo/new.abm]\nline = demo.hello | 1,13,10 | bold | ffffff | left\n\n"
+                  "[fonts]\nnosuch = x.ttf\n");
+        applied = ez2_textspec_overlay(path, &refused);
+        check(applied == 1 && refused == 5, "theme overlay: one restyle, five refusals");
+        check(!ez2_textspec_has("system/Demo/new.abm"), "theme overlay: a new plate is not added");
+        px = ez2_textspec_render("system/Demo/plate.abm", 1, &w, &h, &lw, &lh);
+        check(px != 0 && w == 128 && h == 16, "theme overlay: the tile keeps its size");
+        if (px) {
+            ink(px, w, h, 0, &x0, &y0, &x1, &y1, bright);
+            check(x0 < 12 && bright[1] > 200 && bright[0] < 40,
+                  "theme overlay: left-aligned at x 4, green, the same words");
+            free(px);
+        }
+        check(ez2_textspec_overlay("/nonexistent/manifest.ini", &refused) == 0,
+              "theme overlay: no file, nothing applied");
+    }
+
     n = ez2_textspec_load(dir, "xx");
     check(n == 5 && strcmp(ez2_textspec_string("demo.hello"), "II") == 0, "language: strings.xx.ini overrides");
     n = ez2_textspec_load(dir, "zz");

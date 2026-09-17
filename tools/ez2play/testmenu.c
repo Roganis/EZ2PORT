@@ -466,6 +466,27 @@ EzAudioDevice g_audiodev[EZ2_MAX_AUDIODEV];
 int           g_audiodev_count;
 static char          g_audiodev_label[EZ2_MAX_AUDIODEV + 1][96];
 char          g_text_dir[1024];
+
+/* The native-text manifest, then every theme's `text/manifest.ini` over it,
+ * the LAST theme first so the first one named wins (decision 8: a theme
+ * restyles plates, never their words). Returns the plate count. */
+int text_manifest_load(const char *lang)
+{
+    int n = ez2_textspec_load(g_text_dir, lang), i;
+
+    for (i = n ? ez2_theme_count() - 1 : -1; i >= 0; i--) {
+        char path[2048];
+        int refused = 0, applied;
+
+        if (!ez2_theme_find_in(i, "text/manifest.ini", path, sizeof path))
+            continue;
+        applied = ez2_textspec_overlay(path, &refused);
+        printf("theme: %s - %d text style%s applied%s\n", path, applied,
+               applied == 1 ? "" : "s",
+               refused ? " (lines that are not a restyle of an existing plate ignored)" : "");
+    }
+    return n;
+}
 char          g_lang_code[EZ2_MAX_LANGS][16];
 static char          g_lang_label[EZ2_MAX_LANGS + 1][40];
 int           g_lang_count;
@@ -607,7 +628,7 @@ void menu_step_value(ez2_menu *cur, ez2_menu *port, int *saved, int dir)
         else
             g_cfg.language[0] = 0;
         snprintf(g_cfg_saved.language, sizeof g_cfg_saved.language, "%s", g_cfg.language);
-        ez2_textspec_load(g_text_dir, g_cfg.language);
+        text_manifest_load(g_cfg.language);
         break;
     }
     case PORT_ROW_VOLUME:

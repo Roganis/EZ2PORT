@@ -614,6 +614,13 @@ void ezPlatformShutdown(void)
 #include "../common/ezinput.h"
 #include "../common/ezoracle.h"
 
+static int g_quit_requested;
+
+int ezPlatformQuitRequested(void)
+{
+    return g_quit_requested;
+}
+
 int ezPlatformPump(void)
 {
     SDL_Event e;
@@ -652,6 +659,8 @@ int ezPlatformPump(void)
     ez2_pad_frame((unsigned int)SDL_GetTicks());
     if (ez2_oracle_quit_requested())
         running = 0;
+    if (!running)
+        g_quit_requested = 1;
     return running;
 }
 
@@ -707,12 +716,15 @@ double ezDisplayRefreshHz(void)
     return (double)m->refresh_rate;
 }
 
+static void ez_drawlist_begin(void);
+
 void ezBeginFrame(void)
 {
     ez2_scenetrace_frame();
     ezInspectFrame();
     if (ez2_oracle_on())
         ez2_oracle_begin();
+    ez_drawlist_begin();                /* the draw list is one pass */
     if (g_trace_frames < 0)
         g_trace_frames = getenv("EZ2_TRACE_FRAMES") != 0;
     if (g_trace_frames) {
@@ -1622,6 +1634,96 @@ static void argb_floats(unsigned int argb, float *r, float *g, float *b, float *
 
 /* One quad as a triangle strip, the same primitive drawRect @0x40a4c0 uses
  * (D3DPT_TRIANGLESTRIP, four vertices). */
+/* THE DRAW LIST (platform.h ezDrawListEnable): the textured quads of the
+ * pass in progress, for the theme editor's hit boxes. Kept beside the
+ * oracle's record, which sees the same draws. */
+typedef struct {
+    char  tex[160];
+    char  clip[160];
+    float xy[8];
+} DrawNote;
+static int       g_dl_on;
+static DrawNote *g_dl;
+static int       g_dl_n, g_dl_cap;
+static char      g_dl_tag[160];
+
+static void ez_drawlist_begin(void)
+{
+    g_dl_n = 0;
+}
+
+void ezDrawListEnable(int on)
+{
+    g_dl_on = on;
+}
+
+void ezDrawListTag(const char *game_path)
+{
+    snprintf(g_dl_tag, sizeof g_dl_tag, "%s", game_path ? game_path : "");
+}
+
+static int note_wanted(void)
+{
+    return g_dl_on || ez2_oracle_on();
+}
+
+static void note_draw(const float *xy, const float *uv, const unsigned int *c4)
+{
+    if (ez2_oracle_on())
+        ez2_oracle_draw(5, g_stage_tex[0] ? g_stage_tex[0]->name : 0,
+                        g_stage_tex[1] ? g_stage_tex[1]->name : 0,
+                        g_combiner_mode, g_src_blend, g_dst_blend, xy, uv, c4, 4);
+    if (g_dl_on && g_stage_tex[0] && g_stage_tex[0]->name[0]) {
+        DrawNote *d;
+
+        if (g_dl_n == g_dl_cap) {
+            int nc = g_dl_cap ? g_dl_cap * 2 : 256;
+            DrawNote *nd = (DrawNote *)realloc(g_dl, (size_t)nc * sizeof *nd);
+            if (!nd)
+                return;
+            g_dl = nd;
+            g_dl_cap = nc;
+        }
+        d = &g_dl[g_dl_n++];
+        snprintf(d->tex, sizeof d->tex, "%s", g_stage_tex[0]->name);
+        snprintf(d->clip, sizeof d->clip, "%s", g_dl_tag);
+        memcpy(d->xy, xy, sizeof d->xy);
+    }
+}
+
+static void json_str(FILE *f, const char *s)
+{
+    fputc('"', f);
+    for (; *s; s++) {
+        if (*s == '"' || *s == '\\')
+            fputc('\\', f);
+        if ((unsigned char)*s >= 0x20)
+            fputc(*s, f);
+    }
+    fputc('"', f);
+}
+
+int ezDrawListWrite(const char *path)
+{
+    FILE *f = fopen(path, "wb");
+    int i, k;
+
+    if (!f)
+        return 0;
+    for (i = 0; i < g_dl_n; i++) {
+        fputs("{\"tex\":", f);
+        json_str(f, g_dl[i].tex);
+        fputs(",\"clip\":", f);
+        json_str(f, g_dl[i].clip);
+        fputs(",\"xy\":[", f);
+        for (k = 0; k < 8; k++)
+            fprintf(f, "%s%.1f", k ? "," : "", g_dl[i].xy[k]);
+        fputs("]}\n", f);
+    }
+    fclose(f);
+    return 1;
+}
+
 static void draw_quad(float l, float t, float r, float b,
                       float u0, float v0, float u1, float v1,
                       unsigned int argb)
@@ -1637,7 +1739,7 @@ static void draw_quad(float l, float t, float r, float b,
     wrap_for(g_stage_tex[0], u0, v0, u1, v1);
     wrap_for(g_stage_tex[1], u0, v0, u1, v1);
     uv_clamp_for(u0, v0, u1, v1);
-    if (ez2_oracle_on()) {
+    if (note_wanted()) {
         float xy[8], uv[8];
         unsigned int c4[4];
         for (i = 0; i < 4; i++) {
@@ -1645,9 +1747,7 @@ static void draw_quad(float l, float t, float r, float b,
             uv[i * 2] = us[i]; uv[i * 2 + 1] = vs[i];
             c4[i] = argb;
         }
-        ez2_oracle_draw(5, g_stage_tex[0] ? g_stage_tex[0]->name : 0,
-                        g_stage_tex[1] ? g_stage_tex[1]->name : 0,
-                        g_combiner_mode, g_src_blend, g_dst_blend, xy, uv, c4, 4);
+        note_draw(xy, uv, c4);
     }
     argb_floats(argb, &cr, &cg, &cb, &ca);
     for (i = 0; i < 4; i++) {
@@ -1700,7 +1800,7 @@ void ezDrawQuadColors(const float *xy8, const float *uv4,
     wrap_for(g_stage_tex[0], u0, v0, u1, v1);
     wrap_for(g_stage_tex[1], u0, v0, u1, v1);
     uv_clamp_for(u0, v0, u1, v1);
-    if (ez2_oracle_on()) {
+    if (note_wanted()) {
         float xy[8], uv[8];
         unsigned int c4[4];
         for (i = 0; i < 4; i++) {
@@ -1711,9 +1811,7 @@ void ezDrawQuadColors(const float *xy8, const float *uv4,
             uv[i * 2] = us[i]; uv[i * 2 + 1] = vs[i];
             c4[i] = argb4[i];
         }
-        ez2_oracle_draw(5, g_stage_tex[0] ? g_stage_tex[0]->name : 0,
-                        g_stage_tex[1] ? g_stage_tex[1]->name : 0,
-                        g_combiner_mode, g_src_blend, g_dst_blend, xy, uv, c4, 4);
+        note_draw(xy, uv, c4);
     }
     for (i = 0; i < 4; i++) {
         int c = kStrip[i];
@@ -1809,15 +1907,13 @@ void ezDrawRectV(float left, float top, float right, float bottom,
     const float tops[4] = { 0, 1, 0, 1 };      /* which vertices are the top edge */
 
     flip_edges(&top, &bottom);
-    if (ez2_oracle_on()) {
+    if (note_wanted()) {
         /* the original's strip: (l,b) (l,t) (r,b) (r,t), colour by row */
         float xy[8] = { left - 1.0f, bottom - 1.0f, left - 1.0f, top - 1.0f,
                         right - 1.0f, bottom - 1.0f, right - 1.0f, top - 1.0f };
         float uv[8] = { 0, 1, 0, 0, 1, 1, 1, 0 };
         unsigned int c4[4] = { bottom_argb, top_argb, bottom_argb, top_argb };
-        ez2_oracle_draw(5, g_stage_tex[0] ? g_stage_tex[0]->name : 0,
-                        g_stage_tex[1] ? g_stage_tex[1]->name : 0,
-                        g_combiner_mode, g_src_blend, g_dst_blend, xy, uv, c4, 4);
+        note_draw(xy, uv, c4);
     }
     l = ez_xf_x(left - 1.0f);  r = ez_xf_x(right - 1.0f);
     t = ez_xf_y(top - 1.0f);   b = ez_xf_y(bottom - 1.0f);

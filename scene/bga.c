@@ -1395,7 +1395,9 @@ void ez2_bga_clip_draw_at(ez2_bga_clip *c, int frame, float dx, float dy)
     }
     ezInspectClipDraw(c, frame, dx, dy);
     ez2_str_player_seek(&c->s.play, frame);
+    ezDrawListTag(c->tpath);            /* the theme editor's hit boxes */
     section_draw(&c->s, dx, dy);
+    ezDrawListTag(0);
 }
 
 int ez2_bga_clip_row(ez2_bga_clip *c, int frame, int layer, struct ez2_str_key *out,

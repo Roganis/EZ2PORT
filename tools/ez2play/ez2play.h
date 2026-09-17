@@ -727,6 +727,8 @@ extern char g_cfg_path[1024];
 extern ez2_font g_font;
 extern int g_font_ok;
 extern int g_shot_taken;
+extern int g_shot_exit;      /* --shot-exit: quit once the shot is written */
+extern const char *g_shot_draws;  /* --shot-draws: the draw list beside the shot */
 extern int g_shot_skip;
 extern int g_title_probe;
 extern int g_mix_style;
@@ -750,6 +752,7 @@ extern char g_keys_path[1024];
 extern EzAudioDevice g_audiodev[EZ2_MAX_AUDIODEV];
 extern int g_audiodev_count;
 extern char g_text_dir[1024];
+int text_manifest_load(const char *lang);   /* the manifest + the themes' text/manifest.ini */
 extern char g_lang_code[EZ2_MAX_LANGS][16];
 extern int g_lang_count;
 

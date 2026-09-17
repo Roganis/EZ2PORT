@@ -26,6 +26,61 @@ static void theme_register(const char *dir, int game_version)
                info.author[0] ? " by " : "", info.author, dir);
 }
 
+
+/* --start: one screen alone (see main). Returns the process exit code:
+ * 0 when the window closed or a shot ended the run, 2 for a name nothing
+ * runs. A screen whose runner returns (its own end, a START) runs again, so
+ * a layout under edit stays on the display. */
+static int run_start_screen(const char *root, const char *exe, const char *name,
+                            const char *mode, int frame_limit, const char *shot,
+                            int auto_play, int fast)
+{
+    for (;;) {
+        int ok;
+
+        if (strcmp(name, "warning") == 0)
+            ok = run_warning(root, frame_limit, shot);
+        else if (strcmp(name, "warningshort") == 0)
+            ok = run_warning_short(root, frame_limit, shot);
+        else if (strcmp(name, "title") == 0)
+            ok = run_title(root, exe, shot, auto_play, fast) != 0;
+        else if (strcmp(name, "mode") == 0 || strcmp(name, "modeselect") == 0) {
+            char buf[24];
+
+            ok = run_mode_select(root, buf, sizeof buf, shot, auto_play);
+        } else if (strcmp(name, "modeintro") == 0)
+            ok = run_mode_intro(root, mode, frame_limit, shot);
+        else if (strcmp(name, "gameover") == 0)
+            ok = run_game_over(root, mode, frame_limit, shot);
+        else if (strcmp(name, "ending") == 0)
+            ok = run_ending(root, mode, frame_limit, shot);
+        else if (strcmp(name, "test") == 0 || strcmp(name, "testmenu") == 0) {
+            ez2_credit_enter_test(&g_credit);
+            ok = run_test_menu(root, exe, 0, frame_limit, shot);
+            ez2_credit_leave_test(&g_credit);
+        } else if (strcmp(name, "name") == 0 || strcmp(name, "ranking") == 0) {
+            char nm[EZ2_RANK_NAME + 1] = "ROGA";
+
+            ok = run_name_entry(root, mode, nm, sizeof nm, 500000L, frame_limit, shot);
+        } else {
+            char file[96];
+            int mrc;
+
+            snprintf(file, sizeof file, "%s.ini", name);
+            mrc = run_screen_spec(root, mode, file, frame_limit, shot);
+            if (mrc < 0) {
+                fprintf(stderr, "ez2play: --start %s: no such screen (and no "
+                                "screens/%s)\n", name, file);
+                return 2;
+            }
+            ok = mrc != 0;
+        }
+        /* a bounded run (--frames) is one round; a closed window ends it */
+        if (!ok || ezPlatformQuitRequested() || frame_limit >= 0 || auto_play)
+            return 0;
+    }
+}
+
 int main(int argc, char **argv)
 {
     /* the port's own Roboto Bold sits in fonts/ beside the executable (the
@@ -65,6 +120,7 @@ int main(int argc, char **argv)
     const char *theme_arg[EZ2_THEME_MAX];
     int ntheme_arg = 0;
     const char *text_arg = 0, *lang_arg = 0;
+    const char *start_arg = 0;
     char root_here[1024];
     int  exe_found = 0;          /* discovered here, not named with --exe */
     char log_default[sizeof root_here + 32];
@@ -89,6 +145,10 @@ int main(int argc, char **argv)
     const ez2_course *course = 0;
     int have_courses = 0;
     int i, rc;
+
+    /* Line-buffered even into a file or a pipe: the theme editor reads a
+     * launched game's log while it runs ("manifest: ... reloaded"). */
+    setvbuf(stdout, 0, _IOLBF, 4096);   /* a size: the Windows CRT refuses 0 */
 
     /* BEFORE THE ARGUMENTS ARE READ, because --p2-* writes into it. */
     ez2_player_opts_unset(&p2opts);
@@ -120,6 +180,12 @@ int main(int argc, char **argv)
             g_shot_skip = atoi(argv[++i]);
         else if (strcmp(argv[i], "--screen") == 0 && i + 1 < argc)
             g_screen_want = argv[++i];
+        else if (strcmp(argv[i], "--start") == 0 && i + 1 < argc)
+            start_arg = argv[++i], select_mode = 1;   /* no chart needed */
+        else if (strcmp(argv[i], "--shot-exit") == 0)
+            g_shot_exit = 1;
+        else if (strcmp(argv[i], "--shot-draws") == 0 && i + 1 < argc)
+            g_shot_draws = argv[++i];
         else if (strcmp(argv[i], "--audio-devices") == 0)
             list_audio = 1;
         else if (strcmp(argv[i], "--audio-backend") == 0 && i + 1 < argc) {
@@ -522,7 +588,7 @@ int main(int argc, char **argv)
         if (lang != g_cfg.language)
             snprintf(g_cfg.language, sizeof g_cfg.language, "%s", lang);
         if ((!text_arg || strcmp(text_arg, "none") != 0) && !ez2_faithful())
-            n = ez2_textspec_load(g_text_dir, lang);
+            n = text_manifest_load(lang);
         if (n)
             printf("native text: %d plates from %s%s%s\n", n, g_text_dir,
                    lang && lang[0] ? ", language " : "", lang && lang[0] ? lang : "");
@@ -709,6 +775,17 @@ tables_done:
               "                its shot point: title mode select result "
               "ranking name\n"
               "                channel course clip test\n"
+              "  --start NAME  run that screen alone, round after round, until the "
+              "window\n"
+              "                closes: warning warningshort title mode modeintro "
+              "gameover\n"
+              "                ending test name, or any screens/NAME.ini "
+              "(--mode picks the mode)\n"
+              "  --shot-exit   quit as soon as the --shot is written\n"
+              "  --shot-draws FILE  with the shot, the frame's textured quads as "
+              "JSON lines\n"
+              "                (texture, clip, corners) - the theme editor's hit "
+              "boxes\n"
               "  --speed N     the dial: a percent (50..999) or a multiplier under 50\n"
               "  --p2-speed N / --p2-note-style N / --p2-order OPT / "
               "--p2-black\n"
@@ -771,6 +848,8 @@ tables_done:
         ezLogErrf("ez2play: platform init failed\n");
         return 1;
     }
+    if (g_shot_draws)
+        ezDrawListEnable(1);
     if (root)
         ezSetAssetRoot(root);
     g_window_up = 1;                  /* a conversion from here on draws */
@@ -971,6 +1050,18 @@ tables_done:
                        atol(getenv("EZ2_NAME_DEMO")), frame_limit, shot);
         ezPlatformShutdown();
         return 0;
+    }
+    /* --start SCREEN: that one screen on its own, round after round, until
+     * the window closes - the theme editor's "launch here" (tools/clipedit.py,
+     * EDITOR-ROADMAP.md 1 and 9), so an author sees a manifest edit land
+     * without playing up to the screen. --screen/--shot/--shot-exit still
+     * apply, so a headless shot of any of these is one command. */
+    if (start_arg) {
+        rc = run_start_screen(root, exe, start_arg, mode_arg ? mode_arg : "5KeyMix",
+                              frame_limit, shot, auto_play, fast);
+        ezPlatformShutdown();
+        ezLogClose();
+        return rc;
     }
     if (test_menu) {
         ez2_credit_enter_test(&g_credit);

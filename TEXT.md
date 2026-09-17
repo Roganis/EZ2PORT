@@ -121,6 +121,27 @@ colour-keyed plates carry it: the strip is drawn additively, where alpha is
 ignored, and an antialiased edge carried in alpha alone would come out
 bold.
 
+### A theme's copy (2026-09-17)
+
+A theme may carry `text/manifest.ini` (MODDING.md section 5, decision 8:
+FONT, STYLE and PLACEMENT, never words). It is read over the port's
+manifests, the last theme first so the first named wins
+(`ez2_textspec_overlay`, tools/ez2play `text_manifest_load`):
+
+    [fonts]
+    bold = fonts/MyDisplay.ttf            ; relative to the theme's text/
+
+    [system/SongSelect/Sortimage/category_01.abm]
+    line = cat.hot | 4,13,11 | bold | 80ffc0/004020 | left | 60
+
+- A `line` restyles the plate's run that shows the SAME key (or the same
+  `"literal"`): position, cap, face, colour and halo, align, width. The
+  plate's other runs stay as they are, so a theme cannot drop words.
+- A plate the port's manifest does not have, a key that plate does not
+  show, and `size` / `mask` / `base` / `clean` are ignored and counted
+  ("lines that are not a restyle ... ignored" in the log). A mask twin
+  follows its plate.
+
 ## 4. Measuring a plate
 
 The numbers come from the original bitmap. `ez2asset png --key-black` decodes
