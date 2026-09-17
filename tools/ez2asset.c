@@ -8,6 +8,7 @@
  *   ez2asset sweep DIR                decode everything under DIR, report
  *   ez2asset to-json   FILE.str|.scr [OUT.json]   a clip or scene as text
  *   ez2asset from-json FILE.json OUT.str|.scr     and back (MODDING.md 2.1)
+ *   ez2asset from-wav IN.wav OUT.ssf / to-wav IN.ssf OUT.wav   a theme's sounds
  *   ez2asset gameversion ROOT --exe EXE the data's GameVersion (a theme card's gate)
  *   ez2asset stats FILE... | @LIST     one TSV line per texture / clip texture,
  *                                      for tools/theme/census.py
@@ -1088,6 +1089,8 @@ static int usage(void)
 "       ez2asset to-json   FILE.str|.scr [OUT.json]   (stdout when no OUT)\n"
 "       ez2asset from-json FILE.json OUT.str|.scr\n"
 "       ez2asset gameversion ROOT --exe UNPACKED_EXE   the data's GameVersion\n"
+"       ez2asset from-wav IN.wav OUT.ssf   a WAV (PCM or float) as the game's 16-bit sound\n"
+"       ez2asset to-wav   IN.ssf OUT.wav   and back\n"
 "       ez2asset plate TEXTDIR REL OUT.png [--lang L] [--scale N] [--base FILE]\n"
 "                      [--theme-text FILE]...   a native-text plate, as the loader draws it\n"
 "\n"
@@ -1142,6 +1145,47 @@ int main(int argc, char **argv)
 
     if (strcmp(argv[1], "plate") == 0)
         return cmd_plate(argc, argv);
+    if (strcmp(argv[1], "from-wav") == 0 || strcmp(argv[1], "to-wav") == 0) {
+        size_t n = 0, out_n = 0;
+        unsigned char *d, *img = 0;
+        char why[160];
+        ez2_ssf ssf;
+        int rc2;
+
+        if (argc < 4) return usage();
+        d = ez2_file_read(argv[2], &n);
+        if (!d) { fprintf(stderr, "ez2asset: cannot read %s\n", argv[2]); return 1; }
+        if (strcmp(argv[1], "to-wav") == 0) {
+            /* a game sound as a WAV anyone can play (the editor's download) */
+            rc2 = ez2_ssf_parse(d, n, &ssf);
+            if (rc2 != EZ2_SSF_OK || !ez2_ssf_write_wav(&ssf, argv[3])) {
+                fprintf(stderr, "ez2asset: %s: %s\n", argv[2],
+                        rc2 != EZ2_SSF_OK ? ez2_ssf_strerror(rc2) : "cannot write");
+                free(d);
+                return 1;
+            }
+            printf("%s -> %s (%d ch, %d Hz, %d-bit)\n", argv[2], argv[3], ssf.channels,
+                   ssf.sample_rate, ssf.bits);
+            free(d);
+            return 0;
+        }
+        rc2 = ez2_ssf_from_wav(d, n, &img, &out_n, why, sizeof why);
+        free(d);
+        if (rc2 != EZ2_SSF_OK) {
+            fprintf(stderr, "ez2asset: %s: %s\n", argv[2], why);
+            return 1;
+        }
+        ez2_ssf_parse(img, out_n, &ssf);
+        if (!ez2_ssf_write(argv[3], ssf.channels, ssf.sample_rate, 16, ssf.data, ssf.data_bytes)) {
+            fprintf(stderr, "ez2asset: cannot write %s\n", argv[3]);
+            free(img);
+            return 1;
+        }
+        printf("%s -> %s (%d ch, %d Hz, 16-bit, %.2f s)\n", argv[2], argv[3], ssf.channels,
+               ssf.sample_rate, ez2_ssf_seconds(&ssf));
+        free(img);
+        return 0;
+    }
     if (strcmp(argv[1], "gameversion") == 0) {
         /* what ez2play reads for a theme card's GameVersion gate:
          * system\title\common\version.ini through the game's profile loader */

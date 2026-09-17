@@ -7,6 +7,7 @@
 #include "util.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 const char *ez2_ssf_strerror(int err)
@@ -141,4 +142,131 @@ int ez2_ssf_at_end(size_t out_frame, size_t frames,
                    int sample_rate, int out_rate)
 {
     return ez2_ssf_src_frame(out_frame, sample_rate, out_rate) >= frames;
+}
+
+/* ---- WAV input ---------------------------------------------------------- */
+
+static void why_set(char *why, size_t n, const char *msg)
+{
+    if (why && n)
+        snprintf(why, n, "%s", msg);
+}
+
+static int sample16(const unsigned char *p, int fmt, int bits)
+{
+    if (fmt == 3) {
+        double v;
+        if (bits == 32) {
+            float f;
+            memcpy(&f, p, 4);           /* little-endian hosts only, like the rest */
+            v = f;
+        } else {
+            memcpy(&v, p, 8);
+        }
+        if (v > 1.0) v = 1.0;
+        if (v < -1.0) v = -1.0;
+        return (int)(v * 32767.0);
+    }
+    switch (bits) {
+    case 8:  return ((int)p[0] - 128) << 8;
+    case 16: return (short)(p[0] | (p[1] << 8));
+    case 24: return (short)(p[1] | (p[2] << 8));
+    default: return (short)(p[2] | (p[3] << 8));
+    }
+}
+
+int ez2_ssf_from_wav(const unsigned char *wav, size_t n, unsigned char **out,
+                     size_t *out_n, char *why, size_t why_n)
+{
+    size_t pos = 12, data_n = 0, frames, i;
+    const unsigned char *data = 0;
+    int fmt = 0, ch = 0, rate = 0, bits = 0, align = 0, have_fmt = 0, och, c;
+    unsigned char *img;
+
+    *out = 0;
+    *out_n = 0;
+    if (n < 12 || memcmp(wav, "RIFF", 4) != 0 || memcmp(wav + 8, "WAVE", 4) != 0) {
+        why_set(why, why_n, "not a RIFF/WAVE file");
+        return EZ2_SSF_ERR_FORMAT;
+    }
+    while (pos + 8 <= n) {
+        size_t len = ez2_rd32(wav + pos + 4);
+        const unsigned char *body = wav + pos + 8;
+
+        if (len > n - pos - 8)
+            len = n - pos - 8;          /* a truncated last chunk: take what is there */
+        if (memcmp(wav + pos, "fmt ", 4) == 0 && len >= 16) {
+            fmt   = (int)ez2_rd16(body);
+            ch    = (int)ez2_rd16(body + 2);
+            rate  = (int)ez2_rd32(body + 4);
+            align = (int)ez2_rd16(body + 12);
+            bits  = (int)ez2_rd16(body + 14);
+            if (fmt == 0xfffe && len >= 26)
+                fmt = (int)ez2_rd16(body + 24);     /* the sub-format GUID's tag */
+            have_fmt = 1;
+        } else if (memcmp(wav + pos, "data", 4) == 0) {
+            data = body;
+            data_n = len;
+        }
+        pos += 8 + len + (len & 1);
+    }
+    if (!have_fmt || !data) {
+        why_set(why, why_n, "no fmt or data chunk");
+        return EZ2_SSF_ERR_FORMAT;
+    }
+    if (!((fmt == 1 && (bits == 8 || bits == 16 || bits == 24 || bits == 32)) ||
+          (fmt == 3 && (bits == 32 || bits == 64)))) {
+        why_set(why, why_n, "a compressed or unusual WAV (only PCM 8/16/24/32-bit and float)");
+        return EZ2_SSF_ERR_FORMAT;
+    }
+    if (ch < 1 || ch > 32 || rate < 1000 || rate > 192000 || align != ch * (bits / 8)) {
+        why_set(why, why_n, "an inconsistent fmt chunk");
+        return EZ2_SSF_ERR_FORMAT;
+    }
+    och = ch > 2 ? 2 : ch;
+    frames = data_n / (size_t)align;
+    img = (unsigned char *)malloc(EZ2_SSF_HEADER + frames * (size_t)och * 2);
+    if (!img) {
+        why_set(why, why_n, "out of memory");
+        return EZ2_SSF_ERR_IO;
+    }
+    for (i = 0; i < frames; i++)
+        for (c = 0; c < och; c++) {
+            int v = sample16(data + i * (size_t)align + (size_t)c * (size_t)(bits / 8), fmt, bits);
+            unsigned char *d = img + EZ2_SSF_HEADER + (i * (size_t)och + (size_t)c) * 2;
+            d[0] = (unsigned char)v;
+            d[1] = (unsigned char)(v >> 8);
+        }
+    put16(img + 0x00, (unsigned int)och);
+    put32(img + 0x02, (unsigned int)rate);
+    put32(img + 0x06, (unsigned int)(rate * och * 2));
+    put16(img + 0x0a, (unsigned int)(och * 2));
+    put16(img + 0x0c, 16);
+    put32(img + 0x0e, (unsigned int)(frames * (size_t)och * 2));
+    *out = img;
+    *out_n = EZ2_SSF_HEADER + frames * (size_t)och * 2;
+    return EZ2_SSF_OK;
+}
+
+int ez2_ssf_write(const char *path, int channels, int sample_rate, int bits,
+                  const unsigned char *pcm, size_t bytes)
+{
+    unsigned char hdr[EZ2_SSF_HEADER];
+    int align = channels * (bits / 8), ok;
+    FILE *f;
+
+    put16(hdr + 0x00, (unsigned int)channels);
+    put32(hdr + 0x02, (unsigned int)sample_rate);
+    put32(hdr + 0x06, (unsigned int)(sample_rate * align));
+    put16(hdr + 0x0a, (unsigned int)align);
+    put16(hdr + 0x0c, (unsigned int)bits);
+    put32(hdr + 0x0e, (unsigned int)bytes);
+    f = fopen(path, "wb");
+    if (f == 0)
+        return 0;
+    ok = fwrite(hdr, 1, sizeof hdr, f) == sizeof hdr &&
+         (bytes == 0 || fwrite(pcm, 1, bytes, f) == bytes);
+    if (fclose(f) != 0)
+        ok = 0;
+    return ok;
 }
