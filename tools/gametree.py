@@ -102,6 +102,8 @@ class Builder:
                         rel = rel[:-5]
                     if rel.endswith(".dds"):
                         rel = rel[:-4] + ".abm"
+                    if rel.endswith(".mp4"):
+                        rel = rel[:-4] + ".spv"     # a movie's replacement (ezPathHdVideo)
                     self.theme_files.add(census.norm(rel))
         self._clip_tex = None
 
@@ -165,7 +167,7 @@ class Builder:
                 if t in self.tree.files:
                     self.reached.add(t)
                 kids.append(self.node("L%d  %s" % (layer, os.path.basename(t)), "texture",
-                                      t if t in self.tree.files else None, "clip"))
+                                      t if t in self.tree.files else None, "clip", clip=rel))
             return self.node(os.path.basename(rel), kind, rel, src, collapse_runs(kids))
         return self.node(os.path.basename(rel), kind, rel, src)
 
