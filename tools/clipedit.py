@@ -760,7 +760,7 @@ PICKER = r"""<!doctype html>
  .n:hover button.act{opacity:1}
  .n.drop{outline:2px dashed #fc6}
 </style></head><body>
-<div id="bar"><b>the game</b><input id="q" placeholder="filter - e.g. title, insertcoin, 5keymix combo" autofocus><span id="n"></span><a href="/themes" title="the themes: what this one changes, its card, export / import, which one the editor writes into"><button>themes</button></a><button onclick="pickFile('')" title="import a zip of <game path>.png files (an export, painted) into the theme">import zip</button><button onclick="rebuild()" title="re-read the manifests, the tree and the theme">rebuild</button></div>
+<div id="bar"><b>the game</b><input id="q" placeholder="filter - e.g. title, insertcoin, 5keymix combo" autofocus><span id="n"></span><a href="/text" title="the native-text plates: a theme restyles their font, colour and placement"><button>text</button></a><a href="/themes" title="the themes: what this one changes, its card, export / import, which one the editor writes into"><button>themes</button></a><button onclick="pickFile('')" title="import a zip of <game path>.png files (an export, painted) into the theme">import zip</button><button onclick="rebuild()" title="re-read the manifests, the tree and the theme">rebuild</button></div>
 <div id="info"><span id="where"></span> - screens in play order; under a screen its manifest's roles, under a clip its textures; <span class="b theme">theme</span> = the theme holds its own copy, <span class="b trace">trace</span> = seen in a recorded run only. Click a clip to edit it, a texture to see it.</div>
 <div id="tree"></div>
 <div id="side"><div style="color:#9ab">preview</div><img id="big"><div id="bigname" class="crumb"></div></div>
@@ -786,7 +786,8 @@ function row(n,depth){
     else if(n.kind==="texture"&&n.path){show(n);}else toggle();};
   if(n.kind==="texture"||n.kind==="clip"){d.onmouseenter=()=>{if(n.path)show(n,true);};}
   return wrap;}
-let screenOf={};
+let screenOf={},plateSet=new Set();
+fetch("/text/plates").then(r=>r.json()).then(l=>{l.forEach(p=>plateSet.add(p.norm));render();});
 fetch("/screens").then(r=>r.json()).then(l=>{l.forEach(s=>{screenOf[s.manifest.replace(/\.ini$/,"")]=s.name;});});
 function btn(d,label,title,fn){const b=document.createElement("button");b.className="act";b.textContent=label;b.title=title;b.onclick=e=>{e.stopPropagation();fn();};d.appendChild(b);return b;}
 function texturesUnder(n){const out=[],clips=[];const walk=m=>{if(m.kind==="texture"&&m.path)(m.run||[m.path]).forEach(p=>out.push(p));if(m.kind==="clip"&&m.path&&/\.str$/i.test(m.path))clips.push(m.path);(m.children||[]).forEach(walk);};walk(n);return {paths:out,clips};}
@@ -806,6 +807,8 @@ function pickRun(n,route,accept){const i=document.createElement("input");i.type=
 function actions(n,d){
   if(n.kind==="screen"&&n.screen&&screenOf[n.screen])btn(d,"compose","edit this screen's layout on its picture",()=>{location.href="/screen?screen="+screenOf[n.screen];});
   if(n.kind==="screen"||n.kind==="mode"||(n.kind==="clip"&&/\.str$/i.test(n.path||""))||(n.kind==="group"&&n.from==="skin"))btn(d,"\u2913 zip","export every texture under this node as PNGs (a zip)",()=>zip(n));
+  if(n.kind==="texture"&&n.path&&plateSet.has(n.path.toLowerCase().replace(/\\/g,"/").replace(/\.bmp$/,".abm")))
+    btn(d,"text","this texture is a native-text plate: restyle its font, colour and placement",()=>{location.href="/text?path="+encodeURIComponent(n.path);});
   if(n.kind==="texture"&&n.path&&!n.run){
     btn(d,"\u2913","download this texture as PNG (the theme's copy when it has one)",()=>{location.href="/download?path="+encodeURIComponent(n.path)+(n.clip?"&clip="+encodeURIComponent(n.clip):"");});
     btn(d,"\u2912","import a picture (or a zip) over this texture, into the theme",()=>pickFile(n.path));
@@ -839,8 +842,8 @@ setInterval(()=>fetch("/ping").catch(()=>{}),5000);
 
 def extensions(h, state, method, u):
     """The pages of tools/editor: True when one of them answered."""
-    from editor import flipbooks, screens, textures, themes
-    for mod in (screens, textures, flipbooks, themes):
+    from editor import flipbooks, screens, text, textures, themes
+    for mod in (screens, textures, flipbooks, themes, text):
         if mod.handle(h, state, method, u):
             return True
     return False

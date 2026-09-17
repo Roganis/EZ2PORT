@@ -14,7 +14,7 @@ LAYOUT, CLIPS and SOUNDS; never timers, flow, rules or words.
 | 1. screen composer | DONE 2026-09-17: tools/editor/screens.py, `/screen?screen=NAME` |
 | 2. texture round-trip | DONE 2026-09-17: tools/editor/textures.py (`/download`, `/download.zip`, `/import`, `/reset`) |
 | 3. flipbooks and video | DONE 2026-09-17: tools/editor/flipbooks.py (`/import-run`, `/still`, `/import-movie`, resets) |
-| 4. text plates | open (the loader half is done, see P) |
+| 4. text plates | DONE 2026-09-17: tools/editor/text.py, `/text`; `ez2asset plate` |
 | 5. theme as an object | DONE 2026-09-17: tools/editor/themes.py, `/themes` |
 | 6. scene parity | open |
 | 7. sounds | open |
@@ -110,6 +110,23 @@ back (`/screen/launchlog`; ez2play's stdout is now line-buffered) so a save
 reports "manifest: ... reloaded while the screen was up". "original below"
 and "hold: original" compare. The clip editor's bar lists the screens that
 reach the open clip (`/screen/of`), each a composer link and a launch.
+
+### Step 4 as built
+
+* `/text` lists every plate of the port's manifests (text/, not the
+  build's copy) with its words in the settings' language; a plate's lines
+  are edited as face / italic / colour / halo / x / baseline / cap / align /
+  max width, the words shown and never editable.
+* The preview is the loader's own renderer: `ez2asset plate TEXTDIR REL
+  OUT.png [--scale N] [--lang L] [--base FILE] [--theme-text FILE]` - the
+  edited lines go in as a scratch theme manifest, a `base =` plate is drawn
+  over the game's texture, cleaned.
+* Save writes only the lines that differ from the port's into the theme's
+  `text/manifest.ini`, one section per plate, rewritten whole (repeated
+  `line` keys); a key the plate does not show, an unknown face, a colour
+  that is not rrggbb are refused before anything is written. Checked in the
+  game: a song-select shot with the theme shows the restyled HOT tab.
+* The picker marks plate textures with a "text" button.
 
 ### Step 5 as built
 

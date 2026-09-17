@@ -30,7 +30,7 @@ SCREENS = {
     "title":        (["--start", "title"], 200, "title", "title.ini"),
     "mode":         (["--start", "mode"], 0, "mode", "modeselect.ini"),
     "modeintro":    (["--start", "modeintro", "--frames", "90"], 0, "modeintro", "modeintro.ini"),
-    "select":       (["--select", "--auto", "--mode", "5KeyMix"], 0, "select", "select.ini"),
+    "select":       (["--select", "--auto", "--mode", "5KeyMix"], 150, "select", "select.ini"),   # past the mode intro drawn over its first frames
     "play":         (["--select", "--auto", "--mode", "5KeyMix"], 600, "play", None),
     "result":       (["--select", "--auto", "--mode", "5KeyMix"], 0, "result", "result.ini"),
     "interlude":    (["--start", "interlude", "--frames", "90"], 0, "modeintro", "interlude.ini"),

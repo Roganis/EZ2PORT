@@ -33,6 +33,8 @@
 #include "../ez2/file.h"
 #include "../ez2/opini.h"
 #include "../ez2/vfs.h"
+#include "../ez2/textspec.h"
+#include "../ez2/ttf.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -222,6 +224,91 @@ static int cmd_info(const char *path)
                ez2_abm_strerror(rc));
     free(d);
     return rc == EZ2_ABM_OK ? 0 : 1;
+}
+
+static int usage(void);
+
+/* ---- plate --------------------------------------------------------------- */
+
+/* ez2asset plate TEXTDIR REL OUT.png [--lang L] [--scale N] [--theme-text FILE]...
+ * [--base FILE]: a native-text plate rendered the way the loader renders it -
+ * the manifests in TEXTDIR, then each theme's text/manifest.ini over them
+ * (ez2_textspec_overlay) - for the theme editor's plate panel. A `base =`
+ * plate is drawn over --base (the game's texture, cleaned first). */
+static int cmd_plate(int argc, char **argv)
+{
+    const char *dir, *rel, *out, *lang = 0, *base = 0;
+    int scale = 1, i, w = 0, h = 0, lw = 0, lh = 0, n;
+    unsigned char *px = 0;
+    ez2_image img;
+
+    if (argc < 5)
+        return usage();
+    dir = argv[2]; rel = argv[3]; out = argv[4];
+    for (i = 5; i < argc; i++) {
+        if (strcmp(argv[i], "--lang") == 0 && i + 1 < argc) lang = argv[++i];
+        else if (strcmp(argv[i], "--scale") == 0 && i + 1 < argc) scale = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--base") == 0 && i + 1 < argc) base = argv[++i];
+        else if (strcmp(argv[i], "--theme-text") == 0 && i + 1 < argc) i++;
+        else return usage();
+    }
+    if (scale < 1 || scale > 8)
+        scale = 1;
+    n = ez2_textspec_load(dir, lang);
+    if (!n) {
+        fprintf(stderr, "ez2asset: no manifest in %s\n", dir);
+        return 1;
+    }
+    for (i = 5; i < argc; i++)
+        if (strcmp(argv[i], "--theme-text") == 0 && i + 1 < argc) {
+            int refused = 0, applied = ez2_textspec_overlay(argv[++i], &refused);
+            printf("theme text: %s - %d applied, %d refused\n", argv[i], applied, refused);
+        } else if (strcmp(argv[i], "--lang") == 0 || strcmp(argv[i], "--scale") == 0 ||
+                   strcmp(argv[i], "--base") == 0) {
+            i++;
+        }
+    if (!ez2_textspec_has(rel)) {
+        fprintf(stderr, "ez2asset: %s has no plate\n", rel);
+        return 1;
+    }
+    if (ez2_textspec_over_base(rel) && base) {
+        size_t bn = 0;
+        unsigned char *d = ez2_file_read(base, &bn);
+        ez2_image b;
+
+        if (!d || ez2_abm_decode(d, bn, &b) != EZ2_ABM_OK) {
+            free(d);
+            fprintf(stderr, "ez2asset: cannot read the base %s\n", base);
+            return 1;
+        }
+        free(d);
+        lw = b.width; lh = b.height;
+        ez2_textspec_clean(rel, b.rgba, b.width, b.height, lw, lh);
+        {
+            unsigned char *up = scale > 1 ? ez2_textspec_upscale(b.rgba, b.width, b.height, scale) : 0;
+            w = lw * scale; h = lh * scale;
+            px = ez2_textspec_render_over(rel, up ? up : b.rgba, w, h, lw, lh);
+            free(up);
+        }
+        ez2_image_free(&b);
+    } else {
+        px = ez2_textspec_render(rel, scale, &w, &h, &lw, &lh);
+    }
+    if (!px) {
+        fprintf(stderr, "ez2asset: %s did not render (no face?)\n", rel);
+        return 1;
+    }
+    memset(&img, 0, sizeof img);
+    img.width = w; img.height = h; img.rgba = px; img.bpp = 32; img.has_alpha = 1;
+    if (!ez2_image_write_png(&img, out)) {
+        free(px);
+        fprintf(stderr, "ez2asset: cannot write %s\n", out);
+        return 1;
+    }
+    free(px);
+    printf("plate %s %dx%d (tile %dx%d)%s\n", rel, w, h, lw, lh,
+           ez2_textspec_over_base(rel) ? " over its art" : "");
+    return 0;
 }
 
 /* ---- png ---------------------------------------------------------------- */
@@ -1001,6 +1088,8 @@ static int usage(void)
 "       ez2asset to-json   FILE.str|.scr [OUT.json]   (stdout when no OUT)\n"
 "       ez2asset from-json FILE.json OUT.str|.scr\n"
 "       ez2asset gameversion ROOT --exe UNPACKED_EXE   the data's GameVersion\n"
+"       ez2asset plate TEXTDIR REL OUT.png [--lang L] [--scale N] [--base FILE]\n"
+"                      [--theme-text FILE]...   a native-text plate, as the loader draws it\n"
 "\n"
 "  info   one line per file: dimensions, depth, which game version's cipher\n"
 "  png    decode a texture to RGBA PNG (border colour key applied by default)\n"
@@ -1023,6 +1112,17 @@ int main(int argc, char **argv)
 
     if (argc < 2)
         return usage();
+    {   /* the port's fonts/ beside the executable (plate) */
+        char d[1024];
+        char *slash;
+        snprintf(d, sizeof d, "%s", argv[0]);
+        slash = strrchr(d, '/');
+#ifdef _WIN32
+        { char *bs = strrchr(d, '\\'); if (bs && (!slash || bs > slash)) slash = bs; }
+#endif
+        if (slash) { *slash = 0; ez2_ttf_set_dir(d); }
+        else ez2_ttf_set_dir(".");
+    }
 
     for (i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--no-key") == 0 || strcmp(argv[i], "--key-black") == 0) {
@@ -1040,6 +1140,8 @@ int main(int argc, char **argv)
         }
     }
 
+    if (strcmp(argv[1], "plate") == 0)
+        return cmd_plate(argc, argv);
     if (strcmp(argv[1], "gameversion") == 0) {
         /* what ez2play reads for a theme card's GameVersion gate:
          * system\title\common\version.ini through the game's profile loader */
