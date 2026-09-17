@@ -182,6 +182,12 @@ superset of the original's, not a redefinition of it.
 | centred captions (`SCREEN_W/2 - k`) | `CENTER` | unchanged by construction |
 | song select, result, ranking, name entry, title, test menu | `CENTER` | 640 art with no separable edge groups; pillarboxed until each is done individually |
 
+**A theme may anchor a screen role (2026-09-17, MODDING.md decision 9):**
+`anchor = left | center | right | cover` on a `[clip.X]` or `[texture.X]`
+role of a screen manifest (ez2/screenspec.h). The role is drawn under that
+anchor instead of the screen's; `canvas` is not offered. The theme editor's
+composer sets it and previews at 16:9.
+
 Non-play screens being pillarboxed is a deliberate phase-1 outcome, not an
 oversight: they are single full-screen compositions and re-anchoring them
 needs per-screen judgement against the real art (the category strip and the

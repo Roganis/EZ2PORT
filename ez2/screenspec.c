@@ -194,6 +194,29 @@ int ez2_screen_role_offset(const ez2_screen_spec *s, const char *path,
     return 0;
 }
 
+int ez2_screen_role_anchor(const ez2_screen_spec *s, const char *path)
+{
+    int i;
+    if (!s || !path)
+        return 0;
+    for (i = 0; i < s->ntexture; i++)
+        if (s->texture[i].anchor && tail_matches(s->texture[i].role, path))
+            return s->texture[i].anchor;
+    for (i = 0; i < s->nclip; i++)
+        if (s->clip[i].anchor && tail_matches(s->clip[i].role, path))
+            return s->clip[i].anchor;
+    return 0;
+}
+
+static int parse_anchor(const char *v)
+{
+    if (ez2_ci_equal(v, "left"))   return EZ2_SCREEN_ANCHOR_LEFT;
+    if (ez2_ci_equal(v, "center") || ez2_ci_equal(v, "centre")) return EZ2_SCREEN_ANCHOR_CENTER;
+    if (ez2_ci_equal(v, "right"))  return EZ2_SCREEN_ANCHOR_RIGHT;
+    if (ez2_ci_equal(v, "cover"))  return EZ2_SCREEN_ANCHOR_COVER;
+    return -1;
+}
+
 const char *ez2_screen_any_ref(const ez2_screen_spec *s, const char *literal)
 {
     const ez2_screen_clip *c = ez2_screen_clip_get(s, literal);
@@ -262,6 +285,12 @@ static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v
         }
         if (ez2_ci_equal(k, "x")) { c->x = (float)atof(v); c->has_xy = 1; return 1; }
         if (ez2_ci_equal(k, "y")) { c->y = (float)atof(v); c->has_xy = 1; return 1; }
+        if (ez2_ci_equal(k, "anchor")) {
+            int a = parse_anchor(v);
+            if (a < 0) { s->refused++; return 0; }
+            c->anchor = a;
+            return 1;
+        }
         if (ez2_ci_equal(k, "past_end")) {
             if (art_only) { s->refused++; return 0; }
             c->hold = ez2_ci_equal(v, "hold");
@@ -302,6 +331,12 @@ static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v
         if (strncmp(k, "path.", 5) == 0) { set_variant(t->path, &t->npath, k + 5, v); return 1; }
         if (ez2_ci_equal(k, "x")) { t->x = (float)atof(v); t->has_xy = 1; return 1; }
         if (ez2_ci_equal(k, "y")) { t->y = (float)atof(v); t->has_xy = 1; return 1; }
+        if (ez2_ci_equal(k, "anchor")) {
+            int a = parse_anchor(v);
+            if (a < 0) { s->refused++; return 0; }
+            t->anchor = a;
+            return 1;
+        }
         return 0;
     }
     if (sec == S_MOVIE) {

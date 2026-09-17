@@ -150,6 +150,8 @@ void ez2_bga_clip_draw(ez2_bga_clip *c, int frame);
 /* A standing offset added to every draw of this clip - a theme's position
  * for a role (ez2/screenspec.h); 0,0 until set. */
 void ez2_bga_clip_set_offset(ez2_bga_clip *c, float x, float y);
+/* A theme's widescreen anchor for the clip: EZ_ANCHOR_* + 1, 0 = none. */
+void ez2_bga_clip_set_anchor(ez2_bga_clip *c, int anchor_plus_one);
 /* Re-read the clip under the SAME handle from another file - a manifest
  * re-pointed its role while the screen was up. The offset stays; 1 on
  * success, the old clip on failure. */

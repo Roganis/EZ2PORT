@@ -1110,6 +1110,8 @@ struct ez2_bga_clip {
     char    fpath[1024];
     /* a theme's standing offset for this clip (ez2_bga_clip_set_offset) */
     float   ox, oy;
+    /* and its widescreen anchor + 1 (ez2_bga_clip_set_anchor); 0 = the screen's */
+    int     anchor;
 };
 
 /* THE INSPECTOR'S RELOAD (platform/common/ezinspect.h): the clip's file
@@ -1387,10 +1389,27 @@ void ez2_bga_clip_set_offset(ez2_bga_clip *c, float x, float y)
     }
 }
 
+void ez2_bga_clip_set_anchor(ez2_bga_clip *c, int anchor_plus_one)
+{
+    if (c)
+        c->anchor = anchor_plus_one;
+}
+
 void ez2_bga_clip_draw_at(ez2_bga_clip *c, int frame, float dx, float dy)
 {
     if (c == 0)
         return;
+    if (c->anchor > 0) {
+        /* a theme's anchor for the whole clip (decision 9): every layer,
+         * masks with their plates, moves together */
+        int a = c->anchor;
+        c->anchor = 0;
+        ezPushAnchor(a - 1);
+        ez2_bga_clip_draw_at(c, frame, dx, dy);
+        ezPopAnchor();
+        c->anchor = a;
+        return;
+    }
     dx += c->ox;
     dy += c->oy;
     if (!c->tdrawn && ez2_scenetrace_on()) {
