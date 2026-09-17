@@ -210,6 +210,10 @@ EzTexture *ezTextureFromPixels(const void *rgba, int w, int h);
  * in tools/ez2play/core.c add it): a role's position for a screen that
  * stays in C (ez2/screenspec.h). 0,0 until set; dies with the texture. */
 void       ezTextureSetOffset(EzTexture *t, float x, float y);
+/* A theme's widescreen anchor for the texture (decision 9): EZ_ANCHOR_* + 1,
+ * 0 for the anchor the drawing screen pushed. Every textured draw of the
+ * handle is made under it. */
+void       ezTextureSetAnchor(EzTexture *t, int anchor_plus_one);
 /* Re-read the texture under the SAME handle from another game path - a
  * manifest re-pointed a role while the screen was up (tools/ez2play/
  * screens.c). The offset stays; 1 on success, the old contents on failure. */

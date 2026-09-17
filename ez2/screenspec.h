@@ -61,6 +61,19 @@ typedef struct ez2_screen_variant {
     char path[EZ2_SCREEN_PATH];
 } ez2_screen_variant;
 
+/* A ROLE'S WIDESCREEN ANCHOR (MODDING.md decision 9, WIDESCREEN.md
+ * section 4): `anchor = left | center | right | cover` on a clip or texture
+ * role, a theme's to set. The values are the platform's EZ_ANCHOR_* + 1, so
+ * 0 means "the code's own". `canvas` is not offered: it is for full-screen
+ * fills, and art under it would leave the design grid. */
+enum {
+    EZ2_SCREEN_ANCHOR_NONE   = 0,
+    EZ2_SCREEN_ANCHOR_LEFT   = 1,
+    EZ2_SCREEN_ANCHOR_CENTER = 2,
+    EZ2_SCREEN_ANCHOR_RIGHT  = 3,
+    EZ2_SCREEN_ANCHOR_COVER  = 5
+};
+
 typedef struct ez2_screen_clip {
     char  role[EZ2_SCREEN_ROLE];
     ez2_screen_variant path[EZ2_SCREEN_VARIANTS];
@@ -69,6 +82,7 @@ typedef struct ez2_screen_clip {
     int   ncell;
     float x, y;
     int   has_xy;                       /* the manifest set a position */
+    int   anchor;                       /* EZ2_SCREEN_ANCHOR_*, 0 = the code's */
     int   hold;                         /* past_end = hold */
 } ez2_screen_clip;
 
@@ -85,6 +99,7 @@ typedef struct ez2_screen_texture {
     int   npath;
     float x, y;
     int   has_xy;                       /* the manifest set a position */
+    int   anchor;                       /* EZ2_SCREEN_ANCHOR_*, 0 = the code's */
 } ez2_screen_texture;
 
 typedef struct ez2_screen_movie {
@@ -171,6 +186,10 @@ const char *ez2_screen_any_ref(const ez2_screen_spec *s, const char *literal);
  * C screens honour a theme's positions without a role name at each draw. */
 int ez2_screen_role_offset(const ez2_screen_spec *s, const char *path,
                            float *x, float *y);
+
+/* The anchor a path-keyed role gives an asset, by the path's tail as for
+ * the offset; 0 when none sets one. */
+int ez2_screen_role_anchor(const ez2_screen_spec *s, const char *path);
 
 /* A role's entry, or 0. Roles compare ignoring case, `\\` and `/` equal. */
 const ez2_screen_clip    *ez2_screen_clip_get(const ez2_screen_spec *s, const char *role);

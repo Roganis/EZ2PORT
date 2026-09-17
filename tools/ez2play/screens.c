@@ -125,6 +125,41 @@ void screen_spec_set_root(const char *root)
     snprintf(g_act.root, sizeof g_act.root, "%s", root ? root : "");
 }
 
+/* A THEME'S WIDESCREEN ANCHOR (decision 9) for a registered handle: a
+ * named role's own `anchor =` (a `base.leaf` texture role falls back to its
+ * base's), or the path-keyed role matching what was opened. 0 clears it, so
+ * a reload that dropped the key restores the screen's own anchor. */
+static void apply_anchor(const ez2_screen_spec *s, const RegEntry *e)
+{
+    int a = 0;
+
+    if (!s || e->kind == 2)
+        return;
+    if (!e->is_role) {
+        a = ez2_screen_role_anchor(s, e->ref);
+    } else if (e->kind == 1) {
+        const ez2_screen_clip *c = ez2_screen_clip_get(s, e->key);
+        a = c ? c->anchor : 0;
+    } else {
+        const ez2_screen_texture *t = ez2_screen_texture_get(s, e->key);
+        if (!(t && t->anchor)) {
+            char base[EZ2_SCREEN_ROLE];
+            char *dot;
+            snprintf(base, sizeof base, "%s", e->key);
+            dot = strchr(base, '.');
+            if (dot) {
+                *dot = 0;
+                t = ez2_screen_texture_get(s, base);
+            }
+        }
+        a = t ? t->anchor : 0;
+    }
+    if (e->kind == 0)
+        ezTextureSetAnchor((EzTexture *)e->h, a);
+    else
+        ez2_bga_clip_set_anchor((ez2_bga_clip *)e->h, a);
+}
+
 static void reg_add(void *h, int kind, int is_role, const char *key,
                     const char *fallback, const char *arg, const char *mode,
                     const char *ref)
@@ -141,6 +176,7 @@ static void reg_add(void *h, int kind, int is_role, const char *key,
     snprintf(e->arg, sizeof e->arg, "%s", arg ? arg : "");
     snprintf(e->mode, sizeof e->mode, "%s", mode ? mode : "");
     snprintf(e->ref, sizeof e->ref, "%s", ref ? ref : "");
+    apply_anchor(g_act.spec, e);
 }
 
 int screen_spec_for(const char *file, ez2_screen_spec *spec)
@@ -471,6 +507,7 @@ void screen_spec_tick(void)
                     refreshed++;
                 }
             }
+            apply_anchor(spec, e);
             if (e->kind == 2)
                 ;                               /* a sound has no position */
             else if (e->kind == 0)

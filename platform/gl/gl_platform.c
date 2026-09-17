@@ -69,6 +69,7 @@ struct EzTexture {
     char       name[160];      /* the game path it was loaded as, for the
                                 * screen oracle's draw record (ezoracle.h) */
     float      ox, oy;         /* a theme's standing offset (ezTextureSetOffset) */
+    int        anchor;         /* a theme's widescreen anchor + 1; 0 = the draw's own */
     char       file[1024];     /* the file that answered, for the hot reload */
 };
 
@@ -1456,6 +1457,12 @@ void ezTextureSetOffset(EzTexture *t, float x, float y)
     }
 }
 
+void ezTextureSetAnchor(EzTexture *t, int anchor_plus_one)
+{
+    if (t)
+        t->anchor = anchor_plus_one;
+}
+
 const char *ezTextureName(const EzTexture *t)
 {
     return t ? t->name : "";
@@ -1724,9 +1731,36 @@ int ezDrawListWrite(const char *path)
     return 1;
 }
 
+/* A TEXTURE A THEME ANCHORED (ezTextureSetAnchor) is drawn under that
+ * anchor, whatever the screen pushed: the anchor is applied by ez_xf_x as
+ * the last step of the draw, so a push around the draw is all it takes. */
+static int anchor_push(void)
+{
+    if (g_stage_tex[0] && g_stage_tex[0]->anchor > 0) {
+        ezPushAnchor(g_stage_tex[0]->anchor - 1);
+        return 1;
+    }
+    return 0;
+}
+
+static void draw_quad_raw(float l, float t, float r, float b,
+                          float u0, float v0, float u1, float v1,
+                          unsigned int argb);
+
 static void draw_quad(float l, float t, float r, float b,
                       float u0, float v0, float u1, float v1,
                       unsigned int argb)
+{
+    int pushed = anchor_push();
+
+    draw_quad_raw(l, t, r, b, u0, v0, u1, v1, argb);
+    if (pushed)
+        ezPopAnchor();
+}
+
+static void draw_quad_raw(float l, float t, float r, float b,
+                          float u0, float v0, float u1, float v1,
+                          unsigned int argb)
 {
     GLfloat v[4 * 10];
     float cr, cg, cb, ca;
@@ -1773,8 +1807,21 @@ void ezDrawQuad(const float *xy8, const float *uv4, unsigned int argb)
     ezDrawQuadColors(xy8, uv4, c4);
 }
 
+static void quad_colors_raw(const float *xy8, const float *uv4,
+                            const unsigned int *argb4);
+
 void ezDrawQuadColors(const float *xy8, const float *uv4,
                       const unsigned int *argb4)
+{
+    int pushed = anchor_push();
+
+    quad_colors_raw(xy8, uv4, argb4);
+    if (pushed)
+        ezPopAnchor();
+}
+
+static void quad_colors_raw(const float *xy8, const float *uv4,
+                            const unsigned int *argb4)
 {
     /* The caller hands the corners round the quad (TL, TR, BR, BL); a strip
      * wants TL, TR, BL, BR. This is that permutation and the UVs that go with

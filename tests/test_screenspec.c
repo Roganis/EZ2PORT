@@ -31,7 +31,7 @@ static const char kGameOver[] =
 
 static const char kTheme[] =
     "[screen]\ncredit = no\n"                      /* refused */
-    "[clip.1]\npath = themes\\mine\\gameover.str\nx = 3\ny = -2\n"
+    "[clip.1]\npath = themes\\mine\\gameover.str\nx = 3\ny = -2\nanchor = right\n"
     "past_end = dark\n"                             /* refused */
     "[clip.3]\npath = new.str\n"                    /* refused: a new clip */
     "[sound.1]\npath = mine.wav\nloop = no\n"       /* loop refused */
@@ -61,7 +61,7 @@ int main(void)
           "end = done | ticks 50 | coin");
 
     applied = ez2_screenspec_overlay_text(kTheme, sizeof kTheme - 1, &s);
-    check(applied == 4, "the overlay applied the four art keys");
+    check(applied == 5, "the overlay applied the five art keys (path, x, y, anchor, the sound's path)");
     check(s.refused == 5, "and refused the five timing keys");
     check(strcmp(ez2_screen_variant_path(s.clip[0].path, s.clip[0].npath, ""),
                  "themes\\mine\\gameover.str") == 0, "the theme's clip path");
@@ -110,6 +110,26 @@ int main(void)
               "%d matches digits");
         check(!ez2_screen_role_offset(&s, "system/nowhere/a.bmp", &x, &y),
               "a role without a position gives none");
+    }
+    /* A THEME'S ANCHOR (decision 9): named and path-keyed roles, any case,
+     * canvas refused */
+    {
+        static const char base[] = "[screen]\nname = t\n[clip.logo]\npath = a.str\n"
+                                   "[texture.system/x/%s.bmp]\npath = system\\x\\%s.bmp\n";
+        static const char over[] = "[clip.logo]\nanchor = RIGHT\n"
+                                   "[texture.system/x/%s.bmp]\nanchor = cover\n"
+                                   "[texture.other]\nanchor = canvas\n";
+        ez2_screen_spec t;
+        int before;
+        check(ez2_screenspec_parse(base, sizeof base - 1, &t), "anchor: base parses");
+        check(ez2_screen_clip_get(&t, "logo")->anchor == 0, "anchor: none by default");
+        before = t.refused;
+        ez2_screenspec_overlay_text(over, sizeof over - 1, &t);
+        check(ez2_screen_clip_get(&t, "logo")->anchor == EZ2_SCREEN_ANCHOR_RIGHT, "anchor: a theme anchors a clip");
+        check(ez2_screen_role_anchor(&t, "C:/game/System/X/plate.bmp") == EZ2_SCREEN_ANCHOR_COVER &&
+              ez2_screen_role_anchor(&t, "system/y/plate.bmp") == 0,
+              "anchor: a path-keyed role by the path's tail");
+        check(t.refused == before + 1, "anchor: canvas is refused");
     }
     printf("%s\n", failures ? "screenspec: FAIL" : "screenspec: ok");
     return failures ? 1 : 0;
