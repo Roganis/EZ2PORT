@@ -9,7 +9,8 @@
  *   ez2bga --root ASSETS SCENE.scr [--at SECONDS] [--list]
  *   ez2bga --root ASSETS MOVIE.spv [--at SECONDS] [--frames N]
  *   ez2bga --serve [--root ASSETS] [--theme DIR ...]     the editor's renderer:
- *          commands on stdin, one per line, answers on stdout (serve_mode)
+ *          commands on stdin, one per line, answers on stdout (serve_mode):
+ *          open PATH | scene PATH | frame N OUT.bmp | boxes N | draws OUT.jsonl | quit
  *   ...any of the three with [--hd PACK] to play the HD pack's copy
  *   ez2bga SCENE/INDEX.IDX [--at S] [--beat N] [--miss N]   beatmania III:
  *      a scene reacts to PLAY, so --beat fires a synthetic note hit every N
@@ -244,6 +245,7 @@ static int serve_mode(const char *root)
     }
     if (root)
         ezSetAssetRoot(root);
+    ezDrawListEnable(1);                /* `draws`: the last frame's quads */
     puts("ready");
     fflush(stdout);
     while (fgets(line, sizeof line, stdin)) {
@@ -296,6 +298,10 @@ static int serve_mode(const char *root)
                 printf("%s\n", ezScreenShot(out) ? "ok" : "err shot failed");
                 ezPresent();
             }
+        } else if (strcmp(line, "draws") == 0 && arg) {
+            /* the last `frame`'s textured quads as JSON lines (platform.h
+             * ezDrawListWrite): a scene's carry `scr:SECTION:RECORD:NAME` */
+            puts(ezDrawListWrite(arg) ? "ok" : "err cannot write");
         } else if (strcmp(line, "boxes") == 0 && arg) {
             int f = atoi(arg), L;
 

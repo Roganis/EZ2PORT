@@ -16,7 +16,7 @@ LAYOUT, CLIPS and SOUNDS; never timers, flow, rules or words.
 | 3. flipbooks and video | DONE 2026-09-17: tools/editor/flipbooks.py (`/import-run`, `/still`, `/import-movie`, resets) |
 | 4. text plates | DONE 2026-09-17: tools/editor/text.py, `/text`; `ez2asset plate` |
 | 5. theme as an object | DONE 2026-09-17: tools/editor/themes.py, `/themes` |
-| 6. scene parity | open |
+| 6. scene parity | DONE 2026-09-17: boxes from the draw list, click / double-click, clip drop, thumbnails |
 | 7. sounds | open |
 | 8. editor comfort | open |
 | 9. show me in the game | DONE 2026-09-17: composer launch / original below / hold-to-compare; the clip editor's "on: screen [launch]" |
@@ -127,6 +127,18 @@ reach the open clip (`/screen/of`), each a composer link and a launch.
   that is not rrggbb are refused before anything is written. Checked in the
   game: a song-select shot with the theme shows the restyled HOT tab.
 * The picker marks plate textures with a "text" button.
+
+### Step 6 as built
+
+Not `ez2_bga_current`: the draw list already answers "which record drew
+this". `ez2_bga_draw` tags each section's draws `scr:SECTION:RECORD:NAME`,
+and `ez2bga --serve` gained `draws OUT.jsonl` (the last `frame`'s quads).
+A scene's `/boxes` groups them by section; a click on the picture selects
+the section and the record live at the tick, a double-click opens that
+record's clip in the editor. The sections panel lists the scene folder's
+clips with thumbnails, draggable onto a section row (a clip record at the
+current tick), and the selected record shows its clip's thumbnail. A
+record has no position, so there is nothing to drag on the picture.
 
 ### Step 5 as built
 
