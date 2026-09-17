@@ -32,6 +32,18 @@ PORT = os.path.dirname(os.path.dirname(HERE))
 FAILS = []
 
 
+def multipart(parts):
+    """[(name, bytes)] as a multipart/form-data body, the way a browser's
+    FormData posts several dropped files."""
+    b = b"----ez2selftest"
+    out = b""
+    for name, data in parts:
+        out += (b"--" + b + b"\r\nContent-Disposition: form-data; name=\"f\"; filename=\"" +
+                name.encode() + b"\"\r\nContent-Type: application/octet-stream\r\n\r\n" + data + b"\r\n")
+    out += b"--" + b + b"--\r\n"
+    return out, "multipart/form-data; boundary=" + b.decode()
+
+
 def check(ok, what):
     print(("ok    " if ok else "FAIL  ") + what)
     if not ok:
@@ -46,6 +58,15 @@ class Client:
         data = body if isinstance(body, (bytes, type(None))) else json.dumps(body).encode()
         r = urllib.request.Request(self.base + path, data=data,
                                    method=method or ("POST" if data is not None else "GET"))
+        try:
+            with urllib.request.urlopen(r, timeout=180) as f:
+                return f.status, f.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+
+    def req_ct(self, path, body, ctype):
+        r = urllib.request.Request(self.base + path, data=body, method="POST",
+                                   headers={"Content-Type": ctype})
         try:
             with urllib.request.urlopen(r, timeout=180) as f:
                 return f.status, f.read()
@@ -137,6 +158,39 @@ def run(c, a, tmp, theme, Image):
     Image.new("RGB", (10, 10)).save(small, "PNG")
     check(c.req("/import?path=%s&name=s.png" % t, small.getvalue())[0] == 400, "textures: a wrong size refused")
     check(c.req("/import?path=system/nope.bmp&name=s.png", small.getvalue())[0] == 400, "textures: a new file refused")
+    # every decoder of tools/editor/decode.py, on the same texture
+    made = {}
+    im512 = Image.new("RGBA", (512, 256), (30, 90, 200, 255))
+    for leaf, kw in (("t.jpg", {}), ("t.webp", {}), ("t.avif", {}), ("t.tif", {}),
+                     ("t.tga", {}), ("t.bmp", {}), ("t.png", {})):
+        b = io.BytesIO()
+        (im512.convert("RGB") if leaf.endswith((".jpg", ".tga", ".bmp", ".tif")) else im512).save(b, format=None if "." not in leaf else leaf.split(".")[-1].upper().replace("JPG", "JPEG").replace("TIF", "TIFF"))
+        made[leaf] = b.getvalue()
+    made["t.svg"] = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 32">'
+                     b'<rect width="64" height="32" fill="#204080"/></svg>')
+    with open(os.path.join(a.root, t.replace("/", os.sep)), "rb") as f:
+        made["game.abm"] = f.read()
+    vid = os.path.join(tmp, "t.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=512x256:rate=10",
+                    "-t", "0.5", "-pix_fmt", "yuv420p", vid], capture_output=True)
+    with open(vid, "rb") as f:
+        made["t.mp4"] = f.read()
+    for leaf, data in made.items():
+        code, msg = c.req("/import?path=%s&name=%s" % (t, leaf), data)
+        check(code == 200, "formats: %s imported (%s)" % (leaf, msg.decode()[-40:].strip()))
+    info = subprocess.run([asset, "info", os.path.join(theme, "system/title/logo/ez2ac_logo.abm")],
+                          capture_output=True, text=True).stdout
+    check("512x256" in info, "formats: the SVG and the rest land at the game's size")
+    odd = io.BytesIO()
+    Image.new("RGB", (300, 120), (200, 40, 40)).save(odd, "PNG")
+    code, msg = c.req("/import?path=%s&name=odd.png" % t, odd.getvalue())
+    check(code == 400 and b"fit=contain" in msg, "formats: another size is refused, and says how to scale it")
+    for how in ("contain", "cover", "stretch"):
+        code, _ = c.req("/import?path=%s&name=odd.png&fit=%s" % (t, how), odd.getvalue())
+        check(code == 200, "formats: fit=%s scales it" % how)
+    code, msg = c.req("/import?path=%s&name=x.bin" % t, b"not a picture at all")
+    check(code == 400 and b"tried Pillow" in msg, "formats: an unreadable drop names what was tried")
+
     code, zdata = c.req("/download.zip", {"clips": ["system/title/common/pressstart.str"], "name": "t"})
     import zipfile
     readme = zipfile.ZipFile(io.BytesIO(zdata)).read("README.txt").decode() if code == 200 else ""
@@ -155,6 +209,24 @@ def run(c, a, tmp, theme, Image):
         vdata = f.read()
     code, msg = c.req("/import-run?first=%s&name=v.mp4" % first, vdata)
     check(code == 200 and b"150 frames" in msg, "flipbooks: a video becomes the run")
+    # an animated picture, and several loose files as one multipart drop
+    gif = os.path.join(tmp, "a.gif")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=256x512:rate=10",
+                    "-t", "0.6", gif], capture_output=True)
+    with open(gif, "rb") as f:
+        code, msg = c.req("/import-run?first=%s&name=a.gif" % first, f.read())
+    check(code == 200 and b"frames of a.gif" in msg, "flipbooks: an animated GIF becomes the run")
+    parts = []
+    for i in range(4):
+        b = io.BytesIO()
+        Image.new("RGB", (256, 512), (i * 60, 20, 60)).save(b, "PNG")
+        parts.append(("f%02d.png" % i, b.getvalue()))
+    body, ctype = multipart(parts)
+    code, msg = c.req_ct("/import-run?first=%s" % first, body, ctype)
+    check(code == 200 and b"4 pictures" in msg, "flipbooks: several loose pictures in one drop")
+    body, ctype = multipart(parts[:3])
+    code, msg = c.req_ct("/import-movie?path=system/modeselect/bg/Modeselect_BG.spv&fps=12", body, ctype)
+    check(code == 200 and b"encoded at 12 fps" in msg, "movies: pictures encoded into one")
     still = io.BytesIO()
     Image.new("RGB", (256, 512), (0, 90, 160)).save(still, "PNG")
     code, msg = c.req("/still?first=%s&clip=system/title/titleloop/title.str&name=s.png" % first, still.getvalue())

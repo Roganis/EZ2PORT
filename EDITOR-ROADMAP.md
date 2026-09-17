@@ -196,6 +196,39 @@ In the clip editor, all through `mutate()` (undo covers each):
   that leave it, treats a folder of the same name in any case as the same
   one, and asks before replacing.
 
+### What a drop may be (2026-09-17, after the first try)
+
+`tools/editor/decode.py` is the one chain every drop goes through - the
+tree's rows, the composer's role rows, the clip editor's picture drop:
+
+1. **Pillow** - PNG, JPEG, WebP, AVIF, TIFF, TGA, BMP, GIF, PSD, ICO,
+   JPEG 2000, DDS and the rest, animated ones included.
+2. **`ez2asset png`** - the game's own `.abm` and a pack's `.dds`, so art
+   moves between the tree, a pack and a theme by dropping the file.
+3. **rsvg-convert / ImageMagick** for SVG (and PDF/EPS), RENDERED AT THE
+   TARGET SIZE, so vector art lands sharp instead of resampled.
+4. **ffmpeg** for any video it reads - every frame for a run, the first
+   frame where one picture is wanted.
+5. **ImageMagick** last, which picks up HEIC, JXL and whatever else the
+   machine has delegates for.
+
+A drop that decodes nowhere says which tools were tried and which are
+missing, rather than "not a picture".
+
+* **Several files, or a folder**, land in one drop: the page walks a
+  dropped directory (`webkitGetAsEntry`) and posts multipart when there is
+  more than one file; `common.read_upload` parses it. A zip still works,
+  and in a zip or a folder a file named by its game path goes to that path.
+* **A size that is not the game's** is still refused - but the message says
+  how to scale it, and the page offers `contain`, `cover` or `stretch` and
+  retries. 2x is still the pack's `.dds`. A video is scaled to the run's
+  frames rather than refused (its shape almost never matches), and the
+  message says what it was scaled from.
+* **A movie role** takes any video, and also a run of pictures, encoded at
+  `fps` (60 by default).
+* A sound role already took anything ffmpeg reads; a dropped video works
+  there too (its audio track).
+
 ### Found on the way
 
 * **The mode select's countdown digits never loaded** (57b703b):

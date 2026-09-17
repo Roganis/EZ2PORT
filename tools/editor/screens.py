@@ -570,8 +570,16 @@ function rows(){
       tr.ondragover=e=>{e.preventDefault();tr.classList.add("drop");};tr.ondragleave=()=>tr.classList.remove("drop");
       tr.ondrop=async e=>{e.preventDefault();tr.classList.remove("drop");const f=e.dataTransfer.files[0];if(!f)return;
         if(!r.path||r.pattern){alert("this role names several files ("+r.path+") - pick one in the tree to replace");return;}
-        status("importing...");const q=(r.kind==="sound"?"/sound/import?path=":"/import?path=")+encodeURIComponent(r.file||r.path)+"&name="+encodeURIComponent(f.name);
-        const res=await fetch(q,{method:"POST",body:await f.arrayBuffer()});const t=await res.text();status("");
+        /* the same decoders as the tree's drops (tools/editor/decode.py):
+           any picture, the game's own .abm, an SVG, a video's first frame */
+        const send=async fit=>{status("importing "+f.name+"...");
+          const q=(r.kind==="sound"?"/sound/import?path=":"/import?path=")+encodeURIComponent(r.file||r.path)+
+                  "&name="+encodeURIComponent(f.name)+(fit?"&fit="+fit:"");
+          const res=await fetch(q,{method:"POST",body:await f.arrayBuffer()});return [res,await res.text()];};
+        let [res,t]=await send();status("");
+        if(!res.ok&&/fit=contain/.test(t)){
+          const how=prompt(t+"\n\nScale it how? contain, cover or stretch - empty to cancel.","contain");
+          if(how&&["contain","cover","stretch"].includes(how.trim())){[res,t]=await send(how.trim());status("");}}
         if(!res.ok){alert(t);return;}$("msg").textContent=t;await shoot(true);};}
     tb.appendChild(tr);});
   $("foot").textContent=(info.theme_has?"theme copy: "+info.theme_file:"the theme has no copy of screens/"+info.manifest+" yet - the first move writes one")+
