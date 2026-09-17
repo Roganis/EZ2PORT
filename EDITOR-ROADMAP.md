@@ -54,6 +54,10 @@ fallback after a few seconds.
 
 ### Where the new pages live
 
+**Test them all at once:** `tools/editor/selftest.py --root "<game root>"`
+(a throwaway theme and config folder; 31 checks, about a minute).
+
+
 `tools/editor/` - one module per step, each with a `handle(h, state,
 method, url)` that clipedit's handler asks before its 404, and its page as
 a string constant. `editor/common.py` holds what they share (`resolve_ci`,
