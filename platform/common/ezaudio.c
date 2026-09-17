@@ -707,10 +707,17 @@ EzSound *ezSoundLoad(const char *path)
     n = fread(s->bytes, 1, (size_t)sz, f);
     fclose(f);
 
-    if (ez2_ssf_parse(s->bytes, n, &s->ssf) != EZ2_SSF_OK) {
-        free(s->bytes);
-        free(s);
-        return 0;
+    {
+        int rc = ez2_ssf_parse(s->bytes, n, &s->ssf);
+
+        if (rc != EZ2_SSF_OK) {
+            /* said out loud: a theme's broken sound is otherwise just a
+             * silence nobody can trace (the 7dolls files, ssf.c, too) */
+            fprintf(stderr, "ezSoundLoad: %s: %s\n", resolved, ez2_ssf_strerror(rc));
+            free(s->bytes);
+            free(s);
+            return 0;
+        }
     }
     s->frames = ez2_ssf_frames(&s->ssf);
     s->cursor = s->frames;          /* stopped */

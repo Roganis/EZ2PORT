@@ -79,6 +79,19 @@ int    ez2_ssf_at_end(size_t out_frame, size_t frames,
 /* Wrap the PCM in a standard 44-byte RIFF/WAVE header and write it out. */
 int ez2_ssf_write_wav(const ez2_ssf *s, const char *path);
 
+/* THE OTHER WAY, for a theme's sounds (the editor's WAV drop): a RIFF/WAVE
+ * file - PCM 8/16/24/32-bit, IEEE float 32/64-bit, or WAVE_FORMAT_EXTENSIBLE
+ * of either - as a 16-bit .ssf image, since the mixer plays 16-bit only
+ * (ezaudio.c) and one or two channels (more keep the first two). malloc'd
+ * into *out (EZ2_SSF_HEADER + PCM bytes); a compressed WAV is refused.
+ * Returns EZ2_SSF_OK or an error, with a reason in `why`. */
+int ez2_ssf_from_wav(const unsigned char *wav, size_t n, unsigned char **out,
+                     size_t *out_n, char *why, size_t why_n);
+
+/* Write an 18-byte header and the PCM as-is. */
+int ez2_ssf_write(const char *path, int channels, int sample_rate, int bits,
+                  const unsigned char *pcm, size_t bytes);
+
 enum ez2_ssf_err {
     EZ2_SSF_OK        =  0,
     EZ2_SSF_ERR_SHORT = -1,   /* smaller than the header */

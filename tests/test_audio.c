@@ -382,11 +382,94 @@ static void test_src_stepping(void)
           "zero");
 }
 
+/* A theme's sound comes in as a WAV and goes out as a 16-bit .ssf. */
+static size_t make_wav(unsigned char *w, int fmt, int ch, int rate, int bits,
+                       const unsigned char *pcm, size_t n)
+{
+    int align = ch * (bits / 8);
+    memcpy(w, "RIFF", 4);
+    w[4] = (unsigned char)(36 + n); w[5] = w[6] = w[7] = 0;
+    memcpy(w + 8, "WAVEfmt ", 8);
+    w[16] = 16; w[17] = w[18] = w[19] = 0;
+    w[20] = (unsigned char)fmt; w[21] = 0;
+    w[22] = (unsigned char)ch; w[23] = 0;
+    w[24] = (unsigned char)rate; w[25] = (unsigned char)(rate >> 8); w[26] = (unsigned char)(rate >> 16); w[27] = 0;
+    {
+        unsigned br = (unsigned)(rate * align);
+        w[28] = (unsigned char)br; w[29] = (unsigned char)(br >> 8); w[30] = (unsigned char)(br >> 16); w[31] = 0;
+    }
+    w[32] = (unsigned char)align; w[33] = 0;
+    w[34] = (unsigned char)bits; w[35] = 0;
+    memcpy(w + 36, "data", 4);
+    w[40] = (unsigned char)n; w[41] = w[42] = w[43] = 0;
+    memcpy(w + 44, pcm, n);
+    return 44 + n;
+}
+
+static void test_wav_to_ssf(void)
+{
+    unsigned char wav[256], *img;
+    size_t n, img_n;
+    char why[128];
+    ez2_ssf s;
+
+    /* 24-bit stereo, two frames: the top two bytes of each sample survive */
+    {
+        static const unsigned char pcm[12] = { 0x01, 0x34, 0x12,  0xff, 0xff, 0x80,
+                                               0x00, 0x00, 0x00,  0x00, 0x00, 0x7f };
+        n = make_wav(wav, 1, 2, 22050, 24, pcm, sizeof pcm);
+        check(ez2_ssf_from_wav(wav, n, &img, &img_n, why, sizeof why) == EZ2_SSF_OK,
+              "wav: 24-bit stereo converts");
+        check(img_n == 18 + 8 && ez2_ssf_parse(img, img_n, &s) == EZ2_SSF_OK &&
+              s.bits == 16 && s.channels == 2 && s.sample_rate == 22050 &&
+              ez2_ssf_frames(&s) == 2, "wav: a valid 16-bit .ssf of two frames");
+        check(img[18] == 0x34 && img[19] == 0x12 && img[20] == 0xff && img[21] == 0x80 &&
+              img[24] == 0x00 && img[25] == 0x7f, "wav: 24 -> 16 keeps the high bytes");
+        free(img);
+    }
+    /* 8-bit mono: unsigned, centred on 128 */
+    {
+        static const unsigned char pcm[2] = { 128, 255 };
+        n = make_wav(wav, 1, 1, 8000, 8, pcm, sizeof pcm);
+        check(ez2_ssf_from_wav(wav, n, &img, &img_n, why, sizeof why) == EZ2_SSF_OK &&
+              img[18] == 0 && img[19] == 0 && img[21] == 0x7f, "wav: 8-bit is re-centred");
+        free(img);
+    }
+    /* float, full scale */
+    {
+        float f[2] = { 1.0f, -0.5f };
+        n = make_wav(wav, 3, 1, 44100, 32, (const unsigned char *)f, sizeof f);
+        check(ez2_ssf_from_wav(wav, n, &img, &img_n, why, sizeof why) == EZ2_SSF_OK &&
+              (short)(img[18] | (img[19] << 8)) == 32767 &&
+              (short)(img[20] | (img[21] << 8)) == -16383, "wav: float scales to 16-bit");
+        free(img);
+    }
+    /* six channels: the first two are kept */
+    {
+        static const unsigned char pcm[12] = { 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0 };
+        n = make_wav(wav, 1, 6, 48000, 16, pcm, sizeof pcm);
+        check(ez2_ssf_from_wav(wav, n, &img, &img_n, why, sizeof why) == EZ2_SSF_OK &&
+              img_n == 18 + 4 && img[0] == 2 && img[18] == 1 && img[20] == 2,
+              "wav: more than two channels keep the first two");
+        free(img);
+    }
+    /* ADPCM is refused */
+    {
+        static const unsigned char pcm[4] = { 0 };
+        n = make_wav(wav, 2, 1, 44100, 4, pcm, sizeof pcm);
+        check(ez2_ssf_from_wav(wav, n, &img, &img_n, why, sizeof why) != EZ2_SSF_OK && img == 0,
+              "wav: a compressed WAV is refused");
+        check(ez2_ssf_from_wav((const unsigned char *)"nope", 4, &img, &img_n, why, sizeof why) != EZ2_SSF_OK,
+              "wav: not a WAV at all");
+    }
+}
+
 int main(void)
 {
     test_src_stepping();
     test_ssf();
     test_ssf_rejection();
+    test_wav_to_ssf();
     test_ezi_basic();
     test_ezi_mode2();
     test_ezi_comment();
