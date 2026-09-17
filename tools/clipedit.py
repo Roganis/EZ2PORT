@@ -553,7 +553,12 @@ function st(s,ok=true){const e=document.getElementById("status");e.textContent=s
 function renderLayers(){
   const el=document.getElementById("layers"); el.innerHTML=scene?"<h4>sections</h4>":"<h4>layers</h4>";
   rows().forEach((L,i)=>{const d=document.createElement("div");d.className="l"+(i===sel.layer?" sel":"");
-    d.textContent=scene?`${i}: ${L.length} events`:`Layer ${i}  (${L.textures.length} tex, ${kfs(L).length} keys)`;
+    /* ROW 0 IS THE CLEAR COLOUR, not a sprite: the engine fills the screen
+       with its colour and never draws its texture (scene/bga.c section_draw,
+       @0x403940). Saying so is what stops a drop disappearing into it. */
+    d.textContent=scene?`${i}: ${L.length} events`
+      :(i===0?`Layer 0  (clear colour, not a sprite)`:`Layer ${i}  (${L.textures.length} tex, ${kfs(L).length} keys)`);
+    if(!scene&&i===0)d.title="the clip's background colour: the engine fills the screen with this row's colour and draws no texture from it";
     d.onclick=()=>{sel={layer:i,key:-1};renderLayers();renderTimeline();renderProps();drawOverlay();};
     if(!scene&&i>0){ /* layer 0 is the clear colour: it stays first */
       d.draggable=true;d.title="drag to reorder: the order is the draw order";
@@ -824,6 +829,12 @@ pv0.ondragleave=()=>pv0.classList.remove("drop");
 pv0.ondrop=async ev=>{ev.preventDefault();pv0.classList.remove("drop");if(scene||!doc)return;
   const files=await filesOfDT(ev.dataTransfer);
   for(const [fname,file] of files){
+    if(sel.layer===0){
+      /* layer 0 is the clear colour: art dropped there is never drawn, and
+         its colour fills the screen - which looks like everything vanished */
+      if(!confirm("Layer 0 is the clip's CLEAR COLOUR - the engine fills the screen with it and draws no picture from it.\n\nOK: put this on a new layer on top.\nCancel: stop."))
+        {st("nothing dropped: pick a layer other than 0",false);return;}
+      mutate(()=>{doc.layers.push({textures:[],keys:[]});sel={layer:doc.layers.length-1,key:-1};});}
     const L=doc.layers[sel.layer]||{textures:[],keys:[]};
     const k0=activeKf(L,curFrame());
     /* THE LAYER MAY BE A FLIPBOOK. Title.str's layers cycle 150 cells
@@ -834,9 +845,14 @@ pv0.ondrop=async ev=>{ev.preventDefault();pv0.classList.remove("drop");if(scene|
       "OK: replace them with what you are dropping.\nCancel: add it as one more cell."):false;
     /* black is the transparency on an additive layer (blend 2/1, 2/2), so a
        picture on white shows as a white box unless the white goes */
+    /* BLACK IS THE TRANSPARENCY either way - the game colour-keys black on a
+       24-bit texture, and an additive layer adds it as nothing - so a picture
+       that came on white (a GIF from the web) shows as a white box. */
     let bg="";
-    if(k0&&(k0.src_blend===2&&(k0.dst_blend===1||k0.dst_blend===2))&&
-       confirm("This layer draws ADDITIVELY: black is transparent.\n\nRemove a white background from the picture?"))bg="&bg=white";
+    const additive=k0&&k0.src_blend===2&&(k0.dst_blend===1||k0.dst_blend===2);
+    if((additive||!k0)&&confirm((additive?"This layer draws ADDITIVELY: black is transparent."
+        :"The game treats BLACK as transparent on a picture like this.")+
+        "\n\nRemove a white background from what you are dropping?"))bg="&bg=white";
     st("reading "+fname+"...");
     const r=await fetch("/asset?name="+encodeURIComponent(fname)+bg,{method:"POST",body:await file.arrayBuffer()});
     if(!r.ok){st("drop: "+await r.text(),false);continue;}
@@ -845,13 +861,17 @@ pv0.ondrop=async ev=>{ev.preventDefault();pv0.classList.remove("drop");if(scene|
       const start=replace?0:L.textures.length;
       if(replace)L.textures=j.names.slice();else L.textures=L.textures.concat(j.names);
       const hw=j.w/2,hh=j.h/2;
+      /* THE CELL CYCLING LIVES ON THE DELTA KEY (ez2/strplay.c: the
+         frametype-1 key is what the player steps every tick; the keyframe
+         only sets the state), so both are written or the layer stands still. */
+      const setAnim=(k,d)=>{const t=j.frames>1?3:(replace?0:k.anim_type||0);
+        const sp=j.frames>1?j.cells_per_tick:(t?k.anim_delta:"inf");
+        k.anim_type=t;k.anim_delta=sp;d.anim_type=t;d.anim_delta=j.frames>1?j.cells_per_tick:d.anim_delta;};
       if(!kfs(L).length){const f=curFrame();
-        const k={framenum:f,frametype:0,pos:[320,240],uv0:[0,0,1,1],uv1:[0,0,1,1],quad:[-hw,hw,hw,-hw,-hh,-hh,hh,hh],texture_id:start,anim_type:j.frames>1?3:0,anim_delta:j.frames>1?j.cells_per_tick:"inf",rotation:0,color:[255,255,255,255],src_blend:5,dst_blend:6,stage_mode:0};
-        L.keys.push(k,zeroDelta(f));sel.key=0;}
+        const k={framenum:f,frametype:0,pos:[320,240],uv0:[0,0,1,1],uv1:[0,0,1,1],quad:[-hw,hw,hw,-hw,-hh,-hh,hh,hh],texture_id:start,anim_type:0,anim_delta:"inf",rotation:0,color:[255,255,255,255],src_blend:5,dst_blend:6,stage_mode:0};
+        const d=zeroDelta(f);setAnim(k,d);L.keys.push(k,d);sel.key=0;}
       else{const k=activeKf(L,curFrame());
-        if(k){k.texture_id=start;
-          if(j.frames>1){k.anim_type=3;k.anim_delta=j.cells_per_tick;}
-          else if(replace){k.anim_type=0;}}}});
+        if(k){k.texture_id=start;setAnim(k,deltaOf(L,k));}}});
     st(j.frames>1?("added "+j.frames+" cells ("+j.how+") to layer "+sel.layer+" at "+j.cells_per_tick+" cells a tick")
                  :("added "+j.name+" ("+j.w+"x"+j.h+") to layer "+sel.layer));}
   fetch("/textures").then(r=>r.json()).then(j=>{window.texlist=j;renderProps();});};

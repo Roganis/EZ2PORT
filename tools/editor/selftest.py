@@ -257,6 +257,10 @@ def run(c, a, tmp, theme, Image):
     subprocess.run([asset, "png", "--no-key", keyed, png], capture_output=True)
     check(Image.open(png).convert("RGB").getpixel((1, 1)) == (0, 0, 0),
           "clip drop: bg=white keys the white background to black (additive layers)")
+    # layer 0 is the clip's clear colour: a drop there is never drawn
+    code, doc = c.json("/clip")
+    check(code == 200 and len(doc["json"]["layers"][0]["keys"]) == 0,
+          "clip drop: layer 0 (the clear colour) is the editor's default selection")
     for n in j["names"]:
         f = os.path.join(theme, "system/title/titleloop", n.replace(".bmp", ".abm"))
         if os.path.exists(f):
