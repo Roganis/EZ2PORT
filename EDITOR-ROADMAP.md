@@ -229,6 +229,27 @@ missing, rather than "not a picture".
 * A sound role already took anything ffmpeg reads; a dropped video works
   there too (its audio track).
 
+### The clip editor's own drop (fixed 2026-09-17, from a user's GIF)
+
+Dropping a GIF on the clip preview "made a single blank texture": the drop
+went through clipedit's own Pillow-only `add_asset`, which took the first
+frame, appended it to the layer's texture list and pointed the active key
+at it - and Title.str's layers CYCLE 150 cells (`anim_type` 3), so one
+more cell on the end is never seen. Now:
+
+* the drop goes through decode.py like every other, so an ANIMATED file
+  (GIF, APNG, animated WebP, a video) becomes every one of its frames,
+  written as `<stem>0000.abm`.. and set as the layer's cells, with
+  `anim_delta` = the source's own speed (it is CELLS PER TICK: 100 ms a
+  frame at 60 Hz is 0.167);
+* a drop on a layer that cycles asks whether to REPLACE its cells or add
+  to them - one picture on a 150-cell layer is invisible otherwise;
+* a drop on a layer that draws ADDITIVELY (blend 2/1 or 2/2, where black
+  is the transparency) offers to key a white background out
+  (`decode.key_white`, a border flood fill, so white inside the subject
+  stays);
+* the preview drop takes several files or a folder too.
+
 ### Found on the way
 
 * **The mode select's countdown digits never loaded** (57b703b):
