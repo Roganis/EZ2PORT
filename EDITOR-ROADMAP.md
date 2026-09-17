@@ -17,7 +17,7 @@ LAYOUT, CLIPS and SOUNDS; never timers, flow, rules or words.
 | 4. text plates | DONE 2026-09-17: tools/editor/text.py, `/text`; `ez2asset plate` |
 | 5. theme as an object | DONE 2026-09-17: tools/editor/themes.py, `/themes` |
 | 6. scene parity | DONE 2026-09-17: boxes from the draw list, click / double-click, clip drop, thumbnails |
-| 7. sounds | open |
+| 7. sounds | DONE 2026-09-17: `ez2_ssf_from_wav` / `ez2_ssf_write`, `ez2asset from-wav / to-wav`, tools/editor/sounds.py |
 | 8. editor comfort | open |
 | 9. show me in the game | DONE 2026-09-17: composer launch / original below / hold-to-compare; the clip editor's "on: screen [launch]" |
 
@@ -139,6 +139,21 @@ record's clip in the editor. The sections panel lists the scene folder's
 clips with thumbnails, draggable onto a section row (a clip record at the
 current tick), and the selected record shows its clip's thumbnail. A
 record has no position, so there is nothing to drag on the picture.
+
+### Step 7 as built
+
+* The mixer plays 16-bit only, one or two channels (ezaudio.c
+  `mix_into`), so `ez2_ssf_from_wav` converts rather than copies: PCM
+  8/16/24/32-bit, float 32/64, WAVE_FORMAT_EXTENSIBLE, the first two
+  channels of more; a compressed WAV is refused with a reason (tested in
+  test_audio). Anything else a user drops (mp3, ogg, flac, ADPCM) goes
+  through the system ffmpeg to PCM first.
+* The tree's sound nodes play in the page (`/sound` serves a WAV,
+  `ez2asset to-wav`), download, import, reset; the composer's sound roles
+  take a drop and play.
+* Checked in the game: a corrupt `start.ssf` in a theme drops the title's
+  start sound, so the theme's copy is the one read - and that silence is
+  now logged (`ezSoundLoad: FILE: reason`), which it never was.
 
 ### Step 5 as built
 

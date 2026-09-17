@@ -546,13 +546,16 @@ function rows(){
     for(const k of ["x","y"]){const c=td();if(!r.movable)continue;const i=document.createElement("input");i.className="n";i.type="number";
       i.value=r.has_xy?r[k]:"";i.placeholder=r.absolute&&boxes[r.section]?boxes[r.section].anchor[k==="x"?0:1]:"0";
       i.onchange=()=>{const o={};o[k]=i.value===""?null:i.value;save(r.section,o);};c.appendChild(i);}
-    const act=td();if(r.theme_keys.length){const b=document.createElement("button");b.textContent="reset";b.title="drop the theme's values for this role";b.onclick=()=>reset(r.section);act.appendChild(b);}
+    const act=td();
+    if(r.kind==="sound"&&r.path&&!r.pattern){const b=document.createElement("button");b.textContent="▶";b.title="play it (the theme's copy when it has one)";
+      b.onclick=()=>new Audio("/sound?path="+encodeURIComponent(r.file||r.path)+"&t="+Date.now()).play();act.appendChild(b);}
+    if(r.theme_keys.length){const b=document.createElement("button");b.textContent="reset";b.title="drop the theme's values for this role";b.onclick=()=>reset(r.section);act.appendChild(b);}
     tr.onclick=e=>{if(e.target.tagName==="INPUT"||e.target.tagName==="BUTTON")return;select(r.section);draw();};
     if(r.kind==="texture"||r.kind==="sound"){
       tr.ondragover=e=>{e.preventDefault();tr.classList.add("drop");};tr.ondragleave=()=>tr.classList.remove("drop");
       tr.ondrop=async e=>{e.preventDefault();tr.classList.remove("drop");const f=e.dataTransfer.files[0];if(!f)return;
         if(!r.path||r.pattern){alert("this role names several files ("+r.path+") - pick one in the tree to replace");return;}
-        status("importing...");const q="/import?path="+encodeURIComponent(r.file||r.path)+"&name="+encodeURIComponent(f.name);
+        status("importing...");const q=(r.kind==="sound"?"/sound/import?path=":"/import?path=")+encodeURIComponent(r.file||r.path)+"&name="+encodeURIComponent(f.name);
         const res=await fetch(q,{method:"POST",body:await f.arrayBuffer()});const t=await res.text();status("");
         if(!res.ok){alert(t);return;}$("msg").textContent=t;await shoot(true);};}
     tb.appendChild(tr);});
