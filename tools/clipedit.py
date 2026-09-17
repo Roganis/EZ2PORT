@@ -38,8 +38,14 @@ scene folder's clips, and the preview at any second from `ez2bga`. Save
 writes `<theme>/<game path>.scr.json`, which the port plays in the scene's
 place (its clips stay the game's, beside the original).
 
-No dependency beyond Python 3 and a browser (Pillow only for the drop of a
-picture): the page is served by this script, the conversions are
+THE OTHER PAGES (EDITOR-ROADMAP.md, tools/editor/): the game tree at
+/?pick=1 (export / import / reset per texture, zips per node, flipbooks,
+movies, sounds), the screen composer at /screen?screen=NAME, the text
+plates at /text, the themes at /themes. `tools/editor/selftest.py` drives
+them all against the real game on a throwaway theme.
+
+No dependency beyond Python 3 and a browser (Pillow for pictures, the
+system ffmpeg for video and non-WAV audio): the page is served by this script, the conversions are
 `ez2asset to-json / from-json`, the preview is `ez2bga --serve`. Nothing here reads or writes the game tree - only the
 theme's folder and a scratch folder for previews of unsaved edits.
 """

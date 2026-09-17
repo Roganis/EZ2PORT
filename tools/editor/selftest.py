@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""selftest.py - the theme editor's routes, end to end, against the real game.
+
+SPDX-License-Identifier: GPL-3.0-or-later
+Part of the EZ2DECOMP port. See ../../LICENSE.
+
+    tools/editor/selftest.py --root "<game root>" [--port 8799] [--keep]
+
+Starts tools/clipedit.py headless on a THROWAWAY theme (and a throwaway
+config folder, so settings.ini and the user's themes are never touched),
+then drives every page's routes the way the pages do and checks the
+answers: the composer (roles, shot, boxes, a move, refusals, reset), the
+texture round trip (pixel-identical), a flipbook from a video, a still, a
+movie, a text restyle, a sound, the themes page, a scene's boxes. Exit 0
+when everything held. Needs build/ez2play, ez2bga, ez2asset, Pillow and
+ffmpeg. NOTHING THIS WRITES MAY BE COMMITTED: it is the user's game data.
+"""
+import argparse
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PORT = os.path.dirname(os.path.dirname(HERE))
+FAILS = []
+
+
+def check(ok, what):
+    print(("ok    " if ok else "FAIL  ") + what)
+    if not ok:
+        FAILS.append(what)
+
+
+class Client:
+    def __init__(self, port):
+        self.base = "http://127.0.0.1:%d" % port
+
+    def req(self, path, body=None, method=None):
+        data = body if isinstance(body, (bytes, type(None))) else json.dumps(body).encode()
+        r = urllib.request.Request(self.base + path, data=data,
+                                   method=method or ("POST" if data is not None else "GET"))
+        try:
+            with urllib.request.urlopen(r, timeout=180) as f:
+                return f.status, f.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+
+    def json(self, path, body=None, method=None):
+        code, data = self.req(path, body, method)
+        return code, (json.loads(data) if code == 200 else data.decode("utf-8", "replace"))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--root", default=os.environ.get("EZ2_ROOT"))
+    ap.add_argument("--port", type=int, default=8799)
+    ap.add_argument("--keep", action="store_true", help="keep the scratch folder")
+    a = ap.parse_args()
+    if not a.root:
+        sys.exit("selftest: --root or EZ2_ROOT")
+    from PIL import Image
+
+    tmp = tempfile.mkdtemp(prefix="editor_selftest_")
+    xdg = os.path.join(tmp, "xdg")
+    theme = os.path.join(xdg, "ez2port", "themes", "selftest")
+    os.makedirs(theme)
+    with open(os.path.join(theme, "theme.ini"), "w") as f:
+        f.write("[Theme]\nName = selftest\n")
+    env = dict(os.environ, XDG_CONFIG_HOME=xdg, SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy")
+    srv = subprocess.Popen([sys.executable, os.path.join(PORT, "tools", "clipedit.py"), "--root", a.root,
+                            "--theme", theme, "--no-browser", "--port", str(a.port)],
+                           env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    c = Client(a.port)
+    try:
+        for _ in range(50):
+            try:
+                if c.req("/ping")[0] == 200:
+                    break
+            except OSError:
+                time.sleep(0.2)
+        run(c, a, tmp, theme, Image)
+    finally:
+        srv.terminate()
+        try:
+            srv.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            srv.kill()
+        if not a.keep:
+            shutil.rmtree(tmp, ignore_errors=True)
+    print("%s (%d failed)" % ("FAILED" if FAILS else "all passed", len(FAILS)))
+    return 1 if FAILS else 0
+
+
+def run(c, a, tmp, theme, Image):
+    # ---- step 1: the composer
+    code, roles = c.json("/screen/roles?screen=mode")
+    check(code == 200 and any(r["section"] == "texture.bg_grad" and r["absolute"] for r in roles["roles"]),
+          "composer: the mode select's roles, bg_grad absolute")
+    code, shot = c.req("/screen/shot?screen=mode&theme=1")
+    check(code == 200 and shot[:2] == b"BM", "composer: a shot")
+    code, boxes = c.json("/screen/boxes?screen=mode&theme=1")
+    check(code == 200 and boxes.get("texture.bg_grad", {}).get("anchor") == [0, 100], "composer: bg_grad drawn at 0,100")
+    code, _ = c.json("/screen/save?screen=mode", {"texture.bg_grad": {"x": 10, "y": 140}})
+    code2, boxes = c.json("/screen/boxes?screen=mode&theme=1")
+    check(code == 200 and boxes.get("texture.bg_grad", {}).get("anchor") == [10, 140], "composer: a move lands in the port")
+    check(c.req("/screen/save?screen=mode", {"phase.1": {"x": 1}})[0] == 400, "composer: a non-role refused")
+    check(c.req("/screen/save?screen=mode", {"texture.bg_grad": {"blend": 1}})[0] == 400, "composer: a non-art key refused")
+    check(c.req("/screen/save?screen=mode", {"clip.layout": {"anchor": "canvas"}})[0] == 400, "composer: canvas anchor refused")
+    c.json("/screen/reset?screen=mode", {"section": "texture.bg_grad"})
+    check(not os.path.exists(os.path.join(theme, "screens", "modeselect.ini")), "composer: reset leaves no empty copy")
+    code, of = c.json("/screen/of?path=system/title/logo/logo.str")
+    check(code == 200 and any(s["name"] == "title" for s in of), "composer: the title reaches its logo clip")
+
+    # ---- step 2: textures
+    t = "system/title/logo/ez2ac_logo.abm"
+    code, png = c.req("/download?path=" + t)
+    check(code == 200 and png[:4] == b"\x89PNG", "textures: download")
+    code, msg = c.req("/import?path=%s&name=x.png" % t, png)
+    check(code == 200, "textures: import (%s)" % msg.decode()[:60])
+    mine = os.path.join(tmp, "a.png")
+    orig = os.path.join(tmp, "b.png")
+    asset = os.path.join(PORT, "build", "ez2asset")
+    subprocess.run([asset, "png", "--no-key", os.path.join(theme, "system/title/logo/ez2ac_logo.abm"), mine], capture_output=True)
+    subprocess.run([asset, "png", "--no-key", os.path.join(a.root, t), orig], capture_output=True)
+    from PIL import ImageChops
+    check(os.path.exists(mine) and ImageChops.difference(Image.open(mine).convert("RGB"),
+                                                           Image.open(orig).convert("RGB")).getbbox() is None,
+          "textures: an unchanged export re-imports pixel-identical")
+    small = io.BytesIO()
+    Image.new("RGB", (10, 10)).save(small, "PNG")
+    check(c.req("/import?path=%s&name=s.png" % t, small.getvalue())[0] == 400, "textures: a wrong size refused")
+    check(c.req("/import?path=system/nope.bmp&name=s.png", small.getvalue())[0] == 400, "textures: a new file refused")
+    code, zdata = c.req("/download.zip", {"clips": ["system/title/common/pressstart.str"], "name": "t"})
+    import zipfile
+    readme = zipfile.ZipFile(io.BytesIO(zdata)).read("README.txt").decode() if code == 200 else ""
+    check("pressstart_tex.abm" in readme and "additive" in readme.split("pressstart_tex.abm", 1)[1].split("\n")[0],
+          "textures: a zip whose README marks the additive layer")
+    c.req("/reset?path=" + t, b"")
+
+    # ---- step 3: flipbooks and movies
+    first = "system/title/titleloop/title0000.abm"
+    code, run = c.json("/run?first=" + first)
+    check(code == 200 and len(run) == 150, "flipbooks: the title loop is 150 frames")
+    vid = os.path.join(tmp, "v.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=30",
+                    "-t", "1", "-pix_fmt", "yuv420p", vid])
+    with open(vid, "rb") as f:
+        vdata = f.read()
+    code, msg = c.req("/import-run?first=%s&name=v.mp4" % first, vdata)
+    check(code == 200 and b"150 frames" in msg, "flipbooks: a video becomes the run")
+    still = io.BytesIO()
+    Image.new("RGB", (256, 512), (0, 90, 160)).save(still, "PNG")
+    code, msg = c.req("/still?first=%s&clip=system/title/titleloop/title.str&name=s.png" % first, still.getvalue())
+    check(code == 200 and b"layers" in msg, "flipbooks: a still rewrites the clip")
+    c.req("/reset-run?first=%s&clip=system/title/titleloop/title.str" % first, b"")
+    code, msg = c.req("/import-movie?path=system/modeselect/bg/Modeselect_BG.spv&name=v.mp4", vdata)
+    check(code == 200 and os.path.exists(os.path.join(theme, "system/modeselect/bg/Modeselect_BG.mp4")),
+          "flipbooks: a movie role takes a video")
+    c.req("/reset-movie?path=system/modeselect/bg/Modeselect_BG.spv", b"")
+
+    # ---- step 4: text
+    p = "system/SongSelect/Sortimage/category_01.abm"
+    code, plate = c.json("/text/plate?path=" + p)
+    check(code == 200 and plate["lines"] and plate["lines"][0]["key"] == "cat.hot", "text: a plate and its key")
+    line = dict(plate["lines"][0], face="bold", colour="80ffc0", align="left", x=4)
+    code, _ = c.json("/text/save?path=" + p, {"lines": [line]})
+    check(code == 200 and "cat.hot" in open(os.path.join(theme, "text", "manifest.ini")).read(), "text: a restyle saved")
+    check(c.req("/text/save?path=" + p, {"lines": [dict(line, key="cat.cool")]})[0] == 400, "text: other words refused")
+    code, pv = c.req("/text/preview?path=%s&scale=2" % p, b"")
+    check(code == 200 and pv[:4] == b"\x89PNG", "text: preview renders")
+    c.req("/text/reset?path=" + p, b"")
+
+    # ---- step 5: themes
+    code, d = c.json("/themes/diff")
+    check(code == 200 and d["orphans"] == 0, "themes: the diff, no orphans")
+    code, card = c.json("/themes/card")
+    check(code == 200 and card["data_version"] > 0, "themes: the data's GameVersion")
+    code, data = c.req("/themes/export")
+    check(code == 200 and data[:2] == b"PK", "themes: export")
+    check(c.req("/themes/remove?path=../settings.ini", b"")[0] == 400, "themes: a path out of the theme refused")
+
+    # ---- step 7: sounds
+    wav = os.path.join(tmp, "s.wav")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=0.3", "-c:a", "pcm_s24le", wav])
+    with open(wav, "rb") as f:
+        code, msg = c.req("/sound/import?path=system/title/start.wav&name=s.wav", f.read())
+    check(code == 200 and os.path.exists(os.path.join(theme, "system/title/start.ssf")), "sounds: a WAV imported")
+    code, back = c.req("/sound?path=system/title/start.wav")
+    check(code == 200 and back[:4] == b"RIFF", "sounds: played back as WAV")
+    c.req("/sound/reset?path=system/title/start.wav", b"")
+
+    # ---- step 6: a scene
+    scenes = sorted(d for d in os.listdir(os.path.join(a.root, "bg")) if os.path.isdir(os.path.join(a.root, "bg", d)))
+    scr = None
+    for s in scenes:
+        for f in os.listdir(os.path.join(a.root, "bg", s)):
+            if f.lower().endswith(".scr"):
+                scr = "bg/%s/%s" % (s, f)
+                break
+        if scr:
+            break
+    if scr:
+        c.req("/open", {"path": scr})
+        c.req("/preview?frame=600", b"")
+        code, sb = c.json("/boxes?frame=600", b"")
+        check(code == 200 and isinstance(sb, list) and all("record" in b for b in sb), "scenes: boxes by section and record")
+
+    code, d = c.json("/themes/diff")
+    check(code == 200 and [f["path"] for f in d["files"]] == ["theme.ini"], "every reset left only the card")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
