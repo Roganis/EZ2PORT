@@ -15,7 +15,7 @@ LAYOUT, CLIPS and SOUNDS; never timers, flow, rules or words.
 | 2. texture round-trip | DONE 2026-09-17: tools/editor/textures.py (`/download`, `/download.zip`, `/import`, `/reset`) |
 | 3. flipbooks and video | DONE 2026-09-17: tools/editor/flipbooks.py (`/import-run`, `/still`, `/import-movie`, resets) |
 | 4. text plates | open (the loader half is done, see P) |
-| 5. theme as an object | open |
+| 5. theme as an object | DONE 2026-09-17: tools/editor/themes.py, `/themes` |
 | 6. scene parity | open |
 | 7. sounds | open |
 | 8. editor comfort | open |
@@ -111,12 +111,37 @@ reports "manifest: ... reloaded while the screen was up". "original below"
 and "hold: original" compare. The clip editor's bar lists the screens that
 reach the open clip (`/screen/of`), each a composer link and a launch.
 
+### Step 5 as built
+
+* `/themes`: the themes folder (beside settings.ini, or the one the
+  current theme sits in), which one the editor writes into ("edit"
+  switches it live - both renderers restart, the tree and the shots are
+  dropped, the open clip is re-read from the new theme) and which one the
+  game plays ("play it" puts it first on settings.ini's `Themes=` line -
+  added beyond the draft, since the editor is where a theme is chosen).
+* The diff lists every theme file with what it stands for - a game file
+  in any of its spellings (`.json` over `.str`, `.dds`/`.abm`/`.bmp`,
+  `.mp4` over `.spv`, `.wav`/`.ssf`), a port manifest, text styles, a font
+  - and flags an ORPHAN, a file that changes nothing (a mistyped folder).
+  Reset removes one (never the card, never outside the theme).
+* The card is edited in place; the data's GameVersion comes from the new
+  `ez2asset gameversion ROOT --exe EXE` (what ez2play reads), and the page
+  warns when the card would get the theme refused.
+* Export zips the folder under its own name; import unpacks a zip that has
+  a card into the themes folder under the zip's top folder, refuses paths
+  that leave it, treats a folder of the same name in any case as the same
+  one, and asks before replacing.
+
 ### Found on the way
 
 * **The mode select's countdown digits never loaded** (57b703b):
   `screen_texture_open` dropped the argument whenever the manifest named
   the role, so `Time_%d.bmp` was opened literally. Fixed in screens.c, both
   at open and in the hot-reload tick.
+* **A card whose section is `[Theme]` was ignored entirely** -
+  `ez2_theme_read_info` compared `[theme]` case-sensitively, and both
+  clipedit.sh and gen.py write `[Theme]`, so every such theme showed its
+  folder name and skipped the GameVersion gate. Now any case.
 * Shots come at the window's size (1024x768 here), the draw list in canvas
   pixels (640x480); the page shows the picture at 640x480.
 
