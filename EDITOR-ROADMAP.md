@@ -264,6 +264,32 @@ both - on a fresh layer the delta was left at 0 and the layer stood still.
 Checked in the editor: the cells advance one per six ticks for a 100 ms
 GIF, which is its own 10 fps.
 
+### Dragging a sprite was 3 fps, and why (2026-09-17)
+
+Every edit re-posted the clip and the renderer RE-OPENED it, re-reading and
+re-uploading every cell: Title.str is 450 of them and **310 ms a frame**.
+Three changes, measured on that clip:
+
+* **A reload keeps the textures it already has** (`section_adopt_textures`,
+  scene/bga.c): a cell whose layer, name and source rect are unchanged
+  moves its handle to the new section. `ez2bga --serve` now treats `open`
+  of the SAME path as a reload. **310 ms -> 5-8 ms**, and the picture is
+  byte-identical to a fresh open.
+* **A drag takes the playback shortcuts**: the JPEG (18 KB) instead of the
+  1.2 MB BMP, no second round trip for the boxes (the dragged quad is moved
+  locally), no property-panel rebuild. All of it is restored on mouseup.
+* A 20-step drag now serves 18 frames in 428 ms, against roughly 3 a second
+  before.
+
+**And the reload was rendering BLACK all along.** `clip_reload` initialised
+the player against a LOCAL `Section` and then copied the struct into place,
+leaving `play.clip` - which strplay.h says must outlive the player -
+pointing at a dead stack frame; it now uses `section_move`, which re-points
+it (as the scene's own path always did). The editor never hit it because it
+always did a full open; **the inspector's hot reload of a `.str` in a
+running game did** - that is what a clip reloaded mid-screen was drawing
+with.
+
 ### Found on the way
 
 * **The mode select's countdown digits never loaded** (57b703b):
