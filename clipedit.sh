@@ -89,6 +89,27 @@ for t in ez2bga ez2asset; do
 done
 command -v python3 >/dev/null || fail "python3 is needed"
 
+# ALREADY RUNNING? Open that one instead of failing on the bound port.
+# (Before this a second launch died with a Python traceback, "Address
+# already in use" - EDITOR-ROADMAP.md Q1.)
+PORT="${EZ2_EDITOR_PORT:-8765}"
+prev=""
+for a in "$@"; do
+    [ "$prev" = "--port" ] && PORT="$a"
+    prev="$a"
+done
+if command -v curl >/dev/null &&
+   curl -s -m 1 "http://127.0.0.1:$PORT/theme" >/dev/null 2>&1; then
+    echo "clipedit: already running on http://127.0.0.1:$PORT/"
+    case " $* " in
+        *" --no-browser "*) ;;
+        *) command -v xdg-open >/dev/null && xdg-open "http://127.0.0.1:$PORT/" >/dev/null 2>&1 & ;;
+    esac
+    exit 0
+fi
+
 # --auto-exit: from a desktop entry nothing else would ever end the server;
-# it stops 30 s after the last page closes (the pages ping every 5 s)
-exec python3 "$HERE/tools/clipedit.py" --root "$ROOT" --theme "$THEME" --auto-exit 30 "$@"
+# it stops when no page has pinged for ten minutes (the pages ping every
+# 5 s). Thirty seconds was too short: closing the tab to look something up
+# and coming back found a dead link.
+exec python3 "$HERE/tools/clipedit.py" --root "$ROOT" --theme "$THEME" --auto-exit 600 "$@"

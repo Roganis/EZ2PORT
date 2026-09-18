@@ -21,7 +21,7 @@ import shutil
 import subprocess
 import tempfile
 
-from . import common
+from . import common, textures
 
 
 def game_sound(state, rel):
@@ -72,6 +72,7 @@ def import_sound(state, rel, name, data):
         with open(src, "wb") as f:
             f.write(data)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
+        textures.rotate(dst)                    # keep what it overwrites (Q8)
         r = subprocess.run([state.asset, "from-wav", src, dst], capture_output=True, text=True)
         how = ""
         if r.returncode != 0:
@@ -103,8 +104,10 @@ def reset(state, rel):
     for e in (".ssf", ".wav"):
         f = common.resolve_ci(state.theme, base + e)
         if f:
-            os.unlink(f)
-            gone.append(os.path.relpath(f, state.theme))
+            for p in [f] + ["%s.bak%d" % (f, i) for i in (1, 2, 3)]:
+                if os.path.exists(p):
+                    os.unlink(p)
+                    gone.append(os.path.relpath(p, state.theme))
     return gone
 
 
@@ -131,11 +134,11 @@ def handle(h, state, method, u):
         files = common.read_upload(h, q.get("name", "sound.wav"))
         msg, err = import_sound(state, rel, files[0][0], files[0][1])
         if msg:
-            state._tree = None
+            textures.invalidate(state, [rel])
         h.send(400 if err else 200, err or msg)
     elif method == "POST" and p == "/sound/reset":
         gone = reset(state, rel)
-        state._tree = None
+        textures.invalidate(state, [rel])
         h.send(200, "removed: " + (", ".join(gone) or "nothing"))
     else:
         h.send(404, "not here")

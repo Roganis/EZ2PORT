@@ -33,6 +33,14 @@ from . import common, decode
 
 import hdpack  # noqa: E402  write_abm32, write_abm24
 
+
+def rotate(path):
+    """Keep the theme's previous version of a file an import overwrites
+    (Q8): `reset` only goes back to the GAME's, so a second import used to
+    bury the first beyond recovery. clipedit.rotate_backups does the work."""
+    import clipedit
+    clipedit.rotate_backups(path)
+
 TEX_EXT = (".abm", ".bmp", ".dds")
 ADDITIVE = {(2, 2), (5, 2)}
 MASK = {(9, 6)}
@@ -156,6 +164,7 @@ def import_picture(state, rel, data, name="", fit=None):
         w, h = im.size
     if (w, h) == (gw, gh):
         dst = base + os.path.splitext(drel)[1]
+        rotate(dst)
         if bpp == 32:
             hdpack.write_abm32(dst, im.tobytes(), w, h)
             kind = "32-bit with its alpha"
@@ -167,6 +176,7 @@ def import_picture(state, rel, data, name="", fit=None):
             kind = "24-bit on black"
     else:
         dst = base + ".dds"
+        rotate(dst)
         fd, tmp = tempfile.mkstemp(suffix=".abm", dir=state.scratch)
         os.close(fd)
         hdpack.write_abm32(tmp, im.tobytes(), w, h)
@@ -217,22 +227,29 @@ def import_any(state, rel, name, data, fit=None):
 
 
 def reset(state, rel):
+    """The theme's copy of a texture, and the backups of it: "reset" says
+    the theme no longer carries this file, and a theme is a DIFF (decision
+    11) - a stray `.bak` would ride along in the exported zip."""
     gone = []
     for f in theme_files(state, rel):
-        os.unlink(f)
-        gone.append(os.path.relpath(f, state.theme))
+        for p in [f] + ["%s.bak%d" % (f, i) for i in (1, 2, 3)]:
+            if os.path.exists(p):
+                os.unlink(p)
+                gone.append(os.path.relpath(p, state.theme))
     return gone
 
 
-def invalidate(state):
-    state._tree = None
+def invalidate(state, paths=None):
+    """A theme write happened. `paths` are the GAME paths it touched: their
+    thumbnails go and the tree is re-badged (milliseconds). None means "no
+    idea" - a theme switch, an import zip - and wipes both (O2)."""
+    state._tree_dirty = True
+    if paths is None:
+        state._tree = None
     c = getattr(state, "composer", None)
     if c:
         c.touch()
-    thumbs = os.path.join(state.scratch, "thumbs")
-    if os.path.isdir(thumbs):
-        for f in os.listdir(thumbs):
-            os.unlink(os.path.join(thumbs, f))
+    state.drop_thumbs(paths)
 
 
 def zip_export(state, paths, clips):
@@ -326,12 +343,13 @@ def handle(h, state, method, u):
         msg, err = "\n".join(msgs), "\n".join(errs) if errs and not msgs else ""
         if errs and msgs:
             msg += "\nNOT imported:\n" + "\n".join(errs)
+        touched = [rel] if len(files) == 1 else None
         if msg:
-            invalidate(state)
+            invalidate(state, touched)
         h.send(400 if err else 200, err or msg)
     elif method == "POST" and p == "/reset":
         gone = reset(state, rel)
-        invalidate(state)
+        invalidate(state, [rel])
         h.send(200, json.dumps({"removed": gone}), "application/json")
     else:
         h.send(404, "not here")

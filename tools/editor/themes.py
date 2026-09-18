@@ -8,6 +8,7 @@ Part of the EZ2DECOMP port. See ../../LICENSE.
     GET  /themes/list            the themes folder: [{dir, name, version, author, current, playing}]
     GET  /themes/diff            every file of the current theme against the game
     POST /themes/remove?path=REL one theme file deleted (a reset)
+    POST /themes/restore?path=REL a `.bak1..3` put back over the file it backs up
     GET  /themes/card            the card, and the data's GameVersion
     POST /themes/card            {Name, Version, Author, Description, GameVersion}
     GET  /themes/export          the theme folder as a zip
@@ -138,6 +139,9 @@ def counterpart(state, rel):
         return "font", "(a face text/manifest.ini may name)"
     if low in ("theme.ini", "mod.ini"):
         return "card", "-"
+    if re.search(r"\.bak[123]$", low):
+        # what a save or an import overwrote (clipedit.rotate_backups)
+        return "backup", rel[:rel.rfind(".bak")]
     base, ext = os.path.splitext(rel)
     cands = [rel]
     if ext.lower() == ".json":
@@ -188,6 +192,10 @@ def remove(state, rel):
     if not p or not os.path.isfile(p) or rel.lower() in ("theme.ini", "mod.ini"):
         return "not a removable theme file: %s" % rel
     os.unlink(p)
+    for i in (1, 2, 3):                     # and what it backed up (Q2/Q8)
+        b = "%s.bak%d" % (p, i)
+        if os.path.exists(b):
+            os.unlink(b)
     d = os.path.dirname(p)
     while d != os.path.abspath(state.theme) and os.path.isdir(d) and not os.listdir(d):
         os.rmdir(d)
@@ -201,7 +209,8 @@ def export_zip(state):
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for dp, dn, fn in os.walk(state.theme):
             for f in fn:
-                if f.endswith(".tmp"):
+                # the editor's own scratch: a backup is not part of the theme
+                if f.endswith(".tmp") or re.search(r"\.bak[123]$", f.lower()):
                     continue
                 full = os.path.join(dp, f)
                 z.write(full, top + "/" + os.path.relpath(full, state.theme).replace(os.sep, "/"))
@@ -320,10 +329,32 @@ def handle(h, state, method, u):
         common.send_json(h, {"dir": themes_dir(state), "themes": list_themes(state)})
     elif method == "GET" and p == "/themes/diff":
         common.send_json(h, diff(state))
+    elif method == "POST" and p == "/themes/restore":
+        rel = q.get("path", "")
+        src = safe_join(state.theme, rel)
+        if not src or not os.path.isfile(src) or not re.search(r"\.bak[123]$", rel.lower()):
+            h.send(400, "not a backup of this theme: %s" % rel)
+            return True
+        dst = src[:src.rfind(".bak")]
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        from . import textures
+        # READ IT FIRST: the rotation below shifts bak1->bak2->bak3, which
+        # would move the file out from under this copy
+        with open(src, "rb") as f:
+            data = f.read()
+        textures.rotate(dst)                    # the current one is kept too
+        with open(dst, "wb") as f:
+            f.write(data)
+        state._tree_dirty = True
+        state.drop_thumbs(None)
+        if getattr(state, "composer", None):
+            state.composer.touch()
+        h.send(200, "restored %s over %s" % (rel, os.path.relpath(dst, state.theme)))
     elif method == "POST" and p == "/themes/remove":
         err = remove(state, q.get("path", ""))
         if not err:
-            state._tree = None
+            state._tree_dirty = True
+            state.drop_thumbs([q.get("path", "")])
             if getattr(state, "composer", None):
                 state.composer.touch()
         h.send(400 if err else 200, err or "removed")
@@ -434,6 +465,8 @@ async function saveCard(){const b={};for(const k of ["Name","Version","Author","
 async function loadDiff(){const j=await (await fetch("/themes/diff")).json();$("sum").textContent=j.files.length+" files, "+kb(j.total)+(j.orphans?", "+j.orphans+" ORPHANS (change nothing)":"");
   const tb=$("rows");tb.innerHTML="";j.files.forEach(f=>{const tr=document.createElement("tr");if(f.kind==="orphan")tr.className="orphan";
     tr.innerHTML="<td></td><td></td><td></td><td></td><td></td>";tr.children[0].textContent=f.path;tr.children[1].textContent=f.kind;tr.children[2].textContent=f.for||"nothing in the game";tr.children[3].textContent=kb(f.size);
+    if(f.kind==="backup"){const rb=document.createElement("button");rb.textContent="restore";rb.title="put this earlier version back";
+      rb.onclick=async()=>{if(!confirm("restore "+f.path+" over "+f.for+"?"))return;if(await post("/themes/restore?path="+encodeURIComponent(f.path)))loadDiff();};tr.children[4].appendChild(rb);}
     if(f.kind!=="card"){const b=document.createElement("button");b.textContent="reset";b.title="delete the theme's file - back to the game's";b.onclick=async()=>{if(!confirm("delete "+f.path+" from the theme?"))return;if(await post("/themes/remove?path="+encodeURIComponent(f.path)))loadDiff();};tr.children[4].appendChild(b);}
     tb.appendChild(tr);});}
 async function newTheme(){const n=$("newname").value.trim();if(!n)return;if(await post("/themes/new",{name:n}))load();}
@@ -443,6 +476,14 @@ function imp(){const i=document.createElement("input");i.type="file";i.accept=".
   if(!r.ok){alert(t);return;}const j=JSON.parse(t);alert("imported "+j.files+" files into "+j.dir);loadThemes();};i.click();}
 function load(){loadThemes();loadCard();loadDiff();}
 load();
-setInterval(()=>fetch("/ping").catch(()=>{}),5000);
+/* Q1: the server can end (the idle exit, or Ctrl+C in its terminal). Say
+   so instead of letting every button fail silently. */
+function editorGone(on){let d=document.getElementById("gone");
+  if(!d){d=document.createElement("div");d.id="gone";
+    d.style.cssText="position:fixed;left:0;right:0;top:0;z-index:99;background:#7a1a1a;color:#fee;padding:6px 10px;font:13px system-ui,sans-serif";
+    d.textContent="the editor has ended - run ./clipedit.sh again, then reload this page";
+    document.body.appendChild(d);}
+  d.hidden=!on;}
+setInterval(()=>fetch("/ping").then(r=>editorGone(!r.ok)).catch(()=>editorGone(true)),5000);
 </script></body></html>
 """
