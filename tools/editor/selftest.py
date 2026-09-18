@@ -358,6 +358,14 @@ def run(c, a, tmp, theme, Image):
           "O1: a thumbnail burst does not stall the preview (%.0f ms alone, %.0f ms during)"
           % (alone, max(during) if during else -1))
 
+    # O8: a clip opens without its cells, and a thumbnail is one picture
+    c.req("/thumb?path=" + urllib.parse.quote(burst[0]))        # the thumb process is up
+    warm = [timed(c, "/thumb?path=" + urllib.parse.quote(p), None) for p in clips[4:8]]
+    check(warm and max(warm) < 200,
+          "O8: a clip thumbnail costs one picture, not the flipbook (max %.0f ms)" % max(warm))
+    t_open = timed(c, "/open", json.dumps({"path": "system/title/titleloop/Title.str"}).encode())
+    check(t_open < 300, "O8: opening a 450-cell clip is instant (%.0f ms)" % t_open)
+
     code, body, etag = c.etag("/tree")
     code2, body2, _ = c.etag("/tree", etag)
     check(code == 200 and code2 == 304 and not body2,

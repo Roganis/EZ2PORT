@@ -20,7 +20,7 @@ LAYOUT, CLIPS and SOUNDS; never timers, flow, rules or words.
 | 7. sounds | DONE 2026-09-17: `ez2_ssf_from_wav` / `ez2_ssf_write`, `ez2asset from-wav / to-wav`, tools/editor/sounds.py |
 | 8. editor comfort | DONE 2026-09-17: copy/paste, layer reorder, multi-select group move, onion skin, ease |
 | 9. show me in the game | DONE 2026-09-17: composer launch / original below / hold-to-compare; the clip editor's "on: screen [launch]" |
-| O. optimisation pass (O1-O8) | O1, O2 DONE 2026-09-18; O3-O8 TODO - see "Second round" below |
+| O. optimisation pass (O1-O8) | O1, O2, O8 DONE 2026-09-18; O3-O7 TODO - see "Second round" below |
 | Q. quality-of-life pass (Q1-Q8) | Q1, Q2, Q8 DONE 2026-09-18; Q3-Q7 TODO - see "Second round" below |
 
 ### P. What the steps needed from the port (landed first)
@@ -792,7 +792,31 @@ confirm naming the count). Prove: select three theme-badged textures,
 reset: the three theme files are gone, the badges cleared, nothing else
 touched (selftest can do this on its throwaway theme).
 
-**O8. Open a clip's cells as they are needed.** Measured: the first open
+**O8. DONE 2026-09-18. Open a clip's cells as they are needed.** Measured
+after: `open` of Title.str is **0.1 ms** (730 ms before), its first frame
+11.5 ms (it loads the two or three cells that frame draws) and the next
+3 ms; an ordinary clip thumbnail is **6 ms** where it was the whole
+flipbook. `tex[]` is now SPARSE - an unloaded cell is 0, `cap` is the
+bound everywhere (`draw_blit`, `free_section`, the offsets walk, the
+adoption), and `count` means only how far the sequential filler has
+walked. `load_cell(dir, over, s, L, t)` loads one cell by index;
+`section_ensure_cells` loads what the rows are about to draw and the draw
+steps one more in behind itself. Scenes keep their own prefetch.
+`ez2_bga_clip_load_all` is there for a tool that asks "does this clip
+RESOLVE?" (ez2bga --check), since "what did this frame need" is a
+different question.
+
+**AND THE BUG IT FOUND.** The five screen shots were compared pixel for
+pixel against the eager build, and the title and mode intro DIFFERED: a
+manifest's `cell.N =` override (`clip_store`) never set that cell's UV
+rect - it had been inheriting `{0,0,1,1}` from the eager load that filled
+the slot first. With nothing loaded there the UV was `{0,0,0,0}` and the
+quad sampled nothing, so the mode plate ("5K ONLY") and the title's
+version plate drew empty. `clip_store` sets the UV itself now. Worth
+keeping in mind: the draw list said the texture WAS drawn, so only the
+picture comparison caught it.
+
+**O8 (original note).** Measured: the first open
 of Title.str costs **~730 ms** because every one of its 450 cells is read
 and uploaded before the first frame is drawn - and `State.thumb` makes the
 thumbnail process do the same for EVERY clip it is asked about, which is

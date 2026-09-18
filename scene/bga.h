@@ -177,6 +177,10 @@ void ez2_bga_clip_free(ez2_bga_clip *c);
  * of them loaded. A blank frame is usually a missing texture rather than a
  * bad parse and the two look identical, so the tools report this. */
 void ez2_bga_clip_textures(const ez2_bga_clip *c, int *have, int *want);
+/* Load every cell at once (a clip loads them as it draws them - O8). For a
+ * tool that reports whether the clip RESOLVES rather than what one frame
+ * used. Returns 0 only when the layer arrays could not be made. */
+int  ez2_bga_clip_load_all(ez2_bga_clip *c);
 
 /* ---- a LOOPING video backdrop, for the interactive screens ---------------
  *

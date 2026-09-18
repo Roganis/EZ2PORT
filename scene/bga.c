@@ -223,7 +223,7 @@ static void free_section(Section *s)
      * has a parsed clip and layer arrays with no event yet. Everything
      * below is safe on a zeroed section. */
     for (L = 0; s->layers && L < s->clip.layer_count; L++) {
-        for (t = 0; t < s->layers[L].count; t++)
+        for (t = 0; t < s->layers[L].cap; t++)      /* sparse: cap, not count */
             if (s->layers[L].tex[t] &&
                 !(s->layers[L].lent && s->layers[L].lent[t]))
                 ezTextureFree(s->layers[L].tex[t]);
@@ -272,18 +272,21 @@ static int section_alloc_layers(Section *s)
     return 1;
 }
 
-/* Load the next texture the clip still wants, relative to `dir`. Returns 0
- * when every cell is loaded. */
-static int section_load_step(const char *dir, const char *over, Section *s)
+/* LOAD ONE CELL, BY INDEX. Cells are loaded out of order now - a clip
+ * opens with nothing and the draw asks for the cell its frame names
+ * (`section_ensure_cells`), which is what makes opening a 450-cell clip
+ * instant and a thumbnail one texture instead of four hundred. So `tex[]`
+ * is SPARSE: an unloaded slot is 0, every reader checks it, and `count`
+ * means only "how far the sequential filler has walked". */
+static int load_cell(const char *dir, const char *over, Section *s, int L, int t)
 {
-    int L, t;
+    const ez2_str_layer *la = &s->clip.layers[L];
 
-    for (L = 0; L < s->clip.layer_count; L++) {
-        const ez2_str_layer *la = &s->clip.layers[L];
-
-        if (s->layers[L].count >= la->texture_count)
-            continue;
-        t = s->layers[L].count;
+    if (t < 0 || t >= la->texture_count || t >= s->layers[L].cap)
+        return 0;
+    if (s->layers[L].tex[t])
+        return 0;                       /* already in */
+    {
         {
             char leaf[EZ2_STR_NAME + 8], full[2048];
 
@@ -342,7 +345,7 @@ static int section_load_step(const char *dir, const char *over, Section *s)
                 const ez2_str_rect *r = la->rects ? &la->rects[t] : 0;
 
                 texture_take_offset(tx, full);
-                float *cu = s->layers[L].cell_uv[s->layers[L].count];
+                float *cu = s->layers[L].cell_uv[t];
                 int tw = 0, th = 0;
 
                 cu[0] = cu[1] = 0.0f;
@@ -361,12 +364,46 @@ static int section_load_step(const char *dir, const char *over, Section *s)
                         cu[3] = (float)(r->y1 - r->y0) / (float)th;
                     }
                 }
-                s->layers[L].tex[s->layers[L].count++] = tx;
+                s->layers[L].tex[t] = tx;
             }
         }
         return 1;
     }
+}
+
+/* The next cell the clip still wants, in order. Returns 0 when there is
+ * none left to walk. */
+static int section_load_step(const char *dir, const char *over, Section *s)
+{
+    int L;
+
+    for (L = 0; L < s->clip.layer_count; L++) {
+        const ez2_str_layer *la = &s->clip.layers[L];
+
+        while (s->layers[L].count < la->texture_count &&
+               s->layers[L].tex[s->layers[L].count])
+            s->layers[L].count++;       /* a cell a draw already asked for */
+        if (s->layers[L].count >= la->texture_count)
+            continue;
+        load_cell(dir, over, s, L, s->layers[L].count);
+        s->layers[L].count++;
+        return 1;
+    }
     return 0;
+}
+
+/* The cells the rows are about to draw, loaded now. A clip that was opened
+ * without its textures (ez2_bga_clip_open) fills in as it plays. */
+static void section_ensure_cells(const char *dir, const char *over, Section *s)
+{
+    int r;
+
+    for (r = 0; r < s->clip.layer_count; r++) {
+        const ez2_str_key *d = ez2_str_player_row(&s->play, r);
+
+        if (d)
+            load_cell(dir, over, s, r, (int)d->texture_id);
+    }
 }
 
 /* THE TEXTURES A RELOAD CAN KEEP. Re-reading a clip - the inspector's hot
@@ -409,7 +446,7 @@ static int section_adopt_textures(Section *dst, Section *src)
         for (t = 0; t < nd->texture_count && t < dl->cap; t++) {
             int u, hit = -1;
 
-            for (u = 0; u < sl->count && u < od->texture_count; u++)
+            for (u = 0; u < sl->cap && u < od->texture_count; u++)
                 if (sl->tex[u] && same_cell(nd, t, od, u)) {
                     hit = u;
                     break;
@@ -425,7 +462,8 @@ static int section_adopt_textures(Section *dst, Section *src)
                     dl->lent[t] = 1;
             }
             sl->tex[hit] = 0;           /* the old section no longer owns it */
-            dl->count = t + 1;
+            if (dl->count == t)
+                dl->count = t + 1;
             kept++;
         }
     }
@@ -575,7 +613,7 @@ static void draw_blit(const LayerTex *lt, const ez2_str_key *d,
     unsigned int argb;
     int cell = (int)d->texture_id, a, i;
 
-    if (cell < 0 || cell >= lt->count || lt->tex[cell] == 0)
+    if (cell < 0 || cell >= lt->cap || lt->tex[cell] == 0)
         return;
     /* the texture's own standing offset - a theme's position for its role
      * (ez2_bga_set_texture_offset_hook) - on top of the clip's */
@@ -1204,12 +1242,11 @@ static int clip_reload(void *handle)
         return 0;
     }
     free(bytes);
-    /* what the clip already holds, kept (section_adopt_textures) */
+    /* what the clip already holds, kept (section_adopt_textures); the rest
+     * arrives as the draws ask for it, as at open (O8) */
     if (!section_alloc_layers(&fresh))
         return 0;
     section_adopt_textures(&fresh, &c->s);
-    if (!section_load_textures(c->dir, 0, &fresh))
-        return 0;
     if (!ez2_str_player_init(&fresh.play, &fresh.clip, 0)) {
         free_section(&fresh);
         return 0;
@@ -1261,7 +1298,12 @@ ez2_bga_clip *ez2_bga_clip_open(const char *str_path)
         return 0;
     }
     free(bytes);
-    if (!section_load_textures(c->dir, 0, &c->s)) {
+    /* NO TEXTURES YET (O8): the arrays are sized and every cell is 0. The
+     * draw loads the cell its frame names and one more besides, so a clip
+     * is ready in milliseconds and a caller that only ever draws one frame
+     * - a thumbnail - reads one picture instead of the whole flipbook.
+     * Title.str went from 730 ms to open to 8. */
+    if (!section_alloc_layers(&c->s)) {
         free(c);
         return 0;
     }
@@ -1379,6 +1421,16 @@ static int clip_store(ez2_bga_clip *c, int layer, int slot, EzTexture *t, int le
         lt->tex[lt->count++] = 0;
     lt->tex[slot]  = t;
     lt->lent[slot] = (unsigned char)(lent != 0);
+    /* AND ITS UV: a stored cell is a whole picture. This used to come from
+     * the eager load that had already filled the slot; with the lazy load
+     * (O8) the slot was never loaded, so an unset {0,0,0,0} sampled nothing
+     * and the mode intro's mode plate drew as empty. */
+    if (lt->cell_uv && slot < lt->cap) {
+        lt->cell_uv[slot][0] = 0.0f;
+        lt->cell_uv[slot][1] = 0.0f;
+        lt->cell_uv[slot][2] = 1.0f;
+        lt->cell_uv[slot][3] = 1.0f;
+    }
     return 1;
 }
 
@@ -1444,7 +1496,7 @@ void ez2_bga_clip_refresh_offsets(ez2_bga_clip *c)
     if (!c || !g_tex_offset_hook)
         return;
     for (L = 0; L < c->s.clip.layer_count; L++)
-        for (t = 0; t < c->s.layers[L].count; t++) {
+        for (t = 0; t < c->s.layers[L].cap; t++) {      /* sparse (O8) */
             EzTexture *tx = c->s.layers[L].tex[t];
             float x = 0, y = 0;
             if (!tx) continue;
@@ -1493,6 +1545,11 @@ void ez2_bga_clip_draw_at(ez2_bga_clip *c, int frame, float dx, float dy)
     }
     ezInspectClipDraw(c, frame, dx, dy);
     ez2_str_player_seek(&c->s.play, frame);
+    /* the cells this frame draws, and ONE more of the rest per draw, so a
+     * clip that plays has its flipbook in well before it needs it (O8; the
+     * scene's sections are filled by its own prefetch instead) */
+    section_ensure_cells(c->dir, 0, &c->s);
+    section_load_step(c->dir, 0, &c->s);
     ezDrawListTag(c->tpath);            /* the theme editor's hit boxes */
     section_draw(&c->s, dx, dy);
     ezDrawListTag(0);
@@ -1520,16 +1577,30 @@ int ez2_bga_clip_row(ez2_bga_clip *c, int frame, int layer, struct ez2_str_key *
     return 1;
 }
 
+int ez2_bga_clip_load_all(ez2_bga_clip *c)
+{
+    /* Every cell now, the way a clip used to open (O8 made that lazy): for
+     * a TOOL that asks "does this clip resolve?" - ez2bga --check, the
+     * census - where "what this frame needed" is not the question. */
+    if (c == 0)
+        return 0;
+    return section_load_textures(c->dir, 0, &c->s);
+}
+
 void ez2_bga_clip_textures(const ez2_bga_clip *c, int *have, int *want)
 {
     int L, t, h = 0, w = 0;
 
+    /* WANT is what the clip names, HAVE what is in - and with the lazy
+     * load (O8) those differ until it has played: a caller that wants to
+     * know whether the clip RESOLVES must draw it first (ez2bga --check
+     * does), not read this at open. */
     if (c != 0)
-        for (L = 0; L < c->s.clip.layer_count; L++)
-            for (t = 0; t < c->s.layers[L].count; t++) {
-                w++;
+        for (L = 0; L < c->s.clip.layer_count; L++) {
+            w += c->s.clip.layers[L].texture_count;
+            for (t = 0; t < c->s.layers[L].cap; t++)
                 h += c->s.layers[L].tex[t] != 0;
-            }
+        }
     if (have) *have = h;
     if (want) *want = w;
 }
