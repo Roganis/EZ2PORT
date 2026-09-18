@@ -715,6 +715,18 @@ the game data, Pillow or ffmpeg is missing rather than a failure. Checked
 both ways: with `EZ2_ROOT` it passes, without it the suite says
 "editor_selftest (Skipped)".
 
+Two things the first attempt got wrong, both caught by running check.sh
+rather than ctest alone:
+* **CMake's `find_package(Python3)` picked the wrong interpreter** - a
+  `~/.local/bin/python3.11` with no Pillow, ahead of the `/usr/bin/python3`
+  that has it - so the test skipped itself on every run while claiming to
+  be there. CMakeLists now ASKS each candidate whether it can `import PIL`
+  and takes the first that can.
+* **It must not run in the cross build.** check.sh runs the whole suite a
+  second time as Windows binaries under wine; the editor is a HOST tool and
+  a Linux python driving `.exe` tools directly cannot work. `if(NOT
+  CMAKE_CROSSCOMPILING)`.
+
 **O7 (original note).** Add to CMakeLists.txt beside
 `title_screen`: `add_test(NAME editor_selftest COMMAND python3
 ${CMAKE_CURRENT_SOURCE_DIR}/tools/editor/selftest.py --root $ENV{EZ2_ROOT}

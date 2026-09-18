@@ -653,7 +653,24 @@ set_tests_properties(str_scr_roundtrip PROPERTIES
   PASS_REGULAR_EXPRESSION "roundtrip: ok"
   FAIL_REGULAR_EXPRESSION "roundtrip: FAIL")
 
-find_package(Python3 COMPONENTS Interpreter QUIET)   # for the editor's selftest
+# THE INTERPRETER THAT CAN ACTUALLY RUN IT. find_package picks the first
+# python3 on the PATH, which here was a ~/.local/bin/python3.11 without
+# Pillow - so the test skipped itself on every run while a perfectly good
+# /usr/bin/python3 sat beside it. Ask each candidate whether it has Pillow.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+set(EZ2_EDITOR_PYTHON "")
+foreach(cand ${Python3_EXECUTABLE} /usr/bin/python3 /usr/local/bin/python3)
+  if(NOT EZ2_EDITOR_PYTHON AND EXISTS ${cand})
+    execute_process(COMMAND ${cand} -c "import PIL"
+                    RESULT_VARIABLE _pil OUTPUT_QUIET ERROR_QUIET)
+    if(_pil EQUAL 0)
+      set(EZ2_EDITOR_PYTHON ${cand})
+    endif()
+  endif()
+endforeach()
+if(NOT EZ2_EDITOR_PYTHON AND Python3_Interpreter_FOUND)
+  set(EZ2_EDITOR_PYTHON ${Python3_EXECUTABLE})   # it will say why it skips
+endif()
 
 # THE THEME EDITOR'S OWN ROUTES (EDITOR-ROADMAP.md O7). tools/editor/
 # selftest.py starts tools/clipedit.py headless on a THROWAWAY theme and a
@@ -667,9 +684,13 @@ find_package(Python3 COMPONENTS Interpreter QUIET)   # for the editor's selftest
 # launcher `build/` - without it the editor would drive whatever binaries
 # `build/` happens to hold, which is the staleness trap ez2port.sh warns
 # about. It skips itself (77) without the game data, Pillow or ffmpeg.
-if(Python3_Interpreter_FOUND)
+# NOT IN THE CROSS BUILD: check.sh runs the whole suite a second time as
+# Windows binaries under wine, and the editor is a HOST tool - a Linux
+# python driving .exe tools directly cannot work, and what the Windows half
+# exists to catch (a POSIX call in ez2core) is covered by the other tests.
+if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
   add_test(NAME editor_selftest
-           COMMAND ${Python3_EXECUTABLE}
+           COMMAND ${EZ2_EDITOR_PYTHON}
                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/editor/selftest.py
                    --quick --build ${CMAKE_CURRENT_BINARY_DIR})
   set_tests_properties(editor_selftest PROPERTIES
