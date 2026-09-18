@@ -467,7 +467,7 @@ def run_rest(c, a, tmp, theme, Image, build):
         os.unlink(f)
 
     # ---- Q4: one status line, no page-blocking dialogs
-    code, ui = c.req("/ui.js")
+    code, ui = c.req("/static/ui.js")
     check(code == 200 and all(w in ui for w in (b"function notify", b"function busy", b"function editorGone")),
           "Q4: /ui.js serves the pages' status line, spinner and ended-banner")
     pages = {"/?pick=1": "the tree", "/screen?screen=title": "the composer",
@@ -477,10 +477,12 @@ def run_rest(c, a, tmp, theme, Image, build):
         code, html = c.req(path)
         if code != 200 or b"alert(" in html:
             noisy.append(what)
-        if b'src="/ui.js"' not in html:
-            noisy.append(what + " (no /ui.js)")
+        if b'src="/static/ui.js"' not in html:
+            noisy.append(what + " (no ui.js)")
     check(not noisy, "Q4: no page blocks with alert(); each loads /ui.js%s" %
           ("" if not noisy else " - " + ", ".join(noisy)))
+    check(c.req("/static/../clipedit.py")[0] == 404 and c.req("/static/nope.html")[0] == 404,
+          "O6: /static serves the page folder and nothing else")
     code, rows = c.json("/screens")
     check(code == 200 and {r["name"]: r["estimate"] for r in rows}.get("select") == 8,
           "Q4: the composer knows what a shot costs (the spinner's estimate)")
