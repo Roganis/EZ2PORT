@@ -738,6 +738,8 @@ int main(int argc, char **argv)
          * missing texture, not a bad parse, and the two look identical. */
         int have = 0, want = 0;
 
+        ez2_bga_clip_load_all(clip);    /* "does it resolve", not "what did
+                                         * this frame need" (scene/bga.h) */
         ez2_bga_clip_textures(clip, &have, &want);
         printf("  textures: %d of %d loaded\n", have, want);
     }
