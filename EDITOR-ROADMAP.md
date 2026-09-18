@@ -20,7 +20,7 @@ LAYOUT, CLIPS and SOUNDS; never timers, flow, rules or words.
 | 7. sounds | DONE 2026-09-17: `ez2_ssf_from_wav` / `ez2_ssf_write`, `ez2asset from-wav / to-wav`, tools/editor/sounds.py |
 | 8. editor comfort | DONE 2026-09-17: copy/paste, layer reorder, multi-select group move, onion skin, ease |
 | 9. show me in the game | DONE 2026-09-17: composer launch / original below / hold-to-compare; the clip editor's "on: screen [launch]" |
-| O. optimisation pass (O1-O8) | O1, O2, O8 DONE 2026-09-18; O3-O7 TODO - see "Second round" below |
+| O. optimisation pass (O1-O8) | O1, O2, O3, O8 DONE 2026-09-18; O4-O7 TODO - see "Second round" below |
 | Q. quality-of-life pass (Q1-Q8) | Q1, Q2, Q4, Q8 DONE 2026-09-18; Q3, Q5, Q6, Q7 TODO - see "Second round" below |
 
 ### P. What the steps needed from the port (landed first)
@@ -638,8 +638,17 @@ after `/import` of one texture the picker shows the new `theme` badge
 within a second and no other thumbnail is re-made (count the files in
 `scratch/thumbs` before and after).
 
-**O3. Shots as PNG, not BMP.** (VERIFIED 2026-09-18, and DEMOTED: do it
-after Q1/Q2.) Measured: `/screen/shot?screen=title` is a BMP of the
+**O3. DONE 2026-09-18. Shots as PNG, not BMP.** Measured after (640x480
+here): the title's shot is **295 KB of PNG** where it was 1,200 KB of BMP,
+the hold-to-compare picture **88 KB of JPEG**, and looking at a screen
+again is a **304 in 0.7 ms** - the page stopped stamping `&t=Date.now()`
+on the URL, so the `ETag: "shot-NAME-themed-wide-fmt-GEN"` can do its
+work. The BMP stays on disk (the draw list was taken against it) and the
+converted copy is made once per theme generation beside it; the page also
+revokes the previous object URL instead of piling blobs up. Without
+Pillow the route sends the BMP as before.
+
+(VERIFIED 2026-09-18, and DEMOTED: done after Q1/Q2.) Measured: `/screen/shot?screen=title` is a BMP of the
 WINDOW's size - 3,072 KB at 1024x768, 1,200 KB at the default 640x480, so
 the figure follows `settings.ini`, not the route. A CACHED shot already
 answers in **1 ms** over localhost, so the bytes are not the wait: what

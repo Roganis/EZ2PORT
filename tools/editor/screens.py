@@ -18,7 +18,8 @@ shows). Routes:
     GET  /screens                       the screens, with their manifests
     GET  /screen?screen=NAME            the composer page
     GET  /screen/roles?screen=NAME      the roles, the default and the theme's values merged
-    GET  /screen/shot?screen=NAME&theme=0|1[&refresh=1]   the picture (BMP)
+    GET  /screen/shot?screen=NAME&theme=0|1[&refresh=1][&wide=1][&fmt=jpeg]
+                                        the picture: PNG, or JPEG to compare
     GET  /screen/boxes?screen=NAME&theme=0|1              the roles' drawn quads
     GET  /screen/files?kind=K&q=TEXT    game paths to pick from
     GET  /screen/of?path=GAME           the screens whose tree reaches that file
@@ -256,6 +257,32 @@ class Composer:
             self.shots[key] = (gen, bmp, draws)
             return bmp, draws, ""
 
+    def picture(self, name, themed, refresh=False, wide=False, fmt="png"):
+        """The shot as the PAGE takes it: PNG, or JPEG for the hold-to-
+        compare view. A 640x480 shot is a 1.2 MB BMP (3 MB at 1024x768) and
+        the composer asks for it again after every save; the BMP stays on
+        disk - it is what the draw list was taken against - and this is a
+        converted copy beside it, made once per theme generation (O3).
+        Without Pillow the BMP is sent as before.
+        Returns (bytes, content type, error)."""
+        bmp, _, err = self.shot(name, themed, refresh, wide)
+        if not bmp:
+            return None, "", err
+        try:
+            from PIL import Image
+        except ImportError:
+            with open(bmp, "rb") as f:
+                return f.read(), "image/bmp", ""
+        out = "%s.%s" % (bmp[:-4], "jpg" if fmt == "jpeg" else "png")
+        if refresh or not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(bmp):
+            im = Image.open(bmp)
+            if fmt == "jpeg":
+                im.convert("RGB").save(out, "JPEG", quality=90)
+            else:
+                im.convert("RGB").save(out, "PNG", optimize=False)
+        with open(out, "rb") as f:
+            return f.read(), ("image/jpeg" if fmt == "jpeg" else "image/png"), ""
+
     def boxes(self, name, themed):
         """{section: {"quads": [[8 floats]...], "anchor": [x, y]}} from the draw list."""
         bmp, draws, err = self.shot(name, themed)
@@ -394,12 +421,21 @@ def handle(h, state, method, u):
         else:
             common.send_json(h, info)
     elif method == "GET" and p == "/screen/shot":
-        bmp, _, err = c.shot(name, q.get("theme", "1") != "0", "refresh" in q, q.get("wide") == "1")
-        if not bmp:
+        themed, wide = q.get("theme", "1") != "0", q.get("wide") == "1"
+        fmt = "jpeg" if q.get("fmt") == "jpeg" else "png"
+        tag = '"shot-%s-%d-%d-%s-%d"' % (name, int(themed), int(wide), fmt, c.gen)
+        if h.headers.get("If-None-Match") == tag and "refresh" not in q:
+            h.send_response(304)
+            h.send_header("ETag", tag)
+            h.send_header("Cache-Control", "no-cache")
+            h.end_headers()
+            return True
+        data, ctype, err = c.picture(name, themed, "refresh" in q, wide, fmt)
+        if data is None:
             h.send(500, err)
         else:
-            with open(bmp, "rb") as f:
-                h.send(200, f.read(), "image/bmp", gz=True)
+            h.send(200, data, ctype, gz=(ctype == "image/bmp"),
+                   headers=[("ETag", tag), ("Cache-Control", "no-cache")])
     elif method == "GET" and p == "/screen/boxes":
         common.send_json(h, c.boxes(name, q.get("theme", "1") != "0"))
     elif method == "GET" and p == "/screen/of":
@@ -500,7 +536,7 @@ function wideQ(){return $("wide").checked?"&wide=1":"";}
 $("reshoot").onclick=()=>shoot(true);
 $("launch").onclick=async()=>{const r=await fetch("/screen/launch?screen="+screen,{method:"POST"});status(await r.text());};
 $("beside").onchange=()=>{$("orig").hidden=!$("beside").checked;if($("beside").checked)$("orig").src="/screen/shot?theme=0&screen="+screen;};
-$("compare").onmousedown=()=>{$("shot").src="/screen/shot?theme=0&screen="+screen+wideQ();};
+$("compare").onmousedown=()=>{$("shot").src="/screen/shot?fmt=jpeg&theme=0&screen="+screen+wideQ();};
 $("compare").onmouseup=$("compare").onmouseleave=()=>{$("shot").src=curSrc;};
 let curSrc="";
 async function load(){info=await (await fetch("/screen/roles?screen="+screen)).json();rows();await shoot();}
@@ -508,16 +544,18 @@ async function shoot(refresh){
   const tok=++shotTok;status("shooting...");const t0=performance.now();
   const est=(screens.find(x=>x.name===screen)||{}).estimate||0;
   const done=busy("shooting "+screen+(refresh?" again":""),est);
-  const src="/screen/shot?theme="+themed()+"&screen="+screen+"&t="+Date.now()+(refresh?"&refresh=1":"")+wideQ();
+  const src="/screen/shot?theme="+themed()+"&screen="+screen+(refresh?"&refresh=1":"")+wideQ();
   const r=await fetch(src);
   done();
   if(tok!==shotTok)return;
   if(!r.ok){status("");const t=await r.text();$("msg").textContent=t;notify(t,false);return;}
-  const blob=await r.blob();curSrc=URL.createObjectURL(blob);$("shot").src=curSrc;
+  const blob=await r.blob();
+  if(curSrc)URL.revokeObjectURL(curSrc);        /* one picture at a time (O3) */
+  curSrc=URL.createObjectURL(blob);$("shot").src=curSrc;
   boxes=$("wide").checked?{}:await (await fetch("/screen/boxes?theme="+themed()+"&screen="+screen)).json();
   if(tok!==shotTok)return;
   status("shot in "+((performance.now()-t0)/1000).toFixed(1)+" s"+($("wide").checked?" - wide: the anchors as the game places them; boxes and drags are off at 16:9":""));draw();rows();
-  if($("beside").checked)$("orig").src="/screen/shot?theme=0&screen="+screen+wideQ();}
+  if($("beside").checked)$("orig").src="/screen/shot?fmt=jpeg&theme=0&screen="+screen+wideQ();}
 function quadPath(q,dx,dy){ctx.beginPath();ctx.moveTo(q[0]+dx,q[1]+dy);for(let i=2;i<8;i+=2)ctx.lineTo(q[i]+dx,q[i+1]+dy);ctx.closePath();}
 function draw(){
   ctx.clearRect(0,0,640,480);

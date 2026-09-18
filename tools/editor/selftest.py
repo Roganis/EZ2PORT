@@ -144,7 +144,14 @@ def run(c, a, tmp, theme, Image):
     check(code == 200 and any(r["section"] == "texture.bg_grad" and r["absolute"] for r in roles["roles"]),
           "composer: the mode select's roles, bg_grad absolute")
     code, shot = c.req("/screen/shot?screen=mode&theme=1")
-    check(code == 200 and shot[:2] == b"BM", "composer: a shot")
+    check(code == 200 and shot[:4] == b"\x89PNG", "composer: a shot (PNG - O3)")
+    check(len(shot) < 800 * 1024, "O3: the shot is a PNG, not a megabyte of BMP (%.0f KB)" % (len(shot) / 1024))
+    code2, _, tag = c.etag("/screen/shot?screen=mode&theme=1")
+    code3, body3, _ = c.etag("/screen/shot?screen=mode&theme=1", tag)
+    check(code3 == 304 and not body3, "O3: looking at the same shot again is a 304")
+    code, jpg = c.req("/screen/shot?screen=mode&theme=1&fmt=jpeg")
+    check(code == 200 and jpg[:2] == b"\xff\xd8" and len(jpg) < len(shot),
+          "O3: the compare view is a smaller JPEG (%.0f KB against %.0f)" % (len(jpg) / 1024, len(shot) / 1024))
     code, boxes = c.json("/screen/boxes?screen=mode&theme=1")
     check(code == 200 and boxes.get("texture.bg_grad", {}).get("anchor") == [0, 100], "composer: bg_grad drawn at 0,100")
     code, _ = c.json("/screen/save?screen=mode", {"texture.bg_grad": {"x": 10, "y": 140}})
