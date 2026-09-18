@@ -16,6 +16,7 @@ when everything held. Needs build/ez2play, ez2bga, ez2asset, Pillow and
 ffmpeg. NOTHING THIS WRITES MAY BE COMMITTED: it is the user's game data.
 """
 import argparse
+import glob
 import io
 import json
 import os
@@ -25,6 +26,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,6 +44,12 @@ def multipart(parts):
                 name.encode() + b"\"\r\nContent-Type: application/octet-stream\r\n\r\n" + data + b"\r\n")
     out += b"--" + b + b"--\r\n"
     return out, "multipart/form-data; boundary=" + b.decode()
+
+
+def timed(c, path, body=b""):
+    t = time.time()
+    c.req(path, body)
+    return (time.time() - t) * 1000
 
 
 def check(ok, what):
@@ -72,6 +80,17 @@ class Client:
                 return f.status, f.read()
         except urllib.error.HTTPError as e:
             return e.code, e.read()
+
+    def etag(self, path, tag=None):
+        """(status, body, ETag) - a 304 comes back as (304, b"", tag)."""
+        r = urllib.request.Request(self.base + path,
+                                   headers={"Accept-Encoding": "gzip"} |
+                                           ({"If-None-Match": tag} if tag else {}))
+        try:
+            with urllib.request.urlopen(r, timeout=180) as f:
+                return f.status, f.read(), f.headers.get("ETag")
+        except urllib.error.HTTPError as e:
+            return e.code, b"", e.headers.get("ETag")
 
     def json(self, path, body=None, method=None):
         code, data = self.req(path, body, method)
@@ -312,6 +331,66 @@ def run(c, a, tmp, theme, Image):
         c.req("/preview?frame=600", b"")
         code, sb = c.json("/boxes?frame=600", b"")
         check(code == 200 and isinstance(sb, list) and all("record" in b for b in sb), "scenes: boxes by section and record")
+
+    # ---- the second round: O1, O2, Q2
+    import threading
+    c.req("/open", {"path": "system/title/titleloop/Title.str"})
+    c.req("/preview?frame=10", b"")
+    alone = max(timed(c, "/preview?frame=10") for _ in range(5))
+    tree = c.json("/tree")[1]
+    clips = []
+
+    def walk(n):
+        if n.get("kind") == "clip" and (n.get("path") or "").lower().endswith(".str"):
+            clips.append(n["path"])
+        for k in n.get("children") or []:
+            walk(k)
+    for n in tree["children"]:
+        walk(n)
+    burst = clips[:4]
+    th = threading.Thread(target=lambda: [c.req("/thumb?path=" + urllib.parse.quote(p)) for p in burst])
+    th.start()
+    during = []
+    while th.is_alive():
+        during.append(timed(c, "/preview?frame=10"))
+    th.join()
+    check(during and max(during) < max(50.0, alone * 6),
+          "O1: a thumbnail burst does not stall the preview (%.0f ms alone, %.0f ms during)"
+          % (alone, max(during) if during else -1))
+
+    code, body, etag = c.etag("/tree")
+    code2, body2, _ = c.etag("/tree", etag)
+    check(code == 200 and code2 == 304 and not body2,
+          "O2: /tree revalidates with an ETag (304, no body)")
+    check(len(body) < 400 * 1024, "O2: /tree is gzipped on the wire (%.0f KB)" % (len(body) / 1024))
+    t = "system/title/logo/ez2ac_logo.abm"
+    c.req("/thumb?path=" + urllib.parse.quote(t))
+    c.req("/thumb?path=" + urllib.parse.quote("system/common/freeplay.abm"))
+    thumbs = lambda: sorted(os.path.basename(f) for f in glob.glob("/tmp/clipedit_*/thumbs/*.png"))  # noqa: E731
+    before = thumbs()
+    png = c.req("/download?path=" + t)[1]
+    c.req("/import?path=%s&name=x.png" % t, png)
+    after = thumbs()
+    dropped = [f for f in before if f not in after]
+    check(len(dropped) == 1 and "ez2ac_logo" in dropped[0],
+          "O2: an import drops its own thumbnail only (%s)" % (dropped or "none"))
+    code3, _, etag3 = c.etag("/tree")
+    check(code3 == 200 and etag3 != etag, "O2: the tree re-badges after a write (a new ETag)")
+    c.req("/reset?path=" + t, b"")
+
+    doc = c.json("/clip")[1]["json"]
+    layer = [l for l in doc["layers"] if l["keys"]][0]
+    for i in range(4):
+        layer["keys"][0]["pos"] = [100 + i, 200 + i]
+        c.req("/save", json.dumps(doc).encode())
+    baks = sorted(glob.glob(os.path.join(theme, "system/title/titleloop/Title.str.json.bak*")))
+    check(len(baks) == 3, "Q2: three saves keep three backups")
+    code, msg = c.req("/themes/restore?path=system/title/titleloop/Title.str.json.bak3", b"")
+    live = json.load(open(os.path.join(theme, "system/title/titleloop/Title.str.json")))
+    got = [l for l in live["layers"] if l["keys"]][0]["keys"][0]["pos"]
+    check(code == 200 and got == [100, 200], "Q2: restoring a backup puts that save back (%s)" % got)
+    for f in glob.glob(os.path.join(theme, "system/title/titleloop/Title.str.json*")):
+        os.unlink(f)
 
     code, d = c.json("/themes/diff")
     check(code == 200 and [f["path"] for f in d["files"]] == ["theme.ini"], "every reset left only the card")

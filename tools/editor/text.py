@@ -21,7 +21,7 @@ own renderer, with the edited lines as a scratch overlay.
 import os
 import subprocess
 
-from . import common
+from . import common, textures
 
 TEXT_DIR = os.path.join(common.PORT_DIR, "text")
 MANIFESTS = ("manifest.ini", "manifest.songs.ini", "manifest.lift.ini")
@@ -325,7 +325,7 @@ def handle(h, state, method, u):
         if err:
             h.send(400, err)
         else:
-            state._tree = None
+            textures.invalidate(state, [path])
             common.send_json(h, pl.plate(path))
     elif method == "POST" and p == "/text/reset":
         d = pl.default().get(common.norm(path))
@@ -411,6 +411,14 @@ async function save(){const r=await fetch("/text/save?path="+encodeURIComponent(
   if(!r.ok){$("err").textContent=await r.text();return;}cur=await r.json();dirty=false;show();$("st").textContent="(saved)";plates=await (await fetch("/text/plates")).json();list();}
 async function reset(){if(!confirm("drop this theme's styles for the plate?"))return;const r=await fetch("/text/reset?path="+encodeURIComponent(cur.path),{method:"POST"});cur=await r.json();dirty=false;show();plates=await (await fetch("/text/plates")).json();list();}
 loadList();
-setInterval(()=>fetch("/ping").catch(()=>{}),5000);
+/* Q1: the server can end (the idle exit, or Ctrl+C in its terminal). Say
+   so instead of letting every button fail silently. */
+function editorGone(on){let d=document.getElementById("gone");
+  if(!d){d=document.createElement("div");d.id="gone";
+    d.style.cssText="position:fixed;left:0;right:0;top:0;z-index:99;background:#7a1a1a;color:#fee;padding:6px 10px;font:13px system-ui,sans-serif";
+    d.textContent="the editor has ended - run ./clipedit.sh again, then reload this page";
+    document.body.appendChild(d);}
+  d.hidden=!on;}
+setInterval(()=>fetch("/ping").then(r=>editorGone(!r.ok)).catch(()=>editorGone(true)),5000);
 </script></body></html>
 """

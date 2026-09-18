@@ -72,6 +72,23 @@ sys.path.insert(0, HERE)
 from editor.common import find_tool, resolve_ci  # noqa: E402
 
 
+def rotate_backups(path, keep=3):
+    """Keep the last `keep` versions of a file the editor overwrites, as
+    `<path>.bak1` (the previous one) .. `.bak3` (Q2/Q8: a save or an import
+    is otherwise unrecoverable - "reset" only goes back to the GAME's
+    file). Does nothing when there is nothing to keep."""
+    if not os.path.exists(path):
+        return
+    for i in range(keep, 1, -1):
+        older, newer = "%s.bak%d" % (path, i), "%s.bak%d" % (path, i - 1)
+        if os.path.exists(newer):
+            os.replace(newer, older)
+    try:
+        shutil.copy2(path, path + ".bak1")
+    except OSError:
+        pass
+
+
 class State:
     def __init__(self, a):
         self.root = a.root
@@ -83,6 +100,10 @@ class State:
         self.proc = None            # the persistent renderer, started on first use
         self.opened = None          # the doc it holds, as sorted JSON
         self.lock = threading.Lock()
+        # O1: the thumbnail renderer is its OWN process, so it must not wait
+        # behind the editing renderer - a burst of thumbnails used to stall
+        # /preview for a second (EDITOR-ROADMAP.md "Second round")
+        self.thumb_lock = threading.Lock()
         self.last_ping = time.time()
         self.times = []             # when each preview was served (the /stats jitter figures)
         self.rel = None             # nothing open: the page is the clip picker
@@ -90,6 +111,9 @@ class State:
         self._clips = None
         self.trace = getattr(a, "trace", None)
         self._tree = None           # the game's structure (tools/gametree.py), built on first ask
+        self._tree_dirty = False    # the theme changed: re-badge, do not rebuild (O2)
+        self._tree_stamp = None     # the manifests' mtimes when it was built
+        self.tree_gen = 0           # bumped on every re-badge or rebuild (the ETag)
         self.thumbproc = None       # a second ez2bga --serve for thumbnails, so editing is never disturbed
         self.composer = None        # the screen composer (tools/editor/screens.py), made on first use
         self.thumb_open = None
@@ -124,14 +148,62 @@ class State:
         self.opened = None
         return ""
 
+    def manifest_stamp(self):
+        """The screens/ manifests' mtimes - what a REBUILD depends on. A
+        theme's own files do not: they only change the badges."""
+        d = os.path.join(PORT_DIR, "screens")
+        out = []
+        for base in (d, os.path.join(self.theme, "screens")):
+            try:
+                for f in sorted(os.listdir(base)):
+                    out.append((f, os.path.getmtime(os.path.join(base, f))))
+            except OSError:
+                pass
+        return tuple(out)
+
     def game_tree(self, refresh=False):
-        """The screens / roles / clips / textures tree (tools/gametree.py),
-        built once; a save or a drop invalidates it (the theme badges)."""
-        if self._tree is None or refresh:
-            sys.path.insert(0, HERE)
-            import gametree
+        """The screens / roles / clips / textures tree (tools/gametree.py).
+        Built once (a second, 2.2 MB); after a theme write it is RE-BADGED
+        in place (milliseconds), and rebuilt only on `refresh` or when a
+        manifest changed - which is the only thing that moves the roles."""
+        sys.path.insert(0, HERE)
+        import gametree
+        stamp = self.manifest_stamp()
+        if self._tree is None or refresh or stamp != self._tree_stamp:
             self._tree = gametree.Builder(self.root, self.theme).build(self.trace)
+            self._tree_stamp = stamp
+            self._tree_dirty = False
+            self.tree_gen += 1
+        elif self._tree_dirty:
+            gametree.rebadge(self._tree, gametree.theme_file_set(self.theme))
+            self._tree["theme"] = self.theme
+            self._tree_dirty = False
+            self.tree_gen += 1
         return self._tree
+
+    def thumb_key(self, path, big=False):
+        """The cache file a thumbnail of `path` lands in - one place, so an
+        invalidation can delete exactly the ones that changed (O2)."""
+        return "%s-%s.png" % (path.replace("/", "_").replace("\\", "_"), "big" if big else "s")
+
+    def drop_thumbs(self, paths=None):
+        """Forget the thumbnails of `paths` (all of them when None)."""
+        cache = os.path.join(self.scratch, "thumbs")
+        if not os.path.isdir(cache):
+            return 0
+        n = 0
+        if paths is None:
+            for f in os.listdir(cache):
+                os.unlink(os.path.join(cache, f))
+                n += 1
+            return n
+        for p in paths:
+            for big in (False, True):
+                f = os.path.join(cache, self.thumb_key(p, big))
+                if os.path.exists(f):
+                    os.unlink(f)
+                    n += 1
+        return n
 
     def thumb(self, path, big=False):
         """A small PNG of a game path: a clip at a third of its length through
@@ -141,7 +213,7 @@ class State:
             from PIL import Image
         except ImportError:
             return None
-        key = "%s-%s.png" % (path.replace("/", "_").replace("\\", "_"), "big" if big else "s")
+        key = self.thumb_key(path, big)
         cache = os.path.join(self.scratch, "thumbs")
         os.makedirs(cache, exist_ok=True)
         out = os.path.join(cache, key)
@@ -217,8 +289,12 @@ class State:
         return self._clips
 
     def save(self, doc):
-        self._tree = None
+        # the theme gains (or keeps) this clip: re-badge, and only this
+        # clip's thumbnail is stale (O2)
+        self._tree_dirty = True
+        self.drop_thumbs([self.rel])
         os.makedirs(os.path.dirname(self.theme_json), exist_ok=True)
+        rotate_backups(self.theme_json)
         with open(self.theme_json, "w", encoding="utf-8") as f:
             json.dump(doc, f, indent=1)
         self.doc = doc
@@ -541,13 +617,36 @@ function btns(){document.getElementById("undoB").disabled=!undoS.length;document
 function restore(js){doc=JSON.parse(js);sel.key=-1;dirty=true;docSent=false;renderLayers();renderTimeline();renderProps();schedulePreview();btns();}
 function undo(){if(!undoS.length)return;redoS.push(JSON.stringify(doc));restore(undoS.pop());}
 function redo(){if(!redoS.length)return;undoS.push(JSON.stringify(doc));restore(redoS.pop());}
-function mutate(fn){snap();fn();dirty=true;docSent=false;renderLayers();renderTimeline();renderProps();schedulePreview();}
+function mutate(fn){snap();fn();dirty=true;docSent=false;renderLayers();renderTimeline();renderProps();schedulePreview();saveDraft();}
+/* Q2: THE DRAFT. Every edit is written to localStorage (a clip doc is
+   10 KB, even Title.str's 450 cells), so a crash or a closed tab does not
+   lose the work since the last Save; `load()` offers to restore it. */
+let draftT=null;
+function draftKey(){return "draft:"+(document.getElementById("title").textContent.split("  (")[0]);}
+function saveDraft(){clearTimeout(draftT);draftT=setTimeout(()=>{
+  try{localStorage.setItem(draftKey(),JSON.stringify({t:Date.now(),doc:stripped()}));}catch(e){}},500);}
+function clearDraft(){clearTimeout(draftT);try{localStorage.removeItem(draftKey());}catch(e){}}
+function offerDraft(loaded){
+  let d=null;try{d=JSON.parse(localStorage.getItem(draftKey())||"null");}catch(e){}
+  if(!d||!d.doc||d.doc===loaded)return;
+  const bar=document.createElement("div");
+  bar.style.cssText="position:fixed;left:0;right:0;top:0;z-index:98;background:#6a5a1a;color:#fe8;padding:6px 10px;font:13px system-ui,sans-serif;display:flex;gap:10px;align-items:center";
+  const when=new Date(d.t).toLocaleTimeString();
+  bar.append("an unsaved draft from "+when+" is in this browser");
+  const yes=document.createElement("button");yes.textContent="restore it";
+  yes.onclick=()=>{snap();doc=JSON.parse(d.doc);dirty=true;docSent=false;bar.remove();
+    document.getElementById("frame").max=Math.max(1,totalFrames()-1);
+    renderLayers();renderTimeline();renderProps();schedulePreview();st("draft restored - Save writes it to the theme");};
+  const no=document.createElement("button");no.textContent="discard";
+  no.onclick=()=>{clearDraft();bar.remove();};
+  bar.append(yes,no);document.body.appendChild(bar);}
 async function load(){
   const r=await fetch("/clip"); const j=await r.json(); doc=j.json; scene=(doc.format==="scr");
   document.getElementById("title").textContent=j.path+(scene?"  (scene: ticks at 60 Hz)":"");
   if(!scene)doc.layers.forEach(L=>{kfs(L).forEach(k=>{k._tween=isTween(deltaOf(L,k));});sortKeys(L);});
   const fr=document.getElementById("frame"); fr.max=Math.max(1,totalFrames()-1);
   renderLayers(); renderTimeline(); renderProps(); preview(); btns();
+  offerDraft(stripped());
 }
 function st(s,ok=true){const e=document.getElementById("status");e.textContent=s;e.style.color=ok?"#9c9":"#f88";}
 function renderLayers(){
@@ -831,7 +930,7 @@ window.addEventListener("mousemove",ev=>{if(!dragBox)return;const g=geom();const
     boxes.forEach((b,i)=>{if(b.layer===sel.layer){const cx=(b.xy[0]+b.xy[4])/2,cy=(b.xy[1]+b.xy[5])/2;
       b.xy=dragBox.b0[i].map((v,j)=>{const c=j%2?cy:cx;return c+(v-c)*f;});}});}
   dirty=true;docSent=false;schedulePreview();drawOverlay();});
-window.addEventListener("mouseup",()=>{if(!dragBox)return;dragBox=null;renderProps();schedulePreview();});
+window.addEventListener("mouseup",()=>{if(!dragBox)return;dragBox=null;renderProps();schedulePreview();saveDraft();});
 ov0.onwheel=ev=>{if(scene||!doc)return;const L=doc.layers[sel.layer]||{keys:[]};const k=activeKf(L,curFrame());if(!k)return;
   ev.preventDefault();mutate(()=>{k.rotation=(((k.rotation||0)+(ev.deltaY>0?16:-16))%1024+1024)%1024;retween(L);sel.key=kfs(L).indexOf(k);});};
 /* DROP A PICTURE: it becomes an .abm beside the theme's clip and a texture of
@@ -940,7 +1039,7 @@ function easeToNext(n){const L=doc.layers[sel.layer];const K=kfs(L);const a=selK
     sortKeys(L);retween(L);sel.key=kfs(L).indexOf(a);});
   st("eased frames "+f0+".."+f1+" in "+n+" pieces");}
 window.addEventListener("resize",drawOverlay);
-async function save(){if(!scene)doc.layers.forEach(L=>{sortKeys(L);retween(L);});const r=await fetch("/save",{method:"POST",body:stripped()});const t=await r.text();st(t,r.ok);if(r.ok)dirty=false;}
+async function save(){if(!scene)doc.layers.forEach(L=>{sortKeys(L);retween(L);});const r=await fetch("/save",{method:"POST",body:stripped()});const t=await r.text();st(t,r.ok);if(r.ok){dirty=false;clearDraft();}}
 async function exportStr(){const r=await fetch("/export",{method:"POST"});st(await r.text(),r.ok);}
 let playT0=0, playF0=0;
 function toggle(){playing=!playing;document.getElementById("playB").textContent=playing?"Stop":"Play";
@@ -953,7 +1052,15 @@ function tick(){if(!playing)return;const fr=document.getElementById("frame");con
   if(v!==+fr.value){fr.value=v;onFrame();}
   if(playing)setTimeout(tick,Math.max(4,500/fps));}
 fetch("/textures").then(r=>r.json()).then(j=>{window.texlist=j;}).then(load);
-setInterval(()=>fetch("/ping").catch(()=>{}),5000);   /* keeps a --auto-exit server alive */
+/* Q1: the server can end (the idle exit, or Ctrl+C in its terminal). Say
+   so instead of letting every button fail silently. */
+function editorGone(on){let d=document.getElementById("gone");
+  if(!d){d=document.createElement("div");d.id="gone";
+    d.style.cssText="position:fixed;left:0;right:0;top:0;z-index:99;background:#7a1a1a;color:#fee;padding:6px 10px;font:13px system-ui,sans-serif";
+    d.textContent="the editor has ended - run ./clipedit.sh again, then reload this page";
+    document.body.appendChild(d);}
+  d.hidden=!on;}
+setInterval(()=>fetch("/ping").then(r=>editorGone(!r.ok)).catch(()=>editorGone(true)),5000);   /* and keeps a --auto-exit server alive */
 /* SHOW ME IN THE GAME (EDITOR-ROADMAP.md 9): the screens that use this clip,
    each with its composer (the picture, original beside theme) and a launch */
 fetch("/clip").then(r=>r.json()).then(c=>c.path&&fetch("/screen/of?path="+encodeURIComponent(c.path))).then(r=>r&&r.json()).then(l=>{
@@ -1117,7 +1224,15 @@ async function load(){el.textContent="reading the game's structure...";tree=awai
 async function rebuild(){el.textContent="rebuilding...";tree=await (await fetch("/tree?refresh=1")).json();render();}
 q.oninput=render;load();
 fetch("/theme").then(r=>r.json()).then(j=>{document.getElementById("where").textContent="theme: "+j.theme+"   game: "+j.root;});
-setInterval(()=>fetch("/ping").catch(()=>{}),5000);
+/* Q1: the server can end (the idle exit, or Ctrl+C in its terminal). Say
+   so instead of letting every button fail silently. */
+function editorGone(on){let d=document.getElementById("gone");
+  if(!d){d=document.createElement("div");d.id="gone";
+    d.style.cssText="position:fixed;left:0;right:0;top:0;z-index:99;background:#7a1a1a;color:#fee;padding:6px 10px;font:13px system-ui,sans-serif";
+    d.textContent="the editor has ended - run ./clipedit.sh again, then reload this page";
+    document.body.appendChild(d);}
+  d.hidden=!on;}
+setInterval(()=>fetch("/ping").then(r=>editorGone(!r.ok)).catch(()=>editorGone(true)),5000);
 </script></body></html>
 """
 
@@ -1140,11 +1255,13 @@ def make_handler(state):
         def log_message(self, *a):
             pass
 
-        def send(self, code, body, ctype="text/plain; charset=utf-8", gz=False):
+        def send(self, code, body, ctype="text/plain; charset=utf-8", gz=False, headers=()):
             if isinstance(body, str):
                 body = body.encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", ctype)
+            for k, v in headers:
+                self.send_header(k, v)
             if gz and "gzip" in (self.headers.get("Accept-Encoding") or ""):
                 # a 1.2 MB frame is mostly black: zlib level 1 makes it a few
                 # tens of KB in a couple of ms, and the browser inflates it
@@ -1185,10 +1302,18 @@ def make_handler(state):
             elif u.path == "/tree":
                 with state.lock:
                     t = state.game_tree("refresh" in u.query)
-                self.send(200, json.dumps(t), "application/json")
+                    tag = '"tree-%d"' % state.tree_gen
+                if self.headers.get("If-None-Match") == tag and "refresh" not in u.query:
+                    self.send_response(304)
+                    self.send_header("ETag", tag)
+                    self.send_header("Cache-Control", "no-cache")
+                    self.end_headers()
+                else:
+                    self.send(200, json.dumps(t), "application/json", gz=True,
+                              headers=[("ETag", tag), ("Cache-Control", "no-cache")])
             elif u.path == "/thumb":
                 q = urllib.parse.parse_qs(u.query)
-                with state.lock:
+                with state.thumb_lock:          # never state.lock: see O1
                     png = state.thumb(q.get("path", [""])[0], "big" in q)
                 if png is None:
                     self.send(404, "no thumbnail")

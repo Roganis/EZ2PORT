@@ -222,7 +222,7 @@ class Composer:
 
     def touch(self):
         self.gen += 1
-        self.state._tree = None
+        self.state._tree_dirty = True   # a manifest write re-badges (O2)
 
     # ---- the picture -------------------------------------------------------------
 
@@ -592,6 +592,14 @@ async function fillPick(){const l=await (await fetch("/screen/files?kind="+pickF
 $("pq").oninput=()=>fillPick();
 window.addEventListener("keydown",e=>{if(e.key==="Escape")closePick();});
 loadScreens().then(load);
-setInterval(()=>fetch("/ping").catch(()=>{}),5000);
+/* Q1: the server can end (the idle exit, or Ctrl+C in its terminal). Say
+   so instead of letting every button fail silently. */
+function editorGone(on){let d=document.getElementById("gone");
+  if(!d){d=document.createElement("div");d.id="gone";
+    d.style.cssText="position:fixed;left:0;right:0;top:0;z-index:99;background:#7a1a1a;color:#fee;padding:6px 10px;font:13px system-ui,sans-serif";
+    d.textContent="the editor has ended - run ./clipedit.sh again, then reload this page";
+    document.body.appendChild(d);}
+  d.hidden=!on;}
+setInterval(()=>fetch("/ping").then(r=>editorGone(!r.ok)).catch(()=>editorGone(true)),5000);
 </script></body></html>
 """

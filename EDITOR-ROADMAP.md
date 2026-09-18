@@ -20,6 +20,8 @@ LAYOUT, CLIPS and SOUNDS; never timers, flow, rules or words.
 | 7. sounds | DONE 2026-09-17: `ez2_ssf_from_wav` / `ez2_ssf_write`, `ez2asset from-wav / to-wav`, tools/editor/sounds.py |
 | 8. editor comfort | DONE 2026-09-17: copy/paste, layer reorder, multi-select group move, onion skin, ease |
 | 9. show me in the game | DONE 2026-09-17: composer launch / original below / hold-to-compare; the clip editor's "on: screen [launch]" |
+| O. optimisation pass (O1-O8) | O1, O2 DONE 2026-09-18; O3-O8 TODO - see "Second round" below |
+| Q. quality-of-life pass (Q1-Q8) | Q1, Q2, Q8 DONE 2026-09-18; Q3-Q7 TODO - see "Second round" below |
 
 ### P. What the steps needed from the port (landed first)
 
@@ -564,6 +566,276 @@ game root and exe: `state.root`, and the exe defaults to
   The composer has an anchor column and a "wide" toggle that shoots at 16:9
   (boxes off there - the draw list is in design space).
 
+## Second round: the optimisation and quality-of-life passes (review of 2026-09-18)
+
+Written after reviewing the nine steps against the real game
+(`tools/editor/selftest.py` passes every check; the measurements below were
+taken with the editor on a throwaway theme, `./clipedit.sh --no-browser
+--port 8770 --auto-exit 900`, and timed with `urllib` from a script).
+Every item says what was measured, what to change, where, and how to prove
+it. Order (revised 2026-09-18 after re-measuring, see the notes in each
+item): **O1, O2, Q1, Q2**, then O8, Q4, O3, O7, O6, then Q3/Q5/Q6/Q7, with
+O5 last - its own measurement (19 ms) makes it a guard, not a fix. Keep `selftest.py` passing after each item and add a check when
+the item is testable headless.
+
+### O. Optimisation
+
+**O1. DONE 2026-09-18. The thumbnail renderer must not hold the editing
+renderer's lock.** Measured after: a burst of 12 clip thumbnails leaves
+`/preview` at **6.0 ms** (382 ms before, on this machine's clips; 209
+previews served during the burst against 13). `State.thumb_lock` is the
+thumbnail process's own; the `/thumb` branch never takes `state.lock`.
+selftest: "O1: a thumbnail burst does not stall the preview".
+Measured: with a clip open, a burst of 12 clip thumbnails from the picker
+(another tab) makes the clip editor's `/preview` wait up to 1,118 ms
+(5 ms otherwise). Cause: `make_handler`'s `/thumb` branch does
+`with state.lock: state.thumb(...)`, and `State.thumb` opens the clip in
+its OWN process (`state.thumbproc`, tools/clipedit.py `State.thumb`) - the
+lock is only there because `thumb` touches `state.thumb_open` and the
+scratch cache. Change: add `state.thumb_lock = threading.Lock()` in
+`State.__init__`, take THAT in the `/thumb` branch and inside `thumb`,
+never `state.lock`. Then bound the burst: the picker page requests a
+thumbnail per row as it scrolls into view (`IntersectionObserver` in
+`PICKER`); serve them one at a time through the single thumb process, but
+answer the browser's parallel requests without blocking `/preview`.
+Prove: rerun the burst measurement (12 clip thumbs while posting
+`/preview?frame=10` with an empty body in a loop): max under 20 ms. Add
+a selftest check that times it.
+
+**O2. DONE 2026-09-18. Invalidate the tree and the thumbnails
+incrementally, and send the tree compressed.** Measured after: `/tree` is
+**207 KB** gzipped (2,219 KB before) and a revalidation is **0.7 ms / 304**
+with an `ETag: "tree-N"`; an import costs **6 ms** and drops **one**
+thumbnail (its own); the tree re-badges in **22 ms** where it rebuilt in
+1,024 ms. `gametree.theme_file_set` / `rebadge`, `State.manifest_stamp`
+(a rebuild only when a manifest moved), `State.thumb_key` / `drop_thumbs`,
+and `textures.invalidate(state, paths)`. selftest: four O2 checks. Measured: `/tree` builds in 1.0 s and is 2.2 MB of JSON,
+sent uncompressed; EVERY import, save, reset, sound replace, theme switch
+sets `state._tree = None` (tools/editor/textures.py `invalidate`,
+sounds.py, themes.py, screens.py `touch`) and `invalidate` also deletes
+the whole `scratch/thumbs` folder, so one imported texture costs a 1 s
+rebuild and re-thumbnailing everything the author has scrolled past.
+Change, in three parts:
+  (a) `gametree.Builder` gets `rebadge(theme_files)`: walk the theme folder
+      again (milliseconds - it is small) and set `node["theme"]` on every
+      node whose `path` (or any of `run`) is in the new set, without
+      rebuilding. `State.game_tree` keeps the built tree and calls
+      `rebadge` when `_tree_dirty` is set; a full rebuild only on
+      `/tree?refresh=1` or when a file under `screens/` (a manifest)
+      changed - compare an mtime sum.
+  (b) `textures.invalidate(state, paths)` takes the paths that changed and
+      deletes only their thumbnails (`State.thumb`'s cache key is the path
+      with slashes replaced - factor that into `thumb_key(path, big)` and
+      use it in both places). A theme switch or import-zip may still wipe
+      all.
+  (c) `/tree` answers with `gz=True` (the `send` helper already gzips when
+      the browser accepts it) and an `ETag: "<generation>"` header, where
+      the generation is `state.tree_gen` bumped on every rebadge/rebuild;
+      answer 304 to a matching `If-None-Match`. `PICKER.load()` keeps the
+      last tree in memory and only re-renders on a changed ETag.
+Prove: `/tree` second fetch under 20 ms and well under 300 KB on the wire;
+after `/import` of one texture the picker shows the new `theme` badge
+within a second and no other thumbnail is re-made (count the files in
+`scratch/thumbs` before and after).
+
+**O3. Shots as PNG, not BMP.** (VERIFIED 2026-09-18, and DEMOTED: do it
+after Q1/Q2.) Measured: `/screen/shot?screen=title` is a BMP of the
+WINDOW's size - 3,072 KB at 1024x768, 1,200 KB at the default 640x480, so
+the figure follows `settings.ini`, not the route. A CACHED shot already
+answers in **1 ms** over localhost, so the bytes are not the wait: what
+this buys is the browser's decode and the memory churn of holding two
+multi-megabyte bitmaps, not latency. Change: in tools/editor/screens.py the shot route
+(the branch that sends `image/bmp` with `gz=True`) converts the cached BMP
+once to PNG beside it (`Pillow`, `optimize=False`). `ez2asset png` is NOT
+an alternative - it decodes the game's `.abm`, and refuses a BMP outright
+(checked) - so without Pillow the route keeps sending the BMP and serves that with `Cache-Control: no-cache` plus an `ETag` of
+`(name, themed, wide, gen)`. Keep the BMP on disk: `--shot-draws` corners
+are aligned to it and `Composer.boxes` reads it. The hold-to-compare
+picture may be JPEG quality 90. Prove: the shot route under 400 KB for the
+title; the composer's overlay boxes unchanged (selftest's boxes check).
+
+**O4. Persist the caches across launches.** Measured: `State.scratch`
+(`tempfile.mkdtemp`) is removed at exit (`main`'s `finally`, and the
+SIGTERM handler), so every launch re-thumbnails and re-shoots. Change: a
+cache root `<config>/ez2port/cache/editor/` (use `themes.cfg_dir()`),
+holding `thumbs/` and `shots/`; the scratch folder keeps only the
+per-session preview files. KEY EACH ENTRY ON ITS OWN SOURCE, not on the
+theme: a thumbnail is mostly of GAME art, so a theme-wide key would serve
+a stale picture after the game data changed. A thumbnail's key is
+`sha1(game path, the resolved file's mtime and size, big?)` - the file the
+theme's overlay actually answered with - and a shot's is
+`(screen, themed, wide, sha1 of the theme's screens/ and the manifests'
+mtimes)`. Cap by BYTES (sum the files at start, delete oldest first over
+~512 MB), since a count says nothing about a folder of 3 MB shots. Prove: launch, open
+the picker, scroll; quit; launch again: thumbnails appear with no
+`/thumb` taking more than 5 ms (log them).
+
+**O5. Batch the remaining spawns.** `common.asset_info` spawns
+`ez2asset info` per file and has five callers (`grep -n "asset_info("
+tools/editor/*.py`); `ez2asset info` accepts many files in one call (one
+line each, `NAME  abm  WxH  Nbpp  ...`). Add `asset_infos(asset, paths)
+-> {path: (w, h, bpp)}` and use it wherever a loop calls the single one
+(the composer's roles, the zip export, the run check). Prove: the
+composer's `/screen/roles?screen=select` (100 roles) stays under 20 ms
+and `strace -f -e execve` during it shows one `ez2asset` process, not
+many. (Measured today: 19 ms, so this is a guard, not a fix.)
+
+**O6. Pages as static files.** `PAGE` (513 lines) and `PICKER` (153) in
+tools/clipedit.py and the `PAGE` constants of screens.py (167), text.py,
+themes.py are JavaScript inside Python strings: no linter, no
+highlighting, and clipedit.py is 1,331 lines. Move each to
+`tools/editor/static/<name>.html` (one file per page, CSS and JS inline
+in it is fine) and serve them from a `/static/` branch with
+`Cache-Control: no-cache`; the route that returned the constant returns
+the file's bytes. Nothing else changes: no build step, no bundler, no
+framework. Then run a linter once (`npx eslint` is not a dependency; use
+`node --check` on the extracted script blocks, or just the browser
+console) and fix what it reports. Prove: selftest passes unchanged; the
+pages render identically (the review screenshots).
+
+**O7. The self-test in CTest and check.sh.** Add to CMakeLists.txt beside
+`title_screen`: `add_test(NAME editor_selftest COMMAND python3
+${CMAKE_CURRENT_SOURCE_DIR}/tools/editor/selftest.py --root $ENV{EZ2_ROOT}
+--build ${CMAKE_CURRENT_BINARY_DIR})` with `SKIP_RETURN_CODE 77` and the
+same `ENVIRONMENT` line; make selftest exit 77 when the root is missing,
+when Pillow or ffmpeg is absent (it needs both: the format checks and the
+video ones), or when `EZ2_SKIP_IF_ABSENT` is set and the data is, and take
+`--build` so it finds the tools in the tree CTest built (check.sh builds
+`build-check/`, the launcher `build/` - the staleness trap in
+ez2port.sh's comment). Give it a `--quick` that skips the ez2play shots
+(the 8 s result run) for a 20 s variant, and use that in CTest. Prove:
+`./check.sh` with EZ2_ROOT set runs it and reports it.
+
+### Q. Quality of life
+
+**Q1. DONE 2026-09-18. Launcher and lifetime.** Seen: a second `./clipedit.sh` fails with
+"Address already in use" (the first is still up); `--auto-exit 30`
+(clipedit.sh's last line) kills the server 30 s after the last tab
+closes, so an author who closes the tab to look at something and comes
+back finds a dead link. Change: (a) clipedit.sh probes
+`http://127.0.0.1:$PORT/theme` first; when it answers, open the browser
+there and exit 0 (`xdg-open`, or print the URL with `--no-browser`);
+(b) raise the idle exit to 600 s; (c) every page's ping loop notices a
+failed `/ping` and shows a banner "the editor has ended - run
+clipedit.sh again" instead of silently failing (a `#gone` div, red, at
+the top; `PICKER`, `PAGE` and the three editor pages all have the
+`setInterval(...fetch("/ping")...)` line to hook). Prove: launch twice,
+the second opens the same page; close every tab, wait 30 s, reopen the
+URL: still there.
+
+**Q2. DONE 2026-09-18 (with Q8). Drafts and backups.** Today a crash or an accidental tab close
+loses everything since the last Save (`onbeforeunload` only warns). A clip
+doc is 10 KB even for Title.str's 450 cells (measured), so a draft per
+clip in `localStorage` and a 200-deep undo stack are both cheap.
+Change: (a) in `PAGE`, after every `mutate()` (and the drag handlers that
+set `dirty=true` directly) write `stripped()` to
+`localStorage["draft:" + path]` (debounced 500 ms); on `load()`, if a
+draft exists and differs from the loaded doc, show a bar "unsaved draft
+from <time> - restore / discard"; clear it on a successful save;
+(b) on the server, `State.save` renames the previous `<path>.str.json`
+to `<path>.str.json.bak1` (and bak1 to bak2, bak2 to bak3) before writing,
+so the last three saves are recoverable; expose them on the themes page's
+diff as "restore an earlier save". Prove: edit, kill the tab, reopen:
+the restore bar appears and restores the edit; save three times, the
+three `.bak` files exist and the oldest is the first save.
+
+**Q3. Remember state.** Nothing persists between opens: the picker
+collapses, the clip editor forgets its zoom, the last clip is not
+offered. Change: `localStorage` keys `ui:expanded` (the set of expanded
+tree node paths, by `n.path || n.name` chained with the parents'),
+`ui:lastclip`, `ui:recent` (the last ten clips, shown at the top of the
+picker as a "recent" group), `ui:zoom`, `ui:panel` (the props panel
+width, once it is resizable - a CSS `resize: horizontal` on `#props` is
+enough). The launcher's `clipedit.sh` with no clip should open the
+picker; a "reopen last" link on it opens `ui:lastclip`. Prove: by hand,
+and a selftest that GETs the picker and finds the recent group markup.
+
+**Q4. Feedback.** Twelve `alert(...)` calls block the page (7 in
+clipedit.py's pages, 3 in screens.py, 2 in themes.py: `grep -c "alert("`),
+and the long routes give no sign of life: a composer shot of the result
+screen takes 8 s, a tree rebuild 1 s, a video import seconds. Change:
+one `notify(text, ok)` per page writing to the status line
+(the `confirm(...)` dialogs STAY - an author must still acknowledge a
+destructive action; only the notifications become the status line) (`#status` in
+`PAGE`; add the same element to the other pages) with a 6 s fade for
+errors kept until the next action; replace every `alert`. For the long
+routes, a `busy(label, estimate_seconds)` that shows a spinner and the
+estimate - the estimates are known per screen (`review.SCREENS` timings:
+0.5 s manifest and C screens, 2.3 s title, 8 s select / play / result).
+Prove: no `alert(` left (`grep`), and the composer shows "shooting result
+(about 8 s)" while it waits.
+
+**Q5. One header across the five pages.** Each page is its own island
+(the picker, the clip editor, the composer, the text page, the themes
+page share no navigation; `grep -c 'href="/'` finds one or two links
+each). Change: a common header (theme name from `/theme`, links: tree /
+screens / text / themes, and the "ended" banner of Q1) as one HTML
+fragment served at `/static/header.html` and inserted by a two-line
+script on every page - or, after O6, included by each static page.
+Prove: every page shows the header and the theme name; the links work.
+
+**Q6. Keyboard.** The tree has no keyboard path: add arrow up/down to
+move a highlight through the visible rows, right/left to expand or
+collapse, Enter to open, `/` to focus the filter, Escape to clear it; the
+clip editor already has arrows / space / Delete / Ctrl+Z / Ctrl+Y - add
+`?` on every page to show a shortcut sheet (a fixed div listing them,
+generated from one table so it cannot drift). Prove: by hand in the
+browser; the sheet lists what the keydown handler implements (keep both
+in one array `SHORTCUTS = [[key, what, fn]]` and build the handler and
+the sheet from it).
+
+**Q7. Batch operations in the tree.** Export and reset are per row.
+Change: Ctrl-click / Shift-click select rows (a `selected` class and a
+Set of paths); a small bar appears with "export N as zip" (the existing
+`/download.zip` takes a list) and "reset N" (loops `/reset`, with one
+confirm naming the count). Prove: select three theme-badged textures,
+reset: the three theme files are gone, the badges cleared, nothing else
+touched (selftest can do this on its throwaway theme).
+
+**O8. Open a clip's cells as they are needed.** Measured: the first open
+of Title.str costs **~730 ms** because every one of its 450 cells is read
+and uploaded before the first frame is drawn - and `State.thumb` makes the
+thumbnail process do the same for EVERY clip it is asked about, which is
+the real reason a thumbnail burst costs a second (O1 stops that stall
+reaching `/preview`; it does not make the thumbnails cheap). The engine
+already loads a cell at a time - `section_load_step`, which the scene's
+prefetch drives - so the bare-clip API can too: open with the cells the
+first frame wants, and step the rest in on later frames (the blit already
+skips a cell that is not there yet, scene/bga.c). A thumbnail needs ONE
+cell. Prove: `open` of Title.str under 100 ms in `ez2bga --serve`; the
+O1 burst test with the cheap thumbnails under 100 ms total; the picture at
+frame 40 identical to today's.
+
+**Q8. DONE 2026-09-18 with Q2. An import is the destructive act, and it
+had no undo.** Q2's `.bak`
+rotation covers a clip's `.str.json`, but dropping a picture overwrites
+the theme's texture with nothing kept, and "reset" only goes back to the
+GAME's file - an author who imports twice cannot get their first import
+back. Change: `textures.import_picture` (and the sound and run imports)
+rotate the theme file the same way before writing, and the themes page
+offers the same "restore an earlier save". Prove: import twice, restore,
+the first import's bytes are back.
+
+### What the backups mean elsewhere (decided while building Q2/Q8)
+
+A `.bak1..3` sits beside the file it backs up, inside the theme, so three
+other places had to agree with that: **reset** deletes a file's backups
+with it (reset means "the theme no longer carries this"), the **export
+zip** leaves them out (a theme is a DIFF - decision 11 - and a backup is
+the editor's scratch, not part of it), and the **themes page** lists them
+as `backup` with a "restore" button rather than as orphans. Restoring
+reads the backup BEFORE rotating, or the rotation moves the file out from
+under the copy - which it did, and the selftest now pins it.
+
+### Measurements to reproduce before and after
+
+    # the burst test (O1): with a clip open through POST /open, twelve
+    # /thumb requests in a thread while POST /preview?frame=10 (empty
+    # body) loops; report the preview's max ms.
+    # the tree (O2): time GET /tree twice; size with Accept-Encoding: gzip.
+    # the shot (O3): size of GET /screen/shot?screen=title.
+    # the composer roles (O5): time GET /screen/roles?screen=select.
+
 ## What not to build
 
 A browser-side renderer (the port's is the truth and 3 ms a frame). Any
@@ -576,3 +848,5 @@ fixable).
 
 1, 2, 3 and 9 first: after them, about a week, a complete visible theme is
 possible without editing a text file. Then 5 (safety), 4, 6, 7, 8.
+All nine landed 2026-09-17. The second round (O1-O7, Q1-Q7 above) is about
+three days: O1, O2, O3, Q1, Q2 first.

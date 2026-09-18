@@ -85,6 +85,51 @@ def find_tool(name):
     return name
 
 
+def theme_file_set(theme):
+    """Every game path a theme stands in for, norm()ed - the `theme` badge's
+    truth. Cheap (a theme is small), so it can be re-walked to re-badge a
+    built tree instead of building one again (rebadge)."""
+    out = set()
+    if theme and os.path.isdir(theme):
+        for dp, dn, fn in os.walk(theme):
+            for f in fn:
+                rel = os.path.relpath(os.path.join(dp, f), theme).replace(os.sep, "/").lower()
+                if rel.endswith(".json"):
+                    rel = rel[:-5]
+                if rel.endswith(".dds"):
+                    rel = rel[:-4] + ".abm"
+                if rel.endswith(".mp4"):
+                    rel = rel[:-4] + ".spv"         # a movie's replacement (ezPathHdVideo)
+                out.add(census.norm(rel))
+    return out
+
+
+def rebadge(tree, theme_files):
+    """Set `theme` on every node of a BUILT tree against a new theme file
+    set, in place. A write only ever changes which files the theme carries -
+    not what the game reaches - so this is what an import, a save or a reset
+    needs; a rebuild (one second, 2.2 MB) is for a changed manifest."""
+    n = 0
+
+    def walk(node):
+        nonlocal n
+        p = node.get("path")
+        if p:
+            was = node.get("theme")
+            node["theme"] = census.norm(p) in theme_files
+            if node["theme"] != was:
+                n += 1
+        run = node.get("run")
+        if run:
+            node["theme"] = any(census.norm(r) in theme_files for r in run)
+        for c in node.get("children", ()):
+            walk(c)
+
+    for c in tree.get("children", ()):
+        walk(c)
+    return n
+
+
 class Builder:
     def __init__(self, root, theme=None, screens=None, asset=None):
         self.root = root
@@ -93,18 +138,7 @@ class Builder:
         self.asset = asset or find_tool("ez2asset")
         self.tree = census.Tree(root)
         self.reached = set()          # norm rels any screen reaches
-        self.theme_files = set()
-        if theme and os.path.isdir(theme):
-            for dp, dn, fn in os.walk(theme):
-                for f in fn:
-                    rel = os.path.relpath(os.path.join(dp, f), theme).replace(os.sep, "/").lower()
-                    if rel.endswith(".json"):
-                        rel = rel[:-5]
-                    if rel.endswith(".dds"):
-                        rel = rel[:-4] + ".abm"
-                    if rel.endswith(".mp4"):
-                        rel = rel[:-4] + ".spv"     # a movie's replacement (ezPathHdVideo)
-                    self.theme_files.add(census.norm(rel))
+        self.theme_files = theme_file_set(theme)
         self._clip_tex = None
 
     # ---- helpers -----------------------------------------------------------
