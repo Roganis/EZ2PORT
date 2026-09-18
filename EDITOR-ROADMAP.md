@@ -20,7 +20,7 @@ LAYOUT, CLIPS and SOUNDS; never timers, flow, rules or words.
 | 7. sounds | DONE 2026-09-17: `ez2_ssf_from_wav` / `ez2_ssf_write`, `ez2asset from-wav / to-wav`, tools/editor/sounds.py |
 | 8. editor comfort | DONE 2026-09-17: copy/paste, layer reorder, multi-select group move, onion skin, ease |
 | 9. show me in the game | DONE 2026-09-17: composer launch / original below / hold-to-compare; the clip editor's "on: screen [launch]" |
-| O. optimisation pass (O1-O8) | O1, O2, O3, O8 DONE 2026-09-18; O4-O7 TODO - see "Second round" below |
+| O. optimisation pass (O1-O8) | O1, O2, O3, O7, O8 DONE 2026-09-18; O4, O5, O6 TODO - see "Second round" below |
 | Q. quality-of-life pass (Q1-Q8) | Q1, Q2, Q4, Q8 DONE 2026-09-18; Q3, Q5, Q6, Q7 TODO - see "Second round" below |
 
 ### P. What the steps needed from the port (landed first)
@@ -702,7 +702,20 @@ framework. Then run a linter once (`npx eslint` is not a dependency; use
 console) and fix what it reports. Prove: selftest passes unchanged; the
 pages render identically (the review screenshots).
 
-**O7. The self-test in CTest and check.sh.** Add to CMakeLists.txt beside
+**O7. DONE 2026-09-18. The self-test in CTest and check.sh.** `ctest -R
+editor_selftest` runs it in **3.45 s** and check.sh reports it with the
+rest. What it took: `--quick` (skip what runs the game for a picture, and
+the flipbook imports that write 150 `.abm` each - 51 s becomes 3.5), a
+split of the run into `run`/`run_rest` so quick mode can stop before the
+flipbooks and still check everything after them, `--build DIR` so it drives
+the tree CTest built rather than whatever `build/` holds (`find_tool`
+takes `EZ2_EDITOR_TOOLS`), a free port (CTest runs tests in parallel and
+two editors cannot share 8799), and exit **77** - the CTest skip - when
+the game data, Pillow or ffmpeg is missing rather than a failure. Checked
+both ways: with `EZ2_ROOT` it passes, without it the suite says
+"editor_selftest (Skipped)".
+
+**O7 (original note).** Add to CMakeLists.txt beside
 `title_screen`: `add_test(NAME editor_selftest COMMAND python3
 ${CMAKE_CURRENT_SOURCE_DIR}/tools/editor/selftest.py --root $ENV{EZ2_ROOT}
 --build ${CMAKE_CURRENT_BINARY_DIR})` with `SKIP_RETURN_CODE 77` and the
