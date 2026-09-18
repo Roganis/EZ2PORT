@@ -21,7 +21,7 @@ LAYOUT, CLIPS and SOUNDS; never timers, flow, rules or words.
 | 8. editor comfort | DONE 2026-09-17: copy/paste, layer reorder, multi-select group move, onion skin, ease |
 | 9. show me in the game | DONE 2026-09-17: composer launch / original below / hold-to-compare; the clip editor's "on: screen [launch]" |
 | O. optimisation pass (O1-O8) | O1, O2, O8 DONE 2026-09-18; O3-O7 TODO - see "Second round" below |
-| Q. quality-of-life pass (Q1-Q8) | Q1, Q2, Q8 DONE 2026-09-18; Q3-Q7 TODO - see "Second round" below |
+| Q. quality-of-life pass (Q1-Q8) | Q1, Q2, Q4, Q8 DONE 2026-09-18; Q3, Q5, Q6, Q7 TODO - see "Second round" below |
 
 ### P. What the steps needed from the port (landed first)
 
@@ -750,7 +750,20 @@ enough). The launcher's `clipedit.sh` with no clip should open the
 picker; a "reopen last" link on it opens `ui:lastclip`. Prove: by hand,
 and a selftest that GETs the picker and finds the recent group markup.
 
-**Q4. Feedback.** Twelve `alert(...)` calls block the page (7 in
+**Q4. DONE 2026-09-18. Feedback.** The twelve `alert(...)` calls are gone
+(the selftest greps every page for them now). `/ui.js` is one file the
+five pages share - `notify(text, ok)` writes a toast at the bottom left (a
+note fades after six seconds, an error stays until the next action and can
+be clicked away), `busy(label, seconds)` a spinner at the bottom right
+that counts up against the estimate, and `editorGone` the Q1 banner, which
+had been copied into four pages. The composer's shot asks the server what
+it will cost - `/screens` carries an `estimate` per screen (1 s for a
+manifest or C screen, 3 for the title, 8 for select / play / result) - so
+it reads "shooting select (about 8 s, 5 s so far)". The picker's rebuild,
+the zip export, every import and the theme unpack show it too. The
+`confirm(...)` dialogs stay.
+
+**Q4 (original note).** Twelve `alert(...)` calls block the page (7 in
 clipedit.py's pages, 3 in screens.py, 2 in themes.py: `grep -c "alert("`),
 and the long routes give no sign of life: a composer shot of the result
 screen takes 8 s, a tree rebuild 1 s, a video import seconds. Change:
@@ -765,7 +778,9 @@ estimate - the estimates are known per screen (`review.SCREENS` timings:
 Prove: no `alert(` left (`grep`), and the composer shows "shooting result
 (about 8 s)" while it waits.
 
-**Q5. One header across the five pages.** Each page is its own island
+**Q5. One header across the five pages.** (Q4 laid the ground: `/ui.js` is
+already a file every page loads, so the header can be built there rather
+than pasted into five constants.) Each page is its own island
 (the picker, the clip editor, the composer, the text page, the themes
 page share no navigation; `grep -c 'href="/'` finds one or two links
 each). Change: a common header (theme name from `/theme`, links: tree /

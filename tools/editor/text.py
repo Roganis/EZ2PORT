@@ -361,7 +361,7 @@ PAGE = r"""<!doctype html>
  td,th{padding:3px 6px;border-bottom:1px solid #2a2f3a;text-align:left}
  th{color:#9ab;font-weight:normal}
  #err{color:#f88;white-space:pre-wrap}
-</style></head><body>
+</style><script src="/ui.js"></script></head><body>
 <div id="bar"><a href="/?pick=1">&larr; the game</a><b>text plates</b><input id="q" placeholder="filter by path or words"><span id="n" class="dim"></span>
  <label>preview x<select id="scale"><option>2</option><option selected>3</option><option>4</option></select></label></div>
 <div id="list"></div>
@@ -406,19 +406,11 @@ function show(){const e=$("edit");e.innerHTML="";
   preview();}
 function changed(){dirty=true;$("st").textContent="(unsaved)";clearTimeout(pvT);pvT=setTimeout(preview,150);}
 async function preview(){const r=await fetch("/text/preview?scale="+sc()+"&path="+encodeURIComponent(cur.path),{method:"POST",body:JSON.stringify({lines:cur.lines})});
-  if(!r.ok){$("err").textContent=await r.text();return;}$("err").textContent="";$("mine").src=URL.createObjectURL(await r.blob());}
+  if(!r.ok){const t=await r.text();$("err").textContent=t;notify(t,false);return;}$("err").textContent="";$("mine").src=URL.createObjectURL(await r.blob());}
 async function save(){const r=await fetch("/text/save?path="+encodeURIComponent(cur.path),{method:"POST",body:JSON.stringify({lines:cur.lines})});
-  if(!r.ok){$("err").textContent=await r.text();return;}cur=await r.json();dirty=false;show();$("st").textContent="(saved)";plates=await (await fetch("/text/plates")).json();list();}
+  if(!r.ok){const t=await r.text();$("err").textContent=t;notify(t,false);return;}cur=await r.json();dirty=false;show();notify("saved to the theme");$("st").textContent="(saved)";plates=await (await fetch("/text/plates")).json();list();}
 async function reset(){if(!confirm("drop this theme's styles for the plate?"))return;const r=await fetch("/text/reset?path="+encodeURIComponent(cur.path),{method:"POST"});cur=await r.json();dirty=false;show();plates=await (await fetch("/text/plates")).json();list();}
 loadList();
-/* Q1: the server can end (the idle exit, or Ctrl+C in its terminal). Say
-   so instead of letting every button fail silently. */
-function editorGone(on){let d=document.getElementById("gone");
-  if(!d){d=document.createElement("div");d.id="gone";
-    d.style.cssText="position:fixed;left:0;right:0;top:0;z-index:99;background:#7a1a1a;color:#fee;padding:6px 10px;font:13px system-ui,sans-serif";
-    d.textContent="the editor has ended - run ./clipedit.sh again, then reload this page";
-    document.body.appendChild(d);}
-  d.hidden=!on;}
-setInterval(()=>fetch("/ping").then(r=>editorGone(!r.ok)).catch(()=>editorGone(true)),5000);
+/* notify(), busy() and the "ended" banner come from /ui.js */
 </script></body></html>
 """

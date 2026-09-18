@@ -526,6 +526,56 @@ class State:
         return sorted(names, key=lambda n: (not n.lower().endswith(".str"), n.lower()))
 
 
+UI_JS = r"""/* The editor pages' shared furniture, served at /ui.js (EDITOR-ROADMAP.md
+   Q1 and Q4): the "the editor has ended" banner, a status line that does
+   not block the page the way alert() did, and a spinner for the routes
+   that take seconds. The confirm() dialogs STAY - a destructive action is
+   still acknowledged; only the telling-you-afterwards is this. */
+function notify(text, ok){
+  if(text===undefined||text===null)text="";
+  let t=document.getElementById("toast");
+  if(!t){t=document.createElement("div");t.id="toast";
+    t.style.cssText="position:fixed;left:10px;bottom:10px;z-index:100;max-width:60vw;white-space:pre-wrap;"+
+      "padding:7px 10px;border-radius:4px;font:13px system-ui,sans-serif;box-shadow:0 2px 8px #0008;cursor:pointer";
+    t.onclick=()=>{t.hidden=true;};document.body.appendChild(t);}
+  clearTimeout(t._fade);
+  t.textContent=text;t.hidden=!text;
+  t.style.background=ok===false?"#7a1a1a":"#24406a";
+  t.style.color=ok===false?"#fee":"#dde";
+  /* an error stays until the next action; a note goes by itself */
+  if(ok!==false&&text)t._fade=setTimeout(()=>{t.hidden=true;},6000);
+  return t;}
+/* A spinner with what it is waiting for, and how long it usually takes.
+   Returns the function that ends it. */
+function busy(label, seconds){
+  let b=document.getElementById("busy");
+  if(!b){b=document.createElement("div");b.id="busy";
+    b.style.cssText="position:fixed;right:10px;bottom:10px;z-index:100;display:flex;gap:8px;align-items:center;"+
+      "padding:7px 10px;border-radius:4px;background:#262a33;color:#cde;font:13px system-ui,sans-serif;box-shadow:0 2px 8px #0008";
+    const sp=document.createElement("div");sp.id="busyspin";
+    sp.style.cssText="width:12px;height:12px;border:2px solid #557;border-top-color:#9cf;border-radius:50%;animation:ez2spin .8s linear infinite";
+    const st=document.createElement("style");st.textContent="@keyframes ez2spin{to{transform:rotate(360deg)}}";
+    document.head.appendChild(st);const tx=document.createElement("span");tx.id="busytext";
+    b.append(sp,tx);document.body.appendChild(b);}
+  b.hidden=false;
+  const t0=Date.now();
+  const paint=()=>{const el=Date.now()-t0;
+    document.getElementById("busytext").textContent=
+      label+(seconds?"  (about "+seconds+" s":"  (")+(el>1500?", "+(el/1000).toFixed(0)+" s so far)":seconds?")":")");};
+  paint();b._tick=setInterval(paint,500);
+  return ()=>{clearInterval(b._tick);b.hidden=true;};}
+/* Q1: the server can end (the idle exit, or Ctrl+C in its terminal). Say so
+   instead of letting every button fail silently. */
+function editorGone(on){let d=document.getElementById("gone");
+  if(!d){d=document.createElement("div");d.id="gone";
+    d.style.cssText="position:fixed;left:0;right:0;top:0;z-index:99;background:#7a1a1a;color:#fee;padding:6px 10px;font:13px system-ui,sans-serif";
+    d.textContent="the editor has ended - run ./clipedit.sh again, then reload this page";
+    document.body.appendChild(d);}
+  d.hidden=!on;}
+setInterval(()=>fetch("/ping").then(r=>editorGone(!r.ok)).catch(()=>editorGone(true)),5000);
+"""
+
+
 PAGE = r"""<!doctype html>
 <html><head><meta charset="utf-8"><title>clipedit</title>
 <style>
@@ -557,7 +607,7 @@ PAGE = r"""<!doctype html>
  h4{margin:8px 0 4px;color:#9ab}
  .tex{padding:2px 4px;cursor:pointer}.tex.sel{background:#3a5a8a}
  .row{display:flex;gap:6px;margin:4px 0;flex-wrap:wrap}
-</style></head><body>
+</style><script src="/ui.js"></script></head><body>
 <div id="bar">
  <button onclick="if(!dirty||confirm('unsaved edits - open another clip?'))location.href='/?pick=1'" title="open another clip">&#9776;</button>
  <b id="title"></b>
@@ -1052,15 +1102,7 @@ function tick(){if(!playing)return;const fr=document.getElementById("frame");con
   if(v!==+fr.value){fr.value=v;onFrame();}
   if(playing)setTimeout(tick,Math.max(4,500/fps));}
 fetch("/textures").then(r=>r.json()).then(j=>{window.texlist=j;}).then(load);
-/* Q1: the server can end (the idle exit, or Ctrl+C in its terminal). Say
-   so instead of letting every button fail silently. */
-function editorGone(on){let d=document.getElementById("gone");
-  if(!d){d=document.createElement("div");d.id="gone";
-    d.style.cssText="position:fixed;left:0;right:0;top:0;z-index:99;background:#7a1a1a;color:#fee;padding:6px 10px;font:13px system-ui,sans-serif";
-    d.textContent="the editor has ended - run ./clipedit.sh again, then reload this page";
-    document.body.appendChild(d);}
-  d.hidden=!on;}
-setInterval(()=>fetch("/ping").then(r=>editorGone(!r.ok)).catch(()=>editorGone(true)),5000);   /* and keeps a --auto-exit server alive */
+/* notify(), busy() and the "ended" banner come from /ui.js */
 /* SHOW ME IN THE GAME (EDITOR-ROADMAP.md 9): the screens that use this clip,
    each with its composer (the picture, original beside theme) and a launch */
 fetch("/clip").then(r=>r.json()).then(c=>c.path&&fetch("/screen/of?path="+encodeURIComponent(c.path))).then(r=>r&&r.json()).then(l=>{
@@ -1098,7 +1140,7 @@ PICKER = r"""<!doctype html>
  button.act{padding:0 6px;font-size:11px;opacity:.55}
  .n:hover button.act{opacity:1}
  .n.drop{outline:2px dashed #fc6}
-</style></head><body>
+</style><script src="/ui.js"></script></head><body>
 <div id="bar"><b>the game</b><input id="q" placeholder="filter - e.g. title, insertcoin, 5keymix combo" autofocus><span id="n"></span><a href="/text" title="the native-text plates: a theme restyles their font, colour and placement"><button>text</button></a><a href="/themes" title="the themes: what this one changes, its card, export / import, which one the editor writes into"><button>themes</button></a><button onclick="pickFile('')" title="import a zip (or a folder) whose files are named by their game path - an export, painted">import zip</button><button onclick="rebuild()" title="re-read the manifests, the tree and the theme">rebuild</button></div>
 <div id="info"><span id="where"></span> - screens in play order; under a screen its manifest's roles, under a clip its textures; <span class="b theme">theme</span> = the theme holds its own copy, <span class="b trace">trace</span> = seen in a recorded run only. Click a clip to edit it, a texture to see it.</div>
 <div id="tree"></div>
@@ -1121,7 +1163,7 @@ function row(n,depth){
   const wrap=document.createElement("div");wrap.appendChild(d);let kids=null;
   const toggle=()=>{if(!has)return;if(kids){kids.remove();kids=null;car.textContent="▸";return;}kids=document.createElement("div");kids.className="kids";n.children.forEach(c=>kids.appendChild(row(c,depth+1)));wrap.appendChild(kids);car.textContent="▾";};
   car.onclick=toggle;
-  nm.onclick=async()=>{if(n.kind==="clip"&&n.path){const r=await fetch("/open",{method:"POST",body:JSON.stringify({path:n.path})});if(r.ok)location.href="/";else alert(await r.text());}
+  nm.onclick=async()=>{if(n.kind==="clip"&&n.path){const r=await fetch("/open",{method:"POST",body:JSON.stringify({path:n.path})});if(r.ok)location.href="/";else notify(await r.text(),false);}
     else if(n.kind==="texture"&&n.path){show(n);}else toggle();};
   if(n.kind==="texture"||n.kind==="clip"){d.onmouseenter=()=>{if(n.path)show(n,true);};}
   return wrap;}
@@ -1132,15 +1174,18 @@ function btn(d,label,title,fn){const b=document.createElement("button");b.classN
 function texturesUnder(n){const out=[],clips=[];const walk=m=>{if(m.kind==="texture"&&m.path)(m.run||[m.path]).forEach(p=>out.push(p));if(m.kind==="clip"&&m.path&&/\.str$/i.test(m.path))clips.push(m.path);(m.children||[]).forEach(walk);};walk(n);return {paths:out,clips};}
 async function zip(n){const body=texturesUnder(n);body.name=(n.name||"textures").split(/\s/)[0];
   status("exporting "+(body.paths.length+body.clips.length)+" items...");
-  const r=await fetch("/download.zip",{method:"POST",body:JSON.stringify(body)});if(!r.ok){alert(await r.text());return;}
+  const done=busy("zipping "+(body.paths.length+body.clips.length)+" items");
+  const r=await fetch("/download.zip",{method:"POST",body:JSON.stringify(body)});done();
+  if(!r.ok){notify(await r.text(),false);return;}
   const a=document.createElement("a");a.href=URL.createObjectURL(await r.blob());a.download=body.name+".zip";a.click();status("");}
 async function importTo(path,named,fit){
   if(!Array.isArray(named))named=[[named.name,named]];
   status("importing "+(named.length>1?named.length+" files":named[0][0])+"...");
+  const done=busy("importing "+(named.length>1?named.length+" files":named[0][0]));
   let r=await sendFiles("/import?path="+encodeURIComponent(path||"")+(fit?"&fit="+fit:""),named);
-  let t=await r.text();status("");
+  let t=await r.text();done();status("");
   const f=await askFit(t);if(f)return importTo(path,named,f);
-  alert(t);if(r.ok)rebuild();}
+  notify(t,r.ok);if(r.ok)rebuild();}
 /* A PICTURE OF ANOTHER SIZE is refused; this is the offer to scale it. */
 async function askFit(msg){
   if(!/Drop it again with fit|Drop again with fit/.test(msg))return null;
@@ -1179,9 +1224,11 @@ async function sendRun(n,route,named,fit){
   status("importing "+(named.length>1?named.length+" files":named[0][0])+" (a video takes a while)...");
   const key=(route==="/import-movie"||route==="/sound/import")?"path":"first";
   const url=route+"?"+key+"="+encodeURIComponent(n.path)+"&clip="+encodeURIComponent(n.clip||"")+(fit?"&fit="+fit:"");
-  const r=await sendFiles(url,named);const t=await r.text();status("");
+  const done=busy((route==="/import-movie"?"encoding ":"importing ")+(named.length>1?named.length+" files":named[0][0]),
+                  /\.(mp4|mov|mkv|webm|avi|wmv)$/i.test(named[0][0])?15:0);
+  const r=await sendFiles(url,named);const t=await r.text();done();status("");
   const f=await askFit(t);if(f)return sendRun(n,route,named,f);
-  alert(t);if(r.ok)rebuild();}
+  notify(t,r.ok);if(r.ok)rebuild();}
 function actions(n,d){
   if(n.kind==="screen"&&n.screen&&screenOf[n.screen])btn(d,"compose","edit this screen's layout on its picture",()=>{location.href="/screen?screen="+screenOf[n.screen];});
   if(n.kind==="screen"||n.kind==="mode"||(n.kind==="clip"&&/\.str$/i.test(n.path||""))||(n.kind==="group"&&n.from==="skin"))btn(d,"\u2913 zip","export every texture under this node as PNGs (a zip)",()=>zip(n));
@@ -1198,19 +1245,19 @@ function actions(n,d){
     d.ondrop=async e=>{e.preventDefault();d.classList.remove("drop");const fs=await filesOf(e.dataTransfer);if(fs.length)sendRun(n,"/import-run",fs);};
     if(n.clip)btn(d,"\u2912 still","replace this flipbook with ONE picture (the clip's layers are rewritten in the theme)",()=>pickRun(n,"/still",ACCEPT_IMG));
     if(n.theme)btn(d,"\u21ba","reset: delete the theme's frames (and a still's clip rewrite)",async()=>{if(!confirm("delete the theme's "+n.run.length+" frames?"))return;
-      const r=await fetch("/reset-run?first="+encodeURIComponent(n.path)+"&clip="+encodeURIComponent(n.clip||""),{method:"POST"});alert(await r.text());rebuild();});}
+      const r=await fetch("/reset-run?first="+encodeURIComponent(n.path)+"&clip="+encodeURIComponent(n.clip||""),{method:"POST"});notify(await r.text(),r.ok);rebuild();});}
   if(n.kind==="sound"&&n.path){
     btn(d,"\u25b6","play it here (the theme's copy when it has one)",()=>{const a=new Audio("/sound?path="+encodeURIComponent(n.path)+"&t="+Date.now());a.play();});
     btn(d,"\u2913","download as WAV",()=>{location.href="/sound?download=1&path="+encodeURIComponent(n.path);});
     btn(d,"\u2912","replace with an audio file (WAV, or anything ffmpeg reads) - written into the theme as the game's 16-bit sound",()=>pickRun(n,"/sound/import",ACCEPT_SND));
     d.ondragover=e=>{e.preventDefault();d.classList.add("drop");};d.ondragleave=()=>d.classList.remove("drop");
     d.ondrop=async e=>{e.preventDefault();d.classList.remove("drop");const fs=await filesOf(e.dataTransfer);if(fs.length)sendRun(n,"/sound/import",fs);};
-    if(n.theme)btn(d,"\u21ba","reset: delete the theme's copy",async()=>{const r=await fetch("/sound/reset?path="+encodeURIComponent(n.path),{method:"POST"});alert(await r.text());rebuild();});}
+    if(n.theme)btn(d,"\u21ba","reset: delete the theme's copy",async()=>{const r=await fetch("/sound/reset?path="+encodeURIComponent(n.path),{method:"POST"});notify(await r.text(),r.ok);rebuild();});}
   if(n.kind==="movie"&&n.path){
     btn(d,"\u2912 video","replace this movie: a video in any format, or pictures to encode (it becomes <path>.mp4 in the theme)",()=>pickRun(n,"/import-movie",ACCEPT_VID));
     d.ondragover=e=>{e.preventDefault();d.classList.add("drop");};d.ondragleave=()=>d.classList.remove("drop");
     d.ondrop=async e=>{e.preventDefault();d.classList.remove("drop");const fs=await filesOf(e.dataTransfer);if(fs.length)sendRun(n,"/import-movie",fs);};
-    btn(d,"\u21ba","reset: delete the theme's .mp4",async()=>{const r=await fetch("/reset-movie?path="+encodeURIComponent(n.path),{method:"POST"});alert(await r.text());rebuild();});}
+    btn(d,"\u21ba","reset: delete the theme's .mp4",async()=>{const r=await fetch("/reset-movie?path="+encodeURIComponent(n.path),{method:"POST"});notify(await r.text(),r.ok);rebuild();});}
   if(n.theme&&n.path&&n.kind==="texture"&&!n.run)btn(d,"\u21ba","reset: delete the theme's copy, back to the game's",async()=>{if(!confirm("delete the theme's copy of "+n.path+"?"))return;await fetch("/reset?path="+encodeURIComponent(n.path),{method:"POST"});rebuild();});
 }
 function status(t){document.getElementById("n").textContent=t;}
@@ -1221,18 +1268,11 @@ function render(){el.innerHTML="";if(!tree)return;const t=q.value.toLowerCase().
   tree.children.forEach(s=>walk(s,[]));document.getElementById("n").textContent=hits.length+" matches";
   hits.slice(0,300).forEach(([n,c])=>{const w=row(n,0);const cr=document.createElement("div");cr.className="crumb";cr.style.marginLeft="20px";cr.textContent=c.join("  ›  ");w.insertBefore(cr,w.firstChild);el.appendChild(w);});}
 async function load(){el.textContent="reading the game's structure...";tree=await (await fetch("/tree")).json();render();}
-async function rebuild(){el.textContent="rebuilding...";tree=await (await fetch("/tree?refresh=1")).json();render();}
+async function rebuild(){const done=busy("reading the game's structure",1);el.textContent="rebuilding...";
+  tree=await (await fetch("/tree?refresh=1")).json();done();render();}
 q.oninput=render;load();
 fetch("/theme").then(r=>r.json()).then(j=>{document.getElementById("where").textContent="theme: "+j.theme+"   game: "+j.root;});
-/* Q1: the server can end (the idle exit, or Ctrl+C in its terminal). Say
-   so instead of letting every button fail silently. */
-function editorGone(on){let d=document.getElementById("gone");
-  if(!d){d=document.createElement("div");d.id="gone";
-    d.style.cssText="position:fixed;left:0;right:0;top:0;z-index:99;background:#7a1a1a;color:#fee;padding:6px 10px;font:13px system-ui,sans-serif";
-    d.textContent="the editor has ended - run ./clipedit.sh again, then reload this page";
-    document.body.appendChild(d);}
-  d.hidden=!on;}
-setInterval(()=>fetch("/ping").then(r=>editorGone(!r.ok)).catch(()=>editorGone(true)),5000);
+/* notify(), busy() and the "ended" banner come from /ui.js */
 </script></body></html>
 """
 
@@ -1283,6 +1323,8 @@ def make_handler(state):
                     self.send(200, PICKER, "text/html; charset=utf-8")
                 else:
                     self.send(200, PAGE, "text/html; charset=utf-8")
+            elif u.path == "/ui.js":
+                self.send(200, UI_JS, "application/javascript; charset=utf-8")
             elif u.path == "/ping":
                 state.last_ping = time.time()
                 self.send(200, "ok")
