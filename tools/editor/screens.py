@@ -379,6 +379,11 @@ def handle(h, state, method, u):
         rows = screen_list()
         for r in rows:
             r["theme_has"] = os.path.exists(c.theme_manifest(r["manifest"]))
+            # what a shot of it costs, for the page's spinner (Q4): a
+            # manifest or C screen is half a second, the title waits out its
+            # coin intro, and select / play / result play a stage to get there
+            r["estimate"] = (8 if r["name"] in ("select", "play", "result")
+                             else 3 if r["name"] == "title" else 1)
         common.send_json(h, rows)
     elif method == "GET" and p == "/screen":
         h.send(200, PAGE, "text/html; charset=utf-8")
@@ -456,7 +461,7 @@ PAGE = r"""<!doctype html>
  #pick ul{overflow:auto;margin:0;padding:0;list-style:none;flex:1}
  #pick li{padding:2px 4px;cursor:pointer;font-family:monospace}
  #pick li:hover{background:#2a3a55}
-</style></head><body>
+</style><script src="/ui.js"></script></head><body>
 <div id="bar">
  <a href="/?pick=1">&larr; the game</a>
  <b>screen</b><select id="scr"></select>
@@ -479,12 +484,13 @@ PAGE = r"""<!doctype html>
 <script>
 const $=id=>document.getElementById(id);
 let screen=new URLSearchParams(location.search).get("screen")||"title";
+let screens=[];
 let info=null,boxes={},sel=null,drag=null,shotTok=0;
 const ov=$("ov"),ctx=ov.getContext("2d");
 function themed(){return $("themed").checked?1:0;}
 function status(t){$("status").textContent=t;}
 async function loadScreens(){
-  const l=await (await fetch("/screens")).json();
+  const l=await (await fetch("/screens")).json();screens=l;
   $("scr").innerHTML="";l.forEach(s=>{const o=document.createElement("option");o.value=s.name;o.textContent=s.label+(s.theme_has?"  *":"");$("scr").appendChild(o);});
   $("scr").value=screen;}
 $("scr").onchange=()=>{screen=$("scr").value;history.replaceState(null,"","/screen?screen="+screen);sel=null;load();};
@@ -500,10 +506,13 @@ let curSrc="";
 async function load(){info=await (await fetch("/screen/roles?screen="+screen)).json();rows();await shoot();}
 async function shoot(refresh){
   const tok=++shotTok;status("shooting...");const t0=performance.now();
+  const est=(screens.find(x=>x.name===screen)||{}).estimate||0;
+  const done=busy("shooting "+screen+(refresh?" again":""),est);
   const src="/screen/shot?theme="+themed()+"&screen="+screen+"&t="+Date.now()+(refresh?"&refresh=1":"")+wideQ();
   const r=await fetch(src);
+  done();
   if(tok!==shotTok)return;
-  if(!r.ok){status("");$("msg").textContent=await r.text();return;}
+  if(!r.ok){status("");const t=await r.text();$("msg").textContent=t;notify(t,false);return;}
   const blob=await r.blob();curSrc=URL.createObjectURL(blob);$("shot").src=curSrc;
   boxes=$("wide").checked?{}:await (await fetch("/screen/boxes?theme="+themed()+"&screen="+screen)).json();
   if(tok!==shotTok)return;
@@ -541,7 +550,7 @@ function select(s){sel=s;document.querySelectorAll("#rows tr").forEach(tr=>tr.cl
   const tr=document.querySelector('#rows tr[data-s="'+CSS.escape(s||"")+'"]');if(tr)tr.scrollIntoView({block:"nearest"});}
 async function save(section,kv){status("saving...");const body={};body[section]=kv;
   const r=await fetch("/screen/save?screen="+screen,{method:"POST",body:JSON.stringify(body)});
-  if(!r.ok){status("");alert(await r.text());draw();return;}
+  if(!r.ok){status("");notify(await r.text(),false);draw();return;}
   info=await r.json();rows();await shoot();liveNote();}
 async function liveNote(){const j=await (await fetch("/screen/launchlog")).json();if(!j.running)return;
   setTimeout(async()=>{const k=await (await fetch("/screen/launchlog")).json();if(k.manifest.length)status("launched game: "+k.manifest[k.manifest.length-1]);},1200);}
@@ -569,7 +578,7 @@ function rows(){
     if(r.kind==="texture"||r.kind==="sound"){
       tr.ondragover=e=>{e.preventDefault();tr.classList.add("drop");};tr.ondragleave=()=>tr.classList.remove("drop");
       tr.ondrop=async e=>{e.preventDefault();tr.classList.remove("drop");const f=e.dataTransfer.files[0];if(!f)return;
-        if(!r.path||r.pattern){alert("this role names several files ("+r.path+") - pick one in the tree to replace");return;}
+        if(!r.path||r.pattern){notify("this role names several files ("+r.path+") - pick one in the tree to replace",false);return;}
         /* the same decoders as the tree's drops (tools/editor/decode.py):
            any picture, the game's own .abm, an SVG, a video's first frame */
         const send=async fit=>{status("importing "+f.name+"...");
@@ -580,7 +589,7 @@ function rows(){
         if(!res.ok&&/fit=contain/.test(t)){
           const how=prompt(t+"\n\nScale it how? contain, cover or stretch - empty to cancel.","contain");
           if(how&&["contain","cover","stretch"].includes(how.trim())){[res,t]=await send(how.trim());status("");}}
-        if(!res.ok){alert(t);return;}$("msg").textContent=t;await shoot(true);};}
+        if(!res.ok){notify(t,false);return;}notify(t);$("msg").textContent=t;await shoot(true);};}
     tb.appendChild(tr);});
   $("foot").textContent=(info.theme_has?"theme copy: "+info.theme_file:"the theme has no copy of screens/"+info.manifest+" yet - the first move writes one")+
     (info.unknown_theme_sections.length?"\nignored by the port (not roles of this screen): "+info.unknown_theme_sections.join(", "):"");}
@@ -592,14 +601,6 @@ async function fillPick(){const l=await (await fetch("/screen/files?kind="+pickF
 $("pq").oninput=()=>fillPick();
 window.addEventListener("keydown",e=>{if(e.key==="Escape")closePick();});
 loadScreens().then(load);
-/* Q1: the server can end (the idle exit, or Ctrl+C in its terminal). Say
-   so instead of letting every button fail silently. */
-function editorGone(on){let d=document.getElementById("gone");
-  if(!d){d=document.createElement("div");d.id="gone";
-    d.style.cssText="position:fixed;left:0;right:0;top:0;z-index:99;background:#7a1a1a;color:#fee;padding:6px 10px;font:13px system-ui,sans-serif";
-    d.textContent="the editor has ended - run ./clipedit.sh again, then reload this page";
-    document.body.appendChild(d);}
-  d.hidden=!on;}
-setInterval(()=>fetch("/ping").then(r=>editorGone(!r.ok)).catch(()=>editorGone(true)),5000);
+/* notify(), busy() and the "ended" banner come from /ui.js */
 </script></body></html>
 """

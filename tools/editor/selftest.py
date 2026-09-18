@@ -400,6 +400,25 @@ def run(c, a, tmp, theme, Image):
     for f in glob.glob(os.path.join(theme, "system/title/titleloop/Title.str.json*")):
         os.unlink(f)
 
+    # ---- Q4: one status line, no page-blocking dialogs
+    code, ui = c.req("/ui.js")
+    check(code == 200 and all(w in ui for w in (b"function notify", b"function busy", b"function editorGone")),
+          "Q4: /ui.js serves the pages' status line, spinner and ended-banner")
+    pages = {"/?pick=1": "the tree", "/screen?screen=title": "the composer",
+             "/text": "the text plates", "/themes": "the themes"}
+    noisy = []
+    for path, what in pages.items():
+        code, html = c.req(path)
+        if code != 200 or b"alert(" in html:
+            noisy.append(what)
+        if b'src="/ui.js"' not in html:
+            noisy.append(what + " (no /ui.js)")
+    check(not noisy, "Q4: no page blocks with alert(); each loads /ui.js%s" %
+          ("" if not noisy else " - " + ", ".join(noisy)))
+    code, rows = c.json("/screens")
+    check(code == 200 and {r["name"]: r["estimate"] for r in rows}.get("select") == 8,
+          "Q4: the composer knows what a shot costs (the spinner's estimate)")
+
     code, d = c.json("/themes/diff")
     check(code == 200 and [f["path"] for f in d["files"]] == ["theme.ini"], "every reset left only the card")
 

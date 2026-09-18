@@ -428,7 +428,7 @@ PAGE = r"""<!doctype html>
  .dim{color:#778}
  #files{max-height:70vh;overflow:auto}
  .warn{color:#fc6}
-</style></head><body>
+</style><script src="/ui.js"></script></head><body>
 <div id="bar"><a href="/?pick=1">&larr; the game</a><b>themes</b><span id="tdir" class="dim"></span></div>
 <main>
 <div>
@@ -449,7 +449,7 @@ PAGE = r"""<!doctype html>
 <script>
 const $=id=>document.getElementById(id);
 const kb=n=>n>1048576?(n/1048576).toFixed(1)+" MB":(n/1024).toFixed(0)+" KB";
-async function post(u,b,raw){const r=await fetch(u,{method:"POST",body:raw!==undefined?raw:JSON.stringify(b||{})});const t=await r.text();if(!r.ok){alert(t);return null;}return t;}
+async function post(u,b,raw){const r=await fetch(u,{method:"POST",body:raw!==undefined?raw:JSON.stringify(b||{})});const t=await r.text();if(!r.ok){notify(t,false);return null;}notify(t);return t;}
 async function loadThemes(){const j=await (await fetch("/themes/list")).json();$("tdir").textContent=j.dir;const t=$("themes");t.innerHTML="<tr><th>theme</th><th>version</th><th>in game</th><th></th></tr>";
   j.themes.forEach(x=>{const tr=document.createElement("tr");if(x.current)tr.className="cur";
     tr.innerHTML="<td></td><td></td><td></td><td></td>";tr.children[0].textContent=x.name+(x.folder!==x.name?" ("+x.folder+")":"");tr.children[1].textContent=x.version;
@@ -461,7 +461,7 @@ async function loadThemes(){const j=await (await fetch("/themes/list")).json();$
 async function loadCard(){const j=await (await fetch("/themes/card")).json();for(const k of ["Name","Version","Author","Description","GameVersion"])$(k).value=j.card[k]||"";
   $("gv").textContent="(this data: "+(j.data_version||"unknown")+")";
   const g=parseInt(j.card.GameVersion||"0");$("gvwarn").textContent=g&&j.data_version&&g!==j.data_version?"the port REFUSES this theme on this data: it says "+g+", the data is "+j.data_version:"";}
-async function saveCard(){const b={};for(const k of ["Name","Version","Author","Description","GameVersion"])b[k]=$(k).value;const r=await post("/themes/card",b);if(r){$("cardmsg").textContent="saved";loadCard();loadThemes();}}
+async function saveCard(){const b={};for(const k of ["Name","Version","Author","Description","GameVersion"])b[k]=$(k).value;const r=await post("/themes/card",b);if(r){$("cardmsg").textContent="saved";notify("card saved");loadCard();loadThemes();}}
 async function loadDiff(){const j=await (await fetch("/themes/diff")).json();$("sum").textContent=j.files.length+" files, "+kb(j.total)+(j.orphans?", "+j.orphans+" ORPHANS (change nothing)":"");
   const tb=$("rows");tb.innerHTML="";j.files.forEach(f=>{const tr=document.createElement("tr");if(f.kind==="orphan")tr.className="orphan";
     tr.innerHTML="<td></td><td></td><td></td><td></td><td></td>";tr.children[0].textContent=f.path;tr.children[1].textContent=f.kind;tr.children[2].textContent=f.for||"nothing in the game";tr.children[3].textContent=kb(f.size);
@@ -471,19 +471,13 @@ async function loadDiff(){const j=await (await fetch("/themes/diff")).json();$("
     tb.appendChild(tr);});}
 async function newTheme(){const n=$("newname").value.trim();if(!n)return;if(await post("/themes/new",{name:n}))load();}
 function imp(){const i=document.createElement("input");i.type="file";i.accept=".zip";i.onchange=async()=>{const f=i.files[0];if(!f)return;
+  const done=busy("unpacking "+f.name);
   let r=await fetch("/themes/import?name="+encodeURIComponent(f.name),{method:"POST",body:await f.arrayBuffer()});let t=await r.text();
   if(!r.ok&&/already exists/.test(t)&&confirm(t+"\n\nreplace it?")){r=await fetch("/themes/import?replace=1&name="+encodeURIComponent(f.name),{method:"POST",body:await f.arrayBuffer()});t=await r.text();}
-  if(!r.ok){alert(t);return;}const j=JSON.parse(t);alert("imported "+j.files+" files into "+j.dir);loadThemes();};i.click();}
+  done();
+  if(!r.ok){notify(t,false);return;}const j=JSON.parse(t);notify("imported "+j.files+" files into "+j.dir);loadThemes();};i.click();}
 function load(){loadThemes();loadCard();loadDiff();}
 load();
-/* Q1: the server can end (the idle exit, or Ctrl+C in its terminal). Say
-   so instead of letting every button fail silently. */
-function editorGone(on){let d=document.getElementById("gone");
-  if(!d){d=document.createElement("div");d.id="gone";
-    d.style.cssText="position:fixed;left:0;right:0;top:0;z-index:99;background:#7a1a1a;color:#fee;padding:6px 10px;font:13px system-ui,sans-serif";
-    d.textContent="the editor has ended - run ./clipedit.sh again, then reload this page";
-    document.body.appendChild(d);}
-  d.hidden=!on;}
-setInterval(()=>fetch("/ping").then(r=>editorGone(!r.ok)).catch(()=>editorGone(true)),5000);
+/* notify(), busy() and the "ended" banner come from /ui.js */
 </script></body></html>
 """
