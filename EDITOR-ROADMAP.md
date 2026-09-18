@@ -21,7 +21,7 @@ LAYOUT, CLIPS and SOUNDS; never timers, flow, rules or words.
 | 8. editor comfort | DONE 2026-09-17: copy/paste, layer reorder, multi-select group move, onion skin, ease |
 | 9. show me in the game | DONE 2026-09-17: composer launch / original below / hold-to-compare; the clip editor's "on: screen [launch]" |
 | O. optimisation pass (O1-O8) | O1-O4, O6-O8 DONE 2026-09-18; O5 (a guard, not a fix) TODO |
-| Q. quality-of-life pass (Q1-Q8) | Q1, Q2, Q4, Q8 DONE 2026-09-18; Q3, Q5, Q6, Q7 TODO - see "Second round" below |
+| Q. quality-of-life pass (Q1-Q8) | Q1-Q4, Q8 DONE 2026-09-18; Q5, Q6, Q7 TODO - see "Second round" below |
 
 ### P. What the steps needed from the port (landed first)
 
@@ -801,7 +801,23 @@ diff as "restore an earlier save". Prove: edit, kill the tab, reopen:
 the restore bar appears and restores the edit; save three times, the
 three `.bak` files exist and the oldest is the first save.
 
-**Q3. Remember state.** Nothing persists between opens: the picker
+**Q3. DONE 2026-09-18. Remember state.** `ui:expanded` (the open branches,
+keyed by the chain of names so a node keeps its place), `ui:recent` (the
+last ten clips, a strip under the picker's bar) and `ui:lastclip` (a
+"reopen last" button beside rebuild) on the tree page; `ui:zoom` and
+`ui:panel` on the clip editor, where the panel is now draggable
+(`resize: horizontal`). Checked in the browser: expand two screens, reload,
+they are open; open a clip, it is in `recent` and reopenable; the zoom and
+the panel width come back.
+
+Two things worth keeping: the panel is a GRID COLUMN, so the remembered
+width goes on `grid-template-columns` and not on the element (its own
+width is not what lays the page out); and the width is read on
+**mouseup**, not through a `ResizeObserver` - the observer never fired at
+all while the page was in a hidden tab, which is exactly where a headless
+check looks.
+
+**Q3 (original note).** Nothing persists between opens: the picker
 collapses, the clip editor forgets its zoom, the last clip is not
 offered. Change: `localStorage` keys `ui:expanded` (the set of expanded
 tree node paths, by `n.path || n.name` chained with the parents'),

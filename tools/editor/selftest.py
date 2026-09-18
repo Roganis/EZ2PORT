@@ -490,6 +490,19 @@ def run_rest(c, a, tmp, theme, Image, build):
           ("" if not noisy else " - " + ", ".join(noisy)))
     check(c.req("/static/../clipedit.py")[0] == 404 and c.req("/static/nope.html")[0] == 404,
           "O6: /static serves the page folder and nothing else")
+    code, tree_html = c.req("/?pick=1")
+    code2, clip_html = c.req("/static/clip.html")
+    # the CALLS, not the key names: the helper prefixes "ui:", so a check
+    # for the literal key passes on a comment and fails on the code
+    want = [(tree_html, b'id="recent"', "the picker's recent strip"),
+            (tree_html, b'id="last"', "its reopen-last link"),
+            (tree_html, b'ui.set("expanded"', "the expanded branches"),
+            (tree_html, b'ui.set("recent"', "the recent list"),
+            (clip_html, b'ui.set("zoom"', "the clip editor's zoom"),
+            (clip_html, b'ui.set("panel"', "its panel width")]
+    missing = [what for html, mark, what in want if mark not in html]
+    check(not missing, "Q3: the pages remember their state%s" %
+          ("" if not missing else " - missing " + ", ".join(missing)))
     code, rows = c.json("/screens")
     check(code == 200 and {r["name"]: r["estimate"] for r in rows}.get("select") == 8,
           "Q4: the composer knows what a shot costs (the spinner's estimate)")
