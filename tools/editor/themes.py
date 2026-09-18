@@ -324,7 +324,7 @@ def handle(h, state, method, u):
     q = common.query(h.path)
     body = h.body_json() if method == "POST" and p not in ("/themes/import",) else None
     if method == "GET" and p == "/themes":
-        h.send(200, PAGE, "text/html; charset=utf-8")
+        common.send_page(h, "themes.html")
     elif method == "GET" and p == "/themes/list":
         common.send_json(h, {"dir": themes_dir(state), "themes": list_themes(state)})
     elif method == "GET" and p == "/themes/diff":
@@ -408,76 +408,3 @@ def handle(h, state, method, u):
     return True
 
 
-PAGE = r"""<!doctype html>
-<html><head><meta charset="utf-8"><title>themes</title>
-<style>
- body{margin:0;font:13px system-ui,sans-serif;background:#1b1d22;color:#ddd}
- #bar{padding:6px 10px;background:#262a33;display:flex;gap:8px;align-items:center}
- a{color:#9cf}
- main{display:grid;grid-template-columns:minmax(320px,1fr) 2fr;gap:12px;padding:10px}
- section{background:#20242c;border:1px solid #2e3440;border-radius:4px;padding:8px}
- h3{margin:0 0 6px;color:#9ab;font-weight:normal}
- input,textarea{background:#111;color:#eee;border:1px solid #444;padding:3px 5px;width:100%;box-sizing:border-box}
- label{display:block;margin:4px 0;color:#9ab}
- button{background:#3a4152;color:#eee;border:1px solid #555;border-radius:3px;padding:3px 9px;cursor:pointer}
- table{border-collapse:collapse;width:100%}
- td,th{padding:2px 5px;border-bottom:1px solid #2a2f3a;text-align:left;white-space:nowrap}
- th{color:#9ab;font-weight:normal}
- .orphan td{color:#f99}
- .cur{color:#fe8}
- .dim{color:#778}
- #files{max-height:70vh;overflow:auto}
- .warn{color:#fc6}
-</style><script src="/ui.js"></script></head><body>
-<div id="bar"><a href="/?pick=1">&larr; the game</a><b>themes</b><span id="tdir" class="dim"></span></div>
-<main>
-<div>
-<section><h3>themes</h3><table id="themes"></table>
- <div style="display:flex;gap:6px;margin-top:8px"><input id="newname" placeholder="new theme name"><button onclick="newTheme()">new</button></div>
- <div style="display:flex;gap:6px;margin-top:8px"><button onclick="imp()">import a theme zip</button><a id="exp" href="/themes/export"><button>export this theme</button></a></div>
-</section>
-<section style="margin-top:12px"><h3>card (theme.ini)</h3>
- <label>Name<input id="Name"></label><label>Version<input id="Version"></label><label>Author<input id="Author"></label>
- <label>Description<textarea id="Description" rows="2"></textarea></label>
- <label>GameVersion <span id="gv" class="dim"></span><input id="GameVersion" placeholder="empty: any data"></label>
- <div id="gvwarn" class="warn"></div>
- <button onclick="saveCard()">save card</button> <span id="cardmsg" class="dim"></span>
-</section>
-</div>
-<section><h3>what this theme changes <span id="sum" class="dim"></span></h3><div id="files"><table><thead><tr><th>file</th><th>kind</th><th>stands for</th><th>size</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></section>
-</main>
-<script>
-const $=id=>document.getElementById(id);
-const kb=n=>n>1048576?(n/1048576).toFixed(1)+" MB":(n/1024).toFixed(0)+" KB";
-async function post(u,b,raw){const r=await fetch(u,{method:"POST",body:raw!==undefined?raw:JSON.stringify(b||{})});const t=await r.text();if(!r.ok){notify(t,false);return null;}notify(t);return t;}
-async function loadThemes(){const j=await (await fetch("/themes/list")).json();$("tdir").textContent=j.dir;const t=$("themes");t.innerHTML="<tr><th>theme</th><th>version</th><th>in game</th><th></th></tr>";
-  j.themes.forEach(x=>{const tr=document.createElement("tr");if(x.current)tr.className="cur";
-    tr.innerHTML="<td></td><td></td><td></td><td></td>";tr.children[0].textContent=x.name+(x.folder!==x.name?" ("+x.folder+")":"");tr.children[1].textContent=x.version;
-    tr.children[2].textContent=x.playing?("#"+x.playing):"";
-    if(!x.current){const b=document.createElement("button");b.textContent="edit";b.title="the editor writes into this theme from now on";b.onclick=async()=>{if(await post("/themes/switch",{dir:x.dir}))load();};tr.children[3].appendChild(b);}
-    else tr.children[3].textContent="editing";
-    if(x.playing!==1){const b=document.createElement("button");b.textContent="play it";b.title="name it first on settings.ini's Themes= line";b.onclick=async()=>{const m=await post("/themes/play",{dir:x.dir});if(m){loadThemes();}};tr.children[3].appendChild(b);}
-    t.appendChild(tr);});}
-async function loadCard(){const j=await (await fetch("/themes/card")).json();for(const k of ["Name","Version","Author","Description","GameVersion"])$(k).value=j.card[k]||"";
-  $("gv").textContent="(this data: "+(j.data_version||"unknown")+")";
-  const g=parseInt(j.card.GameVersion||"0");$("gvwarn").textContent=g&&j.data_version&&g!==j.data_version?"the port REFUSES this theme on this data: it says "+g+", the data is "+j.data_version:"";}
-async function saveCard(){const b={};for(const k of ["Name","Version","Author","Description","GameVersion"])b[k]=$(k).value;const r=await post("/themes/card",b);if(r){$("cardmsg").textContent="saved";notify("card saved");loadCard();loadThemes();}}
-async function loadDiff(){const j=await (await fetch("/themes/diff")).json();$("sum").textContent=j.files.length+" files, "+kb(j.total)+(j.orphans?", "+j.orphans+" ORPHANS (change nothing)":"");
-  const tb=$("rows");tb.innerHTML="";j.files.forEach(f=>{const tr=document.createElement("tr");if(f.kind==="orphan")tr.className="orphan";
-    tr.innerHTML="<td></td><td></td><td></td><td></td><td></td>";tr.children[0].textContent=f.path;tr.children[1].textContent=f.kind;tr.children[2].textContent=f.for||"nothing in the game";tr.children[3].textContent=kb(f.size);
-    if(f.kind==="backup"){const rb=document.createElement("button");rb.textContent="restore";rb.title="put this earlier version back";
-      rb.onclick=async()=>{if(!confirm("restore "+f.path+" over "+f.for+"?"))return;if(await post("/themes/restore?path="+encodeURIComponent(f.path)))loadDiff();};tr.children[4].appendChild(rb);}
-    if(f.kind!=="card"){const b=document.createElement("button");b.textContent="reset";b.title="delete the theme's file - back to the game's";b.onclick=async()=>{if(!confirm("delete "+f.path+" from the theme?"))return;if(await post("/themes/remove?path="+encodeURIComponent(f.path)))loadDiff();};tr.children[4].appendChild(b);}
-    tb.appendChild(tr);});}
-async function newTheme(){const n=$("newname").value.trim();if(!n)return;if(await post("/themes/new",{name:n}))load();}
-function imp(){const i=document.createElement("input");i.type="file";i.accept=".zip";i.onchange=async()=>{const f=i.files[0];if(!f)return;
-  const done=busy("unpacking "+f.name);
-  let r=await fetch("/themes/import?name="+encodeURIComponent(f.name),{method:"POST",body:await f.arrayBuffer()});let t=await r.text();
-  if(!r.ok&&/already exists/.test(t)&&confirm(t+"\n\nreplace it?")){r=await fetch("/themes/import?replace=1&name="+encodeURIComponent(f.name),{method:"POST",body:await f.arrayBuffer()});t=await r.text();}
-  done();
-  if(!r.ok){notify(t,false);return;}const j=JSON.parse(t);notify("imported "+j.files+" files into "+j.dir);loadThemes();};i.click();}
-function load(){loadThemes();loadCard();loadDiff();}
-load();
-/* notify(), busy() and the "ended" banner come from /ui.js */
-</script></body></html>
-"""

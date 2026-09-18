@@ -1,0 +1,76 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>text plates</title>
+<style>
+ body{margin:0;font:13px system-ui,sans-serif;background:#1b1d22;color:#ddd;display:grid;grid-template-columns:360px 1fr;grid-template-rows:auto 1fr;height:100vh}
+ #bar{grid-column:1/3;padding:6px 10px;background:#262a33;display:flex;gap:8px;align-items:center}
+ a{color:#9cf}
+ input,select{background:#111;color:#eee;border:1px solid #444;padding:2px 4px}
+ input[type=number]{width:60px}
+ button{background:#3a4152;color:#eee;border:1px solid #555;border-radius:3px;padding:3px 9px;cursor:pointer}
+ #list{overflow:auto;border-right:1px solid #333}
+ #list div{padding:2px 6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #list div:hover{background:#252c38}
+ #list div.sel{background:#2a3a55}
+ .themed{color:#fe8}
+ .dim{color:#778}
+ #edit{overflow:auto;padding:10px}
+ .pv{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+ .pv figure{margin:0}
+ .pv img{background:repeating-conic-gradient(#333 0 25%,#444 0 50%) 0 0/16px 16px;image-rendering:pixelated;max-width:100%}
+ figcaption{color:#9ab;font-size:11px}
+ table{border-collapse:collapse;margin-top:10px}
+ td,th{padding:3px 6px;border-bottom:1px solid #2a2f3a;text-align:left}
+ th{color:#9ab;font-weight:normal}
+ #err{color:#f88;white-space:pre-wrap}
+</style><script src="/static/ui.js"></script></head><body>
+<div id="bar"><a href="/?pick=1">&larr; the game</a><b>text plates</b><input id="q" placeholder="filter by path or words"><span id="n" class="dim"></span>
+ <label>preview x<select id="scale"><option>2</option><option selected>3</option><option>4</option></select></label></div>
+<div id="list"></div>
+<div id="edit"><p class="dim">A plate is a texture the port draws as text (TEXT.md). A theme may change each line's face, colour, halo, position and alignment - never its words. Pick a plate on the left.</p></div>
+<script>
+const $=id=>document.getElementById(id);
+let plates=[],cur=null,sel=new URLSearchParams(location.search).get("path"),pvT=null,dirty=false;
+async function loadList(){plates=await (await fetch("/text/plates")).json();list();if(sel)open(sel);}
+function list(){const t=$("q").value.toLowerCase().split(/\s+/).filter(Boolean);const el=$("list");el.innerHTML="";let n=0;
+  plates.forEach(p=>{const hay=(p.path+" "+p.words).toLowerCase();if(!t.every(w=>hay.includes(w)))return;if(++n>600)return;
+    const d=document.createElement("div");d.title=p.path;if(p.themed)d.className="themed";if(sel&&p.norm===sel.toLowerCase().replace(/\\/g,"/"))d.classList.add("sel");
+    d.textContent=(p.words||p.keys.join(" "))+"  — "+p.path.split(/[\\/]/).pop();d.onclick=()=>open(p.path);el.appendChild(d);});
+  $("n").textContent=n+" plates";}
+$("q").oninput=list;$("scale").onchange=()=>{if(cur)show();};
+async function open(path){if(dirty&&!confirm("unsaved changes - open another plate?"))return;
+  const r=await fetch("/text/plate?path="+encodeURIComponent(path));if(!r.ok){$("edit").textContent=await r.text();return;}
+  cur=await r.json();sel=cur.path;dirty=false;history.replaceState(null,"","/text?path="+encodeURIComponent(cur.path));list();show();}
+function sc(){return $("scale").value;}
+function show(){const e=$("edit");e.innerHTML="";
+  const h=document.createElement("h3");h.textContent=cur.path+"  ("+cur.size+(cur.base?", over its art":"")+(cur.mask?", mask "+cur.mask:"")+")";e.appendChild(h);
+  const pv=document.createElement("div");pv.className="pv";
+  pv.innerHTML='<figure><img id="orig"><figcaption>the port\'s own</figcaption></figure><figure><img id="mine"><figcaption>with this theme\'s styles <span id="st"></span></figcaption></figure>';
+  e.appendChild(pv);$("orig").src="/text/original?scale="+sc()+"&path="+encodeURIComponent(cur.path);
+  const tb=document.createElement("table");tb.innerHTML="<tr><th>words</th><th>face</th><th>italic</th><th>colour</th><th>halo</th><th>x</th><th>baseline</th><th>cap</th><th>align</th><th>max width</th></tr>";
+  cur.lines.forEach((l,i)=>{const tr=document.createElement("tr");
+    const w=document.createElement("td");w.textContent=l.lit!==null?'"'+l.lit+'"':(cur.words[l.key]||"")+"  ("+l.key+")";if(l.themed)w.className="themed";tr.appendChild(w);
+    const cell=el=>{const td=document.createElement("td");td.appendChild(el);tr.appendChild(td);return el;};
+    const f=cell(document.createElement("select"));cur.faces.forEach(x=>{const o=document.createElement("option");o.textContent=x;f.appendChild(o);});f.value=l.face;f.onchange=()=>{l.face=f.value;changed();};
+    const ob=cell(document.createElement("input"));ob.type="checkbox";ob.checked=l.oblique;ob.onchange=()=>{l.oblique=ob.checked;changed();};
+    const c=cell(document.createElement("input"));c.type="color";c.value="#"+l.colour;c.oninput=()=>{l.colour=c.value.slice(1);changed();};
+    const htd=document.createElement("td");const hb=document.createElement("input");hb.type="checkbox";hb.checked=!!l.halo;const hc=document.createElement("input");hc.type="color";hc.value="#"+(l.halo||"000000");hc.disabled=!l.halo;
+    hb.onchange=()=>{hc.disabled=!hb.checked;l.halo=hb.checked?hc.value.slice(1):null;changed();};hc.oninput=()=>{l.halo=hc.value.slice(1);changed();};htd.append(hb,hc);tr.appendChild(htd);
+    for(const k of ["x","baseline","cap"]){const n=cell(document.createElement("input"));n.type="number";n.step=k==="cap"?"0.5":"1";n.value=l[k];n.oninput=()=>{l[k]=parseFloat(n.value||"0");changed();};}
+    const a=cell(document.createElement("select"));cur.aligns.forEach(x=>{const o=document.createElement("option");o.textContent=x;a.appendChild(o);});a.value=l.align;a.onchange=()=>{l.align=a.value;changed();};
+    const mw=cell(document.createElement("input"));mw.type="number";mw.value=l.max_width;mw.oninput=()=>{l.max_width=parseInt(mw.value||"0");changed();};
+    tb.appendChild(tr);});
+  e.appendChild(tb);
+  const bar=document.createElement("div");bar.style.marginTop="10px";
+  const sv=document.createElement("button");sv.textContent="save to the theme";sv.onclick=save;
+  const rs=document.createElement("button");rs.textContent="reset to the port's";rs.onclick=reset;rs.disabled=!cur.theme_has;
+  bar.append(sv," ",rs," ");const er=document.createElement("div");er.id="err";e.append(bar,er);
+  preview();}
+function changed(){dirty=true;$("st").textContent="(unsaved)";clearTimeout(pvT);pvT=setTimeout(preview,150);}
+async function preview(){const r=await fetch("/text/preview?scale="+sc()+"&path="+encodeURIComponent(cur.path),{method:"POST",body:JSON.stringify({lines:cur.lines})});
+  if(!r.ok){const t=await r.text();$("err").textContent=t;notify(t,false);return;}$("err").textContent="";$("mine").src=URL.createObjectURL(await r.blob());}
+async function save(){const r=await fetch("/text/save?path="+encodeURIComponent(cur.path),{method:"POST",body:JSON.stringify({lines:cur.lines})});
+  if(!r.ok){const t=await r.text();$("err").textContent=t;notify(t,false);return;}cur=await r.json();dirty=false;show();notify("saved to the theme");$("st").textContent="(saved)";plates=await (await fetch("/text/plates")).json();list();}
+async function reset(){if(!confirm("drop this theme's styles for the plate?"))return;const r=await fetch("/text/reset?path="+encodeURIComponent(cur.path),{method:"POST"});cur=await r.json();dirty=false;show();plates=await (await fetch("/text/plates")).json();list();}
+loadList();
+/* notify(), busy() and the "ended" banner come from /ui.js */
+</script></body></html>

@@ -92,6 +92,53 @@ def matcher(pattern):
     return lambda n: n == p
 
 
+STATIC = os.path.join(HERE, "static")
+_static_cache = {}
+
+
+def page(name):
+    """A page from tools/editor/static (EDITOR-ROADMAP.md O6). The pages
+    used to be JavaScript inside Python strings - no linter, no
+    highlighting, and clipedit.py at 1,331 lines. They are plain files now,
+    re-read when they change on disk, so editing one is a browser reload
+    and still no build step, no bundler, no dependency."""
+    path = os.path.join(STATIC, name)
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    key = (st.st_mtime_ns, st.st_size)
+    hit = _static_cache.get(name)
+    if hit and hit[0] == key:
+        return hit[1]
+    with open(path, "rb") as f:
+        data = f.read()
+    _static_cache[name] = (key, data)
+    return data
+
+
+def send_page(h, name, ctype=None):
+    """Serve a static page, revalidated by mtime (so a reload picks an edit
+    up, and an unchanged page costs a 304)."""
+    data = page(name)
+    if data is None:
+        h.send(404, "no page %s" % name)
+        return
+    tag = '"%s-%d"' % (name, len(data))
+    if h.headers.get("If-None-Match") == tag:
+        h.send_response(304)
+        h.send_header("ETag", tag)
+        h.send_header("Cache-Control", "no-cache")
+        h.end_headers()
+        return
+    if ctype is None:
+        ctype = ("application/javascript; charset=utf-8" if name.endswith(".js")
+                 else "text/css; charset=utf-8" if name.endswith(".css")
+                 else "text/html; charset=utf-8")
+    h.send(200, data, ctype, gz=True,
+           headers=[("ETag", tag), ("Cache-Control", "no-cache")])
+
+
 def query(url):
     return {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(url).query).items()}
 

@@ -20,7 +20,7 @@ LAYOUT, CLIPS and SOUNDS; never timers, flow, rules or words.
 | 7. sounds | DONE 2026-09-17: `ez2_ssf_from_wav` / `ez2_ssf_write`, `ez2asset from-wav / to-wav`, tools/editor/sounds.py |
 | 8. editor comfort | DONE 2026-09-17: copy/paste, layer reorder, multi-select group move, onion skin, ease |
 | 9. show me in the game | DONE 2026-09-17: composer launch / original below / hold-to-compare; the clip editor's "on: screen [launch]" |
-| O. optimisation pass (O1-O8) | O1, O2, O3, O7, O8 DONE 2026-09-18; O4, O5, O6 TODO - see "Second round" below |
+| O. optimisation pass (O1-O8) | O1, O2, O3, O6, O7, O8 DONE 2026-09-18; O4, O5 TODO - see "Second round" below |
 | Q. quality-of-life pass (Q1-Q8) | Q1, Q2, Q4, Q8 DONE 2026-09-18; Q3, Q5, Q6, Q7 TODO - see "Second round" below |
 
 ### P. What the steps needed from the port (landed first)
@@ -689,7 +689,19 @@ composer's `/screen/roles?screen=select` (100 roles) stays under 20 ms
 and `strace -f -e execve` during it shows one `ez2asset` process, not
 many. (Measured today: 19 ms, so this is a guard, not a fix.)
 
-**O6. Pages as static files.** `PAGE` (513 lines) and `PICKER` (153) in
+**O6. DONE 2026-09-18. Pages as static files.** The six page constants are
+files under `tools/editor/static/` - `clip.html` (536 lines), `tree.html`,
+`screen.html`, `text.html`, `themes.html` and `ui.js` - served by
+`common.send_page` (mtime ETag, so editing a page is a browser reload and
+an unchanged one costs a 304) from a `/static/` branch that refuses
+anything with a slash in it (checked: `/static/../clipedit.py` is a 404).
+clipedit.py is **753 lines** where it was 1,331, and screens.py 470 where
+it was 644. No build step, no bundler, no dependency - and a linter is
+possible at last: `node --check` on every page's script block, all six
+clean. Checked in the browser: the clip editor still drags a sprite, the
+themes page lists, the text page renders a plate.
+
+**O6 (original note).** `PAGE` (513 lines) and `PICKER` (153) in
 tools/clipedit.py and the `PAGE` constants of screens.py (167), text.py,
 themes.py are JavaScript inside Python strings: no linter, no
 highlighting, and clipedit.py is 1,331 lines. Move each to
@@ -812,9 +824,9 @@ estimate - the estimates are known per screen (`review.SCREENS` timings:
 Prove: no `alert(` left (`grep`), and the composer shows "shooting result
 (about 8 s)" while it waits.
 
-**Q5. One header across the five pages.** (Q4 laid the ground: `/ui.js` is
-already a file every page loads, so the header can be built there rather
-than pasted into five constants.) Each page is its own island
+**Q5. One header across the five pages.** (Ready to do: Q4 gave every page
+`/static/ui.js`, and O6 made the pages themselves files - the header is a
+fragment `ui.js` inserts, or an include in five small files.) Each page is its own island
 (the picker, the clip editor, the composer, the text page, the themes
 page share no navigation; `grep -c 'href="/'` finds one or two links
 each). Change: a common header (theme name from `/theme`, links: tree /
@@ -823,7 +835,8 @@ fragment served at `/static/header.html` and inserted by a two-line
 script on every page - or, after O6, included by each static page.
 Prove: every page shows the header and the theme name; the links work.
 
-**Q6. Keyboard.** The tree has no keyboard path: add arrow up/down to
+**Q6. Keyboard.** (Easier after O6: the handlers are in editable files, so
+`SHORTCUTS = [[key, what, fn]]` can live at the top of each page.) The tree has no keyboard path: add arrow up/down to
 move a highlight through the visible rows, right/left to expand or
 collapse, Enter to open, `/` to focus the filter, Escape to clear it; the
 clip editor already has arrows / space / Delete / Ctrl+Z / Ctrl+Y - add
