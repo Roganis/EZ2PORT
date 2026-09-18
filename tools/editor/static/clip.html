@@ -17,7 +17,7 @@
  #preview.drop{outline:3px dashed #9ab;outline-offset:-3px}
  #tlwrap{flex:0 0 auto;overflow:auto;background:#111;max-height:40%}
  #timeline{display:block}
- #props{overflow:auto;border-left:1px solid #333;padding:6px}
+ #props{overflow:auto;border-left:1px solid #333;padding:6px;resize:horizontal;min-width:220px}
  #props label{display:grid;grid-template-columns:78px 1fr;gap:6px;margin:3px 0;align-items:center}
  #props .pair{display:grid;grid-template-columns:78px 1fr 1fr;gap:6px;margin:3px 0;align-items:center}
  #props .quad{display:grid;grid-template-columns:36px 1fr 1fr 36px 1fr 1fr;gap:4px;margin:3px 0;align-items:center}
@@ -115,6 +115,8 @@ function offerDraft(loaded){
 async function load(){
   const r=await fetch("/clip"); const j=await r.json(); doc=j.json; scene=(doc.format==="scr");
   document.getElementById("title").textContent=j.path+(scene?"  (scene: ticks at 60 Hz)":"");
+  if(j.path){ui.set("lastclip",j.path);
+    const r=ui.get("recent",[]).filter(p=>p!==j.path);r.unshift(j.path);ui.set("recent",r.slice(0,10));}
   if(!scene)doc.layers.forEach(L=>{kfs(L).forEach(k=>{k._tween=isTween(deltaOf(L,k));});sortKeys(L);});
   const fr=document.getElementById("frame"); fr.max=Math.max(1,totalFrames()-1);
   renderLayers(); renderTimeline(); renderProps(); preview(); btns();
@@ -346,7 +348,28 @@ async function preview(){if(inflight){wantPreview=true;return;}inflight=true;con
       drawOverlay();}
     else st("preview: "+await r.text(),false);}
   finally{inflight=false;if(wantPreview){wantPreview=false;preview();}}}
-function applyZoom(){const z=+document.getElementById("zoom").value/100;const img=document.getElementById("shot");img.style.width=(640*z)+"px";img.style.height=(480*z)+"px";drawOverlay();}
+/* Q3: the zoom, the panel's width and which clip this was - remembered
+   between visits (the picker keeps ui:expanded and ui:recent). */
+const ui={
+  get(k,d){try{const v=localStorage.getItem("ui:"+k);return v===null?d:JSON.parse(v);}catch(e){return d;}},
+  set(k,v){try{localStorage.setItem("ui:"+k,JSON.stringify(v));}catch(e){}}};
+function applyZoom(){const z=+document.getElementById("zoom").value/100;const img=document.getElementById("shot");img.style.width=(640*z)+"px";img.style.height=(480*z)+"px";ui.set("zoom",document.getElementById("zoom").value);drawOverlay();}
+{
+  const z=ui.get("zoom",null);
+  if(z&&[...document.getElementById("zoom").options].some(o=>o.value===String(z)))document.getElementById("zoom").value=z;
+  /* the panel is a GRID COLUMN: its own width is not what decides the
+     layout, so the remembered size goes on the column and the drag handle
+     (CSS resize) is read back onto it */
+  const props=document.getElementById("props");
+  const setPanel=px=>{document.body.style.gridTemplateColumns="150px 1fr "+px+"px";};
+  const w=ui.get("panel",null);
+  if(w>100)setPanel(w);
+  /* read after the DRAG, not through a ResizeObserver: the observer does
+     not deliver while the page is in a hidden tab (it never fired in the
+     headless check), and the handle is a mouse drag anyway */
+  window.addEventListener("mouseup",()=>{const px=Math.round(props.getBoundingClientRect().width);
+    if(px>100&&Math.abs(px-(ui.get("panel",0)||0))>2){ui.set("panel",px);setPanel(px);props.style.width="";}});
+}
 applyZoom();
 /* THE OVERLAY: every layer's drawn quad, as the renderer places it, over the
    picture; the selected layer in red with its centre cross and corner

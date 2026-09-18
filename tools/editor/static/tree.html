@@ -24,15 +24,28 @@
  .n:hover button.act{opacity:1}
  .n.drop{outline:2px dashed #fc6}
 </style><script src="/static/ui.js"></script></head><body>
-<div id="bar"><b>the game</b><input id="q" placeholder="filter - e.g. title, insertcoin, 5keymix combo" autofocus><span id="n"></span><a href="/text" title="the native-text plates: a theme restyles their font, colour and placement"><button>text</button></a><a href="/themes" title="the themes: what this one changes, its card, export / import, which one the editor writes into"><button>themes</button></a><button onclick="pickFile('')" title="import a zip (or a folder) whose files are named by their game path - an export, painted">import zip</button><button onclick="rebuild()" title="re-read the manifests, the tree and the theme">rebuild</button></div>
+<div id="bar"><b>the game</b><input id="q" placeholder="filter - e.g. title, insertcoin, 5keymix combo" autofocus><span id="n"></span><a href="/text" title="the native-text plates: a theme restyles their font, colour and placement"><button>text</button></a><a href="/themes" title="the themes: what this one changes, its card, export / import, which one the editor writes into"><button>themes</button></a><button onclick="pickFile('')" title="import a zip (or a folder) whose files are named by their game path - an export, painted">import zip</button><button onclick="rebuild()" title="re-read the manifests, the tree and the theme">rebuild</button><a id="last" hidden title="the clip you had open last"><button>reopen last</button></a></div>
+<div id="recent" class="crumb" style="padding:2px 12px"></div>
 <div id="info"><span id="where"></span> - screens in play order; under a screen its manifest's roles, under a clip its textures; <span class="b theme">theme</span> = the theme holds its own copy, <span class="b trace">trace</span> = seen in a recorded run only. Click a clip to edit it, a texture to see it.</div>
 <div id="tree"></div>
 <div id="side"><div style="color:#9ab">preview</div><img id="big"><div id="bigname" class="crumb"></div></div>
 <script>
 let tree=null;
+/* Q3: WHAT THE PAGE REMEMBERS, in localStorage - which branches were open
+   (a tree of 300 songs is no use if it collapses on every visit), the
+   clips lately opened, and the last one. Keys: ui:expanded, ui:recent,
+   ui:lastclip (the clip editor keeps ui:zoom and ui:panel). */
+const ui={
+  get(k,d){try{const v=localStorage.getItem("ui:"+k);return v===null?d:JSON.parse(v);}catch(e){return d;}},
+  set(k,v){try{localStorage.setItem("ui:"+k,JSON.stringify(v));}catch(e){}}};
+let expanded=new Set(ui.get("expanded",[]));
+function remember(){ui.set("expanded",[...expanded].slice(-400));}
+function openedClip(path){
+  const r=ui.get("recent",[]).filter(p=>p!==path);r.unshift(path);ui.set("recent",r.slice(0,10));
+  ui.set("lastclip",path);}
 const q=document.getElementById("q"),el=document.getElementById("tree");
 const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){const im=e.target;if(im.dataset.src&&!im.src){im.src=im.dataset.src;}io.unobserve(im);}});},{root:el,rootMargin:"200px"});
-function row(n,depth){
+function row(n,depth,pkey){
   const d=document.createElement("div");d.className="n "+n.kind;
   const car=document.createElement("span");car.className="car";const has=(n.children&&n.children.length);car.textContent=has?"▸":"";d.appendChild(car);
   if(n.path&&(n.kind==="clip"||n.kind==="texture")){const im=document.createElement("img");im.className="th";im.dataset.src="/thumb?path="+encodeURIComponent(n.path);im.onerror=()=>{im.style.visibility="hidden";};io.observe(im);d.appendChild(im);}
@@ -44,9 +57,15 @@ function row(n,depth){
   if(n.path){const c=document.createElement("span");c.className="crumb";c.textContent=n.path;d.appendChild(c);}
   actions(n,d);
   const wrap=document.createElement("div");wrap.appendChild(d);let kids=null;
-  const toggle=()=>{if(!has)return;if(kids){kids.remove();kids=null;car.textContent="▸";return;}kids=document.createElement("div");kids.className="kids";n.children.forEach(c=>kids.appendChild(row(c,depth+1)));wrap.appendChild(kids);car.textContent="▾";};
-  car.onclick=toggle;
-  nm.onclick=async()=>{if(n.kind==="clip"&&n.path){const r=await fetch("/open",{method:"POST",body:JSON.stringify({path:n.path})});if(r.ok)location.href="/";else notify(await r.text(),false);}
+  const key=(pkey||"")+"/"+(n.path||n.name);
+  const toggle=(quiet)=>{if(!has)return;
+    if(kids){kids.remove();kids=null;car.textContent="▸";expanded.delete(key);if(!quiet)remember();return;}
+    kids=document.createElement("div");kids.className="kids";
+    n.children.forEach(c=>kids.appendChild(row(c,depth+1,key)));wrap.appendChild(kids);car.textContent="▾";
+    expanded.add(key);if(!quiet)remember();};
+  car.onclick=()=>toggle();
+  if(has&&expanded.has(key))toggle(true);      /* it was open last time */
+  nm.onclick=async()=>{if(n.kind==="clip"&&n.path){const r=await fetch("/open",{method:"POST",body:JSON.stringify({path:n.path})});if(r.ok){openedClip(n.path);location.href="/";}else notify(await r.text(),false);}
     else if(n.kind==="texture"&&n.path){show(n);}else toggle();};
   if(n.kind==="texture"||n.kind==="clip"){d.onmouseenter=()=>{if(n.path)show(n,true);};}
   return wrap;}
@@ -146,11 +165,24 @@ function actions(n,d){
 function status(t){document.getElementById("n").textContent=t;}
 function show(n,hover){const big=document.getElementById("big");big.src="/thumb?big=1&path="+encodeURIComponent(n.path);document.getElementById("bigname").textContent=n.path+(n.run?"  ("+n.run.length+" frames, first shown)":"");}
 function render(){el.innerHTML="";if(!tree)return;const t=q.value.toLowerCase().split(/\s+/).filter(Boolean);
-  if(!t.length){tree.children.forEach(s=>el.appendChild(row(s,0)));document.getElementById("n").textContent="";return;}
+  if(!t.length){tree.children.forEach(s=>el.appendChild(row(s,0,"")));document.getElementById("n").textContent="";return;}
   const hits=[];const walk=(n,crumbs)=>{const hay=(n.name+" "+(n.path||"")).toLowerCase();if(t.every(w=>hay.includes(w)))hits.push([n,crumbs]);(n.children||[]).forEach(c=>walk(c,crumbs.concat(n.name)));};
   tree.children.forEach(s=>walk(s,[]));document.getElementById("n").textContent=hits.length+" matches";
-  hits.slice(0,300).forEach(([n,c])=>{const w=row(n,0);const cr=document.createElement("div");cr.className="crumb";cr.style.marginLeft="20px";cr.textContent=c.join("  ›  ");w.insertBefore(cr,w.firstChild);el.appendChild(w);});}
-async function load(){el.textContent="reading the game's structure...";tree=await (await fetch("/tree")).json();render();}
+  hits.slice(0,300).forEach(([n,c])=>{const w=row(n,0,c.join("/"));const cr=document.createElement("div");cr.className="crumb";cr.style.marginLeft="20px";cr.textContent=c.join("  ›  ");w.insertBefore(cr,w.firstChild);el.appendChild(w);});}
+function renderRecent(){
+  const r=ui.get("recent",[]),box=document.getElementById("recent");box.innerHTML="";
+  const last=ui.get("lastclip",null),a=document.getElementById("last");
+  if(last){a.hidden=false;a.title="reopen "+last;a.onclick=async e=>{e.preventDefault();
+    const res=await fetch("/open",{method:"POST",body:JSON.stringify({path:last})});
+    if(res.ok)location.href="/";else notify(await res.text(),false);};}
+  if(!r.length)return;
+  box.append("recent: ");
+  r.forEach(p=>{const a2=document.createElement("a");a2.href="#";a2.style.color="#9cf";a2.style.marginRight="10px";
+    a2.textContent=p.split(/[\\/]/).pop();a2.title=p;
+    a2.onclick=async e=>{e.preventDefault();const res=await fetch("/open",{method:"POST",body:JSON.stringify({path:p})});
+      if(res.ok){openedClip(p);location.href="/";}else notify(await res.text(),false);};box.appendChild(a2);});}
+async function load(){el.textContent="reading the game's structure...";renderRecent();
+  tree=await (await fetch("/tree")).json();render();}
 async function rebuild(){const done=busy("reading the game's structure",1);el.textContent="rebuilding...";
   tree=await (await fetch("/tree?refresh=1")).json();done();render();}
 q.oninput=render;load();
