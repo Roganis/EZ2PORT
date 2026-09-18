@@ -69,7 +69,7 @@ PORT_DIR = os.path.abspath(os.path.join(HERE, ".."))
 
 
 sys.path.insert(0, HERE)
-from editor.common import find_tool, resolve_ci  # noqa: E402
+from editor.common import find_tool, norm as common_norm, resolve_ci  # noqa: E402
 
 
 def rotate_backups(path, keep=3):
@@ -117,6 +117,10 @@ class State:
         self.thumbproc = None       # a second ez2bga --serve for thumbnails, so editing is never disturbed
         self.composer = None        # the screen composer (tools/editor/screens.py), made on first use
         self.thumb_open = None
+        from editor import cache as _cache
+        freed = _cache.trim()
+        if freed:
+            print("clipedit: cache trimmed by %.0f MB" % (freed / 1048576.0))
         if a.clip:
             err = self.open(a.clip)
             if err:
@@ -187,39 +191,37 @@ class State:
         return "%s-%s.png" % (path.replace("/", "_").replace("\\", "_"), "big" if big else "s")
 
     def drop_thumbs(self, paths=None):
-        """Forget the thumbnails of `paths` (all of them when None)."""
-        cache = os.path.join(self.scratch, "thumbs")
-        if not os.path.isdir(cache):
-            return 0
-        n = 0
-        if paths is None:
-            for f in os.listdir(cache):
-                os.unlink(os.path.join(cache, f))
-                n += 1
-            return n
-        for p in paths:
-            for big in (False, True):
-                f = os.path.join(cache, self.thumb_key(p, big))
-                if os.path.exists(f):
-                    os.unlink(f)
-                    n += 1
-        return n
+        """Nothing to delete since O4: a thumbnail is keyed on the mtime and
+        size of the file that answered, so a changed file simply has a new
+        key and the old entry ages out of the cache. Kept as the one place
+        the writers call, and as the place to do it again if the keying ever
+        stops carrying the source."""
+        return 0
+
+    def cache_state(self):
+        """What the persistent cache holds, for the selftest and /stats."""
+        from editor import cache as _cache
+        r = _cache.root()
+        out = {"dir": r, "files": 0, "bytes": 0}
+        for dp, dn, fn in os.walk(r or ""):
+            for n in fn:
+                try:
+                    out["bytes"] += os.path.getsize(os.path.join(dp, n))
+                    out["files"] += 1
+                except OSError:
+                    pass
+        return out
 
     def thumb(self, path, big=False):
         """A small PNG of a game path: a clip at a third of its length through
-        a second serve renderer, a texture decoded by ez2asset. Cached in the
-        scratch folder. None without Pillow."""
+        a second serve renderer, a texture decoded by ez2asset. Kept in the
+        config directory's cache, keyed on the file that answered, so it
+        survives the editor ending (O4). None without Pillow."""
         try:
             from PIL import Image
         except ImportError:
             return None
-        key = self.thumb_key(path, big)
-        cache = os.path.join(self.scratch, "thumbs")
-        os.makedirs(cache, exist_ok=True)
-        out = os.path.join(cache, key)
-        if os.path.exists(out):
-            with open(out, "rb") as f:
-                return f.read()
+        from editor import cache as _cache
         low = path.lower()
         src = resolve_ci(self.theme, path) if self.theme else None
         if src and low.endswith((".str", ".scr")) and not os.path.exists(src):
@@ -228,6 +230,16 @@ class State:
             src = resolve_ci(self.root, path)
         if not src:
             return None
+        # a clip's picture is drawn from the textures BESIDE it, so a theme
+        # file in its folder is part of what the thumbnail is of
+        extra = (_cache.dir_stamp(os.path.join(self.theme, os.path.dirname(path)))
+                 if low.endswith((".str", ".scr")) else None)
+        ckey = _cache.key(common_norm(path), bool(big), _cache.stamp(src), extra)
+        hit = _cache.get("thumbs", ckey, ".png")
+        if hit is not None:
+            return hit
+        cache = os.path.join(self.scratch, "thumbs")
+        os.makedirs(cache, exist_ok=True)
         bmp = os.path.join(cache, "frame.bmp")
         if low.endswith((".str", ".scr")):
             env = dict(os.environ, SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy")
@@ -264,9 +276,10 @@ class State:
                         bg.paste((64, 64, 64, 255), (x, y, x + 16, y + 16))
             im = Image.alpha_composite(bg, im).convert("RGB")
         im.thumbnail((640, 480) if big else (160, 120))
-        im.save(out, "PNG", optimize=False)
-        with open(out, "rb") as f:
-            return f.read()
+        buf = io.BytesIO()
+        im.save(buf, "PNG", optimize=False)
+        _cache.put("thumbs", ckey, ".png", buf.getvalue())
+        return buf.getvalue()
 
     def clips(self):
         """Every clip and scene the picker offers: the theme's own first, then
@@ -625,6 +638,8 @@ def make_handler(state):
                     self.send_header("Cache-Control", "max-age=3600")
                     self.end_headers()
                     self.wfile.write(png)
+            elif u.path == "/cache":
+                self.send(200, json.dumps(state.cache_state()), "application/json")
             elif u.path == "/theme":
                 self.send(200, json.dumps({"theme": state.theme, "root": state.root}), "application/json")
             elif u.path == "/clip":
