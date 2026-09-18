@@ -20,7 +20,7 @@ LAYOUT, CLIPS and SOUNDS; never timers, flow, rules or words.
 | 7. sounds | DONE 2026-09-17: `ez2_ssf_from_wav` / `ez2_ssf_write`, `ez2asset from-wav / to-wav`, tools/editor/sounds.py |
 | 8. editor comfort | DONE 2026-09-17: copy/paste, layer reorder, multi-select group move, onion skin, ease |
 | 9. show me in the game | DONE 2026-09-17: composer launch / original below / hold-to-compare; the clip editor's "on: screen [launch]" |
-| O. optimisation pass (O1-O8) | O1, O2, O3, O6, O7, O8 DONE 2026-09-18; O4, O5 TODO - see "Second round" below |
+| O. optimisation pass (O1-O8) | O1-O4, O6-O8 DONE 2026-09-18; O5 (a guard, not a fix) TODO |
 | Q. quality-of-life pass (Q1-Q8) | Q1, Q2, Q4, Q8 DONE 2026-09-18; Q3, Q5, Q6, Q7 TODO - see "Second round" below |
 
 ### P. What the steps needed from the port (landed first)
@@ -663,7 +663,23 @@ are aligned to it and `Composer.boxes` reads it. The hold-to-compare
 picture may be JPEG quality 90. Prove: the shot route under 400 KB for the
 title; the composer's overlay boxes unchanged (selftest's boxes check).
 
-**O4. Persist the caches across launches.** Measured: `State.scratch`
+**O4. DONE 2026-09-18. Persist the caches across launches.** Measured: a
+second launch serves the same eight clip thumbnails in **30 ms** (443 on
+the first) and the same title shot in **8 ms without running the game at
+all** (1,516 ms). `tools/editor/cache.py` keeps them under
+`<config>/ez2port/cache/editor/{thumbs,shots}` and each entry is keyed on
+ITS OWN source, as the correction said: a thumbnail on the game path,
+`big`, and the mtime and size of the FILE THAT ANSWERED (plus, for a clip,
+the theme files beside it - its picture is drawn from the textures in its
+own folder); a shot on the screen, themed, wide, format and a stamp of the
+WHOLE theme, because any art a screen draws changes its picture. Nothing
+needs invalidating by hand any more - a changed file simply has a new key,
+so `State.drop_thumbs` is now a documented no-op - and the cap is by
+BYTES, oldest first, at startup (checked: a 100 KB cap on a 464 KB cache
+freed 442 KB and took the oldest first). The selftest pins that an import
+re-makes its own thumbnail and leaves the others byte-identical.
+
+**O4 (original note).** Measured: `State.scratch`
 (`tempfile.mkdtemp`) is removed at exit (`main`'s `finally`, and the
 SIGTERM handler), so every launch re-thumbnails and re-shoots. Change: a
 cache root `<config>/ez2port/cache/editor/` (use `themes.cfg_dir()`),

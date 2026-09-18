@@ -257,6 +257,25 @@ class Composer:
             self.shots[key] = (gen, bmp, draws)
             return bmp, draws, ""
 
+    def theme_stamp(self):
+        """What a shot is OF: the whole theme (any art a screen draws can
+        change its picture), so this is the key's source (O4). Cached for a
+        second - a burst of shot requests must not walk the theme each time."""
+        now = time.time()
+        if getattr(self, "_stamp_at", 0) > now - 1.0:
+            return self._stamp
+        from . import cache
+        self._stamp = cache.theme_stamp(self.state.theme)
+        self._stamp_at = now
+        return self._stamp
+
+    def cached_picture(self, name, themed, wide, fmt):
+        """The persistent cache's copy of a shot, or None (O4)."""
+        from . import cache
+        k = cache.key("shot", name, bool(themed), bool(wide), fmt,
+                      self.theme_stamp() if themed else ())
+        return k, cache.get("shots", k, "." + ("jpg" if fmt == "jpeg" else "png"))
+
     def picture(self, name, themed, refresh=False, wide=False, fmt="png"):
         """The shot as the PAGE takes it: PNG, or JPEG for the hold-to-
         compare view. A 640x480 shot is a 1.2 MB BMP (3 MB at 1024x768) and
@@ -265,6 +284,9 @@ class Composer:
         converted copy beside it, made once per theme generation (O3).
         Without Pillow the BMP is sent as before.
         Returns (bytes, content type, error)."""
+        ckey, hit = self.cached_picture(name, themed, wide, fmt)
+        if hit is not None and not refresh:
+            return hit, ("image/jpeg" if fmt == "jpeg" else "image/png"), ""
         bmp, _, err = self.shot(name, themed, refresh, wide)
         if not bmp:
             return None, "", err
@@ -281,7 +303,10 @@ class Composer:
             else:
                 im.convert("RGB").save(out, "PNG", optimize=False)
         with open(out, "rb") as f:
-            return f.read(), ("image/jpeg" if fmt == "jpeg" else "image/png"), ""
+            data = f.read()
+        from . import cache
+        cache.put("shots", ckey, "." + ("jpg" if fmt == "jpeg" else "png"), data)
+        return data, ("image/jpeg" if fmt == "jpeg" else "image/png"), ""
 
     def boxes(self, name, themed):
         """{section: {"quads": [[8 floats]...], "anchor": [x, y]}} from the draw list."""

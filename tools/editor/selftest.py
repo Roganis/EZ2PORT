@@ -438,16 +438,23 @@ def run_rest(c, a, tmp, theme, Image, build):
           "O2: /tree revalidates with an ETag (304, no body)")
     check(len(body) < 400 * 1024, "O2: /tree is gzipped on the wire (%.0f KB)" % (len(body) / 1024))
     t = "system/title/logo/ez2ac_logo.abm"
-    c.req("/thumb?path=" + urllib.parse.quote(t))
-    c.req("/thumb?path=" + urllib.parse.quote("system/common/freeplay.abm"))
-    thumbs = lambda: sorted(os.path.basename(f) for f in glob.glob("/tmp/clipedit_*/thumbs/*.png"))  # noqa: E731
-    before = thumbs()
-    png = c.req("/download?path=" + t)[1]
-    c.req("/import?path=%s&name=x.png" % t, png)
-    after = thumbs()
-    dropped = [f for f in before if f not in after]
-    check(len(dropped) == 1 and "ez2ac_logo" in dropped[0],
-          "O2: an import drops its own thumbnail only (%s)" % (dropped or "none"))
+    other = "system/common/freeplay.abm"
+    t_before = c.req("/thumb?path=" + urllib.parse.quote(t))[1]
+    o_before = c.req("/thumb?path=" + urllib.parse.quote(other))[1]
+    # a DIFFERENT picture, so the thumbnail must change
+    tinted = io.BytesIO()
+    Image.new("RGB", (512, 256), (200, 30, 90)).save(tinted, "PNG")
+    c.req("/import?path=%s&name=tint.png" % t, tinted.getvalue())
+    t_after = c.req("/thumb?path=" + urllib.parse.quote(t))[1]
+    o_after = c.req("/thumb?path=" + urllib.parse.quote(other))[1]
+    check(t_after != t_before and o_after == o_before,
+          "O2/O4: an import re-makes its own thumbnail and leaves the others alone")
+    code, cs = c.json("/cache")
+    check(code == 200 and cs["files"] > 0 and "cache/editor" in (cs["dir"] or ""),
+          "O4: the thumbnails live in the config cache, not the session's scratch (%d files)"
+          % cs.get("files", -1))
+    warm = timed(c, "/thumb?path=" + urllib.parse.quote(t), None)
+    check(warm < 50, "O4: a cached thumbnail is read, not re-made (%.0f ms)" % warm)
     code3, _, etag3 = c.etag("/tree")
     check(code3 == 200 and etag3 != etag, "O2: the tree re-badges after a write (a new ETag)")
     c.req("/reset?path=" + t, b"")
