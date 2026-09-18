@@ -653,6 +653,33 @@ set_tests_properties(str_scr_roundtrip PROPERTIES
   PASS_REGULAR_EXPRESSION "roundtrip: ok"
   FAIL_REGULAR_EXPRESSION "roundtrip: FAIL")
 
+find_package(Python3 COMPONENTS Interpreter QUIET)   # for the editor's selftest
+
+# THE THEME EDITOR'S OWN ROUTES (EDITOR-ROADMAP.md O7). tools/editor/
+# selftest.py starts tools/clipedit.py headless on a THROWAWAY theme and a
+# throwaway config folder and drives every page's routes the way the pages
+# do - the composer, the texture round trip, the decoders, the text plates,
+# the themes page, the sounds, a scene, and the second round's measurements.
+#
+# --quick is what CTest runs: 3.5 s rather than 51, skipping what runs the
+# game for a picture and the 150-frame flipbook imports. --build points it
+# at the tree CTest built, since check.sh builds `build-check/` and the
+# launcher `build/` - without it the editor would drive whatever binaries
+# `build/` happens to hold, which is the staleness trap ez2port.sh warns
+# about. It skips itself (77) without the game data, Pillow or ffmpeg.
+if(Python3_Interpreter_FOUND)
+  add_test(NAME editor_selftest
+           COMMAND ${Python3_EXECUTABLE}
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tools/editor/selftest.py
+                   --quick --build ${CMAKE_CURRENT_BINARY_DIR})
+  set_tests_properties(editor_selftest PROPERTIES
+    SKIP_RETURN_CODE 77
+    TIMEOUT 300
+    ENVIRONMENT "EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "all passed"
+    FAIL_REGULAR_EXPRESSION "FAIL")
+endif()
+
 # THE JSON EDIT FORM'S ACCEPTANCE TEST IS THE SAME SWEEP WITH THE TEXT FORM IN
 # THE MIDDLE (ez2/clipjson.h): parse -> to-json -> from-json -> encode, and
 # the bytes must still be the file's. What it proves beyond the binary

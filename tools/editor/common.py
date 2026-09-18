@@ -19,8 +19,13 @@ import census  # noqa: E402  norm, pattern_re
 
 
 def find_tool(name):
-    for d in ("build", "build-check", "."):
-        p = os.path.join(PORT_DIR, d, name)
+    """ez2play / ez2bga / ez2asset. EZ2_EDITOR_TOOLS names the build to use -
+    CTest builds its own tree (check.sh uses build-check/), and picking
+    whatever `build/` holds would test a stale binary."""
+    dirs = [os.environ["EZ2_EDITOR_TOOLS"]] if os.environ.get("EZ2_EDITOR_TOOLS") else []
+    for d in dirs + ["build", "build-check", "."]:
+        p = d if os.path.isabs(d) else os.path.join(PORT_DIR, d)
+        p = os.path.join(p, name)
         if os.path.exists(p) or os.path.exists(p + ".exe"):
             return p
     return name

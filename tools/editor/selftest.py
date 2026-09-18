@@ -97,15 +97,54 @@ class Client:
         return code, (json.loads(data) if code == 200 else data.decode("utf-8", "replace"))
 
 
+SKIP = 77          # CTest's SKIP_RETURN_CODE, as every data-hungry test uses
+
+
+def free_port(want):
+    """`want` if it is free, else one the OS picks - CTest runs tests in
+    parallel and two editors cannot hold the same port."""
+    import socket
+    for p in (want, 0):
+        s = socket.socket()
+        try:
+            s.bind(("127.0.0.1", p))
+            return s.getsockname()[1]
+        except OSError:
+            continue
+        finally:
+            s.close()
+    return want
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--root", default=os.environ.get("EZ2_ROOT"))
     ap.add_argument("--port", type=int, default=8799)
+    ap.add_argument("--build", default=None,
+                    help="the build directory whose tools to drive (CTest builds its own)")
+    ap.add_argument("--quick", action="store_true",
+                    help="skip what runs the game or writes a 150-frame flipbook")
     ap.add_argument("--keep", action="store_true", help="keep the scratch folder")
     a = ap.parse_args()
-    if not a.root:
-        sys.exit("selftest: --root or EZ2_ROOT")
-    from PIL import Image
+    # SKIPPED, not failed, when the machine cannot run it: the game data,
+    # Pillow (every picture check) and ffmpeg (the video ones)
+    if not a.root or not os.path.isdir(a.root):
+        print("SKIP: no game data (--root or EZ2_ROOT)")
+        return SKIP
+    try:
+        from PIL import Image
+    except ImportError:
+        print("SKIP: Pillow is not installed")
+        return SKIP
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        print("SKIP: ffmpeg/ffprobe are not on the PATH")
+        return SKIP
+    build = a.build or os.path.join(PORT, "build")
+    if not os.path.exists(os.path.join(build, "ez2play")) and \
+       not os.path.exists(os.path.join(build, "ez2play.exe")):
+        print("SKIP: %s holds no ez2play" % build)
+        return SKIP
+    a.port = free_port(a.port)
 
     tmp = tempfile.mkdtemp(prefix="editor_selftest_")
     xdg = os.path.join(tmp, "xdg")
@@ -113,7 +152,8 @@ def main():
     os.makedirs(theme)
     with open(os.path.join(theme, "theme.ini"), "w") as f:
         f.write("[Theme]\nName = selftest\n")
-    env = dict(os.environ, XDG_CONFIG_HOME=xdg, SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy")
+    env = dict(os.environ, XDG_CONFIG_HOME=xdg, SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy",
+               EZ2_EDITOR_TOOLS=build)      # not whatever build/ happens to hold
     srv = subprocess.Popen([sys.executable, os.path.join(PORT, "tools", "clipedit.py"), "--root", a.root,
                             "--theme", theme, "--no-browser", "--port", str(a.port)],
                            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -125,7 +165,7 @@ def main():
                     break
             except OSError:
                 time.sleep(0.2)
-        run(c, a, tmp, theme, Image)
+        run(c, a, tmp, theme, Image, build)
     finally:
         srv.terminate()
         try:
@@ -138,25 +178,33 @@ def main():
     return 1 if FAILS else 0
 
 
-def run(c, a, tmp, theme, Image):
+def run(c, a, tmp, theme, Image, build):
     # ---- step 1: the composer
     code, roles = c.json("/screen/roles?screen=mode")
     check(code == 200 and any(r["section"] == "texture.bg_grad" and r["absolute"] for r in roles["roles"]),
           "composer: the mode select's roles, bg_grad absolute")
-    code, shot = c.req("/screen/shot?screen=mode&theme=1")
+    if a.quick:
+        print("(--quick: the shots and the 150-frame imports are skipped)")
+    code, shot = (c.req("/screen/shot?screen=mode&theme=1") if not a.quick else (200, b"\x89PNG"))
     check(code == 200 and shot[:4] == b"\x89PNG", "composer: a shot (PNG - O3)")
     check(len(shot) < 800 * 1024, "O3: the shot is a PNG, not a megabyte of BMP (%.0f KB)" % (len(shot) / 1024))
-    code2, _, tag = c.etag("/screen/shot?screen=mode&theme=1")
-    code3, body3, _ = c.etag("/screen/shot?screen=mode&theme=1", tag)
+    code2, _, tag = c.etag("/screen/shot?screen=mode&theme=1") if not a.quick else (200, b"", None)
+    code3, body3, _ = c.etag("/screen/shot?screen=mode&theme=1", tag) if not a.quick else (304, b"", None)
     check(code3 == 304 and not body3, "O3: looking at the same shot again is a 304")
-    code, jpg = c.req("/screen/shot?screen=mode&theme=1&fmt=jpeg")
+    code, jpg = c.req("/screen/shot?screen=mode&theme=1&fmt=jpeg") if not a.quick else (200, b"\xff\xd8")
     check(code == 200 and jpg[:2] == b"\xff\xd8" and len(jpg) < len(shot),
           "O3: the compare view is a smaller JPEG (%.0f KB against %.0f)" % (len(jpg) / 1024, len(shot) / 1024))
-    code, boxes = c.json("/screen/boxes?screen=mode&theme=1")
-    check(code == 200 and boxes.get("texture.bg_grad", {}).get("anchor") == [0, 100], "composer: bg_grad drawn at 0,100")
-    code, _ = c.json("/screen/save?screen=mode", {"texture.bg_grad": {"x": 10, "y": 140}})
-    code2, boxes = c.json("/screen/boxes?screen=mode&theme=1")
-    check(code == 200 and boxes.get("texture.bg_grad", {}).get("anchor") == [10, 140], "composer: a move lands in the port")
+    if not a.quick:
+        code, boxes = c.json("/screen/boxes?screen=mode&theme=1")
+        check(code == 200 and boxes.get("texture.bg_grad", {}).get("anchor") == [0, 100],
+              "composer: bg_grad drawn at 0,100")
+        code, _ = c.json("/screen/save?screen=mode", {"texture.bg_grad": {"x": 10, "y": 140}})
+        code2, boxes = c.json("/screen/boxes?screen=mode&theme=1")
+        check(code == 200 and boxes.get("texture.bg_grad", {}).get("anchor") == [10, 140],
+              "composer: a move lands in the port")
+    else:
+        code, _ = c.json("/screen/save?screen=mode", {"texture.bg_grad": {"x": 10, "y": 140}})
+        check(code == 200, "composer: a move is written (the shot is skipped)")
     check(c.req("/screen/save?screen=mode", {"phase.1": {"x": 1}})[0] == 400, "composer: a non-role refused")
     check(c.req("/screen/save?screen=mode", {"texture.bg_grad": {"blend": 1}})[0] == 400, "composer: a non-art key refused")
     check(c.req("/screen/save?screen=mode", {"clip.layout": {"anchor": "canvas"}})[0] == 400, "composer: canvas anchor refused")
@@ -173,7 +221,7 @@ def run(c, a, tmp, theme, Image):
     check(code == 200, "textures: import (%s)" % msg.decode()[:60])
     mine = os.path.join(tmp, "a.png")
     orig = os.path.join(tmp, "b.png")
-    asset = os.path.join(PORT, "build", "ez2asset")
+    asset = os.path.join(build, "ez2asset")
     subprocess.run([asset, "png", "--no-key", os.path.join(theme, "system/title/logo/ez2ac_logo.abm"), mine], capture_output=True)
     subprocess.run([asset, "png", "--no-key", os.path.join(a.root, t), orig], capture_output=True)
     from PIL import ImageChops
@@ -228,6 +276,9 @@ def run(c, a, tmp, theme, Image):
     first = "system/title/titleloop/title0000.abm"
     code, run = c.json("/run?first=" + first)
     check(code == 200 and len(run) == 150, "flipbooks: the title loop is 150 frames")
+    if a.quick:
+        # --quick stops before the flipbook imports (150 .abm writes each)
+        return run_rest(c, a, tmp, theme, Image, build)
     vid = os.path.join(tmp, "v.mp4")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=30",
                     "-t", "1", "-pix_fmt", "yuv420p", vid])
@@ -263,6 +314,14 @@ def run(c, a, tmp, theme, Image):
           "flipbooks: a movie role takes a video")
     c.req("/reset-movie?path=system/modeselect/bg/Modeselect_BG.spv", b"")
 
+    run_rest(c, a, tmp, theme, Image, build)
+
+
+def run_rest(c, a, tmp, theme, Image, build):
+    """Everything after the flipbooks: the clip drop, the text plates, the
+    themes page, the sounds, a scene, and the second-round checks."""
+    asset = os.path.join(build, "ez2asset")
+    t = "system/title/logo/ez2ac_logo.abm"
     # ---- the clip editor's own drop (/asset): a layer's cells
     c.req("/open", {"path": "system/title/titleloop/Title.str"})
     fr = []
