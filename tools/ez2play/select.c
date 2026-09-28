@@ -3173,11 +3173,22 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         {
             int up_edge = 0, down_edge = 0, moved;
 
+            /* SCRATCH_UP IS FORWARD - the wheel's "down", +1. Every keys
+             * handler (inputRubyMix @0x43b8d0, input5KeyMix @0x43ff00)
+             * steps f84 += 1 on `accum > thr || getState(0x0f) ||
+             * getState(0x1e)`, and m444ae0 @0x444ae0 raises the tier on
+             * `accum > 10 || 0xd || 0x0f`; slot 0x0f is EZ_IN_SCRATCH_UP,
+             * which the positive accumulator also emits (core.c). The port
+             * read it as -1 on both. Measured against the original
+             * (tools/oracle cv27k, five +1 spins on the CV2 wheel): the
+             * original's eyecatch was o2ghost, key 6; the port's 11ambit,
+             * key 95. Mode select, radio and ranking already agreed with
+             * their originals. */
             for (i = 0; i < nev; i++) {
-                if (ev[i].channel == EZ_IN_SCRATCH_UP) {
+                if (ev[i].channel == EZ_IN_SCRATCH_DOWN) {
                     up_held = ev[i].down;
                     if (ev[i].down) up_edge = 1;
-                } else if (ev[i].channel == EZ_IN_SCRATCH_DOWN) {
+                } else if (ev[i].channel == EZ_IN_SCRATCH_UP) {
                     down_held = ev[i].down;
                     if (ev[i].down) down_edge = 1;
                 }
@@ -3193,8 +3204,10 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             if (phase == 1) {
                 phase_age++;
                 st->rank_on = 1;          /* m444ae0: g_1b2eb74 = 1 every tick */
-                if (up_edge)
-                    down_edge = 0;   /* one step a tick, up wins ties */
+                /* m444ae0 runs its DOWN block and then its UP block, so
+                 * both in one tick come back to where they started. */
+                if (up_edge && down_edge)
+                    up_edge = down_edge = 0;
                 /* NOT AFTER THE CONFIRM. The original leaves state 5 at the
                  * decide and its steppers return at once; the port kept
                  * stepping the tier on the blue keys and the wheel through
@@ -3209,10 +3222,11 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     if (cur >= 0) {
                         EzSound *v = snd_nolevel;
 
-                        /* m444ae0's turntable arms: accum BELOW -10 is the
-                           DOWN block (cur - 1) and above +10 the UP block,
-                           and the port's SCRATCH_DOWN carries the positive
-                           accumulator - the same sign the wheel steps on. */
+                        /* m444ae0's turntable arms: accum BELOW -10 (or
+                           0xb / 0x10) is the DOWN block, cur - 1; above +10
+                           (or 0xd / 0x0f, SCRATCH_UP) the UP block, cur + 1
+                           - NM toward EX. down_edge carries SCRATCH_UP
+                           here, as it does for the wheel. */
                         next = up_edge ? cur - 1 : cur + 1;
                         if (next >= 0 && next < st->chart_count) {
                             st->tier = st->charts[next].tier;

@@ -379,6 +379,11 @@ static int           g_two_players;   /* the stage has two seats - see lane_pan_
  * on 5K, Ruby, 7K, the 5K course and RadioMix alike; EZ2Catch, which draws
  * no grid, is the one that does not show it). */
 static int           g_ready_counting;
+/* The CV2 entry's sub-kind - the original's g_mixStyle @0x1b2ebc8 - or -1
+ * outside CV2. NOT g_mix_style, which is the panel-style cycler: 7 here is
+ * StreetMix1st, which has no READY count, its own GaugeOver clip, a credit
+ * plate at 740 and its own hold instalment count. */
+static int           g_cv2_kind = -1;
 static int           g_field_anchor_p[EZ2_PLAYERS];
 
 /* A BEATMANIA III BACKGROUND CHANGES PICTURE AS YOU PLAY, and for the generic
@@ -1018,6 +1023,7 @@ void reset_chart_state(void)
     memset(g_lane_player, 0, sizeof g_lane_player);
     g_two_players    = 0;
     g_ready_counting = 0;
+    g_cv2_kind = -1;
     /* AND THE LANE->PANEL MAP BACK TO THE IDENTITY. `g_lane_track` says where
      * a flat lane sits in ITS OWN player's panel, and only the two-player
      * setup fills it; left at zero, every note in a one-player stage drew
@@ -1075,6 +1081,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     int    sample_count = 0;
     /* THE READY COUNT - see the block above the load below. */
     ez2_bga_clip *ready_clip = 0;
+    ez2_bga_clip *first1_info = 0, *first1_wait = 0;   /* chart4 / chart5 */
+    double        first1_at = -1.0, first1_ms = 0.0;
     EzSound      *ready_a = 0, *ready_b = 0;
     int           ready_frame = 0, ready_total = 0;
     double        ready_ms = 0.0, ready_at = -1.0;
@@ -1267,8 +1275,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     gds_mode = id.mode_name;
     if (id.mode == EZ2_MODE_CV2 && root && exe) {
         const char *sub = ez2_songdb_cv2_submode(root, exe, id.song);
-        if (sub)
+        if (sub) {
             gds_mode = sub;
+            g_cv2_kind = ez2_cv2_submode_kind(sub);
+        }
     }
     if (root && ez2_gds_load_for_mode(root, gds_mode, &gds) == EZ2_GDS_OK)
         lane_count = ez2_gds_lanes(&gds, 0, lanes, EZ2_MAX_LANES);
@@ -1567,10 +1577,15 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * out_txt02 out of `CV2Mix\GaugeOver` for the last 260 frames and
          * the port painted nothing. */
         int cv2 = (id.mode == EZ2_MODE_CV2);
-        const char *gsnd = cv2 ? "system\\cv2mix\\gaugeover\\GaugeOver.ssf"
-                               : "system\\gaugeover\\Gaugeover.ssf";
+        /* The sound follows the clip: StreetMix1st's own
+         * (panels.cpp:990, createSample of Streetmix1st\GaugeOver\
+         * GaugeOver.wav - the tree ships .ssf). */
+        const char *gsnd = !cv2 ? "system\\gaugeover\\Gaugeover.ssf"
+                         : g_cv2_kind == 7
+                             ? "system\\CV2Mix\\Streetmix1st\\GaugeOver\\GaugeOver.ssf"
+                             : "system\\cv2mix\\gaugeover\\GaugeOver.ssf";
         const char *gstr = !cv2 ? "system\\gaugeover\\gaugeover.str"
-                         : g_mix_style == 7
+                         : g_cv2_kind == 7
                              ? "system\\CV2Mix\\Streetmix1st\\GaugeOver\\GaugeOver.str"
                              : "system\\CV2Mix\\GaugeOver\\GaugeOver.str";
 
@@ -1861,7 +1876,40 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         snprintf(leaf, sizeof leaf, "%s%s", kReadyDir[cv2],
                  (duo && game_mode_index(gds_mode) != 1) ? "BATTLE_READY.str"
                                                          : "READYCOUNT.str");
-        if (root && ez2_vfs_resolve(root, leaf, full, sizeof full))
+        /* StreetMix1st: no chart0 at all. The ctor (panels.cpp:506) loads
+         * System\cv2mix\1steyecatch\songinfo_1p.str as chart4 with the
+         * song's own <key>_info.bmp in cell 3, and streetmix1st\effector\
+         * Wait_Player.str as chart5, looping; update @0x41c8e0 ticks those
+         * two every frame and latches m_f2d at once, so the stage starts
+         * with them. (songinfo_2p.str is for player one's slot empty.) */
+        if (cv2 && g_cv2_kind == 7) {
+            char rel[300];
+
+            if (root && ez2_vfs_resolve(root,
+                    "system\\cv2mix\\1steyecatch\\songinfo_1p.str",
+                    full, sizeof full))
+                first1_info = ez2_bga_clip_open(full);
+            if (first1_info) {
+                /* g_songInfoName is the SONG's key (the BG and video folders
+                 * use it too), where a CV2 stem carries its chart suffix -
+                 * "4Freedom-5s1" - so the suffix comes off. */
+                char key[128];
+                char *dash;
+
+                snprintf(key, sizeof key, "%s", id.song);
+                dash = strrchr(key, '-');
+                if (dash && dash != key)
+                    *dash = 0;
+                snprintf(rel, sizeof rel,
+                         "system\\cv2mix\\1steyecatch\\%s_info.bmp", key);
+                ez2_bga_clip_set_texture(first1_info, 3, 0, rel);
+            }
+            if (root && ez2_vfs_resolve(root,
+                    "system\\cv2mix\\streetmix1st\\effector\\Wait_Player.str",
+                    full, sizeof full))
+                first1_wait = ez2_bga_clip_open(full);
+            printf("  ready count: none - CV2's StreetMix1st (g_mixStyle 7)\n");
+        } else if (root && ez2_vfs_resolve(root, leaf, full, sizeof full))
             ready_clip = ez2_bga_clip_open(full);
         if (ready_clip) {
             ready_total = ez2_bga_clip_frames(ready_clip);
@@ -1987,11 +2035,13 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                  * the traced stage. So does the maximum, and so does the
                  * rate. The counter is the game's own @0x42f2d0. */
                 total_notes += ez2_note_counted(p->kind, chart.ticks_per_measure,
-                                                (unsigned)e->length, 0);
+                                                (unsigned)e->length,
+                                                g_cv2_kind == 7 ? EZ2_HOLD_MIXSTYLE7 : 0);
                 if (duo && lane_player[lane])
                     total_p2 += ez2_note_counted(p->kind,
                                                  chart.ticks_per_measure,
-                                                 (unsigned)e->length, 0);
+                                                 (unsigned)e->length,
+                                                 g_cv2_kind == 7 ? EZ2_HOLD_MIXSTYLE7 : 0);
                 /* AND THE OTHER FIELD'S COPY. Two players is two notes to
                  * hit, judged and scored apart - one note object each, the
                  * same tick. */
@@ -2002,11 +2052,13 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     q->lane = lane2;
                     total_notes += ez2_note_counted(q->kind,
                                                     chart.ticks_per_measure,
-                                                    (unsigned)e->length, 0);
+                                                    (unsigned)e->length,
+                                                    g_cv2_kind == 7 ? EZ2_HOLD_MIXSTYLE7 : 0);
                     if (lane_player[lane2])
                         total_p2 += ez2_note_counted(q->kind,
                                                      chart.ticks_per_measure,
-                                                     (unsigned)e->length, 0);
+                                                     (unsigned)e->length,
+                                                     g_cv2_kind == 7 ? EZ2_HOLD_MIXSTYLE7 : 0);
                 }
             } else if (lane < 0 && g_auto_count < MAX_NOTES) {
                 AutoNote *a = &g_auto[g_auto_count++];
@@ -2192,6 +2244,17 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     /* g_modeIndex == 1: RubyMix's break run waits for the game-over latch
      * (0x42e710) - see ez2_score.break_run. */
     sc.ruby = sc2.ruby = (id.mode == EZ2_MODE_RUBY);
+    /* StreetMix1st pays a hold's instalments without the -1 (holdtick.cpp,
+     * `if (g_mixStyle != 7)`; PORT-DELTAS finding 4) - AND its note total
+     * counts no instalments at all (@0x42f354: `g_mixStyle == 7` jumps to
+     * the kind-6-only arm), so on the cabinet a perfect StreetMix1st play
+     * scores past its own maximum: 4Freedom-5s1 pays 735 KOOLs against a
+     * total of 502. Faithful, not a port bug; the CV2 grade reads the hit
+     * ladder and caps at S. */
+    if (g_cv2_kind == 7) {
+        sc.hold_flags |= EZ2_HOLD_MIXSTYLE7;
+        sc2.hold_flags |= EZ2_HOLD_MIXSTYLE7;
+    }
     memset(lane_down, 0, sizeof lane_down);
 
     printf("%s\n  %s %s, %d lanes, %ld notes, %d backing  (%s)\n", chart_path,
@@ -3476,6 +3539,27 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                                                         : ready_total - 1);
             ezPopAnchor();
         }
+        /* StreetMix1st's two charts in chart0's place, on the same 60 fps
+         * clock the count uses: the song info plays once, the wait plate
+         * loops (attach(res, 1)). */
+        if (first1_info || first1_wait) {
+            int f1;
+
+            if (first1_at < 0.0)
+                first1_at = fast ? 0.0 : (double)ezTimeMs();
+            if (fast)
+                first1_ms += 1000.0 / 60.0;
+            else
+                first1_ms = (double)ezTimeMs() - first1_at;
+            f1 = (int)(first1_ms * 60.0 / 1000.0);
+            ezPushAnchor(EZ_ANCHOR_CENTER);
+            if (first1_info && f1 < ez2_bga_clip_frames(first1_info))
+                ez2_bga_clip_draw(first1_info, f1);
+            if (first1_wait && ez2_bga_clip_period(first1_wait) > 0)
+                ez2_bga_clip_draw(first1_wait,
+                                  f1 % ez2_bga_clip_period(first1_wait));
+            ezPopAnchor();
+        }
 
         /* The effector panel: the point chart draws every frame (it carries
          * the readouts), the main chart with it; while START is held the
@@ -3540,8 +3624,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             if (catch_mode)
                 cy = 669.0f;                       /* 664 + 5, from its .gds */
             else if (id.mode == EZ2_MODE_CV2)
-                cy = (g_mix_style == 3 || g_mix_style == 4 ||
-                      g_mix_style == 5 || g_mix_style == 7) ? 740.0f : 0.0f;
+                cy = (g_cv2_kind == 3 || g_cv2_kind == 4 ||
+                      g_cv2_kind == 5 || g_cv2_kind == 7) ? 740.0f : 0.0f;
             else if (cmi == 4 || cmi == 5 || cmi == 8 || cmi == 9)
                 cy = 740.0f;                       /* 735 + 5 */
             credit_plate_set_y(cy);
@@ -3804,6 +3888,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     if (snd_gaugeover) { ezSoundStop(snd_gaugeover); ezSoundFree(snd_gaugeover); }
     ez2_bga_clip_free(gaugeover_clip);
     if (ready_clip) ez2_bga_clip_free(ready_clip);
+    if (first1_info) ez2_bga_clip_free(first1_info);
+    if (first1_wait) ez2_bga_clip_free(first1_wait);
     if (ready_a) { ezSoundStop(ready_a); ezSoundFree(ready_a); }
     if (ready_b) { ezSoundStop(ready_b); ezSoundFree(ready_b); }
     if (bt_needle) ezTextureFree(bt_needle);

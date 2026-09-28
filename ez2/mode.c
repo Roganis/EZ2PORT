@@ -100,6 +100,18 @@ const char *ez2_cv2_submode(int kind)
     return kCv2Sub[kind];
 }
 
+int ez2_cv2_submode_kind(const char *name)
+{
+    int k;
+
+    if (name == 0)
+        return -1;
+    for (k = 0; k < EZ2_CV2_SUBMODES; k++)
+        if (ez2_ci_equal(kCv2Sub[k], name))
+            return k;
+    return -1;
+}
+
 const char *ez2_tier_name(ez2_tier t)
 {
     switch (t) {

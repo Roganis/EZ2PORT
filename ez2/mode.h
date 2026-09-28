@@ -114,6 +114,12 @@ const char *ez2_mode_file_name(ez2_mode m);
  * Returns null outside 0..9. The name is the one `ez2_gds_load_for_mode` wants
  * - it finds these under `system/CV2Mix/`. */
 const char *ez2_cv2_submode(int kind);
+/* The reverse: a sub-mode's name (any case) back to its kind, or -1. The kind
+ * is the original's g_mixStyle @0x1b2ebc8 - the play director copies
+ * g_mixStyleNames[g_mixStyle] into its style tag (maingame.cpp), and that
+ * table is this one - so 7, StreetMix1st, is the style every
+ * `g_mixStyle == 7` test in the play screen means. */
+int ez2_cv2_submode_kind(const char *name);
 #define EZ2_CV2_SUBMODES 10
 const char *ez2_tier_name(ez2_tier t);
 
