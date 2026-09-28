@@ -199,6 +199,16 @@ typedef struct ez2_score {
      * display and max_combo read - which is how the oracle's sink arm found
      * it, with the score already agreeing to the point. */
     int   cv2_started;
+    /* g_1b5f19c - the RUN OF COMBO BREAKS, not the stage's age. The sink
+     * @0x42e620 adds one on every flagged grade 1/2 commit (0x42e720) and
+     * zeroes it on every flagged combo increment (0x42e78d); stage setup
+     * zeroes it per slot (0x42efe6). Panel::m429170 raises the gauge-over
+     * g_1b2eba4 only when the panel is dead AND this is >= 50 (0x429322) -
+     * see ez2_score_gauge_over. Under RubyMix (`g_modeIndex == 1`) a break
+     * while the game-over latch g_1b2ea28 is still clear ZEROES it instead
+     * (0x42e710), so there it only counts from the death. */
+    long  break_run;
+    int   ruby;           /* the RubyMix rule above; set by the caller */
 
     /* The keys hold state machine - see ez2_score_hold_press. Sized for the
      * widest layout in the game (AndromedaMix, 18 lanes) with room over. Kept
@@ -234,6 +244,14 @@ typedef struct ez2_score {
 #define EZ2_GAUGE_MAX 100.0f
 
 void ez2_score_init(ez2_score *s, float gauge_start, float gauge_max);
+
+/* Panel::m429170 @0x429170's gauge-over raise (0x429319-0x42932b): the
+ * panel's dead latch AND fifty consecutive combo breaks. A dead player who
+ * keeps landing notes plays on. The caller still owns the arms m420570
+ * @0x420570 and update2 @0x4249e0 put around it: CV2 raises at once, a
+ * two-player field never runs the ramp, the first stage of a credit plays
+ * out. */
+int ez2_score_gauge_over(const ez2_score *s);
 
 /* THE SINK'S OWN SHAPE - `PlayerSlot::commit` @0x42e620, matched at 100%.
  *

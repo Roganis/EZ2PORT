@@ -181,7 +181,10 @@ int run_result(const PlayResult *r, const char *player,
     {
         char pp[2048];
         char rel[300];
-        const char *rn = ez2_rank_name(ez2_score_rank(rate));
+        /* The grade by the chart's own ladder (m42e190 @0x42e190): CV2 is
+         * seven steps on (KOOL+COOL)/notes, not the keys' eleven on score. */
+        const char *rn = ez2_score_grade_name(
+            &r->sc, ez2_score_grade(&r->sc, r->duo ? r->t1 : r->total_notes));
         char low[8];
         size_t k;
 
@@ -566,7 +569,8 @@ int run_result(const PlayResult *r, const char *player,
         }
         /* And the second side's own grade into its own clip's pair. */
         if (readout2) {
-            const char *rn2 = ez2_rank_name(ez2_score_rank(rate2));
+            const char *rn2 = ez2_score_grade_name(
+                &r->sc2, ez2_score_grade(&r->sc2, r->t2));
             char low2[8];
             size_t k2;
 
@@ -800,7 +804,8 @@ int run_result(const PlayResult *r, const char *player,
             snprintf(line, sizeof line, "MAX COMBO %ld", r->sc.max_combo);
             ezDrawText(24, y + 12, line, 0xffc0c0c0);
             snprintf(line, sizeof line, "%ld   %.2f%%  %s", r->sc.score, rate,
-                     ez2_rank_name(ez2_score_rank(rate)));
+                     ez2_score_grade_name(&r->sc, ez2_score_grade(
+                         &r->sc, r->duo ? r->t1 : r->total_notes)));
             ezDrawText(24, y + 40, line, 0xffffffff);
         }
         /* No 2P text stand-in: the battle result is its own set of clips

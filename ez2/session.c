@@ -183,9 +183,16 @@ void ez2_session_report(ez2_session *s, const ez2_session_outcome *o)
              * CV2), which moves the runners' game-over test from
              * `round >= 2` to `round >= 1` for the rest of the credit
              * (@0x417702). Where g_1b2efb4 drops again is not in
-             * reconstructed code; the title's ctor clears it. */
+             * reconstructed code; the title's ctor clears it.
+             *
+             * It only ever LOWERS the threshold. runRadioMix @0x416d60 has
+             * no round test at all (game_over_round 0), and m4204b0 latches
+             * g_1b2ea28 on a radio stage-1 death too, so the course ends
+             * there; raising 0 to 1 here once let a radio course play on
+             * past its first stage. */
             s->first_stage_death = 1;
-            s->rules.game_over_round = 1;
+            if (s->rules.game_over_round > 1)
+                s->rules.game_over_round = 1;
         }
 
         if (s->rules.cv2) {

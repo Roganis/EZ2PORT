@@ -148,6 +148,14 @@ const char    *ez2_track_role_name(int track);
  * order below is the sensible one (left to right, 1P before 2P) and is good
  * enough to play a chart, but do not treat a lane INDEX as authoritative
  * until that function is decoded. */
+/* Whether the mode's runner shows two players the DrawModeIntro between
+ * stages. Only five runners carry `else if (countListA() >= 2 && g_elemCount
+ * <= 1) runModeIntro()` - 5Key, 7Street, Street, Ruby, Scratch
+ * (moderunner.cpp); runClubMix @0x417670, runEz2Catch @0x4160e0 and
+ * runSpaceMix @0x417850 run it only after a first-stage death, and the radio
+ * and CV2 runners never. */
+int ez2_mode_duo_intro(ez2_mode m);
+
 int ez2_mode_lanes(ez2_mode m, int *tracks, int max);
 
 /* Is `track` a lane in this mode? */

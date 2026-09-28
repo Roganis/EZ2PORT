@@ -332,9 +332,6 @@ int main(int argc, char **argv)
         ez2_song_ini_defaults(&ini);
         fprintf(stderr, "ez2judge: no %s - using the code defaults\n", ini_path);
     }
-    /* The game never judges with the file's raw windows: @0x430793 widens all
-     * four by +3 ticks (normal mode) before Judge::setWindows @0x426ea0. */
-    ez2_song_ini_apply_judge_widening(&ini, 0);
 
     ez2_tempo_build(&chart, &g_tempo);
 
@@ -343,6 +340,10 @@ int main(int argc, char **argv)
      * would inflate the note count, the score maximum and therefore the rate.
      * A 5-key chart carries far more notes than it has lanes. */
     ez2_chart_id_parse(chart_path, &id);
+    /* The game never judges with the file's raw windows: @0x430793 widens all
+     * four by +3 ticks before Judge::setWindows @0x426ea0, or by +1 under
+     * CV2Mix (g_1b2eb6c, raised by runCv2Mix @0x417a30). */
+    ez2_song_ini_apply_judge_widening(&ini, id.mode == EZ2_MODE_CV2);
 
     /* The gauge rates take the director's per-mode adjustments before anything
      * reads them - 14-key bonus, catch's GOOD zero (@0x4206e0 / @0x46c2b0,

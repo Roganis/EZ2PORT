@@ -404,6 +404,43 @@ static void test_rounds_come_from_the_rules(void)
           "session before it starts");
 }
 
+/* runRadioMix @0x416d60 has no round test: `if (code == 2 && g_1b2ea28 == 1)
+ * { runGameOver(); return 1; }` (moderunner.cpp:1117), and m4204b0 @0x4204b0
+ * latches g_1b2ea28 on a stage-1 death in the radio modes as in any other
+ * (m420570's `g_elemCount == 0` radio arm only keeps the song running). The
+ * port's first-stage latch once RAISED radio's threshold from 0 to 1 and the
+ * course played on through its remaining stages. */
+static void test_radio_fails_at_any_stage(void)
+{
+    ez2_session_rules r;
+    script sc;
+    ez2_session_step log[64];
+    ez2_session_end end;
+    int n;
+
+    memset(&sc, 0, sizeof sc);
+    sc.quit_at_round = -1;
+    sc.fail_from_round = 0;
+    sc.game_code = EZ2_GAME_STAGE_END;
+
+    ez2_session_rules_default(&r);
+    r.rank_at_end_only = 1;
+    r.game_over_round = 0;
+    r.rounds = 4;
+    n = run(&r, &sc, log, 64, &end);
+    check(end == EZ2_END_GAME_OVER && count(log, n, EZ2_STEP_MAIN_GAME) == 1,
+          "a radio course that dies on stage ONE is game over there - one main "
+          "game, not four");
+    check(count(log, n, EZ2_STEP_MODE_INTRO) == 0 &&
+          count(log, n, EZ2_STEP_RESULT) == 0,
+          "with no mode intro and no result in between");
+
+    sc.fail_from_round = 2;
+    n = run(&r, &sc, log, 64, &end);
+    check(end == EZ2_END_GAME_OVER && count(log, n, EZ2_STEP_MAIN_GAME) == 3,
+          "and a death on stage three ends it on stage three");
+}
+
 static void test_guards(void)
 {
     ez2_session s;
@@ -434,6 +471,7 @@ int main(void)
     test_quit_mid_game();
     test_result_quit_is_not_game_over();
     test_rounds_come_from_the_rules();
+    test_radio_fails_at_any_stage();
     test_guards();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");

@@ -258,7 +258,13 @@ int ez2_tempo_build(const ez2_chart *c, ez2_tempo *out)
         for (j = 0; j < c->tracks[t].note_count; j++) {
             const ez2_note *e = &c->tracks[t].notes[j];
 
-            if (e->type != EZ2_NOTE_BPM || !(e->bpm > 0.0f) || e->bpm > 1000.0f)
+            /* NO UPPER BOUND. The charts' "warps" - 999999, 65536, 9999 BPM
+             * across a span with no notes, 34 shipped charts - are real:
+             * KEZPlayer::applyEvent @0x40fc50 case 5 hands the value to
+             * setSpeed @0x40f5c0 unclamped, and advance @0x4146a0 then runs
+             * the span's ticks in under a millisecond. A 1000 BPM cap here
+             * played them as seconds of silence. */
+            if (e->type != EZ2_NOTE_BPM || !(e->bpm > 0.0f))
                 continue;
             if (out->count == cap) {
                 ez2_tempo_point *big = (ez2_tempo_point *)realloc(

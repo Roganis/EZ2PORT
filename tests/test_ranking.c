@@ -116,6 +116,76 @@ static void test_placing(void)
           "and the name is cut to eight, which is all the field holds");
 }
 
+/* Build a table from five name/score pairs, names as the file holds them. */
+static void table(ez2_ranking *r, const char *const n[5], const int sc[5])
+{
+    int i;
+
+    for (i = 0; i < EZ2_RANK_SLOTS; i++) {
+        snprintf(r->slots[i].name, sizeof r->slots[i].name, "%s", n[i]);
+        r->slots[i].score = sc[i];
+    }
+}
+
+/* RankingDirector::m456b20 @0x456b20 (src/rankinginsert.cpp): the write keeps
+ * ONE ROW PER NAME. Its `at`/`already` walk compares the entered name with
+ * every row, eight bytes as stored. */
+static void test_one_row_per_name(void)
+{
+    ez2_ranking r;
+    int place;
+
+    {   /* already ranked at or above: nothing moves */
+        static const char *const n[5] = { "ROGA", "A", "B", "C", "D" };
+        static const int sc[5] = { 900, 800, 700, 600, 500 };
+
+        table(&r, n, sc);
+        place = ez2_ranking_merge(&r, "ROGA", 650);
+        check(place == -1 && r.slots[3].score == 600 &&
+              strcmp(r.slots[3].name, "C") == 0 && r.slots[4].score == 500,
+              "a name already ranked ABOVE the new score blocks the insert "
+              "(`already = 1`) - 650 does not push C and D down");
+        place = ez2_ranking_merge(&r, "ROGA", 900);
+        check(place == -1, "and so does an EQUAL score (`scores[i] < sc` "
+              "is strict)");
+    }
+    {   /* ranked below: its own row is the floor, nobody else drops out */
+        static const char *const n[5] = { "A", "B", "C", "ROGA", "D" };
+        static const int sc[5] = { 1000, 900, 800, 700, 600 };
+
+        table(&r, n, sc);
+        place = ez2_ranking_merge(&r, "ROGA", 950);
+        check(place == 1, "a better score by a ranked name places normally");
+        check(strcmp(r.slots[1].name, "ROGA") == 0 && r.slots[1].score == 950 &&
+              strcmp(r.slots[2].name, "B") == 0 &&
+              strcmp(r.slots[3].name, "C") == 0 &&
+              strcmp(r.slots[4].name, "D") == 0 && r.slots[4].score == 600,
+              "and REPLACES its old row: the shift stops at ROGA's 700 (`at`), "
+              "so D keeps fifth place instead of being evicted");
+    }
+    {   /* the file's names are space padded; the entry's are not */
+        static const char *const n[5] = { "A", "ROGA    ", "B", "C", "D" };
+        static const int sc[5] = { 1000, 900, 800, 700, 600 };
+
+        table(&r, n, sc);
+        place = ez2_ranking_merge(&r, "ROGA", 850);
+        check(place == -1,
+              "the compare is the stored eight bytes: \"ROGA    \" from the "
+              "file is the same name as \"ROGA\" typed in");
+    }
+    {   /* a new name: the plain insert */
+        static const char *const n[5] = { "A", "B", "C", "D", "E" };
+        static const int sc[5] = { 500, 400, 300, 200, 100 };
+
+        table(&r, n, sc);
+        place = ez2_ranking_merge(&r, "NEW", 300);
+        check(place == 3 && strcmp(r.slots[3].name, "NEW") == 0 &&
+              strcmp(r.slots[4].name, "D") == 0,
+              "a new name ties BELOW an equal score and pushes the bottom row "
+              "off, as ez2_ranking_insert always did");
+    }
+}
+
 static void test_sort(void)
 {
     ez2_ranking r;
@@ -203,6 +273,16 @@ static void test_roundtrip(void)
           "a zero score cannot beat the zeroed defaults, so nothing is written");
     check(r.slots[2].score == 0 && strcmp(r.slots[2].name, "EZ2AC_FN") == 0,
           "and the table is unchanged");
+
+    place = ez2_ranking_submit(root, "5keyMix", "portsong", 2, "PORTER", 20000,
+                               &r);
+    check(place == 0 &&
+          ez2_ranking_load(root, "5keyMix", "portsong", 2, &r) == EZ2_RANKING_OK &&
+          r.slots[0].score == 20000 && strncmp(r.slots[1].name, "SECOND", 6) == 0 &&
+          r.slots[2].score == 0,
+          "a ranked name beating itself is REWRITTEN, not duplicated: PORTER "
+          "12345 is gone from the disk, SECOND stays second and the third row "
+          "is still a default (m456b20's shift floor)");
 
     remove(path);
 }
@@ -330,6 +410,7 @@ int main(void)
     test_shape();
     test_placing();
     test_sort();
+    test_one_row_per_name();
     test_roundtrip();
     test_alt_tables();
     test_real();

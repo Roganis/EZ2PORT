@@ -208,11 +208,16 @@ static void judge_sweep(void)
  * DEFINE a dozen of the game's globals to drive the sink with, and several of
  * them are already defined above for the rank arm with different shapes. */
 extern void sink_sweep();
+extern void break_sweep();
 
 int main(int argc, char **argv)
 {
     int i;
 
+    if (argc > 1 && strcmp(argv[1], "--breaks") == 0) {
+        break_sweep();
+        return 0;
+    }
     if (argc > 1 && strcmp(argv[1], "--sink") == 0) {
         sink_sweep();
         return 0;

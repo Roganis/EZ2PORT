@@ -115,9 +115,11 @@ wine "$LINK" /nologo /out:oracle_vc.exe /incremental:no \
 # ---- 4. run both and diff -------------------------------------------------
 { wine ./oracle_vc.exe --rng; wine ./oracle_vc.exe --mix
   wine ./oracle_vc.exe --judge; wine ./oracle_vc.exe --sink
+  wine ./oracle_vc.exe --breaks
   wine ./oracle_vc.exe $PAIRS; } 2>/dev/null | tr -d '\r' > oracle.txt
 { "$OUT/oracle_port" --rng; "$OUT/oracle_port" --mix
   "$OUT/oracle_port" --judge; "$OUT/oracle_port" --sink
+  "$OUT/oracle_port" --breaks
   "$OUT/oracle_port" $PAIRS; } > port.txt
 
 n=$(wc -l < oracle.txt)
@@ -149,6 +151,10 @@ if diff -q oracle.txt port.txt > /dev/null; then
     echo "                         a zero flag (scores and drains without"
     echo "                         touching the combo), a non-positive count,"
     echo "                         and CV2's latch under a batch."
+    echo "      ...and its BREAK RUN - g_1b5f19c after every commit, the"
+    echo "                         gauge-over's counter (>= 50 ends a dead"
+    echo "                         stage, 0x429322): keys, CV2, the alt table"
+    echo "                         and RubyMix's wait for the latch."
     echo "      ...and TWO PLAYERS - checkBothPlayers @0x42e83e via a real"
     echo "                         second slot: each clamped independently,"
     echo "                         one death sets a sticky down flag with NO"
