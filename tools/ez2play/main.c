@@ -1487,9 +1487,11 @@ tables_done:
                         /* the preselected first stage */
                         int k;
                         select_refresh(&st, &page, root, smode, 0);
+                        select_tier_tick(&st);
+                        select_tier_tick(&st);   /* EX -> HD -> NM settles */
                         pick.path[0] = 0;
                         for (k = 0; k < st.chart_count; k++)
-                            if (st.charts[k].tier == st.tier) {
+                            if (st.charts[k].tier == st.tier_chart) {
                                 pick = st.charts[k];
                                 break;
                             }

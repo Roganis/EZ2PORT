@@ -70,6 +70,7 @@ add_library(ez2core STATIC
   ez2/file.c
   ez2/noteorder.c
   ez2/selectwheel.c
+  ez2/selectopts.c
   ez2/session.c
   ez2/ranking.c
   ez2/font.c
@@ -825,6 +826,8 @@ ez2_core_test(test_credit credit_counter)
 ez2_core_test(test_noteorder note_order)
 
 ez2_core_test(test_selectwheel select_wheel)
+
+ez2_core_test(test_selectopts select_opts)
 
 ez2_core_test(test_scroll note_scroll)
 

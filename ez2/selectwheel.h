@@ -257,6 +257,29 @@ int ez2_select_rail_slots(const ez2_select_wheel *w);
 int ez2_select_rail_place(const ez2_select_wheel *w, int slot,
                           ez2_select_rail *out);
 
+/* ---- the difficulty column - m444ae0 @0x444ae0 / m4458d0 @0x4458d0 -----
+ *
+ * The column is g_4abd14, 1..4 = NM, HD, SHD, EX; `tier` here is that less
+ * one (EZ2_TIER_NM..EX). `have[t]` is the cursor row's level for tier t
+ * being non-zero (+0x340/+0x34c/+0x358/+0x364) - NM's is never read: the
+ * game takes NM as always there.
+ *
+ * A STEP (the black keys; the turntable too on the difficulty page) moves
+ * one column and then walks the ladder `cur >= 2 && !HD -> 1, else cur >= 3
+ * && !SHD -> 2, else cur >= 4 && !EX -> 3` - so it STOPS BELOW A GAP: a song
+ * with NM and EX only never reaches EX by stepping up. Returns the new tier;
+ * equal to `tier` means NoLevelChange sounds, else LevelChange. Below NM the
+ * ladder reads the row's +0x33c, which the port takes as zero (NM stays). */
+int ez2_select_tier_step(int tier, int dir, const int have[4]);
+
+/* THE CLAMP both steppers end on (clampCursor, 0x446003..0x4461f9), every
+ * tick they run: HD without HD falls to NM; SHD without SHD to HD; EX
+ * without EX to SHD if there is one, else to HD - UNCHECKED, so a song with
+ * neither lands on a missing HD for a tick and falls to NM on the next.
+ * Rewrites `*tier` and returns the tier of the chart the game would load
+ * (f_20c6d4, after its three post-checks) - NM for that one tick. */
+int ez2_select_tier_clamp(int *tier, const int have[4]);
+
 #ifdef __cplusplus
 }
 #endif

@@ -535,6 +535,37 @@ static int custom_version_plate(const char *key, char *out, size_t n)
     return 1;
 }
 
+static int tier_have(const SelectState *st, int have[4]);
+
+/* The select's copy of an option counter (ez2/selectopts.h's rows). */
+static int *opt_counter(SelectState *st, ez2_optrow row)
+{
+    switch (row) {
+    case EZ2_OPTROW_ORDER:  return &st->order;
+    case EZ2_OPTROW_SKIN:   return &st->opt_a4;
+    case EZ2_OPTROW_FADER:  return &st->opt_c8;
+    case EZ2_OPTROW_PANEL:  return &st->opt_ee4;
+    case EZ2_OPTROW_BGA:    return &st->opt_bga;
+    case EZ2_OPTROW_AUTO:   return &st->opt_auto;
+    case EZ2_OPTROW_SWITCH: return &st->opt_switch;
+    case EZ2_OPTROW_DIM:    return &st->opt_dim;
+    default:                return 0;
+    }
+}
+
+/* FX`fx` with the layer up: step the counter the mode's handler gives it.
+ * 0 when that key has no arm on this page. */
+static int select_opt_press(SelectState *st, ez2_mode mode, int fx)
+{
+    ez2_optrow row = ez2_select_fx_row(mode, st->opt_page, fx);
+    int *v = opt_counter(st, row);
+
+    if (!v)
+        return 0;
+    *v = ez2_select_opt_next(mode, row, *v);
+    return 1;
+}
+
 void select_refresh(SelectState *st, const ez2_songdb *db,
                            const char *root, const char *mode_name,
                            const ez2_select_wheel *wheel)
@@ -715,11 +746,73 @@ void select_refresh(SelectState *st, const ez2_songdb *db,
                                             EZ2_SONGDB_STEPS);
     st->charts_for = st->cursor;
 
-    /* Keep the cursor on a tier this song actually has. */
+    /* THE GAME'S COLUMN IS NOT KEPT HERE. m4458d0 @0x4458d0's clamp runs on
+     * every browse tick and steps a missing tier DOWN one (EX -> SHD -> HD),
+     * select_tier_tick below; the port used to drop to the song's first
+     * chart, NM. What stays is the port's rule for a song the game's column
+     * cannot describe - no NM chart: a radio stage, an import without one. */
+    st->tier_chart = st->tier;
+    if (tier_have(st, 0))
+        return;
     for (i = 0; i < st->chart_count; i++)
         if (st->charts[i].tier == st->tier)
             return;
     st->tier = st->chart_count ? st->charts[0].tier : 0;
+    st->tier_chart = st->tier;
+}
+
+/* THE DIFFICULTY COLUMN, the original's (ez2/selectwheel.h). `have` is the
+ * cursor song's four levels as the row carries them - a chart at that tier.
+ * Returns 1 when the song has NM, which the game's column takes as given. */
+static int tier_have(const SelectState *st, int have[4])
+{
+    int i, h[4] = { 0, 0, 0, 0 };
+
+    for (i = 0; i < st->chart_count; i++)
+        if (st->charts[i].tier >= EZ2_TIER_NM && st->charts[i].tier <= EZ2_TIER_EX)
+            h[st->charts[i].tier] = 1;
+    if (have)
+        memcpy(have, h, sizeof h);
+    return h[EZ2_TIER_NM];
+}
+
+/* clampCursor, once: the tick's m4458d0 on the wheel, m444ae0 on the
+ * difficulty page. Both return at once with the option panel up
+ * (f_20c6bc), so the caller skips it then. */
+void select_tier_tick(SelectState *st)
+{
+    int have[4];
+
+    if (!tier_have(st, have))
+        return;
+    st->tier_chart = ez2_select_tier_clamp(&st->tier, have);
+}
+
+/* One step of the column: -1 toward NM (key 0x0b), +1 toward EX (0x0d).
+ * Returns 1 when it moved (LevelChange), 0 when it did not (NoLevelChange),
+ * -1 when the song has no column to step. */
+int select_tier_move(SelectState *st, int dir)
+{
+    int have[4], k, cur = -1, next;
+
+    if (tier_have(st, have)) {
+        next = ez2_select_tier_step(st->tier, dir, have);
+        if (next == st->tier)
+            return 0;
+        st->tier = next;       /* the tick's clamp follows (select_tier_tick) */
+        return 1;
+    }
+    /* no NM: the chart list, as before */
+    for (k = 0; k < st->chart_count; k++)
+        if (st->charts[k].tier == st->tier)
+            cur = k;
+    if (cur < 0)
+        return -1;
+    next = cur + (dir > 0 ? 1 : -1);
+    if (next < 0 || next >= st->chart_count)
+        return 0;
+    st->tier = st->tier_chart = st->charts[next].tier;
+    return 1;
 }
 
 /* THE WHEEL. Every visible row shows the song's own pictures - the disc at
@@ -2206,15 +2299,33 @@ no_list:
     if (st->optpanel && (st->opt_slide > 0.0f ||
                          (frames > 9 &&
                           ez2_mode_from_name(mode_name) != EZ2_MODE_CV2)))
-        optpanel_draw(st->optpanel, &st->optpanel_key, st->opt_page,
-                      st->order, st->opt_a4, st->opt_c8, st->opt_ee4,
-                      st->opt_bga, p1_opt_dx, frames);
+    {
+        int vals[EZ2_OPTROW_COUNT] = { 0 };
+        int r;
+
+        for (r = 1; r < EZ2_OPTROW_COUNT; r++)
+            vals[r] = *opt_counter(st, (ez2_optrow)r);
+        optpanel_draw(st->optpanel, &st->optpanel_key,
+                      ez2_mode_from_name(mode_name), st->opt_page, vals,
+                      p1_opt_dx, frames);
+    }
     /* AND 2P'S, at the authored place - the art is drawn for the right-hand
      * side, which is 2P's own, so it is 1P's that has to move. */
     if (st->optpanel2 && st->p2_opt_slide > 0.0f)
-        optpanel_draw(st->optpanel2, &st->optpanel2_key, st->p2_opt_page,
-                      st->p2_order, st->p2_a4, st->p2_c8, st->p2_ee4,
-                      st->p2_bga, 511.0f - st->p2_opt_slide, frames);
+    {
+        /* 2P's panel is the port's own and keeps the keys pages' layout
+         * in every mode - its keys step these five (see p2_opt_page). */
+        int vals[EZ2_OPTROW_COUNT] = { 0 };
+
+        vals[EZ2_OPTROW_ORDER] = st->p2_order;
+        vals[EZ2_OPTROW_SKIN]  = st->p2_a4;
+        vals[EZ2_OPTROW_FADER] = st->p2_c8;
+        vals[EZ2_OPTROW_PANEL] = st->p2_ee4;
+        vals[EZ2_OPTROW_BGA]   = st->p2_bga;
+        optpanel_draw(st->optpanel2, &st->optpanel2_key, EZ2_MODE_5KEY,
+                      st->p2_opt_page, vals, 511.0f - st->p2_opt_slide,
+                      frames);
+    }
     if (st->stylepanel && (st->opt_slide > 0.0f ||
                            (frames > 9 &&
                             ez2_mode_from_name(mode_name) != EZ2_MODE_CV2)) &&
@@ -2782,8 +2893,9 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             int k;
             take_shot(shot);       /* the wheel as last presented */
             select_refresh(st, db, root, mode_name, &wheel);
+            select_tier_tick(st);
             for (k = 0; k < st->chart_count; k++)
-                if (st->charts[k].tier == st->tier) {
+                if (st->charts[k].tier == st->tier_chart) {
                     *out = st->charts[k];
                     picked = 1;
                     fade_leave(&fd, frames);
@@ -2876,6 +2988,11 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         }
 
         select_refresh(st, db, root, mode_name, &wheel);
+        /* clampCursor: m4458d0 on the wheel (not in the radio four, which
+         * have no column - their charts carry no NM), m444ae0 on the
+         * difficulty page; both return with the option panel up. */
+        if (st->opt_page == 0)
+            select_tier_tick(st);
         st->disccur_frame++;
         ezBeginFrame();
         fill_screen(0xff101018);
@@ -2966,7 +3083,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     picked = 1;
                 } else {
                     for (k = 0; k < st->chart_count; k++)
-                        if (st->charts[k].tier == st->tier) {
+                        if (st->charts[k].tier == st->tier_chart) {
                             *out = st->charts[k];
                             picked = 1;
                             break;
@@ -3050,7 +3167,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         if (frames <= fd.in_frames)
             nev = 0;
         /* Hold-to-repeat, as an edge the arms below already handle: the
-         * pager on either key with the layer down (armed at 150 ticks, one
+         * pager on either key with the layer down (armed at 150 ms, one
          * page every 4), FX3 on the note skin with page one up (every 5).
          * The order-option key has no repeat in input5KeyMix. */
         if (!picked && phase == 0) {
@@ -3059,7 +3176,14 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             for (c = 0; c < 2; c++) {
                 int ch = c ? EZ_IN_EFFECT3 : EZ_IN_EFFECT2;
                 int *h = c ? &hold3 : &hold2;
-                int allow = st->opt_page == 0 || (c && st->opt_page == 1);
+                /* FX3 repeats on page one only where the mode's handler
+                 * has `heldFor(8) >= 0x96 && g_37dcea4 != 7` - nine of
+                 * them, and never at skin 7 (ez2_select_fx3_repeats). The
+                 * port repeated it in every mode and past 7. */
+                int allow = st->opt_page == 0 ||
+                            (c && st->opt_page == 1 &&
+                             ez2_select_fx3_repeats(
+                                 ez2_mode_from_name(mode_name), st->opt_a4));
 
                 if (allow && ezInputDown(ch)) {
                     int period = st->opt_page == 0 ? 4 : 5;
@@ -3218,28 +3342,21 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                  * the fade to the game (the owner, 2026-09-05). The chart
                  * was copied at the pick, so only the display moved. */
                 if ((up_edge || down_edge) && !picked) {
-                    int k, cur = -1, next = -1;
+                    /* m444ae0's turntable arms: accum BELOW -10 (or 0xb /
+                       0x10) is the DOWN block, cur - 1; above +10 (or 0xd /
+                       0x0f, SCRATCH_UP) the UP block, cur + 1 - NM toward
+                       EX. down_edge carries SCRATCH_UP here, as it does for
+                       the wheel. The ladder is the game's own
+                       (ez2_select_tier_step): it stops below a gap. */
+                    int moved_tier = select_tier_move(st, up_edge ? -1 : 1);
 
-                    for (k = 0; k < st->chart_count; k++)
-                        if (st->charts[k].tier == st->tier)
-                            cur = k;
-                    if (cur >= 0) {
-                        EzSound *v = snd_nolevel;
+                    /* m444ae0 sounds EITHER WAY - LevelChange when the
+                       column moved, NoLevelChange when it was already at
+                       the end. The port used to play the move sound on
+                       the one and nothing on the other. */
+                    if (moved_tier >= 0) {
+                        EzSound *v = moved_tier ? snd_level : snd_nolevel;
 
-                        /* m444ae0's turntable arms: accum BELOW -10 (or
-                           0xb / 0x10) is the DOWN block, cur - 1; above +10
-                           (or 0xd / 0x0f, SCRATCH_UP) the UP block, cur + 1
-                           - NM toward EX. down_edge carries SCRATCH_UP
-                           here, as it does for the wheel. */
-                        next = up_edge ? cur - 1 : cur + 1;
-                        if (next >= 0 && next < st->chart_count) {
-                            st->tier = st->charts[next].tier;
-                            v = snd_level;
-                        }
-                        /* m444ae0 sounds EITHER WAY - LevelChange when the
-                           column moved, NoLevelChange when it was already at
-                           the end. The port used to play the move sound on
-                           the one and nothing on the other. */
                         if (v) {
                             ezSoundStop(v);
                             ezSoundPlay(v, 0);
@@ -3377,7 +3494,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                 if (phase_age < 30)
                     break;
                 for (k = 0; k < st->chart_count; k++)
-                    if (st->charts[k].tier == st->tier) {
+                    if (st->charts[k].tier == st->tier_chart) {
                         *out = st->charts[k];
                         picked = 1;
                         fade_leave(&fd, frames);
@@ -3407,11 +3524,11 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
              * left toward NM, B4 right toward EX. The port had them swapped.
              *
              * Both are gated on the option layer being closed (`f_20c6bc ==
-             * 0`, the first test in each function). Stepping through the
-             * available-chart list stands in for the original's per-column
-             * skip ladder: both land on the next column that has a chart. */
+             * 0`, the first test in each function). The ladder is the
+             * game's (select_tier_move): it stops BELOW a gap, so it does
+             * not always land on the next column that has a chart. */
             case EZ_IN_KEY2: case EZ_IN_KEY4: {
-                int k, cur = -1, next;
+                int k;
 
                 if (st->opt_page >= 1) {
                     /* WITH THE LAYER UP the black keys step the panel skin:
@@ -3432,19 +3549,12 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     }
                     break;
                 }
-                for (k = 0; k < st->chart_count; k++)
-                    if (st->charts[k].tier == st->tier)
-                        cur = k;
-                if (cur < 0)
+                k = select_tier_move(st, ev[i].channel == EZ_IN_KEY2 ? -1 : 1);
+                if (k < 0)
                     break;
-                next = (ev[i].channel == EZ_IN_KEY2) ? cur - 1 : cur + 1;
                 {
-                    EzSound *v = snd_nolevel;
+                    EzSound *v = k ? snd_level : snd_nolevel;
 
-                    if (next >= 0 && next < st->chart_count) {
-                        st->tier = st->charts[next].tier;
-                        v = snd_level;
-                    }
                     if (v) {
                         ezSoundStop(v);
                         ezSoundPlay(v, 0);
@@ -3480,39 +3590,20 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             case EZ_IN_EFFECT4:
                 if (phase == 1)
                     break;
-                /* The BGA counter is the LAST page's row 6 - page two
-                 * where there are two, page one in RubyMix which has only
-                 * the one (its handler is flat, no g_37dced4 switch). */
+                /* WITH THE LAYER UP FX4 steps whatever the mode's handler
+                 * gives it (ez2/selectopts.h): the BGA display (g_37dced0)
+                 * on the keys modes' page two and RubyMix's one page, the
+                 * auto assist g_37dcee8 on page one of 7Street, Street,
+                 * Club and Space (docs/PORT-DELTAS.md, song-select
+                 * behaviour 2), ScratchMix's SWITCH g_1b2e7d0 on its page
+                 * one (inputScratchMix @0x43ad10). The port draws the BGA
+                 * off --bga and plays no switch, so those two are tracked
+                 * and drawn and nothing reads them yet. */
                 if (st->opt_page >= 1 &&
-                    (st->opt_page == 2 ||
-                     ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY)) {
-                    /* BGA display, g_37dced0 @0x37dced0 - 0 BG ON, 1 BLACK,
-                     * 2 BG OFF (cardreader/03-player-options.md).
-                     * It sits on the SECOND page's arm in input5KeyMix
-                     * @0x43ff00 (`case 1:`).
-                     * The port draws the BGA off --bga rather than off an
-                     * option, so this tracks the counter and nothing reads
-                     * it yet. */
-                    st->opt_bga = (st->opt_bga + 1) % 3;
+                    select_opt_press(st, ez2_mode_from_name(mode_name), 4)) {
                     if (snd_effsnd) {
                         ezSoundStop(snd_effsnd);
                         ezSoundPlay(snd_effsnd, 0);
-                    }
-                    break;
-                }
-                /* 7StreetMix, StreetMix, ClubMix and SpaceMix step the auto
-                 * assist g_37dcee8 on button 9 with the first page up
-                 * (docs/PORT-DELTAS.md, song-select behaviour 2). */
-                if (st->opt_page == 1) {
-                    ez2_mode am = ez2_mode_from_name(mode_name);
-
-                    if (am == EZ2_MODE_7STREET || am == EZ2_MODE_STREET ||
-                        am == EZ2_MODE_CLUB || am == EZ2_MODE_SPACE) {
-                        st->opt_auto = (st->opt_auto + 1) % 4;
-                        if (snd_effsnd) {
-                            ezSoundStop(snd_effsnd);
-                            ezSoundPlay(snd_effsnd, 0);
-                        }
                     }
                     break;
                 }
@@ -3545,29 +3636,16 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                  * (PORT-DELTAS, song-select behaviour 1) -
                  * ez2_order_option_next carries the handlers' hop tables. */
                 if (st->opt_page >= 1) {
-                    /* THE TWO PAGES CARRY DIFFERENT COUNTERS, which is
-                     * what the second one is FOR. input5KeyMix @0x43ff00
-                     * switches on g_37dced4: the `default:` arm (page one)
-                     * steps g_37dcecc on FX2 and g_37dcea4 on FX3, `case 1:`
-                     * (page two) g_37dcec8 on FX2 and g_37dcee4/g_37dcee0 on
-                     * FX3. Only the note arrangement is modelled; the rest
-                     * are tracked and nothing reads them yet. */
-                    if (st->opt_page == 1) {
-                        if (ev[i].channel == EZ_IN_EFFECT2)
-                            st->order = (int)ez2_order_option_next(
-                                ez2_mode_from_name(mode_name),
-                                (ez2_order_option)st->order);
-                        else if (pm == EZ2_MODE_RUBY)
-                            /* inputRubyMix @0x43b8d0: FX3 -> g_37dcee8 */
-                            st->opt_auto = (st->opt_auto + 1) % 4;
-                        else
-                            st->opt_a4 = (st->opt_a4 + 1) % 12;
-                    } else {
-                        if (ev[i].channel == EZ_IN_EFFECT2)
-                            st->opt_c8 = (st->opt_c8 + 1) % 4;
-                        else
-                            st->opt_ee4 = (st->opt_ee4 + 1) % 4;
-                    }
+                    /* THE PAGES CARRY DIFFERENT COUNTERS, and so do the
+                     * MODES: input5KeyMix @0x43ff00 steps the arrangement
+                     * and the note skin on page one and the fader and the
+                     * reverse on page two; RubyMix's flat page has the
+                     * auto assist on FX3; ScratchMix's @0x43ad10 has the
+                     * fader on FX2 and the arrangement on FX3, and 4D/5D
+                     * first on page two. The port used to give ScratchMix
+                     * 5KeyMix's. ez2/selectopts.h is the table. */
+                    select_opt_press(st, pm,
+                                     ev[i].channel == EZ_IN_EFFECT2 ? 2 : 3);
                     if (snd_effsnd) {
                         ezSoundStop(snd_effsnd);
                         ezSoundPlay(snd_effsnd, 0);

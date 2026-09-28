@@ -72,6 +72,7 @@
 #include "ez2_version.h"           /* generated: EZ2PORT_BUILD, the commit count */
 #include "../../ez2/scroll.h"
 #include "../../ez2/selectwheel.h"
+#include "../../ez2/selectopts.h"
 #include "../../ez2/songdb.h"
 #include "../../ez2/songini.h"
 #include "../../ez2/testmenu.h"
@@ -333,6 +334,7 @@ typedef struct {
 typedef struct {
     int             cursor;                  /* index into db->entries */
     int             tier;                    /* the tier the cursor sits on */
+    int             tier_chart;              /* f_20c6d4 - the one it loads */
     /* The note-order option, cycled IN SELECT the way the game's first-page
      * option is (the per-mode rings absorbed from the thirteen input
      * handlers - ez2_order_option_next). Travels with the select state so a
@@ -535,6 +537,8 @@ typedef struct {
     int             opt_ee4;   /* g_37dcee4, 0..3   - page two, row 5 */
     int             opt_auto;  /* g_37dcee8, 0..3   - the auto assist */
     int             opt_bga;   /* g_37dced0, 0..2   - page two, row 6 */
+    int             opt_switch; /* g_1b2e7d0, 0..1  - ScratchMix, page one */
+    int             opt_dim;   /* g_1b2ea18, 0..1   - ScratchMix, page two */
     /* THE PANEL ITSELF and the slide that brings it on. update2 @0x446540
        moves f_20c6c0 by +-50 a frame, clamped to [0, 511], toward 511 while
        the layer is up; update @0x443380 then draws the effector panel at
@@ -762,7 +766,7 @@ void layout_apply(void);
 void fill_screen(unsigned int argb);
 int load_keys(const char *exe);
 const char *find_game_exe(const char *root);
-void optpanel_draw(ez2_bga_clip *panel, int *keycache, int page, int order, int a4, int c8, int ee4, int bga, float dx, int frames);
+void optpanel_draw(ez2_bga_clip *panel, int *keycache, ez2_mode mode, int page, const int vals[EZ2_OPTROW_COUNT], float dx, int frames);
 int font_decode(void *ctx, const char **s, EzTextGlyph *g);
 int game_mode_index(const char *name);
 void fx_stamp(FxPanel *fx, int song_bpm, int pct, int scroll_bpm);
@@ -778,6 +782,8 @@ void take_shot(const char *shot);
 void strip_variant(char *sw);
 void select_free(SelectState *st);
 void select_refresh(SelectState *st, const ez2_songdb *db, const char *root, const char *mode_name, const ez2_select_wheel *wheel);
+void select_tier_tick(SelectState *st);
+int  select_tier_move(SelectState *st, int dir);
 int menu_events(EzInputEvent *ev, int cap, int limit, int thresh);
 void frame_pace(void);
 void credit_plate_free(void);

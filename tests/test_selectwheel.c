@@ -531,6 +531,56 @@ static void test_cv2_page(void)
     }
 }
 
+/* THE DIFFICULTY COLUMN (U4). Read off m4458d0 @0x4458d0: its ladders
+ * (0x445c42..0x445d0c) and clampCursor (0x446003..0x4461f9, the jump table at
+ * 0x4462cc). Tiers 0..3 are NM, HD, SHD, EX. */
+static void test_tier_column(void)
+{
+    static const int all[4]   = { 1, 1, 1, 1 };
+    static const int no_ex[4] = { 1, 1, 1, 0 };
+    static const int hd[4]    = { 1, 1, 0, 0 };
+    static const int nm[4]    = { 1, 0, 0, 0 };
+    static const int nm_ex[4] = { 1, 0, 0, 1 };
+    static const int gap[4]   = { 1, 1, 0, 1 };
+    static const int nm_shd[4] = { 1, 0, 1, 0 };
+    int t, c;
+
+    t = 3; c = ez2_select_tier_clamp(&t, no_ex);
+    check(t == 2 && c == 2,
+          "EX onto a song with no EX lands on SHD, one step down (case 4, "
+          "0x446150) - the port dropped to NM");
+    c = ez2_select_tier_clamp(&t, all);
+    check(t == 2 && c == 2,
+          "and the column stays SHD on the next song, even one with EX");
+    t = 3; c = ez2_select_tier_clamp(&t, hd);
+    check(t == 1 && c == 1, "EX with neither EX nor SHD is HD (0x44615e)");
+    t = 3; c = ez2_select_tier_clamp(&t, nm);
+    check(t == 1 && c == 0,
+          "and HD UNCHECKED: a song with NM alone shows HD for the tick, "
+          "loading NM (the post-check at 0x4461e7)");
+    c = ez2_select_tier_clamp(&t, nm);
+    check(t == 0 && c == 0, "and the next tick's case 2 takes it to NM");
+    t = 2; c = ez2_select_tier_clamp(&t, gap);
+    check(t == 1 && c == 1, "SHD without SHD is HD");
+    t = 1; c = ez2_select_tier_clamp(&t, nm_shd);
+    check(t == 0 && c == 0, "HD without HD is NM (0x44607d)");
+    t = 3; c = ez2_select_tier_clamp(&t, all);
+    check(t == 3 && c == 3, "EX on a song with EX stays");
+
+    check(ez2_select_tier_step(0, +1, all) == 1 &&
+          ez2_select_tier_step(3, +1, all) == 3 &&
+          ez2_select_tier_step(0, -1, all) == 0,
+          "a step moves one column, bounded at both ends");
+    check(ez2_select_tier_step(1, +1, gap) == 1,
+          "STEPPING STOPS BELOW A GAP: up from HD with no SHD stays HD "
+          "(`cur >= 3 && !SHD -> 2`) - the port's chart list reached EX");
+    check(ez2_select_tier_step(0, +1, nm_ex) == 0,
+          "so a song with NM and EX alone never steps to EX");
+    check(ez2_select_tier_step(3, -1, nm_ex) == 0 &&
+          ez2_select_tier_step(3, -1, gap) == 1,
+          "but down from EX skips the gap: the ladder's first match wins");
+}
+
 int main(void)
 {
     test_chase_bands();
@@ -543,6 +593,7 @@ int main(void)
     test_swing_spring();
     test_name_rail();
     test_cv2_page();
+    test_tier_column();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

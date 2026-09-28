@@ -492,9 +492,9 @@ static int lane_pan_pos(int lane)
  * are a different, smaller asset - system\InGameEffector\ - which the port
  * draws as FxPanel. Putting this one over the play field, which the port did
  * briefly, covers the notes with a 363 px page of pre-song choices. */
-void optpanel_draw(ez2_bga_clip *panel, int *keycache, int page,
-                          int order, int a4, int c8, int ee4, int bga,
-                          float dx, int frames)
+void optpanel_draw(ez2_bga_clip *panel, int *keycache, ez2_mode mode,
+                   int page, const int vals[EZ2_OPTROW_COUNT], float dx,
+                   int frames)
 {
     static const char *const kOptIcon[] = {   /* f_bfee8, 0..10 */
         "RANDOM_OFF", "RANDOM", "SRANDOM", "PS", "FR", "MRANDOM",
@@ -510,54 +510,84 @@ void optpanel_draw(ez2_bga_clip *panel, int *keycache, int page,
     static const char *const kRevIcon[] = {
         "Reverse_off", "Reverse_on", "4D_on", "5D_on"
     };
+    /* ScratchMix's two: f_bff18 and f_bff20 (songselectctor.cpp:1357-1400) */
+    static const char *const kSwitchIcon[] = { "SWITCH_OFF", "SWITCH" };
+    static const char *const kDimIcon[] = { "4D_OFF", "4D_on", "5D_on" };
     char ip[256];
-    int r4, r5, r6, key;
+    int cell, idx[3], key;
+    ez2_optrow rows[3];
 
     if (!panel)
         return;
 
-    if (page == 1) {
-        r4 = (order >= 0 && order < 11) ? order : 0;
-        r5 = a4 % 12;
-        r6 = 0;
-    } else {
-        r4 = c8 & 3;
-        r5 = ee4 & 3;
-        r6 = bga % 3;
+    /* WHICH COUNTER EACH CELL SHOWS is the mode's handler's (its setCell
+     * block - ez2/selectopts.h): 5KeyMix's page one is arrangement, skin
+     * and the fixed AUTO_DISABLE, ScratchMix's fader, arrangement, switch. */
+    for (cell = 0; cell < 3; cell++) {
+        int v;
+
+        rows[cell] = ez2_select_cell_row(mode, page, cell + 4);
+        v = rows[cell] != EZ2_OPTROW_NONE ? vals[rows[cell]] : 0;
+        switch (rows[cell]) {
+        case EZ2_OPTROW_ORDER:  v = (v >= 0 && v < 11) ? v : 0; break;
+        case EZ2_OPTROW_SKIN:   v = v % 12;                      break;
+        case EZ2_OPTROW_FADER:  v = v & 3;                       break;
+        case EZ2_OPTROW_PANEL:  v = v & 3;                       break;
+        case EZ2_OPTROW_BGA:    v = v % 3;                       break;
+        case EZ2_OPTROW_SWITCH: v = v & 1;                       break;
+        case EZ2_OPTROW_DIM:    v = v % 3;                       break;
+        default:                v = 0;                           break;
+        }
+        idx[cell] = v;
     }
     /* One key over the page and all three indices - a cell is only re-set
      * when something it shows MOVED, because set_texture reloads the image
-     * from disk. */
-    key = (page << 24) | (r4 << 16) | (r5 << 8) | r6;
+     * from disk. The mode is fixed for the screen's life. */
+    key = (page << 24) | (idx[0] << 16) | (idx[1] << 8) | idx[2];
     if (*keycache != key) {
         snprintf(ip, sizeof ip,
                  "system\\SongSelect\\Effector\\EFFECTOR_CATE_%d.bmp", page);
         ez2_bga_clip_set_texture(panel, 3, 0, ip);
 
-        snprintf(ip, sizeof ip,
-                 "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
-                 page == 1 ? kOptIcon[r4] : kFadeIcon[r4]);
-        ez2_bga_clip_set_texture(panel, 4, 0, ip);
+        for (cell = 0; cell < 3; cell++) {
+            int v = idx[cell];
 
-        if (page == 1)
-            snprintf(ip, sizeof ip,
-                     "system\\SongSelect\\Effector\\EFFECTOR_NOTE_%02d.bmp",
-                     r5 + 1);          /* the ctor loads i+1 */
-        else
-            snprintf(ip, sizeof ip,
-                     "system\\SongSelect\\Effector\\Effector_%s.bmp",
-                     kRevIcon[r5]);
-        ez2_bga_clip_set_texture(panel, 5, 0, ip);
-
-        if (page == 1)
-            snprintf(ip, sizeof ip,
-                     "system\\SongSelect\\Effector\\EFFECTOR_AUTO_DISABLE.bmp");
-        else
-            snprintf(ip, sizeof ip,
-                     "system\\SongSelect\\Effector\\EFFECTOR_%s.bmp",
-                     kBgIcon[r6]);
-        ez2_bga_clip_set_texture(panel, 6, 0, ip);
-
+            switch (rows[cell]) {
+            case EZ2_OPTROW_ORDER:
+                snprintf(ip, sizeof ip, "system\\SongSelect\\Effector\\"
+                         "EFFECTOR_%s.bmp", kOptIcon[v]);
+                break;
+            case EZ2_OPTROW_SKIN:
+                snprintf(ip, sizeof ip, "system\\SongSelect\\Effector\\"
+                         "EFFECTOR_NOTE_%02d.bmp", v + 1);  /* the ctor loads i+1 */
+                break;
+            case EZ2_OPTROW_FADER:
+                snprintf(ip, sizeof ip, "system\\SongSelect\\Effector\\"
+                         "EFFECTOR_%s.bmp", kFadeIcon[v]);
+                break;
+            case EZ2_OPTROW_PANEL:
+                snprintf(ip, sizeof ip, "system\\SongSelect\\Effector\\"
+                         "Effector_%s.bmp", kRevIcon[v]);
+                break;
+            case EZ2_OPTROW_BGA:
+                snprintf(ip, sizeof ip, "system\\SongSelect\\Effector\\"
+                         "EFFECTOR_%s.bmp", kBgIcon[v]);
+                break;
+            case EZ2_OPTROW_SWITCH:
+                snprintf(ip, sizeof ip, "system\\SongSelect\\Effector\\"
+                         "EFFECTOR_%s.bmp", kSwitchIcon[v]);
+                break;
+            case EZ2_OPTROW_DIM:
+                snprintf(ip, sizeof ip, "system\\SongSelect\\Effector\\"
+                         "EFFECTOR_%s.bmp", kDimIcon[v]);
+                break;
+            default:                                 /* f_bff54 */
+                snprintf(ip, sizeof ip, "system\\SongSelect\\Effector\\"
+                         "EFFECTOR_AUTO_DISABLE.bmp");
+                break;
+            }
+            ez2_bga_clip_set_texture(panel, cell + 4, 0, ip);
+        }
         *keycache = key;
     }
     if (ez2_bga_clip_frames(panel) > 0)
