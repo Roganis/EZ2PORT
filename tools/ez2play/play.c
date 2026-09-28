@@ -3125,8 +3125,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
              *   CHANGES, and the dispatcher below it only fires on a change.
              *   A press reaches the player exactly when a fresh strum lands
              *   with the fret held: `if (pick == 2) if (st == 2) if (bx[0] >
-             *   0 || bx[2] > 0) handleEvent(i, 1)` - kind 1, judgePress
-             *   (PlayerRecord::handleEvent @0x466da0).
+             *   0 || bx[2] > 0) handleEvent(i, 1)` and then `handleEvent(i,
+             *   st)` - kind 1 the RELEASE (judgeRelease @0x4268c0, closing
+             *   anything open) and kind 2 the PRESS that judges the note
+             *   (judgePress @0x426700; PlayerRecord::handleEvent @0x466da0,
+             *   the kinds as the decomp names them since 4c1c096).
              *
              * The shipped charts agree: ScratchMix's five Lines carry every
              * note, its turntable and pedal tracks are EMPTY, and there is

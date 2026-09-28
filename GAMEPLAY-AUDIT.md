@@ -1467,7 +1467,9 @@ the descriptor. `GFMainGameDirector::m45d200` @0x45d200 - GF *is* ScratchMix
   bx[2] == 0) st = 1;` - so it never CHANGES, and the dispatcher below only
   fires on a change. A press reaches the player exactly when a fresh strum
   lands with the fret down: `if (pick == 2) if (st == 2) if (bx[0] > 0 ||
-  bx[2] > 0) handleEvent(i, 1)` - kind 1, judgePress
+  bx[2] > 0) handleEvent(i, 1)` then `handleEvent(i, st)` - a RELEASE (kind
+  1) and then the PRESS (kind 2, st == 2) that judges; the C had the two
+  kinds' names swapped until decomp 4c1c096
   (`PlayerRecord::handleEvent` @0x466da0, whose header note also records that
   **the scratch game has no kind 3**: no held-key pump, so no hold
   instalments).

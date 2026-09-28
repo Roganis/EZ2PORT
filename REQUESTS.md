@@ -862,7 +862,8 @@ deltas leave unstated. No layout change is asked; comments and names are.
   keeps `edi` (after) only when the clock is PAST the midpoint - otherwise
   `mov edi, eax` takes the earlier record. The port follows the bytes
   (`keysound_pick` in `tools/ez2play/play.c`).
-- **status**: open
+- **status**: done (decomp 4c1c096, 2026-09-28) - rewritten to take the
+  nearer record; the port already did.
 
 ### `judgePress` / `judgeRelease` are named the wrong way round (`src/judge.cpp`)
 
@@ -874,7 +875,8 @@ deltas leave unstated. No layout change is asked; comments and names are.
   J1) - and its result reaches `m42fd90` @0x42fd90 with flag 1, the arm
   that starts a hold from its head. 0x4268c0 grades against the hold's tail
   (`start + width - 1`) and feeds flag 0, the arm that closes it.
-- **status**: open
+- **status**: done (decomp 4c1c096) - 0x426700 is `judgePress`, 0x4268c0
+  `judgeRelease`; PORTING.md's 0x426500 is `Judge::grade`.
 
 ### `PlayerSlot::handleEvent` @0x430970 - kinds 1 and 2 are press/release swapped in the C
 
@@ -885,7 +887,8 @@ deltas leave unstated. No layout change is asked; comments and names are.
   `m42fd90(..., 1)` - the press arm (hold start, 0x42fe3a) - and `kind ==
   1` calls 0x4268c0 and `m42fd90(..., 0)`, the release arm. The GF twin
   `PlayerRecord::handleEvent` @0x466da0 has the same shape.
-- **status**: open
+- **status**: done (decomp 4c1c096) - kind 2 = press, kind 1 = release, in
+  both twins; SlotClock slots 32/33 are now `reseedLane` / `stopLane`.
 
 ### PORT-DELTAS 13 and 14 - say which tick
 
@@ -899,5 +902,6 @@ deltas leave unstated. No layout change is asked; comments and names are.
   all GAME ticks, 192 a beat - except a tap's width, whose 0 or 6 is not
   scaled. The trim stores `length - 5` with a floor of 7. The port's
   statement of it is `ez2/noteorder.h`, above `ez2_order_hold_veto`.
-- **status**: open (a docs change in `docs/PORT-DELTAS.md`, which the decomp
-  owns)
+- **status**: done (decomp 4c1c096) - PORT-DELTAS carries a units note
+  above finding 13: game ticks, 192 a beat, a tap's width the one
+  unscaled number.
