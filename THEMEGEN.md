@@ -140,29 +140,53 @@ the corridor art), so no `--auto` there (it starts at frame 30); the mode
 select and mode intro shoot on one exact frame, so `--shot-skip 0` for
 them, with `--auto`. Give `--theme` and its path as two arguments.
 
-STATE 2026-09-15 evening: the two stills are generated (first version:
-mirrored halves, hence two moons - the targets file now asks for one
-full-screen picture, regenerate with `--force --only titleloop`), the
-gradient and the line are derived; the eight img2img targets are NOT made.
-ComfyUI wedged on the third target: the machine has 16 GB VRAM of which the
-desktop holds ~4 GB, the text encoder (5.4 GB) and the model (5.9 GB) no
-longer fit together, the offload went to a RAM already full (the five-day
-ComfyUI process holds ~17 GB outside its RSS, pinned GPU memory most
-likely) and the box went 25 GB into swap. A restart of ComfyUI is the fix
-and it needs the owner's hand (`.venv/bin/python main.py --bf16-vae` in
-~/ComfyUI). Then:
+STATE 2026-09-16 morning: ALL ELEVEN TEXTURES OF THE PROOF ARE MADE AND
+DRAWN BY THE GAME (`tools/theme/review.py` shoots title, mode select and
+mode intro, original beside theme, into one sheet). What the proof taught,
+each now built into the tools:
 
-    tools/theme/gen.py --brief tools/theme/briefs/moon.json \
-        --targets tools/theme/targets/proof-title-modeselect.json \
-        --root ROOT --out ~/.config/ez2port/themes/moon --keep-png build/theme/moon-png
-    ... --force --only titleloop      # the reworked stills
+* ONE FRESH ComfyUI PROCESS, ONE PROMPT. On this box (16 GB VRAM shared
+  with the desktop, 32 GB RAM) the first prompt after a start runs at
+  full speed (a batch of six img2img pictures in 76 s) and the SECOND
+  prompt in the same process, needing a reload, stalls in a swap storm
+  for good - with the default pinned memory, without it, with the apps
+  closed, every time. So `gen.py --batch` puts every model target into a
+  single prompt (`comfy.run_batch`: shared loaders, per-picture
+  encode/sample/decode/save, tiled VAE decode, and a partial result is
+  kept when one picture fails so only the rest is retried), and the
+  driver restarts ComfyUI between batches:
+
+      systemd-run --user --unit=comfyui-ez2theme --working-directory=$HOME/ComfyUI \
+          $HOME/ComfyUI/.venv/bin/python main.py --bf16-vae --disable-pinned-memory --reserve-vram 2
+      systemctl --user restart comfyui-ez2theme   # before each batch
+
+* LETTERING WANTS THE LUMINANCE LOCK. Plain img2img at denoise 0.45
+  redrew the logo's letters into gibberish; `"lock": "luma"` keeps the
+  original's luminance (letters, edges) and takes only the generated
+  chroma, and the logo, the key panel and every plate with words go
+  through it. The result is a recolour, which is what decision 8 allows.
+* TINY BITS WANT NO MODEL AT ALL. A hairline ring, a thin bar and a
+  32 px badge came back from img2img nearly unchanged: there is nothing
+  for diffusion to restyle. `tint` (the original's luminance in one
+  palette colour) does those, which is the census's "remap" decision.
+* A 1024x1024 texture must render BELOW its size beside the resident
+  models (`working_size` scales down to EZ2GEN_HI and back up); the
+  plain VAE decode OOMs with 1.1 GB free, the tiled one does not.
+* THE STILL FOR A MIRRORED PAIR IS ONE FULL-SCREEN PICTURE: `full` and
+  `clear` on the still target, otherwise two moons.
+* The mode intro shoots at its frame 26, where the dial ring is still
+  faded in; `ez2bga --theme ... intro_5keymix.str --frame 90 --shot`
+  shows the themed ring itself.
+
+The generator's cost: about 20 s per picture at 768 px working size once
+the models are resident, so the 523 generate-class uniques are roughly
+three GPU-hours in batches of six to ten per fresh process.
 
 ## 4. Order of work
 
 1. Census (done). 2. A ten-texture proof: the title and mode select's
 generate-class plates and the modeselect backdrop, driven end to end into
-the game with `--theme` (loop proven, eight textures pending a ComfyUI
-restart - section 3b). 3. Alpha-locked restyle for the plate and icon
+the game with `--theme` (DONE 2026-09-16, section 3b). 3. Alpha-locked restyle for the plate and icon
 classes, folder by folder, songselect and result first (they hold 451 of
 the 750 generate-class uniques). 4. Font picks for the 337 native-text plates. 5. Glows, digit
 fonts and the play-skin remap. 6. Flipbooks, when a video model is in.
