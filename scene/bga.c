@@ -109,6 +109,11 @@ struct ez2_bga {
     int      cache_n;
     int      drawn, missing, decorations;
     unsigned last_tick;
+    /* THE 1st FORMAT'S JUDGEMENT SWAP (ez2_bga_judge): the frame each
+     * section's clip was last restarted from, and the debounce's last
+     * swap (f10353c). */
+    unsigned restart[EZ2_SCR_SECTIONS];
+    unsigned judge_at;
 #ifdef EZ2_HAVE_VIDEO
     ez2_video *vid;
     EzTexture *vidtex;
@@ -505,8 +510,12 @@ static int section_open(ez2_bga *b, Section *s, const ez2_scr_event *e,
          * savemydream) say **`.clp`** instead - `1-001.clp` for the file
          * `1-001.vce`. Luv Flow played on a black screen because not one of
          * its 66 records resolved. */
-        if (!ez2_scr_asset_name(e->name, b->scr.is_vcqf ? ".vce" : ".str",
-                                leaf, sizeof leaf))
+        if (b->scr.is_1st)
+            /* the 1st format's names already carry the ".str" the engine
+             * strcat()s - past a dot too (ez2_scr_from_1st) */
+            snprintf(leaf, sizeof leaf, "%s", e->name);
+        else if (!ez2_scr_asset_name(e->name, b->scr.is_vcqf ? ".vce" : ".str",
+                                     leaf, sizeof leaf))
             return 0;
         if (!ez2_vfs_child(b->dir, leaf, clip, sizeof clip)) {
             /* A THEME'S SCENE KEEPS THE GAME'S CLIPS - a .scr or .scr.json a
@@ -835,6 +844,44 @@ void ez2_bga_miss(ez2_bga *b)
         ez2_bm3_scene_miss(b->bm3);
 }
 
+void ez2_bga_retime(ez2_bga *b, double (*chart_ms)(void *ctx, unsigned int tick),
+                    void *ctx)
+{
+    int i;
+
+    if (b == 0 || b->scr.is_1st != 1)
+        return;
+    ez2_scr_retime(&b->scr, chart_ms, ctx);
+    b->last_tick = 0;
+    for (i = 0; i < b->scr.count; i++)
+        if (b->scr.events[i].tick > b->last_tick)
+            b->last_tick = b->scr.events[i].tick;
+}
+
+void ez2_bga_judge(ez2_bga *b, int game_grade, double seconds)
+{
+    unsigned now;
+    int slot;
+
+    if (b == 0 || !b->scr.is_1st)
+        return;
+    if (seconds < 0.0)
+        seconds = 0.0;
+    now = (unsigned)(seconds * 60.0);       /* f102118: elapsed ms * 0.06 */
+    /* `f102118 - f10353c >= 10`, then COOL-or-better restarts slot 1
+     * (m41b2f0(1)) and a MISS slot 2 (m41b2f0(2)); a FAIL does neither. */
+    if (now < b->judge_at + 10u)
+        return;
+    if (game_grade >= 4)
+        slot = 1;
+    else if (game_grade == 1)
+        slot = 2;
+    else
+        return;
+    b->restart[slot] = now;
+    b->judge_at = now;
+}
+
 void ez2_bga_set_bar_seconds(ez2_bga *b, double seconds)
 {
     if (b)
@@ -1061,7 +1108,15 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
          * frame count plays no part - the engine never reads it for this,
          * and using it here made a clip whose keys stop short of it hang
          * on black, and one whose keys run past it cut early. */
-        ez2_str_player_seek(&b->sec[i].play, (int)(tick - e->tick));
+        {
+            /* a 1st-format judgement swap re-attached this clip later than
+             * its record (ez2_bga_judge) */
+            unsigned start = e->tick;
+
+            if (b->scr.is_1st && b->restart[i] > start && b->restart[i] <= tick)
+                start = b->restart[i];
+            ez2_str_player_seek(&b->sec[i].play, (int)(tick - start));
+        }
         {   /* the theme editor's hit boxes: which section and record drew */
             char tag[160];
             snprintf(tag, sizeof tag, "scr:%d:%d:%s", i, live[i], e->name);

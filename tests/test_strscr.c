@@ -417,6 +417,7 @@ typedef struct sweep {
     int str_total, str_v148, str_ascii, str_legacy, str_bad;
     int scr_total, scr_magic, scr_legacy, scr_bad;
     int scr1_ok;   /* headerless files that walk as the 1st format */
+    int scr1_scene;/* ...and parse into a scene with every event placed */
     /* AND WHETHER THE ART A CLIP NAMES CAN BE FOUND. Parsing is only half of
      * getting a clip on the screen: the other half is turning each texture
      * NAME into a file, and that rule is not obvious - a clip may name
@@ -515,9 +516,16 @@ static void sweep_dir(const char *dir, sweep *sw)
                 if (s.has_magic) {
                     sw->scr_magic++;
                 } else {
+                    int q, bad = 0;
+
                     sw->scr_legacy++;
                     if (ez2_scr1_sniff(b, n))
                         sw->scr1_ok++;
+                    for (q = 0; q < s.count; q++)
+                        if (s.events[q].section < 0)
+                            bad = 1;
+                    if (s.is_1st && !bad && s.count > 0)
+                        sw->scr1_scene++;
                 }
                 ez2_scr_free(&s);
             }
@@ -567,6 +575,9 @@ static void test_real_library(void)
     check(sw.scr1_ok == sw.scr_legacy,
           "and EVERY headerless .scr walks cleanly as the EZ2DJ 1st "
           "background format (@0x41b0c0) - the two classifications agree");
+    check(sw.scr1_scene == sw.scr_legacy,
+          "and every one of them now parses as a playable scene - sections "
+          "0..2, none at -1 (B1: twelve songs drew no background)");
 
     printf("      textures: %d refs, %d unresolved across %d files (%.1f%%)\n",
            sw.tex_total, sw.tex_missing, sw.tex_files_missing,
@@ -641,6 +652,78 @@ static void test_scr1(void)
           "an SCR0 buffer is refused - it belongs to the other parser");
 }
 
+static double ten_ms_a_tick(void *ctx, unsigned int tick)
+{
+    (void)ctx;
+    return tick * 10.0;
+}
+
+/* B1 - the 1st format AS A SCENE: the walker m41b370 @0x41b370 fires a frame
+ * at `a * 0xc0 + b - 0xc < t` on the chart clock, and the draw m45c890
+ * @0x45c890 shows only the slots whose CURRENT payload is kind 1 or 2. */
+static void test_scr1_scene(void)
+{
+    ez2_scr s;
+    size_t k;
+    int live[EZ2_SCR_SECTIONS], i, sec_ok = 1;
+
+    /* test_scr1's two frames, rebuilt */
+    at = 0;
+    put32(2);
+    put32(0); put32(0);
+    put32(2);
+    k = at; memset(buf + at, 0, 0x80); strcpy((char *)buf + at, "BLACKBG");
+    at = k + 0x80;
+    put32(0);
+    put32(5);
+    put32(6); put32(190);
+    put32(1);
+    k = at; memset(buf + at, 0, 0x84); strcpy((char *)buf + at, "INTRO");
+    at = k + 0x84;
+    put32(3);
+    put32(0x11223344); put32(0x55667788);
+    k = at; memset(buf + at, 0, 0x80); strcpy((char *)buf + at, "DECOR");
+    at = k + 0x80;
+    put32(0);
+
+    check(ez2_scr_parse(buf, at, &s) == EZ2_SCR_OK && s.is_1st == 1,
+          "a headerless 1st-format file parses as a SCENE - it used to take "
+          "the name scan, whose section -1 events the player skips");
+    for (i = 0; i < s.count; i++)
+        if (s.events[i].section < 0 || s.events[i].section > 2)
+            sec_ok = 0;
+    check(s.count == 6 && sec_ok,
+          "three sections, one record each per frame");
+    if (s.count == 6) {
+        check(s.events[0].section == 0 && s.events[0].type == EZ2_SCR_LOOP &&
+              strcmp(s.events[0].name, "BLACKBG.str") == 0 &&
+              s.events[0].tick == 0,
+              "kind 2 is a LOOPING clip, the name strcat'd with .str, and a "
+              "frame at 0:0 fires at once (clamped)");
+        check(s.events[1].section == 0 && s.events[1].type == EZ2_SCR_CLIP &&
+              s.events[1].tick == 6 * 192 + 190 - 12 + 1,
+              "kind 1 is a ONE-SHOT, at measure*192 + beat - 12, one past for "
+              "the strict `<`");
+        check(s.events[2].section == 1 && s.events[2].type == EZ2_SCR_CONTROL &&
+              s.events[3].section == 1 && s.events[3].type == EZ2_SCR_CONTROL,
+              "kind 0 and kind 3 leave a slot DARK while their frame is "
+              "current - m45c890 ticks only kinds 1 and 2");
+        check(s.events[4].section == 2 && s.events[4].type == EZ2_SCR_CONTROL,
+              "and so does kind 5");
+    }
+    ez2_scr_state_at(&s, 1400, live);
+    check(live[0] == 1 && live[1] == -1 && live[2] == -1,
+          "after the second frame only slot 0 draws, its one-shot");
+
+    ez2_scr_retime(&s, ten_ms_a_tick, 0);
+    check(s.is_1st == 2 && s.events[1].tick == (unsigned)(1331 * 10 * 0.06 + 0.999),
+          "retimed to 60 Hz frames on the chart's own map, rounded up");
+    ez2_scr_retime(&s, ten_ms_a_tick, 0);
+    check(s.events[1].tick == (unsigned)(1331 * 10 * 0.06 + 0.999),
+          "and only once");
+    ez2_scr_free(&s);
+}
+
 int main(void)
 {
     test_asset_name();
@@ -653,6 +736,7 @@ int main(void)
     test_scr_legacy();
     test_scr_rejection();
     test_scr1();
+    test_scr1_scene();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

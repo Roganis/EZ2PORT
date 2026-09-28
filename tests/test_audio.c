@@ -259,6 +259,28 @@ static void test_ezi_comment(void)
     ez2_ezi_free(&e);
 }
 
+/* A5 - a note named twice keeps its LAST sample: loadEZI @0x411090 stores
+ * into sampleTable[note] line by line, so the later line overwrites. */
+static void test_ezi_duplicate(void)
+{
+    static const char text[] =
+        "7 1 first.wav\n"
+        "8 1 other.wav\n"
+        "7 1 second.wav\n";
+    ez2_ezi e;
+
+    check(ez2_ezi_parse(text, sizeof text - 1, &e) == EZ2_EZI_OK,
+          "an .ezi naming a note twice parses");
+    {
+        const ez2_ezi_entry *x = ez2_ezi_lookup(&e, 7);
+
+        check(x && strcmp(x->name, "second.wav") == 0 && x == &e.entries[2],
+              "and the note takes the LAST entry - the loader skips any entry "
+              "this lookup does not return (the port loaded the first)");
+    }
+    ez2_ezi_free(&e);
+}
+
 /* A bad note number abandons the WHOLE file in the original - it logs, unloads
  * every sample it had already created, and returns failure. Reproduced. */
 static void test_ezi_bad_note(void)
@@ -550,6 +572,7 @@ int main(void)
     test_ezi_basic();
     test_ezi_mode2();
     test_ezi_comment();
+    test_ezi_duplicate();
     test_ezi_bad_note();
     test_ezi_resolve();
     test_shipped_samples();

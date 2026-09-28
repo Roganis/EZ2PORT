@@ -260,9 +260,24 @@ int ez2_scr_parse(const unsigned char *data, size_t n, ez2_scr *out)
         return EZ2_SCR_OK;               /* an empty scene is a valid scene */
     }
 
-    /* THE HEADERLESS LEGACY FILES ONLY. Twelve of the library's 314 have no
-     * magic and the section walk has nothing to anchor on, so they keep the
-     * old heuristic: find a plausible name and read the two words in front of
+    /* THE EZ2DJ 1st FORMAT - all twelve of the library's headerless files
+     * walk as it (scr.h). They used to take the name scan below, whose
+     * events carry section -1, which the player skips: twelve songs drew no
+     * background at all (B1). */
+    if (ez2_scr1_sniff(data, n)) {
+        ez2_scr1 s1;
+
+        ez2_scr_free(out);
+        rc = ez2_scr1_parse(data, n, &s1);
+        if (rc != EZ2_SCR_OK)
+            return rc;
+        rc = ez2_scr_from_1st(&s1, out);
+        ez2_scr1_free(&s1);
+        return rc;
+    }
+
+    /* A HEADERLESS FILE THAT IS NOT EVEN THAT - none shipped - keeps the old
+     * heuristic: find a plausible name and read the two words in front of
      * it. It cannot report sections, and does not pretend to. */
     for (o = 8; o < n; o++) {
         size_t len = name_at(data, n, o);
@@ -575,4 +590,69 @@ void ez2_scr1_free(ez2_scr1 *s)
 int ez2_scr1_sniff(const unsigned char *data, size_t n)
 {
     return scr1_walk(data, n, 0) == EZ2_SCR_OK;
+}
+
+/* ---- the EZ2DJ 1st format as a scene (header comment in scr.h) ----------- */
+
+int ez2_scr_from_1st(const ez2_scr1 *in, ez2_scr *out)
+{
+    int cap = 64, sec, f;
+
+    if (in == 0 || out == 0)
+        return EZ2_SCR_ERR_SHORT;
+    memset(out, 0, sizeof *out);
+    out->events = (ez2_scr_event *)malloc((size_t)cap * sizeof *out->events);
+    if (out->events == 0)
+        return EZ2_SCR_ERR_MEM;
+    out->is_1st = 1;
+    out->head[0] = out->head[1] = 1;
+
+    /* Section by section, each in the walker's order - which is the order
+     * ez2_scr_state_at reads a section's records in. */
+    for (sec = 0; sec < 3; sec++) {
+        for (f = 0; f < in->frame_count; f++) {
+            const ez2_scr1_frame *fr = &in->frames[f];
+            const ez2_scr1_sub *sb = &fr->sub[sec];
+            long t = (long)fr->a * 0xc0 + fr->b - 0xc + 1;   /* `<`: one past */
+            unsigned int type;
+            char name[EZ2_SCR_NAME];
+            size_t len = 0;
+
+            if (t < 0)
+                t = 0;
+            if (sb->kind == 1 || sb->kind == 2) {
+                type = sb->kind == 1 ? EZ2_SCR_CLIP : EZ2_SCR_LOOP;
+                snprintf(name, sizeof name, "%s.str", sb->name);
+                len = strlen(name);
+            } else {
+                type = EZ2_SCR_CONTROL;
+                name[0] = 0;
+            }
+            if (!push_event(out, &cap, (unsigned int)t, type, sec,
+                            (const unsigned char *)name, len, 0)) {
+                ez2_scr_free(out);
+                return EZ2_SCR_ERR_MEM;
+            }
+            out->section_count[sec]++;
+        }
+    }
+    return EZ2_SCR_OK;
+}
+
+void ez2_scr_retime(ez2_scr *s, double (*chart_ms)(void *ctx, unsigned int tick),
+                    void *ctx)
+{
+    int i;
+
+    if (s == 0 || s->is_1st != 1 || chart_ms == 0)
+        return;
+    for (i = 0; i < s->count; i++) {
+        double fr = chart_ms(ctx, s->events[i].tick) * 0.06;   /* ms -> 1/60 s */
+        unsigned int t = (unsigned int)fr;
+
+        if ((double)t < fr)
+            t++;                          /* the first frame at or after it */
+        s->events[i].tick = t;
+    }
+    s->is_1st = 2;
 }

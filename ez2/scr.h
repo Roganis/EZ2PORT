@@ -116,8 +116,10 @@
  *   +0x08 - and the type-4 runtime fields (+0x28, +0x2c initialised to the
  *   angle constant @0x48e2c0, +0x30) overlay the dead name's tail.
  *
- * Eleven files have no magic at all; those keep the old name-scanning path and
- * report `section == -1`, because it genuinely cannot tell.
+ * The files with no magic at all are the EZ2DJ 1st format (below), which
+ * ez2_scr_parse converts; the old name-scanning path, whose events carry
+ * `section == -1`, is left only for a headerless file that does not walk
+ * as that format - none in the shipped tree.
  */
 #ifndef EZ2_SCR_H
 #define EZ2_SCR_H
@@ -168,6 +170,10 @@ typedef struct ez2_scr {
     int            count;
     ez2_scr_event *events;
     int            has_magic;          /* 0 for the legacy headerless files */
+    /* AN EZ2DJ 1st BACKGROUND, converted (ez2_scr_parse): 1 while the
+     * events' ticks are still CHART ticks, 2 once ez2_scr_retime has made
+     * them 60 Hz frames. 0 for every other scene. */
+    int            is_1st;
     int            is_vcqf;            /* DJMAX "VCQF" scene - clips are .vce */
     int            section_count[EZ2_SCR_SECTIONS];
     /* The words after the magic that the loader skips: both for SCR0, the
@@ -229,10 +235,10 @@ int  ez2_scr_write(const char *path, const ez2_scr *s);
  * Twelve files in the shipped tree are this format (freedom, rave, letitgo,
  * minus144, ...), and the walk lands exactly on freedom.scr's last byte
  * (4 + 6 * 0x94 = 892). WHAT THE TWO FRAME WORDS MEAN IS UNREAD - the
- * runtime that consumes the parsed table (+0x102138) is not reconstructed
- * yet - so this parser exposes them raw as `a` and `b` and deliberately does
- * NOT map frames onto ez2_scr_event ticks. ez2_scr_parse keeps its legacy
- * name-scanning fallback for playback until the player is read. */
+ * runtime that consumes the parsed table (+0x102138) was reconstructed
+ * since (REQUESTS, "The EZ2DJ 1st background format's PLAYER"): `a` and
+ * `b` are a MEASURE and a BEAT on the chart clock, and ez2_scr_parse now
+ * turns a file of this format into a scene (B1) - see ez2_scr_from_1st. */
 
 typedef struct ez2_scr1_sub {
     int           kind;
@@ -260,6 +266,32 @@ void ez2_scr1_free(ez2_scr1 *s);
 /* Does this buffer walk cleanly as the 1st format? Cheap probe for a caller
  * holding a headerless file; parses and throws the result away. */
 int  ez2_scr1_sniff(const unsigned char *data, size_t n);
+
+/* THE 1st FORMAT AS A SCENE - its player, read off the binary (B1):
+ *
+ *   the walker m41b370 @0x41b370 reads `t = clock->tick() >> 2` (CHART
+ *   ticks, 48 a beat) and fires the next frame when
+ *   `a * 0xc0 + b - 0xc < t` - a measure of 192, a quarter beat EARLY -
+ *   latching each of its three sub-records into slot 0..2 (kind 0 leaves
+ *   the slot's latch alone); m41b2f0 attaches kind 1 ONE-SHOT and kind 2
+ *   LOOPING, and kinds 3/4/5/6 attach nothing;
+ *   the draw m45c890 @0x45c890 ticks and draws only the slots whose
+ *   payload in the CURRENT frame is kind 1 or 2 - so any other kind,
+ *   0 included, leaves that slot dark while the frame is current.
+ *
+ * Which is the ten-section scene with three sections: a kind 1 is a CLIP
+ * record, a kind 2 a LOOP, anything else a CONTROL (dark). The names get
+ * ".str" appended, as the engine strcat()s it - even past a dot - and the
+ * events' ticks are CHART ticks, `a * 192 + b - 12` plus the one the
+ * strict `<` needs, until ez2_scr_retime makes them frames. Not modelled:
+ * the walker fires one frame per update, so several due at once land a
+ * frame apart on the cabinet. Returns 0 or a negative ez2_scr_err. */
+int  ez2_scr_from_1st(const ez2_scr1 *in, ez2_scr *out);
+
+/* A 1st-format scene's chart ticks to 60 Hz frames, given the chart's own
+ * tick-to-millisecond map. Does nothing to any other scene, or twice. */
+void ez2_scr_retime(ez2_scr *s, double (*chart_ms)(void *ctx, unsigned int tick),
+                    void *ctx);
 
 /* A record's name to the file it means.
  *
