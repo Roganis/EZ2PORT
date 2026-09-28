@@ -122,10 +122,20 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
   `test_noteorder`'s veto and trim cells were rewritten in game ticks, and a
   new slice test shows lane changes on 12-tick edges only. PORT-DELTAS 13/14
   (decomp side) should record the unit.
-- **C2. CV2 StreetMix1st (`g_mixStyle == 7`) is not modelled on the play
-  screen**: the port's `g_mix_style` is the panel cycler, not the CV2
-  sub-kind. The READY count plays where `BattleMode::update` @0x41c8e0 skips
-  it, the wrong GaugeOver clip opens, `EZ2_HOLD_MIXSTYLE7` is never passed.
+- **C2 FIXED 2026-09-28. CV2 StreetMix1st (`g_mixStyle == 7`) was not
+  modelled on the play screen**: the port read `g_mix_style`, the panel
+  cycler, where the original reads the CV2 entry's sub-kind
+  (`ez2_cv2_submode_kind`; the director copies `g_mixStyleNames[g_mixStyle]`
+  into its style tag). Now, for 4Freedom and 4Lookout's four charts: no
+  READY count - `songinfo_1p.str` with the song's `_info` art and the
+  looping `Wait_Player.str` in its place, the stage ready at once
+  (BattleMode ctor, panels.cpp:506; update @0x41c8e0); StreetMix1st's own
+  GaugeOver clip AND sound (panels.cpp:815/990); its credit plate at 740;
+  and `EZ2_HOLD_MIXSTYLE7` in both the hold machine and the note counter.
+  That last one is why a perfect StreetMix1st play now reads ~150%: the
+  original's counter @0x42f354 takes the heads-only arm under style 7 while
+  its machine pays every instalment - 735 KOOLs against a total of 502 on
+  4Freedom-5s1. Faithful by the bytes; the CV2 grade caps at S.
 - **C3 (readout).** In modes 6..9 the speed BPM readout ignores MeasureScale
   (`g_1b2eae0*0.625*pct*bpm`, @0x41e620): 150 BPM at 250% shows 375 where the
   cabinet shows 421. The song BPM is rounded where the original truncates.
@@ -158,11 +168,21 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
 
 ### Select screens
 
-- **U1. The turntable turns the song wheel the opposite way** to
-  `inputRubyMix` @0x43b8d0 / `input5KeyMix` @0x43ff00 (slot 0x0f = +1), where
-  mode select, radio and ranking all agree with their originals.
-  **Needs one oracle run before flipping** - `scripts/cv27k.osc` predicts
-  the landing song either way.
+- **U1 FIXED 2026-09-28. The turntable turned the song wheel and the
+  difficulty column the opposite way** to `inputRubyMix` @0x43b8d0 /
+  `input5KeyMix` @0x43ff00 / `inputCV2Mix` @0x441fa0 and `m444ae0` @0x444ae0
+  (slot 0x0f / a positive accumulator = +1; NM toward EX). Settled by the
+  kept original run of `scripts/cv27k.osc` before the change: five +1 spins,
+  the original's eyecatch `o2ghost` (key 6), the port's `11ambit` (key 95).
+  After it the port lands on `7happy`, key 7. **Still open: that one-step
+  overshoot**, the same size both ways and there before the fix. Both sides
+  feed the accumulator the same position deltas (the 2EZ.dll drives the
+  original's IO port; `m40c4b0` @0x40c4b0 and `menu_events` reset past the
+  limit the same way), and the CV2 handler neither consumes it nor sees the
+  spins at a different frame - by that reading both should make six steps
+  (five edges plus one separate +10 crossing), and the original made five.
+  The lead is `f_bfdb4 == 4`: if the original's state 4 opens after the
+  first spin, that spin's edge is lost while its counts still accumulate.
 - **U2. Preview timing**: the dwell grows by 2 a tick (both 0x44080c and
   0x446200 increment it), so the preview comes ~16 ticks after a move, not
   31; it keeps running on the difficulty page (`m444ae0`); a page change

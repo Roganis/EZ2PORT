@@ -192,8 +192,29 @@ static void test_duo_intro(void)
           "nor do the radio modes, CV2 or an unknown mode");
 }
 
+/* The CV2 sub-kind is the original's g_mixStyle: the play director copies
+ * g_mixStyleNames[g_mixStyle] into its style tag, and that table is
+ * ez2_cv2_submode's. 7 is StreetMix1st - the value every `g_mixStyle == 7`
+ * in the play screen tests (no READY count, its own GaugeOver, the note
+ * counter's heads-only arm @0x42f354). */
+static void test_cv2_kind(void)
+{
+    int k, ok = 1;
+
+    for (k = 0; k < EZ2_CV2_SUBMODES; k++)
+        ok &= ez2_cv2_submode_kind(ez2_cv2_submode(k)) == k;
+    check(ok, "every CV2 sub-mode name maps back to its own kind");
+    check(ez2_cv2_submode_kind("streetmix1st") == 7,
+          "StreetMix1st is kind 7, whatever the case - the table says "
+          "StreetMix1st, the songs' .gds folders streetmix1st");
+    check(ez2_cv2_submode_kind("5KeyMix2") == -1 &&
+          ez2_cv2_submode_kind(0) == -1,
+          "and anything else is -1, never a guess");
+}
+
 int main(void)
 {
+    test_cv2_kind();
     test_duo_intro();
     test_cv2_submodes();
     test_filename_parse();
