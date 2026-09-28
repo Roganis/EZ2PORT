@@ -29,8 +29,10 @@ static void test_rows(void)
     ez2_menu_entry(&m, 0, "LANGUAGE", onoff, 2);
     ez2_menu_entry(&m, 1, "INPUT TEST", 0, 0);
     check(m.row_count == 2, "opening a row bumps the count (setLabel's rule)");
-    check(m.rows[0].enabled && !m.rows[1].enabled,
-          "a row WITH choices is selectable and a caption row is not");
+    check(m.rows[0].enabled && m.rows[1].enabled,
+          "EVERY row opens enabled, one with no choices too - setLabel "
+          "@0x474500 sets `enabled = 1` on the open (S4: this test used to "
+          "assert the opposite)");
     check(strcmp(ez2_menu_value(&m, 0), "OFF") == 0,
           "and the value starts on the first choice");
 
@@ -38,6 +40,19 @@ static void test_rows(void)
        the class indexes m_rows directly. */
     ez2_menu_entry(&m, 7, "EXIT", 0, 0);
     check(m.row_count == 8, "a row written out of order still sets the count");
+
+    /* And a choice never touches `enabled` (setChoice @0x474570): a page
+       that disabled a read-out and then re-sets its value keeps it off. */
+    ez2_menu_set_enabled(&m, 0, 0);
+    ez2_menu_choice(&m, 0, 0, "12");
+    check(!m.rows[0].enabled && strcmp(ez2_menu_value(&m, 0), "12") == 0,
+          "re-setting a disabled row's value leaves it disabled (the port's "
+          "bookkeeping read-outs came back on every frame)");
+    /* A relabel of an open row changes only the label. */
+    ez2_menu_label(&m, 0, "LANG");
+    check(!m.rows[0].enabled && m.rows[0].choice_count == 2,
+          "and relabelling an open row keeps its state - only an index past "
+          "the count opens a row");
 }
 
 /* nextRow @0x4744c0: the next ENABLED row, wrapping at the row count. */
@@ -48,12 +63,16 @@ static void test_next_row(void)
 
     ez2_menu_init(&m, "P");
     ez2_menu_entry(&m, 0, "zero", one, 3);
-    ez2_menu_entry(&m, 1, "caption", 0, 0);      /* skipped */
+    ez2_menu_entry(&m, 1, "caption", 0, 0);
     ez2_menu_entry(&m, 2, "two", one, 3);
 
     check(m.index == 0, "starts at row 0");
     ez2_menu_next_row(&m);
-    check(m.index == 2, "and STEPS OVER the caption row");
+    check(m.index == 1, "a row with no choices is a STOP, as on the cabinet");
+    ez2_menu_set_enabled(&m, 1, 0);
+    m.index = 0;
+    ez2_menu_next_row(&m);
+    check(m.index == 2, "and STEPS OVER a row the page disabled");
     ez2_menu_next_row(&m);
     check(m.index == 0, "wrapping at the row count, not at 32");
 
@@ -62,6 +81,8 @@ static void test_next_row(void)
     ez2_menu_init(&m, "captions only");
     ez2_menu_entry(&m, 0, "a", 0, 0);
     ez2_menu_entry(&m, 1, "b", 0, 0);
+    ez2_menu_set_enabled(&m, 0, 0);
+    ez2_menu_set_enabled(&m, 1, 0);
     ez2_menu_next_row(&m);
     check(1, "a page with no selectable row returns instead of spinning");
 }
@@ -118,11 +139,12 @@ static void test_up_arms(void)
     ez2_menu_entry(&m, 0, "zero", one, 3);
     ez2_menu_entry(&m, 1, "caption", 0, 0);
     ez2_menu_entry(&m, 2, "two", one, 3);
+    ez2_menu_set_enabled(&m, 1, 0);
 
     ez2_menu_prev_row(&m);
     check(m.index == 2, "UP from row 0 wraps to the last enabled row");
     ez2_menu_prev_row(&m);
-    check(m.index == 0, "and steps over the caption on the way back up");
+    check(m.index == 0, "and steps over the disabled row on the way back up");
 
     ez2_menu_next_choice(&m);
     check(strcmp(ez2_menu_value(&m, 0), "B") == 0, "TEST / FX1 step a value UP");

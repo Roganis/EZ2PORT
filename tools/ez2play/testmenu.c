@@ -91,11 +91,11 @@ void testmenu_draw(const ez2_menu *m, const char *hint,
         const ez2_menu_row *r = &m->rows[i];
         unsigned col;
 
-        if (!r->open)
-            continue;
+        /* update @0x474340 draws every row below the count at pitch * i -
+         * a row never labelled has an empty label and keeps its space. */
         /* m_altHighlight picks between two colours for the selected row; the
-         * port needs one. A caption is dimmer than a setting, which is what
-         * `enabled` already says. */
+         * port needs one. A disabled row is grey (0x808080), as update
+         * draws it. */
         col = (i == m->index) ? 0xff00ffff
             : r->enabled      ? 0xffffffff
                               : 0xff808080;
@@ -718,44 +718,27 @@ int run_test_menu(const char *root, const char *exe,
     ez2_menu_init(&top, "TEST MODE");
     ez2_menu_entry(&top, 0, "LANGUAGE", kLang, 2);
     ez2_menu_entry(&top, 1, "VIDEO TEST", 0, 0);
-    ez2_menu_entry(&top, 2, "INPUT TEST", kOnOff, 1);   /* selectable */
+    ez2_menu_entry(&top, 2, "INPUT TEST", 0, 0);
     ez2_menu_entry(&top, 3, "LIGHTING TEST", 0, 0);
     ez2_menu_entry(&top, 4, "SOUND TEST", 0, 0);
     ez2_menu_entry(&top, 5, "BOOKKEEPING", 0, 0);
-    ez2_menu_entry(&top, 6, "GAME OPTION", kOnOff, 1);
+    ez2_menu_entry(&top, 6, "GAME OPTION", 0, 0);
     /* buildMenu @0x476260: eight rows, EXIT the seventh. The port's own
      * page hangs off a ninth row, marked (SCREEN-AUDIT.md 8.4). */
-    ez2_menu_entry(&top, 7, "EXIT", kOnOff, 1);
+    ez2_menu_entry(&top, 7, "EXIT", 0, 0);
     /* AND IT IS OFF IN FAITHFUL MODE, like every other deliberate departure:
      * with EZ2_FAITHFUL set the menu is the cabinet's eight rows and nothing
      * else. The rebind page is what it costs, which is why the switch exists
      * rather than the row being dropped. */
     if (!ez2_faithful())
-        ez2_menu_entry(&top, 8, "PORT SETTINGS   (not in the original)",
-                       kOnOff, 1);
-    /* The rows the port does not serve stay VISIBLE and unselectable, which
-     * is what a caption row already is - the cabinet has them and hiding
-     * them would misdescribe the machine. */
-    top.rows[3].choice_count = 0;   /* LIGHTING TEST is a door, and served */
-    top.rows[3].enabled = 1;
+        ez2_menu_entry(&top, 8, "PORT SETTINGS   (not in the original)", 0, 0);
     /* EVERY PAGE ROW IS A STOP FOR THE CURSOR. buildMenu @0x476260 adds
-     * rows 1..7 with addEntry alike, and SystemMenu::nextRow only skips a
-     * row addEntry left disabled - none of these. The port had VIDEO TEST,
-     * SOUND TEST and BOOKKEEPING unselectable, so two SERVICE presses from
-     * row 0 landed on LIGHTING TEST where the original lands on INPUT TEST
-     * (SCREEN-AUDIT.md, the operator test menu). A row the port does not
-     * serve is still a stop; entering it does nothing. */
-    top.rows[1].enabled = 1; top.rows[1].choice_count = 0;
-    top.rows[4].enabled = 1; top.rows[4].choice_count = 0;
-    top.rows[5].enabled = 1; top.rows[5].choice_count = 0;
-    ez2_menu_label(&top, 2, "INPUT TEST");
-    top.rows[2].enabled = 1;
-    top.rows[2].choice_count = 0;
-    top.rows[6].choice_count = 0;
-    top.rows[6].enabled = 1;
-    top.rows[7].choice_count = 0;
-    if (top.row_count > 8)
-        top.rows[8].choice_count = 0;
+     * rows 1..7 with addEntry alike, and setLabel @0x474500 opens every row
+     * ENABLED - the rows with no values are the doors. The model used to
+     * disable a row with no values and this block patched them back by
+     * hand (S4); now the model is the class's. A row the port does not
+     * serve is still a stop; entering it does nothing - which is what the
+     * cabinet has, and hiding it would misdescribe the machine. */
 
     /* GAME OPTION - TestGameOption @0x475220 / onMenu @0x474ee0: row 0
      * coins-per-credit as a four-way list over the raw 0/1/4/5, row 1
@@ -788,34 +771,24 @@ int run_test_menu(const char *root, const char *exe,
     ez2_menu_init(&game, "GAME OPTION");
     ez2_menu_entry(&game, 0, "COIN(S) PER CREDIT", kCoins, 4);
     ez2_menu_entry(&game, 1, "ATTRACT SOUND", kOnOff, 2);
-    ez2_menu_entry(&game, 2, "RESET", kOnOff, 1);
-    ez2_menu_entry(&game, 3, "EXIT", kOnOff, 1);
-    game.rows[2].choice_count = 0; game.rows[2].enabled = 1;
-    game.rows[3].choice_count = 0; game.rows[3].enabled = 1;
+    ez2_menu_entry(&game, 2, "RESET", 0, 0);
+    ez2_menu_entry(&game, 3, "EXIT", 0, 0);
     game.rows[0].value = g_credit.need == 1 ? 1 : g_credit.need == 4 ? 2
                        : g_credit.need == 5 ? 3 : 0;
     game.rows[1].value = g_adv_sound ? 1 : 0;
     ez2_menu_init(&sound, "SOUND TEST");
-    ez2_menu_entry(&sound, 0, "TONE  LOW",          kOnOff, 1);
-    ez2_menu_entry(&sound, 1, "TONE  HIGH",         kOnOff, 1);
-    ez2_menu_entry(&sound, 2, "TONE  CENTER",       kOnOff, 1);
-    ez2_menu_entry(&sound, 3, "TONE  TREBLE LEFT",  kOnOff, 1);
-    ez2_menu_entry(&sound, 4, "TONE  BASS LEFT",    kOnOff, 1);
-    ez2_menu_entry(&sound, 5, "STOP",               kOnOff, 1);
+    ez2_menu_entry(&sound, 0, "TONE  LOW",          0, 0);
+    ez2_menu_entry(&sound, 1, "TONE  HIGH",         0, 0);
+    ez2_menu_entry(&sound, 2, "TONE  CENTER",       0, 0);
+    ez2_menu_entry(&sound, 3, "TONE  TREBLE LEFT",  0, 0);
+    ez2_menu_entry(&sound, 4, "TONE  BASS LEFT",    0, 0);
+    ez2_menu_entry(&sound, 5, "STOP",               0, 0);
     ez2_menu_entry(&sound, 6, "",                   0, 0);
     ez2_menu_entry(&sound, 7, "MACHINE VOLUME",     kVol, 2);
-    ez2_menu_entry(&sound, 8, "RESET",              kOnOff, 1);
-    ez2_menu_entry(&sound, 9, "EXIT",               kOnOff, 1);
-    {
-        int q;
-
-        for (q = 0; q < 10; q++)
-            if (q != 7) {
-                sound.rows[q].choice_count = 0;
-                sound.rows[q].enabled = q != 6;   /* buildMenu disables row 6 */
-            }
-        sound.rows[7].value = 1;
-    }
+    ez2_menu_entry(&sound, 8, "RESET",              0, 0);
+    ez2_menu_entry(&sound, 9, "EXIT",               0, 0);
+    ez2_menu_set_enabled(&sound, 6, 0);   /* buildMenu disables row 6 */
+    sound.rows[7].value = 1;
     {
         char sp[2048];
 
@@ -829,16 +802,19 @@ int run_test_menu(const char *root, const char *exe,
     ez2_menu_entry(&book, 1, "TOTAL COIN",   kOnOff, 1);
     ez2_menu_entry(&book, 2, "SERVICE COIN", kOnOff, 1);
     ez2_menu_entry(&book, 3, "TOTAL PLAY",   kOnOff, 1);
+    /* A STOP, as on the cabinet (setLabel opens it enabled) - entering it
+     * does nothing here. */
     ez2_menu_entry(&book, 4, "DELETE RANKING   (not served)", 0, 0);
-    ez2_menu_entry(&book, 5, "RESET",        kOnOff, 1);
-    ez2_menu_entry(&book, 6, "EXIT",         kOnOff, 1);
-    book.rows[5].choice_count = 0; book.rows[5].enabled = 1;
-    book.rows[6].choice_count = 0; book.rows[6].enabled = 1;
+    ez2_menu_entry(&book, 5, "RESET",        0, 0);
+    ez2_menu_entry(&book, 6, "EXIT",         0, 0);
     {
         int q;
 
+        /* the read-outs - systemmenu.cpp:802-805. They stay off: the page
+         * re-sets their values every frame, and setChoice never touches
+         * `enabled` (the old model re-enabled them each time). */
         for (q = 0; q < 4; q++)
-            book.rows[q].enabled = 0;           /* read-outs */
+            ez2_menu_set_enabled(&book, q, 0);
     }
     /* The ctor @0x4766e0 lights outputs 8, 9, 10 and 13 - the four buttons
      * that drive the menu (8.8). */
@@ -900,16 +876,18 @@ int run_test_menu(const char *root, const char *exe,
      * off. 5% a step; the mixer's knee rounds what still goes over. */
     ez2_menu_entry(&port, PORT_ROW_VOLUME, "MASTER VOLUME", kVolume, 21);
     ez2_menu_entry(&port, 8, "  audio: next launch. language: next screen", 0, 0);
-    ez2_menu_entry(&port, PORT_ROW_KEYMAP, "INPUT MAP", kOnOff, 1);
+    ez2_menu_entry(&port, PORT_ROW_KEYMAP, "INPUT MAP", 0, 0);
     ez2_menu_entry(&port, 10, "  keys, pad buttons, hats and the turntables", 0, 0);
     ez2_menu_entry(&port, PORT_ROW_BG, "BACKGROUND (UseBackground)", kOnOff, 2);
     ez2_menu_entry(&port, 12, "NOTE SKIN", 0, 0);
     ez2_menu_entry(&port, 13, "  FX3 on the song select's option page", 0, 0);
-    ez2_menu_entry(&port, PORT_ROW_BACK, "BACK", kOnOff, 1);
-    port.rows[PORT_ROW_KEYMAP].choice_count = 0;   /* a door, not a value */
-    port.rows[PORT_ROW_KEYMAP].enabled = 1;
-    port.rows[PORT_ROW_BACK].choice_count = 0;
-    port.rows[PORT_ROW_BACK].enabled = 1;
+    ez2_menu_entry(&port, PORT_ROW_BACK, "BACK", 0, 0);
+    /* The port page's notes are captions the cursor skips - this page's
+     * own choice, said the way the cabinet's pages say theirs. */
+    ez2_menu_set_enabled(&port, 8, 0);
+    ez2_menu_set_enabled(&port, 10, 0);
+    ez2_menu_set_enabled(&port, 12, 0);
+    ez2_menu_set_enabled(&port, 13, 0);
     port.rows[PORT_ROW_BG].value = 1;
     port.rows[PORT_ROW_VOLUME].value = g_cfg.volume / 5;
     /* The page opens showing what is actually in force. */
@@ -958,9 +936,8 @@ int run_test_menu(const char *root, const char *exe,
     ez2_menu_entry(&light, LIGHT_ROW_NEON, "NEON", kOnOff, 2);
     ez2_menu_entry(&light, LIGHT_ROW_LAMP, "CABINET LAMP", kLamp, 5);
     ez2_menu_entry(&light, 2, "  press each key - its lamp follows it", 0, 0);
-    ez2_menu_entry(&light, LIGHT_ROW_BACK, "BACK", kOnOff, 1);
-    light.rows[LIGHT_ROW_BACK].choice_count = 0;
-    light.rows[LIGHT_ROW_BACK].enabled = 1;
+    ez2_menu_entry(&light, LIGHT_ROW_BACK, "BACK", 0, 0);
+    ez2_menu_set_enabled(&light, 2, 0);   /* the note line */
 
     cur = &top;
     /* So the page can be captured. The menu is driven by cabinet inputs and

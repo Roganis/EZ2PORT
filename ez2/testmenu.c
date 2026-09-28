@@ -24,18 +24,19 @@ void ez2_menu_label(ez2_menu *m, int index, const char *label)
     if (!m || index < 0 || index >= EZ2_MENU_ROWS)
         return;
     r = &m->rows[index];
-    /* setLabel @0x474500: "the first time an index is used - open the row:
-     * bump the row count, mark it enabled and clear its choice list". The
-     * port keeps `enabled` for the CURSOR and lets a caption clear it, which
-     * is how a row with no choices ends up skipped. */
-    if (!r->open) {
-        r->open = 1;
-        r->choice_count = 0;
-        if (index + 1 > m->row_count)
-            m->row_count = index + 1;
-    }
     snprintf(r->label, sizeof r->label, "%s", label ? label : "");
-    r->enabled = r->choice_count > 0;
+    /* setLabel @0x474500: an index past the row count OPENS the row -
+     * count bumped, ENABLED, choices and value cleared. A row already open
+     * only takes the new label; `enabled` is left as it was. The port used
+     * to disable every row with no choices, which made captions skippable
+     * and is not the class's rule: every row a page adds is a stop, and a
+     * page that wants one skipped says so (ez2_menu_set_enabled). */
+    if (index >= m->row_count) {
+        m->row_count    = index + 1;
+        r->enabled      = 1;
+        r->choice_count = 0;
+        r->value        = 0;
+    }
 }
 
 void ez2_menu_choice(ez2_menu *m, int index, int slot, const char *text)
@@ -46,12 +47,21 @@ void ez2_menu_choice(ez2_menu *m, int index, int slot, const char *text)
         return;
     if (slot < 0 || slot >= EZ2_MENU_CHOICES)
         return;
+    /* setChoice @0x474570: a null text is ignored, and a choice never
+     * touches `enabled`. */
+    if (!text)
+        return;
     r = &m->rows[index];
-    snprintf(r->choices[slot], sizeof r->choices[slot], "%s",
-             text ? text : "");
+    snprintf(r->choices[slot], sizeof r->choices[slot], "%s", text);
     if (slot + 1 > r->choice_count)
         r->choice_count = slot + 1;
-    r->enabled = 1;
+}
+
+void ez2_menu_set_enabled(ez2_menu *m, int index, int on)
+{
+    if (!m || index < 0 || index >= EZ2_MENU_ROWS)
+        return;
+    m->rows[index].enabled = on ? 1 : 0;
 }
 
 void ez2_menu_entry(ez2_menu *m, int index, const char *label,
@@ -62,7 +72,7 @@ void ez2_menu_entry(ez2_menu *m, int index, const char *label,
     /* addEntry @0x474600: the label, then each choice in turn. */
     ez2_menu_label(m, index, label);
     for (i = 0; i < count; i++)
-        ez2_menu_choice(m, index, i, choices ? choices[i] : "");
+        ez2_menu_choice(m, index, i, choices ? choices[i] : 0);
 }
 
 void ez2_menu_next_row(ez2_menu *m)
