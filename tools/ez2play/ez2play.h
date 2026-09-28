@@ -66,6 +66,7 @@
 #include "../../ez2/mixparam.h"
 #include "../../ez2/mode.h"
 #include "../../ez2/noteorder.h"
+#include "../../ez2/optword.h"
 #include "../../ez2/opini.h"
 #include "../../ez2/ranking.h"
 #include "../../ez2/score.h"

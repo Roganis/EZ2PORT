@@ -96,6 +96,13 @@ typedef struct ez2_player_opts {
      * ctor:269), the PLACE plate (m450690) and Result_Eff's cell 3. */
     int      auto_assist;
     int      black;
+    /* THE TWO SELECT COUNTERS THE PLAY SCREEN READS THROUGH THE OPTION
+     * TABLE (ez2/optword.h). `fader` is g_37dcec8 - 1 FADE OUT, 2 FADE IN,
+     * 3 BLINK - and `panel` g_37dcee4 - 1 REVERSE (the whole screen upside
+     * down), 2 4D (each lane its own speed), 3 5D (each note its own).
+     * Zero is off for both. */
+    int      fader;
+    int      panel;
 } ez2_player_opts;
 
 /* What a player who has chosen nothing gets - and it must be exactly what the

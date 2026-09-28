@@ -12,7 +12,7 @@ where it went is kept at the bottom).
 
 ## THE SHORT VERSION, 2026-09-12
 
-**Five open: M, N, O, P, Q.** N..Q are the cabinet-day items of 2026-09-12
+**Three open: N, O, P** (Q was found and fixed below, M closed 2026-09-28). They are the cabinet-day items of 2026-09-12
 that the code alone cannot settle; each says what was checked and what
 would settle it. Everything else is settled and recorded at the bottom;
 new ones go above this line.
@@ -145,33 +145,19 @@ bar dies on stage 2, that contradicts the bytes at 0x417702
 is what would settle it. Otherwise the fix above is the whole of it.
 
 
-## M. CV2Mix's scroll speed - unpark item C, or leave it wrong?
-
-Measured 2026-09-10 against the original, on the measure lines (they move
-one clean step a frame): the original runs **3.0 px a frame** through most
-of a CV2 chart and **3.6** after its tempo change; the port runs a
-dead-constant **2.091** and never follows the change. Its own log says
-`scroll: 100% x MeasureScale 1.60` where every other mode reads 250%.
-
-The right model needs CV2's per-player speed RUNG, which lives in the
-in-game option panel - the thing you parked as item C on 2026-09-03. The
-ladder is known (1, 1.5, 2, quarter steps to 6, 10, 99, at 0x490228) and
-ez2/speed.h warns that swapping it alone "would drive the right curve from
-the wrong variable". The ratio the recording asks for is 1.435, which is
-not a ladder entry - so a guess would be a fudge, not a fix.
-
-Three ways out, and it is your call which:
-1. leave it parked and accept that CV2's notes fall two-thirds as fast as
-   the cabinet's;
-2. build the in-game option panel (UI and input work, no session-model
-   change - the per-player option set already carries every option it
-   would set);
-3. let me hard-code CV2's default rung to whatever makes the recording
-   match, and say plainly in the code that it is fitted rather than read.
-
 ---
 
 ## Settled, and where each answer went
+
+* **M. CV2Mix's scroll speed** - closed 2026-09-28 without a guess. There is
+  no in-game option panel to build: the "option table" is forty words the
+  song select publishes and each player copies at the stage's start, and
+  word 13's second half IS the effector index `g_1b2e914`, so the CV2 rung
+  starts on the select's SPEED dial (1 by the ctor) and the speed keys 9/10
+  step it (m42ee40 @0x42ee40). CV2 now scrolls off `g_panelRateLadder`
+  (1, 1.5, 2, quarters to 6, 10, 99): the default is 1.5x where the port
+  ran 1.0x, and the recording's measured ratio was 1.435. ez2/optword.h,
+  GAMEPLAY-AUDIT.md finding 6.
 
 * **L. Two players sharing one voice per track** - you listened 2026-09-09:
   the original does cut voices in a two-player game, "not pleasant and

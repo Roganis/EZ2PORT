@@ -125,8 +125,12 @@ void ez2_skin_draw_bed(ez2_skin *s);
  * times the live rate) - it sizes the BEAM, the pair of lane-edge lines the
  * tap and hold drawers run a fourteenth of the field above and below every
  * note in the lane's bk1/bk2 colours; 0 draws none. */
+/* `c_head` / `c_tail` are the fader colours (ez2/optword.h,
+ * ez2_optwords_note_color) at the head and the tail - 0xffffffff for both
+ * with no fader option up. A tap takes `c_head`. */
 void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top,
-                        int judged, float rate);
+                        int judged, float rate,
+                        unsigned int c_head, unsigned int c_tail);
 
 /* Layer 2b: the press glows, over the notes. `lane_down` by lane. */
 void ez2_skin_draw_press(ez2_skin *s, const int *lane_down);

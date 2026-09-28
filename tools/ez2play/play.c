@@ -33,6 +33,9 @@ typedef struct {
     unsigned char head_grade;
     unsigned char tail_done;
     double   tail_ms;
+    /* SlotState.rate: 1.0 from the stage setup, 1.00..1.99 under 5D
+     * (randomizeHits @0x422a60). It scales this note's distance. */
+    float    rate;
 } PlayNote;
 
 typedef struct {
@@ -686,6 +689,74 @@ static int lane_span(int player, float *x, float *w)
     return 1;
 }
 
+/* THE OPTION TABLE, one per player, published at the stage's start
+ * (ez2/optword.h). What the draw reads from it: the fader colours, the hold
+ * debit, and - through the note rates and g_lane_rate - 4D and 5D. */
+static ez2_optwords g_ow[EZ2_PLAYERS];
+/* Panel::resetLanes' per-lane factor, 0.5..2.5 under 4D, 1.0 otherwise. */
+static float        g_lane_rate[EZ2_MAX_LANES];
+/* CV2Mix scrolls off the player's RUNG, not the percent (Panel::update2
+ * @0x429dd0's `g_1b2eb6c` arm), and the rung is per player. */
+static int          g_cv2_scroll;
+static int          g_rung[EZ2_PLAYERS];
+/* REVERSE: the director's ctor sets g_d36cb0 and every quad on the play
+ * screen mirrors vertically - except the background, whose draws save and
+ * zero it (src/bgupdate.cpp). */
+static int          g_reverse;
+/* The variant-trimmed song name (g_songInfoName), for 11ambit's floor. */
+static char         g_song_stem[160];
+
+static const ez2_optwords *ow_for_lane(int lane)
+{
+    if (lane < 0 || lane >= EZ2_MAX_LANES)
+        return &g_ow[0];
+    return &g_ow[g_lane_player[lane] ? 1 : 0];
+}
+
+/* The percent the rung scrolls at - every rung is a multiple of 0.25, so
+ * this is exact - which is how the percent-based scroll below is told it. */
+static int rung_pct(int side)
+{
+    return (int)(ez2_speed_rate(g_rung[side]) * 100.0f + 0.5f);
+}
+
+/* ONE PRESS OF SPEED KEY 9 (dir +1) OR 10 (dir -1) IN CV2MIX, both halves
+ * of what the sink does with it. EZ2DJMainGameDirector::m422f20 @0x422f20
+ * steps the EFFECTOR's index - up to 20, or 3 on StreetMix1st; down to 0,
+ * or 2 on 11ambit - which is only what the readout shows. EZ2DJSink3::v0
+ * @0x4236f0 then hands the key to every player, and PlayerSlot::m42ee40
+ * @0x42ee40 steps that player's RUNG, 0..20 with neither special case -
+ * which is what the notes move by. The two can therefore part company
+ * (StreetMix1st's index stops at 3; its rung does not). */
+static void cv2_speed_key(FxPanel *fx, int dir, int *pct, int *pct2)
+{
+    int ix = fx->speed_index;
+    int p;
+
+    if (dir > 0) {
+        ix++;
+        if (g_cv2_kind != 7) {
+            if (ix >= 0x15)
+                ix = 0x14;
+        } else if (ix >= 4) {
+            ix = 3;
+        }
+    } else {
+        ix--;
+        if (ez2_speed_min_index(g_song_stem) == 2) {
+            if (ix < 2)
+                ix = 2;
+        } else if (ix < 0) {
+            ix = 0;
+        }
+    }
+    fx->speed_index = ix;
+    for (p = 0; p < EZ2_PLAYERS; p++)
+        g_rung[p] = ez2_rung_step(g_rung[p], dir, 1);
+    *pct  = rung_pct(0);
+    *pct2 = rung_pct(1);
+}
+
 /* Which scroll a lane is drawn with. Unsplit, always the first - that is what
  * keeps the common path identical rather than merely equivalent. */
 static const ez2_scroll *scroll_for_lane(int lane)
@@ -841,6 +912,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
         for (i = 0; i < g_note_count; i++) {
             PlayNote *n = &g_notes[i];
             float y, hold_top;
+            double hold_tail;
 
             if (n->judged && n->hold_ticks == 0 && !n->fell)
                 continue;
@@ -850,13 +922,22 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
                 continue;
             {
                 const ez2_scroll *sc = scroll_for_lane(n->lane);
+                float lr = g_lane_rate[n->lane];
 
                 y = ez2_scroll_y(sc, jy, (double)n->tick, now_tick,
-                                 1.0f, 1.0f);
+                                 n->rate, lr);
+                /* THE BAR STOPS SHORT OF ITS TAIL: m42a630 debits the width
+                 * by 12 game ticks, 24 with SRANDOM's word up, before it
+                 * places anything - a quarter of that in chart ticks. */
+                hold_tail = n->hold_ticks
+                          ? (double)(n->tick + n->hold_ticks) -
+                            ez2_optwords_hold_debit(ow_for_lane(n->lane)) / 4.0
+                          : (double)n->tick;
+                if (hold_tail < (double)n->tick)
+                    hold_tail = (double)n->tick;
                 hold_top = n->hold_ticks
-                         ? ez2_scroll_y(sc, jy,
-                                        (double)(n->tick + n->hold_ticks),
-                                        now_tick, 1.0f, 1.0f)
+                         ? ez2_scroll_y(sc, jy, hold_tail, now_tick,
+                                        n->rate, lr)
                          : y;
             }
             /* CULL BY THE TAIL, not by the head. m42a630 @0x42a630 tests the
@@ -906,9 +987,23 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
             if (y > jy && !g_catch_paddle) y = jy;   /* the head stops on the line - a fruit does not */
             {
                 const ez2_scroll *bs = scroll_for_lane(n->lane);
+                /* The fader words (m4270a0 @0x4270a0) in GAME ticks - the
+                 * chart's x4, the beat's too - at the head and the drawn
+                 * tail: the tap drawer's colour and the hold's cStart /
+                 * cEnd. */
+                unsigned gnow = (unsigned)(now_tick * 4.0);
+                unsigned gper = (unsigned)chart_beat() * 4u;
+                const ez2_optwords *ow = ow_for_lane(n->lane);
+                unsigned ch = ez2_optwords_note_color(ow, gnow,
+                                                      n->tick * 4u, gper);
+                unsigned ct = n->hold_ticks
+                            ? ez2_optwords_note_color(ow, gnow,
+                                  (unsigned)(hold_tail * 4.0), gper)
+                            : ch;
 
                 ez2_skin_draw_note(skin_for_lane(n->lane), track_for_lane(n->lane), y, hold_top, n->judged,
-                                   bs ? bs->base * bs->rate : 0.0f);
+                                   bs ? bs->base * bs->rate * g_lane_rate[n->lane] : 0.0f,
+                                   ch, ct);
             }
         }
         if (g_catch_paddle)
@@ -979,7 +1074,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
 
         y  = ez2_scroll_y(scroll_for_lane(n->lane), (float)JUDGE_LINE,
                           (double)n->tick,
-                          now_tick, 1.0f, 1.0f);
+                          now_tick, n->rate, g_lane_rate[n->lane]);
         lx = x0 + 44.0f * n->lane;
         if (y < -40.0f || y > SCREEN_H + 40.0f)
             continue;
@@ -988,7 +1083,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
             hold_top = ez2_scroll_y(scroll_for_lane(n->lane),
                                     (float)JUDGE_LINE,
                                     (double)(n->tick + n->hold_ticks),
-                                    now_tick, 1.0f, 1.0f);
+                                    now_tick, n->rate, g_lane_rate[n->lane]);
             ezDrawRect(lx + 14, hold_top, lx + 30, y,
                        n->judged ? 0x60ffffff : 0x80ffffff);
         }
@@ -1111,6 +1206,15 @@ void reset_chart_state(void)
             g_lane_track[li] = (unsigned char)li;
     }
     g_chart_mult     = 1.0f;
+    /* AND THE OPTION TABLE'S EFFECTS: no fader, every lane at 1, the
+     * screen the right way up. Published again by the next stage. */
+    memset(g_ow, 0, sizeof g_ow);
+    for (i = 0; i < EZ2_MAX_LANES; i++)
+        g_lane_rate[i] = 1.0f;
+    g_cv2_scroll = 0;
+    g_rung[0] = g_rung[1] = 0;
+    g_reverse = 0;
+    ezSetFlipY(0);
     ez2_tempo_free(&g_tempo);
 }
 
@@ -2083,6 +2187,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             if (lane >= 0 && g_note_count < MAX_NOTES) {
                 PlayNote *p = &g_notes[g_note_count++];
                 p->time_ms   = when;
+                p->rate      = 1.0f;
                 p->lane      = lane;
                 p->track     = t;
                 p->key_index = e->key_index;
@@ -2157,6 +2262,79 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     qsort(g_scrollpts, (size_t)g_scrollpt_count, sizeof g_scrollpts[0],
           cmp_scrollpt);
 
+    /* THE OPTION TABLE (ez2/optword.h): the song select's publish, then
+     * beginStage's copy into each player, then what beginStage and the panel
+     * do with it before the first frame - in the original's order: the 5D
+     * note rates first (randomizeHits, from beginStage), the 4D lane factors
+     * after (resetLanes, from the panel beginStage builds). One player's
+     * table is the other's unless 2P chose their own. */
+    {
+        int pl, li, ni;
+        char *cv2_stem = g_song_stem;
+
+        snprintf(g_song_stem, sizeof g_song_stem, "%s", id.stem);
+        strip_variant(g_song_stem);
+        g_cv2_scroll = (id.mode == EZ2_MODE_CV2);
+        for (pl = 0; pl < EZ2_PLAYERS; pl++) {
+            ez2_optword_select sel;
+            int rev;
+
+            memset(&sel, 0, sizeof sel);
+            sel.mode_index = (int)id.mode;
+            sel.fader = po[pl].fader;
+            sel.order = po[pl].order;
+            sel.panel = po[pl].panel;
+            /* g_37dcef8: the select's dial, which its ctor starts at 1 */
+            sel.cv2_speed = po[pl].speed_index >= 0
+                ? ez2_speed_step_song(po[pl].speed_index, 0,
+                                      EZ2_SPEED_STEPS - 1, cv2_stem)
+                : 1;
+            memset(&g_ow[pl], 0, sizeof g_ow[pl]);
+            rev = ez2_optwords_publish(&g_ow[pl], &sel);
+            if (pl == 0)
+                g_reverse = rev;   /* one screen, and one director's flag */
+            g_rung[pl] = ez2_optwords_rung(&g_ow[pl]);
+        }
+        for (pl = 0; pl < (duo ? EZ2_PLAYERS : 1); pl++) {
+            if (!g_ow[pl].a[EZ2_OW_5D])
+                continue;
+            /* track by track, each track's hits in time order */
+            for (li = 0; li < lane_count; li++) {
+                if ((duo ? (lane_player[li] ? 1 : 0) : 0) != pl)
+                    continue;
+                for (ni = 0; ni < g_note_count; ni++)
+                    if (g_notes[ni].lane == li)
+                        g_notes[ni].rate = ez2_optwords_note_rate();
+            }
+        }
+        for (pl = 0; pl < (duo ? EZ2_PLAYERS : 1); pl++) {
+            if (!g_ow[pl].a[EZ2_OW_4D])
+                continue;
+            for (li = 0; li < lane_count; li++)
+                if ((duo ? (lane_player[li] ? 1 : 0) : 0) == pl)
+                    g_lane_rate[li] = ez2_optwords_lane_factor();
+        }
+        if (g_cv2_scroll) {
+            /* THE SCROLL IS THE RUNG'S. live_pct stays in step with it from
+             * here on (cv2_speed_key), so every percent-based line below
+             * drives the ladder without knowing it. */
+            live_pct = rung_pct(0);
+            fx.speed_index = g_rung[0];
+            fx_stamp(&fx, (int)chart.bpm, live_pct,
+                     ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct,
+                                     ini.measure_scale));
+        }
+        if (po[0].fader || po[0].panel)
+            printf("  options: fader %d, panel %d%s%s%s\n",
+                   po[0].fader, po[0].panel,
+                   g_reverse ? " - REVERSE" : "",
+                   g_ow[0].a[EZ2_OW_4D] ? " - 4D" : "",
+                   g_ow[0].a[EZ2_OW_5D] ? " - 5D" : "");
+        if (g_cv2_scroll)
+            printf("  scroll: CV2Mix rung %d = x%.2f (g_panelRateLadder)\n",
+                   g_rung[0], (double)ez2_speed_rate(g_rung[0]));
+    }
+
     /* AND THE GEOMETRY, once the chart's own scroll events are collected.
      * MeasureScale is the lane's base rate (resetLanes @0x427680 out of the
      * director's f320), forced to 1.6 outside modes 6/7/8/9/12 by m420640
@@ -2206,6 +2384,13 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                        po[1].black ? "Black" : "ordinary");
             g_scroll_split = (live_pct2 != live_pct);
         }
+    }
+    if (g_cv2_scroll) {
+        /* CV2MIX: each side's own rung, equal unless 2P chose their own
+         * dial - the percent the 2P branch above took is the effector's,
+         * which does not move CV2's notes. */
+        live_pct2 = rung_pct(1);
+        g_scroll_split = duo && live_pct2 != live_pct;
     }
     ez2_scroll_init(&g_scroll[1], ini.measure_scale, chart_beat(),
                     ez2_scroll_target(live_pct2, g_chart_mult));
@@ -2690,6 +2875,12 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                         fx_stamp(&fx, (int)chart.bpm, live_pct,
                                  ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
                         fx.frame = 0;
+                    } else if (g_cv2_scroll) {
+                        cv2_speed_key(&fx, ev[i].channel == EZ_IN_PEDAL ? -1 : 1,
+                                      &live_pct, &live_pct2);
+                        fx_stamp(&fx, (int)chart.bpm, live_pct,
+                                 ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
+                        fx.frame = 0;
                     } else {
                         live_pct = ez2_speed_step_by(live_pct,
                                        ev[i].channel == EZ_IN_PEDAL ? -25 : 25);
@@ -2746,6 +2937,19 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                         if (sd != 0)
                             side = 1;
                     }
+                }
+                if (sd != 0 && g_cv2_scroll) {
+                    /* CV2MIX: the +/-25 pair is speed keys 9/10 and moves
+                     * the rungs; the +/-10 and +/-1 arms move only
+                     * g_speedPercent, which nothing in CV2 reads. */
+                    if (sd == 25 || sd == -25) {
+                        cv2_speed_key(&fx, sd > 0 ? 1 : -1,
+                                      &live_pct, &live_pct2);
+                        fx_stamp(&fx, (int)chart.bpm, live_pct,
+                                 ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
+                        fx.frame = 0;
+                    }
+                    continue;
                 }
                 if (sd != 0 && side == 1) {
                     /* 2P's dial, and turning it SPLITS the field if it was
@@ -3185,7 +3389,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 int d = duo ? (side == 0 ? dprim : dsec) : dprim + dsec;
                 int steps = 0;
 
-                if (!start_held[side] || auto_play) { dial_acc[side] = 0; continue; }
+                if (!start_held[side] || auto_play || g_cv2_scroll) { dial_acc[side] = 0; continue; }
                 dial_acc[side] += d;
                 while (dial_acc[side] >=  DIAL_UNITS) { dial_acc[side] -= DIAL_UNITS; steps++; }
                 while (dial_acc[side] <= -DIAL_UNITS) { dial_acc[side] += DIAL_UNITS; steps--; }
@@ -3491,8 +3695,13 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     else if (!blocked && now - *at >= 500.0 && dticks > 0) {
                         int t;
 
-                        for (t = 0; t < dticks; t++)
-                            live_pct = ez2_speed_step_by(live_pct, c ? 25 : -25);
+                        for (t = 0; t < dticks; t++) {
+                            if (g_cv2_scroll)
+                                cv2_speed_key(&fx, c ? 1 : -1,
+                                              &live_pct, &live_pct2);
+                            else
+                                live_pct = ez2_speed_step_by(live_pct, c ? 25 : -25);
+                        }
                         fx_stamp(&fx, (int)chart.bpm, live_pct,
                                  ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
                         fx.frame = 0;
@@ -3664,6 +3873,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         ez2_skin_set_chart_pos(g_skin, (int)now_tick, chart_beat());
         if (duo && g_skin_p[1])
             ez2_skin_set_chart_pos(g_skin_p[1], (int)now_tick, chart_beat());
+        /* REVERSE: everything from here to the frame's end mirrors, as
+         * every quad the original draws does while g_d36cb0 is up - the
+         * background above excepted, whose draws zero it (bgupdate.cpp). */
+        ezSetFlipY(g_reverse);
         draw_playfield(lane_count, disp, now_tick, lane_down, &sc, &ini,
                        total_notes, last_judge, last_judge_at,
                        duo ? &sc2 : 0);
@@ -3888,6 +4101,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
 
         /* No "SPEED %d%%" flash: the effector panel's own digits are the
          * game's only readout (SCREEN-AUDIT.md 5.11). */
+        ezSetFlipY(0);   /* the port's own overlay is not the game's */
         if (screen_overlay_live()) {
             screen_overlay_frame(g_overlay_ev, g_overlay_events);
             g_overlay_events = 0;

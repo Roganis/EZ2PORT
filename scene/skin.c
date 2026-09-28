@@ -1151,7 +1151,7 @@ static float beam_bottom(const ez2_skin *s)
 }
 
 void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top, int judged,
-                        float rate)
+                        float rate, unsigned int c_head, unsigned int c_tail)
 {
     (void)judged;
     const ez2_pvi_track *t = track(s, lane);
@@ -1166,8 +1166,13 @@ void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top, int judg
      * fade modes, tested in this order"). Those are the hidden/sudden family
      * and they are off by default. Nothing in the ladder keys on whether the
      * note has been judged; a held long note stays fully opaque for its whole
-     * length, which is what was reported. */
-    unsigned color = 0xffffffff;
+     * length, which is what was reported.
+     *
+     * The caller computes that ladder (ez2_optwords_note_color): `c_head` is
+     * m4270a0(now, start), `c_tail` m4270a0(now, start + width) - the hold
+     * drawer's cStart / cEnd, the tap drawer's single colour being the
+     * first. Both are 0xffffffff with no fader up. */
+    unsigned color = c_head;
 
     if (!t || !t->present || !t->enable)
         return;
@@ -1299,11 +1304,21 @@ void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top, int judg
         ezSetCombiner(0);
         ezSetBlend(5, 6);
         ezBindTexture(0, n);
+        /* The colours as m42a630 lays them: the top cap cEnd (the tail's),
+         * the body cEnd over cStart through m404950's two-colour quad, the
+         * bottom cap cStart (the head's). */
         quad_xywh(xy, x, ytop, (float)tw, half);
-        ezDrawQuad(xy, uv_top, color);
+        ezDrawQuad(xy, uv_top, c_tail);
         if (bodyh > 0.0f) {
+            unsigned int c4[4];
+
+            c4[0] = c4[1] = c_tail;
+            c4[2] = c4[3] = color;
             quad_xywh(xy, x, hold_top, (float)tw, bodyh);
-            ezDrawQuad(xy, uv_mid, color);
+            if (c_tail == color)
+                ezDrawQuad(xy, uv_mid, color);
+            else
+                ezDrawQuadColors(xy, uv_mid, c4);
         }
         quad_xywh(xy, x, y, (float)tw, half);
         ezDrawQuad(xy, uv_end, color);
