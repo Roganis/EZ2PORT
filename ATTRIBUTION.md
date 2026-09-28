@@ -100,7 +100,7 @@ into the drop-in folder with the other font.
    code gets a row in the table below. If the table is wrong, compliance is
    wrong.
 4. **The whole port is GPL-3.0.** Anything linked into it inherits that,
-   including the decomp sources in `../src` — see the note below.
+   including the decomp sources in `EZ2DECOMP/src` — see the note below.
 5. **Ship the source.** Any distributed binary needs its corresponding source
    available under the same terms.
 
@@ -138,17 +138,17 @@ decoder can read data the user already owns.
 
 ## The decomp side is a separate question
 
-`../src` and `../include` are the byte-matching decompilation. The port links
+`EZ2DECOMP/src` and `../include` are the byte-matching decompilation. The port links
 those sources, so a distributed port binary is a combined work and needs them
 under a GPL-3.0-compatible licence.
 
 **That was settled on 2026-08-09** (decomp commit `e255bfc`): the repository
-root carries `../LICENSE`, GPL-3.0, which covers `../src` and `../include` and
+root carries `../LICENSE`, GPL-3.0, which covers `EZ2DECOMP/src` and `../include` and
 makes a binary built from them plus `port/` distributable as one work. This
 section previously said there was no root LICENSE and that port binaries must
 not be distributed; that has not been true since that commit. The wider risks
 that a licence does *not* address — the game's own assets, the key tables, the
-`bring-your-own-exe` model — are in `../docs/DISTRIBUTION.md`, and those are
+`bring-your-own-exe` model — are in `EZ2DECOMP/docs/DISTRIBUTION.md`, and those are
 the ones still worth reading before publishing anything.
 
 ## Song titles (`text/manifest.songs.ini`)

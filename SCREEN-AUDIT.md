@@ -4,13 +4,13 @@ A fidelity review of each screen `ez2play` runs, in the spirit of
 `GAMEPLAY-AUDIT.md`: not "what is missing" in general, but **what the port
 asserts that the binary contradicts**, then what it invents, then what the
 original does that a player would notice is absent. Ground truth is the
-byte-matched `../src` (100% unless a score is quoted), then `../wip`, then the
+byte-matched `EZ2DECOMP/src` (100% unless a score is quoted), then `../wip`, then the
 Ghidra dumps for anything still a STUB. Every finding cites the original
 address and the port line.
 
 Nine reviewers each took one screen (or the flow between screens) read-only,
 one after another to stay under the session limit; the coordinator then
-re-verified the headline claim of every report directly against `../src`
+re-verified the headline claim of every report directly against `EZ2DECOMP/src`
 before it went in here. Those re-verifications are marked **[verified]**.
 Findings that rest on a decoded-but-not-matched function say so.
 
@@ -405,7 +405,7 @@ runs, and an audit that says "missing" for one of those would send the port
 building a screen the cabinet never shows. So every item above that asks
 the port to ADD something was traced from `EZ2AC::runGame` @0x417e90 down
 to the flag or setting that gates it, and that flag's writers were searched
-in `../src`, both Ghidra dumps, and the twelve shipped `.gds` files under the
+in `EZ2DECOMP/src`, both Ghidra dumps, and the twelve shipped `.gds` files under the
 configured game root (`[General]`, `[Background]`, `[Slot1/2]`,
 `[JudgmentLink]`, `[ShowCredit]` in all twelve; `[Gauge] Type = 0` in
 7streetmix only; `[InGameSongSelect] Use=0` in 10radiomix and clubmix only;
@@ -524,7 +524,7 @@ is; every item is in the REACHED or CONDITIONAL table above.
 
 ## What the coordinator re-verified directly
 
-Each reviewer's headline was re-read in `../src` before it went in:
+Each reviewer's headline was re-read in `EZ2DECOMP/src` before it went in:
 
 - title 4 (`titleupdate.cpp:130-155` and every writer of `have`);
 - song select 2 (`songselectupdate2.cpp:1135-1210` against
@@ -830,7 +830,7 @@ title - where the port used to reach one stage and a result.
 1. **The wheel was in the wrong order.** The ctor @0x435390 seeds the
    page from a category only for the modes that have the genre strip
    (`if (f78 != 6 && != 7 && != 8 && != 9 && != 0xc)`,
-   ../../src/songselectctor.cpp:894), and the pager @0x4445c0 carries
+   EZ2DECOMP/src/songselectctor.cpp:894), and the pager @0x4445c0 carries
    the same test - so CV2 never calls m435070 and its wheel IS the
    entry table, built from `stage.ini`'s ALLSONG (1..99). The port
    opened it on the ALL bank, whose own order is not 1..99: its first
@@ -1679,7 +1679,7 @@ the board at 39.7%) and all three general.
    59.2% to 89.6% on 5K.
 2. **The speed readout carried the panel's origin.** The ctor @0x41dcc0
    gives RubyMix's pair BOTH charts (0,55), but hands modes 4 and 8 their
-   -239 to chart0 ALONE (../src/panels.cpp:898-910). The port moved both,
+   -239 to chart0 ALONE (EZ2DECOMP/src/panels.cpp:898-910). The port moved both,
    putting ClubMix's three speed digits 239 pixels left of where they
    belong.
 3. **The credit plate's row is per director, and two modes park it off
@@ -1687,7 +1687,7 @@ the board at 39.7%) and all three general.
    * the keys director's m420d90 @0x420d90 places it at 735 for mode
      (a quoted block of the reconstruction is left out of this copy)
    * the catch and GF directors read theirs from the mode's own `.gds`
-     `[ShowCredit] Coord1` (../src/maingame.cpp:406 and :597) - 664 for
+     `[ShowCredit] Coord1` (EZ2DECOMP/src/maingame.cpp:406 and :597) - 664 for
      EZ2CATCH, 435 for ScratchMix in the shipped tree.
 
    setPos adds five, which is where the plate's 440 comes from. Measured
@@ -1766,7 +1766,7 @@ like TEST (SystemMenu::update2 handles states 1 and 6 in one arm).
 port drew a two-column table of channel names and their key bindings
 there; the original draws the CABINET, and the two screens shared 0.1% of
 their pixels. TestInput's constructor @0x4754b0 IS the layout and it is
-reconstructed byte-for-byte in ../src/testinput.cpp: twenty
+reconstructed byte-for-byte in EZ2DECOMP/src/testinput.cpp: twenty
 `add(kind, x, y, lit, dim)` markers, `kind` the cabinet slot (ez2/lamps.h
 has the map), the two colours one hue at full and half alpha - white for
 the keys and STARTs, red for the effector row, blue for the two raised
