@@ -348,6 +348,7 @@ comments, so they stay where they are):
     OWNERSHIP.md          who may edit what, and why
     REQUESTS.md           changes the port needs in src/ or include/
     NEEDS-OWNER.md        decisions only the owner can settle (empty when clean)
+    FIDELITY-REVIEW.md    the 2026-09-28 whole-port review against the original
     ATTRIBUTION.md        what came from 2EZConfig, and the licence terms
     BINDINGS.md           binding the port to real hardware
     LIGHTS.md             the cabinet's lamps: model, bindings, output

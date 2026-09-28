@@ -301,6 +301,12 @@ pure function for no gain. Named here so it is a decision, not an oversight.
 
 ### 9. A DEAD GAUGE NEVER ENDED THE STAGE
 
+**CORRECTED 2026-09-28 (`FIDELITY-REVIEW.md` F6): the reading of `g_1b5f19c`
+below is wrong.** It is the run of consecutive combo breaks - the sink adds
+one at 0x42e720 and zeroes it at 0x42e78d - not the stage's age, and a
+two-player field never runs the ramp. The oracle's `--breaks` arm now checks
+the counter against the original's own sink.
+
 **STATUS: done.** The port ended a stage only at `now > end_ms` - past the
 last note - so a player whose gauge hit zero in the first bar still played
 the whole chart. `sc.failed` was recorded and shown on the result, and that
