@@ -17,7 +17,10 @@
 #   port/oracle/run.sh [-v]
 set -u
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# ROOT is the decomp checkout (src/, include/, wip/, tools/msvc71). The port
+# left the EZ2DECOMP repo on 2026-09-28 and sits at EZ2-projects/port,
+# so the decomp is ../../../EZ2DECOMP from here unless $EZ2DECOMP says otherwise.
+ROOT="${EZ2DECOMP:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../EZ2DECOMP" && pwd)}"
 OUT="${TMPDIR:-/tmp}/ez2oracle.$$"
 VERBOSE=0
 [ "${1:-}" = "-v" ] && VERBOSE=1

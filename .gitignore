@@ -35,3 +35,23 @@ thirdparty/*
 # What test_ranking and test_vfs leave behind when run by hand from here
 # (ctest runs them in the build tree).
 /test_*_tmp/
+
+# Carried over from EZ2DECOMP's root .gitignore when port/ became its own repo
+# (2026-09-28): no shipped binaries, no toolchain intermediates, no Python caches.
+*.exe
+*.dll
+*.bin
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.res
+*.map
+*.asm
+.venv/
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+*.swp
