@@ -1,0 +1,193 @@
+# Fidelity review - the port against the original, 2026-09-28
+
+A whole-port sweep, subsystem by subsystem, of what the port does against
+what the original does: the decomp's `src/` read side by side with the port,
+and the original's disassembly (`original/EZ2AC_Unpacked.exe`) where the two
+disagreed or the decomp's C was suspect. Five areas: judgement and scoring;
+chart, time and scroll; the session and ranking; the select screens; audio,
+backgrounds and input. Nothing below repeats an item `NEEDS-OWNER.md`,
+`REQUESTS.md`, `GAMEPLAY-AUDIT.md` or `SCREEN-AUDIT.md` already carries as
+open.
+
+## The shape of it
+
+**The scoring core is authoritative, and now proves more of itself.** The
+differential oracle (`oracle/run.sh`) compiles the original's own sink,
+grader and rank with the VC7.1 toolchain and runs them against the port:
+**7608 cases, 0 differences** (6912 before this pass, plus the new break-run
+arm below). Grade ladders, note values, gauge arithmetic, the CV2 latch, the
+two-player raise, the CRT `rand()` - all identical.
+
+**The drift is in what sits around the core, in the app.** Every divergence
+found lives in `tools/ez2play/*.c` or in which argument the app passes to a
+correct `ez2/` function, and none of that is reachable by a unit test. The
+three recurring shapes:
+
+1. **A right function called with the wrong argument** - `ez2_score_grade`
+   existed and the result screen called the keys ladder; the judge widening
+   knew CV2's +1 and both callers passed 0; `ez2_score_game_over` existed and
+   the session was fed player one's flag.
+2. **A global misread once and built on** - `g_1b5f19c` read as the stage's
+   age (it is the run of combo breaks); `g_mixStyle` confused with the panel
+   style cycler.
+3. **A unit dropped at a boundary** - the game rescales every record x4 at
+   load; the shuffles took game-tick constants and applied them to .ez ticks.
+
+## Fixed in this pass, each with a test that fails on the old code
+
+| # | What was wrong | Evidence | Test |
+|---|---|---|---|
+| F1 | **A radio course played on after dying on stage 1.** The first-stage latch *raised* radio's game-over threshold from 0 to 1. | `runRadioMix` @0x416d60 has no round test; `m4204b0` @0x4204b0 latches `g_1b2ea28` on any death | `session_flow`: radio death on stage 1 = one game, game over |
+| F2 | **Two players: player one's death alone ended the session.** | `m4204b0`: with two in list A only `n > 1` raises | `ez2_score_game_over` (already tested) now feeds the session |
+| F3 | **The ranking write kept duplicate names**, evicting a stranger. | `m456b20` @0x456b20's `at`/`already` walk | `ranking`: blocked, replaced-in-place, space-padded compare, on disk |
+| F4 | **Two-player ClubMix / Catch / SpaceMix showed a mode intro** between stages. | only five runners carry the `countListA() >= 2` arm (moderunner.cpp) | `mode_lanes`: `ez2_mode_duo_intro` |
+| F5 | **CV2Mix judged with windows 2 ticks too wide** at every tier. | 0x43078d: `cmp g_1b2eb6c, edi(=0)`, +3 / +1 arms | existing widening test; callers now pass the mode |
+| F6 | **A dead gauge ended the stage ~50 ticks later regardless of play.** `g_1b5f19c` is the run of consecutive combo breaks (+1 at 0x42e720, 0 at 0x42e78d), and the gauge-over needs a dead panel **and** a run of 50 (0x429322). RubyMix's run only counts from the death (0x42e710). Two players never run the ramp (0x424f9b). | disassembly | **new oracle arm `--breaks`**: 696 cases against the original's own sink; `score_judge`: `test_gauge_over_run` |
+| F7 | **The CV2 result grade used the keys ladder** (a perfect CV2 play stamped S4, not S). | `m42e190` @0x42e190, stamps @0x4ae1f8 | `ez2_score_grade` (already oracle-checked) now used on the result |
+| F8 | **Tempo warps (>1000 BPM) were dropped**: 34 shipped charts played seconds of silence (12yog-piu: 132.6 s against 123.0 s). | `applyEvent` @0x40fc50 -> `setSpeed` @0x40f5c0, unclamped | `chart_parse`: `test_tempo_warp` |
+| F9 | **RANDOM gave the same layout every play** (seed fixed at 1). | `srand(time(0))` in `EZ2AC::EZ2AC` @0x414ea0 | - (`--order-seed` still pins one) |
+| F10 | **The scroll-rate ease ran per loop pass** (hundreds a second), so a 370 ms ease finished in ~30 ms. | `chaseKeysScrollRate` once per `Panel::update2` @0x429dd0 | - (app loop) |
+| F11 | In 2P the stage record's rate/grade divided by **both** fields' notes. | - | - |
+
+Infrastructure, same pass: `oracle/run.sh` looked for the port under the
+decomp (`$ROOT/port`) since the repo split and **failed on every run** - it is
+the suite's only test against the original's own code. And the Windows half
+of `check.sh` could not configure: the cross-built ffmpeg's pkg-config files
+(gitignored, `thirdparty/ffmpeg-win/lib/pkgconfig`) carried the old absolute
+path; rewritten locally. `thirdparty/ffmpeg-7.1/`'s configured build tree
+still has it and would need a reconfigure before an ffmpeg rebuild.
+
+## Open - confirmed, not changed here
+
+Ranked by what a player notices. "Confirmed" means read in both codebases
+(and the disassembly where noted); the reason each was left is given.
+
+### Audio - the largest remaining gap
+
+- **A1. The chart's per-track volume records are ignored.** 61,608 records
+  != 127 in 5,733 of 12,359 charts; `6dancewith` HD sets its backing tracks
+  to 111 (-6.3 dB) and the port plays them at unity. `NoteConvert` @0x410ef0
+  -> `applyEvent` case 3 (0x40fcaf) stores it; `setVolume` @0x40f4a0
+  multiplies by it (0x40f4c1). `EZ2_NOTE_VOLUME` is parsed and never used;
+  every play.c mix call passes `EZ2_MIX_UNITY`. *Left: needs plumbing through
+  the channel model; the arithmetic is already oracle-checked.*
+- **A2. Rebinding a lane to a different sample cuts the old one.** The
+  original stops the old voice only when the note's byte +0x12 is 0x14
+  (0x40fc23) - 22 of 27.1M notes; otherwise it rings. 64% of consecutive
+  5KeyMix notes change sample, so most melodic tails are truncated.
+  `ezSoundChannelBind` (platform/common/ezaudio.c) and its contract in
+  platform.h state the opposite. *Left: a platform contract change - REQUESTS
+  item C's "right for the common case" is wrong and should be re-opened.*
+- **A3. Releasing a long note early does not cut its sound.** Release path
+  0x430a12 -> grader 0x4268c0 -> on 2, vtable slot 33 (0x4100d0) stops the
+  lane voice. play.c skips every release.
+- **A4. 8-bit .ssf is silent** (4 files: `9rendevu/2-m52_h.ssf`, three in
+  `8disease`); the mixer skips `bits != 16`.
+- **A5 (low).** The keysound's nearest-note pick uses the frame clock, not the
+  original's `max(clock - 5, 1)` ticks (0x40f450); `.ezi` duplicates keep the
+  first entry where `loadEZI` @0x411090 keeps the last (one shipped file).
+
+**Traps in the decomp's C found on the way** (the binary is right, the C is
+not): `reseedLane`'s midpoint picks the wrong neighbour
+(`src/kezplayerslots.cpp`); `handleEvent`'s kind 1/2 are press/release
+swapped (`src/playerslot.cpp`); `judgePress`/`judgeRelease` names are swapped
+between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
+
+### Chart and time
+
+- **C1. The shuffles and their hold rules use a tick 4x too coarse.** The game
+  rescales records x4 at load (`EzChart::getState` @0x411b80, setState
+  @0x411cd0). SRANDOM/HRANDOM slice at `f34c/4` = 12 .ez ticks (the port: 48);
+  PS at 384 (the port: 1536); the hold veto's +8 slack is 2 .ez ticks; Catch's
+  trim (`>= 0x1e` by `0x12`) is in game ticks. `test_noteorder.c` pins the
+  wrong unit. *Left: changes every shuffled layout; PORT-DELTAS 13/14 should be
+  re-opened with this.*
+- **C2. CV2 StreetMix1st (`g_mixStyle == 7`) is not modelled on the play
+  screen**: the port's `g_mix_style` is the panel cycler, not the CV2
+  sub-kind. The READY count plays where `BattleMode::update` @0x41c8e0 skips
+  it, the wrong GaugeOver clip opens, `EZ2_HOLD_MIXSTYLE7` is never passed.
+- **C3 (readout).** In modes 6..9 the speed BPM readout ignores MeasureScale
+  (`g_1b2eae0*0.625*pct*bpm`, @0x41e620): 150 BPM at 250% shows 375 where the
+  cabinet shows 421. The song BPM is rounded where the original truncates.
+- **C4 (plausible).** The original silences all voices when the chart walk
+  ends (`m40fd20` @0x40fd20, slot 5 - its meaning is REQUESTS' open
+  `m40f520` question).
+
+### Judgement
+
+- **J1 (plausible, high).** The wrong-key FAIL ignores long-note heads: the
+  `begin(id, now, 1|2, 1)` calls in `m4265b0` pass a *search mode*, not a hit
+  kind (`EzChart::search` @0x412020), so holds count. play.c skips them.
+- **J2.** ALL COMBO is `maxCombo == notes` (radio: `GOOD+COOL+KOOL == notes`),
+  `resultctor.cpp:1180-1225`; the port tests MISS == FAIL == 0, which differs
+  on a kind-6 hold with a GOOD head.
+- **J3.** `test_score.c:873` asserts kind 9 heads commit; the keys commit
+  @0x42fd90 returns for kinds 7..12 before any sink call (0x42fe1c). Moot for
+  shipped data.
+
+### Session
+
+- **S1.** A radio course writes up to four per-song tables; `m456b20` writes
+  the LAST stage's song only (`g_textSlots[g_elemCount]`).
+- **S2.** The test menu entered mid-play continues the credit; `runMainGame`
+  @0x416320's `engineTick418e60` releases every player (confirmed for radio).
+- **S3 (port-only).** An unreadable course chart retries forever.
+- **S4.** `ez2_menu_label` disables caption rows and `test_testmenu.c`
+  asserts it; `SystemMenu::setLabel` @0x474500 enables every row. The app
+  patches it back by hand, so behaviour is right and model + test are not.
+
+### Select screens
+
+- **U1. The turntable turns the song wheel the opposite way** to
+  `inputRubyMix` @0x43b8d0 / `input5KeyMix` @0x43ff00 (slot 0x0f = +1), where
+  mode select, radio and ranking all agree with their originals.
+  **Needs one oracle run before flipping** - `scripts/cv27k.osc` predicts
+  the landing song either way.
+- **U2. Preview timing**: the dwell grows by 2 a tick (both 0x44080c and
+  0x446200 increment it), so the preview comes ~16 ticks after a move, not
+  31; it keeps running on the difficulty page (`m444ae0`); a page change
+  resets it to 0, not the ctor's 0x1e.
+- **U3.** The turntable moves the wheel while the option panel is open (every
+  handler gates on `f_20c6bc == 0`).
+- **U4.** Moving onto a song without your tier drops to NM; `m4458d0`'s
+  clamp steps down one (EX -> SHD -> HD).
+- **U5.** ScratchMix's FX2/FX3/FX4 are wired like 5KeyMix
+  (`inputScratchMix` @0x43ad10). FX3's hold-repeat is applied in every mode
+  and past skin 7.
+- **U6 (low).** START can back out of the timeout's difficulty page; CV2's
+  per-tick option rules apply only on a press; a hidden code fires once.
+
+### Backgrounds
+
+- **B1. The 12 headerless EZ2DJ-1st backgrounds draw nothing.** The format
+  is read (`ez2_scr1_parse`) but never wired: `scr.c` falls back to a name
+  scan whose events carry section -1, which `ez2_scr_state_at` skips.
+  REQUESTS marks the PLAYER done; the port never used it.
+
+## Tests: where the suite is weak
+
+- **The app is untested by construction.** Every finding above that was not a
+  wrong argument lived in `tools/ez2play/`. The pattern that worked here -
+  pull the rule into `ez2/` as a pure function, test it with values read from
+  the original (F4's `ez2_mode_duo_intro`, F6's `ez2_score_gauge_over`) -
+  should be applied to: the release stop (A3), the keysound pick (A5), the
+  tier clamp (U4), the pager, the preview dwell (U2), ALL COMBO (J2), the
+  wrong-key rule (J1), the READY-count gate (C2).
+- **Tautological tests** - asserting the port's own output rather than the
+  original's: `test_selectwheel.c`'s dwell (one per tick) and its scratch
+  direction; `test_noteorder.c`'s veto/trim cells (C1); `test_testmenu.c`'s
+  caption rows (S4); `test_strplay.c`'s synthetic clips (only the
+  `bg/Feel/s01.str` arm is data-derived).
+- **The oracle is the model to extend.** It is the one place the port is
+  checked against the original's *behaviour* rather than a reading of it. The
+  break-run arm was cheap because the sink already compiled; the keys commit
+  @0x42fd90 (J3) and `m456b20` (F3) are the next candidates.
+
+## Housekeeping found on the way
+
+- README's "Start here" points at `../docs/PORTING.md`, `../docs/PORT-ROADMAP.md`,
+  `../docs/PORT-WORKQUEUE.md`, which no longer resolve after the split (they
+  are in the decomp's `docs/`).
+- The native build is not warning-free on this GCC: nine
+  `-Wstringop-overflow` at `tools/ez2play/play.c:1303` (the P2 lane copy),
+  present before this pass.
