@@ -555,6 +555,9 @@ static void vm_load_segment(ez2_bm3_vm *vm)
     vm->allow_cut = 1;
     vm->allow_alt = 1;
     vm->keymask = 0;
+    /* FUN_80044134 sets _DAT_802566b6 = 0xffff, which as a short is -1 and
+     * means "no bar wait armed"; opcode 0x19 arms it. */
+    vm->wait_measures = -1;
     vm->last_key = 0;
 
     vm->running = 0;
@@ -954,7 +957,25 @@ static int vm_step(ez2_bm3_vm *vm, int op)
         return 0;
     }
     case 0x1a: { int v = vm_opnd(vm, 4); vm->pc += 8; return v; }
-    case 0x19: vm->pc += 8; return 0;
+    case 0x19: {                            /* wait until a bar count */
+        /* FUN_80045bcc. THE INSTRUCTION IS RE-EXECUTED UNTIL THE BAR COUNTER
+         * REACHES THE VALUE IT NAMED, and it names it only once: on the first
+         * pass it stores the operand and does NOT advance the program counter;
+         * FUN_80043968 decrements the stored value once per bar; when it
+         * reaches zero the instruction clears the state and falls through.
+         * Advancing straight past it - which this did - runs a thread's
+         * per-bar animation at full speed instead of bar by bar. 204 uses in
+         * the library. Yielding a frame is how a handler that does not move
+         * the counter must behave here: `hold` (0x04) does the same. */
+        if (vm->wait_measures < 0) {
+            vm->wait_measures = vm_opnd(vm, 4);
+        } else if (vm->wait_measures == 0) {
+            vm->wait_measures = -1;
+            vm->pc += 8;
+            return 0;
+        }
+        return 1;
+    }
     case 0x1c: {                            /* spawn a child group-1 thread */
         int v, save = vm->cur;
 
@@ -991,8 +1012,20 @@ static int vm_step(ez2_bm3_vm *vm, int op)
     case 0x18: { int i; for (i = 0; i < vm->nobj; i++) vm->obj[i].flags &= ~4; }
                vm->pc += 4; return 0;
 
+    /* WHICH SLOT TABLE A `<kind>.<verb>` OPCODE ADDRESSES IS THE OPCODE'S OWN
+     * LABEL, AND NOTHING ELSE. Every ternary below used to test the PRE-SHIFT
+     * numbering (0x1e for anim.show, 0x21 for anim.pos, ...) while the `case`
+     * labels were the real ones, so all five fell through to `vm->cell` and
+     * every anim.* and seq.* instruction in the library was a silent no-op:
+     * measured over the disc, 0 of 642,935 `anim.show` lookups hit and 74
+     * million `anim.pos` applications landed on empty cell slots. The mapping
+     * is not a guess - it is the table base each original handler touches,
+     * with the +5 the opcode table's real start implies (FUN_80046334 reads
+     * -0x7fda9e48 for old 0x1e, FUN_800463bc reads -0x7fda9c48 for old 0x1f,
+     * FUN_80046444 reads -0x7fda9d48 for old 0x20, and the same three bases
+     * repeat for pos, speed, alpha and scale in that order). */
     case 0x23: case 0x24: case 0x25: {      /* show / hide one object */
-        int *tab = (op == 0x1e) ? vm->anim : (op == 0x1f) ? vm->seqs : vm->cell;
+        int *tab = (op == 0x23) ? vm->anim : (op == 0x24) ? vm->seqs : vm->cell;
 
         o = slot_get(vm, tab, vm_opnd(vm, 4));
         if (o) {
@@ -1003,7 +1036,7 @@ static int vm_step(ez2_bm3_vm *vm, int op)
         return 0;
     }
     case 0x26: case 0x27: case 0x28: {      /* position */
-        int *tab = (op == 0x21) ? vm->anim : (op == 0x22) ? vm->seqs : vm->cell;
+        int *tab = (op == 0x26) ? vm->anim : (op == 0x27) ? vm->seqs : vm->cell;
 
         o = slot_get(vm, tab, vm_opnd(vm, 4));
         x = trunc16(vm_opnd(vm, 8));
@@ -1013,7 +1046,7 @@ static int vm_step(ez2_bm3_vm *vm, int op)
         return 0;
     }
     case 0x2e: case 0x2f: case 0x30: {      /* scale */
-        int *tab = (op == 0x29) ? vm->anim : (op == 0x2a) ? vm->seqs : vm->cell;
+        int *tab = (op == 0x2e) ? vm->anim : (op == 0x2f) ? vm->seqs : vm->cell;
 
         o = slot_get(vm, tab, vm_opnd(vm, 4));
         a = trunc16(vm_opnd(vm, 8));
@@ -1023,7 +1056,7 @@ static int vm_step(ez2_bm3_vm *vm, int op)
         return 0;
     }
     case 0x2b: case 0x2c: case 0x2d: {      /* alpha */
-        int *tab = (op == 0x26) ? vm->anim : (op == 0x27) ? vm->seqs : vm->cell;
+        int *tab = (op == 0x2b) ? vm->anim : (op == 0x2c) ? vm->seqs : vm->cell;
 
         o = slot_get(vm, tab, vm_opnd(vm, 4));
         a = trunc16(vm_opnd(vm, 8));
@@ -1032,7 +1065,7 @@ static int vm_step(ez2_bm3_vm *vm, int op)
         return 0;
     }
     case 0x29: case 0x2a: {                 /* playback speed */
-        int *tab = (op == 0x24) ? vm->anim : vm->seqs;
+        int *tab = (op == 0x29) ? vm->anim : vm->seqs;
 
         o = slot_get(vm, tab, vm_opnd(vm, 4));
         a = trunc16(vm_opnd(vm, 8));
@@ -1047,7 +1080,15 @@ static int vm_step(ez2_bm3_vm *vm, int op)
         vm->pc += 0xc;
         return 0;
     case 0x35: {                            /* cell.new, short form */
-        int oi = obj_new(vm, EZ2_BM3_CELL, (int)be16(d, pc + 4), 0, 0, 0, 0);
+        /* LAYER 10, WHICH IS THE BACK - not 0. FUN_80046de4 calls
+         * FUN_80007028(uVar2, 1, 0, 0, 0, &DAT_802566a8, 10) for this opcode,
+         * the one place a create passes a layer as a literal rather than
+         * `10 - the byte at +3`. The layer is the display list's priority and
+         * a HIGHER number is further away, so a short-form cell belongs behind
+         * everything; at layer 0 it was painted over the sprites it is the
+         * backdrop for. 890 uses in the library, and 419 of the 498 scenes
+         * change when it moves. */
+        int oi = obj_new(vm, EZ2_BM3_CELL, (int)be16(d, pc + 4), 0, 0, 10, 0);
 
         if (oi >= 0)
             slot_set(vm, vm->cell, (int)be16(d, pc + 2), oi);
@@ -1217,6 +1258,10 @@ void ez2_bm3_vm_bar(ez2_bm3_vm *vm, int measure)
     if (vm == 0 || vm->sc == 0)
         return;
     vm->measure = measure;
+    /* FUN_80043968 decrements the bar wait once per bar, before the segment
+     * test, and only while it is positive. */
+    if (vm->wait_measures > 0)
+        vm->wait_measures--;
     if (vm->until && (unsigned int)measure >= vm->until) {
         for (tid = EZ2_BM3_NTHREAD - 1; tid >= 0; tid--)
             if (vm->running & (1u << tid))

@@ -1474,6 +1474,21 @@ void ezTextureOffset(const EzTexture *t, float *x, float *y)
     *y = t ? t->oy : 0.0f;
 }
 
+void ezTextureUV(const EzTexture *t, float *u0, float *v0, float *u1, float *v1)
+{
+    if (!t) {
+        if (u0) *u0 = 0.0f;
+        if (v0) *v0 = 0.0f;
+        if (u1) *u1 = 1.0f;
+        if (v1) *v1 = 1.0f;
+        return;
+    }
+    if (u0) *u0 = t->u0;
+    if (v0) *v0 = t->v0;
+    if (u1) *u1 = t->u1;
+    if (v1) *v1 = t->v1;
+}
+
 void ezTextureFree(EzTexture *t)
 {
     if (!t)

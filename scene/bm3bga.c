@@ -545,19 +545,34 @@ static void draw_record(ez2_bm3_scene *s, const ez2_bm3_anim *a, int frame,
         if (flipx || flipy) {
             /* The quad carries the mirror: the corners go round in the screen
              * order the seam wants, but WHICH screen corner is listed first
-             * decides which corner of the cell lands there. A cell texture is
-             * its own 0..1, so the UV rect is the whole of it either way. */
+             * decides which corner of the cell lands there.
+             *
+             * THE UV RECT IS THE TEXTURE'S OWN, NOT (0,0,1,1). A cell handle is
+             * an ezTextureSub: it shares the page's GL object and stores the
+             * cell's PLACE IN THE PAGE, so (0,0,1,1) is the whole atlas - every
+             * mirrored sprite drew the entire 960x1024 page squeezed into its
+             * rectangle. What a player saw was a smear of unrelated artwork
+             * wrapped around the sprites that happened to be mirrored, which is
+             * what CORE18's film edges (drawn once unmirrored at x=132 and once
+             * mirrored at x=480) looked like. ezDrawTex hides this because it
+             * reads the rect itself; a caller that names the region has to ask
+             * for it. */
+            float u0, v0, u1, v1;
             float x0 = s->ox + X * s->scale, y0 = s->oy + Y * s->scale;
             float x1 = x0 + w * s->scale,    y1 = y0 + h * s->scale;
             float lx = flipx ? x1 : x0, rx = flipx ? x0 : x1;
             float ty = flipy ? y1 : y0, by = flipy ? y0 : y1;
             float xy8[8], uv4[4];
 
+            ezTextureUV(t, &u0, &v0, &u1, &v1);
             xy8[0] = lx; xy8[1] = ty;      /* the cell's top-left goes here */
             xy8[2] = rx; xy8[3] = ty;
             xy8[4] = rx; xy8[5] = by;
             xy8[6] = lx; xy8[7] = by;
-            uv4[0] = 0.0f; uv4[1] = 0.0f; uv4[2] = 1.0f; uv4[3] = 1.0f;
+            uv4[0] = u0;                   /* offset and SIZE, in texture space */
+            uv4[1] = v0;
+            uv4[2] = u1 - u0;
+            uv4[3] = v1 - v0;
             ezDrawQuad(xy8, uv4, argb);
         } else {
             ezDrawTex(t, s->ox + X * s->scale, s->oy + Y * s->scale,

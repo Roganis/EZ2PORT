@@ -218,10 +218,10 @@ the real opcode.**
 | 00 | 0x14 | anim.new | create anim object in a slot (res id, x, y, mode, priority) |
 | 01 | 0x08 | anim.del | delete the anim in a slot |
 | 02 | 0x08 | anim.waitend | skip next command until the anim finished |
-| 03 | 0x14 | seq.new | create a sequence object |
-| 04 | 0x08 | seq.del | |
-| 05 | 0x14 | cell.new | create a plain sprite (cell) object |
-| 06 | 0x08 | cell.del | |
+| 03 | 0x14 | cell.new | create a plain sprite (cell) object |
+| 04 | 0x08 | cell.del | | |
+| 05 | 0x14 | seq.new | create a sequence object |
+| 06 | 0x08 | seq.del | | |
 | 07 | 0x04 | backdrop | set the clear/backdrop image (−1 = none) |
 | 08 | 0x08 | var.set | `var[b2] = operand` |
 | 09 | 0x0c | var.addwrap | add, wrapping within [lo,hi] |
@@ -280,6 +280,31 @@ The three `reload` opcodes (0x18–0x1a) and the switch (0x0c) set the PC
 themselves; `var.shuffle` (0x1c) reads a byte count then that many bytes, padded
 to a word boundary.
 
+**THE NUMBERING HAS NOW COST TWO MISTAKES, AND BOTH WENT THE SAME WAY: a value
+from THIS table (the pre-shift numbering) was used where the real opcode was
+needed.** One was in `ez2/bm3.c` — the five slot-table ternaries, which sent
+every `anim.*` and `seq.*` instruction to the cell table (measured on the disc:
+0 of 642,935 `anim.show` lookups found an object) — and one was in this document,
+in the `03`/`05` rows above. **The `case` labels in `ez2/bm3.c` are the real
+ones and that is what the emitters wrote**: any slot-table choice, and any new
+table here, must be keyed to the real label. Measured on the disc, the
+anim/seq/cell families in order are:
+
+| real op | family | base the handler reads |
+|--------:|--------|------------------------|
+| 0x23/24/25 | anim/seq/cell `.show` | ANIM, KIND-B, KIND-A |
+| 0x26/27/28 | `.pos` | the same three |
+| 0x29/2a | `.speed` (anim, seq) | ANIM, KIND-B |
+| 0x2b/2c/2d | `.alpha` | the same three |
+| 0x2e/2f/30 | `.scale` | the same three |
+
+and the two non-anim kinds are settled by the DATA rather than by the names:
+op 0x08 (the earlier `03`) creates 998 objects across the library whose
+operand is always a valid CELL index, against 0x0a (the earlier `05`) at 16
+objects, so the earlier `03`/`05` rows above were the two the swap had
+reversed. `cell` is also the list drawn by `FUN_8000746c` (the 0x800070xx
+helper cluster); `seq` is the frame-strip list `FUN_80007fd4` ticks.
+
 ### Opcodes 0x18 / 0x19 / 0x1a — RESOLVED by running the VM
 
 These were the one open item, and reading `FUN_80046018` literally as a
@@ -294,8 +319,8 @@ words are its entry pair:
 
 Proof from `cd/BG/GIRL`: the three consecutive `0x1a` records at `0x31c`,
 `0x334`, `0x34c` name mains `0x394`, `0x3b8`, `0x3dc` and all share the exit
-`0x400`. Each main is a real body (`hideall; seq.new slot=2 res=N`) and `0x400`
-is the matching teardown (`seq.del slot=2; hideall`). With this reading the
+`0x400`. Each main is a real body (`set_gate; anim.new slot=2 res=N`) and `0x400`
+is the matching teardown (`anim.del slot=2; set_gate`). With this reading the
 group-1 thread stops running off the end of its script and scenes play
 continuously.
 
