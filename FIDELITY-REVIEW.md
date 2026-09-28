@@ -182,16 +182,20 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
   hidden code (it only ever pushes 0x491c68); only the place test has the
   `e_rank_` arm. `ez2_ranking_submit` now writes the plain table;
   `test_ranking` pins it.
-- **S2 FIXED 2026-09-28. TEST mid-play continued the credit.** After
-  `runMainGame` @0x416320's code 6 runs the test screen, `engineTick418e60`
-  resets the option globals and releases every seat; the radio runners
-  then end the course (`stage = stages`) with no ranking and no ending.
-  `EZ2_GAME_TEST` / `test_releases` / `EZ2_END_TEST` in session.[ch],
-  `test_session`. For the keys runners the original bumps the round into
-  song selects nobody is seated at and then the ending; the port ends the
-  session there instead - a port choice, unverified against a recording.
-  EZ2CATCH, CV2 (the catch engine drops list B instead) and ScratchMix are
-  unchanged.
+- **S2 FIXED 2026-09-28 - the finding was wrong, and so was the port.**
+  The review said TEST mid-play should release the seats instead of
+  continuing the credit. An oracle run settled it the other way
+  (`ez2oracle/testmid5k`): TEST pressed 150 frames into a 5KeyMix chart was
+  delivered and IGNORED - no test screen, the stage played on to the end.
+  The main game director never reads TEST; its only input exits
+  (0x424da6..0x424e3b) are `getState(0)` and a 5 s START hold under
+  `g_1b2eb44`. So the port's own in-play TEST handler (play.c stopped the
+  stage and opened the test menu) was the divergence, and it is gone. What
+  the runners do with `runMainGame`'s code 6 - the test screen, then
+  `engineTick418e60` releasing every seat, the radio runners ending the
+  course - is kept in session.[ch] (`EZ2_GAME_TEST`, `test_releases`,
+  `EZ2_END_TEST`, `test_session`), but nothing known produces code 6, so
+  that path is unconfirmed as reachable.
 - **S3 (port-only).** An unreadable course chart retries forever.
 - **S4.** `ez2_menu_label` disables caption rows and `test_testmenu.c`
   asserts it; `SystemMenu::setLabel` @0x474500 enables every row. The app

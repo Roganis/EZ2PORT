@@ -89,7 +89,7 @@ typedef enum ez2_session_step {
  * int rather than a closed enum. */
 #define EZ2_GAME_STAGE_END 2    /* the stage finished normally */
 #define EZ2_GAME_RETRY     5    /* re-run the round without consuming it */
-#define EZ2_GAME_TEST      6    /* TEST in-game: the operator menu ran */
+#define EZ2_GAME_TEST      6    /* runMainGame's test-menu arm - no known source */
 
 typedef struct ez2_session_rules {
     /* Game over arrives when the player has failed AND round >= this. The
@@ -113,8 +113,12 @@ typedef struct ez2_session_rules {
     /* `countListA()` @0x417802 - the ranking screen only appears when fewer
      * than two entries are listed. */
     int listed_entries;
-    /* TEST in-game RELEASES EVERY SEAT. runMainGame @0x416320 runs the
-     * test screen on code 6 and then engineTick418e60 @0x418e60, which
+    /* CODE 6 RELEASES EVERY SEAT - but nothing known produces it. The main
+     * game never reads TEST (measured, ez2oracle/testmid5k: TEST mid-stage
+     * is ignored), so the port's play screen never returns it; this models
+     * the runners' arm in case its source turns up, UNCONFIRMED as a path a
+     * player can reach. runMainGame @0x416320 runs the test screen on code
+     * 6 and then engineTick418e60 @0x418e60, which
      * resets the option globals and releases every node in list A. The
      * radio runners then end the course (`stage = stages`, moderunner.cpp:
      * 1144) - no ranking, no ending. The keys runners bump the round and go
