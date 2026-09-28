@@ -1565,9 +1565,22 @@ tables_done:
                      * and the table says 2. */
                     if (played && pick.level > 0)
                         res.level = pick.level;
-                    if (!played) {
+                    if (!played && have_courses) {
+                        /* A COURSE'S CHART IS FIXED - the running order was
+                         * drawn at the channel select - so asking for the
+                         * round again loads the same file and fails the same
+                         * way, for ever (S3). End the session, as a course
+                         * chart that is missing outright already does. The
+                         * original has no such case: its charts are shipped
+                         * with it. */
+                        fprintf(stderr, "ez2play: course chart '%s' could not "
+                                "be played - ending the course\n", pick.path);
+                        out.quit = 1;
+                    } else if (!played) {
                         /* An unreadable chart is not a played stage. Ask for
-                         * the round again rather than burning one. */
+                         * the round again rather than burning one - the
+                         * song select comes back, and another song can be
+                         * picked. */
                         out.game_code = EZ2_GAME_RETRY;
                     } else if (res.quit) {
                         out.quit = 1;        /* ESC or the window closed */

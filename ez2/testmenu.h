@@ -62,7 +62,7 @@
  * The same five buttons, split so that every job has one behind the coin door
  * and one on the panel, and so that the cursor can go both ways:
  *
- *   SERVICE, P2 START   the cursor DOWN a row (captions skipped) - nextRow
+ *   SERVICE, P2 START   the cursor DOWN a row (disabled rows skipped) - nextRow
  *   P1 START            the cursor UP - update2's own 1P START block
  *   FX1, TEST           step the selected row's value UP (update2's arm)
  *   FX4                 step it DOWN - prevChoice
@@ -91,7 +91,6 @@ extern "C" {
 #define EZ2_MENU_CHOICE_X 0x118 /* m_choiceX */
 
 typedef struct ez2_menu_row {
-    int  open;                              /* setLabel has been called */
     int  enabled;                           /* the cursor may land here */
     int  choice_count;
     int  value;                             /* which choice is selected */
@@ -108,13 +107,18 @@ typedef struct ez2_menu {
 
 void ez2_menu_init(ez2_menu *m, const char *title);
 
-/* Open row `index` with a label. A row with NO choices is a caption: the
- * cursor skips it, which is `enabled` in the class. */
+/* Label row `index` - setLabel @0x474500. The first label past the row
+ * count OPENS the row: counted, ENABLED, no choices. Every row a page adds
+ * is a cursor stop, a caption included; a relabel keeps `enabled`. */
 void ez2_menu_label(ez2_menu *m, int index, const char *label);
-/* One of a row's values. Adding the first makes the row selectable. */
+/* One of a row's values - setChoice @0x474570. Never changes `enabled`;
+ * a null text is ignored. */
 void ez2_menu_choice(ez2_menu *m, int index, int slot, const char *text);
+/* The pages' own `m_rows[i].enabled = 0/1` (TestBookkeeping's read-outs,
+ * TestSound's row 6, TestGameOption's row 0). */
+void ez2_menu_set_enabled(ez2_menu *m, int index, int on);
 /* Label plus every choice in one call - addEntry @0x474600. `choices` may be
- * NULL for a caption row. */
+ * NULL for a row with no values. */
 void ez2_menu_entry(ez2_menu *m, int index, const char *label,
                     const char *const *choices, int count);
 

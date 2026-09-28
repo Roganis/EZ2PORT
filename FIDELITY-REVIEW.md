@@ -196,10 +196,24 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
   course - is kept in session.[ch] (`EZ2_GAME_TEST`, `test_releases`,
   `EZ2_END_TEST`, `test_session`), but nothing known produces code 6, so
   that path is unconfirmed as reachable.
-- **S3 (port-only).** An unreadable course chart retries forever.
-- **S4.** `ez2_menu_label` disables caption rows and `test_testmenu.c`
-  asserts it; `SystemMenu::setLabel` @0x474500 enables every row. The app
-  patches it back by hand, so behaviour is right and model + test are not.
+- **S3 FIXED 2026-09-28 (port-only).** An unreadable course chart retried
+  forever: a failed load asks for the round again, and a course's chart is
+  fixed, so the same file failed the same way. A course now ends there, as
+  a course chart that is missing outright already did; a song picked at the
+  select still retries (the select comes back). Not exercised by a run - it
+  needs a corrupt chart inside a shipped course.
+- **S4 FIXED 2026-09-28.** `ez2_menu_label` disabled every row with no
+  choices and `ez2_menu_choice` re-enabled a row on every call;
+  `SystemMenu::setLabel` @0x474500 opens a row ENABLED (only when its index
+  is past the count - a relabel changes the label alone) and `setChoice`
+  @0x474570 never touches `enabled`. The pages disable rows explicitly
+  (`ez2_menu_set_enabled`: bookkeeping's read-outs, sound's row 6), and the
+  app's hand patches are gone. That also fixed a live bug: bookkeeping
+  re-sets its read-outs every frame, which re-enabled them, so the cursor
+  could stop on them. DELETE RANKING is now a stop, as on the cabinet
+  (entering it still does nothing). The port's own pages keep their note
+  rows skipped, said explicitly. `test_testmenu` asserted the old rule and
+  now asserts the class's.
 
 ### Select screens
 
@@ -290,7 +304,7 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
 - **Tautological tests** - asserting the port's own output rather than the
   original's: `test_selectwheel.c`'s dwell (one per tick) and its scratch
   direction; `test_noteorder.c`'s veto/trim cells (C1); `test_testmenu.c`'s
-  caption rows (S4); `test_strplay.c`'s synthetic clips (only the
+  caption rows (S4, fixed); `test_strplay.c`'s synthetic clips (only the
   `bg/Feel/s01.str` arm is data-derived).
 - **The oracle is the model to extend.** It is the one place the port is
   checked against the original's *behaviour* rather than a reading of it. The
