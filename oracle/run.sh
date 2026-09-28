@@ -21,6 +21,9 @@ set -u
 # left the EZ2DECOMP repo on 2026-09-28 and sits at EZ2-projects/port,
 # so the decomp is ../../../EZ2DECOMP from here unless $EZ2DECOMP says otherwise.
 ROOT="${EZ2DECOMP:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../EZ2DECOMP" && pwd)}"
+# PORT is this checkout. It used to be $ROOT/port; since the split it is
+# wherever this script sits, and the decomp paths must never be used for it.
+PORT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${TMPDIR:-/tmp}/ez2oracle.$$"
 VERBOSE=0
 [ "${1:-}" = "-v" ] && VERBOSE=1
@@ -48,8 +51,8 @@ COUNTS="1 2 3 4 7 10 33 100 137 343 500 999 1364 2000"
 
 # ---- 2. build the port side and ask it for its maxima ---------------------
 cc -O2 -o "$OUT/oracle_port" \
-   "$ROOT/port/oracle/oracle_port.c" "$ROOT/port/ez2/score.c" \
-   "$ROOT/port/ez2/songini.c" "$ROOT/port/ez2/rng.c" "$ROOT/port/ez2/mixparam.c" -I"$ROOT/port" -lm || exit 1
+   "$PORT/oracle/oracle_port.c" "$PORT/ez2/score.c" \
+   "$PORT/ez2/songini.c" "$PORT/ez2/rng.c" "$PORT/ez2/mixparam.c" -I"$PORT" -lm || exit 1
 
 # "count max" pairs - the score grid the oracle side generates its cases from.
 PAIRS=$("$OUT/oracle_port" --maxes $COUNTS | tr '\n' ' ')
@@ -57,7 +60,7 @@ PAIRS=$("$OUT/oracle_port" --maxes $COUNTS | tr '\n' ' ')
 # ---- 3. build the oracle side with the decomp toolchain -------------------
 cd "$OUT" || exit 1
 wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
-     /Fooracle_vc.obj "$(towin "$ROOT/port/oracle/oracle_vc.cpp")" \
+     /Fooracle_vc.obj "$(towin "$PORT/oracle/oracle_vc.cpp")" \
      > cl.log 2>&1 || { echo "FAIL: could not compile the oracle side"; cat cl.log; exit 1; }
 wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
      /Foscorerank.obj "$(towin "$ROOT/src/scorerank.cpp")" \
@@ -102,7 +105,7 @@ wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
      >> cl.log 2>&1 || { echo "FAIL: could not compile src/keysrank.cpp"; cat cl.log; exit 1; }
 wine "$CL" /nologo /c /O2 /MT /GS /EHsc /I"$(towin "$ROOT/include")" \
      /Fooracle_sink.obj \
-     "$(towin "$ROOT/port/oracle/oracle_sink.cpp")" \
+     "$(towin "$PORT/oracle/oracle_sink.cpp")" \
      >> cl.log 2>&1 || { echo "FAIL: could not compile the sink arm"; cat cl.log; exit 1; }
 wine "$LINK" /nologo /out:oracle_vc.exe /incremental:no \
      oracle_vc.obj scorerank.obj sound.obj kezplayertable.obj judge.obj sink.obj keysrank.obj \
