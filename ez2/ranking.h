@@ -160,7 +160,9 @@ int  ez2_ranking_save(const char *root, const char *mode_name,
  * or as it stands unchanged when the score missed.
  *
  * This is the port's convenience, not a function the original has: the game
- * splits the placement (@0x450690) from the commit that follows name entry. */
+ * splits the placement (@0x450690) from the commit that follows name entry.
+ * Like that commit (m456b20) it reads and writes the PLAIN table whatever
+ * ez2_ranking_set_alt says. */
 int  ez2_ranking_submit(const char *root, const char *mode_name,
                         const char *song, int tier,
                         const char *name, int score, ez2_ranking *out);

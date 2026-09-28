@@ -195,6 +195,15 @@ void ez2_session_report(ez2_session *s, const ez2_session_outcome *o)
                 s->rules.game_over_round = 1;
         }
 
+        /* S2: after the test menu there is nobody left to play - the
+         * credit is gone (engineTick418e60). Tested after the first-stage
+         * latch and before game over, as the runner does: the code-6 arm
+         * comes after runMainGame's own release. */
+        if (s->game_code == EZ2_GAME_TEST && s->rules.test_releases) {
+            s->end = EZ2_END_TEST;
+            return;
+        }
+
         if (s->rules.cv2) {
             /* runCv2Mix: `if (g_1b2ea28 == 1) g_stageLevels[round] = 0;
              * else runResult` - no threshold, straight to the next round. */

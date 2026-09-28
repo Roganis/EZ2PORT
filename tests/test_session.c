@@ -459,6 +459,49 @@ static void test_guards(void)
           "than stalling");
 }
 
+/* S2 - TEST in-game releases every seat (engineTick418e60 @0x418e60 after
+ * runMainGame's code 6); the radio runners then end the course
+ * (moderunner.cpp:1144). */
+static void test_test_menu_releases(void)
+{
+    ez2_session_rules r;
+    script sc;
+    ez2_session_step log[64];
+    ez2_session_end end;
+    int n;
+
+    memset(&sc, 0, sizeof sc);
+    sc.quit_at_round = -1;
+    sc.fail_from_round = -1;
+    sc.game_code = EZ2_GAME_TEST;
+
+    ez2_session_rules_default(&r);
+    r.rank_at_end_only = 1;
+    r.game_over_round = 0;
+    r.rounds = 4;
+    r.test_releases = 1;
+    n = run(&r, &sc, log, 64, &end);
+    check(end == EZ2_END_TEST && count(log, n, EZ2_STEP_MAIN_GAME) == 1,
+          "TEST during a radio course's first stage ends the course there - "
+          "the port played on through all four");
+    check(count(log, n, EZ2_STEP_RANKING) == 0 &&
+          count(log, n, EZ2_STEP_RESULT) == 0,
+          "with no result and no ranking");
+
+    sc.fail_from_round = 0;
+    n = run(&r, &sc, log, 64, &end);
+    check(end == EZ2_END_TEST,
+          "and not a game over, even on a dead gauge - nobody is seated to "
+          "have lost");
+
+    r.test_releases = 0;
+    sc.fail_from_round = -1;
+    ez2_session_rules_default(&r);
+    n = run(&r, &sc, log, 64, &end);
+    check(end == EZ2_END_STAGES_DONE && count(log, n, EZ2_STEP_MAIN_GAME) == 3,
+          "the catch engine's modes (no release rule) still bump the round");
+}
+
 int main(void)
 {
     test_three_clean_stages();
@@ -473,6 +516,7 @@ int main(void)
     test_rounds_come_from_the_rules();
     test_radio_fails_at_any_stage();
     test_guards();
+    test_test_menu_releases();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

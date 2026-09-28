@@ -318,12 +318,21 @@ int ez2_ranking_submit(const char *root, const char *mode_name,
                        const char *name, int score, ez2_ranking *out)
 {
     ez2_ranking r;
-    int place;
+    int place, alt = ez2_ranking_get_alt();
 
     if (name == 0)
         name = EZ2_RANK_DEFAULT_NAME;
-    if (ez2_ranking_load(root, mode_name, song, tier, &r) < 0)
+    /* THE WRITE NEVER GOES TO e_rank_. m456b20 @0x456b20 builds its path
+     * from 0x491c68 (`sound\rank_%s_%s.bin`) for both its read and its
+     * write and never looks at g_1b2eb70; only the place test m456870
+     * @0x456870 has the e_rank_ arm (0x4568dd). So under the hidden code a
+     * score is placed against the secret table and merged into the plain
+     * one. The port read and wrote e_rank_. */
+    ez2_ranking_set_alt(0);
+    if (ez2_ranking_load(root, mode_name, song, tier, &r) < 0) {
+        ez2_ranking_set_alt(alt);
         return -1;
+    }
 
     /* Sort BEFORE placing, as @0x450690 does - a table that reached the disk
      * out of order would otherwise decide the placement. */
@@ -338,6 +347,7 @@ int ez2_ranking_submit(const char *root, const char *mode_name,
         else
             r = merged;
     }
+    ez2_ranking_set_alt(alt);
     if (out != 0)
         *out = r;
     return place;

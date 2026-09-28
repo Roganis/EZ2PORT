@@ -89,6 +89,7 @@ typedef enum ez2_session_step {
  * int rather than a closed enum. */
 #define EZ2_GAME_STAGE_END 2    /* the stage finished normally */
 #define EZ2_GAME_RETRY     5    /* re-run the round without consuming it */
+#define EZ2_GAME_TEST      6    /* TEST in-game: the operator menu ran */
 
 typedef struct ez2_session_rules {
     /* Game over arrives when the player has failed AND round >= this. The
@@ -112,6 +113,17 @@ typedef struct ez2_session_rules {
     /* `countListA()` @0x417802 - the ranking screen only appears when fewer
      * than two entries are listed. */
     int listed_entries;
+    /* TEST in-game RELEASES EVERY SEAT. runMainGame @0x416320 runs the
+     * test screen on code 6 and then engineTick418e60 @0x418e60, which
+     * resets the option globals and releases every node in list A. The
+     * radio runners then end the course (`stage = stages`, moderunner.cpp:
+     * 1144) - no ranking, no ending. The keys runners bump the round and go
+     * on into song selects nobody is seated at, then the ending; the port
+     * has no seatless session and ends it there. Set for the modes that
+     * play through runMainGame (the keys six and the radio four); EZ2CATCH
+     * and CV2 run the catch engine, whose code 6 drops list B instead, and
+     * ScratchMix its own. */
+    int test_releases;
     /* How many stages this session plays - the mode's `MaxBaseStage`.
      * 0 means EZ2_SESSION_ROUNDS. */
     int rounds;
@@ -140,7 +152,8 @@ typedef enum ez2_session_end {
     EZ2_END_RUNNING = 0,
     EZ2_END_QUIT,        /* backed out of song select - returns 0 @0x41770a */
     EZ2_END_GAME_OVER,   /* returns 1 */
-    EZ2_END_STAGES_DONE  /* three rounds played - falls out to the ending */
+    EZ2_END_STAGES_DONE, /* three rounds played - falls out to the ending */
+    EZ2_END_TEST         /* the in-game test menu released every seat */
 } ez2_session_end;
 
 typedef struct ez2_session {

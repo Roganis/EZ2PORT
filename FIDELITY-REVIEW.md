@@ -172,10 +172,26 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
 
 ### Session
 
-- **S1.** A radio course writes up to four per-song tables; `m456b20` writes
-  the LAST stage's song only (`g_textSlots[g_elemCount]`).
-- **S2.** The test menu entered mid-play continues the credit; `runMainGame`
-  @0x416320's `engineTick418e60` releases every player (confirmed for radio).
+- **S1 FIXED 2026-09-28. A radio course wrote up to four per-song tables.**
+  `m456870` (does it place?) and `m456b20` (the write) both read
+  `g_textSlots[g_elemCount]` and that stage's block, and the radio runners
+  call the ranking once, after the last stage - so one table, the last
+  song's, and an earlier stage that placed while the last did not gets no
+  entry. The port's pending list now holds the stage just played only.
+  Found on the way: `m456b20` reads and writes `rank_` even under the
+  hidden code (it only ever pushes 0x491c68); only the place test has the
+  `e_rank_` arm. `ez2_ranking_submit` now writes the plain table;
+  `test_ranking` pins it.
+- **S2 FIXED 2026-09-28. TEST mid-play continued the credit.** After
+  `runMainGame` @0x416320's code 6 runs the test screen, `engineTick418e60`
+  resets the option globals and releases every seat; the radio runners
+  then end the course (`stage = stages`) with no ranking and no ending.
+  `EZ2_GAME_TEST` / `test_releases` / `EZ2_END_TEST` in session.[ch],
+  `test_session`. For the keys runners the original bumps the round into
+  song selects nobody is seated at and then the ending; the port ends the
+  session there instead - a port choice, unverified against a recording.
+  EZ2CATCH, CV2 (the catch engine drops list B instead) and ScratchMix are
+  unchanged.
 - **S3 (port-only).** An unreadable course chart retries forever.
 - **S4.** `ez2_menu_label` disables caption rows and `test_testmenu.c`
   asserts it; `SystemMenu::setLabel` @0x474500 enables every row. The app

@@ -401,6 +401,34 @@ static void test_alt_tables(void)
     check(ez2_ranking_path(root, "5keyMix", "portsong", 0, path, sizeof path) &&
               strstr(path, "e_rank_5keyMix_portsong.bin") != 0,
           "up, every per-chart path builds e_rank_");
+    {
+        ez2_ranking r;
+        char plain[1024];
+        int place;
+
+        ez2_ranking_set_alt(0);
+        ez2_ranking_path(root, "5keyMix", "altsong", 0, plain, sizeof plain);
+        remove(plain);
+        ez2_ranking_set_alt(1);
+        remove(path);
+        ez2_ranking_path(root, "5keyMix", "altsong", 0, path, sizeof path);
+        remove(path);
+        place = ez2_ranking_submit(root, "5keyMix", "altsong", 0, "SECRET",
+                                   777, &r);
+        {
+            FILE *f = fopen(path, "rb");
+            FILE *g = fopen(plain, "rb");
+
+            check(place == 0 && f == 0 && g != 0,
+                  "but the WRITE is the plain rank_ table even with it up - "
+                  "m456b20 only ever pushes 0x491c68 (the port wrote e_rank_)");
+            if (f) fclose(f);
+            if (g) fclose(g);
+        }
+        check(ez2_ranking_get_alt() == 1, "and the flag is left as it was");
+        remove(plain);
+        remove(path);
+    }
     ez2_ranking_set_alt(0);
     check(ez2_ranking_get_alt() == 0, "and it clears the way the title does");
 }
