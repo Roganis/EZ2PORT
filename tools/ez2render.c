@@ -254,20 +254,14 @@ int main(int argc, char **argv)
              * in one place is what keeps them from drifting apart again. */
             for (f = 0; f + start < mix_frames; f++) {
                 size_t src = ez2_ssf_src_frame(f, s->ssf.sample_rate, OUT_RATE);
-                const short *pcm;
                 double l, r;
 
                 if (src >= frames)
                     break;
-                if (s->ssf.bits != 16)
-                    break;                    /* 178,466 of 178,470 are 16-bit */
-                pcm = (const short *)(const void *)s->ssf.data;
-                if (s->ssf.channels == 2) {
-                    l = pcm[src * 2];
-                    r = pcm[src * 2 + 1];
-                } else {
-                    l = r = pcm[src];
-                }
+                /* Any width, 16-bit units (ez2_ssf_sample): 178,466 of the
+                 * 178,470 are 16-bit and the four 8-bit ones were silent. */
+                l = ez2_ssf_sample(&s->ssf, src, 0) * 32768.0;
+                r = ez2_ssf_sample(&s->ssf, src, 1) * 32768.0;
                 mix[(start + f) * 2]     += l * gain * lg;
                 mix[(start + f) * 2 + 1] += r * gain * rg;
             }

@@ -171,11 +171,9 @@ static void mix_into(float *mix, int want_frames)
     SDL_LockMutex(g_lock);
     for (v = 0; v < g_voice_count; v++) {
         EzSound *s = g_voices[v];
-        const short *pcm;
 
-        if (!s || !s->playing || s->ssf.bits != 16)
+        if (!s || !s->playing || !s->ssf.data)
             continue;
-        pcm = (const short *)(const void *)s->ssf.data;
 
         for (i = 0; i < want_frames; i++) {
             size_t src;
@@ -202,12 +200,10 @@ static void mix_into(float *mix, int want_frames)
                 src = 0;
             }
 
-            if (s->ssf.channels == 2) {
-                l = (float)pcm[src * 2]     / 32768.0f;
-                r = (float)pcm[src * 2 + 1] / 32768.0f;
-            } else {
-                l = r = (float)pcm[src] / 32768.0f;
-            }
+            /* Any width the parser takes (ez2_ssf_sample); a mono sample
+             * reads channel 0 for both sides. */
+            l = ez2_ssf_sample(&s->ssf, src, 0);
+            r = ez2_ssf_sample(&s->ssf, src, 1);
             mix[i * 2]     += l * s->gain_l;
             mix[i * 2 + 1] += r * s->gain_r;
             s->cursor++;
@@ -634,7 +630,7 @@ static int sound_reload_from(EzSound *s, const char *file)
     }
     SDL_LockMutex(g_lock);
     old = s->bytes;
-    oldsize = s->ssf.data ? (size_t)(s->ssf.data - old) + s->frames * (size_t)s->ssf.channels * 2 : 0;
+    oldsize = s->ssf.data ? (size_t)(s->ssf.data - old) + s->ssf.data_bytes : 0;
     for (i = 0; i < (size_t)g_voice_count; i++) {
         EzSound *ch = g_voices[i];
         if (ch != s && ch->bytes == 0 && ch->ssf.data &&

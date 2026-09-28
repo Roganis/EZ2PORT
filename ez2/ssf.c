@@ -77,6 +77,39 @@ size_t ez2_ssf_frames(const ez2_ssf *s)
     return s->data_bytes / (size_t)s->block_align;
 }
 
+float ez2_ssf_sample(const ez2_ssf *s, size_t frame, int channel)
+{
+    const unsigned char *p;
+    int w = s->bits / 8;
+
+    if (channel < 0 || channel >= s->channels)
+        channel = 0;
+    p = s->data + frame * (size_t)s->block_align + (size_t)channel * (size_t)w;
+    switch (s->bits) {
+    case 8:
+        return (float)((int)p[0] - 128) / 128.0f;
+    case 16:
+        return (float)(short)(unsigned short)(p[0] | (p[1] << 8)) / 32768.0f;
+    case 24: {
+        long v = (long)p[0] | ((long)p[1] << 8) | ((long)p[2] << 16);
+
+        if (v & 0x800000L)
+            v -= 0x1000000L;
+        return (float)v / 8388608.0f;
+    }
+    case 32: {
+        unsigned long u = (unsigned long)p[0] | ((unsigned long)p[1] << 8) |
+                          ((unsigned long)p[2] << 16) |
+                          ((unsigned long)p[3] << 24);
+        double v = u >= 0x80000000UL ? (double)u - 4294967296.0 : (double)u;
+
+        return (float)(v / 2147483648.0);
+    }
+    default:
+        return 0.0f;
+    }
+}
+
 double ez2_ssf_seconds(const ez2_ssf *s)
 {
     if (s->sample_rate <= 0)

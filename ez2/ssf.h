@@ -72,6 +72,16 @@ double ez2_ssf_seconds(const ez2_ssf *s);
  */
 size_t ez2_ssf_src_frame(size_t out_frame, int sample_rate, int out_rate);
 
+/* One channel of one source frame, scaled to -1..1, for every width the
+ * parser accepts. An .ssf header is a WAVEFORMATEX with no format tag worth
+ * the name, so every width is integer PCM, and 8-bit is UNSIGNED with 0x80
+ * as silence - which is how readSsfHeader @0x40cdf0 hands it to DirectSound.
+ * Both mixers read through this: the live one had skipped every sample that
+ * was not 16-bit, and four shipped keysounds are 8-bit
+ * (9rendevu/2-m52_h.ssf, 8disease/so_107, so_111, so_112). A channel past
+ * the sample's own reads channel 0, so a mono sample feeds both sides. */
+float  ez2_ssf_sample(const ez2_ssf *s, size_t frame, int channel);
+
 /* 1 when `out_frame` is past the end of a `frames`-long sample. */
 int    ez2_ssf_at_end(size_t out_frame, size_t frames,
                       int sample_rate, int out_rate);

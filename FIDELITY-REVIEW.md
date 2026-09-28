@@ -88,8 +88,13 @@ those 13 and none of the 13 held out (`EZ2_TRACE_VOICES=1` shows it).
   not two). `tools/ez2render.c`, the offline renderer, still mixes the old
   way.
 
-- **A4. 8-bit .ssf is silent** (4 files: `9rendevu/2-m52_h.ssf`, three in
-  `8disease`); the mixer skips `bits != 16`.
+- **A4 FIXED 2026-09-28. 8-bit .ssf played silent** (4 files:
+  `9rendevu/2-m52_h.ssf`, three in `8disease`): both mixers skipped
+  `bits != 16`. `ez2_ssf_sample` now reads every width the parser takes -
+  8-bit UNSIGNED (0x80 silence, as DirectSound takes the WAVEFORMATEX
+  readSsfHeader @0x40cdf0 hands it), 16/24/32 signed - and the live mixer
+  and `ez2render` both read through it. `test_audio`: each width, and the
+  shipped 8-bit file has signal.
 - **A5 (low).** The keysound's nearest-note pick uses the frame clock, not the
   original's `max(clock - 5, 1)` ticks (0x40f450); `.ezi` duplicates keep the
   first entry where `loadEZI` @0x411090 keeps the last (one shipped file).
@@ -102,13 +107,21 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
 
 ### Chart and time
 
-- **C1. The shuffles and their hold rules use a tick 4x too coarse.** The game
-  rescales records x4 at load (`EzChart::getState` @0x411b80, setState
-  @0x411cd0). SRANDOM/HRANDOM slice at `f34c/4` = 12 .ez ticks (the port: 48);
-  PS at 384 (the port: 1536); the hold veto's +8 slack is 2 .ez ticks; Catch's
-  trim (`>= 0x1e` by `0x12`) is in game ticks. `test_noteorder.c` pins the
-  wrong unit. *Left: changes every shuffled layout; PORT-DELTAS 13/14 should be
-  re-opened with this.*
+- **C1 FIXED 2026-09-28. The shuffles and their hold rules used a tick 4x
+  too coarse.** The game rescales records x4 at load (`EzChart::setState`
+  @0x411cd0 -> `rescale` @0x411c10, `tpb = hdrC[2] * 4`), and m4246d0
+  @0x4246d0 dispatches the options only after that load, so every shuffle
+  constant is a GAME tick. `ez2/noteorder.c` now reads each record as rescale
+  leaves it (start x4, a hold's width x4, a tap's 0/6 unscaled): SRANDOM/
+  HRANDOM slice a quarter beat (12 chart ticks, was 48), PS eight beats
+  (384, was 1536), the hold veto's +8 slack is 2 chart ticks, and the
+  ScratchMix/Catch trim (`>= 0x1e` by `0x12`) now catches holds of length 8+
+  - it used to need 30 - and takes 4.5 chart ticks, stored as length - 5
+  (instalment counts exact; tail 2 game ticks early; never falls to a tap).
+  The GF and Catch copies read their own tpb (f318, f334), set the same way.
+  `test_noteorder`'s veto and trim cells were rewritten in game ticks, and a
+  new slice test shows lane changes on 12-tick edges only. PORT-DELTAS 13/14
+  (decomp side) should record the unit.
 - **C2. CV2 StreetMix1st (`g_mixStyle == 7`) is not modelled on the play
   screen**: the port's `g_mix_style` is the panel cycler, not the CV2
   sub-kind. The READY count plays where `BattleMode::update` @0x41c8e0 skips

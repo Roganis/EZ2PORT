@@ -73,6 +73,82 @@ static void test_ssf(void)
           "duration is frames over sample rate");
 }
 
+/* ONE READER FOR EVERY WIDTH (ez2_ssf_sample). The mixers used to skip all
+ * but 16-bit, and four shipped keysounds are 8-bit - silent in the port and
+ * not on the cabinet, where readSsfHeader @0x40cdf0 hands the header to
+ * DirectSound as a WAVEFORMATEX and 8-bit PCM is UNSIGNED. */
+static void test_ssf_widths(void)
+{
+    ez2_ssf s;
+
+    memset(buf, 0, sizeof buf);
+    put_ssf_header(1, 22050, 8, 3);
+    buf[18] = 0x80; buf[19] = 0xff; buf[20] = 0x00;
+    check(ez2_ssf_parse(buf, 18 + 3, &s) == EZ2_SSF_OK && s.bits == 8,
+          "an 8-bit mono .ssf parses");
+    check(ez2_ssf_sample(&s, 0, 0) == 0.0f,
+          "8-bit is unsigned: 0x80 is silence");
+    check(ez2_ssf_sample(&s, 1, 0) == 127.0f / 128.0f &&
+          ez2_ssf_sample(&s, 2, 0) == -1.0f,
+          "0xff is +127/128 and 0x00 is -1");
+    check(ez2_ssf_sample(&s, 1, 1) == ez2_ssf_sample(&s, 1, 0),
+          "a mono sample feeds the right side from channel 0");
+
+    memset(buf, 0, sizeof buf);
+    put_ssf_header(2, 44100, 16, 4);
+    buf[18] = 0x00; buf[19] = 0x40;          /* left  +16384 */
+    buf[20] = 0x00; buf[21] = 0x80;          /* right -32768 */
+    check(ez2_ssf_parse(buf, 18 + 4, &s) == EZ2_SSF_OK &&
+          ez2_ssf_sample(&s, 0, 0) == 0.5f && ez2_ssf_sample(&s, 0, 1) == -1.0f,
+          "16-bit is signed little-endian, by channel");
+
+    memset(buf, 0, sizeof buf);
+    put_ssf_header(1, 44100, 24, 6);
+    buf[18] = 0x00; buf[19] = 0x00; buf[20] = 0xc0;   /* -0.5 */
+    buf[21] = 0x00; buf[22] = 0x00; buf[23] = 0x40;   /* +0.5 */
+    check(ez2_ssf_parse(buf, 18 + 6, &s) == EZ2_SSF_OK &&
+          ez2_ssf_sample(&s, 0, 0) == -0.5f && ez2_ssf_sample(&s, 1, 0) == 0.5f,
+          "24-bit is sign-extended from its third byte");
+
+    memset(buf, 0, sizeof buf);
+    put_ssf_header(1, 44100, 32, 4);
+    buf[21] = 0xc0;                                   /* -0.5 */
+    check(ez2_ssf_parse(buf, 18 + 4, &s) == EZ2_SSF_OK &&
+          ez2_ssf_sample(&s, 0, 0) == -0.5f,
+          "32-bit is signed integer PCM, not float");
+
+    /* The shipped one, when the tree is here. */
+    {
+        const char *root = getenv("EZ2_ROOT");
+        char path[1024];
+        FILE *f;
+
+        if (root) {
+            static unsigned char big[1 << 22];
+            size_t n, i, frames;
+            float peak = 0.0f;
+
+            snprintf(path, sizeof path, "%s/sound/9rendevu/2-m52_h.ssf", root);
+            f = fopen(path, "rb");
+            if (f) {
+                n = fread(big, 1, sizeof big, f);
+                fclose(f);
+                if (ez2_ssf_parse(big, n, &s) == EZ2_SSF_OK) {
+                    frames = ez2_ssf_frames(&s);
+                    for (i = 0; i < frames; i++) {
+                        float v = ez2_ssf_sample(&s, i, 0);
+                        if (v < 0) v = -v;
+                        if (v > peak) peak = v;
+                    }
+                }
+                check(s.bits == 8 && peak > 0.1f,
+                      "9rendevu/2-m52_h.ssf, a shipped 8-bit keysound, has "
+                      "signal to play");
+            }
+        }
+    }
+}
+
 /* There is no magic number, so the header validates itself through its two
  * REDUNDANT fields. Both are derivable from the other three, which turns a
  * range check into a real one. These are the shapes that must not pass. */
@@ -468,6 +544,7 @@ int main(void)
 {
     test_src_stepping();
     test_ssf();
+    test_ssf_widths();
     test_ssf_rejection();
     test_wav_to_ssf();
     test_ezi_basic();
