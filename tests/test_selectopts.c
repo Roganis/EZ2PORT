@@ -100,12 +100,35 @@ static void test_fx3_hold(void)
           "handlers have no heldFor(8)");
 }
 
+/* U6 - CV2's tail rules run every tick (0x442672..0x4426c8). */
+static void test_cv2_tick(void)
+{
+    int speed, note;
+
+    speed = 1; note = 1;
+    check(ez2_cv2_opts_tick(3, 1, &speed, &note) && speed == 2 && note == 1,
+          "scrolling onto 11ambit lifts a speed of 1 to 2 with no press");
+    speed = 5; note = 1;
+    check(ez2_cv2_opts_tick(8, 0, &speed, &note) && note == 0 && speed == 5,
+          "sub-mode 8 forces the note skin to 0");
+    speed = 5; note = 0;
+    check(ez2_cv2_opts_tick(7, 0, &speed, &note) && speed == 0,
+          "StreetMix1st drops a speed off its four stops to 0");
+    speed = 6; note = 1;
+    check(!ez2_cv2_opts_tick(7, 0, &speed, &note) && speed == 6 && note == 1,
+          "and keeps 6 - nothing changes, nothing to redraw");
+    speed = 1; note = 0;
+    check(ez2_cv2_opts_tick(7, 1, &speed, &note) && speed == 2,
+          "in order: 11ambit's floor first, then the kind-7 stops (2 is one)");
+}
+
 int main(void)
 {
     test_scratch_keys();
     test_scratch_rings();
     test_keys_modes_unchanged();
     test_fx3_hold();
+    test_cv2_tick();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

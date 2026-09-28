@@ -925,6 +925,51 @@ static void test_hold_payout(void)
     check(ez2_score_hold_pending(&c) == 4, "and a lane off the end changes nothing");
 }
 
+/* J1 - the wrong-key rule, m4265b0 @0x4265b0 through EzChart::search
+ * @0x412020 with filter 1 (NoteConvert @0x410ef0 gives every note, tap or
+ * hold, record kind 1). */
+typedef struct { int track; double start, win; } stray_rec;
+
+static int stray_get(const void *ctx, int i, int *track, double *start,
+                     double *win)
+{
+    const stray_rec *r = (const stray_rec *)ctx;
+
+    if (r[i].track < 0)
+        return 0;
+    *track = r[i].track;
+    *start = r[i].start;
+    *win   = r[i].win;
+    return 1;
+}
+
+static void test_wrong_key(void)
+{
+    /* track 11's note at 1000 ms is a LONG NOTE's head - the list carries
+     * no length because the rule never reads one. */
+    static const stray_rec notes[] = {
+        { 11, 1000.0, 50.0 }, { 10, 2000.0, 50.0 }, { -1, 0, 0 }
+    };
+    static const int group[] = { 10, 11, 12, 13, 14 };
+
+    check(ez2_judge_stray(stray_get, notes, 10, group, 5, 1010.0, 50.0),
+          "a stray press beside a long note's head is a FAIL: filter 1 is "
+          "the note kind, holds included (the port skipped them)");
+    check(!ez2_judge_stray(stray_get, notes, 11, group, 5, 1010.0, 50.0),
+          "the pressed track's own note is skipped (`id == i`)");
+    check(!ez2_judge_stray(stray_get, notes, 10, group, 5, 1050.0, 50.0) &&
+          !ez2_judge_stray(stray_get, notes, 10, group, 5, 950.0, 50.0),
+          "the window is open at both ends: `start > now - early`, "
+          "`start < now + late`");
+    check(ez2_judge_stray(stray_get, notes, 10, group, 5, 951.0, 50.0),
+          "and one tick inside it counts");
+    {
+        static const int other[] = { 12, 13 };
+        check(!ez2_judge_stray(stray_get, notes, 12, other, 2, 1010.0, 50.0),
+              "a track outside the JudgmentLink group never counts");
+    }
+}
+
 int main(void)
 {
     test_hold_payout();
@@ -948,6 +993,7 @@ int main(void)
     test_song_ini_defaults();
     test_ini_modifiers();
     test_long_notes();
+    test_wrong_key();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

@@ -1133,7 +1133,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     static const int kCode0[] = { 6, 7, 8, 9, -1 };
     static const int kCode1[] = { 6, 7, 6, 7, -1 };
     const int *codes[2];
-    int cmdbuf[20], cmdlen = 0, cmddone[2] = { 0, 0 };
+    int cmdbuf[20], cmdlen = 0;
 
     codes[0] = kCode0;
     codes[1] = kCode1;
@@ -1520,7 +1520,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             /* The code pad rides every key press: KEY1..KEY7 feed the
              * stream as cab codes 6..12 (m44c690's matcher, transcribed -
              * any prefix keeps the stream, a full match at the terminator
-             * fires once, no prefix restarts from this key alone). */
+             * fires - every time - no prefix restarts from this key alone). */
             /* clearCommand @0x44c7f0 walks g_modeSelectKeys = {10..14,
              * 18..22, 6..9}: the white keys feed the stream too, and since
              * the pads hold only effector codes a white key breaks it
@@ -1549,8 +1549,11 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                         }
                     if (pre) {
                         keep = 1;
-                        if (codes[ci2][cmdlen] == -1 && !cmddone[ci2]) {
-                            cmddone[ci2] = 1;
+                        /* m44c690 tests `cmdDone[i] == 0`, but nothing
+                         * in the binary ever writes it (its one access is
+                         * the read at 0x44c723), so a code entered again
+                         * fires again - the port latched it. */
+                        if (codes[ci2][cmdlen] == -1) {
                             if (snd_hidden) {
                                 ezSoundStop(snd_hidden);
                                 ezSoundPlay(snd_hidden, 0);

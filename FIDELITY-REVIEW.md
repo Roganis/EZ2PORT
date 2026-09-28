@@ -145,9 +145,13 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
 
 ### Judgement
 
-- **J1 (plausible, high).** The wrong-key FAIL ignores long-note heads: the
-  `begin(id, now, 1|2, 1)` calls in `m4265b0` pass a *search mode*, not a hit
-  kind (`EzChart::search` @0x412020), so holds count. play.c skips them.
+- **J1 FIXED 2026-09-28. The wrong-key FAIL ignored long-note heads.** The
+  `begin(id, now, 1|2, 1)` calls in `m4265b0` are `EzChart::search`
+  @0x412020 with mode 1/2 (first after now / last at-or-before) and filter
+  1, and the filter is the record's byte 4, which NoteConvert @0x410ef0 sets
+  to 1 for every on-disk note, tap or hold. play.c skipped holds, and
+  counted a note exactly on the window's edge (the bounds are strict).
+  `ez2_judge_stray` in score.[ch]; `test_score`'s wrong-key cases.
 - **J2.** ALL COMBO is `maxCombo == notes` (radio: `GOOD+COOL+KOOL == notes`),
   `resultctor.cpp:1180-1225`; the port tests MISS == FAIL == 0, which differs
   on a kind-6 hold with a GOOD head.
@@ -225,8 +229,16 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
   layout (not re-read arm by arm here; EZ2CATCH has its own tables and is
   likely wrong the same way). 2P's panel is the port's own and keeps the
   keys layout. Nothing reads the switch or 4D yet, as with the fader.
-- **U6 (low).** START can back out of the timeout's difficulty page; CV2's
-  per-tick option rules apply only on a press; a hidden code fires once.
+- **U6 FIXED 2026-09-28.** Three small ones. START backed out of the
+  difficulty page the timeout forced: `m444ae0` backs out only `if
+  (f_bfd48 != 0)`, and the port's back-out put it straight back on the page
+  the next frame with DECIDE replayed and the 30-tick gate reset. CV2's
+  tail rules (11ambit's speed floor of 2, sub-mode 8's note skin 0,
+  StreetMix1st's 0/2/6/10 stops; 0x442672..0x4426c8) run every tick for the
+  cursor song, not only on a press - `ez2_cv2_opts_tick`. And a mode-select
+  hidden code fires every time it is entered: `m44c690` tests `cmdDone[i]`,
+  but its only access in the binary is that read (0x44c723); the port
+  latched it.
 
 ### Backgrounds
 
@@ -242,8 +254,8 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
   pull the rule into `ez2/` as a pure function, test it with values read from
   the original (F4's `ez2_mode_duo_intro`, F6's `ez2_score_gauge_over`) -
   should be applied to: the release stop (A3), the keysound pick (A5), the
-  tier clamp (U4), the pager, the preview dwell (U2), ALL COMBO (J2), the
-  wrong-key rule (J1), the READY-count gate (C2).
+  tier clamp (U4, done), the pager, the preview dwell (U2, done), ALL COMBO (J2), the
+  wrong-key rule (J1, done), the READY-count gate (C2).
 - **Tautological tests** - asserting the port's own output rather than the
   original's: `test_selectwheel.c`'s dwell (one per tick) and its scratch
   direction; `test_noteorder.c`'s veto/trim cells (C1); `test_testmenu.c`'s

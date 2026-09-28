@@ -988,6 +988,24 @@ void cv2_fx_press(SelectState *st, int which, int kind, const char *name)
     cv2_fx_stamp(st);
 }
 
+/* inputCV2Mix's tail, every tick for the cursor song (ez2_cv2_opts_tick):
+ * scrolling onto 11ambit, a sub-mode 8 or a StreetMix1st song corrects the
+ * dials with no press. The port used to apply these only in cv2_fx_press. */
+void cv2_fx_tick(SelectState *st, const ez2_songdb *db)
+{
+    const ez2_song_entry *e;
+    char stem[160];
+
+    if (st->cursor < 0 || st->cursor >= db->count)
+        return;
+    e = &db->entries[st->cursor];
+    snprintf(stem, sizeof stem, "%s", e->name[0] ? e->name : e->key);
+    strip_variant(stem);
+    if (ez2_cv2_opts_tick(e->kind, strcasecmp(stem, "11ambit") == 0,
+                          &st->cv2_speed, &st->cv2_note))
+        cv2_fx_stamp(st);
+}
+
 /* PUT THE TABLE IN THE WHEEL'S ORDER. The game builds its entry array from
  * `stage.ini`'s ALLSONG and looks each song's metadata up in `song.bin`
  * (SongSelectDirector's ctor @0x435390, ../../src/songselectctor.cpp:432);
@@ -2993,6 +3011,8 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
          * difficulty page; both return with the option panel up. */
         if (st->opt_page == 0)
             select_tier_tick(st);
+        if (cv2m)
+            cv2_fx_tick(st, db);
         st->disccur_frame++;
         ezBeginFrame();
         fill_screen(0xff101018);
@@ -3781,7 +3801,12 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                  * (P2) backs out to state 4". On the wheel START is only a
                  * GATE in the original - inputRubyMix refuses the
                  * difficulty-open while it is down - so it opens nothing. */
-                if (phase == 1 && !picked) {
+                /* ONLY WHILE THE CLOCK HAS TIME ON IT: m444ae0 backs out
+                 * `if (f_bfd48 != 0)`, and the timeout that forced this
+                 * page zeroed it. The port backed out anyway, and the
+                 * zeroed clock put it straight back on the page the next
+                 * frame - DECIDE again, the 30-tick gate reset. */
+                if (phase == 1 && !picked && secs != 0) {
                     phase = 0;
                     st->rank_on = 0;      /* m444ae0's back-out: g_1b2eb74 = 0 */
                 }

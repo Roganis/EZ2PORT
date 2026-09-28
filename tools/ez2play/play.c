@@ -476,6 +476,21 @@ static int lane_pan_pos(int lane)
     return g_lane_player[lane] ? 0x7f : 0;
 }
 
+/* The wrong-key walk's view of the notes (ez2_judge_stray): a note's start
+ * and its widest window, `miss_ticks` judge ticks at its own tempo. */
+static int stray_note(const void *ctx, int i, int *track, double *start_ms,
+                      double *win_ms)
+{
+    const ez2_song_ini *ini = (const ez2_song_ini *)ctx;
+
+    if (i < 0 || i >= g_note_count)
+        return 0;
+    *track    = g_notes[i].track;
+    *start_ms = g_notes[i].time_ms;
+    *win_ms   = (double)ini->miss_ticks * g_notes[i].tick_ms_size;
+    return 1;
+}
+
 /* THE ORIGINAL'S OPTION PANEL, drawn for ONE player.
  *
  * EffectPanel.str with its four value cells bound to that player's counters.
@@ -3005,9 +3020,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                  * descriptor's JudgmentLink groups with this one (5keymix:
                  * all five keys) and answers 1 - grade 2, a FAIL committed
                  * to the lane, combo broken and the .ini's Miss rate taken -
-                 * when any of them has a plain hit inside the window
-                 * (m4265b0 @0x4265b0: a hit starting before now + late, or
-                 * at/after now - early; whether it was already hit is not
+                 * when any of them has a NOTE inside the window
+                 * (m4265b0 @0x4265b0: one starting before now + late, or
+                 * after now - early; whether it was already hit is not
                  * asked). So mashing every key through a dense chart FAILs
                  * once per wrong press near a note, which the port did not
                  * do: "I can still cheese through Bedlam level 16 by
@@ -3029,19 +3044,13 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                                     break;
                                 }
                     }
-                    for (j = 0; grp && !hit && j < g_note_count; j++) {
-                        PlayNote *p = &g_notes[j];
-                        double dt, win;
-
-                        if (p->track == my_track || p->hold_ticks)
-                            continue;              /* plain hits only (kind 1) */
-                        dt = press - p->time_ms;
-                        if (dt < -miss_window_ms) break;       /* sorted by time */
-                        win = (double)ini.miss_ticks * p->tick_ms_size;
-                        if (dt > win || dt < -win) continue;
-                        for (k = 0; k < gn; k++)
-                            if (grp[k] == p->track) { hit = 1; break; }
-                    }
+                    /* Every NOTE counts, long-note heads too (J1 - the
+                     * port used to skip holds, reading search's filter 1
+                     * as "a tap"; it is the record kind NoteConvert gives
+                     * every note). ez2_judge_stray is the rule. */
+                    if (grp)
+                        hit = ez2_judge_stray(stray_note, &ini, my_track,
+                                              grp, gn, press, miss_window_ms);
                     if (hit) {
                         ez2_score_apply(duo && lane_player[lane] ? &sc2 : &sc,
                                         EZ2_J_FAIL, &ini);
