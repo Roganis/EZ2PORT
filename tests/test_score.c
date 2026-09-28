@@ -525,6 +525,54 @@ static void test_game_over_rule(void)
           "and no players is not");
 }
 
+/* The gauge-over's counter is the RUN OF COMBO BREAKS (g_1b5f19c): +1 per
+ * flagged break @0x42e720, 0 on every flagged combo increment @0x42e78d, and
+ * Panel::m429170 raises only on a dead panel with the run at >= 50
+ * (0x429322). The oracle's --breaks arm checks the same counter against the
+ * original's own sink; this is the part that runs without the VC toolchain. */
+static void test_gauge_over_run(void)
+{
+    ez2_song_ini ini;
+    ez2_score s;
+    int i;
+
+    ez2_song_ini_defaults(&ini);
+    ez2_score_init(&s, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    for (i = 0; i < 40; i++)
+        ez2_score_apply(&s, EZ2_J_MISS, &ini);
+    check(s.failed && s.break_run == 40 && !ez2_score_gauge_over(&s),
+          "a gauge dead after forty misses is not yet over: the run is 40");
+    ez2_score_apply(&s, EZ2_J_KOOL, &ini);
+    check(s.break_run == 0,
+          "a note landed after the death zeroes the run - the dead player "
+          "plays on");
+    for (i = 0; i < 49; i++)
+        ez2_score_apply(&s, i & 1 ? EZ2_J_FAIL : EZ2_J_MISS, &ini);
+    check(!ez2_score_gauge_over(&s), "49 breaks in a row: still playing");
+    ez2_score_apply(&s, EZ2_J_FAIL, &ini);
+    check(ez2_score_gauge_over(&s),
+          "the 50th, of either failing grade, raises the gauge-over");
+    ez2_score_commit(&s, EZ2_J_KOOL, 1, 0, &ini);
+    check(s.break_run == 50, "a zero-flag hit does not reset the run");
+
+    /* RubyMix: `g_modeIndex == 1` zeroes the run while the latch is clear. */
+    ez2_score_init(&s, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    s.ruby = 1;
+    for (i = 0; i < 40; i++)
+        ez2_score_apply(&s, EZ2_J_MISS, &ini);
+    check(s.failed && s.break_run < 40,
+          "under RubyMix the run only starts counting at the death "
+          "(0x42e710), so forty misses from full leave it short");
+
+    /* CV2: a GOOD neither builds the combo nor resets the run. */
+    ez2_score_init(&s, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
+    ez2_score_set_model(&s, EZ2_SCORE_CV2);
+    for (i = 0; i < 5; i++)
+        ez2_score_apply(&s, EZ2_J_MISS, &ini);
+    ez2_score_apply(&s, EZ2_J_GOOD, &ini);
+    check(s.break_run == 5, "CV2's GOOD leaves the run alone (@0x42e6a7)");
+}
+
 static void test_rank_ladders(void)
 {
     check(ez2_score_rank(100.0) == 10 && ez2_score_rank(99.9) == 9,
@@ -894,6 +942,7 @@ int main(void)
     test_cv2_model();
     test_keys_alt_model();
     test_game_over_rule();
+    test_gauge_over_run();
     test_rank_ladders();
     test_song_ini();
     test_song_ini_defaults();

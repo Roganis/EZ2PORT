@@ -174,8 +174,27 @@ static void test_cv2_submodes(void)
           "table");
 }
 
+/* Which runners give two players the DrawModeIntro between stages: the
+ * five that carry `else if (countListA() >= 2 && g_elemCount <= 1)` in
+ * moderunner.cpp. ClubMix @0x417670, Ez2Catch @0x4160e0 and SpaceMix
+ * @0x417850 only run it after a first-stage death. */
+static void test_duo_intro(void)
+{
+    check(ez2_mode_duo_intro(EZ2_MODE_5KEY) && ez2_mode_duo_intro(EZ2_MODE_7STREET) &&
+          ez2_mode_duo_intro(EZ2_MODE_STREET) && ez2_mode_duo_intro(EZ2_MODE_RUBY) &&
+          ez2_mode_duo_intro(EZ2_MODE_SCRATCH),
+          "5Key, 7Street, Street, Ruby and Scratch show two players the intro");
+    check(!ez2_mode_duo_intro(EZ2_MODE_CLUB) && !ez2_mode_duo_intro(EZ2_MODE_CATCH) &&
+          !ez2_mode_duo_intro(EZ2_MODE_SPACE),
+          "ClubMix, Ez2Catch and SpaceMix do not");
+    check(!ez2_mode_duo_intro(EZ2_MODE_RADIO) && !ez2_mode_duo_intro(EZ2_MODE_CV2) &&
+          !ez2_mode_duo_intro(EZ2_MODE_UNKNOWN),
+          "nor do the radio modes, CV2 or an unknown mode");
+}
+
 int main(void)
 {
+    test_duo_intro();
     test_cv2_submodes();
     test_filename_parse();
     test_track_roles();

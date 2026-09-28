@@ -305,9 +305,50 @@ static void test_tempo(void)
     check(ez2_tempo_build(0, &t) < 0, "a null chart is refused");
 }
 
+/* A tempo WARP: 5radiomix1p-12yog-piu.ez jumps to 999999 BPM over ticks
+ * 3864..4632 with no notes inside. setSpeed @0x40f5c0 takes the value with no
+ * clamp (step = 60000 / ((tpm/4) * bpm) ms a tick) and advance @0x4146a0 runs
+ * the span's ticks in under a millisecond; the port used to drop every change
+ * above 1000 BPM and play the span as 4.8 s of silence. */
+static void test_tempo_warp(void)
+{
+    ez2_chart c;
+    ez2_track tr;
+    ez2_note n[2];
+    ez2_tempo t;
+    double a, b;
+
+    memset(&c, 0, sizeof c);
+    memset(&tr, 0, sizeof tr);
+    memset(n, 0, sizeof n);
+    c.bpm = 200.0f;
+    c.ticks_per_measure = 192;
+    n[0].type = EZ2_NOTE_BPM; n[0].tick = 3864; n[0].bpm = 999999.0f;
+    n[1].type = EZ2_NOTE_BPM; n[1].tick = 4632; n[1].bpm = 200.0f;
+    tr.note_count = 2;
+    tr.notes = n;
+    c.track_count = 1;
+    c.tracks = &tr;
+
+    check(ez2_tempo_build(&c, &t) == EZ2_CHART_OK && t.count == 3,
+          "a 999999 BPM change is kept in the tempo map");
+    a = ez2_tempo_ms(&t, 3864, 192);
+    b = ez2_tempo_ms(&t, 4632, 192);
+    /* 768 ticks at 48 a beat = 16 beats; 16 * 60000 / 999999 = 0.96 ms */
+    check(b - a > 0.95 && b - a < 0.97,
+          "and its 768 ticks pass in 0.96 ms, not 4800");
+    check(a > 3864.0 * 60000.0 / (48.0 * 200.0) - 0.01 &&
+          a < 3864.0 * 60000.0 / (48.0 * 200.0) + 0.01,
+          "while the time up to the warp is unchanged");
+    check(ez2_tempo_tick_at_ms_f(&t, a + 1.0, 192) >= 4632.0,
+          "one millisecond after the warp starts, the clock is past it");
+    ez2_tempo_free(&t);
+}
+
 int main(void)
 {
     test_tempo();
+    test_tempo_warp();
     test_record_sizes();
     test_v8_note();
     test_v6_note();

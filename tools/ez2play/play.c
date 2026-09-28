@@ -1096,15 +1096,15 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     int end_ramp = 0;                 /* the end-of-round fade's tick count */
     /* THE GAUGE-OVER RAMP. An empty gauge does not stop the stage at once:
      * Panel::m429170 @0x429170 latches b118 when the filled-segment count
-     * reaches zero and raises the gauge-over flag g_1b2eba4 once the stage
-     * is past fifty ticks of g_1b5f19c (a stage-AGE counter - m420570
-     * @0x420570 uses the same fifty as a start-up guard, so it is not a
-     * grace period). update2 @0x4249e0 then ramps g_1b2e898 one a tick and
-     * at 0x78 - 120 - fires the leave and clears the flag. The port let a
-     * dead gauge play the chart out to its last note. */
-    int dead_ticks = 0;               /* the stage's own age, in 60 Hz ticks */
+     * reaches zero and raises the gauge-over flag g_1b2eba4 once g_1b5f19c
+     * reaches fifty (0x429322). g_1b5f19c is NOT the stage's age, as this
+     * file once read it: the sink @0x42e620 adds one per combo break
+     * (0x42e720) and zeroes it on every combo increment (0x42e78d) - it is
+     * the RUN of breaks, ez2_score.break_run, and the oracle's --breaks arm
+     * checks it against the original's own sink. So a dead player who keeps
+     * landing notes plays on. update2 @0x4249e0 then ramps g_1b2e898 one a
+     * tick and at 0x78 - 120 - fires the leave and clears the flag. */
     int dead_ramp = -1;               /* -1 until the gauge-over is raised */
-    long dead_breaks_at = -1;         /* MISS+FAIL count when the gauge died */
     /* Effector6thStyle::update2 @0x41e620 plays System\GaugeOver\GaugeOver
      * .wav on the ramp's FIRST tick (`g_1b2e898 == 1`), and in RubyMix
      * alone update @0x41d920 draws GaugeOver.str over the field while the
@@ -1541,7 +1541,12 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                    "(its cycler skips that value); applying it anyway\n",
                    ez2_mode_name(id.mode),
                    ez2_order_option_name((ez2_order_option)po[0].order));
-        ez2_rng_seed(&orng, po[0].order_seed_set ? po[0].order_seed : 1u);
+        /* The original shuffles from the CRT's process-wide rand(), seeded
+         * srand(time(0)) in EZ2AC's ctor @0x414ea0 - so RANDOM is a fresh
+         * layout every play. A fixed seed made it one memorisable layout per
+         * chart; --order-seed still pins one for tests and scripts. */
+        ez2_rng_seed(&orng, po[0].order_seed_set ? po[0].order_seed
+                                                  : (unsigned)time(0));
         swaps = ez2_note_order_apply_option(&chart, &lm,
                                             (ez2_order_option)po[0].order,
                                             id.mode, &orng);
@@ -1561,8 +1566,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     if (ini_text) ez2_song_ini_parse((const char *)ini_text, n, &ini);
     else          ez2_song_ini_defaults(&ini);
     /* The game judges with the file's windows PLUS 3 ticks (@0x430793), never
-     * with the raw ones. Normal mode, so +3. */
-    ez2_song_ini_apply_judge_widening(&ini, 0);
+     * with the raw ones - or plus ONE under CV2Mix: the test at 0x43078d is
+     * g_1b2eb6c, the flag runCv2Mix @0x417a30 raises, against a zeroed edi. */
+    ez2_song_ini_apply_judge_widening(&ini, id.mode == EZ2_MODE_CV2);
     /* And the gauge rates get the director's per-mode adjustments before
      * anything reads them: 14-key bonus, catch's GOOD zero (@0x4206e0 /
      * @0x46c2b0 - PORT-DELTAS finding 15). The mode is the SELECTED one, so a
@@ -2078,6 +2084,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         ez2_score_set_model(&sc, EZ2_SCORE_CV2);
         ez2_score_set_model(&sc2, EZ2_SCORE_CV2);
     }
+    /* g_modeIndex == 1: RubyMix's break run waits for the game-over latch
+     * (0x42e710) - see ez2_score.break_run. */
+    sc.ruby = sc2.ruby = (id.mode == EZ2_MODE_RUBY);
     memset(lane_down, 0, sizeof lane_down);
 
     printf("%s\n  %s %s, %d lanes, %ld notes, %d backing  (%s)\n", chart_path,
@@ -3185,37 +3194,29 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         tick_prev = tick;
 
         /* THE GAUGE OVER, before the end-of-song gate: a stage that dies
-         * does not reach its last note. In a TWO-UP game the ramp does not
-         * run at all - update2 gates it `countListA() != 2` - and the sink's
-         * own raise (checkBothPlayers @0x42e83e, which the oracle checks)
-         * only fires when BOTH sides are down, so the port asks for both. */
-        dead_ticks += dticks;
-        /* WHETHER A DEAD GAUGE ENDS THE STAGE is m420570 @0x420570's
-         * decision (../../src/ez2djfinish.cpp), arm by arm: under CV2
-         * always; in RubyMix only once fifty combo breaks have run up
-         * since the death (the sink zeroes g_1b5f19c on every break while
-         * the latch is clear, so the count starts at the death); with two
-         * players never through this path; and in the FIRST element of
-         * the credit (`g_elemCount == 0`) not at all - the stage plays to
-         * its last note, the sink's g_1b2ea34 marks the first-stage death
-         * and the session goes on to the mode intro and the next select
-         * with no result (ez2/session.c). Measured against the running
-         * original (tools/oracle, silent3, 2026-09-08): stage 1 played all
-         * 8178 frames on a gauge dead at its 21st miss, stage 2 left 120
-         * ticks after its own death. The port used to leave on either. */
-        if (dead_ramp < 0 &&
-            (duo ? (sc.failed && sc2.failed) : sc.failed != 0)) {
-            long breaks = sc.counts[EZ2_J_MISS] + sc.counts[EZ2_J_FAIL];
-            if (dead_breaks_at < 0)
-                dead_breaks_at = breaks;
+         * does not reach its last note.
+         *
+         * WHETHER A DEAD GAUGE ENDS THE STAGE is m420570 @0x420570's
+         * decision (../../src/ez2djfinish.cpp) around Panel::m429170's raise,
+         * arm by arm: under CV2 always; in a TWO-UP game never - update2
+         * @0x4249e0 gates the ramp and the leave on `countListA() != 2`
+         * (0x424f9b, 0x425049), and m429170 returns early with two players;
+         * in the FIRST element of the credit (`g_elemCount == 0`) not at all
+         * - the stage plays to its last note, the sink's g_1b2ea34 marks the
+         * first-stage death and the session goes on to the mode intro and
+         * the next select with no result (ez2/session.c); otherwise once the
+         * dead panel has seen fifty combo breaks IN A ROW
+         * (ez2_score_gauge_over; RubyMix's run only starts at the death).
+         * Measured against the running original (tools/oracle, silent3,
+         * 2026-09-08): stage 1 played all 8178 frames on a gauge dead at its
+         * 21st miss; a silent stage 2 breaks on every note, so there the run
+         * and the old stage-age reading could not be told apart. */
+        if (dead_ramp < 0 && !duo && sc.failed) {
             if (id.mode == EZ2_MODE_CV2)
                 dead_ramp = 0;
-            else if (id.mode == EZ2_MODE_RUBY) {
-                if (breaks - dead_breaks_at >= 50)
-                    dead_ramp = 0;
-            } else if (o->round == 0 && !duo)
+            else if (o->round == 0 && id.mode != EZ2_MODE_RUBY)
                 ;                                 /* the first stage plays on */
-            else if (dead_ticks >= 50)
+            else if (ez2_score_gauge_over(&sc))
                 dead_ramp = 0;
         }
         if (dead_ramp == 0 && dticks > 0 && snd_gaugeover) {
@@ -3305,11 +3306,22 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 ez2_lights_beat(((int)now_tick % b + b) % b < b * 2 / 3);
             }
             scroll_mult_advance(now_tick);
-            if (g_scroll_split)
-                ez2_scroll_tick(&g_scroll[1],
-                                ez2_scroll_target(live_pct2, g_chart_mult));
-            ez2_scroll_tick(&g_scroll[0], ez2_scroll_target(live_pct,
-                                                         g_chart_mult));
+            /* ONCE PER 60 Hz TICK, not once per pass: chaseKeysScrollRate
+             * runs from Panel::update2 @0x429dd0, one call a frame, and this
+             * loop is unpaced (hundreds of passes a second), so a per-pass
+             * chase finished a 370 ms ease in about 30. */
+            {
+                int k;
+
+                for (k = 0; k < dticks; k++) {
+                    if (g_scroll_split)
+                        ez2_scroll_tick(&g_scroll[1],
+                                        ez2_scroll_target(live_pct2,
+                                                          g_chart_mult));
+                    ez2_scroll_tick(&g_scroll[0],
+                                    ez2_scroll_target(live_pct, g_chart_mult));
+                }
+            }
         }
         ez2_skin_set_chart_pos(g_skin, (int)now_tick, chart_beat());
         if (duo && g_skin_p[1])

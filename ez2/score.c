@@ -302,6 +302,7 @@ void ez2_score_commit(ez2_score *s, ez2_judgement j, long count, int flag,
             }
             if (s->combo > s->max_combo)
                 s->max_combo = s->combo;
+            s->break_run = 0;       /* 0x42e78d, after the max update */
         }
         /* By TIER for the keys modes, by COMBO for the other two. The value
          * must be taken AFTER the increment for catch, or a full-combo play
@@ -332,6 +333,12 @@ void ez2_score_commit(ez2_score *s, ez2_judgement j, long count, int flag,
          * is reached only from inside the two `if (flag != 0)` tests. */
         s->combo = 0;
         s->cv2_started = 0;         /* @0x42e6df/@0x42e702 clear f1c0 too */
+        /* 0x42e710: Ruby's run waits for the game-over latch; `failed` is the
+         * latch as it stood before this commit, as g_1b2ea28 is. */
+        if (s->ruby && !s->failed)
+            s->break_run = 0;
+        else
+            s->break_run++;
     }
 
     /* The difficulty scale the original multiplies each delta by
@@ -357,6 +364,11 @@ void ez2_score_commit(ez2_score *s, ez2_judgement j, long count, int flag,
             s->failed = 1;
         }
     }
+}
+
+int ez2_score_gauge_over(const ez2_score *s)
+{
+    return s && s->failed && s->break_run >= 50;
 }
 
 void ez2_score_apply(ez2_score *s, ez2_judgement j, const ez2_song_ini *ini)

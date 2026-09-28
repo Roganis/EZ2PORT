@@ -155,9 +155,8 @@ void ez2_ranking_sort(ez2_ranking *r);
 int  ez2_ranking_save(const char *root, const char *mode_name,
                       const char *song, int tier, const ez2_ranking *r);
 
-/* load -> sort -> place -> insert -> save, in one call. Returns the place
- * 0..4, or -1 if the score did not make the table (in which case nothing is
- * written). `out`, if given, receives the table as it now stands on disk -
+/* load -> sort -> merge -> save, in one call. Returns the place 0..4, or -1
+ * if the score did not make the table (in which case nothing is written). `out`, if given, receives the table as it now stands on disk -
  * or as it stands unchanged when the score missed.
  *
  * This is the port's convenience, not a function the original has: the game
@@ -169,10 +168,8 @@ int  ez2_ranking_submit(const char *root, const char *mode_name,
 /* Where a score would place, 0..4, or -1 if it does not make the table.
  *
  * Ties do not displace - an equal score places BELOW the one already there,
- * so matching third place lands at four. That is a CHOICE, not a finding: the
- * writer side of this file has not been read, so which way the original breaks
- * a tie is unknown. It is the conventional way round and costs nothing to
- * change if the writer ever says otherwise. */
+ * so matching third place lands at four. The writer, RankingDirector::m456b20
+ * @0x456b20, says the same: `if (scores[i] < sc) break` is strict. */
 int  ez2_ranking_place(const ez2_ranking *r, int score);
 
 /* ---- the MODE-WIDE table: system\ranking\ranking_<mode>.bin --------------
@@ -220,6 +217,14 @@ int ez2_mode_ranking_load(const char *root, const char *mode_name,
 
 /* Insert at that place, pushing the rest down and dropping the last. */
 void ez2_ranking_insert(ez2_ranking *r, int place, const char *name, int score);
+
+/* The write's own insert, m456b20 @0x456b20 after its sort: ONE ROW PER NAME.
+ * If `name` (compared as the file stores it, eight bytes space padded) already
+ * holds a score >= `score`, nothing changes and -1 comes back. If it holds a
+ * lower one, that row is the shift floor - the old row is replaced rather than
+ * a stranger pushed off the bottom. Otherwise it is ez2_ranking_insert at
+ * ez2_ranking_place. Returns the place taken, or -1. `r` must be sorted. */
+int  ez2_ranking_merge(ez2_ranking *r, const char *name, int score);
 
 enum ez2_ranking_err {
     EZ2_RANKING_OK     =  0,

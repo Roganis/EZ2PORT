@@ -285,10 +285,71 @@ static void sink_sweep(void)
     }
 }
 
+
+/* ---- THE BREAK RUN - g_1b5f19c, the gauge-over's own counter -------------
+ *
+ * The sink adds one to g_1b5f19c on every flagged combo break (0x42e720) and
+ * zeroes it on every flagged combo increment (0x42e78d); under RubyMix
+ * (g_modeIndex 1) a break ZEROES it until the game-over latch g_1b2ea28 is up.
+ * Panel::m429170 raises the gauge-over only at >= 50 (0x429322), so this
+ * number decides when a dead stage ends. States 0..2 as sink_state, plus 3 =
+ * RubyMix under the plain keys table. m420570 is a stub here, so the latch is
+ * set the way m4204b0 would have it: raised once the gauge is down. */
+static int break_script(struct SinkEvent *ev)
+{
+    int n = 0, i;
+
+    for (i = 0; i < 30; i++) { ev[n].grade = 1; ev[n].count = 1; ev[n++].flag = 1; }
+    for (i = 0; i < 20; i++) { ev[n].grade = 2; ev[n].count = 1; ev[n++].flag = 1; }
+    ev[n].grade = 5; ev[n].count = 1; ev[n++].flag = 1;
+    for (i = 0; i < 49; i++) { ev[n].grade = 1; ev[n].count = 1; ev[n++].flag = 1; }
+    ev[n].grade = 3; ev[n].count = 1; ev[n++].flag = 1;     /* CV2: no reset */
+    for (i = 0; i < 10; i++) { ev[n].grade = 1; ev[n].count = 1; ev[n++].flag = 0; }
+    ev[n].grade = 5; ev[n].count = 1; ev[n++].flag = 0;     /* flag 0: no reset */
+    for (i = 0; i < 55; i++) { ev[n].grade = i & 1 ? 2 : 1; ev[n].count = 1; ev[n++].flag = 1; }
+    ev[n].grade = 4; ev[n].count = 3; ev[n++].flag = 1;
+    ev[n].grade = 1; ev[n].count = 0; ev[n++].flag = 1;     /* count 0: nothing */
+    for (i = 0; i < 5; i++) { ev[n].grade = 2; ev[n].count = 1; ev[n++].flag = 1; }
+    return n;
+}
+
+static void break_sweep(void)
+{
+    static struct SinkEvent ev[256];
+    int n = break_script(ev), state, i;
+    ez2_song_ini ini;
+
+    ez2_song_ini_defaults(&ini);
+    ini.gauge_cool = 0.3f;
+    ini.gauge_kool = 0.3f;
+    ini.gauge_good = 0.2f;
+    ini.gauge_miss = -1.8f;
+    ini.gauge_fail = -4.2f;
+
+    for (state = 0; state < 4; state++) {
+        ez2_score s;
+
+        ez2_score_init(&s, 100.0f, 100.0f);
+        ez2_score_set_model(&s, sink_model(state == 3 ? 0 : state));
+        s.ruby = (state == 3);
+        for (i = 0; i < n; i++) {
+            ez2_score_commit(&s, from_game_grade(ev[i].grade),
+                             ev[i].count, ev[i].flag, &ini);
+            printf("brk %d %d g=%d c=%d f=%d run=%ld combo=%ld dead=%d\n",
+                   state, i, ev[i].grade, ev[i].count, ev[i].flag,
+                   s.break_run, s.combo, s.failed);
+        }
+    }
+}
+
 int main(int argc, char **argv)
 {
     int i;
 
+    if (argc > 1 && strcmp(argv[1], "--breaks") == 0) {
+        break_sweep();
+        return 0;
+    }
     if (argc > 1 && strcmp(argv[1], "--sink") == 0) {
         sink_sweep();
         return 0;

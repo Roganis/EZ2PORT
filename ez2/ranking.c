@@ -172,6 +172,51 @@ void ez2_ranking_insert(ez2_ranking *r, int place, const char *name, int score)
     r->slots[place].score = score;
 }
 
+/* Eight bytes, space padded - how the file holds a name and so how m456b20's
+ * memcmp sees it. */
+static void rank_pad(char out[EZ2_RANK_NAME], const char *name)
+{
+    size_t n = strlen(name);
+
+    if (n > EZ2_RANK_NAME)
+        n = EZ2_RANK_NAME;
+    memset(out, ' ', EZ2_RANK_NAME);
+    memcpy(out, name, n);
+}
+
+int ez2_ranking_merge(ez2_ranking *r, const char *name, int score)
+{
+    char cur[EZ2_RANK_NAME], row[EZ2_RANK_NAME];
+    int i, j, at = EZ2_RANK_SLOTS - 1, already = 0;
+
+    if (r == 0 || name == 0)
+        return -1;
+    rank_pad(cur, name);
+    /* The original's walk, bottom up, so the HIGHEST matching row wins the
+     * floor when a name somehow sits twice. */
+    for (i = EZ2_RANK_SLOTS - 1; i >= 0; i--) {
+        rank_pad(row, r->slots[i].name);
+        if (memcmp(row, cur, EZ2_RANK_NAME) == 0) {
+            if (r->slots[i].score < score)
+                at = i;
+            else
+                already = 1;
+        }
+    }
+    if (already)
+        return -1;
+    i = ez2_ranking_place(r, score);
+    if (i < 0)
+        return -1;
+    for (j = at; j > i; j--)
+        r->slots[j] = r->slots[j - 1];
+    memset(r->slots[i].name, 0, sizeof r->slots[i].name);
+    memcpy(r->slots[i].name, name,
+           strlen(name) > EZ2_RANK_NAME ? EZ2_RANK_NAME : strlen(name));
+    r->slots[i].score = score;
+    return i;
+}
+
 void ez2_ranking_sort(ez2_ranking *r)
 {
     int i, j;
@@ -284,12 +329,11 @@ int ez2_ranking_submit(const char *root, const char *mode_name,
      * out of order would otherwise decide the placement. */
     ez2_ranking_sort(&r);
 
-    place = ez2_ranking_place(&r, score);
-    if (place >= 0) {
+    {
         ez2_ranking merged = r;
 
-        ez2_ranking_insert(&merged, place, name, score);
-        if (ez2_ranking_save(root, mode_name, song, tier, &merged) < 0)
+        place = ez2_ranking_merge(&merged, name, score);
+        if (place >= 0 && ez2_ranking_save(root, mode_name, song, tier, &merged) < 0)
             place = -1;         /* nothing reached the disk; `out` stays read */
         else
             r = merged;

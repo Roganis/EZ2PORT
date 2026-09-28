@@ -371,3 +371,68 @@ void sink_sweep(void)
         sink_two("bothdie", bothdie, m);
     }
 }
+
+/* ---- THE BREAK RUN - g_1b5f19c, the gauge-over's own counter -------------
+ *
+ * The sink adds one to g_1b5f19c on every flagged combo break (0x42e720) and
+ * zeroes it on every flagged combo increment (0x42e78d); under RubyMix
+ * (g_modeIndex 1) a break ZEROES it until the game-over latch g_1b2ea28 is up.
+ * Panel::m429170 raises the gauge-over only at >= 50 (0x429322), so this
+ * number decides when a dead stage ends. States 0..2 as sink_state, plus 3 =
+ * RubyMix under the plain keys table. m420570 is a stub here, so the latch is
+ * set the way m4204b0 would have it: raised once the gauge is down. */
+static int break_script(SinkEvent *ev)
+{
+    int n = 0, i;
+
+    for (i = 0; i < 30; i++) { ev[n].grade = 1; ev[n].count = 1; ev[n++].flag = 1; }
+    for (i = 0; i < 20; i++) { ev[n].grade = 2; ev[n].count = 1; ev[n++].flag = 1; }
+    ev[n].grade = 5; ev[n].count = 1; ev[n++].flag = 1;
+    for (i = 0; i < 49; i++) { ev[n].grade = 1; ev[n].count = 1; ev[n++].flag = 1; }
+    ev[n].grade = 3; ev[n].count = 1; ev[n++].flag = 1;     /* CV2: no reset */
+    for (i = 0; i < 10; i++) { ev[n].grade = 1; ev[n].count = 1; ev[n++].flag = 0; }
+    ev[n].grade = 5; ev[n].count = 1; ev[n++].flag = 0;     /* flag 0: no reset */
+    for (i = 0; i < 55; i++) { ev[n].grade = i & 1 ? 2 : 1; ev[n].count = 1; ev[n++].flag = 1; }
+    ev[n].grade = 4; ev[n].count = 3; ev[n++].flag = 1;
+    ev[n].grade = 1; ev[n].count = 0; ev[n++].flag = 1;     /* count 0: nothing */
+    for (i = 0; i < 5; i++) { ev[n].grade = 2; ev[n].count = 1; ev[n++].flag = 1; }
+    return n;
+}
+
+void break_sweep()
+{
+    static SinkEvent ev[256];
+    int n = break_script(ev), state, i;
+
+    for (state = 0; state < 4; state++) {
+        SinkSlot *self = (SinkSlot *)calloc(1, sizeof(SinkSlot));
+        SinkDirector *dir = (SinkDirector *)calloc(1, sizeof(SinkDirector));
+
+        self->dir = dir;
+        self->gauge = 100.0f;
+        self->noteCount = n;
+        dir->gaugeRate[1] = -4.2f;
+        dir->gaugeRate[2] = -1.8f;
+        dir->gaugeRate[3] =  0.2f;
+        dir->gaugeRate[4] =  0.3f;
+        dir->gaugeRate[5] =  0.3f;
+
+        sink_state(state == 3 ? 0 : state);
+        if (state == 3)
+            g_modeIndex = 1;
+        g_useAudiencePanel = 0;
+        g_1b2e7d4 = 0;
+        g_elemCount = 0;
+        g_1b5f19c = 0;
+
+        for (i = 0; i < n; i++) {
+            g_1b2ea28 = self->gauge <= 0.0f;
+            ((PlayerSlot *)self)->m42e620(ev[i].grade, ev[i].count, ev[i].flag);
+            printf("brk %d %d g=%d c=%d f=%d run=%d combo=%d dead=%d\n",
+                   state, i, ev[i].grade, ev[i].count, ev[i].flag,
+                   g_1b5f19c, self->combo, self->gauge <= 0.0f);
+        }
+        free(self);
+        free(dir);
+    }
+}

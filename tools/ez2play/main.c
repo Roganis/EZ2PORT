@@ -1572,13 +1572,21 @@ tables_done:
                         out.quit = 1;        /* ESC or the window closed */
                     } else {
                         out.game_code = EZ2_GAME_STAGE_END;
-                        out.failed = res.sc.failed;
-                        last_failed = res.sc.failed;
+                        /* g_1b2ea28 is m4204b0 @0x4204b0's raise: with
+                         * two players on the field only BOTH gauges dead
+                         * raise it - one survivor keeps the session going
+                         * to both results. */
+                        out.failed = ez2_score_game_over(
+                            &res.sc, res.duo ? &res.sc2 : 0);
+                        last_failed = out.failed;
                         last_auto = res.auto_assist;
                         session_score += res.sc.score;
                         if (stage_n < 4) {
                             StageRec *sr = &stage_rec[stage_n++];
-                            double rt = ez2_score_rate(&res.sc, res.total_notes);
+                            /* Player one's own notes: in two-player
+                             * total_notes counts both fields. */
+                            long n1 = res.duo ? res.t1 : res.total_notes;
+                            double rt = ez2_score_rate(&res.sc, n1);
 
                             sr->score = res.sc.score;
                             sr->rate10 = (int)(rt * 10.0);
@@ -1587,7 +1595,7 @@ tables_done:
                             sr->allcombo = res.sc.counts[EZ2_J_MISS] == 0 &&
                                            res.sc.counts[EZ2_J_FAIL] == 0 &&
                                            res.sc.notes > 0;
-                            sr->grade = ez2_score_rank(rt);
+                            sr->grade = ez2_score_grade(&res.sc, n1);
                             snprintf(sr->stem, sizeof sr->stem, "%s",
                                      res.rank_key);
                         }
@@ -1773,6 +1781,7 @@ tables_done:
                      * port had 364 untraced ones. */
                     if (!out.quit && !radio && rm != EZ2_MODE_CV2 &&
                         ez2_session_stage(&sess) < rules.rounds &&
+                        (alone || ez2_mode_duo_intro(rm)) &&
                         !(alone
                               ? run_mode_interlude(root, smode, passive_limit,
                                                    shot)

@@ -314,3 +314,17 @@ int ez2_mode_uses_track(ez2_mode m, int track)
             return 1;
     return 0;
 }
+
+int ez2_mode_duo_intro(ez2_mode m)
+{
+    switch (m) {
+    case EZ2_MODE_5KEY:
+    case EZ2_MODE_7STREET:
+    case EZ2_MODE_STREET:
+    case EZ2_MODE_RUBY:
+    case EZ2_MODE_SCRATCH:
+        return 1;
+    default:
+        return 0;
+    }
+}
