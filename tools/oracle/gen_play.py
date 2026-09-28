@@ -127,7 +127,7 @@ def main():
     ap.add_argument("--tail-frames", type=int, default=600, help="quit this many frames after the last note")
     ap.add_argument("--two", action="store_true",
                     help="press both banks - a two-player stage on one chart")
-    ap.add_argument("--exe", default=os.environ.get("EZ2_EXE", os.path.join(PORT, "..", "original", "EZ2AC_Unpacked.exe")))
+    ap.add_argument("--exe", default=os.environ.get("EZ2_EXE", os.path.join(os.environ.get("EZ2DECOMP", os.path.join(PORT, "..", "..", "EZ2DECOMP")), "original", "EZ2AC_Unpacked.exe")))
     ap.add_argument("--root", default=os.environ.get("EZ2_GAME_DIR", "/path/to/Final EX"))
     a = ap.parse_args()
 
