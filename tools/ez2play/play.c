@@ -3065,7 +3065,13 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     ez2_judgement v = ez2_judge(
                         (press - g_notes[best].time_ms) / g_notes[best].tick_ms_size,
                         &ini);
-                    if (v != EZ2_J_NONE) {
+                    if (v != EZ2_J_NONE && !catch_mode && !scratch_mode &&
+                        !ez2_note_commits(g_notes[best].kind, sc.hold_flags)) {
+                        /* Kinds 7..12: the note is taken and nothing else
+                         * happens - no score, no readout (@0x42fd90 returns
+                         * first; ez2_note_commits). */
+                        g_notes[best].judged = 1;
+                    } else if (v != EZ2_J_NONE) {
                         /* for the screen oracle: where the presses land */
                         dt_sum += press - g_notes[best].time_ms;
                         dt_n++;
@@ -3186,6 +3192,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     kez_sound(p->lane, lane_pan_pos(p->lane), p->key_index,
                               p->velocity, p->pan, p->kind);
                 }
+                /* Kinds 7..12 commit nothing in the keys modes, autoplay
+                 * included - it presses through the same judge. */
+                if (!catch_mode && !scratch_mode &&
+                    !ez2_note_commits(p->kind, sc.hold_flags))
+                    continue;
                 if (p->hold_ticks)
                     ez2_score_hold_press(duo && lane_player[p->lane] ? &sc2 : &sc, p->lane, EZ2_J_KOOL,
                                          p->hold_ticks + 6, p->tick, p->kind,
@@ -3199,6 +3210,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 last_judge_at = now;
             } else if (now - p->time_ms > (double)ini.miss_ticks * p->tick_ms_size) {
                 p->judged = 1;
+                /* The expiry scan @0x426ab0 goes through the same commit,
+                 * so an unhit kind 7..12 note is not even a MISS. */
+                if (!catch_mode && !scratch_mode &&
+                    !ez2_note_commits(p->kind, sc.hold_flags))
+                    continue;
                 if (p->hold_ticks) {
                     /* An unhit hold starts its hold at MISS (the game's
                      * expiry scan goes through the press commit): the

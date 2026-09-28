@@ -619,6 +619,15 @@ long ez2_note_counted(int kind, unsigned ticks_per_measure, unsigned raw_len,
     return n + q;
 }
 
+int ez2_note_commits(int kind, int flags)
+{
+    /* @0x42fd90: `cmp g_mixStyle, 7; je` (0x42fe04) past the test, then
+     * `cmp al, 7; jb; cmp al, 0xc; jbe epilogue` on the state's kind byte. */
+    if (flags & EZ2_HOLD_MIXSTYLE7)
+        return 1;
+    return !(kind >= 7 && kind <= 12);
+}
+
 void ez2_score_hold_press(ez2_score *s, int lane, ez2_judgement j,
                           unsigned raw_len, unsigned start_tick, int kind,
                           unsigned ticks_per_measure, const ez2_song_ini *ini)
@@ -626,6 +635,12 @@ void ez2_score_hold_press(ez2_score *s, int lane, ez2_judgement j,
     int g;
 
     if (s == 0 || j <= EZ2_J_NONE || j > EZ2_J_MISS)
+        return;
+    /* KINDS 7..12 COMMIT NOTHING - no head, no hold, not even the kind:
+     * @0x42fd90 returns at 0x42fe26 before its first write (J3). The port
+     * used to pay the head and latch the kind, which also froze a hold
+     * still running on the lane. */
+    if (!ez2_note_commits(kind, s->hold_flags))
         return;
 
     /* THE HEAD IS PAID EITHER WAY. @0x42fd90 clears `pay` only on the
@@ -645,10 +660,6 @@ void ez2_score_hold_press(ez2_score *s, int lane, ez2_judgement j,
 
     if (lane < 0 || lane >= HOLD_LANES)
         return;
-    if (kind >= 7 && kind <= 12) {
-        s->holds[lane].kind = kind;        /* latched, and that is all */
-        return;
-    }
     if (ez2_hold_step(kind, ticks_per_measure, raw_len) == 0)
         return;
 
@@ -838,4 +849,16 @@ int ez2_judge_stray(ez2_stray_get get, const void *ctx, int track,
                 return 1;
     }
     return 0;
+}
+
+/* ---- ALL COMBO ------------------------------------------------------------ */
+
+int ez2_score_all_combo(const ez2_score *s, long notes, int radio)
+{
+    if (!s)
+        return 0;
+    if (radio)
+        return s->counts[EZ2_J_GOOD] + s->counts[EZ2_J_COOL] +
+               s->counts[EZ2_J_KOOL] == notes;
+    return s->max_combo == notes;
 }
