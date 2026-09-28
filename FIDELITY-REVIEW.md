@@ -243,15 +243,21 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
   (slot 0x0f / a positive accumulator = +1; NM toward EX). Settled by the
   kept original run of `scripts/cv27k.osc` before the change: five +1 spins,
   the original's eyecatch `o2ghost` (key 6), the port's `11ambit` (key 95).
-  After it the port lands on `7happy`, key 7. **Still open: that one-step
-  overshoot**, the same size both ways and there before the fix. Both sides
-  feed the accumulator the same position deltas (the 2EZ.dll drives the
-  original's IO port; `m40c4b0` @0x40c4b0 and `menu_events` reset past the
-  limit the same way), and the CV2 handler neither consumes it nor sees the
-  spins at a different frame - by that reading both should make six steps
-  (five edges plus one separate +10 crossing), and the original made five.
-  The lead is `f_bfdb4 == 4`: if the original's state 4 opens after the
-  first spin, that spin's edge is lost while its counts still accumulate.
+  After it the port landed on `7happy`, key 7 - one step too far - and
+  **that overshoot is FIXED too (2026-09-28)**. The kept recordings show
+  every step's frame: the original stepped once per spin, on the edge, and
+  never on the accumulator; the port added one a frame after the fifth
+  spin's edge. A probe on the original (`scripts/ttprobe.osc`: 40 units at
+  1 a tick, then 30 at 2 after a pause) settled why. `m40c4b0` @0x40c4b0
+  ZEROES the total when the turntable has been still for six ticks - `d[2]
+  = 0`, two ints on from `delta[side]` being `accum[side]` - so five spins a
+  second apart never sum to a crossing; the port kept the total across the
+  pauses. And the turntable never hold-repeats: the handlers' repeat
+  counters read slots 0x1e / 0x1d, not the direction slots, where the port
+  repeated every four ticks through a long spin (12 steps to the
+  original's 4). `ez2_tt_accum_tick` (`test_selectwheel` replays both
+  recordings) and `ezAnalogHolding`; the port now matches both runs frame
+  for frame.
 - **U2 FIXED 2026-09-28. Preview timing.** The dwell f_20e894 is bumped by
   the mode's handler AND by m4458d0 @0x4458d0 on the same state-4 tick
   (update2 @0x446540 calls both; m4458d0 returns while the option panel is

@@ -355,6 +355,14 @@ int ezAnalogVirtual(int tt)
     return g_tt[tt].bound && g_tt[tt].spec.kind == EZ2_BIND_VTT;
 }
 
+int ezAnalogHolding(int tt)
+{
+    if (tt < 0 || tt >= EZ_TT_COUNT)
+        return 0;
+    return g_tt[tt].bound && g_tt[tt].spec.kind != EZ2_BIND_VTT &&
+           (g_tt[tt].up_down || g_tt[tt].down_down);
+}
+
 int ezAnalogBound(int tt)
 {
     if (tt < 0 || tt >= EZ_TT_COUNT)

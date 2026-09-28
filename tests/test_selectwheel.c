@@ -581,6 +581,66 @@ static void test_tier_column(void)
           "but down from EX skips the gap: the ladder's first match wins");
 }
 
+/* U1 - the turntable's running total, m40c4b0 @0x40c4b0, against the
+ * ORIGINAL's own recordings (tools/oracle, CV2 select, limit 10, the
+ * handler's `accum > 10`). Returns how many ticks passed the threshold. */
+static int crossings(ez2_tt_accum *a, int units, int frames, int idle,
+                     int *at, int max)
+{
+    int f, n = 0;
+
+    for (f = 0; f < frames + idle; f++) {
+        int t = ez2_tt_accum_tick(a, f < frames ? units : 0, 10);
+
+        if (t > 10) {
+            if (at && n < max)
+                at[n] = f;
+            n++;
+        }
+    }
+    return n;
+}
+
+static void test_tt_accum(void)
+{
+    ez2_tt_accum a = { 0, 0 };
+    int at[8], n, k, total = 0;
+
+    /* ttprobe: 40 units at 1 a tick - the original stepped on the edge at
+     * +0 and then at +10, +21, +32: a crossing at 11 each time, the total
+     * thrown away on the next tick and counted up again from there. */
+    n = crossings(&a, 1, 40, 240, at, 8);
+    check(n == 3 && at[0] == 10 && at[1] == 21 && at[2] == 32,
+          "a long spin crosses at 11, 22 and 33 units - the original's "
+          "steps at +10, +21 and +32 ticks");
+    /* then 30 units at 2 a tick, 240 ticks later: the original stepped at
+     * +5 and +11 - which is a total starting from NOTHING, though the
+     * first spin left 7 in it. Six still ticks clear it. */
+    n = crossings(&a, 2, 15, 60, at, 8);
+    check(n == 2 && at[0] == 5 && at[1] == 11,
+          "and a spin after a pause starts from zero: +5 and +11, as "
+          "recorded - left at 7 it would have crossed at +1");
+
+    /* cv27k: five spins of 5 units, 55 still ticks apart. The original
+     * made five steps, one per spin's edge - no crossing at all. */
+    a.total = a.still = 0;
+    for (k = 0; k < 5; k++)
+        total += crossings(&a, 1, 5, 55, 0, 0);
+    check(total == 0,
+          "FIVE SPINS A SECOND APART NEVER CROSS - the port kept the total "
+          "across the pauses and stepped once too far on the fifth (U1)");
+
+    /* The clear takes SIX still ticks, this one and the five in history. */
+    a.total = a.still = 0;
+    for (k = 0; k < 8; k++)
+        ez2_tt_accum_tick(&a, 1, 10);
+    for (k = 0; k < 5; k++)
+        ez2_tt_accum_tick(&a, 0, 10);
+    check(a.total == 8, "five still ticks keep the total");
+    ez2_tt_accum_tick(&a, 0, 10);
+    check(a.total == 0, "the sixth clears it");
+}
+
 int main(void)
 {
     test_chase_bands();
@@ -594,6 +654,7 @@ int main(void)
     test_name_rail();
     test_cv2_page();
     test_tier_column();
+    test_tt_accum();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

@@ -257,6 +257,34 @@ int ez2_select_rail_slots(const ez2_select_wheel *w);
 int ez2_select_rail_place(const ez2_select_wheel *w, int slot,
                           ez2_select_rail *out);
 
+/* ---- the turntable's running total - m40c4b0 @0x40c4b0 -----------------
+ *
+ * Every tick, per side, in this order:
+ *
+ *   1. a total PAST the screen's limit is thrown away (`abs > limit`, the
+ *      limit the screen's ctor stores - song select 10, mode select 0x14,
+ *      name entry 5);
+ *   2. the tick's movement is added;
+ *   3. and when the turntable has been STILL for this tick and the five
+ *      before it (the history of five deltas all zero), the direction bits
+ *      drop AND THE TOTAL IS ZEROED - `d[2] = 0`, two ints on from
+ *      delta[side] being accum[side] (0x420230 / 0x420238).
+ *
+ * The handlers test the total against their threshold every tick and never
+ * reset it themselves. So a spin carries its total only while it keeps
+ * moving: stop for six ticks and the next one starts from nothing. The port
+ * kept the total across pauses, which is U1 - five 5-unit spins a second
+ * apart summed to a crossing on the fifth and the CV2 wheel stepped once
+ * too far (tools/oracle cv27k; ttprobe settles the rule). */
+typedef struct ez2_tt_accum {
+    int total;         /* accum[side] */
+    int still;         /* consecutive ticks with no movement */
+} ez2_tt_accum;
+
+/* One tick of `delta` against `limit`; returns the total the handlers read
+ * this tick. A limit of 0 or less keeps nothing. */
+int ez2_tt_accum_tick(ez2_tt_accum *a, int delta, int limit);
+
 /* ---- the difficulty column - m444ae0 @0x444ae0 / m4458d0 @0x4458d0 -----
  *
  * The column is g_4abd14, 1..4 = NM, HD, SHD, EX; `tier` here is that less
