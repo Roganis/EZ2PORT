@@ -99,6 +99,31 @@ void ez2_select_wheel_init(ez2_select_wheel *w, int count, int cursor);
 int  ez2_select_wheel_step(ez2_select_wheel *w, int up_edge, int down_edge,
                            int up_held, int down_held, int accum_delta);
 
+/* The tick a handler runs WITH THE OPTION PANEL OPEN. Every keys handler
+ * wraps its step blocks AND its hold-repeat counters in `if (f_20c6bc == 0)`
+ * (inputRubyMix @0x43b8d0 and the rest; CV2's @0x441fa0 has no such gate),
+ * so the turntable and the keys move nothing while the panel is up - but the
+ * held-for time is the input object's and keeps counting, and the handler's
+ * own dwell increment sits outside the gate. Call INSTEAD of
+ * ez2_select_wheel_step on such a tick. */
+void ez2_select_wheel_gated(ez2_select_wheel *w, int up_held, int down_held);
+
+/* THE PREVIEW DWELL'S OTHER INCREMENT. f_20e894 is bumped once by the mode's
+ * handler (inside ez2_select_wheel_step / _gated) and once more on the same
+ * tick by m4458d0 @0x4458d0, which update2 @0x446540 calls after the handler
+ * in state 4 outside the radio modes and which returns at once while the
+ * option panel is open - so a closed panel dwells 2 a tick and the preview
+ * comes 16 ticks after a step, not 31. On the difficulty page (state 5)
+ * m444ae0 @0x444ae0 is the one increment, and it pumps the preview too.
+ * Call once for each. */
+void ez2_select_wheel_dwell(ez2_select_wheel *w);
+
+/* A category page change: the pager m4445c0 @0x4445c0 zeroes f_20e894 on
+ * both arms, so the new page's preview waits a full dwell - unlike entry,
+ * where the ctor's 0x1e seed starts it on the first tick. Call after
+ * ez2_select_wheel_init on a page change. */
+void ez2_select_wheel_page(ez2_select_wheel *w);
+
 /* One motion tick - the stepped-velocity chase. Call once per frame. */
 void ez2_select_wheel_chase(ez2_select_wheel *w);
 

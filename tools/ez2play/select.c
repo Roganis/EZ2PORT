@@ -2867,8 +2867,12 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                      db->entries[st->cursor].key);
             if ((ez2_usersongs_asset(db->entries[st->cursor].key, "Preview", pp, sizeof pp) ||
                  ez2_vfs_resolve(root, leaf, pp, sizeof pp)) &&
-                (prev = ezSoundLoad(pp)) != 0)
+                (prev = ezSoundLoad(pp)) != 0) {
                 ezSoundPlay(prev, 1);
+                if (getenv("EZ2_TRACE_SCREENS"))
+                    printf("select: preview %s at frame %d (dwell %d)\n",
+                           db->entries[st->cursor].key, frames, wheel.idle);
+            }
         }
 
         select_refresh(st, db, root, mode_name, &wheel);
@@ -3244,10 +3248,26 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                 }
                 up_edge = down_edge = 0;
                 moved = 0;
+                /* m444ae0 @0x444ae0 bumps the preview dwell and pumps the
+                 * preview itself, so a song picked before its preview
+                 * started still gets it on the difficulty page. */
+                ez2_select_wheel_dwell(&wheel);
+            } else if (st->opt_page >= 1 && !cv2m) {
+                /* THE PANEL IS UP: the keys handlers' `if (f_20c6bc == 0)`
+                 * holds the wheel and its repeats still (CV2's has no such
+                 * gate). The turntable used to scroll the list, cut the
+                 * preview and play the move sound under the panel. */
+                ez2_select_wheel_gated(&wheel, up_held, down_held);
+                moved = 0;
             } else {
                 moved = ez2_select_wheel_step(&wheel, up_edge, down_edge,
                                               up_held, down_held, 0);
             }
+            /* And m4458d0 @0x4458d0's increment on the same tick: update2
+             * calls it after the handler in state 4, and it returns at
+             * once while the panel is up - two a tick with it shut. */
+            if (phase != 1 && st->opt_page == 0)
+                ez2_select_wheel_dwell(&wheel);
             ez2_select_wheel_chase(&wheel);
             ease_cat_strip(st);
             if (moved != 0 && !picked) {
@@ -3611,6 +3631,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     }
                 }
                 ez2_select_wheel_init(&wheel, db->count, 0);
+                ez2_select_wheel_page(&wheel);   /* m4445c0: f_20e894 = 0 */
                 if (prev) {
                     ezSoundStop(prev);
                     ezSoundFree(prev);

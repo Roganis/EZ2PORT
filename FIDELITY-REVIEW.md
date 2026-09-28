@@ -183,12 +183,22 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
   (five edges plus one separate +10 crossing), and the original made five.
   The lead is `f_bfdb4 == 4`: if the original's state 4 opens after the
   first spin, that spin's edge is lost while its counts still accumulate.
-- **U2. Preview timing**: the dwell grows by 2 a tick (both 0x44080c and
-  0x446200 increment it), so the preview comes ~16 ticks after a move, not
-  31; it keeps running on the difficulty page (`m444ae0`); a page change
-  resets it to 0, not the ctor's 0x1e.
-- **U3.** The turntable moves the wheel while the option panel is open (every
-  handler gates on `f_20c6bc == 0`).
+- **U2 FIXED 2026-09-28. Preview timing.** The dwell f_20e894 is bumped by
+  the mode's handler AND by m4458d0 @0x4458d0 on the same state-4 tick
+  (update2 @0x446540 calls both; m4458d0 returns while the option panel is
+  up), so with the panel shut the preview comes 16 ticks after a move, not
+  31; m444ae0 @0x444ae0 keeps the dwell and the preview pump running on the
+  difficulty page, where the port froze it; and the pager m4445c0 zeroes it
+  on a page change, where the port re-seeded the ctor's 0x1e.
+  `ez2_select_wheel_dwell` / `_page`; `test_selectwheel` pins all three, and
+  a scripted select run shows the preview 15 frames after a step at dwell 32.
+- **U3 FIXED 2026-09-28. The turntable moved the wheel under the option
+  panel.** Every keys handler wraps its step blocks and repeat counters in
+  `if (f_20c6bc == 0)` (CV2's @0x441fa0 has no gate); the held-for time and
+  the handler's dwell increment sit outside it. `ez2_select_wheel_gated`
+  runs that tick; the test holds the scratch 200 ticks under the panel and
+  banks nothing. Player two's panel (`p2_opt_page`) is not a gate here - only
+  player one's `f_20c6bc` is read.
 - **U4.** Moving onto a song without your tier drops to NM; `m4458d0`'s
   clamp steps down one (EX -> SHD -> HD).
 - **U5.** ScratchMix's FX2/FX3/FX4 are wired like 5KeyMix
