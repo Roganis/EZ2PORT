@@ -64,23 +64,30 @@ Ranked by what a player notices. "Confirmed" means read in both codebases
 
 ### Audio - the largest remaining gap
 
-- **A1. The chart's per-track volume records are ignored.** 61,608 records
-  != 127 in 5,733 of 12,359 charts; `6dancewith` HD sets its backing tracks
-  to 111 (-6.3 dB) and the port plays them at unity. `NoteConvert` @0x410ef0
-  -> `applyEvent` case 3 (0x40fcaf) stores it; `setVolume` @0x40f4a0
-  multiplies by it (0x40f4c1). `EZ2_NOTE_VOLUME` is parsed and never used;
-  every play.c mix call passes `EZ2_MIX_UNITY`. *Left: needs plumbing through
-  the channel model; the arithmetic is already oracle-checked.*
-- **A2. Rebinding a lane to a different sample cuts the old one.** The
-  original stops the old voice only when the note's byte +0x12 is 0x14
-  (0x40fc23) - 22 of 27.1M notes; otherwise it rings. 64% of consecutive
-  5KeyMix notes change sample, so most melodic tails are truncated.
-  `ezSoundChannelBind` (platform/common/ezaudio.c) and its contract in
-  platform.h state the opposite. *Left: a platform contract change - REQUESTS
-  item C's "right for the common case" is wrong and should be re-opened.*
-- **A3. Releasing a long note early does not cut its sound.** Release path
-  0x430a12 -> grader 0x4268c0 -> on 2, vtable slot 33 (0x4100d0) stops the
-  lane voice. play.c skips every release.
+**A1-A3 FIXED 2026-09-28**, as one model rather than three patches:
+`ez2/kezvoice.[ch]` is KEZPlayer's voice bookkeeping, and every sound the
+play screen makes - press, backing, autoplay, catch - goes through it.
+`tests/test_kezvoice.c` pins it against the bytes (21 cases); a scripted
+6dancewith HD play with every other long note let go early cut exactly
+those 13 and none of the 13 held out (`EZ2_TRACE_VOICES=1` shows it).
+
+- **A1 - the track VOLUME records** now write the entry's +0x18 (applyEvent
+  kind 4) and every later trigger on that track multiplies it in: on
+  6dancewith HD the backing tracks 22..29 play at -630, the chart's 111.
+- **A2 - a voice belongs to a SAMPLE, two buffers each, round robin**
+  (m40f650 @0x40f650); a track entry points at the one it last bound, and a
+  different sample leaves the old buffer ringing unless the note's byte 9 is
+  0x14 (m40fbf0 @0x40fbf0). The backing tracks had played each sample on one
+  shared voice; they now have their own entries too.
+- **A3 - a release before a live hold's tail** (head hit, `start + width -
+  1` not reached) is graded against the tail, and a FAIL or no window stops
+  the lane's buffer (0x4268c0, slot 33 @0x4100d0). The original draws the bar
+  12/24 game ticks short of that tail (Panel::m42a630), inside every shipped
+  GOOD window, so letting go at the drawn end rings on.
+- Not read, so not modelled: which samples the loader STREAMS (one buffer,
+  not two). `tools/ez2render.c`, the offline renderer, still mixes the old
+  way.
+
 - **A4. 8-bit .ssf is silent** (4 files: `9rendevu/2-m52_h.ssf`, three in
   `8disease`); the mixer skips `bits != 16`.
 - **A5 (low).** The keysound's nearest-note pick uses the frame clock, not the

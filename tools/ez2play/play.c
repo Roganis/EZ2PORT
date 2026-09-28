@@ -26,27 +26,50 @@ typedef struct {
      * see ez2_tick_ms() and ../../docs/judge-timing.md. */
     double   tick_ms_size;
     int      judged;
+    /* The head's grade once pressed (f7 >= 2), EZ2_J_NONE until then or when
+     * it expired unhit; and the hold's TAIL - `start + width - 1` in game
+     * ticks, width the raw length - with whether it is closed (f8 != 0). A
+     * release before the tail is graded against it (0x4268c0). */
+    unsigned char head_grade;
+    unsigned char tail_done;
+    double   tail_ms;
 } PlayNote;
 
 typedef struct {
     double   time_ms;
     unsigned key_index;
     unsigned char velocity, pan;
+    unsigned char kind;          /* byte 9 - 0x14 cuts on a sample change */
+    int      track;
     int      fired;
 } AutoNote;
+
+/* A chart VOLUME record (disk type 2, runtime kind 4): the track's +0x18. */
+typedef struct {
+    double   time_ms;
+    int      track;
+    unsigned char value;
+} VolEvent;
 
 static PlayNote  g_notes[MAX_NOTES];
 static int       g_note_count;
 static AutoNote  g_auto[MAX_NOTES];
 static int       g_auto_count;
 static EzSound  *g_samples[EZ2_EZI_SLOTS];
-/* ONE VOICE PER LANE, which is what the engine has: a CHANNEL, with a sample
- * bound into it (m40fbf0 @0x40fbf0) and its own level and pan (setVolume
- * @0x40f4a0 / setPan @0x40f550). Playing the shared sample object instead
- * made two lanes fight over one voice - see platform.h's note on
- * 11stargazer, where the same sample is deliberately placed on two lanes at
- * opposite pans so that holding both restores the stereo image. */
-static EzSound  *g_lane_voice[EZ2_MAX_LANES];
+static VolEvent  g_vols[MAX_NOTES];
+static int       g_vol_count;
+/* THE ENGINE'S VOICES (ez2/kezvoice.h): a voice belongs to a SAMPLE - two
+ * buffers each, handed out round robin - and a track ENTRY points at the one
+ * it last bound. Lane entries are 0..EZ2_MAX_LANES-1 (a lane is its track's
+ * entry; two fields' copies of one track are two entries), backing tracks
+ * sit after them. The platform channels behind the voice ids are made the
+ * first time a voice sounds, each bound to its sample for good, so the
+ * channel's own stop-on-rebind never fires: whether a sample change cuts is
+ * ez2_kez_trigger's call. Two lanes carrying one sample at opposite pans -
+ * 11stargazer's paired long notes - get the pair's two buffers. */
+static ez2_kez   g_kez;
+static EzSound  *g_voice[2 * EZ2_EZI_SLOTS];
+#define KEZ_TRACK_ENTRY(t) (EZ2_MAX_LANES + (t))
 
 /* ---- loading ------------------------------------------------------------ */
 
@@ -239,6 +262,57 @@ static int keysound_pick(int lane, double now_ms)
      * the midpoint of the two record times. */
     return (now_ms <= (g_notes[before].time_ms + g_notes[after].time_ms) * 0.5)
            ? before : after;
+}
+
+/* The platform channel behind a voice id, made on first use and bound to its
+ * sample for good. */
+static EzSound *kez_voice(int v)
+{
+    int id = EZ2_KEZ_VOICE_ID(v);
+
+    if (v < 0 || id >= EZ2_EZI_SLOTS || !g_samples[id])
+        return 0;
+    if (!g_voice[v]) {
+        g_voice[v] = ezSoundChannel();
+        if (g_voice[v] && !ezSoundChannelBind(g_voice[v], g_samples[id])) {
+            ezSoundFree(g_voice[v]);
+            g_voice[v] = 0;
+        }
+    }
+    return g_voice[v];
+}
+
+/* One note sounds on `entry`: m40fbf0, setVolume, setPan, m40f520 - the
+ * sequence applyEvent's kind 1 and reseedLane both run. */
+static void kez_sound(int entry, int pan_pos, unsigned id, int vol, int pan,
+                      int flag)
+{
+    ez2_kez_play pl;
+    EzSound *v;
+    int loaded = id < EZ2_EZI_SLOTS && g_samples[id] != 0;
+
+    ez2_kez_set_pan_pos(&g_kez, entry, pan_pos);
+    pl = ez2_kez_trigger(&g_kez, entry, (int)id, loaded, vol, pan, flag);
+    if (pl.stop != EZ2_KEZ_NONE && g_voice[pl.stop])
+        ezSoundStop(g_voice[pl.stop]);
+    v = kez_voice(pl.voice);
+    if (getenv("EZ2_TRACE_VOICES"))
+        printf("voice: entry %d id %u -> buffer %d level %d pan %d%s%s\n",
+               entry, id, pl.voice, pl.level, pl.pan,
+               pl.stop != EZ2_KEZ_NONE ? " (cut the old one)" : "",
+               v ? "" : " (nothing to play)");
+    if (!v)
+        return;
+    ezSoundVolume(v, pl.level);
+    ezSoundPan(v, pl.pan);
+    ezSoundStop(v);
+    ezSoundPlay(v, 0);
+}
+
+static int cmp_vol(const void *a, const void *b)
+{
+    double x = ((const VolEvent *)a)->time_ms, y = ((const VolEvent *)b)->time_ms;
+    return x < y ? -1 : (x > y ? 1 : 0);
 }
 
 static int cmp_auto(const void *a, const void *b)
@@ -922,11 +996,13 @@ void reset_chart_state(void)
 
     /* THE CHANNELS GO FIRST. They borrow a loaded sound's PCM, so a voice
      * still bound to one must be torn down before the sound it points at. */
-    for (i = 0; i < EZ2_MAX_LANES; i++)
-        if (g_lane_voice[i]) {
-            ezSoundFree(g_lane_voice[i]);
-            g_lane_voice[i] = 0;
+    for (i = 0; i < 2 * EZ2_EZI_SLOTS; i++)
+        if (g_voice[i]) {
+            ezSoundFree(g_voice[i]);
+            g_voice[i] = 0;
         }
+    ez2_kez_reset(&g_kez);
+    g_vol_count = 0;
     for (i = 0; i < EZ2_EZI_SLOTS; i++)
         if (g_samples[i]) {
             ezSoundFree(g_samples[i]);
@@ -1090,6 +1166,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     double last_now = 0.0;
     double start_ms = 0.0;             /* the stage clock's zero, fractional */
     int next_auto = 0;
+    int next_vol = 0;
     double end_ms = 0.0;
     double end_all_ms = 0.0;          /* the last record of ANY type */
     int end_all_type = 0;
@@ -1856,6 +1933,22 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     end_all_type = e->type;
                 }
             }
+            /* THE TRACK'S VOLUME, walked like any record: applyEvent's kind
+             * 4 (disk type 2) writes the entry's +0x18, which every later
+             * trigger on that track multiplies in - the player's tracks too.
+             * 61,608 of them differ from 127 across 5,733 shipped charts. */
+            if (e->type == EZ2_NOTE_VOLUME) {
+                if (g_vol_count < MAX_NOTES) {
+                    VolEvent *ve = &g_vols[g_vol_count++];
+
+                    ve->time_ms = ez2_tempo_ms(&g_tempo, e->tick,
+                                               chart.ticks_per_measure)
+                                  + LEAD_IN_MS;
+                    ve->track = t;
+                    ve->value = e->value;
+                }
+                continue;
+            }
             if (e->type != EZ2_NOTE_NOTE)
                 continue;
             when = ez2_tempo_ms(&g_tempo, e->tick, chart.ticks_per_measure) + LEAD_IN_MS;
@@ -1878,6 +1971,16 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 p->kind      = e->unknown;
                 p->tick_ms_size = ez2_tick_ms(ez2_tempo_bpm_at(&g_tempo, e->tick));
                 p->judged    = 0;
+                p->head_grade = EZ2_J_NONE;
+                p->tail_done = 0;
+                /* `start + width - 1` in game ticks: the raw length (the
+                 * hold plus its bias of 6) at four game ticks a chart tick,
+                 * less one. */
+                p->tail_ms   = p->hold_ticks
+                             ? ez2_tempo_ms(&g_tempo, e->tick + p->hold_ticks + 6,
+                                            chart.ticks_per_measure)
+                               + LEAD_IN_MS - p->tick_ms_size
+                             : 0.0;
                 /* THE GAME'S NOTE TOTAL COUNTS A HOLD'S INSTALMENTS - each
                  * one is a scored note through the sink (see ez2/score.h),
                  * and +0xe105bc came out as 242 heads + 309 instalments on
@@ -1911,12 +2014,15 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 a->key_index = e->key_index;
                 a->velocity  = e->velocity;
                 a->pan       = e->pan;
+                a->kind      = e->unknown;
+                a->track     = t;
                 a->fired     = 0;
             }
         }
     }
     qsort(g_notes, (size_t)g_note_count, sizeof g_notes[0], cmp_note);
     qsort(g_auto,  (size_t)g_auto_count,  sizeof g_auto[0],  cmp_auto);
+    qsort(g_vols,  (size_t)g_vol_count,   sizeof g_vols[0],   cmp_vol);
     qsort(g_scrollpts, (size_t)g_scrollpt_count, sizeof g_scrollpts[0],
           cmp_scrollpt);
 
@@ -2059,10 +2165,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         ez2_ezi_free(&index);
     }
 
-    /* One channel per lane, opened once the layout is known. */
-    for (i = 0; i < lane_count && i < EZ2_MAX_LANES; i++)
-        if (!g_lane_voice[i])
-            g_lane_voice[i] = ezSoundChannel();
+    /* The voices open on first use (kez_voice); the entries start at the
+     * stage's reset - unbound, 127, centre. */
+    ez2_kez_reset(&g_kez);
 
     /* A carried gauge is never zero (a dead stage is game over), so zero -
      * a caller that filled PlayOpts with memset - means full too. */
@@ -2310,28 +2415,33 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * restarts the pump only when the count is over (update2 @0x4249e0
          * returns until pending->ready, then start() @0x41fa10 restarts
          * it), so nothing plays before then. */
+        /* The chart's VOLUME records first, so a note at the same moment
+         * already takes the new level. A record lands on the track's own
+         * entry and on every lane that plays the track. */
+        while (!counting && next_vol < g_vol_count &&
+               g_vols[next_vol].time_ms <= now) {
+            const VolEvent *ve = &g_vols[next_vol++];
+            int li;
+
+            if (KEZ_TRACK_ENTRY(ve->track) < EZ2_KEZ_ENTRIES)
+                ez2_kez_track_volume(&g_kez, KEZ_TRACK_ENTRY(ve->track),
+                                     ve->value);
+            for (li = 0; li < lane_count && li < EZ2_MAX_LANES; li++)
+                if (lanes[li] == ve->track)
+                    ez2_kez_track_volume(&g_kez, li, ve->value);
+        }
         while (!counting && next_auto < g_auto_count &&
                g_auto[next_auto].time_ms <= now) {
             AutoNote *a = &g_auto[next_auto++];
-            EzSound *s = (a->key_index < EZ2_EZI_SLOTS) ? g_samples[a->key_index] : 0;
             if (getenv("EZ2_TRACE_SCREENS") && a->time_ms < 1.0)
                 printf("backing: key %d fires at chart %.1f ms, frame %d\n",
                        a->key_index, now, frames);
-            if (s) {
-                /* THE MATCHED SETTERS, not a paraphrase of them. This path
-                 * had its own hand-rolled arithmetic - `(v - 127)/127 *
-                 * 5000` for the level - where the press path already used
-                 * ez2_ds_level / ez2_ds_pan, which ARE setVolume @0x40f4a0
-                 * and setPan @0x40f550 and which port/oracle/run.sh checks
-                 * against the original's own object over every note volume
-                 * 0..127 and five pan positions. Two spellings of one thing
-                 * is how they drift; the backing was quieter than the game's
-                 * across most of the range. */
-                ezSoundVolume(s, ez2_ds_level(EZ2_MIX_UNITY, EZ2_MIX_UNITY,
-                                              EZ2_MIX_UNITY, a->velocity));
-                ezSoundPan(s, ez2_ds_pan(EZ2_PAN_CENTRE, a->pan));
-                ezSoundPlay(s, 0);
-            }
+            /* applyEvent @0x40fc50 kind 1 on the track's own entry - the
+             * matched setters (ez2_ds_level / ez2_ds_pan, oracle-checked)
+             * with the track's volume in, on the sample's next buffer. */
+            if (KEZ_TRACK_ENTRY(a->track) < EZ2_KEZ_ENTRIES)
+                kez_sound(KEZ_TRACK_ENTRY(a->track), EZ2_PAN_CENTRE,
+                          a->key_index, a->velocity, a->pan, a->kind);
         }
 
         /* --- input --- */
@@ -2573,6 +2683,60 @@ int play_chart(const PlayOpts *o, PlayResult *res)
              * it. */
             if (counting)
                 continue;
+            /* A RELEASE CAN CUT THE SOUND. PlayerSlot::handleEvent
+             * @0x430970 sends it to the tail grader @0x4268c0: of the record
+             * at or before now and the one after, the first that is a hold
+             * whose head was hit (f7 >= 2) and whose tail is still open
+             * (f8 == 0 - the expiry scan closes it once the clock reaches
+             * `start + width - 1`) is graded against that tail, and a 2 -
+             * the FAIL band, or no window at all - makes vtable slot 33
+             * (0x4100d0) stop the lane's buffer. Let go of a long note early
+             * and its sound goes with it; let go on time and it rings out.
+             * Not EZ2Catch (no keys) nor ScratchMix (its own judge). */
+            if (!ev[i].down && !auto_play && !catch_mode && !scratch_mode &&
+                lane < EZ2_MAX_LANES) {
+                double rel = now;
+                unsigned int age = ezTimeMs() - ev[i].time_ms;
+                int cand[2] = { -1, -1 }, c, h = -1;
+
+                if (age <= 200u)
+                    rel = now - (double)age;
+                for (j = 0; j < g_note_count; j++) {
+                    if (g_notes[j].lane != lane)
+                        continue;
+                    if (g_notes[j].time_ms <= rel)
+                        cand[0] = j;
+                    else {
+                        cand[1] = j;
+                        break;
+                    }
+                }
+                for (c = 0; c < 2 && h < 0; c++) {
+                    const PlayNote *q = cand[c] >= 0 ? &g_notes[cand[c]] : 0;
+
+                    if (q && q->hold_ticks && q->head_grade != EZ2_J_NONE &&
+                        q->head_grade != EZ2_J_MISS && !q->tail_done &&
+                        rel < q->tail_ms)
+                        h = cand[c];
+                }
+                if (h >= 0) {
+                    PlayNote *q = &g_notes[h];
+                    ez2_judgement tg = ez2_judge((rel - q->tail_ms) /
+                                                 q->tick_ms_size, &ini);
+
+                    q->tail_done = 1;            /* the commit's f8 = r */
+                    if (ez2_kez_release_cuts(tg)) {
+                        int v = ez2_kez_release(&g_kez, lane);
+
+                        if (v != EZ2_KEZ_NONE && g_voice[v])
+                            ezSoundStop(g_voice[v]);
+                        if (getenv("EZ2_TRACE_VOICES"))
+                            printf("voice: lane %d released %.1f ms before "
+                                   "its tail - buffer %d stopped\n", lane,
+                                   q->tail_ms - rel, v);
+                    }
+                }
+            }
             if (!ev[i].down || auto_play)
                 continue;
             /* IN EZ2CATCH A KEY IS NOT A NOTE. m46d360 @0x46d360 reads keys
@@ -2680,18 +2844,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
               int lane = fire[fi];
               {
                 int k = keysound_pick(lane, now);
-                EzSound *src = (k >= 0 && g_notes[k].key_index < EZ2_EZI_SLOTS)
-                             ? g_samples[g_notes[k].key_index] : 0;
-                EzSound *v = (lane < EZ2_MAX_LANES) ? g_lane_voice[lane] : 0;
 
-                if (src && v && ezSoundChannelBind(v, src)) {
-                    ezSoundVolume(v, ez2_ds_level(EZ2_MIX_UNITY, EZ2_MIX_UNITY,
-                                                  EZ2_MIX_UNITY,
-                                                  g_notes[k].velocity));
-                    ezSoundPan(v, ez2_ds_pan(lane_pan_pos(lane), g_notes[k].pan));
-                    ezSoundStop(v);
-                    ezSoundPlay(v, 0);
-                }
+                if (k >= 0 && lane < EZ2_MAX_LANES)
+                    kez_sound(lane, lane_pan_pos(lane), g_notes[k].key_index,
+                              g_notes[k].velocity, g_notes[k].pan,
+                              g_notes[k].kind);
             }
 
             /* The nearest unjudged note in this lane. */
@@ -2811,6 +2968,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                         dt_sum += press - g_notes[best].time_ms;
                         dt_n++;
                         g_notes[best].judged = 1;
+                        g_notes[best].head_grade = (unsigned char)v;
                         if (v != EZ2_J_MISS && g_notes[best].hold_ticks) {
                             /* The head commits like a tap and the hold
                              * starts: instalments then pay while held and
@@ -2923,18 +3081,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                  * this is the catch case only. */
                 if (catch_mode && !auto_play && p->lane < EZ2_MAX_LANES &&
                     p->key_index < EZ2_EZI_SLOTS) {
-                    EzSound *src = g_samples[p->key_index];
-                    EzSound *v   = g_lane_voice[p->lane];
-
-                    if (src && v && ezSoundChannelBind(v, src)) {
-                        ezSoundVolume(v, ez2_ds_level(EZ2_MIX_UNITY,
-                                                      EZ2_MIX_UNITY,
-                                                      EZ2_MIX_UNITY,
-                                                      p->velocity));
-                        ezSoundPan(v, ez2_ds_pan(lane_pan_pos(p->lane), p->pan));
-                        ezSoundStop(v);
-                        ezSoundPlay(v, 0);
-                    }
+                    kez_sound(p->lane, lane_pan_pos(p->lane), p->key_index,
+                              p->velocity, p->pan, p->kind);
                 }
                 if (p->hold_ticks)
                     ez2_score_hold_press(duo && lane_player[p->lane] ? &sc2 : &sc, p->lane, EZ2_J_KOOL,
@@ -2976,21 +3124,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
              * sound both, on the reasoning that "the notes ARE the music,
              * so a missed note must not silence the song" - which is true
              * of the auto lanes, and they are handled above. */
-            if (auto_play) {
-                EzSound *s = (p->key_index < EZ2_EZI_SLOTS)
-                           ? g_samples[p->key_index] : 0;
-                if (s) {
-                    /* The matched setters' arithmetic, not a float paraphrase
-                     * of it - two truncating integer divisions in order. The
-                     * paraphrase was one lsb low across most of the range;
-                     * port/oracle checks this against @0x40f4a0 / @0x40f550
-                     * themselves. Unity mix: the port has no per-lane mixer. */
-                    ezSoundVolume(s, ez2_ds_level(EZ2_MIX_UNITY, EZ2_MIX_UNITY,
-                                                  EZ2_MIX_UNITY, p->velocity));
-                    ezSoundPan(s, ez2_ds_pan(lane_pan_pos(p->lane), p->pan));
-                    ezSoundPlay(s, 0);
-                }
-            }
+            if (auto_play && p->lane < EZ2_MAX_LANES)
+                kez_sound(p->lane, lane_pan_pos(p->lane), p->key_index,
+                          p->velocity, p->pan, p->kind);
         }
 
         /* The key state feeds the hold machine: a held lane pumps its

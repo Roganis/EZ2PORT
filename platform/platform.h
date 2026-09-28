@@ -426,8 +426,14 @@ int      ezSoundPlaying(EzSound *s);
  * outlive it. Everything else - play, stop, volume, pan - is the same API. */
 EzSound *ezSoundChannel(void);
 /* Bind `src`'s sample into the channel. Stops it if the sample changes;
- * binding what is already there leaves the cursor alone, as @0x40fbf0 does.
- * `src` NULL unbinds. Returns 1 when the channel ends up bound. */
+ * binding what is already there leaves the cursor alone. `src` NULL unbinds.
+ * Returns 1 when the channel ends up bound.
+ *
+ * That stop is this PRIMITIVE's, not the engine's rule. @0x40fbf0 does not
+ * stop a lane's old sample when it binds a new one - it lets it ring, on a
+ * buffer of its own (two per sample, round robin) - so the game never
+ * rebinds a channel: ez2/kezvoice.h keeps the engine's bookkeeping and
+ * tools/ez2play binds one channel per (sample, buffer) for good. */
 int      ezSoundChannelBind(EzSound *ch, const EzSound *src);
 
 /* ---- which sound card the exclusive path takes --------------------------- */
