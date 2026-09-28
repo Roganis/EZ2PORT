@@ -811,3 +811,31 @@ long ez2_score_hold_pending(const ez2_score *s)
             n += s->holds[lane].owed;
     return n;
 }
+
+/* ---- the wrong-key rule --------------------------------------------------- */
+
+int ez2_judge_stray(ez2_stray_get get, const void *ctx, int track,
+                    const int *group, int gn, double now_ms,
+                    double max_win_ms)
+{
+    int i, k, t;
+    double start, win;
+
+    if (!get || !group || gn <= 0)
+        return 0;
+    for (i = 0; get(ctx, i, &t, &start, &win); i++) {
+        double dt = now_ms - start;
+
+        if (dt < -max_win_ms)
+            break;                        /* time order: nothing later fits */
+        if (t == track)
+            continue;                     /* m4265b0: `id == i` is skipped */
+        /* strictly inside: `start < now + late`, `start > now - early` */
+        if (dt >= win || dt <= -win)
+            continue;
+        for (k = 0; k < gn; k++)
+            if (group[k] == t)
+                return 1;
+    }
+    return 0;
+}

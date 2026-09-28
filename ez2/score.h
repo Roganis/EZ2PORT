@@ -594,6 +594,28 @@ int  ez2_catch_hold_divisor(int kind);
 long ez2_catch_hold_ticks(unsigned int hold_ticks, unsigned int ticks_per_measure,
                           int kind);
 
+/* ---- THE WRONG-KEY RULE - m4266c0 @0x4266c0 / m4265b0 @0x4265b0 --------
+ *
+ * A press that grades nothing on its own track is not free: the judge asks
+ * m4266c0, which walks every OTHER track the descriptor's JudgmentLink groups
+ * with it and answers FAIL when one of them has a NOTE whose start lies
+ * strictly inside the window - `EzChart::search` @0x412020 mode 1 (the first
+ * after now, `start < now + late`) or mode 2 (the last at/before now,
+ * `start > now - early`), filter 1. Filter 1 is the record's byte 4, which
+ * NoteConvert @0x410ef0 sets to 1 for EVERY on-disk note, tap or hold: a
+ * long note's head counts. Whether a note was already hit is not asked.
+ *
+ * The notes are read through `get`, in time order: it fills the i'th note's
+ * track, start and window half-width (ms) and returns 0 past the end. */
+typedef int (*ez2_stray_get)(const void *ctx, int i, int *track,
+                             double *start_ms, double *win_ms);
+
+/* 1 when a stray press on `track` at `now_ms` is a FAIL. `group` / `gn` are
+ * the tracks linked with it (the pressed one may be among them). */
+int ez2_judge_stray(ez2_stray_get get, const void *ctx, int track,
+                    const int *group, int gn, double now_ms,
+                    double max_win_ms);
+
 #ifdef __cplusplus
 }
 #endif

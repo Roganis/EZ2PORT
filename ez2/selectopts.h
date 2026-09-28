@@ -55,6 +55,15 @@ int ez2_select_opt_next(ez2_mode mode, ez2_optrow row, int value);
  * hold may count on this tick. */
 int ez2_select_fx3_repeats(ez2_mode mode, int skin);
 
+/* CV2Mix's per-tick rules, inputCV2Mix @0x441fa0's tail (0x442672..
+ * 0x4426c8) - run on EVERY tick after the press arms, for the cursor song,
+ * not only on a press: 11ambit's speed dial never sits below 2; sub-mode 8
+ * has no note skin (forced 0); StreetMix1st (sub-mode 7) keeps only the
+ * stops 0, 2, 6 and 10 (anything else is 0). `kind` is the sub-mode byte
+ * (g_selectedKey), `ambit` whether the song is 11ambit. Returns 1 when
+ * either counter changed. */
+int ez2_cv2_opts_tick(int kind, int ambit, int *speed, int *note);
+
 #ifdef __cplusplus
 }
 #endif

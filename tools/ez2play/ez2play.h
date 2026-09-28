@@ -780,6 +780,7 @@ void trace_screen(void);
 int  ez2_faithful(void);      /* core.c: the deliberate departures switched off */
 void take_shot(const char *shot);
 void strip_variant(char *sw);
+void cv2_fx_tick(SelectState *st, const ez2_songdb *db);
 void select_free(SelectState *st);
 void select_refresh(SelectState *st, const ez2_songdb *db, const char *root, const char *mode_name, const ez2_select_wheel *wheel);
 void select_tier_tick(SelectState *st);

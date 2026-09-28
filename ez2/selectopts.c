@@ -100,3 +100,17 @@ int ez2_select_fx3_repeats(ez2_mode mode, int skin)
         return 0;          /* Ruby, Scratch, Catch, CV2: no heldFor(8) */
     }
 }
+
+int ez2_cv2_opts_tick(int kind, int ambit, int *speed, int *note)
+{
+    int s0 = *speed, n0 = *note;
+
+    if (ambit && *speed <= 1)                       /* 0x442672 */
+        *speed = 2;
+    if (kind == 8)                                  /* 0x442685 */
+        *note = 0;
+    if (kind == 7 && *speed != 0xa && *speed != 6 && /* 0x4426a7 */
+        *speed != 2 && *speed != 0)
+        *speed = 0;
+    return *speed != s0 || *note != n0;
+}
