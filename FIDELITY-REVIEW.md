@@ -136,12 +136,27 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
   original's counter @0x42f354 takes the heads-only arm under style 7 while
   its machine pays every instalment - 735 KOOLs against a total of 502 on
   4Freedom-5s1. Faithful by the bytes; the CV2 grade caps at S.
-- **C3 (readout).** In modes 6..9 the speed BPM readout ignores MeasureScale
-  (`g_1b2eae0*0.625*pct*bpm`, @0x41e620): 150 BPM at 250% shows 375 where the
-  cabinet shows 421. The song BPM is rounded where the original truncates.
-- **C4 (plausible).** The original silences all voices when the chart walk
-  ends (`m40fd20` @0x40fd20, slot 5 - its meaning is REQUESTS' open
-  `m40f520` question).
+- **C3 FIXED 2026-09-28. The speed readout.** `Effector6thStyle::update2`
+  @0x41e620 takes `pct * bpm / 100` in modes 0..5, 10 and 11 and
+  `g_1b2eae0 * 0.625 * pct * bpm * 0.01` in the rest, where `g_1b2eae0` is
+  the file's MeasureScale in modes 6..9 and 1.6 elsewhere (@0x420640); the
+  port showed the plain form in every mode, so a RadioMix chart at scale 1.8
+  read 375 for 150 BPM at 250% where the cabinet shows 421. And `g_songBpm`
+  is `(int)bpm` - truncated (gamepanels.cpp:6070) - where the port rounded,
+  for both the song BPM and the readout. `ez2_readout_bpm`, `test_speed`.
+  Not taken: `g_songBpm` reads the clock's CURRENT tempo when the panel's
+  source flag is up (`bcac`), where the port shows the chart header's.
+- **C4 FIXED 2026-09-28. The walk's end silences the entries.** drainQueue
+  @0x40fd70 calls `m40fd20` @0x40fd20 in the step that applies the chart's
+  last record: slot 5 - STOP, settled by REQUESTS' `m40f520` entry - on
+  every entry's current buffer, the backing track's too. The port let every
+  voice ring through the end fade. `ez2_kez_walk_end`, `test_kezvoice`;
+  `EZ2_TRACE_VOICES` prints it (11stargazer: 20 buffers at 138.2 s). Found
+  on the way: the stage's end counted a final long note's HOLD, where the
+  walk ends at the last record's start (a long note is one record), and
+  left the scroll records (type 6) out of "the last record of any type".
+  Both fixed; 11stargazer's end is unchanged (its last record is a volume
+  record 6 s after the last note).
 
 ### Judgement
 

@@ -1224,6 +1224,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     double end_all_ms = 0.0;          /* the last record of ANY type */
     int end_all_type = 0;
     int end_ramp = 0;                 /* the end-of-round fade's tick count */
+    int walk_ended = 0;               /* m40fd20 has run */
     /* THE GAUGE-OVER RAMP. An empty gauge does not stop the stage at once:
      * Panel::m429170 @0x429170 latches b118 when the filled-segment count
      * reaches zero and raises the gauge-over flag g_1b2eba4 once g_1b5f19c
@@ -1651,8 +1652,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         if (!catch_mode && ez2_vfs_resolve(root, gstr, gop, sizeof gop))
             gaugeover_clip = ez2_bga_clip_open(gop);
     }
-    fx_stamp(&fx, (int)(chart.bpm + 0.5f), live_pct,
-             ez2_scroll_bpm((int)(chart.bpm + 0.5f), live_pct));
+    fx_stamp(&fx, (int)chart.bpm, live_pct,
+             ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
 
     /* The note order rewrites which TRACK each lane plays, so it runs once the
      * lanes are resolved and before anything reads the chart - the keysound
@@ -1995,6 +1996,22 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             const ez2_note *e = &chart.tracks[t].notes[j];
             double when;
 
+            /* EVERY RECORD IS PART OF THE WALK. drainQueue @0x40fd70 ends
+             * the run when the cursor passes the LAST RECORD of the merged
+             * list, whatever its type - a trailing volume, BPM, mark,
+             * scroll or type-8 record after the last note keeps the stage
+             * open until its own tick. The port ended at the last note or
+             * sample and cut such songs short (the owner, 2026-09-03); the
+             * scroll records were still left out (they `continue` below). */
+            {
+                double w = ez2_tempo_ms(&g_tempo, e->tick,
+                                        chart.ticks_per_measure) + LEAD_IN_MS;
+
+                if (w > end_all_ms) {
+                    end_all_ms = w;
+                    end_all_type = e->type;
+                }
+            }
             /* THE SCROLL EVENTS COME FIRST - they are not notes, and the
              * note filter below would drop them. On-disk type 6 becomes
              * runtime event kind 7 through NoteConvert @0x410ef0, and that
@@ -2010,21 +2027,6 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     memcpy(&sp->mult, &e->raw[0], sizeof sp->mult);
                 }
                 continue;
-            }
-            /* EVERY RECORD IS PART OF THE WALK. drainQueue @0x40fd70 ends
-             * the run when the cursor passes the LAST RECORD of the merged
-             * list, whatever its type - a trailing volume, BPM, mark or
-             * type-8 record after the last note keeps the stage open until
-             * its own tick. The port ended at the last note or sample and
-             * cut such songs short (the owner, 2026-09-03). */
-            {
-                double w = ez2_tempo_ms(&g_tempo, e->tick,
-                                        chart.ticks_per_measure) + LEAD_IN_MS;
-
-                if (w > end_all_ms) {
-                    end_all_ms = w;
-                    end_all_type = e->type;
-                }
             }
             /* THE TRACK'S VOLUME, walked like any record: applyEvent's kind
              * 4 (disk type 2) writes the entry's +0x18, which every later
@@ -2211,19 +2213,19 @@ int play_chart(const PlayOpts *o, PlayResult *res)
            "%d BPM readout%s\n",
            live_pct, (double)ini.measure_scale,
            (double)ez2_scroll_offset(&g_scroll[0], 1.0, 0.0, 1.0f, 1.0f),
-           ez2_scroll_bpm_scaled((int)(chart.bpm + 0.5f), live_pct,
-                                 ini.measure_scale),
+           ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale),
            g_scrollpt_count ? " (the chart moves it)" : "");
 
     /* WHEN THE STAGE IS OVER: when the player's walk runs off the end of
      * the chart (drainQueue @0x40fd70 drops the playing flag, update2
      * @0x4249e0 reads it back as `notify->v27() == 0` and calls m424830,
      * which orders the 26-tick fade @0x450420 and nothing else - no tail,
-     * no held-key gate; SCREEN-AUDIT.md 5.3). The end is the last record. */
-    for (i = 0; i < g_note_count; i++) {
-        double e = g_notes[i].time_ms + g_notes[i].hold_ms;
-        if (e > end_ms) end_ms = e;
-    }
+     * no held-key gate; SCREEN-AUDIT.md 5.3). The end is the last record -
+     * its START: the walk applies a record at its own tick, and a long
+     * note is one record. The port added a final hold's length, which kept
+     * the stage open until the tail. */
+    for (i = 0; i < g_note_count; i++)
+        if (g_notes[i].time_ms > end_ms) end_ms = g_notes[i].time_ms;
     for (i = 0; i < g_auto_count; i++)
         if (g_auto[i].time_ms > end_ms) end_ms = g_auto[i].time_ms;
     if (end_all_ms > end_ms) {
@@ -2641,14 +2643,14 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                             fx.bass_on = !fx.bass_on;
                         else
                             fx.treble_on = !fx.treble_on;
-                        fx_stamp(&fx, (int)(chart.bpm + 0.5f), live_pct,
-                                 ez2_scroll_bpm((int)(chart.bpm + 0.5f), live_pct));
+                        fx_stamp(&fx, (int)chart.bpm, live_pct,
+                                 ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
                         fx.frame = 0;
                     } else {
                         live_pct = ez2_speed_step_by(live_pct,
                                        ev[i].channel == EZ_IN_PEDAL ? -25 : 25);
-                        fx_stamp(&fx, (int)(chart.bpm + 0.5f), live_pct,
-                                 ez2_scroll_bpm((int)(chart.bpm + 0.5f), live_pct));
+                        fx_stamp(&fx, (int)chart.bpm, live_pct,
+                                 ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
                         fx.frame = 0;
                     }
                     /* the pedal is still a lane in these modes: fall on */
@@ -2663,8 +2665,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     fx.bass_on = !fx.bass_on;
                 else
                     fx.treble_on = !fx.treble_on;
-                fx_stamp(&fx, (int)(chart.bpm + 0.5f), live_pct,
-                         ez2_scroll_bpm((int)(chart.bpm + 0.5f), live_pct));
+                fx_stamp(&fx, (int)chart.bpm, live_pct,
+                         ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
                 fx.frame = 0;
                 continue;
             }
@@ -2731,9 +2733,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                      * tenth of the gap per tick rather than jumping. Nothing
                      * to do here but move the dial; the frame loop's
                      * ez2_scroll_tick does the rest. */
-                    fx_stamp(&fx, (int)(chart.bpm + 0.5f), live_pct,
-                             ez2_scroll_bpm((int)(chart.bpm + 0.5f),
-                                            live_pct));
+                    fx_stamp(&fx, (int)chart.bpm, live_pct,
+                             ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
                     fx.frame = 0;
                     continue;
                 }
@@ -3143,8 +3144,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     }
                 } else {
                     live_pct = ez2_speed_step_by(live_pct, steps);
-                    fx_stamp(&fx, (int)(chart.bpm + 0.5f), live_pct,
-                             ez2_scroll_bpm((int)(chart.bpm + 0.5f), live_pct));
+                    fx_stamp(&fx, (int)chart.bpm, live_pct,
+                             ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
                     fx.frame = 0;
                 }
             }
@@ -3429,8 +3430,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
 
                         for (t = 0; t < dticks; t++)
                             live_pct = ez2_speed_step_by(live_pct, c ? 25 : -25);
-                        fx_stamp(&fx, (int)(chart.bpm + 0.5f), live_pct,
-                                 ez2_scroll_bpm((int)(chart.bpm + 0.5f), live_pct));
+                        fx_stamp(&fx, (int)chart.bpm, live_pct,
+                                 ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
                         fx.frame = 0;
                     }
                 } else {
@@ -3487,6 +3488,25 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             running = 0;
         }
 
+        /* THE WALK'S END SILENCES THE ENTRIES. drainQueue @0x40fd70 calls
+         * m40fd20 @0x40fd20 in the step that applies the last record: slot
+         * 5 - stop - on every entry's current buffer, the backing track's
+         * among them (C4). A sound the last record itself started is cut
+         * in the same step; a buffer an entry already let go of rings on.
+         * The port let every voice ring through the fade. */
+        if (!walk_ended && now >= end_ms) {
+            int vs[2 * EZ2_EZI_SLOTS], nv, q;
+
+            walk_ended = 1;
+            nv = ez2_kez_walk_end(&g_kez, vs, (int)(sizeof vs / sizeof vs[0]));
+            if (getenv("EZ2_TRACE_VOICES"))
+                printf("voice: walk end at %.1f s stops %d entry buffer(s)\n",
+                       now / 1000.0, nv);
+            for (q = 0; q < nv; q++)
+                if (vs[q] >= 0 && vs[q] < (int)(sizeof g_voice / sizeof g_voice[0]) &&
+                    g_voice[vs[q]])
+                    ezSoundStop(g_voice[vs[q]]);
+        }
         if (now > end_ms) {
             /* m424830 @0x424830 -> ScrFader::m450420(2, 10): the frame
              * fades ten a tick from 0x100, 26 ticks, then the hand-over. */
