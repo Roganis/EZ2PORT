@@ -90,6 +90,25 @@ int ez2_select_wheel_step(ez2_select_wheel *w, int up_edge, int down_edge,
     return moved;
 }
 
+void ez2_select_wheel_gated(ez2_select_wheel *w, int up_held, int down_held)
+{
+    /* heldFor is the input object's and runs regardless; the repeat counters
+     * (f_c0e20/f_c0e24) are inside the gate and do not. */
+    w->hold_up   = up_held   ? w->hold_up + 1   : 0;
+    w->hold_down = down_held ? w->hold_down + 1 : 0;
+    w->idle++;
+}
+
+void ez2_select_wheel_dwell(ez2_select_wheel *w)
+{
+    w->idle++;
+}
+
+void ez2_select_wheel_page(ez2_select_wheel *w)
+{
+    w->idle = 0;
+}
+
 void ez2_select_wheel_chase(ez2_select_wheel *w)
 {
     /* update2 @0x446540, the non-radio arm. `nf` is the ring length in

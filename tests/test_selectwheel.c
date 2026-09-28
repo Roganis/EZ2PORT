@@ -163,10 +163,90 @@ static void test_idle_and_preview(void)
     for (i = 0; i < EZ2_WHEEL_IDLE_PREVIEW - 1; i++)
         (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
     check(!ez2_select_wheel_wants_preview(&w),
-          "and the dwell after a move is the same thirty ticks");
+          "the HANDLER's own increment alone takes thirty ticks after a move");
     (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
     check(ez2_select_wheel_wants_preview(&w), "then the preview");
     (void)i;
+}
+
+/* THE SCREEN'S TICK, not the handler's: update2 @0x446540 runs the handler
+ * and then m4458d0 @0x4458d0 in state 4, and both bump f_20e894 - m4458d0
+ * only while the option panel is shut (`if (f_20c6bc != 0) return`). The
+ * preview check is `> 0x1e` after either. */
+static void test_preview_dwell_on_the_screen(void)
+{
+    ez2_select_wheel w;
+    int i, n;
+
+    /* Panel shut: two a tick, so the move tick is 2 and tick k is 2k. */
+    ez2_select_wheel_init(&w, 20, 0);
+    (void)ez2_select_wheel_step(&w, 0, 1, 0, 0, 0);       /* the move */
+    ez2_select_wheel_dwell(&w);
+    for (n = 1; !ez2_select_wheel_wants_preview(&w) && n < 100; n++) {
+        (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
+        ez2_select_wheel_dwell(&w);
+    }
+    check(n == 16,
+          "with the panel shut the preview comes on the 16th tick after a "
+          "move (2 a tick past 0x1e) - not the 31st the port waited");
+
+    /* Panel open: m4458d0 returns, the handler's increment still runs. */
+    ez2_select_wheel_init(&w, 20, 0);
+    (void)ez2_select_wheel_step(&w, 0, 1, 0, 0, 0);
+    for (n = 1; !ez2_select_wheel_wants_preview(&w) && n < 100; n++)
+        ez2_select_wheel_gated(&w, 0, 0);
+    check(n == 31, "with the option panel open it is one a tick: the 31st");
+
+    /* The difficulty page keeps dwelling (m444ae0's own increment): a pick
+     * two ticks after a move still gets its preview. */
+    ez2_select_wheel_init(&w, 20, 0);
+    (void)ez2_select_wheel_step(&w, 0, 1, 0, 0, 0);
+    ez2_select_wheel_dwell(&w);
+    (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
+    ez2_select_wheel_dwell(&w);                           /* 4: B1 now */
+    for (n = 0; !ez2_select_wheel_wants_preview(&w) && n < 100; n++)
+        ez2_select_wheel_dwell(&w);
+    check(n == 27,
+          "on the difficulty page the dwell runs on at one a tick, so the "
+          "preview still starts (27 ticks later) - the port froze it there");
+
+    /* A category page change zeroes it (m4445c0) where entry seeds 0x1e. */
+    ez2_select_wheel_init(&w, 20, 0);
+    ez2_select_wheel_page(&w);
+    (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
+    ez2_select_wheel_dwell(&w);
+    check(!ez2_select_wheel_wants_preview(&w),
+          "a page change waits a full dwell for its preview, where entering "
+          "the screen starts it on the first tick");
+    for (i = 0; i < 14; i++) {
+        (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
+        ez2_select_wheel_dwell(&w);
+    }
+    check(!ez2_select_wheel_wants_preview(&w), "15 ticks: 30, not yet");
+    (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
+    ez2_select_wheel_dwell(&w);
+    check(ez2_select_wheel_wants_preview(&w), "the 16th: the new page's preview");
+}
+
+/* THE OPTION PANEL GATES THE WHEEL (U3): every keys handler wraps its step
+ * blocks and its hold-repeat counters in `if (f_20c6bc == 0)`. Holding the
+ * scratch through the panel must not bank repeats that fire when it shuts. */
+static void test_panel_gates_the_wheel(void)
+{
+    ez2_select_wheel w;
+    int i, moved;
+
+    ez2_select_wheel_init(&w, 20, 5);
+    for (i = 0; i < 200; i++)
+        ez2_select_wheel_gated(&w, 0, 1);
+    check(w.cursor == 5 && w.rep_down == 0,
+          "200 ticks held with the panel open: no step and no repeat banked");
+    check(w.hold_down == 200,
+          "while the held-for time kept counting - it is the input object's");
+    moved = ez2_select_wheel_step(&w, 0, 0, 0, 1, 0);
+    check(moved == 0,
+          "so the first tick after it shuts does not fire a banked repeat "
+          "(one repeat counted, the long list wants more than 4)");
 }
 
 static void test_carousel_placement(void)
@@ -457,6 +537,8 @@ int main(void)
     test_chase_takes_the_ring_short_way();
     test_step_thresholds();
     test_idle_and_preview();
+    test_preview_dwell_on_the_screen();
+    test_panel_gates_the_wheel();
     test_carousel_placement();
     test_swing_spring();
     test_name_rail();
