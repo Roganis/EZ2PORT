@@ -135,6 +135,29 @@ static void test_release(void)
           "and so does no window at all - the grader turns 0 into 2");
 }
 
+/* C4 - m40fd20 @0x40fd20 at the walk's end: slot 5 on every entry's
+ * current buffer, and on nothing else. */
+static void test_walk_end(void)
+{
+    int out[8], n;
+    ez2_kez_play old;
+
+    ez2_kez_reset(&k);
+    check(ez2_kez_walk_end(&k, out, 8) == 0,
+          "with nothing bound the walk's end stops nothing");
+    old = ez2_kez_trigger(&k, 0, 5, 1, 127, 64, 0);
+    ez2_kez_trigger(&k, 0, 7, 1, 127, 64, 0);   /* 5's buffer let go */
+    ez2_kez_trigger(&k, 3, 9, 1, 127, 64, 0);
+    n = ez2_kez_walk_end(&k, out, 8);
+    check(n == 2 &&
+          ((out[0] == EZ2_KEZ_VOICE(7, 1) && out[1] == EZ2_KEZ_VOICE(9, 1)) ||
+           (out[1] == EZ2_KEZ_VOICE(7, 1) && out[0] == EZ2_KEZ_VOICE(9, 1))),
+          "every entry's CURRENT buffer is stopped - the port let them ring "
+          "past the chart's last record");
+    check(out[0] != old.voice && out[1] != old.voice,
+          "and a buffer an entry let go of is not among them - it rings on");
+}
+
 int main(void)
 {
     test_reset();
@@ -142,6 +165,7 @@ int main(void)
     test_pair();
     test_level();
     test_release();
+    test_walk_end();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

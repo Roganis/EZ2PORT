@@ -186,6 +186,14 @@ int   ez2_scroll_bpm(int song_bpm, int percent);
  * form, which is why the split is invisible outside the course modes. */
 int   ez2_scroll_bpm_scaled(int song_bpm, int percent, float measure_scale);
 
+/* THE READOUT, with its mode split - Effector6thStyle::update2 @0x41e620:
+ * modes 0..5, 10 and 11 take ez2_scroll_bpm, every other mode the scaled
+ * form against the published MeasureScale (g_1b2eae0 = the file's own in
+ * modes 6..9, 1.6 elsewhere - @0x420640), so a radio chart's readout
+ * follows its MeasureScale. `song_bpm` is g_songBpm - `(int)bpm`, TRUNCATED
+ * (gamepanels.cpp:6070). `mode` is the g_modeIndex numbering (ez2_mode's). */
+int   ez2_readout_bpm(int mode, int song_bpm, int percent, float measure_scale);
+
 #ifdef __cplusplus
 }
 #endif

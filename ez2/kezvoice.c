@@ -116,3 +116,22 @@ int ez2_kez_release_cuts(int tail_grade)
     return !(tail_grade == EZ2_J_KOOL || tail_grade == EZ2_J_COOL ||
              tail_grade == EZ2_J_GOOD);
 }
+
+int ez2_kez_walk_end(const ez2_kez *k, int *out, int max)
+{
+    int i, j, n = 0;
+
+    if (k == 0 || out == 0)
+        return 0;
+    for (i = 0; i < EZ2_KEZ_ENTRIES; i++) {
+        int v = k->entries[i].voice;
+
+        if (v == EZ2_KEZ_NONE)
+            continue;
+        for (j = 0; j < n && out[j] != v; j++)
+            ;
+        if (j == n && n < max)
+            out[n++] = v;
+    }
+    return n;
+}

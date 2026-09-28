@@ -106,6 +106,17 @@ int ez2_scroll_bpm_scaled(int song_bpm, int percent, float measure_scale)
     return (int)((double)measure_scale * 0.625 * d * 0.01);
 }
 
+int ez2_readout_bpm(int mode, int song_bpm, int percent, float measure_scale)
+{
+    if ((mode >= 0 && mode <= 5) || mode == 10 || mode == 11)
+        return ez2_scroll_bpm(song_bpm, percent);
+    /* the arm's g_1b2eae0 is 1.6 outside 6..9 (@0x420640): CV2 and anything
+     * the table lacks read it as that */
+    if (!(mode >= 6 && mode <= 9))
+        measure_scale = 1.6f;
+    return ez2_scroll_bpm_scaled(song_bpm, percent, measure_scale);
+}
+
 /* m422f20 @0x422f20's step-down arm, CV2 branch: one song, one constant. The
  * comparison is _stricmp, so the key matches ignoring case. */
 int ez2_speed_min_index(const char *song_key)

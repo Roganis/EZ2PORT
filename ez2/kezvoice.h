@@ -104,6 +104,14 @@ int  ez2_kez_release(const ez2_kez *k, int entry);
  * or no window, which it turns into 2 - does; GOOD and better do not. */
 int  ez2_kez_release_cuts(int tail_grade);
 
+/* THE WALK'S END - m40fd20 @0x40fd20, called by drainQueue @0x40fd70 in the
+ * same step that applies the chart's LAST record: slot 5 (stop and rewind,
+ * REQUESTS' m40f520 answer) on every entry's CURRENT buffer. A buffer an
+ * entry let go of when its sample changed is not an entry's any more and
+ * keeps ringing. Fills `out` with those voices (each once) and returns how
+ * many. */
+int  ez2_kez_walk_end(const ez2_kez *k, int *out, int max);
+
 #ifdef __cplusplus
 }
 #endif

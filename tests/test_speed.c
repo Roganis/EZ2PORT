@@ -87,6 +87,18 @@ static void test_which_model(void)
           "and the MeasureScale spelling equals it at 1.6 (1.6 * 0.625 == 1)");
     check(ez2_scroll_bpm_scaled(150, 250, 2.0f) == 468,
           "a course mode's own scale moves it - 2.0 gives 468");
+
+    /* C3 - WHICH spelling a mode takes (@0x41e620's `g_modeIndex != 0..5,
+       10, 11` test), against the scale @0x420640 publishes. */
+    check(ez2_readout_bpm(7, 150, 250, 1.8f) == 421,
+          "RadioMix at MeasureScale 1.8: 150 BPM at 250%% reads 421 - the "
+          "port showed 375 in every mode");
+    check(ez2_readout_bpm(0, 150, 250, 1.8f) == 375 &&
+          ez2_readout_bpm(11, 150, 250, 1.8f) == 375,
+          "5KeyMix and ScratchMix take the plain form whatever the scale");
+    check(ez2_readout_bpm(12, 150, 250, 1.8f) == 375,
+          "and CV2 reads g_1b2eae0 as the forced 1.6 - modes 6..9 alone "
+          "publish the file's own");
 }
 
 /* THE ONE PER-SONG RULE - m422f20's step-down arm, CV2 branch. */
