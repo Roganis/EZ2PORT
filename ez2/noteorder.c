@@ -557,8 +557,10 @@ static int mirror_main(ez2_chart *c, const ez2_lane_map *lanes, ez2_mode mode)
 /* ------------------------------------------------------- the windowed randoms
  *
  * `SRANDOM`/`HRANDOM` @0x4219c0 and `PS` @0x421750 are the same function with
- * a different window: `ticks_per_measure / 4` (a beat) and `ticks_per_measure
- * * 8` (eight measures). Each window gets SIX pick-and-swap tries - the whole-
+ * a different window: `tpb / 4` (a quarter beat) and `tpb * 8` (eight beats),
+ * tpb being 192 GAME ticks a beat - see g_start above; the ScratchMix and
+ * Catch copies take their own director's tpb (f318, f334), set the same way
+ * (gfload.cpp, catchload.cpp: `hdrA[2] = hdrC[2] * 4`). Each window gets SIX pick-and-swap tries - the whole-
  * chart form's sixteen is its own constant - and the window's upper bound is
  * `min(start + step, end)`, INCLUSIVE, so a note landing exactly on a boundary
  * is inside both windows. Reproduced, not rounded off.
@@ -578,8 +580,9 @@ static int mirror_main(ez2_chart *c, const ez2_lane_map *lanes, ez2_mode mode)
  *        ScratchMix (m45e770/m45e9f0)  w >= 6 && start >= s && start <= s+w
  *        Ez2Catch   (m46df00/m46e170)  w >  6 &&               start <  s+w
  *
- *    (s/w = the record's tick and RAW width - the port's note.length, biased
- *    by 6, so the comparisons transcribe directly. findBefore is strictly
+ *    (s/w = the record's start and RAW width in GAME ticks - g_start and
+ *    g_width, the port's tick and note.length (biased by 6) as rescale
+ *    leaves them; the +8 slack is 2 chart ticks. findBefore is strictly
  *    `tick < start`, which settles finding 14's open question: the record CAN
  *    precede the slice, so Catch's lower-bound-free test is live, not
  *    vacuous.)
@@ -597,6 +600,23 @@ static int mirror_main(ez2_chart *c, const ez2_lane_map *lanes, ez2_mode mode)
 /* Test 1: the per-mode veto. `track` is a chart track index. Public so the
  * three rules' boundary cells can be pinned by test_noteorder.c - the +8
  * slack is exactly one tick of legality, easy to lose in an edit. */
+/* THE SHUFFLES SEE THE CHART IN GAME TICKS. EzChart::setState @0x411cd0
+ * rescales every record at load (rescale @0x411c10) from the file's 48 ticks
+ * a beat to the director's tpb of 192 - `tpb = hdrC[2] * 4`, ez2djload.cpp -
+ * and m4246d0 @0x4246d0 dispatches the option commands only after that load.
+ * So every constant in m421750 / m4219c0 / m45e4e0 is a game tick, a quarter
+ * of a chart tick: a record's start is four times its tick, and its width is
+ * four times its length when that is over 6 (a tap's 0 or 6 is left alone). */
+static unsigned int g_start(const ez2_note *n)
+{
+    return n->tick * 4u;
+}
+
+static unsigned int g_width(const ez2_note *n)
+{
+    return n->length > 6 ? (unsigned int)n->length * 4u : n->length;
+}
+
 int ez2_order_hold_veto(const ez2_chart *c, int track, unsigned int start,
                         ez2_mode mode)
 {
@@ -611,14 +631,14 @@ int ez2_order_hold_veto(const ez2_chart *c, int track, unsigned int start,
     for (i = 0; i < t->note_count; i++) {
         if (t->notes[i].type != EZ2_NOTE_NOTE)
             continue;
-        if (t->notes[i].tick >= start)
+        if (g_start(&t->notes[i]) >= start)
             break;
         rec = &t->notes[i];
     }
     if (!rec)
         return 0;
-    s = rec->tick;
-    w = rec->length;
+    s = g_start(rec);
+    w = g_width(rec);
 
     if (mode == EZ2_MODE_CATCH)
         return w > 6 && start < s + w;
@@ -643,13 +663,13 @@ static unsigned int hold_in_window(const ez2_chart *c, int track,
     for (i = 0; i < t->note_count; i++) {
         if (t->notes[i].type != EZ2_NOTE_NOTE)
             continue;
-        if (t->notes[i].tick < start)
+        if (g_start(&t->notes[i]) < start)
             continue;
-        if (t->notes[i].tick > hi)
+        if (g_start(&t->notes[i]) > hi)
             break;
-        if (t->notes[i].length > 6) {
-            *stop = t->notes[i].tick + t->notes[i].length - 1;
-            return t->notes[i].length;
+        if (g_width(&t->notes[i]) > 6) {
+            *stop = g_start(&t->notes[i]) + g_width(&t->notes[i]) - 1;
+            return g_width(&t->notes[i]);
         }
     }
     return 0;
@@ -675,12 +695,22 @@ static void trim_wide_holds(ez2_chart *c, const ez2_lane_map *lanes,
         for (i = 0; i < t->note_count; i++) {
             if (t->notes[i].type != EZ2_NOTE_NOTE)
                 continue;
-            if (t->notes[i].tick < start)
+            if (g_start(&t->notes[i]) < start)
                 continue;
-            if (t->notes[i].tick > limit)
+            if (g_start(&t->notes[i]) > limit)
                 break;
-            if (t->notes[i].length >= 0x1e)
-                t->notes[i].length = (unsigned short)(t->notes[i].length - 0x12);
+            /* 0x1e and 0x12 are GAME ticks: a hold of length 8 or more
+             * (width 32+) loses 18 of them, 4.5 chart ticks. The port keeps
+             * lengths in chart ticks, so it stores length - 5: the tail
+             * lands 2 game ticks early, and every instalment count is exact
+             * (no multiple of 4 lies between 4L-20 and 4L-18). One that
+             * would fall to a tap keeps 7 - in game ticks it is still a
+             * hold, of 14..26. */
+            if (g_width(&t->notes[i]) >= 0x1e) {
+                unsigned int l = t->notes[i].length - 5u;
+
+                t->notes[i].length = (unsigned short)(l > 6 ? l : 7);
+            }
         }
     }
 }
@@ -698,7 +728,7 @@ static int apply_windowed(ez2_chart *c, const ez2_lane_map *lanes,
 
     if (step == 0)
         step = 1;
-    limit = c->total_ticks;
+    limit = c->total_ticks * 4u;      /* game ticks, as `step` and the rules */
 
     /* The slice end is a RUNNING cursor, not min(start+step, limit) per
      * slice: a stretch (or shrink) to a hold's last tick carries into the
@@ -743,7 +773,9 @@ static int apply_windowed(ez2_chart *c, const ez2_lane_map *lanes,
                 cur = stop;
             }
 
-            ez2_note_order_swap(c, ta, tb, start, cur);
+            /* Back to chart ticks for the move: the notes whose game
+             * start lies in [start, cur]. */
+            ez2_note_order_swap(c, ta, tb, (start + 3u) / 4u, cur / 4u);
             swaps++;
         }
     }
@@ -798,13 +830,18 @@ int ez2_note_order_apply_option(ez2_chart *c, const ez2_lane_map *lanes,
     }
 
     switch (opt) {
+    /* `f34c` is the director's tpb, (tpm/4)*4 = 192 game ticks a beat: a
+     * quarter-beat slice for SRANDOM/HRANDOM (m4219c0 @0x4219c0, f34c/4 = 48
+     * game ticks = 12 chart ticks) and eight beats for PS (m421750 @0x421750,
+     * f34c*8). The port used the same numbers in CHART ticks - four times
+     * too long. */
     case EZ2_OPT_SRANDOM:
     case EZ2_OPT_HRANDOM:
         return apply_windowed(c, use, strat, rng,
-                              c->ticks_per_measure / 4, mode);
+                              (c->ticks_per_measure / 4u * 4u) / 4u, mode);
     case EZ2_OPT_PS:
         return apply_windowed(c, use, strat, rng,
-                              c->ticks_per_measure * 8, mode);
+                              (c->ticks_per_measure / 4u * 4u) * 8u, mode);
     default: {
         /* RANDOM, FR and MRANDOM: sixteen swaps over the WHOLE chart. */
         ez2_order_state st = EZ2_ORDER_STATE_INIT;

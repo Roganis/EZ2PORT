@@ -600,60 +600,124 @@ static void test_a_hold_is_not_cut_at_a_window_boundary(void)
 
 /* The three directors' hold-veto rules, at their boundary cells (PORT-DELTAS
  * findings 13/14). The candidate is the lane's last note STRICTLY before the
- * slice start; raw widths here, biased by 6. */
+ * slice start. EVERYTHING HERE IS IN GAME TICKS, four to a chart tick: the
+ * shuffles run after EzChart::rescale @0x411c10 has scaled each record's
+ * start by 4 and a hold's width by 4 (a tap's 0 or 6 is left alone), so the
+ * `start` passed in, the +8 slack and the widths are all game ticks. The old
+ * cells here were in chart ticks and pinned the slack four times too wide. */
 static void test_hold_veto_per_mode(void)
 {
     ez2_chart c;
 
-    /* A hold at tick 0, raw width 40 (34 hold ticks): it ends at tick 40. */
+    /* A hold at chart tick 40, raw length 8: game start 160, width 32, so it
+     * ends at game tick 192. */
     build_chart(&c, 2);
     c.total_ticks = 192;
-    add_note(&c, 0, 0u, 1);
-    c.tracks[0].notes[0].length = 40;
+    add_note(&c, 0, 40u, 1);
+    c.tracks[0].notes[0].length = 8;
 
-    check(ez2_order_hold_veto(&c, 0, 39u, EZ2_MODE_STREET) &&
-          ez2_order_hold_veto(&c, 0, 39u, EZ2_MODE_SCRATCH) &&
-          ez2_order_hold_veto(&c, 0, 39u, EZ2_MODE_CATCH),
+    check(ez2_order_hold_veto(&c, 0, 180u, EZ2_MODE_STREET) &&
+          ez2_order_hold_veto(&c, 0, 180u, EZ2_MODE_SCRATCH) &&
+          ez2_order_hold_veto(&c, 0, 180u, EZ2_MODE_CATCH),
           "a slice starting inside a hold vetoes the lane in every mode");
-
-    check(ez2_order_hold_veto(&c, 0, 48u, EZ2_MODE_STREET) &&
-          !ez2_order_hold_veto(&c, 0, 48u, EZ2_MODE_SCRATCH),
-          "EZ2DJ keeps the lane locked for eight ticks past the hold "
-          "(48 <= 40+8); ScratchMix frees it the moment the hold ends");
-    check(!ez2_order_hold_veto(&c, 0, 49u, EZ2_MODE_STREET),
-          "and tick 49 is the first EZ2DJ slice that may swap it - the +8 is "
-          "inclusive");
-    check(!ez2_order_hold_veto(&c, 0, 48u, EZ2_MODE_CATCH) &&
-          ez2_order_hold_veto(&c, 0, 39u, EZ2_MODE_CATCH),
-          "Catch's lower-bound-free test is live, not vacuous: the record "
-          "precedes the slice (findBefore), overlap vetoes, past-the-end "
-          "does not");
-    check(!ez2_order_hold_veto(&c, 1, 48u, EZ2_MODE_STREET),
+    check(ez2_order_hold_veto(&c, 0, 200u, EZ2_MODE_STREET) &&
+          !ez2_order_hold_veto(&c, 0, 200u, EZ2_MODE_SCRATCH),
+          "EZ2DJ keeps it locked 8 GAME ticks past the hold (200 <= 160+32+8); "
+          "ScratchMix frees it as the hold ends");
+    check(!ez2_order_hold_veto(&c, 0, 201u, EZ2_MODE_STREET),
+          "and game tick 201 is the first EZ2DJ slice that may swap it - the "
+          "+8 is inclusive, and it is 2 chart ticks, not 8");
+    check(ez2_order_hold_veto(&c, 0, 191u, EZ2_MODE_CATCH) &&
+          !ez2_order_hold_veto(&c, 0, 192u, EZ2_MODE_CATCH),
+          "Catch's test is `start < s + w`: live up to the hold's end and not "
+          "past it");
+    check(!ez2_order_hold_veto(&c, 1, 200u, EZ2_MODE_STREET),
           "a lane with no record before the slice is never vetoed");
     free_chart(&c);
 
     /* The width threshold differs too: >= 6 against > 6, observable only on
-     * a record of exactly raw width 6 (a zero-length hold). */
+     * a record of raw width exactly 6 - which rescale does NOT scale, so it
+     * spans 6 game ticks, not 24. */
     build_chart(&c, 1);
     c.total_ticks = 192;
-    add_note(&c, 0, 46u, 1);
+    add_note(&c, 0, 46u, 1);                     /* game start 184 */
     c.tracks[0].notes[0].length = 6;
-    check(ez2_order_hold_veto(&c, 0, 48u, EZ2_MODE_STREET) &&
-          ez2_order_hold_veto(&c, 0, 48u, EZ2_MODE_SCRATCH),
+    check(ez2_order_hold_veto(&c, 0, 190u, EZ2_MODE_STREET) &&
+          ez2_order_hold_veto(&c, 0, 190u, EZ2_MODE_SCRATCH),
           "a width-6 record overlapping the slice vetoes under >= 6 "
           "(EZ2DJ and ScratchMix both)");
-    check(!ez2_order_hold_veto(&c, 0, 48u, EZ2_MODE_CATCH),
+    check(ez2_order_hold_veto(&c, 0, 198u, EZ2_MODE_STREET) &&
+          !ez2_order_hold_veto(&c, 0, 199u, EZ2_MODE_STREET) &&
+          !ez2_order_hold_veto(&c, 0, 191u, EZ2_MODE_SCRATCH),
+          "and its span is 184..184+6(+8): unscaled, as rescale leaves a tap");
+    check(!ez2_order_hold_veto(&c, 0, 190u, EZ2_MODE_CATCH),
           "but Catch's w > 6 lets a width-6 record swap - the deltas' "
           "'a hold of exactly 6 is swappable in Catch and not elsewhere'");
     free_chart(&c);
 }
 
+/* SRANDOM's slice is `f34c / 4` = 48 GAME ticks = 12 chart ticks, a quarter
+ * beat (m4219c0 @0x4219c0, tpb 192 game ticks a beat); the port had it at 48
+ * CHART ticks, a whole beat. One lane of notes on every chart tick, shuffled
+ * against an empty one: every place the lane changes must sit on a 12-tick
+ * slice edge (the bounds are inclusive, so the edge note belongs to both),
+ * and some must fall between the old 48-tick edges. */
+static void test_srandom_slices_a_quarter_beat(void)
+{
+    ez2_lane_map lm;
+    ez2_chart c;
+    ez2_rng rng = EZ2_RNG_INIT;
+    int *lane_of, n, i, j, off_grid = 0, off_slice = 0;
+
+    /* Three lanes: with two, each of a slice's six tries swaps the same
+     * pair and an even count of swaps is the identity. */
+    memset(&lm, 0, sizeof lm);
+    lm.count = 3;
+    for (i = 0; i < 3; i++) {
+        lm.track[i] = i;
+        lm.control[i] = -1;
+    }
+    build_chart(&c, 3);
+    c.total_ticks = 192 * 4;
+    for (i = 0; i < 192 * 4; i++)
+        add_note(&c, 0, (unsigned)i, (unsigned short)(i + 1));
+    ez2_rng_seed(&rng, 5u);
+    ez2_note_order_apply_option(&c, &lm, EZ2_OPT_SRANDOM, EZ2_MODE_STREET,
+                                &rng);
+
+    n = 192 * 4;
+    lane_of = (int *)calloc((size_t)n, sizeof *lane_of);
+    for (i = 0; i < 3; i++)
+        for (j = 0; j < c.tracks[i].note_count; j++)
+            lane_of[c.tracks[i].notes[j].tick] = i;
+    for (i = 1; i < n; i++)
+        if (lane_of[i] != lane_of[i - 1]) {
+            if (i % 12 != 0 && i % 12 != 1)
+                off_slice++;
+            if (i % 48 != 0 && i % 48 != 1)
+                off_grid++;
+        }
+    check(total_notes(&c) == n, "the shuffle moves notes, never loses one");
+    check(off_slice == 0,
+          "every lane change sits on a 12-chart-tick slice edge");
+    printf("      (%d lane changes off the old whole-beat edges)\n", off_grid);
+    check(off_grid > 0,
+          "and some fall between the old whole-beat edges - the slice is a "
+          "quarter beat, not a beat");
+    free(lane_of);
+    free_chart(&c);
+}
+
 /* m45e4e0 @0x45e4e0 / m46cdc0 @0x46cdc0: after a windowed shuffle the
- * ScratchMix and Catch directors shorten every hold of raw width >= 0x1e by
- * 0x12. The EZ2DJ pair has no such call. Deterministic, so it also pins that
- * the tail runs at all. */
+ * ScratchMix and Catch directors shorten every hold of GAME width >= 0x1e by
+ * 0x12 game ticks. In chart ticks that is length >= 8 (width 32; 7 is 28) and
+ * 4.5 off, stored as length - 5 - the tail 2 game ticks early, every
+ * instalment count exact - and a hold never falls to a tap (7 at least). The
+ * EZ2DJ pair has no such call. */
 static void test_scratch_and_catch_trim_wide_holds(void)
 {
+    static const unsigned short len_in[4]  = { 30, 12, 8, 7 };
+    static const unsigned short len_out[4] = { 25,  7, 7, 7 };
     ez2_lane_map lm;
     ez2_chart c;
     ez2_rng rng = EZ2_RNG_INIT;
@@ -662,29 +726,43 @@ static void test_scratch_and_catch_trim_wide_holds(void)
     for (m = 0; m < 3; m++) {
         static const ez2_mode modes[3] =
             { EZ2_MODE_STREET, EZ2_MODE_SCRATCH, EZ2_MODE_CATCH };
-        int i;
+        int k;
 
-        build_7key(&lm);
-        build_chart(&c, 32);
-        c.total_ticks = 192 * 2;
-        for (i = 0; i < lm.count; i++) {
-            add_note(&c, lm.track[i], 20u, (unsigned short)lm.track[i]);
-            c.tracks[lm.track[i]].notes[0].length = 0x1e; /* 24 hold ticks */
-        }
-        ez2_rng_seed(&rng, 5u);
-        ez2_note_order_apply_option(&c, &lm, EZ2_OPT_SRANDOM, modes[m], &rng);
-        for (i = 0; i < c.track_count; i++) {
-            int j;
-            for (j = 0; j < c.tracks[i].note_count; j++) {
-                unsigned short want =
-                    (modes[m] == EZ2_MODE_STREET) ? 0x1e : 0x1e - 0x12;
-                check(c.tracks[i].notes[j].length == want,
-                      modes[m] == EZ2_MODE_STREET
-                          ? "EZ2DJ leaves hold widths alone"
-                          : "ScratchMix/Catch trim a >=0x1e hold by 0x12");
+        for (k = 0; k < 4; k++) {
+            int i, ok = 1;
+
+            build_7key(&lm);
+            build_chart(&c, 32);
+            c.total_ticks = 192 * 2;
+            for (i = 0; i < lm.count; i++) {
+                add_note(&c, lm.track[i], 20u, (unsigned short)lm.track[i]);
+                c.tracks[lm.track[i]].notes[0].length = len_in[k];
             }
+            ez2_rng_seed(&rng, 5u);
+            ez2_note_order_apply_option(&c, &lm, EZ2_OPT_SRANDOM, modes[m], &rng);
+            for (i = 0; i < c.track_count; i++) {
+                int j;
+                for (j = 0; j < c.tracks[i].note_count; j++) {
+                    unsigned short want = modes[m] == EZ2_MODE_STREET
+                                              ? len_in[k] : len_out[k];
+                    ok &= c.tracks[i].notes[j].length == want;
+                }
+            }
+            if (modes[m] == EZ2_MODE_STREET)
+                check(ok, "EZ2DJ leaves hold widths alone");
+            else if (k == 0)
+                check(ok, "ScratchMix/Catch trim length 30 (game 120) to 25 "
+                          "(game 102, stored 100)");
+            else if (k == 1)
+                check(ok, "length 12 (game 48) to 7 (game 30, stored 28)");
+            else if (k == 2)
+                check(ok, "length 8 (game 32 >= 30) is trimmed but stays a "
+                          "hold at 7 (game 14)");
+            else
+                check(ok, "length 7 (game 28 < 30) is left alone - the old "
+                          "chart-tick test (>= 30) missed everything under 30");
+            free_chart(&c);
         }
-        free_chart(&c);
     }
 }
 
@@ -730,6 +808,7 @@ int main(void)
     test_windowed_options_stay_inside_their_window();
     test_a_hold_is_not_cut_at_a_window_boundary();
     test_hold_veto_per_mode();
+    test_srandom_slices_a_quarter_beat();
     test_scratch_and_catch_trim_wide_holds();
     test_option_argument_checking();
 

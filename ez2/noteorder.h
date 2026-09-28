@@ -195,14 +195,16 @@ int ez2_note_order_locked(int control_id);
  * candidate record is the lane's last type-1 note STRICTLY before the slice
  * start (begin mode 3 -> EzChart::findBefore @0x411d90 - which settles the
  * deltas' open question: the record precedes the slice, so Catch's test is
- * live); s/w are its tick and RAW width (note.length, biased by 6):
+ * live); s/w are its start and RAW width IN GAME TICKS - four per chart
+ * tick, as EzChart::rescale @0x411c10 leaves them (s = 4*tick, w = 4*length
+ * for a hold, a tap's 0 or 6 unscaled) - and `start` is a game tick too:
  *
  *     EZ2DJ       w >= 6 && start >= s && start <= s+w+8   (8 ticks of slack)
  *     ScratchMix  w >= 6 && start >= s && start <= s+w     (none)
  *     Ez2Catch    w >  6 &&               start <  s+w     (no lower bound,
  *                                          and a width-6 record is swappable)
  *
- * Keep them apart - a lane freed eight ticks earlier changes which swaps are
+ * Keep them apart - a lane freed eight game ticks earlier changes which swaps are
  * legal, and that is observable in a replay. Returns 1 when the lane must not
  * be swapped at `start`. */
 int ez2_order_hold_veto(const ez2_chart *c, int track,
