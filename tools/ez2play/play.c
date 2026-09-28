@@ -417,16 +417,45 @@ static void bga_judge(ez2_bga *b, int lane, int judgement)
         g_bga_hits |= 1u << (lane & 7);
 }
 
-static void bga_flush(ez2_bga *b)
+/* THE EZ2DJ 1st BACKGROUND'S JUDGEMENT SWAP hears every judgement the keys
+ * commit is handed - EZ2DJSink2::v0 @0x4202f0 calls m45cb20 beside
+ * m42fd90, for heads pressed or expired and for releases, and for the kind
+ * 7..12 notes the commit then ignores - and acts on COOL-or-better and on
+ * MISS only, so a FAIL does not use up its ten-frame debounce. The first
+ * of those in a frame is the one that counts. */
+static int g_bga_notice;
+
+/* The chart clock for an EZ2DJ 1st background (ez2_bga_retime): a chart
+ * tick to milliseconds from the song's start, on this chart's tempo map. */
+static double bga_chart_ms(void *ctx, unsigned int tick)
+{
+    return ez2_tempo_ms(&g_tempo, tick, *(const unsigned int *)ctx);
+}
+
+static void bga_notice(ez2_judgement j)
+{
+    int g;
+
+    if (j < EZ2_J_KOOL || j > EZ2_J_MISS || g_bga_notice)
+        return;
+    g = EZ2_GAME_GRADE(j);
+    if (g >= 4 || g == 1)
+        g_bga_notice = g;
+}
+
+static void bga_flush(ez2_bga *b, double seconds)
 {
     if (b) {
         if (g_bga_hits)
             ez2_bga_hit(b, g_bga_hits);
         if (g_bga_missed)
             ez2_bga_miss(b);
+        if (g_bga_notice)
+            ez2_bga_judge(b, g_bga_notice, seconds);
     }
     g_bga_hits = 0;
     g_bga_missed = 0;
+    g_bga_notice = 0;
 }
 
 static ez2_skin *skin_for_lane(int lane)
@@ -2235,6 +2264,12 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         end_ms = end_all_ms;
     }
 
+    /* An EZ2DJ 1st background is authored on the CHART clock - measures and
+     * beats - so now that the tempo map is known it can be put on the
+     * scene player's 60 Hz one (B1). Every other scene ignores this. */
+    if (bga)
+        ez2_bga_retime(bga, bga_chart_ms, &chart.ticks_per_measure);
+
     /* --- samples --- */
     if (!ez2_vfs_sibling(chart_path, "ezi", sibling, sizeof sibling))
         snprintf(sibling, sizeof sibling, "%s", chart_path);
@@ -2246,7 +2281,12 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                  slash ? (int)(slash - chart_path) : 1, slash ? chart_path : ".");
         for (i = 0; i < index.count; i++) {
             const ez2_ezi_entry *e = &index.entries[i];
-            if (e->note < 0 || e->note >= EZ2_EZI_SLOTS || g_samples[e->note])
+            if (e->note < 0 || e->note >= EZ2_EZI_SLOTS)
+                continue;
+            /* A REPEATED NOTE KEEPS ITS LAST ENTRY. loadEZI @0x411090 stores
+             * each line into sampleTable[note] as it reads, so a later line
+             * overwrites; the port kept the first (A5 - one shipped file). */
+            if (ez2_ezi_lookup(&index, e->note) != e)
                 continue;
             if (!ez2_ezi_resolve(e->name, swapped, sizeof swapped))
                 continue;
@@ -2568,6 +2608,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             /* Which lanes this event actually plays. One, normally; in
              * ScratchMix a strum fires every fret that is down. */
             int fire[EZ2_MAX_LANES], nfire = 0, fi;
+            double ks_press = 0.0;   /* the press stamp reseedLane gets */
 
             /* Channel to lane. The scratch is two directions onto one lane;
              * beyond that this is positional and follows mode.c's order,
@@ -2835,6 +2876,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                                                  q->tick_ms_size, &ini);
 
                     q->tail_done = 1;            /* the commit's f8 = r */
+                    bga_notice(tg);
                     if (ez2_kez_release_cuts(tg)) {
                         int v = ez2_kez_release(&g_kez, lane);
 
@@ -2950,10 +2992,21 @@ int play_chart(const PlayOpts *o, PlayResult *res)
              * then retrigger (m40f520). Two lanes carrying the same sample
              * at opposite pans are then two voices rather than one fought
              * over, which is what 11stargazer's paired long notes need. */
+            /* AT THE PRESS'S OWN TIME, like the judge below. reseedLane is
+             * handed the same stamp the judge gets - `max(clock - 5, 1)`
+             * (KEZPlayer slot 22 @0x40f450) - and the port's equivalent of
+             * that stamp is the key's own edge (see the judge's comment);
+             * the pick used the frame clock, up to a frame late, and near a
+             * midpoint that picks the wrong neighbour (A5). */
+            {
+                unsigned int ks_age = ezTimeMs() - ev[i].time_ms;
+
+                ks_press = (ks_age <= 200u) ? now - (double)ks_age : now;
+            }
             for (fi = 0; fi < nfire; fi++) {
               int lane = fire[fi];
               {
-                int k = keysound_pick(lane, now);
+                int k = keysound_pick(lane, ks_press);
 
                 if (k >= 0 && lane < EZ2_MAX_LANES)
                     kez_sound(lane, lane_pan_pos(lane), g_notes[k].key_index,
@@ -3071,8 +3124,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                         !ez2_note_commits(g_notes[best].kind, sc.hold_flags)) {
                         /* Kinds 7..12: the note is taken and nothing else
                          * happens - no score, no readout (@0x42fd90 returns
-                         * first; ez2_note_commits). */
+                         * first; ez2_note_commits). The background still
+                         * hears it (the sink calls m45cb20 either way). */
                         g_notes[best].judged = 1;
+                        bga_notice(v);
                     } else if (v != EZ2_J_NONE) {
                         /* for the screen oracle: where the presses land */
                         dt_sum += press - g_notes[best].time_ms;
@@ -3092,6 +3147,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                             ez2_score_apply(duo && lane_player[lane] ? &sc2 : &sc, v, &ini);
                         }
                         bga_judge(bga, lane, v);
+                        bga_notice(v);
                         ez2_skin_on_judge(skin_for_lane(lane), v,
                                           track_for_lane(lane),
                                           press < g_notes[best].time_ms ? 1 : 0);
@@ -3171,6 +3227,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     ez2_score_apply(duo && lane_player[p->lane] ? &sc2 : &sc,
                                     EZ2_JUDGE_UNHIT, &ini);
                     bga_judge(bga, p->lane, EZ2_JUDGE_UNHIT);
+                    bga_notice(EZ2_JUDGE_UNHIT);
                     ez2_skin_on_judge(skin_for_lane(p->lane), EZ2_JUDGE_UNHIT,
                                       track_for_lane(p->lane), -1);
                     last_judge = "MISS";
@@ -3196,6 +3253,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 }
                 /* Kinds 7..12 commit nothing in the keys modes, autoplay
                  * included - it presses through the same judge. */
+                bga_notice(EZ2_J_KOOL);
                 if (!catch_mode && !scratch_mode &&
                     !ez2_note_commits(p->kind, sc.hold_flags))
                     continue;
@@ -3213,7 +3271,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             } else if (now - p->time_ms > (double)ini.miss_ticks * p->tick_ms_size) {
                 p->judged = 1;
                 /* The expiry scan @0x426ab0 goes through the same commit,
-                 * so an unhit kind 7..12 note is not even a MISS. */
+                 * so an unhit kind 7..12 note is not even a MISS - but the
+                 * background's swap hears it. */
+                bga_notice(EZ2_JUDGE_UNHIT);
                 if (!catch_mode && !scratch_mode &&
                     !ez2_note_commits(p->kind, sc.hold_flags))
                     continue;
@@ -3532,7 +3592,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             double at = (disp - LEAD_IN_MS) / 1000.0;
 
             /* one advance per frame, from everything judged since the last */
-            bga_flush(bga);
+            bga_flush(bga, at);
             int cw = SCREEN_W, ch = SCREEN_H, half;
 
             ezGetCanvas(&cw, &ch);

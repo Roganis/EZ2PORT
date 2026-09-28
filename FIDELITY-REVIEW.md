@@ -95,9 +95,14 @@ those 13 and none of the 13 held out (`EZ2_TRACE_VOICES=1` shows it).
   readSsfHeader @0x40cdf0 hands it), 16/24/32 signed - and the live mixer
   and `ez2render` both read through it. `test_audio`: each width, and the
   shipped 8-bit file has signal.
-- **A5 (low).** The keysound's nearest-note pick uses the frame clock, not the
-  original's `max(clock - 5, 1)` ticks (0x40f450); `.ezi` duplicates keep the
-  first entry where `loadEZI` @0x411090 keeps the last (one shipped file).
+- **A5 FIXED 2026-09-28.** The keysound's nearest-note pick used the frame
+  clock; reseedLane gets the same `max(clock - 5, 1)` stamp as the judge
+  (0x40f450), whose port equivalent is the key's own edge - the pick uses
+  it now. And a note an `.ezi` names twice keeps its LAST sample, as
+  `loadEZI` @0x411090 stores line by line (one shipped file); the loader
+  kept the first. `test_audio`. Left as it was: `loadEZI` abandons the
+  whole file - every sample - when one fails to load; the port skips the
+  one.
 
 **Traps in the decomp's C found on the way** (the binary is right, the C is
 not): `reseedLane`'s midpoint picks the wrong neighbour
@@ -302,10 +307,22 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
 
 ### Backgrounds
 
-- **B1. The 12 headerless EZ2DJ-1st backgrounds draw nothing.** The format
-  is read (`ez2_scr1_parse`) but never wired: `scr.c` falls back to a name
-  scan whose events carry section -1, which `ez2_scr_state_at` skips.
-  REQUESTS marks the PLAYER done; the port never used it.
+- **B1 FIXED 2026-09-28. The 12 headerless EZ2DJ-1st backgrounds drew
+  nothing** (freedom, rave, letitgo, minus144, md9903, confete, future,
+  changaold, rdmse). `ez2_scr_parse` now turns the format into a scene,
+  per its player in the binary: the walker `m41b370` @0x41b370 fires a
+  frame at `measure * 0xc0 + beat - 0xc < t` on the CHART clock (`tick >>
+  2`); each frame's three sub-records are three sections, kind 1 a
+  one-shot and kind 2 a looping clip, and any other kind dark while the
+  frame is current (`m45c890` @0x45c890 ticks only kinds 1/2); names get
+  ".str" appended as the engine strcat()s it. `ez2_scr_from_1st` /
+  `ez2_scr_retime` (play.c hands over the tempo map), and the judgement
+  swap `m45cb20` @0x45cb20 - COOL-or-better restarts slot 1, MISS slot 2,
+  ten-frame debounce - is `ez2_bga_judge`, fed from every judgement the
+  keys commit sees (heads, expiries, releases). `test_strscr` pins the
+  rules and sweeps all 12 files into scenes; freedom now draws its skyline
+  where it drew black. Not modelled: the walker fires one frame per
+  update, so frames due together land a frame apart on the cabinet.
 
 ## Tests: where the suite is weak
 
@@ -313,7 +330,7 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
   wrong argument lived in `tools/ez2play/`. The pattern that worked here -
   pull the rule into `ez2/` as a pure function, test it with values read from
   the original (F4's `ez2_mode_duo_intro`, F6's `ez2_score_gauge_over`) -
-  should be applied to: the release stop (A3), the keysound pick (A5), the
+  should be applied to: the release stop (A3), the keysound pick (A5, fixed in the app), the
   tier clamp (U4, done), the pager, the preview dwell (U2, done), ALL COMBO (J2, done), the
   wrong-key rule (J1, done), the READY-count gate (C2).
 - **Tautological tests** - asserting the port's own output rather than the

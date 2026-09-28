@@ -82,6 +82,20 @@ void ez2_bga_set_rect(ez2_bga *b, int x, int y, int w, int h);
 void ez2_bga_hit(ez2_bga *b, unsigned int lane_mask);
 void ez2_bga_miss(ez2_bga *b);
 
+/* AN EZ2DJ 1st BACKGROUND'S TWO CLOCKS. Its records sit on the CHART clock
+ * (ez2/scr.h, ez2_scr_from_1st), so the caller that knows the tempo hands
+ * over the chart's tick-to-millisecond map once, after opening. Ignored by
+ * every other scene kind. */
+void ez2_bga_retime(ez2_bga *b, double (*chart_ms)(void *ctx, unsigned int tick),
+                    void *ctx);
+
+/* AND ITS JUDGEMENT SWAP - m45cb20 @0x45cb20, gated on the 1st-format flag:
+ * a COOL or better (game grade >= 4) restarts slot 1's clip, a MISS (game
+ * grade 1) slot 2's, at most once per ten 60 Hz frames of the background's
+ * own time. `seconds` is that time - what ez2_bga_draw is given. Ignored by
+ * every other scene kind. */
+void ez2_bga_judge(ez2_bga *b, int game_grade, double seconds);
+
 /* How many sections drew something on the last ez2_bga_draw, and how many
  * clips could not be found. Diagnostics - a black frame and a missing asset
  * look identical otherwise. */
