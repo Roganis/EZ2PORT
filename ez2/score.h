@@ -559,6 +559,14 @@ long ez2_hold_instalments(int kind, unsigned ticks_per_measure,
 long ez2_note_counted(int kind, unsigned ticks_per_measure, unsigned raw_len,
                       int flags);
 
+/* WHETHER A NOTE COMMITS AT ALL. The keys commit @0x42fd90 returns before
+ * anything - score, combo, gauge, the judge readout, the hold - for a note
+ * whose kind byte is 7..12, except under mix style 7 (StreetMix1st), whose
+ * half has no such test (0x42fe04 -> 0x430297). A head of kind 7 or 8 still
+ * counts in the note total (ez2_note_counted), so such a chart cannot reach
+ * 100%. No shipped chart uses these kinds. `flags` are EZ2_HOLD_* bits. */
+int ez2_note_commits(int kind, int flags);
+
 /* The head of a hold note, judged `j` - by a press, or MISS when it aged out
  * unpressed (the game's expiry scan @0x426ab0 sends that through the same
  * commit, and the hold then starts at MISS; see score.c). Pays the head
@@ -593,6 +601,19 @@ long ez2_score_hold_pending(const ez2_score *s);
 int  ez2_catch_hold_divisor(int kind);
 long ez2_catch_hold_ticks(unsigned int hold_ticks, unsigned int ticks_per_measure,
                           int kind);
+
+/* ---- ALL COMBO - the result ctor @0x451f10 (resultctor.cpp:1182-1226) ----
+ *
+ * The stamp's flag (f10 for one player, f24[side] for two) is raised from
+ * the stage record, never from the MISS / FAIL counters:
+ *
+ *   keys modes      maxCombo (+0x20) == notes (+0x00)
+ *   the radio four  GOOD + COOL + KOOL (+0x10..+0x18) == notes
+ *
+ * `notes` is the game's own total, hold instalments included (+0xe105bc).
+ * CV2Mix never draws the stamp (drawResult @0x451b80 gates it on
+ * g_1b2eb6c == 0); its f10 is the bonus ladder instead. */
+int ez2_score_all_combo(const ez2_score *s, long notes, int radio);
 
 /* ---- THE WRONG-KEY RULE - m4266c0 @0x4266c0 / m4265b0 @0x4265b0 --------
  *

@@ -152,12 +152,23 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
   to 1 for every on-disk note, tap or hold. play.c skipped holds, and
   counted a note exactly on the window's edge (the bounds are strict).
   `ez2_judge_stray` in score.[ch]; `test_score`'s wrong-key cases.
-- **J2.** ALL COMBO is `maxCombo == notes` (radio: `GOOD+COOL+KOOL == notes`),
-  `resultctor.cpp:1180-1225`; the port tests MISS == FAIL == 0, which differs
-  on a kind-6 hold with a GOOD head.
-- **J3.** `test_score.c:873` asserts kind 9 heads commit; the keys commit
-  @0x42fd90 returns for kinds 7..12 before any sink call (0x42fe1c). Moot for
-  shipped data.
+- **J2 FIXED 2026-09-28. ALL COMBO.** The result ctor raises the stamp's
+  flag from the stage record (resultctor.cpp:1182-1226): `maxCombo ==
+  notes` in the keys modes, `GOOD + COOL + KOOL == notes` in the radio four,
+  with `notes` the game's own total (hold instalments included). The port
+  tested "no MISS and no FAIL", which says yes to a kind-6 hold whose
+  unpaid instalments are in the total and not in the combo. CV2 never draws
+  the stamp (drawResult gates on `g_1b2eb6c == 0`), and the session's
+  `g_1b2f070` is written for one player only. `ez2_score_all_combo`.
+- **J3 FIXED 2026-09-28. Kinds 7..12 commit nothing.** The keys commit
+  @0x42fd90 returns at 0x42fe26 for a kind byte of 7..12 before its first
+  write - no head, no combo, no readout, no hold - except under StreetMix1st
+  (0x42fe04 skips the test). `ez2_score_hold_press` paid the head and
+  latched the kind (which also froze a hold still running on that lane),
+  and `test_score` asserted it. `ez2_note_commits`; play.c gates the press,
+  autoplay and expiry paths in the keys modes. Kinds 7 and 8 still count a
+  head in the total, so such a chart cannot reach 100% - as on the
+  original. No shipped chart uses them.
 
 ### Session
 
@@ -254,7 +265,7 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
   pull the rule into `ez2/` as a pure function, test it with values read from
   the original (F4's `ez2_mode_duo_intro`, F6's `ez2_score_gauge_over`) -
   should be applied to: the release stop (A3), the keysound pick (A5), the
-  tier clamp (U4, done), the pager, the preview dwell (U2, done), ALL COMBO (J2), the
+  tier clamp (U4, done), the pager, the preview dwell (U2, done), ALL COMBO (J2, done), the
   wrong-key rule (J1, done), the READY-count gate (C2).
 - **Tautological tests** - asserting the port's own output rather than the
   original's: `test_selectwheel.c`'s dwell (one per tick) and its scratch
@@ -264,7 +275,7 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
 - **The oracle is the model to extend.** It is the one place the port is
   checked against the original's *behaviour* rather than a reading of it. The
   break-run arm was cheap because the sink already compiled; the keys commit
-  @0x42fd90 (J3) and `m456b20` (F3) are the next candidates.
+  @0x42fd90 (J3, now read by hand) and `m456b20` (F3) are the next candidates.
 
 ## Housekeeping found on the way
 

@@ -917,10 +917,18 @@ static void test_hold_payout(void)
     check(ez2_score_hold_pending(&c) == 4 && c.holds[6].grade == 5,
           "kind 6 with a COOL head: a hold at KOOL");
 
-    /* Kinds 7..12 start nothing; a lane off the end is refused. */
+    /* Kinds 7..12 commit NOTHING (J3): @0x42fd90 returns at 0x42fe26,
+     * before its first write - no head, no hold. This test used to assert
+     * that the head committed. */
     ez2_score_hold_press(&c, 3, EZ2_J_KOOL, 48, 0, 9, 192, &ini);
-    check(ez2_score_hold_pending(&c) == 4 && c.combo == 3,
-          "kind 9: the head commits, no hold starts");
+    check(ez2_score_hold_pending(&c) == 4 && c.combo == 2 &&
+          c.counts[EZ2_J_KOOL] == 0,
+          "kind 9: the head does not commit and no hold starts");
+    check(!ez2_note_commits(7, 0) && !ez2_note_commits(12, 0) &&
+          ez2_note_commits(6, 0) && ez2_note_commits(13, 0),
+          "the band is 7..12 (`cmp al,7; jb; cmp al,0xc; jbe`)");
+    check(ez2_note_commits(9, EZ2_HOLD_MIXSTYLE7),
+          "and StreetMix1st's half has no such test (0x42fe16)");
     ez2_score_hold_press(&c, 9999, EZ2_J_KOOL, 48, 0, 0, 192, &ini);
     check(ez2_score_hold_pending(&c) == 4, "and a lane off the end changes nothing");
 }
@@ -970,6 +978,35 @@ static void test_wrong_key(void)
     }
 }
 
+/* J2 - ALL COMBO is the stage record's maxCombo against its note total
+ * (resultctor.cpp:1182-1226), GOOD + COOL + KOOL in the radio four. */
+static void test_all_combo(void)
+{
+    ez2_score s;
+
+    memset(&s, 0, sizeof s);
+    s.counts[EZ2_J_KOOL] = 90;
+    s.counts[EZ2_J_COOL] = 10;
+    s.max_combo = 100;
+    check(ez2_score_all_combo(&s, 100, 0),
+          "maxCombo == notes is ALL COMBO (rec->f20 == rec->notes)");
+    s.max_combo = 60;
+    check(!ez2_score_all_combo(&s, 100, 0),
+          "and NO MISS AND NO FAIL IS NOT ENOUGH: a combo that fell short of "
+          "the total (the port's old test said yes here)");
+    check(ez2_score_all_combo(&s, 100, 1),
+          "the radio four count grades instead - GOOD + COOL + KOOL == notes "
+          "(rec->f10 + f14 + f18)");
+    s.counts[EZ2_J_FAIL] = 1;
+    s.counts[EZ2_J_KOOL] = 89;
+    check(!ez2_score_all_combo(&s, 100, 1),
+          "and a FAIL there leaves the sum one short");
+    memset(&s, 0, sizeof s);
+    check(ez2_score_all_combo(&s, 0, 0),
+          "a stage of no notes compares 0 with 0 - the ctor has no notes > 0 "
+          "guard");
+}
+
 int main(void)
 {
     test_hold_payout();
@@ -994,6 +1031,7 @@ int main(void)
     test_ini_modifiers();
     test_long_notes();
     test_wrong_key();
+    test_all_combo();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

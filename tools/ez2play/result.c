@@ -131,13 +131,19 @@ int run_result(const PlayResult *r, const char *player,
      * icon (cell 2: ModeIcon\Icon_<mode>). @0x451f10's m_ef0 / m_197c. */
     ez2_bga_clip *songdraw = 0, *stageplate = 0;
     /* Allcombo.str - the "ALL COMBO" stamp at (563,267), which the ctor
-     * attaches for every result and the director shows for a play with no
-     * combo break: no MISS and no FAIL. */
+     * attaches for every result and drawResult shows on f10 (f24 / f28 per
+     * side with two players). The flag is the stage record's MAX COMBO
+     * against its note total - GOOD + COOL + KOOL in the radio four - and
+     * never CV2's (ez2_score_all_combo). The port tested "no MISS and no
+     * FAIL", which is not the same thing once a hold's instalments are in
+     * the combo. */
     ez2_bga_clip *allcombo = 0;
-    int full_combo = r->sc.counts[EZ2_J_MISS] == 0 && r->sc.counts[EZ2_J_FAIL] == 0
-                     && r->sc.notes > 0;
-    int full_combo2 = duo && r->sc2.counts[EZ2_J_MISS] == 0 &&
-                      r->sc2.counts[EZ2_J_FAIL] == 0 && r->sc2.notes > 0;
+    const int radio_fam = r->id.mode >= EZ2_MODE_5RADIO &&
+                          r->id.mode <= EZ2_MODE_14RADIO;
+    int full_combo = r->id.mode != EZ2_MODE_CV2 &&
+                     ez2_score_all_combo(&r->sc, duo ? r->t1 : r->total_notes,
+                                         radio_fam);
+    int full_combo2 = duo && ez2_score_all_combo(&r->sc2, r->t2, radio_fam);
     EzSound *bgm = 0, *sting = 0;
     /* THE CV2 ALL-COMBO BONUS (GAMEPLAY-AUDIT.md finding 14). The ctor
      * @0x451f10 grades a CV2 stage from the record's KOOL / COOL / GOOD

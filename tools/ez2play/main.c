@@ -1594,9 +1594,17 @@ tables_done:
                             sr->rate10 = (int)(rt * 10.0);
                             sr->max_combo = (int)res.sc.max_combo;
                             sr->failed = res.sc.failed;
-                            sr->allcombo = res.sc.counts[EZ2_J_MISS] == 0 &&
-                                           res.sc.counts[EZ2_J_FAIL] == 0 &&
-                                           res.sc.notes > 0;
+                            /* g_1b2f070[stage]: the result ctor writes it
+                             * for ONE player outside CV2 only (resultctor
+                             * .cpp:1188-1213), by ez2_score_all_combo. */
+                            {
+                                ez2_mode am = ez2_mode_from_name(smode);
+
+                                sr->allcombo = !res.duo && am != EZ2_MODE_CV2 &&
+                                    ez2_score_all_combo(&res.sc, n1,
+                                        am >= EZ2_MODE_5RADIO &&
+                                        am <= EZ2_MODE_14RADIO);
+                            }
                             sr->grade = ez2_score_grade(&res.sc, n1);
                             snprintf(sr->stem, sizeof sr->stem, "%s",
                                      res.rank_key);
