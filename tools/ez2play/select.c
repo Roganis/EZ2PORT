@@ -3397,8 +3397,18 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                 ez2_select_wheel_gated(&wheel, up_held, down_held);
                 moved = 0;
             } else {
+                /* THE TURNTABLE DOES NOT HOLD-REPEAT. The handlers' repeat
+                 * counters read slots 0x1e / 0x1d, not the turntable's
+                 * direction slots, so a real platter turning steps on its
+                 * edge and on accumulator crossings alone - measured
+                 * (tools/oracle ttprobe): a 40-unit spin stepped 4 times on
+                 * the original, 12 on the port. Keys and the virtual
+                 * turntable keep their repeat. */
+                int tt_hold = ezAnalogHolding(EZ_TT_P1) || ezAnalogHolding(EZ_TT_P2);
+
                 moved = ez2_select_wheel_step(&wheel, up_edge, down_edge,
-                                              up_held, down_held, 0);
+                                              up_held && !tt_hold,
+                                              down_held && !tt_hold, 0);
             }
             /* And m4458d0 @0x4458d0's increment on the same tick: update2
              * calls it after the handler in state 4, and it returns at

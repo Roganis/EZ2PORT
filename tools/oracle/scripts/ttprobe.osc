@@ -1,0 +1,43 @@
+# THE TURNTABLE'S RUNNING TOTAL, probed on the CV2 wheel (U1, 2026-09-28).
+# Two long spins, far apart: 40 units at 1 a tick, then 30 at 2 a tick.
+# The original steps on each spin's edge and then once per accumulator
+# crossing (`accum > 10`, the song select's limit 10): +0, +10, +21, +32 and
+# +0, +5, +11 - which says the total restarts from zero after the pause (six
+# still ticks clear it, m40c4b0) and that the turntable never hold-repeats.
+screen title
+at 120
+press start1 6
+screen mode
+at 120
+down fx1
+at 126
+press start1 6
+at 140
+up fx1
+at 280
+down fx1
+at 286
+press start1 6
+at 300
+up fx1
+at 440
+down fx1
+at 446
+press start1 6
+at 460
+up fx1
+at 600
+down fx1
+at 606
+press start1 6
+at 620
+up fx1
+at 760
+press p1k1 6
+screen select
+at 120
+tt p1 1 40
+at 400
+tt p1 2 15
+at 700
+quit

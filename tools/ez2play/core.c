@@ -432,8 +432,9 @@ int g_pace_fast;
  *
  * THE TOTAL IS THE ORIGINAL'S OWN, AND ITS LIMIT IS THE SCREEN'S. m40c4b0
  * @0x40c4b0 (src/analogread.cpp) runs once a tick: a total PAST `limit` is
- * thrown away, THEN the tick's movement is added; the handlers test the
- * total against their threshold every tick and never reset it. Each screen
+ * thrown away, THEN the tick's movement is added, and six still ticks zero
+ * it (ez2_tt_accum_tick - the port missed that last rule, U1); the handlers
+ * test the total against their threshold every tick and never reset it. Each screen
  * sets the limit in its ctor - the mode select 0x14 (modeselectctor), the
  * song select 10 (songselectctor, and the in-game speed dial inherits it),
  * the name entry 5 (rankingctor) - and tests: the song wheel `> 0x14` with
@@ -455,28 +456,28 @@ int g_pace_fast;
  * which is what its getState(0xf) == 2 saw. */
 int menu_events(EzInputEvent *ev, int cap, int limit, int thresh)
 {
-    static int acc[EZ_TT_COUNT];
+    static ez2_tt_accum acc[EZ_TT_COUNT];
     int n = ezInputEvents(ev, cap);
     int tt;
 
     for (tt = 0; tt < EZ_TT_COUNT; tt++) {
         int d = ezAnalogDelta(tt);
-        int ch = 0;
+        int ch = 0, total;
 
         if (!ezAnalogBound(tt) || ezAnalogVirtual(tt))
             continue;
         if (limit <= 0 || thresh <= 0) {
-            acc[tt] = 0;
+            ez2_tt_accum_tick(&acc[tt], 0, 0);
             continue;
         }
         if (d > 64 || d < -64)
             d = 0;
-        if (acc[tt] > limit || acc[tt] < -limit)
-            acc[tt] = 0;
-        acc[tt] += d;
-        if (acc[tt] > thresh)
+        /* m40c4b0's own order, the idle clear included (U1): six still
+         * ticks zero the total - ez2_tt_accum_tick */
+        total = ez2_tt_accum_tick(&acc[tt], d, limit);
+        if (total > thresh)
             ch = tt == EZ_TT_P2 ? EZ_IN_P2_SCRATCH_UP : EZ_IN_SCRATCH_UP;
-        else if (acc[tt] < -thresh)
+        else if (total < -thresh)
             ch = tt == EZ_TT_P2 ? EZ_IN_P2_SCRATCH_DOWN : EZ_IN_SCRATCH_DOWN;
         if (ch) {
             if (n < cap) {

@@ -461,3 +461,26 @@ int ez2_select_tier_clamp(int *tier, const int have[4])
     *tier = g < 1 ? 0 : g - 1;
     return chart == 0 ? 0 : chart == 1 ? 1 : chart == 3 ? 2 : 3;
 }
+
+/* ---- the turntable's running total --------------------------------------- */
+
+int ez2_tt_accum_tick(ez2_tt_accum *a, int delta, int limit)
+{
+    if (a == 0)
+        return 0;
+    if (limit <= 0) {
+        a->total = 0;
+        a->still = 0;
+        return 0;
+    }
+    if (a->total > limit || a->total < -limit)
+        a->total = 0;                     /* 0x40c5b1: `jle` keeps it */
+    a->total += delta;
+    if (delta != 0) {
+        a->still = 0;
+    } else if (++a->still >= 6) {
+        /* this tick and the five in the history: `d[2] = 0` */
+        a->total = 0;
+    }
+    return a->total;
+}
