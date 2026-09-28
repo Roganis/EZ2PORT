@@ -108,7 +108,8 @@ those 13 and none of the 13 held out (`EZ2_TRACE_VOICES=1` shows it).
 not): `reseedLane`'s midpoint picks the wrong neighbour
 (`src/kezplayerslots.cpp`); `handleEvent`'s kind 1/2 are press/release
 swapped (`src/playerslot.cpp`); `judgePress`/`judgeRelease` names are swapped
-between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
+between 0x426700 and 0x4268c0 (`src/judge.cpp`). Filed in REQUESTS.md and
+fixed on the decomp side the same day (4c1c096).
 
 ### Chart and time
 
