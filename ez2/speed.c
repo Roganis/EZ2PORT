@@ -23,6 +23,21 @@ float ez2_speed_multiplier(int index)
     return kSpeed[index];
 }
 
+/* 0x490228, verbatim (the float after the twenty-first is 0.0 - the table
+ * ends where the rung's clamp does). */
+static const float kRate[EZ2_SPEED_STEPS] = {
+    1.00f, 1.50f, 2.00f, 2.25f, 2.50f, 2.75f, 3.00f,
+    3.25f, 3.50f, 3.75f, 4.00f, 4.25f, 4.50f, 4.75f,
+    5.00f, 5.25f, 5.50f, 5.75f, 6.00f, 10.0f, 99.0f
+};
+
+float ez2_speed_rate(int rung)
+{
+    if (rung < 0 || rung >= EZ2_SPEED_STEPS)
+        return 0.0f;
+    return kRate[rung];
+}
+
 int ez2_speed_percent(int index)
 {
     if (index < 0 || index >= EZ2_SPEED_STEPS)

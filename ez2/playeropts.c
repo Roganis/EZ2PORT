@@ -21,6 +21,8 @@ void ez2_player_opts_defaults(ez2_player_opts *o)
     o->order_seed_set = 0;
     o->note_style     = 0;           /* the default NoteAniTexture */
     o->black          = 0;
+    o->fader          = 0;
+    o->panel          = 0;
 }
 
 void ez2_player_opts_unset(ez2_player_opts *o)
@@ -36,6 +38,8 @@ void ez2_player_opts_unset(ez2_player_opts *o)
     o->order_seed_set = -1;
     o->note_style     = -1;
     o->black          = -1;
+    o->fader          = -1;
+    o->panel          = -1;
 }
 
 void ez2_player_opts_resolve(ez2_player_opts *o, const ez2_player_opts *from)
@@ -69,6 +73,10 @@ void ez2_player_opts_resolve(ez2_player_opts *o, const ez2_player_opts *from)
         o->note_style = from->note_style;
     if (o->black < 0)
         o->black = from->black;
+    if (o->fader < 0)
+        o->fader = from->fader;
+    if (o->panel < 0)
+        o->panel = from->panel;
 }
 
 int ez2_player_opts_equal(const ez2_player_opts *a, const ez2_player_opts *b)
@@ -88,6 +96,8 @@ int ez2_player_opts_equal(const ez2_player_opts *a, const ez2_player_opts *b)
     if (a->order       != b->order)       return 0;
     if (a->note_style  != b->note_style)  return 0;
     if (a->black       != b->black)       return 0;
+    if (a->fader       != b->fader)       return 0;
+    if (a->panel       != b->panel)       return 0;
 
     /* THE SEED ONLY MATTERS WHEN AN ORDER ACTUALLY SHUFFLES. With the option
      * off, one side having a seed and the other not is a difference that

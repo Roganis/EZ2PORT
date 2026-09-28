@@ -69,6 +69,7 @@ add_library(ez2core STATIC
   ez2/playeropts.c
   ez2/file.c
   ez2/noteorder.c
+  ez2/optword.c
   ez2/selectwheel.c
   ez2/selectopts.c
   ez2/session.c
@@ -834,6 +835,8 @@ ez2_core_test(test_scroll note_scroll)
 ez2_core_test(test_testmenu test_menu)
 
 ez2_core_test(test_speed speed_steps)
+
+ez2_core_test(test_optword option_words)
 
 ez2_core_test(test_stageini stage_courses)
 

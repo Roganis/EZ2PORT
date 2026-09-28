@@ -158,7 +158,8 @@ it is open:
 
 ## 5. TWO SCROLL RANDOMIZERS, per note and per lane
 
-**STATUS: modelled, no trigger** (eec9264). `ez2_scroll_offset` takes both
+**STATUS: done 2026-09-28** - the select's panel row triggers both
+(ez2/optword.h, finding 6). Originally: **modelled, no trigger** (eec9264). `ez2_scroll_offset` takes both
 factors and `test_scroll.c` pins them, so the geometry is right the moment
 something sets them. Nothing does: both are in-game OPTIONS and the port has
 no in-game option input (finding 6). Wiring one would mean inventing a
@@ -176,7 +177,22 @@ this is a missing feature rather than a wrong default.
 
 ## 6. THE IN-GAME OPTION TABLE is unmodelled
 
-**STATUS: open, and deliberately.** The port already has the ALGORITHMS -
+**STATUS: BUILT 2026-09-28 - and there was never a panel.** The table is
+forty words the song select publishes (update2 @0x446540,
+src/songselectupdate2.cpp:1226) and `beginStage` @0x4305a0 memcpys into each
+player; the only mid-song writers are the speed keys 9/10 (m42ee40) and a
+struck puzzle note. `ez2/optword.[ch]` is the table and its publish, and the
+play screen now reads it: FADE OUT / FADE IN / BLINK (words 0-2, m4270a0),
+REVERSE (g_1b2e588 -> the g_d36cb0 flip), 4D and 5D (words 6/7, finding 5),
+SRANDOM's 24-tick hold debit (word 4, m42a630), and CV2Mix's rung (word 13's
+b half is `g_1b2e914`'s address - finding 27, NEEDS-OWNER M). The select's
+fader and panel rows and CV2's four dials now reach the stage; they were
+cycled and dropped. NOT wired, on the evidence: puzzle/rotate notes (words
+0x10/0x15 - `g_37dcec0` has no writer in the image) and the grey cover
+(0x18 - no select handler reaches fader 4). The text below is the original
+filing, kept.
+
+The port already has the ALGORITHMS -
 `ez2/noteorder.c` implements the windowed scramble, the quarter-slice
 shuffle, mirror and rotate, with all three modes' veto rules
 (`PORT-DELTAS` findings 13 and 14) - and the effector already drives the

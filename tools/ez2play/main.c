@@ -132,6 +132,7 @@ int main(int argc, char **argv)
     int select_mode = 0, have_db = 0, want_bga = -1, speed_index = -1;
     int test_menu = 0;
     int players = 1, black = 0, note_style = 0, list_audio = 0;
+    int fader = 0, panel = 0;   /* the select's g_37dcec8 / g_37dcee4 */
     /* -1 = "not named on the command line", so the settings file's value
      * stands. Every one of these has a row on the test menu's PORT SETTINGS
      * page; the flags are for a one-off run. */
@@ -220,6 +221,10 @@ int main(int argc, char **argv)
             speed_index = atoi(argv[++i]);
         else if (strcmp(argv[i], "--order") == 0 && i + 1 < argc)
             order_arg = argv[++i];
+        else if (strcmp(argv[i], "--fader") == 0 && i + 1 < argc)
+            fader = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--panel") == 0 && i + 1 < argc)
+            panel = atoi(argv[++i]);
         else if (strcmp(argv[i], "--order-seed") == 0 && i + 1 < argc) {
             order_seed = (unsigned)strtoul(argv[++i], 0, 0);
             order_seed_set = 1;
@@ -799,10 +804,13 @@ tables_done:
               "says which of\n"
               "                these it cannot honour yet rather than "
               "ignoring them.\n"
-              "  --speed-index 0..20 is CV2Mix's own index (0.25x..5.25x)\n"
+              "  --speed-index 0..20 is CV2Mix's own rung (1x, 1.5x, 2x, quarters to 6x, 10x, 99x)\n"
               "  --order OPT sets the note order: RANDOM SRANDOM PS FR "
               "MRANDOM HRANDOM MIRROR MIRROR_A KEY SP\n"
               "  --order-seed N fixes the shuffle so a run repeats\n"
+              "  --fader N     1 FADE OUT, 2 FADE IN, 3 BLINK (the select's "
+              "fader row)\n"
+              "  --panel N     1 REVERSE, 2 4D, 3 5D (the select's panel row)\n"
               "  the four below live in ~/.config/ez2port/settings.ini and "
               "on the TEST MENU's\n"
               "  PORT SETTINGS page; a flag here overrides the file for one "
@@ -1099,6 +1107,8 @@ tables_done:
         o.opts[0].order_seed_set = order_seed_set;
         o.opts[0].note_style     = note_style;
         o.opts[0].black          = black;
+        o.opts[0].fader          = fader;
+        o.opts[0].panel          = panel;
         o.opts[1] = p2opts;
 
         if (!select_mode) {
@@ -1147,6 +1157,8 @@ tables_done:
                 o.opts[0].order_seed_set = order_seed_set;
                 o.opts[0].note_style     = note_style;
                 o.opts[0].black          = black;
+                o.opts[0].fader          = fader;
+                o.opts[0].panel          = panel;
                 o.opts[1] = p2opts;
                 titled = run_title(root, exe, shot, auto_play, fast);
                 ezInputSeat(g_seat);     /* the credit's side, for every screen after the title */
@@ -1534,6 +1546,25 @@ tables_done:
                      * changed while the PANEL skin - a different option,
                      * on the pedal - did. */
                     o.opts[0].note_style = st.opt_a4 % 12;
+                    /* AND THE REST OF WHAT THE PUBLISH READS (ez2/optword.h):
+                     * the fader and panel rows, page two. They were cycled
+                     * and drawn on the panel and dropped here. */
+                    o.opts[0].fader = st.opt_c8;
+                    o.opts[0].panel = st.opt_ee4;
+                    if (ez2_mode_from_name(smode) == EZ2_MODE_CV2) {
+                        /* CV2MIX'S FOUR DIALS ARE THE SAME GLOBALS under
+                         * other cells: efR is g_37dcecc (the arrangement -
+                         * 1 publishes word 3, RANDOM), efSpeed g_37dcef8
+                         * (the rung, update2 :1297), efnote g_37dcea4. Only
+                         * the dials were ever read back; the stage got the
+                         * 5Key page's counters, which CV2 never shows. */
+                        o.opts[0].order       = st.cv2_r ? EZ2_OPT_RANDOM
+                                                         : EZ2_OPT_NONE;
+                        o.opts[0].speed_index = st.cv2_speed;
+                        o.opts[0].note_style  = st.cv2_note;
+                        o.opts[0].fader = 0;
+                        o.opts[0].panel = 0;
+                    }
                     o.players    = (players >= 2 || g_p2_join) ? 2 : 1;
                     o.round      = ez2_session_stage(&sess) - 1;
                     /* The session's mode, which the play loop's 7-key and

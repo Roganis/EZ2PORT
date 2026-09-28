@@ -52,9 +52,9 @@
  *   effector's `g_1b2e914`, and both halves were wrong. The ladder is the
  *   SCROLL one (1, 1.5, 2, quarter steps to 6, then 10, 99) and the index is
  *   a per-player rung the effector never touches. All three panels do it the
- *   same way with their own copy of the same table. The full account, and
- *   why the port has not been changed to match, is in ez2/speed.h and
- *   GAMEPLAY-AUDIT.md finding 27.
+ *   same way with their own copy of the same table. The full account is in
+ *   ez2/speed.h and GAMEPLAY-AUDIT.md finding 27; the port matches it since
+ *   2026-09-28 (ez2/optword.h - the rung, and the 4D/5D factors below).
  *
  *   and setScrollRate @0x429b20 writes `fe8 = f3248[lane] * rate`.
  *

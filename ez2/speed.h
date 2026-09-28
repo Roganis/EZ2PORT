@@ -72,17 +72,16 @@
  * 0x49df40) which moves the notes. One table, three copies, one per panel
  * class.
  *
- * Nothing here is fixed yet, because fixing it needs the option table
- * (audit finding 6) and swapping the ladder alone would drive the right
- * curve from the wrong variable. Documented so the next reader is not
- * misled the way this header was.
- *
- * PARKED BY THE OWNER'S DECISION, 2026-09-03 (NEEDS-OWNER.md, item C):
- * the in-game option panel is not being built for now, so CV2Mix keeps
- * the effector's own index and ladder - wrong in exactly the way described
- * above, and only in CV2Mix. The per-player option set (ez2/playeropts.h)
- * already carries every option the panel would set, so building the panel
- * later is UI and input work, not a session-model change.
+ * BUILT 2026-09-28 (ez2/optword.h). The rung is word 13's b half of the
+ * option table, and that half IS `g_1b2e914`'s address (0x1b2e8a8 + 13*8 +
+ * 4 = 0x1b2e914) - so beginStage's memcpy seeds each player's rung from the
+ * effector index as the stage starts (7 outside CV2Mix, the select's dial
+ * g_37dcef8 inside it), and from then on the two move apart: the speed keys
+ * 9/10 step both, the effector's index with its own clamps (StreetMix1st's
+ * 3, 11ambit's 2) and the rung with 0..20 only (m42ee40 @0x42ee40). CV2Mix
+ * scrolls off `ez2_speed_rate(rung)`; the effector's index only picks the
+ * readout texture, as it always did. NEEDS-OWNER.md item M is closed by
+ * this.
  *
  * `g_1b2e708` is the CHART's own scroll multiplier (see ez2/chart.h, on-disk
  * record type 6), 1.0 unless the chart says otherwise. The eased result
@@ -133,6 +132,12 @@ int   ez2_speed_uses_index(int mode);
 
 /* The multiplier for an index, or 0 outside 0..20. */
 float ez2_speed_multiplier(int index);
+
+/* THE SCROLL LADDER, g_panelRateLadder @0x490228 (and its two copies
+ * @0x49a268 / @0x49df40), read out of the image: 1, 1.5, 2, quarter steps
+ * to 6, then 10, then 99. What CV2Mix's notes move by, indexed by the
+ * player's rung (ez2/optword.h). 0 outside 0..20. */
+float ez2_speed_rate(int rung);
 
 /* The same as the percent the scroll formula wants: 0.25x is 25. Exact,
  * because every step is a multiple of 0.25. */
