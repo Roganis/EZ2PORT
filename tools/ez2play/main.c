@@ -1374,6 +1374,10 @@ tables_done:
                 rules.rank_at_end_only =
                     rm >= EZ2_MODE_5RADIO && rm <= EZ2_MODE_14RADIO;
                 rules.cv2 = rm == EZ2_MODE_CV2;
+                /* runMainGame's modes: the test menu ends the credit */
+                rules.test_releases = rm != EZ2_MODE_CV2 &&
+                                      rm != EZ2_MODE_CATCH &&
+                                      rm != EZ2_MODE_SCRATCH;
                 /* runRadioMix @0x416d60 has no round test at all: a code 3,
                  * or a code 2 with the fail flag up, is runGameOver at ANY
                  * stage (moderunner.cpp:1102-1109). */
@@ -1569,7 +1573,10 @@ tables_done:
                         ez2_credit_enter_test(&g_credit);
                         run_test_menu(root, exe, 0, passive_limit, shot);
                         ez2_credit_leave_test(&g_credit);
-                        out.game_code = 6;   /* falls to the round bump */
+                        /* engineTick418e60 releases every seat after
+                         * it; the session ends where the rules say so
+                         * (S2) and bumps the round otherwise. */
+                        out.game_code = EZ2_GAME_TEST;
                     } else if (res.quit) {
                         out.quit = 1;        /* ESC or the window closed */
                     } else {
@@ -1630,6 +1637,18 @@ tables_done:
                          * stage's score and ran the entry ("the DJ name
                          * entry came even after a failed stage and registers
                          * a score", the owner, cabinet 2026-09-12). */
+                        /* THE RANKING READS THE STAGE IT RUNS AFTER - and
+                         * only that one. m456870 @0x456870 (does it
+                         * place?) and m456b20 @0x456b20 (the write) both
+                         * take `g_textSlots[g_elemCount]` and the stage
+                         * block at g_elemCount, and the radio runners call
+                         * the screen once, after the LAST stage
+                         * (moderunner.cpp:1124). So a radio course writes
+                         * one table, the last song's, and an earlier stage
+                         * that placed while the last did not gets no entry.
+                         * The port queued every placed stage and wrote up
+                         * to four (S1). */
+                        npending = 0;
                         if (res.place >= 0 && res.have_table && !res.sc.failed &&
                             npending < (int)(sizeof pending / sizeof pending[0])) {
                             PendingName *p = &pending[npending++];
@@ -1817,6 +1836,7 @@ tables_done:
             case EZ2_END_QUIT:        puts("session: left song select");   break;
             case EZ2_END_GAME_OVER:   puts("session: game over");          break;
             case EZ2_END_STAGES_DONE: puts("session: all stages played");  break;
+            case EZ2_END_TEST:        puts("session: test menu, seats released"); break;
             default:                  break;
             }
             /* THE ENDING, at every runner's tail (runEnding @0x415db0:
