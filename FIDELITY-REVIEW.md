@@ -199,11 +199,32 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
   runs that tick; the test holds the scratch 200 ticks under the panel and
   banks nothing. Player two's panel (`p2_opt_page`) is not a gate here - only
   player one's `f_20c6bc` is read.
-- **U4.** Moving onto a song without your tier drops to NM; `m4458d0`'s
-  clamp steps down one (EX -> SHD -> HD).
-- **U5.** ScratchMix's FX2/FX3/FX4 are wired like 5KeyMix
-  (`inputScratchMix` @0x43ad10). FX3's hold-repeat is applied in every mode
-  and past skin 7.
+- **U4 FIXED 2026-09-28. The difficulty column.** Moving onto a song
+  without your tier dropped to its first chart, NM. `m4458d0` @0x4458d0's
+  clamp (0x446003..0x4461f9, jump table 0x4462cc) runs every browse tick
+  (and `m444ae0`'s on the difficulty page) and steps DOWN: EX -> SHD if the
+  song has it, else HD - unchecked, so a song with neither shows HD for one
+  tick, loading NM, and falls to NM on the next; SHD -> HD; HD -> NM. The
+  column then stays where it landed on the next song. The step keys walk
+  the same ladder, which STOPS BELOW A GAP: up from HD on a song with no SHD
+  stays HD, so a NM+EX song never steps to EX (the port's chart-list walk
+  reached it). `ez2_select_tier_step` / `_clamp`; select.c loads the
+  clamp's chart (`tier_chart`, f_20c6d4). A song with no NM chart (radio
+  stages, imports) keeps the port's old first-chart rule - the game's
+  column takes NM as given. The row's +0x33c (the float before NM's level,
+  read when stepping down from NM) is taken as zero.
+- **U5 FIXED 2026-09-28. ScratchMix's option keys.** `inputScratchMix`
+  @0x43ad10 is not 5KeyMix's: page one is FX2 fader, FX3 arrangement (OFF,
+  RANDOM, SRANDOM, MIRROR), FX4 its SWITCH (`g_1b2e7d0`); page two FX2 4D
+  (`g_1b2ea18`, 0/1 - the 5D texture is loaded and never reached), FX3
+  reverse (0/1), FX4 BGA - and the panel's cells show those rows. FX3's
+  hold-repeat exists in nine handlers only (5Key, Street, 7Street, Club,
+  Space, the four radio modes) and stops at skin 7 (`g_37dcea4 != 7`); the
+  port repeated it everywhere and past 7. `ez2/selectopts.[ch]` is the key
+  and cell table, `test_selectopts`. Other modes keep the port's existing
+  layout (not re-read arm by arm here; EZ2CATCH has its own tables and is
+  likely wrong the same way). 2P's panel is the port's own and keeps the
+  keys layout. Nothing reads the switch or 4D yet, as with the fader.
 - **U6 (low).** START can back out of the timeout's difficulty page; CV2's
   per-tick option rules apply only on a press; a hidden code fires once.
 

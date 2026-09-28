@@ -402,3 +402,62 @@ int ez2_select_cv2_place(const ez2_select_wheel *w, int slot,
     out->entry = entry;
     return 1;
 }
+
+/* ---- the difficulty column ----------------------------------------------- */
+
+int ez2_select_tier_step(int tier, int dir, const int have[4])
+{
+    int cur = tier + 1 + (dir > 0 ? 1 : -1);    /* g_4abd14 +- 1 */
+    int g = cur;
+
+    /* m444ae0's down and up blocks, one ladder each (0x445c42..0x445d0c for
+     * m4458d0's P1 down): the first test that matches wins. */
+    if (cur <= 0)
+        g = 1;                          /* +0x33c taken as 0 */
+    else if (cur >= 2 && !have[1])
+        g = 1;
+    else if (cur >= 3 && !have[2])
+        g = 2;
+    else if (cur >= 4 && !have[3])
+        g = 3;
+    if (g > 4)
+        g = 4;                          /* clampCursor's upper bound */
+    return g - 1;
+}
+
+int ez2_select_tier_clamp(int *tier, const int have[4])
+{
+    int g = *tier + 1, chart = 0;       /* f_20c6d4: 0, 1, 3, 4 */
+
+    if (g <= 0)
+        g = 0;
+    else if (g >= 4)
+        g = 4;
+    /* The jump table at 0x4462cc: 0 and 1 -> 0x446031, 2 -> 0x446040,
+     * 3 -> 0x446092, 4 -> 0x4460db. Case 3's and case 4's fallbacks store
+     * HD (g 2, chart 1) without looking at HD's level (0x44615e). */
+    switch (g) {
+    case 2:
+        if (have[1]) chart = 1;
+        else         g = 1;
+        break;
+    case 3:
+        if (have[2]) chart = 3;
+        else         { chart = 1; g = 2; }
+        break;
+    case 4:
+        if (have[3])      chart = 4;
+        else if (have[2]) { chart = 3; g = 3; }
+        else              { chart = 1; g = 2; }
+        break;
+    default:
+        break;
+    }
+    /* 0x44616e..0x4461f9: a chart index whose level is zero reads NM. */
+    if (!have[3] && chart == 4) chart = 0;
+    if (!have[2] && chart == 3) chart = 0;
+    if (!have[1] && chart == 1) chart = 0;
+
+    *tier = g < 1 ? 0 : g - 1;
+    return chart == 0 ? 0 : chart == 1 ? 1 : chart == 3 ? 2 : 3;
+}

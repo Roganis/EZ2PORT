@@ -1,0 +1,112 @@
+/* The song select's option layer - which FX key steps which counter.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ *
+ * ScratchMix's expectations are read off inputScratchMix @0x43ad10's bytes
+ * (the arms at 0x43b45c..0x43b596, the cells from 0x43b69b); the hold-repeat
+ * list is every handler carrying `heldFor(8) >= 0x96 && g_37dcea4 != 7`.
+ */
+#include "../ez2/selectopts.h"
+#include "../ez2/noteorder.h"
+
+#include <stdio.h>
+
+static int failures;
+
+static void check(int cond, const char *what)
+{
+    printf("%s %s\n", cond ? "ok:  " : "FAIL:", what);
+    if (!cond)
+        failures++;
+}
+
+static void test_scratch_keys(void)
+{
+    const ez2_mode m = EZ2_MODE_SCRATCH;
+
+    check(ez2_select_fx_row(m, 1, 2) == EZ2_OPTROW_FADER,
+          "ScratchMix page one: FX2 is the FADER (getState(7) -> g_37dcec8 "
+          "at 0x43b466) - not the arrangement, as 5KeyMix's is");
+    check(ez2_select_fx_row(m, 1, 3) == EZ2_OPTROW_ORDER,
+          "FX3 is the arrangement (getState(8) -> g_37dcecc at 0x43b490) - "
+          "there is no note skin on this page");
+    check(ez2_select_fx_row(m, 1, 4) == EZ2_OPTROW_SWITCH,
+          "FX4 is the SWITCH (getState(9) -> g_1b2e7d0 at 0x43b4ec)");
+    check(ez2_select_fx_row(m, 2, 2) == EZ2_OPTROW_DIM &&
+          ez2_select_fx_row(m, 2, 3) == EZ2_OPTROW_PANEL &&
+          ez2_select_fx_row(m, 2, 4) == EZ2_OPTROW_BGA,
+          "page two: 4D/5D (g_1b2ea18), reverse (g_37dcee4), BGA "
+          "(g_37dced0)");
+    check(ez2_select_cell_row(m, 1, 4) == EZ2_OPTROW_FADER &&
+          ez2_select_cell_row(m, 1, 5) == EZ2_OPTROW_ORDER &&
+          ez2_select_cell_row(m, 1, 6) == EZ2_OPTROW_SWITCH &&
+          ez2_select_cell_row(m, 2, 4) == EZ2_OPTROW_DIM,
+          "and the panel's cells show those rows: f_bfed4 / f_bfee8 / "
+          "f_bff18 on page one, f_bff20 first on page two");
+}
+
+static void test_scratch_rings(void)
+{
+    const ez2_mode m = EZ2_MODE_SCRATCH;
+    int v = 0, seen[4], i;
+
+    for (i = 0; i < 4; i++) {
+        v = ez2_select_opt_next(m, EZ2_OPTROW_ORDER, v);
+        seen[i] = v;
+    }
+    check(seen[0] == EZ2_OPT_RANDOM && seen[1] == EZ2_OPT_SRANDOM &&
+          seen[2] == EZ2_OPT_MIRROR && seen[3] == EZ2_OPT_NONE,
+          "the arrangement is OFF, RANDOM, SRANDOM, MIRROR (3..6 -> 7 at "
+          "0x43b4b0, 8.. -> 0 at 0x43b4d0)");
+    check(ez2_select_opt_next(m, EZ2_OPTROW_SWITCH, 1) == 0 &&
+          ez2_select_opt_next(m, EZ2_OPTROW_SWITCH, 0) == 1,
+          "the switch toggles");
+    check(ez2_select_opt_next(m, EZ2_OPTROW_DIM, 1) == 0,
+          "4D/5D wraps at 2 (0x43b51f): 5D_on is loaded, never reached");
+    check(ez2_select_opt_next(m, EZ2_OPTROW_PANEL, 1) == 0,
+          "reverse wraps at 2 too (0x43b549)");
+    check(ez2_select_opt_next(m, EZ2_OPTROW_FADER, 3) == 0,
+          "the fader wraps at 4 (0x43b46e)");
+}
+
+static void test_keys_modes_unchanged(void)
+{
+    check(ez2_select_fx_row(EZ2_MODE_5KEY, 1, 2) == EZ2_OPTROW_ORDER &&
+          ez2_select_fx_row(EZ2_MODE_5KEY, 1, 3) == EZ2_OPTROW_SKIN &&
+          ez2_select_fx_row(EZ2_MODE_5KEY, 1, 4) == EZ2_OPTROW_NONE,
+          "5KeyMix page one is arrangement, skin, nothing (input5KeyMix "
+          "@0x43ff00's default arm)");
+    check(ez2_select_fx_row(EZ2_MODE_5KEY, 2, 2) == EZ2_OPTROW_FADER &&
+          ez2_select_fx_row(EZ2_MODE_5KEY, 2, 4) == EZ2_OPTROW_BGA,
+          "and page two fader ... BGA");
+    check(ez2_select_cell_row(EZ2_MODE_5KEY, 1, 6) == EZ2_OPTROW_NONE,
+          "its page-one cell 6 is the fixed AUTO_DISABLE (f_bff54)");
+}
+
+static void test_fx3_hold(void)
+{
+    check(ez2_select_fx3_repeats(EZ2_MODE_5KEY, 0) &&
+          ez2_select_fx3_repeats(EZ2_MODE_STREET, 3) &&
+          ez2_select_fx3_repeats(EZ2_MODE_14RADIO, 11),
+          "5KeyMix, StreetMix and the radio modes repeat FX3 when held");
+    check(!ez2_select_fx3_repeats(EZ2_MODE_5KEY, 7),
+          "but not AT SKIN 7 (`g_37dcea4 != 7`): the hold stops there");
+    check(!ez2_select_fx3_repeats(EZ2_MODE_SCRATCH, 0) &&
+          !ez2_select_fx3_repeats(EZ2_MODE_RUBY, 0) &&
+          !ez2_select_fx3_repeats(EZ2_MODE_CATCH, 0) &&
+          !ez2_select_fx3_repeats(EZ2_MODE_CV2, 0),
+          "and ScratchMix, RubyMix, EZ2CATCH and CV2Mix never do - their "
+          "handlers have no heldFor(8)");
+}
+
+int main(void)
+{
+    test_scratch_keys();
+    test_scratch_rings();
+    test_keys_modes_unchanged();
+    test_fx3_hold();
+
+    printf("%s\n", failures ? "FAILED" : "PASSED");
+    return failures ? 1 : 0;
+}
