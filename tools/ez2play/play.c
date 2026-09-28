@@ -1457,7 +1457,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                  * nine-lane permutation - player two's keys hitting player
                  * one's notes in the wrong order, which is the reported
                  * "keymap completely messed up". */
-                for (k = 0; k < n2; k++) {
+                /* The bound is checked above (`lane_count + n2 >
+                 * EZ2_MAX_LANES` bails); said again in the loop so the
+                 * vectoriser can see it too (-Wstringop-overflow). */
+                for (k = 0; k < n2 && lane_count + k < EZ2_MAX_LANES; k++) {
                     lanes[lane_count + k] = k < lane_p1 ? lanes[k] : p2[k];
                     lane_player[lane_count + k] = 1;
                     g_lane_track[lane_count + k] = (unsigned char)k;

@@ -1,23 +1,29 @@
 # EZ2PORT
 
 A native, portable engine that plays EZ2AC's charts and data, built from the
-reconstructed sources in `../src` with modern APIs in place of DirectDraw7 /
+reconstructed sources in `EZ2DECOMP/src` with modern APIs in place of DirectDraw7 /
 DirectSound / DirectInput.
 
 **It is called EZ2PORT, not EZ2AC.** EZ2AC is the original game and its rights
 holder's mark; this is a separate program that reads its files. Use the
 original's name only where it refers to the original — the executable you
 supply, the charts you own — and never as the name of this thing. See
-`../docs/DISTRIBUTION.md`.
+`EZ2DECOMP/docs/DISTRIBUTION.md`.
 
 **It ships no game content.** You supply your own `EZ2AC_Unpacked.exe` and your
 own data; even the cipher key tables are read out of your executable at run
 time. See "The key tables are not here" below.
 
-**Start here:** `../docs/PORTING.md` (the analysis and the seams), then
+**`EZ2DECOMP/` below is the decomp** - the reconstructed sources and their
+docs, a repository of its own since the split (2026-09-28). On the machine
+this was written on it sits beside the projects folder, `../../EZ2DECOMP`
+from here; every `EZ2DECOMP/src/...` and `EZ2DECOMP/docs/...` in these
+files means that checkout, wherever yours is.
+
+**Start here:** `EZ2DECOMP/docs/PORTING.md` (the analysis and the seams), then
 `OWNERSHIP.md` (the rules for working alongside the decomp session), then
-`../docs/PORT-ROADMAP.md` (what matters next) and
-`../docs/PORT-WORKQUEUE.md` (what is cheapest next).
+`EZ2DECOMP/docs/PORT-ROADMAP.md` (what matters next) and
+`EZ2DECOMP/docs/PORT-WORKQUEUE.md` (what is cheapest next).
 
 ## Status
 
@@ -55,7 +61,7 @@ below is what it is built from.
   and 32 bits — including the border colour-key that stands in for the alpha
   channel it does not have. Verified across the whole game: **62,201 of 62,201
   textures**, and 37,238 of 37,239 encrypted files — the one holdout is a
-  corrupt asset in the shipped game. `../docs/PORTING.md` section 8 records
+  corrupt asset in the shipped game. `EZ2DECOMP/docs/PORTING.md` section 8 records
   what the tail of that sweep taught the decoder.
 * **`.str` clips and `.scr` timelines, and the BGA they make.** `ez2/str.c`
   handles all three `.str` variants the game ships (10,593 of 10,593 files);
@@ -157,7 +163,7 @@ below is what it is built from.
   Section 15.
 
 Reading `KGraphics` against the seam changed it materially - `platform.h` is at
-revision 2 and `../docs/PORTING.md` section 7 records what was wrong and why.
+revision 2 and `EZ2DECOMP/docs/PORTING.md` section 7 records what was wrong and why.
 Short version: the boundary was in the right place, but the seam described a 2D
 sprite blitter and `KGraphics` is a fixed-function multitexture D3D7 device.
 
@@ -375,7 +381,7 @@ own, and the repo carries only their addresses and a digest. Same rule as
 
 ## Principle
 
-One codebase, two targets. The port builds from the **same** `../src` and
+One codebase, two targets. The port builds from the **same** `EZ2DECOMP/src` and
 `../include` as the decomp, with the platform layer swapped:
 
     PLATFORM_WIN32_ORIGINAL   the original behaviour, kept for diffing
@@ -558,7 +564,7 @@ The list shows each song's key and BPM, and the highlighted song's **title
 artwork** — `system/songname/<key>.abm`, which is where the real title lives.
 The song table's name field is empty in twelve of the thirteen modes because
 song select never reads it: it formats the key into a path and loads a picture
-(`../docs/PORTING.md` section 16).
+(`EZ2DECOMP/docs/PORTING.md` section 16).
 
 Expect a **3-second lead-in**, and note that a chart's first note can be much
 later still - this one starts at 12.6 s. Both are printed at startup, along
@@ -668,5 +674,5 @@ it reads or writes may be committed.
     ez2asset sweep "…/Final EX/system" --exe original/EZ2AC_Unpacked.exe
 
 `sweep` is the real test. The game ships ~290,000 files and every one is a
-free test case; the format rules in `../docs/PORTING.md` section 8 were all
+free test case; the format rules in `EZ2DECOMP/docs/PORTING.md` section 8 were all
 found by sweeping, not by reasoning about three sample files.

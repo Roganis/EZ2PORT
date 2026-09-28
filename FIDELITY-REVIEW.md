@@ -343,11 +343,30 @@ between 0x426700 and 0x4268c0 (`src/judge.cpp`). Worth a REQUESTS entry.
   break-run arm was cheap because the sink already compiled; the keys commit
   @0x42fd90 (J3, now read by hand) and `m456b20` (F3) are the next candidates.
 
-## Housekeeping found on the way
+## Housekeeping found on the way - DONE 2026-09-28
 
-- README's "Start here" points at `../docs/PORTING.md`, `../docs/PORT-ROADMAP.md`,
-  `../docs/PORT-WORKQUEUE.md`, which no longer resolve after the split (they
-  are in the decomp's `docs/`).
-- The native build is not warning-free on this GCC: nine
-  `-Wstringop-overflow` at `tools/ez2play/play.c:1303` (the P2 lane copy),
-  present before this pass.
+- README and the other top-level docs pointed at `../docs/...` and
+  `../src/...`, which stopped resolving when the port became a repository
+  of its own. They now say `EZ2DECOMP/docs/...` and `EZ2DECOMP/src/...`
+  (53 references), and README says once where that checkout is. The code
+  comments under `ez2/`, `tools/` and `scene/` still say `../../src/...` -
+  right when the port lived inside the decomp's tree, and read the same way
+  now; not rewritten.
+- The nine `-Wstringop-overflow` at the P2 lane copy in `tools/ez2play/
+  play.c`: the bound was already checked, the loop now says it too, and the
+  native build is warning-free again.
+- `tools/oracle/gen_play.py` ran `build/ez2judge`, which the split removed:
+  it takes `--judge`, `$EZ2JUDGE`, or the `ez2judge` beside `$EZ2PLAY` (the
+  same override `oracle.py` honours).
+- `tools/ez2render` mixed every note as a free copy of its sample with its
+  own velocity curve; it now walks the chart through `ez2/kezvoice` like the
+  player - two buffers per sample, a retrigger restarts, the track volume
+  records, the 0x14 cut, the walk's-end stop - and a repeated `.ezi` note
+  keeps its last sample.
+- The decomp's C traps (reseedLane's midpoint, the swapped judge names and
+  handleEvent kinds) and the unit PORT-DELTAS 13/14 leave unstated are filed
+  in `REQUESTS.md` ("Filed 2026-09-28").
+- Not in the repository: this machine's `thirdparty/ffmpeg-win` `.pc` files
+  were rewritten for the new prefix (gitignored), and the ffmpeg-7.1 build
+  tree still names the old path - rebuild or re-run the rewrite after a
+  fresh fetch.

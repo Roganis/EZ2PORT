@@ -54,11 +54,11 @@ modified files, log every derived file in the table there.
 The **repository root now carries the same licence** (`../LICENSE`), which is
 what makes a binary built from `src/` + `port/` distributable as one work. The
 decision and its consequences — including the risks bring-your-own-exe does
-*not* address — are in `../docs/DISTRIBUTION.md`. Read it before publishing
+*not* address — are in `EZ2DECOMP/docs/DISTRIBUTION.md`. Read it before publishing
 anything.
 
 **Attribution still runs one way.** 2EZConfig-derived code belongs in `port/`
-and must be logged in `port/ATTRIBUTION.md`; pasting it into `../src` or
+and must be logged in `port/ATTRIBUTION.md`; pasting it into `EZ2DECOMP/src` or
 `../include` would put someone else's notices inside the byte-matching decomp,
 where they cannot be maintained. The one-way flow in the table above is still
 the rule, for provenance now rather than for licence compatibility.

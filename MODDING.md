@@ -437,7 +437,7 @@ restyles native-text plates (TEXT.md section 3).
   and `../CLAUDE.md`'s handling rules for the original.
 * The writers stay bit-exact against the library (2.1), so a modded clip is
   still a clip the original engine reads.
-* This is EZ2PORT's tooling, not EZ2AC's; see `../docs/DISTRIBUTION.md`.
+* This is EZ2PORT's tooling, not EZ2AC's; see `EZ2DECOMP/docs/DISTRIBUTION.md`.
 * `port/` is owned by the port session (`OWNERSHIP.md`); requests from the
   decomp side still arrive in `REQUESTS.md`.
 

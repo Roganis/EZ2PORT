@@ -841,3 +841,63 @@ still-open list and from `NEEDS-OWNER.md` item F.
   @0x44e050 is the reader.
 - **status**: open.
 
+
+---
+
+## Filed 2026-09-28, from the port's fidelity review (`FIDELITY-REVIEW.md`)
+
+Three places where the decomp's C says the opposite of the bytes it matches -
+harmless to reccmp, a trap for anyone porting from the C. And one unit the
+deltas leave unstated. No layout change is asked; comments and names are.
+
+### `KEZPlayer::reseedLane` @0x40ffa0 - the midpoint picks the wrong neighbour in the C
+
+- **why**: `src/kezplayerslots.cpp` writes `if (now <= (before.d0 + after.d0)
+  / 2) r = after;` - the LATER record when the clock is before the midpoint.
+  A port that follows it sounds the next note's sample for a press nearer
+  the last one.
+- **evidence**: 0x40fff6 keeps `findAfter`'s @0x411d90 result in `edi` and
+  0x410025 `findPrev`'s @0x411e00 in `eax`; at 0x410086..0x410092 the sum is
+  halved, `cmp [esp+0x14], ecx` compares the clock against it, and `ja`
+  keeps `edi` (after) only when the clock is PAST the midpoint - otherwise
+  `mov edi, eax` takes the earlier record. The port follows the bytes
+  (`keysound_pick` in `tools/ez2play/play.c`).
+- **status**: open
+
+### `judgePress` / `judgeRelease` are named the wrong way round (`src/judge.cpp`)
+
+- **why**: the function at 0x426700 is named `judgeRelease` and the one at
+  0x4268c0 `judgePress`; everything they do says otherwise, and the port's
+  comments (J1, A3) had to translate every time.
+- **evidence**: 0x426700 hands a press that graded nothing to `m4266c0`
+  @0x4266c0, the wrong-key FAIL - a rule about PRESSES (FIDELITY-REVIEW.md
+  J1) - and its result reaches `m42fd90` @0x42fd90 with flag 1, the arm
+  that starts a hold from its head. 0x4268c0 grades against the hold's tail
+  (`start + width - 1`) and feeds flag 0, the arm that closes it.
+- **status**: open
+
+### `PlayerSlot::handleEvent` @0x430970 - kinds 1 and 2 are press/release swapped in the C
+
+- **why**: the same swap one level up: `kind == 2` is written as the
+  release and `kind == 1` as the press, while the code under each is the
+  other (it follows the swapped judge names above).
+- **evidence**: `kind == 2` calls 0x426700 and passes the result to
+  `m42fd90(..., 1)` - the press arm (hold start, 0x42fe3a) - and `kind ==
+  1` calls 0x4268c0 and `m42fd90(..., 0)`, the release arm. The GF twin
+  `PlayerRecord::handleEvent` @0x466da0 has the same shape.
+- **status**: open
+
+### PORT-DELTAS 13 and 14 - say which tick
+
+- **why**: the deltas quote "eight ticks" of slack and the trim's
+  0x1e / 0x12 without a unit; the port took them as CHART ticks and every
+  windowed shuffle, veto and trim came out four times too wide (C1,
+  commit 36b01df).
+- **evidence**: EzChart::rescale @0x411c10 multiplies every record's tick
+  and hold length by four at load (the director's chart-load @0x423c18
+  logs `m_nTPB = 192`), so `s`, `w`, `start`, the 8 and the 0x1e/0x12 are
+  all GAME ticks, 192 a beat - except a tap's width, whose 0 or 6 is not
+  scaled. The trim stores `length - 5` with a floor of 7. The port's
+  statement of it is `ez2/noteorder.h`, above `ez2_order_hold_veto`.
+- **status**: open (a docs change in `docs/PORT-DELTAS.md`, which the decomp
+  owns)

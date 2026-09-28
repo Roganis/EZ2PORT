@@ -113,6 +113,17 @@ def gds_map(root, mode, two=False):
     return out
 
 
+def default_judge():
+    """The ez2judge to ask for a chart's notes. The port's own build/ went
+    away with the repository split, so the same override oracle.py honours
+    for ez2play applies: $EZ2JUDGE, else the ez2judge beside $EZ2PLAY."""
+    if os.environ.get("EZ2JUDGE"):
+        return os.environ["EZ2JUDGE"]
+    if os.environ.get("EZ2PLAY"):
+        return os.path.join(os.path.dirname(os.environ["EZ2PLAY"]), "ez2judge")
+    return os.path.join(PORT, "build", "ez2judge")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mode", required=True)
@@ -129,9 +140,15 @@ def main():
                     help="press both banks - a two-player stage on one chart")
     ap.add_argument("--exe", default=os.environ.get("EZ2_EXE", os.path.join(os.environ.get("EZ2DECOMP", os.path.join(PORT, "..", "..", "EZ2DECOMP")), "original", "EZ2AC_Unpacked.exe")))
     ap.add_argument("--root", default=os.environ.get("EZ2_GAME_DIR", "/path/to/Final EX"))
+    ap.add_argument("--judge", default=default_judge(),
+                    help="the ez2judge binary ($EZ2JUDGE, else beside $EZ2PLAY, "
+                         "else build/ez2judge)")
     a = ap.parse_args()
+    if not os.path.isfile(a.judge):
+        sys.exit("gen_play: no ez2judge at %s - build it, or point --judge / "
+                 "$EZ2JUDGE at one" % a.judge)
 
-    cmd = [os.path.join(PORT, "build", "ez2judge"), "--exe", a.exe, "--root", a.root,
+    cmd = [a.judge, "--exe", a.exe, "--root", a.root,
            "--mode", a.mode, "--song", a.song, "--dump-notes"]
     if a.tier:
         cmd += ["--tier", a.tier]

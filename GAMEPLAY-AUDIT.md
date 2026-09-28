@@ -16,7 +16,7 @@ pass that turned up the missing name rail, the inverted B2/B4 and the
 invented "SELECT DIFFICULTY" caption: not "what is missing" but **what the
 port asserts that the binary contradicts**.
 
-`../docs/PORT-DELTAS.md` is the mirror of this file written from the decomp
+`EZ2DECOMP/docs/PORT-DELTAS.md` is the mirror of this file written from the decomp
 side; its findings 1-16 are all absorbed. Nothing below duplicates them.
 
 ## The shape of the result
@@ -62,7 +62,7 @@ whose own comment calls 375.0 "a constant of the playfield's choosing".
 `note.start` and `now` are **chart ticks**: `now` is `Panel::update`
 @0x42d5c0's `f28 = clock->now()`, and `beat` is `Panel::init`'s
 `f2c = buf[2]` off the sink's tempo query - 48, the same number
-`../docs/PORT-DELTAS.md` settled as "the beat" from the live trace. There is
+`EZ2DECOMP/docs/PORT-DELTAS.md` settled as "the beat" from the live trace. There is
 no millisecond anywhere in the chain.
 
 **Why it matters.** For a constant-BPM chart the two models agree up to a
@@ -76,7 +76,7 @@ sense under the first model.
 **And the constant is knowable.** `e->fe8` is the lane's scroll rate, and
 `Panel::resetLanes` @0x427680 seeds it from the director's `f320` - which
 `m420640` @0x420640 identifies as the .gds **MeasureScale**, forced to 1.6
-outside modes 6/7/8/9/12. `../docs/PORT-DELTAS.md` finding 16 ends "Nothing
+outside modes 6/7/8/9/12. `EZ2DECOMP/docs/PORT-DELTAS.md` finding 16 ends "Nothing
 in the port consumes the scale yet; when the playfield does, it takes it
 from here." This is that moment. With `48/beat == 1` and `rate == 1` the
 resting geometry is **1.6 px per chart tick = 76.8 px per beat**.
@@ -469,7 +469,7 @@ it. The roll-up the port built on this entry has been removed.
 
 ## Sixth pass, 2026-08-31: the NAME ENTRY screen
 
-Read `RankingDirector::m45aaf0` @0x45aaf0 (`../src/rankingname.cpp`) line by
+Read `RankingDirector::m45aaf0` @0x45aaf0 (`EZ2DECOMP/src/rankingname.cpp`) line by
 line against `run_name_entry`. The port's model of the screen is right and
 was already right: the 50-glyph wheel, the 5000-unit ring at 100 per glyph,
 the third-of-the-gap ease with the wrap-shortest path and the one-unit snap,
@@ -506,7 +506,7 @@ only 48 and 49, matching `if (n > 0x2f && n <= 0x31)`.
 the wheel in opposite directions.** Channel 15 (`g_rankKeyDown[0]`) drives
 the name wheel -1 on side 0, which is the port's mapping, and it is worth
 noting that the same channel drives the SONG SELECT wheel +1
-(`../src/songselectinput.cpp:114`). The two wheels genuinely run opposite on
+(`EZ2DECOMP/src/songselectinput.cpp:114`). The two wheels genuinely run opposite on
 the same physical scratch motion; that is the cabinet's behaviour, not a
 transcription slip, and the port reproduces it.
 
@@ -535,15 +535,15 @@ is not scheduled.
 
 ## Seventh pass, 2026-08-31: the RANKING screen
 
-`RankingDirector::m459870` @0x459870 (`../src/rankingwalk.cpp`), the row
+`RankingDirector::m459870` @0x459870 (`EZ2DECOMP/src/rankingwalk.cpp`), the row
 drawer `m4574c0` @0x4574c0, the state machine `update2` @0x45bc30
-(`../src/rankingtick.cpp`) and the insert `m4570a0` @0x4570a0. The row art
+(`EZ2DECOMP/src/rankingtick.cpp`) and the insert `m4570a0` @0x4570a0. The row art
 was already transcribed call-exact; everything driving it was invented.
 
 ### 18. A SOLO SESSION DREW THE TWO-PLAYER LAYOUT
 
 `m459870` is one source written twice, switched on `countListA()`, and the
-call sites settle which runs (`../src/rankingupdate.cpp:128-136`):
+call sites settle which runs (`EZ2DECOMP/src/rankingupdate.cpp:128-136`):
 
     (a quoted block of the reconstruction is left out of this copy)
 
@@ -598,16 +598,16 @@ writing the table - the port still does not write it, per the note in
 
 ### And the name-entry samples were already right
 
-The ctor's manifest (`../src/rankingctor.cpp:217`) maps `sample[0..4]` to
+The ctor's manifest (`EZ2DECOMP/src/rankingctor.cpp:217`) maps `sample[0..4]` to
 ranking_bgm, rankingfall, rankingmove, rankingnext, rank at 0x109d84..94,
 which confirms the previous pass's guesses: the wheel turn is rankingmove,
 the keystroke is rankingnext, the confirm is rank.
 
 ## Eighth pass, 2026-08-31: the TOTAL RESULT screen - DECODED, NOT BUILT
 
-`TotalResultDirector`: the ctor @0x454990 (`../src/totalresultctor.cpp`,
+`TotalResultDirector`: the ctor @0x454990 (`EZ2DECOMP/src/totalresultctor.cpp`,
 588 lines), `update` @0x4546e0 and `update2` @0x454800
-(`../src/totalresultupdate.cpp`). **The port has no such screen at all** -
+(`EZ2DECOMP/src/totalresultupdate.cpp`). **The port has no such screen at all** -
 not a wrong one, an absent one. Everything needed to build it is decoded and
 written down here; one thing is not, and it is the reason this pass stops
 short of building.
@@ -677,7 +677,7 @@ cells through one of the two fonts with a `%04d`/`%07d` format.
                      to 9999)
 
 `g_1b2e590[5]` is published by `PlayerSlot::m42ef30`
-(`../src/playerslot.cpp:855`), so the per-stage scores are already sitting
+(`EZ2DECOMP/src/playerslot.cpp:855`), so the per-stage scores are already sitting
 there when this screen opens - the port has the same numbers.
 
 **What is NOT settled: WHERE IT SITS IN THE FLOW.** Nothing reconstructed
@@ -685,7 +685,7 @@ creates this director. `createTotalResultDirector` @0x455ad0 has no `call`
 site anywhere in `.text` and its address appears in no table - it is reached
 through the `KRuntimeClass` registry by name, and the screen-flow dispatcher
 that does the naming is not reconstructed. The one adjacent clue is in the
-ranking screen's own exit (`../src/rankingtick.cpp:206`): `g_elemCount >= 2`
+ranking screen's own exit (`EZ2DECOMP/src/rankingtick.cpp:206`): `g_elemCount >= 2`
 - two or more stages played - takes a DIFFERENT exit arm (4, not 5), as do
 the course modes. Something branches on multi-stage sessions. That is
 consistent with a total-result screen for them and is not proof of where it
@@ -696,8 +696,8 @@ exactly what this document exists to catch. Logged in `NEEDS-OWNER.md`.
 
 ## Ninth pass, 2026-08-31: the MODE SELECT screen
 
-`ModeSelectDirector::update2` @0x44c860 (`../src/modeselectupdate2.cpp`),
-`update` @0x4491b0 (`../src/modeselectupdate.cpp`) and the button confirm
+`ModeSelectDirector::update2` @0x44c860 (`EZ2DECOMP/src/modeselectupdate2.cpp`),
+`update` @0x4491b0 (`EZ2DECOMP/src/modeselectupdate.cpp`) and the button confirm
 `m44b4b0` @0x44b4b0. Most of this screen was already right and had been done
 carefully - the five pages, the FX1 page chord, the white-key confirm with
 START as the join, the plate coordinates, the hidden codes, the four sounds.
@@ -759,7 +759,7 @@ their own caps.
 
 ## Tenth pass, 2026-08-31: the TITLE screen's version plate
 
-`TitleDirector`'s ctor @0x44e9b0 (`../src/titlector.cpp:163`), ticked by
+`TitleDirector`'s ctor @0x44e9b0 (`EZ2DECOMP/src/titlector.cpp:163`), ticked by
 `update` @0x44df60. The title screen had been worked over carefully already -
 the background chart, the logo, the scanline, the prompt, the closing chart,
 the START handoff. One piece was flagged in its own comment as "wants its
@@ -780,7 +780,7 @@ ten `common\ver_%d.bmp` glyphs:
 
 The number is `GameVersion` from `system\title\common\version.ini`, one of
 the three profiles `KEngineApp::loadProfiles` @0x401240 loads through the same
-encrypted-ini path as `EZ2AC.ini` (`../src/settings.cpp:123`). A file that
+encrypted-ini path as `EZ2AC.ini` (`EZ2DECOMP/src/settings.cpp:123`). A file that
 will not load leaves it at zero, which is the original's own fallback and now
 the port's.
 
@@ -813,7 +813,7 @@ of anything present; a screen behaviour not built.
 
 `SongSelectDirector::inputRadioMix` @0x43cf30 and its three siblings -
 `input5RadioMix` @0x43dc00, `input10RadioMix` @0x43e8d0, `input14RadioMix`
-@0x43f390 (`../src/songselectinput.cpp`). The port's channel select gets its
+@0x43f390 (`EZ2DECOMP/src/songselectinput.cpp`). The port's channel select gets its
 own screen on the shared model and its comment already claimed the wheel is
 un-eased. Reading the four handlers confirms that and turns up one thing they
 have that the port did not.
@@ -862,7 +862,7 @@ Finding 10 listed the combo burst as the most attractive of the eight
 unparsed `.pvi` sections, because its rule is fully known. Going to build it
 turned up the reason it has never been seen on the cabinet.
 
-`Panel::m429650` @0x429650 (`../src/panelgds.cpp:367`) parses the section -
+`Panel::m429650` @0x429650 (`EZ2DECOMP/src/panelgds.cpp:367`) parses the section -
 an int, then three `.str` names, then the chart element the slot picks:
 
     (a quoted block of the reconstruction is left out of this copy)
@@ -936,14 +936,14 @@ Random / SuperRandom / ManiacRandom / 4D). Its **use** says otherwise.
 `m429770` @0x429770 parses an Enable and then **nine** six-texture series -
 eight into `f1e0c[0..7][0..5]` and a ninth into `f268c`. (**Eleven**, and one
 table - corrected in finding 31.) The Enable is never
-tested anywhere. The table is, at `../src/gamepanels.cpp:2086`:
+tested anywhere. The table is, at `EZ2DECOMP/src/gamepanels.cpp:2086`:
 
     (a quoted block of the reconstruction is left out of this copy)
 
 So it is a **per-note texture swap**: with either option word set, every note
 whose record carries a skin index other than -1 draws from this table instead
 of the lane's normal texture, indexed by that index and the lane. The two
-walkers in `../src/holdtick.cpp:850` and `:942` take the same gate with the
+walkers in `EZ2DECOMP/src/holdtick.cpp:850` and `:942` take the same gate with the
 same `st.skin != -1` test, so holds reskin too. `include/gamepanels.h:120`
 says as much in one line: "Either of these asks the walkers to reskin notes
 per st.offset."
@@ -952,7 +952,7 @@ The ninth series, `f268c`, has **no reader at all**.
 
 **What is not established** is which player-facing option sets `f4f4` /
 `f51c`. Both are option words inside the slot's 0x474..0x5b4 block
-(`../src/stagesetup.cpp:11`), and stage setup also uses each to trigger a
+(`EZ2DECOMP/src/stagesetup.cpp:11`), and stage setup also uses each to trigger a
 sample-claiming pass (`m42f080` / `m42f1a0`) - but those two are about hold
 SAMPLE handles, not skins, so they do not name the option. Until one of them
 is named, the port cannot know when to turn the swap on, and building the
@@ -970,7 +970,7 @@ the port's CV2 scroll is built on that description.
 
 ### 27. `g_panelRateLadder[slot->f4e0]`, not `ladder[g_1b2e914]`
 
-`Panel::update2` @0x429dd0 (`../src/gamepanels.cpp:6203`):
+`Panel::update2` @0x429dd0 (`EZ2DECOMP/src/gamepanels.cpp:6203`):
 
     (a quoted block of the reconstruction is left out of this copy)
 
@@ -996,7 +996,7 @@ touch it. It moves only in the in-game option table
 (`PlayerSlot::m42ebf0` @0x42ebf0): options 9 and 10 step it in CV2, clamped
 0..0x14; options 0x13 and 0x14 step it elsewhere, clamped 0..0x21; switching
 either of the latter OFF resets it to `speedBase`, which stage setup takes
-from `opts[13].b` (`../src/stagesetup.cpp:190`). Nothing else writes it.
+from `opts[13].b` (`EZ2DECOMP/src/stagesetup.cpp:190`). Nothing else writes it.
 
 The evidence that the effector is not in this path is a scan rather than a
 reading: **`g_1b2e914` has 29 references in `.text`, 11 of them reads, and
@@ -1004,7 +1004,7 @@ not one read is in a panel** - they are the effector director (0x41cc64,
 0x41cc9f, 0x41db72, 0x41e4c5), its own key sink (0x422f71, 0x423015,
 0x423029) and the scratch/catch sinks. What `g_1b2e914` does drive is the
 effector's own DISPLAY - `m_speedIndex` at +0x28 picks a texture
-(`../src/panels.cpp:958`) - and it is carried between screens through
+(`EZ2DECOMP/src/panels.cpp:958`) - and it is carried between screens through
 `g_1b2f06c`, which has six references and exactly **one** read, at 0x43585a
 in song select.
 
@@ -1098,7 +1098,7 @@ nobody tests by hand. Sweeping all 714 found one that would not parse:
 `[General]` at all.
 
 The parser is right to reject it, and the game agrees. `LoadPVI` @0x428700
-(`../src/panelgds.cpp:209`) finishes the play-field descriptor, then changes
+(`EZ2DECOMP/src/panelgds.cpp:209`) finishes the play-field descriptor, then changes
 into `System\infoview` and reads `infoview.pvi` with a **second KParser** -
 the decomp's own note calls it "a one-arm loop that only recognizes Score".
 Two schemas, one extension, two parsers.
@@ -1163,7 +1163,7 @@ has 38 of them). The two that matter were checked:
 
 ### 29. THE RADIO RESULT SHOWS A CHANNEL TAG, NOT A DIFFICULTY TAG - open
 
-`../src/resultctor.cpp:508`: in modes 6..9 the ctor loads
+`EZ2DECOMP/src/resultctor.cpp:508`: in modes 6..9 the ctor loads
 `System\Channel_Tag\<family>\<channelName>.bmp` into `texChanTag`, where
 every other mode loads `System\Result\Diff_Normal.bmp` and its three
 siblings. The port fills that cell (`RSongDraw` cell 4) with the difficulty
@@ -1179,7 +1179,7 @@ map looks wrong in the original.** The ctor sends mode 6 to `Channel_Tag\Radio`
 and mode 7 to `Channel_Tag\Radio` - the same directory - while modes 8 and 9
 get `10Radio` and `14Radio`. But mode 6 is 5RadioMix, `Channel_Tag\5radio`
 exists with **89** files where `Radio` has 56, and the SONG SELECT ctor sends
-mode 6 to `channel_disc\5radio` (`../src/songselectctor.cpp:795`). All four
+mode 6 to `channel_disc\5radio` (`EZ2DECOMP/src/songselectctor.cpp:795`). All four
 directories hold the same channel names in per-family art, so a 5Radio channel
 that is not also in `Radio\` would find no tag at all on the cabinet.
 

@@ -26,6 +26,8 @@
 #include "../ez2/keytable.h"
 #include "../ez2/ssf.h"
 #include "../ez2/file.h"
+#include "../ez2/kezvoice.h"
+#include "../ez2/mixparam.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -67,27 +69,83 @@ typedef struct {
 
 /* ---- mixing ------------------------------------------------------------- */
 
-/* velocity -> gain. DirectSound works in hundredths of a dB and the engine's
- * curve is linear in dB: at full master and channel it is 50*(vel-127)/127 dB,
- * so 127 is unity and 0 is about -50 dB. */
-static double velocity_gain(unsigned char vel)
+/* THE ENGINE'S OWN LEVEL AND PAN, as the player uses them. Each note goes
+ * through ez2/kezvoice.h - KEZPlayer's voices: a voice belongs to a SAMPLE
+ * (two buffers each, round robin), a track entry points at its last one,
+ * the track's VOLUME records scale every later note on it, a note with byte
+ * 9 of 0x14 cuts the buffer it replaces, and the walk's end stops every
+ * entry's buffer (m40fd20). The level and pan it returns are DirectSound's
+ * hundredths of a dB - an attenuation, and a pan that attenuates one side
+ * rather than panning across. This tool used to mix every note as a free
+ * copy of its sample with its own velocity curve, which is not what the
+ * cabinet plays: a retriggered buffer restarts, it does not stack. */
+static double ds_gain(int hundredths)
 {
-    double db = 50.0 * ((double)vel - 127.0) / 127.0;
-    return pow(10.0, db / 20.0);
+    return pow(10.0, (double)hundredths / 2000.0);
 }
 
-/* pan -> per-side gain. DirectSound ATTENUATES one side rather than panning
- * across, so a centred note leaves a stereo sample untouched. 0 = hard left,
- * 64 = centre, 127 = hard right. */
-static void pan_gains(unsigned char pan, double *left, double *right)
+static void ds_pan_gains(int pan, double *left, double *right)
 {
-    double ds_db = (((double)pan * 20000.0 / 127.0) - 10000.0) / 100.0;
     *left = *right = 1.0;
-    if (ds_db > 0.0)
-        *left = pow(10.0, -ds_db / 20.0);
-    else if (ds_db < 0.0)
-        *right = pow(10.0, ds_db / 20.0);
+    if (pan > 0)
+        *left = ds_gain(-pan);
+    else if (pan < 0)
+        *right = ds_gain(pan);
 }
+
+/* One buffer's current playback: from `start` (an output frame) until the
+ * buffer is restarted or stopped. */
+typedef struct {
+    int    on;
+    size_t start;
+    int    level, pan;
+} Playing;
+
+/* Mix a finished playback of sample `smp` into `mix`, cut at `end`. */
+static void mix_playback(double *mix, size_t mix_frames, const Sample *smp,
+                         const Playing *pb, size_t end)
+{
+    size_t f, frames = ez2_ssf_frames(&smp->ssf);
+    double gain = ds_gain(pb->level), lg, rg;
+
+    ds_pan_gains(pb->pan, &lg, &rg);
+    /* Sample rates other than 44.1k do occur (about 8% of the library);
+     * they are resampled with a nearest-neighbour step, which is fine for a
+     * check-by-ear and not fine for a player. The step and the end test are
+     * ez2/ssf.h's, shared with the live mixer. */
+    for (f = 0; pb->start + f < mix_frames && pb->start + f < end; f++) {
+        size_t src = ez2_ssf_src_frame(f, smp->ssf.sample_rate, OUT_RATE);
+        double l, r;
+
+        if (src >= frames)
+            break;
+        /* Any width, 16-bit units (ez2_ssf_sample). */
+        l = ez2_ssf_sample(&smp->ssf, src, 0) * 32768.0;
+        r = ez2_ssf_sample(&smp->ssf, src, 1) * 32768.0;
+        mix[(pb->start + f) * 2]     += l * gain * lg;
+        mix[(pb->start + f) * 2 + 1] += r * gain * rg;
+    }
+}
+
+/* The walk's records in the order it applies them: a merged list of every
+ * note and volume record, by tick, tracks in order within a tick. */
+typedef struct {
+    unsigned int tick;
+    int          track, index;
+} WalkRec;
+
+static int cmp_walk(const void *a, const void *b)
+{
+    const WalkRec *x = (const WalkRec *)a, *y = (const WalkRec *)b;
+
+    if (x->tick != y->tick)
+        return x->tick < y->tick ? -1 : 1;
+    if (x->track != y->track)
+        return x->track < y->track ? -1 : 1;
+    return x->index < y->index ? -1 : x->index > y->index;
+}
+
+static ez2_kez g_kez;          /* 64 KB of round robin - not on the stack */
 
 /* A bad --exe must not be reported as a bad chart: check it once, up front,
  * and name the thing that actually broke. */
@@ -179,7 +237,8 @@ int main(int argc, char **argv)
         size_t n = 0;
         Sample *s = &bank[e->note];
 
-        if (s->loaded)
+        /* a note named twice keeps its LAST sample (loadEZI @0x411090) */
+        if (ez2_ezi_lookup(&index, e->note) != e)
             continue;
         if (!ez2_ezi_resolve(e->name, swapped, sizeof swapped) ||
             !ez2_vfs_resolve(dir, swapped, full, sizeof full))
@@ -222,50 +281,100 @@ int main(int argc, char **argv)
     if (!mix)
         goto done;
 
-    /* --- mix every note --- */
-    for (t = 0; t < chart.track_count; t++)
-        for (j = 0; j < chart.tracks[t].note_count; j++) {
-            const ez2_note *e = &chart.tracks[t].notes[j];
-            Sample *s;
-            double when, gain, lg, rg;
-            size_t start, f, frames;
+    /* --- walk the chart, as the player's clock does --- */
+    {
+        WalkRec *walk = 0;
+        Playing *pb = 0;
+        size_t nwalk = 0, w;
+        unsigned int last_tick = 0;
+        int nvoice = 2 * EZ2_KEZ_IDS, q, stops[2 * EZ2_KEZ_ENTRIES], ns;
 
-            if (e->type != EZ2_NOTE_NOTE)
-                continue;
-            s = &bank[e->key_index];
-            if (!s->loaded) { unmapped++; continue; }
-
-            when = ez2_tempo_seconds(&tempo, e->tick,
-                                   chart.ticks_per_measure);
-            if (when >= song_seconds)
-                continue;
-
-            gain = velocity_gain(e->velocity);
-            pan_gains(e->pan, &lg, &rg);
-            start = (size_t)(when * OUT_RATE);
-            frames = ez2_ssf_frames(&s->ssf);
-            played++;
-
-            /* Sample rates other than 44.1k do occur (about 8% of the
-             * library); they are resampled with a nearest-neighbour step,
-             * which is fine for a check-by-ear and not fine for a player.
-             * The step and the end test are ez2/ssf.h's, shared with the live
-             * mixer - this one was right and that one was not, and one rule
-             * in one place is what keeps them from drifting apart again. */
-            for (f = 0; f + start < mix_frames; f++) {
-                size_t src = ez2_ssf_src_frame(f, s->ssf.sample_rate, OUT_RATE);
-                double l, r;
-
-                if (src >= frames)
-                    break;
-                /* Any width, 16-bit units (ez2_ssf_sample): 178,466 of the
-                 * 178,470 are 16-bit and the four 8-bit ones were silent. */
-                l = ez2_ssf_sample(&s->ssf, src, 0) * 32768.0;
-                r = ez2_ssf_sample(&s->ssf, src, 1) * 32768.0;
-                mix[(start + f) * 2]     += l * gain * lg;
-                mix[(start + f) * 2 + 1] += r * gain * rg;
-            }
+        for (t = 0; t < chart.track_count; t++)
+            nwalk += (size_t)chart.tracks[t].note_count;
+        walk = (WalkRec *)calloc(nwalk ? nwalk : 1, sizeof *walk);
+        pb = (Playing *)calloc((size_t)nvoice, sizeof *pb);
+        if (!walk || !pb) {
+            free(walk); free(pb);
+            goto done;
         }
+        nwalk = 0;
+        for (t = 0; t < chart.track_count; t++)
+            for (j = 0; j < chart.tracks[t].note_count; j++) {
+                const ez2_note *e = &chart.tracks[t].notes[j];
+
+                /* THE WALK ENDS AT ITS LAST RECORD, of any type */
+                if (e->tick > last_tick)
+                    last_tick = e->tick;
+                if (e->type != EZ2_NOTE_NOTE && e->type != EZ2_NOTE_VOLUME)
+                    continue;
+                walk[nwalk].tick = e->tick;
+                walk[nwalk].track = t;
+                walk[nwalk].index = j;
+                nwalk++;
+            }
+        qsort(walk, nwalk, sizeof *walk, cmp_walk);
+        ez2_kez_reset(&g_kez);
+
+        for (w = 0; w < nwalk; w++) {
+            const ez2_note *e =
+                &chart.tracks[walk[w].track].notes[walk[w].index];
+            double when = ez2_tempo_seconds(&tempo, e->tick,
+                                            chart.ticks_per_measure);
+            size_t now = (size_t)(when * OUT_RATE);
+            ez2_kez_play pl;
+            int loaded;
+
+            if (when >= song_seconds)
+                break;
+            if (e->type == EZ2_NOTE_VOLUME) {
+                ez2_kez_track_volume(&g_kez, walk[w].track, e->value);
+                continue;
+            }
+            loaded = bank[e->key_index].loaded;
+            if (!loaded)
+                unmapped++;
+            pl = ez2_kez_trigger(&g_kez, walk[w].track, e->key_index, loaded,
+                                 e->velocity, e->pan, e->unknown);
+            if (pl.stop != EZ2_KEZ_NONE && pb[pl.stop].on) {
+                mix_playback(mix, mix_frames,
+                             &bank[EZ2_KEZ_VOICE_ID(pl.stop)], &pb[pl.stop], now);
+                pb[pl.stop].on = 0;
+            }
+            if (pl.voice == EZ2_KEZ_NONE)
+                continue;
+            /* m40f520: stop, rewind, play - the buffer's last playback ends
+             * here, and it starts again from the top */
+            if (pb[pl.voice].on)
+                mix_playback(mix, mix_frames,
+                             &bank[EZ2_KEZ_VOICE_ID(pl.voice)], &pb[pl.voice], now);
+            pb[pl.voice].on = 1;
+            pb[pl.voice].start = now;
+            pb[pl.voice].level = pl.level;
+            pb[pl.voice].pan = pl.pan;
+            played++;
+        }
+
+        /* m40fd20 at the last record: every entry's current buffer stops */
+        {
+            size_t end = (size_t)(ez2_tempo_seconds(&tempo, last_tick,
+                                                    chart.ticks_per_measure) * OUT_RATE);
+
+            ns = ez2_kez_walk_end(&g_kez, stops, (int)(sizeof stops / sizeof stops[0]));
+            for (q = 0; q < ns; q++)
+                if (pb[stops[q]].on) {
+                    mix_playback(mix, mix_frames, &bank[EZ2_KEZ_VOICE_ID(stops[q])],
+                                 &pb[stops[q]], end);
+                    pb[stops[q]].on = 0;
+                }
+        }
+        /* and anything an entry let go of rings out */
+        for (q = 0; q < nvoice; q++)
+            if (pb[q].on)
+                mix_playback(mix, mix_frames, &bank[EZ2_KEZ_VOICE_ID(q)], &pb[q],
+                             mix_frames);
+        free(walk);
+        free(pb);
+    }
 
     /* --- normalise only if we clipped, then write --- */
     {
