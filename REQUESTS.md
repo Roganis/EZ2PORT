@@ -628,6 +628,13 @@ update is at 83% and its ctor at 79%, and none of this depends on either.
 
 ### C. Audio: keep the per-sample restart, model voices per lane if you want exactness
 
+**APPLIED 2026-09-28 (FIDELITY-REVIEW.md A1-A3): the exact model is in,
+as `ez2/kezvoice.[ch]`.** The port's old channel rebind cut the lane's
+previous sample, and 64% of consecutive 5KeyMix notes change sample, so
+"right for the case that occurs" was wrong for most presses. One correction
+to the note below: the round-robin cursor is `m_scratch[w]` on the
+KEZPlayer - one per sample id - not per lane.
+
 - `platform/common/ezaudio.c`'s "playing it again RESTARTS it" is correct
   for the case that occurs: a channel is `entries[lane]`
   (src/kezplayerslots.cpp:248), and a same-lane retrigger of the same

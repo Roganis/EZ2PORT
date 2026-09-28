@@ -54,6 +54,7 @@
 #include "../../ez2/vfs.h"
 #include "../../ez2/pluginmsg.h"
 #include "../../ez2/playeropts.h"
+#include "../../ez2/kezvoice.h"
 #include "../../ez2/font.h"
 #include "../../ez2/gds.h"
 #include "../../ez2/bindspec.h"

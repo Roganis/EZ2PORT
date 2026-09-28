@@ -54,6 +54,7 @@ add_library(ez2core STATIC
   ez2/layout.c
   ez2/portcfg.c
   ez2/mixparam.c
+  ez2/kezvoice.c
   ez2/songdb.c
   ez2/usersongs.c
   ez2/usercats.c
@@ -846,6 +847,7 @@ add_test(NAME text_spec COMMAND test_textspec)
 ez2_core_test(test_bmson bmson_import)
 
 ez2_core_test(test_mix mix_units)
+ez2_core_test(test_kezvoice keysound_voices)
 
 ez2_core_test(test_gds gds_slots)
 
