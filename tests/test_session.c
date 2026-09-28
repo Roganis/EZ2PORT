@@ -459,9 +459,9 @@ static void test_guards(void)
           "than stalling");
 }
 
-/* S2 - TEST in-game releases every seat (engineTick418e60 @0x418e60 after
- * runMainGame's code 6); the radio runners then end the course
- * (moderunner.cpp:1144). */
+/* S2 - runMainGame's code 6 releases every seat (engineTick418e60
+ * @0x418e60); the radio runners then end the course (moderunner.cpp:1144).
+ * What produces code 6 is not known - TEST mid-stage does not (measured). */
 static void test_test_menu_releases(void)
 {
     ez2_session_rules r;
@@ -482,7 +482,7 @@ static void test_test_menu_releases(void)
     r.test_releases = 1;
     n = run(&r, &sc, log, 64, &end);
     check(end == EZ2_END_TEST && count(log, n, EZ2_STEP_MAIN_GAME) == 1,
-          "TEST during a radio course's first stage ends the course there - "
+          "code 6 on a radio course's first stage ends the course there - "
           "the port played on through all four");
     check(count(log, n, EZ2_STEP_RANKING) == 0 &&
           count(log, n, EZ2_STEP_RESULT) == 0,

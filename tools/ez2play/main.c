@@ -1569,14 +1569,6 @@ tables_done:
                         /* An unreadable chart is not a played stage. Ask for
                          * the round again rather than burning one. */
                         out.game_code = EZ2_GAME_RETRY;
-                    } else if (res.test) {
-                        ez2_credit_enter_test(&g_credit);
-                        run_test_menu(root, exe, 0, passive_limit, shot);
-                        ez2_credit_leave_test(&g_credit);
-                        /* engineTick418e60 releases every seat after
-                         * it; the session ends where the rules say so
-                         * (S2) and bumps the round otherwise. */
-                        out.game_code = EZ2_GAME_TEST;
                     } else if (res.quit) {
                         out.quit = 1;        /* ESC or the window closed */
                     } else {

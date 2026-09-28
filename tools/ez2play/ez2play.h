@@ -247,7 +247,6 @@ typedef struct {
     ez2_chart_id id;
     long         total_notes;
     int          quit;          /* the window closed or ESC was pressed */
-    int          test;          /* TEST pressed: runMainGame's code 6 */
     /* The stage ended because the GAUGE ran out, not because the chart did -
      * update2 @0x4249e0's 120-tick ramp fired. `sc.failed` says the gauge
      * touched zero at some point; this says the stage was cut short for it. */

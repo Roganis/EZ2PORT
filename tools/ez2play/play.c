@@ -2402,13 +2402,14 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             running = 0;
             quit = 1;
         }
-        /* TEST in-game: runMainGame @0x416320 returns 6, the runner runs
-         * the test screen, drains the seats and moves to the next round
-         * with no result (moderunner.cpp:1084; SCREEN-AUDIT.md 8.10). */
-        if (ezInputDown(EZ_IN_TEST)) {
-            running = 0;
-            res->test = 1;
-        }
+        /* NO TEST HERE. The main game director never reads the TEST button:
+         * its only input exits (0x424da6..0x424e3b) are getState(0) and, with
+         * g_1b2eb44 up, START held 5 s. Measured 2026-09-28 (tools/oracle,
+         * ez2oracle/testmid5k): TEST pressed 150 frames into a 5KeyMix chart
+         * was delivered and ignored - no test screen, the stage played on.
+         * The port used to stop the stage and open the test menu. The
+         * runners' code-6 arm exists (session.h, EZ2_GAME_TEST), but TEST is
+         * not what produces it. */
         if (fast) {
             vclock += 8.0;                       /* 8 ms a frame, virtual */
             now = vclock;
