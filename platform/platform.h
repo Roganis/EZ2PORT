@@ -219,6 +219,15 @@ void       ezTextureSetAnchor(EzTexture *t, int anchor_plus_one);
  * screens.c). The offset stays; 1 on success, the old contents on failure. */
 int        ezTextureReloadFrom(EzTexture *t, const char *name);
 void       ezTextureOffset(const EzTexture *t, float *x, float *y);
+/* THE UV RECT A HANDLE ACTUALLY COVERS, in 0..1 of the texture that was
+ * uploaded. For a whole texture that is (0,0,1,1); for an ezTextureSub handle
+ * it is the sub-rectangle's place in the PARENT atlas - the handle shares the
+ * parent's GL object and carries no pixels of its own, so a caller that wants
+ * to name the region itself (ezDrawQuad does, where ezDrawTex does not) has to
+ * ask for it. Passing (0,0,1,1) for a sub-texture draws the WHOLE ATLAS in the
+ * sprite's rectangle. */
+void       ezTextureUV(const EzTexture *t, float *u0, float *v0,
+                       float *u1, float *v1);
 const char *ezTextureName(const EzTexture *t);   /* the game path it was loaded as */
 void       ezTextureUpdate(EzTexture *t, const void *rgba);
 

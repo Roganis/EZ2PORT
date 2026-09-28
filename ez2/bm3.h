@@ -56,7 +56,7 @@ typedef struct ez2_bm3_anim {
     short start, end;    /* the member's frame window */
     short bias;
     short p6, p7;        /* pivot / blit params */
-    int   tpos, tscale, talpha;   /* keyframe track offsets, from section[2] */
+    int   tpos, tscale, talpha;   /* keyframe track offsets - see track_base */
 } ez2_bm3_anim;
 
 typedef struct ez2_bm3 {
@@ -73,7 +73,10 @@ typedef struct ez2_bm3 {
 
     unsigned int   anim_base;       /* sec[3] + 4 */
     int            nanims;
-    unsigned int   track_base;      /* sec[2]; anim track offsets are from here */
+    unsigned int   track_base;      /* the bias a track offset is read at:
+                                     * file-absolute + 4, NOT section[2]. 100%
+                                     * of the library reads cleanly this way and
+                                     * 9.6% at 0, measured per track. */
 
     int           *run_start;       /* run number -> record index */
     int            nruns;
@@ -90,9 +93,12 @@ int  ez2_bm3_looks_like(const unsigned char *data, size_t size);
 /* One anim record by absolute record index. */
 int  ez2_bm3_anim_at(const ez2_bm3 *b, int index, ez2_bm3_anim *out);
 
-/* AN ANIM REFERENCE IS A RUN NUMBER, NOT A RECORD INDEX (FUN_80008248): run 0
- * starts at record 0, run n at the record after the n-th terminator. Using the
- * id as an index lands on terminators and draws nothing at all. */
+/* AN ANIM REFERENCE IS A RECORD INDEX, NOT A RUN NUMBER. FUN_80006144 packs
+ * the low 16 bits of the operand straight into the create as the record to
+ * start at, and FUN_800083b0 walks from there to the run's terminator.
+ * FUN_80008248, which does convert a run number, is not reached from any
+ * opcode. The helpers below are still here because run_frames is the
+ * endframe source; run_index is what the RUN-NUMBER reading would have used. */
 int  ez2_bm3_run_index(const ez2_bm3 *b, int run_id);
 /* The run's total frame count - the terminator's `end` field (FUN_800083b0). */
 int  ez2_bm3_run_frames(const ez2_bm3 *b, int start_index);
@@ -101,8 +107,12 @@ int  ez2_bm3_run_end(const ez2_bm3 *b, int start_index);
 
 /* Sample a keyframe track at `t`. Position and scale keys are 8 bytes
  * `{s16 time, s16 a, s16 b, s16 pad}`; alpha keys are 4 bytes
- * `{s16 time, u8 a0, u8 a1}`. A track ends at `time < 0`, and also where the
- * time stops increasing - some offsets run straight into the next track.
+ * `{s16 time, u8 a0, u8 a1}`. A track ends at `time < 0`, sampled exactly as
+ * FUN_80008a9c walks one: two cursors and three cases - the cursor never moved
+ * (hold the FIRST key), the cursor ran onto the terminator (hold the LAST
+ * key), otherwise interpolate. There is NO "stop where the times stop
+ * increasing" rule; that was a guess and it truncated tracks that share the
+ * pool with their neighbours.
  * Returns 1 when the track had any key, leaving `a`/`b` untouched otherwise. */
 int  ez2_bm3_track8(const ez2_bm3 *b, int offset, int t, int *a, int *b_out);
 int  ez2_bm3_track4(const ez2_bm3 *b, int offset, int t, int *a, int *b_out);
@@ -168,6 +178,10 @@ typedef struct ez2_bm3_vm {
     unsigned int cursor;            /* segment playlist cursor */
     unsigned int until;             /* advance when the bar counter reaches this */
     int  measure;
+    /* OPCODE 0x19's BAR WAIT (FUN_80045bcc / FUN_80043968): -1 means none is
+     * armed, anything else is the bar count still to pass. Decremented once
+     * per bar, and the instruction that armed it re-runs until it reaches 0. */
+    int  wait_measures;
     unsigned int pc;                /* the running thread's PC */
     int  cur;                       /* the running thread id */
     int  stopping;                  /* re-entry guard for the exit handler */
