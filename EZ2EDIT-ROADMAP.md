@@ -18,7 +18,7 @@ parity with; its status table stays the record of the browser editor.
 
 | step | state |
 |---|---|
-| P. port-side prerequisites (P1-P6) | P1-P5 DONE 2026-09-29 (tests/test_canvastarget.c, test_clipmem.c, test_tween.c, test_abm.c); P6 TODO |
+| P. port-side prerequisites (P1-P6) | DONE 2026-09-29 (tests/test_canvastarget.c, test_clipmem.c, test_tween.c, test_abm.c) |
 | 0. the shell | TODO |
 | 1. clip viewer | TODO |
 | 2. clip editing, parity with clip.html | TODO |
@@ -267,6 +267,16 @@ pictures at 37x19, 256x256 / 256x32 and 1x1.
 for `ez2play --shot-draws`. Add `int ezDrawListGet(const EzDrawQuad
 **out)` so a scene's boxes (which clip drew which quad, the four corners)
 come from memory. The file form stays for the oracle and review.py.
+*As built (2026-09-29):* `EzDrawNote` (texture game path, clip tag, four
+corners in canvas pixels), `ezDrawListGet(&notes)` and `ezDrawListClear()`
+(platform.h); the list itself is the one `ezDrawListWrite` writes, so the
+two cannot disagree. Clear starts a pass without ezBeginFrame, so each
+target of a frame (the preview, a thumbnail) is read on its own.
+`clip_memory` now checks: Clear empties it; a clip frame drawn into a
+target and into the window keeps identical notes (canvas pixels, never
+the flipped target's); every quad names its texture and the clip; Get and
+the file agree; a scene's quads name the record that drew them
+(`scr:SECTION:RECORD:NAME`).
 
 ## 0. The shell
 
