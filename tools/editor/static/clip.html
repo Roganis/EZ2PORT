@@ -67,17 +67,40 @@ function frameOf(k){return scene?(k.tick||0):(k.framenum||0);}
 function setFrame(k,f){if(scene)k.tick=f;else k.framenum=f;}
 function totalFrames(){if(!scene)return Math.max(1,doc.frame_count||1);let m=0;doc.sections.forEach(s=>s.forEach(e=>{m=Math.max(m,e.tick||0);}));return m+600;}
 function curFrame(){return +document.getElementById("frame").value;}
-/* keyframes of a layer, in order; the delta that follows one (made if absent) */
+/* keyframes of a layer, in order; the delta paired with one (null if absent).
+   NOTHING HERE ADDS A KEY THE EDIT DID NOT ASK FOR (EZ2EDIT-ROADMAP.md, "What
+   it found in the browser editor"): this page used to give every lone pose a
+   zero delta at load and write it on Save, and a row retires only when its
+   cursor reaches its LAST key (ez2/strplay.c) - so a layer that ended on a
+   lone pose never retired and its last pose stayed on screen. Save also
+   re-derived every tweened delta and moved unpaired keys to the end of the
+   list. tools/ez2edit/core/tween.c is the same model in C, checked against
+   the player over the whole library (tests/test_tween.c). */
 function kfs(L){return L.keys.filter(k=>k.frametype===0).sort((a,b)=>(a.framenum||0)-(b.framenum||0));}
 function zeroDelta(f){return {framenum:f,frametype:1,pos:[0,0],uv0:[0,0,0,0],uv1:[0,0,0,0],quad:[0,0,0,0,0,0,0,0],texture_id:0,anim_type:0,anim_delta:"inf",rotation:0,color:[0,0,0,0],src_blend:0,dst_blend:0,stage_mode:0};}
-function deltaOf(L,k){const i=L.keys.indexOf(k);const d=L.keys[i+1];if(d&&d.frametype===1&&(d.framenum||0)===(k.framenum||0))return d;
-  const z=zeroDelta(k.framenum||0);L.keys.splice(i+1,0,z);return z;}
-function isTween(d){return d.pos.some(v=>v)||d.quad.some(v=>v)||d.color.some(v=>v)||!!d.rotation||d.uv0.some(v=>v);}
-function sortKeys(L){/* keyframes by frame, each delta right after its keyframe */
-  const out=[];kfs(L).forEach(k=>{const d=deltaOf(L,k);out.push(k,d);});L.keys.filter(k=>!out.includes(k)).forEach(k=>out.push(k));L.keys=out;}
-function retween(L){/* every tweened keyframe's delta re-derived from its successor */
-  const K=kfs(L);K.forEach((k,i)=>{const d=deltaOf(L,k);if(!isTween(d)&&!k._tween)return;const n=K[i+1];
-    if(!n){TWEEN.forEach(f=>{d[f]=Array.isArray(k[f])?k[f].map(()=>0):0;});k._tween=false;return;}
+function deltaOf(L,k){const i=L.keys.indexOf(k);const d=L.keys[i+1];
+  return (d&&d.frametype!==0&&(d.framenum||0)===(k.framenum||0))?d:null;}
+/* ...and made, only for an edit that needs one: tween on, a cell animation */
+function ensureDelta(L,k){const d=deltaOf(L,k);if(d)return d;
+  const z=zeroDelta(k.framenum||0);L.keys.splice(L.keys.indexOf(k)+1,0,z);return z;}
+function isTween(d){return !!d&&(d.pos.some(v=>v)||d.quad.some(v=>v)||d.color.some(v=>v)||!!d.rotation||d.uv0.some(v=>v));}
+/* LINEAR: the delta reaches the next keyframe on its frame. What `_tween`
+   means at load - a delta written any other way (bg/minus1/-1try.str's, with
+   NaN in its poses) is the file's own and is never re-derived. */
+function isLinear(L,k){const d=deltaOf(L,k);if(!isTween(d))return false;const K=kfs(L);const n=K[K.indexOf(k)+1];if(!n)return false;
+  const fr=Math.max(1,(n.framenum||0)-(k.framenum||0));
+  const near=(a,b)=>{a=Number(a);b=Number(b);return isFinite(a)&&isFinite(b)&&Math.abs(a-b)<=1e-5*Math.max(1,Math.abs(b))+1e-6;};
+  const ch=o=>[...o.pos,...o.quad,...o.color,o.rotation||0,...o.uv0];
+  const dk=ch(d),a=ch(k),b=ch(n);return dk.every((v,j)=>near(v,(b[j]-a[j])/fr));}
+function sortKeys(L){/* by frame, STABLY: a keyframe and its delta move as one;
+  nothing else changes place (the player reads the list in this order) */
+  const units=[];for(let i=0;i<L.keys.length;i++){const k=L.keys[i],d=k.frametype===0?deltaOf(L,k):null;
+    units.push({f:k.framenum||0,i,keys:d?[k,d]:[k]});if(d)i++;}
+  units.sort((a,b)=>a.f-b.f||a.i-b.i);L.keys=units.flatMap(u=>u.keys);}
+function retween(L){/* each LINEAR keyframe's delta re-derived from its successor; nothing else */
+  const K=kfs(L);K.forEach((k,i)=>{if(!k._tween)return;const n=K[i+1];
+    if(!n){const d=deltaOf(L,k);if(d)TWEEN.forEach(f=>{d[f]=Array.isArray(d[f])?d[f].map(()=>0):0;});k._tween=false;return;}
+    const d=ensureDelta(L,k);
     const fr=Math.max(1,(n.framenum||0)-(k.framenum||0));
     d.pos=[(n.pos[0]-k.pos[0])/fr,(n.pos[1]-k.pos[1])/fr];d.quad=k.quad.map((v,j)=>(n.quad[j]-v)/fr);
     d.color=k.color.map((v,j)=>(n.color[j]-v)/fr);d.rotation=((n.rotation||0)-(k.rotation||0))/fr;d.uv0=k.uv0.map((v,j)=>(n.uv0[j]-v)/fr);});}
@@ -117,7 +140,7 @@ async function load(){
   document.getElementById("title").textContent=j.path+(scene?"  (scene: ticks at 60 Hz)":"");
   if(j.path){ui.set("lastclip",j.path);
     const r=ui.get("recent",[]).filter(p=>p!==j.path);r.unshift(j.path);ui.set("recent",r.slice(0,10));}
-  if(!scene)doc.layers.forEach(L=>{kfs(L).forEach(k=>{k._tween=isTween(deltaOf(L,k));});sortKeys(L);});
+  if(!scene)doc.layers.forEach(L=>{kfs(L).forEach(k=>{k._tween=isLinear(L,k);});});
   const fr=document.getElementById("frame"); fr.max=Math.max(1,totalFrames()-1);
   renderLayers(); renderTimeline(); renderProps(); preview(); btns();
   offerDraft(stripped());
@@ -223,17 +246,46 @@ tl.onmousemove=ev=>{if(!drag)return;const g=tlGeom();const r=g.c.getBoundingClie
 window.addEventListener("mouseup",()=>{if(drag){if(!scene){const ls=new Set([drag.layer].concat(drag.group.map(e=>e.layer)));
       ls.forEach(li=>{const L=doc.layers[li];sortKeys(L);retween(L);});sel.key=kfs(doc.layers[drag.layer]).indexOf(drag.k);}
     drag=null;docSent=false;tlKey="";renderTimeline();renderProps();schedulePreview();}});
-function moveKey(li,k,f){if(scene){k.tick=f;return;}const L=doc.layers[li];const d=deltaOf(L,k);k.framenum=f;d.framenum=f;}
+function moveKey(li,k,f){if(scene){k.tick=f;return;}const L=doc.layers[li];const d=deltaOf(L,k);k.framenum=f;if(d)d.framenum=f;}
+/* WHAT THE PLAYER'S ROW HOLDS AFTER FRAME f, from keyframe `a`: the pose,
+   plus its delta added once a frame (ez2/strplay.c blit_add) - every channel
+   the player adds, uv1 too, in float32 one frame at a time and unclamped as
+   the player keeps it - and the cell its animation has moved to. A key
+   placed there with the same delta changes nothing on the screen. (It used
+   to leave out uv1 and the cell, clamp colour and round to whole units, so
+   a key added mid-move shifted the sprite.) The JSON spells the float
+   specials "inf" / "-inf" / "nan" (ez2/clipjson.c). */
+const numv=v=>v==="inf"?Infinity:v==="-inf"?-Infinity:v==="nan"?NaN:Number(v);
+const jsonv=x=>Number.isFinite(x)?x:(Number.isNaN(x)?"nan":(x>0?"inf":"-inf"));
+function sampleAt(L,a,f){const k=JSON.parse(JSON.stringify(a));delete k._tween;const d=deltaOf(L,a);const n=f-(a.framenum||0);
+  if(!d||n<=0)return k;
+  const run=(v,dv)=>{let x=Math.fround(numv(v));const y=Math.fround(numv(dv));for(let i=0;i<n;i++)x=Math.fround(x+y);return jsonv(x);};
+  ["pos","quad","color","uv0","uv1"].forEach(c=>{k[c]=a[c].map((v,j)=>run(v,d[c][j]));});
+  k.rotation=run(a.rotation||0,d.rotation||0);
+  let sp=numv(d.anim_delta);if(!(sp<=100000))sp=0;sp=Math.fround(sp);
+  const F=Math.fround,count=F(L.textures.length),dt=Math.fround(numv(d.texture_id||0));let t=Math.fround(numv(a.texture_id||0));
+  for(let i=0;i<n&&d.anim_type>=1&&d.anim_type<=4;i++){
+    if(d.anim_type===1)t=Math.fround(dt+t);
+    else if(d.anim_type===2){t=Math.fround(sp+t);if(t>=count)t=count-1;}
+    /* float32 at every step, as the player's `(float)(int)(t / count) * count` */
+    else if(d.anim_type===3){t=F(sp+t);if(t>=count)t=F(t-F(Math.trunc(F(t/count))*count));}
+    else{t=F(t-sp);if(0>t){let g=F(t-F(Math.trunc(F(t/count))*count));if(0>g)g=F(count+g);t=g;}}}
+  /* a ping-pong cell (5) counts from its keyframe: carry the distance run */
+  if(d.anim_type===5)t=Math.fround(t+n*sp);
+  k.texture_id=jsonv(t);return k;}
 function addKeyAt(li,f){if(scene){mutate(()=>{doc.sections[li].push({tick:f,type:"clip",name:""});sel={layer:li,key:doc.sections[li].length-1};});return;}
   const L=doc.layers[li];if(kfs(L).some(k=>(k.framenum||0)===f)){sel={layer:li,key:kfs(L).findIndex(k=>(k.framenum||0)===f)};renderTimeline();renderProps();return;}
   mutate(()=>{/* the new keyframe carries the state the layer shows at f (the active keyframe plus its delta so far) */
     const a=activeKf(L,f);let k;
-    if(a){k=JSON.parse(JSON.stringify(a));delete k._tween;const d=deltaOf(L,a);const n=f-(a.framenum||0);
-      if(n>0&&isTween(d)){k.pos=[a.pos[0]+d.pos[0]*n,a.pos[1]+d.pos[1]*n];k.quad=a.quad.map((v,j)=>v+d.quad[j]*n);k.color=a.color.map((v,j)=>Math.max(0,Math.min(255,v+d.color[j]*n)));k.rotation=(a.rotation||0)+d.rotation*n;k.uv0=a.uv0.map((v,j)=>v+d.uv0[j]*n);}
-      k.pos=k.pos.map(Math.round);k.quad=k.quad.map(Math.round);k.color=k.color.map(Math.round);k.rotation=Math.round(k.rotation||0);}
+    if(a)k=sampleAt(L,a,f);
     else{k={framenum:f,frametype:0,pos:[320,240],uv0:[0,0,1,1],uv1:[0,0,1,1],quad:[-64,64,64,-64,-64,-64,64,64],texture_id:0,anim_type:0,anim_delta:"inf",rotation:0,color:[255,255,255,255],src_blend:5,dst_blend:6,stage_mode:0};}
-    k.framenum=f;k._tween=false;const nd=zeroDelta(f);if(a){const ad=deltaOf(L,a);nd.anim_type=ad.anim_type;nd.anim_delta=ad.anim_delta;}
-    L.keys.push(k,nd);sortKeys(L);retween(L);sel={layer:li,key:kfs(L).indexOf(k)};});}
+    /* the delta in force goes on from the new key (a copy), so a key added
+       in the middle of a move does not stop it there; a lone pose stays lone */
+    k.framenum=f;k._tween=!!(a&&a._tween&&(a.framenum||0)<f);const ad=a&&(a.framenum||0)<f?deltaOf(L,a):null;
+    const nd=ad?Object.assign(JSON.parse(JSON.stringify(ad)),{framenum:f}):null;
+    /* no retween: the new key is on the line it continues, so nothing's
+       segment changed (tools/ez2edit/core/tween.c add_pose does the same) */
+    L.keys.push(...(nd?[k,nd]:[k]));sortKeys(L);sel={layer:li,key:kfs(L).indexOf(k)};});}
 /* THE PROPERTIES of the selected keyframe - the reference editor's panel:
    frame, colour, blends, offset, angle, the four corners, texture, anim
    and delay, plus the tween switch. */
@@ -270,7 +322,8 @@ function renderProps(){
   el.insertAdjacentHTML("beforeend","<h4>key "+idx+" of layer "+sel.layer+"</h4>");
   field(el,"frame",()=>k.framenum||0,v=>{moveKey(sel.layer,k,Math.max(0,num(v)|0));sortKeys(L);retween(L);sel.key=kfs(L).indexOf(k);});
   const tw=document.createElement("label");tw.innerHTML="tween to next";const cb=document.createElement("input");cb.type="checkbox";cb.checked=!!k._tween;cb.disabled=idx>=K.length-1;
-  cb.onchange=()=>mutate(()=>{k._tween=cb.checked;if(!cb.checked){TWEEN.forEach(f=>{d[f]=Array.isArray(k[f])?k[f].map(()=>0):0;});}retween(L);});tw.appendChild(cb);el.appendChild(tw);
+  if(!k._tween&&isTween(d))cb.title="this key's delta is the file's own (not a straight line to the next key); ticking this replaces it";
+  cb.onchange=()=>mutate(()=>{k._tween=cb.checked;if(!cb.checked&&d){TWEEN.forEach(f=>{d[f]=Array.isArray(d[f])?d[f].map(()=>0):0;});}retween(L);});tw.appendChild(cb);el.appendChild(tw);
   if(idx<K.length-1){const er=document.createElement("div");er.className="row";
     const en=document.createElement("input");en.type="number";en.value=6;en.min=2;en.style.width="48px";en.title="pieces";
     const eb=document.createElement("button");eb.textContent="ease to next";eb.title="the move to the next keyframe on an ease-in-out curve, in this many linear pieces";
@@ -293,8 +346,10 @@ function renderProps(){
     [0,4].forEach(o=>{const inp=document.createElement("input");inp.type="number";inp.value=k.quad[i+o];inp.onchange=()=>mutate(()=>{k.quad[i+o]=num(inp.value);retween(L);});q.appendChild(inp);});});
   el.appendChild(q);
   selectF(el,"texture",L.textures.map((t,i)=>[i,i+": "+t]),()=>k.texture_id|0,v=>{k.texture_id=num(v);});
-  selectF(el,"anim",ANIMS,()=>d.anim_type||0,v=>{d.anim_type=num(v);});
-  field(el,"delay",()=>d.anim_delta,v=>{const n=Number(v);d.anim_delta=(v===""||v==="inf"||isNaN(n))?"inf":n;},"text");
+  /* the cell animation lives on the delta: a key without one gets one when
+     its animation is set, and not before */
+  selectF(el,"anim",ANIMS,()=>d?d.anim_type||0:0,v=>{ensureDelta(L,k).anim_type=num(v);});
+  field(el,"delay",()=>d?d.anim_delta:"inf",v=>{const n=Number(v);ensureDelta(L,k).anim_delta=(v===""||v==="inf"||isNaN(n))?"inf":n;},"text");
   const uv=document.createElement("div");uv.className="quad";["u","v","w","h"].forEach((n,i)=>{const t=document.createElement("span");t.textContent="uv "+n;uv.appendChild(t);const inp=document.createElement("input");inp.type="number";inp.step="0.01";inp.value=k.uv0[i];inp.onchange=()=>mutate(()=>{k.uv0[i]=num(inp.value);retween(L);});uv.appendChild(inp);if(i%2)uv.appendChild(document.createElement("span"));});el.appendChild(uv);
   field(el,"stage mode",()=>k.stage_mode||0,v=>{k.stage_mode=num(v)|0;});
   if(isTween(d)){el.insertAdjacentHTML("beforeend","<h4>per-frame delta (derived)</h4><div style='color:#9ab'>offset "+d.pos.map(v=>v.toFixed(2)).join(", ")+"  angle "+d.rotation.toFixed(2)+"<br>colour "+d.color.map(v=>v.toFixed(2)).join(", ")+"</div>");}
@@ -478,7 +533,7 @@ pv0.ondrop=async ev=>{ev.preventDefault();pv0.classList.remove("drop");if(scene|
         const k={framenum:f,frametype:0,pos:[320,240],uv0:[0,0,1,1],uv1:[0,0,1,1],quad:[-hw,hw,hw,-hw,-hh,-hh,hh,hh],texture_id:start,anim_type:0,anim_delta:"inf",rotation:0,color:[255,255,255,255],src_blend:5,dst_blend:6,stage_mode:0};
         const d=zeroDelta(f);setAnim(k,d);L.keys.push(k,d);sel.key=0;}
       else{const k=activeKf(L,curFrame());
-        if(k){k.texture_id=start;setAnim(k,deltaOf(L,k));}}});
+        if(k){k.texture_id=start;setAnim(k,ensureDelta(L,k));}}});
     st(j.frames>1?("added "+j.frames+" cells ("+j.how+") to layer "+sel.layer+" at "+j.cells_per_tick+" cells a tick")
                  :("added "+j.name+" ("+j.w+"x"+j.h+") to layer "+sel.layer));}
   fetch("/textures").then(r=>r.json()).then(j=>{window.texlist=j;renderProps();});};
@@ -513,10 +568,10 @@ function copyKey(){const k=selKey();if(!k)return;const L=doc.layers[sel.layer];c
 function pasteKey(){let item=null;try{item=JSON.parse(localStorage.getItem("clipedit.key")||"null");}catch(e){}
   if(!item){st("nothing copied",false);return;}const L=doc.layers[sel.layer];if(!L)return;const f=curFrame();
   mutate(()=>{const old=kfs(L).find(k=>(k.framenum||0)===f);if(old){const od=deltaOf(L,old);L.keys=L.keys.filter(x=>x!==old&&x!==od);}
-    const k=JSON.parse(JSON.stringify(item.key)),d=JSON.parse(JSON.stringify(item.delta));k.framenum=f;d.framenum=f;k._tween=item.tween;
+    const k=JSON.parse(JSON.stringify(item.key)),d=item.delta?JSON.parse(JSON.stringify(item.delta)):null;k.framenum=f;if(d)d.framenum=f;k._tween=item.tween;
     if(item.texture!==null){let ti=L.textures.findIndex(t=>t.toLowerCase()===item.texture.toLowerCase());if(ti<0){L.textures.push(item.texture);ti=L.textures.length-1;}
       k.texture_id=ti;}
-    L.keys.push(k,d);sortKeys(L);retween(L);sel.key=kfs(L).indexOf(k);});
+    L.keys.push(...(d?[k,d]:[k]));sortKeys(L);retween(L);sel.key=kfs(L).indexOf(k);});
   st("pasted at frame "+f+" (layer "+sel.layer+")");}
 /* EASE: the segment from the selected keyframe to the next becomes N linear
    pieces on an ease-in-out curve (the format tweens linearly per frame). */
@@ -530,11 +585,11 @@ function easeToNext(n){const L=doc.layers[sel.layer];const K=kfs(L);const a=selK
       k.pos=a.pos.map((v,j)=>Math.round(mix(v,b.pos[j],e)));k.quad=a.quad.map((v,j)=>Math.round(mix(v,b.quad[j],e)));
       k.color=a.color.map((v,j)=>Math.round(mix(v,b.color[j],e)));k.rotation=Math.round(mix(a.rotation||0,b.rotation||0,e));
       k.uv0=a.uv0.map((v,j)=>mix(v,b.uv0[j],e));
-      const d=zeroDelta(f);const ad=deltaOf(L,a);d.anim_type=ad.anim_type;d.anim_delta=ad.anim_delta;L.keys.push(k,d);}
+      const d=zeroDelta(f);const ad=deltaOf(L,a);if(ad){d.anim_type=ad.anim_type;d.anim_delta=ad.anim_delta;}L.keys.push(k,d);}
     sortKeys(L);retween(L);sel.key=kfs(L).indexOf(a);});
   st("eased frames "+f0+".."+f1+" in "+n+" pieces");}
 window.addEventListener("resize",drawOverlay);
-async function save(){if(!scene)doc.layers.forEach(L=>{sortKeys(L);retween(L);});const r=await fetch("/save",{method:"POST",body:stripped()});const t=await r.text();st(t,r.ok);if(r.ok){dirty=false;clearDraft();}}
+async function save(){/* as it is: every edit already sorted and re-derived what it changed */const r=await fetch("/save",{method:"POST",body:stripped()});const t=await r.text();st(t,r.ok);if(r.ok){dirty=false;clearDraft();}}
 async function exportStr(){const r=await fetch("/export",{method:"POST"});st(await r.text(),r.ok);}
 let playT0=0, playF0=0;
 function toggle(){playing=!playing;document.getElementById("playB").textContent=playing?"Stop":"Play";
