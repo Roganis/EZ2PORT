@@ -154,6 +154,12 @@ void            ezCanvasTargetFree(EzCanvasTarget *t);
 int             ezCanvasTargetBegin(EzCanvasTarget *t, int w, int h);
 void            ezCanvasTargetEnd(void);
 unsigned int    ezCanvasTargetGL(const EzCanvasTarget *t);
+/* 1 when a target's first texture row is the canvas's TOP (an ImGui image
+ * shows it with uv (0,0)-(1,1)), 0 when it is GL's usual bottom-up (uv
+ * (0,1)-(1,0)). A target renders whichever way round makes its pixels the
+ * window's - drivers differ on which that is, so ezPlatformInit measures
+ * it once. ezScreenShot inside a pass gives a top-down picture either way. */
+int             ezCanvasTargetTopDown(void);
 
 /* ---- the canvas, and anchors --------------------------------------------
  * NEW, and the port's answer to the `Wide` key the original never used. See

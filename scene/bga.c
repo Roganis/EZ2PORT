@@ -733,6 +733,24 @@ static int section_draw(const Section *s, float dx, float dy)
 
 /* ---- the scene ----------------------------------------------------------- */
 
+/* The rest of a scene's open once b->scr holds it: its clips resolve from
+ * the folder `scr_path` names, and nothing plays until the first draw. */
+static void scene_finish(ez2_bga *b, const char *scr_path)
+{
+    const char *slash;
+    int i;
+
+    b->have_scene = 1;
+    slash = strrchr(scr_path, '/');
+    snprintf(b->dir, sizeof b->dir, "%.*s",
+             slash ? (int)(slash - scr_path) : 1, slash ? scr_path : ".");
+    for (i = 0; i < EZ2_SCR_SECTIONS; i++)
+        b->sec[i].event = b->pre[i].event = -1;
+    for (i = 0; i < b->scr.count; i++)
+        if (b->scr.events[i].tick > b->last_tick)
+            b->last_tick = b->scr.events[i].tick;
+}
+
 int ez2_bga_open_file(const char *scr_path, ez2_bga **out)
 {
     ez2_bga *b;
@@ -810,18 +828,26 @@ int ez2_bga_open_file(const char *scr_path, ez2_bga **out)
                  slash ? slash + 1 : scr_path);
     }
     free(bytes);
-    b->have_scene = 1;
+    scene_finish(b, scr_path);
+    *out = b;
+    return EZ2_BGA_OK;
+}
 
-    slash = strrchr(scr_path, '/');
-    snprintf(b->dir, sizeof b->dir, "%.*s",
-             slash ? (int)(slash - scr_path) : 1, slash ? scr_path : ".");
+int ez2_bga_open_scr(const ez2_scr *scr, const char *scr_path, ez2_bga **out)
+{
+    ez2_bga *b;
 
-    for (i = 0; i < EZ2_SCR_SECTIONS; i++)
-        b->sec[i].event = b->pre[i].event = -1;
-    for (i = 0; i < b->scr.count; i++)
-        if (b->scr.events[i].tick > b->last_tick)
-            b->last_tick = b->scr.events[i].tick;
-
+    if (scr == 0 || scr_path == 0 || out == 0)
+        return EZ2_BGA_ERR_ARG;
+    *out = 0;
+    b = (ez2_bga *)calloc(1, sizeof *b);
+    if (b == 0)
+        return EZ2_BGA_ERR_MEM;
+    if (ez2_scr_copy(scr, &b->scr) != EZ2_SCR_OK) {
+        free(b);
+        return EZ2_BGA_ERR_MEM;
+    }
+    scene_finish(b, scr_path);
     *out = b;
     return EZ2_BGA_OK;
 }
@@ -1279,24 +1305,14 @@ struct ez2_bga_clip {
  * edit. The player restarts from frame 0; every caller seeks by frame each
  * draw, so nothing else notices. Returns 1 on success; a file that no
  * longer parses leaves the clip as it was. */
-static int clip_reload(void *handle)
+/* `fresh.clip` is a parsed clip the section now owns; swap it in under the
+ * SAME handle, keeping the textures whose cells did not change. Frees
+ * `fresh` and returns 0 if it cannot, leaving the clip as it was. */
+static int clip_swap_in(ez2_bga_clip *c, Section *fresh_in)
 {
-    ez2_bga_clip *c = (ez2_bga_clip *)handle;
-    Section fresh;
-    unsigned char *bytes;
-    size_t n = 0;
+    Section fresh = *fresh_in;
 
-    if (c == 0 || c->fpath[0] == 0)
-        return 0;
-    memset(&fresh, 0, sizeof fresh);
-    bytes = ez2_file_read(c->fpath, &n);
-    if (bytes == 0)
-        return 0;
-    if (ez2_str_parse(bytes, n, &fresh.clip) != EZ2_STR_OK) {
-        free(bytes);
-        return 0;
-    }
-    free(bytes);
+    memset(fresh_in, 0, sizeof *fresh_in);
     /* what the clip already holds, kept (section_adopt_textures); the rest
      * arrives as the draws ask for it, as at open (O8) */
     if (!section_alloc_layers(&fresh))
@@ -1315,6 +1331,41 @@ static int clip_reload(void *handle)
     return 1;
 }
 
+static int clip_reload(void *handle)
+{
+    ez2_bga_clip *c = (ez2_bga_clip *)handle;
+    Section fresh;
+    unsigned char *bytes;
+    size_t n = 0;
+
+    if (c == 0 || c->fpath[0] == 0)
+        return 0;
+    memset(&fresh, 0, sizeof fresh);
+    bytes = ez2_file_read(c->fpath, &n);
+    if (bytes == 0)
+        return 0;
+    if (ez2_str_parse(bytes, n, &fresh.clip) != EZ2_STR_OK) {
+        free(bytes);
+        return 0;
+    }
+    free(bytes);
+    return clip_swap_in(c, &fresh);
+}
+
+/* The folder a clip's textures resolve from: the one its path names. */
+static void clip_set_dir(ez2_bga_clip *c, const char *path)
+{
+    size_t i, cut = 0;
+
+    for (i = 0; path[i]; i++)
+        if (path[i] == '/' || path[i] == '\\')
+            cut = i;
+    if (cut > 0 && cut < sizeof c->dir)
+        snprintf(c->dir, sizeof c->dir, "%.*s", (int)cut, path);
+    else
+        snprintf(c->dir, sizeof c->dir, ".");
+}
+
 static void clip_trace(const char *ev, const ez2_bga_clip *c, const char *more)
 {
     char q[1100], f[1300];
@@ -1326,21 +1377,20 @@ static void clip_trace(const char *ev, const ez2_bga_clip *c, const char *more)
     ez2_scenetrace_event(ev, f);
 }
 
+/* The rest of an open, for a clip `c` whose c->s.clip is parsed and whose
+ * dir is set: `file` is the file it was read from ("" for a clip from
+ * memory, which the inspector then neither lists nor reloads). */
+static ez2_bga_clip *clip_finish(ez2_bga_clip *c, const char *path, const char *file);
+
 ez2_bga_clip *ez2_bga_clip_open(const char *str_path)
 {
     ez2_bga_clip *c = (ez2_bga_clip *)calloc(1, sizeof *c);
     unsigned char *bytes;
-    size_t n = 0, i, cut = 0;
+    size_t n = 0;
 
     if (c == 0)
         return 0;
-    for (i = 0; str_path[i]; i++)
-        if (str_path[i] == '/' || str_path[i] == '\\')
-            cut = i;
-    if (cut > 0 && cut < sizeof c->dir)
-        snprintf(c->dir, sizeof c->dir, "%.*s", (int)cut, str_path);
-    else
-        snprintf(c->dir, sizeof c->dir, ".");
+    clip_set_dir(c, str_path);
 
     bytes = ez2_file_read(str_path, &n);
     if (bytes == 0) {
@@ -1353,6 +1403,40 @@ ez2_bga_clip *ez2_bga_clip_open(const char *str_path)
         return 0;
     }
     free(bytes);
+    return clip_finish(c, str_path, str_path);
+}
+
+ez2_bga_clip *ez2_bga_clip_open_str(const ez2_str *s, const char *path)
+{
+    ez2_bga_clip *c;
+
+    if (s == 0 || path == 0)
+        return 0;
+    c = (ez2_bga_clip *)calloc(1, sizeof *c);
+    if (c == 0)
+        return 0;
+    clip_set_dir(c, path);
+    if (ez2_str_copy(s, &c->s.clip) != EZ2_STR_OK) {
+        free(c);
+        return 0;
+    }
+    return clip_finish(c, path, "");
+}
+
+int ez2_bga_clip_reload_str(ez2_bga_clip *c, const ez2_str *s)
+{
+    Section fresh;
+
+    if (c == 0 || s == 0)
+        return 0;
+    memset(&fresh, 0, sizeof fresh);
+    if (ez2_str_copy(s, &fresh.clip) != EZ2_STR_OK)
+        return 0;
+    return clip_swap_in(c, &fresh);
+}
+
+static ez2_bga_clip *clip_finish(ez2_bga_clip *c, const char *path, const char *file)
+{
     /* NO TEXTURES YET (O8): the arrays are sized and every cell is 0. The
      * draw loads the cell its frame names and one more besides, so a clip
      * is ready in milliseconds and a caller that only ever draws one frame
@@ -1362,16 +1446,18 @@ ez2_bga_clip *ez2_bga_clip_open(const char *str_path)
         free(c);
         return 0;
     }
-    snprintf(c->fpath, sizeof c->fpath, "%s", str_path);
-    ez2_scenetrace_path(str_path, c->tpath, (int)sizeof c->tpath);
+    snprintf(c->fpath, sizeof c->fpath, "%s", file);
+    ez2_scenetrace_path(path, c->tpath, (int)sizeof c->tpath);
     if (ez2_scenetrace_on()) {
         char more[96];
         snprintf(more, sizeof more, "\"layers\":%d,\"frames\":%d,\"fps\":%d",
                  c->s.clip.layer_count, c->s.clip.frame_count, c->s.clip.fps);
         clip_trace("clip_open", c, more);
     }
-    ezInspectSetReloader(clip_reload);
-    ezInspectClipOpen(c, c->tpath, c->fpath, c->s.clip.layer_count, c->s.clip.frame_count);
+    if (c->fpath[0]) {
+        ezInspectSetReloader(clip_reload);
+        ezInspectClipOpen(c, c->tpath, c->fpath, c->s.clip.layer_count, c->s.clip.frame_count);
+    }
     /* ONE-SHOT, like attach's flag 0: a caller that runs its frame past
      * the last key sees the clip go dark and STAY dark, which is what the
      * stateless drawer did and what every caller was written against - the
@@ -1518,7 +1604,6 @@ void ez2_bga_clip_draw(ez2_bga_clip *c, int frame)
 int ez2_bga_clip_reload_from(ez2_bga_clip *c, const char *str_path)
 {
     char keep_f[1024], keep_d[1024], keep_t[1024];
-    size_t i, cut = 0;
 
     if (!c || !str_path || !str_path[0])
         return 0;
@@ -1526,13 +1611,7 @@ int ez2_bga_clip_reload_from(ez2_bga_clip *c, const char *str_path)
     memcpy(keep_d, c->dir, sizeof keep_d);
     memcpy(keep_t, c->tpath, sizeof keep_t);
     snprintf(c->fpath, sizeof c->fpath, "%s", str_path);
-    for (i = 0; str_path[i]; i++)
-        if (str_path[i] == '/' || str_path[i] == '\\')
-            cut = i;
-    if (cut > 0 && cut < sizeof c->dir)
-        snprintf(c->dir, sizeof c->dir, "%.*s", (int)cut, str_path);
-    else
-        snprintf(c->dir, sizeof c->dir, ".");
+    clip_set_dir(c, str_path);
     ez2_scenetrace_path(str_path, c->tpath, (int)sizeof c->tpath);
     if (!clip_reload(c)) {
         memcpy(c->fpath, keep_f, sizeof c->fpath);

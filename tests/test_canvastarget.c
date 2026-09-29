@@ -9,7 +9,7 @@
  * from the window would make the editor lie about the game - the fault the
  * browser editor's JPEG path was built to avoid. This draws the same pass
  * (fills, a textured quad under two combiners and three blends, a clip, a
- * line, text) into the window and into a target of the same size, shoots
+ * line, text, a bar whose edges sit on pixel centres) into the window and into a target of the same size, shoots
  * both through ezScreenShot, and wants them identical; then again at twice
  * the size, where the scissor and viewport scaling are what is tested. And
  * once more into the window after the target, which must equal the first
@@ -59,6 +59,16 @@ static void scene(void)
     ezClearClip();
     ezDrawLine(10, 470, 630, 300, 0xffffffff, 0xffff0000);
     ezDrawText(420, 420, "EZ2 P2", 0xffffff00);
+    /* EDGES ON PIXEL CENTRES: GL's tie rule picks the rows, and the window
+     * and a plain framebuffer object break the tie opposite ways on Mesa -
+     * bg/Complex/b3.str's 3-pixel bar (231.5 .. 234.5) landed a row apart
+     * until the target learned to render the window's way round */
+    {
+        float bar[8] = { 440.5f, 231.5f, 470.5f, 231.5f, 470.5f, 234.5f, 440.5f, 234.5f };
+        ezSetBlend(2, 1);                     /* ONE / ZERO */
+        ezDrawQuad(bar, uv, 0xffffffff);
+        ezSetBlend(5, 6);
+    }
 }
 
 static SDL_Surface *shoot(const char *dir, const char *name)
@@ -226,6 +236,8 @@ int main(void)
     tgt1 = shoot(dir, "tgt1");
     ezCanvasTargetEnd();
     check(ezCanvasTargetGL(t) != 0, "the target has a GL texture");
+    printf("      this driver's targets render %s\n",
+           ezCanvasTargetTopDown() ? "top-down (flipped)" : "bottom-up");
     check(same(win1, tgt1, "640 window vs target"),
           "the target at 640x480 is the window's picture, pixel for pixel");
 

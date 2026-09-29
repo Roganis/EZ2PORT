@@ -115,6 +115,7 @@ typedef ptrdiff_t     GLsizeiptr;
   X(glGetUniformLocation,    GLint,       (GLuint, const GLchar *)) \
   X(glUniform1i,             void,        (GLint, GLint)) \
   X(glUniform1iv,            void,        (GLint, GLsizei, const GLint *)) \
+  X(glUniform1f,             void,        (GLint, GLfloat)) \
   X(glUniform2f,             void,        (GLint, GLfloat, GLfloat)) \
   X(glUniform4fv,            void,        (GLint, GLsizei, const GLfloat *)) \
   X(glGenVertexArrays,       void,        (GLsizei, GLuint *)) \

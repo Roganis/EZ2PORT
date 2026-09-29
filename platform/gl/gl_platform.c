@@ -95,6 +95,7 @@ static int           g_out_x, g_out_y, g_out_w, g_out_h; /* the letterbox */
 static int   g_clip_on;
 static int   g_clip[4];       /* x, y, w, h in canvas coordinates */
 
+static GLint u_ysign;          /* -1 in a flipped offscreen pass (g_target_flip) */
 static GLint u_screen, u_colorop, u_colorarg1, u_colorarg2;
 static GLint u_alphaop, u_alphaarg1, u_alphaarg2, u_stagecount;
 /* COVERAGE INTO COLOUR. A texture from the HD pack or the native text has a
@@ -129,6 +130,7 @@ static const char *kVertexSrc =
 "layout(location = 2) in vec2 aUV0;\n"
 "layout(location = 3) in vec2 aUV1;\n"
 "uniform vec2 uScreen;\n"
+"uniform float uYSign;\n"
 "out vec4 vColor;\n"
 "out vec2 vUV0;\n"
 "out vec2 vUV1;\n"
@@ -137,7 +139,7 @@ static const char *kVertexSrc =
 "       this is a plain orthographic map, not a camera. y is flipped because\n"
 "       GL's origin is bottom-left and the game's is top-left. */\n"
 "    vec2 ndc = vec2(aPos.x / uScreen.x * 2.0 - 1.0,\n"
-"                    1.0 - aPos.y / uScreen.y * 2.0);\n"
+"                    uYSign * (1.0 - aPos.y / uScreen.y * 2.0));\n"
 "    gl_Position = vec4(ndc, 0.0, 1.0);\n"
 "    vColor = aColor;\n"
 "    vUV0 = aUV0;\n"
@@ -275,6 +277,8 @@ static int build_program(void)
 
     glUseProgram(g_prog);
     u_screen     = glGetUniformLocation(g_prog, "uScreen");
+    u_ysign      = glGetUniformLocation(g_prog, "uYSign");
+    glUniform1f(u_ysign, 1.0f);
     u_colorop    = glGetUniformLocation(g_prog, "uColorOp");
     u_colorarg1  = glGetUniformLocation(g_prog, "uColorArg1");
     u_colorarg2  = glGetUniformLocation(g_prog, "uColorArg2");
@@ -437,6 +441,17 @@ static void make_white_texture(void)
 
 static int g_target_open;           /* an offscreen pass (ezCanvasTargetBegin) */
 static int g_tsave_out[4];          /* the window's rect while one is open */
+/* WHETHER AN OFFSCREEN PASS RENDERS UPSIDE DOWN to match the window. A
+ * triangle edge exactly on a row of pixel centres (a 3-pixel bar from y
+ * 231.5 to 234.5 in bg/Complex/b3.str) covers the rows GL's tie rule
+ * picks, and Mesa draws a WINDOW framebuffer internally y-inverted, so the
+ * window and a plain framebuffer object break that tie in opposite
+ * directions and the bar lands a row apart. Whether a driver inverts is
+ * not something GL can be asked, so ezPlatformInit measures it once
+ * (calibrate_target_flip) and a target renders the way that matches.
+ * Flipped, the target's first row is the canvas's TOP - which is also
+ * the way round an ImGui image wants it. */
+static int g_target_flip;
 
 static void update_letterbox(void)
 {
@@ -522,7 +537,9 @@ static void clip_apply(void)
     }
     glEnable(GL_SCISSOR_TEST);
     glScissor(g_out_x + (int)(g_clip[0] * sx),
-              g_out_y + (int)((ez_canvas_h() - g_clip[1] - g_clip[3]) * sy),
+              g_out_y + (g_target_open && g_target_flip
+                         ? (int)(g_clip[1] * sy)
+                         : (int)((ez_canvas_h() - g_clip[1] - g_clip[3]) * sy)),
               (int)(g_clip[2] * sx), (int)(g_clip[3] * sy));
 }
 
@@ -537,6 +554,81 @@ void ezClearClip(void)
 {
     g_clip_on = 0;
     clip_apply();
+}
+
+static void bind_stages(void);
+
+/* One 8x8 probe for calibrate_target_flip: a white bar whose top and
+ * bottom edges sit on pixel centres (y 2.5 .. 5.5), drawn with a plain
+ * replace into whatever framebuffer is bound, and which of the eight rows
+ * it covered, as a mask in canvas order (bit 0 = the top row). */
+static unsigned probe_rows(int flip)
+{
+    static const float ys[4] = { 5.5f, 2.5f, 5.5f, 2.5f };
+    static const float xs[4] = { 1.0f, 1.0f, 7.0f, 7.0f };
+    GLfloat v[4 * 10];
+    unsigned char px[8 * 8 * 4];
+    unsigned mask = 0;
+    int i, r;
+
+    glViewport(0, 0, 8, 8);
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glUseProgram(g_prog);
+    glUniform2f(u_screen, 8.0f, 8.0f);
+    glUniform1f(u_ysign, flip ? -1.0f : 1.0f);
+    ezSetBlend(2, 1);                           /* ONE / ZERO */
+    for (i = 0; i < 4; i++) {
+        GLfloat *p = v + i * 10;
+        p[0] = xs[i]; p[1] = ys[i];
+        p[2] = p[3] = p[4] = p[5] = 1.0f;
+        p[6] = p[7] = p[8] = p[9] = 0.5f;
+    }
+    bind_stages();
+    glBindVertexArray(g_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof v, v, GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glReadPixels(0, 0, 8, 8, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    for (r = 0; r < 8; r++) {
+        int gl_row = flip ? r : 7 - r;          /* canvas row r, in GL's rows */
+        if (px[(gl_row * 8 + 4) * 4] > 127)
+            mask |= 1u << r;
+    }
+    glUniform1f(u_ysign, 1.0f);
+    glUniform2f(u_screen, (GLfloat)ez_canvas_w(), (GLfloat)ez_canvas_h());
+    return mask;
+}
+
+/* g_target_flip, measured: the probe in the window against the probe in a
+ * framebuffer object drawn both ways round (see g_target_flip). Runs once,
+ * at init, before anything is drawn, so the window's pixels it touches
+ * are undefined anyway and ezBeginFrame clears them. */
+static void calibrate_target_flip(void)
+{
+    GLuint fbo = 0, tex = 0;
+    unsigned win, up, down;
+
+    win = probe_rows(0);
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 8, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+        up = probe_rows(0);
+        down = probe_rows(1);
+        g_target_flip = (up != win && down == win);
+        if (up != win && down != win)
+            SDL_Log("ez2gl: offscreen canvas matches the window neither way round "
+                    "(rows %02x, %02x against %02x)", up, down, win);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &fbo);
+    glDeleteTextures(1, &tex);
+    glClear(GL_COLOR_BUFFER_BIT);
 }
 
 int ezPlatformInit(int width, int height, int fullscreen)
@@ -611,9 +703,10 @@ int ezPlatformInit(int width, int height, int fullscreen)
     make_white_texture();
     reset_stage_state();
     upload_stage_state();
-    ezSetBlend(5, 6);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    calibrate_target_flip();
+    ezSetBlend(5, 6);
     update_letterbox();
     return 1;
 }
@@ -898,6 +991,11 @@ unsigned int ezCanvasTargetGL(const EzCanvasTarget *t)
     return t ? t->tex : 0;
 }
 
+int ezCanvasTargetTopDown(void)
+{
+    return g_target_flip;
+}
+
 int ezCanvasTargetBegin(EzCanvasTarget *t, int w, int h)
 {
     if (!t || g_target || !g_ctx || w <= 0 || h <= 0)
@@ -928,6 +1026,10 @@ int ezCanvasTargetBegin(EzCanvasTarget *t, int w, int h)
     }
     g_target = t;
     g_target_open = 1;
+    if (g_target_flip) {
+        glUseProgram(g_prog);
+        glUniform1f(u_ysign, -1.0f);
+    }
     g_tsave_out[0] = g_out_x; g_tsave_out[1] = g_out_y;
     g_tsave_out[2] = g_out_w; g_tsave_out[3] = g_out_h;
     g_tsave_clip_on = g_clip_on;
@@ -954,6 +1056,10 @@ void ezCanvasTargetEnd(void)
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     g_target = 0;
     g_target_open = 0;
+    if (g_target_flip) {
+        glUseProgram(g_prog);
+        glUniform1f(u_ysign, 1.0f);
+    }
     g_out_x = g_tsave_out[0]; g_out_y = g_tsave_out[1];
     g_out_w = g_tsave_out[2]; g_out_h = g_tsave_out[3];
     glViewport(g_out_x, g_out_y, g_out_w, g_out_h);
@@ -2210,7 +2316,9 @@ void ezFillRect(int x, int y, int w, int h, unsigned int argb)
     glEnable(GL_SCISSOR_TEST);
     /* GL's scissor origin is bottom-left. */
     glScissor(g_out_x + (int)(fx0 * sx),
-              g_out_y + (int)(((float)ez_canvas_h() - fy1) * sy),
+              g_out_y + (g_target_open && g_target_flip
+                         ? (int)(fy0 * sy)
+                         : (int)(((float)ez_canvas_h() - fy1) * sy)),
               (int)((fx1 - fx0) * sx), (int)((fy1 - fy0) * sy));
     glClearColor(r, g, b, a);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -2377,12 +2485,14 @@ int ezScreenShot(const char *path)
             px[i] = 0xff;
     }
 
-    /* GL hands back bottom-up; flip into a top-down surface. */
+    /* GL hands back bottom-up; flip into a top-down surface - unless this
+     * is a flipped offscreen pass, whose rows are top-down already. */
     s = SDL_CreateSurface(g_out_w, g_out_h, SDL_PIXELFORMAT_ABGR8888);
     if (!s) { free(px); return 0; }
     for (y = 0; y < g_out_h; y++)
         memcpy((unsigned char *)s->pixels + (size_t)y * (size_t)s->pitch,
-               px + (size_t)(g_out_h - 1 - y) * (size_t)g_out_w * 4,
+               px + (size_t)(g_target_open && g_target_flip ? y : g_out_h - 1 - y)
+                    * (size_t)g_out_w * 4,
                (size_t)g_out_w * 4);
     free(px);
 

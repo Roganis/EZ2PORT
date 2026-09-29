@@ -18,7 +18,7 @@ parity with; its status table stays the record of the browser editor.
 
 | step | state |
 |---|---|
-| P. port-side prerequisites (P1-P6) | P1, P2 DONE 2026-09-29 (tests/test_canvastarget.c); P3-P6 TODO |
+| P. port-side prerequisites (P1-P6) | P1, P2, P3 DONE 2026-09-29 (tests/test_canvastarget.c, tests/test_clipmem.c); P4-P6 TODO |
 | 0. the shell | TODO |
 | 1. clip viewer | TODO |
 | 2. clip editing, parity with clip.html | TODO |
@@ -157,8 +157,20 @@ combiners and three blends, a clip, a line and text into the window and
 into a target, at 640x480 and at 1280x960: identical pixel for pixel, and
 the window after a pass equals the window before it. The 2x reference is
 a window CREATED at that size - SDL's offscreen driver keeps a resized
-window's GL surface at the old size. A real clip frame joins the test
-with P3, when a clip can be drawn from memory.
+window's GL surface at the old size.
+*Corrected with P3 (2026-09-29):* the first real clip found 4 pixels the
+synthetic pass had missed. bg/Complex/b3.str draws a 3-pixel bar from y
+231.5 to 234.5 - both edges on pixel centres, where GL's tie rule picks
+the rows - and Mesa draws a WINDOW framebuffer internally y-inverted, so
+the window and a plain FBO break the tie opposite ways and the bar landed
+a row apart. GL cannot be asked which way a driver goes, so ezPlatformInit
+measures it (`calibrate_target_flip`: an 8x8 tie-edge probe in the window
+and in an FBO both ways round) and a target renders flipped when that is
+what matches - a `uYSign` uniform in the one vertex shader, the clip's and
+ezFillRect's scissor mirrored, ezScreenShot's rows taken as they are.
+`ezCanvasTargetTopDown()` says which way the texture is (1 on Mesa: row 0
+is the canvas top, the way an ImGui image wants it). canvas_target now
+draws such a bar too, and fails with the calibration disabled.
 
 **P3. A clip from memory.** `ez2_bga_clip_open` and
 `ez2_bga_clip_reload_from` take a PATH and parse the file (scene/bga.c
@@ -174,6 +186,19 @@ The same for scenes: `ez2_bga_open_scr(const ez2_scr *, const char
 *Proof:* ctest - open a clip from its file and from its parsed struct,
 draw frame N into a target (P2), identical pixels; reload after moving one
 key, only that layer's pixels change.
+*As built (2026-09-29):* `ez2_str_copy` / `ez2_scr_copy` (deep copies),
+`ez2_bga_clip_open_str(s, path)`, `ez2_bga_clip_reload_str(c, s)` and
+`ez2_bga_open_scr(scr, path, &b)` (scene/bga.h). The file open, the
+inspector's reload and the new entry points share `clip_set_dir`,
+`clip_swap_in` and `clip_finish` / `scene_finish`, so a clip from memory
+is the file's clip in every step but the read. A clip from memory has no
+file: the inspector neither lists nor reloads it. `clip_memory`
+(tests/test_clipmem.c, the game's EZ2_STR / EZ2_SCR) checks, at three
+frames: file = memory, target = window; one layer moved 40 px and swapped
+in by reload_str = the edited struct opened fresh, and differs from
+before; the scene from file = from memory at 1, 5 and 20 s. "Only that
+layer's pixels change" became "equals a fresh open of the edit", which is
+the stronger claim and needs no layer mask.
 
 **P4. The tween derivation in C, next to the player.** Move `deltaOf`,
 `isTween`, `retween`, `zeroDelta`, `activeKf` and `easeToNext` from
