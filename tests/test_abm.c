@@ -19,6 +19,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <process.h>
+#define getpid_or_zero() _getpid()
+#else
+#include <unistd.h>
+#define getpid_or_zero() getpid()
+#endif
+
 static int failures;
 
 static void check(int cond, const char *what)
@@ -552,6 +560,56 @@ static void test_shipped_textures(void)
           "target; another version appearing would mean a mixed install");
 }
 
+/* THE WRITERS, round-tripped through the decoder: 24-bit art (odd width, so
+ * the row padding is exercised) and 32-bit art whose alpha varies, which is
+ * what the editor writes for a dropped picture (EZ2EDIT-ROADMAP.md P5). */
+static void test_writers(void)
+{
+    enum { W = 7, H = 5 };
+    unsigned char rgb[W * H * 3], rgba[W * H * 4];
+    char path[1024];
+    const char *tmp = getenv("TMPDIR");
+    unsigned char *d;
+    size_t n = 0;
+    ez2_image img;
+    int i, same;
+
+    for (i = 0; i < W * H; i++) {
+        rgb[i * 3 + 0] = rgba[i * 4 + 0] = (unsigned char)(i * 7);
+        rgb[i * 3 + 1] = rgba[i * 4 + 1] = (unsigned char)(255 - i * 5);
+        rgb[i * 3 + 2] = rgba[i * 4 + 2] = (unsigned char)(i * 11 + 3);
+        rgba[i * 4 + 3] = (unsigned char)(i * 7 + 1);   /* varies */
+    }
+    snprintf(path, sizeof path, "%s/ez2_test_abm_%d.abm",
+             tmp && tmp[0] ? tmp : "/tmp", (int)getpid_or_zero());
+
+    check(ez2_abm_write(path, rgb, W, H), "the 24-bit writer writes");
+    d = ez2_file_read(path, &n);
+    check(d && ez2_abm_decode(d, n, &img) == EZ2_ABM_OK, "and it decodes");
+    if (d && img.rgba) {
+        same = img.width == W && img.height == H && img.bpp == 24 && img.version == 6;
+        for (i = 0; same && i < W * H; i++)
+            same = !memcmp(img.rgba + i * 4, rgb + i * 3, 3);
+        check(same, "24-bit: every pixel back, Final EX header, top-down");
+        ez2_image_free(&img);
+    }
+    free(d);
+
+    check(ez2_abm_write32(path, rgba, W, H), "the 32-bit writer writes");
+    d = ez2_file_read(path, &n);
+    check(d && n == 0x36 + (size_t)W * H * 4, "32-bit rows are not padded");
+    check(d && ez2_abm_decode(d, n, &img) == EZ2_ABM_OK, "and it decodes");
+    if (d && img.rgba) {
+        same = img.width == W && img.height == H && img.bpp == 32 && img.version == 6;
+        check(same && img.has_alpha == 1, "32-bit: a varying alpha reads as an alpha channel");
+        check(same && !memcmp(img.rgba, rgba, sizeof rgba),
+              "32-bit: every pixel and its alpha back, top-down");
+        ez2_image_free(&img);
+    }
+    free(d);
+    remove(path);
+}
+
 int main(void)
 {
     test_24bit();
@@ -566,6 +624,7 @@ int main(void)
     test_trailing_slack();
     test_colour_key();
     test_rejection();
+    test_writers();
     test_shipped_textures();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");

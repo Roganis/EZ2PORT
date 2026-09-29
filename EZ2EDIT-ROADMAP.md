@@ -18,7 +18,7 @@ parity with; its status table stays the record of the browser editor.
 
 | step | state |
 |---|---|
-| P. port-side prerequisites (P1-P6) | P1-P4 DONE 2026-09-29 (tests/test_canvastarget.c, test_clipmem.c, test_tween.c); P5, P6 TODO |
+| P. port-side prerequisites (P1-P6) | P1-P5 DONE 2026-09-29 (tests/test_canvastarget.c, test_clipmem.c, test_tween.c, test_abm.c); P6 TODO |
 | 0. the shell | TODO |
 | 1. clip viewer | TODO |
 | 2. clip editing, parity with clip.html | TODO |
@@ -255,6 +255,13 @@ ping-pong cells (anim 5 restarts its fold at a new key, as in C).
 `ez2_dds_write`; the 32-bit writer (varying alpha) lives only in Python
 (`tools/hdpack.py write_abm32`). Add `ez2_abm_write32` and extend
 `test_abm` to round-trip both depths.
+*As built (2026-09-29):* `ez2_abm_write32` (ez2/abm.h), the two writers
+sharing one Final EX header (`write_header`). `abm_decode` now writes a
+7x5 picture at both depths and decodes it back: every pixel, the 24-bit
+row padding, 32-bit rows unpadded, a varying alpha read as an alpha
+channel, version 6. Checked once by hand, not in ctest: both writers are
+byte-identical to hdpack.py's write_abm24 / write_abm32 on random
+pictures at 37x19, 256x256 / 256x32 and 1x1.
 
 **P6. The draw list in memory.** `ezDrawListWrite(path)` writes JSON lines
 for `ez2play --shot-draws`. Add `int ezDrawListGet(const EzDrawQuad
