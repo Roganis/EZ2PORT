@@ -391,6 +391,38 @@ if(SDL3_FOUND)
     FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 
   # The background animation: .str clips and the .scr that sequences them.
+  # EZ2EDIT (EZ2EDIT-ROADMAP.md): the native theming editor - Dear ImGui
+  # (third_party/imgui, decision A) in the port's own window and GL context.
+  # ImGui's own files are somebody else's code: compiled with its warnings
+  # off, and SYSTEM so its headers do not warn in ours.
+  add_library(imgui STATIC
+    third_party/imgui/imgui.cpp
+    third_party/imgui/imgui_draw.cpp
+    third_party/imgui/imgui_tables.cpp
+    third_party/imgui/imgui_widgets.cpp
+    third_party/imgui/imgui_demo.cpp
+    third_party/imgui/backends/imgui_impl_sdl3.cpp
+    third_party/imgui/backends/imgui_impl_opengl3.cpp)
+  target_include_directories(imgui SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui)
+  target_link_libraries(imgui PUBLIC SDL3::SDL3 ${CMAKE_DL_LIBS})
+  target_compile_options(imgui PRIVATE -w)
+
+  add_executable(ez2edit tools/ez2edit/main.cpp)
+  target_link_libraries(ez2edit PRIVATE ez2editcore ez2scene ez2platform_gl ez2core imgui m)
+  if(FFMPEG_FOUND)
+    target_link_libraries(ez2edit PRIVATE ez2media)
+  endif()
+  # the shell opens, lays out its dock space, shoots and saves its layout -
+  # in a throwaway config folder, so the user's own is never touched
+  add_test(NAME ez2edit_shell
+           COMMAND ez2edit --config-dir ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_test_cfg
+                   --frames 5 --shot ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_shell.bmp)
+  set_tests_properties(ez2edit_shell PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_test_cfg;EZ2_ROOT=;EZ2_THEME=;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "shot .* written|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAILED|no window")
+
   add_executable(ez2bga tools/ez2bga.c)
   target_link_libraries(ez2bga PRIVATE ez2scene ez2platform_gl ez2core m)
   if(FFMPEG_FOUND)
@@ -677,7 +709,7 @@ ez2_core_test(test_strscrwrite str_scr_write)
 # THE EDITOR'S CORE (EZ2EDIT-ROADMAP.md): documents, the keyframe model and
 # the command stack, in C with no ImGui and no window, so ctest can drive
 # them headless. The panels (C++, ImGui) link it; nothing else does.
-add_library(ez2editcore STATIC tools/ez2edit/core/tween.c)
+add_library(ez2editcore STATIC tools/ez2edit/core/tween.c tools/ez2edit/core/project.c)
 target_link_libraries(ez2editcore PUBLIC ez2core m)
 
 # P4: the keyframe model against the engine's player, over the library.
@@ -688,6 +720,14 @@ set_tests_properties(tween_model PROPERTIES
   SKIP_RETURN_CODE 77
   ENVIRONMENT "EZ2_SKIP_IF_ABSENT=1"
   PASS_REGULAR_EXPRESSION "PASSED|SKIP"
+  FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+
+# Step 0: which game and theme the editor opens (clipedit.sh's rules, in C).
+add_executable(test_project tests/test_project.c)
+target_link_libraries(test_project PRIVATE ez2editcore)
+add_test(NAME editor_project COMMAND test_project ${CMAKE_CURRENT_BINARY_DIR}/test_project_home)
+set_tests_properties(editor_project PROPERTIES
+  PASS_REGULAR_EXPRESSION "PASSED"
   FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 
 add_test(NAME str_scr_roundtrip COMMAND ez2roundtrip)

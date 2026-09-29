@@ -90,6 +90,15 @@ sans to the shipped `Sortimage/category_NN` labels; the port renders its
 CUSTOM category label with it (ez2/ttf.c). Copied beside the executable and
 into the drop-in folder with the other font.
 
+## Dear ImGui
+
+`third_party/imgui/` - v1.92.9b-docking, Copyright (c) 2014-2026 Omar
+Cornut, MIT License (`third_party/imgui/LICENSE.txt`; the release, archive
+hash and the files kept are in `third_party/imgui/VERSION`). Unmodified. The
+UI of `ez2edit`, the native theming editor (EZ2EDIT-ROADMAP.md), drawing in
+the port's own SDL3 window and GL context through its SDL3 and OpenGL3
+backends. MIT is GPL-compatible; the licence file travels with the source.
+
 ## Rules when reusing it — these are obligations, not style
 
 1. **Keep every copyright and licence notice intact.** Do not strip kasaski's
