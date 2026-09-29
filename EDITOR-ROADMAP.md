@@ -1,5 +1,9 @@
 # The theming editor - roadmap (written 2026-09-17)
 
+**Superseded going forward (2026-09-29):** the browser editor is to be
+replaced by a native Dear ImGui program, `ez2edit` - see
+EZ2EDIT-ROADMAP.md. This file stays the feature inventory it must match.
+
 What to build, in order, to make `tools/clipedit.py` the editor a theme
 author needs, with enough detail that each step can be done without the
 history behind it. Read MODDING.md section 2.7 first (what exists and the

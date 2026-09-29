@@ -1,0 +1,423 @@
+# ez2edit - the native theming editor (roadmap, written 2026-09-29)
+
+What to build, in order, to replace the browser editor (`tools/clipedit.py`
+and the pages under `tools/editor/`) with ONE standalone program,
+`ez2edit`: a Dear ImGui application linked against the port's own engine
+and drawing its previews through the port's own GL renderer, in the same
+process. Each step says what to change, where, and how to prove it, so it
+can be done without the history behind it.
+
+Read first: MODDING.md section 2.7 (what the clip editor does and the
+lessons of building it) and section 5 (the owner's rules a theme obeys -
+a theme changes ART, LAYOUT, CLIPS and SOUNDS, never timers, flow, rules
+or words; JSON is the edit form, the original formats are the runtime
+form). EDITOR-ROADMAP.md is the feature inventory this plan has to reach
+parity with; its status table stays the record of the browser editor.
+
+## Status (kept current as steps land)
+
+| step | state |
+|---|---|
+| P. port-side prerequisites (P1-P6) | TODO |
+| 0. the shell | TODO |
+| 1. clip viewer | TODO |
+| 2. clip editing, parity with clip.html | TODO |
+| 3. textures and drops | TODO |
+| 4. scene mode | TODO |
+| 5. the game tree | TODO |
+| 6. texture round-trip, flipbooks, movies, sounds | TODO |
+| 7a. screen composer (child ez2play) | TODO |
+| 7b. screens run inside the editor | TODO |
+| 8. text plates and themes | TODO |
+| 9. retire the browser editor | TODO |
+| 10. attach to a running game (optional) | not started |
+
+## Why (the owner, 2026-09-29)
+
+The browser editor works, but its shape is the problem, and more patching
+does not change the shape:
+
+* **It is a web page, not a tool.** A server to start, a tab to keep, a
+  ping to end the server, a desktop entry that opens a browser. The owner
+  wants a program.
+* **Responsiveness is a round trip.** Every frame and every edit is: the
+  page posts the clip's JSON, Python writes a scratch file, a text command
+  goes down `ez2bga --serve`'s stdin, the renderer writes a BMP to disk,
+  Python reads it and gzips it or turns it into a JPEG, HTTP carries it,
+  the browser decodes it into a canvas. MODDING.md 2.7 records the fight
+  to make that fast enough: the blob-URL leak, HTTP/1.1 keep-alive, Nagle's
+  45 ms, gzip at level 1, a lossy JPEG while playing because the title
+  loop's noisy frames did not fit 16.7 ms, a second renderer process so
+  thumbnails do not stall the preview. Every one was a real fix and every
+  one is a cost that exists only because the picture lives in another
+  process. In one process the preview is a GL texture that is already on
+  the GPU.
+* **The clip model lives twice.** `ez2/strplay.c` defines what a keyframe
+  and its delta key mean; `clip.html` re-derives it in JS (`deltaOf`,
+  `isTween`, `retween`, `activeKf`). A subtlety one side gets wrong makes
+  the editor lie about the game.
+* **The UI has no structure.** 559 lines of global-state JS for the clip
+  page, a hand-drawn canvas timeline, snapshot undo, and the other pages
+  as HTML string constants in Python modules, each with its own
+  conventions - which is why Q5 (one header), Q6 (keyboard) and Q7 (batch
+  operations) were still open.
+* **A field costs four layers**: the C struct, clipjson, the Python
+  server, the JS form.
+
+## The shape
+
+* **One executable, `ez2edit`**, built by the port's CMake next to
+  `ez2play` and `ez2bga`, on Linux and in the mingw cross build
+  (WINDOWS.md). No Python, no browser, no server at run time.
+* **Dear ImGui, docking branch**, with its SDL3 and OpenGL3 backends - the
+  port's platform is already SDL3 + GL (`platform/gl/gl_platform.c`), so
+  ImGui draws in the same window and context as the game's renderer.
+  MIT-licensed, GPL-compatible; add it to ATTRIBUTION.md. COMMITTED under
+  `third_party/imgui/` at a pinned docking-branch tag, like stb_truetype
+  (decision A): the core files plus `backends/imgui_impl_sdl3.*` and
+  `backends/imgui_impl_opengl3*`, its LICENSE.txt, and a `VERSION` file
+  naming the tag. Nothing is fetched to build the editor.
+* **Two languages, one boundary.** The engine stays C. The editor's CORE -
+  documents, the command stack, the tween derivation, save and export - is
+  C too, in `tools/ez2edit/core/`, so it is testable headless with ctest
+  and has no ImGui in it. The PANELS are C++17 in `tools/ez2edit/ui/`,
+  because ImGui is C++; they read the core's documents and issue commands,
+  nothing else. (cimgui would keep everything C, but it lags the docking
+  branch and adds a generated layer; not worth it.)
+* **The preview is the game's code.** `ez2_bga_clip_draw_at` into an
+  offscreen canvas (P2), shown as an ImGui image, at any zoom, with the
+  hit boxes from `ez2_bga_clip_row` drawn over it by ImGui's draw list.
+* **Documents, not a page.** Several clips and scenes open at once as
+  tabs; double-clicking a clip in a scene opens it in a new tab. Each
+  document owns its undo stack and dirty flag.
+* **What does NOT carry over**: the scratch theme and scratch files, the
+  JPEG/gzip/BMP paths, keep-alive, `/ping` and `--auto-exit`, the second
+  thumbnail process, `docSent`, the text protocol of `ez2bga --serve`.
+
+```
+tools/ez2edit/
+  main.cpp              SDL/GL via ezPlatformInit, ImGui setup, the dock space, the frame loop
+  core/                 C: no ImGui
+    doc_clip.c/.h       an ez2_str in memory + its bga clip + dirty/path/theme path
+    doc_scene.c/.h      an ez2_scr in memory + its bga
+    cmd.c/.h            the command stack: apply / revert / merge (a drag is ONE command)
+    tween.c/.h          keyframe <-> delta key derivation, moved out of clip.html
+    project.c/.h        game root, theme list, config (ez2port.conf, settings.ini Themes=)
+    io.c/.h             save (.str.json, 3 backups), export (.str / .scr), drafts
+    decode.c/.h         any picture -> RGBA; RGBA -> .abm 24/32 / .dds
+    tree.c/.h           the game tree (step 5)
+  ui/                   C++: panels only
+    preview.cpp  timeline.cpp  layers.cpp  props.cpp  textures.cpp
+    scene.cpp  tree.cpp  composer.cpp  text.cpp  themes.cpp  sounds.cpp
+    shortcuts.cpp       the one keyboard table (rebindable, saved with the layout)
+  tests/                ctest: core only, headless (ezPlatformInit hidden window, as ez2bga does)
+```
+
+## P. What the port has to give the editor first
+
+Found by reading the platform and scene APIs against this plan. Each is
+small and each has a test.
+
+**P1. An event hook in the platform pump.** `ezPlatformPump` owns
+`SDL_PollEvent` (gl_platform.c ~line 630) and treats Escape as quit and
+F12 as the inspector. Add `ezPlatformSetEventHook(int (*fn)(const void
+*sdl_event, void *ctx), void *ctx)`: the hook sees every event first and
+returns 1 to consume it (ImGui wants the keyboard or mouse), 0 to let the
+pump handle it as today. Plus `ezPlatformSetQuitKeys(int esc, int f12)` so
+the editor's Escape closes a popup rather than the program. The hook is
+unset in ez2play, so nothing changes there.
+
+**P2. An offscreen canvas.** There is no framebuffer object today; the
+game draws its 640x480 canvas straight into the window through the output
+rect. Add `EzTexture *ezCanvasTargetBegin(int w, int h)` / `void
+ezCanvasTargetEnd(void)`: between them every draw lands in an FBO of
+that size with the port's usual canvas transform, anchors and combiners,
+and `ezCanvasTargetGL(EzTexture*)` returns the GL name ImGui shows. Reuse
+the FBO while the size stays. `ezScreenShot` inside a target reads the
+target. Needed for the preview at any zoom, the onion skin (draw the
+neighbouring frames into the same target at low alpha), a side-by-side
+"game / theme", and thumbnails (step 5).
+*Proof:* a ctest that draws a clip frame both ways (window vs target)
+and compares the pixels - identical, or the target is not the game.
+
+**P3. A clip from memory.** `ez2_bga_clip_open` and
+`ez2_bga_clip_reload_from` take a PATH and parse the file (scene/bga.c
+~1329 and ~1518), which is why the browser editor writes a scratch clip
+for every edit. Add `ez2_bga_clip_open_str(const ez2_str *s, const char
+*game_path)` and `ez2_bga_clip_reload_str(ez2_bga_clip *c, const ez2_str
+*s)`: the clip copies the struct and keeps the textures whose cells did
+not change (the same `section_adopt_textures` the reload path uses);
+`game_path` is what textures resolve against (through the theme list, so
+a theme's clip still finds the game's textures beside the original).
+The same for scenes: `ez2_bga_open_scr(const ez2_scr *, const char
+*game_path, ez2_bga **)`.
+*Proof:* ctest - open a clip from its file and from its parsed struct,
+draw frame N into a target (P2), identical pixels; reload after moving one
+key, only that layer's pixels change.
+
+**P4. The tween derivation in C, next to the player.** Move `deltaOf`,
+`isTween`, `retween`, `zeroDelta`, `activeKf` and `easeToNext` from
+clip.html into `tools/ez2edit/core/tween.c`, written against `ez2_str_key`
+and checked against `ez2/strplay.c`: for every clip in the game tree,
+derive keyframes-and-tweens from the file, re-derive the delta keys, and
+the re-encoded clip must play the same rows (`ez2_bga_clip_row`) at every
+frame. That test is the guarantee the JS never had.
+
+**P5. A 32-bit .abm writer in C.** C has `ez2_abm_write` (24-bit) and
+`ez2_dds_write`; the 32-bit writer (varying alpha) lives only in Python
+(`tools/hdpack.py write_abm32`). Add `ez2_abm_write32` and extend
+`test_abm` to round-trip both depths.
+
+**P6. The draw list in memory.** `ezDrawListWrite(path)` writes JSON lines
+for `ez2play --shot-draws`. Add `int ezDrawListGet(const EzDrawQuad
+**out)` so a scene's boxes (which clip drew which quad, the four corners)
+come from memory. The file form stays for the oracle and review.py.
+
+## 0. The shell
+
+* `ez2edit [--root GAME] [--theme DIR] [PATH...]` - a PATH is a clip or
+  scene to open. Without `--root`/`--theme`, the same rules as
+  `clipedit.sh` today, moved into `core/project.c`: root from
+  `~/.config/ez2port.conf` and the environment, theme from settings.ini's
+  `Themes=`, else the most recently touched theme with content (a
+  `system/` folder), else a new `mine` with its card. The title bar says
+  which root and theme are open; a Project menu changes either.
+* The dock space: Tree | (Preview over Timeline) | Properties, with the
+  layout saved in `<config>/ez2port/ez2edit.ini` (ImGui's ini, moved from
+  the working directory). A "reset layout" command.
+* Stock ImGui dark style for now (decision D) - no custom colours,
+  rounding or spacing until the owner asks; the UI scaled by the display's
+  content scale (SDL3 `SDL_GetWindowDisplayScale`) and a user setting.
+  A proper UI font: `third_party/fonts/` carries FiraSans-Light and
+  Roboto-Bold (no regular weight, no CJK) - add a regular weight, and a
+  CJK font merged in if song titles or file names with Korean or Japanese
+  show up in the tree (the DJMAX and BM3 banks are likely to).
+* The frame loop: `ezPlatformPump` (with the P1 hook feeding ImGui), draw
+  the previews into their targets (P2), ImGui frame, `ezPresent`. VSync
+  on; when nothing is playing and no input arrived, wait on events
+  (`SDL_WaitEventTimeout`) so an idle editor costs no CPU.
+* A frame-time overlay (Ctrl+Shift+F): the last 240 frames' times as a
+  plot, the worst one named. It is the acceptance test for every step.
+* `ez2edit.desktop` and a Windows shortcut from `./ez2edit.sh --install`,
+  replacing `clipedit.sh --install`.
+
+## 1. Clip viewer (read-only)
+
+Open a `.str` or `.str.json` (the theme's copy wins, as the port resolves
+it), and show:
+
+* **Preview**: the frame drawn into a target, zoom 25-800 % by the wheel
+  (Ctrl+wheel; plain wheel is reserved for rotation in step 2), pan by
+  middle drag, fit / 1:1 buttons, nearest or linear display filter,
+  checkerboard or black behind. The canvas outline and the widescreen
+  safe area as optional guides.
+* **Timeline**: one row per layer, a dot per keyframe, a bar to the next
+  key (tinted when it tweens), the playhead; click to seek, drag to scrub.
+* **Transport**: Play/Pause (Space), loop, step (arrows), home/end, the
+  clip's own fps (read, not assumed - `ez2_str.fps`), playback paced by
+  the display clock with frames dropped, never queued.
+* **Layers** list and a read-only **Properties** panel of the key at the
+  playhead.
+
+*Proof:* the original title loop (the clip that needed the JPEG hack)
+plays for 60 s with no frame over 16.7 ms on the overlay, at 100 % and at
+400 % zoom. Scrubbing across 1,440 frames never shows a stale picture.
+
+## 2. Clip editing - parity with clip.html
+
+Every edit is a command on the document (`core/cmd.c`); after a command
+the preview is `ez2_bga_clip_reload_str` (P3) and the next frame shows it.
+A drag is ONE command, merged while the mouse is down, so one Ctrl+Z
+undoes the whole drag. The list below is clip.html's, and each item is
+done when it behaves the same:
+
+* Keyframes: click selects, drag moves in time, double-click adds a key
+  carrying the state shown at that frame, Delete removes, shift-click a
+  row adds; multi-select (box and Ctrl/Shift) and group move; copy/paste
+  keys (the system clipboard as JSON, so they paste between documents).
+* "Tween to next" / hold, and ease (`easeToNext`), derived by P4.
+* The Properties panel as the reference Str Editor has it: frame, max
+  frame, fps; colour (picker + RGBA 0..255); blend src/dst by D3DBLEND
+  name; offset; angle (1024 = a turn); P1..P4 corners; texture; anim
+  (still / step / forward-stop / forward-loop / backward / ping-pong) and
+  delay; uv rect [u, v, w, h]; uv1 (stage 2); stage mode (the sixteen
+  recipes by name). Fields are drag-numbers; Ctrl+click types.
+* On the picture: every drawn layer's quad is a hit box; drag moves the
+  key active at the playhead (Shift: every key of the layer), corner
+  handles scale about the centre, the wheel turns `rotation` in steps of
+  16. Plus what the browser could not do comfortably: arrow-key nudge by 1
+  (Shift: 10), snapping to the canvas edges and centre and to other
+  layers' edges, a rotation handle.
+* Layers: add, delete, duplicate, reorder by drag, rename, hide/solo for
+  the preview only (never saved).
+* Onion skin (paused): the previous and next frames at low alpha, drawn
+  by the renderer into the same target (P2).
+* Save (Ctrl+S) writes `<theme>/<game path>.str.json` with three rotating
+  backups (`.bak1`..`.bak3`, as `rotate_backups` does today); a running
+  `ez2play --theme` still reloads it through the inspector's watcher.
+  Export writes the `.str` beside it. A draft is autosaved every 30 s to
+  `<config>/ez2port/ez2edit/drafts/` and offered on the next open (what
+  `saveDraft`/`offerDraft` did).
+* "On: SCREEN [launch]" - which screens use the clip (from the tree,
+  step 5; until then from `ez2_screenspec`), and launching `ez2play
+  --theme THEME --start SCREEN` as a child process (SIGTERM, then SIGKILL
+  after a few seconds - the rule from EDITOR-ROADMAP.md P).
+
+*Proof:* ctest on the core - for a set of edits (move, retween, add,
+delete, paste, reorder), apply then undo gives the original bytes, and
+redo gives the edited bytes; Save then re-open gives the same document.
+And by hand, the owner's own clip-editing session with the browser editor
+closed.
+
+## 3. Textures and drops
+
+* The selected layer's texture list, with thumbnails, and a picker over
+  the clip's folder (theme copies badged).
+* Drop a file on the preview (SDL3 `SDL_EVENT_DROP_FILE`): PNG/JPG through
+  `media/image.h` (`ez2_image_decode_file`), BMP, the game's `.abm`
+  (`ez2_abm_decode`), a pack `.dds`, SVG through nanosvg (zlib licence,
+  one header, rendered at the texture's size), a video frame through
+  ez2media's ffmpeg. Written as an `.abm` beside the theme's clip -
+  32-bit when its alpha varies (P5), else 24-bit on black - and added to
+  the selected layer, with a key at the playhead when the layer had none.
+* A picture of another size asks contain / cover / stretch, as today.
+* Open file dialogs through `SDL_ShowOpenFileDialog` - the native one on
+  each platform.
+
+This retires `tools/editor/decode.py` for the editor's purposes (hdpack
+and the batch tools keep their Python).
+
+## 4. Scene mode
+
+A `.scr` opens as a scene document: the ten sections as rows on a tick
+axis (a tick is a frame at 60 Hz - never the `.str`'s fps), the events as
+markers - drag in time, edit tick, type, name and a flag's or cloth's
+decoration bytes, add a clip record - a picker over the scene folder's
+clips with thumbnails, the preview at any tick through `ez2_bga_open_scr`
+(P3), and boxes from the draw list (P6): click selects the record that
+drew the quad, double-click opens that clip in a new tab. Save writes
+`<theme>/<game path>.scr.json`. Scene parity with EDITOR-ROADMAP.md step 6.
+
+## 5. The game tree
+
+The picker, as a docked panel rather than a page: the screens in play
+order, their manifest roles, clips with their textures, play per mode,
+songs, "unreferenced"; badges `theme`, `trace`, `missing`; search with
+breadcrumbs; hover for a large thumbnail.
+
+* Built in C (`core/tree.c`) from what C already parses: the manifests
+  (`ez2_screenspec_load` + the theme overlay), the clips' layer textures
+  (`ez2_str_parse`), the scene trace JSONL, the theme list's `find`.
+  `tools/gametree.py` is the reference: port its rules, not its code, and
+  compare the two trees' node lists on the real game in a ctest (same
+  nodes, same badges) before deleting anything.
+* Thumbnails rendered in-process into small targets (P2) under a per-frame
+  time budget (e.g. 3 ms), lazily for the rows in view, cached as PNGs in
+  `<config>/ez2port/ez2edit/thumbs/` keyed by path + mtime. GL is
+  single-threaded; the budget is what keeps the editing preview smooth,
+  replacing the second renderer process.
+* Batch operations (Q7): multi-select rows, then export / import / reset
+  them together.
+
+## 6. Texture round-trip, flipbooks, movies, sounds
+
+Parity with EDITOR-ROADMAP.md steps 2, 3 and 7, done natively:
+
+* Export a texture (or a node's textures as a folder or zip - miniz,
+  MIT/public domain) as PNG; import back in the game file's own format
+  (`.abm` 24/32, `.dds` via `ez2_dds_write`); reset to the game's.
+* Flipbooks: import a numbered run or a video as frames (ffmpeg through
+  ez2media), a still, reset.
+* Movies: import a video as the `.spv` replacement the port plays
+  (`ezPathHdVideo` rules), preview it in-panel.
+* Sounds: AUDITION in the editor (`ezSoundLoad`/`ezSoundPlay` - the port's
+  own mixer, something the browser could never do faithfully), import a
+  WAV (`ez2_ssf_from_wav`) or any format through ffmpeg, export as WAV
+  (`ez2_ssf_write_wav`), reset.
+
+## 7. Screen composer
+
+Parity with EDITOR-ROADMAP.md step 1 and step 9: a screen's roles on the
+port's picture of it, hit boxes, the `x = / y =` semantics per role as the
+page explains them, launch here, original below, hold to compare.
+
+**7a. First, keep what works:** the picture and the draws come from a
+child `ez2play --start NAME --shot-exit --shot-draws FILE` (the recipes in
+`review.SCREENS` - port that table to C). This gets the composer to
+parity early.
+
+**7b. Then run the screens inside the editor (decision C).** A screen
+plays into an offscreen target (P2) in the editor's own frame loop, so a
+role edit shows on the next frame and the composer scrubs a screen like
+the clip editor scrubs a clip. What it takes:
+
+* **The session as a library.** `tools/ez2play/main.c` owns the loop
+  (pump, screen step, present) and the process-wide setup. Split it into
+  `ez2session` - init against a root and theme list, `start(NAME, mode)`,
+  `step()` one frame drawing into whatever target is current, `stop()` -
+  and a thin `ez2play` main that calls it. ez2play must behave
+  byte-for-byte the same afterwards: the oracle's 7608 cases are the test.
+* **Re-entrancy.** Screens keep state in globals (the decomp's shape).
+  `stop()` must return every screen to its first-entry state so a second
+  `start()` is a fresh run - the same property `--start NAME`'s round
+  after round already needs, so check that path first.
+* **Time and input under the editor's control.** The session's clock and
+  input come from the editor while previewing: pause, step, seek by
+  replaying from the start (screens are deterministic under a fixed
+  clock and no input - verify per screen), and a synthetic input channel
+  for screens that wait for a key.
+* **Hot reload of the manifest** in-process (the inspector's watcher,
+  `ezInspectWatchManifest`), so an edit re-lays the running screen
+  without restarting it where the screen allows, and restarts it where
+  it does not.
+* **The four C screens** (song select, result, name entry, test menu)
+  run in-process too; their art, layout, clips and sounds are editable,
+  their logic is not (MODDING.md section 5 rule 7).
+
+Keep 7a's child process as the "launch here" button: the real game in
+its own window is still the final check.
+
+## 8. Text plates and themes
+
+* Text plates (EDITOR-ROADMAP.md step 4, TEXT.md): font, style and
+  placement of a plate, previewed through the port's own text renderer
+  (`ez2asset plate`'s code, called in-process). Never the words.
+* Themes as objects (step 5): create, rename, card, enable and order in
+  settings.ini, switch the editor's theme without restarting.
+
+## 9. Retire the browser editor
+
+When steps 0-8 are done and the owner has worked in ez2edit for a real
+session:
+
+* Delete `tools/clipedit.py`, `tools/editor/static/`, the page handlers in
+  `tools/editor/*.py` (keep any function a batch tool imports - check with
+  grep first), `clipedit.sh`, and `ez2bga --serve` (`serve_mode`). Keep
+  `ez2bga`'s command-line forms; the oracle and the tests use them.
+* `tools/editor/selftest.py` is replaced by the ctest suite (core) and an
+  `ez2edit --script FILE --shot OUT` mode: a list of commands (open, seek,
+  the same commands the UI issues, save) run headless, then a screenshot -
+  enough to check a whole flow without clicking. Not ImGui Test Engine:
+  its licence is not GPL-compatible for this repository.
+* MODDING.md 2.7 and EDITOR-ROADMAP.md get a line saying the browser
+  editor is retired and this file is the record.
+
+## 10. Attach to a running game (optional, later)
+
+The F12 inspector (`platform/common/ezinspect.c`) already knows every clip,
+texture and sound a running `ez2play` opened and reloads them in place.
+With ImGui linked into the platform layer, the same panels could open over
+the game itself: pause, select a sprite on the real screen, edit its clip,
+resume. Only worth doing once the standalone editor is finished and used.
+
+## Decisions (the owner, 2026-09-29)
+
+* **A. ImGui is committed under `third_party/imgui/`** at a pinned
+  docking-branch tag, like stb - the build needs nothing fetched.
+* **B. Both editors run side by side until step 9.** The browser editor
+  keeps working (nothing in P1-P6 may change its behaviour) and nothing is
+  deleted before the owner says ez2edit covers their work.
+* **C. The composer runs screens inside the editor** - step 7b is part of
+  the plan, not an option; 7a's child process comes first and stays as
+  "launch here".
+* **D. Stock ImGui look for now.** No custom style until asked.
