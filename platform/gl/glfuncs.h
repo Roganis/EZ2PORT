@@ -72,6 +72,10 @@ typedef ptrdiff_t     GLsizeiptr;
 #define GL_VERSION          0x1F02
 #define GL_RENDERER         0x1F01
 #define GL_PACK_ALIGNMENT   0x0D05
+#define GL_FRAMEBUFFER      0x8D40
+#define GL_FRAMEBUFFER_BINDING 0x8CA6
+#define GL_COLOR_ATTACHMENT0 0x8CE0
+#define GL_FRAMEBUFFER_COMPLETE 0x8CD5
 
 /* name, return type, parameter list */
 #define GL_FUNCS \
@@ -119,7 +123,14 @@ typedef ptrdiff_t     GLsizeiptr;
   X(glBindBuffer,            void,        (GLenum, GLuint)) \
   X(glBufferData,            void,        (GLenum, GLsizeiptr, const void *, GLenum)) \
   X(glVertexAttribPointer,   void,        (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *)) \
-  X(glEnableVertexAttribArray, void,      (GLuint))
+  X(glEnableVertexAttribArray, void,      (GLuint)) \
+  X(glColorMask,             void,        (GLboolean, GLboolean, GLboolean, GLboolean)) \
+  X(glGetIntegerv,           void,        (GLenum, GLint *)) \
+  X(glGenFramebuffers,       void,        (GLsizei, GLuint *)) \
+  X(glDeleteFramebuffers,    void,        (GLsizei, const GLuint *)) \
+  X(glBindFramebuffer,       void,        (GLenum, GLuint)) \
+  X(glFramebufferTexture2D,  void,        (GLenum, GLenum, GLenum, GLuint, GLint)) \
+  X(glCheckFramebufferStatus, GLenum,     (GLenum))
 
 #define X(name, ret, args) typedef ret (*PFN_##name) args; extern PFN_##name name;
 GL_FUNCS

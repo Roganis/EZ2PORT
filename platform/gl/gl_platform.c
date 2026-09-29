@@ -435,17 +435,30 @@ static void make_white_texture(void)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 }
 
+static int g_target_open;           /* an offscreen pass (ezCanvasTargetBegin) */
+static int g_tsave_out[4];          /* the window's rect while one is open */
+
 static void update_letterbox(void)
 {
     int ww = ez_canvas_w(), wh = ez_canvas_h();
     double sx, sy, s;
+    int ow, oh;
 
     SDL_GetWindowSizeInPixels(g_window, &ww, &wh);
     sx = (double)ww / ez_canvas_w();
     sy = (double)wh / ez_canvas_h();
     s  = sx < sy ? sx : sy;
-    g_out_w = (int)(ez_canvas_w() * s);
-    g_out_h = (int)(ez_canvas_h() * s);
+    ow = (int)(ez_canvas_w() * s);
+    oh = (int)(ez_canvas_h() * s);
+    if (g_target_open) {
+        /* the window moved under an offscreen pass: the pass keeps its rect
+         * and the window's new one is what End puts back */
+        g_tsave_out[0] = (ww - ow) / 2; g_tsave_out[1] = (wh - oh) / 2;
+        g_tsave_out[2] = ow;            g_tsave_out[3] = oh;
+        return;
+    }
+    g_out_w = ow;
+    g_out_h = oh;
     g_out_x = (ww - g_out_w) / 2;
     g_out_y = (wh - g_out_h) / 2;
     glViewport(g_out_x, g_out_y, g_out_w, g_out_h);
@@ -616,6 +629,24 @@ void ezPlatformShutdown(void)
 #include "../common/ezoracle.h"
 
 static int g_quit_requested;
+static EzEventHook g_event_hook;
+static void       *g_event_ctx;
+static int         g_esc_quits = 1, g_f12_inspects = 1;
+
+void ezPlatformSetEventHook(EzEventHook fn, void *ctx)
+{
+    g_event_hook = fn;
+    g_event_ctx = ctx;
+}
+
+void ezPlatformSetQuitKeys(int escape_quits, int f12_inspects)
+{
+    g_esc_quits = escape_quits;
+    g_f12_inspects = f12_inspects;
+}
+
+void *ezPlatformWindow(void)    { return g_window; }
+void *ezPlatformGLContext(void) { return g_ctx; }
 
 int ezPlatformQuitRequested(void)
 {
@@ -628,13 +659,20 @@ int ezPlatformPump(void)
     int running = 1;
 
     while (SDL_PollEvent(&e)) {
+        /* The editor's hook sees it first; the quit and the window's own
+         * events are acted on here whatever it answers. */
+        if (g_event_hook && g_event_hook(&e, g_event_ctx) &&
+            e.type != SDL_EVENT_QUIT &&
+            !(e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST))
+            continue;
         if (e.type == SDL_EVENT_QUIT) {
             running = 0;
         } else if (e.type == SDL_EVENT_KEY_DOWN ||
                    e.type == SDL_EVENT_KEY_UP) {
-            if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE)
+            if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE && g_esc_quits)
                 running = 0;
-            if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F12)
+            if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F12 &&
+                g_f12_inspects)
                 ezInspectToggle();      /* the inspector (ezinspect.h) */
             /* The event carries the time it ARRIVED, which is what judgement
              * needs - see platform.h. SDL timestamps in nanoseconds. */
@@ -822,6 +860,106 @@ void ezSetOutputRect(const int *ltrb)
     g_out_w = ltrb[2] - ltrb[0];
     g_out_h = ltrb[3] - ltrb[1];
     glViewport(g_out_x, g_out_y, g_out_w, g_out_h);
+}
+
+/* ---- the offscreen canvas (platform.h, EZ2EDIT-ROADMAP.md P2) --------------
+ * EVERY DRAW ALREADY GOES THROUGH THE OUTPUT RECT: the viewport, the clip's
+ * and ezFillRect's scissor, the screenshot and the luma all read g_out_*.
+ * So a target is only a framebuffer bound with the output rect set to the
+ * whole of it, and the window's rect put back afterwards - no draw path
+ * learns anything new, which is what keeps the picture the game's. */
+
+struct EzCanvasTarget {
+    GLuint fbo, tex;
+    int    w, h;
+};
+
+static EzCanvasTarget *g_target;          /* the pass in progress, or 0 */
+static int g_tsave_clip_on, g_tsave_clip[4];
+
+EzCanvasTarget *ezCanvasTargetNew(void)
+{
+    return (EzCanvasTarget *)calloc(1, sizeof(EzCanvasTarget));
+}
+
+void ezCanvasTargetFree(EzCanvasTarget *t)
+{
+    if (!t)
+        return;
+    if (t == g_target)
+        ezCanvasTargetEnd();
+    if (t->fbo) glDeleteFramebuffers(1, &t->fbo);
+    if (t->tex) glDeleteTextures(1, &t->tex);
+    free(t);
+}
+
+unsigned int ezCanvasTargetGL(const EzCanvasTarget *t)
+{
+    return t ? t->tex : 0;
+}
+
+int ezCanvasTargetBegin(EzCanvasTarget *t, int w, int h)
+{
+    if (!t || g_target || !g_ctx || w <= 0 || h <= 0)
+        return 0;
+    if (!t->fbo || t->w != w || t->h != h) {
+        if (!t->tex)
+            glGenTextures(1, &t->tex);
+        glBindTexture(GL_TEXTURE_2D, t->tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        if (!t->fbo)
+            glGenFramebuffers(1, &t->fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->tex, 0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            SDL_Log("ez2gl: canvas target %dx%d incomplete", w, h);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            t->w = t->h = 0;
+            return 0;
+        }
+        t->w = w;
+        t->h = h;
+    } else {
+        glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+    }
+    g_target = t;
+    g_target_open = 1;
+    g_tsave_out[0] = g_out_x; g_tsave_out[1] = g_out_y;
+    g_tsave_out[2] = g_out_w; g_tsave_out[3] = g_out_h;
+    g_tsave_clip_on = g_clip_on;
+    memcpy(g_tsave_clip, g_clip, sizeof g_clip);
+    g_out_x = 0; g_out_y = 0; g_out_w = w; g_out_h = h;
+    glViewport(0, 0, w, h);
+    g_clip_on = 0;
+    clip_apply();
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    return 1;
+}
+
+void ezCanvasTargetEnd(void)
+{
+    if (!g_target)
+        return;
+    /* opaque, as the window shows it (platform.h) */
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    g_target = 0;
+    g_target_open = 0;
+    g_out_x = g_tsave_out[0]; g_out_y = g_tsave_out[1];
+    g_out_w = g_tsave_out[2]; g_out_h = g_tsave_out[3];
+    glViewport(g_out_x, g_out_y, g_out_w, g_out_h);
+    g_clip_on = g_tsave_clip_on;
+    memcpy(g_clip, g_tsave_clip, sizeof g_clip);
+    clip_apply();
 }
 
 /* ---- textures ----------------------------------------------------------- */
