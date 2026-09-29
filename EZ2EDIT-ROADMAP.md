@@ -18,7 +18,7 @@ parity with; its status table stays the record of the browser editor.
 
 | step | state |
 |---|---|
-| P. port-side prerequisites (P1-P6) | P1, P2, P3 DONE 2026-09-29 (tests/test_canvastarget.c, tests/test_clipmem.c); P4-P6 TODO |
+| P. port-side prerequisites (P1-P6) | P1-P4 DONE 2026-09-29 (tests/test_canvastarget.c, test_clipmem.c, test_tween.c); P5, P6 TODO |
 | 0. the shell | TODO |
 | 1. clip viewer | TODO |
 | 2. clip editing, parity with clip.html | TODO |
@@ -207,6 +207,36 @@ and checked against `ez2/strplay.c`: for every clip in the game tree,
 derive keyframes-and-tweens from the file, re-derive the delta keys, and
 the re-encoded clip must play the same rows (`ez2_bga_clip_row`) at every
 frame. That test is the guarantee the JS never had.
+*As built (2026-09-29):* `tools/ez2edit/core/tween.[ch]` in a new
+`ez2editcore` library (C, links only ez2core). A pose is NONE (no paired
+delta), HOLD, LINEAR (reaches the next pose on its frame) or CUSTOM; the
+functions are `kind_of`, `sample` (the row's accumulator after a frame,
+from the real player), `set_linear`, `set_hold`, `add_pose`,
+`remove_pose`, `move_pose` and `ease`. An edit re-derives only the LINEAR
+poses whose segment it changed; nothing else's bytes move. `add_pose`
+carries the accumulator and a copy of the delta in force, so playback is
+BIT-identical (a ping-pong cell, anim 5, restarts its fold - the one
+exception). `tween_model` (tests/test_tween.c) over all 10,593 clips:
+585,311 poses NONE, 54,366 HOLD, 238,333 LINEAR, 1,227 CUSTOM; every
+LINEAR re-derived plays the same; a pose added mid-segment in each of
+43,161 layers plays exactly the same, removed again the same, moved a
+frame and back the same. It found a classifier bug on the way:
+bg/minus1/-1try.str has NaN in its poses, every comparison with NaN is
+false, so its deltas read as LINEAR and re-deriving wrote NaN - a NaN on
+one side only is CUSTOM now.
+
+**What it found in the browser editor (2026-09-29).** clip.html's load
+gives every lone pose a zero delta (`deltaOf` splices one in) and Save
+writes it. A row retires only when its cursor reaches its LAST key
+(ez2/strplay.c), so a layer whose last key was a lone pose now never
+retires: its final pose stays on screen instead of vanishing, and a clip
+whose rows never all retire never finishes (callers that loop by `frame %
+period` hide that half). Emulated over the library, Save changes 10,551 of
+10,593 clips; checked against the real clip.html code run under node on
+three clips (+1 key per layer, rows drawn on different frames); and
+present in the owner's own themes - TEST's title loop (layer 0), test2's
+logo and title loop (layers 0 and 1); moon is clean. ez2edit cannot do
+this. `test_tween A.str B.str` compares two clips' playback.
 
 **P5. A 32-bit .abm writer in C.** C has `ez2_abm_write` (24-bit) and
 `ez2_dds_write`; the 32-bit writer (varying alpha) lives only in Python
