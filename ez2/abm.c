@@ -551,9 +551,27 @@ static void wr32(unsigned char *p, unsigned int v)
     p[2] = (unsigned char)(v >> 16); p[3] = (unsigned char)(v >> 24);
 }
 
-int ez2_abm_write(const char *path, const unsigned char *rgb, int w, int h)
+/* The Final EX header both writers share: a bottom-up BMP with "AW" for
+ * "BM" and the four masked fields under kXor[5]. `data` is the pixel bytes
+ * that follow it. */
+static void write_header(unsigned char *hdr, int w, int h, int bpp, size_t data)
 {
     const unsigned int *k = kXor[5];              /* Final EX */
+
+    memset(hdr, 0, ABM_HEADER);
+    hdr[0] = 'A'; hdr[1] = 'W';
+    wr32(hdr + 2, (unsigned int)(ABM_HEADER + data));
+    wr32(hdr + OFF_DATASTART, ABM_HEADER ^ k[0]);
+    wr32(hdr + OFF_DIBSIZE, 40);
+    wr32(hdr + OFF_WIDTH,  (unsigned int)w ^ k[1]);
+    wr32(hdr + OFF_HEIGHT, (unsigned int)h ^ k[2]);
+    hdr[OFF_PLANES] = 1;
+    wr32(hdr + OFF_BPP, (unsigned int)bpp ^ k[3]);
+    wr32(hdr + 0x22, (unsigned int)data);
+}
+
+int ez2_abm_write(const char *path, const unsigned char *rgb, int w, int h)
+{
     unsigned char hdr[ABM_HEADER];
     size_t row = (size_t)w * 3, pad = (4 - row % 4) % 4;
     unsigned char *line;
@@ -567,16 +585,7 @@ int ez2_abm_write(const char *path, const unsigned char *rgb, int w, int h)
         return 0;
     line = (unsigned char *)malloc(row + pad);
     if (line == 0) { fclose(f); return 0; }
-    memset(hdr, 0, sizeof hdr);
-    hdr[0] = 'A'; hdr[1] = 'W';
-    wr32(hdr + 2, (unsigned int)(ABM_HEADER + (row + pad) * (size_t)h));
-    wr32(hdr + OFF_DATASTART, ABM_HEADER ^ k[0]);
-    wr32(hdr + OFF_DIBSIZE, 40);
-    wr32(hdr + OFF_WIDTH,  (unsigned int)w ^ k[1]);
-    wr32(hdr + OFF_HEIGHT, (unsigned int)h ^ k[2]);
-    hdr[OFF_PLANES] = 1;
-    wr32(hdr + OFF_BPP, 24u ^ k[3]);
-    wr32(hdr + 0x22, (unsigned int)((row + pad) * (size_t)h));
+    write_header(hdr, w, h, 24, (row + pad) * (size_t)h);
     fwrite(hdr, 1, sizeof hdr, f);
     memset(line + row, 0, pad);
     for (y = h - 1; y >= 0; y--) {
@@ -587,6 +596,37 @@ int ez2_abm_write(const char *path, const unsigned char *rgb, int w, int h)
             line[x * 3 + 2] = src[x * 3 + 0];
         }
         fwrite(line, 1, row + pad, f);
+    }
+    free(line);
+    return fclose(f) == 0;
+}
+
+int ez2_abm_write32(const char *path, const unsigned char *rgba, int w, int h)
+{
+    unsigned char hdr[ABM_HEADER];
+    size_t row = (size_t)w * 4;                   /* never padded */
+    unsigned char *line;
+    FILE *f;
+    int y, x;
+
+    if (path == 0 || rgba == 0 || w <= 0 || h <= 0)
+        return 0;
+    f = fopen(path, "wb");
+    if (f == 0)
+        return 0;
+    line = (unsigned char *)malloc(row);
+    if (line == 0) { fclose(f); return 0; }
+    write_header(hdr, w, h, 32, row * (size_t)h);
+    fwrite(hdr, 1, sizeof hdr, f);
+    for (y = h - 1; y >= 0; y--) {
+        const unsigned char *src = rgba + (size_t)y * row;
+        for (x = 0; x < w; x++) {
+            line[x * 4 + 0] = src[x * 4 + 2];
+            line[x * 4 + 1] = src[x * 4 + 1];
+            line[x * 4 + 2] = src[x * 4 + 0];
+            line[x * 4 + 3] = src[x * 4 + 3];
+        }
+        fwrite(line, 1, row, f);
     }
     free(line);
     return fclose(f) == 0;

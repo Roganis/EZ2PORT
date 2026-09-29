@@ -89,6 +89,12 @@ int ez2_image_write_png(const ez2_image *img, const char *path);
  * songs (bmson.h) write for their disc, plate and eyecatch. `rgb` is
  * top-down, tightly packed R,G,B. Returns 1 on success. */
 int ez2_abm_write(const char *path, const unsigned char *rgb, int w, int h);
+/* The same at 32 bits: `rgba` top-down R,G,B,A, written as BGRA - what a
+ * picture whose alpha VARIES needs (ez2_abm_decode reads a 32-bit file's
+ * alpha only when it varies; constant, it is 24-bit art padded). The
+ * editor's drop (EZ2EDIT-ROADMAP.md P5) and tools/hdpack.py write_abm32
+ * make the same bytes. Returns 1 on success. */
+int ez2_abm_write32(const char *path, const unsigned char *rgba, int w, int h);
 
 enum ez2_abm_err {
     EZ2_ABM_OK        =  0,
