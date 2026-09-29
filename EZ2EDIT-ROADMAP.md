@@ -20,7 +20,7 @@ parity with; its status table stays the record of the browser editor.
 |---|---|
 | P. port-side prerequisites (P1-P6) | DONE 2026-09-29 (tests/test_canvastarget.c, test_clipmem.c, test_tween.c, test_abm.c) |
 | 0. the shell | DONE 2026-09-29 but the UI font and the Windows shortcut (tests: editor_project, ez2edit_shell) |
-| 1. clip viewer | TODO |
+| 1. clip viewer | DONE 2026-09-29 (tests: editor_docclip, ez2edit_viewer; the 60 s title-loop run by hand) |
 | 2. clip editing, parity with clip.html | TODO |
 | 3. textures and drops | TODO |
 | 4. scene mode | TODO |
@@ -356,6 +356,38 @@ it), and show:
 *Proof:* the original title loop (the clip that needed the JPEG hack)
 plays for 60 s with no frame over 16.7 ms on the overlay, at 100 % and at
 400 % zoom. Scrubbing across 1,440 frames never shows a stale picture.
+
+*As built (2026-09-29):* `core/doc_clip.[ch]` - a clip opened by game path
+(resolved as the port does: the theme's .str or .str.json first) or by
+file (its game path recovered), the document an `ez2_str` and its player
+made from it in memory (P3); `refresh` after an edit. The panels are
+`ui/`: `documents.cpp` (the open clips, one tab each, and the transport -
+the display clock paces it, `frame % period` when looping, Space / arrows
+/ Home / End), `preview.cpp` (the canvas drawn by `ez2_bga_clip_draw` into
+the document's target at the size shown, or at canvas size with nearest /
+linear scaling via the new `ezCanvasTargetFilter`; Fit, 1:1, 25-800 %
+zoom, Ctrl+wheel about the pointer, middle-drag pan; every layer's quad
+from `ez2_bga_clip_row`, hover names it, click selects it),
+`timeline.cpp` (a row per layer: pose dots, bars coloured by tween kind -
+grey holds, blue LINEAR, orange CUSTOM - the retire tick, the playhead;
+click or drag seeks, Ctrl+wheel zooms the frame axis, the view follows
+the playhead) and `props.cpp` (read-only: the clip, the pose in force and
+how it moves, then the TWEENED row the player draws at the frame).
+File > Open clip... (Ctrl+O), Close (Ctrl+W). `--open-env VAR`, `--at F`,
+`--layer L`, `--play`, `--zoom PCT`, `--seconds S`, `--stats` for tests
+and measurements.
+*Measured (a real window, this machine's 240 Hz display):* the game's
+title loop (system/title/titleloop/Title.str) for 60 s - 0 frames over
+16.7 ms at 100 % (worst 14.1 ms) and at 400 % (worst 8.1 ms). The editor's
+own work is 0.3-1.1 ms a frame (EZ2_TRACE_FRAMES; 3,400 fps with vsync
+off); the rest is the swap, which this display presents at 144 Hz.
+`editor_docclip`: 200 scrubbed seeks over the title loop's 300 frames
+(forward runs, jumps back, repeats), each drawn frame equal pixel for
+pixel to a fresh clip's; game paths round-trip; a refresh shows an edit.
+`ez2edit_viewer` opens EZ2_STR in the editor, plays and shoots it.
+*Left out:* the checkerboard (the canvas is opaque - the game clears it
+black, or to row 0's colour) and the widescreen safe-area guide (it needs
+a wide canvas to mean anything; with WIDESCREEN.md's anchors, in step 7).
 
 ## 2. Clip editing - parity with clip.html
 

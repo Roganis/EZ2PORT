@@ -407,7 +407,9 @@ if(SDL3_FOUND)
   target_link_libraries(imgui PUBLIC SDL3::SDL3 ${CMAKE_DL_LIBS})
   target_compile_options(imgui PRIVATE -w)
 
-  add_executable(ez2edit tools/ez2edit/main.cpp)
+  add_executable(ez2edit tools/ez2edit/main.cpp
+    tools/ez2edit/ui/documents.cpp tools/ez2edit/ui/preview.cpp
+    tools/ez2edit/ui/timeline.cpp tools/ez2edit/ui/props.cpp)
   target_link_libraries(ez2edit PRIVATE ez2editcore ez2scene ez2platform_gl ez2core imgui m)
   if(FFMPEG_FOUND)
     target_link_libraries(ez2edit PRIVATE ez2media)
@@ -422,6 +424,31 @@ if(SDL3_FOUND)
     ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_test_cfg;EZ2_ROOT=;EZ2_THEME=;EZ2_SKIP_IF_ABSENT=1"
     PASS_REGULAR_EXPRESSION "shot .* written|SKIP"
     FAIL_REGULAR_EXPRESSION "FAILED|no window")
+
+  # step 1, end to end: the viewer opens the game's clip (EZ2_STR, as
+  # bga_render uses; the root is EZ2_ROOT by the project rules) and plays it
+  add_test(NAME ez2edit_viewer
+           COMMAND ez2edit --config-dir ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_test_cfg
+                   --open-env EZ2_STR --play --frames 40
+                   --shot ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_viewer.bmp)
+  set_tests_properties(ez2edit_viewer PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_test_cfg;EZ2_THEME=;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "opened .* layers.*shot .* written|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAILED|no window|not in the game|not a clip|cannot read")
+
+  # step 1: the clip document - game paths, and no stale picture on a scrub
+  add_executable(test_docclip tests/test_docclip.c)
+  target_link_libraries(test_docclip PRIVATE ez2editcore ez2scene ez2platform_gl ez2core m)
+  if(FFMPEG_FOUND)
+    target_link_libraries(test_docclip PRIVATE ez2media)
+  endif()
+  add_test(NAME editor_docclip COMMAND test_docclip)
+  set_tests_properties(editor_docclip PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "PASSED|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 
   add_executable(ez2bga tools/ez2bga.c)
   target_link_libraries(ez2bga PRIVATE ez2scene ez2platform_gl ez2core m)
@@ -709,7 +736,8 @@ ez2_core_test(test_strscrwrite str_scr_write)
 # THE EDITOR'S CORE (EZ2EDIT-ROADMAP.md): documents, the keyframe model and
 # the command stack, in C with no ImGui and no window, so ctest can drive
 # them headless. The panels (C++, ImGui) link it; nothing else does.
-add_library(ez2editcore STATIC tools/ez2edit/core/tween.c tools/ez2edit/core/project.c)
+add_library(ez2editcore STATIC tools/ez2edit/core/tween.c tools/ez2edit/core/project.c
+                        tools/ez2edit/core/doc_clip.c)
 target_link_libraries(ez2editcore PUBLIC ez2core m)
 
 # P4: the keyframe model against the engine's player, over the library.

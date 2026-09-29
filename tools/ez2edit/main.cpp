@@ -6,6 +6,18 @@
  *   ez2edit [--root GAME] [--theme DIR] [--config-dir DIR] [PATH...]
  *   ez2edit ... --frames N --shot OUT.bmp     run N frames, shoot the window
  *                                             and quit (ctest, headless)
+ *   ez2edit ... --open-env VAR                also open the clip $VAR names
+ *   ez2edit ... --at F --layer L              start at frame F with layer L
+ *                                             selected (for shots)
+ *   ez2edit ... --play [--zoom PCT] --stats   play the first clip; at exit
+ *                                             print the frame times (step 1's
+ *                                             acceptance measurement)
+ *
+ * STEP 1, THE CLIP VIEWER (ui/): a clip opens from the command line or
+ * File > Open clip..., one tab each, drawn by the port in the Preview
+ * (ui/preview.cpp), its layers and poses on the Timeline (ui/timeline.cpp),
+ * what it draws at the frame in Properties (ui/props.cpp). Space plays,
+ * the arrows step, Home / End jump.
  *
  * STEP 0, THE SHELL: one window, the port's own (ezPlatformInit - SDL3 and
  * the GL 3.3 context every preview is drawn in), with Dear ImGui drawn over
@@ -33,6 +45,7 @@
 #include "../../ez2/cfgdir.h"
 #include "../../ez2/theme.h"
 #include "core/project.h"
+#include "ui/editor.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -46,7 +59,7 @@ namespace {
 ez2_project g_proj;
 bool        g_have_root = false;
 std::string g_ini_path;
-std::vector<std::string> g_to_open;       /* PATH arguments - opened from step 1 */
+std::vector<std::string> g_to_open;       /* PATH arguments, opened once the window is up */
 
 bool g_show_times = false, g_show_demo = false, g_reset_layout = false;
 float g_times[240];
@@ -54,11 +67,14 @@ int   g_times_at = 0;
 Uint64 g_last_ns = 0;
 int   g_quiet_frames = 0;                   /* frames to draw after the last event */
 
-/* the folder dialog answers on its own thread (SDL_ShowOpenFolderDialog) */
+/* the dialogs answer on their own thread (SDL_ShowOpen*Dialog) */
 std::mutex  g_pick_mu;
 std::string g_picked_root;
+std::vector<std::string> g_picked_clips;
 
-EzCanvasTarget *g_preview = nullptr;
+/* --stats: the frame intervals after the first 30 (start-up is not play) */
+std::vector<float> g_stats;
+double g_refresh_hz = 0;
 
 void set_title(SDL_Window *w)
 {
@@ -81,6 +97,7 @@ void apply_project(SDL_Window *w)
         ez2_theme_add(g_proj.theme);
     printf("ez2edit: game root %s (%s)\n", g_have_root ? g_proj.root : "(none)", g_proj.root_from);
     printf("ez2edit: theme %s (%s)\n", g_proj.theme, g_proj.theme_from);
+    editor().root = g_proj.root;
     if (w)
         set_title(w);
 }
@@ -98,6 +115,24 @@ void SDLCALL on_root_picked(void *, const char *const *files, int)
         std::lock_guard<std::mutex> lock(g_pick_mu);
         g_picked_root = files[0];
     }
+}
+
+void SDLCALL on_clips_picked(void *, const char *const *files, int)
+{
+    std::lock_guard<std::mutex> lock(g_pick_mu);
+    for (int i = 0; files && files[i]; i++)
+        g_picked_clips.push_back(files[i]);
+}
+
+void open_dialog(SDL_Window *w)
+{
+    static const SDL_DialogFileFilter filters[] = {
+        { "Clips (.str, .str.json)", "str;json" },
+        { "All files", "*" },
+    };
+    std::string where = g_have_root ? std::string(g_proj.root) + "/bg" : std::string();
+    SDL_ShowOpenFileDialog(on_clips_picked, nullptr, w, filters, 2,
+                           where.empty() ? nullptr : where.c_str(), true);
 }
 
 void build_layout(ImGuiID dock, const ImGuiViewport *vp)
@@ -121,6 +156,13 @@ void menu_bar(SDL_Window *w, bool *quit)
 {
     if (!ImGui::BeginMainMenuBar())
         return;
+    if (ImGui::BeginMenu("File")) {
+        if (ImGui::MenuItem("Open clip...", "Ctrl+O"))
+            open_dialog(w);
+        if (ImGui::MenuItem("Close", "Ctrl+W", false, editor().current() != nullptr))
+            close_doc(editor().cur);
+        ImGui::EndMenu();
+    }
     if (ImGui::BeginMenu("Project")) {
         if (ImGui::MenuItem("Game root..."))
             SDL_ShowOpenFolderDialog(on_root_picked, nullptr, w,
@@ -154,6 +196,14 @@ void menu_bar(SDL_Window *w, bool *quit)
         ImGui::MenuItem("ImGui demo", nullptr, &g_show_demo);
         ImGui::EndMenu();
     }
+    /* the last thing that happened, at the right */
+    const Editor &ed = editor();
+    if (!ed.status.empty()) {
+        float wtext = ImGui::CalcTextSize(ed.status.c_str()).x;
+        ImGui::SameLine(ImGui::GetWindowWidth() - wtext - 16.0f);
+        ImGui::TextColored(ed.status_err ? ImVec4(1.0f, 0.5f, 0.5f, 1) : ImVec4(0.6f, 0.8f, 0.6f, 1),
+                           "%s", ed.status.c_str());
+    }
     ImGui::EndMainMenuBar();
 }
 
@@ -177,7 +227,7 @@ void frame_times()
     ImGui::End();
 }
 
-void panels()
+void panels(SDL_Window *w)
 {
     if (ImGui::Begin("Tree")) {
         ImGui::SeparatorText("Project");
@@ -185,42 +235,15 @@ void panels()
         ImGui::TextDisabled("from %s", g_proj.root_from[0] ? g_proj.root_from : "nowhere");
         ImGui::TextWrapped("theme: %s", g_proj.theme);
         ImGui::TextDisabled("from %s", g_proj.theme_from);
-        if (!g_to_open.empty()) {
-            ImGui::SeparatorText("To open");
-            for (const std::string &p : g_to_open)
-                ImGui::BulletText("%s", p.c_str());
-            ImGui::TextDisabled("clips open here from step 1");
-        }
+        if (ImGui::Button("Open clip..."))
+            open_dialog(w);
+        panel_documents();
+        ImGui::TextDisabled("the game tree arrives in step 5");
     }
     ImGui::End();
-
-    if (ImGui::Begin("Preview")) {
-        /* the canvas, drawn by the port into its own target and shown as an
-         * image - the path every preview takes from step 1 */
-        ImVec2 avail = ImGui::GetContentRegionAvail();
-        int cw = 640, ch = 480;
-        ezGetCanvas(&cw, &ch);
-        float s = avail.x / cw < avail.y / ch ? avail.x / cw : avail.y / ch;
-        if (s > 0.05f && ezCanvasTargetBegin(g_preview, cw, ch)) {
-            ezDrawText(16, 16, "NO CLIP OPEN", 0xff808080);
-            ezCanvasTargetEnd();
-            bool top_down = ezCanvasTargetTopDown() != 0;
-            ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + (avail.x - cw * s) * 0.5f,
-                                       ImGui::GetCursorPosY() + (avail.y - ch * s) * 0.5f));
-            ImGui::Image(ImTextureRef((ImTextureID)(intptr_t)ezCanvasTargetGL(g_preview)),
-                         ImVec2(cw * s, ch * s),
-                         top_down ? ImVec2(0, 0) : ImVec2(0, 1),
-                         top_down ? ImVec2(1, 1) : ImVec2(1, 0));
-        }
-    }
-    ImGui::End();
-
-    if (ImGui::Begin("Timeline"))
-        ImGui::TextDisabled("layers and keys - step 1");
-    ImGui::End();
-    if (ImGui::Begin("Properties"))
-        ImGui::TextDisabled("the selected key - step 2");
-    ImGui::End();
+    panel_preview();
+    panel_timeline();
+    panel_properties();
 }
 
 } // namespace
@@ -229,6 +252,10 @@ int main(int argc, char **argv)
 {
     const char *root_arg = nullptr, *theme_arg = nullptr, *shot = nullptr;
     int frames = -1;
+    bool start_playing = false, stats = false;
+    double seconds = 0;
+    int start_layer = -1, start_frame = -1;
+    float start_zoom = 0.0f;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--root") && i + 1 < argc)            root_arg = argv[++i];
@@ -236,9 +263,25 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--config-dir") && i + 1 < argc) ez2_cfgdir_set(argv[++i]);
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc)     frames = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc)       shot = argv[++i];
+        else if (!strcmp(argv[i], "--play"))                       start_playing = true;
+        else if (!strcmp(argv[i], "--zoom") && i + 1 < argc)       start_zoom = (float)atof(argv[++i]) / 100.0f;
+        else if (!strcmp(argv[i], "--stats"))                      stats = true;
+        else if (!strcmp(argv[i], "--seconds") && i + 1 < argc)    seconds = atof(argv[++i]);
+        else if (!strcmp(argv[i], "--layer") && i + 1 < argc)      start_layer = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--at") && i + 1 < argc)         start_frame = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--open-env") && i + 1 < argc) {
+            /* the clip an environment variable names - how ctest hands the
+             * game's files over (check.sh sets EZ2_STR after configuring) */
+            const char *p = getenv(argv[++i]);
+            if (!p || !p[0]) {
+                printf("ez2edit: SKIP - %s names no clip\n", argv[i]);
+                return getenv("EZ2_SKIP_IF_ABSENT") ? 77 : 2;
+            }
+            g_to_open.push_back(p);
+        }
         else if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
             puts("ez2edit [--root GAME] [--theme DIR] [--config-dir DIR] [PATH...]\n"
-                 "        [--frames N --shot OUT.bmp]");
+                 "        [--frames N --shot OUT.bmp] [--play [--zoom PCT] --stats [--seconds S]]");
             return 0;
         } else if (argv[i][0] == '-') {
             fprintf(stderr, "ez2edit: unknown option %s\n", argv[i]);
@@ -261,6 +304,7 @@ int main(int argc, char **argv)
     }
     SDL_Window *win = static_cast<SDL_Window *>(ezPlatformWindow());
     SDL_SetWindowResizable(win, true);
+    g_refresh_hz = ezDisplayRefreshHz();
     ezPlatformSetQuitKeys(0, 0);            /* Escape closes a popup here */
     apply_project(win);
 
@@ -285,14 +329,32 @@ int main(int argc, char **argv)
     ImGui_ImplSDL3_InitForOpenGL(win, ezPlatformGLContext());
     ImGui_ImplOpenGL3_Init("#version 330");
     ezPlatformSetEventHook(event_hook, nullptr);
-    g_preview = ezCanvasTargetNew();
+    for (const std::string &p : g_to_open)
+        open_clip(p.c_str());
+    if (!editor().docs.empty()) {
+        /* the first clip named is the one shown, and the one --play plays */
+        Editor &ed = editor();
+        ed.cur = ed.select = 0;
+        ClipView *v = ed.docs[0].get();
+        if (start_zoom > 0.0f) {
+            v->fit = false;
+            v->zoom = start_zoom;
+        }
+        if (start_layer >= 0)
+            v->layer = start_layer;
+        if (start_frame >= 0)
+            set_frame(v, start_frame);
+        if (start_playing)
+            play(v, true);
+    }
 
     bool quit = false;
     int done = 0;
+    const uint64_t t_start = SDL_GetTicksNS();
     g_quiet_frames = 3;
     while (!quit) {
         /* nothing moving and nothing arrived: sleep on the queue */
-        if (frames < 0 && !g_show_times && g_quiet_frames <= 0)
+        if (frames < 0 && seconds <= 0 && !g_show_times && g_quiet_frames <= 0)
             SDL_WaitEventTimeout(nullptr, 500);
         ezBeginFrame();                      /* pumps (hook -> ImGui) and clears */
         if (ezPlatformQuitRequested())
@@ -301,8 +363,11 @@ int main(int argc, char **argv)
             g_quiet_frames--;
         {
             Uint64 now = SDL_GetTicksNS();
-            if (g_last_ns)
+            if (g_last_ns) {
                 g_times[g_times_at] = (float)((now - g_last_ns) / 1e6);
+                if (stats && done >= 30)
+                    g_stats.push_back(g_times[g_times_at]);
+            }
             g_times_at = (g_times_at + 1) % 240;
             g_last_ns = now;
         }
@@ -314,7 +379,12 @@ int main(int argc, char **argv)
                 g_picked_root.clear();
                 apply_project(win);
             }
+            for (const std::string &p : g_picked_clips)
+                open_clip(p.c_str());
+            g_picked_clips.clear();
         }
+        if (transport_tick())
+            g_quiet_frames = 2;                /* playing: draw every refresh */
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
@@ -323,6 +393,11 @@ int main(int argc, char **argv)
             g_show_times = !g_show_times;
         if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Q, ImGuiInputFlags_RouteGlobal))
             quit = true;
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_O, ImGuiInputFlags_RouteGlobal))
+            open_dialog(win);
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_W, ImGuiInputFlags_RouteGlobal))
+            close_doc(editor().cur);
+        transport_keys();
 
         menu_bar(win, &quit);
         {
@@ -334,7 +409,7 @@ int main(int argc, char **argv)
             }
             ImGui::DockSpaceOverViewport(dock, vp);
         }
-        panels();
+        panels(win);
         if (g_show_times)
             frame_times();
         if (g_show_demo)
@@ -352,6 +427,8 @@ int main(int argc, char **argv)
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
         ezEndFrame();
         done++;
+        if (seconds > 0 && (SDL_GetTicksNS() - t_start) / 1e9 >= seconds)
+            quit = true;
         if (frames >= 0 && done >= frames) {
             if (shot)
                 printf("ez2edit: shot %s %s\n", shot, ezScreenShot(shot) ? "written" : "FAILED");
@@ -360,12 +437,31 @@ int main(int argc, char **argv)
         ezPresent();
     }
 
-    ezCanvasTargetFree(g_preview);
+    editor().docs.clear();                   /* their targets and clips, while GL is up */
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();                 /* writes the layout */
     ezPlatformShutdown();
     printf("ez2edit: %d frames%s%s\n", done, g_ini_path.empty() ? "" : ", layout in ",
            g_ini_path.c_str());
+    if (stats && !g_stats.empty()) {
+        /* a MISSED REFRESH is an interval over one and a half of the
+         * display's: under vsync a frame on time is one period, a late one
+         * two */
+        double sum = 0, hz = g_refresh_hz > 0 ? g_refresh_hz : 60.0, period = 1000.0 / hz;
+        float worst = 0;
+        int missed = 0, over = 0;
+        for (float t : g_stats) {
+            sum += t;
+            if (t > worst) worst = t;
+            if (t > period * 1.5)
+                missed++;
+            if (t > 1000.0f / 60.0f)            /* longer than a 60 fps clip frame */
+                over++;
+        }
+        printf("ez2edit: stats %zu frames at %.0f Hz (%.2f ms), mean %.2f ms, worst %.2f ms, "
+               "%d missed a refresh, %d over 16.7 ms\n", g_stats.size(), hz, period,
+               sum / g_stats.size(), worst, missed, over);
+    }
     return 0;
 }

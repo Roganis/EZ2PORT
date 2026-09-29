@@ -174,6 +174,10 @@ unsigned int    ezCanvasTargetGL(const EzCanvasTarget *t);
  * window's - drivers differ on which that is, so ezPlatformInit measures
  * it once. ezScreenShot inside a pass gives a top-down picture either way. */
 int             ezCanvasTargetTopDown(void);
+/* NEW. How the target's texture is SHOWN when scaled (it is drawn exactly
+ * either way): 0 nearest (the default - the pixels as they are), 1 linear.
+ * Kept across Begin/End and resizes. */
+void            ezCanvasTargetFilter(EzCanvasTarget *t, int linear);
 
 /* ---- the canvas, and anchors --------------------------------------------
  * NEW, and the port's answer to the `Wide` key the original never used. See
