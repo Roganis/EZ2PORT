@@ -19,7 +19,7 @@ parity with; its status table stays the record of the browser editor.
 | step | state |
 |---|---|
 | P. port-side prerequisites (P1-P6) | DONE 2026-09-29 (tests/test_canvastarget.c, test_clipmem.c, test_tween.c, test_abm.c) |
-| 0. the shell | TODO |
+| 0. the shell | DONE 2026-09-29 but the UI font and the Windows shortcut (tests: editor_project, ez2edit_shell) |
 | 1. clip viewer | TODO |
 | 2. clip editing, parity with clip.html | TODO |
 | 3. textures and drops | TODO |
@@ -305,6 +305,35 @@ the file agree; a scene's quads name the record that drew them
   plot, the worst one named. It is the acceptance test for every step.
 * `ez2edit.desktop` and a Windows shortcut from `./ez2edit.sh --install`,
   replacing `clipedit.sh --install`.
+
+*As built (2026-09-29):* Dear ImGui v1.92.9b-docking under
+`third_party/imgui/` (the core, the demo, the SDL3 and OpenGL3 backends;
+`VERSION` has the archive's sha256; ATTRIBUTION.md), built as an `imgui`
+library with its warnings off. `tools/ez2edit/main.cpp` is the shell:
+ezPlatformInit's window made resizable, quit keys off, the P1 hook feeding
+ImGui_ImplSDL3_ProcessEvent; the frame is ezBeginFrame (pump + clear) /
+ImGui / ezEndFrame / ezPresent, the output rect set to the whole window
+so `--shot` shoots the editor; it sleeps in SDL_WaitEventTimeout when
+nothing moved for three frames. The dock space is built by DockBuilder
+when the ini has none (and by View > Reset layout); the layout lives in
+`<config>/ez2edit.ini`. Project > Game root... (SDL's folder dialog,
+answered on its own thread) and Project > Theme (the themes folder,
+newest first) switch the project; the title bar names both. Ctrl+Shift+F
+is the frame-time plot (the loop draws continuously while it is open),
+Ctrl+Q quits, View > ImGui demo is the widget reference. The Preview
+panel already draws the port's canvas into an offscreen target (P2) and
+shows it the way `ezCanvasTargetTopDown` says. `tools/ez2edit/core/
+project.[ch]` is clipedit.sh's root-and-theme rules in C (plus
+`EZ2_THEME` from ez2port.conf, which the shell script read too);
+`editor_project` walks them in a scratch home. `ez2edit_shell` runs the
+editor headless for five frames in a scratch config folder, shoots it
+and saves the layout. `./ez2edit.sh` builds and runs it; `--install`
+writes `ez2edit.desktop`.
+*Not done:* the UI font - still ImGui's own; a regular weight and a CJK
+face are a download (third_party/fonts has only Roboto Bold and Fira Sans
+Light), so they wait for the owner's OK - and the Windows shortcut, which
+`--install` does not write yet. The display scale is applied at start
+(`SDL_GetWindowDisplayScale`); the user setting for it is not there yet.
 
 ## 1. Clip viewer (read-only)
 

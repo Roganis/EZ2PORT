@@ -1,0 +1,11 @@
+Dear ImGui v1.92.9b-docking (docking branch), MIT licence - see LICENSE.txt.
+
+Source: https://github.com/ocornut/imgui/releases/tag/v1.92.9b-docking
+Archive: https://codeload.github.com/ocornut/imgui/tar.gz/refs/tags/v1.92.9b-docking
+  sha256 90ded916bd57db2e0e171b6b098940a47c6f5042725dcdc67fb19940ca8bfdcc
+Fetched 2026-09-29 for tools/ez2edit (EZ2EDIT-ROADMAP.md, owner decision A).
+
+Unmodified. Kept: the core (imgui*.cpp/h, imconfig.h, imstb_*.h), imgui_demo.cpp
+(ImGui::ShowDemoWindow, a reference while building panels), and the SDL3 and
+OpenGL3 backends. Left out: docs, examples, misc, every other backend.
+To update: replace these files from a newer -docking tag and edit this file.
