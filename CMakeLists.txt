@@ -355,6 +355,17 @@ if(SDL3_FOUND)
     PASS_REGULAR_EXPRESSION "PASSED|SKIP"
     FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 
+  # The editor's seams (EZ2EDIT-ROADMAP.md P1, P2): the event hook, and an
+  # offscreen canvas that must be the window's picture pixel for pixel.
+  add_executable(test_canvastarget tests/test_canvastarget.c)
+  target_link_libraries(test_canvastarget PRIVATE ez2platform_gl)
+  add_test(NAME canvas_target COMMAND test_canvastarget)
+  set_tests_properties(canvas_target PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy"
+    PASS_REGULAR_EXPRESSION "PASSED|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+
   # A voice is a LANE, not a sample - see the test's own header.
   add_executable(test_audiochannel tests/test_audiochannel.c)
   target_link_libraries(test_audiochannel PRIVATE ez2platform_gl)

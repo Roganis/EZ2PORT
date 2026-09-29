@@ -70,6 +70,21 @@ int  ezPlatformPump(void);
  * A caller that re-enters a screen after it returned - ez2play --start -
  * asks this, since the pump that saw the quit has already consumed it. */
 int  ezPlatformQuitRequested(void);
+/* NEW - the editor's view of the pump (EZ2EDIT-ROADMAP.md P1). The hook
+ * sees EVERY event the pump takes, first, as a `const SDL_Event *`, and
+ * returns 1 to consume it - the editor's UI wanted that key or click - or
+ * 0 to let the pump handle it as it always has. The quit and the window's
+ * own events are never consumed: the hook sees them and the pump still
+ * acts on them. Unset (the default, and always in ez2play) nothing changes. */
+typedef int (*EzEventHook)(const void *sdl_event, void *ctx);
+void ezPlatformSetEventHook(EzEventHook fn, void *ctx);
+/* NEW. Whether Escape quits and F12 toggles the inspector - both 1 by
+ * default. An editor turns both off: its Escape closes a popup. */
+void ezPlatformSetQuitKeys(int escape_quits, int f12_inspects);
+/* NEW. The SDL_Window and SDL_GLContext ezPlatformInit made, for an
+ * editor's UI to draw into the same window and context; 0 before init. */
+void *ezPlatformWindow(void);
+void *ezPlatformGLContext(void);
 /* THE DRAW LIST, for the theme editor's hit boxes (ez2play --shot-draws):
  * while enabled, every textured quad of the pass in progress is kept with
  * its texture's game path, the clip that drew it (ezDrawListTag, set by the
@@ -118,6 +133,27 @@ double ezPresentEtaMs(void);
  *
  * Pass 0 to letterbox the logical size into the window (the sane default). */
 void ezSetOutputRect(const int *leftTopRightBottom);
+
+/* NEW - an OFFSCREEN CANVAS (EZ2EDIT-ROADMAP.md P2). Between Begin and End
+ * every draw lands in a texture of w x h pixels instead of the window: the
+ * whole canvas mapped onto the whole target (no letterbox - the caller
+ * picks the aspect), under the same transform, anchors, combiners, blends
+ * and clip as the window, so the picture is the game's. Begin clears to
+ * black and clears the clip; End restores the window's output rect, clip
+ * and framebuffer, and makes the target opaque (the swap chain ignores
+ * framebuffer alpha, so the window shows the same pixels opaque - a UI
+ * that blends the texture must not see the draws' leftover alpha).
+ * ezScreenShot and ezFrameLuma inside a pass read the target. Passes do
+ * not nest; Begin while one is open returns 0. The texture is kept while
+ * the size stays, so a preview redrawn every frame allocates nothing.
+ * ezCanvasTargetGL is its GL texture name (an ImGui image), 0 before the
+ * first Begin. */
+typedef struct EzCanvasTarget EzCanvasTarget;
+EzCanvasTarget *ezCanvasTargetNew(void);
+void            ezCanvasTargetFree(EzCanvasTarget *t);
+int             ezCanvasTargetBegin(EzCanvasTarget *t, int w, int h);
+void            ezCanvasTargetEnd(void);
+unsigned int    ezCanvasTargetGL(const EzCanvasTarget *t);
 
 /* ---- the canvas, and anchors --------------------------------------------
  * NEW, and the port's answer to the `Wide` key the original never used. See

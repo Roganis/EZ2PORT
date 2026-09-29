@@ -18,7 +18,7 @@ parity with; its status table stays the record of the browser editor.
 
 | step | state |
 |---|---|
-| P. port-side prerequisites (P1-P6) | TODO |
+| P. port-side prerequisites (P1-P6) | P1, P2 DONE 2026-09-29 (tests/test_canvastarget.c); P3-P6 TODO |
 | 0. the shell | TODO |
 | 1. clip viewer | TODO |
 | 2. clip editing, parity with clip.html | TODO |
@@ -126,6 +126,11 @@ returns 1 to consume it (ImGui wants the keyboard or mouse), 0 to let the
 pump handle it as today. Plus `ezPlatformSetQuitKeys(int esc, int f12)` so
 the editor's Escape closes a popup rather than the program. The hook is
 unset in ez2play, so nothing changes there.
+*As built (2026-09-29):* platform.h `EzEventHook`,
+`ezPlatformSetEventHook`, `ezPlatformSetQuitKeys`, and
+`ezPlatformWindow` / `ezPlatformGLContext` (the `SDL_Window` and
+`SDL_GLContext` ImGui's backends init with). The hook sees every event,
+including the quit and the window's own; it can consume neither.
 
 **P2. An offscreen canvas.** There is no framebuffer object today; the
 game draws its 640x480 canvas straight into the window through the output
@@ -139,6 +144,21 @@ neighbouring frames into the same target at low alpha), a side-by-side
 "game / theme", and thumbnails (step 5).
 *Proof:* a ctest that draws a clip frame both ways (window vs target)
 and compares the pixels - identical, or the target is not the game.
+*As built (2026-09-29):* a target is an object, since the preview and the
+thumbnails each keep one - `ezCanvasTargetNew` / `Free`,
+`ezCanvasTargetBegin(t, w, h)` / `ezCanvasTargetEnd()`,
+`ezCanvasTargetGL(t)`. It works because every draw path already reads
+the output rect (`g_out_*`): Begin binds the FBO and sets the rect to the
+whole target, End puts the window's rect, clip and framebuffer back (a
+window resize during a pass updates the saved rect). The texture is
+NEAREST-filtered and made opaque at End. `canvas_target`
+(tests/test_canvastarget.c) draws fills, textured quads under two
+combiners and three blends, a clip, a line and text into the window and
+into a target, at 640x480 and at 1280x960: identical pixel for pixel, and
+the window after a pass equals the window before it. The 2x reference is
+a window CREATED at that size - SDL's offscreen driver keeps a resized
+window's GL surface at the old size. A real clip frame joins the test
+with P3, when a clip can be drawn from memory.
 
 **P3. A clip from memory.** `ez2_bga_clip_open` and
 `ez2_bga_clip_reload_from` take a PATH and parse the file (scene/bga.c
