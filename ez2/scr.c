@@ -223,6 +223,24 @@ void ez2_scr_free(ez2_scr *s)
     s->count = 0;
 }
 
+int ez2_scr_copy(const ez2_scr *src, ez2_scr *out)
+{
+    memset(out, 0, sizeof *out);
+    if (src == 0)
+        return EZ2_SCR_OK;
+    *out = *src;
+    out->events = 0;
+    out->count = 0;
+    if (src->count <= 0 || src->events == 0)
+        return EZ2_SCR_OK;
+    out->events = (ez2_scr_event *)malloc((size_t)src->count * sizeof *out->events);
+    if (out->events == 0)
+        return EZ2_SCR_ERR_MEM;
+    memcpy(out->events, src->events, (size_t)src->count * sizeof *out->events);
+    out->count = src->count;
+    return EZ2_SCR_OK;
+}
+
 int ez2_scr_parse(const unsigned char *data, size_t n, ez2_scr *out)
 {
     /* The JSON form (ez2/clipjson.h) - see ez2_str_parse. */

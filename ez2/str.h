@@ -129,6 +129,11 @@ int  ez2_str_cell(const ez2_str_layer *la, int frame, int count);
 /* Returns 0, or a negative ez2_str_err. Caller must ez2_str_free on success. */
 int  ez2_str_parse(const unsigned char *data, size_t n, ez2_str *out);
 void ez2_str_free(ez2_str *s);
+/* A deep copy - layers, texture names, rects and keys - into `out`, which
+ * the caller ez2_str_frees. An editor keeps its own clip and hands the
+ * player a copy (scene/bga.h ez2_bga_clip_open_str). Returns EZ2_STR_OK, or
+ * EZ2_STR_ERR_MEM with `out` left empty. */
+int  ez2_str_copy(const ez2_str *src, ez2_str *out);
 
 /* THE WRITER, AND IT WRITES v148 ONLY (MODDING.md section 5, decision 4).
  *

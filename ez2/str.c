@@ -188,6 +188,51 @@ void ez2_str_free(ez2_str *s)
     s->layer_count = 0;
 }
 
+int ez2_str_copy(const ez2_str *src, ez2_str *out)
+{
+    int i;
+
+    memset(out, 0, sizeof *out);
+    if (src == 0)
+        return EZ2_STR_OK;
+    *out = *src;
+    out->layers = 0;
+    out->layer_count = 0;
+    if (src->layer_count <= 0 || src->layers == 0)
+        return EZ2_STR_OK;
+    /* calloc'd, so ez2_str_free is safe on a half-made copy */
+    out->layers = (ez2_str_layer *)calloc((size_t)src->layer_count, sizeof *out->layers);
+    if (out->layers == 0)
+        return EZ2_STR_ERR_MEM;
+    out->layer_count = src->layer_count;
+    for (i = 0; i < src->layer_count; i++) {
+        const ez2_str_layer *a = &src->layers[i];
+        ez2_str_layer *b = &out->layers[i];
+
+        b->texture_count = a->texture_count;
+        b->key_count = a->key_count;
+        if (a->texture_count > 0 && a->textures) {
+            b->textures = (char (*)[EZ2_STR_NAME])malloc((size_t)a->texture_count * EZ2_STR_NAME);
+            if (b->textures == 0) goto fail;
+            memcpy(b->textures, a->textures, (size_t)a->texture_count * EZ2_STR_NAME);
+        }
+        if (a->texture_count > 0 && a->rects) {
+            b->rects = (ez2_str_rect *)malloc((size_t)a->texture_count * sizeof *b->rects);
+            if (b->rects == 0) goto fail;
+            memcpy(b->rects, a->rects, (size_t)a->texture_count * sizeof *b->rects);
+        }
+        if (a->key_count > 0 && a->keys) {
+            b->keys = (ez2_str_key *)malloc((size_t)a->key_count * sizeof *b->keys);
+            if (b->keys == 0) goto fail;
+            memcpy(b->keys, a->keys, (size_t)a->key_count * sizeof *b->keys);
+        }
+    }
+    return EZ2_STR_OK;
+fail:
+    ez2_str_free(out);
+    return EZ2_STR_ERR_MEM;
+}
+
 int ez2_str_parse(const unsigned char *data, size_t n, ez2_str *out)
 {
     /* The JSON form (ez2/clipjson.h): a text that opens with `{` and names

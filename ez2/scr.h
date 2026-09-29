@@ -191,6 +191,9 @@ typedef struct ez2_scr {
  * sections. */
 int  ez2_scr_parse(const unsigned char *data, size_t n, ez2_scr *out);
 void ez2_scr_free(ez2_scr *s);
+/* A deep copy into `out`, which the caller ez2_scr_frees. Returns
+ * EZ2_SCR_OK, or EZ2_SCR_ERR_MEM with `out` left empty. */
+int  ez2_scr_copy(const ez2_scr *src, ez2_scr *out);
 
 /* THE WRITER. `ez2_scr_encode` lays the scene out as a SCR0 (or, if
  * `is_vcqf`, a VCQF) file in a malloc'd buffer the caller frees;

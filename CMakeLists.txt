@@ -366,6 +366,20 @@ if(SDL3_FOUND)
     PASS_REGULAR_EXPRESSION "PASSED|SKIP"
     FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 
+  # A clip and a scene from memory draw what their files draw (P3), and a
+  # real clip is the same in a target as in the window. Needs the game.
+  add_executable(test_clipmem tests/test_clipmem.c)
+  target_link_libraries(test_clipmem PRIVATE ez2scene ez2platform_gl ez2core m)
+  if(FFMPEG_FOUND)
+    target_link_libraries(test_clipmem PRIVATE ez2media)
+  endif()
+  add_test(NAME clip_memory COMMAND test_clipmem)
+  set_tests_properties(clip_memory PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "PASSED|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+
   # A voice is a LANE, not a sample - see the test's own header.
   add_executable(test_audiochannel tests/test_audiochannel.c)
   target_link_libraries(test_audiochannel PRIVATE ez2platform_gl)

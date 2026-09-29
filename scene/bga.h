@@ -39,6 +39,12 @@ int  ez2_bga_open(const char *root, const char *song, ez2_bga **out);
  * no-BGA fallback plays (@0x401ae7: `Song\Common\<mode>\BG_Base.vce`, a clip
  * with no `.vcq` anywhere beside it). */
 int  ez2_bga_open_file(const char *scr_path, ez2_bga **out);
+/* NEW - a scene from memory, for the editor (EZ2EDIT-ROADMAP.md P3): `scr`
+ * is copied, and its clips resolve from the folder `scr_path` names exactly
+ * as if the scene had been opened from there (that file need not exist).
+ * An edit is a close and a fresh open; the clips come from their files. */
+struct ez2_scr;
+int  ez2_bga_open_scr(const struct ez2_scr *scr, const char *scr_path, ez2_bga **out);
 
 /* A FOLDER SEARCHED BEFORE THE SCENE'S OWN FOR EACH TEXTURE, so one shared
  * scene can be personalised per song without a copy of it: the original
@@ -170,6 +176,17 @@ void ez2_bga_clip_set_anchor(ez2_bga_clip *c, int anchor_plus_one);
  * re-pointed its role while the screen was up. The offset stays; 1 on
  * success, the old clip on failure. */
 int  ez2_bga_clip_reload_from(ez2_bga_clip *c, const char *str_path);
+/* NEW - a clip from memory, for the editor (EZ2EDIT-ROADMAP.md P3), so an
+ * edit never goes through a scratch file. `s` is copied; `path` is the file
+ * the clip stands for (it need not exist) - its textures resolve from that
+ * folder, through the theme list, exactly as ez2_bga_clip_open(path) would.
+ * The inspector does not list or hot-reload a clip from memory.
+ * reload_str swaps a new copy in under the same handle, keeping the
+ * textures whose cells did not change, and replays from frame 0, as the
+ * file reload does; 0 leaves the clip as it was. */
+struct ez2_str;
+ez2_bga_clip *ez2_bga_clip_open_str(const struct ez2_str *s, const char *path);
+int  ez2_bga_clip_reload_str(ez2_bga_clip *c, const struct ez2_str *s);
 /* POSITIONS FOR THE TEXTURES INSIDE CLIPS. A hook the screens install
  * (tools/ez2play/screens.c): asked with the path of every texture a clip
  * loads, it answers a theme's x / y for that texture's role, which then
