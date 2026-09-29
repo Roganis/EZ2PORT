@@ -18,6 +18,12 @@
  * And the scene in EZ2_SCR from its file and from its struct at three
  * times: identical.
  *
+ * And the draw list in memory (P6): a pass's quads read back with
+ * ezDrawListGet, the same whether the pass went to the window or to a
+ * target (the corners are canvas pixels, never the flipped target's), the
+ * same as ezDrawListWrite's file, and tagged with the clip - or, in a
+ * scene, with the record (`scr:SECTION:RECORD:NAME`) - that drew them.
+ *
  * Needs the game (EZ2_ROOT, EZ2_STR, EZ2_SCR); skips (77) without it under
  * EZ2_SKIP_IF_ABSENT, as the other bga tests do.
  */
@@ -272,6 +278,92 @@ static void test_scene(const char *path, EzCanvasTarget *t)
     ez2_scr_free(&scr);
 }
 
+/* the pass's notes, copied out (they last only until the next draw) */
+static int notes_of(EzDrawNote **copy)
+{
+    const EzDrawNote *d = 0;
+    int n = ezDrawListGet(&d);
+
+    *copy = 0;
+    if (n > 0) {
+        *copy = (EzDrawNote *)malloc((size_t)n * sizeof **copy);
+        memcpy(*copy, d, (size_t)n * sizeof **copy);
+    }
+    return n;
+}
+
+static void test_drawlist(const char *str_path, const char *scr_path, EzCanvasTarget *t)
+{
+    ez2_bga_clip *c = ez2_bga_clip_open(str_path);
+    ez2_bga *b = 0;
+    EzDrawNote *tn = 0, *wn = 0;
+    const EzDrawNote *d = 0;
+    char file[1100], line[1024];
+    FILE *f;
+    int nt, nw, i, lines = 0, tagged = 1, scr_tagged = 1, frame;
+
+    if (!c) {
+        check(0, "draw list: the clip opens");
+        return;
+    }
+    frame = ez2_bga_clip_frames(c) / 3;
+    ezDrawListEnable(1);
+
+    ezCanvasTargetBegin(t, 640, 480);
+    ezDrawListClear();
+    ez2_bga_clip_draw(c, frame);
+    nt = notes_of(&tn);
+    snprintf(file, sizeof file, "%s/draws.jsonl", g_dir);
+    check(ezDrawListWrite(file), "draw list: the pass writes as a file too");
+    ezCanvasTargetEnd();
+    ezDrawListClear();
+    check(ezDrawListGet(&d) == 0, "draw list: Clear empties it");
+
+    ezSetOutputRect(0);
+    ezFillRect(0, 0, 0, 0, 0xff000000);
+    ez2_bga_clip_draw(c, frame);
+    nw = notes_of(&wn);
+
+    printf("      frame %d: %d quads in the target, %d in the window\n", frame, nt, nw);
+    check(nt > 0, "draw list: a clip frame's quads are kept");
+    check(nt == nw && (nt == 0 || !memcmp(tn, wn, (size_t)nt * sizeof *tn)),
+          "draw list: the target's notes are the window's (canvas pixels, not the flip)");
+    for (i = 0; i < nt; i++)
+        if (!tn[i].tex[0] || !tn[i].clip[0] || strcmp(tn[i].clip, tn[0].clip) != 0)
+            tagged = 0;
+    check(tagged, "draw list: every quad names its texture and the clip");
+    if (nt > 0)
+        printf("      tagged \"%s\", first texture \"%s\"\n", tn[0].clip, tn[0].tex);
+    f = fopen(file, "r");
+    while (f && fgets(line, sizeof line, f))
+        lines++;
+    if (f)
+        fclose(f);
+    remove(file);
+    check(lines == nt, "draw list: Get and the file agree on the count");
+
+    if (ez2_bga_open_file(scr_path, &b) == EZ2_BGA_OK) {
+        EzDrawNote *sn = 0;
+        int ns;
+        ezCanvasTargetBegin(t, 640, 480);
+        ezDrawListClear();
+        ez2_bga_draw(b, 20.0);
+        ns = notes_of(&sn);
+        ezCanvasTargetEnd();
+        for (i = 0; i < ns; i++)
+            if (strncmp(sn[i].clip, "scr:", 4) != 0)
+                scr_tagged = 0;
+        printf("      scene at 20 s: %d quads%s%s\n", ns, ns ? ", first from " : "", ns ? sn[0].clip : "");
+        check(ns > 0 && scr_tagged, "draw list: a scene's quads name the record that drew them");
+        free(sn);
+        ez2_bga_close(b);
+    }
+    ezDrawListEnable(0);
+    free(tn);
+    free(wn);
+    ez2_bga_clip_free(c);
+}
+
 int main(void)
 {
     const char *root = getenv("EZ2_ROOT"), *str = getenv("EZ2_STR");
@@ -294,6 +386,7 @@ int main(void)
     t = ezCanvasTargetNew();
     test_clip(str, t);
     test_scene(scr, t);
+    test_drawlist(str, scr, t);
     ezCanvasTargetFree(t);
 
     SDL_RemovePath(g_dir);

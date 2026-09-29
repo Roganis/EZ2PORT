@@ -94,6 +94,20 @@ void *ezPlatformGLContext(void);
 void ezDrawListEnable(int on);
 void ezDrawListTag(const char *game_path);
 int  ezDrawListWrite(const char *path);
+/* NEW - the same pass in memory, for the editor (EZ2EDIT-ROADMAP.md P6):
+ * the count of textured quads kept, and `*out` pointed at them - valid
+ * until the next draw, clear or frame. `xy` is the four corners in canvas
+ * pixels as the draw was given them, whatever the output (a window, or an
+ * offscreen target either way round). Clear starts a new pass without
+ * ezBeginFrame, so an editor drawing several targets in one frame can read
+ * each one's boxes on its own. */
+typedef struct EzDrawNote {
+    char  tex[160];     /* the texture's game path */
+    char  clip[160];    /* the clip that drew it (ezDrawListTag), or "" */
+    float xy[8];
+} EzDrawNote;
+int  ezDrawListGet(const EzDrawNote **out);
+void ezDrawListClear(void);
 
 /* ---- time --------------------------------------------------------------- */
 /* Milliseconds since start. Replaces timeGetTime, which the original calls

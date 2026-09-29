@@ -1903,11 +1903,7 @@ static void argb_floats(unsigned int argb, float *r, float *g, float *b, float *
 /* THE DRAW LIST (platform.h ezDrawListEnable): the textured quads of the
  * pass in progress, for the theme editor's hit boxes. Kept beside the
  * oracle's record, which sees the same draws. */
-typedef struct {
-    char  tex[160];
-    char  clip[160];
-    float xy[8];
-} DrawNote;
+typedef EzDrawNote DrawNote;    /* platform.h - the editor reads them as they are */
 static int       g_dl_on;
 static DrawNote *g_dl;
 static int       g_dl_n, g_dl_cap;
@@ -1916,6 +1912,18 @@ static char      g_dl_tag[160];
 static void ez_drawlist_begin(void)
 {
     g_dl_n = 0;
+}
+
+void ezDrawListClear(void)
+{
+    g_dl_n = 0;
+}
+
+int ezDrawListGet(const EzDrawNote **out)
+{
+    if (out)
+        *out = g_dl;
+    return g_dl_n;
 }
 
 void ezDrawListEnable(int on)
