@@ -237,6 +237,19 @@ three clips (+1 key per layer, rows drawn on different frames); and
 present in the owner's own themes - TEST's title loop (layer 0), test2's
 logo and title loop (layers 0 and 1); moon is clean. ez2edit cannot do
 this. `test_tween A.str B.str` compares two clips' playback.
+*Fixed in clip.html (2026-09-29):* `deltaOf` no longer creates a delta
+(`ensureDelta` does, for an edit that needs one - tween on, a cell
+animation), load marks only LINEAR keys as tweened and does not re-sort,
+`sortKeys` is stable and keeps unpaired keys in place, `retween` touches
+only LINEAR keys, and Save writes the document as it is. Run under node
+over the whole library, load + Save leaves 10,219 clips byte-identical and
+374 differing only by `-0` written as `0` (JSON.stringify's), 0 playing
+differently - against 10,551 before. And "add a key" samples the row the
+way the player accumulates it (every channel it adds, uv1 included, in
+float32 frame by frame, unclamped, with the cell animation) and copies the
+delta in force, so a key added mid-move no longer stops or shifts it: on
+4,228 layers, 1,051 of 1,060 clips play bit-exact, the other 9 all
+ping-pong cells (anim 5 restarts its fold at a new key, as in C).
 
 **P5. A 32-bit .abm writer in C.** C has `ez2_abm_write` (24-bit) and
 `ez2_dds_write`; the 32-bit writer (varying alpha) lives only in Python
