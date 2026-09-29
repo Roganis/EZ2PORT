@@ -965,6 +965,7 @@ void ezSetOutputRect(const int *ltrb)
 struct EzCanvasTarget {
     GLuint fbo, tex;
     int    w, h;
+    int    linear;          /* ezCanvasTargetFilter */
 };
 
 static EzCanvasTarget *g_target;          /* the pass in progress, or 0 */
@@ -991,6 +992,18 @@ unsigned int ezCanvasTargetGL(const EzCanvasTarget *t)
     return t ? t->tex : 0;
 }
 
+void ezCanvasTargetFilter(EzCanvasTarget *t, int linear)
+{
+    if (!t || t->linear == !!linear)
+        return;
+    t->linear = !!linear;
+    if (t->tex) {
+        glBindTexture(GL_TEXTURE_2D, t->tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, t->linear ? GL_LINEAR : GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, t->linear ? GL_LINEAR : GL_NEAREST);
+    }
+}
+
 int ezCanvasTargetTopDown(void)
 {
     return g_target_flip;
@@ -1005,8 +1018,8 @@ int ezCanvasTargetBegin(EzCanvasTarget *t, int w, int h)
             glGenTextures(1, &t->tex);
         glBindTexture(GL_TEXTURE_2D, t->tex);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, t->linear ? GL_LINEAR : GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, t->linear ? GL_LINEAR : GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         if (!t->fbo)
