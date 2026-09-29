@@ -674,6 +674,22 @@ ez2_core_test(test_strscrwrite str_scr_write)
 # the writer converts to v148 by decision and the headerless scenes are
 # listed, not failed. Needs the game, so it skips itself (77) when EZ2_ROOT
 # is unset; the tool reads the root from the environment as ez2judge does.
+# THE EDITOR'S CORE (EZ2EDIT-ROADMAP.md): documents, the keyframe model and
+# the command stack, in C with no ImGui and no window, so ctest can drive
+# them headless. The panels (C++, ImGui) link it; nothing else does.
+add_library(ez2editcore STATIC tools/ez2edit/core/tween.c)
+target_link_libraries(ez2editcore PUBLIC ez2core m)
+
+# P4: the keyframe model against the engine's player, over the library.
+add_executable(test_tween tests/test_tween.c)
+target_link_libraries(test_tween PRIVATE ez2editcore)
+add_test(NAME tween_model COMMAND test_tween)
+set_tests_properties(tween_model PROPERTIES
+  SKIP_RETURN_CODE 77
+  ENVIRONMENT "EZ2_SKIP_IF_ABSENT=1"
+  PASS_REGULAR_EXPRESSION "PASSED|SKIP"
+  FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+
 add_test(NAME str_scr_roundtrip COMMAND ez2roundtrip)
 set_tests_properties(str_scr_roundtrip PROPERTIES
   SKIP_RETURN_CODE 77
