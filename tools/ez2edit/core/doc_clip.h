@@ -66,6 +66,26 @@ int  ez2_doc_clip_redo(ez2_doc_clip *d);
 /* after a successful ez2_io_save */
 void ez2_doc_clip_saved(ez2_doc_clip *d);
 
+/* ---- textures (step 3) ---- */
+
+/* The file layer texture `name` draws from, found as the clip player finds
+ * it (scene/bga.c section_load_step): beside the clip, the .abm spelling of
+ * a .bmp name, then the same relative place under the game root through
+ * the themes. 0 when it is nowhere. */
+int  ez2_doc_clip_texture_file(const ez2_doc_clip *d, const char *name, char *out, size_t n);
+/* Where a new texture of this clip is written: the theme's folder at the
+ * clip's game path (<theme>/<dir of game path>), or beside a clip outside
+ * the tree. */
+void ez2_doc_clip_texture_dir(const ez2_doc_clip *d, const char *theme, char *out, size_t n);
+/* The pictures in the clip's folder, the game's and the theme's (a name in
+ * both is listed once, as the theme's): names[i], theme[i] = 1 when the
+ * theme holds it. Sorted by name. Returns how many. */
+int  ez2_doc_clip_folder(const ez2_doc_clip *d, const char *root, const char *theme,
+                         char (*names)[128], int *theme_flags, int max);
+/* The player remade from scratch - every texture read again - after a
+ * texture file changed on disk (a refresh keeps textures by name). */
+int  ez2_doc_clip_reopen(ez2_doc_clip *d);
+
 /* The label a tab shows: the file name, "*" when dirty. */
 const char *ez2_doc_clip_name(const ez2_doc_clip *d);
 

@@ -410,7 +410,8 @@ if(SDL3_FOUND)
   add_executable(ez2edit tools/ez2edit/main.cpp
     tools/ez2edit/ui/documents.cpp tools/ez2edit/ui/preview.cpp
     tools/ez2edit/ui/timeline.cpp tools/ez2edit/ui/props.cpp
-    tools/ez2edit/ui/edits.cpp tools/ez2edit/ui/script.cpp)
+    tools/ez2edit/ui/edits.cpp tools/ez2edit/ui/script.cpp
+    tools/ez2edit/ui/textures.cpp)
   target_link_libraries(ez2edit PRIVATE ez2editcore ez2scene ez2platform_gl ez2core imgui m)
   if(FFMPEG_FOUND)
     target_link_libraries(ez2edit PRIVATE ez2media)
@@ -454,6 +455,23 @@ if(SDL3_FOUND)
     FIXTURES_REQUIRED ez2edit_step2
     SKIP_RETURN_CODE 77
     ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step2/cfg;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window")
+
+  # step 3, scripted: pictures replaced (the canvas checked pixel by pixel),
+  # dropped as a new layer and a new texture, a flipbook, saved
+  add_test(NAME ez2edit_step3_clean
+           COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step3)
+  set_tests_properties(ez2edit_step3_clean PROPERTIES FIXTURES_SETUP ez2edit_step3)
+  add_test(NAME ez2edit_step3
+           COMMAND ez2edit --config-dir ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step3/cfg
+                   --theme ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step3/theme
+                   --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/ez2edit/step3.ezs
+                   "bg\\Complex\\b3.str")
+  set_tests_properties(ez2edit_step3 PROPERTIES
+    FIXTURES_REQUIRED ez2edit_step3
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step3/cfg;EZ2_SKIP_IF_ABSENT=1"
     PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
     FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window")
 
@@ -758,8 +776,14 @@ ez2_core_test(test_strscrwrite str_scr_write)
 # them headless. The panels (C++, ImGui) link it; nothing else does.
 add_library(ez2editcore STATIC tools/ez2edit/core/tween.c tools/ez2edit/core/project.c
                         tools/ez2edit/core/doc_clip.c tools/ez2edit/core/cmd.c
-                        tools/ez2edit/core/edit.c tools/ez2edit/core/io.c)
+                        tools/ez2edit/core/edit.c tools/ez2edit/core/io.c
+                        tools/ez2edit/core/picture.c)
 target_link_libraries(ez2editcore PUBLIC ez2core m)
+# a dropped PNG / JPEG / video frame is read through ffmpeg when the build has it
+if(FFMPEG_FOUND)
+  target_link_libraries(ez2editcore PUBLIC ez2media)
+  target_compile_definitions(ez2editcore PRIVATE EZ2_HAVE_VIDEO=1)
+endif()
 
 # P4: the keyframe model against the engine's player, over the library.
 add_executable(test_tween tests/test_tween.c)
@@ -780,6 +804,14 @@ set_tests_properties(editor_edits PROPERTIES
   SKIP_RETURN_CODE 77
   ENVIRONMENT "EZ2_SKIP_IF_ABSENT=1"
   PASS_REGULAR_EXPRESSION "PASSED|SKIP"
+  FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+
+# Step 3: a dropped picture made a game texture - depths, fits, PNG in.
+add_executable(test_picture tests/test_picture.c)
+target_link_libraries(test_picture PRIVATE ez2editcore)
+add_test(NAME editor_picture COMMAND test_picture ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(editor_picture PROPERTIES
+  PASS_REGULAR_EXPRESSION "PASSED"
   FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 
 add_executable(test_project tests/test_project.c)

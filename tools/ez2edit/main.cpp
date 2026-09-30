@@ -105,12 +105,25 @@ void apply_project(SDL_Window *w)
 }
 
 bool g_close_asked = false;             /* the window's close button */
+/* a drop in progress: SDL sends BEGIN, a FILE per file, then COMPLETE */
+std::vector<std::string> g_drop_files;
+ImVec2 g_drop_at;
 
 int event_hook(const void *ev, void *)
 {
     const SDL_Event *e = static_cast<const SDL_Event *>(ev);
     if (e->type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
         g_close_asked = true;
+    if (e->type == SDL_EVENT_DROP_BEGIN)
+        g_drop_files.clear();
+    if (e->type == SDL_EVENT_DROP_FILE && e->drop.data) {
+        g_drop_files.push_back(e->drop.data);
+        g_drop_at = ImVec2(e->drop.x, e->drop.y);
+    }
+    if (e->type == SDL_EVENT_DROP_COMPLETE && !g_drop_files.empty()) {
+        queue_import(g_drop_files, true, g_drop_at);
+        g_drop_files.clear();
+    }
     ImGui_ImplSDL3_ProcessEvent(e);
     g_quiet_frames = 3;                     /* hover, release and settle */
     return 1;                               /* the editor takes no game input */
@@ -167,6 +180,8 @@ void menu_bar(SDL_Window *w, bool *quit)
     if (ImGui::BeginMenu("File")) {
         if (ImGui::MenuItem("Open clip...", "Ctrl+O"))
             open_dialog(w);
+        if (ImGui::MenuItem("Add picture...", nullptr, false, cv != nullptr))
+            add_picture_dialog();
         if (ImGui::MenuItem("Save", "Ctrl+S", false, cv != nullptr))
             save_doc(cv);
         if (ImGui::MenuItem("Export .str", "Ctrl+E", false, cv != nullptr))
@@ -439,6 +454,7 @@ int main(int argc, char **argv)
         edit_keys();
         transport_keys();
 
+        imports_frame();                   /* drops and picks: pictures, or clips to open */
         menu_bar(win, &quit);
         {
             const ImGuiViewport *vp = ImGui::GetMainViewport();

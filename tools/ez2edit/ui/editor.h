@@ -142,6 +142,16 @@ std::vector<std::pair<std::string, std::string>> screens_using(ClipView *v);
 void launch_screen(const std::string &name);
 void stop_launched();
 
+/* ---- ui/textures.cpp: textures and dropped pictures ---- */
+void texture_panel(ClipView *v, int L);
+/* files dropped (window pixels where) or picked: handled next frame */
+void queue_import(const std::vector<std::string> &files, bool have_at, ImVec2 window_at);
+/* decision: 0 ask when the layer already draws a texture, 1 add, 2 replace (fit: ez2_fit) */
+void import_now(const std::vector<std::string> &files, int decision, int fit, bool have_at, ImVec2 window_at);
+void imports_frame();
+void import_modal();
+void add_picture_dialog();
+
 /* ---- ui/script.cpp: ez2edit --script ---- */
 bool script_load(const char *path);
 bool script_active();

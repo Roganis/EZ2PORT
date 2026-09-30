@@ -289,6 +289,9 @@ void       ezTextureOffset(const EzTexture *t, float *x, float *y);
 void       ezTextureUV(const EzTexture *t, float *u0, float *v0,
                        float *u1, float *v1);
 const char *ezTextureName(const EzTexture *t);   /* the game path it was loaded as */
+/* NEW - the GL texture name, for an editor's thumbnail (an atlas piece
+ * gives its sheet's; ezTextureUV says which part). 0 for none. */
+unsigned int ezTextureGL(const EzTexture *t);
 void       ezTextureUpdate(EzTexture *t, const void *rgba);
 
 /* ---- drawing -------------------------------------------------------------
