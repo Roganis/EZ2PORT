@@ -26,6 +26,7 @@ typedef float         GLfloat;
 typedef char          GLchar;
 typedef ptrdiff_t     GLintptr;
 typedef ptrdiff_t     GLsizeiptr;
+typedef unsigned long long GLuint64;
 
 #define GL_FALSE            0
 #define GL_TRUE             1
@@ -94,6 +95,10 @@ typedef ptrdiff_t     GLsizeiptr;
 #define GL_UNPACK_IMAGE_HEIGHT 0x806E
 #define GL_PACK_ROW_LENGTH    0x0D02
 #define GL_FUNC_ADD         0x8006
+/* GPU timing (ezGpuTimer*) */
+#define GL_TIME_ELAPSED            0x88BF
+#define GL_QUERY_RESULT            0x8866
+#define GL_QUERY_RESULT_AVAILABLE  0x8867
 
 /* name, return type, parameter list */
 #define GL_FUNCS \
@@ -151,7 +156,13 @@ typedef ptrdiff_t     GLsizeiptr;
   X(glFramebufferTexture2D,  void,        (GLenum, GLenum, GLenum, GLuint, GLint)) \
   X(glCheckFramebufferStatus, GLenum,     (GLenum)) \
   X(glBindSampler,           void,        (GLuint, GLuint)) \
-  X(glBlendEquation,         void,        (GLenum))
+  X(glBlendEquation,         void,        (GLenum)) \
+  X(glGenQueries,            void,        (GLsizei, GLuint *)) \
+  X(glDeleteQueries,         void,        (GLsizei, const GLuint *)) \
+  X(glBeginQuery,            void,        (GLenum, GLuint)) \
+  X(glEndQuery,              void,        (GLenum)) \
+  X(glGetQueryObjectiv,      void,        (GLuint, GLenum, GLint *)) \
+  X(glGetQueryObjectui64v,   void,        (GLuint, GLenum, GLuint64 *))
 
 #define X(name, ret, args) typedef ret (*PFN_##name) args; extern PFN_##name name;
 GL_FUNCS

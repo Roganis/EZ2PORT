@@ -23,14 +23,37 @@ static void *lib_open(const char *p)            { return dlopen(p, RTLD_NOW | RT
 static void *lib_sym(void *h, const char *n)    { return dlsym(h, n); }
 #endif
 
+/* THE FRAME BUDGET. What the scene may take of a frame, GPU and CPU
+ * together; over it for a while, the scene steps down a level. */
+enum {
+    LOAD_FULL,          /* full size, every frame */
+    LOAD_HALF_SIZE,     /* rendered at half width and height */
+    LOAD_HALF_RATE,     /* ... and every other frame, the last picture between */
+    LOAD_OFF            /* not drawn: the port draws its own field and BGA */
+};
+static const char *const load_name[] = {
+    "full size", "half size", "half size, every other frame", "off"
+};
+
 struct ez2_scene {
     EzsScene  *scene;
-    EzTexture *tex;
+    EzTexture *tex, *tex_half, *shown;
     int        w, h;
     int        failed;
+    /* the budget (see above) */
+    int        level;
+    double     budget_ms;       /* 0 = no governor */
+    double     ema_ms;          /* the cost, smoothed */
+    double     gpu_ms;          /* the newest GPU figure, -1 before any */
+    int        settle;          /* renders to ignore after a change */
+    int        over, under;     /* renders in a row over / well under */
+    unsigned   frame;
+    float      pending_dt;      /* time of the frames a half rate skipped */
+    EzGpuTimer *timer;
     double     last_ms, sum_ms, window_ms, window_start;
     unsigned   count, window_count;
     unsigned   window_hits[EZS_HIT_KINDS];  /* EZ2_SCENE_TIMES */
+    unsigned   window_bursts;
     float      last_combo, last_gauge;
 };
 
@@ -128,7 +151,19 @@ ez2_scene *ez2_scene_open(const char *spec, int w, int h)
     s->scene = sc;
     s->w = w;
     s->h = h;
-    ezLogf("scene: %s at %dx%d\n", spec, w, h);
+    s->shown = s->tex;
+    s->timer = ezGpuTimerNew();
+    s->gpu_ms = -1.0;
+    s->settle = 90;            /* the first frames compile the pipelines */
+    {
+        const char *e = getenv("EZ2_SCENE_BUDGET_MS");
+        double hz = ezDisplayRefreshHz();
+
+        /* Half a frame of the display by default: 8.3 ms at 60 Hz. */
+        s->budget_ms = e && e[0] ? atof(e) : hz > 1.0 ? 500.0 / hz : 8.0;
+    }
+    ezLogf("scene: %s at %dx%d, budget %.2f ms a frame%s\n", spec, w, h,
+           s->budget_ms, s->budget_ms > 0 ? "" : " (no governor)");
     return s;
 }
 
@@ -144,17 +179,55 @@ void ez2_scene_close(ez2_scene *s)
         ezPlatformGLStateReset();
     }
     ezTextureFree(s->tex);
+    ezTextureFree(s->tex_half);
+    ezGpuTimerFree(s->timer);
     free(s);
+}
+
+/* One step of the governor after a render that cost `cost_ms`. */
+static void budget_step(ez2_scene *s, double cost_ms)
+{
+    double per_frame;
+
+    if (s->budget_ms <= 0.0)
+        return;
+    if (s->settle > 0) {
+        s->settle--;
+        s->ema_ms = cost_ms;
+        return;
+    }
+    s->ema_ms += (cost_ms - s->ema_ms) * 0.1;
+    /* at half rate a render's cost is spread over two frames */
+    per_frame = s->level >= LOAD_HALF_RATE ? s->ema_ms * 0.5 : s->ema_ms;
+    s->over = per_frame > s->budget_ms ? s->over + 1 : 0;
+    s->under = (per_frame < s->budget_ms * 0.4 && s->level > LOAD_FULL) ? s->under + 1 : 0;
+    if (s->over >= 60) {
+        s->level++;
+        ezLogf("scene: over budget (%.2f ms a frame, budget %.2f) - %s%s\n",
+               per_frame, s->budget_ms, load_name[s->level],
+               s->level == LOAD_OFF ? ": the port draws the field and the background again" : "");
+    } else if (s->under >= 600) {
+        s->level--;
+        ezLogf("scene: well under budget (%.2f ms a frame) - back to %s\n",
+               per_frame, load_name[s->level]);
+    } else {
+        return;
+    }
+    s->over = s->under = 0;
+    s->settle = 30;
 }
 
 int ez2_scene_draw(ez2_scene *s, const EzsClock *clock,
                    float x, float y, float w, float h)
 {
     static int times = -1;
+    EzsClock ck;
+    EzTexture *target;
+    int tw, th;
     double t0, t1;
     int rc;
 
-    if (!s || s->failed)
+    if (!s || s->failed || s->level >= LOAD_OFF)
         return 0;
     if (times < 0) {
         const char *e = getenv("EZ2_SCENE_TIMES");
@@ -164,11 +237,44 @@ int ez2_scene_draw(ez2_scene *s, const EzsClock *clock,
         if (times >= 2)
             g_finish = (void (*)(void))ezPlatformGLGetProc("glFinish");
     }
+    s->frame++;
+    ck = *clock;
+    if (s->level >= LOAD_HALF_RATE && (s->frame & 1)) {
+        /* Skipped: the last picture again, and its time is not lost - the
+         * next render's clock carries it (hits and bursts age by it). */
+        s->pending_dt += clock->dt_ms;
+        goto draw;
+    }
+    ck.dt_ms += s->pending_dt;
+    s->pending_dt = 0.0f;
+
+    tw = s->w;
+    th = s->h;
+    target = s->tex;
+    if (s->level >= LOAD_HALF_SIZE) {
+        tw = s->w / 2 > 8 ? s->w / 2 : 8;
+        th = s->h / 2 > 8 ? s->h / 2 : 8;
+        if (!s->tex_half) {
+            unsigned char *black = (unsigned char *)calloc((size_t)tw * (size_t)th, 4);
+
+            s->tex_half = black ? ezTextureFromPixels(black, tw, th) : 0;
+            free(black);
+        }
+        if (s->tex_half)
+            target = s->tex_half;
+        else {
+            tw = s->w;
+            th = s->h;
+        }
+    }
+
     if (g_finish)
         g_finish();
     t0 = ezTimeMsF();
-    g_api->set_clock(s->scene, clock);
-    rc = g_api->render(s->scene, ezTextureGL(s->tex), s->w, s->h);
+    g_api->set_clock(s->scene, &ck);
+    ezGpuTimerBegin(s->timer);
+    rc = g_api->render(s->scene, ezTextureGL(target), tw, th);
+    ezGpuTimerEnd(s->timer);
     if (g_finish)
         g_finish();
     ezPlatformGLStateReset();
@@ -178,9 +284,16 @@ int ez2_scene_draw(ez2_scene *s, const EzsClock *clock,
         s->failed = 1;
         return 0;
     }
+    s->shown = target;
     s->last_ms = t1 - t0;
     s->sum_ms += s->last_ms;
     s->count++;
+    s->gpu_ms = ezGpuTimerMs(s->timer);
+    /* The frame pays the thread's time and the GPU's (the GPU figure is a
+     * few frames old: the timer never waits for it). */
+    budget_step(s, s->last_ms + (s->gpu_ms > 0 ? s->gpu_ms : 0.0));
+    if (s->level >= LOAD_OFF)
+        return 0;
 
     if (times) {
         if (!s->window_count)
@@ -188,26 +301,30 @@ int ez2_scene_draw(ez2_scene *s, const EzsClock *clock,
         s->window_ms += s->last_ms;
         s->window_count++;
         if (t1 - s->window_start >= 2000.0) {
-            const unsigned *h = s->window_hits;
+            const unsigned *hh = s->window_hits;
 
-            ezLogf("scene: %u renders, mean %.2f ms%s - beat %.2f at %.1f bpm"
-                   " - hits K%u C%u G%u M%u F%u, combo %.0f, gauge %.2f\n",
+            ezLogf("scene: %u renders, mean %.2f ms%s, GPU %.2f ms, %s - beat %.2f at %.1f bpm"
+                   " - hits K%u C%u G%u M%u F%u, bursts %u, combo %.0f, gauge %.2f\n",
                    s->window_count, s->window_ms / s->window_count,
-                   g_finish ? " with the GPU" : "", clock->beat, clock->bpm,
-                   h[EZS_HIT_KOOL], h[EZS_HIT_COOL], h[EZS_HIT_GOOD],
-                   h[EZS_HIT_MISS], h[EZS_HIT_FAIL], s->last_combo, s->last_gauge);
+                   g_finish ? " with the GPU" : "", s->gpu_ms, load_name[s->level],
+                   clock->beat, clock->bpm,
+                   hh[EZS_HIT_KOOL], hh[EZS_HIT_COOL], hh[EZS_HIT_GOOD],
+                   hh[EZS_HIT_MISS], hh[EZS_HIT_FAIL], s->window_bursts,
+                   s->last_combo, s->last_gauge);
             s->window_ms = 0;
             s->window_count = 0;
             memset(s->window_hits, 0, sizeof s->window_hits);
+            s->window_bursts = 0;
         }
     }
 
+draw:
     /* A plain textured quad, set up the way every such draw is (the D3D
      * shape: the caller binds and picks the combiner), opaque. */
     ezSetCombiner(0);
-    ezBindTexture(0, s->tex);
+    ezBindTexture(0, s->shown);
     ezSetBlend(2, 1);                   /* ONE / ZERO: the picture is opaque */
-    ezDrawTex(s->tex, x, y, w, h, 0xffffffffu);
+    ezDrawTex(s->shown, x, y, w, h, 0xffffffffu);
     ezSetBlend(5, 6);
     ezBindTexture(0, 0);
     return 1;
@@ -215,7 +332,7 @@ int ez2_scene_draw(ez2_scene *s, const EzsClock *clock,
 
 void ez2_scene_signal(ez2_scene *s, unsigned id, float value)
 {
-    if (!s || s->failed)
+    if (!s || s->failed || s->level >= LOAD_OFF)
         return;
     if (id == EZS_SIG_COMBO_COUNT)
         s->last_combo = value;
@@ -226,7 +343,7 @@ void ez2_scene_signal(ez2_scene *s, unsigned id, float value)
 
 void ez2_scene_hit(ez2_scene *s, unsigned kind, int lane, double song_ms)
 {
-    if (!s || s->failed)
+    if (!s || s->failed || s->level >= LOAD_OFF)
         return;
     if (kind < EZS_HIT_KINDS)
         s->window_hits[kind]++;
@@ -236,11 +353,20 @@ void ez2_scene_hit(ez2_scene *s, unsigned kind, int lane, double song_ms)
 int ez2_scene_field(ez2_scene *s, const EzsNote *notes, int n,
                     const EzsLane *lanes, int lanes_n)
 {
-    if (!s || s->failed ||
+    if (!s || s->failed || s->level >= LOAD_OFF ||
         g_api->size < (uint32_t)(offsetof(EzsApi, set_field) + sizeof g_api->set_field))
         return 0;
     g_api->set_field(s->scene, notes, n, lanes, lanes_n);
     return 1;
+}
+
+void ez2_scene_note_judged(ez2_scene *s, int lane, unsigned kind)
+{
+    if (!s || s->failed || s->level >= LOAD_OFF ||
+        g_api->size < (uint32_t)(offsetof(EzsApi, note_judged) + sizeof g_api->note_judged))
+        return;
+    s->window_bursts++;
+    g_api->note_judged(s->scene, lane, kind);
 }
 
 double ez2_scene_last_ms(const ez2_scene *s)

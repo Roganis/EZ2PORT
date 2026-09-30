@@ -69,6 +69,9 @@ typedef struct EzsApi {
     /* appended (check `size`): this frame's notes and lanes */
     void      (*set_field)(EzsScene *, const EzsNote *notes, int32_t n,
                            const EzsLane *lanes, int32_t lanes_n);
+    /* appended: a note in `lane` was just judged `kind` (EZS_HIT_KOOL ..
+     * EZS_HIT_FAIL) - a burst on the judge line */
+    void      (*note_judged)(EzsScene *, int32_t lane, uint32_t kind);
 } EzsApi;
 
 /* The game, as live channels (SCENE-RENDERER.md step 2). A scene hears a

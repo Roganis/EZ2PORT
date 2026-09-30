@@ -41,6 +41,10 @@ void ez2_scene_hit(ez2_scene *s, unsigned kind, int lane, double song_ms);
 int  ez2_scene_field(ez2_scene *s, const EzsNote *notes, int n,
                      const EzsLane *lanes, int lanes_n);
 
+/* A note in `lane` was just judged `kind` (EZS_HIT_KOOL .. EZS_HIT_FAIL),
+ * for the scene's judgement bursts. Ignored by an older library. */
+void ez2_scene_note_judged(ez2_scene *s, int lane, unsigned kind);
+
 /* Milliseconds the last ez2_scene_draw spent in the library (for the
  * spike's measurements). EZ2_SCENE_TIMES=1 logs the mean every two seconds
  * with the scene's beat and tempo; =2 also waits for the GPU around each

@@ -18,7 +18,7 @@ existing plugin pipe is not this seam) and EZ2EDIT-ROADMAP.md step 7b
 | 0. exported loops as theme videos | not started (needs no code) |
 | 1. the spike: one scene behind the play screen | DONE 2026-09-30 on Linux and on Windows through wine, but the cabinet run (results below) |
 | 2. game signals | DONE 2026-09-30 (the upstream half, live channels, is local: not pushed or PR'd yet) |
-| 3. the play field as a scene | IN PROGRESS: the scene draws the field (2026-09-30); left: the frame budget, the second player, judgement bursts |
+| 3. the play field as a scene | IN PROGRESS: the scene draws the field, judgement bursts and the frame budget are done (2026-09-30); left: the second player |
 | 4. screens and menus | not started |
 | 5. authoring: game preview inside EZ2DEMOSCENE | not started |
 
@@ -477,9 +477,45 @@ MISS reactions.
   field was (left): lining the two up is the skin's call (or a theme's
   field anchor), not the mechanism's.
 
-**Left in step 3:** the frame budget (need 17), the second player's field
-(8; `EzsNote.player` is sent already, the streams are player one's),
-judgement bursts and per-lane hits (2: `hit` carries the lane already).
+**Judgement bursts (2026-09-30).** `scene_judged_send` compares every
+note's `judged` with last frame's (one byte a note, `g_scene_judged`) and
+reports each newly judged note with its lane and grade - `head_grade`,
+EZ2_J_NONE being a note that expired unhit, a MISS - through
+`note_judged` (appended to the table). No judgement site changes; a stray
+press (FAIL with no note) has no lane and no burst. EZ2SKIN keeps each
+for 0.35 s and places it on the judge line in its lane: `Bursts` (every
+note hit), `Kool bursts`, `Cool bursts`, `Good bursts`, `Miss bursts`; a
+burst grows from half size past full, then shrinks away. The highway demo
+pops a gold ring per hit, a red one per MISS. Live on `babydance`: one
+burst per note (2, 4, 7 a window as the combo grows 2, 6, 13), where the
+count-based KOOL hits merge a chord into one.
+
+**The frame budget (need 17, 2026-09-30)**, in scene/scenehost.c:
+
+* **The cost is measured, not guessed**: the thread's time around
+  `render`, plus the GPU's from a GL timer query (`ezGpuTimer*`, new in
+  the platform: four queries in flight, read when finished, never
+  waited on) - 0.42 ms GPU and ~0.6 ms CPU for the highway here.
+* **The budget** is half a frame of the display by default (500 /
+  `ezDisplayRefreshHz`: 8.3 ms at 60 Hz, 2.1 ms on this 240 Hz screen);
+  `EZ2_SCENE_BUDGET_MS` overrides it, 0 switches the governor off.
+* **Over it for 60 renders in a row** (a smoothed cost; the first 90
+  renders, which compile the scene's pipelines, and 30 after any change
+  are not judged), the scene steps down: half size -> half size every
+  other frame (the last picture shown between; the skipped time carried
+  to the next render so hits and bursts age right) -> off, when the port
+  draws its own field and BGA again. **Well under** (below 40 %) for 600
+  renders, it steps back up (not from off).
+* Measured: at the default budget the highway stays at full size. Forced
+  to 0.3 ms it stepped half size, half rate, off, and the shot shows the
+  port's own field and babydance's BGA back. At 0.95 ms it stepped once
+  to half size (GPU 0.42 -> 0.21 ms) and stayed there.
+* The Windows build (mingw, under wine) with the Windows library: the
+  same figures (GPU 0.42 ms, a burst a note, full size); check.sh 107/107
+  native, 103/103 under wine.
+
+**Left in step 3:** the second player's field (8; `EzsNote.player` is
+sent already, the streams are player one's).
 
 ### 4. Screens and menus
 
@@ -518,7 +554,7 @@ upstream is final (above), everything left lands in EZ2SKIN.
 | 14 | menu state as signals (selection, wheel scroll, flow timers) | - | fork |
 | 15 | DONE (step 2): `set_signal` / `hit` wired to 1-3, ids shared with ez2embed.h | no-ops | fork |
 | 16 | PARTLY (upstream's lazy pipelines: the library opens in 19 ms; a scene's own pipelines still compile on its first frames, in the ready count): pre-warming: open and bake during loading screens | ~200 ms open; bakes run live | fork |
-| 17 | a frame budget with levers | measured only (EZ2_SCENE_TIMES) | fork |
+| 17 | DONE (step 3): a frame budget with levers | measured only (EZ2_SCENE_TIMES) | fork |
 | 18 | hot reload of a project while the game runs | - | up |
 | 19 | theme packaging: `.ez2pack`, theme-relative paths, version gate | packs are unpacked on open | fork |
 | 20 | game preview in the editor from a recorded play | - | fork |

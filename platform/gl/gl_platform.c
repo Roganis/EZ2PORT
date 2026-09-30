@@ -2029,6 +2029,86 @@ void ezPlatformGLStateReset(void)
     bind_stages();
 }
 
+/* ---- GPU timing ---------------------------------------------------------- */
+
+#define GPU_TIMER_SLOTS 4
+
+struct EzGpuTimer {
+    GLuint q[GPU_TIMER_SLOTS];
+    int    pending[GPU_TIMER_SLOTS];   /* ended, result not read yet */
+    int    next, open;                 /* the slot to use; the one running + 1 */
+    double last_ms;
+};
+
+EzGpuTimer *ezGpuTimerNew(void)
+{
+    EzGpuTimer *t = (EzGpuTimer *)calloc(1, sizeof *t);
+
+    if (!t)
+        return 0;
+    glGenQueries(GPU_TIMER_SLOTS, t->q);
+    t->last_ms = -1.0;
+    return t;
+}
+
+void ezGpuTimerFree(EzGpuTimer *t)
+{
+    if (!t)
+        return;
+    glDeleteQueries(GPU_TIMER_SLOTS, t->q);
+    free(t);
+}
+
+/* Collect every finished query, oldest first, without waiting. */
+static void gpu_timer_poll(EzGpuTimer *t)
+{
+    int k;
+
+    for (k = 0; k < GPU_TIMER_SLOTS; k++) {
+        int i = (t->next + k) % GPU_TIMER_SLOTS;
+        GLint ready = 0;
+        GLuint64 ns = 0;
+
+        if (!t->pending[i])
+            continue;
+        glGetQueryObjectiv(t->q[i], GL_QUERY_RESULT_AVAILABLE, &ready);
+        if (!ready)
+            continue;
+        glGetQueryObjectui64v(t->q[i], GL_QUERY_RESULT, &ns);
+        t->pending[i] = 0;
+        t->last_ms = (double)ns / 1e6;
+    }
+}
+
+void ezGpuTimerBegin(EzGpuTimer *t)
+{
+    if (!t || t->open)
+        return;
+    gpu_timer_poll(t);
+    if (t->pending[t->next])
+        return;                          /* all in flight: skip this one */
+    glBeginQuery(GL_TIME_ELAPSED, t->q[t->next]);
+    t->open = t->next + 1;
+}
+
+void ezGpuTimerEnd(EzGpuTimer *t)
+{
+    if (!t || !t->open)
+        return;
+    glEndQuery(GL_TIME_ELAPSED);
+    t->pending[t->open - 1] = 1;
+    t->next = t->open % GPU_TIMER_SLOTS;
+    t->open = 0;
+}
+
+double ezGpuTimerMs(EzGpuTimer *t)
+{
+    if (!t)
+        return -1.0;
+    gpu_timer_poll(t);
+    return t->last_ms;
+}
+
 static void flip_edges(float *top, float *bottom)
 {
     if (g_flipY) {
