@@ -1362,6 +1362,8 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             menu_scene_signal(msc, EZS_SIG_CREDIT_SHOWN, 1.0f);
             menu_scene_text(msc, EZS_TEXT_MODE, ez2_mode_name((ez2_mode)cur));
             menu_scene_signal(msc, EZS_SIG_MODE, (float)cur);
+            if (menu_scene_is_skin(msc))
+                menu_scene_movie(msc, "movie.bg", bg, frames / 60.0);
         }
         ezBeginFrame();
         fill_screen(0xff101018);

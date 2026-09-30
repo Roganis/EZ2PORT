@@ -892,6 +892,9 @@ int         skin_export(const char *root, const char *mode_name, const char *scr
 menu_scene *menu_skin_open(const struct ez2_screen_spec *spec);
 int         menu_skin_draw(menu_scene *m);
 int         menu_scene_is_skin(const menu_scene *m);
+/* A skin's picture slot fed from a movie role (`movie.bg`): its frame at
+ * `seconds`, when the skin shows that slot (SKIN-EDITOR-ROADMAP.md A3). */
+void        menu_scene_movie(menu_scene *m, const char *slot, ez2_bga_video *v, double seconds);
 /* A named word for the scene's text (`{text.hint}` for a plate's words). */
 void        menu_scene_word(menu_scene *m, const char *name, const char *utf8);
 /* A song's words for a scene: its title (the title plate's words, else

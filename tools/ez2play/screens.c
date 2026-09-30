@@ -1134,6 +1134,13 @@ void menu_scene_text(menu_scene *m, unsigned id, const char *utf8)
         ez2_scene_text(m->scene, id, utf8);
 }
 
+void menu_scene_movie(menu_scene *m, const char *slot, ez2_bga_video *v, double seconds)
+{
+    if (!m || !v || !ez2_scene_wants_image(m->scene, slot))
+        return;
+    ez2_scene_image(m->scene, slot, ez2_bga_video_frame(v, seconds));
+}
+
 void menu_scene_word(menu_scene *m, const char *name, const char *utf8)
 {
     if (m)

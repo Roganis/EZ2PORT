@@ -1878,13 +1878,15 @@ void ez2_bga_video_redraw(ez2_bga_video *b)
 #endif
 }
 
-void ez2_bga_video_draw(ez2_bga_video *b, double seconds)
-{
+/* Advance to `seconds` and refresh the texture; 1 when there is a picture
+ * to show (see ez2_bga_video_draw for the loop and the error rule). */
 #ifdef EZ2_HAVE_VIDEO
+static int video_advance(ez2_bga_video *b, double seconds)
+{
     double t;
 
     if (b == 0 || b->vid == 0)
-        return;
+        return 0;
     t = seconds - b->base;
     if (t < 0.0) {
         b->base = seconds;
@@ -1910,11 +1912,31 @@ void ez2_bga_video_draw(ez2_bga_video *b, double seconds)
             else
                 ezTextureUpdate(b->tex, px);
         }
-        video_blit(b);
+        return 1;
     }
+    return 0;
+}
+#endif
+
+void ez2_bga_video_draw(ez2_bga_video *b, double seconds)
+{
+#ifdef EZ2_HAVE_VIDEO
+    if (video_advance(b, seconds))
+        video_blit(b);
 #else
     (void)b;
     (void)seconds;
+#endif
+}
+
+EzTexture *ez2_bga_video_frame(ez2_bga_video *b, double seconds)
+{
+#ifdef EZ2_HAVE_VIDEO
+    return video_advance(b, seconds) ? b->tex : 0;
+#else
+    (void)b;
+    (void)seconds;
+    return 0;
 #endif
 }
 

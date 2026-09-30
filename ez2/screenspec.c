@@ -302,6 +302,7 @@ static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v
         if (ez2_ci_equal(k, "name"))   snprintf(s->name, sizeof s->name, "%s", v);
         else if (ez2_ci_equal(k, "credit")) s->credit = yes(v);
         else if (ez2_ci_equal(k, "coins"))  s->coins = yes(v);
+        else if (ez2_ci_equal(k, "clear"))  s->clear = 0xff000000u | (unsigned)strtoul(v, 0, 16);
         else return 0;
         return 1;
     }
@@ -311,6 +312,7 @@ static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v
             if (art_only || s->nclip >= EZ2_SCREEN_CLIPS)  /* an overlay may not add a role */
                 { if (art_only) s->refused++; return 0; }
             c = &s->clip[s->nclip++];
+            c->order = s->nroles++;
             snprintf(c->role, sizeof c->role, "%s", role);
         }
         if (ez2_ci_equal(k, "path")) { set_variant(c->path, &c->npath, "", v); return 1; }
@@ -353,6 +355,7 @@ static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v
             if (art_only || s->nsound >= EZ2_SCREEN_SOUNDS)
                 { if (art_only) s->refused++; return 0; }
             d = &s->sound[s->nsound++];
+            d->order = s->nroles++;
             snprintf(d->role, sizeof d->role, "%s", role);
         }
         if (ez2_ci_equal(k, "path")) { set_variant(d->path, &d->npath, "", v); return 1; }
@@ -379,6 +382,7 @@ static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v
             if (s->ntexture >= EZ2_SCREEN_TEXTURES)
                 return 0;
             t = &s->texture[s->ntexture++];
+            t->order = s->nroles++;
             snprintf(t->role, sizeof t->role, "%s", role);
         }
         if (ez2_ci_equal(k, "path")) { set_variant(t->path, &t->npath, "", v); return 1; }
@@ -404,6 +408,7 @@ static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v
             if (art_only || s->nmovie >= EZ2_SCREEN_MOVIES)
                 { if (art_only) s->refused++; return 0; }
             mv = &s->movie[s->nmovie++];
+            mv->order = s->nroles++;
             snprintf(mv->role, sizeof mv->role, "%s", role);
         }
         if (ez2_ci_equal(k, "path")) { set_variant(mv->path, &mv->npath, "", v); return 1; }
@@ -440,6 +445,7 @@ static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v
             if (art_only || s->ntext >= EZ2_SCREEN_TEXTS)
                 { if (art_only) s->refused++; return 0; }
             t = &s->text[s->ntext++];
+            t->order = s->nroles++;
             snprintf(t->role, sizeof t->role, "%s", role);
             t->size = 16.0f;
             t->color = 0xffffffffu;

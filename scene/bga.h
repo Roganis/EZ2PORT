@@ -261,6 +261,10 @@ void ez2_bga_video_draw(ez2_bga_video *v, double seconds);
  * picture (the widescreen backdrop draws the gutters scaled and the middle
  * native). A no-op before the first draw, or in a build without video. */
 void ez2_bga_video_redraw(ez2_bga_video *b);
+/* The same clock as _draw, drawing nothing: the frame's texture (0 on a
+ * decode error) - a skin's picture slot (SKIN-EDITOR-ROADMAP.md A3). */
+struct EzTexture;
+struct EzTexture *ez2_bga_video_frame(ez2_bga_video *b, double seconds);
 void ez2_bga_video_free(ez2_bga_video *v);
 
 /* The scene's last tick, in seconds - what a caller needs to know whether the

@@ -322,6 +322,10 @@ unsigned int ezTextureGL(const EzTexture *t);
  * failure. The skin importer's (SKIN-EDITOR-ROADMAP.md C): a skin carries
  * exactly the art the port would draw. */
 unsigned char *ezTexturePixels(const EzTexture *t, int *w, int *h);
+/* NEW - the size of the GL texture ezTextureGL names, in pixels (an HD
+ * pack's is more than the logical ezTextureSize; an atlas piece gives its
+ * sheet's). */
+void ezTextureGLSize(const EzTexture *t, int *w, int *h);
 void       ezTextureUpdate(EzTexture *t, const void *rgba);
 
 /* ---- drawing -------------------------------------------------------------

@@ -1870,6 +1870,22 @@ unsigned char *ezTexturePixels(const EzTexture *t, int *w, int *h)
     return out;
 }
 
+void ezTextureGLSize(const EzTexture *t, int *w, int *h)
+{
+    const EzTexture *base = t && t->parent ? t->parent : t;
+    GLint tw = 0, th = 0, prev = 0;
+
+    if (base && base->id) {
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
+        glBindTexture(GL_TEXTURE_2D, base->id);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &tw);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &th);
+        glBindTexture(GL_TEXTURE_2D, (GLuint)prev);
+    }
+    if (w) *w = tw;
+    if (h) *h = th;
+}
+
 unsigned int ezTextureGL(const EzTexture *t)
 {
     if (!t)

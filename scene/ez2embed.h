@@ -78,6 +78,13 @@ typedef struct EzsApi {
      * scene's text - a screen's own plates (`text.<role>`) and the words
      * of the screen inventory (SKIN-INVENTORY.md) */
     void      (*set_word)(EzsScene *, const char *name, const char *utf8);
+    /* appended (A3): a picture for the scene's `slot` (a plate showing a
+     * game picture): the port's GL_RGBA8 texture, w x h, copied on the GPU
+     * before the next render. gl_texture 0 empties the slot. */
+    void      (*set_image)(EzsScene *, const char *slot, uint32_t gl_texture, int w, int h);
+    /* appended: 1 when the scene shows the slot (so the port feeds only
+     * those) */
+    int       (*wants_image)(EzsScene *, const char *slot);
 } EzsApi;
 
 /* The game, as live channels (SCENE-RENDERER.md step 2). A scene hears a
