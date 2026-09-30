@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../../LICENSE.
  *
- *   ez2edit [--root GAME] [--theme DIR] [--config-dir DIR] [PATH...]
+ *   ez2edit [--root GAME] [--theme DIR] [--config-dir DIR] [--trace RUN.jsonl] [PATH...]
  *   ez2edit ... --frames N --shot OUT.bmp     run N frames, shoot the window
  *                                             and quit (ctest, headless)
  *   ez2edit ... --open-env VAR                also open the clip $VAR names
@@ -281,7 +281,7 @@ void panels(SDL_Window *w)
         if (ImGui::Button("Open clip..."))
             open_dialog(w);
         panel_documents();
-        ImGui::TextDisabled("the game tree arrives in step 5");
+        panel_tree();
     }
     ImGui::End();
     panel_preview();
@@ -318,6 +318,7 @@ int main(int argc, char **argv)
             }
         }
         else if (!strcmp(argv[i], "--at") && i + 1 < argc)         start_frame = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--trace") && i + 1 < argc)      tree_set_trace(argv[++i]);
         else if (!strcmp(argv[i], "--open-env") && i + 1 < argc) {
             /* the clip an environment variable names - how ctest hands the
              * game's files over (check.sh sets EZ2_STR after configuring) */
@@ -329,7 +330,7 @@ int main(int argc, char **argv)
             g_to_open.push_back(p);
         }
         else if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
-            puts("ez2edit [--root GAME] [--theme DIR] [--config-dir DIR] [PATH...]\n"
+            puts("ez2edit [--root GAME] [--theme DIR] [--config-dir DIR] [--trace RUN.jsonl] [PATH...]\n"
                  "        [--frames N --shot OUT.bmp] [--play [--zoom PCT] --stats [--seconds S]]");
             return 0;
         } else if (argv[i][0] == '-') {
@@ -378,6 +379,12 @@ int main(int argc, char **argv)
             ImGui::GetStyle().ScaleAllSizes(scale);
             ImGui::GetStyle().FontScaleDpi = scale;
         }
+    }
+    if (script_active()) {
+        /* a headless frame is a tenth of a millisecond: a script's pointer
+         * would have to rest for thousands of frames before a tooltip */
+        ImGui::GetStyle().HoverDelayShort = ImGui::GetStyle().HoverDelayNormal = 0.0f;
+        ImGui::GetStyle().HoverStationaryDelay = 0.0f;
     }
     ImGui_ImplSDL3_InitForOpenGL(win, ezPlatformGLContext());
     ImGui_ImplOpenGL3_Init("#version 330");
@@ -516,6 +523,7 @@ int main(int argc, char **argv)
     editor().docs.clear();                   /* their targets and clips, while GL is up */
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
+    tree_shutdown();                         /* its textures, while GL is up */
     ImGui::DestroyContext();                 /* writes the layout */
     ezPlatformShutdown();
     printf("ez2edit: %d frames%s%s\n", done, g_ini_path.empty() ? "" : ", layout in ",

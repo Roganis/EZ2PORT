@@ -419,6 +419,10 @@ void ezSetTextScale(int scale);
  * original writes a 24-bit BMP to ScreenShot\shot%04d.bmp via GetDC/BitBlt,
  * which is pure Win32; the port owes only the pixels. */
 int ezScreenShot(const char *path);
+/* NEW. The same pixels in memory: top-down RGBA, opaque, *w by *h - the
+ * window's output rect, or inside a canvas-target pass the target (the
+ * editor's thumbnails, EZ2EDIT-ROADMAP.md step 5). free() it; 0 on failure. */
+unsigned char *ezScreenPixels(int *w, int *h);
 
 /* THE SCREEN ORACLE (common/ezoracle.h): a screen names itself here as it
  * is entered - the port's names, title mode select play result ranking ...

@@ -159,6 +159,7 @@ void after_files_changed(ClipView *v)
     ez2_doc_clip_reopen(&v->doc);        /* every texture read again */
     v->changes++;
     v->view_rev = -1;
+    tree_touch();
 }
 
 /* ADD: the pictures written as new textures of layer L (a new layer when

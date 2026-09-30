@@ -24,7 +24,7 @@ parity with; its status table stays the record of the browser editor.
 | 2. clip editing, parity with clip.html | DONE 2026-09-29 (tests: editor_edits, ez2edit_step2) |
 | 3. textures and drops | DONE 2026-09-30 but SVG (tests: editor_picture, ez2edit_step3) |
 | 4. scene mode | DONE 2026-09-30 (tests: editor_scene, ez2edit_step4) |
-| 5. the game tree | TODO |
+| 5. the game tree | DONE 2026-09-30; texture export / import on the selection lands with step 6 (tests: editor_tree, ez2edit_step5) |
 | 6. texture round-trip, flipbooks, movies, sounds | TODO |
 | 7a. screen composer (child ez2play) | TODO |
 | 7b. screens run inside the editor | TODO |
@@ -620,6 +620,60 @@ breadcrumbs; hover for a large thumbnail.
   replacing the second renderer process.
 * Batch operations (Q7): multi-select rows, then export / import / reset
   them together.
+
+*As built (2026-09-30):* `core/tree.[ch]` - tools/gametree.py's rules
+in C, rule for rule and order for order (census.py's `norm`, `resolve`,
+`series`, `pattern_re`, the INI dialect and `.pvi` refs, collapse_runs,
+the os.walk order the unreferenced groups tie-break on). It reads the
+manifests as gametree.py does (the plain INI), not through
+`ez2_screenspec_load` and the theme overlay as this section first said -
+the comparison is what keeps the two honest, and the overlay moves no
+role's path today. The built tree keeps the game's file index and the
+theme's (norm path -> the theme files standing for it: `x.str.json`,
+`x.dds` for `x.abm`, `x.mp4` for `x.spv`), which the badges, the
+thumbnail keys and Reset all use - so what is badged is exactly what a
+reset deletes. `ez2_tree_rebadge` after a write; a rebuild (0.3 s on the
+real game, 16.7k nodes) only for a new root or trace.
+**editor_tree** (tests/test_tree.py) builds the real game's tree both
+ways and compares every node - name, kind, origin, path, badges, role,
+pattern, run, children, in order - four times: no theme; a scratch theme
+with each spelling (.json, .dds, .mp4, a backup, a stray file); a
+synthetic recorded run (a manifest-named clip, a repeat, a path not in
+the tree, a sound, a line that is not JSON); and a reset of three rows,
+checked to delete exactly their files and backups and to leave badges
+equal to Python's on what remains. Also checked by hand against the four
+real themes: identical.
+`ui/tree.cpp` - the docked tree under Project and Open; search over names
+and paths with each hit's breadcrumb (the first 2000, clipped); badges
+theme / trace / missing; a 25 px thumbnail on every clip, texture and run
+row and a 256 px one in the hover tooltip; double-click opens a clip or
+scene (a clip's texture row opens its clip); a context menu (Open, Copy
+the game path, Reset). Thumbnails: drawn by the port into a 128x96
+target - a clip through `ez2_doc_clip_open` so the theme's copy is what
+shows, a texture fitted and drawn as scene/bga.c draws a cell - read
+back with the new `ezScreenPixels` (the pixels `ezScreenShot` writes,
+which now uses it), 3 ms of them a frame, cached with SDL 3.4's
+`SDL_SavePNG` in `<config>/ez2edit/thumbs/` under an FNV-1a of the game
+path plus the size and mtime of the game's file and every theme copy.
+Scenes, movies and sounds have no thumbnail yet. Q7: click / Ctrl /
+Shift select file rows (a run counts all its frames); the bar above the
+rows offers **Reset N** (one confirmation listing them; a file an open
+tab is editing is left alone and named - close it first) and **Export N
+clips** (the binary .str into the theme, from the open tab's document
+when there is one). The bar keeps its line when nothing is selected: the
+first version pushed the rows down under the pointer on the first click,
+which the step 5 script caught as a double-click landing on the next row.
+`--trace RUN.jsonl` adds a recorded run. **ez2edit_step5**: search,
+thumbnails made, double-click open, Ctrl+S badges the row, the three
+kinds of selection, export (two theme files), a reset refused while the
+tab is open and taking both files once it is closed. For the script,
+ImGui's hover delays are zeroed (a headless frame is 0.1 ms), and it
+reads the raw double-click count - a Selectable owns the button once
+pressed, which `IsMouseDoubleClicked` honours.
+*Not done:* texture export as PNG / zip and import on the selection
+(step 6 - they need the texture round-trip); a menu item for the trace
+(the command line only); pruning old thumbnails (a changed file only
+makes a new key, so the folder grows until cleared by hand).
 
 ## 6. Texture round-trip, flipbooks, movies, sounds
 
