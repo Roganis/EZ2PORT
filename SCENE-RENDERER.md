@@ -18,7 +18,7 @@ existing plugin pipe is not this seam) and EZ2EDIT-ROADMAP.md step 7b
 | 0. exported loops as theme videos | not started (needs no code) |
 | 1. the spike: one scene behind the play screen | DONE 2026-09-30 on Linux and on Windows through wine, but the cabinet run (results below) |
 | 2. game signals | DONE 2026-09-30 (the upstream half, live channels, is local: not pushed or PR'd yet) |
-| 3. the play field as a scene | not started |
+| 3. the play field as a scene | IN PROGRESS: the scene draws the field (2026-09-30); left: the frame budget, the second player, judgement bursts |
 | 4. screens and menus | not started |
 | 5. authoring: game preview inside EZ2DEMOSCENE | not started |
 
@@ -416,6 +416,65 @@ The faithful note drawing stays the fallback and the reference. Adds the
 frame budget. This is the step where the renderer stops being a
 background and becomes the skin.
 
+**Built (2026-09-30)**, split as the fork's rules say:
+
+* **Upstream, generic: live copies** (EZ2DEMOSCENE branch
+  `feature/live-copies`). `Instancer::Live { stream, size, preview }` is a
+  copy layout another program places every frame: a host that owns the
+  project calls `Project::feed_live` and answers, per live layer, with its
+  stream's copies inside the layer's box. It reaches the layer list, the
+  node graph's sources and the sequence's scenes; the copies are never
+  saved; until something feeds a stream (the editor, an export) it shows
+  stand-in copies so an author sees the look. It merged into EZ2SKIN.
+* **Fork: `ez_game::field`** turns the port's field into streams:
+
+  | stream | a copy per | placed |
+  |---|---|---|
+  | `Notes` | note head | at the head, the layer's own size |
+  | `Notes lane N` | head in lane N (1 = leftmost on screen) | as `Notes` |
+  | `Long notes` | hold body | head to tail, stretched along the depth |
+  | `Long note ends` | hold tail | at the tail |
+  | `Beams` | lane held | on the judge line, lane-wide |
+  | `Lanes` | lane | the whole depth, lane-wide |
+
+  The live layout's box IS the field: judge line on the near face (+z),
+  the field's top on the far one, lanes across the width in screen order.
+  Stretched copies divide out the layer's scale, so a unit Cube gets the
+  field's lengths. `ez_embed` appends `set_field` to its table (ABI 1;
+  the port checks `size`).
+* **Port.** `scene_field_send` sends every note the 2D field would show -
+  the same skips, and the SAME position: `note_field_y` is now one
+  function for the 2D field and the snapshot - as fractions of its field
+  (0 = judge row, 1 = the field's top), and every lane's centre and width
+  across its player's field (`ez2_skin_lane_x/_w`). It runs BEFORE the
+  scene draws, at the tick the 2D field then uses, so the 3D notes are not
+  a frame late. `EZ2_SCENE_FIELD=1` hands the field over: the port skips
+  its bed (the skin's bed art, key panel included), the measure grid, the
+  notes and the press beams, and keeps judgements, combo, score and gauge
+  on top. The handover is decided per frame (`g_scene_field`): a scene
+  that fails gives the field straight back.
+
+**Results.** EZ2SKIN's `assets/ez2/highway-demo.ez2.json` is the field as
+a highway in Synth Sunset - lane strips, a judge line, glowing notes,
+long-note bodies, light over held keys - plus the step 2 demo's KOOL and
+MISS reactions.
+
+* `cargo test -p ez_game`: the placement (head on the near face, a hold
+  spanning head to tail whatever the layer's scale, lanes numbered in
+  screen order); and on the GPU the demo with a made-up field against its
+  lanes alone (mean difference 7.0, brighter). Sheet:
+  `target/ez2/highway-demo-sheet.png`.
+* Live, autoplay `babydance` with `EZ2_SCENE_FIELD=1`: the notes come down
+  the 3D highway and are judged KOOL as they reach its judge line, under
+  the port's combo, judgement, score and gauge; ~0.6 ms a render.
+* The demo's highway is centred while the port's HUD stays where the 2D
+  field was (left): lining the two up is the skin's call (or a theme's
+  field anchor), not the mechanism's.
+
+**Left in step 3:** the frame budget (need 17), the second player's field
+(8; `EzsNote.player` is sent already, the streams are player one's),
+judgement bursts and per-lane hits (2: `hit` carries the lane already).
+
 ### 4. Screens and menus
 
 Each manifest role may name a scene (`[scene.*]`), and text plates may be
@@ -440,9 +499,9 @@ Everything steps 2-5 need from the Rust side, in the order it pays. "Up"
 | 2 | hits and values carrying a lane / player index, readable per copy | none | fork |
 | 3 | DONE (step 2): live input rather than a pre-analysed envelope | the live-mic preview only | up |
 | 4 | time outside the loop: elapsed time, one-shot fades | loop phase; `FullTrack` for music only | fork |
-| 5 | a copy layout placed by the host each frame (notes, beams, bursts) | 13 layouts, all self-computed | fork |
-| 6 | long notes: shapes between two points per copy | ribbons/arcs come close | fork |
-| 7 | 2D layers in the port's design space and widescreen anchors | only logos snap to the screen | fork |
+| 5 | DONE (step 3): a copy layout placed by the host each frame (notes, beams, bursts) | 13 layouts, all self-computed | fork |
+| 6 | DONE (step 3): long notes: shapes between two points per copy | ribbons/arcs come close | fork |
+| 7 | PARTLY (step 3: the field is a box a layer places; screen-space 2D layers still open): 2D layers in the port's design space and widescreen anchors | only logos snap to the screen | fork |
 | 8 | two players / two fields | - | fork |
 | 9 | transparent output, so a scene can draw OVER the port | the final pass writes alpha 1.0 (post.wgsl) | up |
 | 10 | text bound to host strings and number formats (title, score, combo) - words from the game, never the theme | fixed `text: String` | up: variables; fork: the game's |

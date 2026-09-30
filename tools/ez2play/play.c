@@ -865,6 +865,126 @@ static void scroll_mult_advance(double now_tick)
         g_chart_mult = g_scrollpts[g_scrollpt_at++].mult;
 }
 
+/* WHERE A NOTE IS ON ITS FIELD: the head's y, the drawn tail's y and the
+ * tail in chart ticks, for the field's judge row `jy`. One function for
+ * the 2D field below and the scene's snapshot (scene_field_send), so the
+ * two can never place a note differently. */
+static void note_field_y(const PlayNote *n, double now_tick, float jy,
+                         float *y, float *hold_top, double *hold_tail)
+{
+    const ez2_scroll *sc = scroll_for_lane(n->lane);
+    float lr = g_lane_rate[n->lane];
+
+    *y = ez2_scroll_y(sc, jy, (double)n->tick, now_tick, n->rate, lr);
+    /* THE BAR STOPS SHORT OF ITS TAIL: m42a630 debits the width
+     * by 12 game ticks, 24 with SRANDOM's word up, before it
+     * places anything - a quarter of that in chart ticks. */
+    *hold_tail = n->hold_ticks
+               ? (double)(n->tick + n->hold_ticks) -
+                 ez2_optwords_hold_debit(ow_for_lane(n->lane)) / 4.0
+               : (double)n->tick;
+    if (*hold_tail < (double)n->tick)
+        *hold_tail = (double)n->tick;
+    *hold_top = n->hold_ticks
+              ? ez2_scroll_y(sc, jy, *hold_tail, now_tick, n->rate, lr)
+              : *y;
+}
+
+/* THE SCENE DRAWS THE FIELD this frame (EZ2_SCENE_FIELD and the scene drew):
+ * the bed, the measure grid, the notes and the press beams are its; the
+ * key panel, judgements, combo, score and gauge stay the port's, on top.
+ * Set per frame, so a scene that fails hands the field straight back. */
+static int g_scene_field;
+
+/* THE FIELD, TOLD TO THE SCENE (step 3): every note the 2D field would
+ * show, by the same position and the same skips, as fractions of its
+ * field - 0 at the judge row, 1 at the field's top - and every lane's
+ * centre and width across its player's field. Returns 0 when the library
+ * cannot take a field. */
+static int scene_field_send(ez2_scene *scene, double now_tick, int lane_count,
+                            const int *lane_down)
+{
+    static EzsNote notes[1024];
+    EzsLane lanes[EZ2_MAX_LANES];
+    float fx0[EZ2_PLAYERS], fx1[EZ2_PLAYERS];
+    int i, L, n = 0, nl = 0, pl;
+
+    if (lane_count > EZ2_MAX_LANES)
+        lane_count = EZ2_MAX_LANES;
+    for (pl = 0; pl < EZ2_PLAYERS; pl++) {
+        fx0[pl] = 1e9f;
+        fx1[pl] = -1e9f;
+    }
+    for (L = 0; L < lane_count; L++) {
+        ez2_skin *sk = skin_for_lane(L);
+        float lx, lw;
+
+        pl = (int)g_lane_player[L];
+        if (!sk || pl < 0 || pl >= EZ2_PLAYERS ||
+            !ez2_skin_lane_enabled(sk, track_for_lane(L)))
+            continue;
+        lx = ez2_skin_lane_x(sk, track_for_lane(L));
+        lw = ez2_skin_lane_w(sk, track_for_lane(L));
+        if (lx < fx0[pl]) fx0[pl] = lx;
+        if (lx + lw > fx1[pl]) fx1[pl] = lx + lw;
+    }
+    for (L = 0; L < lane_count; L++) {
+        ez2_skin *sk = skin_for_lane(L);
+        float lx, lw, span;
+
+        pl = (int)g_lane_player[L];
+        if (!sk || pl < 0 || pl >= EZ2_PLAYERS || fx1[pl] <= fx0[pl] ||
+            !ez2_skin_lane_enabled(sk, track_for_lane(L)))
+            continue;
+        span = fx1[pl] - fx0[pl];
+        lx = ez2_skin_lane_x(sk, track_for_lane(L));
+        lw = ez2_skin_lane_w(sk, track_for_lane(L));
+        lanes[nl].x = (lx + lw * 0.5f - fx0[pl]) / span;
+        lanes[nl].w = lw / span;
+        lanes[nl].lane = (int16_t)L;
+        lanes[nl].player = (uint8_t)pl;
+        lanes[nl].held = (uint8_t)(lane_down && lane_down[L] ? 1 : 0);
+        nl++;
+    }
+    for (i = 0; i < g_note_count && n < (int)(sizeof notes / sizeof notes[0]); i++) {
+        const PlayNote *nt = &g_notes[i];
+        ez2_skin *sk = skin_for_lane(nt->lane);
+        float jy, top, y, hold_top, span;
+        double hold_tail;
+        int k;
+
+        if (nt->judged && nt->hold_ticks == 0 && !nt->fell)
+            continue;
+        if (!sk || !ez2_skin_lane_enabled(sk, track_for_lane(nt->lane)))
+            continue;
+        for (k = 0; k < nl && lanes[k].lane != nt->lane; k++)
+            ;
+        if (k == nl)
+            continue;
+        jy = ez2_skin_judge_y(sk);
+        top = ez2_skin_field_top(sk);
+        span = jy - top;
+        if (span <= 0.0f)
+            continue;
+        note_field_y(nt, now_tick, jy, &y, &hold_top, &hold_tail);
+        if (y > jy && !g_catch_paddle)
+            y = jy;                   /* the head stops on the line, as drawn */
+        notes[n].head = (jy - y) / span;
+        notes[n].tail = (jy - hold_top) / span;
+        /* The field's own window, a little wider: gone below the line or
+         * not yet above the top. */
+        if (notes[n].tail < -0.1f || notes[n].head > 1.1f)
+            continue;
+        notes[n].x = lanes[k].x;
+        notes[n].w = lanes[k].w;
+        notes[n].lane = (int16_t)nt->lane;
+        notes[n].player = lanes[k].player;
+        notes[n].flags = nt->hold_ticks ? EZS_NOTE_HOLD : 0;
+        n++;
+    }
+    return ez2_scene_field(scene, notes, n, lanes, nl);
+}
+
 static void draw_playfield(int lane_count, double now_ms, double now_tick,
                            const int *lane_down, const ez2_score *sc,
                            const ez2_song_ini *ini, long total_notes,
@@ -932,7 +1052,8 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
             if (bpm > 1.0f)
                 ez2_skin_set_beat(g_skin, 60000.0 / (double)bpm);
         }
-        ez2_skin_draw_bed(g_skin);
+        if (!g_scene_field)
+            ez2_skin_draw_bed(g_skin);
         /* EVERYTHING BELOW IS PLACED IN TICKS, not milliseconds - the game's
          * own metric (ez2/scroll.h). A note's distance from the line is
          * `(note.tick - now_tick) * 1.6 * speed`, and the tempo never enters
@@ -941,7 +1062,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
          * a time window would cull a different set at every tempo. */
         /* The measure grid, under the notes (the panel draw @0x42dab0's
          * order): every boundary whose scrolled y is on the field. */
-        if (g_tpm > 0 && !g_ready_counting) {
+        if (g_tpm > 0 && !g_ready_counting && !g_scene_field) {
             /* THE GRID IS PER PLAYER ONCE THE SPEEDS DIFFER. A boundary is at
              * a different height for each side, so one full-width line would
              * be at the wrong height for one of them. Split, it is drawn once
@@ -976,7 +1097,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
                 }
             }
         }
-        for (i = 0; i < g_note_count; i++) {
+        for (i = 0; !g_scene_field && i < g_note_count; i++) {
             PlayNote *n = &g_notes[i];
             float y, hold_top;
             double hold_tail;
@@ -987,26 +1108,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
                 continue;             /* this pass is one player's field */
             if (!ez2_skin_lane_enabled(skin_for_lane(n->lane), track_for_lane(n->lane)))
                 continue;
-            {
-                const ez2_scroll *sc = scroll_for_lane(n->lane);
-                float lr = g_lane_rate[n->lane];
-
-                y = ez2_scroll_y(sc, jy, (double)n->tick, now_tick,
-                                 n->rate, lr);
-                /* THE BAR STOPS SHORT OF ITS TAIL: m42a630 debits the width
-                 * by 12 game ticks, 24 with SRANDOM's word up, before it
-                 * places anything - a quarter of that in chart ticks. */
-                hold_tail = n->hold_ticks
-                          ? (double)(n->tick + n->hold_ticks) -
-                            ez2_optwords_hold_debit(ow_for_lane(n->lane)) / 4.0
-                          : (double)n->tick;
-                if (hold_tail < (double)n->tick)
-                    hold_tail = (double)n->tick;
-                hold_top = n->hold_ticks
-                         ? ez2_scroll_y(sc, jy, hold_tail, now_tick,
-                                        n->rate, lr)
-                         : y;
-            }
+            note_field_y(n, now_tick, jy, &y, &hold_top, &hold_tail);
             /* CULL BY THE TAIL, not by the head. m42a630 @0x42a630 tests the
              * TOP of the bar against the field's bottom (`if (yTop >= bottom)
              * return 0;`) and its own top against the window above - so a
@@ -1076,7 +1178,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
         if (g_catch_paddle)
             ez2_skin_draw_paddle(g_skin, g_paddle_x, g_paddle_half,
                                  lane_count, g_paddle_open);
-        else
+        else if (!g_scene_field)
             ez2_skin_draw_press(g_skin, down);
         ez2_skin_draw_front(g_skin, scp->score, scp->max_combo, scp->combo,
                             (float)(scp->gauge / scp->gauge_max));
@@ -1418,6 +1520,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     ez2_bga *bga = 0;
     ez2_scene *scene = 0;              /* SCENE-RENDERER.md step 1: EZ2_SCENE */
     int scene_replaces = 1, scene_drew = 0;
+    int scene_field_mode = 0, field_sent = 0;   /* EZ2_SCENE_FIELD: step 3 */
     scene_feed_state scene_st;
     double scene_last = -1.0;
     double last_now = 0.0;
@@ -2105,6 +2208,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         if (sz && sscanf(sz, "%dx%d", &sw, &sh) != 2)
             sw = cw * 2, sh = ch * 2;
         scene_replaces = !(layer && strcmp(layer, "under") == 0);
+        scene_field_mode = getenv("EZ2_SCENE_FIELD") && getenv("EZ2_SCENE_FIELD")[0] &&
+                           getenv("EZ2_SCENE_FIELD")[0] != '0';
         scene = ez2_scene_open(getenv("EZ2_SCENE"), sw, sh);
         memset(&scene_st, 0, sizeof scene_st);
     }
@@ -3883,6 +3988,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         /* The scene, on the same clock: the chart's beat under the needle
          * drives its loop, so it turns on the beat of THIS song. */
         scene_drew = 0;
+        field_sent = 0;
         if (scene) {
             EzsClock ck;
             double tk = ez2_tempo_tick_at_ms_f(&g_tempo, disp - LEAD_IN_MS, g_tpm);
@@ -3901,6 +4007,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             /* Player one's score (a second player's field is step 3's). */
             scene_feed(scene, &scene_st, &sc, total_notes, lane_down, lane_count,
                        disp - LEAD_IN_MS, end_ms - LEAD_IN_MS, stage_failed);
+            /* The field, at the tick the 2D field is about to use. */
+            field_sent = scene_field_mode && g_skin_p[0] &&
+                         scene_field_send(scene, tk, lane_count, lane_down);
             ezGetCanvas(&cw, &ch);
             ezPushAnchor(EZ_ANCHOR_CANVAS);
             scene_drew = ez2_scene_draw(scene, &ck, 0.0f, 0.0f, (float)cw, (float)ch);
@@ -3908,6 +4017,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         }
         /* Behind everything, and on the chart's clock rather than the frame
          * loop's: the scene is authored against the song. */
+        g_scene_field = scene_drew && field_sent;
         if (bga && !(scene_drew && scene_replaces)) {
             /* THE BACKGROUND FILLS THE CANVAS, and how is the one taste
              * decision in the layout - ../WIDESCREEN.md part 5 measured what
@@ -4352,6 +4462,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     if (bga)
         ez2_bga_close(bga);
     ez2_scene_close(scene);
+    g_scene_field = 0;
     fx_free(&fx);
     /* AND THE PLATE GOES BACK WHERE THE OTHER SCREENS WANT IT. Its y is a
      * module-level setting, and every screen in the original places its OWN
