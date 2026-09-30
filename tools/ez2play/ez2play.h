@@ -87,6 +87,7 @@
 #include "../../ez2/theme.h"
 #include "../../ez2/scenetrace.h"
 #include "../../scene/lights.h"
+#include "../../scene/scenehost.h"
 #include "../../platform/platform.h"
 
 #include <stdio.h>

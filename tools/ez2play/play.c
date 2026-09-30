@@ -1349,6 +1349,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     double last_judge_at = -1e9;
     int i, t, j, frames = 0, running = 1, use_wall = 0, quit = 0;
     ez2_bga *bga = 0;
+    ez2_scene *scene = 0;              /* SCENE-RENDERER.md step 1: EZ2_SCENE */
+    int scene_replaces = 1, scene_drew = 0;
+    double scene_last = -1.0;
     double last_now = 0.0;
     double start_ms = 0.0;             /* the stage clock's zero, fractional */
     int next_auto = 0;
@@ -2016,6 +2019,25 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     printf("background: %s\n", bgkey);
             }
         }
+    }
+
+    /* THE SCENE RENDERER'S SPIKE (SCENE-RENDERER.md step 1): EZ2_SCENE names
+     * an EZ2DEMOSCENE project or preset, drawn on the chart's beat instead
+     * of the BGA (EZ2_SCENE_LAYER=under keeps the BGA over it). Never in
+     * faithful mode; with no library or a scene that fails, the BGA draws
+     * as it always did. EZ2_SCENE_SIZE=WxH, default twice the canvas. */
+    if (!ez2_faithful() && getenv("EZ2_SCENE") && getenv("EZ2_SCENE")[0]) {
+        int cw = SCREEN_W, ch = SCREEN_H, sw, sh;
+        const char *sz = getenv("EZ2_SCENE_SIZE");
+        const char *layer = getenv("EZ2_SCENE_LAYER");
+
+        ezGetCanvas(&cw, &ch);
+        sw = cw * 2;
+        sh = ch * 2;
+        if (sz && sscanf(sz, "%dx%d", &sw, &sh) != 2)
+            sw = cw * 2, sh = ch * 2;
+        scene_replaces = !(layer && strcmp(layer, "under") == 0);
+        scene = ez2_scene_open(getenv("EZ2_SCENE"), sw, sh);
     }
 
     /* --- THE READY COUNT, and the stage waits for it ------------------------
@@ -3789,9 +3811,32 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             if (end_ramp >= 26)
                 running = 0;
         }
+        /* The scene, on the same clock: the chart's beat under the needle
+         * drives its loop, so it turns on the beat of THIS song. */
+        scene_drew = 0;
+        if (scene) {
+            EzsClock ck;
+            double tk = ez2_tempo_tick_at_ms_f(&g_tempo, disp - LEAD_IN_MS, g_tpm);
+            int cw = SCREEN_W, ch = SCREEN_H;
+
+            double wall = ezTimeMsF();
+
+            /* The chart's clock stands still through the ready count, so
+             * until it runs the scene runs on its own (song_ms < 0); the
+             * library joins the chart's beat when it starts. */
+            ck.song_ms = counting ? -1.0 : disp - LEAD_IN_MS;
+            ck.beat = tk / (double)chart_beat();
+            ck.bpm = ez2_tempo_bpm_at(&g_tempo, tk > 0 ? (unsigned)tk : 0u);
+            ck.dt_ms = scene_last < 0 ? 0.0f : (float)(wall - scene_last);
+            scene_last = wall;
+            ezGetCanvas(&cw, &ch);
+            ezPushAnchor(EZ_ANCHOR_CANVAS);
+            scene_drew = ez2_scene_draw(scene, &ck, 0.0f, 0.0f, (float)cw, (float)ch);
+            ezPopAnchor();
+        }
         /* Behind everything, and on the chart's clock rather than the frame
          * loop's: the scene is authored against the song. */
-        if (bga) {
+        if (bga && !(scene_drew && scene_replaces)) {
             /* THE BACKGROUND FILLS THE CANVAS, and how is the one taste
              * decision in the layout - ../WIDESCREEN.md part 5 measured what
              * each costs. COVER scales it about the centre until it reaches
@@ -4234,6 +4279,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
 
     if (bga)
         ez2_bga_close(bga);
+    ez2_scene_close(scene);
     fx_free(&fx);
     /* AND THE PLATE GOES BACK WHERE THE OTHER SCREENS WANT IT. Its y is a
      * module-level setting, and every screen in the original places its OWN

@@ -122,9 +122,14 @@ endif()
 # It draws, so it cannot live in ez2core; both ez2bga and ez2play want it, so
 # it should not live in either. The platform symbols it calls are resolved by
 # whichever backend the linking tool pulls in.
-add_library(ez2scene STATIC scene/bga.c scene/bm3bga.c scene/skin.c scene/lights.c)
+add_library(ez2scene STATIC scene/bga.c scene/bm3bga.c scene/skin.c scene/lights.c
+            scene/scenehost.c)
 target_include_directories(ez2scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ez2scene PUBLIC ez2core)
+# scenehost.c loads the optional EZ2DEMOSCENE library (SCENE-RENDERER.md)
+if(NOT WIN32)
+  target_link_libraries(ez2scene PUBLIC ${CMAKE_DL_LIBS})
+endif()
 if(FFMPEG_FOUND)
   target_link_libraries(ez2scene PUBLIC ez2media)
   target_compile_definitions(ez2scene PUBLIC EZ2_HAVE_VIDEO=1)

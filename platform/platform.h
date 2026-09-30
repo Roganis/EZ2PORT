@@ -85,6 +85,15 @@ void ezPlatformSetQuitKeys(int escape_quits, int f12_inspects);
  * editor's UI to draw into the same window and context; 0 before init. */
 void *ezPlatformWindow(void);
 void *ezPlatformGLContext(void);
+/* NEW. For a renderer that draws on the port's GL context (scene/ez2embed.h):
+ * the context's entry points by name (SDL_GL_GetProcAddress), and after
+ * that renderer has run, every piece of GL state the port's drawing relies
+ * on put back - framebuffer (the open canvas target's or the window's),
+ * viewport, program, blend, clip, VAO, texture stages and samplers, pixel
+ * store, and the capabilities a 3D renderer turns on (depth, cull, sRGB
+ * writes...). The context must be current. */
+void *ezPlatformGLGetProc(const char *name);
+void  ezPlatformGLStateReset(void);
 /* THE DRAW LIST, for the theme editor's hit boxes (ez2play --shot-draws):
  * while enabled, every textured quad of the pass in progress is kept with
  * its texture's game path, the clip that drew it (ezDrawListTag, set by the
