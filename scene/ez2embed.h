@@ -50,6 +50,32 @@ typedef struct EzsApi {
     const char *(*last_error)(EzsHost *);
 } EzsApi;
 
+/* The game, as live channels (SCENE-RENDERER.md step 2). A scene hears a
+ * value or a hit only if it declares a channel of that NAME and kind; the
+ * names and these ids are one list, EZ2SKIN's crates/ez_game. Ids are
+ * never renumbered or reused, only appended. */
+enum {                              /* set_signal: values, 0..1 unless said */
+    EZS_SIG_COMBO       = 0,        /* combo / the chart's notes */
+    EZS_SIG_COMBO_COUNT = 1,        /* the combo itself */
+    EZS_SIG_GAUGE       = 2,
+    EZS_SIG_PROGRESS    = 3,        /* song start 0 .. last note 1 */
+    EZS_SIG_RATE        = 4,        /* the score rate, 100 % = 1 */
+    EZS_SIG_KEYS_HELD   = 5,        /* the share of keys down */
+    EZS_SIG_LANE_1      = 16,       /* .. EZS_SIG_LANE_1 + 9: lane held, 0/1 */
+    EZS_SIG_LANES       = 10
+};
+enum {                              /* hit: moments */
+    EZS_HIT_KOOL = 0, EZS_HIT_COOL = 1, EZS_HIT_GOOD = 2,
+    EZS_HIT_MISS = 3, EZS_HIT_FAIL = 4,
+    EZS_HIT_JUDGEMENT   = 5,        /* any of the five */
+    EZS_HIT_KEY_PRESS   = 6,
+    EZS_HIT_COMBO_BREAK = 7,
+    EZS_HIT_COMBO_100   = 8,
+    EZS_HIT_STAGE_CLEAR = 9,
+    EZS_HIT_STAGE_FAIL  = 10,
+    EZS_HIT_KINDS       = 11
+};
+
 typedef const EzsApi *(*EzsApiFn)(void);
 #define EZS_API_SYMBOL "ez2embed_api"
 

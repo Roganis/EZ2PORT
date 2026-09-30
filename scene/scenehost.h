@@ -29,11 +29,18 @@ void       ez2_scene_close(ez2_scene *s);
 int  ez2_scene_draw(ez2_scene *s, const EzsClock *clock,
                     float x, float y, float w, float h);
 
+/* The game this frame, for the next ez2_scene_draw: a value by EZS_SIG_*
+ * id, a moment by EZS_HIT_* kind (`lane` -1 when it has none). A scene
+ * that does not declare the channel ignores it. */
+void ez2_scene_signal(ez2_scene *s, unsigned id, float value);
+void ez2_scene_hit(ez2_scene *s, unsigned kind, int lane, double song_ms);
+
 /* Milliseconds the last ez2_scene_draw spent in the library (for the
  * spike's measurements). EZ2_SCENE_TIMES=1 logs the mean every two seconds
  * with the scene's beat and tempo; =2 also waits for the GPU around each
  * render (glFinish), so the figure is the whole cost - a measuring mode,
- * never for play. */
+ * never for play. The =1 line also counts the hits sent (KOOL/COOL/GOOD/
+ * MISS/FAIL) and gives the last combo and gauge. */
 double ez2_scene_last_ms(const ez2_scene *s);
 
 #endif
