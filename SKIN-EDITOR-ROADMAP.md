@@ -79,9 +79,8 @@ them. Under S1 a skin takes the whole screen, so:
   card art, and the live BGA frame - a skin places, frames or warps the
   BGA.
 * **A4. The play screen themeable.** `screens/play.ini` with
-  `[scene.skin]` per mode (every key mode, and
-  two players); `EZ2_SCENE` /
-  `EZ2_SCENE_FIELD` stay as developer switches. Everything the play
+  `[scene.skin]` per mode (every key mode, and two players); `EZ2_SCENE`
+  / `EZ2_SCENE_FIELD` stay as developer switches. Everything the play
   screen shows is sent (most already is: combo, gauge, score, rate,
   grade, judgements, lanes held, the field, bursts; missing: stage /
   song info plates, the options in force, the ready count, stage clear /
@@ -142,8 +141,8 @@ Needs design-space 2D layers first (D3).
 * **D4. Game component kits**: a combo counter, a judgement pop, a gauge,
   score digits, a song-wheel entry, a key panel - presets built from
   ordinary layers and the game's channels, for the common pieces.
-* **D5. Sounds** (P1): the screen's sound roles (decide, move and
-  the rest of its manifest's `[sound.*]`) pointed at the skin's files - the port plays them on
+* **D5. Sounds** (P1): the screen's sound roles (decide, move and the
+  rest of its manifest's `[sound.*]`) pointed at the skin's files - the port plays them on
   its own events, so their timing stays the game's.
 * **D6. Budget warnings** (S4): the scene's cost at the port's resolution
   and a preview of the governor's half-size / half-rate levels - warnings,
