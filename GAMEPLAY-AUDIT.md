@@ -850,6 +850,12 @@ here where the song wheels step it up.
 
 ### 25. NO HOLD-TO-SPIN
 
+> **Reversed 2026-10-01.** The repeat below reads slots 0x1e / 0x1d, and the
+> decomp has since shown nothing drives them (bindButtons @0x418c90 fills
+> 0x00..0x19 only; decomp 87b08bd). The arm is dead, so the original has no
+> hold-to-spin and neither has the port; the same goes for the song wheel's
+> `> 0xa` / `> 3` counters. What follows is the reading as it was.
+
 What they do have is the repeat, and the port had no repeat at all - a held
 scratch did nothing after the first step. The rule is the 150-tick arm every
 wheel shares (`heldFor(0x1e) >= 0x96` gates the counter) and then:

@@ -144,7 +144,7 @@ call-exact), input @0x43b8d0 (100%), difficulty @0x444ae0/@0x4458d0, pager
 
 The three items the previous pass named as fixed are confirmed fixed: the
 song-name rail, B2/B4 as column -1/+1, and the invented "SELECT DIFFICULTY"
-caption. Faithful beyond them: the wheel thresholds and hold-repeat, the
+caption. Faithful beyond them: the wheel thresholds (the hold-repeat since removed as dead - 2026-10-01), the
 downward chase ladder, the category strip and pager, the difficulty plates
 and `drawLevels`, the option layer's pages and slide, the asset and sound
 sets, the CV2 page, the disc carousel arithmetic, the state carried into play.
@@ -186,7 +186,7 @@ the main-game director ticked during play. Port: `run_channel_select`
 (:5039), `run_course_wheel` (:5254).
 
 Faithful: Stage.ini path, keys and case handling; four stages published in
-list order; the pool draw; the un-eased wheel and its wrap; hold-to-spin;
+list order; the pool draw; the un-eased wheel and its wrap; hold-to-spin (since removed - its slot 0x1e is never driven, 2026-10-01);
 move/confirm sounds; the preview after 0x1e idle ticks; the disc and info
 paths; the channel ranking file layout; four rounds; the chart name under
 `SOUND\<folder>`; the ring constants.

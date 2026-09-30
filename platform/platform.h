@@ -756,13 +756,6 @@ void ezInputInject(int channel, int down);
  * - its movement is those keys, so a menu's accumulator must not step on it
  * a second time. */
 int  ezAnalogVirtual(int tt);
-/* 1 while a REAL turntable (bound, not the virtual one) is holding one of
- * its scratch directions down - that is, while it is turning or has just
- * turned. The menus' hold-repeat must not count it: the original repeats
- * on slots 0x1e / 0x1d (f_c0e20 / f_c0e24), never on the turntable's own
- * direction slots 0x0f / 0x10, so a long spin steps on its edge and its
- * accumulator crossings only (tools/oracle ttprobe, U1). */
-int  ezAnalogHolding(int tt);
 
 /* Logical channels. The cabinet's own numbering is Obj40C180's 128-entry
  * table, which is not modelled yet; these are the port's, and the mapping to

@@ -92,54 +92,42 @@ static void test_step_thresholds(void)
 
     /* Edges step immediately, in both directions. */
     ez2_select_wheel_init(&w, 20, 5);
-    moved = ez2_select_wheel_step(&w, 0, 1, 0, 1, 0);
+    moved = ez2_select_wheel_step(&w, 0, 1, 0);
     check(moved == 1 && w.cursor == 6 && w.prev == 5,
           "a down edge steps at once and remembers the previous cursor");
-    moved = ez2_select_wheel_step(&w, 1, 0, 1, 0, 0);
+    moved = ez2_select_wheel_step(&w, 1, 0, 0);
     check(moved == -1 && w.cursor == 5, "an up edge steps back");
 
     /* The turntable accumulator: a long list fires past 0xa, a short one
      * needs 0x14. */
     ez2_select_wheel_init(&w, 20, 0);
-    moved = ez2_select_wheel_step(&w, 0, 0, 0, 0, 0xa);
+    moved = ez2_select_wheel_step(&w, 0, 0, 0xa);
     check(moved == 0, "a long list's accumulator at exactly 0xa is short of the threshold");
-    moved = ez2_select_wheel_step(&w, 0, 0, 0, 0, 1);
+    moved = ez2_select_wheel_step(&w, 0, 0, 1);
     check(moved == 1 && w.accum == 0,
           "0xb fires, and the step consumes the accumulator");
 
     ez2_select_wheel_init(&w, 7, 0);
-    moved = ez2_select_wheel_step(&w, 0, 0, 0, 0, 0x14);
+    moved = ez2_select_wheel_step(&w, 0, 0, 0x14);
     check(moved == 0, "a short list needs more than 0x14");
-    moved = ez2_select_wheel_step(&w, 0, 0, 0, 0, 1);
+    moved = ez2_select_wheel_step(&w, 0, 0, 1);
     check(moved == 1, "0x15 fires on the short list");
 
-    /* Hold-repeat: nothing until the 150-tick arm plus the counter's climb
-     * past its threshold - the FIRST repeat lands on held frame 153 for a
-     * long list (rep reaches 4 > 3 there) - then a step every 4th frame. */
+    /* NO HOLD-REPEAT: the repeat counters read slots 0x1e / 0x1d, which
+     * nothing drives (decomp 87b08bd). A held key is one edge and then
+     * nothing, on a long list or a short one. */
     ez2_select_wheel_init(&w, 20, 0);
-    for (i = 0, moved = 0; i < EZ2_WHEEL_HOLD_ARM + 2; i++)
-        moved += ez2_select_wheel_step(&w, 0, 0, 0, 1, 0);
-    check(moved == 0 && w.cursor == 0,
-          "a held key does nothing for the first 152 frames");
-    for (i = 0; i < 40; i++)
-        moved += ez2_select_wheel_step(&w, 0, 0, 0, 1, 0);
-    check(moved == 10 && w.cursor == 10,
-          "then repeats every 4th frame on a long list (counter > 3, reset "
-          "on step)");
-
-    /* Short list: > 0xa -> every 11th frame. */
-    ez2_select_wheel_init(&w, 7, 0);
-    for (i = 0; i < EZ2_WHEEL_HOLD_ARM; i++)
-        (void)ez2_select_wheel_step(&w, 0, 0, 0, 1, 0);
-    for (i = 0, moved = 0; i < 44; i++)
-        moved += ez2_select_wheel_step(&w, 0, 0, 0, 1, 0);
-    check(moved == 4, "and every 11th on a short one (counter > 0xa)");
+    moved = ez2_select_wheel_step(&w, 0, 1, 0);
+    for (i = 0; i < 300; i++)
+        moved += ez2_select_wheel_step(&w, 0, 0, 0);
+    check(moved == 1 && w.cursor == 1,
+          "a key held for five seconds steps the wheel once - no repeat");
 
     /* The cursor wraps both ways. */
     ez2_select_wheel_init(&w, 5, 0);
-    (void)ez2_select_wheel_step(&w, 1, 0, 1, 0, 0);
+    (void)ez2_select_wheel_step(&w, 1, 0, 0);
     check(w.cursor == 4, "stepping up from 0 wraps to count-1");
-    (void)ez2_select_wheel_step(&w, 0, 1, 0, 1, 0);
+    (void)ez2_select_wheel_step(&w, 0, 1, 0);
     check(w.cursor == 0, "and back");
 }
 
@@ -152,19 +140,19 @@ static void test_idle_and_preview(void)
     check(!ez2_select_wheel_wants_preview(&w),
           "on entry the dwell is SEEDED at 0x1e (songselectctor.cpp:314) - "
           "not yet past the gate");
-    (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
+    (void)ez2_select_wheel_step(&w, 0, 0, 0);
     check(ez2_select_wheel_wants_preview(&w),
           "so the first tick's `++ > 0x1e` passes: the remembered song's "
           "preview starts on the screen's first frame");
 
-    (void)ez2_select_wheel_step(&w, 0, 1, 0, 0, 0);
+    (void)ez2_select_wheel_step(&w, 0, 1, 0);
     check(!ez2_select_wheel_wants_preview(&w),
           "a step resets the dwell - the preview waits again");
     for (i = 0; i < EZ2_WHEEL_IDLE_PREVIEW - 1; i++)
-        (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
+        (void)ez2_select_wheel_step(&w, 0, 0, 0);
     check(!ez2_select_wheel_wants_preview(&w),
           "the HANDLER's own increment alone takes thirty ticks after a move");
-    (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
+    (void)ez2_select_wheel_step(&w, 0, 0, 0);
     check(ez2_select_wheel_wants_preview(&w), "then the preview");
     (void)i;
 }
@@ -180,10 +168,10 @@ static void test_preview_dwell_on_the_screen(void)
 
     /* Panel shut: two a tick, so the move tick is 2 and tick k is 2k. */
     ez2_select_wheel_init(&w, 20, 0);
-    (void)ez2_select_wheel_step(&w, 0, 1, 0, 0, 0);       /* the move */
+    (void)ez2_select_wheel_step(&w, 0, 1, 0);       /* the move */
     ez2_select_wheel_dwell(&w);
     for (n = 1; !ez2_select_wheel_wants_preview(&w) && n < 100; n++) {
-        (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
+        (void)ez2_select_wheel_step(&w, 0, 0, 0);
         ez2_select_wheel_dwell(&w);
     }
     check(n == 16,
@@ -192,17 +180,17 @@ static void test_preview_dwell_on_the_screen(void)
 
     /* Panel open: m4458d0 returns, the handler's increment still runs. */
     ez2_select_wheel_init(&w, 20, 0);
-    (void)ez2_select_wheel_step(&w, 0, 1, 0, 0, 0);
+    (void)ez2_select_wheel_step(&w, 0, 1, 0);
     for (n = 1; !ez2_select_wheel_wants_preview(&w) && n < 100; n++)
-        ez2_select_wheel_gated(&w, 0, 0);
+        ez2_select_wheel_gated(&w);
     check(n == 31, "with the option panel open it is one a tick: the 31st");
 
     /* The difficulty page keeps dwelling (m444ae0's own increment): a pick
      * two ticks after a move still gets its preview. */
     ez2_select_wheel_init(&w, 20, 0);
-    (void)ez2_select_wheel_step(&w, 0, 1, 0, 0, 0);
+    (void)ez2_select_wheel_step(&w, 0, 1, 0);
     ez2_select_wheel_dwell(&w);
-    (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
+    (void)ez2_select_wheel_step(&w, 0, 0, 0);
     ez2_select_wheel_dwell(&w);                           /* 4: B1 now */
     for (n = 0; !ez2_select_wheel_wants_preview(&w) && n < 100; n++)
         ez2_select_wheel_dwell(&w);
@@ -213,40 +201,34 @@ static void test_preview_dwell_on_the_screen(void)
     /* A category page change zeroes it (m4445c0) where entry seeds 0x1e. */
     ez2_select_wheel_init(&w, 20, 0);
     ez2_select_wheel_page(&w);
-    (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
+    (void)ez2_select_wheel_step(&w, 0, 0, 0);
     ez2_select_wheel_dwell(&w);
     check(!ez2_select_wheel_wants_preview(&w),
           "a page change waits a full dwell for its preview, where entering "
           "the screen starts it on the first tick");
     for (i = 0; i < 14; i++) {
-        (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
+        (void)ez2_select_wheel_step(&w, 0, 0, 0);
         ez2_select_wheel_dwell(&w);
     }
     check(!ez2_select_wheel_wants_preview(&w), "15 ticks: 30, not yet");
-    (void)ez2_select_wheel_step(&w, 0, 0, 0, 0, 0);
+    (void)ez2_select_wheel_step(&w, 0, 0, 0);
     ez2_select_wheel_dwell(&w);
     check(ez2_select_wheel_wants_preview(&w), "the 16th: the new page's preview");
 }
 
 /* THE OPTION PANEL GATES THE WHEEL (U3): every keys handler wraps its step
- * blocks and its hold-repeat counters in `if (f_20c6bc == 0)`. Holding the
- * scratch through the panel must not bank repeats that fire when it shuts. */
+ * blocks in `if (f_20c6bc == 0)`. A turntable spun through the panel must not
+ * move the cursor. */
 static void test_panel_gates_the_wheel(void)
 {
     ez2_select_wheel w;
-    int i, moved;
+    int i;
 
     ez2_select_wheel_init(&w, 20, 5);
     for (i = 0; i < 200; i++)
-        ez2_select_wheel_gated(&w, 0, 1);
-    check(w.cursor == 5 && w.rep_down == 0,
-          "200 ticks held with the panel open: no step and no repeat banked");
-    check(w.hold_down == 200,
-          "while the held-for time kept counting - it is the input object's");
-    moved = ez2_select_wheel_step(&w, 0, 0, 0, 1, 0);
-    check(moved == 0,
-          "so the first tick after it shuts does not fire a banked repeat "
-          "(one repeat counted, the long list wants more than 4)");
+        ez2_select_wheel_gated(&w);
+    check(w.cursor == 5 && w.accum == 0,
+          "200 ticks with the panel open: no step, nothing banked");
 }
 
 static void test_carousel_placement(void)

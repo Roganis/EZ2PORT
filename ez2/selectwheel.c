@@ -17,8 +17,6 @@ void ez2_select_wheel_init(ez2_select_wheel *w, int count, int cursor)
     /* The seed @0x435070 / the re-entry blocks in update2: scroll and target
      * start ON the cursor - no chase on entry. */
     w->scroll = (float)(w->cursor * 100);
-    w->hold_up = w->hold_down = 0;
-    w->rep_up = w->rep_down = 0;
     w->accum = 0;
     /* The ctor seeds f_20e894 = 0x1e (songselectctor.cpp:314), so the first
      * tick's `++ > 0x1e` passes and the remembered song's preview starts on
@@ -26,45 +24,27 @@ void ez2_select_wheel_init(ez2_select_wheel *w, int count, int cursor)
     w->idle = EZ2_WHEEL_IDLE_PREVIEW;
 }
 
-/* One direction's step test - inputRubyMix @0x43b8d0. The turntable
- * accumulator, the button edge, and the hold-repeat counter are OR'd; the
- * caller (below) resets both repeat counters when either direction fires,
- * as the `moved == 1` aftermath does. */
-static int dir_fires(int accum_past, int edge, int rep, int rep_thresh)
-{
-    return accum_past || edge || rep > rep_thresh;
-}
-
 int ez2_select_wheel_step(ez2_select_wheel *w, int up_edge, int down_edge,
-                          int up_held, int down_held, int accum_delta)
+                          int accum_delta)
 {
-    int short_list = w->count < 8;
-    int rep_thresh = short_list ? EZ2_WHEEL_REP_SHORT : EZ2_WHEEL_REP_LONG;
-    int acc_thresh = short_list ? EZ2_WHEEL_ACCUM_SHORT : EZ2_WHEEL_ACCUM_LONG;
+    int acc_thresh = w->count < 8 ? EZ2_WHEEL_ACCUM_SHORT : EZ2_WHEEL_ACCUM_LONG;
     int moved = 0;   /* net step for the caller */
     int fired = 0;   /* the original's `moved` FLAG - either direction */
-
-    /* heldFor: frames the control has been down. The repeat counter counts
-     * only past the 150-tick arm (`heldFor(..) >= 0x96` gates the ++). */
-    w->hold_up   = up_held   ? w->hold_up + 1   : 0;
-    w->hold_down = down_held ? w->hold_down + 1 : 0;
-    if (w->hold_up >= EZ2_WHEEL_HOLD_ARM)
-        w->rep_up++;
-    if (w->hold_down >= EZ2_WHEEL_HOLD_ARM)
-        w->rep_down++;
 
     w->accum += accum_delta;
 
     /* Down the list first, then up - the handlers test the +accum block
      * before the -accum block, and both can fire in one tick (a step each
-     * way cancels, which is what the original does too). */
-    if (dir_fires(w->accum > acc_thresh, down_edge, w->rep_down, rep_thresh)) {
+     * way cancels, which is what the original does too). Each block also
+     * ORs a repeat counter and a slot 0x1e / 0x1d press, both dead - see
+     * the header. */
+    if (w->accum > acc_thresh || down_edge) {
         w->prev = w->cursor;
         w->cursor += 1;
         moved += 1;
         fired = 1;
     }
-    if (dir_fires(w->accum < -acc_thresh, up_edge, w->rep_up, rep_thresh)) {
+    if (w->accum < -acc_thresh || up_edge) {
         w->prev = w->cursor;
         w->cursor -= 1;
         moved -= 1;
@@ -76,13 +56,12 @@ int ez2_select_wheel_step(ez2_select_wheel *w, int up_edge, int down_edge,
     w->cursor = ((w->cursor % w->count) + w->count) % w->count;
 
     if (fired) {
-        /* The `moved == 1` aftermath: idle to zero, BOTH repeat counters to
-         * zero, the accumulator consumed. (The original re-latches the
-         * accumulator inside its input object; consuming it here is the same
-         * one-step-per-threshold behaviour.) A step each way still runs it,
-         * as the original's flag does. */
+        /* The `moved == 1` aftermath: idle to zero, the accumulator
+         * consumed. (The original re-latches the accumulator inside its
+         * input object; consuming it here is the same one-step-per-threshold
+         * behaviour.) A step each way still runs it, as the original's flag
+         * does. */
         w->idle = 0;
-        w->rep_up = w->rep_down = 0;
         w->accum = 0;
     }
     w->idle++;
@@ -90,12 +69,8 @@ int ez2_select_wheel_step(ez2_select_wheel *w, int up_edge, int down_edge,
     return moved;
 }
 
-void ez2_select_wheel_gated(ez2_select_wheel *w, int up_held, int down_held)
+void ez2_select_wheel_gated(ez2_select_wheel *w)
 {
-    /* heldFor is the input object's and runs regardless; the repeat counters
-     * (f_c0e20/f_c0e24) are inside the gate and do not. */
-    w->hold_up   = up_held   ? w->hold_up + 1   : 0;
-    w->hold_down = down_held ? w->hold_down + 1 : 0;
     w->idle++;
 }
 

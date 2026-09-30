@@ -71,9 +71,6 @@ int run_channel_select(const char *root, const char *mode_name,
     char pp[2048], rel[300];
     int frames = 0, cur = 0, picked = 0, art_for = -1, prev_for = -1, info_for = -1;
     int idle = 0;
-    /* The hold-to-spin counters, one per direction - see the block in the
-     * loop below for the rule they implement. */
-    int hold_up = 0, hold_down = 0, rep_up = 0, rep_down = 0;
     /* The rank panel's gate and ease - g_1b2eb74 (FX4) and update2
      * @0x446540's ramp, the same as the song wheel's (see draw_select). */
     int rank_on = 0, rank_bright = 0;
@@ -350,43 +347,12 @@ int run_channel_select(const char *root, const char *mode_name,
         ezPresent();
         frames++;
 
-        /* HOLD TO SPIN. inputRadioMix @0x43cf30's own repeat, which the port
-         * did not have at all: a control held past the 150-tick arm
-         * (`heldFor(0x1e) >= 0x96`) starts a counter, and the counter firing
-         * at **>= 5** steps the wheel AND resets itself - so the channels
-         * advance once every five ticks for as long as it is held, not once
-         * per tick the way the song wheel's un-resetting counter does. The
-         * two directions are `else if` here, not two independent tests, so
-         * both held at once is one step, not a cancelling pair. */
-        if (!picked) {
-            int up_now = ezInputDown(EZ_IN_SCRATCH_UP);
-            int dn_now = ezInputDown(EZ_IN_SCRATCH_DOWN);
-            int step = 0;
-
-            hold_up   = up_now ? hold_up + 1 : 0;
-            hold_down = dn_now ? hold_down + 1 : 0;
-            if (!up_now) rep_up = 0;
-            if (!dn_now) rep_down = 0;
-            if (hold_up >= EZ2_WHEEL_HOLD_ARM)   rep_up++;
-            if (hold_down >= EZ2_WHEEL_HOLD_ARM) rep_down++;
-
-            if (rep_up >= EZ2_WHEEL_REP_RADIO) {
-                rep_up = 0;
-                step = -1;
-            } else if (rep_down >= EZ2_WHEEL_REP_RADIO) {
-                rep_down = 0;
-                step = 1;
-            }
-            if (step) {
-                cur = (cur + courses->count + step) % courses->count;
-                info_up = step < 0;          /* f_20c0e0: 1 after an upward move */
-                idle = 0;
-                if (snd_move) {
-                    ezSoundStop(snd_move);
-                    ezSoundPlay(snd_move, 0);
-                }
-            }
-        }
+        /* NO HOLD TO SPIN. inputRadioMix @0x43cf30 carries a repeat (a
+         * counter on `heldFor(0x1e) >= 0x96`, stepping at >= 5 and
+         * resetting), but slots 0x1e / 0x1d are never driven - bindButtons
+         * @0x418c90 fills 0x00..0x19 only (decomp 87b08bd) - so it is dead
+         * and a held control steps the channels once. The port spun them
+         * until 2026-10-01. */
 
         nev = menu_events(ev, 16, TT_NONE);
         for (k = 0; k < nev; k++) {
