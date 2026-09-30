@@ -20,7 +20,7 @@ existing plugin pipe is not this seam) and EZ2EDIT-ROADMAP.md step 7b
 | 2. game signals | DONE 2026-09-30 (the upstream half, live channels, is local: not pushed or PR'd yet) |
 | 3. the play field as a scene | DONE 2026-09-30: the field, judgement bursts, the frame budget and the second player |
 | 4. screens and menus | DONE 2026-09-30: every screen can have a scene (ranking and name entry in their side columns), with the menu state, the outcome, the game's words and scenes switched by the screen's page |
-| 5. authoring: game preview inside EZ2DEMOSCENE | not started |
+| 5. authoring: game preview inside EZ2DEMOSCENE | DONE 2026-09-30: recorded plays (`EZ2_SCENE_RECORD`) played back in EZ2SKIN's editor; ez2edit's live screen not yet |
 
 ## Why (the owner, 2026-09-30)
 
@@ -643,6 +643,45 @@ EZ2DEMOSCENE's editor previews the Game sources from a recorded play
 so a skin is built without launching the game. ez2edit's live screen
 (EZ2EDIT-ROADMAP.md 7b) shows the result in the real screen.
 
+**Done (2026-09-30), with one change from the plan:** the recording is
+not the scene tracer's (that traces the port's own screen layout) but
+the scene seam itself. `EZ2_SCENE_RECORD=file.ez2rec` makes scenehost
+write, per frame, exactly what the scene was told through the ABI - so a
+playback matches the game by construction, whichever screen or mode:
+
+    {"ez2rec":1,"from":"ez2play"}
+    {"t":16.7,"ms":1234.5,"b":2.5625,"bpm":111.00,"dt":16.67,
+     "s":[[id,value],...], "h":[[kind,lane],...], "j":[[lane,kind],...],
+     "x":[[id,"words"],...], "f":{"n":[[x,w,head,tail,lane,player,flags],...],
+                                "l":[[x,w,lane,player,held],...]}}
+
+`t` is ms since the recording began; `s` carries only the values that
+changed; `f` (the field) is written at most at 60 Hz. With
+`EZ2_SCENE_RECORD` and no `EZ2_SCENE` the port opens a record-only scene
+(no library, nothing drawn), so any run - autoplay included - can be
+recorded on a machine without the library. babydance on autoplay, whole
+song: 28 597 frames, 3.8 MB, 119 s.
+
+EZ2SKIN's side (71e86e9): `ez_game::record` reads a recording and plays
+it into a project's live channels, field and words, hits aged from their
+own frame's moment; seeking rebuilds what lasts (values, words, the
+field) without replaying the hits before it; the scene's beat is the
+embed's clock (free off the song, joining the chart's beat a whole
+number of beats on). The editor's **Game preview** section (Timing &
+music, above Live channels): open or drop a `.ez2rec`, play, scrub,
+loop, declare the game's channels the project lacks. The preview draws a
+copy of the project fed by the recording, so nothing it feeds reaches
+the file or the undo history; the music waits while it plays.
+`ez2demoscene skin.ez2.json play.ez2rec` opens one. Checked with the
+highway demo (babydance's notes in its lanes, KOOL bursts on the judge
+line, the loop on the chart's beat) and the result demo ("Baby Dance",
+"LV 4", "5KeyMix NM" in its text).
+
+Not done: recording the menu screens (only the play screen records:
+the menus open their scenes in screens.c, `menu_scene_*`, which does not
+call `ez2_scene_record` yet); ez2edit's live screen showing a scene
+inside the real screen (needs 21 below).
+
 ## What the software needs, and where it lands
 
 Everything steps 2-5 need from the Rust side, in the order it pays. "Up"
@@ -670,7 +709,7 @@ upstream is final (above), everything left lands in EZ2SKIN.
 | 17 | DONE (step 3): a frame budget with levers | measured only (EZ2_SCENE_TIMES) | fork |
 | 18 | hot reload of a project while the game runs | - | up |
 | 19 | PARTLY (step 4: theme-relative scene paths): theme packaging: `.ez2pack`, theme-relative paths, version gate | packs are unpacked on open | fork |
-| 20 | game preview in the editor from a recorded play | - | fork |
+| 20 | DONE (step 5): game preview in the editor from a recorded play | - | fork |
 | 21 | editor templates laid out on the port's screens | - | fork |
 
 Order: 1, 9, 15 (backgrounds that answer the player, and drawing over
