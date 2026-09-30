@@ -97,7 +97,7 @@ everything they already cover. (Owner decision O1.)
     |  an EzTexture the port owns  --ezDrawTex-->  the screen             |
     +---------------------------------------------------------------------+
 
-### Where the Rust side lives: EZ2SKIN, a fork that tracks upstream
+### Where the Rust side lives: EZ2SKIN
 
 (The owner, 2026-09-30.) Serving a rhythm game would specialise
 EZ2DEMOSCENE and pull it off its aim - a tool for seamless loops, where a
@@ -106,17 +106,23 @@ loop is a pure function of its phase - so the skin work lives in a fork:
 `origin` = EZ2SKIN and `upstream` = EZ2DEMOSCENE. Upstream is merged in
 whenever it gains something; every new effect there is skin material.
 
-Two rules keep that merge cheap (EZ2SKIN.md in the fork):
+**Upstream is final (the owner, 2026-09-30, later).** EZ2DEMOSCENE's
+`main` at its PR #20 (`da9c897`) is its last state; everything it gained
+since the fork branched is merged into EZ2SKIN (201bb58), and EZ2SKIN is
+the only line of development from here. Core changes go straight into the
+core crates; the `upstream` remote stays for reference. EZ2-specific code
+still lives in its own crates (`ez_embed`, `ez_game`) to keep the tool's
+code and the game's apart. GitHub Actions is off on EZ2SKIN: the
+inherited workflows publish (Pages, releases, the Android build).
 
-1. **EZ2-specific code lives in NEW crates in the fork** (`ez_embed` now;
-   the game's vocabulary, play-field layouts and editor panels later).
-2. **A change the core needs is made generic and sent upstream first.**
-   `renderer.rs`, `scene.rs` and the inspector are upstream's busiest
-   files; a fork-only edit in them conflicts on every merge.
-
-The table under "What the software needs" says which side each need
-lands on. GitHub Actions is off on the fork: upstream's workflows
-publish (Pages, releases, the Android build).
+What that final upstream brought for skinning (see the needs table):
+one-shot ramps (need 4), numbers in text whose values are ordinary
+animatable values - so a `{0}` can follow a live channel such as
+`Combo count` (need 10) - screen projection and logos that follow 3D
+layers (need 7), GIF and video textures (need 11, from files), and lazy
+pipelines: the library opens in 19 ms instead of ~200 (need 16).
+Live copies (step 3) went into EZ2SKIN only; its upstream branch
+`feature/live-copies` was never proposed.
 
 ### The library: `crates/ez_embed` in EZ2SKIN
 
@@ -491,26 +497,27 @@ so a skin is built without launching the game. ez2edit's live screen
 ## What the software needs, and where it lands
 
 Everything steps 2-5 need from the Rust side, in the order it pays. "Up"
-= made generic and sent to EZ2DEMOSCENE; "fork" = EZ2SKIN only.
+= what was generic enough for EZ2DEMOSCENE, "fork" = EZ2SKIN only; since
+upstream is final (above), everything left lands in EZ2SKIN.
 
 | # | need | today | side |
 |---|---|---|---|
 | 1 | DONE (step 2): game signals as sources (combo, gauge, rate, progress, lanes held; KOOL..FAIL, presses, milestones, clear/fail) in the `~` panel and Drive nodes | `AudioSource` + a fixed 5-entry `HitKind` | up: named live channels; fork: the game's names |
 | 2 | hits and values carrying a lane / player index, readable per copy | none | fork |
 | 3 | DONE (step 2): live input rather than a pre-analysed envelope | the live-mic preview only | up |
-| 4 | time outside the loop: elapsed time, one-shot fades | loop phase; `FullTrack` for music only | fork |
+| 4 | PARTLY (upstream's one-shot ramps: a change once, timed from the timeline clip's start): time outside the loop: elapsed time, one-shot fades | loop phase; `FullTrack` for music only | fork |
 | 5 | DONE (step 3): a copy layout placed by the host each frame (notes, beams, bursts) | 13 layouts, all self-computed | fork |
 | 6 | DONE (step 3): long notes: shapes between two points per copy | ribbons/arcs come close | fork |
-| 7 | PARTLY (step 3: the field is a box a layer places; screen-space 2D layers still open): 2D layers in the port's design space and widescreen anchors | only logos snap to the screen | fork |
+| 7 | PARTLY (step 3: the field is a box a layer places; upstream: screen projection and logos that follow 3D layers): 2D layers in the port's design space and widescreen anchors | only logos snap to the screen | fork |
 | 8 | two players / two fields | - | fork |
 | 9 | transparent output, so a scene can draw OVER the port | the final pass writes alpha 1.0 (post.wgsl) | up |
-| 10 | text bound to host strings and number formats (title, score, combo) - words from the game, never the theme | fixed `text: String` | up: variables; fork: the game's |
-| 11 | image slots the host fills (jacket, the live BGA frame, card art) | `UserTexture` is a file path | up: run-time images; fork: GL textures |
+| 10 | PARTLY (upstream's numbers in text: `{0}` values are animatable, so they follow live channels - score and combo digits work; strings from the game do not yet): text bound to host strings and number formats (title, score, combo) - words from the game, never the theme | fixed `text: String` | up: variables; fork: the game's |
+| 11 | PARTLY (upstream's GIF and video textures, from files): image slots the host fills (jacket, the live BGA frame, card art) | `UserTexture` is a file path | up: run-time images; fork: GL textures |
 | 12 | the game's formats (.abm, .dds, fonts) through the theme overlay | png/jpeg/bmp/gif/tga/hdr | fork (or via 11) |
 | 13 | scenes switched by game state, transitions on an event | timeline clips by beat count | fork |
 | 14 | menu state as signals (selection, wheel scroll, flow timers) | - | fork |
 | 15 | DONE (step 2): `set_signal` / `hit` wired to 1-3, ids shared with ez2embed.h | no-ops | fork |
-| 16 | pre-warming: open and bake during loading screens | ~200 ms open; bakes run live | fork |
+| 16 | PARTLY (upstream's lazy pipelines: the library opens in 19 ms; a scene's own pipelines still compile on its first frames, in the ready count): pre-warming: open and bake during loading screens | ~200 ms open; bakes run live | fork |
 | 17 | a frame budget with levers | measured only (EZ2_SCENE_TIMES) | fork |
 | 18 | hot reload of a project while the game runs | - | up |
 | 19 | theme packaging: `.ez2pack`, theme-relative paths, version gate | packs are unpacked on open | fork |
