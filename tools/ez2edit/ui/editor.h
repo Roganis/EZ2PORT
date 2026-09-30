@@ -19,13 +19,20 @@
 #include <vector>
 
 #include "../core/doc_clip.h"
+#include "../core/doc_scene.h"
 #include "../core/tween.h"
 #include "../../../platform/platform.h"
 
 struct ez2_bga_clip;
 struct SDL_Process;
 
+/* A DOCUMENT: a clip (`doc`) or, when is_scene, a scene (`scn`) - one tab
+ * each. The transport and the tabs read either through the view_*
+ * accessors below; the panels branch to ui/scene.cpp for a scene. */
 struct ClipView {
+    bool is_scene = false;
+    ez2_doc_scene scn{};
+    int  event = -1;             /* a scene's selected record */
     ez2_doc_clip doc{};
     EzCanvasTarget *target = nullptr;
 
@@ -95,6 +102,22 @@ struct Editor {
 };
 
 Editor &editor();
+
+inline int view_frames(const ClipView *v) { return v->is_scene ? v->scn.last_tick : v->doc.frames; }
+inline int view_fps(const ClipView *v) { return v->is_scene ? 60 : v->doc.fps; }
+inline int view_period(const ClipView *v) { return v->is_scene ? v->scn.last_tick + 1 : v->doc.period; }
+inline bool view_dirty(const ClipView *v) { return v->is_scene ? v->scn.dirty != 0 : v->doc.dirty != 0; }
+inline const char *view_file(const ClipView *v) { return v->is_scene ? v->scn.file : v->doc.file; }
+inline const char *view_name(const ClipView *v)
+{
+    return v->is_scene ? ez2_doc_scene_name(&v->scn) : ez2_doc_clip_name(&v->doc);
+}
+
+/* ---- ui/scene.cpp ---- */
+void scene_preview(ClipView *v);
+void scene_timeline(ClipView *v);
+void scene_properties(ClipView *v);
+void scene_keys(ClipView *v);            /* undo, redo, delete for a scene */
 
 /* Open a clip by game path or file, or bring it forward if already open.
  * Says what happened in editor().status. */

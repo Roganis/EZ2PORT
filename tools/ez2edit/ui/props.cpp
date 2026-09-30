@@ -379,6 +379,11 @@ void panel_properties()
         ImGui::End();
         return;
     }
+    if (v->is_scene) {
+        scene_properties(v);
+        ImGui::End();
+        return;
+    }
     clip_section(v);
 
     ez2_str &s = v->doc.str;

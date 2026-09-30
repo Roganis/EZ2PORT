@@ -137,6 +137,10 @@ static int push_event(ez2_scr *out, int *cap, unsigned int tick,
         *cap *= 2;
     }
     e = &out->events[out->count++];
+    /* EVERY BYTE DEFINED: the name field past its NUL was left as realloc
+     * found it, so two parses of one file differed in bytes nothing reads -
+     * and the editor's undo and save compare scenes byte for byte */
+    memset(e, 0, sizeof *e);
     e->tick    = tick;
     e->type    = type;
     e->section = section;

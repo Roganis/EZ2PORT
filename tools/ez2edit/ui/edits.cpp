@@ -102,7 +102,7 @@ void edits_frame()
         if (v->value_open && !ImGui::IsAnyItemActive() && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
             value_end(v);
         /* THE DRAFT: unsaved edits reach the disk every 30 s */
-        if (v->doc.dirty && now - v->draft_at > 30000000000ull) {
+        if (!v->is_scene && v->doc.dirty && now - v->draft_at > 30000000000ull) {
             v->draft_at = now;
             ez2_io_draft_write(&v->doc);
         }
@@ -186,6 +186,10 @@ void edit_keys()
     ClipView *v = editor().current();
     if (!v)
         return;
+    if (v->is_scene) {
+        scene_keys(v);
+        return;
+    }
     const ImGuiInputFlags g = ImGuiInputFlags_RouteGlobal;
     if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, g))
         save_doc(v);
@@ -216,6 +220,10 @@ void save_doc(ClipView *v)
     char msg[2600];
     if (!v)
         return;
+    if (v->is_scene) {
+        say(msg, !ez2_doc_scene_save(&v->scn, editor().theme.c_str(), msg, sizeof msg));
+        return;
+    }
     value_end(v);
     if (ez2_io_save(&v->doc, editor().theme.c_str(), msg, sizeof msg)) {
         ez2_doc_clip_saved(&v->doc);
@@ -230,6 +238,10 @@ void export_doc(ClipView *v)
     char msg[2600];
     if (!v)
         return;
+    if (v->is_scene) {
+        say(msg, !ez2_doc_scene_export(&v->scn, editor().theme.c_str(), msg, sizeof msg));
+        return;
+    }
     value_end(v);
     say(msg, !ez2_io_export(&v->doc, editor().theme.c_str(), msg, sizeof msg));
 }
@@ -239,7 +251,7 @@ bool request_close(int i)
     Editor &ed = editor();
     if (i < 0 || i >= (int)ed.docs.size())
         return true;
-    if (ed.docs[i]->doc.dirty) {
+    if (view_dirty(ed.docs[i].get())) {
         ed.confirm_close = i;
         return false;
     }
@@ -251,7 +263,7 @@ bool request_quit()
 {
     Editor &ed = editor();
     for (auto &p : ed.docs)
-        if (p->doc.dirty) {
+        if (view_dirty(p.get())) {
             ed.confirm_quit = true;
             return false;
         }
@@ -269,10 +281,10 @@ void modals()
     if (ImGui::BeginPopupModal("Unsaved clip", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         int i = ed.confirm_close;
         if (i >= 0 && i < (int)ed.docs.size()) {
-            ImGui::Text("%s has unsaved edits.", ez2_doc_clip_name(&ed.docs[i]->doc));
+            ImGui::Text("%s has unsaved edits.", view_name(ed.docs[i].get()));
             if (ImGui::Button("Save")) {
                 save_doc(ed.docs[i].get());
-                if (!ed.docs[i]->doc.dirty)
+                if (!view_dirty(ed.docs[i].get()))
                     close_doc(i);
                 ed.confirm_close = -1;
                 ImGui::CloseCurrentPopup();
@@ -297,14 +309,14 @@ void modals()
     if (ImGui::BeginPopupModal("Unsaved clips", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::Text("These clips have unsaved edits:");
         for (auto &p : ed.docs)
-            if (p->doc.dirty)
-                ImGui::BulletText("%s", ez2_doc_clip_name(&p->doc));
+            if (view_dirty(p.get()))
+                ImGui::BulletText("%s", view_name(p.get()));
         if (ImGui::Button("Save all and quit")) {
             bool ok = true;
             for (auto &p : ed.docs)
-                if (p->doc.dirty) {
+                if (view_dirty(p.get())) {
                     save_doc(p.get());
-                    ok = ok && !p->doc.dirty;
+                    ok = ok && !view_dirty(p.get());
                 }
             ed.quit_now = ok;
             ed.confirm_quit = false;
@@ -325,7 +337,7 @@ void modals()
     }
 
     ClipView *v = ed.current();
-    if (v && v->draft_offer && !ImGui::IsPopupOpen("Draft"))
+    if (v && !v->is_scene && v->draft_offer && !ImGui::IsPopupOpen("Draft"))
         ImGui::OpenPopup("Draft");
     if (ImGui::BeginPopupModal("Draft", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         if (v) {

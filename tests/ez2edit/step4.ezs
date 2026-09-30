@@ -1,0 +1,74 @@
+# EZ2EDIT-ROADMAP.md step 4, scripted: the game's bg/Complex/Complex.scr in
+# scene mode. Its sections run at once; section 1 opens at tick 102 with
+# logo.str (record 54), and sections 8 and 9 are empty.
+frames 3
+# a pixel a tick, so the script's pointer lands on whole ticks (ImGui floors
+# the mouse position; at the default 0.25 px a tick one pixel is 4 ticks)
+tlzoom 1
+frames 1
+expect events 155
+expect section-count 1 74
+
+# a record selected on the timeline
+key 1 102
+click
+frames 1
+expect selected-event 54
+expect frame 102
+
+# dragged into section 8 at tick 160: one command, the sections re-sorted
+key 1 102
+press
+frames 1
+row 8 130
+frames 1
+row 8 160
+frames 1
+release
+frames 2
+expect section-count 1 73
+expect section-count 8 1
+expect event-at 8 160 clip logo.str
+expect undo 1
+expect dirty 1
+type ctrl+z
+frames 1
+expect section-count 8 0
+expect event-at 1 102 clip logo.str
+type ctrl+y
+frames 1
+expect event-at 8 160 clip logo.str
+
+# a record added by double-clicking an empty stretch of section 7 (nothing
+# picked: a stop), then deleted
+row 7 300
+dclick
+frames 2
+expect event-at 7 300 stop
+expect section-count 7 3
+type delete
+frames 1
+expect section-count 7 2
+expect events 155
+
+# on the picture at tick 1200, a click selects the record that drew there -
+# the one its section plays at that tick (the draw list's tag)
+frame 1200
+frames 2
+canvas 20 20
+click
+frames 1
+expect selected-in-force
+
+# saved into the theme: reads back as the scene, clean
+type ctrl+s
+frames 2
+expect dirty 0
+expect saved @THEME@/bg/Complex/Complex.scr.json
+shot ez2edit_step4.bmp
+
+# a double-click on the picture opens the record's clip in a tab of its own
+canvas 20 20
+dclick
+frames 3
+expect docs 2
