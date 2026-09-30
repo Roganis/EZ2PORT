@@ -734,6 +734,8 @@ void tree_touch()
 {
     g_touched = true;
     screen_touch();                          /* a theme write can change any screen's picture */
+    themes_touch();
+    text_touch();
 }
 
 /* the game's files of these extensions whose norm()ed path holds every word

@@ -28,7 +28,7 @@ parity with; its status table stays the record of the browser editor.
 | 6. texture round-trip, flipbooks, movies, sounds | DONE 2026-09-30 (tests: editor_assets, ez2edit_step6) |
 | 7a. screen composer (child ez2play) | DONE 2026-09-30 (tests: editor_screens, ez2edit_step7) |
 | 7b. screens run inside the editor | DONE 2026-09-30 (tests: editor_fiber, ez2edit_step7b; ez2play's port half re-recorded on every oracle script, old vs new) |
-| 8. text plates and themes | TODO |
+| 8. text plates and themes | DONE 2026-09-30 (tests: editor_plates, editor_themes, ez2edit_step8) |
 | 9. retire the browser editor | TODO |
 | 10. attach to a running game (optional) | not started |
 
@@ -906,6 +906,60 @@ does not match, which none has.
   (`ez2asset plate`'s code, called in-process). Never the words.
 * Themes as objects (step 5): create, rename, card, enable and order in
   settings.ini, switch the editor's theme without restarting.
+
+*As built (2026-09-30):* **Text plates** - `core/plates.[ch]` is
+tools/editor/text.py in C (the line format, the three manifests first-wins,
+the theme's restyles by word, the checks, the section writer, "only what
+differs from the port's own"), and renders in-process through the loader's
+own `ez2_textspec` exactly as `ez2asset plate` does. **editor_plates**
+holds it to both: all 1003 plates read the same; a seeded theme's restyles
+the same; saves (four refused by both: a word the plate lacks, no such
+face, no such align, not rrggbb) written byte for byte; resets to an empty
+copy (deleted); renders pixel for pixel against ez2asset plate at 1x-3x,
+one over its art (`base = pack`). `ui/plates.cpp` - the **Text** panel (a
+tab beside Preview / Screen; View > Text plates; or "Edit its text plate"
+on a texture the port draws as text in the Asset panel): the plate list
+with a filter, the port's rendering and the edited one side by side (at
+1x-4x), each line's x / baseline / cap, face, oblique, ink, halo, align
+and wrap - the words shown, never editable - Save (the theme's
+text/manifest.ini), Revert, Reset. THE EDITOR NOW LOADS THE PORT'S TEXT as
+ez2play does (text/ beside it, settings.ini's Language, the theme's
+overlay), so a plate looks here as in the game, and an unsaved edit never
+leaks into the editor's own textures (the loader is put back after each
+preview).
+**Themes** - `core/themes.[ch]` is tools/editor/themes.py in C (cards,
+the list, what each file stands for, orphans, remove with backups and
+empty folders, restore a backup, export, import - a deflated zip too, a
+name clash and the theme being edited refused - and new), plus RENAME (the
+play list follows) and the play list's ENABLE / DISABLE / ORDER.
+**editor_themes** holds it to themes.py on two identical fixture trees:
+the list, the diff (13 files, 3 orphans, every kind and counterpart), card
+writes byte for byte, remove / restore, export, import, a new card - and
+the play list and rename on the C side. **A BUG IT FOUND:** settings.ini
+takes ';' as a comment (ez2/portcfg.c), so `Themes = a;b` - what
+themes.py's "play" wrote, and what tools/ez2play/main.c's comment
+documents - plays `a` alone. The native editor writes commas (the game
+splits on both) and reads what the game reads (the last Themes line, cut
+at ';'); themes.py and the comment are left as they were for now.
+`ui/themes.cpp` - the **Themes** panel (a tab beside Asset): each theme a
+short block (name, version, author; played / its place, up, down; edit
+this one; rename), new, export and import zip, the current theme's card
+(the data's GameVersion beside it, "use it"), and what it changes (orphans
+marked, remove, restore a backup). **Switching theme without a restart**
+(`project_switch_theme`, also behind Project > Theme): refused while a
+document has unsaved edits; the live session stopped; the project applied
+again (theme list, text); the open documents opened again against the new
+theme; the tree, the composer, the panels read again.
+**ez2edit_step8**: a plate's cap changed (the preview no longer the
+port's), saved, reset (the copy gone); a theme made and switched to, its
+card's version set, played, renamed while it is being edited (the editor
+and the play list follow), a plate saved there and the file removed from
+the theme list (the plate panel sees it), the theme exported. The narrow
+right column shaped both panels: blocks rather than wide tables, and
+collapsible sections (a script folds them to reach the file list).
+*Not done:* the UI font still has no CJK glyphs (words in Korean show as ?
+in the editor's own text; the plate previews render them) - a CJK font is
+a download.
 
 ## 9. Retire the browser editor
 

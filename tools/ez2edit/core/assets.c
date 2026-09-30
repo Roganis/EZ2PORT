@@ -174,11 +174,14 @@ static int run_ffmpeg(const char *const *args, char *out, size_t n)
 
 /* ---- the files behind a game path ------------------------------------------ */
 
+int ez2_asset_resolve(const char *dir, const char *ref, char *out, size_t n);
+#define ci_resolve ez2_asset_resolve
+
 /* `dir/ref` one component at a time, ignoring case - and ONLY in `dir`:
  * ez2_vfs_resolve asks the themes first, which is right for the game and
  * wrong here, where the game's file and the theme's are two different
  * questions */
-static int ci_resolve(const char *dir, const char *ref, char *out, size_t n)
+int ez2_asset_resolve(const char *dir, const char *ref, char *out, size_t n)
 {
     char cur[2048];
     const char *p = ref;

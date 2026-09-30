@@ -413,7 +413,7 @@ if(SDL3_FOUND)
     tools/ez2edit/ui/edits.cpp tools/ez2edit/ui/script.cpp
     tools/ez2edit/ui/textures.cpp tools/ez2edit/ui/scene.cpp
     tools/ez2edit/ui/tree.cpp tools/ez2edit/ui/asset.cpp tools/ez2edit/ui/screen.cpp
-    tools/ez2edit/ui/live.cpp)
+    tools/ez2edit/ui/live.cpp tools/ez2edit/ui/plates.cpp tools/ez2edit/ui/themes.cpp)
   target_link_libraries(ez2edit PRIVATE ez2editcore ez2session ez2scene ez2platform_gl ez2core imgui m)
   if(FFMPEG_FOUND)
     target_link_libraries(ez2edit PRIVATE ez2media)
@@ -593,6 +593,23 @@ if(SDL3_FOUND)
     SKIP_RETURN_CODE 77
     TIMEOUT 600
     ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step7b/cfg;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window|imgui-error")
+
+  # step 8, scripted: a text plate restyled, saved, reset; a theme made,
+  # carded, played, renamed while edited, a file removed, exported
+  add_test(NAME ez2edit_step8_clean
+           COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step8)
+  set_tests_properties(ez2edit_step8_clean PROPERTIES FIXTURES_SETUP ez2edit_step8)
+  add_test(NAME ez2edit_step8
+           COMMAND ez2edit --config-dir ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step8/cfg
+                   --theme ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step8/theme
+                   --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/ez2edit/step8.ezs)
+  set_tests_properties(ez2edit_step8 PROPERTIES
+    FIXTURES_REQUIRED ez2edit_step8
+    SKIP_RETURN_CODE 77
+    TIMEOUT 300
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step8/cfg;EZ2_SKIP_IF_ABSENT=1"
     PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
     FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window|imgui-error")
 
@@ -907,7 +924,8 @@ add_library(ez2editcore STATIC tools/ez2edit/core/tween.c tools/ez2edit/core/pro
                         tools/ez2edit/core/picture.c tools/ez2edit/core/doc_scene.c
                         tools/ez2edit/core/tree.c tools/ez2edit/core/zip.c
                         tools/ez2edit/core/assets.c tools/ez2edit/core/screens.c
-                        tools/ez2edit/core/fiber.c)
+                        tools/ez2edit/core/fiber.c tools/ez2edit/core/plates.c
+                        tools/ez2edit/core/themes.c)
 # SDL for PNGs (SDL_SavePNG, 3.4) and for running ffmpeg on a movie import
 target_link_libraries(ez2editcore PUBLIC ez2core SDL3::SDL3 m)
 # a dropped PNG / JPEG / video frame is read through ffmpeg when the build has it
@@ -1044,6 +1062,36 @@ if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
                    $<TARGET_FILE:test_screens> $<TARGET_FILE:ez2play>
                    ${CMAKE_CURRENT_SOURCE_DIR}/screens ${CMAKE_CURRENT_BINARY_DIR}/test_screens_scratch)
   set_tests_properties(editor_screens PROPERTIES
+    TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "PASSED"
+    FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+endif()
+
+# Step 8: the text plates (core/plates.c) are tools/editor/text.py's rules
+# in C, and render as ez2asset plate renders them
+add_executable(test_plates tests/test_plates.c)
+target_link_libraries(test_plates PRIVATE ez2editcore)
+if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
+  add_test(NAME editor_plates
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_plates.py
+                   $<TARGET_FILE:test_plates> $<TARGET_FILE:ez2asset>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/text ${CMAKE_CURRENT_BINARY_DIR}/test_plates_scratch)
+  set_tests_properties(editor_plates PROPERTIES
+    TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "PASSED"
+    FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+endif()
+
+# Step 8: themes as objects (core/themes.c) are tools/editor/themes.py's
+# rules in C, plus the play list and rename
+add_executable(test_themes tests/test_themes.c)
+target_link_libraries(test_themes PRIVATE ez2editcore ez2scene ez2platform_gl ez2core m)
+if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
+  add_test(NAME editor_themes
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_themes.py
+                   $<TARGET_FILE:test_themes> $<TARGET_FILE:ez2asset>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/screens ${CMAKE_CURRENT_BINARY_DIR}/test_themes_scratch)
+  set_tests_properties(editor_themes PROPERTIES
     TIMEOUT 300
     PASS_REGULAR_EXPRESSION "PASSED"
     FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
