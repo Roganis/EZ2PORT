@@ -680,6 +680,23 @@ static void plates_draw(const ez2_screen_spec *spec, const SpecAssets *a, int ph
             plate_draw(&spec->text[i], &a->plate[i]);
 }
 
+/* The plates' words for a skin, `{text.<role>}`: a plate outside its phase
+ * says nothing, as the classic screen shows nothing there. */
+static void plates_words(menu_scene *m, const ez2_screen_spec *spec,
+                         const SpecAssets *a, int phase1)
+{
+    char name[EZ2_SCREEN_ROLE + 8];
+    int i;
+
+    for (i = 0; i < spec->ntext; i++) {
+        const ez2_screen_text *t = &spec->text[i];
+
+        snprintf(name, sizeof name, "text.%s", t->role);
+        menu_scene_word(m, name, (t->phase == 0 || t->phase == phase1) &&
+                        a->plate[i].words ? a->plate[i].words : "");
+    }
+}
+
 static int press_matches(const ez2_screen_phase *ph, const EzInputEvent *e)
 {
     if (!e->down)
@@ -763,7 +780,7 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
     /* A theme's scene behind the screen (SCENE-RENDERER.md step 4): drawn
      * first, the phase's clip over it - the clip is the screen's content,
      * not a backdrop. */
-    msc = menu_scene_open(&spec, "background");
+    msc = menu_skin_open(&spec);
     g_act.on_change = runner_on_change;
     /* A screen of clips with none of them found is skipped, as the C screens
      * skip theirs; a custom screen of plates alone has nothing to miss. */
@@ -789,18 +806,29 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
         if (frame_limit >= 0 && frames >= frame_limit)
             break;
 
+        if (msc) {
+            int end = ph->end_ticks > 0 ? ph->end_ticks : n;
+
+            menu_scene_signal(msc, EZS_SIG_MENU_PAGE, (float)phase);
+            menu_scene_signal(msc, EZS_SIG_PHASE_PROGRESS,
+                              end > 0 ? (float)(age < end ? age : end) / (float)end : 0.0f);
+            menu_scene_signal(msc, EZS_SIG_CREDIT_SHOWN, spec.credit ? 1.0f : 0.0f);
+            plates_words(msc, &spec, &a, phase + 1);
+        }
         ezBeginFrame();
         fill_screen(0xff000000);
-        menu_scene_draw(msc);
-        if (cur && n > 0 && (!fading || level > 0)) {
-            int f = age;
-            if (f >= n)
-                f = pc->hold ? n - 1 : f;
-            ez2_bga_clip_draw_at(cur, f, pc->x, pc->y);
+        if (!menu_skin_draw(msc)) {
+            menu_scene_draw(msc);
+            if (cur && n > 0 && (!fading || level > 0)) {
+                int f = age;
+                if (f >= n)
+                    f = pc->hold ? n - 1 : f;
+                ez2_bga_clip_draw_at(cur, f, pc->x, pc->y);
+            }
+            plates_draw(&spec, &a, phase + 1);
+            if (spec.credit)
+                credit_plate_draw(root);
         }
-        plates_draw(&spec, &a, phase + 1);
-        if (spec.credit)
-            credit_plate_draw(root);
         if (fading)
             draw_fade(level > 0 ? level : 0);
         ezEndFrame();
@@ -955,7 +983,34 @@ void screen_overlay_end(void)
 struct menu_scene {
     ez2_scene *scene;
     double     last;            /* the wall clock at the last draw */
+    int        skin;            /* [scene.skin]: the whole screen (menu_skin_draw) */
+    int        coins;           /* g_credit.have at the last draw, -1 before */
 };
+
+/* THE SKIN (SKIN-EDITOR-ROADMAP.md A1): [scene.skin] is the WHOLE screen -
+ * the screen runs its logic, draws none of its art, clips, plates or text,
+ * and feeds the scene; [scene.background] is the lighter option, a scene
+ * behind the classic screen. A manifest with both uses the skin (P4). */
+menu_scene *menu_skin_open(const struct ez2_screen_spec *spec)
+{
+    const char *env = getenv("EZ2_SCENES");
+    menu_scene *m;
+
+    if (spec && ez2_screen_scene_get(spec, "skin") && !ez2_faithful() &&
+        (g_cfg.scenes || (env && env[0] && env[0] != '0'))) {
+        m = menu_scene_open(spec, "skin");
+        if (m) {
+            m->skin = 1;
+            return m;
+        }
+    }
+    return menu_scene_open(spec, "background");
+}
+
+int menu_scene_is_skin(const menu_scene *m)
+{
+    return m && m->skin;
+}
 
 menu_scene *menu_scene_open(const struct ez2_screen_spec *spec, const char *role)
 {
@@ -987,17 +1042,35 @@ menu_scene *menu_scene_open(const struct ez2_screen_spec *spec, const char *role
     }
     m->scene = sc;
     m->last = -1.0;
+    m->coins = -1;
     return m;
 }
 
-int menu_scene_draw(menu_scene *m)
+/* What every screen shows the same way: the credit plate (P3 - credits and
+ * coins are data like the rest; a skin that leaves them out is a
+ * stripped-down variant), and a coin landing. */
+static void menu_scene_common(menu_scene *m)
+{
+    ez2_scene *s = m->scene;
+
+    ez2_scene_signal(s, EZS_SIG_CREDITS, (float)ez2_credit_count(&g_credit));
+    ez2_scene_signal(s, EZS_SIG_COINS,
+                     g_credit.need > 0 ? (float)(g_credit.have % g_credit.need) : 0.0f);
+    ez2_scene_signal(s, EZS_SIG_COINS_PER_CREDIT, (float)g_credit.need);
+    ez2_scene_signal(s, EZS_SIG_FREE_PLAY, g_credit.need == 0 ? 1.0f : 0.0f);
+    ez2_scene_signal(s, EZS_SIG_CREDIT_ENOUGH, ez2_credit_enough(&g_credit) ? 1.0f : 0.0f);
+    if (m->coins >= 0 && g_credit.have > m->coins)
+        ez2_scene_hit(s, EZS_HIT_COIN, -1, -1.0);
+    m->coins = g_credit.have;
+}
+
+static int menu_scene_render(menu_scene *m)
 {
     EzsClock ck;
     double now = ezTimeMsF();
     int cw = 640, ch = 480, drew;
 
-    if (!m)
-        return 0;
+    menu_scene_common(m);
     memset(&ck, 0, sizeof ck);
     ck.song_ms = -1.0;                  /* no song: the scene's own clock */
     /* A menu is paced to the game's 60 ticks a second, so a tick is its
@@ -1011,6 +1084,23 @@ int menu_scene_draw(menu_scene *m)
     drew = ez2_scene_draw(m->scene, &ck, 0.0f, 0.0f, (float)cw, (float)ch);
     ezPopAnchor();
     return drew;
+}
+
+int menu_scene_draw(menu_scene *m)
+{
+    /* a skin draws the whole screen in menu_skin_draw, never as a backdrop */
+    if (!m || m->skin)
+        return 0;
+    return menu_scene_render(m);
+}
+
+int menu_skin_draw(menu_scene *m)
+{
+    if (!m || !m->skin)
+        return 0;
+    /* A skin that fails, or that the budget turns off, is the classic
+     * screen from that frame on - the screen's own drawing is the fallback. */
+    return menu_scene_render(m);
 }
 
 void menu_scene_menu(menu_scene *m, int item, int count, float scroll)
@@ -1040,6 +1130,12 @@ void menu_scene_text(menu_scene *m, unsigned id, const char *utf8)
 {
     if (m)
         ez2_scene_text(m->scene, id, utf8);
+}
+
+void menu_scene_word(menu_scene *m, const char *name, const char *utf8)
+{
+    if (m)
+        ez2_scene_word(m->scene, name, utf8);
 }
 
 void scene_song_words(ez2_scene *s, const char *key, int level,

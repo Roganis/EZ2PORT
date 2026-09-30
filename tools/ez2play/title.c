@@ -505,8 +505,9 @@ int run_title(const char *root, const char *exe, const char *shot,
     ez2_screen_spec *spec = (g_title_spec = screen_spec_reload(g_title_spec, "title.ini"));
     /* A theme's scene behind the title (SCENE-RENDERER.md step 4), in place
      * of the road; the logo, plates and prompts stay the screen's. */
-    menu_scene *msc = menu_scene_open(spec, "background");
+    menu_scene *msc = menu_skin_open(spec);
     int msc_go = 0;
+    char version_words[16] = "";
 
     loop = screen_clip_open(spec, root, 0, "background",
                             "system\\title\\titleloop\\Title.str", 0);
@@ -554,6 +555,8 @@ int run_title(const char *root, const char *exe, const char *shot,
          * 2026-09-06). Built without git it is 0 and the data's stays. */
         if (EZ2PORT_BUILD > 0 && !ez2_faithful())
             vn = EZ2PORT_BUILD;
+        /* the plate's reading: "1.51", "15.10" past 999 */
+        snprintf(version_words, sizeof version_words, "%d.%02d", vn / 100, vn % 100);
         ver = vn > 999
             ? screen_clip_open(spec, root, 0, "version_over",
                                "system\\title\\common\\ver_over.str", 0)
@@ -671,8 +674,17 @@ int run_title(const char *root, const char *exe, const char *shot,
         if (msc && go && !msc_go)
             menu_scene_event(msc, EZS_HIT_MENU_DECIDE);
         msc_go = go;
+        if (msc) {
+            menu_scene_word(msc, "version", version_words);
+            menu_scene_signal(msc, EZS_SIG_SEATED, (float)seat[0]);
+            menu_scene_signal(msc, EZS_SIG_P2 + EZS_SIG_SEATED, (float)seat[1]);
+            menu_scene_signal(msc, EZS_SIG_LEAVING, go ? 1.0f : 0.0f);
+            menu_scene_signal(msc, EZS_SIG_CREDIT_SHOWN, 1.0f);
+        }
         ezBeginFrame();
         fill_screen(0xff000000);
+        if (menu_skin_draw(msc))
+            goto title_skinned;
         /* The road and the scanline over it are the backdrop; the logo, the
          * version plate and the START prompt are the screen's own. */
         if (!menu_scene_draw(msc)) {
@@ -717,6 +729,7 @@ int run_title(const char *root, const char *exe, const char *shot,
         if (!loop)
             ezDrawText(240, 220, "EZ2PORT - PRESS START", 0xffffffff);
         credit_plate_draw(root);
+title_skinned:
         draw_fade(fade_level(&fd, frames));
         ezEndFrame();
         take_shot(shot);          /* --screen title --shot FILE [--shot-skip N] */
@@ -1124,7 +1137,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     spec = (g_mode_spec = screen_spec_reload(g_mode_spec, "modeselect.ini"));
     /* A theme's scene behind the mode select (step 4), in place of the
      * movie, the scanline and the gradient; it hears the selection. */
-    msc = menu_scene_open(spec, "background");
+    msc = menu_skin_open(spec);
 
     if (ez2_vfs_resolve(root, screen_movie_ref(spec, 0, "bg",
                                                "system\\modeselect\\bg\\Modeselect_BG.spv"),
@@ -1336,9 +1349,20 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             /* 13 entries: 5KeyMix .. CV2Mix (Andromeda is not in the table) */
             menu_scene_menu(msc, cur, EZ2_MODE_CV2 + 1, (float)cur);
             menu_scene_signal(msc, EZS_SIG_MENU_PAGE, (float)page);
+            menu_scene_signal(msc, EZS_SIG_MENU_PAGES, (float)(g_p2_join ? 4 : 5));
+            menu_scene_signal(msc, EZS_SIG_COUNTDOWN, (float)secs);
+            menu_scene_signal(msc, EZS_SIG_SEATED, 1.0f);
+            menu_scene_signal(msc, EZS_SIG_P2 + EZS_SIG_SEATED, g_p2_join ? 1.0f : 0.0f);
+            /* the invitation to the other side: one seated, modes 0..6 */
+            menu_scene_signal(msc, EZS_SIG_JOIN_OPEN, !g_p2_join && cur <= 6 ? 1.0f : 0.0f);
+            menu_scene_signal(msc, EZS_SIG_LEAVING, holding ? 2.0f : go ? 1.0f : 0.0f);
+            menu_scene_signal(msc, EZS_SIG_CREDIT_SHOWN, 1.0f);
+            menu_scene_text(msc, EZS_TEXT_MODE, ez2_mode_name((ez2_mode)cur));
         }
         ezBeginFrame();
         fill_screen(0xff101018);
+        if (menu_skin_draw(msc))
+            goto mode_skinned;
         if (!menu_scene_draw(msc)) {
             /* The backdrop, and only the backdrop, takes the canvas. */
             ezPushAnchor(g_bg_anchor);
@@ -1491,6 +1515,22 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                 ez2_bga_clip_draw(hold_clip, hold_frames < hn ? hold_frames : hn - 1);
         }
         credit_plate_draw(root);
+        if (0) {
+mode_skinned:
+            /* A skin's screen fades as the classic one does (the flow's
+             * timing, not art): once, over the whole picture. */
+            int lv = 20 + 10 * frames;
+
+            if (lv > 255)
+                lv = 255;
+            if (fd.leave_at >= 0) {
+                lv = 255 - 30 * (frames - fd.leave_at);
+                if (lv < 2)
+                    lv = 1;
+            }
+            if (!holding)
+                draw_fade(lv);
+        }
         ezEndFrame();
         if (frames == 25)
             take_shot(shot);
@@ -1561,6 +1601,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                             }
                             if (ci2 == 0)
                                 ez2_ranking_set_alt(1);
+                            menu_scene_event(msc, EZS_HIT_SECRET);
                         }
                     }
                 }

@@ -49,6 +49,11 @@ void ez2_scene_note_judged(ez2_scene *s, int lane, unsigned kind);
  * text. Ignored by an older library. */
 void ez2_scene_text(ez2_scene *s, unsigned id, const char *utf8);
 
+/* A word by name (`{name}` in the scene's text): a screen's plates as
+ * `text.<role>`, the inventory's words (SKIN-INVENTORY.md). The library
+ * is told on every call; an older one ignores it. */
+void ez2_scene_word(ez2_scene *s, const char *name, const char *utf8);
+
 /* RECORDING (SCENE-RENDERER.md step 5): from now on, write what this
  * scene is told - clock, values, hits, judged notes, words, the field - to
  * `path`, one JSON line per frame, for EZ2SKIN's editor to play back. The

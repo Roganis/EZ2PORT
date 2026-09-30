@@ -879,6 +879,18 @@ void        menu_scene_close(menu_scene *m);
 void        menu_scene_signal(menu_scene *m, unsigned id, float value);
 void        menu_scene_text(menu_scene *m, unsigned id, const char *utf8);
 ez2_scene  *menu_scene_raw(menu_scene *m);
+/* A SKIN (SKIN-EDITOR-ROADMAP.md A1): _skin_open opens the spec's
+ * [scene.skin] when there is one (and settings allow scenes), else its
+ * [scene.background] as menu_scene_open does. menu_skin_draw draws a skin
+ * over the whole canvas and returns 1 - the screen then draws NOTHING of
+ * its own this frame but its fade; 0 for a background scene, no scene, or a
+ * skin that failed (the classic screen from then on). menu_scene_draw is
+ * the background's draw and does nothing for a skin. */
+menu_scene *menu_skin_open(const struct ez2_screen_spec *spec);
+int         menu_skin_draw(menu_scene *m);
+int         menu_scene_is_skin(const menu_scene *m);
+/* A named word for the scene's text (`{text.hint}` for a plate's words). */
+void        menu_scene_word(menu_scene *m, const char *name, const char *utf8);
 /* A song's words for a scene: its title (the title plate's words, else
  * the key), level, mode and tier. The original game has no artist. */
 void        scene_song_words(ez2_scene *s, const char *key, int level,
