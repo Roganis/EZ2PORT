@@ -409,7 +409,8 @@ if(SDL3_FOUND)
 
   add_executable(ez2edit tools/ez2edit/main.cpp
     tools/ez2edit/ui/documents.cpp tools/ez2edit/ui/preview.cpp
-    tools/ez2edit/ui/timeline.cpp tools/ez2edit/ui/props.cpp)
+    tools/ez2edit/ui/timeline.cpp tools/ez2edit/ui/props.cpp
+    tools/ez2edit/ui/edits.cpp tools/ez2edit/ui/script.cpp)
   target_link_libraries(ez2edit PRIVATE ez2editcore ez2scene ez2platform_gl ez2core imgui m)
   if(FFMPEG_FOUND)
     target_link_libraries(ez2edit PRIVATE ez2media)
@@ -436,6 +437,25 @@ if(SDL3_FOUND)
     ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_test_cfg;EZ2_THEME=;EZ2_SKIP_IF_ABSENT=1"
     PASS_REGULAR_EXPRESSION "opened .* layers.*shot .* written|SKIP"
     FAIL_REGULAR_EXPRESSION "FAILED|no window|not in the game|not a clip|cannot read")
+
+  # step 2, by hand but scripted: the game's b3.str edited through the
+  # editor's own input (tests/ez2edit/step2.ezs) - select, drag, undo, redo,
+  # a key moved in time, added and deleted, turned, nudged, copied and
+  # pasted, saved into a scratch theme that is emptied first
+  add_test(NAME ez2edit_step2_clean
+           COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step2)
+  set_tests_properties(ez2edit_step2_clean PROPERTIES FIXTURES_SETUP ez2edit_step2)
+  add_test(NAME ez2edit_step2
+           COMMAND ez2edit --config-dir ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step2/cfg
+                   --theme ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step2/theme
+                   --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/ez2edit/step2.ezs
+                   "bg\\Complex\\b3.str")
+  set_tests_properties(ez2edit_step2 PROPERTIES
+    FIXTURES_REQUIRED ez2edit_step2
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step2/cfg;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window")
 
   # step 1: the clip document - game paths, and no stale picture on a scrub
   add_executable(test_docclip tests/test_docclip.c)
@@ -737,7 +757,8 @@ ez2_core_test(test_strscrwrite str_scr_write)
 # the command stack, in C with no ImGui and no window, so ctest can drive
 # them headless. The panels (C++, ImGui) link it; nothing else does.
 add_library(ez2editcore STATIC tools/ez2edit/core/tween.c tools/ez2edit/core/project.c
-                        tools/ez2edit/core/doc_clip.c)
+                        tools/ez2edit/core/doc_clip.c tools/ez2edit/core/cmd.c
+                        tools/ez2edit/core/edit.c tools/ez2edit/core/io.c)
 target_link_libraries(ez2editcore PUBLIC ez2core m)
 
 # P4: the keyframe model against the engine's player, over the library.
@@ -751,6 +772,16 @@ set_tests_properties(tween_model PROPERTIES
   FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 
 # Step 0: which game and theme the editor opens (clipedit.sh's rules, in C).
+# Step 2: every edit undoes to the original bytes; Save / Export read back.
+add_executable(test_edit tests/test_edit.c)
+target_link_libraries(test_edit PRIVATE ez2editcore)
+add_test(NAME editor_edits COMMAND test_edit ${CMAKE_CURRENT_BINARY_DIR}/test_edit_scratch)
+set_tests_properties(editor_edits PROPERTIES
+  SKIP_RETURN_CODE 77
+  ENVIRONMENT "EZ2_SKIP_IF_ABSENT=1"
+  PASS_REGULAR_EXPRESSION "PASSED|SKIP"
+  FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+
 add_executable(test_project tests/test_project.c)
 target_link_libraries(test_project PRIVATE ez2editcore)
 add_test(NAME editor_project COMMAND test_project ${CMAKE_CURRENT_BINARY_DIR}/test_project_home)

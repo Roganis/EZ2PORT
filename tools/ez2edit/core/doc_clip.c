@@ -77,6 +77,7 @@ int ez2_doc_clip_open(ez2_doc_clip *d, const char *root, const char *path,
     d->frames = ez2_bga_clip_frames(d->clip);
     d->period = ez2_bga_clip_period(d->clip);
     d->fps = d->str.fps > 0 ? d->str.fps : 60;
+    ez2_cmd_init(&d->cmd);
     return 1;
 }
 
@@ -96,6 +97,7 @@ void ez2_doc_clip_close(ez2_doc_clip *d)
         return;
     if (d->clip)
         ez2_bga_clip_free(d->clip);
+    ez2_cmd_free(&d->cmd);
     ez2_str_free(&d->str);
     memset(d, 0, sizeof *d);
 }
@@ -110,4 +112,55 @@ const char *ez2_doc_clip_name(const ez2_doc_clip *d)
             s = c + 1;
     snprintf(out, sizeof out, "%s%s", s, d->dirty ? " *" : "");
     return out;
+}
+
+void ez2_doc_clip_begin(ez2_doc_clip *d, const char *label)
+{
+    ez2_cmd_begin(&d->cmd, &d->str, label);
+    d->dirty = ez2_cmd_dirty(&d->cmd);
+}
+
+void ez2_doc_clip_changed(ez2_doc_clip *d)
+{
+    ez2_doc_clip_refresh(d);
+    d->dirty = 1;
+}
+
+int ez2_doc_clip_end(ez2_doc_clip *d)
+{
+    int filed = ez2_cmd_end(&d->cmd, &d->str);
+    ez2_doc_clip_refresh(d);
+    d->dirty = ez2_cmd_dirty(&d->cmd);
+    return filed;
+}
+
+void ez2_doc_clip_cancel(ez2_doc_clip *d)
+{
+    ez2_cmd_cancel(&d->cmd, &d->str);
+    ez2_doc_clip_refresh(d);
+    d->dirty = ez2_cmd_dirty(&d->cmd);
+}
+
+int ez2_doc_clip_undo(ez2_doc_clip *d)
+{
+    int ok = ez2_cmd_undo(&d->cmd, &d->str);
+    if (ok)
+        ez2_doc_clip_refresh(d);
+    d->dirty = ez2_cmd_dirty(&d->cmd);
+    return ok;
+}
+
+int ez2_doc_clip_redo(ez2_doc_clip *d)
+{
+    int ok = ez2_cmd_redo(&d->cmd, &d->str);
+    if (ok)
+        ez2_doc_clip_refresh(d);
+    d->dirty = ez2_cmd_dirty(&d->cmd);
+    return ok;
+}
+
+void ez2_doc_clip_saved(ez2_doc_clip *d)
+{
+    ez2_cmd_mark_saved(&d->cmd);
+    d->dirty = 0;
 }

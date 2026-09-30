@@ -1,0 +1,172 @@
+# EZ2EDIT-ROADMAP.md step 2, by hand but scripted: the game's
+# bg/Complex/b3.str, edited through the editor's own input paths.
+# Layer 2 is a 2-pixel bar: a key at 0 moving (LINEAR) to the key at 8
+# (248, 240), which holds to 25.
+frames 3
+
+# select the key at frame 8 on the timeline
+key 2 8
+click
+frames 1
+expect layer 2
+expect frame 8
+
+# solo the layer, so a press on the picture finds it
+solo 2
+click
+frames 1
+
+# drag the sprite 20 right, 10 down: one command, the tween before it follows
+canvas 248 300
+press
+canvas 258 305
+frames 1
+canvas 268 310
+frames 1
+release
+frames 2
+expect pos 2 8 268 250
+expect undo 1
+expect kind 2 0 linear
+expect dirty 1
+
+# undo and redo
+type ctrl+z
+frames 1
+expect pos 2 8 248 240
+expect undo 0
+type ctrl+y
+frames 1
+expect pos 2 8 268 250
+
+# snapping: dropped a few pixels from the canvas centre (x 320), the nearest
+# of the box's edges and middle lands on it - the bar is 2 px wide (267..269),
+# moved 50 its right edge is at 319 and its middle at 318, so the right edge
+# snaps and the key lands at 319
+canvas 268 300
+press
+canvas 290 300
+frames 1
+canvas 318 300
+frames 1
+release
+frames 2
+expect pos 2 8 319 250
+type ctrl+z
+frames 1
+# ...and Alt holds it off
+hold alt
+canvas 268 300
+press
+canvas 290 300
+frames 1
+canvas 318 300
+frames 1
+release
+frames 2
+free
+expect pos 2 8 318 250
+type ctrl+z
+frames 1
+expect pos 2 8 268 250
+
+# a corner handle scales the sprite about its centre (P1, at 267, 10)
+canvas 267 10
+press
+canvas 267.5 70
+frames 1
+canvas 267.5 130
+frames 1
+release
+frames 2
+expect quad 2 8 0 -1 -120
+type ctrl+z
+frames 1
+expect quad 2 8 0 -1 -240
+
+# the key moved in time on the timeline, 8 -> 10
+key 2 8
+press
+frames 1
+row 2 9
+frames 1
+row 2 10
+frames 1
+release
+frames 2
+expect pose 2 10
+expect nopose 2 8
+expect kind 2 0 linear
+expect frame 10
+
+# a key added with a double-click at 16, then deleted
+row 2 16
+dclick
+frames 3
+expect pose 2 16
+expect poses 2 4
+type delete
+frames 1
+expect nopose 2 16
+expect poses 2 3
+
+# the wheel on the selected sprite turns it by 16
+frame 10
+frames 1
+canvas 268 300
+frames 1
+wheel 1
+frames 2
+expect rotation 2 10 -16
+
+# a click on it gives the preview the focus; the arrows then nudge (at the
+# pivot, which the turn has not moved - the bar is now 5.6 degrees off)
+canvas 268 250
+frames 1
+click
+frames 1
+type right
+frames 1
+expect pos 2 10 269 250
+type shift+down
+frames 1
+expect pos 2 10 269 260
+
+# copied, and pasted onto layer 1 at frame 5
+type ctrl+c
+frames 1
+select 1
+frame 5
+frames 1
+type ctrl+v
+frames 2
+expect pose 1 5
+expect pos 1 5 269 260
+
+# a layer dragged by its label to another row: the draw order (3 -> 5)
+label 3
+press
+frames 1
+label 4
+frames 1
+label 5
+frames 1
+release
+frames 2
+expect pos 5 12 248 339
+expect layer 5
+type ctrl+z
+frames 1
+expect pos 3 12 248 339
+
+# saved into the theme: it reads back as the document, and it is clean
+type ctrl+s
+frames 2
+expect dirty 0
+expect saved @THEME@/bg/Complex/b3.str.json
+shot ez2edit_step2.bmp
+
+# exported: the binary beside the JSON
+type ctrl+e
+frames 1
+expect file-exists @THEME@/bg/Complex/b3.str

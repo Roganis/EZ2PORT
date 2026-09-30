@@ -1,11 +1,12 @@
-/* ez2edit's panels and what they share (EZ2EDIT-ROADMAP.md step 1).
+/* ez2edit's panels and what they share (EZ2EDIT-ROADMAP.md steps 1-2).
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../../../LICENSE.
  *
- * The panels READ the documents and change only view state (the frame
- * shown, zoom, the selected layer). Edits arrive in step 2, as commands on
- * the core's documents, never as panel code touching the struct directly.
+ * EVERY EDIT GOES THROUGH ui/edits.cpp, which brackets it as a command on
+ * the document (core/doc_clip.h: begin, change, end) so it is one undo
+ * step and the picture follows it. A panel never changes a key outside
+ * such a bracket.
  */
 #ifndef EZ2EDIT_UI_EDITOR_H
 #define EZ2EDIT_UI_EDITOR_H
@@ -18,7 +19,11 @@
 #include <vector>
 
 #include "../core/doc_clip.h"
+#include "../core/tween.h"
 #include "../../../platform/platform.h"
+
+struct ez2_bga_clip;
+struct SDL_Process;
 
 struct ClipView {
     ez2_doc_clip doc{};
@@ -38,8 +43,33 @@ struct ClipView {
     bool  boxes = true;          /* the layers' drawn quads over the picture */
 
     int   layer = -1;            /* selected, -1 = none */
+    int   key_frame = -1;        /* the selected pose of `layer`, by frame; -1 = the one in force */
+    std::vector<std::pair<int, int>> keys;   /* more selected poses (layer, frame), for group moves */
     float tl_px = 6.0f;          /* timeline pixels per frame */
     bool  follow = true;         /* the timeline keeps the playhead in view */
+
+    /* the preview only - never saved */
+    std::vector<char> hidden;    /* per layer */
+    int   solo = -1;
+    bool  onion = false;         /* paused: the frames before and after, faintly */
+    struct ez2_bga_clip *view_clip = nullptr;   /* the clip with hidden layers left out */
+    long  view_rev = -1;
+    EzCanvasTarget *onion_t[2] = { nullptr, nullptr };
+
+    /* an edit of pose values in progress (a field, or a drag on the picture) */
+    bool  value_open = false;
+    int   value_layer = -1;
+    ez2_tween_edit tedit{};
+    long  changes = 0;           /* bumped on every change: the view clip follows */
+
+    /* where the panels put things last frame, for --script (main.cpp) */
+    ImVec2 canvas_p0{0, 0};
+    float  canvas_zoom = 1.0f;
+    ImVec2 tl_origin{0, 0};
+    float  tl_label_w = 0, tl_ruler_h = 0, tl_row_h = 0;
+
+    uint64_t draft_at = 0;       /* when the draft was last written */
+    bool  draft_offer = false;   /* a draft newer than the file waits to be restored */
 
     ClipView() = default;
     ClipView(const ClipView &) = delete;
@@ -52,8 +82,14 @@ struct Editor {
     int cur = -1;                /* the document the panels show */
     int select = -1;             /* a tab to bring forward next frame */
     std::string root;            /* the game root documents resolve against */
+    std::string theme;           /* the theme Save writes into */
+    std::string exe;             /* the game's executable, for ez2play --exe */
     std::string status;
     bool status_err = false;
+    int  confirm_close = -1;     /* a dirty document asked to close */
+    bool confirm_quit = false;
+    bool quit_now = false;
+    SDL_Process *launched = nullptr;
 
     ClipView *current() { return cur >= 0 && cur < (int)docs.size() ? docs[cur].get() : nullptr; }
 };
@@ -76,6 +112,43 @@ void panel_preview();
 void panel_timeline();
 void panel_properties();
 void panel_documents();          /* the open documents, in the Tree panel */
+
+/* ---- ui/edits.cpp ---- */
+void say(const std::string &s, bool err = false);
+/* the pose an edit of layer L acts on: the selected one, else the one in
+ * force at the frame; -1 when the layer has none */
+int  target_pose(ClipView *v, int L);
+void edit_begin(ClipView *v, const char *label);
+void edit_changed(ClipView *v);
+void edit_end(ClipView *v);
+/* pose values (fields, the picture): the tween bracket (core/tween.h)
+ * rides along, so a LINEAR neighbour follows the change */
+void value_begin(ClipView *v, int L, int pose, const char *label);
+void value_changed(ClipView *v);
+void value_end(ClipView *v);
+/* once a frame: an edit left open by a field that is no longer active ends */
+void edits_frame();
+void edit_keys();                /* undo, redo, copy, paste, delete, save */
+void save_doc(ClipView *v);
+void export_doc(ClipView *v);
+bool request_close(int i);       /* false when it waits on the user */
+bool request_quit();
+void modals();                   /* close / quit confirmations, the draft offer */
+/* the clip the preview draws: the document's, or one with hidden layers out */
+struct ez2_bga_clip *draw_clip(ClipView *v);
+bool layer_visible(ClipView *v, int L);
+/* the screens that use this clip, and ez2play launched on one */
+std::vector<std::pair<std::string, std::string>> screens_using(ClipView *v);
+void launch_screen(const std::string &name);
+void stop_launched();
+
+/* ---- ui/script.cpp: ez2edit --script ---- */
+bool script_load(const char *path);
+bool script_active();
+bool script_done();
+int  script_failed();
+void script_frame();              /* before ImGui::NewFrame */
+void script_after_render();       /* after the frame is drawn: a pending shot */
 
 /* names, for the panels */
 const char *blend_name(int d3dblend);

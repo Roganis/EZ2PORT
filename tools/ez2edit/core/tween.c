@@ -260,6 +260,17 @@ int ez2_tween_set_hold(ez2_str_layer *L, int pose)
     return 1;
 }
 
+int ez2_tween_ensure_delta(ez2_str_layer *L, int pose)
+{
+    int di = ez2_tween_delta_of(L, pose);
+    ez2_str_key z;
+
+    if (di >= 0 || !ez2_tween_is_pose(L, pose))
+        return di;
+    z = zero_delta(L->keys[pose].framenum);
+    return insert_keys(L, pose + 1, &z, 1) ? pose + 1 : -1;
+}
+
 /* re-derive the pose at `frame` after an edit: toward its next pose, or a
  * hold when it no longer has one (it was LINEAR before the edit) */
 static void relink(ez2_str_layer *L, int frame)
@@ -454,4 +465,26 @@ int ez2_tween_ease(ez2_str_layer *L, int pose, int pieces)
          i = ez2_tween_next_pose(L, i))
         ez2_tween_set_linear(L, i);
     return added;
+}
+
+void ez2_tween_edit_begin(const ez2_str_layer *L, int pose, ez2_tween_edit *e)
+{
+    int prev;
+
+    e->self_frame = e->prev_frame = -1;
+    if (!ez2_tween_is_pose(L, pose))
+        return;
+    if (ez2_tween_kind_of(L, pose) == EZ2_TWEEN_LINEAR)
+        e->self_frame = L->keys[pose].framenum;
+    prev = ez2_tween_prev_pose(L, pose);
+    if (prev >= 0 && ez2_tween_kind_of(L, prev) == EZ2_TWEEN_LINEAR)
+        e->prev_frame = L->keys[prev].framenum;
+}
+
+void ez2_tween_edit_end(ez2_str_layer *L, const ez2_tween_edit *e)
+{
+    if (e->self_frame >= 0)
+        relink(L, e->self_frame);
+    if (e->prev_frame >= 0)
+        relink(L, e->prev_frame);
 }

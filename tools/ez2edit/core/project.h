@@ -32,6 +32,10 @@ typedef struct ez2_project {
     char theme[1024];       /* never "" after resolve */
     char root_from[48];     /* "--root", "EZ2_ROOT", "ez2port.conf", "" */
     char theme_from[48];    /* "--theme", ..., "settings.ini", "newest", "default" */
+    /* the game's executable, which ez2play needs to decrypt the data
+     * (--exe): $EZ2_EXE, else EZ2_EXE= in ez2port.conf, else
+     * <root>/EZ2AC_Unpacked.exe; "" when none of them is there */
+    char exe[1024];
 } ez2_project;
 
 /* Fill `p` by the rules above. `root_arg` / `theme_arg` may be 0. Returns 1

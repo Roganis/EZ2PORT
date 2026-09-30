@@ -4,6 +4,9 @@
  * Part of the EZ2DECOMP port. See ../../../LICENSE. */
 #include "editor.h"
 
+#include "../core/io.h"
+#include "../../../scene/bga.h"
+
 #include <SDL3/SDL.h>
 
 #include <cstdio>
@@ -18,6 +21,10 @@ Editor &editor()
 ClipView::~ClipView()
 {
     ezCanvasTargetFree(target);
+    ezCanvasTargetFree(onion_t[0]);
+    ezCanvasTargetFree(onion_t[1]);
+    if (view_clip)
+        ez2_bga_clip_free(view_clip);
     ez2_doc_clip_close(&doc);
 }
 
@@ -40,6 +47,15 @@ bool open_clip(const char *path)
             return true;
         }
     v->target = ezCanvasTargetNew();
+    v->hidden.assign(v->doc.str.layer_count, 0);
+    {
+        /* unsaved edits from last time, newer than the file: offered back */
+        ez2_str draft;
+        if (ez2_io_draft_read(&v->doc, &draft)) {
+            v->draft_offer = true;
+            ez2_str_free(&draft);
+        }
+    }
     ed.status = std::string("opened ") + (v->doc.game_path[0] ? v->doc.game_path : v->doc.file) +
                 (v->doc.from_theme ? " (the theme's copy)" : "");
     ed.status_err = false;

@@ -218,6 +218,18 @@ int ez2_project_resolve(ez2_project *p, const char *root_arg, const char *theme_
         snprintf(p->theme, sizeof p->theme, "%s/themes/mine", cfg ? cfg : ".");
         from(p->theme_from, sizeof p->theme_from, "default");
     }
+
+    if (getenv("EZ2_EXE") && getenv("EZ2_EXE")[0])
+        snprintf(p->exe, sizeof p->exe, "%s", getenv("EZ2_EXE"));
+    else if (conf_value("EZ2_EXE", v, sizeof v))
+        snprintf(p->exe, sizeof p->exe, "%s", v);
+    else if (p->root[0])
+        snprintf(p->exe, sizeof p->exe, "%s/EZ2AC_Unpacked.exe", p->root);
+    {
+        struct stat st;
+        if (p->exe[0] && stat(p->exe, &st) != 0)
+            p->exe[0] = 0;
+    }
     return is_dir(p->root);
 }
 

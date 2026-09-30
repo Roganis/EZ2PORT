@@ -1,0 +1,351 @@
+/* ez2edit --script FILE: the editor driven by a list of actions, headless
+ * (EZ2EDIT-ROADMAP.md steps 2 and 9).
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../../../LICENSE.
+ *
+ * The actions go in as REAL INPUT - ImGui's own event queue, the way the
+ * SDL backend feeds it - so a script exercises exactly the code a hand on
+ * the mouse does: the hit tests, the drags, the brackets that make an edit
+ * one undo step. One action a frame (a press and its release are a frame
+ * apart, as they are for a person).
+ *
+ *   # a comment
+ *   frames N                  let N frames pass
+ *   move X Y                  the pointer to window pixels X, Y
+ *   canvas X Y                ...to canvas pixel X, Y of the Preview
+ *   key L F                   ...to layer L's key at frame F on the Timeline
+ *   row L F                   ...to layer L's row at frame F (no key needed)
+ *   label L                   ...to layer L's label
+ *   eye L / solo L            ...to its show / solo toggle
+ *   press / release           the left button
+ *   click                     press, then release
+ *   dclick                    a double click
+ *   wheel N                   the wheel, N notches
+ *   type KEYS                 a key with modifiers: ctrl+z, shift+left, delete ...
+ *   hold MODS / free          modifiers held across the actions between them
+ *   open PATH                 open a clip
+ *   frame F                   seek
+ *   select L                  select layer L (no key)
+ *   shot FILE                 the window as a BMP
+ *   expect WHAT ...           a check - see run_expect; a failure prints FAIL
+ *
+ * `@THEME@` in a line is the theme being edited.
+ *
+ * At the end: "script: N checks, M failed", and the exit status is M != 0.
+ */
+#include "editor.h"
+
+#include "../core/tween.h"
+
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+
+namespace {
+
+std::vector<std::string> g_lines;
+size_t g_at = 0;
+int    g_wait = 0;
+int    g_checks = 0, g_failed = 0;
+bool   g_done = false;
+int    g_release_next = 0;            /* 1: release the button next frame; 2: then click again */
+ImGuiKey g_key_up = ImGuiKey_None;     /* a key to let go of next frame */
+int    g_mods_up = 0;
+int    g_held_mods = 0;
+std::string g_shot;                    /* a shot to take once this frame is drawn */
+
+ImGuiKey key_named(const std::string &n)
+{
+    static const struct { const char *name; ImGuiKey key; } keys[] = {
+        { "left", ImGuiKey_LeftArrow }, { "right", ImGuiKey_RightArrow }, { "up", ImGuiKey_UpArrow },
+        { "down", ImGuiKey_DownArrow }, { "delete", ImGuiKey_Delete }, { "space", ImGuiKey_Space },
+        { "home", ImGuiKey_Home }, { "end", ImGuiKey_End }, { "enter", ImGuiKey_Enter },
+        { "escape", ImGuiKey_Escape }, { "tab", ImGuiKey_Tab },
+    };
+    for (auto &k : keys)
+        if (n == k.name)
+            return k.key;
+    if (n.size() == 1 && n[0] >= 'a' && n[0] <= 'z')
+        return (ImGuiKey)(ImGuiKey_A + (n[0] - 'a'));
+    if (n.size() == 1 && n[0] >= '0' && n[0] <= '9')
+        return (ImGuiKey)(ImGuiKey_0 + (n[0] - '0'));
+    return ImGuiKey_None;
+}
+
+int mods_named(const std::string &spec, std::string *rest)
+{
+    int m = 0;
+    std::string s = spec;
+    size_t p;
+    while ((p = s.find('+')) != std::string::npos) {
+        std::string mod = s.substr(0, p);
+        if (mod == "ctrl") m |= ImGuiMod_Ctrl;
+        else if (mod == "shift") m |= ImGuiMod_Shift;
+        else if (mod == "alt") m |= ImGuiMod_Alt;
+        s = s.substr(p + 1);
+    }
+    if (rest)
+        *rest = s;
+    return m;
+}
+
+void set_mods(int m, bool down)
+{
+    ImGuiIO &io = ImGui::GetIO();
+    if (m & ImGuiMod_Ctrl)  io.AddKeyEvent(ImGuiMod_Ctrl, down);
+    if (m & ImGuiMod_Shift) io.AddKeyEvent(ImGuiMod_Shift, down);
+    if (m & ImGuiMod_Alt)   io.AddKeyEvent(ImGuiMod_Alt, down);
+}
+
+void check(bool ok, size_t line, const std::string &what)
+{
+    g_checks++;
+    if (!ok) {
+        g_failed++;
+        printf("FAIL: script line %zu: %s\n", line + 1, what.c_str());
+    } else {
+        printf("ok:   %s\n", what.c_str());
+    }
+}
+
+/* expect ...
+ *   layers N                  the clip has N layers
+ *   poses L N                 layer L has N poses
+ *   pose L F                  layer L has a pose at frame F
+ *   nopose L F                ...and not
+ *   pos L F X Y               that pose is at X, Y (to a hundredth)
+ *   quad L F I X Y            its corner I is at X, Y
+ *   rotation L F R
+ *   color L F R G B A
+ *   kind L F none|hold|linear|custom
+ *   undo N                    N commands can be undone
+ *   dirty 0|1
+ *   frame F                   the playhead
+ *   layer L                   the selected layer
+ *   file-exists PATH
+ *   saved PATH                PATH reads back as the document */
+void run_expect(ClipView *v, std::istringstream &in, size_t line)
+{
+    std::string what;
+    in >> what;
+    std::ostringstream d;
+    d << "expect " << what;
+    if (!v) {
+        check(false, line, d.str() + ": no clip open");
+        return;
+    }
+    ez2_str &s = v->doc.str;
+    auto pose = [&](int L, int F) -> ez2_str_key * {
+        if (L < 0 || L >= s.layer_count) return nullptr;
+        int p = ez2_tween_pose_at(&s.layers[L], F);
+        return p >= 0 ? &s.layers[L].keys[p] : nullptr;
+    };
+    auto near = [](double a, double b) { return std::fabs(a - b) < 0.005; };
+    if (what == "layers") {
+        int n; in >> n; d << " " << n << " (is " << s.layer_count << ")";
+        check(s.layer_count == n, line, d.str());
+    } else if (what == "poses") {
+        int L, n; in >> L >> n;
+        int have = L >= 0 && L < s.layer_count ? ez2_tween_pose_count(&s.layers[L]) : -1;
+        d << " " << L << " " << n << " (is " << have << ")";
+        check(have == n, line, d.str());
+    } else if (what == "pose" || what == "nopose") {
+        int L, F; in >> L >> F; d << " " << L << " " << F;
+        check((pose(L, F) != nullptr) == (what == "pose"), line, d.str());
+    } else if (what == "pos") {
+        int L, F; double x, y; in >> L >> F >> x >> y;
+        ez2_str_key *k = pose(L, F);
+        d << " " << L << " " << F << " " << x << " " << y;
+        if (k) d << " (is " << k->pos[0] << " " << k->pos[1] << ")";
+        check(k && near(k->pos[0], x) && near(k->pos[1], y), line, d.str());
+    } else if (what == "quad") {
+        int L, F, i; double x, y; in >> L >> F >> i >> x >> y;
+        ez2_str_key *k = pose(L, F);
+        d << " " << L << " " << F << " " << i << " " << x << " " << y;
+        if (k) d << " (is " << k->quad[i] << " " << k->quad[4 + i] << ")";
+        check(k && i >= 0 && i < 4 && near(k->quad[i], x) && near(k->quad[4 + i], y), line, d.str());
+    } else if (what == "rotation") {
+        int L, F; double r; in >> L >> F >> r;
+        ez2_str_key *k = pose(L, F);
+        d << " " << L << " " << F << " " << r;
+        if (k) d << " (is " << k->rotation << ")";
+        check(k && near(k->rotation, r), line, d.str());
+    } else if (what == "color") {
+        int L, F; double c[4]; in >> L >> F >> c[0] >> c[1] >> c[2] >> c[3];
+        ez2_str_key *k = pose(L, F);
+        d << " " << L << " " << F;
+        check(k && near(k->color[0], c[0]) && near(k->color[1], c[1]) && near(k->color[2], c[2]) &&
+              near(k->color[3], c[3]), line, d.str());
+    } else if (what == "kind") {
+        int L, F; std::string kn; in >> L >> F >> kn;
+        static const char *names[] = { "none", "hold", "linear", "custom" };
+        int p = L >= 0 && L < s.layer_count ? ez2_tween_pose_at(&s.layers[L], F) : -1;
+        int k = p >= 0 ? (int)ez2_tween_kind_of(&s.layers[L], p) : -1;
+        d << " " << L << " " << F << " " << kn << " (is " << (k >= 0 ? names[k] : "no pose") << ")";
+        check(k >= 0 && kn == names[k], line, d.str());
+    } else if (what == "undo") {
+        int n; in >> n; d << " " << n << " (is " << v->doc.cmd.nundo << ")";
+        check(v->doc.cmd.nundo == n, line, d.str());
+    } else if (what == "dirty") {
+        int n; in >> n; d << " " << n;
+        check(v->doc.dirty == n, line, d.str());
+    } else if (what == "frame") {
+        int f; in >> f; d << " " << f << " (is " << v->frame << ")";
+        check(v->frame == f, line, d.str());
+    } else if (what == "layer") {
+        int L; in >> L; d << " " << L << " (is " << v->layer << ")";
+        check(v->layer == L, line, d.str());
+    } else if (what == "file-exists") {
+        std::string p; in >> p; d << " " << p;
+        FILE *f = fopen(p.c_str(), "rb");
+        check(f != nullptr, line, d.str());
+        if (f) fclose(f);
+    } else if (what == "saved") {
+        std::string p; in >> p; d << " " << p;
+        ez2_doc_clip o;
+        char err[512];
+        bool ok = ez2_doc_clip_open(&o, "", p.c_str(), err, sizeof err) && ez2_str_equal(&o.str, &s);
+        ez2_doc_clip_close(&o);
+        check(ok, line, d.str());
+    } else {
+        check(false, line, d.str() + ": unknown expectation");
+    }
+}
+
+} // namespace
+
+bool script_load(const char *path)
+{
+    std::ifstream f(path);
+    if (!f)
+        return false;
+    std::string l;
+    while (std::getline(f, l))
+        g_lines.push_back(l);
+    return true;
+}
+
+bool script_active() { return !g_lines.empty() && !g_done; }
+
+void script_after_render()
+{
+    if (g_shot.empty())
+        return;
+    printf("ez2edit: shot %s %s\n", g_shot.c_str(), ezScreenShot(g_shot.c_str()) ? "written" : "FAILED");
+    g_shot.clear();
+}
+bool script_done() { return g_done; }
+int  script_failed() { return g_failed; }
+
+/* Before ImGui::NewFrame: the next action's input into ImGui's queue. */
+void script_frame()
+{
+    if (g_lines.empty() || g_done)
+        return;
+    ImGuiIO &io = ImGui::GetIO();
+    ClipView *v = editor().current();
+
+    if (g_key_up != ImGuiKey_None) {
+        io.AddKeyEvent(g_key_up, false);
+        set_mods(g_mods_up & ~g_held_mods, false);
+        g_key_up = ImGuiKey_None;
+        return;
+    }
+    if (g_release_next) {
+        io.AddMouseButtonEvent(0, false);
+        g_release_next = 0;
+        return;
+    }
+    if (g_wait > 0) {
+        g_wait--;
+        return;
+    }
+    while (g_at < g_lines.size()) {
+        size_t line = g_at++;
+        std::string text = g_lines[line];
+        for (size_t at; (at = text.find("@THEME@")) != std::string::npos;)
+            text.replace(at, 7, editor().theme);
+        std::istringstream in(text);
+        std::string cmd;
+        if (!(in >> cmd) || cmd[0] == '#')
+            continue;
+        if (cmd == "frames") {
+            in >> g_wait;
+            if (g_wait > 0) g_wait--;
+        } else if (cmd == "move") {
+            float x, y; in >> x >> y;
+            io.AddMousePosEvent(x, y);
+        } else if (cmd == "canvas" && v) {
+            float x, y; in >> x >> y;
+            io.AddMousePosEvent(v->canvas_p0.x + x * v->canvas_zoom, v->canvas_p0.y + y * v->canvas_zoom);
+        } else if ((cmd == "key" || cmd == "row") && v) {
+            int L, F; in >> L >> F;
+            io.AddMousePosEvent(v->tl_origin.x + v->tl_label_w + F * v->tl_px,
+                                v->tl_origin.y + v->tl_ruler_h + (L + 0.5f) * v->tl_row_h);
+        } else if (cmd == "label" && v) {
+            int L; in >> L;
+            io.AddMousePosEvent(v->tl_origin.x + 30.0f,
+                                v->tl_origin.y + v->tl_ruler_h + (L + 0.5f) * v->tl_row_h);
+        } else if ((cmd == "eye" || cmd == "solo") && v) {
+            int L; in >> L;
+            io.AddMousePosEvent(v->tl_origin.x + v->tl_label_w - (cmd == "eye" ? 34.0f : 12.0f),
+                                v->tl_origin.y + v->tl_ruler_h + (L + 0.5f) * v->tl_row_h);
+        } else if (cmd == "press") {
+            io.AddMouseButtonEvent(0, true);
+        } else if (cmd == "release") {
+            io.AddMouseButtonEvent(0, false);
+        } else if (cmd == "click") {
+            io.AddMouseButtonEvent(0, true);
+            g_release_next = 1;
+        } else if (cmd == "dclick") {
+            /* two clicks a frame apart - within ImGui's double-click time */
+            io.AddMouseButtonEvent(0, true);
+            g_lines.insert(g_lines.begin() + (long)g_at, "click");
+            g_release_next = 1;
+        } else if (cmd == "wheel") {
+            float n; in >> n;
+            io.AddMouseWheelEvent(0.0f, n);
+        } else if (cmd == "type") {
+            std::string spec, rest; in >> spec;
+            int m = mods_named(spec, &rest) | g_held_mods;
+            ImGuiKey k = key_named(rest);
+            set_mods(m, true);
+            io.AddKeyEvent(k, true);
+            g_key_up = k;
+            g_mods_up = m;
+        } else if (cmd == "hold") {
+            std::string spec; in >> spec;
+            g_held_mods = mods_named(spec + "+", nullptr);
+            set_mods(g_held_mods, true);
+        } else if (cmd == "free") {
+            set_mods(g_held_mods, false);
+            g_held_mods = 0;
+        } else if (cmd == "open") {
+            std::string p; in >> p;
+            open_clip(p.c_str());
+        } else if (cmd == "frame" && v) {
+            int f; in >> f;
+            v->playing = false;
+            set_frame(v, f);
+        } else if (cmd == "select" && v) {
+            in >> v->layer;
+            v->key_frame = -1;
+        } else if (cmd == "shot") {
+            in >> g_shot;                /* taken after the frame is drawn */
+        } else if (cmd == "expect") {
+            run_expect(v, in, line);
+            continue;                    /* checks take no frame */
+        } else {
+            printf("FAIL: script line %zu: unknown action %s\n", line + 1, cmd.c_str());
+            g_failed++;
+        }
+        return;
+    }
+    g_done = true;
+    printf("script: %d checks, %d failed\n", g_checks, g_failed);
+}
