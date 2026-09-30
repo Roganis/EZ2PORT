@@ -51,6 +51,11 @@ ez2_tree_node *ez2_tree_build(const char *root, const char *theme, const char *s
 void ez2_tree_free(ez2_tree_node *t);
 /* Badges again against a theme's files - after a save, an import, a reset. */
 void ez2_tree_rebadge(ez2_tree_node *t, const char *theme);
+/* The game's files under system/ (the index the tree was built from), in
+ * walk order: norm()ed, and as the disk spells them relative to the root. */
+int  ez2_tree_file_count(const ez2_tree_node *t);
+const char *ez2_tree_file_norm(const ez2_tree_node *t, int i);
+const char *ez2_tree_file_real(const ez2_tree_node *t, int i);
 /* The file a game path is read from under the root (its real spelling), or 0. */
 const char *ez2_tree_game_file(const ez2_tree_node *t, const char *path, char *out, size_t n);
 /* The theme's files that stand in for a game path - x.str.json, x.dds for
@@ -67,6 +72,9 @@ void ez2_tree_write_json(const ez2_tree_node *t, FILE *f);
  * the prefix, the digits and the extension; 0 when it is not one. */
 int  ez2_tree_run_match(const char *name, char *prefix, size_t pn, char *digits, size_t dn,
                         char *ext, size_t en);
+/* A norm()ed printf pattern (%s %d %u %c %x) against a norm()ed path,
+ * census.py's pattern_re */
+int  ez2_tree_pattern_match(const char *pattern, const char *path);
 /* norm(): the game path as the tree keys it */
 void ez2_tree_norm(const char *rel, char *out, size_t n);
 

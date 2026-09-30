@@ -124,6 +124,8 @@ int event_hook(const void *ev, void *)
     if (e->type == SDL_EVENT_DROP_COMPLETE && !g_drop_files.empty()) {
         if (assets_contains(g_drop_at))
             assets_drop(g_drop_files);           /* into the Asset panel's row */
+        else if (screen_contains(g_drop_at))
+            screen_drop(g_drop_files, g_drop_at);    /* onto a role row of the composer */
         else
             queue_import(g_drop_files, true, g_drop_at);
         g_drop_files.clear();
@@ -171,6 +173,7 @@ void build_layout(ImGuiID dock, const ImGuiViewport *vp)
     ImGui::DockBuilderSplitNode(mid, ImGuiDir_Down, 0.30f, &bottom, &top);
     ImGui::DockBuilderDockWindow("Tree", left);
     ImGui::DockBuilderDockWindow("Preview", top);
+    ImGui::DockBuilderDockWindow("Screen", top);        /* a tab beside the Preview */
     ImGui::DockBuilderDockWindow("Timeline", bottom);
     ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.45f, &asset, &right);
     ImGui::DockBuilderDockWindow("Properties", right);
@@ -299,6 +302,7 @@ void panels(SDL_Window *w)
     panel_timeline();
     panel_properties();
     panel_asset();
+    panel_screen();
 }
 
 } // namespace
@@ -536,6 +540,7 @@ int main(int argc, char **argv)
     editor().docs.clear();                   /* their targets and clips, while GL is up */
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
+    screen_shutdown();                       /* its child, its pictures */
     assets_shutdown();                       /* textures and sounds, while GL is up */
     tree_shutdown();
     ImGui::DestroyContext();                 /* writes the layout */

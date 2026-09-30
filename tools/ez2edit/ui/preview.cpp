@@ -226,6 +226,8 @@ void panel_preview()
 {
     Editor &ed = editor();
 
+    if (editor().select >= 0)
+        ImGui::SetNextWindowFocus();         /* a document opened: its picture comes forward */
     if (!ImGui::Begin("Preview")) {
         ImGui::End();
         return;

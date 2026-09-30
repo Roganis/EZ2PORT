@@ -420,6 +420,10 @@ void row(const ez2_tree_node *n, const std::string &id)
         g_spots[std::string("row:") + n->name] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort) && (n->pattern || n->missing))
             tooltip(n);
+        if (n->screen && ImGui::IsItemHovered() && double_clicked())
+            screen_open(n->screen);              /* the composer on it */
+        else if (n->screen && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            ImGui::SetTooltip("double-click: lay it out in the Screen composer");
         badges(n);
         if (open) {
             for (int i = 0; i < n->nkids; i++)
@@ -726,7 +730,47 @@ void reset_modal()
  * the panel
  * ========================================================================= */
 
-void tree_touch() { g_touched = true; }
+void tree_touch()
+{
+    g_touched = true;
+    screen_touch();                          /* a theme write can change any screen's picture */
+}
+
+/* the game's files of these extensions whose norm()ed path holds every word
+ * of `q`, as the disk spells them with backslashes (a manifest's form),
+ * sorted - screens.py's /screen/files */
+std::vector<std::string> tree_files(const std::vector<std::string> &exts, const std::string &q, int limit)
+{
+    std::vector<std::string> out, words;
+    std::string w;
+    for (char ch : q + " ") {
+        if (ch == ' ') {
+            if (!w.empty()) words.push_back(w);
+            w.clear();
+        } else {
+            w += (char)tolower((unsigned char)ch);
+        }
+    }
+    int n = ez2_tree_file_count(g_tree);
+    for (int i = 0; i < n && (int)out.size() < limit; i++) {
+        const char *nm = ez2_tree_file_norm(g_tree, i);
+        bool ok = exts.empty();
+        for (auto &e : exts)
+            ok |= ends_ci(nm, e.c_str());
+        for (auto &x : words)
+            ok = ok && strstr(nm, x.c_str()) != nullptr;
+        if (ok) {
+            std::string r = ez2_tree_file_real(g_tree, i);
+            for (char &ch : r)
+                if (ch == '/') ch = '\\';
+            out.push_back(r);
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const std::string &a, const std::string &b) {
+        return strcasecmp(a.c_str(), b.c_str()) < 0;
+    });
+    return out;
+}
 const ez2_tree_node *tree_focus() { return g_anchor; }
 void spot_item(const char *name) { g_spots[name] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()); }
 void tree_set_trace(const char *path) { g_trace = path ? path : ""; }

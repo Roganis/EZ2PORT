@@ -1,0 +1,83 @@
+# EZ2EDIT-ROADMAP.md step 7a, scripted: the screen composer on the title,
+# shot by a child ez2play into the scratch theme. The logo's box picked on
+# the picture and dragged; nudged with the arrows (Shift for 10); x typed;
+# re-pointed from the file picker; anchored; reset - the theme's copy of
+# the manifest then gone. The original shot below the themed one.
+frames 3
+screen title
+frames 3
+waitshot
+frames 2
+expect screen-boxes 2
+expect screen-theme-has 0
+
+# drag the logo 40 right, 8 up
+screenbox clip.logo
+press
+screendrag 20 0
+screendrag 40 -8
+release
+frames 2
+expect screen-selected clip.logo
+expect screen-xy clip.logo 40 -8
+expect screen-theme-has 1
+waitshot
+frames 2
+
+# nudge: right, right, Shift+down - saved once they stop
+type right
+type right
+type shift+down
+sleep 450
+frames 3
+expect screen-xy clip.logo 42 2
+waitshot
+frames 2
+
+# x typed into the table
+spot x:clip.logo
+click
+type ctrl+a
+text 100
+type enter
+frames 3
+expect screen-xy clip.logo 100 2
+waitshot
+frames 2
+
+# re-pointed from the picker, then anchored
+spot pick:clip.logo
+click
+frames 3
+spot pick-item:0
+click
+frames 2
+expect screen-theme-key clip.logo path 1
+waitshot
+frames 2
+spot anchor:clip.logo
+click
+frames 2
+spot anchor-left:clip.logo
+click
+frames 2
+expect screen-theme-key clip.logo anchor 1
+waitshot
+frames 2
+
+# reset: the theme's values dropped, and the copy with them
+spot reset:clip.logo
+click
+frames 3
+expect screen-theme-key clip.logo x 0
+expect screen-theme-has 0
+waitshot
+
+# the original below
+spot screen-beside
+click
+frames 3
+waitshot
+frames 2
+expect screen-original 1
+shot @THEME@/../step7.bmp

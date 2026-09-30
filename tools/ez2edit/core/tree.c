@@ -544,6 +544,11 @@ static int pmatch(const char *p, const char *s)
     return *s == *p && pmatch(p + 1, s + 1);
 }
 
+int ez2_tree_pattern_match(const char *pattern, const char *path)
+{
+    return pmatch(pattern, path);
+}
+
 static int cmp_str(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
 static void screen_roles(B *b, ez2_tree_node *scr, const char *name)
@@ -1168,6 +1173,21 @@ const char *ez2_tree_game_file(const ez2_tree_node *t, const char *path, char *o
             return out;
     }
     return 0;
+}
+
+int ez2_tree_file_count(const ez2_tree_node *t)
+{
+    return t && t->priv ? t->priv->files.n : 0;
+}
+
+const char *ez2_tree_file_norm(const ez2_tree_node *t, int i)
+{
+    return smap_at(&t->priv->files, i);
+}
+
+const char *ez2_tree_file_real(const ez2_tree_node *t, int i)
+{
+    return t->priv->files.v[t->priv->files.order[i]];
 }
 
 int ez2_tree_theme_copies(const ez2_tree_node *t, const char *path, char (*out)[1024], int max)

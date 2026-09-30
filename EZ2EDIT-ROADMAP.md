@@ -26,7 +26,7 @@ parity with; its status table stays the record of the browser editor.
 | 4. scene mode | DONE 2026-09-30 (tests: editor_scene, ez2edit_step4) |
 | 5. the game tree | DONE 2026-09-30 (tests: editor_tree, ez2edit_step5) |
 | 6. texture round-trip, flipbooks, movies, sounds | DONE 2026-09-30 (tests: editor_assets, ez2edit_step6) |
-| 7a. screen composer (child ez2play) | TODO |
+| 7a. screen composer (child ez2play) | DONE 2026-09-30 (tests: editor_screens, ez2edit_step7) |
 | 7b. screens run inside the editor | TODO |
 | 8. text plates and themes | TODO |
 | 9. retire the browser editor | TODO |
@@ -790,6 +790,50 @@ the clip editor scrubs a clip. What it takes:
 
 Keep 7a's child process as the "launch here" button: the real game in
 its own window is still the final check.
+
+*As built, 7a (2026-09-30):* `core/screens.[ch]` is tools/editor/screens.py
+and review.SCREENS in C - the recipe table (now the editor's one table:
+edits.cpp's partial copy for "the screens that use this clip" and
+"launch" went), the screen list, a screen's roles with the theme's copy
+merged over the manifest (a pattern role's path from its parent, the
+offset / position rule, the sections the port ignores), the save checks
+(art keys only; anchors; x / y rounded half to even, as Python's round),
+`ini_merge` line for line (keys set in place with their comments, owed
+keys after a section's last key, new sections appended, a copy reset to
+nothing deleted), the shot and launch command lines, and the hit boxes
+from the draw list (texture paths taken relative to the theme, the root
+or the HD pack; exact roles before patterns; corners sorted around the
+centre; the anchor one pixel in from the emitter's bias).
+**editor_screens** (tests/test_screens.py) holds the two against each other:
+the list; every screen's roles with no theme and with a seeded copy
+(comments, blanks, an ignored section); eleven saves - five of them
+refused by both for the same reason - and three resets, after which the
+theme's files are compared BYTE FOR BYTE; the 29 shot and launch command
+lines; and the hit boxes of real title and mode-select shots (4 and 10
+roles drawn).
+`ui/screen.cpp` - the **Screen** panel (a tab beside the Preview;
+double-click a screen in the Tree, or pick it from the list): the port's
+picture from a child ez2play run in the background (0.7 s for the title;
+a status line while it runs, its log's tail when it fails), the hit boxes
+over it, click to pick a role, drag it or nudge it with the arrows (Shift
+10, saved once they stop), the role table (path typed or picked from the
+game's files, x / y with the drawn position as the hint for an absolute
+role, the widescreen anchor, a sound role played through the mixer,
+reset), "with the theme", hold for the original, the original beside or
+below (whichever is larger), wide (anchors; boxes off), launch here - its
+output in `<config>/ez2edit/launch.log`, whose "manifest:" line is shown a
+moment after a save. A picture dropped on a texture or sound row goes
+into the theme through core/assets.c (the Asset panel's fit). Any theme
+write shoots again. **ez2edit_step7** drives it: the logo's box dragged on
+the picture, nudged, x typed, re-pointed from the picker, anchored,
+reset (the copy deleted), the original shot too.
+Two traps: a docked window takes the focus on the frame it first appears,
+so the new tab stole the Preview's place and the keyboard - steps 2, 4
+and 5 failed until it was given NoFocusOnAppearing; and opening a
+document now brings the Preview forward.
+*Not done:* the page's JPEG "compare" cache (O4) - a shot is 0.7-8 s and
+is kept per theme write in memory; the shot cache does not survive a
+restart.
 
 ## 8. Text plates and themes
 

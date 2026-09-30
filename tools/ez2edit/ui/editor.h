@@ -192,6 +192,27 @@ const struct ez2_tree_node *tree_focus();     /* the row last clicked, or 0 */
 void spot_item(const char *name);             /* the last item, for --script's `spot` */
 int  tree_thumbs();                           /* thumbnails made */
 
+std::vector<std::string> tree_files(const std::vector<std::string> &exts, const std::string &q, int limit);
+
+/* ---- ui/screen.cpp: the screen composer (step 7a) ---- */
+void panel_screen();
+void screen_open(const char *name);           /* a screen by ez2play name or manifest stem */
+void screen_touch();                          /* the theme changed: shots are stale */
+bool screen_contains(ImVec2 window_at);
+void screen_drop(const std::vector<std::string> &files, ImVec2 window_at);
+bool screen_busy();                           /* a shot is being taken, or due */
+/* for --script */
+bool screen_point(float x, float y, ImVec2 *window_at);   /* a picture pixel, in the window */
+int  screen_boxes();
+const char *screen_selected();
+int  screen_role_xy(const char *section, double *x, double *y);
+const char *screen_error();
+int  screen_theme_has();
+int  screen_theme_key(const char *section, const char *key);
+int  screen_has_original();
+bool screen_box_centre(const char *section, float *x, float *y);
+void screen_shutdown();
+
 /* ---- ui/asset.cpp: the Asset panel (step 6) ---- */
 void panel_asset();
 void assets_frame();                          /* a file dialog's answer, on the main thread */
@@ -201,6 +222,8 @@ void assets_drop(const std::vector<std::string> &files);
 void assets_ask_zip_export(const std::vector<std::string> &paths, const std::vector<std::string> &clips);
 void assets_ask_import(bool folder);
 int  assets_playing();
+int  assets_fit();                            /* the fit the Asset panel is set to */
+void assets_written(const char *msg, bool ok);
 int  assets_run_frames();
 void assets_shutdown();
 

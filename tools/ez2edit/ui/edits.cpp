@@ -11,6 +11,10 @@
  */
 #include "editor.h"
 
+#include "../core/screens.h"
+#include "../../../ez2/cfgdir.h"
+#include "../../../ez2/vfs.h"
+
 #include "../core/edit.h"
 #include "../core/io.h"
 #include "../../../scene/bga.h"
@@ -412,25 +416,6 @@ ez2_bga_clip *draw_clip(ClipView *v)
 
 namespace {
 
-struct ScreenRecipe { const char *manifest, *name, *label; bool session; };
-/* tools/theme/review.py SCREENS: the manifest, the name ez2play --start
- * knows it by, and whether it needs a played session instead */
-const ScreenRecipe kScreens[] = {
-    { "warning", "warning", "warning", false },
-    { "warningshort", "warningshort", "short warning", false },
-    { "title", "title", "title", false },
-    { "modeselect", "mode", "mode select", false },
-    { "modeintro", "modeintro", "mode intro", false },
-    { "interlude", "interlude", "interlude", false },
-    { "select", "select", "song select (an autoplayed session)", true },
-    { "result", "result", "result (an autoplayed session)", true },
-    { "gameover", "gameover", "game over", false },
-    { "ending", "ending", "ending", false },
-    { "ranking", "name", "name entry", false },
-    { "testmenu", "test", "test menu", false },
-    { "tutorial", "tutorial", "tutorial", false },
-};
-
 std::string lower_slashes(std::string s)
 {
     for (char &c : s)
@@ -446,6 +431,7 @@ std::string base_dir()
 
 } // namespace
 
+/* the screens whose manifest names the clip (core/screens.c's table) */
 std::vector<std::pair<std::string, std::string>> screens_using(ClipView *v)
 {
     std::vector<std::pair<std::string, std::string>> out;
@@ -454,16 +440,18 @@ std::vector<std::pair<std::string, std::string>> screens_using(ClipView *v)
     std::string want = lower_slashes(v->doc.game_path);
     if (want.size() > 5 && want.compare(want.size() - 5, 5, ".json") == 0)
         want.resize(want.size() - 5);
-    for (const ScreenRecipe &r : kScreens) {
-        std::string path = base_dir() + "screens/" + r.manifest + ".ini";
-        size_t n = 0;
-        char *text = (char *)SDL_LoadFile(path.c_str(), &n);
+    ez2_screen_entry e[64];
+    int n = ez2_screen_list((base_dir() + "screens").c_str(), e, 64);
+    for (int i = 0; i < n; i++) {
+        std::string path = base_dir() + "screens/" + e[i].manifest;
+        size_t len = 0;
+        char *text = (char *)SDL_LoadFile(path.c_str(), &len);
         if (!text)
             continue;
-        std::string t = lower_slashes(std::string(text, n));
+        std::string t = lower_slashes(std::string(text, len));
         SDL_free(text);
         if (t.find(want) != std::string::npos)
-            out.push_back({ r.name, r.label });
+            out.push_back({ e[i].name, e[i].label });
     }
     return out;
 }
@@ -483,36 +471,36 @@ void stop_launched()
     ed.launched = nullptr;
 }
 
+/* ez2play in a window on the screen, with the theme - core/screens.c's
+ * command line; its output goes to <config>/ez2edit/launch.log, where the
+ * composer reads the "manifest:" lines of a live reload */
 void launch_screen(const std::string &name)
 {
     Editor &ed = editor();
     stop_launched();
-    const ScreenRecipe *r = nullptr;
-    for (const ScreenRecipe &s : kScreens)
-        if (name == s.name)
-            r = &s;
     std::string play = base_dir() + "ez2play";
 #ifdef _WIN32
     play += ".exe";
 #endif
-    std::vector<std::string> args = { play };
-    if (!ed.exe.empty()) { args.push_back("--exe"); args.push_back(ed.exe); }
-    if (!ed.root.empty()) { args.push_back("--root"); args.push_back(ed.root); }
-    args.push_back("--theme");
-    args.push_back(ed.theme);
-    args.push_back("--windowed");
-    if (r && r->session) {
-        for (const char *a : { "--select", "--auto", "--mode", "5KeyMix" })
-            args.push_back(a);
-    } else {
-        args.push_back("--start");
-        args.push_back(name);
+    const char *argv[64];
+    char buf[2048];
+    ez2_screen_argv(play.c_str(), ed.exe.c_str(), ed.root.c_str(), ed.theme.c_str(), name.c_str(), 1, nullptr, nullptr,
+                    0, argv, 64, buf, sizeof buf);
+    const char *cfg = ez2_cfgdir();
+    std::string log = std::string(cfg ? cfg : ".") + "/ez2edit/launch.log";
+    ez2_vfs_makedirs(log.c_str());
+    SDL_IOStream *io = SDL_IOFromFile(log.c_str(), "w");
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)argv);
+    if (io) {
+        SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_REDIRECT);
+        SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_POINTER, io);
+        SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
     }
-    std::vector<const char *> argv;
-    for (const std::string &a : args)
-        argv.push_back(a.c_str());
-    argv.push_back(nullptr);
-    ed.launched = SDL_CreateProcess(argv.data(), false);
+    ed.launched = SDL_CreateProcessWithProperties(props);
+    SDL_DestroyProperties(props);
+    if (io)
+        SDL_CloseIO(io);                     /* the child has its own handle */
     if (ed.launched)
         say("launched ez2play on " + name + " with the theme (save first to see your edits)");
     else

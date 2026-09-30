@@ -37,6 +37,11 @@
  *                             row:NAME (a row by its label), tree-search,
  *                             tree-reset, tree-reset-confirm, tree-export
  *   pick FILE...              answer the file dialog a button opened
+ *   screen NAME               the composer on a screen
+ *   waitshot                  wait (real time) until its shot is taken
+ *   sleep MS                  let MS milliseconds of real time pass
+ *   screenbox SECTION         the pointer to the centre of that role's box
+ *   screendrag DX DY          ...to that point moved by DX, DY picture pixels
  *   shot FILE                 the window as a BMP
  *   expect WHAT ...           a check - see run_expect; a failure prints FAIL
  *
@@ -164,7 +169,14 @@ void check(bool ok, size_t line, const std::string &what)
  *   tree-thumbs N             at least N thumbnails are made
  *   file-exists PATH / file-absent PATH
  *   asset-playing 0|1         the Asset panel's sound is playing
- *   asset-frames N            ...its flipbook has N frames */
+ *   asset-frames N            ...its flipbook has N frames
+ * and for the screen composer:
+ *   screen-boxes N            at least N roles drawn in its shot
+ *   screen-selected SECTION
+ *   screen-xy SECTION X Y     the role's x / y (the theme's or the manifest's)
+ *   screen-theme-key SECTION KEY 0|1   the theme's copy sets KEY for it
+ *   screen-theme-has 0|1      the theme has a copy of the manifest
+ *   screen-original 0|1       the original (no theme) has been shot */
 void run_expect(ClipView *v, std::istringstream &in, size_t line)
 {
     std::string what;
@@ -210,6 +222,40 @@ void run_expect(ClipView *v, std::istringstream &in, size_t line)
         FILE *f = fopen(p.c_str(), "rb");
         check((f != nullptr) == (what == "file-exists"), line, d.str());
         if (f) fclose(f);
+        return;
+    }
+    if (what == "screen-boxes") {
+        int n; in >> n; d << " " << n << " (is " << screen_boxes() << ")";
+        if (screen_error()[0]) d << " - " << screen_error();
+        check(screen_boxes() >= n, line, d.str());
+        return;
+    }
+    if (what == "screen-selected") {
+        std::string sname; in >> sname; d << " " << sname << " (is " << screen_selected() << ")";
+        check(sname == screen_selected(), line, d.str());
+        return;
+    }
+    if (what == "screen-xy") {
+        std::string sname; double x, y, ix = 0, iy = 0; in >> sname >> x >> y;
+        int has = screen_role_xy(sname.c_str(), &ix, &iy);
+        d << " " << sname << " " << x << " " << y << " (is " << (has ? std::to_string((int)ix) + " " + std::to_string((int)iy) : "unset") << ")";
+        check(has && ix == x && iy == y, line, d.str());
+        return;
+    }
+    if (what == "screen-theme-key") {
+        std::string sname, k; int b; in >> sname >> k >> b;
+        d << " " << sname << " " << k << " " << b;
+        check(screen_theme_key(sname.c_str(), k.c_str()) == b, line, d.str());
+        return;
+    }
+    if (what == "screen-theme-has") {
+        int b; in >> b; d << " " << b << " (is " << screen_theme_has() << ")";
+        check(screen_theme_has() == b, line, d.str());
+        return;
+    }
+    if (what == "screen-original") {
+        int b; in >> b; d << " " << b << " (is " << screen_has_original() << ")";
+        check(screen_has_original() == b, line, d.str());
         return;
     }
     if (what == "asset-playing") {
@@ -557,6 +603,37 @@ void script_frame()
                 printf("FAIL: script line %zu: nothing drawn as %s\n", line + 1, name.c_str());
                 g_failed++;
             }
+        } else if (cmd == "screen") {
+            std::string sname; in >> sname;
+            screen_open(sname.c_str());
+        } else if (cmd == "waitshot") {
+            /* real time: the child ez2play takes seconds; two minutes at most */
+            static int waited = 0;
+            if (screen_busy() && waited++ < 24000) {
+                SDL_Delay(5);
+                g_at--;
+            } else {
+                waited = 0;
+            }
+        } else if (cmd == "sleep") {
+            int ms; in >> ms;
+            SDL_Delay((Uint32)ms);
+        } else if (cmd == "screenbox" || cmd == "screendrag") {
+            static float bx = 0, by = 0;
+            ImVec2 at;
+            if (cmd == "screenbox") {
+                std::string sname; in >> sname;
+                if (!screen_box_centre(sname.c_str(), &bx, &by)) {
+                    printf("FAIL: script line %zu: %s has no box\n", line + 1, sname.c_str());
+                    g_failed++;
+                    return;
+                }
+                screen_point(bx, by, &at);
+            } else {
+                float dx, dy; in >> dx >> dy;
+                screen_point(bx + dx, by + dy, &at);
+            }
+            io.AddMousePosEvent(at.x, at.y);
         } else if (cmd == "pick") {
             std::vector<std::string> files;
             for (std::string f; in >> f;)
