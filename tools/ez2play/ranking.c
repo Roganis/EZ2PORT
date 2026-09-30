@@ -164,13 +164,13 @@ int run_ranking_screen(const char *root, const char *mode_name,
                               const char *shot)
 {
     int scene_drew = 0;
+    g_screen = "ranking"; trace_screen();
     g_spec = screen_spec_reload(g_spec, "ranking.ini");
     /* A theme's scene (SCENE-RENDERER.md step 4) - but this backdrop IS the
      * board's layout and carries its words, so it stays, native, in the
      * middle; the scene takes the widescreen side columns in place of the
      * backdrop's scaled copy (at 4:3 there are none). */
     menu_scene *msc = menu_scene_open(g_spec, "background");
-    g_screen = "ranking"; trace_screen();
     ez2_mode_ranking mr;
     RankArt art;
     ez2_bga_video *bgvid = 0;
@@ -333,12 +333,12 @@ int run_name_entry(const char *root, const char *mode_name,
                           int frame_limit, const char *shot)
 {
     int scene_drew = 0;
+    g_screen = "name"; trace_screen();
     g_spec = screen_spec_reload(g_spec, "ranking.ini");
     /* A theme's scene, as on the ranking board: the movie carries the words
      * "PLEASE ENTER YOUR NAME", so it stays native in the middle and the
      * scene takes the side columns. */
     menu_scene *msc = menu_scene_open(g_spec, "background");
-    g_screen = "name"; trace_screen();
     /* The game's own picker charset - kEntryChars @0x4ae454, fifty
      * characters, one per r_fon_%02d glyph; 48 and 49 are the END and DEL
      * slots the wheel clamps to, never typed. */

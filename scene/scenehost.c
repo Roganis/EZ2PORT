@@ -70,8 +70,10 @@ struct ez2_scene {
     unsigned   window_menu[3];              /* moves, decides, backs */
     /* THE RECORDING (ez2_scene_record): what this frame told the scene,
      * written as one line when it draws. */
-    FILE      *rec;
-    double     rec_t0, rec_field_t;
+    FILE      *rec;                         /* g_rec, shared */
+    double     rec_field_t;
+    char       rec_screen[32];              /* written on the first line */
+    int        rec_new;
     char      *rbuf;                        /* the line being built */
     size_t     rlen, rcap;
     float      rsig[REC_SIGNALS];
@@ -91,6 +93,11 @@ static const EzsApi *g_api;
 static EzsHost      *g_host;
 static int           g_tried;
 static void        (*g_finish)(void);     /* EZ2_SCENE_TIMES=2 */
+/* The recording is the process's, not a scene's: every screen's scene
+ * appends to one file on one clock. */
+static FILE         *g_rec;
+static char          g_rec_path[1024];
+static double        g_rec_t0;
 
 static const char *api_error(void)
 {
@@ -151,6 +158,7 @@ static int host_up(void)
  *
  *   {"ez2rec":1,"from":"ez2play"}                                (header)
  *   {"t":16.7,"ms":1234.5,"b":2.5625,"bpm":111.00,"dt":16.67,
+ *    "new":"select",              a scene's first frame: its screen
  *    "s":[[id,value],...],        values that changed this frame
  *    "h":[[kind,lane],...],       hits (lane -1 = none)
  *    "j":[[lane,kind],...],       notes judged (bursts)
@@ -159,7 +167,9 @@ static int host_up(void)
  *         "l":[[x,w,lane,player,held],...]}}   the field, at most 60 Hz
  *
  * `t` is milliseconds since the recording began; ms/b/bpm/dt the clock the
- * scene was given. EZ2SKIN's ez_game::record reads it back as the same
+ * scene was given. One run is one file: each screen's scene (the play
+ * screen's, the menus') appends to it, and the line with "new" starts a
+ * fresh scene - nothing it was told before carries over. EZ2SKIN's ez_game::record reads it back as the same
  * calls, so a scene in the editor sees what it would see in the game. */
 
 static void rec_put(ez2_scene *s, const char *fmt, ...)
@@ -215,7 +225,12 @@ static void rec_flush(ez2_scene *s, const EzsClock *ck)
 
     s->rlen = 0;
     rec_put(s, "{\"t\":%.1f,\"ms\":%.1f,\"b\":%.4f,\"bpm\":%.2f,\"dt\":%.2f",
-            now - s->rec_t0, ck->song_ms, ck->beat, ck->bpm, ck->dt_ms);
+            now - g_rec_t0, ck->song_ms, ck->beat, ck->bpm, ck->dt_ms);
+    if (s->rec_new) {
+        rec_put(s, ",\"new\":");
+        rec_string(s, s->rec_screen);
+        s->rec_new = 0;
+    }
     for (first = 1, i = 0; i < REC_SIGNALS; i++)
         if (s->rsig_dirty[i]) {
             rec_put(s, "%s[%u,%g]", first ? ",\"s\":[" : ",", i, s->rsig[i]);
@@ -261,19 +276,27 @@ static void rec_flush(ez2_scene *s, const EzsClock *ck)
     s->nrj = 0;
 }
 
-void ez2_scene_record(ez2_scene *s, const char *path)
+void ez2_scene_record(ez2_scene *s, const char *path, const char *screen)
 {
     if (!s || !path || !path[0] || s->rec)
         return;
-    s->rec = fopen(path, "wb");
-    if (!s->rec) {
-        ezLogf("scene: cannot record to %s\n", path);
-        return;
+    if (!g_rec || strcmp(path, g_rec_path) != 0) {
+        if (g_rec)
+            fclose(g_rec);
+        g_rec = fopen(path, "wb");
+        if (!g_rec) {
+            ezLogf("scene: cannot record to %s\n", path);
+            return;
+        }
+        snprintf(g_rec_path, sizeof g_rec_path, "%s", path);
+        g_rec_t0 = ezTimeMsF();
+        fprintf(g_rec, "{\"ez2rec\":1,\"from\":\"ez2play\"}\n");
+        ezLogf("scene: recording what the scenes are told to %s\n", path);
     }
-    s->rec_t0 = ezTimeMsF();
+    s->rec = g_rec;
     s->rec_field_t = -1e9;
-    fprintf(s->rec, "{\"ez2rec\":1,\"from\":\"ez2play\"}\n");
-    ezLogf("scene: recording what the scene is told to %s\n", path);
+    s->rec_new = 1;
+    snprintf(s->rec_screen, sizeof s->rec_screen, "%s", screen && screen[0] ? screen : "screen");
 }
 
 ez2_scene *ez2_scene_open_recorder(void)
@@ -337,10 +360,8 @@ void ez2_scene_close(ez2_scene *s)
 {
     if (!s)
         return;
-    if (s->rec) {
-        fclose(s->rec);
-        ezLogf("scene: recording closed\n");
-    }
+    if (s->rec)
+        fflush(s->rec);             /* the file stays open for the next screen */
     free(s->rbuf);
     free(s->rnotes);
     if (s->count)

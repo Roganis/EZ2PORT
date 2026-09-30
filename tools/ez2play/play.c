@@ -2260,9 +2260,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         if (scene_rec) {
             if (!scene)
                 scene = ez2_scene_open_recorder();
-            ez2_scene_record(scene, getenv("EZ2_SCENE_RECORD"));
+            ez2_scene_record(scene, getenv("EZ2_SCENE_RECORD"), "play");
         }
-        scene_song_words(scene, id.stem, ini.level, id.mode_name, ez2_tier_name(id.tier));
+        scene_song_words(scene, id.stem, o->table_level > 0 ? o->table_level : ini.level,
+                         id.mode_name, ez2_tier_name(id.tier));
         memset(&scene_st, 0, sizeof scene_st);
         memset(&scene_st2, 0, sizeof scene_st2);
         memset(g_scene_judged, 0, sizeof g_scene_judged);
