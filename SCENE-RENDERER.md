@@ -17,7 +17,7 @@ existing plugin pipe is not this seam) and EZ2EDIT-ROADMAP.md step 7b
 |---|---|
 | 0. exported loops as theme videos | not started (needs no code) |
 | 1. the spike: one scene behind the play screen | DONE 2026-09-30 on Linux and on Windows through wine, but the cabinet run (results below) |
-| 2. game signals | not started |
+| 2. game signals | DONE 2026-09-30 (the upstream half, live channels, is local: not pushed or PR'd yet) |
 | 3. the play field as a scene | not started |
 | 4. screens and menus | not started |
 | 5. authoring: game preview inside EZ2DEMOSCENE | not started |
@@ -206,21 +206,48 @@ Plan C, always available: `Readback` (already in renderer.rs) into
 
 ### Game signals (step 2)
 
-Two kinds, mirroring EZ2DEMOSCENE's own music model:
+Built as it was split between the two repositories:
 
-* **Curves** (`set_signal`, one value per frame, 0..1 unless stated):
-  combo (normalised by the chart's notes, and raw), gauge, song progress,
-  score rate, per-lane held (0/1, one per lane), fever/special state,
-  player side. Ids are a fixed enum in `ez2embed.h`; unknown ids ignored.
-* **Hits** (`hit`, events with the audio time they happened): KOOL, COOL,
-  GOOD, MISS, FAIL (the six judgements' names from PLUGINS.md), lane
-  press/release, combo milestones, gauge full/empty, stage clear/fail.
-  They become new `HitKind`s, so "flash on every KOOL" is the same menu
-  as "flash on every kick".
+* **Upstream, generic: live channels** (EZ2DEMOSCENE `ez_core::channels`).
+  A project declares named channels (*Timing & music -> Live channels*),
+  each a **value** or **hits**; any value links to one in its 🎵 row as it
+  would to the kick (`AudioSource::Channel(n)` / `ChannelHit(n)`), and
+  the signal graph's Wave node gets them the same way. A host feeds them
+  through `ChannelInput` (`set` / `hit` / `advance`) and
+  `EvalCtx::with_channels`. They answer with or without music; exports see
+  them silent, so an export stays repeatable. The editor tries them with a
+  slider or a hit button per channel. Links name a channel by POSITION and
+  hosts find it by NAME; removing one re-numbers every link.
+* **Fork, the game's vocabulary: `crates/ez_game`** in EZ2SKIN - the one
+  list of names and ids:
 
-On the EZ2DEMOSCENE side these are new `AudioSource` / `HitKind` variants
-grouped as "Game". Offline (editor, export) they read from a recorded
-play (step 5); live they come from the port.
+  | values (`EZS_SIG_*`) | id | hits (`EZS_HIT_*`) | id |
+  |---|---|---|---|
+  | Combo (combo / the chart's notes) | 0 | Kool | 0 |
+  | Combo count | 1 | Cool | 1 |
+  | Gauge | 2 | Good | 2 |
+  | Progress (start 0, last note 1) | 3 | Miss | 3 |
+  | Rate (100 % = 1) | 4 | Fail | 4 |
+  | Keys held (share of keys down) | 5 | Judgement (any) | 5 |
+  | Lane 1 .. Lane 10 (held 0/1) | 16..25 | Key press | 6 |
+  | | | Combo break | 7 |
+  | | | Combo 100 | 8 |
+  | | | Stage clear | 9 |
+  | | | Stage failed | 10 |
+
+  A scene hears a channel only by declaring it, name and kind; ids are
+  only ever appended. `ez_game::channel_defs()` is the whole list as a
+  project declares it.
+* **Port: `scene_feed` in play.c**, once a frame after the frame's
+  judgements, before the scene draws. It COMPARES the score with last
+  frame's instead of hooking the seven judgement sites: a `counts[]` that
+  went up is a hit of that kind, the combo falling is a break, a lane
+  going down is a key press, `stage_failed` rising is a failed stage.
+  Player one only (a second field is step 3's).
+
+Precision: a hit counts at the frame it is sent in, and several of one
+kind in a frame (a chord) are one hit. `hit` carries the lane and song
+time for when per-lane hits need them.
 
 ### Where scenes are named
 
@@ -361,6 +388,23 @@ EZ2DEMOSCENE's menus, and the port feeding them from the session (the
 judgement sink, the gauge, the lane state). Prove: a preset flashing on
 KOOL and scaling with combo, shot at chosen ticks of a recorded play.
 
+**Results (2026-09-30).** EZ2SKIN's `assets/ez2/game-demo.ez2.json` is
+Neon Arena answering the game: bloom on every KOOL, the camera 25°
+closer at a full combo, a colour split on every MISS.
+
+* Deterministic: `cargo test -p ez_game` renders it at ONE moment of its
+  loop four ways - nothing fed, just after a KOOL, a full combo, just
+  after a MISS. Mean luma 26.2 quiet -> 32.2 after a KOOL; mean
+  difference from quiet 28.9 at a full combo, 4.4 after a MISS; nothing
+  fed twice is the same picture. The sheet: `target/ez2/game-demo-sheet.png`.
+  (Chosen over shots at ticks of a play: a shot lands on a wall-clock
+  frame, so two runs never compare the same moment.)
+* Live: autoplay `babydance`, `EZ2_SCENE_TIMES=1` - the scene hears all
+  27 channels; every two seconds of play carries its KOOLs (4 to 8) and
+  the combo climbs 2, 6, 13 .. 137 with the gauge full.
+* check.sh: 107/107 native against the Final EX tree (nothing skipped
+  for missing data).
+
 ### 3. The play field as a scene
 
 The port sends a per-frame SNAPSHOT of what the faithful renderer would
@@ -392,9 +436,9 @@ Everything steps 2-5 need from the Rust side, in the order it pays. "Up"
 
 | # | need | today | side |
 |---|---|---|---|
-| 1 | game signals as sources (combo, gauge, rate, progress, lanes held; KOOL..FAIL, presses, milestones, clear/fail) in the `~` panel and Drive nodes | `AudioSource` + a fixed 5-entry `HitKind` | up: named live channels; fork: the game's names |
+| 1 | DONE (step 2): game signals as sources (combo, gauge, rate, progress, lanes held; KOOL..FAIL, presses, milestones, clear/fail) in the `~` panel and Drive nodes | `AudioSource` + a fixed 5-entry `HitKind` | up: named live channels; fork: the game's names |
 | 2 | hits and values carrying a lane / player index, readable per copy | none | fork |
-| 3 | live input rather than a pre-analysed envelope | the live-mic preview only | up |
+| 3 | DONE (step 2): live input rather than a pre-analysed envelope | the live-mic preview only | up |
 | 4 | time outside the loop: elapsed time, one-shot fades | loop phase; `FullTrack` for music only | fork |
 | 5 | a copy layout placed by the host each frame (notes, beams, bursts) | 13 layouts, all self-computed | fork |
 | 6 | long notes: shapes between two points per copy | ribbons/arcs come close | fork |
@@ -406,7 +450,7 @@ Everything steps 2-5 need from the Rust side, in the order it pays. "Up"
 | 12 | the game's formats (.abm, .dds, fonts) through the theme overlay | png/jpeg/bmp/gif/tga/hdr | fork (or via 11) |
 | 13 | scenes switched by game state, transitions on an event | timeline clips by beat count | fork |
 | 14 | menu state as signals (selection, wheel scroll, flow timers) | - | fork |
-| 15 | `set_signal` / `hit` wired to 1-3, ids shared with ez2embed.h | no-ops | fork |
+| 15 | DONE (step 2): `set_signal` / `hit` wired to 1-3, ids shared with ez2embed.h | no-ops | fork |
 | 16 | pre-warming: open and bake during loading screens | ~200 ms open; bakes run live | fork |
 | 17 | a frame budget with levers | measured only (EZ2_SCENE_TIMES) | fork |
 | 18 | hot reload of a project while the game runs | - | up |

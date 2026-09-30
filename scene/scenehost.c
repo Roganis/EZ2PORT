@@ -30,6 +30,8 @@ struct ez2_scene {
     int        failed;
     double     last_ms, sum_ms, window_ms, window_start;
     unsigned   count, window_count;
+    unsigned   window_hits[EZS_HIT_KINDS];  /* EZ2_SCENE_TIMES */
+    float      last_combo, last_gauge;
 };
 
 /* One library and one host for the process: the port has one GL context. */
@@ -186,11 +188,17 @@ int ez2_scene_draw(ez2_scene *s, const EzsClock *clock,
         s->window_ms += s->last_ms;
         s->window_count++;
         if (t1 - s->window_start >= 2000.0) {
-            ezLogf("scene: %u renders, mean %.2f ms%s - beat %.2f at %.1f bpm\n",
+            const unsigned *h = s->window_hits;
+
+            ezLogf("scene: %u renders, mean %.2f ms%s - beat %.2f at %.1f bpm"
+                   " - hits K%u C%u G%u M%u F%u, combo %.0f, gauge %.2f\n",
                    s->window_count, s->window_ms / s->window_count,
-                   g_finish ? " with the GPU" : "", clock->beat, clock->bpm);
+                   g_finish ? " with the GPU" : "", clock->beat, clock->bpm,
+                   h[EZS_HIT_KOOL], h[EZS_HIT_COOL], h[EZS_HIT_GOOD],
+                   h[EZS_HIT_MISS], h[EZS_HIT_FAIL], s->last_combo, s->last_gauge);
             s->window_ms = 0;
             s->window_count = 0;
+            memset(s->window_hits, 0, sizeof s->window_hits);
         }
     }
 
@@ -203,6 +211,26 @@ int ez2_scene_draw(ez2_scene *s, const EzsClock *clock,
     ezSetBlend(5, 6);
     ezBindTexture(0, 0);
     return 1;
+}
+
+void ez2_scene_signal(ez2_scene *s, unsigned id, float value)
+{
+    if (!s || s->failed)
+        return;
+    if (id == EZS_SIG_COMBO_COUNT)
+        s->last_combo = value;
+    else if (id == EZS_SIG_GAUGE)
+        s->last_gauge = value;
+    g_api->set_signal(s->scene, id, value);
+}
+
+void ez2_scene_hit(ez2_scene *s, unsigned kind, int lane, double song_ms)
+{
+    if (!s || s->failed)
+        return;
+    if (kind < EZS_HIT_KINDS)
+        s->window_hits[kind]++;
+    g_api->hit(s->scene, kind, lane, song_ms);
 }
 
 double ez2_scene_last_ms(const ez2_scene *s)

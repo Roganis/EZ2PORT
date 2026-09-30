@@ -420,6 +420,73 @@ static void bga_judge(ez2_bga *b, int lane, int judgement)
         g_bga_hits |= 1u << (lane & 7);
 }
 
+/* THE GAME, TOLD TO THE SCENE (SCENE-RENDERER.md step 2), once a frame
+ * after the frame's judgements. The score is compared with last frame's
+ * rather than hooked at each judgement site, so none of them changes: a
+ * count that went up is a hit of that kind, the combo falling is a break, a
+ * lane going down is a key press. Presentation only - it reads and sends. */
+typedef struct {
+    long counts[6];
+    long combo;
+    int  down[EZ2_MAX_LANES];
+    int  failed, ended;
+} scene_feed_state;
+
+static void scene_feed(ez2_scene *s, scene_feed_state *st, const ez2_score *sc,
+                       long notes, const int *down, int lanes,
+                       double song_ms, double song_len_ms, int failed)
+{
+    /* ez2_judgement -> EZS_HIT_* (0 = EZ2_J_NONE, a stray: no hit) */
+    static const int kind[6] = { -1, EZS_HIT_KOOL, EZS_HIT_COOL, EZS_HIT_GOOD,
+                                 EZS_HIT_FAIL, EZS_HIT_MISS };
+    int j, L, held = 0, judged = 0;
+
+    for (j = EZ2_J_KOOL; j <= EZ2_J_MISS; j++)
+        if (sc->counts[j] > st->counts[j]) {
+            ez2_scene_hit(s, (unsigned)kind[j], -1, song_ms);
+            judged = 1;
+        }
+    if (judged)
+        ez2_scene_hit(s, EZS_HIT_JUDGEMENT, -1, song_ms);
+    memcpy(st->counts, sc->counts, sizeof st->counts);
+
+    if (sc->combo < st->combo && st->combo > 0)
+        ez2_scene_hit(s, EZS_HIT_COMBO_BREAK, -1, song_ms);
+    if (sc->combo / 100 > st->combo / 100)
+        ez2_scene_hit(s, EZS_HIT_COMBO_100, -1, song_ms);
+    st->combo = sc->combo;
+
+    if (lanes > EZ2_MAX_LANES)
+        lanes = EZ2_MAX_LANES;
+    for (L = 0; L < lanes; L++) {
+        if (down[L] && !st->down[L])
+            ez2_scene_hit(s, EZS_HIT_KEY_PRESS, L, song_ms);
+        st->down[L] = down[L];
+        held += down[L] != 0;
+        if (L < EZS_SIG_LANES)
+            ez2_scene_signal(s, EZS_SIG_LANE_1 + (unsigned)L, down[L] ? 1.0f : 0.0f);
+    }
+
+    if (failed && !st->failed)
+        ez2_scene_hit(s, EZS_HIT_STAGE_FAIL, -1, song_ms);
+    st->failed = failed;
+    if (!failed && !st->ended && song_len_ms > 0 && song_ms >= song_len_ms) {
+        ez2_scene_hit(s, EZS_HIT_STAGE_CLEAR, -1, song_ms);
+        st->ended = 1;
+    }
+
+    ez2_scene_signal(s, EZS_SIG_COMBO, notes > 0 ? (float)sc->combo / (float)notes : 0.0f);
+    ez2_scene_signal(s, EZS_SIG_COMBO_COUNT, (float)sc->combo);
+    ez2_scene_signal(s, EZS_SIG_GAUGE, sc->gauge_max > 0 ? sc->gauge / sc->gauge_max : 0.0f);
+    ez2_scene_signal(s, EZS_SIG_PROGRESS,
+                     song_len_ms > 0 ? (float)(song_ms < 0 ? 0.0
+                                               : song_ms > song_len_ms ? 1.0
+                                               : song_ms / song_len_ms)
+                                     : 0.0f);
+    ez2_scene_signal(s, EZS_SIG_RATE, (float)(ez2_score_rate(sc, notes) / 100.0));
+    ez2_scene_signal(s, EZS_SIG_KEYS_HELD, lanes > 0 ? (float)held / (float)lanes : 0.0f);
+}
+
 /* THE EZ2DJ 1st BACKGROUND'S JUDGEMENT SWAP hears every judgement the keys
  * commit is handed - EZ2DJSink2::v0 @0x4202f0 calls m45cb20 beside
  * m42fd90, for heads pressed or expired and for releases, and for the kind
@@ -1351,6 +1418,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     ez2_bga *bga = 0;
     ez2_scene *scene = 0;              /* SCENE-RENDERER.md step 1: EZ2_SCENE */
     int scene_replaces = 1, scene_drew = 0;
+    scene_feed_state scene_st;
     double scene_last = -1.0;
     double last_now = 0.0;
     double start_ms = 0.0;             /* the stage clock's zero, fractional */
@@ -2038,6 +2106,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             sw = cw * 2, sh = ch * 2;
         scene_replaces = !(layer && strcmp(layer, "under") == 0);
         scene = ez2_scene_open(getenv("EZ2_SCENE"), sw, sh);
+        memset(&scene_st, 0, sizeof scene_st);
     }
 
     /* --- THE READY COUNT, and the stage waits for it ------------------------
@@ -3829,6 +3898,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             ck.bpm = ez2_tempo_bpm_at(&g_tempo, tk > 0 ? (unsigned)tk : 0u);
             ck.dt_ms = scene_last < 0 ? 0.0f : (float)(wall - scene_last);
             scene_last = wall;
+            /* Player one's score (a second player's field is step 3's). */
+            scene_feed(scene, &scene_st, &sc, total_notes, lane_down, lane_count,
+                       disp - LEAD_IN_MS, end_ms - LEAD_IN_MS, stage_failed);
             ezGetCanvas(&cw, &ch);
             ezPushAnchor(EZ_ANCHOR_CANVAS);
             scene_drew = ez2_scene_draw(scene, &ck, 0.0f, 0.0f, (float)cw, (float)ch);
