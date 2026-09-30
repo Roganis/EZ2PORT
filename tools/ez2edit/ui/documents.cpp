@@ -11,6 +11,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <strings.h>
 
 Editor &editor()
 {
@@ -25,13 +26,51 @@ ClipView::~ClipView()
     ezCanvasTargetFree(onion_t[1]);
     if (view_clip)
         ez2_bga_clip_free(view_clip);
-    ez2_doc_clip_close(&doc);
+    if (is_scene)
+        ez2_doc_scene_close(&scn);
+    else
+        ez2_doc_clip_close(&doc);
+}
+
+static bool is_scene_path(const char *p)
+{
+    size_t n = strlen(p);
+    auto ends = [&](const char *t) { size_t m = strlen(t); return n >= m && !strcasecmp(p + n - m, t); };
+    return ends(".scr") || ends(".scr.json");
+}
+
+static bool open_scene(const char *path)
+{
+    Editor &ed = editor();
+    char err[600];
+    std::unique_ptr<ClipView> v(new ClipView());
+    v->is_scene = true;
+    if (!ez2_doc_scene_open(&v->scn, ed.root.c_str(), path, err, sizeof err)) {
+        say(err, true);
+        return false;
+    }
+    for (size_t i = 0; i < ed.docs.size(); i++)
+        if (!strcmp(view_file(ed.docs[i].get()), v->scn.file)) {
+            ed.select = (int)i;
+            return true;
+        }
+    v->target = ezCanvasTargetNew();
+    v->fit = true;
+    v->tl_px = 0.25f;                    /* ticks: a scene runs for minutes */
+    printf("ez2edit: opened %s - a scene, %d records, the last at tick %d%s\n", v->scn.file,
+           v->scn.scr.count, v->scn.last_tick, v->scn.from_theme ? ", from the theme" : "");
+    say(std::string("opened ") + (v->scn.game_path[0] ? v->scn.game_path : v->scn.file) + " - a scene");
+    ed.docs.push_back(std::move(v));
+    ed.select = (int)ed.docs.size() - 1;
+    return true;
 }
 
 bool open_clip(const char *path)
 {
     Editor &ed = editor();
     char err[512];
+    if (is_scene_path(path))
+        return open_scene(path);
     std::unique_ptr<ClipView> v(new ClipView());
 
     if (!ez2_doc_clip_open(&v->doc, ed.root.c_str(), path, err, sizeof err)) {
@@ -40,7 +79,7 @@ bool open_clip(const char *path)
         return false;
     }
     for (size_t i = 0; i < ed.docs.size(); i++)
-        if (!strcmp(ed.docs[i]->doc.file, v->doc.file)) {
+        if (!strcmp(view_file(ed.docs[i].get()), v->doc.file)) {
             ed.select = (int)i;
             ed.status = std::string("already open: ") + v->doc.file;
             ed.status_err = false;
@@ -81,7 +120,8 @@ void close_doc(int i)
 
 static int last_frame(const ClipView *v)
 {
-    int m = v->doc.frames > v->doc.str.frame_count ? v->doc.frames : v->doc.str.frame_count;
+    int m = v->is_scene ? v->scn.last_tick
+          : (v->doc.frames > v->doc.str.frame_count ? v->doc.frames : v->doc.str.frame_count);
     return m > 0 ? m : 0;
 }
 
@@ -101,7 +141,7 @@ void play(ClipView *v, bool on)
 {
     if (!v)
         return;
-    if (on && !v->loop && v->frame >= v->doc.frames)
+    if (on && !v->loop && v->frame >= view_frames(v))
         v->frame = 0;                       /* a one-shot at its end starts over */
     v->playing = on;
     v->play_t0 = SDL_GetTicksNS();
@@ -116,14 +156,14 @@ bool transport_tick()
     /* THE DISPLAY CLOCK paces it: the frame is where the clock says, so a
      * slow frame is skipped rather than queued behind */
     uint64_t now = SDL_GetTicksNS();
-    long long f = v->play_f0 + (long long)((now - v->play_t0) * (double)v->doc.fps / 1e9);
+    long long f = v->play_f0 + (long long)((now - v->play_t0) * (double)view_fps(v) / 1e9);
     if (v->loop) {
         /* THE LOOP IS ONE FRAME LONGER THAN THE CLIP (scene/bga.h
          * ez2_bga_clip_period): a looping caller draws frame % period */
-        int p = v->doc.period > 0 ? v->doc.period : 1;
+        int p = view_period(v) > 0 ? view_period(v) : 1;
         v->frame = (int)(f % p);
-    } else if (f >= v->doc.frames) {
-        v->frame = v->doc.frames;
+    } else if (f >= view_frames(v)) {
+        v->frame = view_frames(v);
         v->playing = false;
     } else {
         v->frame = (int)f;
@@ -148,7 +188,7 @@ void transport_keys()
         set_frame(v, v->frame + 1);
     }
     if (ImGui::Shortcut(ImGuiKey_Home, g)) set_frame(v, 0);
-    if (ImGui::Shortcut(ImGuiKey_End, g))  set_frame(v, v->doc.frames);
+    if (ImGui::Shortcut(ImGuiKey_End, g))  set_frame(v, view_frames(v));
 }
 
 /* ---- the list, in the Tree panel -------------------------------------------- */
@@ -160,14 +200,14 @@ void panel_documents()
         return;
     ImGui::SeparatorText("Open");
     for (size_t i = 0; i < ed.docs.size(); i++) {
-        const ez2_doc_clip &d = ed.docs[i]->doc;
+        const ClipView *d = ed.docs[i].get();
         char label[600];
-        snprintf(label, sizeof label, "%s%s##doc%zu", ez2_doc_clip_name(&d),
-                 d.from_theme ? "  (theme)" : "", i);
+        snprintf(label, sizeof label, "%s%s%s##doc%zu", view_name(d), d->is_scene ? "  (scene)" : "",
+                 (d->is_scene ? d->scn.from_theme : d->doc.from_theme) ? "  (theme)" : "", i);
         if (ImGui::Selectable(label, (int)i == ed.cur))
             ed.select = (int)i;
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", d.file);
+            ImGui::SetTooltip("%s", view_file(d));
     }
 }
 

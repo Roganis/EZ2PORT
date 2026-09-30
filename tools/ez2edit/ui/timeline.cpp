@@ -60,12 +60,16 @@ void transport(ClipView *v)
     }
     ImGui::SameLine();
     if (ImGui::Button(">|"))
-        set_frame(v, v->doc.frames);
+        set_frame(v, view_frames(v));
     ImGui::SameLine();
     ImGui::Checkbox("loop", &v->loop);
     ImGui::SameLine();
-    ImGui::Text("frame %d / %d   %d fps   loop every %d", v->frame, v->doc.frames,
-                v->doc.fps, v->doc.period);
+    if (v->is_scene)
+        ImGui::Text("tick %d / %d   (%.2f s; a tick is a frame at 60 Hz)", v->frame, view_frames(v),
+                    v->frame / 60.0);
+    else
+        ImGui::Text("frame %d / %d   %d fps   loop every %d", v->frame, view_frames(v),
+                    view_fps(v), view_period(v));
     ImGui::SameLine();
     ImGui::Checkbox("follow", &v->follow);
     if (ImGui::IsItemHovered())
@@ -191,6 +195,11 @@ void panel_timeline()
         return;
     }
     transport(v);
+    if (v->is_scene) {
+        scene_timeline(v);
+        ImGui::End();
+        return;
+    }
 
     ez2_str &s = v->doc.str;
     if ((int)v->hidden.size() != s.layer_count)

@@ -23,7 +23,7 @@ parity with; its status table stays the record of the browser editor.
 | 1. clip viewer | DONE 2026-09-29 (tests: editor_docclip, ez2edit_viewer; the 60 s title-loop run by hand) |
 | 2. clip editing, parity with clip.html | DONE 2026-09-29 (tests: editor_edits, ez2edit_step2) |
 | 3. textures and drops | DONE 2026-09-30 but SVG (tests: editor_picture, ez2edit_step3) |
-| 4. scene mode | TODO |
+| 4. scene mode | DONE 2026-09-30 (tests: editor_scene, ez2edit_step4) |
 | 5. the game tree | TODO |
 | 6. texture round-trip, flipbooks, movies, sounds | TODO |
 | 7a. screen composer (child ez2play) | TODO |
@@ -557,6 +557,48 @@ clips with thumbnails, the preview at any tick through `ez2_bga_open_scr`
 (P3), and boxes from the draw list (P6): click selects the record that
 drew the quad, double-click opens that clip in a new tab. Save writes
 `<theme>/<game path>.scr.json`. Scene parity with EDITOR-ROADMAP.md step 6.
+
+*As built (2026-09-30):* `core/doc_scene.[ch]` - a scene opened by game
+path (the theme's .scr or .scr.json first) or file, its player made from
+the struct (ez2_bga_open_scr) and remade after an edit; its own undo
+stack on the clip's model (every command keeps the scene as it was);
+record add / remove / move that leave each section in tick order (a
+stable sort - the sequencer walks a section in array order) with
+section_count kept; Save (JSON, backups, read back, the theme's binary
+rewritten too) and Export; a record's clip resolved as the player does;
+the folder's clips. The UI: a document is a clip or a scene (`ClipView`
+carries both, `view_*` read either); `ui/scene.cpp` - the Preview draws
+the port's scene at the tick and reads the draw list (P6), whose tags
+name the record that drew each quad: hover names it, click selects it,
+double-click opens its clip in a tab; the Timeline is ten 16 px section
+rows on the tick axis (seconds marked) - drag a record in time or onto
+another section (one command, redone from the scene as it was at the
+press), double-click or Shift+click a row to add the picked clip (a stop
+when none is picked), drop a clip from the picker; Properties edits tick,
+section, type and name, and a flag's or cloth's decoration words by what
+the engine does with them (ez2/scr.h: turn and swing steps and the two
+cloth constants, or segments, shape and path mode; the blend pair by
+name); the picker lists the folder's clips with thumbnails the port draws
+a third of the way in (three a frame).
+*A parser bug found on the way:* ez2/scr.c filled a record's 128-byte
+name field without clearing it past the NUL, so two parses of one file
+differed in bytes nothing reads - enough to make "undo is the original
+bytes" and "Save reads back" fail at random. Every record is zeroed first
+now.
+*Tests:* `editor_scene` - every 10th scene of the library (31), a record
+added, moved to another section and tick, renamed, its decoration
+changed, removed: each undone to the original bytes and redone, every
+section left in tick order; Save / Export / reopened as the theme's copy.
+`ez2edit_step4` - tests/ez2edit/step4.ezs on Complex.scr: select on the
+timeline, drag into another section (undo, redo), add and delete, a click
+on the picture selecting the record its section plays there, Save, a
+double-click opening the record's clip. The step 2-4 scripts fail on any
+ImGui error too.
+*Not done:* the flag and the cloth have nothing on the picture to click -
+the PORT does not draw them yet (scene/bga.c counts them as
+decorations and moves on; ez2/scr.h has what they are), so the editor
+edits their records on the timeline and in Properties, and the preview
+shows the scene without them, as the port plays it.
 
 ## 5. The game tree
 

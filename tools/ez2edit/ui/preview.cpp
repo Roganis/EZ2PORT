@@ -67,17 +67,17 @@ void tabs()
     for (size_t i = 0; i < ed.docs.size(); i++) {
         bool open = true;
         char label[600];
-        snprintf(label, sizeof label, "%s##tab%p", ez2_doc_clip_name(&ed.docs[i]->doc),
+        snprintf(label, sizeof label, "%s##tab%p", view_name(ed.docs[i].get()),
                  (void *)ed.docs[i].get());
         ImGuiTabItemFlags f = (int)i == ed.select ? ImGuiTabItemFlags_SetSelected : 0;
-        if (ed.docs[i]->doc.dirty)
+        if (view_dirty(ed.docs[i].get()))
             f |= ImGuiTabItemFlags_UnsavedDocument;
         if (ImGui::BeginTabItem(label, &open, f)) {
             ed.cur = (int)i;
             ImGui::EndTabItem();
         }
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", ed.docs[i]->doc.file);
+            ImGui::SetTooltip("%s", view_file(ed.docs[i].get()));
         if (!open)
             close = (int)i;
     }
@@ -234,6 +234,11 @@ void panel_preview()
     ClipView *v = ed.current();
     if (!v) {
         ImGui::TextDisabled("no clip open - File > Open clip..., or name one on the command line");
+        ImGui::End();
+        return;
+    }
+    if (v->is_scene) {
+        scene_preview(v);
         ImGui::End();
         return;
     }

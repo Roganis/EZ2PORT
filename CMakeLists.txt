@@ -411,7 +411,7 @@ if(SDL3_FOUND)
     tools/ez2edit/ui/documents.cpp tools/ez2edit/ui/preview.cpp
     tools/ez2edit/ui/timeline.cpp tools/ez2edit/ui/props.cpp
     tools/ez2edit/ui/edits.cpp tools/ez2edit/ui/script.cpp
-    tools/ez2edit/ui/textures.cpp)
+    tools/ez2edit/ui/textures.cpp tools/ez2edit/ui/scene.cpp)
   target_link_libraries(ez2edit PRIVATE ez2editcore ez2scene ez2platform_gl ez2core imgui m)
   if(FFMPEG_FOUND)
     target_link_libraries(ez2edit PRIVATE ez2media)
@@ -456,7 +456,7 @@ if(SDL3_FOUND)
     SKIP_RETURN_CODE 77
     ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step2/cfg;EZ2_SKIP_IF_ABSENT=1"
     PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
-    FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window")
+    FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window|imgui-error")
 
   # step 3, scripted: pictures replaced (the canvas checked pixel by pixel),
   # dropped as a new layer and a new texture, a flipbook, saved
@@ -473,7 +473,39 @@ if(SDL3_FOUND)
     SKIP_RETURN_CODE 77
     ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step3/cfg;EZ2_SKIP_IF_ABSENT=1"
     PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
-    FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window")
+    FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window|imgui-error")
+
+  # step 4: the scene document - every edit undone to the original bytes
+  add_executable(test_scene tests/test_scene.c)
+  target_link_libraries(test_scene PRIVATE ez2editcore ez2scene ez2platform_gl ez2core m)
+  if(FFMPEG_FOUND)
+    target_link_libraries(test_scene PRIVATE ez2media)
+  endif()
+  add_test(NAME editor_scene COMMAND ${CMAKE_COMMAND} -E env --unset=EZ2_THEME
+           $<TARGET_FILE:test_scene> ${CMAKE_CURRENT_BINARY_DIR}/test_scene_scratch)
+  set_tests_properties(editor_scene PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "PASSED|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+
+  # step 4, scripted: Complex.scr in scene mode - a record selected, dragged
+  # to another section and tick, undone and redone, added and deleted,
+  # picked on the picture, saved, and its clip opened in a tab of its own
+  add_test(NAME ez2edit_step4_clean
+           COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step4)
+  set_tests_properties(ez2edit_step4_clean PROPERTIES FIXTURES_SETUP ez2edit_step4)
+  add_test(NAME ez2edit_step4
+           COMMAND ez2edit --config-dir ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step4/cfg
+                   --theme ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step4/theme
+                   --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/ez2edit/step4.ezs
+                   "bg\\Complex\\Complex.scr")
+  set_tests_properties(ez2edit_step4 PROPERTIES
+    FIXTURES_REQUIRED ez2edit_step4
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step4/cfg;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window|imgui-error")
 
   # step 1: the clip document - game paths, and no stale picture on a scrub
   add_executable(test_docclip tests/test_docclip.c)
@@ -777,7 +809,7 @@ ez2_core_test(test_strscrwrite str_scr_write)
 add_library(ez2editcore STATIC tools/ez2edit/core/tween.c tools/ez2edit/core/project.c
                         tools/ez2edit/core/doc_clip.c tools/ez2edit/core/cmd.c
                         tools/ez2edit/core/edit.c tools/ez2edit/core/io.c
-                        tools/ez2edit/core/picture.c)
+                        tools/ez2edit/core/picture.c tools/ez2edit/core/doc_scene.c)
 target_link_libraries(ez2editcore PUBLIC ez2core m)
 # a dropped PNG / JPEG / video frame is read through ffmpeg when the build has it
 if(FFMPEG_FOUND)

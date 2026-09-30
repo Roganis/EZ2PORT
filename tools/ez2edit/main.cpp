@@ -147,7 +147,7 @@ void SDLCALL on_clips_picked(void *, const char *const *files, int)
 void open_dialog(SDL_Window *w)
 {
     static const SDL_DialogFileFilter filters[] = {
-        { "Clips (.str, .str.json)", "str;json" },
+        { "Clips and scenes (.str, .scr, .json)", "str;scr;json" },
         { "All files", "*" },
     };
     std::string where = g_have_root ? std::string(g_proj.root) + "/bg" : std::string();
@@ -178,7 +178,7 @@ void menu_bar(SDL_Window *w, bool *quit)
         return;
     ClipView *cv = editor().current();
     if (ImGui::BeginMenu("File")) {
-        if (ImGui::MenuItem("Open clip...", "Ctrl+O"))
+        if (ImGui::MenuItem("Open clip or scene...", "Ctrl+O"))
             open_dialog(w);
         if (ImGui::MenuItem("Add picture...", nullptr, false, cv != nullptr))
             add_picture_dialog();
@@ -194,12 +194,16 @@ void menu_bar(SDL_Window *w, bool *quit)
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Edit")) {
-        const char *u = cv ? ez2_cmd_undo_label(&cv->doc.cmd) : nullptr;
-        const char *r = cv ? ez2_cmd_redo_label(&cv->doc.cmd) : nullptr;
+        const char *u = !cv ? nullptr : cv->is_scene ? ez2_doc_scene_undo_label(&cv->scn)
+                                                     : ez2_cmd_undo_label(&cv->doc.cmd);
+        const char *r = !cv ? nullptr : cv->is_scene ? ez2_doc_scene_redo_label(&cv->scn)
+                                                     : ez2_cmd_redo_label(&cv->doc.cmd);
         std::string ul = std::string("Undo ") + (u ? u : ""), rl = std::string("Redo ") + (r ? r : "");
-        if (ImGui::MenuItem(ul.c_str(), "Ctrl+Z", false, u != nullptr) && ez2_doc_clip_undo(&cv->doc))
+        if (ImGui::MenuItem(ul.c_str(), "Ctrl+Z", false, u != nullptr) &&
+            (cv->is_scene ? ez2_doc_scene_undo(&cv->scn) : ez2_doc_clip_undo(&cv->doc)))
             cv->changes++;
-        if (ImGui::MenuItem(rl.c_str(), "Ctrl+Y", false, r != nullptr) && ez2_doc_clip_redo(&cv->doc))
+        if (ImGui::MenuItem(rl.c_str(), "Ctrl+Y", false, r != nullptr) &&
+            (cv->is_scene ? ez2_doc_scene_redo(&cv->scn) : ez2_doc_clip_redo(&cv->doc)))
             cv->changes++;
         ImGui::Separator();
         ImGui::TextDisabled("Ctrl+C / Ctrl+V copy and paste a key; Delete removes the selected keys");

@@ -27,6 +27,7 @@
  *   open PATH                 open a clip
  *   frame F                   seek
  *   select L                  select layer L (no key)
+ *   tlzoom PX                 the timeline at PX pixels a frame (a tick)
  *   drop FILE CX CY           a picture dropped at canvas pixel CX, CY: added
  *   flipbook FILE FILE...     several dropped at once, at the canvas centre
  *   replace FILE FIT          ...replacing the texture the key draws
@@ -140,7 +141,16 @@ void check(bool ok, size_t line, const std::string &what)
  *   textures L N              layer L names N textures
  *   anim L F TYPE SPEED       the delta of layer L's pose at F cycles cells so
  *   canvas-pixel X Y R G B    the frame shown, drawn by the port, has that
- *                             colour at canvas pixel X, Y (within 12) */
+ *                             colour at canvas pixel X, Y (within 12)
+ * and for a scene:
+ *   events N                  N records
+ *   event-at S T TYPE [NAME]  a record in section S at tick T (TYPE: stop,
+ *                             clip, loop, flag, cloth)
+ *   section-count S N         section S holds N records
+ *   selected-event I / selected-section S
+ *   selected-in-force         the selected record is the one its section
+ *                             plays at the frame shown
+ *   docs N                    N documents are open */
 void run_expect(ClipView *v, std::istringstream &in, size_t line)
 {
     std::string what;
@@ -149,6 +159,79 @@ void run_expect(ClipView *v, std::istringstream &in, size_t line)
     d << "expect " << what;
     if (!v) {
         check(false, line, d.str() + ": no clip open");
+        return;
+    }
+    if (what == "docs") {
+        int n; in >> n; d << " " << n << " (is " << editor().docs.size() << ")";
+        check((int)editor().docs.size() == n, line, d.str());
+        return;
+    }
+    if (v->is_scene) {
+        ez2_scr &sc = v->scn.scr;
+        static const char *tn[] = { "?", "stop", "clip", "loop", "flag", "cloth" };
+        if (what == "events") {
+            int n; in >> n; d << " " << n << " (is " << sc.count << ")";
+            check(sc.count == n, line, d.str());
+        } else if (what == "event-at") {
+            int S, T; std::string type, name; in >> S >> T >> type; in >> name;
+            d << " " << S << " " << T << " " << type << " " << name;
+            bool ok = false;
+            for (int i = 0; i < sc.count; i++) {
+                const ez2_scr_event &e = sc.events[i];
+                if (e.section == S && (int)e.tick == T && e.type <= 5 && type == tn[e.type] &&
+                    (name.empty() || name == e.name))
+                    ok = true;
+            }
+            if (!ok) {
+                d << " (section " << S << " holds:";
+                for (int i = 0; i < sc.count; i++)
+                    if (sc.events[i].section == S)
+                        d << " [" << i << ": " << sc.events[i].tick << " " << tn[sc.events[i].type <= 5 ? sc.events[i].type : 0]
+                          << " " << sc.events[i].name << "]";
+                d << ")";
+            }
+            check(ok, line, d.str());
+        } else if (what == "section-count") {
+            int S, n; in >> S >> n; d << " " << S << " " << n << " (is " << sc.section_count[S] << ")";
+            check(S >= 0 && S < EZ2_SCR_SECTIONS && sc.section_count[S] == n, line, d.str());
+        } else if (what == "selected-event") {
+            int i; in >> i; d << " " << i << " (is " << v->event << ")";
+            check(v->event == i, line, d.str());
+        } else if (what == "selected-section") {
+            int S; in >> S;
+            int is = v->event >= 0 && v->event < sc.count ? sc.events[v->event].section : -1;
+            d << " " << S << " (is " << is << ")";
+            check(is == S, line, d.str());
+        } else if (what == "selected-in-force") {
+            bool ok = v->event >= 0 && v->event < sc.count && (int)sc.events[v->event].tick <= v->frame;
+            if (ok)
+                for (int i = 0; i < sc.count; i++)
+                    if (i != v->event && sc.events[i].section == sc.events[v->event].section &&
+                        sc.events[i].tick > sc.events[v->event].tick && (int)sc.events[i].tick <= v->frame)
+                        ok = false;
+            if (v->event >= 0 && v->event < sc.count)
+                d << " (record " << v->event << ", section " << sc.events[v->event].section << " at "
+                  << sc.events[v->event].tick << " " << sc.events[v->event].name << ")";
+            check(ok, line, d.str());
+        } else if (what == "undo") {
+            int n; in >> n; d << " " << n << " (is " << v->scn.nundo << ")";
+            check(v->scn.nundo == n, line, d.str());
+        } else if (what == "dirty") {
+            int n; in >> n; d << " " << n;
+            check(v->scn.dirty == n, line, d.str());
+        } else if (what == "frame") {
+            int f; in >> f; d << " " << f << " (is " << v->frame << ")";
+            check(v->frame == f, line, d.str());
+        } else if (what == "saved") {
+            std::string p; in >> p; d << " " << p;
+            ez2_doc_scene o;
+            char err[600];
+            bool ok = ez2_doc_scene_open(&o, "", p.c_str(), err, sizeof err) && ez2_scr_equal(&o.scr, &sc);
+            ez2_doc_scene_close(&o);
+            check(ok, line, d.str());
+        } else {
+            check(false, line, d.str() + ": not a scene expectation");
+        }
         return;
     }
     ez2_str &s = v->doc.str;
@@ -386,6 +469,8 @@ void script_frame()
             int f; in >> f;
             v->playing = false;
             set_frame(v, f);
+        } else if (cmd == "tlzoom" && v) {
+            in >> v->tl_px;
         } else if (cmd == "select" && v) {
             in >> v->layer;
             v->key_frame = -1;
