@@ -103,6 +103,11 @@ typedef struct ez2_screen_box {
  * root, the HD pack) - it is taken relative to the first that holds it */
 int  ez2_screen_boxes(const ez2_screen_info *info, const char *draws, const char *const *bases, int nbases,
                       ez2_screen_box **out);
+/* the same from draws in memory - a running session's (platform.h
+ * ezDrawListGet: the texture path, the clip, the corners) */
+typedef struct ez2_screen_draw { const char *tex, *clip; float xy[8]; } ez2_screen_draw;
+int  ez2_screen_boxes_from(const ez2_screen_info *info, const ez2_screen_draw *d, int n,
+                           const char *const *bases, int nbases, ez2_screen_box **out);
 void ez2_screen_boxes_free(ez2_screen_box *b, int n);
 
 #ifdef __cplusplus

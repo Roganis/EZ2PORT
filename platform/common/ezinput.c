@@ -424,3 +424,8 @@ int ezInputEvents(EzInputEvent *out, int max)
     }
     return n;
 }
+
+void ezInputInject(int channel, int down)
+{
+    ez2_input_channel(channel, down, ezTimeMs());
+}

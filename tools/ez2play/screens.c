@@ -427,6 +427,11 @@ EzTexture *screen_texture_open(const ez2_screen_spec *s, const char *mode_name,
     return t;
 }
 
+/* How many times a screen has re-laid itself from a changed manifest -
+ * read by the editor running the session in-process (EZ2EDIT-ROADMAP.md
+ * 7b) to tell a live re-lay from a screen that reads its layout once. */
+int g_screen_relays;
+
 /* THE TICK, from the frame pacer. */
 void screen_spec_tick(void)
 {
@@ -523,6 +528,7 @@ void screen_spec_tick(void)
             on_change();
         printf("manifest: %s reloaded while the screen was up (%d asset%s re-read)\n",
                file, refreshed, refreshed == 1 ? "" : "s");
+        g_screen_relays++;
     }
 }
 

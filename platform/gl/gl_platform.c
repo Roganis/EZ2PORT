@@ -496,12 +496,14 @@ void ezPlatformCanvasChanged(void)
         update_letterbox();
 }
 
+static EzCanvasTarget *g_embed;      /* ezPlatformEmbed, below */
+
 void ezSetWindowSize(int w, int h)
 {
     int cw = 0, ch = 0;
 
-    if (g_window == 0 || w <= 0 || h <= 0)
-        return;
+    if (g_window == 0 || w <= 0 || h <= 0 || g_embed)
+        return;                         /* embedded: the window is the host's */
     /* Already that size = nothing to ask the WM for. The settings page calls
      * this on every value step, most of which change no dimension. */
     SDL_GetWindowSize(g_window, &cw, &ch);
@@ -513,7 +515,7 @@ void ezSetWindowSize(int w, int h)
 
 void ezSetFullscreen(int on)
 {
-    if (g_window == 0)
+    if (g_window == 0 || g_embed)
         return;
     if (!!(SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN) == !!on)
         return;
@@ -631,8 +633,26 @@ static void calibrate_target_flip(void)
     glClear(GL_COLOR_BUFFER_BIT);
 }
 
+/* ---- embedded (platform.h ezPlatformEmbed, EZ2EDIT-ROADMAP.md 7b) ------- */
+static EzEmbedYield    g_embed_yield;
+static void           *g_embed_ctx;
+static int             g_embed_quit;
+
+void ezPlatformEmbed(EzCanvasTarget *target, EzEmbedYield yield, void *ctx)
+{
+    g_embed = target;
+    g_embed_yield = yield;
+    g_embed_ctx = ctx;
+    g_embed_quit = 0;
+}
+
+int  ezPlatformEmbedded(void) { return g_embed != 0; }
+void ezPlatformEmbedQuit(int on) { g_embed_quit = on; }
+
 int ezPlatformInit(int width, int height, int fullscreen)
 {
+    if (g_embed)
+        return 1;                       /* the host's window and context */
     if (width <= 0)  width  = ez_canvas_w();
     if (height <= 0) height = ez_canvas_h();
 
@@ -713,6 +733,8 @@ int ezPlatformInit(int width, int height, int fullscreen)
 
 void ezPlatformShutdown(void)
 {
+    if (g_embed)
+        return;                         /* they are the host's */
     if (g_ctx)    { SDL_GL_DestroyContext(g_ctx); g_ctx = 0; }
     if (g_window) { SDL_DestroyWindow(g_window);  g_window = 0; }
     SDL_Quit();
@@ -743,6 +765,8 @@ void *ezPlatformGLContext(void) { return g_ctx; }
 
 int ezPlatformQuitRequested(void)
 {
+    if (g_embed)
+        return g_embed_quit;
     return g_quit_requested;
 }
 
@@ -750,6 +774,9 @@ int ezPlatformPump(void)
 {
     SDL_Event e;
     int running = 1;
+
+    if (g_embed)
+        return !g_embed_quit;           /* the host pumps; the session hears only its stop */
 
     while (SDL_PollEvent(&e)) {
         /* The editor's hook sees it first; the quit and the window's own
@@ -819,7 +846,7 @@ void ezSetVsync(int on)
 
     if (vs && vs[0])
         on = atoi(vs) != 0;
-    if (!g_window)
+    if (!g_window || g_embed)
         return;
     if (!SDL_GL_SetSwapInterval(on ? 1 : 0)) {
         SDL_Log("ez2gl: swap interval %d refused: %s", on, SDL_GetError());
@@ -852,6 +879,17 @@ static void ez_drawlist_begin(void);
 
 void ezBeginFrame(void)
 {
+    if (g_embed) {
+        /* EMBEDDED: into the host's target, no pump and no window clear;
+         * the watcher still runs, so a manifest edit re-lays the screen */
+        int cw = 640, ch = 480;
+        ez2_scenetrace_frame();
+        ezInspectFrame();
+        ez_drawlist_begin();
+        ezGetCanvas(&cw, &ch);
+        ezCanvasTargetBegin(g_embed, cw, ch);
+        return;
+    }
     ez2_scenetrace_frame();
     ezInspectFrame();
     if (ez2_oracle_on())
@@ -892,11 +930,23 @@ void ezBeginFrame(void)
 /* The inspector draws here, over everything the screen drew and BEFORE the
  * screen's own screenshot (every screen shoots between ezEndFrame and
  * ezPresent), so a --shot carries the overlay too. */
-void ezEndFrame(void) { ezInspectDraw(); }
+void ezEndFrame(void)
+{
+    ezInspectDraw();
+    if (g_embed)
+        ezCanvasTargetEnd();
+}
 
 void ezPresent(void)
 {
     Uint64 t0 = SDL_GetTicksNS(), t1;
+
+    if (g_embed) {
+        /* the frame is done: back to the host until it wants the next */
+        if (g_embed_yield)
+            g_embed_yield(g_embed_ctx);
+        return;
+    }
 
     /* The late present (ezlate.h): under vsync the play loop's swap is
      * made only when the refresh is near, and a pass that is early keeps
@@ -990,6 +1040,35 @@ void ezCanvasTargetFree(EzCanvasTarget *t)
 unsigned int ezCanvasTargetGL(const EzCanvasTarget *t)
 {
     return t ? t->tex : 0;
+}
+
+unsigned char *ezCanvasTargetPixels(const EzCanvasTarget *t, int *w, int *h)
+{
+    unsigned char *px, *out;
+    size_t row;
+    int y;
+    GLint prev = 0;
+
+    if (!t || !t->fbo || t->w <= 0 || t->h <= 0)
+        return 0;
+    row = (size_t)t->w * 4;
+    px = (unsigned char *)malloc(row * (size_t)t->h);
+    out = (unsigned char *)malloc(row * (size_t)t->h);
+    if (!px || !out) {
+        free(px);
+        free(out);
+        return 0;
+    }
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev);
+    glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+    glReadPixels(0, 0, t->w, t->h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prev);
+    for (y = 0; y < t->h; y++)             /* top-down, whichever way it was drawn */
+        memcpy(out + (size_t)y * row, px + (size_t)(g_target_flip ? y : t->h - 1 - y) * row, row);
+    free(px);
+    *w = t->w;
+    *h = t->h;
+    return out;
 }
 
 void ezCanvasTargetFilter(EzCanvasTarget *t, int linear)

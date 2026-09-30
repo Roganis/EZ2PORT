@@ -892,6 +892,11 @@ int run_warning_short(const char *root, int frame_limit, const char *shot);
 int run_warning(const char *root, int frame_limit, const char *shot);
 void reset_chart_state(void);
 int play_chart(const PlayOpts *o, PlayResult *res);
-int main(int argc, char **argv);
+/* The whole program: the command line, the session, the exit code. main()
+ * is this (exe.c); the editor calls it on a fiber with the platform
+ * embedded (platform.h ezPlatformEmbed, EZ2EDIT-ROADMAP.md 7b). */
+int ez2play_main(int argc, char **argv);
+/* screens.c: re-lays from a changed manifest so far (the editor watches it) */
+extern int g_screen_relays;
 
 #endif /* EZ2PLAY_H */

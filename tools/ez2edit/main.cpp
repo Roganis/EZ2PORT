@@ -463,7 +463,7 @@ int main(int argc, char **argv)
                 open_clip(p.c_str());
             g_picked_clips.clear();
         }
-        if (transport_tick())
+        if (transport_tick() || screen_animating())
             g_quiet_frames = 2;                /* playing: draw every refresh */
 
         ImGui_ImplOpenGL3_NewFrame();
