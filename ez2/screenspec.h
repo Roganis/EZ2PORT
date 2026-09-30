@@ -87,6 +87,7 @@ typedef struct ez2_screen_clip {
     int   anchor;                       /* EZ2_SCREEN_ANCHOR_*, 0 = the code's */
     int   hold;                         /* past_end = hold */
     char  data[EZ2_SCREEN_DATA];        /* the inventory: see "data" below */
+    int   order;                        /* where the manifest lists it: the draw order */
 } ez2_screen_clip;
 
 typedef struct ez2_screen_sound {
@@ -95,6 +96,7 @@ typedef struct ez2_screen_sound {
     int   npath;
     int   loop;
     char  data[EZ2_SCREEN_DATA];
+    int   order;                        /* where the manifest lists it: the draw order */
 } ez2_screen_sound;
 
 typedef struct ez2_screen_texture {
@@ -105,6 +107,7 @@ typedef struct ez2_screen_texture {
     int   has_xy;                       /* the manifest set a position */
     int   anchor;                       /* EZ2_SCREEN_ANCHOR_*, 0 = the code's */
     char  data[EZ2_SCREEN_DATA];
+    int   order;                        /* where the manifest lists it: the draw order */
 } ez2_screen_texture;
 
 typedef struct ez2_screen_movie {
@@ -112,6 +115,7 @@ typedef struct ez2_screen_movie {
     ez2_screen_variant path[EZ2_SCREEN_VARIANTS];
     int   npath;
     char  data[EZ2_SCREEN_DATA];
+    int   order;                        /* where the manifest lists it: the draw order */
 } ez2_screen_movie;
 
 /* THE INVENTORY (SKIN-EDITOR-ROADMAP.md A2): `data = ...` on a role says
@@ -142,6 +146,8 @@ typedef struct ez2_screen_movie {
  *                         the channel, from the %d texture role FROM
  *   per CHANNEL: V0 V1 ... a %s family: the Vk picture shown while the
  *                         channel is k
+ *   pick CHANNEL: N AARRGGBB  the selected entry: in that colour while
+ *                         the channel is N (the menu's highlight)
  *   on HIT                a sound: played on each of the channel's hits
  *   phase                 a clip screen's: its [phase.N]s play it
  *   none                  drawn by nothing (the role feeds another)
@@ -172,6 +178,7 @@ typedef struct ez2_screen_text {
     unsigned color;
     int   phase;                        /* 1-based; 0 = every phase */
     char  data[EZ2_SCREEN_DATA];
+    int   order;                        /* where the manifest lists it: the draw order */
 } ez2_screen_text;
 
 enum { EZ2_SCREEN_PRESS_NONE = 0, EZ2_SCREEN_PRESS_START, EZ2_SCREEN_PRESS_PLAYKEY, EZ2_SCREEN_PRESS_ANY };
@@ -207,6 +214,11 @@ typedef struct ez2_screen_spec {
     int  nphase;
     /* what an overlay refused, for the log: count of ignored timing keys */
     int  refused;
+    /* the colour the screen clears to before it draws (RRGGBB; the
+     * inventory's, for a skin's base - 0 = black) */
+    unsigned clear;
+    /* roles made so far, across the kinds (each role's `order`) */
+    int  nroles;
 } ez2_screen_spec;
 
 /* Parse a manifest. Returns 1, or 0 when the file is missing or names

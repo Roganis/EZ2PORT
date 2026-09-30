@@ -554,7 +554,9 @@ draw:
     ezSetCombiner(0);
     ezBindTexture(0, s->shown);
     ezSetBlend(2, 1);                   /* ONE / ZERO: the picture is opaque */
-    ezDrawTex(s->shown, x, y, w, h, 0xffffffffu);
+    /* ezDrawTex lands a pixel up and left (the original's rule); the scene's
+     * picture must land exactly - its plates carry that rule themselves */
+    ezDrawTex(s->shown, x + 1.0f, y + 1.0f, w, h, 0xffffffffu);
     ezSetBlend(5, 6);
     ezBindTexture(0, 0);
     return 1;
@@ -688,4 +690,24 @@ void ez2_scene_word(ez2_scene *s, const char *name, const char *utf8)
         g_api->size < (uint32_t)(offsetof(EzsApi, set_word) + sizeof g_api->set_word))
         return;
     g_api->set_word(s->scene, name, utf8);
+}
+
+int ez2_scene_wants_image(ez2_scene *s, const char *slot)
+{
+    if (!s || !s->scene || s->failed || s->level >= LOAD_OFF || !slot ||
+        g_api->size < (uint32_t)(offsetof(EzsApi, wants_image) + sizeof g_api->wants_image))
+        return 0;
+    return g_api->wants_image(s->scene, slot) != 0;
+}
+
+void ez2_scene_image(ez2_scene *s, const char *slot, struct EzTexture *t)
+{
+    int w = 0, h = 0;
+
+    if (!s || !s->scene || s->failed || s->level >= LOAD_OFF || !slot ||
+        g_api->size < (uint32_t)(offsetof(EzsApi, set_image) + sizeof g_api->set_image))
+        return;
+    if (t)
+        ezTextureGLSize(t, &w, &h);
+    g_api->set_image(s->scene, slot, t ? ezTextureGL(t) : 0u, w, h);
 }

@@ -54,6 +54,14 @@ void ez2_scene_text(ez2_scene *s, unsigned id, const char *utf8);
  * is told on every call; an older one ignores it. */
 void ez2_scene_word(ez2_scene *s, const char *name, const char *utf8);
 
+/* A picture for the scene's `slot` (SKIN-EDITOR-ROADMAP.md A3): the
+ * texture's pixels copied on the GPU before the next draw. _wants says
+ * whether the scene shows that slot at all (0 for an older library or a
+ * recorder), so a screen feeds only what is used. */
+struct EzTexture;
+int  ez2_scene_wants_image(ez2_scene *s, const char *slot);
+void ez2_scene_image(ez2_scene *s, const char *slot, struct EzTexture *t);
+
 /* RECORDING (SCENE-RENDERER.md step 5): from now on, write what this
  * scene is told - clock, values, hits, judged notes, words, the field - to
  * `path`, one JSON line per frame, for EZ2SKIN's editor to play back. The

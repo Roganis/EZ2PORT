@@ -72,6 +72,9 @@ typedef struct {
     char  per_v[16][64];
     int   nper;
     char  on[64];
+    char  pick[64];
+    int   pick_n;
+    unsigned pick_color;
 } Terms;
 
 static char *trim(char *s)
@@ -193,8 +196,15 @@ static void parse_terms(const char *data, Terms *t)
                 snprintf(t->per_v[t->nper++], sizeof t->per_v[0], "%s", v);
         } else if (!strcmp(verb, "on"))
             snprintf(t->on, sizeof t->on, "%s", rest);
+        else if (!strcmp(verb, "pick")) {
+            char *more = split_chan(rest, t->pick, sizeof t->pick);
+            if (sscanf(more, "%d %x", &t->pick_n, &t->pick_color) != 2)
+                t->pick[0] = 0;
+        }
     }
 }
+
+static void cond(Cond *c, const char *chan, int test, float value);
 
 /* ---- output -------------------------------------------------------------- */
 
@@ -234,7 +244,9 @@ static void put_str(Buf *o, const char *s)
     for (p = (const unsigned char *)(s ? s : ""); *p; p++) {
         if (*p == '"' || *p == '\\')
             put(o, "\\%c", *p);
-        else if (*p < 0x20)
+        else if (*p < 0x20 || *p >= 0x80)
+            /* control bytes, and the game's code-page bytes (not UTF-8):
+             * escaped one by one, so the file stays valid JSON */
             put(o, "\\u%04x", *p);
         else
             put(o, "%c", *p);
@@ -290,8 +302,15 @@ static void file_name(const char *game, const char *ext, char *out, size_t n)
     size_t k = 0;
     const char *p = game, *dot = strrchr(game, '.');
 
-    for (; *p && p != dot && k + 1 < n; p++) {
+    for (; *p && p != dot && k + 3 < n; p++) {
         unsigned char c = (unsigned char)*p;
+        if (c >= 0x80) {
+            /* a Korean name in the game's code page: ASCII on disk */
+            static const char hex[] = "0123456789abcdef";
+            out[k++] = hex[c >> 4];
+            out[k++] = hex[c & 15];
+            continue;
+        }
         out[k++] = (char)(c == '\\' || c == '/' || c == ' ' || c == ':' ? '_' : tolower(c));
     }
     out[k] = 0;
@@ -414,7 +433,7 @@ static int bake_clip(Ex *x, const char *name, const char *source, ez2_bga_clip *
     int layers = ez2_bga_clip_layers(c), n, f, L, i;
     Run **runs;
     int *nruns, *capruns;
-    const char **cell = 0;
+    char (*cell)[200] = 0;          /* copies: export_texture's table moves */
     EzTexture **cell_tex = 0;
     int ncell = 0, capcell = 0;
     char leaf[200], full[1400];
@@ -447,13 +466,18 @@ static int bake_clip(Ex *x, const char *name, const char *source, ez2_bga_clip *
                     if (!r)
                         continue;
                     if (ncell == capcell) {
+                        void *a, *t2;
                         capcell = capcell ? capcell * 2 : 16;
-                        cell = (const char **)realloc((void *)cell, (size_t)capcell * sizeof *cell);
-                        cell_tex = (EzTexture **)realloc(cell_tex, (size_t)capcell * sizeof *cell_tex);
-                        if (!cell || !cell_tex)
+                        a = realloc(cell, (size_t)capcell * sizeof *cell);
+                        if (!a)
                             goto fail;
+                        cell = a;
+                        t2 = realloc(cell_tex, (size_t)capcell * sizeof *cell_tex);
+                        if (!t2)
+                            goto fail;
+                        cell_tex = t2;
                     }
-                    cell[ncell] = r;
+                    snprintf(cell[ncell], sizeof cell[0], "%s", r);
                     cell_tex[ncell++] = b.tex;
                 }
                 ci = i;
@@ -533,12 +557,12 @@ static int bake_clip(Ex *x, const char *name, const char *source, ez2_bga_clip *
     x->nclips++;
     for (L = 0; L < layers; L++)
         free(runs[L]);
-    free(runs); free(nruns); free(capruns); free((void *)cell); free(cell_tex); free(o.b);
+    free(runs); free(nruns); free(capruns); free(cell); free(cell_tex); free(o.b);
     return 1;
 fail:
     for (L = 0; L < layers; L++)
         free(runs[L]);
-    free(runs); free(nruns); free(capruns); free((void *)cell); free(cell_tex); free(o.b);
+    free(runs); free(nruns); free(capruns); free(cell); free(cell_tex); free(o.b);
     return 0;
 }
 
@@ -899,12 +923,12 @@ static void export_credit_plate(Ex *x)
 
 /* ---- the screen ---------------------------------------------------------- */
 
-static void export_clips(Ex *x)
+static void export_clip(Ex *x, int i)
 {
     const ez2_screen_spec *s = x->spec;
-    int i, p;
+    int p;
 
-    for (i = 0; i < s->nclip; i++) {
+    {
         const ez2_screen_clip *rc = &s->clip[i];
         Terms t;
 
@@ -912,7 +936,7 @@ static void export_clips(Ex *x)
         if (!rc->data[0])
             note(x, "clip.%s has no data (the inventory is incomplete)", rc->role);
         if (t.none)
-            continue;
+            return;
         if (t.phase) {
             /* a clip screen's: on each page (phase) that names it, from the
              * page's start - the first page's is the screen's start */
@@ -930,7 +954,7 @@ static void export_clips(Ex *x)
                 layer_clip(x, rc, &t, 0, nm, &page, 1, rc->hold ? "OnceHold" : "Once",
                            p ? "Menu page" : "");
             }
-            continue;
+            return;
         }
         if (t.nper > 0) {
             int k;
@@ -945,7 +969,7 @@ static void export_clips(Ex *x)
                 snprintf(nm, sizeof nm, "%s %s", rc->role, t.per_v[k]);
                 layer_clip(x, rc, &t, t.per_v[k], nm, &per, 1, clip_play(&t, rc->hold), t.start);
             }
-            continue;
+            return;
         }
         if (t.code)
             note(x, "clip.%s: drawn by code the terms do not cover - placed as it stands", rc->role);
@@ -953,12 +977,12 @@ static void export_clips(Ex *x)
     }
 }
 
-static void export_textures(Ex *x)
+static void export_texture_role(Ex *x, int i)
 {
     const ez2_screen_spec *s = x->spec;
-    int i, j;
+    int j;
 
-    for (i = 0; i < s->ntexture; i++) {
+    do {
         const ez2_screen_texture *rt = &s->texture[i];
         const char *ref = ez2_screen_variant_path(rt->path, rt->npath, "");
         const ez2_screen_texture *family = 0;
@@ -989,10 +1013,26 @@ static void export_textures(Ex *x)
             if (!t.has_color && ft.has_color) { t.has_color = 1; t.color = ft.color; }
             fill(fref, leaf, 0, member, sizeof member);
             rel = export_path(x, member, 0, 0);
-            if (rel)
-                layer_picture(x, rt->role, rel, rt->x, rt->y, &t, 0, 0, rt->anchor);
-            else
+            if (!rel) {
                 note(x, "texture.%s: %s did not load", rt->role, member);
+                continue;
+            }
+            if (t.pick[0]) {
+                /* the entry, and the entry when it is the selection */
+                Cond sel;
+                char nm[EZ2_SCREEN_ROLE + 16];
+                Terms hi = t;
+
+                cond(&sel, t.pick, W_NOT, (float)t.pick_n);
+                layer_picture(x, rt->role, rel, rt->x, rt->y, &t, &sel, 1, rt->anchor);
+                cond(&sel, t.pick, W_IS, (float)t.pick_n);
+                hi.has_color = 1;
+                hi.color = t.pick_color;
+                snprintf(nm, sizeof nm, "%s (selected)", rt->role);
+                layer_picture(x, nm, rel, rt->x, rt->y, &hi, &sel, 1, rt->anchor);
+            } else {
+                layer_picture(x, rt->role, rel, rt->x, rt->y, &t, 0, 0, rt->anchor);
+            }
             continue;
         }
         if (!ref || !ref[0])
@@ -1042,21 +1082,19 @@ static void export_textures(Ex *x)
             else
                 note(x, "texture.%s: %s did not load", rt->role, ref);
         }
-    }
+    } while (0);
 }
 
-static void export_movies(Ex *x)
+static void export_movie(Ex *x, int i)
 {
-    int i;
-
-    for (i = 0; i < x->spec->nmovie; i++) {
+    {
         const ez2_screen_movie *m = &x->spec->movie[i];
         Terms t;
         char slot[EZ2_SCREEN_ROLE + 8];
 
         parse_terms(m->data, &t);
         if (t.none)
-            continue;
+            return;
         snprintf(slot, sizeof slot, "movie.%s", m->role);
         begin_layer(x, slot);
         put(&x->layers, ",\"plate\":{\"source\":\"Slot\",\"slot\":");
@@ -1068,11 +1106,9 @@ static void export_movies(Ex *x)
     }
 }
 
-static void export_texts(Ex *x)
+static void export_text(Ex *x, int i)
 {
-    int i;
-
-    for (i = 0; i < x->spec->ntext; i++) {
+    {
         const ez2_screen_text *tp = &x->spec->text[i];
 
         begin_layer(x, tp->role);
@@ -1142,11 +1178,23 @@ int skin_export(const char *root, const char *mode_name, const char *screen, con
     x.spec = spec;
     if (root && root[0])
         screen_spec_set_root(root);
-    /* draw order: the backdrop movie, clips, pictures, the words */
-    export_movies(&x);
-    export_clips(&x);
-    export_textures(&x);
-    export_texts(&x);
+    /* DRAW ORDER IS THE MANIFEST'S: its roles are listed the way the
+     * screen draws them (the movie, the scanline, the gradient, the
+     * layout ...), across the kinds - `order` keeps that */
+    {
+        int k, i, n = spec->nroles;
+
+        for (k = 0; k < n; k++) {
+            for (i = 0; i < spec->nmovie; i++)
+                if (spec->movie[i].order == k) export_movie(&x, i);
+            for (i = 0; i < spec->nclip; i++)
+                if (spec->clip[i].order == k) export_clip(&x, i);
+            for (i = 0; i < spec->ntexture; i++)
+                if (spec->texture[i].order == k) export_texture_role(&x, i);
+            for (i = 0; i < spec->ntext; i++)
+                if (spec->text[i].order == k) export_text(&x, i);
+        }
+    }
     /* the credit plate, last - on a clip screen that asks for it, and on
      * every C screen that carries ShowCredit */
     if (spec->credit || strcmp(file, "title.ini") == 0 || strcmp(file, "modeselect.ini") == 0 ||
@@ -1161,6 +1209,7 @@ int skin_export(const char *root, const char *mode_name, const char *screen, con
     put_str(&o, file);
     put(&o, ",\"mode\":");
     put_str(&o, mode_name ? mode_name : "");
+    put(&o, ",\"clear\":%u", spec->clear ? spec->clear : 0xff000000u);
     put(&o, ",\"credit\":%s,\n  \"layers\":[%s\n  ],\n  \"sounds\":[%s\n  ],\n  \"notes\":[%s\n  ]}\n",
         spec->credit ? "true" : "false", x.layers.b ? x.layers.b : "",
         x.sounds.b ? x.sounds.b : "", x.notes.b ? x.notes.b : "");
