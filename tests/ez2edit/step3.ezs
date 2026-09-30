@@ -1,0 +1,62 @@
+# EZ2EDIT-ROADMAP.md step 3, scripted: pictures into the game's
+# bg/Complex/b3.str. @SRC@ is tests/ez2edit (the script's own folder).
+frames 3
+frame 12
+frames 1
+shot ez2edit_step3_before.bmp
+frames 1
+
+# REPLACE: the texture layer 1's key draws (wh.bmp, the full-screen white)
+# replaced by a red 16x16 picture, stretched - written into the theme as
+# wh.abm, which the texture loader takes before the game's for ANY clip
+# that names it (ezPathHdResolve), drawn at the original's size
+expect canvas-pixel 60 60 255 255 255
+select 1
+frames 1
+replace @SRC@/pic_red16.png stretch
+frames 2
+expect file-exists @THEME@/bg/Complex/wh.abm
+expect canvas-pixel 60 60 230 40 40
+shot ez2edit_step3_replaced.bmp
+
+# ADD: dropped with no sprite layer selected - a new layer, a key at the
+# playhead of the picture's size, centred where it was dropped
+select 0
+frames 1
+drop @SRC@/pic_alpha.png 100 120
+frames 2
+expect layers 18
+expect textures 17 1
+expect pose 17 12
+expect pos 17 12 100 120
+expect quad 17 12 0 -32 -16
+expect quad 17 12 2 32 16
+expect file-exists @THEME@/bg/Complex/pic_alpha.abm
+expect undo 1
+
+# dropped again on that layer: a second texture under a fresh name, the key drawing it
+drop @SRC@/pic_alpha.png 100 120
+frames 2
+expect textures 17 2
+expect file-exists @THEME@/bg/Complex/pic_alpha_2.abm
+type ctrl+z
+frames 1
+expect textures 17 1
+
+# a flipbook: two pictures dropped at once (a PNG and the .abm written
+# above) on a new layer - both textures, the key cycling a cell a frame
+select 0
+frames 1
+flipbook @SRC@/pic_red16.png @THEME@/bg/Complex/pic_alpha.abm
+frames 2
+expect layers 19
+expect textures 18 2
+expect anim 18 12 3 1
+# (the .abm already in the theme's folder is named, not copied)
+expect textures 18 2
+
+# saved: the clip now names pic_alpha.abm beside itself in the theme
+type ctrl+s
+frames 2
+expect saved @THEME@/bg/Complex/b3.str.json
+shot ez2edit_step3_after.bmp

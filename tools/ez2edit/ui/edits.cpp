@@ -262,6 +262,8 @@ void modals()
 {
     Editor &ed = editor();
 
+    import_modal();
+
     if (ed.confirm_close >= 0 && !ImGui::IsPopupOpen("Unsaved clip"))
         ImGui::OpenPopup("Unsaved clip");
     if (ImGui::BeginPopupModal("Unsaved clip", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {

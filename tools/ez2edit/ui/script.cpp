@@ -27,16 +27,23 @@
  *   open PATH                 open a clip
  *   frame F                   seek
  *   select L                  select layer L (no key)
+ *   drop FILE CX CY           a picture dropped at canvas pixel CX, CY: added
+ *   flipbook FILE FILE...     several dropped at once, at the canvas centre
+ *   replace FILE FIT          ...replacing the texture the key draws
+ *                             (FIT: stretch, contain, cover)
  *   shot FILE                 the window as a BMP
  *   expect WHAT ...           a check - see run_expect; a failure prints FAIL
  *
- * `@THEME@` in a line is the theme being edited.
+ * `@THEME@` in a line is the theme being edited, `@SRC@` the script's folder.
  *
  * At the end: "script: N checks, M failed", and the exit status is M != 0.
  */
 #include "editor.h"
 
 #include "../core/tween.h"
+#include "../../../scene/bga.h"
+
+#include <SDL3/SDL.h>
 
 #include <cctype>
 #include <cmath>
@@ -58,6 +65,7 @@ ImGuiKey g_key_up = ImGuiKey_None;     /* a key to let go of next frame */
 int    g_mods_up = 0;
 int    g_held_mods = 0;
 std::string g_shot;                    /* a shot to take once this frame is drawn */
+std::string g_src_dir = ".";           /* the script's own folder: @SRC@ */
 
 ImGuiKey key_named(const std::string &n)
 {
@@ -128,7 +136,11 @@ void check(bool ok, size_t line, const std::string &what)
  *   frame F                   the playhead
  *   layer L                   the selected layer
  *   file-exists PATH
- *   saved PATH                PATH reads back as the document */
+ *   saved PATH                PATH reads back as the document
+ *   textures L N              layer L names N textures
+ *   anim L F TYPE SPEED       the delta of layer L's pose at F cycles cells so
+ *   canvas-pixel X Y R G B    the frame shown, drawn by the port, has that
+ *                             colour at canvas pixel X, Y (within 12) */
 void run_expect(ClipView *v, std::istringstream &in, size_t line)
 {
     std::string what;
@@ -200,6 +212,43 @@ void run_expect(ClipView *v, std::istringstream &in, size_t line)
     } else if (what == "layer") {
         int L; in >> L; d << " " << L << " (is " << v->layer << ")";
         check(v->layer == L, line, d.str());
+    } else if (what == "textures") {
+        int L, n; in >> L >> n;
+        int have = L >= 0 && L < s.layer_count ? s.layers[L].texture_count : -1;
+        d << " " << L << " " << n << " (is " << have << ")";
+        check(have == n, line, d.str());
+    } else if (what == "anim") {
+        int L, F, type; double speed; in >> L >> F >> type >> speed;
+        int p = L >= 0 && L < s.layer_count ? ez2_tween_pose_at(&s.layers[L], F) : -1;
+        int di = p >= 0 ? ez2_tween_delta_of(&s.layers[L], p) : -1;
+        d << " " << L << " " << F << " " << type << " " << speed;
+        check(di >= 0 && s.layers[L].keys[di].anim_type == type &&
+              near(s.layers[L].keys[di].anim_delta, speed), line, d.str());
+    } else if (what == "canvas-pixel") {
+        int x, y, r, g, b; in >> x >> y >> r >> g >> b;
+        d << " " << x << " " << y << " " << r << " " << g << " " << b;
+        /* the frame drawn by the port into a canvas of its own, read back */
+        EzCanvasTarget *t = ezCanvasTargetNew();
+        int cw = 640, ch = 480;
+        ezGetCanvas(&cw, &ch);
+        bool ok = false;
+        std::string tmp = "ez2edit_pixel.bmp";
+        if (ezCanvasTargetBegin(t, cw, ch)) {
+            ez2_bga_clip_draw(draw_clip(v), v->frame);
+            ok = ezScreenShot(tmp.c_str()) != 0;
+            ezCanvasTargetEnd();
+        }
+        ezCanvasTargetFree(t);
+        SDL_Surface *bmp = ok ? SDL_LoadBMP(tmp.c_str()) : nullptr;
+        remove(tmp.c_str());
+        if (bmp) {
+            Uint8 pr = 0, pg = 0, pb = 0, pa = 0;
+            SDL_ReadSurfacePixel(bmp, x, y, &pr, &pg, &pb, &pa);
+            SDL_DestroySurface(bmp);
+            d << " (is " << (int)pr << " " << (int)pg << " " << (int)pb << ")";
+            ok = std::abs(pr - r) <= 12 && std::abs(pg - g) <= 12 && std::abs(pb - b) <= 12;
+        }
+        check(ok, line, d.str());
     } else if (what == "file-exists") {
         std::string p; in >> p; d << " " << p;
         FILE *f = fopen(p.c_str(), "rb");
@@ -221,6 +270,9 @@ void run_expect(ClipView *v, std::istringstream &in, size_t line)
 
 bool script_load(const char *path)
 {
+    std::string p = path;
+    size_t cut = p.find_last_of("/\\");
+    g_src_dir = cut == std::string::npos ? std::string(".") : p.substr(0, cut);
     std::ifstream f(path);
     if (!f)
         return false;
@@ -270,6 +322,8 @@ void script_frame()
         std::string text = g_lines[line];
         for (size_t at; (at = text.find("@THEME@")) != std::string::npos;)
             text.replace(at, 7, editor().theme);
+        for (size_t at; (at = text.find("@SRC@")) != std::string::npos;)
+            text.replace(at, 5, g_src_dir);
         std::istringstream in(text);
         std::string cmd;
         if (!(in >> cmd) || cmd[0] == '#')
@@ -335,6 +389,20 @@ void script_frame()
         } else if (cmd == "select" && v) {
             in >> v->layer;
             v->key_frame = -1;
+        } else if (cmd == "drop" && v) {
+            std::string f; float x = 320, y = 240;
+            in >> f >> x >> y;
+            import_now({ f }, 1, 0, true,
+                       ImVec2(v->canvas_p0.x + x * v->canvas_zoom, v->canvas_p0.y + y * v->canvas_zoom));
+        } else if (cmd == "flipbook" && v) {
+            std::vector<std::string> files;
+            for (std::string f; in >> f;)
+                files.push_back(f);
+            import_now(files, 1, 0, false, ImVec2(0, 0));
+        } else if (cmd == "replace" && v) {
+            std::string f, fit;
+            in >> f >> fit;
+            import_now({ f }, 2, fit == "contain" ? 1 : fit == "cover" ? 2 : 0, false, ImVec2(0, 0));
         } else if (cmd == "shot") {
             in >> g_shot;                /* taken after the frame is drawn */
         } else if (cmd == "expect") {

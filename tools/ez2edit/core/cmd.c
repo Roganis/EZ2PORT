@@ -24,9 +24,19 @@ int ez2_str_equal(const ez2_str *a, const ez2_str *b)
         if (x->texture_count > 0 &&
             memcmp(x->textures, y->textures, (size_t)x->texture_count * EZ2_STR_NAME) != 0)
             return 0;
-        if (!x->rects != !y->rects ||
-            (x->rects && memcmp(x->rects, y->rects, (size_t)x->texture_count * sizeof *x->rects) != 0))
-            return 0;
+        /* NO RECTS IS EVERY RECT UNSET (ez2/str.h: the whole file): a layer
+         * the editor made has none, the JSON reader always allocates them */
+        {
+            int t;
+            for (t = 0; t < x->texture_count; t++) {
+                ez2_str_rect zero, rx, ry;
+                memset(&zero, 0, sizeof zero);
+                rx = x->rects && x->rects[t].valid ? x->rects[t] : zero;
+                ry = y->rects && y->rects[t].valid ? y->rects[t] : zero;
+                if (memcmp(&rx, &ry, sizeof rx) != 0)
+                    return 0;
+            }
+        }
         /* ez2_str_key is ints and floats with no padding: the bits are the key */
         if (x->key_count > 0 &&
             memcmp(x->keys, y->keys, (size_t)x->key_count * sizeof *x->keys) != 0)

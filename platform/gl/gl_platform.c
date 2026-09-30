@@ -1746,6 +1746,13 @@ void ezTextureUV(const EzTexture *t, float *u0, float *v0, float *u1, float *v1)
     if (v1) *v1 = t->v1;
 }
 
+unsigned int ezTextureGL(const EzTexture *t)
+{
+    if (!t)
+        return 0;
+    return t->parent ? t->parent->id : t->id;
+}
+
 void ezTextureFree(EzTexture *t)
 {
     if (!t)

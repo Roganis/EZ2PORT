@@ -405,12 +405,7 @@ void panel_properties()
         ImGui::SameLine();
         ImGui::TextDisabled("(the preview only)");
     }
-    if (s.layers[L].texture_count > 0 &&
-        ImGui::TreeNode("##tex", "Textures (%d)", s.layers[L].texture_count)) {
-        for (int t = 0; t < s.layers[L].texture_count; t++)
-            ImGui::Text("%3d  %s", t, s.layers[L].textures[t]);
-        ImGui::TreePop();
-    }
+    texture_panel(v, L);
 
     key_section(v, L);
 

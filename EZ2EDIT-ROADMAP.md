@@ -22,7 +22,7 @@ parity with; its status table stays the record of the browser editor.
 | 0. the shell | DONE 2026-09-29 but the UI font and the Windows shortcut (tests: editor_project, ez2edit_shell) |
 | 1. clip viewer | DONE 2026-09-29 (tests: editor_docclip, ez2edit_viewer; the 60 s title-loop run by hand) |
 | 2. clip editing, parity with clip.html | DONE 2026-09-29 (tests: editor_edits, ez2edit_step2) |
-| 3. textures and drops | TODO |
+| 3. textures and drops | DONE 2026-09-30 but SVG (tests: editor_picture, ez2edit_step3) |
 | 4. scene mode | TODO |
 | 5. the game tree | TODO |
 | 6. texture round-trip, flipbooks, movies, sounds | TODO |
@@ -507,6 +507,45 @@ functions under the menu are in editor_edits).
 
 This retires `tools/editor/decode.py` for the editor's purposes (hdpack
 and the batch tools keep their Python).
+
+*As built (2026-09-30):* `core/picture.[ch]` - load (.abm, .dds natively;
+PNG, JPEG, BMP, WebP, GIF, TGA and a video's first frame through
+ez2media's ffmpeg, linked into ez2editcore when the build has it), fit
+(stretch / contain / cover, bilinear, alpha-weighted so a transparent
+neighbour does not bleed), write (32-bit when the alpha varies, else
+24-bit, with .bak rotation). `core/doc_clip.c` - a texture name resolved
+as the clip player resolves it, the theme folder new textures go to, the
+clip's folder listed (the game's and the theme's), the player remade
+after a file changed. `ezTextureGL` (platform.h) for thumbnails.
+`ui/textures.cpp` - the layer's textures in Properties with thumbnails
+and where each comes from ("the theme's, over the game's" asks
+`ezPathHdResolve`, the loader's own theme lookup), click to make one the
+key's, a picker over the folder, Add picture... (SDL's native dialog),
+and drops (SDL_EVENT_DROP_BEGIN / FILE / COMPLETE, with the position):
+ADD - new textures of the selected layer (a new layer when none; a new
+key of the picture's size centred where it landed when the layer had
+none; several at once a flipbook cycling a cell a frame; an .abm already
+in the theme's folder named, not copied) - or REPLACE the texture the key
+draws, under its name in the theme, fitted to its size: the modal asks
+when the layer already draws one. A dropped clip opens.
+*What the replace showed:* the texture loader asks every theme for any
+path under the game root (the `.dds` form, the name, the `.bmp`->`.abm`
+swap - ezPathHdResolve), so a replacement is drawn by EVERY clip that
+names the texture, the game's own included, at the original's logical
+size - which is why fitting to the original's size is the model.
+*Tests:* `editor_picture` (no game data: the two depths round-trip, the
+three fits, a PNG in through ffmpeg); `ez2edit_step3`
+(tests/ez2edit/step3.ezs on b3.str: wh.bmp replaced and a canvas pixel
+turning from white to red as the port draws it; a drop making a layer, a
+key of 64x32 centred on the drop; a second texture under a fresh name,
+undone; a two-picture flipbook; Save reading back). `ez2_str_equal` was
+too strict on the way: no rects (a layer the editor made) and all-unset
+rects (the JSON reader's) are the same clip.
+*Not done:* SVG - it needs a rasteriser the tree does not carry (nanosvg,
+zlib licence, one header; a download, for the owner to approve). Undo
+takes back a drop's change to the clip, not the .abm it wrote (the file
+stays in the theme, harmless and reusable). A flipbook's key takes the
+first picture's size.
 
 ## 4. Scene mode
 
