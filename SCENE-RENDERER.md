@@ -18,7 +18,7 @@ existing plugin pipe is not this seam) and EZ2EDIT-ROADMAP.md step 7b
 | 0. exported loops as theme videos | not started (needs no code) |
 | 1. the spike: one scene behind the play screen | DONE 2026-09-30 on Linux and on Windows through wine, but the cabinet run (results below) |
 | 2. game signals | DONE 2026-09-30 (the upstream half, live channels, is local: not pushed or PR'd yet) |
-| 3. the play field as a scene | IN PROGRESS: the scene draws the field, judgement bursts and the frame budget are done (2026-09-30); left: the second player |
+| 3. the play field as a scene | DONE 2026-09-30: the field, judgement bursts, the frame budget and the second player |
 | 4. screens and menus | not started |
 | 5. authoring: game preview inside EZ2DEMOSCENE | not started |
 
@@ -514,8 +514,24 @@ count-based KOOL hits merge a chord into one.
   same figures (GPU 0.42 ms, a burst a note, full size); check.sh 107/107
   native, 103/103 under wine.
 
-**Left in step 3:** the second player's field (8; `EzsNote.player` is
-sent already, the streams are player one's).
+**The second player (need 8, 2026-09-30).** Every field stream has a
+player-two twin behind a `P2 ` prefix (`P2 Notes`, `P2 Lanes`,
+`P2 Bursts`, `P2 Notes lane 3` ...), placed on its own live layer's box
+with its lanes across ITS width - the port already sent each note's and
+lane's player, normalised within that player's field. A burst belongs to
+the player whose lane it is in. The game's channels gain player two's
+values and hits at player one's id plus `EZS_SIG_P2` (32) or
+`EZS_HIT_P2` (16) - `P2 Combo`, `P2 Kool`, `P2 Lane 3`; the song's
+progress and the stage's clear or failure stay one, player one's call.
+`scene_feed` runs once a player, each with its own previous frame, its
+lanes numbered within its own side, and its own share of the notes (the
+result screen's t1 / t2 - player one's combo fraction had counted both
+players' notes). The vocabulary is 51 channels now, so EZ2SKIN lets a
+project declare 64. Live, `--players 2` on babydance with EZ2SKIN's
+`highway-2p-demo.ez2.json`: two highways side by side under the port's
+two HUDs and the battle meter; each player's KOOLs, combo and gauge
+arrive apart, the bursts on each highway. check.sh 107/107 native, 103/103
+under wine.
 
 ### 4. Screens and menus
 
@@ -545,7 +561,7 @@ upstream is final (above), everything left lands in EZ2SKIN.
 | 5 | DONE (step 3): a copy layout placed by the host each frame (notes, beams, bursts) | 13 layouts, all self-computed | fork |
 | 6 | DONE (step 3): long notes: shapes between two points per copy | ribbons/arcs come close | fork |
 | 7 | PARTLY (step 3: the field is a box a layer places; upstream: screen projection and logos that follow 3D layers): 2D layers in the port's design space and widescreen anchors | only logos snap to the screen | fork |
-| 8 | two players / two fields | - | fork |
+| 8 | DONE (step 3): two players / two fields | - | fork |
 | 9 | transparent output, so a scene can draw OVER the port | the final pass writes alpha 1.0 (post.wgsl) | up |
 | 10 | PARTLY (upstream's numbers in text: a `{0}` value links to a live channel; with the link's `exact` option (EZ2SKIN 928bd5e) it shows the count the game sent on that frame - measured by ez_game's combo_digits test, where the eased link lagged 11 frames and a break counted down for 86; strings from the game do not yet): text bound to host strings and number formats (title, score, combo) - words from the game, never the theme | fixed `text: String` | up: variables; fork: the game's |
 | 11 | PARTLY (upstream's GIF and video textures, from files): image slots the host fills (jacket, the live BGA frame, card art) | `UserTexture` is a file path | up: run-time images; fork: GL textures |

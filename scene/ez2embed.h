@@ -85,7 +85,8 @@ enum {                              /* set_signal: values, 0..1 unless said */
     EZS_SIG_PROGRESS    = 3,        /* song start 0 .. last note 1 */
     EZS_SIG_RATE        = 4,        /* the score rate, 100 % = 1 */
     EZS_SIG_KEYS_HELD   = 5,        /* the share of keys down */
-    EZS_SIG_LANE_1      = 16,       /* .. EZS_SIG_LANE_1 + 9: lane held, 0/1 */
+    EZS_SIG_LANE_1      = 16,       /* .. EZS_SIG_LANE_1 + 9: lane held, 0/1,
+                                       numbered within the player's side */
     EZS_SIG_LANES       = 10
 };
 enum {                              /* hit: moments */
@@ -99,6 +100,12 @@ enum {                              /* hit: moments */
     EZS_HIT_STAGE_FAIL  = 10,
     EZS_HIT_KINDS       = 11
 };
+/* PLAYER TWO: the same values and hits for the second field, at player
+ * one's id plus these (EZS_SIG_P2 + EZS_SIG_COMBO is player two's combo;
+ * its lanes are numbered within its own side). Progress, stage clear and
+ * stage failed are the whole stage's and have no player-two twin. */
+#define EZS_SIG_P2 32u
+#define EZS_HIT_P2 16u
 
 typedef const EzsApi *(*EzsApiFn)(void);
 #define EZS_API_SYMBOL "ez2embed_api"

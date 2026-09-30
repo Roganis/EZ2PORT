@@ -53,8 +53,11 @@ struct ez2_scene {
     double     last_ms, sum_ms, window_ms, window_start;
     unsigned   count, window_count;
     unsigned   window_hits[EZS_HIT_KINDS];  /* EZ2_SCENE_TIMES */
+    unsigned   window_hits2[EZS_HIT_KINDS]; /* player two's */
     unsigned   window_bursts;
     float      last_combo, last_gauge;
+    float      last_combo2, last_gauge2;
+    int        duo;                         /* player two's values seen */
 };
 
 /* One library and one host for the process: the port has one GL context. */
@@ -311,9 +314,17 @@ int ez2_scene_draw(ez2_scene *s, const EzsClock *clock,
                    hh[EZS_HIT_KOOL], hh[EZS_HIT_COOL], hh[EZS_HIT_GOOD],
                    hh[EZS_HIT_MISS], hh[EZS_HIT_FAIL], s->window_bursts,
                    s->last_combo, s->last_gauge);
+            if (s->duo) {
+                const unsigned *h2 = s->window_hits2;
+
+                ezLogf("scene:   player two - hits K%u C%u G%u M%u F%u, combo %.0f, gauge %.2f\n",
+                       h2[EZS_HIT_KOOL], h2[EZS_HIT_COOL], h2[EZS_HIT_GOOD],
+                       h2[EZS_HIT_MISS], h2[EZS_HIT_FAIL], s->last_combo2, s->last_gauge2);
+            }
             s->window_ms = 0;
             s->window_count = 0;
             memset(s->window_hits, 0, sizeof s->window_hits);
+            memset(s->window_hits2, 0, sizeof s->window_hits2);
             s->window_bursts = 0;
         }
     }
@@ -338,6 +349,11 @@ void ez2_scene_signal(ez2_scene *s, unsigned id, float value)
         s->last_combo = value;
     else if (id == EZS_SIG_GAUGE)
         s->last_gauge = value;
+    else if (id == EZS_SIG_P2 + EZS_SIG_COMBO_COUNT) {
+        s->last_combo2 = value;
+        s->duo = 1;
+    } else if (id == EZS_SIG_P2 + EZS_SIG_GAUGE)
+        s->last_gauge2 = value;
     g_api->set_signal(s->scene, id, value);
 }
 
@@ -347,6 +363,8 @@ void ez2_scene_hit(ez2_scene *s, unsigned kind, int lane, double song_ms)
         return;
     if (kind < EZS_HIT_KINDS)
         s->window_hits[kind]++;
+    else if (kind >= EZS_HIT_P2 && kind - EZS_HIT_P2 < EZS_HIT_KINDS)
+        s->window_hits2[kind - EZS_HIT_P2]++;
     g_api->hit(s->scene, kind, lane, song_ms);
 }
 
