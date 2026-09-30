@@ -9,6 +9,7 @@
 #include "mpath.h"
 #include <libavformat/avformat.h>
 #include <libavutil/imgutils.h>
+#include <libavutil/pixdesc.h>
 #include <libswscale/swscale.h>
 
 #include <stdlib.h>
@@ -172,6 +173,15 @@ const char *ez2_video_codec(const ez2_video *v)
     if (v == 0 || v->dec == 0)
         return "";
     return avcodec_get_name(v->dec->codec_id);
+}
+
+const char *ez2_video_pixfmt(const ez2_video *v)
+{
+    const char *n;
+    if (v == 0 || v->dec == 0)
+        return "";
+    n = av_get_pix_fmt_name(v->dec->pix_fmt);
+    return n ? n : "";
 }
 
 const unsigned char *ez2_video_pixels(const ez2_video *v)

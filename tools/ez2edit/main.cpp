@@ -22,7 +22,7 @@
  * STEP 0, THE SHELL: one window, the port's own (ezPlatformInit - SDL3 and
  * the GL 3.3 context every preview is drawn in), with Dear ImGui drawn over
  * it through its SDL3 and OpenGL3 backends. The dock space is Tree |
- * (Preview over Timeline) | Properties; the layout is saved as
+ * (Preview over Timeline) | (Properties over Asset); the layout is saved as
  * <config>/ez2edit.ini. The game root and the theme come from
  * core/project.c (clipedit.sh's rules) and are switched from the Project
  * menu. Ctrl+Shift+F shows the last 240 frame times - the acceptance test
@@ -47,6 +47,7 @@
 #include "core/project.h"
 #include "ui/editor.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -121,7 +122,10 @@ int event_hook(const void *ev, void *)
         g_drop_at = ImVec2(e->drop.x, e->drop.y);
     }
     if (e->type == SDL_EVENT_DROP_COMPLETE && !g_drop_files.empty()) {
-        queue_import(g_drop_files, true, g_drop_at);
+        if (assets_contains(g_drop_at))
+            assets_drop(g_drop_files);           /* into the Asset panel's row */
+        else
+            queue_import(g_drop_files, true, g_drop_at);
         g_drop_files.clear();
     }
     ImGui_ImplSDL3_ProcessEvent(e);
@@ -157,7 +161,7 @@ void open_dialog(SDL_Window *w)
 
 void build_layout(ImGuiID dock, const ImGuiViewport *vp)
 {
-    ImGuiID left, rest, right, mid, bottom, top;
+    ImGuiID left, rest, right, mid, bottom, top, asset;
 
     ImGui::DockBuilderRemoveNode(dock);
     ImGui::DockBuilderAddNode(dock, ImGuiDockNodeFlags_DockSpace);
@@ -168,7 +172,9 @@ void build_layout(ImGuiID dock, const ImGuiViewport *vp)
     ImGui::DockBuilderDockWindow("Tree", left);
     ImGui::DockBuilderDockWindow("Preview", top);
     ImGui::DockBuilderDockWindow("Timeline", bottom);
+    ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.45f, &asset, &right);
     ImGui::DockBuilderDockWindow("Properties", right);
+    ImGui::DockBuilderDockWindow("Asset", asset);
     ImGui::DockBuilderFinish(dock);
 }
 
@@ -242,10 +248,15 @@ void menu_bar(SDL_Window *w, bool *quit)
     /* the last thing that happened, at the right */
     const Editor &ed = editor();
     if (!ed.status.empty()) {
+        /* right-aligned; a message longer than the room starts after the
+         * menus and is cut at the edge - the whole of it on hover */
         float wtext = ImGui::CalcTextSize(ed.status.c_str()).x;
-        ImGui::SameLine(ImGui::GetWindowWidth() - wtext - 16.0f);
+        float x = std::max(ImGui::GetCursorPosX() + 24.0f, ImGui::GetWindowWidth() - wtext - 16.0f);
+        ImGui::SameLine(x);
         ImGui::TextColored(ed.status_err ? ImVec4(1.0f, 0.5f, 0.5f, 1) : ImVec4(0.6f, 0.8f, 0.6f, 1),
                            "%s", ed.status.c_str());
+        if (ImGui::IsItemHovered() && x + wtext > ImGui::GetWindowWidth())
+            ImGui::SetTooltip("%s", ed.status.c_str());
     }
     ImGui::EndMainMenuBar();
 }
@@ -287,6 +298,7 @@ void panels(SDL_Window *w)
     panel_preview();
     panel_timeline();
     panel_properties();
+    panel_asset();
 }
 
 } // namespace
@@ -453,6 +465,7 @@ int main(int argc, char **argv)
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
         script_frame();                    /* --script: this frame's input */
+        assets_frame();                    /* a file dialog answered */
         ImGui::NewFrame();
         if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_F, ImGuiInputFlags_RouteGlobal))
             g_show_times = !g_show_times;
@@ -523,7 +536,8 @@ int main(int argc, char **argv)
     editor().docs.clear();                   /* their targets and clips, while GL is up */
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
-    tree_shutdown();                         /* its textures, while GL is up */
+    assets_shutdown();                       /* textures and sounds, while GL is up */
+    tree_shutdown();
     ImGui::DestroyContext();                 /* writes the layout */
     ezPlatformShutdown();
     printf("ez2edit: %d frames%s%s\n", done, g_ini_path.empty() ? "" : ", layout in ",

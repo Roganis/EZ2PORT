@@ -36,6 +36,7 @@
  *   spot NAME                 the pointer to a thing the Tree panel drew:
  *                             row:NAME (a row by its label), tree-search,
  *                             tree-reset, tree-reset-confirm, tree-export
+ *   pick FILE...              answer the file dialog a button opened
  *   shot FILE                 the window as a BMP
  *   expect WHAT ...           a check - see run_expect; a failure prints FAIL
  *
@@ -160,7 +161,10 @@ void check(bool ok, size_t line, const std::string &what)
  *   tree-found N              the search found at least N
  *   tree-badge PATH 0|1       the row of game path PATH has the theme badge
  *   tree-copies PATH N        the theme holds N files standing for PATH
- *   tree-thumbs N             at least N thumbnails are made */
+ *   tree-thumbs N             at least N thumbnails are made
+ *   file-exists PATH / file-absent PATH
+ *   asset-playing 0|1         the Asset panel's sound is playing
+ *   asset-frames N            ...its flipbook has N frames */
 void run_expect(ClipView *v, std::istringstream &in, size_t line)
 {
     std::string what;
@@ -199,6 +203,23 @@ void run_expect(ClipView *v, std::istringstream &in, size_t line)
     if (what == "docs") {
         int n; in >> n; d << " " << n << " (is " << editor().docs.size() << ")";
         check((int)editor().docs.size() == n, line, d.str());
+        return;
+    }
+    if (what == "file-exists" || what == "file-absent") {
+        std::string p; in >> p; d << " " << p;
+        FILE *f = fopen(p.c_str(), "rb");
+        check((f != nullptr) == (what == "file-exists"), line, d.str());
+        if (f) fclose(f);
+        return;
+    }
+    if (what == "asset-playing") {
+        int n; in >> n; d << " " << n << " (is " << assets_playing() << ")";
+        check(assets_playing() == n, line, d.str());
+        return;
+    }
+    if (what == "asset-frames") {
+        int n; in >> n; d << " " << n << " (is " << assets_run_frames() << ")";
+        check(assets_run_frames() == n, line, d.str());
         return;
     }
     if (!v) {
@@ -371,11 +392,6 @@ void run_expect(ClipView *v, std::istringstream &in, size_t line)
             ok = std::abs(pr - r) <= 12 && std::abs(pg - g) <= 12 && std::abs(pb - b) <= 12;
         }
         check(ok, line, d.str());
-    } else if (what == "file-exists") {
-        std::string p; in >> p; d << " " << p;
-        FILE *f = fopen(p.c_str(), "rb");
-        check(f != nullptr, line, d.str());
-        if (f) fclose(f);
     } else if (what == "saved") {
         std::string p; in >> p; d << " " << p;
         ez2_doc_clip o;
@@ -539,6 +555,14 @@ void script_frame()
                 io.AddMousePosEvent(c.x, c.y);
             } else {
                 printf("FAIL: script line %zu: nothing drawn as %s\n", line + 1, name.c_str());
+                g_failed++;
+            }
+        } else if (cmd == "pick") {
+            std::vector<std::string> files;
+            for (std::string f; in >> f;)
+                files.push_back(f);
+            if (!assets_pick(files)) {
+                printf("FAIL: script line %zu: no file dialog is waiting\n", line + 1);
                 g_failed++;
             }
         } else if (cmd == "shot") {

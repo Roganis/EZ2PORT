@@ -188,7 +188,21 @@ int  tree_selected();                         /* the game files the selection co
 int  tree_found();                            /* the search's hits */
 int  tree_badge(const char *game_path);       /* 1 theme, 0 not, -1 no such row */
 int  tree_copies(const char *game_path);      /* the theme's files standing for it */
+const struct ez2_tree_node *tree_focus();     /* the row last clicked, or 0 */
+void spot_item(const char *name);             /* the last item, for --script's `spot` */
 int  tree_thumbs();                           /* thumbnails made */
+
+/* ---- ui/asset.cpp: the Asset panel (step 6) ---- */
+void panel_asset();
+void assets_frame();                          /* a file dialog's answer, on the main thread */
+bool assets_pick(const std::vector<std::string> &files);   /* --script answers a dialog */
+bool assets_contains(ImVec2 window_at);       /* a drop landed on the panel */
+void assets_drop(const std::vector<std::string> &files);
+void assets_ask_zip_export(const std::vector<std::string> &paths, const std::vector<std::string> &clips);
+void assets_ask_import(bool folder);
+int  assets_playing();
+int  assets_run_frames();
+void assets_shutdown();
 
 /* ---- ui/script.cpp: ez2edit --script ---- */
 bool script_load(const char *path);

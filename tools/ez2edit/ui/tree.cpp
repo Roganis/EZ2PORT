@@ -619,41 +619,75 @@ void context_menu(const ez2_tree_node *n)
     ImGui::EndPopup();
 }
 
+/* THREE LINES, ALWAYS: what is selected, then its buttons - so the rows
+ * below never move under the pointer (a click that grows the bar turns the
+ * next click into one on another row), and the buttons fit the narrow
+ * panel */
 void batch_bar()
 {
     std::vector<std::string> paths = selected_paths();
+    const float line = ImGui::GetTextLineHeightWithSpacing();
+    auto spot = [](const char *name) { g_spots[name] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()); };
     if (paths.empty()) {
-        /* the line is kept, so the rows never jump under the pointer */
         ImGui::TextDisabled("click, Ctrl-click, Shift-click to select");
+        if (ImGui::SmallButton("Import textures..."))
+            ImGui::OpenPopup("##import");
+        spot("tree-import");
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("a zip or a folder of <game path>.png, as Export writes them");
+        if (ImGui::BeginPopup("##import")) {
+            if (ImGui::MenuItem("a zip..."))
+                assets_ask_import(false);
+            spot("tree-import-zip");
+            if (ImGui::MenuItem("a folder..."))
+                assets_ask_import(true);
+            spot("tree-import-folder");
+            ImGui::EndPopup();
+        }
+        ImGui::Dummy(ImVec2(1, line - ImGui::GetStyle().ItemSpacing.y));
         return;
     }
     int in_theme = theme_count(paths), clips = 0;
-    for (auto &p : paths)
+    std::vector<std::string> tex, clip_list;
+    for (auto &p : paths) {
         clips += ends_ci(p.c_str(), ".str");
+        if (ends_ci(p.c_str(), ".str"))
+            clip_list.push_back(p);
+        else if (ends_ci(p.c_str(), ".abm") || ends_ci(p.c_str(), ".bmp") || ends_ci(p.c_str(), ".dds"))
+            tex.push_back(p);
+    }
     ImGui::Text("%zu selected", paths.size());
     char l[80];
-    ImGui::SameLine();
     snprintf(l, sizeof l, "Reset %d", in_theme);
     ImGui::BeginDisabled(in_theme == 0);
     if (ImGui::SmallButton(l))
         g_reset_ask = paths;
-    g_spots["tree-reset"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+    spot("tree-reset");
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("the theme's copies of these (and their backups) deleted:\n"
                           "the game's own files are what plays again");
     ImGui::SameLine();
-    snprintf(l, sizeof l, "Export %d clips", clips);
-    ImGui::BeginDisabled(clips == 0 || editor().theme.empty());
-    if (ImGui::SmallButton(l))
-        export_now(paths);
-    g_spots["tree-export"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+    ImGui::BeginDisabled(tex.empty() && clip_list.empty());
+    if (ImGui::SmallButton("PNGs..."))
+        assets_ask_zip_export(tex, clip_list);
+    spot("tree-pngs");
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("each clip written into the theme as the binary .str a cabinet reads");
+        ImGui::SetTooltip("the textures (and every texture of the clips) as <game path>.png in a zip,\n"
+                          "with a README - paint them and import the zip back");
     ImGui::SameLine();
     if (ImGui::SmallButton("Clear"))
         clear_selection();
+    spot("tree-clear");
+    snprintf(l, sizeof l, "Export %d clips as .str", clips);
+    ImGui::BeginDisabled(clips == 0 || editor().theme.empty());
+    if (ImGui::SmallButton(l))
+        export_now(paths);
+    spot("tree-export");
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("each clip written into the theme as the binary .str a cabinet reads");
 }
 
 void reset_modal()
@@ -693,6 +727,8 @@ void reset_modal()
  * ========================================================================= */
 
 void tree_touch() { g_touched = true; }
+const ez2_tree_node *tree_focus() { return g_anchor; }
+void spot_item(const char *name) { g_spots[name] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()); }
 void tree_set_trace(const char *path) { g_trace = path ? path : ""; }
 void tree_set_screens(const char *dir) { g_screens = dir ? dir : ""; }
 

@@ -1,0 +1,177 @@
+# EZ2EDIT-ROADMAP.md step 6, scripted: the Asset panel's buttons pressed
+# and their file dialogs answered (`pick`) - a texture exported as PNG,
+# imported back, reset; the coin flipbook exported as a zip, imported from
+# it, a still in its place (a picture of another size, contained), reset;
+# a sound auditioned, exported as WAV, imported, reset; a movie made from
+# pictures, reset; a selection's PNGs as a zip, imported from the tree.
+# Everything is written into the scratch theme and beside it.
+frames 3
+
+# ---- a texture
+spot tree-search
+click
+text ez2ac_logo.abm
+frames 3
+spot row:L2  ez2ac_logo.abm
+click
+frames 2
+spot asset-export
+click
+frames 2
+pick @THEME@/../logo.png
+frames 2
+expect file-exists @THEME@/../logo.png
+spot asset-import
+click
+frames 2
+pick @THEME@/../logo.png
+frames 3
+expect tree-copies system/title/logo/ez2ac_logo.abm 1
+expect tree-badge system/title/logo/ez2ac_logo.abm 1
+spot asset-reset
+click
+frames 3
+expect tree-copies system/title/logo/ez2ac_logo.abm 0
+
+# ---- the flipbook
+spot tree-search
+click
+type ctrl+a
+text coin0000
+frames 3
+spot row:coin0000 .. coin0058.abm  (59 frames)
+click
+frames 2
+expect asset-frames 59
+spot asset-export
+click
+frames 2
+pick @THEME@/../coin.zip
+frames 2
+expect file-exists @THEME@/../coin.zip
+spot asset-import
+click
+frames 2
+pick @THEME@/../coin.zip
+frames 3
+expect tree-copies system/title/title_intro/coin0000.abm 1
+expect tree-copies system/title/title_intro/coin0058.abm 1
+spot asset-reset
+click
+frames 3
+expect tree-copies system/title/title_intro/coin0000.abm 0
+expect tree-copies system/title/title_intro/coin0058.abm 0
+# a still: the logo is another size - refused without a fit, contained with one
+spot asset-still
+click
+frames 2
+pick @THEME@/../logo.png
+frames 3
+expect tree-copies system/title/title_intro/coin0000.abm 0
+spot asset-fit
+click
+frames 2
+spot fit:contain
+click
+frames 2
+spot asset-still
+click
+frames 2
+pick @THEME@/../logo.png
+frames 3
+expect tree-copies system/title/title_intro/coin0000.abm 1
+expect tree-copies system/title/title_intro/coin.str 1
+spot asset-reset
+click
+frames 3
+expect tree-copies system/title/title_intro/coin0000.abm 0
+expect tree-copies system/title/title_intro/coin.str 0
+
+# ---- a sound
+spot tree-search
+click
+type ctrl+a
+text start.ssf
+frames 3
+spot row:start  (start.ssf)
+click
+frames 2
+spot asset-play
+click
+frames 3
+expect asset-playing 1
+spot asset-play
+click
+frames 2
+expect asset-playing 0
+spot asset-export
+click
+frames 2
+pick @THEME@/../start.wav
+frames 2
+expect file-exists @THEME@/../start.wav
+spot asset-import
+click
+frames 2
+pick @THEME@/../start.wav
+frames 3
+expect tree-copies system/title/start.ssf 1
+spot asset-reset
+click
+frames 3
+expect tree-copies system/title/start.ssf 0
+
+# ---- a movie, from two pictures
+spot tree-search
+click
+type ctrl+a
+text result_bg.spv
+frames 3
+spot row:result_bg.spv  (result_bg.spv)
+click
+frames 2
+spot asset-import
+click
+frames 2
+pick @THEME@/../logo.png @THEME@/../logo.png
+frames 3
+expect tree-copies system/result/bg/result_bg.spv 1
+spot asset-reset
+click
+frames 3
+expect tree-copies system/result/bg/result_bg.spv 0
+
+# ---- a selection's PNGs as a zip, and the zip imported from the tree
+spot tree-search
+click
+type ctrl+a
+text ez2ac_logo.abm
+frames 3
+spot row:L2  ez2ac_logo.abm
+click
+hold ctrl
+spot row:L11  ez2ac_logo.abm
+click
+free
+expect tree-selected 2
+spot tree-pngs
+click
+frames 2
+pick @THEME@/../two.zip
+frames 2
+expect file-exists @THEME@/../two.zip
+# nothing selected: the bar offers the import
+spot tree-clear
+click
+frames 2
+expect tree-selected 0
+spot tree-import
+click
+frames 2
+spot tree-import-zip
+click
+frames 2
+pick @THEME@/../two.zip
+frames 3
+expect tree-copies system/title/logo/ez2ac_logo.abm 1
+expect tree-copies system/ending/ez2ac_logo.abm 1

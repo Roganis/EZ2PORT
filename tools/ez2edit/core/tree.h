@@ -63,6 +63,10 @@ int  ez2_tree_theme_copies(const ez2_tree_node *t, const char *path, char (*out)
 int  ez2_tree_reset(ez2_tree_node *t, const char *path, char *msg, size_t n);
 /* The tree as gametree.py's JSON (its node shape), for the comparison. */
 void ez2_tree_write_json(const ez2_tree_node *t, FILE *f);
+/* A numbered run's name, gametree.py's RUN_RE ^(.*?)(\d{2,5})(\.[a-z0-9]+)$:
+ * the prefix, the digits and the extension; 0 when it is not one. */
+int  ez2_tree_run_match(const char *name, char *prefix, size_t pn, char *digits, size_t dn,
+                        char *ext, size_t en);
 /* norm(): the game path as the tree keys it */
 void ez2_tree_norm(const char *rel, char *out, size_t n);
 

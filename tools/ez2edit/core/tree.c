@@ -312,7 +312,7 @@ static const char *kind_of(const char *rel)
 }
 
 /* RUN_RE ^(.*?)(\d{2,5})(\.[a-z0-9]+)$ on a basename: prefix, digits */
-static int run_match(const char *name, char *prefix, size_t pn, char *digits, size_t dn, char *ext, size_t en)
+int ez2_tree_run_match(const char *name, char *prefix, size_t pn, char *digits, size_t dn, char *ext, size_t en)
 {
     const char *dot = strrchr(name, '.'), *p;
     int nd = 0;
@@ -342,7 +342,7 @@ static void collapse_into(ez2_tree_node *parent, ez2_tree_node *nodes, int n)
     for (i = 0; i < n; i++) {
         char pre[512], dig[16], ext[64], dir[1024];
         const char *p = nodes[i].path;
-        if (p && run_match(base(p), pre, sizeof pre, dig, sizeof dig, ext, sizeof ext)) {
+        if (p && ez2_tree_run_match(base(p), pre, sizeof pre, dig, sizeof dig, ext, sizeof ext)) {
             size_t k;
             dir_of(p, dir, sizeof dir);
             for (k = 0; pre[k]; k++) pre[k] = (char)tolower((unsigned char)pre[k]);
@@ -365,7 +365,7 @@ static void collapse_into(ez2_tree_node *parent, ez2_tree_node *nodes, int n)
             for (j = i; j < n; j++)
                 if (!strcmp(keys[i], keys[j]))
                     last = j;
-            run_match(base(nodes[i].path), pre, sizeof pre, dig, sizeof dig, ext, sizeof ext);
+            ez2_tree_run_match(base(nodes[i].path), pre, sizeof pre, dig, sizeof dig, ext, sizeof ext);
             /* the key's prefix is lower-cased (gametree.py prints key[1]) */
             {
                 size_t k;

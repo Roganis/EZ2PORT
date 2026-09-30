@@ -412,7 +412,7 @@ if(SDL3_FOUND)
     tools/ez2edit/ui/timeline.cpp tools/ez2edit/ui/props.cpp
     tools/ez2edit/ui/edits.cpp tools/ez2edit/ui/script.cpp
     tools/ez2edit/ui/textures.cpp tools/ez2edit/ui/scene.cpp
-    tools/ez2edit/ui/tree.cpp)
+    tools/ez2edit/ui/tree.cpp tools/ez2edit/ui/asset.cpp)
   target_link_libraries(ez2edit PRIVATE ez2editcore ez2scene ez2platform_gl ez2core imgui m)
   if(FFMPEG_FOUND)
     target_link_libraries(ez2edit PRIVATE ez2media)
@@ -490,6 +490,23 @@ if(SDL3_FOUND)
     PASS_REGULAR_EXPRESSION "PASSED|SKIP"
     FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 
+  # step 6: textures, flipbooks, movies, sounds out of and into a theme;
+  # the zip half needs no game
+  add_executable(test_assets tests/test_assets.c)
+  target_link_libraries(test_assets PRIVATE ez2editcore ez2scene ez2platform_gl ez2core m)
+  if(FFMPEG_FOUND)
+    target_link_libraries(test_assets PRIVATE ez2media)
+    target_compile_definitions(test_assets PRIVATE EZ2_HAVE_VIDEO=1)
+  endif()
+  add_test(NAME editor_assets COMMAND ${CMAKE_COMMAND} -E env --unset=EZ2_THEME
+           $<TARGET_FILE:test_assets> ${CMAKE_CURRENT_BINARY_DIR}/test_assets_scratch)
+  set_tests_properties(editor_assets PROPERTIES
+    SKIP_RETURN_CODE 77
+    TIMEOUT 300
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "PASSED|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+
   # step 4, scripted: Complex.scr in scene mode - a record selected, dragged
   # to another section and tick, undone and redone, added and deleted,
   # picked on the picture, saved, and its clip opened in a tab of its own
@@ -522,6 +539,24 @@ if(SDL3_FOUND)
     FIXTURES_REQUIRED ez2edit_step5
     SKIP_RETURN_CODE 77
     ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step5/cfg;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window|imgui-error")
+
+  # step 6, scripted: the Asset panel's buttons and their file dialogs -
+  # a texture, the coin flipbook and a still, a sound, a movie, a
+  # selection's PNGs as a zip and back
+  add_test(NAME ez2edit_step6_clean
+           COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step6)
+  set_tests_properties(ez2edit_step6_clean PROPERTIES FIXTURES_SETUP ez2edit_step6)
+  add_test(NAME ez2edit_step6
+           COMMAND ez2edit --config-dir ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step6/cfg
+                   --theme ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step6/theme
+                   --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/ez2edit/step6.ezs)
+  set_tests_properties(ez2edit_step6 PROPERTIES
+    FIXTURES_REQUIRED ez2edit_step6
+    SKIP_RETURN_CODE 77
+    TIMEOUT 300
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step6/cfg;EZ2_SKIP_IF_ABSENT=1"
     PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
     FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window|imgui-error")
 
@@ -828,8 +863,10 @@ add_library(ez2editcore STATIC tools/ez2edit/core/tween.c tools/ez2edit/core/pro
                         tools/ez2edit/core/doc_clip.c tools/ez2edit/core/cmd.c
                         tools/ez2edit/core/edit.c tools/ez2edit/core/io.c
                         tools/ez2edit/core/picture.c tools/ez2edit/core/doc_scene.c
-                        tools/ez2edit/core/tree.c)
-target_link_libraries(ez2editcore PUBLIC ez2core m)
+                        tools/ez2edit/core/tree.c tools/ez2edit/core/zip.c
+                        tools/ez2edit/core/assets.c)
+# SDL for PNGs (SDL_SavePNG, 3.4) and for running ffmpeg on a movie import
+target_link_libraries(ez2editcore PUBLIC ez2core SDL3::SDL3 m)
 # a dropped PNG / JPEG / video frame is read through ffmpeg when the build has it
 if(FFMPEG_FOUND)
   target_link_libraries(ez2editcore PUBLIC ez2media)

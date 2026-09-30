@@ -56,6 +56,9 @@ int         ez2_video_height(const ez2_video *v);
 double      ez2_video_duration(const ez2_video *v);   /* seconds, 0 if unknown */
 double      ez2_video_fps(const ez2_video *v);        /* 0 if unknown */
 const char *ez2_video_codec(const ez2_video *v);      /* "wmv3", ... */
+/* NEW. The decoder's pixel format ("yuv420p", ...) - what decides whether a
+ * theme's movie can be copied as it is (the editor's movie import). */
+const char *ez2_video_pixfmt(const ez2_video *v);
 
 /* Decode forward until the current frame covers `t` seconds. Returns 1 if a
  * new frame was decoded, 0 if the current one already covered `t` or the
