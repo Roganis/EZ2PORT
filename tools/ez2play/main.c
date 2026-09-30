@@ -117,6 +117,7 @@ int ez2play_main(int argc, char **argv)
     const char *p2_order_arg = 0;
     const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0, *keys_path = 0;
     const char *songs_arg = 0, *import_arg = 0, *hd_arg = 0;
+    int only_themes = 0;              /* --only-themes: no settings.ini play list */
     const char *theme_arg[EZ2_THEME_MAX];
     int ntheme_arg = 0;
     const char *text_arg = 0, *lang_arg = 0;
@@ -161,6 +162,7 @@ int ez2play_main(int argc, char **argv)
         else if (strcmp(argv[i], "--songs") == 0 && i + 1 < argc) songs_arg = argv[++i];
         else if (strcmp(argv[i], "--import") == 0 && i + 1 < argc) import_arg = argv[++i];
         else if (strcmp(argv[i], "--hd") == 0 && i + 1 < argc)     hd_arg = argv[++i];
+        else if (strcmp(argv[i], "--only-themes") == 0)            only_themes = 1;
         else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc) {
             if (ntheme_arg < EZ2_THEME_MAX)
                 theme_arg[ntheme_arg++] = argv[++i];
@@ -539,7 +541,10 @@ int ez2play_main(int argc, char **argv)
 
         for (k = 0; k < ntheme_arg; k++)
             theme_register(theme_arg[k], game_version);
-        if (g_cfg.themes[0] && ez2_cfgdir()) {
+        /* --only-themes: the --theme folders and nothing from settings.ini -
+         * the editor's picture of ONE theme over the game (EZ2EDIT-ROADMAP.md
+         * 7a/7b), and of the game alone with no --theme at all */
+        if (g_cfg.themes[0] && ez2_cfgdir() && !only_themes) {
             char list[256], *name, *save = 0;
 
             snprintf(list, sizeof list, "%s", g_cfg.themes);
@@ -1060,8 +1065,8 @@ tables_done:
         return 0;
     }
     /* --start SCREEN: that one screen on its own, round after round, until
-     * the window closes - the theme editor's "launch here" (tools/clipedit.py,
-     * EDITOR-ROADMAP.md 1 and 9), so an author sees a manifest edit land
+     * the window closes - the theme editor's "launch here" (ez2edit's
+     * Screen panel, EZ2EDIT-ROADMAP.md 7), so an author sees a manifest edit land
      * without playing up to the screen. --screen/--shot/--shot-exit still
      * apply, so a headless shot of any of these is one command. */
     if (start_arg) {

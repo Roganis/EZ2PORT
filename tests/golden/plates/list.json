@@ -1,0 +1,95 @@
+{
+ "plates": 1003,
+ "sha256": "973b77fc55c9f2b0d184e27d085a52404532e1fdafe7179f1da94bbd2f50c177",
+ "samples": [
+  {
+   "section": "system/Common/freeplay.abm",
+   "size": "256,32",
+   "mask": null,
+   "base": "pack",
+   "lines": [
+    {
+     "key": "lift.freeplay",
+     "lit": null,
+     "x": 128,
+     "baseline": 19,
+     "cap": 8,
+     "face": "bold",
+     "oblique": false,
+     "colour": "3fceea",
+     "halo": null,
+     "align": "center",
+     "max_width": 57
+    }
+   ]
+  },
+  {
+   "section": "system/modeselect/ModeText/basicmode_5keymix.abm",
+   "size": "512,64",
+   "mask": null,
+   "base": null,
+   "lines": [
+    {
+     "key": "mode.5keymix.a",
+     "lit": null,
+     "x": 188,
+     "baseline": 31,
+     "cap": 23,
+     "face": "bold",
+     "oblique": false,
+     "colour": "ffffff",
+     "halo": null,
+     "align": "left",
+     "max_width": 0
+    },
+    {
+     "key": "mode.5keymix.b",
+     "lit": null,
+     "x": 242,
+     "baseline": 31,
+     "cap": 23,
+     "face": "light",
+     "oblique": false,
+     "colour": "ffffff",
+     "halo": null,
+     "align": "left",
+     "max_width": 0
+    },
+    {
+     "key": "mode.5keymix.desc",
+     "lit": null,
+     "x": 256,
+     "baseline": 54,
+     "cap": 12,
+     "face": "cjkbold",
+     "oblique": false,
+     "colour": "ffffff",
+     "halo": null,
+     "align": "center",
+     "max_width": 350
+    }
+   ]
+  },
+  {
+   "section": "system/songname/10anti.abm",
+   "size": "256,32",
+   "mask": null,
+   "base": null,
+   "lines": [
+    {
+     "key": null,
+     "lit": "AntiDOT",
+     "x": 246,
+     "baseline": 22,
+     "cap": 9,
+     "face": "bold",
+     "oblique": false,
+     "colour": "ffffff",
+     "halo": null,
+     "align": "right",
+     "max_width": 236
+    }
+   ]
+  }
+ ]
+}

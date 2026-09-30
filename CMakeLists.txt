@@ -613,6 +613,24 @@ if(SDL3_FOUND)
     PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
     FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window|imgui-error")
 
+  # step 9: --script FILE --shot OUT - a whole flow run headless, then its
+  # picture (what replaced the browser editor's selftest)
+  add_test(NAME ez2edit_script_shot_clean
+           COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_script_shot)
+  set_tests_properties(ez2edit_script_shot_clean PROPERTIES FIXTURES_SETUP ez2edit_script_shot)
+  add_test(NAME ez2edit_script_shot
+           COMMAND ez2edit --config-dir ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_script_shot/cfg
+                   --theme ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_script_shot/theme
+                   --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/ez2edit/step2.ezs
+                   --shot ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_script_shot/shot.bmp
+                   "bg\\Complex\\b3.str")
+  set_tests_properties(ez2edit_script_shot PROPERTIES
+    FIXTURES_REQUIRED ez2edit_script_shot
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_script_shot/cfg;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed.*shot .* written|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window|imgui-error")
+
   # step 1: the clip document - game paths, and no stale picture on a scrub
   add_executable(test_docclip tests/test_docclip.c)
   target_link_libraries(test_docclip PRIVATE ez2editcore ez2scene ez2platform_gl ez2core m)
@@ -985,10 +1003,11 @@ set_tests_properties(str_scr_roundtrip PROPERTIES
   PASS_REGULAR_EXPRESSION "roundtrip: ok"
   FAIL_REGULAR_EXPRESSION "roundtrip: FAIL")
 
-# THE INTERPRETER THAT CAN ACTUALLY RUN IT. find_package picks the first
-# python3 on the PATH, which here was a ~/.local/bin/python3.11 without
-# Pillow - so the test skipped itself on every run while a perfectly good
-# /usr/bin/python3 sat beside it. Ask each candidate whether it has Pillow.
+# THE INTERPRETER THAT CAN ACTUALLY RUN THE EDITOR'S TESTS. find_package
+# picks the first python3 on the PATH, which here was a ~/.local/bin/
+# python3.11 without Pillow - so a test skipped itself on every run while a
+# perfectly good /usr/bin/python3 sat beside it (test_plates.py compares
+# renders through Pillow). Ask each candidate whether it has Pillow.
 find_package(Python3 COMPONENTS Interpreter QUIET)
 set(EZ2_EDITOR_PYTHON "")
 foreach(cand ${Python3_EXECUTABLE} /usr/bin/python3 /usr/local/bin/python3)
@@ -1004,44 +1023,17 @@ if(NOT EZ2_EDITOR_PYTHON AND Python3_Interpreter_FOUND)
   set(EZ2_EDITOR_PYTHON ${Python3_EXECUTABLE})   # it will say why it skips
 endif()
 
-# THE THEME EDITOR'S OWN ROUTES (EDITOR-ROADMAP.md O7). tools/editor/
-# selftest.py starts tools/clipedit.py headless on a THROWAWAY theme and a
-# throwaway config folder and drives every page's routes the way the pages
-# do - the composer, the texture round trip, the decoders, the text plates,
-# the themes page, the sounds, a scene, and the second round's measurements.
-#
-# --quick is what CTest runs: 3.5 s rather than 51, skipping what runs the
-# game for a picture and the 150-frame flipbook imports. --build points it
-# at the tree CTest built, since check.sh builds `build-check/` and the
-# launcher `build/` - without it the editor would drive whatever binaries
-# `build/` happens to hold, which is the staleness trap ez2port.sh warns
-# about. It skips itself (77) without the game data, Pillow or ffmpeg.
-# NOT IN THE CROSS BUILD: check.sh runs the whole suite a second time as
-# Windows binaries under wine, and the editor is a HOST tool - a Linux
-# python driving .exe tools directly cannot work, and what the Windows half
-# exists to catch (a POSIX call in ez2core) is covered by the other tests.
-if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
-  add_test(NAME editor_selftest
-           COMMAND ${EZ2_EDITOR_PYTHON}
-                   ${CMAKE_CURRENT_SOURCE_DIR}/tools/editor/selftest.py
-                   --quick --build ${CMAKE_CURRENT_BINARY_DIR})
-  set_tests_properties(editor_selftest PROPERTIES
-    SKIP_RETURN_CODE 77
-    TIMEOUT 300
-    ENVIRONMENT "EZ2_SKIP_IF_ABSENT=1"
-    PASS_REGULAR_EXPRESSION "all passed"
-    FAIL_REGULAR_EXPRESSION "FAIL")
-endif()
 
-# Step 5: the editor's game tree (core/tree.c) is tools/gametree.py's rules
-# in C; until gametree.py goes (step 9) the two must build the same tree of
-# the real game, badges included. Host only, as the selftest above.
+# Step 5: the editor's game tree (core/tree.c) - it was held node for node
+# against tools/gametree.py until the browser editor was retired (step 9);
+# the tree is the user's game, so now it is held to what a tree of the game
+# must be, on the real game. Host only (a Linux python driving the tool).
 add_executable(test_tree tests/test_tree.c)
 target_link_libraries(test_tree PRIVATE ez2editcore)
 if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
   add_test(NAME editor_tree
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tree.py
-                   $<TARGET_FILE:test_tree> $<TARGET_FILE:ez2asset>
+                   $<TARGET_FILE:test_tree>
                    ${CMAKE_CURRENT_SOURCE_DIR}/screens ${CMAKE_CURRENT_BINARY_DIR}/test_tree_scratch)
   set_tests_properties(editor_tree PROPERTIES
     SKIP_RETURN_CODE 77
@@ -1051,9 +1043,10 @@ if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
     FAIL_REGULAR_EXPRESSION "FAILED|FAIL")
 endif()
 
-# Step 7a: the screen composer's model (core/screens.c) is
-# tools/editor/screens.py's rules in C: roles, the theme copy's writes byte
-# for byte, the ez2play command lines, and a real shot's hit boxes.
+# Step 7a: the screen composer's model (core/screens.c) - what it agreed on
+# with tools/editor/screens.py before the retirement is golden
+# (tests/golden/screens/): roles, the theme copy's writes byte for byte, the
+# ez2play command lines; and a real shot's hit boxes when the game is there.
 add_executable(test_screens tests/test_screens.c)
 target_link_libraries(test_screens PRIVATE ez2editcore)
 if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
@@ -1067,8 +1060,9 @@ if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
     FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 endif()
 
-# Step 8: the text plates (core/plates.c) are tools/editor/text.py's rules
-# in C, and render as ez2asset plate renders them
+# Step 8: the text plates (core/plates.c) - golden against what
+# tools/editor/text.py agreed on (tests/golden/plates/), and rendered as
+# ez2asset plate renders them
 add_executable(test_plates tests/test_plates.c)
 target_link_libraries(test_plates PRIVATE ez2editcore)
 if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
@@ -1082,14 +1076,15 @@ if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
     FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 endif()
 
-# Step 8: themes as objects (core/themes.c) are tools/editor/themes.py's
-# rules in C, plus the play list and rename
+# Step 8: themes as objects (core/themes.c) - golden against what
+# tools/editor/themes.py agreed on (tests/golden/themes/), plus the play
+# list and rename
 add_executable(test_themes tests/test_themes.c)
 target_link_libraries(test_themes PRIVATE ez2editcore ez2scene ez2platform_gl ez2core m)
 if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
   add_test(NAME editor_themes
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_themes.py
-                   $<TARGET_FILE:test_themes> $<TARGET_FILE:ez2asset>
+                   $<TARGET_FILE:test_themes>
                    ${CMAKE_CURRENT_SOURCE_DIR}/screens ${CMAKE_CURRENT_BINARY_DIR}/test_themes_scratch)
   set_tests_properties(editor_themes PROPERTIES
     TIMEOUT 300

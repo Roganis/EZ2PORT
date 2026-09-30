@@ -4,8 +4,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../../../LICENSE.
  *
- * tools/gametree.py's rules, in C, and checked against it node for node
- * (tests/test_tree.py): the screens in play order, under each the roles
+ * tools/gametree.py's rules, in C - checked against it node for node until
+ * the browser editor was retired (step 9); tests/test_tree.py now holds it
+ * to what a tree of the game must be: the screens in play order, under each the roles
  * its manifest (screens/<name>.ini) names - clip, texture, sound, movie -
  * resolved against the game tree, a clip's layer textures under it; play
  * as a node per mode (the .pvi skins' textures, the mode folder's clips);
@@ -66,7 +67,7 @@ int  ez2_tree_theme_copies(const ez2_tree_node *t, const char *path, char (*out)
  * copies and their .bak1..3 deleted, nothing else. Returns the files
  * deleted; call ez2_tree_rebadge after a batch. */
 int  ez2_tree_reset(ez2_tree_node *t, const char *path, char *msg, size_t n);
-/* The tree as gametree.py's JSON (its node shape), for the comparison. */
+/* The tree as JSON (gametree.py's node shape), for tests/test_tree.py. */
 void ez2_tree_write_json(const ez2_tree_node *t, FILE *f);
 /* A numbered run's name, gametree.py's RUN_RE ^(.*?)(\d{2,5})(\.[a-z0-9]+)$:
  * the prefix, the digits and the extension; 0 when it is not one. */

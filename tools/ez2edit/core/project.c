@@ -39,8 +39,8 @@ static void trim(char *s)
         memmove(s, a, strlen(a) + 1);
 }
 
-/* KEY=VALUE from ~/.config/ez2port.conf - a shell file clipedit.sh and
- * ez2port.sh source, so a value may be quoted and a line may say `export`. */
+/* KEY=VALUE from ~/.config/ez2port.conf - a shell file ez2port.sh (and the
+ * retired clipedit.sh) source, so a value may be quoted and a line may say `export`. */
 static int conf_value(const char *key, char *out, size_t n)
 {
     char path[1024], line[1200];

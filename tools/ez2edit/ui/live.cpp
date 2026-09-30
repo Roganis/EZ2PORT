@@ -127,6 +127,7 @@ bool live_start(const std::string &name, bool themed)
     g_args.clear();
     for (int i = 0; i < n; i++)
         g_args.push_back(strcmp(argv[i], "--windowed") ? argv[i] : "--fast");
+    g_args.push_back("--only-themes");       /* this theme alone, not settings.ini's list */
     g_args.push_back("--wide");
     g_args.push_back("0");
     g_argv.clear();

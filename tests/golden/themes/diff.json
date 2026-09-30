@@ -1,0 +1,90 @@
+{
+ "total": 214,
+ "orphans": 2,
+ "files": [
+  {
+   "path": "theme.ini",
+   "size": 94,
+   "kind": "card",
+   "for": "-"
+  },
+  {
+   "path": "bg/complex/complex.scr.json",
+   "size": 2,
+   "kind": "scene (edited)",
+   "for": "bg/Complex/Complex.scr"
+  },
+  {
+   "path": "screens/nosuch.ini",
+   "size": 9,
+   "kind": "manifest",
+   "for": null
+  },
+  {
+   "path": "screens/title.ini",
+   "size": 18,
+   "kind": "manifest",
+   "for": "screens/title.ini"
+  },
+  {
+   "path": "system/deep/er/only.bin",
+   "size": 10,
+   "kind": "orphan",
+   "for": null
+  },
+  {
+   "path": "system/movie/intro.mp4",
+   "size": 3,
+   "kind": "movie",
+   "for": "system/Movie/intro.spv"
+  },
+  {
+   "path": "system/nosuch/foo.abm",
+   "size": 6,
+   "kind": "orphan",
+   "for": null
+  },
+  {
+   "path": "system/title/start.wav",
+   "size": 3,
+   "kind": "sound",
+   "for": "system/title/Start.ssf"
+  },
+  {
+   "path": "system/title/logo/ez2ac_logo.abm",
+   "size": 3,
+   "kind": "texture",
+   "for": "system/title/logo/EZ2AC_LOGO.abm"
+  },
+  {
+   "path": "system/title/logo/ez2ac_logo.dds",
+   "size": 3,
+   "kind": "texture (2x)",
+   "for": "system/title/logo/EZ2AC_LOGO.abm"
+  },
+  {
+   "path": "system/title/logo/logo.str.json",
+   "size": 2,
+   "kind": "clip (edited)",
+   "for": "system/title/logo/logo.str"
+  },
+  {
+   "path": "system/title/logo/logo.str.json.bak1",
+   "size": 5,
+   "kind": "backup",
+   "for": "system/title/logo/logo.str.json"
+  },
+  {
+   "path": "text/MyFace.ttf",
+   "size": 4,
+   "kind": "font",
+   "for": "(a face text/manifest.ini may name)"
+  },
+  {
+   "path": "text/manifest.ini",
+   "size": 52,
+   "kind": "text styles",
+   "for": "text/manifest.ini"
+  }
+ ]
+}

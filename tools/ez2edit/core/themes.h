@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../../../LICENSE.
  *
- * tools/editor/themes.py in C, held against it by tests/test_themes.py -
+ * tools/editor/themes.py in C (retired in step 9; what the two agreed on is
+ * golden in tests/test_themes.py) -
  * plus RENAME and the play list's ENABLE / DISABLE / ORDER, which the page
  * had only as "play this one first".
  *

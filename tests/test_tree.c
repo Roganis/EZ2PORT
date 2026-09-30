@@ -1,5 +1,5 @@
 /* test_tree - core/tree.c's tree written as JSON, for tests/test_tree.py to
- * hold against tools/gametree.py node for node (EZ2EDIT-ROADMAP.md step 5).
+ * hold to what a tree of the game must be (EZ2EDIT-ROADMAP.md step 5).
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../LICENSE.

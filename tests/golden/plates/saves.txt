@@ -1,0 +1,7 @@
+system/modeselect/ModeText/basicmode_5keymix.abm mode.5keymix.a | 188,31,: ok
+system/Common/freeplay.abm lift.freeplay | 130,19,8: ok
+system/songname/10anti.abm "AntiDOT" | 246,22,9 | b: ok
+system/modeselect/ModeText/basicmode_5keymix.abm nosuch.key | 1,2,3 | bol: error: nosuch.key is not one of this plate's words
+system/modeselect/ModeText/basicmode_5keymix.abm mode.5keymix.a | 1,2,3 |: error: face 'thin': the loader knows bold, light, cjk, cjkbold
+system/modeselect/ModeText/basicmode_5keymix.abm mode.5keymix.a | 1,2,3 |: error: align 'middle'
+system/modeselect/ModeText/basicmode_5keymix.abm mode.5keymix.a | 1,2,3 |: error: colour 'fffff' is not rrggbb

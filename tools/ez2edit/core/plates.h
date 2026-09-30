@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../../../LICENSE.
  *
- * tools/editor/text.py in C, held against it by tests/test_plates.py. The
+ * tools/editor/text.py in C (retired in step 9; what the two agreed on is
+ * golden in tests/test_plates.py). The
  * plates are the port's native-text manifests (text/manifest.ini,
  * manifest.songs.ini, manifest.lift.ini - the first to name a texture
  * wins); a theme's text/manifest.ini restyles their lines by key or

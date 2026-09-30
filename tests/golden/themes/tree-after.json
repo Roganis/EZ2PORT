@@ -1,0 +1,14 @@
+{
+ "bg/complex/complex.scr.json": "{}",
+ "scratch.tmp": "tmp",
+ "screens/nosuch.ini": "[clip.x]\n",
+ "screens/title.ini": "[clip.logo]\nx = 4\n",
+ "system/movie/intro.mp4": "mp4",
+ "system/nosuch/foo.abm": "orphan",
+ "system/title/logo/ez2ac_logo.abm": "abm",
+ "system/title/logo/ez2ac_logo.dds": "dds",
+ "system/title/start.wav": "wav",
+ "text/MyFace.ttf": "font",
+ "text/manifest.ini": "[a.abm]\nline = k | 1,2,3 | bold | ffffff | left | 0\n",
+ "theme.ini": "; my card - a comment kept\n[Mod]\nName = New name    ; an inline one\nVersion = 1.0\nExtra = kept\nAuthor = someone\nDescription = a line and more\n"
+}
