@@ -433,58 +433,69 @@ typedef struct {
 } scene_feed_state;
 
 static void scene_feed(ez2_scene *s, scene_feed_state *st, const ez2_score *sc,
-                       long notes, const int *down, int lanes,
+                       long notes, const int *down, int lanes, int player,
                        double song_ms, double song_len_ms, int failed)
 {
     /* ez2_judgement -> EZS_HIT_* (0 = EZ2_J_NONE, a stray: no hit) */
     static const int kind[6] = { -1, EZS_HIT_KOOL, EZS_HIT_COOL, EZS_HIT_GOOD,
                                  EZS_HIT_FAIL, EZS_HIT_MISS };
-    int j, L, held = 0, judged = 0;
+    /* PLAYER TWO'S CHANNELS are player one's ids plus a fixed offset; the
+     * song's progress and the stage's clear or failure are the whole
+     * stage's, sent once, with player one. */
+    const unsigned vo = player ? EZS_SIG_P2 : 0u, ho = player ? EZS_HIT_P2 : 0u;
+    int j, L, k = 0, held = 0, mine = 0, judged = 0;
 
     for (j = EZ2_J_KOOL; j <= EZ2_J_MISS; j++)
         if (sc->counts[j] > st->counts[j]) {
-            ez2_scene_hit(s, (unsigned)kind[j], -1, song_ms);
+            ez2_scene_hit(s, ho + (unsigned)kind[j], -1, song_ms);
             judged = 1;
         }
     if (judged)
-        ez2_scene_hit(s, EZS_HIT_JUDGEMENT, -1, song_ms);
+        ez2_scene_hit(s, ho + EZS_HIT_JUDGEMENT, -1, song_ms);
     memcpy(st->counts, sc->counts, sizeof st->counts);
 
     if (sc->combo < st->combo && st->combo > 0)
-        ez2_scene_hit(s, EZS_HIT_COMBO_BREAK, -1, song_ms);
+        ez2_scene_hit(s, ho + EZS_HIT_COMBO_BREAK, -1, song_ms);
     if (sc->combo / 100 > st->combo / 100)
-        ez2_scene_hit(s, EZS_HIT_COMBO_100, -1, song_ms);
+        ez2_scene_hit(s, ho + EZS_HIT_COMBO_100, -1, song_ms);
     st->combo = sc->combo;
 
+    /* This player's lanes, numbered from 0 within its own side. */
     if (lanes > EZ2_MAX_LANES)
         lanes = EZ2_MAX_LANES;
     for (L = 0; L < lanes; L++) {
+        if ((int)g_lane_player[L] != player)
+            continue;
         if (down[L] && !st->down[L])
-            ez2_scene_hit(s, EZS_HIT_KEY_PRESS, L, song_ms);
+            ez2_scene_hit(s, ho + EZS_HIT_KEY_PRESS, L, song_ms);
         st->down[L] = down[L];
         held += down[L] != 0;
-        if (L < EZS_SIG_LANES)
-            ez2_scene_signal(s, EZS_SIG_LANE_1 + (unsigned)L, down[L] ? 1.0f : 0.0f);
+        mine++;
+        if (k < EZS_SIG_LANES)
+            ez2_scene_signal(s, vo + EZS_SIG_LANE_1 + (unsigned)k, down[L] ? 1.0f : 0.0f);
+        k++;
     }
 
-    if (failed && !st->failed)
-        ez2_scene_hit(s, EZS_HIT_STAGE_FAIL, -1, song_ms);
-    st->failed = failed;
-    if (!failed && !st->ended && song_len_ms > 0 && song_ms >= song_len_ms) {
-        ez2_scene_hit(s, EZS_HIT_STAGE_CLEAR, -1, song_ms);
-        st->ended = 1;
+    if (player == 0) {
+        if (failed && !st->failed)
+            ez2_scene_hit(s, EZS_HIT_STAGE_FAIL, -1, song_ms);
+        st->failed = failed;
+        if (!failed && !st->ended && song_len_ms > 0 && song_ms >= song_len_ms) {
+            ez2_scene_hit(s, EZS_HIT_STAGE_CLEAR, -1, song_ms);
+            st->ended = 1;
+        }
+        ez2_scene_signal(s, EZS_SIG_PROGRESS,
+                         song_len_ms > 0 ? (float)(song_ms < 0 ? 0.0
+                                                   : song_ms > song_len_ms ? 1.0
+                                                   : song_ms / song_len_ms)
+                                         : 0.0f);
     }
 
-    ez2_scene_signal(s, EZS_SIG_COMBO, notes > 0 ? (float)sc->combo / (float)notes : 0.0f);
-    ez2_scene_signal(s, EZS_SIG_COMBO_COUNT, (float)sc->combo);
-    ez2_scene_signal(s, EZS_SIG_GAUGE, sc->gauge_max > 0 ? sc->gauge / sc->gauge_max : 0.0f);
-    ez2_scene_signal(s, EZS_SIG_PROGRESS,
-                     song_len_ms > 0 ? (float)(song_ms < 0 ? 0.0
-                                               : song_ms > song_len_ms ? 1.0
-                                               : song_ms / song_len_ms)
-                                     : 0.0f);
-    ez2_scene_signal(s, EZS_SIG_RATE, (float)(ez2_score_rate(sc, notes) / 100.0));
-    ez2_scene_signal(s, EZS_SIG_KEYS_HELD, lanes > 0 ? (float)held / (float)lanes : 0.0f);
+    ez2_scene_signal(s, vo + EZS_SIG_COMBO, notes > 0 ? (float)sc->combo / (float)notes : 0.0f);
+    ez2_scene_signal(s, vo + EZS_SIG_COMBO_COUNT, (float)sc->combo);
+    ez2_scene_signal(s, vo + EZS_SIG_GAUGE, sc->gauge_max > 0 ? sc->gauge / sc->gauge_max : 0.0f);
+    ez2_scene_signal(s, vo + EZS_SIG_RATE, (float)(ez2_score_rate(sc, notes) / 100.0));
+    ez2_scene_signal(s, vo + EZS_SIG_KEYS_HELD, mine > 0 ? (float)held / (float)mine : 0.0f);
 }
 
 /* EVERY NOTE JUDGED THIS FRAME, WITH ITS LANE, for the scene's bursts: a
@@ -1545,7 +1556,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     ez2_scene *scene = 0;              /* SCENE-RENDERER.md step 1: EZ2_SCENE */
     int scene_replaces = 1, scene_drew = 0;
     int scene_field_mode = 0, field_sent = 0;   /* EZ2_SCENE_FIELD: step 3 */
-    scene_feed_state scene_st;
+    scene_feed_state scene_st, scene_st2;
     double scene_last = -1.0;
     double last_now = 0.0;
     double start_ms = 0.0;             /* the stage clock's zero, fractional */
@@ -2236,6 +2247,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                            getenv("EZ2_SCENE_FIELD")[0] != '0';
         scene = ez2_scene_open(getenv("EZ2_SCENE"), sw, sh);
         memset(&scene_st, 0, sizeof scene_st);
+        memset(&scene_st2, 0, sizeof scene_st2);
         memset(g_scene_judged, 0, sizeof g_scene_judged);
     }
 
@@ -4029,9 +4041,14 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             ck.bpm = ez2_tempo_bpm_at(&g_tempo, tk > 0 ? (unsigned)tk : 0u);
             ck.dt_ms = scene_last < 0 ? 0.0f : (float)(wall - scene_last);
             scene_last = wall;
-            /* Player one's score (a second player's field is step 3's). */
-            scene_feed(scene, &scene_st, &sc, total_notes, lane_down, lane_count,
+            /* Each player's own score, against its own share of the notes
+             * (the result screen's t1 / t2). */
+            scene_feed(scene, &scene_st, &sc, duo ? total_notes - total_p2 : total_notes,
+                       lane_down, lane_count, 0,
                        disp - LEAD_IN_MS, end_ms - LEAD_IN_MS, stage_failed);
+            if (duo)
+                scene_feed(scene, &scene_st2, &sc2, total_p2, lane_down, lane_count, 1,
+                           disp - LEAD_IN_MS, end_ms - LEAD_IN_MS, stage_failed);
             scene_judged_send(scene);
             /* The field, at the tick the 2D field is about to use. */
             field_sent = scene_field_mode && g_skin_p[0] &&
