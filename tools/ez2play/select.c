@@ -2681,11 +2681,9 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
     }
     Fade fd;
     ez2_bga_clip *bgclip = 0, *layout = 0;
-    /* The wheel model - the game's step thresholds, hold-repeat and chase
-     * (ez2/selectwheel.[ch]). The scratch channels feed it; held state is
-     * tracked from the down/up event pairs. */
+    /* The wheel model - the game's step thresholds and chase
+     * (ez2/selectwheel.[ch]). The scratch channels' presses feed it. */
     ez2_select_wheel wheel;
-    int up_held = 0, down_held = 0;
     EzSound *snd_move = 0, *snd_decide = 0;
     /* THE REST OF THE CTOR'S VOICES (@0x435390). The port had the move and
        the confirm and used the move for everything else, which is why the
@@ -3371,17 +3369,14 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
              * key 95. Mode select, radio and ranking already agreed with
              * their originals. */
             for (i = 0; i < nev; i++) {
-                if (ev[i].channel == EZ_IN_SCRATCH_DOWN) {
-                    up_held = ev[i].down;
-                    if (ev[i].down) up_edge = 1;
-                } else if (ev[i].channel == EZ_IN_SCRATCH_UP) {
-                    down_held = ev[i].down;
-                    if (ev[i].down) down_edge = 1;
-                }
+                if (ev[i].channel == EZ_IN_SCRATCH_DOWN && ev[i].down)
+                    up_edge = 1;
+                else if (ev[i].channel == EZ_IN_SCRATCH_UP && ev[i].down)
+                    down_edge = 1;
             }
 
-            /* The wheel: edges step at once, held keys repeat on the game's
-             * 150-tick arm, and the scroll chases at the stepped velocity
+            /* The wheel: edges step at once, a held key does not repeat
+             * (slots 0x1e / 0x1d are never driven), and the scroll chases at the stepped velocity
              * (ez2/selectwheel.[ch] - inputRubyMix @0x43b8d0 / update2
              * @0x446540). The port's list wraps with it, as the game's does.
              * In the DIFFICULTY phase the wheel freezes and the scratch
@@ -3429,24 +3424,20 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                 ez2_select_wheel_dwell(&wheel);
             } else if (st->opt_page >= 1 && !cv2m) {
                 /* THE PANEL IS UP: the keys handlers' `if (f_20c6bc == 0)`
-                 * holds the wheel and its repeats still (CV2's has no such
-                 * gate). The turntable used to scroll the list, cut the
-                 * preview and play the move sound under the panel. */
-                ez2_select_wheel_gated(&wheel, up_held, down_held);
+                 * holds the wheel still (CV2's has no such gate). The
+                 * turntable used to scroll the list, cut the preview and
+                 * play the move sound under the panel. */
+                ez2_select_wheel_gated(&wheel);
                 moved = 0;
             } else {
-                /* THE TURNTABLE DOES NOT HOLD-REPEAT. The handlers' repeat
-                 * counters read slots 0x1e / 0x1d, not the turntable's
-                 * direction slots, so a real platter turning steps on its
-                 * edge and on accumulator crossings alone - measured
-                 * (tools/oracle ttprobe): a 40-unit spin stepped 4 times on
-                 * the original, 12 on the port. Keys and the virtual
-                 * turntable keep their repeat. */
-                int tt_hold = ezAnalogHolding(EZ_TT_P1) || ezAnalogHolding(EZ_TT_P2);
-
-                moved = ez2_select_wheel_step(&wheel, up_edge, down_edge,
-                                              up_held && !tt_hold,
-                                              down_held && !tt_hold, 0);
+                /* NOTHING HOLD-REPEATS. The handlers' repeat counters read
+                 * slots 0x1e / 0x1d, which nothing drives (decomp 87b08bd),
+                 * so a platter steps on its edge and on accumulator
+                 * crossings alone - measured (tools/oracle ttprobe): a
+                 * 40-unit spin stepped 4 times on the original, 12 on the
+                 * port when it repeated - and a held key steps once. Keys
+                 * and the virtual turntable kept a repeat until 2026-10-01. */
+                moved = ez2_select_wheel_step(&wheel, up_edge, down_edge, 0);
             }
             /* And m4458d0 @0x4458d0's increment on the same tick: update2
              * calls it after the handler in state 4, and it returns at

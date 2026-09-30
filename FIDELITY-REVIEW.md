@@ -258,7 +258,8 @@ fixed on the decomp side the same day (4c1c096).
   repeated every four ticks through a long spin (12 steps to the
   original's 4). `ez2_tt_accum_tick` (`test_selectwheel` replays both
   recordings) and `ezAnalogHolding`; the port now matches both runs frame
-  for frame.
+  for frame. (2026-10-01: slots 0x1e / 0x1d turned out never to be driven
+  at all, so the keys' repeat went too and `ezAnalogHolding` with it.)
 - **U2 FIXED 2026-09-28. Preview timing.** The dwell f_20e894 is bumped by
   the mode's handler AND by m4458d0 @0x4458d0 on the same state-4 tick
   (update2 @0x446540 calls both; m4458d0 returns while the option panel is

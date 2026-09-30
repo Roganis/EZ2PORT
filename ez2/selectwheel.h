@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../LICENSE.
  *
- * The game's select cursor is not an instant list index: presses, held keys
- * and the turntable all step a cursor, and a SCROLL value then chases
+ * The game's select cursor is not an instant list index: presses and the
+ * turntable step a cursor, and a SCROLL value then chases
  * `cursor * 100` at a stepped velocity. Both halves are read off matched or
  * call-exact reconstructions, and both are pure arithmetic - which is why
  * they live here and not in the tool: the feel of the wheel is game
@@ -15,15 +15,16 @@
  * All thirteen handlers share the shape (`src/songselectinput.cpp`); the
  * per-mode differences are which buttons feed it, not the arithmetic:
  *
- *   - a step fires on a BUTTON EDGE, on the turntable's accumulator passing
- *     a threshold, or on a HOLD-REPEAT counter passing one;
- *   - the thresholds are LIST-SIZE dependent, split on `count >= 8`: the
- *     turntable needs +-0x14 on a short list and +-0xa on a long one, the
- *     repeat counter > 0xa short and > 3 long - a short list scrolls
- *     deliberately, a long one fast;
- *   - the repeat counter starts counting only once the key has been held
- *     0x96 (150) ticks, increments per tick, and EVERY counter resets on
- *     ANY step - so repeat cadence is ~11 frames short, ~4 long;
+ *   - a step fires on a BUTTON EDGE or on the turntable's accumulator
+ *     passing a threshold - LIST-SIZE dependent, split on `count >= 8`:
+ *     +-0x14 on a short list and +-0xa on a long one;
+ *   - THERE IS NO HOLD-TO-REPEAT. Every handler also ORs in a repeat
+ *     counter (f_c0e20 / f_c0e24, > 0xa short, > 3 long) and a press of
+ *     slots 0x1e / 0x1d, but the counters count only while those two slots
+ *     are held and nothing ever drives them: bindButtons @0x418c90 is the
+ *     one button map and fills 0x00..0x19 (decomp 87b08bd). So the arms are
+ *     dead, and a held key steps the wheel once. The port repeated until
+ *     2026-10-01;
  *   - a step remembers the previous cursor, zeroes the idle counter, stops
  *     the preview; the idle counter feeds the preview reload at > 0x1e (30).
  *
@@ -57,19 +58,10 @@ extern "C" {
 
 /* The game's constants, named so the tests read like the listing. */
 /* 0x96 is 150 MILLISECONDS: heldFor counts ms (effectorinput.cpp reads
- * `>= 500` as half a second), so the arm is nine frames at 60, not 150. */
+ * `>= 500` as half a second), so the arm is nine frames at 60, not 150.
+ * The wheel itself has no live hold arm (see above); the select screen's
+ * FX pager and FX3 repeat, on real slots 7/8, use this one. */
 #define EZ2_WHEEL_HOLD_ARM     9      /* frames held (150 ms) before repeat counts */
-#define EZ2_WHEEL_REP_SHORT    0xa    /* repeat counter threshold, count < 8 */
-#define EZ2_WHEEL_REP_LONG     3      /* and count >= 8 */
-/* THE RADIO WHEELS REPEAT DIFFERENTLY. inputRadioMix @0x43cf30 and its three
- * siblings (input5RadioMix @0x43dc00, input10RadioMix @0x43e8d0,
- * input14RadioMix @0x43f390) do not take the count < 8 split and do not ease:
- * their arms are a bare `f84 -= 1` / `f84 += 1` with no chart reset and no
- * angle step, the two directions are `else if` rather than two independent
- * tests, and the repeat threshold is **>= 5 with the counter RESET on the
- * step** - so after the same 150-tick arm the wheel advances every five
- * ticks rather than every tick. P2's arms carry no repeat term at all. */
-#define EZ2_WHEEL_REP_RADIO    5      /* and it resets, so: one step per 5 */
 #define EZ2_WHEEL_ACCUM_SHORT  0x14   /* turntable threshold, count < 8 */
 #define EZ2_WHEEL_ACCUM_LONG   0xa    /* and count >= 8 */
 #define EZ2_WHEEL_IDLE_PREVIEW 0x1e   /* idle ticks before the preview */
@@ -80,33 +72,27 @@ typedef struct ez2_select_wheel {
     int   prev;        /* f_bfdd8 - the cursor before the last step */
     float scroll;      /* f_c4 - entry units of 100, chases cursor*100 */
 
-    int   hold_up;     /* ticks the up control has been held (heldFor) */
-    int   hold_down;
-    int   rep_up;      /* f_c0e20 / f_c0e24 - the repeat counters */
-    int   rep_down;
     int   accum;       /* the turntable accumulator, if the caller has one */
     int   idle;        /* f_20e894 - ticks since the last step */
 } ez2_select_wheel;
 
 void ez2_select_wheel_init(ez2_select_wheel *w, int count, int cursor);
 
-/* One input tick. `up_edge`/`down_edge` are this tick's presses;
- * `up_held`/`down_held` whether the controls are down at all (the wheel
- * counts the hold itself). `accum_delta` adds to the turntable accumulator
+/* One input tick. `up_edge`/`down_edge` are this tick's presses.
+ * `accum_delta` adds to the turntable accumulator
  * (0 for a keyboard). Returns -1, 0 or +1 - how the cursor stepped - and a
  * caller that gets non-zero stops its preview and plays the move sound,
  * which is the game's own aftermath. */
 int  ez2_select_wheel_step(ez2_select_wheel *w, int up_edge, int down_edge,
-                           int up_held, int down_held, int accum_delta);
+                           int accum_delta);
 
 /* The tick a handler runs WITH THE OPTION PANEL OPEN. Every keys handler
- * wraps its step blocks AND its hold-repeat counters in `if (f_20c6bc == 0)`
- * (inputRubyMix @0x43b8d0 and the rest; CV2's @0x441fa0 has no such gate),
- * so the turntable and the keys move nothing while the panel is up - but the
- * held-for time is the input object's and keeps counting, and the handler's
- * own dwell increment sits outside the gate. Call INSTEAD of
- * ez2_select_wheel_step on such a tick. */
-void ez2_select_wheel_gated(ez2_select_wheel *w, int up_held, int down_held);
+ * wraps its step blocks in `if (f_20c6bc == 0)` (inputRubyMix @0x43b8d0 and
+ * the rest; CV2's @0x441fa0 has no such gate), so the turntable and the keys
+ * move nothing while the panel is up - but the handler's own dwell increment
+ * sits outside the gate. Call INSTEAD of ez2_select_wheel_step on such a
+ * tick. */
+void ez2_select_wheel_gated(ez2_select_wheel *w);
 
 /* THE PREVIEW DWELL'S OTHER INCREMENT. f_20e894 is bumped once by the mode's
  * handler (inside ez2_select_wheel_step / _gated) and once more on the same
