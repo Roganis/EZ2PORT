@@ -409,6 +409,45 @@ format. ez2play gained `--start NAME` (one screen alone, the "launch here"),
 `--shot-exit` and `--shot-draws`, and a theme's `text/manifest.ini` now
 restyles native-text plates (TEXT.md section 3).
 
+### 2.8 A scene behind a screen   [LANDED 2026-09-30 - SCENE-RENDERER.md, EZ2SKIN]
+
+A theme may put an **EZ2SKIN scene** - a project from the owner's
+EZ2DEMOSCENE fork, `.ez2.json` or `.ez2pack` - behind any screen but the
+test menu, in place of the screen's own background. It is the one role a
+theme ADDS rather than re-points (rule 1 still holds: the scene only
+draws; the screen's logic, timers and words are the code's):
+
+    ; themes/<theme>/screens/modeselect.ini
+    [scene.background]
+    path = scenes/menu-demo.ez2.json      ; relative to the theme's folder
+
+Keep a scene and anything it brings in the theme's `scenes/` folder
+(ez2edit's Themes panel lists them as "ez2skin scene / asset", not
+orphans). The scene hears the screen as it runs - the menu's item,
+count, position, scroll and page, its move / decide / back, the song's
+title, level, mode and tier as `{title}`-style words, the result's grade
+and score - through the channels named in SCENE-RENDERER.md.
+
+* **Players see it with `Scenes = on`** in settings.ini (default off;
+  `--scenes on` for one run - the TEST MENU's settings page does not offer
+  it yet) and the
+  scene library beside the executable (`libez2embed.so` /
+  `ez2embed.dll`, EZ2SKIN's `ez_embed`). Without either, or in faithful
+  mode, the screen draws its own background as it always did. The ranking
+  board and the name entry keep their backdrop - it carries the screen's
+  words (rule 8) - and show a scene in the widescreen side columns only.
+* **Authoring.** Record a run of the port with
+  `EZ2_SCENE_RECORD=run.ez2rec` (every screen, one file; no library
+  needed) and open it in EZ2SKIN's editor: its Game preview plays the
+  run into the scene, screen by screen, so the scene is built against
+  what the game really tells it (EZ2SKIN.md).
+* **In the composer.** ez2edit's Screen panel lists the scene as the
+  screen's first role; "+ a scene behind this screen" picks one of the
+  theme's projects, reset takes it out, and the live screen shows it
+  behind the running screen - the port's own screen, in the editor - and
+  replays to the same picture at the same frame. The composer's theme
+  shots and live screen ask for scenes whatever settings.ini says.
+
 ## 3. What else the port's own tools make interesting
 
 * **A skin editor.** `.pvi` is already parsed (`ez2/pvi.c`, `scene/skin.c`);

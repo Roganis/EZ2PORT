@@ -1,0 +1,23 @@
+# SCENE-RENDERER.md step 5: a theme's scene in the screen composer. The
+# theme holds an EZ2SKIN project (scenes/menu-demo.ez2.json, EZ2SKIN's
+# menu demo); the mode select has no scene until one is added from the
+# picker - the theme's own projects, not the game's files - which writes
+# [scene.background] into the theme's copy of the manifest; reset takes it
+# out again. No scene library needed: whether it DRAWS is step5scene_live.
+frames 3
+screen mode
+frames 3
+waitshot
+expect screen-theme-key scene.background path 0
+spot add-scene
+click
+frames 2
+spot pick-item:0
+click
+frames 3
+expect screen-theme-key scene.background path 1
+expect file-exists @THEME@/screens/modeselect.ini
+spot reset:scene.background
+click
+frames 3
+expect screen-theme-key scene.background path 0

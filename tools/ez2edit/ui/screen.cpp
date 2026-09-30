@@ -28,6 +28,9 @@
 
 #include "../core/assets.h"
 #include "../core/screens.h"
+extern "C" {
+#include "../../../scene/scenehost.h"
+}
 
 extern "C" int g_screen_relays;          /* tools/ez2play/screens.c */
 #include "../../../ez2/cfgdir.h"
@@ -185,9 +188,23 @@ void current(const ez2_screen_role *r, const Shot *s, int *x, int *y)
     }
 }
 
+/* the running screen to the frame it is on, from a fresh start: what a
+ * change the screen's watcher cannot re-lay needs - a scene is opened once,
+ * when the screen starts */
+void replay_here()
+{
+    int to = live_frame();
+    live_restart();
+    g_seek = to;
+    g_check_frame = -1;
+}
+
 bool save(const std::vector<ez2_screen_change> &ch)
 {
     char err[700];
+    bool scene = false;
+    for (const auto &c : ch)
+        scene |= !strcmp(c.section, EZ2_SCENE_SECTION);
     if (!ez2_screen_save(screens_dir().c_str(), editor().theme.c_str(), g_name.c_str(), ch.data(), (int)ch.size(),
                          err, sizeof err)) {
         say(err, true);
@@ -199,13 +216,8 @@ bool save(const std::vector<ez2_screen_change> &ch)
          * frame; whether the role moved says if it re-laid itself */
         g_check_frame = live_frame();
         g_check_relays = g_screen_relays;
-        if (!g_play) {
-            /* paused: the exact frame again, from a fresh start */
-            int to = live_frame();
-            live_restart();
-            g_seek = to;
-            g_check_frame = -1;
-        }
+        if (!g_play || scene)
+            replay_here();              /* paused, or a scene: the exact frame again */
         say("saved into the theme's screens/" + std::string(g_info.manifest));
     } else {
         say("saved into the theme's screens/" + std::string(g_info.manifest) + " - shooting it again");
@@ -528,11 +540,47 @@ std::vector<std::string> exts_of(const char *kind)
     return {};
 }
 
+bool has_ci(const char *s, const char *t)
+{
+    std::string a(s), b(t);
+    for (auto &c : a) c = (char)tolower((unsigned char)c);
+    for (auto &c : b) c = (char)tolower((unsigned char)c);
+    return a.find(b) != std::string::npos;
+}
+
 void pick_popup()
 {
     if (!ImGui::BeginPopup("##pick"))
         return;
     const ez2_screen_role *r = role(g_pick_for);
+    if (g_pick_for == EZ2_SCENE_SECTION) {
+        /* a scene: the theme's own EZ2SKIN projects, not the game's files */
+        static char files[256][512];
+        int n = ez2_screen_scene_files(editor().theme.c_str(), files, 256), shown = 0;
+        ImGui::Text("a scene behind %s: an EZ2SKIN project in the theme", g_info.name);
+        ImGui::SetNextItemWidth(420);
+        ImGui::InputTextWithHint("##pq", "filter", g_pick_q, sizeof g_pick_q);
+        spot_item("pick-filter");
+        ImGui::BeginChild("##pl", ImVec2(420, 200));
+        for (int i = 0; i < n; i++) {
+            if (g_pick_q[0] && !has_ci(files[i], g_pick_q))
+                continue;
+            if (ImGui::Selectable(files[i])) {
+                std::string v = files[i];
+                save({ { EZ2_SCENE_SECTION, "path", v.c_str() } });
+                ImGui::CloseCurrentPopup();
+            }
+            if (shown < 5)
+                spot_item(("pick-item:" + std::to_string(shown)).c_str());
+            shown++;
+        }
+        if (n == 0)
+            ImGui::TextWrapped("no .ez2.json or .ez2pack in the theme yet: save a project from "
+                               "EZ2SKIN's editor into its scenes/ folder");
+        ImGui::EndChild();
+        ImGui::EndPopup();
+        return;
+    }
     if (!r) {
         ImGui::EndPopup();
         return;
@@ -698,7 +746,29 @@ void table(const Shot *s)
         ez2_screen_reset(screens_dir().c_str(), ed.theme.c_str(), g_name.c_str(), reset_sec.c_str());
         g_gen++;
         say("the theme's values for " + reset_sec + " dropped");
+        if (reset_sec == EZ2_SCENE_SECTION && g_live && live_running())
+            replay_here();
     }
+    /* A THEME'S SCENE (SCENE-RENDERER.md): the one role a theme adds */
+    bool has_scene = false;
+    for (int i = 0; i < g_info.nroles; i++)
+        has_scene |= !strcmp(g_info.roles[i].kind, "scene");
+    if (g_info.scene_ok && !has_scene && !ed.theme.empty()) {
+        if (ImGui::SmallButton("+ a scene behind this screen")) {
+            g_pick_for = EZ2_SCENE_SECTION;
+            g_pick_q[0] = 0;
+            ImGui::OpenPopup("##pick");
+        }
+        spot_item("add-scene");
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("an EZ2SKIN project from the theme, drawn behind the screen in place of its "
+                              "background (players see it with Scenes = on)");
+        pick_popup();
+    }
+    if (has_scene && ez2_scene_library_state() == 0)
+        ImGui::TextColored(ImVec4(1, 0.7f, 0.4f, 1),
+                           "no scene library: put libez2embed (EZ2SKIN's ez_embed) beside ez2play, "
+                           "or name it in EZ2_EMBED_LIB, to see the scene");
     if (g_info.theme_has)
         ImGui::TextDisabled("theme copy: %s", g_info.theme_file);
     else

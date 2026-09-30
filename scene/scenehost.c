@@ -299,6 +299,11 @@ void ez2_scene_record(ez2_scene *s, const char *path, const char *screen)
     snprintf(s->rec_screen, sizeof s->rec_screen, "%s", screen && screen[0] ? screen : "screen");
 }
 
+int ez2_scene_library_state(void)
+{
+    return g_tried ? g_host != 0 : -1;
+}
+
 ez2_scene *ez2_scene_open_recorder(void)
 {
     /* No library, no picture: ez2_scene_draw writes the frame's line and

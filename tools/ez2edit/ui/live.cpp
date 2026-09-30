@@ -128,6 +128,10 @@ bool live_start(const std::string &name, bool themed)
     for (int i = 0; i < n; i++)
         g_args.push_back(strcmp(argv[i], "--windowed") ? argv[i] : "--fast");
     g_args.push_back("--only-themes");       /* this theme alone, not settings.ini's list */
+    if (themed && !ed.theme.empty()) {
+        g_args.push_back("--scenes");        /* the theme's scene behind its screen, as the */
+        g_args.push_back("on");              /* shots show it (core/screens.c) */
+    }
     g_args.push_back("--wide");
     g_args.push_back("0");
     g_argv.clear();
