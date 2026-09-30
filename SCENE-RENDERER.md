@@ -20,7 +20,7 @@ existing plugin pipe is not this seam) and EZ2EDIT-ROADMAP.md step 7b
 | 2. game signals | DONE 2026-09-30 (the upstream half, live channels, is local: not pushed or PR'd yet) |
 | 3. the play field as a scene | DONE 2026-09-30: the field, judgement bursts, the frame budget and the second player |
 | 4. screens and menus | DONE 2026-09-30: every screen can have a scene (ranking and name entry in their side columns), with the menu state, the outcome, the game's words and scenes switched by the screen's page |
-| 5. authoring: game preview inside EZ2DEMOSCENE | DONE 2026-09-30: recorded runs (`EZ2_SCENE_RECORD`, every screen) played back in EZ2SKIN's editor, screen by screen; ez2edit's live screen not yet |
+| 5. authoring: game preview inside EZ2DEMOSCENE | DONE 2026-09-30: recorded runs (`EZ2_SCENE_RECORD`, every screen) played back in EZ2SKIN's editor, screen by screen; ez2edit's composer adds a theme's scene and its live screen draws it behind the running screen |
 
 ## Why (the owner, 2026-09-30)
 
@@ -698,8 +698,40 @@ play screen the table's level (`PlayOpts.table_level`) and
 `scene_song_words` spells the tier one way, upper case, for every
 screen.
 
-Not done: ez2edit's live screen showing a scene inside the real screen
-(needs 21 below).
+**The scene in the real screen: ez2edit (2026-09-30, step 5 done).**
+ez2edit's Screen panel runs the port's own screens in-process (a fiber,
+EZ2EDIT-ROADMAP.md 7b), and the library draws there as it does in the
+game: the editor's target is the current canvas target, which
+`ezPlatformGLStateReset` rebinds after every render. What it took:
+
+* **The scene's clock is the screen's tick under `--fast`.** A menu is
+  paced to 60 ticks a second, so `menu_scene_draw` steps its scene 1/60 s
+  a frame when `g_pace_fast` (the editor, the shots) and by the wall
+  clock otherwise. On the wall clock, replaying to a frame - which is how
+  the editor seeks - put the scene somewhere else every time.
+* **`--scenes on|off`**, ez2play's flag over settings.ini's `Scenes`; the
+  composer's theme shots (core/screens.c, the argv golden) and live screen
+  (ui/live.cpp) pass `on`, so a theme's picture has its scene whatever the
+  author's settings say.
+* **The composer knows the role.** A theme's `[scene.background]` is the
+  screen's first role, kind `scene` (it was "ignored by the port"): "+ a
+  scene behind this screen" picks from the theme's own `.ez2.json` /
+  `.ez2pack` files, the path is kept with `/` and inside the theme's
+  folder, reset removes it, and either replays the live screen to its
+  frame (a screen opens its scene once, at its start - the manifest
+  watcher cannot re-lay it). The Themes panel lists scenes and the
+  `scenes/` folder as "ez2skin scene / asset", not orphans. A missing
+  library is said under the table (`ez2_scene_library_state`).
+* **Tests.** `ez2edit_step5scene`: the composer adds the scene, the theme
+  copy has it, reset takes it out (no library needed).
+  `ez2edit_step5scene_live`, registered when `EZ2_EMBED_LIB` is set at
+  configure time: the real mode select at frame 60 (hash 4793e697...), the
+  menu demo added - replayed to 60 with the scene behind it (7fc83251...),
+  replayed again - the same picture. Across processes too: a hand run
+  hashed the same two.
+
+MODDING.md 2.8 is the theme author's page for all of it.
+
 
 ## What the software needs, and where it lands
 
@@ -729,7 +761,7 @@ upstream is final (above), everything left lands in EZ2SKIN.
 | 18 | hot reload of a project while the game runs | - | up |
 | 19 | PARTLY (step 4: theme-relative scene paths): theme packaging: `.ez2pack`, theme-relative paths, version gate | packs are unpacked on open | fork |
 | 20 | DONE (step 5): game preview in the editor from a recorded play | - | fork |
-| 21 | editor templates laid out on the port's screens | - | fork |
+| 21 | editor templates laid out on the port's screens (not step 5's: the port's screen is seen with the scene in ez2edit's live screen) | - | fork |
 
 Order: 1, 9, 15 (backgrounds that answer the player, and drawing over
 the port), then 5-7 (the play field), then 10-11 (the game's content),

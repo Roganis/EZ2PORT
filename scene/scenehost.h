@@ -60,6 +60,10 @@ void ez2_scene_text(ez2_scene *s, unsigned id, const char *utf8);
 void       ez2_scene_record(ez2_scene *s, const char *path, const char *screen);
 ez2_scene *ez2_scene_open_recorder(void);
 
+/* Whether the scene library came up in this process: 1 it did, 0 it was
+ * tried and is missing or refused, -1 not tried yet (no scene opened). */
+int ez2_scene_library_state(void);
+
 /* Milliseconds the last ez2_scene_draw spent in the library (for the
  * spike's measurements). EZ2_SCENE_TIMES=1 logs the mean every two seconds
  * with the scene's beat and tempo; =2 also waits for the GPU around each

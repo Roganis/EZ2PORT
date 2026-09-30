@@ -601,6 +601,38 @@ if(SDL3_FOUND)
     PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
     FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window|imgui-error")
 
+  # SCENE-RENDERER.md step 5, scripted: a theme's EZ2SKIN scene in the
+  # composer (added from the theme's own projects, reset) - and, when the
+  # scene library is named at configure time (EZ2_EMBED_LIB), drawn inside
+  # the live screen and replayed to the same picture
+  foreach(t step5scene step5scene_live)
+    if(t STREQUAL "step5scene_live" AND NOT DEFINED ENV{EZ2_EMBED_LIB})
+      continue()
+    endif()
+    add_test(NAME ez2edit_${t}_clean
+             COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_${t})
+    add_test(NAME ez2edit_${t}_setup
+             COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/tests/ez2edit/scenes
+                     ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_${t}/theme/scenes)
+    set_tests_properties(ez2edit_${t}_clean ez2edit_${t}_setup PROPERTIES FIXTURES_SETUP ez2edit_${t})
+    set_tests_properties(ez2edit_${t}_setup PROPERTIES DEPENDS ez2edit_${t}_clean)
+    add_test(NAME ez2edit_${t}
+             COMMAND ez2edit --config-dir ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_${t}/cfg
+                     --theme ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_${t}/theme
+                     --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/ez2edit/${t}.ezs)
+    set(_env "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_${t}/cfg;EZ2_SKIP_IF_ABSENT=1")
+    if(t STREQUAL "step5scene_live")
+      list(APPEND _env "EZ2_EMBED_LIB=$ENV{EZ2_EMBED_LIB}")
+    endif()
+    set_tests_properties(ez2edit_${t} PROPERTIES
+      FIXTURES_REQUIRED ez2edit_${t}
+      SKIP_RETURN_CODE 77
+      TIMEOUT 600
+      ENVIRONMENT "${_env}"
+      PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
+      FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window|imgui-error")
+  endforeach()
+
   # step 8, scripted: a text plate restyled, saved, reset; a theme made,
   # carded, played, renamed while edited, a file removed, exported
   add_test(NAME ez2edit_step8_clean

@@ -138,6 +138,7 @@ int ez2play_main(int argc, char **argv)
      * stands. Every one of these has a row on the test menu's PORT SETTINGS
      * page; the flags are for a one-off run. */
     int wide = -1, bga_mode = -1, ui_mode = -1, fullscreen = -1;
+    int scenes = -1;                  /* --scenes on|off: settings.ini's Scenes */
     int pick_channel = 0;
     const char *order_arg = 0;
     int order_opt = EZ2_OPT_NONE, order_seed_set = 0;
@@ -256,6 +257,14 @@ int ez2play_main(int argc, char **argv)
                 fprintf(stderr, "ez2play: --wide takes 0 (640x480), "
                                 "1 (854x480) or 2 (1440x1080 window), "
                                 "not '%s'\n", argv[i]);
+                return 2;
+            }
+        }
+        else if (strcmp(argv[i], "--scenes") == 0 && i + 1 < argc) {
+            const char *v = argv[++i];
+            scenes = strcmp(v, "on") == 0 ? 1 : strcmp(v, "off") == 0 ? 0 : -2;
+            if (scenes == -2) {
+                fprintf(stderr, "ez2play: --scenes takes on or off, not '%s'\n", v);
                 return 2;
             }
         }
@@ -495,6 +504,8 @@ int ez2play_main(int argc, char **argv)
         g_cfg.ui_mode = ui_mode;
     if (fullscreen >= 0)
         g_cfg.fullscreen = fullscreen;
+    if (scenes >= 0)
+        g_cfg.scenes = scenes;
     if (audio_excl) {
         g_cfg.audio = EZ2_AUDIO_EXCLUSIVE;
         if (audio_excl[0])
@@ -825,6 +836,8 @@ tables_done:
               "  --wide N      0 = 640x480, 1 = 854x480 16:9 anchored, "
               "2 = 4:3 in a 1440x1080 window\n"
               "  --fullscreen / --windowed\n"
+              "  --scenes on|off  a theme's scenes behind its screens "
+              "(SCENE-RENDERER.md; Scenes= in settings.ini)\n"
               "  --text DIR    the native-text manifest (default text/ beside the "
               "executable; none = off)\n"
               "  --lang XX     text/strings.XX.ini for its words (Language= in "

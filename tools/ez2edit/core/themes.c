@@ -533,6 +533,22 @@ static void counterpart(const char *root, const char *screens_dir, const char *r
         *has = 1;
         return;
     }
+    /* EZ2SKIN scenes (SCENE-RENDERER.md): a project a screen's
+     * [scene.background] names, and the files a scene brings with it in
+     * the theme's scenes/ folder - the theme's own, standing for nothing
+     * of the game's, and not orphans */
+    if (ends_ci(low, ".ez2.json") || ends_ci(low, ".ez2pack")) {
+        snprintf(kind, kn, "ez2skin scene");
+        snprintf(stands, sn, "(a screen's [scene.background] may name)");
+        *has = 1;
+        return;
+    }
+    if (!strcmp(first, "scenes") && !is_backup(low)) {
+        snprintf(kind, kn, "ez2skin asset");
+        snprintf(stands, sn, "(a scene's own file)");
+        *has = 1;
+        return;
+    }
     if (!strcmp(low, "theme.ini") || !strcmp(low, "mod.ini")) {
         snprintf(kind, kn, "card");
         snprintf(stands, sn, "-");

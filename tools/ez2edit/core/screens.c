@@ -503,6 +503,49 @@ static int file_exists(const char *p)
     return stat(p, &st) == 0;
 }
 
+static int ends_nocase(const char *s, const char *t)
+{
+    size_t a = strlen(s), b = strlen(t);
+    return a >= b && !strcasecmp(s + a - b, t);
+}
+
+static void scene_walk(const char *theme, const char *rel, char (*out)[512], int max, int *n, int depth)
+{
+    char dir[1600];
+    DIR *d;
+    struct dirent *e;
+    snprintf(dir, sizeof dir, "%s%s%s", theme, rel[0] ? "/" : "", rel);
+    if (depth > 6 || !(d = opendir(dir)))
+        return;
+    while ((e = readdir(d)) != 0 && *n < max) {
+        char sub[512], full[2200];
+        struct stat st;
+        if (e->d_name[0] == '.')
+            continue;
+        snprintf(sub, sizeof sub, "%s%s%s", rel, rel[0] ? "/" : "", e->d_name);
+        snprintf(full, sizeof full, "%s/%s", theme, sub);
+        if (stat(full, &st) != 0)
+            continue;
+        if (S_ISDIR(st.st_mode))
+            scene_walk(theme, sub, out, max, n, depth + 1);
+        else if (ends_nocase(sub, ".ez2.json") || ends_nocase(sub, ".ez2pack"))
+            snprintf(out[(*n)++], 512, "%s", sub);
+    }
+    closedir(d);
+}
+
+static int cmp_path512(const void *a, const void *b) { return strcmp((const char *)a, (const char *)b); }
+
+int ez2_screen_scene_files(const char *theme, char (*out)[512], int max)
+{
+    int n = 0;
+    if (!theme || !theme[0] || max <= 0)
+        return 0;
+    scene_walk(theme, "", out, max, &n, 0);
+    qsort(out, (size_t)n, 512, cmp_path512);
+    return n;
+}
+
 int ez2_screen_roles(const char *screens_dir, const char *theme, const char *name, ez2_screen_info *out)
 {
     char mpath[1200];
@@ -522,7 +565,8 @@ int ez2_screen_roles(const char *screens_dir, const char *theme, const char *nam
     out->theme_has = theme && theme[0] && file_exists(out->theme_file);
     for (i = 0; i < def.n; i++)
         out->phases |= !strncmp(def.s[i].name, "phase.", 6);
-    out->roles = (ez2_screen_role *)calloc(def.n > 0 ? (size_t)def.n : 1u, sizeof *out->roles);
+    out->scene_ok = strcmp(name, "test") != 0;
+    out->roles = (ez2_screen_role *)calloc((size_t)(def.n + th.n) + 1u, sizeof *out->roles);
     for (i = 0; i < def.n; i++) {
         const sec_t *kv = &def.s[i], *tkv = ini_sec(&th, kv->name);
         ez2_screen_role *r = &out->roles[out->nroles];
@@ -593,11 +637,33 @@ int ez2_screen_roles(const char *screens_dir, const char *theme, const char *nam
         r->absolute = !strcmp(kind, "texture") && !pathish(r->role) && !out->phases;
         r->movable = !strcmp(kind, "clip") || !strcmp(kind, "texture");
     }
+    /* the theme's scene: a role the theme adds (screens.h) */
+    for (i = 0; out->scene_ok && i < th.n; i++) {
+        const char *p;
+        ez2_screen_role *r;
+        if (strcmp(th.s[i].name, EZ2_SCENE_SECTION) || ini_sec(&def, th.s[i].name))
+            continue;
+        r = &out->roles[out->nroles++];
+        snprintf(r->section, sizeof r->section, "%s", th.s[i].name);
+        snprintf(r->kind, sizeof r->kind, "scene");
+        snprintf(r->role, sizeof r->role, "%s", th.s[i].name + 6);
+        p = sec_get(&th.s[i], "path");
+        snprintf(r->path, sizeof r->path, "%s", p ? p : "");
+        snprintf(r->theme_keys, sizeof r->theme_keys, "path");
+        r->added = 1;
+        /* first in the list: it is what the screen is drawn over */
+        if (out->nroles > 1) {
+            ez2_screen_role sc = *r;
+            memmove(&out->roles[1], &out->roles[0], (size_t)(out->nroles - 1) * sizeof *out->roles);
+            out->roles[0] = sc;
+        }
+    }
     {
         char **un = (char **)malloc((size_t)(th.n ? th.n : 1) * sizeof *un);
         int nu = 0;
         for (i = 0; i < th.n; i++)
-            if (!ini_sec(&def, th.s[i].name) && strcmp(th.s[i].name, "screen"))
+            if (!ini_sec(&def, th.s[i].name) && strcmp(th.s[i].name, "screen") &&
+                !(out->scene_ok && !strcmp(th.s[i].name, EZ2_SCENE_SECTION)))
                 un[nu++] = th.s[i].name;
         qsort(un, (size_t)nu, sizeof *un, cmp_str);
         for (i = 0; i < nu; i++)
@@ -652,6 +718,29 @@ int ez2_screen_save(const char *screens_dir, const char *theme, const char *name
     for (i = 0; i < n; i++) {
         const ez2_screen_role *r = role_of(&info, ch[i].section);
         const char *k = ch[i].key, *v = ch[i].value;
+        if (!strcmp(ch[i].section, EZ2_SCENE_SECTION) && info.scene_ok) {
+            /* the theme's scene: its path alone, as the theme's own file */
+            if (strcmp(k, "path")) {
+                snprintf(err, errn, "%s: a scene has a path and nothing else", k);
+                goto fail;
+            }
+            if (v && (strstr(v, "..") || v[0] == '/' || v[0] == '\\' || (v[0] && v[1] == ':'))) {
+                snprintf(err, errn, "scene '%s': a path inside the theme's folder", v);
+                goto fail;
+            }
+            u[i].section = ch[i].section;
+            u[i].key = k;
+            if (v && v[0]) {
+                size_t j;
+                snprintf(vals[i], sizeof vals[i], "%s", v);
+                for (j = 0; vals[i][j]; j++)
+                    if (vals[i][j] == '\\') vals[i][j] = '/';
+                u[i].value = vals[i];
+            } else {
+                u[i].value = 0;
+            }
+            continue;
+        }
         if (!r) {
             snprintf(err, errn, "%s is not a role of %s (a theme may only re-point or move existing roles)",
                      ch[i].section, info.manifest);
@@ -788,6 +877,12 @@ int ez2_screen_argv(const char *play, const char *exe, const char *root, const c
     } else {
         PUT("--only-themes");           /* the picture of this theme alone, or of none */
         PUT("--fast");
+        if (theme && theme[0]) {
+            /* a theme's scene behind its screen (SCENE-RENDERER.md step 5):
+             * the theme's picture has it, whatever settings.ini says */
+            PUT("--scenes");
+            PUT("on");
+        }
     }
     for (i = 0; extra[i]; i++) {
         if (launch && !strcmp(extra[i], "--frames") && extra[i + 1]) {

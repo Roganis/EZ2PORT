@@ -899,6 +899,13 @@ child); the screens' globals are re-initialised by each run's own start
 - a screen found to keep state across runs would show as a replay that
 does not match, which none has.
 
+*Scenes (SCENE-RENDERER.md step 5, 2026-09-30):* a theme's EZ2SKIN scene
+(`[scene.background]`) is a role of the composer - the screen's first,
+added from the theme's own projects, reset like any other - and the live
+screen draws it behind the running screen. It replays to the same picture
+because the scene's clock under `--fast` is the screen's 60 Hz tick.
+Tests `ez2edit_step5scene` and, with the library, `ez2edit_step5scene_live`.
+
 ## 8. Text plates and themes
 
 * Text plates (EDITOR-ROADMAP.md step 4, TEXT.md): font, style and

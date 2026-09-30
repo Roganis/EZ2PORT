@@ -1,0 +1,48 @@
+# SCENE-RENDERER.md step 5: a theme's scene INSIDE the live screen - the
+# port's real mode select running in the editor with EZ2SKIN's menu demo
+# drawn behind it. Needs the scene library (EZ2_EMBED_LIB). Frame 60 with
+# the screen's own background, hashed; the scene added (the screen replays
+# to the same frame, a scene being opened once, at its start): a different
+# picture; replayed again to 60: the SAME picture - the scene's clock is the
+# screen's 60 Hz tick under --fast, so seeking by replay holds with a scene
+# too.
+frames 3
+screen mode
+frames 3
+waitshot
+expect live-running 1
+spot live-goto
+click
+type ctrl+a
+text 60
+type enter
+frames 5
+waitshot
+frames 1
+expect live-frame 60
+livehash
+spot add-scene
+click
+frames 2
+spot pick-item:0
+click
+frames 8
+waitshot
+frames 1
+expect screen-theme-key scene.background path 1
+expect live-frame 60
+expect live-hash-same 0
+livehash
+spot live-restart
+click
+frames 2
+spot live-goto
+click
+type ctrl+a
+text 60
+type enter
+frames 5
+waitshot
+frames 1
+expect live-frame 60
+expect live-hash-same 1

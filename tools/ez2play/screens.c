@@ -1000,7 +1000,11 @@ int menu_scene_draw(menu_scene *m)
         return 0;
     memset(&ck, 0, sizeof ck);
     ck.song_ms = -1.0;                  /* no song: the scene's own clock */
-    ck.dt_ms = m->last < 0 ? 0.0f : (float)(now - m->last);
+    /* A menu is paced to the game's 60 ticks a second, so a tick is its
+     * frame; under --fast (ez2edit's live screen, the shots) it is ONLY a
+     * tick - the wall clock would put the scene somewhere else on every
+     * replay to the same frame. */
+    ck.dt_ms = m->last < 0 ? 0.0f : g_pace_fast ? 1000.0f / 60.0f : (float)(now - m->last);
     m->last = now;
     ezGetCanvas(&cw, &ch);
     ezPushAnchor(EZ_ANCHOR_CANVAS);

@@ -60,6 +60,7 @@ typedef struct ez2_screen_role {
     char   default_x[32], default_y[32];      /* "" when the manifest has none */
     int    has_default_x, has_default_y;
     char   theme_keys[160];                   /* sorted, comma-separated */
+    int    added;                             /* the theme's own role - a scene */
 } ez2_screen_role;
 
 typedef struct ez2_screen_info {
@@ -68,7 +69,20 @@ typedef struct ez2_screen_info {
     ez2_screen_role *roles;
     int  nroles;
     char unknown[2048];                       /* theme sections that are not roles, sorted */
+    int  scene_ok;                            /* the screen draws a theme's [scene.background] */
 } ez2_screen_info;
+
+/* A THEME'S SCENE (SCENE-RENDERER.md, EZ2SKIN): the one role kind a theme
+ * ADDS rather than re-points - [scene.background], an EZ2SKIN project
+ * (.ez2.json / .ez2pack) by a path relative to the theme's folder, drawn
+ * behind the screen when scenes are on. Every screen but the test menu
+ * takes one. It shows in the roles with kind "scene" and `added` set;
+ * ez2_screen_save writes its path (kept with '/', it is the theme's file,
+ * not the game's) and ez2_screen_reset removes it. */
+#define EZ2_SCENE_SECTION "scene.background"
+/* the theme's EZ2SKIN projects (.ez2.json / .ez2pack), relative to it with
+ * '/', sorted: what a scene role may name. Returns the count (at most max). */
+int  ez2_screen_scene_files(const char *theme, char (*out)[512], int max);
 
 int  ez2_screen_roles(const char *screens_dir, const char *theme, const char *name, ez2_screen_info *out);
 void ez2_screen_info_free(ez2_screen_info *info);
