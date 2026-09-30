@@ -51,7 +51,7 @@ them. Under S1 a skin takes the whole screen, so:
 * the per-element handover and its "same information" check (proposed
   in chat) are dropped, and drawing OVER the port (need 9) is only for
   `[scene.background]`, which stays as the lighter option;
-* sounds are assets too: a skin brings its own (proposal P1 below).
+* sounds are assets too: a skin brings its own (P1 below, accepted).
 
 ## Phases
 
@@ -141,7 +141,7 @@ Needs design-space 2D layers first (D3).
 * **D4. Game component kits**: a combo counter, a judgement pop, a gauge,
   score digits, a song-wheel entry, a key panel - presets built from
   ordinary layers and the game's channels, for the common pieces.
-* **D5. Sounds** (P1): the screen's sound roles (decide, move and the
+* **D5. Sounds** (P1, accepted): the screen's sound roles (decide, move and the
   rest of its manifest's `[sound.*]`) pointed at the skin's files - the port plays them on
   its own events, so their timing stays the game's.
 * **D6. Budget warnings** (S4): the scene's cost at the port's resolution
@@ -171,7 +171,7 @@ nothing; then A2-A3 through the song select, result and ranking; then
 A4-A5 and B (the play screen, the largest); D1-D2, D4-D6 and E alongside
 as each becomes useful.
 
-## Proposals the owner may overrule
+## Proposals - ACCEPTED by the owner (2026-09-30)
 
 * **P1. Sounds come with the skin** (D5): a skin supplies the files, the
   port keeps playing them on its events. Scenes stay silent.
