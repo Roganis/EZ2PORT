@@ -518,9 +518,13 @@ is; every item is in the REACHED or CONDITIONAL table above.
   reconstructed code; who raises it decides whether the standard modes ever
   skip name entry beyond the auto-assist rule.
 - **`g_1b2efb4`** is latched on a first-stage death; where it drops again
-  is not in `src/`.
+  is not in `src/`. *(Answered 2026-10-01, decomp fb8e82e: only the
+  TitleDirector ctor clears it - the port's per-credit rules match.)*
 - **Slots 0x1d/0x1e** (mode select and channel select hold-to-repeat) are
   outside `bindButtons`' 26 entries; their physical control is unknown.
+  *(Answered 2026-10-01, decomp 87b08bd: there is none - nothing writes
+  them, so every hold-repeat reading them is dead in the original. Row 10's
+  "missing" is correct as it stands.)*
 
 ## What the coordinator re-verified directly
 

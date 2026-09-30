@@ -177,7 +177,8 @@ typedef struct ez2_lamps {
     int         blink_phase;               /* g_blinkPhase @0x37dd068 */
     int         select_phase;              /* g_37dd044, the select screen's */
     int         battle_phase;              /* BattleMode's m_f38 */
-    int         title_phase;               /* TitleDirector's m_step (m_attract == 1 arm) */
+    int         title_phase;               /* TitleDirector's m_step (+0x1658) */
+    int         title_strobe_left;         /* TitleDirector's m_strobeLeft (+0x161c) */
 } ez2_lamps;
 
 /* ---- the model ---------------------------------------------------------- */
@@ -234,13 +235,24 @@ void ez2_lamps_blink(ez2_lamps *l, int p1, int p2);
 
 /* TitleDirector::tickLamps @0x44e050 (../src/titledirector.cpp), the title's
  * own program - NOT blinkAlternateLamps, which the title never calls (only
- * modeselectupdate2.cpp:74 does). With no seat taken the sixteen lamps hold
- * one still picture: the four effector lamps lit, both rows of keys dark
- * (the step counter that would walk the chase advances only on a coin-lamp
- * strobe, and nothing in the binary ever arms one). Once a seat is taken
- * (m44dec0 from the START press, m_attract = 1) every lamp flashes on an
- * eleven-frame cycle: six frames dark, five lit. */
-void ez2_lamps_title(ez2_lamps *l, int seated);
+ * modeselectupdate2.cpp:74 does).
+ *
+ * THE BEAT. `strobe` is TitleDirector::m_strobe (+0x1618), which
+ * TitleSong::step @0x44deb0 raises once every 405.4054 ms (60000/148, a
+ * 148 BPM beat - the pump's KSongPlayerBase tick, first fired the moment the
+ * title is built; decomp dbfae60). tickLamps consumes it: the NEON (output 4)
+ * lights for eight frames, and when it goes out the step moves on.
+ *
+ * With no seat taken the step walks four pictures, two beats each: the four
+ * effector lamps, then player one's row (keys and turntable), then player
+ * two's, then all sixteen; at step 8 it wraps. `restart` is `m_restart == 1`
+ * - the first title frame with a coin in (update2 counts m_restart up while
+ * `have > 0`) - and puts the walk back to its first picture.
+ *
+ * Once a seat is taken (m44dec0 from the START press, m_attract = 1) the step
+ * moves every frame instead and every lamp flashes on an eleven-frame cycle:
+ * six frames dark, five lit. The neon keeps pulsing on the beat throughout. */
+void ez2_lamps_title(ez2_lamps *l, int seated, int strobe, int restart);
 
 /* SongSelectDirector::update2 @0x446540's blink - the SELECT screen's, and not
  * the same one: a SIXTY-tick counter with thirty on, over the three odd key

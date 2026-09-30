@@ -198,8 +198,12 @@ void ez2_lights_close(void)
 void ez2_lights_screen(int screen)   { g_screen = screen; }
 void ez2_lights_players(int p1, int p2) { g_p1 = p1; g_p2 = p2; }
 void ez2_lights_credit(int enough)   { g_credit = enough; }
-static int g_title_seated, g_sel_k[4];
+static int g_title_seated, g_title_restart, g_sel_k[4];
 void ez2_lights_title_seated(int seated) { g_title_seated = seated; }
+/* Latched until a tick consumes it: the loop's 60 Hz gate can skip a call. */
+void ez2_lights_title_restart(void) { g_title_restart = 1; }
+/* The title's beat clock - TitleDirector's pump, rebuilt with the screen. */
+static unsigned int g_title_t0, g_title_beats;
 void ez2_lights_select_keys(int p1_k2, int p1_k4, int p2_k2, int p2_k4)
 {
     g_sel_k[0] = p1_k2; g_sel_k[1] = p1_k4; g_sel_k[2] = p2_k2; g_sel_k[3] = p2_k4;
@@ -268,6 +272,15 @@ void ez2_lights_frame(int advance)
      * and undone at teardown, not re-made every tick. */
     if (g_screen != g_screen_at) {
         set_routing(g_screen);
+        /* A new title is a new TitleDirector, and its ctor starts the beat
+         * afresh (KSongPlayerBase::start zeroes the countdown, so the first
+         * step fires at once). */
+        g_title_t0      = ezTimeMs();
+        g_title_beats   = 0;
+        g_title_restart = 0;
+        /* The play screen's neon is set only on a change; whatever the last
+         * screen left on output 4 must not look like no change. */
+        g_beat_on = -1;
         if (g_screen == EZ2_LIGHTS_DARK)
             ez2_lamps_set_all(&g_lamps, 0);
         g_screen_at = g_screen;
@@ -279,13 +292,25 @@ void ez2_lights_frame(int advance)
     /* The shapes are 60 Hz frame counters - see the header - so they step only
      * on a tick. Everything else in this function runs every call. */
     switch (advance ? g_screen : -1) {
-    case EZ2_LIGHTS_TITLE:
+    case EZ2_LIGHTS_TITLE: {
         /* tickLamps then updateTitleStartLamps, titleupdate.cpp:205-206.
          * The port ran the mode select's alternate blink here: "attract
-         * mode lights are not accurate" (the owner, 2026-09-05). */
-        ez2_lamps_title(&g_lamps, g_title_seated);
+         * mode lights are not accurate" (the owner, 2026-09-05).
+         *
+         * TitleSong::step @0x44deb0 raises m_strobe every 405.4054 ms on the
+         * pump thread; tickLamps sees at most one raise a frame however many
+         * beats landed in between. Beat k is due at k * 60000/148 ms. */
+        unsigned int due = (unsigned int)((double)(ezTimeMs() - g_title_t0) *
+                                          148.0 / 60000.0) + 1;
+        int strobe = due > g_title_beats;
+
+        if (strobe)
+            g_title_beats = due;
+        ez2_lamps_title(&g_lamps, g_title_seated, strobe, g_title_restart);
+        g_title_restart = 0;
         ez2_lamps_start(&g_lamps, g_credit, g_p1, g_p2);
         break;
+    }
     case EZ2_LIGHTS_MODESELECT:
         ez2_lamps_blink(&g_lamps, g_p1, g_p2);
         ez2_lamps_start(&g_lamps, g_credit, g_p1, g_p2);

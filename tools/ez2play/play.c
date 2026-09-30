@@ -2686,7 +2686,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
 
     /* WHEN THE STAGE IS OVER: when the player's walk runs off the end of
      * the chart (drainQueue @0x40fd70 drops the playing flag, update2
-     * @0x4249e0 reads it back as `notify->v27() == 0` and calls m424830,
+     * @0x4249e0 reads it back as `notify->playState() == 0` and calls m424830,
      * which orders the 26-tick fade @0x450420 and nothing else - no tail,
      * no held-key gate; SCREEN-AUDIT.md 5.3). The end is the last record -
      * its START: the walk applies a record at its own tick, and a long

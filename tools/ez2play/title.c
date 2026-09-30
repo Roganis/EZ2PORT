@@ -510,6 +510,7 @@ int run_title(const char *root, const char *exe, const char *shot,
     Fade fd;
     int frames = 0, go = 0, go_frame = 0;
     int seat[2] = { 0, 0 };           /* findListA(0/1): who START has seated */
+    int coin_frames = 0;              /* m_restart - frames with a coin in */
     /* --title-probe's tally: how the frame's luminance moved. */
     int luma_prev = -1, luma_min = 256, luma_max = -1;
     int luma_jumps = 0, luma_read = 0;
@@ -664,6 +665,10 @@ int run_title(const char *root, const char *exe, const char *shot,
         int nev, k;
 
         ez2_lights_title_seated(seat[0] || seat[1]);
+        /* update2 counts m_restart up while `have > 0` and tickLamps restarts
+         * the lamp walk on its first frame (src/titledirector.cpp). */
+        if (g_credit.have > 0 && ++coin_frames == 1)
+            ez2_lights_title_restart();
         lights_frame(EZ2_LIGHTS_TITLE, 0);
         if (go && outro && ez2_bga_clip_frames(outro) > 0) {
             int n = ez2_bga_clip_frames(outro);
