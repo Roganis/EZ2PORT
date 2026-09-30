@@ -280,14 +280,23 @@ Proven:
    `video/11alegend/11alegend.spv` - absent from the Documents game tree.
    Both pass against `/path/to/Final EX`, which has it.
 
-Found, to fix in EZ2DEMOSCENE:
+Found and fixed in EZ2DEMOSCENE (`cbd09c7` on `spike/ez-embed`):
 
-* **`retro_up.wgsl` does not compile on desktop GL.** It samples a
-  `texture_depth_2d` with `textureSampleLevel` (because WebGL2 cannot
-  `textureLoad` depth); naga's desktop GLSL turns that into
-  `textureLod(sampler2DShadow, vec2, int)`, which Mesa rejects. Only the
-  retro-resolution look uses it (PSX / N64 / Saturn / Quake / Mode 7
-  presets). Fix: on a non-ES GL backend, load the texel instead.
+* **`retro_up.wgsl` did not compile on GL.** It sampled a
+  `texture_depth_2d` with a plain sampler; naga writes every depth texture
+  as a GLSL `sampler2DShadow`, so that became
+  `textureLod(sampler2DShadow, vec2, ..)`, which no GL or GLES compiler
+  takes. The retro-resolution presets (PSX / N64 / Saturn / Quake / Mode 7)
+  fell back to the BGA here. The depth is now bound as an unfilterable
+  float texture; PSX Crypt and Mode 7 Circuit draw in the port (0.77 ms),
+  and every retro preset matches its golden image on llvmpipe's GL.
+* Its shader test now compiles the GLSL (ES 3.00 and desktop 3.30) with
+  glslangValidator when installed, which also caught `logo.wgsl`'s `gl`
+  coming out as the reserved `gl_1`.
+* Not ours, noted: on llvmpipe's GL six non-retro presets differ from the
+  (Vulkan) goldens - Vector Valley and C64 Title (its backdrop), Stormy
+  Lake, Lava World, Sunbeam Peaks, Club Spotlights. Before the fix the GL
+  run could not start at all, so there is no before to compare with.
 
 ## Steps
 
