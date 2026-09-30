@@ -520,8 +520,10 @@ int ez2play_main(int argc, char **argv)
     if (getenv("EZ2_TRACE_SCENES") && ez2_scenetrace_open(getenv("EZ2_TRACE_SCENES")))
         printf("scene trace: %s\n", getenv("EZ2_TRACE_SCENES"));
     /* THEMES (ez2/theme.h, MODDING.md section 5): --theme DIR, repeatable,
-     * first wins; then `Themes = a;b` from settings.ini, each a folder under
-     * the config directory's themes/ (beside songs/); then THE HD PACK, last
+     * first wins; then `Themes = a,b` from settings.ini (commas:
+     * ez2/portcfg.c cuts a line at its first ';' as a comment, so `a;b`
+     * plays `a` alone), each a folder under the config directory's
+     * themes/ (beside songs/); then THE HD PACK, last
      * - --hd DIR, else `hd/` beside the executable when it exists
      * (UPSCALING.md route C; tools/hdpack.py builds one). A theme only ever
      * overlays the game tree, and never in faithful mode (decision 2), where

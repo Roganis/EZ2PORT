@@ -463,7 +463,7 @@ finally the game's own file, so an empty theme is the original. A theme never
 changes a mode's `.gds`, a chart, an `.ini` or a timer - those are the game.
 
 Themes live beside the port's `songs/` folder, in `themes/<name>/` under the
-config directory (`~/.config/ez2port/`), and `Themes = a;b` in `settings.ini`
+config directory (`~/.config/ez2port/`), and `Themes = a,b` in `settings.ini`
 enables them in order, earlier winning. `--theme DIR` adds one for a run. The
 HD pack is the last theme in the list, so a theme's art beats the pack's
 upscale. `EZ2_TRACE_THEME=1` prints every file a theme takes over. Faithful

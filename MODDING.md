@@ -91,7 +91,7 @@ Built as `ez2/theme.[ch]`: an ordered list of theme folders over the game
 root, asked first by `ez2_vfs_resolve` for any path under the root whose
 extension is a theme's to replace (decision 1's list), and walked by the
 platform's texture and movie lookups with the pack's `.dds` / `.abm`
-spellings per theme. `--theme DIR`, `Themes = a;b` in settings.ini
+spellings per theme. `--theme DIR`, `Themes = a,b` in settings.ini
 (`<config>/themes/<name>`), the HD pack appended last; nothing registered
 in faithful mode; `EZ2_TRACE_THEME=1` logs every redirect;
 tests/test_theme.c. A theme may carry a clip as `NAME.str.json` /
