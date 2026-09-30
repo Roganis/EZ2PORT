@@ -1364,6 +1364,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             msc_go = go;
             /* 13 entries: 5KeyMix .. CV2Mix (Andromeda is not in the table) */
             menu_scene_menu(msc, cur, EZ2_MODE_CV2 + 1, (float)cur);
+            menu_scene_signal(msc, EZS_SIG_MENU_PAGE, (float)page);
         }
         ezBeginFrame();
         fill_screen(0xff101018);

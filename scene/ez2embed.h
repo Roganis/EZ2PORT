@@ -117,7 +117,8 @@ enum {
     EZS_SIG_MENU_ITEM     = 64,     /* the selected entry, from 0 */
     EZS_SIG_MENU_COUNT    = 65,     /* how many entries */
     EZS_SIG_MENU_POSITION = 66,     /* the selection across the list, 0..1 */
-    EZS_SIG_MENU_SCROLL   = 67      /* the wheel's own position in entries */
+    EZS_SIG_MENU_SCROLL   = 67,     /* the wheel's own position in entries */
+    EZS_SIG_MENU_PAGE     = 68      /* the screen's page: a scene's timeline can follow it */
 };
 enum {
     EZS_HIT_MENU_MOVE   = 32,

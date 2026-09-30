@@ -19,7 +19,7 @@ existing plugin pipe is not this seam) and EZ2EDIT-ROADMAP.md step 7b
 | 1. the spike: one scene behind the play screen | DONE 2026-09-30 on Linux and on Windows through wine, but the cabinet run (results below) |
 | 2. game signals | DONE 2026-09-30 (the upstream half, live channels, is local: not pushed or PR'd yet) |
 | 3. the play field as a scene | DONE 2026-09-30: the field, judgement bursts, the frame budget and the second player |
-| 4. screens and menus | IN PROGRESS: scenes behind title, mode select, song select, result and the manifest screens, with the menu state, the outcome and the game's words (2026-09-30); left: scenes switched by game state, ranking and name entry |
+| 4. screens and menus | DONE 2026-09-30: every screen can have a scene (ranking and name entry in their side columns), with the menu state, the outcome, the game's words and scenes switched by the screen's page |
 | 5. authoring: game preview inside EZ2DEMOSCENE | not started |
 
 ## Why (the owner, 2026-09-30)
@@ -608,8 +608,33 @@ channels. The shots show the mode list and the song wheel over the scene.
   tier; live on a result screen (a session cut short by `--frames`: grade
   F, score 0000000 - the words and digits as sent).
 
-**Left in step 4:** scenes switched by game state within a screen (need
-13); the ranking and name entry screens.
+**Scenes switched by game state (need 13, 2026-09-30).** In EZ2SKIN a
+project's timeline can FOLLOW a live value channel instead of the beat
+(`Sequence::follow`, the timeline panel's "Plays by"): the clip playing
+is the one the channel's value names, and a change brings the new clip in
+with its own authored transition, timed from the change - the entering
+scene's loop, and a one-shot ramp in it, start there. It stays a pure
+function of the moment: channel frames carry each channel's previous
+value and the seconds since it changed. The port sends `Menu page`
+(`EZS_SIG_MENU_PAGE`, 68): the song select's wheel 0 or difficulty page 1,
+the mode select's page 0..4. EZ2SKIN's `select-demo.ez2.json` follows it:
+Neon Arena on the wheel, an iris onto Synth Sunset for the difficulty
+page, a wipe back. Its GPU test: wheel vs difficulty page 88.2, mid-iris
+differs from both (50.1 / 45.6). Live, scripted: key 1 opens the
+difficulty page and the scene behind it has become Synth Sunset under the
+port's difficulty panel and ranking.
+
+**The ranking board and the name entry (2026-09-30)** differ on purpose:
+their backdrops ARE their layouts and carry the screen's words ("PROFILE
+/ PLEASE ENTER YOUR NAME" is in the movie's frames). Replacing them would
+drop an instruction, which a theme may not do (MODDING.md rule 8). So
+there the scene takes only the widescreen SIDE COLUMNS: it is drawn
+first, the backdrop keeps its native place in the middle with its words,
+and the scaled copy the port fills the columns with is skipped. At 4:3
+there are no columns and the scene is not seen. Shot at `--wide 1` on the
+name entry (`--start name`): the columns show the scene, the middle the
+movie and its words.
+check.sh 107/107 native, 103/103 under wine.
 
 ### 5. Authoring
 
@@ -635,10 +660,10 @@ upstream is final (above), everything left lands in EZ2SKIN.
 | 7 | PARTLY (step 3: the field is a box a layer places; upstream: screen projection and logos that follow 3D layers): 2D layers in the port's design space and widescreen anchors | only logos snap to the screen | fork |
 | 8 | DONE (step 3): two players / two fields | - | fork |
 | 9 | transparent output, so a scene can draw OVER the port | the final pass writes alpha 1.0 (post.wgsl) | up |
-| 10 | PARTLY (upstream's numbers in text: a `{0}` value links to a live channel; with the link's `exact` option (EZ2SKIN 928bd5e) it shows the count the game sent on that frame - measured by ez_game's combo_digits test, where the eased link lagged 11 frames and a break counted down for 86; strings from the game do not yet): text bound to host strings and number formats (title, score, combo) - words from the game, never the theme | fixed `text: String` | up: variables; fork: the game's |
+| 10 | DONE (step 4: `{title}` etc. filled from the game's words; upstream's numbers in text: a `{0}` value links to a live channel; with the link's `exact` option (EZ2SKIN 928bd5e) it shows the count the game sent on that frame - measured by ez_game's combo_digits test, where the eased link lagged 11 frames and a break counted down for 86; strings from the game do not yet): text bound to host strings and number formats (title, score, combo) - words from the game, never the theme | fixed `text: String` | up: variables; fork: the game's |
 | 11 | PARTLY (upstream's GIF and video textures, from files): image slots the host fills (jacket, the live BGA frame, card art) | `UserTexture` is a file path | up: run-time images; fork: GL textures |
 | 12 | the game's formats (.abm, .dds, fonts) through the theme overlay | png/jpeg/bmp/gif/tga/hdr | fork (or via 11) |
-| 13 | scenes switched by game state, transitions on an event | timeline clips by beat count | fork |
+| 13 | DONE (step 4): scenes switched by game state, transitions on an event | timeline clips by beat count | fork |
 | 14 | DONE (step 4, but flow timers): menu state as signals (selection, wheel scroll, flow timers) | - | fork |
 | 15 | DONE (step 2): `set_signal` / `hit` wired to 1-3, ids shared with ez2embed.h | no-ops | fork |
 | 16 | PARTLY (upstream's lazy pipelines: the library opens in 19 ms; a scene's own pipelines still compile on its first frames, in the ready count): pre-warming: open and bake during loading screens | ~200 ms open; bakes run live | fork |
