@@ -412,7 +412,7 @@ if(SDL3_FOUND)
     tools/ez2edit/ui/timeline.cpp tools/ez2edit/ui/props.cpp
     tools/ez2edit/ui/edits.cpp tools/ez2edit/ui/script.cpp
     tools/ez2edit/ui/textures.cpp tools/ez2edit/ui/scene.cpp
-    tools/ez2edit/ui/tree.cpp tools/ez2edit/ui/asset.cpp)
+    tools/ez2edit/ui/tree.cpp tools/ez2edit/ui/asset.cpp tools/ez2edit/ui/screen.cpp)
   target_link_libraries(ez2edit PRIVATE ez2editcore ez2scene ez2platform_gl ez2core imgui m)
   if(FFMPEG_FOUND)
     target_link_libraries(ez2edit PRIVATE ez2media)
@@ -557,6 +557,23 @@ if(SDL3_FOUND)
     SKIP_RETURN_CODE 77
     TIMEOUT 300
     ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step6/cfg;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window|imgui-error")
+
+  # step 7a, scripted: the screen composer on the title - shot by a child
+  # ez2play, a role dragged, nudged, typed, re-pointed, anchored, reset
+  add_test(NAME ez2edit_step7_clean
+           COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step7)
+  set_tests_properties(ez2edit_step7_clean PROPERTIES FIXTURES_SETUP ez2edit_step7)
+  add_test(NAME ez2edit_step7
+           COMMAND ez2edit --config-dir ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step7/cfg
+                   --theme ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step7/theme
+                   --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/ez2edit/step7.ezs)
+  set_tests_properties(ez2edit_step7 PROPERTIES
+    FIXTURES_REQUIRED ez2edit_step7
+    SKIP_RETURN_CODE 77
+    TIMEOUT 600
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step7/cfg;EZ2_SKIP_IF_ABSENT=1"
     PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
     FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window|imgui-error")
 
@@ -864,7 +881,7 @@ add_library(ez2editcore STATIC tools/ez2edit/core/tween.c tools/ez2edit/core/pro
                         tools/ez2edit/core/edit.c tools/ez2edit/core/io.c
                         tools/ez2edit/core/picture.c tools/ez2edit/core/doc_scene.c
                         tools/ez2edit/core/tree.c tools/ez2edit/core/zip.c
-                        tools/ez2edit/core/assets.c)
+                        tools/ez2edit/core/assets.c tools/ez2edit/core/screens.c)
 # SDL for PNGs (SDL_SavePNG, 3.4) and for running ffmpeg on a movie import
 target_link_libraries(ez2editcore PUBLIC ez2core SDL3::SDL3 m)
 # a dropped PNG / JPEG / video frame is read through ffmpeg when the build has it
@@ -980,6 +997,22 @@ if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
     ENVIRONMENT "EZ2_SKIP_IF_ABSENT=1"
     PASS_REGULAR_EXPRESSION "PASSED"
     FAIL_REGULAR_EXPRESSION "FAILED|FAIL")
+endif()
+
+# Step 7a: the screen composer's model (core/screens.c) is
+# tools/editor/screens.py's rules in C: roles, the theme copy's writes byte
+# for byte, the ez2play command lines, and a real shot's hit boxes.
+add_executable(test_screens tests/test_screens.c)
+target_link_libraries(test_screens PRIVATE ez2editcore)
+if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
+  add_test(NAME editor_screens
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_screens.py
+                   $<TARGET_FILE:test_screens> $<TARGET_FILE:ez2play>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/screens ${CMAKE_CURRENT_BINARY_DIR}/test_screens_scratch)
+  set_tests_properties(editor_screens PROPERTIES
+    TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "PASSED"
+    FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 endif()
 
 # THE JSON EDIT FORM'S ACCEPTANCE TEST IS THE SAME SWEEP WITH THE TEXT FORM IN

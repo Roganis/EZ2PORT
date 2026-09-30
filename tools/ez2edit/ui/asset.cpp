@@ -719,6 +719,7 @@ void assets_drop(const std::vector<std::string> &files)
     }
 }
 
+int assets_fit() { return g_fit; }
 int assets_playing() { return g_s.sound && ezSoundPlaying(g_s.sound); }
 int assets_run_frames() { return (int)g_s.run.size(); }
 
