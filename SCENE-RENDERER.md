@@ -48,7 +48,8 @@ that the game logic sits behind.
    theme, draws exactly as today: nothing is loaded and no GL call is
    added (see step 1's results for how that was checked).
 4. **The port stays C-only to build.** No cargo in CMake. The library is
-   built by the EZ2DEMOSCENE workspace, with its own toolchain and CI.
+   built by the EZ2SKIN workspace (the fork, below), with its own
+   toolchain.
 
 The one rule that bends is MODDING.md rule 3 (the runtime format is the
 original's): a scene is an `.ez2.json` project, which the cabinet's
@@ -96,13 +97,32 @@ everything they already cover. (Owner decision O1.)
     |  an EzTexture the port owns  --ezDrawTex-->  the screen             |
     +---------------------------------------------------------------------+
 
-### The library: `crates/ez_embed` in the EZ2DEMOSCENE workspace
+### Where the Rust side lives: EZ2SKIN, a fork that tracks upstream
 
-A `cdylib` beside ez_core/ez_render (branch `spike/ez-embed` of the
-clone at `../demoscene`). It lives THERE, not in the port,
-because it depends on ez_render's internals and must move with them, and
-because that repo already has the toolchain, the CI and the release
-archives. The port carries only the C header and the loader.
+(The owner, 2026-09-30.) Serving a rhythm game would specialise
+EZ2DEMOSCENE and pull it off its aim - a tool for seamless loops, where a
+loop is a pure function of its phase - so the skin work lives in a fork:
+**`Roganis/EZ2SKIN`** (private), cloned at `../ez2skin` with two remotes,
+`origin` = EZ2SKIN and `upstream` = EZ2DEMOSCENE. Upstream is merged in
+whenever it gains something; every new effect there is skin material.
+
+Two rules keep that merge cheap (EZ2SKIN.md in the fork):
+
+1. **EZ2-specific code lives in NEW crates in the fork** (`ez_embed` now;
+   the game's vocabulary, play-field layouts and editor panels later).
+2. **A change the core needs is made generic and sent upstream first.**
+   `renderer.rs`, `scene.rs` and the inspector are upstream's busiest
+   files; a fork-only edit in them conflicts on every merge.
+
+The table under "What the software needs" says which side each need
+lands on. GitHub Actions is off on the fork: upstream's workflows
+publish (Pages, releases, the Android build).
+
+### The library: `crates/ez_embed` in EZ2SKIN
+
+A `cdylib` beside ez_core/ez_render. It lives in the fork, not in the
+port, because it depends on ez_render's internals and must move with
+them. The port carries only the C header and the loader.
 
 Output name `ez2embed` (`libez2embed.so`, `ez2embed.dll` - not
 `ez2scene`, which is already the port's CMake library of the BGA
@@ -280,7 +300,7 @@ Proven:
    `video/11alegend/11alegend.spv` - absent from the Documents game tree.
    Both pass against `/path/to/Final EX`, which has it.
 
-Found and fixed in EZ2DEMOSCENE (`cbd09c7` on `spike/ez-embed`):
+Found and fixed (EZ2DEMOSCENE PR #17, and in EZ2SKIN's main):
 
 * **`retro_up.wgsl` did not compile on GL.** It sampled a
   `texture_depth_2d` with a plain sampler; naga writes every depth texture
@@ -311,7 +331,7 @@ play, fixed tempo.
 
 Build:
 
-* EZ2DEMOSCENE: `crates/ez_embed` with `host_new`, `host_free`,
+* EZ2SKIN (then still a branch of EZ2DEMOSCENE): `crates/ez_embed` with `host_new`, `host_free`,
   `scene_open` (a project file or a preset name), `set_clock`, `render`,
   `last_error`. No signals yet.
 * Port: `scene/ez2embed.h` (the ABI), `scene/scenehost.[ch]` (dlopen /
@@ -365,6 +385,39 @@ EZ2DEMOSCENE's editor previews the Game sources from a recorded play
 so a skin is built without launching the game. ez2edit's live screen
 (EZ2EDIT-ROADMAP.md 7b) shows the result in the real screen.
 
+## What the software needs, and where it lands
+
+Everything steps 2-5 need from the Rust side, in the order it pays. "Up"
+= made generic and sent to EZ2DEMOSCENE; "fork" = EZ2SKIN only.
+
+| # | need | today | side |
+|---|---|---|---|
+| 1 | game signals as sources (combo, gauge, rate, progress, lanes held; KOOL..FAIL, presses, milestones, clear/fail) in the `~` panel and Drive nodes | `AudioSource` + a fixed 5-entry `HitKind` | up: named live channels; fork: the game's names |
+| 2 | hits and values carrying a lane / player index, readable per copy | none | fork |
+| 3 | live input rather than a pre-analysed envelope | the live-mic preview only | up |
+| 4 | time outside the loop: elapsed time, one-shot fades | loop phase; `FullTrack` for music only | fork |
+| 5 | a copy layout placed by the host each frame (notes, beams, bursts) | 13 layouts, all self-computed | fork |
+| 6 | long notes: shapes between two points per copy | ribbons/arcs come close | fork |
+| 7 | 2D layers in the port's design space and widescreen anchors | only logos snap to the screen | fork |
+| 8 | two players / two fields | - | fork |
+| 9 | transparent output, so a scene can draw OVER the port | the final pass writes alpha 1.0 (post.wgsl) | up |
+| 10 | text bound to host strings and number formats (title, score, combo) - words from the game, never the theme | fixed `text: String` | up: variables; fork: the game's |
+| 11 | image slots the host fills (jacket, the live BGA frame, card art) | `UserTexture` is a file path | up: run-time images; fork: GL textures |
+| 12 | the game's formats (.abm, .dds, fonts) through the theme overlay | png/jpeg/bmp/gif/tga/hdr | fork (or via 11) |
+| 13 | scenes switched by game state, transitions on an event | timeline clips by beat count | fork |
+| 14 | menu state as signals (selection, wheel scroll, flow timers) | - | fork |
+| 15 | `set_signal` / `hit` wired to 1-3, ids shared with ez2embed.h | no-ops | fork |
+| 16 | pre-warming: open and bake during loading screens | ~200 ms open; bakes run live | fork |
+| 17 | a frame budget with levers | measured only (EZ2_SCENE_TIMES) | fork |
+| 18 | hot reload of a project while the game runs | - | up |
+| 19 | theme packaging: `.ez2pack`, theme-relative paths, version gate | packs are unpacked on open | fork |
+| 20 | game preview in the editor from a recorded play | - | fork |
+| 21 | editor templates laid out on the port's screens | - | fork |
+
+Order: 1, 9, 15 (backgrounds that answer the player, and drawing over
+the port), then 5-7 (the play field), then 10-11 (the game's content),
+then 13-14 (menus).
+
 ## Risks
 
 * **wgpu on a borrowed GL 3.3 core context** is the unproven part; hence
@@ -372,7 +425,7 @@ so a skin is built without launching the game. ez2edit's live screen
 * **The cabinet's GPU is unknown.** Raymarched backgrounds, clouds and
   screen-space reflections may not hold the display rate there; the
   renderer's half-resolution backgrounds and the budget are the levers.
-* **Two editors.** Scenes are authored in EZ2DEMOSCENE (egui, Rust),
+* **Two editors.** Scenes are authored in EZ2SKIN's editor (egui, Rust),
   clips in ez2edit (ImGui, C). Step 5 keeps them from drifting apart by
   sharing recorded plays, not code.
 * **Binary size.** wgpu + naga add several MB to the optional library;
@@ -382,8 +435,9 @@ so a skin is built without launching the game. ez2edit's live screen
 
 * **O1** Scenes as a new theme file kind (`.ez2.json` / `.ez2pack`),
   an exception to MODDING.md rule 3. (Proposed: yes.)
-* **O2** The library lives in the EZ2DEMOSCENE repo as `crates/ez_embed`,
-  shipped with its releases. (Proposed: yes. The spike built it there,
-  unpushed.)
+* **O2** DECIDED 2026-09-30: not in EZ2DEMOSCENE - in the fork
+  `Roganis/EZ2SKIN` (see "Where the Rust side lives"). The retro shader
+  fix went upstream on its own (PR #17); PR #16, which carried both, is
+  closed.
 * **O3** Scenes off unless `settings.ini` says `Scenes=1`, even when a
   theme names one. (Proposed: yes, because of the GPU-hang risk.)
