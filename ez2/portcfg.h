@@ -101,7 +101,7 @@ typedef struct ez2_portcfg {
     /* `Language = en`: which text/strings.<lang>.ini overrides the native
      * text's strings (ez2/textspec.h). Empty = the originals. */
     char language[16];
-    /* `Themes = name;name`: the enabled themes, in order, each a folder under
+    /* `Themes = name,name`: the enabled themes, in order, each a folder under
      * the config directory's `themes/` (ez2/theme.h; MODDING.md section 5).
      * Earlier wins. Empty = none, and the game tree is what draws. */
     char themes[256];
