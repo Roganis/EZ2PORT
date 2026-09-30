@@ -79,6 +79,10 @@ int ez2_tween_set_linear(ez2_str_layer *L, int pose);
 /* Zero its delta's tweened channels (a HOLD); a pose with no delta is left
  * as it is - it already holds. */
 int ez2_tween_set_hold(ez2_str_layer *L, int pose);
+/* The delta paired with `pose`, a zero one (a HOLD, cell still) added when
+ * it has none - for an edit that needs one, a cell animation. The index of
+ * the delta, or -1. */
+int ez2_tween_ensure_delta(ez2_str_layer *L, int pose);
 
 /* A new pose at `frame` carrying exactly what the layer shows there, and a
  * copy of the delta in force, so playback does not change (a ping-pong
@@ -102,6 +106,17 @@ int ez2_tween_move_pose(ez2_str_layer *L, int pose, int frame);
  * when there is no next pose. Rounds positions, corners, colour and angle
  * to whole units as the browser editor did. */
 int ez2_tween_ease(ez2_str_layer *L, int pose, int pieces);
+
+/* AN EDIT OF A POSE'S VALUES (its position, corners, colour, angle, uv):
+ * begin notes which of it and the pose before it are LINEAR, end
+ * re-derives exactly those - their segments end at the changed pose. End
+ * may be called on every step of a drag; the record is by frame, so it
+ * holds while other keys are inserted or removed. */
+typedef struct ez2_tween_edit {
+    int self_frame, prev_frame;         /* -1 when not LINEAR before the edit */
+} ez2_tween_edit;
+void ez2_tween_edit_begin(const ez2_str_layer *L, int pose, ez2_tween_edit *e);
+void ez2_tween_edit_end(ez2_str_layer *L, const ez2_tween_edit *e);
 
 #ifdef __cplusplus
 }

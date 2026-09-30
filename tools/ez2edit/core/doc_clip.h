@@ -23,6 +23,7 @@
 #include <stddef.h>
 
 #include "../../../ez2/str.h"
+#include "cmd.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -39,7 +40,8 @@ typedef struct ez2_doc_clip {
     int   frames;               /* the last key's frame (ez2_bga_clip_frames) */
     int   period;               /* a loop's length (ez2_bga_clip_period) */
     int   fps;                  /* the clip's own - read, not assumed */
-    int   dirty;
+    int   dirty;                /* the revision is not the one saved (cmd.h) */
+    ez2_cmd_stack cmd;          /* its undo stack */
 } ez2_doc_clip;
 
 /* Open `path` (see above) against the game `root` ("" for none). Returns 1,
@@ -50,6 +52,19 @@ int  ez2_doc_clip_open(ez2_doc_clip *d, const char *root, const char *path,
  * unchanged cells kept). Returns 0 and leaves the old player when it cannot. */
 int  ez2_doc_clip_refresh(ez2_doc_clip *d);
 void ez2_doc_clip_close(ez2_doc_clip *d);
+
+/* AN EDIT: begin (the undo copy), change `str` - with core/tween.h,
+ * core/edit.h or by hand - calling `changed` whenever the picture should
+ * follow (every step of a drag), then end (the command filed, or dropped
+ * when nothing changed). cancel puts `str` back as it was at begin. */
+void ez2_doc_clip_begin(ez2_doc_clip *d, const char *label);
+void ez2_doc_clip_changed(ez2_doc_clip *d);
+int  ez2_doc_clip_end(ez2_doc_clip *d);
+void ez2_doc_clip_cancel(ez2_doc_clip *d);
+int  ez2_doc_clip_undo(ez2_doc_clip *d);
+int  ez2_doc_clip_redo(ez2_doc_clip *d);
+/* after a successful ez2_io_save */
+void ez2_doc_clip_saved(ez2_doc_clip *d);
 
 /* The label a tab shows: the file name, "*" when dirty. */
 const char *ez2_doc_clip_name(const ez2_doc_clip *d);

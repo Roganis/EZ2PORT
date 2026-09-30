@@ -21,7 +21,7 @@ parity with; its status table stays the record of the browser editor.
 | P. port-side prerequisites (P1-P6) | DONE 2026-09-29 (tests/test_canvastarget.c, test_clipmem.c, test_tween.c, test_abm.c) |
 | 0. the shell | DONE 2026-09-29 but the UI font and the Windows shortcut (tests: editor_project, ez2edit_shell) |
 | 1. clip viewer | DONE 2026-09-29 (tests: editor_docclip, ez2edit_viewer; the 60 s title-loop run by hand) |
-| 2. clip editing, parity with clip.html | TODO |
+| 2. clip editing, parity with clip.html | DONE 2026-09-29 (tests: editor_edits, ez2edit_step2) |
 | 3. textures and drops | TODO |
 | 4. scene mode | TODO |
 | 5. the game tree | TODO |
@@ -434,6 +434,61 @@ delete, paste, reorder), apply then undo gives the original bytes, and
 redo gives the edited bytes; Save then re-open gives the same document.
 And by hand, the owner's own clip-editing session with the browser editor
 closed.
+
+*As built (2026-09-29):* the core - `core/cmd.[ch]` (the undo stack:
+every command keeps the document as it was, so undo IS the original
+bytes; a drag is one command; an edit that changes nothing is not filed;
+dirty is a revision number, so undoing to the saved state is clean),
+`core/edit.[ch]` (layers add / duplicate / delete / move - layer 0, the
+clear colour, stays first - and a key on the clipboard: an
+`ez2edit-key linear=N` line then a one-layer clip in the JSON form, the
+texture found by name in the layer it lands in), `core/io.[ch]` (Save:
+`<theme>/<game path>.json`, three rotating backups, read back and
+compared; a theme that also holds the binary gets it rewritten, since the
+resolver plays the binary first; Export: the `.str`, never over a binary
+it was read from outside the tree; drafts under `<config>/ez2edit/
+drafts/`, offered back when newer than the file), the tween bracket
+(`ez2_tween_edit_begin/end`) and `ez2_tween_ensure_delta`. The panels:
+`ui/edits.cpp` (every edit bracketed; a field or drag that spans frames
+stays one command until nothing is held; Ctrl+Z / Y / C / V / S / E,
+Delete; the unsaved-clip confirmations on close and quit - the window's
+close button included, through SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE; the
+draft offer; hide / solo drawn from a copy whose hidden layers keep their
+keys with every corner at zero, so the clip still ends where it ends; the
+screens that name the clip, from `screens/*.ini` beside the executable,
+and ez2play launched on one - SIGTERM then SIGKILL), the Preview (drag to
+move the key in force - Shift every key of the layer, Ctrl sub-pixel -
+snapping to the canvas edges and centre and the other visible layers'
+edges with guides, Alt off; corner handles scale about the centre; a
+rotation handle about the engine's pivot; the wheel on the selected
+sprite turns by 16; arrows nudge by 1, Shift 10, while the Preview has
+the focus; onion skin), the Timeline (select / Ctrl-toggle / Shift-add,
+box select, drag keys in time as one command, double-click or
+Shift+click adds a key carrying the row's state, labels drag to reorder,
+the eye and solo toggles, right-click add / duplicate / move / delete)
+and Properties (every field the reference editor has; the cell animation
+lives on the delta and makes one when set).
+*`ez2edit --script FILE`* (step 9's, early): actions as real ImGui input
+- pointer by window, canvas or timeline coordinates, press / release /
+click / double-click / wheel / keys with modifiers - and `expect` checks
+on the document; exits 1 on a failed check.
+*Tests:* `editor_edits` - every 40th library clip (265), 2,478 edits
+through the command stack, each undo the original bytes (the v148
+encoding and every field) and each redo the edited ones, undo-all clean,
+a no-op not filed; Save / re-read, backups, Export, the theme-binary
+rule, drafts. `ez2edit_step2` - tests/ez2edit/step2.ezs on the game's
+b3.str: select on the timeline, solo, drag on the picture (the LINEAR key
+before it stays LINEAR), undo / redo, snapping and Alt, a corner scale, a
+key moved in time, added by double-click and deleted, the wheel turn,
+nudges, copy and paste onto another layer (texture by name), a layer
+reordered by its label, Save (reads back as the document, clean) and
+Export.
+*Not done, or not tested:* a layer RENAME - the .str format has no layer
+name to hold one; the stage modes by NAME - the decomp transcribes the
+sixteen recipes without names (platform/gl/combiner.h), so they are
+numbers; the rotation handle, the right-click layer menu, the draft
+offer and the screen launch are built but not in the script (the core
+functions under the menu are in editor_edits).
 
 ## 3. Textures and drops
 

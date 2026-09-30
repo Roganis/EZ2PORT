@@ -98,13 +98,20 @@ void apply_project(SDL_Window *w)
     printf("ez2edit: game root %s (%s)\n", g_have_root ? g_proj.root : "(none)", g_proj.root_from);
     printf("ez2edit: theme %s (%s)\n", g_proj.theme, g_proj.theme_from);
     editor().root = g_proj.root;
+    editor().theme = g_proj.theme;
+    editor().exe = g_proj.exe;
     if (w)
         set_title(w);
 }
 
+bool g_close_asked = false;             /* the window's close button */
+
 int event_hook(const void *ev, void *)
 {
-    ImGui_ImplSDL3_ProcessEvent(static_cast<const SDL_Event *>(ev));
+    const SDL_Event *e = static_cast<const SDL_Event *>(ev);
+    if (e->type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
+        g_close_asked = true;
+    ImGui_ImplSDL3_ProcessEvent(e);
     g_quiet_frames = 3;                     /* hover, release and settle */
     return 1;                               /* the editor takes no game input */
 }
@@ -156,11 +163,31 @@ void menu_bar(SDL_Window *w, bool *quit)
 {
     if (!ImGui::BeginMainMenuBar())
         return;
+    ClipView *cv = editor().current();
     if (ImGui::BeginMenu("File")) {
         if (ImGui::MenuItem("Open clip...", "Ctrl+O"))
             open_dialog(w);
-        if (ImGui::MenuItem("Close", "Ctrl+W", false, editor().current() != nullptr))
-            close_doc(editor().cur);
+        if (ImGui::MenuItem("Save", "Ctrl+S", false, cv != nullptr))
+            save_doc(cv);
+        if (ImGui::MenuItem("Export .str", "Ctrl+E", false, cv != nullptr))
+            export_doc(cv);
+        if (ImGui::MenuItem("Close", "Ctrl+W", false, cv != nullptr))
+            request_close(editor().cur);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Quit", "Ctrl+Q"))
+            *quit = true;
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Edit")) {
+        const char *u = cv ? ez2_cmd_undo_label(&cv->doc.cmd) : nullptr;
+        const char *r = cv ? ez2_cmd_redo_label(&cv->doc.cmd) : nullptr;
+        std::string ul = std::string("Undo ") + (u ? u : ""), rl = std::string("Redo ") + (r ? r : "");
+        if (ImGui::MenuItem(ul.c_str(), "Ctrl+Z", false, u != nullptr) && ez2_doc_clip_undo(&cv->doc))
+            cv->changes++;
+        if (ImGui::MenuItem(rl.c_str(), "Ctrl+Y", false, r != nullptr) && ez2_doc_clip_redo(&cv->doc))
+            cv->changes++;
+        ImGui::Separator();
+        ImGui::TextDisabled("Ctrl+C / Ctrl+V copy and paste a key; Delete removes the selected keys");
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Project")) {
@@ -183,9 +210,6 @@ void menu_bar(SDL_Window *w, bool *quit)
                 ImGui::TextDisabled("(no themes yet)");
             ImGui::EndMenu();
         }
-        ImGui::Separator();
-        if (ImGui::MenuItem("Quit", "Ctrl+Q"))
-            *quit = true;
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
@@ -268,6 +292,12 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--stats"))                      stats = true;
         else if (!strcmp(argv[i], "--seconds") && i + 1 < argc)    seconds = atof(argv[++i]);
         else if (!strcmp(argv[i], "--layer") && i + 1 < argc)      start_layer = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--script") && i + 1 < argc) {
+            if (!script_load(argv[++i])) {
+                fprintf(stderr, "ez2edit: cannot read the script %s\n", argv[i]);
+                return 2;
+            }
+        }
         else if (!strcmp(argv[i], "--at") && i + 1 < argc)         start_frame = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--open-env") && i + 1 < argc) {
             /* the clip an environment variable names - how ctest hands the
@@ -293,6 +323,10 @@ int main(int argc, char **argv)
 
     ez2_project_resolve(&g_proj, root_arg, theme_arg);
 
+    /* the window's close button asks (unsaved clips), it does not quit:
+     * without this SDL turns the last window's close into a quit, which
+     * the platform pump honours unconditionally */
+    SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
     if (!ezPlatformInit(1400, 860, 0)) {
         /* wine has no GL 3.3 context: the GL tests skip there (check.sh) */
         if (getenv("EZ2_SKIP_IF_ABSENT")) {
@@ -331,6 +365,10 @@ int main(int argc, char **argv)
     ezPlatformSetEventHook(event_hook, nullptr);
     for (const std::string &p : g_to_open)
         open_clip(p.c_str());
+    if (script_active() && !g_to_open.empty() && editor().docs.empty() && getenv("EZ2_SKIP_IF_ABSENT")) {
+        printf("ez2edit: SKIP - the script's clip is not here (%s)\n", editor().status.c_str());
+        return 77;
+    }
     if (!editor().docs.empty()) {
         /* the first clip named is the one shown, and the one --play plays */
         Editor &ed = editor();
@@ -354,7 +392,7 @@ int main(int argc, char **argv)
     g_quiet_frames = 3;
     while (!quit) {
         /* nothing moving and nothing arrived: sleep on the queue */
-        if (frames < 0 && seconds <= 0 && !g_show_times && g_quiet_frames <= 0)
+        if (frames < 0 && seconds <= 0 && !script_active() && !g_show_times && g_quiet_frames <= 0)
             SDL_WaitEventTimeout(nullptr, 500);
         ezBeginFrame();                      /* pumps (hook -> ImGui) and clears */
         if (ezPlatformQuitRequested())
@@ -388,6 +426,7 @@ int main(int argc, char **argv)
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
+        script_frame();                    /* --script: this frame's input */
         ImGui::NewFrame();
         if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_F, ImGuiInputFlags_RouteGlobal))
             g_show_times = !g_show_times;
@@ -396,7 +435,8 @@ int main(int argc, char **argv)
         if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_O, ImGuiInputFlags_RouteGlobal))
             open_dialog(win);
         if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_W, ImGuiInputFlags_RouteGlobal))
-            close_doc(editor().cur);
+            request_close(editor().cur);
+        edit_keys();
         transport_keys();
 
         menu_bar(win, &quit);
@@ -414,6 +454,18 @@ int main(int argc, char **argv)
             frame_times();
         if (g_show_demo)
             ImGui::ShowDemoWindow(&g_show_demo);
+        modals();
+        edits_frame();
+        /* quitting: the menu, Ctrl+Q or the window's close button - asked
+         * first when a clip has unsaved edits */
+        if (quit || g_close_asked) {
+            quit = false;
+            g_close_asked = false;
+            if (frames >= 0 || seconds > 0 || script_done() || request_quit())
+                editor().quit_now = true;
+        }
+        if (editor().quit_now)
+            quit = true;
 
         ImGui::Render();
         {
@@ -425,9 +477,12 @@ int main(int argc, char **argv)
             ezSetOutputRect(ltrb);
         }
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+        script_after_render();
         ezEndFrame();
         done++;
         if (seconds > 0 && (SDL_GetTicksNS() - t_start) / 1e9 >= seconds)
+            quit = true;
+        if (script_done())
             quit = true;
         if (frames >= 0 && done >= frames) {
             if (shot)
@@ -437,6 +492,7 @@ int main(int argc, char **argv)
         ezPresent();
     }
 
+    stop_launched();
     editor().docs.clear();                   /* their targets and clips, while GL is up */
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
@@ -444,6 +500,8 @@ int main(int argc, char **argv)
     ezPlatformShutdown();
     printf("ez2edit: %d frames%s%s\n", done, g_ini_path.empty() ? "" : ", layout in ",
            g_ini_path.c_str());
+    if (script_done() && script_failed())
+        return 1;
     if (stats && !g_stats.empty()) {
         /* a MISSED REFRESH is an interval over one and a half of the
          * display's: under vsync a frame on time is one period, a late one
