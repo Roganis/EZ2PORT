@@ -487,6 +487,30 @@ static void scene_feed(ez2_scene *s, scene_feed_state *st, const ez2_score *sc,
     ez2_scene_signal(s, EZS_SIG_KEYS_HELD, lanes > 0 ? (float)held / (float)lanes : 0.0f);
 }
 
+/* EVERY NOTE JUDGED THIS FRAME, WITH ITS LANE, for the scene's bursts: a
+ * note whose `judged` went up since last frame, graded by its head -
+ * EZ2_J_NONE there is a note that expired unhit, a MISS. Like scene_feed
+ * it compares, so no judgement site changes; a stray press (FAIL with no
+ * note) has no lane and no burst. */
+static unsigned char g_scene_judged[MAX_NOTES];
+
+static void scene_judged_send(ez2_scene *s)
+{
+    static const unsigned kind[6] = { EZS_HIT_MISS, EZS_HIT_KOOL, EZS_HIT_COOL,
+                                      EZS_HIT_GOOD, EZS_HIT_FAIL, EZS_HIT_MISS };
+    int i;
+
+    for (i = 0; i < g_note_count; i++) {
+        const PlayNote *n = &g_notes[i];
+        int now = n->judged != 0;
+
+        if (now && !g_scene_judged[i])
+            ez2_scene_note_judged(s, n->lane,
+                                  kind[n->head_grade < 6 ? n->head_grade : 0]);
+        g_scene_judged[i] = (unsigned char)now;
+    }
+}
+
 /* THE EZ2DJ 1st BACKGROUND'S JUDGEMENT SWAP hears every judgement the keys
  * commit is handed - EZ2DJSink2::v0 @0x4202f0 calls m45cb20 beside
  * m42fd90, for heads pressed or expired and for releases, and for the kind
@@ -2212,6 +2236,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                            getenv("EZ2_SCENE_FIELD")[0] != '0';
         scene = ez2_scene_open(getenv("EZ2_SCENE"), sw, sh);
         memset(&scene_st, 0, sizeof scene_st);
+        memset(g_scene_judged, 0, sizeof g_scene_judged);
     }
 
     /* --- THE READY COUNT, and the stage waits for it ------------------------
@@ -4007,6 +4032,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             /* Player one's score (a second player's field is step 3's). */
             scene_feed(scene, &scene_st, &sc, total_notes, lane_down, lane_count,
                        disp - LEAD_IN_MS, end_ms - LEAD_IN_MS, stage_failed);
+            scene_judged_send(scene);
             /* The field, at the tick the 2D field is about to use. */
             field_sent = scene_field_mode && g_skin_p[0] &&
                          scene_field_send(scene, tk, lane_count, lane_down);

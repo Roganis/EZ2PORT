@@ -94,6 +94,18 @@ void *ezPlatformGLContext(void);
  * writes...). The context must be current. */
 void *ezPlatformGLGetProc(const char *name);
 void  ezPlatformGLStateReset(void);
+
+/* NEW. How long the GPU spent on the GL work issued between Begin and End,
+ * without ever waiting for it: a few queries are kept in flight and
+ * ezGpuTimerMs gives the newest one that has finished (-1 before any). A
+ * Begin while every query is still in flight measures nothing that frame.
+ * One timer open at a time (GL cannot nest them). */
+typedef struct EzGpuTimer EzGpuTimer;
+EzGpuTimer *ezGpuTimerNew(void);
+void        ezGpuTimerFree(EzGpuTimer *t);
+void        ezGpuTimerBegin(EzGpuTimer *t);
+void        ezGpuTimerEnd(EzGpuTimer *t);
+double      ezGpuTimerMs(EzGpuTimer *t);
 /* THE DRAW LIST, for the theme editor's hit boxes (ez2play --shot-draws):
  * while enabled, every textured quad of the pass in progress is kept with
  * its texture's game path, the clip that drew it (ezDrawListTag, set by the
