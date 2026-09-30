@@ -1,0 +1,80 @@
+# EZ2EDIT-ROADMAP.md step 5, scripted: the game tree. A search, a clip
+# opened from it by double-click, saved into the (scratch) theme - its
+# row takes the theme badge - rows selected by click, Ctrl-click and
+# Shift-click, the selection exported and reset together (Q7): a reset
+# leaves a file an open tab is editing alone, and takes it once closed.
+frames 5
+spot tree-search
+click
+text logo
+frames 3
+expect tree-found 15
+frames 20
+expect tree-thumbs 10
+expect tree-badge system/title/logo/logo.str 0
+
+# double-click opens it; Ctrl+S puts it in the theme, and the row says so
+spot row:logo  (logo.str)
+dclick
+frames 3
+expect docs 1
+type ctrl+s
+frames 2
+expect tree-badge system/title/logo/logo.str 1
+
+# the selection: a click, a Ctrl-click, a Shift-click range
+spot row:L1  ez2ac_logo_mask.abm
+click
+expect tree-selected 1
+hold ctrl
+spot row:L3  ez2ac_logo_glow.abm
+click
+free
+expect tree-selected 2
+hold shift
+spot row:L5  copyrights_tex.abm
+click
+free
+expect tree-selected 3
+spot row:L2  ez2ac_logo.abm
+click
+hold shift
+spot row:L5  copyrights_tex.abm
+click
+free
+expect tree-selected 4
+hold ctrl
+spot row:logo  (logo.str)
+click
+free
+expect tree-selected 5
+
+# Export: the clip written into the theme as a binary .str beside its JSON
+spot tree-export
+click
+frames 2
+expect tree-badge system/title/logo/logo.str 1
+expect tree-copies system/title/logo/logo.str 2
+
+# Reset while the tab is open: left alone
+spot tree-reset
+click
+frames 2
+spot tree-reset-confirm
+click
+frames 2
+expect tree-badge system/title/logo/logo.str 1
+
+# closed, the reset takes both theme files, and nothing else was touched
+type ctrl+w
+frames 2
+expect docs 0
+spot tree-reset
+click
+frames 2
+spot tree-reset-confirm
+click
+frames 2
+expect tree-badge system/title/logo/logo.str 0
+expect tree-copies system/title/logo/logo.str 0
+expect tree-badge system/title/logo/ez2ac_logo.abm 0

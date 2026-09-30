@@ -32,6 +32,10 @@
  *   flipbook FILE FILE...     several dropped at once, at the canvas centre
  *   replace FILE FIT          ...replacing the texture the key draws
  *                             (FIT: stretch, contain, cover)
+ *   text STRING               characters typed (the rest of the line)
+ *   spot NAME                 the pointer to a thing the Tree panel drew:
+ *                             row:NAME (a row by its label), tree-search,
+ *                             tree-reset, tree-reset-confirm, tree-export
  *   shot FILE                 the window as a BMP
  *   expect WHAT ...           a check - see run_expect; a failure prints FAIL
  *
@@ -150,20 +154,55 @@ void check(bool ok, size_t line, const std::string &what)
  *   selected-event I / selected-section S
  *   selected-in-force         the selected record is the one its section
  *                             plays at the frame shown
- *   docs N                    N documents are open */
+ *   docs N                    N documents are open
+ * and for the game tree (no document needed):
+ *   tree-selected N           the selection covers N game files
+ *   tree-found N              the search found at least N
+ *   tree-badge PATH 0|1       the row of game path PATH has the theme badge
+ *   tree-copies PATH N        the theme holds N files standing for PATH
+ *   tree-thumbs N             at least N thumbnails are made */
 void run_expect(ClipView *v, std::istringstream &in, size_t line)
 {
     std::string what;
     in >> what;
     std::ostringstream d;
     d << "expect " << what;
-    if (!v) {
-        check(false, line, d.str() + ": no clip open");
+    if (what == "tree-selected") {
+        int n; in >> n; d << " " << n << " (is " << tree_selected() << ")";
+        check(tree_selected() == n, line, d.str());
+        return;
+    }
+    if (what == "tree-found") {
+        int n; in >> n; d << " " << n << " (is " << tree_found() << ")";
+        check(tree_found() >= n, line, d.str());
+        return;
+    }
+    if (what == "tree-badge") {
+        std::string p; int b; in >> p >> b;
+        int is = tree_badge(p.c_str());
+        d << " " << p << " " << b << " (is " << is << ")";
+        check(is == b, line, d.str());
+        return;
+    }
+    if (what == "tree-copies") {
+        std::string p; int n; in >> p >> n;
+        int is = tree_copies(p.c_str());
+        d << " " << p << " " << n << " (is " << is << ")";
+        check(is == n, line, d.str());
+        return;
+    }
+    if (what == "tree-thumbs") {
+        int n; in >> n; d << " " << n << " (is " << tree_thumbs() << ")";
+        check(tree_thumbs() >= n, line, d.str());
         return;
     }
     if (what == "docs") {
         int n; in >> n; d << " " << n << " (is " << editor().docs.size() << ")";
         check((int)editor().docs.size() == n, line, d.str());
+        return;
+    }
+    if (!v) {
+        check(false, line, d.str() + ": no clip open");
         return;
     }
     if (v->is_scene) {
@@ -488,6 +527,20 @@ void script_frame()
             std::string f, fit;
             in >> f >> fit;
             import_now({ f }, 2, fit == "contain" ? 1 : fit == "cover" ? 2 : 0, false, ImVec2(0, 0));
+        } else if (cmd == "text") {
+            std::string t;
+            std::getline(in >> std::ws, t);
+            io.AddInputCharactersUTF8(t.c_str());
+        } else if (cmd == "spot") {
+            std::string name;
+            std::getline(in >> std::ws, name);
+            ImVec2 c;
+            if (tree_spot(name, &c)) {
+                io.AddMousePosEvent(c.x, c.y);
+            } else {
+                printf("FAIL: script line %zu: nothing drawn as %s\n", line + 1, name.c_str());
+                g_failed++;
+            }
         } else if (cmd == "shot") {
             in >> g_shot;                /* taken after the frame is drawn */
         } else if (cmd == "expect") {

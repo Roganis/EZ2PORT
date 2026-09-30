@@ -175,6 +175,21 @@ void imports_frame();
 void import_modal();
 void add_picture_dialog();
 
+/* ---- ui/tree.cpp: the game tree (step 5) ---- */
+void panel_tree();
+void tree_shutdown();
+/* the theme's files changed (a save, an export, an import): badges again */
+void tree_touch();
+void tree_set_trace(const char *jsonl);      /* a recorded run (EZ2_TRACE_SCENES): rebuilt */
+/* for --script: where a named thing was drawn last frame ("row:NAME",
+ * "tree-search", "tree-reset", "tree-reset-confirm", "tree-export") */
+bool tree_spot(const std::string &name, ImVec2 *centre);
+int  tree_selected();                         /* the game files the selection covers */
+int  tree_found();                            /* the search's hits */
+int  tree_badge(const char *game_path);       /* 1 theme, 0 not, -1 no such row */
+int  tree_copies(const char *game_path);      /* the theme's files standing for it */
+int  tree_thumbs();                           /* thumbnails made */
+
 /* ---- ui/script.cpp: ez2edit --script ---- */
 bool script_load(const char *path);
 bool script_active();

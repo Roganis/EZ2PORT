@@ -2489,15 +2489,20 @@ int ezFrameLuma(void)
     return count ? (int)(sum / count) : -1;
 }
 
-int ezScreenShot(const char *path)
+unsigned char *ezScreenPixels(int *w, int *h)
 {
-    unsigned char *px;
-    SDL_Surface *s;
-    int ok, y;
+    unsigned char *px, *out;
+    size_t i, n, row;
+    int y;
 
-    px = (unsigned char *)malloc((size_t)g_out_w * (size_t)g_out_h * 4);
-    if (!px)
+    n = (size_t)g_out_w * (size_t)g_out_h * 4;
+    px = (unsigned char *)malloc(n);
+    out = (unsigned char *)malloc(n);
+    if (!px || !out) {
+        free(px);
+        free(out);
         return 0;
+    }
     glReadPixels(g_out_x, g_out_y, g_out_w, g_out_h, GL_RGBA,
                  GL_UNSIGNED_BYTE, px);
 
@@ -2506,22 +2511,34 @@ int ezScreenShot(const char *path)
      * decayed alpha in the buffer, and a BMP that keeps it reads as a
      * washed-out frame in any alpha-aware viewer. A screenshot is of the
      * screen; force it opaque. */
-    {
-        size_t i, n = (size_t)g_out_w * (size_t)g_out_h * 4;
+    for (i = 3; i < n; i += 4)
+        px[i] = 0xff;
 
-        for (i = 3; i < n; i += 4)
-            px[i] = 0xff;
-    }
-
-    /* GL hands back bottom-up; flip into a top-down surface - unless this
-     * is a flipped offscreen pass, whose rows are top-down already. */
-    s = SDL_CreateSurface(g_out_w, g_out_h, SDL_PIXELFORMAT_ABGR8888);
-    if (!s) { free(px); return 0; }
+    /* GL hands back bottom-up; flip into top-down rows - unless this is a
+     * flipped offscreen pass, whose rows are top-down already. */
+    row = (size_t)g_out_w * 4;
     for (y = 0; y < g_out_h; y++)
+        memcpy(out + (size_t)y * row,
+               px + (size_t)(g_target_open && g_target_flip ? y : g_out_h - 1 - y) * row, row);
+    free(px);
+    *w = g_out_w;
+    *h = g_out_h;
+    return out;
+}
+
+int ezScreenShot(const char *path)
+{
+    unsigned char *px;
+    SDL_Surface *s;
+    int ok, y, w, h;
+
+    if (!(px = ezScreenPixels(&w, &h)))
+        return 0;
+    s = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_ABGR8888);
+    if (!s) { free(px); return 0; }
+    for (y = 0; y < h; y++)
         memcpy((unsigned char *)s->pixels + (size_t)y * (size_t)s->pitch,
-               px + (size_t)(g_target_open && g_target_flip ? y : g_out_h - 1 - y)
-                    * (size_t)g_out_w * 4,
-               (size_t)g_out_w * 4);
+               px + (size_t)y * (size_t)w * 4, (size_t)w * 4);
     free(px);
 
     ok = SDL_SaveBMP(s, path);

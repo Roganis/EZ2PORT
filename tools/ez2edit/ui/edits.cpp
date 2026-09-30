@@ -222,12 +222,14 @@ void save_doc(ClipView *v)
         return;
     if (v->is_scene) {
         say(msg, !ez2_doc_scene_save(&v->scn, editor().theme.c_str(), msg, sizeof msg));
+        tree_touch();
         return;
     }
     value_end(v);
     if (ez2_io_save(&v->doc, editor().theme.c_str(), msg, sizeof msg)) {
         ez2_doc_clip_saved(&v->doc);
         say(msg);
+        tree_touch();
     } else {
         say(msg, true);
     }
@@ -240,10 +242,12 @@ void export_doc(ClipView *v)
         return;
     if (v->is_scene) {
         say(msg, !ez2_doc_scene_export(&v->scn, editor().theme.c_str(), msg, sizeof msg));
+        tree_touch();
         return;
     }
     value_end(v);
     say(msg, !ez2_io_export(&v->doc, editor().theme.c_str(), msg, sizeof msg));
+    tree_touch();
 }
 
 bool request_close(int i)

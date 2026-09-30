@@ -411,7 +411,8 @@ if(SDL3_FOUND)
     tools/ez2edit/ui/documents.cpp tools/ez2edit/ui/preview.cpp
     tools/ez2edit/ui/timeline.cpp tools/ez2edit/ui/props.cpp
     tools/ez2edit/ui/edits.cpp tools/ez2edit/ui/script.cpp
-    tools/ez2edit/ui/textures.cpp tools/ez2edit/ui/scene.cpp)
+    tools/ez2edit/ui/textures.cpp tools/ez2edit/ui/scene.cpp
+    tools/ez2edit/ui/tree.cpp)
   target_link_libraries(ez2edit PRIVATE ez2editcore ez2scene ez2platform_gl ez2core imgui m)
   if(FFMPEG_FOUND)
     target_link_libraries(ez2edit PRIVATE ez2media)
@@ -504,6 +505,23 @@ if(SDL3_FOUND)
     FIXTURES_REQUIRED ez2edit_step4
     SKIP_RETURN_CODE 77
     ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step4/cfg;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window|imgui-error")
+
+  # step 5, scripted: the game tree - searched, a clip opened from it and
+  # saved (the badge), rows selected by click / Ctrl / Shift, exported and
+  # reset together, a reset leaving an open tab's file alone
+  add_test(NAME ez2edit_step5_clean
+           COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step5)
+  set_tests_properties(ez2edit_step5_clean PROPERTIES FIXTURES_SETUP ez2edit_step5)
+  add_test(NAME ez2edit_step5
+           COMMAND ez2edit --config-dir ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step5/cfg
+                   --theme ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step5/theme
+                   --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/ez2edit/step5.ezs)
+  set_tests_properties(ez2edit_step5 PROPERTIES
+    FIXTURES_REQUIRED ez2edit_step5
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step5/cfg;EZ2_SKIP_IF_ABSENT=1"
     PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
     FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window|imgui-error")
 
@@ -809,7 +827,8 @@ ez2_core_test(test_strscrwrite str_scr_write)
 add_library(ez2editcore STATIC tools/ez2edit/core/tween.c tools/ez2edit/core/project.c
                         tools/ez2edit/core/doc_clip.c tools/ez2edit/core/cmd.c
                         tools/ez2edit/core/edit.c tools/ez2edit/core/io.c
-                        tools/ez2edit/core/picture.c tools/ez2edit/core/doc_scene.c)
+                        tools/ez2edit/core/picture.c tools/ez2edit/core/doc_scene.c
+                        tools/ez2edit/core/tree.c)
 target_link_libraries(ez2editcore PUBLIC ez2core m)
 # a dropped PNG / JPEG / video frame is read through ffmpeg when the build has it
 if(FFMPEG_FOUND)
@@ -906,6 +925,24 @@ if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
     ENVIRONMENT "EZ2_SKIP_IF_ABSENT=1"
     PASS_REGULAR_EXPRESSION "all passed"
     FAIL_REGULAR_EXPRESSION "FAIL")
+endif()
+
+# Step 5: the editor's game tree (core/tree.c) is tools/gametree.py's rules
+# in C; until gametree.py goes (step 9) the two must build the same tree of
+# the real game, badges included. Host only, as the selftest above.
+add_executable(test_tree tests/test_tree.c)
+target_link_libraries(test_tree PRIVATE ez2editcore)
+if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
+  add_test(NAME editor_tree
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tree.py
+                   $<TARGET_FILE:test_tree> $<TARGET_FILE:ez2asset>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/screens ${CMAKE_CURRENT_BINARY_DIR}/test_tree_scratch)
+  set_tests_properties(editor_tree PROPERTIES
+    SKIP_RETURN_CODE 77
+    TIMEOUT 300
+    ENVIRONMENT "EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "PASSED"
+    FAIL_REGULAR_EXPRESSION "FAILED|FAIL")
 endif()
 
 # THE JSON EDIT FORM'S ACCEPTANCE TEST IS THE SAME SWEEP WITH THE TEXT FORM IN
