@@ -73,6 +73,9 @@ typedef unsigned long long GLuint64;
 #define GL_VERSION          0x1F02
 #define GL_RENDERER         0x1F01
 #define GL_PACK_ALIGNMENT   0x0D05
+#define GL_TEXTURE_WIDTH    0x1000
+#define GL_TEXTURE_HEIGHT   0x1001
+#define GL_TEXTURE_BINDING_2D 0x8069
 #define GL_FRAMEBUFFER      0x8D40
 #define GL_FRAMEBUFFER_BINDING 0x8CA6
 #define GL_COLOR_ATTACHMENT0 0x8CE0
@@ -114,6 +117,8 @@ typedef unsigned long long GLuint64;
   X(glDrawArrays,            void,        (GLenum, GLint, GLsizei)) \
   X(glPixelStorei,           void,        (GLenum, GLint)) \
   X(glReadPixels,            void,        (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *)) \
+  X(glGetTexImage,           void,        (GLenum, GLint, GLenum, GLenum, void *)) \
+  X(glGetTexLevelParameteriv, void,       (GLenum, GLint, GLenum, GLint *)) \
   X(glGenTextures,           void,        (GLsizei, GLuint *)) \
   X(glDeleteTextures,        void,        (GLsizei, const GLuint *)) \
   X(glBindTexture,           void,        (GLenum, GLuint)) \

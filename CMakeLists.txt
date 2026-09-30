@@ -805,7 +805,8 @@ if(SDL3_FOUND)
     tools/ez2play/main.c tools/ez2play/core.c tools/ez2play/play.c
     tools/ez2play/select.c tools/ez2play/title.c tools/ez2play/result.c
     tools/ez2play/screens.c tools/ez2play/flow.c
-    tools/ez2play/clips.c tools/ez2play/ranking.c tools/ez2play/testmenu.c)
+    tools/ez2play/clips.c tools/ez2play/ranking.c tools/ez2play/testmenu.c
+    tools/ez2play/skinexport.c)
   add_dependencies(ez2session ez2_version)
   target_include_directories(ez2session PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/gen)
   # ez2scene BEFORE the platform library: scene/lights.c calls the seam's

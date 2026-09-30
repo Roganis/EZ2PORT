@@ -508,6 +508,7 @@ int run_title(const char *root, const char *exe, const char *shot,
     menu_scene *msc = menu_skin_open(spec);
     int msc_go = 0;
     char version_words[16] = "";
+    int version_number = 0;
 
     loop = screen_clip_open(spec, root, 0, "background",
                             "system\\title\\titleloop\\Title.str", 0);
@@ -557,6 +558,7 @@ int run_title(const char *root, const char *exe, const char *shot,
             vn = EZ2PORT_BUILD;
         /* the plate's reading: "1.51", "15.10" past 999 */
         snprintf(version_words, sizeof version_words, "%d.%02d", vn / 100, vn % 100);
+        version_number = vn;
         ver = vn > 999
             ? screen_clip_open(spec, root, 0, "version_over",
                                "system\\title\\common\\ver_over.str", 0)
@@ -676,6 +678,7 @@ int run_title(const char *root, const char *exe, const char *shot,
         msc_go = go;
         if (msc) {
             menu_scene_word(msc, "version", version_words);
+            menu_scene_signal(msc, EZS_SIG_VERSION, (float)version_number);
             menu_scene_signal(msc, EZS_SIG_SEATED, (float)seat[0]);
             menu_scene_signal(msc, EZS_SIG_P2 + EZS_SIG_SEATED, (float)seat[1]);
             menu_scene_signal(msc, EZS_SIG_LEAVING, go ? 1.0f : 0.0f);
@@ -1358,6 +1361,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             menu_scene_signal(msc, EZS_SIG_LEAVING, holding ? 2.0f : go ? 1.0f : 0.0f);
             menu_scene_signal(msc, EZS_SIG_CREDIT_SHOWN, 1.0f);
             menu_scene_text(msc, EZS_TEXT_MODE, ez2_mode_name((ez2_mode)cur));
+            menu_scene_signal(msc, EZS_SIG_MODE, (float)cur);
         }
         ezBeginFrame();
         fill_screen(0xff101018);

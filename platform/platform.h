@@ -316,6 +316,12 @@ const char *ezTextureName(const EzTexture *t);   /* the game path it was loaded 
 /* NEW - the GL texture name, for an editor's thumbnail (an atlas piece
  * gives its sheet's; ezTextureUV says which part). 0 for none. */
 unsigned int ezTextureGL(const EzTexture *t);
+/* NEW - the pixels a texture holds as the port uploaded them (colour key
+ * punched, an HD pack's resolution, native text rendered): top-down RGBA8,
+ * *w x *h, malloc'd by the call; an atlas piece gives just the piece. 0 on
+ * failure. The skin importer's (SKIN-EDITOR-ROADMAP.md C): a skin carries
+ * exactly the art the port would draw. */
+unsigned char *ezTexturePixels(const EzTexture *t, int *w, int *h);
 void       ezTextureUpdate(EzTexture *t, const void *rgba);
 
 /* ---- drawing -------------------------------------------------------------

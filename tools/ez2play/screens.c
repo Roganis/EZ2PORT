@@ -813,6 +813,8 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
             menu_scene_signal(msc, EZS_SIG_PHASE_PROGRESS,
                               end > 0 ? (float)(age < end ? age : end) / (float)end : 0.0f);
             menu_scene_signal(msc, EZS_SIG_CREDIT_SHOWN, spec.credit ? 1.0f : 0.0f);
+            if (mode_name && ez2_mode_from_name(mode_name) != EZ2_MODE_UNKNOWN)
+                menu_scene_signal(msc, EZS_SIG_MODE, (float)ez2_mode_from_name(mode_name));
             plates_words(msc, &spec, &a, phase + 1);
         }
         ezBeginFrame();

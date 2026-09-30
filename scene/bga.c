@@ -615,15 +615,20 @@ static unsigned int colour_byte(float f)
  * uv pairing is fixed - a with (u, v), b with (u+w, v), c with (u+w, v+h), d
  * with (u, v+h) - whichever way round the quad is; the engine only reorders
  * the vertex slots for the winding, which ezDrawQuad does not need. */
-static void draw_blit(const LayerTex *lt, const ez2_str_key *d,
-                      float dx, float dy)
+/* The blit's geometry, colour and state - what draw_blit issues, and what
+ * the skin importer bakes (ez2_bga_clip_blit). 0 when the row's cell is
+ * not loaded. */
+static int blit_of(const LayerTex *lt, const ez2_str_key *d,
+                   float dx, float dy, ez2_bga_blit *b)
 {
-    float xy[8], uv[4], s, c, ox, oy;
+    float *xy = b->xy, *uv = b->uv, s, c, ox, oy;
     unsigned int argb;
     int cell = (int)d->texture_id, a, i;
 
     if (cell < 0 || cell >= lt->cap || lt->tex[cell] == 0)
-        return;
+        return 0;
+    b->clear = 0;
+    b->tex = lt->tex[cell];
     /* the texture's own standing offset - a theme's position for its role
      * (ez2_bga_set_texture_offset_hook) - on top of the clip's */
     ezTextureOffset(lt->tex[cell], &ox, &oy);
@@ -685,13 +690,29 @@ static void draw_blit(const LayerTex *lt, const ez2_str_key *d,
      * they are; a mode of five and up belongs to the two-texture blit the
      * port does not have (a handful of keys library-wide), and draws as
      * mode 0 here. */
-    ezSetCombiner(d->stage_mode >= 0 && d->stage_mode < 5 ? d->stage_mode : 0);
-    if (d->src_blend > 0 && d->dst_blend > 0)
-        ezSetBlend(d->src_blend, d->dst_blend);
-    else
-        ezSetBlend(5, 6);
-    ezBindTexture(0, lt->tex[cell]);
-    ezDrawQuad(xy, uv, argb);
+    b->argb = argb;
+    b->stage = d->stage_mode >= 0 && d->stage_mode < 5 ? d->stage_mode : 0;
+    if (d->src_blend > 0 && d->dst_blend > 0) {
+        b->src = d->src_blend;
+        b->dst = d->dst_blend;
+    } else {
+        b->src = 5;
+        b->dst = 6;
+    }
+    return 1;
+}
+
+static void draw_blit(const LayerTex *lt, const ez2_str_key *d,
+                      float dx, float dy)
+{
+    ez2_bga_blit b;
+
+    if (!blit_of(lt, d, dx, dy, &b))
+        return;
+    ezSetCombiner(b.stage);
+    ezSetBlend(b.src, b.dst);
+    ezBindTexture(0, b.tex);
+    ezDrawQuad(b.xy, b.uv, b.argb);
     ezBindTexture(0, 0);
     /* and leave the ordinary state behind, so a caller drawing its own
      * widgets after a clip is not additive or modulated by accident */
@@ -1709,6 +1730,35 @@ int ez2_bga_clip_row(ez2_bga_clip *c, int frame, int layer, struct ez2_str_key *
     if (cell >= 0 && cell < c->s.layers[layer].count && c->s.layers[layer].tex[cell])
         ezTextureSize(c->s.layers[layer].tex[cell], tex_w, tex_h);
     return 1;
+}
+
+int ez2_bga_clip_blit(ez2_bga_clip *c, int frame, int layer, ez2_bga_blit *out)
+{
+    const ez2_str_key *d;
+
+    if (!c || !out || layer < 0 || layer >= c->s.clip.layer_count)
+        return 0;
+    ez2_str_player_seek(&c->s.play, frame);
+    section_ensure_cells(c->dir, 0, &c->s);
+    d = ez2_str_player_row(&c->s.play, layer);
+    if (!d)
+        return 0;
+    if (layer == 0) {
+        /* the clear colour (section_draw): the whole screen, opaque */
+        memset(out, 0, sizeof *out);
+        out->clear = 1;
+        out->argb = 0xff000000u | (colour_byte(d->color[0]) << 16) |
+                    (colour_byte(d->color[1]) << 8) | colour_byte(d->color[2]);
+        out->src = 2;
+        out->dst = 1;
+        return 1;
+    }
+    return blit_of(&c->s.layers[layer], d, 0.0f, 0.0f, out);
+}
+
+int ez2_bga_clip_layers(const ez2_bga_clip *c)
+{
+    return c ? c->s.clip.layer_count : 0;
 }
 
 int ez2_bga_clip_load_all(ez2_bga_clip *c)
