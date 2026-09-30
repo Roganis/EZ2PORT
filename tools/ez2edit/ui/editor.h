@@ -14,6 +14,7 @@
 #include "imgui.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -194,6 +195,27 @@ int  tree_thumbs();                           /* thumbnails made */
 
 std::vector<std::string> tree_files(const std::vector<std::string> &exts, const std::string &q, int limit);
 
+/* ---- main.cpp: the project ---- */
+/* the editor writes into `dir` from now on: refused while a document has
+ * unsaved edits; the live session stopped, the documents opened again */
+bool project_switch_theme(const std::string &dir, std::string &why);
+/* the port's plates loaded again (after a theme text style was saved) */
+void project_text_reload();
+/* a file dialog - answered by the OS, or by --script's `pick`:
+ * kind 0 open, 1 save, 2 folder */
+void ask_path(int kind, const char *what, const char *filter_name, const char *pattern,
+              const char *default_name, std::function<void(const std::string &)> then);
+
+/* ---- ui/plates.cpp and ui/themes.cpp (step 8) ---- */
+void panel_text();
+void text_open(const char *game_path);        /* the Text panel on a plate */
+int  text_dirty();
+void text_touch();                            /* a theme write: the plate read again */
+int  text_theme_has();
+int  text_differs();
+void panel_themes();
+void themes_touch();                          /* the theme's files changed: list them again */
+
 /* ---- ui/live.cpp: a game session in-process (step 7b) ---- */
 struct LiveDraw { std::string tex, clip; float xy[8]; };
 bool live_start(const std::string &name, bool themed);
@@ -251,6 +273,7 @@ bool script_done();
 int  script_failed();
 void script_frame();              /* before ImGui::NewFrame */
 void script_after_render();       /* after the frame is drawn: a pending shot */
+void script_in_frame();           /* after ImGui::NewFrame: what needs a frame (window focus) */
 
 /* names, for the panels */
 const char *blend_name(int d3dblend);

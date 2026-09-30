@@ -51,6 +51,9 @@ extern "C" {
 enum { EZ2_ASSET_FIT_NONE = -1 };
 
 /* ---- the files behind a game path ---- */
+/* `dir/ref` one component at a time ignoring case, in `dir` ONLY (the
+ * engine's ez2_vfs_resolve asks the themes first) */
+int  ez2_asset_resolve(const char *dir, const char *ref, char *out, size_t n);
 int  ez2_asset_texture_file(const char *root, const char *rel, char *out, size_t n);
 /* the theme's spellings of a texture (.abm .bmp .dds), full paths */
 int  ez2_asset_theme_textures(const char *theme, const char *rel, char (*out)[1024], int max);

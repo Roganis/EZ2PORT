@@ -44,7 +44,10 @@
 #include "../../platform/platform.h"
 #include "../../ez2/cfgdir.h"
 #include "../../ez2/theme.h"
+#include "core/plates.h"
 #include "core/project.h"
+#include "../../ez2/textspec.h"
+#include "../../ez2/ttf.h"
 #include "ui/editor.h"
 
 #include <algorithm>
@@ -85,6 +88,29 @@ void set_title(SDL_Window *w)
     SDL_SetWindowTitle(w, t);
 }
 
+std::string exe_dir()
+{
+    const char *b = SDL_GetBasePath();
+    return b ? std::string(b) : std::string("./");
+}
+
+/* THE PORT'S OWN TEXT, as ez2play loads it (TEXT.md): the plates in text/
+ * beside the executable in the language settings.ini names, the theme's
+ * text/manifest.ini over them - so a plate the port draws natively looks
+ * here as it does in the game */
+void text_load()
+{
+    char lang[32];
+    std::string text = exe_dir() + "text", overlay = std::string(g_proj.theme) + "/text/manifest.ini";
+    ez2_ttf_set_dir(exe_dir().c_str());
+    ez2_plate_lang(g_proj.theme, lang, sizeof lang);
+    if (!ez2_textspec_load(text.c_str(), lang[0] ? lang : nullptr))
+        return;
+    SDL_PathInfo pi;
+    if (SDL_GetPathInfo(overlay.c_str(), &pi))
+        ez2_textspec_overlay(overlay.c_str(), nullptr);
+}
+
 /* the game tree and the edited theme over it, as ez2bga --theme lays them */
 void apply_project(SDL_Window *w)
 {
@@ -101,6 +127,7 @@ void apply_project(SDL_Window *w)
     editor().root = g_proj.root;
     editor().theme = g_proj.theme;
     editor().exe = g_proj.exe;
+    text_load();
     if (w)
         set_title(w);
 }
@@ -174,10 +201,12 @@ void build_layout(ImGuiID dock, const ImGuiViewport *vp)
     ImGui::DockBuilderDockWindow("Tree", left);
     ImGui::DockBuilderDockWindow("Preview", top);
     ImGui::DockBuilderDockWindow("Screen", top);        /* a tab beside the Preview */
+    ImGui::DockBuilderDockWindow("Text", top);          /* ...and the plates */
     ImGui::DockBuilderDockWindow("Timeline", bottom);
     ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.45f, &asset, &right);
     ImGui::DockBuilderDockWindow("Properties", right);
     ImGui::DockBuilderDockWindow("Asset", asset);
+    ImGui::DockBuilderDockWindow("Themes", asset);      /* a tab beside the Asset panel */
     ImGui::DockBuilderFinish(dock);
 }
 
@@ -229,10 +258,9 @@ void menu_bar(SDL_Window *w, bool *quit)
             for (int i = 0; i < n; i++)
                 if (ImGui::MenuItem(names[i], nullptr, strcmp(names[i], cur) == 0) &&
                     strcmp(names[i], cur) != 0 && ez2_cfgdir()) {
-                    snprintf(g_proj.theme, sizeof g_proj.theme, "%s/themes/%s",
-                             ez2_cfgdir(), names[i]);
-                    snprintf(g_proj.theme_from, sizeof g_proj.theme_from, "menu");
-                    apply_project(w);
+                    std::string why;
+                    if (!project_switch_theme(std::string(ez2_cfgdir()) + "/themes/" + names[i], why))
+                        say(why, true);
                 }
             if (n == 0)
                 ImGui::TextDisabled("(no themes yet)");
@@ -242,6 +270,10 @@ void menu_bar(SDL_Window *w, bool *quit)
     }
     if (ImGui::BeginMenu("View")) {
         ImGui::MenuItem("Frame times", "Ctrl+Shift+F", &g_show_times);
+        if (ImGui::MenuItem("Themes"))
+            ImGui::SetWindowFocus("Themes");
+        if (ImGui::MenuItem("Text plates"))
+            ImGui::SetWindowFocus("Text");
         if (ImGui::MenuItem("Reset layout"))
             g_reset_layout = true;
         ImGui::Separator();
@@ -303,9 +335,47 @@ void panels(SDL_Window *w)
     panel_properties();
     panel_asset();
     panel_screen();
+    panel_text();
+    panel_themes();
 }
 
 } // namespace
+
+/* the editor writes into another theme from now on (ui/editor.h) */
+bool project_switch_theme(const std::string &dir, std::string &why)
+{
+    Editor &ed = editor();
+    for (auto &d : ed.docs)
+        if (view_dirty(d.get())) {
+            why = std::string(view_name(d.get())) + " has unsaved edits - save or close it first";
+            return false;
+        }
+    SDL_PathInfo pi;
+    if (!SDL_GetPathInfo(dir.c_str(), &pi) || pi.type != SDL_PATHTYPE_DIRECTORY) {
+        why = "no such folder: " + dir;
+        return false;
+    }
+    live_stop();                             /* it ran with the old theme */
+    /* the open documents, by what they are, to open again against the new one */
+    std::vector<std::string> reopen;
+    for (auto &d : ed.docs) {
+        const char *gp = d->is_scene ? d->scn.game_path : d->doc.game_path;
+        reopen.push_back(gp[0] ? gp : view_file(d.get()));
+    }
+    ed.docs.clear();
+    ed.cur = -1;
+    snprintf(g_proj.theme, sizeof g_proj.theme, "%s", dir.c_str());
+    snprintf(g_proj.theme_from, sizeof g_proj.theme_from, "the Themes panel");
+    apply_project(static_cast<SDL_Window *>(ezPlatformWindow()));
+    for (auto &p : reopen)
+        open_clip(p.c_str());
+    tree_touch();
+    screen_touch();
+    say("now editing " + dir);
+    return true;
+}
+
+void project_text_reload() { text_load(); }
 
 int main(int argc, char **argv)
 {
@@ -471,6 +541,7 @@ int main(int argc, char **argv)
         script_frame();                    /* --script: this frame's input */
         assets_frame();                    /* a file dialog answered */
         ImGui::NewFrame();
+        script_in_frame();
         if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_F, ImGuiInputFlags_RouteGlobal))
             g_show_times = !g_show_times;
         if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Q, ImGuiInputFlags_RouteGlobal))

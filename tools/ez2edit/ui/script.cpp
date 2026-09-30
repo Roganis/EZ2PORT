@@ -42,6 +42,8 @@
  *   sleep MS                  let MS milliseconds of real time pass
  *   screenbox SECTION         the pointer to the centre of that role's box
  *   screendrag DX DY          ...to that point moved by DX, DY picture pixels
+ *   textplate REL             the Text panel on a plate
+ *   window NAME               a docked panel brought forward (its tab clicked)
  *   livehash                  remember the live frame's pixels (a hash)
  *   livewait N                let the live screen play N frames (real time)
  *   shot FILE                 the window as a BMP
@@ -53,6 +55,7 @@
  */
 #include "editor.h"
 
+#include "../core/themes.h"
 #include "../core/tween.h"
 #include "../../../scene/bga.h"
 
@@ -80,6 +83,7 @@ int    g_held_mods = 0;
 std::string g_shot;                    /* a shot to take once this frame is drawn */
 std::string g_src_dir = ".";           /* the script's own folder: @SRC@ */
 unsigned long long g_kept_hash = 0;    /* livehash */
+std::string g_focus_window;            /* `window`: focused inside the next frame */
 extern "C" int g_screen_relays;        /* tools/ez2play/screens.c */
 
 unsigned long long live_hash()
@@ -202,7 +206,13 @@ void check(bool ok, size_t line, const std::string &what)
  *   live-running 0|1
  *   live-name NAME            the screen the session was started on
  *   live-hash-same 0|1        its frame's pixels are (not) the ones livehash kept
- *   live-relays N             the screen has re-laid itself from its manifest N times */
+ *   live-relays N             the screen has re-laid itself from its manifest N times
+ * and for step 8:
+ *   text-dirty 0|1 / text-theme-has 0|1 / text-differs 0|1   the plate edited,
+ *                             restyled by the theme, its preview unlike the port's
+ *   theme-editing FOLDER      the theme the editor writes into
+ *   theme-playlist A,B,...    settings.ini's Themes (empty: none)
+ *   theme-card-version V      the current theme's card says Version = V */
 void run_expect(ClipView *v, std::istringstream &in, size_t line)
 {
     std::string what;
@@ -253,6 +263,38 @@ void run_expect(ClipView *v, std::istringstream &in, size_t line)
     if (what == "live-frame") {
         int n; in >> n; d << " " << n << " (is " << live_frame() << ")";
         check(live_frame() == n, line, d.str());
+        return;
+    }
+    if (what == "text-dirty" || what == "text-theme-has" || what == "text-differs") {
+        int n; in >> n;
+        int is = what == "text-dirty" ? text_dirty() : what == "text-theme-has" ? text_theme_has() : text_differs();
+        d << " " << n << " (is " << is << ")";
+        check(is == n, line, d.str());
+        return;
+    }
+    if (what == "theme-editing") {
+        std::string n; in >> n;
+        std::string t = editor().theme, leaf = t.substr(t.find_last_of("/\\") + 1);
+        d << " " << n << " (is " << leaf << ")";
+        check(leaf == n, line, d.str());
+        return;
+    }
+    if (what == "theme-playlist") {
+        std::string n; in >> n;
+        char l[64][256];
+        int k = ez2_theme_playlist(editor().theme.c_str(), l, 64);
+        std::string is;
+        for (int i = 0; i < k; i++) is += (i ? "," : "") + std::string(l[i]);
+        d << " " << n << " (is " << is << ")";
+        check(is == n, line, d.str());
+        return;
+    }
+    if (what == "theme-card-version") {
+        std::string n; in >> n;
+        ez2_theme_card c;
+        ez2_theme_read_card(editor().theme.c_str(), &c);
+        d << " " << n << " (is " << c.version << ")";
+        check(n == c.version, line, d.str());
         return;
     }
     if (what == "live-relays") {
@@ -529,6 +571,14 @@ bool script_load(const char *path)
 
 bool script_active() { return !g_lines.empty() && !g_done; }
 
+void script_in_frame()
+{
+    if (!g_focus_window.empty()) {
+        ImGui::SetWindowFocus(g_focus_window.c_str());
+        g_focus_window.clear();
+    }
+}
+
 void script_after_render()
 {
     if (g_shot.empty())
@@ -689,6 +739,13 @@ void script_frame()
                 target = -1;
                 guard = 0;
             }
+        } else if (cmd == "window") {
+            std::string w;
+            std::getline(in >> std::ws, w);
+            g_focus_window = w;              /* inside the next frame */
+        } else if (cmd == "textplate") {
+            std::string r; in >> r;
+            text_open(r.c_str());
         } else if (cmd == "livehash") {
             g_kept_hash = live_hash();
             printf("ez2edit: live frame %d hashed %llx\n", live_frame(), g_kept_hash);

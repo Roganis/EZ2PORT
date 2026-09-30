@@ -25,6 +25,7 @@
 #include "../../../ez2/abm.h"
 #include "../../../ez2/dds.h"
 #include "../../../ez2/file.h"
+#include "../../../ez2/textspec.h"
 #include "../../../scene/bga.h"
 #ifdef EZ2_HAVE_VIDEO
 #include "../../../media/video.h"
@@ -381,6 +382,11 @@ void texture_view()
     }
     ImGui::SameLine();
     fit_combo();
+    if (ez2_textspec_has(p)) {
+        if (btn("Edit its text plate", "asset-plate", true,
+                "the port draws this texture's words itself (TEXT.md): their font, style and place"))
+            text_open(p);
+    }
     if (g_s.tkind) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.8f, 0.4f, 1));
         ImGui::TextWrapped("%s", g_s.tkind == 1
@@ -657,6 +663,22 @@ bool assets_pick(const std::vector<std::string> &files)
 }
 
 void assets_written(const char *msg, bool ok) { written(ok, msg); }
+
+void ask_path(int kind, const char *what, const char *filter_name, const char *pattern,
+              const char *default_name, std::function<void(const std::string &)> then)
+{
+    static SDL_DialogFileFilter f[2];
+    static std::string fname, fpat;
+    fname = filter_name ? filter_name : "";
+    fpat = pattern ? pattern : "";
+    f[0] = { fname.c_str(), fpat.c_str() };
+    f[1] = { "All files", "*" };
+    ask(kind == 0 ? ASK_OPEN : kind == 1 ? ASK_SAVE : ASK_FOLDER, what, pattern ? f : nullptr, pattern ? 2 : 0,
+        default_name, [then](const std::vector<std::string> &p) {
+            if (!p.empty())
+                then(p[0]);
+        });
+}
 
 void assets_ask_zip_export(const std::vector<std::string> &paths, const std::vector<std::string> &clips)
 {
