@@ -163,7 +163,13 @@ int run_ranking_screen(const char *root, const char *mode_name,
                               long session_score, int frame_limit,
                               const char *shot)
 {
+    int scene_drew = 0;
     g_spec = screen_spec_reload(g_spec, "ranking.ini");
+    /* A theme's scene (SCENE-RENDERER.md step 4) - but this backdrop IS the
+     * board's layout and carries its words, so it stays, native, in the
+     * middle; the scene takes the widescreen side columns in place of the
+     * backdrop's scaled copy (at 4:3 there are none). */
+    menu_scene *msc = menu_scene_open(g_spec, "background");
     g_screen = "ranking"; trace_screen();
     ez2_mode_ranking mr;
     RankArt art;
@@ -205,6 +211,7 @@ int run_ranking_screen(const char *root, const char *mode_name,
 
         ezBeginFrame();
         fill_screen(0xff06080f);
+        scene_drew = menu_scene_draw(msc);
         /* THIS SCREEN'S BACKDROP IS ITSELF A LAYOUT - it carries "PROFILE /
          * PLEASE ENTER YOUR NAME" and the board's own frame in its art, so
          * scaling it up to the canvas takes the words off the top. It gets
@@ -229,7 +236,7 @@ int run_ranking_screen(const char *root, const char *mode_name,
              * clipped copy would re-composite the additive clip layers over
              * themselves - visibly brighter side columns. The crop that
              * cover costs this screen is that mode's documented trade-off. */
-            if (g_ui_anchor != EZ2_ANCHOR_COVER &&
+            if (!scene_drew && g_ui_anchor != EZ2_ANCHOR_COVER &&
                 g_bg_anchor == EZ2_ANCHOR_COVER && half > 0) {
                 int col;
 
@@ -314,6 +321,7 @@ int run_ranking_screen(const char *root, const char *mode_name,
         (void)nev;
     }
     if (sfx_fall) ezSoundFree(sfx_fall);
+    menu_scene_close(msc);
     ez2_bga_video_free(bgvid);
     ez2_bga_clip_free(bgclip);
     rank_art_free(&art);
@@ -324,7 +332,12 @@ int run_name_entry(const char *root, const char *mode_name,
                           char *name_io, size_t name_n, long session_score,
                           int frame_limit, const char *shot)
 {
+    int scene_drew = 0;
     g_spec = screen_spec_reload(g_spec, "ranking.ini");
+    /* A theme's scene, as on the ranking board: the movie carries the words
+     * "PLEASE ENTER YOUR NAME", so it stays native in the middle and the
+     * scene takes the side columns. */
+    menu_scene *msc = menu_scene_open(g_spec, "background");
     g_screen = "name"; trace_screen();
     /* The game's own picker charset - kEntryChars @0x4ae454, fifty
      * characters, one per r_fon_%02d glyph; 48 and 49 are the END and DEL
@@ -523,6 +536,7 @@ int run_name_entry(const char *root, const char *mode_name,
 
         ezBeginFrame();
         fill_screen(0xff101018);
+        scene_drew = menu_scene_draw(msc);
         /* THIS SCREEN'S MOVIE IS ITSELF A LAYOUT. It carries the words
          * "PROFILE / PLEASE ENTER YOUR NAME" in its own frames, so covering
          * it scales the instruction this screen exists to give off the top
@@ -545,7 +559,7 @@ int run_name_entry(const char *root, const char *mode_name,
             /* And no gutter pass under ui-mode cover - the base anchor
              * already covered the canvas with the draw above; a second copy
              * is redundant work at best (see the ranking screen). */
-            if (g_ui_anchor != EZ2_ANCHOR_COVER &&
+            if (!scene_drew && g_ui_anchor != EZ2_ANCHOR_COVER &&
                 g_bg_anchor == EZ2_ANCHOR_COVER && half > 0) {
                 ezPushAnchor(EZ_ANCHOR_COVER);
                 ezSetClipRect(0, 0, half, ch);
@@ -821,6 +835,7 @@ int run_name_entry(const char *root, const char *mode_name,
     ez2_bga_clip_free(namepanel);
     rank_art_free(&art);
     ez2_bga_clip_free(cursor);
+    menu_scene_close(msc);
     ez2_bga_video_free(bgvid);
     for (i = 0; i < 50; i++)
         if (rfon[i])

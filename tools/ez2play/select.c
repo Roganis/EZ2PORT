@@ -3035,6 +3035,8 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             msc_phase = phase;
             msc_picked = picked;
             menu_scene_menu(msc, wheel.cursor, wheel.count, wheel.scroll / 100.0f);
+            /* the page: 0 the wheel, 1 the difficulty page */
+            menu_scene_signal(msc, EZS_SIG_MENU_PAGE, (float)(phase != 0));
             /* The words of the song under the cursor and its chosen chart
              * (sent every frame; the library only refills text that
              * changed). */
