@@ -24,8 +24,8 @@ parity with; its status table stays the record of the browser editor.
 | 2. clip editing, parity with clip.html | DONE 2026-09-29 (tests: editor_edits, ez2edit_step2) |
 | 3. textures and drops | DONE 2026-09-30 but SVG (tests: editor_picture, ez2edit_step3) |
 | 4. scene mode | DONE 2026-09-30 (tests: editor_scene, ez2edit_step4) |
-| 5. the game tree | DONE 2026-09-30; texture export / import on the selection lands with step 6 (tests: editor_tree, ez2edit_step5) |
-| 6. texture round-trip, flipbooks, movies, sounds | TODO |
+| 5. the game tree | DONE 2026-09-30 (tests: editor_tree, ez2edit_step5) |
+| 6. texture round-trip, flipbooks, movies, sounds | DONE 2026-09-30 (tests: editor_assets, ez2edit_step6) |
 | 7a. screen composer (child ez2play) | TODO |
 | 7b. screens run inside the editor | TODO |
 | 8. text plates and themes | TODO |
@@ -690,6 +690,64 @@ Parity with EDITOR-ROADMAP.md steps 2, 3 and 7, done natively:
   own mixer, something the browser could never do faithfully), import a
   WAV (`ez2_ssf_from_wav`) or any format through ffmpeg, export as WAV
   (`ez2_ssf_write_wav`), reset.
+
+*As built (2026-09-30):* `core/assets.[ch]` is tools/editor/textures.py,
+flipbooks.py and sounds.py in C, rule for rule: export from the theme's
+copy first (not its .dds when it has another), 24-bit art keyed unless the
+clip draws it additive (2/2, 5/2) or as a mask (9/6, or a `_mask` name);
+import IN THE GAME FILE'S FORMAT (its depth at 1x, BC3 .dds at 2x, another
+size only with a fit), one spelling left, the replaced file kept as
+.bak1..3; reset takes copy and backups. A zip or a FOLDER of <game
+path>.png with the README goes out and comes back. Flipbooks: frames from
+pictures in name order, a zip, a folder or a video (ez2media, every frame,
+two passes so only the kept ones are held), resampled to the run, nothing
+written until all fit; a still rewrites the clip's layers through the
+clip document and `ez2_io_save`, and its reset removes that JSON too.
+Movies: copied when h264 / mpeg4 / vp8 / vp9 in yuv420p (a new
+`ez2_video_pixfmt` in ez2media says which), else re-encoded - or encoded
+from pictures - by the `ffmpeg` on the PATH through SDL_Process; no
+ffmpeg, the panel says so and only the copy works. Sounds: a WAV through
+`ez2_ssf_from_wav`, anything else through `ez2_audio_decode`, 16-bit.
+**No miniz, no download:** `core/zip.[ch]` writes stored zips (PNGs are
+already deflated) and reads stored and deflated ones with its own
+RFC 1951 inflater (puff.c's method), tested against zlib's own streams -
+dynamic, fixed and stored blocks - and a zip Python wrote. One trap found:
+`ez2_vfs_resolve` asks the THEMES first, so after the first import "the
+game's file" resolved into the theme; the asset code resolves the game
+and the theme separately (`ci_resolve`, `ez2_vfs_child` per component).
+**editor_assets** (tests/test_assets.c) on the real game: a texture out and
+back unchanged (mean difference 0.000) at the game's depth, 2x as a .dds
+with the .abm gone, another size refused then contained, the backup,
+reset; coin.str's 60 textures as a zip and back, one as a folder; the
+59-frame coin run from three pictures; a still and its reset; a movie
+re-encoded from the game's .spv, copied as it is, made from pictures; a
+sound out as WAV and back with the same PCM. Under wine all of it passes
+but the movies, which skip (no ffmpeg there).
+`ui/asset.cpp` - the **Asset** panel (docked under Properties; an older
+saved layout gets it floating - View > Reset layout) shows the Tree's row
+last clicked: a texture (the game's and the theme's on a checkerboard,
+Export PNG / Import picture / Reset, the fit), a flipbook (a frame
+scrubber, Import frames / ...a folder / Still / Export zip / Reset), a
+movie (played here, looping, the theme's .mp4 when there is one; Import
+video, pictures at an fps, Reset), a sound (Play / Stop through the port's
+mixer, Export WAV / Import sound / Reset), a clip (its textures as a zip).
+A drop on the panel imports into its row. The Tree's bar adds **PNGs...**
+(the selection's textures and every texture of its clips, one zip) and,
+with nothing selected, **Import textures...** (a zip or a folder). After
+any write the badges, the thumbnails, the open clips' textures and the
+panel are read again. File dialogs go through one `ask()`; under
+`--script` nothing opens and the script's **`pick FILE...`** answers,
+so **ez2edit_step6** presses the real buttons: a texture out, in, reset;
+the coin run out as a zip and in from it, reset; a still refused without
+a fit, then contained (the fit combo's items are spots), reset; a sound
+played, stopped, out as WAV, in, reset; a movie from two pictures, reset;
+two rows' PNGs as a zip and the zip imported from the tree bar. The
+first run found the right column is ~330 px wide - buttons on one line
+fell outside the panel - so every view puts its buttons first, in short
+rows, and the Tree's bar is a fixed three lines. The menu bar's status no
+longer runs over the menus when it is long (its whole text on hover).
+*Not done:* SVG import (nanosvg - a download, still to ask); animated GIF /
+APNG / WebP are read as video (ffmpeg), not as pictures.
 
 ## 7. Screen composer
 
