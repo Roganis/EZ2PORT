@@ -8,9 +8,6 @@
  *      is what makes a magnified texture's filtering visible in a shot
  *   ez2bga --root ASSETS SCENE.scr [--at SECONDS] [--list]
  *   ez2bga --root ASSETS MOVIE.spv [--at SECONDS] [--frames N]
- *   ez2bga --serve [--root ASSETS] [--theme DIR ...]     the editor's renderer:
- *          commands on stdin, one per line, answers on stdout (serve_mode):
- *          open PATH | scene PATH | frame N OUT.bmp | boxes N | draws OUT.jsonl | quit
  *   ...any of the three with [--hd PACK] to play the HD pack's copy
  *   ez2bga SCENE/INDEX.IDX [--at S] [--beat N] [--miss N]   beatmania III:
  *      a scene reacts to PLAY, so --beat fires a synthetic note hit every N
@@ -215,159 +212,13 @@ static int blends_mode(int argc, char **argv, int first)
     return 0;
 }
 
-/* ---- the editor's persistent renderer -------------------------------------
- *
- * tools/clipedit.py used to spawn this program once per preview, half a
- * second a frame. `--serve` keeps the platform up and answers commands on
- * stdin, one per line, each answered on stdout and flushed:
- *
- *   open PATH            a clip (.str or .str.json)   -> ok clip FRAMES FPS LAYERS
- *   scene PATH           a scene (.scr or .scr.json)  -> ok scene
- *   frame N OUT.bmp      render frame N (a tick for a scene) to OUT.bmp -> ok
- *   boxes N              one line per layer that draws at frame N:
- *                        box L x0 y0 x1 y1 x2 y2 x3 y3 TEXW TEXH CELL ROT
- *                        (the corners as the port places them), then `end`
- *   quit
- *
- * The scratch copy the editor renders is a JSON clip under a scratch theme,
- * so `open` on the same path is the reload after an edit; the textures are
- * read again each time (the loader keeps no cache), which is milliseconds
- * for a clip of a few textures. */
-static int serve_mode(const char *root)
-{
-    char line[4096];
-    char open_path[2048] = "";
-    ez2_bga_clip *clip = 0;
-    ez2_bga *bga = 0;
-
-    if (!ezPlatformInit(g_win_w, g_win_h, 0)) {
-        fprintf(stderr, "ez2bga: platform init failed\n");
-        return 1;
-    }
-    if (root)
-        ezSetAssetRoot(root);
-    ezDrawListEnable(1);                /* `draws`: the last frame's quads */
-    puts("ready");
-    fflush(stdout);
-    while (fgets(line, sizeof line, stdin)) {
-        size_t len = strlen(line);
-        char *arg;
-
-        while (len && (line[len - 1] == '\n' || line[len - 1] == '\r'))
-            line[--len] = 0;
-        arg = strchr(line, ' ');
-        if (arg)
-            *arg++ = 0;
-        if (strcmp(line, "quit") == 0)
-            break;
-        if (strcmp(line, "open") == 0 && arg) {
-            /* THE SAME CLIP AGAIN IS A RELOAD, NOT AN OPEN: the editor posts
-             * the clip on every drag of a sprite, and a reload keeps the
-             * textures whose cells did not change (scene/bga.c
-             * section_adopt_textures) - 300 ms a frame becomes a few. */
-            if (clip && strcmp(open_path, arg) == 0) {
-                if (ez2_bga_clip_reload_from(clip, arg)) {
-                    int have = 0, want = 0;
-                    ez2_bga_clip_textures(clip, &have, &want);
-                    printf("ok clip %d textures %d/%d\n", ez2_bga_clip_frames(clip), have, want);
-                    fflush(stdout);
-                    continue;
-                }
-                ez2_bga_clip_free(clip);
-                clip = 0;
-            }
-            if (clip) { ez2_bga_clip_free(clip); clip = 0; }
-            if (bga)  { ez2_bga_close(bga); bga = 0; }
-            snprintf(open_path, sizeof open_path, "%s", arg);
-            clip = ez2_bga_clip_open(arg);
-            if (clip) {
-                int have = 0, want = 0;
-                ez2_bga_clip_textures(clip, &have, &want);
-                printf("ok clip %d textures %d/%d\n", ez2_bga_clip_frames(clip), have, want);
-            } else {
-                printf("err cannot open %s\n", arg);
-            }
-        } else if (strcmp(line, "scene") == 0 && arg) {
-            open_path[0] = 0;
-            if (clip) { ez2_bga_clip_free(clip); clip = 0; }
-            if (bga)  { ez2_bga_close(bga); bga = 0; }
-            if (ez2_bga_open_file(arg, &bga) == EZ2_BGA_OK && bga)
-                puts("ok scene");
-            else {
-                bga = 0;
-                printf("err cannot open %s\n", arg);
-            }
-        } else if (strcmp(line, "frame") == 0 && arg) {
-            int f = atoi(arg);
-            char *out = strchr(arg, ' ');
-
-            if (!out || !(clip || bga)) {
-                puts("err frame N OUT.bmp, after open/scene");
-            } else {
-                out++;
-                ezPlatformPump();
-                ezBeginFrame();
-                ezFillRect(0, 0, SCREEN_W, SCREEN_H, 0xff000000);
-                if (clip)
-                    ez2_bga_clip_draw(clip, f);
-                else
-                    ez2_bga_draw(bga, (double)f / 60.0);
-                ezEndFrame();
-                printf("%s\n", ezScreenShot(out) ? "ok" : "err shot failed");
-                ezPresent();
-            }
-        } else if (strcmp(line, "draws") == 0 && arg) {
-            /* the last `frame`'s textured quads as JSON lines (platform.h
-             * ezDrawListWrite): a scene's carry `scr:SECTION:RECORD:NAME` */
-            puts(ezDrawListWrite(arg) ? "ok" : "err cannot write");
-        } else if (strcmp(line, "boxes") == 0 && arg) {
-            int f = atoi(arg), L;
-
-            for (L = 0; clip && L < 64; L++) {
-                ez2_str_key k;
-                int tw = 0, th = 0, i, a;
-                float s, c, xy[8];
-
-                if (!ez2_bga_clip_row(clip, f, L, &k, &tw, &th))
-                    continue;
-                if (L == 0)
-                    continue;           /* row 0 is the clear colour */
-                a = (int)k.rotation;
-                if (a < 0) {
-                    s = -(float)sin(((-a) & 0x3ff) * (2.0 * 3.14159265358979323846 / 1024.0));
-                    a = -a;
-                } else {
-                    s = (float)sin((a & 0x3ff) * (2.0 * 3.14159265358979323846 / 1024.0));
-                }
-                c = (float)cos((a & 0x3ff) * (2.0 * 3.14159265358979323846 / 1024.0));
-                for (i = 0; i < 4; i++) {
-                    float qx = k.quad[i], qy = k.quad[4 + i];
-                    xy[i * 2]     = qx * c - qy * s + k.pos[0];
-                    xy[i * 2 + 1] = qx * s + qy * c + k.pos[1];
-                }
-                printf("box %d %g %g %g %g %g %g %g %g %d %d %d %g\n", L,
-                       xy[0], xy[1], xy[2], xy[3], xy[4], xy[5], xy[6], xy[7],
-                       tw, th, (int)k.texture_id, k.rotation);
-            }
-            puts("end");
-        } else {
-            printf("err unknown command %s\n", line);
-        }
-        fflush(stdout);
-    }
-    if (clip) ez2_bga_clip_free(clip);
-    if (bga) ez2_bga_close(bga);
-    ezPlatformShutdown();
-    return 0;
-}
-
 int main(int argc, char **argv)
 {
     const char *root = 0, *path = 0, *shot = 0, *hd = 0;
     double at = 0.0;
     int frame = 0, frames = 1, i, is_scr = 0, is_spv = 0, want_video = 0;
     int beat = 0, missbeat = 0;
-    int list_only = 0, is_scene = 0, check_only = 0, trace = 0, serve = 0;
+    int list_only = 0, is_scene = 0, check_only = 0, trace = 0;
     const char *changes = 0;
     double bar_seconds = 0.0;
     unsigned char *bytes = 0;
@@ -398,7 +249,6 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--miss") == 0 && i + 1 < argc)  missbeat = atoi(argv[++i]);
         else if (strcmp(argv[i], "--check") == 0)                 check_only = 1;
         else if (strcmp(argv[i], "--scene") == 0)                 is_scene = 1;
-        else if (strcmp(argv[i], "--serve") == 0)                 serve = 1;
         else if (strcmp(argv[i], "--trace") == 0)                  trace = 1;
         /* A BEATMANIA III SONG REPLACES ITS BACKGROUND several times over
          * (../BM3-BGA.md 8.3), so the switch needs driving without a song:
@@ -419,8 +269,6 @@ int main(int argc, char **argv)
     if (!root) root = getenv("EZ2_ROOT");
     if (root) ez2_theme_set_root(root);    /* a theme's clip finds the game's textures */
     if (hd) ezHdPackSet(hd);
-    if (serve)
-        return serve_mode(root);
     /* --video says "the movie", which is what lets the video test name its own
      * source: both tests run this one binary, and sharing EZ2_STR let the
      * video test quietly render a .str and pass. */

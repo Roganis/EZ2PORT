@@ -1,0 +1,11 @@
+cur/bg/complex/complex.scr.json
+cur/screens/nosuch.ini
+cur/screens/title.ini
+cur/system/movie/intro.mp4
+cur/system/nosuch/foo.abm
+cur/system/title/logo/ez2ac_logo.abm
+cur/system/title/logo/ez2ac_logo.dds
+cur/system/title/start.wav
+cur/text/MyFace.ttf
+cur/text/manifest.ini
+cur/theme.ini

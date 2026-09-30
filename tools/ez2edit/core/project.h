@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../../../LICENSE.
  *
- * The rules are clipedit.sh's, moved here so the native editor and the
- * browser one open the same project:
+ * The rules are the ones clipedit.sh had (the browser editor's launcher,
+ * retired in step 9), so a project opens as it always has:
  *
  *   ROOT   --root, else $EZ2_ROOT, else EZ2_ROOT= in ~/.config/ez2port.conf
  *          (a quoted block of the reconstruction is left out of this copy)

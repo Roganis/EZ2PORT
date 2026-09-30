@@ -193,7 +193,7 @@ int ez2_theme_read_info(const char *dir, ez2_theme_info *info)
         k = line;
         while (*k == ' ' || *k == '\t') k++;
         if (*k == '[') {
-            /* any case: clipedit.sh and gen.py write [Theme], and an
+            /* any case: ez2edit and gen.py write [Theme], and an
              * author's hand-written card may too */
             in_theme = ci_prefix(k, "[theme]", 7) == 0 ||
                        ci_prefix(k, "[mod]", 5) == 0;

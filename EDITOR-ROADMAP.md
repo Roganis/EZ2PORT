@@ -1,5 +1,10 @@
 # The theming editor - roadmap (written 2026-09-17)
 
+**RETIRED 2026-09-30:** the browser editor this plan built (tools/clipedit.py,
+tools/editor/) is replaced by the native `ez2edit`; EZ2EDIT-ROADMAP.md is the
+record from here on. The plan below is kept as it was written.
+
+
 **Superseded going forward (2026-09-29):** the browser editor is to be
 replaced by a native Dear ImGui program, `ez2edit` - see
 EZ2EDIT-ROADMAP.md. This file stays the feature inventory it must match.

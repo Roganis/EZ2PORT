@@ -1,0 +1,194 @@
+[
+ {
+  "default": {
+   "section": "system/modeselect/ModeText/basicmode_5keymix.abm",
+   "size": "512,64",
+   "mask": null,
+   "base": null,
+   "lines": [
+    {
+     "key": "mode.5keymix.a",
+     "lit": null,
+     "x": 188,
+     "baseline": 31,
+     "cap": 23,
+     "face": "bold",
+     "oblique": false,
+     "colour": "ffffff",
+     "halo": null,
+     "align": "left",
+     "max_width": 0
+    },
+    {
+     "key": "mode.5keymix.b",
+     "lit": null,
+     "x": 242,
+     "baseline": 31,
+     "cap": 23,
+     "face": "light",
+     "oblique": false,
+     "colour": "ffffff",
+     "halo": null,
+     "align": "left",
+     "max_width": 0
+    },
+    {
+     "key": "mode.5keymix.desc",
+     "lit": null,
+     "x": 256,
+     "baseline": 54,
+     "cap": 12,
+     "face": "cjkbold",
+     "oblique": false,
+     "colour": "ffffff",
+     "halo": null,
+     "align": "center",
+     "max_width": 350
+    }
+   ]
+  },
+  "effective": {
+   "section": "system/modeselect/ModeText/basicmode_5keymix.abm",
+   "size": "512,64",
+   "mask": null,
+   "base": null,
+   "lines": [
+    {
+     "key": "mode.5keymix.a",
+     "lit": null,
+     "x": 190,
+     "baseline": 31,
+     "cap": 23,
+     "face": "bold",
+     "oblique": false,
+     "colour": "ffffff",
+     "halo": null,
+     "align": "left",
+     "max_width": 0,
+     "themed": true
+    },
+    {
+     "key": "mode.5keymix.b",
+     "lit": null,
+     "x": 250,
+     "baseline": 30,
+     "cap": 20,
+     "face": "bold",
+     "oblique": false,
+     "colour": "00ff00",
+     "halo": null,
+     "align": "right",
+     "max_width": 10,
+     "themed": true
+    },
+    {
+     "key": "mode.5keymix.desc",
+     "lit": null,
+     "x": 256,
+     "baseline": 54,
+     "cap": 12,
+     "face": "cjkbold",
+     "oblique": false,
+     "colour": "ffffff",
+     "halo": null,
+     "align": "center",
+     "max_width": 350,
+     "themed": false
+    }
+   ]
+  },
+  "theme_has": true
+ },
+ {
+  "default": {
+   "section": "system/songname/10anti.abm",
+   "size": "256,32",
+   "mask": null,
+   "base": null,
+   "lines": [
+    {
+     "key": null,
+     "lit": "AntiDOT",
+     "x": 246,
+     "baseline": 22,
+     "cap": 9,
+     "face": "bold",
+     "oblique": false,
+     "colour": "ffffff",
+     "halo": null,
+     "align": "right",
+     "max_width": 236
+    }
+   ]
+  },
+  "effective": {
+   "section": "system/songname/10anti.abm",
+   "size": "256,32",
+   "mask": null,
+   "base": null,
+   "lines": [
+    {
+     "key": null,
+     "lit": "AntiDOT",
+     "x": 240,
+     "baseline": 20,
+     "cap": 10,
+     "face": "light",
+     "oblique": true,
+     "colour": "ff0000",
+     "halo": "000000",
+     "align": "center",
+     "max_width": 200,
+     "themed": true
+    }
+   ]
+  },
+  "theme_has": true
+ },
+ {
+  "default": {
+   "section": "system/Common/freeplay.abm",
+   "size": "256,32",
+   "mask": null,
+   "base": "pack",
+   "lines": [
+    {
+     "key": "lift.freeplay",
+     "lit": null,
+     "x": 128,
+     "baseline": 19,
+     "cap": 8,
+     "face": "bold",
+     "oblique": false,
+     "colour": "3fceea",
+     "halo": null,
+     "align": "center",
+     "max_width": 57
+    }
+   ]
+  },
+  "effective": {
+   "section": "system/Common/freeplay.abm",
+   "size": "256,32",
+   "mask": null,
+   "base": "pack",
+   "lines": [
+    {
+     "key": "lift.freeplay",
+     "lit": null,
+     "x": 128,
+     "baseline": 19,
+     "cap": 8,
+     "face": "bold",
+     "oblique": false,
+     "colour": "3fceea",
+     "halo": null,
+     "align": "center",
+     "max_width": 57,
+     "themed": false
+    }
+   ]
+  },
+  "theme_has": false
+ }
+]

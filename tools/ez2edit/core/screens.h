@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../../../LICENSE.
  *
- * tools/editor/screens.py and tools/theme/review.py's SCREENS, in C, and
- * held against them by tests/test_screens.py: the screens in play order;
+ * tools/editor/screens.py (retired in step 9) and tools/theme/review.py's
+ * SCREENS, in C; what the two agreed on is golden in tests/test_screens.py:
+ * the screens in play order;
  * a screen's ROLES - its manifest (screens/<file>) with the theme's copy
  * (<theme>/screens/<file>) merged over it, a pattern role's path filled in
  * from its parent; the theme's copy written the way screens.py writes it
@@ -86,7 +87,9 @@ int  ez2_ini_merge(const char *path, const ez2_ini_update *u, int n, const char 
 
 /* ---- ez2play ---- */
 /* The argv that shoots `name` into `bmp` (+ its draw list) and exits, or
- * launches it in a window (launch: bmp and draws ignored). Strings point
+ * launches it in a window (launch: bmp and draws ignored). A shot is of
+ * `theme` alone over the game (--only-themes: not settings.ini's play
+ * list, or "the original" would still carry it); a launch is the real game. Strings point
  * at the inputs and into `buf`; returns argc (argv 0-ended). */
 int  ez2_screen_argv(const char *play, const char *exe, const char *root, const char *theme,
                      const char *name, int launch, const char *bmp, const char *draws, int wide,

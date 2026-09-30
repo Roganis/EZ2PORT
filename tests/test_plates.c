@@ -1,5 +1,5 @@
 /* test_plates - core/plates.c's answers as JSON / PNG, for tests/
- * test_plates.py to hold against tools/editor/text.py and ez2asset plate
+ * test_plates.py to hold against its golden answers and ez2asset plate
  * (EZ2EDIT-ROADMAP.md step 8).
  *
  * SPDX-License-Identifier: GPL-3.0-or-later

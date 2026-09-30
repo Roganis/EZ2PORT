@@ -1,0 +1,4 @@
+system/deep/er/only.bin: removed
+system/title/logo/logo.str.json: removed
+theme.ini: refused
+../x: refused

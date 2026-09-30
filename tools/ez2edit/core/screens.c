@@ -634,7 +634,7 @@ int ez2_screen_save(const char *screens_dir, const char *theme, const char *name
     int i, ok;
     static const char *const header[] = {
         "; a theme's copy of screens/%s - art keys only (MODDING.md section 5)",
-        "; written by the screen composer (tools/editor/screens.py)", 0 };
+        "; written by the screen composer (ez2edit's Screen panel)", 0 };
     char h0[300];
     const char *hdr[3];
 
@@ -783,10 +783,12 @@ int ez2_screen_argv(const char *play, const char *exe, const char *root, const c
         PUT("--theme");
         PUT(theme);
     }
-    if (launch)
-        PUT("--windowed");
-    else
+    if (launch) {
+        PUT("--windowed");              /* the real game: settings.ini's themes too */
+    } else {
+        PUT("--only-themes");           /* the picture of this theme alone, or of none */
         PUT("--fast");
+    }
     for (i = 0; extra[i]; i++) {
         if (launch && !strcmp(extra[i], "--frames") && extra[i + 1]) {
             i++;
@@ -924,6 +926,14 @@ int ez2_screen_boxes_from(const ez2_screen_info *info, const ez2_screen_draw *d,
         int k;
         ez2_tree_norm(d[i].clip ? d[i].clip : "", nclip, sizeof nclip);
         game_rel(d[i].tex ? d[i].tex : "", bases, nbases, ntex, sizeof ntex);
+        /* A THEME'S EDITED CLIP is drawn from its <clip>.json and tagged so;
+         * it stands for the clip itself (the browser editor matched the tag
+         * as it came, and lost the box of every clip a theme had edited) */
+        {
+            size_t l = strlen(nclip);
+            if (l > 5 && !strcmp(nclip + l - 5, ".json"))
+                nclip[l - 5] = 0;
+        }
         for (j = 0; j < nt; j++) {
             const ez2_screen_role *r = tests[j];
             int hit;

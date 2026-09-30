@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # EZ2PORT - one-click launcher for ez2edit, the native theming editor
-# (EZ2EDIT-ROADMAP.md). It replaces clipedit.sh; both work until step 9.
+# (EZ2EDIT-ROADMAP.md). It replaced clipedit.sh and the browser editor
+# (retired in step 9).
 #
 #   ./ez2edit.sh                  open the editor
 #   ./ez2edit.sh 'bg\Complex\b3.str'   ...on that clip (from step 1)
@@ -9,7 +10,7 @@
 #                                 in the application menu)
 #
 # Which game and which theme: ez2edit decides (tools/ez2edit/core/project.c,
-# clipedit.sh's rules) - --root / --theme, then EZ2_ROOT / EZ2_THEME in the
+# the rules clipedit.sh had) - --root / --theme, then EZ2_ROOT / EZ2_THEME in the
 # environment or in ~/.config/ez2port.conf, then settings.ini's Themes=, then
 # the newest theme with content, then themes/mine.
 set -u

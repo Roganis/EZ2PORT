@@ -1,5 +1,5 @@
 /* test_screens - core/screens.c's answers as JSON, for tests/test_screens.py
- * to hold against tools/editor/screens.py (EZ2EDIT-ROADMAP.md step 7a).
+ * to hold against its golden answers (EZ2EDIT-ROADMAP.md step 7a).
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../LICENSE.

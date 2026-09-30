@@ -5,6 +5,9 @@
  *
  *   ez2edit [--root GAME] [--theme DIR] [--config-dir DIR] [--trace RUN.jsonl] [PATH...]
  *   ez2edit ... --frames N --shot OUT.bmp     run N frames, shoot the window
+ *   ez2edit ... --script FILE [--shot OUT.bmp] a list of actions as real input
+ *                                             (ui/script.cpp), headless, then
+ *                                             the window's picture
  *                                             and quit (ctest, headless)
  *   ez2edit ... --open-env VAR                also open the clip $VAR names
  *   ez2edit ... --at F --layer L              start at frame F with layer L
@@ -417,7 +420,8 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
             puts("ez2edit [--root GAME] [--theme DIR] [--config-dir DIR] [--trace RUN.jsonl] [PATH...]\n"
-                 "        [--frames N --shot OUT.bmp] [--play [--zoom PCT] --stats [--seconds S]]");
+                 "        [--frames N --shot OUT.bmp] [--script FILE [--shot OUT.bmp]]\n"
+                 "        [--play [--zoom PCT] --stats [--seconds S]]");
             return 0;
         } else if (argv[i][0] == '-') {
             fprintf(stderr, "ez2edit: unknown option %s\n", argv[i]);
@@ -597,8 +601,14 @@ int main(int argc, char **argv)
         done++;
         if (seconds > 0 && (SDL_GetTicksNS() - t_start) / 1e9 >= seconds)
             quit = true;
-        if (script_done())
+        if (script_done()) {
+            /* --script FILE --shot OUT: the whole flow run, then its picture
+             * (EZ2EDIT-ROADMAP.md 9 - what replaced the browser editor's
+             * selftest) */
+            if (shot && frames < 0)
+                printf("ez2edit: shot %s %s\n", shot, ezScreenShot(shot) ? "written" : "FAILED");
             quit = true;
+        }
         if (frames >= 0 && done >= frames) {
             if (shot)
                 printf("ez2edit: shot %s %s\n", shot, ezScreenShot(shot) ? "written" : "FAILED");

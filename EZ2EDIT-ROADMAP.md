@@ -29,7 +29,7 @@ parity with; its status table stays the record of the browser editor.
 | 7a. screen composer (child ez2play) | DONE 2026-09-30 (tests: editor_screens, ez2edit_step7) |
 | 7b. screens run inside the editor | DONE 2026-09-30 (tests: editor_fiber, ez2edit_step7b; ez2play's port half re-recorded on every oracle script, old vs new) |
 | 8. text plates and themes | DONE 2026-09-30 (tests: editor_plates, editor_themes, ez2edit_step8) |
-| 9. retire the browser editor | TODO |
+| 9. retire the browser editor | DONE 2026-09-30 (tests: the goldens, editor_tree's invariants, ez2edit_script_shot) |
 | 10. attach to a running game (optional) | not started |
 
 ## Why (the owner, 2026-09-29)
@@ -977,6 +977,36 @@ session:
   its licence is not GPL-compatible for this repository.
 * MODDING.md 2.7 and EDITOR-ROADMAP.md get a line saying the browser
   editor is retired and this file is the record.
+
+*As built (2026-09-30):* **Deleted:** tools/clipedit.py, clipedit.sh,
+tools/editor/ (every page, handler and selftest.py - no batch tool imported
+any of it; tools/theme/ keeps review.py and census.py, which are batch
+tools), tools/gametree.py, and `ez2bga --serve`. The selftest's ctest is
+gone; the core's ctests and `ez2edit --script FILE [--shot OUT]`
+(ez2edit_script_shot: step 2's script, then the picture) replace it.
+**The tests that held the C to the Python** could not keep the Python, so:
+screens, plates and themes are GOLDEN now (tests/golden/, recorded from
+the C side at this commit, when the comparisons had just passed; their
+inputs are the port's own screens/ and text/ and the tests' fixtures - a
+synthetic game tree for what a theme file stands for - so no game data is
+committed); the tree, which is the user's game, is held to invariants on
+the real game (every screen in play order, every path a real file, runs
+consecutive, badges exactly the theme's files, the recorded run's
+additions, a reset's deletions); the real shots' hit boxes are checked for
+the roles every build draws.
+**Two defects found on the way, both inherited from the browser editor:**
+a theme's EDITED clip is drawn from `<clip>.json` and tagged so in the
+draw list, which no role matched - the composer lost the box of every clip
+a theme had edited (the tag's `.json` now stands for the clip; checked with
+a real edited logo); and the composer's child shots and live sessions read
+the user's settings.ini, so the play list's other themes were drawn in "the
+theme" and even in "the original" - ez2play gained `--only-themes` (the
+--theme folders and nothing from settings.ini), which every editor shot and
+live session passes; "launch here" is still the real game.
+README.md's editing paragraph now describes ez2edit; MODDING.md 2.7 and
+EDITOR-ROADMAP.md open with the retirement and point here.
+*Not done:* the owner's "real session in ez2edit" the step asked for first
+- it was asked for directly.
 
 ## 10. Attach to a running game (optional, later)
 

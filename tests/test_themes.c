@@ -1,5 +1,5 @@
 /* test_themes - core/themes.c's answers as JSON, for tests/test_themes.py
- * to hold against tools/editor/themes.py (EZ2EDIT-ROADMAP.md step 8).
+ * to hold against its golden answers (EZ2EDIT-ROADMAP.md step 8).
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../LICENSE.

@@ -256,6 +256,12 @@ re-points is re-read from the new file the same way.
 
 ### 2.7 A visual clip editor - last, and only if used   [LANDED 2026-09-15 - tools/clipedit.py]
 
+**RETIRED 2026-09-30.** The browser editor below (tools/clipedit.py,
+tools/editor/, clipedit.sh, `ez2bga --serve`) is gone; the native editor
+`ez2edit` replaced it, and EZ2EDIT-ROADMAP.md is the record of what it does
+and how each part was held to the Python it replaced. What follows is this
+section's history as it was written.
+
 The external-tool shape: `python3 tools/clipedit.py --root ROOT --theme DIR
 "system\\title\\Common\\InsertCoin.str"` serves a page at 127.0.0.1:8765
 (no dependency beyond Python 3 and a browser) - the layers as rows on a
