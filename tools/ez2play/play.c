@@ -1561,6 +1561,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     ez2_scene *scene = 0;              /* SCENE-RENDERER.md step 1: EZ2_SCENE */
     int scene_replaces = 1, scene_drew = 0;
     int scene_field_mode = 0, field_sent = 0;   /* EZ2_SCENE_FIELD: step 3 */
+    int scene_rec = 0;                          /* EZ2_SCENE_RECORD: step 5 */
     scene_feed_state scene_st, scene_st2;
     double scene_last = -1.0;
     double last_now = 0.0;
@@ -2237,7 +2238,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * of the BGA (EZ2_SCENE_LAYER=under keeps the BGA over it). Never in
      * faithful mode; with no library or a scene that fails, the BGA draws
      * as it always did. EZ2_SCENE_SIZE=WxH, default twice the canvas. */
-    if (!ez2_faithful() && getenv("EZ2_SCENE") && getenv("EZ2_SCENE")[0]) {
+    scene_rec = getenv("EZ2_SCENE_RECORD") && getenv("EZ2_SCENE_RECORD")[0];
+    if (!ez2_faithful() &&
+        ((getenv("EZ2_SCENE") && getenv("EZ2_SCENE")[0]) || scene_rec)) {
         int cw = SCREEN_W, ch = SCREEN_H, sw, sh;
         const char *sz = getenv("EZ2_SCENE_SIZE");
         const char *layer = getenv("EZ2_SCENE_LAYER");
@@ -2251,6 +2254,14 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         scene_field_mode = getenv("EZ2_SCENE_FIELD") && getenv("EZ2_SCENE_FIELD")[0] &&
                            getenv("EZ2_SCENE_FIELD")[0] != '0';
         scene = ez2_scene_open(getenv("EZ2_SCENE"), sw, sh);
+        /* EZ2_SCENE_RECORD (step 5): record what the scene is told, for
+         * EZ2SKIN's editor - with no scene, on a recorder that draws
+         * nothing, so the stage looks as it always does. */
+        if (scene_rec) {
+            if (!scene)
+                scene = ez2_scene_open_recorder();
+            ez2_scene_record(scene, getenv("EZ2_SCENE_RECORD"));
+        }
         scene_song_words(scene, id.stem, ini.level, id.mode_name, ez2_tier_name(id.tier));
         memset(&scene_st, 0, sizeof scene_st);
         memset(&scene_st2, 0, sizeof scene_st2);
@@ -4057,7 +4068,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                            disp - LEAD_IN_MS, end_ms - LEAD_IN_MS, stage_failed);
             scene_judged_send(scene);
             /* The field, at the tick the 2D field is about to use. */
-            field_sent = scene_field_mode && g_skin_p[0] &&
+            field_sent = (scene_field_mode || scene_rec) && g_skin_p[0] &&
                          scene_field_send(scene, tk, lane_count, lane_down);
             ezGetCanvas(&cw, &ch);
             ezPushAnchor(EZ_ANCHOR_CANVAS);
@@ -4066,7 +4077,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         }
         /* Behind everything, and on the chart's clock rather than the frame
          * loop's: the scene is authored against the song. */
-        g_scene_field = scene_drew && field_sent;
+        g_scene_field = scene_drew && field_sent && scene_field_mode;
         if (bga && !(scene_drew && scene_replaces)) {
             /* THE BACKGROUND FILLS THE CANVAS, and how is the one taste
              * decision in the layout - ../WIDESCREEN.md part 5 measured what

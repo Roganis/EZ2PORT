@@ -6,6 +6,7 @@
 
 #include "../platform/platform.h"
 
+#include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +23,12 @@ static void *lib_sym(void *h, const char *n)    { return (void *)GetProcAddress(
 static void *lib_open(const char *p)            { return dlopen(p, RTLD_NOW | RTLD_LOCAL); }
 static void *lib_sym(void *h, const char *n)    { return dlsym(h, n); }
 #endif
+
+/* Recording limits: values and words by id, events per frame, lanes. */
+#define REC_SIGNALS 128
+#define REC_EVENTS  256
+#define REC_TEXTS   16
+#define REC_LANES   40
 
 /* THE FRAME BUDGET. What the scene may take of a frame, GPU and CPU
  * together; over it for a while, the scene steps down a level. */
@@ -61,6 +68,22 @@ struct ez2_scene {
     int        menu;                        /* menu values seen */
     float      last_item, last_count, last_scroll;
     unsigned   window_menu[3];              /* moves, decides, backs */
+    /* THE RECORDING (ez2_scene_record): what this frame told the scene,
+     * written as one line when it draws. */
+    FILE      *rec;
+    double     rec_t0, rec_field_t;
+    char      *rbuf;                        /* the line being built */
+    size_t     rlen, rcap;
+    float      rsig[REC_SIGNALS];
+    unsigned char rsig_set[REC_SIGNALS], rsig_dirty[REC_SIGNALS];
+    unsigned   rhit[REC_EVENTS][2], njh;    /* hits: kind, lane (+1) */
+    int        rjudged[REC_EVENTS][2], nrj; /* notes judged: lane, kind */
+    char       rtext[REC_TEXTS][160];
+    unsigned char rtext_dirty[REC_TEXTS];
+    EzsNote   *rnotes;                      /* the latest field */
+    int        rn, rncap, rfield_new;
+    EzsLane    rlanes[REC_LANES];
+    int        rnl;
 };
 
 /* One library and one host for the process: the port has one GL context. */
@@ -123,6 +146,143 @@ static int host_up(void)
     return 1;
 }
 
+/* ---- the recording --------------------------------------------------------
+ * One JSON object per frame, in the order the frames drew:
+ *
+ *   {"ez2rec":1,"from":"ez2play"}                                (header)
+ *   {"t":16.7,"ms":1234.5,"b":2.5625,"bpm":111.00,"dt":16.67,
+ *    "s":[[id,value],...],        values that changed this frame
+ *    "h":[[kind,lane],...],       hits (lane -1 = none)
+ *    "j":[[lane,kind],...],       notes judged (bursts)
+ *    "x":[[id,"words"],...],      words that changed
+ *    "f":{"n":[[x,w,head,tail,lane,player,flags],...],
+ *         "l":[[x,w,lane,player,held],...]}}   the field, at most 60 Hz
+ *
+ * `t` is milliseconds since the recording began; ms/b/bpm/dt the clock the
+ * scene was given. EZ2SKIN's ez_game::record reads it back as the same
+ * calls, so a scene in the editor sees what it would see in the game. */
+
+static void rec_put(ez2_scene *s, const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+
+    for (;;) {
+        va_start(ap, fmt);
+        n = vsnprintf(s->rbuf ? s->rbuf + s->rlen : 0,
+                      s->rbuf ? s->rcap - s->rlen : 0, fmt, ap);
+        va_end(ap);
+        if (n < 0)
+            return;
+        if (s->rbuf && s->rlen + (size_t)n < s->rcap) {
+            s->rlen += (size_t)n;
+            return;
+        }
+        {
+            size_t cap = (s->rcap ? s->rcap * 2 : 4096) + (size_t)n + 1;
+            char *b = (char *)realloc(s->rbuf, cap);
+
+            if (!b)
+                return;
+            s->rbuf = b;
+            s->rcap = cap;
+        }
+    }
+}
+
+static void rec_string(ez2_scene *s, const char *str)
+{
+    const unsigned char *p;
+
+    rec_put(s, "\"");
+    for (p = (const unsigned char *)(str ? str : ""); *p; p++) {
+        if (*p == '"' || *p == '\\')
+            rec_put(s, "\\%c", *p);
+        else if (*p < 0x20)
+            rec_put(s, "\\u%04x", *p);
+        else
+            rec_put(s, "%c", *p);
+    }
+    rec_put(s, "\"");
+}
+
+/* Write this frame's line and start the next. */
+static void rec_flush(ez2_scene *s, const EzsClock *ck)
+{
+    double now = ezTimeMsF();
+    unsigned i;
+    int k, first;
+
+    s->rlen = 0;
+    rec_put(s, "{\"t\":%.1f,\"ms\":%.1f,\"b\":%.4f,\"bpm\":%.2f,\"dt\":%.2f",
+            now - s->rec_t0, ck->song_ms, ck->beat, ck->bpm, ck->dt_ms);
+    for (first = 1, i = 0; i < REC_SIGNALS; i++)
+        if (s->rsig_dirty[i]) {
+            rec_put(s, "%s[%u,%g]", first ? ",\"s\":[" : ",", i, s->rsig[i]);
+            s->rsig_dirty[i] = 0;
+            first = 0;
+        }
+    if (!first) rec_put(s, "]");
+    for (i = 0; i < s->njh; i++)
+        rec_put(s, "%s[%u,%d]", i ? "," : ",\"h\":[", s->rhit[i][0], (int)s->rhit[i][1] - 1);
+    if (s->njh) rec_put(s, "]");
+    for (k = 0; k < s->nrj; k++)
+        rec_put(s, "%s[%d,%d]", k ? "," : ",\"j\":[", s->rjudged[k][0], s->rjudged[k][1]);
+    if (s->nrj) rec_put(s, "]");
+    for (first = 1, i = 0; i < REC_TEXTS; i++)
+        if (s->rtext_dirty[i]) {
+            rec_put(s, "%s[%u,", first ? ",\"x\":[" : ",", i);
+            rec_string(s, s->rtext[i]);
+            rec_put(s, "]");
+            s->rtext_dirty[i] = 0;
+            first = 0;
+        }
+    if (!first) rec_put(s, "]");
+    if (s->rfield_new && now - s->rec_field_t >= 1000.0 / 60.0 - 0.5) {
+        rec_put(s, ",\"f\":{\"n\":[");
+        for (k = 0; k < s->rn; k++) {
+            const EzsNote *n = &s->rnotes[k];
+            rec_put(s, "%s[%.4g,%.4g,%.4g,%.4g,%d,%d,%d]", k ? "," : "",
+                    n->x, n->w, n->head, n->tail, n->lane, n->player, n->flags);
+        }
+        rec_put(s, "],\"l\":[");
+        for (k = 0; k < s->rnl; k++) {
+            const EzsLane *l = &s->rlanes[k];
+            rec_put(s, "%s[%.4g,%.4g,%d,%d,%d]", k ? "," : "",
+                    l->x, l->w, l->lane, l->player, l->held);
+        }
+        rec_put(s, "]}");
+        s->rec_field_t = now;
+        s->rfield_new = 0;
+    }
+    rec_put(s, "}\n");
+    fwrite(s->rbuf, 1, s->rlen, s->rec);
+    s->njh = 0;
+    s->nrj = 0;
+}
+
+void ez2_scene_record(ez2_scene *s, const char *path)
+{
+    if (!s || !path || !path[0] || s->rec)
+        return;
+    s->rec = fopen(path, "wb");
+    if (!s->rec) {
+        ezLogf("scene: cannot record to %s\n", path);
+        return;
+    }
+    s->rec_t0 = ezTimeMsF();
+    s->rec_field_t = -1e9;
+    fprintf(s->rec, "{\"ez2rec\":1,\"from\":\"ez2play\"}\n");
+    ezLogf("scene: recording what the scene is told to %s\n", path);
+}
+
+ez2_scene *ez2_scene_open_recorder(void)
+{
+    /* No library, no picture: ez2_scene_draw writes the frame's line and
+     * returns 0, so the caller draws what it always draws. */
+    return (ez2_scene *)calloc(1, sizeof(ez2_scene));
+}
+
 ez2_scene *ez2_scene_open(const char *spec, int w, int h)
 {
     ez2_scene *s;
@@ -177,6 +337,12 @@ void ez2_scene_close(ez2_scene *s)
 {
     if (!s)
         return;
+    if (s->rec) {
+        fclose(s->rec);
+        ezLogf("scene: recording closed\n");
+    }
+    free(s->rbuf);
+    free(s->rnotes);
     if (s->count)
         ezLogf("scene: %u frames, mean %.2f ms in the library\n",
                s->count, s->sum_ms / s->count);
@@ -233,7 +399,9 @@ int ez2_scene_draw(ez2_scene *s, const EzsClock *clock,
     double t0, t1;
     int rc;
 
-    if (!s || s->failed || s->level >= LOAD_OFF)
+    if (s && s->rec && clock)
+        rec_flush(s, clock);
+    if (!s || !s->scene || s->failed || s->level >= LOAD_OFF)
         return 0;
     if (times < 0) {
         const char *e = getenv("EZ2_SCENE_TIMES");
@@ -352,7 +520,13 @@ draw:
 
 void ez2_scene_signal(ez2_scene *s, unsigned id, float value)
 {
-    if (!s || s->failed || s->level >= LOAD_OFF)
+    if (s && s->rec && id < REC_SIGNALS &&
+        (!s->rsig_set[id] || s->rsig[id] != value)) {
+        s->rsig[id] = value;
+        s->rsig_set[id] = 1;
+        s->rsig_dirty[id] = 1;
+    }
+    if (!s || !s->scene || s->failed || s->level >= LOAD_OFF)
         return;
     if (id == EZS_SIG_COMBO_COUNT)
         s->last_combo = value;
@@ -375,7 +549,12 @@ void ez2_scene_signal(ez2_scene *s, unsigned id, float value)
 
 void ez2_scene_hit(ez2_scene *s, unsigned kind, int lane, double song_ms)
 {
-    if (!s || s->failed || s->level >= LOAD_OFF)
+    if (s && s->rec && s->njh < REC_EVENTS) {
+        s->rhit[s->njh][0] = kind;
+        s->rhit[s->njh][1] = (unsigned)(lane + 1);
+        s->njh++;
+    }
+    if (!s || !s->scene || s->failed || s->level >= LOAD_OFF)
         return;
     if (kind < EZS_HIT_KINDS)
         s->window_hits[kind]++;
@@ -389,16 +568,34 @@ void ez2_scene_hit(ez2_scene *s, unsigned kind, int lane, double song_ms)
 int ez2_scene_field(ez2_scene *s, const EzsNote *notes, int n,
                     const EzsLane *lanes, int lanes_n)
 {
-    if (!s || s->failed || s->level >= LOAD_OFF ||
+    if (s && s->rec) {
+        if (n > s->rncap) {
+            EzsNote *b = (EzsNote *)realloc(s->rnotes, (size_t)n * sizeof *b);
+            if (b) { s->rnotes = b; s->rncap = n; }
+        }
+        s->rn = n <= s->rncap ? n : s->rncap;
+        if (s->rn > 0)
+            memcpy(s->rnotes, notes, (size_t)s->rn * sizeof *notes);
+        s->rnl = lanes_n < REC_LANES ? lanes_n : REC_LANES;
+        if (s->rnl > 0)
+            memcpy(s->rlanes, lanes, (size_t)s->rnl * sizeof *lanes);
+        s->rfield_new = 1;
+    }
+    if (!s || !s->scene || s->failed || s->level >= LOAD_OFF ||
         g_api->size < (uint32_t)(offsetof(EzsApi, set_field) + sizeof g_api->set_field))
-        return 0;
+        return s && s->rec && !s->scene;    /* a recorder takes the field */
     g_api->set_field(s->scene, notes, n, lanes, lanes_n);
     return 1;
 }
 
 void ez2_scene_note_judged(ez2_scene *s, int lane, unsigned kind)
 {
-    if (!s || s->failed || s->level >= LOAD_OFF ||
+    if (s && s->rec && s->nrj < REC_EVENTS) {
+        s->rjudged[s->nrj][0] = lane;
+        s->rjudged[s->nrj][1] = (int)kind;
+        s->nrj++;
+    }
+    if (!s || !s->scene || s->failed || s->level >= LOAD_OFF ||
         g_api->size < (uint32_t)(offsetof(EzsApi, note_judged) + sizeof g_api->note_judged))
         return;
     s->window_bursts++;
@@ -407,7 +604,11 @@ void ez2_scene_note_judged(ez2_scene *s, int lane, unsigned kind)
 
 void ez2_scene_text(ez2_scene *s, unsigned id, const char *utf8)
 {
-    if (!s || s->failed || s->level >= LOAD_OFF ||
+    if (s && s->rec && id < REC_TEXTS && strcmp(s->rtext[id], utf8 ? utf8 : "") != 0) {
+        snprintf(s->rtext[id], sizeof s->rtext[id], "%s", utf8 ? utf8 : "");
+        s->rtext_dirty[id] = 1;
+    }
+    if (!s || !s->scene || s->failed || s->level >= LOAD_OFF ||
         g_api->size < (uint32_t)(offsetof(EzsApi, set_text) + sizeof g_api->set_text))
         return;
     g_api->set_text(s->scene, id, utf8 ? utf8 : "");
