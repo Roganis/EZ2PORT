@@ -571,6 +571,65 @@ static void test_hid_junk(void)
     check(ez2_hid_parse(0, 0, &o) == EZ2_HID_ERR_ARG, "and a null is an error");
 }
 
+/* TitleDirector::tickLamps @0x44e050 with TitleSong::step's beat (decomp
+ * dbfae60): the neon for eight frames a beat, the step when it goes out, two
+ * beats a picture, four pictures a cycle. */
+static void title_frame(ez2_lamps *l, int seated, int strobe, int restart)
+{
+    ez2_lamps_title(l, seated, strobe, restart);
+}
+
+static void test_title_walk(void)
+{
+    ez2_lamps l;
+    int beat, f;
+    /* the picture after each beat's neon has gone out, steps 1..8 - step 8
+     * shows the all-lit picture for its one frame before the wrap */
+    static const int fx[8] = { 1, 0, 0, 0, 0, 1, 1, 1 };
+    static const int p1[8] = { 0, 1, 1, 0, 0, 1, 1, 1 };
+    static const int p2[8] = { 0, 0, 0, 1, 1, 1, 1, 1 };
+    int ok_fx = 1, ok_p1 = 1, ok_p2 = 1;
+
+    ez2_lamps_init(&l);
+    title_frame(&l, 0, 0, 0);
+    check(ez2_lamps_get(&l, EZ2_LAMP_EFFECT1) && !ez2_lamps_get(&l, EZ2_LAMP_P1_1) &&
+          !ez2_lamps_get(&l, EZ2_LAMP_P2_TT),
+          "tickLamps: step 0 is the four effector lamps alone");
+
+    title_frame(&l, 0, 1, 0);
+    check(ez2_lamps_get(&l, EZ2_LAMP_NEON), "tickLamps: a beat lights the neon (output 4)");
+    for (f = 0; f < 6; f++)
+        title_frame(&l, 0, 0, 0);
+    check(ez2_lamps_get(&l, EZ2_LAMP_NEON) && l.title_phase == 0,
+          "tickLamps: the neon holds for eight frames and the step waits for it");
+    title_frame(&l, 0, 0, 0);
+    check(!ez2_lamps_get(&l, EZ2_LAMP_NEON) && l.title_phase == 1,
+          "tickLamps: the neon going out moves the step");
+
+    for (beat = 1; beat < 8; beat++) {
+        title_frame(&l, 0, 1, 0);
+        for (f = 0; f < 7; f++)
+            title_frame(&l, 0, 0, 0);
+        if (ez2_lamps_get(&l, EZ2_LAMP_EFFECT4) != fx[beat]) ok_fx = 0;
+        if (ez2_lamps_get(&l, EZ2_LAMP_P1_TT)   != p1[beat]) ok_p1 = 0;
+        if (ez2_lamps_get(&l, EZ2_LAMP_P2_1)    != p2[beat]) ok_p2 = 0;
+    }
+    check(ok_fx && ok_p1 && ok_p2,
+          "tickLamps: effectors, P1 row, P2 row, all - two beats each, then round again");
+    check(l.title_phase == 0, "tickLamps: step 8 wraps to 0");
+
+    title_frame(&l, 0, 1, 0);
+    for (f = 0; f < 7; f++)
+        title_frame(&l, 0, 0, 0);
+    title_frame(&l, 0, 1, 0);
+    for (f = 0; f < 7; f++)
+        title_frame(&l, 0, 0, 0);
+    check(ez2_lamps_get(&l, EZ2_LAMP_P1_1), "tickLamps: two beats on, player one's row");
+    title_frame(&l, 0, 0, 1);
+    check(ez2_lamps_get(&l, EZ2_LAMP_EFFECT1) && !ez2_lamps_get(&l, EZ2_LAMP_P1_1),
+          "tickLamps: m_restart == 1 (the first coin) puts the walk back to step 0");
+}
+
 int main(void)
 {
     test_channels();
@@ -581,6 +640,7 @@ int main(void)
     test_blinks();
     test_start_lamps();
     test_battle_pulse();
+    test_title_walk();
     test_screen_then_routing();
     test_bindings();
     test_binding_roundtrip();

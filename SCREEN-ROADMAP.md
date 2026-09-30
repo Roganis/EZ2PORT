@@ -359,7 +359,7 @@ command codes (`songselectrepeat.cpp`, table @0x4aaf18 is external data);
 the invented texts at 2432-2441 and 3199-3225. P2 control belongs to the
 two-player model.
 
-## 15. Mode select: the rest   [DONE in this session, uncommitted - the confirm hold (Mode_Intro over black, CV2 title intro), page slide-out, category glow (page-to-name mapping inferred), white keys in the code stream, START guard on the chord; open: hold-to-repeat on 0x1d/0x1e (no channel)]
+## 15. Mode select: the rest   [DONE in this session, uncommitted - the confirm hold (Mode_Intro over black, CV2 title intro), page slide-out, category glow (page-to-name mapping inferred), white keys in the code stream, START guard on the chord; hold-to-repeat on 0x1d/0x1e is DEAD in the original - nothing drives those slots (decomp 87b08bd) - so none is built]
 
 CV2 confirm hold (`cv2mix\title\intro.str` + `start.wav`, 0xc8 ticks);
 the state-3 intro drawn over the backdrop instead of black; page
@@ -382,7 +382,7 @@ output 4 (`now % f34c < f34c*2/3`); the per-beat gauge texture run
 (@0x429170); `JudgmentTex` swap for all five grades (@0x4280a0); the
 "SPEED %d%%" flash.
 
-## 17. Title: the rest   [DONE in this session, uncommitted - Coin.str intro, InsertCoin prompt and Coin.str flash, AdvSound gate, the 46 s attract cycle with WarningShort, a fresh title after test mode; left: tickLamps' walk (its strobe period is unverified), ESC]
+## 17. Title: the rest   [DONE in this session, uncommitted - Coin.str intro, InsertCoin prompt and Coin.str flash, AdvSound gate, the 46 s attract cycle with WarningShort, a fresh title after test mode; left: ESC; tickLamps' walk built 2026-10-01 on the 148 BPM beat (decomp dbfae60)]
 
 `Title_Intro\Coin.str` on open (119 frames, `m_1648`); `tickLamps`
 @0x44e050's four-group walk stepped by the song pump; the attract cycle and
@@ -424,11 +424,8 @@ pages (the ranking purge row is deliberately not served; the counters are
 per run, not persisted).
 
 Still open, and why: per-grade press lamps (kPressLamps is placeholder
-data); the title's tickLamps walk (its strobe period is unverified); the
-per-beat gauge run (its [Panel] block ships in one .gds); ani_Version /
-Version_View on the select (no version field in the song record); the
-mode select's hold-to-repeat on slots 0x1d/0x1e (no channel); the Korean
-caption set; the machine volume row (no mixer); EZ2AC.ini writes
+data); the per-beat gauge run (its [Panel] block ships in one .gds); the
+Korean caption set; the machine volume row (no mixer); EZ2AC.ini writes
 (deliberately never).
 
 

@@ -369,35 +369,59 @@ void ez2_lamps_select_blink(ez2_lamps *l, int both_banks, int p1, int p2)
     }
 }
 
-void ez2_lamps_title(ez2_lamps *l, int seated)
+void ez2_lamps_title(ez2_lamps *l, int seated, int strobe, int restart)
 {
     static const int keys[12] = {
         EZ2_LAMP_P1_1, EZ2_LAMP_P1_2, EZ2_LAMP_P1_3, EZ2_LAMP_P1_4, EZ2_LAMP_P1_5, EZ2_LAMP_P1_TT,
         EZ2_LAMP_P2_1, EZ2_LAMP_P2_2, EZ2_LAMP_P2_3, EZ2_LAMP_P2_4, EZ2_LAMP_P2_5, EZ2_LAMP_P2_TT
     };
-    int i, on;
+    int i, fx, p1, p2;
 
     if (!l)
         return;
+    /* The beat: the neon for eight frames, and the step when it goes out. */
+    if (strobe) {
+        ez2_lamps_set(l, EZ2_LAMP_NEON, 1);
+        l->title_strobe_left = 8;
+    }
+    if (l->title_strobe_left != 0) {
+        l->title_strobe_left--;
+        if (l->title_strobe_left == 0) {
+            l->title_phase++;
+            ez2_lamps_set(l, EZ2_LAMP_NEON, 0);
+        }
+    }
     if (seated) {
         /* `m_step++; if (m_step >= 0) all off; if (m_step > 5) all on;
          * if (m_step > 10) m_step = 0;` - the later block wins its frames. */
+        int on;
+
         l->title_phase++;
+        on = l->title_phase > 5;
         if (l->title_phase > 10)
             l->title_phase = 0;
-        on = l->title_phase > 5;
         for (i = 0; i < 4; i++)
             ez2_lamps_set(l, EZ2_LAMP_EFFECT1 + i, on);
         for (i = 0; i < 12; i++)
             ez2_lamps_set(l, keys[i], on);
         return;
     }
-    /* the m_step >= 0 block, and the step never moves */
-    l->title_phase = 0;
+    if (restart)
+        l->title_phase = 0;
+    /* The four `m_step >= 0 / 2 / 4 / 6` blocks, each rewriting all sixteen
+     * lamps, so the last one that passes is the picture. The wrap at 8 comes
+     * after them: step 8 shows the all-lit picture for one more frame. */
+    fx = l->title_phase < 2 || l->title_phase >= 6;
+    p1 = l->title_phase >= 2 && (l->title_phase < 4 || l->title_phase >= 6);
+    p2 = l->title_phase >= 4;
     for (i = 0; i < 4; i++)
-        ez2_lamps_set(l, EZ2_LAMP_EFFECT1 + i, 1);
-    for (i = 0; i < 12; i++)
-        ez2_lamps_set(l, keys[i], 0);
+        ez2_lamps_set(l, EZ2_LAMP_EFFECT1 + i, fx);
+    for (i = 0; i < 6; i++)
+        ez2_lamps_set(l, keys[i], p1);
+    for (i = 6; i < 12; i++)
+        ez2_lamps_set(l, keys[i], p2);
+    if (l->title_phase >= 8)
+        l->title_phase = 0;
 }
 
 /* BattleMode::update2 @0x41c660: the counter is incremented, wrapped at 60 and

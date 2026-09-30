@@ -735,7 +735,9 @@ still-open list and from `NEEDS-OWNER.md` item F.
   is not a flat 5/tick and the wheel's feel is wrong in one direction.
 - **evidence**: the compare's operand in the third arm of the chase at
   0x446540 (src/songselectupdate2.cpp); one read settles it.
-- **status**: open.
+- **status**: done (decomp a370c23, 2026-09-30) - the bound is FLAT
+  `d > -50.0f` (0x448528 / 0x4487ac compare against the pool constant
+  itself); the port was right and the decomp's C was not.
 
 ### `KEZPlayer` slot 27 (`v27`) - what does it mean?
 
@@ -746,7 +748,12 @@ still-open list and from `NEEDS-OWNER.md` item F.
   the song-end rule the port now implements as "the walk's end plus the
   26-tick fade".
 - **evidence**: 0x4249e0's read of slot 27; 0x40fd70; include/ezscreen.h:457.
-- **status**: open.
+- **status**: done (decomp a370c23) - the PLAY STATE `f7274` (renamed
+  `playState`): 0 never started / the walk ran off the end (drainQueue) /
+  reset, 1 playing, 2 stopped. The stage ends on 0, which is the port's
+  "walk's end plus the 26-tick fade". The judge gates on `== 0` only, so a
+  stopped player is still judged; the port never stops a player mid-stage,
+  so nothing changes.
 
 ### Where `g_1b2efb4` drops again
 
@@ -756,7 +763,10 @@ still-open list and from `NEEDS-OWNER.md` item F.
   original clears it somewhere unreconstructed, a second death in the same
   session is handled differently from what the port does.
 - **evidence**: 0x1b2efb4's writers in `.text` (the byte-scan method above).
-- **status**: open.
+- **status**: done (decomp fb8e82e) - set on a death by the three panels,
+  cleared ONLY by the TitleDirector ctor (0x44eb6d). The port's session rules
+  are rebuilt per credit and every credit passes through `run_title`, so
+  `game_over_round` already drops exactly where the original's latch does.
 
 ### Slots 0x1d / 0x1e - the physical control behind hold-to-repeat
 
@@ -765,7 +775,12 @@ still-open list and from `NEEDS-OWNER.md` item F.
   The port has no channel to bind them to (`SCREEN-ROADMAP.md` 15, 20).
 - **evidence**: the slot readers in the mode select update @0x4491b0 and
   the channel select; whatever writes slots 0x1d/0x1e in the input layer.
-- **status**: open.
+- **status**: done (decomp 87b08bd) - **there is none.** bindButtons
+  @0x418c90 is the only button map and fills 0x00..0x19; nothing writes
+  0x1d/0x1e, so their state is always 0 and every long-hold arm reading them
+  is dead - the mode select's, the channel select's AND the song wheel's
+  repeat counters (f_c0e20 / f_c0e24, all thirteen handlers). The original's
+  menus step on edges and turntable crossings only.
 
 ### Exit code 5 - the mid-session 2P replay
 
@@ -774,7 +789,10 @@ still-open list and from `NEEDS-OWNER.md` item F.
   and whether it is a join, is not in matched code; the audit lists it as
   an unverified trigger and the port does not build it.
 - **evidence**: the fader's state-4 writer.
-- **status**: open.
+- **status**: done (decomp 87b08bd) - unreachable. EZ2DJSink1::v0 raises
+  it on run state 4 and the run state is only ever 0, 1 or 3. The port's
+  own EZ2_GAME_RETRY (an unreadable chart) reuses the runner's code-5 arm,
+  which the original has but never reaches.
 
 ### The title's lamp walk - its strobe period
 
@@ -782,7 +800,9 @@ still-open list and from `NEEDS-OWNER.md` item F.
   unbuilt because its period is unverified; `scene/lights.c` needs a number.
 - **evidence**: the lamp tick in `TitleDirector::update` @0x44df60 and
   whatever counter it divides.
-- **status**: open.
+- **status**: done (decomp dbfae60) - TitleSong::step @0x44deb0 raises
+  m_strobe every 405.4054 ms (60000/148). Built: `ez2_lamps_title`
+  (ez2/lamps.c) and its beat clock in scene/lights.c.
 
 ### `ani_Version` / `Version_View` on the song select - where the value comes from
 
@@ -791,7 +811,9 @@ still-open list and from `NEEDS-OWNER.md` item F.
   port cannot fill it (`SCREEN-ROADMAP.md` 14, 20).
 - **evidence**: the ctor @0x435390 / update2 @0x446540 sites that pick the
   `Version_View` cell, and what they index it by.
-- **status**: open.
+- **status**: done (decomp 87b08bd) - byte +0x30 of the song's record in
+  `system\<mode>\song.bin` (0..0x12, `Version_%02d.bmp`), the same byte as
+  `g_1b2eba0`. The port already reads it (`ez2/songdb.c`, `e->kind`).
 
 ### PuzzleNote's trigger - which option words are `f4f4` / `f51c`?
 
@@ -816,7 +838,9 @@ still-open list and from `NEEDS-OWNER.md` item F.
   or 5 and no raise of `g_1b2ef70` in `src/` or either Ghidra dump, and
   acted on it (the roll-up was deleted; `suppress_ranking` is not fed from
   the flag). A byte scan like the ones above would close both for good.
-- **status**: open, low priority - the port has already acted.
+- **status**: done (decomp fb8e82e) - phases 2/3/5 are unreachable
+  (update2 @0x451550 writes only 1, 4, 7) and `g_1b2ef70` is never raised
+  (both writers store 0). The port's deletions stand.
 
 ### Who fires the title's coin-lamp strobe - the writer of `TitleDirector::m_strobe` (+0x1618)
 
@@ -839,7 +863,11 @@ still-open list and from `NEEDS-OWNER.md` item F.
   TUs (0x44d000..0x44f800) and in whatever the title's sound objects
   (`m_14e0` / `m_14e4`, the TitleLampDev views) call back into; tickLamps
   @0x44e050 is the reader.
-- **status**: open.
+- **status**: done (decomp dbfae60) - TitleSong::step @0x44deb0, through
+  the song base at +0x14 (hence its +0x1604 store), once per 405.4054 ms
+  from the moment the title is built. tickLamps lights the NEON (output 4)
+  for eight frames a beat and advances the step as it goes out: two beats a
+  picture, effectors / P1 row / P2 row / all. Built in the port.
 
 
 ---

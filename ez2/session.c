@@ -182,8 +182,9 @@ void ez2_session_report(ez2_session *s, const ez2_session_outcome *o)
              * 2729 and 2943: `g_elemCount == 0 -> g_1b2efb4 = 1`, outside
              * CV2), which moves the runners' game-over test from
              * `round >= 2` to `round >= 1` for the rest of the credit
-             * (@0x417702). Where g_1b2efb4 drops again is not in
-             * reconstructed code; the title's ctor clears it.
+             * (@0x417702). Its only clear is the TitleDirector ctor
+             * (0x44eb6d, decomp fb8e82e) - a new credit's title - which is
+             * where these rules are rebuilt.
              *
              * It only ever LOWERS the threshold. runRadioMix @0x416d60 has
              * no round test at all (game_over_round 0), and m4204b0 latches

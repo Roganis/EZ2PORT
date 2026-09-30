@@ -92,6 +92,10 @@ void ez2_lights_players(int p1_joined, int p2_joined);
 void ez2_lights_credit(int enough_credit);
 /* The title: a seat has been taken (the START press), so the lamps flash. */
 void ez2_lights_title_seated(int seated);
+/* The title: this frame is the first with a coin in (`m_restart == 1` -
+ * update2 counts it up while `have > 0`), which puts the lamp walk back to
+ * its first picture on the next lamp tick. */
+void ez2_lights_title_restart(void);
 /* The song select: keys 2 and 4 follow their buttons (inputRubyMix @0x43b8d0
  * and the other mode handlers: `getState(0xb) == 3 -> setOutput(0x11, 1)`,
  * else 0, for a joined seat). Whether each is held now. */
