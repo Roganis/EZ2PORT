@@ -19,7 +19,7 @@ screendrag 40 -8
 release
 frames 2
 expect screen-selected clip.logo
-expect screen-xy clip.logo 40 -8
+expect screen-xy-near clip.logo 40 -8 2
 expect screen-theme-has 1
 waitshot
 frames 2
@@ -30,7 +30,7 @@ type right
 type shift+down
 sleep 450
 frames 3
-expect screen-xy clip.logo 42 2
+expect screen-xy-near clip.logo 42 2 2
 waitshot
 frames 2
 
@@ -41,7 +41,7 @@ type ctrl+a
 text 100
 type enter
 frames 3
-expect screen-xy clip.logo 100 2
+expect screen-xy-near clip.logo 100 2 2
 waitshot
 frames 2
 

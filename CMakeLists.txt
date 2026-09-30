@@ -412,8 +412,9 @@ if(SDL3_FOUND)
     tools/ez2edit/ui/timeline.cpp tools/ez2edit/ui/props.cpp
     tools/ez2edit/ui/edits.cpp tools/ez2edit/ui/script.cpp
     tools/ez2edit/ui/textures.cpp tools/ez2edit/ui/scene.cpp
-    tools/ez2edit/ui/tree.cpp tools/ez2edit/ui/asset.cpp tools/ez2edit/ui/screen.cpp)
-  target_link_libraries(ez2edit PRIVATE ez2editcore ez2scene ez2platform_gl ez2core imgui m)
+    tools/ez2edit/ui/tree.cpp tools/ez2edit/ui/asset.cpp tools/ez2edit/ui/screen.cpp
+    tools/ez2edit/ui/live.cpp)
+  target_link_libraries(ez2edit PRIVATE ez2editcore ez2session ez2scene ez2platform_gl ez2core imgui m)
   if(FFMPEG_FOUND)
     target_link_libraries(ez2edit PRIVATE ez2media)
   endif()
@@ -577,6 +578,24 @@ if(SDL3_FOUND)
     PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
     FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window|imgui-error")
 
+  # step 7b, scripted: the title running inside the editor - replayed to a
+  # frame twice to the same picture, stepped, a role dragged on the running
+  # screen, another screen and back
+  add_test(NAME ez2edit_step7b_clean
+           COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step7b)
+  set_tests_properties(ez2edit_step7b_clean PROPERTIES FIXTURES_SETUP ez2edit_step7b)
+  add_test(NAME ez2edit_step7b
+           COMMAND ez2edit --config-dir ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step7b/cfg
+                   --theme ${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step7b/theme
+                   --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/ez2edit/step7b.ezs)
+  set_tests_properties(ez2edit_step7b PROPERTIES
+    FIXTURES_REQUIRED ez2edit_step7b
+    SKIP_RETURN_CODE 77
+    TIMEOUT 600
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/ez2edit_step7b/cfg;EZ2_SKIP_IF_ABSENT=1"
+    PASS_REGULAR_EXPRESSION "script: [0-9]+ checks, 0 failed|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAIL:|FAILED|no window|imgui-error")
+
   # step 1: the clip document - game paths, and no stale picture on a scrub
   add_executable(test_docclip tests/test_docclip.c)
   target_link_libraries(test_docclip PRIVATE ez2editcore ez2scene ez2platform_gl ez2core m)
@@ -705,19 +724,25 @@ if(SDL3_FOUND)
     PASS_REGULAR_EXPRESSION "screenshot: written"
     FAIL_REGULAR_EXPRESSION "textures: 0 of")
 
-  # The first thing in the port that is a game rather than a tool.
-  add_executable(ez2play
+  # The first thing in the port that is a game rather than a tool. THE
+  # SESSION IS A LIBRARY (EZ2EDIT-ROADMAP.md 7b): every file but the few-line
+  # main is ez2session, which ez2play links and the editor runs in-process
+  # (ez2play_main on a fiber, the platform embedded - platform.h). The code
+  # is the same code; ez2play is main() calling it.
+  add_library(ez2session STATIC
     tools/ez2play/main.c tools/ez2play/core.c tools/ez2play/play.c
     tools/ez2play/select.c tools/ez2play/title.c tools/ez2play/result.c
-  tools/ez2play/screens.c
-  tools/ez2play/flow.c
+    tools/ez2play/screens.c tools/ez2play/flow.c
     tools/ez2play/clips.c tools/ez2play/ranking.c tools/ez2play/testmenu.c)
-  add_dependencies(ez2play ez2_version)
-  target_include_directories(ez2play PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
+  add_dependencies(ez2session ez2_version)
+  target_include_directories(ez2session PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/gen)
   # ez2scene BEFORE the platform library: scene/lights.c calls the seam's
   # ezLights*, and a static archive listed first cannot be revisited for a
   # symbol a later archive turns out to need.
-  target_link_libraries(ez2play PRIVATE ez2scene ez2platform_gl ez2core m)
+  target_link_libraries(ez2session PUBLIC ez2scene ez2platform_gl ez2core m)
+  add_executable(ez2play tools/ez2play/exe.c)
+  add_dependencies(ez2play ez2_version)
+  target_link_libraries(ez2play PRIVATE ez2session)
 
   # The lamp binding helper - 2EZConfig's light page as a command line. It
   # needs the HID half of the platform layer and nothing else; it opens no
@@ -881,7 +906,8 @@ add_library(ez2editcore STATIC tools/ez2edit/core/tween.c tools/ez2edit/core/pro
                         tools/ez2edit/core/edit.c tools/ez2edit/core/io.c
                         tools/ez2edit/core/picture.c tools/ez2edit/core/doc_scene.c
                         tools/ez2edit/core/tree.c tools/ez2edit/core/zip.c
-                        tools/ez2edit/core/assets.c tools/ez2edit/core/screens.c)
+                        tools/ez2edit/core/assets.c tools/ez2edit/core/screens.c
+                        tools/ez2edit/core/fiber.c)
 # SDL for PNGs (SDL_SavePNG, 3.4) and for running ffmpeg on a movie import
 target_link_libraries(ez2editcore PUBLIC ez2core SDL3::SDL3 m)
 # a dropped PNG / JPEG / video frame is read through ffmpeg when the build has it
@@ -916,6 +942,14 @@ add_executable(test_picture tests/test_picture.c)
 target_link_libraries(test_picture PRIVATE ez2editcore)
 add_test(NAME editor_picture COMMAND test_picture ${CMAKE_CURRENT_BINARY_DIR})
 set_tests_properties(editor_picture PROPERTIES
+  PASS_REGULAR_EXPRESSION "PASSED"
+  FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+
+# Step 7b: the fibers the editor runs a game session on
+add_executable(test_fiber tests/test_fiber.c)
+target_link_libraries(test_fiber PRIVATE ez2editcore)
+add_test(NAME editor_fiber COMMAND test_fiber)
+set_tests_properties(editor_fiber PROPERTIES
   PASS_REGULAR_EXPRESSION "PASSED"
   FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 

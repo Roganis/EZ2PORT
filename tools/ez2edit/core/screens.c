@@ -897,21 +897,15 @@ static int field_str(const char *line, const char *key, char *out, size_t n)
     return 1;
 }
 
-int ez2_screen_boxes(const ez2_screen_info *info, const char *draws, const char *const *bases, int nbases,
-                     ez2_screen_box **out)
+int ez2_screen_boxes_from(const ez2_screen_info *info, const ez2_screen_draw *d, int nd,
+                          const char *const *bases, int nbases, ez2_screen_box **out)
 {
-    size_t len = 0;
-    char *text = read_text(draws, &len);
-    char **lines;
-    int nl = 0, i, j, nb = 0, nt = 0;
+    int i, j, nb = 0, nt = 0;
     const ez2_screen_role **tests;
     char (*pats)[512];
     ez2_screen_box *box = 0;
 
     *out = 0;
-    if (!text)
-        return 0;
-    lines = split_lines(text, len, &nl);
     tests = (const ez2_screen_role **)malloc((size_t)(info->nroles ? info->nroles : 1) * sizeof *tests);
     pats = (char (*)[512])malloc((size_t)(info->nroles ? info->nroles : 1) * 512);
     /* the movable roles with a path; exact paths before patterns */
@@ -924,25 +918,12 @@ int ez2_screen_boxes(const ez2_screen_info *info, const char *draws, const char 
                 nt++;
             }
         }
-    for (i = 0; i < nl; i++) {
-        char tex[1200], clip[1200], ntex[1200], nclip[1200];
-        const char *xy = strstr(lines[i], "\"xy\":[");
-        float q[8], poly[8];
+    for (i = 0; i < nd; i++) {
+        char ntex[1200], nclip[1200];
+        float poly[8];
         int k;
-        if (!xy || !field_str(lines[i], "tex", tex, sizeof tex))
-            continue;
-        if (!field_str(lines[i], "clip", clip, sizeof clip))
-            clip[0] = 0;
-        xy += 6;
-        for (k = 0; k < 8; k++) {
-            char *end;
-            q[k] = strtof(xy, &end);
-            xy = end;
-            while (*xy == ',' || *xy == ' ')
-                xy++;
-        }
-        ez2_tree_norm(clip, nclip, sizeof nclip);
-        game_rel(tex, bases, nbases, ntex, sizeof ntex);
+        ez2_tree_norm(d[i].clip ? d[i].clip : "", nclip, sizeof nclip);
+        game_rel(d[i].tex ? d[i].tex : "", bases, nbases, ntex, sizeof ntex);
         for (j = 0; j < nt; j++) {
             const ez2_screen_role *r = tests[j];
             int hit;
@@ -961,7 +942,7 @@ int ez2_screen_boxes(const ez2_screen_info *info, const char *draws, const char 
                 snprintf(box[nb].section, sizeof box[nb].section, "%s", r->section);
                 nb++;
             }
-            polygon(q, poly);
+            polygon(d[i].xy, poly);
             box[k].quads = (float (*)[8])realloc(box[k].quads, (size_t)(box[k].nquads + 1) * sizeof *box[k].quads);
             memcpy(box[k].quads[box[k].nquads++], poly, sizeof poly);
             break;
@@ -981,9 +962,52 @@ int ez2_screen_boxes(const ez2_screen_info *info, const char *draws, const char 
     }
     free(tests);
     free(pats);
+    *out = box;
+    return nb;
+}
+
+int ez2_screen_boxes(const ez2_screen_info *info, const char *draws, const char *const *bases, int nbases,
+                     ez2_screen_box **out)
+{
+    size_t len = 0;
+    char *text = read_text(draws, &len);
+    char **lines;
+    int nl = 0, i, n = 0, nb;
+    ez2_screen_draw *d;
+    char (*tex)[1200], (*clip)[1200];
+
+    *out = 0;
+    if (!text)
+        return 0;
+    lines = split_lines(text, len, &nl);
+    d = (ez2_screen_draw *)calloc((size_t)(nl ? nl : 1), sizeof *d);
+    tex = (char (*)[1200])malloc((size_t)(nl ? nl : 1) * 1200);
+    clip = (char (*)[1200])malloc((size_t)(nl ? nl : 1) * 1200);
+    for (i = 0; i < nl; i++) {
+        const char *xy = strstr(lines[i], "\"xy\":[");
+        int k;
+        if (!xy || !field_str(lines[i], "tex", tex[n], sizeof tex[n]))
+            continue;
+        if (!field_str(lines[i], "clip", clip[n], sizeof clip[n]))
+            clip[n][0] = 0;
+        xy += 6;
+        for (k = 0; k < 8; k++) {
+            char *end;
+            d[n].xy[k] = strtof(xy, &end);
+            xy = end;
+            while (*xy == ',' || *xy == ' ')
+                xy++;
+        }
+        d[n].tex = tex[n];
+        d[n].clip = clip[n];
+        n++;
+    }
+    nb = ez2_screen_boxes_from(info, d, n, bases, nbases, out);
+    free(d);
+    free(tex);
+    free(clip);
     free_lines(lines, nl);
     free(text);
-    *out = box;
     return nb;
 }
 

@@ -28,6 +28,8 @@
 
 #include "../core/assets.h"
 #include "../core/screens.h"
+
+extern "C" int g_screen_relays;          /* tools/ez2play/screens.c */
 #include "../../../ez2/cfgdir.h"
 #include "../../../ez2/vfs.h"
 
@@ -47,6 +49,8 @@ struct Box { std::string section; std::vector<std::array<float, 8>> quads; int a
 struct Shot {
     long gen = -1;
     EzTexture *tex = nullptr;
+    unsigned gl = 0;               /* the live target instead of a picture */
+    bool gl_topdown = true;
     int w = 0, h = 0;
     std::vector<Box> boxes;
     std::string err;
@@ -79,6 +83,16 @@ std::string g_proc_key, g_proc_bmp, g_proc_draws, g_proc_log;
 uint64_t g_proc_t0 = 0;
 int g_proc_estimate = 1;
 
+/* live: the session in-process (ui/live.cpp) */
+bool g_live = true, g_play = true;
+int  g_seek = -1;                            /* a frame to reach by replaying */
+Shot g_live_shot;
+int  g_live_boxes_at = -2;
+bool g_live_themed = true;
+/* after a save: did the running screen re-lay itself? */
+int g_check_frame = -1;
+int g_check_relays = 0;
+
 ImRect g_panel, g_pic;
 float g_pic_scale = 1;
 std::map<std::string, ImRect> g_rows;
@@ -109,6 +123,8 @@ std::string key_of(const std::string &name, bool themed, bool wide)
 {
     return name + "|" + (themed ? "1" : "0") + (wide ? "|wide" : "");
 }
+
+void live_restart();
 
 /* ---- the roles ---- */
 
@@ -178,7 +194,22 @@ bool save(const std::vector<ez2_screen_change> &ch)
         return false;
     }
     g_gen++;
-    say("saved into the theme's screens/" + std::string(g_info.manifest) + " - shooting it again");
+    if (g_live && live_running()) {
+        /* the running screen's watcher re-reads the manifest on its next
+         * frame; whether the role moved says if it re-laid itself */
+        g_check_frame = live_frame();
+        g_check_relays = g_screen_relays;
+        if (!g_play) {
+            /* paused: the exact frame again, from a fresh start */
+            int to = live_frame();
+            live_restart();
+            g_seek = to;
+            g_check_frame = -1;
+        }
+        say("saved into the theme's screens/" + std::string(g_info.manifest));
+    } else {
+        say("saved into the theme's screens/" + std::string(g_info.manifest) + " - shooting it again");
+    }
     if (editor().launched)
         g_note_at = SDL_GetTicksNS() + 1200000000ull;   /* the running game re-reads it */
     return true;
@@ -331,7 +362,7 @@ void want_shots()
     if (g_proc)
         return;
     std::string k = key_of(g_name, g_themed, g_wide);
-    if (g_shots[k].gen != g_gen) {
+    if (!(g_live && !g_wide) && g_shots[k].gen != g_gen) {
         start_shot(g_name, g_themed, g_wide);
         return;
     }
@@ -380,12 +411,16 @@ std::string hit(const Shot *s, float x, float y)
 void picture(const Shot *s, const Shot *orig, float scale)
 {
     const Shot *show = g_hold && orig && orig->tex ? orig : s;
-    if (!show || !show->tex) {
+    if (!show || (!show->tex && !show->gl)) {
         ImGui::Dummy(ImVec2(640 * scale, 480 * scale));
         return;
     }
     ImVec2 p0 = ImGui::GetCursorScreenPos(), sz(show->w * scale, show->h * scale);
-    ImGui::Image(ImTextureRef((ImTextureID)(intptr_t)ezTextureGL(show->tex)), sz);
+    if (show->tex)
+        ImGui::Image(ImTextureRef((ImTextureID)(intptr_t)ezTextureGL(show->tex)), sz);
+    else
+        ImGui::Image(ImTextureRef((ImTextureID)(intptr_t)show->gl), sz,
+                     show->gl_topdown ? ImVec2(0, 0) : ImVec2(0, 1), show->gl_topdown ? ImVec2(1, 1) : ImVec2(1, 0));
     g_pic = ImRect(p0, ImVec2(p0.x + sz.x, p0.y + sz.y));
     g_pic_scale = scale;
     if (g_hold || g_wide)                    /* the boxes are design space: not at 16:9 */
@@ -697,6 +732,140 @@ void launch_note()
         g_note = "launched game: " + last;
 }
 
+/* ---- the live session ---- */
+
+bool g_live_started = false;                 /* auto-start once per screen / theme choice */
+
+void live_restart()
+{
+    g_live_themed = g_themed;
+    g_live_started = true;
+    live_start(g_name, g_themed);
+    g_live_boxes_at = -2;
+}
+
+void live_update()
+{
+    ImGuiIO &io = ImGui::GetIO();
+    if (!g_live || g_wide) {
+        if (live_running())
+            live_stop();
+        g_live_started = false;
+        return;
+    }
+    if (!g_live_started || (live_running() && (live_name() != g_name || g_live_themed != g_themed)) ||
+        (!live_running() && (live_name() != g_name || g_live_themed != g_themed)))
+        live_restart();
+    if (g_seek >= 0) {
+        if (g_seek < live_frame() || !live_running())
+            live_restart();
+        live_step(g_seek - live_frame(), 25.0);   /* a few a pass: the editor stays live */
+        if (live_frame() >= g_seek || !live_running())
+            g_seek = -1;
+    } else if (g_play) {
+        live_play(io.DeltaTime);
+    }
+    if (g_check_frame >= 0 && g_seek < 0) {
+        /* playing: the screen's own watcher re-reads a manifest it loaded
+         * every 30 frames; one that reads its layout once (or a theme copy
+         * that did not exist when it started) is run again to this frame */
+        if (g_screen_relays != g_check_relays) {
+            printf("ez2edit: live %s re-laid itself at frame %d\n", g_name.c_str(), live_frame());
+            say("re-laid live at frame " + std::to_string(live_frame()));
+            g_check_frame = -1;
+        } else if (live_frame() > g_check_frame + 40 || !g_play) {
+            int to = live_frame();
+            printf("ez2edit: live %s restarted to frame %d\n", g_name.c_str(), to);
+            say("the screen reads that at its start: restarted to frame " + std::to_string(to));
+            live_restart();
+            g_seek = to;
+            g_check_frame = -1;
+        }
+        g_live_boxes_at = -2;
+    }
+    /* the frame as a shot: its target, the boxes of what it drew */
+    if (live_frame() != g_live_boxes_at) {
+        g_live_boxes_at = live_frame();
+        g_live_shot = Shot();
+        g_live_shot.gen = g_gen;
+        g_live_shot.gl = ezCanvasTargetGL(live_target());
+        g_live_shot.gl_topdown = ezCanvasTargetTopDown() != 0;
+        g_live_shot.w = 640;
+        g_live_shot.h = 480;
+        std::vector<ez2_screen_draw> d;
+        for (auto &x : live_draws())
+            d.push_back({ x.tex.c_str(), x.clip.c_str(), { x.xy[0], x.xy[1], x.xy[2], x.xy[3], x.xy[4], x.xy[5], x.xy[6], x.xy[7] } });
+        std::string hd = base_dir() + "hd";
+        const char *bases[] = { editor().theme.c_str(), editor().root.c_str(), hd.c_str() };
+        load_info();
+        ez2_screen_box *b = nullptr;
+        int n = g_info_ok ? ez2_screen_boxes_from(&g_info, d.data(), (int)d.size(), bases, 3, &b) : 0;
+        for (int i = 0; i < n; i++) {
+            Box x;
+            x.section = b[i].section;
+            x.ax = b[i].anchor[0];
+            x.ay = b[i].anchor[1];
+            for (int q = 0; q < b[i].nquads; q++) {
+                std::array<float, 8> a;
+                memcpy(a.data(), b[i].quads[q], sizeof(float) * 8);
+                x.quads.push_back(a);
+            }
+            g_live_shot.boxes.push_back(x);
+        }
+        ez2_screen_boxes_free(b, n);
+    }
+}
+
+void live_bar()
+{
+    static const struct { const char *label, *spot; int ch; } buttons[] = {
+        { "START", "live-start", EZ_IN_START }, { "COIN", "live-coin", EZ_IN_COIN },
+        { "SERVICE", "live-service", EZ_IN_SERVICE }, { "TEST", "live-test", EZ_IN_TEST },
+    };
+    if (ImGui::SmallButton(g_play ? "Pause" : "Play"))
+        g_play = !g_play;
+    spot_item("live-play");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Step")) {
+        g_play = false;
+        live_step(1, 0);
+    }
+    spot_item("live-step");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Restart"))
+        live_restart();
+    spot_item("live-restart");
+    ImGui::SameLine();
+    ImGui::Text("frame %d", live_frame());
+    ImGui::SameLine();
+    static int go = 0;
+    ImGui::SetNextItemWidth(80);
+    ImGui::InputInt("##goto", &go, 0, 0);
+    /* Enter goes there, the same number again too */
+    if (ImGui::IsItemDeactivated() && go >= 0 &&
+        (ImGui::IsItemDeactivatedAfterEdit() || ImGui::IsKeyPressed(ImGuiKey_Enter) ||
+         ImGui::IsKeyPressed(ImGuiKey_KeypadEnter))) {
+        g_seek = go;
+        g_play = false;
+    }
+    spot_item("live-goto");
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("go to a frame: played again from the start if it is behind");
+    for (auto &b : buttons) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton(b.label))
+            live_press(b.ch, 6);
+        spot_item(b.spot);
+    }
+    ImGui::SameLine();
+    bool mute = live_muted();
+    if (ImGui::Checkbox("mute", &mute))
+        live_mute(mute);
+    spot_item("live-mute");
+    if (!live_running() && g_live_started)
+        ImGui::TextColored(ImVec4(1, 0.8f, 0.4f, 1), "the session ended at frame %d - Restart runs it again", live_frame());
+}
+
 } // namespace
 
 /* =========================================================================
@@ -704,7 +873,14 @@ void launch_note()
  * ========================================================================= */
 
 void screen_touch() { g_gen++; }
-bool screen_busy() { return g_proc != nullptr || g_shots[key_of(g_name, g_themed, g_wide)].gen != g_gen; }
+bool screen_busy()
+{
+    if (g_live && !g_wide)
+        return g_seek >= 0 || g_check_frame >= 0 || g_proc != nullptr ||
+               ((g_beside || g_hold) && g_themed && g_shots[key_of(g_name, false, false)].gen != g_gen);
+    return g_proc != nullptr || g_shots[key_of(g_name, g_themed, g_wide)].gen != g_gen;
+}
+bool screen_animating() { return g_proc != nullptr || g_seek >= 0 || (g_live && g_play && live_running()); }
 
 void screen_open(const char *name)
 {
@@ -758,7 +934,15 @@ bool screen_point(float x, float y, ImVec2 *out)
     return true;
 }
 
-int screen_boxes() { auto it = g_shots.find(key_of(g_name, g_themed, g_wide)); return it == g_shots.end() ? 0 : (int)it->second.boxes.size(); }
+/* the shot on show: the live frame, or the child's picture */
+const Shot *shown()
+{
+    if (g_live && !g_wide && live_frame() >= 0)
+        return &g_live_shot;
+    auto it = g_shots.find(key_of(g_name, g_themed, g_wide));
+    return it == g_shots.end() ? nullptr : &it->second;
+}
+int screen_boxes() { const Shot *s = shown(); return s ? (int)s->boxes.size() : 0; }
 const char *screen_selected() { return g_sel.c_str(); }
 int screen_role_xy(const char *section, double *x, double *y)
 {
@@ -784,10 +968,10 @@ int screen_has_original() { auto it = g_shots.find(key_of(g_name, false, g_wide)
 /* a box's centre, in picture pixels */
 bool screen_box_centre(const char *section, float *x, float *y)
 {
-    auto it = g_shots.find(key_of(g_name, g_themed, g_wide));
-    if (it == g_shots.end())
+    const Shot *s = shown();
+    if (!s)
         return false;
-    const Box *b = box_of(&it->second, section);
+    const Box *b = box_of(s, section);
     if (!b || b->quads.empty())
         return false;
     const auto &q = b->quads[0];
@@ -831,7 +1015,7 @@ void panel_screen()
             if (g_name == e[i].name)
                 cur = i;
         ImGui::SetNextItemWidth(170);
-        if (ImGui::BeginCombo("##screen", n ? e[cur].label : g_name.c_str())) {
+        if (ImGui::BeginCombo("##screen", n ? e[cur].label : g_name.c_str(), ImGuiComboFlags_HeightLargest)) {
             for (int i = 0; i < n; i++) {
                 if (ImGui::Selectable(e[i].label, i == cur)) {
                     g_name = e[i].name;
@@ -843,6 +1027,11 @@ void panel_screen()
         }
         spot_item("screen-combo");
     }
+    ImGui::SameLine();
+    ImGui::Checkbox("live", &g_live);
+    spot_item("screen-live");
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("the screen running here, in-process (step 7b); off: a picture shot by a child ez2play");
     ImGui::SameLine();
     ImGui::Checkbox("with the theme", &g_themed);
     spot_item("screen-themed");
@@ -858,7 +1047,6 @@ void panel_screen()
     spot_item("screen-launch");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("run ez2play in a window on this screen with the theme; saves land in it live");
-    ImGui::SameLine();
     ImGui::Button("Hold: original");
     g_hold = ImGui::IsItemActive() && g_themed;
     spot_item("screen-hold");
@@ -873,16 +1061,25 @@ void panel_screen()
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("shoot at 16:9 (ez2play --wide 1) to see the anchors - boxes and drags are off there");
 
+    live_update();
+    if (g_live && !g_wide)
+        live_bar();
     const Shot *s = nullptr, *orig = nullptr;
-    {
+    if (g_live && !g_wide && live_frame() >= 0) {
+        s = &g_live_shot;
+    } else {
         auto it = g_shots.find(key_of(g_name, g_themed, g_wide));
         if (it != g_shots.end() && it->second.gen >= 0)
             s = &it->second;
+    }
+    {
         auto io = g_shots.find(key_of(g_name, false, g_wide));
         if (g_themed && io != g_shots.end() && io->second.tex)
             orig = &io->second;
     }
-    if (g_proc) {
+    if (g_seek >= 0) {
+        ImGui::TextColored(ImVec4(0.6f, 0.8f, 1, 1), "going to frame %d... %d", g_seek, live_frame());
+    } else if (g_proc && !(g_live && !g_wide)) {
         double t = (double)(SDL_GetTicksNS() - g_proc_t0) / 1e9;
         ImGui::TextColored(ImVec4(0.6f, 0.8f, 1, 1), "shooting %s... %.1f s (about %d s)", g_proc_key.c_str(), t,
                            g_proc_estimate);
@@ -928,6 +1125,7 @@ void panel_screen()
 
 void screen_shutdown()
 {
+    live_shutdown();
     if (g_proc) {
         SDL_KillProcess(g_proc, true);
         SDL_WaitProcess(g_proc, true, nullptr);

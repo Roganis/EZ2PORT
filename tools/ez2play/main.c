@@ -81,7 +81,7 @@ static int run_start_screen(const char *root, const char *exe, const char *name,
     }
 }
 
-int main(int argc, char **argv)
+int ez2play_main(int argc, char **argv)
 {
     /* the port's own Roboto Bold sits in fonts/ beside the executable (the
      * build copies it there) or in the source tree's third_party/ */

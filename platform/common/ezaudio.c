@@ -489,6 +489,19 @@ int ezAudioInit(void)
 
 void ezAudioShutdown(void)
 {
+    if (ezPlatformEmbedded()) {
+        /* a session inside a host (platform.h ezPlatformEmbed): the device
+         * is the host's - the session's voices stop, the device stays */
+        int v;
+        if (g_lock) {
+            SDL_LockMutex(g_lock);
+            for (v = 0; v < g_voice_count; v++)
+                if (g_voices[v])
+                    g_voices[v]->playing = 0;
+            SDL_UnlockMutex(g_lock);
+        }
+        return;
+    }
     g_audio_up = 0;
     g_live = EZ_AUDIO_SHARED;
 #ifdef _WIN32

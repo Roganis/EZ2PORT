@@ -178,6 +178,9 @@ int             ezCanvasTargetTopDown(void);
  * either way): 0 nearest (the default - the pixels as they are), 1 linear.
  * Kept across Begin/End and resizes. */
 void            ezCanvasTargetFilter(EzCanvasTarget *t, int linear);
+/* NEW (7b). What a target holds, read back outside a pass: top-down RGBA,
+ * *w by *h, free() it; 0 before its first pass. */
+unsigned char  *ezCanvasTargetPixels(const EzCanvasTarget *t, int *w, int *h);
 
 /* ---- the canvas, and anchors --------------------------------------------
  * NEW, and the port's answer to the `Wide` key the original never used. See
@@ -419,6 +422,24 @@ void ezSetTextScale(int scale);
  * original writes a 24-bit BMP to ScreenShot\shot%04d.bmp via GetDC/BitBlt,
  * which is pure Win32; the port owes only the pixels. */
 int ezScreenShot(const char *path);
+/* NEW (EZ2EDIT-ROADMAP.md 7b). EMBEDDED: a host that already owns the
+ * window and the GL context (the editor) runs a whole game session inside
+ * its own frame - ez2play_main on a fiber. While a target is set:
+ * ezPlatformInit / ezPlatformShutdown / ezSetVsync do nothing (the host's);
+ * ezBeginFrame begins `target` at the canvas size instead of pumping and
+ * clearing the window (the inspector's watcher and the draw list still run
+ * - a manifest edit re-lays the screen, and the host reads where things
+ * were drawn); ezEndFrame ends it; ezPresent calls `yield` - the host's
+ * switch back to its own frame loop - instead of swapping. The session
+ * sees no events: ezPlatformPump returns "running" and
+ * ezPlatformQuitRequested says what ezPlatformEmbedQuit set, which is how
+ * the host stops it (the screens leave as if the window had closed).
+ * NULL restores the window. */
+typedef void (*EzEmbedYield)(void *ctx);
+void ezPlatformEmbed(EzCanvasTarget *target, EzEmbedYield yield, void *ctx);
+int  ezPlatformEmbedded(void);
+void ezPlatformEmbedQuit(int on);
+
 /* NEW. The same pixels in memory: top-down RGBA, opaque, *w by *h - the
  * window's output rect, or inside a canvas-target pass the target (the
  * editor's thumbnails, EZ2EDIT-ROADMAP.md step 5). free() it; 0 on failure. */
@@ -705,6 +726,11 @@ void ezInputSeat(int side);
 /* Microswitch debounce: a second edge on a channel within `ms` of the last
  * is ignored. The first edge is never delayed. 0 turns it off. */
 void ezInputDebounce(int ms);
+/* NEW (EZ2EDIT-ROADMAP.md 7b). A channel raised or dropped by a host - the
+ * editor's buttons for a session running inside it (ezPlatformEmbed), which
+ * hears no events of its own. The same path the turntable's synthesised
+ * directions and the oracle's script take. */
+void ezInputInject(int channel, int down);
 /* 1 when the turntable is the VIRTUAL one driven by the scratch keys (vtt:)
  * - its movement is those keys, so a menu's accumulator must not step on it
  * a second time. */

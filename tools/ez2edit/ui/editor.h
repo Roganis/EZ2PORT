@@ -194,7 +194,24 @@ int  tree_thumbs();                           /* thumbnails made */
 
 std::vector<std::string> tree_files(const std::vector<std::string> &exts, const std::string &q, int limit);
 
-/* ---- ui/screen.cpp: the screen composer (step 7a) ---- */
+/* ---- ui/live.cpp: a game session in-process (step 7b) ---- */
+struct LiveDraw { std::string tex, clip; float xy[8]; };
+bool live_start(const std::string &name, bool themed);
+void live_stop();
+bool live_running();
+int  live_frame();                            /* frames shown since the start, -1 before */
+const std::string &live_name();
+EzCanvasTarget *live_target();
+const std::vector<LiveDraw> &live_draws();    /* what the last frame drew */
+void live_play(double seconds);               /* 60 frames a second of this */
+int  live_step(int frames, double budget_ms); /* now, within a budget (0: all) */
+void live_press(int channel, int frames);     /* a button held for some frames */
+void live_mute(bool muted);
+bool live_muted();
+void live_shutdown();
+
+/* ---- ui/screen.cpp: the screen composer (step 7a, live in 7b) ---- */
+bool screen_animating();                      /* the loop keeps drawing */
 void panel_screen();
 void screen_open(const char *name);           /* a screen by ez2play name or manifest stem */
 void screen_touch();                          /* the theme changed: shots are stale */

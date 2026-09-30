@@ -1,0 +1,314 @@
+# EZ2EDIT-ROADMAP.md 7b, scripted: the title running INSIDE the editor.
+# Gone to frame 150 by replaying, hashed; restarted and gone to 150 again -
+# the same picture (a screen under a fixed clock and no input is
+# deterministic, which is what seeking by replay rests on). Stepped; the
+# boxes come from the running screen; the logo dragged - the screen re-lays
+# itself or is replayed to the frame - and the move lands in the theme's
+# manifest. A second screen, then back: a session stopped and started
+# again. Played, a drag lands without a restart: the screen re-lays itself.
+frames 3
+screen title
+frames 3
+waitshot
+expect live-running 1
+spot live-goto
+click
+type ctrl+a
+text 150
+type enter
+frames 2
+waitshot
+frames 1
+expect live-frame 150
+livehash
+expect screen-boxes 2
+
+spot live-restart
+click
+frames 2
+spot live-goto
+click
+type ctrl+a
+text 150
+type enter
+frames 2
+waitshot
+frames 1
+expect live-frame 150
+expect live-hash-same 1
+spot live-step
+click
+frames 2
+expect live-frame 151
+expect live-hash-same 0
+
+# a drag on the running screen
+screenbox clip.logo
+press
+screendrag 20 0
+screendrag 30 5
+release
+frames 2
+waitshot
+frames 2
+expect screen-xy-near clip.logo 30 5 2
+expect live-running 1
+expect screen-boxes 2
+
+# another screen, then back: stopped and started clean
+spot screen-combo
+click
+frames 2
+spot screen:mode
+click
+frames 3
+waitshot
+expect live-running 1
+spot live-goto
+click
+type ctrl+a
+text 60
+type enter
+frames 2
+waitshot
+frames 1
+expect live-frame 60
+shot @THEME@/../step7b-mode.bmp
+spot screen-combo
+click
+frames 2
+spot screen:title
+click
+frames 3
+waitshot
+expect live-running 1
+spot live-goto
+click
+type ctrl+a
+text 150
+type enter
+frames 2
+waitshot
+frames 1
+expect live-frame 150
+
+# playing: the theme's copy existed when this run started, so the screen
+# re-reads it itself (every 30 frames) - no restart
+spot live-play
+click
+frames 2
+screenbox clip.logo
+press
+screendrag 10 0
+release
+frames 2
+livewait 45
+expect live-relays 1
+expect screen-xy-near clip.logo 40 5 3
+shot @THEME@/../step7b.bmp
+
+# every screen of the list runs in-process: 45 frames each
+spot screen-combo
+click
+frames 2
+spot screen:warning
+click
+frames 3
+expect live-name warning
+spot live-goto
+click
+type ctrl+a
+text 45
+type enter
+frames 2
+waitshot
+frames 1
+expect live-frame 45
+expect live-running 1
+spot screen-combo
+click
+frames 2
+spot screen:warningshort
+click
+frames 3
+expect live-name warningshort
+spot live-goto
+click
+type ctrl+a
+text 45
+type enter
+frames 2
+waitshot
+frames 1
+expect live-frame 45
+expect live-running 1
+spot screen-combo
+click
+frames 2
+spot screen:mode
+click
+frames 3
+expect live-name mode
+spot live-goto
+click
+type ctrl+a
+text 45
+type enter
+frames 2
+waitshot
+frames 1
+expect live-frame 45
+expect live-running 1
+spot screen-combo
+click
+frames 2
+spot screen:modeintro
+click
+frames 3
+expect live-name modeintro
+spot live-goto
+click
+type ctrl+a
+text 45
+type enter
+frames 2
+waitshot
+frames 1
+expect live-frame 45
+expect live-running 1
+spot screen-combo
+click
+frames 2
+spot screen:select
+click
+frames 3
+expect live-name select
+spot live-goto
+click
+type ctrl+a
+text 45
+type enter
+frames 2
+waitshot
+frames 1
+expect live-frame 45
+expect live-running 1
+spot screen-combo
+click
+frames 2
+spot screen:result
+click
+frames 3
+expect live-name result
+spot live-goto
+click
+type ctrl+a
+text 45
+type enter
+frames 2
+waitshot
+frames 1
+expect live-frame 45
+expect live-running 1
+spot screen-combo
+click
+frames 2
+spot screen:interlude
+click
+frames 3
+expect live-name interlude
+spot live-goto
+click
+type ctrl+a
+text 45
+type enter
+frames 2
+waitshot
+frames 1
+expect live-frame 45
+expect live-running 1
+spot screen-combo
+click
+frames 2
+spot screen:gameover
+click
+frames 3
+expect live-name gameover
+spot live-goto
+click
+type ctrl+a
+text 45
+type enter
+frames 2
+waitshot
+frames 1
+expect live-frame 45
+expect live-running 1
+spot screen-combo
+click
+frames 2
+spot screen:ending
+click
+frames 3
+expect live-name ending
+spot live-goto
+click
+type ctrl+a
+text 45
+type enter
+frames 2
+waitshot
+frames 1
+expect live-frame 45
+expect live-running 1
+spot screen-combo
+click
+frames 2
+spot screen:name
+click
+frames 3
+expect live-name name
+spot live-goto
+click
+type ctrl+a
+text 45
+type enter
+frames 2
+waitshot
+frames 1
+expect live-frame 45
+expect live-running 1
+spot screen-combo
+click
+frames 2
+spot screen:test
+click
+frames 3
+expect live-name test
+spot live-goto
+click
+type ctrl+a
+text 45
+type enter
+frames 2
+waitshot
+frames 1
+expect live-frame 45
+expect live-running 1
+spot screen-combo
+click
+frames 2
+spot screen:tutorial
+click
+frames 3
+expect live-name tutorial
+spot live-goto
+click
+type ctrl+a
+text 45
+type enter
+frames 2
+waitshot
+frames 1
+expect live-frame 45
+expect live-running 1

@@ -27,7 +27,7 @@ parity with; its status table stays the record of the browser editor.
 | 5. the game tree | DONE 2026-09-30 (tests: editor_tree, ez2edit_step5) |
 | 6. texture round-trip, flipbooks, movies, sounds | DONE 2026-09-30 (tests: editor_assets, ez2edit_step6) |
 | 7a. screen composer (child ez2play) | DONE 2026-09-30 (tests: editor_screens, ez2edit_step7) |
-| 7b. screens run inside the editor | TODO |
+| 7b. screens run inside the editor | DONE 2026-09-30 (tests: editor_fiber, ez2edit_step7b; ez2play's port half re-recorded on every oracle script, old vs new) |
 | 8. text plates and themes | TODO |
 | 9. retire the browser editor | TODO |
 | 10. attach to a running game (optional) | not started |
@@ -834,6 +834,70 @@ document now brings the Preview forward.
 *Not done:* the page's JPEG "compare" cache (O4) - a shot is 0.7-8 s and
 is kept per theme write in memory; the shot cache does not survive a
 restart.
+
+*As built, 7b (2026-09-30):* **not a step() rewrite - a fiber.** Every
+screen owns its frame loop (two dozen `ezBeginFrame ... ezPresent` loops),
+and turning each inside out is where fidelity would be lost. So the
+session runs AS IT IS on a second stack of the same thread
+(`core/fiber.[ch]`: ucontext, or Windows fibers; the GL context is simply
+there), and the platform gained an **embedded** mode (`ezPlatformEmbed`):
+`ezBeginFrame` begins the host's target instead of pumping and clearing
+the window, `ezEndFrame` ends it, `ezPresent` yields back to the host;
+`ezPlatformInit/Shutdown`, `ezSetVsync`, `ezSetWindowSize`,
+`ezSetFullscreen` leave the host's window alone (the first run shrank the
+editor to 640x480 - the session's layout sizes "its" window);
+`ezAudioShutdown` stops the session's voices and keeps the device;
+`ezPlatformQuitRequested` / `ezPlatformPump` report the host's stop. So
+one resume is one frame, and the editor decides when the next happens.
+**The session as a library:** every ez2play file is `ez2session` now;
+`main()` is `tools/ez2play/exe.c` calling `ez2play_main` - the same code.
+The editor links it and starts `ez2play_main` with the screen's own
+command line (core/screens.c) plus `--fast` (a frame is a tick of the
+virtual clock, never a wait) and `--wide 0`.
+`ui/live.cpp` and the Screen panel's **live** mode (on by default): the
+running screen's picture and, per frame, its draw list - so the boxes
+are where the running screen drew; play (a frame per 60th of a second of
+the editor's clock, at most four a pass), pause, step, restart, go to a
+frame (replayed from the start when behind - a screen under a fixed
+clock and no input is the same picture at the same frame: two runs to
+frame 150 hash the same, and step7b checks it), START / COIN / SERVICE /
+TEST pressed for six frames (`ezInputInject`, new - the oracle's path),
+mute. Stopping sets the embedded quit and resumes until the session
+returns through its own clean-up; the editor then puts its theme list,
+root, canvas and text font back. **A save** while paused replays to the
+same frame from a fresh start; while playing, the screen's own watcher
+(screens.c, every 30 frames, for the manifests it loaded) re-lays it -
+seen through a new counter, `g_screen_relays` - and a screen that reads
+its layout once, or a theme copy that did not exist when it started, is
+replayed to the frame after 40. Hold / original too still use a child
+shot (a second session at once would share the screens' globals); so
+does wide (its canvas is not the editor's) and "launch here" stays the
+real game in its own window.
+**ez2edit_step7b**: the title replayed to frame 150 twice (same hash),
+stepped (different), the logo dragged on the running screen, another
+screen and back, the logo dragged while playing and re-laid live
+(relays 1), and every screen of the list run in-process - warning, the
+short warning, mode select, mode intro, song select and result (the
+auto-played session), interlude, game over, ending, name entry, the test
+menu, tutorial. **editor_fiber** checks the fibers in both halves of the
+suite (Windows fibers under wine). **ez2play unchanged:** every oracle
+script's port half recorded with the pre-split ez2play and with the new
+one: the nine scripts without timed play (title, mode select and its
+navigation runs, the test menu, the turntable probe, course5k, two_hits)
+are identical - draws and pixels byte for byte, frames minus the wall
+clock. The play scripts are NOT reproducible run to run even on one
+binary (play5k: the pre-split ez2play twice gave 1,139,032 and 1,139,007
+draws), so they are sized against that noise instead: the new binary's
+play5k equals the first old run exactly - every draw (texture ids as
+names), every pixel, every frame. And **the differential oracle
+(oracle/run.sh): 7608 cases, the port agrees with the original's own
+code.** A scripted drag on the running picture is checked within 2 px:
+the picture is drawn below 1:1 and the pointer moves in window pixels
+(the arrows are exact).
+*Not done:* a second live session for the original (hold / below use the
+child); the screens' globals are re-initialised by each run's own start
+- a screen found to keep state across runs would show as a replay that
+does not match, which none has.
 
 ## 8. Text plates and themes
 

@@ -42,6 +42,8 @@
  *   sleep MS                  let MS milliseconds of real time pass
  *   screenbox SECTION         the pointer to the centre of that role's box
  *   screendrag DX DY          ...to that point moved by DX, DY picture pixels
+ *   livehash                  remember the live frame's pixels (a hash)
+ *   livewait N                let the live screen play N frames (real time)
  *   shot FILE                 the window as a BMP
  *   expect WHAT ...           a check - see run_expect; a failure prints FAIL
  *
@@ -77,6 +79,23 @@ int    g_mods_up = 0;
 int    g_held_mods = 0;
 std::string g_shot;                    /* a shot to take once this frame is drawn */
 std::string g_src_dir = ".";           /* the script's own folder: @SRC@ */
+unsigned long long g_kept_hash = 0;    /* livehash */
+extern "C" int g_screen_relays;        /* tools/ez2play/screens.c */
+
+unsigned long long live_hash()
+{
+    int w = 0, h = 0;
+    unsigned char *px = ezCanvasTargetPixels(live_target(), &w, &h);
+    unsigned long long x = 1469598103934665603ull;
+    if (!px)
+        return 0;
+    for (size_t i = 0; i < (size_t)w * h * 4; i++) {
+        x ^= px[i];
+        x *= 1099511628211ull;
+    }
+    free(px);
+    return x;
+}
 
 ImGuiKey key_named(const std::string &n)
 {
@@ -174,9 +193,16 @@ void check(bool ok, size_t line, const std::string &what)
  *   screen-boxes N            at least N roles drawn in its shot
  *   screen-selected SECTION
  *   screen-xy SECTION X Y     the role's x / y (the theme's or the manifest's)
+ *   screen-xy-near SECTION X Y TOL   ...within TOL - a drag on a picture
+ *                             drawn below 1:1 moves in window pixels
  *   screen-theme-key SECTION KEY 0|1   the theme's copy sets KEY for it
  *   screen-theme-has 0|1      the theme has a copy of the manifest
- *   screen-original 0|1       the original (no theme) has been shot */
+ *   screen-original 0|1       the original (no theme) has been shot
+ *   live-frame N              the live session is at frame N
+ *   live-running 0|1
+ *   live-name NAME            the screen the session was started on
+ *   live-hash-same 0|1        its frame's pixels are (not) the ones livehash kept
+ *   live-relays N             the screen has re-laid itself from its manifest N times */
 void run_expect(ClipView *v, std::istringstream &in, size_t line)
 {
     std::string what;
@@ -224,6 +250,33 @@ void run_expect(ClipView *v, std::istringstream &in, size_t line)
         if (f) fclose(f);
         return;
     }
+    if (what == "live-frame") {
+        int n; in >> n; d << " " << n << " (is " << live_frame() << ")";
+        check(live_frame() == n, line, d.str());
+        return;
+    }
+    if (what == "live-relays") {
+        int n; in >> n; d << " " << n << " (is " << g_screen_relays << ")";
+        check(g_screen_relays == n, line, d.str());
+        return;
+    }
+    if (what == "live-name") {
+        std::string n; in >> n; d << " " << n << " (is " << live_name() << ")";
+        check(live_name() == n, line, d.str());
+        return;
+    }
+    if (what == "live-running") {
+        int n; in >> n; d << " " << n << " (is " << live_running() << ")";
+        check((int)live_running() == n, line, d.str());
+        return;
+    }
+    if (what == "live-hash-same") {
+        int n; in >> n;
+        unsigned long long h = live_hash();
+        d << " " << n << " (kept " << std::hex << g_kept_hash << ", now " << h << std::dec << ")";
+        check((h == g_kept_hash) == (n != 0) && h != 0, line, d.str());
+        return;
+    }
     if (what == "screen-boxes") {
         int n; in >> n; d << " " << n << " (is " << screen_boxes() << ")";
         if (screen_error()[0]) d << " - " << screen_error();
@@ -240,6 +293,14 @@ void run_expect(ClipView *v, std::istringstream &in, size_t line)
         int has = screen_role_xy(sname.c_str(), &ix, &iy);
         d << " " << sname << " " << x << " " << y << " (is " << (has ? std::to_string((int)ix) + " " + std::to_string((int)iy) : "unset") << ")";
         check(has && ix == x && iy == y, line, d.str());
+        return;
+    }
+    if (what == "screen-xy-near") {
+        std::string sname; double x, y, tol, ix = 0, iy = 0; in >> sname >> x >> y >> tol;
+        int has = screen_role_xy(sname.c_str(), &ix, &iy);
+        d << " " << sname << " " << x << " " << y << " +-" << tol << " (is "
+          << (has ? std::to_string((int)ix) + " " + std::to_string((int)iy) : "unset") << ")";
+        check(has && std::fabs(ix - x) <= tol && std::fabs(iy - y) <= tol, line, d.str());
         return;
     }
     if (what == "screen-theme-key") {
@@ -615,6 +676,22 @@ void script_frame()
             } else {
                 waited = 0;
             }
+        } else if (cmd == "livewait") {
+            static int target = -1, guard = 0;
+            int n = 0;
+            in >> n;
+            if (target < 0)
+                target = live_frame() + n;
+            if (live_running() && live_frame() < target && guard++ < 6000) {
+                SDL_Delay(16);           /* the screen plays on the editor's clock */
+                g_at--;
+            } else {
+                target = -1;
+                guard = 0;
+            }
+        } else if (cmd == "livehash") {
+            g_kept_hash = live_hash();
+            printf("ez2edit: live frame %d hashed %llx\n", live_frame(), g_kept_hash);
         } else if (cmd == "sleep") {
             int ms; in >> ms;
             SDL_Delay((Uint32)ms);
