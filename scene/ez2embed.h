@@ -74,6 +74,10 @@ typedef struct EzsApi {
     void      (*note_judged)(EzsScene *, int32_t lane, uint32_t kind);
     /* appended: a word from the game (EZS_TEXT_*), UTF-8 */
     void      (*set_text)(EzsScene *, uint32_t id, const char *utf8);
+    /* appended (SKIN-EDITOR-ROADMAP.md A2): a word by NAME, `{name}` in the
+     * scene's text - a screen's own plates (`text.<role>`) and the words
+     * of the screen inventory (SKIN-INVENTORY.md) */
+    void      (*set_word)(EzsScene *, const char *name, const char *utf8);
 } EzsApi;
 
 /* The game, as live channels (SCENE-RENDERER.md step 2). A scene hears a
@@ -91,6 +95,7 @@ enum {                              /* set_signal: values, 0..1 unless said */
     EZS_SIG_SCORE       = 7,        /* the score itself */
     EZS_SIG_MAX_COMBO   = 8,
     EZS_SIG_CLEARED     = 9,        /* 1 once the stage is cleared */
+    EZS_SIG_SEATED      = 10,       /* 1 once the player is in (the title's START) */
     EZS_SIG_LANE_1      = 16,       /* .. EZS_SIG_LANE_1 + 9: lane held, 0/1,
                                        numbered within the player's side */
     EZS_SIG_LANES       = 10
@@ -124,6 +129,28 @@ enum {
     EZS_HIT_MENU_MOVE   = 32,
     EZS_HIT_MENU_DECIDE = 33,
     EZS_HIT_MENU_BACK   = 34
+};
+/* EVERY SCREEN (SKIN-EDITOR-ROADMAP.md A2): what each shows the same way.
+ * Credits and coins are data like the rest (P3). */
+enum {
+    EZS_SIG_CREDITS          = 69,  /* whole credits in the machine */
+    EZS_SIG_COINS            = 70,  /* coins towards the next credit */
+    EZS_SIG_COINS_PER_CREDIT = 71,  /* the operator's CreditCoins; 0 = free play */
+    EZS_SIG_FREE_PLAY        = 72,  /* 1 in free play */
+    EZS_SIG_CREDIT_ENOUGH    = 73,  /* 1 when a START would seat a player */
+    EZS_SIG_CREDIT_SHOWN     = 74,  /* 1 on a screen the classic skin shows the credit plate on */
+    EZS_SIG_PHASE_PROGRESS   = 75,  /* a clip screen: how far through its phase, 0..1
+                                       (Menu page is the phase) */
+    EZS_SIG_LEAVING          = 76,  /* 1 once the screen is on its way out
+                                       (the title's START, a decide); 2 in a
+                                       closing hold (the mode select's) */
+    EZS_SIG_MENU_PAGES       = 77,  /* how many pages the screen has now */
+    EZS_SIG_COUNTDOWN        = 78,  /* the screen's timer, whole seconds left */
+    EZS_SIG_JOIN_OPEN        = 79   /* 1 while the other side may still join */
+};
+enum {
+    EZS_HIT_COIN        = 35,       /* a coin landed */
+    EZS_HIT_SECRET      = 36        /* a hidden code was entered */
 };
 
 /* Words from the game (set_text): `{title}` etc. in a scene's text. */

@@ -29,6 +29,7 @@ static void *lib_sym(void *h, const char *n)    { return dlsym(h, n); }
 #define REC_EVENTS  256
 #define REC_TEXTS   16
 #define REC_LANES   40
+#define REC_WORDS   64      /* named words (set_word) */
 
 /* THE FRAME BUDGET. What the scene may take of a frame, GPU and CPU
  * together; over it for a while, the scene steps down a level. */
@@ -86,6 +87,9 @@ struct ez2_scene {
     int        rn, rncap, rfield_new;
     EzsLane    rlanes[REC_LANES];
     int        rnl;
+    /* named words: the last value of each, for the recording's diff */
+    struct { char name[48]; char value[160]; unsigned char dirty; } rword[REC_WORDS];
+    int        nrword;
 };
 
 /* One library and one host for the process: the port has one GL context. */
@@ -163,6 +167,7 @@ static int host_up(void)
  *    "h":[[kind,lane],...],       hits (lane -1 = none)
  *    "j":[[lane,kind],...],       notes judged (bursts)
  *    "x":[[id,"words"],...],      words that changed
+ *    "w":[["name","words"],...],  named words that changed
  *    "f":{"n":[[x,w,head,tail,lane,player,flags],...],
  *         "l":[[x,w,lane,player,held],...]}}   the field, at most 60 Hz
  *
@@ -250,6 +255,17 @@ static void rec_flush(ez2_scene *s, const EzsClock *ck)
             rec_string(s, s->rtext[i]);
             rec_put(s, "]");
             s->rtext_dirty[i] = 0;
+            first = 0;
+        }
+    if (!first) rec_put(s, "]");
+    for (first = 1, k = 0; k < s->nrword; k++)
+        if (s->rword[k].dirty) {
+            rec_put(s, "%s[", first ? ",\"w\":[" : ",");
+            rec_string(s, s->rword[k].name);
+            rec_put(s, ",");
+            rec_string(s, s->rword[k].value);
+            rec_put(s, "]");
+            s->rword[k].dirty = 0;
             first = 0;
         }
     if (!first) rec_put(s, "]");
@@ -643,4 +659,33 @@ void ez2_scene_text(ez2_scene *s, unsigned id, const char *utf8)
 double ez2_scene_last_ms(const ez2_scene *s)
 {
     return s ? s->last_ms : 0.0;
+}
+
+void ez2_scene_word(ez2_scene *s, const char *name, const char *utf8)
+{
+    if (!name || !name[0])
+        return;
+    if (!utf8)
+        utf8 = "";
+    if (s && s->rec) {
+        int k;
+
+        for (k = 0; k < s->nrword; k++)
+            if (strcmp(s->rword[k].name, name) == 0)
+                break;
+        if (k == s->nrword && k < REC_WORDS) {
+            snprintf(s->rword[k].name, sizeof s->rword[k].name, "%s", name);
+            s->rword[k].value[0] = 0;
+            s->rword[k].dirty = utf8[0] != 0;
+            s->nrword++;
+        }
+        if (k < s->nrword && strcmp(s->rword[k].value, utf8) != 0) {
+            snprintf(s->rword[k].value, sizeof s->rword[k].value, "%s", utf8);
+            s->rword[k].dirty = 1;
+        }
+    }
+    if (!s || !s->scene || s->failed || s->level >= LOAD_OFF ||
+        g_api->size < (uint32_t)(offsetof(EzsApi, set_word) + sizeof g_api->set_word))
+        return;
+    g_api->set_word(s->scene, name, utf8);
 }
