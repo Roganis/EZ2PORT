@@ -1,0 +1,39 @@
+/* Scenes drawn by EZ2DEMOSCENE on the port's GL context (SCENE-RENDERER.md).
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ *
+ * The host loads the optional ez2embed library (scene/ez2embed.h) the first
+ * time a scene is asked for, from EZ2_EMBED_LIB or beside the executable.
+ * No library, a library of another ABI, a scene that fails to open or a
+ * render that fails: each is logged ONCE and the scene is simply not drawn,
+ * so the caller's own drawing is the fallback. The port with no scene asked
+ * for never loads anything.
+ *
+ * Presentation only: a scene reads the clock it is handed and draws. */
+#ifndef EZ2_SCENE_SCENEHOST_H
+#define EZ2_SCENE_SCENEHOST_H
+
+#include "ez2embed.h"
+
+typedef struct ez2_scene ez2_scene;
+
+/* `spec` is a project file or a preset name; w x h is the render size.
+ * 0 when there is no library or the scene does not open (logged). */
+ez2_scene *ez2_scene_open(const char *spec, int w, int h);
+void       ez2_scene_close(ez2_scene *s);
+
+/* Render at `clock` and draw the picture over the canvas rect x,y,w,h
+ * (design space, like ezDrawTex). 0 once the scene has failed; the caller
+ * then draws what it would have drawn without one. */
+int  ez2_scene_draw(ez2_scene *s, const EzsClock *clock,
+                    float x, float y, float w, float h);
+
+/* Milliseconds the last ez2_scene_draw spent in the library (for the
+ * spike's measurements). EZ2_SCENE_TIMES=1 logs the mean every two seconds
+ * with the scene's beat and tempo; =2 also waits for the GPU around each
+ * render (glFinish), so the figure is the whole cost - a measuring mode,
+ * never for play. */
+double ez2_scene_last_ms(const ez2_scene *s);
+
+#endif

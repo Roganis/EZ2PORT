@@ -76,6 +76,24 @@ typedef ptrdiff_t     GLsizeiptr;
 #define GL_FRAMEBUFFER_BINDING 0x8CA6
 #define GL_COLOR_ATTACHMENT0 0x8CE0
 #define GL_FRAMEBUFFER_COMPLETE 0x8CD5
+/* what a foreign renderer on this context may leave set (ezPlatformGLStateReset) */
+#define GL_DEPTH_TEST       0x0B71
+#define GL_CULL_FACE        0x0B44
+#define GL_STENCIL_TEST     0x0B90
+#define GL_FRAMEBUFFER_SRGB 0x8DB9
+#define GL_RASTERIZER_DISCARD 0x8C89
+#define GL_SAMPLE_ALPHA_TO_COVERAGE 0x809E
+#define GL_POLYGON_OFFSET_FILL 0x8037
+#define GL_PRIMITIVE_RESTART_FIXED_INDEX 0x8D69
+#define GL_DEPTH_CLAMP      0x864F
+#define GL_PIXEL_PACK_BUFFER   0x88EB
+#define GL_PIXEL_UNPACK_BUFFER 0x88EC
+#define GL_UNPACK_ROW_LENGTH  0x0CF2
+#define GL_UNPACK_SKIP_ROWS   0x0CF3
+#define GL_UNPACK_SKIP_PIXELS 0x0CF4
+#define GL_UNPACK_IMAGE_HEIGHT 0x806E
+#define GL_PACK_ROW_LENGTH    0x0D02
+#define GL_FUNC_ADD         0x8006
 
 /* name, return type, parameter list */
 #define GL_FUNCS \
@@ -131,7 +149,9 @@ typedef ptrdiff_t     GLsizeiptr;
   X(glDeleteFramebuffers,    void,        (GLsizei, const GLuint *)) \
   X(glBindFramebuffer,       void,        (GLenum, GLuint)) \
   X(glFramebufferTexture2D,  void,        (GLenum, GLenum, GLenum, GLuint, GLint)) \
-  X(glCheckFramebufferStatus, GLenum,     (GLenum))
+  X(glCheckFramebufferStatus, GLenum,     (GLenum)) \
+  X(glBindSampler,           void,        (GLuint, GLuint)) \
+  X(glBlendEquation,         void,        (GLenum))
 
 #define X(name, ret, args) typedef ret (*PFN_##name) args; extern PFN_##name name;
 GL_FUNCS

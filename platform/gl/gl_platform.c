@@ -1979,6 +1979,56 @@ static void bind_stages(void)
     glActiveTexture(GL_TEXTURE0);
 }
 
+/* ---- a foreign renderer on this context ----------------------------------
+ * scene/scenehost.c lends the context to EZ2DEMOSCENE (wgpu's GL backend),
+ * which binds its own programs, framebuffers, samplers and buffers and
+ * turns on depth, culling and sRGB writes. Nothing here caches GL state
+ * except in the g_ variables, so putting the port back is re-issuing
+ * what those say. */
+
+void *ezPlatformGLGetProc(const char *name)
+{
+    return (void *)SDL_GL_GetProcAddress(name);
+}
+
+void ezPlatformGLStateReset(void)
+{
+    static const GLenum off[] = {
+        GL_DEPTH_TEST, GL_CULL_FACE, GL_STENCIL_TEST, GL_FRAMEBUFFER_SRGB,
+        GL_RASTERIZER_DISCARD, GL_SAMPLE_ALPHA_TO_COVERAGE,
+        GL_POLYGON_OFFSET_FILL, GL_PRIMITIVE_RESTART_FIXED_INDEX, GL_DEPTH_CLAMP,
+    };
+    size_t i;
+
+    if (!g_prog)
+        return;
+    while (glGetError() != GL_NO_ERROR)
+        ;                               /* not ours to report */
+    glBindFramebuffer(GL_FRAMEBUFFER, g_target ? g_target->fbo : 0);
+    glViewport(g_out_x, g_out_y, g_out_w, g_out_h);
+    for (i = 0; i < sizeof off / sizeof off[0]; i++)
+        glDisable(off[i]);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glBlendEquation(GL_FUNC_ADD);
+    ezSetBlend(g_src_blend, g_dst_blend);
+    clip_apply();
+    glUseProgram(g_prog);
+    glBindVertexArray(g_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+    glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, 0);
+    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+    for (i = 0; i < 2; i++)
+        glBindSampler((GLuint)i, 0);
+    bind_stages();
+}
+
 static void flip_edges(float *top, float *bottom)
 {
     if (g_flipY) {

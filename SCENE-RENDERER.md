@@ -1,0 +1,380 @@
+# Scene renderer - EZ2DEMOSCENE as the port's next-generation skin (design, 2026-09-30)
+
+What it takes to draw the port's screens with EZ2DEMOSCENE
+(<https://github.com/Roganis/EZ2DEMOSCENE>, the owner's loop/scene tool)
+instead of - or on top of - the original's clips and skins, with the game
+logic kept in the port's C core and feeding the renderer. Each step says
+what to build, where, and how to prove it.
+
+Read first: MODDING.md section 5 (the owner's rules a theme obeys),
+LATENCY.md (why frame time does not move grading), PLUGINS.md (why the
+existing plugin pipe is not this seam) and EZ2EDIT-ROADMAP.md step 7b
+(the session already runs as a library inside another program).
+
+## Status (kept current as steps land)
+
+| step | state |
+|---|---|
+| 0. exported loops as theme videos | not started (needs no code) |
+| 1. the spike: one scene behind the play screen | DONE 2026-09-30 on Linux and on Windows through wine, but the cabinet run (results below) |
+| 2. game signals | not started |
+| 3. the play field as a scene | not started |
+| 4. screens and menus | not started |
+| 5. authoring: game preview inside EZ2DEMOSCENE | not started |
+
+## Why (the owner, 2026-09-30)
+
+The clip formats (.str/.scr/.pvi) are the original's expressive ceiling:
+2D quads, tweens, blend modes. EZ2DEMOSCENE already makes 3D scenes,
+particles, simulations, text and post effects without code, and already
+REACTS to music (kicks, hits, notes, a 16-band spectrum) through a signal
+system. Driving that system from the game - judgements, combo, gauge,
+lanes - instead of from an audio analysis gives a skin that answers the
+player, not just the song. The owner wants the modularity of a renderer
+that the game logic sits behind.
+
+## What does not change (rules)
+
+1. **The logic stays in C.** The scoring core is what the oracle proves
+   against the original (7608 cases); the session machine, timers, flow
+   and the four C screens' rules stay where they are. The scene renderer
+   READS game state. It never writes it and never decides anything. This
+   is MODDING.md rule 1 unchanged: presentation only.
+2. **Faithful is faithful.** `EZ2_FAITHFUL` and oracle runs never load the
+   scene library (MODDING.md rule 2). An oracle difference is still always
+   the port's.
+3. **No library, no change.** The library is optional and loaded at run
+   time. A port without it, or with it but no scene named by the active
+   theme, draws exactly as today: nothing is loaded and no GL call is
+   added (see step 1's results for how that was checked).
+4. **The port stays C-only to build.** No cargo in CMake. The library is
+   built by the EZ2DEMOSCENE workspace, with its own toolchain and CI.
+
+The one rule that bends is MODDING.md rule 3 (the runtime format is the
+original's): a scene is an `.ez2.json` project, which the cabinet's
+engine never read. Scenes are an ADDITIONAL kind of theme file, named by
+role in a screen manifest; the original formats stay the runtime form for
+everything they already cover. (Owner decision O1.)
+
+## Why EZ2DEMOSCENE fits (the evidence)
+
+* **Its renderer is a pure function of a small context.**
+  `Renderer::render(&Project, &EvalCtx, &RenderTarget)`
+  (crates/ez_render/src/renderer.rs). `EvalCtx` (crates/ez_core/src/clock.rs)
+  is a loop phase, a beat phase, the beat length and a `MusicFrame`. The
+  port has every input: chart BPM, beat position from the audio clock
+  (`ezAudioTimeMs`), and the judgement stream.
+* **Its music sources are the extension point for the game.**
+  `AudioSource` / `HitKind` (crates/ez_core/src/music.rs) - kick, bass,
+  snare/hat/onset hits, melody note - feed any animatable value and the
+  node graph's Drive nodes. Game sources become more entries in the same
+  menus, so every existing feature reacts to play without new UI.
+* **It already runs on OpenGL.** The desktop app offers a GL backend
+  (crates/ez_app/src/gpu_choice.rs) and the web build runs WebGL2, where
+  the compute-shader paths (GPU copies, swarms) fall back to the CPU. That
+  is the path the port's GL 3.3 core context needs.
+* **It has a gamma-encoded output.** `RenderTarget::display` is plain
+  `Rgba8Unorm` holding display values (roadmap 0.1 there) - exactly what a
+  GL_RGBA8 texture drawn by `ezDrawTex` expects. No colour conversion.
+* **Licence.** Both GPL-3.0-or-later, so linking in-process is fine.
+* **Grading is frame-rate independent.** LATENCY.md: input is judged by
+  SDL's event timestamp against the audio clock. A heavy frame delays the
+  PICTURE, never the grade. Feel still matters (the port renders in
+  0.3 ms today), which is why step 1 measures and step 3 adds a budget.
+
+## The shape
+
+    +---------------------------- ez2play (C) ---------------------------+
+    |  session machine, scoring core, screens (unchanged)                 |
+    |        |  per frame: clock + signals + events (+ snapshot, step 3)  |
+    |        v                                                            |
+    |  scene/scenehost.c --dlopen--> libez2embed (.so / .dll, Rust)       |
+    |        |                         wgpu GLES backend ON THE PORT'S    |
+    |        |                         GL CONTEXT, renders a Project,     |
+    |        |                         copies `display` into ...          |
+    |        v                                                            |
+    |  an EzTexture the port owns  --ezDrawTex-->  the screen             |
+    +---------------------------------------------------------------------+
+
+### The library: `crates/ez_embed` in the EZ2DEMOSCENE workspace
+
+A `cdylib` beside ez_core/ez_render (branch `spike/ez-embed` of the
+clone at `../demoscene`). It lives THERE, not in the port,
+because it depends on ez_render's internals and must move with them, and
+because that repo already has the toolchain, the CI and the release
+archives. The port carries only the C header and the loader.
+
+Output name `ez2embed` (`libez2embed.so`, `ez2embed.dll` - not
+`ez2scene`, which is already the port's CMake library of the BGA
+renderer), built for
+`x86_64-unknown-linux-gnu` and `x86_64-pc-windows-gnu` (the port's Windows
+build is mingw-w64, WINDOWS.md; the gnu target matches it).
+
+### The C ABI (port: `scene/ez2embed.h`)
+
+One exported symbol, a versioned function table, so the port can refuse a
+library it does not understand instead of crashing on a missing symbol:
+
+    (a quoted block of the reconstruction is left out of this copy)
+
+Rules for the table: append-only within an ABI; `size` lets the port
+read only the fields it knows; every entry is `extern "C"` and wrapped in
+`catch_unwind` - a Rust panic becomes an error return, never an unwind
+into C.
+
+### The GPU seam
+
+Plan A (spike step 1 proves or kills it):
+
+* `host_new` builds a wgpu `Instance` for `Backends::GL` and an adapter
+  over the EXISTING context with `wgpu::hal::gles::Adapter::new_external`,
+  given `SDL_GL_GetProcAddress` from the port (platform call
+  `ezPlatformGLGetProc`). The device is asked for no more than the
+  adapter has (`Limits::default().or_worse_values_from`), as the
+  EZ2DEMOSCENE app does.
+* The port allocates the target as a normal `EzTexture`
+  (`ezTextureFromPixels` of the scene size) and passes `ezTextureGL`'s
+  name. The library wraps that name with `hal::gles::Device::texture_from_raw`
+  + `create_texture_from_hal` (cached per name/size).
+* `render` = `Renderer::render` into its own `RenderTarget`, then
+  `copy_texture_to_texture(display -> wrapped)`, submit, and return with
+  the port's context still current.
+* GL state is shared both ways, and each side restores what IT assumes:
+  * wgpu leaves its program, read framebuffer, viewport, a sampler object
+    on unit 1 and blend off behind it. The port re-issues its own after
+    every call (`ezPlatformGLStateReset`: framebuffer, viewport,
+    capabilities a 3D renderer turns on, blend, clip, program, VAO,
+    pixel store, samplers on its two units, texture stages).
+    gl_platform.c caches state only in its g_ variables, so the reset is
+    re-issuing what they say.
+  * wgpu-hal binds its ONE vertex array object when the device opens and
+    never again. After the port binds its own, wgpu's next draw rewrites
+    the PORT'S attribute layout and every port quad after it reads the
+    wrong buffers - a black screen. The library records wgpu's VAO at
+    `host_new` and binds it on entry to every call (`Host::enter`). This
+    is why the fix is in the library: only it knows wgpu's assumptions.
+* The picture is drawn like any textured quad in the port: combiner 0,
+  texture on stage 0, blend ONE/ZERO (`ezDrawTex` does not bind - the D3D
+  shape; forgetting that drew the scene white).
+* wgpu reports validation errors through a callback, not return values.
+  The library keeps the first one and fails that `render`, so a scene
+  using a pipeline this GL cannot build falls back instead of drawing
+  nothing forever.
+
+Plan B if A fails (wgpu's GL backend refusing a 3.3 core context, or
+state it cannot share): the library renders with its OWN device
+(Vulkan/DX12) and the port imports the picture through
+`GL_EXT_memory_object` (fd on Linux, NT handle on Windows).
+
+Plan C, always available: `Readback` (already in renderer.rs) into
+`ezTextureUpdate`. One frame late and ~1 MB/frame at 640x480, 8 MB at
+1080p - fine for a background, not for a play field.
+
+### The clock
+
+* **In a song:** `beat` from the chart's tempo map at the display clock
+  (`ez2_tempo_tick_at_ms_f / chart_beat()`, the same tick the scroll uses).
+  The library sets `EvalCtx.phase = fract(beat / loop_beats)` and
+  `beat_phase = fract(beat)`, so a 4-bar scene cycles once every 4 bars of
+  THIS song, on the beat. The loop guarantee does not matter live, but it
+  keeps holding - a scene is still exportable as a video.
+* **Outside a song** (menus, AND the ready count, when the chart's clock
+  stands still): the scene's own BPM on a free clock (`dt_ms` from the
+  wall clock). When the song starts the library joins the chart's beat a
+  WHOLE number of beats on from the free one, so the scene neither jumps
+  back nor loses the beat.
+
+### Game signals (step 2)
+
+Two kinds, mirroring EZ2DEMOSCENE's own music model:
+
+* **Curves** (`set_signal`, one value per frame, 0..1 unless stated):
+  combo (normalised by the chart's notes, and raw), gauge, song progress,
+  score rate, per-lane held (0/1, one per lane), fever/special state,
+  player side. Ids are a fixed enum in `ez2embed.h`; unknown ids ignored.
+* **Hits** (`hit`, events with the audio time they happened): KOOL, COOL,
+  GOOD, MISS, FAIL (the six judgements' names from PLUGINS.md), lane
+  press/release, combo milestones, gauge full/empty, stage clear/fail.
+  They become new `HitKind`s, so "flash on every KOOL" is the same menu
+  as "flash on every kick".
+
+On the EZ2DEMOSCENE side these are new `AudioSource` / `HitKind` variants
+grouped as "Game". Offline (editor, export) they read from a recorded
+play (step 5); live they come from the port.
+
+### Where scenes are named
+
+A screen manifest role, resolved through the theme overlay like any file:
+
+    ; themes/<name>/screens/play.ini
+    [scene.background]
+    file = scenes/neon-arena.ez2.json
+    size = 1280x960            ; render size; drawn stretched to the canvas
+    layer = under_bga          ; under_bga | over_bga | replace_bga
+
+Assets a project references (models, pictures) are relative to the
+project file, so a theme carries `scenes/` as a folder. An `.ez2pack`
+(zip) is accepted too.
+
+### Safety on a cabinet
+
+* A scene that fails to open, panics, or errors in `render` is disabled
+  for the rest of the session and the screen falls back to its C drawing.
+  Logged once.
+* A GPU hang cannot be caught in-process. That is the price of in-process
+  rendering (PLUGINS.md's out-of-process argument does not survive a
+  per-frame texture); the cabinet therefore runs scenes only when the
+  theme asks AND `settings.ini` has `Scenes=1` (owner decision O3).
+* Frame budget: the host measures each `render` call. Step 3 adds a
+  budget: over it, the scene renders at half rate (the last texture is
+  redrawn in between) before it is dropped.
+
+## Step 1 results (2026-09-30, this machine)
+
+**Plan A holds.** wgpu 30's GL backend runs on the port's own context;
+the picture never leaves the GPU. Neon Arena, Synth Sunset, Retro Tunnel
+and Sunbeam Peaks draw behind 5KeyMix `babydance` with the play field,
+plates and options panel over them unchanged.
+
+Machine: desktop GPU. SDL gives the port
+a **4.6 core** context here (it asks for 3.3; Mesa answers with the
+highest), so wgpu has compute shaders on it.
+
+`render` cost with the GPU waited for on both sides (`EZ2_SCENE_TIMES=2`,
+glFinish), mean over two-second windows of play:
+
+| preset | 640x480 | 1280x960 |
+|---|---|---|
+| Synth Sunset | 0.78 ms | 0.94 ms |
+| Retro Tunnel (raymarched) | 0.73 ms | 0.96 ms |
+| Neon Arena (bloom, particles) | 1.02 ms | 1.70 ms |
+| Sunbeam Peaks (volumetric clouds) | 1.84 ms | 3.04 ms |
+
+Without the wait (how it runs in play) the CPU side is ~0.6 ms. Opening
+the library and the device with every pipeline: ~200 ms, once.
+
+Proven:
+
+1. **Beat.** The chart's beat reaches the scene: 3.14 -> 6.85 over two
+   seconds of `babydance` = 111 BPM, the chart's. Shots at frames 100 and
+   300 of the ready count differ everywhere (the free clock runs).
+2. **No scene, no change.** Without `EZ2_SCENE` nothing is loaded and the
+   only new code on the path is `scene_drew = 0` and a false condition;
+   with `EZ2_SCENE` but no library, one log line and the BGA as before.
+   (Play shots are not reproducible run to run - the unpaced loop - so
+   this is argued from the code plus check.sh, not a byte compare.)
+3. **Fallback.** PSX Crypt's first frame hits the pipeline below; the
+   render fails, the port logs `render failed ... drawing without it` and
+   the BGA comes back for the rest of the stage.
+4. **Windows.** The library cross-builds for `x86_64-pc-windows-gnu`
+   (29.6 MB, imports only system DLLs incl. opengl32, one export
+   `ez2embed_api`), and check.sh's mingw `ez2play.exe` loads it under
+   wine: Neon Arena behind babydance, 0.87 ms a render, 226 ms to open.
+   On the way: making wgpu's GL INSTANCE on Windows opens a hidden WGL
+   context of its own and leaves the thread with none current, so glow's
+   first `glGetString` returned null (a panic, caught). The library saves
+   the host's context and DC before the instance and makes them current
+   again after (`wgl_current`). Not yet run on the cabinet.
+5. **check.sh** with the game data: Windows half 103/103; native 105/107,
+   the two failures being `bga_video` and `video_decode`, which want
+   `video/11alegend/11alegend.spv` - absent from the Documents game tree.
+   Both pass against `/path/to/Final EX`, which has it.
+
+Found, to fix in EZ2DEMOSCENE:
+
+* **`retro_up.wgsl` does not compile on desktop GL.** It samples a
+  `texture_depth_2d` with `textureSampleLevel` (because WebGL2 cannot
+  `textureLoad` depth); naga's desktop GLSL turns that into
+  `textureLod(sampler2DShadow, vec2, int)`, which Mesa rejects. Only the
+  retro-resolution look uses it (PSX / N64 / Saturn / Quake / Mode 7
+  presets). Fix: on a non-ES GL backend, load the texel instead.
+
+## Steps
+
+### 0. Exported loops as theme videos (no code)
+
+`ez2demoscene --export "<preset>" loop.mp4 --size 1280x960 --fps 60` and
+place the file where a theme's movie resolves (`ezPathHdVideo` walks the
+theme list). Proves the LOOK on the cabinet today. Limit: no reaction to
+play, fixed tempo.
+
+### 1. The spike: one scene behind the play screen
+
+Build:
+
+* EZ2DEMOSCENE: `crates/ez_embed` with `host_new`, `host_free`,
+  `scene_open` (a project file or a preset name), `set_clock`, `render`,
+  `last_error`. No signals yet.
+* Port: `scene/ez2embed.h` (the ABI), `scene/scenehost.[ch]` (dlopen /
+  LoadLibrary, ABI check, one host per context, the texture, fallback on
+  error), `ezPlatformGLGetProc` + `ezPlatformGLStateReset` in
+  gl_platform.c, and ONE call site: the play screen draws the scene under
+  the BGA when `EZ2_SCENE=<project or preset>` is set (no manifest yet -
+  the environment keeps the spike out of the theme format).
+
+Prove:
+
+1. A preset draws behind 5KeyMix play on Linux, beating in time with the
+   chart (`--shot` at two beat phases).
+2. Without `EZ2_SCENE`, `--shot` output is byte-identical to a build
+   without the hook; check.sh passes unchanged.
+3. Frame time of `render` for three presets (a cheap one, a mid one with
+   bloom, a raymarched one) at 640x480 and 1280x960, on this machine;
+   written into this file.
+4. Plan A holds (or the reason it does not, and B/C measured instead).
+5. The library cross-builds for `x86_64-pc-windows-gnu`. (Running it on
+   the cabinet is the owner's, like every cabinet day.)
+
+### 2. Game signals
+
+The signal enum, `set_signal` / `hit`, the "Game" sources in
+EZ2DEMOSCENE's menus, and the port feeding them from the session (the
+judgement sink, the gauge, the lane state). Prove: a preset flashing on
+KOOL and scaling with combo, shot at chosen ticks of a recorded play.
+
+### 3. The play field as a scene
+
+The port sends a per-frame SNAPSHOT of what the faithful renderer would
+draw: visible notes (lane, time to judge line, type, long-note span),
+lane states, judgement pops, gauge, score, combo. On the EZ2DEMOSCENE
+side, a new copy layout "from game data" places any shape per note, so a
+note can be a gem, a model or a sprite, with every material and effect.
+The faithful note drawing stays the fallback and the reference. Adds the
+frame budget. This is the step where the renderer stops being a
+background and becomes the skin.
+
+### 4. Screens and menus
+
+Each manifest role may name a scene (`[scene.*]`), and text plates may be
+drawn by EZ2DEMOSCENE's text/logo layers. The four C screens keep their
+logic (MODDING.md rule 7) and get their look from scenes the same way.
+
+### 5. Authoring
+
+EZ2DEMOSCENE's editor previews the Game sources from a recorded play
+(the scene tracer's JSONL, ez2/scenetrace.h, extended with judgements),
+so a skin is built without launching the game. ez2edit's live screen
+(EZ2EDIT-ROADMAP.md 7b) shows the result in the real screen.
+
+## Risks
+
+* **wgpu on a borrowed GL 3.3 core context** is the unproven part; hence
+  the spike first and plans B/C.
+* **The cabinet's GPU is unknown.** Raymarched backgrounds, clouds and
+  screen-space reflections may not hold the display rate there; the
+  renderer's half-resolution backgrounds and the budget are the levers.
+* **Two editors.** Scenes are authored in EZ2DEMOSCENE (egui, Rust),
+  clips in ez2edit (ImGui, C). Step 5 keeps them from drifting apart by
+  sharing recorded plays, not code.
+* **Binary size.** wgpu + naga add several MB to the optional library;
+  the port itself does not grow.
+
+## Decisions for the owner
+
+* **O1** Scenes as a new theme file kind (`.ez2.json` / `.ez2pack`),
+  an exception to MODDING.md rule 3. (Proposed: yes.)
+* **O2** The library lives in the EZ2DEMOSCENE repo as `crates/ez_embed`,
+  shipped with its releases. (Proposed: yes. The spike built it there,
+  unpushed.)
+* **O3** Scenes off unless `settings.ini` says `Scenes=1`, even when a
+  theme names one. (Proposed: yes, because of the GPU-hang risk.)
