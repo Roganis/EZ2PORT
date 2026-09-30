@@ -242,6 +242,11 @@ typedef struct {
      * credit plays on through an empty gauge, later ones leave (play.c,
      * the gauge-over ramp). A chart played on its own is round 0. */
     int      round;
+    /* The song TABLE's level for the chart, which is what the game prints
+     * (main.c, the result's LV plate: 11stargazer 5KeyMix reads 2 where
+     * its .ini says 1). 0 = no table: the .ini's. Words for a scene only;
+     * the stage itself never reads a level. */
+    int      table_level;
 } PlayOpts;
 
 typedef struct {

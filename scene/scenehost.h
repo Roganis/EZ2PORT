@@ -51,11 +51,13 @@ void ez2_scene_text(ez2_scene *s, unsigned id, const char *utf8);
 
 /* RECORDING (SCENE-RENDERER.md step 5): from now on, write what this
  * scene is told - clock, values, hits, judged notes, words, the field - to
- * `path`, one JSON line per frame, for EZ2SKIN's editor to play back.
+ * `path`, one JSON line per frame, for EZ2SKIN's editor to play back. The
+ * file is the run's: the first scene starts it, every later one (another
+ * screen) appends, its first line naming `screen`.
  * _open_recorder makes a scene with no library behind it, only for
  * recording: its draw writes the frame and returns 0, so the caller draws
  * its own as always. */
-void       ez2_scene_record(ez2_scene *s, const char *path);
+void       ez2_scene_record(ez2_scene *s, const char *path, const char *screen);
 ez2_scene *ez2_scene_open_recorder(void);
 
 /* Milliseconds the last ez2_scene_draw spent in the library (for the

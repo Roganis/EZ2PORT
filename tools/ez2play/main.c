@@ -1098,6 +1098,7 @@ tables_done:
         o.shot = shot; o.player = player; o.rank_key = 0; o.bga = want_bga;
         o.auto_play = auto_play; o.fast = fast; o.save = save;
         o.frame_limit = frame_limit;
+        o.table_level = 0;
         o.players = players;
         o.mode_name = mode_arg;
         o.round = 0;
@@ -1583,6 +1584,7 @@ tables_done:
                                                 : page.entries[st.cursor].key;
                     o.defer_rank = 1;
                     o.gauge_in   = carry_gauge;
+                    o.table_level = pick.level;
                     reset_chart_state();
                     if (!flow_run(root, smode, ez2_session_stage(&sess), 0, "play",
                                   passive_limit, shot))

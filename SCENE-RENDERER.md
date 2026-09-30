@@ -20,7 +20,7 @@ existing plugin pipe is not this seam) and EZ2EDIT-ROADMAP.md step 7b
 | 2. game signals | DONE 2026-09-30 (the upstream half, live channels, is local: not pushed or PR'd yet) |
 | 3. the play field as a scene | DONE 2026-09-30: the field, judgement bursts, the frame budget and the second player |
 | 4. screens and menus | DONE 2026-09-30: every screen can have a scene (ranking and name entry in their side columns), with the menu state, the outcome, the game's words and scenes switched by the screen's page |
-| 5. authoring: game preview inside EZ2DEMOSCENE | DONE 2026-09-30: recorded plays (`EZ2_SCENE_RECORD`) played back in EZ2SKIN's editor; ez2edit's live screen not yet |
+| 5. authoring: game preview inside EZ2DEMOSCENE | DONE 2026-09-30: recorded runs (`EZ2_SCENE_RECORD`, every screen) played back in EZ2SKIN's editor, screen by screen; ez2edit's live screen not yet |
 
 ## Why (the owner, 2026-09-30)
 
@@ -677,10 +677,29 @@ highway demo (babydance's notes in its lanes, KOOL bursts on the judge
 line, the loop on the chart's beat) and the result demo ("Baby Dance",
 "LV 4", "5KeyMix NM" in its text).
 
-Not done: recording the menu screens (only the play screen records:
-the menus open their scenes in screens.c, `menu_scene_*`, which does not
-call `ez2_scene_record` yet); ez2edit's live screen showing a scene
-inside the real screen (needs 21 below).
+**Every screen records (2026-09-30, the same day).** The recording is
+the run's, not a scene's: the first scene starts the file, every later
+one appends on the same clock, and its first line says which screen it
+is (`"new":"select"`, the scene tracer's `g_screen` names). The menus'
+`menu_scene_open` opens a record-only scene when there is no theme scene
+(or `Scenes` is off), so a skin's menus are authored from a run of the
+plain port. EZ2SKIN (f1edd1b) starts a fresh scene at each `new`, as the
+game does, and the Game preview's **Screen** picker plays one alone. A
+scripted cabinet-flow run (`ez2play --select --auto`, no `--mode`,
+`EZ2_ORACLE_SCRIPT` driving the title, mode and song select): warning,
+title, mode, select, play, result - 9 452 frames, 2.7 MB, 159 s. (The
+autoplay title seats two players, so its play screen has both fields.)
+
+That run showed the screens disagreeing on the song's words: the play
+screen said level 1 (the chart .ini's) where the select and result said
+2 (the song table's - which the game prints, measured 2026-09-08), and
+the tier was "nm" on the menus, "NM" in play. Now the session hands the
+play screen the table's level (`PlayOpts.table_level`) and
+`scene_song_words` spells the tier one way, upper case, for every
+screen.
+
+Not done: ez2edit's live screen showing a scene inside the real screen
+(needs 21 below).
 
 ## What the software needs, and where it lands
 

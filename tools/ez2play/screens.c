@@ -945,7 +945,12 @@ void screen_overlay_end(void)
  * each frame (item, count, the wheel's scroll) and its moments (move,
  * decide, back), and the scene only draws. If the scene fails or goes over
  * its budget, menu_scene_draw returns 0 and the screen draws its own
- * background as it always did. */
+ * background as it always did.
+ *
+ * With EZ2_SCENE_RECORD every such screen records what its scene is told
+ * (SCENE-RENDERER.md step 5), named by g_screen - with no theme scene too,
+ * on a recorder that draws nothing, so a skin's menus are authored from a
+ * run of the plain port. */
 
 struct menu_scene {
     ez2_scene *scene;
@@ -955,19 +960,24 @@ struct menu_scene {
 menu_scene *menu_scene_open(const struct ez2_screen_spec *spec, const char *role)
 {
     const char *env = getenv("EZ2_SCENES");
+    const char *rec = getenv("EZ2_SCENE_RECORD");
     char path[512];
     int cw = 640, ch = 480;
     menu_scene *m;
-    ez2_scene *sc;
+    ez2_scene *sc = 0;
 
-    if (ez2_faithful() || !spec || !role)
+    if (ez2_faithful() || !role)
         return 0;
-    if (!(g_cfg.scenes || (env && env[0] && env[0] != '0')))
-        return 0;
-    if (!ez2_screen_scene_file(spec, role, path, sizeof path))
-        return 0;
-    ezGetCanvas(&cw, &ch);
-    sc = ez2_scene_open(path, cw * 2, ch * 2);
+    if ((g_cfg.scenes || (env && env[0] && env[0] != '0')) && spec &&
+        ez2_screen_scene_file(spec, role, path, sizeof path)) {
+        ezGetCanvas(&cw, &ch);
+        sc = ez2_scene_open(path, cw * 2, ch * 2);
+    }
+    if (rec && rec[0]) {
+        if (!sc)
+            sc = ez2_scene_open_recorder();
+        ez2_scene_record(sc, rec, g_screen);
+    }
     if (!sc)
         return 0;
     m = (menu_scene *)calloc(1, sizeof *m);
@@ -1031,11 +1041,17 @@ void menu_scene_text(menu_scene *m, unsigned id, const char *utf8)
 void scene_song_words(ez2_scene *s, const char *key, int level,
                       const char *mode_name, const char *tier)
 {
-    char rel[160], lv[16];
+    char rel[160], lv[16], tw[8];
     const char *title = 0;
+    size_t i;
 
     if (!s)
         return;
+    /* ONE SPELLING for every screen: the song table's names are lower case
+     * ("nm"), the stage's upper ("NM", as the game prints them). */
+    for (i = 0; tier && tier[i] && i + 1 < sizeof tw; i++)
+        tw[i] = (char)toupper((unsigned char)tier[i]);
+    tw[i] = 0;
     if (key && key[0]) {
         snprintf(rel, sizeof rel, "system/songname/%s.abm", key);
         title = ez2_textspec_words(rel);
@@ -1044,7 +1060,7 @@ void scene_song_words(ez2_scene *s, const char *key, int level,
     snprintf(lv, sizeof lv, "%d", level);
     ez2_scene_text(s, EZS_TEXT_LEVEL, level > 0 && level < 99 ? lv : "");
     ez2_scene_text(s, EZS_TEXT_MODE, mode_name);
-    ez2_scene_text(s, EZS_TEXT_TIER, tier);
+    ez2_scene_text(s, EZS_TEXT_TIER, tw);
 }
 
 ez2_scene *menu_scene_raw(menu_scene *m)
