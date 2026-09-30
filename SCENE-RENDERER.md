@@ -511,7 +511,7 @@ upstream is final (above), everything left lands in EZ2SKIN.
 | 7 | PARTLY (step 3: the field is a box a layer places; upstream: screen projection and logos that follow 3D layers): 2D layers in the port's design space and widescreen anchors | only logos snap to the screen | fork |
 | 8 | two players / two fields | - | fork |
 | 9 | transparent output, so a scene can draw OVER the port | the final pass writes alpha 1.0 (post.wgsl) | up |
-| 10 | PARTLY (upstream's numbers in text: `{0}` values are animatable, so they follow live channels - score and combo digits work; strings from the game do not yet): text bound to host strings and number formats (title, score, combo) - words from the game, never the theme | fixed `text: String` | up: variables; fork: the game's |
+| 10 | PARTLY (upstream's numbers in text: a `{0}` value links to a live channel; with the link's `exact` option (EZ2SKIN 928bd5e) it shows the count the game sent on that frame - measured by ez_game's combo_digits test, where the eased link lagged 11 frames and a break counted down for 86; strings from the game do not yet): text bound to host strings and number formats (title, score, combo) - words from the game, never the theme | fixed `text: String` | up: variables; fork: the game's |
 | 11 | PARTLY (upstream's GIF and video textures, from files): image slots the host fills (jacket, the live BGA frame, card art) | `UserTexture` is a file path | up: run-time images; fork: GL textures |
 | 12 | the game's formats (.abm, .dds, fonts) through the theme overlay | png/jpeg/bmp/gif/tga/hdr | fork (or via 11) |
 | 13 | scenes switched by game state, transitions on an event | timeline clips by beat count | fork |
