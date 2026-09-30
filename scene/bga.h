@@ -203,6 +203,25 @@ void ez2_bga_clip_draw_at(ez2_bga_clip *c, int frame, float dx, float dy);
 struct ez2_str_key;
 int  ez2_bga_clip_row(ez2_bga_clip *c, int frame, int layer, struct ez2_str_key *out,
                       int *tex_w, int *tex_h);
+/* THE SKIN IMPORTER'S VIEW (SKIN-EDITOR-ROADMAP.md C): exactly what row
+ * `layer` issues at `frame` - its cell, its four corners (rotation and the
+ * texture's standing offset applied, the clip's own offset NOT), its uv
+ * rect (offset + size, a VCMF piece folded in), its colour word, blend
+ * factors and combiner mode. Row 0 is the clear: `clear` set, `argb` the
+ * colour, the whole screen opaque. The same code path the clip's own draw
+ * takes, so a baked clip is the drawn one. 0 when the row draws nothing
+ * (or its cell did not load). Frames are best visited in order: the
+ * player is the engine's stateful one. */
+typedef struct ez2_bga_blit {
+    int   clear;
+    struct EzTexture *tex;
+    float xy[8];
+    float uv[4];
+    unsigned int argb;
+    int   src, dst, stage;
+} ez2_bga_blit;
+int  ez2_bga_clip_blit(ez2_bga_clip *c, int frame, int layer, ez2_bga_blit *out);
+int  ez2_bga_clip_layers(const ez2_bga_clip *c);
 void ez2_bga_clip_free(ez2_bga_clip *c);
 /* How much of the clip actually resolved: `want` texture references, `have`
  * of them loaded. A blank frame is usually a missing texture rather than a

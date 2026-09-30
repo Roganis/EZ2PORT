@@ -1825,6 +1825,51 @@ void ezTextureUV(const EzTexture *t, float *u0, float *v0, float *u1, float *v1)
     if (v1) *v1 = t->v1;
 }
 
+unsigned char *ezTexturePixels(const EzTexture *t, int *w, int *h)
+{
+    const EzTexture *base = t && t->parent ? t->parent : t;
+    GLint tw = 0, th = 0, prev = 0;
+    unsigned char *all, *out;
+    int x0, y0, cw, ch, y;
+
+    if (w) *w = 0;
+    if (h) *h = 0;
+    if (!base || !base->id)
+        return 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
+    glBindTexture(GL_TEXTURE_2D, base->id);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &tw);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &th);
+    all = tw > 0 && th > 0 ? (unsigned char *)malloc((size_t)tw * (size_t)th * 4) : 0;
+    if (all) {
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, all);
+    }
+    glBindTexture(GL_TEXTURE_2D, (GLuint)prev);
+    if (!all)
+        return 0;
+    /* an atlas piece: just the piece (its uv rect in the parent) */
+    x0 = (int)(t->u0 * (float)tw + 0.5f);
+    y0 = (int)(t->v0 * (float)th + 0.5f);
+    cw = (int)((t->u1 - t->u0) * (float)tw + 0.5f);
+    ch = (int)((t->v1 - t->v0) * (float)th + 0.5f);
+    if (!t->parent || cw <= 0 || ch <= 0 || x0 < 0 || y0 < 0 || x0 + cw > tw || y0 + ch > th) {
+        if (w) *w = tw;
+        if (h) *h = th;
+        return all;
+    }
+    out = (unsigned char *)malloc((size_t)cw * (size_t)ch * 4);
+    if (out)
+        for (y = 0; y < ch; y++)
+            memcpy(out + (size_t)y * cw * 4, all + ((size_t)(y0 + y) * tw + x0) * 4, (size_t)cw * 4);
+    free(all);
+    if (out) {
+        if (w) *w = cw;
+        if (h) *h = ch;
+    }
+    return out;
+}
+
 unsigned int ezTextureGL(const EzTexture *t)
 {
     if (!t)

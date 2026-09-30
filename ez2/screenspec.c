@@ -275,6 +275,23 @@ static void parse_end(ez2_screen_phase *p, char *v)
     }
 }
 
+/* `data = ...` (the inventory, screenspec.h): the port's key, refused from
+ * an overlay. Returns 1 when `k` was it (applied or refused). */
+static int data_key(ez2_screen_spec *s, const char *k, const char *v, int art_only,
+                    char *out, size_t n, int *applied)
+{
+    if (!ez2_ci_equal(k, "data"))
+        return 0;
+    if (art_only) {
+        s->refused++;
+        *applied = 0;
+    } else {
+        snprintf(out, n, "%s", v);
+        *applied = 1;
+    }
+    return 1;
+}
+
 /* One key of one section. `art_only` is the overlay's rule: a timing key
  * is refused and counted. Returns 1 when applied. */
 static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v,
@@ -318,6 +335,11 @@ static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v
             c->anchor = a;
             return 1;
         }
+        {
+            int ap;
+            if (data_key(s, k, v, art_only, c->data, sizeof c->data, &ap))
+                return ap;
+        }
         if (ez2_ci_equal(k, "past_end")) {
             if (art_only) { s->refused++; return 0; }
             c->hold = ez2_ci_equal(v, "hold");
@@ -339,6 +361,11 @@ static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v
             if (art_only) { s->refused++; return 0; }
             d->loop = yes(v);
             return 1;
+        }
+        {
+            int ap;
+            if (data_key(s, k, v, art_only, d->data, sizeof d->data, &ap))
+                return ap;
         }
         return 0;
     }
@@ -364,6 +391,11 @@ static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v
             t->anchor = a;
             return 1;
         }
+        {
+            int ap;
+            if (data_key(s, k, v, art_only, t->data, sizeof t->data, &ap))
+                return ap;
+        }
         return 0;
     }
     if (sec == S_MOVIE) {
@@ -376,6 +408,11 @@ static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v
         }
         if (ez2_ci_equal(k, "path")) { set_variant(mv->path, &mv->npath, "", v); return 1; }
         if (strncmp(k, "path.", 5) == 0) { set_variant(mv->path, &mv->npath, k + 5, v); return 1; }
+        {
+            int ap;
+            if (data_key(s, k, v, art_only, mv->data, sizeof mv->data, &ap))
+                return ap;
+        }
         return 0;
     }
     if (sec == S_SCENE) {
@@ -422,6 +459,11 @@ static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v
             return 1;
         }
         if (ez2_ci_equal(k, "color")) { t->color = (unsigned)strtoul(v, 0, 16); return 1; }
+        {
+            int ap;
+            if (data_key(s, k, v, art_only, t->data, sizeof t->data, &ap))
+                return ap;
+        }
         return 0;
     }
     if (sec == S_PHASE) {

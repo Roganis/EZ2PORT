@@ -56,6 +56,7 @@ extern "C" {
 #define EZ2_SCREEN_CELLS    4
 #define EZ2_SCREEN_PATH     224
 #define EZ2_SCREEN_ROLE     128
+#define EZ2_SCREEN_DATA     192
 
 typedef struct ez2_screen_variant {
     char family[16];                    /* "" = the default */
@@ -85,6 +86,7 @@ typedef struct ez2_screen_clip {
     int   has_xy;                       /* the manifest set a position */
     int   anchor;                       /* EZ2_SCREEN_ANCHOR_*, 0 = the code's */
     int   hold;                         /* past_end = hold */
+    char  data[EZ2_SCREEN_DATA];        /* the inventory: see "data" below */
 } ez2_screen_clip;
 
 typedef struct ez2_screen_sound {
@@ -92,6 +94,7 @@ typedef struct ez2_screen_sound {
     ez2_screen_variant path[EZ2_SCREEN_VARIANTS];
     int   npath;
     int   loop;
+    char  data[EZ2_SCREEN_DATA];
 } ez2_screen_sound;
 
 typedef struct ez2_screen_texture {
@@ -101,13 +104,52 @@ typedef struct ez2_screen_texture {
     float x, y;
     int   has_xy;                       /* the manifest set a position */
     int   anchor;                       /* EZ2_SCREEN_ANCHOR_*, 0 = the code's */
+    char  data[EZ2_SCREEN_DATA];
 } ez2_screen_texture;
 
 typedef struct ez2_screen_movie {
     char  role[EZ2_SCREEN_ROLE];
     ez2_screen_variant path[EZ2_SCREEN_VARIANTS];
     int   npath;
+    char  data[EZ2_SCREEN_DATA];
 } ez2_screen_movie;
+
+/* THE INVENTORY (SKIN-EDITOR-ROADMAP.md A2): `data = ...` on a role says
+ * what drives it - the game's state a skin gets as a channel, a word or a
+ * stream (their names are EZ2SKIN's crates/ez_game vocabulary, the ids
+ * scene/ez2embed.h's). Every role of a shipped manifest carries one; the
+ * port's own key, so a theme's overlay may not set it. The skin importer
+ * (tools/ez2play/skinexport.c) reads it to link each imported layer.
+ * Terms, separated by `,` (a `;` starts the line's comment):
+ *
+ * A CHANNEL is a vocabulary name, spaces and all ("Credit enough"); where
+ * more arguments follow it, a `:` ends it ("per Menu page: A B").
+ *
+ *   loop                  plays round from the screen's start
+ *   once [CHANNEL]        once from the start, or from each hit / change
+ *   hold [CHANNEL]        the same, then its last frame stays
+ *   when CHANNEL [is|not|atleast|below N]   shown only while it holds
+ *   when !CHANNEL         shown only while it is 0
+ *   backdrop              covers the wide screen (the COVER anchor)
+ *   at X Y                the code's position for a texture (design px)
+ *   size W H              the code's size for it (design px)
+ *   spacing S             digits: from one glyph to the next (design px)
+ *   blend SRC DST         the code's D3DBLEND pair for a texture
+ *   color AARRGGBB        the code's colour word for a texture
+ *   digits CHANNEL[: W [zero]]  a %d glyph family showing the number
+ *   cells CHANNEL [+N]    a clip's %02d cells take the channel's value (+N)
+ *   digit L CHANNEL: P FROM  clip layer L's cell is digit P (0 = ones) of
+ *                         the channel, from the %d texture role FROM
+ *   per CHANNEL: V0 V1 ... a %s family: the Vk picture shown while the
+ *                         channel is k
+ *   on HIT                a sound: played on each of the channel's hits
+ *   phase                 a clip screen's: its [phase.N]s play it
+ *   none                  drawn by nothing (the role feeds another)
+ *   code                  the code draws it in a way the terms do not
+ *                         say yet: the importer places it statically
+ *
+ * A text plate's words reach a skin as the word `text.<role>` (with no
+ * data key needed). */
 
 /* A SCENE (SCENE-RENDERER.md step 4): an EZ2SKIN project drawn by the scene
  * renderer, e.g. [scene.background] behind a screen. Unlike the other
@@ -129,6 +171,7 @@ typedef struct ez2_screen_text {
     int   align;                        /* 0 left, 1 center, 2 right */
     unsigned color;
     int   phase;                        /* 1-based; 0 = every phase */
+    char  data[EZ2_SCREEN_DATA];
 } ez2_screen_text;
 
 enum { EZ2_SCREEN_PRESS_NONE = 0, EZ2_SCREEN_PRESS_START, EZ2_SCREEN_PRESS_PLAYKEY, EZ2_SCREEN_PRESS_ANY };

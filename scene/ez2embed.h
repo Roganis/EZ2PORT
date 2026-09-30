@@ -146,7 +146,9 @@ enum {
                                        closing hold (the mode select's) */
     EZS_SIG_MENU_PAGES       = 77,  /* how many pages the screen has now */
     EZS_SIG_COUNTDOWN        = 78,  /* the screen's timer, whole seconds left */
-    EZS_SIG_JOIN_OPEN        = 79   /* 1 while the other side may still join */
+    EZS_SIG_JOIN_OPEN        = 79,  /* 1 while the other side may still join */
+    EZS_SIG_MODE             = 80,  /* the mode's number (ez2/mode.h: 0 = 5KeyMix) */
+    EZS_SIG_VERSION          = 81   /* the title's version plate as a number (1510 = 15.10) */
 };
 enum {
     EZS_HIT_COIN        = 35,       /* a coin landed */

@@ -122,6 +122,7 @@ int ez2play_main(int argc, char **argv)
     int ntheme_arg = 0;
     const char *text_arg = 0, *lang_arg = 0;
     const char *start_arg = 0;
+    const char *export_arg = 0, *out_arg = 0;
     char root_here[1024];
     int  exe_found = 0;          /* discovered here, not named with --exe */
     char log_default[sizeof root_here + 32];
@@ -186,6 +187,10 @@ int ez2play_main(int argc, char **argv)
             g_screen_want = argv[++i];
         else if (strcmp(argv[i], "--start") == 0 && i + 1 < argc)
             start_arg = argv[++i], select_mode = 1;   /* no chart needed */
+        else if (strcmp(argv[i], "--export-skin") == 0 && i + 1 < argc)
+            export_arg = argv[++i], select_mode = 1;   /* no chart needed */
+        else if (strcmp(argv[i], "--out") == 0 && i + 1 < argc)
+            out_arg = argv[++i];
         else if (strcmp(argv[i], "--shot-exit") == 0)
             g_shot_exit = 1;
         else if (strcmp(argv[i], "--shot-draws") == 0 && i + 1 < argc)
@@ -1084,6 +1089,15 @@ tables_done:
      * Screen panel, EZ2EDIT-ROADMAP.md 7), so an author sees a manifest edit land
      * without playing up to the screen. --screen/--shot/--shot-exit still
      * apply, so a headless shot of any of these is one command. */
+    /* --export-skin SCREEN --out DIR: the classic screen as the pieces an
+     * EZ2SKIN project is built from (skinexport.c, SKIN-EDITOR-ROADMAP.md C) */
+    if (export_arg) {
+        rc = skin_export(root, mode_arg ? mode_arg : "5KeyMix", export_arg,
+                         out_arg ? out_arg : "classic-skin");
+        ezPlatformShutdown();
+        ezLogClose();
+        return rc;
+    }
     if (start_arg) {
         rc = run_start_screen(root, exe, start_arg, mode_arg ? mode_arg : "5KeyMix",
                               frame_limit, shot, auto_play, fast);

@@ -886,6 +886,9 @@ ez2_scene  *menu_scene_raw(menu_scene *m);
  * its own this frame but its fade; 0 for a background scene, no scene, or a
  * skin that failed (the classic screen from then on). menu_scene_draw is
  * the background's draw and does nothing for a skin. */
+/* The classic screen as the pieces of an EZ2SKIN skin (skinexport.c). */
+int         skin_export(const char *root, const char *mode_name, const char *screen,
+                        const char *outdir);
 menu_scene *menu_skin_open(const struct ez2_screen_spec *spec);
 int         menu_skin_draw(menu_scene *m);
 int         menu_scene_is_skin(const menu_scene *m);
