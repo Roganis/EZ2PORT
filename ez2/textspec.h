@@ -120,6 +120,11 @@ int ez2_textspec_languages(const char *dir, char *out, size_t stride, int max);
 
 /* The text for `key` after the language override, or NULL. */
 const char *ez2_textspec_string(const char *key);
+/* A plate's first line of words - its literal, or its key's string in the
+ * current language - or 0 when no plate is loaded for `rel`. The song
+ * title plates (system/songname/<key>.abm) are how the port knows a
+ * song's title as text. */
+const char *ez2_textspec_words(const char *rel);
 
 /* Forget everything. */
 void ez2_textspec_unload(void);

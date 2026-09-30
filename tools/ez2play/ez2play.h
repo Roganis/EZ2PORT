@@ -858,6 +858,26 @@ int  flow_run(const char *root, const char *mode_name, int stage, int after,
 int  flow_overlay_begin(const char *root, const char *mode_name, int stage, const char *point);
 void flow_new_credit(void);
 EzSound     *screen_sound_open(const struct ez2_screen_spec *s, const char *root, const char *mode_name, const char *role, const char *fallback);
+/* A scene behind a menu screen (screens.c, SCENE-RENDERER.md step 4): the
+ * spec's [scene.<role>] opened when settings allow it (0 otherwise, or on
+ * failure - every call takes 0). _draw returns 1 when the scene drew, and
+ * the screen then skips its own background. _menu sends the state each
+ * frame, _event a moment (EZS_HIT_MENU_*). */
+typedef struct menu_scene menu_scene;
+menu_scene *menu_scene_open(const struct ez2_screen_spec *spec, const char *role);
+int         menu_scene_draw(menu_scene *m);
+void        menu_scene_menu(menu_scene *m, int item, int count, float scroll);
+void        menu_scene_event(menu_scene *m, unsigned hit);
+void        menu_scene_close(menu_scene *m);
+/* Any value or word for the screen's scene (EZS_SIG_* / EZS_TEXT_*), and
+ * the scene itself for the helpers below. */
+void        menu_scene_signal(menu_scene *m, unsigned id, float value);
+void        menu_scene_text(menu_scene *m, unsigned id, const char *utf8);
+ez2_scene  *menu_scene_raw(menu_scene *m);
+/* A song's words for a scene: its title (the title plate's words, else
+ * the key), level, mode and tier. The original game has no artist. */
+void        scene_song_words(ez2_scene *s, const char *key, int level,
+                             const char *mode_name, const char *tier);
 int run_result(const PlayResult *r, const char *player, const char *root_for_result, int frame_limit, const char *shot, int stage, int rounds);
 int run_clip_screen(ez2_bga_clip *clip, const char *sound_path, int hold, int skippable, int frame_limit, const char *shot, const char *credit_root);
 int run_mode_intro(const char *root, const char *mode_name, int frame_limit, const char *shot);

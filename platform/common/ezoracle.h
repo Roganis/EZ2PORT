@@ -9,7 +9,9 @@
  *
  * Environment:
  *   EZ2_ORACLE_OUT=DIR        record into DIR (made); nothing happens without it
- *   EZ2_ORACLE_SCRIPT=FILE    drive the session from FILE
+ *   EZ2_ORACLE_SCRIPT=FILE    drive the session from FILE (alone, with no
+ *                             EZ2_ORACLE_OUT: drive it and record nothing -
+ *                             not faithful, so themes and scenes draw)
  *   EZ2_ORACLE_PIXELS=N       dump the frame every N presents (1), 0 = never
  *   EZ2_ORACLE_MAX_FRAMES=N   safety stop (36000)
  *

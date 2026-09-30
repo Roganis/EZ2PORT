@@ -7,7 +7,12 @@
 #include "../ez2/screenspec.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 static int failures;
 
@@ -132,5 +137,49 @@ int main(void)
         check(t.refused == before + 1, "anchor: canvas is refused");
     }
     printf("%s\n", failures ? "screenspec: FAIL" : "screenspec: ok");
+    /* A SCENE ROLE (SCENE-RENDERER.md step 4): a theme may ADD one, and its
+     * path is the theme's - relative to the folder holding its screens/.
+     * (POSIX only: the folders are made with mkdtemp.) */
+#ifndef _WIN32
+    {
+        char dir[] = "/tmp/ez2_scenespec_XXXXXX", p1[512], p2[512], out[512], want[600];
+        FILE *f;
+        ez2_screen_spec t;
+
+        if (!mkdtemp(dir)) {
+            check(0, "scene: a temporary folder");
+        } else {
+            snprintf(p1, sizeof p1, "%s/screens", dir);
+            mkdir(p1, 0755);
+            snprintf(p1, sizeof p1, "%s/screens/title.ini", dir);
+            f = fopen(p1, "w");
+            if (f) { fputs("[screen]\nname = title\n[clip.background]\npath = a.str\n", f); fclose(f); }
+            snprintf(p2, sizeof p2, "%s/theme", dir);
+            mkdir(p2, 0755);
+            snprintf(p2, sizeof p2, "%s/theme/screens", dir);
+            mkdir(p2, 0755);
+            snprintf(p2, sizeof p2, "%s/theme/screens/title.ini", dir);
+            f = fopen(p2, "w");
+            if (f) { fputs("[scene.background]\npath = scenes/menu.ez2.json\n", f); fclose(f); }
+
+            check(ez2_screenspec_load(p1, &t) && t.nscene == 0, "scene: none in the port's own manifest");
+            check(ez2_screenspec_overlay(p2, &t) == 1 && t.refused == 0,
+                  "scene: a theme's overlay may add one");
+            snprintf(want, sizeof want, "%s/theme/scenes/menu.ez2.json", dir);
+            check(ez2_screen_scene_file(&t, "BACKGROUND", out, sizeof out) && strcmp(out, want) == 0,
+                  "scene: its path is the theme's");
+            check(!ez2_screen_scene_file(&t, "overlay", out, sizeof out), "scene: a missing role");
+            ez2_screenspec_overlay_text("[scene.x]\npath = /abs/s.ez2.json\n", 34, &t);
+            check(ez2_screen_scene_file(&t, "x", out, sizeof out) && strcmp(out, "/abs/s.ez2.json") == 0,
+                  "scene: an absolute path stays");
+            remove(p2);
+            snprintf(p2, sizeof p2, "%s/theme/screens", dir); rmdir(p2);
+            snprintf(p2, sizeof p2, "%s/theme", dir); rmdir(p2);
+            remove(p1);
+            snprintf(p1, sizeof p1, "%s/screens", dir); rmdir(p1);
+            rmdir(dir);
+        }
+    }
+#endif
     return failures ? 1 : 0;
 }

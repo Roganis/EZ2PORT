@@ -103,7 +103,25 @@ static int init(void)
     if (g_state >= 0)
         return g_state;
     out = getenv("EZ2_ORACLE_OUT");
+    script = getenv("EZ2_ORACLE_SCRIPT");
     if (!out || !out[0]) {
+        /* A SCRIPT WITHOUT A RECORDING: the script drives the session and
+         * nothing is written. That run is not faithful (ez2_faithful keys
+         * on EZ2_ORACLE_OUT), so it can drive what a theme or a scene
+         * draws - a scripted walk through the menus of a themed port. */
+        if (script && script[0]) {
+            char err[256] = "";
+            g_script = osc_load(script, "port", err, sizeof err);
+            if (!g_script) {
+                fprintf(stderr, "oracle: script: %s\n", err);
+                g_state = 0;
+                return 0;
+            }
+            g_t0 = SDL_GetTicks();
+            g_state = 1;
+            fprintf(stderr, "oracle: scripted by %s, nothing recorded\n", script);
+            return 1;
+        }
         g_state = 0;
         return 0;
     }
@@ -130,7 +148,6 @@ static int init(void)
     if (g_pixels) setvbuf(g_pixels, 0, _IOFBF, 8 << 20);
     fprintf(g_frames, "# ez2oracle frames v1\n# side port\n# draw_record 116\n");
 
-    script = getenv("EZ2_ORACLE_SCRIPT");
     if (script && script[0]) {
         char err[256] = "";
         g_script = osc_load(script, "port", err, sizeof err);

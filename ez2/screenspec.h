@@ -48,6 +48,7 @@ extern "C" {
 #define EZ2_SCREEN_SOUNDS   24
 #define EZ2_SCREEN_TEXTURES 96
 #define EZ2_SCREEN_MOVIES   4
+#define EZ2_SCREEN_SCENES   4
 #define EZ2_SCREEN_TEXTS    16
 #define EZ2_SCREEN_TEXT_LEN 160
 #define EZ2_SCREEN_PHASES   4
@@ -108,6 +109,18 @@ typedef struct ez2_screen_movie {
     int   npath;
 } ez2_screen_movie;
 
+/* A SCENE (SCENE-RENDERER.md step 4): an EZ2SKIN project drawn by the scene
+ * renderer, e.g. [scene.background] behind a screen. Unlike the other
+ * roles a theme's overlay may ADD one - a scene is new art the original
+ * never had, so there is no port role to replace. `path` is relative to
+ * `base`, the folder holding the manifest's `screens/` directory (a
+ * theme's root, or the port's own folder), unless it is absolute. */
+typedef struct ez2_screen_scene {
+    char  role[EZ2_SCREEN_ROLE];
+    char  path[EZ2_SCREEN_PATH];
+    char  base[256];
+} ez2_screen_scene;
+
 typedef struct ez2_screen_text {
     char  role[EZ2_SCREEN_ROLE];
     char  key[64];                      /* the strings file's key, or "" */
@@ -143,6 +156,8 @@ typedef struct ez2_screen_spec {
     int  ntexture;
     ez2_screen_movie movie[EZ2_SCREEN_MOVIES];
     int  nmovie;
+    ez2_screen_scene scene[EZ2_SCREEN_SCENES];
+    int  nscene;
     ez2_screen_text text[EZ2_SCREEN_TEXTS];
     int  ntext;
     ez2_screen_phase phase[EZ2_SCREEN_PHASES];
@@ -197,6 +212,11 @@ const ez2_screen_sound   *ez2_screen_sound_get(const ez2_screen_spec *s, const c
 const ez2_screen_texture *ez2_screen_texture_get(const ez2_screen_spec *s, const char *role);
 const ez2_screen_movie   *ez2_screen_movie_get(const ez2_screen_spec *s, const char *role);
 const ez2_screen_text    *ez2_screen_text_get(const ez2_screen_spec *s, const char *role);
+const ez2_screen_scene   *ez2_screen_scene_get(const ez2_screen_spec *s, const char *role);
+
+/* A scene role's file on disk: `path` joined to its `base` (or as it is,
+ * when absolute). 0 when the role is missing or has no path. */
+int ez2_screen_scene_file(const ez2_screen_spec *s, const char *role, char *out, size_t n);
 
 #ifdef __cplusplus
 }

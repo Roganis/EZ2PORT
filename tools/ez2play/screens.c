@@ -748,6 +748,7 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
     EzSound **snd = ap->snd;
     int i, opened, frames = 0, age = 0, phase = 0, level = 255, fading = 0;
     int rc;
+    menu_scene *msc = 0;
 
     g_runner_spec = specp;
     if (!specp || specp->nphase < 1)
@@ -759,11 +760,16 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
     g_runner_root = root;
     g_runner_mode = mode_name;
     opened = assets_open(&spec, &a, root, mode_name);
+    /* A theme's scene behind the screen (SCENE-RENDERER.md step 4): drawn
+     * first, the phase's clip over it - the clip is the screen's content,
+     * not a backdrop. */
+    msc = menu_scene_open(&spec, "background");
     g_act.on_change = runner_on_change;
     /* A screen of clips with none of them found is skipped, as the C screens
      * skip theirs; a custom screen of plates alone has nothing to miss. */
     if (opened == 0 && spec.nclip > 0) {
         printf("(%s: clip missing - skipped)\n", spec.name);
+        menu_scene_close(msc);
         assets_free(&a);
         return 1;
     }
@@ -785,6 +791,7 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
 
         ezBeginFrame();
         fill_screen(0xff000000);
+        menu_scene_draw(msc);
         if (cur && n > 0 && (!fading || level > 0)) {
             int f = age;
             if (f >= n)
@@ -850,6 +857,7 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
         frame_pace();
     }
     rc = ezPlatformPump();
+    menu_scene_close(msc);
     assets_free(&a);
     g_act.on_change = 0;
     (void)clip; (void)snd;
@@ -925,4 +933,129 @@ void screen_overlay_end(void)
         g_ov.spec = 0;
     }
     g_ov.live = 0;
+}
+
+/* ---- scenes behind the menus (SCENE-RENDERER.md step 4) -------------------
+ *
+ * A screen's manifest - a theme's, since the port ships none - may name a
+ * scene role, [scene.background]: an EZ2SKIN project drawn full-canvas
+ * behind the screen, which then skips its own background art. Only when
+ * settings.ini says `Scenes = on` (or EZ2_SCENES=1) and never in faithful
+ * mode. The screen's logic is untouched: it tells the scene its menu state
+ * each frame (item, count, the wheel's scroll) and its moments (move,
+ * decide, back), and the scene only draws. If the scene fails or goes over
+ * its budget, menu_scene_draw returns 0 and the screen draws its own
+ * background as it always did. */
+
+struct menu_scene {
+    ez2_scene *scene;
+    double     last;            /* the wall clock at the last draw */
+};
+
+menu_scene *menu_scene_open(const struct ez2_screen_spec *spec, const char *role)
+{
+    const char *env = getenv("EZ2_SCENES");
+    char path[512];
+    int cw = 640, ch = 480;
+    menu_scene *m;
+    ez2_scene *sc;
+
+    if (ez2_faithful() || !spec || !role)
+        return 0;
+    if (!(g_cfg.scenes || (env && env[0] && env[0] != '0')))
+        return 0;
+    if (!ez2_screen_scene_file(spec, role, path, sizeof path))
+        return 0;
+    ezGetCanvas(&cw, &ch);
+    sc = ez2_scene_open(path, cw * 2, ch * 2);
+    if (!sc)
+        return 0;
+    m = (menu_scene *)calloc(1, sizeof *m);
+    if (!m) {
+        ez2_scene_close(sc);
+        return 0;
+    }
+    m->scene = sc;
+    m->last = -1.0;
+    return m;
+}
+
+int menu_scene_draw(menu_scene *m)
+{
+    EzsClock ck;
+    double now = ezTimeMsF();
+    int cw = 640, ch = 480, drew;
+
+    if (!m)
+        return 0;
+    memset(&ck, 0, sizeof ck);
+    ck.song_ms = -1.0;                  /* no song: the scene's own clock */
+    ck.dt_ms = m->last < 0 ? 0.0f : (float)(now - m->last);
+    m->last = now;
+    ezGetCanvas(&cw, &ch);
+    ezPushAnchor(EZ_ANCHOR_CANVAS);
+    drew = ez2_scene_draw(m->scene, &ck, 0.0f, 0.0f, (float)cw, (float)ch);
+    ezPopAnchor();
+    return drew;
+}
+
+void menu_scene_menu(menu_scene *m, int item, int count, float scroll)
+{
+    if (!m)
+        return;
+    ez2_scene_signal(m->scene, EZS_SIG_MENU_ITEM, (float)item);
+    ez2_scene_signal(m->scene, EZS_SIG_MENU_COUNT, (float)count);
+    ez2_scene_signal(m->scene, EZS_SIG_MENU_POSITION,
+                     count > 1 ? (float)item / (float)(count - 1) : 0.0f);
+    ez2_scene_signal(m->scene, EZS_SIG_MENU_SCROLL, scroll);
+}
+
+void menu_scene_event(menu_scene *m, unsigned hit)
+{
+    if (m)
+        ez2_scene_hit(m->scene, hit, -1, -1.0);
+}
+
+void menu_scene_signal(menu_scene *m, unsigned id, float value)
+{
+    if (m)
+        ez2_scene_signal(m->scene, id, value);
+}
+
+void menu_scene_text(menu_scene *m, unsigned id, const char *utf8)
+{
+    if (m)
+        ez2_scene_text(m->scene, id, utf8);
+}
+
+void scene_song_words(ez2_scene *s, const char *key, int level,
+                      const char *mode_name, const char *tier)
+{
+    char rel[160], lv[16];
+    const char *title = 0;
+
+    if (!s)
+        return;
+    if (key && key[0]) {
+        snprintf(rel, sizeof rel, "system/songname/%s.abm", key);
+        title = ez2_textspec_words(rel);
+    }
+    ez2_scene_text(s, EZS_TEXT_TITLE, title ? title : key);
+    snprintf(lv, sizeof lv, "%d", level);
+    ez2_scene_text(s, EZS_TEXT_LEVEL, level > 0 && level < 99 ? lv : "");
+    ez2_scene_text(s, EZS_TEXT_MODE, mode_name);
+    ez2_scene_text(s, EZS_TEXT_TIER, tier);
+}
+
+ez2_scene *menu_scene_raw(menu_scene *m)
+{
+    return m ? m->scene : 0;
+}
+
+void menu_scene_close(menu_scene *m)
+{
+    if (!m)
+        return;
+    ez2_scene_close(m->scene);
+    free(m);
 }

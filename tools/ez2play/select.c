@@ -2618,6 +2618,10 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
 {
     g_spec = screen_spec_reload(g_spec, "select.ini");
     g_screen = "select"; trace_screen();
+    /* A theme's scene behind the song select (SCENE-RENDERER.md step 4),
+     * in place of the backdrop clip; it hears the wheel. */
+    menu_scene *msc = menu_scene_open(g_spec, "background");
+    int msc_cur = -1, msc_phase = 0, msc_picked = 0;
     lights_off();
     int frames = 0, picked = 0;
     /* CV2Mix differs from every other mode on this screen in three ways -
@@ -2887,6 +2891,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                             frame_limit, shot);
             ez2_bga_clip_free(outro);
             if (snd_outro) { ezSoundStop(snd_outro); ezSoundFree(snd_outro); }
+            menu_scene_close(msc);
             ez2_bga_clip_free(bgclip);
             ez2_bga_clip_free(layout);
             if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
@@ -2920,6 +2925,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     break;
                 }
             if (!picked) {
+                    menu_scene_close(msc);
                     ez2_bga_clip_free(bgclip);
                 ez2_bga_clip_free(layout);
                 if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
@@ -2930,6 +2936,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             }
         }
         if (frame_limit >= 0 && frames >= frame_limit) {
+            menu_scene_close(msc);
             ez2_bga_clip_free(bgclip);
             ez2_bga_clip_free(layout);
             if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
@@ -3014,13 +3021,42 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         if (cv2m)
             cv2_fx_tick(st, db);
         st->disccur_frame++;
+        /* The scene hears the wheel, compared with last frame's: the cursor
+         * moving is a move, the difficulty page opening or a chart picked
+         * the decide, the page closing unpicked the back. */
+        if (msc) {
+            if (msc_cur >= 0 && wheel.cursor != msc_cur)
+                menu_scene_event(msc, EZS_HIT_MENU_MOVE);
+            if (phase > msc_phase || (picked && !msc_picked))
+                menu_scene_event(msc, EZS_HIT_MENU_DECIDE);
+            else if (phase < msc_phase && !picked)
+                menu_scene_event(msc, EZS_HIT_MENU_BACK);
+            msc_cur = wheel.cursor;
+            msc_phase = phase;
+            msc_picked = picked;
+            menu_scene_menu(msc, wheel.cursor, wheel.count, wheel.scroll / 100.0f);
+            /* The words of the song under the cursor and its chosen chart
+             * (sent every frame; the library only refills text that
+             * changed). */
+            if (wheel.cursor >= 0 && wheel.cursor < db->count) {
+                int k, level = 0;
+
+                for (k = 0; k < st->chart_count; k++)
+                    if (st->charts[k].tier == st->tier_chart)
+                        level = st->charts[k].level;
+                scene_song_words(menu_scene_raw(msc), db->entries[wheel.cursor].key, level,
+                                 mode_name, ez2_songdb_tier_name(st->tier_chart));
+            }
+        }
         ezBeginFrame();
         fill_screen(0xff101018);
-        /* The backdrop, and only the backdrop, takes the canvas. */
-        ezPushAnchor(g_bg_anchor);
-        if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
-            ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_period(bgclip));
-        ezPopAnchor();
+        if (!menu_scene_draw(msc)) {
+            /* The backdrop, and only the backdrop, takes the canvas. */
+            ezPushAnchor(g_bg_anchor);
+            if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
+                ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_period(bgclip));
+            ezPopAnchor();
+        }
         /* The veil that used to sit here darkened the MOVIE when no layout
          * frame covered it. With the movie gone (see above) there is nothing
          * to veil: `songselect_bg.str` is the backdrop, and it is authored
@@ -3827,6 +3863,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         }
         frame_pace();
     }
+    menu_scene_close(msc);
     ez2_bga_clip_free(bgclip);
     ez2_bga_clip_free(layout);
     if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
