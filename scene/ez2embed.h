@@ -34,6 +34,24 @@ typedef struct EzsClock {
     float  dt_ms;       /* since the last frame, for a free-running scene */
 } EzsClock;
 
+/* The play field this frame (SCENE-RENDERER.md step 3), for the scene's
+ * live layers. Mirrors EZ2SKIN's crates/ez_game/src/field.rs. */
+typedef struct EzsNote {
+    float   x, w;           /* the lane's centre and width, fractions of the field */
+    float   head, tail;     /* 0 = the judge line, 1 = the field's top; a tap's tail = head */
+    int16_t lane;           /* the port's lane index */
+    uint8_t player;         /* 0 = player one */
+    uint8_t flags;          /* EZS_NOTE_HOLD */
+} EzsNote;
+#define EZS_NOTE_HOLD 1
+
+typedef struct EzsLane {
+    float   x, w;
+    int16_t lane;
+    uint8_t player;
+    uint8_t held;           /* its key is down */
+} EzsLane;
+
 typedef struct EzsApi {
     uint32_t abi, size;
     EzsHost  *(*host_new)(EzsGetProc get_proc);
@@ -48,6 +66,9 @@ typedef struct EzsApi {
     int       (*render)(EzsScene *, uint32_t gl_texture, int w, int h);
     /* why the last call failed; host 0 = why host_new failed */
     const char *(*last_error)(EzsHost *);
+    /* appended (check `size`): this frame's notes and lanes */
+    void      (*set_field)(EzsScene *, const EzsNote *notes, int32_t n,
+                           const EzsLane *lanes, int32_t lanes_n);
 } EzsApi;
 
 /* The game, as live channels (SCENE-RENDERER.md step 2). A scene hears a

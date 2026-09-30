@@ -35,6 +35,12 @@ int  ez2_scene_draw(ez2_scene *s, const EzsClock *clock,
 void ez2_scene_signal(ez2_scene *s, unsigned id, float value);
 void ez2_scene_hit(ez2_scene *s, unsigned kind, int lane, double song_ms);
 
+/* This frame's play field, for the next ez2_scene_draw. Returns 0 when the
+ * library is too old to take one (or the scene has failed): the caller
+ * then keeps drawing its own notes. */
+int  ez2_scene_field(ez2_scene *s, const EzsNote *notes, int n,
+                     const EzsLane *lanes, int lanes_n);
+
 /* Milliseconds the last ez2_scene_draw spent in the library (for the
  * spike's measurements). EZ2_SCENE_TIMES=1 logs the mean every two seconds
  * with the scene's beat and tempo; =2 also waits for the GPU around each

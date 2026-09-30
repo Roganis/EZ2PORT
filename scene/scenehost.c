@@ -233,6 +233,16 @@ void ez2_scene_hit(ez2_scene *s, unsigned kind, int lane, double song_ms)
     g_api->hit(s->scene, kind, lane, song_ms);
 }
 
+int ez2_scene_field(ez2_scene *s, const EzsNote *notes, int n,
+                    const EzsLane *lanes, int lanes_n)
+{
+    if (!s || s->failed ||
+        g_api->size < (uint32_t)(offsetof(EzsApi, set_field) + sizeof g_api->set_field))
+        return 0;
+    g_api->set_field(s->scene, notes, n, lanes, lanes_n);
+    return 1;
+}
+
 double ez2_scene_last_ms(const ez2_scene *s)
 {
     return s ? s->last_ms : 0.0;
