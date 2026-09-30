@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { S_NONE, S_SCREEN, S_CLIP, S_SOUND, S_TEXTURE, S_MOVIE, S_TEXT, S_PHASE };
+enum { S_NONE, S_SCREEN, S_CLIP, S_SOUND, S_TEXTURE, S_MOVIE, S_TEXT, S_PHASE, S_SCENE };
 
 static int yes(const char *v)
 {
@@ -101,6 +101,33 @@ const ez2_screen_movie *ez2_screen_movie_get(const ez2_screen_spec *s, const cha
             if (role_eq(s->movie[i].role, role))
                 return &s->movie[i];
     return 0;
+}
+
+const ez2_screen_scene *ez2_screen_scene_get(const ez2_screen_spec *s, const char *role)
+{
+    int i;
+    if (s && role)
+        for (i = 0; i < s->nscene; i++)
+            if (role_eq(s->scene[i].role, role))
+                return &s->scene[i];
+    return 0;
+}
+
+int ez2_screen_scene_file(const ez2_screen_spec *s, const char *role, char *out, size_t n)
+{
+    const ez2_screen_scene *sc = ez2_screen_scene_get(s, role);
+    const char *p;
+    int absolute;
+
+    if (!sc || !sc->path[0] || !out || n == 0)
+        return 0;
+    p = sc->path;
+    absolute = p[0] == '/' || p[0] == '\\' || (p[0] && p[1] == ':');
+    if (absolute || sc->base[0] == 0 || sc->base[0] == 1)
+        snprintf(out, n, "%s", p);
+    else
+        snprintf(out, n, "%s/%s", sc->base, p);
+    return 1;
 }
 
 const ez2_screen_text *ez2_screen_text_get(const ez2_screen_spec *s, const char *role)
@@ -351,6 +378,23 @@ static int apply(ez2_screen_spec *s, int sec, const char *role, char *k, char *v
         if (strncmp(k, "path.", 5) == 0) { set_variant(mv->path, &mv->npath, k + 5, v); return 1; }
         return 0;
     }
+    if (sec == S_SCENE) {
+        /* A theme may add one (see ez2_screen_scene): only `path`. The
+         * base is set by whoever read the file (ez2_screenspec_load /
+         * _overlay), for the entries this read touched. */
+        ez2_screen_scene *sc = (ez2_screen_scene *)ez2_screen_scene_get(s, role);
+        if (!ez2_ci_equal(k, "path"))
+            return 0;
+        if (!sc) {
+            if (s->nscene >= EZ2_SCREEN_SCENES)
+                return 0;
+            sc = &s->scene[s->nscene++];
+            snprintf(sc->role, sizeof sc->role, "%s", role);
+        }
+        snprintf(sc->path, sizeof sc->path, "%s", v);
+        sc->base[0] = 1;                    /* "touched by this read": see set_scene_base */
+        return 1;
+    }
     if (sec == S_TEXT) {
         /* A THEME MAY PLACE AND STYLE A PLATE, NEVER WORD IT (decision 8):
          * the words are the language layer's. */
@@ -439,6 +483,7 @@ static int walk(const char *text, size_t n, ez2_screen_spec *s, int art_only)
             else if (ez2_ci_equal(line + 1, "movie"))    sec = S_MOVIE;
             else if (ez2_ci_equal(line + 1, "text"))     sec = S_TEXT;
             else if (ez2_ci_equal(line + 1, "phase"))    sec = S_PHASE;
+            else if (ez2_ci_equal(line + 1, "scene"))    sec = S_SCENE;
             else sec = S_NONE;
             if (role[0] == 0 && sec != S_SCREEN)
                 sec = S_NONE;                       /* a role-less section is nothing */
@@ -483,6 +528,30 @@ int ez2_screenspec_parse(const char *text, size_t n, ez2_screen_spec *out)
            out->ntexture > 0 || out->nmovie > 0 || out->ntext > 0;
 }
 
+/* The scene entries the last read touched (marked by base[0] == 1) take
+ * the folder holding the manifest's screens/ directory as their base:
+ * <root>/screens/<file>.ini -> <root>. */
+static void set_scene_base(ez2_screen_spec *s, const char *manifest)
+{
+    char dir[256];
+    char *slash;
+    int i, up;
+
+    snprintf(dir, sizeof dir, "%s", manifest ? manifest : "");
+    for (up = 0; up < 2; up++) {
+        slash = strrchr(dir, '/');
+        if (!slash)
+            slash = strrchr(dir, '\\');
+        if (slash)
+            *slash = 0;
+        else
+            dir[0] = 0;
+    }
+    for (i = 0; i < s->nscene; i++)
+        if (s->scene[i].base[0] == 1)
+            snprintf(s->scene[i].base, sizeof s->scene[i].base, "%s", dir);
+}
+
 int ez2_screenspec_load(const char *path, ez2_screen_spec *out)
 {
     size_t n = 0;
@@ -491,6 +560,7 @@ int ez2_screenspec_load(const char *path, ez2_screen_spec *out)
 
     if (!d) { memset(out, 0, sizeof *out); return 0; }
     rc = ez2_screenspec_parse(d, n, out);
+    set_scene_base(out, path);
     free(d);
     return rc;
 }
@@ -508,6 +578,7 @@ int ez2_screenspec_overlay(const char *path, ez2_screen_spec *spec)
 
     if (!d) return 0;
     rc = ez2_screenspec_overlay_text(d, n, spec);
+    set_scene_base(spec, path);
     free(d);
     return rc;
 }

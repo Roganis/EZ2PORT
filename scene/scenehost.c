@@ -58,6 +58,9 @@ struct ez2_scene {
     float      last_combo, last_gauge;
     float      last_combo2, last_gauge2;
     int        duo;                         /* player two's values seen */
+    int        menu;                        /* menu values seen */
+    float      last_item, last_count, last_scroll;
+    unsigned   window_menu[3];              /* moves, decides, backs */
 };
 
 /* One library and one host for the process: the port has one GL context. */
@@ -314,6 +317,12 @@ int ez2_scene_draw(ez2_scene *s, const EzsClock *clock,
                    hh[EZS_HIT_KOOL], hh[EZS_HIT_COOL], hh[EZS_HIT_GOOD],
                    hh[EZS_HIT_MISS], hh[EZS_HIT_FAIL], s->window_bursts,
                    s->last_combo, s->last_gauge);
+            if (s->menu) {
+                ezLogf("scene:   menu - item %.0f of %.0f, scroll %.2f; moves %u, decides %u, backs %u\n",
+                       s->last_item, s->last_count, s->last_scroll,
+                       s->window_menu[0], s->window_menu[1], s->window_menu[2]);
+                memset(s->window_menu, 0, sizeof s->window_menu);
+            }
             if (s->duo) {
                 const unsigned *h2 = s->window_hits2;
 
@@ -349,6 +358,13 @@ void ez2_scene_signal(ez2_scene *s, unsigned id, float value)
         s->last_combo = value;
     else if (id == EZS_SIG_GAUGE)
         s->last_gauge = value;
+    else if (id == EZS_SIG_MENU_ITEM) {
+        s->last_item = value;
+        s->menu = 1;
+    } else if (id == EZS_SIG_MENU_COUNT)
+        s->last_count = value;
+    else if (id == EZS_SIG_MENU_SCROLL)
+        s->last_scroll = value;
     else if (id == EZS_SIG_P2 + EZS_SIG_COMBO_COUNT) {
         s->last_combo2 = value;
         s->duo = 1;
@@ -365,6 +381,8 @@ void ez2_scene_hit(ez2_scene *s, unsigned kind, int lane, double song_ms)
         s->window_hits[kind]++;
     else if (kind >= EZS_HIT_P2 && kind - EZS_HIT_P2 < EZS_HIT_KINDS)
         s->window_hits2[kind - EZS_HIT_P2]++;
+    else if (kind >= EZS_HIT_MENU_MOVE && kind <= EZS_HIT_MENU_BACK)
+        s->window_menu[kind - EZS_HIT_MENU_MOVE]++;
     g_api->hit(s->scene, kind, lane, song_ms);
 }
 
@@ -385,6 +403,14 @@ void ez2_scene_note_judged(ez2_scene *s, int lane, unsigned kind)
         return;
     s->window_bursts++;
     g_api->note_judged(s->scene, lane, kind);
+}
+
+void ez2_scene_text(ez2_scene *s, unsigned id, const char *utf8)
+{
+    if (!s || s->failed || s->level >= LOAD_OFF ||
+        g_api->size < (uint32_t)(offsetof(EzsApi, set_text) + sizeof g_api->set_text))
+        return;
+    g_api->set_text(s->scene, id, utf8 ? utf8 : "");
 }
 
 double ez2_scene_last_ms(const ez2_scene *s)

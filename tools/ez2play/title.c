@@ -536,6 +536,10 @@ int run_title(const char *root, const char *exe, const char *shot,
      * manifest hot reload (screens.c) re-points and re-places them while
      * the screen is up. */
     ez2_screen_spec *spec = (g_title_spec = screen_spec_reload(g_title_spec, "title.ini"));
+    /* A theme's scene behind the title (SCENE-RENDERER.md step 4), in place
+     * of the road; the logo, plates and prompts stay the screen's. */
+    menu_scene *msc = menu_scene_open(spec, "background");
+    int msc_go = 0;
 
     loop = screen_clip_open(spec, root, 0, "background",
                             "system\\title\\titleloop\\Title.str", 0);
@@ -693,14 +697,19 @@ int run_title(const char *root, const char *exe, const char *shot,
                 fade_leave(&fd, frames);
         }
 
+        if (msc && go && !msc_go)
+            menu_scene_event(msc, EZS_HIT_MENU_DECIDE);
+        msc_go = go;
         ezBeginFrame();
         fill_screen(0xff000000);
         /* The road and the scanline over it are the backdrop; the logo, the
          * version plate and the START prompt are the screen's own. */
-        ezPushAnchor(g_bg_anchor);
-        if (loop && ez2_bga_clip_frames(loop) > 0)
-            ez2_bga_clip_draw(loop, frames % ez2_bga_clip_period(loop));
-        ezPopAnchor();
+        if (!menu_scene_draw(msc)) {
+            ezPushAnchor(g_bg_anchor);
+            if (loop && ez2_bga_clip_frames(loop) > 0)
+                ez2_bga_clip_draw(loop, frames % ez2_bga_clip_period(loop));
+            ezPopAnchor();
+        }
         /* ONE FRAME PAST ITS END, AT FRAME 0: the original's coin chart is
          * reset on isDone and drawn once more before the director drops it
          * (play5k_hits title frame 119 shows coin0000 after 0..58 over
@@ -916,6 +925,7 @@ int run_title(const char *root, const char *exe, const char *shot,
             printf("title: ok\n");
     }
 
+    menu_scene_close(msc);
     ez2_bga_clip_free(loop);
     ez2_bga_clip_free(scan);
     ez2_bga_clip_free(logo);
@@ -1025,6 +1035,8 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     int last_tick_secs = -1;
     Fade fd;
     int frames = 0, cur = 0 /* the basic page's own seed: 5KeyMix */;
+    menu_scene *msc = 0;                  /* SCENE-RENDERER.md step 4 */
+    int msc_cur = -1, msc_go = 0;
     int go = 0, page = 0, i, j;
     /* State 3 - the confirmed hold - runs INSIDE this loop: the original
      * keeps drawing the backdrop, the prompts and the credit plate under
@@ -1139,6 +1151,9 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     codes[1] = kCode1;
 
     spec = (g_mode_spec = screen_spec_reload(g_mode_spec, "modeselect.ini"));
+    /* A theme's scene behind the mode select (step 4), in place of the
+     * movie, the scanline and the gradient; it hears the selection. */
+    msc = menu_scene_open(spec, "background");
 
     if (ez2_vfs_resolve(root, screen_movie_ref(spec, 0, "bg",
                                                "system\\modeselect\\bg\\Modeselect_BG.spv"),
@@ -1338,20 +1353,34 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             }
         }
 
+        /* The scene hears the selection, compared with last frame's: a
+         * changed mode is a move, `go` rising the decide. */
+        if (msc) {
+            if (msc_cur >= 0 && cur != msc_cur)
+                menu_scene_event(msc, EZS_HIT_MENU_MOVE);
+            if (go && !msc_go)
+                menu_scene_event(msc, EZS_HIT_MENU_DECIDE);
+            msc_cur = cur;
+            msc_go = go;
+            /* 13 entries: 5KeyMix .. CV2Mix (Andromeda is not in the table) */
+            menu_scene_menu(msc, cur, EZ2_MODE_CV2 + 1, (float)cur);
+        }
         ezBeginFrame();
         fill_screen(0xff101018);
-        /* The backdrop, and only the backdrop, takes the canvas. */
-        ezPushAnchor(g_bg_anchor);
-        if (bg)
-            ez2_bga_video_draw(bg, frames / 60.0);
-        if (scanline && ez2_bga_clip_frames(scanline) > 0)
-            ez2_bga_clip_draw(scanline,
-                              frames % ez2_bga_clip_period(scanline));
-        ezPopAnchor();
-        if (bgGrad) {
-            ezSetBlend(9, 6);
-            draw_texture(bgGrad, grad_x, grad_y, 0.0f, 0.0f, 0x96969696);
-            ezSetBlend(5, 6);
+        if (!menu_scene_draw(msc)) {
+            /* The backdrop, and only the backdrop, takes the canvas. */
+            ezPushAnchor(g_bg_anchor);
+            if (bg)
+                ez2_bga_video_draw(bg, frames / 60.0);
+            if (scanline && ez2_bga_clip_frames(scanline) > 0)
+                ez2_bga_clip_draw(scanline,
+                                  frames % ez2_bga_clip_period(scanline));
+            ezPopAnchor();
+            if (bgGrad) {
+                ezSetBlend(9, 6);
+                draw_texture(bgGrad, grad_x, grad_y, 0.0f, 0.0f, 0x96969696);
+                ezSetBlend(5, 6);
+            }
         }
         if (!holding) {
         if (layout && ez2_bga_clip_frames(layout) > 0)
@@ -1698,6 +1727,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     if (snd_decide) { ezSoundStop(snd_decide); ezSoundFree(snd_decide); }
     if (snd_tick)   { ezSoundStop(snd_tick);   ezSoundFree(snd_tick); }
 
+    menu_scene_close(msc);
     ez2_bga_clip_free(hold_clip);
     if (hold_voice) { ezSoundStop(hold_voice); ezSoundFree(hold_voice); }
     ez2_bga_video_free(bg);

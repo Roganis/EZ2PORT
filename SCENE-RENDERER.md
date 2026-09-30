@@ -19,7 +19,7 @@ existing plugin pipe is not this seam) and EZ2EDIT-ROADMAP.md step 7b
 | 1. the spike: one scene behind the play screen | DONE 2026-09-30 on Linux and on Windows through wine, but the cabinet run (results below) |
 | 2. game signals | DONE 2026-09-30 (the upstream half, live channels, is local: not pushed or PR'd yet) |
 | 3. the play field as a scene | DONE 2026-09-30: the field, judgement bursts, the frame budget and the second player |
-| 4. screens and menus | not started |
+| 4. screens and menus | IN PROGRESS: scenes behind title, mode select, song select, result and the manifest screens, with the menu state, the outcome and the game's words (2026-09-30); left: scenes switched by game state, ranking and name entry |
 | 5. authoring: game preview inside EZ2DEMOSCENE | not started |
 
 ## Why (the owner, 2026-09-30)
@@ -539,6 +539,78 @@ Each manifest role may name a scene (`[scene.*]`), and text plates may be
 drawn by EZ2DEMOSCENE's text/logo layers. The four C screens keep their
 logic (MODDING.md rule 7) and get their look from scenes the same way.
 
+**Built (2026-09-30), first part.** Starting it took O1 and O3 as
+proposed (below; the owner may still overrule either):
+
+* **A scene is a manifest role.** `ez2/screenspec` gains the `scene` kind:
+  `[scene.background]` with `path = scenes/menu.ez2.json`. Unlike every
+  other role, a theme's overlay may ADD one (a scene is new art; there is
+  no port role to replace), and its path is relative to the folder
+  holding the manifest's `screens/` - the theme's root - since the VFS
+  overlay only resolves the game's own file types
+  (`ez2_screen_scene_file`). test_screenspec covers both.
+* **`Scenes = on` in settings.ini** (off by default, `EZ2_SCENES=1` for a
+  run; never in faithful mode) - O3.
+* **The menu screens** (`menu_scene_*` in tools/ez2play/screens.c): title,
+  mode select and song select open their `background` scene role and draw
+  it full-canvas in place of their own backdrop - the title's road, the
+  mode select's movie, scanline and gradient, the song select's backdrop
+  clip - and fall back to that art the moment the scene is absent, fails
+  or goes over its budget. Everything else on the screen (plates, lists,
+  the wheel, the jacket, prompts) is the screen's as before.
+* **The menu state as channels** (need 14): `Menu item`, `Menu count`,
+  `Menu position` (0..1), `Menu scroll` (the song wheel's own position,
+  fractional while it moves) and the hits `Menu move`, `Menu decide`,
+  `Menu back` (`EZS_SIG_MENU_*` 64.., `EZS_HIT_MENU_*` 32..). Like the game
+  feed, each screen COMPARES its state with last frame's - the mode's
+  `cur`, the wheel's cursor, the song select's phase and `picked`, the
+  title's `go` - so no input handler changes. The mode select counts its
+  13 entries (Andromeda is not in its table).
+* **Script-only oracle runs**: `EZ2_ORACLE_SCRIPT` without
+  `EZ2_ORACLE_OUT` now drives the session and records nothing. It is not
+  faithful (faithful keys on the output), so a script can walk a THEMED
+  port's menus - which is how this step is proven.
+
+**Results.** EZ2SKIN's `assets/ez2/menu-demo.ez2.json` is Neon Arena as a
+menu backdrop: the camera turns to the selection, a flash on a move, a
+flash and a split on the decide. Its GPU test: first vs last entry differ
+by 21.8, a decide raises the mean luma 25.7 -> 39.1. Live, a theme with
+`[scene.background]` in `modeselect.ini` and `select.ini`, walked by a
+script (coin, START, three turntable turns, key 1; two turns, key 1,
+START): the mode select sent item 2 of 13, its moves and the decide; the
+song select 186 songs, two moves, the decide as the difficulty page
+opened and the back as START closed it; the library heard all seven menu
+channels. The shots show the mode list and the song wheel over the scene.
+
+**Second part (2026-09-30).**
+
+* **The result screen** draws its `background` scene role in place of its
+  movie, gradient and backdrop clip, and tells it the stage's outcome:
+  `Grade` (0 = F .. 10 = S4), `Score`, `Max combo`, `Rate`, `Gauge`,
+  `Cleared`, and the words `{grade}`, `{title}`, `{level}`, `{mode}`,
+  `{tier}`, `{player}` - player two's too in a two-player result. The
+  play screen sends `Grade`, `Score` and `Max combo` live (ids 6..9, so
+  `P2 ` twins come with them; a project may declare 96 channels now).
+* **The manifest screens** (warning, interlude, game over, ending, and a
+  theme's or flow file's custom screens - `run_screen_spec`) draw their
+  `background` scene first and each phase's clip over it: there the clip
+  is the screen's content, not a backdrop.
+* **The game's words** (the rest of need 10): `set_text` (appended)
+  carries `EZS_TEXT_*`; EZ2SKIN fills `{title}` etc. into text and logo
+  layers, touching a layer only when its words change. A song's title is
+  the words of its title plate (`system/songname/<key>.abm` in the native
+  text, `ez2_textspec_words`, new); the original game has no artist, so
+  `{artist}` stays empty for its songs. The song select sends the words of
+  the song under the cursor and its chosen chart; the play screen when its
+  scene opens.
+* EZ2SKIN's `result-demo.ez2.json`: the grade spelled by the logo, the
+  song, level and score (exact, seven digits) scrolling, the mode and
+  tier; live on a result screen (a session cut short by `--frames`: grade
+  F, score 0000000 - the words and digits as sent).
+
+**Left in step 4:** scenes switched by game state within a screen (need
+13); the ranking and name entry screens.
+
 ### 5. Authoring
 
 EZ2DEMOSCENE's editor previews the Game sources from a recorded play
@@ -567,12 +639,12 @@ upstream is final (above), everything left lands in EZ2SKIN.
 | 11 | PARTLY (upstream's GIF and video textures, from files): image slots the host fills (jacket, the live BGA frame, card art) | `UserTexture` is a file path | up: run-time images; fork: GL textures |
 | 12 | the game's formats (.abm, .dds, fonts) through the theme overlay | png/jpeg/bmp/gif/tga/hdr | fork (or via 11) |
 | 13 | scenes switched by game state, transitions on an event | timeline clips by beat count | fork |
-| 14 | menu state as signals (selection, wheel scroll, flow timers) | - | fork |
+| 14 | DONE (step 4, but flow timers): menu state as signals (selection, wheel scroll, flow timers) | - | fork |
 | 15 | DONE (step 2): `set_signal` / `hit` wired to 1-3, ids shared with ez2embed.h | no-ops | fork |
 | 16 | PARTLY (upstream's lazy pipelines: the library opens in 19 ms; a scene's own pipelines still compile on its first frames, in the ready count): pre-warming: open and bake during loading screens | ~200 ms open; bakes run live | fork |
 | 17 | DONE (step 3): a frame budget with levers | measured only (EZ2_SCENE_TIMES) | fork |
 | 18 | hot reload of a project while the game runs | - | up |
-| 19 | theme packaging: `.ez2pack`, theme-relative paths, version gate | packs are unpacked on open | fork |
+| 19 | PARTLY (step 4: theme-relative scene paths): theme packaging: `.ez2pack`, theme-relative paths, version gate | packs are unpacked on open | fork |
 | 20 | game preview in the editor from a recorded play | - | fork |
 | 21 | editor templates laid out on the port's screens | - | fork |
 
@@ -596,10 +668,14 @@ then 13-14 (menus).
 ## Decisions for the owner
 
 * **O1** Scenes as a new theme file kind (`.ez2.json` / `.ez2pack`),
-  an exception to MODDING.md rule 3. (Proposed: yes.)
+  an exception to MODDING.md rule 3. (Proposed: yes. TAKEN AS PROPOSED
+  for step 4, 2026-09-30: `[scene.*]` roles in a theme's manifests; the
+  owner may overrule.)
 * **O2** DECIDED 2026-09-30: not in EZ2DEMOSCENE - in the fork
   `Roganis/EZ2SKIN` (see "Where the Rust side lives"). The retro shader
   fix went upstream on its own (PR #17); PR #16, which carried both, is
   closed.
 * **O3** Scenes off unless `settings.ini` says `Scenes=1`, even when a
-  theme names one. (Proposed: yes, because of the GPU-hang risk.)
+  theme names one. (Proposed: yes, because of the GPU-hang risk. TAKEN AS
+  PROPOSED for step 4: `Scenes = off` by default; the owner may
+  overrule.)

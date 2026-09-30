@@ -45,6 +45,10 @@ int  ez2_scene_field(ez2_scene *s, const EzsNote *notes, int n,
  * for the scene's judgement bursts. Ignored by an older library. */
 void ez2_scene_note_judged(ez2_scene *s, int lane, unsigned kind);
 
+/* A word from the game (EZS_TEXT_*), for `{title}` etc. in the scene's
+ * text. Ignored by an older library. */
+void ez2_scene_text(ez2_scene *s, unsigned id, const char *utf8);
+
 /* Milliseconds the last ez2_scene_draw spent in the library (for the
  * spike's measurements). EZ2_SCENE_TIMES=1 logs the mean every two seconds
  * with the scene's beat and tempo; =2 also waits for the GPU around each

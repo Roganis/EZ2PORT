@@ -149,6 +149,15 @@ static void set_string(const char *key, const char *text)
     g_ns++;
 }
 
+const char *ez2_textspec_words(const char *rel)
+{
+    const Entry *e = find_entry(rel);
+
+    if (!e || e->nrun < 1)
+        return 0;
+    return e->run[0].lit ? e->run[0].lit : ez2_textspec_string(e->run[0].key);
+}
+
 const char *ez2_textspec_string(const char *key)
 {
     int i;

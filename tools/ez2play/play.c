@@ -496,6 +496,11 @@ static void scene_feed(ez2_scene *s, scene_feed_state *st, const ez2_score *sc,
     ez2_scene_signal(s, vo + EZS_SIG_GAUGE, sc->gauge_max > 0 ? sc->gauge / sc->gauge_max : 0.0f);
     ez2_scene_signal(s, vo + EZS_SIG_RATE, (float)(ez2_score_rate(sc, notes) / 100.0));
     ez2_scene_signal(s, vo + EZS_SIG_KEYS_HELD, mine > 0 ? (float)held / (float)mine : 0.0f);
+    ez2_scene_signal(s, vo + EZS_SIG_GRADE, (float)ez2_score_grade(sc, notes));
+    ez2_scene_signal(s, vo + EZS_SIG_SCORE, (float)sc->score);
+    ez2_scene_signal(s, vo + EZS_SIG_MAX_COMBO, (float)sc->max_combo);
+    ez2_scene_signal(s, vo + EZS_SIG_CLEARED,
+                     (player == 0 ? st->ended : 0) && !failed ? 1.0f : 0.0f);
 }
 
 /* EVERY NOTE JUDGED THIS FRAME, WITH ITS LANE, for the scene's bursts: a
@@ -2246,6 +2251,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         scene_field_mode = getenv("EZ2_SCENE_FIELD") && getenv("EZ2_SCENE_FIELD")[0] &&
                            getenv("EZ2_SCENE_FIELD")[0] != '0';
         scene = ez2_scene_open(getenv("EZ2_SCENE"), sw, sh);
+        scene_song_words(scene, id.stem, ini.level, id.mode_name, ez2_tier_name(id.tier));
         memset(&scene_st, 0, sizeof scene_st);
         memset(&scene_st2, 0, sizeof scene_st2);
         memset(g_scene_judged, 0, sizeof g_scene_judged);

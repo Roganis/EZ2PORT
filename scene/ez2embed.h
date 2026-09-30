@@ -72,6 +72,8 @@ typedef struct EzsApi {
     /* appended: a note in `lane` was just judged `kind` (EZS_HIT_KOOL ..
      * EZS_HIT_FAIL) - a burst on the judge line */
     void      (*note_judged)(EzsScene *, int32_t lane, uint32_t kind);
+    /* appended: a word from the game (EZS_TEXT_*), UTF-8 */
+    void      (*set_text)(EzsScene *, uint32_t id, const char *utf8);
 } EzsApi;
 
 /* The game, as live channels (SCENE-RENDERER.md step 2). A scene hears a
@@ -85,6 +87,10 @@ enum {                              /* set_signal: values, 0..1 unless said */
     EZS_SIG_PROGRESS    = 3,        /* song start 0 .. last note 1 */
     EZS_SIG_RATE        = 4,        /* the score rate, 100 % = 1 */
     EZS_SIG_KEYS_HELD   = 5,        /* the share of keys down */
+    EZS_SIG_GRADE       = 6,        /* 0 = F .. 10 = S4 (CV2: 0..6) */
+    EZS_SIG_SCORE       = 7,        /* the score itself */
+    EZS_SIG_MAX_COMBO   = 8,
+    EZS_SIG_CLEARED     = 9,        /* 1 once the stage is cleared */
     EZS_SIG_LANE_1      = 16,       /* .. EZS_SIG_LANE_1 + 9: lane held, 0/1,
                                        numbered within the player's side */
     EZS_SIG_LANES       = 10
@@ -106,6 +112,26 @@ enum {                              /* hit: moments */
  * stage failed are the whole stage's and have no player-two twin. */
 #define EZS_SIG_P2 32u
 #define EZS_HIT_P2 16u
+/* THE MENU SCREENS' STATE (step 4): the screen's, not a player's. */
+enum {
+    EZS_SIG_MENU_ITEM     = 64,     /* the selected entry, from 0 */
+    EZS_SIG_MENU_COUNT    = 65,     /* how many entries */
+    EZS_SIG_MENU_POSITION = 66,     /* the selection across the list, 0..1 */
+    EZS_SIG_MENU_SCROLL   = 67      /* the wheel's own position in entries */
+};
+enum {
+    EZS_HIT_MENU_MOVE   = 32,
+    EZS_HIT_MENU_DECIDE = 33,
+    EZS_HIT_MENU_BACK   = 34
+};
+
+/* Words from the game (set_text): `{title}` etc. in a scene's text. */
+enum {
+    EZS_TEXT_TITLE = 0, EZS_TEXT_ARTIST = 1, EZS_TEXT_GENRE = 2,
+    EZS_TEXT_LEVEL = 3, EZS_TEXT_MODE = 4, EZS_TEXT_TIER = 5,
+    EZS_TEXT_PLAYER = 6, EZS_TEXT_GRADE = 7,
+    EZS_TEXT_P2_PLAYER = 8, EZS_TEXT_P2_GRADE = 9
+};
 
 typedef const EzsApi *(*EzsApiFn)(void);
 #define EZS_API_SYMBOL "ez2embed_api"

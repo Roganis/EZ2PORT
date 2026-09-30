@@ -64,6 +64,35 @@ int run_result(const PlayResult *r, const char *player,
 {
     g_spec = screen_spec_reload(g_spec, "result.ini");
     g_screen = "result"; trace_screen();
+    /* A theme's scene behind the result (SCENE-RENDERER.md step 4), in
+     * place of the movie, the gradient and the backdrop clip; it is told
+     * the stage's outcome once, as values and words. */
+    menu_scene *msc = menu_scene_open(g_spec, "background");
+    if (msc) {
+        int pl;
+
+        scene_song_words(menu_scene_raw(msc), r->id.stem, r->level,
+                         r->id.mode_name, ez2_songdb_tier_name(r->rank_tier));
+        menu_scene_text(msc, EZS_TEXT_PLAYER, player);
+        for (pl = 0; pl < (r->duo ? 2 : 1); pl++) {
+            const ez2_score *sc = pl ? &r->sc2 : &r->sc;
+            long notes = pl ? r->t2 : (r->duo ? r->t1 : r->total_notes);
+            unsigned vo = pl ? EZS_SIG_P2 : 0u;
+            int grade = ez2_score_grade(sc, notes);
+
+            menu_scene_signal(msc, vo + EZS_SIG_GRADE, (float)grade);
+            menu_scene_signal(msc, vo + EZS_SIG_SCORE, (float)sc->score);
+            menu_scene_signal(msc, vo + EZS_SIG_MAX_COMBO, (float)sc->max_combo);
+            menu_scene_signal(msc, vo + EZS_SIG_COMBO_COUNT, (float)sc->combo);
+            menu_scene_signal(msc, vo + EZS_SIG_RATE, (float)(ez2_score_rate(sc, notes) / 100.0));
+            menu_scene_signal(msc, vo + EZS_SIG_GAUGE,
+                              sc->gauge_max > 0 ? sc->gauge / sc->gauge_max : 0.0f);
+            menu_scene_signal(msc, vo + EZS_SIG_CLEARED,
+                              !sc->failed && !r->stage_failed ? 1.0f : 0.0f);
+            menu_scene_text(msc, pl ? EZS_TEXT_P2_GRADE : EZS_TEXT_GRADE,
+                            ez2_score_grade_name(sc, grade));
+        }
+    }
     int frames = 0;
     static const char *const kJudge[] = { "KOOL", "COOL", "GOOD", "FAIL",
                                           "MISS" };
@@ -651,6 +680,7 @@ int run_result(const PlayResult *r, const char *player,
         if ((fade_gone(&fd, frames) && !next_pending &&
              !(snd_next && ezSoundPlaying(snd_next))) ||
             (frame_limit >= 0 && frames >= frame_limit)) {
+            menu_scene_close(msc);
             ez2_bga_video_free(bgvid);
             ez2_bga_clip_free(bgclip);
             ez2_bga_clip_free(panel);
@@ -681,23 +711,25 @@ int run_result(const PlayResult *r, const char *player,
          * arm alone, resultctor.cpp:449-455, so outside CV2 it draws
          * nothing), the readout, the PLACE plate, the option strip,
          * AllCombo, the stage plate, then the fade. */
-        ezPushAnchor(g_bg_anchor);
-        if (bgvid)
-            ez2_bga_video_draw(bgvid, frames / 60.0);
-        ezPopAnchor();
-        if (grad) {
-            int gw = 0, gh = 0;
+        if (!menu_scene_draw(msc)) {
+            ezPushAnchor(g_bg_anchor);
+            if (bgvid)
+                ez2_bga_video_draw(bgvid, frames / 60.0);
+            ezPopAnchor();
+            if (grad) {
+                int gw = 0, gh = 0;
 
-            ezTextureSize(grad, &gw, &gh);
-            ezSetCombiner(0);
-            ezSetBlend(9, 6);
-            draw_texture(grad, -5.0f, -1.0f, 645.0f, (float)gh, 0xffffffff);
-            ezSetBlend(5, 6);
-        }
-        ezPushAnchor(g_bg_anchor);
-        if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
-            ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_period(bgclip));
-        ezPopAnchor();
+                ezTextureSize(grad, &gw, &gh);
+                ezSetCombiner(0);
+                ezSetBlend(9, 6);
+                draw_texture(grad, -5.0f, -1.0f, 645.0f, (float)gh, 0xffffffff);
+                ezSetBlend(5, 6);
+            }
+            ezPushAnchor(g_bg_anchor);
+            if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
+                ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_period(bgclip));
+            ezPopAnchor();
+        }   /* the backdrop, unless the theme's scene drew */
         if (panel && ez2_bga_clip_frames(panel) > 0) {
             int n = ez2_bga_clip_frames(panel);
             ez2_bga_clip_draw(panel, frames < n ? frames : n - 1);
@@ -869,6 +901,7 @@ int run_result(const PlayResult *r, const char *player,
         }
         frame_pace();
     }
+    menu_scene_close(msc);
     ez2_bga_video_free(bgvid);
     ez2_bga_clip_free(bgclip);
     ez2_bga_clip_free(panel);
