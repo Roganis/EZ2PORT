@@ -116,6 +116,21 @@ score.c / judgegrade.cpp), not a port bug. So some of "mashing kept my
 combo" is the real game; the gauge staying UP under mashing is the part the
 hard option would change.
 
+(2026-10-01, asked again - "pedal plus start, iirc".) What the decomp
+says: the song select DOES watch for codes typed with a pedal held
+(SongSelectDirector::m446440 @0x446440 -> m4462e0 -> toggleOption
+@0x434f70), and its table is in the exe at 0x4aaf18. Read from
+EZ2AC_Unpacked.exe, its three entries are `-1 6 6 9`, `6 6 6`,
+`-1 6 8 7 9 8 7 9`: the first and third start with a -1 no button sends,
+so on this build only **pedal held + FX1 FX1 FX1** matches, and that is
+toggleOption(1) = FIX TARGETBAR (the target bar stops swaying). Option 0
+(the gauge-doubling HARD, radio modes only) and 2 (catch judging) are
+unreachable by code. The mode select's HARD pick (its state 5, director
++0x95f4) has no transition into it in the decompiled update. No START is
+involved anywhere. The port now gates FX1 on the pedals as the original
+(so the code entry has room); the code entry itself is not built - say
+if FIX TARGETBAR by code is wanted, or HARD by some other gesture.
+
 ## N. Game over on a failed stage - the fail SCREEN now appears directly (part fixed)
 
 "Game over needs to be instant when a song is failed because of a low bar.
