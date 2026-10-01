@@ -103,6 +103,8 @@ struct ez2_scene {
     unsigned char rtext_dirty[REC_TEXTS];
     EzsNote   *rnotes;                      /* the latest field */
     int        rn, rncap, rfield_new;
+    EzsNoteBeam *rbeams;                    /* ... and its notes' beams */
+    int        rnb, rnbcap;
     EzsLane    rlanes[REC_LANES];
     int        rnl;
     EzsMeasure rmeasures[REC_MEASURES];     /* the latest measure lines */
@@ -353,6 +355,15 @@ static void rec_flush(ez2_scene *s, const EzsClock *ck)
             rec_put(s, "%s[%.4g,%.4g,%d,%d,%d]", k ? "," : "",
                     l->x, l->w, l->lane, l->player, l->held);
         }
+        if (s->rnb == s->rn && s->rn > 0) {
+            /* the notes' beams, note for note (up base, up length, down ...) */
+            rec_put(s, "],\"b\":[");
+            for (k = 0; k < s->rnb; k++) {
+                const EzsNoteBeam *b = &s->rbeams[k];
+                rec_put(s, "%s[%.4g,%.4g,%.4g,%.4g,%.4g,%.4g]", k ? "," : "", b->up_base,
+                        b->up_len, b->down_base, b->down_len, b->body_base, b->body_len);
+            }
+        }
         rec_put(s, "],\"m\":[");
         for (k = 0; k < s->rnm; k++)
             rec_put(s, "%s[%.4g,%d]", k ? "," : "", s->rmeasures[k].at,
@@ -477,6 +488,7 @@ void ez2_scene_close(ez2_scene *s)
         fflush(s->rec);             /* the file stays open for the next screen */
     free(s->rbuf);
     free(s->rnotes);
+    free(s->rbeams);
     if (s->count)
         ezLogf("scene: %u frames, mean %.2f ms in the library\n",
                s->count, s->sum_ms / s->count);
@@ -798,6 +810,23 @@ void ez2_scene_measures(ez2_scene *s, const EzsMeasure *lines, int n)
         g_api->size < (uint32_t)(offsetof(EzsApi, set_measures) + sizeof g_api->set_measures))
         return;
     g_api->set_measures(s->scene, lines, n);
+}
+
+void ez2_scene_note_beams(ez2_scene *s, const EzsNoteBeam *beams, int n)
+{
+    if (s && s->rec) {
+        if (n > s->rnbcap) {
+            EzsNoteBeam *b = (EzsNoteBeam *)realloc(s->rbeams, (size_t)n * sizeof *b);
+            if (b) { s->rbeams = b; s->rnbcap = n; }
+        }
+        s->rnb = n <= s->rnbcap ? (n > 0 ? n : 0) : s->rnbcap;
+        if (s->rnb > 0)
+            memcpy(s->rbeams, beams, (size_t)s->rnb * sizeof *beams);
+    }
+    if (!s || !s->scene || s->failed || s->level >= LOAD_OFF ||
+        g_api->size < (uint32_t)(offsetof(EzsApi, set_note_beams) + sizeof g_api->set_note_beams))
+        return;
+    g_api->set_note_beams(s->scene, beams, n);
 }
 
 void ez2_scene_note_judged(ez2_scene *s, int lane, unsigned kind)

@@ -46,6 +46,16 @@ typedef struct EzsNote {
 #define EZS_NOTE_HOLD 1
 #define EZS_NOTE_KIND_SHIFT 4   /* kind = flags >> 4 (0..15; 7..12 are special) */
 
+/* A note's beam this frame (set_note_beams): the thin lines at its lane's
+ * edges above and below it, as the classic skin draws them. Heights as a
+ * note's (0 = the judge line, 1 = the field's top): each segment's lower
+ * edge and its length - `up` above the note (its colour at the bottom),
+ * `down` below it to the target bar's bottom and a hold's `body` (their
+ * colour at the top). A length of 0 is no segment. */
+typedef struct EzsNoteBeam {
+    float   up_base, up_len, down_base, down_len, body_base, body_len;
+} EzsNoteBeam;
+
 /* A measure line on the field this frame (set_measures). */
 typedef struct EzsMeasure {
     float   at;             /* 0 = the judge line, 1 = the field's top */
@@ -128,6 +138,9 @@ typedef struct EzsApi {
     /* appended: this frame's measure lines on the field (none through the
      * ready count, as the original draws none) */
     void      (*set_measures)(EzsScene *, const EzsMeasure *lines, int32_t n);
+    /* appended: each note's beam, for the notes of the last set_field in
+     * their order (follow-up: the play import's note beams) */
+    void      (*set_note_beams)(EzsScene *, const EzsNoteBeam *beams, int32_t n);
 } EzsApi;
 
 /* The game, as live channels (SCENE-RENDERER.md step 2). A scene hears a

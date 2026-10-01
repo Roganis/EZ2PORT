@@ -2312,6 +2312,63 @@ static void export_field(Ex *x, int player)
         }
     }
 
+    /* each lane's NOTE BEAMS (the tap and hold drawers' thin lines at the
+     * lane's edges, ez2_skin_draw_note): a picture of the two lines, the
+     * lane's colour fading to nothing - up from the bottom for the beam
+     * above a note, down from the top for the ones below it and a hold's -
+     * stretched over each segment the port sends (Note beams up / down:
+     * its lower edge, its length). */
+    for (k = 0; k < nl; k++) {
+        const ez2_pvi_track *t = &pv->tracks[order[k]];
+        unsigned c0 = ez2_skin_note_beam_color(s, order[k]);
+        int w = t->w, d, Y;
+
+        if (!c0 || w < 2)
+            continue;
+        for (d = 0; d < 2; d++) {
+            ez2_image img;
+            char full[1400], nm[64];
+            const int hh = 64;
+
+            memset(&img, 0, sizeof img);
+            img.width = w;
+            img.height = hh;
+            img.rgba = (unsigned char *)calloc((size_t)w * hh, 4);
+            if (!img.rgba)
+                continue;
+            for (Y = 0; Y < hh; Y++) {
+                /* the colour's end: the bottom row for up, the top for down */
+                float f = d == 0 ? (float)(Y + 1) / hh : 1.0f - (float)Y / hh;
+                unsigned char px[4];
+                int X;
+
+                px[0] = (unsigned char)((c0 >> 16) & 255);
+                px[1] = (unsigned char)((c0 >> 8) & 255);
+                px[2] = (unsigned char)(c0 & 255);
+                px[3] = (unsigned char)((float)((c0 >> 24) & 255) * f + 0.5f);
+                for (X = 0; X < w; X += w - 1)
+                    memcpy(img.rgba + ((size_t)Y * w + X) * 4, px, 4);
+            }
+            snprintf(leaf, sizeof leaf, "%sbeam_%s_%d", lp, d == 0 ? "up" : "down", k + 1);
+            snprintf(full, sizeof full, "%s/cells/%s.png", x->out, leaf);
+            if (!ez2_image_write_png(&img, full)) {
+                free(img.rgba);
+                note(x, "could not write %s", full);
+                continue;
+            }
+            free(img.rgba);
+            x->ncells++;
+            snprintf(rel, sizeof rel, "cells/%s.png", leaf);
+            snprintf(place, sizeof place,
+                     ",\"place_by\":[null,1],\"place_scale\":[0,%g],\"height_by\":2", -H);
+            cond(&c[0], "item value 3", W_IS, (float)(k + 1));
+            snprintf(nm, sizeof nm, "%sNote beams %s lane %d", pn(player, ""),
+                     d == 0 ? "up" : "down", k + 1);
+            play_plate(x, nm, rel, (float)t->x, jy, w, 1,
+                       pn(player, d == 0 ? "Note beams up" : "Note beams down"), place, c, 1, 0, 0);
+        }
+    }
+
     /* each lane's long-note body (a slice of a hold, stretched head to
      * tail), then its note - in each note style (G1) */
     for (st = 0; st < styles; st++) {

@@ -46,6 +46,8 @@ int  ez2_scene_field(ez2_scene *s, const EzsNote *notes, int n,
  * library. */
 void ez2_scene_lane_roles(ez2_scene *s, const unsigned char *roles, int n);
 void ez2_scene_measures(ez2_scene *s, const EzsMeasure *lines, int n);
+/* Each note's beam, for the notes of the last ez2_scene_field in order. */
+void ez2_scene_note_beams(ez2_scene *s, const EzsNoteBeam *beams, int n);
 
 /* A note in `lane` was just judged `kind` (EZS_HIT_KOOL .. EZS_HIT_FAIL),
  * for the scene's judgement bursts. Ignored by an older library. */
