@@ -14,7 +14,8 @@
 # OUT defaults to ../ez2skin/assets/ez2/recordings.zip. Each run records with
 # EZ2_SCENE_RECORD (no scene library needed) under a throwaway config, so the
 # player's own theme and settings stay out of it. A run goes round until
-# the timeout; it is cut where its first screen comes back (3 s or more in) -
+# the timeout (and is killed outright 15 s later: a run can hang on its way
+# out in the audio layer); it is cut where its first screen comes back (3 s or more in) -
 # one round of a screen, one stage of a --select session with its result and
 # name entry; the Radio session is kept whole (the board comes at its end).
 set -eu
@@ -40,7 +41,7 @@ run() { # NAME SECONDS ARGS...   (CFG=dir: another config folder)
         return
     fi
     XDG_CONFIG_HOME=${CFG:-$work/cfg} EZ2_SCENE_RECORD=$work/recs/$n.ez2rec \
-        timeout "$s" "$here/build/ez2play" --exe "$exe" --root "$root" --windowed --wide 0 \
+        timeout -k 15 "$s" "$here/build/ez2play" --exe "$exe" --root "$root" --windowed --wide 0 \
         "$@" > "$work/recs/$n.log" 2>&1 || true
     echo "$n: $(wc -c < "$work/recs/$n.ez2rec") bytes"
 }

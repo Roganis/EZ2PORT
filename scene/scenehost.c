@@ -25,8 +25,9 @@ static void *lib_open(const char *p)            { return dlopen(p, RTLD_NOW | RT
 static void *lib_sym(void *h, const char *n)    { return dlsym(h, n); }
 #endif
 
-/* Recording limits: values and words by id, events per frame, lanes. */
-#define REC_SIGNALS 256
+/* Recording limits: values and words by id, events per frame, lanes. The
+ * values run to the deck's (EZS_SIG_DECK_*, 256..327 with player two's). */
+#define REC_SIGNALS 384
 #define REC_EVENTS  256
 #define REC_TEXTS   16
 #define REC_LANES   40
