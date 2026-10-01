@@ -371,6 +371,7 @@ comments, so they stay where they are):
     GAMEPLAY-AUDIT.md     play against the decomp, mechanic by mechanic (2026-08-30)
     SCREEN-AUDIT.md       every screen against the decomp (2026-09-03)
     SCREEN-ROADMAP.md     the ordered list that closes SCREEN-AUDIT.md
+    DONE-ROADMAPS.md      finished roadmaps, removed: what each did, where to read it
 
 ## The key tables are not here, and must never be
 

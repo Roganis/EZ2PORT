@@ -451,7 +451,7 @@ and score - through the channels named in SCENE-RENDERER.md.
   replays to the same picture at the same frame. The composer's theme
   shots and live screen ask for scenes whatever settings.ini says.
 
-### 2.9 A skin: the whole screen as a scene   [LANDED 2026-10-01 - SKIN-EDITOR-ROADMAP.md]
+### 2.9 A skin: the whole screen as a scene   [LANDED 2026-10-01 - the owner's rules: 5.1]
 
 `[scene.skin]` is the other role a theme adds: the scene IS the screen.
 The classic screen draws nothing of its own - none of its art (decision
@@ -470,7 +470,7 @@ mode select, song select, the play screen, result, ranking board and name
 entry. Faithful mode, `Scenes = off`, no library or a skin that fails all
 give the classic screen.
 
-**Making one - all in EZ2SKIN** (SKIN-EDITOR-UX.md): Presets → **🎮 Skin
+**Making one - all in EZ2SKIN**: Presets → **🎮 Skin
 for EZ2PORT** starts one - a theme, a screen, the role, and the classic
 screen, Fit's panel, an example or nothing to start from. The project then
 names its theme screen: Ctrl+S saves it there, it opens on its Screen page
@@ -494,7 +494,7 @@ below are the same work through the EZ2PORT window and "+ Add":
    LISTS, a layer drawn per entry: the song wheel, the rankings, the name
    entry's letters, and on the play screen the lanes (each with its own
    hits), notes, long notes, measure lines and bursts
-   (SKIN-EDITOR-ROADMAP.md's SKIN-INVENTORY). Plates draw the game's 2D
+   (the lists below). Plates draw the game's 2D
    art exactly as the port does, in its 640 x 480 design space.
 3. **Save it into a theme**: pick or make the theme, the screen and the
    role, "Save the scene here" - the scene and every picture it shows go
@@ -547,6 +547,32 @@ against it. `themes/fit-theme.zip` in the bundle (EZ2SKIN's
 `assets/ez2/fit-theme.zip`, made by `tools/mksample.sh`) is every screen
 done this way with new art: a labelled panel in each classic element's
 place and size.
+
+**The lists each screen sends** (`ez_game::LISTS` is the authority; the
+editor's 📖 What the game sends and a list's Stream ▾ show it). `offset`
+is the entry's place from the selection (fractional while the list
+moves), `index` its own number; values 0..3 are `item value 0..3` in a
+copy's conditions and name the Place / Width / Height / Shade by menus;
+words are `{item.<name>}`; a picture is the slot `<stream>.<index>`.
+
+| stream | screen | entries | values 0 / 1 / 2 / 3 | words, picture |
+|---|---|---|---|---|
+| `Wheel` | song select | the name rail's rows around the focus | level at the cursor's tier / version / the classic rail's plate top / brightness 0..255 | title, key; the title plate |
+| `Categories` | song select | the category strip | 1 for the bank shown | the tab |
+| `Tiers` | song select | the four chart columns | level / 1 when it has a chart / 1 for the cursor's | |
+| `Ranking` | song select | the chart's top five | score / place | name |
+| `Ranking` | ranking board | the mode's table, rows in view | score / place / 1 for this session's / the rows' alpha 0..255 | name |
+| `Letters` | name entry | the letter wheel | 1 for the picked letter / the glyph's number | |
+| `Lanes` | play | a lane, left to right | x / width across the field (0..1) / key 0 up 1 down 2 holding / role 0 key 1 scratch 2 pedal 3 effector | that lane's own hits |
+| `Notes` | play | a note head | x / height up the field (0 the judge line, 1 the top) / 0 / lane 1.. | |
+| `Long notes` | play | a hold's body | x / head height / length / lane | |
+| `Measure lines` | play | a measure line | 0.5 / height up the field / 0 / 0 | |
+| `Note beams up`, `Note beams down` | play | a note's beam | x / lower edge / length / lane | |
+| `Bursts` (`Kool bursts` ..) | play | a judgement's burst | x / its life 0..1 / kind / lane | |
+
+`P2 ` before the play screen's streams is player two's field. The 3D
+field's live streams (`Notes`, `Lanes`, `Beams`, `Bursts`, `Measure
+lines`, `Scratch notes` ..) are EZ2SKIN's crates/ez_game/src/field.rs.
 
 ## 3. What else the port's own tools make interesting
 
@@ -638,3 +664,32 @@ Numbered as they were asked.
     The skin editor (section 3) shows what the parser reads and nothing
     else, so a field the port ignores is never offered.
 
+### 5.1 Skins - the owner, 2026-09-30
+
+* **S1. A skin replaces ALL of a screen's classic assets.** Not element by
+  element: a skinned screen draws nothing of the classic skin. A skin that
+  shows less (no score, no combo) is a stripped-down variant, the author's
+  choice - the port does not check what a skin keeps. So the port sends
+  EVERYTHING a classic screen shows, as data, and the skin decides what to
+  draw of it (the classic manifests are the inventory).
+* **S2. EZ2SKIN fully replaces ez2edit for skins.** ez2edit stays the
+  classic / OG skin editor (clips, manifests, text plates, the composer).
+* **S3. Scenes eventually replace the `.pvi` note skins.**
+* **S4. The cabinet is not the gate.** A heavy scene is never refused: the
+  frame budget governor's fallback at run time is enough, and the editor
+  warns (the cabinet's GPU can be upgraded).
+* **P1. Sounds come with the skin**: a skin supplies the files, the port
+  keeps playing them on its own events. Scenes stay silent.
+* **P2. The test menu is never skinned** - it is the operator's screen.
+* **P3. Credits and coins are data like the rest**: a skin that leaves
+  them out is a stripped-down variant (S1), even in coin mode.
+* **P4. `[scene.skin]` is its own role**, not `[scene.background]` with a
+  flag; a manifest with both uses the skin.
+* **EZ2SKIN is desktop only** (2026-10-01): no web or phone build.
+
+What does not change (section 5 above): the game's logic, timing and
+rules stay in C and the port computes every position and moment - a skin
+only draws; a skin never carries the game's words, it shows the ones the
+port sends; faithful mode never loads a skin; the port stays C-only to
+build, the library is optional, and a screen with no skin (or one that
+fails) is the classic screen.

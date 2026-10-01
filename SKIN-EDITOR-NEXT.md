@@ -1,6 +1,6 @@
 # EZ2SKIN as a full skin editor - the next roadmap
 
-Where SKIN-EDITOR-ROADMAP.md (A-E done 2026-10-01) leaves off. That
+Where SKIN-EDITOR-ROADMAP.md (A-E done 2026-10-01, removed: DONE-ROADMAPS.md) leaves off. That
 roadmap made every screen skinnable, imported the classic screens and the
 `.pvi` play field, and gave EZ2SKIN an EZ2PORT window that saves a theme
 the port plays. What is left: an author cannot yet try a skin's game
@@ -108,7 +108,7 @@ button for each channel. The gaps:
   box (inspector.rs, "Wheel, Categories, Tiers, Ranking, Letters, Lanes
   ..."). Offer the names the game sends: `ez_game::field::list` / `is_list`
   plus the menu lists, each with its item values described from the
-  SKIN-INVENTORY table. A misspelled stream draws nothing, silently.
+  lists table (MODDING.md 2.9). A misspelled stream draws nothing, silently.
 * **F3. Recordings shipped with EZ2SKIN.** To make a recording today, an
   author must run the port with `EZ2_SCENE_RECORD`. Ship one short
   recording per screen, plus a 1P and a 2P play run, beside the examples,
@@ -175,7 +175,7 @@ SpecialNote, PuzzleNote, ComboEffect, PlayerSide and AudienceRating
 skin. The order for each section:
 1. parse it;
 2. draw it the classic way;
-3. send its data to a skin, with new ABI words appended (SKIN-INVENTORY);
+3. send its data to a skin, with new ABI words appended (MODDING.md 2.9's lists);
 4. import it (G).
 
 PARKED (owner N1, 2026-10-01): no chart the port plays uses special

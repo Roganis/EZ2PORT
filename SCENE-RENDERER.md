@@ -23,7 +23,7 @@ existing plugin pipe is not this seam) and EZ2EDIT-ROADMAP.md step 7b
 | 5. authoring: game preview inside EZ2DEMOSCENE | DONE 2026-09-30: recorded runs (`EZ2_SCENE_RECORD`, every screen) played back in EZ2SKIN's editor, screen by screen; ez2edit's composer adds a theme's scene and its live screen draws it behind the running screen |
 
 What comes next - skins that ARE the screens, authored end to end in
-EZ2SKIN - is SKIN-EDITOR-ROADMAP.md.
+EZ2SKIN - was SKIN-EDITOR-ROADMAP.md (finished: DONE-ROADMAPS.md).
 
 ## Why (the owner, 2026-09-30)
 
