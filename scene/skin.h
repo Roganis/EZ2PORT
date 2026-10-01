@@ -175,7 +175,9 @@ void ez2_skin_on_combo(ez2_skin *s, long combo);
  * then the asset root, `.bmp` as `.abm` first). */
 typedef enum ez2_skin_part {
     EZ2_SKIN_SCORE_FONT, EZ2_SKIN_MAX_COMBO_FONT, EZ2_SKIN_COMBO_FONT,
-    EZ2_SKIN_BOMB, EZ2_SKIN_GAUGE_BACK, EZ2_SKIN_GAUGE_FILL, EZ2_SKIN_MEASURE
+    EZ2_SKIN_BOMB, EZ2_SKIN_GAUGE_BACK, EZ2_SKIN_GAUGE_FILL, EZ2_SKIN_MEASURE,
+    EZ2_SKIN_TARGET,                    /* the target bar's frames, by the beat */
+    EZ2_SKIN_PRESS_BAR                  /* a track's press beam (i = the track) */
 } ez2_skin_part;
 struct EzTexture;
 struct ez2_bga_clip;
@@ -183,6 +185,17 @@ struct EzTexture   *ez2_skin_part_texture(const ez2_skin *s, ez2_skin_part part,
 struct ez2_bga_clip *ez2_skin_judge_clip(const ez2_skin *s, ez2_judgement j);
 struct ez2_bga_clip *ez2_skin_combo_clip(const ez2_skin *s, int digits);
 int ez2_skin_resolve(const ez2_skin *s, const char *ref, char *out, size_t n);
+/* The target bar's sway now, design pixels (0 for a skin with no bar):
+ * what the bar and the bombs' row move by. */
+float ez2_skin_target_sway(const ez2_skin *s);
+/* The target bar where it rests (its .pvi Coord, no sway): 1 and its x, y
+ * and whether it is drawn 5/6 (else additive 2/2) when the bar is a
+ * picture; 0 when the skin draws none or a plain rectangle. And the bed
+ * without it, for the importer to draw the bar on its own. */
+int  ez2_skin_target_rest(const ez2_skin *s, float *x, float *y, int *alpha_blend);
+void ez2_skin_omit_target(ez2_skin *s, int omit);
+/* How many beat frames a lane's notes cycle through (1 when they do not). */
+int  ez2_skin_note_frames(const ez2_skin *s, int lane);
 
 #ifdef __cplusplus
 }

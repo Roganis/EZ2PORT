@@ -146,6 +146,13 @@ enum {                              /* set_signal: values, 0..1 unless said */
     EZS_SIG_MAX_COMBO   = 8,
     EZS_SIG_CLEARED     = 9,        /* 1 once the stage is cleared */
     EZS_SIG_SEATED      = 10,       /* 1 once the player is in (the title's START) */
+    /* appended (SKIN-EDITOR-NEXT.md G4, G9) */
+    EZS_SIG_TIMING      = 11,       /* the last judged press: 1 early (FAST), 0
+                                       late or on time (SLOW) - a COOL's plate */
+    EZS_SIG_TARGET_SWAY = 12,       /* the target bar's sway, design pixels
+                                       (-2..2); the bombs' row moves with it */
+    EZS_SIG_NOTE_STYLE  = 13,       /* the player's own note skin, 0..11 (G1:
+                                       a skin's notes in each style) */
     EZS_SIG_LANE_1      = 16,       /* .. EZS_SIG_LANE_1 + 9: lane held, 0/1,
                                        numbered within the player's side */
     EZS_SIG_LANES       = 10
