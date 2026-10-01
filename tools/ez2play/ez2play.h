@@ -828,6 +828,10 @@ int  transition_fade(int level);
  * (`*held` counts it, start it at 0). The game's own with no scene. */
 int  transition_frames(int leaving, int game_frames);
 int  transition_hold_frames(void);
+/* A theme's way between screens draws this screen's fades: the theme sets
+ * the pace, and a screen's own wait between its fade and the next screen
+ * (the mode select's mode intro) is not kept (the owner, 2026-10-02). */
+int  transition_paced(void);
 int  transition_step(int leaving, int game_step);
 int  transition_gone(int level, int *held);
 void fade_reset(Fade *f);
@@ -917,6 +921,14 @@ void        menu_scene_close(menu_scene *m);
 void        menu_scene_signal(menu_scene *m, unsigned id, float value);
 void        menu_scene_text(menu_scene *m, unsigned id, const char *utf8);
 ez2_scene  *menu_scene_raw(menu_scene *m);
+/* Every scene the theme's screens name, opened, drawn once off screen and
+ * closed, at boot (screens.c): their first frames' work done before the
+ * game runs. The mode select's words for mode m, for its warm-up
+ * (title.c): every name at m = 0, the shown mode's always. */
+void        scene_warm_theme(void);
+int         screen_has_skin(const char *file);
+int         screen_paced_out(const char *file);
+void        mode_scene_warm_words(ez2_scene *sc, int m);
 /* A SKIN (SKIN-EDITOR-ROADMAP.md A1): _skin_open opens the spec's
  * [scene.skin] when there is one (and settings allow scenes), else its
  * [scene.background] as menu_scene_open does. menu_skin_draw draws a skin

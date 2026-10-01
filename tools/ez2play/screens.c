@@ -1087,6 +1087,101 @@ menu_scene *menu_scene_open(const struct ez2_screen_spec *spec, const char *role
     return m;
 }
 
+/* A screen the theme skins: its manifest (the theme's over the port's)
+ * names a [scene.skin]. */
+int screen_has_skin(const char *file)
+{
+    ez2_screen_spec *spec = (ez2_screen_spec *)calloc(1, sizeof *spec);
+    int has;
+
+    if (!spec)
+        return 0;
+    has = screen_spec_for(file, spec) && ez2_screen_scene_get(spec, "skin") != 0;
+    free(spec);
+    return has;
+}
+
+/* THE THEME'S PACE BETWEEN SCREENS (the owner, 2026-10-02: the way from
+ * one screen to the next is the theme's transition and the loading, never
+ * a wait the classic screens kept). With a theme's way between screens, a
+ * classic in-between screen that only holds its art on a timer - the mode
+ * intro between stages, the ranking's interlude, the song's eyecatch - is
+ * not run, unless the theme skins it (`file`: its manifest; 0 = none can). */
+int screen_paced_out(const char *file)
+{
+    return transition_paced() && !(file && screen_has_skin(file));
+}
+
+/* WARM THE THEME'S SCENES (the owner, 2026-10-02: a way between screens
+ * must not stall). The first time the scene library draws a project it
+ * builds the GPU pipelines the project uses and bakes its logos - a fifth
+ * of a second for a menu, more for a title - and the game stood still for
+ * it at the start of every screen's arrival, the gap's picture frozen. At
+ * boot, every scene the theme's screens name is opened, drawn once off
+ * screen at the size the screen opens it, and closed: the library keeps
+ * what it built (one renderer for every scene; logo bakes within a memory
+ * budget), so the screens open on a frame's work. The mode select's is
+ * drawn once per mode with the plates' names (its logos show the game's
+ * words). EZ2_SCENE_WARM=0 skips it. */
+void scene_warm_theme(void)
+{
+    static const char *const files[] = {
+        "title.ini", "modeselect.ini", "select.ini", "result.ini", "ranking.ini",
+        "play.ini", "transition.ini"
+    };
+    const char *env = getenv("EZ2_SCENES"), *warm = getenv("EZ2_SCENE_WARM");
+    ez2_screen_spec *spec;
+    double t0 = ezTimeMsF();
+    int f, i, n = 0, cw = SCREEN_W, ch = SCREEN_H;
+
+    if (ez2_faithful() || !(g_cfg.scenes || (env && env[0] && env[0] != '0')) ||
+        (warm && warm[0] == '0'))
+        return;
+    spec = (ez2_screen_spec *)calloc(1, sizeof *spec);
+    if (!spec)
+        return;
+    ezGetCanvas(&cw, &ch);
+    ezBeginFrame();
+    for (f = 0; f < (int)(sizeof files / sizeof files[0]); f++) {
+        int mode_select = strcmp(files[f], "modeselect.ini") == 0;
+
+        memset(spec, 0, sizeof *spec);
+        if (!screen_spec_for(files[f], spec))
+            continue;
+        for (i = 0; i < spec->nscene; i++) {
+            char path[512];
+            ez2_scene *sc;
+            EzsClock ck;
+            int m, last;
+
+            if (!ez2_screen_scene_file(spec, spec->scene[i].role, path, sizeof path))
+                continue;
+            sc = ez2_scene_open(path, cw * 2, ch * 2);
+            if (!sc)
+                continue;
+            memset(&ck, 0, sizeof ck);
+            ck.song_ms = -1.0;
+            last = mode_select && strcmp(spec->scene[i].role, "skin") == 0 ? EZ2_MODE_CV2 : 0;
+            /* the way between screens draws mixed with a screen */
+            if (strcmp(files[f], "transition.ini") == 0)
+                ez2_scene_transition(sc, "", 0.5f, 1);
+            for (m = 0; m <= last; m++) {
+                if (last)
+                    mode_scene_warm_words(sc, m);
+                ez2_scene_draw(sc, &ck, 0.0f, 0.0f, (float)cw, (float)ch);
+            }
+            ez2_scene_close(sc);
+            n++;
+        }
+    }
+    free(spec);
+    fill_screen(0xff000000);
+    ezEndFrame();
+    ezPresent();
+    if (n)
+        ezLogf("scene: %d theme scenes warmed in %.0f ms\n", n, ezTimeMsF() - t0);
+}
+
 /* What every screen shows the same way: the credit plate (P3 - credits and
  * coins are data like the rest; a skin that leaves them out is a
  * stripped-down variant), and a coin landing. */

@@ -28,6 +28,11 @@
  * gives none), drawn over the screen: its logic runs from its first frame
  * as before.
  *
+ * BETWEEN SCREENS, ONLY LOADING (the owner, 2026-10-02, MODDING.md T2):
+ * while a theme sets the pace (transition_paced), the classic waits that
+ * hold art on a timer between screens are not kept - screen_paced_out
+ * (screens.c) says which screen skips its own.
+ *
  * Never in faithful mode, never on the test menu, only with theme scenes on
  * (Scenes = on, EZ2_SCENES=1). A scene that fails, or a library too old to
  * know screen transitions, leaves the black fades.
@@ -84,6 +89,11 @@ int transition_frames(int leaving, int game_frames)
         return game_frames;             /* no scene, or a screen with no such fade */
     f = leaving ? T.out_frames : T.in_frames;
     return f > 0 ? f : game_frames;
+}
+
+int transition_paced(void)
+{
+    return T.scene != 0;
 }
 
 int transition_hold_frames(void)
