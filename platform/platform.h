@@ -925,6 +925,11 @@ void ezSetAssetRoot(const char *root);
  * assumes, a developer running out of a build tree is unaffected. */
 int  ezAssetRootHere(char *out, int outSize);
 
+/* The executable's own directory, with no probe: what "beside the executable"
+ * means for a file the port ships next to itself (the scene library). Forward
+ * slashes, no trailing separator. Returns 1, or 0 and an empty string. */
+int  ezExeDir(char *out, int outSize);
+
 /* Case-insensitive, backslash-tolerant resolution over the asset tree: the
  * game hard-codes paths like "system\\TestMode\\Grid.bmp" - and mixes the case
  * of the very same directory between call sites ("System\\PatchNote\\..." and

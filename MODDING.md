@@ -92,7 +92,10 @@ root, asked first by `ez2_vfs_resolve` for any path under the root whose
 extension is a theme's to replace (decision 1's list), and walked by the
 platform's texture and movie lookups with the pack's `.dds` / `.abm`
 spellings per theme. `--theme DIR`, `Themes = a,b` in settings.ini
-(`<config>/themes/<name>`), the HD pack appended last; nothing registered
+(`<config>/themes/<name>`; the TEST MENU's port settings page switches it
+with its THEME row - NONE, any one theme folder, or the chain the file
+already names - and the next screen draws it, no restart), the HD pack
+appended last; nothing registered
 in faithful mode; `EZ2_TRACE_THEME=1` logs every redirect;
 tests/test_theme.c. A theme may carry a clip as `NAME.str.json` /
 `NAME.scr.json` where the game has `NAME.str` / `NAME.scr`: the theme walk
@@ -608,7 +611,8 @@ Numbered as they were asked.
    become the resolver's first layer rather than a special case.
 6. **Themes live in `themes/` beside the port's `songs/` folder** - under
    `$XDG_CONFIG_HOME/ez2port/` (ez2/portcfg.h), one folder per theme,
-   enabled and ordered from `settings.ini`.
+   enabled and ordered from `settings.ini` - or picked on the TEST MENU's
+   port settings page (THEME), which writes the same line.
 7. **Four screens stay in C**: song select (and CV2's own select), result,
    name entry, test menu. Their logic is the game. A theme still replaces
    their art, layout, clips and sounds through the overlay; it cannot add

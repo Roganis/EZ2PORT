@@ -35,6 +35,11 @@ static void flow_load(void)
         }
 }
 
+void flow_reload(void)
+{
+    g_loaded = 0;
+}
+
 void flow_new_credit(void)
 {
     flow_load();

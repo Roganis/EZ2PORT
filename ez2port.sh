@@ -77,6 +77,15 @@ if [ -n "$STALE" ]; then
         notify-send "EZ2PORT" "the binary is out of date - rebuild build/"
 fi
 
+# A theme's scenes and skins are drawn by EZ2SKIN's library, looked for
+# beside the binary. A development tree has none there, but the sibling
+# EZ2SKIN checkout builds one - without it every skinned screen silently
+# falls back to the classic art.
+if [ -z "${EZ2_EMBED_LIB:-}" ] && [ ! -e "$HERE/build/libez2embed.so" ] &&
+   [ -f "$HERE/../ez2skin/target/release/libez2embed.so" ]; then
+    export EZ2_EMBED_LIB="$(cd "$HERE/../ez2skin/target/release" && pwd)/libez2embed.so"
+fi
+
 # --save is what the cabinet does: finishing a chart writes its top five,
 # and a placing session gets the name-entry screen. It touches only the
 # rank_*.bin files beside the sounds.

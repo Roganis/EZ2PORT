@@ -157,12 +157,15 @@ static int has_child_ci(const char *dir, const char *name)
     return fc.hit;
 }
 
-int ezAssetRootHere(char *out, int outSize)
+int ezExeDir(char *out, int outSize)
 {
     const char *base = SDL_GetBasePath();
     size_t n;
 
-    if (out == 0 || outSize <= 0 || base == 0)
+    if (out == 0 || outSize <= 0)
+        return 0;
+    out[0] = 0;
+    if (base == 0)
         return 0;
 
     n = SDL_strlen(base);
@@ -184,7 +187,13 @@ int ezAssetRootHere(char *out, int outSize)
             if (*q == '\\')
                 *q = '/';
     }
+    return 1;
+}
 
+int ezAssetRootHere(char *out, int outSize)
+{
+    if (!ezExeDir(out, outSize))
+        return 0;
     if (!has_child_ci(out, "sound") || !has_child_ci(out, "system")) {
         out[0] = 0;
         return 0;
