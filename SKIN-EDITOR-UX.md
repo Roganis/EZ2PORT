@@ -143,7 +143,9 @@ code.
 
 ## U5. Game vocabulary panel
 
-* **Change**: the ▶ Game page lists what the target screen sends:
+* **Change**: a window, **📖 What the game sends** (opened from the
+  ▶ Game page and the top bar, so it stays up beside a layer's
+  sliders), lists what the target screen sends:
   - values, with their live number from the recording or the hand
     sliders;
   - hits, flashing as they fire;

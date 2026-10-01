@@ -467,7 +467,15 @@ mode select, song select, the play screen, result, ranking board and name
 entry. Faithful mode, `Scenes = off`, no library or a skin that fails all
 give the classic screen.
 
-**Making one - all in EZ2SKIN** (its EZ2PORT window and "+ Add"):
+**Making one - all in EZ2SKIN** (SKIN-EDITOR-UX.md): Presets → **🎮 Skin
+for EZ2PORT** starts one - a theme, a screen, the role, and the classic
+screen, Fit's panel, an example or nothing to start from. The project then
+names its theme screen: Ctrl+S saves it there, it opens on its Screen page
+playing the screen's recorded run, ▶ Try in game plays it, ⚠ in the top bar
+lists what it asks that the game never sends, 📖 lists what the game sends
+(drag a channel onto a value to link it), plates are dragged on the picture
+in design pixels and Onion holds it against the classic screen. The steps
+below are the same work through the EZ2PORT window and "+ Add":
 
 1. **Start from the classic.** "Import the classic screen" runs
    `ez2play --export-skin SCREEN` and opens the result: every role of the
