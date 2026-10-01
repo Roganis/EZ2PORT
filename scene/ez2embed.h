@@ -98,7 +98,7 @@ typedef struct EzsApi {
     void      (*set_text)(EzsScene *, uint32_t id, const char *utf8);
     /* appended (SKIN-EDITOR-ROADMAP.md A2): a word by NAME, `{name}` in the
      * scene's text - a screen's own plates (`text.<role>`) and the words
-     * of the screen inventory (SKIN-INVENTORY.md) */
+     * of the screen inventory (SKIN-INVENTORY in SKIN-EDITOR-ROADMAP.md) */
     void      (*set_word)(EzsScene *, const char *name, const char *utf8);
     /* appended (A3): a picture for the scene's `slot` (a plate showing a
      * game picture): the port's GL_RGBA8 texture, w x h, copied on the GPU
