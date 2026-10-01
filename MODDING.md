@@ -635,6 +635,42 @@ on some screens) stays on top, as over the black.
   `transition`; the MCP's `save_to_theme` takes `screen: "transition"`
   and `render_frame`'s `game.transition` previews one moment.
 
+### 2.11 The control deck   [LANDED 2026-10-01 - tools/ez2play/deck.c, EZ2SKIN]
+
+A skin replaces a screen's whole picture (S1), and with it every hint the
+classic art gave about which button does what - FX1 turning the mode
+select's tab, the blue keys stepping the difficulty. So every skinned
+screen tells its scene, each frame, what the cabinet's controls are doing
+and what they DO there now, and a skin can draw the deck with live hints:
+
+* **Held**, 0/1: `Deck key 1` .. `Deck key 7`, `Deck pedal`, `Deck start`;
+  `Deck turntable` (its spin: 1, -1, 0) and `Deck turn` (its position in
+  turns, for a disc's rotation - an analog platter's own movement, read
+  without taking the menus' deltas); the effector row `Deck FX 1` ..
+  `Deck FX 4`. Player two's side as `P2 Deck …`; the effector is shared.
+  A lone player seated at 2P is shown on the right-hand panel.
+* **Does**, an action number (`EZS_ACT_*` in scene/ez2embed.h; EZ2SKIN's
+  `ez_game::DECK_ACTIONS`): `Deck key 1 does` .. `Deck start does`,
+  `Deck FX 1 does` .. - 0 nothing, 1 select, 2 back, 3 move, 6 page, 7
+  options, 8 difficulty, 11 category, 12 start, 14 join, 15 letter, 16
+  delete, 17 play, 19 change, 20 ranking, 21 style ... Each screen states
+  it where its input is read (title: START with a credit; mode select:
+  turntable / white keys / FX1 tab / the other START joins; song select:
+  the wheel, the option layer (FX2-4 only where a row exists), the
+  difficulty page, CV2Mix; result: the white keys after tick 158; name
+  entry; the clip screens' `press=`; play: the effector by mode family).
+  The 2P option panel gesture and the radio channel select (no scene) are
+  not described.
+* **Words**: the same in English, `{deck.key1}` .. `{deck.start}`,
+  `{deck.p2.key1}` .., `{deck.fx1}` .. (empty for nothing) - for a skin
+  that keeps the port's words; a theme in another language labels the
+  numbers its own way (a sprite strip with a cell per action at `frame` =
+  the value, as Nuit de lune does).
+
+EZ2SKIN's game kit "Control deck" lays one out at the foot of a 640 x 480
+screen in plain plates to restyle. Presentation only: the deck reads the
+polled input, never an event, so no screen's input changes.
+
 ## 3. What else the port's own tools make interesting
 
 * **A skin editor.** `.pvi` is already parsed (`ez2/pvi.c`, `scene/skin.c`);

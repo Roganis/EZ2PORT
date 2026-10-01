@@ -4433,6 +4433,35 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             /* the credit plate the stage shows too */
             ez2_scene_signal(scene, EZS_SIG_CREDIT_SHOWN, 1.0f);
             scene_credit_feed(scene, &scene_coins);
+            {
+                /* THE DECK (the input loop's arms): keys, turntable and
+                 * pedal play; the effector boosts and sets the speed, or is
+                 * lanes in the 7- and 14-key families; START only modifies */
+                ez2_mode em = ez2_mode_from_name(gds_mode);
+                int is37 = em == EZ2_MODE_7STREET || em == EZ2_MODE_RADIO;
+                int is59 = em == EZ2_MODE_SPACE || em == EZ2_MODE_14RADIO;
+                DeckHints dh;
+                int side, k;
+
+                deck_hints_clear(&dh);
+                for (side = 0; side < (duo ? 2 : 1); side++) {
+                    deck_hints_keys(&dh, side, DECK_KEY1, DECK_KEY1 + 4, EZS_ACT_PLAY);
+                    dh.side[side][DECK_TT] = dh.side[side][DECK_PEDAL] = EZS_ACT_PLAY;
+                }
+                if (is59) {
+                    for (k = 0; k < 4; k++)
+                        dh.fx[k] = EZS_ACT_PLAY;
+                } else if (is37) {
+                    dh.fx[0] = dh.fx[1] = EZS_ACT_PLAY;
+                    if (duo)
+                        dh.fx[2] = dh.fx[3] = EZS_ACT_PLAY;
+                } else {
+                    dh.fx[0] = dh.fx[1] = EZS_ACT_EFFECT;
+                    dh.fx[2] = EZS_ACT_SPEED_DOWN;
+                    dh.fx[3] = EZS_ACT_SPEED_UP;
+                }
+                scene_deck_feed(scene, &dh);
+            }
             /* the BGA as a picture, when the skin shows it: drawn by the
              * port's own BGA engine into a texture the size of the canvas */
             if (skin_play && bga && ez2_scene_wants_image(scene, "bga")) {
@@ -4884,6 +4913,7 @@ play_skinned:
 
     if (bga)
         ez2_bga_close(bga);
+    deck_forget(scene);
     ez2_scene_close(scene);
     g_scene_field = 0;
     fx_free(&fx);

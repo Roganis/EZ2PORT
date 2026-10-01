@@ -634,6 +634,22 @@ int run_name_entry(const char *root, const char *mode_name,
             if (menu_scene_is_skin(msc))
                 menu_scene_movie(msc, "movie.system/ranking/bg/vranking_bg.spv", bgvid,
                                  frames / 60.0);
+            {
+                /* THE DECK (the arms below): the turntable picks a letter, a
+                 * white key types it, a blue one rubs one out, START takes
+                 * the name - once the entry is up and until it leaves */
+                DeckHints dh;
+                unsigned char *c = dh.side[0];
+
+                deck_hints_clear(&dh);
+                if (entry_fl >= RANK_FADE_IN && fd.leave_at < 0) {
+                    c[DECK_TT] = EZS_ACT_MOVE;
+                    c[DECK_KEY1] = c[DECK_KEY1 + 2] = c[DECK_KEY1 + 4] = EZS_ACT_LETTER;
+                    c[DECK_KEY1 + 1] = c[DECK_KEY1 + 3] = EZS_ACT_DELETE;
+                    c[DECK_START] = EZS_ACT_DECIDE;
+                }
+                menu_scene_deck(msc, &dh);
+            }
         }
         ezBeginFrame();
         fill_screen(0xff101018);

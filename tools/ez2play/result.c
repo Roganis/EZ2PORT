@@ -761,6 +761,20 @@ int run_result(const PlayResult *r, const char *player,
                 menu_scene_event(msc, EZS_HIT_BONUS_PAID);
             if (menu_scene_is_skin(msc))
                 menu_scene_movie(msc, "movie.system/result/bg/result_bg.spv", bgvid, frames / 60.0);
+            {
+                /* THE DECK (the arm below): a white key of either panel goes
+                 * on - two players through the banner first - from tick
+                 * 0x9e until the screen leaves */
+                DeckHints dh;
+                int side, on = frames >= 0x9e && fd.leave_at < 0 &&
+                               (!duo || battle_from < 0 || frames - battle_from >= 0x3c);
+
+                deck_hints_clear(&dh);
+                for (side = 0; on && side < 2; side++)
+                    dh.side[side][DECK_KEY1] = dh.side[side][DECK_KEY1 + 2] =
+                        dh.side[side][DECK_KEY1 + 4] = EZS_ACT_NEXT;
+                menu_scene_deck(msc, &dh);
+            }
         }
         ezBeginFrame();
         fill_screen(0xff101018);
