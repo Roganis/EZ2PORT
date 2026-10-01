@@ -429,8 +429,8 @@ title, level, mode and tier as `{title}`-style words, the result's grade
 and score - through the channels named in SCENE-RENDERER.md.
 
 * **Players see it with `Scenes = on`** in settings.ini (default off;
-  `--scenes on` for one run - the TEST MENU's settings page does not offer
-  it yet) and the
+  `--scenes on` for one run; THEME SCENES on the TEST MENU's port
+  settings page) and the
   scene library beside the executable (`libez2embed.so` /
   `ez2embed.dll`, EZ2SKIN's `ez_embed`). Without either, or in faithful
   mode, the screen draws its own background as it always did. The ranking
@@ -447,6 +447,64 @@ and score - through the channels named in SCENE-RENDERER.md.
   behind the running screen - the port's own screen, in the editor - and
   replays to the same picture at the same frame. The composer's theme
   shots and live screen ask for scenes whatever settings.ini says.
+
+### 2.9 A skin: the whole screen as a scene   [LANDED 2026-10-01 - SKIN-EDITOR-ROADMAP.md]
+
+`[scene.skin]` is the other role a theme adds: the scene IS the screen.
+The classic screen draws nothing of its own - none of its art (decision
+S1) - and the port only plays the game and tells the scene everything
+the classic screen would have shown. A skin that leaves something out is
+a stripped-down variant, the author's choice.
+
+    ; themes/<theme>/screens/play.ini
+    [scene.skin]                    ; every mode
+    path = scenes/stage.ez2pack
+    [scene.skin.7StreetMix.2p]      ; one mode, two players - the most particular wins
+    path = scenes/stage-7k-2p.ez2pack
+
+Every screen takes one but the test menu (P2): the clip screens, title,
+mode select, song select, the play screen, result, ranking board and name
+entry. Faithful mode, `Scenes = off`, no library or a skin that fails all
+give the classic screen.
+
+**Making one - all in EZ2SKIN** (its EZ2PORT window and "+ Add"):
+
+1. **Start from the classic.** "Import the classic screen" runs
+   `ez2play --export-skin SCREEN` and opens the result: every role of the
+   screen as a layer at its place, linked to what drives it, pixel for
+   pixel the classic screen (the play screen comes from the mode's
+   `.pvi`). Restyle or strip from there - or start from nothing and add
+   **game kits** (combo counter, judgement pops, gauge, score, song-wheel
+   entry, key row, 3D highway).
+2. **What it can show** is EZ2SKIN's game vocabulary - values (`Combo
+   count`, `Gauge`, `Score`, the menu's `Menu item`, `Credits` ...), hits
+   (`Kool`, `Menu decide`, `Coin` ...), words (`{title}`, `{text.<role>}`)
+   and pictures (`slot:bga`, the song's disc and plate) - and the screen's
+   LISTS, a layer drawn per entry: the song wheel, the rankings, the name
+   entry's letters, and on the play screen the lanes (each with its own
+   hits), notes, long notes, measure lines and bursts
+   (SKIN-EDITOR-ROADMAP.md's SKIN-INVENTORY). Plates draw the game's 2D
+   art exactly as the port does, in its 640 x 480 design space.
+3. **Save it into a theme**: pick or make the theme, the screen and the
+   role, "Save the scene here" - the scene and every picture it shows go
+   in as `scenes/<name>.ez2pack` and the screen's manifest copy points at
+   it. "Played by the game" puts the theme on settings.ini's play list.
+4. **Sounds** come with the skin (P1): the window lists the screen's sound
+   roles; a WAV given to one is copied into the theme's `sounds/` and
+   played on the port's own event, at the port's moment.
+5. **Try it**: "Try it in the game" runs ez2play with the theme alone and
+   scenes on, at that screen. While it runs, saving the scene again
+   reloads it in the game (live reload).
+6. **Mind the budget**: "Port budget" measures the scene where the port
+   draws it and says whether it fits a 60 / 120 / 144 / 240 Hz display.
+   Nothing is refused - over budget the port drops the scene to half
+   size, then half rate, then the classic screen, by itself.
+7. **Pass it around** with "Export zip"; "Import zip" takes one in.
+
+A skin never carries the game's words (rule 8) - it shows the ones the
+port sends - and never decides anything: positions, timing and judgement
+stay the port's. A scene from a newer EZ2SKIN than the port's library is
+refused by name, and the classic screen plays.
 
 ## 3. What else the port's own tools make interesting
 
