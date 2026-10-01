@@ -1133,6 +1133,16 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     static const int kPageHi2[4]   = { 2, 3, 7, 11 };
     const int *pgSeed, *pgLo, *pgHi;
     int npages;
+    /* WHO MAY JOIN, AND WHERE (the owner, 2026-10-01): player two joins
+     * only while the cursor is on a mode two players can play - the
+     * two-player graph's ranges above - and stays on it. The original lets
+     * a START join on any mode and throws the cursor back to 5KeyMix
+     * (modeselectupdate2.cpp:163-183); faithful mode keeps that. */
+#define MODE_SEATS_TWO(m) (((m) >= kPageLo2[0] && (m) <= kPageHi2[0]) || \
+                           ((m) >= kPageLo2[1] && (m) <= kPageHi2[1]) || \
+                           ((m) >= kPageLo2[2] && (m) <= kPageHi2[2]) || \
+                           ((m) >= kPageLo2[3] && (m) <= kPageHi2[3]))
+#define JOIN_HERE(m) (ez2_faithful() ? (m) <= 6 : MODE_SEATS_TWO(m))
     /* WHERE THE PLATES GO, from ModeSelectDirector::update @0x4491b0
      * (matched, ../../src/modeselectupdate.cpp). The basic, casual and
      * special pages are a vertical STACK at x = ease + 64; stco and course
@@ -1399,7 +1409,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             menu_scene_signal(msc, EZS_SIG_SEATED, 1.0f);
             menu_scene_signal(msc, EZS_SIG_P2 + EZS_SIG_SEATED, g_p2_join ? 1.0f : 0.0f);
             /* the invitation to the other side: one seated, modes 0..6 */
-            menu_scene_signal(msc, EZS_SIG_JOIN_OPEN, !g_p2_join && cur <= 6 ? 1.0f : 0.0f);
+            menu_scene_signal(msc, EZS_SIG_JOIN_OPEN, !g_p2_join && JOIN_HERE(cur) ? 1.0f : 0.0f);
             menu_scene_signal(msc, EZS_SIG_LEAVING, holding ? 2.0f : go ? 1.0f : 0.0f);
             menu_scene_signal(msc, EZS_SIG_CREDIT_SHOWN, 1.0f);
             menu_scene_text(msc, EZS_TEXT_MODE, ez2_mode_name((ez2_mode)cur));
@@ -1421,7 +1431,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                             dh.side[side][DECK_KEY1 + 4] = EZS_ACT_DECIDE;
                     }
                     dh.fx[0] = EZS_ACT_PAGE;
-                    if (!g_p2_join && ez2_credit_enough(&g_credit))
+                    if (!g_p2_join && JOIN_HERE(cur) && ez2_credit_enough(&g_credit))
                         dh.side[1][DECK_START] = EZS_ACT_JOIN;
                 }
                 menu_scene_deck(msc, &dh);
@@ -1539,7 +1549,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
            which is where the original tests `f18 >= 0 && f18 <= 6`. */
         /* `countListA() == 1` on the prompt's arm: it is the invitation to
            the OTHER side, so it goes once both are in. */
-        if (!g_p2_join && cur <= 6) {
+        if (!g_p2_join && JOIN_HERE(cur)) {
             ez2_bga_clip *pr = ez2_credit_enough(&g_credit) ? prompt
                                                              : prompt_coin;
 
@@ -1758,7 +1768,8 @@ mode_skinned:
              * plays no sound itself; the wheel's own blip fires from the
              * cursor change. */
             case EZ_IN_P2_START:
-                if (g_p2_join || !ez2_credit_consume(&g_credit))
+                if (g_p2_join || (!ez2_faithful() && !MODE_SEATS_TWO(cur)) ||
+                    !ez2_credit_consume(&g_credit))
                     break;
                 g_p2_join = 1;
                 /* Both seats taken: no more bank swap (the title's join
@@ -1767,8 +1778,16 @@ mode_skinned:
                 ezInputSeat(0);
                 prev_page = page;
                 glow_frame = 0;
-                page = 0;
-                cur = kPageSeed[0];   /* page 0 seeds 0 on both graphs */
+                if (ez2_faithful()) {
+                    page = 0;
+                    cur = kPageSeed[0];   /* page 0 seeds 0 on both graphs */
+                } else {
+                    /* the mode stays; the page is its own on the two-player
+                     * graph (Street sits on both the first two: the first) */
+                    for (page = 0; page < 3 && !(cur >= kPageLo2[page] &&
+                                                 cur <= kPageHi2[page]); page++)
+                        ;
+                }
                 if (snd_move) {
                     ezSoundStop(snd_move);
                     ezSoundPlay(snd_move, 0);

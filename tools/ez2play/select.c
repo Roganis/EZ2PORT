@@ -2617,6 +2617,50 @@ void select_rank_table_draw(const char *root, const char *mode_name,
     draw_rank_table(&cst, x, y, dx, bright, 8, 0, 1);
 }
 
+/* THE CATEGORY TABS' WORDS, for a skin that letters them itself: the
+ * game's 47 Sortimage plates (category_01..47.abm) say only these, and
+ * nothing in the code names them. A user bank is its categories.ini label. */
+static const char *const k_cat_words[EZ2_SONGDB_CATEGORIES] = {
+    "HOT", "NEW", "ALL", "1st", "S/E", "2nd", "3rd", "4th", "PLT", "6th",
+    "7th", "1.5-2.0", "CV", "3s-BE", "AEIC", "EC", "EV", "NT", "TT", "LV1",
+    "LV2", "LV3", "LV4", "LV5", "LV6", "LV7", "LV8", "LV9", "LV10", "LV11",
+    "LV12", "LV13", "LV14", "LV15", "LV16", "LV17", "LV18+", "ABC", "DEF", "GHI",
+    "JKL", "MNO", "PQR", "STU", "VWX", "YZ+", "OTH"
+};
+
+static const char *cat_word(int i)
+{
+    if (i >= 0 && i < EZ2_SONGDB_CATEGORIES)
+        return k_cat_words[i];
+    i -= EZ2_SONGDB_CATEGORIES;
+    if (i >= 0 && i < ez2_usercats_count()) {
+        const char *l = ez2_usercats_label(i);
+
+        return l && l[0] ? l : ez2_usercats_name(i);
+    }
+    return "";
+}
+
+/* THE OPTION LAYER'S WORDS, after the effector's own value plates
+ * (System\SongSelect\Effector\EFFECTOR_*.bmp, songselectctor.cpp): a row's
+ * name, its values in counter order, and how many there are. */
+static const struct {
+    const char *name;
+    int         count;
+    const char *value[12];
+} k_opt_words[EZ2_OPTROW_COUNT] = {
+    { "", 0, { "" } },
+    { "Note order", 11, { "OFF", "RANDOM", "S-RANDOM", "PS", "FR", "M-RANDOM", "H-RANDOM",
+                          "MIRROR", "MIRROR A", "KEY", "SP" } },
+    { "Note skin", 12, { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12" } },
+    { "Fader", 4, { "OFF", "FADE OUT", "FADE IN", "BLINK" } },
+    { "Panel", 4, { "OFF", "REVERSE", "4D", "5D" } },
+    { "Background", 3, { "ON", "BLACK", "OFF" } },
+    { "Auto", 4, { "OFF", "SCRATCH", "PEDAL", "SCRATCH + PEDAL" } },
+    { "Switch", 2, { "OFF", "ON" } },
+    { "4D", 2, { "OFF", "ON" } },
+};
+
 /* THE DECK on the song select (deck.c): what each control does on the
  * wheel, with the option layer up, on the difficulty page and in CV2Mix -
  * the arms of the input switch below, read where they decide. The 2P
@@ -2627,7 +2671,7 @@ static void select_deck(menu_scene *msc, const SelectState *st, const char *mode
     ez2_mode m = ez2_mode_from_name(mode_name);
     int radio = m >= EZ2_MODE_5RADIO && m <= EZ2_MODE_14RADIO;
     DeckHints dh;
-    int side, k;
+    int side, k, pedal = ezInputDown(EZ_IN_PEDAL) || ezInputDown(EZ_IN_P2_PEDAL);
 
     deck_hints_clear(&dh);
     if (!picked) {
@@ -2647,7 +2691,10 @@ static void select_deck(menu_scene *msc, const SelectState *st, const char *mode
                 c[DECK_PEDAL] = EZS_ACT_STYLE;
             } else {                        /* the wheel */
                 c[DECK_TT] = EZS_ACT_MOVE;
-                c[DECK_KEY1] = c[DECK_KEY1 + 2] = c[DECK_KEY1 + 4] = EZS_ACT_DECIDE;
+                /* the page opens only with FX1 and both STARTs up */
+                if (!ezInputDown(EZ_IN_EFFECT1) && !ezInputDown(EZ_IN_START) &&
+                    !ezInputDown(EZ_IN_P2_START))
+                    c[DECK_KEY1] = c[DECK_KEY1 + 2] = c[DECK_KEY1 + 4] = EZS_ACT_DECIDE;
                 c[DECK_KEY1 + 1] = c[DECK_KEY1 + 3] = EZS_ACT_TIER;
             }
         }
@@ -2658,12 +2705,14 @@ static void select_deck(menu_scene *msc, const SelectState *st, const char *mode
             for (k = 0; k < 4; k++)
                 dh.fx[k] = EZS_ACT_CHANGE;
         } else if (phase == 0 && st->opt_page > 0) {
-            dh.fx[0] = EZS_ACT_PAGE;
+            if (!pedal)
+                dh.fx[0] = EZS_ACT_PAGE;
             for (k = 2; k <= 4; k++)
                 if (ez2_select_fx_row(m, st->opt_page, k) != EZ2_OPTROW_NONE)
                     dh.fx[k - 1] = EZS_ACT_CHANGE;
         } else if (phase == 0) {
-            dh.fx[0] = EZS_ACT_OPTIONS;
+            if (!pedal)
+                dh.fx[0] = EZS_ACT_OPTIONS;
             if (!radio)
                 dh.fx[1] = dh.fx[2] = EZS_ACT_CATEGORY;
             dh.fx[3] = EZS_ACT_RANKING;
@@ -2800,12 +2849,50 @@ static void select_scene_feed(menu_scene *m, SelectState *st, const ez2_songdb *
             n++;
         }
         ez2_scene_list(s, "Categories", items, n);
+        for (i = 0; i < n; i++)
+            ez2_scene_item_word(s, "Categories", i, "name", cat_word(items[i].index));
         for (i = 0; i < n; i++) {
             char slotname[48];
 
             snprintf(slotname, sizeof slotname, "Categories.%d", items[i].index);
             if (st->catart[items[i].index] && ez2_scene_wants_image(s, slotname))
                 ez2_scene_image(s, slotname, st->catart[items[i].index]);
+        }
+    }
+    menu_scene_word(m, "category", cat_word(st->cat));
+    /* THE OPTION LAYER'S ROWS, while a page is up: one entry per effector
+     * key that steps something on it (ez2_select_fx_row) - offset the key's
+     * place (FX2 0, FX3 1, FX4 2), values the key (2..4), the option
+     * (ez2_optrow), its value and how many values it has; words its name
+     * and value. Empty while the layer is shut. */
+    if (ez2_scene_wants_list(s, "Options")) {
+        EzsItem items[3];
+        ez2_mode md = ez2_mode_from_name(mode_name);
+        int fx, n = 0;
+
+        for (fx = 2; st->opt_page > 0 && fx <= 4; fx++) {
+            ez2_optrow row = ez2_select_fx_row(md, st->opt_page, fx);
+            int *v = opt_counter(st, row);
+
+            if (row == EZ2_OPTROW_NONE || !v)
+                continue;
+            memset(&items[n], 0, sizeof items[n]);
+            items[n].offset = (float)(fx - 2);
+            items[n].index = (int)row;
+            items[n].value[0] = (float)fx;
+            items[n].value[1] = (float)row;
+            items[n].value[2] = (float)*v;
+            items[n].value[3] = (float)(row == EZ2_OPTROW_PANEL && md == EZ2_MODE_SCRATCH
+                                            ? 2 : k_opt_words[row].count);
+            n++;
+        }
+        ez2_scene_list(s, "Options", items, n);
+        for (fx = 0; fx < n; fx++) {
+            int row = items[fx].index, v = (int)items[fx].value[2];
+
+            ez2_scene_item_word(s, "Options", fx, "name", k_opt_words[row].name);
+            ez2_scene_item_word(s, "Options", fx, "value",
+                                v >= 0 && v < k_opt_words[row].count ? k_opt_words[row].value[v] : "");
         }
     }
     if (cur && ez2_scene_wants_list(s, "Tiers")) {
@@ -3531,8 +3618,9 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
          * effector row and it is on 1P's side, so that layer cannot be 2P's -
          * which is why this exists rather than 2P sharing it. Same
          * START + KEY3 as the in-play panel, on 2P's own bank, so the gesture
-         * is learned once. */
-        for (i = 0; i < nev; i++) {
+         * is learned once. ONLY FOR A SEATED 2P (the owner, 2026-10-01): an
+         * empty side has no options to set, and its keys stay its own. */
+        for (i = 0; g_p2_join && i < nev; i++) {
             int ch = ev[i].channel;
 
             if (ch == EZ_IN_P2_START) {
@@ -3797,6 +3885,11 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                             ezSoundPlay(snd_decide, 0);
                         break;
                     }
+                    /* inputRubyMix @0x43ff00 opens the page only with FX1
+                     * and both STARTs up (songselectinput.cpp:229-232). */
+                    if (ezInputDown(EZ_IN_EFFECT1) || ezInputDown(EZ_IN_START) ||
+                        ezInputDown(EZ_IN_P2_START))
+                        break;
                     if (st->chart_count > 0) {
                         phase = 1;
                         phase_age = 0;
@@ -3887,6 +3980,12 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             }
             case EZ_IN_EFFECT1:
                 if (phase == 1)
+                    break;
+                /* NOT WITH A PEDAL DOWN: every FX1 arm of update2 @0x446540
+                 * tests getState(0x11) and (0x19) for neither pressed nor
+                 * held - a pedal held makes the buttons a code entry
+                 * (@0x446440), never the layer. */
+                if (ezInputDown(EZ_IN_PEDAL) || ezInputDown(EZ_IN_P2_PEDAL))
                     break;
                 /* THE OPTION LAYER. update2 @0x446540 toggles f_20c6bc on
                  * cab input 6 - FX1 - with neither pedal (0x11, 0x19) down,

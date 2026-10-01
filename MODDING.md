@@ -558,7 +558,8 @@ words are `{item.<name>}`; a picture is the slot `<stream>.<index>`.
 | stream | screen | entries | values 0 / 1 / 2 / 3 | words, picture |
 |---|---|---|---|---|
 | `Wheel` | song select | the name rail's rows around the focus | level at the cursor's tier / version / the classic rail's plate top / brightness 0..255 | title, key; the title plate |
-| `Categories` | song select | the category strip | 1 for the bank shown | the tab |
+| `Categories` | song select | the category strip | 1 for the bank shown | name (`HOT`, `NEW`, `ALL`, `1st`, `LV1` .. as the game's tab plates say; a user bank's label); the tab. The bank shown is also the word `{category}` |
+| `Options` | song select | the option layer's rows while a page is up (empty while shut), offset by the effector key: FX2 0, FX3 1, FX4 2 | the key 2..4 / the option (1 note order, 2 note skin, 3 fader, 4 panel, 5 background, 6 auto, 7 switch, 8 4D) / its value / how many values | name, value (English, after the game's EFFECTOR_* plates) |
 | `Tiers` | song select | the four chart columns | level / 1 when it has a chart / 1 for the cursor's | |
 | `Ranking` | song select | the chart's top five | score / place | name |
 | `Ranking` | ranking board | the mode's table, rows in view | score / place / 1 for this session's / the rows' alpha 0..255 | name |
@@ -783,6 +784,14 @@ Numbered as they were asked.
 * **P4. `[scene.skin]` is its own role**, not `[scene.background]` with a
   flag; a manifest with both uses the skin.
 * **EZ2SKIN is desktop only** (2026-10-01): no web or phone build.
+* **The song select's own rules** (2026-10-01, not skins but met while
+  building one): player two joins on the mode select only while the
+  cursor is on a mode two players can play (the two-player graph's) and
+  keeps that mode - the original lets a START join anywhere and resets to
+  5KeyMix, which faithful mode keeps; player two's option panel (START +
+  key 3) needs player two seated; and, as the original, FX1 does nothing
+  with a pedal down (a pedal held makes the buttons a code entry) and the
+  white keys open the difficulty page only with FX1 and both STARTs up.
 * **T1. A transition's timing follows the theme** (2026-10-01): the
   animation between two screens matters as much as the screens, so the
   way between screens (2.10) sets how long a screen takes to go out and
