@@ -1051,19 +1051,22 @@ menu_scene *menu_scene_open(const struct ez2_screen_spec *spec, const char *role
 /* What every screen shows the same way: the credit plate (P3 - credits and
  * coins are data like the rest; a skin that leaves them out is a
  * stripped-down variant), and a coin landing. */
-static void menu_scene_common(menu_scene *m)
+void scene_credit_feed(ez2_scene *s, int *coins_seen)
 {
-    ez2_scene *s = m->scene;
-
     ez2_scene_signal(s, EZS_SIG_CREDITS, (float)ez2_credit_count(&g_credit));
     ez2_scene_signal(s, EZS_SIG_COINS,
                      g_credit.need > 0 ? (float)(g_credit.have % g_credit.need) : 0.0f);
     ez2_scene_signal(s, EZS_SIG_COINS_PER_CREDIT, (float)g_credit.need);
     ez2_scene_signal(s, EZS_SIG_FREE_PLAY, g_credit.need == 0 ? 1.0f : 0.0f);
     ez2_scene_signal(s, EZS_SIG_CREDIT_ENOUGH, ez2_credit_enough(&g_credit) ? 1.0f : 0.0f);
-    if (m->coins >= 0 && g_credit.have > m->coins)
+    if (*coins_seen >= 0 && g_credit.have > *coins_seen)
         ez2_scene_hit(s, EZS_HIT_COIN, -1, -1.0);
-    m->coins = g_credit.have;
+    *coins_seen = g_credit.have;
+}
+
+static void menu_scene_common(menu_scene *m)
+{
+    scene_credit_feed(m->scene, &m->coins);
 }
 
 static int menu_scene_render(menu_scene *m)

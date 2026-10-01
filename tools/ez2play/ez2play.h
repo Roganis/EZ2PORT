@@ -886,6 +886,10 @@ ez2_scene  *menu_scene_raw(menu_scene *m);
  * its own this frame but its fade; 0 for a background scene, no scene, or a
  * skin that failed (the classic screen from then on). menu_scene_draw is
  * the background's draw and does nothing for a skin. */
+/* The credits and coins as every skinned screen tells them (P3: data like
+ * the rest) - a coin's hit when `*coins_seen` (-1 at first) grew. */
+struct ez2_scene;
+void        scene_credit_feed(struct ez2_scene *s, int *coins_seen);
 /* The classic screen as the pieces of an EZ2SKIN skin (skinexport.c). */
 int         skin_export(const char *root, const char *mode_name, const char *screen,
                         const char *outdir);

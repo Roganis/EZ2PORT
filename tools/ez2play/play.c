@@ -1618,6 +1618,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     int scene_field_mode = 0, field_sent = 0;   /* EZ2_SCENE_FIELD: step 3 */
     int scene_rec = 0;                          /* EZ2_SCENE_RECORD: step 5 */
     int skin_play = 0;                          /* a theme's [scene.skin]: A4 */
+    int scene_coins = -1;                       /* the coins the scene was told */
     EzCanvasTarget *bga_target = 0;             /* the BGA as the skin's picture */
     scene_feed_state scene_st, scene_st2;
     double scene_last = -1.0;
@@ -4204,6 +4205,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             ez2_scene_signal(scene, EZS_SIG_MODE, (float)id.mode);
             ez2_scene_signal(scene, EZS_SIG_SEATED, 1.0f);
             ez2_scene_signal(scene, EZS_SIG_P2 + EZS_SIG_SEATED, duo ? 1.0f : 0.0f);
+            /* the credit plate the stage shows too */
+            ez2_scene_signal(scene, EZS_SIG_CREDIT_SHOWN, 1.0f);
+            scene_credit_feed(scene, &scene_coins);
             /* the BGA as a picture, when the skin shows it: drawn by the
              * port's own BGA engine into a texture the size of the canvas */
             if (skin_play && bga && ez2_scene_wants_image(scene, "bga")) {
