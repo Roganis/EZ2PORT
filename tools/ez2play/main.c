@@ -1082,9 +1082,14 @@ tables_done:
      * bookkeeping file's "Coins" (readBookkeeping @0x415070,
      * .\EZ2DJ1st\bookkeeping.ini) when there is one; the shipped tree
      * carries none, so it starts at zero and the first coin or SERVICE
-     * pulse is what makes START live - the cabinet's own rule. */
+     * pulse is what makes START live - the cabinet's own rule. The test
+     * menu's GAME OPTION page (ez2/portcfg.h's CreditCoins) is over the
+     * operator ini when it has been set there - applied HERE, before the
+     * latch below, which must see the price the game will really ask. */
     ez2_credit_init(&g_credit,
-                    ez2_operator_ini_int(root, exe, "CreditCoins", 0),
+                    g_cfg.coins >= 0
+                        ? g_cfg.coins
+                        : ez2_operator_ini_int(root, exe, "CreditCoins", 0),
                     read_bookkeeping_coins(root));
     /* SEED THE FREE-PLAY LATCH. A cabinet's counter has been pulsed at
      * least once in its life and its bookkeeping file remembers it, so on
@@ -1106,11 +1111,10 @@ tables_done:
     }
     g_adv_sound = ez2_operator_ini_int(root, exe, "AdvSound", 1);
     /* The test menu's GAME OPTION page, as the port keeps it (ez2/portcfg.h):
-     * over the operator ini when it has been set there. */
+     * over the operator ini when it has been set there (its CreditCoins:
+     * at the counter, above). */
     if (g_cfg.adv_sound >= 0)
         g_adv_sound = g_cfg.adv_sound;
-    if (g_cfg.coins >= 0)
-        g_credit.need = g_cfg.coins;
 
     /* EZ2_NAME_DEMO=<score> runs the name entry on its own for the --mode
      * given, with that session score - the screen is otherwise only
