@@ -5,6 +5,9 @@
  *
  *   ez2play --export-skin SCREEN --out DIR [--mode MODE]
  *
+ * SCREEN `play` is the mode's .pvi field (export_play), `play2p` both
+ * players' fields for a two-player skin (SKIN-EDITOR-NEXT.md G6).
+ *
  * A skin replaces a whole screen (S1), so an author should start from the
  * classic one, not from nothing. This writes a classic screen out as the
  * pieces EZ2SKIN builds a project from (its `ez_game::classic`, the
@@ -30,6 +33,7 @@
 #include "../../scene/bga.h"
 #include "../../scene/skin.h"
 #include "../../ez2/abm.h"
+#include "../../ez2/font.h"
 #include "../../ez2/screenspec.h"
 #include "../../ez2/util.h"
 
@@ -432,6 +436,7 @@ typedef struct {
     struct { char name[160]; char rel[200]; int w, h; } *pic;
     int npic, cappic;
     int ncells, nclips;
+    int players;                        /* the play screen: 2 = both fields */
 } Ex;
 
 static void note(Ex *x, const char *fmt, ...)
@@ -1771,6 +1776,125 @@ done:
     return ok;
 }
 
+/* capture() over `n` frames side by side (n <= 8): before each, `pick`
+ * puts the skin on frame f; every cell is the box all the frames touch.
+ * One cell's corner and size out. */
+typedef void (*skin_frame_fn)(ez2_skin *s, int f);
+static int capture_frames(Ex *x, EzCanvasTarget *ct, ez2_skin *s, skin_draw_fn fn,
+                          const void *arg, skin_frame_fn pick, int n, const char *leaf,
+                          int ry0, int ry1, char *rel, size_t reln, int *ox, int *oy, int *ow,
+                          int *oh)
+{
+    unsigned char *b[8] = { 0 }, *a[8] = { 0 };
+    int x0 = SCREEN_W, y0 = SCREEN_H, x1 = -1, y1 = -1, X, Y, f, ok = 0, cw, ch;
+    ez2_image img;
+    char full[1400];
+
+    memset(&img, 0, sizeof img);
+    if (n < 1 || n > 8)
+        return 0;
+    for (f = 0; f < n; f++) {
+        unsigned char *wt;
+
+        pick(s, f);
+        b[f] = grab(ct, s, fn, arg, 0xff000000u);
+        wt = grab(ct, s, fn, arg, 0xffffffffu);
+        a[f] = (unsigned char *)malloc((size_t)SCREEN_W * SCREEN_H);
+        if (!b[f] || !wt || !a[f]) {
+            free(wt);
+            goto done;
+        }
+        for (Y = 0; Y < SCREEN_H; Y++)
+            for (X = 0; X < SCREEN_W; X++) {
+                size_t i = ((size_t)Y * SCREEN_W + X) * 4;
+                int d = (wt[i] - b[f][i]) + (wt[i + 1] - b[f][i + 1]) + (wt[i + 2] - b[f][i + 2]);
+                int al = 255 - (d + 1) / 3;
+
+                al = al < 0 ? 0 : al > 255 ? 255 : al;
+                a[f][(size_t)Y * SCREEN_W + X] = (unsigned char)al;
+                if (al >= 2 && (ry1 <= ry0 || (Y >= ry0 && Y < ry1))) {
+                    if (X < x0) x0 = X;
+                    if (X > x1) x1 = X;
+                    if (Y < y0) y0 = Y;
+                    if (Y > y1) y1 = Y;
+                }
+            }
+        free(wt);
+    }
+    if (x1 < x0 || y1 < y0)
+        goto done;
+    cw = x1 - x0 + 1;
+    ch = y1 - y0 + 1;
+    img.width = cw * n;
+    img.height = ch;
+    img.rgba = (unsigned char *)calloc((size_t)img.width * ch, 4);
+    if (!img.rgba)
+        goto done;
+    for (f = 0; f < n; f++)
+        for (Y = 0; Y < ch; Y++)
+            for (X = 0; X < cw; X++) {
+                size_t si = ((size_t)(Y + y0) * SCREEN_W + (X + x0)) * 4;
+                unsigned char *o = img.rgba + ((size_t)Y * img.width + f * cw + X) * 4;
+                int al = a[f][(size_t)(Y + y0) * SCREEN_W + (X + x0)], c;
+
+                for (c = 0; c < 3; c++) {
+                    int v = al > 0 ? (b[f][si + c] * 255 + al / 2) / al : 0;
+                    o[c] = (unsigned char)(v > 255 ? 255 : v);
+                }
+                o[3] = (unsigned char)al;
+            }
+    snprintf(full, sizeof full, "%s/cells/%s.png", x->out, leaf);
+    if (!ez2_image_write_png(&img, full)) {
+        note(x, "could not write %s", full);
+        goto done;
+    }
+    x->ncells++;
+    snprintf(rel, reln, "cells/%s.png", leaf);
+    *ox = x0;
+    *oy = y0;
+    *ow = cw;
+    *oh = ch;
+    ok = 1;
+done:
+    for (f = 0; f < n; f++) {
+        free(b[f]);
+        free(a[f]);
+    }
+    free(img.rgba);
+    return ok;
+}
+
+/* A sheet of `n` beat frames as a plate's terms (G2): the frame a saw
+ * over each beat, base 1.5 and 3 either way, rounded - floor(6 x the
+ * beat's fraction) - 1, at least 0, as cycleFrame steps it; the project
+ * loops every 16 beats (the importer's). None for a still. */
+static const char *beat_frames(char *out, size_t n, int frames)
+{
+    if (frames <= 1)
+        return 0;
+    snprintf(out, n,
+             ",\"columns\":%d,\"frames\":%d,\"play\":\"Still\",\"frame\":"
+             "{\"base\":1.5,\"amp\":3,\"wave\":\"Saw\",\"cycles\":16}",
+             frames, frames);
+    return out;
+}
+
+/* The measure line's frame f on the panel clock: f x its delay ticks in. */
+static int g_measure_delay = 1;
+static void pick_panel(ez2_skin *s, int f)
+{
+    static int up[EZ2_PVI_TRACKS];
+
+    ez2_skin_tick(s, ((double)f * g_measure_delay + 0.5) * (1000.0 / 60.0), up, EZ2_PVI_TRACKS);
+}
+
+/* The notes' beat frame f: the chart a sixth of a beat in per frame, past
+ * the first sixth (ez2_skin_draw_note's cycleFrame). */
+static void pick_beat(ez2_skin *s, int f)
+{
+    ez2_skin_set_chart_pos(s, (f + 1) * 10 + 1, 60);
+}
+
 /* Pictures side by side in one (a digit strip, a bomb's frames), written
  * as cells/<leaf>.png; one member's size out. */
 static int strip_of(Ex *x, EzTexture *const *t, int n, const char *leaf, char *rel, size_t reln,
@@ -1849,7 +1973,7 @@ static void d_measure(ez2_skin *s, const void *a) { ez2_skin_draw_measure(s, *(c
  * (",\"place_by\":..."), "" for none. */
 static void play_plate(Ex *x, const char *name, const char *rel, float px, float py, int w, int h,
                        const char *list, const char *place, const Cond *c, int nc,
-                       const char *extra)
+                       const char *extra, const char *links)
 {
     int i;
 
@@ -1873,7 +1997,7 @@ static void play_plate(Ex *x, const char *name, const char *rel, float px, float
         }
         put(&x->layers, "]");
     }
-    put(&x->layers, "}}");
+    put(&x->layers, "}%s%s}", links ? ",\"links\":" : "", links ? links : "");
 }
 
 /* A digit font as a Digits plate: the .pvi's place, format and blend. */
@@ -1921,7 +2045,8 @@ static void play_digits(Ex *x, ez2_skin *s, ez2_skin_part part, const ez2_pvi_fo
 /* A clip of the skin's baked and played from a channel's hit or change. */
 static void play_clip(Ex *x, ez2_bga_clip *c, const char *name, const char *source,
                       char (*pattern)[220], int npattern, float px, float py,
-                      const char *play, const char *start, const Cond *cnd, int nc)
+                      const char *play, const char *start, const Cond *cnd, int nc,
+                      const char *group)
 {
     char rel[256];
     int i;
@@ -1935,6 +2060,10 @@ static void play_clip(Ex *x, ez2_bga_clip *c, const char *name, const char *sour
     put_str(&x->layers, rel);
     put(&x->layers, ",\"x\":%g,\"y\":%g,\"play\":\"%s\",\"start\":", px, py, play);
     put_str(&x->layers, start);
+    if (group) {
+        put(&x->layers, ",\"group\":");
+        put_str(&x->layers, group);
+    }
     if (nc > 0) {
         put(&x->layers, ",\"when\":[");
         for (i = 0; i < nc; i++) {
@@ -1947,20 +2076,66 @@ static void play_clip(Ex *x, ez2_bga_clip *c, const char *name, const char *sour
     put(&x->layers, "}}");
 }
 
-static void export_play(Ex *x)
+/* Player one's names for player two's field: its lists, values and hits
+ * are player one's with "P2 " before them (EZSKIN's field.rs, the port's
+ * EZS_SIG_P2 / EZS_HIT_P2) - a few at a time, from rotating buffers. */
+static const char *pn(int player, const char *name)
 {
-    ez2_skin *s = ez2_skin_load(x->root, x->mode, 0);
+    static char buf[8][96];
+    static int at;
+    char *b = buf[at++ & 7];
+
+    snprintf(b, sizeof buf[0], "%s%s", player ? "P2 " : "", name);
+    return b;
+}
+
+/* A file's leaf: the player's prefix and the name. */
+static const char *leafp(const char *lp, const char *name)
+{
+    static char buf[4][96];
+    static int at;
+    char *b = buf[at++ & 3];
+
+    snprintf(b, sizeof buf[0], "%s%s", lp, name);
+    return b;
+}
+
+/* The conditions that show note style `st` of `styles`: the player's Note
+ * style is it - and style 0 also for any style the skin does not ship (the
+ * port falls back to the first, skin.c's load). How many, into `out`. */
+static int style_conds(Cond *out, int player, int st, int styles)
+{
+    int k, n = 0;
+
+    if (styles <= 1)
+        return 0;
+    if (st > 0) {
+        cond(&out[n++], pn(player, "Note style"), W_IS, (float)st);
+        return n;
+    }
+    for (k = 1; k < styles; k++)
+        cond(&out[n++], pn(player, "Note style"), W_NOT, (float)k);
+    return n;
+}
+
+/* One player's field (G6: player two's is its own panel, `_1`, with its
+ * own lanes, gauge and score row), and each of its note styles (G1). */
+static void export_field(Ex *x, int player)
+{
+    ez2_skin *s = ez2_skin_load_ex(x->root, x->mode, player, 0, 0, 1, 0);
+    const char *lp = player ? "play2_" : "play_";      /* its files */
     const ez2_pvi *pv;
     EzCanvasTarget *ct;
     int order[EZ2_PVI_TRACKS], nl = 0, i, j, k;
     int up[EZ2_PVI_TRACKS];
     float jy, top, H, fx0 = 1e9f, fx1 = -1e9f, ym;
-    char rel[256], leaf[96], place[160];
-    int bx, by, bw, bh;
+    char rel[256], leaf[96], place[160], sway[160];
+    int bx, by, bw, bh, styles = 1, st;
     Cond c[3];
 
     if (!s) {
-        note(x, "play: %s has no .pvi field", x->mode ? x->mode : "?");
+        note(x, "play: %s has no .pvi field%s", x->mode ? x->mode : "?",
+             player ? " for player two" : "");
         return;
     }
     pv = ez2_skin_pvi(s);
@@ -1985,59 +2160,218 @@ static void export_play(Ex *x)
             if (lx + lw > fx1) fx1 = lx + lw;
         }
 
-    /* the song's video behind it all */
-    begin_layer(x, "bga");
-    put(&x->layers, ",\"plate\":{\"source\":\"Slot\",\"slot\":\"bga\",\"x\":0,\"y\":0,"
-                    "\"width\":%d,\"height\":%d,\"blend\":\"Opaque\"}}", SCREEN_W, SCREEN_H);
-    note(x, "play: the BGA is the slot `bga` at 640x480 (a wide screen's BGA is wider)");
-    note(x, "play: the port's own grade / rate readout (not the .pvi's) is left out");
+    snprintf(sway, sizeof sway,
+             "[{\"param\":\"y\",\"channel\":\"%sTarget sway\",\"base\":0,\"amount\":1}]",
+             player ? "P2 " : "");
+    for (i = 0; i < EZ2_PVI_TRACKS && i < pv->track_count; i++)
+        if (pv->tracks[i].note_style_count > styles)
+            styles = pv->tracks[i].note_style_count;
 
-    /* the bed */
-    if (capture(x, ct, s, d_bed, 0, "play_field", 0, 0, rel, sizeof rel, &bx, &by, &bw, &bh))
-        play_plate(x, "Field", rel, (float)bx, (float)by, bw, bh, 0, 0, 0, 0, 0);
+    /* the bed, without the target bar (it moves: below) */
+    ez2_skin_omit_target(s, 1);
+    if (capture(x, ct, s, d_bed, 0, leafp(lp, "field"), 0, 0, rel, sizeof rel, &bx, &by, &bw, &bh))
+        play_plate(x, pn(player, "Field"), rel, (float)bx, (float)by, bw, bh, 0, 0, 0, 0, 0, 0);
+    ez2_skin_omit_target(s, 0);
 
-    /* the measure lines, where the port's grid has them */
-    if (capture(x, ct, s, d_measure, &ym, "play_measure", 0, 0, rel, sizeof rel,
-                &bx, &by, &bw, &bh)) {
-        snprintf(place, sizeof place, ",\"place_by\":[null,1],\"place_scale\":[0,%g]", -H);
-        play_plate(x, "Measure lines", rel, (float)bx, (float)by + jy - ym, bw, bh,
-                   "Measure lines", place, 0, 0, 0);
+    /* each lane's PRESS BEAM (G3): the track's PressBarTexture stretched
+     * from the track's foot to a level that grows GrowUpSpeed a tick up to
+     * MaxHeight (skin.c's m42a450 note) - baked as one frame a tick, played
+     * once and held from the lane's key press, shown while it is down. The
+     * shrink after a release is not modelled: the beam goes with the key. */
+    for (k = 0; k < nl; k++) {
+        const ez2_pvi_track *t = &pv->tracks[order[k]];
+        EzTexture *bt = ez2_skin_part_texture(s, EZ2_SKIN_PRESS_BAR, order[k]);
+        unsigned char *px;
+        int pw = 0, ph = 0, mx = t->bar_max_h, grow = t->bar_grow, nf, f, X, Y, w = t->w;
+        ez2_image img;
+        char full[1400], extra[400], nm[64];
+
+        if (!bt || mx <= 0 || grow <= 0 || w <= 0)
+            continue;
+        nf = (mx + grow - 1) / grow;
+        if (nf > 64)
+            nf = 64;
+        px = ezTexturePixels(bt, &pw, &ph);
+        if (!px || pw <= 0 || ph <= 0) {
+            free(px);
+            continue;
+        }
+        memset(&img, 0, sizeof img);
+        img.width = w * nf;
+        img.height = mx;
+        img.rgba = (unsigned char *)calloc((size_t)img.width * mx, 4);
+        if (!img.rgba) {
+            free(px);
+            continue;
+        }
+        for (f = 0; f < nf; f++) {
+            int hf = grow * (f + 1) < mx ? grow * (f + 1) : mx;
+            for (Y = 0; Y < hf; Y++)
+                for (X = 0; X < w; X++) {
+                    int sx = X * pw / w, sy = Y * ph / hf;
+                    memcpy(img.rgba + ((size_t)(mx - hf + Y) * img.width + f * w + X) * 4,
+                           px + ((size_t)sy * pw + sx) * 4, 4);
+                }
+        }
+        free(px);
+        snprintf(leaf, sizeof leaf, "%spressbar_%d", lp, k + 1);
+        snprintf(full, sizeof full, "%s/cells/%s.png", x->out, leaf);
+        if (!ez2_image_write_png(&img, full)) {
+            free(img.rgba);
+            note(x, "could not write %s", full);
+            continue;
+        }
+        free(img.rgba);
+        x->ncells++;
+        snprintf(rel, sizeof rel, "cells/%s.png", leaf);
+        snprintf(extra, sizeof extra,
+                 ",\"columns\":%d,\"frames\":%d,\"fps\":60,\"play\":\"OnceHold\","
+                 "\"start\":\"Key press\",\"tint\":[%g,%g,%g],\"blend\":\"Custom\","
+                 "\"src\":2,\"dst\":2",
+                 nf, nf, t->bar_color.r / 255.0, t->bar_color.g / 255.0, t->bar_color.b / 255.0);
+        cond(&c[0], "item index", W_IS, (float)(k + 1));
+        cond(&c[1], "item value 2", W_ATLEAST, 1.0f);
+        snprintf(nm, sizeof nm, "%sPress beam lane %d", pn(player, ""), k + 1);
+        play_plate(x, nm, rel, (float)t->x, (float)(t->y + t->h - mx), w, mx, pn(player, "Lanes"), "", c, 2,
+                   extra, 0);
+    }
+    note(x, "play: a press beam goes with its key (the shrink after a release is not modelled)");
+
+    /* THE TARGET BAR on its own: it sways with the stage's clock (G9 - the
+     * port sends the offset as Target sway) and its frames cycle on the
+     * chart's beat (G2): frame (beat's fraction x 6) - 1, floored, at
+     * least 0 - a saw over each beat, rounded, the project looping every
+     * 16 beats (the importer's). Each note style has its own (the ghost
+     * skins' sits 22 px higher), shown while the player's Note style is
+     * it (G1). */
+    for (st = 0; st < styles; st++) {
+        ez2_skin *ss = st ? ez2_skin_load_ex(x->root, x->mode, player, 0, st, 1, 0) : s;
+        EzTexture *t[6];
+        int n = 0, gw = 0, gh = 0, ab = 0;
+        float tx = 0.0f, ty = 0.0f;
+        char nm[64];
+        Cond sc[EZ2_PVI_NOTE_STYLES];
+        int nsc;
+
+        if (!ss)
+            continue;
+        nsc = style_conds(sc, player, st, styles);
+        while (n < 6 && (t[n] = ez2_skin_part_texture(ss, EZ2_SKIN_TARGET, n)) != 0)
+            n++;
+        snprintf(leaf, sizeof leaf, styles > 1 ? "%starget_s%d" : "%starget", lp, st);
+        if (n > 0 && ez2_skin_target_rest(ss, &tx, &ty, &ab) &&
+            strip_of(x, t, n, leaf, rel, sizeof rel, &gw, &gh)) {
+            char extra[300];
+
+            if (n > 1)
+                snprintf(extra, sizeof extra,
+                         ",\"columns\":%d,\"frames\":%d,\"play\":\"Still\",\"frame\":"
+                         "{\"base\":1.5,\"amp\":3,\"wave\":\"Saw\",\"cycles\":16},"
+                         "\"blend\":\"Custom\",\"src\":%d,\"dst\":%d",
+                         n, n, ab ? 5 : 2, ab ? 6 : 2);
+            else
+                snprintf(extra, sizeof extra, ",\"blend\":\"Custom\",\"src\":%d,\"dst\":%d",
+                         ab ? 5 : 2, ab ? 6 : 2);
+            snprintf(nm, sizeof nm, styles > 1 ? "%sTarget bar (style %d)" : "%sTarget bar",
+                     pn(player, ""), st);
+            play_plate(x, nm, rel, tx, ty, gw, gh, 0, 0, sc, nsc, extra, sway);
+        }
+        if (ss != s)
+            ez2_skin_free(ss);
+    }
+
+    /* the measure lines, where the port's grid has them - their frames
+     * looping on the panel clock (G2: skin.c's draw_measure_span) */
+    {
+        int nm = 0, ok;
+        char anim[200];
+
+        while (nm < 8 && ez2_skin_part_texture(s, EZ2_SKIN_MEASURE, nm))
+            nm++;
+        g_measure_delay = pv->measure.frame_delay > 0 ? pv->measure.frame_delay : 1;
+        ok = nm > 1 ? capture_frames(x, ct, s, d_measure, &ym, pick_panel, nm,
+                                     leafp(lp, "measure"), 0, 0, rel, sizeof rel, &bx, &by,
+                                     &bw, &bh)
+                    : capture(x, ct, s, d_measure, &ym, leafp(lp, "measure"), 0, 0, rel,
+                              sizeof rel, &bx, &by, &bw, &bh);
+        if (ok) {
+            snprintf(place, sizeof place, ",\"place_by\":[null,1],\"place_scale\":[0,%g]", -H);
+            if (nm > 1)
+                snprintf(anim, sizeof anim,
+                         ",\"columns\":%d,\"frames\":%d,\"play\":\"Loop\",\"fps\":%g", nm, nm,
+                         60.0 / g_measure_delay);
+            play_plate(x, pn(player, "Measure lines"), rel, (float)bx, (float)by + jy - ym, bw,
+                       bh, pn(player, "Measure lines"), place, 0, 0, nm > 1 ? anim : 0, 0);
+        }
     }
 
     /* each lane's long-note body (a slice of a hold, stretched head to
-     * tail), then its note */
-    for (k = 0; k < nl; k++) {
-        NoteArg na;
-        char nm[64];
+     * tail), then its note - in each note style (G1) */
+    for (st = 0; st < styles; st++) {
+        ez2_skin *ss = st ? ez2_skin_load_ex(x->root, x->mode, player, 0, st, 1, 0) : s;
+        Cond sc[EZ2_PVI_NOTE_STYLES + 1];
+        int nc, nf;
+        char sfx[24], anim[200];
 
-        na.lane = order[k];
-        na.y = ym;
-        na.top = ym - 120.0f;
-        cond(&c[0], "item value 3", W_IS, (float)(k + 1));
-        snprintf(leaf, sizeof leaf, "play_hold_%d", k + 1);
-        if (capture(x, ct, s, d_note, &na, leaf, (int)(ym - 70.0f), (int)(ym - 69.0f), rel,
-                    sizeof rel, &bx, &by, &bw, &bh)) {
-            snprintf(place, sizeof place,
-                     ",\"place_by\":[null,1],\"place_scale\":[0,%g],\"height_by\":2", -H);
-            snprintf(nm, sizeof nm, "Long notes lane %d", k + 1);
-            play_plate(x, nm, rel, (float)bx, jy, bw, 1, "Long notes", place, c, 1, 0);
+        if (!ss)
+            continue;
+        if (ss != s) {
+            ez2_skin_tick(ss, 0.0, up, EZ2_PVI_TRACKS);
+            ez2_skin_tick(ss, 1000.0, up, EZ2_PVI_TRACKS);
         }
-    }
-    for (k = 0; k < nl; k++) {
-        NoteArg na;
-        char nm[64];
+        nc = 1 + style_conds(sc + 1, player, st, styles);
+        snprintf(sfx, sizeof sfx, styles > 1 ? " (style %d)" : "", st);
+        for (k = 0; k < nl; k++) {
+            NoteArg na;
+            char nm[80];
 
-        na.lane = order[k];
-        na.y = ym;
-        na.top = ym;
-        cond(&c[0], "item value 3", W_IS, (float)(k + 1));
-        snprintf(leaf, sizeof leaf, "play_note_%d", k + 1);
-        if (capture(x, ct, s, d_note, &na, leaf, 0, 0, rel, sizeof rel, &bx, &by, &bw, &bh)) {
-            snprintf(place, sizeof place, ",\"place_by\":[null,1],\"place_scale\":[0,%g]", -H);
-            snprintf(nm, sizeof nm, "Notes lane %d", k + 1);
-            play_plate(x, nm, rel, (float)bx, (float)by + jy - ym, bw, bh, "Notes", place, c, 1,
-                       0);
+            na.lane = order[k];
+            na.y = ym;
+            na.top = ym - 120.0f;
+            cond(&c[0], "item value 3", W_IS, (float)(k + 1));
+            snprintf(leaf, sizeof leaf, styles > 1 ? "%shold_s%d_%d" : "%shold_%d", lp,
+                     styles > 1 ? st : k + 1, k + 1);
+            nf = ez2_skin_note_frames(ss, order[k]);
+            if (nf > 1 ? capture_frames(x, ct, ss, d_note, &na, pick_beat, nf, leaf,
+                                        (int)(ym - 70.0f), (int)(ym - 69.0f), rel, sizeof rel,
+                                        &bx, &by, &bw, &bh)
+                       : capture(x, ct, ss, d_note, &na, leaf, (int)(ym - 70.0f),
+                                 (int)(ym - 69.0f), rel, sizeof rel, &bx, &by, &bw, &bh)) {
+                snprintf(place, sizeof place,
+                         ",\"place_by\":[null,1],\"place_scale\":[0,%g],\"height_by\":2", -H);
+                snprintf(nm, sizeof nm, "%sLong notes lane %d%s", pn(player, ""), k + 1, sfx);
+                sc[0] = c[0];
+                play_plate(x, nm, rel, (float)bx, jy, bw, 1, pn(player, "Long notes"), place, sc,
+                           nc, beat_frames(anim, sizeof anim, nf), 0);
+            }
         }
+        for (k = 0; k < nl; k++) {
+            NoteArg na;
+            char nm[80];
+
+            na.lane = order[k];
+            na.y = ym;
+            na.top = ym;
+            cond(&c[0], "item value 3", W_IS, (float)(k + 1));
+            snprintf(leaf, sizeof leaf, styles > 1 ? "%snote_s%d_%d" : "%snote_%d", lp,
+                     styles > 1 ? st : k + 1, k + 1);
+            nf = ez2_skin_note_frames(ss, order[k]);
+            if (nf > 1 ? capture_frames(x, ct, ss, d_note, &na, pick_beat, nf, leaf, 0, 0, rel,
+                                        sizeof rel, &bx, &by, &bw, &bh)
+                       : capture(x, ct, ss, d_note, &na, leaf, 0, 0, rel, sizeof rel, &bx, &by,
+                                 &bw, &bh)) {
+                snprintf(place, sizeof place, ",\"place_by\":[null,1],\"place_scale\":[0,%g]",
+                         -H);
+                snprintf(nm, sizeof nm, "%sNotes lane %d%s", pn(player, ""), k + 1, sfx);
+                sc[0] = c[0];
+                play_plate(x, nm, rel, (float)bx, (float)by + jy - ym, bw, bh,
+                           pn(player, "Notes"), place, sc, nc, beat_frames(anim, sizeof anim, nf),
+                           0);
+            }
+        }
+        ez2_skin_set_chart_pos(ss, 0, 0);
+        if (ss != s)
+            ez2_skin_free(ss);
     }
 
     /* each lane's press glow, while its key is down */
@@ -2049,16 +2383,17 @@ static void export_play(Ex *x)
         pa.down[order[k]] = 1;
         ez2_skin_tick(s, 2000.0 + k * 1000.0, pa.down, EZ2_PVI_TRACKS);
         ez2_skin_tick(s, 2100.0 + k * 1000.0, pa.down, EZ2_PVI_TRACKS);
-        snprintf(leaf, sizeof leaf, "play_press_%d", k + 1);
+        snprintf(leaf, sizeof leaf, "%spress_%d", lp, k + 1);
         if (capture(x, ct, s, d_press, &pa, leaf, 0, 0, rel, sizeof rel, &bx, &by, &bw, &bh)) {
             cond(&c[0], "item index", W_IS, (float)(k + 1));
             cond(&c[1], "item value 2", W_ATLEAST, 1.0f);
-            snprintf(nm, sizeof nm, "Key down lane %d", k + 1);
-            play_plate(x, nm, rel, (float)bx, (float)by, bw, bh, "Lanes", "", c, 2, 0);
+            snprintf(nm, sizeof nm, "%sKey down lane %d", pn(player, ""), k + 1);
+            play_plate(x, nm, rel, (float)bx, (float)by, bw, bh, pn(player, "Lanes"), "", c, 2, 0,
+                       0);
         }
         ez2_skin_tick(s, 2900.0 + k * 1000.0, up, EZ2_PVI_TRACKS);
     }
-    note(x, "play: the press bars (they rise while a key is held) are not exported");
+
 
     /* the gauge's fill, revealed from the bottom by the gauge */
     {
@@ -2068,20 +2403,21 @@ static void export_play(Ex *x)
 
         if (r) {
             ezTextureSize(gf, &gw, &gh);
-            begin_layer(x, "Gauge");
+            begin_layer(x, pn(player, "Gauge"));
             put(&x->layers, ",\"plate\":{\"source\":\"Image\",\"image\":");
             put_str(&x->layers, r);
             /* the port draws the fill unbiased, a pixel right and down of
              * the coord; a plate takes the pixel rule, so two */
             put(&x->layers, ",\"x\":%d,\"y\":%d,\"width\":%d,\"height\":%d,\"blend\":\"Custom\","
                             "\"src\":2,\"dst\":1,\"reveal_from\":\"Bottom\"},\"links\":"
-                            "[{\"param\":\"reveal\",\"channel\":\"Gauge\"}]}",
-                pv->gauge.gauge_x + 2, pv->gauge.gauge_y + 2, gw, gh);
+                            "[{\"param\":\"reveal\",\"channel\":\"%sGauge\"}]}",
+                pv->gauge.gauge_x + 2, pv->gauge.gauge_y + 2, gw, gh, player ? "P2 " : "");
         }
     }
 
-    play_digits(x, s, EZ2_SKIN_SCORE_FONT, &pv->score, "Score", "Score");
-    play_digits(x, s, EZ2_SKIN_MAX_COMBO_FONT, &pv->max_combo, "Max combo", "Max combo");
+    play_digits(x, s, EZ2_SKIN_SCORE_FONT, &pv->score, pn(player, "Score"), pn(player, "Score"));
+    play_digits(x, s, EZ2_SKIN_MAX_COMBO_FONT, &pv->max_combo, pn(player, "Max combo"),
+                pn(player, "Max combo"));
 
     /* the bombs: a lane's own KOOL, COOL or GOOD starts its frames */
     {
@@ -2093,7 +2429,7 @@ static void export_play(Ex *x)
             n++;
         if (pv->cool_bomb.max_frame + 1 < n && pv->cool_bomb.max_frame >= 0)
             n = pv->cool_bomb.max_frame + 1;
-        if (n > 0 && nl > 0 && strip_of(x, t, n, "play_bomb", rel, sizeof rel, &gw, &gh)) {
+        if (n > 0 && nl > 0 && strip_of(x, t, n, leafp(lp, "bomb"), rel, sizeof rel, &gw, &gh)) {
             int w = pv->cool_bomb.w > 0 ? pv->cool_bomb.w : gw;
             int h = pv->cool_bomb.h > 0 ? pv->cool_bomb.h : gh;
             int delay = pv->cool_bomb.frame_delay > 0 ? pv->cool_bomb.frame_delay : 1;
@@ -2108,10 +2444,12 @@ static void export_play(Ex *x)
             for (j = 0; j < 3; j++) {
                 char ex2[260], nm[32];
                 snprintf(ex2, sizeof ex2, "%s\"%s\"", extra, hit[j]);
-                snprintf(nm, sizeof nm, "Bomb (%s)", hit[j]);
+                snprintf(nm, sizeof nm, "%sBomb (%s)", pn(player, ""), hit[j]);
+                /* the lane's own hits: a P2 lane hears its KOOL as plain
+                 * Kool too (field.rs lane_items) */
                 play_plate(x, nm, rel, fx0 - (float)w * 0.5f,
-                           (float)(t0->y + t0->h + pv->cool_bomb.hot_y), w, h, "Lanes", place,
-                           0, 0, ex2);
+                           (float)(t0->y + t0->h + pv->cool_bomb.hot_y), w, h,
+                           pn(player, "Lanes"), place, 0, 0, ex2, sway);
             }
         }
     }
@@ -2139,12 +2477,12 @@ static void export_play(Ex *x)
                     continue;
                 img.width = w2;
                 img.height = h2;
-                snprintf(full, sizeof full, "%s/cells/play_combo_font_%d.png", x->out, d);
+                snprintf(full, sizeof full, "%s/cells/%scombo_font_%d.png", x->out, lp, d);
                 if (ez2_image_write_png(&img, full))
                     x->ncells++;
                 free(img.rgba);
             }
-            snprintf(cellrel, sizeof cellrel, "cells/play_combo_font_%%d.png");
+            snprintf(cellrel, sizeof cellrel, "cells/%scombo_font_%%d.png", lp);
             for (d = 1; d <= 4; d++) {
                 ez2_bga_clip *cc = ez2_skin_combo_clip(s, d);
                 char (*pat)[220];
@@ -2159,17 +2497,20 @@ static void export_play(Ex *x)
                     continue;
                 for (L = 2; L < layers && L < 2 + d; L++) {
                     ez2_bga_clip_set_texture(cc, L, 0, ezTextureName(f0));
-                    snprintf(fpat, sizeof fpat, "%s@%d#Combo count", cellrel, L - 2);
+                    snprintf(fpat, sizeof fpat, "%s@%d#%s", cellrel, L - 2,
+                             pn(player, "Combo count"));
                     snprintf(pat[L], sizeof pat[L], "%s", fpat);
                 }
-                cond(&c[0], "Combo count", W_ATLEAST, d == 1 ? 1.0f : (float)pow(10.0, d - 1));
+                cond(&c[0], pn(player, "Combo count"), W_ATLEAST,
+                     d == 1 ? 1.0f : (float)pow(10.0, d - 1));
                 k = 1;
                 if (d < 4)
-                    cond(&c[k++], "Combo count", W_BELOW, (float)pow(10.0, d));
-                snprintf(nm, sizeof nm, "Combo (%d digit%s)", d, d > 1 ? "s" : "");
+                    cond(&c[k++], pn(player, "Combo count"), W_BELOW, (float)pow(10.0, d));
+                snprintf(nm, sizeof nm, "%sCombo (%d digit%s)", pn(player, ""), d,
+                         d > 1 ? "s" : "");
                 play_clip(x, cc, nm, pv->combo.unit[d - 1], pat, layers,
                           (float)pv->combo.hot_x, (float)pv->combo.hot_y, "OnceHold",
-                          "Combo count", c, k);
+                          pn(player, "Combo count"), c, k, 0);
                 free(pat);
             }
         }
@@ -2189,10 +2530,32 @@ static void export_play(Ex *x)
 
             if (!jc)
                 continue;
+            if (pv->judgment_tex.enable && J[i].j == EZ2_J_COOL) {
+                /* a COOL wears the FAST or the SLOW plate by the press's
+                 * timing (G4): one clip each, picked by the Timing value
+                 * the port sets on every judged press */
+                static const struct { const char *nm; int fast; } T[] = {
+                    { "Judgement (Cool, fast)", 1 }, { "Judgement (Cool, slow)", 0 },
+                };
+                int t;
+
+                for (t = 0; t < 2; t++) {
+                    Cond tc;
+
+                    plate = T[t].fast ? pv->judgment_tex.cool_fast : pv->judgment_tex.cool_slow;
+                    if (plate && plate[0] && ez2_skin_resolve(s, plate, full, sizeof full))
+                        ez2_bga_clip_set_texture(jc, 1, 0, full);
+                    cond(&tc, pn(player, "Timing"), W_IS, (float)T[t].fast);
+                    snprintf(nm, sizeof nm, "%s%s", pn(player, ""), T[t].nm);
+                    play_clip(x, jc, nm, nm, 0, 0, (float)pv->judgment.hot_x,
+                              (float)pv->judgment.hot_y, "Once", pn(player, J[i].hit), &tc, 1,
+                              pn(player, "Judgement"));
+                }
+                continue;
+            }
             if (pv->judgment_tex.enable) {
                 switch (J[i].j) {
                 case EZ2_J_KOOL: plate = pv->judgment_tex.kool; break;
-                case EZ2_J_COOL: plate = pv->judgment_tex.cool_slow; break;
                 case EZ2_J_GOOD: plate = pv->judgment_tex.good; break;
                 case EZ2_J_FAIL: plate = pv->judgment_tex.miss; break;
                 case EZ2_J_MISS: plate = pv->judgment_tex.fail; break;
@@ -2201,16 +2564,89 @@ static void export_play(Ex *x)
                 if (plate && plate[0] && ez2_skin_resolve(s, plate, full, sizeof full))
                     ez2_bga_clip_set_texture(jc, 1, 0, full);
             }
-            snprintf(nm, sizeof nm, "Judgement (%s)", J[i].hit);
+            snprintf(nm, sizeof nm, "%sJudgement (%s)", pn(player, ""), J[i].hit);
+            /* one judgement at a time, the latest (G8): the game's flash
+             * is one clip a new judgement restarts */
             play_clip(x, jc, nm, nm, 0, 0, (float)pv->judgment.hot_x, (float)pv->judgment.hot_y,
-                      "Once", J[i].hit, 0, 0);
+                      "Once", pn(player, J[i].hit), 0, 0, pn(player, "Judgement"));
         }
-        if (pv->judgment_tex.enable)
-            note(x, "play: a COOL wears the slow plate - the fast one needs the press's timing "
-                    "(the Fast hit) the terms cannot pair with it yet");
     }
     ezCanvasTargetFree(ct);
     ez2_skin_free(s);
+}
+
+/* THE PORT'S OWN READOUT (G7): the grade and rate line the port draws at
+ * the right edge outside faithful mode (play.c, "S 98.52%"), in the game's
+ * 8x16 font (system/common/fontEn.dat) - a glyph-text plate of `{grade}
+ * {rate}`, right-aligned on a 12-glyph field so its last glyph ends where
+ * the port's does. The port advances each glyph by its own width; the
+ * plate steps by the digits'. */
+static void export_readout(Ex *x)
+{
+    ez2_font f;
+    ez2_image img;
+    char charset[128], full[1400];
+    int n = 0, c, X, Y, adv = 9;
+
+    if (!x->root || !ez2_font_load(x->root, &f) || !f.have_ascii) {
+        note(x, "play: the game font is missing - the grade / rate readout is left out");
+        return;
+    }
+    for (c = 32; c < 127; c++)
+        charset[n++] = (char)c;
+    charset[n] = 0;
+    memset(&img, 0, sizeof img);
+    img.width = 8 * n;
+    img.height = 16;
+    img.rgba = (unsigned char *)calloc((size_t)img.width * img.height, 4);
+    if (!img.rgba)
+        return;
+    for (c = 0; c < n; c++) {
+        char one[2];
+        const char *p = one;
+        ez2_glyph g;
+
+        one[0] = charset[c];
+        one[1] = 0;
+        if (!ez2_font_next(&f, &p, &g) || !g.bits)
+            continue;
+        if (charset[c] == '0' && g.advance > 0)
+            adv = g.advance;
+        for (Y = 0; Y < 16; Y++)
+            for (X = 0; X < 8; X++)
+                if (ez2_font_pixel(&g, X, Y))
+                    memset(img.rgba + ((size_t)Y * img.width + c * 8 + X) * 4, 255, 4);
+    }
+    snprintf(full, sizeof full, "%s/cells/play_readout_font.png", x->out);
+    if (!ez2_image_write_png(&img, full)) {
+        free(img.rgba);
+        note(x, "could not write %s", full);
+        return;
+    }
+    free(img.rgba);
+    x->ncells++;
+    begin_layer(x, "Grade and rate (the port's)");
+    put(&x->layers, ",\"plate\":{\"source\":\"Digits\",\"image\":\"cells/play_readout_font.png\","
+                    "\"charset\":");
+    put_str(&x->layers, charset);
+    put(&x->layers, ",\"words\":\"{grade} {rate}\",\"x\":%d,\"y\":%d,\"width\":8,\"height\":16,"
+                    "\"digits\":12,\"spacing\":%d,\"align\":\"Right\",\"anchor\":\"Right\","
+                    "\"tint\":[1,0.7529,0.251]}}",
+        SCREEN_W - 16 - 12 * adv, SCREEN_H - 28, adv);
+}
+
+static void export_play(Ex *x)
+{
+    /* the song's video behind it all */
+    begin_layer(x, "bga");
+    /* the whole canvas at the size the port draws it (G5): the port fills
+     * the slot as the classic screen lays the BGA out on a wide screen */
+    put(&x->layers, ",\"plate\":{\"source\":\"Slot\",\"slot\":\"bga\",\"x\":0,\"y\":0,"
+                    "\"anchor\":\"Canvas\",\"blend\":\"Opaque\"}}");
+    export_field(x, 0);
+    if (x->players == 2)
+        export_field(x, 1);
+    export_readout(x);
 }
 
 static const char *manifest_of(const char *screen)
@@ -2227,9 +2663,16 @@ int skin_export(const char *root, const char *mode_name, const char *screen, con
     Ex x;
     FILE *f;
     Buf o = { 0, 0, 0 };
+    int players = 1;
 
     if (!screen || !outdir)
         return 2;
+    /* `play2p`: the play screen with both fields, for play.ini's
+     * skin.2p / skin.<mode>.2p roles (G6) */
+    if (strcmp(screen, "play2p") == 0) {
+        screen = "play";
+        players = 2;
+    }
     if (manifest_of(screen))
         snprintf(file, sizeof file, "%s", manifest_of(screen));
     else
@@ -2253,6 +2696,7 @@ int skin_export(const char *root, const char *mode_name, const char *screen, con
     x.mode = mode_name;
     x.out = outdir;
     x.spec = spec;
+    x.players = players;
     if (root && root[0])
         screen_spec_set_root(root);
     /* DRAW ORDER IS THE MANIFEST'S: its roles are listed the way the

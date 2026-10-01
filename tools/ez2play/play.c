@@ -437,6 +437,7 @@ typedef struct {
     long combo;
     int  down[EZ2_MAX_LANES];
     int  failed, ended;
+    char grade[16], rate[24];       /* the words last sent (G7) */
 } scene_feed_state;
 
 static void scene_feed(ez2_scene *s, scene_feed_state *st, const ez2_score *sc,
@@ -461,10 +462,15 @@ static void scene_feed(ez2_scene *s, scene_feed_state *st, const ez2_score *sc,
         ez2_scene_hit(s, ho + EZS_HIT_JUDGEMENT, -1, song_ms);
     memcpy(st->counts, sc->counts, sizeof st->counts);
     if (g_scene_timing[player]) {
+        /* the value stands until the next judged press: a COOL's clip
+         * picks its FAST or SLOW plate by it (G4) */
+        ez2_scene_signal(s, vo + EZS_SIG_TIMING, g_scene_timing[player] == 1 ? 1.0f : 0.0f);
         ez2_scene_hit(s, ho + (g_scene_timing[player] == 1 ? EZS_HIT_FAST : EZS_HIT_SLOW),
                       -1, song_ms);
         g_scene_timing[player] = 0;
     }
+    ez2_scene_signal(s, vo + EZS_SIG_TARGET_SWAY,
+                     ez2_skin_target_sway(g_skin_p[player] ? g_skin_p[player] : g_skin_p[0]));
 
     if (sc->combo < st->combo && st->combo > 0)
         ez2_scene_hit(s, ho + EZS_HIT_COMBO_BREAK, -1, song_ms);
@@ -507,6 +513,24 @@ static void scene_feed(ez2_scene *s, scene_feed_state *st, const ez2_score *sc,
     ez2_scene_signal(s, vo + EZS_SIG_COMBO_COUNT, (float)sc->combo);
     ez2_scene_signal(s, vo + EZS_SIG_GAUGE, sc->gauge_max > 0 ? sc->gauge / sc->gauge_max : 0.0f);
     ez2_scene_signal(s, vo + EZS_SIG_RATE, (float)(ez2_score_rate(sc, notes) / 100.0));
+    /* THE PORT'S OWN READOUT as words (G7): `{grade}` and `{rate}` ("S
+     * 98.52%"), the line the port draws at the right edge - sent when
+     * they change */
+    {
+        double rt = ez2_score_rate(sc, notes);
+        const char *g = ez2_score_grade_name(sc, ez2_score_grade(sc, notes));
+        char r[24];
+
+        snprintf(r, sizeof r, "%d.%02d%%", (int)rt, (int)(rt * 100) % 100);
+        if (g && strcmp(g, st->grade) != 0) {
+            ez2_scene_text(s, player ? EZS_TEXT_P2_GRADE : EZS_TEXT_GRADE, g);
+            snprintf(st->grade, sizeof st->grade, "%s", g);
+        }
+        if (strcmp(r, st->rate) != 0) {
+            ez2_scene_word(s, player ? "p2 rate" : "rate", r);
+            snprintf(st->rate, sizeof st->rate, "%s", r);
+        }
+    }
     ez2_scene_signal(s, vo + EZS_SIG_KEYS_HELD, mine > 0 ? (float)held / (float)mine : 0.0f);
     ez2_scene_signal(s, vo + EZS_SIG_GRADE, (float)ez2_score_grade(sc, notes));
     ez2_scene_signal(s, vo + EZS_SIG_SCORE, (float)sc->score);
@@ -563,6 +587,47 @@ static void bga_notice(ez2_judgement j)
     g = EZ2_GAME_GRADE(j);
     if (g >= 4 || g == 1)
         g_bga_notice = g;
+}
+
+/* THE BACKGROUND ACROSS THE CANVAS, by the layout's taste (the comment at
+ * the play loop's draw): COVER, NATIVE, or BACKDROP. Drawn the same way for
+ * the screen and for a skin's `bga` picture (SKIN-EDITOR-NEXT.md G5), so a
+ * skin showing that picture over the whole canvas shows what the classic
+ * screen would. */
+static void bga_draw_layout(ez2_bga *bga, double at)
+{
+    int cw = SCREEN_W, ch = SCREEN_H, half;
+
+    ezGetCanvas(&cw, &ch);
+    half = (cw - SCREEN_W) / 2;
+
+    if (g_layout.bga_mode == EZ2_BGA_COVER) {
+        ezPushAnchor(EZ_ANCHOR_COVER);
+        ez2_bga_draw(bga, at);
+        ezPopAnchor();
+    } else if (g_layout.bga_mode == EZ2_BGA_NATIVE || half <= 0) {
+        ezPushAnchor(EZ_ANCHOR_CENTER);
+        ez2_bga_draw(bga, at);
+        ezPopAnchor();
+    } else {
+        /* BACKDROP: the scaled copy ONLY in the two gutter columns,
+         * then the native picture in the middle. The clip is what
+         * makes this work - a background is not opaque (its .str
+         * layers are alpha and additive), so an unclipped backdrop
+         * shows THROUGH the native copy and every sprite draws
+         * twice, offset and half-lit. That was the first attempt. */
+        ezPushAnchor(EZ_ANCHOR_COVER);
+        ezSetClipRect(0, 0, half, ch);
+        ez2_bga_draw(bga, at);
+        ezSetClipRect(half + SCREEN_W, 0, cw - half - SCREEN_W, ch);
+        ez2_bga_draw(bga, at);
+        ezClearClip();
+        ezPopAnchor();
+
+        ezPushAnchor(EZ_ANCHOR_CENTER);
+        ez2_bga_draw(bga, at);
+        ezPopAnchor();
+    }
 }
 
 static void bga_flush(ez2_bga *b, double seconds)
@@ -4200,6 +4265,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             ez2_scene_signal(scene, EZS_SIG_SPEED, (float)live_pct);
             ez2_scene_signal(scene, EZS_SIG_NOTE_ORDER, (float)po[0].order);
             ez2_scene_signal(scene, EZS_SIG_NOTE_SKIN, (float)po[0].note_style);
+            ez2_scene_signal(scene, EZS_SIG_NOTE_STYLE, (float)po[0].note_style);
+            ez2_scene_signal(scene, EZS_SIG_P2 + EZS_SIG_NOTE_STYLE, (float)po[1].note_style);
             ez2_scene_signal(scene, EZS_SIG_FADER, (float)po[0].fader);
             ez2_scene_signal(scene, EZS_SIG_PANEL, (float)po[0].panel);
             ez2_scene_signal(scene, EZS_SIG_MODE, (float)id.mode);
@@ -4219,9 +4286,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 bga_flush(bga, at);
                 ezGetCanvas(&bw, &bh);
                 if (bga_target && ezCanvasTargetBegin(bga_target, bw, bh)) {
-                    ezPushAnchor(EZ_ANCHOR_CENTER);
-                    ez2_bga_draw(bga, at);
-                    ezPopAnchor();
+                    bga_draw_layout(bga, at);
                     ezCanvasTargetEnd();
                     ez2_scene_image_gl(scene, "bga", ezCanvasTargetGL(bga_target), bw, bh);
                 }
@@ -4256,38 +4321,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
 
             /* one advance per frame, from everything judged since the last */
             bga_flush(bga, at);
-            int cw = SCREEN_W, ch = SCREEN_H, half;
-
-            ezGetCanvas(&cw, &ch);
-            half = (cw - SCREEN_W) / 2;
-
-            if (g_layout.bga_mode == EZ2_BGA_COVER) {
-                ezPushAnchor(EZ_ANCHOR_COVER);
-                ez2_bga_draw(bga, at);
-                ezPopAnchor();
-            } else if (g_layout.bga_mode == EZ2_BGA_NATIVE || half <= 0) {
-                ezPushAnchor(EZ_ANCHOR_CENTER);
-                ez2_bga_draw(bga, at);
-                ezPopAnchor();
-            } else {
-                /* BACKDROP: the scaled copy ONLY in the two gutter columns,
-                 * then the native picture in the middle. The clip is what
-                 * makes this work - a background is not opaque (its .str
-                 * layers are alpha and additive), so an unclipped backdrop
-                 * shows THROUGH the native copy and every sprite draws
-                 * twice, offset and half-lit. That was the first attempt. */
-                ezPushAnchor(EZ_ANCHOR_COVER);
-                ezSetClipRect(0, 0, half, ch);
-                ez2_bga_draw(bga, at);
-                ezSetClipRect(half + SCREEN_W, 0, cw - half - SCREEN_W, ch);
-                ez2_bga_draw(bga, at);
-                ezClearClip();
-                ezPopAnchor();
-
-                ezPushAnchor(EZ_ANCHOR_CENTER);
-                ez2_bga_draw(bga, at);
-                ezPopAnchor();
-            }
+            bga_draw_layout(bga, at);
         }
         {
             /* The cursor, FRACTIONAL - a whole-tick cursor steps the field

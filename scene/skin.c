@@ -61,6 +61,7 @@ struct ez2_skin {
     EzTexture *target;                   /* target bar frame 0 */
     EzTexture *target_frames[6];         /* target_bar_0..5, the cycling marker */
     int        target_style;             /* which [TargetBar] entry - the note skin's */
+    int        omit_target;              /* the importer draws it on its own */
     int        target_count;
     /* The chart position and its beat, for the panel's counters keyed on
      * f28 % f2c: the bar's frame and the groove light's pulse. */
@@ -1032,7 +1033,7 @@ void ez2_skin_draw_bed(ez2_skin *s)
 
     /* The target line - only when the section is enabled (the catch style
      * carries a disabled 1x1 TargetBar and the original draws nothing). */
-    if (s->pvi.target.count > 0 && s->pvi.target.enable) {
+    if (s->pvi.target.count > 0 && s->pvi.target.enable && !s->omit_target) {
         const ez2_pvi_target *tb = &s->pvi.target.bars[s->target_style];
         /* One pixel above its Coord (bar_y), and ADDITIVE: the original's
          * target_bar_N quads are blend 2/2 (measured), not 5/6. */
@@ -1124,6 +1125,11 @@ static float target_sway(const ez2_skin *s)
     double y = sin((double)u * 6.28 / 240.0);
 
     return (float)(int)(y + y);
+}
+
+float ez2_skin_target_sway(const ez2_skin *s)
+{
+    return s && s->pvi.target.count > 0 ? target_sway(s) : 0.0f;
 }
 
 /* The sway around the CHOSEN entry's Coord - which is the note skin's, and
@@ -1611,8 +1617,42 @@ struct EzTexture *ez2_skin_part_texture(const ez2_skin *s, ez2_skin_part part, i
     case EZ2_SKIN_GAUGE_BACK:     return i == 0 ? s->gauge_back : 0;
     case EZ2_SKIN_GAUGE_FILL:     return i == 0 ? s->gauge_fill : 0;
     case EZ2_SKIN_MEASURE:        return i < s->measure_frames ? s->measure[i] : 0;
+    case EZ2_SKIN_PRESS_BAR:      return i < MAX_LANES ? s->lane[i].bar : 0;
+    case EZ2_SKIN_TARGET:
+        if (s->target_count > 0)
+            return i < s->target_count ? s->target_frames[i] : 0;
+        return i == 0 ? s->target : 0;
     }
     return 0;
+}
+
+int ez2_skin_target_rest(const ez2_skin *s, float *x, float *y, int *alpha_blend)
+{
+    const ez2_pvi_target *tb;
+
+    if (!s || s->pvi.target.count <= 0 || !s->pvi.target.enable || !s->target)
+        return 0;
+    tb = &s->pvi.target.bars[s->target_style];
+    *x = (float)tb->x;
+    *y = (float)tb->y;
+    *alpha_blend = s->gf;
+    return 1;
+}
+
+int ez2_skin_note_frames(const ez2_skin *s, int lane)
+{
+    if (!s || lane < 0 || lane >= MAX_LANES)
+        return 0;
+    /* the catch field's fruit takes no beat frame (ez2_skin_draw_note) */
+    if (s->catcher_clip)
+        return s->lane[lane].note_frames > 0 ? 1 : 0;
+    return s->lane[lane].note_frames;
+}
+
+void ez2_skin_omit_target(ez2_skin *s, int omit)
+{
+    if (s)
+        s->omit_target = omit;
 }
 
 struct ez2_bga_clip *ez2_skin_judge_clip(const ez2_skin *s, ez2_judgement j)
