@@ -66,6 +66,12 @@ if [ -f "$skin/Cargo.toml" ] && [ -x "$cargo" ] &&
     cp "$skin/target/x86_64-pc-windows-gnu/release/ez2embed.dll" "$stage/dropin/"
     git -C "$skin" archive --prefix=ez2skin/ HEAD | tar -C "$stage/source" -xf -
     git -C "$skin" rev-parse --short HEAD > "$stage/source/ez2skin/REVISION.txt"
+    # the sample theme (SKIN-EDITOR-NEXT.md J3): new art in the classic's
+    # places, made by tools/mksample.sh - no game data in it
+    if [ -f "$skin/assets/ez2/fit-theme.zip" ]; then
+        mkdir -p "$stage/themes"
+        cp "$skin/assets/ez2/fit-theme.zip" "$stage/themes/"
+    fi
 else
     echo "release.sh: no ez2embed.dll (no EZ2SKIN checkout at $skin, or no cargo"
     echo "release.sh: with the x86_64-pc-windows-gnu target) - scenes stay off"

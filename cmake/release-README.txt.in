@@ -48,6 +48,13 @@ with the source half because the licences require it (see LICENCE below).
               x86_64-pc-windows-gnu` in it builds the same file. Without the
               DLL the game is the same and scenes stay off.
 
+              `themes/fit-theme.zip` is a sample theme: every element of the
+              classic skin redrawn as a labelled panel in its own place and
+              size, on every screen and the play field - how a skin fits.
+              EZ2SKIN's EZ2PORT window imports it ("Import zip..."), or unzip
+              it into the config folder's themes/ and list `fit` in
+              settings.ini's Themes; Scenes = on to see it.
+
 
 WHAT WORKS, AND WHAT HAS NOT BEEN SEEN HERE
 -------------------------------------------

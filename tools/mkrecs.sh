@@ -13,7 +13,7 @@
 # player's own theme and settings stay out of it. A run goes round until
 # the timeout; it is cut where its first screen comes back (3 s or more in) -
 # one round of a screen, one stage of a --select session with its result and
-# name entry.
+# name entry; the Radio session is kept whole (the board comes at its end).
 set -eu
 
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -49,6 +49,8 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         if not f.endswith(".ez2rec"):
             continue
         lines, first, t0 = [], None, None
+        # the Radio session is kept whole: its point is the board at the end
+        whole = f.startswith("ranking")
         for line in open(os.path.join(recs, f), encoding="utf-8"):
             try:
                 d = json.loads(line)
@@ -57,7 +59,7 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             if "t" in d:
                 t0 = d["t"] if t0 is None else t0
                 # the first screen again, 3 s on: a round (a stage) is enough
-                if first and d.get("new") == first and d["t"] - t0 >= 3000:
+                if first and not whole and d.get("new") == first and d["t"] - t0 >= 3000:
                     break
                 first = first or d.get("new")
             lines.append(line)

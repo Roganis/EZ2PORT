@@ -20,12 +20,52 @@ S1-S4, P1-P4):
 
 | phase | state |
 |---|---|
-| F. authoring without the game | open |
-| G. the play-field import, complete | open |
+| F. authoring without the game | DONE 2026-10-01 - F1-F4 below |
+| G. the play-field import, complete | DONE 2026-10-01 - G1-G9 (G3: the beam's shrink after a release is not modelled) |
 | H. the `.pvi` sections the port does not draw yet | PARKED (owner N1: no chart the port plays uses them) |
-| I. the ranking board with two players | open |
-| J. trial and release | open |
+| I. the ranking board with two players | DROPPED - the board never runs for two players (below) |
+| J. trial and release | J1, J3, J5 DONE; J2 under wine (below), the cabinet still to do; J4 waits for a format change |
 | 0. cabinet proof, cabinet-class budget | DEFERRED (unchanged, owner) |
+
+## What was built (2026-10-01)
+
+* **F1** Live channels the game declares slide over the game's own range
+  (`ez_game::value_range`); "Game words by hand" fills `{title}`-style
+  words without a recording.
+* **F2** a list's Stream has a ▾ of every stream the game sends
+  (`ez_game::LISTS`, `PLACES` for Live copies) with what its entries are,
+  and flags a name the game never sends.
+* **F3** recordings ship: `assets/ez2/recordings.zip` (every screen once,
+  5KeyMix / 7StreetMix / two-player stages, a Radio session to the
+  board), "Samples" in the Game preview, and an imported classic screen
+  plays its own. Made by `tools/mkrecs.sh`; the port's recorder writes
+  at most 60 lines a second now (a stage was 4 MB).
+* **F4** `ez_game::check`: misspelt or kind-swapped channels, unknown
+  lists and places, pictures no screen fills, a screen without what it is
+  for - listed on Check and on every save, never refused.
+* **G1-G9** the play export: every note style (Note style, a new
+  per-player value), animated notes / target bar / measure line (beat
+  sixths, the panel clock), press beams, a COOL's fast and slow plates
+  (Timing, new), the target bar's sway and the bombs' with it (Target
+  sway, new), the BGA across the canvas as the port lays it out, the
+  port's grade / rate readout ({grade}, {rate}), player two's field
+  (`--export-skin play2p`), judgements one at a time (plate groups,
+  `latest_in_groups`).
+* **J1** the EZ2PORT window clicked through in a test (egui_kittest):
+  theme, card, save, Check, play list, budget request, and the classic
+  import against the real game when it is there. The file dialogs (zip,
+  sounds) and "Try it in the game" are not driven; their theme code has
+  its own tests.
+* **J3** the sample theme "Fit" (`tools/mksample.sh`, EZ2SKIN's
+  `sample_theme` example): every element of every screen and both play
+  fields redrawn as a labelled panel of new art, each checked against
+  the classic's rectangle; `themes/fit-theme.zip` in the bundle; the
+  tutorial is MODDING.md 2.9's "A first skin, end to end".
+* **J2** under wine: the mingw build's ez2play.exe with the cross-built
+  ez2embed.dll plays the Fit theme's play skin (a fresh prefix, the GL
+  backend through wine's OpenGL: "ez2embed.dll up in 34 ms", 1.24 ms a
+  frame in the library). The cabinet run is still to do.
+* **J5** EZ2SKIN pushed.
 
 ## F. Authoring without the game
 
@@ -121,6 +161,14 @@ charts arrive, together with the session that owns `pvi.c` /
 `scene/skin.c`.
 
 ## I. The ranking board with two players
+
+DROPPED (2026-10-01): built, then found unreachable and reverted. The
+board never runs for two players - every runner guards it with
+`countListA() < 2` (main.c, "neither face runs for two players"), and the
+original's own two-player session goes result > modeintro > select - so
+rank_column's two-column half is never shown. The work did find that
+`--players 2` left player two unseated for the rest of a command-line
+session (it then ran the board and the name entry); that is fixed.
 
 ranking.c uses other geometry when two players are seated (base 129 /
 edge 451 / pin 138, against 189 / 465 / 92). screens/ranking.ini and its
