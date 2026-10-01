@@ -8,6 +8,9 @@
 #
 #   EZ2_ROOT=/path/to/game EZ2_EXE=/path/to/EZ2AC_Unpacked.exe tools/mkrecs.sh [OUT.zip]
 #
+# MKRECS_ONLY="warningshort title" records only those runs and replaces
+# their entries in OUT, keeping every other one.
+#
 # OUT defaults to ../ez2skin/assets/ez2/recordings.zip. Each run records with
 # EZ2_SCENE_RECORD (no scene library needed) under a throwaway config, so the
 # player's own theme and settings stay out of it. A run goes round until
@@ -22,28 +25,44 @@ exe=${EZ2_EXE:-$root/EZ2AC_Unpacked.exe}
 out=${1:-$here/../ez2skin/assets/ez2/recordings.zip}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/cfg" "$work/recs"
+only=${MKRECS_ONLY:-}
+mkdir -p "$work/cfg" "$work/recs" "$work/coin/ez2port"
+# Warning (short) is the attract screen of a machine waiting for a coin: it
+# ends AT ONCE when a credit is there (WarningShortDirector), and free play
+# starts with its latch closed (one credit), so under free play every
+# --start round of it is a single frame. It is recorded at a price.
+printf '[Port]\nCreditCoins = 1\n' > "$work/coin/ez2port/settings.ini"
 
-run() { # NAME SECONDS ARGS...
+run() { # NAME SECONDS ARGS...   (CFG=dir: another config folder)
     local n=$1 s=$2
     shift 2
-    XDG_CONFIG_HOME=$work/cfg EZ2_SCENE_RECORD=$work/recs/$n.ez2rec \
+    if [ -n "$only" ] && [[ " $only " != *" $n "* ]]; then
+        return
+    fi
+    XDG_CONFIG_HOME=${CFG:-$work/cfg} EZ2_SCENE_RECORD=$work/recs/$n.ez2rec \
         timeout "$s" "$here/build/ez2play" --exe "$exe" --root "$root" --windowed --wide 0 \
         "$@" > "$work/recs/$n.log" 2>&1 || true
     echo "$n: $(wc -c < "$work/recs/$n.ez2rec") bytes"
 }
 
-for s in title mode modeintro warning warningshort interlude gameover ending name tutorial; do
+for s in title mode modeintro warning interlude gameover ending name tutorial; do
     run "$s" 20 --mode 5KeyMix --start "$s"
 done
+CFG=$work/coin run warningshort 20 --mode 5KeyMix --start warningshort
 run play-5k 400 --mode 5KeyMix --select --auto
 run play-7street 400 --mode 7StreetMix --select --auto
 run play-2p 400 --mode 5KeyMix --select --auto --players 2
 run ranking 400 --mode 5RadioMix --select --auto
 
-python3 - "$work/recs" "$out" <<'EOF'
+python3 - "$work/recs" "$out" "$only" <<'EOF'
 import json, os, sys, zipfile
-recs, out = sys.argv[1], sys.argv[2]
+recs, out, only = sys.argv[1], sys.argv[2], sys.argv[3]
+# with MKRECS_ONLY, the zip's other entries are kept as they are
+kept = {}
+if only and os.path.exists(out):
+    with zipfile.ZipFile(out) as old:
+        made = set(os.listdir(recs))
+        kept = {n: old.read(n) for n in old.namelist() if n not in made}
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for f in sorted(os.listdir(recs)):
         if not f.endswith(".ez2rec"):
@@ -65,5 +84,7 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             lines.append(line)
         z.writestr(f, "".join(lines))
         print(f"{f}: {len(lines)} lines")
+    for n, data in sorted(kept.items()):
+        z.writestr(n, data)
 EOF
 echo "wrote $out"
