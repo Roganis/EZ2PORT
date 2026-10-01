@@ -56,8 +56,8 @@ code.
   - The eframe id and the data folder keep the EZ2DEMOSCENE name, so
     settings and presets carry over.
 * **Not done**:
-  - The phone layout (`narrow`) has no skin row. It is the web and
-    Android build's, and neither has themes.
+  - The web, Android and phone layouts are gone altogether (owner,
+    2026-10-01): EZ2SKIN is desktop only.
   - The classic onion skin and Record a run need the game's paths (the
     EZ2PORT window → The game, kept in `ez2skin.ini`). The run's command
     is checked by a test. The game itself was tried by hand (a title run
