@@ -506,6 +506,37 @@ port sends - and never decides anything: positions, timing and judgement
 stay the port's. A scene from a newer EZ2SKIN than the port's library is
 refused by name, and the classic screen plays.
 
+**A first skin, end to end - the title screen** (about ten minutes):
+
+1. Open EZ2SKIN, then **EZ2PORT** (top bar). Under "The game" give the
+   path of `ez2play`, the game's folder and its exe once; "Remember".
+2. Type a folder name (`mytheme`) and **New theme**. The screen box says
+   *Title*, the role *Skin*.
+3. **Import the classic screen.** The title comes in as plates - the
+   movie, the logo, the PRESS START prompt, the credit plate, the version
+   - and the game's own recorded title plays in the preview (Timing &
+   music -> Game preview), so the plates move as they will in the game.
+4. Change something visible: select the logo plate, give it another
+   picture (Inspector -> Picture), or add a layer under it (+ Add ->
+   Shapes, a 3D backdrop, a game kit). Live channels has a slider for each
+   game value at the game's own range (try `Credits`, `Free play`), and
+   Game words by hand fills `{title}`-style text.
+5. **Check**: the window lists what the scene asks of the game that the
+   game never sends (a misspelt channel, a picture no screen fills).
+   Fix what is a mistake; the rest is your choice.
+6. **Save the scene here**, tick **Played by the game**, then **Try it in
+   the game**: the port starts on the title with your theme alone. Keep it
+   running - every save reloads the scene in the game.
+7. **Export zip** to pass it on.
+
+The other screens go the same way; the play screen imports from the
+mode's `.pvi` (every note style, its animation, both fields with "two
+players"), and **Samples** in the Game preview plays a recorded stage
+against it. `themes/fit-theme.zip` in the bundle (EZ2SKIN's
+`assets/ez2/fit-theme.zip`, made by `tools/mksample.sh`) is every screen
+done this way with new art: a labelled panel in each classic element's
+place and size.
+
 ## 3. What else the port's own tools make interesting
 
 * **A skin editor.** `.pvi` is already parsed (`ez2/pvi.c`, `scene/skin.c`);
