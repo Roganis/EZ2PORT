@@ -777,7 +777,7 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
     SpecAssets *ap = &g_runner_assets;
     ez2_bga_clip **clip = ap->clip;
     EzSound **snd = ap->snd;
-    int i, opened, frames = 0, age = 0, phase = 0, level = 255, fading = 0;
+    int i, opened, frames = 0, age = 0, phase = 0, level = 255, fading = 0, held = 0;
     int rc;
     menu_scene *msc = 0;
 
@@ -890,8 +890,9 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
             }
         }
         if (fading) {
-            level -= ph->fade > 0 ? ph->fade : 255;
-            if (level <= 0)
+            /* the phase's step, or a theme's pace and its gap's hold */
+            level -= transition_step(1, ph->fade > 0 ? ph->fade : 255);
+            if (transition_gone(level, &held))
                 leave = 1;
         }
         if (leave) {

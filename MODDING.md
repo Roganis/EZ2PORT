@@ -607,12 +607,21 @@ on some screens) stays on top, as over the black.
   it uses them. The project gives a way out and a way in for every
   screen, and rules for screens with their own (`title` goes out in a
   twirl, `play` comes in through bars ...).
-* **The game keeps its timing** (rule 1): the fade's level is the game's,
-  frame by frame - a screen leaves after its ten frames and comes in over
-  its own fade-in, exactly as before. One addition, presentation only: a
-  screen that opens fully lit (the title) right after one went out into
-  the gap comes in out of it over the usual fade-in (12 frames); its
-  logic and input run from its first frame.
+* **The theme sets the pace** (the owner's T1, 5.1): each transition
+  has a length in seconds (0 = the game's own, a few frames) and the
+  project a gap hold - seconds the gap shows alone once a screen went
+  out. The library reports them per screen (`transition_timing`) and every
+  fade of the game runs that long: the shared `Fade` (title, mode select,
+  song select, result, ranking - with the select's countdown and input
+  gate counted from the end of the theme's arrival, as from the game's),
+  the step fades (clip screens, eyecatches, total result, game over,
+  ending), the play screen's entry and end ramps. A screen leaves once its
+  way out and the hold are over. A screen that opens fully lit (the
+  title) after one went out into the gap comes in over the theme's
+  arrival, drawn over it; its logic runs from its first frame. A player
+  who acts during an arrival starts the way out from where it got to, as
+  with the game's own fade-in. `EZ2_TRANSITION_TRACE=1` prints each fade
+  frame's level.
 * **When.** With theme scenes on (`Scenes = on`, `--scenes on`,
   `EZ2_SCENES=1`), never in faithful mode, never on the test menu. A
   library without screen transitions (older than format 4), or a scene
@@ -622,7 +631,7 @@ on some screens) stays on top, as over the black.
   gap), or 🌗 Between screens on any project. Its preview plays a screen
   going out and coming in, six times slower than the game or one moment
   by hand; the screen is the picture slot `screen` (a stand-in, or a
-  shot of the game). Ctrl+S saves it into the theme with the role
+  shot of the game) at the theme's pace. Ctrl+S saves it into the theme with the role
   `transition`; the MCP's `save_to_theme` takes `screen: "transition"`
   and `render_frame`'s `game.transition` previews one moment.
 
@@ -738,9 +747,16 @@ Numbered as they were asked.
 * **P4. `[scene.skin]` is its own role**, not `[scene.background]` with a
   flag; a manifest with both uses the skin.
 * **EZ2SKIN is desktop only** (2026-10-01): no web or phone build.
+* **T1. A transition's timing follows the theme** (2026-10-01): the
+  animation between two screens matters as much as the screens, so the
+  way between screens (2.10) sets how long a screen takes to go out and
+  to come in, and how long the gap shows alone between them, and the
+  game's fades run that long - the screens wait for them. The one
+  exception to rule 1; a length the theme leaves at 0 is the game's own,
+  and faithful mode never loads the theme.
 
-What does not change (section 5 above): the game's logic, timing and
-rules stay in C and the port computes every position and moment - a skin
+What does not change (section 5 above): the game's logic, timing (but
+T1) and rules stay in C and the port computes every position and moment - a skin
 only draws; a skin never carries the game's words, it shows the ones the
 port sends; faithful mode never loads a skin; the port stays C-only to
 build, the library is optional, and a screen with no skin (or one that

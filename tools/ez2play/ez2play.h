@@ -820,10 +820,24 @@ void draw_fade(int level);
  * first step, 1 when the scene drew the fade. */
 void transition_screen(void);
 int  transition_fade(int level);
+/* THE THEME'S PACE for the screen running: _frames is a fade's length
+ * (leaving = going out), the theme's or `game_frames` (0 stays 0: a screen
+ * with no such fade); _hold_frames the gap's hold after a screen went
+ * out; _step a level step per tick for a fade counted in steps; _gone
+ * says a step fade going out is over - its level down, the hold kept
+ * (`*held` counts it, start it at 0). The game's own with no scene. */
+int  transition_frames(int leaving, int game_frames);
+int  transition_hold_frames(void);
+int  transition_step(int leaving, int game_step);
+int  transition_gone(int level, int *held);
 void fade_reset(Fade *f);
 void fade_leave(Fade *f, int frame);
 int fade_gone(const Fade *f, int frame);
 int fade_level(const Fade *f, int frame);
+/* How long the screen's fade-in lasts, and its whole way out (the fade and
+ * the gap's hold) - the theme's when it sets them (transition.c). */
+int fade_in_frames(const Fade *f);
+int fade_out_frames(const Fade *f);
 void draw_texture_hgrad(EzTexture *t, float x, float y, float w, float h,
                         unsigned int left, unsigned int right);
 void draw_texture(EzTexture *t, float x, float y, float w, float h, unsigned int color);

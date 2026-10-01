@@ -1033,7 +1033,7 @@ int run_total_result(const char *root, const char *mode_name,
                  *allc = 0;
     EzTexture *grad = 0;
     EzSound *bgm = 0, *decide = 0;
-    int frames = 0, phase = 0, level = 0, hold = 0, i, sum = 0, grade;
+    int frames = 0, phase = 0, level = 0, hold = 0, held = 0, i, sum = 0, grade;
     float pct;
 
     if (!fam)
@@ -1200,7 +1200,7 @@ int run_total_result(const char *root, const char *mode_name,
                                 ev[k].channel == EZ_IN_P2_START)))
                 key = 1;
         if (phase == 0) {
-            level += 10;
+            level += transition_step(0, 10);   /* a theme's pace, with one */
             if (level > 0xfe) {
                 level = 0xff;
                 phase = 1;
@@ -1213,8 +1213,8 @@ int run_total_result(const char *root, const char *mode_name,
                     ezSoundPlay(decide, 0);
             }
         } else {
-            level -= 10;
-            if (level < 1) {
+            level -= transition_step(1, 10);
+            if (transition_gone(level < 1 ? 0 : level, &held)) {
                 take_shot(shot);
                 break;
             }
@@ -1261,7 +1261,7 @@ int run_game_over(const char *root, const char *mode_name,
                           : m == EZ2_MODE_CV2
                               ? "System\\cv2mix\\Gameover\\gameover.str"
                               : "System\\Gameover\\gameover.str";
-    int frames = 0, total, level = 255, fading = 0;
+    int frames = 0, total, level = 255, fading = 0, held = 0;
 
     if (ez2_vfs_resolve(root, str_ref, path, sizeof path))
         clip = ez2_bga_clip_open(path);
@@ -1304,8 +1304,8 @@ int run_game_over(const char *root, const char *mode_name,
         if (frames == 0xc8)
             fading = 1;
         if (fading) {
-            level -= 7;
-            if (level <= 0)
+            level -= transition_step(1, 7);
+            if (transition_gone(level, &held))
                 leave = 1;
         }
         if (leave) {
@@ -1345,7 +1345,7 @@ int run_ending(const char *root, const char *mode_name,
     EzSound *sample = 0;
     const char *dir = ez2_mode_from_name(mode_name) == EZ2_MODE_CV2
                           ? "System\\cv2mix\\ending" : "System\\Ending";
-    int frames = 0, phase = 1, age = 0, level = 255;
+    int frames = 0, phase = 1, age = 0, level = 255, held = 0;
 
     snprintf(path, sizeof path, "%s\\Ending.str", dir);
     if (ez2_vfs_resolve(root, path, path, sizeof path))
@@ -1400,8 +1400,8 @@ int run_ending(const char *root, const char *mode_name,
         } else if (phase == 2 && (pressed || done) && age > 0x32) {
             phase = 3;
         } else if (phase == 3) {
-            level -= 10;
-            if (level < 0)
+            level -= transition_step(1, 10);
+            if (level < 0 && transition_gone(0, &held))
                 break;
         }
         frame_pace();

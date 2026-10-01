@@ -150,6 +150,12 @@ typedef struct EzsApi {
      * "screen" (set_image). The scene hears it as EZS_SIG_TRANSITION and
      * EZS_SIG_TRANSITION_OUT too, and the word {screen}. */
     void      (*set_transition)(EzsScene *, const char *screen, float gap, int32_t leaving);
+    /* appended: THE THEME'S PACE for `screen` (owner, 2026-10-01: a
+     * transition's timing follows the theme) - seconds it takes to go out,
+     * to come in, and the gap's hold once it went out; 0 = the game's own
+     * length. The port runs the screen's fades that long. */
+    void      (*transition_timing)(EzsScene *, const char *screen, float *out_s,
+                                   float *in_s, float *hold_s);
 } EzsApi;
 
 /* The game, as live channels (SCENE-RENDERER.md step 2). A scene hears a

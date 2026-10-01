@@ -644,7 +644,9 @@ int run_title(const char *root, const char *exe, const char *shot,
         if (go && outro && ez2_bga_clip_frames(outro) > 0) {
             int n = ez2_bga_clip_frames(outro);
 
-            if (frames - go_frame >= n)
+            /* (with a theme's longer way out, the last pose is held until
+               the transition is done - the theme's pace) */
+            if (frames - go_frame >= n && (fd.leave_at < 0 || fade_gone(&fd, frames)))
                 break;
             /* THE TAIL IS A HOLD, and it is the original's hold: the chart
                runs 240 frames but its moving layer (41 cells) has its last
@@ -658,7 +660,7 @@ int run_title(const char *root, const char *exe, const char *shot,
                cut. The clip's three black layers do NOT black the screen
                here: the corridor layer above them draws with ONE/ZERO and
                overwrites them. */
-            if (frames - go_frame >= n - FADE_OUT_FRAMES)
+            if (frames - go_frame >= n - fade_out_frames(&fd))
                 fade_leave(&fd, frames);
         } else if (go && fade_gone(&fd, frames)) {
             break;
@@ -716,8 +718,11 @@ int run_title(const char *root, const char *exe, const char *shot,
             ez2_bga_clip_draw(ver, frames % ez2_bga_clip_period(ver));
         /* The prompt until START, the closing chart after it - the same
            either/or the original's update makes on m_attract. */
-        if (go && outro && ez2_bga_clip_frames(outro) > 0)
-            ez2_bga_clip_draw(outro, frames - go_frame);
+        if (go && outro && ez2_bga_clip_frames(outro) > 0) {
+            int on = ez2_bga_clip_frames(outro);
+
+            ez2_bga_clip_draw(outro, frames - go_frame < on ? frames - go_frame : on - 1);
+        }
         else {
             int use_press = ez2_credit_enough(&g_credit) || !insert;
             ez2_bga_clip *pr = use_press ? press : insert;
@@ -1001,6 +1006,29 @@ static ez2_bga_clip *mode_hold_open(const ez2_screen_spec *spec,
         }
     }
     return clip;
+}
+
+/* THE MODE SELECT'S FADE, AS THE ORIGINAL DRAWS IT: f95e8 starts at 10 and
+ * state 0 adds 10 before the draw, so the first frame is lit at 20 (not
+ * black); state 2 takes 30 a frame and floors at 1. A theme's way between
+ * screens with a pace of its own runs the shared Fade at that pace
+ * instead (transition.c). */
+static int mode_fade_level(const Fade *fd, int frames)
+{
+    int lv;
+
+    if (transition_frames(0, 25) != 25 || transition_frames(1, 9) != 9 ||
+        transition_hold_frames() > 0)
+        return fade_level(fd, frames);
+    lv = 20 + 10 * frames;
+    if (lv > 255)
+        lv = 255;
+    if (fd->leave_at >= 0) {
+        lv = 255 - 30 * (frames - fd->leave_at);
+        if (lv < 2)
+            lv = 1;
+    }
+    return lv;
 }
 
 
@@ -1501,15 +1529,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
          * same level - play5k_hits frame 0) and once in state 3, and the
          * credit plate is drawn AFTER it, unfaded, on every frame. */
         {
-            int lv = 20 + 10 * frames;
-
-            if (lv > 255)
-                lv = 255;
-            if (fd.leave_at >= 0) {
-                lv = 255 - 30 * (frames - fd.leave_at);
-                if (lv < 2)
-                    lv = 1;
-            }
+            int lv = mode_fade_level(&fd, frames);
             draw_fade(lv);
             if (!holding)
                 draw_fade(lv);
@@ -1525,15 +1545,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
 mode_skinned:
             /* A skin's screen fades as the classic one does (the flow's
              * timing, not art): once, over the whole picture. */
-            int lv = 20 + 10 * frames;
-
-            if (lv > 255)
-                lv = 255;
-            if (fd.leave_at >= 0) {
-                lv = 255 - 30 * (frames - fd.leave_at);
-                if (lv < 2)
-                    lv = 1;
-            }
+            int lv = mode_fade_level(&fd, frames);
             if (!holding)
                 draw_fade(lv);
         }
