@@ -830,6 +830,29 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
             if (mode_name && ez2_mode_from_name(mode_name) != EZ2_MODE_UNKNOWN)
                 menu_scene_signal(msc, EZS_SIG_MODE, (float)ez2_mode_from_name(mode_name));
             plates_words(msc, &spec, &a, phase + 1);
+            {
+                /* THE DECK: what the phase's press= takes, once its minimum
+                 * is past - leaving the screen, or going on to its next
+                 * phase (press_matches, below) */
+                DeckHints dh;
+                int act = ph->press_leaves || phase + 1 >= spec.nphase ? EZS_ACT_SKIP
+                                                                       : EZS_ACT_NEXT;
+                int side, k;
+
+                deck_hints_clear(&dh);
+                if (!fading && age > ph->min_ticks && ph->press != EZ2_SCREEN_PRESS_NONE)
+                    for (side = 0; side < 2; side++) {
+                        if (ph->press != EZ2_SCREEN_PRESS_START) {
+                            deck_hints_keys(&dh, side, DECK_KEY1, DECK_KEY1 + 4, act);
+                            dh.side[side][DECK_TT] = dh.side[side][DECK_PEDAL] = (unsigned char)act;
+                        }
+                        if (ph->press != EZ2_SCREEN_PRESS_PLAYKEY)
+                            dh.side[side][DECK_START] = (unsigned char)act;
+                        for (k = 0; ph->press == EZ2_SCREEN_PRESS_ANY && k < 4; k++)
+                            dh.fx[k] = (unsigned char)act;
+                    }
+                menu_scene_deck(msc, &dh);
+            }
         }
         ezBeginFrame();
         fill_screen(0xff000000);
@@ -1002,6 +1025,7 @@ struct menu_scene {
     double     last;            /* the wall clock at the last draw */
     int        skin;            /* [scene.skin]: the whole screen (menu_skin_draw) */
     int        coins;           /* g_credit.have at the last draw, -1 before */
+    DeckHints  deck;            /* what the controls do now (menu_scene_deck) */
 };
 
 /* THE SKIN (SKIN-EDITOR-ROADMAP.md A1): [scene.skin] is the WHOLE screen -
@@ -1082,6 +1106,13 @@ void scene_credit_feed(ez2_scene *s, int *coins_seen)
 static void menu_scene_common(menu_scene *m)
 {
     scene_credit_feed(m->scene, &m->coins);
+    scene_deck_feed(m->scene, &m->deck);
+}
+
+void menu_scene_deck(menu_scene *m, const DeckHints *h)
+{
+    if (m && h)
+        m->deck = *h;
 }
 
 static int menu_scene_render(menu_scene *m)
@@ -1204,6 +1235,7 @@ void menu_scene_close(menu_scene *m)
 {
     if (!m)
         return;
+    deck_forget(m->scene);
     ez2_scene_close(m->scene);
     free(m);
 }

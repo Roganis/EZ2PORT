@@ -290,6 +290,70 @@ enum {
 enum {
     EZS_SIG_BEAM_1       = 192      /* .. EZS_SIG_BEAM_1 + 9 */
 };
+/* THE CONTROL DECK - the cabinet's controls, on every screen: whether each
+ * is held, and what it does on this screen now (an EZS_ACT_* - a skin's
+ * panel lights a button while it is down and labels it by its action).
+ * Player one's side here, player two's at id + EZS_SIG_P2; the effector
+ * row is shared. */
+enum {
+    EZS_SIG_DECK_KEY_1          = 256, /* a key held, 0/1 */
+    EZS_SIG_DECK_KEY_2          = 257,
+    EZS_SIG_DECK_KEY_3          = 258,
+    EZS_SIG_DECK_KEY_4          = 259,
+    EZS_SIG_DECK_KEY_5          = 260,
+    EZS_SIG_DECK_KEY_6          = 261,
+    EZS_SIG_DECK_KEY_7          = 262,
+    EZS_SIG_DECK_TURNTABLE      = 263, /* its spin now: 1 up, -1 down, 0 still */
+    EZS_SIG_DECK_TURN           = 264, /* its position in turns (a disc's rotation) */
+    EZS_SIG_DECK_PEDAL          = 265,
+    EZS_SIG_DECK_START          = 266,
+    EZS_SIG_DECK_KEY_1_DOES     = 272, /* what it does here: EZS_ACT_* */
+    EZS_SIG_DECK_KEY_2_DOES     = 273,
+    EZS_SIG_DECK_KEY_3_DOES     = 274,
+    EZS_SIG_DECK_KEY_4_DOES     = 275,
+    EZS_SIG_DECK_KEY_5_DOES     = 276,
+    EZS_SIG_DECK_KEY_6_DOES     = 277,
+    EZS_SIG_DECK_KEY_7_DOES     = 278,
+    EZS_SIG_DECK_TURNTABLE_DOES = 279,
+    EZS_SIG_DECK_PEDAL_DOES     = 280,
+    EZS_SIG_DECK_START_DOES     = 281,
+    EZS_SIG_DECK_FX_1           = 320, /* the effector row (shared) */
+    EZS_SIG_DECK_FX_2           = 321,
+    EZS_SIG_DECK_FX_3           = 322,
+    EZS_SIG_DECK_FX_4           = 323,
+    EZS_SIG_DECK_FX_1_DOES      = 324,
+    EZS_SIG_DECK_FX_2_DOES      = 325,
+    EZS_SIG_DECK_FX_3_DOES      = 326,
+    EZS_SIG_DECK_FX_4_DOES      = 327
+};
+/* What a control does (the EZS_SIG_DECK_*_DOES values): one list for every
+ * screen, only appended. A skin labels them in its own words; the port's
+ * English ones come as {deck.key1} ... (tools/ez2play/deck.c). */
+enum {
+    EZS_ACT_NONE       = 0,         /* nothing on this screen now */
+    EZS_ACT_DECIDE     = 1,         /* choose / confirm */
+    EZS_ACT_BACK       = 2,         /* cancel, close, go back */
+    EZS_ACT_MOVE       = 3,         /* move the selection (both ways) */
+    EZS_ACT_PREV       = 4,         /* move it one way */
+    EZS_ACT_NEXT       = 5,         /* ... the other */
+    EZS_ACT_PAGE       = 6,         /* change page / tab */
+    EZS_ACT_OPTIONS    = 7,         /* open or close the options */
+    EZS_ACT_TIER       = 8,         /* change the difficulty */
+    EZS_ACT_SPEED_DOWN = 9,
+    EZS_ACT_SPEED_UP   = 10,
+    EZS_ACT_CATEGORY   = 11,        /* change the category */
+    EZS_ACT_START      = 12,        /* start the game (with a credit) */
+    EZS_ACT_SKIP       = 13,        /* skip the screen */
+    EZS_ACT_JOIN       = 14,        /* the other side joins */
+    EZS_ACT_LETTER     = 15,        /* type a letter */
+    EZS_ACT_DELETE     = 16,        /* rub a letter out */
+    EZS_ACT_PLAY       = 17,        /* play the notes */
+    EZS_ACT_EFFECT     = 18,        /* a play effect (the effector) */
+    EZS_ACT_CHANGE     = 19,        /* step the option under the cursor */
+    EZS_ACT_RANKING    = 20,        /* show the ranking */
+    EZS_ACT_STYLE      = 21,        /* change the play style */
+    EZS_ACT_COUNT      = 22
+};
 enum {
     EZS_HIT_COIN        = 35,       /* a coin landed */
     EZS_HIT_SECRET      = 36,       /* a hidden code was entered */

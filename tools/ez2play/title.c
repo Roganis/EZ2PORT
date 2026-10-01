@@ -685,6 +685,20 @@ int run_title(const char *root, const char *exe, const char *shot,
             menu_scene_signal(msc, EZS_SIG_P2 + EZS_SIG_SEATED, (float)seat[1]);
             menu_scene_signal(msc, EZS_SIG_LEAVING, go ? 1.0f : 0.0f);
             menu_scene_signal(msc, EZS_SIG_CREDIT_SHOWN, 1.0f);
+            {
+                /* THE DECK: a START takes a seat while a credit is there -
+                 * the first starts the game, one from the other side
+                 * during the outro joins (the arm below) */
+                DeckHints dh;
+                int side, handed = go && (!outro ||
+                                          frames - go_frame >= ez2_bga_clip_frames(outro));
+
+                deck_hints_clear(&dh);
+                for (side = 0; side < 2; side++)
+                    if (ez2_credit_enough(&g_credit) && frames >= 20 && !seat[side] && !handed)
+                        dh.side[side][DECK_START] = go ? EZS_ACT_JOIN : EZS_ACT_START;
+                menu_scene_deck(msc, &dh);
+            }
         }
         ezBeginFrame();
         fill_screen(0xff000000);
@@ -1392,6 +1406,26 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             menu_scene_signal(msc, EZS_SIG_MODE, (float)cur);
             if (menu_scene_is_skin(msc))
                 menu_scene_movie(msc, "movie.bg", bg, frames / 60.0);
+            {
+                /* THE DECK (the arms below): the turntable moves through
+                 * the tab, a white key decides, FX1 turns the tab, the
+                 * other START joins; nothing once the mode is decided */
+                DeckHints dh;
+                int side;
+
+                deck_hints_clear(&dh);
+                if (!go && !holding) {
+                    for (side = 0; side < (g_p2_join ? 2 : 1); side++) {
+                        dh.side[side][DECK_TT] = EZS_ACT_MOVE;
+                        dh.side[side][DECK_KEY1] = dh.side[side][DECK_KEY1 + 2] =
+                            dh.side[side][DECK_KEY1 + 4] = EZS_ACT_DECIDE;
+                    }
+                    dh.fx[0] = EZS_ACT_PAGE;
+                    if (!g_p2_join && ez2_credit_enough(&g_credit))
+                        dh.side[1][DECK_START] = EZS_ACT_JOIN;
+                }
+                menu_scene_deck(msc, &dh);
+            }
         }
         ezBeginFrame();
         fill_screen(0xff101018);

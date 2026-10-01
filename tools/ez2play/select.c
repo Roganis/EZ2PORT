@@ -2617,6 +2617,61 @@ void select_rank_table_draw(const char *root, const char *mode_name,
     draw_rank_table(&cst, x, y, dx, bright, 8, 0, 1);
 }
 
+/* THE DECK on the song select (deck.c): what each control does on the
+ * wheel, with the option layer up, on the difficulty page and in CV2Mix -
+ * the arms of the input switch below, read where they decide. The 2P
+ * option panel (P2 START + key 3) is not shown. */
+static void select_deck(menu_scene *msc, const SelectState *st, const char *mode_name,
+                        int phase, int picked, int secs, int cv2m)
+{
+    ez2_mode m = ez2_mode_from_name(mode_name);
+    int radio = m >= EZ2_MODE_5RADIO && m <= EZ2_MODE_14RADIO;
+    DeckHints dh;
+    int side, k;
+
+    deck_hints_clear(&dh);
+    if (!picked) {
+        for (side = 0; side < (g_p2_join ? 2 : 1); side++) {
+            unsigned char *c = dh.side[side];
+
+            if (cv2m) {                     /* one chart a song: the wheel and go */
+                c[DECK_TT] = EZS_ACT_MOVE;
+                c[DECK_KEY1] = c[DECK_KEY1 + 2] = c[DECK_KEY1 + 4] = EZS_ACT_DECIDE;
+            } else if (phase == 1) {        /* the difficulty page */
+                c[DECK_TT] = EZS_ACT_TIER;
+                c[DECK_KEY1 + 1] = c[DECK_KEY1 + 3] = EZS_ACT_TIER;
+                c[DECK_KEY1] = c[DECK_KEY1 + 2] = c[DECK_KEY1 + 4] = EZS_ACT_DECIDE;
+            } else if (st->opt_page > 0) {  /* the option layer: the wheel waits */
+                c[DECK_KEY1] = c[DECK_KEY1 + 2] = c[DECK_KEY1 + 4] = EZS_ACT_DECIDE;
+                c[DECK_KEY1 + 1] = c[DECK_KEY1 + 3] = EZS_ACT_STYLE;
+                c[DECK_PEDAL] = EZS_ACT_STYLE;
+            } else {                        /* the wheel */
+                c[DECK_TT] = EZS_ACT_MOVE;
+                c[DECK_KEY1] = c[DECK_KEY1 + 2] = c[DECK_KEY1 + 4] = EZS_ACT_DECIDE;
+                c[DECK_KEY1 + 1] = c[DECK_KEY1 + 3] = EZS_ACT_TIER;
+            }
+        }
+        /* either START backs out of the difficulty page while time is left */
+        if (!cv2m && phase == 1 && secs != 0)
+            dh.side[0][DECK_START] = dh.side[1][DECK_START] = EZS_ACT_BACK;
+        if (cv2m) {
+            for (k = 0; k < 4; k++)
+                dh.fx[k] = EZS_ACT_CHANGE;
+        } else if (phase == 0 && st->opt_page > 0) {
+            dh.fx[0] = EZS_ACT_PAGE;
+            for (k = 2; k <= 4; k++)
+                if (ez2_select_fx_row(m, st->opt_page, k) != EZ2_OPTROW_NONE)
+                    dh.fx[k - 1] = EZS_ACT_CHANGE;
+        } else if (phase == 0) {
+            dh.fx[0] = EZS_ACT_OPTIONS;
+            if (!radio)
+                dh.fx[1] = dh.fx[2] = EZS_ACT_CATEGORY;
+            dh.fx[3] = EZS_ACT_RANKING;
+        }
+    }
+    menu_scene_deck(msc, &dh);
+}
+
 /* ---- the song select as a skin's data (SKIN-EDITOR-ROADMAP.md A2, A3) ----
  *
  * Everything the classic screen shows, sent to its scene every frame: the
@@ -3227,6 +3282,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             }
             select_scene_feed(msc, st, db, &wheel, mode_name,
                               (phase == 1 && expired) ? sub : secs, picked, stage, rounds);
+            select_deck(msc, st, mode_name, phase, picked, secs, cv2m);
             msc_cur = wheel.cursor;
             msc_phase = phase;
             msc_picked = picked;

@@ -939,6 +939,32 @@ int         menu_scene_is_skin(const menu_scene *m);
 void        menu_scene_movie(menu_scene *m, const char *slot, ez2_bga_video *v, double seconds);
 /* A named word for the scene's text (`{text.hint}` for a plate's words). */
 void        menu_scene_word(menu_scene *m, const char *name, const char *utf8);
+
+/* THE CONTROL DECK (deck.c, MODDING.md 2.11): what each of the cabinet's
+ * controls does on a screen NOW, as EZS_ACT_* - a side's keys 1..7, its
+ * turntable, pedal and START (DECK_*), and the shared effector row. A
+ * screen fills one where it reads its input and hands it over each frame
+ * (menu_scene_deck); the scene also hears every control held. */
+enum {
+    DECK_KEY1 = 0, DECK_KEY7 = 6, DECK_TT = 7, DECK_PEDAL = 8, DECK_START = 9,
+    DECK_SIDE = 10
+};
+typedef struct DeckHints {
+    unsigned char side[2][DECK_SIDE];   /* player one's, player two's */
+    unsigned char fx[4];                /* EFFECT1..4 */
+} DeckHints;
+void        deck_hints_clear(DeckHints *h);
+/* keys first..last (DECK_KEY1 + n) of `side` do `act` */
+void        deck_hints_keys(DeckHints *h, int side, int first, int last, int act);
+/* the control on both sides does `act` */
+void        deck_hints_both(DeckHints *h, int control, int act);
+const char *deck_action_word(int act);
+/* Held states, the actions and their words to `s` (0 hints: nothing does
+ * anything); _forget when `s` closes. */
+void        scene_deck_feed(struct ez2_scene *s, const DeckHints *h);
+void        deck_forget(const struct ez2_scene *s);
+/* The screen's deck for this frame (sent with the frame's other state). */
+void        menu_scene_deck(menu_scene *m, const DeckHints *h);
 /* A song's words for a scene: its title (the title plate's words, else
  * the key), level, mode and tier. The original game has no artist. */
 void        scene_song_words(ez2_scene *s, const char *key, int level,
