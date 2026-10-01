@@ -2889,7 +2889,10 @@ static void select_scene_feed(menu_scene *m, SelectState *st, const ez2_songdb *
         ez2_scene_list(s, "Options", items, n);
         for (fx = 0; fx < n; fx++) {
             int row = items[fx].index, v = (int)items[fx].value[2];
+            char key[8];
 
+            snprintf(key, sizeof key, "FX%d", (int)items[fx].value[0]);
+            ez2_scene_item_word(s, "Options", fx, "key", key);
             ez2_scene_item_word(s, "Options", fx, "name", k_opt_words[row].name);
             ez2_scene_item_word(s, "Options", fx, "value",
                                 v >= 0 && v < k_opt_words[row].count ? k_opt_words[row].value[v] : "");

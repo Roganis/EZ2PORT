@@ -559,7 +559,7 @@ words are `{item.<name>}`; a picture is the slot `<stream>.<index>`.
 |---|---|---|---|---|
 | `Wheel` | song select | the name rail's rows around the focus | level at the cursor's tier / version / the classic rail's plate top / brightness 0..255 | title, key; the title plate |
 | `Categories` | song select | the category strip | 1 for the bank shown | name (`HOT`, `NEW`, `ALL`, `1st`, `LV1` .. as the game's tab plates say; a user bank's label); the tab. The bank shown is also the word `{category}` |
-| `Options` | song select | the option layer's rows while a page is up (empty while shut), offset by the effector key: FX2 0, FX3 1, FX4 2 | the key 2..4 / the option (1 note order, 2 note skin, 3 fader, 4 panel, 5 background, 6 auto, 7 switch, 8 4D) / its value / how many values | name, value (English, after the game's EFFECTOR_* plates) |
+| `Options` | song select | the option layer's rows while a page is up (empty while shut), offset by the effector key: FX2 0, FX3 1, FX4 2 | the key 2..4 / the option (1 note order, 2 note skin, 3 fader, 4 panel, 5 background, 6 auto, 7 switch, 8 4D) / its value / how many values | key (FX2 ..), name, value (English, after the game's EFFECTOR_* plates) |
 | `Tiers` | song select | the four chart columns | level / 1 when it has a chart / 1 for the cursor's | |
 | `Ranking` | song select | the chart's top five | score / place | name |
 | `Ranking` | ranking board | the mode's table, rows in view | score / place / 1 for this session's / the rows' alpha 0..255 | name |
@@ -668,8 +668,12 @@ and what they DO there now, and a skin can draw the deck with live hints:
   numbers its own way (a sprite strip with a cell per action at `frame` =
   the value, as Nuit de lune does).
 
-EZ2SKIN's game kit "Control deck" lays one out at the foot of a 640 x 480
-screen in plain plates to restyle. Presentation only: the deck reads the
+EZ2SKIN's game kits "Control deck", "Category strip" and "Option card"
+lay these out in plain plates and text to restyle; its **Game words** page
+(a project's word map, format 5) shows the port's English words - the
+deck's actions, the options' names and values, the categories - in the
+theme's own language, and logos and text take **Shown when** conditions as
+plates do. Presentation only: the deck reads the
 polled input, never an event, so no screen's input changes.
 
 ## 3. What else the port's own tools make interesting
