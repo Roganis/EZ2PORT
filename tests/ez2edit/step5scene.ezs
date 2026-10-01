@@ -4,6 +4,7 @@
 # picker - the theme's own projects, not the game's files - which writes
 # [scene.background] into the theme's copy of the manifest; reset takes it
 # out again. No scene library needed: whether it DRAWS is step5scene_live.
+needs root
 frames 3
 screen mode
 frames 3

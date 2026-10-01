@@ -269,6 +269,8 @@ void assets_shutdown();
 /* ---- ui/script.cpp: ez2edit --script ---- */
 bool script_load(const char *path);
 bool script_active();
+/* the script names `needs root`: it plays the game's own screens */
+bool script_needs_root();
 bool script_done();
 int  script_failed();
 void script_frame();              /* before ImGui::NewFrame */

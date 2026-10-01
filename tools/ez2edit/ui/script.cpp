@@ -48,6 +48,9 @@
  *   livewait N                let the live screen play N frames (real time)
  *   shot FILE                 the window as a BMP
  *   expect WHAT ...           a check - see run_expect; a failure prints FAIL
+ *   needs root                the script plays the game's own screens: with
+ *                             no game root and EZ2_SKIP_IF_ABSENT it is
+ *                             skipped (exit 77), not failed
  *
  * `@THEME@` in a line is the theme being edited, `@SRC@` the script's folder.
  *
@@ -571,6 +574,18 @@ bool script_load(const char *path)
 
 bool script_active() { return !g_lines.empty() && !g_done; }
 
+bool script_needs_root()
+{
+    for (const std::string &l : g_lines) {
+        std::istringstream in(l);
+        std::string a, b;
+        in >> a >> b;
+        if (a == "needs" && b == "root")
+            return true;
+    }
+    return false;
+}
+
 void script_in_frame()
 {
     if (!g_focus_window.empty()) {
@@ -778,6 +793,8 @@ void script_frame()
             }
         } else if (cmd == "shot") {
             in >> g_shot;                /* taken after the frame is drawn */
+        } else if (cmd == "needs") {
+            /* read before the first frame (script_needs_root) */
         } else if (cmd == "expect") {
             run_expect(v, in, line);
             continue;                    /* checks take no frame */
