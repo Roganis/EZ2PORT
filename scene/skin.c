@@ -1596,3 +1596,36 @@ void ez2_skin_on_combo(ez2_skin *s, long combo)
     s->combo_fresh = 1;
     s->combo_shown = combo;
 }
+
+/* ---- the skin importer's view (skin.h) ------------------------------------ */
+
+struct EzTexture *ez2_skin_part_texture(const ez2_skin *s, ez2_skin_part part, int i)
+{
+    if (!s || i < 0)
+        return 0;
+    switch (part) {
+    case EZ2_SKIN_SCORE_FONT:     return i < FONT_DIGITS ? s->score_font[i] : 0;
+    case EZ2_SKIN_MAX_COMBO_FONT: return i < FONT_DIGITS ? s->mc_font[i] : 0;
+    case EZ2_SKIN_COMBO_FONT:     return i < FONT_DIGITS ? s->combo_font[i] : 0;
+    case EZ2_SKIN_BOMB:           return i < s->bomb_frames ? s->bomb[i] : 0;
+    case EZ2_SKIN_GAUGE_BACK:     return i == 0 ? s->gauge_back : 0;
+    case EZ2_SKIN_GAUGE_FILL:     return i == 0 ? s->gauge_fill : 0;
+    case EZ2_SKIN_MEASURE:        return i < s->measure_frames ? s->measure[i] : 0;
+    }
+    return 0;
+}
+
+struct ez2_bga_clip *ez2_skin_judge_clip(const ez2_skin *s, ez2_judgement j)
+{
+    return s && j > EZ2_J_NONE && j <= EZ2_J_MISS ? s->judge_clip[j] : 0;
+}
+
+struct ez2_bga_clip *ez2_skin_combo_clip(const ez2_skin *s, int digits)
+{
+    return s && digits >= 1 && digits <= 4 ? s->combo_clip[digits - 1] : 0;
+}
+
+int ez2_skin_resolve(const ez2_skin *s, const char *ref, char *out, size_t n)
+{
+    return s ? resolve(s, ref, out, n) : 0;
+}

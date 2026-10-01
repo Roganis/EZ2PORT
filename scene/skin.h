@@ -167,6 +167,23 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
 void ez2_skin_on_judge(ez2_skin *s, ez2_judgement j, int lane, int timing);
 void ez2_skin_on_combo(ez2_skin *s, long combo);
 
+/* THE SKIN IMPORTER'S VIEW (SKIN-EDITOR-ROADMAP.md C: ez2play
+ * --export-skin play): what the skin loaded, read-only. A picture by what
+ * it is and its index (a digit, a frame), 0 past the end or when the skin
+ * has none; the judgement flash clips by grade and the combo clips by digit
+ * count (1..4); and the skin's own path resolution (the panel directory,
+ * then the asset root, `.bmp` as `.abm` first). */
+typedef enum ez2_skin_part {
+    EZ2_SKIN_SCORE_FONT, EZ2_SKIN_MAX_COMBO_FONT, EZ2_SKIN_COMBO_FONT,
+    EZ2_SKIN_BOMB, EZ2_SKIN_GAUGE_BACK, EZ2_SKIN_GAUGE_FILL, EZ2_SKIN_MEASURE
+} ez2_skin_part;
+struct EzTexture;
+struct ez2_bga_clip;
+struct EzTexture   *ez2_skin_part_texture(const ez2_skin *s, ez2_skin_part part, int i);
+struct ez2_bga_clip *ez2_skin_judge_clip(const ez2_skin *s, ez2_judgement j);
+struct ez2_bga_clip *ez2_skin_combo_clip(const ez2_skin *s, int digits);
+int ez2_skin_resolve(const ez2_skin *s, const char *ref, char *out, size_t n);
+
 #ifdef __cplusplus
 }
 #endif

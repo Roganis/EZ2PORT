@@ -148,6 +148,8 @@ typedef struct ez2_screen_movie {
  *                         channel is k
  *   pick CHANNEL: N AARRGGBB  the selected entry: in that colour while
  *                         the channel is N (the menu's highlight)
+ *   fill RRGGBB           a movie's page clears to this under it (an
+ *                         additive movie shows the colour it lands on)
  *   list STREAM: DX DY    drawn once per entry of a list (a song wheel),
  *                         stepped DX DY design px an entry from the
  *                         selection; with `gap B A`, `reach R`, `value K`

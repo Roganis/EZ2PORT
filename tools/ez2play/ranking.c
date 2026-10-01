@@ -182,11 +182,13 @@ static void ranking_scene_feed(menu_scene *m, const ez2_mode_ranking *mr, const 
     menu_scene_signal(m, EZS_SIG_P2 + EZS_SIG_SEATED, two_up ? 1.0f : 0.0f);
     if (!s || !ez2_scene_wants_list(s, "Ranking"))
         return;
+    /* rank_column's rows: pinned until the scroll passes its two rows of
+     * lead (92), then scrolling with it - row c at 189 + 46c - (t - 92) */
     for (c = first - 2; c < first + 12 && n < 16; c++) {
         if (c < 0 || c >= EZ2_MODERANK_SLOTS)
             continue;
         memset(&items[n], 0, sizeof items[n]);
-        items[n].offset = (float)c - t / 46.0f;
+        items[n].offset = (float)c - (t > 92.0f ? t : 92.0f) / 46.0f;
         items[n].index = c;
         items[n].value[0] = (float)mr->score[c];
         items[n].value[1] = (float)(c + 1);
@@ -252,6 +254,8 @@ int run_ranking_screen(const char *root, const char *mode_name,
 
         if (msc)
             ranking_scene_feed(msc, &mr, mode_name, t, place, alpha, two_up);
+        if (menu_scene_is_skin(msc))
+            menu_scene_movie(msc, "movie.system/ranking/bg/ranking_bg.spv", bgvid, frames / 60.0);
         ezBeginFrame();
         fill_screen(0xff06080f);
         if (menu_skin_draw(msc))
