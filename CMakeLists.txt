@@ -387,6 +387,16 @@ if(SDL3_FOUND)
     PASS_REGULAR_EXPRESSION "PASSED|SKIP"
     FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 
+  # A theme's sound as an author saved it: a real WAV loads (D5).
+  add_executable(test_soundwav tests/test_soundwav.c)
+  target_link_libraries(test_soundwav PRIVATE ez2platform_gl)
+  add_test(NAME sound_wav COMMAND test_soundwav ${CMAKE_CURRENT_BINARY_DIR})
+  set_tests_properties(sound_wav PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=offscreen"
+    PASS_REGULAR_EXPRESSION "PASSED"
+    FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+
   # A voice is a LANE, not a sample - see the test's own header.
   add_executable(test_audiochannel tests/test_audiochannel.c)
   target_link_libraries(test_audiochannel PRIVATE ez2platform_gl)
