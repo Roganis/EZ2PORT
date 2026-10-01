@@ -690,6 +690,12 @@ int ez2play_main(int argc, char **argv)
                         song_arg, tier_arg ? " at tier " : "",
                         tier_arg ? tier_arg : "");
             ez2_songdb_free(&db);
+        } else if (ez2_stage_chart(root, mode_arg, song_arg, 1, picked, sizeof picked)) {
+            /* A RADIO MODE HAS NO SONG TABLE - its songs come in courses -
+             * but a stage's name still names its chart: one stage of a
+             * course played alone (EZ2SKIN's song video for a Radio run,
+             * whose recording names the stage as its {song}). */
+            chart_path = picked;
         } else {
             fprintf(stderr, "ez2play: no song table for mode '%s' under %s\n",
                     mode_arg, root);
