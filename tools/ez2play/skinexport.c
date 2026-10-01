@@ -75,6 +75,24 @@ typedef struct {
     char  pick[64];
     int   pick_n;
     unsigned pick_color;
+    /* lists (A3): drawn per entry of `list`, stepped, its picture the
+     * entry's (`picture`) or a named slot; a numbered family as a sheet of
+     * `sheet` frames or as glyph text of `glyphs`; words; a still frame */
+    char  list[32];
+    float list_dx, list_dy, gap0, gap1, reach;
+    int   list_value;               /* 1-based; 0 none */
+    int   place_x, place_y, shade;  /* 1-based entry values; 0 none */
+    int   picture;
+    char  slot[64];
+    int   sheet;
+    char  glyphs[96];
+    char  words[96];
+    char  frame[64];
+    int   frame_off;                /* frame CH +N / -N */
+    char  arg[48];                  /* a %s role's member the import takes */
+    struct { char axis; char chan[48]; float base, amount; } move[2];
+    int   nmove;
+    int   layer;                    /* the draw order a C screen's code has */
 } Terms;
 
 static char *trim(char *s)
@@ -196,6 +214,71 @@ static void parse_terms(const char *data, Terms *t)
                 snprintf(t->per_v[t->nper++], sizeof t->per_v[0], "%s", v);
         } else if (!strcmp(verb, "on"))
             snprintf(t->on, sizeof t->on, "%s", rest);
+        else if (!strcmp(verb, "list")) {
+            char *more = split_chan(rest, t->list, sizeof t->list), *g;
+            sscanf(more, "%f %f", &t->list_dx, &t->list_dy);
+            if ((g = strstr(more, "gap")) != 0)
+                sscanf(g + 3, "%f %f", &t->gap0, &t->gap1);
+            if ((g = strstr(more, "reach")) != 0)
+                t->reach = (float)atof(g + 5);
+            if ((g = strstr(more, "value")) != 0)
+                t->list_value = atoi(g + 5) + 1;
+        } else if (!strcmp(verb, "picture"))
+            t->picture = 1;
+        else if (!strcmp(verb, "value"))
+            t->list_value = atoi(rest) + 1;
+        else if (!strcmp(verb, "gap"))
+            sscanf(rest, "%f %f", &t->gap0, &t->gap1);
+        else if (!strcmp(verb, "reach"))
+            t->reach = (float)atof(rest);
+        else if (!strcmp(verb, "layer"))
+            t->layer = atoi(rest);
+        else if (!strcmp(verb, "place")) {
+            /* place x|y K: the copy's place from the entry's value K */
+            if (rest[0] == 'x') t->place_x = atoi(rest + 1) + 1;
+            if (rest[0] == 'y') t->place_y = atoi(rest + 1) + 1;
+        } else if (!strcmp(verb, "shade"))
+            t->shade = atoi(rest) + 1;
+        else if (!strcmp(verb, "slot"))
+            snprintf(t->slot, sizeof t->slot, "%s", rest);
+        else if (!strcmp(verb, "sheet"))
+            t->sheet = atoi(rest);
+        else if (!strcmp(verb, "glyphs")) {
+            /* \x3b and \x2c spell the ; and , the manifest cannot hold */
+            const char *q = rest;
+            size_t k2 = 0;
+            while (*q && k2 + 1 < sizeof t->glyphs) {
+                if (q[0] == '\\' && q[1] == 'x' && isxdigit((unsigned char)q[2]) &&
+                    isxdigit((unsigned char)q[3])) {
+                    char hx[3] = { q[2], q[3], 0 };
+                    t->glyphs[k2++] = (char)strtol(hx, 0, 16);
+                    q += 4;
+                } else {
+                    t->glyphs[k2++] = *q++;
+                }
+            }
+            t->glyphs[k2] = 0;
+        } else if (!strcmp(verb, "field")) {
+            t->digits_w = atoi(rest);
+            t->digits_zero = strstr(rest, "zero") != 0;
+        } else if (!strcmp(verb, "arg"))
+            snprintf(t->arg, sizeof t->arg, "%s", rest);
+        else if (!strcmp(verb, "move") && t->nmove < 2 && (rest[0] == 'x' || rest[0] == 'y')) {
+            char *more = split_chan(rest + 1, t->move[t->nmove].chan, sizeof t->move[0].chan);
+            t->move[t->nmove].axis = rest[0];
+            if (sscanf(more, "%f %f", &t->move[t->nmove].base, &t->move[t->nmove].amount) == 2)
+                t->nmove++;
+        }
+        else if (!strcmp(verb, "words"))
+            snprintf(t->words, sizeof t->words, "%s", rest);
+        else if (!strcmp(verb, "frame")) {
+            char *sign = strpbrk(rest, "+-");
+            if (sign && sign > rest && isspace((unsigned char)sign[-1])) {
+                t->frame_off = atoi(sign);
+                *sign = 0;
+            }
+            snprintf(t->frame, sizeof t->frame, "%s", trim(rest));
+        }
         else if (!strcmp(verb, "pick")) {
             char *more = split_chan(rest, t->pick, sizeof t->pick);
             if (sscanf(more, "%d %x", &t->pick_n, &t->pick_color) != 2)
@@ -619,6 +702,50 @@ static void begin_layer(Ex *x, const char *name)
     put_str(&x->layers, name);
 }
 
+/* The links a plate's terms make: a still frame, a position that follows
+ * a channel. Written after the plate's object, as "links". */
+static void put_links(Ex *x, const Terms *t, int digits)
+{
+    int k, n = 0;
+
+    if (!t->frame[0] && !t->nmove)
+        return;
+    put(&x->layers, ",\"links\":[");
+    if (t->frame[0]) {
+        put(&x->layers, "{\"param\":\"%s\",\"channel\":", digits ? "value" : "frame");
+        put_str(&x->layers, t->frame);
+        put(&x->layers, ",\"base\":%d,\"amount\":1}", t->frame_off);
+        n++;
+    }
+    for (k = 0; k < t->nmove; k++) {
+        put(&x->layers, "%s{\"param\":\"%c\",\"channel\":", n++ ? "," : "", t->move[k].axis);
+        put_str(&x->layers, t->move[k].chan);
+        put(&x->layers, ",\"base\":%g,\"amount\":%g}", t->move[k].base, t->move[k].amount);
+    }
+    put(&x->layers, "]");
+}
+
+/* The layer's list (drawn per entry of a stream), when its terms name one. */
+static void put_list(Ex *x, const Terms *t)
+{
+    if (!t->list[0])
+        return;
+    put(&x->layers, ",\"list\":{\"stream\":");
+    put_str(&x->layers, t->list);
+    put(&x->layers, ",\"step\":[%g,%g],\"gap\":[%g,%g],\"reach\":%g", t->list_dx, t->list_dy,
+        t->gap0, t->gap1, t->reach);
+    if (t->list_value > 0)
+        put(&x->layers, ",\"value\":%d", t->list_value - 1);
+    if (t->place_x || t->place_y) {
+        put(&x->layers, ",\"place_by\":[");
+        if (t->place_x) put(&x->layers, "%d", t->place_x - 1); else put(&x->layers, "null");
+        if (t->place_y) put(&x->layers, ",%d]", t->place_y - 1); else put(&x->layers, ",null]");
+    }
+    if (t->shade)
+        put(&x->layers, ",\"shade_by\":%d", t->shade - 1);
+    put(&x->layers, "}");
+}
+
 /* A clip role: baked, then a plate that plays it. */
 static void layer_clip(Ex *x, const ez2_screen_clip *rc, const Terms *t,
                        const char *arg, const char *name, const Cond *extra, int nextra,
@@ -688,7 +815,9 @@ static void layer_clip(Ex *x, const ez2_screen_clip *rc, const Terms *t,
             put(&x->layers, ",\"cell_offset\":%d", t->cells_off);
     }
     put_common(x, t, extra, nextra, rc->anchor, 0);
-    put(&x->layers, "}}");
+    put(&x->layers, "}");
+    put_links(x, t, 0);
+    put(&x->layers, "}");
 }
 
 static const char *clip_play(const Terms *t, int hold_past_end)
@@ -700,19 +829,27 @@ static const char *clip_play(const Terms *t, int hold_past_end)
     return "Loop";
 }
 
-/* A picture plate at x, y. */
-static void layer_picture(Ex *x, const char *name, const char *rel, float px, float py,
-                          const Terms *t, const Cond *extra, int nextra, int anchor)
+/* A picture plate at x, y - twice when the terms pick a selected entry
+ * (the entry, and the entry in its highlight). `rel` 0 = the entry's own
+ * picture (a list's `picture`) or the terms' slot. */
+static void layer_picture1(Ex *x, const char *name, const char *rel, float px, float py,
+                           const Terms *t, const Cond *extra, int nextra, int anchor)
 {
     int i;
 
     begin_layer(x, name);
-    put(&x->layers, ",\"plate\":{\"source\":\"Image\",\"image\":");
-    put_str(&x->layers, rel);
+    put_list(x, t);
+    if (rel) {
+        put(&x->layers, ",\"plate\":{\"source\":\"Image\",\"image\":");
+        put_str(&x->layers, rel);
+    } else {
+        put(&x->layers, ",\"plate\":{\"source\":\"Slot\",\"slot\":");
+        put_str(&x->layers, t->slot[0] ? t->slot : "entry");
+    }
     put(&x->layers, ",\"x\":%g,\"y\":%g", px, py);
     if (t->has_size)
         put(&x->layers, ",\"width\":%g,\"height\":%g", t->w, t->h);
-    else
+    else if (rel)
         /* the LOGICAL size, what the port draws it at: an HD pack's or a
          * native text plate's pixels are more than that */
         for (i = 0; i < x->npic; i++)
@@ -721,7 +858,33 @@ static void layer_picture(Ex *x, const char *name, const char *rel, float px, fl
                 break;
             }
     put_common(x, t, extra, nextra, anchor, 1);
-    put(&x->layers, "}}");
+    put(&x->layers, "}");
+    put_links(x, t, 0);
+    put(&x->layers, "}");
+}
+
+static void layer_picture(Ex *x, const char *name, const char *rel, float px, float py,
+                          const Terms *t, const Cond *extra, int nextra, int anchor)
+{
+    Cond all[10];
+    Terms hi;
+    char nm[EZ2_SCREEN_ROLE + 16];
+    int i;
+
+    if (!t->pick[0]) {
+        layer_picture1(x, name, rel, px, py, t, extra, nextra, anchor);
+        return;
+    }
+    for (i = 0; i < nextra && i < 9; i++)
+        all[i] = extra[i];
+    cond(&all[i], t->pick, W_NOT, (float)t->pick_n);
+    layer_picture1(x, name, rel, px, py, t, all, i + 1, anchor);
+    cond(&all[i], t->pick, W_IS, (float)t->pick_n);
+    hi = *t;
+    hi.has_color = 1;
+    hi.color = t->pick_color;
+    snprintf(nm, sizeof nm, "%s (selected)", name);
+    layer_picture1(x, nm, rel, px, py, &hi, all, i + 1, anchor);
 }
 
 /* A numbered family's members 0..count-1 side by side in one picture (a
@@ -730,13 +893,13 @@ static void layer_picture(Ex *x, const char *name, const char *rel, float px, fl
 static int strip_family(Ex *x, const char *pattern, int count, char *rel, size_t reln,
                         float *cell_w, float *cell_h)
 {
-    unsigned char *px[16] = { 0 };
-    int w[16], h[16], d, gw = 0, gh = 0, lw = 0, lh = 0, y, ok = 0;
+    unsigned char *px[64] = { 0 };
+    int w[64], h[64], d, gw = 0, gh = 0, lw = 0, lh = 0, y, ok = 0;
     ez2_image strip;
     char leaf[200], full[1400];
 
-    if (count > 16)
-        count = 16;
+    if (count > 64)
+        count = 64;
     for (d = 0; d < count; d++) {
         char member[EZ2_SCREEN_PATH + 16];
         EzTexture *tx;
@@ -793,6 +956,7 @@ static void layer_digits(Ex *x, const ez2_screen_texture *rt, const Terms *t)
     {
         if (strip_family(x, ref, 10, rel, sizeof rel, &gw, &gh)) {
             begin_layer(x, rt->role);
+            put_list(x, t);
             put(&x->layers, ",\"plate\":{\"source\":\"Digits\",\"image\":");
             put_str(&x->layers, rel);
             put(&x->layers, ",\"x\":%g,\"y\":%g", t->has_at ? t->at_x : rt->x,
@@ -923,7 +1087,7 @@ static void export_credit_plate(Ex *x)
 
 /* ---- the screen ---------------------------------------------------------- */
 
-static void export_clip(Ex *x, int i)
+static void export_clip_part(Ex *x, int i, const char *data)
 {
     const ez2_screen_spec *s = x->spec;
     int p;
@@ -932,7 +1096,7 @@ static void export_clip(Ex *x, int i)
         const ez2_screen_clip *rc = &s->clip[i];
         Terms t;
 
-        parse_terms(rc->data, &t);
+        parse_terms(data, &t);
         if (!rc->data[0])
             note(x, "clip.%s has no data (the inventory is incomplete)", rc->role);
         if (t.none)
@@ -973,11 +1137,65 @@ static void export_clip(Ex *x, int i)
         }
         if (t.code)
             note(x, "clip.%s: drawn by code the terms do not cover - placed as it stands", rc->role);
-        layer_clip(x, rc, &t, 0, rc->role, 0, 0, clip_play(&t, rc->hold), t.start);
+        layer_clip(x, rc, &t, t.arg[0] ? t.arg : 0, rc->role, 0, 0, clip_play(&t, rc->hold),
+                   t.start);
     }
 }
 
-static void export_texture_role(Ex *x, int i)
+/* A numbered family as a sheet or glyph text (its strip written at `rel`,
+ * `n` cells of cw x ch) - twice under a `pick`, as a picture is. */
+static void layer_family1(Ex *x, const char *name, const ez2_screen_texture *rt,
+                          const Terms *t, const char *rel, float cw, float ch, int n,
+                          const Cond *extra, int nextra)
+{
+    begin_layer(x, name);
+    put_list(x, t);
+    put(&x->layers, ",\"plate\":{\"source\":\"%s\",\"image\":",
+        t->glyphs[0] ? "Digits" : "Image");
+    put_str(&x->layers, rel);
+    put(&x->layers, ",\"x\":%g,\"y\":%g,\"width\":%g,\"height\":%g",
+        t->has_at ? t->at_x : rt->x, t->has_at ? t->at_y : rt->y,
+        t->has_size ? t->w : cw, t->has_size ? t->h : ch);
+    if (t->glyphs[0]) {
+        put(&x->layers, ",\"charset\":");
+        put_str(&x->layers, t->glyphs);
+        if (t->words[0]) {
+            put(&x->layers, ",\"words\":");
+            put_str(&x->layers, t->words);
+        }
+        put(&x->layers, ",\"digits\":%d,\"zero_pad\":%s,\"spacing\":%g",
+            t->digits_w, t->digits_zero ? "true" : "false", t->spacing);
+    } else {
+        put(&x->layers, ",\"columns\":%d,\"play\":\"Still\"", n);
+    }
+    put_common(x, t, extra, nextra, rt->anchor, 1);
+    put(&x->layers, "}");
+    put_links(x, t, t->glyphs[0] != 0);
+    put(&x->layers, "}");
+}
+
+static void layer_family(Ex *x, const ez2_screen_texture *rt, const Terms *t,
+                         const char *rel, float cw, float ch, int n)
+{
+    Cond sel;
+    Terms hi;
+    char nm[EZ2_SCREEN_ROLE + 16];
+
+    if (!t->pick[0]) {
+        layer_family1(x, rt->role, rt, t, rel, cw, ch, n, 0, 0);
+        return;
+    }
+    cond(&sel, t->pick, W_NOT, (float)t->pick_n);
+    layer_family1(x, rt->role, rt, t, rel, cw, ch, n, &sel, 1);
+    cond(&sel, t->pick, W_IS, (float)t->pick_n);
+    hi = *t;
+    hi.has_color = 1;
+    hi.color = t->pick_color;
+    snprintf(nm, sizeof nm, "%s (selected)", rt->role);
+    layer_family1(x, nm, rt, &hi, rel, cw, ch, n, &sel, 1);
+}
+
+static void export_texture_part(Ex *x, int i, const char *data)
 {
     const ez2_screen_spec *s = x->spec;
     int j;
@@ -989,7 +1207,7 @@ static void export_texture_role(Ex *x, int i)
         Terms t;
         char base[EZ2_SCREEN_ROLE];
 
-        parse_terms(rt->data, &t);
+        parse_terms(data, &t);
         /* a member of a %s family: `plate.basicmode_5KeyMix` under `plate` */
         snprintf(base, sizeof base, "%s", rt->role);
         if (strchr(base, '.')) {
@@ -1017,28 +1235,33 @@ static void export_texture_role(Ex *x, int i)
                 note(x, "texture.%s: %s did not load", rt->role, member);
                 continue;
             }
-            if (t.pick[0]) {
-                /* the entry, and the entry when it is the selection */
-                Cond sel;
-                char nm[EZ2_SCREEN_ROLE + 16];
-                Terms hi = t;
-
-                cond(&sel, t.pick, W_NOT, (float)t.pick_n);
-                layer_picture(x, rt->role, rel, rt->x, rt->y, &t, &sel, 1, rt->anchor);
-                cond(&sel, t.pick, W_IS, (float)t.pick_n);
-                hi.has_color = 1;
-                hi.color = t.pick_color;
-                snprintf(nm, sizeof nm, "%s (selected)", rt->role);
-                layer_picture(x, nm, rel, rt->x, rt->y, &hi, &sel, 1, rt->anchor);
-            } else {
-                layer_picture(x, rt->role, rel, rt->x, rt->y, &t, 0, 0, rt->anchor);
-            }
+            layer_picture(x, rt->role, rel, rt->x, rt->y, &t, 0, 0, rt->anchor);
             continue;
         }
         if (!ref || !ref[0])
             continue;
         if (t.digits[0]) {
             layer_digits(x, rt, &t);
+            continue;
+        }
+        /* a picture the game hands over: the entry's own, or a slot */
+        if (t.picture || t.slot[0]) {
+            layer_picture(x, rt->role, 0, t.has_at ? t.at_x : rt->x,
+                          t.has_at ? t.at_y : rt->y, &t, 0, 0, rt->anchor);
+            continue;
+        }
+        /* a numbered family as one sheet (a frame a number picks) or as
+         * glyph text */
+        if (t.sheet > 0 || t.glyphs[0]) {
+            char rel[256];
+            float cw, ch;
+            int n = t.glyphs[0] ? (int)strlen(t.glyphs) : t.sheet;
+
+            if (!strip_family(x, ref, n, rel, sizeof rel, &cw, &ch)) {
+                note(x, "texture.%s: no member of the family loaded", rt->role);
+                continue;
+            }
+            layer_family(x, rt, &t, rel, cw, ch, n);
             continue;
         }
         if (t.nper > 0) {
@@ -1083,6 +1306,31 @@ static void export_texture_role(Ex *x, int i)
                 note(x, "texture.%s: %s did not load", rt->role, ref);
         }
     } while (0);
+}
+
+/* A role drawn as more than one layer: its data's alternatives, split at
+ * `|` (a ranking row's name and its score from one glyph font). */
+static void each_part(const char *data, void (*fn)(Ex *, int, const char *), Ex *x, int i)
+{
+    char buf[EZ2_SCREEN_DATA], *save = 0, *part;
+
+    snprintf(buf, sizeof buf, "%s", data);
+    if (!strchr(buf, '|')) {
+        fn(x, i, buf);
+        return;
+    }
+    for (part = strtok_r(buf, "|", &save); part; part = strtok_r(0, "|", &save))
+        fn(x, i, part);
+}
+
+static void export_clip(Ex *x, int i)
+{
+    each_part(x->spec->clip[i].data, export_clip_part, x, i);
+}
+
+static void export_texture_role(Ex *x, int i)
+{
+    each_part(x->spec->texture[i].data, export_texture_part, x, i);
 }
 
 static void export_movie(Ex *x, int i)
@@ -1181,19 +1429,41 @@ int skin_export(const char *root, const char *mode_name, const char *screen, con
     /* DRAW ORDER IS THE MANIFEST'S: its roles are listed the way the
      * screen draws them (the movie, the scanline, the gradient, the
      * layout ...), across the kinds - `order` keeps that */
+    /* ... and a C screen's manifest, generated from the code's literals,
+     * lists them by path: its roles say their draw order (`layer N`) */
     {
-        int k, i, n = spec->nroles;
+        struct { long key; int kind, i; } *ord, tmp;
+        int n = 0, i, j;
 
-        for (k = 0; k < n; k++) {
-            for (i = 0; i < spec->nmovie; i++)
-                if (spec->movie[i].order == k) export_movie(&x, i);
-            for (i = 0; i < spec->nclip; i++)
-                if (spec->clip[i].order == k) export_clip(&x, i);
-            for (i = 0; i < spec->ntexture; i++)
-                if (spec->texture[i].order == k) export_texture_role(&x, i);
-            for (i = 0; i < spec->ntext; i++)
-                if (spec->text[i].order == k) export_text(&x, i);
+        ord = calloc((size_t)(spec->nmovie + spec->nclip + spec->ntexture + spec->ntext + 1),
+                     sizeof *ord);
+#define ORD(kind_, arr, cnt)                                              \
+        for (i = 0; ord && i < spec->cnt; i++) {                          \
+            Terms t_;                                                     \
+            parse_terms(spec->arr[i].data, &t_);                          \
+            ord[n].key = (long)t_.layer * 100000L + spec->arr[i].order;   \
+            ord[n].kind = kind_;                                          \
+            ord[n++].i = i;                                               \
         }
+        ORD(0, movie, nmovie)
+        ORD(1, clip, nclip)
+        ORD(2, texture, ntexture)
+        ORD(3, text, ntext)
+#undef ORD
+        for (i = 1; i < n; i++)                 /* insertion sort: stable */
+            for (j = i; j > 0 && ord[j - 1].key > ord[j].key; j--) {
+                tmp = ord[j];
+                ord[j] = ord[j - 1];
+                ord[j - 1] = tmp;
+            }
+        for (i = 0; i < n; i++)
+            switch (ord[i].kind) {
+            case 0: export_movie(&x, ord[i].i); break;
+            case 1: export_clip(&x, ord[i].i); break;
+            case 2: export_texture_role(&x, ord[i].i); break;
+            default: export_text(&x, ord[i].i); break;
+            }
+        free(ord);
     }
     /* the credit plate, last - on a clip screen that asks for it, and on
      * every C screen that carries ShowCredit */

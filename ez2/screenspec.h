@@ -56,7 +56,7 @@ extern "C" {
 #define EZ2_SCREEN_CELLS    4
 #define EZ2_SCREEN_PATH     224
 #define EZ2_SCREEN_ROLE     128
-#define EZ2_SCREEN_DATA     192
+#define EZ2_SCREEN_DATA     512
 
 typedef struct ez2_screen_variant {
     char family[16];                    /* "" = the default */
@@ -148,6 +148,24 @@ typedef struct ez2_screen_movie {
  *                         channel is k
  *   pick CHANNEL: N AARRGGBB  the selected entry: in that colour while
  *                         the channel is N (the menu's highlight)
+ *   list STREAM: DX DY    drawn once per entry of a list (a song wheel),
+ *                         stepped DX DY design px an entry from the
+ *                         selection; with `gap B A`, `reach R`, `value K`
+ *                         (the entry's number K a digits / sheet plate
+ *                         shows), `place x|y K` (placed by the entry's own
+ *                         number K: the host's layout), `shade K` (dimmed
+ *                         by it, 0..255)
+ *   picture               a list entry's own picture (its slot)
+ *   slot NAME             a picture the port hands over (`disc`)
+ *   sheet N               a %d family as one sheet of N frames (a still
+ *                         frame, `frame CHANNEL [+N]` or the entry's value)
+ *   glyphs CHARS          a %d family as a glyph font for CHARS (\x3b and
+ *                         \x2c spell ; and ,), drawing `words TEXT` or a
+ *                         number (`field W [zero]`)
+ *   move x|y CHANNEL: B A placed at B + A x the channel (a cursor)
+ *   arg VALUE             a %s role's member the import takes
+ *   layer N               the draw order (a C screen's manifest is sorted
+ *                         by path); `|` separates a role's layers
  *   on HIT                a sound: played on each of the channel's hits
  *   phase                 a clip screen's: its [phase.N]s play it
  *   none                  drawn by nothing (the role feeds another)

@@ -52,6 +52,15 @@ typedef struct EzsLane {
     uint8_t held;           /* its key is down */
 } EzsLane;
 
+/* One entry of a list (SKIN-EDITOR-ROADMAP.md A3): a song on the wheel, a
+ * ranking row. What `value` holds is the stream's (SKIN-INVENTORY in
+ * SKIN-EDITOR-ROADMAP.md lists them). Mirrors crates/ez_embed's `Item`. */
+typedef struct EzsItem {
+    float   offset;         /* from the selection, in entries; fractional while it moves */
+    int32_t index;          /* the entry's own number in the whole list */
+    float   value[4];
+} EzsItem;
+
 typedef struct EzsApi {
     uint32_t abi, size;
     EzsHost  *(*host_new)(EzsGetProc get_proc);
@@ -85,6 +94,21 @@ typedef struct EzsApi {
     /* appended: 1 when the scene shows the slot (so the port feeds only
      * those) */
     int       (*wants_image)(EzsScene *, const char *slot);
+    /* appended (A3): the entries of the list `stream` this frame (replacing
+     * the last); set_item_word gives entry `i` (its place in `items`) a
+     * word, `{item.<name>}`; an entry's picture is the slot
+     * `<stream>.<index>` (set_image). wants_list: 1 when a layer of the
+     * scene is drawn per entry of the stream. */
+    void      (*set_list)(EzsScene *, const char *stream, const EzsItem *items, int32_t n);
+    void      (*set_item_word)(EzsScene *, const char *stream, int32_t i,
+                               const char *name, const char *utf8);
+    int       (*wants_list)(EzsScene *, const char *stream);
+    /* appended: a picture for `slot` as pixels (RGBA8, top-down, w x h) -
+     * for one that does not change every frame, whatever the texture's GL
+     * format (an HD pack's are compressed) - and the size the port draws it
+     * at, in design pixels (an HD or native-text picture has more pixels) */
+    void      (*set_image_pixels)(EzsScene *, const char *slot, const uint8_t *rgba,
+                                  int w, int h, float draw_w, float draw_h);
 } EzsApi;
 
 /* The game, as live channels (SCENE-RENDERER.md step 2). A scene hears a
@@ -155,11 +179,63 @@ enum {
     EZS_SIG_COUNTDOWN        = 78,  /* the screen's timer, whole seconds left */
     EZS_SIG_JOIN_OPEN        = 79,  /* 1 while the other side may still join */
     EZS_SIG_MODE             = 80,  /* the mode's number (ez2/mode.h: 0 = 5KeyMix) */
-    EZS_SIG_VERSION          = 81   /* the title's version plate as a number (1510 = 15.10) */
+    EZS_SIG_VERSION          = 81,  /* the title's version plate as a number (1510 = 15.10) */
+    /* the song select (SKIN-EDITOR-ROADMAP.md A2) */
+    EZS_SIG_TIER             = 82,  /* the chart column: 0 NM, 1 HD, 2 SHD, 3 EX */
+    EZS_SIG_CATEGORY         = 83,  /* the category bank shown, from 0 */
+    EZS_SIG_OPTION_PAGE      = 84,  /* the option layer: 0 shut, 1 page one, 2 page two */
+    EZS_SIG_STYLE            = 85,  /* the play-field style picked, from 0 */
+    EZS_SIG_RANK_SHOWN       = 86,  /* 1 while the ranking panel is out */
+    EZS_SIG_BPM              = 87,  /* the song's tempo (its highest) */
+    EZS_SIG_BPM_LOW          = 88,  /* its lowest, 0 for a steady one */
+    EZS_SIG_SONG_VERSION     = 89,  /* the game the song came in: 0 1ST TRAX .. 18 FINAL EX */
+    EZS_SIG_STAGE            = 90,  /* the stage of the credit, from 1 */
+    EZS_SIG_ROUNDS           = 91,  /* the credit's stages, 0 = no limit shown */
+    EZS_SIG_NOTE_ORDER       = 92,  /* the order option: 0 off, 1 RANDOM .. 10 SP */
+    EZS_SIG_NOTE_SKIN        = 93,  /* the note skin option, 0..11 */
+    EZS_SIG_FADER            = 94,  /* 0 off, 1 FADE OUT, 2 FADE IN, 3 BLINK */
+    EZS_SIG_PANEL            = 95,  /* 0 off, 1 REVERSE, 2 4D, 3 5D */
+    EZS_SIG_BGA_OPTION       = 96,  /* the background option, 0..2 */
+    EZS_SIG_AUTO             = 97,  /* the auto assist, 0..3 */
+    EZS_SIG_LEVEL            = 98,  /* the chart's level */
+    /* the result */
+    EZS_SIG_WINNER           = 99,  /* two players: 1 player one, 2 player two, 0 a draw */
+    EZS_SIG_BANNER           = 100, /* 1 once the two-player banner is up */
+    EZS_SIG_BONUS_GRADE      = 101, /* CV2Mix's bonus step, 0..3 */
+    EZS_SIG_BONUS            = 102, /* the bonus added to the score */
+    EZS_SIG_PLACE            = 103, /* the place the score took in the table, 1..5; 0 none */
+    /* the ranking and the name entry */
+    EZS_SIG_RANK_PLACE       = 104, /* the session's place in the table, 1..99; 0 none */
+    EZS_SIG_RANK_SCROLL      = 105, /* the table's scroll, in rows (fractional) */
+    EZS_SIG_NAME_CURSOR      = 106, /* the name entry's letter, 0..8 */
+    EZS_SIG_NAME_WHEEL       = 107, /* the letter wheel's pick: 0..25 A-Z, 26..35 0-9, ... 48 END, 49 DEL */
+    EZS_SIG_NAME_WHEEL_POS   = 108  /* its eased position, in letters (fractional) */
+};
+/* A PLAYER'S RESULT, the second block of player values: player one at
+ * these ids, player two at id + EZS_SIG_P2 (the rule of the first). */
+enum {
+    EZS_SIG_KOOLS        = 128,     /* KOOL count */
+    EZS_SIG_COOLS        = 129,
+    EZS_SIG_GOODS        = 130,
+    EZS_SIG_MISSES       = 131,
+    EZS_SIG_FAILS        = 132,
+    EZS_SIG_NOTES        = 133,     /* the chart's notes */
+    EZS_SIG_FULL_COMBO   = 134      /* 1 for an all-combo */
 };
 enum {
     EZS_HIT_COIN        = 35,       /* a coin landed */
-    EZS_HIT_SECRET      = 36        /* a hidden code was entered */
+    EZS_HIT_SECRET      = 36,       /* a hidden code was entered */
+    EZS_HIT_TIER_MOVE   = 37,       /* the chart column moved */
+    EZS_HIT_TIER_REFUSED = 38,      /* ... or would not */
+    EZS_HIT_OPTION_STEP = 39,       /* an option stepped */
+    EZS_HIT_OPTION_TAB  = 40,       /* the option layer opened, paged or shut */
+    EZS_HIT_STYLE_CHANGE = 41,      /* the style changed */
+    EZS_HIT_RANK_STING  = 42,       /* the result's grade sting (tick 155) */
+    EZS_HIT_BONUS_PAID  = 43,       /* CV2Mix's bonus went into the score */
+    EZS_HIT_RANK_ROW    = 44,       /* the ranking crossed a row */
+    EZS_HIT_NAME_TYPE   = 45,       /* a letter typed, deleted or rubbed out */
+    EZS_HIT_NAME_CONFIRM = 46,      /* the name was confirmed */
+    EZS_HIT_TICK        = 47        /* the countdown ticked in its last seconds */
 };
 
 /* Words from the game (set_text): `{title}` etc. in a scene's text. */

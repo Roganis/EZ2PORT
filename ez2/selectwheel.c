@@ -265,6 +265,7 @@ int ez2_select_rail_place(const ez2_select_wheel *w, int slot,
         return 0;
     if (1500.0f < d)
         return 0;
+    out->d = d;
     /* The original's own guard. `i` never reaches -8*count from a lead of
      * seven, so it never fires; kept because the listing has it. */
     if ((i + w->count * 8) % w->count < 0)

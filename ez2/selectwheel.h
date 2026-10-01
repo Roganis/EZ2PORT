@@ -232,6 +232,7 @@ typedef struct ez2_select_rail {
     float y;        /* the drawer's y; the plate's TOP is
                        y + plate_height*0.5 + EZ2_SELECT_RAIL_DY */
     int   bright;   /* 0..255, splatted into all four colour bytes */
+    float d;        /* the ring distance the slot was placed at (700 = the focus) */
 } ez2_select_rail;
 
 /* How many slots the walk has - `count` normally, `count * 60` on a list of
