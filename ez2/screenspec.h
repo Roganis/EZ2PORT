@@ -56,7 +56,7 @@ extern "C" {
 #define EZ2_SCREEN_CELLS    4
 #define EZ2_SCREEN_PATH     224
 #define EZ2_SCREEN_ROLE     128
-#define EZ2_SCREEN_DATA     512
+#define EZ2_SCREEN_DATA     768
 
 typedef struct ez2_screen_variant {
     char family[16];                    /* "" = the default */
