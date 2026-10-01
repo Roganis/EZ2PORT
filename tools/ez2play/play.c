@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../../LICENSE.
  */
 #include "ez2play.h"
+#include "../../ez2/screenspec.h"
 
 
 typedef struct {
@@ -373,6 +374,12 @@ static int           g_scroll_split;
  * are what every per-lane skin call goes through. */
 static ez2_skin     *g_skin_p[EZ2_PLAYERS];
 static unsigned char g_lane_track[EZ2_MAX_LANES];
+/* FOR A SKIN (SKIN-EDITOR-ROADMAP.md B): what each lane is (EZS_LANE_*, by
+ * the chart track it plays), sent once a stage; and the last judged
+ * press's timing per player, 1 early / 2 late, for the FAST / SLOW hits. */
+static unsigned char g_lane_role[EZ2_MAX_LANES];
+static int           g_scene_roles_sent;
+static int           g_scene_timing[EZ2_PLAYERS];
 static int           g_two_players;   /* the stage has two seats - see lane_pan_pos */
 /* THE READY COUNT IS RUNNING. Its own frames draw the field, but not the
  * measure GRID: the original draws no measure line at all through the count,
@@ -453,6 +460,11 @@ static void scene_feed(ez2_scene *s, scene_feed_state *st, const ez2_score *sc,
     if (judged)
         ez2_scene_hit(s, ho + EZS_HIT_JUDGEMENT, -1, song_ms);
     memcpy(st->counts, sc->counts, sizeof st->counts);
+    if (g_scene_timing[player]) {
+        ez2_scene_hit(s, ho + (g_scene_timing[player] == 1 ? EZS_HIT_FAST : EZS_HIT_SLOW),
+                      -1, song_ms);
+        g_scene_timing[player] = 0;
+    }
 
     if (sc->combo < st->combo && st->combo > 0)
         ez2_scene_hit(s, ho + EZS_HIT_COMBO_BREAK, -1, song_ms);
@@ -1019,8 +1031,51 @@ static int scene_field_send(ez2_scene *scene, double now_tick, int lane_count,
         notes[n].w = lanes[k].w;
         notes[n].lane = (int16_t)nt->lane;
         notes[n].player = lanes[k].player;
-        notes[n].flags = nt->hold_ticks ? EZS_NOTE_HOLD : 0;
+        notes[n].flags = (uint8_t)((nt->hold_ticks ? EZS_NOTE_HOLD : 0) |
+                                   ((nt->kind & 15) << EZS_NOTE_KIND_SHIFT));
         n++;
+    }
+    if (!g_scene_roles_sent) {
+        ez2_scene_lane_roles(scene, g_lane_role, lane_count);
+        g_scene_roles_sent = 1;
+    }
+    /* THE MEASURE LINES, as the 2D field's grid places them (draw_playfield):
+     * every boundary on each player's field, by that player's scroll once
+     * the speeds split; none through the ready count. */
+    {
+        EzsMeasure lines[64];
+        int nm = 0;
+
+        for (pl = 0; pl < EZ2_PLAYERS && g_tpm > 0 && !g_ready_counting; pl++) {
+            ez2_skin *sk = g_skin_p[pl];
+            const ez2_scroll *sc = &g_scroll[g_scroll_split ? pl : 0];
+            float jy, top, span;
+            long m = (long)(now_tick / (double)g_tpm) - 1;
+
+            if (!sk || fx1[pl] <= fx0[pl])
+                continue;
+            jy = ez2_skin_judge_y(sk);
+            top = ez2_skin_field_top(sk);
+            span = jy - top;
+            if (span <= 0.0f)
+                continue;
+            for (; nm < (int)(sizeof lines / sizeof lines[0]); m++) {
+                float y;
+
+                if (m < 0)
+                    continue;
+                y = ez2_scroll_y(sc, jy, (double)m * (double)g_tpm, now_tick, 1.0f, 1.0f);
+                if (y < top - 200.0f)
+                    break;
+                if (y >= top && y <= jy) {
+                    lines[nm].at = (jy - y) / span;
+                    lines[nm].player = (uint8_t)pl;
+                    memset(lines[nm].pad, 0, sizeof lines[nm].pad);
+                    nm++;
+                }
+            }
+        }
+        ez2_scene_measures(scene, lines, nm);
     }
     return ez2_scene_field(scene, notes, n, lanes, nl);
 }
@@ -1562,6 +1617,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     int scene_replaces = 1, scene_drew = 0;
     int scene_field_mode = 0, field_sent = 0;   /* EZ2_SCENE_FIELD: step 3 */
     int scene_rec = 0;                          /* EZ2_SCENE_RECORD: step 5 */
+    int skin_play = 0;                          /* a theme's [scene.skin]: A4 */
+    EzCanvasTarget *bga_target = 0;             /* the BGA as the skin's picture */
     scene_feed_state scene_st, scene_st2;
     double scene_last = -1.0;
     double last_now = 0.0;
@@ -2268,6 +2325,48 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         memset(&scene_st2, 0, sizeof scene_st2);
         memset(g_scene_judged, 0, sizeof g_scene_judged);
     }
+    /* A THEME'S SKIN FOR THE STAGE (SKIN-EDITOR-ROADMAP.md A4): screens/
+     * play.ini's [scene.skin...], the most particular role that exists -
+     * mode and seats, mode, seats, every stage. It draws the whole screen;
+     * the port plays the chart and feeds it, and draws only its fades. */
+    {
+        const char *env = getenv("EZ2_SCENES");
+        static ez2_screen_spec *pspec;
+        char role[64], path[1024];
+        const char *const tries[4] = { "skin.%s.2p", "skin.%s", "skin.2p", "skin" };
+        int k;
+
+        pspec = screen_spec_reload(pspec, "play.ini");
+        for (k = 0; !skin_play && pspec && !ez2_faithful() &&
+                    (g_cfg.scenes || (env && env[0] && env[0] != '0')) && k < 4; k++) {
+            if (!duo && strstr(tries[k], "2p"))
+                continue;
+            snprintf(role, sizeof role, tries[k], id.mode_name);
+            if (ez2_screen_scene_file(pspec, role, path, sizeof path)) {
+                int cw = SCREEN_W, ch = SCREEN_H;
+                ez2_scene *sk;
+
+                ezGetCanvas(&cw, &ch);
+                sk = ez2_scene_open(path, cw * 2, ch * 2);
+                if (sk) {
+                    if (scene)
+                        ez2_scene_close(scene);
+                    scene = sk;
+                    skin_play = 1;
+                    scene_replaces = 1;
+                    scene_field_mode = 1;
+                    if (scene_rec)
+                        ez2_scene_record(scene, getenv("EZ2_SCENE_RECORD"), "play");
+                    scene_song_words(scene, id.stem,
+                                     o->table_level > 0 ? o->table_level : ini.level,
+                                     id.mode_name, ez2_tier_name(id.tier));
+                    memset(&scene_st, 0, sizeof scene_st);
+                    memset(&scene_st2, 0, sizeof scene_st2);
+                    memset(g_scene_judged, 0, sizeof g_scene_judged);
+                }
+            }
+        }
+    }
 
     /* --- THE READY COUNT, and the stage waits for it ------------------------
      *
@@ -2668,6 +2767,21 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     /* AND WHETHER THE SEATS ARE BOTH TAKEN, which is what decides the
      * keysound pan (lane_pan_pos). Not the same question as the split. */
     g_two_players = duo;
+    {
+        int li;
+
+        for (li = 0; li < EZ2_MAX_LANES; li++) {
+            ez2_track_role r = li < lane_count ? ez2_track_role_of(lanes[li]) : EZ2_TRACK_KEY_1P;
+
+            g_lane_role[li] = (unsigned char)(
+                r == EZ2_TRACK_SCRATCH_1P || r == EZ2_TRACK_SCRATCH_2P ? EZS_LANE_SCRATCH :
+                r == EZ2_TRACK_PEDAL_1P || r == EZ2_TRACK_PEDAL_2P ? EZS_LANE_PEDAL :
+                r == EZ2_TRACK_EFFECTOR_1P || r == EZ2_TRACK_EFFECTOR_2P ? EZS_LANE_EFFECTOR :
+                EZS_LANE_KEY);
+        }
+        g_scene_roles_sent = 0;
+        memset(g_scene_timing, 0, sizeof g_scene_timing);
+    }
     if (g_scroll_split)
         printf("  scroll: 2P runs %d%% where 1P runs %d%% - the field is "
                "split\n", live_pct2, live_pct);
@@ -3612,6 +3726,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                         ez2_skin_on_judge(skin_for_lane(lane), v,
                                           track_for_lane(lane),
                                           press < g_notes[best].time_ms ? 1 : 0);
+                        g_scene_timing[duo && lane_player[lane] ? 1 : 0] =
+                            press < g_notes[best].time_ms ? 1 : 2;
                         last_judge = ez2_judgement_name(v);
                         last_judge_at = now;
                     }
@@ -3696,6 +3812,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     continue;
                 }
                 p->judged = 1;
+                /* graded KOOL like every autoplayed or caught note below -
+                 * the scene's bursts read it (scene_judged_send); a release
+                 * never grades a tail here (it is a human's only) */
+                p->head_grade = EZ2_J_KOOL;
                 /* A CAUGHT NOTE SOUNDS. In the keys modes the keysound rides
                  * the PRESS (reseedLane @0x40ffa0, above); EZ2Catch has no
                  * press - the paddle covering the lane is the hit - so
@@ -4068,6 +4188,40 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 scene_feed(scene, &scene_st2, &sc2, total_p2, lane_down, lane_count, 1,
                            disp - LEAD_IN_MS, end_ms - LEAD_IN_MS, stage_failed);
             scene_judged_send(scene);
+            /* A4: what else the stage shows - the ready count, the stage's
+             * state, the speed and the options in force */
+            ez2_scene_signal(scene, EZS_SIG_READY, counting ? 1.0f : 0.0f);
+            ez2_scene_signal(scene, EZS_SIG_PHASE_PROGRESS,
+                             counting && ready_total > 0
+                                 ? (float)ready_frame / (float)ready_total : 0.0f);
+            ez2_scene_signal(scene, EZS_SIG_STAGE_STATE,
+                             stage_failed ? 2.0f : now > end_ms ? 1.0f : 0.0f);
+            ez2_scene_signal(scene, EZS_SIG_SPEED, (float)live_pct);
+            ez2_scene_signal(scene, EZS_SIG_NOTE_ORDER, (float)po[0].order);
+            ez2_scene_signal(scene, EZS_SIG_NOTE_SKIN, (float)po[0].note_style);
+            ez2_scene_signal(scene, EZS_SIG_FADER, (float)po[0].fader);
+            ez2_scene_signal(scene, EZS_SIG_PANEL, (float)po[0].panel);
+            ez2_scene_signal(scene, EZS_SIG_MODE, (float)id.mode);
+            ez2_scene_signal(scene, EZS_SIG_SEATED, 1.0f);
+            ez2_scene_signal(scene, EZS_SIG_P2 + EZS_SIG_SEATED, duo ? 1.0f : 0.0f);
+            /* the BGA as a picture, when the skin shows it: drawn by the
+             * port's own BGA engine into a texture the size of the canvas */
+            if (skin_play && bga && ez2_scene_wants_image(scene, "bga")) {
+                int bw = SCREEN_W, bh = SCREEN_H;
+                double at = (disp - LEAD_IN_MS) / 1000.0;
+
+                if (!bga_target)
+                    bga_target = ezCanvasTargetNew();
+                bga_flush(bga, at);
+                ezGetCanvas(&bw, &bh);
+                if (bga_target && ezCanvasTargetBegin(bga_target, bw, bh)) {
+                    ezPushAnchor(EZ_ANCHOR_CENTER);
+                    ez2_bga_draw(bga, at);
+                    ezPopAnchor();
+                    ezCanvasTargetEnd();
+                    ez2_scene_image_gl(scene, "bga", ezCanvasTargetGL(bga_target), bw, bh);
+                }
+            }
             /* The field, at the tick the 2D field is about to use. */
             field_sent = (scene_field_mode || scene_rec) && g_skin_p[0] &&
                          scene_field_send(scene, tk, lane_count, lane_down);
@@ -4079,6 +4233,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         /* Behind everything, and on the chart's clock rather than the frame
          * loop's: the scene is authored against the song. */
         g_scene_field = scene_drew && field_sent && scene_field_mode;
+        if (skin_play && scene_drew)
+            goto play_skinned;         /* the skin is the whole screen (A4) */
         if (bga && !(scene_drew && scene_replaces)) {
             /* THE BACKGROUND FILLS THE CANVAS, and how is the one taste
              * decision in the layout - ../WIDESCREEN.md part 5 measured what
@@ -4385,6 +4541,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * is zero until the song starts, left the whole READY count behind
          * a black screen - the owner's 2026-09-03 report.) The ending ramps
          * with the end-of-round gate above. */
+play_skinned:
         if (entry_tick < 26)
             draw_fade(entry_tick * 10 > 255 ? 255 : entry_tick * 10);
         else if (end_ramp > 0)

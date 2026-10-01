@@ -573,7 +573,8 @@ int ez2_screenspec_parse(const char *text, size_t n, ez2_screen_spec *out)
     memset(out, 0, sizeof *out);
     walk(text, n, out, 0);
     return out->nphase >= 1 || out->nclip > 0 || out->nsound > 0 ||
-           out->ntexture > 0 || out->nmovie > 0 || out->ntext > 0;
+           out->ntexture > 0 || out->nmovie > 0 || out->ntext > 0 ||
+           out->nscene > 0 || out->name[0];
 }
 
 /* The scene entries the last read touched (marked by base[0] == 1) take

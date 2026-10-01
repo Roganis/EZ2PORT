@@ -240,8 +240,9 @@ typedef struct ez2_screen_spec {
 } ez2_screen_spec;
 
 /* Parse a manifest. Returns 1, or 0 when the file is missing or names
- * nothing at all. A runner checks `nphase` itself: a role manifest for a C
- * screen has none. */
+ * nothing at all (a `[screen] name` alone counts: play.ini, whose only
+ * content is what a theme adds to it). A runner checks `nphase` itself: a
+ * role manifest for a C screen has none. */
 int ez2_screenspec_load(const char *path, ez2_screen_spec *out);
 /* Parse `text` (n bytes) instead of a file - the tests' way in. */
 int ez2_screenspec_parse(const char *text, size_t n, ez2_screen_spec *out);

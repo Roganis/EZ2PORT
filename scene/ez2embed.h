@@ -41,9 +41,22 @@ typedef struct EzsNote {
     float   head, tail;     /* 0 = the judge line, 1 = the field's top; a tap's tail = head */
     int16_t lane;           /* the port's lane index */
     uint8_t player;         /* 0 = player one */
-    uint8_t flags;          /* EZS_NOTE_HOLD */
+    uint8_t flags;          /* EZS_NOTE_HOLD, and the record's kind byte << 4 */
 } EzsNote;
 #define EZS_NOTE_HOLD 1
+#define EZS_NOTE_KIND_SHIFT 4   /* kind = flags >> 4 (0..15; 7..12 are special) */
+
+/* A measure line on the field this frame (set_measures). */
+typedef struct EzsMeasure {
+    float   at;             /* 0 = the judge line, 1 = the field's top */
+    uint8_t player;         /* 0 = player one */
+    uint8_t pad[3];
+} EzsMeasure;
+
+/* What a lane is (set_lane_roles), by the chart track it plays. */
+enum {
+    EZS_LANE_KEY = 0, EZS_LANE_SCRATCH = 1, EZS_LANE_PEDAL = 2, EZS_LANE_EFFECTOR = 3
+};
 
 typedef struct EzsLane {
     float   x, w;
@@ -109,6 +122,12 @@ typedef struct EzsApi {
      * at, in design pixels (an HD or native-text picture has more pixels) */
     void      (*set_image_pixels)(EzsScene *, const char *slot, const uint8_t *rgba,
                                   int w, int h, float draw_w, float draw_h);
+    /* appended (SKIN-EDITOR-ROADMAP.md B): what each lane is, EZS_LANE_*
+     * by the port's lane index (roles[lane]) - sent once a stage */
+    void      (*set_lane_roles)(EzsScene *, const uint8_t *roles, int32_t n);
+    /* appended: this frame's measure lines on the field (none through the
+     * ready count, as the original draws none) */
+    void      (*set_measures)(EzsScene *, const EzsMeasure *lines, int32_t n);
 } EzsApi;
 
 /* The game, as live channels (SCENE-RENDERER.md step 2). A scene hears a
@@ -209,7 +228,11 @@ enum {
     EZS_SIG_RANK_SCROLL      = 105, /* the table's scroll, in rows (fractional) */
     EZS_SIG_NAME_CURSOR      = 106, /* the name entry's letter, 0..8 */
     EZS_SIG_NAME_WHEEL       = 107, /* the letter wheel's pick: 0..25 A-Z, 26..35 0-9, ... 48 END, 49 DEL */
-    EZS_SIG_NAME_WHEEL_POS   = 108  /* its eased position, in letters (fractional) */
+    EZS_SIG_NAME_WHEEL_POS   = 108, /* its eased position, in letters (fractional) */
+    /* the play screen (A4) */
+    EZS_SIG_READY            = 109, /* 1 through the ready count */
+    EZS_SIG_STAGE_STATE      = 110, /* 0 playing, 1 cleared, 2 failed */
+    EZS_SIG_SPEED            = 111  /* the scroll speed, % (100 = 1x) */
 };
 /* A PLAYER'S RESULT, the second block of player values: player one at
  * these ids, player two at id + EZS_SIG_P2 (the rule of the first). */
@@ -236,6 +259,12 @@ enum {
     EZS_HIT_NAME_TYPE   = 45,       /* a letter typed, deleted or rubbed out */
     EZS_HIT_NAME_CONFIRM = 46,      /* the name was confirmed */
     EZS_HIT_TICK        = 47        /* the countdown ticked in its last seconds */
+};
+/* A judged press's timing, per player (player two at id + EZS_HIT_P2):
+ * the .pvi's FAST / SLOW plates. */
+enum {
+    EZS_HIT_FAST        = 48,       /* a press judged early */
+    EZS_HIT_SLOW        = 49        /* a press judged late (or on time) */
 };
 
 /* Words from the game (set_text): `{title}` etc. in a scene's text. */

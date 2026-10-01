@@ -29,6 +29,7 @@ static void *lib_sym(void *h, const char *n)    { return dlsym(h, n); }
 #define REC_EVENTS  256
 #define REC_TEXTS   16
 #define REC_LANES   40
+#define REC_MEASURES 64
 #define REC_WORDS   64      /* named words (set_word) */
 #define REC_LISTS   4       /* lists a frame */
 #define REC_ITEMS   64      /* entries a list */
@@ -90,6 +91,10 @@ struct ez2_scene {
     int        rn, rncap, rfield_new;
     EzsLane    rlanes[REC_LANES];
     int        rnl;
+    EzsMeasure rmeasures[REC_MEASURES];     /* the latest measure lines */
+    int        rnm;
+    unsigned char rroles[REC_LANES];        /* lane roles, written once */
+    int        rnroles, rroles_new;
     /* named words: the last value of each, for the recording's diff */
     struct { char name[48]; char value[160]; unsigned char dirty; } rword[REC_WORDS];
     int        nrword;
@@ -186,7 +191,9 @@ static int host_up(void)
  *    "L":[["stream",[[offset,index,v0,v1,v2,v3,{"name":"words"}],...]],...]
  *                                 the lists sent this frame
  *    "f":{"n":[[x,w,head,tail,lane,player,flags],...],
- *         "l":[[x,w,lane,player,held],...]}}   the field, at most 60 Hz
+ *         "l":[[x,w,lane,player,held],...],
+ *         "m":[[at,player],...]}}  the field and its measure lines, at most 60 Hz
+ *    "r":[role,...],              the lanes' roles (EZS_LANE_*), by lane index
  *
  * `t` is milliseconds since the recording began; ms/b/bpm/dt the clock the
  * scene was given. One run is one file: each screen's scene (the play
@@ -321,9 +328,20 @@ static void rec_flush(ez2_scene *s, const EzsClock *ck)
             rec_put(s, "%s[%.4g,%.4g,%d,%d,%d]", k ? "," : "",
                     l->x, l->w, l->lane, l->player, l->held);
         }
+        rec_put(s, "],\"m\":[");
+        for (k = 0; k < s->rnm; k++)
+            rec_put(s, "%s[%.4g,%d]", k ? "," : "", s->rmeasures[k].at,
+                    s->rmeasures[k].player);
         rec_put(s, "]}");
         s->rec_field_t = now;
         s->rfield_new = 0;
+    }
+    if (s->rroles_new) {
+        rec_put(s, ",\"r\":[");
+        for (k = 0; k < s->rnroles; k++)
+            rec_put(s, "%s%d", k ? "," : "", s->rroles[k]);
+        rec_put(s, "]");
+        s->rroles_new = 0;
     }
     rec_put(s, "}\n");
     fwrite(s->rbuf, 1, s->rlen, s->rec);
@@ -671,6 +689,33 @@ int ez2_scene_field(ez2_scene *s, const EzsNote *notes, int n,
     return 1;
 }
 
+void ez2_scene_lane_roles(ez2_scene *s, const unsigned char *roles, int n)
+{
+    if (s && s->rec) {
+        s->rnroles = n < REC_LANES ? (n > 0 ? n : 0) : REC_LANES;
+        if (s->rnroles > 0)
+            memcpy(s->rroles, roles, (size_t)s->rnroles);
+        s->rroles_new = 1;
+    }
+    if (!s || !s->scene || s->failed || s->level >= LOAD_OFF ||
+        g_api->size < (uint32_t)(offsetof(EzsApi, set_lane_roles) + sizeof g_api->set_lane_roles))
+        return;
+    g_api->set_lane_roles(s->scene, roles, n);
+}
+
+void ez2_scene_measures(ez2_scene *s, const EzsMeasure *lines, int n)
+{
+    if (s && s->rec) {
+        s->rnm = n < REC_MEASURES ? (n > 0 ? n : 0) : REC_MEASURES;
+        if (s->rnm > 0)
+            memcpy(s->rmeasures, lines, (size_t)s->rnm * sizeof *lines);
+    }
+    if (!s || !s->scene || s->failed || s->level >= LOAD_OFF ||
+        g_api->size < (uint32_t)(offsetof(EzsApi, set_measures) + sizeof g_api->set_measures))
+        return;
+    g_api->set_measures(s->scene, lines, n);
+}
+
 void ez2_scene_note_judged(ez2_scene *s, int lane, unsigned kind)
 {
     if (s && s->rec && s->nrj < REC_EVENTS) {
@@ -845,4 +890,12 @@ void ez2_scene_item_word(ez2_scene *s, const char *stream, int i, const char *na
         g_api->size < (uint32_t)(offsetof(EzsApi, set_item_word) + sizeof g_api->set_item_word))
         return;
     g_api->set_item_word(s->scene, stream, i, name, utf8 ? utf8 : "");
+}
+
+void ez2_scene_image_gl(ez2_scene *s, const char *slot, unsigned int gl, int w, int h)
+{
+    if (!s || !s->scene || s->failed || s->level >= LOAD_OFF || !slot ||
+        g_api->size < (uint32_t)(offsetof(EzsApi, set_image) + sizeof g_api->set_image))
+        return;
+    g_api->set_image(s->scene, slot, gl, w, h);
 }

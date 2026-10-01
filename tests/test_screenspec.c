@@ -76,7 +76,8 @@ int main(void)
     check(strcmp(ez2_screen_variant_path(s.sound[0].path, s.sound[0].npath, "cv2"),
                  "mine.wav") == 0, "the theme's sound");
 
-    check(!ez2_screenspec_parse("[screen]\nname=x\n", 16, &s), "no phase and no role = nothing");
+    check(!ez2_screenspec_parse("[screen]\nfade=3\n", 16, &s), "no name, no phase and no role = nothing");
+    check(ez2_screenspec_parse("[screen]\nname=x\n", 16, &s), "a name alone is a screen (play.ini)");
     {
         static const char kRoles[] =
             "[clip.logo]\npath = a\\Logo.str\nx = 4\n"

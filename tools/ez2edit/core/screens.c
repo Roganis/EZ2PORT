@@ -30,7 +30,7 @@ static const ez2_screen_recipe kRecipes[] = {
     { "mode", "mode select", "modeselect.ini", "mode", { "--start", "mode" }, 0, 1 },
     { "modeintro", "mode intro", "modeintro.ini", "modeintro", { "--start", "modeintro", "--frames", "90" }, 0, 1 },
     { "select", "song select", "select.ini", "select", { "--select", "--auto", "--mode", "5KeyMix" }, 150, 8 },
-    { "play", "play", 0, "play", { "--select", "--auto", "--mode", "5KeyMix" }, 600, 8 },
+    { "play", "play", "play.ini", "play", { "--select", "--auto", "--mode", "5KeyMix" }, 600, 8 },
     { "result", "result", "result.ini", "result", { "--select", "--auto", "--mode", "5KeyMix" }, 0, 8 },
     { "interlude", "interlude", "interlude.ini", "modeintro", { "--start", "interlude", "--frames", "90" }, 0, 1 },
     { "gameover", "game over", "gameover.ini", "gameover", { "--start", "gameover", "--frames", "90" }, 0, 1 },

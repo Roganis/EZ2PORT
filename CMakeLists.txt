@@ -232,6 +232,7 @@ add_custom_target(ez2_screens ALL
           ${CMAKE_CURRENT_SOURCE_DIR}/screens/testmenu.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/screens/flow.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/screens/tutorial.ini
+          ${CMAKE_CURRENT_SOURCE_DIR}/screens/play.ini
           ${CMAKE_CURRENT_BINARY_DIR}/screens
   COMMENT "screens/*.ini -> the output folder")
 
@@ -322,6 +323,7 @@ function(ez2_dropin_target)
                ${CMAKE_CURRENT_SOURCE_DIR}/screens/testmenu.ini
                ${CMAKE_CURRENT_SOURCE_DIR}/screens/flow.ini
                ${CMAKE_CURRENT_SOURCE_DIR}/screens/tutorial.ini
+          ${CMAKE_CURRENT_SOURCE_DIR}/screens/play.ini
                ${stage}/screens)
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/dropin-README.txt.in
                  ${stage}/README.txt COPYONLY)
