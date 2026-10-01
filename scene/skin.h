@@ -194,6 +194,10 @@ float ez2_skin_target_sway(const ez2_skin *s);
  * without it, for the importer to draw the bar on its own. */
 int  ez2_skin_target_rest(const ez2_skin *s, float *x, float *y, int *alpha_blend);
 void ez2_skin_omit_target(ez2_skin *s, int omit);
+/* The press beams' levels, 0..1 of each track's MaxHeight (0 idle), the
+ * enabled tracks in their order across the field from the left; how many
+ * (at most `max`). */
+int  ez2_skin_beam_levels(const ez2_skin *s, float *out, int max);
 /* How many beat frames a lane's notes cycle through (1 when they do not). */
 int  ez2_skin_note_frames(const ez2_skin *s, int lane);
 

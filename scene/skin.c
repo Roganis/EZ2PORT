@@ -1639,6 +1639,29 @@ int ez2_skin_target_rest(const ez2_skin *s, float *x, float *y, int *alpha_blend
     return 1;
 }
 
+int ez2_skin_beam_levels(const ez2_skin *s, float *out, int max)
+{
+    int order[MAX_LANES], n = 0, i, j;
+
+    if (!s || !out)
+        return 0;
+    for (i = 0; i < MAX_LANES && i < s->pvi.track_count; i++) {
+        if (!ez2_skin_lane_enabled(s, i))
+            continue;
+        for (j = n; j > 0 && ez2_skin_lane_x(s, order[j - 1]) > ez2_skin_lane_x(s, i); j--)
+            order[j] = order[j - 1];
+        order[j] = i;
+        n++;
+    }
+    for (j = 0; j < n && j < max; j++) {
+        const LaneTex *L = &s->lane[order[j]];
+        int mx = s->pvi.tracks[order[j]].bar_max_h;
+
+        out[j] = (L->bar_state != 0 && mx > 0) ? L->bar_h / (float)mx : 0.0f;
+    }
+    return n < max ? n : max;
+}
+
 int ez2_skin_note_frames(const ez2_skin *s, int lane)
 {
     if (!s || lane < 0 || lane >= MAX_LANES)

@@ -2173,24 +2173,29 @@ static void export_field(Ex *x, int player)
         play_plate(x, pn(player, "Field"), rel, (float)bx, (float)by, bw, bh, 0, 0, 0, 0, 0, 0);
     ez2_skin_omit_target(s, 0);
 
-    /* each lane's PRESS BEAM (G3): the track's PressBarTexture stretched
-     * from the track's foot to a level that grows GrowUpSpeed a tick up to
-     * MaxHeight (skin.c's m42a450 note) - baked as one frame a tick, played
-     * once and held from the lane's key press, shown while it is down. The
-     * shrink after a release is not modelled: the beam goes with the key. */
+    /* each lane's PRESS BEAM: the track's PressBarTexture stretched from
+     * the track's foot to its level - the classic skin's own rise and
+     * fall (GrowUpSpeed, ShrinkSpeed, MaxHeight; skin.c's m42a450 note),
+     * which the port sends as the lane's Beam value 0..1. Baked as a sheet
+     * of heights (a frame every few pixels up to MaxHeight), the frame
+     * picked by the value; shown while it is above 0. */
     for (k = 0; k < nl; k++) {
         const ez2_pvi_track *t = &pv->tracks[order[k]];
         EzTexture *bt = ez2_skin_part_texture(s, EZ2_SKIN_PRESS_BAR, order[k]);
         unsigned char *px;
-        int pw = 0, ph = 0, mx = t->bar_max_h, grow = t->bar_grow, nf, f, X, Y, w = t->w;
+        int pw = 0, ph = 0, mx = t->bar_max_h, nf, f, X, Y, w = t->w;
         ez2_image img;
-        char full[1400], extra[400], nm[64];
+        char full[1400], extra[400], nm[64], links[200], beam[32];
 
-        if (!bt || mx <= 0 || grow <= 0 || w <= 0)
+        if (!bt || mx <= 0 || w <= 0)
             continue;
-        nf = (mx + grow - 1) / grow;
+        nf = mx / 4;
         if (nf > 64)
             nf = 64;
+        if (nf < 2)
+            nf = 2;
+        if (nf * w > 8192)
+            nf = 8192 / w;
         px = ezTexturePixels(bt, &pw, &ph);
         if (!px || pw <= 0 || ph <= 0) {
             free(px);
@@ -2205,7 +2210,7 @@ static void export_field(Ex *x, int player)
             continue;
         }
         for (f = 0; f < nf; f++) {
-            int hf = grow * (f + 1) < mx ? grow * (f + 1) : mx;
+            int hf = (mx * (f + 1) + nf / 2) / nf;
             for (Y = 0; Y < hf; Y++)
                 for (X = 0; X < w; X++) {
                     int sx = X * pw / w, sy = Y * ph / hf;
@@ -2224,18 +2229,20 @@ static void export_field(Ex *x, int player)
         free(img.rgba);
         x->ncells++;
         snprintf(rel, sizeof rel, "cells/%s.png", leaf);
+        snprintf(beam, sizeof beam, "Beam %d", k + 1);
         snprintf(extra, sizeof extra,
-                 ",\"columns\":%d,\"frames\":%d,\"fps\":60,\"play\":\"OnceHold\","
-                 "\"start\":\"Key press\",\"tint\":[%g,%g,%g],\"blend\":\"Custom\","
-                 "\"src\":2,\"dst\":2",
+                 ",\"columns\":%d,\"frames\":%d,\"play\":\"Still\",\"tint\":[%g,%g,%g],"
+                 "\"blend\":\"Custom\",\"src\":2,\"dst\":2",
                  nf, nf, t->bar_color.r / 255.0, t->bar_color.g / 255.0, t->bar_color.b / 255.0);
-        cond(&c[0], "item index", W_IS, (float)(k + 1));
-        cond(&c[1], "item value 2", W_ATLEAST, 1.0f);
+        /* frame = level x frames - 1, rounded: the height nearest the level */
+        snprintf(links, sizeof links,
+                 "[{\"param\":\"frame\",\"channel\":\"%s\",\"base\":-1,\"amount\":%d}]",
+                 pn(player, beam), nf);
+        cond(&c[0], pn(player, beam), W_NOT, 0.0f);
         snprintf(nm, sizeof nm, "%sPress beam lane %d", pn(player, ""), k + 1);
-        play_plate(x, nm, rel, (float)t->x, (float)(t->y + t->h - mx), w, mx, pn(player, "Lanes"), "", c, 2,
-                   extra, 0);
+        play_plate(x, nm, rel, (float)t->x, (float)(t->y + t->h - mx), w, mx, 0, 0, c, 1, extra,
+                   links);
     }
-    note(x, "play: a press beam goes with its key (the shrink after a release is not modelled)");
 
     /* THE TARGET BAR on its own: it sways with the stage's clock (G9 - the
      * port sends the offset as Target sway) and its frames cycle on the
