@@ -1185,6 +1185,9 @@ void scene_song_words(ez2_scene *s, const char *key, int level,
         title = ez2_textspec_words(rel);
     }
     ez2_scene_text(s, EZS_TEXT_TITLE, title ? title : key);
+    /* the chart's key, `{song}`: what EZ2SKIN asks ez2play --song for when
+     * it makes a recorded play's own background video */
+    ez2_scene_word(s, "song", key ? key : "");
     snprintf(lv, sizeof lv, "%d", level);
     ez2_scene_text(s, EZS_TEXT_LEVEL, level > 0 && level < 99 ? lv : "");
     ez2_scene_text(s, EZS_TEXT_MODE, mode_name);

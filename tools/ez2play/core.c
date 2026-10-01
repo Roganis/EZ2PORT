@@ -413,6 +413,8 @@ void take_shot(const char *shot)
  * deliberately unpaced (see play_chart) and does not call this. --fast
  * keeps every frame and skips the wait, as the title already did. */
 int g_pace_fast;
+const char *g_bga_out, *g_bga_ffmpeg;
+int g_bga_out_fps = 15;
 
 /* THE MENUS' TURNTABLE ACCUMULATOR. The original steps a wheel on the key
  * edge OR on the encoder's running total passing a threshold
