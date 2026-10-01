@@ -198,6 +198,17 @@ void ez2_skin_omit_target(ez2_skin *s, int omit);
  * enabled tracks in their order across the field from the left; how many
  * (at most `max`). */
 int  ez2_skin_beam_levels(const ez2_skin *s, float *out, int max);
+/* A note's BEAM (the tap and hold drawers' thin lines at the lane's edges,
+ * ez2_skin_draw_note): its up to three segments as screen spans - out[0..1]
+ * the one above the note (top y, length; its colour at the BOTTOM, fading
+ * up), out[2..3] the one below (top, length; colour at the top, fading
+ * down, stopped at the target bar's bottom), out[4..5] a hold body's (top,
+ * length; colour at the top). 0 when the lane draws none. `rate` is what
+ * the draw is handed. The colour (the lane's BkColor1 as the drawer reads
+ * it) is ez2_skin_note_beam_color, 0 for none. */
+int      ez2_skin_note_beams(const ez2_skin *s, int lane, float y, float hold_top, float rate,
+                             float out[6]);
+unsigned ez2_skin_note_beam_color(const ez2_skin *s, int lane);
 /* How many beat frames a lane's notes cycle through (1 when they do not). */
 int  ez2_skin_note_frames(const ez2_skin *s, int lane);
 

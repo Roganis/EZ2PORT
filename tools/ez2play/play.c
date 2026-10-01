@@ -1151,6 +1151,7 @@ static int scene_field_send(ez2_scene *scene, double now_tick, int lane_count,
                             const int *lane_down)
 {
     static EzsNote notes[1024];
+    static EzsNoteBeam beams[1024];
     EzsLane lanes[EZ2_MAX_LANES];
     float fx0[EZ2_PLAYERS], fx1[EZ2_PLAYERS];
     int i, L, n = 0, nl = 0, pl;
@@ -1227,6 +1228,25 @@ static int scene_field_send(ez2_scene *scene, double now_tick, int lane_count,
         notes[n].player = lanes[k].player;
         notes[n].flags = (uint8_t)((nt->hold_ticks ? EZS_NOTE_HOLD : 0) |
                                    ((nt->kind & 15) << EZS_NOTE_KIND_SHIFT));
+        /* its beam, as ez2_skin_draw_note draws it at this rate: each
+         * screen span (top, length) as a lower edge and a length in the
+         * field's heights */
+        {
+            const ez2_scroll *bs = scroll_for_lane(nt->lane);
+            float px[6];
+
+            memset(&beams[n], 0, sizeof beams[n]);
+            if (ez2_skin_note_beams(sk, track_for_lane(nt->lane), y, hold_top,
+                                    bs ? bs->base * bs->rate * g_lane_rate[nt->lane] : 0.0f,
+                                    px)) {
+                beams[n].up_base = (jy - (px[0] + px[1])) / span;
+                beams[n].up_len = px[1] / span;
+                beams[n].down_base = (jy - (px[2] + px[3])) / span;
+                beams[n].down_len = px[3] / span;
+                beams[n].body_base = (jy - (px[4] + px[5])) / span;
+                beams[n].body_len = px[5] / span;
+            }
+        }
         n++;
     }
     if (!g_scene_roles_sent) {
@@ -1271,7 +1291,12 @@ static int scene_field_send(ez2_scene *scene, double now_tick, int lane_count,
         }
         ez2_scene_measures(scene, lines, nm);
     }
-    return ez2_scene_field(scene, notes, n, lanes, nl);
+    {
+        int took = ez2_scene_field(scene, notes, n, lanes, nl);
+
+        ez2_scene_note_beams(scene, beams, n);
+        return took;
+    }
 }
 
 static void draw_playfield(int lane_count, double now_ms, double now_tick,

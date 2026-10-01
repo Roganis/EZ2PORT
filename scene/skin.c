@@ -1099,6 +1099,57 @@ static int sat200(int v)
     return s > 255 ? 255 : s < 0 ? 0 : s;
 }
 
+static float beam_bottom(const ez2_skin *s);
+
+unsigned ez2_skin_note_beam_color(const ez2_skin *s, int lane)
+{
+    const ez2_pvi_track *t = track(s, lane);
+
+    if (!t || !t->present || !t->enable ||
+        !(t->bk1.a || t->bk1.r || t->bk1.g || t->bk1.b ||
+          t->bk2.a || t->bk2.r || t->bk2.g || t->bk2.b))
+        return 0;
+    return ((unsigned)t->bk1.a << 24) | ((unsigned)sat200(t->bk1.r) << 16) |
+           ((unsigned)sat200(t->bk1.g) << 8) | (unsigned)sat200(t->bk1.b);
+}
+
+int ez2_skin_note_beams(const ez2_skin *s, int lane, float y, float hold_top, float rate,
+                        float out[6])
+{
+    const ez2_pvi_track *t = track(s, lane);
+    int tw = 0, th = 0;
+    float bodyH, bottom, h3;
+
+    out[0] = out[1] = out[2] = out[3] = out[4] = out[5] = 0.0f;
+    if (rate <= 0.0f || !ez2_skin_note_beam_color(s, lane) || s->lane[lane].note_frames <= 0)
+        return 0;
+    if (s->lane[lane].note[0])
+        ezTextureSize(s->lane[lane].note[0], &tw, &th);
+    /* the same numbers ez2_skin_draw_note draws with */
+    bodyH = (float)t->h * rate * (1.0f / 14.0f);
+    bottom = beam_bottom(s);
+    if (hold_top < y - 1.0f) {
+        float half = (float)th * 0.5f, ytop = hold_top - half, y1 = ytop + half * 0.5f;
+
+        out[0] = y1 - bodyH;
+        out[1] = bodyH;
+        out[4] = y1 + 1.0f;
+        out[5] = y - ytop;
+        h3 = bodyH;
+        if (bodyH + y + 1.0f > bottom)
+            h3 = bottom - y - 1.0f > 0.0f ? bottom - y - 1.0f : 0.0f;
+    } else {
+        out[0] = y - bodyH;
+        out[1] = bodyH;
+        h3 = bodyH;
+        if (y + bodyH + 1.0f > bottom)
+            h3 = bottom - (y + 1.0f) + 1.0f > 0.0f ? bottom - (y + 1.0f) + 1.0f : 0.0f;
+    }
+    out[2] = y + 1.0f;
+    out[3] = h3;
+    return 1;
+}
+
 static void beam(float lx, float rx, float y, float h, unsigned c0, unsigned c1)
 {
     ezDrawLine(lx, y, lx, y + h, c0, c1);
