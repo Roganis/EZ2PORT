@@ -22,7 +22,7 @@ S1-S4, P1-P4):
 |---|---|
 | F. authoring without the game | open |
 | G. the play-field import, complete | open |
-| H. the `.pvi` sections the port does not draw yet | open - another session owns `pvi.c` |
+| H. the `.pvi` sections the port does not draw yet | PARKED (owner N1: no chart the port plays uses them) |
 | I. the ranking board with two players | open |
 | J. trial and release | open |
 | 0. cabinet proof, cabinet-class budget | DEFERRED (unchanged, owner) |
@@ -80,9 +80,11 @@ code:
   already carries what they need.
 * **G4. COOL fast and slow.** Every COOL wears the slow plate: the clip
   starts on the Cool hit, but its plate would need the press's timing,
-  and a skin cannot pair one hit with another. Either the port sends a
-  "last press timing" value (fast 1 / slow 0) next to EZS_HIT_FAST/SLOW,
-  or the library gains a latch. The new value is the smaller change.
+  and a skin cannot pair one hit with another. DECIDED (owner N2): the
+  port sends a "last press timing" value (fast 1 / slow 0), appended to
+  the ABI next to EZS_HIT_FAST/SLOW and set on each press's judgement.
+  The importer then gives the COOL clip both plates, picked by that
+  value.
 * **G5. The BGA at its real size.** The `bga` slot is fixed at 640x480;
   a widescreen BGA is wider. Size the slot from what the port draws, and
   export the slot plate to match.
@@ -113,9 +115,10 @@ skin. The order for each section:
 3. send its data to a skin, with new ABI words appended (SKIN-INVENTORY);
 4. import it (G).
 
-This depends on the session that owns `pvi.c` / `scene/skin.c`, and
-first on which charts use special and puzzle notes at all (an owner
-question, below).
+PARKED (owner N1, 2026-10-01): no chart the port plays uses special
+notes, puzzle notes or the effector. Take this up again only if such
+charts arrive, together with the session that owns `pvi.c` /
+`scene/skin.c`.
 
 ## I. The ranking board with two players
 
@@ -139,14 +142,21 @@ board as the one-player one was.
 * **J2. `ez2embed.dll` under wine and on the cabinet**, with a skinned
   play screen. It cross-builds, but no one has run it since phase E.
 * **J3. A sample theme and a short tutorial** in the bundle. release.sh
-  ships no theme today. The tutorial should be one screen end to end
-  (MODDING.md 2.9 is the reference, not a walkthrough).
+  ships no theme today. DECIDED (owner N3): the sample is a NEW design
+  that keeps the classic's placement and size. Every element sits in the
+  rectangle the classic gives it, on every screen and the play field,
+  with new art. It shows how well a scene fits the game's layout. Build
+  it on the imports (C): keep each layer's position and size and replace
+  its look. Check it by comparing each layer's rectangle against the
+  import's, and with screenshots side by side with the classic. The
+  tutorial should be one screen end to end (MODDING.md 2.9 is the
+  reference, not a walkthrough).
 * **J4. A version upgrade path** before the first format change.
   PROJECT_VERSION is still 2 and the gate only refuses newer files;
   the first bump needs an upgrader for version 2 projects. Mind the
   trap: Project::from_json must not go through serde_json::Value.
-* **J5. Push EZ2SKIN** to the fork. This is the owner's call; it is
-  committed locally only.
+* **J5. Push EZ2SKIN** to the fork. DECIDED (owner N3): pushed when
+  the work is in a good state, at the implementer's judgement.
 
 ## 0. Cabinet proof (still deferred)
 
@@ -176,14 +186,16 @@ figure needs this phase.
    look right.
 3. The rest of G, with I alongside.
 4. J1-J3 before handing EZ2SKIN to another author.
-5. H as the `pvi.c` session lands each section.
-6. J4 when a format change is due.
+5. J4 when a format change is due.
 
-## Owner questions
+H is parked (N1).
 
-* **N1.** Do any charts the port plays use special notes, puzzle notes
-  or the effector? This decides whether H is needed or can stay parked.
-* **N2.** G4: a new "last press timing" value from the port (proposed),
-  or a latch in the library?
-* **N3.** When to push EZ2SKIN (J5), and whether the sample theme (J3)
-  should be the imported classic or a new one.
+## Owner decisions (2026-10-01)
+
+* **N1.** No chart the port plays uses special notes, puzzle notes or
+  the effector: H is parked.
+* **N2.** COOL fast and slow (G4): the port sends a "last press
+  timing" value.
+* **N3.** EZ2SKIN is pushed at the implementer's judgement (J5). The
+  sample theme (J3) is a new design that keeps the classic's placement
+  and size, so it shows how well a skin fits.
