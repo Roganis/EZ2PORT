@@ -1051,6 +1051,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
 {
     g_screen = "mode"; trace_screen();
     lights_off();
+    const int shot_any = g_screen_want && g_shot_skip > 0;
     char path[2048];
     ez2_bga_video *bg = 0;
     EzSound *bgm = 0, *snd_hidden = 0;
@@ -1594,7 +1595,9 @@ mode_skinned:
                 draw_fade(lv);
         }
         ezEndFrame();
-        if (frames == 25)
+        /* frame 25; with --screen mode --shot-skip N, frame N (a scripted
+         * run's page turns are on screen by then) */
+        if (frames == 25 || shot_any)
             take_shot(shot);
         ezPresent();
         frames++;
