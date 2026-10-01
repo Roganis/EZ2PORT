@@ -1485,7 +1485,11 @@ tables_done:
             stage_n = 0;
             memset(stage_rec, 0, sizeof stage_rec);
             if (mode_arg)
-                g_p2_join = 0;   /* --mode: no title to seat a second side */
+                /* --mode: no title to seat a second side - unless the
+                 * command line asks for two players, which is that
+                 * credit: both seated, as the ranking board's two
+                 * columns and the stage's two fields both read it */
+                g_p2_join = players >= 2;
 
             /* NO INTRO BEFORE THE FIRST SONG SELECT. runModeIntro @0x416020
              * is called only after a result, on g_1b2ea34 (a first-stage
