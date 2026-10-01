@@ -623,6 +623,32 @@ on some screens) stays on top, as over the black.
   who acts during an arrival starts the way out from where it got to, as
   with the game's own fade-in. `EZ2_TRANSITION_TRACE=1` prints each fade
   frame's level.
+* **Only the loading between screens** (the owner, 2026-10-02: the time
+  from one screen to the next is the theme's transition and the game's
+  real loading, never a wait the classic screens kept). With a theme's
+  way between screens, the classic waits that only hold art on a timer
+  are not kept: the mode select's mode intro hold (421 frames of
+  Mode_Intro.str after the decide - with a skin it used to show the
+  skinned screen again, lit, for seven seconds), the song's eyecatch
+  before the stage (fade + 60 ticks, then a cut), the mode intro screen
+  between stages (460 ticks) and the ranking's interlude (420) - unless
+  the theme skins that screen (`screen_paced_out`, `transition_paced`).
+  The radio course's eyecatch (which channel is next, a fade with no
+  hold) and the result's wait for its NextStage voice (the gap plays on
+  under it) stay. Without a theme scene - and in faithful mode - every
+  wait is the original's.
+* **No frame held up.** A screen's scene used to cost its first frame
+  everything at once - its pipelines and every logo's baked outline (the
+  mode select: 1.2 s, the gap's picture frozen at the start of the
+  arrival). EZ2SKIN now bakes a scene's logos side by side, each as fine
+  as the logo is ever drawn, keeps them across screens (within a memory
+  budget, keyed by the font's content, not the pack's per-open path), and
+  the port draws every scene the theme's screens name once at boot
+  (`scene_warm_theme`, with the mode select's names; `EZ2_SCENE_WARM=0`
+  skips it, about 1.6 s). Measured on Nuit de lune: a screen's first
+  frame is 35 - 90 ms, its own loading (the song select's wheel, the
+  stage's chart and keysounds) a little more. `EZ2_SCENE_TIMES=1` names
+  any render that takes over 12 ms.
 * **When.** With theme scenes on (`Scenes = on`, `--scenes on`,
   `EZ2_SCENES=1`), never in faithful mode, never on the test menu. A
   library without screen transitions (older than format 4), or a scene
@@ -675,6 +701,17 @@ deck's actions, the options' names and values, the categories - in the
 theme's own language, and logos and text take **Shown when** conditions as
 plates do. Presentation only: the deck reads the
 polled input, never an event, so no screen's input changes.
+
+**The mode select's names** (2026-10-02, the owner: a skin shows what the
+plates say, not the port's internal names). `{mode}` stays the mode's own
+name (`ez2_mode_name`: 10RadioMix); the mode select also sends, from the
+port's text (build/text, in its language), `{mode.N}` for each mode N as
+its plate says it ("10K COURSE"), its lines `{mode.N.a}` / `{mode.N.b}`
+("10K" / "COURSE", b empty on TURNTABLE and CODENAME : VIOLET 2.5), the
+shown one's `{mode.name}` (`.a`, `.b`), and the tabs' `{tab.N}` (LIGHT,
+STANDARD, COURSE, CASUAL, SPECIAL - LÉGER, PARCOURS ... in French; two
+players have the first four) and `{tab}` (title.c, kModeTextKey). Without
+the port's text: the internal names and the English tabs.
 
 ## 3. What else the port's own tools make interesting
 
@@ -803,9 +840,15 @@ Numbered as they were asked.
   game's fades run that long - the screens wait for them. The one
   exception to rule 1; a length the theme leaves at 0 is the game's own,
   and faithful mode never loads the theme.
+* **T2. Between screens, only loading** (2026-10-02): with a theme's way
+  between screens, the time from one screen to the next is the theme's
+  transition and the game's real loading. The classic waits that hold
+  art on a timer between screens (the mode intro hold, the song's
+  eyecatch, the mode intro between stages, the ranking's interlude) are
+  not kept unless the theme skins them (2.10).
 
 What does not change (section 5 above): the game's logic, timing (but
-T1) and rules stay in C and the port computes every position and moment - a skin
+T1, T2) and rules stay in C and the port computes every position and moment - a skin
 only draws; a skin never carries the game's words, it shows the ones the
 port sends; faithful mode never loads a skin; the port stays C-only to
 build, the library is optional, and a screen with no skin (or one that

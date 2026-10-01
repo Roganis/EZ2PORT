@@ -160,7 +160,7 @@ static int mode_has_intro(const char *mode_name)
 int run_mode_intro(const char *root, const char *mode_name,
                           int frame_limit, const char *shot)
 {
-    if (!mode_has_intro(mode_name))
+    if (!mode_has_intro(mode_name) || screen_paced_out("modeintro.ini"))
         return 1;
     {
         int mrc = run_screen_spec(root, mode_name, "modeintro.ini", frame_limit, shot);
@@ -200,7 +200,11 @@ int run_mode_interlude(const char *root, const char *mode_name,
                               int frame_limit, const char *shot)
 {
     char snd[2048];
-    int mrc = run_screen_spec(root, mode_name, "interlude.ini", frame_limit, shot);
+    int mrc;
+
+    if (screen_paced_out("interlude.ini"))
+        return 1;
+    mrc = run_screen_spec(root, mode_name, "interlude.ini", frame_limit, shot);
 
     if (mrc >= 0)
         return mrc;

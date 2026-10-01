@@ -32,7 +32,7 @@ static void *lib_sym(void *h, const char *n)    { return dlsym(h, n); }
 #define REC_TEXTS   16
 #define REC_LANES   40
 #define REC_MEASURES 64
-#define REC_WORDS   64      /* named words (set_word) */
+#define REC_WORDS   192     /* named words (set_word): the mode select alone sends ~80 */
 #define REC_LISTS   4       /* lists a frame */
 #define REC_ITEMS   64      /* entries a list */
 #define REC_IWORDS  6       /* words an entry */
@@ -652,6 +652,10 @@ int ez2_scene_draw(ez2_scene *s, const EzsClock *clock,
     }
     s->shown = target;
     s->last_ms = t1 - t0;
+    /* EZ2_SCENE_TIMES: a render that held the frame up (a first frame's
+     * bakes, a pipeline built late) is named as it happens */
+    if (times && s->last_ms > 12.0)
+        ezLogf("scene: render %u of %s took %.1f ms\n", s->frame, s->path, s->last_ms);
     s->sum_ms += s->last_ms;
     s->count++;
     s->gpu_ms = ezGpuTimerMs(s->timer);
@@ -878,6 +882,13 @@ void ez2_scene_word(ez2_scene *s, const char *name, const char *utf8)
             ;
         if (k == s->nwword && k < REC_WORDS)
             snprintf(s->wword[s->nwword++].name, sizeof s->wword[0].name, "%s", name);
+        else if (k == s->nwword) {
+            static int told;
+
+            if (!told++)
+                ezLogf("scene: more than %d words - \"%s\" and later ones are not kept "
+                       "over a reload or recorded\n", REC_WORDS, name);
+        }
         if (k < s->nwword)
             snprintf(s->wword[k].value, sizeof s->wword[k].value, "%s", utf8);
     }
@@ -890,7 +901,9 @@ void ez2_scene_word(ez2_scene *s, const char *name, const char *utf8)
         if (k == s->nrword && k < REC_WORDS) {
             snprintf(s->rword[k].name, sizeof s->rword[k].name, "%s", name);
             s->rword[k].value[0] = 0;
-            s->rword[k].dirty = utf8[0] != 0;
+            /* an empty word is recorded too: the scene knows it (it shows
+             * nothing), where an unrecorded one shows its {name} */
+            s->rword[k].dirty = 1;
             s->nrword++;
         }
         if (k < s->nrword && strcmp(s->rword[k].value, utf8) != 0) {

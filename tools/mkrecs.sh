@@ -53,7 +53,7 @@ CFG=$work/coin run warningshort 20 --mode 5KeyMix --start warningshort
 run play-5k 400 --mode 5KeyMix --select --auto
 run play-7street 400 --mode 7StreetMix --select --auto
 run play-2p 400 --mode 5KeyMix --select --auto --players 2
-run ranking 400 --mode 5RadioMix --select --auto
+run ranking 600 --mode 5RadioMix --select --auto
 
 python3 - "$work/recs" "$out" "$only" <<'EOF'
 import json, os, sys, zipfile

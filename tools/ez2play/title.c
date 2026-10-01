@@ -1045,6 +1045,98 @@ static int mode_fade_level(const Fade *fd, int frames)
     return lv;
 }
 
+/* THE NAMES THE PLAYER READS. A skin draws the mode select's words itself,
+ * and the plates' words are not ez2_mode_name's: 10RadioMix is "10K
+ * COURSE" on its plate, the tabs LIGHT .. SPECIAL - in the language the
+ * port's text is in (build/text, strings.<lang>.ini). The plates' keys, by
+ * mode (each mode's own plate: StreetMix is 5K STANDARD on both its pages)
+ * and by tab (the solo graph's pages; the duo's four are its first four). */
+static const char *const kModeTextKey[EZ2_MODE_CV2 + 1] = {
+    "5keymix", "rubymix", "streetmix", "stco_7k", "stco_10k", "stco_14k",
+    "course_5k", "course_7k", "course_10k", "course_14k", "ez2catch", "scratchmix",
+    "cv2mix"
+};
+static const char *const kTabTextKey[5] = { "light", "standard", "course", "casual", "special" };
+
+/* Mode `m`'s plate line `ab` ('a' the first, 'b' the second), "" none. */
+static const char *mode_line(int m, char ab)
+{
+    char key[48];
+    const char *t;
+
+    snprintf(key, sizeof key, "mode.%s.%c", kModeTextKey[m], ab);
+    t = ez2_textspec_string(key);
+    return t ? t : "";
+}
+
+/* The words: {mode.N} (both lines, "10K COURSE"), {mode.N.a} {mode.N.b},
+ * {tab.N}; and the shown ones, {mode.name} (.a .b) and {tab}. Without the
+ * port's text the names are ez2_mode_name's and the tabs' English. */
+static void mode_words(int m, char *out, size_t n, const char **a, const char **b)
+{
+    *a = mode_line(m, 'a');
+    *b = mode_line(m, 'b');
+    if (!(*a)[0]) {
+        *a = ez2_mode_name((ez2_mode)m);
+        *b = "";
+    }
+    snprintf(out, n, "%s%s%s", *a, (*b)[0] ? " " : "", *b);
+}
+
+static const char *tab_word(int t)
+{
+    static const char *const english[5] = { "LIGHT", "STANDARD", "COURSE", "CASUAL", "SPECIAL" };
+    char key[48];
+    const char *w;
+
+    snprintf(key, sizeof key, "lift.modeselect_t_cate_%s", kTabTextKey[t]);
+    w = ez2_textspec_string(key);
+    return w ? w : english[t];
+}
+
+static void mode_scene_names(ez2_scene *sc)
+{
+    char name[24], words[96];
+    const char *a, *b;
+    int m, t;
+
+    for (m = 0; m <= EZ2_MODE_CV2; m++) {
+        mode_words(m, words, sizeof words, &a, &b);
+        snprintf(name, sizeof name, "mode.%d", m);
+        ez2_scene_word(sc, name, words);
+        snprintf(name, sizeof name, "mode.%d.a", m);
+        ez2_scene_word(sc, name, a);
+        snprintf(name, sizeof name, "mode.%d.b", m);
+        ez2_scene_word(sc, name, b);
+    }
+    for (t = 0; t < 5; t++) {
+        snprintf(name, sizeof name, "tab.%d", t);
+        ez2_scene_word(sc, name, tab_word(t));
+    }
+}
+
+static void mode_scene_shown(ez2_scene *sc, int m, int page)
+{
+    char words[96];
+    const char *a, *b;
+
+    mode_words(m, words, sizeof words, &a, &b);
+    ez2_scene_word(sc, "mode.name", words);
+    ez2_scene_word(sc, "mode.name.a", a);
+    ez2_scene_word(sc, "mode.name.b", b);
+    ez2_scene_word(sc, "tab", tab_word(page >= 0 && page < 5 ? page : 0));
+}
+
+void mode_scene_warm_words(ez2_scene *sc, int m)
+{
+    /* the one-player graph's first tab holding m */
+    static const signed char page_of[EZ2_MODE_CV2 + 1] = { 0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 4 };
+
+    if (m == 0)
+        mode_scene_names(sc);
+    mode_scene_shown(sc, m, page_of[m]);
+}
+
 
 int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                            const char *shot, int auto_go)
@@ -1066,7 +1158,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     Fade fd;
     int frames = 0, cur = 0 /* the basic page's own seed: 5KeyMix */;
     menu_scene *msc = 0;                  /* SCENE-RENDERER.md step 4 */
-    int msc_cur = -1, msc_go = 0;
+    int msc_cur = -1, msc_go = 0, msc_shown = -1;
     int go = 0, page = 0, i, j;
     /* State 3 - the confirmed hold - runs INSIDE this loop: the original
      * keeps drawing the backdrop, the prompts and the credit plate under
@@ -1194,6 +1286,8 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     /* A theme's scene behind the mode select (step 4), in place of the
      * movie, the scanline and the gradient; it hears the selection. */
     msc = menu_skin_open(spec);
+    if (msc)
+        mode_scene_names(menu_scene_raw(msc));
 
     if (ez2_vfs_resolve(root, screen_movie_ref(spec, 0, "bg",
                                                "system\\modeselect\\bg\\Modeselect_BG.spv"),
@@ -1327,6 +1421,13 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             }
             last_tick_secs = secs;
         }
+        /* THE THEME'S PACE (the owner, 2026-10-02: the way from the mode
+         * select to the song select is the theme's transition and the
+         * loading, never a wait the classic screen had): with a theme's
+         * way between screens the mode intro's hold is not played - the
+         * screen is gone once its fade and the gap's hold are over. */
+        if (go && !holding && fade_gone(&fd, frames) && transition_paced())
+            break;
         if (go && !holding && fade_gone(&fd, frames)) {
             /* State 3: the plate hold, drawn over the backdrop state 2
              * faded to (nearly) black. HOW LONG IT LASTS IS MEASURED, NOT
@@ -1414,6 +1515,10 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             menu_scene_signal(msc, EZS_SIG_LEAVING, holding ? 2.0f : go ? 1.0f : 0.0f);
             menu_scene_signal(msc, EZS_SIG_CREDIT_SHOWN, 1.0f);
             menu_scene_text(msc, EZS_TEXT_MODE, ez2_mode_name((ez2_mode)cur));
+            if (cur * 8 + page != msc_shown) {
+                mode_scene_shown(menu_scene_raw(msc), cur, page);
+                msc_shown = cur * 8 + page;
+            }
             menu_scene_signal(msc, EZS_SIG_MODE, (float)cur);
             if (menu_scene_is_skin(msc))
                 menu_scene_movie(msc, "movie.bg", bg, frames / 60.0);
@@ -1589,10 +1694,18 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
         if (0) {
 mode_skinned:
             /* A skin's screen fades as the classic one does (the flow's
-             * timing, not art): once, over the whole picture. */
+             * timing, not art): once, over the whole picture. In the mode
+             * intro's hold (no theme transition) it stays faded out under
+             * the intro's clip, as the classic screen does - it used to
+             * come back lit for the 421 frames. */
             int lv = mode_fade_level(&fd, frames);
-            if (!holding)
-                draw_fade(lv);
+            draw_fade(lv);
+            if (holding && hold_clip) {
+                int hn = ez2_bga_clip_frames(hold_clip);
+
+                if (hn > 0)
+                    ez2_bga_clip_draw(hold_clip, hold_frames < hn ? hold_frames : hn - 1);
+            }
         }
         ezEndFrame();
         /* frame 25; with --screen mode --shot-skip N, frame N (a scripted

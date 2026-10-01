@@ -3209,8 +3209,11 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             ezSoundVolume(prev, (fade_level(&fd, frames) - 255) * 10000 / 300);
         if (picked && fade_gone(&fd, frames)) {
             if (prev) { ezSoundStop(prev); ezSoundFree(prev); prev = 0; }
-            select_eyecatch(root, &db->entries[st->cursor], cv2m,
-                            frame_limit, shot);
+            /* the song's picture held on a timer: not under a theme's
+             * pace (screen_paced_out) */
+            if (!screen_paced_out(0))
+                select_eyecatch(root, &db->entries[st->cursor], cv2m,
+                                frame_limit, shot);
             ez2_bga_clip_free(outro);
             if (snd_outro) { ezSoundStop(snd_outro); ezSoundFree(snd_outro); }
             menu_scene_close(msc);

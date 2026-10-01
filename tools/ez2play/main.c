@@ -1202,6 +1202,7 @@ tables_done:
            * mode's tables loaded per round. */
           int warned = 0;
 
+          scene_warm_theme();
           for (;;) {
             const char *smode = mode_arg;
             char mode_buf[24];
