@@ -159,6 +159,47 @@ static int mode_rank_place(const ez2_mode_ranking *mr, long score)
     return EZ2_MODERANK_SLOTS;
 }
 
+/* ---- the ranking board and the name entry as a skin's data ---------------
+ * (SKIN-EDITOR-ROADMAP.md A2, A3). Both read ranking.ini, so one skin draws
+ * both: `Menu page` 0 is the board, 1 the name entry. The board's rows are
+ * the list `Ranking` - offset the row from the top of the scrolled window,
+ * values score / place / 1 for the session's own row / the rows' alpha
+ * 0..255, word name (the 16 named rows). The entry's wheel is the list
+ * `Letters` - offset from the picked letter in letters, values 1 for the
+ * picked one / the glyph's number. */
+static void ranking_scene_feed(menu_scene *m, const ez2_mode_ranking *mr, const char *mode_name,
+                               float t, int place, int alpha, int two_up)
+{
+    ez2_scene *s = menu_scene_raw(m);
+    EzsItem items[16];
+    int first = (int)(t / 46.0f), c, n = 0;
+
+    menu_scene_signal(m, EZS_SIG_MENU_PAGE, 0.0f);
+    menu_scene_signal(m, EZS_SIG_MODE, (float)ez2_mode_from_name(mode_name));
+    menu_scene_signal(m, EZS_SIG_RANK_PLACE,
+                      place < EZ2_MODERANK_SLOTS ? (float)(place + 1) : 0.0f);
+    menu_scene_signal(m, EZS_SIG_RANK_SCROLL, t / 46.0f);
+    menu_scene_signal(m, EZS_SIG_P2 + EZS_SIG_SEATED, two_up ? 1.0f : 0.0f);
+    if (!s || !ez2_scene_wants_list(s, "Ranking"))
+        return;
+    for (c = first - 2; c < first + 12 && n < 16; c++) {
+        if (c < 0 || c >= EZ2_MODERANK_SLOTS)
+            continue;
+        memset(&items[n], 0, sizeof items[n]);
+        items[n].offset = (float)c - t / 46.0f;
+        items[n].index = c;
+        items[n].value[0] = (float)mr->score[c];
+        items[n].value[1] = (float)(c + 1);
+        items[n].value[2] = c == place ? 1.0f : 0.0f;
+        items[n].value[3] = (float)alpha;
+        n++;
+    }
+    ez2_scene_list(s, "Ranking", items, n);
+    for (c = 0; c < n; c++)
+        if (items[c].index < EZ2_MODERANK_NAMED)
+            ez2_scene_item_word(s, "Ranking", c, "name", mr->name[items[c].index]);
+}
+
 int run_ranking_screen(const char *root, const char *mode_name,
                               long session_score, int frame_limit,
                               const char *shot)
@@ -170,7 +211,7 @@ int run_ranking_screen(const char *root, const char *mode_name,
      * board's layout and carries its words, so it stays, native, in the
      * middle; the scene takes the widescreen side columns in place of the
      * backdrop's scaled copy (at 4:3 there are none). */
-    menu_scene *msc = menu_scene_open(g_spec, "background");
+    menu_scene *msc = menu_skin_open(g_spec);
     ez2_mode_ranking mr;
     RankArt art;
     ez2_bga_video *bgvid = 0;
@@ -209,8 +250,12 @@ int run_ranking_screen(const char *root, const char *mode_name,
         if (frame_limit >= 0 && frames >= frame_limit)
             break;
 
+        if (msc)
+            ranking_scene_feed(msc, &mr, mode_name, t, place, alpha, two_up);
         ezBeginFrame();
         fill_screen(0xff06080f);
+        if (menu_skin_draw(msc))
+            goto ranking_skinned;
         scene_drew = menu_scene_draw(msc);
         /* THIS SCREEN'S BACKDROP IS ITSELF A LAYOUT - it carries "PROFILE /
          * PLEASE ENTER YOUR NAME" and the board's own frame in its art, so
@@ -272,7 +317,9 @@ int run_ranking_screen(const char *root, const char *mode_name,
         }
         ezSetBlend(5, 6);
         ezSetTextScale(g_font_ok ? 1 : 2);
+ranking_skinned:
         ezEndFrame();
+        take_shot(shot);          /* --screen ranking --shot FILE --shot-skip N: any frame */
         if (frame_limit > 0 && frames == frame_limit - 1)
             take_shot(shot);
         ezPresent();
@@ -311,6 +358,8 @@ int run_ranking_screen(const char *root, const char *mode_name,
                 ezSoundStop(sfx_fall);
                 ezSoundPlay(sfx_fall, 0);
             }
+            if ((int)t / 46 != was)
+                menu_scene_event(msc, EZS_HIT_RANK_ROW);
             if (t == target)
                 state = 3;
         }
@@ -338,7 +387,8 @@ int run_name_entry(const char *root, const char *mode_name,
     /* A theme's scene, as on the ranking board: the movie carries the words
      * "PLEASE ENTER YOUR NAME", so it stays native in the middle and the
      * scene takes the side columns. */
-    menu_scene *msc = menu_scene_open(g_spec, "background");
+    menu_scene *msc = menu_skin_open(g_spec);
+    int msc_pos = -1, msc_wi = -1;
     /* The game's own picker charset - kEntryChars @0x4ae454, fifty
      * characters, one per r_fon_%02d glyph; 48 and 49 are the END and DEL
      * slots the wheel clamps to, never typed. */
@@ -534,8 +584,64 @@ int run_name_entry(const char *root, const char *mode_name,
                 wt += 5000.0f;
         }
 
+        if (msc) {
+            ez2_scene *rs = menu_scene_raw(msc);
+            char typed[EZ2_RANK_NAME + 1];
+            int k2;
+
+            for (k2 = 0; k2 < 8; k2++)
+                typed[k2] = k2 < pos ? name[k2] : ' ';
+            typed[8] = 0;
+            menu_scene_signal(msc, EZS_SIG_MENU_PAGE, 1.0f);
+            menu_scene_signal(msc, EZS_SIG_MODE, (float)ez2_mode_from_name(mode_name));
+            menu_scene_signal(msc, EZS_SIG_NAME_CURSOR, (float)(pos < 8 ? pos : 8));
+            menu_scene_signal(msc, EZS_SIG_NAME_WHEEL, (float)wi);
+            menu_scene_signal(msc, EZS_SIG_NAME_WHEEL_POS, wt / 100.0f);
+            menu_scene_signal(msc, EZS_SIG_COUNTDOWN, (float)secs);
+            menu_scene_signal(msc, EZS_SIG_LEAVING, fd.leave_at >= 0 ? 1.0f : 0.0f);
+            menu_scene_signal(msc, EZS_SIG_CREDIT_SHOWN, 1.0f);
+            menu_scene_word(msc, "name", typed);
+            if (msc_wi >= 0 && wi != msc_wi)
+                menu_scene_event(msc, EZS_HIT_MENU_MOVE);
+            if (msc_pos >= 0 && pos != msc_pos)
+                menu_scene_event(msc, EZS_HIT_NAME_TYPE);
+            msc_wi = wi;
+            msc_pos = pos;
+            if (rs && ez2_scene_wants_list(rs, "Letters")) {
+                EzsItem it[8];
+                int g2, n2 = 0;
+
+                for (g2 = 0; g2 < 50 && n2 < 8; g2++) {
+                    float rp = (float)g2 * 100.0f - wt;
+
+                    if (rp > 2500.0f) rp -= 5000.0f;
+                    if (-2500.0f > rp) rp += 5000.0f;
+                    if (!(150.0f > rp && rp > -50.0f))
+                        continue;
+                    memset(&it[n2], 0, sizeof it[n2]);
+                    it[n2].offset = rp / 100.0f;
+                    it[n2].index = g2;
+                    it[n2].value[0] = g2 == wi ? 1.0f : 0.0f;
+                    it[n2].value[1] = (float)g2;
+                    n2++;
+                }
+                ez2_scene_list(rs, "Letters", it, n2);
+            }
+            if (menu_scene_is_skin(msc))
+                menu_scene_movie(msc, "movie.system/ranking/bg/vranking_bg.spv", bgvid,
+                                 frames / 60.0);
+        }
         ezBeginFrame();
         fill_screen(0xff101018);
+        if (menu_skin_draw(msc)) {
+            /* the face's clock, which the input waits on, runs without its
+             * drawing: state 3 from the intro's end */
+            int ni = intro && ez2_bga_clip_frames(intro) > 0 ? ez2_bga_clip_period(intro) : 0;
+
+            if (frames >= ni)
+                entry_fl = frames - ni;
+            goto entry_skinned;
+        }
         scene_drew = menu_scene_draw(msc);
         /* THIS SCREEN'S MOVIE IS ITSELF A LAYOUT. It carries the words
          * "PROFILE / PLEASE ENTER YOUR NAME" in its own frames, so covering
@@ -699,6 +805,7 @@ int run_name_entry(const char *root, const char *mode_name,
         }
 
         credit_plate_draw(root);
+entry_skinned:
         draw_fade(fade_level(&fd, frames));
         ezEndFrame();
         if (frame_limit > 0 && frames == frame_limit - 1)
@@ -757,6 +864,7 @@ int run_name_entry(const char *root, const char *mode_name,
                 } else if (wi == 48) {
                     done = 1;
                     if (sfx_ok) ezSoundPlay(sfx_ok, 0);
+                    menu_scene_event(msc, EZS_HIT_NAME_CONFIRM);
                 } else if (wi == 49 && pos > 0) {
                     /* DEL IS REPEATABLE. The stepper's 0x31 arm decrements
                      * the cursor and blanks the slot and does NOT touch the
@@ -788,6 +896,7 @@ int run_name_entry(const char *root, const char *mode_name,
             case EZ_IN_START:
                 done = 1;
                 if (sfx_ok) ezSoundPlay(sfx_ok, 0);
+                menu_scene_event(msc, EZS_HIT_NAME_CONFIRM);
                 break;
             default:
                 break;
@@ -806,6 +915,7 @@ int run_name_entry(const char *root, const char *mode_name,
                 if (secs == 0) {
                     done = 1;
                     if (sfx_ok) { ezSoundStop(sfx_ok); ezSoundPlay(sfx_ok, 0); }
+                    menu_scene_event(msc, EZS_HIT_NAME_CONFIRM);
                 }
             }
         }

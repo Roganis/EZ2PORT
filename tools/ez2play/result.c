@@ -67,7 +67,8 @@ int run_result(const PlayResult *r, const char *player,
     /* A theme's scene behind the result (SCENE-RENDERER.md step 4), in
      * place of the movie, the gradient and the backdrop clip; it is told
      * the stage's outcome once, as values and words. */
-    menu_scene *msc = menu_scene_open(g_spec, "background");
+    menu_scene *msc = menu_skin_open(g_spec);
+    EzTexture *slot_songname = 0, *slot_disc = 0;
     if (msc) {
         int pl;
 
@@ -91,6 +92,50 @@ int run_result(const PlayResult *r, const char *player,
                               !sc->failed && !r->stage_failed ? 1.0f : 0.0f);
             menu_scene_text(msc, pl ? EZS_TEXT_P2_GRADE : EZS_TEXT_GRADE,
                             ez2_score_grade_name(sc, grade));
+            /* the readout's numbers (SKIN-EDITOR-ROADMAP.md A2) */
+            menu_scene_signal(msc, vo + EZS_SIG_KOOLS, (float)sc->counts[EZ2_J_KOOL]);
+            menu_scene_signal(msc, vo + EZS_SIG_COOLS, (float)sc->counts[EZ2_J_COOL]);
+            menu_scene_signal(msc, vo + EZS_SIG_GOODS, (float)sc->counts[EZ2_J_GOOD]);
+            menu_scene_signal(msc, vo + EZS_SIG_MISSES, (float)sc->counts[EZ2_J_MISS]);
+            menu_scene_signal(msc, vo + EZS_SIG_FAILS, (float)sc->counts[EZ2_J_FAIL]);
+            menu_scene_signal(msc, vo + EZS_SIG_NOTES, (float)notes);
+            menu_scene_signal(msc, vo + EZS_SIG_FULL_COMBO,
+                              ez2_score_all_combo(sc, notes, r->id.mode >= EZ2_MODE_5RADIO &&
+                                                             r->id.mode <= EZ2_MODE_14RADIO)
+                                  ? 1.0f : 0.0f);
+            menu_scene_signal(msc, vo + EZS_SIG_SEATED, 1.0f);
+        }
+        {
+            long s1 = r->sc.score, s2 = r->sc2.score;
+            char rel2[256], pth[2048];
+
+            menu_scene_signal(msc, EZS_SIG_WINNER, !r->duo ? 0.0f : s1 > s2 ? 1.0f
+                                                    : s2 > s1 ? 2.0f : 0.0f);
+            menu_scene_signal(msc, EZS_SIG_PLACE,
+                              r->place >= 0 && r->place < 5 && !r->auto_assist && !r->sc.failed
+                                  ? (float)(r->place + 1) : 0.0f);
+            menu_scene_signal(msc, EZS_SIG_AUTO, (float)r->auto_assist);
+            menu_scene_signal(msc, EZS_SIG_NOTE_ORDER, (float)r->order);
+            menu_scene_signal(msc, EZS_SIG_TIER, (float)r->id.tier);
+            menu_scene_signal(msc, EZS_SIG_LEVEL, (float)r->level);
+            menu_scene_signal(msc, EZS_SIG_STAGE, (float)stage);
+            menu_scene_signal(msc, EZS_SIG_ROUNDS, (float)rounds);
+            menu_scene_signal(msc, EZS_SIG_MODE, (float)r->id.mode);
+            menu_scene_signal(msc, EZS_SIG_VERSION, (float)g_game_version);
+            menu_scene_signal(msc, EZS_SIG_CREDIT_SHOWN, 1.0f);
+            /* the song's plate and disc as pictures */
+            snprintf(rel2, sizeof rel2, SR("system\\SongName\\%s.abm"), r->id.stem);
+            if (ez2_usersongs_asset(r->id.stem, "Songname", pth, sizeof pth) ||
+                ez2_vfs_resolve(root_for_result, rel2, pth, sizeof pth))
+                slot_songname = ezTextureLoad(pth);
+            snprintf(rel2, sizeof rel2, SR("system\\resultdisc\\%s.abm"), r->id.stem);
+            if (ez2_usersongs_asset(r->id.stem, "Disc", pth, sizeof pth) ||
+                ez2_vfs_resolve(root_for_result, rel2, pth, sizeof pth))
+                slot_disc = ezTextureLoad(pth);
+            if (ez2_scene_wants_image(menu_scene_raw(msc), "songname"))
+                ez2_scene_image(menu_scene_raw(msc), "songname", slot_songname);
+            if (ez2_scene_wants_image(menu_scene_raw(msc), "resultdisc"))
+                ez2_scene_image(menu_scene_raw(msc), "resultdisc", slot_disc);
         }
     }
     int frames = 0;
@@ -681,6 +726,8 @@ int run_result(const PlayResult *r, const char *player,
              !(snd_next && ezSoundPlaying(snd_next))) ||
             (frame_limit >= 0 && frames >= frame_limit)) {
             menu_scene_close(msc);
+            if (slot_songname) ezTextureFree(slot_songname);
+            if (slot_disc) ezTextureFree(slot_disc);
             ez2_bga_video_free(bgvid);
             ez2_bga_clip_free(bgclip);
             ez2_bga_clip_free(panel);
@@ -703,8 +750,22 @@ int run_result(const PlayResult *r, const char *player,
             return 1;
         }
 
+        if (msc) {
+            menu_scene_signal(msc, EZS_SIG_LEAVING, fd.leave_at >= 0 ? 1.0f : 0.0f);
+            menu_scene_signal(msc, EZS_SIG_BANNER, battle_from >= 0 ? 1.0f : 0.0f);
+            menu_scene_signal(msc, EZS_SIG_BONUS_GRADE, (float)cv2_grade);
+            menu_scene_signal(msc, EZS_SIG_BONUS, paid_bonus ? (float)cv2_bonus : 0.0f);
+            if (frames == 155)
+                menu_scene_event(msc, EZS_HIT_RANK_STING);
+            if (paid_bonus == 1 && frames == 171)
+                menu_scene_event(msc, EZS_HIT_BONUS_PAID);
+            if (menu_scene_is_skin(msc))
+                menu_scene_movie(msc, "movie.system/result/bg/result_bg.spv", bgvid, frames / 60.0);
+        }
         ezBeginFrame();
         fill_screen(0xff101018);
+        if (menu_skin_draw(msc))
+            goto result_skinned;
         /* update @0x451b80's order: the movie, result_grad, BG.str, the
          * panel, RSongDraw, ver.str, the numbers (drawPlayers), the stage
          * number (drawStageNumber - CV2 only: m_digits is loaded in the CV2
@@ -853,8 +914,10 @@ int run_result(const PlayResult *r, const char *player,
          * draws no free text on this screen (SCREEN-AUDIT.md 6.6) - the
          * fail is the header plate and PLACE_f, the place is one plate. */
         credit_plate_draw(root_for_result);
+result_skinned:
         draw_fade(fade_level(&fd, frames));
         ezEndFrame();
+        take_shot(shot);          /* --screen result --shot FILE --shot-skip N: any frame */
         if (frame_limit > 0 && frames == frame_limit - 1)
             take_shot(shot);
         ezPresent();

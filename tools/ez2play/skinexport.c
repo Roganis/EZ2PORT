@@ -93,6 +93,22 @@ typedef struct {
     struct { char axis; char chan[48]; float base, amount; } move[2];
     int   nmove;
     int   layer;                    /* the draw order a C screen's code has */
+    char  align[8];                 /* digits / glyph text: Left Right Centre */
+    /* clip cells the code fills (the result's readout): font aliases, runs
+     * of digit cells, cells picked by a channel from a %s family, cells
+     * showing a game picture */
+    struct { char name[16]; char role[128]; char arg[48]; } font[4];
+    int   nfont;
+    struct { int layer, count; char chan[48]; char font[16]; } number[12];
+    int   nnumber;
+    struct { int layer; char chan[48]; char role[128]; char v[16][24]; int nv; } named[4];
+    int   nnamed;
+    struct { int layer; char slot[48]; } cellslot[6];
+    int   ncellslot;
+    struct { int layer; char chan[48]; char role[128]; } numcell[4];
+    int   nnumcell;
+    struct { int layer; char role[128]; } cellfix[4];
+    int   ncellfix;
 } Terms;
 
 static char *trim(char *s)
@@ -233,6 +249,9 @@ static void parse_terms(const char *data, Terms *t)
             t->reach = (float)atof(rest);
         else if (!strcmp(verb, "layer"))
             t->layer = atoi(rest);
+        else if (!strcmp(verb, "align"))
+            snprintf(t->align, sizeof t->align, "%s",
+                     rest[0] == 'r' ? "Right" : rest[0] == 'c' ? "Centre" : "Left");
         else if (!strcmp(verb, "place")) {
             /* place x|y K: the copy's place from the entry's value K */
             if (rest[0] == 'x') t->place_x = atoi(rest + 1) + 1;
@@ -279,7 +298,68 @@ static void parse_terms(const char *data, Terms *t)
             }
             snprintf(t->frame, sizeof t->frame, "%s", trim(rest));
         }
-        else if (!strcmp(verb, "pick")) {
+        else if (!strcmp(verb, "font") && t->nfont < 4) {
+            /* font NAME: ROLE ARG */
+            char *more = split_chan(rest, t->font[t->nfont].name, sizeof t->font[0].name);
+            if (sscanf(more, "%127s %47s", t->font[t->nfont].role, t->font[t->nfont].arg) >= 1)
+                t->nfont++;
+        } else if (!strcmp(verb, "number") && t->nnumber < 12) {
+            /* number L N CHANNEL: FONT */
+            int L = 0, n = 0, used = 0;
+            if (sscanf(rest, "%d %d %n", &L, &n, &used) == 2) {
+                char *more = split_chan(rest + used, t->number[t->nnumber].chan,
+                                        sizeof t->number[0].chan);
+                t->number[t->nnumber].layer = L;
+                t->number[t->nnumber].count = n;
+                snprintf(t->number[t->nnumber].font, sizeof t->number[0].font, "%s", trim(more));
+                t->nnumber++;
+            }
+        } else if (!strcmp(verb, "named") && t->nnamed < 4) {
+            /* named L CHANNEL: ROLE v0 v1 ... */
+            int L = 0, used = 0;
+            if (sscanf(rest, "%d %n", &L, &used) == 1) {
+                char *more = split_chan(rest + used, t->named[t->nnamed].chan,
+                                        sizeof t->named[0].chan), *s2 = 0, *v;
+                t->named[t->nnamed].layer = L;
+                v = strtok_r(more, " \t", &s2);
+                if (v) {
+                    snprintf(t->named[t->nnamed].role, sizeof t->named[0].role, "%s", v);
+                    t->named[t->nnamed].nv = 0;
+                    for (v = strtok_r(0, " \t", &s2); v && t->named[t->nnamed].nv < 16;
+                         v = strtok_r(0, " \t", &s2))
+                        snprintf(t->named[t->nnamed].v[t->named[t->nnamed].nv++],
+                                 sizeof t->named[0].v[0], "%s", v);
+                    t->nnamed++;
+                }
+            }
+        } else if (!strcmp(verb, "numcell") && t->nnumcell < 4) {
+            /* numcell L CHANNEL: ROLE - a %d family picked by the channel */
+            int L = 0, used = 0;
+            if (sscanf(rest, "%d %n", &L, &used) == 1) {
+                char *more = split_chan(rest + used, t->numcell[t->nnumcell].chan,
+                                        sizeof t->numcell[0].chan);
+                t->numcell[t->nnumcell].layer = L;
+                snprintf(t->numcell[t->nnumcell].role, sizeof t->numcell[0].role, "%s", trim(more));
+                t->nnumcell++;
+            }
+        } else if (!strcmp(verb, "cellfix") && t->ncellfix < 4) {
+            /* cellfix L ROLE - a picture the code always puts there */
+            int L = 0, used = 0;
+            if (sscanf(rest, "%d %n", &L, &used) == 1) {
+                t->cellfix[t->ncellfix].layer = L;
+                snprintf(t->cellfix[t->ncellfix].role, sizeof t->cellfix[0].role, "%s",
+                         trim(rest + used));
+                t->ncellfix++;
+            }
+        } else if (!strcmp(verb, "cellslot") && t->ncellslot < 6) {
+            int L = 0, used = 0;
+            if (sscanf(rest, "%d %n", &L, &used) == 1) {
+                t->cellslot[t->ncellslot].layer = L;
+                snprintf(t->cellslot[t->ncellslot].slot, sizeof t->cellslot[0].slot, "%s",
+                         trim(rest + used));
+                t->ncellslot++;
+            }
+        } else if (!strcmp(verb, "pick")) {
             char *more = split_chan(rest, t->pick, sizeof t->pick);
             if (sscanf(more, "%d %x", &t->pick_n, &t->pick_color) != 2)
                 t->pick[0] = 0;
@@ -491,6 +571,65 @@ static int export_family(Ex *x, const char *pattern, char *rel, size_t n)
     return got;
 }
 
+/* A family path with its %s as `arg` and its %c / %d / %0Nd as the digit
+ * `d` (the result's digit fonts are `%s%c`). */
+static void fill_sc(const char *pattern, const char *arg, int d, char *out, size_t n)
+{
+    size_t k = 0;
+    const char *p;
+
+    for (p = pattern; *p && k + 1 < n; p++) {
+        if (p[0] == '%' && p[1] == 's') {
+            k += (size_t)snprintf(out + k, n - k, "%s", arg ? arg : "");
+            p++;
+        } else if (p[0] == '%' && p[1] == 'c') {
+            out[k++] = (char)('0' + d % 10);
+            p++;
+        } else if (p[0] == '%') {
+            int w = 0;
+            const char *q = p + 1;
+            int zero = *q == '0';
+            while (*q >= '0' && *q <= '9') w = w * 10 + (*q++ - '0');
+            if (*q == 'd' || *q == 'u') {
+                k += (size_t)snprintf(out + k, n - k, zero ? "%0*d" : "%*d", w, d);
+                p = q;
+            } else {
+                out[k++] = *p;
+            }
+        } else {
+            out[k++] = *p;
+        }
+        if (k >= n) k = n - 1;
+    }
+    out[k] = 0;
+}
+
+/* A texture's pixels written as `cells/<leaf>` whatever its game path (a
+ * member of a family named by its index). 1 on success. */
+static int export_as(Ex *x, const char *game, const char *leaf)
+{
+    EzTexture *t = ezTextureLoad(game);
+    ez2_image img;
+    char full[1400];
+    int w, h, ok = 0;
+
+    if (!t)
+        return 0;
+    memset(&img, 0, sizeof img);
+    img.rgba = ezTexturePixels(t, &w, &h);
+    ezTextureFree(t);
+    if (!img.rgba)
+        return 0;
+    img.width = w;
+    img.height = h;
+    snprintf(full, sizeof full, "%s/cells/%s", x->out, leaf);
+    ok = ez2_image_write_png(&img, full);
+    free(img.rgba);
+    if (ok)
+        x->ncells++;
+    return ok;
+}
+
 /* ---- clips --------------------------------------------------------------- */
 
 typedef struct {
@@ -600,7 +739,10 @@ static int bake_clip(Ex *x, const char *name, const char *source, ez2_bga_clip *
                 if (runs[L][r2].cell == i)
                     break;
             if (r2 < nruns[L]) {
-                snprintf(buf, sizeof buf, "../%s", pattern[L]);
+                if (strncmp(pattern[L], "slot:", 5) == 0)
+                    snprintf(buf, sizeof buf, "%s", pattern[L]);
+                else
+                    snprintf(buf, sizeof buf, "../%s", pattern[L]);
                 name_i = buf;
                 break;
             }
@@ -751,7 +893,8 @@ static void layer_clip(Ex *x, const ez2_screen_clip *rc, const Terms *t,
                        const char *arg, const char *name, const Cond *extra, int nextra,
                        const char *play, const char *start)
 {
-    char pattern[16][220], rel[256], full[EZ2_SCREEN_PATH + 64];
+    static char pattern[64][220];
+    char rel[256], full[EZ2_SCREEN_PATH + 64];
     const char *ref = ez2_screen_variant_path(rc->path, rc->npath, "");
     ez2_bga_clip *c;
     int k, L;
@@ -769,7 +912,7 @@ static void layer_clip(Ex *x, const ez2_screen_clip *rc, const Terms *t,
      * baked with one member, written with the family's pattern */
     for (k = 0; k < rc->ncell; k++) {
         L = rc->cell[k].layer;
-        if (L < 0 || L >= 16 || !strchr(rc->cell[k].path, '%'))
+        if (L < 0 || L >= 64 || !strchr(rc->cell[k].path, '%'))
             continue;
         {
             char member[EZ2_SCREEN_PATH + 16];
@@ -784,7 +927,7 @@ static void layer_clip(Ex *x, const ez2_screen_clip *rc, const Terms *t,
         char member[EZ2_SCREEN_PATH + 16];
 
         L = t->digit[k].layer;
-        if (!fp2 || L < 0 || L >= 16) {
+        if (!fp2 || L < 0 || L >= 64) {
             note(x, "%s: digit layer %d has no family", name, L);
             continue;
         }
@@ -794,7 +937,116 @@ static void layer_clip(Ex *x, const ez2_screen_clip *rc, const Terms *t,
         snprintf(pattern[L] + strlen(pattern[L]), sizeof pattern[L] - strlen(pattern[L]),
                  "@%d", t->digit[k].place);
     }
-    if (!bake_clip(x, name, full, c, pattern, 16, rel, sizeof rel)) {
+    /* runs of digit cells (ones first) from a font alias */
+    for (k = 0; k < t->nnumber; k++) {
+        int f, d;
+        const char *frole = 0, *farg = "";
+        const ez2_screen_texture *ft;
+        const char *fp2;
+        char pat[EZ2_SCREEN_PATH + 64], member[EZ2_SCREEN_PATH + 64];
+
+        for (f = 0; f < t->nfont; f++)
+            if (strcmp(t->font[f].name, t->number[k].font) == 0) {
+                frole = t->font[f].role;
+                farg = t->font[f].arg;
+            }
+        ft = frole ? ez2_screen_texture_get(x->spec, frole) : 0;
+        fp2 = ft ? ez2_screen_variant_path(ft->path, ft->npath, "") : 0;
+        if (!fp2) {
+            note(x, "%s: number %d has no font %s", name, t->number[k].layer, t->number[k].font);
+            continue;
+        }
+        /* the font's %s filled, its %c the %d a numbered cell takes */
+        fill_sc(fp2, farg, 0, member, sizeof member);
+        {
+            char tmp[EZ2_SCREEN_PATH + 64];
+            size_t q = 0;
+            const char *p2;
+            for (p2 = fp2; *p2 && q + 2 < sizeof tmp; p2++) {
+                if (p2[0] == '%' && p2[1] == 's') { q += (size_t)snprintf(tmp + q, sizeof tmp - q, "%s", farg); p2++; }
+                else if (p2[0] == '%' && p2[1] == 'c') { tmp[q++] = '%'; tmp[q++] = 'd'; p2++; }
+                else tmp[q++] = *p2;
+            }
+            tmp[q] = 0;
+            snprintf(pat, sizeof pat, "%s", tmp);
+        }
+        for (d = 0; d < t->number[k].count; d++) {
+            L = t->number[k].layer + d;
+            if (L < 0 || L >= 64)
+                continue;
+            ez2_bga_clip_set_texture(c, L, 0, member);
+            export_family(x, pat, pattern[L], sizeof pattern[L]);
+            snprintf(pattern[L] + strlen(pattern[L]), sizeof pattern[L] - strlen(pattern[L]),
+                     "@%d#%s", d, t->number[k].chan);
+        }
+    }
+    /* a cell picked by a channel from a %s family: members written by index */
+    for (k = 0; k < t->nnamed; k++) {
+        const ez2_screen_texture *nr = ez2_screen_texture_get(x->spec, t->named[k].role);
+        const char *np = nr ? ez2_screen_variant_path(nr->path, nr->npath, "") : 0;
+        char base[200], member[EZ2_SCREEN_PATH + 64], leaf[220];
+        int v;
+
+        L = t->named[k].layer;
+        if (!np || L < 0 || L >= 64) {
+            note(x, "%s: named cell %d has no family", name, L);
+            continue;
+        }
+        file_name(np, "", base, sizeof base);
+        {
+            /* the family's own %s / %d must not stay in the members' name:
+             * the numbered cell fills the first % it finds */
+            char *q;
+            for (q = base; *q; q++)
+                if (*q == '%')
+                    *q = '_';
+        }
+        for (v = 0; v < t->named[k].nv; v++) {
+            /* a %s family takes the words; a %d / %u one the numbers */
+            fill_sc(np, t->named[k].v[v], atoi(t->named[k].v[v]), member, sizeof member);
+            snprintf(leaf, sizeof leaf, "%s_n%02d.png", base, v);
+            export_as(x, member, leaf);
+            if (v == 0)
+                ez2_bga_clip_set_texture(c, L, 0, member);
+        }
+        snprintf(pattern[L], sizeof pattern[L], "cells/%s_n%%02d.png#%s", base, t->named[k].chan);
+    }
+    /* a %d family picked by a channel (the result's level font) */
+    for (k = 0; k < t->nnumcell; k++) {
+        const ez2_screen_texture *nr = ez2_screen_texture_get(x->spec, t->numcell[k].role);
+        const char *np = nr ? ez2_screen_variant_path(nr->path, nr->npath, "") : 0;
+        char member[EZ2_SCREEN_PATH + 64];
+
+        L = t->numcell[k].layer;
+        if (!np || L < 0 || L >= 64) {
+            note(x, "%s: numcell %d has no family", name, L);
+            continue;
+        }
+        fill_sc(np, "", 0, member, sizeof member);
+        ez2_bga_clip_set_texture(c, L, 0, member);
+        export_family(x, np, pattern[L], sizeof pattern[L]);
+        snprintf(pattern[L] + strlen(pattern[L]), sizeof pattern[L] - strlen(pattern[L]),
+                 "#%s", t->numcell[k].chan);
+    }
+    /* a picture the code always puts in a cell */
+    for (k = 0; k < t->ncellfix; k++) {
+        const ez2_screen_texture *fr = ez2_screen_texture_get(x->spec, t->cellfix[k].role);
+        const char *fp3 = fr ? ez2_screen_variant_path(fr->path, fr->npath, "") : 0;
+
+        L = t->cellfix[k].layer;
+        if (fp3 && L >= 0 && L < 64)
+            ez2_bga_clip_set_texture(c, L, 0, fp3);
+    }
+    /* a cell showing a game picture */
+    for (k = 0; k < t->ncellslot; k++) {
+        static const unsigned char white[4] = { 255, 255, 255, 255 };
+        L = t->cellslot[k].layer;
+        if (L < 0 || L >= 64)
+            continue;
+        ez2_bga_clip_set_texture_ref(c, L, 0, ezTextureFromPixels(white, 1, 1));
+        snprintf(pattern[L], sizeof pattern[L], "slot:%s", t->cellslot[k].slot);
+    }
+    if (!bake_clip(x, name, full, c, pattern, 64, rel, sizeof rel)) {
         ez2_bga_clip_free(c);
         return;
     }
@@ -1165,6 +1417,8 @@ static void layer_family1(Ex *x, const char *name, const ez2_screen_texture *rt,
         }
         put(&x->layers, ",\"digits\":%d,\"zero_pad\":%s,\"spacing\":%g",
             t->digits_w, t->digits_zero ? "true" : "false", t->spacing);
+        if (t->align[0])
+            put(&x->layers, ",\"align\":\"%s\"", t->align);
     } else {
         put(&x->layers, ",\"columns\":%d,\"play\":\"Still\"", n);
     }
@@ -1348,7 +1602,7 @@ static void export_movie(Ex *x, int i)
         put(&x->layers, ",\"plate\":{\"source\":\"Slot\",\"slot\":");
         put_str(&x->layers, slot);
         put(&x->layers, ",\"width\":640,\"height\":480");
-        put_common(x, &t, 0, 0, 0, 0);
+        put_common(x, &t, 0, 0, 0, 1);
         put(&x->layers, "}}");
         note(x, "movie.%s: a picture slot the port fills (SKIN-EDITOR-ROADMAP.md A3)", m->role);
     }
