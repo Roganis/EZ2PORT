@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -58,6 +59,18 @@ struct ez2_scene {
     double     ema_ms;          /* the cost, smoothed */
     double     gpu_ms;          /* the newest GPU figure, -1 before any */
     int        settle;          /* renders to ignore after a change */
+    /* LIVE RELOAD (SKIN-EDITOR-ROADMAP.md D2): the file the scene came from,
+     * as it was then - EZ2SKIN saving it again re-opens it in place - and
+     * what the scene was told once that a new one must be told again */
+    char       path[1024];
+    long long  mtime, fsize;
+    unsigned   reload_tick;
+    char       wtext[REC_TEXTS][160];
+    unsigned char wtext_set[REC_TEXTS];
+    struct { char name[48]; char value[160]; } wword[REC_WORDS];
+    int        nwword;
+    unsigned char roles[64];
+    int        nroles;
     int        over, under;     /* renders in a row over / well under */
     unsigned   frame;
     float      pending_dt;      /* time of the frames a half rate skipped */
@@ -418,6 +431,15 @@ ez2_scene *ez2_scene_open(const char *spec, int w, int h)
     s->scene = sc;
     s->w = w;
     s->h = h;
+    {
+        struct stat st;
+
+        if (stat(spec, &st) == 0 && strlen(spec) < sizeof s->path) {
+            snprintf(s->path, sizeof s->path, "%s", spec);
+            s->mtime = (long long)st.st_mtime;
+            s->fsize = (long long)st.st_size;
+        }
+    }
     s->shown = s->tex;
     s->timer = ezGpuTimerNew();
     s->gpu_ms = -1.0;
@@ -488,6 +510,49 @@ static void budget_step(ez2_scene *s, double cost_ms)
     s->settle = 30;
 }
 
+/* The scene's file saved again (EZ2SKIN's editor, a theme author): open it
+ * anew in place of the old one, twice a second at most - and only once the
+ * file has stopped changing, so a save in progress is never read. A file
+ * that does not open keeps the old scene on, and says why. */
+static void scene_reload(ez2_scene *s)
+{
+    struct stat st;
+    EzsScene *sc;
+    int k;
+
+    if (!s->path[0] || ++s->reload_tick % 30u != 0u)
+        return;
+    if (stat(s->path, &st) != 0 || ((long long)st.st_mtime == s->mtime &&
+                                    (long long)st.st_size == s->fsize))
+        return;
+    s->mtime = (long long)st.st_mtime;
+    s->fsize = (long long)st.st_size;
+    sc = g_api->scene_open(g_host, s->path);
+    ezPlatformGLStateReset();
+    if (!sc) {
+        ezLogf("scene: %s changed but did not open: %s - the old one stays\n", s->path,
+               api_error());
+        return;
+    }
+    g_api->scene_free(s->scene);
+    s->scene = sc;
+    s->failed = 0;
+    s->level = LOAD_FULL;
+    s->settle = 90;
+    s->nrimg = 0;                   /* its pictures go again */
+    for (k = 0; k < REC_TEXTS; k++)
+        if (s->wtext_set[k] &&
+            g_api->size >= (uint32_t)(offsetof(EzsApi, set_text) + sizeof g_api->set_text))
+            g_api->set_text(sc, (uint32_t)k, s->wtext[k]);
+    for (k = 0; k < s->nwword; k++)
+        if (g_api->size >= (uint32_t)(offsetof(EzsApi, set_word) + sizeof g_api->set_word))
+            g_api->set_word(sc, s->wword[k].name, s->wword[k].value);
+    if (s->nroles > 0 &&
+        g_api->size >= (uint32_t)(offsetof(EzsApi, set_lane_roles) + sizeof g_api->set_lane_roles))
+        g_api->set_lane_roles(sc, s->roles, s->nroles);
+    ezLogf("scene: %s changed - reopened\n", s->path);
+}
+
 int ez2_scene_draw(ez2_scene *s, const EzsClock *clock,
                    float x, float y, float w, float h)
 {
@@ -500,6 +565,8 @@ int ez2_scene_draw(ez2_scene *s, const EzsClock *clock,
 
     if (s && s->rec && clock)
         rec_flush(s, clock);
+    if (s && s->scene)
+        scene_reload(s);
     if (!s || !s->scene || s->failed || s->level >= LOAD_OFF)
         return 0;
     if (times < 0) {
@@ -691,6 +758,10 @@ int ez2_scene_field(ez2_scene *s, const EzsNote *notes, int n,
 
 void ez2_scene_lane_roles(ez2_scene *s, const unsigned char *roles, int n)
 {
+    if (s && roles) {
+        s->nroles = n < 0 ? 0 : n > (int)sizeof s->roles ? (int)sizeof s->roles : n;
+        memcpy(s->roles, roles, (size_t)s->nroles);
+    }
     if (s && s->rec) {
         s->rnroles = n < REC_LANES ? (n > 0 ? n : 0) : REC_LANES;
         if (s->rnroles > 0)
@@ -732,6 +803,10 @@ void ez2_scene_note_judged(ez2_scene *s, int lane, unsigned kind)
 
 void ez2_scene_text(ez2_scene *s, unsigned id, const char *utf8)
 {
+    if (s && id < REC_TEXTS) {
+        snprintf(s->wtext[id], sizeof s->wtext[id], "%s", utf8 ? utf8 : "");
+        s->wtext_set[id] = 1;
+    }
     if (s && s->rec && id < REC_TEXTS && strcmp(s->rtext[id], utf8 ? utf8 : "") != 0) {
         snprintf(s->rtext[id], sizeof s->rtext[id], "%s", utf8 ? utf8 : "");
         s->rtext_dirty[id] = 1;
@@ -753,6 +828,16 @@ void ez2_scene_word(ez2_scene *s, const char *name, const char *utf8)
         return;
     if (!utf8)
         utf8 = "";
+    if (s) {
+        int k;
+
+        for (k = 0; k < s->nwword && strcmp(s->wword[k].name, name) != 0; k++)
+            ;
+        if (k == s->nwword && k < REC_WORDS)
+            snprintf(s->wword[s->nwword++].name, sizeof s->wword[0].name, "%s", name);
+        if (k < s->nwword)
+            snprintf(s->wword[k].value, sizeof s->wword[k].value, "%s", utf8);
+    }
     if (s && s->rec) {
         int k;
 
