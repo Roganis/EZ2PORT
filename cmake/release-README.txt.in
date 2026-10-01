@@ -41,6 +41,13 @@ with the source half because the licences require it (see LICENCE below).
               `source/port/WINDOWS.md` is the whole Windows story;
               `README.md` is the project's.
 
+              `dropin/ez2embed.dll`, when the bundle has it, is the scene
+              renderer themes' EZ2SKIN skins draw with (Scenes = on in the
+              TEST MENU's port settings). Its source is `source/ez2skin`
+              (Rust): `cargo build --release -p ez_embed --target
+              x86_64-pc-windows-gnu` in it builds the same file. Without the
+              DLL the game is the same and scenes stay off.
+
 
 WHAT WORKS, AND WHAT HAS NOT BEEN SEEN HERE
 -------------------------------------------
@@ -59,7 +66,9 @@ LICENCE
 -------
 
 EZ2PORT is GPL-3.0-or-later - LICENSE holds the text, and source/ is the
-corresponding source for the executables in dropin/. THIRD-PARTY.txt lists
+corresponding source for the executables in dropin/ (ez2embed.dll's is
+source/ez2skin, GPL-3.0-or-later too; the Rust crates it builds with are
+pinned in its Cargo.lock). THIRD-PARTY.txt lists
 what else is inside them and under what terms, including the statically linked
 ffmpeg (LGPL-2.1-or-later), whose own source is in
 source/port/thirdparty/ffmpeg-7.1.tar.xz so that it can be rebuilt and relinked.

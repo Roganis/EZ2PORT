@@ -679,10 +679,13 @@ typedef struct {
  * after it rather than at PORT_ROW_AUDIO. */
 #define PORT_ROW_AUDIODEV 5
 #define PORT_ROW_LANG    6
-#define PORT_ROW_VOLUME  7      /* ...and the last of the value rows */
-#define PORT_ROW_KEYMAP  9
-#define PORT_ROW_BACK   14
-#define PORT_ROW_BG     11      /* BACKGROUND (UseBackground) */
+#define PORT_ROW_VOLUME  7
+/* THEMES' EZ2SKIN SCENES (portcfg.h's Scenes): for operators, on the page,
+ * not only in the file (SKIN-EDITOR-ROADMAP.md E). The last value row. */
+#define PORT_ROW_SCENES  8
+#define PORT_ROW_KEYMAP 10
+#define PORT_ROW_BACK   15
+#define PORT_ROW_BG     12      /* BACKGROUND (UseBackground) */
 
 /* The LIGHTING TEST page's rows - TestLightingSink::onMenu @0x475e60's three,
  * with a caption between the values and the door. */
