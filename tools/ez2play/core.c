@@ -362,6 +362,7 @@ void trace_screen(void)
     }
     ez2_scenetrace_screen(g_screen);  /* the scene tracer (ez2/scenetrace.h) */
     ezOracleScreen(g_screen);     /* the screen oracle keys its frames by this */
+    transition_screen();          /* the theme's way between screens */
 }
 
 void take_shot(const char *shot)
@@ -391,8 +392,8 @@ void take_shot(const char *shot)
  * The game fades whole screens through KGraphics::setFade @0x40b080 - a
  * full-screen rect under ZERO/SRCALPHA, so the frame is MULTIPLIED by
  * level/255: 255 is untouched, 0 is black. Drawn with the seam's own
- * pieces, last, over everything the frame holds. */
-#define FADE_IN_FRAMES  12
+ * pieces, last, over everything the frame holds. (FADE_IN_FRAMES is in
+ * ez2play.h: the way between screens arrives over it too.) */
 
 /* THE FRAME PACER, from Obj401780::run @0x401930 (src/screenrun.cpp:104-121).
  *
@@ -714,6 +715,9 @@ int read_bookkeeping_coins(const char *root)
 
 void draw_fade(int level)
 {
+    /* a theme's way between screens draws the fade (transition.c) */
+    if (transition_fade(level))
+        return;
     if (level >= 255)
         return;
     if (level < 0)

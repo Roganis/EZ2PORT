@@ -141,6 +141,15 @@ typedef struct EzsApi {
     /* appended: each note's beam, for the notes of the last set_field in
      * their order (follow-up: the play import's note beams) */
     void      (*set_note_beams)(EzsScene *, const EzsNoteBeam *beams, int32_t n);
+    /* appended (the way between screens): a game screen in a transition,
+     * for a scene made the theme's [scene.transition] (a project with
+     * screen_transitions) - the screen's name (g_screen), how much of the
+     * scene's own picture (the gap) shows, 0..1 (below 0: no screen in a
+     * transition, the scene draws as itself), and whether the screen is
+     * going out (else coming in). The screen's picture is the slot
+     * "screen" (set_image). The scene hears it as EZS_SIG_TRANSITION and
+     * EZS_SIG_TRANSITION_OUT too, and the word {screen}. */
+    void      (*set_transition)(EzsScene *, const char *screen, float gap, int32_t leaving);
 } EzsApi;
 
 /* The game, as live channels (SCENE-RENDERER.md step 2). A scene hears a
@@ -252,7 +261,10 @@ enum {
     /* the play screen (A4) */
     EZS_SIG_READY            = 109, /* 1 through the ready count */
     EZS_SIG_STAGE_STATE      = 110, /* 0 playing, 1 cleared, 2 failed */
-    EZS_SIG_SPEED            = 111  /* the scroll speed, % (100 = 1x) */
+    EZS_SIG_SPEED            = 111, /* the scroll speed, % (100 = 1x) */
+    /* the way between screens (set_transition) */
+    EZS_SIG_TRANSITION       = 112, /* how much of the gap shows, 0..1 */
+    EZS_SIG_TRANSITION_OUT   = 113  /* 1 while a screen goes out, 0 while one comes in */
 };
 /* A PLAYER'S RESULT, the second block of player values: player one at
  * these ids, player two at id + EZS_SIG_P2 (the rule of the first). */

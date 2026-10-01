@@ -202,6 +202,14 @@ void            ezCanvasTargetFilter(EzCanvasTarget *t, int linear);
 /* NEW (7b). What a target holds, read back outside a pass: top-down RGBA,
  * *w by *h, free() it; 0 before its first pass. */
 unsigned char  *ezCanvasTargetPixels(const EzCanvasTarget *t, int *w, int *h);
+/* NEW (the way between screens). What the pass in progress shows so far -
+ * the window's output rect, or the open target - copied on the GPU into
+ * `t`'s texture at the output's size, its FIRST ROW THE CANVAS'S TOP
+ * whichever way the source runs (a scene's picture slot reads it so), and
+ * its size in *w, *h. Not
+ * a pass: nothing changes for the draws that follow. 0 when it cannot
+ * (no context, `t` is the open target). */
+int             ezCanvasGrab(EzCanvasTarget *t, int *w, int *h);
 
 /* ---- the canvas, and anchors --------------------------------------------
  * NEW, and the port's answer to the `Wide` key the original never used. See

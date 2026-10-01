@@ -78,6 +78,8 @@ typedef unsigned long long GLuint64;
 #define GL_TEXTURE_BINDING_2D 0x8069
 #define GL_FRAMEBUFFER      0x8D40
 #define GL_FRAMEBUFFER_BINDING 0x8CA6
+#define GL_READ_FRAMEBUFFER 0x8CA8
+#define GL_DRAW_FRAMEBUFFER 0x8CA9
 #define GL_COLOR_ATTACHMENT0 0x8CE0
 #define GL_FRAMEBUFFER_COMPLETE 0x8CD5
 /* what a foreign renderer on this context may leave set (ezPlatformGLStateReset) */
@@ -160,6 +162,7 @@ typedef unsigned long long GLuint64;
   X(glBindFramebuffer,       void,        (GLenum, GLuint)) \
   X(glFramebufferTexture2D,  void,        (GLenum, GLenum, GLenum, GLuint, GLint)) \
   X(glCheckFramebufferStatus, GLenum,     (GLenum)) \
+  X(glBlitFramebuffer,       void,        (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) \
   X(glBindSampler,           void,        (GLuint, GLuint)) \
   X(glBlendEquation,         void,        (GLenum)) \
   X(glGenQueries,            void,        (GLsizei, GLuint *)) \

@@ -1030,6 +1030,20 @@ void ez2_scene_item_word(ez2_scene *s, const char *stream, int i, const char *na
     g_api->set_item_word(s->scene, stream, i, name, utf8 ? utf8 : "");
 }
 
+void ez2_scene_transition(ez2_scene *s, const char *screen, float gap, int leaving)
+{
+    if (!s || !s->scene || s->failed || s->level >= LOAD_OFF ||
+        g_api->size < (uint32_t)(offsetof(EzsApi, set_transition) + sizeof g_api->set_transition))
+        return;
+    g_api->set_transition(s->scene, screen ? screen : "", gap, leaving ? 1 : 0);
+}
+
+int ez2_scene_has_transition_api(void)
+{
+    return g_api &&
+           g_api->size >= (uint32_t)(offsetof(EzsApi, set_transition) + sizeof g_api->set_transition);
+}
+
 void ez2_scene_image_gl(ez2_scene *s, const char *slot, unsigned int gl, int w, int h)
 {
     if (!s || !s->scene || s->failed || s->level >= LOAD_OFF || !slot ||
