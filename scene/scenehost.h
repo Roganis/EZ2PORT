@@ -41,6 +41,12 @@ void ez2_scene_hit(ez2_scene *s, unsigned kind, int lane, double song_ms);
 int  ez2_scene_field(ez2_scene *s, const EzsNote *notes, int n,
                      const EzsLane *lanes, int lanes_n);
 
+/* What each lane is (EZS_LANE_*, roles[lane]), once a stage; and this
+ * frame's measure lines, sent with the field. Ignored by an older
+ * library. */
+void ez2_scene_lane_roles(ez2_scene *s, const unsigned char *roles, int n);
+void ez2_scene_measures(ez2_scene *s, const EzsMeasure *lines, int n);
+
 /* A note in `lane` was just judged `kind` (EZS_HIT_KOOL .. EZS_HIT_FAIL),
  * for the scene's judgement bursts. Ignored by an older library. */
 void ez2_scene_note_judged(ez2_scene *s, int lane, unsigned kind);
@@ -65,6 +71,8 @@ int  ez2_scene_wants_image(ez2_scene *s, const char *slot);
  * texture, copied on the GPU each call). */
 void ez2_scene_image(ez2_scene *s, const char *slot, struct EzTexture *t);
 void ez2_scene_image_live(ez2_scene *s, const char *slot, struct EzTexture *t);
+/* The same from a bare GL_RGBA8 texture (a canvas target's), w x h. */
+void ez2_scene_image_gl(ez2_scene *s, const char *slot, unsigned int gl, int w, int h);
 
 /* A list's entries this frame (SKIN-EDITOR-ROADMAP.md A3) and an entry's
  * words; _wants_list says whether the scene draws the stream (always 1
