@@ -24,7 +24,7 @@ S1-S4, P1-P4):
 | G. the play-field import, complete | DONE 2026-10-01 - G1-G9 (G3's beams rise and fall as the classic's since follow-up 3) |
 | H. the `.pvi` sections the port does not draw yet | PARKED (owner N1: no chart the port plays uses them) |
 | I. the ranking board with two players | DROPPED - the board never runs for two players (below) |
-| J. trial and release | J1, J3, J5 DONE; J2 under wine (below), the cabinet still to do; J4 waits for a format change |
+| J. trial and release | J1, J3, J4, J5 DONE; J2 under wine (below), the cabinet with the finished port's public release (owner) |
 | 0. cabinet proof, cabinet-class budget | DEFERRED (unchanged, owner) |
 
 ## What was built (2026-10-01)
