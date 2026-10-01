@@ -716,6 +716,25 @@ EzSound *ezSoundLoad(const char *path)
     n = fread(s->bytes, 1, (size_t)sz, f);
     fclose(f);
 
+    /* A REAL WAV (RIFF) - a theme's sound as an author saved it (a skin's
+     * own files, SKIN-EDITOR-ROADMAP.md D5) - becomes the .ssf image the
+     * mixer plays. The game's `.wav` files are .ssf inside, and no .ssf
+     * starts "RIFF" (it would be 18770 channels). */
+    if (n >= 12 && memcmp(s->bytes, "RIFF", 4) == 0) {
+        unsigned char *img = 0;
+        size_t img_n = 0;
+        char why[128] = "";
+
+        if (ez2_ssf_from_wav(s->bytes, n, &img, &img_n, why, sizeof why) != EZ2_SSF_OK) {
+            fprintf(stderr, "ezSoundLoad: %s: %s\n", resolved, why);
+            free(s->bytes);
+            free(s);
+            return 0;
+        }
+        free(s->bytes);
+        s->bytes = img;
+        n = img_n;
+    }
     {
         int rc = ez2_ssf_parse(s->bytes, n, &s->ssf);
 
