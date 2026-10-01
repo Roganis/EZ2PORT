@@ -251,7 +251,7 @@ int run_eyecatch(const char *root, const char *mode_name,
     const char *fam = radio_family(ez2_mode_from_name(mode_name));
     char rel[300];
     EzTexture *pic = 0, *mask = 0, *plate = 0;
-    int level, frames = 0;
+    int level, frames = 0, in;
 
     (void)root;
     if (!fam)
@@ -265,7 +265,9 @@ int run_eyecatch(const char *root, const char *mode_name,
     plate = ezTextureLoad(rel);
 
     level = 1;                                  /* f_bfdb8 = 1 at phase 7's end */
-    for (frames = 0; frames < 26 + 60 + 1 && ezPlatformPump(); frames++) {
+    /* 26 ticks of fade-in, or a theme's way between screens' (transition.c) */
+    in = transition_frames(0, 26);
+    for (frames = 0; frames < in + 60 + 1 && ezPlatformPump(); frames++) {
         if (frame_limit >= 0 && frames >= frame_limit)
             break;
         ezBeginFrame();
@@ -280,13 +282,13 @@ int run_eyecatch(const char *root, const char *mode_name,
         ezSetBlend(5, 6);
         draw_fade(level);
         ezEndFrame();
-        if (frames == 26)
+        if (frames == in)
             take_shot(shot);
         ezPresent();
         frame_pace();
         /* phase 8: += 10 to 255 (26 ticks); phase 9: held, f_a0 to 60 */
         if (level < 255) {
-            level += 10;
+            level += transition_step(0, 10);
             if (level > 254)
                 level = 255;
         }

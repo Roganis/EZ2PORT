@@ -1038,6 +1038,25 @@ void ez2_scene_transition(ez2_scene *s, const char *screen, float gap, int leavi
     g_api->set_transition(s->scene, screen ? screen : "", gap, leaving ? 1 : 0);
 }
 
+int ez2_scene_transition_timing(ez2_scene *s, const char *screen, float *out_s, float *in_s,
+                                float *hold_s)
+{
+    float o = 0.0f, i = 0.0f, h = 0.0f;
+    int ok = s && s->scene && !s->failed &&
+             g_api->size >= (uint32_t)(offsetof(EzsApi, transition_timing) +
+                                       sizeof g_api->transition_timing);
+
+    if (ok)
+        g_api->transition_timing(s->scene, screen ? screen : "", &o, &i, &h);
+    if (out_s)
+        *out_s = o;
+    if (in_s)
+        *in_s = i;
+    if (hold_s)
+        *hold_s = h;
+    return ok;
+}
+
 int ez2_scene_has_transition_api(void)
 {
     return g_api &&

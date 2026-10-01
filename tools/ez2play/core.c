@@ -742,9 +742,21 @@ void draw_fade(int level)
 }
 
 void fade_reset(Fade *f) { f->leave_at = -1; f->in_frames = 0; f->out_frames = 0; }
-/* in_frames < 0 = no fade-in at all: the screen's first frame is lit. */
-static int fade_in_len(const Fade *f) { return f->in_frames < 0 ? 0 : f->in_frames > 0 ? f->in_frames : FADE_IN_FRAMES; }
-static int fade_out_len(const Fade *f) { return f->out_frames > 0 ? f->out_frames : FADE_OUT_FRAMES; }
+/* in_frames < 0 = no fade-in at all: the screen's first frame is lit.
+ * A theme's way between screens sets both lengths (transition.c): the
+ * screen's fades run as long as its transitions, and a screen gone out
+ * waits the gap's hold before it is gone. */
+static int fade_in_len(const Fade *f)
+{
+    return transition_frames(0, f->in_frames < 0 ? 0 : f->in_frames > 0 ? f->in_frames : FADE_IN_FRAMES);
+}
+static int fade_out_len(const Fade *f)
+{
+    return transition_frames(1, f->out_frames > 0 ? f->out_frames : FADE_OUT_FRAMES);
+}
+
+int fade_in_frames(const Fade *f) { return fade_in_len(f); }
+int fade_out_frames(const Fade *f) { return fade_out_len(f) + transition_hold_frames(); }
 
 void fade_leave(Fade *f, int frame)
 {
@@ -754,7 +766,7 @@ void fade_leave(Fade *f, int frame)
 
 int fade_gone(const Fade *f, int frame)
 {
-    return f->leave_at >= 0 && frame - f->leave_at >= fade_out_len(f);
+    return f->leave_at >= 0 && frame - f->leave_at >= fade_out_frames(f);
 }
 
 int fade_level(const Fade *f, int frame)
@@ -769,7 +781,7 @@ int fade_level(const Fade *f, int frame)
         if (out < lv)
             lv = out;
     }
-    return lv;
+    return lv < 0 ? 0 : lv;             /* the gap's hold: down, and held there */
 }
 
 /* One textured blit with the state the seam needs around it. Mode 0 is

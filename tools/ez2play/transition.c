@@ -15,12 +15,18 @@
  * covers the canvas. Whatever the screen draws after its fade (the credit
  * plate on some) stays on top, as over the black.
  *
- * NOTHING CHANGES BUT THE PICTURE: the fade's level is still the game's,
- * frame by frame, so a screen leaves and comes in exactly when it did. One
- * addition, presentation only: a screen that opens fully lit (the title)
- * right after one went out into the gap comes in out of it over the
- * game's usual fade-in length - its logic and input run from its first
- * frame as before.
+ * THE THEME SETS THE PACE (the owner, 2026-10-01: a transition's
+ * animation matters as much as the screen's, so its timing follows the
+ * theme). The scene says how long each screen takes to go out and to come
+ * in, and how long the gap shows alone after one went out
+ * (transition_timing); every fade of the game runs that long - the shared
+ * Fade (core.c), the step fades (transition_step / transition_gone), the
+ * play screen's entry and end ramps - and the screen waits for it as it
+ * waited for its own fade. A length of 0 keeps the game's. A screen that
+ * opens fully lit (the title) right after one went out into the gap comes
+ * in out of it over the theme's arrival (the game's usual fade-in when it
+ * gives none), drawn over the screen: its logic runs from its first frame
+ * as before.
  *
  * Never in faithful mode, never on the test menu, only with theme scenes on
  * (Scenes = on, EZ2_SCENES=1). A scene that fails, or a library too old to
@@ -29,7 +35,8 @@
  * EZ2_TRANSITION_SHOTS=DIR writes every frame a transition draws as
  * DIR/NNNNN-<screen>-<out|in>.bmp (the frame as far as the fade: what the
  * screen draws over it later is not in it) - to see a run's transitions
- * frame by frame, as the game is far too quick for the eye to judge. */
+ * frame by frame. EZ2_TRANSITION_TRACE=1 prints each fade frame's level,
+ * phase and gap on stderr. */
 #include "ez2play.h"
 
 #include "../../ez2/screenspec.h"
@@ -47,7 +54,69 @@ static struct {
     int             last;           /* the last fade level seen */
     int             auto_frame;     /* PH_AUTO: frames into the arrival */
     int             drawn;          /* the scene has drawn once (its clock runs from there) */
-} T = { 0, "", 0, PH_NONE, 255, 0, 0 };
+    int             out_frames, in_frames, hold_frames;   /* the theme's pace for g_screen, 0 = the game's */
+} T = { 0, "", 0, PH_NONE, 255, 0, 0, 0, 0, 0 };
+
+static int frames_of(float seconds)
+{
+    int n = (int)(seconds * 60.0f + 0.5f);
+
+    return seconds > 0.0f ? (n < 1 ? 1 : n) : 0;
+}
+
+/* The pace of the screen just begun (its rules' or the scene's). */
+static void read_timing(void)
+{
+    float o = 0.0f, i = 0.0f, h = 0.0f;
+
+    if (T.scene)
+        ez2_scene_transition_timing(T.scene, g_screen ? g_screen : "", &o, &i, &h);
+    T.out_frames = frames_of(o);
+    T.in_frames = frames_of(i);
+    T.hold_frames = frames_of(h);
+}
+
+int transition_frames(int leaving, int game_frames)
+{
+    int f;
+
+    if (!T.scene || game_frames <= 0)
+        return game_frames;             /* no scene, or a screen with no such fade */
+    f = leaving ? T.out_frames : T.in_frames;
+    return f > 0 ? f : game_frames;
+}
+
+int transition_hold_frames(void)
+{
+    return T.scene ? T.hold_frames : 0;
+}
+
+int transition_step(int leaving, int game_step)
+{
+    int game, n;
+
+    if (game_step <= 0)
+        return game_step;
+    game = (255 + game_step - 1) / game_step;
+    n = transition_frames(leaving, game);
+    return n == game ? game_step : (255 + n - 1) / n;
+}
+
+int transition_gone(int level, int *held)
+{
+    if (level > 0)
+        return 0;
+    return (*held)++ >= transition_hold_frames();
+}
+
+static int trace_on(void)
+{
+    static int on = -1;
+
+    if (on < 0)
+        on = getenv("EZ2_TRANSITION_TRACE") != 0;
+    return on;
+}
 
 static int scenes_on(void)
 {
@@ -81,6 +150,7 @@ static void close_scene(void)
     T.path[0] = 0;
     T.phase = PH_NONE;
     T.drawn = 0;
+    T.out_frames = T.in_frames = T.hold_frames = 0;
 }
 
 void transition_screen(void)
@@ -99,8 +169,10 @@ void transition_screen(void)
         close_scene();
         return;
     }
-    if (T.scene && strcmp(path, T.path) == 0)
+    if (T.scene && strcmp(path, T.path) == 0) {
+        read_timing();
         return;
+    }
     {
         int keep = T.phase;
 
@@ -120,6 +192,7 @@ void transition_screen(void)
     }
     snprintf(T.path, sizeof T.path, "%s", path);
     ezLogf("transition: %s\n", path);
+    read_timing();
 }
 
 int transition_fade(int level)
@@ -164,7 +237,7 @@ int transition_fade(int level)
         }
     }
     if (T.phase == PH_AUTO) {
-        int n = FADE_IN_FRAMES;
+        int n = T.in_frames > 0 ? T.in_frames : FADE_IN_FRAMES;
 
         if (T.auto_frame >= n) {
             T.phase = PH_NONE;
@@ -179,6 +252,8 @@ int transition_fade(int level)
         leaving = T.phase == PH_OUT;
     }
     T.last = level;
+    if (trace_on())
+        fprintf(stderr, "trfade %s level %d phase %d gap %.3f\n", g_screen ? g_screen : "", level, T.phase, gap);
 
     if (!T.grab)
         T.grab = ezCanvasTargetNew();

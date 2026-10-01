@@ -4377,7 +4377,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             /* m424830 @0x424830 -> ScrFader::m450420(2, 10): the frame
              * fades ten a tick from 0x100, 26 ticks, then the hand-over. */
             end_ramp += dticks;
-            if (end_ramp >= 26)
+            /* a theme's way between screens: its pace, and the gap's hold */
+            if (end_ramp >= transition_frames(1, 26) + transition_hold_frames())
                 running = 0;
         }
         /* The scene, on the same clock: the chart's beat under the needle
@@ -4739,10 +4740,17 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * a black screen - the owner's 2026-09-03 report.) The ending ramps
          * with the end-of-round gate above. */
 play_skinned:
-        if (entry_tick < 26)
-            draw_fade(entry_tick * 10 > 255 ? 255 : entry_tick * 10);
-        else if (end_ramp > 0)
-            draw_fade(end_ramp * 10 >= 255 ? 0 : 255 - end_ramp * 10);
+        {
+            /* a theme's way between screens runs them at its own pace */
+            int pin = transition_frames(0, 26), pout = transition_frames(1, 26);
+
+            if (entry_tick < pin)
+                draw_fade(pin == 26 ? (entry_tick * 10 > 255 ? 255 : entry_tick * 10)
+                                    : 255 * entry_tick / pin);
+            else if (end_ramp > 0)
+                draw_fade(pout == 26 ? (end_ramp * 10 >= 255 ? 0 : 255 - end_ramp * 10)
+                                     : (end_ramp >= pout ? 0 : 255 - 255 * end_ramp / pout));
+        }
 
         /* No "SPEED %d%%" flash: the effector panel's own digits are the
          * game's only readout (SCREEN-AUDIT.md 5.11). */

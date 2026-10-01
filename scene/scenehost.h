@@ -83,6 +83,10 @@ void ez2_scene_image_gl(ez2_scene *s, const char *slot, unsigned int gl, int w, 
  * "screen" (ez2_scene_image_gl). Ignored by an older library: _has_ says
  * whether the loaded one takes it (0 before any library came up). */
 void ez2_scene_transition(ez2_scene *s, const char *screen, float gap, int leaving);
+/* The theme's pace for `screen`: seconds out, in, and the gap's hold (0 =
+ * the game's own). 0 returned (all 0) for a library that has none. */
+int  ez2_scene_transition_timing(ez2_scene *s, const char *screen, float *out_s, float *in_s,
+                                 float *hold_s);
 int  ez2_scene_has_transition_api(void);
 
 /* A list's entries this frame (SKIN-EDITOR-ROADMAP.md A3) and an entry's

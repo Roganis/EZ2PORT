@@ -2571,7 +2571,7 @@ static void select_eyecatch(const char *root, const ez2_song_entry *e,
         frames++;
         (void)ezInputEvents(ev, 16);          /* no input is read */
         if (level < 255) {
-            level += 10;
+            level += transition_step(0, 10);   /* a theme's pace, with one */
             if (level > 0xfe)
                 level = 0xff;
         } else if (++hold >= 0x3c) {
@@ -3270,7 +3270,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
              * the fade ends on both screens (keys 9 + 60 = 69, CV2
              * 51 + 60 = 111). Counting from frame 0 put the port's whole
              * countdown a fade ahead of the original's. */
-            if (frames <= fd.in_frames)
+            if (frames <= fade_in_frames(&fd))   /* the theme's, with one */
                 subsec = 0;
             else
                 subsec++;
@@ -3422,7 +3422,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
          * (Which of frames 50 and 51 is the first live one the recordings
          * cannot separate - there is no press between 51 and 82 - so the
          * gate is drawn where the countdown's is.) */
-        if (frames <= fd.in_frames)
+        if (frames <= fade_in_frames(&fd))
             nev = 0;
         /* Hold-to-repeat, as an edge the arms below already handle: the
          * pager on either key with the layer down (armed at 150 ms, one
