@@ -630,6 +630,96 @@ static void bga_draw_layout(ez2_bga *bga, double at)
     }
 }
 
+/* THE STAGE'S BACKGROUND AS A VIDEO FILE (--bga-out OUT --ffmpeg PATH
+ * [--bga-fps N]): EZ2SKIN asks for it to show a recorded play's own BGA
+ * behind a skin in its preview. What the classic screen lays out across
+ * the canvas (bga_draw_layout), at half size, one frame every 1/fps of
+ * song time (repeated when the loop falls behind, so the file keeps the
+ * song's clock), piped into ffmpeg - the port itself encodes nothing. */
+#ifdef _WIN32
+#define bga_popen(c) _popen(c, "wb")
+#define bga_pclose _pclose
+#else
+#define bga_popen(c) popen(c, "w")
+#define bga_pclose pclose
+#endif
+static FILE           *g_bga_pipe;
+static int             g_bga_failed, g_bga_w, g_bga_h;
+static double          g_bga_next;
+static EzCanvasTarget *g_bga_ct;
+
+static void bga_out_close(void)
+{
+    if (g_bga_pipe) {
+        bga_pclose(g_bga_pipe);
+        g_bga_pipe = 0;
+        printf("bga-out: %s written\n", g_bga_out);
+    }
+}
+
+static void bga_out_frame(ez2_bga *bga, double at)
+{
+    unsigned char *px, *frame;
+    int cw = SCREEN_W, ch = SCREEN_H, w = 0, h = 0, x, y, fps;
+
+    if (!g_bga_out || !bga || g_bga_failed || at < 0.0)
+        return;
+    fps = g_bga_out_fps > 0 ? g_bga_out_fps : 15;
+    if (!g_bga_pipe) {
+        char cmd[4096];
+
+        ezGetCanvas(&cw, &ch);
+        g_bga_w = (cw / 2) & ~1;
+        g_bga_h = (ch / 2) & ~1;
+        snprintf(cmd, sizeof cmd,
+                 "\"%s\" -loglevel error -y -f rawvideo -pix_fmt rgb24 -s %dx%d -r %d -i - "
+                 "-c:v libx264 -preset veryfast -crf 26 -pix_fmt yuv420p \"%s\"",
+                 g_bga_ffmpeg ? g_bga_ffmpeg : "ffmpeg", g_bga_w, g_bga_h, fps, g_bga_out);
+        g_bga_ct = ezCanvasTargetNew();
+        g_bga_pipe = g_bga_ct ? bga_popen(cmd) : 0;
+        if (!g_bga_pipe) {
+            printf("bga-out: cannot start %s\n", g_bga_ffmpeg ? g_bga_ffmpeg : "ffmpeg");
+            g_bga_failed = 1;
+            return;
+        }
+        atexit(bga_out_close);
+        g_bga_next = 0.0;
+    }
+    if (at < g_bga_next)
+        return;
+    ezGetCanvas(&cw, &ch);
+    if (!ezCanvasTargetBegin(g_bga_ct, cw, ch))
+        return;
+    ezFillRect(0, 0, 0, 0, 0xff000000u);
+    bga_draw_layout(bga, at);
+    px = ezScreenPixels(&w, &h);
+    ezCanvasTargetEnd();
+    frame = px ? (unsigned char *)malloc((size_t)g_bga_w * g_bga_h * 3) : 0;
+    if (!frame) {
+        free(px);
+        return;
+    }
+    /* a 2x2 box down to half size, RGB */
+    for (y = 0; y < g_bga_h; y++)
+        for (x = 0; x < g_bga_w; x++) {
+            int c, sx = x * 2 < w - 1 ? x * 2 : w - 2, sy = y * 2 < h - 1 ? y * 2 : h - 2;
+            for (c = 0; c < 3; c++) {
+                const unsigned char *p = px + ((size_t)sy * w + sx) * 4 + c;
+                frame[((size_t)y * g_bga_w + x) * 3 + c] =
+                    (unsigned char)((p[0] + p[4] + p[(size_t)w * 4] + p[(size_t)w * 4 + 4] + 2) / 4);
+            }
+        }
+    while (at >= g_bga_next) {
+        if (fwrite(frame, 1, (size_t)g_bga_w * g_bga_h * 3, g_bga_pipe) == 0) {
+            g_bga_failed = 1;
+            break;
+        }
+        g_bga_next += 1.0 / fps;
+    }
+    free(frame);
+    free(px);
+}
+
 static void bga_flush(ez2_bga *b, double seconds)
 {
     if (b) {
@@ -4299,6 +4389,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             scene_drew = ez2_scene_draw(scene, &ck, 0.0f, 0.0f, (float)cw, (float)ch);
             ezPopAnchor();
         }
+        /* the background as a video file too, when asked (--bga-out) */
+        bga_out_frame(bga, (disp - LEAD_IN_MS) / 1000.0);
         /* Behind everything, and on the chart's clock rather than the frame
          * loop's: the scene is authored against the song. */
         g_scene_field = scene_drew && field_sent && scene_field_mode;
