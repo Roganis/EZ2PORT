@@ -67,6 +67,29 @@ S1-S4, P1-P4):
   frame in the library). The cabinet run is still to do.
 * **J5** EZ2SKIN pushed.
 
+## Follow-ups (2026-10-01, after the roadmap)
+
+* **Sample recordings** made again with the port's newest words (Note
+  style, Target sway, `{grade}` / `{rate}`, `{song}`); the ez2edit step
+  scripts that drive the game's screens say `needs root` and skip without
+  it.
+* **The game's pictures in the preview** (EZ2SKIN's slot_feed.rs): a
+  labelled stand-in at the game's size for each picture slot, or a picture
+  or video of the author's; "The song's video" asks `ez2play --song ...
+  --auto --fast --bga-out` for a recorded play's own background (a Radio
+  stage too: `--song` plays one stage of a course by its name).
+* **Press beams rise and fall** as the classic's: `Beam 1..10` per player
+  (EZS_SIG_BEAM_1 = 192), the classic skin's own grow and shrink.
+* **Note beams**: each note's thin edge lines reach a skin
+  (`set_note_beams`, appended) and the play import draws them (Note beams
+  up / down).
+* **The Fit theme's panels** cover only where each frame's classic art
+  shows (alpha, light or dark by the quad's blend), and a held clip is
+  sampled until it settles.
+* **The EZ2PORT window's dialogs and the game** under test (dialog.rs).
+* **Format 3** (J4): plates in a one-at-a-time group; a file says the
+  lowest format that draws it.
+
 ## F. Authoring without the game
 
 EZ2SKIN already has a Game preview: it plays a recorded run, scrubs it,
