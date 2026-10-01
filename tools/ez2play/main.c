@@ -7,6 +7,16 @@
 
 
 
+/* WHAT THE THEME LIST IS BUILT FROM, kept for a second build: the test
+ * menu's THEME row changes the play list while the game runs and calls
+ * themes_register again (ez2play.h). The command line's --theme folders and
+ * --only-themes are one-run overrides and stay in force across that. */
+static const char *g_theme_arg[EZ2_THEME_MAX];
+static int         g_ntheme_arg;
+static int         g_only_themes;
+static int         g_theme_game_version;
+static char        g_theme_hd[1024];
+
 /* Register one theme folder after reading its card (ez2/theme.h): a card
  * naming a GameVersion other than the data's is refused - the pack was built
  * against different files and would overlay the wrong art. */
@@ -26,6 +36,51 @@ static void theme_register(const char *dir, int game_version)
                info.author[0] ? " by " : "", info.author, dir);
 }
 
+
+/* THE THEME LIST, built (ez2/theme.h, MODDING.md section 5): the --theme
+ * folders first, then settings.ini's `Themes = a,b` (unless --only-themes),
+ * each a folder under the config directory's themes/, then the HD pack,
+ * last. Called once at start-up and again by the test menu's THEME row, so
+ * a switch is the same list a fresh start would build. Never in faithful
+ * mode (decision 2), where the list stays empty. */
+void themes_register(void)
+{
+    char probe[1024];
+    int k;
+
+    ez2_theme_clear();
+    if (ez2_faithful())
+        return;
+    for (k = 0; k < g_ntheme_arg; k++)
+        theme_register(g_theme_arg[k], g_theme_game_version);
+    /* --only-themes: the --theme folders and nothing from settings.ini -
+     * the editor's picture of ONE theme over the game (EZ2EDIT-ROADMAP.md
+     * 7a/7b), and of the game alone with no --theme at all */
+    if (g_cfg.themes[0] && ez2_cfgdir() && !g_only_themes) {
+        char list[256], *name, *save = 0;
+
+        snprintf(list, sizeof list, "%s", g_cfg.themes);
+        for (name = strtok_r(list, ";,", &save); name;
+             name = strtok_r(0, ";,", &save)) {
+            char dir[2048];
+
+            while (*name == ' ') name++;
+            if (!*name || strstr(name, "..") || strchr(name, '/') || strchr(name, '\\'))
+                continue;
+            snprintf(dir, sizeof dir, "%s/themes/%s", ez2_cfgdir(), name);
+            if (ez2_vfs_subdirs(dir, probe, sizeof probe, 1) > 0 ||
+                ez2_vfs_children_ext(dir, "", probe, sizeof probe, 1) > 0) {
+                theme_register(dir, g_theme_game_version);
+            } else {
+                printf("theme: %s is not there (%s)\n", name, dir);
+            }
+        }
+    }
+    if (g_theme_hd[0]) {
+        ezHdPackSet(g_theme_hd);
+        printf("hd pack: %s (the last theme)\n", g_theme_hd);
+    }
+}
 
 /* --start: one screen alone (see main). Returns the process exit code:
  * 0 when the window closed or a shot ended the run, 2 for a name nothing
@@ -117,9 +172,6 @@ int ez2play_main(int argc, char **argv)
     const char *p2_order_arg = 0;
     const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0, *keys_path = 0;
     const char *songs_arg = 0, *import_arg = 0, *hd_arg = 0;
-    int only_themes = 0;              /* --only-themes: no settings.ini play list */
-    const char *theme_arg[EZ2_THEME_MAX];
-    int ntheme_arg = 0;
     const char *text_arg = 0, *lang_arg = 0;
     const char *start_arg = 0;
     const char *export_arg = 0, *out_arg = 0;
@@ -164,10 +216,10 @@ int ez2play_main(int argc, char **argv)
         else if (strcmp(argv[i], "--songs") == 0 && i + 1 < argc) songs_arg = argv[++i];
         else if (strcmp(argv[i], "--import") == 0 && i + 1 < argc) import_arg = argv[++i];
         else if (strcmp(argv[i], "--hd") == 0 && i + 1 < argc)     hd_arg = argv[++i];
-        else if (strcmp(argv[i], "--only-themes") == 0)            only_themes = 1;
+        else if (strcmp(argv[i], "--only-themes") == 0)            g_only_themes = 1;
         else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc) {
-            if (ntheme_arg < EZ2_THEME_MAX)
-                theme_arg[ntheme_arg++] = argv[++i];
+            if (g_ntheme_arg < EZ2_THEME_MAX)
+                g_theme_arg[g_ntheme_arg++] = argv[++i];
             else
                 i++;
         }
@@ -546,12 +598,13 @@ int ez2play_main(int argc, char **argv)
      * - --hd DIR, else `hd/` beside the executable when it exists
      * (UPSCALING.md route C; tools/hdpack.py builds one). A theme only ever
      * overlays the game tree, and never in faithful mode (decision 2), where
-     * nothing is registered at all. */
+     * nothing is registered at all. themes_register builds the list; what it
+     * is built from is kept, for the test menu's THEME row to build again. */
     if (root)
         ez2_theme_set_root(root);
     if (!ez2_faithful()) {
         char hd[1024], probe[1024];
-        int k, game_version = 0;
+        int game_version = 0;
 
         /* THE DATA'S OWN VERSION NUMBER, for the cards' GameVersion gate:
          * what the title reads (system\title\common\version.ini,
@@ -560,39 +613,14 @@ int ez2play_main(int argc, char **argv)
                                     probe, sizeof probe))
             game_version = ez2_ini_int_at(probe, exe, "GameVersion", 0);
 
-        for (k = 0; k < ntheme_arg; k++)
-            theme_register(theme_arg[k], game_version);
-        /* --only-themes: the --theme folders and nothing from settings.ini -
-         * the editor's picture of ONE theme over the game (EZ2EDIT-ROADMAP.md
-         * 7a/7b), and of the game alone with no --theme at all */
-        if (g_cfg.themes[0] && ez2_cfgdir() && !only_themes) {
-            char list[256], *name, *save = 0;
-
-            snprintf(list, sizeof list, "%s", g_cfg.themes);
-            for (name = strtok_r(list, ";,", &save); name;
-                 name = strtok_r(0, ";,", &save)) {
-                char dir[2048];
-
-                while (*name == ' ') name++;
-                if (!*name || strstr(name, "..") || strchr(name, '/') || strchr(name, '\\'))
-                    continue;
-                snprintf(dir, sizeof dir, "%s/themes/%s", ez2_cfgdir(), name);
-                if (ez2_vfs_subdirs(dir, probe, sizeof probe, 1) > 0 ||
-                    ez2_vfs_children_ext(dir, "", probe, sizeof probe, 1) > 0) {
-                    theme_register(dir, game_version);
-                } else {
-                    printf("theme: %s is not there (%s)\n", name, dir);
-                }
-            }
-        }
+        g_theme_game_version = game_version;
         if (hd_arg)
             snprintf(hd, sizeof hd, "%s", hd_arg);
         else
             snprintf(hd, sizeof hd, "%s/hd", g_exe_dir[0] ? g_exe_dir : ".");
-        if (hd_arg || ez2_vfs_subdirs(hd, probe, sizeof probe, 1) > 0) {
-            ezHdPackSet(hd);
-            printf("hd pack: %s (the last theme)\n", hd);
-        }
+        if (hd_arg || ez2_vfs_subdirs(hd, probe, sizeof probe, 1) > 0)
+            snprintf(g_theme_hd, sizeof g_theme_hd, "%s", hd);
+        themes_register();
         /* THE INSPECTOR (platform/common/ezinspect.h): F12 on any screen,
          * or EZ2_INSPECT=1 from the start. A port tool, so never under
          * faithful mode. */

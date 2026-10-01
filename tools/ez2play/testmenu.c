@@ -531,6 +531,95 @@ int lang_build(const char **labels)
     return g_lang_count + 1;
 }
 
+/* THE THEME ROW: NONE (the game's own art), then the chain settings.ini
+ * names when it holds several themes (`Themes = a,b` - kept as one choice so
+ * the page never breaks a list it did not make), then every folder under the
+ * config directory's themes/ by its card's name, in folder order. A Themes
+ * value naming a folder that is not there shows as itself, MISSING, rather
+ * than as NONE - the page shows what the file says. `g_theme_value` is what
+ * Themes becomes when that choice is stepped to. */
+static char g_theme_value[EZ2_MENU_CHOICES][256];
+static char g_theme_label[EZ2_MENU_CHOICES][EZ2_MENU_TEXT];
+static int  g_theme_count;
+
+static int theme_name_cmp(const void *a, const void *b)
+{
+    return strcasecmp((const char *)a, (const char *)b);
+}
+
+/* A label the bitmap font can draw: ASCII only (an accented letter's bytes
+ * are dropped, not drawn as noise), upper case as the page's other values,
+ * cut to what fits beside the row's name. */
+static void theme_label(char *out, const char *name, const char *suffix)
+{
+    int i, k = 0;
+
+    for (i = 0; name[i] && k < 30; i++) {
+        unsigned char c = (unsigned char)name[i];
+
+        if (c >= 0x20 && c < 0x7f)
+            out[k++] = (char)toupper(c);
+    }
+    out[k] = 0;
+    if (suffix)
+        snprintf(out + k, EZ2_MENU_TEXT - (size_t)k, "%s", suffix);
+}
+
+static int theme_build(const char **labels)
+{
+    char dirs[EZ2_MENU_CHOICES][64], themes_dir[2048];
+    int n = 0, nd = 0, q, at = -1;
+
+    snprintf(g_theme_label[n], sizeof g_theme_label[n], "NONE  (the game's own)");
+    g_theme_value[n++][0] = 0;
+    if (strchr(g_cfg.themes, ',') || strchr(g_cfg.themes, ';')) {
+        snprintf(g_theme_value[n], sizeof g_theme_value[n], "%s", g_cfg.themes);
+        theme_label(g_theme_label[n], g_cfg.themes, 0);
+        n++;
+    }
+    if (ez2_cfgdir()) {
+        snprintf(themes_dir, sizeof themes_dir, "%s/themes", ez2_cfgdir());
+        nd = ez2_vfs_subdirs(themes_dir, dirs[0], sizeof dirs[0], EZ2_MENU_CHOICES);
+        qsort(dirs, (size_t)nd, sizeof dirs[0], theme_name_cmp);
+    }
+    for (q = 0; q < nd && n < EZ2_MENU_CHOICES; q++) {
+        ez2_theme_info info;
+        char dir[2200];
+
+        /* a name the play list cannot carry (its separators) is not offered */
+        if (strpbrk(dirs[q], ",;") || strstr(dirs[q], ".."))
+            continue;
+        snprintf(dir, sizeof dir, "%s/%s", themes_dir, dirs[q]);
+        ez2_theme_read_info(dir, &info);
+        snprintf(g_theme_value[n], sizeof g_theme_value[n], "%s", dirs[q]);
+        theme_label(g_theme_label[n], info.name[0] ? info.name : dirs[q], 0);
+        n++;
+    }
+    for (q = 0; q < n; q++)
+        if (strcmp(g_theme_value[q], g_cfg.themes) == 0)
+            at = q;
+    if (at < 0 && n < EZ2_MENU_CHOICES) {
+        snprintf(g_theme_value[n], sizeof g_theme_value[n], "%s", g_cfg.themes);
+        theme_label(g_theme_label[n], g_cfg.themes, " (MISSING)");
+        n++;
+    }
+    for (q = 0; q < n; q++)
+        labels[q] = g_theme_label[q];
+    g_theme_count = n;
+    return n;
+}
+
+/* Which of the THEME row's choices is in force. */
+static int theme_index(void)
+{
+    int q;
+
+    for (q = 0; q < g_theme_count; q++)
+        if (strcmp(g_theme_value[q], g_cfg.themes) == 0)
+            return q;
+    return 0;
+}
+
 int audiodev_build(const char **labels)
 {
     int q;
@@ -638,6 +727,22 @@ void menu_step_value(ez2_menu *cur, ez2_menu *port, int *saved, int dir)
         g_cfg_saved.volume = g_cfg.volume;
         ezAudioMasterVolume(g_cfg.volume);
         break;
+    case PORT_ROW_THEME: {
+        /* THE PLAY LIST, switched: the theme list is built again exactly as
+         * a start would build it (--theme folders first, the HD pack last),
+         * the native text's theme styles and the flow inserts are read
+         * again, and the next screen opens with the new art and scenes. */
+        int sel = port->rows[PORT_ROW_THEME].value;
+
+        if (sel >= 0 && sel < g_theme_count) {
+            snprintf(g_cfg.themes, sizeof g_cfg.themes, "%s", g_theme_value[sel]);
+            snprintf(g_cfg_saved.themes, sizeof g_cfg_saved.themes, "%s", g_cfg.themes);
+            themes_register();
+            text_manifest_load(g_cfg.language);
+            flow_reload();
+        }
+        break;
+    }
     case PORT_ROW_SCENES:
         /* the next screen opens its scene, or does not */
         g_cfg.scenes = g_cfg_saved.scenes = port->rows[PORT_ROW_SCENES].value;
@@ -712,7 +817,8 @@ int run_test_menu(const char *root, const char *exe,
     /* AUTO plus one per device. Not const: the list is this machine's. */
     static const char *kAudioDev[EZ2_MAX_AUDIODEV + 1];
     static const char *kLangRow[EZ2_MAX_LANGS + 1];
-    int audiodev_count, lang_count;
+    static const char *kThemeRow[EZ2_MENU_CHOICES];
+    int audiodev_count, lang_count, theme_count;
 
     (void)root; (void)exe;
     if (!kc)
@@ -854,6 +960,7 @@ int run_test_menu(const char *root, const char *exe,
 
     audiodev_count = audiodev_build(kAudioDev);
     lang_count = lang_build(kLangRow);
+    theme_count = theme_build(kThemeRow);
 
     ez2_menu_init(&port, "PORT SETTINGS   (not in the original)");
     ez2_menu_entry(&port, PORT_ROW_WIDE,  "WIDESCREEN", kWide, 3);
@@ -882,23 +989,32 @@ int run_test_menu(const char *root, const char *exe,
     /* THE THEMES' SCENES: off draws every screen the classic way whatever a
      * theme carries - the operator's switch for a cabinet whose GPU is not
      * up to a skin (the governor steps a slow one down by itself). */
+    /* THE PLAY LIST: which theme draws the screens - the game's own art,
+     * one of the themes in themes/, or the chain the file already names
+     * (portcfg.h's Themes). The switch an operator makes without a file. */
+    ez2_menu_entry(&port, PORT_ROW_THEME, "THEME", kThemeRow, theme_count);
     ez2_menu_entry(&port, PORT_ROW_SCENES, "THEME SCENES", kOnOff, 2);
-    ez2_menu_entry(&port, 9, "  audio: next launch. language, scenes: next screen", 0, 0);
+    ez2_menu_entry(&port, 10, "  audio: next launch. language, theme, scenes: next screen", 0, 0);
     ez2_menu_entry(&port, PORT_ROW_KEYMAP, "INPUT MAP", 0, 0);
-    ez2_menu_entry(&port, 11, "  keys, pad buttons, hats and the turntables", 0, 0);
+    ez2_menu_entry(&port, 12, "  keys, pad buttons, hats and the turntables", 0, 0);
     ez2_menu_entry(&port, PORT_ROW_BG, "BACKGROUND (UseBackground)", kOnOff, 2);
-    ez2_menu_entry(&port, 13, "NOTE SKIN", 0, 0);
-    ez2_menu_entry(&port, 14, "  FX3 on the song select's option page", 0, 0);
+    ez2_menu_entry(&port, 14, "NOTE SKIN", 0, 0);
+    ez2_menu_entry(&port, 15, "  FX3 on the song select's option page", 0, 0);
     ez2_menu_entry(&port, PORT_ROW_BACK, "BACK", 0, 0);
     /* The port page's notes are captions the cursor skips - this page's
      * own choice, said the way the cabinet's pages say theirs. */
-    ez2_menu_set_enabled(&port, 9, 0);
-    ez2_menu_set_enabled(&port, 11, 0);
-    ez2_menu_set_enabled(&port, 13, 0);
+    ez2_menu_set_enabled(&port, 10, 0);
+    ez2_menu_set_enabled(&port, 12, 0);
     ez2_menu_set_enabled(&port, 14, 0);
+    ez2_menu_set_enabled(&port, 15, 0);
+    /* faithful mode plays no theme (decision 2): the row shows NONE and stays
+     * where it is */
+    if (ez2_faithful())
+        ez2_menu_set_enabled(&port, PORT_ROW_THEME, 0);
     port.rows[PORT_ROW_BG].value = 1;
     port.rows[PORT_ROW_VOLUME].value = g_cfg.volume / 5;
     port.rows[PORT_ROW_SCENES].value = g_cfg.scenes ? 1 : 0;
+    port.rows[PORT_ROW_THEME].value = ez2_faithful() ? 0 : theme_index();
     /* The page opens showing what is actually in force. */
     port.rows[PORT_ROW_WIDE].value  = g_cfg.wide;
     port.rows[PORT_ROW_FULL].value  = g_cfg.fullscreen;

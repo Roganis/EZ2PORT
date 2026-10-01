@@ -680,12 +680,16 @@ typedef struct {
 #define PORT_ROW_AUDIODEV 5
 #define PORT_ROW_LANG    6
 #define PORT_ROW_VOLUME  7
+/* WHICH THEME PLAYS (portcfg.h's Themes): NONE, one theme folder, or the
+ * chain settings.ini already names - switched on the page, the next screen
+ * draws it (themes_register). */
+#define PORT_ROW_THEME   8
 /* THEMES' EZ2SKIN SCENES (portcfg.h's Scenes): for operators, on the page,
  * not only in the file (SKIN-EDITOR-ROADMAP.md E). The last value row. */
-#define PORT_ROW_SCENES  8
-#define PORT_ROW_KEYMAP 10
-#define PORT_ROW_BACK   15
-#define PORT_ROW_BG     12      /* BACKGROUND (UseBackground) */
+#define PORT_ROW_SCENES  9
+#define PORT_ROW_KEYMAP 11
+#define PORT_ROW_BACK   16
+#define PORT_ROW_BG     13      /* BACKGROUND (UseBackground) */
 
 /* The LIGHTING TEST page's rows - TestLightingSink::onMenu @0x475e60's three,
  * with a caption between the values and the door. */
@@ -771,6 +775,9 @@ extern EzAudioDevice g_audiodev[EZ2_MAX_AUDIODEV];
 extern int g_audiodev_count;
 extern char g_text_dir[1024];
 int text_manifest_load(const char *lang);   /* the manifest + the themes' text/manifest.ini */
+/* The theme list built again from the --theme folders, settings.ini's
+ * `Themes` (g_cfg.themes) and the HD pack - start-up's own list (main.c). */
+void themes_register(void);
 extern char g_lang_code[EZ2_MAX_LANGS][16];
 extern int g_lang_count;
 
@@ -869,6 +876,9 @@ int  flow_run(const char *root, const char *mode_name, int stage, int after,
               const char *point, int frame_limit, const char *shot);
 int  flow_overlay_begin(const char *root, const char *mode_name, int stage, const char *point);
 void flow_new_credit(void);
+/* Forget the loaded flow (screens/flow.ini and the themes' copies), so the
+ * next credit reads it again - after the theme list changed. */
+void flow_reload(void);
 EzSound     *screen_sound_open(const struct ez2_screen_spec *s, const char *root, const char *mode_name, const char *role, const char *fallback);
 /* A scene behind a menu screen (screens.c, SCENE-RENDERER.md step 4): the
  * spec's [scene.<role>] opened when settings allow it (0 otherwise, or on

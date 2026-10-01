@@ -161,7 +161,7 @@ static int host_up(void)
         snprintf(path, sizeof path, "%s", env);
     else {
         char dir[1024];
-        if (!ezAssetRootHere(dir, sizeof dir))
+        if (!ezExeDir(dir, sizeof dir))
             dir[0] = 0;
         snprintf(path, sizeof path, "%s%s" LIB_NAME, dir, dir[0] ? "/" : "");
     }
