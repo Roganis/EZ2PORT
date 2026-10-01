@@ -573,7 +573,7 @@ void menu_step_value(ez2_menu *cur, ez2_menu *port, int *saved, int dir)
         ez2_menu_next_choice(cur);
     else
         ez2_menu_prev_choice(cur);
-    if (cur != port || cur->index > PORT_ROW_VOLUME)
+    if (cur != port || cur->index > PORT_ROW_SCENES)
         return;
     /* A port setting changes the moment it is stepped: the presentation ones
      * take effect on this frame. Only the STEPPED row is persisted - the
@@ -637,6 +637,10 @@ void menu_step_value(ez2_menu *cur, ez2_menu *port, int *saved, int dir)
         g_cfg.volume = port->rows[PORT_ROW_VOLUME].value * 5;
         g_cfg_saved.volume = g_cfg.volume;
         ezAudioMasterVolume(g_cfg.volume);
+        break;
+    case PORT_ROW_SCENES:
+        /* the next screen opens its scene, or does not */
+        g_cfg.scenes = g_cfg_saved.scenes = port->rows[PORT_ROW_SCENES].value;
         break;
     }
     layout_apply();
@@ -875,21 +879,26 @@ int run_test_menu(const char *root, const char *exe,
      * a dense chart's sum runs past full scale; this is the knob to back it
      * off. 5% a step; the mixer's knee rounds what still goes over. */
     ez2_menu_entry(&port, PORT_ROW_VOLUME, "MASTER VOLUME", kVolume, 21);
-    ez2_menu_entry(&port, 8, "  audio: next launch. language: next screen", 0, 0);
+    /* THE THEMES' SCENES: off draws every screen the classic way whatever a
+     * theme carries - the operator's switch for a cabinet whose GPU is not
+     * up to a skin (the governor steps a slow one down by itself). */
+    ez2_menu_entry(&port, PORT_ROW_SCENES, "THEME SCENES", kOnOff, 2);
+    ez2_menu_entry(&port, 9, "  audio: next launch. language, scenes: next screen", 0, 0);
     ez2_menu_entry(&port, PORT_ROW_KEYMAP, "INPUT MAP", 0, 0);
-    ez2_menu_entry(&port, 10, "  keys, pad buttons, hats and the turntables", 0, 0);
+    ez2_menu_entry(&port, 11, "  keys, pad buttons, hats and the turntables", 0, 0);
     ez2_menu_entry(&port, PORT_ROW_BG, "BACKGROUND (UseBackground)", kOnOff, 2);
-    ez2_menu_entry(&port, 12, "NOTE SKIN", 0, 0);
-    ez2_menu_entry(&port, 13, "  FX3 on the song select's option page", 0, 0);
+    ez2_menu_entry(&port, 13, "NOTE SKIN", 0, 0);
+    ez2_menu_entry(&port, 14, "  FX3 on the song select's option page", 0, 0);
     ez2_menu_entry(&port, PORT_ROW_BACK, "BACK", 0, 0);
     /* The port page's notes are captions the cursor skips - this page's
      * own choice, said the way the cabinet's pages say theirs. */
-    ez2_menu_set_enabled(&port, 8, 0);
-    ez2_menu_set_enabled(&port, 10, 0);
-    ez2_menu_set_enabled(&port, 12, 0);
+    ez2_menu_set_enabled(&port, 9, 0);
+    ez2_menu_set_enabled(&port, 11, 0);
     ez2_menu_set_enabled(&port, 13, 0);
+    ez2_menu_set_enabled(&port, 14, 0);
     port.rows[PORT_ROW_BG].value = 1;
     port.rows[PORT_ROW_VOLUME].value = g_cfg.volume / 5;
+    port.rows[PORT_ROW_SCENES].value = g_cfg.scenes ? 1 : 0;
     /* The page opens showing what is actually in force. */
     port.rows[PORT_ROW_WIDE].value  = g_cfg.wide;
     port.rows[PORT_ROW_FULL].value  = g_cfg.fullscreen;

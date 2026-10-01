@@ -52,6 +52,25 @@ mkdir -p "$stage/dropin" "$stage/source"
 
 cp -a "$build/dropin/." "$stage/dropin/"
 
+# THE SCENE RENDERER'S LIBRARY (SKIN-EDITOR-ROADMAP.md E): ez2embed.dll beside
+# the executable, which loads it by name, built from the EZ2SKIN checkout
+# beside this one (EZ2SKIN_DIR) when cargo can reach the Windows target - and
+# its source in source/ez2skin, GPL-3.0-or-later as the port is. Without it
+# the bundle is the port alone: scenes stay off and everything else is the
+# same (the port runs without the library).
+skin=${EZ2SKIN_DIR:-$here/../ez2skin}
+cargo=${CARGO:-$(command -v cargo || echo "$HOME/.cargo/bin/cargo")}
+if [ -f "$skin/Cargo.toml" ] && [ -x "$cargo" ] &&
+   "$cargo" build --release -p ez_embed --target x86_64-pc-windows-gnu \
+            --manifest-path "$skin/Cargo.toml"; then
+    cp "$skin/target/x86_64-pc-windows-gnu/release/ez2embed.dll" "$stage/dropin/"
+    git -C "$skin" archive --prefix=ez2skin/ HEAD | tar -C "$stage/source" -xf -
+    git -C "$skin" rev-parse --short HEAD > "$stage/source/ez2skin/REVISION.txt"
+else
+    echo "release.sh: no ez2embed.dll (no EZ2SKIN checkout at $skin, or no cargo"
+    echo "release.sh: with the x86_64-pc-windows-gnu target) - scenes stay off"
+fi
+
 # THE SOURCE IS THE WORKING TREE'S TRACKED FILES, not `git archive HEAD`: the
 # binaries beside it were built from the working tree, and a source folder that
 # does not rebuild them is worse than none. `git ls-files` also guarantees that
