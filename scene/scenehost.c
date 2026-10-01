@@ -25,11 +25,14 @@ static void *lib_sym(void *h, const char *n)    { return dlsym(h, n); }
 #endif
 
 /* Recording limits: values and words by id, events per frame, lanes. */
-#define REC_SIGNALS 128
+#define REC_SIGNALS 256
 #define REC_EVENTS  256
 #define REC_TEXTS   16
 #define REC_LANES   40
 #define REC_WORDS   64      /* named words (set_word) */
+#define REC_LISTS   4       /* lists a frame */
+#define REC_ITEMS   64      /* entries a list */
+#define REC_IWORDS  6       /* words an entry */
 
 /* THE FRAME BUDGET. What the scene may take of a frame, GPU and CPU
  * together; over it for a while, the scene steps down a level. */
@@ -90,6 +93,18 @@ struct ez2_scene {
     /* named words: the last value of each, for the recording's diff */
     struct { char name[48]; char value[160]; unsigned char dirty; } rword[REC_WORDS];
     int        nrword;
+    /* the texture each picture slot was last given (ez2_scene_image) */
+    struct { char slot[48]; const struct EzTexture *t; char name[160]; } rimg[64];
+    int        nrimg;
+    /* this frame's lists (set_list), for the line */
+    struct {
+        char    stream[32];
+        EzsItem item[REC_ITEMS];
+        struct { char name[16]; char value[96]; } word[REC_ITEMS][REC_IWORDS];
+        unsigned char nword[REC_ITEMS];
+        int     n;
+    } rlist[REC_LISTS];
+    int        nrlist;
 };
 
 /* One library and one host for the process: the port has one GL context. */
@@ -168,6 +183,8 @@ static int host_up(void)
  *    "j":[[lane,kind],...],       notes judged (bursts)
  *    "x":[[id,"words"],...],      words that changed
  *    "w":[["name","words"],...],  named words that changed
+ *    "L":[["stream",[[offset,index,v0,v1,v2,v3,{"name":"words"}],...]],...]
+ *                                 the lists sent this frame
  *    "f":{"n":[[x,w,head,tail,lane,player,flags],...],
  *         "l":[[x,w,lane,player,held],...]}}   the field, at most 60 Hz
  *
@@ -269,6 +286,28 @@ static void rec_flush(ez2_scene *s, const EzsClock *ck)
             first = 0;
         }
     if (!first) rec_put(s, "]");
+    for (k = 0; k < s->nrlist; k++) {
+        int e, w;
+
+        rec_put(s, "%s[", k ? "," : ",\"L\":[");
+        rec_string(s, s->rlist[k].stream);
+        rec_put(s, ",[");
+        for (e = 0; e < s->rlist[k].n; e++) {
+            const EzsItem *it = &s->rlist[k].item[e];
+            rec_put(s, "%s[%.4g,%d,%.6g,%.6g,%.6g,%.6g,{", e ? "," : "", it->offset, it->index,
+                    it->value[0], it->value[1], it->value[2], it->value[3]);
+            for (w = 0; w < s->rlist[k].nword[e]; w++) {
+                rec_put(s, "%s", w ? "," : "");
+                rec_string(s, s->rlist[k].word[e][w].name);
+                rec_put(s, ":");
+                rec_string(s, s->rlist[k].word[e][w].value);
+            }
+            rec_put(s, "}]");
+        }
+        rec_put(s, "]]");
+    }
+    if (s->nrlist) rec_put(s, "]");
+    s->nrlist = 0;
     if (s->rfield_new && now - s->rec_field_t >= 1000.0 / 60.0 - 0.5) {
         rec_put(s, ",\"f\":{\"n\":[");
         for (k = 0; k < s->rn; k++) {
@@ -702,6 +741,48 @@ int ez2_scene_wants_image(ez2_scene *s, const char *slot)
 
 void ez2_scene_image(ez2_scene *s, const char *slot, struct EzTexture *t)
 {
+    int k, w = 0, h = 0;
+    unsigned char *px;
+
+    if (!s || !s->scene || s->failed || s->level >= LOAD_OFF || !slot ||
+        g_api->size < (uint32_t)(offsetof(EzsApi, set_image_pixels) +
+                                 sizeof g_api->set_image_pixels))
+        return;
+    /* A still picture goes over once, as pixels: its texture may be in any
+     * GL format (an HD pack's BC3), which a GPU copy would not take. */
+    for (k = 0; k < s->nrimg; k++)
+        if (strcmp(s->rimg[k].slot, slot) == 0)
+            break;
+    /* the same handle AND the same picture: a freed texture's address comes
+     * back for the next one loaded */
+    if (k < s->nrimg && s->rimg[k].t == t &&
+        (!t || strcmp(s->rimg[k].name, ezTextureName(t) ? ezTextureName(t) : "") == 0))
+        return;
+    if (k == s->nrimg) {
+        if (k == (int)(sizeof s->rimg / sizeof s->rimg[0]))
+            k = s->nrimg = 0;                    /* full: start over */
+        snprintf(s->rimg[k].slot, sizeof s->rimg[k].slot, "%s", slot);
+        s->nrimg++;
+    }
+    s->rimg[k].t = t;
+    snprintf(s->rimg[k].name, sizeof s->rimg[k].name, "%s",
+             t && ezTextureName(t) ? ezTextureName(t) : "");
+    if (!t) {
+        g_api->set_image(s->scene, slot, 0u, 0, 0);
+        return;
+    }
+    px = ezTexturePixels(t, &w, &h);
+    if (px) {
+        int lw = 0, lh = 0;
+
+        ezTextureSize(t, &lw, &lh);
+        g_api->set_image_pixels(s->scene, slot, px, w, h, (float)lw, (float)lh);
+    }
+    free(px);
+}
+
+void ez2_scene_image_live(ez2_scene *s, const char *slot, struct EzTexture *t)
+{
     int w = 0, h = 0;
 
     if (!s || !s->scene || s->failed || s->level >= LOAD_OFF || !slot ||
@@ -710,4 +791,58 @@ void ez2_scene_image(ez2_scene *s, const char *slot, struct EzTexture *t)
     if (t)
         ezTextureGLSize(t, &w, &h);
     g_api->set_image(s->scene, slot, t ? ezTextureGL(t) : 0u, w, h);
+}
+
+int ez2_scene_wants_list(ez2_scene *s, const char *stream)
+{
+    if (!s || !stream)
+        return 0;
+    if (s->rec)
+        return 1;
+    if (!s->scene || s->failed || s->level >= LOAD_OFF ||
+        g_api->size < (uint32_t)(offsetof(EzsApi, wants_list) + sizeof g_api->wants_list))
+        return 0;
+    return g_api->wants_list(s->scene, stream) != 0;
+}
+
+void ez2_scene_list(ez2_scene *s, const char *stream, const EzsItem *items, int n)
+{
+    if (!s || !stream)
+        return;
+    if (s->rec && s->nrlist < REC_LISTS) {
+        int k = s->nrlist++;
+
+        snprintf(s->rlist[k].stream, sizeof s->rlist[k].stream, "%s", stream);
+        s->rlist[k].n = n < REC_ITEMS ? (n > 0 ? n : 0) : REC_ITEMS;
+        if (s->rlist[k].n)
+            memcpy(s->rlist[k].item, items, (size_t)s->rlist[k].n * sizeof *items);
+        memset(s->rlist[k].nword, 0, sizeof s->rlist[k].nword);
+    }
+    if (!s->scene || s->failed || s->level >= LOAD_OFF ||
+        g_api->size < (uint32_t)(offsetof(EzsApi, set_list) + sizeof g_api->set_list))
+        return;
+    g_api->set_list(s->scene, stream, items, n);
+}
+
+void ez2_scene_item_word(ez2_scene *s, const char *stream, int i, const char *name,
+                         const char *utf8)
+{
+    if (!s || !stream || !name)
+        return;
+    if (s->rec) {
+        int k;
+        for (k = s->nrlist - 1; k >= 0; k--)
+            if (strcmp(s->rlist[k].stream, stream) == 0)
+                break;
+        if (k >= 0 && i >= 0 && i < s->rlist[k].n && s->rlist[k].nword[i] < REC_IWORDS) {
+            int w = s->rlist[k].nword[i]++;
+            snprintf(s->rlist[k].word[i][w].name, sizeof s->rlist[k].word[i][w].name, "%s", name);
+            snprintf(s->rlist[k].word[i][w].value, sizeof s->rlist[k].word[i][w].value, "%s",
+                     utf8 ? utf8 : "");
+        }
+    }
+    if (!s->scene || s->failed || s->level >= LOAD_OFF ||
+        g_api->size < (uint32_t)(offsetof(EzsApi, set_item_word) + sizeof g_api->set_item_word))
+        return;
+    g_api->set_item_word(s->scene, stream, i, name, utf8 ? utf8 : "");
 }

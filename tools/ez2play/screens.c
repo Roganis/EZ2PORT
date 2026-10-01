@@ -1140,7 +1140,7 @@ void menu_scene_movie(menu_scene *m, const char *slot, ez2_bga_video *v, double 
 {
     if (!m || !v || !ez2_scene_wants_image(m->scene, slot))
         return;
-    ez2_scene_image(m->scene, slot, ez2_bga_video_frame(v, seconds));
+    ez2_scene_image_live(m->scene, slot, ez2_bga_video_frame(v, seconds));
 }
 
 void menu_scene_word(menu_scene *m, const char *name, const char *utf8)

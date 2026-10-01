@@ -44,7 +44,7 @@ static const char kTheme[] =
 
 int main(void)
 {
-    ez2_screen_spec s;
+    static ez2_screen_spec s;   /* big (~380 KB): off the stack */
     int applied;
 
     check(ez2_screenspec_parse(kGameOver, sizeof kGameOver - 1, &s), "parses");
@@ -124,7 +124,7 @@ int main(void)
         static const char over[] = "[clip.logo]\nanchor = RIGHT\n"
                                    "[texture.system/x/%s.bmp]\nanchor = cover\n"
                                    "[texture.other]\nanchor = canvas\n";
-        ez2_screen_spec t;
+        static ez2_screen_spec t;
         int before;
         check(ez2_screenspec_parse(base, sizeof base - 1, &t), "anchor: base parses");
         check(ez2_screen_clip_get(&t, "logo")->anchor == 0, "anchor: none by default");
@@ -144,7 +144,7 @@ int main(void)
     {
         char dir[] = "/tmp/ez2_scenespec_XXXXXX", p1[512], p2[512], out[512], want[600];
         FILE *f;
-        ez2_screen_spec t;
+        static ez2_screen_spec t;
 
         if (!mkdtemp(dir)) {
             check(0, "scene: a temporary folder");
@@ -181,5 +181,28 @@ int main(void)
         }
     }
 #endif
+    {
+        /* THE INVENTORY (SKIN-EDITOR-ROADMAP.md A2): `data` is kept per role,
+         * the clear colour and the draw order too; an overlay may not set it */
+        static const char inv[] =
+            "[screen]\nname = x\nclear = 101018\n"
+            "[movie.bg]\npath = m.spv\ndata = loop, backdrop\n"
+            "[clip.a]\npath = a.str\ndata = loop, when Credit enough ; a comment\n"
+            "[texture.b]\npath = b.bmp\ndata = at 1 2, blend 9 6\n";
+        static const char over[] = "[clip.a]\ndata = none\n";
+        static ez2_screen_spec u;
+
+        check(ez2_screenspec_parse(inv, sizeof inv - 1, &u), "inventory parses");
+        check(strcmp(u.clip[0].data, "loop, when Credit enough") == 0, "clip data, comment cut");
+        check(strcmp(u.movie[0].data, "loop, backdrop") == 0, "movie data");
+        check(strcmp(u.texture[0].data, "at 1 2, blend 9 6") == 0, "texture data");
+        check(u.clear == 0xff101018u, "the clear colour");
+        check(u.movie[0].order == 0 && u.clip[0].order == 1 && u.texture[0].order == 2,
+              "the manifest's order across kinds");
+        u.refused = 0;
+        ez2_screenspec_overlay_text(over, sizeof over - 1, &u);
+        check(strcmp(u.clip[0].data, "loop, when Credit enough") == 0 && u.refused == 1,
+              "a theme may not set data");
+    }
     return failures ? 1 : 0;
 }

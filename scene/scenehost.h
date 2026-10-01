@@ -60,7 +60,19 @@ void ez2_scene_word(ez2_scene *s, const char *name, const char *utf8);
  * recorder), so a screen feeds only what is used. */
 struct EzTexture;
 int  ez2_scene_wants_image(ez2_scene *s, const char *slot);
+/* _image: a still picture (sent as pixels when the texture changes - any
+ * GL format); _image_live: one that changes every frame (a movie's RGBA8
+ * texture, copied on the GPU each call). */
 void ez2_scene_image(ez2_scene *s, const char *slot, struct EzTexture *t);
+void ez2_scene_image_live(ez2_scene *s, const char *slot, struct EzTexture *t);
+
+/* A list's entries this frame (SKIN-EDITOR-ROADMAP.md A3) and an entry's
+ * words; _wants_list says whether the scene draws the stream (always 1
+ * while recording, so a run keeps its lists). */
+int  ez2_scene_wants_list(ez2_scene *s, const char *stream);
+void ez2_scene_list(ez2_scene *s, const char *stream, const EzsItem *items, int n);
+void ez2_scene_item_word(ez2_scene *s, const char *stream, int i, const char *name,
+                         const char *utf8);
 
 /* RECORDING (SCENE-RENDERER.md step 5): from now on, write what this
  * scene is told - clock, values, hits, judged notes, words, the field - to

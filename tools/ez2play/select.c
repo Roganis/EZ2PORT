@@ -1094,7 +1094,7 @@ void seed_page(const ez2_songdb *full, int cat, ez2_songdb *page)
  * 4700-unit ring, each at x = pos*0.45 + 10, y = 58, natural size under
  * blend 2,2 - the current one in the select's own bright cyan, the rest in
  * the dim blue. */
-static void draw_cat_strip(SelectState *st)
+static void cat_art_load(SelectState *st)
 {
     int i;
 
@@ -1148,6 +1148,13 @@ static void draw_cat_strip(SelectState *st)
                                               62, 13, 11.0f, 1, 0xffffff, 1, 35);
         }
     }
+}
+
+static void draw_cat_strip(SelectState *st)
+{
+    int i;
+
+    cat_art_load(st);
     ezSetBlend(2, 2);
     for (i = 0; i < st->ncat; i++) {
         float ring = (float)st->ncat * 100.0f;
@@ -2610,6 +2617,177 @@ void select_rank_table_draw(const char *root, const char *mode_name,
     draw_rank_table(&cst, x, y, dx, bright, 8, 0, 1);
 }
 
+/* ---- the song select as a skin's data (SKIN-EDITOR-ROADMAP.md A2, A3) ----
+ *
+ * Everything the classic screen shows, sent to its scene every frame: the
+ * state as channels, and four lists - `Wheel` (the name rail's rows: offset
+ * from the focus, the song's index, values level at the cursor's tier / its
+ * version / the classic rail's plate top / its brightness, words title and
+ * key, picture the title plate), `Categories` (the strip: offset from the bank shown,
+ * picture the tab), `Tiers` (the four columns: offset from the cursor's,
+ * values level / 1 when it has a chart) and `Ranking` (the chart's top
+ * five: offset the row, values score / place, word name). The pictures:
+ * `disc` (the focused disc, the cursor tier's face) and each list's
+ * entries `<stream>.<index>`. */
+static void select_scene_feed(menu_scene *m, SelectState *st, const ez2_songdb *db,
+                              const ez2_select_wheel *w, const char *mode_name,
+                              int countdown, int picked, int stage, int rounds)
+{
+    ez2_scene *s = menu_scene_raw(m);
+    const ez2_song_entry *cur = st->cursor >= 0 && st->cursor < db->count
+                                    ? &db->entries[st->cursor] : 0;
+    float lo = 0.0f, hi = 0.0f;
+    int k;
+
+    if (!s)
+        return;
+    menu_scene_signal(m, EZS_SIG_COUNTDOWN, (float)countdown);
+    menu_scene_signal(m, EZS_SIG_LEAVING, picked ? 1.0f : 0.0f);
+    menu_scene_signal(m, EZS_SIG_MENU_PAGES, 2.0f);
+    menu_scene_signal(m, EZS_SIG_CREDIT_SHOWN, 1.0f);
+    menu_scene_signal(m, EZS_SIG_MODE, (float)ez2_mode_from_name(mode_name));
+    menu_scene_signal(m, EZS_SIG_SEATED, 1.0f);
+    menu_scene_signal(m, EZS_SIG_P2 + EZS_SIG_SEATED, g_p2_join ? 1.0f : 0.0f);
+    menu_scene_signal(m, EZS_SIG_TIER, (float)st->tier);
+    menu_scene_signal(m, EZS_SIG_CATEGORY, (float)st->cat);
+    menu_scene_signal(m, EZS_SIG_OPTION_PAGE, (float)st->opt_page);
+    menu_scene_signal(m, EZS_SIG_STYLE, (float)g_mix_style);
+    menu_scene_signal(m, EZS_SIG_RANK_SHOWN, st->rank_on ? 1.0f : 0.0f);
+    menu_scene_signal(m, EZS_SIG_STAGE, (float)stage);
+    menu_scene_signal(m, EZS_SIG_ROUNDS, (float)rounds);
+    menu_scene_signal(m, EZS_SIG_NOTE_ORDER, (float)st->order);
+    menu_scene_signal(m, EZS_SIG_NOTE_SKIN, (float)st->opt_a4);
+    menu_scene_signal(m, EZS_SIG_FADER, (float)st->opt_c8);
+    menu_scene_signal(m, EZS_SIG_PANEL, (float)st->opt_ee4);
+    menu_scene_signal(m, EZS_SIG_BGA_OPTION, (float)st->opt_bga);
+    menu_scene_signal(m, EZS_SIG_AUTO, (float)st->opt_auto);
+    if (cur) {
+        for (k = 0; k < EZ2_SONGDB_STEPS; k++)
+            if (cur->steps[k].level > 0) {
+                lo = cur->steps[k].a;
+                hi = cur->steps[k].b;
+                break;
+            }
+        menu_scene_signal(m, EZS_SIG_BPM, hi);
+        menu_scene_signal(m, EZS_SIG_BPM_LOW, lo);
+        menu_scene_signal(m, EZS_SIG_SONG_VERSION, (float)cur->kind);
+        menu_scene_signal(m, EZS_SIG_LEVEL,
+                          st->tier >= 0 && st->tier < EZ2_SONGDB_STEPS
+                              ? (float)cur->steps[st->tier].level : 0.0f);
+    }
+    if (ez2_scene_wants_image(s, "disc"))
+        ez2_scene_image(s, "disc", st->bigdisc);
+
+    /* the name rail's rows, focus at d = 700 */
+    if (ez2_scene_wants_list(s, "Wheel")) {
+        EzsItem items[40];
+        int slot, n = 0, nslots = ez2_select_rail_slots(w);
+
+        for (slot = 0; slot < nslots && n < 40; slot++) {
+            ez2_select_rail r;
+            const ez2_song_entry *e;
+
+            if (!ez2_select_rail_place(w, slot, &r) || r.entry < 0 || r.entry >= db->count)
+                continue;
+            e = &db->entries[r.entry];
+            memset(&items[n], 0, sizeof items[n]);
+            /* the rail's own distance (the ring wrapped), 700 the focus */
+            items[n].offset = (r.d - 700.0f) / 100.0f;
+            items[n].index = r.entry;
+            items[n].value[0] = st->tier >= 0 && st->tier < EZ2_SONGDB_STEPS
+                                    ? (float)e->steps[st->tier].level : 0.0f;
+            items[n].value[1] = (float)e->kind;
+            /* the classic rail's own place and fade for the row: the plate's
+             * top (by its title's height, as the rail draws it), and its
+             * brightness 0..255 */
+            {
+                SelectRowTex *row = select_row_find(st, r.entry);
+                int tw = 0, th = 32;
+
+                if (row && row->title)
+                    ezTextureSize(row->title, &tw, &th);
+                items[n].value[2] = r.y + (float)th * 0.5f + EZ2_SELECT_RAIL_DY + 0.5f;
+            }
+            items[n].value[3] = (float)(r.bright < 0 ? 0 : r.bright);
+            n++;
+        }
+        ez2_scene_list(s, "Wheel", items, n);
+        for (k = 0; k < n; k++) {
+            const ez2_song_entry *e = &db->entries[items[k].index];
+            char rel[160], slotname[48];
+            const char *title = 0;
+            SelectRowTex *row = select_row_find(st, items[k].index);
+
+            snprintf(rel, sizeof rel, "system/songname/%s.abm", e->key);
+            title = ez2_textspec_words(rel);
+            ez2_scene_item_word(s, "Wheel", k, "title", title ? title : e->name);
+            ez2_scene_item_word(s, "Wheel", k, "key", e->key);
+            snprintf(slotname, sizeof slotname, "Wheel.%d", items[k].index);
+            if (row && row->title && ez2_scene_wants_image(s, slotname))
+                ez2_scene_image(s, slotname, row->title);
+        }
+    }
+    if (ez2_scene_wants_list(s, "Categories")) {
+        EzsItem items[EZ2_SONGDB_GROUPS];
+        int i, n = 0;
+        float ring = (float)(st->ncat > 0 ? st->ncat : 1) * 100.0f;
+
+        cat_art_load(st);
+        for (i = 0; i < st->ncat && n < EZ2_SONGDB_GROUPS; i++) {
+            float pos = (float)i * 100.0f - st->strip_scroll;
+
+            if (pos > ring / 2) pos -= ring;
+            if (-ring / 2 > pos) pos += ring;
+            memset(&items[n], 0, sizeof items[n]);
+            items[n].offset = pos / 100.0f;
+            items[n].index = i;
+            items[n].value[0] = i == st->cat ? 1.0f : 0.0f;
+            n++;
+        }
+        ez2_scene_list(s, "Categories", items, n);
+        for (i = 0; i < n; i++) {
+            char slotname[48];
+
+            snprintf(slotname, sizeof slotname, "Categories.%d", items[i].index);
+            if (st->catart[items[i].index] && ez2_scene_wants_image(s, slotname))
+                ez2_scene_image(s, slotname, st->catart[items[i].index]);
+        }
+    }
+    if (cur && ez2_scene_wants_list(s, "Tiers")) {
+        EzsItem items[4];
+
+        for (k = 0; k < 4; k++) {
+            int c, has = 0;
+
+            for (c = 0; c < st->chart_count; c++)
+                if (st->charts[c].tier == k)
+                    has = 1;
+            /* four fixed columns: offset the column, value 2 the cursor's */
+            memset(&items[k], 0, sizeof items[k]);
+            items[k].offset = (float)k;
+            items[k].index = k;
+            items[k].value[0] = (float)cur->steps[k].level;
+            items[k].value[1] = (float)has;
+            items[k].value[2] = k == st->tier ? 1.0f : 0.0f;
+        }
+        ez2_scene_list(s, "Tiers", items, 4);
+    }
+    if (ez2_scene_wants_list(s, "Ranking")) {
+        EzsItem items[5];
+
+        for (k = 0; k < 5; k++) {
+            memset(&items[k], 0, sizeof items[k]);
+            items[k].offset = (float)k;
+            items[k].index = k;
+            items[k].value[0] = (float)st->ranktab.score[k];
+            items[k].value[1] = (float)(k + 1);
+        }
+        ez2_scene_list(s, "Ranking", items, 5);
+        for (k = 0; k < 5; k++)
+            ez2_scene_item_word(s, "Ranking", k, "name", st->ranktab.name[k]);
+    }
+}
+
 int run_select(ez2_songdb *db, const ez2_songdb *full,
                       const char *root,
                       const char *mode_name, SelectState *st,
@@ -2620,10 +2798,11 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
     g_screen = "select"; trace_screen();
     /* A theme's scene behind the song select (SCENE-RENDERER.md step 4),
      * in place of the backdrop clip; it hears the wheel. */
-    menu_scene *msc = menu_scene_open(g_spec, "background");
+    menu_scene *msc = menu_skin_open(g_spec);
     int msc_cur = -1, msc_phase = 0, msc_picked = 0;
+    int msc_tier = -1, msc_style = -1, msc_opt = -1, msc_optsum = -1;
     lights_off();
-    int frames = 0, picked = 0;
+    int frames = 0, picked = 0, skinned = 0;
     /* CV2Mix differs from every other mode on this screen in three ways -
      * its music, its confirm, and its panel. See the three blocks below. */
     const int cv2m = (ez2_mode_from_name(mode_name) == EZ2_MODE_CV2);
@@ -3029,6 +3208,25 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                 menu_scene_event(msc, EZS_HIT_MENU_DECIDE);
             else if (phase < msc_phase && !picked)
                 menu_scene_event(msc, EZS_HIT_MENU_BACK);
+            {
+                int optsum = st->order * 1000000 + st->opt_a4 * 10000 + st->opt_c8 * 1000 +
+                             st->opt_ee4 * 100 + st->opt_bga * 10 + st->opt_auto;
+
+                if (msc_tier >= 0 && st->tier != msc_tier)
+                    menu_scene_event(msc, EZS_HIT_TIER_MOVE);
+                if (msc_style >= 0 && g_mix_style != msc_style)
+                    menu_scene_event(msc, EZS_HIT_STYLE_CHANGE);
+                if (msc_opt >= 0 && st->opt_page != msc_opt)
+                    menu_scene_event(msc, EZS_HIT_OPTION_TAB);
+                if (msc_optsum >= 0 && optsum != msc_optsum)
+                    menu_scene_event(msc, EZS_HIT_OPTION_STEP);
+                msc_tier = st->tier;
+                msc_style = g_mix_style;
+                msc_opt = st->opt_page;
+                msc_optsum = optsum;
+            }
+            select_scene_feed(msc, st, db, &wheel, mode_name,
+                              (phase == 1 && expired) ? sub : secs, picked, stage, rounds);
             msc_cur = wheel.cursor;
             msc_phase = phase;
             msc_picked = picked;
@@ -3050,7 +3248,8 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         }
         ezBeginFrame();
         fill_screen(0xff101018);
-        if (!menu_scene_draw(msc)) {
+        skinned = menu_skin_draw(msc);
+        if (!skinned && !menu_scene_draw(msc)) {
             /* The backdrop, and only the backdrop, takes the canvas. */
             ezPushAnchor(g_bg_anchor);
             if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
@@ -3080,7 +3279,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     secs--;
                     subsec = 0;
                     if (secs < 10 && !expired)
-                        timecount_play(root);
+                        timecount_play(root), menu_scene_event(msc, EZS_HIT_TICK);
                 }
                 if (secs <= 0) {
                     expired = 1;
@@ -3107,7 +3306,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     secs--;
                     subsec = 0;
                     if (secs < 6)
-                        timecount_play(root);
+                        timecount_play(root), menu_scene_event(msc, EZS_HIT_TICK);
                 }
                 if (secs <= 0) {
                     secs = 0;
@@ -3118,7 +3317,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     sub--;
                     subsec = 0;
                     if (sub < 6)
-                        timecount_play(root);
+                        timecount_play(root), menu_scene_event(msc, EZS_HIT_TICK);
                 }
                 if (sub <= 0) {
                     sub = 0;
@@ -3160,6 +3359,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
          * and sat at rest on the port. */
         if (fd.leave_at >= 0)
             st->rank_on = 0;
+        if (!skinned) {
         draw_select(db, st, &wheel, mode_name, stage, rounds,
                     layout, phase, root, frames);
         if (cv2m)
@@ -3167,7 +3367,8 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         else
             timefont_draw((phase == 1 && expired) ? sub : secs);
         credit_plate_draw(root);
-        if (layout) {
+        }
+        if (layout && !skinned) {
             if (seat_p1 && ez2_bga_clip_frames(seat_p1) > 0)
                 ez2_bga_clip_draw(seat_p1, frames % ez2_bga_clip_period(seat_p1));
             if (g_p2_join) {
@@ -3187,7 +3388,8 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
          * to black and came back: the "transition plays twice" the owner
          * saw (2026-09-03). */
         if (outro && outro_frame < ez2_bga_clip_frames(outro)) {
-            ez2_bga_clip_draw(outro, outro_frame);
+            if (!skinned)
+                ez2_bga_clip_draw(outro, outro_frame);
             outro_frame++;
         }
         ezEndFrame();
@@ -3410,6 +3612,9 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     if (moved_tier >= 0) {
                         EzSound *v = moved_tier ? snd_level : snd_nolevel;
 
+                        if (!moved_tier)
+                            menu_scene_event(msc, EZS_HIT_TIER_REFUSED);
+
                         if (v) {
                             ezSoundStop(v);
                             ezSoundPlay(v, 0);
@@ -3613,6 +3818,9 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     break;
                 {
                     EzSound *v = k ? snd_level : snd_nolevel;
+
+                    if (!k)
+                        menu_scene_event(msc, EZS_HIT_TIER_REFUSED);
 
                     if (v) {
                         ezSoundStop(v);
