@@ -630,6 +630,45 @@ static void bga_draw_layout(ez2_bga *bga, double at)
     }
 }
 
+static int track_for_lane(int lane);
+
+/* THE PRESS BEAMS' LEVELS for a skin: each lane's beam 0..1 as the classic
+ * skin grows and shrinks it from the .pvi's own speeds, lanes across the
+ * field from the left (EZS_SIG_BEAM_1). A skinned stage draws no classic
+ * field, so nothing else ticks the classic skins: `tick` does it here. */
+static void scene_beams(ez2_scene *s, int lane_count, double now_ms, const int *lane_down,
+                        int players, int tick)
+{
+    int pl;
+
+    for (pl = 0; pl < players && pl < EZ2_PLAYERS; pl++) {
+        ez2_skin *sk = g_skin_p[pl];
+        int down_pl[EZ2_MAX_LANES], L, k, n, lanes = lane_count;
+        const int *down = lane_down;
+        float lv[EZS_SIG_LANES];
+
+        if (!sk)
+            continue;
+        if (players > 1) {
+            /* the field's own lanes, by its tracks (draw_playfield's rule) */
+            memset(down_pl, 0, sizeof down_pl);
+            lanes = 0;
+            for (L = 0; L < lane_count && L < EZ2_MAX_LANES; L++) {
+                if ((int)g_lane_player[L] != pl)
+                    continue;
+                down_pl[track_for_lane(L)] = lane_down ? lane_down[L] : 0;
+                lanes++;
+            }
+            down = down_pl;
+        }
+        if (tick)
+            ez2_skin_tick(sk, now_ms, down, lanes);
+        n = ez2_skin_beam_levels(sk, lv, EZS_SIG_LANES);
+        for (k = 0; k < n; k++)
+            ez2_scene_signal(s, (pl ? EZS_SIG_P2 : 0u) + EZS_SIG_BEAM_1 + (unsigned)k, lv[k]);
+    }
+}
+
 /* THE STAGE'S BACKGROUND AS A VIDEO FILE (--bga-out OUT --ffmpeg PATH
  * [--bga-fps N]): EZ2SKIN asks for it to show a recorded play's own BGA
  * behind a skin in its preview. What the classic screen lays out across
@@ -4344,6 +4383,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 scene_feed(scene, &scene_st2, &sc2, total_p2, lane_down, lane_count, 1,
                            disp - LEAD_IN_MS, end_ms - LEAD_IN_MS, stage_failed);
             scene_judged_send(scene);
+            /* the press beams (a skinned stage ticks the classic skins
+             * itself: nothing draws their field) */
+            scene_beams(scene, lane_count, disp, lane_down, duo ? 2 : 1, skin_play);
             /* A4: what else the stage shows - the ready count, the stage's
              * state, the speed and the options in force */
             ez2_scene_signal(scene, EZS_SIG_READY, counting ? 1.0f : 0.0f);

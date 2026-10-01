@@ -252,6 +252,13 @@ enum {
     EZS_SIG_NOTES        = 133,     /* the chart's notes */
     EZS_SIG_FULL_COMBO   = 134      /* 1 for an all-combo */
 };
+/* A PLAYER'S PRESS BEAMS, the third block of player values (player two at
+ * id + EZS_SIG_P2): each lane's beam, 0..1 of its MaxHeight, lanes in their
+ * order across the field from the left - the .pvi's own grow and shrink
+ * (scene/skin.c), so a skin's beam rises and falls as the classic one. */
+enum {
+    EZS_SIG_BEAM_1       = 192      /* .. EZS_SIG_BEAM_1 + 9 */
+};
 enum {
     EZS_HIT_COIN        = 35,       /* a coin landed */
     EZS_HIT_SECRET      = 36,       /* a hidden code was entered */

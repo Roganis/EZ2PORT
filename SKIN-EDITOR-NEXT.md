@@ -21,7 +21,7 @@ S1-S4, P1-P4):
 | phase | state |
 |---|---|
 | F. authoring without the game | DONE 2026-10-01 - F1-F4 below |
-| G. the play-field import, complete | DONE 2026-10-01 - G1-G9 (G3: the beam's shrink after a release is not modelled) |
+| G. the play-field import, complete | DONE 2026-10-01 - G1-G9 (G3's beams rise and fall as the classic's since follow-up 3) |
 | H. the `.pvi` sections the port does not draw yet | PARKED (owner N1: no chart the port plays uses them) |
 | I. the ranking board with two players | DROPPED - the board never runs for two players (below) |
 | J. trial and release | J1, J3, J5 DONE; J2 under wine (below), the cabinet still to do; J4 waits for a format change |
