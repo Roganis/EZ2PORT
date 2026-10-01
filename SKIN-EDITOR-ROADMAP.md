@@ -3,6 +3,7 @@
 Where SCENE-RENDERER.md (steps 1-5, done) leaves off: from scenes BEHIND
 the port's screens to SKINS that ARE the screens, authored end to end in
 EZ2SKIN. Written 2026-09-30 from the owner's answers the same day.
+What comes after A-E is SKIN-EDITOR-NEXT.md.
 
 ## Status (kept current as phases land)
 
