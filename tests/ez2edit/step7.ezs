@@ -3,6 +3,7 @@
 # the picture and dragged; nudged with the arrows (Shift for 10); x typed;
 # re-pointed from the file picker; anchored; reset - the theme's copy of
 # the manifest then gone. The original shot below the themed one.
+needs root
 frames 3
 screen title
 frames 3

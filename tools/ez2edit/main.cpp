@@ -432,6 +432,13 @@ int main(int argc, char **argv)
     }
 
     ez2_project_resolve(&g_proj, root_arg, theme_arg);
+    /* a script that plays the game's screens has nothing to run without the
+     * game: ctest skips it rather than failing every check (EZ2_ROOT) */
+    if (script_active() && script_needs_root() && !g_proj.root[0] &&
+        getenv("EZ2_SKIP_IF_ABSENT")) {
+        printf("ez2edit: SKIP - the script needs the game's files (no game root; EZ2_ROOT)\n");
+        return 77;
+    }
 
     /* the window's close button asks (unsaved clips), it does not quit:
      * without this SDL turns the last window's close into a quit, which

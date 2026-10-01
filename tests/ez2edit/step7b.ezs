@@ -6,6 +6,7 @@
 # itself or is replayed to the frame - and the move lands in the theme's
 # manifest. A second screen, then back: a session stopped and started
 # again. Played, a drag lands without a restart: the screen re-lays itself.
+needs root
 frames 3
 screen title
 frames 3

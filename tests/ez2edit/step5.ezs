@@ -3,6 +3,7 @@
 # row takes the theme badge - rows selected by click, Ctrl-click and
 # Shift-click, the selection exported and reset together (Q7): a reset
 # leaves a file an open tab is editing alone, and takes it once closed.
+needs root
 frames 5
 spot tree-search
 click

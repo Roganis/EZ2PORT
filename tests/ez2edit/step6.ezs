@@ -5,6 +5,7 @@
 # a sound auditioned, exported as WAV, imported, reset; a movie made from
 # pictures, reset; a selection's PNGs as a zip, imported from the tree.
 # Everything is written into the scratch theme and beside it.
+needs root
 frames 3
 
 # ---- a texture
