@@ -574,6 +574,58 @@ words are `{item.<name>}`; a picture is the slot `<stream>.<index>`.
 field's live streams (`Notes`, `Lanes`, `Beams`, `Bursts`, `Measure
 lines`, `Scratch notes` ..) are EZ2SKIN's crates/ez_game/src/field.rs.
 
+### 2.10 The way between screens   [LANDED 2026-10-01 - tools/ez2play/transition.c, EZ2SKIN]
+
+Every screen fades through one place, `draw_fade`: in from black when it
+opens, out to black when it leaves, the clip screens' phases between. A
+theme may draw those fades with a scene - **demoscene transitions**
+between the screens:
+
+    ; themes/<theme>/screens/transition.ini - one scene for every screen
+    [scene.transition]
+    path = scenes/transition.ez2pack
+
+The scene is an EZ2SKIN project made "the way between screens" (its
+`screen_transitions`; the editor's 🌗 Between screens page). Its own
+picture is **the gap**: a screen going out burns, twists, melts ... into
+it, and the next screen comes in out of it. Each frame of a fade the
+port copies the frame drawn so far (`ezCanvasGrab`), hands it over as the
+picture slot `screen`, and tells the scene the screen's name (`g_screen`),
+how much of the gap shows and whether the screen is leaving; the scene
+also hears that as the values `Transition` and `Transition out` and the
+word `{screen}`. What the screen draws after its fade (the credit plate
+on some screens) stays on top, as over the black.
+
+* **The kinds** (EZ2SKIN's `TransitionKind`, also a timeline clip's):
+  the plain Crossfade, Wipe, Iris, Flash, Glitch, and the demoscene's -
+  Plasma burn (a plasma's contour sweeping through, its edge glowing in
+  the transition's colour), Raster bars (copper bars rolling down, each
+  opening rows of the next picture), Twirl (a vortex), Rotozoom (tiled,
+  spun and zoomed away), Sine wobble (the rows sway as a sine scroller),
+  Melt (columns running down), Checkerboard (tiles turning over in a
+  diagonal wave), Mosaic. Each has an angle, a colour and a detail where
+  it uses them. The project gives a way out and a way in for every
+  screen, and rules for screens with their own (`title` goes out in a
+  twirl, `play` comes in through bars ...).
+* **The game keeps its timing** (rule 1): the fade's level is the game's,
+  frame by frame - a screen leaves after its ten frames and comes in over
+  its own fade-in, exactly as before. One addition, presentation only: a
+  screen that opens fully lit (the title) right after one went out into
+  the gap comes in out of it over the usual fade-in (12 frames); its
+  logic and input run from its first frame.
+* **When.** With theme scenes on (`Scenes = on`, `--scenes on`,
+  `EZ2_SCENES=1`), never in faithful mode, never on the test menu. A
+  library without screen transitions (older than format 4), or a scene
+  that fails, leaves the black fades.
+* **Authoring.** EZ2SKIN: Start a skin → Screen "Between screens" (the
+  bundled `transition-demo` is an old-school intro: Copper Heaven as the
+  gap), or 🌗 Between screens on any project. Its preview plays a screen
+  going out and coming in, six times slower than the game or one moment
+  by hand; the screen is the picture slot `screen` (a stand-in, or a
+  shot of the game). Ctrl+S saves it into the theme with the role
+  `transition`; the MCP's `save_to_theme` takes `screen: "transition"`
+  and `render_frame`'s `game.transition` previews one moment.
+
 ## 3. What else the port's own tools make interesting
 
 * **A skin editor.** `.pvi` is already parsed (`ez2/pvi.c`, `scene/skin.c`);

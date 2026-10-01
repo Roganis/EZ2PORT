@@ -188,6 +188,78 @@ static void test_hook(void)
     ezPlatformSetQuitKeys(1, 1);
 }
 
+/* ---- the grab (the way between screens, tools/ez2play/transition.c) ---- */
+
+static void window_pass(void);
+
+/* `got` (RGBA rows from ezCanvasTargetPixels) as the grab's own rows: that
+ * reader turns a bottom-up target over, and a grab is always top-down */
+static int grab_matches(const unsigned char *got, int gw, int gh, SDL_Surface *shot,
+                        const char *what)
+{
+    int y, x, diff = 0;
+
+    if (!got || !shot || gw != shot->w || gh != shot->h) {
+        printf("      %s: %dx%d against %dx%d\n", what, gw, gh, shot ? shot->w : 0,
+               shot ? shot->h : 0);
+        return 0;
+    }
+    for (y = 0; y < gh; y++) {
+        int row = ezCanvasTargetTopDown() ? y : gh - 1 - y;
+        const unsigned char *g = got + (size_t)row * (size_t)gw * 4;
+        const unsigned char *p = (const unsigned char *)shot->pixels + (size_t)y * shot->pitch;
+        for (x = 0; x < gw; x++)
+            if (g[x * 4] != p[x * 4] || g[x * 4 + 1] != p[x * 4 + 1] || g[x * 4 + 2] != p[x * 4 + 2])
+                diff++;
+    }
+    if (diff)
+        printf("      %s: %d pixels differ\n", what, diff);
+    return diff == 0;
+}
+
+static void test_grab(const char *dir)
+{
+    EzCanvasTarget *g = ezCanvasTargetNew(), *t = ezCanvasTargetNew();
+    SDL_Surface *shot;
+    unsigned char *got;
+    int gw = 0, gh = 0;
+
+    /* the window: a red band along the top, a blue one along the bottom */
+    window_pass();
+    ezFillRect(0, 0, 640, 12, 0xffff0000);
+    ezFillRect(0, 468, 640, 12, 0xff0000ff);
+    check(ezCanvasGrab(g, &gw, &gh) && gw == 640 && gh == 480,
+          "the grab copies the window's 640x480 so far");
+    shot = shoot(dir, "grab_win");
+    got = ezCanvasTargetPixels(g, &gw, &gh);
+    check(grab_matches(got, gw, gh, shot, "window grab"),
+          "the grab is the window's picture, its first row the top");
+    free(got);
+    SDL_DestroySurface(shot);
+    /* drawing on after the grab draws on the window, as before it */
+    ezFillRect(0, 200, 640, 20, 0xff00ff00);
+    shot = shoot(dir, "grab_after");
+    check(shot && ((const unsigned char *)shot->pixels + (size_t)210 * shot->pitch)[1] == 0xff,
+          "the window still takes the draws after a grab");
+    SDL_DestroySurface(shot);
+
+    /* inside a target pass (the editor's live screen): the target's picture */
+    check(ezCanvasTargetBegin(t, 640, 480), "a target opens for the grab");
+    scene();
+    ezFillRect(0, 0, 640, 12, 0xffff0000);
+    check(ezCanvasGrab(g, &gw, &gh), "the grab copies an open target");
+    check(!ezCanvasGrab(t, 0, 0), "a target never grabs into itself");
+    shot = shoot(dir, "grab_tgt");
+    ezCanvasTargetEnd();
+    got = ezCanvasTargetPixels(g, &gw, &gh);
+    check(grab_matches(got, gw, gh, shot, "target grab"),
+          "the grab of a target is its picture, its first row the top");
+    free(got);
+    SDL_DestroySurface(shot);
+    ezCanvasTargetFree(g);
+    ezCanvasTargetFree(t);
+}
+
 /* ---- P2 ----------------------------------------------------------------- */
 
 static void window_pass(void)
@@ -247,6 +319,8 @@ int main(void)
     check(same(win1, win2, "window before vs after a target"),
           "a target pass leaks no viewport, clip or framebuffer");
 
+    test_grab(dir);
+
     /* Twice the size: the scissor and the viewport scale with the target.
      * The reference is a window CREATED at 1280x960 - SDL's offscreen driver
      * reports a resized window's new size but keeps its GL surface at the
@@ -286,9 +360,10 @@ int main(void)
     SDL_DestroySurface(win2);
     ezPlatformShutdown();
     {
-        static const char *const shots[] = { "win1", "tgt1", "win2", "win2x", "tgt2x" };
+        static const char *const shots[] = { "win1", "tgt1", "win2", "win2x", "tgt2x",
+                                             "grab_win", "grab_after", "grab_tgt" };
         char path[1100];
-        for (i = 0; i < 5; i++) {
+        for (i = 0; i < 8; i++) {
             snprintf(path, sizeof path, "%s/%s.bmp", dir, shots[i]);
             SDL_RemovePath(path);
         }

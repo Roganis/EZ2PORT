@@ -599,6 +599,7 @@ typedef struct {
     unsigned        disccur_frame;
 } SelectState;
 #define FADE_OUT_FRAMES 10
+#define FADE_IN_FRAMES  12
 
 /* The screens' limits and thresholds, from the ctors and handlers named
  * above. TT_NONE is a screen the original never reads the total on. */
@@ -813,6 +814,12 @@ void credit_plate_set_y(float y);     /* 0 = the usual 440; catch: 669 */
 void credit_pump(const EzInputEvent *ev, int nev);
 int read_bookkeeping_coins(const char *root);
 void draw_fade(int level);
+/* transition.c - THE WAY BETWEEN SCREENS: a theme's [scene.transition]
+ * draws the game's fades (MODDING.md 2.10). _screen at every screen's
+ * start (trace_screen) finds the theme's scene; _fade is draw_fade's
+ * first step, 1 when the scene drew the fade. */
+void transition_screen(void);
+int  transition_fade(int level);
 void fade_reset(Fade *f);
 void fade_leave(Fade *f, int frame);
 int fade_gone(const Fade *f, int frame);

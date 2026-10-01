@@ -1088,10 +1088,10 @@ int ezCanvasTargetTopDown(void)
     return g_target_flip;
 }
 
-int ezCanvasTargetBegin(EzCanvasTarget *t, int w, int h)
+/* The target's texture and framebuffer at w x h (made, or made again at a
+ * new size), its framebuffer left bound. 0 when GL refuses it. */
+static int target_storage(EzCanvasTarget *t, int w, int h)
 {
-    if (!t || g_target || !g_ctx || w <= 0 || h <= 0)
-        return 0;
     if (!t->fbo || t->w != w || t->h != h) {
         if (!t->tex)
             glGenTextures(1, &t->tex);
@@ -1116,6 +1116,15 @@ int ezCanvasTargetBegin(EzCanvasTarget *t, int w, int h)
     } else {
         glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
     }
+    return 1;
+}
+
+int ezCanvasTargetBegin(EzCanvasTarget *t, int w, int h)
+{
+    if (!t || g_target || !g_ctx || w <= 0 || h <= 0)
+        return 0;
+    if (!target_storage(t, w, h))
+        return 0;
     g_target = t;
     g_target_open = 1;
     if (g_target_flip) {
@@ -1132,6 +1141,37 @@ int ezCanvasTargetBegin(EzCanvasTarget *t, int w, int h)
     clip_apply();
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
+    return 1;
+}
+
+int ezCanvasGrab(EzCanvasTarget *t, int *w_out, int *h_out)
+{
+    GLint prev = 0;
+    GLuint src;
+    int x = g_out_x, y = g_out_y, w = g_out_w, h = g_out_h, flip;
+
+    if (!t || t == g_target || !g_ctx || w <= 0 || h <= 0)
+        return 0;
+    src = g_target ? g_target->fbo : 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev);
+    if (!target_storage(t, w, h)) {
+        glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prev);
+        return 0;
+    }
+    /* The window's rows (and an unflipped target's) run bottom-up: the
+     * blit turns them over, so the copy's first row is the canvas's top. */
+    flip = !(g_target && g_target_flip);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, src);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, t->fbo);
+    glDisable(GL_SCISSOR_TEST);
+    glBlitFramebuffer(x, y, x + w, y + h, 0, flip ? h : 0, w, flip ? 0 : h,
+                      GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prev);
+    clip_apply();
+    if (w_out)
+        *w_out = w;
+    if (h_out)
+        *h_out = h;
     return 1;
 }
 

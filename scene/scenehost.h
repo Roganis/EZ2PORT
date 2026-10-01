@@ -76,6 +76,15 @@ void ez2_scene_image_live(ez2_scene *s, const char *slot, struct EzTexture *t);
 /* The same from a bare GL_RGBA8 texture (a canvas target's), w x h. */
 void ez2_scene_image_gl(ez2_scene *s, const char *slot, unsigned int gl, int w, int h);
 
+/* THE WAY BETWEEN SCREENS: a game screen in a transition, for a scene
+ * that is the theme's [scene.transition] - the screen's name, how much of
+ * the scene's own picture (the gap) shows, 0..1 (below 0: none, the scene
+ * draws as itself), and whether it is going out. Its picture is the slot
+ * "screen" (ez2_scene_image_gl). Ignored by an older library: _has_ says
+ * whether the loaded one takes it (0 before any library came up). */
+void ez2_scene_transition(ez2_scene *s, const char *screen, float gap, int leaving);
+int  ez2_scene_has_transition_api(void);
+
 /* A list's entries this frame (SKIN-EDITOR-ROADMAP.md A3) and an entry's
  * words; _wants_list says whether the scene draws the stream (always 1
  * while recording, so a run keeps its lists). */
