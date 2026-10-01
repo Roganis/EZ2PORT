@@ -22,7 +22,6 @@
 #include "../../ez2/ttf.h"
 
 #include <stdlib.h>
-#include <sys/stat.h>
 
 /* The family a mode's variant paths are picked by: cv2, catch, radio or
  * the default. */
@@ -71,7 +70,7 @@ static struct {
     ez2_screen_spec *spec;
     char  file[64];
     char  root[1024];
-    struct { char f[1024]; long m; } w[8];
+    struct { char f[1024]; unsigned long long m; } w[8];
     int   nw;
     RegEntry reg[REG_MAX];
     int   nreg;
@@ -80,20 +79,35 @@ static struct {
 } g_act;
 
 /* the files the last screen_spec_for read, in order */
-static struct { char f[1024]; long m; } g_read[8];
+static struct { char f[1024]; unsigned long long m; } g_read[8];
 static int g_nread;
 
-static long mtime_of(const char *file)
+/* A watched file's stamp: a hash of its bytes, 0 when it cannot be read.
+ * NOT its mtime: stat gives whole seconds, so a manifest saved twice inside
+ * one second (the editor's drag right after another write, a script) kept
+ * its stamp and the running screen never re-laid itself - ez2edit_step7b's
+ * flaky `live-relays`. A manifest is a few KB, read twice a second. */
+static unsigned long long file_stamp(const char *file)
 {
-    struct stat st;
-    return stat(file, &st) == 0 ? (long)st.st_mtime : 0;
+    FILE *f = fopen(file, "rb");
+    unsigned long long h = 1469598103934665603ULL;     /* FNV-1a */
+    int c;
+
+    if (!f)
+        return 0;
+    while ((c = getc(f)) != EOF) {
+        h ^= (unsigned char)c;
+        h *= 1099511628211ULL;
+    }
+    fclose(f);
+    return h ? h : 1;
 }
 
 static void note_read(const char *path)
 {
     if (g_nread < 8) {
         snprintf(g_read[g_nread].f, sizeof g_read[0].f, "%s", path);
-        g_read[g_nread].m = mtime_of(path);
+        g_read[g_nread].m = file_stamp(path);
         g_nread++;
     }
 }
@@ -442,7 +456,7 @@ void screen_spec_tick(void)
     if (++g_act.frame % 30)
         return;
     for (i = 0; i < g_act.nw; i++) {
-        long m = mtime_of(g_act.w[i].f);
+        unsigned long long m = file_stamp(g_act.w[i].f);
         if (m != 0 && m != g_act.w[i].m) {
             g_act.w[i].m = m;
             moved = 1;
