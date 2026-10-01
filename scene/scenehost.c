@@ -90,6 +90,7 @@ struct ez2_scene {
      * written as one line when it draws. */
     FILE      *rec;                         /* g_rec, shared */
     double     rec_field_t;
+    double     rec_line_t, rec_dt;          /* the last line written, the ms since */
     char       rec_screen[32];              /* written on the first line */
     int        rec_new;
     char      *rbuf;                        /* the line being built */
@@ -265,9 +266,20 @@ static void rec_flush(ez2_scene *s, const EzsClock *ck)
     unsigned i;
     int k, first;
 
+    /* AT MOST 60 LINES A SECOND. The port draws uncapped (hundreds of
+     * frames a second with no vsync to wait on), and a line a frame made a
+     * stage's recording 4 MB. A frame inside the 60 Hz step is folded into
+     * the next line: values and words as last set, hits and judged notes
+     * kept in order, its dt added. A new screen is written at once. */
+    s->rec_dt += ck->dt_ms;
+    if (!s->rec_new && now - s->rec_line_t < 1000.0 / 60.0 - 0.5 &&
+        s->njh + 32 < REC_EVENTS && s->nrj + 32 < REC_EVENTS)
+        return;
+    s->rec_line_t = now;
     s->rlen = 0;
     rec_put(s, "{\"t\":%.1f,\"ms\":%.1f,\"b\":%.4f,\"bpm\":%.2f,\"dt\":%.2f",
-            now - g_rec_t0, ck->song_ms, ck->beat, ck->bpm, ck->dt_ms);
+            now - g_rec_t0, ck->song_ms, ck->beat, ck->bpm, s->rec_dt);
+    s->rec_dt = 0.0;
     if (s->rec_new) {
         rec_put(s, ",\"new\":");
         rec_string(s, s->rec_screen);
@@ -381,6 +393,7 @@ void ez2_scene_record(ez2_scene *s, const char *path, const char *screen)
     }
     s->rec = g_rec;
     s->rec_field_t = -1e9;
+    s->rec_line_t = -1e9;
     s->rec_new = 1;
     snprintf(s->rec_screen, sizeof s->rec_screen, "%s", screen && screen[0] ? screen : "screen");
 }
@@ -939,8 +952,18 @@ void ez2_scene_list(ez2_scene *s, const char *stream, const EzsItem *items, int 
 {
     if (!s || !stream)
         return;
-    if (s->rec && s->nrlist < REC_LISTS) {
-        int k = s->nrlist++;
+    if (s->rec) {
+        int k;
+
+        /* a list sent again before the line is written replaces its copy */
+        for (k = 0; k < s->nrlist; k++)
+            if (strcmp(s->rlist[k].stream, stream) == 0)
+                break;
+        if (k == s->nrlist) {
+            if (s->nrlist >= REC_LISTS)
+                goto send;
+            s->nrlist++;
+        }
 
         snprintf(s->rlist[k].stream, sizeof s->rlist[k].stream, "%s", stream);
         s->rlist[k].n = n < REC_ITEMS ? (n > 0 ? n : 0) : REC_ITEMS;
@@ -948,6 +971,7 @@ void ez2_scene_list(ez2_scene *s, const char *stream, const EzsItem *items, int 
             memcpy(s->rlist[k].item, items, (size_t)s->rlist[k].n * sizeof *items);
         memset(s->rlist[k].nword, 0, sizeof s->rlist[k].nword);
     }
+send:
     if (!s->scene || s->failed || s->level >= LOAD_OFF ||
         g_api->size < (uint32_t)(offsetof(EzsApi, set_list) + sizeof g_api->set_list))
         return;
