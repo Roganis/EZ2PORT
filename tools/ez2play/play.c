@@ -1880,6 +1880,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * this iteration crossed: 0 on most, 1 now and then, never more than a
      * second's worth after a stall. */
     int tick = 0, tick_prev = 0, dticks = 0;
+    /* THE FIRST NOTE NOT YET JUDGED: everything before it is judged, so the
+     * scans that skip judged notes start here, not at the chart's first
+     * note on every pass (PERF-REVIEW.md S2). Only ever moves forward. */
+    int first_live = 0;
     /* And ONE counter that runs from the director's construction, READY
      * hold included: the fade-in below is ordered by the ctor and steps
      * once a frame from the first frame, while `tick` is zero until the
@@ -3882,7 +3886,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 int best = -1;
                 double best_dt = 1e9;
 
-                for (j = 0; j < g_note_count; j++) {
+                while (first_live < g_note_count && g_notes[first_live].judged)
+                    first_live++;
+                for (j = first_live; j < g_note_count; j++) {
                     PlayNote *p = &g_notes[j];
                     double dt, win;
                     if (p->judged || p->lane != lane)
@@ -4040,7 +4046,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         }
 
         /* --- notes that aged out, and auto-play --- */
-        for (j = 0; j < g_note_count; j++) {
+        while (first_live < g_note_count && g_notes[first_live].judged)
+            first_live++;
+        for (j = first_live; j < g_note_count; j++) {
             PlayNote *p = &g_notes[j];
             if (p->judged)
                 continue;
