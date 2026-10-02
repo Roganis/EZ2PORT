@@ -66,6 +66,9 @@ struct ez2_scene {
     char       path[1024];
     long long  mtime, fsize;
     unsigned   reload_tick;
+    /* the theme's words.ini as it was handed over (THEME_WORDS below) */
+    char       wpath[1100];
+    long long  wmtime;
     char       wtext[REC_TEXTS][160];
     unsigned char wtext_set[REC_TEXTS];
     struct { char name[48]; char value[160]; } wword[REC_WORDS];
@@ -422,6 +425,129 @@ ez2_scene *ez2_scene_open_recorder(void)
     return (ez2_scene *)calloc(1, sizeof(ez2_scene));
 }
 
+/* THE THEME'S WORDS (owner, 2026-10-02): one words.ini beside a theme's
+ * theme.ini holds the theme's words for the game's, for every scene of it.
+ * The scene's theme is the first folder above its file holding a
+ * theme.ini; each `from = to` line of its [words] (everywhere) and
+ * [words.<only>] sections goes to the scene as a swap, after the scene's
+ * own word map. Its path and time are kept: a change re-opens the scene,
+ * as a change of the scene's own file does. */
+static long long file_mtime(const char *path)
+{
+    struct stat st;
+
+    return path[0] && stat(path, &st) == 0 ? (long long)st.st_mtime : -1;
+}
+
+static void theme_words_path(const char *spec, char *out, size_t n)
+{
+    char dir[1024], probe[1100];
+    char *cut;
+    int up;
+    struct stat st;
+
+    out[0] = 0;
+    if (strlen(spec) >= sizeof dir)
+        return;
+    snprintf(dir, sizeof dir, "%s", spec);
+    for (up = 0; up < 4; up++) {
+        cut = strrchr(dir, '/');
+        if (!cut || (strrchr(dir, '\\') && strrchr(dir, '\\') > cut))
+            cut = strrchr(dir, '\\');
+        if (!cut)
+            return;
+        *cut = 0;
+        snprintf(probe, sizeof probe, "%s/theme.ini", dir);
+        if (stat(probe, &st) == 0) {
+            snprintf(out, n, "%s/words.ini", dir);
+            return;
+        }
+    }
+}
+
+static int lower_ascii(int c)
+{
+    return c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c;
+}
+
+static int strncasecmp_ascii(const char *a, const char *b, size_t n)
+{
+    for (; n; n--, a++, b++) {
+        int d = lower_ascii((unsigned char)*a) - lower_ascii((unsigned char)*b);
+
+        if (d || !*a)
+            return d;
+    }
+    return 0;
+}
+
+static int strcasecmp_ascii(const char *a, const char *b)
+{
+    return strncasecmp_ascii(a, b, (size_t)-1);
+}
+
+static char *trim(char *t)
+{
+    char *e;
+
+    while (*t == ' ' || *t == '\t')
+        t++;
+    e = t + strlen(t);
+    while (e > t && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r' || e[-1] == '\n'))
+        *--e = 0;
+    return t;
+}
+
+static void theme_words(ez2_scene *s, EzsScene *sc)
+{
+    FILE *f;
+    char line[512], only[256];
+    int inside = 0, n = 0;
+
+    if (!s->wpath[0])
+        return;
+    s->wmtime = file_mtime(s->wpath);
+    if (g_api->size < (uint32_t)(offsetof(EzsApi, add_word_swap) + sizeof g_api->add_word_swap))
+        return;
+    f = fopen(s->wpath, "rb");
+    if (!f)
+        return;
+    only[0] = 0;
+    while (fgets(line, sizeof line, f)) {
+        char *t = trim(line), *eq;
+
+        if (!t[0] || t[0] == ';' || t[0] == '#')
+            continue;
+        if (t[0] == '[') {
+            char *end = strchr(t, ']');
+
+            if (end)
+                *end = 0;
+            t = trim(t + 1);
+            inside = 0;
+            if (strcasecmp_ascii(t, "words") == 0) {
+                inside = 1;
+                only[0] = 0;
+            } else if (strncasecmp_ascii(t, "words.", 6) == 0) {
+                inside = 1;
+                snprintf(only, sizeof only, "%s", trim(t + 6));
+            }
+            continue;
+        }
+        eq = strchr(t, '=');
+        if (!inside || !eq)
+            continue;
+        *eq = 0;
+        if (!trim(t)[0])
+            continue;
+        g_api->add_word_swap(sc, trim(t), trim(eq + 1), only);
+        n++;
+    }
+    fclose(f);
+    if (n)
+        ezLogf("scene: %d of the theme's words from %s\n", n, s->wpath);
+}
+
 ez2_scene *ez2_scene_open(const char *spec, int w, int h)
 {
     ez2_scene *s;
@@ -465,6 +591,8 @@ ez2_scene *ez2_scene_open(const char *spec, int w, int h)
             s->fsize = (long long)st.st_size;
         }
     }
+    theme_words_path(spec, s->wpath, sizeof s->wpath);
+    theme_words(s, sc);
     s->shown = s->tex;
     s->timer = ezGpuTimerNew();
     s->gpu_ms = -1.0;
@@ -548,8 +676,10 @@ static void scene_reload(ez2_scene *s)
 
     if (!s->path[0] || ++s->reload_tick % 30u != 0u)
         return;
-    if (stat(s->path, &st) != 0 || ((long long)st.st_mtime == s->mtime &&
-                                    (long long)st.st_size == s->fsize))
+    if (stat(s->path, &st) != 0)
+        return;
+    if ((long long)st.st_mtime == s->mtime && (long long)st.st_size == s->fsize &&
+        file_mtime(s->wpath) == s->wmtime)
         return;
     s->mtime = (long long)st.st_mtime;
     s->fsize = (long long)st.st_size;
@@ -562,6 +692,7 @@ static void scene_reload(ez2_scene *s)
     }
     g_api->scene_free(s->scene);
     s->scene = sc;
+    theme_words(s, sc);
     s->failed = 0;
     s->level = LOAD_FULL;
     s->settle = 90;
