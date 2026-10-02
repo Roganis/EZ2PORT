@@ -88,12 +88,28 @@ struct EzSound {
     int            playing;
     int            loop;
     float          gain_l, gain_r;
-    /* the scene tracer's (ez2/scenetrace.h): the game path, for the play
-     * event - a channel carries its bound sound's */
-    char           tpath[512];
-    /* the file it was read from, for the inspector's hot reload */
-    char           file[1024];
+    /* Where it sits in g_voices, and in g_active (-1: not there) - so a
+     * free and a stop never search (PERF-REVIEW.md P7, M5). */
+    int            slot;
+    int            active;
+    /* The paths, only on a sound that read a file (a channel has none):
+     * 1.5 KB that every channel used to carry inline, and the mixer walked
+     * across. */
+    struct EzSoundPaths *paths;
 };
+
+struct EzSoundPaths {
+    /* the scene tracer's (ez2/scenetrace.h): the game path, for the play
+     * event */
+    char tpath[512];
+    /* the file it was read from, for the inspector's hot reload */
+    char file[1024];
+};
+
+static const char *tpath_of(const EzSound *s)
+{
+    return s->paths ? s->paths->tpath : "";
+}
 
 static SDL_AudioStream *g_stream;
 /* "AUDIO IS UP", which is not the same as "g_stream exists" any more. The
@@ -106,6 +122,72 @@ static SDL_Mutex       *g_lock;
 static EzSound        **g_voices;
 static int              g_voice_count;
 static int              g_voice_cap;
+/* THE VOICES SOUNDING. The mixer walks only these; a chart registers two
+ * thousand samples and their channels, a frame sounds a few dozen. Room is
+ * reserved as sounds register (never past g_voice_cap), so starting one is
+ * never an allocation. All under g_lock. */
+static EzSound        **g_active;
+static int              g_active_count;
+
+static void activate(EzSound *s)
+{
+    if (s->active < 0) {
+        s->active = g_active_count;
+        g_active[g_active_count++] = s;
+    }
+}
+
+static void deactivate(EzSound *s)
+{
+    if (s->active >= 0) {
+        EzSound *last = g_active[--g_active_count];
+
+        g_active[s->active] = last;
+        last->active = s->active;
+        s->active = -1;
+    }
+}
+
+/* Register `s` (under g_lock): 1 if it fits. The registry and the active
+ * list grow together, here, at load. */
+static int voice_register(EzSound *s)
+{
+    if (g_voice_count == g_voice_cap) {
+        int cap = g_voice_cap ? g_voice_cap * 2 : VOICES_MIN;
+        EzSound **grown = (EzSound **)realloc(g_voices, (size_t)cap * sizeof *grown);
+        EzSound **act;
+
+        if (!grown)
+            return 0;
+        g_voices = grown;
+        act = (EzSound **)realloc(g_active, (size_t)cap * sizeof *act);
+        if (!act)
+            return 0;
+        g_active = act;
+        g_voice_cap = cap;
+    }
+    s->slot = g_voice_count;
+    s->active = -1;
+    g_voices[g_voice_count++] = s;
+    return 1;
+}
+
+static void voice_unregister(EzSound *s)
+{
+    deactivate(s);
+    if (s->slot >= 0 && s->slot < g_voice_count && g_voices[s->slot] == s) {
+        EzSound *last = g_voices[--g_voice_count];
+
+        g_voices[s->slot] = last;
+        last->slot = s->slot;
+    }
+    s->slot = -1;
+}
+
+static float s16(const unsigned char *p)
+{
+    return (float)(short)(unsigned short)(p[0] | (p[1] << 8)) / 32768.0f;
+}
 static Uint64           g_frames_mixed;
 /* The master gain (ezAudioMasterVolume), read by the mixer thread; a float
  * store is atomic enough for a knob. */
@@ -169,11 +251,51 @@ static void mix_into(float *mix, int want_frames)
     int i, v;
 
     SDL_LockMutex(g_lock);
-    for (v = 0; v < g_voice_count; v++) {
-        EzSound *s = g_voices[v];
+    for (v = 0; v < g_active_count; ) {
+        EzSound *s = g_active[v];
 
-        if (!s || !s->playing || !s->ssf.data)
+        if (!s->playing || !s->ssf.data) {
+            deactivate(s);               /* the last one moved into `v` */
             continue;
+        }
+        /* THE COMMON CASE, DIRECT: 16-bit PCM at the output's own rate -
+         * 93 % of the shipped samples - read a run at a time, with the very
+         * arithmetic ez2_ssf_sample does (so the mix is the same to the
+         * bit), and no per-frame calls. Everything else takes the general
+         * path below. */
+        if (s->ssf.bits == 16 && s->ssf.sample_rate == OUT_RATE &&
+            s->ssf.channels >= 1) {
+            const size_t ba = (size_t)s->ssf.block_align;
+            const int stereo = s->ssf.channels >= 2;
+
+            i = 0;
+            while (i < want_frames) {
+                const unsigned char *p;
+                size_t n, k;
+
+                if (s->cursor >= s->frames) {
+                    if (!s->loop || s->frames == 0) { s->playing = 0; break; }
+                    s->cursor = 0;
+                }
+                n = s->frames - s->cursor;
+                if (n > (size_t)(want_frames - i))
+                    n = (size_t)(want_frames - i);
+                p = s->ssf.data + s->cursor * ba;
+                for (k = 0; k < n; k++, p += ba) {
+                    float l = s16(p), r = stereo ? s16(p + 2) : l;
+
+                    mix[(i + (int)k) * 2]     += l * s->gain_l;
+                    mix[(i + (int)k) * 2 + 1] += r * s->gain_r;
+                }
+                s->cursor += n;
+                i += (int)n;
+            }
+            if (s->playing)
+                v++;
+            else
+                deactivate(s);
+            continue;
+        }
 
         for (i = 0; i < want_frames; i++) {
             size_t src;
@@ -208,6 +330,10 @@ static void mix_into(float *mix, int want_frames)
             mix[i * 2 + 1] += r * s->gain_r;
             s->cursor++;
         }
+        if (s->playing)
+            v++;
+        else
+            deactivate(s);
     }
     g_frames_mixed += (Uint64)want_frames;
     SDL_UnlockMutex(g_lock);
@@ -498,6 +624,8 @@ void ezAudioShutdown(void)
             for (v = 0; v < g_voice_count; v++)
                 if (g_voices[v])
                     g_voices[v]->playing = 0;
+            while (g_active_count > 0)
+                deactivate(g_active[0]);
             SDL_UnlockMutex(g_lock);
         }
         return;
@@ -520,6 +648,9 @@ void ezAudioShutdown(void)
     g_voices = 0;
     g_voice_count = 0;
     g_voice_cap = 0;
+    free(g_active);
+    g_active = 0;
+    g_active_count = 0;
 }
 
 /* Milliseconds of audio the device has actually consumed.
@@ -668,14 +799,15 @@ static int sound_reload_from(EzSound *s, const char *file)
         s->cursor = s->frames;
     SDL_UnlockMutex(g_lock);
     free(old);
-    SDL_strlcpy(s->file, file, sizeof s->file);
+    if (s->paths && s->paths->file != file)
+        SDL_strlcpy(s->paths->file, file, sizeof s->paths->file);
     return 1;
 }
 
 static int sound_reload(void *handle)
 {
     EzSound *s = (EzSound *)handle;
-    return s ? sound_reload_from(s, s->file) : 0;
+    return s && s->paths ? sound_reload_from(s, s->paths->file) : 0;
 }
 
 int ezSoundReloadFrom(EzSound *s, const char *path)
@@ -686,11 +818,11 @@ int ezSoundReloadFrom(EzSound *s, const char *path)
         return 0;
     if (ezPathResolve(path, resolved, (int)sizeof resolved) == 0)
         SDL_strlcpy(resolved, path, sizeof resolved);
-    if (!sound_reload_from(s, resolved))
+    if (!s->paths || !sound_reload_from(s, resolved))
         return 0;
-    ez2_scenetrace_path(resolved, s->tpath, (int)sizeof s->tpath);
+    ez2_scenetrace_path(resolved, s->paths->tpath, (int)sizeof s->paths->tpath);
     ezInspectSoundClose(s);
-    ezInspectSoundOpen(s, s->tpath, s->file);
+    ezInspectSoundOpen(s, s->paths->tpath, s->paths->file);
     return 1;
 }
 
@@ -756,31 +888,26 @@ EzSound *ezSoundLoad(const char *path)
     s->frames = ez2_ssf_frames(&s->ssf);
     s->cursor = s->frames;          /* stopped */
     s->gain_l = s->gain_r = 1.0f;
-    SDL_strlcpy(s->file, resolved, sizeof s->file);
-    ez2_scenetrace_path(resolved, s->tpath, (int)sizeof s->tpath);
+    s->paths = (struct EzSoundPaths *)calloc(1, sizeof *s->paths);
+    if (!s->paths) {
+        free(s->bytes);
+        free(s);
+        return 0;
+    }
+    SDL_strlcpy(s->paths->file, resolved, sizeof s->paths->file);
+    ez2_scenetrace_path(resolved, s->paths->tpath, (int)sizeof s->paths->tpath);
     if (ez2_scenetrace_on()) {
         char q[600], f[640];
-        ez2_scenetrace_quote(s->tpath, q, (int)sizeof q);
+        ez2_scenetrace_quote(s->paths->tpath, q, (int)sizeof q);
         snprintf(f, sizeof f, "\"path\":%s", q);
         ez2_scenetrace_event("sound_load", f);
     }
     ezInspectSetSoundReloader(sound_reload);
-    ezInspectSoundOpen(s, s->tpath, s->file);
+    ezInspectSoundOpen(s, s->paths->tpath, s->paths->file);
 
+    /* The mixer takes this same lock, so growing under it is safe. */
     SDL_LockMutex(g_lock);
-    if (g_voice_count == g_voice_cap) {
-        int cap = g_voice_cap ? g_voice_cap * 2 : VOICES_MIN;
-        EzSound **grown = (EzSound **)realloc(g_voices,
-                                              (size_t)cap * sizeof *grown);
-
-        /* The mixer takes this same lock, so growing under it is safe. */
-        if (grown) {
-            g_voices = grown;
-            g_voice_cap = cap;
-        }
-    }
-    if (g_voice_count < g_voice_cap) {
-        g_voices[g_voice_count++] = s;
+    if (voice_register(s)) {
         SDL_UnlockMutex(g_lock);
         return s;
     }
@@ -791,6 +918,8 @@ EzSound *ezSoundLoad(const char *path)
      * caller that counts them reports the truth. */
     SDL_UnlockMutex(g_lock);
     SDL_Log("ezSoundLoad: no room to mix %s", path);
+    ezInspectSoundClose(s);
+    free(s->paths);
     free(s->bytes);
     free(s);
     return 0;
@@ -798,18 +927,13 @@ EzSound *ezSoundLoad(const char *path)
 
 void ezSoundFree(EzSound *s)
 {
-    int i;
-
     if (!s)
         return;
     ezInspectSoundClose(s);
     SDL_LockMutex(g_lock);
-    for (i = 0; i < g_voice_count; i++)
-        if (g_voices[i] == s) {
-            g_voices[i] = g_voices[--g_voice_count];
-            break;
-        }
+    voice_unregister(s);
     SDL_UnlockMutex(g_lock);
+    free(s->paths);
     free(s->bytes);
     free(s);
 }
@@ -829,14 +953,7 @@ EzSound *ezSoundChannel(void)
     s->frames = 0;
 
     SDL_LockMutex(g_lock);
-    if (g_voice_count == g_voice_cap) {
-        int cap = g_voice_cap ? g_voice_cap * 2 : VOICES_MIN;
-        EzSound **grown = (EzSound **)realloc(g_voices,
-                                              (size_t)cap * sizeof *grown);
-        if (grown) { g_voices = grown; g_voice_cap = cap; }
-    }
-    if (g_voice_count < g_voice_cap) {
-        g_voices[g_voice_count++] = s;
+    if (voice_register(s)) {
         SDL_UnlockMutex(g_lock);
         return s;
     }
@@ -876,7 +993,7 @@ void ezSoundPlay(EzSound *s, int loop)
         return;
     if (ez2_scenetrace_on()) {
         char q[600], f[640];
-        ez2_scenetrace_quote(s->tpath, q, (int)sizeof q);
+        ez2_scenetrace_quote(tpath_of(s), q, (int)sizeof q);
         snprintf(f, sizeof f, "\"path\":%s,\"loop\":%d", q, loop ? 1 : 0);
         ez2_scenetrace_event("sound_play", f);
     }
@@ -885,6 +1002,41 @@ void ezSoundPlay(EzSound *s, int loop)
     s->cursor  = 0;
     s->loop    = loop;
     s->playing = 1;
+    if (s->slot >= 0)
+        activate(s);
+    SDL_UnlockMutex(g_lock);
+}
+
+/* The level, the pan and the restart in one go, under one lock: what a
+ * keysound does (ezSoundVolume, ezSoundPan, ezSoundStop, ezSoundPlay took it
+ * four times, each a wait on the mixer - PERF-REVIEW.md P7). The gains are
+ * those calls' own. */
+void ezSoundTrigger(EzSound *s, int dsVolume, int dsPan, int loop)
+{
+    float g, l = 1.0f, r = 1.0f;
+
+    if (!s)
+        return;
+    if (ez2_scenetrace_on()) {
+        ezSoundVolume(s, dsVolume);
+        ezSoundPan(s, dsPan);
+        ezSoundStop(s);
+        ezSoundPlay(s, loop);       /* the traced path, event for event */
+        return;
+    }
+    g = db100_to_gain(dsVolume);
+    if (dsPan > 0)
+        l = db100_to_gain(-dsPan);
+    else if (dsPan < 0)
+        r = db100_to_gain(dsPan);
+    SDL_LockMutex(g_lock);
+    s->gain_l  = g * l;
+    s->gain_r  = g * r;
+    s->cursor  = 0;
+    s->loop    = loop;
+    s->playing = 1;
+    if (s->slot >= 0)
+        activate(s);
     SDL_UnlockMutex(g_lock);
 }
 

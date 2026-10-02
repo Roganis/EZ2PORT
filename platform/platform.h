@@ -534,6 +534,9 @@ void     ezSoundStop(EzSound *s);
  * [-10000, 0] and pan the same range. Keep that so game code is unchanged. */
 void     ezSoundVolume(EzSound *s, int dsVolume);
 void     ezSoundPan(EzSound *s, int dsPan);
+/* ezSoundVolume + ezSoundPan + ezSoundStop + ezSoundPlay, under one lock:
+ * a keysound's whole start. */
+void     ezSoundTrigger(EzSound *s, int dsVolume, int dsPan, int loop);
 int      ezSoundPlaying(EzSound *s);
 
 /* ---- CHANNELS: a voice is a LANE, not a sample --------------------------
