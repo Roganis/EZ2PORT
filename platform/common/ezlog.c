@@ -39,15 +39,36 @@
 #define EZ_LOG_MAX_BYTES  (1024 * 1024)
 
 static FILE                 *g_log;
+static char                  g_log_path[1024];
 static SDL_LogOutputFunction g_prev;
 static void                 *g_prev_data;
+
+/* AND WHILE IT RUNS (PERF-REVIEW.md, footprint): the size was checked only
+ * when the file opened, so a cabinet left on for weeks grew it without end.
+ * Past twice the cap it starts again. */
+static void log_written(void)
+{
+    if (!g_log)
+        return;
+    fflush(g_log);
+    if (ftell(g_log) > 2L * EZ_LOG_MAX_BYTES) {
+        FILE *f = freopen(g_log_path, "wb", g_log);
+
+        g_log = f;
+        if (g_log) {
+            fprintf(g_log, "---- the log passed %d MB and started again ----\n",
+                    2 * EZ_LOG_MAX_BYTES / (1024 * 1024));
+            fflush(g_log);
+        }
+    }
+}
 
 static void SDLCALL log_hook(void *userdata, int category,
                              SDL_LogPriority priority, const char *message)
 {
     if (g_log) {
         fprintf(g_log, "%s\n", message);
-        fflush(g_log);
+        log_written();
     }
     if (g_prev)
         g_prev(userdata, category, priority, message);
@@ -73,6 +94,7 @@ int ezLogOpen(const char *path)
         }
     }
 
+    snprintf(g_log_path, sizeof g_log_path, "%s", path);
     g_log = fopen(path, size > EZ_LOG_MAX_BYTES ? "wb" : "ab");
     if (!g_log) {
         /* The one failure that cannot report itself into the log. Worth a
@@ -108,7 +130,7 @@ void ezLogf(const char *fmt, ...)
         va_start(ap, fmt);
         vfprintf(g_log, fmt, ap);
         va_end(ap);
-        fflush(g_log);
+        log_written();
     }
 }
 
@@ -129,7 +151,7 @@ void ezLogErrf(const char *fmt, ...)
         va_start(ap, fmt);
         vfprintf(g_log, fmt, ap);
         va_end(ap);
-        fflush(g_log);
+        log_written();
     }
 }
 
