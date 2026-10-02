@@ -478,7 +478,7 @@ playing the screen's recorded run, ▶ Try in game plays it, ⚠ in the top bar
 lists what it asks that the game never sends, 📖 lists what the game sends
 (drag a channel onto a value to link it), plates are dragged on the picture
 in design pixels and Onion holds it against the classic screen. The steps
-below are the same work through the EZ2PORT window and "+ Add":
+below are the same work through the Screen and Theme pages and "+ Add":
 
 1. **Start from the classic.** "Import the classic screen" runs
    `ez2play --export-skin SCREEN` and opens the result: every role of the
@@ -708,8 +708,23 @@ and what they DO there now, and a skin can draw the deck with live hints:
 * **Words**: the same in English, `{deck.key1}` .. `{deck.start}`,
   `{deck.p2.key1}` .., `{deck.fx1}` .. (empty for nothing) - for a skin
   that keeps the port's words; a theme in another language swaps them in
-  its word map (Nuit de lune's French: text plates with `{deck.fx1}`, the
-  word map's `deck.*` family).
+  its words (Nuit de lune's French: text plates with `{deck.fx1}`, the
+  `deck.*` family).
+
+**The theme's words** (the owner, 2026-10-02: one file, read by the
+port). `themes/<theme>/words.ini`, beside `theme.ini`, holds a theme's
+words for the game's, for every scene of the theme:
+
+    [words]               ; everywhere
+    OFF = Non
+    [words.deck.*]        ; one word (deck.key1), a list's (Options.value), a family
+    Select = Valider
+
+`scene/scenehost.c` finds the theme above a scene's file (the first
+folder holding a `theme.ini`), reads its `words.ini` and hands the scene
+each swap (`add_word_swap`, appended to the ABI); a scene's own word map
+comes first and wins. A change to the file reopens the scene, as a change
+of the scene does. EZ2SKIN's 🔤 Words page edits it.
 
 EZ2SKIN's game kits "Control deck", "Category strip" and "Option card"
 lay these out in plain plates and text to restyle; its **Game words** page
@@ -729,6 +744,15 @@ shown one's `{mode.name}` (`.a`, `.b`), and the tabs' `{tab.N}` (LIGHT,
 STANDARD, COURSE, CASUAL, SPECIAL - LÉGER, PARCOURS ... in French; two
 players have the first four) and `{tab}` (title.c, kModeTextKey). Without
 the port's text: the internal names and the English tabs.
+
+**A skin's time in seconds** (2026-10-02, the owner: skins store
+seconds; EZ2SKIN format 8). A skin runs on the game's clock, not as a
+loop: its waves say every n seconds, its one-time changes happen n
+seconds after the screen opens (or its timeline clip starts) - once, not
+again every loop - its hits' shapes last n seconds and its blinks come
+every n seconds. The library counts them from the scene's own opening
+(the `elapsed` it already kept for plates' frames). A port with an older
+library refuses a format 8 scene by name.
 
 **Skins made in EZ2SKIN alone** (2026-10-02, SKIN-NATIVE-ROADMAP.md):
 EZ2SKIN's format 6 adds folders (layers moved and shown as one), looks (a
