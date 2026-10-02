@@ -435,6 +435,7 @@ void select_free(SelectState *st)
             }
         if (st->verbadge) { ez2_bga_clip_free(st->verbadge); st->verbadge = 0; }
         st->verbadge_for = -1;
+        st->verbadge_tried = 0;
         for (k = 0; k < 48; k++)
             if (st->rankglyph[k]) {
                 ezTextureFree(st->rankglyph[k]);
@@ -451,6 +452,7 @@ void select_free(SelectState *st)
     st->songrank_for = -1;
     ez2_bga_clip_free(st->disccur);
     st->disccur = 0;
+    st->disccur_tried = 0;
 }
 
 /* A label rendered with the port's TrueType face (ttf.h) into a texture:
@@ -712,13 +714,20 @@ void select_refresh(SelectState *st, const ez2_songdb *db,
                               &st->ranktab);
         st->rank_for = st->cursor;
     }
-    if (!st->disccur) {
+    /* ONCE, FOUND OR NOT. TT_DiscCur.str names tt_disccur.bmp, _m and _grow,
+     * which the shipped trees do not carry, so the clip does not load - and
+     * `if (!st->disccur)` asked again every frame: three failed opens and
+     * three console lines a frame, a laggy select on the cabinet (the owner,
+     * 2026-10-02). Same rule as the lookups keyed on the cursor above. */
+    if (!st->disccur && !st->disccur_tried) {
         char full[2048];
+        st->disccur_tried = 1;
         if (ez2_vfs_resolve(root, SR("system\\SongSelect\\TT_DiscCur.str"), full, sizeof full))
             st->disccur = screen_clip_load(g_spec, full);
     }
-    if (!st->verbadge) {
+    if (!st->verbadge && !st->verbadge_tried) {
         char full[2048];
+        st->verbadge_tried = 1;
         if (ez2_vfs_resolve(root, SR("system\\SongSelect\\Version\\ani_Version.str"), full, sizeof full))
             st->verbadge = screen_clip_load(g_spec, full);
         st->verbadge_for = -1;

@@ -597,6 +597,7 @@ typedef struct {
     float           opt_slide;               /* f_20c6c0 */
     ez2_bga_clip   *disccur;                 /* system\SongSelect\TT_DiscCur.str */
     unsigned        disccur_frame;
+    int             disccur_tried, verbadge_tried;   /* asked once, found or not */
 } SelectState;
 #define FADE_OUT_FRAMES 10
 #define FADE_IN_FRAMES  12
