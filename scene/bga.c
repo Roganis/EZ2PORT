@@ -1354,19 +1354,19 @@ static void bm3_open_next(ez2_bga *b)
         b->bm3_next = 0;
 }
 
-/* Bring the next scene's pages in, a page a frame. Two a frame while it is
- * already overdue, which only happens when a schedule puts two changes within
- * a couple of bars of each other. */
+/* Bring the next scene's pages in, a page a frame (decoded on a thread of its
+ * own, scene/bm3bga.c). When the change is DUE and the scene is not in yet -
+ * a schedule with two changes a couple of bars apart, or a virtual clock
+ * (--fast) running ahead of the loader - it is finished there and then, so
+ * the change lands on its frame. */
 static void bm3_step_next(ez2_bga *b, double seconds)
 {
-    int budget = 1;
-
     if (b->bm3_next == 0 || b->bm3_chg_at >= b->bm3_nchg)
         return;
     if (seconds >= b->bm3_chg[b->bm3_chg_at].at)
-        budget = 2;
-    while (budget-- > 0 && ez2_bm3_scene_load_step(b->bm3_next))
-        ;
+        ez2_bm3_scene_finish(b->bm3_next);
+    else
+        ez2_bm3_scene_load_step(b->bm3_next);
 }
 
 static void bm3_apply_changes(ez2_bga *b, double seconds)

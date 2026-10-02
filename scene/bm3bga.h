@@ -31,6 +31,10 @@ int  ez2_bm3_scene_open(const char *idx_path, ez2_bm3_scene **out);
  * to do; `..._ready` says whether it can be shown. */
 int  ez2_bm3_scene_open_deferred(const char *idx_path, ez2_bm3_scene **out);
 int  ez2_bm3_scene_load_step(ez2_bm3_scene *s);
+/* Every page in now: waits for the loader thread if it is still decoding.
+ * For a change that is due and not ready - the scene the music wants, on
+ * time, whatever it costs this one frame. */
+void ez2_bm3_scene_finish(ez2_bm3_scene *s);
 int  ez2_bm3_scene_ready(const ez2_bm3_scene *s);
 void ez2_bm3_scene_close(ez2_bm3_scene *s);
 
