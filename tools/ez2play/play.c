@@ -2094,10 +2094,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
 
             if (root && ez2_vfs_resolve(root, "system\\BattleMode\\battle_OBJ.str",
                                         bp, sizeof bp))
-                bt_obj = ez2_bga_clip_open(bp);
+                ez2_bga_clip_load_all(bt_obj = ez2_bga_clip_open(bp));
             if (root && ez2_vfs_resolve(root, "system\\BattleMode\\battle_OBJ2.str",
                                         bp, sizeof bp))
-                bt_obj2 = ez2_bga_clip_open(bp);
+                ez2_bga_clip_load_all(bt_obj2 = ez2_bga_clip_open(bp));
         }
         bt_win[0] = ezTextureLoad("system\\BattleMode\\battle_1pwin.abm");
         bt_win[1] = ezTextureLoad("system\\BattleMode\\battle_2pwin.abm");
@@ -2278,8 +2278,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * bar is depleted the fail sound triggers and only when it ends the
          * fail movie appears; in the original that fail screen appears
          * directly." EZ2Catch dies its own way and is left out. */
+        /* loaded whole now: it shows the moment the gauge dies, and a lazy
+         * clip read its cells off the disk on exactly that frame */
         if (!catch_mode && ez2_vfs_resolve(root, gstr, gop, sizeof gop))
-            gaugeover_clip = ez2_bga_clip_open(gop);
+            ez2_bga_clip_load_all(gaugeover_clip = ez2_bga_clip_open(gop));
     }
     fx_stamp(&fx, (int)chart.bpm, live_pct,
              ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
@@ -4686,7 +4688,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
 
                 wait2_tried = 1;
                 if (ez2_vfs_resolve(root, "system\\Common\\2PLAYERWait.str", wp, sizeof wp))
-                    wait2 = ez2_bga_clip_open(wp);
+                    ez2_bga_clip_load_all(wait2 = ez2_bga_clip_open(wp));
             }
             if (wait2 && ez2_bga_clip_frames(wait2) > 0) {
                 ez2_bga_clip_draw(wait2, wait2_frame % ez2_bga_clip_period(wait2));
