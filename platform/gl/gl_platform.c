@@ -1597,6 +1597,16 @@ static EzTexture *texture_from_hd_pack(const char *resolved)
 
 static EzTexture *texture_load_inner(const char *path);
 
+/* EZ2_TRACE_TEXTURES, read once (a getenv per load and per branch of it). */
+static int trace_textures(void)
+{
+    static int on = -1;
+
+    if (on < 0)
+        on = getenv("EZ2_TRACE_TEXTURES") != 0;
+    return on;
+}
+
 /* The timed wrapper: with EZ2_TRACE_TEXTURES the cost of each load prints
  * beside its name, which is how a hitch is attributed to the loads behind
  * it rather than guessed at. */
@@ -1648,7 +1658,7 @@ EzTexture *ezTextureLoad(const char *path)
 {
     EzTexture *t;
     Uint64 t0 = 0;
-    int trace = getenv("EZ2_TRACE_TEXTURES") != 0;
+    int trace = trace_textures();
 
     if (trace)
         t0 = SDL_GetTicksNS();
@@ -1716,7 +1726,7 @@ static EzTexture *texture_load_inner(const char *path)
                 if (scale < 1) scale = 1;
                 if (scale > 4) scale = 4;
                 rgba = ez2_textspec_render(rel, scale, &tw, &th, &lw, &lh);
-                if (getenv("EZ2_TRACE_TEXTURES"))
+                if (trace_textures())
                     fprintf(stderr, "texture: %s\n  text: %s (no file behind it)\n",
                             rel, rgba ? "rendered" : "entry but no face");
                 if (rgba) {
@@ -1731,7 +1741,7 @@ static EzTexture *texture_load_inner(const char *path)
     }
     /* EZ2_TRACE_TEXTURES=1 lists every texture as it is loaded - what a
      * screen really draws from, which is what an HD pack should cover. */
-    if (getenv("EZ2_TRACE_TEXTURES"))
+    if (trace_textures())
         fprintf(stderr, "texture: %s\n", resolved);
     /* NATIVE TEXT FIRST (ez2/textspec.h): a plain-text plate the manifest
      * covers is rasterised at the window's scale and uploaded at its tile
@@ -1744,7 +1754,7 @@ static EzTexture *texture_load_inner(const char *path)
             unsigned char *rgba;
             if (ez2_textspec_over_base(rel)) {
                 t = texture_over_base(resolved, rel);
-                if (getenv("EZ2_TRACE_TEXTURES"))
+                if (trace_textures())
                     fprintf(stderr, "  text over base: %s\n", t ? "rendered" : "no base or face");
                 if (t) { fclose(f); return t; }
                 /* a lifted plate with no base is the game's own bitmap,
@@ -1756,7 +1766,7 @@ static EzTexture *texture_load_inner(const char *path)
             if (scale < 2) scale = 2;      /* see texture_over_base: never at 1x */
             if (scale > 4) scale = 4;
             rgba = ez2_textspec_render(rel, scale, &tw, &th, &lw, &lh);
-            if (getenv("EZ2_TRACE_TEXTURES"))
+            if (trace_textures())
                 fprintf(stderr, "  text: %s\n", rgba ? "rendered" : "entry but no face");
             if (rgba) {
                 t = texture_from_rgba_ex(rgba, tw, th, lw, lh, 1);
@@ -1792,7 +1802,7 @@ no_native:
      * whether the texture exists and how big it is in 640-space */
     if (ezHdPack()) {
         t = texture_from_hd_pack(resolved);
-        if (getenv("EZ2_TRACE_TEXTURES"))
+        if (trace_textures())
             fprintf(stderr, "  hd pack: %s\n", t ? "used" : "no counterpart");
         if (t) {
             fclose(f);
