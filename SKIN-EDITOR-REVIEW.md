@@ -21,28 +21,29 @@ author, or like the program.
 
 ## Status
 
-Nothing here is built yet. Each item says what was seen, why it hurts,
-and a proposed change, with a rough size (S = an hour or two, M = a day,
-L = several). The owner's questions are at the end.
+All sixteen were built on 2026-10-02, after the owner's answers (below).
+Each item says what was seen, why it hurts and the change, with its rough
+size (S = an hour or two, M = a day, L = several). "What was built" at the
+end says where the result differs from the proposal.
 
 | item | pain | size | state |
 |---|---|---|---|
-| R1. Following the game has its own row | high | M | PROPOSED |
-| R2. Logos picked and dragged in the viewport | high | M | PROPOSED |
-| R3. One way to place things: design pixels | high | M | PROPOSED |
-| R4. Skin time in seconds, not beats and loops | high | M | PROPOSED |
-| R5. The theme's words once, not per scene | high | S-M | PROPOSED |
-| R6. One Theme page instead of page + window | medium | M | PROPOSED |
-| R7. The theme's scenes listed, every mode's | medium | S | PROPOSED |
-| R8. A skin-first + Add menu | medium | S | PROPOSED |
-| R9. A skin's own left panel | medium | S | PROPOSED |
-| R10. "Why can't I see it?" | medium | S | PROPOSED |
-| R11. The Game page's channel list | medium | S | PROPOSED |
-| R12. Layer list: find, dim, tell kinds apart | medium | S-M | PROPOSED |
-| R13. A skin's own toolbar | low | S | PROPOSED |
-| R14. Lists by recipe, not by numbers | low | M | PROPOSED |
-| R15. Inspector help on demand | low | S | PROPOSED |
-| R16. The start window for skinners | low | S | PROPOSED |
+| R1. Following the game has its own row | high | M | DONE (EZ2SKIN a805aae) |
+| R2. Logos picked and dragged in the viewport | high | M | DONE (EZ2SKIN a67fb0f) |
+| R3. One way to place things: design pixels | high | M | DONE (EZ2SKIN a67fb0f) |
+| R4. Skin time in seconds, not beats and loops | high | M | DONE (EZ2SKIN a805aae) |
+| R5. The theme's words once, not per scene | high | S-M | DONE (EZ2SKIN 01c47fe, port 41c4b98) |
+| R6. One Theme page instead of page + window | medium | M | DONE (EZ2SKIN 01c47fe) |
+| R7. The theme's scenes listed, every mode's | medium | S | DONE (EZ2SKIN 01c47fe) |
+| R8. A skin-first + Add menu | medium | S | DONE (EZ2SKIN 01c47fe) |
+| R9. A skin's own left panel | medium | S | DONE (EZ2SKIN 01c47fe) |
+| R10. "Why can't I see it?" | medium | S | DONE (EZ2SKIN fde20e7) |
+| R11. The Game page's channel list | medium | S | DONE (EZ2SKIN fde20e7) |
+| R12. Layer list: find, dim, tell kinds apart | medium | S-M | DONE (EZ2SKIN fde20e7) |
+| R13. A skin's own toolbar | low | S | DONE (EZ2SKIN fde20e7) |
+| R14. Lists by recipe, not by numbers | low | M | DONE (EZ2SKIN c6c5dba) |
+| R15. Inspector help on demand | low | S | DONE (EZ2SKIN c13d4e3) |
+| R16. The start window for skinners | low | S | DONE (EZ2SKIN c6c5dba) |
 
 Suggested order:
 1. Quick wins first: R7, R8, R9, R10, R13.
@@ -407,3 +408,35 @@ The owner then asked for the whole list to be built.
 * **D.** Skin time in seconds (R4): a view-only conversion, with files
   unchanged? Or should a skin's values be stored in seconds? The second
   needs a format change.
+
+## What was built (2026-10-02)
+
+Every item is in EZ2SKIN (commits in the table) and, for R5, in the port
+(`scene/scenehost.c`, `scene/ez2embed.h`). Where it differs from the
+proposal:
+
+* **R1**: a skin's value has 🎮 (link) and ~ (animate) buttons; the
+  follows row sits under the value; the music row stays for demoscene
+  projects.
+* **R4**: owner D chose stored seconds, a format change (8):
+  `Param::period_s`, `Ramp::in_seconds`, `MusicMod::in_seconds`,
+  `Blink::period_s` on `EvalCtx::seconds` / `clip_seconds`. A skin is
+  turned to seconds when it opens (`ez_core::seconds::to_seconds`, a
+  full-field JSON walk), keeping what it did. The 3D layers' many "per
+  loop" motions stay per loop: in a skin their labels say the loop's
+  length in seconds. Ramps inside a timeline clip count from the clip.
+* **R5**: owner A - the port reads `words.ini` itself (MODDING.md "The
+  theme's words"). The Words page edits it, keeps a scene's own
+  exceptions, and can move words older themes copied into every scene
+  ("⤴ All of them to the theme's words"; nuit-de-lune's scenes still
+  carry their copies until that is pressed in each).
+* **R6**: owner B - the window is gone; the game's paths are File →
+  Settings; ⤓ Classic screen is on the Screen page.
+* **R9, R13**: owner C - the 3D pages fold under "3D scene", the gizmo
+  under "3D tools".
+* **R15**: explanations fold into a "?" unless Edit → Explanations in
+  full; lines under 60 characters always show. The pickers' ▾, which
+  egui's fonts lack (drawn as a box), became "…".
+
+`cargo test -p ez_app ui_tour -- --ignored` draws the editor on
+nuit-de-lune again for the next review.
