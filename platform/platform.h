@@ -534,6 +534,11 @@ void     ezSoundStop(EzSound *s);
  * [-10000, 0] and pan the same range. Keep that so game code is unchanged. */
 void     ezSoundVolume(EzSound *s, int dsVolume);
 void     ezSoundPan(EzSound *s, int dsPan);
+/* An output that stopped mid-song (unplugged, an exclusive endpoint gone, an
+ * ASIO reset) leaves the clock on the wall clock; this reopens it - the
+ * chosen path, else the shared one. 1 if it reopened. Cheap when nothing
+ * stopped: a play stage calls it before it starts. */
+int      ezAudioRecover(void);
 /* ezSoundVolume + ezSoundPan + ezSoundStop + ezSoundPlay, under one lock:
  * a keysound's whole start. */
 void     ezSoundTrigger(EzSound *s, int dsVolume, int dsPan, int loop);

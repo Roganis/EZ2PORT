@@ -540,15 +540,10 @@ static void log_devices(int backend, const char *what)
         SDL_Log("ezAudioInit:   [%s] %s", devs[i].id, devs[i].name);
 }
 
-int ezAudioInit(void)
+/* The output, opened by the chosen path or the shared fallback; g_live says
+ * which. 0 = no output at all. */
+static int open_output(void)
 {
-    if (g_audio_up)
-        return 1;
-
-    g_lock = SDL_CreateMutex();
-    if (!g_lock)
-        return 0;
-
     /* THE CHOSEN PATH FIRST, SHARED AS THE FALLBACK - always, and for every
      * backend. The device is genuinely taken: if anything else already holds
      * it, or the driver is not installed, or the card will not do 44.1 kHz,
@@ -560,7 +555,6 @@ int ezAudioInit(void)
     if (g_want == EZ_AUDIO_ASIO) {
         if (ezAsioOpen(g_excl_dev, OUT_RATE, mix_into)) {
             g_live = EZ_AUDIO_ASIO;
-            g_audio_up = 1;
             return 1;
         }
         SDL_Log("ezAudioInit: ASIO unavailable (%s) - falling back to the "
@@ -579,7 +573,6 @@ int ezAudioInit(void)
                     "mixer in the path",
                     g_excl_dev[0] ? g_excl_dev : "the default endpoint");
             g_live = EZ_AUDIO_EXCLUSIVE;
-            g_audio_up = 1;
             return 1;
         }
         SDL_Log("ezAudioInit: exclusive %s unavailable (%s) - "
@@ -590,7 +583,6 @@ int ezAudioInit(void)
         if (audio_open(1)) {
             SDL_ResumeAudioStreamDevice(g_stream);
             g_live = EZ_AUDIO_EXCLUSIVE;
-            g_audio_up = 1;
             return 1;
         }
         SDL_Log("ezAudioInit: exclusive %s unavailable (%s) - "
@@ -603,12 +595,38 @@ int ezAudioInit(void)
     }
     if (!audio_open(0)) {
         SDL_Log("ezAudioInit: OpenAudioDeviceStream: %s", SDL_GetError());
-        SDL_DestroyMutex(g_lock);
-        g_lock = 0;
         return 0;
     }
     SDL_ResumeAudioStreamDevice(g_stream);
     g_live = EZ_AUDIO_SHARED;
+    return 1;
+}
+
+static void close_output(void)
+{
+#ifdef _WIN32
+    ezAsioClose();
+    ezWasapiClose();
+#endif
+    if (g_stream) {
+        SDL_DestroyAudioStream(g_stream);
+        g_stream = 0;
+    }
+}
+
+int ezAudioInit(void)
+{
+    if (g_audio_up)
+        return 1;
+
+    g_lock = SDL_CreateMutex();
+    if (!g_lock)
+        return 0;
+    if (!open_output()) {
+        SDL_DestroyMutex(g_lock);
+        g_lock = 0;
+        return 0;
+    }
     g_audio_up = 1;
     return 1;
 }
@@ -632,14 +650,7 @@ void ezAudioShutdown(void)
     }
     g_audio_up = 0;
     g_live = EZ_AUDIO_SHARED;
-#ifdef _WIN32
-    ezAsioClose();
-    ezWasapiClose();
-#endif
-    if (g_stream) {
-        SDL_DestroyAudioStream(g_stream);
-        g_stream = 0;
-    }
+    close_output();
     if (g_lock) {
         SDL_DestroyMutex(g_lock);
         g_lock = 0;
@@ -710,7 +721,82 @@ unsigned int ezAudioTimeMs(void)
     return t > 0.0 ? (unsigned int)t : 0u;
 }
 
+/* THE CLOCK SURVIVES ITS DEVICE (PERF-REVIEW.md P11). Judgement and the
+ * scroll run on what the device says it played, so a device that stopped -
+ * unplugged, an exclusive endpoint invalidated, an ASIO driver asking for a
+ * reset it cannot get from inside its own callback - stopped the stage dead
+ * with the music. A device position that has not moved for STALL_MS - a
+ * second: a busy machine's hiccup is far shorter - is taken as gone: the
+ * clock carries on from the wall clock (the stage plays on, silent). When a
+ * position moves again:
+ *   - FROM BEHIND where it stopped (reopened by ezAudioRecover, counting from
+ *     zero), the clock goes on from where the wall clock got to;
+ *   - FORWARD from where it stopped (the device came back by itself), the
+ *     clock rejoins it, so judgement is against the music again - the
+ *     caller holds a clock that would go back until the music catches up. */
+#define STALL_MS 1000.0
+static double g_dev_last = -1.0;  /* the device's last reading, ms */
+static double g_dev_moved_at;     /* the wall clock when it last moved */
+static double g_clock_last;       /* what was said then */
+static double g_dev_offset;       /* the clock minus the device */
+static int    g_dev_stalled;
+
+static double continuous(double dev)
+{
+    double now = (double)SDL_GetTicksNS() / 1e6;
+
+    if (g_dev_last < 0.0) {
+        if (dev <= 0.0)
+            return dev;               /* not started yet: as it says */
+        g_dev_last = dev;
+        g_dev_moved_at = now;
+        g_clock_last = dev;
+        return dev;
+    }
+    if (dev != g_dev_last && dev > 0.0) {
+        if (g_dev_stalled) {
+            if (dev < g_dev_last)       /* a new count: on from the wall clock */
+                g_dev_offset = g_clock_last + (now - g_dev_moved_at) - dev;
+            g_dev_stalled = 0;
+            SDL_Log("ezaudio: the output is back - its clock takes over again");
+        }
+        g_dev_last = dev;
+        g_dev_moved_at = now;
+        g_clock_last = dev + g_dev_offset;
+        return g_clock_last;
+    }
+    if (now - g_dev_moved_at > STALL_MS) {
+        if (!g_dev_stalled) {
+            g_dev_stalled = 1;
+            SDL_Log("ezaudio: the output stopped - the wall clock carries the "
+                    "stage until it is reopened");
+        }
+        return g_clock_last + (now - g_dev_moved_at);
+    }
+    return g_clock_last;
+}
+
+int ezAudioRecover(void)
+{
+    if (!g_audio_up || !g_dev_stalled || ezPlatformEmbedded())
+        return 0;
+    SDL_Log("ezaudio: reopening the output after it stopped");
+    close_output();
+    if (!open_output()) {
+        SDL_Log("ezaudio: no output could be opened - silent until it can");
+        return 0;
+    }
+    return 1;
+}
+
+static double device_time_ms(void);
+
 static double audio_time_raw_ms(void)
+{
+    return continuous(device_time_ms());
+}
+
+static double device_time_ms(void)
 {
     Uint64 mixed;
     int queued_bytes;
