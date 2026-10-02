@@ -690,9 +690,9 @@ and what they DO there now, and a skin can draw the deck with live hints:
   not described.
 * **Words**: the same in English, `{deck.key1}` .. `{deck.start}`,
   `{deck.p2.key1}` .., `{deck.fx1}` .. (empty for nothing) - for a skin
-  that keeps the port's words; a theme in another language labels the
-  numbers its own way (a sprite strip with a cell per action at `frame` =
-  the value, as Nuit de lune does).
+  that keeps the port's words; a theme in another language swaps them in
+  its word map (Nuit de lune's French: text plates with `{deck.fx1}`, the
+  word map's `deck.*` family).
 
 EZ2SKIN's game kits "Control deck", "Category strip" and "Option card"
 lay these out in plain plates and text to restyle; its **Game words** page
@@ -712,6 +712,16 @@ shown one's `{mode.name}` (`.a`, `.b`), and the tabs' `{tab.N}` (LIGHT,
 STANDARD, COURSE, CASUAL, SPECIAL - LÉGER, PARCOURS ... in French; two
 players have the first four) and `{tab}` (title.c, kModeTextKey). Without
 the port's text: the internal names and the English tabs.
+
+**Skins made in EZ2SKIN alone** (2026-10-02, SKIN-NATIVE-ROADMAP.md):
+EZ2SKIN's format 6 adds folders (layers moved and shown as one), looks (a
+layer that changes while something holds), pictures EZ2SKIN draws from
+shapes or recolours, and text plates (words in a font, with the plates).
+The port needs nothing new for them - the library draws them - but a
+port with an older library refuses a format-6 scene by name and keeps
+the classic screen, as for every newer format. Nuit de lune is made of
+them: no script is left in the theme, every screen opens in EZ2SKIN
+(skin start tab → The theme's scene) and saves back.
 
 ## 3. What else the port's own tools make interesting
 
