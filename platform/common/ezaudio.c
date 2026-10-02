@@ -598,11 +598,17 @@ static double audio_time_raw_ms(void)
 #endif
     if (!g_stream)
         return 0.0;
+    /* BOTH UNDER THE STREAM'S LOCK, which SDL holds around `feed`: read
+     * apart, a read could land inside a feed - the old count of frames
+     * mixed and the new count queued - and come out one chunk (~10 ms)
+     * early; the clock then stood still a frame and jumped (PERF-REVIEW.md
+     * P6). Same order as the device thread: the stream's lock, then ours. */
+    SDL_LockAudioStream(g_stream);
     SDL_LockMutex(g_lock);
     mixed = g_frames_mixed;
     SDL_UnlockMutex(g_lock);
-
     queued_bytes  = SDL_GetAudioStreamQueued(g_stream);
+    SDL_UnlockAudioStream(g_stream);
     queued_frames = (queued_bytes > 0)
                   ? (double)queued_bytes / (double)(sizeof(float) * 2) : 0.0;
     if ((double)mixed <= queued_frames)
