@@ -74,7 +74,7 @@ void ez2_tree_write_json(const ez2_tree_node *t, FILE *f);
 int  ez2_tree_run_match(const char *name, char *prefix, size_t pn, char *digits, size_t dn,
                         char *ext, size_t en);
 /* A norm()ed printf pattern (%s %d %u %c %x) against a norm()ed path,
- * census.py's pattern_re */
+ * the retired theme census's pattern_re */
 int  ez2_tree_pattern_match(const char *pattern, const char *path);
 /* norm(): the game path as the tree keys it */
 void ez2_tree_norm(const char *rel, char *out, size_t n);

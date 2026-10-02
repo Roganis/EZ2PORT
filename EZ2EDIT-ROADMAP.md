@@ -987,8 +987,8 @@ session:
 
 *As built (2026-09-30):* **Deleted:** tools/clipedit.py, clipedit.sh,
 tools/editor/ (every page, handler and selftest.py - no batch tool imported
-any of it; tools/theme/ keeps review.py and census.py, which are batch
-tools), tools/gametree.py, and `ez2bga --serve`. The selftest's ctest is
+any of it; tools/theme/ keeps review.py, a batch tool; the ComfyUI theme
+generator and its census.py were removed 2026-10-02), tools/gametree.py, and `ez2bga --serve`. The selftest's ctest is
 gone; the core's ctests and `ez2edit --script FILE [--shot OUT]`
 (ez2edit_script_shot: step 2's script, then the picture) replace it.
 **The tests that held the C to the Python** could not keep the Python, so:
