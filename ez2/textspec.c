@@ -484,9 +484,20 @@ int ez2_textspec_languages(const char *dir, char *out, size_t stride, int max)
     return count;
 }
 
+/* Bumped by every change to what a plate renders as - a load, an overlay,
+ * an unload - so a cache of rendered plates knows when it is stale. */
+static unsigned g_generation;
+
+unsigned ez2_textspec_generation(void)
+{
+    return g_generation;
+}
+
 void ez2_textspec_unload(void)
 {
     int i, r;
+
+    g_generation++;
     for (i = 0; i < g_n; i++)
         for (r = 0; r < g_entries[i].nrun; r++)
             free(g_entries[i].run[r].lit);
@@ -585,6 +596,8 @@ int ez2_textspec_overlay(const char *path, int *refused)
     char *text, *line, *next, dir[1024];
     Entry *cur = 0;
     int in_fonts = 0, applied = 0, dummy = 0, in_section = 0;
+
+    g_generation++;
 
     if (!refused)
         refused = &dummy;
