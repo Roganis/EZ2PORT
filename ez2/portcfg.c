@@ -44,6 +44,11 @@ const char *ez2_portcfg_onoff_name(int on)
     return on ? "on" : "off";
 }
 
+const char *ez2_portcfg_fullscreen_name(int v)
+{
+    return v >= 2 ? "exclusive" : v ? "on" : "off";
+}
+
 const char *ez2_portcfg_bga_name(int m)
 {
     return m == EZ2_BGA_NATIVE   ? "native"
@@ -137,7 +142,9 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
             /* Words, like every other value here - but a person writing 1 or
              * 0 by hand means the obvious thing and is not made to look it
              * up. Anything else is ignored, as everywhere else. */
-            v = pick(val, kOnOff, 2);
+            static const char *const kFull[] = { "off", "on", "exclusive" };
+
+            v = pick(val, kFull, 3);
             if (v < 0 && (val[0] == '0' || val[0] == '1') && val[1] == 0)
                 v = val[0] - '0';
             if (v >= 0)
@@ -216,7 +223,9 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "; 0 = 640x480 (4:3), 1 = 854x480 (16:9, panels anchored to the\n"
         ";     edges, background fills the width), 2 = 4:3 in a big window\n"
         "Wide        = %d\n"
-        "; off = a window the size Wide asks for, on = the whole display\n"
+        "; off = a window the size Wide asks for, on = the whole display,\n"
+        "; exclusive = the whole display in a mode of the window's size (a\n"
+        "; CRT at 640x480: the swap goes to the screen, not a compositor)\n"
         "Fullscreen  = %s\n"
         "; what the PLAY screen's background does with the extra width:\n"
         ";   cover    fill it, cropping 60 rows top and bottom\n"
@@ -266,7 +275,7 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "; coins per credit, 0 = free play\n"
         "%s%s%s",
         c->wide,
-        ez2_portcfg_onoff_name(c->fullscreen),
+        ez2_portcfg_fullscreen_name(c->fullscreen),
         ez2_portcfg_bga_name(c->bga_mode),
         ez2_portcfg_ui_name(c->ui_mode),
         ez2_portcfg_audio_name(c->audio),

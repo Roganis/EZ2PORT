@@ -3202,8 +3202,15 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         double now, disp;
         EzInputEvent ev[32];
         int nev;
+        /* THE LATE PRESENT CHOOSES THE PASS THAT DRAWS before it starts
+         * (PERF-REVIEW.md P5): the others pump, judge and sound, and skip
+         * the frame - drawing every pass and showing one in three made the
+         * cabinet's passes longer than the margin. Always 1 when nothing
+         * gates (no vsync, --fast, a frame budget). */
+        int draw_pass = ezPresentDue();
 
-        ezBeginFrame();
+        if (draw_pass)
+            ezBeginFrame();
         if (entry_at < 0.0)
             entry_at = fast ? 0.0 : (double)ezTimeMs();
         if (fast)
@@ -3376,8 +3383,14 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         /* THE FLOW FILE'S OVERLAY (flow.c / screens.c): drawn at the end of
          * this frame, dismissed by its own press - which the game still
          * sees; a hint never eats a note. */
-        if (screen_overlay_live())
-            g_overlay_events = nev, memcpy(g_overlay_ev, ev, sizeof ev);
+        if (screen_overlay_live()) {
+            /* every pass's events, until a pass that draws hands them over */
+            int room = (int)(sizeof g_overlay_ev / sizeof g_overlay_ev[0]) - g_overlay_events;
+            int take = nev < room ? nev : room;
+
+            memcpy(g_overlay_ev + g_overlay_events, ev, (size_t)take * sizeof ev[0]);
+            g_overlay_events += take;
+        }
         for (i = 0; i < nev; i++) {
             int lane = -1;
             int fx_lane = 0;          /* an effector button playing a lane */
@@ -4268,6 +4281,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * the port's half-frame prediction put every note and beam 3-5 px
          * ahead of the original's at the same recorded time (tools/oracle,
          * 2026-09-08). The lead is the port's own latency trim. */
+        /* NO FRAME THIS PASS: the input, the judgement and the sound above
+         * are done; the picture and its 60 Hz bookkeeping below wait for the
+         * pass that draws, whose `dticks` takes every tick since. */
+        if (!draw_pass)
+            goto pass_end;
         g_ready_counting = counting;
         disp = (fast || counting || ez2_faithful()) ? now : now + ezPresentEtaMs();
 
@@ -4809,6 +4827,7 @@ play_skinned:
         if (shot && frame_limit > 0 && frames == frame_limit - 1)
             printf("screenshot: %s\n", ezScreenShot(shot) ? "written" : "FAILED");
         ezPresent();
+pass_end:
         frames++;
         if (frame_limit < 0 && !fast)
             ezSleepMs(1);

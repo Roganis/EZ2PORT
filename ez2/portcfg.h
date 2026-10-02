@@ -28,7 +28,7 @@
  *     [Port]
  *     Wide      = 1            ; 0 = 640x480, 1 = 854x480 16:9, 2 = big 4:3
  *     Volume    = 80           ; master gain, percent; 100 = unity
- *     Fullscreen = on          ; off | on
+ *     Fullscreen = on          ; off | on | exclusive (a display mode of the window's size)
  *     Vsync     = on           ; off | on: the swap waits for the refresh
  *     Scenes    = off          ; off | on: themes' EZ2SKIN scenes may draw
  *     Debounce  = 8            ; ms of switch chatter ignored after an edge; 0 = off
@@ -90,7 +90,7 @@ enum {
 
 typedef struct ez2_portcfg {
     int  wide;              /* 0 | 1 | 2, as ez2/layout.h reads it */
-    int  fullscreen;        /* 0 = a window, 1 = the whole display */
+    int  fullscreen;        /* 0 = a window, 1 = the whole display, 2 = exclusive */
     int  bga_mode;          /* EZ2_BGA_*  */
     int  ui_mode;           /* EZ2_UI_*   */
     int  audio;             /* EZ2_AUDIO_* */
@@ -159,6 +159,7 @@ int  ez2_portcfg_save(const char *path, const ez2_portcfg *c);
 /* The text a value round-trips as, for the writer and for the test menu's
  * choice lists. Never null. */
 const char *ez2_portcfg_onoff_name(int on);
+const char *ez2_portcfg_fullscreen_name(int v);
 const char *ez2_portcfg_bga_name(int bga_mode);
 const char *ez2_portcfg_ui_name(int ui_mode);
 const char *ez2_portcfg_audio_name(int audio);

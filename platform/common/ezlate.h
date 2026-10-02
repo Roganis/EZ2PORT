@@ -29,6 +29,10 @@
 
 #include <stdint.h>
 
+/* At the TOP of a pass: 1 = draw this pass, it will be presented (and
+ * always 1 when nothing is gating); 0 = no frame this pass - pump, judge,
+ * sound and go round. Platform-side, ezPresentDue(). */
+int  ez2_late_due(uint64_t now_ns);
 /* 1 = swap now, 0 = skip this present. `now_ns` on SDL_GetTicksNS. */
 int  ez2_late_gate(uint64_t now_ns);
 /* The swap returned at `ret_ns`. */

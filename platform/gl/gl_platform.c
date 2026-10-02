@@ -513,10 +513,36 @@ void ezSetWindowSize(int w, int h)
     update_letterbox();
 }
 
+/* EXCLUSIVE FULLSCREEN (Fullscreen = exclusive, PERF-REVIEW.md P5): a
+ * display mode the window's size - on the cabinet's CRT, 640x480 at its own
+ * refresh - so the swap goes to the screen. SDL3's plain fullscreen is the
+ * desktop's mode, a borderless window the compositor (DWM) presents, with
+ * its own frame of latency and jitter. 0 = the desktop's mode again. */
+static void fullscreen_mode(int exclusive)
+{
+    SDL_DisplayMode m;
+    int w = 0, h = 0;
+
+    if (!exclusive) {
+        SDL_SetWindowFullscreenMode(g_window, 0);
+        return;
+    }
+    SDL_GetWindowSize(g_window, &w, &h);
+    if (SDL_GetClosestFullscreenDisplayMode(SDL_GetDisplayForWindow(g_window), w, h,
+                                            0.0f, false, &m) &&
+        SDL_SetWindowFullscreenMode(g_window, &m))
+        SDL_Log("ez2gl: exclusive fullscreen %dx%d at %.2f Hz", m.w, m.h,
+                (double)m.refresh_rate);
+    else
+        SDL_Log("ez2gl: no exclusive mode near %dx%d (%s) - the desktop's", w, h,
+                SDL_GetError());
+}
+
 void ezSetFullscreen(int on)
 {
     if (g_window == 0 || g_embed)
         return;
+    fullscreen_mode(on >= 2);
     if (!!(SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN) == !!on)
         return;
     SDL_SetWindowFullscreen(g_window, on ? true : false);
@@ -679,6 +705,8 @@ int ezPlatformInit(int width, int height, int fullscreen)
         SDL_Quit();
         return 0;
     }
+    if (fullscreen >= 2)
+        fullscreen_mode(1);
     g_ctx = SDL_GL_CreateContext(g_window);
     if (!g_ctx) {
         SDL_Log("ezPlatformInit: GL 3.3 core context: %s", SDL_GetError());
@@ -866,12 +894,22 @@ int ezVsyncActive(void)
 double ezDisplayRefreshHz(void)
 {
     const SDL_DisplayMode *m;
+    const char *force = getenv("EZ2_REFRESH_HZ");
 
+    /* EZ2_REFRESH_HZ: the pacer's refresh as given - a display that reports
+     * the wrong rate, or a 60 Hz cabinet's pacing tried on a faster screen */
+    if (force && atof(force) > 1.0)
+        return atof(force);
     if (!g_window)
         return 0.0;
     m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(g_window));
     if (!m || m->refresh_rate <= 0.0f)
         return 0.0;
+    /* the exact rate where the mode gives it: a 59.94 Hz CRT mode rounds to
+     * 59.94 in `refresh_rate`, and the pacer's timeline free-runs on this
+     * (PERF-REVIEW.md P5) - the rational is what the scan really is */
+    if (m->refresh_rate_numerator > 0 && m->refresh_rate_denominator > 0)
+        return (double)m->refresh_rate_numerator / (double)m->refresh_rate_denominator;
     return (double)m->refresh_rate;
 }
 
@@ -937,6 +975,11 @@ void ezEndFrame(void)
         ezCanvasTargetEnd();
 }
 
+int ezPresentDue(void)
+{
+    return g_embed ? 1 : ez2_late_due(SDL_GetTicksNS());
+}
+
 void ezPresent(void)
 {
     Uint64 t0 = SDL_GetTicksNS(), t1;
@@ -986,6 +1029,22 @@ void ezPresent(void)
         return;
     }
     SDL_GL_SwapWindow(g_window);
+    {
+        /* EZ2_GL_HARD_SYNC=1 (a cabinet experiment, PERF-REVIEW.md P5): wait
+         * for the frame after the swap - RetroArch's "hard GPU sync". On a
+         * driver whose swap only queues (the cabinet's AMD GL returns in
+         * 0.2 ms), the late present's timeline then sits on the frame's real
+         * finish every refresh instead of free-running, and the queue stays
+         * empty. Costs the wait; under the late present that is the margin. */
+        static int hard = -1;
+
+        if (hard < 0) {
+            const char *e = getenv("EZ2_GL_HARD_SYNC");
+            hard = e && e[0] && e[0] != '0';
+        }
+        if (hard && ez2_late_on())
+            glFinish();
+    }
     t1 = SDL_GetTicksNS();
     ez2_late_swapped(t0, t1);
     if (g_trace_frames > 0)
