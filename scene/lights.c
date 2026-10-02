@@ -251,10 +251,23 @@ static void set_routing(int screen)
 
 void ez2_lights_frame(int advance)
 {
+    static unsigned added_seen;
     int i, c;
 
     if (!g_ready)
         return;
+    /* A board that came back (the cabinet's bridge re-enumerating) has a new
+     * HID handle: the old one writes nowhere, and the lamps stayed dark until
+     * a restart (PERF-REVIEW.md P12). */
+    if (ezPadAddedCount() != added_seen) {
+        added_seen = ezPadAddedCount();
+        if (g_bound > 0) {
+            g_devices = ezLightsOpen();
+            if (g_devices < 0)
+                g_devices = 0;
+            memset(g_last, -1, sizeof(g_last));   /* every lamp sent again */
+        }
+    }
 
     /* The press trackers, from the port's polled levels. */
     for (i = 0; i < SLOT_COUNT; i++) {
