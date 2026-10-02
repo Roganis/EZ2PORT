@@ -422,6 +422,18 @@ int ez2play_main(int argc, char **argv)
             if (GetConsoleProcessList(pids, 2) == 1)
                 FreeConsole();
         }
+        /* AND AHEAD OF THE MACHINE'S OWN WORK (PERF-REVIEW.md S8): an
+         * update, the indexer or a scan taking a core at the wrong moment is
+         * a dropped frame. Above normal, not high - the audio thread has its
+         * own MMCSS class - and EZ2_PRIORITY=normal keeps the old one. */
+        {
+            const char *pr = getenv("EZ2_PRIORITY");
+
+            if (!(pr && strcmp(pr, "normal") == 0)) {
+                SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
+                SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+            }
+        }
 #endif
         ezLogf("root: %s%s\n", root,
                root == root_here ? " (the folder this executable is in)" : "");
