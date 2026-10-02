@@ -18,6 +18,8 @@
 #define NOTE_FRAMES 8
 #define BOMB_FRAMES 16
 #define FONT_DIGITS 10
+/* [JudgmentTex]'s plates, in ez2_skin.judge_plate */
+enum { JPLATE_KOOL, JPLATE_COOL_FAST, JPLATE_COOL_SLOW, JPLATE_GOOD, JPLATE_MISS, JPLATE_FAIL };
 
 typedef struct {
     EzTexture *press;                    /* PressKeyDownTexture */
@@ -79,6 +81,10 @@ struct ez2_skin {
     EzTexture *bomb[BOMB_FRAMES];
     int        bomb_frames;
     ez2_bga_clip *judge_clip[6];         /* by ez2_judgement */
+    /* [JudgmentTex]'s still plates, loaded with the skin and lent to the
+     * judgement clips (JPLATE_*): a load per judgement read the disk on
+     * every hit of the song. */
+    EzTexture *judge_plate[6];
     ez2_bga_clip *combo_clip[4];         /* by digit count - 1 */
     /* EZ2CATCH's CHARACTER. The catch tree ships Catcher1..Catcher7, each a
      * two-frame 64x64 `bar####` with a `barm####` mask beside it - the same
@@ -158,12 +164,20 @@ static void quad_xywh(float *xy, float x, float y, float w, float h)
     xy[6] = x;     xy[7] = y + h;
 }
 
+/* A skin clip with every picture loaded now: a clip opens lazy (O8) and
+ * loads a frame's cells as it first draws them, which for the play field
+ * meant the first GOOD, the first MISS, the first three-digit combo of every
+ * stage reading the disk mid-song. */
 static ez2_bga_clip *clip(const ez2_skin *s, const char *ref)
 {
     char full[2048];
+    ez2_bga_clip *c;
+
     if (!ref || !ref[0] || !ez2_vfs_resolve(s->dir, ref, full, sizeof full))
         return 0;
-    return ez2_bga_clip_open(full);
+    c = ez2_bga_clip_open(full);
+    ez2_bga_clip_load_all(c);
+    return c;
 }
 
 /* ---- load / free ----------------------------------------------------------- */
@@ -344,6 +358,19 @@ ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
     if (s->pvi.combo.enable)
         for (i = 0; i < 4; i++)
             s->combo_clip[i] = clip(s, s->pvi.combo.unit[i]);
+    if (s->pvi.judgment.enable && s->pvi.judgment_tex.enable) {
+        const char *plates[6];
+
+        plates[JPLATE_KOOL]      = s->pvi.judgment_tex.kool;
+        plates[JPLATE_COOL_FAST] = s->pvi.judgment_tex.cool_fast;
+        plates[JPLATE_COOL_SLOW] = s->pvi.judgment_tex.cool_slow;
+        plates[JPLATE_GOOD]      = s->pvi.judgment_tex.good;
+        plates[JPLATE_MISS]      = s->pvi.judgment_tex.miss;
+        plates[JPLATE_FAIL]      = s->pvi.judgment_tex.fail;
+        for (i = 0; i < 6; i++)
+            if (plates[i][0])
+                s->judge_plate[i] = tex(s, plates[i]);
+    }
     s->judge_active = -1;
     s->combo_active = -1;
     return s;
@@ -395,6 +422,8 @@ void ez2_skin_free(ez2_skin *s)
         if (s->bomb[k]) ezTextureFree(s->bomb[k]);
     for (k = 0; k < 6; k++)
         ez2_bga_clip_free(s->judge_clip[k]);
+    for (k = 0; k < 6; k++)
+        if (s->judge_plate[k]) ezTextureFree(s->judge_plate[k]);
     for (k = 0; k < 4; k++)
         ez2_bga_clip_free(s->combo_clip[k]);
     ez2_bga_clip_free(s->catcher_clip);
@@ -1599,21 +1628,19 @@ void ez2_skin_on_judge(ez2_skin *s, ez2_judgement j, int lane, int timing)
      * original's own log calls those notes MISS, as the port does - only
      * the plates. */
     if (s->judge_clip[j] && s->pvi.judgment_tex.enable) {
-        const char *plate = (const char *)0;
-        char full[2048];
+        int plate = -1;
 
         switch (j) {
-        case EZ2_J_KOOL: plate = s->pvi.judgment_tex.kool; break;
-        case EZ2_J_COOL: plate = timing == 1 ? s->pvi.judgment_tex.cool_fast
-                               : timing == 0 ? s->pvi.judgment_tex.cool_slow
-                               : (const char *)0; break;
-        case EZ2_J_GOOD: plate = s->pvi.judgment_tex.good; break;
-        case EZ2_J_FAIL: plate = s->pvi.judgment_tex.miss; break;
-        case EZ2_J_MISS: plate = s->pvi.judgment_tex.fail; break;
+        case EZ2_J_KOOL: plate = JPLATE_KOOL; break;
+        case EZ2_J_COOL: plate = timing == 1 ? JPLATE_COOL_FAST
+                               : timing == 0 ? JPLATE_COOL_SLOW : -1; break;
+        case EZ2_J_GOOD: plate = JPLATE_GOOD; break;
+        case EZ2_J_FAIL: plate = JPLATE_MISS; break;
+        case EZ2_J_MISS: plate = JPLATE_FAIL; break;
         default: break;
         }
-        if (plate && plate[0] && resolve(s, plate, full, sizeof full))
-            ez2_bga_clip_set_texture(s->judge_clip[j], 1, 0, full);
+        if (plate >= 0 && s->judge_plate[plate])
+            ez2_bga_clip_set_texture_ref(s->judge_clip[j], 1, 0, s->judge_plate[plate]);
     }
     if ((j == EZ2_J_KOOL || j == EZ2_J_COOL || j == EZ2_J_GOOD) &&
         lane >= 0 && lane < MAX_LANES && s->bomb_frames > 0)
@@ -1644,6 +1671,14 @@ void ez2_skin_on_combo(ez2_skin *s, long combo)
      * character, so layer 2 is the ones digit, layer 3 the tens (combo00.str
      * has exactly layers 2 and 3 for a two-digit combo). */
     for (i = 0; i < len; i++) {
+        int d = buf[len - 1 - i] - '0';
+
+        /* the font the skin loaded, lent: a load here read the disk on
+         * every hit (2143 loads in 40 s of a song) */
+        if (s->combo_font[d]) {
+            ez2_bga_clip_set_texture_ref(c, 2 + i, 0, s->combo_font[d]);
+            continue;
+        }
         snprintf(ref, sizeof ref, "%s%c.bmp", s->pvi.combo.font, buf[len - 1 - i]);
         if (resolve(s, ref, full, sizeof full))
             ez2_bga_clip_set_texture(c, 2 + i, 0, full);
