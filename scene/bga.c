@@ -42,6 +42,9 @@ typedef struct {
      * bleed its neighbour on the sheet. */
     float     (*cell_uv)[4];
     unsigned char *lent; /* 1 = the slot's texture is the caller's, not freed here */
+    /* 1 = load_cell has asked for this cell already, found or not - one per
+     * clip texture (texture_count, not cap). */
+    unsigned char *tried;
     int         count;   /* how many slots are filled */
     int         cap;     /* how many the array holds */
 } LayerTex;
@@ -235,6 +238,7 @@ static void free_section(Section *s)
         free(s->layers[L].tex);
         free(s->layers[L].cell_uv);
         free(s->layers[L].lent);
+        free(s->layers[L].tried);
     }
     free(s->layers);
     s->layers = 0;
@@ -267,7 +271,9 @@ static int section_alloc_layers(Section *s)
                                                     sizeof *s->layers[L].tex);
             s->layers[L].cell_uv = (float (*)[4])calloc((size_t)la->texture_count,
                                                        sizeof *s->layers[L].cell_uv);
-            if (s->layers[L].tex == 0 || s->layers[L].cell_uv == 0) {
+            s->layers[L].tried = (unsigned char *)calloc((size_t)la->texture_count, 1);
+            if (s->layers[L].tex == 0 || s->layers[L].cell_uv == 0 ||
+                s->layers[L].tried == 0) {
                 ez2_str_free(&s->clip);
                 return 0;
             }
@@ -291,6 +297,15 @@ static int load_cell(const char *dir, const char *over, Section *s, int L, int t
         return 0;
     if (s->layers[L].tex[t])
         return 0;                       /* already in */
+    /* AND A CELL THAT IS NOT THERE IS ASKED FOR ONCE. The draw ensures the
+     * cells its frame names on every frame, and a missing texture left the
+     * slot empty - so a clip naming files the tree does not ship (the
+     * select's TT_DiscCur.str: tt_disccur.bmp, _m, _grow) went to the disk
+     * three times a frame, and logged it: the console scrolling and the
+     * select lagging on the cabinet (the owner, 2026-10-02). */
+    if (s->layers[L].tried[t])
+        return 0;
+    s->layers[L].tried[t] = 1;
     {
         {
             char leaf[EZ2_STR_NAME + 8], full[2048];
