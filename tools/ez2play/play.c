@@ -268,8 +268,19 @@ static int keysound_pick(int lane, double now_ms)
            ? before : after;
 }
 
-/* The platform channel behind a voice id, made on first use and bound to its
- * sample for good. */
+/* EZ2_TRACE_VOICES, read once: a getenv per keysound takes the C library's
+ * environment lock on Windows (PERF-REVIEW.md S5). */
+static int trace_voices(void)
+{
+    static int on = -1;
+
+    if (on < 0)
+        on = getenv("EZ2_TRACE_VOICES") != 0;
+    return on;
+}
+
+/* The platform channel behind a voice id, made at the stage's load (or on
+ * first use, for one that was not) and bound to its sample for good. */
 static EzSound *kez_voice(int v)
 {
     int id = EZ2_KEZ_VOICE_ID(v);
@@ -300,17 +311,14 @@ static void kez_sound(int entry, int pan_pos, unsigned id, int vol, int pan,
     if (pl.stop != EZ2_KEZ_NONE && g_voice[pl.stop])
         ezSoundStop(g_voice[pl.stop]);
     v = kez_voice(pl.voice);
-    if (getenv("EZ2_TRACE_VOICES"))
+    if (trace_voices())
         printf("voice: entry %d id %u -> buffer %d level %d pan %d%s%s\n",
                entry, id, pl.voice, pl.level, pl.pan,
                pl.stop != EZ2_KEZ_NONE ? " (cut the old one)" : "",
                v ? "" : " (nothing to play)");
     if (!v)
         return;
-    ezSoundVolume(v, pl.level);
-    ezSoundPan(v, pl.pan);
-    ezSoundStop(v);
-    ezSoundPlay(v, 0);
+    ezSoundTrigger(v, pl.level, pl.pan, 0);
 }
 
 static int cmp_vol(const void *a, const void *b)
@@ -3080,8 +3088,19 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         ez2_ezi_free(&index);
     }
 
-    /* The voices open on first use (kez_voice); the entries start at the
-     * stage's reset - unbound, 127, centre. */
+    /* The voices - a sample's two channels - open here, before the song,
+     * not on first use: a first hit allocated its channel and could grow
+     * the mixer's registry under the mixer's lock (PERF-REVIEW.md P7). The
+     * entries start at the stage's reset - unbound, 127, centre. */
+    {
+        int id;
+
+        for (id = 0; id < EZ2_EZI_SLOTS; id++)
+            if (g_samples[id]) {
+                kez_voice(EZ2_KEZ_VOICE(id, 0));
+                kez_voice(EZ2_KEZ_VOICE(id, 1));
+            }
+    }
     ez2_kez_reset(&g_kez);
 
     /* A carried gauge is never zero (a dead stage is game over), so zero -
@@ -3367,7 +3386,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         while (!counting && next_auto < g_auto_count &&
                g_auto[next_auto].time_ms <= now) {
             AutoNote *a = &g_auto[next_auto++];
-            if (getenv("EZ2_TRACE_SCREENS") && a->time_ms < 1.0)
+            if (a->time_ms < 1.0 && getenv("EZ2_TRACE_SCREENS"))
                 printf("backing: key %d fires at chart %.1f ms, frame %d\n",
                        a->key_index, now, frames);
             /* applyEvent @0x40fc50 kind 1 on the track's own entry - the
@@ -3690,7 +3709,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
 
                         if (v != EZ2_KEZ_NONE && g_voice[v])
                             ezSoundStop(g_voice[v]);
-                        if (getenv("EZ2_TRACE_VOICES"))
+                        if (trace_voices())
                             printf("voice: lane %d released %.1f ms before "
                                    "its tail - buffer %d stopped\n", lane,
                                    q->tail_ms - rel, v);
@@ -4397,7 +4416,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
 
             walk_ended = 1;
             nv = ez2_kez_walk_end(&g_kez, vs, (int)(sizeof vs / sizeof vs[0]));
-            if (getenv("EZ2_TRACE_VOICES"))
+            if (trace_voices())
                 printf("voice: walk end at %.1f s stops %d entry buffer(s)\n",
                        now / 1000.0, nv);
             for (q = 0; q < nv; q++)
