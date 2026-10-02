@@ -48,6 +48,16 @@ int ez2_vfs_child(const char *dir, const char *name, char *out, size_t n)
      * reading the whole directory. */
     if (join(out, n, dir, name) && stat(out, &st) == 0)
         return 1;
+#ifdef _WIN32
+    /* AND ON WINDOWS A MISS IS A MISS. NTFS matches names without regard to
+     * case already, so the stat above answered for every spelling, and the
+     * walk below - which folds ASCII only - can find nothing it missed. It
+     * read whole folders for every absent file: a user song's asset looked
+     * for under the game's tree, on every song-select row and cursor move
+     * (PERF-REVIEW.md M1). */
+    out[0] = 0;
+    return 0;
+#endif
 
     d = opendir(dir);
     if (d == 0)

@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 static char g_root[2048];
 static ez2_usersongs_importer g_importer;
@@ -85,7 +86,65 @@ static int tier_index(const char *t)
     return -1;
 }
 
+static int read_song_ini_file(const char *dir, SongIni *si);
+
+/* THE PARSED FILES, KEPT (PERF-REVIEW.md M2). Every credit merged every
+ * package again and every song-select row, cursor move, eyecatch and result
+ * looked a user song's asset up - each one a song.ini read and parsed (472
+ * packages on the owner's machine). A file is parsed again only when its
+ * time or size moved, or the default bank did. */
+typedef struct {
+    char    dir[1024];
+    long    mtime, size;
+    int     bank;
+    int     ok;
+    SongIni si;
+} IniCache;
+
+static IniCache *g_ini;
+static int       g_nini, g_ini_cap;
+
 static int read_song_ini(const char *dir, SongIni *si)
+{
+    char path[2048];
+    struct stat st;
+    int i, bank = ez2_usercats_default(), ok;
+
+    if (!ez2_vfs_child(dir, "song.ini", path, sizeof path) || stat(path, &st) != 0)
+        return read_song_ini_file(dir, si);
+    for (i = 0; i < g_nini; i++)
+        if (strcmp(g_ini[i].dir, dir) == 0)
+            break;
+    if (i < g_nini && g_ini[i].mtime == (long)st.st_mtime &&
+        g_ini[i].size == (long)st.st_size && g_ini[i].bank == bank) {
+        *si = g_ini[i].si;
+        return g_ini[i].ok;
+    }
+    ok = read_song_ini_file(dir, si);
+    if (i == g_nini) {
+        if (g_nini == g_ini_cap) {
+            int cap = g_ini_cap ? g_ini_cap * 2 : 64;
+            IniCache *grown = (IniCache *)realloc(g_ini, (size_t)cap * sizeof *grown);
+
+            if (!grown)
+                return ok;
+            g_ini = grown;
+            g_ini_cap = cap;
+        }
+        if (strlen(dir) >= sizeof g_ini[0].dir)
+            return ok;
+        g_nini++;
+    }
+    snprintf(g_ini[i].dir, sizeof g_ini[i].dir, "%s", dir);
+    g_ini[i].mtime = (long)st.st_mtime;
+    g_ini[i].size = (long)st.st_size;
+    g_ini[i].bank = bank;
+    g_ini[i].ok = ok;
+    g_ini[i].si = *si;
+    return ok;
+}
+
+static int read_song_ini_file(const char *dir, SongIni *si)
 {
     char path[2048], section[32] = "";
     unsigned char *text;
@@ -250,7 +309,7 @@ static int pending_folders(char *names, size_t stride, int max, int skip_done)
 
 int ez2_usersongs_import_pending(void)
 {
-    enum { MAX_PKG = 512, STRIDE = 128 };
+    enum { MAX_PKG = 8192, STRIDE = 128 };   /* was 512: the owner has 472 */
     char *names;
     int count, k, done = 0;
 
@@ -300,9 +359,9 @@ static int already_imported(const char *folder_name)
 
 int ez2_usersongs_merge(ez2_songdb *db, const char *mode_name)
 {
-    enum { MAX_PKG = 512, STRIDE = 128 };
+    enum { MAX_PKG = 8192, STRIDE = 128 };   /* was 512: the owner has 472 */
     char *names;
-    int count, k, added = 0;
+    int count, k, added = 0, presized = 0;
 
     if (!g_root[0] || db == 0 || mode_name == 0)
         return 0;
@@ -328,6 +387,15 @@ int ez2_usersongs_merge(ez2_songdb *db, const char *mode_name)
     if (names == 0)
         return 0;
     count = ez2_vfs_subdirs(g_root, names, STRIDE, MAX_PKG);
+    /* room for every package at once, not a realloc a song */
+    if (count > 0) {
+        ez2_song_entry *room = (ez2_song_entry *)realloc(db->entries,
+                                   (size_t)(db->count + count) * sizeof *room);
+        if (room) {
+            db->entries = room;
+            presized = 1;
+        }
+    }
     for (k = 0; k < count; k++) {
         const char *folder = names + (size_t)k * STRIDE;
         char dir[2048];
@@ -346,11 +414,13 @@ int ez2_usersongs_merge(ez2_songdb *db, const char *mode_name)
             continue;
         if (ez2_songdb_find(db, si.key) != 0)
             continue;                        /* shipped or merged already */
-        e = (ez2_song_entry *)realloc(db->entries,
-                                      (size_t)(db->count + 1) * sizeof *e);
-        if (e == 0)
-            break;
-        db->entries = e;
+        if (!presized) {
+            e = (ez2_song_entry *)realloc(db->entries,
+                                          (size_t)(db->count + 1) * sizeof *e);
+            if (e == 0)
+                break;
+            db->entries = e;
+        }
         e = &db->entries[db->count];
         memset(e, 0, sizeof *e);
         snprintf(e->key, sizeof e->key, "%s", si.key);
