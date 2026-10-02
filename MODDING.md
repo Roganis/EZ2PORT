@@ -232,7 +232,11 @@ flow file names it. A theme may place and style a plate, never word it
 ### 2.6 Inspector overlay and hot reload   [LANDED 2026-09-15 - platform/common/ezinspect.h]
 
 F12 on any screen (EZ2_INSPECT=1 to start with it on; never in faithful
-mode): the screen's name and frame counter, every open clip with its game
+mode). **On a cabinet - the exe run from a data folder - files are watched
+only while the overlay is up**, and textures and sounds only when started
+with EZ2_INSPECT=1: the watch is stat() calls on the game thread, and on
+Windows they were a hitch mid-song (PERF-REVIEW.md P2). A developer's run and
+ez2edit's live session watch everything, a few files a frame. The overlay: the screen's name and frame counter, every open clip with its game
 path, layers, last frame and offset, the last inputs, the themes in force.
 Every open clip's file is watched and a changed `.str` / `.str.json` is
 reloaded in place within half a second under the same handle; a changed

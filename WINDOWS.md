@@ -538,3 +538,30 @@ default otherwise. With it off the frame trace shows the machine's own rate
 rather than a multiple of the refresh. `--wide 0` draws at 640x480, a quarter
 of the fill of the 1440x1080 canvas: if the rate jumps, the machine is
 fill-bound.
+
+**Since 2026-10-02 (PERF-REVIEW.md)** the play loop draws only on the pass
+that presents, so in a song the trace's frames are presented frames (60 a
+second on the CRT), `skipped` counts the passes in between that only pumped,
+judged and sounded, and `missed` is the number that matters - a refresh with
+no new frame. Things to try on the cabinet, one at a time, reading `missed`
+and the worst frame:
+
+* `Fullscreen = exclusive` in settings.ini (or the test menu's PORT SETTINGS):
+  a display mode of the window's size - 640x480 at the CRT's own rate -
+  instead of SDL3's borderless desktop fullscreen, which DWM composites.
+* `EZ2_GL_HARD_SYNC=1`: a `glFinish` after each presented swap, so a driver
+  whose swap only queues (the cabinet's AMD GL returns in 0.2 ms) still puts
+  the late present's timeline on the frame's real finish every refresh.
+* `EZ2_REFRESH_HZ=59.94` (or whatever the CRT really scans at): the pacer's
+  refresh, when the mode reports a rounded one. The rate now comes from the
+  mode's numerator/denominator, so this is for a driver that lies.
+* `EZ2_PRESENT_MARGIN_MS` as before; a miss widens it for the rest of the song
+  only, and every song starts from the setting again.
+* `EZ2_PRIORITY=normal` undoes the above-normal process and thread priority
+  the data-folder launch now takes.
+
+`EZ2_TRACE_TEXTURES=1` lists every texture load with its cost (to the
+console, not the log - run it from a cmd window with `2> tex.txt`): during a
+song there should be none at all. The data-folder launch lets go of a
+console window that is its alone, so a run from Explorer has no window to
+click into; from a cmd window the output stays.
