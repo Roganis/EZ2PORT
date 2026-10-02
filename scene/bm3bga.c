@@ -24,6 +24,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef EZ2_SCENE_THREADS
+#include <SDL3/SDL.h>
+#endif
 
 #define MAX_PAGES 16
 #define DRAW_MAX  256
@@ -50,6 +53,22 @@ struct ez2_bm3_scene {
     int            bar;           /* the last bar handed to the VM */
     double         bar_seconds;
     float          ox, oy, scale; /* where the 640x480 scene is placed */
+#ifdef EZ2_SCENE_THREADS
+    /* THE NEXT SCENE'S PAGES DECODE ON A THREAD (PERF-REVIEW.md P10): four
+     * megabytes of LZSS a page, inflated and converted on the game thread a
+     * page a frame, made a run of long frames after every scheduled change.
+     * The worker reads and decodes every page and builds the cells that
+     * straddle two; the game thread only uploads, a page a frame. */
+    SDL_Thread    *worker;        /* 0 once waited for */
+    int            threaded;      /* the pages come from the worker */
+    SDL_AtomicInt  decoded;       /* pages the worker has finished, in order */
+    SDL_AtomicInt  worker_done;   /* ... and the straddling cells */
+    SDL_AtomicInt  cancel;
+    char           wpath[MAX_PAGES][1024];
+    int            wpaths;
+    struct { unsigned char *rgba; int w, h; } dec[MAX_PAGES];
+    unsigned char **strad;        /* by cell: a straddling cell's pixels */
+#endif
 };
 
 /* The page names are absolute inside the disc ("/BG/GIRL/0.GCZ"), so take the
@@ -259,6 +278,127 @@ static EzTexture *cell_tex(ez2_bm3_scene *s, int idx)
     return s->cell[idx];
 }
 
+#ifdef EZ2_SCENE_THREADS
+/* The worker: every page decoded in order, then the straddling cells cut
+ * from the decoded pages (build_straddling_cells' rule, in memory). Reads
+ * only what scene_open filled before it started. */
+static int SDLCALL decode_pages(void *arg)
+{
+    ez2_bm3_scene *s = (ez2_bm3_scene *)arg;
+    int i, j, n = 0, y0[MAX_PAGES], stack_h = 0;
+
+    for (i = 0; i < s->wpaths; i++) {
+        size_t len = 0;
+        unsigned char *bytes, *rgba = 0;
+        int w = 0, h = 0;
+
+        if (SDL_GetAtomicInt(&s->cancel))
+            break;
+        bytes = ez2_file_read(s->wpath[i], &len);
+        if (!bytes)
+            break;
+        if (!ez2_bm3_gcz_decode(bytes, len, &rgba, &w, &h)) {
+            free(bytes);
+            break;
+        }
+        free(bytes);
+        s->dec[i].rgba = rgba;
+        s->dec[i].w = w;
+        s->dec[i].h = h;
+        n = i + 1;
+        SDL_SetAtomicInt(&s->decoded, n);
+    }
+    for (i = 0; i < n; i++) {
+        y0[i] = stack_h;
+        stack_h += s->dec[i].h;
+    }
+    if (n > 0 && s->ncells > 0 && !SDL_GetAtomicInt(&s->cancel))
+        s->strad = (unsigned char **)calloc((size_t)s->ncells, sizeof *s->strad);
+    for (i = 0; s->strad && i < s->ncells; i++) {
+        const ez2_bm3_cell *c = &s->idx.cells[i];
+        int first = -1, y;
+
+        if (c->w == 0 || c->h == 0 || (int)c->y + (int)c->h > stack_h)
+            continue;
+        for (j = 0; j < n; j++)
+            if ((int)c->y >= y0[j] && (int)c->y < y0[j] + s->dec[j].h) { first = j; break; }
+        if (first < 0 || (int)c->y + (int)c->h <= y0[first] + s->dec[first].h ||
+            (int)c->x + (int)c->w > s->dec[first].w)
+            continue;                   /* inside one page: a sub-texture */
+        s->strad[i] = (unsigned char *)calloc((size_t)c->w * (size_t)c->h, 4);
+        if (!s->strad[i])
+            continue;
+        for (y = (int)c->y; y < (int)c->y + (int)c->h; y++) {
+            for (j = 0; j < n; j++)
+                if (y >= y0[j] && y < y0[j] + s->dec[j].h)
+                    break;
+            if (j == n || (int)c->x + (int)c->w > s->dec[j].w)
+                break;
+            memcpy(s->strad[i] + (size_t)(y - (int)c->y) * (size_t)c->w * 4,
+                   s->dec[j].rgba + ((size_t)(y - y0[j]) * (size_t)s->dec[j].w +
+                                     (size_t)c->x) * 4,
+                   (size_t)c->w * 4);
+        }
+    }
+    SDL_SetAtomicInt(&s->worker_done, 1);
+    return 0;
+}
+
+static void worker_free(ez2_bm3_scene *s)
+{
+    int i;
+
+    if (s->worker) {
+        SDL_SetAtomicInt(&s->cancel, 1);
+        SDL_WaitThread(s->worker, 0);
+        s->worker = 0;
+    }
+    for (i = 0; i < MAX_PAGES; i++) {
+        free(s->dec[i].rgba);
+        s->dec[i].rgba = 0;
+    }
+    if (s->strad) {
+        for (i = 0; i < s->ncells; i++)
+            free(s->strad[i]);
+        free(s->strad);
+        s->strad = 0;
+    }
+}
+
+/* The game thread's half: the next decoded page uploaded; when the worker is
+ * done and every page is in, the straddling cells too. 0 once complete. */
+static int upload_page_step(ez2_bm3_scene *s)
+{
+    int i = s->npages;
+
+    if (s->pages_done)
+        return 0;
+    if (i < SDL_GetAtomicInt(&s->decoded)) {
+        s->page[i].tex = ezTextureFromPixels(s->dec[i].rgba, s->dec[i].w, s->dec[i].h);
+        s->page[i].y0 = i ? s->page[i - 1].y0 + s->page[i - 1].h : 0;
+        s->page[i].w = s->dec[i].w;
+        s->page[i].h = s->dec[i].h;
+        s->npages = i + 1;
+        return 1;
+    }
+    if (!SDL_GetAtomicInt(&s->worker_done))
+        return 1;                       /* still decoding: nothing this frame */
+    if (s->worker) {
+        SDL_WaitThread(s->worker, 0);
+        s->worker = 0;
+    }
+    if (s->strad)
+        for (i = 0; i < s->ncells; i++)
+            if (s->strad[i] && !s->cell[i])
+                s->cell[i] = ezTextureFromPixels(s->strad[i], s->idx.cells[i].w,
+                                                 s->idx.cells[i].h);
+    s->straddled = 1;
+    s->pages_done = 1;
+    worker_free(s);
+    return 0;
+}
+#endif
+
 static int scene_open(const char *idx_path, ez2_bm3_scene **out, int all)
 {
     ez2_bm3_scene *s;
@@ -309,6 +449,19 @@ static int scene_open(const char *idx_path, ez2_bm3_scene **out, int all)
     s->frame = -1;
     s->bar = -1;
     ez2_bm3_vm_init(&s->vm, &s->idx, 0);
+#ifdef EZ2_SCENE_THREADS
+    if (!all && s->ncells > 0) {
+        unsigned int i;
+
+        /* the paths here, on this thread; the worker only reads and decodes */
+        for (i = 0; i < s->idx.npages && i < MAX_PAGES; i++)
+            if (!page_path(s, (int)i, s->wpath[i], sizeof s->wpath[i]))
+                break;
+        s->wpaths = (int)i;
+        s->worker = SDL_CreateThread(decode_pages, "ez2bm3pages", s);
+        s->threaded = s->worker != 0;
+    }
+#endif
     *out = s;
     return 1;
 }
@@ -325,7 +478,32 @@ int ez2_bm3_scene_open_deferred(const char *idx_path, ez2_bm3_scene **out)
 
 int ez2_bm3_scene_load_step(ez2_bm3_scene *s)
 {
-    return s ? load_page_step(s) : 0;
+    if (!s)
+        return 0;
+#ifdef EZ2_SCENE_THREADS
+    if (s->threaded)
+        return upload_page_step(s);
+#endif
+    return load_page_step(s);
+}
+
+void ez2_bm3_scene_finish(ez2_bm3_scene *s)
+{
+    if (!s)
+        return;
+#ifdef EZ2_SCENE_THREADS
+    if (s->threaded) {
+        if (s->worker) {                /* the decoding, done now */
+            SDL_WaitThread(s->worker, 0);
+            s->worker = 0;
+        }
+        while (upload_page_step(s))
+            ;
+        return;
+    }
+#endif
+    while (load_page_step(s))
+        ;
 }
 
 int ez2_bm3_scene_ready(const ez2_bm3_scene *s)
@@ -340,6 +518,9 @@ void ez2_bm3_scene_close(ez2_bm3_scene *s)
 
     if (s == 0)
         return;
+#ifdef EZ2_SCENE_THREADS
+    worker_free(s);                     /* stopped and waited for first */
+#endif
     if (s->cell) {
         for (i = 0; i < s->ncells; i++)
             if (s->cell[i])

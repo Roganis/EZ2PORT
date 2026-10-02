@@ -164,6 +164,12 @@ enable_testing()
 # SDL3. Absent = the core and tools still build, which is what keeps the crypt
 # pipeline testable on a machine with no graphics.
 find_package(SDL3 QUIET)
+# the scene renderer's loader threads (scene/bm3bga.c: a beatmania III
+# scene's pages decode off the game thread) are SDL's
+if(SDL3_FOUND)
+  target_link_libraries(ez2scene PUBLIC SDL3::SDL3)
+  target_compile_definitions(ez2scene PRIVATE EZ2_SCENE_THREADS=1)
+endif()
 
 # A WINDOWS BUILD IS A FOLDER, NOT AN EXECUTABLE. The point of the Windows
 # target is that it can be copied into an arcade data folder and double
