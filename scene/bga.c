@@ -55,11 +55,30 @@ typedef struct {
  * THE PLAYER IS STATEFUL, BECAUSE THE ENGINE'S IS - ez2/strplay.h holds
  * the tween (Obj402860's tick @0x403940 transcribed) and the reasons; this
  * file only turns the blit a row wants into a draw. */
+/* THE SCENE'S PICTURES, ONCE EACH (PERF-REVIEW.md P8). A .scr names the
+ * same clip, and the same textures, in record after record - 5fellhound3
+ * loads 4499 textures for 132 files - and each record's section loaded its
+ * own copy: a stage load four times longer than it needs, a gigabyte of
+ * textures on the heaviest scenes, and a whole section's frees on the frame
+ * a record ended. The scene keeps one texture per resolved file here, its
+ * sections borrow them (`lent`), and they go when the scene closes. A bare
+ * clip (ez2_bga_clip) has no table and owns its textures as before. */
+typedef struct {
+    char      *path;                /* 0 = empty slot */
+    EzTexture *tex;                 /* 0 = asked for and not there */
+} SharedTex;
+
+typedef struct {
+    SharedTex *slot;
+    int        cap, count;
+} TexTable;
+
 typedef struct {
     int             event;
     ez2_str         clip;
     LayerTex       *layers;
     ez2_str_player  play;
+    TexTable       *share;          /* the scene's, or 0 (a bare clip) */
 } Section;
 
 struct ez2_bga {
@@ -110,6 +129,10 @@ struct ez2_bga {
      * prefetch remains for a caller that does not preload (ez2bga). */
     Section *cache;
     int      cache_n;
+    TexTable textures;               /* the sections' pictures, once each */
+    /* A record whose clip would not open, by event: asked for once, not on
+     * every frame of its window (PERF-REVIEW.md P13). */
+    unsigned char *failed;
     int      drawn, missing, decorations;
     unsigned last_tick;
     /* THE 1st FORMAT'S JUDGEMENT SWAP (ez2_bga_judge): the frame each
@@ -223,6 +246,70 @@ static void texture_take_offset(EzTexture *tx, const char *path)
         ezTextureSetOffset(tx, x, y);
 }
 
+static unsigned path_hash(const char *p)
+{
+    unsigned h = 2166136261u;
+
+    while (*p)
+        h = (h ^ (unsigned char)*p++) * 16777619u;
+    return h;
+}
+
+/* The texture for `path`, loaded the first time it is asked for (a failed
+ * load is remembered too). `made` = 1 when this call loaded it. */
+static EzTexture *table_get(TexTable *t, const char *path, int *made)
+{
+    unsigned i;
+
+    *made = 0;
+    if (t->count * 10 >= t->cap * 7) {
+        int cap = t->cap ? t->cap * 2 : 256, k;
+        SharedTex *grown = (SharedTex *)calloc((size_t)cap, sizeof *grown);
+
+        if (!grown)
+            return 0;
+        for (k = 0; k < t->cap; k++)
+            if (t->slot[k].path) {
+                unsigned j = path_hash(t->slot[k].path) & (unsigned)(cap - 1);
+
+                while (grown[j].path)
+                    j = (j + 1) & (unsigned)(cap - 1);
+                grown[j] = t->slot[k];
+            }
+        free(t->slot);
+        t->slot = grown;
+        t->cap = cap;
+    }
+    i = path_hash(path) & (unsigned)(t->cap - 1);
+    while (t->slot[i].path) {
+        if (strcmp(t->slot[i].path, path) == 0)
+            return t->slot[i].tex;
+        i = (i + 1) & (unsigned)(t->cap - 1);
+    }
+    t->slot[i].path = (char *)malloc(strlen(path) + 1);
+    if (!t->slot[i].path)
+        return 0;
+    strcpy(t->slot[i].path, path);
+    t->slot[i].tex = ezTextureLoad(path);
+    t->count++;
+    *made = 1;
+    return t->slot[i].tex;
+}
+
+static void table_free(TexTable *t)
+{
+    int k;
+
+    for (k = 0; k < t->cap; k++)
+        if (t->slot[k].path) {
+            if (t->slot[k].tex)
+                ezTextureFree(t->slot[k].tex);
+            free(t->slot[k].path);
+        }
+    free(t->slot);
+    memset(t, 0, sizeof *t);
+}
+
 static void free_section(Section *s)
 {
     int L, t;
@@ -272,8 +359,10 @@ static int section_alloc_layers(Section *s)
             s->layers[L].cell_uv = (float (*)[4])calloc((size_t)la->texture_count,
                                                        sizeof *s->layers[L].cell_uv);
             s->layers[L].tried = (unsigned char *)calloc((size_t)la->texture_count, 1);
+            if (s->share)
+                s->layers[L].lent = (unsigned char *)calloc((size_t)la->texture_count, 1);
             if (s->layers[L].tex == 0 || s->layers[L].cell_uv == 0 ||
-                s->layers[L].tried == 0) {
+                s->layers[L].tried == 0 || (s->share && s->layers[L].lent == 0)) {
                 ez2_str_free(&s->clip);
                 return 0;
             }
@@ -361,11 +450,22 @@ static int load_cell(const char *dir, const char *over, Section *s, int L, int t
                     snprintf(full, sizeof full, "%s/%s", dir, leaf);
             }
             {
-                EzTexture *tx = ezTextureLoad(full);
+                EzTexture *tx;
                 const ez2_str_rect *r = la->rects ? &la->rects[t] : 0;
+                float *cu;
 
-                texture_take_offset(tx, full);
-                float *cu = s->layers[L].cell_uv[t];
+                if (s->share && s->layers[L].lent) {
+                    int made;
+
+                    tx = table_get(s->share, full, &made);
+                    if (made)
+                        texture_take_offset(tx, full);
+                    s->layers[L].lent[t] = 1;      /* the scene's, not ours */
+                } else {
+                    tx = ezTextureLoad(full);
+                    texture_take_offset(tx, full);
+                }
+                cu = s->layers[L].cell_uv[t];
                 int tw = 0, th = 0;
 
                 cu[0] = cu[1] = 0.0f;
@@ -511,6 +611,11 @@ static int section_open(ez2_bga *b, Section *s, const ez2_scr_event *e,
     unsigned char *bytes;
     size_t n = 0;
 
+    s->share = &b->textures;
+    if (b->failed && event_index >= 0 && event_index < b->scr.count &&
+        b->failed[event_index])
+        return 0;                       /* asked for once already */
+
     /* THE EXTENSION IS SET, NOT APPENDED (@0x413000, see ez2/scr.h) - most
      * records already carry ".str" but a bare stem like `BACK` does not, and
      * bg/rdm/ alone names 130 of those. And the spelling is not the file's
@@ -547,10 +652,14 @@ static int section_open(ez2_bga *b, Section *s, const ez2_scr_event *e,
     }
 
     bytes = ez2_file_read(clip, &n);
-    if (!bytes)
-        return 0;
-    if (ez2_str_parse(bytes, n, &s->clip) != EZ2_STR_OK) {
+    if (!bytes || ez2_str_parse(bytes, n, &s->clip) != EZ2_STR_OK) {
         free(bytes);
+        if (event_index >= 0 && event_index < b->scr.count) {
+            if (!b->failed)
+                b->failed = (unsigned char *)calloc((size_t)b->scr.count, 1);
+            if (b->failed)
+                b->failed[event_index] = 1;
+        }
         return 0;
     }
     free(bytes);
@@ -1033,6 +1142,8 @@ void ez2_bga_close(ez2_bga *b)
     for (i = 0; i < b->cache_n; i++)
         free_section(&b->cache[i]);
     free(b->cache);
+    table_free(&b->textures);           /* after every section that borrowed */
+    free(b->failed);
     if (b->bm3)
         ez2_bm3_scene_close(b->bm3);
     if (b->bm3_next)
