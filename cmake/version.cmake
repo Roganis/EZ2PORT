@@ -18,6 +18,13 @@ if(GIT_EXECUTABLE)
                   ERROR_QUIET RESULT_VARIABLE rc)
   if(NOT rc EQUAL 0 OR NOT build MATCHES "^[0-9]+$")
     set(build 0)
+  else()
+    # THE SPLIT OFFSET. Until 2026-09-28 the port lived inside EZ2DECOMP and the
+    # count was that repository's (the last cabinet build was b1588); the split
+    # kept only the port's commits, so the bare count fell to ~590. 2000 keeps
+    # every build after the split above every build before it. release.sh
+    # names the bundle with the same sum.
+    math(EXPR build "${build} + 2000")
   endif()
   execute_process(COMMAND ${GIT_EXECUTABLE} -C "${SRC}" rev-parse --short HEAD
                   OUTPUT_VARIABLE hash OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)

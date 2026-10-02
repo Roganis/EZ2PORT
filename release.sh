@@ -5,8 +5,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part of the EZ2DECOMP port. See LICENSE.
 #
-#   ./port/release.sh              # cross-build, stage, zip
-#   ./port/release.sh --no-build   # package whatever build-win already holds
+#   ./release.sh              # cross-build, stage, zip
+#   ./release.sh --no-build   # package whatever build-win already holds
 #
 # WHY THE SOURCE IS IN THE SAME ZIP. The executable statically links a minimal
 # ffmpeg (LGPL-2.1-or-later) and the port itself is GPL-3.0-or-later, so a
@@ -21,7 +21,6 @@
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
-root=$(cd "$here/.." && pwd)
 build=${EZ2_RELEASE_BUILD:-$here/build-win}
 dist=${EZ2_RELEASE_DIST:-$here/dist}
 
@@ -40,10 +39,12 @@ cmake --build "$build" --target dropin
 
 # THE NAME IS THE BUILD NUMBER the title screen shows (cmake/version.cmake),
 # so a person reporting a bug from the title bar names a folder that exists.
-num=$(git -C "$root" rev-list --count HEAD 2>/dev/null || echo 0)
-hash=$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo unknown)
+# (+2000: the split offset, see cmake/version.cmake)
+num=$(git -C "$here" rev-list --count HEAD 2>/dev/null || echo 0)
+[ "$num" -gt 0 ] && num=$((num + 2000))
+hash=$(git -C "$here" rev-parse --short HEAD 2>/dev/null || echo unknown)
 dirty=""
-[ -n "$(git -C "$root" status --porcelain --untracked-files=no -- "$here" 2>/dev/null)" ] && dirty="-dirty"
+[ -n "$(git -C "$here" status --porcelain --untracked-files=no -- . 2>/dev/null)" ] && dirty="-dirty"
 name=ez2port-b$num-win64
 stage=$dist/$name
 
@@ -88,10 +89,9 @@ fi
 # internal assessment of the project's legal exposure, not part of the
 # corresponding source, and whether that reasoning is published is a decision
 # rather than a side effect of packaging. Add it here if the answer is yes.
-( cd "$root" && git ls-files -z -- port docs/PORT*.md \
-      docs/judge-timing.md docs/gds-slots.md docs/oracle-trace.md \
-      docs/PACKAGE-OVERVIEW.md LICENSE ) \
-  | tar -C "$root" --null -T - -cf - | tar -C "$stage/source" -xf -
+mkdir -p "$stage/source/port"
+( cd "$here" && git ls-files -z ) \
+  | tar -C "$here" --null -T - -cf - | tar -C "$stage/source/port" -xf -
 
 # ffmpeg's own source, because the executable contains a static slice of it and
 # LGPL-2.1 section 6 wants the library's source ACCOMPANYING the binary, not a
@@ -123,7 +123,7 @@ done
 sed -e "s/@BUILD@/$num/g" -e "s/@GIT@/$hash$dirty/g" \
     "$here/cmake/release-README.txt.in" > "$stage/README.txt"
 cp "$here/cmake/release-third-party.txt" "$stage/THIRD-PARTY.txt"
-cp "$root/LICENSE" "$stage/LICENSE"
+cp "$here/LICENSE" "$stage/LICENSE"
 
 ( cd "$dist" && rm -f "$name.zip" && 7z a -tzip -bso0 -bsp0 "$name.zip" "$name" >/dev/null )
 
