@@ -128,6 +128,15 @@ to the unsynchronised loop's ~1.4 ms mean. On a 60 Hz screen the 3 ms default
 leaves ten passes between refreshes. The menus do not opt in: they pace
 themselves to 60 and present once per pass.
 
+**2026-10-02: the pass that draws is chosen before it draws**
+(PERF-REVIEW.md P5). The gate above was asked after a whole frame was drawn,
+so every pass drew and two in three frames were thrown away - the cabinet's
+passes were 4-5 ms, longer than the margin. `ezPresentDue` now asks at the
+top of the pass, from a running estimate of a drawing pass's length; the
+passes in between only pump, judge and sound. 60 Hz pacing emulated here
+(`EZ2_REFRESH_HZ=60` on the 240 Hz screen): 60 presented a second, none
+missed, worst interval 17.6 ms, ~850 input passes a second, CPU 200 % -> 43 %.
+
 **And the picture is drawn for the moment it is shown** (later the same
 day: "the scrolling isn't as smooth as the original on the CRT"). Two
 things made the field step unevenly on a 60 Hz screen. The shared audio

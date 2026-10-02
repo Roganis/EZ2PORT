@@ -16,6 +16,44 @@ or reading the code again. Every item says how sure it is:
 File and line references are from the review pass; read the code again
 before editing.
 
+## Done - 2026-10-02, the same day
+
+Every item below was worked through; what each came to, and what it measured
+here. **Nothing has run on the cabinet yet** - the numbers are this machine's,
+and the cabinet's trace (the recipe at the end) is the next step.
+
+| # | Commit | What it came to |
+|---|---|---|
+| P1, P4 | 69b95da | **Texture loads from disk during a song: 2143 in 40 s -> 0.** Combo digits and judgement plates lent from the skin's own loads; every skin and play clip loaded whole before the stage. |
+| P2 | 565e695 | A data-folder launch watches files only while the F12 overlay is up (no texture/sound registry); a developer's run sweeps 8 files a 60th of a second, never a burst. |
+| P3 | 90335f2 | Lamp reports written by a thread; the game hands over the newest state. |
+| P5 | 5a30b22 | The pass that draws is chosen before it starts. **60 Hz emulated: CPU 200 % -> 49 %, 60 presented/s, 0 missed, worst 17.6 ms.** Exact refresh (numerator/denominator), margin per song; `Fullscreen = exclusive`, `EZ2_GL_HARD_SYNC=1`, `EZ2_REFRESH_HZ` to try on the cabinet (WINDOWS.md). |
+| P6 | 6fbef35 | Both halves of the shared clock read under the stream's lock. |
+| P7, S5, S6, M5 | cddb7f1 | Active-voice list, a 16-bit/44.1 kHz direct mix (same samples as before up to float summation order, 6e-8), one-lock `ezSoundTrigger`, channels made at load, O(1) sound free, paths off the voice struct. |
+| P8, P13 | da0f6aa | **A scene's pictures once each: 5fellhound3 load 1804 -> 313 ms, VRAM 1.89 GB -> 189 MB**, picture identical; no frees mid-song; a failed clip asked for once. |
+| P9 | 14ccf6d | A movie converts only the frame it shows, uploads only a new one, skips unreferenced frames while behind; fetch-ffmpeg.sh uses the assembly when nasm is there. |
+| P10 | cd333d1 | beatmania III pages decode on a thread; a due change is finished on its frame. Mean work per frame across a change 2.5 -> 0.4 ms, picture identical. |
+| P11 | 635a617 | The audio clock runs on the wall clock after a second without a device position (silent, no freeze); `ezAudioRecover` reopens the output at the next stage. |
+| P12 | 181ec98 | Hot-plug opens/closes only the device named; lamps reopen when the board comes back. |
+| S1 | 365031f | Quads stream through one unsynchronized-mapped buffer; textures, array, blend and combiner uniforms set only when they change. **Mesa: 89 -> 62 us a drawn frame**, seven screens and the lune select pixel-identical. |
+| S2, S5 | e131520 | Expiry and judge scans start at the first unjudged note; trace getenvs read once. |
+| S4 + log | ea37f0b | The data-folder launch frees a console window that is its alone; the log restarts past 2 MB while running. |
+| S8 | 748c922 | Data-folder launch: above-normal process and game-thread priority (`EZ2_PRIORITY=normal` to undo). |
+| M1, M2 | 048fc87 | A missed lookup on Windows is one stat; song.ini parsed once until it changes; **the 512 user-song folder cap is 8192.** |
+| M3, M4 | 4523314 | The manifest watcher follows the inspector's level; native text plates rasterised once a session (48 MB cache). |
+| text index | 558cca6 | The text manifest looked up by hash. |
+
+Not done, on purpose:
+
+- **S3** (two pumps a pass): after P5 only the 60 drawing passes a second pump
+  twice, and swapping the second pump for the sticky quit flag would change
+  when a quit is heard. Not worth the risk.
+- **S7** (the exclusive/ASIO clock read every pass): reading it every pass is
+  the point of the late present - judgement uses it - and it is a cheap call.
+- **Full draw batching** (merging quads into one draw): S1 took the per-draw
+  driver work out; merging would need every state change in the renderer to
+  flush, for a frame that is now drawn once a refresh.
+
 ## The shape of it
 
 **The spikes are almost certainly the main thread touching the disk and the
