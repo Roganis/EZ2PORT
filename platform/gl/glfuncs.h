@@ -62,6 +62,9 @@ typedef unsigned long long GLuint64;
 #define GL_COLOR_BUFFER_BIT 0x00004000
 #define GL_ARRAY_BUFFER     0x8892
 #define GL_STREAM_DRAW      0x88E0
+#define GL_MAP_WRITE_BIT            0x0002
+#define GL_MAP_INVALIDATE_RANGE_BIT 0x0004
+#define GL_MAP_UNSYNCHRONIZED_BIT   0x0020
 #define GL_FRAGMENT_SHADER  0x8B30
 #define GL_VERTEX_SHADER    0x8B31
 #define GL_COMPILE_STATUS   0x8B81
@@ -120,6 +123,9 @@ typedef unsigned long long GLuint64;
   X(glPixelStorei,           void,        (GLenum, GLint)) \
   X(glReadPixels,            void,        (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *)) \
   X(glFinish,                void,        (void)) \
+  X(glBufferSubData,         void,        (GLenum, GLintptr, GLsizeiptr, const void *)) \
+  X(glMapBufferRange,        void *,      (GLenum, GLintptr, GLsizeiptr, GLbitfield)) \
+  X(glUnmapBuffer,           GLboolean,   (GLenum)) \
   X(glGetTexImage,           void,        (GLenum, GLint, GLenum, GLenum, void *)) \
   X(glGetTexLevelParameteriv, void,       (GLenum, GLint, GLenum, GLint *)) \
   X(glGenTextures,           void,        (GLsizei, GLuint *)) \
