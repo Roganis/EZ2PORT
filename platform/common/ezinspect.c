@@ -82,6 +82,7 @@ static int tracing(void)
 }
 
 void ezInspectEnable(int level) { g_enabled = level; }
+int  ezInspectWatching(void)     { return g_enabled >= EZ_INSPECT_WATCH || g_on; }
 
 /* Textures and sounds are registered only where they are watched all the
  * time: their registry is a stat-free snprintf per load and a scan per

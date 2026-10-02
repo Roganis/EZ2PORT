@@ -47,6 +47,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1473,7 +1474,98 @@ static int hd_pack_image(const char *resolved, ez2_image *img, int *lw_out, int 
 /* A LIFTED PLATE: art the words were taken out of (tools/textlift.py), the
  * words rendered back over the pack's upscaled copy - or over the game's
  * own file, keyed, when the pack has no copy. */
+/* THE RENDERED PLATES, KEPT FOR THE SESSION (PERF-REVIEW.md M4). A native
+ * text plate is a font rasterisation at twice its tile or more, and every
+ * screen entry and song-select row did it again. The finished pixels are
+ * kept by what made them - the plate, its scale, the text's generation
+ * (a language or a manifest changing bumps it) and, for a plate drawn over
+ * the game's bitmap, that file's time and size - within TEXT_CACHE_BYTES,
+ * the longest unused going first. The texture is uploaded from them. */
+#define TEXT_CACHE_SLOTS 192
+#define TEXT_CACHE_BYTES (48u << 20)
+typedef struct {
+    char           key[1400];
+    unsigned char *rgba;
+    int            w, h, lw, lh;
+    size_t         bytes;
+    unsigned long  used;
+} TextCacheEntry;
+static TextCacheEntry g_tc[TEXT_CACHE_SLOTS];
+static size_t         g_tc_bytes;
+static unsigned long  g_tc_clock;
+
+static const TextCacheEntry *text_cache_get(const char *key)
+{
+    int i;
+
+    for (i = 0; i < TEXT_CACHE_SLOTS; i++)
+        if (g_tc[i].rgba && strcmp(g_tc[i].key, key) == 0) {
+            g_tc[i].used = ++g_tc_clock;
+            return &g_tc[i];
+        }
+    return 0;
+}
+
+static void text_cache_put(const char *key, const unsigned char *rgba,
+                           int w, int h, int lw, int lh)
+{
+    size_t bytes = (size_t)w * (size_t)h * 4;
+    int i, slot = -1;
+
+    if (bytes > TEXT_CACHE_BYTES / 4 || strlen(key) >= sizeof g_tc[0].key)
+        return;
+    for (;;) {
+        int oldest = -1;
+
+        for (i = 0; i < TEXT_CACHE_SLOTS && slot < 0; i++)
+            if (!g_tc[i].rgba)
+                slot = i;
+        if (slot >= 0 && g_tc_bytes + bytes <= TEXT_CACHE_BYTES)
+            break;
+        for (i = 0; i < TEXT_CACHE_SLOTS; i++)
+            if (g_tc[i].rgba && (oldest < 0 || g_tc[i].used < g_tc[oldest].used))
+                oldest = i;
+        if (oldest < 0)
+            return;
+        g_tc_bytes -= g_tc[oldest].bytes;
+        free(g_tc[oldest].rgba);
+        g_tc[oldest].rgba = 0;
+        if (slot < 0)
+            slot = oldest;
+    }
+    g_tc[slot].rgba = (unsigned char *)malloc(bytes);
+    if (!g_tc[slot].rgba)
+        return;
+    memcpy(g_tc[slot].rgba, rgba, bytes);
+    snprintf(g_tc[slot].key, sizeof g_tc[slot].key, "%s", key);
+    g_tc[slot].w = w; g_tc[slot].h = h; g_tc[slot].lw = lw; g_tc[slot].lh = lh;
+    g_tc[slot].bytes = bytes;
+    g_tc[slot].used = ++g_tc_clock;
+    g_tc_bytes += bytes;
+}
+
+static EzTexture *texture_over_base_render(const char *resolved, const char *rel,
+                                           const char *key);
+
 static EzTexture *texture_over_base(const char *resolved, const char *rel)
+{
+    char key[1400];
+    struct stat st;
+    const TextCacheEntry *c;
+
+    if (stat(resolved, &st) != 0) {
+        st.st_mtime = 0;
+        st.st_size = 0;
+    }
+    snprintf(key, sizeof key, "b|%u|%d|%ld|%ld|%s|%s", ez2_textspec_generation(),
+             g_out_w, (long)st.st_mtime, (long)st.st_size, resolved, rel);
+    if ((c = text_cache_get(key)) != 0)
+        return texture_from_rgba_ex(c->rgba, c->w, c->h, c->lw, c->lh, 1);
+    return texture_over_base_render(resolved, rel, key);
+}
+
+static EzTexture *texture_over_base_render(const char *resolved, const char *rel,
+                                           const char *key)
 {
     ez2_image img;
     int lw, lh, have = 0;
@@ -1527,6 +1619,7 @@ static EzTexture *texture_over_base(const char *resolved, const char *rel)
     }
     rgba = ez2_textspec_render_over(rel, img.rgba, img.width, img.height, lw, lh);
     if (rgba) {
+        text_cache_put(key, rgba, img.width, img.height, lw, lh);
         t = texture_from_rgba_ex(rgba, img.width, img.height, lw, lh, 1);
         free(rgba);
     }
@@ -1765,13 +1858,25 @@ static EzTexture *texture_load_inner(const char *path)
                 scale = (g_out_w + ez_canvas_w() - 1) / ez_canvas_w();
             if (scale < 2) scale = 2;      /* see texture_over_base: never at 1x */
             if (scale > 4) scale = 4;
-            rgba = ez2_textspec_render(rel, scale, &tw, &th, &lw, &lh);
-            if (trace_textures())
-                fprintf(stderr, "  text: %s\n", rgba ? "rendered" : "entry but no face");
-            if (rgba) {
-                t = texture_from_rgba_ex(rgba, tw, th, lw, lh, 1);
-                free(rgba);
-                if (t) { fclose(f); return t; }
+            {
+                char key[1400];
+                const TextCacheEntry *c;
+
+                snprintf(key, sizeof key, "t|%u|%d|%s", ez2_textspec_generation(),
+                         scale, rel);
+                if ((c = text_cache_get(key)) != 0) {
+                    t = texture_from_rgba_ex(c->rgba, c->w, c->h, c->lw, c->lh, 1);
+                    if (t) { fclose(f); return t; }
+                }
+                rgba = ez2_textspec_render(rel, scale, &tw, &th, &lw, &lh);
+                if (trace_textures())
+                    fprintf(stderr, "  text: %s\n", rgba ? "rendered" : "entry but no face");
+                if (rgba) {
+                    text_cache_put(key, rgba, tw, th, lw, lh);
+                    t = texture_from_rgba_ex(rgba, tw, th, lw, lh, 1);
+                    free(rgba);
+                    if (t) { fclose(f); return t; }
+                }
             }
         }
     }

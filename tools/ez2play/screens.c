@@ -455,6 +455,10 @@ void screen_spec_tick(void)
         return;
     if (++g_act.frame % 30)
         return;
+    /* a cabinet watches nothing until the inspector is up (PERF-REVIEW.md
+     * M3): a manifest re-read twice a second is for someone editing it */
+    if (!ezInspectWatching())
+        return;
     for (i = 0; i < g_act.nw; i++) {
         unsigned long long m = file_stamp(g_act.w[i].f);
         if (m != 0 && m != g_act.w[i].m) {

@@ -989,6 +989,8 @@ int  ezPathBmpToAbm(const char *path, char *out, int outSize);
  * or everything watched all the time (a developer's run). */
 enum { EZ_INSPECT_OFF, EZ_INSPECT_OVERLAY, EZ_INSPECT_WATCH };
 void        ezInspectEnable(int level);
+/* 1 when files are being watched now - the level, or the overlay up. */
+int         ezInspectWatching(void);
 void        ezInspectToggle(void);
 void        ezHdPackSet(const char *dir);        /* appends; NULL / "" = nothing */
 const char *ezHdPack(void);

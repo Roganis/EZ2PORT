@@ -128,6 +128,8 @@ const char *ez2_textspec_words(const char *rel);
 
 /* Forget everything. */
 void ez2_textspec_unload(void);
+/* Changes whenever what a plate renders as may have: a cache key. */
+unsigned ez2_textspec_generation(void);
 
 #ifdef __cplusplus
 }
