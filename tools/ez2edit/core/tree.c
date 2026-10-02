@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../../../LICENSE.
  *
- * A port of tools/gametree.py (and the parts of tools/theme/census.py it
- * uses), rule for rule - including its orders, since the comparison is
+ * A port of tools/gametree.py (and the parts of the retired theme census it
+ * used), rule for rule - including its orders, since the comparison is
  * node for node: the tree walk is os.walk's (a folder's files in readdir
  * order, then its folders depth first), an ini's first value wins, a
  * pattern's hits come in walk order and a role's list sorted. */

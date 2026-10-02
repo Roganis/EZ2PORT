@@ -11,7 +11,7 @@
  *   ez2asset from-wav IN.wav OUT.ssf / to-wav IN.ssf OUT.wav   a theme's sounds
  *   ez2asset gameversion ROOT --exe EXE the data's GameVersion (a theme card's gate)
  *   ez2asset stats FILE... | @LIST     one TSV line per texture / clip texture,
- *                                      for tools/theme/census.py
+ *                                      - a bulk texture survey
  *
  * `sweep` is the bulk correctness test. The game ships 283 background folders,
  * 58 system trees and 487 sound folders; every asset in them is a test case
@@ -348,7 +348,7 @@ static int cmd_png(const char *in, const char *out)
 /* One tab-separated line per .abm, after the GAME's colour key (black only,
  * ez2_image_punch_key(.., 0)) so the alpha figures are what the renderer
  * draws, and one line per texture a .str names. This is the bulk survey
- * behind tools/theme/census.py: 34,000 textures in one process rather than
+ * behind the retired theme census: 34,000 textures in one process rather than
  * 34,000 `png` runs. `@LIST` reads paths from a file, one per line.
  *
  *   abm  PATH  W  H  BPP  ALPHA  KEYED  COVER  X0 Y0 X1 Y1  COLOURS  LUMA  SAT  BORDER
@@ -1099,7 +1099,7 @@ static int usage(void)
 "  sweep  decode every asset under DIR and report - the bulk correctness test\n"
 "  stats  a TSV line per texture (size, depth, alpha cover and box after the\n"
 "         game's black key, colours, luma, saturation) or per clip texture;\n"
-"         @LIST reads the paths from a file - tools/theme/census.py's survey\n"
+"         @LIST reads the paths from a file, one per line\n"
 "         --exe additionally decrypts every .ez/.ezi/.ini it finds\n"
 "  to-json    a clip or scene as the JSON edit form (ez2/clipjson.h)\n"
 "  from-json  the edit form back to the binary; the kind is the JSON's own\n"
