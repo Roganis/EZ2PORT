@@ -1165,6 +1165,9 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
     int live[EZ2_SCR_SECTIONS];
     unsigned int tick;
     int i;
+#ifdef EZ2_HAVE_VIDEO
+    int vgot;
+#endif
 
     if (b == 0)
         return;
@@ -1184,17 +1187,19 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
      * while the screen is 640x480, which is what the game does too - its
      * placeholder for this layer is Video_Blank_256.bmp. */
     if (b->vid && seconds >= b->vid_start &&
-        ez2_video_advance(b->vid, seconds - b->vid_start) >= 0) {
+        (vgot = ez2_video_advance(b->vid, seconds - b->vid_start)) >= 0) {
         const unsigned char *px = ez2_video_pixels(b->vid);
 
         if (px) {
             static const float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
             float xy[8];
 
+            /* uploaded when a frame came, not on every draw: a 30 fps movie
+             * on a 60 Hz screen sent every frame twice (PERF-REVIEW.md P9) */
             if (b->vidtex == 0)
                 b->vidtex = ezTextureFromPixels(px, ez2_video_width(b->vid),
                                                 ez2_video_height(b->vid));
-            else
+            else if (vgot > 0)
                 ezTextureUpdate(b->vidtex, px);
 
             xy[0] = 0.0f;   xy[1] = 0.0f;     /* TL */
@@ -2028,17 +2033,21 @@ static int video_advance(ez2_bga_video *b, double seconds)
     /* The blit stays INSIDE the guard: on a decode error the movie
      * disappears rather than freezing on the last good frame - the callers'
      * veils and fills are behind it for exactly that case. */
-    if (ez2_video_advance(b->vid, t) >= 0) {
-        const unsigned char *px = ez2_video_pixels(b->vid);
+    {
+        int got = ez2_video_advance(b->vid, t);
 
-        if (px) {
-            if (b->tex == 0)
-                b->tex = ezTextureFromPixels(px, ez2_video_width(b->vid),
-                                             ez2_video_height(b->vid));
-            else
-                ezTextureUpdate(b->tex, px);
+        if (got >= 0) {
+            const unsigned char *px = ez2_video_pixels(b->vid);
+
+            if (px) {
+                if (b->tex == 0)
+                    b->tex = ezTextureFromPixels(px, ez2_video_width(b->vid),
+                                                 ez2_video_height(b->vid));
+                else if (got > 0)       /* a new frame came */
+                    ezTextureUpdate(b->tex, px);
+            }
+            return 1;
         }
-        return 1;
     }
     return 0;
 }

@@ -223,9 +223,7 @@ static int next_frame(ez2_video *v)
             v->cur_time = (pts == AV_NOPTS_VALUE || v->time_base == 0.0)
                         ? (v->cur_time < 0.0 ? 0.0 : v->cur_time)
                         : (double)pts * v->time_base;
-            if (to_rgba(v) != EZ2_VIDEO_OK)
-                return EZ2_VIDEO_ERR_DECODE;
-            return 1;
+            return 1;                  /* converted by the caller, the last only */
         }
         if (rc == AVERROR_EOF)
             return 0;
@@ -268,10 +266,17 @@ int ez2_video_advance(ez2_video *v, double t)
     {
         int budget = 4;
         while (v->cur_time < 0.0 || v->cur_time < t) {
-            int rc = next_frame(v);
+            int rc;
 
-            if (rc < 0)
+            /* BEHIND BY MORE THAN A FEW FRAMES, the frames nothing refers to
+             * are not even decoded until it catches up (PERF-REVIEW.md P9) */
+            v->dec->skip_frame = (v->cur_time >= 0.0 && t - v->cur_time > 0.1)
+                               ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
+            rc = next_frame(v);
+            if (rc < 0) {
+                v->dec->skip_frame = AVDISCARD_DEFAULT;
                 return rc;
+            }
             if (rc == 0)
                 break;                 /* end of stream: hold the last frame */
             got = 1;
@@ -282,7 +287,13 @@ int ez2_video_advance(ez2_video *v, double t)
             if (--budget == 0)
                 break;
         }
+        v->dec->skip_frame = AVDISCARD_DEFAULT;
     }
+    /* ONLY THE FRAME THAT WILL BE SHOWN IS CONVERTED: a catch-up decoded up
+     * to four, and every one of them went through the scaler - the cost of
+     * the hitch, paid again (PERF-REVIEW.md P9). */
+    if (got && to_rgba(v) != EZ2_VIDEO_OK)
+        return EZ2_VIDEO_ERR_DECODE;
     return got;
 }
 

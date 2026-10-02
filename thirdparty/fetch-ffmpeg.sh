@@ -96,13 +96,17 @@ if [ ! -d "ffmpeg-$VER" ]; then
 fi
 
 cd "ffmpeg-$VER"
-# --disable-x86asm: no nasm is needed, and a 256x256 frame thirty times a
-# second is not work the assembly kernels are required for.
+# THE ASSEMBLY KERNELS WHEN nasm IS THERE. Without them a 256x256 frame thirty
+# times a second is still easy, but an HD pack's movie decodes on the game
+# thread (PERF-REVIEW.md P9) and the SIMD paths are several times quicker;
+# no nasm keeps the old --disable-x86asm build.
+ASM=--disable-x86asm
+command -v nasm >/dev/null 2>&1 && ASM=
 ./configure \
     --prefix="$PREFIX" \
     --arch=x86_64 --target-os=mingw32 \
     --cross-prefix="$CROSS-" --enable-cross-compile \
-    --disable-x86asm --disable-autodetect \
+    $ASM --disable-autodetect \
     --disable-everything \
     --enable-demuxer="$DEMUXERS" \
     --enable-decoder="$DECODERS" \
