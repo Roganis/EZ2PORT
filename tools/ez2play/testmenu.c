@@ -985,7 +985,11 @@ static int test_menu(const char *root, const char *exe,
 
     ez2_menu_init(&port, "PORT SETTINGS   (not in the original)");
     ez2_menu_entry(&port, PORT_ROW_WIDE,  "WIDESCREEN", kWide, 3);
-    ez2_menu_entry(&port, PORT_ROW_FULL,  "FULLSCREEN", kOnOff, 2);
+    {
+        static const char *const kFull[] = { "OFF", "ON", "EXCLUSIVE" };
+
+        ez2_menu_entry(&port, PORT_ROW_FULL, "FULLSCREEN", kFull, 3);
+    }
     ez2_menu_entry(&port, PORT_ROW_BGA,   "PLAY BACKGROUND FILL", kBga, 3);
     ez2_menu_entry(&port, PORT_ROW_UI,    "MENU SCREENS", kUi, 3);
     /* THREE ON WINDOWS, TWO ELSEWHERE. Offering ASIO on a Linux cabinet would

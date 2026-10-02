@@ -119,6 +119,7 @@ typedef unsigned long long GLuint64;
   X(glDrawArrays,            void,        (GLenum, GLint, GLsizei)) \
   X(glPixelStorei,           void,        (GLenum, GLint)) \
   X(glReadPixels,            void,        (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *)) \
+  X(glFinish,                void,        (void)) \
   X(glGetTexImage,           void,        (GLenum, GLint, GLenum, GLenum, void *)) \
   X(glGetTexLevelParameteriv, void,       (GLenum, GLint, GLenum, GLint *)) \
   X(glGenTextures,           void,        (GLsizei, GLuint *)) \

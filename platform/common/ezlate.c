@@ -26,7 +26,16 @@
  * THE TIMELINE IS FIXED, NOT "A PERIOD AFTER THE LAST PRESENT". The
  * cabinet's passes are 5 ms, so a present made when past due and re-based
  * on its own late time would lose 0..5 ms a refresh, 52 fps out of 60. The
- * due time advances by whole periods and re-bases only after a stall. */
+ * due time advances by whole periods and re-bases only after a stall.
+ *
+ * AND THE PASS THAT PRESENTS IS CHOSEN BEFORE IT DRAWS (2026-10-02,
+ * PERF-REVIEW.md P5). The gate used to be asked after a whole frame was
+ * drawn, so every pass drew and two of three frames were thrown away - which
+ * is why the cabinet's passes were 4-5 ms, longer than the margin, and a
+ * presenting pass could finish past the vblank. ez2_late_due asks at the
+ * TOP of a pass whether a drawing pass started now would reach the gate,
+ * from a running estimate of how long a drawing pass takes; the passes in
+ * between only pump, judge and sound. A pass that drew is presented. */
 #include "ezlate.h"
 #include "../platform.h"
 
@@ -41,13 +50,18 @@ static uint64_t g_last_call;      /* when the last swap was called */
 static unsigned g_presented, g_skipped, g_missed;
 static int      g_gated;          /* the last swap was made by the gate's say-so */
 static int      g_anchored;       /* the timeline sits on a blocking swap's vblank */
+static int      g_committed;      /* ez2_late_due chose this pass to present */
+static uint64_t g_draw_start;     /* when the committed pass began */
+static uint64_t g_draw_est = 2000000ull;   /* a drawing pass's length, ns (EMA) */
 
 #define SWAP_BLOCKED_NS 2000000ull
 
 void ezSetLatePresent(int on)
 {
     g_on = on ? 1 : 0;
-    if (!g_margin) {
+    /* the margin as asked, at every song: a miss widens it for the rest of
+     * the song, never for the rest of the session */
+    {
         /* EZ2_PRESENT_MARGIN_MS tunes the lead on a cabinet whose swap
          * returns late or whose driver needs longer to flush; 3 ms leaves
          * room for a render and a loop pass on a 16.7 ms refresh. */
@@ -62,6 +76,7 @@ void ezSetLatePresent(int on)
         g_next_due = 0;
         g_last_call = 0;
         g_anchored = 0;
+        g_committed = 0;
     }
 }
 
@@ -80,6 +95,34 @@ static uint64_t period_now(void)
     return g_period;
 }
 
+/* A stall past a whole period re-bases the timeline on now rather than
+ * presenting a burst to catch up. */
+static void rebase(uint64_t now_ns, uint64_t per)
+{
+    if (!g_next_due || g_next_due + per < now_ns) {
+        g_next_due = now_ns;
+        g_anchored = 0;
+    }
+}
+
+int ez2_late_due(uint64_t now_ns)
+{
+    uint64_t per;
+
+    if (!g_on || !ezVsyncActive() || !(per = period_now()))
+        return 1;                     /* not gating: every pass draws */
+    if (g_committed)
+        return 1;                     /* a pass that drew and has not presented */
+    rebase(now_ns, per);
+    if (now_ns + g_margin + g_draw_est >= g_next_due) {
+        g_committed = 1;
+        g_draw_start = now_ns;
+        return 1;
+    }
+    g_skipped++;
+    return 0;
+}
+
 int ez2_late_gate(uint64_t now_ns)
 {
     uint64_t per;
@@ -93,12 +136,25 @@ int ez2_late_gate(uint64_t now_ns)
         g_presented++;                /* no refresh to pace by: every pass */
         return 1;
     }
-    /* A stall past a whole period re-bases the timeline on now rather
-     * than presenting a burst to catch up. */
-    if (!g_next_due || g_next_due + per < now_ns) {
-        g_next_due = now_ns;
-        g_anchored = 0;
+    if (g_committed) {
+        /* chosen at the top of the pass: shown, and its length learned (an
+         * eighth of each new pass, floored at half a millisecond, at most a
+         * third of the refresh) */
+        uint64_t took = now_ns > g_draw_start ? now_ns - g_draw_start : 0;
+
+        g_draw_est = (g_draw_est * 7 + took) / 8;
+        if (g_draw_est < 500000ull)
+            g_draw_est = 500000ull;
+        if (g_draw_est > per / 3)
+            g_draw_est = per / 3;
+        g_committed = 0;
+        rebase(now_ns, per);
+        g_next_due += per;
+        g_presented++;
+        g_gated = 1;
+        return 1;
     }
+    rebase(now_ns, per);
     if (now_ns + g_margin >= g_next_due) {
         g_next_due += per;
         g_presented++;

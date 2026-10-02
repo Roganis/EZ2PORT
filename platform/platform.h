@@ -159,6 +159,10 @@ void ezSetLatePresent(int on);
  * shown - the time to the predicted refresh. Drawing the field at now +
  * this steps it exactly one refresh per frame. 0 when not gating. */
 double ezPresentEtaMs(void);
+/* The play loop's question at the top of a pass, under the late present
+ * (common/ezlate.h): 1 = draw this pass, the next ezPresent shows it; 0 =
+ * no frame this pass. 1 whenever nothing gates. */
+int    ezPresentDue(void);
 
 /* NEW. m405d80 presents one of two ways: Flip() the surface chain, or Blt()
  * the back buffer into KGraphics::m_destRect (+0x18). The rectangle is the
