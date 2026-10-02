@@ -4,6 +4,9 @@
  * Part of the EZ2DECOMP port. See ../../LICENSE.
  */
 #include "ez2play.h"
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 
 
@@ -406,6 +409,20 @@ int ez2play_main(int argc, char **argv)
             ez2_vfs_makedirs(log_path);
             ezLogOpen(log_path);
         }
+#ifdef _WIN32
+        /* AND NO CONSOLE WINDOW (PERF-REVIEW.md S4). The exe is a console
+         * program, so started from the data folder Windows opens a window for
+         * it alone - and every printf is a synchronous write into it, and a
+         * click in it (QuickEdit) holds the game until a key is pressed. When
+         * the window is ours alone it is let go; the log above has the lines
+         * that matter. Run from a terminal, the terminal keeps its output. */
+        {
+            DWORD pids[2];
+
+            if (GetConsoleProcessList(pids, 2) == 1)
+                FreeConsole();
+        }
+#endif
         ezLogf("root: %s%s\n", root,
                root == root_here ? " (the folder this executable is in)" : "");
         if (exe)
