@@ -736,6 +736,9 @@ typedef struct EzPadDevice {
 /* Enumerate. `ezPadRescan` opens what is there and returns how many; it is
  * called for you on hot-plug, and once at startup by whoever binds. */
 int  ezPadRescan(void);
+/* How many devices arrived after the start (hot-plugged, or a board that
+ * re-enumerated): the lamp layer reopens its HID handles when it moves. */
+unsigned ezPadAddedCount(void);
 int  ezPadDevices(EzPadDevice *out, int max);
 
 /* ---- the turntables ----------------------------------------------------- */

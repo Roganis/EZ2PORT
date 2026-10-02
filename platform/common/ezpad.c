@@ -113,6 +113,45 @@ static void pads_close(void)
     g_pad_count = 0;
 }
 
+/* Open joystick `id` as the next pad; 1 if it was. Its `#n` is the number
+ * of pads of its make already open. */
+static int pad_open(SDL_JoystickID id)
+{
+    SDL_Joystick *j;
+    pad *p;
+
+    if (g_pad_count >= MAX_PADS)
+        return 0;
+    j = SDL_OpenJoystick(id);
+    if (!j)
+        return 0;
+    p = &g_pad[g_pad_count];
+    memset(p, 0, sizeof(*p));
+    p->id      = id;
+    p->j       = j;
+    p->buttons = SDL_GetNumJoystickButtons(j);
+    p->axes    = SDL_GetNumJoystickAxes(j);
+    p->hats    = SDL_GetNumJoystickHats(j);
+    if (p->buttons > MAX_BUTTONS) p->buttons = MAX_BUTTONS;
+    if (p->axes    > MAX_AXES)    p->axes    = MAX_AXES;
+    if (p->hats    > MAX_HATS)    p->hats    = MAX_HATS;
+    key_for(p->key, sizeof(p->key), SDL_GetJoystickVendor(j),
+            SDL_GetJoystickProduct(j),
+            count_same(SDL_GetJoystickVendor(j), SDL_GetJoystickProduct(j)));
+    {
+        const char *nm = SDL_GetJoystickName(j);
+
+        snprintf(p->name, sizeof(p->name), "%s", nm ? nm : p->key);
+    }
+    g_pad_count++;
+    return 1;
+}
+
+/* Devices that arrived after the start (ezPadAddedCount). */
+static unsigned g_pad_added;
+
+unsigned ezPadAddedCount(void) { return g_pad_added; }
+
 int ezPadRescan(void)
 {
     SDL_JoystickID *ids;
@@ -130,32 +169,8 @@ int ezPadRescan(void)
     ids = SDL_GetJoysticks(&count);
     if (!ids)
         return 0;
-    for (i = 0; i < count && g_pad_count < MAX_PADS; i++) {
-        SDL_Joystick *j = SDL_OpenJoystick(ids[i]);
-        pad *p;
-
-        if (!j)
-            continue;
-        p = &g_pad[g_pad_count];
-        memset(p, 0, sizeof(*p));
-        p->id      = ids[i];
-        p->j       = j;
-        p->buttons = SDL_GetNumJoystickButtons(j);
-        p->axes    = SDL_GetNumJoystickAxes(j);
-        p->hats    = SDL_GetNumJoystickHats(j);
-        if (p->buttons > MAX_BUTTONS) p->buttons = MAX_BUTTONS;
-        if (p->axes    > MAX_AXES)    p->axes    = MAX_AXES;
-        if (p->hats    > MAX_HATS)    p->hats    = MAX_HATS;
-        key_for(p->key, sizeof(p->key), SDL_GetJoystickVendor(j),
-                SDL_GetJoystickProduct(j),
-                count_same(SDL_GetJoystickVendor(j), SDL_GetJoystickProduct(j)));
-        {
-            const char *nm = SDL_GetJoystickName(j);
-
-            snprintf(p->name, sizeof(p->name), "%s", nm ? nm : p->key);
-        }
-        g_pad_count++;
-    }
+    for (i = 0; i < count && g_pad_count < MAX_PADS; i++)
+        pad_open(ids[i]);
     SDL_free(ids);
     return g_pad_count;
 }
@@ -604,12 +619,25 @@ void ez2_pad_event(const SDL_Event *e)
 
     switch (e->type) {
     case SDL_EVENT_JOYSTICK_ADDED:
+        /* Hot-plug, ONE DEVICE AT A TIME. SDL also announces every device
+         * that was there at the start, which are open already. Closing and
+         * reopening every pad on each event stalled the game for tens of ms
+         * when the cabinet's board re-enumerated mid-song (PERF-REVIEW.md
+         * P12), and renumbered the others' `#n` under their bindings. */
+        if (pad_by_id(e->jdevice.which) || !pad_open(e->jdevice.which))
+            return;
+        g_pad_added++;
+        ez2_input_rebind_devices();
+        return;
+
     case SDL_EVENT_JOYSTICK_REMOVED:
-        /* Hot-plug. Re-enumerating renumbers the `#n` suffixes, which is the
-         * price of naming devices by make rather than by a path - and it is
-         * the right price: a path is not stable across a reboot either, and it
-         * cannot be typed into a config file. */
-        ezPadRescan();
+        p = pad_by_id(e->jdevice.which);
+        if (!p)
+            return;
+        SDL_CloseJoystick(p->j);
+        memmove(p, p + 1, (size_t)(g_pad + g_pad_count - (p + 1)) * sizeof(*p));
+        g_pad_count--;
+        memset(&g_pad[g_pad_count], 0, sizeof(g_pad[0]));
         ez2_input_rebind_devices();
         return;
 
