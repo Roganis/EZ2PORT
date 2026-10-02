@@ -156,6 +156,13 @@ typedef struct EzsApi {
      * length. The port runs the screen's fades that long. */
     void      (*transition_timing)(EzsScene *, const char *screen, float *out_s,
                                    float *in_s, float *hold_s);
+    /* appended: one of the THEME'S WORDS (owner, 2026-10-02: one file for
+     * every scene of a theme, its words.ini, read by the port) - the game's
+     * word, the theme's, and where it lands (`only`: a word's name, a
+     * list's, a family ending in '*'; "" = everywhere). The scene's own
+     * word map comes first and wins. */
+    void      (*add_word_swap)(EzsScene *, const char *from, const char *to,
+                               const char *only);
 } EzsApi;
 
 /* The game, as live channels (SCENE-RENDERER.md step 2). A scene hears a

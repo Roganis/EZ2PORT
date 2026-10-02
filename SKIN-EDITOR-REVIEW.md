@@ -384,6 +384,16 @@ At 1280 x 720 (tour-30) everything is reachable. The toolbar wraps and
 the inspector takes a third of the width, which is fine. R13 and R15
 would give the viewport back its second toolbar row.
 
+## The owner's answers (2026-10-02)
+
+* **A.** The port reads the theme's `words.ini` itself.
+* **B.** The EZ2PORT window may go.
+* **C.** Yes: in skin mode the demoscene pages and the 3D toolbar fold
+  behind one "3D scene" header.
+* **D.** Skins store seconds (a format change).
+
+The owner then asked for the whole list to be built.
+
 ## Questions for the owner
 
 * **A.** Theme words (R5): should the editor copy the theme's
