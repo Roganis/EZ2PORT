@@ -16,14 +16,16 @@
  *     setLight(path, outputIdx, value)  ->  ezLightSet(key, output, value)
  *     the output thread's WriteFile     ->  ezLightsFlush
  *
- * with one difference of substance. 2EZConfig flushes from a thread that wakes
- * on a dirty flag every millisecond; this flushes from the caller, once a
- * frame, after the model has been applied. A lamp is a 60 Hz thing on a
- * cabinet - the original writes its four ports once per engine tick - and a
- * frame-synchronous write needs no thread, no lock and no wakeup, which is
- * three fewer things to get wrong for output that cannot be observed faster
- * than the game draws it. The state is still coalesced: several lamps moving
- * in one frame become one report per device, which is the part that matters.
+ * and since 2026-10-02 the same in substance too: the WRITE happens on a
+ * thread of its own. It used to be the caller's, once a frame - but a HID
+ * write on Windows waits for its USB transfer (an interrupt interval, more
+ * for a SET_REPORT on the control pipe), and the key lamps follow the
+ * buttons, so the game thread stalled a millisecond or more on exactly the
+ * frames a player pressed (PERF-REVIEW.md P3). ezLightsFlush now serialises
+ * the dirty devices' reports and hands them over; the writer sends the
+ * newest state it was given, so lamps moving faster than the board takes
+ * them coalesce instead of queueing. Several lamps moving in one frame are
+ * still one report per device.
  *
  * ---- SDL_hid, and why -----------------------------------------------------
  *
@@ -65,6 +67,101 @@ static light_device g_dev[MAX_DEVICES];
 static int          g_dev_count;
 static int          g_open;
 
+/* ---- the writer ---------------------------------------------------------- */
+
+/* A device's reports as the game last left them, waiting for the writer. */
+typedef struct pending_reports {
+    unsigned char buf[EZ2_HID_MAX_REPORTS][EZ2_HID_MAX_REPORT_BYTES];
+    int           len[EZ2_HID_MAX_REPORTS];
+    int           count;
+    int           pending;
+} pending_reports;
+
+static pending_reports g_pend[MAX_DEVICES];
+static SDL_Thread     *g_writer;
+static SDL_Mutex      *g_wlock;
+static SDL_Semaphore  *g_wake;
+static SDL_AtomicInt   g_stop;
+
+static void write_reports(light_device *d, const pending_reports *r)
+{
+    int slot;
+
+    for (slot = 0; slot < r->count; slot++) {
+        if (r->len[slot] <= 0)
+            continue;
+        if (SDL_hid_write(d->h, r->buf[slot], (size_t)r->len[slot]) < 0 && !d->complained) {
+            d->complained = 1;
+            SDL_Log("lights: write to %s failed (%s) - lamps on it are dark",
+                    d->key, SDL_GetError());
+        }
+    }
+}
+
+/* Woken by ezLightsFlush; writes every device's newest reports until none
+ * is waiting, then sleeps again. Told to stop, it writes what is left first. */
+static int SDLCALL writer(void *unused)
+{
+    (void)unused;
+    for (;;) {
+        int any = 1;
+
+        SDL_WaitSemaphore(g_wake);
+        while (any) {
+            int i;
+
+            any = 0;
+            for (i = 0; i < g_dev_count; i++) {
+                pending_reports r;
+
+                SDL_LockMutex(g_wlock);
+                if (!g_pend[i].pending) {
+                    SDL_UnlockMutex(g_wlock);
+                    continue;
+                }
+                r = g_pend[i];
+                g_pend[i].pending = 0;
+                SDL_UnlockMutex(g_wlock);
+                write_reports(&g_dev[i], &r);
+                any = 1;
+            }
+        }
+        if (SDL_GetAtomicInt(&g_stop))
+            return 0;
+    }
+}
+
+static void writer_start(void)
+{
+    SDL_SetAtomicInt(&g_stop, 0);
+    memset(g_pend, 0, sizeof g_pend);
+    g_wlock = SDL_CreateMutex();
+    g_wake = SDL_CreateSemaphore(0);
+    if (g_wlock && g_wake)
+        g_writer = SDL_CreateThread(writer, "ez2lights", 0);
+    if (!g_writer)
+        SDL_Log("lights: no writer thread (%s) - lamps are written on the game thread",
+                SDL_GetError());
+}
+
+static void writer_stop(void)
+{
+    if (g_writer) {
+        SDL_SetAtomicInt(&g_stop, 1);
+        SDL_SignalSemaphore(g_wake);
+        SDL_WaitThread(g_writer, 0);
+        g_writer = 0;
+    }
+    if (g_wake) {
+        SDL_DestroySemaphore(g_wake);
+        g_wake = 0;
+    }
+    if (g_wlock) {
+        SDL_DestroyMutex(g_wlock);
+        g_wlock = 0;
+    }
+}
+
 /* ---- enumeration -------------------------------------------------------- */
 
 /* `vid:pid`, plus `#n` for the n-th board of that make - which is the whole
@@ -97,6 +194,7 @@ void ezLightsClose(void)
 {
     int i;
 
+    writer_stop();                  /* what was waiting is written first */
     for (i = 0; i < g_dev_count; i++) {
         if (g_dev[i].h) {
             /* Dark on the way out - the original's resetFlags @0x40c8f0 pushes
@@ -197,6 +295,8 @@ int ezLightsOpen(void)
     if (list)
         SDL_hid_free_enumeration(list);
 
+    if (g_dev_count > 0)
+        writer_start();
     return g_dev_count;
 }
 
@@ -274,27 +374,32 @@ void ezLightSet(const char *key, int output, float value)
 
 void ezLightsFlush(void)
 {
-    int i;
+    int i, handed = 0;
 
     for (i = 0; i < g_dev_count; i++) {
         light_device *d = &g_dev[i];
-        unsigned char buf[EZ2_HID_MAX_REPORT_BYTES];
+        pending_reports r;
         int slot;
 
         if (!d->h || !d->dirty)
             continue;
         d->dirty = 0;
-
-        for (slot = 0; slot < d->outs.report_count; slot++) {
-            int len = ez2_hid_out_report(&d->outs, slot, buf, sizeof(buf));
-
-            if (len <= 0)
-                continue;
-            if (SDL_hid_write(d->h, buf, (size_t)len) < 0 && !d->complained) {
-                d->complained = 1;
-                SDL_Log("lights: write to %s failed (%s) - lamps on it are dark",
-                        d->key, SDL_GetError());
-            }
+        r.count = d->outs.report_count < EZ2_HID_MAX_REPORTS ? d->outs.report_count
+                                                             : EZ2_HID_MAX_REPORTS;
+        for (slot = 0; slot < r.count; slot++)
+            r.len[slot] = ez2_hid_out_report(&d->outs, slot, r.buf[slot],
+                                             sizeof r.buf[slot]);
+        r.pending = 1;
+        if (!g_writer) {
+            write_reports(d, &r);
+            continue;
         }
+        /* the newest state replaces one the writer has not taken yet */
+        SDL_LockMutex(g_wlock);
+        g_pend[i] = r;
+        SDL_UnlockMutex(g_wlock);
+        handed = 1;
     }
+    if (handed)
+        SDL_SignalSemaphore(g_wake);
 }
