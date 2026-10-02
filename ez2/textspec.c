@@ -96,15 +96,66 @@ static void strip_comment(char *s)
     }
 }
 
+/* AN INDEX BESIDE THE LIST (PERF-REVIEW.md, footprint): every texture load
+ * asks up to three times whether the manifest covers it, and that was a
+ * strcmp down a thousand entries each time. Open addressing over entry
+ * numbers, rebuilt when the list has grown or been replaced since. */
+static int     *g_index;                /* entry + 1, 0 = empty */
+static int      g_index_cap, g_index_n = -1;
+static Entry   *g_index_of;             /* the list it was built for */
+
+static unsigned key_hash(const char *k)
+{
+    unsigned h = 2166136261u;
+
+    while (*k)
+        h = (h ^ (unsigned char)*k++) * 16777619u;
+    return h;
+}
+
+static void index_build(void)
+{
+    int cap = 64, i;
+
+    while (cap < g_n * 2)
+        cap *= 2;
+    if (cap != g_index_cap) {
+        free(g_index);
+        g_index = (int *)calloc((size_t)cap, sizeof *g_index);
+        g_index_cap = g_index ? cap : 0;
+    } else if (g_index) {
+        memset(g_index, 0, (size_t)cap * sizeof *g_index);
+    }
+    for (i = 0; g_index && i < g_n; i++) {
+        unsigned j = key_hash(g_entries[i].path) & (unsigned)(g_index_cap - 1);
+
+        while (g_index[j])
+            j = (j + 1) & (unsigned)(g_index_cap - 1);
+        g_index[j] = i + 1;
+    }
+    g_index_n = g_n;
+    g_index_of = g_entries;
+}
+
 static Entry *find_entry(const char *rel)
 {
     char key[PATH_N];
+    unsigned j;
     int i;
 
     normalise(rel, key, sizeof key);
-    for (i = 0; i < g_n; i++)
-        if (strcmp(g_entries[i].path, key) == 0)
-            return &g_entries[i];
+    if (g_index_n != g_n || g_index_of != g_entries)
+        index_build();
+    if (!g_index) {
+        for (i = 0; i < g_n; i++)
+            if (strcmp(g_entries[i].path, key) == 0)
+                return &g_entries[i];
+        return 0;
+    }
+    for (j = key_hash(key) & (unsigned)(g_index_cap - 1); g_index[j];
+         j = (j + 1) & (unsigned)(g_index_cap - 1))
+        if (strcmp(g_entries[g_index[j] - 1].path, key) == 0)
+            return &g_entries[g_index[j] - 1];
     return 0;
 }
 
@@ -119,6 +170,7 @@ static Entry *add_entry(const char *path)
         g_entries = ne; g_cap = nc;
     }
     e = &g_entries[g_n++];
+    g_index_n = -1;                     /* the index is rebuilt */
     memset(e, 0, sizeof *e);
     normalise(path, e->path, sizeof e->path);
     e->mask_of = -1;
@@ -386,6 +438,7 @@ static int read_manifest(const char *path)
         }
         memmove(e, e + 1, (size_t)(g_n - i - 1) * sizeof *e);
         g_n--;
+        g_index_n = -1;
         /* mask indices above i shift down */
         {
             int k;
@@ -498,6 +551,7 @@ void ez2_textspec_unload(void)
     int i, r;
 
     g_generation++;
+    g_index_n = -1;                    /* the index is rebuilt */
     for (i = 0; i < g_n; i++)
         for (r = 0; r < g_entries[i].nrun; r++)
             free(g_entries[i].run[r].lit);
@@ -598,6 +652,7 @@ int ez2_textspec_overlay(const char *path, int *refused)
     int in_fonts = 0, applied = 0, dummy = 0, in_section = 0;
 
     g_generation++;
+    g_index_n = -1;                    /* the index is rebuilt */
 
     if (!refused)
         refused = &dummy;
