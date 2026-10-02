@@ -211,9 +211,58 @@ static int seat_map(int ch)
     return ch;
 }
 
-void ezInputSeat(int side)
+int ezInputSeat(int side)
 {
+    int was = g_seat;
+
     g_seat = side ? 1 : 0;
+    return was;
+}
+
+/* THE EMPTY SEAT. With one player in the credit the other panel belongs to
+ * nobody, and the original never reads it: every menu block is written once
+ * per bank and gated on that bank's side being seated (`getListAF8() == N &&
+ * countListA() == 1`, see menu_channel in tools/ez2play/core.c), and the
+ * stage judges one slot. The port read both banks in places - either pedal,
+ * either START, a turntable summed with the other one - so a hand resting on
+ * the empty panel turned the wheel, backed out of a page or moved the speed
+ * ("during solo play the other player's controls shouldn't activate
+ * anything", the owner, cabinet 2026-10-02). So the empty seat's bank - the
+ * logical 2P bank, after the seat swap - is silenced here, at the seam:
+ * no events, a level of 0, and a turntable that does not move.
+ *
+ * EZ_SOLO_JOIN keeps its START: that is the join, and the mode select is
+ * where the original takes one. */
+static int g_solo;
+
+static int solo_muted(int ch)
+{
+    if (!g_solo || ch < EZ_IN_P2_KEY1 || ch > EZ_IN_P2_START)
+        return 0;
+    return !(g_solo == EZ_SOLO_JOIN && ch == EZ_IN_P2_START);
+}
+
+int ezInputSolo(int mode)
+{
+    int was = g_solo;
+
+    g_solo = (mode == EZ_SOLO_JOIN || mode == EZ_SOLO_ALL) ? mode : EZ_SOLO_OFF;
+    return was;
+}
+
+int ez2_input_seat(void)
+{
+    return g_seat;
+}
+
+int ez2_input_tt_muted(int tt)
+{
+    return g_solo && tt == EZ_TT_P2;
+}
+
+int ez2_input_down_raw(int ch)
+{
+    return ch >= 0 && ch < EZ_IN_COUNT ? g_down[ch] : 0;
 }
 
 /* THE DEBOUNCE. A worn microswitch chatters for a few milliseconds on the
@@ -233,6 +282,8 @@ void ezInputDebounce(int ms)
 static void emit(int ch, int down, unsigned int time_ms)
 {
     ch = seat_map(ch);
+    if (solo_muted(ch))
+        return;
     if (g_queue_count >= EVENT_QUEUE)
         return;
     {
@@ -393,7 +444,7 @@ void ezInputPoll(void)
 int ezInputDown(int channel)
 {
     bind_defaults();
-    if (channel < 0 || channel >= EZ_IN_COUNT)
+    if (channel < 0 || channel >= EZ_IN_COUNT || solo_muted(channel))
         return 0;
     return g_down[seat_map(channel)];
 }

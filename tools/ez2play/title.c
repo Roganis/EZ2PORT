@@ -1892,6 +1892,7 @@ mode_skinned:
                  * carries the same note). */
                 g_seat = 0;
                 ezInputSeat(0);
+                ezInputSolo(EZ_SOLO_OFF);   /* and both panels are someone's */
                 prev_page = page;
                 glow_frame = 0;
                 if (ez2_faithful()) {

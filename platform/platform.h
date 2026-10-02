@@ -760,8 +760,16 @@ int  ezAnalogPos(int tt);
 int  ezAnalogDelta(int tt);
 /* The seat: 1 swaps the 1P and 2P banks (keys, scratch, pedal, START) in
  * everything this module reports, for a one-player credit opened from 2P's
- * START - the game keeps seeing 1P, the player sits at 2P. 0 restores. */
-void ezInputSeat(int side);
+ * START - the game keeps seeing 1P, the player sits at 2P. 0 restores. The
+ * turntables swap with them: ezAnalog*(EZ_TT_P1) is the seated player's.
+ * Returns the side it replaces. */
+int  ezInputSeat(int side);
+/* The empty seat: in a one-player credit the (logical, post-swap) 2P bank is
+ * silenced - no events, ezInputDown 0, its turntable still. EZ_SOLO_JOIN
+ * keeps that bank's START, for a screen where a second player may join.
+ * Returns the mode it replaces. */
+enum { EZ_SOLO_OFF = 0, EZ_SOLO_JOIN, EZ_SOLO_ALL };
+int  ezInputSolo(int mode);
 /* Microswitch debounce: a second edge on a channel within `ms` of the last
  * is ignored. The first edge is never delayed. 0 turns it off. */
 void ezInputDebounce(int ms);

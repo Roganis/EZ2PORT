@@ -35,6 +35,15 @@ void ez2_input_channel(int channel, int down, unsigned int time_ms);
  * channel can be raised by a key OR a pad button at the same time. */
 void ez2_input_device_changed(unsigned int time_ms);
 
+/* The seat and the empty seat (ezInputSeat, ezInputSolo) as ezpad.c needs
+ * them: the turntables are swapped and silenced like the channels are. `tt`
+ * is the LOGICAL side - what the game asked for. */
+int ez2_input_seat(void);
+int ez2_input_tt_muted(int tt);
+/* A channel's PHYSICAL level - no seat swap, no silencing. The virtual
+ * turntable is driven by its own panel's scratch keys whatever the seat. */
+int ez2_input_down_raw(int ch);
+
 /* A device arrived or left: re-resolve device names to device indices. */
 void ez2_input_rebind_devices(void);
 

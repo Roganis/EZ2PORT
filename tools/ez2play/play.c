@@ -514,8 +514,8 @@ static void scene_feed(ez2_scene *s, scene_feed_state *st, const ez2_score *sc,
     ez2_scene_signal(s, vo + EZS_SIG_GAUGE, sc->gauge_max > 0 ? sc->gauge / sc->gauge_max : 0.0f);
     ez2_scene_signal(s, vo + EZS_SIG_RATE, (float)(ez2_score_rate(sc, notes) / 100.0));
     /* THE PORT'S OWN READOUT as words (G7): `{grade}` and `{rate}` ("S
-     * 98.52%"), the line the port draws at the right edge - sent when
-     * they change */
+     * 98.52%") for a theme that wants them - the port no longer draws the
+     * line itself (draw_playfield) - sent when they change */
     {
         double rt = ez2_score_rate(sc, notes);
         const char *g = ez2_score_grade_name(sc, ez2_score_grade(sc, notes));
@@ -1502,25 +1502,13 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
     }   /* one field per player */
 
     if (g_skin_p[0]) {
-        /* THE PANELS, over everything and outside the field anchor - each
-         * slides from its own player's screen edge, so they take the canvas
-         * edges rather than the field's. */
-        /* The port's own readouts, kept small and out of the field: the
-         * grade and rate, and the windows. This one is pinned to the screen's
-         * right edge rather than the field's, so it takes the canvas edge. */
-        if (ez2_faithful()) {
-            (void)last_judge; (void)last_judge_at; (void)ini;
-            return;
-        }
-        ezPushAnchor(EZ_ANCHOR_RIGHT);
-        ezSetTextScale(g_font_ok ? 1 : 2);
-        snprintf(line, sizeof line, "%s %d.%02d%%",
-                 ez2_score_grade_name(sc, ez2_score_grade(sc, total_notes)),
-                 (int)ez2_score_rate(sc, total_notes),
-                 (int)(ez2_score_rate(sc, total_notes) * 100) % 100);
-        ezDrawText(SCREEN_W - 16 - (int)strlen(line) * (g_font_ok ? 9 : 8),
-                   SCREEN_H - 28, line, 0xffffc040);
-        ezPopAnchor();
+        /* THE GAME'S FIELD DRAWS NOTHING OF THE PORT'S OWN. A grade and rate
+         * line ("S 98.52%") sat at the bottom-right corner here, which the
+         * original has no counterpart for ("there is still a percentage of
+         * clear showing on the bottom right during gameplay that shouldn't
+         * exist", the owner, cabinet 2026-10-02). A theme that wants it has
+         * the {grade} / {rate} words (scene_feed). The bare field below is
+         * the debug view and keeps its HUD. */
         (void)last_judge; (void)last_judge_at; (void)ini;
         return;
     }
@@ -1784,6 +1772,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * by their .gds key bank, each side judged on its own half. */
     ez2_score sc2;
     int duo = 0;
+    /* a wide layout's seat and empty-seat state, put back on the way out */
+    int seat_was = -1, solo_was = -1;
     int lane_p1 = 0;      /* where player two's lanes begin in the flat list */
     int lane_player[EZ2_MAX_LANES];
     long total_p2 = 0;
@@ -1995,6 +1985,17 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * ClubMix was one player's own 10-key field cut down the middle and
      * scored as two people. */
     duo = 0;
+    /* A WIDE LAYOUT IS BOTH PANELS, WHOEVER SAT DOWN. ClubMix, SpaceMix, the
+     * two wide radios and Catch put one player across the whole cabinet -
+     * keys 10..17 on the left, 18..25 on the right - so the credit's seat
+     * swap would mirror the field under their hands (2P's right panel
+     * playing the left half), and the empty-seat silence (ezInputSolo) would
+     * take half of it away. Neither is the player's own field here: both
+     * are lifted for the stage and restored after it. */
+    if (gds_ok && mode_is_one_player(&gds, lane_count)) {
+        seat_was = ezInputSeat(0);
+        solo_was = ezInputSolo(EZ_SOLO_OFF);
+    }
     if (o->players >= 2 && gds_ok) {
         if (mode_is_one_player(&gds, lane_count)) {
             /* Asked for two on a wide layout. One person plays it; saying so
@@ -2144,7 +2145,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         /* a one-player credit on the 2P side plays the MIRRORED field,
          * STYLE_<mode>1_1.pvi - the input banks are swapped for the credit,
          * so the lanes still read 1P's channels */
-        g_skin = ez2_skin_load_ex(root, skin_mode, (g_seat && !duo) ? 1 : 0, po[0].black,
+        g_skin = ez2_skin_load_ex(root, skin_mode, (g_seat && !duo && seat_was < 0) ? 1 : 0, po[0].black,
                                   po[0].note_style, style, cv2);
         ez2_skin_set_gf(g_skin, id.mode == EZ2_MODE_SCRATCH);
         if (g_skin)
@@ -4332,11 +4333,22 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * Measured against the running original (tools/oracle, silent3,
          * 2026-09-08): stage 1 played all 8178 frames on a gauge dead at its
          * 21st miss; a silent stage 2 breaks on every note, so there the run
-         * and the old stage-age reading could not be told apart. */
+         * and the old stage-age reading could not be told apart.
+         *
+         * PAST THE FIRST STAGE THE DEATH IS THE END, AT ONCE. The fifty-break
+         * run let a player whose gauge was empty play on as long as they
+         * landed a note every fifty, and the cabinet's original does not:
+         * "there should be an instant fail on song 2 and 3 of a credit" (the
+         * owner, 2026-10-02, the second time of asking - NEEDS-OWNER N). So
+         * from stage 2 the ramp - the fail animation and gaugeover.wav -
+         * starts the moment the gauge reaches zero, and the session ends the
+         * credit after it (main.c, game_over_round). Stage 1 is unchanged. */
         if (dead_ramp < 0 && !duo && sc.failed) {
             if (id.mode == EZ2_MODE_CV2)
                 dead_ramp = 0;
-            else if (o->round == 0 && id.mode != EZ2_MODE_RUBY)
+            else if (o->round >= 1)
+                dead_ramp = 0;
+            else if (id.mode != EZ2_MODE_RUBY)
                 ;                                 /* the first stage plays on */
             else if (ez2_score_gauge_over(&sc))
                 dead_ramp = 0;
@@ -4956,6 +4968,10 @@ play_skinned:
      * flag and the gate, and stop every live target" when the walk runs off
      * the end of the chart. */
     reset_chart_state();
+    if (seat_was >= 0) {
+        ezInputSeat(seat_was);
+        ezInputSolo(solo_was);
+    }
     res->stage_failed = stage_failed;
     res->sc          = sc;
     res->id          = id;

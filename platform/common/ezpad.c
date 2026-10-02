@@ -348,36 +348,54 @@ int ezBindAnalog(int tt, const char *spec)
     return 1;
 }
 
+/* THE SEAT TURNS THE TURNTABLES TOO. ezInputSeat swaps the two banks'
+ * channels for a credit opened from 2P's START, and the turntable is two
+ * things - the scratch channels, which the swap always covered, and this
+ * encoder, which it did not. So a lone player at 2P drove the song wheel
+ * with nothing but the digital edge (one step a gesture), while 1P's
+ * untouched platter drove the accumulator ("on the arcade machine when P2
+ * is playing solo, the turntable behaves strangely in song select", the
+ * owner, 2026-10-02). Every reader below takes the LOGICAL side - the one
+ * the game asked for - and reads the physical one under it; the empty
+ * seat's (ezInputSolo) is still. The table itself stays physical. */
+static int tt_side(int tt)
+{
+    return ez2_input_seat() ? tt ^ 1 : tt;
+}
+
 int ezAnalogVirtual(int tt)
 {
-    if (tt < 0 || tt >= EZ_TT_COUNT)
+    if (tt < 0 || tt >= EZ_TT_COUNT || ez2_input_tt_muted(tt))
         return 0;
+    tt = tt_side(tt);
     return g_tt[tt].bound && g_tt[tt].spec.kind == EZ2_BIND_VTT;
 }
 
 int ezAnalogBound(int tt)
 {
-    if (tt < 0 || tt >= EZ_TT_COUNT)
+    if (tt < 0 || tt >= EZ_TT_COUNT || ez2_input_tt_muted(tt))
         return 0;
-    return g_tt[tt].bound;
+    return g_tt[tt_side(tt)].bound;
 }
 
 int ezAnalogPos(int tt)
 {
-    if (tt < 0 || tt >= EZ_TT_COUNT)
+    if (tt < 0 || tt >= EZ_TT_COUNT || ez2_input_tt_muted(tt))
         return 128;
-    return g_tt[tt].pos & 0xff;
+    return g_tt[tt_side(tt)].pos & 0xff;
 }
 
 int ezAnalogDelta(int tt)
 {
-    int d;
+    int d, muted;
 
     if (tt < 0 || tt >= EZ_TT_COUNT)
         return 0;
+    muted = ez2_input_tt_muted(tt);
+    tt = tt_side(tt);
     d = g_tt[tt].delta;
-    g_tt[tt].delta = 0;
-    return d;
+    g_tt[tt].delta = 0;     /* drained either way: nothing banked for later */
+    return muted ? 0 : d;
 }
 
 /* Move a turntable by `units` and let the digital pair follow. */
@@ -687,9 +705,10 @@ void ez2_pad_frame(unsigned int now)
             int up, dn, units = 0;
 
             tt_channels(tt, &up, &dn);
-            if (ezInputDown(up))
+            /* this panel's own keys: the table is physical (tt_side) */
+            if (ez2_input_down_raw(up))
                 units += t->spec.amount;
-            if (ezInputDown(dn))
+            if (ez2_input_down_raw(dn))
                 units -= t->spec.amount;
             if (units) {
                 t->pos    = (t->pos + units) & 0xff;
