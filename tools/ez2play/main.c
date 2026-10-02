@@ -1220,6 +1220,7 @@ tables_done:
                 g_p2_join = 0;   /* each credit starts one-player; the title seats a second */
                 g_seat = 0;
                 ezInputSeat(0);
+                ezInputSolo(EZ_SOLO_OFF);   /* the title takes either START */
                 /* AND EVERY CREDIT STARTS FROM THE DEFAULT OPTIONS. The
                  * select seeds its panel from o.opts and the stage writes
                  * the panel's choices back (main.c, both directions), which
@@ -1243,6 +1244,10 @@ tables_done:
                 o.opts[1] = p2opts;
                 titled = run_title(root, exe, shot, auto_play, fast);
                 ezInputSeat(g_seat);     /* the credit's side, for every screen after the title */
+                /* AND THE OTHER SIDE IS NOBODY'S (ezInputSolo): from here a
+                 * lone player's credit hears only their own panel - save
+                 * the other START, which the mode select takes as a join. */
+                ezInputSolo(g_p2_join ? EZ_SOLO_OFF : EZ_SOLO_JOIN);
 
                 if (g_title_probe) {
                     rc = 0;
@@ -1277,6 +1282,9 @@ tables_done:
                                      auto_play))
                     break;
                 smode = mode_buf;
+                /* past the mode select nobody joins: a lone player's
+                 * credit silences the whole of the other bank */
+                ezInputSolo(g_p2_join ? EZ_SOLO_OFF : EZ_SOLO_ALL);
                 if (!flow_run(root, smode, 0, 1, "mode", auto_play ? 60 : frame_limit, shot))
                     break;
 
@@ -1476,6 +1484,16 @@ tables_done:
                  * stage (moderunner.cpp:1102-1109). */
                 if (rules.rank_at_end_only)
                     rules.game_over_round = 0;
+                /* AND A STAGE 2 OR 3 FAILED IS THE END OF THE CREDIT. The
+                 * runners' test reads `g_elemCount >= 2` (@0x417702), which
+                 * the port took as a 0-based round - stage 3 - and so let a
+                 * death on stage 2 go on to stage 3. The cabinet's original
+                 * ends the credit there: "there should be an instant fail on
+                 * song 2 and 3 of a credit" (the owner, 2026-10-02, and
+                 * 2026-09-12 before it - NEEDS-OWNER N). A stage 1 death
+                 * still plays on, as measured. */
+                else
+                    rules.game_over_round = 1;
             }
             /* HOW MANY STAGES COMES FROM THE MODE, not from a constant. The
              * Radio modes' descriptors say MaxBaseStage=4 where every other

@@ -235,6 +235,79 @@ static void test_seat(void)
     drain();
 }
 
+/* THE EMPTY SEAT: a lone player's credit silences the other bank - no
+ * events, no level - except its START under EZ_SOLO_JOIN; and the seat
+ * swap covers the turntables' encoders as well as their channels. */
+void ez2_pad_script_move(int tt, int units, unsigned int now);
+
+static void test_solo(void)
+{
+    const char *p1[1] = { "E" }, *p2[1] = { "F" }, *s2[1] = { "G" };
+    EzInputEvent ev[8];
+
+    ezBindControls(EZ_IN_KEY1, p1, 1);
+    ezBindControls(EZ_IN_P2_KEY1, p2, 1);
+    ezBindControls(EZ_IN_P2_START, s2, 1);
+    drain();
+    check(ezInputSolo(EZ_SOLO_ALL) == EZ_SOLO_OFF, "solo starts off");
+    ez2_input_key(SDL_SCANCODE_F, 1, 3000);
+    check(ezInputEvents(ev, 8) == 0 && !ezInputDown(EZ_IN_P2_KEY1),
+          "the empty seat's key is nothing");
+    ez2_input_key(SDL_SCANCODE_F, 0, 3100);
+    ez2_input_key(SDL_SCANCODE_G, 1, 3200);
+    check(ezInputEvents(ev, 8) == 0, "nor its START");
+    ez2_input_key(SDL_SCANCODE_G, 0, 3300);
+    ez2_input_key(SDL_SCANCODE_E, 1, 3400);
+    check(ezInputEvents(ev, 8) == 1 && ev[0].channel == EZ_IN_KEY1,
+          "the seated player's key still lands");
+    ez2_input_key(SDL_SCANCODE_E, 0, 3500);
+    drain();
+
+    ezInputSolo(EZ_SOLO_JOIN);
+    ez2_input_key(SDL_SCANCODE_G, 1, 3600);
+    check(ezInputEvents(ev, 8) == 1 && ev[0].channel == EZ_IN_P2_START,
+          "JOIN keeps the other START");
+    ez2_input_key(SDL_SCANCODE_G, 0, 3700);
+    drain();
+    ez2_input_key(SDL_SCANCODE_F, 1, 3800);
+    check(ezInputEvents(ev, 8) == 0, "but not its keys");
+    ez2_input_key(SDL_SCANCODE_F, 0, 3900);
+    drain();
+
+    /* seated at 2P: 1P's panel is now the silent one */
+    ezInputSeat(1);
+    ezInputSolo(EZ_SOLO_ALL);
+    ez2_input_key(SDL_SCANCODE_E, 1, 4000);
+    check(ezInputEvents(ev, 8) == 0, "seat 1: 1P's panel is the empty seat");
+    ez2_input_key(SDL_SCANCODE_E, 0, 4100);
+    ez2_input_key(SDL_SCANCODE_F, 1, 4200);
+    check(ezInputEvents(ev, 8) == 1 && ev[0].channel == EZ_IN_KEY1,
+          "and 2P's is the player's");
+    ez2_input_key(SDL_SCANCODE_F, 0, 4300);
+    drain();
+
+    /* the encoders: 2P's platter is the game's EZ_TT_P1, 1P's is still */
+    ezAnalogDelta(EZ_TT_P1);
+    ezAnalogDelta(EZ_TT_P2);
+    ez2_pad_script_move(EZ_TT_P2, 7, 4400);
+    ez2_pad_script_move(EZ_TT_P1, 3, 4400);
+    check(ezAnalogBound(EZ_TT_P1) && ezAnalogDelta(EZ_TT_P1) == 7,
+          "seat 1: the seated player's platter reads as P1's");
+    check(!ezAnalogBound(EZ_TT_P2) && ezAnalogDelta(EZ_TT_P2) == 0 &&
+          ezAnalogPos(EZ_TT_P2) == 128,
+          "and the empty seat's platter is still");
+    ezInputSolo(EZ_SOLO_OFF);
+    ez2_pad_script_move(EZ_TT_P1, 5, 4500);
+    check(ezAnalogDelta(EZ_TT_P2) == 5,
+          "unsilenced, 1P's platter reads as P2's - nothing was banked");
+    ezInputSeat(0);
+    ez2_pad_script_move(EZ_TT_P1, 2, 4600);
+    check(ezAnalogDelta(EZ_TT_P1) == 2, "seat 0 restores the platters");
+    ezBindAnalog(EZ_TT_P1, 0);
+    ezBindAnalog(EZ_TT_P2, 0);
+    drain();
+}
+
 int main(void)
 {
     /* The resolver is backend code but needs no window; the harness asks for
@@ -252,6 +325,7 @@ int main(void)
     test_analog();
     test_debounce();
     test_seat();
+    test_solo();
 
     SDL_Quit();
     printf(failures ? "\nFAILED (%d)\n" : "\nPASSED\n", failures);

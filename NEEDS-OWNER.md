@@ -12,7 +12,7 @@ where it went is kept at the bottom).
 
 ## THE SHORT VERSION, 2026-09-12
 
-**Three open: N, O, P** (Q was found and fixed below, M closed 2026-09-28). They are the cabinet-day items of 2026-09-12
+**Two open: O, P** (Q was found and fixed below, M closed 2026-09-28, N settled 2026-10-02). They are the cabinet-day items of 2026-09-12
 that the code alone cannot settle; each says what was checked and what
 would settle it. Everything else is settled and recorded at the bottom;
 new ones go above this line.
@@ -131,39 +131,20 @@ involved anywhere. The port now gates FX1 on the pedals as the original
 (so the code entry has room); the code entry itself is not built - say
 if FIX TARGETBAR by code is wanted, or HARD by some other gesture.
 
-## N. Game over on a failed stage - the fail SCREEN now appears directly (part fixed)
-
-"Game over needs to be instant when a song is failed because of a low bar.
-Currently when bar is depleted a fail sound triggers and when it ends the
-fail movie appears; in the original that fail screen appears directly."
-(the owner, stages 2 and 3, cabinet 2026-09-12).
-
-**Fixed the visible half.** The original draws the full-screen fail
-animation - GaugeOver.str's stgfail_seq0..39, additive over the field - the
-moment the gauge dies, in EVERY keys/street mode, not RubyMix alone.
-Measured on the original's own silent3 5KeyMix run (ez2oracle): stgfail_seq
-paints over the last ~150 frames of the dead stage 2 where the port drew
-nothing but the fail sound, then let the song's section run out before the
-game-over screen. The port now opens and draws that clip for all non-catch
-modes during the gauge-over ramp (play.c), so the fail screen appears at
-the death, not after it.
-
-**Open: the stage RULE.** With the fail animation in place the timing is
-already the original's - the ramp runs ~120 ticks then the stage ends. What
-follows still obeys the runners' round test (moderunner.cpp:876, m420570
-@0x420570): a death on the LAST stage is game over; a death on an EARLIER
-stage plays the fail animation, ends the stage, and goes to the next one -
-the credit is not ended. Measured against the running original (silent3,
-2026-09-08). If the cabinet's original really ends the credit the instant a
-bar dies on stage 2, that contradicts the bytes at 0x417702
-(`g_elemCount >= 2` before game over) - a recording of the original doing it
-is what would settle it. Otherwise the fix above is the whole of it.
-
-
 ---
 
 ## Settled, and where each answer went
 
+* **N. Game over on a failed stage** - you said it a second time
+  2026-10-02: "there should be an instant fail on song 2 and 3 of a
+  credit". So from stage 2 a gauge that reaches zero starts the fail
+  animation and gaugeover.wav AT ONCE (no fifty-break run first,
+  tools/ez2play/play.c's dead ramp) and the credit ends in GAME OVER after
+  it (`rules.game_over_round = 1` for every runner but the radio four, which
+  already end at any stage, and CV2, whose own rule moves on). A stage 1
+  death still plays to the last note and goes on, as measured. The bytes'
+  `g_elemCount >= 2` at 0x417702 had been read as a 0-based round; the
+  cabinet says otherwise.
 * **M. CV2Mix's scroll speed** - closed 2026-09-28 without a guess. There is
   no in-game option panel to build: the "option table" is forty words the
   song select publishes and each player copies at the stage's start, and

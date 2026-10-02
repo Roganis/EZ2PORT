@@ -800,9 +800,30 @@ void run_video_page(void)
     if (tex[1]) ezTextureFree(tex[1]);
 }
 
+static int test_menu(const char *root, const char *exe,
+                     const ez2_keyconf *kc, int frame_limit,
+                     const char *shot);
+
+/* THE OPERATOR SEES THE CABINET AS WIRED. TEST can open this from the song
+ * select mid-credit, with a lone 2P's banks swapped (ezInputSeat) and the
+ * empty seat silenced (ezInputSolo) - and the INPUT TEST page would then
+ * light 1P's row for 2P's buttons and show the other side as dead. Both are
+ * lifted for the menu and put back on the way out. */
 int run_test_menu(const char *root, const char *exe,
-                         const ez2_keyconf *kc, int frame_limit,
-                         const char *shot)
+                  const ez2_keyconf *kc, int frame_limit,
+                  const char *shot)
+{
+    int seat = ezInputSeat(0), solo = ezInputSolo(EZ_SOLO_OFF);
+    int rc = test_menu(root, exe, kc, frame_limit, shot);
+
+    ezInputSolo(solo);
+    ezInputSeat(seat);
+    return rc;
+}
+
+static int test_menu(const char *root, const char *exe,
+                     const ez2_keyconf *kc, int frame_limit,
+                     const char *shot)
 {
     g_spec = screen_spec_reload(g_spec, "testmenu.ini");
     g_screen = "test"; trace_screen();
