@@ -322,6 +322,8 @@ static void reset_stage_state(void)
     }
 }
 
+static int g_stage_uploaded;       /* 0 = the next upload goes whatever */
+
 static void upload_stage_state(void)
 {
     GLint cop[2], ca1[2], ca2[2], aop[2], aa1[2], aa2[2];
@@ -336,6 +338,21 @@ static void upload_stage_state(void)
         aa2[i] = g_stage_state[i].alpha_arg2;
         if (g_stage_state[i].color_op != OP_DISABLE)
             count = i + 1;
+    }
+    {
+        /* seven uniforms a call, and a call a draw: only what changed goes
+         * (the values live in the one program, so they hold) */
+        static GLint last[6][2], last_count = -1;
+        GLint now[6][2];
+
+        memcpy(now[0], cop, sizeof cop); memcpy(now[1], ca1, sizeof ca1);
+        memcpy(now[2], ca2, sizeof ca2); memcpy(now[3], aop, sizeof aop);
+        memcpy(now[4], aa1, sizeof aa1); memcpy(now[5], aa2, sizeof aa2);
+        if (last_count == count && memcmp(last, now, sizeof now) == 0 && g_stage_uploaded)
+            return;
+        memcpy(last, now, sizeof now);
+        last_count = count;
+        g_stage_uploaded = 1;
     }
     glUniform1iv(u_colorop,   2, cop);
     glUniform1iv(u_colorarg1, 2, ca1);
@@ -394,15 +411,20 @@ static GLenum gl_blend(int f)
     }
 }
 
+static int g_blend_ok;              /* the pair below is the one applied */
+
 void ezSetBlend(int srcFactor, int dstFactor)
 {
     int premul;
 
+    if (!(g_blend_ok && srcFactor == g_src_blend && dstFactor == g_dst_blend)) {
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(gl_blend(srcFactor), gl_blend(dstFactor),
+                            gl_blend(srcFactor), gl_blend(dstFactor));
+        g_blend_ok = 1;                 /* the same pair again binds nothing */
+    }
     g_src_blend = srcFactor;
     g_dst_blend = dstFactor;
-    glEnable(GL_BLEND);
-    glBlendFuncSeparate(gl_blend(srcFactor), gl_blend(dstFactor),
-                        gl_blend(srcFactor), gl_blend(dstFactor));
     /* D3DBLEND_SRCALPHA = 5, SRCALPHASAT = 11: the blend reads the coverage
      * itself. Everything else gets it folded into the colour (u_premul). */
     premul = !(srcFactor == 5 || srcFactor == 11);
@@ -428,13 +450,85 @@ void ezBindTexture(int stage, EzTexture *t)
 
 void ezSetFlipY(int on) { g_flipY = on; }
 
+
+/* THE TEXTURES BOUND FOR DRAWING, remembered so a draw that keeps them binds
+ * nothing (bind_stages). Every other bind and every delete goes through these
+ * two and drops the memory: a deleted texture's binding reverts to 0, and its
+ * name can come back as the next texture's. */
+static GLuint g_tex_bound[2];
+static int    g_tex_bound_ok;
+
+static void bind_tex2d(GLuint id)
+{
+    glBindTexture(GL_TEXTURE_2D, id);
+    g_tex_bound_ok = 0;
+}
+
+static void delete_tex(GLsizei n, const GLuint *ids)
+{
+    glDeleteTextures(n, ids);
+    g_tex_bound_ok = 0;
+}
+
+/* THE VERTICES, STREAMED (PERF-REVIEW.md S1). Every quad re-bound the vertex
+ * array and its buffer and re-specified the buffer for its 160 bytes - an
+ * allocation in the driver per draw, which the cabinet's Windows GL is slow
+ * at. Now the quads go one after another into one megabyte, orphaned only
+ * when it is full (so a write never lands where a queued draw still reads),
+ * and the array stays bound while nothing else has bound one. */
+#define STREAM_BYTES ((GLsizeiptr)1 << 20)
+#define VERTEX_BYTES ((GLsizeiptr)(10 * sizeof(GLfloat)))
+static GLsizeiptr g_stream_used, g_stream_cap;
+static int        g_vao_ok;
+
+/* `bytes` of vertices into the stream; the first one's number, to draw. */
+static GLint stream_put(const GLfloat *v, GLsizeiptr bytes)
+{
+    GLint first;
+
+    if (!g_vao_ok) {
+        glBindVertexArray(g_vao);
+        glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
+        g_vao_ok = 1;
+    }
+    if (g_stream_cap == 0 || g_stream_used + bytes > g_stream_cap) {
+        glBufferData(GL_ARRAY_BUFFER, STREAM_BYTES, 0, GL_STREAM_DRAW);
+        g_stream_cap = STREAM_BYTES;
+        g_stream_used = 0;
+    }
+    {
+        void *dst = glMapBufferRange(GL_ARRAY_BUFFER, (GLintptr)g_stream_used, bytes,
+                                     GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT |
+                                     GL_MAP_INVALIDATE_RANGE_BIT);
+        if (dst) {
+            memcpy(dst, v, (size_t)bytes);
+            glUnmapBuffer(GL_ARRAY_BUFFER);
+        } else {
+            glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)g_stream_used, bytes, v);
+        }
+    }
+    first = (GLint)(g_stream_used / VERTEX_BYTES);
+    g_stream_used += bytes;
+    return first;
+}
+
+/* What the caches above remember, forgotten: a frame's start (an embedding
+ * host - ez2edit's own UI - draws on this context between frames) and the
+ * state reset after a foreign renderer. */
+static void gl_cache_forget(void)
+{
+    g_tex_bound_ok = 0;
+    g_vao_ok = 0;
+    g_blend_ok = 0;
+}
+
 /* ---- lifecycle ---------------------------------------------------------- */
 
 static void make_white_texture(void)
 {
     unsigned char px[4] = { 255, 255, 255, 255 };
     glGenTextures(1, &g_white);
-    glBindTexture(GL_TEXTURE_2D, g_white);
+    bind_tex2d(g_white);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -615,10 +709,7 @@ static unsigned probe_rows(int flip)
         p[6] = p[7] = p[8] = p[9] = 0.5f;
     }
     bind_stages();
-    glBindVertexArray(g_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof v, v, GL_STREAM_DRAW);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDrawArrays(GL_TRIANGLE_STRIP, stream_put(v, (GLsizeiptr)sizeof v), 4);
     glReadPixels(0, 0, 8, 8, GL_RGBA, GL_UNSIGNED_BYTE, px);
     for (r = 0; r < 8; r++) {
         int gl_row = flip ? r : 7 - r;          /* canvas row r, in GL's rows */
@@ -641,7 +732,7 @@ static void calibrate_target_flip(void)
 
     win = probe_rows(0);
     glGenTextures(1, &tex);
-    glBindTexture(GL_TEXTURE_2D, tex);
+    bind_tex2d(tex);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 8, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
     glGenFramebuffers(1, &fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -656,7 +747,7 @@ static void calibrate_target_flip(void)
     }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glDeleteFramebuffers(1, &fbo);
-    glDeleteTextures(1, &tex);
+    delete_tex(1, &tex);
     glClear(GL_COLOR_BUFFER_BIT);
 }
 
@@ -918,6 +1009,7 @@ static void ez_drawlist_begin(void);
 
 void ezBeginFrame(void)
 {
+    gl_cache_forget();
     if (g_embed) {
         /* EMBEDDED: into the host's target, no pump and no window clear;
          * the watcher still runs, so a manifest edit re-lays the screen */
@@ -1093,7 +1185,7 @@ void ezCanvasTargetFree(EzCanvasTarget *t)
     if (t == g_target)
         ezCanvasTargetEnd();
     if (t->fbo) glDeleteFramebuffers(1, &t->fbo);
-    if (t->tex) glDeleteTextures(1, &t->tex);
+    if (t->tex) delete_tex(1, &t->tex);
     free(t);
 }
 
@@ -1137,7 +1229,7 @@ void ezCanvasTargetFilter(EzCanvasTarget *t, int linear)
         return;
     t->linear = !!linear;
     if (t->tex) {
-        glBindTexture(GL_TEXTURE_2D, t->tex);
+        bind_tex2d(t->tex);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, t->linear ? GL_LINEAR : GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, t->linear ? GL_LINEAR : GL_NEAREST);
     }
@@ -1155,7 +1247,7 @@ static int target_storage(EzCanvasTarget *t, int w, int h)
     if (!t->fbo || t->w != w || t->h != h) {
         if (!t->tex)
             glGenTextures(1, &t->tex);
-        glBindTexture(GL_TEXTURE_2D, t->tex);
+        bind_tex2d(t->tex);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, t->linear ? GL_LINEAR : GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, t->linear ? GL_LINEAR : GL_NEAREST);
@@ -1273,7 +1365,7 @@ static EzTexture *texture_from_rgba_ex(const unsigned char *rgba, int w, int h,
     if (!t)
         return 0;
     glGenTextures(1, &t->id);
-    glBindTexture(GL_TEXTURE_2D, t->id);
+    bind_tex2d(t->id);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA,
                  GL_UNSIGNED_BYTE, rgba);
     if (smooth) {
@@ -1361,7 +1453,7 @@ static EzTexture *texture_from_dds(const char *hd, int lw, int lh)
     t = (EzTexture *)calloc(1, sizeof *t);
     if (!t) { ez2_dds_free(&d); return 0; }
     glGenTextures(1, &t->id);
-    glBindTexture(GL_TEXTURE_2D, t->id);
+    bind_tex2d(t->id);
     for (level = 0; level < d.mips; level++) {
         int w, h;
         size_t off, len = ez2_dds_level(&d, level, &w, &h, &off);
@@ -1730,7 +1822,7 @@ static int texture_reload(void *handle)
     SDL_strlcpy(t->file, g_last_file, sizeof t->file);
     free(n);                            /* its GL id now lives in t */
     if (old_id)
-        glDeleteTextures(1, &old_id);
+        delete_tex(1, &old_id);
     return 1;
 }
 
@@ -1969,7 +2061,7 @@ void ezTextureUpdate(EzTexture *t, const void *rgba)
 {
     if (!t || !rgba || t->id == 0)
         return;
-    glBindTexture(GL_TEXTURE_2D, t->id);
+    bind_tex2d(t->id);
     /* glTexSubImage2D, not glTexImage2D: this is the per-frame call and it
      * must not reallocate the storage. */
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, t->w, t->h, GL_RGBA,
@@ -2051,7 +2143,7 @@ unsigned char *ezTexturePixels(const EzTexture *t, int *w, int *h)
     if (!base || !base->id)
         return 0;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
-    glBindTexture(GL_TEXTURE_2D, base->id);
+    bind_tex2d(base->id);
     glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &tw);
     glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &th);
     all = tw > 0 && th > 0 ? (unsigned char *)malloc((size_t)tw * (size_t)th * 4) : 0;
@@ -2059,7 +2151,7 @@ unsigned char *ezTexturePixels(const EzTexture *t, int *w, int *h)
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
         glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, all);
     }
-    glBindTexture(GL_TEXTURE_2D, (GLuint)prev);
+    bind_tex2d((GLuint)prev);
     if (!all)
         return 0;
     /* an atlas piece: just the piece (its uv rect in the parent) */
@@ -2091,10 +2183,10 @@ void ezTextureGLSize(const EzTexture *t, int *w, int *h)
 
     if (base && base->id) {
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
-        glBindTexture(GL_TEXTURE_2D, base->id);
+        bind_tex2d(base->id);
         glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &tw);
         glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &th);
-        glBindTexture(GL_TEXTURE_2D, (GLuint)prev);
+        bind_tex2d((GLuint)prev);
     }
     if (w) *w = tw;
     if (h) *h = th;
@@ -2113,7 +2205,7 @@ void ezTextureFree(EzTexture *t)
         return;
     ezInspectTextureClose(t);
     if (t->parent == 0 && t->id)
-        glDeleteTextures(1, &t->id);
+        delete_tex(1, &t->id);
     free(t);
 }
 
@@ -2168,7 +2260,7 @@ static void wrap_for(EzTexture *t, float u0, float v0, float u1, float v1)
            ? GL_CLAMP_TO_EDGE_ : GL_REPEAT;
     if (want == t->wrap)
         return;
-    glBindTexture(GL_TEXTURE_2D, t->id);
+    bind_tex2d(t->id);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, want);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, want);
     t->wrap = want;
@@ -2244,14 +2336,23 @@ static void uv_clamp_for(float u0, float v0, float u1, float v1)
 static void bind_stages(void)
 {
     int i;
+
+    /* bound already, as the last draw left them (PERF-REVIEW.md S1): the
+     * cache is dropped by every other bind and delete (bind_tex2d,
+     * delete_tex) and by the state reset after a foreign renderer */
+    if (g_tex_bound_ok &&
+        g_tex_bound[0] == (g_stage_tex[0] ? g_stage_tex[0]->id : g_white) &&
+        g_tex_bound[1] == (g_stage_tex[1] ? g_stage_tex[1]->id : g_white))
+        return;
     for (i = 0; i < 2; i++) {
         glActiveTexture(GL_TEXTURE0 + (GLenum)i);
         /* An unbound stage samples opaque white, which is what a null D3D
          * texture behaves like for these recipes. */
-        glBindTexture(GL_TEXTURE_2D,
-                      g_stage_tex[i] ? g_stage_tex[i]->id : g_white);
+        g_tex_bound[i] = g_stage_tex[i] ? g_stage_tex[i]->id : g_white;
+        glBindTexture(GL_TEXTURE_2D, g_tex_bound[i]);
     }
     glActiveTexture(GL_TEXTURE0);
+    g_tex_bound_ok = 1;
 }
 
 /* ---- a foreign renderer on this context ----------------------------------
@@ -2285,6 +2386,7 @@ void ezPlatformGLStateReset(void)
         glDisable(off[i]);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glBlendEquation(GL_FUNC_ADD);
+    gl_cache_forget();
     ezSetBlend(g_src_blend, g_dst_blend);
     clip_apply();
     glUseProgram(g_prog);
@@ -2564,10 +2666,7 @@ static void draw_quad_raw(float l, float t, float r, float b,
     }
 
     bind_stages();
-    glBindVertexArray(g_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof v, v, GL_STREAM_DRAW);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDrawArrays(GL_TRIANGLE_STRIP, stream_put(v, (GLsizeiptr)sizeof v), 4);
 }
 
 void ezDrawQuad(const float *xy8, const float *uv4, unsigned int argb)
@@ -2651,10 +2750,7 @@ static void quad_colors_raw(const float *xy8, const float *uv4,
     }
 
     bind_stages();
-    glBindVertexArray(g_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof v, v, GL_STREAM_DRAW);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDrawArrays(GL_TRIANGLE_STRIP, stream_put(v, (GLsizeiptr)sizeof v), 4);
 }
 
 #ifndef GL_LINES
@@ -2699,10 +2795,7 @@ void ezDrawLine(float x0, float y0, float x1, float y1,
     ezBindTexture(0, 0);
     uv_clamp_for(0.0f, 0.0f, 1.0f, 1.0f);
     bind_stages();
-    glBindVertexArray(g_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof v, v, GL_STREAM_DRAW);
-    glDrawArrays(GL_LINES, 0, 2);
+    glDrawArrays(GL_LINES, stream_put(v, (GLsizeiptr)sizeof v), 2);
 }
 
 void ezDrawRect(float left, float top, float right, float bottom,
@@ -2752,10 +2845,7 @@ void ezDrawRectV(float left, float top, float right, float bottom,
     }
     uv_clamp_for(0.0f, 0.0f, 1.0f, 1.0f);
     bind_stages();
-    glBindVertexArray(g_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof v, v, GL_STREAM_DRAW);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDrawArrays(GL_TRIANGLE_STRIP, stream_put(v, (GLsizeiptr)sizeof v), 4);
 }
 
 void ezDrawTex(EzTexture *t, float x, float y, float w, float h,
