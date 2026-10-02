@@ -608,6 +608,23 @@ on some screens) stays on top, as over the black.
   it uses them. The project gives a way out and a way in for every
   screen, and rules for screens with their own (`title` goes out in a
   twirl, `play` comes in through bars ...).
+* **The picture in pieces, and parts for every kind** (EZ2SKIN format
+  7, 2026-10-02): Morph fade, and four kinds that break the screen up as
+  a layer in 3D over the gap - Shattered glass (cracks from a point,
+  shards flying and falling), Mosaic cuts (rectangles dropping one after
+  another), Origami (folded in half again and again, the packet flying
+  off) and Blinds; arriving, the screen comes together the same way
+  backwards. Every transition also has a pace (even, smooth, ease in/out,
+  slow middle, bounce, steps), a start point, touches over any kind
+  (punch zoom, shake, flash, colour split, smear, dip), a **freeze** (the
+  screen stops at the transition's first frame and that still frame goes
+  or comes), a **variation** (each play changes its direction, detail,
+  start point and pattern by up to that much) and **pools**: several ways
+  out (or in) of which each screen change picks one at random. All of it
+  is the scene library's: the port hands over the frame and the fade
+  level as before, and a pool's members last as long as its first, so
+  `transition_timing` still reports one length per screen. An older
+  library refuses a format 7 scene by name and keeps the black fades.
 * **The theme sets the pace** (the owner's T1, 5.1): each transition
   has a length in seconds (0 = the game's own, a few frames) and the
   project a gap hold - seconds the gap shows alone once a screen went
