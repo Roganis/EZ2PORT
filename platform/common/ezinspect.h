@@ -32,7 +32,13 @@
 extern "C" {
 #endif
 
-void ezInspectEnable(int on);           /* may it be toggled at all */
+/* 0 off; EZ_INSPECT_OVERLAY: F12 shows the overlay, and files are watched
+ * only while it is up (a cabinet: a game thread that stat()s files mid-song
+ * is a hitch, and nobody edits there) - textures and sounds are not
+ * registered; EZ_INSPECT_WATCH: everything is watched all the time (a
+ * developer's run, ez2edit's live session). Either way the watch is spread:
+ * a sweep every half second, a few files a frame. */
+void ezInspectEnable(int level);       /* EZ_INSPECT_* (platform.h) */
 void ezInspectToggle(void);
 int  ezInspectOn(void);
 

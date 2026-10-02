@@ -623,10 +623,18 @@ int ez2play_main(int argc, char **argv)
         themes_register();
         /* THE INSPECTOR (platform/common/ezinspect.h): F12 on any screen,
          * or EZ2_INSPECT=1 from the start. A port tool, so never under
-         * faithful mode. */
-        ezInspectEnable(1);
-        if (getenv("EZ2_INSPECT") && getenv("EZ2_INSPECT")[0] != '0')
-            ezInspectToggle();
+         * faithful mode. On a cabinet (run from a data folder) it watches
+         * files only while its overlay is up: nobody edits there, and a
+         * watch is stat()s on the game thread (PERF-REVIEW.md P2). */
+        {
+            const char *ins = getenv("EZ2_INSPECT");
+            int asked = ins && ins[0] != '0';
+
+            ezInspectEnable(root == root_here && !asked ? EZ_INSPECT_OVERLAY
+                                                        : EZ_INSPECT_WATCH);
+            if (asked)
+                ezInspectToggle();
+        }
     }
     /* NATIVE TEXT: --text DIR, else `text/` beside the executable (TEXT.md,
      * ez2/textspec.h) - the plain-text plates the port renders itself, at

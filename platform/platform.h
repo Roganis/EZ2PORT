@@ -969,8 +969,11 @@ int  ezPathBmpToAbm(const char *path, char *out, int outSize);
  * ezHdPackSet appends it as the last entry of the theme list, and the two
  * lookups below walk EVERY theme in order, so a theme's own texture or movie
  * beats the pack's. ezHdPack answers whether any theme is registered. */
-/* The inspector overlay (common/ezinspect.h): F12, or EZ2_INSPECT=1. */
-void        ezInspectEnable(int on);
+/* The inspector overlay (common/ezinspect.h): F12, or EZ2_INSPECT=1. The
+ * level: off, the overlay (files watched only while it is up - a cabinet),
+ * or everything watched all the time (a developer's run). */
+enum { EZ_INSPECT_OFF, EZ_INSPECT_OVERLAY, EZ_INSPECT_WATCH };
+void        ezInspectEnable(int level);
 void        ezInspectToggle(void);
 void        ezHdPackSet(const char *dir);        /* appends; NULL / "" = nothing */
 const char *ezHdPack(void);
