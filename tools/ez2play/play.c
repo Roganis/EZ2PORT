@@ -3092,6 +3092,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         ez2_ezi_free(&index);
     }
 
+    /* AN OUTPUT THAT STOPPED in an earlier stage (unplugged, an exclusive
+     * endpoint gone, an ASIO reset) played that stage on the wall clock;
+     * this one gets its sound back (PERF-REVIEW.md P11). */
+    if (ezAudioRecover())
+        printf("  audio: the output was reopened\n");
     /* The voices - a sample's two channels - open here, before the song,
      * not on first use: a first hit allocated its channel and could grow
      * the mixer's registry under the mixer's lock (PERF-REVIEW.md P7). The
