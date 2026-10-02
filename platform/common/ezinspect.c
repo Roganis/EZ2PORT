@@ -37,13 +37,11 @@ static int   g_ninputs;
 static struct { char file[1024]; long mtime; int changed; } g_manifests[MANIFESTS];
 static int   g_nmanifests;
 
-/* Textures: a growing array, polled TEX_SLICE at a time round-robin so a
- * screen with two thousand of them costs a few stats a frame. */
+/* Textures: a growing array, swept a few at a time with the rest. */
 typedef struct { void *tex; char path[160]; char file[1024]; long mtime; } Tex;
 static Tex  *g_tex;
-static int   g_ntex, g_texcap, g_texcursor, g_tex_reloaded;
+static int   g_ntex, g_texcap, g_tex_reloaded;
 static int   (*g_tex_reload)(void *tex);
-#define TEX_SLICE 64
 
 /* Sounds: a screen holds a handful, all polled every time. */
 #define SOUNDS 64
@@ -57,6 +55,23 @@ static long mtime_of(const char *file)
     return stat(file, &st) == 0 ? (long)st.st_mtime : 0;
 }
 
+/* A watched file's time against the one it had: 1 when it moved on. A watch
+ * starts unknown (0) and takes its first time from the first sweep, so a
+ * load pays no stat. */
+static int moved(long *had, const char *file)
+{
+    long m = mtime_of(file);
+
+    if (*had == 0) {
+        *had = m;
+        return 0;
+    }
+    if (m == 0 || m == *had)
+        return 0;
+    *had = m;
+    return 1;
+}
+
 /* EZ2_INSPECT_TRACE=1: every watch taken and every change seen. */
 static int tracing(void)
 {
@@ -66,7 +81,12 @@ static int tracing(void)
     return on;
 }
 
-void ezInspectEnable(int on) { g_enabled = on; }
+void ezInspectEnable(int level) { g_enabled = level; }
+
+/* Textures and sounds are registered only where they are watched all the
+ * time: their registry is a stat-free snprintf per load and a scan per
+ * free, thousands of them with a background preloaded. */
+static int watch_all(void) { return g_enabled >= EZ_INSPECT_WATCH; }
 void ezInspectToggle(void)   { if (g_enabled) g_on = !g_on; }
 int  ezInspectOn(void)       { return g_on; }
 
@@ -86,7 +106,7 @@ void ezInspectClipOpen(void *clip, const char *game_path, const char *file,
     c->layers = layers;
     c->frames = frames;
     c->last_frame = -1;
-    c->mtime = mtime_of(c->file);
+    c->mtime = 0;
 }
 
 void ezInspectClipDraw(void *clip, int frame, float dx, float dy)
@@ -137,7 +157,7 @@ void ezInspectSetTextureReloader(int (*reload)(void *tex)) { g_tex_reload = relo
 void ezInspectTextureOpen(void *tex, const char *game_path, const char *file)
 {
     Tex *t;
-    if (!g_enabled || !tex || !file || !file[0])
+    if (!watch_all() || !tex || !file || !file[0])
         return;
     if (g_ntex == g_texcap) {
         int cap = g_texcap ? g_texcap * 2 : 256;
@@ -151,7 +171,7 @@ void ezInspectTextureOpen(void *tex, const char *game_path, const char *file)
     t->tex = tex;
     snprintf(t->path, sizeof t->path, "%s", game_path ? game_path : "");
     snprintf(t->file, sizeof t->file, "%s", file);
-    t->mtime = mtime_of(file);
+    t->mtime = 0;
     if (tracing())
         fprintf(stderr, "inspector: watching texture %s = %s (%ld)\n", t->path, t->file, t->mtime);
 }
@@ -159,13 +179,12 @@ void ezInspectTextureOpen(void *tex, const char *game_path, const char *file)
 void ezInspectTextureClose(void *tex)
 {
     int i;
-    if (!g_enabled || !tex)
+    if (!watch_all() || !tex)
         return;
-    for (i = 0; i < g_ntex; i++)
+    /* newest first: a background's section frees what it loaded last */
+    for (i = g_ntex - 1; i >= 0; i--)
         if (g_tex[i].tex == tex) {
             g_tex[i] = g_tex[--g_ntex];
-            if (g_texcursor > g_ntex)
-                g_texcursor = 0;
             return;
         }
 }
@@ -174,12 +193,12 @@ void ezInspectSetSoundReloader(int (*reload)(void *snd)) { g_snd_reload = reload
 
 void ezInspectSoundOpen(void *snd, const char *game_path, const char *file)
 {
-    if (!g_enabled || !snd || !file || !file[0] || g_nsnd >= SOUNDS)
+    if (!watch_all() || !snd || !file || !file[0] || g_nsnd >= SOUNDS)
         return;
     g_snd[g_nsnd].snd = snd;
     snprintf(g_snd[g_nsnd].path, sizeof g_snd[0].path, "%s", game_path ? game_path : "");
     snprintf(g_snd[g_nsnd].file, sizeof g_snd[0].file, "%s", file);
-    g_snd[g_nsnd].mtime = mtime_of(file);
+    g_snd[g_nsnd].mtime = 0;
     if (tracing())
         fprintf(stderr, "inspector: watching sound %s = %s\n", g_snd[g_nsnd].path, file);
     g_nsnd++;
@@ -188,7 +207,7 @@ void ezInspectSoundOpen(void *snd, const char *game_path, const char *file)
 void ezInspectSoundClose(void *snd)
 {
     int i;
-    if (!g_enabled || !snd)
+    if (!watch_all() || !snd)
         return;
     for (i = 0; i < g_nsnd; i++)
         if (g_snd[i].snd == snd) {
@@ -216,67 +235,99 @@ void ezInspectWatchManifest(const char *file)
     }
 }
 
-/* Every 30 frames: stat what is watched, reload the clips whose file moved
- * on. A save is usually two writes (truncate, then the content), so a file
- * is reloaded only once its size and time have held for one poll. */
+/* THE WATCH, SPREAD. Every half second a sweep starts over what is watched
+ * - clips, textures, sounds, manifests, in that order - and checks
+ * SWEEP_STEP files a 60th of a second. A stat on Windows goes through the
+ * filter drivers, and the old poll's two hundred in one frame, several
+ * times a second, was a hitch in the middle of a song (PERF-REVIEW.md P2).
+ * A file saved is reloaded within a second or so. */
+#define SWEEP_MS   500.0
+#define STEP_MS    (1000.0 / 60.0)
+#define SWEEP_STEP 8
+
+static void check_clip(int i)
+{
+    if (!moved(&g_clips[i].mtime, g_clips[i].file))
+        return;
+    if (g_reload && g_reload(g_clips[i].clip)) {
+        g_clips[i].reloaded++;
+        fprintf(stderr, "inspector: reloaded %s\n", g_clips[i].path);
+    } else {
+        fprintf(stderr, "inspector: %s changed but did not reload\n", g_clips[i].path);
+    }
+}
+
+static void check_tex(int i)
+{
+    Tex *t = &g_tex[i];
+    long had = t->mtime;
+
+    if (!moved(&t->mtime, t->file))
+        return;
+    if (tracing())
+        fprintf(stderr, "inspector: %s moved %ld -> %ld\n", t->file, had, t->mtime);
+    if (g_tex_reload && g_tex_reload(t->tex)) {
+        g_tex_reloaded++;
+        fprintf(stderr, "inspector: reloaded %s\n", t->path);
+    } else {
+        fprintf(stderr, "inspector: %s changed but did not reload\n", t->path);
+    }
+}
+
+static void check_snd(int i)
+{
+    if (!moved(&g_snd[i].mtime, g_snd[i].file))
+        return;
+    if (g_snd_reload && g_snd_reload(g_snd[i].snd)) {
+        g_snd_reloaded++;
+        fprintf(stderr, "inspector: reloaded %s\n", g_snd[i].path);
+    } else {
+        fprintf(stderr, "inspector: %s changed but did not reload\n", g_snd[i].path);
+    }
+}
+
+static void check_manifest(int i)
+{
+    if (!moved(&g_manifests[i].mtime, g_manifests[i].file))
+        return;
+    g_manifests[i].changed = 1;
+    fprintf(stderr, "inspector: manifest changed: %s\n", g_manifests[i].file);
+}
+
 static void poll_files(void)
 {
-    static long last_poll;
-    int i;
+    static double sweep_at = -1e9, step_at = -1e9;
+    static int cursor = -1;
+    double now;
+    int n;
 
-    if (g_frame - last_poll < 30)
+    /* the overlay level watches only while the overlay is up */
+    if (g_enabled < EZ_INSPECT_WATCH && !g_on)
         return;
-    last_poll = g_frame;
-    for (i = 0; i < g_nclips; i++) {
-        long m = mtime_of(g_clips[i].file);
-        if (m != 0 && m != g_clips[i].mtime) {
-            g_clips[i].mtime = m;
-            if (g_reload && g_reload(g_clips[i].clip)) {
-                g_clips[i].reloaded++;
-                fprintf(stderr, "inspector: reloaded %s\n", g_clips[i].path);
-            } else {
-                fprintf(stderr, "inspector: %s changed but did not reload\n", g_clips[i].path);
-            }
-        }
+    now = ezTimeMsF();
+    if (cursor < 0) {
+        if (now - sweep_at < SWEEP_MS)
+            return;
+        sweep_at = now;
+        cursor = 0;
     }
-    /* the textures, one slice per poll */
-    for (i = 0; i < TEX_SLICE && g_ntex > 0; i++) {
-        Tex *t;
-        long m;
-        if (g_texcursor >= g_ntex)
-            g_texcursor = 0;
-        t = &g_tex[g_texcursor++];
-        m = mtime_of(t->file);
-        if (tracing() && m != t->mtime)
-            fprintf(stderr, "inspector: %s moved %ld -> %ld\n", t->file, t->mtime, m);
-        if (m != 0 && m != t->mtime) {
-            t->mtime = m;
-            if (g_tex_reload && g_tex_reload(t->tex)) {
-                g_tex_reloaded++;
-                fprintf(stderr, "inspector: reloaded %s\n", t->path);
-            } else {
-                fprintf(stderr, "inspector: %s changed but did not reload\n", t->path);
-            }
-        }
-    }
-    for (i = 0; i < g_nsnd; i++) {
-        long m = mtime_of(g_snd[i].file);
-        if (m != 0 && m != g_snd[i].mtime) {
-            g_snd[i].mtime = m;
-            if (g_snd_reload && g_snd_reload(g_snd[i].snd)) {
-                g_snd_reloaded++;
-                fprintf(stderr, "inspector: reloaded %s\n", g_snd[i].path);
-            } else {
-                fprintf(stderr, "inspector: %s changed but did not reload\n", g_snd[i].path);
-            }
-        }
-    }
-    for (i = 0; i < g_nmanifests; i++) {
-        long m = mtime_of(g_manifests[i].file);
-        if (m != 0 && m != g_manifests[i].mtime) {
-            g_manifests[i].mtime = m;
-            g_manifests[i].changed = 1;
-            fprintf(stderr, "inspector: manifest changed: %s\n", g_manifests[i].file);
+    if (now - step_at < STEP_MS)
+        return;
+    step_at = now;
+    for (n = 0; n < SWEEP_STEP; n++, cursor++) {
+        int i = cursor;
+
+        if (i < g_nclips)
+            check_clip(i);
+        else if ((i -= g_nclips) < g_ntex)
+            check_tex(i);
+        else if ((i -= g_ntex) < g_nsnd)
+            check_snd(i);
+        else if ((i -= g_nsnd) < g_nmanifests)
+            check_manifest(i);
+        else {
+            cursor = -1;
+            return;
         }
     }
 }
