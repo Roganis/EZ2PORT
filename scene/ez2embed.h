@@ -277,7 +277,9 @@ enum {
     EZS_SIG_SPEED            = 111, /* the scroll speed, % (100 = 1x) */
     /* the way between screens (set_transition) */
     EZS_SIG_TRANSITION       = 112, /* how much of the gap shows, 0..1 */
-    EZS_SIG_TRANSITION_OUT   = 113  /* 1 while a screen goes out, 0 while one comes in */
+    EZS_SIG_TRANSITION_OUT   = 113, /* 1 while a screen goes out, 0 while one comes in */
+    /* set by the library itself from EZS_HIT_MENU_MOVE, never sent */
+    EZS_SIG_MENU_SPINNING    = 114  /* 1 while the menu moves fast (a spin, a held key) */
 };
 /* A PLAYER'S RESULT, the second block of player values: player one at
  * these ids, player two at id + EZS_SIG_P2 (the rule of the first). */
