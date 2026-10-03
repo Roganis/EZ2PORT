@@ -181,6 +181,18 @@ void draw_texture(EzTexture *t, float x, float y, float w, float h,
  * Player one is always in the game; side two is g_p2_join, which the mode
  * select sets when the second START is pressed. Those are the two findListA
  * answers the original asks. */
+/* THE TITLE'S SEATS. Past the title player one is always in the game, but
+ * on the title nobody is until a START takes a seat (findListA answers the
+ * title's own list), so both START lamps invite while credit is in - the
+ * port lit only 2P's, "P1 start never lights in attract" (the cabinet,
+ * 2026-10-03). The title hands its seats over each frame; -1 = not set. */
+static int g_title_seats = -1;
+
+void lights_title_seats(int p1, int p2)
+{
+    g_title_seats = (p1 ? 1 : 0) | (p2 ? 2 : 0);
+}
+
 void lights_frame(int shape, const char *mode_name)
 {
     int mi = mode_name ? game_mode_index(mode_name) : -1;
@@ -201,7 +213,10 @@ void lights_frame(int shape, const char *mode_name)
 
     ez2_lights_screen(shape);
     ez2_lights_mode(mi, mi == 4 || mi == 5 || mi == 8 || mi == 9);
-    ez2_lights_players(g_seat ? g_p2_join : 1, g_seat ? 1 : g_p2_join);
+    if (shape == EZ2_LIGHTS_TITLE && g_title_seats >= 0)
+        ez2_lights_players(g_title_seats & 1, (g_title_seats >> 1) & 1);
+    else
+        ez2_lights_players(g_seat ? g_p2_join : 1, g_seat ? 1 : g_p2_join);
     ez2_lights_credit(ez2_credit_enough(&g_credit));
     ez2_lights_frame(tick);
 }

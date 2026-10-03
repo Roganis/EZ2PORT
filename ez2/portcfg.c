@@ -20,8 +20,10 @@ void ez2_portcfg_defaults(ez2_portcfg *c)
     c->wide     = 0;                 /* 640x480 - what the port did before */
     c->volume   = 100;               /* unity - what the mixer did before */
     c->vsync    = 1;
+    c->hard_sync = 1;
     c->scenes   = 0;
     c->debounce = 8;
+    c->release_debounce = 30;
     c->fullscreen = 0;               /* a window; the port has never grabbed
                                         the display without being asked */
     c->bga_mode = EZ2_BGA_COVER;
@@ -175,6 +177,10 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
             v = atoi(val);
             if (v >= 0 && v <= 100)
                 c->debounce = v;
+        } else if (match(key, "ReleaseDebounce")) {
+            v = atoi(val);
+            if (v >= 0 && v <= 200)
+                c->release_debounce = v;
         } else if (match(key, "Scenes")) {
             v = pick(val, kOnOff, 2);
             if (v < 0 && (val[0] == '0' || val[0] == '1') && val[1] == 0)
@@ -187,6 +193,12 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
                 v = val[0] - '0';
             if (v >= 0)
                 c->vsync = v;
+        } else if (match(key, "HardSync")) {
+            v = pick(val, kOnOff, 2);
+            if (v < 0 && (val[0] == '0' || val[0] == '1') && val[1] == 0)
+                v = val[0] - '0';
+            if (v >= 0)
+                c->hard_sync = v;
         } else if (match(key, "AttractSound")) {
             v = pick(val, kOnOff, 2);
             if (v < 0 && (val[0] == '0' || val[0] == '1') && val[1] == 0)
@@ -262,12 +274,18 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "; the swap waits for the screen's refresh: one whole frame per\n"
         "; refresh on the cabinet's 60 Hz screen, no tearing\n"
         "Vsync       = %s\n"
+        "; after each presented frame in play, wait for the graphics card to\n"
+        "; finish it, so the frame lands on the refresh (\"hard GPU sync\")\n"
+        "HardSync    = %s\n"
         "; a theme's scenes (EZ2SKIN projects its screens name) may draw;\n"
         "; off by default: they run on the graphics card inside the game\n"
         "Scenes      = %s\n"
         "; milliseconds after a press or release during which a second edge\n"
         "; on the same input is a worn switch's chatter, not a hit; 0 = off\n"
         "Debounce    = %d\n"
+        "; milliseconds after a release during which a new press of the same\n"
+        "; input is its switch springing back (a pedal), not a hit; 0 = off\n"
+        "ReleaseDebounce = %d\n"
         "; the TEST MENU's GAME OPTION page, kept here since the game's own\n"
         "; EZ2AC.ini is never written. Delete a line to fall back to that ini\n"
         "; on = Title.wav plays on the attract screen with no coin in\n"
@@ -284,8 +302,10 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         c->themes,
         c->volume,
         ez2_portcfg_onoff_name(c->vsync),
+        ez2_portcfg_onoff_name(c->hard_sync),
         ez2_portcfg_onoff_name(c->scenes),
         c->debounce,
+        c->release_debounce,
         c->adv_sound >= 0 ? "AttractSound = " : "; AttractSound = on",
         c->adv_sound >= 0 ? ez2_portcfg_onoff_name(c->adv_sound) : "",
         "\n",

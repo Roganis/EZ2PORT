@@ -56,6 +56,10 @@ int  ezPlatformInit(int width, int height, int fullscreen);
  * vsync the swap paces the frame and the pacer's sleep must stand down, or
  * a sleep that ends just after a vblank costs the whole next refresh. */
 void ezSetVsync(int on);
+/* Hard GPU sync: a glFinish after each presented swap under the late
+ * present (HardSync in settings.ini). On unless set off; EZ2_GL_HARD_SYNC=0|1
+ * overrides either way. */
+void ezSetHardSync(int on);
 int  ezVsyncActive(void);
 /* The display's refresh in Hz as the display mode reports it (SDL), 0 if
  * unknown. The frame pacer's fallback period on a driver whose swap does
@@ -788,6 +792,9 @@ int  ezInputSolo(int mode);
 /* Microswitch debounce: a second edge on a channel within `ms` of the last
  * is ignored. The first edge is never delayed. 0 turns it off. */
 void ezInputDebounce(int ms);
+/* A press within `ms` of the same channel's last release is the switch
+ * bouncing back (a pedal's spring), not a hit. 0 (the default) = off. */
+void ezInputReleaseDebounce(int ms);
 /* NEW (EZ2EDIT-ROADMAP.md 7b). A channel raised or dropped by a host - the
  * editor's buttons for a session running inside it (ezPlatformEmbed), which
  * hears no events of its own. The same path the turntable's synthesised

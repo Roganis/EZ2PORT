@@ -207,9 +207,45 @@ static void test_volume(void)
     remove(path);
 }
 
+/* HardSync and ReleaseDebounce (the cabinet, 2026-10-03): on / 30 by default,
+ * read, written, read back. */
+static void test_cabinet_2026_10_03(void)
+{
+    const char *path = tmp_path();
+    ez2_portcfg c;
+    char text[8192];
+    FILE *f;
+    size_t n;
+
+    ez2_portcfg_defaults(&c);
+    check(c.hard_sync == 1 && c.release_debounce == 30,
+          "hard sync is on and the release debounce 30 ms by default");
+    write_text(path, "[Port]\nHardSync = off\nReleaseDebounce = 45\n");
+    check(ez2_portcfg_load(path, &c) == 1 && c.hard_sync == 0 && c.release_debounce == 45,
+          "HardSync = off and ReleaseDebounce = 45 read");
+    write_text(path, "[Port]\nReleaseDebounce = 900\n");
+    ez2_portcfg_defaults(&c);
+    ez2_portcfg_load(path, &c);
+    check(c.release_debounce == 30, "a ReleaseDebounce past 200 is ignored");
+    c.hard_sync = 0;
+    c.release_debounce = 40;
+    check(ez2_portcfg_save(path, &c) == 1, "a settings file with both writes");
+    f = fopen(path, "rb");
+    n = f ? fread(text, 1, sizeof text - 1, f) : 0;
+    if (f) fclose(f);
+    text[n] = 0;
+    check(strstr(text, "HardSync    = off") != 0 && strstr(text, "ReleaseDebounce = 40") != 0,
+          "  ...and carries both");
+    ez2_portcfg_defaults(&c);
+    ez2_portcfg_load(path, &c);
+    check(c.hard_sync == 0 && c.release_debounce == 40, "  ...which read back");
+    remove(path);
+}
+
 int main(void)
 {
     test_volume();
+    test_cabinet_2026_10_03();
     test_defaults();
     test_round_trip();
     test_partial_and_junk();

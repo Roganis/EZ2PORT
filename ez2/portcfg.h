@@ -30,8 +30,10 @@
  *     Volume    = 80           ; master gain, percent; 100 = unity
  *     Fullscreen = on          ; off | on | exclusive (a display mode of the window's size)
  *     Vsync     = on           ; off | on: the swap waits for the refresh
+ *     HardSync  = on           ; off | on: wait for the GPU after each presented swap
  *     Scenes    = off          ; off | on: themes' EZ2SKIN scenes may draw
  *     Debounce  = 8            ; ms of switch chatter ignored after an edge; 0 = off
+ *     ReleaseDebounce = 30     ; ms after a release in which a press is a bounce; 0 = off
  *     BGA       = cover        ; cover | native | backdrop
  *     UI        = bg           ; bg | center | cover
  *     Audio     = exclusive    ; shared | exclusive
@@ -117,6 +119,12 @@ typedef struct ez2_portcfg {
      * cabinet - instead of 230 torn ones (the cabinet trace, 2026-09-05).
      * Off shows the machine's own rate. */
     int  vsync;
+    /* `HardSync = on`: a glFinish after each presented swap in play (the
+     * late present), so a driver whose swap only queues keeps the frame on
+     * the refresh - RetroArch's "hard GPU sync". On by default since the
+     * cabinet: with Fullscreen = exclusive it "solved the framerate
+     * completely" (the owner, 2026-10-03). EZ2_GL_HARD_SYNC still wins. */
+    int  hard_sync;
     /* `Scenes = on`: a theme's scenes (EZ2SKIN projects named by its screen
      * manifests, SCENE-RENDERER.md step 4) may draw. Off by default even
      * when a theme names one: a scene runs on the graphics card in the
@@ -127,6 +135,10 @@ typedef struct ez2_portcfg {
      * on the same input is chatter, not a press. A worn microswitch on the
      * cabinet doubled and tripled a hit (2026-09-05). 0 = off. */
     int  debounce;
+    /* `ReleaseDebounce = 30`: milliseconds after a release during which a
+     * new press of the same input is its switch springing back - the
+     * pedal's false press on release, judged a MISS (2026-10-03). 0 = off. */
+    int  release_debounce;
     /* THE TEST MENU'S GAME OPTION PAGE, persisted here because the port never
      * writes the game's own EZ2AC.ini (the original commits CreditCoins and
      * AdvSound into it, TestGameOption @0x475220). -1 = not set: the

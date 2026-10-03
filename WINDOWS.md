@@ -549,9 +549,14 @@ and the worst frame:
 * `Fullscreen = exclusive` in settings.ini (or the test menu's PORT SETTINGS):
   a display mode of the window's size - 640x480 at the CRT's own rate -
   instead of SDL3's borderless desktop fullscreen, which DWM composites.
-* `EZ2_GL_HARD_SYNC=1`: a `glFinish` after each presented swap, so a driver
-  whose swap only queues (the cabinet's AMD GL returns in 0.2 ms) still puts
-  the late present's timeline on the frame's real finish every refresh.
+  **The default for a data-folder launch since 2026-10-03**: with hard sync
+  it "solved the framerate completely" on the cabinet. A settings.ini that
+  already says `Fullscreen = on` keeps it - change that line by hand.
+* `HardSync = on` in settings.ini (**on by default since 2026-10-03**;
+  `EZ2_GL_HARD_SYNC=0|1` overrides it): a `glFinish` after each presented
+  swap, so a driver whose swap only queues (the cabinet's AMD GL returns in
+  0.2 ms) still puts the late present's timeline on the frame's real finish
+  every refresh.
 * `EZ2_REFRESH_HZ=59.94` (or whatever the CRT really scans at): the pacer's
   refresh, when the mode reports a rounded one. The rate now comes from the
   mode's numerator/denominator, so this is for a driver that lies.
