@@ -40,6 +40,8 @@ static const ez2_screen_recipe kRecipes[] = {
     { "warningshort", "warning (short)", "warningshort.ini", "warningshort",
       { "--start", "warningshort", "--frames", "90" }, 0, 1 },
     { "tutorial", "tutorial", "tutorial.ini", 0, { "--start", "tutorial", "--frames", "90" }, 0, 1 },
+    { "totalresult", "total result (Radio)", "totalresult.ini", "totalresult",
+      { "--start", "totalresult", "--mode", "5RadioMix", "--frames", "90" }, 0, 1 },
 };
 
 int ez2_screen_recipes(const ez2_screen_recipe **out)
