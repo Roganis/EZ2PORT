@@ -1128,12 +1128,14 @@ int screen_paced_out(const char *file)
  * what it built (one renderer for every scene; logo bakes within a memory
  * budget), so the screens open on a frame's work. The mode select's is
  * drawn once per mode with the plates' names (its logos show the game's
- * words). EZ2_SCENE_WARM=0 skips it. */
+ * words); of the play screen's skins only the first. EZ2_SCENE_WARM=0
+ * skips it. */
 void scene_warm_theme(void)
 {
     static const char *const files[] = {
         "title.ini", "modeselect.ini", "select.ini", "result.ini", "ranking.ini",
-        "play.ini", "transition.ini"
+        "play.ini", "transition.ini", "warning.ini", "warningshort.ini",
+        "modeintro.ini", "interlude.ini", "gameover.ini", "ending.ini"
     };
     const char *env = getenv("EZ2_SCENES"), *warm = getenv("EZ2_SCENE_WARM");
     ez2_screen_spec *spec;
@@ -1160,6 +1162,11 @@ void scene_warm_theme(void)
             EzsClock ck;
             int m, last;
 
+            /* the play screen's skins - one a mode and seats, a theme's
+             * twenty - are pictures more than pipelines: one builds what
+             * they share, and each loads its own with its stage */
+            if (i > 0 && strcmp(files[f], "play.ini") == 0)
+                break;
             if (!ez2_screen_scene_file(spec, spec->scene[i].role, path, sizeof path))
                 continue;
             sc = ez2_scene_open(path, cw * 2, ch * 2);

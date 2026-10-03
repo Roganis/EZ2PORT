@@ -48,7 +48,9 @@ extern "C" {
 #define EZ2_SCREEN_SOUNDS   24
 #define EZ2_SCREEN_TEXTURES 96
 #define EZ2_SCREEN_MOVIES   4
-#define EZ2_SCREEN_SCENES   4
+/* scenes: play.ini names one per mode and seats (skin.<mode>, skin.<mode>.2p
+ * for every mode, skin, skin.2p) - a theme skinning them all needs ~30 */
+#define EZ2_SCREEN_SCENES   40
 #define EZ2_SCREEN_TEXTS    16
 #define EZ2_SCREEN_TEXT_LEN 160
 #define EZ2_SCREEN_PHASES   4
