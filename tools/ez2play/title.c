@@ -836,6 +836,7 @@ int run_title(const char *root, const char *exe, const char *shot,
         int nev, k;
 
         ez2_lights_title_seated(seat[0] || seat[1]);
+        lights_title_seats(seat[0], seat[1]);
         /* update2 counts m_restart up while `have > 0` and tickLamps restarts
          * the lamp walk on its first frame (src/titledirector.cpp). */
         if (g_credit.have > 0 && ++coin_frames == 1)

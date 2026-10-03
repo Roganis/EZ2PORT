@@ -35,6 +35,11 @@ void ez2_input_channel(int channel, int down, unsigned int time_ms);
  * channel can be raised by a key OR a pad button at the same time. */
 void ez2_input_device_changed(unsigned int time_ms);
 
+/* Once a frame, from the pump: re-read every channel's level, so an edge a
+ * debounce window held back lands as soon as the window ends - even when no
+ * other input arrives to re-read it. */
+void ez2_input_settle(unsigned int time_ms);
+
 /* The seat and the empty seat (ezInputSeat, ezInputSolo) as ezpad.c needs
  * them: the turntables are swapped and silenced like the channels are. `tt`
  * is the LOGICAL side - what the game asked for. */

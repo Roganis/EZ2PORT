@@ -269,14 +269,29 @@ int ez2_input_down_raw(int ch)
  * way down and on the way up, and each chatter is a press: a double or a
  * triple on one hit (the cabinet, 2026-09-05). An edge is taken at once,
  * so it costs no latency; a second edge on the same channel within the
- * window is ignored, and the level is re-read every frame, so a real
- * change inside the window still lands as soon as it ends. 0 turns it off. */
+ * window is ignored, and the level is re-read every frame
+ * (ez2_input_settle), so a real change inside the window still lands as
+ * soon as it ends. 0 turns it off.
+ *
+ * AND A RELEASE HAS ITS OWN, LONGER WINDOW. The pedal's switch springs back
+ * and closes again tens of milliseconds after it is let go - past the 8 ms
+ * window - and that bounce was a press, so a pedal release judged a MISS
+ * (the cabinet, 2026-10-03). A press within `g_release_ms` of the channel's
+ * last release is that bounce. No finger or foot presses again that soon,
+ * and a press that is really held through the window lands when it ends. */
 static unsigned int g_debounce_ms = 8;
+static unsigned int g_release_ms;           /* off unless the port sets it */
 static unsigned int g_last_edge[EZ_IN_COUNT];
+static unsigned int g_last_up[EZ_IN_COUNT];
 
 void ezInputDebounce(int ms)
 {
     g_debounce_ms = ms < 0 ? 0 : (unsigned int)ms;
+}
+
+void ezInputReleaseDebounce(int ms)
+{
+    g_release_ms = ms < 0 ? 0 : (unsigned int)ms;
 }
 
 static void emit(int ch, int down, unsigned int time_ms)
@@ -335,7 +350,12 @@ static void resolve(int ch, unsigned int time_ms)
     if (g_debounce_ms && g_last_edge[ch] &&
         time_ms - g_last_edge[ch] < g_debounce_ms)
         return;                         /* chatter: the level is read again next frame */
+    if (now && g_release_ms && g_last_up[ch] &&
+        time_ms - g_last_up[ch] < g_release_ms)
+        return;                         /* the switch bouncing back after a release */
     g_last_edge[ch] = time_ms ? time_ms : 1;
+    if (!now)
+        g_last_up[ch] = g_last_edge[ch];
     g_down[ch] = now;
     emit(ch, now, time_ms);
 }
@@ -405,6 +425,12 @@ void ez2_input_key(SDL_Scancode sc, int down, unsigned int time_ms)
 }
 
 void ez2_input_device_changed(unsigned int time_ms)
+{
+    bind_defaults();
+    resolve_all(time_ms);
+}
+
+void ez2_input_settle(unsigned int time_ms)
 {
     bind_defaults();
     resolve_all(time_ms);

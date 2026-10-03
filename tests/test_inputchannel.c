@@ -204,6 +204,68 @@ static void test_debounce(void)
     ezInputDebounce(0);
 }
 
+/* THE RELEASE DEBOUNCE: a pedal springs back and closes again tens of ms
+ * after it is let go (the cabinet, 2026-10-03). A press that soon after a
+ * release is nothing; one held through the window lands when the level is
+ * next read (ez2_input_settle, once a frame); a press after it lands at once. */
+static void test_release_debounce(void)
+{
+    const char *one[1] = { "U" };
+    EzInputEvent ev[8];
+
+    ezBindControls(EZ_IN_PEDAL, one, 1);
+    drain();
+    ezInputDebounce(8);
+    ezInputReleaseDebounce(30);
+    ez2_input_key(SDL_SCANCODE_U, 1, 2000);
+    ez2_input_key(SDL_SCANCODE_U, 0, 2100);
+    check(ezInputEvents(ev, 8) == 2 && ev[1].down == 0 && ev[1].time_ms == 2100,
+          "a pedal's press and release land");
+    ez2_input_key(SDL_SCANCODE_U, 1, 2115);         /* the spring, past 8 ms */
+    ez2_input_key(SDL_SCANCODE_U, 0, 2118);
+    check(ezInputEvents(ev, 8) == 0 && !ezInputDown(EZ_IN_PEDAL),
+          "the bounce 15 ms after the release is no press");
+    ez2_input_key(SDL_SCANCODE_U, 1, 2125);         /* and held this time */
+    ez2_input_settle(2126);
+    check(ezInputEvents(ev, 8) == 0, "a press inside the window waits");
+    ez2_input_settle(2131);
+    check(ezInputEvents(ev, 8) == 1 && ev[0].down == 1 && ev[0].time_ms == 2131 &&
+          ezInputDown(EZ_IN_PEDAL), "held through the window, it lands at the window's end");
+    ez2_input_key(SDL_SCANCODE_U, 0, 2200);
+    ez2_input_key(SDL_SCANCODE_U, 1, 2240);
+    check(ezInputEvents(ev, 8) == 2 && ev[1].down == 1 && ev[1].time_ms == 2240,
+          "a press 40 ms after a release is a press, at once");
+    ez2_input_key(SDL_SCANCODE_U, 0, 2300);
+    ezInputReleaseDebounce(0);
+    ez2_input_key(SDL_SCANCODE_U, 1, 2315);
+    check(ezInputEvents(ev, 8) == 2 && ev[1].down == 1, "0 turns it off");
+    ez2_input_key(SDL_SCANCODE_U, 0, 2400);
+    drain();
+    ezInputDebounce(0);
+}
+
+/* THE DEBOUNCE'S LOST EDGE: a real release inside the 8 ms window used to
+ * wait for the NEXT input event to be read again - a held channel with
+ * nothing else touched stayed down. The frame's settle reads it. */
+static void test_settle(void)
+{
+    const char *one[1] = { "V" };
+    EzInputEvent ev[8];
+
+    ezBindControls(EZ_IN_KEY2, one, 1);
+    drain();
+    ezInputDebounce(8);
+    ez2_input_key(SDL_SCANCODE_V, 1, 3000);
+    ez2_input_key(SDL_SCANCODE_V, 0, 3004);         /* a real, very short tap */
+    drain();
+    check(ezInputDown(EZ_IN_KEY2), "the release inside the window is held back");
+    ez2_input_settle(3010);
+    check(ezInputEvents(ev, 8) == 1 && ev[0].down == 0 && !ezInputDown(EZ_IN_KEY2),
+          "the next frame's settle lets it go");
+    drain();
+    ezInputDebounce(0);
+}
+
 /* THE SEAT: with side 1 the banks swap in everything reported - a press on
  * 2P's key 1 is 1P's key 1 to the game, and ezInputDown agrees. */
 static void test_seat(void)
@@ -324,6 +386,8 @@ int main(void)
     test_specs();
     test_analog();
     test_debounce();
+    test_release_debounce();
+    test_settle();
     test_seat();
     test_solo();
 

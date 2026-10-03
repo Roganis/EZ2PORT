@@ -936,6 +936,7 @@ int ezPlatformPump(void)
     /* After the queue is drained: the virtual turntable steps, and a
      * synthesised scratch hold that has run out is released. */
     ez2_pad_frame((unsigned int)SDL_GetTicks());
+    ez2_input_settle((unsigned int)SDL_GetTicks());
     if (ez2_oracle_quit_requested())
         running = 0;
     if (!running)
@@ -959,6 +960,12 @@ static Uint64 g_tf_last_begin, g_tf_window_start, g_tf_sum, g_tf_max, g_tf_swap;
 static unsigned g_tf_count;
 
 static int g_vsync = -1;
+static int g_hard_sync = 1;        /* ezSetHardSync; EZ2_GL_HARD_SYNC wins */
+
+void ezSetHardSync(int on)
+{
+    g_hard_sync = on != 0;
+}
 
 void ezSetVsync(int on)
 {
@@ -1123,19 +1130,21 @@ void ezPresent(void)
     }
     SDL_GL_SwapWindow(g_window);
     {
-        /* EZ2_GL_HARD_SYNC=1 (a cabinet experiment, PERF-REVIEW.md P5): wait
-         * for the frame after the swap - RetroArch's "hard GPU sync". On a
+        /* HARD SYNC (PERF-REVIEW.md P5, HardSync in settings.ini): wait for
+         * the frame after the swap - RetroArch's "hard GPU sync". On a
          * driver whose swap only queues (the cabinet's AMD GL returns in
          * 0.2 ms), the late present's timeline then sits on the frame's real
          * finish every refresh instead of free-running, and the queue stays
-         * empty. Costs the wait; under the late present that is the margin. */
-        static int hard = -1;
+         * empty. Costs the wait; under the late present that is the margin.
+         * A cabinet experiment until 2026-10-03, when with exclusive
+         * fullscreen it "solved the framerate completely": on by default. */
+        static int env = -2;
 
-        if (hard < 0) {
+        if (env == -2) {
             const char *e = getenv("EZ2_GL_HARD_SYNC");
-            hard = e && e[0] && e[0] != '0';
+            env = e && e[0] ? e[0] != '0' : -1;
         }
-        if (hard && ez2_late_on())
+        if ((env >= 0 ? env : g_hard_sync) && ez2_late_on())
             glFinish();
     }
     t1 = SDL_GetTicksNS();

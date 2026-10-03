@@ -813,6 +813,8 @@ void fx_stamp(FxPanel *fx, int song_bpm, int pct, int scroll_bpm);
 void fx_load(FxPanel *fx, const char *root, const char *mode_name, int cv2);
 void fx_free(FxPanel *fx);
 void lights_frame(int shape, const char *mode_name);
+/* The title's seats (its findListA), for its START lamps - see core.c. */
+void lights_title_seats(int p1, int p2);
 void lights_off(void);
 void import_progress(const char *folder, int index, int total, void *user);
 int import_bmson(const char *folder, const char *out_root, char *key, size_t n);

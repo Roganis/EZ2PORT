@@ -609,6 +609,13 @@ int ez2play_main(int argc, char **argv)
      * needs no flag. Everything defaults to what the port did before any of
      * it existed: 640x480, shared audio. */
     ez2_portcfg_defaults(&g_cfg);
+    /* THE CABINET'S OWN DEFAULT: started from a data folder, the port is the
+     * arcade's game, and there exclusive fullscreen (a display mode of the
+     * window's size, not the composited desktop) with HardSync "solved the
+     * framerate completely" (the owner, 2026-10-03). A developer's run keeps
+     * a window; a Fullscreen line in settings.ini wins either way. */
+    if (root && root == root_here)
+        g_cfg.fullscreen = 2;
     if (ez2_portcfg_path(g_cfg_path, sizeof g_cfg_path))
         ez2_portcfg_load(g_cfg_path, &g_cfg);
     /* The file's own values, BEFORE the flags land on g_cfg - this copy is
@@ -1035,7 +1042,9 @@ tables_done:
     ezAudioBackend(g_cfg.audio, g_cfg.audio_device);
     ezAudioMasterVolume(g_cfg.volume);
     ezSetVsync(g_cfg.vsync);
+    ezSetHardSync(g_cfg.hard_sync);
     ezInputDebounce(g_cfg.debounce);
+    ezInputReleaseDebounce(g_cfg.release_debounce);
     ezAudioInit();
     if (g_cfg.audio != EZ2_AUDIO_SHARED) {
         int live = ezAudioActiveBackend();
