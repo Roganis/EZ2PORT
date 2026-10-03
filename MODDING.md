@@ -604,7 +604,7 @@ pages`: 1 in RubyMix, else 2; `Option page` is the one up), and a picked
 song's difficulty page is `Menu page` 1 (the `Tiers` list, `Tier` the
 cursor's). The play screen's effector panel - the settings pop-up the
 classic stage draws at its start, after each effector action and while
-START is held - is the skin's to draw: `Effector` (up), `Effector held`
+START is held - is the skin's to draw: `Effector` (how far it is up, 0..1: a skin fades the panel by it), `Effector held`
 (START: the 0.01 dial armed), `Bass boost`, `Treble boost` and `Speed`.
 
 `P2 ` before the play screen's streams is player two's field. The 3D
