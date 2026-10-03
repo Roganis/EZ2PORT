@@ -216,6 +216,8 @@ int run_ranking_screen(const char *root, const char *mode_name,
     menu_scene *msc = menu_skin_open(g_spec);
     ez2_mode_ranking mr;
     RankArt art;
+
+    scene_mode_words(menu_scene_raw(msc), (int)ez2_mode_from_name(mode_name));
     ez2_bga_video *bgvid = 0;
     ez2_bga_clip *bgclip = 0;
     EzSound *sfx_fall = 0;
@@ -381,6 +383,25 @@ ranking_skinned:
     return 1;
 }
 
+/* A picker glyph as a word for a skin (`{item.letter}`): the character, or
+ * the slots' names - END and DEL (the charset's 'e' and 'b'), SPACE. */
+static const char *entry_letter_word(const char *charset, int i)
+{
+    static char one[50][2];
+
+    if (i < 0 || i >= 50)
+        return "";
+    switch (charset[i]) {
+    case 'e': return "END";
+    case 'b': return "DEL";
+    case ' ': return "SPACE";
+    default:
+        one[i][0] = charset[i];
+        one[i][1] = 0;
+        return one[i];
+    }
+}
+
 int run_name_entry(const char *root, const char *mode_name,
                           char *name_io, size_t name_n, long session_score,
                           int frame_limit, const char *shot)
@@ -450,6 +471,7 @@ int run_name_entry(const char *root, const char *mode_name,
     int entry_fl = -1;        /* frames since the entry face opened */
     Fade fd;
 
+    scene_mode_words(menu_scene_raw(msc), (int)ez2_mode_from_name(mode_name));
     fade_reset(&fd);
     /* State 1 fades in at +10 a tick (f109b44), state 4 out at -10
      * (f109da4): 26 frames each. */
@@ -630,6 +652,53 @@ int run_name_entry(const char *root, const char *mode_name,
                     n2++;
                 }
                 ez2_scene_list(rs, "Letters", it, n2);
+                for (g2 = 0; g2 < n2; g2++)
+                    ez2_scene_item_word(rs, "Letters", g2, "letter",
+                                        entry_letter_word(charset, it[g2].index));
+            }
+            /* THE NAME'S SLOTS, for a skin's own name line: the eight
+             * letters as typed, one entry a slot (offset = the slot), value
+             * 0 1 at the cursor's, value 1 1 once typed; word letter */
+            if (rs && ez2_scene_wants_list(rs, "Name letters")) {
+                EzsItem it[8];
+                char one[8][2];
+                int g2;
+
+                for (g2 = 0; g2 < 8; g2++) {
+                    memset(&it[g2], 0, sizeof it[g2]);
+                    it[g2].offset = (float)g2;
+                    it[g2].index = g2;
+                    it[g2].value[0] = g2 == pos ? 1.0f : 0.0f;
+                    it[g2].value[1] = g2 < pos ? 1.0f : 0.0f;
+                    one[g2][0] = g2 < pos ? name[g2] : 0;
+                    one[g2][1] = 0;
+                }
+                ez2_scene_list(rs, "Name letters", it, 8);
+                for (g2 = 0; g2 < 8; g2++)
+                    ez2_scene_item_word(rs, "Name letters", g2, "letter", one[g2]);
+            }
+            /* THE WHOLE WHEEL, for a skin's own picker: every glyph, its
+             * offset from the eased pick wrapped to -25..25 letters (the
+             * classic window above shows two) */
+            if (rs && ez2_scene_wants_list(rs, "Letter wheel")) {
+                EzsItem it[50];
+                int g2;
+
+                for (g2 = 0; g2 < 50; g2++) {
+                    float rp = (float)g2 * 100.0f - wt;
+
+                    if (rp > 2500.0f) rp -= 5000.0f;
+                    if (-2500.0f > rp) rp += 5000.0f;
+                    memset(&it[g2], 0, sizeof it[g2]);
+                    it[g2].offset = rp / 100.0f;
+                    it[g2].index = g2;
+                    it[g2].value[0] = g2 == wi ? 1.0f : 0.0f;
+                    it[g2].value[1] = (float)g2;
+                }
+                ez2_scene_list(rs, "Letter wheel", it, 50);
+                for (g2 = 0; g2 < 50; g2++)
+                    ez2_scene_item_word(rs, "Letter wheel", g2, "letter",
+                                        entry_letter_word(charset, g2));
             }
             if (menu_scene_is_skin(msc))
                 menu_scene_movie(msc, "movie.system/ranking/bg/vranking_bg.spv", bgvid,

@@ -799,6 +799,8 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
      * first, the phase's clip over it - the clip is the screen's content,
      * not a backdrop. */
     msc = menu_skin_open(&spec);
+    if (msc && mode_name)
+        scene_mode_words(menu_scene_raw(msc), (int)ez2_mode_from_name(mode_name));
     g_act.on_change = runner_on_change;
     /* A screen of clips with none of them found is skipped, as the C screens
      * skip theirs; a custom screen of plates alone has nothing to miss. */

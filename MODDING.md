@@ -567,13 +567,23 @@ words are `{item.<name>}`; a picture is the slot `<stream>.<index>`.
 | `Tiers` | song select | the four chart columns | level / 1 when it has a chart / 1 for the cursor's | |
 | `Ranking` | song select | the chart's top five | score / place | name |
 | `Ranking` | ranking board | the mode's table, rows in view | score / place / 1 for this session's / the rows' alpha 0..255 | name |
-| `Letters` | name entry | the letter wheel | 1 for the picked letter / the glyph's number | |
+| `Letters` | name entry | the letter wheel as the classic screen shows it (the pick and the next) | 1 for the picked letter / the glyph's number | letter (`A` .. `Z`, `0` .. `9`, signs, `SPACE`, `END`, `DEL`) |
+| `Letter wheel` | name entry | all fifty glyphs, offset from the pick (-25 .. 25, eased while it turns) | 1 for the picked letter / the glyph's number | letter |
+| `Name letters` | name entry | the name's eight slots, offset = the slot | 1 at the cursor's slot / 1 once typed | letter |
 | `Lanes` | play | a lane, left to right | x / width across the field (0..1) / key 0 up 1 down 2 holding / role 0 key 1 scratch 2 pedal 3 effector | that lane's own hits |
 | `Notes` | play | a note head | x / height up the field (0 the judge line, 1 the top) / 0 / lane 1.. | |
 | `Long notes` | play | a hold's body | x / head height / length / lane | |
 | `Measure lines` | play | a measure line | 0.5 / height up the field / 0 / 0 | |
 | `Note beams up`, `Note beams down` | play | a note's beam | x / lower edge / length / lane | |
 | `Bursts` (`Kool bursts` ..) | play | a judgement's burst | x / its life 0..1 / kind / lane | |
+
+A copy's words may also show its numbers: `{item.value0}` .. `{item.value3}`
+and `{item.index}`, `:N` after the name padding with zeros
+(`{item.value0:7}`, a ranking row's score as the game prints it).
+
+The clip screens (mode intro, interlude, game over, ending) and the ranking
+board and name entry send the mode's name as the mode select does:
+`{mode.name}` (`5K ONLY`), `{mode.name.a}` / `{mode.name.b}` and `{mode}`.
 
 `P2 ` before the play screen's streams is player two's field. The 3D
 field's live streams (`Notes`, `Lanes`, `Beams`, `Bursts`, `Measure
