@@ -116,6 +116,34 @@ static int run_start_screen(const char *root, const char *exe, const char *name,
             ez2_credit_enter_test(&g_credit);
             ok = run_test_menu(root, exe, 0, frame_limit, shot);
             ez2_credit_leave_test(&g_credit);
+        } else if (strcmp(name, "totalresult") == 0) {
+            /* a Radio course's total, as a session would end it: the mode's
+             * first course, four cleared stages at falling rates */
+            ez2_stageini courses;
+            StageRec st[4];
+            long total = 0;
+            int i;
+
+            memset(&courses, 0, sizeof courses);
+            if (ez2_stageini_load(root, mode, exe, &courses) != EZ2_STAGEINI_OK ||
+                courses.count <= 0) {
+                fprintf(stderr, "ez2play: --start totalresult needs a Radio --mode\n");
+                return 2;
+            }
+            memset(st, 0, sizeof st);
+            for (i = 0; i < 4 && i < courses.courses[0].stage_count; i++) {
+                st[i].rate10 = 985 - 45 * i;
+                st[i].score = 1800000L - 120000L * i;
+                st[i].max_combo = 900 - 100 * i;
+                st[i].grade = 9 - i;
+                st[i].allcombo = i == 0;
+                snprintf(st[i].stem, sizeof st[i].stem, "%s", courses.courses[0].stage[i]);
+                total += st[i].score;
+            }
+            ok = run_total_result(root, mode, courses.courses[0].key,
+                                  courses.courses[0].level, st, i, total,
+                                  frame_limit, shot);
+            ez2_stageini_free(&courses);
         } else if (strcmp(name, "name") == 0 || strcmp(name, "ranking") == 0) {
             char nm[EZ2_RANK_NAME + 1] = "ROGA";
 

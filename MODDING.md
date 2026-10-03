@@ -478,7 +478,12 @@ channel's disc), the chosen one's songs as `Course`, its table as `Ranking`
 (`Rank shown` while FX4 holds it up), the pictures `disc`, `info` (its
 panel) and `tag` (its name), `Level` and `Countdown` - and the same scene
 draws the channel's eyecatch before each stage on `Menu page` 2 (the
-picture `eyecatch`, `Stage`, `Phase progress`). Faithful mode, `Scenes = off`, no library or a skin that fails all
+picture `eyecatch`, `Stage`, `Phase progress`). Their **total result**,
+after a course's fourth stage, is a screen of its own,
+`totalresult.ini`: the course's `Score`, `Rate`, `Grade` (and `{grade}`,
+`{rate}`), `Max combo`, `Level`, the pictures `disc` and `tag`, its movie,
+and the stages as the list `Stages` (`ez2play --start totalresult --mode
+5RadioMix` shows it with four made-up stages). Faithful mode, `Scenes = off`, no library or a skin that fails all
 give the classic screen.
 
 **Making one - all in EZ2SKIN**: Presets → **🎮 Skin
@@ -571,6 +576,7 @@ words are `{item.<name>}`; a picture is the slot `<stream>.<index>`.
 | `Wheel` | song select | the name rail's rows around the focus | level at the cursor's tier / version / the classic rail's plate top / brightness 0..255 | title, key; the title plate |
 | `Categories` | song select | the category strip | 1 for the bank shown | name (`HOT`, `NEW`, `ALL`, `1st`, `LV1` .. as the game's tab plates say; a user bank's label); the tab. The bank shown is also the word `{category}` |
 | `Options` | song select | the option layer's rows while a page is up (empty while shut), offset by the effector key: FX2 0, FX3 1, FX4 2 | the key 2..4 / the option (1 note order, 2 note skin, 3 fader, 4 panel, 5 background, 6 auto, 7 switch, 8 4D) / its value / how many values | key (FX2 ..), name, value (English, after the game's EFFECTOR_* plates) |
+| `Stages` | total result | the course's stages, in order | score / rate in percent / grade (0 F .. 10 S4) / 1 if it failed | stage (1 ..), title, key, grade; the song's disc |
 | `Course` | channel select | the channel's songs, its stages in order | 1 for the stages a run plays (a pool lists more) | title, key |
 | `Tiers` | song select | the four chart columns | level / 1 when it has a chart / 1 for the cursor's | |
 | `Ranking` | song select | the chart's top five | score / place | name |
