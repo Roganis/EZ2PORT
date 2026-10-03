@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../../LICENSE.
  */
 #include "ez2play.h"
+#include "../../ez2/flowspec.h"
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -240,6 +241,17 @@ int ez2play_main(int argc, char **argv)
 
     /* BEFORE THE ARGUMENTS ARE READ, because --p2-* writes into it. */
     ez2_player_opts_unset(&p2opts);
+
+    /* --list-points: the flow file's points, one a line, and nothing else
+     * (ez2/flowspec.h) - what EZ2SKIN's spine is checked against. */
+    for (i = 1; i < argc; i++)
+        if (strcmp(argv[i], "--list-points") == 0) {
+            static char pts[4096];
+
+            ez2_flow_points_print(pts, sizeof pts);
+            fputs(pts, stdout);
+            return 0;
+        }
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--exe") == 0 && i + 1 < argc)        exe = argv[++i];
@@ -892,6 +904,8 @@ tables_done:
               "              run from a data folder - nobody watches a console\n"
               "              on a cabinet - and off otherwise.\n"
               "  --bga / --no-bga override the operator ini's UseBackground\n"
+              "  --list-points  print the flow file's points (screens/flow.ini)\n"
+              "              and what may be done at each, and exit\n"
               "  --round N   a bare chart plays as the credit's stage N+1 (0 =\n"
               "              stage 1): what a dead gauge does depends on it\n"
               "  --test        opens the operator test menu (or press TEST, F1)\n"
@@ -1294,7 +1308,12 @@ tables_done:
                  * `if (m_f18 == 1)` round (ez2acapp.cpp:163). */
                 if (!warned) {
                     warned = 1;
-                    if (!run_warning(root, auto_play ? 60 : frame_limit, shot))
+                    /* A THEME MAY SKIP A SCREEN (flow.c, MODDING.md 5.2 R1):
+                     * here and at every skippable point below, the screen
+                     * does not run and what it would decide comes from the
+                     * skip. Faithful mode never skips. */
+                    if (!flow_skip(0, 0, "warning") &&
+                        !run_warning(root, auto_play ? 60 : frame_limit, shot))
                         break;
                 }
                 g_p2_join = 0;   /* each credit starts one-player; the title seats a second */
@@ -1346,7 +1365,8 @@ tables_done:
                 }
                 if (titled == 3) {
                     /* `code == 3`: WarningShort, then a new title round. */
-                    if (!run_warning_short(root, auto_play ? 60 : frame_limit,
+                    if (!flow_skip(0, 0, "warningshort") &&
+                        !run_warning_short(root, auto_play ? 60 : frame_limit,
                                            shot))
                         break;
                     continue;
@@ -1358,9 +1378,24 @@ tables_done:
                 if (!flow_run(root, 0, 0, 1, "title", auto_play ? 60 : frame_limit, shot) ||
                     !flow_run(root, 0, 0, 0, "mode", auto_play ? 60 : frame_limit, shot))
                     break;
-                if (!run_mode_select(root, mode_buf, sizeof mode_buf, shot,
-                                     auto_play))
-                    break;
+                {
+                    /* A SKIPPED MODE SELECT plays the skip's `mode` - unless
+                     * the title seated two and that mode is one player's:
+                     * then the screen runs, as nothing else can choose. */
+                    const ez2_flow_insert *sk = flow_skip(0, 0, "mode");
+                    ez2_mode sm = sk ? ez2_mode_from_name(sk->mode) : EZ2_MODE_UNKNOWN;
+
+                    if (sk && g_p2_join && !mode_seats_two(sm)) {
+                        printf("flow: %s is one player's - the mode select runs\n",
+                               sk->mode);
+                        sk = 0;
+                    }
+                    if (sk)
+                        snprintf(mode_buf, sizeof mode_buf, "%s", ez2_mode_name(sm));
+                    else if (!run_mode_select(root, mode_buf, sizeof mode_buf, shot,
+                                              auto_play))
+                        break;
+                }
                 smode = mode_buf;
                 /* past the mode select nobody joins: a lone player's
                  * credit silences the whole of the other bank */
@@ -1682,6 +1717,7 @@ tables_done:
                         int r = ez2_session_stage(&sess) - 1;
 
                         if (course && r >= 1 && r < rules.rounds &&
+                            !flow_skip(smode, r + 1, "eyecatch") &&
                             !run_eyecatch(root, smode, course->key, r + 1,
                                           passive_limit, shot))
                             out.quit = 1;
@@ -1938,9 +1974,10 @@ tables_done:
                      * for game over. The port has no result screen that can
                      * ask, so nothing sets result_game_over yet - and saying
                      * so is better than borrowing the wrong outcome. */
-                    if (!run_result(&res, player, root, passive_limit, shot,
-                                    ez2_session_stage(&sess),
-                                    ez2_session_rounds(&sess)) ||
+                    if ((!flow_skip(smode, ez2_session_stage(&sess), "result") &&
+                         !run_result(&res, player, root, passive_limit, shot,
+                                     ez2_session_stage(&sess),
+                                     ez2_session_rounds(&sess))) ||
                         !flow_run(root, smode, ez2_session_stage(&sess), 1, "result",
                                   passive_limit, shot))
                         out.quit = 1;
@@ -1953,6 +1990,7 @@ tables_done:
                         if (!out.quit && tm >= EZ2_MODE_5RADIO &&
                             tm <= EZ2_MODE_14RADIO && !g_p2_join && course &&
                             ez2_session_stage(&sess) >= 4 &&
+                            !flow_skip(smode, ez2_session_stage(&sess), "totalresult") &&
                             !run_total_result(root, smode, course->key,
                                               course->level, stage_rec,
                                               stage_n, session_score,
@@ -1965,7 +2003,8 @@ tables_done:
                     puts("GAME OVER");
                     if (!flow_run(root, smode, ez2_session_stage(&sess), 0, "gameover",
                                   passive_limit, shot) ||
-                        !run_game_over(root, smode, passive_limit, shot))
+                        (!flow_skip(smode, ez2_session_stage(&sess), "gameover") &&
+                         !run_game_over(root, smode, passive_limit, shot)))
                         out.quit = 1;
                     break;
 
@@ -1993,6 +2032,7 @@ tables_done:
                     int alone = !g_p2_join;
 
                     if (radio && alone &&
+                        !flow_skip(smode, ez2_session_stage(&sess), "ranking") &&
                         !run_ranking_screen(root, smode, session_score,
                                             passive_limit >= 0 &&
                                                     passive_limit < 240
@@ -2021,10 +2061,18 @@ tables_done:
                     if (npending > 0 && !out.quit) {
                         char ename[EZ2_RANK_NAME + 1];
                         int k;
+                        const ez2_flow_insert *sk =
+                            flow_skip(smode, ez2_session_stage(&sess), "name");
 
                         snprintf(ename, sizeof ename, "%s", credit_name);
-                        if (!run_name_entry(root, smode, ename, sizeof ename,
-                                            session_score, passive_limit, shot))
+                        if (sk) {
+                            /* SKIPPED: `name = last` writes under the name
+                             * typed earlier this credit, and with none there
+                             * is no write - as `name = none` always. */
+                            if (sk->name_rule == EZ2_FLOW_NAME_NONE || !ename[0])
+                                npending = 0;
+                        } else if (!run_name_entry(root, smode, ename, sizeof ename,
+                                                   session_score, passive_limit, shot))
                             out.quit = 1;
                         snprintf(credit_name, sizeof credit_name, "%s", ename);
                         /* m456b20 @0x456b20, at the fade's end: the ONE
@@ -2055,6 +2103,8 @@ tables_done:
                     if (!out.quit && !radio && rm != EZ2_MODE_CV2 &&
                         ez2_session_stage(&sess) < rules.rounds &&
                         (alone || ez2_mode_duo_intro(rm)) &&
+                        !flow_skip(smode, ez2_session_stage(&sess),
+                                   alone ? "interlude" : "modeintro") &&
                         !(alone
                               ? run_mode_interlude(root, smode, passive_limit,
                                                    shot)
@@ -2066,7 +2116,8 @@ tables_done:
                     break;
 
                 case EZ2_STEP_MODE_INTRO:
-                    if (!run_mode_intro(root, smode, passive_limit, shot))
+                    if (!flow_skip(smode, ez2_session_stage(&sess), "modeintro") &&
+                        !run_mode_intro(root, smode, passive_limit, shot))
                         out.quit = 1;
                     break;
 
@@ -2093,10 +2144,12 @@ tables_done:
                  * the ending; every other runner runs the ending. */
                 if (rules.cv2 && last_failed) {
                     flow_run(root, smode, 0, 0, "gameover", passive_limit, shot);
-                    run_game_over(root, smode, passive_limit, shot);
+                    if (!flow_skip(smode, 0, "gameover"))
+                        run_game_over(root, smode, passive_limit, shot);
                 } else {
                     flow_run(root, smode, 0, 0, "ending", passive_limit, shot);
-                    run_ending(root, smode, passive_limit, shot);
+                    if (!flow_skip(smode, 0, "ending"))
+                        run_ending(root, smode, passive_limit, shot);
                 }
             }
             select_free(&st);

@@ -206,8 +206,10 @@ the eyecatch (the song select's own tail).
 
 THE FLOW ITSELF STAYS THE SESSION MACHINE (decision 1): no file changes
 which screen follows which. What `screens/flow.ini` holds is ADDITIVE -
-`[insert.NAME]` with `screen = <manifest>`, `before = / after =` one of
-title, mode, select, play, result, gameover, ending, `when =` solo | duo |
+`[insert.NAME]` with `screen = <manifest>`, `before = / after =` a point
+(after title; before or after mode, select, play; after result; before
+gameover and ending - `ez2play --list-points` prints the table,
+`ez2_flow_points`, and an insert anywhere else is refused), `when =` solo | duo |
 credited | freeplay | first_stage | later_stage | mode:<name>, `once =`
 process | credit | never - and `[overlay.NAME]` with `on = play`, drawn
 over the field by the play loop until its press or ticks. The port's file
@@ -228,6 +230,25 @@ flow file names it. A theme may place and style a plate, never word it
   play** (a calibration hint, a lane-cover explanation, a hold-note
   reminder) are the same thing as an overlay layer on the play screen with
   its own binding table and a `dismiss` action.
+
+**Skips and variants** [LANDED 2026-10-03 - the owner's 5.2, SKIN-TREE-ROADMAP.md
+A and B]. A theme's flow file may also `[skip.NAME]` a game screen
+(`screen =` one of warning, warningshort, mode, modeintro, interlude,
+eyecatch, result, totalresult, ranking, name, gameover, ending; `when` /
+`once` as an insert's). The skip supplies what the screen would have
+decided: a skipped mode select plays `mode =` (refused without one, and
+run anyway when the title seated two and that mode is one player's); a
+skipped name entry writes under the name typed earlier in the credit
+(`name = last`, the default) or not at all (`name = none`). Inserts at a
+skipped screen's point still run. A `[screen]` section picks a step's
+VARIANT from the port's list (`ez2_flow_variant_check`): so far `[select]
+difficulty = page | none` - with `none` a white key on the wheel plays the
+wheel's tier (B2 / B4 already pick it there) and the clock's end confirms
+it, CV2Mix's way, and the deck shows PLAY on the white keys. The highest
+theme's variant wins. A skip or variant the port cannot honour is printed
+once (`flow: [x] ignored - why`) and ignored; faithful mode reads none.
+tests/test_flowspec.c and tests/test_flow.py (`flow_played`, a scripted
+credit) hold it.
 
 ### 2.6 Inspector overlay and hot reload   [LANDED 2026-09-15 - platform/common/ezinspect.h]
 
@@ -940,3 +961,21 @@ only draws; a skin never carries the game's words, it shows the ones the
 port sends; faithful mode never loads a skin; the port stays C-only to
 build, the library is optional, and a screen with no skin (or one that
 fails) is the classic screen.
+
+### 5.2 The Skin Tree - the owner, 2026-10-03
+
+Asked with the Skin Tree sketch (SKIN-TREE-ROADMAP.md); each amends a
+rule of section 5, and faithful mode still reads none of it.
+
+* **R1. A theme may SKIP game screens** (amends decision 1), not only
+  insert its own: `[skip.X]` in the flow file. A skip that leaves the
+  session without something it needs names the default it uses (the
+  mode select's `mode =`). The title (the credit gate), the song select,
+  the play and the test menu are never skipped.
+* **R2. A theme may pick a VARIANT of a C screen's step** (amends
+  decision 7) from a list the port defines and tests - not a script. A
+  new variant is new C, written when a modder asks for one.
+* **R3. The first variant: no difficulty page.** The wheel already
+  chooses the tier (B2 / B4, `m4458d0`), so with `[select] difficulty =
+  none` a white key plays the cursor's song at that tier, as CV2Mix
+  already does.

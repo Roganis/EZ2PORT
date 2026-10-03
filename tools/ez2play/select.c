@@ -2685,7 +2685,7 @@ static const struct {
  * the arms of the input switch below, read where they decide. The 2P
  * option panel (P2 START + key 3) is not shown. */
 static void select_deck(menu_scene *msc, const SelectState *st, const char *mode_name,
-                        int phase, int picked, int secs, int cv2m)
+                        int phase, int picked, int secs, int cv2m, int straight)
 {
     ez2_mode m = ez2_mode_from_name(mode_name);
     int radio = m >= EZ2_MODE_5RADIO && m <= EZ2_MODE_14RADIO;
@@ -2713,7 +2713,8 @@ static void select_deck(menu_scene *msc, const SelectState *st, const char *mode
                 /* the page opens only with FX1 and both STARTs up */
                 if (!ezInputDown(EZ_IN_EFFECT1) && !ezInputDown(EZ_IN_START) &&
                     !ezInputDown(EZ_IN_P2_START))
-                    c[DECK_KEY1] = c[DECK_KEY1 + 2] = c[DECK_KEY1 + 4] = EZS_ACT_DECIDE;
+                    c[DECK_KEY1] = c[DECK_KEY1 + 2] = c[DECK_KEY1 + 4] =
+                        straight ? EZS_ACT_PLAY : EZS_ACT_DECIDE;
                 c[DECK_KEY1 + 1] = c[DECK_KEY1 + 3] = EZS_ACT_TIER;
             }
         }
@@ -2978,6 +2979,11 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
     /* CV2Mix differs from every other mode on this screen in three ways -
      * its music, its confirm, and its panel. See the three blocks below. */
     const int cv2m = (ez2_mode_from_name(mode_name) == EZ2_MODE_CV2);
+    /* AND A THEME MAY HAVE NO DIFFICULTY PAGE (flow.ini `[select]
+     * difficulty = none`, MODDING.md 5.2 R3): the black keys already pick
+     * the tier on the wheel, so a white key plays it at once and the clock
+     * confirms it - CV2Mix's way, with the tier. Never in faithful mode. */
+    const int straight = !cv2m && flow_variant_is("select.difficulty", "none");
     /* THE DIFFICULTY PHASE - m444ae0 @0x444ae0's state 5, the port's shape:
      * START on a song opens the tier pick instead of playing at once. The
      * wheel freezes, the scratch and level keys move the TIER - the disc's
@@ -3402,7 +3408,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             }
             select_scene_feed(msc, st, db, &wheel, mode_name,
                               (phase == 1 && expired) ? sub : secs, picked, stage, rounds);
-            select_deck(msc, st, mode_name, phase, picked, secs, cv2m);
+            select_deck(msc, st, mode_name, phase, picked, secs, cv2m, straight);
             msc_cur = wheel.cursor;
             msc_phase = phase;
             msc_picked = picked;
@@ -3468,7 +3474,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                         ezSoundStop(snd_decide);
                         ezSoundPlay(snd_decide, 0);
                     }
-                    if (cv2m) {
+                    if (cv2m || straight) {
                         confirm_now = 1;          /* phase 7 outright */
                     } else if (st->chart_count > 0) {
                         phase = 1;                /* phase 5 */
@@ -3923,6 +3929,22 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     if (ezInputDown(EZ_IN_EFFECT1) || ezInputDown(EZ_IN_START) ||
                         ezInputDown(EZ_IN_P2_START))
                         break;
+                    if (straight) {
+                        /* the wheel's tier, played: the page's own confirm
+                           without the page (or its 30-tick gate) */
+                        for (k = 0; k < st->chart_count; k++)
+                            if (st->charts[k].tier == st->tier_chart) {
+                                *out = st->charts[k];
+                                picked = 1;
+                                fade_leave(&fd, frames);
+                                if (snd_decide) {
+                                    ezSoundStop(snd_decide);
+                                    ezSoundPlay(snd_decide, 0);
+                                }
+                                break;
+                            }
+                        break;
+                    }
                     if (st->chart_count > 0) {
                         phase = 1;
                         phase_age = 0;

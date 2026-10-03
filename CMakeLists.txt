@@ -1151,6 +1151,21 @@ if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
     FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 endif()
 
+# A theme's skips and variants, played (MODDING.md 5.2, SKIN-TREE-ROADMAP.md
+# A and B): an oracle script drives a credit through a throwaway theme that
+# skips the warning and the mode select and has no difficulty page, then the
+# page back, then faithful mode. Needs the game; skips without it.
+if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
+  add_test(NAME flow_played
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_flow.py
+                   $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_flow_scratch)
+  set_tests_properties(flow_played PROPERTIES
+    TIMEOUT 400
+    SKIP_RETURN_CODE 77
+    PASS_REGULAR_EXPRESSION "PASSED"
+    FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+endif()
+
 # THE JSON EDIT FORM'S ACCEPTANCE TEST IS THE SAME SWEEP WITH THE TEXT FORM IN
 # THE MIDDLE (ez2/clipjson.h): parse -> to-json -> from-json -> encode, and
 # the bytes must still be the file's. What it proves beyond the binary
