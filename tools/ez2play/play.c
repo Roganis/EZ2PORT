@@ -1892,6 +1892,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     double entry_at = -1.0, entry_ms = 0.0;
     int entry_tick = 0;
     int fx_prev_tick = 0;        /* what the effector panel has already spent */
+    float fx_up = 0.0f;          /* how far up a skin's panel is (EZS_SIG_EFFECTOR) */
+    int fx_up_tick = 0;
     int chart_marked = 0;        /* the oracle's chart mark, raised once */
     int stage_failed = 0;
 
@@ -4488,9 +4490,24 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             /* the effector panel, which a skin draws itself: up while its
              * chart runs (the stage's start, each action replays it) or
              * START holds it */
-            ez2_scene_signal(scene, EZS_SIG_EFFECTOR,
-                             start_held[0] || (fx.main && fx.frame < ez2_bga_clip_frames(fx.main))
-                                 ? 1.0f : 0.0f);
+            {
+                /* how far up the panel is, 0..1, for a skin to fade it by:
+                 * it rises over twelve ticks while the panel's chart runs
+                 * (an action restarts the chart - the panel stays up) or
+                 * START holds it, and sinks over twenty, ending with the
+                 * chart's own tail */
+                int n = fx.main ? ez2_bga_clip_frames(fx.main) : 0;
+                int up = start_held[0] || (n > 0 && fx.frame < n - 20);
+                int dt = entry_tick - fx_up_tick;
+
+                if (dt < 0 || dt > 30)
+                    dt = 1;
+                fx_up_tick = entry_tick;
+                fx_up += up ? (float)dt / 12.0f : -(float)dt / 20.0f;
+                if (fx_up < 0.0f) fx_up = 0.0f;
+                if (fx_up > 1.0f) fx_up = 1.0f;
+                ez2_scene_signal(scene, EZS_SIG_EFFECTOR, fx_up);
+            }
             ez2_scene_signal(scene, EZS_SIG_EFFECTOR_HELD, start_held[0] ? 1.0f : 0.0f);
             ez2_scene_signal(scene, EZS_SIG_BASS_BOOST, fx.bass_on ? 1.0f : 0.0f);
             ez2_scene_signal(scene, EZS_SIG_TREBLE_BOOST, fx.treble_on ? 1.0f : 0.0f);
@@ -4564,9 +4581,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         /* Behind everything, and on the chart's clock rather than the frame
          * loop's: the scene is authored against the song. */
         g_scene_field = scene_drew && field_sent && scene_field_mode;
-        if (skin_play && scene_drew)
-            goto play_skinned;         /* the skin is the whole screen (A4) */
-        if (bga && !(scene_drew && scene_replaces)) {
+        if (bga && !(scene_drew && scene_replaces) && !(skin_play && scene_drew)) {
             /* THE BACKGROUND FILLS THE CANVAS, and how is the one taste
              * decision in the layout - ../WIDESCREEN.md part 5 measured what
              * each costs. COVER scales it about the centre until it reaches
@@ -4620,6 +4635,22 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         ez2_skin_set_chart_pos(g_skin, (int)now_tick, chart_beat());
         if (duo && g_skin_p[1])
             ez2_skin_set_chart_pos(g_skin_p[1], (int)now_tick, chart_beat());
+        /* THE SKIN IS THE WHOLE SCREEN (A4) - but only past the cursor and
+         * the scroll's chase above: the speed the effector sets reaches the
+         * field (and the skin's notes) through it, and the lamps' beat. */
+        if (skin_play && scene_drew) {
+            /* the effector panel's own clock, which its classic drawing
+             * below ticks: a skin draws the panel from it (EZS_SIG_EFFECTOR) */
+            if (fx.main || fx.point) {
+                if (start_held[0] && fx.frame >= 60)
+                    fx.frame = 60;
+                if (fx.frame < 9999) {
+                    fx.frame += entry_tick - fx_prev_tick;
+                    fx_prev_tick = entry_tick;
+                }
+            }
+            goto play_skinned;
+        }
         /* REVERSE: everything from here to the frame's end mirrors, as
          * every quad the original draws does while g_d36cb0 is up - the
          * background above excepted, whose draws zero it (bgupdate.cpp). */

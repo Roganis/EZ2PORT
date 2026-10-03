@@ -281,7 +281,7 @@ enum {
     /* set by the library itself from EZS_HIT_MENU_MOVE, never sent */
     EZS_SIG_MENU_SPINNING    = 114, /* 1 while the menu moves fast (a spin, a held key) */
     /* the play screen's effector panel (the settings pop-up) */
-    EZS_SIG_EFFECTOR         = 115, /* 1 while the panel is up (the stage's start, an action, START held) */
+    EZS_SIG_EFFECTOR         = 115, /* how far the panel is up, 0..1 (in, held, out; the stage's start, an action, START held) */
     EZS_SIG_EFFECTOR_HELD    = 116, /* 1 while START holds it (the speed section armed: START + turntable) */
     EZS_SIG_BASS_BOOST       = 117, /* the effector's bass boost, 0/1 (FX1) */
     EZS_SIG_TREBLE_BOOST     = 118, /* its treble boost, 0/1 (FX2) */
