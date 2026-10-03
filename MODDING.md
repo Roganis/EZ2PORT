@@ -632,6 +632,20 @@ START is held - is the skin's to draw: `Effector` (how far it is up, 0..1: a ski
 field's live streams (`Notes`, `Lanes`, `Beams`, `Bursts`, `Measure
 lines`, `Scratch notes` ..) are EZ2SKIN's crates/ez_game/src/field.rs.
 
+**Notes as 3D objects** (EZ2SKIN format 9, 2026-10-03; the port sends
+nothing new): every live copy carries four numbers (a note's lane, a hit
+note's life, a key's state and the seconds since it went down), and a
+shape's copies change by them (`per_copy`: shatter, explode, wobble,
+dissolve, glow, scale, lift, spin, tumble, hue) - `Hit notes` / `Missed
+notes` are the judged note itself on the judge line for 0.6 s, so a skin
+breaks the note up rather than drawing a burst; `Keys` is a key cap per
+lane; `<stream> lane N` keeps one lane's copies. Plates may sit **behind
+the 3D** (the 2D field and BGA under 3D notes) and the camera has a
+**lens shift** (a highway straight up a column off the screen's middle).
+EZ2SKIN's kit "3D note field" (crates/ez_game/src/field3d.rs) builds the
+lot; nuit-de-lune's 5KeyMix plays it as `scenes/lune-play-3d.ez2pack`
+(note style 0; the classic styles keep the 2D field).
+
 ### 2.10 The way between screens   [LANDED 2026-10-01 - tools/ez2play/transition.c, EZ2SKIN]
 
 Every screen fades through one place, `draw_fade`: in from black when it
