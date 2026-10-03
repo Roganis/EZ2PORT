@@ -1097,7 +1097,13 @@ void ez2_scene_image(ez2_scene *s, const char *slot, struct EzTexture *t)
         g_api->set_image(s->scene, slot, 0u, 0, 0);
         return;
     }
-    px = ezTexturePixels(t, &w, &h);
+    /* A NATIVE-TEXT PLATE GOES OVER WITH REAL ALPHA. The port's plates copy
+     * the game's colour-keyed ones - a glow fading into opaque black - and
+     * a scene draws them over its own art, where that black was a box round
+     * every glowing song title (lune's wheel, 2026-10-03). */
+    px = ezTextureTextPixels(t, &w, &h);
+    if (!px)
+        px = ezTexturePixels(t, &w, &h);
     if (px) {
         int lw = 0, lh = 0;
 
