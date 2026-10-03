@@ -578,7 +578,7 @@ words are `{item.<name>}`; a picture is the slot `<stream>.<index>`.
 | `Options` | song select | the option layer's rows while a page is up (empty while shut), offset by the effector key: FX2 0, FX3 1, FX4 2 | the key 2..4 / the option (1 note order, 2 note skin, 3 fader, 4 panel, 5 background, 6 auto, 7 switch, 8 4D) / its value / how many values | key (FX2 ..), name, value (English, after the game's EFFECTOR_* plates) |
 | `Stages` | total result | the course's stages, in order | score / rate in percent / grade (0 F .. 10 S4) / 1 if it failed | stage (1 ..), title, key, grade; the song's disc |
 | `Course` | channel select | the channel's songs, its stages in order | 1 for the stages a run plays (a pool lists more) | title, key |
-| `Tiers` | song select | the four chart columns | level / 1 when it has a chart / 1 for the cursor's | |
+| `Tiers` | song select | the four chart columns | level / 1 when it has a chart / 1 for the cursor's | name (`NM` `HD` `SHD` `EX`) |
 | `Ranking` | song select | the chart's top five | score / place | name |
 | `Ranking` | ranking board | the mode's table, rows in view | score / place / 1 for this session's / the rows' alpha 0..255 | name |
 | `Letters` | name entry | the letter wheel as the classic screen shows it (the pick and the next) | 1 for the picked letter / the glyph's number | letter (`A` .. `Z`, `0` .. `9`, signs, `SPACE`, `END`, `DEL`) |
@@ -598,6 +598,14 @@ and `{item.index}`, `:N` after the name padding with zeros
 The clip screens (mode intro, interlude, game over, ending) and the ranking
 board and name entry send the mode's name as the mode select does:
 `{mode.name}` (`5K ONLY`), `{mode.name.a}` / `{mode.name.b}` and `{mode}`.
+
+The song select also says how many pages its option layer has (`Option
+pages`: 1 in RubyMix, else 2; `Option page` is the one up), and a picked
+song's difficulty page is `Menu page` 1 (the `Tiers` list, `Tier` the
+cursor's). The play screen's effector panel - the settings pop-up the
+classic stage draws at its start, after each effector action and while
+START is held - is the skin's to draw: `Effector` (up), `Effector held`
+(START: the 0.01 dial armed), `Bass boost`, `Treble boost` and `Speed`.
 
 `P2 ` before the play screen's streams is player two's field. The 3D
 field's live streams (`Notes`, `Lanes`, `Beams`, `Bursts`, `Measure

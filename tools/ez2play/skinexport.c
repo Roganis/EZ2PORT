@@ -437,6 +437,7 @@ typedef struct {
     int npic, cappic;
     int ncells, nclips;
     int players;                        /* the play screen: 2 = both fields */
+    float credit_y;            /* the credit plate's y, 0 = the usual 440 */
 } Ex;
 
 static void note(Ex *x, const char *fmt, ...)
@@ -1301,7 +1302,9 @@ static void export_credit_plate(Ex *x)
         Cond when[3];
         EzTexture *sp = ezTextureLoad(kSprite[v]);
         int w = 0, h = 0;
-        float px, py = 440.0f;
+        /* the play screen parks it where the classic stage does (play.c):
+         * off the bottom in the both-bank modes, lower in EZ2CATCH */
+        float px, py = x->credit_y > 0.0f ? x->credit_y : 440.0f;
 
         if (sp)
             ezTextureSize(sp, &w, &h);
@@ -2803,8 +2806,15 @@ int skin_export(const char *root, const char *mode_name, const char *screen, con
         free(ord);
     }
     /* the play screen's field, from the mode's .pvi */
-    if (strcmp(file, "play.ini") == 0)
+    if (strcmp(file, "play.ini") == 0) {
+        int cmi = game_mode_index(mode_name);
+
         export_play(&x);
+        if (ez2_mode_from_name(mode_name) == EZ2_MODE_CATCH)
+            x.credit_y = 669.0f;               /* 664 + 5, its .gds */
+        else if (cmi == 4 || cmi == 5 || cmi == 8 || cmi == 9)
+            x.credit_y = 740.0f;               /* 735 + 5: off the bottom */
+    }
     /* the credit plate, last - on a clip screen that asks for it, and on
      * every C screen that carries ShowCredit */
     if (spec->credit || strcmp(file, "title.ini") == 0 || strcmp(file, "modeselect.ini") == 0 ||
