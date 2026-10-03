@@ -1030,13 +1030,96 @@ static void tres_number(ez2_bga_clip *clip, const char *root, int cell,
     }
 }
 
+/* THE TOTAL RESULT AS A SKIN: totalresult.ini's [scene.skin], told the
+ * course's outcome once - the total score, rate and grade, the channel's
+ * level, its disc and tag, and the stages as the list Stages (score, rate,
+ * grade, failed; words title, key; picture the song's disc). The textures it
+ * is handed are returned in `owned` for the caller to free. */
+static void total_scene_feed(menu_scene *m, const char *mode_name, const char *fam,
+                             const char *channel, int channel_level,
+                             const StageRec *st, int n, long total, float pct,
+                             int grade, EzTexture **owned, int *nowned)
+{
+    ez2_scene *s = menu_scene_raw(m);
+    char rel[300], word[32];
+    int i, failed = 0;
+    EzTexture *t;
+
+    if (!s)
+        return;
+    scene_mode_words(s, (int)ez2_mode_from_name(mode_name));
+    for (i = 0; i < n && i < 4; i++)
+        failed |= st[i].failed;
+    menu_scene_signal(m, EZS_SIG_SCORE, (float)total);
+    menu_scene_signal(m, EZS_SIG_RATE, pct / 100.0f);
+    menu_scene_signal(m, EZS_SIG_GRADE, (float)grade);
+    menu_scene_signal(m, EZS_SIG_MAX_COMBO, n > 0 ? (float)st[n - 1].max_combo : 0.0f);
+    menu_scene_signal(m, EZS_SIG_CLEARED, failed ? 0.0f : 1.0f);
+    menu_scene_signal(m, EZS_SIG_LEVEL, (float)channel_level);
+    menu_scene_signal(m, EZS_SIG_MODE, (float)ez2_mode_from_name(mode_name));
+    menu_scene_signal(m, EZS_SIG_STAGE, (float)n);
+    menu_scene_signal(m, EZS_SIG_ROUNDS, 4.0f);
+    menu_scene_signal(m, EZS_SIG_SEATED, 1.0f);
+    menu_scene_text(m, EZS_TEXT_GRADE, ez2_rank_name(grade));
+    snprintf(word, sizeof word, "%.2f%%", pct);
+    menu_scene_word(m, "rate", word);
+    snprintf(rel, sizeof rel, "system\\Channel_Tag\\%s\\%s.bmp", fam, channel);
+    if (ez2_scene_wants_image(s, "tag") && (t = ezTextureLoad(rel)) != 0) {
+        ez2_scene_image(s, "tag", t);
+        owned[(*nowned)++] = t;
+    }
+    snprintf(rel, sizeof rel, "system\\Channel_Disc\\%s\\%s.bmp", fam, channel);
+    if (ez2_scene_wants_image(s, "disc") && (t = ezTextureLoad(rel)) != 0) {
+        ez2_scene_image(s, "disc", t);
+        owned[(*nowned)++] = t;
+    }
+    if (ez2_scene_wants_list(s, "Stages")) {
+        EzsItem items[4];
+        int k = n < 4 ? n : 4;
+
+        for (i = 0; i < k; i++) {
+            memset(&items[i], 0, sizeof items[i]);
+            items[i].offset = (float)i;
+            items[i].index = i;
+            items[i].value[0] = (float)st[i].score;
+            items[i].value[1] = (float)st[i].rate10 / 10.0f;
+            items[i].value[2] = (float)(st[i].grade >= 0 && st[i].grade < 11 ? st[i].grade : 0);
+            items[i].value[3] = st[i].failed ? 1.0f : 0.0f;
+        }
+        ez2_scene_list(s, "Stages", items, k);
+        for (i = 0; i < k; i++) {
+            char trimmed[EZ2_STAGE_NAME], slotname[32];
+            const char *title;
+
+            tres_trim(trimmed, sizeof trimmed, st[i].stem);
+            snprintf(rel, sizeof rel, "system/songname/%s.abm", trimmed);
+            title = ez2_textspec_words(rel);
+            ez2_scene_item_word(s, "Stages", i, "title", title ? title : trimmed);
+            ez2_scene_item_word(s, "Stages", i, "key", trimmed);
+            snprintf(word, sizeof word, "%d", i + 1);
+            ez2_scene_item_word(s, "Stages", i, "stage", word);
+            ez2_scene_item_word(s, "Stages", i, "grade", ez2_rank_name((int)items[i].value[2]));
+            snprintf(slotname, sizeof slotname, "Stages.%d", i);
+            snprintf(rel, sizeof rel, "system\\disc\\%s.bmp", trimmed);
+            if (ez2_scene_wants_image(s, slotname) && (t = ezTextureLoad(rel)) != 0) {
+                ez2_scene_image(s, slotname, t);
+                owned[(*nowned)++] = t;
+            }
+        }
+    }
+}
+
 int run_total_result(const char *root, const char *mode_name,
                             const char *channel, int channel_level,
                             const StageRec *st, int n, long total,
                             int frame_limit, const char *shot)
 {
-    g_spec = screen_spec_reload(g_spec, "result.ini");
+    g_spec = screen_spec_reload(g_spec, "totalresult.ini");
     g_screen = "totalresult"; trace_screen();
+    /* a theme's skin draws the whole screen (total_scene_feed) */
+    menu_scene *msc = menu_skin_open(g_spec);
+    EzTexture *owned[8];
+    int nowned = 0, skinned;
     static const char *const kGrade[11] = {
         "f", "e", "d", "c", "b", "a", "s", "s1", "s2", "s3", "s4"
     };
@@ -1050,8 +1133,10 @@ int run_total_result(const char *root, const char *mode_name,
     int frames = 0, phase = 0, level = 0, hold = 0, held = 0, i, sum = 0, grade;
     float pct;
 
-    if (!fam)
+    if (!fam) {
+        menu_scene_close(msc);
         return 1;
+    }
     if (ez2_vfs_resolve(root, SR("system\\TotalResult\\BG\\TRCourse_bg.spv"), pp, sizeof pp))
         bgvid = ez2_bga_video_open(pp);
     if (ez2_vfs_resolve(root, SR("system\\TotalResult\\BG_R.str"), pp, sizeof pp))
@@ -1066,7 +1151,7 @@ int run_total_result(const char *root, const char *mode_name,
         songs = screen_clip_load(g_spec, pp);
     if (ez2_vfs_resolve(root, SR("system\\TotalResult\\TotalR_Allcombo_R.str"), pp, sizeof pp))
         allc = screen_clip_load(g_spec, pp);
-    if (!main_clip && !sc) {
+    if (!main_clip && !sc && !msc) {
         puts("(total result: clips missing - skipped)");
         ez2_bga_video_free(bgvid);
         ez2_bga_clip_free(bg);
@@ -1144,6 +1229,9 @@ int run_total_result(const char *root, const char *mode_name,
                     SR("System\\TotalResult\\AllCombo_not.bmp"));
             }
     }
+    if (msc)
+        total_scene_feed(msc, mode_name, fam, channel, channel_level, st, n, total, pct,
+                         grade, owned, &nowned);
     if (ez2_vfs_resolve(root, SR("system\\TotalResult\\TotalResult_bgm.ssf"), pp, sizeof pp))
         bgm = ezSoundLoad(pp);
     if (ez2_vfs_resolve(root, SR("system\\modeselect\\decide.ssf"), pp, sizeof pp))
@@ -1157,12 +1245,32 @@ int run_total_result(const char *root, const char *mode_name,
 
         if (frame_limit >= 0 && frames >= frame_limit)
             break;
+        if (msc) {
+            /* THE DECK: any play key or START leaves once it holds */
+            DeckHints dh;
+            int sd;
+
+            deck_hints_clear(&dh);
+            for (sd = 0; phase == 1 && sd < 2; sd++) {
+                deck_hints_keys(&dh, sd, DECK_KEY1, DECK_KEY1 + 4, EZS_ACT_SKIP);
+                dh.side[sd][DECK_START] = EZS_ACT_SKIP;
+            }
+            menu_scene_deck(msc, &dh);
+            menu_scene_signal(msc, EZS_SIG_LEAVING, phase >= 3 ? 1.0f : 0.0f);
+        }
+        if (menu_scene_is_skin(msc))
+            menu_scene_movie(msc, "movie.system/totalresult/bg/trcourse_bg.spv", bgvid,
+                             frames / 60.0);
         ezBeginFrame();
         fill_screen(0xff000000);
+        skinned = menu_skin_draw(msc);
+        if (skinned)
+            goto total_skinned;
         ezPushAnchor(g_bg_anchor);
         if (bgvid)
             ez2_bga_video_draw(bgvid, frames / 60.0);
         ezPopAnchor();
+        menu_scene_draw(msc);       /* a theme's [scene.background], a recorder */
         if (grad) {
             int gw = 0, gh = 0;
 
@@ -1200,6 +1308,7 @@ int run_total_result(const char *root, const char *mode_name,
                 fr = (m > 0x5a) ? 0x5a + (fr - m) % (m - 0x5a) : m - 1;
             ez2_bga_clip_draw_at(allc, fr, -18.0f, 0.0f);
         }
+total_skinned:
         draw_fade(level);
         ezEndFrame();
         if (frame_limit > 0 && frames == frame_limit - 1)
@@ -1225,6 +1334,7 @@ int run_total_result(const char *root, const char *mode_name,
                 phase = 3;
                 if (decide)
                     ezSoundPlay(decide, 0);
+                menu_scene_event(msc, EZS_HIT_MENU_DECIDE);
             }
         } else {
             level -= transition_step(1, 10);
@@ -1235,6 +1345,9 @@ int run_total_result(const char *root, const char *mode_name,
         }
         frame_pace();
     }
+    menu_scene_close(msc);
+    while (nowned > 0)
+        ezTextureFree(owned[--nowned]);
     if (bgm) { ezSoundStop(bgm); ezSoundFree(bgm); }
     if (decide) ezSoundFree(decide);
     if (grad) ezTextureFree(grad);

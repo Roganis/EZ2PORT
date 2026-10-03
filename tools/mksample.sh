@@ -29,7 +29,7 @@ mkdir -p "$work/cfg" "$work/exports"
 
 # theme screen key -> the export's SCREEN (ranking.ini is the name entry's)
 for key in warning title mode modeintro select play result interlude gameover ending name \
-           warningshort tutorial play2p; do
+           warningshort tutorial play2p totalresult; do
     case $key in
         name) screen=ranking ;;
         *) screen=$key ;;
@@ -37,6 +37,8 @@ for key in warning title mode modeintro select play result interlude gameover en
     m=$mode
     # the ranking board is a Radio mode's
     [ "$key" = name ] && m=5RadioMix
+    # so is the total result
+    [ "$key" = totalresult ] && m=5RadioMix
     (cd "$(dirname "$play")" && XDG_CONFIG_HOME=$work/cfg "$play" --exe "$exe" --root "$root" \
         --windowed --mode "$m" --export-skin "$screen" --out "$work/exports/$key" \
         2>&1 | grep -E 'layers|no screens' || true)

@@ -56,6 +56,8 @@ run play-2p 400 --mode 5KeyMix --select --auto --players 2
 run ranking 600 --mode 5RadioMix --select --auto
 # the Radio modes' channel select (its eyecatch page: pin Menu page to 2)
 run channel 10 --mode 5RadioMix --select
+# a Radio course's total result (four made-up stages of the first course)
+run totalresult 20 --mode 5RadioMix --start totalresult
 
 python3 - "$work/recs" "$out" "$only" <<'EOF'
 import json, os, sys, zipfile
