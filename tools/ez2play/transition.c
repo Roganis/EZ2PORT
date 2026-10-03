@@ -191,6 +191,7 @@ void transition_screen(void)
     }
     ezGetCanvas(&cw, &ch);
     T.scene = ez2_scene_open(path, cw * 2, ch * 2);
+    ez2_scene_set_rate(T.scene, 60.0);      /* the fades run on the game's 60 */
     if (!T.scene)
         return;
     if (!ez2_scene_has_transition_api()) {

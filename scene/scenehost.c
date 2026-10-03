@@ -609,6 +609,15 @@ ez2_scene *ez2_scene_open(const char *spec, int w, int h)
     return s;
 }
 
+void ez2_scene_set_rate(ez2_scene *s, double hz)
+{
+    const char *e = getenv("EZ2_SCENE_BUDGET_MS");
+
+    if (!s || hz <= 1.0 || (e && e[0]) || s->budget_ms <= 0.0)
+        return;
+    s->budget_ms = 500.0 / hz;
+}
+
 void ez2_scene_close(ez2_scene *s)
 {
     if (!s)
