@@ -5,6 +5,7 @@
  */
 #include "ez2play.h"
 #include "../../ez2/screenspec.h"
+#include "../../ez2/util.h"
 
 
 typedef struct {
@@ -904,6 +905,10 @@ void optpanel_draw(ez2_bga_clip *panel, int *keycache, ez2_mode mode,
         case EZ2_OPTROW_BGA:    v = v % 3;                       break;
         case EZ2_OPTROW_SWITCH: v = v & 1;                       break;
         case EZ2_OPTROW_DIM:    v = v % 3;                       break;
+        case EZ2_OPTROW_CATCHER:   v = v % 7;                    break;
+        case EZ2_OPTROW_CATCHSKIN: v = v % 10;                   break;
+        case EZ2_OPTROW_TURN:      v = v & 1;                    break;
+        case EZ2_OPTROW_CATCH4D:   v = v & 1;                    break;
         default:                v = 0;                           break;
         }
         idx[cell] = v;
@@ -948,6 +953,25 @@ void optpanel_draw(ez2_bga_clip *panel, int *keycache, ez2_mode mode,
             case EZ2_OPTROW_DIM:
                 snprintf(ip, sizeof ip, "system\\SongSelect\\Effector\\"
                          "EFFECTOR_%s.bmp", kDimIcon[v]);
+                break;
+            /* EZ2CATCH's, loaded only when f78 == 10 (songselectctor.cpp
+             * :1233): skin and catcher at i + 1, turn off/on, and 4D
+             * off/on at f_bfe3c[0..1]. */
+            case EZ2_OPTROW_CATCHER:
+                snprintf(ip, sizeof ip, "system\\SongSelect\\Effector\\"
+                         "Effector_catch_player%d.bmp", v + 1);
+                break;
+            case EZ2_OPTROW_CATCHSKIN:
+                snprintf(ip, sizeof ip, "system\\SongSelect\\Effector\\"
+                         "Effector_catch_skin%d.bmp", v + 1);
+                break;
+            case EZ2_OPTROW_TURN:
+                snprintf(ip, sizeof ip, "system\\SongSelect\\Effector\\"
+                         "Effector_catch_turn_%s.bmp", v ? "on" : "off");
+                break;
+            case EZ2_OPTROW_CATCH4D:
+                snprintf(ip, sizeof ip, "system\\SongSelect\\Effector\\"
+                         "EFFECTOR_4D_%s.bmp", v ? "on" : "off");
                 break;
             default:                                 /* f_bff54 */
                 snprintf(ip, sizeof ip, "system\\SongSelect\\Effector\\"
@@ -1135,7 +1159,9 @@ static void note_field_y(const PlayNote *n, double now_tick, float jy,
      * places anything - a quarter of that in chart ticks. */
     *hold_tail = n->hold_ticks
                ? (double)(n->tick + n->hold_ticks) -
-                 ez2_optwords_hold_debit(ow_for_lane(n->lane)) / 4.0
+                 /* the catch drawer m46fbb0 has no debit (0x46fbb0..ca3) */
+                 (g_catch_paddle ? 0.0
+                                 : ez2_optwords_hold_debit(ow_for_lane(n->lane)) / 4.0)
                : (double)n->tick;
     if (*hold_tail < (double)n->tick)
         *hold_tail = (double)n->tick;
@@ -1426,6 +1452,11 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
 
             if (n->judged && n->hold_ticks == 0 && !n->fell)
                 continue;
+            /* A CAUGHT LONG FRUIT IS EATEN: m46fbb0 returns 0 once both
+             * ends are graded (`f7 >= 5 && f8 >= 5`, 0x46fc5a). */
+            if (g_catch_paddle && n->hold_ticks && n->judged && !n->fell &&
+                n->tail_done)
+                continue;
             if ((int)g_lane_player[n->lane] != pl)
                 continue;             /* this pass is one player's field */
             if (!ez2_skin_lane_enabled(skin_for_lane(n->lane), track_for_lane(n->lane)))
@@ -1459,8 +1490,13 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
                  * on 5K and 480 on the catch field - the port cut at the
                  * judge row + 40, which dropped the falling fruit at the
                  * paddle (measured: 19,600 note-frames against 12,300). */
-                if (hold_top - nh * 0.5f >= ez2_skin_lane_bottom(skin_for_lane(n->lane), track_for_lane(n->lane)) ||
-                    y < top - nh * (g_catch_paddle ? 1.5f : 0.5f))
+                /* (on the catch field y is the fruit's BOTTOM - see
+                 * ez2_skin_judge_y - so its top is y - nh) */
+                if (g_catch_paddle
+                        ? (hold_top - nh >= ez2_skin_lane_bottom(skin_for_lane(n->lane), track_for_lane(n->lane)) ||
+                           y < top - nh)
+                        : (hold_top - nh * 0.5f >= ez2_skin_lane_bottom(skin_for_lane(n->lane), track_for_lane(n->lane)) ||
+                           y < top - nh * 0.5f))
                     continue;
             }
             /* NO TOP CLAMP. This used to pull the tail down to the field's
@@ -1476,6 +1512,13 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
              * body and dropping the tail cap - and lets the top run off the
              * field. Clamping the head to the line is that same shortening. */
             if (y > jy && !g_catch_paddle) y = jy;   /* the head stops on the line - a fruit does not */
+            /* ...unless it is a long fruit being caught: m473c60 stores
+             * `offset = now - start` at the catch and m46fbb0 advances the
+             * bar's start by it (0x46fbd0), so its bottom stays on the
+             * catcher and the body shortens into it until the tail. */
+            if (g_catch_paddle && n->hold_ticks && n->judged && !n->fell &&
+                y > jy)
+                y = jy;
             {
                 const ez2_scroll *bs = scroll_for_lane(n->lane);
                 /* The fader words (m4270a0 @0x4270a0) in GAME ticks - the
@@ -1497,6 +1540,8 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
                                    ch, ct);
             }
         }
+        if (!g_scene_field)
+            ez2_skin_draw_panel(g_skin);      /* catch only: over the fruit */
         if (g_catch_paddle)
             ez2_skin_draw_paddle(g_skin, g_paddle_x, g_paddle_half,
                                  lane_count, g_paddle_open);
@@ -1705,6 +1750,34 @@ void reset_chart_state(void)
 static EzInputEvent g_overlay_ev[32];
 static int          g_overlay_events;
 
+/* The two CV2 catch songs CatchPlayer::m472e60 @0x472e60 and LoadPVI name by
+ * hand (playersink.cpp:97-98) - the RaceMode pair, on style 3 / Catcher3. */
+static int ez2_catch_race_song(const char *song)
+{
+    return song && (ez2_ci_equal(song, "8ashtray-ca1") ||
+                    ez2_ci_equal(song, "therhythm-ca1"));
+}
+
+/* EZ2CATCH: close the caught long fruit waiting on `lane`, if any - the
+ * release arm's single grade 5 (`(f7 + 5 + 1) / 2` with both ends 5), its
+ * flash and its burst. Also called when a new head lands on a lane whose
+ * last tail is still open, which no shipped chart does but which must not
+ * lose a note. */
+static void catch_tail_close(int *pend, int lane, ez2_score *sc,
+                             const ez2_song_ini *ini, ez2_bga *bga)
+{
+    int q = pend[lane];
+
+    if (q < 0)
+        return;
+    pend[lane] = -1;
+    ez2_skin_set_long_held(skin_for_lane(lane), track_for_lane(lane), 0);
+    g_notes[q].tail_done = 1;
+    ez2_score_apply(sc, EZ2_J_KOOL, ini);
+    bga_judge(bga, lane, EZ2_J_KOOL);
+    ez2_skin_on_judge(skin_for_lane(lane), EZ2_J_KOOL, track_for_lane(lane), -1);
+}
+
 int play_chart(const PlayOpts *o, PlayResult *res)
 {
     const char *exe = o->exe, *root = o->root, *chart_path = o->chart_path;
@@ -1825,6 +1898,15 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     double strum_until[EZ2_PLAYERS];   /* the fret latch, one per side */
     float paddle_x = 0.0f, paddle_half = 65.0f;
     int   paddle_open[EZ2_MAX_LANES];
+    /* The paddle steps once per 60 Hz game tick (m46d360 runs once per
+     * update2), so it keeps its own tick; the turntable's movement banks
+     * between ticks. `catch_turn` is g_1b2e894 - the select's TURN, flipped
+     * mid-song by START + pedal. */
+    int   paddle_tick = -1, paddle_dacc = 0, catch_turn = 0;
+    int   catch_start[2] = { 0, 0 };
+    /* A caught long fruit waiting for its tail, per lane (a note index, -1
+     * none). See the tail pass after the judgement walk. */
+    int   catch_pend[EZ2_MAX_LANES];
     long total_notes = 0;
     const char *last_judge = 0;
     double last_judge_at = -1e9;
@@ -1859,6 +1941,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * landing notes plays on. update2 @0x4249e0 then ramps g_1b2e898 one a
      * tick and at 0x78 - 120 - fires the leave and clears the flag. */
     int dead_ramp = -1;               /* -1 until the gauge-over is raised */
+    /* EZ2CATCH's death stops the song: no backing, no keysounds, no more
+     * judging (the ramp's KEZPlayer teardown, see the ramp). */
+    int song_stopped = 0;
     /* Effector6thStyle::update2 @0x41e620 plays System\GaugeOver\GaugeOver
      * .wav on the ramp's FIRST tick (`g_1b2e898 == 1`), and in RubyMix
      * alone update @0x41d920 draws GaugeOver.str over the field while the
@@ -1968,9 +2053,21 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         g_lane_track[i] = (unsigned char)i;
     /* THE PADDLE'S HALF-WIDTH, m46d360's own ladder: 65 by default, 47 in
      * extreme mode, and the hidden/race arms the port does not expose. */
-    catch_mode = (id.mode == EZ2_MODE_CATCH);
+    /* AND CV2MIX'S SUB-MODE 8 IS THE CATCH GAME. runCv2Mix @0x417a30 runs
+     * `g_mixStyle == 8` through addCatchPlayer + runCatchGame - the same
+     * director, paddle and judge, with its own chart and panel names
+     * (m46dba0's CV2 arms). Treating it as a keys layout left the seven
+     * `cv2mix1p-*-ca1` songs with no paddle at all. */
+    catch_mode = (id.mode == EZ2_MODE_CATCH) ||
+                 (id.mode == EZ2_MODE_CV2 && g_cv2_kind == 8);
     scratch_mode = (id.mode == EZ2_MODE_SCRATCH);
-    paddle_half = 65.0f;
+    /* 47 under hidden code 0 (`g_1b2eb70`, the same flag that picks the
+     * e_rank_ tables), and 430 under autoplay (`g_1b5f2e0`) - which covers
+     * every lane and pins the catcher at the right-hand clamp. */
+    paddle_half = auto_play ? 430.0f : ez2_ranking_get_alt() ? 47.0f : 65.0f;
+    catch_turn = o->catch_turn > 0;
+    for (i = 0; i < EZ2_MAX_LANES; i++)
+        catch_pend[i] = -1;
     /* WHETHER TWO PEOPLE CAN PLAY THIS MODE AT ALL, and the port had the test
      * exactly inverted.
      *
@@ -2155,16 +2252,41 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * belongs to the ordinary modes. Passing the cycler here asked for a
          * variant CV2 does not ship. */
         int style = cv2 ? 1 : g_mix_style + 1;
+        int side = (g_seat && !duo && seat_was < 0) ? 1 : 0;
+
+        /* EZ2CATCH'S `_N` IS THE CATCHER, NOT THE SEAT. update2 @0x446540
+         * builds `STYLE_ez2catch%d_%d` from g_37dceac + 1 (`add eax,1` at
+         * 0x44705f - the skin) and g_37dceb0 (the catcher), the two counters
+         * on the option panel's first page; the style cycler is not read.
+         * The tree ships all seventy, 1..10 by 0..6. */
+        if (id.mode == EZ2_MODE_CATCH) {
+            if (o->catch_skin >= 0)
+                style = o->catch_skin + 1;
+            side = o->catch_player >= 0 ? o->catch_player : 0;
+        }
+        /* CV2's catch stage is fixed: STYLE_EZ2Catch1_0.pvi and Catcher1,
+         * or style 3 and Catcher3 for the two RaceMode songs
+         * (CatchPlayer::m472e60, playersink.cpp:96-106, and LoadPVI's
+         * tail). */
+        if (catch_mode && cv2) {
+            style = ez2_catch_race_song(id.song) ? 3 : 1;
+            side  = 0;
+        }
 
         /* a one-player credit on the 2P side plays the MIRRORED field,
          * STYLE_<mode>1_1.pvi - the input banks are swapped for the credit,
          * so the lanes still read 1P's channels */
-        g_skin = ez2_skin_load_ex(root, skin_mode, (g_seat && !duo && seat_was < 0) ? 1 : 0, po[0].black,
+        g_skin = ez2_skin_load_ex(root, skin_mode, side, po[0].black,
                                   po[0].note_style, style, cv2);
         ez2_skin_set_gf(g_skin, id.mode == EZ2_MODE_SCRATCH);
+        /* and the catcher that goes with it: g_1b2efa0 + 1 */
+        if (catch_mode) {
+            ez2_skin_set_catcher(g_skin, cv2 ? style : side + 1);
+            ez2_skin_set_overlay(g_skin, g_catch_overlay);
+        }
         if (g_skin)
-            printf("skin: %s's own STYLE_%s%d_0.pvi%s - the game's field\n",
-                   skin_mode, skin_mode, style, cv2 ? " (CV2Mix's)" : "");
+            printf("skin: %s's own STYLE_%s%d_%d.pvi%s - the game's field\n",
+                   skin_mode, skin_mode, style, side, cv2 ? " (CV2Mix's)" : "");
         g_skin_p[0] = g_skin;
         /* AND THE SECOND PLAYER'S OWN PANEL. Not a mirror of the first and
          * not the same file: `_1` is a panel in its own right, with its
@@ -2242,6 +2364,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         ix = ez2_speed_step_song(po[0].speed_index, 0, EZ2_SPEED_STEPS - 1,
                                  stem);
         live_pct = ez2_speed_percent(ix);
+    } else if (catch_mode) {
+        live_pct = EZ2_SPEED_PCT_DEFAULT_CATCH;
     } else if (!ez2_speed_uses_index(id.mode)) {
         live_pct = EZ2_SPEED_PCT_DEFAULT;
     }
@@ -2291,10 +2415,13 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * The owner saw exactly this on the cabinet (2026-09-12): "when the
          * bar is depleted the fail sound triggers and only when it ends the
          * fail movie appears; in the original that fail screen appears
-         * directly." EZ2Catch dies its own way and is left out. */
+         * directly." EZ2Catch too: its director builds the same
+         * Effector6thStyle (m46c760 @0x46c760) and raises g_1b2eba4 on a
+         * stage 2+ death (catchpanelgds.cpp:537), which is chart7's gate
+         * (0x41dc21..0x41dc7e). */
         /* loaded whole now: it shows the moment the gauge dies, and a lazy
          * clip read its cells off the disk on exactly that frame */
-        if (!catch_mode && ez2_vfs_resolve(root, gstr, gop, sizeof gop))
+        if (ez2_vfs_resolve(root, gstr, gop, sizeof gop))
             ez2_bga_clip_load_all(gaugeover_clip = ez2_bga_clip_open(gop));
     }
     fx_stamp(&fx, (int)chart.bpm, live_pct,
@@ -2341,22 +2468,36 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     }
 
     /* "....ez" -> "....ini": the extension GROWS by one, so this cannot be a
-     * two-character overwrite. Getting that wrong silently opened "....in". */
-    snprintf(sibling, sizeof sibling, "%s", chart_path);
-    { size_t l = strlen(sibling);
-      if (l > 3 && l + 2 < sizeof sibling) strcpy(sibling + l - 2, "ini"); }
+     * two-character overwrite. Getting that wrong silently opened "....in".
+     * AND THE STEM'S CASE IS NOT THE CHART'S. `catch1p-10Blitz.ez` sits
+     * beside `catch1p-10blitz.ini` - the game's filesystem never cared -
+     * and a plain fopen on a case-sensitive disk missed 817 of them (48 in
+     * EZ2Catch alone), which then played on the code defaults' windows,
+     * gauge and level. ez2judge already looked it up this way. */
+    if (!ez2_vfs_sibling(chart_path, "ini", sibling, sizeof sibling)) {
+        snprintf(sibling, sizeof sibling, "%s", chart_path);
+        { size_t l = strlen(sibling);
+          if (l > 3 && l + 2 < sizeof sibling) strcpy(sibling + l - 2, "ini"); }
+    }
     ini_text = ez2_file_read_decrypted(sibling, exe, EZ2_KEY_INI, &n);
     if (ini_text) ez2_song_ini_parse((const char *)ini_text, n, &ini);
     else          ez2_song_ini_defaults(&ini);
     /* The game judges with the file's windows PLUS 3 ticks (@0x430793), never
      * with the raw ones - or plus ONE under CV2Mix: the test at 0x43078d is
      * g_1b2eb6c, the flag runCv2Mix @0x417a30 raises, against a zeroed edi. */
-    ez2_song_ini_apply_judge_widening(&ini, id.mode == EZ2_MODE_CV2);
+    /* NOT IN EZ2CATCH: CatchPlayer::beginStage @0x473fd0 hands setWindows
+     * the file's four values as they are (0x474161..0x474189). */
+    if (!catch_mode)
+        ez2_song_ini_apply_judge_widening(&ini, id.mode == EZ2_MODE_CV2);
     /* And the gauge rates get the director's per-mode adjustments before
      * anything reads them: 14-key bonus, catch's GOOD zero (@0x4206e0 /
      * @0x46c2b0 - PORT-DELTAS finding 15). The mode is the SELECTED one, so a
      * CV2 chart (mode 12) gets no bonus even when its sub-mode would. */
     ez2_song_ini_apply_mode_bonus(&ini, id.mode);
+    /* RACEMODE (m46d360's ladder, after the extreme arm): the paddle is 65
+     * wide, or 0 under autoplay, and every catch is a crash (ez2_score). */
+    if (catch_mode && ini.race_mode)
+        paddle_half = auto_play ? 0.0f : 65.0f;
     /* AND THE MEASURE SCALE, which nothing called until the playfield needed
      * it: m420640 @0x420640 FORCES the .gds/.ini value to 1.6 outside modes
      * 6/7/8/9/12, so a chart that says 1.0 - or says nothing - still scrolls
@@ -2805,7 +2946,13 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                  * and +0xe105bc came out as 242 heads + 309 instalments on
                  * the traced stage. So does the maximum, and so does the
                  * rate. The counter is the game's own @0x42f2d0. */
-                total_notes += ez2_note_counted(p->kind, chart.ticks_per_measure,
+                /* EZ2CATCH COUNTS EVERY RECORD ONCE. CatchPlayer::m473400
+                 * @0x473400 adds 1 per hit while g_catchJudging is 0 -
+                 * which it always is (the select's ctor clears it and no
+                 * reachable code sets it) - so a long fruit is one note,
+                 * kinds 9..12 included. */
+                total_notes += catch_mode ? 1
+                             : ez2_note_counted(p->kind, chart.ticks_per_measure,
                                                 (unsigned)e->length,
                                                 g_cv2_kind == 7 ? EZ2_HOLD_MIXSTYLE7 : 0);
                 if (duo && lane_player[lane])
@@ -3121,9 +3268,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     ez2_score_init(&sc2, EZ2_GAUGE_MAX, EZ2_GAUGE_MAX);
     /* EZ2CATCH scores by a different model, not a different constant - see
      * ez2/score.h. Chosen from the chart's own mode. */
-    if (id.mode == EZ2_MODE_CATCH) {
+    if (catch_mode) {
         ez2_score_set_model(&sc, EZ2_SCORE_CATCH);
         ez2_score_set_model(&sc2, EZ2_SCORE_CATCH);
+        sc.cv2_catch = sc2.cv2_catch = (id.mode == EZ2_MODE_CV2);
+        sc.race = sc2.race = ini.race_mode != 0;
     }
     /* AND CV2MIX IS A THIRD MODEL, not a keys mode with different constants:
      * `runCv2Mix` @0x417a3f sets the global that the sink @0x42e620 and the
@@ -3155,9 +3304,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
            total_notes, g_auto_count,
            gds_ok ? "lane order and key map from the mode's .gds"
                   : "no .gds - lane order is a guess");
-    printf("  windows %d/%d/%d/%d ticks (+3 widened) = %.0f/%.0f/%.0f/%.0f ms "
+    printf("  windows %d/%d/%d/%d ticks (%s) = %.0f/%.0f/%.0f/%.0f ms "
            "at %.1f bpm\n",
            ini.kool_ticks, ini.cool_ticks, ini.good_ticks, ini.miss_ticks,
+           catch_mode ? "raw" : id.mode == EZ2_MODE_CV2 ? "+1 widened" : "+3 widened",
            ini.kool_ticks * ez2_tick_ms(chart.bpm),
            ini.cool_ticks * ez2_tick_ms(chart.bpm),
            ini.good_ticks * ez2_tick_ms(chart.bpm),
@@ -3394,7 +3544,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 if (lanes[li] == ve->track)
                     ez2_kez_track_volume(&g_kez, li, ve->value);
         }
-        while (!counting && next_auto < g_auto_count &&
+        while (!counting && !song_stopped && next_auto < g_auto_count &&
                g_auto[next_auto].time_ms <= now) {
             AutoNote *a = &g_auto[next_auto++];
             if (a->time_ms < 1.0 && getenv("EZ2_TRACE_SCREENS"))
@@ -3438,6 +3588,21 @@ int play_chart(const PlayOpts *o, PlayResult *res)
              * with START held is the speed dial (commands 0x22/0x23,
              * handlers +/-25 @0x422f48/0x422fd7 = ez2_speed_step_percent).
              * EFFECT3/4 keep the port's bare +/- for scripting. */
+            /* EZ2CATCH'S MID-SONG TURN. Effector6thStyle::update2 @0x41e67f,
+             * mode 10: either START held (4 or 5 in state 3) and a pedal
+             * pressed (0x11 or 0x19 in state 2) flips g_1b2e894, the
+             * paddle's reverse. Both seats count - one player stands across
+             * the whole cabinet in this mode. */
+            if (catch_mode && (ev[i].channel == EZ_IN_START ||
+                               ev[i].channel == EZ_IN_P2_START))
+                catch_start[ev[i].channel == EZ_IN_P2_START] = ev[i].down;
+            if (catch_mode && ev[i].down &&
+                (ev[i].channel == EZ_IN_PEDAL ||
+                 ev[i].channel == EZ_IN_P2_PEDAL) &&
+                (catch_start[0] || catch_start[1])) {
+                catch_turn = !catch_turn;
+                continue;
+            }
             if (ev[i].channel == EZ_IN_START ||
                 (duo && ev[i].channel == EZ_IN_P2_START)) {
                 int side = (ev[i].channel == EZ_IN_P2_START) ? 1 : 0;
@@ -4023,6 +4188,16 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             int dsec  = ezAnalogDelta(EZ_TT_P2);
             int side;
 
+            /* ...and the catcher's own reading of the same wheel, banked
+             * for its next tick. A virtual turntable is the scratch KEYS,
+             * which the paddle reads as keys (below). */
+            if (catch_mode) {
+                if (ezAnalogBound(EZ_TT_P1) && !ezAnalogVirtual(EZ_TT_P1))
+                    paddle_dacc += dprim;
+                if (ezAnalogBound(EZ_TT_P2) && !ezAnalogVirtual(EZ_TT_P2))
+                    paddle_dacc += dsec;
+            }
+
             for (side = 0; side < (duo ? 2 : 1); side++) {
                 int d = duo ? (side == 0 ? dprim : dsec) : dprim + dsec;
                 int steps = 0;
@@ -4055,7 +4230,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         /* --- notes that aged out, and auto-play --- */
         while (first_live < g_note_count && g_notes[first_live].judged)
             first_live++;
-        for (j = first_live; j < g_note_count; j++) {
+        for (j = first_live; !song_stopped && j < g_note_count; j++) {
             PlayNote *p = &g_notes[j];
             if (p->judged)
                 continue;
@@ -4069,6 +4244,15 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                  * open lane is caught and one on a closed lane is not. */
                 if (catch_mode && !auto_play &&
                     (p->lane >= EZ2_MAX_LANES || !paddle_open[p->lane])) {
+                    /* AND A CLOSED LANE IS NOT A MISS YET. Judge::tick
+                     * @0x426ab0 drops an unhit note only at `start +
+                     * windows[1][2] + 1` - the chart's raw Miss window
+                     * (0x426b82..0x426bab) - so a paddle that reaches the
+                     * lane inside it still catches the fruit, at grade 5.
+                     * The port dropped it the instant it reached the line. */
+                    if (now - p->time_ms <
+                        (double)(ini.miss_ticks + 1) * p->tick_ms_size)
+                        continue;
                     p->judged = 1;
                     p->fell = 1;
                     ez2_score_apply(duo && lane_player[p->lane] ? &sc2 : &sc,
@@ -4108,6 +4292,25 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 if (!catch_mode && !scratch_mode &&
                     !ez2_note_commits(p->kind, sc.hold_flags))
                     continue;
+                /* A CAUGHT LONG FRUIT IS ONE NOTE, SCORED AT ITS END. With
+                 * g_catchJudging 0, CatchPlayer::m473c60 @0x473c60 meets a
+                 * caught head (width > 6) by reseeding the lane's sound and
+                 * returning - no commit, no combo. Judge::tick @0x426ab0
+                 * then closes the tail itself at `start + width - 1`,
+                 * whatever the paddle does, and the release arm commits ONE
+                 * grade 5 there. No instalments: the keys hold machine this
+                 * used to start was fed `lane_down`, which nothing holds in
+                 * this mode, so every caught hold paid FAILs. */
+                if (catch_mode && p->hold_ticks && p->lane < EZ2_MAX_LANES) {
+                    catch_tail_close(catch_pend, p->lane, &sc, &ini, bga);
+                    catch_pend[p->lane] = j;
+                    ez2_skin_set_long_held(skin_for_lane(p->lane),
+                                           track_for_lane(p->lane), 1);
+                    if (auto_play)
+                        kez_sound(p->lane, lane_pan_pos(p->lane), p->key_index,
+                                  p->velocity, p->pan, p->kind);
+                    continue;
+                }
                 if (p->hold_ticks)
                     ez2_score_hold_press(duo && lane_player[p->lane] ? &sc2 : &sc, p->lane, EZ2_J_KOOL,
                                          p->hold_ticks + 6, p->tick, p->kind,
@@ -4166,46 +4369,98 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * is what makes its max combo the chart's full total and lets
          * AUTOPLAY PERFECT stay a real check. The clock is the song's own,
          * in chart ticks, as the game runs it. */
-        if (!auto_play)
+        if (!auto_play && !catch_mode)
             for (i = 0; i < lane_count; i++)
                 ez2_score_hold_set_held(duo && lane_player[i] ? &sc2 : &sc, i, lane_down[i]);
+        /* EZ2CATCH's held fruit close on their own clock (above). */
+        if (catch_mode && !song_stopped)
+            for (i = 0; i < lane_count && i < EZ2_MAX_LANES; i++)
+                if (catch_pend[i] >= 0 &&
+                    (now >= g_notes[catch_pend[i]].tail_ms || now > end_ms)) {
+                    catch_tail_close(catch_pend, i, &sc, &ini, bga);
+                    last_judge = "KOOL";
+                    last_judge_at = now;
+                }
 
-        /* THE PADDLE. m46d360 @0x46d360, per side:
+        /* THE PADDLE. m46d360 @0x46d360, once per 60 Hz tick, per side:
          *
-         *   stR = getState(0x10)   the turntable one way
-         *   stL = getState(0x0f)   and the other
-         *   v = delta, scaled 0.8 / 1.2 / 1.5 by keys 0xa / 0xc / 0xe HELD
-         *       (B1 / B3 / B5 - which is the whole of what those keys do in
-         *       this mode, and why they must not sound a note)
-         *   v = (5 > v) ? v*v*6 : v*30            going right
-         *   v = (v > -5) ? v*v*-6 : v*30          going left
-         *   x = paddle +/- v, clamped to [0, (lanes-1)*width - half]
+         *   v = delta[side]        the encoder's movement THIS TICK
+         *   v *= 0.8 / 1.2 / 1.5   while keys 0xa / 0xc / 0xe are HELD
+         *                          (B1 / B3 / B5 - all those keys do here)
+         *   getState(0x0f) down:   v = (5 > v)  ? v*v*6  : v*30   (right)
+         *   getState(0x10) down:   v = (v > -5) ? v*v*-6 : v*30   (left)
+         *   x = paddle + v (- v under TURN), clamped to
+         *       [0, (lanes-1)*width - half]
          *
-         * A cabinet feeds `delta` from a real turntable; a keyboard has one
-         * bit, so a held key is a steady delta - a feel constant, not a
-         * reading (NEEDS-OWNER item D.2). A delta of 1 gave 6 px a frame,
-         * which the owner played and called a bit too fast (2026-09-03),
-         * so the key now feeds sqrt(0.5): half the speed, 3 px a frame,
-         * through the same curve so B1/B3/B5 still scale it. */
+         * 0x0f is tested first and is the POSITIVE direction - the scratch
+         * UP channel, raised by a positive delta (platform/common/ezpad.c).
+         * The decomp's C has the two arms the other way round; the bytes at
+         * 0x46d42e..0x46d698 do not (REQUESTS.md S1). So 1 count a tick is
+         * 6 px, 2 is 24, 4 is 96, 5 and up 30 a count, and a wheel that
+         * stops stops the catcher.
+         *
+         * ONE STEP PER TICK, NOT PER PASS. The loop runs unpaced (hundreds
+         * of passes a second under the late present), and the step used to
+         * run on every one of them - 2.4x too fast at 144 Hz, ~14x on the
+         * cabinet.
+         *
+         * A KEYBOARD has one bit, so a held key is a steady delta - a feel
+         * constant, not a reading (NEEDS-OWNER item D.2): sqrt(0.5) through
+         * the same curve, 3 px a tick, which the owner played and kept
+         * (2026-09-03). A bound analog turntable is read as the cabinet's
+         * was.
+         *
+         * NOT DURING READY: update2 returns before m46d360 until the
+         * BattleMode is ready (@0x46e586). */
         if (catch_mode && lane_count > 0) {
             float width = (float)ez2_skin_lane_width(g_skin, lane_count);
-            float v = 0.0f, hi;
-            int li;
+            int ptick = (int)(now * 60.0 / 1000.0);
+            int nt = paddle_tick < 0 ? 0 : ptick - paddle_tick;
+            int analog = (ezAnalogBound(EZ_TT_P1) && !ezAnalogVirtual(EZ_TT_P1)) ||
+                         (ezAnalogBound(EZ_TT_P2) && !ezAnalogVirtual(EZ_TT_P2));
+            int li, t;
 
-            if (ezInputDown(EZ_IN_SCRATCH_DOWN) || ezInputDown(EZ_IN_SCRATCH_UP)) {
-                v = 0.70710678f;
-                if (ezInputDown(EZ_IN_KEY1)) v *= 0.8f;
-                if (ezInputDown(EZ_IN_KEY3)) v *= 1.2f;
-                if (ezInputDown(EZ_IN_KEY5)) v *= 1.5f;
-                if (ezInputDown(EZ_IN_SCRATCH_DOWN))
-                    v = (5.0f > v) ? v * v * 6.0f : v * 30.0f;
-                else
-                    v = -((5.0f > v) ? v * v * 6.0f : v * 30.0f);
+            paddle_tick = ptick;
+            if (nt < 0) nt = 0;
+            if (nt > 60) nt = 60;
+            if (counting) {
+                nt = 0;
+                paddle_dacc = 0;
             }
-            hi = (float)(lane_count - 1) * width - paddle_half;
-            paddle_x += v;
-            if (paddle_x > hi) paddle_x = hi;
-            else if (0.0f > paddle_x) paddle_x = 0.0f;
+            for (t = 0; t < nt; t++) {
+                float v = 0.0f, hi;
+                /* the movement banked since the last tick, spread over the
+                 * ticks this pass covers */
+                int d = paddle_dacc / (nt - t);
+
+                paddle_dacc -= d;
+                if (analog) {
+                    v = (float)d;
+                } else if (ezInputDown(EZ_IN_SCRATCH_UP) ||
+                           ezInputDown(EZ_IN_P2_SCRATCH_UP)) {
+                    v = 0.70710678f;
+                } else if (ezInputDown(EZ_IN_SCRATCH_DOWN) ||
+                           ezInputDown(EZ_IN_P2_SCRATCH_DOWN)) {
+                    v = -0.70710678f;
+                }
+                if (v != 0.0f) {
+                    if (ezInputDown(EZ_IN_KEY1) || ezInputDown(EZ_IN_P2_KEY1)) v *= 0.8f;
+                    if (ezInputDown(EZ_IN_KEY3) || ezInputDown(EZ_IN_P2_KEY3)) v *= 1.2f;
+                    if (ezInputDown(EZ_IN_KEY5) || ezInputDown(EZ_IN_P2_KEY5)) v *= 1.5f;
+                    if (v > 0.0f)
+                        v = (5.0f > v) ? v * v * 6.0f : v * 30.0f;
+                    else
+                        v = (v > -5.0f) ? v * v * -6.0f : v * 30.0f;
+                }
+                hi = (float)(lane_count - 1) * width - paddle_half;
+                /* TURN is g_1b2e894: `if (g_1b2e894 > 0) x = f18 - v;
+                 * else x = f18 + v`. */
+                if (catch_turn)
+                    v = -v;
+                paddle_x += v;
+                if (paddle_x > hi) paddle_x = hi;
+                else if (0.0f > paddle_x) paddle_x = 0.0f;
+            }
 
             /* `x > lo - half && lo + width > x` - m46d360's own predicate,
              * lane by lane. An open lane catches; a closed one does not. */
@@ -4411,13 +4666,39 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             ezSoundStop(snd_gaugeover);
             ezSoundPlay(snd_gaugeover, 0);
         }
+        /* EZ2CATCH'S RAMP STOPS THE SONG ON ITS FIRST TICK. update2
+         * @0x46e550 calls the notify's slot 11 and slot 10 on every ramp
+         * tick, and the notify is the KEZPlayer (catchload.cpp:184): slot 10
+         * is m410230, the teardown that stops both players and every entry,
+         * slot 11 the master volume. So the music and the keysounds stop
+         * with the sting, and nothing more is judged - Judge::tick needs the
+         * clock running. */
+        if (catch_mode && dead_ramp == 0 && dticks > 0 && !song_stopped) {
+            int q;
+
+            song_stopped = 1;
+            for (q = 0; q < (int)(sizeof g_voice / sizeof g_voice[0]); q++)
+                if (g_voice[q])
+                    ezSoundStop(g_voice[q]);
+            for (q = 0; q < lane_count && q < EZ2_MAX_LANES; q++)
+                ez2_skin_set_long_held(skin_for_lane(q), track_for_lane(q), 0);
+        }
         if (dead_ramp >= 0) {
             dead_ramp += dticks;
             gaugeover_frame += dticks;
         }
         if (dead_ramp > 120) {
             stage_failed = 1;
-            running = 0;
+            /* AND IT LEAVES THROUGH THE FADE: at g_1b2e898 >= 0x78, m46c240
+             * starts the 26-tick ScrFader(2, 10) and the exit follows from
+             * its sink (tinyleaves.cpp:188), as the song's own end does. */
+            if (catch_mode) {
+                end_ramp += dticks;
+                if (end_ramp >= transition_frames(1, 26) + transition_hold_frames())
+                    running = 0;
+            } else {
+                running = 0;
+            }
         }
 
         /* THE WALK'S END SILENCES THE ENTRIES. drainQueue @0x40fd70 calls
@@ -4581,7 +4862,13 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         /* Behind everything, and on the chart's clock rather than the frame
          * loop's: the scene is authored against the song. */
         g_scene_field = scene_drew && field_sent && scene_field_mode;
-        if (bga && !(scene_drew && scene_replaces) && !(skin_play && scene_drew)) {
+        /* EZ2CATCH's BACKGROUND IS BLACK UNTIL THE SONG STARTS: its update
+         * @0x46b570 clears and draws nothing while f18 is down, and only the
+         * start hook (CatchTimed::m46b760, from the director's start once
+         * the READY battle mode is done) raises it - where the port showed
+         * the clip's first frame behind READY. */
+        if (bga && !(scene_drew && scene_replaces) && !(skin_play && scene_drew) &&
+            !(catch_mode && counting)) {
             /* THE BACKGROUND FILLS THE CANVAS, and how is the one taste
              * decision in the layout - ../WIDESCREEN.md part 5 measured what
              * each costs. COVER scales it about the centre until it reaches
@@ -4612,7 +4899,16 @@ int play_chart(const PlayOpts *o, PlayResult *res)
              * shipped chart, the chart's own on a converted one). */
             if (!counting) {
                 int b = chart_beat();
-                ez2_lights_beat(((int)now_tick % b + b) % b < b * 2 / 3);
+                int ph = ((int)now_tick % b + b) % b;
+
+                /* EZ2CATCH's update2 @0x46e5f2 lights it only NEAR the
+                 * beat: `if (f334 - 8 > now && now > 8)` off, else on -
+                 * eight ticks either side of each boundary, on the same
+                 * beat-length counter as the keys rule. */
+                if (catch_mode)
+                    ez2_lights_beat(ph <= 8 || ph >= b - 8);
+                else
+                    ez2_lights_beat(ph < b * 2 / 3);
             }
             scroll_mult_advance(now_tick);
             /* ONCE PER 60 Hz TICK, not once per pass: chaseKeysScrollRate
@@ -4896,8 +5192,13 @@ play_skinned:
         /* Capture the LAST frame, not the first: at frame 1 the lead-in has
          * not elapsed and the field is empty, which looks like a broken
          * renderer rather than a working one. */
-        if (shot && frame_limit > 0 && frames == frame_limit - 1)
+        if (shot && frame_limit > 0 && frames == frame_limit - 1) {
             printf("screenshot: %s\n", ezScreenShot(shot) ? "written" : "FAILED");
+            /* and the frame's quads, as every other screen's shot does
+             * (take_shot) - the play screen never wrote them */
+            if (g_shot_draws)
+                ezDrawListWrite(g_shot_draws);
+        }
         ezPresent();
 pass_end:
         frames++;

@@ -217,6 +217,15 @@ void ez2_session_report(ez2_session *s, const ez2_session_outcome *o)
             s->phase = PH_GAME_OVER;
             return;
         }
+        /* A DEATH THE CREDIT SURVIVES IS STILL THE SINK'S g_1b2ea34, at any
+         * stage: no ranking, and the mode intro before the next select.
+         * Only EZ2Catch survives one past stage 1 - its commit raises the
+         * flag on every death that is not already a game over
+         * (PanelSlot::m472fc0 @0x472fc0, catchpanelgds.cpp:653-659) - and
+         * this does not lower the threshold: that latch (g_1b2efb4) is the
+         * first stage's alone (catchpanelgds.cpp:533-535). */
+        if (s->failed)
+            s->first_stage_death = 1;
         if (s->game_code == EZ2_GAME_STAGE_END) {
             s->phase = PH_RESULT;
             return;

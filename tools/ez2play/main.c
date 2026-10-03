@@ -188,6 +188,7 @@ int ez2play_main(int argc, char **argv)
     const char *audio_excl = 0, *audio_device = 0;
     int audio_backend = -1;
     int auto_play = 0, frame_limit = -1, fast = 0, save = 0;
+    int round_arg = 0;                  /* --round: a bare chart's stage */
     const char *player = "EZ2AC_FN";
     /* --speed IS THE DIAL NOW, not a pixel rate. The field scrolls in chart
      * ticks (ez2/scroll.h), so pixels-per-millisecond was never a thing the
@@ -263,6 +264,7 @@ int ez2play_main(int argc, char **argv)
             speed_pct = (int)(v < 50.0 ? v * 100.0 + 0.5 : v + 0.5);
         }
         else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) frame_limit = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--round") == 0 && i + 1 < argc)  round_arg = atoi(argv[++i]);
         else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc)  shot = argv[++i];
         else if (strcmp(argv[i], "--shot-skip") == 0 && i + 1 < argc)
             g_shot_skip = atoi(argv[++i]);
@@ -883,6 +885,8 @@ tables_done:
               "              run from a data folder - nobody watches a console\n"
               "              on a cabinet - and off otherwise.\n"
               "  --bga / --no-bga override the operator ini's UseBackground\n"
+              "  --round N   a bare chart plays as the credit's stage N+1 (0 =\n"
+              "              stage 1): what a dead gauge does depends on it\n"
               "  --test        opens the operator test menu (or press TEST, F1)\n"
               "  --audio-devices  list every playback device and ASIO "
               "driver, and exit\n"
@@ -1236,9 +1240,11 @@ tables_done:
         o.auto_play = auto_play; o.fast = fast; o.save = save;
         o.frame_limit = frame_limit;
         o.table_level = 0;
+        o.catch_skin = o.catch_player = -1;
+        o.catch_turn = 0;
         o.players = players;
         o.mode_name = mode_arg;
-        o.round = 0;
+        o.round = round_arg;
 
         /* PLAYER ONE'S SET IS THE COMMAND LINE'S, on top of the defaults -
          * which are a transcription of what the port did before any of this
@@ -1556,7 +1562,17 @@ tables_done:
                  * ends the credit there: "there should be an instant fail on
                  * song 2 and 3 of a credit" (the owner, 2026-10-02, and
                  * 2026-09-12 before it - NEEDS-OWNER N). A stage 1 death
-                 * still plays on, as measured. */
+                 * still plays on, as measured.
+                 *
+                 * EXCEPT EZ2CATCH, which keeps the original's rule (the
+                 * owner, 2026-10-03): runEz2Catch @0x4160e0 ends the credit
+                 * on a stage 2 death only when stage 1 also died
+                 * (g_1b2efb4, which the session latches as
+                 * first_stage_death and which lowers this to 1); otherwise
+                 * the credit goes on to stage 3 and only a stage 3 death is
+                 * the game over (@0x41615a, `cmp ecx,2`). */
+                else if (rm == EZ2_MODE_CATCH)
+                    rules.game_over_round = 2;
                 else
                     rules.game_over_round = 1;
             }
@@ -1719,6 +1735,20 @@ tables_done:
                      * and drawn on the panel and dropped here. */
                     o.opts[0].fader = st.opt_c8;
                     o.opts[0].panel = st.opt_ee4;
+                    if (ez2_mode_from_name(smode) == EZ2_MODE_CATCH) {
+                        /* EZ2CATCH'S OWN PAGES (inputEZ2Catch @0x43a150).
+                         * Page two's 4D is g_1b2ef60, which the catch
+                         * director turns into the same flag 6 the keys
+                         * panel's 4D sets (maingame.cpp:409); its reverse
+                         * is the paddle's, not the screen's. Its pedal
+                         * counter is the BGA: 2 is OFF (catchbgload's
+                         * g_1b2ef40 gate). */
+                        o.catch_skin   = st.opt_catchskin;
+                        o.catch_player = st.opt_catcher;
+                        o.catch_turn   = st.opt_turn;
+                        o.opts[0].panel = st.opt_c4d ? 2 : 0;
+                        o.bga = st.opt_bga == 2 ? 0 : want_bga;
+                    }
                     if (ez2_mode_from_name(smode) == EZ2_MODE_CV2) {
                         /* CV2MIX'S FOUR DIALS ARE THE SAME GLOBALS under
                          * other cells: efR is g_37dcecc (the arrangement -

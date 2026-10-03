@@ -766,6 +766,73 @@ static void test_scratch_and_catch_trim_wide_holds(void)
     }
 }
 
+/* EZ2CATCH's three transforms (CATCH-REVIEW.md C9/C10), off
+ * System\ez2catch\ez2catch.gds's Slot1 - thirteen entries, tracks
+ * 10,3..7,11..16,19 under keys 15,10..14,17,18..22,23. */
+static void build_catch(ez2_lane_map *lm)
+{
+    static const int ids[]    = { 15, 10, 11, 12, 13, 14, 17,
+                                  18, 19, 20, 21, 22, 23 };
+    static const int tracks[] = { 10,  3,  4,  5,  6,  7, 11,
+                                  12, 13, 14, 15, 16, 19 };
+    int i;
+
+    memset(lm, 0, sizeof *lm);
+    lm->count = (int)(sizeof ids / sizeof ids[0]);
+    for (i = 0; i < lm->count; i++) {
+        lm->control[i] = ids[i];
+        lm->track[i]   = tracks[i];
+    }
+}
+
+static void test_catch_transforms(void)
+{
+    ez2_lane_map lm;
+    ez2_chart c;
+    ez2_rng rng = EZ2_RNG_INIT;
+    int i, seed, moved10 = 0, moved11 = 0, moved19 = 0, six = 1;
+
+    /* MIRROR - m46cf00 pairs entry i with count-i-2 */
+    build_catch(&lm);
+    build_chart(&c, 22);
+    for (i = 0; i < lm.count; i++)
+        add_note(&c, lm.track[i], 10u, (unsigned short)lm.track[i]);
+    ez2_note_order_apply_option(&c, &lm, EZ2_OPT_MIRROR, EZ2_MODE_CATCH, NULL);
+    check(c.tracks[16].note_count == 1 && c.tracks[16].notes[0].key_index == 10 &&
+          c.tracks[10].notes[0].key_index == 16,
+          "Catch MIRROR swaps track 10 with 16 (entry 0 with entry 11)");
+    check(c.tracks[19].notes[0].key_index == 19,
+          "and leaves the last entry, track 19, where it is");
+    check(c.tracks[11].notes[0].key_index == 7 &&
+          c.tracks[7].notes[0].key_index == 11 &&
+          c.tracks[6].notes[0].key_index == 12,
+          "the rest pair (i, 11 - i): 3<->15, 4<->14, 5<->13, 6<->12, 7<->11");
+    free_chart(&c);
+
+    /* RANDOM - m46e3e0: six swaps, entries 0..11, no locks */
+    for (seed = 1; seed <= 200; seed++) {
+        int n;
+
+        build_chart(&c, 22);
+        for (i = 0; i < lm.count; i++)
+            add_note(&c, lm.track[i], 10u, (unsigned short)lm.track[i]);
+        ez2_rng_seed(&rng, (unsigned)seed);
+        n = ez2_note_order_apply_option(&c, &lm, EZ2_OPT_RANDOM,
+                                        EZ2_MODE_CATCH, &rng);
+        six &= (n == 6);
+        moved10 |= c.tracks[10].notes[0].key_index != 10;
+        moved11 |= c.tracks[11].note_count != 1 ||
+                   c.tracks[11].notes[0].key_index != 11;
+        moved19 |= c.tracks[19].note_count != 1 ||
+                   c.tracks[19].notes[0].key_index != 19;
+        free_chart(&c);
+    }
+    check(six, "Catch RANDOM is exactly six swaps");
+    check(moved10 && moved11,
+          "and moves the scratch and pedal columns (15/17 are not locked)");
+    check(!moved19, "but never the last entry (rand() % (count - 1))");
+}
+
 static void test_option_argument_checking(void)
 {
     ez2_lane_map lm;
@@ -810,6 +877,7 @@ int main(void)
     test_hold_veto_per_mode();
     test_srandom_slices_a_quarter_beat();
     test_scratch_and_catch_trim_wide_holds();
+    test_catch_transforms();
     test_option_argument_checking();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");

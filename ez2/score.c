@@ -277,7 +277,20 @@ void ez2_score_commit(ez2_score *s, ez2_judgement j, long count, int flag,
     default: break;
     }
 
-    if (j == EZ2_J_KOOL || j == EZ2_J_COOL || j == EZ2_J_GOOD) {
+    if (s->race) {
+        /* PanelSlot::m472fc0 @0x472fc0, `g_1b2ebac` arms: grade 5 is a
+         * crash, grade 1 a dodge, neither gated on `flag`, and the `tail`
+         * label's `f1e8 += f1dc / 50 + 1` is the score. */
+        if (j == EZ2_J_KOOL) {
+            s->crashes++;
+            s->combo = 0;
+            s->cv2_started = 0;
+        } else if (j == EZ2_J_MISS) {
+            s->combo += count;
+            s->dodges++;
+        }
+        s->score += s->combo / 50 + 1;
+    } else if (j == EZ2_J_KOOL || j == EZ2_J_COOL || j == EZ2_J_GOOD) {
         /* CV2MIX DOES NOT COUNT A GOOD TOWARD THE COMBO. @0x42e6a7 sends only
          * grades 5 and 4 to the increment arm; grade 3 falls through to a
          * block that changes nothing unless the director's fd18 is set. The
@@ -293,8 +306,10 @@ void ez2_score_commit(ez2_score *s, ez2_judgement j, long count, int flag,
          * are the only ones that pass a variable flag (zero on the release
          * path); every other site passes a constant 1. */
         if (builds && flag) {
-            if (s->model == EZ2_SCORE_CV2 && !s->cv2_started) {
-                /* @0x42e736: the first hit after a break ASSIGNS count-1. */
+            if ((s->model == EZ2_SCORE_CV2 || s->cv2_catch) &&
+                !s->cv2_started) {
+                /* @0x42e736: the first hit after a break ASSIGNS count-1
+                 * (and @0x472fc0's CV2 arm does the same for catch). */
                 s->cv2_started = 1;
                 s->combo = count - 1;
             } else {

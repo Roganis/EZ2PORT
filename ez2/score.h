@@ -209,6 +209,19 @@ typedef struct ez2_score {
      * (0x42e710), so there it only counts from the death. */
     long  break_run;
     int   ruby;           /* the RubyMix rule above; set by the caller */
+    /* CV2Mix's EZ2Catch sub-mode (kind 8) scores by the CATCH model but
+     * keeps CV2's combo latch: PanelSlot::m472fc0 @0x472fc0's `g_1b2eb6c`
+     * arm ASSIGNS `count - 1` on the first catch after a break, so that
+     * catch is worth nothing (`if (combo > 0)` guards the score). Set by the
+     * caller. */
+    int   cv2_catch;
+    /* EZ2Catch's RaceMode (the .ini's [RaceMode], two CV2 songs): a stage
+     * of DODGING. m472fc0's race arm counts a catch as a CRASH - the combo
+     * and its latch reset - and a dropped fruit as combo + n, and either
+     * scores `combo / 50 + 1`; the max combo is not kept. `crashes` and
+     * `dodges` are its f54c / f550. Set by the caller. */
+    int   race;
+    long  crashes, dodges;
 
     /* The keys hold state machine - see ez2_score_hold_press. Sized for the
      * widest layout in the game (AndromedaMix, 18 lanes) with room over. Kept

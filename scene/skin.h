@@ -45,6 +45,25 @@ ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
                            int black, int note_style,
                            int style, int cv2);
 
+/* EZ2CATCH's key panel, side panels and gauge back, which its panel draws
+ * AFTER the fruit (ez2_skin_draw_bed leaves them out for that field). A
+ * no-op on every other field. */
+void ez2_skin_draw_panel(ez2_skin *s);
+
+/* EZ2CATCH's BLACK background option: dim the field window (drawn first,
+ * by ez2_skin_draw_bed). */
+void ez2_skin_set_overlay(ez2_skin *s, int on);
+
+/* EZ2CATCH: lane `lane` (the skin's track number) has a caught long fruit
+ * whose tail is still open, which loops the LongNoteBomb on it. */
+void ez2_skin_set_long_held(ez2_skin *s, int lane, int held);
+
+/* EZ2CATCH's character, 1..7: `Catcher<n>\Bar<n>.str` and its two
+ * fallback frames (CatchPanel::LoadPVI's tail, catchpanelgds.cpp:195,
+ * `g_1b2efa0 + 1`). The load picks Catcher1; a tree without the asked-for
+ * folder keeps it. */
+void ez2_skin_set_catcher(ez2_skin *s, int n);
+
 /* The groove light's pulse period - one beat, 60000/bpm; the front plate
  * fades across it and snaps back (m42cf40 @0x42cf40's second layer). Zero
  * leaves the light unpulsed. */

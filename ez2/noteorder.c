@@ -720,6 +720,7 @@ static void trim_wide_holds(ez2_chart *c, const ez2_lane_map *lanes,
 #define EZ2_ORDER_PICK_TRIES 32
 
 static int apply_windowed(ez2_chart *c, const ez2_lane_map *lanes,
+                          const ez2_lane_map *trim_lanes,
                           ez2_note_order strat, ez2_rng *rng,
                           unsigned int step, ez2_mode mode)
 {
@@ -782,8 +783,33 @@ static int apply_windowed(ez2_chart *c, const ez2_lane_map *lanes,
 
     /* The ScratchMix/Catch directors' tail call; EZ2DJ has none. */
     if (mode == EZ2_MODE_SCRATCH || mode == EZ2_MODE_CATCH)
-        trim_wide_holds(c, lanes, 0, limit);
+        trim_wide_holds(c, trim_lanes, 0, limit);
 
+    return swaps;
+}
+
+/* EZ2CATCH's RANDOM - CatchMainGameDirector::m46e3e0 @0x46e3e0. Not the
+ * keys walk at all: SIX effective swaps of the whole chart, both picks
+ * `rand() % (count - 1)`, a pick that lands on the same entry or the same
+ * track retried without counting, and no lock or busy test (its flag
+ * argument is never read, so MRANDOM is the same function). */
+static int catch_random(ez2_chart *c, const ez2_lane_map *view, ez2_rng *rng)
+{
+    int i, swaps = 0, guard = 0;
+
+    if (view->count < 2)
+        return 0;
+    for (i = 0; i < 6 && guard < 10000; i++, guard++) {
+        int x = ez2_rng_below(rng, view->count);
+        int y = ez2_rng_below(rng, view->count);
+
+        if (x == y || view->track[x] == view->track[y]) {
+            i--;
+            continue;
+        }
+        ez2_note_order_swap(c, view->track[x], view->track[y], 0, ~0u);
+        swaps++;
+    }
     return swaps;
 }
 
@@ -792,11 +818,41 @@ int ez2_note_order_apply_option(ez2_chart *c, const ez2_lane_map *lanes,
                                 ez2_rng *rng)
 {
     ez2_note_order strat;
+    ez2_lane_map catch_view;
+    /* every entry, for the catch/scratch trim (m46cdc0 walks them all) */
+    const ez2_lane_map *all = lanes;
 
     if (!c || !lanes || opt < 0 || opt >= EZ2_OPT_COUNT)
         return -1;
     if (opt == EZ2_OPT_NONE)
         return 0;
+
+    /* EZ2CATCH'S TRANSFORMS NEVER SEE THE LAST ENTRY, and bar no lane.
+     * Every one of them works over `count - 1` entries of the director's
+     * own table: the mirror pairs entry i with `count - i - 2` (m46cf00
+     * @0x46cf00, 0x46cf4e) so the last - track 19 - stays where it is; the
+     * random takes `rand() % (count - 1)` (m46e3e0); the windowed picker
+     * draws from [0, count - 1) (m46dea0 @0x46dea0). None consults the
+     * @0x421490 lock table, so the scratch and pedal columns (control ids
+     * 15 and 17) move with the rest. Mirroring all thirteen put the busy
+     * leftmost column on lane 12, which the paddle can never open. */
+    if (mode == EZ2_MODE_CATCH && lanes->count > 1) {
+        int i;
+
+        catch_view = *lanes;
+        catch_view.count = lanes->count - 1;
+        /* KEY and SP (m46cfc0 / m46d0f0) still pick their entries by the
+         * gds key id; only the randoms ignore it */
+        if (ez2_order_option_is_random(opt))
+            for (i = 0; i < catch_view.count; i++)
+                catch_view.control[i] = -1;
+        lanes = &catch_view;
+        if (opt == EZ2_OPT_MIRROR)
+            return ez2_note_order_mirror_lanes(c, lanes);
+        if (opt == EZ2_OPT_RANDOM || opt == EZ2_OPT_MRANDOM ||
+            opt == EZ2_OPT_FR)
+            return rng ? catch_random(c, lanes, rng) : -1;
+    }
 
     switch (opt) {
     case EZ2_OPT_MIRROR:   return mirror_main(c, lanes, mode);
@@ -837,10 +893,10 @@ int ez2_note_order_apply_option(ez2_chart *c, const ez2_lane_map *lanes,
      * too long. */
     case EZ2_OPT_SRANDOM:
     case EZ2_OPT_HRANDOM:
-        return apply_windowed(c, use, strat, rng,
+        return apply_windowed(c, use, all, strat, rng,
                               (c->ticks_per_measure / 4u * 4u) / 4u, mode);
     case EZ2_OPT_PS:
-        return apply_windowed(c, use, strat, rng,
+        return apply_windowed(c, use, all, strat, rng,
                               (c->ticks_per_measure / 4u * 4u) * 8u, mode);
     default: {
         /* RANDOM, FR and MRANDOM: sixteen swaps over the WHOLE chart. */

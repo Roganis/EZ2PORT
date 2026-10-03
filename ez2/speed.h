@@ -124,6 +124,13 @@ extern "C" {
 #define EZ2_SPEED_PCT_MAX      999   /* @0x422f62 */
 #define EZ2_SPEED_PCT_STEP     25
 #define EZ2_SPEED_PCT_DEFAULT  250   /* the PORT's choice - see the header */
+/* EZ2CATCH starts at 200%, MEASURED rather than read: on playcatch_hits the
+ * original's fruit fall at 0.3195 px/ms on a 125 BPM chart (48 x 1.6 x
+ * 2.00 a beat) and its effector says `x 2.00`, where the 5K recording of the
+ * same song runs 250% on both sides. The keys director's ctor writes 250
+ * (`mov ds:0x1b2e890, 0xfa` @0x4241bd); the catch director's does not, and
+ * the write that leaves 200 is not found yet (REQUESTS.md, 2026-10-03). */
+#define EZ2_SPEED_PCT_DEFAULT_CATCH 200
 
 /* Which model this mode's speed dial uses. 1 = the 0..20 index (CV2Mix
  * only), 0 = the 50..999 percent (everything else). The gate is the CV2

@@ -12,7 +12,9 @@
  * the same handler (its setCell block at the end).
  *
  * Pages are the port's: 1 is the handler's `default:` arm (g_37dced4 == 0),
- * 2 its `case 1:`. Only ScratchMix is read here arm by arm; the other modes
+ * 2 its `case 1:`. ScratchMix and EZ2Catch are read here arm by arm (EZ2Catch
+ * has counters of its own - the catcher, its note skin, the turntable's
+ * direction and a 4D flag of its own); the other modes
  * keep the layout the port already had (5KeyMix's, RubyMix's flat page and
  * the four modes whose page one FX4 is the auto assist). */
 #ifndef EZ2_SELECTOPTS_H
@@ -34,6 +36,10 @@ typedef enum ez2_optrow {
     EZ2_OPTROW_AUTO,       /* g_37dcee8 - auto assist                       */
     EZ2_OPTROW_SWITCH,     /* g_1b2e7d0 - ScratchMix's switch, f_bff18      */
     EZ2_OPTROW_DIM,        /* g_1b2ea18 - ScratchMix's 4D/5D, f_bff20       */
+    EZ2_OPTROW_CATCHER,    /* g_37dceb0 - EZ2Catch's catcher, f_bfe18       */
+    EZ2_OPTROW_CATCHSKIN,  /* g_37dceac - EZ2Catch's note skin, f_bfdf0     */
+    EZ2_OPTROW_TURN,       /* g_37dceb4 - EZ2Catch's turntable reverse      */
+    EZ2_OPTROW_CATCH4D,    /* g_1b2ef60 - EZ2Catch's 4D, f_bfe3c            */
     EZ2_OPTROW_COUNT
 } ez2_optrow;
 
