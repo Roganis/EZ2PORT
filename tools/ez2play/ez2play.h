@@ -247,6 +247,11 @@ typedef struct {
      * its .ini says 1). 0 = no table: the .ini's. Words for a scene only;
      * the stage itself never reads a level. */
     int      table_level;
+    /* EZ2CATCH's song-select choices (SelectState's opt_catch*). The field
+     * is STYLE_ez2catch<skin + 1>_<catcher>.pvi; -1 in either is "no
+     * select said", which keeps the --style / seat pick. `catch_turn`
+     * reverses the paddle (g_1b2e894). */
+    int      catch_skin, catch_player, catch_turn;
 } PlayOpts;
 
 typedef struct {
@@ -545,6 +550,14 @@ typedef struct {
     int             opt_bga;   /* g_37dced0, 0..2   - page two, row 6 */
     int             opt_switch; /* g_1b2e7d0, 0..1  - ScratchMix, page one */
     int             opt_dim;   /* g_1b2ea18, 0..1   - ScratchMix, page two */
+    /* EZ2CATCH's own four (inputEZ2Catch @0x43a150). The catcher and its
+       note skin pick the field - STYLE_ez2catch<skin + 1>_<catcher>.pvi,
+       update2 @0x446540 (0x447053) - and turn is g_1b2e894, which reverses
+       the paddle (m46d360). Its PEDAL steps opt_bga, not the style. */
+    int             opt_catcher;   /* g_37dceb0, 0..6 - page one, row 5 */
+    int             opt_catchskin; /* g_37dceac, 0..9 - page one, row 6 */
+    int             opt_turn;      /* g_37dceb4, 0..1 - page two, row 5 */
+    int             opt_c4d;       /* g_1b2ef60, 0..1 - page two, row 6 */
     /* THE PANEL ITSELF and the slide that brings it on. update2 @0x446540
        moves f_20c6c0 by +-50 a frame, clamped to [0, 511], toward 511 while
        the layer is up; update @0x443380 then draws the effector panel at
@@ -752,6 +765,11 @@ extern const char *g_shot_draws;  /* --shot-draws: the draw list beside the shot
 extern int g_shot_skip;
 extern int g_title_probe;
 extern int g_mix_style;
+/* g_catchOverlay: EZ2CATCH's BLACK option, raised when the select's catch
+ * pedal steps the BGA counter to 1 and cleared ONLY by the title - so it
+ * stays for the rest of the credit whatever the counter does next
+ * (0x446f32 / 0x446fd3, 0x44ebe4). */
+extern int g_catch_overlay;
 extern int g_p2_join;
 extern int g_seat;
 /* The 1P channel a 2P one stands for while both seats are taken - see

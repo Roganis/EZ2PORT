@@ -29,6 +29,19 @@ ez2_optrow ez2_select_fx_row(ez2_mode mode, int page, int fx)
             return EZ2_OPTROW_NONE;
         return k[page - 1][fx - 2];
     }
+    if (mode == EZ2_MODE_CATCH) {
+        /* inputEZ2Catch @0x43a150: the default arm steps g_37dcecc (the
+         * order ring, 3..6 -> 7 and 8.. -> 0), g_37dceb0 (catcher, 7) and
+         * g_37dceac (note skin, 10); case 1 g_37dcec8 (fader, 4),
+         * g_37dceb4 (turntable reverse, 2) and g_1b2ef60 (4D, 2). */
+        static const ez2_optrow k[2][3] = {
+            { EZ2_OPTROW_ORDER, EZ2_OPTROW_CATCHER, EZ2_OPTROW_CATCHSKIN },
+            { EZ2_OPTROW_FADER, EZ2_OPTROW_TURN,    EZ2_OPTROW_CATCH4D   },
+        };
+        if (page < 1 || page > 2 || fx < 2 || fx > 4)
+            return EZ2_OPTROW_NONE;
+        return k[page - 1][fx - 2];
+    }
     if (mode == EZ2_MODE_RUBY) {
         /* inputRubyMix @0x43b8d0 is flat - one page */
         if (page != 1)
@@ -53,6 +66,13 @@ ez2_optrow ez2_select_cell_row(ez2_mode mode, int page, int cell)
          * f_bfee8[g_37dcecc], f_bff18[g_1b2e7d0]; page two from
          * f_bff20[g_1b2ea18], f_bfe5c[g_37dcee4], f_bff58[g_37dced0] - the
          * rows the keys step, in key order. */
+        return ez2_select_fx_row(mode, page, cell - 2);
+    }
+    if (mode == EZ2_MODE_CATCH) {
+        /* inputEZ2Catch's tail: page one sets cells 4/5/6 from
+         * f_bfee8[g_37dcecc], f_bfe18[g_37dceb0], f_bfdf0[g_37dceac]; page
+         * two from f_bfed4[g_37dcec8], f_bfe34[g_37dceb4],
+         * f_bfe3c[g_1b2ef60] - again the rows the keys step. */
         return ez2_select_fx_row(mode, page, cell - 2);
     }
     if (page == 1)
@@ -84,6 +104,13 @@ int ez2_select_opt_next(ez2_mode mode, ez2_optrow row, int v)
         /* `== 2 -> 0` at 0x43b51f: 4D OFF / 4D ON. The ctor loads a third
          * texture (EFFECTOR_5D_on) that this key never reaches. */
         return (v + 1) % 2;
+    case EZ2_OPTROW_CATCHER:
+        return (v + 1) % 7;               /* `== 7 -> 0` */
+    case EZ2_OPTROW_CATCHSKIN:
+        return (v + 1) % 10;              /* `== 0xa -> 0` */
+    case EZ2_OPTROW_TURN:
+    case EZ2_OPTROW_CATCH4D:
+        return (v + 1) % 2;               /* `== 2 -> 0` */
     default:
         return v;
     }

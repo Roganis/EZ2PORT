@@ -40,6 +40,7 @@ int ez2_song_ini_parse(const char *text, size_t n, ez2_song_ini *out)
 {
     char line[512];
     char section[64];
+    int  race_seen = 0;
     size_t pos = 0;
 
     if (text == 0 || out == 0)
@@ -100,6 +101,12 @@ int ez2_song_ini_parse(const char *text, size_t n, ez2_song_ini *out)
             else if (ez2_ci_equal(key, "Cool")) out->cool_ticks = ticks;
             else if (ez2_ci_equal(key, "Good")) out->good_ticks = ticks;
             else if (ez2_ci_equal(key, "Miss")) out->miss_ticks = ticks;
+        } else if (ez2_ci_equal(section, "RaceMode")) {
+            /* readGdsInt takes the section's first value, whatever its key */
+            if (!race_seen) {
+                out->race_mode = (int)strtol(val, 0, 10);
+                race_seen = 1;
+            }
         } else if (ez2_ci_equal(section, "GaugeUpDownRate")) {
             float v = (float)atof(val);
             if (ez2_ci_equal(key, "Cool")) {

@@ -68,6 +68,7 @@ int g_title_probe;
  * publishes it to g_1b2e7c8 for the panel loader, which is what this global
  * stands in for. A mode's count is ez2_mode_style_count. */
 int g_mix_style;
+int g_catch_overlay;
 
 /* The game's own mode index - the 13-entry table @0x488ce0 that setModeName
  * @0x414e50 searches. The effector panel's asset picks and cell layouts key
@@ -551,6 +552,10 @@ static int *opt_counter(SelectState *st, ez2_optrow row)
     case EZ2_OPTROW_AUTO:   return &st->opt_auto;
     case EZ2_OPTROW_SWITCH: return &st->opt_switch;
     case EZ2_OPTROW_DIM:    return &st->opt_dim;
+    case EZ2_OPTROW_CATCHER:   return &st->opt_catcher;
+    case EZ2_OPTROW_CATCHSKIN: return &st->opt_catchskin;
+    case EZ2_OPTROW_TURN:      return &st->opt_turn;
+    case EZ2_OPTROW_CATCH4D:   return &st->opt_c4d;
     default:                return 0;
     }
 }
@@ -2367,14 +2372,19 @@ no_list:
         /* Its row 2 is the style's own name plate - the ctor seeds it
          * `setCell(2, 0, f_c04b8[g_37dcf1c * 2])` over
          * StyleSelect\STYLE_<mode><n>.bmp, numbered from 1. */
-        if (st->stylepanel_style != g_mix_style) {
+        /* EZ2CATCH's plate is f_c0498[g_37dced0] - its BGA counter
+         * (0x4470df), STYLE_EZ2CATCH1..3. */
+        int shown = ez2_mode_from_name(mode_name) == EZ2_MODE_CATCH
+                  ? st->opt_bga : g_mix_style;
+
+        if (st->stylepanel_style != shown) {
             char sp[256];
 
             snprintf(sp, sizeof sp,
                      SR("system\\SongSelect\\StyleSelect\\STYLE_%s%d.bmp"),
-                     mode_name, g_mix_style + 1);
+                     mode_name, shown + 1);
             ez2_bga_clip_set_texture(st->stylepanel, 2, 0, sp);
-            st->stylepanel_style = g_mix_style;
+            st->stylepanel_style = shown;
         }
         /* IT PLAYS ONCE, THEN CYCLES FROM TICK 16. The ctor attaches it
          * with the loop flag CLEAR (`m_c05a8.attach(res, 0)`), so on its
@@ -4183,7 +4193,17 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                  * reset does. */
                 if (phase == 1 || st->opt_page == 0)
                     break;
-                {
+                /* EZ2CATCH'S PEDAL IS THE BGA, not the field: update2's
+                 * catch arm steps g_37dced0 through 0..2 (BGA on, black,
+                 * BGA off - the three STYLE_EZ2CATCH plates the style
+                 * panel shows) and never touches g_37dcf1c. Its field is
+                 * the catcher and skin on the option panel. */
+                if (ez2_mode_from_name(mode_name) == EZ2_MODE_CATCH) {
+                    st->opt_bga = (st->opt_bga + 1) % 3;
+                    if (st->opt_bga == 1)
+                        g_catch_overlay = 1;
+                    st->stylepanel_at = frames;
+                } else {
                     int n = ez2_mode_style_count(ez2_mode_from_name(mode_name));
 
                     if (n > 0)

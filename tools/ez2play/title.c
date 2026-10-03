@@ -649,6 +649,7 @@ int run_title(const char *root, const char *exe, const char *shot,
      * @0x44e9b0's field defaults) - a new credit starts on the normal
      * tables. */
     ez2_ranking_set_alt(0);
+    g_catch_overlay = 0;          /* and the catch BLACK option (0x44ebe4) */
 
     char path[2048];
     ez2_bga_clip *loop = 0, *logo = 0, *press = 0, *outro = 0, *scan = 0;

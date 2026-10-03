@@ -68,6 +68,12 @@ struct ez2_skin {
     /* The chart position and its beat, for the panel's counters keyed on
      * f28 % f2c: the bar's frame and the groove light's pulse. */
     int        chart_tick, chart_beat;
+    /* EZ2CATCH's gauge as drawn (CatchPanel's f1b28, 0..100+), the frame it
+     * was last stepped on, and the beat it last jolted on (f1b30). */
+    float      gauge_disp;
+    unsigned   gauge_frame;
+    int        gauge_beat;
+    int        gauge_seeded;
     EzTexture *measure[8];               /* the measure line's frames */
     int        measure_frames;
     double     beat_ms;                  /* the groove light's pulse period */
@@ -79,6 +85,14 @@ struct ez2_skin {
     EzTexture *mc_font[FONT_DIGITS];
     EzTexture *combo_font[FONT_DIGITS];
     EzTexture *bomb[BOMB_FRAMES];
+    /* EZ2CATCH's LongNoteBomb (m4707c0): its frames, and which lanes have a
+     * caught long fruit open (CatchPanel's ffc, ez2_skin_set_long_held). */
+    /* EZ2CATCH's BLACK option: p_opaque.bmp, and whether it is up. */
+    EzTexture *opaque;
+    int        overlay;
+    EzTexture *long_bomb[BOMB_FRAMES];
+    int        long_bomb_frames;
+    int        long_held[MAX_LANES];
     int        bomb_frames;
     ez2_bga_clip *judge_clip[6];         /* by ez2_judgement */
     /* [JudgmentTex]'s still plates, loaded with the skin and lent to the
@@ -178,6 +192,53 @@ static ez2_bga_clip *clip(const ez2_skin *s, const char *ref)
     c = ez2_bga_clip_open(full);
     ez2_bga_clip_load_all(c);
     return c;
+}
+
+/* The seven catchers' fallback frames do not share a spelling: Catcher1's
+ * are bar0000/barm0000, 2..4 put the number in front, and the last three
+ * are named for the character (smin_ counting from 1). */
+void ez2_skin_set_catcher(ez2_skin *s, int n)
+{
+    static const struct { const char *plate, *mask; int first; } kFall[7] = {
+        { "bar",      "barm",      0 }, { "2bar", "2barm", 0 },
+        { "3bar",     "3barm",     0 }, { "4bar", "4barm", 0 },
+        { "hero",     "herom",     0 }, { "princess", "princessm", 0 },
+        { "smin_",    "smin_m",    1 },
+    };
+    char ref[64];
+    ez2_bga_clip *c;
+    int f;
+
+    if (!s || n < 1 || n > 7)
+        return;
+    snprintf(ref, sizeof ref, "Catcher%d/Bar%d.str", n, n);
+    c = clip(s, ref);
+    if (!c)
+        return;
+    ez2_bga_clip_free(s->catcher_clip);
+    s->catcher_clip = c;
+    for (f = 0; f < 2; f++) {
+        if (s->catcher[f])   ezTextureFree(s->catcher[f]);
+        if (s->catcher_m[f]) ezTextureFree(s->catcher_m[f]);
+        snprintf(ref, sizeof ref, "Catcher%d/%s%04d.bmp", n, kFall[n - 1].plate,
+                 kFall[n - 1].first + f);
+        s->catcher[f] = tex(s, ref);
+        snprintf(ref, sizeof ref, "Catcher%d/%s%04d.bmp", n, kFall[n - 1].mask,
+                 kFall[n - 1].first + f);
+        s->catcher_m[f] = tex(s, ref);
+    }
+}
+
+void ez2_skin_set_overlay(ez2_skin *s, int on)
+{
+    if (s)
+        s->overlay = on ? 1 : 0;
+}
+
+void ez2_skin_set_long_held(ez2_skin *s, int lane, int held)
+{
+    if (s && lane >= 0 && lane < MAX_LANES)
+        s->long_held[lane] = held ? 1 : 0;
 }
 
 /* ---- load / free ----------------------------------------------------------- */
@@ -313,8 +374,11 @@ ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
         tex_series(s, s->pvi.combo.font, s->combo_font, FONT_DIGITS);
     if (s->pvi.cool_bomb.enable && s->pvi.cool_bomb.style_count > 0)
         s->bomb_frames = tex_series(s, s->pvi.cool_bomb.tex[0], s->bomb, BOMB_FRAMES);
+    if (s->pvi.long_bomb.enable && s->pvi.long_bomb.style_count > 0)
+        s->long_bomb_frames = tex_series(s, s->pvi.long_bomb.tex[0],
+                                         s->long_bomb, BOMB_FRAMES);
     /* THE CATCHER, when the tree has one. Catcher1 is the default set; the
-     * cabinet picks among seven and the port has no option for it yet. Its
+     * song select's catcher option swaps it (ez2_skin_set_catcher). Its
      * absence is the ordinary case for every other mode, so a miss is
      * silent. */
     {
@@ -339,6 +403,10 @@ ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
          * rather than a flat alternation every twelve ticks. The textures stay
          * loaded as the fallback for a tree without the clip. */
         s->catcher_clip = clip(s, "Catcher1/Bar1.str");
+        /* and CatchPanel's ctor's p_opaque.bmp (gamepanels.cpp:274), the
+         * BLACK option's sheet */
+        if (s->catcher_clip)
+            s->opaque = tex(s, "p_opaque.bmp");
         for (f = 0; f < 2; f++) {
             char ref[64];
 
@@ -418,6 +486,9 @@ void ez2_skin_free(ez2_skin *s)
             if (s->catcher_m[cf]) ezTextureFree(s->catcher_m[cf]);
         }
     }
+    if (s->opaque) ezTextureFree(s->opaque);
+    for (k = 0; k < s->long_bomb_frames; k++)
+        if (s->long_bomb[k]) ezTextureFree(s->long_bomb[k]);
     for (k = 0; k < s->bomb_frames; k++)
         if (s->bomb[k]) ezTextureFree(s->bomb[k]);
     for (k = 0; k < 6; k++)
@@ -607,6 +678,12 @@ float ez2_skin_judge_y(const ez2_skin *s)
         return 0.0f;
     /* The target bar is the line the notes are judged on. Without one, the
      * press key's top edge is where the lane ends. */
+    /* EZ2CATCH's line is the bar's BOTTOM edge, which is where an on-time
+     * fruit's bottom sits: m46fe30 @0x46fe30 places it at
+     * `f1950 - f08 + f1958` (bar y + h, 0x46ff67) and draws the quad from
+     * y - vh. The note drawer below takes y as the fruit's bottom there. */
+    if (s->pvi.target.count > 0 && s->catcher_clip)
+        return (float)s->pvi.target.bars[0].y + (float)s->pvi.target.bars[0].h;
     if (s->pvi.target.count > 0)
         return (float)s->pvi.target.bars[0].y + (float)s->pvi.target.bars[0].h * 0.5f;
     for (i = 0; i < MAX_LANES; i++)
@@ -851,7 +928,12 @@ void ez2_skin_tick(ez2_skin *s, double now_ms, const int *lane_down, int lanes)
         if (L->bomb_at > 0.0 && s->bomb_frames > 0) {
             int delay = s->pvi.cool_bomb.frame_delay > 0 ? s->pvi.cool_bomb.frame_delay : 1;
             int f = (int)((now_ms - L->bomb_at) / (1000.0 / 60.0)) / delay;
-            if (f < s->bomb_frames && f < s->pvi.cool_bomb.max_frame + 1)
+            /* EZ2CATCH's burst (m470370 @0x470370) loads only MaxFrame
+             * images and stops at `f1574` = MaxFrame (0x4704b5): effect_0
+             * ..4, where the tree also has effect_5. */
+            int last = s->pvi.cool_bomb.max_frame + (s->catcher_clip ? 0 : 1);
+
+            if (f < s->bomb_frames && f < last)
                 L->bomb_frame = f;
             else
                 L->bomb_at = 0.0;
@@ -859,13 +941,22 @@ void ez2_skin_tick(ez2_skin *s, double now_ms, const int *lane_down, int lanes)
     }
 }
 
+static void draw_bed_over(ez2_skin *s);
+
 void ez2_skin_draw_bed(ez2_skin *s)
 {
-    int li;
     int i;
 
     if (!s)
         return;
+
+    /* EZ2CATCH's BLACK OPTION, first of everything CatchPanel::update
+     * @0x4724f0 draws: `setBlend(9, 6); drawTex(tex, 98, -5, 444, 432,
+     * 0x99ffffff)` over the background, with tex its p_opaque.bmp - an 8x8
+     * of RGB 8,8,8 - so DESTCOLOR / INVSRCALPHA leaves the field window at
+     * about 43% of the BGA under it. */
+    if (s->catcher_clip && s->overlay && s->opaque)
+        blit(s->opaque, 98.0f, -5.0f, 444.0f, 432.0f, 0x99ffffff, 9, 6);
 
     /* THE FIELD'S BACKDROP IS ONE BLACK GRADIENT OVER ALL THE LANES, not a
      * coloured fill per lane. Panel::m42a240 @0x42a240 is the first thing
@@ -983,6 +1074,27 @@ void ez2_skin_draw_bed(ez2_skin *s)
             blit(L->bar, x, top, w, L->bar_h, argb(t->bar_color), 2, 2);
         }
     }
+
+    /* EZ2CATCH draws these OVER its fruit (below). */
+    if (!s->catcher_clip)
+        draw_bed_over(s);
+}
+
+/* THE CATCH PANEL'S LAYERS GO ON TOP OF THE FRUIT. CatchPanel::update
+ * @0x4724f0 draws the lanes (m46f8e0), the notes (m470070), and only then
+ * the key panel (m471ae0) and panel_left / panel_right (m470f80) - so a
+ * fruit in lane 1 loses 14 px under panel_left, lane 13 sits mostly behind
+ * panel_right, and a dropped fruit vanishes under the bottom panel. The
+ * keys panels draw them first. */
+void ez2_skin_draw_panel(ez2_skin *s)
+{
+    if (s && s->catcher_clip)
+        draw_bed_over(s);
+}
+
+static void draw_bed_over(ez2_skin *s)
+{
+    int li;
 
     /* The key panel bitmap and the groove light's back plate. */
     /* OPAQUE, like 1p_left: the original draws 1p_panel, 1p_right and the
@@ -1292,9 +1404,13 @@ void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top, int judg
      * over-correction. The reskin override (st.skin) still comes first
      * when set. */
     f = 0;
-    /* ...but not on the catch field: its fruit stays note_0 (measured on
-     * playcatch_hits; CatchPanel's note runs take no beat frame). */
-    if (s->chart_beat > 0 && L->note_frames > 1 && !s->catcher_clip) {
+    /* ...and on the catch field too: m470070 @0x470070 passes the same
+     * column, `(now % span * 6 / span) - 1` floored, and m46ff40 takes
+     * `e->f68[col]` (0x46ffad) - the recording draws note_0..note_4 a beat.
+     * The strawberry's frames are byte-identical, which is why it once
+     * looked still; the emerald, fish, heart, melon, pineapple, sapphire
+     * and tomato are not. */
+    if (s->chart_beat > 0 && L->note_frames > 1) {
         f = (int)(((unsigned)s->chart_tick % (unsigned)s->chart_beat) * 6u /
                   (unsigned)s->chart_beat) - 1;
         if (f < 0)
@@ -1306,6 +1422,12 @@ void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top, int judg
     if (!n)
         return;
     ezTextureSize(n, &tw, &th);
+    /* The catch field's `y` is the fruit's BOTTOM (ez2_skin_judge_y); the
+     * layout below is written for the keys drawers' centre. */
+    if (s->catcher_clip) {
+        y -= (float)th * 0.5f;
+        hold_top -= (float)th * 0.5f;
+    }
     w = (float)t->w;
     x = (float)t->x + (w - (float)tw) * 0.5f;
     if (rate > 0.0f &&
@@ -1438,6 +1560,38 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
         float xy[8], uv[4];
 
         ezTextureSize(s->gauge_fill, &gw, &gh);
+        /* EZ2CATCH's GAUGE EASES AND PULSES. CatchPanel::m472020
+         * @0x472020, once a tick: `f1b28 += (life - f1b28) * 0.2`, then a
+         * height of `f1b28 * 0.01 * h` clamped to h and rounded to whole
+         * pixels, and on every new beat `f1b28 += 3` - so the bar chases a
+         * drop over a few frames and kicks three points on the beat. Drawn
+         * only while the life is above zero, as before. */
+        if (s->catcher_clip && gh > 0 && g > 0.0f) {
+            unsigned steps;
+            float disp;
+
+            if (!s->gauge_seeded) {
+                s->gauge_disp = g * 100.0f;
+                s->gauge_frame = s->frame;
+                s->gauge_beat = s->chart_beat > 0 ? s->chart_tick / s->chart_beat : 0;
+                s->gauge_seeded = 1;
+            }
+            for (steps = s->frame - s->gauge_frame; steps > 0 && steps < 600; steps--) {
+                int beat = s->chart_beat > 0 ? s->chart_tick / s->chart_beat : 0;
+
+                s->gauge_disp += (g * 100.0f - s->gauge_disp) * 0.2f;
+                if (beat != s->gauge_beat) {
+                    s->gauge_beat = beat;
+                    s->gauge_disp += 3.0f;
+                }
+            }
+            s->gauge_frame = s->frame;
+            disp = s->gauge_disp * 0.01f * (float)gh;
+            if (disp > (float)gh)
+                disp = (float)gh;
+            disp = (float)(int)(disp + 0.5f);
+            g = disp / (float)gh;
+        }
         if (gw > 0 && gh > 0 && g > 0.0f) {
             float top = y0 + (float)gh * (1.0f - g);
             xy[0] = x0;              xy[1] = top;
@@ -1535,10 +1689,41 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
              * 375 - 1 - 83 - 0.5; the port's judge-row form gave 279.5. */
             float sway = s->pvi.target.count > 0 ? target_sway(s) : 0.0f;
             float cy = (float)(t->y + t->h) + sway + (float)s->pvi.cool_bomb.hot_y;
+            /* EZ2CATCH's burst is on the catcher, not the lane's foot:
+             * m470370 @0x470370 puts it at `f1950 + f1578` - the TargetBar's
+             * y plus HeightHotSpot, no sway (0x470449): 377 - 95 = 282. */
+            if (s->catcher_clip && s->pvi.target.count > 0)
+                cy = (float)s->pvi.target.bars[0].y + (float)s->pvi.cool_bomb.hot_y;
             float w = (float)s->pvi.cool_bomb.w, h = (float)s->pvi.cool_bomb.h;
 
             blit(s->bomb[L->bomb_frame], cx - w * 0.5f, cy, w, h,
                  0xffffffff, 2, 2);
+        }
+    }
+
+    /* EZ2CATCH's LONGNOTEBOMB - CatchPanel::m4707c0 @0x4707c0. Every lane
+     * whose long fruit has its head caught and its tail still open (ffc,
+     * raised at 0x46fc7e) loops long_effect_N - MaxFrame frames, FrameDelay
+     * ticks each - at the size the section gives, centred on the lane, its
+     * top at the TargetBar's y plus HeightHotSpot (377 - 75), additive. */
+    if (s->catcher_clip && s->long_bomb_frames > 0 && s->pvi.target.count > 0) {
+        int delay = s->pvi.long_bomb.frame_delay > 0 ? s->pvi.long_bomb.frame_delay : 1;
+        int nf = s->pvi.long_bomb.max_frame > 0 ? s->pvi.long_bomb.max_frame
+                                                : s->long_bomb_frames;
+        int f;
+
+        if (nf > s->long_bomb_frames)
+            nf = s->long_bomb_frames;
+        f = (int)((s->frame / (unsigned)delay) % (unsigned)nf);
+        for (i = 0; i < MAX_LANES; i++) {
+            const ez2_pvi_track *t = &s->pvi.tracks[i];
+            float w = (float)s->pvi.long_bomb.w, h = (float)s->pvi.long_bomb.h;
+
+            if (!s->long_held[i] || !t->present || !t->enable || !s->long_bomb[f])
+                continue;
+            blit(s->long_bomb[f], (float)t->x + (float)t->w * 0.5f - w * 0.5f,
+                 (float)s->pvi.target.bars[0].y + (float)s->pvi.long_bomb.hot_y,
+                 w, h, 0xffffffff, 2, 2);
         }
     }
 
@@ -1558,8 +1743,14 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
         ez2_bga_clip *c = s->combo_clip[s->combo_active];
         int n = ez2_bga_clip_frames(c);
         int f = (int)((s->now - s->combo_at) / (1000.0 / 60.0));
+        /* EZ2CATCH's combo FOLLOWS THE CATCHER: m471830 @0x471830
+         * overwrites the chart's x every frame with `f18 + f14 - 100`
+         * (0x471a57) - the field's x plus the paddle's, 100 left - and
+         * keeps the HotSpot's y; the HotSpot x is never used. */
         if (n > 0 && f < n)
-            ez2_bga_clip_draw_at(c, f, (float)s->pvi.combo.hot_x,
+            ez2_bga_clip_draw_at(c, f,
+                                 s->catcher_clip ? s->paddle_anchor - 100.0f
+                                                 : (float)s->pvi.combo.hot_x,
                                  (float)s->pvi.combo.hot_y);
     }
 

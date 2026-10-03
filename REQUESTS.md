@@ -933,3 +933,123 @@ deltas leave unstated. No layout change is asked; comments and names are.
 - **status**: done (decomp 4c1c096) - PORT-DELTAS carries a units note
   above finding 13: game ticks, 192 a beat, a tap's width the one
   unscaled number.
+
+## Filed 2026-10-03, from the port's EZ2Catch review (`CATCH-REVIEW.md`)
+
+Six places where the C says something the bytes do not, found while reading
+the whole catch block (0x46b060..0x4742ff) against the binary, plus the
+comments that misled the review, and one question the port cannot answer
+from the C. S1 put a real bug in the port (the paddle ran the wrong way).
+
+### S1 - `CatchMainGameDirector::m46d360` @0x46d360 - the turntable arms are swapped (`src/catchpaddle.cpp:87-140`)
+
+- **why**: the C gives `getState(0x10)` the `5 > v ? v*v*6 : v*30` curve
+  (moves right) and `getState(0xf)` the `v > -5 ? v*v*-6 : v*30` one. The
+  port copied it and its catcher went the opposite way to the cabinet
+  (CATCH-REVIEW C3).
+- **evidence**: 0x46d41b..0x46d429 reads `getState(ebx-1 = 0xf)` into `esi`
+  and `getState(0x10)` into `eax`; 0x46d42e tests `esi` FIRST and jumps to
+  0x46d577, whose tail 0x46d674..0x46d696 is `5.0 (0x487fa8) > v ?
+  v*v*6.0 (0x487c14)`; the 0x10 arm ends at 0x46d550..0x46d572 with
+  `v > -5.0 (0x487f64) ? v*v*-6.0 (0x49da9c)`. Both fall to `v*30.0`
+  (0x49046c) at 0x46d698.
+- **status**: open
+
+### S2 - `m46d360` - the grace arm zeroes the wrong half-width (`src/catchpaddle.cpp:165-166`)
+
+- **why**: the C zeroes a per-lane copy `h2`; the binary writes 0 into the
+  function-wide half, which then persists for the later lanes, side 2 and
+  the clamp. The path is dead (`g_1b2ebb4` is never written), so this is
+  for correctness of the C only.
+- **evidence**: 0x46d7ad stores 0 to `[esp+0x1c]`, the slot the clamp and
+  every later lane read the half from (0x46d3cd seeds it).
+- **status**: open
+
+### S3 - `SongSelectDirector::update2` @0x446540 - the catch style name drops a `+ 1` (`src/songselectupdate2.cpp:441`)
+
+- **why**: `sprintf(buf, "STYLE_ez2catch%d_%d", g_37dceac, g_37dceb0)`
+  names `STYLE_ez2catch0_*`, which no tree ships; the files are 1..10.
+- **evidence**: 0x447059 `mov eax, ds:0x37dceac`, 0x44705f `add eax, 0x1`,
+  pushed before `g_37dceb0` and the 0x493bb4 format. The same block also
+  has an arm the C does not show: 0x447087 tests `g_1b2ef40` and takes the
+  `STYLE_%s%d_black_` format (0x493bc8) for the keys modes when it is 0.
+- **status**: open
+
+### S4 - `CatchPanel::m46fbb0` @0x46fbb0 - the hold's cap height (`src/catchhold.cpp:52`)
+
+- **why**: `q3gate = capY;` - the binary stores half the sprite height
+  there, and the recording's bottom cap is 32 px (half of 64).
+- **evidence**: 0x46fd0f stores `xmm2`, which holds `vh * 0.5`, into the
+  cap-height slot.
+- **status**: open
+
+### S5 - `CatchMainGameDirector::m46cf00` @0x46cf00 - "the count is ONE MORE than the number of lanes" (`src/catchdirector.cpp:189-194`)
+
+- **why**: the comment explains `count - i - 2` by an off-by-one in the
+  count that does not exist, and that hides the real behaviour: the mirror
+  LEAVES THE LAST ENTRY ALONE. The port mirrored all 13 and put the
+  scratch column on a lane the paddle cannot reach (CATCH-REVIEW C9).
+- **evidence**: `m46c820` @0x46c820 stores the gds `NumberOfTrack` (13 in
+  `System\ez2catch\ez2catch.gds`) at `s[1]` and the entries' SongTrack at
+  `s[4 + 4i]`; 0x46cf36 walks `lo` from `ebp+0x10` (entry 0) and 0x46cf4e
+  reads `hi` at `(count - i - 1) * 16` = entry `count - 2 - i`. Pairs
+  0..11 swap; entry 12 (track 19) never moves. m46cfc0's `sub eax,1` is
+  the same rule, not a correction for a +1 count.
+- **status**: open
+
+### S6 - `CatchBackGround::m46bc30` @0x46bc30 - the commonbg early return restores `g_d36cb0` (`src/bgscript.cpp:236`)
+
+- **why**: the C restores the REVERSE flip on the `commonbg.scr` +
+  video-loaded short-circuit; the binary does not, so after a video-only
+  song the flip stays 0. The function's own comment admits the mismatch.
+  Unreachable today (catch has no REVERSE row).
+- **evidence**: 0x46bca8 jumps to 0x46bdf0, past the `mov ds:0xd36cb0,
+  ebx` the other exits run.
+- **status**: open
+
+### Comments and names that misled the review (no code change)
+
+- **why**: each of these sent a reviewer the wrong way for a while.
+- **evidence / fix**:
+  - `src/gamepanels.cpp:4643` - `g_catchOverlay` is not "the debug overlay
+    flag the mode runners set": its writers are the song select's EZ2CATCH
+    BGA stepper at 0x446f32 / 0x446fd3 (step 1, `EFFECTOR_BLACK`) and the
+    title ctor's clear at 0x44ebe4. The quad it gates is the BLACK option.
+    `tex` is CatchPanel's `p_opaque.bmp`.
+  - `src/bgscript.cpp` header - `g_d36cb0` is the REVERSE vertical flip
+    (a quoted block of the reconstruction is left out of this copy)
+  - `src/catchpanelgds.cpp:35` - `g_1b2eb6c` is the CV2 flag (only
+    runCV2Mix sets it), not "non-standard cabinets".
+  - `src/resultctor.cpp:178/1020/1079` - `ResStage.songId` (+0x30) is the
+    (a quoted block of the reconstruction is left out of this copy)
+  - `src/catchupdate2.cpp` - `CatchNotify::close()` / `setLevel()` are
+    KEZPlayer slot 10 `m410230` (teardown: stops both players and every
+    entry) and slot 11 `setMasterVolume` (clamped 0..0x7f); the header's
+    "the level is handed to the player's sink" is a stop and a mute.
+  - `src/catchdirector.cpp:231ff, 300ff` - m46cfc0 / m46d0f0's `rec[2+4i]`
+    is the gds KEY pair `m46c820` writes, not a "kind"; KEY mirrors keys
+    10-14/18-22/6-9 and SP 15/16/17/23/24/25.
+  - `include/players.h` - CatchTrackList +8/+0xc (`end`/`first`) are entry
+    0's key pair.
+  - `include/backgrounds.h` - `fa4` is the 1st-format flag (set by
+    `m46b0e0`, cleared by `m46b9b0`), which also gates `update`'s draw path
+    and `update2`'s walker, not only "the judgement notice gate".
+  - `src/catchpaddle.cpp:16` - the judging hook does not fire "on each
+    change": `setF0` runs every frame for every lane, non-invert arm only.
+  - `src/judge.cpp:282` - "catch judge @0x46d790" is the lane loop inside
+    m46d360, not a function.
+- **status**: open
+
+### Question - what makes EZ2CATCH scroll at 200%?
+
+- **why**: on `playcatch_hits` the original's fruit fall at 0.3195 px/ms
+  (48 x 1.6 x 2.00 px a beat at 125 BPM) and its effector readout says
+  `x 2.00`; the 5K recording of the same song runs 250%. CatchPanel::update2
+  @0x471590 takes `g_speedPercent * 0.01 * g_1b2e708` with no ladder when
+  `g_1b2eb6c == 0`, and the only seed found is the keys director's
+  `mov ds:0x1b2e890, 0xfa` @0x4241bd. The port now defaults catch to 200%
+  from the measurement; the writer would let it cite the rule instead.
+- **evidence**: wanted - the instruction that leaves `g_speedPercent`
+  (0x1b2e890) at 200 for mode 10 (a watchpoint in the oracle DLL, or a
+  scan of every write to 0x1b2e890 / the speed index it is built from).
+- **status**: open

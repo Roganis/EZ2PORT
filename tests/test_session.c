@@ -441,6 +441,40 @@ static void test_radio_fails_at_any_stage(void)
           "and a death on stage three ends it on stage three");
 }
 
+/* EZ2CATCH keeps the original's threshold (runEz2Catch @0x4160e0): a stage
+ * 2 death after a clean stage 1 is survived - no result, no ranking (the
+ * commit raised g_1b2ea34), the mode intro, and stage 3. */
+static void test_catch_survives_a_stage_two_death(void)
+{
+    ez2_session_rules r;
+    script sc;
+    ez2_session_step log[64];
+    ez2_session_end end;
+    int n, i, ranked_after_two = 0, games = 0;
+
+    ez2_session_rules_default(&r);
+    r.game_over_round = 2;
+    r.listed_entries = 1;
+    memset(&sc, 0, sizeof sc);
+    sc.quit_at_round = -1;
+    sc.fail_from_round = 1;            /* stages 2 and 3 die */
+    sc.game_code = EZ2_GAME_STAGE_END;
+
+    n = run(&r, &sc, log, 64, &end);
+    for (i = 0; i < n && i < 64; i++) {
+        if (log[i] == EZ2_STEP_MAIN_GAME)
+            games++;
+        if (games == 2 && log[i] == EZ2_STEP_RANKING)
+            ranked_after_two = 1;
+    }
+    check(count(log, n, EZ2_STEP_MAIN_GAME) == 3 && end == EZ2_END_GAME_OVER,
+          "Catch: a stage 2 death goes on to stage 3, whose death is the "
+          "game over (`g_elemCount >= 2 && c == 1`)");
+    check(!ranked_after_two && count(log, n, EZ2_STEP_MODE_INTRO) == 1,
+          "and the survived death skips its ranking and runs the mode intro "
+          "(g_1b2ea34, catchpanelgds.cpp:659)");
+}
+
 static void test_guards(void)
 {
     ez2_session s;
@@ -515,6 +549,7 @@ int main(void)
     test_result_quit_is_not_game_over();
     test_rounds_come_from_the_rules();
     test_radio_fails_at_any_stage();
+    test_catch_survives_a_stage_two_death();
     test_guards();
     test_test_menu_releases();
 

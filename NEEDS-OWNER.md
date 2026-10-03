@@ -145,6 +145,11 @@ if FIX TARGETBAR by code is wanted, or HARD by some other gesture.
   death still plays to the last note and goes on, as measured. The bytes'
   `g_elemCount >= 2` at 0x417702 had been read as a 0-based round; the
   cabinet says otherwise.
+  **EXCEPT EZ2CATCH** (you, 2026-10-03, after CATCH-REVIEW.md): it keeps
+  the original runner's rule - runEz2Catch @0x4160e0 ends the credit on a
+  stage 2 death only if stage 1 also died, otherwise it goes through the
+  mode intro to stage 3, and only a stage 3 death is the game over
+  (`game_over_round = 2` for that mode alone, main.c).
 * **M. CV2Mix's scroll speed** - closed 2026-09-28 without a guess. There is
   no in-game option panel to build: the "option table" is forty words the
   song select publishes and each player copies at the stage's start, and

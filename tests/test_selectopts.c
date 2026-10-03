@@ -70,6 +70,41 @@ static void test_scratch_rings(void)
           "the fader wraps at 4 (0x43b46e)");
 }
 
+/* inputEZ2Catch @0x43a150 - the cabinet showed EZ2CATCH the keys pages
+ * (RANDOM / 3S RB / AUTO SP "not available") over its own panel. */
+static void test_catch(void)
+{
+    const ez2_mode m = EZ2_MODE_CATCH;
+    int v = 0, seen[4], i;
+
+    check(ez2_select_fx_row(m, 1, 2) == EZ2_OPTROW_ORDER &&
+          ez2_select_fx_row(m, 1, 3) == EZ2_OPTROW_CATCHER &&
+          ez2_select_fx_row(m, 1, 4) == EZ2_OPTROW_CATCHSKIN,
+          "EZ2Catch page one: arrangement, CATCHER (g_37dceb0), NOTE SKIN "
+          "(g_37dceac) - no keys-mode note skin, no auto assist");
+    check(ez2_select_fx_row(m, 2, 2) == EZ2_OPTROW_FADER &&
+          ez2_select_fx_row(m, 2, 3) == EZ2_OPTROW_TURN &&
+          ez2_select_fx_row(m, 2, 4) == EZ2_OPTROW_CATCH4D,
+          "page two: fader, turntable reverse (g_37dceb4), 4D (g_1b2ef60)");
+    check(ez2_select_cell_row(m, 1, 5) == EZ2_OPTROW_CATCHER &&
+          ez2_select_cell_row(m, 1, 6) == EZ2_OPTROW_CATCHSKIN &&
+          ez2_select_cell_row(m, 2, 5) == EZ2_OPTROW_TURN &&
+          ez2_select_cell_row(m, 2, 6) == EZ2_OPTROW_CATCH4D,
+          "and the cells show them: f_bfe18 / f_bfdf0, f_bfe34 / f_bfe3c");
+    check(ez2_select_opt_next(m, EZ2_OPTROW_CATCHER, 6) == 0 &&
+          ez2_select_opt_next(m, EZ2_OPTROW_CATCHSKIN, 9) == 0 &&
+          ez2_select_opt_next(m, EZ2_OPTROW_TURN, 1) == 0 &&
+          ez2_select_opt_next(m, EZ2_OPTROW_CATCH4D, 1) == 0,
+          "seven catchers, ten skins, two each of turn and 4D");
+    for (i = 0; i < 4; i++) {
+        v = ez2_select_opt_next(m, EZ2_OPTROW_ORDER, v);
+        seen[i] = v;
+    }
+    check(seen[0] == EZ2_OPT_RANDOM && seen[1] == EZ2_OPT_SRANDOM &&
+          seen[2] == EZ2_OPT_MIRROR && seen[3] == EZ2_OPT_NONE,
+          "its arrangement ring is OFF, RANDOM, SRANDOM, MIRROR (@0x43a8f3)");
+}
+
 static void test_keys_modes_unchanged(void)
 {
     check(ez2_select_fx_row(EZ2_MODE_5KEY, 1, 2) == EZ2_OPTROW_ORDER &&
@@ -126,6 +161,7 @@ int main(void)
 {
     test_scratch_keys();
     test_scratch_rings();
+    test_catch();
     test_keys_modes_unchanged();
     test_fx3_hold();
     test_cv2_tick();

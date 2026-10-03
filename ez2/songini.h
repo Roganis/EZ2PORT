@@ -72,6 +72,11 @@ typedef struct ez2_song_ini {
     float gauge_miss;
     float gauge_fail;
 
+    /* [RaceMode], EZ2Catch only: its first value (`Enable`), read
+     * positionally by loadGds @0x46d8d0 into f330 and g_1b2ebac. 0 when
+     * absent. Only two CV2 charts ship it - see ez2_score.race. */
+    int   race_mode;
+
     int   had_general;        /* which sections were actually present */
     int   had_judgment;
     int   had_gauge;
