@@ -21,6 +21,11 @@ typedef struct ez2_scene ez2_scene;
 /* `spec` is a project file or a preset name; w x h is the render size.
  * 0 when there is no library or the scene does not open (logged). */
 ez2_scene *ez2_scene_open(const char *spec, int w, int h);
+/* The rate the scene's screen draws at, frames a second: its budget is half
+ * a frame of it (open assumes the display's refresh - the play screen's;
+ * the menus are paced to the game's 60 whatever the display). An
+ * EZ2_SCENE_BUDGET_MS setting stays. */
+void ez2_scene_set_rate(ez2_scene *s, double hz);
 void       ez2_scene_close(ez2_scene *s);
 
 /* Render at `clock` and draw the picture over the canvas rect x,y,w,h

@@ -1110,6 +1110,9 @@ menu_scene *menu_scene_open(const struct ez2_screen_spec *spec, const char *role
         ez2_screen_scene_file(spec, role, path, sizeof path)) {
         ezGetCanvas(&cw, &ch);
         sc = ez2_scene_open(path, cw * 2, ch * 2);
+        /* a menu draws the game's 60 frames a second, whatever the
+         * display's refresh (frame_pace): its budget is half of one */
+        ez2_scene_set_rate(sc, 60.0);
     }
     if (rec && rec[0]) {
         if (!sc)
