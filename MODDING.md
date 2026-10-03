@@ -644,8 +644,9 @@ the 3D** (the 2D field and BGA under 3D notes) and the camera has a
 **lens shift** (a highway straight up a column off the screen's middle).
 EZ2SKIN's kit "3D note field" (crates/ez_game/src/field3d.rs) builds the
 lot - straight lanes flat on the screen as the classic field, and the panel
-(bed, console, key caps, score plaques, gauge tube) in 3D in place of the
-field's art; nuit-de-lune's 5KeyMix plays it as
+(bed, console, key caps, score plaques, gauge tube), the combo (3D numbers,
+`MeshSource::Number`) and the judgement words (landing whole, breaking up)
+in 3D in place of the game's art; nuit-de-lune's 5KeyMix plays it as
 `scenes/lune-play-3d.ez2pack` (note style 0; the classic styles keep the 2D
 field and its art).
 
