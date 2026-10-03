@@ -922,6 +922,15 @@ int  flow_run(const char *root, const char *mode_name, int stage, int after,
               const char *point, int frame_limit, const char *shot);
 int  flow_overlay_begin(const char *root, const char *mode_name, int stage, const char *point);
 void flow_new_credit(void);
+/* A theme's skip of a game screen, or 0 (MODDING.md 5.2 R1): the caller
+ * then does not run that screen and takes what it would have decided from
+ * the skip (`mode`, `name_rule`). Never in faithful mode. */
+struct ez2_flow_insert;
+const struct ez2_flow_insert *flow_skip(const char *mode_name, int stage, const char *point);
+/* A step's variant - "select.difficulty" -> "none" - or 0 for the original
+ * (MODDING.md 5.2 R2); flow_variant_is compares, ignoring case. */
+const char *flow_variant(const char *key);
+int flow_variant_is(const char *key, const char *value);
 /* Forget the loaded flow (screens/flow.ini and the themes' copies), so the
  * next credit reads it again - after the theme list changed. */
 void flow_reload(void);
@@ -1033,6 +1042,8 @@ void run_video_page(void);
 int run_test_menu(const char *root, const char *exe, const ez2_keyconf *kc, int frame_limit, const char *shot);
 int run_title(const char *root, const char *exe, const char *shot, int auto_go, int fast);
 int run_mode_select(const char *root, char *mode_out, size_t mode_n, const char *shot, int auto_go);
+/* A mode two seated players may play (the mode select's two-player graph). */
+int mode_seats_two(int m);
 int any_play_key(const EzInputEvent *ev);
 int run_total_result(const char *root, const char *mode_name, const char *channel, int channel_level, const StageRec *st, int n, long total, int frame_limit, const char *shot);
 int run_game_over(const char *root, const char *mode_name, int frame_limit, const char *shot);

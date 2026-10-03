@@ -1355,6 +1355,21 @@ void mode_scene_warm_words(ez2_scene *sc, int m)
 }
 
 
+/* The two-player graph's page ranges (run_mode_select's own comment says
+ * why they are not the one-player graph's). */
+static const int kPageLo2[4] = { 0, 2, 6, 11 };
+static const int kPageHi2[4] = { 2, 3, 7, 11 };
+
+int mode_seats_two(int m)
+{
+    int p;
+
+    for (p = 0; p < 4; p++)
+        if (m >= kPageLo2[p] && m <= kPageHi2[p])
+            return 1;
+    return 0;
+}
+
 int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                            const char *shot, int auto_go)
 {
@@ -1439,8 +1454,8 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
      * code, so a duo session could reach Catch, which is 1P-only, and
      * the CV2 special page.) */
     static const int kPageSeed2[4] = { 0, 2, 6, 11 };
-    static const int kPageLo2[4]   = { 0, 2, 6, 11 };
-    static const int kPageHi2[4]   = { 2, 3, 7, 11 };
+    /* kPageLo2 / kPageHi2: the two-player graph's ranges, at file scope
+       for mode_seats_two */
     const int *pgSeed, *pgLo, *pgHi;
     int npages;
     /* WHO MAY JOIN, AND WHERE (the owner, 2026-10-01): player two joins
@@ -1448,10 +1463,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
      * two-player graph's ranges above - and stays on it. The original lets
      * a START join on any mode and throws the cursor back to 5KeyMix
      * (modeselectupdate2.cpp:163-183); faithful mode keeps that. */
-#define MODE_SEATS_TWO(m) (((m) >= kPageLo2[0] && (m) <= kPageHi2[0]) || \
-                           ((m) >= kPageLo2[1] && (m) <= kPageHi2[1]) || \
-                           ((m) >= kPageLo2[2] && (m) <= kPageHi2[2]) || \
-                           ((m) >= kPageLo2[3] && (m) <= kPageHi2[3]))
+#define MODE_SEATS_TWO(m) mode_seats_two(m)
 #define JOIN_HERE(m) (ez2_faithful() ? (m) <= 6 : MODE_SEATS_TWO(m))
     /* WHERE THE PLATES GO, from ModeSelectDirector::update @0x4491b0
      * (matched, ../../src/modeselectupdate.cpp). The basic, casual and
