@@ -643,8 +643,11 @@ lane; `<stream> lane N` keeps one lane's copies. Plates may sit **behind
 the 3D** (the 2D field and BGA under 3D notes) and the camera has a
 **lens shift** (a highway straight up a column off the screen's middle).
 EZ2SKIN's kit "3D note field" (crates/ez_game/src/field3d.rs) builds the
-lot; nuit-de-lune's 5KeyMix plays it as `scenes/lune-play-3d.ez2pack`
-(note style 0; the classic styles keep the 2D field).
+lot - straight lanes flat on the screen as the classic field, and the panel
+(bed, console, key caps, score plaques, gauge tube) in 3D in place of the
+field's art; nuit-de-lune's 5KeyMix plays it as
+`scenes/lune-play-3d.ez2pack` (note style 0; the classic styles keep the 2D
+field and its art).
 
 ### 2.10 The way between screens   [LANDED 2026-10-01 - tools/ez2play/transition.c, EZ2SKIN]
 
