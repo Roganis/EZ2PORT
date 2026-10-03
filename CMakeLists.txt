@@ -326,6 +326,7 @@ function(ez2_dropin_target)
                ${CMAKE_CURRENT_SOURCE_DIR}/screens/modeselect.ini
                ${CMAKE_CURRENT_SOURCE_DIR}/screens/select.ini
                ${CMAKE_CURRENT_SOURCE_DIR}/screens/result.ini
+               ${CMAKE_CURRENT_SOURCE_DIR}/screens/totalresult.ini
                ${CMAKE_CURRENT_SOURCE_DIR}/screens/ranking.ini
                ${CMAKE_CURRENT_SOURCE_DIR}/screens/testmenu.ini
                ${CMAKE_CURRENT_SOURCE_DIR}/screens/flow.ini
