@@ -930,6 +930,7 @@ void        scene_warm_theme(void);
 int         screen_has_skin(const char *file);
 int         screen_paced_out(const char *file);
 void        mode_scene_warm_words(ez2_scene *sc, int m);
+void        scene_mode_words(ez2_scene *sc, int m);
 /* A SKIN (SKIN-EDITOR-ROADMAP.md A1): _skin_open opens the spec's
  * [scene.skin] when there is one (and settings allow scenes), else its
  * [scene.background] as menu_scene_open does. menu_skin_draw draws a skin

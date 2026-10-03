@@ -1127,6 +1127,23 @@ static void mode_scene_shown(ez2_scene *sc, int m, int page)
     ez2_scene_word(sc, "tab", tab_word(page >= 0 && page < 5 ? page : 0));
 }
 
+/* The mode's own words on a screen that is not the mode select's (the clip
+ * screens, the ranking): {mode.name} (.a .b) and the `{mode}` text, the
+ * game's name of the mode. */
+void scene_mode_words(ez2_scene *sc, int m)
+{
+    char words[96];
+    const char *a, *b;
+
+    if (!sc || m < 0 || m > EZ2_MODE_CV2)
+        return;
+    mode_words(m, words, sizeof words, &a, &b);
+    ez2_scene_word(sc, "mode.name", words);
+    ez2_scene_word(sc, "mode.name.a", a);
+    ez2_scene_word(sc, "mode.name.b", b);
+    ez2_scene_text(sc, EZS_TEXT_MODE, words);
+}
+
 void mode_scene_warm_words(ez2_scene *sc, int m)
 {
     /* the one-player graph's first tab holding m */
