@@ -156,6 +156,22 @@ int main(void)
         check(white > 0 && red > 0, "glow: white ink with red round it");
         free(px);
     }
+    /* the alpha render (a scene's): the halo fades out in alpha, never into
+     * an opaque dark pixel, and the letters stay solid white */
+    px = ez2_textspec_render_alpha("system/Demo/glow.abm", 2, &w, &h, &lw, &lh);
+    check(px != 0 && w == 128, "glow alpha: rendered at scale 2");
+    if (px) {
+        int k, faint = 0, dark = 0, white = 0;
+        for (k = 0; k < w * h; k++) {
+            const unsigned char *o = px + k * 4;
+            if (o[3] > 0 && o[3] < 128) faint++;
+            if (o[3] > 0 && o[0] < 60 && o[1] < 60 && o[2] < 60) dark++;
+            if (o[3] == 255 && o[0] > 200 && o[1] > 200 && o[2] > 200) white++;
+        }
+        check(faint > 0 && dark == 0 && white > 0,
+              "glow alpha: the halo fades in alpha, no black, the ink solid");
+        free(px);
+    }
 
     /* A THEME'S COPY restyles a plate the default has, never its words. */
     {

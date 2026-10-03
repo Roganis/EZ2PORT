@@ -1119,7 +1119,19 @@ static void halo_from(const unsigned char *gray, unsigned char *out, int W, int 
     free(a); free(b);
 }
 
-unsigned char *ez2_textspec_render(const char *rel, int scale,
+/* One layer `a` (0..255) of `rgb` OVER a premultiplied pixel - the alpha
+ * render's compositing; the keyed render takes the brighter channel. */
+static void over_px(unsigned char *o, unsigned rgb, unsigned a)
+{
+    unsigned k = 255 - a;
+
+    o[0] = (unsigned char)((((rgb >> 16) & 0xff) * a + o[0] * k + 127) / 255);
+    o[1] = (unsigned char)((((rgb >> 8) & 0xff) * a + o[1] * k + 127) / 255);
+    o[2] = (unsigned char)(((rgb & 0xff) * a + o[2] * k + 127) / 255);
+    o[3] = (unsigned char)((255 * a + o[3] * k + 127) / 255);
+}
+
+static unsigned char *render_entry(const char *rel, int scale, int soft,
                                    int *w, int *h, int *lw, int *lh)
 {
     Entry *e, *plate;
@@ -1137,6 +1149,8 @@ unsigned char *ez2_textspec_render(const char *rel, int scale,
     if (scale < 1) scale = 1;
     if (scale > 8) scale = 8;
     mask = e->mask_of >= 0;
+    if (mask)
+        soft = 0;                       /* a mask twin is white either way */
     plate = mask ? &g_entries[e->mask_of] : e;
     W = e->w * scale; H = e->h * scale;
     px = (size_t)W * (size_t)H;
@@ -1177,6 +1191,7 @@ unsigned char *ez2_textspec_render(const char *rel, int scale,
                     unsigned char *o = rgba + k * 4;
                     unsigned cr, cg, cb;
                     if (!v) continue;
+                    if (soft) { over_px(o, r->glow, v); continue; }
                     cr = ((r->glow >> 16) & 0xff) * v / 255;
                     cg = ((r->glow >> 8) & 0xff) * v / 255;
                     cb = (r->glow & 0xff) * v / 255;
@@ -1192,7 +1207,9 @@ unsigned char *ez2_textspec_render(const char *rel, int scale,
             unsigned v = gray[k * 3];
             unsigned char *o = rgba + k * 4;
             if (!v) continue;
-            if (mask) {
+            if (soft) {
+                over_px(o, r->rgb, v);
+            } else if (mask) {
                 unsigned keep = 255 - v;
                 if (keep < o[0]) o[0] = o[1] = o[2] = (unsigned char)keep;
             } else {
@@ -1207,9 +1224,35 @@ unsigned char *ez2_textspec_render(const char *rel, int scale,
         }
     }
     free(gray);
+    /* the alpha render built premultiplied; it hands out straight alpha */
+    if (soft) {
+        size_t k;
+        for (k = 0; k < px; k++) {
+            unsigned char *o = rgba + k * 4;
+            unsigned a = o[3], c;
+            int ch;
+            if (!a) continue;
+            for (ch = 0; ch < 3; ch++) {
+                c = (o[ch] * 255u + a / 2) / a;
+                o[ch] = (unsigned char)(c > 255 ? 255 : c);
+            }
+        }
+    }
     if (w) *w = W;
     if (h) *h = H;
     if (lw) *lw = e->w;
     if (lh) *lh = e->h;
     return rgba;
+}
+
+unsigned char *ez2_textspec_render(const char *rel, int scale,
+                                   int *w, int *h, int *lw, int *lh)
+{
+    return render_entry(rel, scale, 0, w, h, lw, lh);
+}
+
+unsigned char *ez2_textspec_render_alpha(const char *rel, int scale,
+                                         int *w, int *h, int *lw, int *lh)
+{
+    return render_entry(rel, scale, 1, w, h, lw, lh);
 }

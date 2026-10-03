@@ -72,6 +72,8 @@ struct EzTexture {
     float      ox, oy;         /* a theme's standing offset (ezTextureSetOffset) */
     int        anchor;         /* a theme's widescreen anchor + 1; 0 = the draw's own */
     char       file[1024];     /* the file that answered, for the hot reload */
+    char       text[160];      /* a native-text plate: its manifest key
+                                * (ezTextureTextPixels); empty otherwise */
 };
 
 /* One texture stage's state, exactly the fields m408130 writes. */
@@ -1828,6 +1830,7 @@ static int texture_reload(void *handle)
     t->u0 = n->u0; t->v0 = n->v0; t->u1 = n->u1; t->v1 = n->v1;
     t->w = n->w; t->h = n->h;
     t->smooth = n->smooth; t->wrap = n->wrap;
+    SDL_strlcpy(t->text, n->text, sizeof t->text);
     SDL_strlcpy(t->file, g_last_file, sizeof t->file);
     free(n);                            /* its GL id now lives in t */
     if (old_id)
@@ -1926,7 +1929,10 @@ static EzTexture *texture_load_inner(const char *path)
                 if (rgba) {
                     t = texture_from_rgba_ex(rgba, tw, th, lw, lh, 1);
                     free(rgba);
-                    if (t) return t;
+                    if (t) {
+                        SDL_strlcpy(t->text, rel, sizeof t->text);
+                        return t;
+                    }
                 }
             }
         }
@@ -1967,7 +1973,11 @@ static EzTexture *texture_load_inner(const char *path)
                          scale, rel);
                 if ((c = text_cache_get(key)) != 0) {
                     t = texture_from_rgba_ex(c->rgba, c->w, c->h, c->lw, c->lh, 1);
-                    if (t) { fclose(f); return t; }
+                    if (t) {
+                        SDL_strlcpy(t->text, rel, sizeof t->text);
+                        fclose(f);
+                        return t;
+                    }
                 }
                 rgba = ez2_textspec_render(rel, scale, &tw, &th, &lw, &lh);
                 if (trace_textures())
@@ -1976,7 +1986,11 @@ static EzTexture *texture_load_inner(const char *path)
                     text_cache_put(key, rgba, tw, th, lw, lh);
                     t = texture_from_rgba_ex(rgba, tw, th, lw, lh, 1);
                     free(rgba);
-                    if (t) { fclose(f); return t; }
+                    if (t) {
+                        SDL_strlcpy(t->text, rel, sizeof t->text);
+                        fclose(f);
+                        return t;
+                    }
                 }
             }
         }
@@ -2183,6 +2197,18 @@ unsigned char *ezTexturePixels(const EzTexture *t, int *w, int *h)
         if (h) *h = ch;
     }
     return out;
+}
+
+unsigned char *ezTextureTextPixels(const EzTexture *t, int *w, int *h)
+{
+    int scale, lw, lh;
+
+    if (w) *w = 0;
+    if (h) *h = 0;
+    if (!t || t->parent || !t->text[0] || t->w <= 0)
+        return 0;
+    scale = t->tex_w / t->w;           /* the scale the plate was uploaded at */
+    return ez2_textspec_render_alpha(t->text, scale < 1 ? 1 : scale, w, h, &lw, &lh);
 }
 
 void ezTextureGLSize(const EzTexture *t, int *w, int *h)

@@ -338,6 +338,12 @@ unsigned int ezTextureGL(const EzTexture *t);
  * failure. The skin importer's (SKIN-EDITOR-ROADMAP.md C): a skin carries
  * exactly the art the port would draw. */
 unsigned char *ezTexturePixels(const EzTexture *t, int *w, int *h);
+/* NEW - a native-text plate's pixels (ez2/textspec.h) with REAL alpha, at
+ * the size ezTexturePixels gives: the halo and the letters' edges fade out
+ * instead of into the black the game's keyed plates carry. For a scene,
+ * which draws the plate over its own art. 0 when `t` is not a native-text
+ * plate (a plate over its base art is not one) - ezTexturePixels then. */
+unsigned char *ezTextureTextPixels(const EzTexture *t, int *w, int *h);
 /* NEW - the size of the GL texture ezTextureGL names, in pixels (an HD
  * pack's is more than the logical ezTextureSize; an atlas piece gives its
  * sheet's). */

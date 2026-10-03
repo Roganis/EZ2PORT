@@ -113,6 +113,14 @@ unsigned char *ez2_textspec_render_over(const char *rel,
 unsigned char *ez2_textspec_render(const char *rel, int scale,
                                    int *w, int *h, int *lw, int *lh);
 
+/* The same plate with REAL alpha: straight RGBA, the halo and the letters'
+ * edges fading out in alpha rather than into black, the runs composed one
+ * over another. For a scene (scene/scenehost.c), which draws a plate over
+ * its own art - the keyed render's black would show there as a box round
+ * every glowing title. A mask twin renders as ez2_textspec_render does. */
+unsigned char *ez2_textspec_render_alpha(const char *rel, int scale,
+                                         int *w, int *h, int *lw, int *lh);
+
 /* The languages `dir` offers: the `<lang>` of every `strings.<lang>.ini`
  * in it, sorted, up to `max` codes of `stride` bytes each. Returns how
  * many. The test menu's LANGUAGE row is built from this. */
