@@ -627,6 +627,19 @@ static void title_start(EzSound *bgm, EzSound *snd_start)
         ezSoundPlay(snd_start, 0);
 }
 
+/* Whether a START from the other side is too late to join: once the
+ * classic corridor (the outro) has run - or, with a skin drawing the title
+ * and no corridor to wait on, once the way out is done. */
+static int title_handed(int go, int frames, int go_frame, ez2_bga_clip *outro_wait,
+                        int skinned, const Fade *fd)
+{
+    if (!go)
+        return 0;
+    if (outro_wait)
+        return frames - go_frame >= ez2_bga_clip_frames(outro_wait);
+    return skinned ? fade_gone((Fade *)fd, frames) : 1;
+}
+
 int run_title(const char *root, const char *exe, const char *shot,
                      int auto_go, int fast)
 {
@@ -789,6 +802,10 @@ int run_title(const char *root, const char *exe, const char *shot,
        six), so it fades itself out and wants no fade of ours over it. */
     outro = screen_clip_open(spec, root, 0, "outro",
                              "system\\title\\Title_Outro\\Intro.str", 0);
+    /* A skin draws the title without the corridor: START leaves at once,
+     * on the theme's way out, with nothing to wait for. */
+    ez2_bga_clip *outro_wait = menu_scene_is_skin(msc) ? 0 : outro;
+    int skinned_title = menu_scene_is_skin(msc);
     bgm = screen_sound_open(spec, root, 0, "bgm", "system\\title\\Title.wav");
     /* THE START SOUND. m44e680 @0x44e680 (TitleDirector::m44e680, matched -
        src/titleseat.cpp) is what a START press reaches, and after it seats
@@ -823,8 +840,8 @@ int run_title(const char *root, const char *exe, const char *shot,
         if (g_credit.have > 0 && ++coin_frames == 1)
             ez2_lights_title_restart();
         lights_frame(EZ2_LIGHTS_TITLE, 0);
-        if (go && outro && ez2_bga_clip_frames(outro) > 0) {
-            int n = ez2_bga_clip_frames(outro);
+        if (go && outro_wait && ez2_bga_clip_frames(outro_wait) > 0) {
+            int n = ez2_bga_clip_frames(outro_wait);
 
             /* (with a theme's longer way out, the last pose is held until
                the transition is done - the theme's pace) */
@@ -853,7 +870,7 @@ int run_title(const char *root, const char *exe, const char *shot,
             title_start(bgm, snd_start);
             snd_bgm_after   = bgm ? ezSoundPlaying(bgm) : -1;
             snd_start_after = snd_start ? ezSoundPlaying(snd_start) : -1;
-            if (!outro)
+            if (!outro_wait)
                 fade_leave(&fd, frames);
         }
 
@@ -872,8 +889,8 @@ int run_title(const char *root, const char *exe, const char *shot,
                  * the first starts the game, one from the other side
                  * during the outro joins (the arm below) */
                 DeckHints dh;
-                int side, handed = go && (!outro ||
-                                          frames - go_frame >= ez2_bga_clip_frames(outro));
+                int side, handed = title_handed(go, frames, go_frame, outro_wait,
+                                                skinned_title, &fd);
 
                 deck_hints_clear(&dh);
                 for (side = 0; side < 2; side++)
@@ -1030,9 +1047,8 @@ title_skinned:
                 (ev[k].channel == EZ_IN_START ||
                  ev[k].channel == EZ_IN_P2_START)) {
                 int side = ev[k].channel == EZ_IN_P2_START;
-                int handed = go && (!outro ||
-                                    frames - go_frame >=
-                                        ez2_bga_clip_frames(outro));
+                int handed = title_handed(go, frames, go_frame, outro_wait,
+                                          skinned_title, &fd);
 
                 if (g_credit.have == 0 || frames < 20 || seat[side] ||
                     handed || !ez2_credit_consume(&g_credit))
@@ -1045,7 +1061,7 @@ title_skinned:
                     go_frame = frames;
                     snd_bgm_after   = bgm ? ezSoundPlaying(bgm) : -1;
                     snd_start_after = snd_start ? ezSoundPlaying(snd_start) : -1;
-                    if (!outro)
+                    if (!outro_wait)
                         fade_leave(&fd, frames);
                 } else {
                     g_p2_join = 1;

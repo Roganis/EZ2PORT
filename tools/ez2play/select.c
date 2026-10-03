@@ -2764,6 +2764,8 @@ static void select_scene_feed(menu_scene *m, SelectState *st, const ez2_songdb *
     menu_scene_signal(m, EZS_SIG_TIER, (float)st->tier);
     menu_scene_signal(m, EZS_SIG_CATEGORY, (float)st->cat);
     menu_scene_signal(m, EZS_SIG_OPTION_PAGE, (float)st->opt_page);
+    menu_scene_signal(m, EZS_SIG_OPTION_PAGES,
+                      ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY ? 1.0f : 2.0f);
     menu_scene_signal(m, EZS_SIG_STYLE, (float)g_mix_style);
     menu_scene_signal(m, EZS_SIG_RANK_SHOWN, st->rank_on ? 1.0f : 0.0f);
     menu_scene_signal(m, EZS_SIG_STAGE, (float)stage);
@@ -2925,6 +2927,12 @@ static void select_scene_feed(menu_scene *m, SelectState *st, const ez2_songdb *
             items[k].value[2] = k == st->tier ? 1.0f : 0.0f;
         }
         ez2_scene_list(s, "Tiers", items, 4);
+        {
+            static const char *const kTierWord[4] = { "NM", "HD", "SHD", "EX" };
+
+            for (k = 0; k < 4; k++)
+                ez2_scene_item_word(s, "Tiers", k, "name", kTierWord[k]);
+        }
     }
     if (ez2_scene_wants_list(s, "Ranking")) {
         EzsItem items[5];

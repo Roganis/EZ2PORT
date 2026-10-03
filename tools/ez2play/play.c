@@ -4485,6 +4485,15 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             ez2_scene_signal(scene, EZS_SIG_STAGE_STATE,
                              stage_failed ? 2.0f : now > end_ms ? 1.0f : 0.0f);
             ez2_scene_signal(scene, EZS_SIG_SPEED, (float)live_pct);
+            /* the effector panel, which a skin draws itself: up while its
+             * chart runs (the stage's start, each action replays it) or
+             * START holds it */
+            ez2_scene_signal(scene, EZS_SIG_EFFECTOR,
+                             start_held[0] || (fx.main && fx.frame < ez2_bga_clip_frames(fx.main))
+                                 ? 1.0f : 0.0f);
+            ez2_scene_signal(scene, EZS_SIG_EFFECTOR_HELD, start_held[0] ? 1.0f : 0.0f);
+            ez2_scene_signal(scene, EZS_SIG_BASS_BOOST, fx.bass_on ? 1.0f : 0.0f);
+            ez2_scene_signal(scene, EZS_SIG_TREBLE_BOOST, fx.treble_on ? 1.0f : 0.0f);
             ez2_scene_signal(scene, EZS_SIG_NOTE_ORDER, (float)po[0].order);
             ez2_scene_signal(scene, EZS_SIG_NOTE_SKIN, (float)po[0].note_style);
             ez2_scene_signal(scene, EZS_SIG_NOTE_STYLE, (float)po[0].note_style);

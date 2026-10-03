@@ -33,7 +33,7 @@ static void *lib_sym(void *h, const char *n)    { return dlsym(h, n); }
 #define REC_LANES   40
 #define REC_MEASURES 64
 #define REC_WORDS   192     /* named words (set_word): the mode select alone sends ~80 */
-#define REC_LISTS   4       /* lists a frame */
+#define REC_LISTS   8       /* lists a frame (the song select sends five) */
 #define REC_ITEMS   64      /* entries a list */
 #define REC_IWORDS  6       /* words an entry */
 
