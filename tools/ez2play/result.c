@@ -776,6 +776,41 @@ int run_result(const PlayResult *r, const char *player,
                 menu_scene_deck(msc, &dh);
             }
         }
+        /* THE SCREEN'S TICKS, before either face draws: a skinned frame
+         * jumps past the classic drawing, and it once jumped past these too -
+         * no Rank voice, and NextStage never played, so `next_pending` held
+         * the hand-over above shut and a themed result sat in its way out
+         * for ever (the owner, 2026-10-03). */
+        if (sting && !played_sting && frames >= 155) {
+            ezSoundPlay(sting, 0);
+            played_sting = 1;
+        }
+        /* Tick 0xaa: the bonus is paid into the score on screen, once. */
+        if (cv2 && cv2_grade > 0 && cv2_bonus > 0 && !paid_bonus &&
+            frames >= 170) {
+            paid_bonus = 1;
+            result_set_number(readout, root_for_result, 35,
+                              r->sc.score + cv2_bonus, fbig);
+            if (snd_bonus) {
+                ezSoundStop(snd_bonus);
+                ezSoundPlay(snd_bonus, 0);
+            }
+            printf("result: cv2 grade %d, bonus paid at tick %d\n",
+                   cv2_grade, frames);
+        }
+        if (next_pending && !(sting && ezSoundPlaying(sting))) {
+            if (snd_next)
+                ezSoundPlay(snd_next, 0);
+            next_pending = 0;
+        }
+        /* BattleMessage, when the winner banner reaches its frame 0x19 (case
+         * 4's `if (m_110c.f8 == 0x19)`; the banner is drawn below). */
+        if (banner && battle_from >= 0 && !played_battle &&
+            frames - battle_from >= 0x19) {
+            played_battle = 1;
+            if (snd_battle)
+                ezSoundPlay(snd_battle, 0);
+        }
         ezBeginFrame();
         fill_screen(0xff101018);
         if (menu_skin_draw(msc))
@@ -853,8 +888,7 @@ int run_result(const PlayResult *r, const char *player,
             ez2_bga_clip_draw(allcombo2, frames % n);
         }
         /* THE WINNER BANNER, from phase 4 on and over everything but the
-         * option strip and the stage plate. BattleMessage fires when the
-         * clip reaches frame 0x19 (case 4's `if (m_110c.f8 == 0x19)`). */
+         * option strip and the stage plate (its voice is above). */
         if (banner && battle_from >= 0 && ez2_bga_clip_frames(banner) > 0) {
             int n = ez2_bga_clip_frames(banner);
             int bf = frames - battle_from;
@@ -867,37 +901,10 @@ int run_result(const PlayResult *r, const char *player,
              * the end of the screen. */
             if (bf <= n)
                 ez2_bga_clip_draw(banner, bf < n ? bf : n - 1);
-            if (!played_battle && bf >= 0x19) {
-                played_battle = 1;
-                if (snd_battle)
-                    ezSoundPlay(snd_battle, 0);
-            }
         }
         if (stageplate && ez2_bga_clip_frames(stageplate) > 0) {
             int n = ez2_bga_clip_frames(stageplate);
             ez2_bga_clip_draw(stageplate, frames < n ? frames : n - 1);
-        }
-        if (sting && !played_sting && frames >= 155) {
-            ezSoundPlay(sting, 0);
-            played_sting = 1;
-        }
-        /* Tick 0xaa: the bonus is paid into the score on screen, once. */
-        if (cv2 && cv2_grade > 0 && cv2_bonus > 0 && !paid_bonus &&
-            frames >= 170) {
-            paid_bonus = 1;
-            result_set_number(readout, root_for_result, 35,
-                              r->sc.score + cv2_bonus, fbig);
-            if (snd_bonus) {
-                ezSoundStop(snd_bonus);
-                ezSoundPlay(snd_bonus, 0);
-            }
-            printf("result: cv2 grade %d, bonus paid at tick %d\n",
-                   cv2_grade, frames);
-        }
-        if (next_pending && !(sting && ezSoundPlaying(sting))) {
-            if (snd_next)
-                ezSoundPlay(snd_next, 0);
-            next_pending = 0;
         }
         ezSetTextScale(g_font_ok ? 1 : 2);
         if (rounds > 0 && !stageplate) {
