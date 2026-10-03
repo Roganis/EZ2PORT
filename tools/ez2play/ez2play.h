@@ -946,6 +946,9 @@ void        scene_credit_feed(struct ez2_scene *s, int *coins_seen);
 int         skin_export(const char *root, const char *mode_name, const char *screen,
                         const char *outdir);
 menu_scene *menu_skin_open(const struct ez2_screen_spec *spec);
+menu_scene *menu_skin_open_role(const struct ez2_screen_spec *spec, const char *role);
+menu_scene *menu_skin_open_file(const char *file, const char *role);
+menu_scene *channel_skin_open(const char *mode_name);
 int         menu_skin_draw(menu_scene *m);
 int         menu_scene_is_skin(const menu_scene *m);
 /* A skin's picture slot fed from a movie role (`movie.bg`): its frame at

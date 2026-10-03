@@ -255,6 +255,8 @@ int run_eyecatch(const char *root, const char *mode_name,
     const char *fam = radio_family(ez2_mode_from_name(mode_name));
     char rel[300];
     EzTexture *pic = 0, *mask = 0, *plate = 0;
+    EzTexture *disc = 0, *info = 0, *tag = 0;
+    menu_scene *msc = 0;
     int level, frames = 0, in;
 
     (void)root;
@@ -268,14 +270,50 @@ int run_eyecatch(const char *root, const char *mode_name,
              stage_no);
     plate = ezTextureLoad(rel);
 
+    /* A theme's channel select skin draws its eyecatch page too (Menu page
+     * 2): the channel's eyecatch, disc, panel and tag, and the stage. */
+    msc = channel_skin_open(mode_name);
+    if (msc) {
+        snprintf(rel, sizeof rel, "system\\Channel_Disc\\%s\\%s.bmp", fam, channel);
+        disc = ezTextureLoad(rel);
+        snprintf(rel, sizeof rel, "system\\Channel_info\\%s\\%s.bmp", fam, channel);
+        info = ezTextureLoad(rel);
+        snprintf(rel, sizeof rel, "system\\Channel_Tag\\%s\\%s.bmp", fam, channel);
+        tag = ezTextureLoad(rel);
+    }
+
     level = 1;                                  /* f_bfdb8 = 1 at phase 7's end */
     /* 26 ticks of fade-in, or a theme's way between screens' (transition.c) */
     in = transition_frames(0, 26);
     for (frames = 0; frames < in + 60 + 1 && ezPlatformPump(); frames++) {
         if (frame_limit >= 0 && frames >= frame_limit)
             break;
+        if (msc) {
+            ez2_scene *s = menu_scene_raw(msc);
+            DeckHints dh;
+
+            menu_scene_signal(msc, EZS_SIG_MENU_PAGE, 2.0f);
+            menu_scene_signal(msc, EZS_SIG_STAGE, (float)stage_no);
+            menu_scene_signal(msc, EZS_SIG_MODE, (float)ez2_mode_from_name(mode_name));
+            menu_scene_signal(msc, EZS_SIG_CREDIT_SHOWN, 1.0f);
+            menu_scene_signal(msc, EZS_SIG_PHASE_PROGRESS,
+                              (float)frames / (float)(in + 60));
+            if (pic && ez2_scene_wants_image(s, "eyecatch"))
+                ez2_scene_image(s, "eyecatch", pic);
+            if (disc && ez2_scene_wants_image(s, "disc"))
+                ez2_scene_image(s, "disc", disc);
+            if (info && ez2_scene_wants_image(s, "info"))
+                ez2_scene_image(s, "info", info);
+            if (tag && ez2_scene_wants_image(s, "tag"))
+                ez2_scene_image(s, "tag", tag);
+            deck_hints_clear(&dh);
+            menu_scene_deck(msc, &dh);
+        }
         ezBeginFrame();
         fill_screen(0xff000000);
+        if (menu_skin_draw(msc))
+            goto eyecatch_skinned;
+        menu_scene_draw(msc);       /* a recorded run's recorder hears it */
         ezSetCombiner(0);
         ezSetBlend(2, 1);
         if (pic)   draw_texture(pic, 0.0f, 0.0f, 0.0f, 0.0f, 0xffffffff);
@@ -284,6 +322,7 @@ int run_eyecatch(const char *root, const char *mode_name,
         ezSetBlend(2, 2);
         if (plate) draw_texture(plate, 0.0f, 0.0f, 0.0f, 0.0f, 0xffffffff);
         ezSetBlend(5, 6);
+eyecatch_skinned:
         draw_fade(level);
         ezEndFrame();
         if (frames == in)
@@ -297,8 +336,12 @@ int run_eyecatch(const char *root, const char *mode_name,
                 level = 255;
         }
     }
+    menu_scene_close(msc);
     if (pic)   ezTextureFree(pic);
     if (mask)  ezTextureFree(mask);
     if (plate) ezTextureFree(plate);
+    if (disc)  ezTextureFree(disc);
+    if (info)  ezTextureFree(info);
+    if (tag)   ezTextureFree(tag);
     return ezPlatformPump();
 }

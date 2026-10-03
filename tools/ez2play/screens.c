@@ -1038,6 +1038,42 @@ struct menu_scene {
  * the screen runs its logic, draws none of its art, clips, plates or text,
  * and feeds the scene; [scene.background] is the lighter option, a scene
  * behind the classic screen. A manifest with both uses the skin (P4). */
+/* A skin by its role alone (`skin.5RadioMix`: the Radio modes' channel
+ * select, from select.ini) - no fallback to the screen's [scene.skin] nor
+ * to a background: 0 when the theme has none. */
+menu_scene *menu_skin_open_role(const struct ez2_screen_spec *spec, const char *role)
+{
+    const char *env = getenv("EZ2_SCENES"), *rec = getenv("EZ2_SCENE_RECORD");
+    menu_scene *m;
+
+    if (spec && role && ez2_screen_scene_get(spec, role) && !ez2_faithful() &&
+        (g_cfg.scenes || (env && env[0] && env[0] != '0'))) {
+        m = menu_scene_open(spec, role);
+        if (m) {
+            m->skin = 1;
+            return m;
+        }
+    }
+    /* a recorded run (EZ2_SCENE_RECORD) hears the screen without a skin
+     * too: the recorder alone, the classic screen drawn */
+    if (rec && rec[0] && role)
+        return menu_scene_open(spec, role);
+    return 0;
+}
+
+/* menu_skin_open_role on a manifest by name (the theme's over the port's),
+ * read for this alone: the screen's active spec stays as it is. */
+menu_scene *menu_skin_open_file(const char *file, const char *role)
+{
+    ez2_screen_spec *spec = (ez2_screen_spec *)calloc(1, sizeof *spec);
+    menu_scene *m = 0;
+
+    if (spec && screen_spec_for(file, spec))
+        m = menu_skin_open_role(spec, role);
+    free(spec);
+    return m;
+}
+
 menu_scene *menu_skin_open(const struct ez2_screen_spec *spec)
 {
     const char *env = getenv("EZ2_SCENES");

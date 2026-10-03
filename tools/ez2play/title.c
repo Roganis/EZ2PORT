@@ -30,6 +30,157 @@ const char *radio_family(ez2_mode m)
     }
 }
 
+/* THE CHANNEL SELECT AS A SKIN: select.ini's [scene.skin.<mode>] - the
+ * Radio modes' select is the song select's director with channels for rows,
+ * so a theme gives it the song select's manifest, one role a Radio mode.
+ * The scene hears the wheel (Menu item, count, scroll), the channels as the
+ * Wheel list (level; word key; picture the disc), the channel's songs as
+ * Course, its table as Ranking, the countdown, and the pictures disc, info
+ * (the channel's panel) and tag (its name). */
+menu_scene *channel_skin_open(const char *mode_name)
+{
+    char role[48];
+    menu_scene *m;
+
+    snprintf(role, sizeof role, "skin.%s", mode_name ? mode_name : "");
+    m = menu_skin_open_file("select.ini", role);
+    if (m)
+        scene_mode_words(menu_scene_raw(m), (int)ez2_mode_from_name(mode_name));
+    return m;
+}
+
+/* What the channel select's skin and the eyecatch's share: the channel's
+ * songs, level and pictures. */
+static void channel_scene_course(menu_scene *m, const ez2_course *c, EzTexture *disc,
+                                 EzTexture *info, EzTexture *tag)
+{
+    ez2_scene *s = menu_scene_raw(m);
+    int k, n;
+
+    if (!s || !c)
+        return;
+    menu_scene_signal(m, EZS_SIG_LEVEL, (float)c->level);
+    if (disc && ez2_scene_wants_image(s, "disc"))
+        ez2_scene_image(s, "disc", disc);
+    if (info && ez2_scene_wants_image(s, "info"))
+        ez2_scene_image(s, "info", info);
+    if (tag && ez2_scene_wants_image(s, "tag"))
+        ez2_scene_image(s, "tag", tag);
+    if (ez2_scene_wants_list(s, "Course")) {
+        EzsItem items[16];
+
+        n = c->stage_count < 16 ? c->stage_count : 16;
+        for (k = 0; k < n; k++) {
+            memset(&items[k], 0, sizeof items[k]);
+            items[k].offset = (float)k;
+            items[k].index = k;
+            items[k].value[0] = k < 4 ? 1.0f : 0.0f;
+        }
+        ez2_scene_list(s, "Course", items, n);
+        for (k = 0; k < n; k++) {
+            char rel[160], song[EZ2_STAGE_NAME];
+            const char *title;
+            char *dash;
+
+            /* a stage is a chart's stem, `5lom-dd`: the song's key is
+             * before its chart suffix */
+            snprintf(song, sizeof song, "%s", c->stage[k]);
+            dash = strrchr(song, '-');
+            if (dash && dash != song)
+                *dash = 0;
+            snprintf(rel, sizeof rel, "system/songname/%s.abm", song);
+            title = ez2_textspec_words(rel);
+            ez2_scene_item_word(s, "Course", k, "title", title ? title : c->stage[k]);
+            ez2_scene_item_word(s, "Course", k, "key", c->stage[k]);
+        }
+    }
+}
+
+static void channel_scene_feed(menu_scene *m, const char *mode_name,
+                               const ez2_stageini *courses, int cur, float scroll,
+                               EzTexture **discs, int ndiscs, EzTexture *disc,
+                               EzTexture *info, EzTexture *tag,
+                               const ez2_mode_ranking *mr, int secs, int picked,
+                               int rank_on)
+{
+    ez2_scene *s = menu_scene_raw(m);
+    int i, k;
+
+    if (!s)
+        return;
+    menu_scene_menu(m, cur, courses->count, scroll / 100.0f);
+    menu_scene_signal(m, EZS_SIG_MENU_PAGE, 0.0f);
+    menu_scene_signal(m, EZS_SIG_COUNTDOWN, (float)secs);
+    menu_scene_signal(m, EZS_SIG_LEAVING, picked ? 1.0f : 0.0f);
+    menu_scene_signal(m, EZS_SIG_RANK_SHOWN, rank_on ? 1.0f : 0.0f);
+    menu_scene_signal(m, EZS_SIG_MODE, (float)ez2_mode_from_name(mode_name));
+    menu_scene_signal(m, EZS_SIG_CREDIT_SHOWN, 1.0f);
+    menu_scene_signal(m, EZS_SIG_STAGE, 1.0f);
+    menu_scene_signal(m, EZS_SIG_SEATED, 1.0f);
+    menu_scene_signal(m, EZS_SIG_P2 + EZS_SIG_SEATED, g_p2_join ? 1.0f : 0.0f);
+    channel_scene_course(m, &courses->courses[cur], disc, info, tag);
+    /* the channels around the cursor, the ring wrapped as the classic
+     * wheel draws it */
+    if (ez2_scene_wants_list(s, "Wheel")) {
+        EzsItem items[24];
+        float ring = (float)(courses->count * 100);
+        int n = 0;
+
+        for (i = 0; i < courses->count && n < 24; i++) {
+            float pos = (float)(i * 100) - scroll;
+
+            if (pos > ring / 2) pos -= ring;
+            if (-ring / 2 > pos) pos += ring;
+            if (pos > 1150.0f || -1150.0f > pos)
+                continue;
+            memset(&items[n], 0, sizeof items[n]);
+            items[n].offset = pos / 100.0f;
+            items[n].index = i;
+            items[n].value[0] = (float)courses->courses[i].level;
+            items[n].value[3] = 255.0f;
+            n++;
+        }
+        ez2_scene_list(s, "Wheel", items, n);
+        for (k = 0; k < n; k++) {
+            char slotname[48];
+            int e = items[k].index;
+
+            ez2_scene_item_word(s, "Wheel", k, "key", courses->courses[e].key);
+            snprintf(slotname, sizeof slotname, "Wheel.%d", e);
+            if (e < ndiscs && discs[e] && ez2_scene_wants_image(s, slotname))
+                ez2_scene_image(s, slotname, discs[e]);
+        }
+    }
+    if (mr && ez2_scene_wants_list(s, "Ranking")) {
+        EzsItem items[8];
+
+        for (k = 0; k < 8; k++) {
+            memset(&items[k], 0, sizeof items[k]);
+            items[k].offset = (float)k;
+            items[k].index = k;
+            items[k].value[0] = (float)mr->score[k];
+            items[k].value[1] = (float)(k + 1);
+        }
+        ez2_scene_list(s, "Ranking", items, 8);
+        for (k = 0; k < 8; k++)
+            ez2_scene_item_word(s, "Ranking", k, "name", mr->name[k]);
+    }
+    {
+        /* THE DECK: the turntable moves, a white key takes the channel,
+         * FX4 the ranking (the arms below) */
+        DeckHints dh;
+
+        deck_hints_clear(&dh);
+        if (!picked) {
+            dh.side[0][DECK_TT] = EZS_ACT_MOVE;
+            dh.side[0][DECK_KEY1] = dh.side[0][DECK_KEY1 + 2] = dh.side[0][DECK_KEY1 + 4] =
+                EZS_ACT_DECIDE;
+            dh.fx[3] = EZS_ACT_RANKING;
+        }
+        menu_scene_deck(m, &dh);
+    }
+}
+
 int run_channel_select(const char *root, const char *mode_name,
                               const ez2_stageini *courses,
                               const ez2_course **out,
@@ -71,11 +222,16 @@ int run_channel_select(const char *root, const char *mode_name,
     char pp[2048], rel[300];
     int frames = 0, cur = 0, picked = 0, art_for = -1, prev_for = -1, info_for = -1;
     int idle = 0;
+    int skinned = 0;          /* this frame drawn by the theme's skin */
     /* The rank panel's gate and ease - g_1b2eb74 (FX4) and update2
      * @0x446540's ramp, the same as the song wheel's (see draw_select). */
     int rank_on = 0, rank_bright = 0;
     float rank_ramp = 0.0f, rank_slide = 0.0f;
     Fade fd;
+    /* a theme's skin for it (channel_skin_open) and the name tag it shows */
+    menu_scene *msc = 0;
+    EzTexture *tag = 0;
+    int msc_cur = -1;
 
     if (!courses || courses->count <= 0)
         return 0;
@@ -153,6 +309,7 @@ int run_channel_select(const char *root, const char *mode_name,
         snd_decide = ezSoundLoad(pp);
     fade_reset(&fd);
     fd.out_frames = 51;    /* phase 7: f_bfdb8 -= 5 from 255, as the song select */
+    msc = channel_skin_open(mode_name);
 
     while (ezPlatformPump()) {
         EzInputEvent ev[16];
@@ -200,6 +357,12 @@ int run_channel_select(const char *root, const char *mode_name,
                 snprintf(rel, sizeof rel, "system\\Channel_info\\%s\\%s.bmp",
                          fam, courses->courses[cur].key);
                 info = ezTextureLoad(rel);
+                if (msc) {
+                    if (tag) ezTextureFree(tag);
+                    snprintf(rel, sizeof rel, "system\\Channel_Tag\\%s\\%s.bmp",
+                             fam, courses->courses[cur].key);
+                    tag = ezTextureLoad(rel);
+                }
             }
             ez2_mode_ranking_load(root, mode_name, courses->courses[cur].key,
                                   0, &mr);
@@ -219,9 +382,10 @@ int run_channel_select(const char *root, const char *mode_name,
 
         ezBeginFrame();
         fill_screen(0xff101018);
+        skinned = 0;
         /* The backdrop, and only the backdrop, takes the canvas. */
         ezPushAnchor(g_bg_anchor);
-        if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
+        if (!msc && bgclip && ez2_bga_clip_frames(bgclip) > 0)
             ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_period(bgclip));
         ezPopAnchor();
 
@@ -243,6 +407,20 @@ int run_channel_select(const char *root, const char *mode_name,
                 scroll = target;
             if (scroll > n100) scroll -= n100;
             if (0.0f > scroll) scroll += n100;
+        }
+        /* A theme's skin draws the whole screen (the classic art below is
+         * its fallback, as on every skinned screen). */
+        if (msc) {
+            channel_scene_feed(msc, mode_name, courses, cur, scroll, discs, ndiscs, disc,
+                               info, tag, &mr, secs, picked, rank_on);
+            if (msc_cur >= 0 && msc_cur != cur)
+                menu_scene_event(msc, EZS_HIT_MENU_MOVE);
+            msc_cur = cur;
+            if (menu_skin_draw(msc)) {
+                skinned = 1;
+                goto channel_skinned;
+            }
+            menu_scene_draw(msc);   /* a recorded run's recorder hears it */
         }
         {
             int i;
@@ -336,8 +514,9 @@ int run_channel_select(const char *root, const char *mode_name,
             ez2_bga_clip_draw(seat1, frames % ez2_bga_clip_period(seat1));
         if (!g_p2_join && wait2 && ez2_bga_clip_frames(wait2) > 0)
             ez2_bga_clip_draw(wait2, frames % ez2_bga_clip_period(wait2));
+channel_skinned:
         draw_fade(fade_level(&fd, frames));
-        if (outro && outro_frame < ez2_bga_clip_frames(outro)) {
+        if (!skinned && outro && outro_frame < ez2_bga_clip_frames(outro)) {
             ez2_bga_clip_draw(outro, outro_frame);
             outro_frame++;
         }
@@ -385,6 +564,7 @@ int run_channel_select(const char *root, const char *mode_name,
                 picked = 1;
                 fade_leave(&fd, frames);
                 if (snd_decide) ezSoundPlay(snd_decide, 0);
+                menu_scene_event(msc, EZS_HIT_MENU_DECIDE);
                 break;
             default:
                 break;
@@ -411,6 +591,8 @@ int run_channel_select(const char *root, const char *mode_name,
     ez2_bga_clip_free(info_d);
     ez2_bga_clip_free(seat1);
     ez2_bga_clip_free(wait2);
+    menu_scene_close(msc);
+    if (tag) ezTextureFree(tag);
     /* Phases 8/9 for the radio family: the channel's eyecatch with the
      * Stage_1 plate before the first stage (update2:955-985). */
     if (picked && ezPlatformPump())
