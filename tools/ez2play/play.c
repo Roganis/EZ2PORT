@@ -6,6 +6,7 @@
 #include "ez2play.h"
 #include "../../ez2/screenspec.h"
 #include "../../ez2/util.h"
+#include "../../ez2/tone.h"
 
 
 typedef struct {
@@ -1063,6 +1064,20 @@ static const ez2_optwords *ow_for_lane(int lane)
 static int rung_pct(int side)
 {
     return (int)(ez2_speed_rate(g_rung[side]) * 100.0f + 0.5f);
+}
+
+/* THE TWO BOOSTS, HEARD. The director's sink (EZ2DJ and Catch alike,
+ * commands 0x1b/0x1c) writes the BASS or TREBLE level into the sound card's
+ * mixer - 0x85d4 / 0xc293 on, 0x5938 / 0xaaaa off - and the card's tone
+ * controls do the rest. The port's mixer carries the shelves itself
+ * (ez2/tone.h), at the strength ToneGain sets. */
+static void fx_tone(const FxPanel *fx)
+{
+    double bass, treble;
+
+    ez2_tone_boosts(fx->bass_on, fx->treble_on, g_cfg.tone_gain / 100.0,
+                    &bass, &treble);
+    ezAudioTone(bass, treble);
 }
 
 /* ONE PRESS OF SPEED KEY 9 (dir +1) OR 10 (dir -1) IN CV2MIX, both halves
@@ -2376,6 +2391,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * and three speedfont readouts - over a field the original gives
      * icon.str and three 42x42 dials (measured, playcv2_hits). */
     fx_load(&fx, root, gds_mode, id.mode == EZ2_MODE_CV2);
+    /* The stage constructor puts the card's bass and treble back at their
+     * off levels (the pan mapper @0x420360 at its centre, maingame.cpp), so
+     * a boost left on last stage is flat again from here. */
+    fx_tone(&fx);
     if (po[0].speed_index >= 0)
         fx.speed_index = po[0].speed_index;
     {
@@ -3668,6 +3687,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                             fx.bass_on = !fx.bass_on;
                         else
                             fx.treble_on = !fx.treble_on;
+                        fx_tone(&fx);
                         fx_stamp(&fx, (int)chart.bpm, live_pct,
                                  ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
                         fx.frame = 0;
@@ -3690,12 +3710,13 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             if (!fx_lane && ev[i].down && (ev[i].channel == EZ_IN_EFFECT1 ||
                                            ev[i].channel == EZ_IN_EFFECT2)) {
                 /* Effector keys 1/2 (control ids 6/7): the boost toggles
-                 * (commands 0x1b/0x1c). Stamped only - the EQ itself is DSP
-                 * the port does not have yet. */
+                 * (commands 0x1b/0x1c), stamped on the panel and heard
+                 * through the mixer's tone shelves (fx_tone). */
                 if (ev[i].channel == EZ_IN_EFFECT1)
                     fx.bass_on = !fx.bass_on;
                 else
                     fx.treble_on = !fx.treble_on;
+                fx_tone(&fx);
                 fx_stamp(&fx, (int)chart.bpm, live_pct,
                          ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
                 fx.frame = 0;

@@ -323,7 +323,7 @@ typedef struct {
      * 8 their -239 on chart0 ALONE (../../src/panels.cpp:898-910); the port
      * moved both and put ClubMix's speed digits 239 pixels off the field. */
     float px, py;
-    int bass_on, treble_on;  /* the two boosts - stamped, no DSP yet */
+    int bass_on, treble_on;  /* the two boosts - stamped, and heard (fx_tone) */
     /* THE DIGIT CACHE - the ctor's own m_speed[] / speedfont arrays
      * (panels.pp:966): every tile the stamp can put in a cell, loaded once
      * at fx_load and lent to the cells (ez2_bga_clip_set_texture_ref), so a

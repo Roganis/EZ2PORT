@@ -37,6 +37,7 @@
 #include "../../ez2/scenetrace.h"
 #include "ezinspect.h"
 #include "../../ez2/ssf.h"
+#include "../../ez2/tone.h"
 #include "../../ez2/alsadev.h"
 #include "ezwasapi.h"
 #include "ezasio.h"
@@ -207,6 +208,28 @@ int ezAudioMasterVolumeGet(void)
     return g_master_pct;
 }
 
+/* The effector's tone shelves (ez2/tone.h). The game thread writes what it
+ * wants under the voice lock; mix_into copies it across while it holds that
+ * lock anyway, and the filter state itself is only ever the mixer's. */
+static ez2_tone         g_tone;
+static double           g_tone_bass, g_tone_treble;
+static int              g_tone_steep;
+
+void ezAudioTone(double bass_db, double treble_db)
+{
+    if (g_lock) SDL_LockMutex(g_lock);
+    g_tone_bass = bass_db;
+    g_tone_treble = treble_db;
+    if (g_lock) SDL_UnlockMutex(g_lock);
+}
+
+void ezAudioToneSteep(int steep)
+{
+    if (g_lock) SDL_LockMutex(g_lock);
+    g_tone_steep = steep ? 1 : 0;
+    if (g_lock) SDL_UnlockMutex(g_lock);
+}
+
 /* THE OUTPUT STAGE. A dense chart puts dozens of voices on one frame and the
  * sum runs past full scale; a hard clamp there is a flat top on every such
  * peak, heard as a crackle on the loud bars (the owner, 2026-09-05). The
@@ -336,7 +359,15 @@ static void mix_into(float *mix, int want_frames)
             deactivate(s);
     }
     g_frames_mixed += (Uint64)want_frames;
+    if (g_tone.rate == 0.0 || g_tone.steep != g_tone_steep)
+        ez2_tone_init(&g_tone, OUT_RATE, g_tone_steep);
+    ez2_tone_set(&g_tone, g_tone_bass, g_tone_treble);
     SDL_UnlockMutex(g_lock);
+
+    /* The tone shelves on the whole sum, where the cabinet's card had its
+     * tone controls - after every voice, before the output stage. A boost
+     * can lift a peak past full scale, and the knee below rounds it. */
+    ez2_tone_process(&g_tone, mix, want_frames);
 
     /* The master gain, then the knee (see soft_knee); a wrapped sample is
      * a click, so the range is still enforced after it. */

@@ -1055,6 +1055,7 @@ tables_done:
 
     ezAudioBackend(g_cfg.audio, g_cfg.audio_device);
     ezAudioMasterVolume(g_cfg.volume);
+    ezAudioToneSteep(g_cfg.tone_steep);
     ezSetVsync(g_cfg.vsync);
     ezSetHardSync(g_cfg.hard_sync);
     ezInputDebounce(g_cfg.debounce);
