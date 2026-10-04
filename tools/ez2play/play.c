@@ -3397,6 +3397,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * budget: those count every pass as a frame and expect it shown. */
     if (frame_limit < 0 && !fast)
         ezSetLatePresent(1);
+    /* the picture's clock: the wall clock's distance to the song's, followed
+     * slowly (see THE DISPLAY TIME below) */
+    double disp_ofs = 0.0;
+    int disp_locked = 0;
     while (running && (frame_limit < 0 || frames < frame_limit)) {
         double now, disp;
         EzInputEvent ev[32];
@@ -4597,7 +4601,29 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         if (!draw_pass)
             goto pass_end;
         g_ready_counting = counting;
-        disp = (fast || counting || ez2_faithful()) ? now : now + ezPresentEtaMs();
+        /* THE PICTURE RUNS ON A SMOOTH CLOCK. `now` is the sound card's
+         * position, which moves in buffer-sized steps; read between them it
+         * gave the frames of a 144 Hz run steps of 2.9 to 11.6 ms for an
+         * even 6.9 (EZ2_TRACE_FRAMES' `clock:` line), so the notes jerked
+         * at a perfect frame rate - the cabinet's "choppy, though not by
+         * much" (2026-10-04). The picture takes the wall clock instead and
+         * follows the song's distance from it slowly (a second or so); a
+         * jump of more than 30 ms - the start, a stalled device - is taken
+         * at once. Judgement and sound keep `now`. */
+        if (fast || counting || ez2_faithful()) {
+            disp = now;
+            disp_locked = 0;
+        } else {
+            double wall = ezTimeMsF(), ofs = now - wall;
+
+            if (!disp_locked || ofs - disp_ofs > 30.0 || disp_ofs - ofs > 30.0) {
+                disp_ofs = ofs;
+                disp_locked = 1;
+            } else
+                disp_ofs += (ofs - disp_ofs) * 0.02;
+            disp = wall + disp_ofs + ezPresentEtaMs();
+        }
+        ezTraceClock(counting ? -1.0 : disp);   /* EZ2_TRACE_FRAMES: its steps */
 
         {
             static double fx3_at = -1.0, fx4_at = -1.0;
@@ -5208,6 +5234,32 @@ play_skinned:
         if (screen_overlay_live()) {
             screen_overlay_frame(g_overlay_ev, g_overlay_events);
             g_overlay_events = 0;
+        }
+        {
+            /* EZ2_TEST_SCROLL=1: two bars falling at 4 px a refresh down the
+             * screen's left edge, to tell a display chain that shows a frame
+             * twice from a clock that moves unevenly (the cabinet's "choppy
+             * though the fps is right", 2026-10-04). The LEFT bar counts the
+             * frames drawn and reads no clock: a stutter in it is the driver,
+             * the compositor or a scaler repeating or dropping a frame. The
+             * RIGHT one is placed by the picture's clock (`disp`) at the same
+             * 240 px a second: a stutter in it alone is the timing. */
+            static int test = -1;
+            static unsigned test_frames;
+
+            if (test < 0)
+                test = getenv("EZ2_TEST_SCROLL") && getenv("EZ2_TEST_SCROLL")[0] == '1';
+            if (test) {
+                float yf = (float)((test_frames++ * 4u) % 480u);
+                float yc = (float)fmod(disp * 0.24, 480.0);
+
+                if (yc < 0.0f)
+                    yc += 480.0f;
+                ezSetCombiner(0);
+                ezSetBlend(5, 6);
+                ezDrawRect(6.0f, yf, 26.0f, yf + 24.0f, 0xffffffff);
+                ezDrawRect(32.0f, yc, 52.0f, yc + 24.0f, 0xffffff00);
+            }
         }
         ezEndFrame();
         /* Capture the LAST frame, not the first: at frame 1 the lead-in has
