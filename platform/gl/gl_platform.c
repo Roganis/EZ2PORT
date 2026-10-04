@@ -949,6 +949,12 @@ int ezPlatformPump(void)
 unsigned int ezTimeMs(void)     { return (unsigned int)SDL_GetTicks(); }
 double       ezTimeMsF(void)    { return (double)SDL_GetTicksNS() / 1e6; }
 void ezSleepMs(unsigned int ms) { SDL_Delay(ms); }
+void ezSleepPreciseMs(double ms)
+{
+    if (ms > 0.0)
+        SDL_DelayPrecise((Uint64)(ms * 1e6));
+}
+
 
 /* ---- frame -------------------------------------------------------------- */
 
@@ -960,6 +966,28 @@ void ezSleepMs(unsigned int ms) { SDL_Delay(ms); }
 static int    g_trace_frames = -1;
 static Uint64 g_tf_last_begin, g_tf_window_start, g_tf_sum, g_tf_max, g_tf_swap;
 static unsigned g_tf_count;
+/* ezTraceClock: the steps of the time a shown frame was drawn for */
+static double   g_tc_last = -1.0, g_tc_min, g_tc_max, g_tc_sum, g_tc_sq;
+static unsigned g_tc_count;
+
+void ezTraceClock(double ms)
+{
+    double d;
+
+    if (g_trace_frames <= 0)
+        return;
+    if (ms < 0.0 || g_tc_last < 0.0) {
+        g_tc_last = ms;
+        return;
+    }
+    d = ms - g_tc_last;
+    g_tc_last = ms;
+    if (g_tc_count == 0 || d < g_tc_min) g_tc_min = d;
+    if (g_tc_count == 0 || d > g_tc_max) g_tc_max = d;
+    g_tc_sum += d;
+    g_tc_sq += d * d;
+    g_tc_count++;
+}
 
 static int g_vsync = -1;
 static int g_hard_sync = 1;        /* ezSetHardSync; EZ2_GL_HARD_SYNC wins */
@@ -1058,6 +1086,16 @@ void ezBeginFrame(void)
                    g_tf_sum / 1e6 / g_tf_count, g_tf_swap / 1e6 / g_tf_count,
                    (g_tf_sum - g_tf_swap) / 1e6 / g_tf_count, g_tf_max / 1e6,
                    shown, skipped, missed);
+            if (g_tc_count) {
+                /* how evenly the picture moved: every step one refresh is
+                 * a smooth scroll, a spread is judder at any frame rate */
+                double m = g_tc_sum / g_tc_count, v = g_tc_sq / g_tc_count - m * m;
+
+                ezLogf("clock: %u steps, mean %.2f ms, spread %.2f ms, min %.2f, max %.2f\n",
+                       g_tc_count, m, v > 0.0 ? SDL_sqrt(v) : 0.0, g_tc_min, g_tc_max);
+                g_tc_count = 0;
+                g_tc_sum = g_tc_sq = 0.0;
+            }
             g_tf_window_start = now; g_tf_sum = g_tf_max = g_tf_swap = 0; g_tf_count = 0;
         }
     }
@@ -1139,14 +1177,17 @@ void ezPresent(void)
          * finish every refresh instead of free-running, and the queue stays
          * empty. Costs the wait; under the late present that is the margin.
          * A cabinet experiment until 2026-10-03, when with exclusive
-         * fullscreen it "solved the framerate completely": on by default. */
+         * fullscreen it "solved the framerate completely": on by default.
+         * And on every screen under vsync since 2026-10-04: the menus' swap
+         * returned at once too, their pacer's sleep was all that held them,
+         * and it ran them at 58 fps on the 60 Hz CRT (core.c frame_pace). */
         static int env = -2;
 
         if (env == -2) {
             const char *e = getenv("EZ2_GL_HARD_SYNC");
             env = e && e[0] ? e[0] != '0' : -1;
         }
-        if ((env >= 0 ? env : g_hard_sync) && ez2_late_on())
+        if ((env >= 0 ? env : g_hard_sync) && (ez2_late_on() || g_vsync > 0))
             glFinish();
     }
     t1 = SDL_GetTicksNS();

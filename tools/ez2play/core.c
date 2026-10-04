@@ -425,6 +425,9 @@ void take_shot(const char *shot)
  * rendering with no subtraction, so a screen's "frames" ran at 125 or at
  * "60 minus the render time" a second and every tick count it carried
  * (the mode select's 40 s, the result's hold) drifted with the machine.
+ * The port keeps both arms: a ~60 Hz screen under vsync is paced by its
+ * flip as the full-screen original was, any other on a 60.0 Hz timeline
+ * (frame_pace below says why the old copy of the budget walk had to go).
  * One static pacer serves every passive screen in turn; the play loop is
  * deliberately unpaced (see play_chart) and does not call this. --fast
  * keeps every frame and skips the wait, as the title already did. */
@@ -512,28 +515,48 @@ int menu_events(EzInputEvent *ev, int cap, int limit, int thresh)
 
 void frame_pace(void)
 {
-    static const unsigned int budget[3] = { 17, 17, 16 };
-    static unsigned int last_end;
-    static int slot;
-    unsigned int now;
+    static double next;                 /* the 60 Hz timeline's next frame */
+    static double last_end;             /* when the last frame was let go */
+    double now, hz;
 
     screen_spec_tick();                 /* the manifest hot reload (screens.c) */
+    if (g_pace_fast)
+        return;
+    now = ezTimeMsF();
+    hz = ezVsyncActive() ? ezDisplayRefreshHz() : 0.0;
 
-    /* The pacer runs UNDER VSYNC TOO. It stood down for one build on the
-     * thought that a sleep on top of a blocking swap could cost a refresh -
-     * and on a 240 Hz screen every paced screen then ran at 240, four times
-     * too fast (the owner, at home, 2026-09-05). The swap paces to the
-     * screen's rate; this paces to the game's 60; both must hold. On a 60 Hz
-     * screen the two agree: `last_end` is taken after the sleep, so the
-     * swap's wait is inside the measured frame and the next sleep is
-     * nothing. */
-    if (!g_pace_fast) {
-        now = ezTimeMs();
-        if (last_end != 0 && now - last_end < budget[slot])
-            ezSleepMs(budget[slot] - (now - last_end));
-        last_end = ezTimeMs();
+    /* A ~60 HZ SCREEN UNDER VSYNC IS ITS OWN PACE. When the swap (with
+     * HardSync's wait after it) came back on a refresh - a whole refresh
+     * since the last frame was let go - the next frame starts at once: one
+     * frame a refresh, the game at the screen's own rate as the original's
+     * full-screen flip was on the CRT. A sleep of our own on top only lands
+     * a frame past its refresh: this pacer used to sleep whole milliseconds
+     * from the end of the last sleep, every overshoot added to the next
+     * frame, and on the cabinet (whose swap returned at once, before
+     * HardSync covered the menus) they ran at 58 fps on a 60 Hz CRT - a
+     * frame shown twice once or twice a second (the trace of 2026-10-04,
+     * 17.2 ms frames). A swap that came back early (vsync not honoured, a
+     * driver that queues) falls to the timeline below instead. */
+    if (hz > 50.0 && hz < 61.5 && last_end > 0.0 &&
+        now - last_end >= 1000.0 / hz - 1.5) {
+        next = 0.0;
+        last_end = now;
+        return;
     }
-    slot = (slot + 2) % 3;
+    /* ANY OTHER SCREEN, or no vsync: the game's 60 on a timeline of its own,
+     * to the fraction of a millisecond, an overshoot taken off the next frame
+     * rather than added to it. On a 240 Hz screen the swap lands each frame
+     * on the first refresh after its time (exactly every fourth). The pacer
+     * runs under vsync here too: it stood down for one build, and a 240 Hz
+     * screen then ran every paced screen four times too fast (the owner, at
+     * home, 2026-09-05). A frame more than two late starts the timeline
+     * again from now (a load, a stall) instead of racing to catch up. */
+    if (next <= 0.0 || now > next + 2.0 * (1000.0 / 60.0))
+        next = now;
+    else if (now < next)
+        ezSleepPreciseMs(next - now);
+    next += 1000.0 / 60.0;
+    last_end = ezTimeMsF();
 }
 
 /* THE CREDIT PLATE - ShowCredit, which every non-game screen's OnCreateGame

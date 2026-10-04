@@ -140,6 +140,12 @@ void ezDrawListClear(void);
 unsigned int ezTimeMs(void);
 double       ezTimeMsF(void);     /* the same, with the fraction */
 void         ezSleepMs(unsigned int ms);
+/* To the fraction of a millisecond: sleeps, then spins the last of it. */
+void         ezSleepPreciseMs(double ms);
+/* EZ2_TRACE_FRAMES: the time a shown frame was drawn for (the play screen's
+ * song clock), so the trace says how evenly the picture moved; negative
+ * forgets the last one (a new song). */
+void         ezTraceClock(double ms);
 
 /* ---- frame ---------------------------------------------------------------
  * The original has FOUR distinct steps, not three, and they are split across
