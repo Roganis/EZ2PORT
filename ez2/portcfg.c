@@ -24,6 +24,8 @@ void ez2_portcfg_defaults(ez2_portcfg *c)
     c->scenes   = 0;
     c->debounce = 8;
     c->release_debounce = 30;
+    c->tone_gain = 100;              /* 2EZConfig's own default, 1.0x */
+    c->tone_steep = 0;
     c->fullscreen = 0;               /* a window; the port has never grabbed
                                         the display without being asked */
     c->bga_mode = EZ2_BGA_COVER;
@@ -173,6 +175,16 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
             v = atoi(val);
             if (v >= 0 && v <= 100)
                 c->volume = v;
+        } else if (match(key, "ToneGain")) {
+            v = atoi(val);
+            if (v >= 0 && v <= 300)
+                c->tone_gain = v;
+        } else if (match(key, "ToneSteep")) {
+            v = pick(val, kOnOff, 2);
+            if (v < 0 && (val[0] == '0' || val[0] == '1') && val[1] == 0)
+                v = val[0] - '0';
+            if (v >= 0)
+                c->tone_steep = v;
         } else if (match(key, "Debounce")) {
             v = atoi(val);
             if (v >= 0 && v <= 100)
@@ -271,6 +283,13 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "; and the sum runs past full scale on a dense chart, where the\n"
         "; port rounds the peak off; this backs the whole mix down first\n"
         "Volume      = %d\n"
+        "; how strong FX1's bass boost and FX2's treble boost are in play,\n"
+        "; percent (2EZConfig's EQ gain): 100 = bass +3.9 dB, treble +3.4 dB;\n"
+        "; 0 = the boosts make no sound\n"
+        "ToneGain    = %d\n"
+        "; on = the boosts use 12 dB/oct shelves (closer to the cabinet's\n"
+        "; SoundBlaster Live!), off = the gentler 6 dB/oct\n"
+        "ToneSteep   = %s\n"
         "; the swap waits for the screen's refresh: one whole frame per\n"
         "; refresh on the cabinet's 60 Hz screen, no tearing\n"
         "Vsync       = %s\n"
@@ -301,6 +320,8 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         c->language,
         c->themes,
         c->volume,
+        c->tone_gain,
+        ez2_portcfg_onoff_name(c->tone_steep),
         ez2_portcfg_onoff_name(c->vsync),
         ez2_portcfg_onoff_name(c->hard_sync),
         ez2_portcfg_onoff_name(c->scenes),

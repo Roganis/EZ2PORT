@@ -649,6 +649,14 @@ void         ezAudioBackend(int backend, const char *device);
 void         ezAudioMasterVolume(int percent);
 int          ezAudioMasterVolumeGet(void);
 
+/* THE EFFECTOR'S TONE SHELVES (ez2/tone.h): FX1's bass boost and FX2's treble
+ * boost, which the original left to the sound card's mixer. Where the shelves
+ * should stand, in dB - 0, 0 is flat and takes them out of the chain. Set any
+ * time; the mix glides there over ~20 ms. `steep` picks the 12 dB/oct shelf
+ * over the 6 dB/oct one. */
+void         ezAudioTone(double bass_db, double treble_db);
+void         ezAudioToneSteep(int steep);
+
 /* Which backend is actually LIVE, which is not always the one asked for: every
  * path falls back to shared rather than refusing to start. EZ_AUDIO_* again,
  * and it is what the settings page reports. */

@@ -28,6 +28,8 @@
  *     [Port]
  *     Wide      = 1            ; 0 = 640x480, 1 = 854x480 16:9, 2 = big 4:3
  *     Volume    = 80           ; master gain, percent; 100 = unity
+ *     ToneGain  = 100          ; FX1/FX2 bass/treble boost strength, percent
+ *     ToneSteep = off          ; off | on: 12 dB/oct boost shelves over 6
  *     Fullscreen = on          ; off | on | exclusive (a display mode of the window's size)
  *     Vsync     = on           ; off | on: the swap waits for the refresh
  *     HardSync  = on           ; off | on: wait for the GPU after each presented swap
@@ -139,6 +141,13 @@ typedef struct ez2_portcfg {
      * new press of the same input is its switch springing back - the
      * pedal's false press on release, judged a MISS (2026-10-03). 0 = off. */
     int  release_debounce;
+    /* `ToneGain = 100`, `ToneSteep = off`: the effector's bass and treble
+     * boosts (FX1/FX2 in play, ez2/tone.h), which the original left to the
+     * cabinet's SoundBlaster. These are 2EZConfig's two knobs for the same
+     * EQ - its "Gain Multiplier" as a percent (0..300; 0 = the boosts are
+     * silent) and its "Second-Order Filter". */
+    int  tone_gain;
+    int  tone_steep;
     /* THE TEST MENU'S GAME OPTION PAGE, persisted here because the port never
      * writes the game's own EZ2AC.ini (the original commits CreditCoins and
      * AdvSound into it, TestGameOption @0x475220). -1 = not set: the

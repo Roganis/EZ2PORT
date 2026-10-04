@@ -242,10 +242,46 @@ static void test_cabinet_2026_10_03(void)
     remove(path);
 }
 
+/* ToneGain and ToneSteep - the FX1/FX2 boosts' strength and slope
+ * (ez2/tone.h): 100 / off by default, read, written, read back. */
+static void test_tone(void)
+{
+    const char *path = tmp_path();
+    ez2_portcfg c;
+    char text[8192];
+    FILE *f;
+    size_t n;
+
+    ez2_portcfg_defaults(&c);
+    check(c.tone_gain == 100 && c.tone_steep == 0,
+          "the boosts are 2EZConfig's 1.0x on 6 dB/oct shelves by default");
+    write_text(path, "[Port]\nToneGain = 150\nToneSteep = on\n");
+    check(ez2_portcfg_load(path, &c) == 1 && c.tone_gain == 150 && c.tone_steep == 1,
+          "ToneGain = 150 and ToneSteep = on read");
+    write_text(path, "[Port]\nToneGain = 301\n");
+    ez2_portcfg_defaults(&c);
+    ez2_portcfg_load(path, &c);
+    check(c.tone_gain == 100, "a ToneGain past 300 is ignored");
+    c.tone_gain = 0;
+    c.tone_steep = 1;
+    check(ez2_portcfg_save(path, &c) == 1, "a settings file with both writes");
+    f = fopen(path, "rb");
+    n = f ? fread(text, 1, sizeof text - 1, f) : 0;
+    if (f) fclose(f);
+    text[n] = 0;
+    check(strstr(text, "ToneGain    = 0") != 0 && strstr(text, "ToneSteep   = on") != 0,
+          "  ...and carries both");
+    ez2_portcfg_defaults(&c);
+    ez2_portcfg_load(path, &c);
+    check(c.tone_gain == 0 && c.tone_steep == 1, "  ...which read back");
+    remove(path);
+}
+
 int main(void)
 {
     test_volume();
     test_cabinet_2026_10_03();
+    test_tone();
     test_defaults();
     test_round_trip();
     test_partial_and_junk();
