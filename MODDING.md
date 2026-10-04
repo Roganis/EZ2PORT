@@ -639,16 +639,21 @@ shape's copies change by them (`per_copy`: shatter, explode, wobble,
 dissolve, glow, scale, lift, spin, tumble, hue) - `Hit notes` / `Missed
 notes` are the judged note itself on the judge line for 0.6 s, so a skin
 breaks the note up rather than drawing a burst; `Keys` is a key cap per
-lane; `<stream> lane N` keeps one lane's copies. Plates may sit **behind
+lane; `<stream> lane N` keeps one lane's copies (`lanes 1,3,5` several
+lanes'; `Lane edges` puts a copy on each lane's edge - rails for lanes of
+any width). Plates may sit **behind
 the 3D** (the 2D field and BGA under 3D notes) and the camera has a
 **lens shift** (a highway straight up a column off the screen's middle).
 EZ2SKIN's kit "3D note field" (crates/ez_game/src/field3d.rs) builds the
 lot - straight lanes flat on the screen as the classic field, and the panel
 (bed, console, key caps, score plaques, gauge tube), the combo (3D numbers,
 `MeshSource::Number`) and the judgement words (landing whole, breaking up)
-in 3D in place of the game's art; nuit-de-lune's 5KeyMix plays it as
-`scenes/lune-play-3d.ez2pack` (note style 0; the classic styles keep the 2D
-field and its art).
+in 3D in place of the game's art, on any mode's lanes and for player two
+too (a second field on the `P2 ` streams). nuit-de-lune plays it in every
+mode (5KeyMix: `scenes/lune-play-3d.ez2pack`; the others their
+`lune-play-<mode>[-2p].ez2pack`; note style 0, the classic styles keep the
+2D field and its art), and EZ2SKIN carries a change saved in one mode's
+play scene to every other mode's ("Every mode" beside Save).
 
 ### 2.10 The way between screens   [LANDED 2026-10-01 - tools/ez2play/transition.c, EZ2SKIN]
 
