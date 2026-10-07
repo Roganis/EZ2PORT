@@ -75,6 +75,8 @@ static int       g_vol_count;
  * 11stargazer's paired long notes - get the pair's two buffers. */
 static ez2_kez   g_kez;
 static EzSound  *g_voice[2 * EZ2_EZI_SLOTS];
+/* The stage's loudness trim (ezp_loud_trim), on every voice it opens. */
+static double    g_voice_trim_db;
 #define KEZ_TRACK_ENTRY(t) (EZ2_MAX_LANES + (t))
 
 /* ---- loading ------------------------------------------------------------ */
@@ -295,6 +297,8 @@ static EzSound *kez_voice(int v)
             ezSoundFree(g_voice[v]);
             g_voice[v] = 0;
         }
+        if (g_voice[v] && g_voice_trim_db != 0.0)
+            ezSoundTrim(g_voice[v], g_voice_trim_db);
     }
     return g_voice[v];
 }
@@ -3268,9 +3272,20 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     /* The voices - a sample's two channels - open here, before the song,
      * not on first use: a first hit allocated its channel and could grow
      * the mixer's registry under the mixer's lock (PERF-REVIEW.md P7). The
-     * entries start at the stage's reset - unbound, 127, centre. */
+     * entries start at the stage's reset - unbound, 127, centre.
+     *
+     * THE LOUDNESS TRIM goes on them as they open: the chart's measured
+     * level against settings.ini's Loudness policy (ez2/loudness.h), 0 dB
+     * - the song as shipped - when there is nothing to do. Only these
+     * voices: the stage's own sounds (READY, gauge over) keep their level. */
     {
         int id;
+        char lkey[EZ2_LOUD_KEY];
+
+        g_voice_trim_db = ez2_loud_chart_key(chart_path, lkey, sizeof lkey, 0, 0)
+                        ? ezp_loud_trim(0, lkey) : 0.0;
+        if (g_voice_trim_db != 0.0)
+            printf("  loudness: %s %+.1f dB\n", lkey, g_voice_trim_db);
 
         for (id = 0; id < EZ2_EZI_SLOTS; id++)
             if (g_samples[id]) {

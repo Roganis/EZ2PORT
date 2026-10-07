@@ -550,6 +550,14 @@ void     ezSoundStop(EzSound *s);
  * [-10000, 0] and pan the same range. Keep that so game code is unchanged. */
 void     ezSoundVolume(EzSound *s, int dsVolume);
 void     ezSoundPan(EzSound *s, int dsPan);
+/* A LEVEL TRIM, in dB, under every level the game sets: the loudness
+ * levelling's gain (ez2/loudness.h) on a song's keysound voices and its
+ * preview, and on nothing else - the menus' own sounds keep theirs. Not a
+ * DirectSound unit and not capped at 0 dB: a quiet imported song is RAISED,
+ * which no DirectSound volume can do, and the output knee rounds what that
+ * takes past full scale. It stays through ezSoundVolume / ezSoundPan /
+ * ezSoundTrigger; 0 dB (the default) is the sound as it was. */
+void     ezSoundTrim(EzSound *s, double db);
 /* An output that stopped mid-song (unplugged, an exclusive endpoint gone, an
  * ASIO reset) leaves the clock on the wall clock; this reopens it - the
  * chosen path, else the shared one. 1 if it reopened. Cheap when nothing

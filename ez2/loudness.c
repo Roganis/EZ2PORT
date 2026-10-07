@@ -9,10 +9,13 @@
  * they give the table back to ~1e-9 (tests/test_loudness.c checks it).
  */
 #include "loudness.h"
+#include "util.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -180,4 +183,203 @@ double ez2_loud_peak_db(const ez2_loud *m)
     if (!m || m->peak <= 0.0)
         return EZ2_LOUD_SILENT;
     return 20.0 * log10(m->peak);
+}
+
+/* ---- the measured library ------------------------------------------------ */
+
+typedef struct lib_entry {
+    char  key[EZ2_LOUD_KEY];
+    float lufs, peak;
+} lib_entry;
+
+typedef struct lib_table {
+    lib_entry *e;
+    size_t     n, cap;
+} lib_table;
+
+static lib_table g_lib[2];              /* [0] play, [1] preview */
+static double    g_ref[2] = { EZ2_LOUD_SILENT, EZ2_LOUD_SILENT };
+static struct { int read; long long size, mtime; char path[1024]; } g_seen;
+
+static void lower_copy(char *out, size_t n, const char *in, size_t len)
+{
+    size_t i;
+
+    if (n == 0)
+        return;
+    if (len >= n)
+        len = n - 1;
+    for (i = 0; i < len; i++)                 /* A-Z only (util.h) */
+        out[i] = (char)(in[i] >= 'A' && in[i] <= 'Z' ? in[i] + 32 : in[i]);
+    out[len] = 0;
+}
+
+static int cmp_entry(const void *a, const void *b)
+{
+    return strcmp(((const lib_entry *)a)->key, ((const lib_entry *)b)->key);
+}
+
+void ez2_loud_lib_free(void)
+{
+    int i;
+
+    for (i = 0; i < 2; i++) {
+        free(g_lib[i].e);
+        memset(&g_lib[i], 0, sizeof g_lib[i]);
+        g_ref[i] = EZ2_LOUD_SILENT;
+    }
+}
+
+int ez2_loud_lib_load(const char *path)
+{
+    FILE *f;
+    char line[512];
+    int sec = -1;      /* 0 play, 1 preview, 2 reference */
+
+    ez2_loud_lib_free();
+    if (!path || !(f = fopen(path, "rb")))
+        return 0;
+    while (fgets(line, sizeof line, f)) {
+        char *s, *eq, *semi = strchr(line, ';'), *k;
+        lib_table *t;
+        double lufs, peak = 0.0;
+
+        if (semi)
+            *semi = 0;
+        s = ez2_trim(line);
+        if (*s == '[') {
+            sec = ez2_ci_equal(s, "[play]")      ? 0
+                : ez2_ci_equal(s, "[preview]")   ? 1
+                : ez2_ci_equal(s, "[reference]") ? 2 : -1;
+            continue;
+        }
+        if (sec < 0 || !(eq = strchr(s, '=')))
+            continue;
+        *eq = 0;
+        k = ez2_trim(s);
+        if (!*k || sscanf(eq + 1, "%lf %lf", &lufs, &peak) < 1)
+            continue;
+        if (sec == 2) {
+            if (ez2_ci_equal(k, "play"))
+                g_ref[0] = lufs;
+            else if (ez2_ci_equal(k, "preview"))
+                g_ref[1] = lufs;
+            continue;
+        }
+        t = &g_lib[sec];
+        if (t->n == t->cap) {
+            size_t cap = t->cap ? t->cap * 2 : 1024;
+            lib_entry *grown = (lib_entry *)realloc(t->e, cap * sizeof *grown);
+
+            if (!grown)
+                break;
+            t->e = grown;
+            t->cap = cap;
+        }
+        lower_copy(t->e[t->n].key, sizeof t->e[t->n].key, k, strlen(k));
+        t->e[t->n].lufs = (float)lufs;
+        t->e[t->n].peak = (float)peak;
+        t->n++;
+    }
+    fclose(f);
+    qsort(g_lib[0].e, g_lib[0].n, sizeof(lib_entry), cmp_entry);
+    qsort(g_lib[1].e, g_lib[1].n, sizeof(lib_entry), cmp_entry);
+    return (int)(g_lib[0].n + g_lib[1].n);
+}
+
+int ez2_loud_lib_sync(const char *path)
+{
+    struct stat st;
+
+    if (!path || stat(path, &st) != 0) {
+        if (g_seen.read)
+            ez2_loud_lib_free();
+        g_seen.read = 0;
+        return 0;
+    }
+    if (g_seen.read && g_seen.size == (long long)st.st_size &&
+        g_seen.mtime == (long long)st.st_mtime && !strcmp(g_seen.path, path))
+        return (int)(g_lib[0].n + g_lib[1].n);
+    g_seen.read = 1;
+    g_seen.size = (long long)st.st_size;
+    g_seen.mtime = (long long)st.st_mtime;
+    snprintf(g_seen.path, sizeof g_seen.path, "%s", path);
+    return ez2_loud_lib_load(path);
+}
+
+int ez2_loud_lib_find(int preview, const char *key, double *lufs, double *peak)
+{
+    lib_entry probe, *hit;
+    const lib_table *t = &g_lib[preview ? 1 : 0];
+
+    if (!key || !t->n)
+        return 0;
+    lower_copy(probe.key, sizeof probe.key, key, strlen(key));
+    hit = (lib_entry *)bsearch(&probe, t->e, t->n, sizeof *t->e, cmp_entry);
+    if (!hit)
+        return 0;
+    if (lufs) *lufs = hit->lufs;
+    if (peak) *peak = hit->peak;
+    return 1;
+}
+
+double ez2_loud_lib_reference(int preview)
+{
+    return g_ref[preview ? 1 : 0];
+}
+
+int ez2_loud_chart_key(const char *chart_path, char *out, size_t n,
+                       char *song, size_t song_n)
+{
+    const char *end, *base, *dir;
+    size_t len;
+
+    if (!chart_path || !out || n == 0)
+        return 0;
+    end = chart_path + strlen(chart_path);
+    for (base = end; base > chart_path && base[-1] != '/' && base[-1] != '\\'; base--)
+        ;
+    if (base == chart_path)
+        return 0;
+    for (dir = base - 1; dir > chart_path && dir[-1] != '/' && dir[-1] != '\\'; dir--)
+        ;
+    if (dir == base - 1)
+        return 0;                       /* "/x.ez": no folder name */
+    len = (size_t)(end - dir);
+    if (len >= n)
+        return 0;
+    lower_copy(out, n, dir, len);
+    out[base - 1 - dir] = '/';          /* a backslash becomes "/" */
+    if (song && song_n)
+        lower_copy(song, song_n, dir, (size_t)(base - 1 - dir));
+    return 1;
+}
+
+#define MAX_CUT_DB 24.0
+
+double ez2_loud_trim_db(const ez2_loud_policy *p, int preview, const char *key,
+                        int imported)
+{
+    double lufs, target, g;
+
+    if (!p || p->mode == EZ2_LOUD_OFF ||
+        (p->mode == EZ2_LOUD_IMPORTED && !imported))
+        return 0.0;
+    if (!ez2_loud_lib_find(preview, key, &lufs, 0) || lufs <= EZ2_LOUD_SILENT)
+        return 0.0;
+    if (p->target_game) {
+        target = ez2_loud_lib_reference(preview);
+        if (target <= EZ2_LOUD_SILENT)
+            return 0.0;
+    } else {
+        target = p->target;
+        if (preview && g_ref[0] > EZ2_LOUD_SILENT && g_ref[1] > EZ2_LOUD_SILENT)
+            target += g_ref[1] - g_ref[0];
+    }
+    g = target - lufs;
+    if (g > p->max_boost)
+        g = p->max_boost > 0.0 ? p->max_boost : 0.0;
+    if (g < -MAX_CUT_DB)
+        g = -MAX_CUT_DB;
+    return g;
 }

@@ -8,6 +8,7 @@
 
 #include "cfgdir.h"
 #include "layout.h"
+#include "loudness.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +27,10 @@ void ez2_portcfg_defaults(ez2_portcfg *c)
     c->release_debounce = 30;
     c->tone_gain = 100;              /* 2EZConfig's own default, 1.0x */
     c->tone_steep = 0;
+    c->loudness = EZ2_LOUD_IMPORTED;
+    c->loudness_target_game = 1;
+    c->loudness_target = -6.0;
+    c->loudness_max_boost = 10;
     c->fullscreen = 0;               /* a window; the port has never grabbed
                                         the display without being asked */
     c->bga_mode = EZ2_BGA_COVER;
@@ -65,6 +70,13 @@ const char *ez2_portcfg_ui_name(int m)
     return m == EZ2_UI_CENTER ? "center"
          : m == EZ2_UI_COVER  ? "cover"
                               : "bg";
+}
+
+const char *ez2_portcfg_loudness_name(int m)
+{
+    return m == EZ2_LOUD_ALL      ? "all"
+         : m == EZ2_LOUD_IMPORTED ? "imported"
+                                  : "off";
 }
 
 const char *ez2_portcfg_audio_name(int m)
@@ -108,6 +120,7 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
     static const char *const kBga[]   = { "cover", "native", "backdrop" };
     static const char *const kUi[]    = { "bg", "center", "cover" };
     static const char *const kAudio[] = { "shared", "exclusive", "asio" };
+    static const char *const kLoud[]  = { "off", "imported", "all" };
     char line[256];
     FILE *f;
 
@@ -185,6 +198,24 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
                 v = val[0] - '0';
             if (v >= 0)
                 c->tone_steep = v;
+        } else if (match(key, "Loudness")) {
+            v = pick(val, kLoud, EZ2_LOUD_MODES);
+            if (v >= 0)
+                c->loudness = v;
+        } else if (match(key, "LoudnessTarget")) {
+            char *end;
+            double t = strtod(val, &end);
+
+            if (match(val, "game"))
+                c->loudness_target_game = 1;
+            else if (end != val && *end == 0 && t >= -40.0 && t <= 0.0) {
+                c->loudness_target_game = 0;
+                c->loudness_target = t;
+            }
+        } else if (match(key, "LoudnessMaxBoost")) {
+            v = atoi(val);
+            if (v >= 0 && v <= 24)
+                c->loudness_max_boost = v;
         } else if (match(key, "Debounce")) {
             v = atoi(val);
             if (v >= 0 && v <= 100)
@@ -231,9 +262,14 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
 int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
 {
     FILE *f;
+    char target[16];
 
     if (!path || !c)
         return 0;
+    if (c->loudness_target_game)
+        snprintf(target, sizeof target, "game");
+    else
+        snprintf(target, sizeof target, "%.1f", c->loudness_target);
     f = fopen(path, "wb");
     if (!f)
         return 0;
@@ -290,6 +326,16 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "; on = the boosts use 12 dB/oct shelves (closer to the cabinet's\n"
         "; SoundBlaster Live!), off = the gentler 6 dB/oct\n"
         "ToneSteep   = %s\n"
+        "; songs levelled by the loudness tools/loudness.py measured into\n"
+        "; the songs folder's loudness.ini - a gain at playback, no file is\n"
+        "; changed: off, imported (user songs to the game's level - the\n"
+        "; game as shipped) or all (the game's own songs evened out too)\n"
+        "Loudness    = %s\n"
+        "; what level: game (the game's own median) or a LUFS figure for\n"
+        "; play such as -6; previews keep the game's gap below play\n"
+        "LoudnessTarget = %s\n"
+        "; the most a quiet song is raised, dB (0..24)\n"
+        "LoudnessMaxBoost = %d\n"
         "; the swap waits for the screen's refresh: one whole frame per\n"
         "; refresh on the cabinet's 60 Hz screen, no tearing\n"
         "Vsync       = %s\n"
@@ -322,6 +368,9 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         c->volume,
         c->tone_gain,
         ez2_portcfg_onoff_name(c->tone_steep),
+        ez2_portcfg_loudness_name(c->loudness),
+        target,
+        c->loudness_max_boost,
         ez2_portcfg_onoff_name(c->vsync),
         ez2_portcfg_onoff_name(c->hard_sync),
         ez2_portcfg_onoff_name(c->scenes),

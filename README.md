@@ -545,6 +545,34 @@ the package layout and what a bmson can carry that EZ2AC cannot.
 get their own **CUSTOM** category, the last bank on the strip (one step left
 of HOT), and wear a "CUSTOM SONG" version badge under the name.
 
+## Even loudness
+
+Imported banks were mastered for other engines: measured, the DJM previews
+sit 8.3 dB under the game's own, BM3's 5.8 dB, and both banks play a little
+under EZ2's charts. The port levels them with a gain at playback, worked out
+from measurements. **No file is changed**, so deleting the measurements gives
+back every song as shipped.
+
+    python3 port/tools/loudness.py --root "/path/to/EZ2AC"
+
+measures every chart (mixed as the game mixes it, via `ez2render
+--loudness`) and every preview, in LUFS (BS.1770, `ez2/loudness.h`), and
+writes `<songs root>/loudness.ini`. It takes ~15 minutes for the whole library
+the first time; after that only new or changed files are measured, so run it
+again after importing songs (the game picks the file up without a restart). Three
+`settings.ini` keys decide what is done with it:
+
+    Loudness         = imported   ; off | imported (user songs to the game's
+                                  ; level, the game as shipped) | all (the
+                                  ; game's own songs evened out too)
+    LoudnessTarget   = game       ; game (its own median) | a LUFS figure (-6)
+    LoudnessMaxBoost = 10         ; dB a quiet song may be raised, at most
+
+The gain is set per CHART, not per song, because a shipped song folder holds
+remixes with their own keysounds. It goes on that chart's keysounds and on the
+song's preview only; menu sounds keep their level. It is applied before
+`Volume` and the output knee.
+
 ## A whole session
 
     ./port/build/ez2play --exe original/EZ2AC_Unpacked.exe \

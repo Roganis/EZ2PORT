@@ -30,6 +30,9 @@
  *     Volume    = 80           ; master gain, percent; 100 = unity
  *     ToneGain  = 100          ; FX1/FX2 bass/treble boost strength, percent
  *     ToneSteep = off          ; off | on: 12 dB/oct boost shelves over 6
+ *     Loudness  = imported     ; off | imported | all: level songs by loudness.ini
+ *     LoudnessTarget = game    ; game | a LUFS figure for play (-6)
+ *     LoudnessMaxBoost = 10    ; dB a quiet song may be raised, at most
  *     Fullscreen = on          ; off | on | exclusive (a display mode of the window's size)
  *     Vsync     = on           ; off | on: the swap waits for the refresh
  *     HardSync  = on           ; off | on: wait for the GPU after each presented swap
@@ -148,6 +151,19 @@ typedef struct ez2_portcfg {
      * silent) and its "Second-Order Filter". */
     int  tone_gain;
     int  tone_steep;
+    /* `Loudness = imported`, `LoudnessTarget = game`, `LoudnessMaxBoost =
+     * 10`: songs levelled by the gain ez2/loudness.h works out from
+     * `<songs root>/loudness.ini` (tools/loudness.py measures; nothing on
+     * disk is changed). EZ2_LOUD_IMPORTED by default - the user packages
+     * brought to the game's own level, the game as shipped - and with no
+     * loudness.ini there is nothing to level, which is what the port did
+     * before. The target is the game's [Reference] or a LUFS figure for
+     * play; the boost cap keeps a near-silent song from being pushed into
+     * the output knee. */
+    int    loudness;
+    int    loudness_target_game;
+    double loudness_target;
+    int    loudness_max_boost;
     /* THE TEST MENU'S GAME OPTION PAGE, persisted here because the port never
      * writes the game's own EZ2AC.ini (the original commits CreditCoins and
      * AdvSound into it, TestGameOption @0x475220). -1 = not set: the
@@ -184,6 +200,7 @@ const char *ez2_portcfg_fullscreen_name(int v);
 const char *ez2_portcfg_bga_name(int bga_mode);
 const char *ez2_portcfg_ui_name(int ui_mode);
 const char *ez2_portcfg_audio_name(int audio);
+const char *ez2_portcfg_loudness_name(int loudness);   /* EZ2_LOUD_* */
 
 #ifdef __cplusplus
 }
