@@ -5,6 +5,20 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  *
  *   ez2render --exe UNPACKED.exe CHART.ez OUT.wav [--seconds N]
+ *   ez2render --exe UNPACKED.exe CHART.ez --loudness
+ *   ez2render --ssf SOUND.ssf
+ *
+ * --loudness writes no WAV: it measures the mix as the voices sum it - NOT
+ * normalised, so a sum past full scale shows as a peak over 0 dB - and prints
+ * one tab-separated line for tools/loudness.py:
+ *
+ *     loudness <LUFS> <peak dBFS> <seconds> <notes> <unmapped> <missing>
+ *
+ * --ssf measures one sound file the same way (a preview, at its own rate):
+ *
+ *     loudness <LUFS> <peak dBFS> <seconds> 0 0 0
+ *
+ * The meter is ez2/loudness.h (BS.1770 / EBU R128).
  *
  * WHY THIS EXISTS. Every format the port has parsed so far was validated in
  * isolation. This is the first thing that puts the whole chain together -
@@ -28,6 +42,7 @@
 #include "../ez2/file.h"
 #include "../ez2/kezvoice.h"
 #include "../ez2/mixparam.h"
+#include "../ez2/loudness.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -164,11 +179,51 @@ static int check_exe(const char *exe)
     return 0;
 }
 
+/* The line --loudness and --ssf print (see the top of the file). */
+static void print_loudness(const ez2_loud *m, long notes, long unmapped,
+                           long missing)
+{
+    printf("loudness\t%.2f\t%.2f\t%.2f\t%ld\t%ld\t%ld\n",
+           ez2_loud_integrated(m), ez2_loud_peak_db(m),
+           (double)m->frames / m->rate, notes, unmapped, missing);
+}
+
+/* --ssf: one sound file through the meter, at its own rate. */
+static int measure_ssf(const char *path)
+{
+    unsigned char *bytes;
+    size_t n = 0, f, frames, k;
+    ez2_ssf ssf;
+    ez2_loud m;
+    float buf[4096 * 2];
+
+    if (!(bytes = ez2_file_read(path, &n)) ||
+        ez2_ssf_parse(bytes, n, &ssf) != EZ2_SSF_OK ||
+        ez2_loud_init(&m, (double)ssf.sample_rate) != 0) {
+        fprintf(stderr, "ez2render: %s is not a sound file\n", path);
+        free(bytes);
+        return 1;
+    }
+    frames = ez2_ssf_frames(&ssf);
+    for (f = 0; f < frames; f += k) {
+        for (k = 0; k < 4096 && f + k < frames; k++) {
+            buf[k * 2]     = ez2_ssf_sample(&ssf, f + k, 0);
+            buf[k * 2 + 1] = ez2_ssf_sample(&ssf, f + k, 1);
+        }
+        ez2_loud_add(&m, buf, k);
+    }
+    print_loudness(&m, 0, 0, 0);
+    ez2_loud_free(&m);
+    free(bytes);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *exe = 0, *chart_path = 0, *out_path = 0;
     double limit_seconds = 0.0;
-    int check_only = 0;
+    int check_only = 0, loudness = 0;
+    const char *ssf_path = 0;
     char dir[2048], ezi_path[2048];
     const char *slash;
     unsigned char *chart_bytes = 0, *ezi_text = 0;
@@ -188,14 +243,21 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--seconds") == 0 && i + 1 < argc)
             limit_seconds = atof(argv[++i]);
         else if (strcmp(argv[i], "--check") == 0) check_only = 1;
+        else if (strcmp(argv[i], "--loudness") == 0) loudness = 1;
+        else if (strcmp(argv[i], "--ssf") == 0 && i + 1 < argc)
+            ssf_path = argv[++i];
         else if (!chart_path) chart_path = argv[i];
         else if (!out_path)   out_path = argv[i];
     }
-    if (check_only && exe && chart_path)
+    if (ssf_path)
+        return measure_ssf(ssf_path);
+    if ((check_only || loudness) && exe && chart_path)
         out_path = "/dev/null";
     if (!exe || !chart_path || !out_path) {
         fputs("usage: ez2render --exe UNPACKED.exe CHART.ez OUT.wav "
-              "[--seconds N]\n", stderr);
+              "[--seconds N]\n"
+              "       ez2render --exe UNPACKED.exe CHART.ez --loudness\n"
+              "       ez2render --ssf SOUND.ssf\n", stderr);
         return 2;
     }
 
@@ -374,6 +436,27 @@ int main(int argc, char **argv)
                              mix_frames);
         free(walk);
         free(pb);
+    }
+
+    /* --- --loudness: the raw sum through the meter, and no file --- */
+    if (loudness) {
+        ez2_loud m;
+        float buf[4096 * 2];
+        size_t f, k;
+
+        if (ez2_loud_init(&m, OUT_RATE) != 0)
+            goto done;
+        for (f = 0; f < mix_frames; f += k) {
+            for (k = 0; k < 4096 && f + k < mix_frames; k++) {
+                buf[k * 2]     = (float)(mix[(f + k) * 2] / 32768.0);
+                buf[k * 2 + 1] = (float)(mix[(f + k) * 2 + 1] / 32768.0);
+            }
+            ez2_loud_add(&m, buf, k);
+        }
+        print_loudness(&m, played, unmapped, missing);
+        ez2_loud_free(&m);
+        rc = 0;
+        goto done;
     }
 
     /* --- normalise only if we clipped, then write --- */

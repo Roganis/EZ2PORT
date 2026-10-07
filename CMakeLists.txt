@@ -55,6 +55,7 @@ add_library(ez2core STATIC
   ez2/portcfg.c
   ez2/mixparam.c
   ez2/tone.c
+  ez2/loudness.c
   ez2/kezvoice.c
   ez2/songdb.c
   ez2/usersongs.c
@@ -1319,6 +1320,7 @@ ez2_core_test(test_mix mix_units)
 # The effector's bass/treble boosts - 2EZConfig's shelves and its mapping
 # at this game's mixer levels, flat as a true bypass, and the glide.
 ez2_core_test(test_tone tone_shelves)
+ez2_core_test(test_loudness loudness_meter)
 ez2_core_test(test_kezvoice keysound_voices)
 
 ez2_core_test(test_gds gds_slots)
