@@ -121,6 +121,26 @@ int main(void)
         }
     }
 
+    /* --- the loudness range, EBU Tech 3342 cases 1-3 (10, 5, 20 LU) --- */
+    {
+        static const double want[3] = { 10.0, 5.0, 20.0 };
+        static const double d[3][2] = { { -20, -30 }, { -20, -15 }, { -40, -20 } };
+        int c;
+
+        for (c = 0; c < 3; c++) {
+            ez2_loud m;
+            double r;
+
+            ez2_loud_init(&m, 48000.0);
+            sine(&m, d[c][0], 20.0);
+            sine(&m, d[c][1], 20.0);
+            r = ez2_loud_range(&m);
+            snprintf(what, sizeof what, "3342 case %d: range %.2f LU, %.0f", c + 1, r, want[c]);
+            check(near(r, want[c], 1.0), what);
+            ez2_loud_free(&m);
+        }
+    }
+
     /* --- the 22.05 kHz samples the library also carries --- */
     {
         double d[] = { -23 }, s[] = { 20 };

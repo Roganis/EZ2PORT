@@ -8,15 +8,23 @@
  *   ez2render --exe UNPACKED.exe CHART.ez --loudness
  *   ez2render --ssf SOUND.ssf
  *
+ *   --gain DB     the chart's mix raised (or lowered) by DB first - what the
+ *                 loudness levelling (ez2/loudness.h) puts on its voices
+ *   --comp PRESET then the mixer's compressor, light | firm (ez2/mbcomp.h)
+ *
+ * Both apply to a WAV too, so a preset can be heard against `off`.
+ *
  * --loudness writes no WAV: it measures the mix as the voices sum it - NOT
  * normalised, so a sum past full scale shows as a peak over 0 dB - and prints
  * one tab-separated line for tools/loudness.py:
  *
- *     loudness <LUFS> <peak dBFS> <seconds> <notes> <unmapped> <missing>
+ *     loudness <LUFS> <peak dBFS> <seconds> <notes> <unmapped> <missing> <LRA>
  *
  * --ssf measures one sound file the same way (a preview, at its own rate):
  *
- *     loudness <LUFS> <peak dBFS> <seconds> 0 0 0
+ *     loudness <LUFS> <peak dBFS> <seconds> 0 0 0 <LRA>
+ *
+ * LRA is the loudness range in LU (EBU Tech 3342) - how far the song moves.
  *
  * The meter is ez2/loudness.h (BS.1770 / EBU R128).
  *
@@ -43,6 +51,7 @@
 #include "../ez2/kezvoice.h"
 #include "../ez2/mixparam.h"
 #include "../ez2/loudness.h"
+#include "../ez2/mbcomp.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -183,9 +192,10 @@ static int check_exe(const char *exe)
 static void print_loudness(const ez2_loud *m, long notes, long unmapped,
                            long missing)
 {
-    printf("loudness\t%.2f\t%.2f\t%.2f\t%ld\t%ld\t%ld\n",
+    printf("loudness\t%.2f\t%.2f\t%.2f\t%ld\t%ld\t%ld\t%.2f\n",
            ez2_loud_integrated(m), ez2_loud_peak_db(m),
-           (double)m->frames / m->rate, notes, unmapped, missing);
+           (double)m->frames / m->rate, notes, unmapped, missing,
+           ez2_loud_range(m));
 }
 
 /* --ssf: one sound file through the meter, at its own rate. */
@@ -222,7 +232,8 @@ int main(int argc, char **argv)
 {
     const char *exe = 0, *chart_path = 0, *out_path = 0;
     double limit_seconds = 0.0;
-    int check_only = 0, loudness = 0;
+    int check_only = 0, loudness = 0, comp = EZ2_COMP_OFF;
+    double gain_db = 0.0;
     const char *ssf_path = 0;
     char dir[2048], ezi_path[2048];
     const char *slash;
@@ -246,6 +257,14 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--loudness") == 0) loudness = 1;
         else if (strcmp(argv[i], "--ssf") == 0 && i + 1 < argc)
             ssf_path = argv[++i];
+        else if (strcmp(argv[i], "--gain") == 0 && i + 1 < argc)
+            gain_db = atof(argv[++i]);
+        else if (strcmp(argv[i], "--comp") == 0 && i + 1 < argc) {
+            const char *c = argv[++i];
+
+            comp = !strcmp(c, "light") ? EZ2_COMP_LIGHT
+                 : !strcmp(c, "firm")  ? EZ2_COMP_FIRM : EZ2_COMP_OFF;
+        }
         else if (!chart_path) chart_path = argv[i];
         else if (!out_path)   out_path = argv[i];
     }
@@ -436,6 +455,28 @@ int main(int argc, char **argv)
                              mix_frames);
         free(walk);
         free(pb);
+    }
+
+    /* --- the levelling's gain, then the compressor, as the mixer runs them
+     * (voices, trim, compressor; the tone and the master come after) --- */
+    if (gain_db != 0.0 || comp != EZ2_COMP_OFF) {
+        static ez2_mbcomp mb;
+        double g = pow(10.0, gain_db / 20.0);
+        float buf[4096 * 2];
+        size_t f, k;
+
+        ez2_mbcomp_init(&mb, OUT_RATE, comp);
+        for (f = 0; f < mix_frames; f += k) {
+            for (k = 0; k < 4096 && f + k < mix_frames; k++) {
+                buf[k * 2]     = (float)(mix[(f + k) * 2] * g / 32768.0);
+                buf[k * 2 + 1] = (float)(mix[(f + k) * 2 + 1] * g / 32768.0);
+            }
+            ez2_mbcomp_process(&mb, buf, (int)k);
+            for (k = 0; k < 4096 && f + k < mix_frames; k++) {
+                mix[(f + k) * 2]     = buf[k * 2] * 32768.0;
+                mix[(f + k) * 2 + 1] = buf[k * 2 + 1] * 32768.0;
+            }
+        }
     }
 
     /* --- --loudness: the raw sum through the meter, and no file --- */

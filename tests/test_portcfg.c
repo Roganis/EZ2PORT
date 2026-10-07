@@ -5,6 +5,7 @@
  */
 #include "../ez2/portcfg.h"
 #include "../ez2/loudness.h"
+#include "../ez2/mbcomp.h"
 #include "../ez2/layout.h"
 
 #include <stdio.h>
@@ -328,6 +329,20 @@ static void test_loudness(void)
     c.loudness_target_game = 0;
     ez2_portcfg_load(path, &c);
     check(c.loudness_target_game == 1, "LoudnessTarget = game round-trips");
+
+    ez2_portcfg_defaults(&c);
+    check(c.compressor == EZ2_COMP_OFF, "the compressor is off by default");
+    write_text(path, "[Port]\nCompressor = Firm\n");
+    check(ez2_portcfg_load(path, &c) == 1 && c.compressor == EZ2_COMP_FIRM,
+          "Compressor = firm read");
+    write_text(path, "[Port]\nCompressor = hard\n");
+    ez2_portcfg_load(path, &c);
+    check(c.compressor == EZ2_COMP_FIRM, "an unknown preset is ignored");
+    c.compressor = EZ2_COMP_LIGHT;
+    ez2_portcfg_save(path, &c);
+    ez2_portcfg_defaults(&c);
+    ez2_portcfg_load(path, &c);
+    check(c.compressor == EZ2_COMP_LIGHT, "Compressor = light round-trips");
     remove(path);
 }
 

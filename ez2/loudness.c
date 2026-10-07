@@ -178,6 +178,60 @@ double ez2_loud_integrated(const ez2_loud *m)
     return n ? to_lufs(sum / (double)n) : EZ2_LOUD_SILENT;
 }
 
+static int cmp_double(const void *a, const void *b)
+{
+    double x = *(const double *)a, y = *(const double *)b;
+    return x < y ? -1 : x > y;
+}
+
+#define SUBS_PER_SHORT 30       /* 3 s of 100 ms steps */
+#define GATE_RANGE   (-20.0)
+
+double ez2_loud_range(const ez2_loud *m)
+{
+    size_t j, nshort, n = 0, k;
+    double *st, sum = 0.0, win = 0.0, gate, lo, hi;
+
+    if (!m || m->nsub < SUBS_PER_SHORT)
+        return 0.0;
+    nshort = m->nsub - SUBS_PER_SHORT + 1;
+    if (!(st = (double *)malloc(nshort * sizeof *st)))
+        return 0.0;
+    /* the 3 s windows, a 100 ms step apart, as a running sum */
+    for (j = 0; j < SUBS_PER_SHORT; j++)
+        win += m->subs[j];
+    for (j = 0; j < nshort; j++) {
+        double ms = win / SUBS_PER_SHORT;
+
+        if (to_lufs(ms) > GATE_ABSOLUTE) {
+            st[n++] = ms;
+            sum += ms;
+        }
+        if (j + SUBS_PER_SHORT < m->nsub)
+            win += m->subs[j + SUBS_PER_SHORT] - m->subs[j];
+    }
+    if (n == 0) {
+        free(st);
+        return 0.0;
+    }
+    gate = to_lufs(sum / (double)n) + GATE_RANGE;
+    for (j = 0, k = 0; j < n; j++) {
+        double l = to_lufs(st[j]);
+
+        if (l > gate)
+            st[k++] = l;
+    }
+    if (k == 0) {
+        free(st);
+        return 0.0;
+    }
+    qsort(st, k, sizeof *st, cmp_double);
+    lo = st[(size_t)(0.10 * (double)(k - 1) + 0.5)];
+    hi = st[(size_t)(0.95 * (double)(k - 1) + 0.5)];
+    free(st);
+    return hi - lo;
+}
+
 double ez2_loud_peak_db(const ez2_loud *m)
 {
     if (!m || m->peak <= 0.0)

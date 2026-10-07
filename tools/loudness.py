@@ -140,7 +140,7 @@ def measure(render, exe, kind, path):
         return None
     for line in r.stdout.splitlines():
         f = line.split("\t")
-        if f[0] == "loudness" and len(f) == 7:
+        if f[0] == "loudness" and len(f) >= 7:     # an 8th, the range, is not stored
             return [float(f[1]), float(f[2]), float(f[3]), int(f[4]), int(f[5]), int(f[6])]
     return None
 
