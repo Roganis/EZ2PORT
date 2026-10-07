@@ -671,6 +671,12 @@ int          ezAudioMasterVolumeGet(void);
 void         ezAudioTone(double bass_db, double treble_db);
 void         ezAudioToneSteep(int steep);
 
+/* THE COMPRESSOR (ez2/mbcomp.h): a gentle three-band one on the whole mix,
+ * before the tone shelves - EZ2_COMP_OFF (0), _LIGHT (1) or _FIRM (2), as
+ * portcfg's `Compressor`. No look-ahead, so it adds no latency. Set any
+ * time; a change starts it at rest. */
+void         ezAudioCompressor(int preset);
+
 /* Which backend is actually LIVE, which is not always the one asked for: every
  * path falls back to shared rather than refusing to start. EZ_AUDIO_* again,
  * and it is what the settings page reports. */

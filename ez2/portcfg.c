@@ -9,6 +9,7 @@
 #include "cfgdir.h"
 #include "layout.h"
 #include "loudness.h"
+#include "mbcomp.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,6 +32,7 @@ void ez2_portcfg_defaults(ez2_portcfg *c)
     c->loudness_target_game = 1;
     c->loudness_target = -6.0;
     c->loudness_max_boost = 10;
+    c->compressor = EZ2_COMP_OFF;
     c->fullscreen = 0;               /* a window; the port has never grabbed
                                         the display without being asked */
     c->bga_mode = EZ2_BGA_COVER;
@@ -79,6 +81,13 @@ const char *ez2_portcfg_loudness_name(int m)
                                   : "off";
 }
 
+const char *ez2_portcfg_comp_name(int m)
+{
+    return m == EZ2_COMP_FIRM  ? "firm"
+         : m == EZ2_COMP_LIGHT ? "light"
+                               : "off";
+}
+
 const char *ez2_portcfg_audio_name(int m)
 {
     return m == EZ2_AUDIO_ASIO      ? "asio"
@@ -121,6 +130,7 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
     static const char *const kUi[]    = { "bg", "center", "cover" };
     static const char *const kAudio[] = { "shared", "exclusive", "asio" };
     static const char *const kLoud[]  = { "off", "imported", "all" };
+    static const char *const kComp[]  = { "off", "light", "firm" };
     char line[256];
     FILE *f;
 
@@ -216,6 +226,10 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
             v = atoi(val);
             if (v >= 0 && v <= 24)
                 c->loudness_max_boost = v;
+        } else if (match(key, "Compressor")) {
+            v = pick(val, kComp, EZ2_COMP_PRESETS);
+            if (v >= 0)
+                c->compressor = v;
         } else if (match(key, "Debounce")) {
             v = atoi(val);
             if (v >= 0 && v <= 100)
@@ -336,6 +350,10 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "LoudnessTarget = %s\n"
         "; the most a quiet song is raised, dB (0..24)\n"
         "LoudnessMaxBoost = %d\n"
+        "; a gentle three-band compressor on the whole mix, after the\n"
+        "; levelling and before FX1/FX2: off, light (2:1) or firm (3:1).\n"
+        "; Evens out a song's quiet and loud stretches; no added latency\n"
+        "Compressor  = %s\n"
         "; the swap waits for the screen's refresh: one whole frame per\n"
         "; refresh on the cabinet's 60 Hz screen, no tearing\n"
         "Vsync       = %s\n"
@@ -371,6 +389,7 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         ez2_portcfg_loudness_name(c->loudness),
         target,
         c->loudness_max_boost,
+        ez2_portcfg_comp_name(c->compressor),
         ez2_portcfg_onoff_name(c->vsync),
         ez2_portcfg_onoff_name(c->hard_sync),
         ez2_portcfg_onoff_name(c->scenes),

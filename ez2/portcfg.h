@@ -33,6 +33,7 @@
  *     Loudness  = imported     ; off | imported | all: level songs by loudness.ini
  *     LoudnessTarget = game    ; game | a LUFS figure for play (-6)
  *     LoudnessMaxBoost = 10    ; dB a quiet song may be raised, at most
+ *     Compressor = off         ; off | light | firm: three-band, on the whole mix
  *     Fullscreen = on          ; off | on | exclusive (a display mode of the window's size)
  *     Vsync     = on           ; off | on: the swap waits for the refresh
  *     HardSync  = on           ; off | on: wait for the GPU after each presented swap
@@ -164,6 +165,10 @@ typedef struct ez2_portcfg {
     int    loudness_target_game;
     double loudness_target;
     int    loudness_max_boost;
+    /* `Compressor = off`: the gentle three-band compressor on the mix
+     * (ez2/mbcomp.h), EZ2_COMP_*. Off by default - it changes how every
+     * song sounds, which is the operator's call, not the port's. */
+    int    compressor;
     /* THE TEST MENU'S GAME OPTION PAGE, persisted here because the port never
      * writes the game's own EZ2AC.ini (the original commits CreditCoins and
      * AdvSound into it, TestGameOption @0x475220). -1 = not set: the
@@ -201,6 +206,7 @@ const char *ez2_portcfg_bga_name(int bga_mode);
 const char *ez2_portcfg_ui_name(int ui_mode);
 const char *ez2_portcfg_audio_name(int audio);
 const char *ez2_portcfg_loudness_name(int loudness);   /* EZ2_LOUD_* */
+const char *ez2_portcfg_comp_name(int preset);         /* EZ2_COMP_* */
 
 #ifdef __cplusplus
 }

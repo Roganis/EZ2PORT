@@ -63,6 +63,13 @@ int    ez2_loud_add(ez2_loud *m, const float *lr, size_t frames);
 /* The integrated loudness in LUFS, or EZ2_LOUD_SILENT. */
 double ez2_loud_integrated(const ez2_loud *m);
 
+/* The loudness RANGE in LU (EBU Tech 3342): how far a song's loudness moves,
+ * the spread between the 10th and 95th percentile of its 3 s short-term
+ * loudness, quiet stretches 20 LU under the mean gated away. A steady track
+ * reads ~0-3, a song with real quiet and loud parts 8-15. 0 when there is
+ * under 3 s of sound. What the compressor (ez2/mbcomp.h) narrows. */
+double ez2_loud_range(const ez2_loud *m);
+
 /* The sample peak in dBFS (may be above 0), or EZ2_LOUD_SILENT. */
 double ez2_loud_peak_db(const ez2_loud *m);
 

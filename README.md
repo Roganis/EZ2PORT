@@ -573,6 +573,22 @@ remixes with their own keysounds. It goes on that chart's keysounds and on the
 song's preview only; menu sounds keep their level. It is applied before
 `Volume` and the output knee.
 
+On top of that, and off unless asked for, is a gentle three-band compressor
+on the whole mix (`ez2/mbcomp.h`):
+
+    Compressor       = off        ; off | light (2:1) | firm (3:1)
+
+It evens out a song's quiet and loud stretches. Over 240 levelled charts
+(median) it narrows the loudness range (EBU Tech 3342) from 4.95 LU to 4.38
+(light) or 3.57 (firm). Its makeup gain is calibrated so a song's overall
+loudness stays the same. It has no look-ahead, so it adds no latency and a
+hit's attack passes through. It comes before the FX1/FX2 tone boosts, so it
+never pushes back a boost the player pressed for. To hear a preset before
+choosing one, render a chart with it:
+
+    build/ez2render --exe EZ2AC_Unpacked.exe CHART.ez out.wav --seconds 60 \
+        --gain -12 --comp light       # off | light | firm
+
 ## A whole session
 
     ./port/build/ez2play --exe original/EZ2AC_Unpacked.exe \

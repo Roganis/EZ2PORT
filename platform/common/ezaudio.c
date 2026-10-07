@@ -38,6 +38,7 @@
 #include "ezinspect.h"
 #include "../../ez2/ssf.h"
 #include "../../ez2/tone.h"
+#include "../../ez2/mbcomp.h"
 #include "../../ez2/alsadev.h"
 #include "ezwasapi.h"
 #include "ezasio.h"
@@ -231,6 +232,21 @@ void ezAudioToneSteep(int steep)
     if (g_lock) SDL_UnlockMutex(g_lock);
 }
 
+/* The compressor (ez2/mbcomp.h), the same arrangement: the game thread
+ * names a preset under the lock, the mixer sets itself up for it there,
+ * and the state is only ever the mixer's. A change starts it at rest. */
+static ez2_mbcomp       g_comp;
+static int              g_comp_want;
+
+void ezAudioCompressor(int preset)
+{
+    if (preset < EZ2_COMP_OFF || preset >= EZ2_COMP_PRESETS)
+        preset = EZ2_COMP_OFF;
+    if (g_lock) SDL_LockMutex(g_lock);
+    g_comp_want = preset;
+    if (g_lock) SDL_UnlockMutex(g_lock);
+}
+
 /* THE OUTPUT STAGE. A dense chart puts dozens of voices on one frame and the
  * sum runs past full scale; a hard clamp there is a flat top on every such
  * peak, heard as a crackle on the loud bars (the owner, 2026-09-05). The
@@ -363,7 +379,14 @@ static void mix_into(float *mix, int want_frames)
     if (g_tone.rate == 0.0 || g_tone.steep != g_tone_steep)
         ez2_tone_init(&g_tone, OUT_RATE, g_tone_steep);
     ez2_tone_set(&g_tone, g_tone_bass, g_tone_treble);
+    if (g_comp.rate == 0.0 || g_comp.preset != g_comp_want)
+        ez2_mbcomp_init(&g_comp, OUT_RATE, g_comp_want);
     SDL_UnlockMutex(g_lock);
+
+    /* The compressor on the voices' sum - each already carrying its loudness
+     * trim - and BEFORE the tone shelves, so it never pushes back a boost
+     * the player pressed for. Off costs nothing. */
+    ez2_mbcomp_process(&g_comp, mix, want_frames);
 
     /* The tone shelves on the whole sum, where the cabinet's card had its
      * tone controls - after every voice, before the output stage. A boost
