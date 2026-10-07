@@ -12,6 +12,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -151,6 +152,83 @@ int main(void)
               "under one 400 ms block is SILENT");
         ez2_loud_free(&m);
         check(ez2_loud_init(&m, 0.0) == -1, "rate 0 refused");
+    }
+
+    /* --- the measured library and the rule --- */
+    {
+        const char *tmp = getenv("TMPDIR");
+        char path[512];
+        FILE *f;
+        double lufs = 0, peak = 0;
+        ez2_loud_policy p = { EZ2_LOUD_IMPORTED, 1, 0.0, 10.0 };
+        char key[EZ2_LOUD_KEY], song[64];
+
+        snprintf(path, sizeof path, "%s/ez2_loudness_test.ini", tmp ? tmp : "/tmp");
+        f = fopen(path, "wb");
+        fputs("; a comment\n[Reference]\nPlay = -5.40\nPreview = -7.40\n\n"
+              "[Preview]\nphoenix = -15.60 -1.40\n10anti = -4.67 0.00\n"
+              "[Play]\n10anti/5keymix1p-10anti.ez = -3.57 9.67\n"
+              "phoenix/streetmix1p-phoenix.ez = -9.20 4.00\n"
+              "quiet/a.ez = -30.00 -10.00 ; past the boost cap\n"
+              "loud/a.ez = -1.00 12.00\n"
+              "[Other]\nphoenix = -99\n", f);
+        fclose(f);
+
+        check(ez2_loud_lib_sync(path) == 6, "loudness.ini: six entries read");
+        check(ez2_loud_lib_find(1, "PHOENIX", &lufs, &peak) &&
+              near(lufs, -15.6, 1e-4) && near(peak, -1.4, 1e-4),
+              "a preview is found whatever the key's case");
+        check(ez2_loud_lib_find(0, "10Anti/5KeyMix1p-10anti.ez", &lufs, 0) &&
+              near(lufs, -3.57, 1e-4), "a chart is found by folder/file");
+        check(!ez2_loud_lib_find(0, "phoenix", 0, 0),
+              "a preview key is not a play key");
+        check(near(ez2_loud_lib_reference(0), -5.4, 1e-9) &&
+              near(ez2_loud_lib_reference(1), -7.4, 1e-9), "[Reference] read");
+
+        check(ez2_loud_chart_key("/x/Final EX/sound/10Anti/5keymix1p-10anti.ez",
+                                 key, sizeof key, song, sizeof song) &&
+              !strcmp(key, "10anti/5keymix1p-10anti.ez") && !strcmp(song, "10anti"),
+              "chart key: folder/file, lower case, and the song key");
+        check(ez2_loud_chart_key("C:\\EZ2\\sound\\Phoenix\\StreetMix1P-phoenix.ez",
+                                 key, sizeof key, 0, 0) &&
+              !strcmp(key, "phoenix/streetmix1p-phoenix.ez"),
+              "chart key: backslashes become /");
+        check(!ez2_loud_chart_key("a.ez", key, sizeof key, 0, 0) &&
+              !ez2_loud_chart_key("/a.ez", key, sizeof key, 0, 0),
+              "chart key: none without a folder");
+
+        check(near(ez2_loud_trim_db(&p, 1, "phoenix", 1), 8.2, 1e-4),
+              "imported preview levelled to the game's: +8.2");
+        check(near(ez2_loud_trim_db(&p, 0, "phoenix/streetmix1p-phoenix.ez", 1), 3.8, 1e-4),
+              "imported chart levelled to the game's: +3.8");
+        check(ez2_loud_trim_db(&p, 0, "10anti/5keymix1p-10anti.ez", 0) == 0.0,
+              "imported: a shipped song is left alone");
+        check(ez2_loud_trim_db(&p, 0, "quiet/a.ez", 1) == 10.0,
+              "a boost stops at LoudnessMaxBoost");
+        p.mode = EZ2_LOUD_ALL;
+        check(near(ez2_loud_trim_db(&p, 0, "10anti/5keymix1p-10anti.ez", 0), -1.83, 1e-4),
+              "all: a shipped song is levelled too (down)");
+        check(ez2_loud_trim_db(&p, 0, "unmeasured/x.ez", 1) == 0.0,
+              "a chart the tool never measured plays as it is");
+        p.target_game = 0;
+        p.target = -8.0;
+        check(near(ez2_loud_trim_db(&p, 0, "loud/a.ez", 1), -7.0, 1e-4),
+              "an explicit target levels play to it");
+        check(near(ez2_loud_trim_db(&p, 1, "phoenix", 1), 5.6, 1e-4),
+              "an explicit target keeps the game's 2 dB preview gap");
+        p.mode = EZ2_LOUD_OFF;
+        check(ez2_loud_trim_db(&p, 1, "phoenix", 1) == 0.0, "off is off");
+
+        /* the file changes under the game: read again; gone: empty */
+        f = fopen(path, "ab");
+        fputs("[Play]\nnew/b.ez = -10.0 0.0\n", f);
+        fclose(f);
+        check(ez2_loud_lib_sync(path) == 7 && ez2_loud_lib_find(0, "new/b.ez", 0, 0),
+              "a rewritten loudness.ini is read again");
+        remove(path);
+        check(ez2_loud_lib_sync(path) == 0 && !ez2_loud_lib_find(1, "phoenix", 0, 0) &&
+              ez2_loud_lib_reference(0) == EZ2_LOUD_SILENT,
+              "a deleted loudness.ini levels nothing");
     }
 
     printf("%s\n", failures ? "FAILED" : "all passed");

@@ -71,6 +71,70 @@ double ez2_loud_peak_db(const ez2_loud *m);
  * recommendation prints. */
 void   ez2_loud_kweight(double rate, double shelf[5], double highpass[5]);
 
+/* ---- the measured library: <songs root>/loudness.ini ----------------------
+ *
+ * tools/loudness.py writes it; the port only reads it. Three sections:
+ *
+ *     [Reference]  Play = <LUFS>  Preview = <LUFS>   the game's own medians
+ *     [Preview]    <song key> = <LUFS> <peak dBFS>
+ *     [Play]       <song key>/<chart file> = <LUFS> <peak dBFS>
+ *
+ * Keys are lower case, a chart's is its folder and file name - which is the
+ * same for a shipped song (sound/<key>/) and a user package (<songs>/<key>/),
+ * because a package stands in for that folder. One table per process, like
+ * ez2/usersongs.h's root: loaded on first use, read again when the file
+ * changes (the tool run while the game is up), dropped when it disappears. */
+
+/* Loudness = off | imported | all */
+enum {
+    EZ2_LOUD_OFF = 0,
+    EZ2_LOUD_IMPORTED,     /* user packages only - the game as shipped */
+    EZ2_LOUD_ALL,          /* the game's own songs levelled too */
+    EZ2_LOUD_MODES
+};
+
+#define EZ2_LOUD_KEY 128
+
+/* What settings.ini asks for (ez2/portcfg.h). */
+typedef struct ez2_loud_policy {
+    int    mode;           /* EZ2_LOUD_* */
+    int    target_game;    /* 1: level to [Reference]; 0: to `target` */
+    double target;         /* LUFS for play, when not the game's */
+    double max_boost;      /* dB a song may be raised, at most */
+} ez2_loud_policy;
+
+/* Read `path` into the process table, replacing what was there. Returns the
+ * number of entries, 0 for a missing or empty file (the table is then
+ * empty, and every song plays as shipped). */
+int    ez2_loud_lib_load(const char *path);
+/* ez2_loud_lib_load again only when `path` changed since (size and time) or
+ * has never been read. Cheap: one stat. */
+int    ez2_loud_lib_sync(const char *path);
+void   ez2_loud_lib_free(void);
+
+/* A measured entry: 1 and its LUFS and peak, or 0. `preview` picks the
+ * section; `key` is matched case-insensitively. */
+int    ez2_loud_lib_find(int preview, const char *key, double *lufs, double *peak);
+/* [Reference]'s figure, or EZ2_LOUD_SILENT when the file had none. */
+double ez2_loud_lib_reference(int preview);
+
+/* The [Play] key for a chart path: its folder's name and its own, "/"
+ * between, lower case ("sound/10Anti/5keymix1p-10anti.ez" ->
+ * "10anti/5keymix1p-10anti.ez"). Either slash. 0 when there is no folder.
+ * `song`, when given, gets the folder name alone - the song key. */
+int    ez2_loud_chart_key(const char *chart_path, char *out, size_t n,
+                          char *song, size_t song_n);
+
+/* THE RULE: the gain, in dB, that levels `key` under `p` - 0 whenever there
+ * is nothing to do (off, a shipped song under `imported`, a key the tool has
+ * not measured, a target of the game's with no [Reference]). Otherwise the
+ * target less the measured figure, at most `max_boost` up and 24 dB down.
+ * An explicit target is for play; a preview's is moved by the game's own
+ * gap between its previews and its play, so the two keep the relation the
+ * game's mastering has. */
+double ez2_loud_trim_db(const ez2_loud_policy *p, int preview, const char *key,
+                        int imported);
+
 #ifdef __cplusplus
 }
 #endif

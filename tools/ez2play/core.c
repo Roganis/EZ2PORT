@@ -43,6 +43,36 @@ int        g_bg_anchor = EZ2_ANCHOR_COVER;
  * every flag - a one-off `--fullscreen` becoming permanent. */
 ez2_portcfg g_cfg;
 ez2_portcfg g_cfg_saved;
+
+double ezp_loud_trim(int preview, const char *key)
+{
+    ez2_loud_policy p;
+    const char *root = ez2_usersongs_root();
+    char path[1100], song[EZ2_LOUD_KEY];
+    const char *slash;
+    size_t n;
+    int imported;
+
+    if (g_cfg.loudness == EZ2_LOUD_OFF || !key || !root || !root[0])
+        return 0.0;
+    snprintf(path, sizeof path, "%s/loudness.ini", root);
+    if (!ez2_loud_lib_sync(path))
+        return 0.0;
+    /* a user package is the song's key folder under the songs root - the
+     * one that stands in for a shipped song of that key */
+    slash = strchr(key, '/');
+    n = slash ? (size_t)(slash - key) : strlen(key);
+    if (n >= sizeof song)
+        return 0.0;
+    memcpy(song, key, n);
+    song[n] = 0;
+    imported = ez2_usersongs_dir(song, path, sizeof path);
+    p.mode = g_cfg.loudness;
+    p.target_game = g_cfg.loudness_target_game;
+    p.target = g_cfg.loudness_target;
+    p.max_boost = g_cfg.loudness_max_boost;
+    return ez2_loud_trim_db(&p, preview, key, imported);
+}
 char        g_cfg_path[1024];
 
 /* Push the layout half of the settings at the platform. Called at startup and

@@ -88,7 +88,8 @@ struct EzSound {
     size_t         cursor;     /* next frame to mix; frames == stopped */
     int            playing;
     int            loop;
-    float          gain_l, gain_r;
+    float          gain_l, gain_r;   /* the level and pan, trim included */
+    float          trim;             /* ezSoundTrim's, linear; 1 = none */
     /* Where it sits in g_voices, and in g_active (-1: not there) - so a
      * free and a stop never search (PERF-REVIEW.md P7, M5). */
     int            slot;
@@ -1005,6 +1006,7 @@ EzSound *ezSoundLoad(const char *path)
     s->frames = ez2_ssf_frames(&s->ssf);
     s->cursor = s->frames;          /* stopped */
     s->gain_l = s->gain_r = 1.0f;
+    s->trim = 1.0f;
     s->paths = (struct EzSoundPaths *)calloc(1, sizeof *s->paths);
     if (!s->paths) {
         free(s->bytes);
@@ -1066,6 +1068,7 @@ EzSound *ezSoundChannel(void)
     if (!s)
         return 0;
     s->gain_l = s->gain_r = 1.0f;
+    s->trim = 1.0f;
     s->cursor = 0;
     s->frames = 0;
 
@@ -1147,6 +1150,7 @@ void ezSoundTrigger(EzSound *s, int dsVolume, int dsPan, int loop)
     else if (dsPan < 0)
         r = db100_to_gain(dsPan);
     SDL_LockMutex(g_lock);
+    g *= s->trim;
     s->gain_l  = g * l;
     s->gain_r  = g * r;
     s->cursor  = 0;
@@ -1179,7 +1183,25 @@ void ezSoundVolume(EzSound *s, int dsVolume)
         return;
     g = db100_to_gain(dsVolume);
     SDL_LockMutex(g_lock);
-    s->gain_l = s->gain_r = g;
+    s->gain_l = s->gain_r = g * s->trim;
+    SDL_UnlockMutex(g_lock);
+}
+
+/* The trim rides in the gains themselves, so the mixer's inner loop does no
+ * more work for it: setting one rescales what is there by new / old, and the
+ * three level setters above multiply it back in. */
+void ezSoundTrim(EzSound *s, double db)
+{
+    float t, k;
+
+    if (!s)
+        return;
+    t = SDL_powf(10.0f, (float)db / 20.0f);
+    SDL_LockMutex(g_lock);
+    k = s->trim > 0.0f ? t / s->trim : t;
+    s->gain_l *= k;
+    s->gain_r *= k;
+    s->trim = t;
     SDL_UnlockMutex(g_lock);
 }
 

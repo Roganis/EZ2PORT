@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "../ez2/portcfg.h"
+#include "../ez2/loudness.h"
 #include "../ez2/layout.h"
 
 #include <stdio.h>
@@ -277,11 +278,65 @@ static void test_tone(void)
     remove(path);
 }
 
+/* Loudness, LoudnessTarget and LoudnessMaxBoost (ez2/loudness.h): imported /
+ * game / 10 by default, read, written, read back; nonsense ignored. */
+static void test_loudness(void)
+{
+    const char *path = tmp_path();
+    ez2_portcfg c;
+    char text[8192];
+    FILE *f;
+    size_t n;
+
+    ez2_portcfg_defaults(&c);
+    check(c.loudness == EZ2_LOUD_IMPORTED && c.loudness_target_game == 1 &&
+          c.loudness_max_boost == 10,
+          "user songs are levelled to the game's own level by default");
+    write_text(path, "[Port]\nLoudness = ALL\nLoudnessTarget = -6.5\n"
+                     "LoudnessMaxBoost = 6\n");
+    check(ez2_portcfg_load(path, &c) == 1 && c.loudness == EZ2_LOUD_ALL &&
+          c.loudness_target_game == 0 && c.loudness_target == -6.5 &&
+          c.loudness_max_boost == 6,
+          "Loudness = all, LoudnessTarget = -6.5, LoudnessMaxBoost = 6 read");
+    write_text(path, "[Port]\nLoudness = loud\nLoudnessTarget = -6dB\n"
+                     "LoudnessMaxBoost = 25\n");
+    ez2_portcfg_defaults(&c);
+    ez2_portcfg_load(path, &c);
+    check(c.loudness == EZ2_LOUD_IMPORTED && c.loudness_target_game == 1 &&
+          c.loudness_max_boost == 10, "an unknown mode, a target with a unit "
+          "and a boost past 24 are ignored");
+    c.loudness = EZ2_LOUD_OFF;
+    c.loudness_target_game = 0;
+    c.loudness_target = -9.0;
+    c.loudness_max_boost = 0;
+    check(ez2_portcfg_save(path, &c) == 1, "a settings file with all three writes");
+    f = fopen(path, "rb");
+    n = f ? fread(text, 1, sizeof text - 1, f) : 0;
+    if (f) fclose(f);
+    text[n] = 0;
+    check(strstr(text, "Loudness    = off") != 0 &&
+          strstr(text, "LoudnessTarget = -9.0") != 0 &&
+          strstr(text, "LoudnessMaxBoost = 0") != 0, "  ...and carries them");
+    ez2_portcfg_defaults(&c);
+    ez2_portcfg_load(path, &c);
+    check(c.loudness == EZ2_LOUD_OFF && !c.loudness_target_game &&
+          c.loudness_target == -9.0 && c.loudness_max_boost == 0,
+          "  ...which read back");
+    c.loudness_target_game = 1;
+    ez2_portcfg_save(path, &c);
+    ez2_portcfg_defaults(&c);
+    c.loudness_target_game = 0;
+    ez2_portcfg_load(path, &c);
+    check(c.loudness_target_game == 1, "LoudnessTarget = game round-trips");
+    remove(path);
+}
+
 int main(void)
 {
     test_volume();
     test_cabinet_2026_10_03();
     test_tone();
+    test_loudness();
     test_defaults();
     test_round_trip();
     test_partial_and_junk();

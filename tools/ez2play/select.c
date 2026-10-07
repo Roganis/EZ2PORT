@@ -3363,6 +3363,12 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             if ((ez2_usersongs_asset(db->entries[st->cursor].key, "Preview", pp, sizeof pp) ||
                  ez2_vfs_resolve(root, leaf, pp, sizeof pp)) &&
                 (prev = ezSoundLoad(pp)) != 0) {
+                /* levelled like the song's own play (ez2/loudness.h) -
+                 * the DJM previews were built 8 dB under the game's */
+                double trim = ezp_loud_trim(1, db->entries[st->cursor].key);
+
+                if (trim != 0.0)
+                    ezSoundTrim(prev, trim);
                 ezSoundPlay(prev, 1);
                 if (getenv("EZ2_TRACE_SCREENS"))
                     printf("select: preview %s at frame %d (dwell %d)\n",

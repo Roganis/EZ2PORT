@@ -63,6 +63,7 @@
 #include "../../ez2/keytable.h"
 #include "../../ez2/layout.h"
 #include "../../ez2/portcfg.h"
+#include "../../ez2/loudness.h"
 #include "../../ez2/mixparam.h"
 #include "../../ez2/mode.h"
 #include "../../ez2/noteorder.h"
@@ -757,6 +758,11 @@ extern int g_bg_anchor;
 extern ez2_portcfg g_cfg;
 extern ez2_portcfg g_cfg_saved;
 extern char g_cfg_path[1024];
+/* THE LOUDNESS LEVELLING's gain for a chart (`preview` 0, `key` its
+ * ez2_loud_chart_key) or a preview (1, the song key), in dB: settings.ini's
+ * Loudness policy over `<songs root>/loudness.ini`, re-read when it changes.
+ * 0 when there is nothing to do. ezSoundTrim takes it (ez2/loudness.h). */
+double ezp_loud_trim(int preview, const char *key);
 extern ez2_font g_font;
 extern int g_font_ok;
 extern int g_shot_taken;
