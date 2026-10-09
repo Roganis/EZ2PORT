@@ -1034,7 +1034,7 @@ void run_keymap_page(int frame_limit, const char *shot);
  * runs full screen until TEST; bench_run returns when it is left, its
  * findings in the report. bench_save_report writes the report into the
  * config folder (1 on success, the path into `path`). */
-enum { BENCH_INFO, BENCH_PACING, BENCH_TOOLS };
+enum { BENCH_INFO, BENCH_PACING, BENCH_MOTION, BENCH_TOOLS };
 int         bench_tool_by_name(const char *name);
 int         bench_run(int tool, int frame_limit, const char *shot);
 int         bench_save_report(char *path, size_t n);

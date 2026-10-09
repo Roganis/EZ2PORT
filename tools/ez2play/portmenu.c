@@ -566,6 +566,7 @@ static const prow kInput[] = {
 static const prow kBench[] = {
     { PR_TOOL, BENCH_INFO,   "SYSTEM INFO" },
     { PR_TOOL, BENCH_PACING, "FRAME PACING" },
+    { PR_TOOL, BENCH_MOTION, "MOTION TESTS" },
     { PR_SAVE, 0,          "SAVE REPORT" },
     { PR_NOTE, NOTE_REPORT, 0 },
     { PR_NOTE, 0, "  each tool: TEST leaves it, and puts back what it changed" },

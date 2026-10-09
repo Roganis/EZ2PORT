@@ -19,7 +19,7 @@ the frame-pacing notes in WINDOWS.md (the switches tried on the cabinet).
 | P. platform prerequisites (P1-P6) | DONE 2026-10-09 (tests: frame_stats, bench_report, input_channel) |
 | 1. the page, the tool harness, SYSTEM INFO, SAVE REPORT | DONE 2026-10-09 (screenshots; a scripted SAVE REPORT in a scratch config; frame_stats' hitch rule) |
 | 2. FRAME PACING | DONE 2026-10-09 (screenshot; a scripted 20 s play-loop recording into a saved report, scratch config) |
-| 3. MOTION TESTS | not started |
+| 3. MOTION TESTS | DONE 2026-10-09 (screenshots of the four patterns, a scripted run cycling them) |
 | 4. PERFORMANCE OVERLAY | not started |
 | 5. PLAY BENCHMARK | not started |
 | 6. INPUT CHECK | not started |
@@ -240,6 +240,16 @@ Each pattern shows its own frame counter and the measured refresh, so a
 photo carries the context. The fractional-step caveat goes on screen too: at
 some speeds a 480-line screen steps 6-7-7 px, which is the original's motion
 as well, not a fault.
+
+*As built:* the yellow bar, the note strip and the block's lower row move by
+the play field's own picture clock, computed as play.c computes `disp` (the
+wall clock following the sound card slowly, plus the late present's lead),
+and every frame feeds ezTraceClock, so the page shows the clock's steps and
+spread live - the `clock:` line, without a log. The note strip is plain
+bars (motion, not art, is the question) at the play field's 48 x 1.6 x speed
+px a beat, 150 BPM. The loop starts as the PLAY loop, the sync switches are
+FRAME PACING's (one shared, restore-on-leave helper), and the speed caption
+says when a speed lands as uneven whole-pixel steps by design.
 
 *Proof:* screenshots of each pattern; a scripted run cycling them; the
 NOTE STRIP's per-frame offsets logged and checked against the expected
