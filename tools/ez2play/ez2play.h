@@ -738,6 +738,13 @@ extern char g_cfg_path[1024];
  * Loudness policy over `<songs root>/loudness.ini`, re-read when it changes.
  * 0 when there is nothing to do. ezSoundTrim takes it (ez2/loudness.h). */
 double ezp_loud_trim(int preview, const char *key);
+/* THE MASTER VOLUME IN FORCE: Volume, scaled by AttractVolume while the
+ * cabinet is attracting. ezp_attract(1) from boot and on every title,
+ * ezp_attract(0) the moment a START is taken (and in the test menu, whose
+ * sound test must be heard at the real level); ezp_volume_apply after
+ * either setting changes. */
+void ezp_attract(int on);
+void ezp_volume_apply(void);
 extern ez2_font g_font;
 extern int g_font_ok;
 extern int g_shot_taken;

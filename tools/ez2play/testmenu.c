@@ -544,6 +544,10 @@ int run_test_menu(const char *root, const char *exe,
                   const char *shot)
 {
     int seat = ezInputSeat(0), solo = ezInputSolo(EZ_SOLO_OFF);
+
+    /* the operator's sound test at the level a game plays at; the title
+     * the menu returns to sets the attract volume again */
+    ezp_attract(0);
     int rc = test_menu(root, exe, kc, frame_limit, shot);
 
     ezInputSolo(solo);

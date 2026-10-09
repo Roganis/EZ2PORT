@@ -133,7 +133,8 @@ below is what it is built from.
   test menu's **PORT SETTINGS** is a hub of four pages over them
   (`tools/ez2play/portmenu.c`): **DISPLAY** (widescreen, fullscreen, the play
   background's and the menus' use of the extra width, vsync, hard GPU sync),
-  **SOUND** (output and device, master volume, the compressor, even loudness
+  **SOUND** (output and device, master volume, the attract volume - a
+  quieter cabinet until a START is taken -, the compressor, even loudness
   with its target and boost cap, the FX boosts' strength and slope), **THEMES
   AND TEXT** (theme, its scenes, the text language) and **INPUT** (the input
   map, switch and release debounce). A row writes the file as it is stepped

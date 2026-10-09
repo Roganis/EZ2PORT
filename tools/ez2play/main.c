@@ -1054,7 +1054,7 @@ tables_done:
     }
 
     ezAudioBackend(g_cfg.audio, g_cfg.audio_device);
-    ezAudioMasterVolume(g_cfg.volume);
+    ezp_volume_apply();
     ezAudioToneSteep(g_cfg.tone_steep);
     ezAudioCompressor(g_cfg.compressor);
     ezSetVsync(g_cfg.vsync);
@@ -1306,6 +1306,9 @@ tables_done:
             if (!mode_arg) {
                 int titled;
 
+                /* NO START YET: the attract volume, from the boot warning
+                 * on (AttractVolume; the title sets it again each round). */
+                ezp_attract(1);
                 /* Once per process, before the first title: runGame's
                  * `if (m_f18 == 1)` round (ez2acapp.cpp:163). */
                 if (!warned) {

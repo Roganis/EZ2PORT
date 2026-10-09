@@ -205,7 +205,7 @@ static int theme_index(void)
 
 enum {
     PS_WIDE, PS_FULL, PS_BGA, PS_UI, PS_VSYNC, PS_HARDSYNC,
-    PS_AUDIO, PS_AUDIODEV, PS_VOLUME, PS_COMP, PS_LOUDNESS, PS_LTARGET,
+    PS_AUDIO, PS_AUDIODEV, PS_VOLUME, PS_ATTRACT, PS_COMP, PS_LOUDNESS, PS_LTARGET,
     PS_LBOOST, PS_TONEGAIN, PS_TONESTEEP,
     PS_THEME, PS_SCENES, PS_LANG,
     PS_DEBOUNCE, PS_RDEBOUNCE
@@ -276,6 +276,15 @@ static void numbers(choices *c, const int *opts, int n, int cur, int offer,
 }
 
 static void fmt_pct(char *o, size_t n, int v)  { snprintf(o, n, "%d%%", v); }
+static void fmt_attract(char *o, size_t n, int v)
+{
+    if (v == 100)
+        snprintf(o, n, "100%%  (AS IN PLAY)");
+    else if (v == 0)
+        snprintf(o, n, "0%%  (SILENT)");
+    else
+        snprintf(o, n, "%d%%  OF MASTER", v);
+}
 static void fmt_ms(char *o, size_t n, int v)
 {
     if (v) snprintf(o, n, "%d MS", v); else snprintf(o, n, "OFF");
@@ -314,6 +323,7 @@ static void build(int ps, choices *c)
     static const char *const kSteep[] = { "6 DB/OCT", "12 DB/OCT" };
     static const int kVolume[] = { 0, 10, 20, 30, 40, 50, 60, 65, 70, 75, 80,
                                    85, 90, 95, 100 };
+    static const int kAttract[] = { 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 };
     static const int kTarget[] = { -140, -120, -100, -90, -80, -70, -60, -50,
                                    -40 };
     static const int kBoost[]  = { 0, 3, 6, 8, 10, 12, 15, 18, 24 };
@@ -346,6 +356,7 @@ static void build(int ps, choices *c)
         words(c, list, n, at);
         break;
     case PS_VOLUME:   numbers(c, kVolume, 15, g_cfg.volume, 1, fmt_pct); break;
+    case PS_ATTRACT:  numbers(c, kAttract, 11, g_cfg.attract_volume, 1, fmt_attract); break;
     case PS_COMP:     words(c, kComp, EZ2_COMP_PRESETS, g_cfg.compressor); break;
     case PS_LOUDNESS: words(c, kLoud, EZ2_LOUD_MODES, g_cfg.loudness); break;
     case PS_LTARGET:
@@ -412,7 +423,12 @@ static void apply(int ps, int v)
     case PS_VOLUME:
         /* the mixer takes it on its next buffer */
         g_cfg.volume = g_cfg_saved.volume = v;
-        ezAudioMasterVolume(v);
+        ezp_volume_apply();
+        break;
+    case PS_ATTRACT:
+        /* heard on the title: the test menu itself plays at full volume */
+        g_cfg.attract_volume = g_cfg_saved.attract_volume = v;
+        ezp_volume_apply();
         break;
     case PS_COMP:
         g_cfg.compressor = g_cfg_saved.compressor = v;
@@ -514,6 +530,7 @@ static const prow kSound[] = {
     { PR_SET, PS_AUDIODEV,  "AUDIO DEVICE" },
     { PR_NOTE, 0, "  output and device: next launch" },
     { PR_SET, PS_VOLUME,    "MASTER VOLUME" },
+    { PR_SET, PS_ATTRACT,   "ATTRACT VOLUME" },
     { PR_SET, PS_COMP,      "COMPRESSOR" },
     { PR_SET, PS_LOUDNESS,  "EVEN LOUDNESS" },
     { PR_SET, PS_LTARGET,   "LOUDNESS TARGET" },
@@ -540,17 +557,19 @@ static const prow kInput[] = {
     { PR_BACK, 0, "BACK" },
 };
 
+#define ROWS(t) ((int)(sizeof (t) / sizeof (t)[0]))
+
 static struct {
     const char *title;
     const char *name;          /* EZ2_TEST_PAGE=port.<name> */
     const prow *rows;
     int         count;
 } const kPages[P_COUNT] = {
-    { "PORT SETTINGS   (not in the original)", "",  kHub,     6 },
-    { "PORT SETTINGS - DISPLAY",          "display", kDisplay, 8 },
-    { "PORT SETTINGS - SOUND",            "sound",   kSound,  12 },
-    { "PORT SETTINGS - THEMES AND TEXT",  "themes",  kThemes,  6 },
-    { "PORT SETTINGS - INPUT",            "input",   kInput,   6 },
+    { "PORT SETTINGS   (not in the original)", "",  kHub, ROWS(kHub) },
+    { "PORT SETTINGS - DISPLAY",          "display", kDisplay, ROWS(kDisplay) },
+    { "PORT SETTINGS - SOUND",            "sound",   kSound, ROWS(kSound) },
+    { "PORT SETTINGS - THEMES AND TEXT",  "themes",  kThemes, ROWS(kThemes) },
+    { "PORT SETTINGS - INPUT",            "input",   kInput, ROWS(kInput) },
 };
 
 static ez2_menu g_menu[P_COUNT];

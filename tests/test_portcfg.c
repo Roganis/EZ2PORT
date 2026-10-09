@@ -343,6 +343,19 @@ static void test_loudness(void)
     ez2_portcfg_defaults(&c);
     ez2_portcfg_load(path, &c);
     check(c.compressor == EZ2_COMP_LIGHT, "Compressor = light round-trips");
+
+    ez2_portcfg_defaults(&c);
+    check(c.attract_volume == 100, "the attract volume is the game's by default");
+    write_text(path, "[Port]\nAttractVolume = 40\n");
+    check(ez2_portcfg_load(path, &c) == 1 && c.attract_volume == 40,
+          "AttractVolume = 40 read");
+    write_text(path, "[Port]\nAttractVolume = 140\n");
+    ez2_portcfg_load(path, &c);
+    check(c.attract_volume == 40, "an AttractVolume past 100 is ignored");
+    ez2_portcfg_save(path, &c);
+    ez2_portcfg_defaults(&c);
+    ez2_portcfg_load(path, &c);
+    check(c.attract_volume == 40, "AttractVolume round-trips");
     remove(path);
 }
 

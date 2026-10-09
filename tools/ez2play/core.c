@@ -44,6 +44,29 @@ int        g_bg_anchor = EZ2_ANCHOR_COVER;
 ez2_portcfg g_cfg;
 ez2_portcfg g_cfg_saved;
 
+static int g_attracting;
+
+void ezp_volume_apply(void)
+{
+    int v = g_cfg.volume;
+
+    if (g_attracting)
+        v = v * g_cfg.attract_volume / 100;
+    ezAudioMasterVolume(v);
+}
+
+void ezp_attract(int on)
+{
+    if (g_attracting == (on != 0))
+        return;
+    g_attracting = on != 0;
+    ezp_volume_apply();
+    if (g_cfg.attract_volume != 100)
+        printf("audio: %s - volume %d%%\n",
+               on ? "attracting" : "a START was taken",
+               on ? g_cfg.volume * g_cfg.attract_volume / 100 : g_cfg.volume);
+}
+
 double ezp_loud_trim(int preview, const char *key)
 {
     ez2_loud_policy p;
