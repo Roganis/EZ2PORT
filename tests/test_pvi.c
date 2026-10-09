@@ -88,6 +88,32 @@ static const char kSample[] =
     "Bitmap=\"turtle\\T_Panel_2P.bmp\"\r\n"
     "FailStr=\"turtle\\T_Panel_2p.str\"\r\n";
 
+/* THE KEYS PANELS' OWN LIST: twelve note styles, the disc ninth. All twelve
+ * survive the parse - with room for eight, 8..11 (disc, star, turtle, gem)
+ * were dropped and fell back to the default note. */
+static void test_twelve_styles(void)
+{
+    static const char kTwelve[] =
+        "[General]\r\n"
+        "NumberOfTrack=1\r\n"
+        "[Track1]\r\n"
+        "Enable=1\r\n"
+        "NoteAniTexture=\"note\\bar_default\\note_bar_white_;note\\bar_2nd\\note_bar_white_;"
+        "note\\bar_1st\\note_bar_1st_white_;note\\bar_simple\\note_bar_simple_white_;"
+        "note\\bar_steel\\note_bar_steel_white_;note\\bar_sss\\note_bar_sss_white_;"
+        "note\\bar_sssrb\\note_bar_sss_white_;note\\circle\\note_circle_white_;"
+        "note\\disc\\note_disc_white_;note\\star\\note_star_white_;"
+        "note\\turtle\\note_turtle_white_;note\\gem\\note_gem_white_\"\r\n";
+    ez2_pvi p;
+
+    check(ez2_pvi_parse(kTwelve, sizeof kTwelve - 1, &p) == 1 &&
+          p.tracks[0].note_style_count == 12,
+          "a keys panel's twelve note styles are all kept");
+    check(strcmp(p.tracks[0].note_tex[8], "note\\disc\\note_disc_white_") == 0 &&
+          strcmp(p.tracks[0].note_tex[11], "note\\gem\\note_gem_white_") == 0,
+          "  ...the disc ninth and the gem last");
+}
+
 static void test_sample(void)
 {
     ez2_pvi p;
@@ -303,6 +329,7 @@ static void test_all_pvi(void)
 int main(void)
 {
     test_sample();
+    test_twelve_styles();
     test_shipped();
     test_all_pvi();
     printf(failures ? "FAILED\n" : "PASSED\n");
