@@ -315,6 +315,86 @@ static void info_record(ez2_report *r)
     info_settings(&s);
 }
 
+/* ---- the sync switches, shared by the timing tools ------------------------ */
+
+/* VSYNC, HARD SYNC AND THE LOOP, on FX2 / FX3 / FX4 in every tool that
+ * times frames. TEMPORARY (the owner's Q1): what was in force on entry is
+ * put back on leaving, unless SERVICE saved the new state to settings.ini -
+ * the saved state is then the one to put back. */
+static struct {
+    int vsync0, hard0;             /* in force on entry, or last saved */
+    int vsync, hard, play;
+    int saved;                     /* SERVICE wrote them */
+    double window_at;              /* the measuring window's start */
+} S;
+
+static void sync_window(void)
+{
+    ezFrameHistoryReset();
+    S.window_at = ezTimeMsF();
+}
+
+static void sync_apply(void)
+{
+    ezSetVsync(S.vsync);
+    ezSetHardSync(S.hard);
+    /* the play loop's late present: gates only under vsync (ezlate.h) */
+    ezSetLatePresent(S.play);
+    sync_window();
+}
+
+static void sync_open(int play)
+{
+    S.vsync0 = S.vsync = ezVsyncActive();
+    S.hard0 = S.hard = g_cfg.hard_sync;
+    S.play = play;
+    S.saved = 0;
+    sync_apply();
+}
+
+static void sync_close(void)
+{
+    ezSetVsync(S.vsync0);
+    ezSetHardSync(S.hard0);
+    ezSetLatePresent(0);
+    ezFrameHistoryReset();
+}
+
+static int sync_play(void)
+{
+    return S.play;
+}
+
+/* 1 when the button was one of the switches (or SERVICE's save). */
+static int sync_button(int ch)
+{
+    switch (ch) {
+    case EZ_IN_EFFECT2: S.vsync ^= 1; sync_apply(); return 1;
+    case EZ_IN_EFFECT3: S.hard ^= 1;  sync_apply(); return 1;
+    case EZ_IN_EFFECT4: S.play ^= 1;  sync_apply(); return 1;
+    case EZ_IN_SERVICE:
+        g_cfg.vsync = g_cfg_saved.vsync = S.vsync;
+        g_cfg.hard_sync = g_cfg_saved.hard_sync = S.hard;
+        if (g_cfg_path[0]) {
+            ez2_vfs_makedirs(g_cfg_path);
+            S.saved = ez2_portcfg_save(g_cfg_path, &g_cfg_saved);
+        }
+        if (S.saved) {
+            S.vsync0 = S.vsync;
+            S.hard0 = S.hard;
+        }
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static void sync_label(char *out, size_t n)
+{
+    snprintf(out, n, "%s loop, vsync %s, hard sync %s", S.play ? "play" : "menu",
+             S.vsync ? "on" : "off", S.hard ? "on" : "off");
+}
+
 /* ---- FRAME PACING --------------------------------------------------------- */
 
 /* Is it smooth, and if not, where does the time go - live, with the sync
@@ -334,10 +414,7 @@ typedef struct pace_run {
 } pace_run;
 
 static struct {
-    int vsync0, hard0;               /* what was in force on entry */
-    int vsync, hard, play, load;     /* what the page has set */
-    int saved;                       /* SERVICE wrote vsync/hard sync */
-    double window_at;                /* the window's start, ezTimeMsF */
+    int load;                        /* extra full-screen layers */
     /* the recording */
     int recording;
     double rec_at;
@@ -348,34 +425,10 @@ static struct {
     int nruns;
 } P;
 
-static void pace_window(void)
-{
-    ezFrameHistoryReset();
-    P.window_at = ezTimeMsF();
-}
-
-static void pace_apply(void)
-{
-    ezSetVsync(P.vsync);
-    ezSetHardSync(P.hard);
-    /* the play loop's late present: gates only under vsync (ezlate.h) */
-    ezSetLatePresent(P.play);
-    pace_window();
-}
-
-static int pace_play(void)
-{
-    return P.play;
-}
-
 static void pace_open(void)
 {
     memset(&P.runs, 0, sizeof P.runs);
-    P.vsync0 = P.vsync = ezVsyncActive();
-    P.hard0 = P.hard = g_cfg.hard_sync;
-    P.play = 0;
     P.load = 0;
-    P.saved = 0;
     P.recording = 0;
     P.nruns = 0;
     if (!P.rec_iv) {
@@ -383,28 +436,28 @@ static void pace_open(void)
         P.rec_sw = (double *)malloc(PACE_REC_MAX * sizeof *P.rec_sw);
         P.rec_wk = (double *)malloc(PACE_REC_MAX * sizeof *P.rec_wk);
     }
-    pace_window();
+    sync_open(0);
 }
 
 static void pace_close(void)
 {
-    /* Q1: what the page switched is put back, saved or not - a save made
-     * the saved state the one to put back */
-    ezSetVsync(P.vsync0);
-    ezSetHardSync(P.hard0);
-    ezSetLatePresent(0);
-    ezFrameHistoryReset();
+    sync_close();
 }
 
 static void pace_label(char *out, size_t n)
 {
-    snprintf(out, n, "%s loop, vsync %s, hard sync %s, load %d",
-             P.play ? "play" : "menu", P.vsync ? "on" : "off",
-             P.hard ? "on" : "off", P.load);
+    char sync[80];
+
+    sync_label(sync, sizeof sync);
+    snprintf(out, n, "%s, load %d", sync, P.load);
 }
 
 static void pace_button(int ch)
 {
+    if (sync_button(ch)) {
+        P.recording = 0;                    /* a switch ends a recording */
+        return;
+    }
     switch (ch) {
     case EZ_IN_EFFECT1:                     /* record 20 s */
         if (!P.recording && P.rec_iv && P.rec_sw && P.rec_wk) {
@@ -414,26 +467,11 @@ static void pace_button(int ch)
             P.rec_n = 0;
         }
         break;
-    case EZ_IN_EFFECT2: P.vsync ^= 1; P.recording = 0; pace_apply(); break;
-    case EZ_IN_EFFECT3: P.hard ^= 1;  P.recording = 0; pace_apply(); break;
-    case EZ_IN_EFFECT4: P.play ^= 1;  P.recording = 0; pace_apply(); break;
     case EZ_IN_START:
-        if (P.load < 64) { P.load += 8; P.recording = 0; pace_window(); }
+        if (P.load < 64) { P.load += 8; P.recording = 0; sync_window(); }
         break;
     case EZ_IN_P2_START:
-        if (P.load > 0)  { P.load -= 8; P.recording = 0; pace_window(); }
-        break;
-    case EZ_IN_SERVICE:                     /* SAVE THESE: vsync, hard sync */
-        g_cfg.vsync = g_cfg_saved.vsync = P.vsync;
-        g_cfg.hard_sync = g_cfg_saved.hard_sync = P.hard;
-        if (g_cfg_path[0]) {
-            ez2_vfs_makedirs(g_cfg_path);
-            P.saved = ez2_portcfg_save(g_cfg_path, &g_cfg_saved);
-        }
-        if (P.saved) {
-            P.vsync0 = P.vsync;
-            P.hard0 = P.hard;
-        }
+        if (P.load > 0)  { P.load -= 8; P.recording = 0; sync_window(); }
         break;
     default:
         break;
@@ -541,12 +579,12 @@ static void pace_draw(int frames)
     y += LINE_H;
     text(24, y, s.late ? COL_WARN : COL_TEXT,
          "spread %.2f ms   %d hitches in %d presents (%.0f s)", s.spread_ms,
-         s.late, s.n, (ezTimeMsF() - P.window_at) / 1000.0);
+         s.late, s.n, (ezTimeMsF() - S.window_at) / 1000.0);
     y += LINE_H;
     /* "before the swap" holds more than the game's work: the menu loop's
      * 60 fps sleep, or the play loop's passes between frames */
     text(24, y, COL_TEXT, "swap %.2f ms, before it %.2f ms (%s)", s.swap_ms,
-         s.work_ms, P.play ? "game + passes between frames" : "game + the 60 fps sleep");
+         s.work_ms, S.play ? "game + passes between frames" : "game + the 60 fps sleep");
     y += LINE_H;
     if (s.measured_hz > 0.0)
         text(24, y, COL_TEXT, "refresh %.2f Hz reported, %.2f Hz measured "
@@ -558,9 +596,9 @@ static void pace_draw(int frames)
     if (P.recording)
         text(24, y, COL_WARN, "RECORDING  %.0f / %.0f s", (ezTimeMsF() - P.rec_at) / 1000.0,
              PACE_REC_MS / 1000.0);
-    else if (P.saved)
+    else if (S.saved)
         text(24, y, COL_GOOD, "vsync %s and hard sync %s saved to settings.ini",
-             P.vsync ? "on" : "off", P.hard ? "on" : "off");
+             S.vsync ? "on" : "off", S.hard ? "on" : "off");
     y += LINE_H + 4;
     for (i = P.nruns > 4 ? P.nruns - 4 : 0; i < P.nruns; i++, y += LINE_H)
         text(24, y, COL_DIM, "#%d %.36s: %.1f fps, p99 %.1f, %d hitches",
@@ -602,6 +640,254 @@ static void pace_record(ez2_report *r)
     }
 }
 
+/* ---- MOTION TESTS --------------------------------------------------------- */
+
+/* "The numbers are fine but it still judders" - answered by eye, or by a
+ * phone camera. FX1 cycles four patterns, 1P/2P START change the speed, and
+ * the sync switches are the timing tools' own (FX2-FX4, SERVICE). The loop
+ * starts as the PLAY loop: the judder is seen in play. */
+
+enum { MO_BARS, MO_NOTES, MO_SKIP, MO_UFO, MO_PATTERNS };
+
+static const char *const kMotionName[MO_PATTERNS] = {
+    "SCROLL BARS", "NOTE STRIP", "FRAME-SKIP CHECKER", "MOVING BLOCK"
+};
+/* px a frame (bars, block), or the play field's speed (notes) */
+static const double kPxFrame[] = { 1, 2, 3, 4, 6, 8 };
+static const double kNoteSpeed[] = { 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0 };
+#define NOTE_BPM 150.0
+
+static struct {
+    int pattern, speed[MO_PATTERNS];
+    unsigned drawn;                 /* frames drawn since the pattern began */
+    double disp_ofs;                /* the picture clock, as play.c keeps it */
+    int disp_locked;
+} M;
+
+/* THE PICTURE'S CLOCK, exactly as play.c computes `disp`: the wall clock,
+ * following the sound card's distance from it slowly, a jump of more than
+ * 30 ms taken at once, plus the late present's lead to the refresh the
+ * frame will be shown on. The sound card runs whether or not anything
+ * plays, so this is the clock the notes move by. */
+static double motion_disp(void)
+{
+    double now = ezAudioTimeMsF(), wall = ezTimeMsF(), ofs;
+
+    if (now <= 0.0)
+        return wall + ezPresentEtaMs();
+    ofs = now - wall;
+    if (!M.disp_locked || ofs - M.disp_ofs > 30.0 || M.disp_ofs - ofs > 30.0) {
+        M.disp_ofs = ofs;
+        M.disp_locked = 1;
+    } else {
+        M.disp_ofs += (ofs - M.disp_ofs) * 0.02;
+    }
+    return wall + M.disp_ofs + ezPresentEtaMs();
+}
+
+static double motion_hz(void)
+{
+    double hz = ezDisplayRefreshHz();
+
+    return hz > 1.0 ? hz : 60.0;
+}
+
+static int motion_speeds(int pattern)
+{
+    return pattern == MO_NOTES ? (int)(sizeof kNoteSpeed / sizeof kNoteSpeed[0])
+                               : (int)(sizeof kPxFrame / sizeof kPxFrame[0]);
+}
+
+static void motion_open(void)
+{
+    memset(&M, 0, sizeof M);
+    M.speed[MO_BARS] = 3;            /* 4 px a frame, as EZ2_TEST_SCROLL */
+    M.speed[MO_NOTES] = 3;           /* x2.5 */
+    M.speed[MO_UFO] = 3;
+    sync_open(1);
+    ezTraceClock(-1.0);
+}
+
+static void motion_button(int ch)
+{
+    int n = motion_speeds(M.pattern);
+
+    if (sync_button(ch))
+        return;
+    switch (ch) {
+    case EZ_IN_EFFECT1:
+        M.pattern = (M.pattern + 1) % MO_PATTERNS;
+        M.drawn = 0;
+        sync_window();
+        break;
+    case EZ_IN_START:
+        if (M.speed[M.pattern] < n - 1) { M.speed[M.pattern]++; sync_window(); }
+        break;
+    case EZ_IN_P2_START:
+        if (M.speed[M.pattern] > 0) { M.speed[M.pattern]--; sync_window(); }
+        break;
+    default:
+        break;
+    }
+}
+
+/* What a speed is in pixels a refresh, and the steps it lands as on a
+ * whole-pixel screen: 6.25 px a refresh is 6-6-6-7, the original's own
+ * fractional scroll as well, not a fault. */
+static void motion_step_note(char *out, size_t n, double px_refresh)
+{
+    double f = px_refresh - floor(px_refresh);
+
+    if (f < 0.01 || f > 0.99)
+        snprintf(out, n, "%.0f px a refresh - an even step", px_refresh);
+    else
+        snprintf(out, n, "%.2f px a refresh - steps of %d and %d, by design",
+                 px_refresh, (int)floor(px_refresh), (int)floor(px_refresh) + 1);
+}
+
+static void motion_draw(int frames)
+{
+    double disp = motion_disp(), hz = motion_hz();
+    int sp = M.speed[M.pattern], i;
+    char note[96];
+
+    (void)frames;
+    ezTraceClock(disp);
+    switch (M.pattern) {
+    case MO_BARS: {
+        /* WHITE counts the frames drawn and reads no clock: a stutter in
+         * it is the display chain - the driver, the compositor, a scaler -
+         * repeating or dropping a frame. YELLOW is placed by the picture's
+         * clock at the same speed: a stutter in yellow ALONE is our timing. */
+        double px = kPxFrame[sp];
+        /* down a 320 px track above the readouts, wrapping */
+        float yw = 40.0f + (float)fmod(M.drawn * px, 320.0);
+        float yy = (float)fmod(disp * px * hz / 1000.0, 320.0);
+
+        if (yy < 0.0f)
+            yy += 320.0f;
+        yy += 40.0f;
+        ezDrawRect(160.0f, yw, 240.0f, yw + 28.0f, 0xffffffff);
+        ezDrawRect(260.0f, yy, 340.0f, yy + 28.0f, 0xffffff00);
+        text(370, 70, COL_TEXT, "WHITE: %.0f px a drawn frame", px);
+        text(370, 88, COL_DIM, "a stutter = the display");
+        text(370, 106, COL_DIM, "chain repeats or drops");
+        text(370, 140, 0xffffff00, "YELLOW: the play clock,");
+        text(370, 158, COL_DIM, "the same speed - a stutter");
+        text(370, 176, COL_DIM, "in yellow alone = timing");
+        motion_step_note(note, sizeof note, px);
+        break;
+    }
+    case MO_NOTES: {
+        /* five lanes of notes moving exactly as the play field moves them:
+         * by the picture's clock, at the play field's own px a beat */
+        double speed = kNoteSpeed[sp], beat = 60000.0 / NOTE_BPM;
+        double pxms = 48.0 * 1.6 * speed / beat;
+        const float target = 340.0f, lx = 140.0f, lw = 44.0f;
+        long k0 = (long)floor((disp - 500.0) / (beat / 2.0)), k;
+
+        for (i = 0; i < 5; i++)
+            ezDrawRect(lx + i * (lw + 4.0f), 40.0f, lx + i * (lw + 4.0f) + lw,
+                       366.0f, 0xff101820);
+        ezDrawRect(lx, target, lx + 5.0f * (lw + 4.0f) - 4.0f, target + 3.0f,
+                   0xffff4040);
+        for (k = k0; k < k0 + 64; k++) {
+            double t = k * beat / 2.0;
+            float y = (float)(target - (t - disp) * pxms), x;
+
+            if (y < 48.0f || y > 366.0f)
+                continue;
+            x = lx + (float)((k % 5 + 5) % 5) * (lw + 4.0f);
+            ezDrawRect(x + 2.0f, y - 8.0f, x + lw - 2.0f, y,
+                       (k % 2) ? 0xff60a0ff : 0xffffffff);
+        }
+        text(420, 70, COL_TEXT, "speed x%.1f, %.0f BPM", speed, NOTE_BPM);
+        text(420, 88, COL_DIM, "%.3f px a ms", pxms);
+        motion_step_note(note, sizeof note, pxms * 1000.0 / hz);
+        break;
+    }
+    case MO_SKIP: {
+        /* one box lit per drawn frame, in turn: photographed over ten
+         * refreshes every box shows once; a box missing is a dropped
+         * frame, a brighter one a repeated one - a scaler between the PC
+         * and the screen, which no software can see */
+        int lit = (int)(M.drawn % 10);
+
+        for (i = 0; i < 10; i++)
+            ezDrawRect(40.0f + i * 58.0f, 150.0f, 40.0f + i * 58.0f + 50.0f, 200.0f,
+                       i == lit ? 0xffffffff : 0xff202830);
+        text(40, 220, COL_TEXT, "frame %u", M.drawn);
+        text(40, 250, COL_DIM, "photograph it with an exposure of ten refreshes");
+        text(40, 268, COL_DIM, "(1/6 s at 60 Hz): each box lit once = nothing lost;");
+        text(40, 286, COL_DIM, "a box missing = a dropped frame, a brighter box =");
+        text(40, 304, COL_DIM, "a repeated one");
+        snprintf(note, sizeof note, "one box a drawn frame");
+        break;
+    }
+    default: {
+        /* the pursuit test: a block crossing at a known speed - blur and
+         * stutter judged by eye. Top row by frames, bottom row by the clock. */
+        double px = kPxFrame[sp];
+        float xf = (float)fmod(M.drawn * px, 700.0) - 60.0f;
+        float xc = (float)fmod(disp * px * hz / 1000.0, 700.0) - 60.0f;
+
+        ezDrawRect(xf, 140.0f, xf + 60.0f, 200.0f, 0xffffffff);
+        ezDrawRect(xc, 240.0f, xc + 60.0f, 300.0f, 0xffffff00);
+        text(24, 120, COL_DIM, "by frames drawn");
+        text(24, 220, COL_DIM, "by the play clock");
+        motion_step_note(note, sizeof note, px);
+        break;
+    }
+    }
+    M.drawn++;
+
+    {
+        static double steps[EZ_FRAME_HISTORY];
+        ez2_frame_summary c;
+        int n = ezClockHistory(steps, EZ_FRAME_HISTORY);
+        char sync[80];
+
+        ez2_frame_summarize(steps, 0, 0, n, 0.0, &c);
+        sync_label(sync, sizeof sync);
+        text(24, 50, COL_KEY, "%d/%d %s", M.pattern + 1, MO_PATTERNS,
+             kMotionName[M.pattern]);
+        text(24, 380, COL_DIM, "%s", note);
+        text(24, 398, COL_DIM, "%s, the screen %.2f Hz", sync, hz);
+        text(24, 416, c.spread_ms > 1.0 ? COL_WARN : COL_DIM,
+             "play clock: steps of %.2f ms, spread %.2f ms (want well under 1)",
+             c.mean_ms, c.spread_ms);
+    }
+}
+
+static void motion_close(void)
+{
+    sync_close();
+    ezTraceClock(-1.0);
+}
+
+static void motion_record(ez2_report *r)
+{
+    static double iv[EZ_FRAME_HISTORY], steps[EZ_FRAME_HISTORY];
+    ez2_frame_summary f, c;
+    char sync[80];
+    int n;
+
+    n = ezFrameHistory(iv, 0, 0, EZ_FRAME_HISTORY);
+    ez2_frame_summarize(iv, 0, 0, n, 0.0, &f);
+    n = ezClockHistory(steps, EZ_FRAME_HISTORY);
+    ez2_frame_summarize(steps, 0, 0, n, 0.0, &c);
+    sync_label(sync, sizeof sync);
+    ez2_report_kv(r, "last pattern", "%s", kMotionName[M.pattern]);
+    ez2_report_kv(r, "sync", "%s", sync);
+    ez2_report_kv(r, "frames", "%.1f fps, spread %.2f ms, %d hitches in %d",
+                  f.fps, f.spread_ms, f.late, f.n);
+    ez2_report_kv(r, "play clock steps", "mean %.2f ms, spread %.3f ms, "
+                  "best %.2f, worst %.2f", c.mean_ms, c.spread_ms, c.best_ms,
+                  c.worst_ms);
+    ez2_report_line(r, "(what was SEEN - which bar stuttered - is the owner's "
+                    "to note: a camera or an eye, not this file)");
+}
+
 /* ---- the tools ------------------------------------------------------------ */
 
 typedef struct bench_tool {
@@ -625,7 +911,11 @@ static const bench_tool kTools[BENCH_TOOLS] = {
     { "pacing", "FRAME PACING",
       "FX1 record 20 s   FX2 vsync   FX3 hard sync   FX4 menu/play loop\n"
       "1P/2P START load +/-   SERVICE save vsync+sync   TEST back",
-      pace_open, pace_close, pace_button, pace_draw, pace_record, pace_play },
+      pace_open, pace_close, pace_button, pace_draw, pace_record, sync_play },
+    { "motion", "MOTION TESTS",
+      "FX1 next pattern   1P/2P START faster/slower   FX2 vsync   FX3 sync\n"
+      "FX4 menu/play loop   SERVICE save vsync+sync   TEST back",
+      motion_open, motion_close, motion_button, motion_draw, motion_record, sync_play },
 };
 
 int bench_tool_by_name(const char *name)
@@ -684,6 +974,8 @@ int bench_run(int tool, int frame_limit, const char *shot)
         }
         if (!play)
             frame_pace();
+        else
+            ezSleepMs(1);           /* as play.c's loop does between passes */
 
         n = menu_events(ev, 32, TT_NONE);
         for (i = 0; i < n; i++) {
