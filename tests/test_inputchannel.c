@@ -106,6 +106,20 @@ static void test_timing(void)
     ez2_input_key(SDL_SCANCODE_C, 0, 4327);
     check(ezInputEvents(ev, 4) == 1 && ev[0].time_ms == 4327,
           "and so does the release");
+
+    /* TO THE NANOSECOND (BENCHMARK-ROADMAP.md P4): a stamped call carries
+     * the device's own time; an unstamped one the milliseconds' worth; and
+     * the stamp is one call's, not the next one's. */
+    check(ev[0].time_ns == 4327000000ull,
+          "unstamped, an event's nanoseconds are its milliseconds'");
+    ez2_input_stamp_ns(5000123456ull);
+    ez2_input_key(SDL_SCANCODE_C, 1, 5000);
+    check(ezInputEvents(ev, 4) == 1 && ev[0].time_ns == 5000123456ull &&
+          ev[0].time_ms == 5000,
+          "stamped, an event carries the device's nanoseconds");
+    ez2_input_key(SDL_SCANCODE_C, 0, 5050);
+    check(ezInputEvents(ev, 4) == 1 && ev[0].time_ns == 5050000000ull,
+          "and the stamp does not leak into the next call");
 }
 
 static void test_repeat(void)

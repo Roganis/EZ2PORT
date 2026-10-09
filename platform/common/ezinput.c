@@ -294,6 +294,14 @@ void ezInputReleaseDebounce(int ms)
     g_release_ms = ms < 0 ? 0 : (unsigned int)ms;
 }
 
+/* ez2_input_stamp_ns's stamp for the call in progress; 0 = none */
+static Uint64 g_stamp_ns;
+
+void ez2_input_stamp_ns(Uint64 ns)
+{
+    g_stamp_ns = ns;
+}
+
 static void emit(int ch, int down, unsigned int time_ms)
 {
     ch = seat_map(ch);
@@ -307,6 +315,8 @@ static void emit(int ch, int down, unsigned int time_ms)
         g_queue[slot].channel = ch;
         g_queue[slot].down    = down;
         g_queue[slot].time_ms = time_ms;
+        g_queue[slot].time_ns = g_stamp_ns ? (unsigned long long)g_stamp_ns
+                                           : (unsigned long long)time_ms * 1000000ull;
         g_queue_count++;
     }
 }
@@ -422,18 +432,21 @@ void ez2_input_key(SDL_Scancode sc, int down, unsigned int time_ms)
         return;                        /* a key repeat is not a new press */
     g_key[sc] = (unsigned char)(down != 0);
     resolve_all(time_ms);
+    g_stamp_ns = 0;
 }
 
 void ez2_input_device_changed(unsigned int time_ms)
 {
     bind_defaults();
     resolve_all(time_ms);
+    g_stamp_ns = 0;
 }
 
 void ez2_input_settle(unsigned int time_ms)
 {
     bind_defaults();
     resolve_all(time_ms);
+    g_stamp_ns = 0;
 }
 
 void ez2_input_channel(int channel, int down, unsigned int time_ms)
@@ -457,6 +470,7 @@ void ez2_input_channel(int channel, int down, unsigned int time_ms)
             emit(channel, now, time_ms);
         }
     }
+    g_stamp_ns = 0;
 }
 
 /* ---- the seam ----------------------------------------------------------- */

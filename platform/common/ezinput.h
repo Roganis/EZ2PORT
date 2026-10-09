@@ -11,6 +11,13 @@
 
 /* ---- what the BACKEND calls --------------------------------------------- */
 
+/* THE ARRIVAL TIME TO THE NANOSECOND, for the next call below that takes a
+ * `time_ms`: the event's own SDL timestamp. Every entry point takes the
+ * milliseconds as before (judgement, debounce) and stamps its events with
+ * this, or with `time_ms` itself when nothing was stamped. One call's worth:
+ * each entry point clears it. */
+void ez2_input_stamp_ns(Uint64 ns);
+
 /* Every key event the pump sees, with the time it arrived. Judgement needs the
  * arrival time, not the frame's - see platform.h. */
 void ez2_input_key(SDL_Scancode sc, int down, unsigned int time_ms);

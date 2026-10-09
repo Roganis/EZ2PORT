@@ -147,6 +147,19 @@ void         ezSleepPreciseMs(double ms);
  * forgets the last one (a new song). */
 void         ezTraceClock(double ms);
 
+/* THE HISTORIES the test menu's benchmark tools read (BENCHMARK-ROADMAP.md
+ * P1, P2), kept always: the last EZ_FRAME_HISTORY PRESENTS - per present the
+ * interval since the previous one's return, the swap's own time and the work
+ * before it, in ms - and the last steps of ezTraceClock's clock. Each copies
+ * the newest `max` (or fewer) into the arrays, OLDEST FIRST, and returns how
+ * many; a null array is skipped. ez2/framestats.h summarises them. The reset
+ * starts a fresh window (a tool that toggled vsync). Game thread only. */
+#define EZ_FRAME_HISTORY 1024
+int          ezFrameHistory(double *interval_ms, double *swap_ms,
+                            double *work_ms, int max);
+int          ezClockHistory(double *step_ms, int max);
+void         ezFrameHistoryReset(void);
+
 /* ---- frame ---------------------------------------------------------------
  * The original has FOUR distinct steps, not three, and they are split across
  * two functions each of which the game calls separately:
@@ -701,6 +714,27 @@ void         ezAudioShutdown(void);
  * handed to it. Judgement reads this, so a stall in the render loop moves the
  * picture and never the music. */
 unsigned int ezAudioTimeMs(void);
+
+/* THE AUDIO PATH AS IT RUNS (BENCHMARK-ROADMAP.md P5): the backend in force,
+ * the period the device asks for, how evenly the mix calls come (mean,
+ * spread, worst interval, in ms) and how many came more than two periods
+ * late, over the last 512 calls; and the device clock's drift against the
+ * wall clock in parts per million since the stats were reset (0 until five
+ * seconds of it). The reset starts a fresh window. */
+typedef struct EzAudioStats {
+    int    backend;         /* EZ_AUDIO_*, in force */
+    int    exclusive;       /* the device was taken */
+    int    rate;            /* the mixer's sample rate */
+    int    period_frames;   /* the last mix call's size */
+    double period_ms;
+    int    calls;           /* mix calls since the reset */
+    double call_mean_ms, call_spread_ms, call_worst_ms;
+    int    late_calls;      /* more than two periods after the last */
+    double drift_ppm;
+    double window_s;        /* the drift's window */
+} EzAudioStats;
+void         ezAudioStats(EzAudioStats *out);
+void         ezAudioStatsReset(void);
 /* The same clock with the fraction, smoothed across the device's steps
  * (platform/common/ezaudio.c) - what the play loop draws by. */
 double       ezAudioTimeMsF(void);
@@ -730,6 +764,11 @@ typedef struct EzInputEvent {
     int          channel;
     int          down;        /* 1 = pressed, 0 = released */
     unsigned int time_ms;     /* when it arrived, on ezTimeMs's clock */
+    /* The same, to the nanosecond, where the device said (SDL's key and pad
+     * events do; a frame's settle and a script stamp the moment they ran) -
+     * the input check's intervals (BENCHMARK-ROADMAP.md P4). Same clock as
+     * ezTimeMsF * 1e6. */
+    unsigned long long time_ns;
 } EzInputEvent;
 
 /* Drain up to `max` events; returns how many were written. */

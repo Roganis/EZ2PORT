@@ -918,6 +918,7 @@ int ezPlatformPump(void)
                 ezInspectToggle();      /* the inspector (ezinspect.h) */
             /* The event carries the time it ARRIVED, which is what judgement
              * needs - see platform.h. SDL timestamps in nanoseconds. */
+            ez2_input_stamp_ns(e.key.timestamp);
             ez2_input_key(e.key.scancode, e.type == SDL_EVENT_KEY_DOWN,
                           (unsigned int)(e.key.timestamp / 1000000u));
         } else if (e.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN ||
@@ -938,7 +939,12 @@ int ezPlatformPump(void)
     /* After the queue is drained: the virtual turntable steps, and a
      * synthesised scratch hold that has run out is released. */
     ez2_pad_frame((unsigned int)SDL_GetTicks());
-    ez2_input_settle((unsigned int)SDL_GetTicks());
+    {
+        Uint64 ns = SDL_GetTicksNS();
+
+        ez2_input_stamp_ns(ns);
+        ez2_input_settle((unsigned int)(ns / 1000000u));
+    }
     if (ez2_oracle_quit_requested())
         running = 0;
     if (!running)
@@ -970,18 +976,82 @@ static unsigned g_tf_count;
 static double   g_tc_last = -1.0, g_tc_min, g_tc_max, g_tc_sum, g_tc_sq;
 static unsigned g_tc_count;
 
+/* THE HISTORIES (BENCHMARK-ROADMAP.md P1, P2): the last presents and the
+ * last clock steps, kept ALWAYS - a few stores a frame - so the test menu's
+ * tools and the performance overlay read what has been happening, not only
+ * what happened since they opened. Written and read on the game thread
+ * only. ez2/framestats.h works the figures out. */
+static double   g_fh_int[EZ_FRAME_HISTORY], g_fh_swap[EZ_FRAME_HISTORY],
+                g_fh_work[EZ_FRAME_HISTORY];
+static unsigned g_fh_head, g_fh_count;
+static Uint64   g_fh_last_ret;
+static double   g_ch_step[EZ_FRAME_HISTORY];
+static unsigned g_ch_head, g_ch_count;
+
+static void frame_history_push(Uint64 call_ns, Uint64 ret_ns)
+{
+    if (g_fh_last_ret && ret_ns > g_fh_last_ret) {
+        unsigned i = g_fh_head;
+
+        g_fh_int[i]  = (double)(ret_ns - g_fh_last_ret) / 1e6;
+        g_fh_swap[i] = (double)(ret_ns - call_ns) / 1e6;
+        g_fh_work[i] = call_ns > g_fh_last_ret
+                     ? (double)(call_ns - g_fh_last_ret) / 1e6 : 0.0;
+        g_fh_head = (i + 1) % EZ_FRAME_HISTORY;
+        if (g_fh_count < EZ_FRAME_HISTORY)
+            g_fh_count++;
+    }
+    g_fh_last_ret = ret_ns;
+}
+
+static int history_copy(const double *ring, unsigned head, unsigned count,
+                        double *out, int max)
+{
+    int n = (int)count < max ? (int)count : max, k;
+
+    if (!out)
+        return n;
+    for (k = 0; k < n; k++)
+        out[k] = ring[(head + EZ_FRAME_HISTORY - (unsigned)n + (unsigned)k) %
+                      EZ_FRAME_HISTORY];
+    return n;
+}
+
+int ezFrameHistory(double *interval_ms, double *swap_ms, double *work_ms, int max)
+{
+    history_copy(g_fh_swap, g_fh_head, g_fh_count, swap_ms, max);
+    history_copy(g_fh_work, g_fh_head, g_fh_count, work_ms, max);
+    return history_copy(g_fh_int, g_fh_head, g_fh_count, interval_ms, max);
+}
+
+int ezClockHistory(double *step_ms, int max)
+{
+    return history_copy(g_ch_step, g_ch_head, g_ch_count, step_ms, max);
+}
+
+void ezFrameHistoryReset(void)
+{
+    g_fh_head = g_fh_count = 0;
+    g_fh_last_ret = 0;
+    g_ch_head = g_ch_count = 0;
+}
+
 void ezTraceClock(double ms)
 {
     double d;
 
-    if (g_trace_frames <= 0)
-        return;
     if (ms < 0.0 || g_tc_last < 0.0) {
         g_tc_last = ms;
         return;
     }
     d = ms - g_tc_last;
     g_tc_last = ms;
+    g_ch_step[g_ch_head] = d;
+    g_ch_head = (g_ch_head + 1) % EZ_FRAME_HISTORY;
+    if (g_ch_count < EZ_FRAME_HISTORY)
+        g_ch_count++;
+    if (g_trace_frames <= 0)
+        return;
     if (g_tc_count == 0 || d < g_tc_min) g_tc_min = d;
     if (g_tc_count == 0 || d > g_tc_max) g_tc_max = d;
     g_tc_sum += d;
@@ -1164,6 +1234,7 @@ void ezPresent(void)
         free(px);
         t1 = SDL_GetTicksNS();
         ez2_late_swapped(t0, t1);
+        frame_history_push(t0, t1);
         if (g_trace_frames > 0)
             g_tf_swap += t1 - t0;
         return;
@@ -1192,6 +1263,7 @@ void ezPresent(void)
     }
     t1 = SDL_GetTicksNS();
     ez2_late_swapped(t0, t1);
+    frame_history_push(t0, t1);
     if (g_trace_frames > 0)
         g_tf_swap += t1 - t0;
 }

@@ -558,6 +558,7 @@ int menu_events(EzInputEvent *ev, int cap, int limit, int thresh)
                 ev[n].channel = ch;
                 ev[n].down    = 1;
                 ev[n].time_ms = ezTimeMs();
+                ev[n].time_ns = (unsigned long long)(ezTimeMsF() * 1e6);
                 n++;
             }
         }
