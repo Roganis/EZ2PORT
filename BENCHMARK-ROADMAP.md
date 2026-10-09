@@ -217,7 +217,7 @@ unit tests for the percentile/histogram helpers in ez2core.
 
 **At the arcade (2026-10-09, b2656)** - FRAME PACING, play loop: 83 fps with
 vsync and hard sync off, 60 with vsync, 73 with hard sync, **30 with both**.
-Two findings, both fixed in b2658:
+Two findings, both fixed in b2657:
 
 * The page measured ITSELF: `ezDrawText` is a quad per lit pixel, and the
   page's ~15 lines cost the cabinet ~11 ms a frame. The tools now draw text
