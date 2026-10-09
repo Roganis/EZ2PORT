@@ -682,31 +682,6 @@ typedef struct {
  * are the bitmap font's ASCII. */
 #define EZ2_MAX_LANGS 12
 
-/* THE PORT PAGE'S ROWS, by name. The first five ARE the settings file, in the
- * order it writes them; the rest of the page is doors and captions. */
-#define PORT_ROW_WIDE    0
-#define PORT_ROW_FULL    1
-#define PORT_ROW_BGA     2
-#define PORT_ROW_UI      3
-#define PORT_ROW_AUDIO   4
-/* WHICH CARD the exclusive path takes. It is a value row like the four above
- * it, but its choices are the machine's, not a fixed list - so it is the last
- * of the persisted rows and the loop that copies values across has to stop
- * after it rather than at PORT_ROW_AUDIO. */
-#define PORT_ROW_AUDIODEV 5
-#define PORT_ROW_LANG    6
-#define PORT_ROW_VOLUME  7
-/* WHICH THEME PLAYS (portcfg.h's Themes): NONE, one theme folder, or the
- * chain settings.ini already names - switched on the page, the next screen
- * draws it (themes_register). */
-#define PORT_ROW_THEME   8
-/* THEMES' EZ2SKIN SCENES (portcfg.h's Scenes): for operators, on the page,
- * not only in the file (SKIN-EDITOR-ROADMAP.md E). The last value row. */
-#define PORT_ROW_SCENES  9
-#define PORT_ROW_KEYMAP 11
-#define PORT_ROW_BACK   16
-#define PORT_ROW_BG     13      /* BACKGROUND (UseBackground) */
-
 /* The LIGHTING TEST page's rows - TestLightingSink::onMenu @0x475e60's three,
  * with a caption between the values and the door. */
 #define LIGHT_ROW_NEON   0
@@ -1041,9 +1016,19 @@ void testmenu_draw(const ez2_menu *m, const char *hint, const char *hint2);
 void testmenu_input_page(const ez2_keyconf *kc);
 int keys_default_path(char *out, size_t n);
 void run_keymap_page(int frame_limit, const char *shot);
-int lang_build(const char **labels);
-int audiodev_build(const char **labels);
-void menu_step_value(ez2_menu *cur, ez2_menu *port, int *saved, int dir);
+/* THE PORT SETTINGS PAGES (portmenu.c): a hub and its four pages, opened
+ * from the test menu's ninth row. portmenu_open builds the hub from what is
+ * in force; portmenu_step steps the current row's value (applied, saved);
+ * portmenu_enter opens a door - the next page, or NULL off the hub's BACK;
+ * portmenu_page opens one by name ("" the hub, "display", "sound",
+ * "themes", "input") for EZ2_TEST_PAGE; portmenu_footer draws where the
+ * settings are saved. */
+ez2_menu *portmenu_open(void);
+ez2_menu *portmenu_page(const char *name);
+int       portmenu_owns(const ez2_menu *m);
+void      portmenu_step(ez2_menu *m, int dir);
+ez2_menu *portmenu_enter(ez2_menu *m);
+void      portmenu_footer(const ez2_menu *m);
 void run_video_page(void);
 int run_test_menu(const char *root, const char *exe, const ez2_keyconf *kc, int frame_limit, const char *shot);
 int run_title(const char *root, const char *exe, const char *shot, int auto_go, int fast);
