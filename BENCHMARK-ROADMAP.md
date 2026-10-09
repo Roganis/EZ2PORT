@@ -16,7 +16,7 @@ the frame-pacing notes in WINDOWS.md (the switches tried on the cabinet).
 | step | state |
 |---|---|
 | 0. owner's decisions (Q1-Q8 below) | DECIDED 2026-10-09 (see "Owner's decisions") |
-| P. platform prerequisites (P1-P6) | not started |
+| P. platform prerequisites (P1-P6) | DONE 2026-10-09 (tests: frame_stats, bench_report, input_channel) |
 | 1. the page, the tool harness, SYSTEM INFO, SAVE REPORT | not started |
 | 2. FRAME PACING | not started |
 | 3. MOTION TESTS | not started |
@@ -93,37 +93,42 @@ chattering?", "how late is the sound?") without a developer present.
 
 Small, separate commits; each one useful on its own.
 
-**P1. A frame-time ring.** `ezFrameStats` in platform.h: the last 1024
-frames' begin-to-begin time, swap time and a presented/skipped/missed flag,
-in nanoseconds, written in `ezBeginFrame`/`ezPresent` **always** (not only
-under `EZ2_TRACE_FRAMES`, which keeps printing from the same ring). A reader
-copies a window out under no lock (single writer, the game thread).
-*Proof:* a test that feeds a fake clock through the ring helpers and reads
-fps, mean, p99 and worst back; the `frames:` log lines unchanged on a run
-(diff a trace before and after).
+**P1. A frame-time ring.** `ezFrameHistory` in platform.h: the last 1024
+PRESENTS - the interval since the previous present's return, the swap's own
+time and the work before it - written in `ezPresent` **always**. A reader
+copies a window out (single writer, the game thread). The figures are
+`ez2_frame_summarize` (ez2/framestats.h). *As built:* the per-present sample
+is what the eye sees, so the ring is of presents, not of `ezBeginFrame`
+passes; `EZ2_TRACE_FRAMES`'s own counters are left exactly as they were, so
+the `frames:` lines cannot change. *Proof:* test_framestats.
 
 **P2. The clock ring.** `ezTraceClock`'s steps into a ring of the same shape,
 fed always while play runs (today only with the trace on). *Proof:* the
 `clock:` line unchanged; the ring's spread equals it.
 
-**P3. The refresh as measured.** Export what `ezlate.c` already estimates:
-`ezRefreshMeasuredHz()` (the interval between swaps that blocked) beside
-`ezDisplayRefreshHz()` (what the mode reports), plus "is the swap blocking at
-all" (`ezSwapBlocks()`: the share of recent swaps that returned on a vblank).
-*Proof:* on the home 144 Hz desktop, reported 144, measured ~144, blocking
-low (the compositor); unit test of the estimator with synthetic swap times.
+**P3. The refresh as measured.** *As built:* `ezlate.c` does not measure
+the refresh - it takes the mode's - so the measurement is in the summary
+instead: `blocking`, the share of presents whose swap took 2 ms or more (came
+back on a vblank), and `measured_hz`, the median interval between those,
+given only when at least half block (a queueing swap says nothing about the
+screen). Shown beside `ezDisplayRefreshHz()`. *Proof:* test_framestats (a
+59.94 Hz screen read as 59.94 where the mode said 60; repeats ignored; a
+queueing driver gives no figure).
 
-**P4. Sub-millisecond input timestamps.** `EzInputEvent` gains `time_ns`
-(SDL3 events carry nanoseconds; the HID bridge stamps on read). `time_ms`
-stays for every existing reader. *Proof:* test_inputchannel extended; an
-input-check run shows sub-ms intervals.
+**P4. Sub-millisecond input timestamps.** `EzInputEvent` gains `time_ns`.
+*As built:* the entry points keep their millisecond signatures (judgement and
+debounce unchanged); `ez2_input_stamp_ns` stamps the next call with the SDL
+event's own nanoseconds (keys, pad buttons and hats - the cabinet's bridge
+arrives as a pad) or the frame's settle time, and an unstamped call carries
+its milliseconds' worth. *Proof:* test_inputchannel.
 
 **P5. Audio statistics.** From the mixer (`platform/common/ezaudio.c`, all
 three backends share `mix_into`): the period in frames, the interval between
-mix calls (mean, spread, worst), calls that came late enough to starve the
-device (an underrun counter, where the backend can tell - WASAPI's padding,
-ASIO's buffer switch; SDL shared: a call gap longer than the buffer), and the
-**drift** of the device clock against the wall clock in ppm. `ezAudioStats()`.
+mix calls (mean, spread, worst), and the **drift** of the device clock
+against the wall clock in ppm. `ezAudioStats()` / `ezAudioStatsReset()`.
+*As built:* lateness, not underruns - a mix call more than two periods after
+the last counts LATE; whether the device actually ran dry cannot be told the
+same way on every backend, so the page says "late", not "underrun".
 *Proof:* numbers on the home machine against LATENCY.md's measured 11 ms /
 128-frame figures; a forced stall (sleep in the game thread) does not move
 them, a forced stall in the mixer does.

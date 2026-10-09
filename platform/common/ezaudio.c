@@ -39,6 +39,7 @@
 #include "../../ez2/ssf.h"
 #include "../../ez2/tone.h"
 #include "../../ez2/mbcomp.h"
+#include "../../ez2/framestats.h"
 #include "../../ez2/alsadev.h"
 #include "ezwasapi.h"
 #include "ezasio.h"
@@ -286,11 +287,47 @@ static float db100_to_gain(int db100)
  *
  * `out` is want_frames * 2 floats and is assumed already zeroed. Takes the
  * voice lock itself, so either thread may call it. */
+/* THE MIXER'S OWN TIMING (BENCHMARK-ROADMAP.md P5), under the voice lock:
+ * when each mix call came and how many frames it was asked for. Every
+ * backend asks through mix_into, so this is the device's period as it
+ * really arrives, whichever path is live. A call that came more than two
+ * periods after the last one is LATE - the device ran on what it had queued,
+ * or ran dry; the port cannot tell those apart from here on every backend,
+ * so it counts lateness, not underruns. */
+#define MIXCALL_RING 512
+static double g_mc_int[MIXCALL_RING];
+static unsigned g_mc_head, g_mc_count, g_mc_late, g_mc_calls;
+static Uint64 g_mc_last_ns;
+static int    g_mc_frames;
+/* the drift window: the device clock and the wall clock at its start */
+static double g_drift_dev0 = -1.0, g_drift_wall0;
+
+static void mixcall_note(int want_frames)
+{
+    Uint64 now = SDL_GetTicksNS();
+
+    if (g_mc_last_ns && now > g_mc_last_ns) {
+        double d = (double)(now - g_mc_last_ns) / 1e6;
+        double per = g_mc_frames > 0 ? g_mc_frames * 1000.0 / OUT_RATE : 0.0;
+
+        g_mc_int[g_mc_head] = d;
+        g_mc_head = (g_mc_head + 1) % MIXCALL_RING;
+        if (g_mc_count < MIXCALL_RING)
+            g_mc_count++;
+        if (per > 0.0 && d > per * 2.0)
+            g_mc_late++;
+    }
+    g_mc_last_ns = now;
+    g_mc_frames = want_frames;
+    g_mc_calls++;
+}
+
 static void mix_into(float *mix, int want_frames)
 {
     int i, v;
 
     SDL_LockMutex(g_lock);
+    mixcall_note(want_frames);
     for (v = 0; v < g_active_count; ) {
         EzSound *s = g_active[v];
 
@@ -774,6 +811,60 @@ unsigned int ezAudioTimeMs(void)
 {
     double t = ezAudioTimeMsF();
     return t > 0.0 ? (unsigned int)t : 0u;
+}
+
+void ezAudioStatsReset(void)
+{
+    if (g_lock) SDL_LockMutex(g_lock);
+    g_mc_head = g_mc_count = g_mc_late = g_mc_calls = 0;
+    g_mc_last_ns = 0;
+    if (g_lock) SDL_UnlockMutex(g_lock);
+    g_drift_dev0 = -1.0;
+}
+
+void ezAudioStats(EzAudioStats *out)
+{
+    double iv[MIXCALL_RING], dev, wall;
+    int n, k;
+    ez2_frame_summary sum;
+
+    if (!out)
+        return;
+    memset(out, 0, sizeof *out);
+    out->backend = ezAudioActiveBackend();
+    out->exclusive = ezAudioAcquiredExclusive();
+    out->rate = OUT_RATE;
+    if (g_lock) SDL_LockMutex(g_lock);
+    n = (int)g_mc_count;
+    for (k = 0; k < n; k++)
+        iv[k] = g_mc_int[(g_mc_head + MIXCALL_RING - (unsigned)n + (unsigned)k) %
+                         MIXCALL_RING];
+    out->period_frames = g_mc_frames;
+    out->late_calls = (int)g_mc_late;
+    out->calls = (int)g_mc_calls;
+    if (g_lock) SDL_UnlockMutex(g_lock);
+    out->period_ms = out->period_frames * 1000.0 / OUT_RATE;
+    ez2_frame_summarize(iv, 0, 0, n, 0.0, &sum);
+    out->call_mean_ms = sum.mean_ms;
+    out->call_spread_ms = sum.spread_ms;
+    out->call_worst_ms = sum.worst_ms;
+
+    /* THE DRIFT: the device's clock against the wall's over the window -
+     * parts per million, positive when the card runs fast. The raw device
+     * position (not the smoothed play clock), from the first read on. */
+    dev = audio_time_raw_ms();
+    wall = (double)SDL_GetTicksNS() / 1e6;
+    if (dev <= 0.0)
+        return;
+    if (g_drift_dev0 < 0.0) {
+        g_drift_dev0 = dev;
+        g_drift_wall0 = wall;
+        return;
+    }
+    out->window_s = (wall - g_drift_wall0) / 1000.0;
+    if (out->window_s >= 5.0)
+        out->drift_ppm = ((dev - g_drift_dev0) - (wall - g_drift_wall0)) /
+                         (wall - g_drift_wall0) * 1e6;
 }
 
 /* THE CLOCK SURVIVES ITS DEVICE (PERF-REVIEW.md P11). Judgement and the

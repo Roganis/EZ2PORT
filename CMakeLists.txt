@@ -57,6 +57,8 @@ add_library(ez2core STATIC
   ez2/tone.c
   ez2/loudness.c
   ez2/mbcomp.c
+  ez2/framestats.c
+  ez2/benchreport.c
   ez2/kezvoice.c
   ez2/songdb.c
   ez2/usersongs.c
@@ -1324,6 +1326,8 @@ ez2_core_test(test_mix mix_units)
 ez2_core_test(test_tone tone_shelves)
 ez2_core_test(test_loudness loudness_meter)
 ez2_core_test(test_mbcomp multiband_compressor)
+ez2_core_test(test_framestats frame_stats)
+ez2_core_test(test_benchreport bench_report)
 ez2_core_test(test_kezvoice keysound_voices)
 
 ez2_core_test(test_gds gds_slots)

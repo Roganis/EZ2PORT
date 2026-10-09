@@ -651,6 +651,7 @@ void ez2_pad_event(const SDL_Event *e)
         p->btn[e->jbutton.button] = (unsigned char)down;
         if (down)
             capture("%s/b%d", p->key, (int)e->jbutton.button);
+        ez2_input_stamp_ns(e->common.timestamp);
         ez2_input_device_changed(now);
         return;
     }
@@ -671,6 +672,7 @@ void ez2_pad_event(const SDL_Event *e)
                 }
             }
         }
+        ez2_input_stamp_ns(e->common.timestamp);
         ez2_input_device_changed(now);
         return;
 
