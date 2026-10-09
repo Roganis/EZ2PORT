@@ -568,7 +568,7 @@ static void pace_draw(int frames)
         }
     }
     text(560, (int)gy + 2, COL_DIM, "%.0f ms", scale_ms);
-    text(470, 42, COL_DIM, "lines: 1 and 2 refreshes");
+    text(380, 42, COL_DIM, "lines: 1 and 2 refreshes");
 
     y = (int)(gy + gh) + 8;
     pace_label(label, sizeof label);
