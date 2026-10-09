@@ -215,6 +215,25 @@ scripted run proves the mechanics, not the screen.
 the measured fps change (144 -> unpaced) and the report holds both windows;
 unit tests for the percentile/histogram helpers in ez2core.
 
+**At the arcade (2026-10-09, b2656)** - FRAME PACING, play loop: 83 fps with
+vsync and hard sync off, 60 with vsync, 73 with hard sync, **30 with both**.
+Two findings, both fixed in b2658:
+
+* The page measured ITSELF: `ezDrawText` is a quad per lit pixel, and the
+  page's ~15 lines cost the cabinet ~11 ms a frame. The tools now draw text
+  through a texture cache (`ezTextTexture`, one quad a string) and refresh
+  their figures four times a second: 4.6 -> 1.0 ms of CPU a frame on the dev
+  machine.
+* The late present (platform/common/ezlate.c) turned a long pass into a
+  steady HALF frame rate under vsync + hard sync: its draw estimate was
+  capped at a third of a refresh, so an 11 ms pass started too late; and a
+  miss was counted only when a swap blocked more than 1.5 periods, which a
+  frame finished just past its vblank never does - so the margin never grew
+  and every frame re-anchored late. A miss is now judged against the vblank
+  the present AIMED at, and the estimate may grow to a refresh less the
+  margin. The game's own play passes (4-5 ms on the cabinet) sat right at
+  the old cap: a heavy song or the 3D theme could hit the same 30 fps.
+
 ## 3. MOTION TESTS
 
 The answer to "the numbers are fine but it still judders" - by eye, or by

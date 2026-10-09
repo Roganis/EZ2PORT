@@ -483,6 +483,14 @@ void ezFillRect(int x, int y, int w, int h, unsigned int argb);
  * as well as ASCII, so the portable layer owes it a real font, not a bitmap
  * strip. Formatting stays engine-side; the platform draws a finished string. */
 void ezDrawText(int x, int y, const char *utf8, unsigned int argb);
+/* THE SAME TEXT AS ONE TEXTURE: the string drawn once, white on clear at the
+ * current text scale, for a caller that shows the same words many frames
+ * running and draws them with ezDrawTex - one quad, tinted by its colour,
+ * under an alpha blend. ezDrawText is a quad PER LIT PIXEL (a line of text is
+ * a couple of thousand), which a page redrawn every frame cannot afford on the
+ * cabinet (BENCHMARK-ROADMAP.md: the pacing tool measured its own text). Size
+ * in `w`/`h`; free it with ezTextureFree. Null for an empty string. */
+EzTexture *ezTextTexture(const char *utf8, int *w, int *h);
 
 /* ---- a real font, supplied by the application ---------------------------
  *
