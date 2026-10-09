@@ -33,6 +33,7 @@ void ez2_portcfg_defaults(ez2_portcfg *c)
     c->loudness_target = -6.0;
     c->loudness_max_boost = 10;
     c->compressor = EZ2_COMP_OFF;
+    c->attract_volume = 100;
     c->fullscreen = 0;               /* a window; the port has never grabbed
                                         the display without being asked */
     c->bga_mode = EZ2_BGA_COVER;
@@ -226,6 +227,10 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
             v = atoi(val);
             if (v >= 0 && v <= 24)
                 c->loudness_max_boost = v;
+        } else if (match(key, "AttractVolume")) {
+            v = atoi(val);
+            if (v >= 0 && v <= 100)
+                c->attract_volume = v;
         } else if (match(key, "Compressor")) {
             v = pick(val, kComp, EZ2_COMP_PRESETS);
             if (v >= 0)
@@ -354,6 +359,9 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "; levelling and before FX1/FX2: off, light (2:1) or firm (3:1).\n"
         "; Evens out a song's quiet and loud stretches; no added latency\n"
         "Compressor  = %s\n"
+        "; the volume before a START is taken - the title and the attract\n"
+        "; cycle - as a percent of Volume; 100 = as loud as a game\n"
+        "AttractVolume = %d\n"
         "; the swap waits for the screen's refresh: one whole frame per\n"
         "; refresh on the cabinet's 60 Hz screen, no tearing\n"
         "Vsync       = %s\n"
@@ -390,6 +398,7 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         target,
         c->loudness_max_boost,
         ez2_portcfg_comp_name(c->compressor),
+        c->attract_volume,
         ez2_portcfg_onoff_name(c->vsync),
         ez2_portcfg_onoff_name(c->hard_sync),
         ez2_portcfg_onoff_name(c->scenes),

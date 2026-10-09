@@ -621,6 +621,9 @@ channel_skinned:
  * closing chart: it cuts, and the trigger is all that is left. */
 static void title_start(EzSound *bgm, EzSound *snd_start)
 {
+    /* A START TAKEN: the game's own volume from here, start.wav included
+     * (AttractVolume holds only while nobody is playing). */
+    ezp_attract(0);
     if (bgm)
         ezSoundStop(bgm);
     if (snd_start)
@@ -645,6 +648,7 @@ int run_title(const char *root, const char *exe, const char *shot,
 {
     g_screen = "title"; trace_screen();
     lights_off();
+    ezp_attract(1);               /* nobody is playing: AttractVolume */
     /* TitleDirector's ctor clears the secret-table flag (g_1b2eb70 = 0
      * @0x44e9b0's field defaults) - a new credit starts on the normal
      * tables. */

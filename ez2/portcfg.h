@@ -34,6 +34,7 @@
  *     LoudnessTarget = game    ; game | a LUFS figure for play (-6)
  *     LoudnessMaxBoost = 10    ; dB a quiet song may be raised, at most
  *     Compressor = off         ; off | light | firm: three-band, on the whole mix
+ *     AttractVolume = 100      ; percent of Volume before a START is taken
  *     Fullscreen = on          ; off | on | exclusive (a display mode of the window's size)
  *     Vsync     = on           ; off | on: the swap waits for the refresh
  *     HardSync  = on           ; off | on: wait for the GPU after each presented swap
@@ -169,6 +170,12 @@ typedef struct ez2_portcfg {
      * (ez2/mbcomp.h), EZ2_COMP_*. Off by default - it changes how every
      * song sounds, which is the operator's call, not the port's. */
     int    compressor;
+    /* `AttractVolume = 100`: the master volume while the cabinet is
+     * ATTRACTING - the boot warning, the title and the attract cycle's
+     * WarningShort - as a percent of `Volume`, back to the whole of it the
+     * moment a START is taken. So an idle cabinet can play its title song
+     * quieter than a game. 100 = no difference, what the port did before. */
+    int    attract_volume;
     /* THE TEST MENU'S GAME OPTION PAGE, persisted here because the port never
      * writes the game's own EZ2AC.ini (the original commits CreditCoins and
      * AdvSound into it, TestGameOption @0x475220). -1 = not set: the
