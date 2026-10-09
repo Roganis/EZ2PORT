@@ -214,7 +214,9 @@ static void info_machine(info_sink *s)
 
     n = ezFrameHistory(iv, sw, wk, EZ_FRAME_HISTORY);
     ez2_frame_summarize(iv, sw, wk, n, 0.0, &fs);
-    if (fs.measured_hz > 0.0)
+    if (!ezVsyncActive())
+        info(s, "measured", "vsync off - the screen is not measured");
+    else if (fs.measured_hz > 0.0)
         info(s, "measured", "%.2f Hz - %.0f%% of swaps wait for the screen",
              fs.measured_hz, fs.blocking * 100.0);
     else
@@ -399,12 +401,29 @@ static struct {
     int vsync, hard, play;
     int saved;                     /* SERVICE wrote them */
     double window_at;              /* the measuring window's start */
+    int settle;                    /* frames until the window starts again */
 } S;
+
+/* THE DRIVER TAKES A FEW FRAMES TO CHANGE MODE after a switch, and the
+ * frames in between are its, not the setting's: the cabinet's first window
+ * after turning vsync on showed one 33 ms frame at its very start
+ * (2026-10-09). So a window starts at once, and again ten frames later. */
+#define SETTLE_FRAMES 10
 
 static void sync_window(void)
 {
     ezFrameHistoryReset();
     S.window_at = ezTimeMsF();
+    S.settle = SETTLE_FRAMES;
+}
+
+/* Once a frame, from a timing tool's draw. */
+static void sync_tick(void)
+{
+    if (S.settle > 0 && --S.settle == 0) {
+        ezFrameHistoryReset();
+        S.window_at = ezTimeMsF();
+    }
 }
 
 static void sync_apply(void)
@@ -482,6 +501,7 @@ static void sync_label(char *out, size_t n)
 
 typedef struct pace_run {
     char label[96];
+    int  vsync;                      /* whether a wait was the screen's */
     ez2_frame_summary s;
     int  hist[25];                   /* 2 ms buckets, 0..50 ms */
 } pace_run;
@@ -556,7 +576,11 @@ static void pace_collect(void)
 {
     static double iv[EZ_FRAME_HISTORY], sw[EZ_FRAME_HISTORY], wk[EZ_FRAME_HISTORY];
     unsigned long long seq = ezFrameHistorySeq();
-    int fresh = (int)(seq - P.rec_seq), have, k;
+    int fresh, have, k;
+
+    if (seq < P.rec_seq)                    /* the window started again */
+        P.rec_seq = 0;
+    fresh = (int)(seq - P.rec_seq);
 
     if (fresh <= 0)
         return;
@@ -581,6 +605,7 @@ static void pace_finish(void)
     }
     r = &P.runs[P.nruns++];
     pace_label(r->label, sizeof r->label);
+    r->vsync = S.vsync;
     ez2_frame_summarize(P.rec_iv, P.rec_sw, P.rec_wk, P.rec_n, 0.0, &r->s);
     ez2_histogram(P.rec_iv, P.rec_n, 0.0, 2.0, r->hist, 25);
     P.recording = 0;
@@ -596,6 +621,7 @@ static void pace_draw(int frames)
     char label[96];
 
     (void)frames;
+    sync_tick();
     /* THE LOAD: full-screen blended layers, real fill-rate on the GPU, to
      * find the headroom - where `hitches` starts to climb */
     if (P.load > 0) {
@@ -670,7 +696,13 @@ static void pace_draw(int frames)
     text(24, y, COL_TEXT, "swap %.2f ms, before it %.2f ms (%s)", s.swap_ms,
          s.work_ms, S.play ? "game + passes between frames" : "game + the 60 fps sleep");
     y += LINE_H;
-    if (s.measured_hz > 0.0)
+    /* ONLY UNDER VSYNC is a swap that waited a wait for the screen: with
+     * vsync off and hard sync on it waits for the GPU (glFinish), and the
+     * cabinet read "211.50 Hz measured" that way (2026-10-09) */
+    if (!S.vsync)
+        text(24, y, COL_TEXT, "refresh %.2f Hz reported; vsync off - the "
+             "screen is not measured", hz);
+    else if (s.measured_hz > 0.0)
         text(24, y, COL_TEXT, "refresh %.2f Hz reported, %.2f Hz measured "
              "(%.0f%% of swaps wait)", hz, s.measured_hz, s.blocking * 100.0);
     else
@@ -712,8 +744,9 @@ static void pace_record(ez2_report *r)
         ez2_report_kv(r, "  hitches", "%d (over 1.5x the median)", p->s.late);
         ez2_report_kv(r, "  swap / work ms", "%.2f / %.2f", p->s.swap_ms, p->s.work_ms);
         ez2_report_kv(r, "  refresh", "%.2f Hz reported, %s", ezDisplayRefreshHz(),
-                      p->s.measured_hz > 0.0 ? "measured below" : "not measurable");
-        if (p->s.measured_hz > 0.0)
+                      !p->vsync ? "vsync off - not measured"
+                      : p->s.measured_hz > 0.0 ? "measured below" : "not measurable");
+        if (p->vsync && p->s.measured_hz > 0.0)
             ez2_report_kv(r, "  measured", "%.3f Hz (%.0f%% of swaps waited)",
                           p->s.measured_hz, p->s.blocking * 100.0);
         for (b = 0; b < 25; b++)
@@ -836,6 +869,7 @@ static void motion_draw(int frames)
     char note[96];
 
     (void)frames;
+    sync_tick();
     ezTraceClock(disp);
     switch (M.pattern) {
     case MO_BARS: {
