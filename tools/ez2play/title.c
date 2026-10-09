@@ -1709,7 +1709,17 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                 c1[i] += 0x14; if (c1[i] > 0x45) c1[i] = 0x46;
                 c2[i] += 0x14; if (c2[i] > 0xe0) c2[i] = 0xe1;
             } else if (i == prev_page) {
-                ease[i] *= 2.6f;
+                /* The casual page leaving for the special one leaves on a
+                 * COMBINED ease, update @0x4491b0's f9628 == 4 arm:
+                 * `f9420[3] = f9420[2] * 1.6 + f9420[3]` - course's ease,
+                 * parked at 512 by then, so the casual plates are gone on
+                 * the first frame rather than sliding (EZ2DECOMP
+                 * modeselectupdate.cpp; the port slid them at 2.6 like
+                 * every other page). Every other departure is the 2.6. */
+                if (i == 3 && page == 4)
+                    ease[i] = ease[2] * 1.6f + ease[i];
+                else
+                    ease[i] *= 2.6f;
                 if (ease[i] >= 512.0f) {
                     ease[i] = 512.0f;
                     prev_page = -1;
@@ -1817,12 +1827,26 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                                    ((unsigned int)c0[prev_page] <<  8) |
                                     (unsigned int)c0[prev_page];
 
+                float y = plate_y[prev_page][i];
+
                 if (plate[prev_page][i] == 0 ||
                     (g_p2_join && kPages[prev_page].mode[i] == 10))
                     continue;
+                /* TWO PLAYERS: SCRATCH LEAVES ALONE, FROM ANOTHER ROW.
+                 * update @0x4491b0's departing casual blocks are an
+                 * if/else on countListA() == 2 - one player draws catch
+                 * at 161 and scratch at 242, two players draw scratch
+                 * ALONE, at 161 in the f9628 == 4 arm and at 131 in the
+                 * return-to-basic one (the original pushes 161.0 /
+                 * 131.0; EZ2DECOMP f91367b). The port drew it at its
+                 * own 242. Only the basic page follows casual in a duo
+                 * session (no special page), so this is the 131. A
+                 * theme that moved the plate moves the row with it. */
+                if (g_p2_join && prev_page == 3 && kPages[3].mode[i] == 11)
+                    y += (page == 4 ? 161.0f : 131.0f) - kPages[3].y[i];
                 draw_texture(plate[prev_page][i],
                              plate_x[prev_page][i] - ease[prev_page],
-                             plate_y[prev_page][i], 0.0f, 0.0f, col);
+                             y, 0.0f, 0.0f, col);
             }
         }
         for (i = 0; i < kPages[page].count; i++) {

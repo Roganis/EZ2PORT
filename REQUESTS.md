@@ -1053,3 +1053,47 @@ from the C. S1 put a real bug in the port (the paddle ran the wrong way).
   (0x1b2e890) at 200 for mode 10 (a watchpoint in the oracle DLL, or a
   scan of every write to 0x1b2e890 / the speed index it is built from).
 - **status**: open
+
+## Received 2026-10-09, from the decomp session (`ModeSelectDirector::update` @0x4491b0)
+
+The decomp proved two behaviour bugs in its C against the bytes (decomp
+944b16c, f91367b) and asked whether the port inherited them. One it had, one
+it never drew; checking the second turned up a third in the same block.
+
+### The cursor strip's target - `f38 * 62` on the first page, not `- 40`
+
+- **why**: the C subtracted 40 on both pages; the bytes pick `k, b` in one
+  branch (`xorps` = 0.0 when f9628 == 0, else 28 / 40.0), then one
+  mulss/subss.
+- **status**: done - **the port was already right, by drawing nothing.**
+  The strip is invisible in the original: `f9438` is written by update and
+  read by no function (the whole of `src/` and `include/`), and its chart
+  `m_1e78` is only ever `seek(0)`'d - the ctor @0x44b8f0 attaches every
+  other chart at those offsets and never this one. The port has no strip and
+  needs none.
+
+### Two players - the departing casual page draws ScratchMix ALONE, in another row
+
+- **why**: the C drew catch at 161 only when `countListA() != 2` and scratch
+  at 242 always. The original is an if/else: one player, catch 161 + scratch
+  242; two players, scratch alone at 161 (the f9628 == 4 arm) or 131 (the
+  return-to-basic arm) - it pushes 161.0 / 131.0 on the count == 2 path.
+- **status**: done (port, this commit) - **the port was wrong**: it skipped
+  catch for two players but drew the departing scratch at its own 242.
+  `tools/ez2play/title.c` now draws it at 131 (a duo session has no special
+  page, so casual always leaves for basic) or 161, offset by a theme's move
+  of the plate. Verified with the screen oracle, port half
+  (`casual2p-fix`): the entering scratch at y 242, the departing one at 131
+  over its five-frame fade.
+
+### Found on the way - casual leaving for special leaves at once
+
+- **why**: the same f9628 == 4 arm eases the casual page out by
+  `f9420[3] = f9420[2] * 1.6 + f9420[3]` - course's ease, parked at 512 by
+  then - so in one-player play the casual plates are off-screen on the
+  first frame. The port slid them out at x 2.6 like every other page.
+- **evidence**: modeselectupdate.cpp's f9628 == 4 arm (the `* 1.6f +`
+  line, matched); every other departure is the `* 2.6f`.
+- **status**: done (port, this commit) - `ease[3] = ease[2] * 1.6 +
+  ease[3]` when page 4 follows page 3. Oracle `casual1p-fix`: the casual
+  plates' last draw is the frame before the special page is picked.
