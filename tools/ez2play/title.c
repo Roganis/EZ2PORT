@@ -650,6 +650,14 @@ int run_title(const char *root, const char *exe, const char *shot,
      * tables. */
     ez2_ranking_set_alt(0);
     g_catch_overlay = 0;          /* and the catch BLACK option (0x44ebe4) */
+    /* AND THE PANEL STYLE THE PEDAL PICKED. g_37dcf1c is in the run of option
+     * globals resetGlobals430b50 @0x430b50 zeroes at the head of each round
+     * (engineTick418e60 @0x418e60, as the player list drains), so a new
+     * credit plays STYLE_<mode>1 whatever the last one chose. The port
+     * reset the players' option blocks per credit (main.c) but this lives
+     * outside them, and the last player's panel skin came back on the next
+     * credit (the owner, 2026-10-09). Within a credit it carries, as there. */
+    g_mix_style = 0;
 
     char path[2048];
     ez2_bga_clip *loop = 0, *logo = 0, *press = 0, *outro = 0, *scan = 0;
