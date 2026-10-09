@@ -59,6 +59,79 @@ static ez2_report *report(void)
 #define VALUE_X    170
 #define VALUE_CHARS 56
 
+/* THE TEXT IS CACHED AS TEXTURES. ezDrawText draws a quad per lit pixel -
+ * a couple of thousand a line - and these pages redraw every frame: on the
+ * cabinet the FRAME PACING page spent ~11 ms a frame on its own words and
+ * measured that instead of the machine (2026-10-09). A string is drawn once
+ * into a texture (ezTextTexture) and shown as one tinted quad; one not shown
+ * for two seconds is let go, and the harness empties the cache on leaving. */
+#define TEXT_CACHE 160
+
+static struct {
+    char       s[160];
+    unsigned   col;
+    EzTexture *t;
+    int        w, h;
+    unsigned   used;
+} g_tc[TEXT_CACHE];
+static unsigned g_tc_frame;
+
+static void text_cache_clear(void)
+{
+    int i;
+
+    for (i = 0; i < TEXT_CACHE; i++) {
+        if (g_tc[i].t)
+            ezTextureFree(g_tc[i].t);
+        memset(&g_tc[i], 0, sizeof g_tc[i]);
+    }
+}
+
+/* Once a frame: let go of what has not been shown for two seconds. */
+static void text_cache_tick(void)
+{
+    int i;
+
+    g_tc_frame++;
+    for (i = 0; i < TEXT_CACHE; i++)
+        if (g_tc[i].t && g_tc_frame - g_tc[i].used > 120) {
+            ezTextureFree(g_tc[i].t);
+            memset(&g_tc[i], 0, sizeof g_tc[i]);
+        }
+}
+
+static void text_draw(int x, int y, unsigned col, const char *line)
+{
+    int i, free_at = -1, old = 0;
+
+    if (!line[0])
+        return;
+    for (i = 0; i < TEXT_CACHE; i++) {
+        if (g_tc[i].t && g_tc[i].col == col && strcmp(g_tc[i].s, line) == 0)
+            break;
+        if (!g_tc[i].t && free_at < 0)
+            free_at = i;
+        if (g_tc[i].t && g_tc[i].used < g_tc[old].used)
+            old = i;
+    }
+    if (i == TEXT_CACHE) {
+        i = free_at >= 0 ? free_at : old;
+        if (g_tc[i].t)
+            ezTextureFree(g_tc[i].t);
+        memset(&g_tc[i], 0, sizeof g_tc[i]);
+        g_tc[i].t = ezTextTexture(line, &g_tc[i].w, &g_tc[i].h);
+        if (!g_tc[i].t)
+            return;
+        snprintf(g_tc[i].s, sizeof g_tc[i].s, "%s", line);
+        g_tc[i].col = col;
+    }
+    g_tc[i].used = g_tc_frame;
+    ezSetBlend(5, 6);
+    draw_texture(g_tc[i].t, (float)x, (float)y, (float)g_tc[i].w,
+                 (float)g_tc[i].h, col);
+    ezSetBlend(2, 1);
+}
+
 static void text(int x, int y, unsigned col, const char *fmt, ...)
     EZ_PRINTFLIKE(4, 5);
 
@@ -70,7 +143,7 @@ static void text(int x, int y, unsigned col, const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(line, sizeof line, fmt, ap);
     va_end(ap);
-    ezDrawText(x, y, line, col);
+    text_draw(x, y, col, line);
 }
 
 /* ---- SYSTEM INFO ---------------------------------------------------------- */
@@ -538,7 +611,18 @@ static void pace_draw(int frames)
     }
 
     n = ezFrameHistory(iv, sw, wk, EZ_FRAME_HISTORY);
-    ez2_frame_summarize(iv, sw, wk, n, 0.0, &s);
+    /* the figures four times a second: steady enough to read, and the
+     * words stay the same between (the text cache) */
+    {
+        static ez2_frame_summary held;
+        static double held_at = -1e9;
+
+        if (ezTimeMsF() - held_at >= 250.0) {
+            ez2_frame_summarize(iv, sw, wk, n, 0.0, &held);
+            held_at = ezTimeMsF();
+        }
+        s = held;
+    }
 
     /* THE GRAPH: the last presents, one 2 px bar each, newest on the
      * right; a line at one refresh and at two */
@@ -578,8 +662,8 @@ static void pace_draw(int frames)
          s.fps, s.p50_ms, s.p99_ms, s.worst_ms);
     y += LINE_H;
     text(24, y, s.late ? COL_WARN : COL_TEXT,
-         "spread %.2f ms   %d hitches in %d presents (%.0f s)", s.spread_ms,
-         s.late, s.n, (ezTimeMsF() - S.window_at) / 1000.0);
+         "spread %.2f ms   %d hitches in %d presents", s.spread_ms,
+         s.late, s.n);
     y += LINE_H;
     /* "before the swap" holds more than the game's work: the menu loop's
      * 60 fps sleep, or the play loop's passes between frames */
@@ -594,8 +678,8 @@ static void pace_draw(int frames)
              "%.0f%% of swaps wait", hz, s.blocking * 100.0);
     y += LINE_H;
     if (P.recording)
-        text(24, y, COL_WARN, "RECORDING  %.0f / %.0f s", (ezTimeMsF() - P.rec_at) / 1000.0,
-             PACE_REC_MS / 1000.0);
+        text(24, y, COL_WARN, "RECORDING  %d / %.0f s",
+             (int)((ezTimeMsF() - P.rec_at) / 1000.0), PACE_REC_MS / 1000.0);
     else if (S.saved)
         text(24, y, COL_GOOD, "vsync %s and hard sync %s saved to settings.ini",
              S.vsync ? "on" : "off", S.hard ? "on" : "off");
@@ -816,7 +900,14 @@ static void motion_draw(int frames)
         for (i = 0; i < 10; i++)
             ezDrawRect(40.0f + i * 58.0f, 150.0f, 40.0f + i * 58.0f + 50.0f, 200.0f,
                        i == lit ? 0xffffffff : 0xff202830);
-        text(40, 220, COL_TEXT, "frame %u", M.drawn);
+        /* drawn with ezDrawText: a number that changes every frame would
+         * be a new texture every frame */
+        {
+            char fr[32];
+
+            snprintf(fr, sizeof fr, "frame %u", M.drawn);
+            ezDrawText(40, 220, fr, COL_TEXT);
+        }
         text(40, 250, COL_DIM, "photograph it with an exposure of ten refreshes");
         text(40, 268, COL_DIM, "(1/6 s at 60 Hz): each box lit once = nothing lost;");
         text(40, 286, COL_DIM, "a box missing = a dropped frame, a brighter box =");
@@ -847,7 +938,16 @@ static void motion_draw(int frames)
         int n = ezClockHistory(steps, EZ_FRAME_HISTORY);
         char sync[80];
 
-        ez2_frame_summarize(steps, 0, 0, n, 0.0, &c);
+        {
+            static ez2_frame_summary held;
+            static double held_at = -1e9;
+
+            if (ezTimeMsF() - held_at >= 250.0) {
+                ez2_frame_summarize(steps, 0, 0, n, 0.0, &held);
+                held_at = ezTimeMsF();
+            }
+            c = held;
+        }
         sync_label(sync, sizeof sync);
         text(24, 50, COL_KEY, "%d/%d %s", M.pattern + 1, MO_PATTERNS,
              kMotionName[M.pattern]);
@@ -952,17 +1052,18 @@ int bench_run(int tool, int frame_limit, const char *shot)
             ezSetBlend(2, 1);
             fill_screen(0xff000000);
             ezSetTextScale(g_font_ok ? 1 : 2);
+            text_cache_tick();
             t->draw(frames);
-            ezDrawText(20, 20, t->title, COL_TEXT);
+            text_draw(20, 20, COL_TEXT, t->title);
             /* the legend, on one line or two */
             if ((nl = strchr(t->legend, '\n')) != 0) {
                 char first[160];
 
                 snprintf(first, sizeof first, "%.*s", (int)(nl - t->legend), t->legend);
-                ezDrawText(20, 440, first, COL_DIM);
-                ezDrawText(20, 458, nl + 1, COL_DIM);
+                text_draw(20, 440, COL_DIM, first);
+                text_draw(20, 458, COL_DIM, nl + 1);
             } else {
-                ezDrawText(20, 446, t->legend, COL_DIM);
+                text_draw(20, 446, COL_DIM, t->legend);
             }
             ezEndFrame();
             if (frame_limit > 0 && frames == frame_limit - 1)
@@ -995,6 +1096,7 @@ int bench_run(int tool, int frame_limit, const char *shot)
     }
     if (t->close)
         t->close();
+    text_cache_clear();
     return 1;
 }
 

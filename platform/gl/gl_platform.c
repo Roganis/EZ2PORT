@@ -3231,6 +3231,90 @@ void ezDrawText(int x, int y, const char *utf8, unsigned int argb)
     }
 }
 
+/* The glyphs of `utf8` walked once: `plot` gets every lit pixel at scale 1
+ * (null to measure only). Returns the width at scale 1; `*rows` the height. */
+static int text_walk(const char *utf8, int *rows,
+                     void (*plot)(void *ctx, int x, int y), void *ctx)
+{
+    int px = 0, h = 5;
+    const char *p;
+
+    if (g_text_decode) {
+        const char *q = utf8;
+        EzTextGlyph gl;
+
+        while (g_text_decode(g_text_ctx, &q, &gl)) {
+            int row, col;
+
+            if (gl.h > h)
+                h = gl.h;
+            for (row = 0; plot && gl.bits && row < gl.h; row++)
+                for (col = 0; col < gl.w; col++)
+                    if (gl.bits[row * gl.stride + (col >> 3)] &
+                        (unsigned char)(1u << (col & 7)))
+                        plot(ctx, px + col, row);
+            px += gl.advance;
+        }
+    } else {
+        for (p = utf8; *p; p++) {
+            int gi = glyph_index((unsigned char)*p), row, col;
+
+            for (row = 0; plot && gi >= 0 && row < 5; row++)
+                for (col = 0; col < 3; col++)
+                    if (kFont[gi][row] & (1 << (2 - col)))
+                        plot(ctx, px + col, row);
+            px += 4;
+        }
+    }
+    if (rows)
+        *rows = h;
+    return px;
+}
+
+typedef struct text_canvas {
+    unsigned char *rgba;
+    int w, h, s;
+} text_canvas;
+
+static void text_plot(void *ctx, int x, int y)
+{
+    text_canvas *c = (text_canvas *)ctx;
+    int dx, dy;
+
+    for (dy = 0; dy < c->s; dy++)
+        for (dx = 0; dx < c->s; dx++) {
+            int X = x * c->s + dx, Y = y * c->s + dy;
+
+            if (X >= 0 && X < c->w && Y >= 0 && Y < c->h)
+                memset(c->rgba + ((size_t)Y * (size_t)c->w + (size_t)X) * 4, 0xff, 4);
+        }
+}
+
+EzTexture *ezTextTexture(const char *utf8, int *w, int *h)
+{
+    text_canvas c;
+    EzTexture *t;
+    int rows = 0, cols;
+
+    if (!utf8 || !utf8[0])
+        return 0;
+    cols = text_walk(utf8, &rows, 0, 0);
+    if (cols <= 0 || rows <= 0)
+        return 0;
+    c.s = g_text_scale;
+    c.w = cols * c.s;
+    c.h = rows * c.s;
+    c.rgba = (unsigned char *)calloc((size_t)c.w * (size_t)c.h, 4);
+    if (!c.rgba)
+        return 0;
+    text_walk(utf8, 0, text_plot, &c);
+    t = ezTextureFromPixels(c.rgba, c.w, c.h);
+    free(c.rgba);
+    if (t && w) *w = c.w;
+    if (t && h) *h = c.h;
+    return t;
+}
+
 /* Every fourth pixel is plenty: this measures whether a frame is lit and
  * whether it changed, not what it contains. */
 int ezFrameLuma(void)
