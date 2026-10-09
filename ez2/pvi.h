@@ -27,7 +27,7 @@
  * tree ships `.abm`, relative to the panel directory unless they start with
  * `system\` - and are left that way; the loader resolves them, this reads.
  * A `NoteAniTexture` is a `;`-separated LIST of prefixes (one per note style
- * the mode offers); the game picks by its note-style option, index 0 here. */
+ * the mode offers); the game picks by its note-style option. */
 #ifndef EZ2_PVI_H
 #define EZ2_PVI_H
 
@@ -39,7 +39,12 @@ extern "C" {
 
 #define EZ2_PVI_PATH   192
 #define EZ2_PVI_TRACKS 20
-#define EZ2_PVI_NOTE_STYLES 8
+/* The note styles a lane may list. The shipped keys panels list TWELVE -
+ * seven bars, then circle, disc, star, turtle, gem (the same order as
+ * [TargetBar]'s entries) - and this was 8, so styles 8..11 were dropped at
+ * the parse and every one of them fell back to the default note: "the disc
+ * note skin doesn't load" (the owner, 2026-10-09). Room for a theme's own. */
+#define EZ2_PVI_NOTE_STYLES 16
 #define EZ2_PVI_TARGET_BARS 16
 
 #define EZ2_PVI_LIGHTS 4
