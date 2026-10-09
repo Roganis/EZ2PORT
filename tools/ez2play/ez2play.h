@@ -1030,6 +1030,16 @@ void run_keymap_page(int frame_limit, const char *shot);
  * portmenu_page opens one by name ("" the hub, "display", "sound",
  * "themes", "input") for EZ2_TEST_PAGE; portmenu_footer draws where the
  * settings are saved. */
+/* THE BENCHMARK & TROUBLESHOOT TOOLS (bench.c, BENCHMARK-ROADMAP.md): each
+ * runs full screen until TEST; bench_run returns when it is left, its
+ * findings in the report. bench_save_report writes the report into the
+ * config folder (1 on success, the path into `path`). */
+enum { BENCH_INFO, BENCH_TOOLS };
+int         bench_tool_by_name(const char *name);
+int         bench_run(int tool, int frame_limit, const char *shot);
+int         bench_save_report(char *path, size_t n);
+const char *bench_last_saved(void);
+
 ez2_menu *portmenu_open(void);
 ez2_menu *portmenu_page(const char *name);
 int       portmenu_owns(const ez2_menu *m);

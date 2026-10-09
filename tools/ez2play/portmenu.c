@@ -496,10 +496,11 @@ static void apply(int ps, int v)
 
 /* ---- the pages ------------------------------------------------------------ */
 
-enum { PR_SET, PR_PAGE, PR_KEYMAP, PR_NOTE, PR_BACK };
-enum { P_HUB, P_DISPLAY, P_SOUND, P_THEMES, P_INPUT, P_COUNT };
+enum { PR_SET, PR_PAGE, PR_KEYMAP, PR_NOTE, PR_BACK, PR_TOOL, PR_SAVE };
+enum { P_HUB, P_DISPLAY, P_SOUND, P_THEMES, P_INPUT, P_BENCH, P_COUNT };
 /* a PR_NOTE whose words are worked out when the page opens */
 #define NOTE_LOUDNESS 1
+#define NOTE_REPORT   2
 
 typedef struct prow {
     int         kind;
@@ -512,6 +513,7 @@ static const prow kHub[] = {
     { PR_PAGE, P_SOUND,   "SOUND" },
     { PR_PAGE, P_THEMES,  "THEMES AND TEXT" },
     { PR_PAGE, P_INPUT,   "INPUT" },
+    { PR_PAGE, P_BENCH,   "BENCHMARK & TROUBLESHOOT" },
     { PR_NOTE, 0, "  every change is saved the moment it is made" },
     { PR_BACK, 0, "BACK" },
 };
@@ -559,6 +561,16 @@ static const prow kInput[] = {
 
 #define ROWS(t) ((int)(sizeof (t) / sizeof (t)[0]))
 
+/* BENCHMARK & TROUBLESHOOT (bench.c, BENCHMARK-ROADMAP.md): a door per
+ * tool, then the report. A tool changes nothing it does not put back. */
+static const prow kBench[] = {
+    { PR_TOOL, BENCH_INFO, "SYSTEM INFO" },
+    { PR_SAVE, 0,          "SAVE REPORT" },
+    { PR_NOTE, NOTE_REPORT, 0 },
+    { PR_NOTE, 0, "  each tool: TEST leaves it, and puts back what it changed" },
+    { PR_BACK, 0, "BACK" },
+};
+
 static struct {
     const char *title;
     const char *name;          /* EZ2_TEST_PAGE=port.<name> */
@@ -570,6 +582,7 @@ static struct {
     { "PORT SETTINGS - SOUND",            "sound",   kSound, ROWS(kSound) },
     { "PORT SETTINGS - THEMES AND TEXT",  "themes",  kThemes, ROWS(kThemes) },
     { "PORT SETTINGS - INPUT",            "input",   kInput, ROWS(kInput) },
+    { "BENCHMARK & TROUBLESHOOT",         "bench",   kBench, ROWS(kBench) },
 };
 
 static ez2_menu g_menu[P_COUNT];
@@ -602,6 +615,18 @@ static void note_loudness(char *out, size_t n)
                  count);
     else
         snprintf(out, n, "  nothing measured yet: run tools/loudness.py");
+}
+
+/* Where SAVE REPORT wrote, or what it will do. */
+static void note_report(char *out, size_t n)
+{
+    const char *p = bench_last_saved(), *slash;
+
+    if (p && p[0]) {
+        slash = strrchr(p, '/');
+        snprintf(out, n, "  saved %s", slash ? slash + 1 : p);
+    } else
+        snprintf(out, n, "  every tool's last result in one file, in the settings folder");
 }
 
 /* One setting row, from what is in force. */
@@ -640,6 +665,8 @@ static ez2_menu *page_open(int p)
 
             if (r->arg == NOTE_LOUDNESS)
                 note_loudness(note, sizeof note);
+            else if (r->arg == NOTE_REPORT)
+                note_report(note, sizeof note);
             ez2_menu_entry(m, i, r->arg ? note : r->label, 0, 0);
             ez2_menu_set_enabled(m, i, 0);     /* a caption, not a stop */
         } else {
@@ -721,6 +748,18 @@ ez2_menu *portmenu_enter(ez2_menu *m)
     case PR_KEYMAP:
         run_keymap_page(0, 0);
         return m;
+    case PR_TOOL:
+        bench_run(r->arg, 0, 0);
+        return m;
+    case PR_SAVE: {
+        /* the page again, for its caption, the cursor where it was */
+        int at = m->index;
+
+        bench_save_report(0, 0);
+        m = page_open(p);
+        m->index = at;
+        return m;
+    }
     case PR_BACK:
         if (p == P_HUB)
             return 0;                          /* to the test menu */

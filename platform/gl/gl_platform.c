@@ -1029,6 +1029,43 @@ int ezClockHistory(double *step_ms, int max)
     return history_copy(g_ch_step, g_ch_head, g_ch_count, step_ms, max);
 }
 
+void ezSystemInfo(EzSystemInfo *out)
+{
+    const char *s;
+
+    if (!out)
+        return;
+    memset(out, 0, sizeof *out);
+    SDL_strlcpy(out->os, SDL_GetPlatform(), sizeof out->os);
+    out->cpu_cores = SDL_GetNumLogicalCPUCores();
+    out->ram_mb = SDL_GetSystemRAM();
+    if (!g_window)
+        return;
+    if ((s = (const char *)glGetString(GL_VENDOR)) != 0)
+        SDL_strlcpy(out->gpu_vendor, s, sizeof out->gpu_vendor);
+    if ((s = (const char *)glGetString(GL_RENDERER)) != 0)
+        SDL_strlcpy(out->gpu_renderer, s, sizeof out->gpu_renderer);
+    if ((s = (const char *)glGetString(GL_VERSION)) != 0)
+        SDL_strlcpy(out->gl_version, s, sizeof out->gl_version);
+    {
+        SDL_DisplayID d = SDL_GetDisplayForWindow(g_window);
+        const SDL_DisplayMode *m = SDL_GetCurrentDisplayMode(d);
+
+        if ((s = SDL_GetDisplayName(d)) != 0)
+            SDL_strlcpy(out->display, s, sizeof out->display);
+        if (m) {
+            out->mode_w = m->w;
+            out->mode_h = m->h;
+            out->mode_hz = (m->refresh_rate_numerator > 0 && m->refresh_rate_denominator > 0)
+                         ? (double)m->refresh_rate_numerator / m->refresh_rate_denominator
+                         : (double)m->refresh_rate;
+        }
+    }
+    SDL_GetWindowSizeInPixels(g_window, &out->window_w, &out->window_h);
+    if (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN)
+        out->fullscreen = SDL_GetWindowFullscreenMode(g_window) ? 2 : 1;
+}
+
 void ezFrameHistoryReset(void)
 {
     g_fh_head = g_fh_count = 0;

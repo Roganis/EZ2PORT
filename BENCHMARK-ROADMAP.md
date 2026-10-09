@@ -17,7 +17,7 @@ the frame-pacing notes in WINDOWS.md (the switches tried on the cabinet).
 |---|---|
 | 0. owner's decisions (Q1-Q8 below) | DECIDED 2026-10-09 (see "Owner's decisions") |
 | P. platform prerequisites (P1-P6) | DONE 2026-10-09 (tests: frame_stats, bench_report, input_channel) |
-| 1. the page, the tool harness, SYSTEM INFO, SAVE REPORT | not started |
+| 1. the page, the tool harness, SYSTEM INFO, SAVE REPORT | DONE 2026-10-09 (screenshots; a scripted SAVE REPORT in a scratch config; frame_stats' hitch rule) |
 | 2. FRAME PACING | not started |
 | 3. MOTION TESTS | not started |
 | 4. PERFORMANCE OVERLAY | not started |
@@ -164,6 +164,11 @@ loudness.ini count.
 **SAVE REPORT** (a row on the bench page): writes SYSTEM INFO plus every
 tool's last results (P6) to the report file and shows its path, the way the
 settings footer does. Also copies the last 500 lines of `ez2play.log` in.
+
+*As built:* frames are judged for HITCHES against the loop's own median
+interval, not the screen's refresh - the menus run 60 fps on a 240 Hz
+monitor and are not late every frame (framestats.h `late`). Page 2 lays the
+settings out in two columns, a launch flag's override marked in yellow.
 
 *Proof:* screenshots of the page and both SYSTEM INFO pages (EZ2_TEST_PAGE);
 a scripted run (scratch config) that enters SAVE REPORT and a check that

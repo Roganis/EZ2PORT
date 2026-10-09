@@ -155,6 +155,22 @@ void         ezTraceClock(double ms);
  * many; a null array is skipped. ez2/framestats.h summarises them. The reset
  * starts a fresh window (a tool that toggled vsync). Game thread only. */
 #define EZ_FRAME_HISTORY 1024
+/* THE MACHINE, for the benchmark page's SYSTEM INFO: the OS, the CPU's
+ * logical cores, RAM, the GL driver's own strings, the display the window is
+ * on and its mode as reported, the window's size in pixels and how it is
+ * fullscreen (0 a window, 1 desktop fullscreen, 2 a display mode of its own).
+ * Fields it cannot learn are empty or 0. */
+typedef struct EzSystemInfo {
+    char   os[48];
+    int    cpu_cores, ram_mb;
+    char   gpu_vendor[96], gpu_renderer[128], gl_version[96];
+    char   display[96];
+    int    mode_w, mode_h;
+    double mode_hz;
+    int    window_w, window_h, fullscreen;
+} EzSystemInfo;
+void         ezSystemInfo(EzSystemInfo *out);
+
 int          ezFrameHistory(double *interval_ms, double *swap_ms,
                             double *work_ms, int max);
 int          ezClockHistory(double *step_ms, int max);
@@ -1020,6 +1036,9 @@ int  ezLogOpen(const char *path);
 void ezLogf(const char *fmt, ...) EZ_PRINTFLIKE(1, 2);     /* printf + file */
 void ezLogErrf(const char *fmt, ...) EZ_PRINTFLIKE(1, 2);  /* stderr + file */
 void ezLogClose(void);
+/* The file ezLogOpen opened, "" when there is none (the benchmark report
+ * copies its tail in). */
+const char *ezLogPath(void);
 
 /* ---- files -------------------------------------------------------------- */
 /* The tree every path below resolves against. */

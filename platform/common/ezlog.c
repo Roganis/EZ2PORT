@@ -117,6 +117,11 @@ int ezLogOpen(const char *path)
     return 1;
 }
 
+const char *ezLogPath(void)
+{
+    return g_log ? g_log_path : "";
+}
+
 void ezLogf(const char *fmt, ...)
 {
     va_list ap;

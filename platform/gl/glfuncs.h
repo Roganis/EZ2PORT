@@ -75,6 +75,7 @@ typedef unsigned long long GLuint64;
 #define GL_NO_ERROR         0
 #define GL_VERSION          0x1F02
 #define GL_RENDERER         0x1F01
+#define GL_VENDOR           0x1F00
 #define GL_PACK_ALIGNMENT   0x0D05
 #define GL_TEXTURE_WIDTH    0x1000
 #define GL_TEXTURE_HEIGHT   0x1001

@@ -101,8 +101,6 @@ void ez2_frame_summarize(const double *interval, const double *swap,
         }
         if (work)
             wsum += work[i];
-        if (per > 0.0 && d > per * 1.5)
-            out->late++;
     }
     if (m > 0) {
         double mean = sum / m, var = sq / m - mean * mean;
@@ -119,6 +117,13 @@ void ez2_frame_summarize(const double *interval, const double *swap,
             out->p50_ms   = tmp[(int)ceil(0.50 * m) - 1];
             out->p99_ms   = tmp[(int)ceil(0.99 * m) - 1];
             free(tmp);
+        }
+        {
+            double expect = per > 0.0 ? per : out->p50_ms;
+
+            for (i = 0; i < m; i++)
+                if (expect > 0.0 && iv[i] > expect * 1.5)
+                    out->late++;
         }
         if (swap)
             out->swap_ms = ssum / m;
