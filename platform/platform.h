@@ -175,6 +175,10 @@ int          ezFrameHistory(double *interval_ms, double *swap_ms,
                             double *work_ms, int max);
 int          ezClockHistory(double *step_ms, int max);
 void         ezFrameHistoryReset(void);
+/* How many presents have been added since the start (or the reset): a tool
+ * that records longer than the history holds reads the new ones since its
+ * last look - min(seq - last, EZ_FRAME_HISTORY) of them. */
+unsigned long long ezFrameHistorySeq(void);
 
 /* ---- frame ---------------------------------------------------------------
  * The original has FOUR distinct steps, not three, and they are split across
