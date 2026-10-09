@@ -38,9 +38,11 @@ typedef struct ez2_frame_summary {
     double mean_ms, p50_ms, p99_ms, worst_ms, best_ms;
     double spread_ms;       /* standard deviation of the interval: judder */
     double swap_ms, work_ms;   /* means; 0 when not given */
-    /* Against the refresh (0 when it is unknown): intervals of more than
-     * one and a half refreshes - a refresh that showed the same picture
-     * again. */
+    /* HITCHES: intervals of more than one and a half of the EXPECTED one -
+     * the target refresh when the caller gives it (a loop that aims at the
+     * screen: one over 1.5 refreshes showed the same picture again), else
+     * the stream's own median (a menu paced to 60 on a 240 Hz screen is not
+     * late every frame; one that took twice its usual time is a hitch). */
     int    late;
     /* The share of swaps that blocked (0..1), and the refresh measured from
      * their intervals - 0 unless at least half of the swaps blocked, since a
@@ -50,8 +52,9 @@ typedef struct ez2_frame_summary {
 } ez2_frame_summary;
 
 /* `interval` is required; `swap` and `work` may be null (a clock ring has
- * only steps). `refresh_hz` <= 0 when unknown. Samples are in milliseconds,
- * oldest first; non-positive intervals are skipped. */
+ * only steps). `refresh_hz` is the interval the loop aims at, <= 0 to judge
+ * hitches against the median. Samples are in milliseconds, oldest first;
+ * non-positive intervals are skipped. */
 void ez2_frame_summarize(const double *interval, const double *swap,
                          const double *work, int n, double refresh_hz,
                          ez2_frame_summary *out);

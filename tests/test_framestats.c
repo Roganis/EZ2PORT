@@ -66,6 +66,15 @@ int main(void)
     snprintf(what, sizeof what, "  ...the measured refresh ignores them: %.3f Hz", s.measured_hz);
     check(near(s.measured_hz, 60.0, 0.001), what);
     check(s.spread_ms > 4.0, "  ...and the spread says judder");
+    ez2_frame_summarize(iv, sw, wk, N, 0.0, &s);
+    check(s.late == N / 10, "  ...and with no target given, the same hitches by the median");
+
+    /* --- a menu paced to 60 on a 240 Hz screen: not late every frame --- */
+    for (i = 0; i < N; i++)
+        iv[i] = (i == 100) ? 40.0 : 1000.0 / 60.0;
+    ez2_frame_summarize(iv, 0, 0, N, 0.0, &s);
+    snprintf(what, sizeof what, "60 fps on a fast screen, judged by its median: %d hitch", s.late);
+    check(s.late == 1, what);
 
     /* --- a driver whose swap only queues: nothing to measure the screen by */
     for (i = 0; i < N; i++) {

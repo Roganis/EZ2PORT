@@ -727,6 +727,11 @@ static int test_menu(const char *root, const char *exe,
             cur = &light;
             cur->index = cur->row_count - 1;
             page = 2;
+        } else if (want && strncmp(want, "bench.", 6) == 0 &&
+                   bench_tool_by_name(want + 6) >= 0) {
+            /* a BENCHMARK tool, alone - captured like any screen */
+            bench_run(bench_tool_by_name(want + 6), frame_limit, shot);
+            return 1;
         } else if (want && strcmp(want, "input") == 0) {
             /* The input map is a page of its own, not a menu - so it opens
              * directly rather than by selecting a row. */
