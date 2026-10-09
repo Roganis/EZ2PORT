@@ -315,6 +315,293 @@ static void info_record(ez2_report *r)
     info_settings(&s);
 }
 
+/* ---- FRAME PACING --------------------------------------------------------- */
+
+/* Is it smooth, and if not, where does the time go - live, with the sync
+ * switches on the buttons for an A/B, and a 20 s recording into the report
+ * for each state tried. Toggles are TEMPORARY (Q1): put back on leaving
+ * unless SERVICE saved them. */
+
+#define PACE_GRAPH_N   300           /* bars: 2 px each across 600 */
+#define PACE_REC_MS    20000.0
+#define PACE_REC_MAX   8192          /* 20 s at up to ~400 fps */
+#define PACE_RUNS      8
+
+typedef struct pace_run {
+    char label[96];
+    ez2_frame_summary s;
+    int  hist[25];                   /* 2 ms buckets, 0..50 ms */
+} pace_run;
+
+static struct {
+    int vsync0, hard0;               /* what was in force on entry */
+    int vsync, hard, play, load;     /* what the page has set */
+    int saved;                       /* SERVICE wrote vsync/hard sync */
+    double window_at;                /* the window's start, ezTimeMsF */
+    /* the recording */
+    int recording;
+    double rec_at;
+    unsigned long long rec_seq;
+    double *rec_iv, *rec_sw, *rec_wk;
+    int rec_n;
+    pace_run runs[PACE_RUNS];
+    int nruns;
+} P;
+
+static void pace_window(void)
+{
+    ezFrameHistoryReset();
+    P.window_at = ezTimeMsF();
+}
+
+static void pace_apply(void)
+{
+    ezSetVsync(P.vsync);
+    ezSetHardSync(P.hard);
+    /* the play loop's late present: gates only under vsync (ezlate.h) */
+    ezSetLatePresent(P.play);
+    pace_window();
+}
+
+static int pace_play(void)
+{
+    return P.play;
+}
+
+static void pace_open(void)
+{
+    memset(&P.runs, 0, sizeof P.runs);
+    P.vsync0 = P.vsync = ezVsyncActive();
+    P.hard0 = P.hard = g_cfg.hard_sync;
+    P.play = 0;
+    P.load = 0;
+    P.saved = 0;
+    P.recording = 0;
+    P.nruns = 0;
+    if (!P.rec_iv) {
+        P.rec_iv = (double *)malloc(PACE_REC_MAX * sizeof *P.rec_iv);
+        P.rec_sw = (double *)malloc(PACE_REC_MAX * sizeof *P.rec_sw);
+        P.rec_wk = (double *)malloc(PACE_REC_MAX * sizeof *P.rec_wk);
+    }
+    pace_window();
+}
+
+static void pace_close(void)
+{
+    /* Q1: what the page switched is put back, saved or not - a save made
+     * the saved state the one to put back */
+    ezSetVsync(P.vsync0);
+    ezSetHardSync(P.hard0);
+    ezSetLatePresent(0);
+    ezFrameHistoryReset();
+}
+
+static void pace_label(char *out, size_t n)
+{
+    snprintf(out, n, "%s loop, vsync %s, hard sync %s, load %d",
+             P.play ? "play" : "menu", P.vsync ? "on" : "off",
+             P.hard ? "on" : "off", P.load);
+}
+
+static void pace_button(int ch)
+{
+    switch (ch) {
+    case EZ_IN_EFFECT1:                     /* record 20 s */
+        if (!P.recording && P.rec_iv && P.rec_sw && P.rec_wk) {
+            P.recording = 1;
+            P.rec_at = ezTimeMsF();
+            P.rec_seq = ezFrameHistorySeq();
+            P.rec_n = 0;
+        }
+        break;
+    case EZ_IN_EFFECT2: P.vsync ^= 1; P.recording = 0; pace_apply(); break;
+    case EZ_IN_EFFECT3: P.hard ^= 1;  P.recording = 0; pace_apply(); break;
+    case EZ_IN_EFFECT4: P.play ^= 1;  P.recording = 0; pace_apply(); break;
+    case EZ_IN_START:
+        if (P.load < 64) { P.load += 8; P.recording = 0; pace_window(); }
+        break;
+    case EZ_IN_P2_START:
+        if (P.load > 0)  { P.load -= 8; P.recording = 0; pace_window(); }
+        break;
+    case EZ_IN_SERVICE:                     /* SAVE THESE: vsync, hard sync */
+        g_cfg.vsync = g_cfg_saved.vsync = P.vsync;
+        g_cfg.hard_sync = g_cfg_saved.hard_sync = P.hard;
+        if (g_cfg_path[0]) {
+            ez2_vfs_makedirs(g_cfg_path);
+            P.saved = ez2_portcfg_save(g_cfg_path, &g_cfg_saved);
+        }
+        if (P.saved) {
+            P.vsync0 = P.vsync;
+            P.hard0 = P.hard;
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+/* The recording's new presents since its last look. */
+static void pace_collect(void)
+{
+    static double iv[EZ_FRAME_HISTORY], sw[EZ_FRAME_HISTORY], wk[EZ_FRAME_HISTORY];
+    unsigned long long seq = ezFrameHistorySeq();
+    int fresh = (int)(seq - P.rec_seq), have, k;
+
+    if (fresh <= 0)
+        return;
+    if (fresh > EZ_FRAME_HISTORY)
+        fresh = EZ_FRAME_HISTORY;
+    have = ezFrameHistory(iv, sw, wk, fresh);
+    for (k = 0; k < have && P.rec_n < PACE_REC_MAX; k++, P.rec_n++) {
+        P.rec_iv[P.rec_n] = iv[k];
+        P.rec_sw[P.rec_n] = sw[k];
+        P.rec_wk[P.rec_n] = wk[k];
+    }
+    P.rec_seq = seq;
+}
+
+static void pace_finish(void)
+{
+    pace_run *r;
+
+    if (P.nruns == PACE_RUNS) {             /* the oldest gives way */
+        memmove(&P.runs[0], &P.runs[1], sizeof P.runs[0] * (PACE_RUNS - 1));
+        P.nruns--;
+    }
+    r = &P.runs[P.nruns++];
+    pace_label(r->label, sizeof r->label);
+    ez2_frame_summarize(P.rec_iv, P.rec_sw, P.rec_wk, P.rec_n, 0.0, &r->s);
+    ez2_histogram(P.rec_iv, P.rec_n, 0.0, 2.0, r->hist, 25);
+    P.recording = 0;
+}
+
+static void pace_draw(int frames)
+{
+    static double iv[EZ_FRAME_HISTORY], sw[EZ_FRAME_HISTORY], wk[EZ_FRAME_HISTORY];
+    ez2_frame_summary s;
+    int n, i, y;
+    double hz = ezDisplayRefreshHz(), scale_ms;
+    const float gx = 20.0f, gy = 62.0f, gh = 140.0f;
+    char label[96];
+
+    (void)frames;
+    /* THE LOAD: full-screen blended layers, real fill-rate on the GPU, to
+     * find the headroom - where `hitches` starts to climb */
+    if (P.load > 0) {
+        ezSetBlend(5, 6);
+        for (i = 0; i < P.load; i++)
+            ezDrawRect(0.0f, 0.0f, 640.0f, 480.0f, 0x03203040);
+        ezSetBlend(2, 1);
+    }
+    if (P.recording) {
+        pace_collect();
+        if (ezTimeMsF() - P.rec_at >= PACE_REC_MS || P.rec_n >= PACE_REC_MAX)
+            pace_finish();
+    }
+
+    n = ezFrameHistory(iv, sw, wk, EZ_FRAME_HISTORY);
+    ez2_frame_summarize(iv, sw, wk, n, 0.0, &s);
+
+    /* THE GRAPH: the last presents, one 2 px bar each, newest on the
+     * right; a line at one refresh and at two */
+    scale_ms = (s.worst_ms > 48.0) ? 100.0 : 50.0;
+    ezDrawRect(gx, gy, gx + 600.0f, gy + gh, 0xff101820);
+    {
+        int from = n > PACE_GRAPH_N ? n - PACE_GRAPH_N : 0;
+
+        for (i = from; i < n; i++) {
+            double v = iv[i] > scale_ms ? scale_ms : iv[i];
+            float h = (float)(v / scale_ms * gh), x = gx + (float)(i - from) * 2.0f;
+            unsigned col = (s.p50_ms > 0.0 && iv[i] > s.p50_ms * 2.5) ? COL_BAD
+                         : (s.p50_ms > 0.0 && iv[i] > s.p50_ms * 1.5) ? COL_WARN
+                                                                       : COL_GOOD;
+
+            ezDrawRect(x, gy + gh - h, x + 2.0f, gy + gh, col);
+        }
+    }
+    if (hz > 1.0) {
+        int k;
+
+        for (k = 1; k <= 2; k++) {
+            float ly = gy + gh - (float)(1000.0 / hz * k / scale_ms * gh);
+
+            if (ly > gy)
+                ezDrawLine(gx, ly, gx + 600.0f, ly, 0x80ffffff, 0x80ffffff);
+        }
+    }
+    text(560, (int)gy + 2, COL_DIM, "%.0f ms", scale_ms);
+    text(470, 42, COL_DIM, "lines: 1 and 2 refreshes");
+
+    y = (int)(gy + gh) + 8;
+    pace_label(label, sizeof label);
+    text(24, y, COL_KEY, "%s", label);
+    y += LINE_H;
+    text(24, y, COL_TEXT, "%.1f fps   p50 %.2f   p99 %.2f   worst %.2f ms",
+         s.fps, s.p50_ms, s.p99_ms, s.worst_ms);
+    y += LINE_H;
+    text(24, y, s.late ? COL_WARN : COL_TEXT,
+         "spread %.2f ms   %d hitches in %d presents (%.0f s)", s.spread_ms,
+         s.late, s.n, (ezTimeMsF() - P.window_at) / 1000.0);
+    y += LINE_H;
+    /* "before the swap" holds more than the game's work: the menu loop's
+     * 60 fps sleep, or the play loop's passes between frames */
+    text(24, y, COL_TEXT, "swap %.2f ms, before it %.2f ms (%s)", s.swap_ms,
+         s.work_ms, P.play ? "game + passes between frames" : "game + the 60 fps sleep");
+    y += LINE_H;
+    if (s.measured_hz > 0.0)
+        text(24, y, COL_TEXT, "refresh %.2f Hz reported, %.2f Hz measured "
+             "(%.0f%% of swaps wait)", hz, s.measured_hz, s.blocking * 100.0);
+    else
+        text(24, y, COL_TEXT, "refresh %.2f Hz reported; not measurable - "
+             "%.0f%% of swaps wait", hz, s.blocking * 100.0);
+    y += LINE_H;
+    if (P.recording)
+        text(24, y, COL_WARN, "RECORDING  %.0f / %.0f s", (ezTimeMsF() - P.rec_at) / 1000.0,
+             PACE_REC_MS / 1000.0);
+    else if (P.saved)
+        text(24, y, COL_GOOD, "vsync %s and hard sync %s saved to settings.ini",
+             P.vsync ? "on" : "off", P.hard ? "on" : "off");
+    y += LINE_H + 4;
+    for (i = P.nruns > 4 ? P.nruns - 4 : 0; i < P.nruns; i++, y += LINE_H)
+        text(24, y, COL_DIM, "#%d %.36s: %.1f fps, p99 %.1f, %d hitches",
+             i + 1, P.runs[i].label, P.runs[i].s.fps, P.runs[i].s.p99_ms,
+             P.runs[i].s.late);
+}
+
+static void pace_record(ez2_report *r)
+{
+    int i, b;
+
+    if (P.nruns == 0) {
+        ez2_report_line(r, "no recording made (FX1 records 20 s)");
+        return;
+    }
+    for (i = 0; i < P.nruns; i++) {
+        const pace_run *p = &P.runs[i];
+        char hist[256];
+        int k = 0;
+
+        ez2_report_line(r, "run %d: %s", i + 1, p->label);
+        ez2_report_kv(r, "  presents", "%d (%.1f fps)", p->s.n, p->s.fps);
+        ez2_report_kv(r, "  interval ms", "mean %.2f  p50 %.2f  p99 %.2f  worst %.2f  "
+                      "best %.2f", p->s.mean_ms, p->s.p50_ms, p->s.p99_ms,
+                      p->s.worst_ms, p->s.best_ms);
+        ez2_report_kv(r, "  spread ms", "%.3f", p->s.spread_ms);
+        ez2_report_kv(r, "  hitches", "%d (over 1.5x the median)", p->s.late);
+        ez2_report_kv(r, "  swap / work ms", "%.2f / %.2f", p->s.swap_ms, p->s.work_ms);
+        ez2_report_kv(r, "  refresh", "%.2f Hz reported, %s", ezDisplayRefreshHz(),
+                      p->s.measured_hz > 0.0 ? "measured below" : "not measurable");
+        if (p->s.measured_hz > 0.0)
+            ez2_report_kv(r, "  measured", "%.3f Hz (%.0f%% of swaps waited)",
+                          p->s.measured_hz, p->s.blocking * 100.0);
+        for (b = 0; b < 25; b++)
+            if (p->hist[b])
+                k += snprintf(hist + k, sizeof hist - (size_t)k, "%s%d-%d:%d",
+                              k ? " " : "", b * 2, b * 2 + 2, p->hist[b]);
+        ez2_report_kv(r, "  histogram ms", "%s", hist);
+    }
+}
+
 /* ---- the tools ------------------------------------------------------------ */
 
 typedef struct bench_tool {
@@ -326,13 +613,19 @@ typedef struct bench_tool {
     void (*button)(int channel);
     void (*draw)(int frames);
     void (*record)(ez2_report *r);
-    int  unpaced;               /* runs the play loop's way, not frame_pace's */
+    /* 1 while the tool wants the PLAY loop's way - unpaced, drawing only
+     * the passes the late present chooses - rather than frame_pace's */
+    int  (*play_loop)(void);
 } bench_tool;
 
 static const bench_tool kTools[BENCH_TOOLS] = {
     { "info", "SYSTEM INFO",
       "FX1 / SERVICE: the other page      TEST: back",
       info_open, 0, info_button, info_draw, info_record, 0 },
+    { "pacing", "FRAME PACING",
+      "FX1 record 20 s   FX2 vsync   FX3 hard sync   FX4 menu/play loop\n"
+      "1P/2P START load +/-   SERVICE save vsync+sync   TEST back",
+      pace_open, pace_close, pace_button, pace_draw, pace_record, pace_play },
 };
 
 int bench_tool_by_name(const char *name)
@@ -357,24 +650,39 @@ int bench_run(int tool, int frame_limit, const char *shot)
         t->open();
     while (running && ezPlatformPump()) {
         EzInputEvent ev[32];
-        int n, i;
+        int n, i, play = t->play_loop && t->play_loop();
 
-        ezBeginFrame();
-        ezSetCombiner(0);
-        ezSetBlend(2, 1);
-        fill_screen(0xff000000);
-        ezSetTextScale(g_font_ok ? 1 : 2);
-        t->draw(frames);
-        ezDrawText(20, 20, t->title, COL_TEXT);
-        ezDrawText(20, 446, t->legend, COL_DIM);
-        ezEndFrame();
-        if (frame_limit > 0 && frames == frame_limit - 1)
-            take_shot(shot);
-        ezPresent();
-        frames++;
-        if (frame_limit > 0 && frames >= frame_limit)
-            running = 0;
-        if (!t->unpaced)
+        /* the play loop's way: only the pass the late present chose draws,
+         * the rest pump and go round (play.c, ezPresentDue) */
+        if (!play || ezPresentDue()) {
+            const char *nl;
+
+            ezBeginFrame();
+            ezSetCombiner(0);
+            ezSetBlend(2, 1);
+            fill_screen(0xff000000);
+            ezSetTextScale(g_font_ok ? 1 : 2);
+            t->draw(frames);
+            ezDrawText(20, 20, t->title, COL_TEXT);
+            /* the legend, on one line or two */
+            if ((nl = strchr(t->legend, '\n')) != 0) {
+                char first[160];
+
+                snprintf(first, sizeof first, "%.*s", (int)(nl - t->legend), t->legend);
+                ezDrawText(20, 440, first, COL_DIM);
+                ezDrawText(20, 458, nl + 1, COL_DIM);
+            } else {
+                ezDrawText(20, 446, t->legend, COL_DIM);
+            }
+            ezEndFrame();
+            if (frame_limit > 0 && frames == frame_limit - 1)
+                take_shot(shot);
+            ezPresent();
+            frames++;
+            if (frame_limit > 0 && frames >= frame_limit)
+                running = 0;
+        }
+        if (!play)
             frame_pace();
 
         n = menu_events(ev, 32, TT_NONE);

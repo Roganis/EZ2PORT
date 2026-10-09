@@ -985,6 +985,7 @@ static double   g_fh_int[EZ_FRAME_HISTORY], g_fh_swap[EZ_FRAME_HISTORY],
                 g_fh_work[EZ_FRAME_HISTORY];
 static unsigned g_fh_head, g_fh_count;
 static Uint64   g_fh_last_ret;
+static unsigned long long g_fh_seq;
 static double   g_ch_step[EZ_FRAME_HISTORY];
 static unsigned g_ch_head, g_ch_count;
 
@@ -1000,6 +1001,7 @@ static void frame_history_push(Uint64 call_ns, Uint64 ret_ns)
         g_fh_head = (i + 1) % EZ_FRAME_HISTORY;
         if (g_fh_count < EZ_FRAME_HISTORY)
             g_fh_count++;
+        g_fh_seq++;
     }
     g_fh_last_ret = ret_ns;
 }
@@ -1066,8 +1068,14 @@ void ezSystemInfo(EzSystemInfo *out)
         out->fullscreen = SDL_GetWindowFullscreenMode(g_window) ? 2 : 1;
 }
 
+unsigned long long ezFrameHistorySeq(void)
+{
+    return g_fh_seq;
+}
+
 void ezFrameHistoryReset(void)
 {
+    g_fh_seq = 0;
     g_fh_head = g_fh_count = 0;
     g_fh_last_ret = 0;
     g_ch_head = g_ch_count = 0;

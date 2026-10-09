@@ -564,7 +564,8 @@ static const prow kInput[] = {
 /* BENCHMARK & TROUBLESHOOT (bench.c, BENCHMARK-ROADMAP.md): a door per
  * tool, then the report. A tool changes nothing it does not put back. */
 static const prow kBench[] = {
-    { PR_TOOL, BENCH_INFO, "SYSTEM INFO" },
+    { PR_TOOL, BENCH_INFO,   "SYSTEM INFO" },
+    { PR_TOOL, BENCH_PACING, "FRAME PACING" },
     { PR_SAVE, 0,          "SAVE REPORT" },
     { PR_NOTE, NOTE_REPORT, 0 },
     { PR_NOTE, 0, "  each tool: TEST leaves it, and puts back what it changed" },

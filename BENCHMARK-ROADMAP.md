@@ -18,7 +18,7 @@ the frame-pacing notes in WINDOWS.md (the switches tried on the cabinet).
 | 0. owner's decisions (Q1-Q8 below) | DECIDED 2026-10-09 (see "Owner's decisions") |
 | P. platform prerequisites (P1-P6) | DONE 2026-10-09 (tests: frame_stats, bench_report, input_channel) |
 | 1. the page, the tool harness, SYSTEM INFO, SAVE REPORT | DONE 2026-10-09 (screenshots; a scripted SAVE REPORT in a scratch config; frame_stats' hitch rule) |
-| 2. FRAME PACING | not started |
+| 2. FRAME PACING | DONE 2026-10-09 (screenshot; a scripted 20 s play-loop recording into a saved report, scratch config) |
 | 3. MOTION TESTS | not started |
 | 4. PERFORMANCE OVERLAY | not started |
 | 5. PLAY BENCHMARK | not started |
@@ -197,6 +197,19 @@ The answer to "is it smooth, and if not, where does the time go" - live.
 * RECORD (FX1): a fixed 20 s capture into the report: the per-frame series
   as a compact histogram plus the summary, for each toggle state that was
   tried.
+
+*As built:* the buttons are FX1 record, FX2 vsync, FX3 hard sync, FX4 the
+loop (MENU = frame_pace's 60, PLAY = unpaced with the late present choosing
+the passes that draw, as play.c runs), 1P/2P START the load in steps of 8
+blended full-screen layers, SERVICE saves vsync and hard sync (Q1's SAVE
+THESE). No fullscreen toggle: Q1 was answered "temporary" without it, and a
+mode switch re-syncs the CRT. A recording reads the presents it has not seen
+through `ezFrameHistorySeq`, so 20 s at any rate is whole. The bars are
+coloured against the window's own median (green, over 1.5x yellow, over 2.5x
+red), with lines at one and two refreshes. "Before the swap" is said to hold
+the menu's 60 fps sleep or the play loop's passes, not only the game's work.
+Under the oracle's scripted input every present is paced to 60 Hz, so a
+scripted run proves the mechanics, not the screen.
 
 *Proof:* screenshot; on the home machine a scripted run toggling vsync shows
 the measured fps change (144 -> unpaced) and the report holds both windows;
