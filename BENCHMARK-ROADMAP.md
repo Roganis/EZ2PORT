@@ -234,6 +234,19 @@ Two findings, both fixed in b2657:
   margin. The game's own play passes (4-5 ms on the cabinet) sat right at
   the old cap: a heavy song or the 3D theme could hit the same 30 fps.
 
+**At the arcade again (b2657)** - vsync + hard sync, play loop, load 8:
+59.6 fps, p50 16.69, p99 17.45 ms, 1 hitch in 216 (at the window's start,
+just after the switch) - the 30 fps is gone. Unsynced with load 8: 394 fps,
+2.6 ms a frame: plenty of headroom. And the CRT's real refresh, measured off
+blocking swaps, is **59.91 Hz** where Windows reports 60.00: with hard sync
+the late present re-anchors on every vblank and follows it; without, its
+timeline free-runs at the reported 60.00 and drifts a frame every ~11 s -
+keep both on (the defaults). Fixed in b2659: the page measured "211.50 Hz"
+with vsync off (hard sync's glFinish is a wait for the GPU, not the
+screen) - the refresh is now measured only under vsync; and a window starts
+again ten frames after a switch, so the driver's own changeover is not
+counted.
+
 ## 3. MOTION TESTS
 
 The answer to "the numbers are fine but it still judders" - by eye, or by
