@@ -128,14 +128,18 @@ below is what it is built from.
   pressed takes it (bound or not - `ezKeyCapture`, because a channel-level
   event cannot see an unbound key), FX1 saves. Without `--keys` that goes to
   `$XDG_CONFIG_HOME/ez2port/keys.ini`, which a plain launch also reads, so a
-  remap survives the next run. The page's other rows are the port's four
-  machine settings - **widescreen**, **fullscreen**, what the play background
-  does with the extra width, what the menu screens do with it, and **shared or
-  exclusive audio** - which live beside the key map in
-  `$XDG_CONFIG_HOME/ez2port/settings.ini` (`ez2/portcfg.h`). A row writes the
-  file as it is stepped and the presentation ones apply on that frame; the
-  game's own `EZ2AC.ini` is never written. There is a **FULLSCREEN** row
-  beside them, so the port no longer needs a launcher flag to fill a display.
+  remap survives the next run. The port's machine settings live beside the key
+  map in `$XDG_CONFIG_HOME/ez2port/settings.ini` (`ez2/portcfg.h`), and the
+  test menu's **PORT SETTINGS** is a hub of four pages over them
+  (`tools/ez2play/portmenu.c`): **DISPLAY** (widescreen, fullscreen, the play
+  background's and the menus' use of the extra width, vsync, hard GPU sync),
+  **SOUND** (output and device, master volume, the compressor, even loudness
+  with its target and boost cap, the FX boosts' strength and slope), **THEMES
+  AND TEXT** (theme, its scenes, the text language) and **INPUT** (the input
+  map, switch and release debounce). A row writes the file as it is stepped
+  and applies at once where it can - the output and device at the next
+  launch, the loudness from the next song, the theme and language from the
+  next screen, as each page says; the game's own `EZ2AC.ini` is never written.
   `--wide`, `--fullscreen` / `--windowed`, `--bga-mode`, `--ui-mode` and
   `--audio-exclusive` override the file for one run.
 * **Widescreen, by anchoring.** The `.ini`'s `Wide` key is one the original
@@ -196,7 +200,7 @@ sprite blitter and `KGraphics` is a fixed-function multitexture D3D7 device.
   quiet: exclusive falls back to shared and the latency work does nothing.
   `ez2play --audio-devices` lists what is actually here (no window, no `--exe`,
   nothing opened), and the same list is the **AUDIO DEVICE** row on the test
-  menu's PORT SETTINGS page. `LATENCY.md`.
+  menu's PORT SETTINGS → SOUND page. `LATENCY.md`.
 
 * **Binding to real hardware, to 2EZConfig's scope.** A channel takes a key, a
   pad **button** or a hat **direction**, and the two turntables take an axis
@@ -205,7 +209,7 @@ sprite blitter and `KGraphics` is a fixed-function multitexture D3D7 device.
   family, in the port's own `keys.ini`. Pad input arrives on the same
   timestamped event path the keyboard does, so a pad player is not judged worse
   than a keyboard player. Bind it on the machine's own screen (TEST MENU →
-  PORT SETTINGS → **INPUT MAP**) or with `ez2input --watch`, which prints what
+  PORT SETTINGS → INPUT → **INPUT MAP**) or with `ez2input --watch`, which prints what
   to write for whatever you just pressed. `BINDINGS.md`.
 
 * **The cabinet's lamps.** `ez2/lamps.c` is the original's lamp logic

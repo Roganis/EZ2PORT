@@ -1,4 +1,5 @@
-/* ez2play/testmenu.c - the test menu, its keymap page and the port settings rows.
+/* ez2play/testmenu.c - the test menu and its keymap page (the port's own
+ * settings pages are portmenu.c).
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../../LICENSE.
@@ -462,9 +463,6 @@ void run_keymap_page(int frame_limit, const char *shot)
         }
     }
 }
-EzAudioDevice g_audiodev[EZ2_MAX_AUDIODEV];
-int           g_audiodev_count;
-static char          g_audiodev_label[EZ2_MAX_AUDIODEV + 1][96];
 char          g_text_dir[1024];
 
 /* The native-text manifest, then every theme's `text/manifest.ini` over it,
@@ -487,274 +485,6 @@ int text_manifest_load(const char *lang)
     }
     return n;
 }
-char          g_lang_code[EZ2_MAX_LANGS][16];
-static char          g_lang_label[EZ2_MAX_LANGS + 1][40];
-int           g_lang_count;
-
-/* ONE PLACE THAT STEPS A VALUE. Both TEST and FX1 do it, and a port setting
- * has to be applied and written when either one does - two copies of that
- * would be two chances to write only one of them. `saved` is the page's own
- * flag, so the footer can say the file went out. */
-/* THE DEVICE LIST FOLLOWS THE BACKEND ROW. An ASIO driver and a WASAPI
- * endpoint are different things that number from zero independently, so a list
- * built for one is nonsense under the other. Built here rather than inline
- * because it is needed twice: once when the page opens, and again whenever the
- * AUDIO row is stepped. Returns the number of choices, AUTO included. */
-int lang_build(const char **labels)
-{
-    static const struct { const char *code, *name; } known[] = {
-        { "en", "ENGLISH" }, { "fr", "FRANCAIS" }, { "es", "ESPANOL" },
-        { "pt", "PORTUGUES" }, { "de", "DEUTSCH" }, { "ja", "JAPANESE" },
-        { "ko", "KOREAN" }, { "it", "ITALIANO" }, { "zh", "CHINESE" },
-        { "zh-cn", "CHINESE (SIMPLIFIED)" }, { "zh-tw", "CHINESE (TRADITIONAL)" },
-    };
-    int q, k;
-
-    g_lang_count = ez2_textspec_languages(g_text_dir, g_lang_code[0],
-                                          sizeof g_lang_code[0], EZ2_MAX_LANGS);
-    snprintf(g_lang_label[0], sizeof g_lang_label[0], "ORIGINAL");
-    labels[0] = g_lang_label[0];
-    for (q = 0; q < g_lang_count; q++) {
-        const char *name = 0;
-        for (k = 0; k < (int)(sizeof known / sizeof known[0]); k++)
-            if (strcmp(known[k].code, g_lang_code[q]) == 0)
-                name = known[k].name;
-        if (name)
-            snprintf(g_lang_label[q + 1], sizeof g_lang_label[q + 1], "%s", name);
-        else {
-            snprintf(g_lang_label[q + 1], sizeof g_lang_label[q + 1], "%s", g_lang_code[q]);
-            for (k = 0; g_lang_label[q + 1][k]; k++)
-                g_lang_label[q + 1][k] = (char)toupper((unsigned char)g_lang_label[q + 1][k]);
-        }
-        labels[q + 1] = g_lang_label[q + 1];
-    }
-    return g_lang_count + 1;
-}
-
-/* THE THEME ROW: NONE (the game's own art), then the chain settings.ini
- * names when it holds several themes (`Themes = a,b` - kept as one choice so
- * the page never breaks a list it did not make), then every folder under the
- * config directory's themes/ by its card's name, in folder order. A Themes
- * value naming a folder that is not there shows as itself, MISSING, rather
- * than as NONE - the page shows what the file says. `g_theme_value` is what
- * Themes becomes when that choice is stepped to. */
-static char g_theme_value[EZ2_MENU_CHOICES][256];
-static char g_theme_label[EZ2_MENU_CHOICES][EZ2_MENU_TEXT];
-static int  g_theme_count;
-
-static int theme_name_cmp(const void *a, const void *b)
-{
-    return strcasecmp((const char *)a, (const char *)b);
-}
-
-/* A label the bitmap font can draw: ASCII only (an accented letter's bytes
- * are dropped, not drawn as noise), upper case as the page's other values,
- * cut to what fits beside the row's name. */
-static void theme_label(char *out, const char *name, const char *suffix)
-{
-    int i, k = 0;
-
-    for (i = 0; name[i] && k < 30; i++) {
-        unsigned char c = (unsigned char)name[i];
-
-        if (c >= 0x20 && c < 0x7f)
-            out[k++] = (char)toupper(c);
-    }
-    out[k] = 0;
-    if (suffix)
-        snprintf(out + k, EZ2_MENU_TEXT - (size_t)k, "%s", suffix);
-}
-
-static int theme_build(const char **labels)
-{
-    char dirs[EZ2_MENU_CHOICES][64], themes_dir[2048];
-    int n = 0, nd = 0, q, at = -1;
-
-    snprintf(g_theme_label[n], sizeof g_theme_label[n], "NONE  (the game's own)");
-    g_theme_value[n++][0] = 0;
-    if (strchr(g_cfg.themes, ',') || strchr(g_cfg.themes, ';')) {
-        snprintf(g_theme_value[n], sizeof g_theme_value[n], "%s", g_cfg.themes);
-        theme_label(g_theme_label[n], g_cfg.themes, 0);
-        n++;
-    }
-    if (ez2_cfgdir()) {
-        snprintf(themes_dir, sizeof themes_dir, "%s/themes", ez2_cfgdir());
-        nd = ez2_vfs_subdirs(themes_dir, dirs[0], sizeof dirs[0], EZ2_MENU_CHOICES);
-        qsort(dirs, (size_t)nd, sizeof dirs[0], theme_name_cmp);
-    }
-    for (q = 0; q < nd && n < EZ2_MENU_CHOICES; q++) {
-        ez2_theme_info info;
-        char dir[2200];
-
-        /* a name the play list cannot carry (its separators) is not offered */
-        if (strpbrk(dirs[q], ",;") || strstr(dirs[q], ".."))
-            continue;
-        snprintf(dir, sizeof dir, "%s/%s", themes_dir, dirs[q]);
-        ez2_theme_read_info(dir, &info);
-        snprintf(g_theme_value[n], sizeof g_theme_value[n], "%s", dirs[q]);
-        theme_label(g_theme_label[n], info.name[0] ? info.name : dirs[q], 0);
-        n++;
-    }
-    for (q = 0; q < n; q++)
-        if (strcmp(g_theme_value[q], g_cfg.themes) == 0)
-            at = q;
-    if (at < 0 && n < EZ2_MENU_CHOICES) {
-        snprintf(g_theme_value[n], sizeof g_theme_value[n], "%s", g_cfg.themes);
-        theme_label(g_theme_label[n], g_cfg.themes, " (MISSING)");
-        n++;
-    }
-    for (q = 0; q < n; q++)
-        labels[q] = g_theme_label[q];
-    g_theme_count = n;
-    return n;
-}
-
-/* Which of the THEME row's choices is in force. */
-static int theme_index(void)
-{
-    int q;
-
-    for (q = 0; q < g_theme_count; q++)
-        if (strcmp(g_theme_value[q], g_cfg.themes) == 0)
-            return q;
-    return 0;
-}
-
-int audiodev_build(const char **labels)
-{
-    int q;
-
-    g_audiodev_count = ezAudioDevicesFor(g_cfg.audio, g_audiodev,
-                                         EZ2_MAX_AUDIODEV);
-    snprintf(g_audiodev_label[0], sizeof g_audiodev_label[0],
-             "AUTO (%s)",
-             g_cfg.audio == EZ2_AUDIO_ASIO ? "first driver" : EZ_EXCL_DEFAULT);
-    labels[0] = g_audiodev_label[0];
-    for (q = 0; q < g_audiodev_count; q++) {
-        /* The id is what the row must always show - it is the thing a person
-         * types into the file - so the NAME is the half that gets cut when
-         * the pair is too long for the label. */
-        snprintf(g_audiodev_label[q + 1], sizeof g_audiodev_label[q + 1],
-                 "%.15s  %.70s", g_audiodev[q].id, g_audiodev[q].name);
-        labels[q + 1] = g_audiodev_label[q + 1];
-    }
-    return g_audiodev_count + 1;
-}
-
-static void audiodev_rebuild(ez2_menu *port)
-{
-    const char *labels[EZ2_MAX_AUDIODEV + 1];
-    int n = audiodev_build(labels);
-
-    /* Through ez2_menu_entry rather than by writing into the row: the row owns
-     * COPIES of its choice strings (ez2/testmenu.h), so handing it pointers
-     * would leave it holding whatever `labels` pointed at. */
-    ez2_menu_entry(port, PORT_ROW_AUDIODEV, "AUDIO DEVICE", labels, n);
-    port->rows[PORT_ROW_AUDIODEV].value = 0;   /* AUTO; the old index is
-                                                * meaningless under a
-                                                * different backend */
-}
-
-void menu_step_value(ez2_menu *cur, ez2_menu *port, int *saved, int dir)
-{
-    /* update2 @0x474660: TEST / EFFECT 1 step a value UP, EFFECT 4 DOWN. */
-    if (dir >= 0)
-        ez2_menu_next_choice(cur);
-    else
-        ez2_menu_prev_choice(cur);
-    if (cur != port || cur->index > PORT_ROW_SCENES)
-        return;
-    /* A port setting changes the moment it is stepped: the presentation ones
-     * take effect on this frame. Only the STEPPED row is persisted - the
-     * page shows what is in force, and what is in force may include one-run
-     * flag overrides that must not end up in the file (see g_cfg_saved). */
-    g_cfg.wide       = port->rows[PORT_ROW_WIDE].value;
-    g_cfg.fullscreen = port->rows[PORT_ROW_FULL].value;
-    g_cfg.bga_mode   = port->rows[PORT_ROW_BGA].value;
-    g_cfg.ui_mode    = port->rows[PORT_ROW_UI].value;
-    g_cfg.audio      = port->rows[PORT_ROW_AUDIO].value;
-    {
-        /* Index 0 is AUTO, which is an EMPTY AudioDevice - the exclusive
-         * path then uses EZ_EXCL_DEFAULT, which is `hw:0,0` on Linux and the
-         * system's own default endpoint on Windows. */
-        int sel = port->rows[PORT_ROW_AUDIODEV].value;
-
-        if (sel > 0 && sel - 1 < g_audiodev_count)
-            snprintf(g_cfg.audio_device, sizeof g_cfg.audio_device, "%s",
-                     g_audiodev[sel - 1].id);
-        else
-            g_cfg.audio_device[0] = 0;
-    }
-    switch (cur->index) {
-    case PORT_ROW_WIDE:  g_cfg_saved.wide       = g_cfg.wide;       break;
-    case PORT_ROW_FULL:  g_cfg_saved.fullscreen = g_cfg.fullscreen; break;
-    case PORT_ROW_BGA:   g_cfg_saved.bga_mode   = g_cfg.bga_mode;   break;
-    case PORT_ROW_UI:    g_cfg_saved.ui_mode    = g_cfg.ui_mode;    break;
-    case PORT_ROW_AUDIO:
-        g_cfg_saved.audio = g_cfg.audio;
-        /* AND THE ROW BELOW NOW MEANS SOMETHING ELSE. Endpoint 1 and ASIO
-         * driver 1 are different devices with the same id, so stepping this
-         * row has to rebuild the list under it and drop the selection back to
-         * AUTO - keeping the old number would point at whatever happened to
-         * be first in the other backend's list, which is the kind of setting
-         * that looks applied and is not. */
-        audiodev_rebuild(port);
-        g_cfg.audio_device[0] = 0;
-        g_cfg_saved.audio_device[0] = 0;
-        break;
-    case PORT_ROW_AUDIODEV:
-        snprintf(g_cfg_saved.audio_device, sizeof g_cfg_saved.audio_device,
-                 "%s", g_cfg.audio_device);
-        break;
-    case PORT_ROW_LANG: {
-        /* Index 0 is ORIGINAL, an empty Language. The manifest reloads at
-         * once; a plate a running screen already holds keeps its words until
-         * that screen is built again, which the row's note says. */
-        int sel = port->rows[PORT_ROW_LANG].value;
-
-        if (sel > 0 && sel - 1 < g_lang_count)
-            snprintf(g_cfg.language, sizeof g_cfg.language, "%s", g_lang_code[sel - 1]);
-        else
-            g_cfg.language[0] = 0;
-        snprintf(g_cfg_saved.language, sizeof g_cfg_saved.language, "%s", g_cfg.language);
-        text_manifest_load(g_cfg.language);
-        break;
-    }
-    case PORT_ROW_VOLUME:
-        /* Five percent a step, 0..100; the mixer takes it on its next
-         * buffer, so the page's own tones show the change at once. */
-        g_cfg.volume = port->rows[PORT_ROW_VOLUME].value * 5;
-        g_cfg_saved.volume = g_cfg.volume;
-        ezAudioMasterVolume(g_cfg.volume);
-        break;
-    case PORT_ROW_THEME: {
-        /* THE PLAY LIST, switched: the theme list is built again exactly as
-         * a start would build it (--theme folders first, the HD pack last),
-         * the native text's theme styles and the flow inserts are read
-         * again, and the next screen opens with the new art and scenes. */
-        int sel = port->rows[PORT_ROW_THEME].value;
-
-        if (sel >= 0 && sel < g_theme_count) {
-            snprintf(g_cfg.themes, sizeof g_cfg.themes, "%s", g_theme_value[sel]);
-            snprintf(g_cfg_saved.themes, sizeof g_cfg_saved.themes, "%s", g_cfg.themes);
-            themes_register();
-            text_manifest_load(g_cfg.language);
-            flow_reload();
-        }
-        break;
-    }
-    case PORT_ROW_SCENES:
-        /* the next screen opens its scene, or does not */
-        g_cfg.scenes = g_cfg_saved.scenes = port->rows[PORT_ROW_SCENES].value;
-        break;
-    }
-    layout_apply();
-    if (g_cfg_path[0]) {
-        ez2_vfs_makedirs(g_cfg_path);
-        *saved = ez2_portcfg_save(g_cfg_path, &g_cfg_saved);
-    }
-}
-
 /* VIDEO TEST - TestVideo @0x477390 / update @0x477260 / update2 @0x4771a0:
  * system\TestMode\Grid.bmp full screen, then ColorBar.bmp; SERVICE or
  * either START steps between the two, TEST or EFFECT 1 leaves. The
@@ -827,19 +557,14 @@ static int test_menu(const char *root, const char *exe,
 {
     g_spec = screen_spec_reload(g_spec, "testmenu.ini");
     g_screen = "test"; trace_screen();
-    ez2_menu top, port, light;
+    ez2_menu top, light;
     ez2_menu *cur;
-    int page = 0, running = 1, input_page = 0, frames = 0, saved = 0;
+    int page = 0, running = 1, input_page = 0, frames = 0;
     static const char *const kOnOff[]  = { "OFF", "ON" };
     static const char *const kLang[]   = { "KOREAN", "ENGLISH" };
     /* setLamps' table {-1, 0, 1, 2, 3}: "none" first, then the four. */
     static const char *const kLamp[]   = { "OFF", "RED L", "RED R",
                                            "BLUE L", "BLUE R" };
-    /* AUTO plus one per device. Not const: the list is this machine's. */
-    static const char *kAudioDev[EZ2_MAX_AUDIODEV + 1];
-    static const char *kLangRow[EZ2_MAX_LANGS + 1];
-    static const char *kThemeRow[EZ2_MENU_CHOICES];
-    int audiodev_count, lang_count, theme_count;
 
     (void)root; (void)exe;
     if (!kc)
@@ -958,116 +683,6 @@ static int test_menu(const char *root, const char *exe,
         ez2_lamps_set(lp, EZ2_LAMP_EFFECT4, 1);
     }
 
-    /* THE PORT'S OWN PAGE. Everything here is a port setting; nothing on it
-     * claims to be the game's. The four value rows are the settings file
-     * (../ez2/portcfg.h) - each writes it as soon as it changes, so there is
-     * no SAVE row to forget. The choice ORDER is the enum order, which is
-     * what lets a row's value be assigned straight across. */
-    static const char *const kWide[]  = { "OFF  640x480",
-                                          "ON   854x480 16:9",
-                                          "4:3  1440x1080 window" };
-    static const char *const kBga[]   = { "COVER", "NATIVE", "BACKDROP" };
-    static const char *const kUi[]    = { "BACKDROP ONLY", "PILLARBOX",
-                                          "FULL COVER" };
-    static const char *const kAudio[] = { "SHARED", "EXCLUSIVE", "ASIO" };
-
-    /* The machine's playback devices, as a choice list, for whichever backend
-     * the AUDIO row currently holds. */
-    static const char *const kVolume[21] = {
-        "0%", "5%", "10%", "15%", "20%", "25%", "30%", "35%", "40%", "45%",
-        "50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%",
-        "100%"
-    };
-
-    audiodev_count = audiodev_build(kAudioDev);
-    lang_count = lang_build(kLangRow);
-    theme_count = theme_build(kThemeRow);
-
-    ez2_menu_init(&port, "PORT SETTINGS   (not in the original)");
-    ez2_menu_entry(&port, PORT_ROW_WIDE,  "WIDESCREEN", kWide, 3);
-    {
-        static const char *const kFull[] = { "OFF", "ON", "EXCLUSIVE" };
-
-        ez2_menu_entry(&port, PORT_ROW_FULL, "FULLSCREEN", kFull, 3);
-    }
-    ez2_menu_entry(&port, PORT_ROW_BGA,   "PLAY BACKGROUND FILL", kBga, 3);
-    ez2_menu_entry(&port, PORT_ROW_UI,    "MENU SCREENS", kUi, 3);
-    /* THREE ON WINDOWS, TWO ELSEWHERE. Offering ASIO on a Linux cabinet would
-     * be a row that can be moved and does nothing - ezAudioBackend refuses it
-     * and says so - and a setting that silently declines is worse than one
-     * that is not there. */
-    ez2_menu_entry(&port, PORT_ROW_AUDIO, "AUDIO", kAudio, EZ_AUDIO_ROWS);
-    /* WHICH CARD, when AUDIO is EXCLUSIVE. The choices are this machine's
-     * playback devices - out of /proc/asound on Linux, out of WASAPI's
-     * endpoint list on Windows - so the row offers what is actually here
-     * rather than asking a person to know that their headphone jack is
-     * `hw:2,0`. AUTO is first and is what an unset AudioDevice means. */
-    ez2_menu_entry(&port, PORT_ROW_AUDIODEV, "AUDIO DEVICE", kAudioDev,
-                   audiodev_count);
-    /* THE NATIVE TEXT'S WORDS (TEXT.md): ORIGINAL, then every language the
-     * text folder has a strings file for. */
-    ez2_menu_entry(&port, PORT_ROW_LANG, "TEXT LANGUAGE", kLangRow, lang_count);
-    /* THE MASTER GAIN (portcfg.h's Volume): the mixer sums every voice and
-     * a dense chart's sum runs past full scale; this is the knob to back it
-     * off. 5% a step; the mixer's knee rounds what still goes over. */
-    ez2_menu_entry(&port, PORT_ROW_VOLUME, "MASTER VOLUME", kVolume, 21);
-    /* THE THEMES' SCENES: off draws every screen the classic way whatever a
-     * theme carries - the operator's switch for a cabinet whose GPU is not
-     * up to a skin (the governor steps a slow one down by itself). */
-    /* THE PLAY LIST: which theme draws the screens - the game's own art,
-     * one of the themes in themes/, or the chain the file already names
-     * (portcfg.h's Themes). The switch an operator makes without a file. */
-    ez2_menu_entry(&port, PORT_ROW_THEME, "THEME", kThemeRow, theme_count);
-    ez2_menu_entry(&port, PORT_ROW_SCENES, "THEME SCENES", kOnOff, 2);
-    ez2_menu_entry(&port, 10, "  audio: next launch. language, theme, scenes: next screen", 0, 0);
-    ez2_menu_entry(&port, PORT_ROW_KEYMAP, "INPUT MAP", 0, 0);
-    ez2_menu_entry(&port, 12, "  keys, pad buttons, hats and the turntables", 0, 0);
-    ez2_menu_entry(&port, PORT_ROW_BG, "BACKGROUND (UseBackground)", kOnOff, 2);
-    ez2_menu_entry(&port, 14, "NOTE SKIN", 0, 0);
-    ez2_menu_entry(&port, 15, "  FX3 on the song select's option page", 0, 0);
-    ez2_menu_entry(&port, PORT_ROW_BACK, "BACK", 0, 0);
-    /* The port page's notes are captions the cursor skips - this page's
-     * own choice, said the way the cabinet's pages say theirs. */
-    ez2_menu_set_enabled(&port, 10, 0);
-    ez2_menu_set_enabled(&port, 12, 0);
-    ez2_menu_set_enabled(&port, 14, 0);
-    ez2_menu_set_enabled(&port, 15, 0);
-    /* faithful mode plays no theme (decision 2): the row shows NONE and stays
-     * where it is */
-    if (ez2_faithful())
-        ez2_menu_set_enabled(&port, PORT_ROW_THEME, 0);
-    port.rows[PORT_ROW_BG].value = 1;
-    port.rows[PORT_ROW_VOLUME].value = g_cfg.volume / 5;
-    port.rows[PORT_ROW_SCENES].value = g_cfg.scenes ? 1 : 0;
-    port.rows[PORT_ROW_THEME].value = ez2_faithful() ? 0 : theme_index();
-    /* The page opens showing what is actually in force. */
-    port.rows[PORT_ROW_WIDE].value  = g_cfg.wide;
-    port.rows[PORT_ROW_FULL].value  = g_cfg.fullscreen;
-    port.rows[PORT_ROW_BGA].value   = g_cfg.bga_mode;
-    port.rows[PORT_ROW_UI].value    = g_cfg.ui_mode;
-    port.rows[PORT_ROW_AUDIO].value = g_cfg.audio;
-    {
-        /* AUTO is index 0, so a device the file names sits at its own index
-         * plus one; a name that is no longer here - the card was unplugged -
-         * falls back to AUTO rather than to whatever happens to be at that
-         * index now. */
-        int at = -1, q;
-
-        for (q = 0; q < g_audiodev_count; q++)
-            if (strcmp(g_audiodev[q].id, g_cfg.audio_device) == 0)
-                at = q;
-        port.rows[PORT_ROW_AUDIODEV].value =
-            (g_cfg.audio_device[0] && at >= 0) ? at + 1 : 0;
-    }
-    {
-        int at = -1, q;
-
-        for (q = 0; q < g_lang_count; q++)
-            if (strcmp(g_lang_code[q], g_cfg.language) == 0)
-                at = q;
-        port.rows[PORT_ROW_LANG].value = (g_cfg.language[0] && at >= 0) ? at + 1 : 0;
-    }
-
     /* THE LIGHTING TEST PAGE - TestLighting @0x476020, whose sink's onMenu
      * @0x475e60 has exactly these rows:
      *
@@ -1096,9 +711,13 @@ static int test_menu(const char *root, const char *exe,
     {
         const char *want = getenv("EZ2_TEST_PAGE");
 
-        if (want && strcmp(want, "port") == 0) {
-            cur = &port;
-            cur->index = cur->row_count - 1;
+        /* "port", or one of its pages: "port.display", "port.sound",
+         * "port.themes", "port.input" */
+        if (want && strncmp(want, "port", 4) == 0 &&
+            (want[4] == 0 || want[4] == '.') &&
+            portmenu_page(want[4] ? want + 5 : "")) {
+            portmenu_open();
+            cur = portmenu_page(want[4] ? want + 5 : "");
             page = 1;
         } else if (want && strcmp(want, "light") == 0) {
             cur = &light;
@@ -1152,31 +771,7 @@ static int test_menu(const char *root, const char *exe,
             testmenu_draw(cur,
                           "1P Start Button to Up, 2P Start Button to Down, "
                           "Effect 1 Button to Enter", 0);
-            /* Where the port's settings go, said on the page that writes
-             * them - a setting whose file nobody can find is a setting
-             * nobody trusts. Shortened at the home directory and, if it is
-             * still too long for the row, at the front: the tail of a path
-             * is the part that identifies it. */
-            if (cur == &port && g_cfg_path[0]) {
-                const char *home = getenv("HOME");
-                char shown[96], note[128];
-                size_t hn = home ? strlen(home) : 0;
-
-                if (hn && strncmp(g_cfg_path, home, hn) == 0)
-                    snprintf(shown, sizeof shown, "~%s", g_cfg_path + hn);
-                else
-                    snprintf(shown, sizeof shown, "%s", g_cfg_path);
-                if (strlen(shown) > 52) {
-                    char cut[96];
-                    snprintf(cut, sizeof cut, "...%s",
-                             shown + strlen(shown) - 49);
-                    snprintf(shown, sizeof shown, "%s", cut);
-                }
-                snprintf(note, sizeof note, "%s %s",
-                         saved ? "saved to" : "settings:", shown);
-                ezDrawText(32, SCREEN_H - 64, note,
-                           saved ? 0xff40ff80 : 0xff707070);
-            }
+            portmenu_footer(cur);       /* where the settings go */
         }
         ezEndFrame();
         /* --frames bounds it the way it bounds every other screen, which is
@@ -1220,7 +815,10 @@ static int test_menu(const char *root, const char *exe,
              * prevChoice @0x474490. The port stepped down on both and had
              * no EFFECT 4 (8.2). */
             case EZ_IN_EFFECT4:
-                menu_step_value(cur, &port, &saved, -1);
+                if (portmenu_owns(cur))
+                    portmenu_step(cur, -1);
+                else
+                    ez2_menu_prev_choice(cur);
                 break;
             /* FX1 IS THE ENTER KEY, LIKE TEST: the same update2 handles
              * states 1 and 6 in one arm - a page row opens (onMenu(0, row)),
@@ -1234,7 +832,10 @@ static int test_menu(const char *root, const char *exe,
                  * can be the value button without stranding KEY MAP, BACK or
                  * EXIT. */
                 if (cur->rows[cur->index].choice_count > 0) {
-                    menu_step_value(cur, &port, &saved, +1);
+                    if (portmenu_owns(cur))
+                        portmenu_step(cur, +1);
+                    else
+                        ez2_menu_next_choice(cur);
                     break;
                 }
                 if (cur == &top) {
@@ -1254,8 +855,7 @@ static int test_menu(const char *root, const char *exe,
                     case 6: cur = &game; page = 3;
                             cur->index = cur->row_count - 1; break;
                     case 7: running = 0;  break;
-                    case 8: cur = &port; page = 1;
-                            cur->index = cur->row_count - 1; break;
+                    case 8: cur = portmenu_open(); page = 1; break;
                     default: break;       /* a page the port does not serve */
                     }
                 } else if (cur == &sound) {
@@ -1327,10 +927,14 @@ static int test_menu(const char *root, const char *exe,
                         cur = &top;
                         page = 0;
                     }
-                } else {
-                    if (cur->index == PORT_ROW_KEYMAP)
-                        run_keymap_page(0, 0);
-                    else if (cur->index == PORT_ROW_BACK) {
+                } else if (portmenu_owns(cur)) {
+                    /* a page of the port's opens, BACK climbs one level -
+                     * and off the hub's BACK, to the test menu */
+                    ez2_menu *next = portmenu_enter(cur);
+
+                    if (next)
+                        cur = next;
+                    else {
                         cur = &top;
                         page = 0;
                     }

@@ -279,7 +279,7 @@ So the list is offered rather than guessed at:
       hw:2,0     HD-Audio Generic - ALC1220 Analog   <- settings.ini names this one
       hw:2,1     HD-Audio Generic - ALC1220 Digital
 
-and the same list is a row on the **TEST MENU → PORT SETTINGS** page,
+and the same list is a row on the **TEST MENU → PORT SETTINGS → SOUND** page,
 **AUDIO DEVICE**, whose first choice is `AUTO` - an empty `AudioDevice` in
 `settings.ini`, which still means `hw:0,0`. Capture-only PCMs are left out;
 they are not somewhere to send a keysound.
