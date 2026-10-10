@@ -166,6 +166,28 @@ const char *find_game_exe(const char *root)
  * two returned milliseconds where the third returned seconds. */
 static ez2_tempo g_tempo;
 static unsigned  g_tpm;        /* ticks per measure, for the measure lines */
+/* WHERE THE MEASURE LINES ARE, in chart ticks (ez2_chart_bar_lines): the
+ * chart's own beats per measure, not `m * g_tpm` - a 3/4 song drew a line
+ * every four beats, and a converted beatmania III chart's bars drifted off
+ * its music. */
+static unsigned *g_bars;
+static int       g_bar_n;
+
+/* The first measure line at or before `tick` (0 when there is none). */
+static int bar_from(double tick)
+{
+    int lo = 0, hi = g_bar_n - 1;
+
+    while (lo < hi) {
+        int mid = (lo + hi + 1) / 2;
+
+        if ((double)g_bars[mid] <= tick)
+            lo = mid;
+        else
+            hi = mid - 1;
+    }
+    return lo;
+}
 
 /* THE SCROLL IS PIXELS PER CHART TICK, SO IT HAS TO KNOW HOW LONG A TICK IS.
  * ez2_scroll_offset scales by `48 / beat` for exactly this reason, and every
@@ -1328,11 +1350,11 @@ static int scene_field_send(ez2_scene *scene, double now_tick, int lane_count,
         EzsMeasure lines[64];
         int nm = 0;
 
-        for (pl = 0; pl < EZ2_PLAYERS && g_tpm > 0 && !g_ready_counting; pl++) {
+        for (pl = 0; pl < EZ2_PLAYERS && g_bar_n > 0 && !g_ready_counting; pl++) {
             ez2_skin *sk = g_skin_p[pl];
             const ez2_scroll *sc = &g_scroll[g_scroll_split ? pl : 0];
             float jy, top, span;
-            long m = (long)(now_tick / (double)g_tpm) - 1;
+            int m = bar_from(now_tick) - 1;
 
             if (!sk || fx1[pl] <= fx0[pl])
                 continue;
@@ -1341,12 +1363,12 @@ static int scene_field_send(ez2_scene *scene, double now_tick, int lane_count,
             span = jy - top;
             if (span <= 0.0f)
                 continue;
-            for (; nm < (int)(sizeof lines / sizeof lines[0]); m++) {
+            for (; nm < (int)(sizeof lines / sizeof lines[0]) && m < g_bar_n; m++) {
                 float y;
 
                 if (m < 0)
                     continue;
-                y = ez2_scroll_y(sc, jy, (double)m * (double)g_tpm, now_tick, 1.0f, 1.0f);
+                y = ez2_scroll_y(sc, jy, (double)g_bars[m], now_tick, 1.0f, 1.0f);
                 if (y < top - 200.0f)
                     break;
                 if (y >= top && y <= jy) {
@@ -1444,7 +1466,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
          * a time window would cull a different set at every tempo. */
         /* The measure grid, under the notes (the panel draw @0x42dab0's
          * order): every boundary whose scrolled y is on the field. */
-        if (g_tpm > 0 && !g_ready_counting && !g_scene_field) {
+        if (g_bar_n > 0 && !g_ready_counting && !g_scene_field) {
             /* THE GRID IS PER PLAYER ONCE THE SPEEDS DIFFER. A boundary is at
              * a different height for each side, so one full-width line would
              * be at the wrong height for one of them. Split, it is drawn once
@@ -1455,17 +1477,17 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
             for (pass = 0; pass < passes; pass++) {
                 const ez2_scroll *sc = &g_scroll[pass];
                 float span_x = 0.0f, span_w = 0.0f;
-                long m = (long)(now_tick / (double)g_tpm) - 1;
+                int m = bar_from(now_tick) - 1;
 
                 if (g_scroll_split && !lane_span(pass, &span_x, &span_w))
                     continue;                  /* this side owns no lanes */
 
-                for (; ; m++) {
+                for (; m < g_bar_n; m++) {
                     float y;
 
                     if (m < 0)
                         continue;
-                    y = ez2_scroll_y(sc, jy, (double)m * (double)g_tpm,
+                    y = ez2_scroll_y(sc, jy, (double)g_bars[m],
                                      now_tick, 1.0f, 1.0f);
                     if (y < top - 200.0f)
                         break;                   /* past the top, and rising */
@@ -2544,6 +2566,20 @@ int play_chart(const PlayOpts *o, PlayResult *res)
 
     ez2_tempo_build(&chart, &g_tempo);
     g_tpm = chart.ticks_per_measure;
+    {   /* lines past the last record, for the field's top edge at the end */
+        unsigned last = 0;
+        int t2, j2;
+
+        for (t2 = 0; t2 < chart.track_count; t2++)
+            for (j2 = 0; j2 < chart.tracks[t2].note_count; j2++)
+                if (chart.tracks[t2].notes[j2].tick > last)
+                    last = chart.tracks[t2].notes[j2].tick;
+        free(g_bars);
+        g_bar_n = ez2_chart_bar_lines(&chart, last + 32u * (g_tpm ? g_tpm : 192u),
+                                      &g_bars);
+        if (g_bar_n < 0)
+            g_bar_n = 0;
+    }
     miss_window_ms = (double)ini.miss_ticks * ez2_tick_ms(ez2_tempo_slowest(&g_tempo));
 
     /* THE GAME'S SPEED IS A MULTIPLIER ON THE CHART'S BPM, not a pixel rate.

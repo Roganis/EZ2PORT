@@ -404,3 +404,69 @@ float ez2_tempo_slowest(const ez2_tempo *t)
             slow = t->points[i].bpm;
     return slow;
 }
+
+typedef struct { unsigned int tick; int beats; } BarSeg;
+
+static int cmp_barseg(const void *a, const void *b)
+{
+    const BarSeg *x = (const BarSeg *)a, *y = (const BarSeg *)b;
+    return x->tick < y->tick ? -1 : x->tick > y->tick;
+}
+
+int ez2_chart_bar_lines(const ez2_chart *c, unsigned int until, unsigned int **out)
+{
+    unsigned int tpb = (c->ticks_per_measure >= 4 ? c->ticks_per_measure : 192) / 4;
+    BarSeg *seg;
+    unsigned int *lines = 0;
+    int nseg = 0, cap = 1, n = 0, lcap = 0, t, j, k;
+
+    *out = 0;
+    for (t = 0; t < c->track_count; t++)
+        for (j = 0; j < c->tracks[t].note_count; j++)
+            if (c->tracks[t].notes[j].type == EZ2_NOTE_BEATS)
+                cap++;
+    seg = (BarSeg *)malloc((size_t)cap * sizeof *seg);
+    if (!seg)
+        return -1;
+    seg[nseg].tick = 0;                  /* 4/4 until a record says otherwise */
+    seg[nseg++].beats = 4;
+    for (t = 0; t < c->track_count; t++)
+        for (j = 0; j < c->tracks[t].note_count; j++) {
+            const ez2_note *e = &c->tracks[t].notes[j];
+
+            if (e->type == EZ2_NOTE_BEATS && e->value > 0) {
+                seg[nseg].tick = e->tick;
+                seg[nseg++].beats = e->value;
+            }
+        }
+    /* The default stays first, so a record at tick 0 replaces it (a tie
+     * keeps the later entry, below). Two records on one tick would be
+     * ordered by qsort's whim; no shipped chart has them. */
+    qsort(seg + 1, (size_t)(nseg - 1), sizeof *seg, cmp_barseg);
+    for (k = 0; k < nseg; k++) {
+        unsigned int end, step, at;
+
+        if (k + 1 < nseg && seg[k + 1].tick == seg[k].tick)
+            continue;                    /* superseded on the same tick */
+        end = k + 1 < nseg ? seg[k + 1].tick : until + 1;
+        step = (unsigned int)seg[k].beats * tpb;
+        for (at = seg[k].tick; at < end && at <= until; at += step) {
+            if (n == lcap) {
+                unsigned int *grown;
+
+                lcap = lcap ? lcap * 2 : 256;
+                grown = (unsigned int *)realloc(lines, (size_t)lcap * sizeof *lines);
+                if (!grown) {
+                    free(lines);
+                    free(seg);
+                    return -1;
+                }
+                lines = grown;
+            }
+            lines[n++] = at;
+        }
+    }
+    free(seg);
+    *out = lines;
+    return n;
+}
