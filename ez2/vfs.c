@@ -158,7 +158,21 @@ int ez2_vfs_path(char *out, size_t n, const char *dir, ...)
  * theme lookups themselves - which resolve inside a theme folder through this
  * same function - from asking the themes again. With no theme registered
  * (every tool, and ez2play in faithful mode) none of this runs. */
-static int in_theme;
+/* PER THREAD: the loudness sweep resolves samples on worker threads while
+ * the screen goes on resolving art on the main one, and a guard shared
+ * between them would let one thread's theme walk switch the other's off. */
+#if defined(_MSC_VER)
+#define EZ2_THREAD_LOCAL __declspec(thread)
+#else
+#define EZ2_THREAD_LOCAL __thread
+#endif
+static EZ2_THREAD_LOCAL int in_theme;
+static EZ2_THREAD_LOCAL int game_only;
+
+void ez2_vfs_game_only(int on)
+{
+    game_only = on;
+}
 
 static int theme_first(const char *dir, const char *ref, char *out, size_t n)
 {
@@ -166,7 +180,8 @@ static int theme_first(const char *dir, const char *ref, char *out, size_t n)
     const char *r = ref;
     int hit;
 
-    if (in_theme || ez2_theme_count() == 0 || !ez2_theme_allows(ref))
+    if (in_theme || game_only || ez2_theme_count() == 0 ||
+        !ez2_theme_allows(ref))
         return 0;
     if (!ez2_theme_rel(dir, rel, sizeof rel))
         return 0;

@@ -81,6 +81,12 @@ int ez2_vfs_path(char *out, size_t n, const char *dir, ...);
  * called `ip_17.ssf` silently lost the sample. Returns 1 on success. */
 int ez2_vfs_resolve(const char *dir, const char *ref, char *out, size_t n);
 
+/* THIS THREAD resolves against the game tree only, never a theme's copy
+ * (1), or as normal (0). The loudness sweep (loudscan.h) measures the songs
+ * as shipped, on worker threads, and the theme table is the main thread's -
+ * so its workers turn the themes off for themselves rather than read it. */
+void ez2_vfs_game_only(int on);
+
 /* A file's SIBLING with a different extension, resolved case-insensitively:
  * `.../foo.ez` + "ezi" -> the real `.../foo.EZI` if that is how it is spelled.
  * Returns 1 on success, 0 if no such sibling exists under any spelling.

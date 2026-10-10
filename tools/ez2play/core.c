@@ -67,18 +67,28 @@ void ezp_attract(int on)
                on ? g_cfg.volume * g_cfg.attract_volume / 100 : g_cfg.volume);
 }
 
+int ezp_loud_ini(char *out, size_t n)
+{
+    const char *root = ez2_usersongs_root();
+
+    out[0] = 0;
+    if (root && root[0])
+        snprintf(out, n, "%s/loudness.ini", root);
+    else if (ez2_cfgdir())
+        snprintf(out, n, "%s/songs/loudness.ini", ez2_cfgdir());
+    return out[0] != 0;
+}
+
 double ezp_loud_trim(int preview, const char *key)
 {
     ez2_loud_policy p;
-    const char *root = ez2_usersongs_root();
     char path[1100], song[EZ2_LOUD_KEY];
     const char *slash;
     size_t n;
     int imported;
 
-    if (g_cfg.loudness == EZ2_LOUD_OFF || !key || !root || !root[0])
+    if (g_cfg.loudness == EZ2_LOUD_OFF || !key || !ezp_loud_ini(path, sizeof path))
         return 0.0;
-    snprintf(path, sizeof path, "%s/loudness.ini", root);
     if (!ez2_loud_lib_sync(path))
         return 0.0;
     /* a user package is the song's key folder under the songs root - the

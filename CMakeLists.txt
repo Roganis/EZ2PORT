@@ -56,6 +56,9 @@ add_library(ez2core STATIC
   ez2/mixparam.c
   ez2/tone.c
   ez2/loudness.c
+  ez2/loudscan.c
+  ez2/chartmix.c
+  ez2/thread.c
   ez2/mbcomp.c
   ez2/framestats.c
   ez2/benchreport.c
@@ -96,6 +99,12 @@ add_library(ez2core STATIC
 target_include_directories(ez2core SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 target_include_directories(ez2core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ez2core PUBLIC m)
+# ez2/thread.c: POSIX threads off Windows (the Win32 calls on it, so the
+# drop-in grows no winpthread dependency)
+if(NOT WIN32)
+  find_package(Threads REQUIRED)
+  target_link_libraries(ez2core PUBLIC Threads::Threads)
+endif()
 
 # --- ez2media: decoding that needs a real codec library ----------------------
 #
@@ -831,7 +840,7 @@ if(SDL3_FOUND)
     tools/ez2play/select.c tools/ez2play/title.c tools/ez2play/result.c
     tools/ez2play/screens.c tools/ez2play/flow.c
     tools/ez2play/clips.c tools/ez2play/ranking.c tools/ez2play/testmenu.c
-    tools/ez2play/portmenu.c tools/ez2play/bench.c
+    tools/ez2play/portmenu.c tools/ez2play/bench.c tools/ez2play/measure.c
     tools/ez2play/skinexport.c tools/ez2play/transition.c
     tools/ez2play/deck.c)
   add_dependencies(ez2session ez2_version)
@@ -1325,6 +1334,7 @@ ez2_core_test(test_mix mix_units)
 # at this game's mixer levels, flat as a true bypass, and the glide.
 ez2_core_test(test_tone tone_shelves)
 ez2_core_test(test_loudness loudness_meter)
+ez2_core_test(test_loudscan loudness_sweep)
 ez2_core_test(test_mbcomp multiband_compressor)
 ez2_core_test(test_framestats frame_stats)
 ez2_core_test(test_benchreport bench_report)

@@ -15,7 +15,8 @@
  * loudness, the compressor - was in the file only. It is a hub now:
  *
  *     DISPLAY          widescreen, fullscreen, fills, vsync, hard GPU sync
- *     SOUND            output, device, volume, compressor, loudness, FX boosts
+ *     SOUND            output, device, volume, compressor, loudness (and
+ *                      MEASURE LOUDNESS, measure.c), FX boosts
  *     THEMES AND TEXT  theme, its scenes, the native text's language
  *     INPUT            the input map, the two debounces
  *
@@ -496,7 +497,8 @@ static void apply(int ps, int v)
 
 /* ---- the pages ------------------------------------------------------------ */
 
-enum { PR_SET, PR_PAGE, PR_KEYMAP, PR_NOTE, PR_BACK, PR_TOOL, PR_SAVE };
+enum { PR_SET, PR_PAGE, PR_KEYMAP, PR_NOTE, PR_BACK, PR_TOOL, PR_SAVE,
+       PR_MEASURE };
 enum { P_HUB, P_DISPLAY, P_SOUND, P_THEMES, P_INPUT, P_BENCH, P_COUNT };
 /* a PR_NOTE whose words are worked out when the page opens */
 #define NOTE_LOUDNESS 1
@@ -538,6 +540,7 @@ static const prow kSound[] = {
     { PR_SET, PS_LTARGET,   "LOUDNESS TARGET" },
     { PR_SET, PS_LBOOST,    "LOUDNESS MAX BOOST" },
     { PR_NOTE, NOTE_LOUDNESS, 0 },
+    { PR_MEASURE, 0,        "MEASURE LOUDNESS" },
     { PR_SET, PS_TONEGAIN,  "FX BOOST STRENGTH" },
     { PR_SET, PS_TONESTEEP, "FX BOOST SLOPE" },
     { PR_BACK, 0, "BACK" },
@@ -604,19 +607,16 @@ static int page_of(const ez2_menu *m)
 /* What the levelling has to work with, said where it is set. */
 static void note_loudness(char *out, size_t n)
 {
-    const char *root = ez2_usersongs_root();
     char path[1100];
     int count = 0;
 
-    if (root && root[0]) {
-        snprintf(path, sizeof path, "%s/loudness.ini", root);
+    if (ezp_loud_ini(path, sizeof path))
         count = ez2_loud_lib_sync(path);
-    }
     if (count > 0)
         snprintf(out, n, "  from the next song; %d charts and previews measured",
                  count);
     else
-        snprintf(out, n, "  nothing measured yet: run tools/loudness.py");
+        snprintf(out, n, "  nothing measured yet: MEASURE LOUDNESS below");
 }
 
 /* Where SAVE REPORT wrote, or what it will do. */
@@ -753,6 +753,15 @@ ez2_menu *portmenu_enter(ez2_menu *m)
     case PR_TOOL:
         bench_run(r->arg, 0, 0);
         return m;
+    case PR_MEASURE: {
+        /* the page again, for its count of what is measured */
+        int at = m->index;
+
+        run_loudness_measure(0, 0);
+        m = page_open(p);
+        m->index = at;
+        return m;
+    }
     case PR_SAVE: {
         /* the page again, for its caption, the cursor where it was */
         int at = m->index;

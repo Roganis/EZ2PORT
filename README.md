@@ -135,7 +135,8 @@ below is what it is built from.
   background's and the menus' use of the extra width, vsync, hard GPU sync),
   **SOUND** (output and device, master volume, the attract volume - a
   quieter cabinet until a START is taken -, the compressor, even loudness
-  with its target and boost cap, the FX boosts' strength and slope), **THEMES
+  with its target and boost cap and the MEASURE LOUDNESS run that feeds it,
+  the FX boosts' strength and slope), **THEMES
   AND TEXT** (theme, its scenes, the text language) and **INPUT** (the input
   map, switch and release debounce). A row writes the file as it is stepped
   and applies at once where it can - the output and device at the next
@@ -558,14 +559,21 @@ under EZ2's charts. The port levels them with a gain at playback, worked out
 from measurements. **No file is changed**, so deleting the measurements gives
 back every song as shipped.
 
-    python3 port/tools/loudness.py --root "/path/to/EZ2AC"
+The measuring is in the test menu: **PORT SETTINGS > SOUND > MEASURE
+LOUDNESS**. It measures every chart (mixed as the game mixes it) and every
+preview, in LUFS (BS.1770, `ez2/loudness.h`), on all but one of the CPU cores,
+and writes `<songs root>/loudness.ini`. It takes ~15 minutes for the whole
+library the first time on a 16-thread machine; after that only new or changed
+files are measured (the results are cached in the settings folder's
+`loudness.cache`), so run it again after importing songs. TEST stops a run
+part way and keeps what was measured, so the next run measures only the rest.
+The levelling uses the new file from the next song, without a restart.
 
-measures every chart (mixed as the game mixes it, via `ez2render
---loudness`) and every preview, in LUFS (BS.1770, `ez2/loudness.h`), and
-writes `<songs root>/loudness.ini`. It takes ~15 minutes for the whole library
-the first time; after that only new or changed files are measured, so run it
-again after importing songs (the game picks the file up without a restart). Three
-`settings.ini` keys decide what is done with it:
+The same sweep runs without a window, for a script:
+
+    build/ez2render --library --root "/path/to/EZ2AC"   # [--songs DIR] [-j N]
+
+Three `settings.ini` keys decide what is done with it:
 
     Loudness         = imported   ; off | imported (user songs to the game's
                                   ; level, the game as shipped) | all (the

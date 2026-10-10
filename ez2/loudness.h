@@ -7,7 +7,7 @@
  * mastered for other engines, and the DJM previews came out ~7.5 dB under the
  * game's own (their generator scales to a PEAK, and a dense mix with a sharp
  * kick peaks early). Levelling is done by MEASURING once and storing the
- * number beside the song (tools/loudness.py writes `<songs root>/loudness.ini`),
+ * number beside the song (the sweep, loudscan.h, writes `<songs root>/loudness.ini`),
  * never by touching a sample: delete the file and every song is as shipped.
  * This is the measurement both halves agree on.
  *
@@ -80,7 +80,8 @@ void   ez2_loud_kweight(double rate, double shelf[5], double highpass[5]);
 
 /* ---- the measured library: <songs root>/loudness.ini ----------------------
  *
- * tools/loudness.py writes it; the port only reads it. Three sections:
+ * The sweep writes it (loudscan.h: the test menu's MEASURE LOUDNESS, or
+ * ez2render --library); playback only reads it. Three sections:
  *
  *     [Reference]  Play = <LUFS>  Preview = <LUFS>   the game's own medians
  *     [Preview]    <song key> = <LUFS> <peak dBFS>

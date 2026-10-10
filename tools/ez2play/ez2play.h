@@ -738,6 +738,13 @@ extern char g_cfg_path[1024];
  * Loudness policy over `<songs root>/loudness.ini`, re-read when it changes.
  * 0 when there is nothing to do. ezSoundTrim takes it (ez2/loudness.h). */
 double ezp_loud_trim(int preview, const char *key);
+/* Where loudness.ini is: the user-songs root's, or - with no songs folder
+ * yet - the settings folder's `songs/`, so the game's own songs can still be
+ * levelled (Loudness = all). 0, and "", when there is neither. */
+int ezp_loud_ini(char *out, size_t n);
+/* MEASURE LOUDNESS (measure.c): the sweep that writes it, from the SOUND
+ * page; TEST stops it or leaves. EZ2_TEST_PAGE=loudness opens it alone. */
+int run_loudness_measure(int frame_limit, const char *shot);
 /* THE MASTER VOLUME IN FORCE: Volume, scaled by AttractVolume while the
  * cabinet is attracting. ezp_attract(1) from boot and on every title,
  * ezp_attract(0) the moment a START is taken (and in the test menu, whose

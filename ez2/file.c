@@ -74,6 +74,19 @@ static int key_for(const char *exe, ez2_keykind kind, ez2_keytable *out)
     return 1;
 }
 
+int ez2_file_prime_keys(const char *exe)
+{
+    ez2_keytable k;
+    int kind, ok = 1;
+
+    if (!exe)
+        return 0;
+    for (kind = 0; kind < EZ2_KEY_COUNT; kind++)
+        if (!key_for(exe, (ez2_keykind)kind, &k))
+            ok = 0;
+    return ok;
+}
+
 static int looks_plain(ez2_keykind kind, const unsigned char *raw, size_t n)
 {
     size_t i, lim = n < 512 ? n : 512;
