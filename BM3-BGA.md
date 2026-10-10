@@ -904,6 +904,25 @@ last bar line - the bmson stops listing bars where the chart stops, and a few
 songs schedule a change beyond that - is extrapolated from the last spacing
 rather than left in the other unit.
 
+**AND A CHANGE AT MEASURE m LANDS ON THE m-TH BAR LINE, NOT BAR LINE m**
+(owner report 2026-10-10: "the scenes change one measure too late"). Read out
+of the executable: the counter at `0x80103674` is set to ZERO when a song
+starts (`li r11,0; sth r11,0x3674(r12)` @`0x8003b0a8`), and the measure event
+(type `0xc` in the chart's event loop) does `++count` FIRST and then calls
+`FUN_8007a700(count)`, which fires the head of the schedule when
+`head.measure <= count`. So the first bar line makes the count 1, and measure
+`m` comes due on the m-th line - counting the first as one. The importer
+indexed `lines[m]`, a whole bar late on every song whose first line is at 0
+(all but one: `Tokyo European Espresso` has none there, and the line the old
+code invented at 0 happened to make it right). Two more details of the same
+walk: the schedule's FIRST entry is consumed at load (`FUN_80079d24` picks it
+before play), so it is up from the start whatever measure it names; and one
+measure event fires at most ONE entry, so two due on the same bar go a bar
+apart. `bm3install.fire_times` replays exactly that, and
+`bm3install.py --schedules FILE --retime` re-times an installed bank IN PLACE -
+the scenes stay as they were picked, only the times move. 1,819 changes over
+the 241 scheduled songs moved, every one matched back to its schedule entry.
+
 Two things fall out of timing them properly. **Consecutive changes to the same
 scene are one change**: the schedules name a path again at the next measure or
 two - `The Least 100 sec` names one at measures 2, 10 and 19 - and once those
