@@ -2656,6 +2656,21 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                  * music (scene/bga.h). Four beats to the bar. */
                 if (chart.bpm > 1.0f)
                     ez2_bga_set_bar_seconds(bga, 240.0 / (double)chart.bpm);
+                /* ...and better, the chart's own bar lines: the arcade counts
+                 * its measure events, and a song whose bars are not all one
+                 * length (a tempo change, a 3/4 bar) would drift off a fixed
+                 * bar. The same lines the field draws (ez2_chart_bar_lines). */
+                if (g_bar_n > 0) {
+                    double *bt = (double *)malloc((size_t)g_bar_n * sizeof *bt);
+                    int k;
+
+                    if (bt) {
+                        for (k = 0; k < g_bar_n; k++)
+                            bt[k] = ez2_tempo_seconds(&g_tempo, g_bars[k], g_tpm);
+                        ez2_bga_set_bar_times(bga, bt, g_bar_n);
+                        free(bt);
+                    }
+                }
                 /* AND ITS BACKGROUND CHANGES SEVERAL TIMES OVER. A beatmania
                  * III song names measures at which the scene is replaced
                  * rather than one scene for the whole song (scene/bga.h), four

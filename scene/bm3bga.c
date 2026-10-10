@@ -52,6 +52,9 @@ struct ez2_bm3_scene {
     int            frame;         /* the VM's current 60 Hz frame */
     int            bar;           /* the last bar handed to the VM */
     double         bar_seconds;
+    const double  *bars;          /* the song's bar lines, song seconds */
+    int            nbars;
+    double         origin;        /* the song time this scene came in at */
     float          ox, oy, scale; /* where the 640x480 scene is placed */
 #ifdef EZ2_SCENE_THREADS
     /* THE NEXT SCENE'S PAGES DECODE ON A THREAD (PERF-REVIEW.md P10): four
@@ -554,6 +557,43 @@ void ez2_bm3_scene_set_bar_seconds(ez2_bm3_scene *s, double seconds)
         s->bar_seconds = seconds;
 }
 
+void ez2_bm3_scene_set_bars(ez2_bm3_scene *s, const double *seconds, int n)
+{
+    if (s) {
+        s->bars = n > 0 ? seconds : 0;
+        s->nbars = n > 0 ? n : 0;
+    }
+}
+
+/* THE SONG'S MEASURE COUNT at song time `t`: how many bar lines have passed,
+ * the first one counting as 1 (the counter at 0x80103674 starts at 0 and the
+ * measure event increments it before anything reads it). */
+static int measure_at(const ez2_bm3_scene *s, double t)
+{
+    int lo = 0, hi = s->nbars;
+
+    if (s->bars == 0)
+        return (int)(t / s->bar_seconds) + 1;
+    t += 1e-6;
+    while (lo < hi) {                       /* lines at or before t */
+        int mid = (lo + hi) / 2;
+
+        if (s->bars[mid] <= t)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo;
+}
+
+void ez2_bm3_scene_set_origin(ez2_bm3_scene *s, double seconds)
+{
+    if (s == 0)
+        return;
+    s->origin = seconds > 0.0 ? seconds : 0.0;
+    s->bar = s->origin > 0.0 ? measure_at(s, s->origin) : -1;
+}
+
 /* Step the VM to `want`.
  *
  * A SMALL STEP BACKWARDS IS NOT A SEEK, AND TREATING IT AS ONE COSTS THE WHOLE
@@ -576,13 +616,13 @@ static void advance_to(ez2_bm3_scene *s, int want)
     if (want < s->frame - REWIND_FRAMES) {
         ez2_bm3_vm_init(&s->vm, &s->idx, 0);
         s->frame = -1;
-        s->bar = -1;
+        s->bar = s->origin > 0.0 ? measure_at(s, s->origin) : -1;
     } else if (want < s->frame) {
         return;                             /* clock jitter - stay put */
     }
     while (s->frame < want && ++guard < 100000) {
         int next = s->frame + 1;
-        int bar = (int)((double)next / (60.0 * s->bar_seconds));
+        int bar = measure_at(s, s->origin + (double)next / 60.0);
 
         if (bar != s->bar) {
             s->bar = bar;
@@ -820,6 +860,9 @@ void ez2_bm3_scene_draw(ez2_bm3_scene *s, double seconds)
     if (s == 0)
         return;
     s->drawn = 0;
+    /* the SCENE'S time: a scene that came in at a change starts from its own
+     * frame 0 there, not from the song's (ez2_bm3_scene_set_origin) */
+    seconds -= s->origin;
     if (seconds < 0.0)
         seconds = 0.0;
     advance_to(s, (int)(seconds * 60.0));
