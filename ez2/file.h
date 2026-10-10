@@ -56,6 +56,12 @@ unsigned char *ez2_file_read_decrypted(const char *path, const char *exe_path,
  * handed a different path. */
 void ez2_file_forget_keys(void);
 
+/* Derive and cache every table `exe` holds, now. THE CACHE IS PROCESS STATE:
+ * filled lazily it is written by whichever reader comes first, so threads
+ * that decrypt side by side (the loudness sweep, loudscan.h) prime it once
+ * beforehand and from then on only read it. 1 when all the tables came out. */
+int ez2_file_prime_keys(const char *exe);
+
 #ifdef __cplusplus
 }
 #endif

@@ -345,7 +345,7 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "; on = the boosts use 12 dB/oct shelves (closer to the cabinet's\n"
         "; SoundBlaster Live!), off = the gentler 6 dB/oct\n"
         "ToneSteep   = %s\n"
-        "; songs levelled by the loudness tools/loudness.py measured into\n"
+        "; songs levelled by the loudness MEASURE LOUDNESS (test menu) put in\n"
         "; the songs folder's loudness.ini - a gain at playback, no file is\n"
         "; changed: off, imported (user songs to the game's level - the\n"
         "; game as shipped) or all (the game's own songs evened out too)\n"

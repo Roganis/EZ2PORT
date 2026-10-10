@@ -155,7 +155,7 @@ typedef struct ez2_portcfg {
     int  tone_steep;
     /* `Loudness = imported`, `LoudnessTarget = game`, `LoudnessMaxBoost =
      * 10`: songs levelled by the gain ez2/loudness.h works out from
-     * `<songs root>/loudness.ini` (tools/loudness.py measures; nothing on
+     * `<songs root>/loudness.ini` (MEASURE LOUDNESS measures; nothing on
      * disk is changed). EZ2_LOUD_IMPORTED by default - the user packages
      * brought to the game's own level, the game as shipped - and with no
      * loudness.ini there is nothing to level, which is what the port did

@@ -732,6 +732,10 @@ static int test_menu(const char *root, const char *exe,
             /* a BENCHMARK tool, alone - captured like any screen */
             bench_run(bench_tool_by_name(want + 6), frame_limit, shot);
             return 1;
+        } else if (want && strcmp(want, "loudness") == 0) {
+            /* MEASURE LOUDNESS, alone */
+            run_loudness_measure(frame_limit, shot);
+            return 1;
         } else if (want && strcmp(want, "input") == 0) {
             /* The input map is a page of its own, not a menu - so it opens
              * directly rather than by selecting a row. */
