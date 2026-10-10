@@ -11,6 +11,10 @@
  *   --gain DB     the chart's mix raised (or lowered) by DB first - what the
  *                 loudness levelling (ez2/loudness.h) puts on its voices
  *   --comp PRESET then the mixer's compressor, light | firm (ez2/mbcomp.h)
+ *   --ring        every sample plays to its own end: no stop at the chart's
+ *                 last record (m40fd20), and the WAV runs until the last one
+ *                 has finished - a song's BGM tail for a video
+ *                 (tools/bm3videos.py), not what the cabinet plays
  *
  * Both apply to a WAV too, so a preset can be heard against `off`.
  *
@@ -232,7 +236,7 @@ int main(int argc, char **argv)
 {
     const char *exe = 0, *chart_path = 0, *out_path = 0;
     double limit_seconds = 0.0;
-    int check_only = 0, loudness = 0, comp = EZ2_COMP_OFF;
+    int check_only = 0, loudness = 0, comp = EZ2_COMP_OFF, ring = 0;
     double gain_db = 0.0;
     const char *ssf_path = 0;
     char dir[2048], ezi_path[2048];
@@ -255,6 +259,7 @@ int main(int argc, char **argv)
             limit_seconds = atof(argv[++i]);
         else if (strcmp(argv[i], "--check") == 0) check_only = 1;
         else if (strcmp(argv[i], "--loudness") == 0) loudness = 1;
+        else if (strcmp(argv[i], "--ring") == 0) ring = 1;
         else if (strcmp(argv[i], "--ssf") == 0 && i + 1 < argc)
             ssf_path = argv[++i];
         else if (strcmp(argv[i], "--gain") == 0 && i + 1 < argc)
@@ -354,6 +359,21 @@ int main(int argc, char **argv)
         goto done;
     song_seconds = ez2_tempo_seconds(&tempo, chart.total_ticks,
                                    chart.ticks_per_measure) + 2.0;
+    if (ring)
+        for (t = 0; t < chart.track_count; t++)
+            for (j = 0; j < chart.tracks[t].note_count; j++) {
+                const ez2_note *e = &chart.tracks[t].notes[j];
+                const Sample *smp = &bank[e->key_index];
+                double end;
+
+                if (e->type != EZ2_NOTE_NOTE || !smp->loaded ||
+                    smp->ssf.sample_rate <= 0)
+                    continue;
+                end = ez2_tempo_seconds(&tempo, e->tick, chart.ticks_per_measure) +
+                      (double)ez2_ssf_frames(&smp->ssf) / smp->ssf.sample_rate + 0.5;
+                if (end > song_seconds)
+                    song_seconds = end;
+            }
     if (limit_seconds > 0.0 && limit_seconds < song_seconds)
         song_seconds = limit_seconds;
 
@@ -436,7 +456,7 @@ int main(int argc, char **argv)
         }
 
         /* m40fd20 at the last record: every entry's current buffer stops */
-        {
+        if (!ring) {
             size_t end = (size_t)(ez2_tempo_seconds(&tempo, last_tick,
                                                     chart.ticks_per_measure) * OUT_RATE);
 

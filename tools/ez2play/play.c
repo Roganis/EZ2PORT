@@ -722,12 +722,19 @@ static void bga_out_frame(ez2_bga *bga, double at)
         char cmd[4096];
 
         ezGetCanvas(&cw, &ch);
-        g_bga_w = (cw / 2) & ~1;
-        g_bga_h = (ch / 2) & ~1;
+        g_bga_w = (g_bga_full ? cw : cw / 2) & ~1;
+        g_bga_h = (g_bga_full ? ch : ch / 2) & ~1;
+        /* --bga-encode replaces the preview's encoder with the caller's own
+         * arguments (a whole-song render for publishing wants it lossless,
+         * tools/bm3videos.py), placed after the frames' input so it may add
+         * inputs of its own. */
         snprintf(cmd, sizeof cmd,
                  "\"%s\" -loglevel error -y -f rawvideo -pix_fmt rgb24 -s %dx%d -r %d -i - "
-                 "-c:v libx264 -preset veryfast -crf 26 -pix_fmt yuv420p \"%s\"",
-                 g_bga_ffmpeg ? g_bga_ffmpeg : "ffmpeg", g_bga_w, g_bga_h, fps, g_bga_out);
+                 "%s \"%s\"",
+                 g_bga_ffmpeg ? g_bga_ffmpeg : "ffmpeg", g_bga_w, g_bga_h, fps,
+                 g_bga_encode ? g_bga_encode
+                              : "-c:v libx264 -preset veryfast -crf 26 -pix_fmt yuv420p",
+                 g_bga_out);
         g_bga_ct = ezCanvasTargetNew();
         g_bga_pipe = g_bga_ct ? bga_popen(cmd) : 0;
         if (!g_bga_pipe) {
@@ -752,8 +759,16 @@ static void bga_out_frame(ez2_bga *bga, double at)
         free(px);
         return;
     }
+    if (g_bga_full)                     /* the canvas as it is, RGB */
+        for (y = 0; y < g_bga_h; y++)
+            for (x = 0; x < g_bga_w; x++) {
+                const unsigned char *p = px + ((size_t)(y < h ? y : h - 1) * w +
+                                               (x < w ? x : w - 1)) * 4;
+                unsigned char *q = frame + ((size_t)y * g_bga_w + x) * 3;
+                q[0] = p[0]; q[1] = p[1]; q[2] = p[2];
+            }
     /* a 2x2 box down to half size, RGB */
-    for (y = 0; y < g_bga_h; y++)
+    else for (y = 0; y < g_bga_h; y++)
         for (x = 0; x < g_bga_w; x++) {
             int c, sx = x * 2 < w - 1 ? x * 2 : w - 2, sy = y * 2 < h - 1 ? y * 2 : h - 2;
             for (c = 0; c < 3; c++) {

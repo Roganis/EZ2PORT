@@ -318,6 +318,8 @@ int ez2play_main(int argc, char **argv)
         else if (strcmp(argv[i], "--bga-out") == 0 && i + 1 < argc) g_bga_out = argv[++i];
         else if (strcmp(argv[i], "--ffmpeg") == 0 && i + 1 < argc)  g_bga_ffmpeg = argv[++i];
         else if (strcmp(argv[i], "--bga-fps") == 0 && i + 1 < argc) g_bga_out_fps = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--bga-full") == 0)              g_bga_full = 1;
+        else if (strcmp(argv[i], "--bga-encode") == 0 && i + 1 < argc) g_bga_encode = argv[++i];
         else if (strcmp(argv[i], "--save") == 0)                  save = 1;
         else if (strcmp(argv[i], "--select") == 0)                select_mode = 1;
         else if (strcmp(argv[i], "--course") == 0 && i + 1 < argc) course_arg = argv[++i];
@@ -945,6 +947,9 @@ tables_done:
               "                the classic screen lays it out, at half size and N (15)\n"
               "                frames a second of song time, piped into ffmpeg - EZ2SKIN's\n"
               "                preview of a recorded play's own video\n"
+              "  --bga-full    ...at the canvas's own size instead of half\n"
+              "  --bga-encode ARGS  ...with these ffmpeg arguments after the input\n"
+              "                instead of the preview's x264 (tools/bm3videos.py)\n"
               "  --speed N     the dial: a percent (50..999) or a multiplier under 50\n"
               "  --p2-speed N / --p2-note-style N / --p2-order OPT / "
               "--p2-black\n"
