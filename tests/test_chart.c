@@ -345,8 +345,49 @@ static void test_tempo_warp(void)
     ez2_tempo_free(&t);
 }
 
+/* THE MEASURE LINES FOLLOW THE TYPE-4 RECORDS (m42b550): 8backtore's SHD
+ * shape - 4/4, then 2/4 from 5760, 1/4 from 7296, 4/4 again from 7488. */
+static void test_bar_lines(void)
+{
+    ez2_note n[4];
+    ez2_track tr[2];
+    ez2_chart c;
+    unsigned *l = 0;
+    int k, i, ok;
+    static const unsigned beats[4] = { 4, 2, 1, 4 };
+    static const unsigned ticks[4] = { 0, 5760, 7296, 7488 };
+
+    memset(n, 0, sizeof n);
+    memset(tr, 0, sizeof tr);
+    memset(&c, 0, sizeof c);
+    for (i = 0; i < 4; i++) {
+        n[i].type = EZ2_NOTE_BEATS;
+        n[i].tick = ticks[i];
+        n[i].value = (unsigned char)beats[i];
+    }
+    tr[1].notes = n;                     /* on track 1, so none is assumed */
+    tr[1].note_count = 4;
+    c.ticks_per_measure = 192;
+    c.track_count = 2;
+    c.tracks = tr;
+
+    k = ez2_chart_bar_lines(&c, 7680, &l);
+    check(k == 30 + 16 + 4 + 2, "30 bars of 4, 16 of 2, 4 of 1, then 4/4 to 7680");
+    ok = k > 31 && l[0] == 0 && l[29] == 5568 && l[30] == 5760 && l[31] == 5856;
+    check(ok, "the 2/4 bars start where the record is, 96 ticks apart");
+    ok = k == 52 && l[46] == 7296 && l[49] == 7440 && l[50] == 7488 && l[51] == 7680;
+    check(ok, "1/4 bars 48 apart, then 192 again from 7488");
+    free(l);
+
+    tr[1].note_count = 0;                /* no record at all: 4/4 */
+    k = ez2_chart_bar_lines(&c, 768, &l);
+    check(k == 5 && l[4] == 768, "a chart with no record is 4/4");
+    free(l);
+}
+
 int main(void)
 {
+    test_bar_lines();
     test_tempo();
     test_tempo_warp();
     test_record_sizes();

@@ -168,6 +168,18 @@ double ez2_tempo_tick_at_ms_f(const ez2_tempo *t, double ms,
 float ez2_tempo_bpm_at(const ez2_tempo *t, unsigned int tick);
 float ez2_tempo_slowest(const ez2_tempo *t);
 
+/* THE MEASURE LINES - the ticks the grid is drawn at, up to and including
+ * `until`. NOT `m * ticks_per_measure`: a type-4 record (EZ2_NOTE_BEATS) gives
+ * the beats per measure from its tick on, and the original's grid follows it
+ * (m42b550 @0x42b550 walks the segments and spaces the lines `beats *
+ * ticks_per_beat` apart, aligned to where the segment starts). 1,140 shipped
+ * charts carry one that is not 4 - 3/4 throughout on 11uvertura and 5story,
+ * changing mid-song on 12yog, 8backtore, confete - and a converted chart
+ * writes them wherever its source's bars are not four beats. A chart with no
+ * record is 4/4. Returns the count and sets `*out` (malloc'd, ascending), or
+ * -1 on allocation failure. */
+int ez2_chart_bar_lines(const ez2_chart *c, unsigned int until, unsigned int **out);
+
 #ifdef __cplusplus
 }
 #endif
