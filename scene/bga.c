@@ -96,6 +96,8 @@ struct ez2_bga {
     int      bm3_nchg, bm3_chg_cap, bm3_chg_at;
     int      bm3_trace;
     double   bm3_bar_seconds;
+    double  *bm3_bars;          /* the song's bar lines (ez2_bga_set_bar_times) */
+    int      bm3_nbars;
     ez2_scr  scr;
     char     dir[1024];          /* where the clips live - beside the .scr */
     /* AN OVERRIDE FOLDER SEARCHED BEFORE `dir` FOR A TEXTURE, and nothing
@@ -1061,6 +1063,24 @@ void ez2_bga_set_bar_seconds(ez2_bga *b, double seconds)
         ez2_bm3_scene_set_bar_seconds(b->bm3, seconds);
 }
 
+void ez2_bga_set_bar_times(ez2_bga *b, const double *seconds, int n)
+{
+    if (b == 0)
+        return;
+    free(b->bm3_bars);
+    b->bm3_bars = 0;
+    b->bm3_nbars = 0;
+    if (n > 0 && seconds) {
+        b->bm3_bars = (double *)malloc((size_t)n * sizeof *b->bm3_bars);
+        if (b->bm3_bars) {
+            memcpy(b->bm3_bars, seconds, (size_t)n * sizeof *b->bm3_bars);
+            b->bm3_nbars = n;
+        }
+    }
+    if (b->bm3)
+        ez2_bm3_scene_set_bars(b->bm3, b->bm3_bars, b->bm3_nbars);
+}
+
 void ez2_bga_set_texture_dir(ez2_bga *b, const char *dir)
 {
     if (b == 0)
@@ -1149,6 +1169,7 @@ void ez2_bga_close(ez2_bga *b)
     if (b->bm3_next)
         ez2_bm3_scene_close(b->bm3_next);
     free(b->bm3_chg);
+    free(b->bm3_bars);
     if (b->have_scene)
         ez2_scr_free(&b->scr);
 #ifdef EZ2_HAVE_VIDEO
@@ -1389,6 +1410,14 @@ static void bm3_apply_changes(ez2_bga *b, double seconds)
         b->bm3_next = 0;
         b->bm3_chg_at++;
         ez2_bm3_scene_set_bar_seconds(b->bm3, b->bm3_bar_seconds);
+        ez2_bm3_scene_set_bars(b->bm3, b->bm3_bars, b->bm3_nbars);
+        /* ITS CLOCK STARTS AT THE CHANGE, not at the song's 0: drawing it
+         * with the song's time ran a scene that comes in at 30 s through 30 s
+         * of its program in one frame, so it arrived half-way through - a
+         * picture the arcade shows a bar or ten later, and setup that should
+         * have played out in front of the player already over. The SCHEDULED
+         * time, not this frame's, so a frame of lateness does not shift it. */
+        ez2_bm3_scene_set_origin(b->bm3, b->bm3_chg[b->bm3_chg_at - 1].at);
         ez2_bm3_scene_set_trace(b->bm3, b->bm3_trace);
         if (b->bm3_trace)
             fprintf(stderr, "CHANGE at %.3f s -> %s\n", seconds,

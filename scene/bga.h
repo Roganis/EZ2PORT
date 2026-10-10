@@ -76,6 +76,14 @@ int ez2_bga_preload(ez2_bga *b, int *clips, int *textures);
  * scene kind. */
 void ez2_bga_set_bar_seconds(ez2_bga *b, double seconds);
 
+/* BETTER: the song's own bar lines, in song seconds (copied). A beatmania III
+ * scene then counts bars the way the arcade does - the measure events, the
+ * first one counting as 1, the SONG'S count and not the scene's - so a segment
+ * authored for bar 11 comes in on the eleventh line, and a song whose bars are
+ * not all one length (tempo changes, odd meters) still lands on them. Without
+ * it, a bar is set_bar_seconds long from 0. */
+void ez2_bga_set_bar_times(ez2_bga *b, const double *seconds, int n);
+
 /* Put a beatmania III scene in this rectangle of the 640x480 design space
  * rather than across the whole screen, so it does not sit under the play
  * field (bm3bga.h). Ignored by every other scene kind. */

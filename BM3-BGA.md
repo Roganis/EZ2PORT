@@ -923,6 +923,32 @@ apart. `bm3install.fire_times` replays exactly that, and
 the scenes stay as they were picked, only the times move. 1,819 changes over
 the 241 scheduled songs moved, every one matched back to its schedule entry.
 
+**AND THE SAME COUNT DRIVES THE INSIDE OF A SCENE - and a scene's clock starts
+when it comes in** (owner report 2026-10-10, against an arcade recording of
+`Rest my mind`: "the switch from the monkey on a bike to the face is at 23
+seconds, not 25; at 43 the woman should start moving, ours arrives at 46").
+Two faults, both visible only next to the real game:
+
+- A scene's segment playlist advances when `until <= count`
+  (`FUN_80043968`), and the count it is handed is the SONG'S measure count -
+  the very `count` the event loop just incremented (`FUN_8007a700` calls it
+  before looking at the schedule). The port handed it `floor(t / bar)` from
+  the scene's own start, which is 0 on the first bar line where the arcade
+  says 1: every segment one bar late. BG/HIPHOP's segments end at 6, 10, 18,
+  26, 31, which is 12.70, 22.86, 43.17, 63.49 and 76.19 s at the song's true
+  94.5 BPM - the owner's 23 and 43 exactly - where the port drew them at
+  25.40 and 45.71. And it was a FIXED bar at the header BPM, so a song whose
+  bars are not one length drifted further. `ez2_bga_set_bar_times` now hands
+  the scene the chart's own bar lines (the ones the field draws), and
+  `measure_at` counts them.
+- A scheduled scene was drawn on the SONG'S clock, so one that came in at
+  30 s was run through 30 s of its program in its first frame: it arrived
+  half-way through, its setup already over. `MEM/KANBAN` builds its tile wall
+  one tile at a time from empty in the arcade; the port showed it eight tiles
+  in, 0.05 s after the change. `ez2_bm3_scene_set_origin` starts a scene's
+  clock at the change's scheduled time, and the bar that brought it in is not
+  handed to it again (the arcade counts the measure first, then swaps).
+
 Two things fall out of timing them properly. **Consecutive changes to the same
 scene are one change**: the schedules name a path again at the next measure or
 two - `The Least 100 sec` names one at measures 2, 10 and 19 - and once those

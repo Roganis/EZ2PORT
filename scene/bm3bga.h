@@ -78,6 +78,21 @@ void ez2_bm3_scene_set_rect(ez2_bm3_scene *s, int x, int y, int w, int h);
  * moves; the default is 2 seconds a bar. */
 void ez2_bm3_scene_set_bar_seconds(ez2_bm3_scene *s, double seconds);
 
+/* THE SONG'S BAR LINES, in song seconds - the measure events the arcade counts
+ * (BM3-BGA.md 8.3). With them the bar handed to the program is the SONG'S
+ * measure count, 1 on the first line, as FUN_8007a700 passes it to
+ * FUN_80043968; without them a bar is `bar_seconds` long from 0. The array is
+ * the caller's and must outlive the scene. */
+void ez2_bm3_scene_set_bars(ez2_bm3_scene *s, const double *seconds, int n);
+
+/* WHEN THIS SCENE CAME IN, in song seconds. A scene's own clock starts at the
+ * change that brought it in - its setup runs then, its animations start then -
+ * and the times ez2_bm3_scene_draw is handed are the SONG'S, so this is what
+ * is subtracted. The bar that brought it in is not handed to it again: the
+ * arcade counts the measure before it swaps. 0 (the default) for the scene a
+ * song opens with. */
+void ez2_bm3_scene_set_origin(ez2_bm3_scene *s, double seconds);
+
 #ifdef __cplusplus
 }
 #endif
