@@ -361,6 +361,11 @@ def bar_line_seconds(d):
     a bar, which on that song put the last change 20 seconds late and two of
     them past the end of the music.
 
+    ONE ENTRY PER LINE THE CHART LISTS, AND NOTHING ADDED. A beatmania III
+    measure event IS one of these lines, and the background schedule counts
+    events (bm3install.fire_times), so a bar line invented at 0 when the chart
+    has none there shifts every change by one. Entry i is the (i+1)-th event.
+
     Falls back to a uniform 4/4 bar at the initial BPM when a chart carries no
     `lines`, which is what dividing always assumed."""
     info = d.get("info") or {}
@@ -372,8 +377,6 @@ def bar_line_seconds(d):
     # exactly what makes it dangerous. One line per pulse.
     lines = sorted(set(int(l["y"]) for l in (d.get("lines") or [])))
     if lines:
-        if lines[0] != 0:
-            lines.insert(0, 0)
         return [sec(y) for y in lines]
     bpm = float(info.get("init_bpm") or 120.0)
     res = float(info.get("resolution") or 240)
@@ -382,6 +385,178 @@ def bar_line_seconds(d):
     last = max(ys) if ys else 0
     bar = 4.0 * res
     return [sec(int(i * bar)) for i in range(int(last / bar) + 2)]
+
+
+BAR_NEAR = 0.05      # a bar this close to a whole number of beats IS that many
+BAR_RUN = 0.001      # bars this close in length share one tempo (pulse noise)
+
+
+WARP_EXACT_MS = 1.0  # a re-timing that moves any note further than this is not used
+
+
+def warp_to_bars(d):
+    """warp_to_bars_mode, re-timed when that keeps every note within
+    WARP_EXACT_MS of the source, otherwise with records alone.
+
+    Re-timing writes tempo changes at whole pulses, and at a very slow BPM a
+    pulse is milliseconds: `The Least 100 sec` spends most of its length at
+    BPM 7 and came out 7.5 ms adrift. Records alone move nothing - each bar
+    that is not a whole number of beats gets its own - so the lines are
+    exact there too; only the beat grid inside such a bar stays the
+    source's."""
+    out, beats, worst = warp_to_bars_mode(d, True)
+    if worst > 1e-12:
+        s1, s2 = source_seconds(d), source_seconds(out)
+        for ch, ch2 in zip(d.get("sound_channels") or [], out.get("sound_channels") or []):
+            for n, n2 in zip(ch.get("notes") or [], ch2.get("notes") or []):
+                if abs(s1(int(n["y"])) - s2(int(n2["y"]))) * 1000.0 > WARP_EXACT_MS:
+                    return warp_to_bars_mode(d, False)
+    return out, beats, worst
+
+
+def warp_to_bars_mode(d, stretch):
+    """The chart re-timed so every BAR is a whole number of beats, and the
+    type-4 records (beats per measure) that put the `.ez`'s measure lines on
+    the source's own `lines`. Returns (new bmson, [(pulse, beats)], worst
+    tempo change as a fraction). Every event keeps its time EXACTLY.
+
+    WHY. A `.ez` draws a line every `beats * ticks_per_beat` from each type-4
+    record (ez2_chart_bar_lines, m42b550), so a bar that is not a whole number
+    of beats cannot be drawn where the source has it. beatmania III's are
+    not, on 52 of 278 songs: its BPM is a displayed integer, and the measure
+    events are where the music really is - `Rest my mind`'s bars are 3.98
+    beats at the header 140, which is four beats at the song's true 140.7.
+    Converted as written, the measure lines drifted half a beat off the music
+    over thirty bars, and so did every beat-based effect with them.
+
+    HOW. Consecutive bars of the same whole-beat count and length (BAR_RUN -
+    the extractor rounds each event to a pulse) form a run, stretched to
+    exactly that many beats with its tempo scaled by the same factor, which
+    is what keeps every note's time: pulses and BPM change together. A bar
+    that is NOT near a whole number of beats (`The Least 100 sec`'s 0.11) is
+    left as it is and gets its own record, rounded UP, so it draws only its
+    first line. A record goes wherever the count changes or the previous run
+    left the grid, and always at 0, as the shipped charts do (`t0:4@0`).
+    A chart whose bars are already whole beats - anything from a BMS - comes
+    back unchanged apart from its records."""
+    info = dict(d.get("info") or {})
+    res = float(info.get("resolution") or 240)
+    lines = sorted(set(int(l["y"]) for l in (d.get("lines") or [])))
+    if not lines:
+        return d, [], 0.0
+    if lines[0] > 0:
+        lines.insert(0, 0)               # the stretch before the first line is a bar too
+
+    # runs: (start, end or None, beats, factor, near)
+    runs = []
+    for k in range(len(lines) - 1):
+        a, b = lines[k], lines[k + 1]
+        real = (b - a) / res
+        beats = int(round(real))
+        near = beats >= 1 and abs(real - beats) <= (BAR_NEAR * beats if stretch
+                                                     else 2.0 / res)
+        if not near:
+            runs.append([a, b, max(1, min(255, int(math.ceil(real - 1e-9)))), 1.0, False, 1])
+            continue
+        prev = runs[-1] if runs else None
+        if prev and prev[4] and prev[2] == beats and \
+                abs((b - a) - (prev[1] - prev[0]) / prev[5]) <= BAR_RUN * (b - a) + 2:
+            prev[1] = b
+            prev[5] += 1
+        else:
+            runs.append([a, b, min(255, beats), 1.0, True, 1])
+    for r in runs:
+        if r[4]:
+            r[3] = r[5] * r[2] * res / float(r[1] - r[0])
+    # PAST THE LAST LINE the chart lists none, and the meter carries on as
+    # the last whole-beat run had it - never as an odd bar's rounded-up count.
+    tail = next((r for r in reversed(runs) if r[4]), [0, None, 4, 1.0, True, 1])
+    runs.append([lines[-1], None, tail[2], tail[3] if runs and runs[-1][4] else 1.0,
+                 True, 1])                                     # open-ended
+
+    starts, wstarts = [], []
+    w = 0.0
+    for r in runs:
+        starts.append(r[0])
+        wstarts.append(w)
+        if r[1] is not None:
+            w += (r[1] - r[0]) * r[3]
+
+    def run_at(y):
+        lo, hi = 0, len(starts) - 1
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if starts[mid] <= y:
+                lo = mid
+            else:
+                hi = mid - 1
+        return lo
+
+    def W(y):
+        i = run_at(y)
+        return wstarts[i] + (y - starts[i]) * runs[i][3]
+
+    def f_at(y):
+        return runs[run_at(y)][3]
+
+    worst = max(abs(r[3] - 1.0) for r in runs)
+    out = dict(d)
+    if worst > 1e-12:
+        init = float(info.get("init_bpm") or 120.0)
+        src = sorted(((int(e["y"]), float(e["bpm"])) for e in d.get("bpm_events") or []
+                      if float(e["bpm"]) > 0), key=lambda p: p[0])
+
+        def bpm_at(y):
+            b = init
+            for t, bb in src:
+                if t <= y:
+                    b = bb
+                else:
+                    break
+            return b
+
+        info["init_bpm"] = init * f_at(0)
+        out["info"] = info
+        evs, last = [], info["init_bpm"]
+        for y in sorted(set([t for t, _ in src] + [r[0] for r in runs])):
+            if y == 0:
+                continue
+            b = bpm_at(y) * f_at(y)
+            if abs(b - last) > 1e-9 * last:
+                evs.append({"y": int(round(W(y))), "bpm": b})
+                last = b
+        out["bpm_events"] = evs
+        out["stop_events"] = [dict(e, y=int(round(W(int(e["y"])))),
+                                   duration=int(round(int(e.get("duration", 0)) *
+                                                      f_at(int(e["y"])))))
+                              for e in d.get("stop_events") or []]
+        out["lines"] = [{"y": int(round(W(y)))} for y in lines]
+
+        def move(n):
+            y = int(n["y"])
+            m = dict(n, y=int(round(W(y))))
+            if n.get("l"):
+                m["l"] = int(round(W(y + int(n["l"])))) - m["y"]
+            return m
+        for key in ("sound_channels", "mine_channels", "key_channels"):
+            if d.get(key):
+                out[key] = [dict(ch, notes=[move(n) for n in ch.get("notes") or []])
+                            for ch in d[key]]
+
+    beats, prev = [], None
+    for i, r in enumerate(runs):
+        if i > 0 and prev is not None and prev[4] and r[2] == prev[2]:
+            prev = r
+            continue                     # still on the grid the last record set
+        beats.append((int(round(wstarts[i])), r[2]))
+        prev = r
+    if beats and beats[0][0] != 0:
+        beats.insert(0, (0, 4))
+    return out, beats, worst
+
+
+def beats_record(tick, beats):
+    return struct.pack("<IBB", tick, 4, beats) + b"\0" * 7
 
 
 def grid_ladder(res):
@@ -733,6 +908,13 @@ def convert_chart(path, root, key, out_dir, bank, report, judge_scale):
     report.say("  %s -> %s %s (%s, %s lanes)" % (os.path.basename(path), mode_name, tier, how, numbering))
 
     res = int(info.get("resolution") or 240)
+    d, bar_beats, warp = warp_to_bars(d)
+    info = d.get("info", {})
+    if warp > 1e-12:
+        report.say("    bars re-timed to whole beats: tempo moved by up to %.2f%%, "
+                   "%d beats-per-measure record(s)" % (warp * 100.0, len(bar_beats)))
+    elif len(bar_beats) > 1 or (bar_beats and bar_beats[0][1] != 4):
+        report.say("    %d beats-per-measure record(s)" % len(bar_beats))
     tpq, _grid_err = choose_grid(d, res, d.get("stop_events") or [], report)
     tl = Timeline(res, d.get("stop_events") or [], tpq)
     if tl.stops:
@@ -837,6 +1019,9 @@ def convert_chart(path, root, key, out_dir, bank, report, judge_scale):
 
     for tick, bpm in tempo.records:
         tracks.setdefault(0, []).append((tick, bpm_record(tick, bpm)))
+    for y, b in bar_beats:
+        tick = tl.tick(y)
+        tracks.setdefault(0, []).append((tick, beats_record(tick, b)))
 
     total = 0
     for recs in tracks.values():
@@ -1170,6 +1355,35 @@ def selftest():
     os.unlink(path)
     if struct.unpack_from("<H", raw, 0x86)[0] != 4 * tpq:
         print("FAIL: the header does not carry the chosen grid"); ok = False
+
+    # THE BARS (warp_to_bars). beatmania III's shape: a header BPM of 140
+    # whose bars are really 3.98 beats - four at the song's true tempo - then
+    # one 3/4 bar and one 0.25-beat bar. The 3.98 bars must come out exactly
+    # four beats with the tempo raised to match, every note at its own time,
+    # and the odd bars as records of their own.
+    bar = int(3.98 * res)
+    lines = [i * bar for i in range(9)]
+    lines += [lines[-1] + 3 * res, lines[-1] + 3 * res + res // 4]
+    notes = [{"x": 1, "y": y + res // 2, "l": 0} for y in lines]
+    d = {"info": {"resolution": res, "init_bpm": 140.0},
+         "lines": [{"y": y} for y in lines] * 2,          # listed twice, as DP is
+         "bpm_events": [], "stop_events": [],
+         "sound_channels": [{"name": "a.wav", "notes": notes}]}
+    d2, rec, warp = warp_to_bars(d)
+    s1, s2 = source_seconds(d), source_seconds(d2)
+    err = max(abs(s1(a["y"]) - s2(b["y"])) for a, b in
+              zip(notes, d2["sound_channels"][0]["notes"])) * 1000.0
+    w = sorted(set(l["y"] for l in d2["lines"]))
+    print("bars: tempo %.3f -> %.3f, records %s, worst note %.3f ms"
+          % (140.0, d2["info"]["init_bpm"], rec, err))
+    if err > 0.1:
+        print("FAIL: re-timing the bars moved a note"); ok = False
+    if any(abs(w[i] - 4 * res * i) > 2 for i in range(9)):
+        print("FAIL: the 3.98-beat bars are not four beats after re-timing"); ok = False
+    if abs(d2["info"]["init_bpm"] - 140.0 * 4 / 3.98) > 0.01:
+        print("FAIL: the tempo was not raised to four beats a bar"); ok = False
+    if [b for _, b in rec] != [4, 3, 1, 3] or [y for y, _ in rec[1:]] != w[8:11]:
+        print("FAIL: the 3/4 and short bars do not carry their own records"); ok = False
 
     print("bmson2ez selftest: %s" % ("PASS" if ok else "FAIL"))
     return 0 if ok else 1
