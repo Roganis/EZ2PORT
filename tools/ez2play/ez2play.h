@@ -775,8 +775,8 @@ extern int g_window_up;
 extern int g_pace_fast;
 /* --bga-out OUT --ffmpeg PATH [--bga-fps N]: the stage's background as a
  * video file (play.c's bga_out_frame), for EZ2SKIN's preview */
-extern const char *g_bga_out, *g_bga_ffmpeg;
-extern int g_bga_out_fps;
+extern const char *g_bga_out, *g_bga_ffmpeg, *g_bga_encode;
+extern int g_bga_out_fps, g_bga_full;
 extern ez2_keyconf *g_keyconf;
 extern char g_keys_path[1024];
 extern EzAudioDevice g_audiodev[EZ2_MAX_AUDIODEV];

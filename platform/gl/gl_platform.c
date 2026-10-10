@@ -791,9 +791,13 @@ int ezPlatformInit(int width, int height, int fullscreen)
                         SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 
+    /* EZ2_HIDDEN=1: never shown - an offline render (ez2play --bga-out
+     * --fast) draws into its own target and needs no window on screen. */
     g_window = SDL_CreateWindow("EZ2AC", width, height,
                                 SDL_WINDOW_OPENGL |
-                                (fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
+                                (fullscreen ? SDL_WINDOW_FULLSCREEN : 0) |
+                                (getenv("EZ2_HIDDEN") && atoi(getenv("EZ2_HIDDEN"))
+                                     ? SDL_WINDOW_HIDDEN : 0));
     if (!g_window) {
         SDL_Log("ezPlatformInit: CreateWindow: %s", SDL_GetError());
         SDL_Quit();
