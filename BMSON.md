@@ -523,3 +523,39 @@ from 20 up, as `tools/bmson2ez.py` does (the C importer round-robined them
 over every unused track); and a folder converting on the way into the song
 select draws "ADDING NEW SONGS / <folder> / CONVERTING k OF n" instead of a
 frozen frame (`ez2_usersongs_set_progress`).
+
+## 12. Measure lines: the bars are the source's, and a `.ez` can say so (2026-10-10)
+
+**A `.ez` DOES HAVE A TIME SIGNATURE.** Record type 4 (`EZ2_NOTE_BEATS`, a u8
+payload) gives the beats per measure from its tick on, and the original's
+measure grid follows it: `m42b550` @`0x42b550` walks the chart's segments and
+spaces the lines `beats * ticks_per_beat` apart, aligned to where each segment
+starts. 12,272 of the 12,360 shipped charts carry one (`t0:4@0`), and 1,140
+carry one that is not 4 - `11uvertura` and `5story` are 3/4 throughout,
+`12yog`, `8backtore` and `confete` change mid-song. The port drew a line every
+`ticks_per_measure` regardless, so those songs' bars were wrong in the port
+itself, not just in conversions. `ez2_chart_bar_lines` (ez2/chart.c) now builds
+the line table the play field draws from, and `test_chart` holds 8backtore's
+4 -> 2 -> 1 -> 4 shape.
+
+**AND `bmson2ez` WRITES THEM, re-timing the bars where it has to
+(`warp_to_bars`).** bmson's `lines` are the bars; a `.ez` can only draw a whole
+number of beats per bar. beatmania III's bars are not whole beats on 52 of its
+278 songs: the BPM it shows is a rounded integer, and the measure events are
+where the music really is - `Rest my mind` says 94 and its bars are 3.98 beats,
+which is four at 94.5. Converted as written, the lines drifted half a beat off
+the music over thirty bars (owner report, 2026-10-10). So a run of bars that
+are near a whole number of beats (5%) and the same length is stretched to
+exactly that many, with its tempo scaled by the same factor: pulses and BPM
+change together and every note keeps its time. A bar that is not near a whole
+number (`The Least 100 sec`'s 0.11 beats) keeps its length and gets a record of
+its own, rounded up, so only its first line is drawn; and where re-timing would
+move a note more than 1 ms (that song's BPM-7 stretches make a pulse worth
+milliseconds) the chart gets records alone. A BMS-born bmson, whose bars are
+already whole beats, comes out unchanged apart from its records.
+
+Measured over all 1,187 beatmania III charts: 876 re-timed, every note within
+0.09 ms of the source, every source bar line within 1.5 ms of a drawn line and
+no line drawn where the source has none. `bm3import.py --charts-only` rewrites
+an installed bank's `.ez`/`.ezi`/`.ini` in seconds (it decodes no audio - no
+beatmania III note continues a sample, so no slice is cut).
