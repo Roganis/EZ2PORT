@@ -114,6 +114,56 @@ def stage(folder, out_dir):
     return kept
 
 
+class _NoAudio(bmson2ez.AudioBank):
+    """A bank that names the sample files the package already holds and
+    decodes nothing. Right for this set only because no beatmania III note
+    continues a sample (the extractor writes `c: false` throughout), so every
+    note plays its whole file and no slice is ever cut."""
+
+    def decode(self, name):
+        return None
+
+
+def charts_only(stage_dir, args, report):
+    """Re-convert a staged song's charts into its EXISTING package."""
+    key = bmson2ez.song_key_for(stage_dir, None)
+    pkg = os.path.join(args.out, key)
+    if not os.path.isdir(pkg):
+        report.warn("%s: no package to update" % key)
+        return False
+    tmp = os.path.join(stage_dir, ".charts")
+    os.makedirs(tmp, exist_ok=True)
+    bank = _NoAudio(stage_dir, tmp, report)
+    n = 0
+    for f in sorted(os.listdir(stage_dir)):
+        if not f.lower().endswith(".bmson"):
+            continue
+        c = bmson2ez.convert_chart(os.path.join(stage_dir, f), args.root, key,
+                                   tmp, bank, report, 1.0)
+        if not c:
+            continue
+        for ext in (".ez", ".ezi", ".ini"):
+            src = os.path.join(tmp, c["stem"] + ext)
+            dst = os.path.join(pkg, c["stem"] + ext)
+            if not os.path.isfile(dst):
+                report.warn("%s: %s is not in the package - left out"
+                            % (key, c["stem"] + ext))
+                continue
+            shutil.copyfile(src, dst)
+        n += 1
+    for f in os.listdir(tmp):
+        if f.endswith(".ezi"):
+            with open(os.path.join(tmp, f), encoding="latin-1") as fh:
+                for ln in fh:
+                    parts = ln.split(None, 2)
+                    name = parts[2].strip() if len(parts) > 2 else ""
+                    stem = os.path.splitext(name)[0]
+                    if name and not os.path.isfile(os.path.join(pkg, stem + ".ssf")):
+                        report.warn("%s: %s names %s, which the package lacks"
+                                    % (key, f, name))
+    return n > 0
+
+
 def set_category(ini_path, name):
     if not os.path.isfile(ini_path):
         return
@@ -162,6 +212,11 @@ def main():
     ap.add_argument("--copy-bga", action="store_true",
                     help="copy the scene files instead of symlinking them")
     ap.add_argument("--keep-stage", action="store_true")
+    ap.add_argument("--charts-only", action="store_true",
+                    help="rewrite only each existing package's charts (.ez, "
+                         ".ezi, .ini) - the audio, art, preview, song.ini and "
+                         "backgrounds stay as they are. For a converter fix: "
+                         "minutes, against the hours a full import costs")
     args = ap.parse_args()
 
     index = os.path.join(args.extract, "songs", "index.json")
@@ -205,6 +260,15 @@ def main():
             missing += 1
             continue
 
+        if args.charts_only:
+            if charts_only(stage_dir, args, report):
+                done += 1
+            else:
+                missing += 1
+            if not args.keep_stage:
+                shutil.rmtree(stage_dir, ignore_errors=True)
+            continue
+
         ns = types.SimpleNamespace(root=args.root, out=args.out, key=None,
                                    link=False, force=True, judge_scale=1.0)
         try:
@@ -226,12 +290,12 @@ def main():
                 # named scene is the song's own and has no alternative.
                 chg = bm3install.resolve_schedule(cd, pool_tbl,
                                                   sched["changes"], key,
-                                                  alive, args.copy_bga)
+                                                  alive, args.copy_bga,
+                                                  bm3install.bars_for(folder))
                 if chg:
                     try:
                         line = bm3install.install_schedule(
-                            pkg, chg, args.copy_bga,
-                            bm3install.bars_for(folder))
+                            pkg, chg, args.copy_bga)
                         ini = os.path.join(pkg, "song.ini")
                         bm3install.set_scenes(ini, line)
                         bm3install.set_scene(

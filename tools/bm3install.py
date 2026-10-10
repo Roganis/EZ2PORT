@@ -139,7 +139,7 @@ def load_schedules(path):
     return d["pool"], {int(k): v for k, v in d["songs"].items()}
 
 
-def resolve_schedule(cd, pool, changes, key, alive, copy_ok):
+def resolve_schedule(cd, pool, changes, key, alive, copy_ok, bars=None):
     """Turn a song's schedule into concrete scenes.
 
     A change either NAMES a scene - a zero selector, with the path in the same
@@ -155,6 +155,9 @@ def resolve_schedule(cd, pool, changes, key, alive, copy_ok):
     """
     import bm3sched
 
+    # TIMED BEFORE ANYTHING IS DROPPED: a change that resolves to nothing
+    # below still took its measure event in the arcade (fire_times).
+    times = fire_times([ch[0] for ch in changes], bars)
     out, used = [], set()
     for i, ch in enumerate(changes):
         measure, selector = ch[0], ch[1]
@@ -189,7 +192,7 @@ def resolve_schedule(cd, pool, changes, key, alive, copy_ok):
         if pick is None:
             continue
         used.add(pick[0])
-        out.append((measure, pick[1]))
+        out.append((measure, pick[1], times[i]))
     return out
 
 
@@ -211,15 +214,15 @@ def bars_for(folder):
     return None
 
 
-def schedule_line(entries, bars=None):
+def schedule_line(entries):
     """The `[Bga] Scenes` value for a resolved schedule.
 
-    A change is written as `<seconds>s:<path>` when `bars` - the song's bar
-    START TIMES, from bmson2ez.bar_line_seconds - can time its measure, and as
-    the bare `<measure>:<path>` when it cannot. The port reads both, and the
-    measure form is what every package written before 2026-09-15 carries: it
-    made the reader divide the elapsed time by one bar of the header BPM, which
-    is only the truth on a song whose tempo never moves.
+    A change is written as `<seconds>s:<path>` when its time is known - from
+    the song's bar lines, through fire_times - and as the bare
+    `<measure>:<path>` when it is not. The port reads both, and the measure
+    form is what every package written before 2026-09-15 carries: it made the
+    reader divide the elapsed time by one bar of the header BPM, which is only
+    the truth on a song whose tempo never moves.
 
     CONSECUTIVE CHANGES TO THE SAME SCENE ARE ONE CHANGE. The schedules repeat
     a path across neighbouring measures - `The Least 100 sec` names the same
@@ -227,31 +230,89 @@ def schedule_line(entries, bars=None):
     fall half a second apart, where re-opening the scene means three full page
     loads that each take longer than the gap. The first one wins."""
     parts, last = [], None
-    for measure, path in entries:
+    for measure, path, at in entries:
         if path == last:
             continue
         last = path
-        at = bar_time(bars, measure)
         parts.append("%.3fs:%s" % (at, path) if at is not None
                      else "%d:%s" % (measure, path))
     return " ".join(parts)
 
 
-def bar_time(bars, measure):
-    """When measure `measure` starts, or None without a bar table.
+def bar_time(bars, i):
+    """When the song's `i`-th measure event (0-based) happens.
 
     A SCHEDULE RUNS PAST THE LAST BAR LINE. The bmson stops listing bars where
     the chart stops, and several songs name a change a bar or two beyond that -
     a change that never happens, but one that still has to be written in the
     same unit as the rest or the reader has to guess which. The last spacing
     carries on."""
-    if not bars or measure < 0:
-        return None
-    if measure < len(bars):
-        return bars[measure]
+    if i < len(bars):
+        return bars[i]
     if len(bars) < 2:
         return bars[-1]
-    return bars[-1] + (measure - (len(bars) - 1)) * (bars[-1] - bars[-2])
+    return bars[-1] + (i - (len(bars) - 1)) * (bars[-1] - bars[-2])
+
+
+def fire_times(measures, bars):
+    """When each change of a schedule happens, in seconds - None for all of
+    them without a bar table.
+
+    THE ARCADE'S OWN WALK, replayed (BM3-BGA.md 8.3). The first entry is the
+    scene the song LOADS with (FUN_80079d24 consumes it before play), so it is
+    up from the start whatever measure it names. After that a counter that
+    starts at ZERO (`li r11,0; sth r11,0x3674` @0x8003b0a8) is bumped by every
+    measure event of the chart and THEN compared (event 0xc @FUN_8007a700:
+    `++count; if (head <= count) next()`), so a change at measure m lands on
+    the m-th bar line, counting the first as one - not on bar line m, which
+    is where this used to put it and is a whole bar late. And one event takes
+    at most ONE change: two entries due on the same bar go one bar apart."""
+    if not bars:
+        return [None] * len(measures)
+    out, count, ev = [], 0, 0
+    for k, m in enumerate(measures):
+        if k == 0:
+            out.append(0.0)
+            continue
+        while True:
+            at = bar_time(bars, ev)
+            ev += 1
+            count += 1
+            if m <= count:
+                out.append(at)
+                break
+    return out
+
+
+def retime_line(line, measures, bars):
+    """An installed `[Bga] Scenes` value with its scenes kept and its times
+    replaced by fire_times - the scenes a re-resolve would pick depend on the
+    pool and alive lists it was installed with, and the times do not.
+
+    Each installed change is matched back to its schedule entry by the time
+    the old rule gave it: bar line `m`, a line at 0 added when the chart had
+    none. Returns (new line, number moved) or (None, 0) when a change cannot
+    be matched, which leaves the package as it was."""
+    old_bars = list(bars)
+    if old_bars and old_bars[0] > 1e-9:
+        old_bars.insert(0, 0.0)
+    new = fire_times(measures, bars)
+    parts, j, moved = [], 0, 0
+    for tok in line.split():
+        when, path = tok.split(":", 1)
+        if not when.endswith("s"):
+            return None, 0
+        t = float(when[:-1])
+        while j < len(measures) and abs(bar_time(old_bars, measures[j]) - t) > 0.002 \
+                and not (j == 0 and t == 0.0):
+            j += 1
+        if j >= len(measures):
+            return None, 0
+        if abs(new[j] - t) > 0.0005:
+            moved += 1
+        parts.append("%.3fs:%s" % (new[j], path))
+        j += 1
+    return " ".join(parts), moved
 
 
 def schedule_entries(changes):
@@ -263,15 +324,15 @@ def schedule_entries(changes):
     which is itself deterministic, so re-deriving a schedule for an already
     installed song gives the same folders it was installed into."""
     folders, entries = {}, []
-    for measure, idx in changes:
+    for measure, idx, at in changes:
         if idx not in folders:
             folders[idx] = ("bga%d" % len(folders), idx)
         sub, src = folders[idx]
-        entries.append((measure, "%s/%s" % (sub, os.path.basename(src))))
+        entries.append((measure, "%s/%s" % (sub, os.path.basename(src)), at))
     return entries, folders
 
 
-def install_schedule(pkg, changes, copy, bars=None):
+def install_schedule(pkg, changes, copy):
     """One folder per distinct scene, `bga0/`, `bga1/`, ... and the `[Bga]
     Scenes` line that names them. Returns the line, or "" when nothing was
     installed."""
@@ -283,7 +344,7 @@ def install_schedule(pkg, changes, copy, bars=None):
         os.makedirs(os.path.join(pkg, sub), exist_ok=True)
         for f in scene_files(src):
             place(f, os.path.join(pkg, sub, os.path.basename(f)), copy)
-    return schedule_line(entries, bars)
+    return schedule_line(entries)
 
 
 def set_scenes(ini_path, line):
@@ -344,6 +405,11 @@ def main():
                          "312 song-table entries name measures at which the "
                          "scene is replaced, four to thirty-one times over "
                          "(../BM3-BGA.md 8.3)")
+    ap.add_argument("--retime", action="store_true",
+                    help="with --schedules: keep every installed scene and "
+                         "only recompute WHEN each one comes in (fire_times) "
+                         "- re-resolving would re-pick the random scenes from "
+                         "whatever pool this run was given")
     ap.add_argument("--limit", type=int, default=0)
     args = ap.parse_args()
 
@@ -367,6 +433,38 @@ def main():
         pool_tbl, schedules = load_schedules(args.schedules)
         print("schedules: %d songs, pool of %d" % (len(schedules), len(pool_tbl)))
 
+    if args.retime:
+        if not schedules:
+            sys.exit("--retime needs --schedules")
+        n = moved_total = failed = 0
+        for s in songs:
+            folder = "%04d %s" % (s["entry"], re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_",
+                                                     s["title"]).strip() or "untitled")
+            ini = os.path.join(args.songs, song_key(folder), "song.ini")
+            sched = schedules.get(s["entry"])
+            if not os.path.isfile(ini) or not sched or not sched.get("changes"):
+                continue
+            line = None
+            with open(ini, encoding="utf-8", errors="replace") as f:
+                for ln in f:
+                    if ln.strip().startswith("Scenes") and "=" in ln:
+                        line = ln.split("=", 1)[1].strip()
+            bars = bars_for(os.path.join(args.extract, "songs", folder))
+            if not line or not bars:
+                continue
+            new, moved = retime_line(line, [c[0] for c in sched["changes"]], bars)
+            if new is None:
+                print("  !! %s: an installed change matches no schedule entry"
+                      % song_key(folder))
+                failed += 1
+                continue
+            set_scenes(ini, new)
+            n += 1
+            moved_total += moved
+        print("retimed %d songs, %d changes moved, %d left alone"
+              % (n, moved_total, failed))
+        return
+
     authored = generic = missing = skipped = 0
     scheduled = changes_total = 0
     for s in songs:
@@ -380,8 +478,11 @@ def main():
 
         sched = schedules.get(s["entry"]) if schedules else None
         if sched and sched.get("changes"):
+            # bars_for wants the extract's SONG FOLDER, and `folder`
+            # here is only its name - song_key never needed the path.
             chg = resolve_schedule(cd, pool_tbl, sched["changes"], key, alive,
-                                   args.copy)
+                                   args.copy,
+                                   bars_for(os.path.join(args.extract, "songs", folder)))
             if chg:
                 try:
                     for old in os.listdir(pkg):   # the old single-scene layout
@@ -389,11 +490,7 @@ def main():
                                 old.upper().startswith("INDEX") and
                                 old.upper().endswith(".IDX")):
                             os.remove(os.path.join(pkg, old))
-                    # bars_for wants the extract's SONG FOLDER, and `folder`
-                    # here is only its name - song_key never needed the path.
-                    line = install_schedule(
-                        pkg, chg, args.copy,
-                        bars_for(os.path.join(args.extract, "songs", folder)))
+                    line = install_schedule(pkg, chg, args.copy)
                     ini = os.path.join(pkg, "song.ini")
                     set_scenes(ini, line)
                     set_scene(ini, line.split(":", 1)[1].split(" ")[0])

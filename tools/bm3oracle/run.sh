@@ -7,6 +7,8 @@
 #   tools/bm3oracle/run.sh window     # a window, to play it by hand
 #   tools/bm3oracle/run.sh probe      # read the engine's object table
 #   tools/bm3oracle/run.sh capture    # photograph the screen
+#   FORCE_SCENE=KANBAN tools/bm3oracle/run.sh forcescene
+#                                     # the first song plays only that pool scene
 #
 # `window` is the one a person runs. Everything else is headless and starts from
 # the beginning, which is why it has never got past song select: the option
@@ -39,6 +41,7 @@ MAME="flatpak run --filesystem=$W --filesystem=$here \
       --env=PROBE_OUT=$OUT \
       --env=SHOT_FROM=${SHOT_FROM:-1800} --env=SHOT_EVERY=${SHOT_EVERY:-300} \
       --env=STOP_AT=${STOP_AT:-60000} --env=COIN_AT=${COIN_AT:-2400} \
+      --env=FORCE_SCENE=${FORCE_SCENE:-} \
       org.mamedev.MAME"
 CHDMAN="flatpak run --filesystem=$W --filesystem=$(dirname "$CD") --command=chdman org.mamedev.MAME"
 
