@@ -35,6 +35,7 @@
  *     LoudnessMaxBoost = 10    ; dB a quiet song may be raised, at most
  *     Compressor = off         ; off | light | firm: three-band, on the whole mix
  *     AttractVolume = 100      ; percent of Volume before a START is taken
+ *     PerfOverlay = off        ; off | fps | full: frame rate in a corner
  *     Fullscreen = on          ; off | on | exclusive (a display mode of the window's size)
  *     Vsync     = on           ; off | on: the swap waits for the refresh
  *     HardSync  = on           ; off | on: wait for the GPU after each presented swap
@@ -176,6 +177,10 @@ typedef struct ez2_portcfg {
      * moment a START is taken. So an idle cabinet can play its title song
      * quieter than a game. 100 = no difference, what the port did before. */
     int    attract_volume;
+    /* `PerfOverlay = off`: frame rate and pacing in a corner of every screen,
+     * real play included (platform/common/ezperf.c) - 0 off, 1 fps, 2 full.
+     * Never drawn in faithful mode. */
+    int    perf_overlay;
     /* THE TEST MENU'S GAME OPTION PAGE, persisted here because the port never
      * writes the game's own EZ2AC.ini (the original commits CreditCoins and
      * AdvSound into it, TestGameOption @0x475220). -1 = not set: the
@@ -214,6 +219,7 @@ const char *ez2_portcfg_ui_name(int ui_mode);
 const char *ez2_portcfg_audio_name(int audio);
 const char *ez2_portcfg_loudness_name(int loudness);   /* EZ2_LOUD_* */
 const char *ez2_portcfg_comp_name(int preset);         /* EZ2_COMP_* */
+const char *ez2_portcfg_overlay_name(int level);       /* 0 off, 1 fps, 2 full */
 
 #ifdef __cplusplus
 }

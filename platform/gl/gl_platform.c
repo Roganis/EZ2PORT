@@ -415,6 +415,12 @@ static GLenum gl_blend(int f)
 
 static int g_blend_ok;              /* the pair below is the one applied */
 
+void ezGetBlend(int *srcFactor, int *dstFactor)
+{
+    if (srcFactor) *srcFactor = g_src_blend;
+    if (dstFactor) *dstFactor = g_dst_blend;
+}
+
 void ezSetBlend(int srcFactor, int dstFactor)
 {
     int premul;
@@ -992,6 +998,7 @@ static Uint64   g_fh_last_ret;
 static unsigned long long g_fh_seq;
 static double   g_ch_step[EZ_FRAME_HISTORY];
 static unsigned g_ch_head, g_ch_count;
+static unsigned long long g_ch_seq;
 
 static void frame_history_push(Uint64 call_ns, Uint64 ret_ns)
 {
@@ -1077,6 +1084,11 @@ unsigned long long ezFrameHistorySeq(void)
     return g_fh_seq;
 }
 
+unsigned long long ezClockHistorySeq(void)
+{
+    return g_ch_seq;
+}
+
 void ezFrameHistoryReset(void)
 {
     g_fh_seq = 0;
@@ -1096,6 +1108,7 @@ void ezTraceClock(double ms)
     d = ms - g_tc_last;
     g_tc_last = ms;
     g_ch_step[g_ch_head] = d;
+    g_ch_seq++;
     g_ch_head = (g_ch_head + 1) % EZ_FRAME_HISTORY;
     if (g_ch_count < EZ_FRAME_HISTORY)
         g_ch_count++;
@@ -1229,6 +1242,8 @@ void ezBeginFrame(void)
  * ezPresent), so a --shot carries the overlay too. */
 void ezEndFrame(void)
 {
+    if (!g_embed)
+        ezPerfDraw();       /* the performance overlay (ezperf.c), if set */
     ezInspectDraw();
     if (g_embed)
         ezCanvasTargetEnd();
@@ -3174,6 +3189,11 @@ static int g_text_scale = 2;
 void ezSetTextScale(int scale)
 {
     g_text_scale = scale > 0 ? scale : 1;
+}
+
+int ezGetTextScale(void)
+{
+    return g_text_scale;
 }
 
 static EzTextDecode g_text_decode;

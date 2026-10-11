@@ -209,7 +209,7 @@ enum {
     PS_AUDIO, PS_AUDIODEV, PS_VOLUME, PS_ATTRACT, PS_COMP, PS_LOUDNESS, PS_LTARGET,
     PS_LBOOST, PS_TONEGAIN, PS_TONESTEEP,
     PS_THEME, PS_SCENES, PS_LANG,
-    PS_DEBOUNCE, PS_RDEBOUNCE
+    PS_DEBOUNCE, PS_RDEBOUNCE, PS_PERF
 };
 
 /* LoudnessTarget on its row: tenths of a LUFS, or this for "the game's". */
@@ -383,6 +383,12 @@ static void build(int ps, choices *c)
                 at = q + 1;
         words(c, list, n, at);
         break;
+    case PS_PERF: {
+        static const char *const kPerf[] = { "OFF", "FPS", "FULL" };
+
+        words(c, kPerf, 3, g_cfg.perf_overlay);
+        break;
+    }
     case PS_DEBOUNCE:  numbers(c, kDeb, 11, g_cfg.debounce, 1, fmt_ms); break;
     case PS_RDEBOUNCE: numbers(c, kRDeb, 11, g_cfg.release_debounce, 1, fmt_ms); break;
     }
@@ -484,6 +490,10 @@ static void apply(int ps, int v)
                  g_cfg.language);
         text_manifest_load(g_cfg.language);
         break;
+    case PS_PERF:
+        g_cfg.perf_overlay = g_cfg_saved.perf_overlay = v;
+        ezPerfOverlay(ez2_faithful() ? 0 : v);
+        break;
     case PS_DEBOUNCE:
         g_cfg.debounce = g_cfg_saved.debounce = v;
         ezInputDebounce(v);
@@ -526,6 +536,7 @@ static const prow kDisplay[] = {
     { PR_SET, PS_UI,       "MENU SCREENS" },
     { PR_SET, PS_VSYNC,    "VSYNC" },
     { PR_SET, PS_HARDSYNC, "HARD GPU SYNC" },
+    { PR_SET, PS_PERF,     "PERFORMANCE OVERLAY" },
     { PR_NOTE, 0, "  all take effect at once" },
     { PR_BACK, 0, "BACK" },
 };
@@ -570,6 +581,7 @@ static const prow kBench[] = {
     { PR_TOOL, BENCH_INFO,   "SYSTEM INFO" },
     { PR_TOOL, BENCH_PACING, "FRAME PACING" },
     { PR_TOOL, BENCH_MOTION, "MOTION TESTS" },
+    { PR_SET,  PS_PERF,      "PERFORMANCE OVERLAY" },
     { PR_SAVE, 0,          "SAVE REPORT" },
     { PR_NOTE, NOTE_REPORT, 0 },
     { PR_NOTE, 0, "  each tool: TEST leaves it, and puts back what it changed" },

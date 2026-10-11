@@ -34,6 +34,7 @@ void ez2_portcfg_defaults(ez2_portcfg *c)
     c->loudness_max_boost = 10;
     c->compressor = EZ2_COMP_OFF;
     c->attract_volume = 100;
+    c->perf_overlay = 0;
     c->fullscreen = 0;               /* a window; the port has never grabbed
                                         the display without being asked */
     c->bga_mode = EZ2_BGA_COVER;
@@ -89,6 +90,11 @@ const char *ez2_portcfg_comp_name(int m)
                                : "off";
 }
 
+const char *ez2_portcfg_overlay_name(int m)
+{
+    return m == 2 ? "full" : m == 1 ? "fps" : "off";
+}
+
 const char *ez2_portcfg_audio_name(int m)
 {
     return m == EZ2_AUDIO_ASIO      ? "asio"
@@ -132,6 +138,7 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
     static const char *const kAudio[] = { "shared", "exclusive", "asio" };
     static const char *const kLoud[]  = { "off", "imported", "all" };
     static const char *const kComp[]  = { "off", "light", "firm" };
+    static const char *const kPerf[]  = { "off", "fps", "full" };
     char line[256];
     FILE *f;
 
@@ -227,6 +234,10 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
             v = atoi(val);
             if (v >= 0 && v <= 24)
                 c->loudness_max_boost = v;
+        } else if (match(key, "PerfOverlay")) {
+            v = pick(val, kPerf, 3);
+            if (v >= 0)
+                c->perf_overlay = v;
         } else if (match(key, "AttractVolume")) {
             v = atoi(val);
             if (v >= 0 && v <= 100)
@@ -362,6 +373,10 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "; the volume before a START is taken - the title and the attract\n"
         "; cycle - as a percent of Volume; 100 = as loud as a game\n"
         "AttractVolume = %d\n"
+        "; frame rate and pacing in a corner of every screen, play included:\n"
+        "; off, fps (the last second) or full (and the swap, the play\n"
+        "; clock, the audio path) - the test menu's BENCHMARK page measures\n"
+        "PerfOverlay = %s\n"
         "; the swap waits for the screen's refresh: one whole frame per\n"
         "; refresh on the cabinet's 60 Hz screen, no tearing\n"
         "Vsync       = %s\n"
@@ -399,6 +414,7 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         c->loudness_max_boost,
         ez2_portcfg_comp_name(c->compressor),
         c->attract_volume,
+        ez2_portcfg_overlay_name(c->perf_overlay),
         ez2_portcfg_onoff_name(c->vsync),
         ez2_portcfg_onoff_name(c->hard_sync),
         ez2_portcfg_onoff_name(c->scenes),

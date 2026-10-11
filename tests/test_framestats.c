@@ -118,6 +118,33 @@ int main(void)
         check(bins[3] == 1, "  ...and past the last in the last");
     }
 
+    /* --- a whole song's accumulator --- */
+    {
+        ez2_frame_acc a;
+
+        ez2_frame_acc_init(&a, 1000.0 / 60.0);
+        for (i = 0; i < 6000; i++) {
+            double d = 1000.0 / 60.0;
+
+            if (i == 1000) d = 33.4;
+            if (i == 2500) d = 50.0;
+            if (i == 4000) d = 20.0;          /* late-ish, not a hitch */
+            if (i == 5000) d = 26.0;
+            ez2_frame_acc_add(&a, d, i * 1000.0 / 60.0);
+        }
+        snprintf(what, sizeof what, "a song: %d frames, %d hitches", a.n, a.hitches);
+        check(a.n == 6000 && a.hitches == 3, what);
+        check(a.ntop == EZ2_ACC_WORST && a.top_ms[0] == 50.0 && a.top_ms[1] == 33.4 &&
+              a.top_ms[2] == 26.0 && a.top_ms[3] == 20.0 &&
+              near(a.top_at[0], 2500 * 1000.0 / 60.0, 1e-6),
+              "  ...the worst four kept, worst first, with when they happened");
+        check(near(ez2_frame_acc_mean(&a), 1000.0 / 60.0, 0.02) &&
+              ez2_frame_acc_spread(&a) > 0.0 && a.worst_ms == 50.0,
+              "  ...mean, spread and worst");
+        ez2_frame_acc_add(&a, 0.0, 0.0);
+        check(a.n == 6000, "  ...a non-positive interval is ignored");
+    }
+
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;
 }
