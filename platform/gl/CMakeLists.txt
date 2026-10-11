@@ -22,6 +22,7 @@ add_library(ez2platform_gl STATIC
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezlate.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezoracle.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezinspect.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezperf.c
   # the screen oracle's input script, ONE interpreter shared with the
   # injected 2EZ.dll (2EZConfig-V2-master/src/2ez-dll/oracle_screen.cpp)
   ${CMAKE_CURRENT_SOURCE_DIR}/../../ez2/oscript.c

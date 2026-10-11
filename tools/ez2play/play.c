@@ -3482,6 +3482,14 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * slowly (see THE DISPLAY TIME below) */
     double disp_ofs = 0.0;
     int disp_locked = 0;
+    /* THE SONG'S FRAMES, for its line in the log (written at the stage's
+     * end): every present from the end of the READY count on, with the song
+     * time it showed, and the picture clock's steps. A cabinet's "sometimes
+     * it is not smooth" then says which song, and when. */
+    ez2_frame_acc song_frames, song_clock;
+    unsigned long long song_seq = 0;
+    double song_last_disp = 0.0;
+    int song_acc = 0;
     while (running && (frame_limit < 0 || frames < frame_limit)) {
         double now, disp;
         EzInputEvent ev[32];
@@ -5354,6 +5362,29 @@ play_skinned:
                 ezDrawListWrite(g_shot_draws);
         }
         ezPresent();
+        if (!counting) {
+            unsigned long long seq = ezFrameHistorySeq();
+
+            if (!song_acc) {
+                double hz = ezDisplayRefreshHz();
+
+                ez2_frame_acc_init(&song_frames, 1000.0 / (hz > 1.0 ? hz : 60.0));
+                ez2_frame_acc_init(&song_clock, 0.0);
+                song_acc = 1;
+            } else {
+                static double iv[EZ_FRAME_HISTORY];
+                int fresh = seq > song_seq ? (int)(seq - song_seq) : 0, n, k;
+
+                if (fresh > EZ_FRAME_HISTORY)
+                    fresh = EZ_FRAME_HISTORY;
+                n = fresh ? ezFrameHistory(iv, 0, 0, fresh) : 0;
+                for (k = 0; k < n; k++)
+                    ez2_frame_acc_add(&song_frames, iv[k], disp);
+                ez2_frame_acc_add(&song_clock, disp - song_last_disp, disp);
+            }
+            song_seq = seq;
+            song_last_disp = disp;
+        }
 pass_end:
         frames++;
         if (frame_limit < 0 && !fast)
@@ -5361,6 +5392,32 @@ pass_end:
     }
 
     ezSetLatePresent(0);
+
+    /* THE SONG'S LINE IN THE LOG - always, one line: the frames it showed,
+     * the hitches (a frame over one and a half refreshes) and WHEN the worst
+     * were, the picture clock's evenness, and the sync in force. */
+    if (song_acc && song_frames.n > 0) {
+        const char *base = strrchr(chart_path, '/');
+        char worst[160];
+        int k, o = 0;
+
+        worst[0] = 0;
+        for (k = 0; k < song_frames.ntop && song_frames.top_ms[k] > song_frames.expect_ms * 1.5; k++) {
+            double at = song_frames.top_at[k] / 1000.0;
+
+            o += snprintf(worst + o, sizeof worst - (size_t)o, "%s%.1f ms at %d:%04.1f",
+                          o ? ", " : " - worst ", song_frames.top_ms[k],
+                          (int)(at / 60.0), fmod(at > 0.0 ? at : 0.0, 60.0));
+        }
+        ezLogf("song: %s - %d frames, %.1f fps, %d hitch%s%s; clock steps %.2f ms, "
+               "spread %.2f, worst %.2f; vsync %s, hard sync %s\n",
+               base ? base + 1 : chart_path, song_frames.n,
+               1000.0 / ez2_frame_acc_mean(&song_frames), song_frames.hitches,
+               song_frames.hitches == 1 ? "" : "es", worst,
+               ez2_frame_acc_mean(&song_clock), ez2_frame_acc_spread(&song_clock),
+               song_clock.worst_ms, ezVsyncActive() ? "on" : "off",
+               g_cfg.hard_sync ? "on" : "off");
+    }
 
     /* The stage is over: setFlags(0) and the three unroutes, which is what
      * MainGameDirector's teardown does (src/maingame.cpp, four sites). */

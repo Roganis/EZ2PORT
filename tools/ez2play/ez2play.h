@@ -64,6 +64,7 @@
 #include "../../ez2/layout.h"
 #include "../../ez2/portcfg.h"
 #include "../../ez2/loudness.h"
+#include "../../ez2/framestats.h"
 #include "../../ez2/mixparam.h"
 #include "../../ez2/mode.h"
 #include "../../ez2/noteorder.h"

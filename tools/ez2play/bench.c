@@ -1182,6 +1182,11 @@ int bench_save_report(char *path, size_t n)
              when.tm_min, when.tm_sec);
     ok = ez2_report_save(r, title, ez2_cfgdir(), &when, g_report_saved,
                          sizeof g_report_saved);
+    /* said in the log too: a report nobody can find is a report not sent */
+    if (ok)
+        ezLogf("bench: report saved to %s\n", g_report_saved);
+    else
+        ezLogf("bench: the report could not be written in %s\n", ez2_cfgdir());
     if (ok && path && n)
         snprintf(path, n, "%s", g_report_saved);
     return ok;

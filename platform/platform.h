@@ -179,6 +179,14 @@ void         ezFrameHistoryReset(void);
  * that records longer than the history holds reads the new ones since its
  * last look - min(seq - last, EZ_FRAME_HISTORY) of them. */
 unsigned long long ezFrameHistorySeq(void);
+/* The same for the clock's steps: it moves only while a song feeds it. */
+unsigned long long ezClockHistorySeq(void);
+
+/* THE PERFORMANCE OVERLAY (platform/common/ezperf.c): 0 off, 1 the frame
+ * rate, 2 everything - drawn by ezEndFrame on every screen. The caller
+ * keeps it off in faithful mode; the oracle's recordings never carry it. */
+void         ezPerfOverlay(int level);
+void         ezPerfDraw(void);
 
 /* ---- frame ---------------------------------------------------------------
  * The original has FOUR distinct steps, not three, and they are split across
@@ -410,6 +418,8 @@ void ezSetCombiner(int mode);
 /* The framebuffer blend, as a D3DBLEND source/destination pair.
  * KGraphics::setBlend @0x40a490 - MATCHED. D3DBLEND_ZERO = 1 ... = 11. */
 void ezSetBlend(int srcFactor, int dstFactor);
+/* The pair in force - for a draw that must put it back (an overlay). */
+void ezGetBlend(int *srcFactor, int *dstFactor);
 
 /* An untextured screen-space quad given ABSOLUTE EDGES, not an origin and a
  * size. KGraphics::drawRect @0x40a4c0 - fully decoded in wip/drawrect.cpp,
@@ -517,6 +527,7 @@ typedef int (*EzTextDecode)(void *ctx, const char **s, EzTextGlyph *g);
 void ezSetTextFont(EzTextDecode fn, void *ctx);
 /* The integer scale ezDrawText multiplies every glyph by; 1 is the font's own size. */
 void ezSetTextScale(int scale);
+int  ezGetTextScale(void);
 
 /* Save the back buffer. KGraphics::screenShot @0x40a7b0 - MATCHED. The
  * original writes a 24-bit BMP to ScreenShot\shot%04d.bmp via GetDC/BitBlt,

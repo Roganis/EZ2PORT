@@ -356,6 +356,16 @@ static void test_loudness(void)
     ez2_portcfg_defaults(&c);
     ez2_portcfg_load(path, &c);
     check(c.attract_volume == 40, "AttractVolume round-trips");
+
+    ez2_portcfg_defaults(&c);
+    check(c.perf_overlay == 0, "the performance overlay is off by default");
+    write_text(path, "[Port]\nPerfOverlay = FULL\n");
+    check(ez2_portcfg_load(path, &c) == 1 && c.perf_overlay == 2, "PerfOverlay = full read");
+    c.perf_overlay = 1;
+    ez2_portcfg_save(path, &c);
+    ez2_portcfg_defaults(&c);
+    ez2_portcfg_load(path, &c);
+    check(c.perf_overlay == 1, "PerfOverlay = fps round-trips");
     remove(path);
 }
 

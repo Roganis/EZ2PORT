@@ -144,3 +144,57 @@ void ez2_frame_summarize(const double *interval, const double *swap,
     free(iv);
     free(blk);
 }
+
+/* ---- a whole song ------------------------------------------------------- */
+
+void ez2_frame_acc_init(ez2_frame_acc *a, double expect_ms)
+{
+    if (!a)
+        return;
+    memset(a, 0, sizeof *a);
+    a->expect_ms = expect_ms;
+}
+
+void ez2_frame_acc_add(ez2_frame_acc *a, double d, double at_ms)
+{
+    int k, j;
+
+    if (!a || !(d > 0.0))
+        return;
+    if (a->n == 0 || d < a->best_ms)  a->best_ms = d;
+    if (a->n == 0 || d > a->worst_ms) a->worst_ms = d;
+    a->n++;
+    a->sum += d;
+    a->sq += d * d;
+    if (a->expect_ms > 0.0 && d > a->expect_ms * 1.5)
+        a->hitches++;
+    /* the worst few, worst first, each with when it happened */
+    for (k = 0; k < a->ntop && a->top_ms[k] >= d; k++)
+        ;
+    if (k >= EZ2_ACC_WORST)
+        return;
+    for (j = (a->ntop < EZ2_ACC_WORST ? a->ntop : EZ2_ACC_WORST - 1); j > k; j--) {
+        a->top_ms[j] = a->top_ms[j - 1];
+        a->top_at[j] = a->top_at[j - 1];
+    }
+    a->top_ms[k] = d;
+    a->top_at[k] = at_ms;
+    if (a->ntop < EZ2_ACC_WORST)
+        a->ntop++;
+}
+
+double ez2_frame_acc_mean(const ez2_frame_acc *a)
+{
+    return a && a->n ? a->sum / a->n : 0.0;
+}
+
+double ez2_frame_acc_spread(const ez2_frame_acc *a)
+{
+    double m, v;
+
+    if (!a || !a->n)
+        return 0.0;
+    m = a->sum / a->n;
+    v = a->sq / a->n - m * m;
+    return v > 0.0 ? sqrt(v) : 0.0;
+}

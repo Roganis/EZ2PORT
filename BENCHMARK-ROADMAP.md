@@ -20,7 +20,7 @@ the frame-pacing notes in WINDOWS.md (the switches tried on the cabinet).
 | 1. the page, the tool harness, SYSTEM INFO, SAVE REPORT | DONE 2026-10-09 (screenshots; a scripted SAVE REPORT in a scratch config; frame_stats' hitch rule) |
 | 2. FRAME PACING | DONE 2026-10-09 (screenshot; a scripted 20 s play-loop recording into a saved report, scratch config) |
 | 3. MOTION TESTS | DONE 2026-10-09 (screenshots of the four patterns, a scripted run cycling them) |
-| 4. PERFORMANCE OVERLAY | not started |
+| 4. PERFORMANCE OVERLAY | DONE 2026-10-11 (screenshots in play and on the DISPLAY page; portcfg test) - with a per-song line in ez2play.log |
 | 5. PLAY BENCHMARK | not started |
 | 6. INPUT CHECK | not started |
 | 7. AUDIO & A/V SYNC | not started |
@@ -301,6 +301,20 @@ screen, before the shot) so it is on **every screen including real play**:
 Off by default; the overlay never draws in faithful mode or into the oracle
 recordings. *Proof:* screenshots in play (`--auto --fast`) with each level;
 an oracle run with the setting on shows no extra draws (it is suppressed).
+
+*As built (2026-10-11):* platform/common/ezperf.c, drawn by ezEndFrame
+before the inspector, through the canvas anchor, putting back the blend and
+text scale (ezGetBlend, ezGetTextScale); each line one ezTextTexture rebuilt
+only when its words change, the figures four times a second over the last
+second of presents. The play-clock line shows only while a song feeds the
+clock (ezClockHistorySeq). A row on the DISPLAY page and on the bench page.
+
+**And one line per song in ez2play.log**, always on, because the cabinet's
+log said nothing about real play ("sometimes the motion isn't smooth",
+2026-10-11): `song: <chart> - N frames, fps, H hitches - worst X ms at m:ss,
+...; clock steps, spread, worst; vsync, hard sync`. play.c feeds an
+`ez2_frame_acc` (framestats.h) with every present after the READY count and
+the song time it showed. SAVE REPORT also logs where it wrote.
 
 ## 5. PLAY BENCHMARK
 

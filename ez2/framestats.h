@@ -59,6 +59,26 @@ void ez2_frame_summarize(const double *interval, const double *swap,
                          const double *work, int n, double refresh_hz,
                          ez2_frame_summary *out);
 
+/* A WHOLE SONG'S FRAMES, accumulated as they come - longer than any history
+ * holds - for the one line play writes to the log per song (the cabinet's
+ * "sometimes the motion is not smooth": which songs, and when). `expect_ms`
+ * is the refresh interval; an interval over 1.5 of it is a hitch, 0 counts
+ * none. The worst EZ2_ACC_WORST intervals are kept with the song time they
+ * happened at. */
+#define EZ2_ACC_WORST 4
+
+typedef struct ez2_frame_acc {
+    int    n, hitches;
+    double sum, sq, best_ms, worst_ms, expect_ms;
+    double top_ms[EZ2_ACC_WORST], top_at[EZ2_ACC_WORST];   /* worst first */
+    int    ntop;
+} ez2_frame_acc;
+
+void   ez2_frame_acc_init(ez2_frame_acc *a, double expect_ms);
+void   ez2_frame_acc_add(ez2_frame_acc *a, double interval_ms, double at_ms);
+double ez2_frame_acc_mean(const ez2_frame_acc *a);
+double ez2_frame_acc_spread(const ez2_frame_acc *a);
+
 /* The q-quantile (0..1) of `n` values, nearest-rank, without changing
  * them; 0 for n <= 0. */
 double ez2_quantile(const double *v, int n, double q);
