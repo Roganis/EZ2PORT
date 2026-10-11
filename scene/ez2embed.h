@@ -188,9 +188,11 @@ enum {                              /* set_signal: values, 0..1 unless said */
                                        (-2..2); the bombs' row moves with it */
     EZS_SIG_NOTE_STYLE  = 13,       /* the player's own note skin, 0..11 (G1:
                                        a skin's notes in each style) */
-    EZS_SIG_LANE_1      = 16,       /* .. EZS_SIG_LANE_1 + 9: lane held, 0/1,
-                                       numbered within the player's side */
-    EZS_SIG_LANES       = 10
+    EZS_SIG_LANE_1      = 16,       /* .. EZS_SIG_LANE_1 + 15: lane held, 0/1,
+                                       numbered within the player's side (lanes
+                                       11..16 appended: ClubMix's 13, SpaceMix's
+                                       and 14RadioMix's 16) */
+    EZS_SIG_LANES       = 16
 };
 enum {                              /* hit: moments */
     EZS_HIT_KOOL = 0, EZS_HIT_COOL = 1, EZS_HIT_GOOD = 2,
@@ -304,7 +306,8 @@ enum {
  * order across the field from the left - the .pvi's own grow and shrink
  * (scene/skin.c), so a skin's beam rises and falls as the classic one. */
 enum {
-    EZS_SIG_BEAM_1       = 192      /* .. EZS_SIG_BEAM_1 + 9 */
+    EZS_SIG_BEAM_1       = 192      /* .. EZS_SIG_BEAM_1 + 15 (lanes 11..16
+                                       appended, as the lanes' above) */
 };
 /* THE CONTROL DECK - the cabinet's controls, on every screen: whether each
  * is held, and what it does on this screen now (an EZS_ACT_* - a skin's
