@@ -238,7 +238,7 @@ Built as it was split between the two repositories:
   | Progress (start 0, last note 1) | 3 | Miss | 3 |
   | Rate (100 % = 1) | 4 | Fail | 4 |
   | Keys held (share of keys down) | 5 | Judgement (any) | 5 |
-  | Lane 1 .. Lane 10 (held 0/1) | 16..25 | Key press | 6 |
+  | Lane 1 .. Lane 16 (held 0/1; 11..16 appended 2026-10-11) | 16..31 | Key press | 6 |
   | | | Combo break | 7 |
   | | | Combo 100 | 8 |
   | | | Stage clear | 9 |
