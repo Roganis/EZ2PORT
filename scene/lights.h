@@ -98,8 +98,10 @@ void ez2_lights_title_seated(int seated);
 void ez2_lights_title_restart(void);
 /* The song select: keys 2 and 4 follow their buttons (inputRubyMix @0x43b8d0
  * and the other mode handlers: `getState(0xb) == 3 -> setOutput(0x11, 1)`,
- * else 0, for a joined seat). Whether each is held now. */
-void ez2_lights_select_keys(int p1_k2, int p1_k4, int p2_k2, int p2_k4);
+ * else 0, for a joined seat) - the lamps read the buttons themselves. The
+ * effector row shows the options: `page` and `v` are ez2_lamps_select_fx's.
+ * Call it on the frames the wheel is live; it holds still otherwise. */
+void ez2_lights_select_fx(int page, const int v[4]);
 /* BattleMode::update2 @0x41c660: the intro pulse runs only while the READY
  * clip is up and past frame 0xcd; once the count latches the player lamps
  * go off. Tell the frame which state the play screen is in. */

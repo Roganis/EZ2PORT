@@ -113,6 +113,41 @@ static void test_routing(void)
           "and a zero unhooks the group, which is what a teardown passes");
 }
 
+/* The song select's effector row (ez2_lamps_select_fx). */
+static void test_select_fx(void)
+{
+    ez2_lamps l;
+    static const int none[4] = { 0, 0, 0, 0 }, two[4] = { 0, 0, 5, 0 };
+    static const int cv2[4] = { 1, 0, 1, 0 };
+    int i, dark = 0, lit = 0, others = 0, solid = 1, blink = 0, flashes = 0, was = 0;
+
+#define FX(n) ez2_lamps_get(&l, EZ2_LAMP_EFFECT1 + (n) - 1)
+    ez2_lamps_init(&l);
+    for (i = 0; i < 60; i++) {
+        ez2_lamps_select_fx(&l, 0, none);
+        if (FX(1)) lit++; else dark++;
+        others += FX(2) + FX(3) + FX(4);
+    }
+    check(dark == 30 && lit == 30 && others == 0,
+          "the layer down: effector 1 blinks, thirty ticks of sixty, alone");
+    for (i = 0; i < 60; i++) {
+        ez2_lamps_select_fx(&l, 1, two);
+        solid = solid && FX(1) && FX(3);
+        blink += FX(2);
+    }
+    check(solid && blink == 30, "the layer up: an option that is set is lit, one that is not blinks");
+    for (i = 0; i < 15; i++) {
+        ez2_lamps_select_fx(&l, 0, none);
+        if (FX(1) && FX(4) && !was) flashes++;
+        was = FX(4);
+    }
+    ez2_lamps_select_fx(&l, 0, none);
+    check(flashes == 3 && !FX(1) && !FX(4), "closing it flashes all four three times");
+    ez2_lamps_select_fx(&l, -1, cv2);
+    check(FX(1) && !FX(2) && FX(3) && !FX(4), "CV2Mix's four dials are lit where they are set");
+#undef FX
+}
+
 static void test_claim(void)
 {
     ez2_lamps l;
@@ -635,6 +670,7 @@ int main(void)
     test_channels();
     test_routing();
     test_claim();
+    test_select_fx();
     test_tracker();
     test_player_lamps();
     test_blinks();

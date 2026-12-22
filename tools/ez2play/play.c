@@ -1947,6 +1947,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * section, START + turntable is the 0.01 dial); what was missing is that
      * it belongs to whoever pressed START. */
     int    start_held[EZ2_PLAYERS] = { 0, 0 };
+    /* ONE PLAYER ACROSS BOTH PANELS, for the effector's gestures: the 10-key,
+     * 14-key and Andromeda layouts, whose ladders in Effector6thStyle::update2
+     * (0x41ecf7, 0x41ef0e) take EITHER side's START, turntable and keys. */
+    int    wide_fx = 0;
     /* THE START-DIAL'S ANALOG ACCUMULATOR, per side - the encoder units
      * banked toward the next 0.01 step while START is held (see the read
      * after the input loop). */
@@ -3433,8 +3437,17 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                    ? "  keys: S D F J K, A/Q scratch, SPACE pedal"
                      "  +P2: C V B N M, UP/DOWN scratch, RSHIFT pedal\n"
                    : "  keys: S D F J K, A/Q scratch, SPACE pedal\n");
-        printf("  effector: 1/2 boosts, 3/4 speed -/+25, "
-               "START+scratch the 0.01 dial, START+D/J -/+10\n");
+        {
+            ez2_mode em = ez2_mode_from_name(gds_mode);
+
+            wide_fx = !duo && (g_cv2_kind == 5 ||
+                               em == EZ2_MODE_CLUB || em == EZ2_MODE_10RADIO ||
+                               em == EZ2_MODE_SPACE || em == EZ2_MODE_14RADIO);
+            printf("  effector: %s, START+scratch the 0.01 dial, START+D/J -/+10\n",
+                   em == EZ2_MODE_SPACE || em == EZ2_MODE_14RADIO
+                       ? "pedals speed -/+25, START+pedals boosts"
+                       : "1/2 boosts, 3/4 speed -/+25");
+        }
     }
     if (o_bga && bga == 0)
         printf("  bga: this song has none\n");
@@ -3725,7 +3738,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 continue;
             }
             if (ev[i].channel == EZ_IN_START ||
-                (duo && ev[i].channel == EZ_IN_P2_START)) {
+                ((duo || wide_fx) && ev[i].channel == EZ_IN_P2_START)) {
                 int side = (ev[i].channel == EZ_IN_P2_START) ? 1 : 0;
 
                 start_held[side] = ev[i].down;
@@ -3738,7 +3751,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
              * SpaceMix and 14RadioMix (5/9) the row jumps to its radio
              * ladder before keys 8/9 are read, so effector 3/4 do nothing
              * and the +-25 is on the PEDALS (0x11 down, 0x19 up) without
-             * START - and with START held the pedals are the boosts. */
+             * START - and with START held the pedals are the boosts. The row
+             * is four lanes there and nothing else, START held or not.
+             * CV2's AndromedaMix (0x41e620's style 5) has the pedals as lanes
+             * too, so nothing fires without a START: 1P's makes the pedals
+             * the boosts and 2P's makes them the speed. */
             {
                 /* THE ROLE OF THE EFFECTOR ROW FOLLOWS THE DESCRIPTOR THE
                  * LANES CAME FROM, and on CV2 that is the SUB-mode. A CV2
@@ -3751,17 +3768,18 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                  * gds_mode is the same name gds_key_for_channel resolved the
                  * lanes with, so the two cannot disagree again. */
                 ez2_mode em = ez2_mode_from_name(gds_mode);
-                int start_any = start_held[0] || (duo && start_held[1]);
+                int start_any = start_held[0] || start_held[1];
                 int is37 = em == EZ2_MODE_7STREET || em == EZ2_MODE_RADIO;
                 int is59 = em == EZ2_MODE_SPACE || em == EZ2_MODE_14RADIO;
+                int andro = g_cv2_kind == 5;
 
                 /* In the 7-key and 14-key families the effector buttons
                  * ARE lanes (gds_key_for_channel: keys 6/7, and 8/9 in the
                  * 14-key ones), so with START up they go to the lane switch
                  * below and skip every gesture. START held keeps them the
                  * gestures they are everywhere else. */
-                fx_lane = !start_any &&
-                          ((is37 && (ev[i].channel == EZ_IN_EFFECT1 ||
+                fx_lane = (!start_any &&
+                           (is37 && (ev[i].channel == EZ_IN_EFFECT1 ||
                                      ev[i].channel == EZ_IN_EFFECT2 ||
                                      /* AND 8/9 ARE THE SIXTH AND SEVENTH KEYS
                                       * OF THE OTHER PANEL. With one player
@@ -3770,21 +3788,17 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                                       * two extra lanes, the same buttons
                                       * 6/7 are for player one. */
                                      (duo && (ev[i].channel == EZ_IN_EFFECT3 ||
-                                              ev[i].channel == EZ_IN_EFFECT4)))) ||
-                           (is59 && ev[i].channel >= EZ_IN_EFFECT1 &&
-                                    ev[i].channel <= EZ_IN_EFFECT4));
+                                              ev[i].channel == EZ_IN_EFFECT4))))) ||
+                          ((is59 || andro) && ev[i].channel >= EZ_IN_EFFECT1 &&
+                                              ev[i].channel <= EZ_IN_EFFECT4);
                 if (is37 && !start_any && !fx_lane &&
                     ev[i].channel >= EZ_IN_EFFECT1 &&
                     ev[i].channel <= EZ_IN_EFFECT4)
                     continue;
-                if (is59 && !fx_lane && ev[i].down &&
-                    (ev[i].channel == EZ_IN_EFFECT3 ||
-                     ev[i].channel == EZ_IN_EFFECT4))
-                    continue;
-                if (is59 && ev[i].down &&
+                if ((is59 || (andro && start_any)) && ev[i].down &&
                     (ev[i].channel == EZ_IN_PEDAL ||
                      ev[i].channel == EZ_IN_P2_PEDAL)) {
-                    if (start_any) {
+                    if (andro ? start_held[0] : start_any) {
                         if (ev[i].channel == EZ_IN_PEDAL)
                             fx.bass_on = !fx.bass_on;
                         else
@@ -3806,7 +3820,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                                  ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
                         fx.frame = 0;
                     }
-                    /* the pedal is still a lane in these modes: fall on */
+                    if (andro)
+                        continue;   /* a gesture, not the lane it plays */
+                    /* SpaceMix's descriptor has no pedal lane, so the lane
+                     * switch below drops it */
                 }
             }
             if (!fx_lane && ev[i].down && (ev[i].channel == EZ_IN_EFFECT1 ||
@@ -3840,12 +3857,14 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                      * these stay 1P's. */
                     if (ev[i].channel == EZ_IN_EFFECT4)      sd =  25;
                     else if (ev[i].channel == EZ_IN_EFFECT3) sd = -25;
-                    else if (start_held[0]) {
+                    else if (start_held[0] || (wide_fx && start_held[1])) {
                         /* START + keys 4/2 stay digital edges (+/-10); the
                          * turntable dial is read from the analog encoder
                          * after this loop, not as a scratch edge. */
                         if (ev[i].channel == EZ_IN_KEY4)              sd = 10;
                         else if (ev[i].channel == EZ_IN_KEY2)         sd = -10;
+                        else if (wide_fx && ev[i].channel == EZ_IN_P2_KEY4) sd = 10;
+                        else if (wide_fx && ev[i].channel == EZ_IN_P2_KEY2) sd = -10;
                     }
                     /* AND 2P'S OWN, off 2P's own bank. Checked second so a
                      * 1P gesture is never reattributed; the two banks are
@@ -3906,12 +3925,12 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     continue;
                 }
             }
-            if (start_held[0] &&
+            if ((start_held[0] || (wide_fx && start_held[1])) &&
                 (ev[i].channel == EZ_IN_SCRATCH_UP ||
                  ev[i].channel == EZ_IN_SCRATCH_DOWN ||
                  ev[i].channel == EZ_IN_KEY2 || ev[i].channel == EZ_IN_KEY4))
                 continue;   /* held START makes these the dial, not hits */
-            if (start_held[1] &&
+            if ((start_held[1] || (wide_fx && start_held[0])) &&
                 (ev[i].channel == EZ_IN_P2_SCRATCH_UP ||
                  ev[i].channel == EZ_IN_P2_SCRATCH_DOWN ||
                  ev[i].channel == EZ_IN_P2_KEY2 ||
@@ -3938,6 +3957,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 int gk = gds_key_for_channel(ev[i].channel);
                 int gl = (gk >= 0) ? ez2_gds_lane_for_key(&gds, 0, gk) : -1;
 
+                /* A BUTTON THE DESCRIPTOR DOES NOT NAME PLAYS NOTHING. The
+                 * place it had above is a guess for a run without one: the
+                 * last lane is the pedal's there, and in SpaceMix, which has
+                 * no pedal lane, it was 2P's turntable. */
+                lane = -1;
                 if (gl >= 0)
                     lane = gl;
                 else if (duo && gk >= 0) {
@@ -4332,7 +4356,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 int d = duo ? (side == 0 ? dprim : dsec) : dprim + dsec;
                 int steps = 0;
 
-                if (!start_held[side] || auto_play || g_cv2_scroll) { dial_acc[side] = 0; continue; }
+                if (!(start_held[side] || (wide_fx && start_held[1])) ||
+                    auto_play || g_cv2_scroll) { dial_acc[side] = 0; continue; }
                 dial_acc[side] += d;
                 while (dial_acc[side] >=  DIAL_UNITS) { dial_acc[side] -= DIAL_UNITS; steps++; }
                 while (dial_acc[side] <= -DIAL_UNITS) { dial_acc[side] += DIAL_UNITS; steps--; }
@@ -4737,6 +4762,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             ez2_mode em = ez2_mode_from_name(gds_mode);
             int start_any = start_held[0] || (duo && start_held[1]);
             int blocked = (em == EZ2_MODE_SPACE || em == EZ2_MODE_14RADIO) ||
+                          g_cv2_kind == 5 ||
                           ((em == EZ2_MODE_7STREET || em == EZ2_MODE_RADIO) &&
                            !start_any);
             int c;
@@ -4930,7 +4956,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                  * START holds it, and sinks over twenty, ending with the
                  * chart's own tail */
                 int n = fx.main ? ez2_bga_clip_frames(fx.main) : 0;
-                int up = start_held[0] || (n > 0 && fx.frame < n - 20);
+                int up = start_held[0] || (wide_fx && start_held[1]) || (n > 0 && fx.frame < n - 20);
                 int dt = entry_tick - fx_up_tick;
 
                 if (dt < 0 || dt > 30)
@@ -4941,7 +4967,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 if (fx_up > 1.0f) fx_up = 1.0f;
                 ez2_scene_signal(scene, EZS_SIG_EFFECTOR, fx_up);
             }
-            ez2_scene_signal(scene, EZS_SIG_EFFECTOR_HELD, start_held[0] ? 1.0f : 0.0f);
+            ez2_scene_signal(scene, EZS_SIG_EFFECTOR_HELD,
+                             start_held[0] || (wide_fx && start_held[1]) ? 1.0f : 0.0f);
             ez2_scene_signal(scene, EZS_SIG_BASS_BOOST, fx.bass_on ? 1.0f : 0.0f);
             ez2_scene_signal(scene, EZS_SIG_TREBLE_BOOST, fx.treble_on ? 1.0f : 0.0f);
             ez2_scene_signal(scene, EZS_SIG_NOTE_ORDER, (float)po[0].order);
@@ -4967,13 +4994,15 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 int side, k;
 
                 deck_hints_clear(&dh);
-                for (side = 0; side < (duo ? 2 : 1); side++) {
+                for (side = 0; side < (duo || wide_fx ? 2 : 1); side++) {
                     deck_hints_keys(&dh, side, DECK_KEY1, DECK_KEY1 + 4, EZS_ACT_PLAY);
                     dh.side[side][DECK_TT] = dh.side[side][DECK_PEDAL] = EZS_ACT_PLAY;
                 }
                 if (is59) {
                     for (k = 0; k < 4; k++)
                         dh.fx[k] = EZS_ACT_PLAY;
+                    dh.side[0][DECK_PEDAL] = EZS_ACT_SPEED_DOWN;
+                    dh.side[1][DECK_PEDAL] = EZS_ACT_SPEED_UP;
                 } else if (is37) {
                     dh.fx[0] = dh.fx[1] = EZS_ACT_PLAY;
                     if (duo)
@@ -5090,7 +5119,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             /* the effector panel's own clock, which its classic drawing
              * below ticks: a skin draws the panel from it (EZS_SIG_EFFECTOR) */
             if (fx.main || fx.point) {
-                if (start_held[0] && fx.frame >= 60)
+                if ((start_held[0] || (wide_fx && start_held[1])) && fx.frame >= 60)
                     fx.frame = 60;
                 if (fx.frame < 9999) {
                     fx.frame += entry_tick - fx_prev_tick;
@@ -5146,7 +5175,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         if (fx.main || fx.point) {
             int mf = fx.frame;
 
-            if (start_held[0] && fx.frame >= 60)
+            if ((start_held[0] || (wide_fx && start_held[1])) && fx.frame >= 60)
                 fx.frame = 60;
             /* CV2'S PANEL LOOPS. The ctor attaches the keys charts with 0 and
              * `icon.str` with 1 (../../src/panels.cpp:919), and icon.str is
@@ -5452,7 +5481,8 @@ pass_end:
     printf("  FAIL %ld, wrong keys %d", sc.counts[EZ2_J_FAIL], wrong_keys[0]);
     if (duo)
         printf("  (P2 %ld, %d)", sc2.counts[EZ2_J_FAIL], wrong_keys[1]);
-    putchar('\n');
+    printf("\n  dial %d%%, bass boost %s, treble boost %s\n", live_pct,
+           fx.bass_on ? "on" : "off", fx.treble_on ? "on" : "off");
     {
         /* In duo, player 1's book is judged against player 1's half - the
          * full total would understate both sides. */

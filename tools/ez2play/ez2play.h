@@ -768,9 +768,12 @@ extern int g_mix_style;
 extern int g_catch_overlay;
 extern int g_p2_join;
 extern int g_seat;
-/* The 1P channel a 2P one stands for while both seats are taken - see
- * core.c. Returns `ch` unchanged with one player. */
-int menu_channel(int ch);
+/* A mode one player plays across both panels - ClubMix, SpaceMix, 10RadioMix,
+ * 14RadioMix - whose menus answer to both as well. */
+int menu_wide(const char *mode_name);
+/* The 1P channel a 2P one stands for when `both` panels are in use: two
+ * seated, or menu_wide - see core.c. Else returns `ch` unchanged. */
+int menu_channel(int ch, int both);
 extern ez2_credit g_credit;
 extern int g_game_version;
 extern int g_adv_sound;

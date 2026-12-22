@@ -176,6 +176,9 @@ typedef struct ez2_lamps {
     signed char state[EZ2_LAMP_SLOTS];     /* the press tracker */
     int         blink_phase;               /* g_blinkPhase @0x37dd068 */
     int         select_phase;              /* g_37dd044, the select screen's */
+    int         fx_phase;                  /* g_37dcf24, the options' blink */
+    int         fx_flash;                  /* ticks left of the closing flash */
+    int         fx_page;                   /* the page last shown */
     int         battle_phase;              /* BattleMode's m_f38 */
     int         title_phase;               /* TitleDirector's m_step (+0x1658) */
     int         title_strobe_left;         /* TitleDirector's m_strobeLeft (+0x161c) */
@@ -264,6 +267,20 @@ void ez2_lamps_title(ez2_lamps *l, int seated, int strobe, int restart);
  * mode lights a row only for a seat with a player in it. Bumps its own phase,
  * so call it once a frame. */
 void ez2_lamps_select_blink(ez2_lamps *l, int both_banks, int p1, int p2);
+
+/* The song select's effector row - the option layer in lamps, the tail of
+ * every mode's select handler (inputClubMix @0x440af0 and its siblings; the
+ * clock is update2 @0x446540's g_37dcf24, thirty ticks dark and thirty lit).
+ *
+ *   page 0      the layer is down: effector 1 blinks - "press me" - alone
+ *   page 1, 2   effector 1 is lit; 2, 3 and 4 are lit for an option that is
+ *               set (v[1..3] not 0) and blink for one that is not
+ *   closing     all four flash three times over fifteen ticks
+ *   page -1     CV2Mix, which has no layer: the four dials v[0..3], lit when
+ *               not 0
+ *
+ * Once a tick, after ez2_lamps_select_blink. */
+void ez2_lamps_select_fx(ez2_lamps *l, int page, const int v[4]);
 
 /* BattleMode::update2 @0x41c660's intro pulse: a sixty-tick counter with the
  * per-mode player rows lit below forty and dark from forty - which is

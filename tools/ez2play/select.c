@@ -573,6 +573,29 @@ static int select_opt_press(SelectState *st, ez2_mode mode, int fx)
     return 1;
 }
 
+/* The effector row's lamps say what the options are: what each key's counter
+ * holds on the page shown (ez2_lamps_select_fx), CV2's four dials outright. */
+static void select_fx_lamps(ez2_mode mode, SelectState *st)
+{
+    int v[4] = { 0, 0, 0, 0 }, k;
+
+    if (mode == EZ2_MODE_CV2) {
+        v[0] = st->cv2_r;
+        v[1] = st->cv2_speed;
+        v[2] = st->cv2_note;
+        v[3] = st->cv2_bp;
+        ez2_lights_select_fx(-1, v);
+        return;
+    }
+    for (k = 2; k <= 4 && st->opt_page > 0; k++) {
+        const int *c = opt_counter(st, ez2_select_fx_row(mode, st->opt_page, k));
+
+        /* EZ2Catch's page one holds the last two lit whatever they say */
+        v[k - 1] = mode == EZ2_MODE_CATCH && st->opt_page == 1 && k > 2 ? 1 : c ? *c : 0;
+    }
+    ez2_lights_select_fx(st->opt_page, v);
+}
+
 void select_refresh(SelectState *st, const ez2_songdb *db,
                            const char *root, const char *mode_name,
                            const ez2_select_wheel *wheel)
@@ -2694,7 +2717,7 @@ static void select_deck(menu_scene *msc, const SelectState *st, const char *mode
 
     deck_hints_clear(&dh);
     if (!picked) {
-        for (side = 0; side < (g_p2_join ? 2 : 1); side++) {
+        for (side = 0; side < (g_p2_join || menu_wide(mode_name) ? 2 : 1); side++) {
             unsigned char *c = dh.side[side];
 
             if (cv2m) {                     /* one chart a song: the wheel and go */
@@ -3233,8 +3256,8 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         EzInputEvent ev[32];
         int nev, i;
 
-        ez2_lights_select_keys(ezInputDown(EZ_IN_KEY2), ezInputDown(EZ_IN_KEY4),
-                               ezInputDown(EZ_IN_P2_KEY2), ezInputDown(EZ_IN_P2_KEY4));
+        if (!picked && phase == 0)
+            select_fx_lamps(ez2_mode_from_name(mode_name), st);
         lights_frame(EZ2_LIGHTS_SELECT, mode_name);
         /* Phase 7 ramps the preview down with the picture:
          * `m_sndPreview->q8((f_bfdb8 - 0xff) * 10000 / 300)`. */
@@ -3738,12 +3761,12 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
 
         /* AND THE REST OF 2P'S BANK IS 1P'S, now that 2P's own panel has
          * taken what belongs to it. The wheel, the difficulty tier and the
-         * confirm all answer to either side once both seats are taken -
-         * see menu_channel (core.c) for the original's own per-bank
-         * blocks. */
-        if (g_p2_join)
-            for (i = 0; i < nev; i++)
-                ev[i].channel = menu_channel(ev[i].channel);
+         * confirm all answer to either side once both seats are taken, and
+         * for a lone player in the wide modes - see menu_channel (core.c)
+         * for the original's own per-bank blocks. */
+        for (i = 0; i < nev; i++)
+            ev[i].channel = menu_channel(ev[i].channel,
+                                         g_p2_join || menu_wide(mode_name));
 
         {
             int up_edge = 0, down_edge = 0, moved;

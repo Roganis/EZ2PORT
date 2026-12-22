@@ -6,6 +6,7 @@
 #include "lights.h"
 
 #include "../platform/platform.h"
+#include "../platform/common/ezinput.h"
 #include "../ez2/lampcfg.h"
 
 #include <stdio.h>
@@ -198,15 +199,18 @@ void ez2_lights_close(void)
 void ez2_lights_screen(int screen)   { g_screen = screen; }
 void ez2_lights_players(int p1, int p2) { g_p1 = p1; g_p2 = p2; }
 void ez2_lights_credit(int enough)   { g_credit = enough; }
-static int g_title_seated, g_title_restart, g_sel_k[4];
+static int g_title_seated, g_title_restart;
+static int g_fx_live, g_fx_page, g_fx_v[4];
 void ez2_lights_title_seated(int seated) { g_title_seated = seated; }
 /* Latched until a tick consumes it: the loop's 60 Hz gate can skip a call. */
 void ez2_lights_title_restart(void) { g_title_restart = 1; }
 /* The title's beat clock - TitleDirector's pump, rebuilt with the screen. */
 static unsigned int g_title_t0, g_title_beats;
-void ez2_lights_select_keys(int p1_k2, int p1_k4, int p2_k2, int p2_k4)
+void ez2_lights_select_fx(int page, const int v[4])
 {
-    g_sel_k[0] = p1_k2; g_sel_k[1] = p1_k4; g_sel_k[2] = p2_k2; g_sel_k[3] = p2_k4;
+    g_fx_live = 1;                       /* until the next tick consumes it */
+    g_fx_page = page;
+    memcpy(g_fx_v, v, sizeof g_fx_v);
 }
 static int g_ready_pulse, g_beat_on = -1;
 void ez2_lights_ready(int on)        { g_ready_pulse = on; }
@@ -232,7 +236,8 @@ int ez2_lights_devices(void)      { return g_devices; }
 
 /* The stage-setup routing, from MainGameDirector's own block (src/maingame.cpp
  * around 0x46dba0's caller): the shared bank always, then each player's row if
- * that seat is in the game. Teardown hands the same three functions a zero,
+ * that seat is in the game - or both rows, whoever is seated, in the four modes
+ * one player plays across both panels (update2 @0x4249e0). Teardown hands the same three functions a zero,
  * which is what every screen's exit does.
  *
  * The LIGHTING TEST page arms all three unconditionally - TestLighting's ctor
@@ -245,8 +250,8 @@ static void set_routing(int screen)
     int test = (screen == EZ2_LIGHTS_TEST);
 
     ez2_lamps_route(&g_lamps, EZ2_LAMP_ROUTE_KEY67, play || test);
-    ez2_lamps_route(&g_lamps, EZ2_LAMP_ROUTE_P1, test || (play && g_p1));
-    ez2_lamps_route(&g_lamps, EZ2_LAMP_ROUTE_P2, test || (play && g_p2));
+    ez2_lamps_route(&g_lamps, EZ2_LAMP_ROUTE_P1, test || (play && (g_p1 || g_both_banks)));
+    ez2_lamps_route(&g_lamps, EZ2_LAMP_ROUTE_P2, test || (play && (g_p2 || g_both_banks)));
 }
 
 void ez2_lights_frame(int advance)
@@ -269,13 +274,15 @@ void ez2_lights_frame(int advance)
         }
     }
 
-    /* The press trackers, from the port's polled levels. */
+    /* The press trackers, from the port's polled levels - the PHYSICAL ones: a
+     * lamp is on the panel its button is on. ezInputDown answers after the
+     * seat swap, which left a lone player on the 2P side with no key lamp. */
     for (i = 0; i < SLOT_COUNT; i++) {
         int down = 0;
 
-        if (g_slots[i].channel_a >= 0 && ezInputDown(g_slots[i].channel_a))
+        if (g_slots[i].channel_a >= 0 && ez2_input_down_raw(g_slots[i].channel_a))
             down = 1;
-        if (!down && g_slots[i].channel_b >= 0 && ezInputDown(g_slots[i].channel_b))
+        if (!down && g_slots[i].channel_b >= 0 && ez2_input_down_raw(g_slots[i].channel_b))
             down = 1;
         ez2_lamps_track(&g_lamps, g_slots[i].slot, down);
     }
@@ -294,6 +301,7 @@ void ez2_lights_frame(int advance)
         /* The play screen's neon is set only on a change; whatever the last
          * screen left on output 4 must not look like no change. */
         g_beat_on = -1;
+        g_lamps.fx_page = 0;             /* no closing flash for a layer left up */
         if (g_screen == EZ2_LIGHTS_DARK)
             ez2_lamps_set_all(&g_lamps, 0);
         g_screen_at = g_screen;
@@ -330,15 +338,19 @@ void ez2_lights_frame(int advance)
         break;
     case EZ2_LIGHTS_SELECT:
         ez2_lamps_select_blink(&g_lamps, g_both_banks, g_p1, g_p2);
-        /* and keys 2 and 4 follow their buttons for a joined seat */
-        if (g_p1) {
-            ez2_lamps_set(&g_lamps, EZ2_LAMP_P1_2, g_sel_k[0]);
-            ez2_lamps_set(&g_lamps, EZ2_LAMP_P1_4, g_sel_k[1]);
+        /* and keys 2 and 4 follow their buttons for a joined seat, in every
+         * mode but the four radio ones, whose handlers have no such block */
+        if (g_p1 && !(g_mode >= 6 && g_mode <= 9)) {
+            ez2_lamps_set(&g_lamps, EZ2_LAMP_P1_2, ez2_input_down_raw(EZ_IN_KEY2));
+            ez2_lamps_set(&g_lamps, EZ2_LAMP_P1_4, ez2_input_down_raw(EZ_IN_KEY4));
         }
-        if (g_p2) {
-            ez2_lamps_set(&g_lamps, EZ2_LAMP_P2_2, g_sel_k[2]);
-            ez2_lamps_set(&g_lamps, EZ2_LAMP_P2_4, g_sel_k[3]);
+        if (g_p2 && !(g_mode >= 6 && g_mode <= 9)) {
+            ez2_lamps_set(&g_lamps, EZ2_LAMP_P2_2, ez2_input_down_raw(EZ_IN_P2_KEY2));
+            ez2_lamps_set(&g_lamps, EZ2_LAMP_P2_4, ez2_input_down_raw(EZ_IN_P2_KEY4));
         }
+        if (g_fx_live)
+            ez2_lamps_select_fx(&g_lamps, g_fx_page, g_fx_v);
+        g_fx_live = 0;
         ez2_lamps_start(&g_lamps, g_credit, g_p1, g_p2);
         break;
     case EZ2_LIGHTS_PLAY:

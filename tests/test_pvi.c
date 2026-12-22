@@ -326,9 +326,35 @@ static void test_all_pvi(void)
           "descriptors rather than counting empty files");
 }
 
+/* THE NAMES DO NOT MATTER, THE ORDER DOES (Panel's gauge reader @0x4290e0):
+ * player two's STYLE_5KeyMix19 spells two of them its own way, and `fn` and
+ * `tt_blue` have a replaced word inside theirs. Both read as zero before. */
+static void test_misnamed(void)
+{
+    static const char text[] =
+        "[General]\nNumberOfTrack=0\n"
+        "[GrooveGauge]\nEnable=1\nCoord= 439,64\nBackBitmap=\"b.bmp\"\n"
+        "FrontCoord= 442,68\nGaugeBitmap=\"g.bmp\"\n"
+        "[Score]\nEnable=1\nCoord=1,2\nFonfnExture=\"f.bmp\"\nFontSize=3,4\n"
+        "[GrooveLight]\nEnable=1\nCoord=5,6\nSize=7,8\nBackTexture=\"l.bmp\"\n"
+        "FrontCoord=9,10\nFrontSize=11,12\nFrontt_blueexture=\"r.bmp\"\n";
+    ez2_pvi p;
+
+    ez2_pvi_parse(text, sizeof text - 1, &p);
+    check(p.gauge.back_x == 439 && p.gauge.back_y == 64 &&
+          p.gauge.gauge_x == 442 && p.gauge.gauge_y == 68 &&
+          strcmp(p.gauge.gauge, "g.bmp") == 0,
+          "a gauge whose file says Coord and FrontCoord is where it says");
+    check(strcmp(p.score.tex, "f.bmp") == 0 && p.score.font_w == 3,
+          "a score font under a mangled name is still its font");
+    check(strcmp(p.lights[0].front, "r.bmp") == 0 && p.lights[0].front_x == 9,
+          "and so is a groove light's front");
+}
+
 int main(void)
 {
     test_sample();
+    test_misnamed();
     test_twelve_styles();
     test_shipped();
     test_all_pvi();
