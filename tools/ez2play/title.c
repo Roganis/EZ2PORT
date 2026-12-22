@@ -172,9 +172,14 @@ static void channel_scene_feed(menu_scene *m, const char *mode_name,
 
         deck_hints_clear(&dh);
         if (!picked) {
-            dh.side[0][DECK_TT] = EZS_ACT_MOVE;
-            dh.side[0][DECK_KEY1] = dh.side[0][DECK_KEY1 + 2] = dh.side[0][DECK_KEY1 + 4] =
-                EZS_ACT_DECIDE;
+            int side;
+
+            for (side = 0; side < (g_p2_join || menu_wide(mode_name) ? 2 : 1); side++) {
+                unsigned char *c = dh.side[side];
+
+                c[DECK_TT] = EZS_ACT_MOVE;
+                c[DECK_KEY1] = c[DECK_KEY1 + 2] = c[DECK_KEY1 + 4] = EZS_ACT_DECIDE;
+            }
             dh.fx[3] = EZS_ACT_RANKING;
         }
         menu_scene_deck(m, &dh);
@@ -187,7 +192,9 @@ int run_channel_select(const char *root, const char *mode_name,
                               int frame_limit, const char *shot, int auto_go)
 {
     g_screen = "channel"; trace_screen();
+    lights_off();
     const char *fam = radio_family(ez2_mode_from_name(mode_name));
+    const int both = g_p2_join || menu_wide(mode_name);
     ez2_bga_clip *bgclip = 0;
     EzSound *prev = 0, *snd_move = 0, *snd_decide = 0;
     EzTexture *disc = 0, *info = 0;
@@ -315,6 +322,8 @@ int run_channel_select(const char *root, const char *mode_name,
         EzInputEvent ev[16];
         int nev, k;
 
+        /* The original's channel select IS the song select, lamps and all. */
+        lights_frame(EZ2_LIGHTS_SELECT, mode_name);
         if (picked && fade_gone(&fd, frames)) {
             *out = &courses->courses[cur];
             break;
@@ -537,9 +546,12 @@ channel_skinned:
         for (k = 0; k < nev; k++) {
             if (!ev[k].down || picked)
                 continue;
-            /* Either panel, once both seats are taken (core.c). */
-            switch (menu_channel(ev[k].channel)) {
+            /* Either panel, once both seats are taken or in the two wide
+             * radio modes (core.c). */
+            switch (menu_channel(ev[k].channel, both)) {
             case EZ_IN_SCRATCH_UP:
+                if (ezInputDown(EZ_IN_START) || ezInputDown(EZ_IN_P2_START))
+                    break;             /* the wheel waits while a START is held */
                 /* Direct, no ease - the radio handlers' own shape: a bare
                  * `f84 -= 1` with no chart reset and no angle step, unlike
                  * every other wheel in the file. Channel 0x0f steps DOWN the
@@ -549,6 +561,8 @@ channel_skinned:
                 if (snd_move) { ezSoundStop(snd_move); ezSoundPlay(snd_move, 0); }
                 break;
             case EZ_IN_SCRATCH_DOWN:
+                if (ezInputDown(EZ_IN_START) || ezInputDown(EZ_IN_P2_START))
+                    break;
                 cur = (cur + 1) % courses->count;
                 idle = 0;
                 if (snd_move) { ezSoundStop(snd_move); ezSoundPlay(snd_move, 0); }
@@ -561,6 +575,9 @@ channel_skinned:
              * 0x0c / 0x0e) == 2`, P1's keys 1/3/5 - not START, which on
              * this screen is the join (SCREEN-AUDIT.md 4.5). */
             case EZ_IN_KEY1: case EZ_IN_KEY3: case EZ_IN_KEY5:
+                if (ezInputDown(EZ_IN_EFFECT1) || ezInputDown(EZ_IN_START) ||
+                    ezInputDown(EZ_IN_P2_START))
+                    break;
                 picked = 1;
                 fade_leave(&fd, frames);
                 if (snd_decide) ezSoundPlay(snd_decide, 0);
@@ -2068,7 +2085,7 @@ mode_skinned:
              * cursor f18 is one value and all four of update2's step blocks
              * write it (core.c). Read AFTER the code pad above, which wants
              * 2P's keys under their own cab codes 18..22. */
-            switch (menu_channel(ev[k].channel)) {
+            switch (menu_channel(ev[k].channel, g_p2_join)) {
             case EZ_IN_EFFECT1:
                 /* THE PAGE CYCLE IS FX1. update2 @0x44c860 spells the chord
                    `getState(6) == 2` with neither join key (4, 1P start, and

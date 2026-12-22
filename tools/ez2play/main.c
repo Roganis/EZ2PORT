@@ -1228,6 +1228,7 @@ tables_done:
 
         run_name_entry(root, mode_arg ? mode_arg : "5KeyMix", nm, sizeof nm,
                        atol(getenv("EZ2_NAME_DEMO")), frame_limit, shot);
+        printf("name entry: %s\n", nm);
         ezPlatformShutdown();
         return 0;
     }
@@ -1407,8 +1408,9 @@ tables_done:
                 }
                 smode = mode_buf;
                 /* past the mode select nobody joins: a lone player's
-                 * credit silences the whole of the other bank */
-                ezInputSolo(g_p2_join ? EZ_SOLO_OFF : EZ_SOLO_ALL);
+                 * credit silences the whole of the other bank - unless the
+                 * mode is played on both, when its menus are too */
+                ezInputSolo(g_p2_join || menu_wide(smode) ? EZ_SOLO_OFF : EZ_SOLO_ALL);
                 if (!flow_run(root, smode, 0, 1, "mode", auto_play ? 60 : frame_limit, shot))
                     break;
 

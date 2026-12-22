@@ -14,7 +14,11 @@ drives ez2play with oracle scripts (ez2/oscript.h), every run at once:
     FAIL on keys 1, 2, 4 and 5 and on 2P's side, and hammering key 3 is not;
   * START works in free play after the test menu;
   * leaving GAME OPTION untouched changes no setting, and a change is kept;
-  * a coin counts on the song select and during a song.
+  * a coin counts on the song select and during a song;
+  * in 14-key the pedals are the speed, and the boosts with START held - 1P's
+    or 2P's - while the four effector buttons are notes and nothing else;
+  * a lone player in a mode played on both panels has both in the menus too -
+    song select, channel select, name entry - and only their own elsewhere.
 
 It needs the game (EZ2_ROOT, EZ2_EXE) and skips without it.
 """
@@ -47,15 +51,31 @@ def main():
                             "mode_hint": "ez2-5k-only", "judge_rank": 100},
                    "sound_channels": [{"name": "k.wav", "notes": notes}]}, f)
 
+    # 14-key: one note late on, on 2P's turntable - the last lane, which the
+    # left pedal used to play
+    wide = os.path.join(scratch, "src", "wide")
+    shutil.rmtree(wide, ignore_errors=True)
+    os.makedirs(wide)
+    with open(os.path.join(wide, "14key.bmson"), "w") as f:
+        json.dump({"info": {"title": "Wide", "level": 1, "init_bpm": 120, "resolution": 240,
+                            "mode_hint": "ez2-14k", "judge_rank": 100},
+                   "sound_channels": [{"name": "k.wav", "notes": [
+                       {"x": 2, "y": i * 120, "l": 0, "c": False} for i in range(8, 120)]}]}, f)
+
     def settings(name):
         return os.path.join(scratch, name, "ez2port", "settings.ini")
 
-    def run(name, script, args, conf=""):
+    def run(name, script, args, conf="", mode="", env_more={}):
         d = os.path.dirname(settings(name))
         shutil.rmtree(os.path.dirname(d), ignore_errors=True)
         os.makedirs(d)
         with open(settings(name), "w") as f:
-            f.write("[Port]\n" + conf)
+            f.write("[Port]\n" + conf + ("Themes = menus\n" if mode else ""))
+        if mode:                    # straight from the title into this mode
+            os.makedirs(os.path.join(d, "themes", "menus", "screens"))
+            with open(os.path.join(d, "themes", "menus", "screens", "flow.ini"), "w") as f:
+                f.write("[skip.warning]\nscreen = warning\n"
+                        "[skip.mode]\nscreen = mode\nmode = %s\n" % mode)
         osc = os.path.join(scratch, name, "run.osc")
         with open(osc, "w") as f:
             f.write(script)
@@ -64,6 +84,7 @@ def main():
                    SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy")
         for k in ("EZ2_FAITHFUL", "EZ2_THEME", "EZ2_ORACLE_OUT"):
             env.pop(k, None)
+        env.update(env_more)
         try:
             r = subprocess.run([ez2play, "--root", root, "--exe", exe] + args, env=env,
                                capture_output=True, text=True, errors="replace", timeout=120)
@@ -76,6 +97,13 @@ def main():
         check(False, "the test's own chart imports", out[-300:])
         return 1
 
+    out = run("import14", "", ["--songs", songs, "--import", wide])
+    if "import: done" not in out:
+        check(False, "the 14-key chart imports", out[-300:])
+        return 1
+
+    play14 = ["--songs", songs, "--select", "--mode", "SpaceMix", "--song", "wide",
+              "--frames", "800", "--speed", "300"]
     play = ["--songs", songs, "--select", "--mode", "5KeyMix", "--song", "stray",
             "--frames", "800"]
     three = lambda key: "screen play\nat 560\n" + ("press %s 4\nwait 30\n" % key) * 3
@@ -105,7 +133,33 @@ def main():
         "select": ("screen select\nat 60\ncoin\nat 90\nquit\n", play[2:5], "CreditCoins = 1\n"),
         "play": ("screen play\nat 60\ncoin\nat 90\nquit\n", play, "CreditCoins = 1\n"),
     }
-    with ThreadPoolExecutor(max_workers=7) as pool:
+    tap = lambda b: "press %s 4\nwait 12\n" % b
+    held = lambda start, b: "down %s\nwait 6\n%sup %s\nwait 6\n" % (start, b, start)
+    p14 = "screen play\nat 560\n"
+    for name, script in (
+            ("down", tap("p1pedal") * 2), ("up", tap("p2pedal") * 2),
+            ("row", "".join(tap("fx%d" % n) for n in (1, 2, 3, 4)) +
+                    held("start1", "".join(tap("fx%d" % n) for n in (1, 2, 3, 4)))),
+            ("bass", held("start1", tap("p1pedal"))), ("treble", held("start2", tap("p2pedal"))),
+            ("tens", held("start2", tap("p1k4") + tap("p2k4")))):
+        jobs["14-" + name] = (p14 + script, play14)
+    # menus: one player, seated by START on `side`, and the OTHER side's keys
+    # (a script calls the channel select "select" and the name entry "ranking")
+    def menu(side, mode):
+        other = 3 - side
+        return ("screen title\nat 120\npress start%d 6\nscreen select\nat 200\npress p%dk1 6\n"
+                "at 260\npress p%dk1 6\nat 900\nquit\n" % (side, other, other),
+                ["--select"], "CreditCoins = 0\n", mode)
+    jobs.update({
+        "menu-10": menu(1, "ClubMix"), "menu-14": menu(1, "SpaceMix"),
+        "menu-14p2": menu(2, "SpaceMix"), "menu-5": menu(1, "5KeyMix"),
+        "menu-r10": menu(1, "10RadioMix"), "menu-r14": menu(1, "14RadioMix"),
+        "menu-r5": menu(1, "5RadioMix")})
+    # the demo opens on a full name, ROGA and four spaces: rub one out, type an A
+    typed = "screen ranking\nat 300\npress p2k2 4\nwait 12\npress p2k1 4\nwait 12\npress start2 4\n"
+    for name, mode in (("name-14", "SpaceMix"), ("name-5", "5KeyMix")):
+        jobs[name] = (typed, ["--select", "--mode", mode, "--frames", "700"], "", "", {"EZ2_NAME_DEMO": "900000"})
+    with ThreadPoolExecutor(max_workers=12) as pool:
         futures = {n: pool.submit(run, n, *j) for n, j in jobs.items()}
         out = {n: f.result() for n, f in futures.items()}
 
@@ -126,6 +180,20 @@ def main():
     s = screens("start")
     check("test" in s and "mode" in s[s.index("test"):], "free play: START works after the test menu",
           " > ".join(s))
+    for name, both, what in (
+            ("menu-10", 1, "10-key: 2P's keys pick a song for a lone 1P"),
+            ("menu-14", 1, "14-key: and so they do there"),
+            ("menu-14p2", 1, "14-key: 1P's keys for a player seated at 2P"),
+            ("menu-r10", 1, "10-key radio: 2P's keys pick the channel"),
+            ("menu-r14", 1, "14-key radio: 2P's keys pick the channel"),
+            ("menu-5", 0, "5-key: the empty side's keys pick nothing"),
+            ("menu-r5", 0, "5-key radio: the empty side's keys pick nothing")):
+        s = screens(name)
+        check(("select" in s or "channel" in s) and ("play" in s) == bool(both), what, " > ".join(s))
+    entered = lambda n: "".join(re.findall(r"^name entry: (.*)$", out[n], re.M)).strip()
+    check(entered("name-14") == "ROGA   A" and entered("name-5") == "ROGA",
+          "2P's keys type a name after a 14-key song, and not after a 5-key one",
+          "%r %r" % (entered("name-14"), entered("name-5")))
     look, price = open(settings("look")).read(), open(settings("price")).read()
     check("test" in screens("look") and re.search(r"^CreditCoins\s*= 2$", look, re.M) and
           re.search(r"^AttractSound\s*= off$", look, re.M),
@@ -134,6 +202,21 @@ def main():
           not re.search(r"^AttractSound", price, re.M),
           "a price that is changed is kept, and only the price", " / ".join(
               l for l in price.splitlines() if "Coins" in l or "AttractSound" in l))
+    def panel(name):
+        m = re.search(r"^  dial (\d+)%, bass boost (\w+), treble boost (\w+)$", out["14-" + name], re.M)
+        return " ".join(m.groups()) if m else "no result"
+    for name, want, what in (
+            ("down", "250 off off", "the left pedal slows by 25 a press"),
+            ("up", "350 off off", "the right pedal speeds up by 25 a press"),
+            ("row", "300 off off", "the effector buttons are only notes, START or not"),
+            ("bass", "300 on off", "START + left pedal is the bass boost"),
+            ("treble", "300 off on", "2P's START + right pedal is the treble boost"),
+            ("tens", "320 off off", "2P's START makes key 4 of either side +10")):
+        check(panel(name) == want, "14-key: " + what, panel(name))
+    kool = re.search(r"KOOL (\d+)\s+COOL (\d+)\s+GOOD (\d+)", out["14-down"])
+    check(kool and " 112 notes" in out["14-down"] and not any(int(n) for n in kool.groups()),
+          "14-key: a pedal plays no lane", kool.group(0) if kool else "no result")
+
     check("coins: 1 on select" in out["select"], "a coin counts on the song select")
     check("coins: 1 on play" in out["play"], "and during a song")
 

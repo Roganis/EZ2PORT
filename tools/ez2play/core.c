@@ -183,12 +183,26 @@ int g_seat;
  * wherever a menu reads them. A lone player on the 2P side is already served
  * by the seat swap (ezInputSeat), so this is only ever the both-seated case.
  *
- * NOT the pedal and NOT START: the pedal is the original's OPTION button
- * (0x11 / 0x19) and each side's opens its OWN option page - the port hangs
- * 2P's on their START + KEY3 - and START is the join. */
-int menu_channel(int ch)
+ * AND A LONE PLAYER HAS BOTH PANELS IN THE FOUR WIDE MODES. ClubMix,
+ * SpaceMix, 10RadioMix and 14RadioMix (menu_wide) are played across the whole
+ * cabinet, and their handlers read both banks with no seat test: the wheel and
+ * the confirm (inputClubMix @0x440af0, inputSpaceMix @0x441540, inputRadioMix's
+ * two wide siblings), the difficulty page (m444ae0's second half), the panel
+ * skin's keys and pedals (update2 @0x446540) and the name entry (m45aaf0
+ * @0x45aaf0). `both` says which case this is.
+ *
+ * The pedal steps the panel skin from either side. NOT START: on the mode
+ * select it is the join, and everywhere else each screen reads both. */
+int menu_wide(const char *mode_name)
 {
-    if (!g_p2_join)
+    int mi = mode_name ? game_mode_index(mode_name) : -1;
+
+    return mi == 4 || mi == 5 || mi == 8 || mi == 9;
+}
+
+int menu_channel(int ch, int both)
+{
+    if (!both)
         return ch;
     switch (ch) {
     case EZ_IN_P2_KEY1: return EZ_IN_KEY1;
@@ -198,6 +212,7 @@ int menu_channel(int ch)
     case EZ_IN_P2_KEY5: return EZ_IN_KEY5;
     case EZ_IN_P2_SCRATCH_UP:   return EZ_IN_SCRATCH_UP;
     case EZ_IN_P2_SCRATCH_DOWN: return EZ_IN_SCRATCH_DOWN;
+    case EZ_IN_P2_PEDAL:        return EZ_IN_PEDAL;
     default: return ch;
     }
 }
@@ -275,7 +290,7 @@ void lights_frame(int shape, const char *mode_name)
     }
 
     ez2_lights_screen(shape);
-    ez2_lights_mode(mi, mi == 4 || mi == 5 || mi == 8 || mi == 9);
+    ez2_lights_mode(mi, menu_wide(mode_name));
     if (shape == EZ2_LIGHTS_TITLE && g_title_seats >= 0)
         ez2_lights_players(g_title_seats & 1, (g_title_seats >> 1) & 1);
     else

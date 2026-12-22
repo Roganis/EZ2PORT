@@ -407,6 +407,7 @@ int run_name_entry(const char *root, const char *mode_name,
                           int frame_limit, const char *shot)
 {
     int scene_drew = 0;
+    const int wide = menu_wide(mode_name);   /* both panels write (core.c) */
     g_screen = "name"; trace_screen();
     g_spec = screen_spec_reload(g_spec, "ranking.ini");
     /* A theme's scene, as on the ranking board: the movie carries the words
@@ -708,10 +709,13 @@ int run_name_entry(const char *root, const char *mode_name,
                  * white key types it, a blue one rubs one out, START takes
                  * the name - once the entry is up and until it leaves */
                 DeckHints dh;
-                unsigned char *c = dh.side[0];
+                int side;
 
                 deck_hints_clear(&dh);
-                if (entry_fl >= RANK_FADE_IN && fd.leave_at < 0) {
+                for (side = 0; side < (wide ? 2 : 1) && entry_fl >= RANK_FADE_IN &&
+                               fd.leave_at < 0; side++) {
+                    unsigned char *c = dh.side[side];
+
                     c[DECK_TT] = EZS_ACT_MOVE;
                     c[DECK_KEY1] = c[DECK_KEY1 + 2] = c[DECK_KEY1 + 4] = EZS_ACT_LETTER;
                     c[DECK_KEY1 + 1] = c[DECK_KEY1 + 3] = EZS_ACT_DELETE;
@@ -914,13 +918,13 @@ entry_skinned:
 
             if (!ev[k].down || fd.leave_at >= 0)
                 continue;
-            switch (ev[k].channel) {
+            switch (menu_channel(ev[k].channel, wide)) {
             case EZ_IN_SCRATCH_UP:
             case EZ_IN_SCRATCH_DOWN:
                 /* The wheel steps; with eight typed it is CLAMPED to the
                  * END/DEL pair, exactly as the stepper's pos==8 arm keeps
                  * `n > 0x2f && n <= 0x31`. */
-                ci = wi + ((ev[k].channel == EZ_IN_SCRATCH_UP) ? -1 : 1);
+                ci = wi + ((menu_channel(ev[k].channel, wide) == EZ_IN_SCRATCH_UP) ? -1 : 1);
                 if (pos >= 8) {
                     if (ci >= 48 && ci <= 49)
                         wi = ci;
@@ -982,6 +986,10 @@ entry_skinned:
                     if (sfx_move) { ezSoundStop(sfx_move); ezSoundPlay(sfx_move, 0); }
                 }
                 break;
+            case EZ_IN_P2_START:
+                if (!wide)
+                    break;
+                /* fall through */
             case EZ_IN_START:
                 done = 1;
                 if (sfx_ok) ezSoundPlay(sfx_ok, 0);

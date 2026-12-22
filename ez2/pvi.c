@@ -194,6 +194,35 @@ static int section_of(const char *name, int *index)
     return S_SKIP;
 }
 
+/* THE ORIGINAL NEVER READS A KEY'S NAME. Its section readers (the groove
+ * gauge's @0x4290e0, the groove light's, the digit fonts') take the next VALUE
+ * in turn, so a file that calls one something else still draws. Thirty of
+ * player two's do - `Coord` and `FrontCoord` where player one's say BackCoord
+ * and GaugeCoord - and the `fn` and `tt_blue` skins carry a search-and-replace
+ * through the middle of a word (FonfnExture, FrontT_BLUEexture). A name the
+ * section does not have is therefore taken as the one that belongs at its
+ * place, `nth` counting the section's lines from 0. */
+static const char *key_at(int sec, int nth, const char *k)
+{
+    static const char *const gauge[] = { "Enable", "BackCoord", "BackBitmap",
+        "GaugeCoord", "GaugeBitmap", 0 };
+    static const char *const light[] = { "Enable", "Coord", "Size", "BackTexture",
+        "FrontCoord", "FrontSize", "FrontTexture", "BackCoord", "BackSize",
+        "BackBitmap", 0 };
+    static const char *const font[] = { "Enable", "Coord", "FontTexture",
+        "FontSize", "FontPitch", "Format", "AlphaFunc", 0 };
+    const char *const *names = sec == S_GAUGE ? gauge : sec == S_LIGHT ? light
+                             : sec == S_SCORE || sec == S_MAXCOMBO ? font : 0;
+    int i, places = sec == S_GAUGE ? 5 : 7;
+
+    if (!names)
+        return k;
+    for (i = 0; names[i]; i++)
+        if (ci_eq(k, names[i]))
+            return k;
+    return nth < places ? names[nth] : k;
+}
+
 static void apply(ez2_pvi *o, int sec, int idx, const char *k, const char *v)
 {
     switch (sec) {
@@ -354,7 +383,7 @@ static void mark_present(ez2_pvi *o, int sec, int idx)
 int ez2_pvi_parse(const char *text, size_t n, ez2_pvi *out)
 {
     size_t i = 0;
-    int sec = S_NONE, idx = 0, seen_general = 0;
+    int sec = S_NONE, idx = 0, seen_general = 0, nth = 0;
     char block[64] = "";
 
     if (out == 0)
@@ -405,6 +434,7 @@ int ez2_pvi_parse(const char *text, size_t n, ez2_pvi *out)
                 seen_general = 1;
             mark_present(out, sec, idx);
             block[0] = 0;
+            nth = 0;
             continue;
         }
         if (line[0] == '}') {
@@ -428,7 +458,8 @@ int ez2_pvi_parse(const char *text, size_t n, ez2_pvi *out)
             snprintf(qual, sizeof qual, "%s.%s", block, line);
             apply(out, sec, idx, qual, p);
         } else {
-            apply(out, sec, idx, line, p);
+            apply(out, sec, idx, key_at(sec, nth, line), p);
+            nth++;
         }
     }
     return seen_general;

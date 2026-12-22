@@ -369,6 +369,40 @@ void ez2_lamps_select_blink(ez2_lamps *l, int both_banks, int p1, int p2)
     }
 }
 
+void ez2_lamps_select_fx(ez2_lamps *l, int page, const int v[4])
+{
+    int i, lit;
+
+    if (!l)
+        return;
+    if (page < 0) {
+        for (i = 0; i < 4; i++)
+            ez2_lamps_set(l, EZ2_LAMP_EFFECT1 + i, v[i] != 0);
+        return;
+    }
+    if (page == 0 && l->fx_page > 0)
+        l->fx_flash = 15;
+    else if (page > 0)
+        l->fx_flash = 0;
+    l->fx_page = page;
+
+    if (l->fx_flash > 0) {
+        lit = (15 - l->fx_flash) / 3 % 2 == 0;
+        for (i = 0; i < 4; i++)
+            ez2_lamps_set(l, EZ2_LAMP_EFFECT1 + i, lit);
+        if (--l->fx_flash == 0) {
+            l->fx_phase = 0;
+            l->select_phase = 30;
+        }
+        return;
+    }
+    lit = l->fx_phase >= 30;
+    l->fx_phase = (l->fx_phase + 1) % 60;
+    ez2_lamps_set(l, EZ2_LAMP_EFFECT1, page > 0 || lit);
+    for (i = 1; i < 4; i++)
+        ez2_lamps_set(l, EZ2_LAMP_EFFECT1 + i, page > 0 && (lit || v[i] != 0));
+}
+
 void ez2_lamps_title(ez2_lamps *l, int seated, int strobe, int restart)
 {
     static const int keys[12] = {
