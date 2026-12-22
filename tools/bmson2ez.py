@@ -217,8 +217,44 @@ def detect_hint(info, path):
     return None, None
 
 
+TIERS = ("NM", "HD", "SHD", "EX")
+TIER_WORDS = (("leggendaria", "EX"), ("insane", "EX"), ("another", "SHD"),
+              ("hyper", "HD"), ("hard", "HD"), ("normal", "NM"))
+
+
+def plan_tiers(folder, files):
+    """{file: tier} - one chart per difficulty of a mode, ez2/bmson.c's
+    plan_tiers restated: the game's own tags first, then BMS's names, then the
+    lowest place free, easiest level first. A file with no place left gets
+    None. Every untagged chart used to be NM, written over one another."""
+    want = []
+    for f in files:
+        path = os.path.join(folder, f)
+        try:
+            with open(path, encoding="utf-8-sig") as h:
+                info = json.load(h).get("info", {})
+        except (OSError, ValueError):
+            continue                    # convert_chart reports it
+        hint = detect_hint(info, path)[0]
+        if hint is None:
+            continue
+        text = (f + " " + str(info.get("chart_name") or "")).lower()
+        word = next((t for w, t in TIER_WORDS if w in text), None)
+        want.append((f, MODES[hint][0], detect_tier(info, path), word, int(info.get("level") or 0)))
+    plan, used = {}, set()
+    for pick in (2, 3):
+        for w in want:
+            if w[0] not in plan and w[pick] and (w[1], w[pick]) not in used:
+                plan[w[0]] = w[pick]
+                used.add((w[1], w[pick]))
+    for w in sorted((w for w in want if w[0] not in plan), key=lambda w: w[4]):
+        plan[w[0]] = next((t for t in TIERS if (w[1], t) not in used), None)
+        used.add((w[1], plan[w[0]]))
+    return plan
+
+
 def detect_tier(info, path):
-    """NM / HD / SHD / EX from the file name or chart_name; NM by default."""
+    """NM / HD / SHD / EX from the file name or chart_name, or None."""
     text = (os.path.basename(path) + " " + str(info.get("chart_name") or "")).lower()
     for tier, pat in (("SHD", r"(^|[^a-z])s\.?hd([^a-z]|$)"),
                       ("HD", r"(^|[^a-z])hd([^a-z]|$)"),
@@ -226,7 +262,7 @@ def detect_tier(info, path):
                       ("NM", r"(^|[^a-z])nm([^a-z]|$)")):
         if re.search(pat, text):
             return tier
-    return "NM"
+    return None
 
 
 def lane_map_for(hint, info):
@@ -892,7 +928,7 @@ class Report(object):
 
 # ---- one chart ------------------------------------------------------------------
 
-def convert_chart(path, root, key, out_dir, bank, report, judge_scale):
+def convert_chart(path, root, key, out_dir, bank, report, judge_scale, tier):
     with open(path, "r", encoding="utf-8-sig") as f:
         d = json.load(f)
     info = d.get("info", {})
@@ -902,7 +938,10 @@ def convert_chart(path, root, key, out_dir, bank, report, judge_scale):
                     % (os.path.basename(path), info.get("mode_hint")))
         return None
     mode_name, folder = MODES[hint]
-    tier = detect_tier(info, path)
+    if tier is None:
+        report.warn("%s: %s already has its four difficulties - not converted"
+                    % (os.path.basename(path), mode_name))
+        return None
     slot_to_track = load_gds_tracks(root, folder)
     x_to_slot, numbering = lane_map_for(hint, info)
     report.say("  %s -> %s %s (%s, %s lanes)" % (os.path.basename(path), mode_name, tier, how, numbering))
@@ -1213,31 +1252,48 @@ def convert_song(folder, args, report):
         report.warn("key %r collides with a shipped song folder; pass --key" % key)
         if not args.force:
             return
-    out_dir = os.path.join(args.out, key)
+    final = os.path.join(args.out, key)
+    if os.path.isdir(final) and not args.force:
+        report.warn("%s exists; --force replaces it" % final)
+        return
+    # A PACKAGE MAY BE A SYMLINK INTO THE CONFIG DIRECTORY, which is the
+    # arrangement BM3-BGA.md section 9 describes: what it points at is what
+    # is replaced, and the link stays where the game found it.
+    real = os.path.realpath(final)
+    if real == os.path.realpath(folder):
+        report.warn("%s is the song itself; pass another --out or --key" % final)
+        return
+    # CONVERTED BESIDE THE OLD ONE, which goes only once the new one is whole:
+    # --force used to delete it first, and a conversion that then failed left
+    # nothing.
+    out_dir = real + ".new"
     if os.path.isdir(out_dir):
-        if not args.force:
-            report.warn("%s exists; --force replaces it" % out_dir)
-            return
-        # A PACKAGE MAY BE A SYMLINK INTO THE CONFIG DIRECTORY, which is the
-        # arrangement BM3-BGA.md section 9 describes, and shutil.rmtree refuses
-        # one outright ("Cannot call rmtree on a symbolic link"). Empty the
-        # thing it points at and leave the link where the game found it.
-        shutil.rmtree(os.path.realpath(out_dir))
-        if os.path.islink(out_dir):
-            os.makedirs(os.path.realpath(out_dir))
-    if not os.path.isdir(out_dir):
-        os.makedirs(out_dir)
-    report.say("%s -> %s" % (folder, out_dir))
+        shutil.rmtree(out_dir)          # an interrupted run's
+    os.makedirs(out_dir)
+    try:
+        if convert_into(folder, files, key, out_dir, args, report, final):
+            if os.path.isdir(real):
+                shutil.rmtree(real)
+            os.rename(out_dir, real)
+    finally:
+        if os.path.isdir(out_dir):
+            shutil.rmtree(out_dir)
+
+
+def convert_into(folder, files, key, out_dir, args, report, final):
+    """The package, written into out_dir; False when no chart converted."""
+    report.say("%s -> %s" % (folder, final))
 
     bank = AudioBank(folder, out_dir, report)
     charts = []
+    tiers = plan_tiers(folder, files)
     for f in files:
         c = convert_chart(os.path.join(folder, f), args.root, key, out_dir, bank, report,
-                          args.judge_scale)
+                          args.judge_scale, tiers.get(f))
         if c:
             charts.append(c)
     if not charts:
-        return
+        return False
     info = charts[0]["info"]
     made = make_art(folder, info, out_dir, report)
     prev = make_preview(charts, bank, out_dir, folder, info, report)
@@ -1280,6 +1336,7 @@ def convert_song(folder, args, report):
             f.write("\n[Bga]\nFile = %s\nStartMs = %d\n" % bga_line)
     n_ssf = len([e for e in os.listdir(out_dir) if e.endswith(".ssf")])
     report.say("  wrote %d chart(s), %d .ssf, song.ini" % (len(charts), n_ssf))
+    return True
 
 
 # ---- the self-test --------------------------------------------------------------

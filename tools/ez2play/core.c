@@ -573,6 +573,7 @@ int menu_events(EzInputEvent *ev, int cap, int limit, int thresh)
             }
         }
     }
+    credit_pump(ev, n);
     return n;
 }
 #define TT_SONG_SELECT   10, 10
@@ -761,10 +762,12 @@ void credit_plate_draw(const char *root)
 
 /* serviceCoins @0x418760 runs in the engine tick on every screen: the coin
  * input and SERVICE bump the counter, and ShowCredit::update2 @0x44fb40
- * turns the bump into coin0/coin1. Screens call this on their events. */
+ * turns the bump into coin0/coin1. menu_events calls it for every menu
+ * screen and the play loop for itself, so no screen can forget to: a coin
+ * dropped on the song select used to vanish. */
 void credit_pump(const EzInputEvent *ev, int nev)
 {
-    int k, snd;
+    int k, snd, was = g_credit.have;
 
     for (k = 0; k < nev; k++) {
         if (!ev[k].down)
@@ -774,6 +777,8 @@ void credit_pump(const EzInputEvent *ev, int nev)
         else if (ev[k].channel == EZ_IN_SERVICE)
             ez2_credit_service(&g_credit);
     }
+    if (g_credit.have != was && getenv("EZ2_TRACE_SCREENS"))
+        printf("coins: %d on %s\n", g_credit.have, g_screen ? g_screen : "?");
     snd = ez2_credit_tick(&g_credit);
     if (snd == 1 && g_plate.coin0) {
         ezSoundStop(g_plate.coin0);

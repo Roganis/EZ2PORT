@@ -1017,7 +1017,6 @@ title_skinned:
         frames++;
 
         nev = menu_events(ev, 32, TT_NONE);
-        credit_pump(ev, nev);
         /* A coin landed (g_coinInserted): Common\Coin.str restarts over the
          * prompt in coin mode (`m_1638 == 0`), and a silent title starts
          * its song (update2's `have != 0` arm). */
@@ -1997,7 +1996,6 @@ mode_skinned:
         }
 
         nev = menu_events(ev, 32, TT_MODE_SELECT);
-        credit_pump(ev, nev);
         for (k = 0; k < nev; k++) {
             if (!ev[k].down || go)
                 continue;

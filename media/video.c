@@ -4,18 +4,146 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "video.h"
+#include "../ez2/thread.h"
 
 #include <libavcodec/avcodec.h>
 #include "mpath.h"
 #include <libavformat/avformat.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/pixdesc.h>
+#include <libavutil/time.h>
 #include <libswscale/swscale.h>
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+/* A FILE ON ITS WAY INTO MEMORY. The thread appends; the demuxer reads what
+ * is in and waits for what is not - which only happens when the picture has
+ * caught up with the disk. */
+typedef struct {
+    ez2_thread th;
+    ez2_mutex  mu;
+    FILE      *f;
+    unsigned char *data;
+    int64_t    size;
+    int64_t    have;            /* under mu */
+    int        done, stop;      /* under mu */
+    int64_t    pos;             /* the demuxer's, its thread only */
+} Ahead;
+
+#define AHEAD_CHUNK (256 * 1024)
+#define AHEAD_MAX   ((int64_t)512 * 1024 * 1024)
+
+static int ahead_run(void *arg)
+{
+    Ahead *a = (Ahead *)arg;
+    int64_t at = 0;
+    int go = 1;
+
+    while (go) {
+        size_t want = a->size - at < AHEAD_CHUNK ? (size_t)(a->size - at)
+                                                 : (size_t)AHEAD_CHUNK;
+        size_t got = want ? fread(a->data + at, 1, want, a->f) : 0;
+
+        at += (int64_t)got;
+        ez2_mutex_lock(&a->mu);
+        a->have = at;
+        if (got < want || at >= a->size)
+            a->done = 1;
+        go = !a->done && !a->stop;
+        ez2_mutex_unlock(&a->mu);
+    }
+    return 0;
+}
+
+static int ahead_read(void *opaque, uint8_t *buf, int n)
+{
+    Ahead *a = (Ahead *)opaque;
+
+    for (;;) {
+        int64_t have;
+        int done;
+
+        ez2_mutex_lock(&a->mu);
+        have = a->have;
+        done = a->done;
+        ez2_mutex_unlock(&a->mu);
+        if (have > a->pos) {
+            if (n > have - a->pos)
+                n = (int)(have - a->pos);
+            memcpy(buf, a->data + a->pos, (size_t)n);
+            a->pos += n;
+            return n;
+        }
+        if (done)
+            return AVERROR_EOF;
+        av_usleep(500);
+    }
+}
+
+static int64_t ahead_seek(void *opaque, int64_t off, int whence)
+{
+    Ahead *a = (Ahead *)opaque;
+
+    whence &= ~AVSEEK_FORCE;
+    if (whence == AVSEEK_SIZE)
+        return a->size;
+    if (whence == SEEK_CUR)
+        off += a->pos;
+    else if (whence == SEEK_END)
+        off += a->size;
+    else if (whence != SEEK_SET)
+        return AVERROR(EINVAL);
+    if (off < 0)
+        return AVERROR(EINVAL);
+    a->pos = off;
+    return off;
+}
+
+static void ahead_close(Ahead *a)
+{
+    if (a == 0)
+        return;
+    ez2_mutex_lock(&a->mu);
+    a->stop = 1;
+    ez2_mutex_unlock(&a->mu);
+    ez2_thread_join(&a->th);
+    ez2_mutex_free(&a->mu);
+    fclose(a->f);
+    free(a->data);
+    free(a);
+}
+
+static Ahead *ahead_open(const char *path)
+{
+    Ahead *a = (Ahead *)calloc(1, sizeof *a);
+    long size = -1;
+
+    if (a == 0)
+        return 0;
+    a->f = fopen(path, "rb");
+    if (a->f && fseek(a->f, 0, SEEK_END) == 0)
+        size = ftell(a->f);
+    if (size > 0 && size <= AHEAD_MAX && fseek(a->f, 0, SEEK_SET) == 0) {
+        a->size = size;
+        a->data = (unsigned char *)malloc((size_t)size);
+        if (a->data && ez2_mutex_init(&a->mu) == 0) {
+            if (ez2_thread_start(&a->th, ahead_run, a) == 0)
+                return a;
+            ez2_mutex_free(&a->mu);
+        }
+    }
+    if (a->f)
+        fclose(a->f);
+    free(a->data);
+    free(a);
+    return 0;
+}
+
 struct ez2_video {
+    Ahead       *ahead;         /* 0: ffmpeg reads the file itself */
+    AVIOContext *io;            /* over `ahead` */
     AVFormatContext *fmt;
     AVCodecContext  *dec;
     struct SwsContext *sws;
@@ -52,19 +180,22 @@ void ez2_video_close(ez2_video *v)
     if (v->pkt)   av_packet_free(&v->pkt);
     if (v->dec)   avcodec_free_context(&v->dec);
     if (v->fmt)   avformat_close_input(&v->fmt);
+    if (v->io) {
+        av_freep(&v->io->buffer);
+        avio_context_free(&v->io);
+    }
+    ahead_close(v->ahead);
     free(v->rgba);
     free(v);
 }
 
-int ez2_video_open(const char *path, ez2_video **out)
+static int video_open(const char *path, Ahead *ahead, ez2_video **out)
 {
     char upath[2048];
     ez2_video *v;
     const AVCodec *codec;
     int rc;
 
-    if (path == 0 || out == 0)
-        return EZ2_VIDEO_ERR_ARG;
     *out = 0;
 
     /* The WMV decoders chat at INFO level ("Extra data: 8 bits left") on files
@@ -72,10 +203,29 @@ int ez2_video_open(const char *path, ez2_video **out)
     av_log_set_level(AV_LOG_ERROR);
 
     v = (ez2_video *)calloc(1, sizeof *v);
-    if (v == 0)
+    if (v == 0) {
+        ahead_close(ahead);
         return EZ2_VIDEO_ERR_MEM;
+    }
+    v->ahead    = ahead;
     v->stream   = -1;
     v->cur_time = -1.0;
+    if (ahead) {
+        unsigned char *buf = (unsigned char *)av_malloc(32768);
+
+        if (buf)
+            v->io = avio_alloc_context(buf, 32768, 0, ahead, ahead_read, 0,
+                                       ahead_seek);
+        if (v->io == 0)
+            av_free(buf);
+        else
+            v->fmt = avformat_alloc_context();
+        if (v->fmt == 0) {
+            ez2_video_close(v);
+            return EZ2_VIDEO_ERR_MEM;
+        }
+        v->fmt->pb = v->io;
+    }
 
     if (avformat_open_input(&v->fmt, ez2_media_path(path, upath, sizeof upath), 0, 0) < 0) {
         ez2_video_close(v);
@@ -143,6 +293,25 @@ int ez2_video_open(const char *path, ez2_video **out)
 
     *out = v;
     return EZ2_VIDEO_OK;
+}
+
+int ez2_video_open(const char *path, ez2_video **out)
+{
+    if (path == 0 || out == 0)
+        return EZ2_VIDEO_ERR_ARG;
+    return video_open(path, 0, out);
+}
+
+int ez2_video_open_ahead(const char *path, ez2_video **out)
+{
+    Ahead *a;
+
+    if (path == 0 || out == 0)
+        return EZ2_VIDEO_ERR_ARG;
+    a = ahead_open(path);
+    if (a && video_open(path, a, out) == EZ2_VIDEO_OK)
+        return EZ2_VIDEO_OK;
+    return video_open(path, 0, out);
 }
 
 int ez2_video_width(const ez2_video *v)  { return v ? v->width  : 0; }

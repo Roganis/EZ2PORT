@@ -447,6 +447,10 @@ static int scene_open(const char *idx_path, ez2_bm3_scene **out, int all)
             return 0;
         }
     }
+    /* Now, with the rest of the load: left to the first draw that wants one,
+     * it decoded every page again in one frame of play - 8 to 24 ms. */
+    if (all)
+        build_straddling_cells(s);
     s->bar_seconds = 2.0;
     s->ox = 0.0f; s->oy = 0.0f; s->scale = 1.0f;
     s->frame = -1;

@@ -607,9 +607,10 @@ static int test_menu(const char *root, const char *exe,
      * EZ2AC.ini and re-encrypts it; the port never writes the game's own
      * file (ez2/portcfg.h), so the commit lands in the running counters
      * only - said here rather than hidden. Opens on its EXIT row. */
-    static const char *const kCoins[] = { "FREE PLAY", "1 COIN", "4 COINS",
-                                          "5 COINS" };
     static const int kCoinRaw[4] = { 0, 1, 4, 5 };
+    const char *kCoins[5] = { "FREE PLAY", "1 COIN", "4 COINS", "5 COINS", 0 };
+    char coin_other[24];
+    int coin_rows = 4, coin_shown = 0, sound_shown;
     ez2_menu game, sound, book;
     /* SOUND TEST - TestSound @0x477000 / onMenu @0x476950: rows 0..4 play
      * SoundTest_Bass + SoundTest_Treble looped at volume -10000 / +10000 /
@@ -629,13 +630,22 @@ static int test_menu(const char *root, const char *exe,
     char bk[4][40];
 
     ez2_menu_init(&game, "GAME OPTION");
-    ez2_menu_entry(&game, 0, "COIN(S) PER CREDIT", kCoins, 4);
+    /* A PRICE THE FOUR DO NOT NAME gets a fifth choice of its own: the page
+     * showed two coins as FREE PLAY, and leaving it made that true. */
+    for (coin_shown = 0; coin_shown < 4; coin_shown++)
+        if (kCoinRaw[coin_shown] == g_credit.need)
+            break;
+    if (coin_shown == 4) {
+        snprintf(coin_other, sizeof coin_other, "%d COINS", g_credit.need);
+        kCoins[4] = coin_other;
+        coin_rows = 5;
+    }
+    ez2_menu_entry(&game, 0, "COIN(S) PER CREDIT", kCoins, coin_rows);
     ez2_menu_entry(&game, 1, "ATTRACT SOUND", kOnOff, 2);
     ez2_menu_entry(&game, 2, "RESET", 0, 0);
     ez2_menu_entry(&game, 3, "EXIT", 0, 0);
-    game.rows[0].value = g_credit.need == 1 ? 1 : g_credit.need == 4 ? 2
-                       : g_credit.need == 5 ? 3 : 0;
-    game.rows[1].value = g_adv_sound ? 1 : 0;
+    game.rows[0].value = coin_shown;
+    game.rows[1].value = sound_shown = g_adv_sound ? 1 : 0;
     ez2_menu_init(&sound, "SOUND TEST");
     ez2_menu_entry(&sound, 0, "TONE  LOW",          0, 0);
     ez2_menu_entry(&sound, 1, "TONE  HIGH",         0, 0);
@@ -917,8 +927,11 @@ static int test_menu(const char *root, const char *exe,
                         game.rows[0].value = 2;
                         game.rows[1].value = 0;
                     } else if (cur->index == 3) {
-                        g_credit.need = kCoinRaw[game.rows[0].value & 3];
-                        g_adv_sound = game.rows[1].value ? 1 : 0;
+                        int coins_set = game.rows[0].value != coin_shown;
+                        int sound_set = game.rows[1].value != sound_shown;
+
+                        /* ONLY WHAT WAS CHANGED: looking at the page and
+                         * leaving it must not pin the operator ini's price. */
                         /* AND IT IS KEPT. The original re-encrypts its
                          * EZ2AC.ini here; the port writes its own
                          * settings.ini (ez2/portcfg.h) and reads it back
@@ -926,9 +939,20 @@ static int test_menu(const char *root, const char *exe,
                          * page used to land in the running counters only,
                          * so the attract sound came back on the next boot
                          * (the owner, cabinet 2026-09-12). */
-                        g_cfg.adv_sound = g_cfg_saved.adv_sound = g_adv_sound;
-                        g_cfg.coins = g_cfg_saved.coins = g_credit.need;
-                        if (g_cfg_path[0])
+                        if (coins_set) {
+                            coin_shown = game.rows[0].value;
+                            if (coin_shown < 4)
+                                g_credit.need = kCoinRaw[coin_shown];
+                            else
+                                g_credit.need = atoi(coin_other);
+                            g_cfg.coins = g_cfg_saved.coins = g_credit.need;
+                        }
+                        if (sound_set) {
+                            sound_shown = game.rows[1].value;
+                            g_adv_sound = sound_shown ? 1 : 0;
+                            g_cfg.adv_sound = g_cfg_saved.adv_sound = g_adv_sound;
+                        }
+                        if ((coins_set || sound_set) && g_cfg_path[0])
                             ez2_portcfg_save(g_cfg_path, &g_cfg_saved);
                         cur = &top;
                         page = 0;
@@ -962,4 +986,19 @@ static int test_menu(const char *root, const char *exe,
     if (tone_treble) { ezSoundStop(tone_treble); ezSoundFree(tone_treble); }
     (void)page;
     return 1;
+}
+
+/* The test menu as the game enters it: no coin counts inside, and free play
+ * comes back with START alive (ez2_credit_seed_free_play) - the menu empties
+ * the counter, and START was dead after it until SERVICE was pressed. */
+int visit_test_menu(const char *root, const char *exe, int frame_limit,
+                    const char *shot)
+{
+    int ok;
+
+    ez2_credit_enter_test(&g_credit);
+    ok = run_test_menu(root, exe, 0, frame_limit, shot);
+    ez2_credit_leave_test(&g_credit);
+    ez2_credit_seed_free_play(&g_credit);
+    return ok;
 }

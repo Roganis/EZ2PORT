@@ -97,6 +97,14 @@ mashing." The port now parses `[JudgmentLink]` (ez2/gds.c) and applies the
 rule at the press (play.c). Try Bedlam again; the hard/expert question
 below still stands on its own.
 
+**CORRECTED 2026-12-22: until now it only half worked.** The press was looked
+up by its place in the panel (0, 1, 2...) in groups that hold chart tracks
+(3..7), so keys 1 and 2 were still free and a second press on keys 3-5 could
+FAIL against its own note; 2P's side had no rule at all. It now looks up the
+chart's track, for both sides, and tests/test_rules.py plays it. Expect
+5KeyMix, and every other mode with a [JudgmentLink], to be STRICTER than
+the last build you tried.
+
 ONE CONCRETE GAP FOUND. There is a player-toggleable HARD/EXPERT option in
 the original - `g_1b2e89c`, set on the mode-select's second page and by a
 song-select toggle (keysrank.cpp:61, songselecttoggle.cpp:43) - that DOUBLES

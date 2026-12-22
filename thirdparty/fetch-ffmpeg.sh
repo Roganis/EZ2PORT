@@ -59,6 +59,21 @@ PARSERS=vc1,mpeg4video,h264,vp8,vp9,vorbis,flac,mpegaudio,png,mjpeg,bmp
 SIG="ffmpeg-$VER zlib-$ZVER demuxers=$DEMUXERS decoders=$DECODERS parsers=$PARSERS"
 if [ -f "$PREFIX/lib/libavcodec.a" ] && [ -f "$PREFIX/.components" ] &&
    [ "$(cat "$PREFIX/.components")" = "$SIG" ]; then
+    # AND WHERE IT IS: the .pc files carry the folder it was built in, and a
+    # tree that has moved since gives a fresh configure a path to nowhere
+    # while this script said all was well. The libraries do not mind.
+    for pc in "$PREFIX"/lib/pkgconfig/*.pc; do
+        old=$(sed -n 's/^prefix=//p' "$pc")
+        [ -z "$old" ] || [ "$old" = "$PREFIX" ] && continue
+        awk -v old="$old" -v new="$PREFIX" '{
+            out = ""
+            while ((i = index($0, old)) > 0) {
+                out = out substr($0, 1, i - 1) new
+                $0 = substr($0, i + length(old))
+            }
+            print out $0 }' "$pc" > "$pc.tmp" && mv "$pc.tmp" "$pc"
+        echo "moved: $(basename "$pc") now names $PREFIX"
+    done
     echo "the minimal ffmpeg is already built"
     exit 0
 fi

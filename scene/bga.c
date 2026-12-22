@@ -66,6 +66,8 @@ typedef struct {
 typedef struct {
     char      *path;                /* 0 = empty slot */
     EzTexture *tex;                 /* 0 = asked for and not there */
+    int        alias;               /* `path` is a name as a clip spells it
+                                     * (cell_key), `tex` another slot's */
 } SharedTex;
 
 typedef struct {
@@ -161,9 +163,9 @@ static int open_video(const char *path, ez2_video **v)
     char hd[1024];
 
     if (ezPathHdVideo(path, hd, (int)sizeof hd) &&
-        ez2_video_open(hd, v) == EZ2_VIDEO_OK)
+        ez2_video_open_ahead(hd, v) == EZ2_VIDEO_OK)
         return EZ2_VIDEO_OK;
-    return ez2_video_open(path, v);
+    return ez2_video_open_ahead(path, v);
 }
 
 const char *ez2_bga_video_source(const char *path, char *buf, int bufSize)
@@ -257,13 +259,11 @@ static unsigned path_hash(const char *p)
     return h;
 }
 
-/* The texture for `path`, loaded the first time it is asked for (a failed
- * load is remembered too). `made` = 1 when this call loaded it. */
-static EzTexture *table_get(TexTable *t, const char *path, int *made)
+/* The slot `path` has or would go in; 0 when there is no memory for one. */
+static SharedTex *table_slot(TexTable *t, const char *path)
 {
     unsigned i;
 
-    *made = 0;
     if (t->count * 10 >= t->cap * 7) {
         int cap = t->cap ? t->cap * 2 : 256, k;
         SharedTex *grown = (SharedTex *)calloc((size_t)cap, sizeof *grown);
@@ -285,17 +285,59 @@ static EzTexture *table_get(TexTable *t, const char *path, int *made)
     i = path_hash(path) & (unsigned)(t->cap - 1);
     while (t->slot[i].path) {
         if (strcmp(t->slot[i].path, path) == 0)
-            return t->slot[i].tex;
+            break;
         i = (i + 1) & (unsigned)(t->cap - 1);
     }
-    t->slot[i].path = (char *)malloc(strlen(path) + 1);
-    if (!t->slot[i].path)
+    return &t->slot[i];
+}
+
+static int table_name(TexTable *t, SharedTex *s, const char *path)
+{
+    s->path = (char *)malloc(strlen(path) + 1);
+    if (!s->path)
         return 0;
-    strcpy(t->slot[i].path, path);
-    t->slot[i].tex = ezTextureLoad(path);
+    strcpy(s->path, path);
     t->count++;
+    return 1;
+}
+
+/* The texture for `path`, loaded the first time it is asked for (a failed
+ * load is remembered too). `made` = 1 when this call loaded it. */
+static EzTexture *table_get(TexTable *t, const char *path, int *made)
+{
+    SharedTex *s = table_slot(t, path);
+
+    *made = 0;
+    if (!s)
+        return 0;
+    if (s->path)
+        return s->tex;
+    if (!table_name(t, s, path))
+        return 0;
+    s->tex = ezTextureLoad(path);
     *made = 1;
-    return t->slot[i].tex;
+    return s->tex;
+}
+
+/* A NAME IS RESOLVED ONCE TOO. Finding the file behind a clip's spelling
+ * reads a folder when the case differs, and 5fellhound3 did it 4499 times for
+ * its 132 files - most of its load. The key holds everything load_cell's
+ * lookup depends on; 0 when it does not fit, and the lookup just runs. */
+static int cell_key(char *out, size_t n, const char *over, const char *dir,
+                    const char *leaf)
+{
+    return (size_t)snprintf(out, n, "%s\n%s\n%s", over ? over : "", dir,
+                            leaf) < n;
+}
+
+static void table_alias(TexTable *t, const char *key, EzTexture *tex)
+{
+    SharedTex *s = table_slot(t, key);
+
+    if (s && !s->path && table_name(t, s, key)) {
+        s->tex = tex;
+        s->alias = 1;
+    }
 }
 
 static void table_free(TexTable *t)
@@ -304,7 +346,7 @@ static void table_free(TexTable *t)
 
     for (k = 0; k < t->cap; k++)
         if (t->slot[k].path) {
-            if (t->slot[k].tex)
+            if (t->slot[k].tex && !t->slot[k].alias)
                 ezTextureFree(t->slot[k].tex);
             free(t->slot[k].path);
         }
@@ -399,7 +441,9 @@ static int load_cell(const char *dir, const char *over, Section *s, int L, int t
     s->layers[L].tried[t] = 1;
     {
         {
-            char leaf[EZ2_STR_NAME + 8], full[2048];
+            char leaf[EZ2_STR_NAME + 8], full[2048], key[4096];
+            SharedTex *known = 0;
+            int keyed = 0;
 
             /* A DJMAX VCMF clip names its frames WITH the real extension
              * (.jpg / .png), mixed within one clip, so use them verbatim -
@@ -412,6 +456,12 @@ static int load_cell(const char *dir, const char *over, Section *s, int L, int t
             else if (!ez2_scr_asset_name(la->textures[t], ".bmp", leaf, sizeof leaf))
                 snprintf(leaf, sizeof leaf, "%s", la->textures[t]);
 
+            if (s->share && s->layers[L].lent) {
+                keyed = cell_key(key, sizeof key, over, dir, leaf);
+                known = keyed ? table_slot(s->share, key) : 0;
+                if (known && !known->path)
+                    known = 0;
+            }
             /* AND THE SPELLING IS NOT THE FILE'S EITHER: a clip names
              * `bar1.abm` where the file is `BAR1.abm`. The clip itself goes
              * through ez2_vfs_child and so resolves; the textures went
@@ -419,7 +469,8 @@ static int load_cell(const char *dir, const char *over, Section *s, int L, int t
              * ezPathResolve cannot match against the asset root, so it fell
              * to the case-sensitive literal. Resolve both spellings of the
              * extension here, where the directory is known. */
-            if (!(over && over[0] && ez2_vfs_child(over, leaf, full, sizeof full)) &&
+            if (!known &&
+                !(over && over[0] && ez2_vfs_child(over, leaf, full, sizeof full)) &&
                 !ez2_vfs_child(dir, leaf, full, sizeof full)) {
                 char alt[EZ2_STR_NAME + 8], rel[1024];
                 int found = 0;
@@ -456,12 +507,17 @@ static int load_cell(const char *dir, const char *over, Section *s, int L, int t
                 const ez2_str_rect *r = la->rects ? &la->rects[t] : 0;
                 float *cu;
 
-                if (s->share && s->layers[L].lent) {
+                if (known) {
+                    tx = known->tex;
+                    s->layers[L].lent[t] = 1;
+                } else if (s->share && s->layers[L].lent) {
                     int made;
 
                     tx = table_get(s->share, full, &made);
                     if (made)
                         texture_take_offset(tx, full);
+                    if (keyed)
+                        table_alias(s->share, key, tx);
                     s->layers[L].lent[t] = 1;      /* the scene's, not ours */
                 } else {
                     tx = ezTextureLoad(full);

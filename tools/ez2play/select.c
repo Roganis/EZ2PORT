@@ -2588,7 +2588,7 @@ static void select_eyecatch(const char *root, const ez2_song_entry *e,
         ezEndFrame();
         ezPresent();
         frames++;
-        (void)ezInputEvents(ev, 16);          /* no input is read */
+        credit_pump(ev, ezInputEvents(ev, 16));  /* no input but a coin */
         if (level < 255) {
             level += transition_step(0, 10);   /* a theme's pace, with one */
             if (level > 0xfe)
@@ -4261,9 +4261,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                 /* update2 @0x446540:459: TEST leaves with code 2, the
                  * runner runs the test screen and returns to the title
                  * (SCREEN-AUDIT.md 8.10). */
-                ez2_credit_enter_test(&g_credit);
-                run_test_menu(root, 0, 0, 0, 0);
-                ez2_credit_leave_test(&g_credit);
+                visit_test_menu(root, 0, 0, 0);
                 picked = 0;
                 frame_limit = frames;   /* the frame-limit exit, next frame */
                 break;

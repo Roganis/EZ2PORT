@@ -1573,7 +1573,6 @@ int run_warning_short(const char *root, int frame_limit,
     total = ez2_bga_clip_frames(clip);
     while (ezPlatformPump()) {
         EzInputEvent ev[16];
-        int nev;
 
         if ((frame_limit >= 0 && frames >= frame_limit) ||
             (total > 0 && frames >= total) || g_credit.have != 0)
@@ -1587,8 +1586,7 @@ int run_warning_short(const char *root, int frame_limit,
             take_shot(shot);
         ezPresent();
         frames++;
-        nev = menu_events(ev, 16, TT_NONE);
-        credit_pump(ev, nev);
+        (void)menu_events(ev, 16, TT_NONE);     /* a coin still counts */
         frame_pace();
     }
     ez2_bga_clip_free(clip);

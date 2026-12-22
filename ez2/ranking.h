@@ -156,7 +156,9 @@ int  ez2_ranking_save(const char *root, const char *mode_name,
                       const char *song, int tier, const ez2_ranking *r);
 
 /* load -> sort -> merge -> save, in one call. Returns the place 0..4, or -1
- * if the score did not make the table (in which case nothing is written). `out`, if given, receives the table as it now stands on disk -
+ * if the score did not make the table (in which case nothing is written), or
+ * EZ2_RANKING_NOT_SAVED (also negative) when it could not be written. A file
+ * that is not a table is moved to `<name>.bad` and a new one begins. `out`, if given, receives the table as it now stands on disk -
  * or as it stands unchanged when the score missed.
  *
  * This is the port's convenience, not a function the original has: the game
@@ -232,8 +234,12 @@ enum ez2_ranking_err {
     EZ2_RANKING_OK     =  0,
     EZ2_RANKING_ABSENT =  1,   /* no file; `out` holds the defaults */
     EZ2_RANKING_ERR_ARG = -1,
-    EZ2_RANKING_ERR_SIZE = -2  /* present but not 60 bytes */
+    EZ2_RANKING_ERR_SIZE = -2, /* present but not 60 bytes */
+    EZ2_RANKING_ERR_WRITE = -3 /* it did not reach the disk; the old one stands */
 };
+
+/* ez2_ranking_submit's "the score belongs in the table but is not on disk". */
+#define EZ2_RANKING_NOT_SAVED (-2)
 
 #ifdef __cplusplus
 }

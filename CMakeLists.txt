@@ -82,6 +82,7 @@ add_library(ez2core STATIC
   ez2/selectopts.c
   ez2/session.c
   ez2/ranking.c
+  ez2/savefile.c
   ez2/font.c
   ez2/keyconf.c
   ez2/stageini.c
@@ -125,7 +126,7 @@ endif()
 if(FFMPEG_FOUND)
   add_library(ez2media STATIC media/video.c media/audio.c media/image.c)
   target_include_directories(ez2media PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-  target_link_libraries(ez2media PUBLIC PkgConfig::FFMPEG)
+  target_link_libraries(ez2media PUBLIC PkgConfig::FFMPEG ez2core)
   message(STATUS "ez2port: ffmpeg found - video enabled")
 else()
   message(STATUS "ez2port: no ffmpeg - building without video")
@@ -173,6 +174,15 @@ add_executable(ez2roundtrip tools/ez2roundtrip.c)
 target_link_libraries(ez2roundtrip PRIVATE ez2core)
 
 enable_testing()
+# A test judged by what it prints must also have exited well (exitstatus.sh;
+# the FAIL_REGULAR_EXPRESSION half is at the end of this file). CMake 3.29 puts
+# CMAKE_TEST_LAUNCHER before every test that runs one of our programs; the few
+# that start with another command name EZ2_EXITSTATUS themselves.
+set(EZ2_EXITSTATUS)
+if(NOT CMAKE_HOST_WIN32)
+  set(EZ2_EXITSTATUS sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/exitstatus.sh)
+  set(CMAKE_TEST_LAUNCHER ${EZ2_EXITSTATUS})
+endif()
 
 # --- platform layer ---------------------------------------------------------
 # SDL3. Absent = the core and tools still build, which is what keeps the crypt
@@ -522,7 +532,7 @@ if(SDL3_FOUND)
   if(FFMPEG_FOUND)
     target_link_libraries(test_scene PRIVATE ez2media)
   endif()
-  add_test(NAME editor_scene COMMAND ${CMAKE_COMMAND} -E env --unset=EZ2_THEME
+  add_test(NAME editor_scene COMMAND ${EZ2_EXITSTATUS} ${CMAKE_COMMAND} -E env --unset=EZ2_THEME
            $<TARGET_FILE:test_scene> ${CMAKE_CURRENT_BINARY_DIR}/test_scene_scratch)
   set_tests_properties(editor_scene PROPERTIES
     SKIP_RETURN_CODE 77
@@ -538,7 +548,7 @@ if(SDL3_FOUND)
     target_link_libraries(test_assets PRIVATE ez2media)
     target_compile_definitions(test_assets PRIVATE EZ2_HAVE_VIDEO=1)
   endif()
-  add_test(NAME editor_assets COMMAND ${CMAKE_COMMAND} -E env --unset=EZ2_THEME
+  add_test(NAME editor_assets COMMAND ${EZ2_EXITSTATUS} ${CMAKE_COMMAND} -E env --unset=EZ2_THEME
            $<TARGET_FILE:test_assets> ${CMAKE_CURRENT_BINARY_DIR}/test_assets_scratch)
   set_tests_properties(editor_assets PROPERTIES
     SKIP_RETURN_CODE 77
@@ -1106,7 +1116,7 @@ add_executable(test_tree tests/test_tree.c)
 target_link_libraries(test_tree PRIVATE ez2editcore)
 if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
   add_test(NAME editor_tree
-           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tree.py
+           COMMAND ${EZ2_EXITSTATUS} ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tree.py
                    $<TARGET_FILE:test_tree>
                    ${CMAKE_CURRENT_SOURCE_DIR}/screens ${CMAKE_CURRENT_BINARY_DIR}/test_tree_scratch)
   set_tests_properties(editor_tree PROPERTIES
@@ -1125,7 +1135,7 @@ add_executable(test_screens tests/test_screens.c)
 target_link_libraries(test_screens PRIVATE ez2editcore)
 if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
   add_test(NAME editor_screens
-           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_screens.py
+           COMMAND ${EZ2_EXITSTATUS} ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_screens.py
                    $<TARGET_FILE:test_screens> $<TARGET_FILE:ez2play>
                    ${CMAKE_CURRENT_SOURCE_DIR}/screens ${CMAKE_CURRENT_BINARY_DIR}/test_screens_scratch)
   set_tests_properties(editor_screens PROPERTIES
@@ -1141,7 +1151,7 @@ add_executable(test_plates tests/test_plates.c)
 target_link_libraries(test_plates PRIVATE ez2editcore)
 if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
   add_test(NAME editor_plates
-           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_plates.py
+           COMMAND ${EZ2_EXITSTATUS} ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_plates.py
                    $<TARGET_FILE:test_plates> $<TARGET_FILE:ez2asset>
                    ${CMAKE_CURRENT_SOURCE_DIR}/text ${CMAKE_CURRENT_BINARY_DIR}/test_plates_scratch)
   set_tests_properties(editor_plates PROPERTIES
@@ -1157,7 +1167,7 @@ add_executable(test_themes tests/test_themes.c)
 target_link_libraries(test_themes PRIVATE ez2editcore ez2scene ez2platform_gl ez2core m)
 if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
   add_test(NAME editor_themes
-           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_themes.py
+           COMMAND ${EZ2_EXITSTATUS} ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_themes.py
                    $<TARGET_FILE:test_themes>
                    ${CMAKE_CURRENT_SOURCE_DIR}/screens ${CMAKE_CURRENT_BINARY_DIR}/test_themes_scratch)
   set_tests_properties(editor_themes PROPERTIES
@@ -1172,13 +1182,22 @@ endif()
 # page back, then faithful mode. Needs the game; skips without it.
 if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
   add_test(NAME flow_played
-           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_flow.py
+           COMMAND ${EZ2_EXITSTATUS} ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_flow.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_flow_scratch)
   set_tests_properties(flow_played PROPERTIES
     TIMEOUT 400
     SKIP_RETURN_CODE 77
     PASS_REGULAR_EXPRESSION "PASSED"
     FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+endif()
+
+# THE WRONG-KEY RULE, COINS AND THE TEST MENU, PLAYED: scripted presses
+# through the real program, on a chart the test writes. Needs the game.
+if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
+  add_test(NAME rules_played
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_rules.py
+                   $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_rules_scratch)
+  set_tests_properties(rules_played PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
 endif()
 
 # THE JSON EDIT FORM'S ACCEPTANCE TEST IS THE SAME SWEEP WITH THE TEXT FORM IN
@@ -1236,6 +1255,7 @@ set_tests_properties(oracle_trace PROPERTIES
   ENVIRONMENT "EZ2_SKIP_IF_ABSENT=1")
 
 ez2_core_test(test_ranking ranking)
+ez2_core_test(test_savefile save_files)
 
 ez2_core_test(test_font font)
 
@@ -1394,6 +1414,15 @@ set_tests_properties(oracle_ini PROPERTIES
   SKIP_RETURN_CODE 77
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
+
+# The other half of exitstatus.sh, for every test that is judged by its text.
+get_property(_tests DIRECTORY PROPERTY TESTS)
+foreach(_t IN LISTS _tests)
+  get_test_property(${_t} PASS_REGULAR_EXPRESSION _pass)
+  if(_pass)
+    set_property(TEST ${_t} APPEND PROPERTY FAIL_REGULAR_EXPRESSION "EXIT STATUS [0-9]")
+  endif()
+endforeach()
 
 # Last, so every executable it stages is already defined.
 ez2_dropin_target()
