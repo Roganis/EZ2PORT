@@ -16,7 +16,8 @@
  * has counters of its own - the catcher, its note skin, the turntable's
  * direction and a 4D flag of its own); the other modes
  * keep the layout the port already had (5KeyMix's, RubyMix's flat page and
- * the four modes whose page one FX4 is the auto assist). */
+ * the modes whose page one FX4 is the auto assist: 7Street, Street, Club,
+ * Space and the four radio modes). */
 #ifndef EZ2_SELECTOPTS_H
 #define EZ2_SELECTOPTS_H
 

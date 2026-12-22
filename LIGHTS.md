@@ -115,7 +115,7 @@ not something re-decided every tick.
 | song select | keys **2 and 4 follow their buttons** for a joined seat (`inputRubyMix @0x43b8d0` and every mode handler: `getState(0xb) == 3 -> setOutput(0x11, 1)`, else 0) on top of the blink below |
 | song select | `SongSelectDirector::update2 @0x446540` - a **different** blink: **30 of 60**, no shared bank, and ClubMix / SpaceMix / 10RadioMix / 14RadioMix light both rows whether or not each seat is occupied |
 | song select | the effector row shows the options (`ez2_lamps_select_fx`): layer down, effector 1 blinks 30 of 60; layer up, it is lit, and 2..4 are lit for an option that is set and blink for one that is not; closing flashes all four three times in 15 ticks. CV2Mix lights its four dials instead |
-| channel select | the song select's blink - it is the same screen in the original. Keys 2 and 4 do not follow their buttons in the four radio modes |
+| channel select | the song select's blink and effector row - it is the same screen in the original. Keys 2 and 4 do not follow their buttons in the four radio modes, and 10RadioMix leaves the effector row alone while the option layer is shut (no idle blink, no closing flash) |
 | in game | the four both-panel modes arm **both** rows' routing whoever is seated (`update2 @0x4249e0`); the lamps follow the physical buttons, whichever seat was taken |
 | title, select | `updateStartLamps @0x44b2c0` - with enough credit a START lamp lights for a seat that has **not** joined. It is an invitation, so the sense is inverted |
 | in game | `BattleMode::update2 @0x41c660` - a 60-tick counter driving `setPlayerLamps` on below 40 and off from 40 |

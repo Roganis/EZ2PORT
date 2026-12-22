@@ -101,7 +101,7 @@ static void channel_scene_feed(menu_scene *m, const char *mode_name,
                                EzTexture **discs, int ndiscs, EzTexture *disc,
                                EzTexture *info, EzTexture *tag,
                                const ez2_mode_ranking *mr, int secs, int picked,
-                               int rank_on)
+                               int rank_on, SelectState *ost)
 {
     ez2_scene *s = menu_scene_raw(m);
     int i, k;
@@ -114,6 +114,7 @@ static void channel_scene_feed(menu_scene *m, const char *mode_name,
     menu_scene_signal(m, EZS_SIG_LEAVING, picked ? 1.0f : 0.0f);
     menu_scene_signal(m, EZS_SIG_RANK_SHOWN, rank_on ? 1.0f : 0.0f);
     menu_scene_signal(m, EZS_SIG_MODE, (float)ez2_mode_from_name(mode_name));
+    select_opts_feed(m, ost, mode_name);
     menu_scene_signal(m, EZS_SIG_CREDIT_SHOWN, 1.0f);
     menu_scene_signal(m, EZS_SIG_STAGE, 1.0f);
     menu_scene_signal(m, EZS_SIG_SEATED, 1.0f);
@@ -167,7 +168,8 @@ static void channel_scene_feed(menu_scene *m, const char *mode_name,
     }
     {
         /* THE DECK: the turntable moves, a white key takes the channel,
-         * FX4 the ranking (the arms below) */
+         * FX1 opens the options and FX4 the ranking; with the options up
+         * the keys are the layer's (the arms below) */
         DeckHints dh;
 
         deck_hints_clear(&dh);
@@ -177,24 +179,48 @@ static void channel_scene_feed(menu_scene *m, const char *mode_name,
             for (side = 0; side < (g_p2_join || menu_wide(mode_name) ? 2 : 1); side++) {
                 unsigned char *c = dh.side[side];
 
-                c[DECK_TT] = EZS_ACT_MOVE;
                 c[DECK_KEY1] = c[DECK_KEY1 + 2] = c[DECK_KEY1 + 4] = EZS_ACT_DECIDE;
+                if (ost->opt_page > 0)
+                    c[DECK_KEY1 + 1] = c[DECK_KEY1 + 3] = c[DECK_PEDAL] = EZS_ACT_STYLE;
+                else
+                    c[DECK_TT] = EZS_ACT_MOVE;
             }
-            dh.fx[3] = EZS_ACT_RANKING;
+            if (ost->opt_page > 0) {
+                dh.fx[0] = EZS_ACT_PAGE;
+                dh.fx[1] = dh.fx[2] = dh.fx[3] = EZS_ACT_CHANGE;
+            } else {
+                dh.fx[0] = EZS_ACT_OPTIONS;
+                dh.fx[3] = EZS_ACT_RANKING;
+            }
         }
         menu_scene_deck(m, &dh);
     }
 }
 
+static void channel_sound(EzSound *snd)
+{
+    if (snd) {
+        ezSoundStop(snd);
+        ezSoundPlay(snd, 0);
+    }
+}
+
 int run_channel_select(const char *root, const char *mode_name,
                               const ez2_stageini *courses,
-                              const ez2_course **out,
+                              const ez2_course **out, SelectOpts *opts,
                               int frame_limit, const char *shot, int auto_go)
 {
     g_screen = "channel"; trace_screen();
     lights_off();
     const char *fam = radio_family(ez2_mode_from_name(mode_name));
     const int both = g_p2_join || menu_wide(mode_name);
+    const ez2_mode mode = ez2_mode_from_name(mode_name);
+    /* THE OPTION LAYER, the song select's own (select.c): this state holds
+     * its page, its counters and its three clips and nothing else. */
+    SelectState ost;
+    EzSound *snd_efftab = 0, *snd_effsnd = 0, *snd_skin = 0;
+    int hold3 = 0;             /* FX3 held on the note skin */
+    int confirm_ok = 1;        /* g_37dcf08, below */
     ez2_bga_clip *bgclip = 0;
     EzSound *prev = 0, *snd_move = 0, *snd_decide = 0;
     EzTexture *disc = 0, *info = 0;
@@ -242,6 +268,9 @@ int run_channel_select(const char *root, const char *mode_name,
 
     if (!courses || courses->count <= 0)
         return 0;
+    memset(&ost, 0, sizeof ost);
+    select_opts_set(&ost, opts);
+    select_opts_load(&ost, root, mode_name);
     rank_art_load(&art);
     memset(&mr, 0, sizeof mr);
     memset(discs, 0, sizeof discs);
@@ -314,6 +343,12 @@ int run_channel_select(const char *root, const char *mode_name,
         snd_move = ezSoundLoad(pp);
     if (ez2_vfs_resolve(root, "system\\SongSelect\\Decide.ssf", pp, sizeof pp))
         snd_decide = ezSoundLoad(pp);
+    if (ez2_vfs_resolve(root, "system\\SongSelect\\EffectTab.ssf", pp, sizeof pp))
+        snd_efftab = ezSoundLoad(pp);
+    if (ez2_vfs_resolve(root, "system\\SongSelect\\EffectSound.ssf", pp, sizeof pp))
+        snd_effsnd = ezSoundLoad(pp);
+    if (ez2_vfs_resolve(root, "system\\SongSelect\\SkinChange.ssf", pp, sizeof pp))
+        snd_skin = ezSoundLoad(pp);
     fade_reset(&fd);
     fd.out_frames = 51;    /* phase 7: f_bfdb8 -= 5 from 255, as the song select */
     msc = channel_skin_open(mode_name);
@@ -322,7 +357,11 @@ int run_channel_select(const char *root, const char *mode_name,
         EzInputEvent ev[16];
         int nev, k;
 
-        /* The original's channel select IS the song select, lamps and all. */
+        /* The original's channel select IS the song select, lamps and all -
+         * but 10RadioMix's handler lights the effector row only with the
+         * layer up; shut, it leaves the lamps as they were. */
+        if (!picked && (ost.opt_page > 0 || mode != EZ2_MODE_10RADIO))
+            select_fx_lamps(mode, &ost);
         lights_frame(EZ2_LIGHTS_SELECT, mode_name);
         if (picked && fade_gone(&fd, frames)) {
             *out = &courses->courses[cur];
@@ -338,6 +377,7 @@ int run_channel_select(const char *root, const char *mode_name,
             }
             if (secs <= 0) {
                 secs = 0;
+                ost.opt_page = 0;          /* f_20c6bc = 0: time picks */
                 picked = 1;
                 fade_leave(&fd, frames);
                 if (snd_decide) ezSoundPlay(snd_decide, 0);
@@ -389,6 +429,15 @@ int run_channel_select(const char *root, const char *mode_name,
                 ezSoundPlay(prev, 1);
         }
 
+        /* A white key that shuts the layer arms the confirm at once, FX1
+         * only once the panel has slid away: g_37dcf08, cleared while the
+         * layer is up and set again when the slide is back at 0. */
+        select_opts_slide(&ost);
+        if (ost.opt_page > 0)
+            confirm_ok = 0;
+        else if (ost.opt_slide <= 0.0f)
+            confirm_ok = 1;
+
         ezBeginFrame();
         fill_screen(0xff101018);
         skinned = 0;
@@ -421,12 +470,18 @@ int run_channel_select(const char *root, const char *mode_name,
          * its fallback, as on every skinned screen). */
         if (msc) {
             channel_scene_feed(msc, mode_name, courses, cur, scroll, discs, ndiscs, disc,
-                               info, tag, &mr, secs, picked, rank_on);
+                               info, tag, &mr, secs, picked, rank_on, &ost);
             if (msc_cur >= 0 && msc_cur != cur)
                 menu_scene_event(msc, EZS_HIT_MENU_MOVE);
             msc_cur = cur;
             if (menu_skin_draw(msc)) {
                 skinned = 1;
+                /* a skin with no option rows of its own gets the game's */
+                if (ost.opt_slide > 0.0f &&
+                    !ez2_scene_wants_list(menu_scene_raw(msc), "Options")) {
+                    select_opts_panel_draw(&ost, mode_name, 511.0f - ost.opt_slide, frames);
+                    select_opts_style_draw(&ost, mode_name, 511.0f - ost.opt_slide, frames);
+                }
                 goto channel_skinned;
             }
             menu_scene_draw(msc);   /* a recorded run's recorder hears it */
@@ -515,6 +570,12 @@ int run_channel_select(const char *root, const char *mode_name,
             (void)art; (void)mr;
         }
 
+        /* THE OPTION LAYER over the page and under the clock and the seat
+         * plates (update @0x443380's phase 4). One set of options for the
+         * credit: the effector row is the cabinet's, not a side's. */
+        select_opts_panel_draw(&ost, mode_name, 511.0f - ost.opt_slide, frames);
+        select_opts_style_draw(&ost, mode_name, 511.0f - ost.opt_slide, frames);
+
         /* No caption, no legend: the level is not drawn on this page, only
          * published on confirm (SCREEN-AUDIT.md 4.17). */
         timefont_draw(secs);
@@ -543,12 +604,78 @@ channel_skinned:
          * until 2026-10-01. */
 
         nev = menu_events(ev, 16, TT_NONE);
+        /* FX3 repeats on the note skin while held, as on the song select:
+         * armed at 150 ms, a step every five frames, never at skin 7. */
+        if (!picked && ost.opt_page == 1 && ezInputDown(EZ_IN_EFFECT3) &&
+            ez2_select_fx3_repeats(mode, ost.opt_a4)) {
+            hold3++;
+            if (hold3 > EZ2_WHEEL_HOLD_ARM && (hold3 - EZ2_WHEEL_HOLD_ARM) % 5 == 0 &&
+                nev < (int)(sizeof ev / sizeof ev[0])) {
+                memset(&ev[nev], 0, sizeof ev[nev]);
+                ev[nev].channel = EZ_IN_EFFECT3;
+                ev[nev].down = 1;
+                nev++;
+            }
+        } else {
+            hold3 = 0;
+        }
         for (k = 0; k < nev; k++) {
+            int ch;
+
             if (!ev[k].down || picked)
                 continue;
             /* Either panel, once both seats are taken or in the two wide
              * radio modes (core.c). */
-            switch (menu_channel(ev[k].channel, both)) {
+            ch = menu_channel(ev[k].channel, both);
+            /* THE LAYER'S KEYS: while it is up the wheel waits and nothing
+             * picks a channel. update2 @0x446540, the same arms as the song
+             * select's; what FX2..FX4 step is the mode's (ez2/selectopts.h). */
+            if (ch == EZ_IN_EFFECT1) {
+                if (ezInputDown(EZ_IN_PEDAL) || ezInputDown(EZ_IN_P2_PEDAL))
+                    continue;
+                ost.opt_page = ost.opt_page >= 2 ? 0 : ost.opt_page + 1;
+                channel_sound(snd_efftab);
+                menu_scene_event(msc, EZS_HIT_OPTION_TAB);
+                continue;
+            }
+            if (ost.opt_page > 0) {
+                int n = ez2_mode_style_count(mode), nv = g_mix_style;
+
+                switch (ch) {
+                case EZ_IN_KEY1: case EZ_IN_KEY3: case EZ_IN_KEY5:
+                    ost.opt_page = 0;
+                    confirm_ok = 1;
+                    channel_sound(snd_efftab);
+                    menu_scene_event(msc, EZS_HIT_OPTION_TAB);
+                    break;
+                case EZ_IN_EFFECT2: case EZ_IN_EFFECT3: case EZ_IN_EFFECT4:
+                    if (select_opt_press(&ost, mode, 2 + (ch - EZ_IN_EFFECT2)))
+                        menu_scene_event(msc, EZS_HIT_OPTION_STEP);
+                    channel_sound(snd_effsnd);
+                    break;
+                /* the panel skin: the black keys stop at the ends, the
+                 * pedal goes round and waits for FX1 to be up */
+                case EZ_IN_KEY2: case EZ_IN_KEY4:
+                    nv += ch == EZ_IN_KEY2 ? -1 : 1;
+                    if (nv < 0 || nv >= n)
+                        nv = g_mix_style;
+                    break;
+                case EZ_IN_PEDAL:
+                    if (n > 0 && !ezInputDown(EZ_IN_EFFECT1))
+                        nv = (nv + 1) % n;
+                    break;
+                default:
+                    break;
+                }
+                if (nv != g_mix_style) {
+                    g_mix_style = nv;
+                    ost.stylepanel_at = frames;
+                    channel_sound(snd_skin);
+                    menu_scene_event(msc, EZS_HIT_STYLE_CHANGE);
+                }
+                continue;
+            }
+            switch (ch) {
             case EZ_IN_SCRATCH_UP:
                 if (ezInputDown(EZ_IN_START) || ezInputDown(EZ_IN_P2_START))
                     break;             /* the wheel waits while a START is held */
@@ -568,6 +695,8 @@ channel_skinned:
                 if (snd_move) { ezSoundStop(snd_move); ezSoundPlay(snd_move, 0); }
                 break;
             case EZ_IN_EFFECT4:
+                if (ezInputDown(EZ_IN_PEDAL) || ezInputDown(EZ_IN_P2_PEDAL))
+                    break;
                 rank_on = !rank_on;        /* g_1b2eb74 toggles */
                 break;
             /* The confirm is the white keys - inputRadioMix's arm
@@ -575,8 +704,8 @@ channel_skinned:
              * 0x0c / 0x0e) == 2`, P1's keys 1/3/5 - not START, which on
              * this screen is the join (SCREEN-AUDIT.md 4.5). */
             case EZ_IN_KEY1: case EZ_IN_KEY3: case EZ_IN_KEY5:
-                if (ezInputDown(EZ_IN_EFFECT1) || ezInputDown(EZ_IN_START) ||
-                    ezInputDown(EZ_IN_P2_START))
+                if (!confirm_ok || ezInputDown(EZ_IN_EFFECT1) ||
+                    ezInputDown(EZ_IN_START) || ezInputDown(EZ_IN_P2_START))
                     break;
                 picked = 1;
                 fade_leave(&fd, frames);
@@ -593,6 +722,13 @@ channel_skinned:
     if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
     if (snd_move) ezSoundFree(snd_move);
     if (snd_decide) ezSoundFree(snd_decide);
+    if (snd_efftab) { ezSoundStop(snd_efftab); ezSoundFree(snd_efftab); }
+    if (snd_effsnd) { ezSoundStop(snd_effsnd); ezSoundFree(snd_effsnd); }
+    if (snd_skin)   { ezSoundStop(snd_skin);   ezSoundFree(snd_skin); }
+    select_opts_get(opts, &ost);
+    ez2_bga_clip_free(ost.optpanel);
+    ez2_bga_clip_free(ost.optpanel2);
+    ez2_bga_clip_free(ost.stylepanel);
     {
         int i;
 
