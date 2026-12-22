@@ -931,12 +931,22 @@ void optpanel_draw(ez2_bga_clip *panel, int *keycache, ez2_mode mode,
     /* ScratchMix's two: f_bff18 and f_bff20 (songselectctor.cpp:1357-1400) */
     static const char *const kSwitchIcon[] = { "SWITCH_OFF", "SWITCH" };
     static const char *const kDimIcon[] = { "4D_OFF", "4D_on", "5D_on" };
+    /* g_37dcee8, two sets (songselectctor.cpp:1405-1426): f_bff34 in the two
+     * modes with a turntable for each hand, f_bff64 everywhere else. */
+    static const char *const kAutoLR[] = {
+        "AUTOS_off", "AUTOS_L", "AUTOS_R", "AUTOS_on"
+    };
+    static const char *const kAutoSP[] = {
+        "AUTO_SPEDAL_OFF", "AUTO_SCRATCH_ON", "AUTO_PEDAL_ON", "AUTO_SPEDAL_ON"
+    };
     char ip[256];
     int cell, idx[3], key;
     ez2_optrow rows[3];
 
     if (!panel)
         return;
+    if (page < 1)
+        page = 1;       /* shut, and sliding away: g_37dced4 is back at 0 */
 
     /* WHICH COUNTER EACH CELL SHOWS is the mode's handler's (its setCell
      * block - ez2/selectopts.h): 5KeyMix's page one is arrangement, skin
@@ -951,6 +961,7 @@ void optpanel_draw(ez2_bga_clip *panel, int *keycache, ez2_mode mode,
         case EZ2_OPTROW_SKIN:   v = v % 12;                      break;
         case EZ2_OPTROW_FADER:  v = v & 3;                       break;
         case EZ2_OPTROW_PANEL:  v = v & 3;                       break;
+        case EZ2_OPTROW_AUTO:   v = v & 3;                       break;
         case EZ2_OPTROW_BGA:    v = v % 3;                       break;
         case EZ2_OPTROW_SWITCH: v = v & 1;                       break;
         case EZ2_OPTROW_DIM:    v = v % 3;                       break;
@@ -967,8 +978,12 @@ void optpanel_draw(ez2_bga_clip *panel, int *keycache, ez2_mode mode,
      * from disk. The mode is fixed for the screen's life. */
     key = (page << 24) | (idx[0] << 16) | (idx[1] << 8) | idx[2];
     if (*keycache != key) {
-        snprintf(ip, sizeof ip,
-                 "system\\SongSelect\\Effector\\EFFECTOR_CATE_%d.bmp", page);
+        if (mode == EZ2_MODE_RUBY)          /* its one page: f_bfe58 */
+            snprintf(ip, sizeof ip, "system\\SongSelect\\Effector\\"
+                     "EFFECTOR_CATE_x.bmp");
+        else
+            snprintf(ip, sizeof ip,
+                     "system\\SongSelect\\Effector\\EFFECTOR_CATE_%d.bmp", page);
         ez2_bga_clip_set_texture(panel, 3, 0, ip);
 
         for (cell = 0; cell < 3; cell++) {
@@ -994,6 +1009,12 @@ void optpanel_draw(ez2_bga_clip *panel, int *keycache, ez2_mode mode,
             case EZ2_OPTROW_BGA:
                 snprintf(ip, sizeof ip, "system\\SongSelect\\Effector\\"
                          "EFFECTOR_%s.bmp", kBgIcon[v]);
+                break;
+            case EZ2_OPTROW_AUTO:
+                snprintf(ip, sizeof ip, "system\\SongSelect\\Effector\\"
+                         "EFFECTOR_%s.bmp",
+                         mode == EZ2_MODE_SPACE || mode == EZ2_MODE_14RADIO
+                             ? kAutoLR[v] : kAutoSP[v]);
                 break;
             case EZ2_OPTROW_SWITCH:
                 snprintf(ip, sizeof ip, "system\\SongSelect\\Effector\\"

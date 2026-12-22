@@ -119,6 +119,28 @@ static void test_keys_modes_unchanged(void)
           "its page-one cell 6 is the fixed AUTO_DISABLE (f_bff54)");
 }
 
+/* The page-one auto assist, and the cell that shows it: the setCell blocks of
+ * the seven handlers put g_37dcee8 in cell 6, inputRubyMix's in cell 5. */
+static void test_auto(void)
+{
+    static const ez2_mode with[] = {
+        EZ2_MODE_STREET, EZ2_MODE_7STREET, EZ2_MODE_CLUB, EZ2_MODE_SPACE,
+        EZ2_MODE_5RADIO, EZ2_MODE_RADIO, EZ2_MODE_10RADIO, EZ2_MODE_14RADIO
+    };
+    int i, ok = 1;
+
+    for (i = 0; i < (int)(sizeof with / sizeof with[0]); i++)
+        ok = ok && ez2_select_fx_row(with[i], 1, 4) == EZ2_OPTROW_AUTO &&
+             ez2_select_cell_row(with[i], 1, 6) == EZ2_OPTROW_AUTO &&
+             ez2_select_cell_row(with[i], 2, 6) == EZ2_OPTROW_BGA;
+    check(ok, "the street, club, space and four radio modes step the auto assist "
+              "on FX4 and show it in page one's last cell");
+    check(ez2_select_cell_row(EZ2_MODE_RUBY, 1, 4) == EZ2_OPTROW_ORDER &&
+          ez2_select_cell_row(EZ2_MODE_RUBY, 1, 5) == EZ2_OPTROW_AUTO &&
+          ez2_select_cell_row(EZ2_MODE_RUBY, 1, 6) == EZ2_OPTROW_BGA,
+          "RubyMix's one page is arrangement, auto assist, BGA");
+}
+
 static void test_fx3_hold(void)
 {
     check(ez2_select_fx3_repeats(EZ2_MODE_5KEY, 0) &&
@@ -163,6 +185,7 @@ int main(void)
     test_scratch_rings();
     test_catch();
     test_keys_modes_unchanged();
+    test_auto();
     test_fx3_hold();
     test_cv2_tick();
 

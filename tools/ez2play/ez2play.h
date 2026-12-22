@@ -822,6 +822,21 @@ int  ez2_faithful(void);      /* core.c: the deliberate departures switched off 
 void take_shot(const char *shot);
 void strip_variant(char *sw);
 void cv2_fx_tick(SelectState *st, const ez2_songdb *db);
+/* What the option layer sets, carried from the channel select into the
+ * credit's own SelectState (and from the command line into both). */
+typedef struct SelectOpts {
+    int order, note_style, auto_assist, fader, panel, bga;
+} SelectOpts;
+
+void select_opts_get(SelectOpts *o, const SelectState *st);
+void select_opts_set(SelectState *st, const SelectOpts *o);
+int *select_opt_counter(SelectState *st, ez2_optrow row);
+int select_opt_press(SelectState *st, ez2_mode mode, int fx);
+void select_fx_lamps(ez2_mode mode, SelectState *st);
+void select_opts_load(SelectState *st, const char *root, const char *mode_name);
+void select_opts_slide(SelectState *st);
+void select_opts_panel_draw(SelectState *st, const char *mode_name, float dx, int frames);
+void select_opts_style_draw(SelectState *st, const char *mode_name, float dx, int frames);
 void select_free(SelectState *st);
 void select_refresh(SelectState *st, const ez2_songdb *db, const char *root, const char *mode_name, const ez2_select_wheel *wheel);
 void select_tier_tick(SelectState *st);
@@ -1029,7 +1044,8 @@ void select_rank_table_draw(const char *root, const char *mode_name,
                             int bright);
 int run_ranking_screen(const char *root, const char *mode_name, long session_score, int frame_limit, const char *shot);
 const char *radio_family(ez2_mode m);
-int run_channel_select(const char *root, const char *mode_name, const ez2_stageini *courses, const ez2_course **out, int frame_limit, const char *shot, int auto_go);
+void select_opts_feed(menu_scene *m, SelectState *st, const char *mode_name);
+int run_channel_select(const char *root, const char *mode_name, const ez2_stageini *courses, const ez2_course **out, SelectOpts *opts, int frame_limit, const char *shot, int auto_go);
 int run_eyecatch(const char *root, const char *mode_name, const char *channel, int stage_no, int frame_limit, const char *shot);
 int run_name_entry(const char *root, const char *mode_name, char *name_io, size_t name_n, long session_score, int frame_limit, const char *shot);
 void testmenu_draw(const ez2_menu *m, const char *hint, const char *hint2);

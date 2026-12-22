@@ -211,6 +211,20 @@ paths; the channel ranking file layout; four rounds; the chart name under
 | 16 | `channel_secret1..3` banks (the port's comment names `channel_hard`, the wrong key) | missing | ctor:606-643 | stageini.c |
 | 17 | Captions (`%s %d/%d LV %d`, key legends), single disc, 5-row table, SongSelect_BG.spv, select2 on the course wheel, "pool minus played" list | invented-unmarked | - | 5063-5380 |
 
+**THE OPTION LAYER IS HERE TOO (2026-12-23).** The four radio handlers carry
+the song select's layer whole, and the port's channel select had none of it.
+It now runs the song select's own code (`select_opts_*`, select.c): FX1
+opens, turns and shuts it; page one is arrangement, note skin and auto
+assist, page two fader, reverse/4D/5D and BGA; keys 2/4 and the pedal step
+the panel skin, from both sides in 10/14RadioMix or with two seated; a white
+key or the clock shuts it. After FX1 shuts it the confirm waits for the
+slide (`g_37dcf08`); after a white key it does not. The choices ride a
+`SelectOpts` into the credit. Two cells were wrong on the song select too:
+page one's last cell is the auto assist in every mode but 5KeyMix, and
+RubyMix's page is arrangement, auto assist, BGA under `EFFECTOR_CATE_x`.
+Still true of every keys mode: the BGA row and the auto assist's own effect
+in play are shown and carried, and nothing plays by them.
+
 Doc fix from this review: `stageini.h`'s guess that the adjacent literals
 are the `_goal`/`_grow` defaults (`8;8;9;10`, `10;17;26;35`) is proven by
 `songselect.cpp:466-468`.

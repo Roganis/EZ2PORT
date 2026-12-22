@@ -1309,6 +1309,16 @@ tables_done:
           for (;;) {
             const char *smode = mode_arg;
             char mode_buf[24];
+            SelectOpts panel_opts;   /* what the credit's option layer holds */
+
+            /* EVERY CREDIT'S LAYER starts at the command line's options -
+             * not at o.opts, which still holds the last credit's here - on
+             * the channel select in the radio modes, else the song select. */
+            memset(&panel_opts, 0, sizeof panel_opts);
+            panel_opts.order      = order_opt;
+            panel_opts.note_style = note_style;
+            panel_opts.fader      = fader;
+            panel_opts.panel      = panel;
 
             if (!mode_arg) {
                 int titled;
@@ -1428,7 +1438,7 @@ tables_done:
                      * stages. Backing out returns to the title. */
                     have_courses = 1;
                     course = 0;
-                    if (!run_channel_select(root, smode, &courses, &course,
+                    if (!run_channel_select(root, smode, &courses, &course, &panel_opts,
                                             frame_limit, shot, auto_play) ||
                         !course)
                         continue;
@@ -1454,7 +1464,7 @@ tables_done:
             if (pick_channel && have_courses) {
                 const ez2_course *chosen = 0;
 
-                if (run_channel_select(root, smode, &courses, &chosen,
+                if (run_channel_select(root, smode, &courses, &chosen, &panel_opts,
                                        frame_limit, shot, auto_play) && chosen)
                     course = chosen;
                 pick_channel = 0;
@@ -1476,21 +1486,17 @@ tables_done:
             for (i = 0; i < ez2_usercats_count(); i++)
                 st.has_user[i] =
                     db.groups[EZ2_SONGDB_CATEGORIES + i].count > 0;
-            st.order = order_opt;   /* --order seeds it; KEY7 cycles it */
             /* THE TWO SETS THE SCREEN FILLS IN. 1P's is the command line's;
              * 2P's is UNSET wherever --p2-* said nothing, which is what makes
              * a credit where nobody opens the 2P panel behave exactly as it
              * did before the panel existed. */
             st.opts[0] = o.opts[0];
             st.opts[1] = o.opts[1];
-            /* AND THE PANEL'S NOTE-SKIN COUNTER STARTS WHERE THE OPTIONS DO.
-             * The select hands `st.opt_a4 % 12` back as 1P's note style when
-             * the stage begins, so leaving the counter at the memset's zero
-             * threw `--note-style` away the moment a session went through the
-             * wheel - and the panel showed skin 0 while the flag asked for
-             * another. */
-            if (st.opts[0].note_style > 0)
-                st.opt_a4 = st.opts[0].note_style % 12;
+            /* AND THE PANEL'S COUNTERS START WHERE THE OPTIONS DO, or where
+             * the channel select left them: the select hands them back when
+             * the stage begins, so a counter left at the memset's zero threw
+             * its flag (`--note-style`, `--fader`) away. */
+            select_opts_set(&st, &panel_opts);
             st.bar_y = -1.0f;       /* the cursor bar snaps on first draw */
             st.sw_for = -1;         /* no disc latched yet */
             /* AND NEITHER IS THE BIG DISC. These two say WHICH cursor and
@@ -1791,6 +1797,11 @@ tables_done:
                      * and drawn on the panel and dropped here. */
                     o.opts[0].fader = st.opt_c8;
                     o.opts[0].panel = st.opt_ee4;
+                    printf("options: %s, note skin %d, auto %d, fader %d, panel %d, "
+                           "panel skin %d\n",
+                           ez2_order_option_name((ez2_order_option)st.order),
+                           st.opt_a4, st.opt_auto, st.opt_c8, st.opt_ee4,
+                           g_mix_style + 1);
                     if (ez2_mode_from_name(smode) == EZ2_MODE_CATCH) {
                         /* EZ2CATCH'S OWN PAGES (inputEZ2Catch @0x43a150).
                          * Page two's 4D is g_1b2ef60, which the catch

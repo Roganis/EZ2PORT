@@ -541,7 +541,7 @@ static int custom_version_plate(const char *key, char *out, size_t n)
 static int tier_have(const SelectState *st, int have[4]);
 
 /* The select's copy of an option counter (ez2/selectopts.h's rows). */
-static int *opt_counter(SelectState *st, ez2_optrow row)
+int *select_opt_counter(SelectState *st, ez2_optrow row)
 {
     switch (row) {
     case EZ2_OPTROW_ORDER:  return &st->order;
@@ -560,12 +560,32 @@ static int *opt_counter(SelectState *st, ez2_optrow row)
     }
 }
 
+void select_opts_get(SelectOpts *o, const SelectState *st)
+{
+    o->order       = st->order;
+    o->note_style  = st->opt_a4;
+    o->auto_assist = st->opt_auto;
+    o->fader       = st->opt_c8;
+    o->panel       = st->opt_ee4;
+    o->bga         = st->opt_bga;
+}
+
+void select_opts_set(SelectState *st, const SelectOpts *o)
+{
+    st->order    = o->order;
+    st->opt_a4   = o->note_style > 0 ? o->note_style % 12 : 0;
+    st->opt_auto = o->auto_assist;
+    st->opt_c8   = o->fader;
+    st->opt_ee4  = o->panel;
+    st->opt_bga  = o->bga;
+}
+
 /* FX`fx` with the layer up: step the counter the mode's handler gives it.
  * 0 when that key has no arm on this page. */
-static int select_opt_press(SelectState *st, ez2_mode mode, int fx)
+int select_opt_press(SelectState *st, ez2_mode mode, int fx)
 {
     ez2_optrow row = ez2_select_fx_row(mode, st->opt_page, fx);
-    int *v = opt_counter(st, row);
+    int *v = select_opt_counter(st, row);
 
     if (!v)
         return 0;
@@ -575,7 +595,7 @@ static int select_opt_press(SelectState *st, ez2_mode mode, int fx)
 
 /* The effector row's lamps say what the options are: what each key's counter
  * holds on the page shown (ez2_lamps_select_fx), CV2's four dials outright. */
-static void select_fx_lamps(ez2_mode mode, SelectState *st)
+void select_fx_lamps(ez2_mode mode, SelectState *st)
 {
     int v[4] = { 0, 0, 0, 0 }, k;
 
@@ -588,7 +608,7 @@ static void select_fx_lamps(ez2_mode mode, SelectState *st)
         return;
     }
     for (k = 2; k <= 4 && st->opt_page > 0; k++) {
-        const int *c = opt_counter(st, ez2_select_fx_row(mode, st->opt_page, k));
+        const int *c = select_opt_counter(st, ez2_select_fx_row(mode, st->opt_page, k));
 
         /* EZ2Catch's page one holds the last two lit whatever they say */
         v[k - 1] = mode == EZ2_MODE_CATCH && st->opt_page == 1 && k > 2 ? 1 : c ? *c : 0;
@@ -1492,6 +1512,146 @@ static void draw_rank_table(SelectState *st, float x, float y,
     ezSetBlend(5, 6);
 }
 
+/* ---- the option layer, shared --------------------------------------------
+ *
+ * The radio modes' channel select IS this screen in the original, with the
+ * same layer over it, so its loading, its slide and its drawing are here for
+ * both (title.c's run_channel_select has a SelectState of its own that uses
+ * nothing else). */
+void select_opts_load(SelectState *st, const char *root, const char *mode_name)
+{
+    if (!st->optpanel_tried) {
+        char op[1024];
+
+        st->optpanel_tried = 1;
+        st->optpanel_key = -1;
+        st->stylepanel_at = 0;
+        st->stylepanel_style = -1;
+        st->rank_on = 0;
+        st->rank_slide = 0.0f;
+        st->rank_ramp = 0.0f;
+        st->rank_bright = 0;
+        /* The ctor takes EffectPanel_catch.str in EZ2Catch and
+         * EffectPanel.str everywhere else (@0x435390). */
+        if (ez2_vfs_resolve(root,
+                            ez2_mode_from_name(mode_name) == EZ2_MODE_CATCH
+                              ? SR("system\\SongSelect\\Effector\\EffectPanel_catch.str")
+                            : ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY
+                              ? SR("system\\SongSelect\\Effector\\EffectPanel_Ruby.str")
+                              : SR("system\\SongSelect\\Effector\\EffectPanel.str"),
+                            op, sizeof op))
+            st->optpanel = screen_clip_load(g_spec, op);
+        /* The same file again for 2P - see the struct's note on why it
+         * cannot be the same clip. */
+        if (ez2_vfs_resolve(root,
+                            ez2_mode_from_name(mode_name) == EZ2_MODE_CATCH
+                              ? SR("system\\SongSelect\\Effector\\EffectPanel_catch.str")
+                            : ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY
+                              ? SR("system\\SongSelect\\Effector\\EffectPanel_Ruby.str")
+                              : SR("system\\SongSelect\\Effector\\EffectPanel.str"),
+                            op, sizeof op))
+            st->optpanel2 = screen_clip_load(g_spec, op);
+        if (ez2_vfs_resolve(root,
+                            SR("system\\SongSelect\\StyleSelect\\STYLE_SELECT.str"),
+                            op, sizeof op))
+            st->stylepanel = screen_clip_load(g_spec, op);
+        /* NOT ITS TWIN. The ctor also attaches STYLE_SELECT_nend.str
+           to m_c07c4 with the loop flag SET, and the port used to draw
+           that one as the steady-state holder under the flash. The
+           decomp side scanned the original's .text for the member's
+           displacement (REQUESTS.md, 2026-09-03): the ctor, the dtor
+           and two EH funclets are its only references, no
+           register-relative path reaches it, and attach registers
+           nothing - the original never ticks or draws it. What keeps
+           the plate on screen is the ONE-SHOT's re-arm in update
+           @0x443380, reproduced in the draw below. */
+    }
+}
+
+void select_opts_slide(SelectState *st)
+{
+    /* THE OPTION PANEL'S SLIDE - update2 @0x446540's own step: +-50 a
+     * frame toward 511 while the layer is up and toward 0 while it is
+     * down, clamped at both ends. Nothing eases it; the game moves it
+     * in flat 50-pixel jumps, which is ten frames end to end. */
+    if (st->opt_page >= 1) {
+        st->opt_slide += 50.0f;
+        if (st->opt_slide >= 511.0f)
+            st->opt_slide = 511.0f;
+    } else {
+        st->opt_slide -= 50.0f;
+        if (st->opt_slide <= 0.0f)
+            st->opt_slide = 0.0f;
+    }
+}
+
+/* 1P's panel, `dx` from its authored place. */
+void select_opts_panel_draw(SelectState *st, const char *mode_name, float dx, int frames)
+{
+    if (st->optpanel && (st->opt_slide > 0.0f ||
+                         (frames > 9 &&
+                          ez2_mode_from_name(mode_name) != EZ2_MODE_CV2)))
+    {
+        int vals[EZ2_OPTROW_COUNT] = { 0 };
+        int r;
+
+        for (r = 1; r < EZ2_OPTROW_COUNT; r++)
+            vals[r] = *select_opt_counter(st, (ez2_optrow)r);
+        optpanel_draw(st->optpanel, &st->optpanel_key,
+                      ez2_mode_from_name(mode_name), st->opt_page, vals,
+                      dx, frames);
+    }
+}
+
+/* The panel-skin preview beside it. */
+void select_opts_style_draw(SelectState *st, const char *mode_name, float dx, int frames)
+{
+    if (st->stylepanel && (st->opt_slide > 0.0f ||
+                           (frames > 9 &&
+                            ez2_mode_from_name(mode_name) != EZ2_MODE_CV2)) &&
+        ez2_bga_clip_frames(st->stylepanel) > 0) {
+        /* Its row 2 is the style's own name plate - the ctor seeds it
+         * `setCell(2, 0, f_c04b8[g_37dcf1c * 2])` over
+         * StyleSelect\STYLE_<mode><n>.bmp, numbered from 1. */
+        /* EZ2CATCH's plate is f_c0498[g_37dced0] - its BGA counter
+         * (0x4470df), STYLE_EZ2CATCH1..3. */
+        int shown = ez2_mode_from_name(mode_name) == EZ2_MODE_CATCH
+                  ? st->opt_bga : g_mix_style;
+
+        if (st->stylepanel_style != shown) {
+            char sp[256];
+
+            snprintf(sp, sizeof sp,
+                     SR("system\\SongSelect\\StyleSelect\\STYLE_%s%d.bmp"),
+                     mode_name, shown + 1);
+            ez2_bga_clip_set_texture(st->stylepanel, 2, 0, sp);
+            st->stylepanel_style = shown;
+        }
+        /* IT PLAYS ONCE, THEN CYCLES FROM TICK 16. The ctor attaches it
+         * with the loop flag CLEAR (`m_c05a8.attach(res, 0)`), so on its
+         * own it would run once and show nothing; but all three arms of
+         * update @0x443380 (../../src/songselectupdate.cpp:243, 363, 520;
+         * bytes 0x4436f3..0x443702) re-arm it every frame:
+         *
+         *     (a quoted block of the reconstruction is left out of this copy)
+         *
+         * so ticks 0..15 play once and ticks 16..end loop forever - the
+         * plate never leaves. That is the whole of the "persistent
+         * preview" the cabinet shows; there is no second chart under it
+         * (see the load site). The origin is the per-frame (833 - slide,
+         * 317); the ctor's (322, 316) is overwritten before the first
+         * tick. */
+        int n = ez2_bga_clip_frames(st->stylepanel);
+        int sf = frames - st->stylepanel_at;
+
+        if (sf >= n)
+            sf = n > 16 ? 16 + (sf - n) % (n - 16) : n - 1;
+        if (sf >= 0)
+            ez2_bga_clip_draw_at(st->stylepanel, sf,
+                                 dx + STYLE_PREVIEW_LEAD, 317.0f);
+    }
+}
+
 /* `layout` is songselect_layout.str, the game's own frame - passed in
    rather than drawn by the caller because m439f00 ticks it AFTER the page's
    own two halves, so it belongs between the name rail and everything the
@@ -1738,19 +1898,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                 st->rank_bright = 0;
         }
 
-        /* THE OPTION PANEL'S SLIDE - update2 @0x446540's own step: +-50 a
-         * frame toward 511 while the layer is up and toward 0 while it is
-         * down, clamped at both ends. Nothing eases it; the game moves it
-         * in flat 50-pixel jumps, which is ten frames end to end. */
-        if (st->opt_page >= 1) {
-            st->opt_slide += 50.0f;
-            if (st->opt_slide >= 511.0f)
-                st->opt_slide = 511.0f;
-        } else {
-            st->opt_slide -= 50.0f;
-            if (st->opt_slide <= 0.0f)
-                st->opt_slide = 0.0f;
-        }
+        select_opts_slide(st);
         /* 2P's layer eases exactly as 1P's does above - the same 50 a frame
          * to the same 511. */
         if (st->p2_opt_page >= 1) {
@@ -1765,52 +1913,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             if (st->p2_opt_slide <= 0.0f)
                 st->p2_opt_slide = 0.0f;
         }
-        if (!st->optpanel_tried) {
-            char op[1024];
-
-            st->optpanel_tried = 1;
-            st->optpanel_key = -1;
-    st->stylepanel_at = 0;
-    st->stylepanel_style = -1;
-    st->rank_on = 0;
-    st->rank_slide = 0.0f;
-    st->rank_ramp = 0.0f;
-    st->rank_bright = 0;
-            /* The ctor takes EffectPanel_catch.str in EZ2Catch and
-             * EffectPanel.str everywhere else (@0x435390). */
-            if (ez2_vfs_resolve(root,
-                                ez2_mode_from_name(mode_name) == EZ2_MODE_CATCH
-                                  ? SR("system\\SongSelect\\Effector\\EffectPanel_catch.str")
-                                : ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY
-                                  ? SR("system\\SongSelect\\Effector\\EffectPanel_Ruby.str")
-                                  : SR("system\\SongSelect\\Effector\\EffectPanel.str"),
-                                op, sizeof op))
-                st->optpanel = screen_clip_load(g_spec, op);
-            /* The same file again for 2P - see the struct's note on why it
-             * cannot be the same clip. */
-            if (ez2_vfs_resolve(root,
-                                ez2_mode_from_name(mode_name) == EZ2_MODE_CATCH
-                                  ? SR("system\\SongSelect\\Effector\\EffectPanel_catch.str")
-                                : ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY
-                                  ? SR("system\\SongSelect\\Effector\\EffectPanel_Ruby.str")
-                                  : SR("system\\SongSelect\\Effector\\EffectPanel.str"),
-                                op, sizeof op))
-                st->optpanel2 = screen_clip_load(g_spec, op);
-            if (ez2_vfs_resolve(root,
-                                SR("system\\SongSelect\\StyleSelect\\STYLE_SELECT.str"),
-                                op, sizeof op))
-                st->stylepanel = screen_clip_load(g_spec, op);
-            /* NOT ITS TWIN. The ctor also attaches STYLE_SELECT_nend.str
-               to m_c07c4 with the loop flag SET, and the port used to draw
-               that one as the steady-state holder under the flash. The
-               decomp side scanned the original's .text for the member's
-               displacement (REQUESTS.md, 2026-09-03): the ctor, the dtor
-               and two EH funclets are its only references, no
-               register-relative path reaches it, and attach registers
-               nothing - the original never ticks or draws it. What keeps
-               the plate on screen is the ONE-SHOT's re-arm in update
-               @0x443380, reproduced in the draw below. */
-        }
+        select_opts_load(st, root, mode_name);
 
         if (!st->carousel_tried) {
             st->carousel_tried = 1;
@@ -2358,19 +2461,7 @@ no_list:
      * ~20 draws a frame it was missing on that screen. Invisible either way;
      * it is the draw list that was wrong. CV2 has no option layer (its
      * effector row IS the options) and never loads one. */
-    if (st->optpanel && (st->opt_slide > 0.0f ||
-                         (frames > 9 &&
-                          ez2_mode_from_name(mode_name) != EZ2_MODE_CV2)))
-    {
-        int vals[EZ2_OPTROW_COUNT] = { 0 };
-        int r;
-
-        for (r = 1; r < EZ2_OPTROW_COUNT; r++)
-            vals[r] = *opt_counter(st, (ez2_optrow)r);
-        optpanel_draw(st->optpanel, &st->optpanel_key,
-                      ez2_mode_from_name(mode_name), st->opt_page, vals,
-                      p1_opt_dx, frames);
-    }
+    select_opts_panel_draw(st, mode_name, p1_opt_dx, frames);
     /* AND 2P'S, at the authored place - the art is drawn for the right-hand
      * side, which is 2P's own, so it is 1P's that has to move. */
     if (st->optpanel2 && st->p2_opt_slide > 0.0f)
@@ -2388,50 +2479,7 @@ no_list:
                       st->p2_opt_page, vals, 511.0f - st->p2_opt_slide,
                       frames);
     }
-    if (st->stylepanel && (st->opt_slide > 0.0f ||
-                           (frames > 9 &&
-                            ez2_mode_from_name(mode_name) != EZ2_MODE_CV2)) &&
-        ez2_bga_clip_frames(st->stylepanel) > 0) {
-        /* Its row 2 is the style's own name plate - the ctor seeds it
-         * `setCell(2, 0, f_c04b8[g_37dcf1c * 2])` over
-         * StyleSelect\STYLE_<mode><n>.bmp, numbered from 1. */
-        /* EZ2CATCH's plate is f_c0498[g_37dced0] - its BGA counter
-         * (0x4470df), STYLE_EZ2CATCH1..3. */
-        int shown = ez2_mode_from_name(mode_name) == EZ2_MODE_CATCH
-                  ? st->opt_bga : g_mix_style;
-
-        if (st->stylepanel_style != shown) {
-            char sp[256];
-
-            snprintf(sp, sizeof sp,
-                     SR("system\\SongSelect\\StyleSelect\\STYLE_%s%d.bmp"),
-                     mode_name, shown + 1);
-            ez2_bga_clip_set_texture(st->stylepanel, 2, 0, sp);
-            st->stylepanel_style = shown;
-        }
-        /* IT PLAYS ONCE, THEN CYCLES FROM TICK 16. The ctor attaches it
-         * with the loop flag CLEAR (`m_c05a8.attach(res, 0)`), so on its
-         * own it would run once and show nothing; but all three arms of
-         * update @0x443380 (../../src/songselectupdate.cpp:243, 363, 520;
-         * bytes 0x4436f3..0x443702) re-arm it every frame:
-         *
-         *     (a quoted block of the reconstruction is left out of this copy)
-         *
-         * so ticks 0..15 play once and ticks 16..end loop forever - the
-         * plate never leaves. That is the whole of the "persistent
-         * preview" the cabinet shows; there is no second chart under it
-         * (see the load site). The origin is the per-frame (833 - slide,
-         * 317); the ctor's (322, 316) is overwritten before the first
-         * tick. */
-        int n = ez2_bga_clip_frames(st->stylepanel);
-        int sf = frames - st->stylepanel_at;
-
-        if (sf >= n)
-            sf = n > 16 ? 16 + (sf - n) % (n - 16) : n - 1;
-        if (sf >= 0)
-            ez2_bga_clip_draw_at(st->stylepanel, sf,
-                                 p1_opt_dx + STYLE_PREVIEW_LEAD, 317.0f);
-    }
+    select_opts_style_draw(st, mode_name, p1_opt_dx, frames);
 
     /* NO "SELECT DIFFICULTY" CAPTION. The game has no such text: what
      * appears on the selection is drawLevels' PANEL (draw_level_panel
@@ -2764,6 +2812,63 @@ static void select_deck(menu_scene *msc, const SelectState *st, const char *mode
     menu_scene_deck(msc, &dh);
 }
 
+/* The option layer as a skin's data, for both selects. */
+void select_opts_feed(menu_scene *m, SelectState *st, const char *mode_name)
+{
+    ez2_scene *s = menu_scene_raw(m);
+
+    if (!s)
+        return;
+    menu_scene_signal(m, EZS_SIG_OPTION_PAGE, (float)st->opt_page);
+    menu_scene_signal(m, EZS_SIG_OPTION_PAGES,
+                      ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY ? 1.0f : 2.0f);
+    menu_scene_signal(m, EZS_SIG_STYLE, (float)g_mix_style);
+    menu_scene_signal(m, EZS_SIG_NOTE_ORDER, (float)st->order);
+    menu_scene_signal(m, EZS_SIG_NOTE_SKIN, (float)st->opt_a4);
+    menu_scene_signal(m, EZS_SIG_FADER, (float)st->opt_c8);
+    menu_scene_signal(m, EZS_SIG_PANEL, (float)st->opt_ee4);
+    menu_scene_signal(m, EZS_SIG_BGA_OPTION, (float)st->opt_bga);
+    menu_scene_signal(m, EZS_SIG_AUTO, (float)st->opt_auto);
+    /* THE OPTION LAYER'S ROWS, while a page is up: one entry per effector
+     * key that steps something on it (ez2_select_fx_row) - offset the key's
+     * place (FX2 0, FX3 1, FX4 2), values the key (2..4), the option
+     * (ez2_optrow), its value and how many values it has; words its name
+     * and value. Empty while the layer is shut. */
+    if (ez2_scene_wants_list(s, "Options")) {
+        EzsItem items[3];
+        ez2_mode md = ez2_mode_from_name(mode_name);
+        int fx, n = 0;
+
+        for (fx = 2; st->opt_page > 0 && fx <= 4; fx++) {
+            ez2_optrow row = ez2_select_fx_row(md, st->opt_page, fx);
+            int *v = select_opt_counter(st, row);
+
+            if (row == EZ2_OPTROW_NONE || !v)
+                continue;
+            memset(&items[n], 0, sizeof items[n]);
+            items[n].offset = (float)(fx - 2);
+            items[n].index = (int)row;
+            items[n].value[0] = (float)fx;
+            items[n].value[1] = (float)row;
+            items[n].value[2] = (float)*v;
+            items[n].value[3] = (float)(row == EZ2_OPTROW_PANEL && md == EZ2_MODE_SCRATCH
+                                            ? 2 : k_opt_words[row].count);
+            n++;
+        }
+        ez2_scene_list(s, "Options", items, n);
+        for (fx = 0; fx < n; fx++) {
+            int row = items[fx].index, v = (int)items[fx].value[2];
+            char key[8];
+
+            snprintf(key, sizeof key, "FX%d", (int)items[fx].value[0]);
+            ez2_scene_item_word(s, "Options", fx, "key", key);
+            ez2_scene_item_word(s, "Options", fx, "name", k_opt_words[row].name);
+            ez2_scene_item_word(s, "Options", fx, "value",
+                                v >= 0 && v < k_opt_words[row].count ? k_opt_words[row].value[v] : "");
+        }
+    }
+}
+
 /* ---- the song select as a skin's data (SKIN-EDITOR-ROADMAP.md A2, A3) ----
  *
  * Everything the classic screen shows, sent to its scene every frame: the
@@ -2797,19 +2902,9 @@ static void select_scene_feed(menu_scene *m, SelectState *st, const ez2_songdb *
     menu_scene_signal(m, EZS_SIG_P2 + EZS_SIG_SEATED, g_p2_join ? 1.0f : 0.0f);
     menu_scene_signal(m, EZS_SIG_TIER, (float)st->tier);
     menu_scene_signal(m, EZS_SIG_CATEGORY, (float)st->cat);
-    menu_scene_signal(m, EZS_SIG_OPTION_PAGE, (float)st->opt_page);
-    menu_scene_signal(m, EZS_SIG_OPTION_PAGES,
-                      ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY ? 1.0f : 2.0f);
-    menu_scene_signal(m, EZS_SIG_STYLE, (float)g_mix_style);
     menu_scene_signal(m, EZS_SIG_RANK_SHOWN, st->rank_on ? 1.0f : 0.0f);
     menu_scene_signal(m, EZS_SIG_STAGE, (float)stage);
     menu_scene_signal(m, EZS_SIG_ROUNDS, (float)rounds);
-    menu_scene_signal(m, EZS_SIG_NOTE_ORDER, (float)st->order);
-    menu_scene_signal(m, EZS_SIG_NOTE_SKIN, (float)st->opt_a4);
-    menu_scene_signal(m, EZS_SIG_FADER, (float)st->opt_c8);
-    menu_scene_signal(m, EZS_SIG_PANEL, (float)st->opt_ee4);
-    menu_scene_signal(m, EZS_SIG_BGA_OPTION, (float)st->opt_bga);
-    menu_scene_signal(m, EZS_SIG_AUTO, (float)st->opt_auto);
     if (cur) {
         for (k = 0; k < EZ2_SONGDB_STEPS; k++)
             if (cur->steps[k].level > 0) {
@@ -2905,44 +3000,7 @@ static void select_scene_feed(menu_scene *m, SelectState *st, const ez2_songdb *
         }
     }
     menu_scene_word(m, "category", cat_word(st->cat));
-    /* THE OPTION LAYER'S ROWS, while a page is up: one entry per effector
-     * key that steps something on it (ez2_select_fx_row) - offset the key's
-     * place (FX2 0, FX3 1, FX4 2), values the key (2..4), the option
-     * (ez2_optrow), its value and how many values it has; words its name
-     * and value. Empty while the layer is shut. */
-    if (ez2_scene_wants_list(s, "Options")) {
-        EzsItem items[3];
-        ez2_mode md = ez2_mode_from_name(mode_name);
-        int fx, n = 0;
-
-        for (fx = 2; st->opt_page > 0 && fx <= 4; fx++) {
-            ez2_optrow row = ez2_select_fx_row(md, st->opt_page, fx);
-            int *v = opt_counter(st, row);
-
-            if (row == EZ2_OPTROW_NONE || !v)
-                continue;
-            memset(&items[n], 0, sizeof items[n]);
-            items[n].offset = (float)(fx - 2);
-            items[n].index = (int)row;
-            items[n].value[0] = (float)fx;
-            items[n].value[1] = (float)row;
-            items[n].value[2] = (float)*v;
-            items[n].value[3] = (float)(row == EZ2_OPTROW_PANEL && md == EZ2_MODE_SCRATCH
-                                            ? 2 : k_opt_words[row].count);
-            n++;
-        }
-        ez2_scene_list(s, "Options", items, n);
-        for (fx = 0; fx < n; fx++) {
-            int row = items[fx].index, v = (int)items[fx].value[2];
-            char key[8];
-
-            snprintf(key, sizeof key, "FX%d", (int)items[fx].value[0]);
-            ez2_scene_item_word(s, "Options", fx, "key", key);
-            ez2_scene_item_word(s, "Options", fx, "name", k_opt_words[row].name);
-            ez2_scene_item_word(s, "Options", fx, "value",
-                                v >= 0 && v < k_opt_words[row].count ? k_opt_words[row].value[v] : "");
-        }
-    }
+    select_opts_feed(m, st, mode_name);
     if (cur && ez2_scene_wants_list(s, "Tiers")) {
         EzsItem items[4];
 

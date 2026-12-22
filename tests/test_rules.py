@@ -18,7 +18,9 @@ drives ez2play with oracle scripts (ez2/oscript.h), every run at once:
   * in 14-key the pedals are the speed, and the boosts with START held - 1P's
     or 2P's - while the four effector buttons are notes and nothing else;
   * a lone player in a mode played on both panels has both in the menus too -
-    song select, channel select, name entry - and only their own elsewhere.
+    song select, channel select, name entry - and only their own elsewhere;
+  * the radio modes' channel select has the option page, and what is set on it
+    is what the song is played with.
 
 It needs the game (EZ2_ROOT, EZ2_EXE) and skips without it.
 """
@@ -155,11 +157,37 @@ def main():
         "menu-14p2": menu(2, "SpaceMix"), "menu-5": menu(1, "5KeyMix"),
         "menu-r10": menu(1, "10RadioMix"), "menu-r14": menu(1, "14RadioMix"),
         "menu-r5": menu(1, "5RadioMix")})
+    # the options on the channel select: 1P seats, `keys` run with the layer
+    # shut, and then - what must pick a channel - key 1
+    def options(mode, keys, pick=True):
+        return ("screen title\nat 120\npress start1 6\nscreen select\nat 200\n" + keys +
+                ("wait 30\npress p1k1 6\n" if pick else "") + "at 1100\nquit\n",
+                ["--select"], "CreditCoins = 0\n", mode)
+    two = lambda b: tap(b) * 2
+    jobs.update({
+        # RANDOM, RANDOM again; skin 1; auto on; page two: fader 1, 4D, and
+        # the panel skin up one on key 4 and one more on the pedal
+        "opt-r5": options("5RadioMix", tap("fx1") + two("fx2") + tap("fx3") + tap("fx4") +
+                          tap("p1k4") + tap("p1pedal") + tap("fx1") + tap("fx2") + two("fx3") +
+                          tap("p1k3")),
+        "opt-r": options("RadioMix", tap("fx1") + tap("fx3") + tap("p1k2") + two("fx1")),
+        # 2P's side works the layer in the modes played on both panels
+        "opt-r10": options("10RadioMix", tap("fx1") + two("fx4") + tap("p2k4") + tap("p2pedal") +
+                           tap("p2k5")),
+        "opt-r14": options("14RadioMix", tap("fx1") + tap("fx2") + tap("p2k3")),
+        # a lone player's other side does not
+        "opt-other": options("5RadioMix", tap("fx1") + tap("p2k4") + tap("p2pedal") + tap("p2k1") +
+                             tap("fx2") + tap("p1k1")),
+        # shutting the layer with a white key is not picking the channel
+        "opt-shut": options("5RadioMix", tap("fx1") + tap("p1k1"), False),
+        # a held pedal keeps it shut: the keys below step nothing
+        "opt-pedal": options("5RadioMix", "down p1pedal\nwait 6\n" + tap("fx1") +
+                             "up p1pedal\nwait 6\n" + tap("fx2") + tap("p1k4"))})
     # the demo opens on a full name, ROGA and four spaces: rub one out, type an A
     typed = "screen ranking\nat 300\npress p2k2 4\nwait 12\npress p2k1 4\nwait 12\npress start2 4\n"
     for name, mode in (("name-14", "SpaceMix"), ("name-5", "5KeyMix")):
         jobs[name] = (typed, ["--select", "--mode", mode, "--frames", "700"], "", "", {"EZ2_NAME_DEMO": "900000"})
-    with ThreadPoolExecutor(max_workers=12) as pool:
+    with ThreadPoolExecutor(max_workers=18) as pool:
         futures = {n: pool.submit(run, n, *j) for n, j in jobs.items()}
         out = {n: f.result() for n, f in futures.items()}
 
@@ -190,6 +218,18 @@ def main():
             ("menu-r5", 0, "5-key radio: the empty side's keys pick nothing")):
         s = screens(name)
         check(("select" in s or "channel" in s) and ("play" in s) == bool(both), what, " > ".join(s))
+    opts = lambda n: (re.findall(r"^options: (.*)$", out[n], re.M) or ["(none)"])[0]
+    line = "%s, note skin %d, auto %d, fader %d, panel %d, panel skin %d"
+    for name, want, what in (
+            ("opt-r5", ("SRANDOM", 1, 1, 1, 2, 3), "5-key radio: both option pages reach the song"),
+            ("opt-r", ("OFF", 1, 0, 0, 0, 1), "7-key radio: so does its page, FX1 shutting it"),
+            ("opt-r10", ("OFF", 0, 2, 0, 0, 3), "10-key radio: 2P's keys and pedal work the page"),
+            ("opt-r14", ("RANDOM", 0, 0, 0, 0, 1), "14-key radio: 2P's white key shuts it"),
+            ("opt-other", ("RANDOM", 0, 0, 0, 0, 1), "5-key radio: the empty side does nothing on it"),
+            ("opt-pedal", ("OFF", 0, 0, 0, 0, 1), "a held pedal keeps the page shut")):
+        check(opts(name) == line % want, what, opts(name))
+    s = screens("opt-shut")
+    check("channel" in s and "play" not in s, "the white key that shuts the page picks no channel", " > ".join(s))
     entered = lambda n: "".join(re.findall(r"^name entry: (.*)$", out[n], re.M)).strip()
     check(entered("name-14") == "ROGA   A" and entered("name-5") == "ROGA",
           "2P's keys type a name after a 14-key song, and not after a 5-key one",

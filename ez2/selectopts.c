@@ -10,8 +10,13 @@
 static int auto_on_fx4(ez2_mode mode)
 {
     /* docs/PORT-DELTAS.md, song-select behaviour 2 */
-    return mode == EZ2_MODE_7STREET || mode == EZ2_MODE_STREET ||
-           mode == EZ2_MODE_CLUB || mode == EZ2_MODE_SPACE;
+    if (mode == EZ2_MODE_7STREET || mode == EZ2_MODE_STREET ||
+        mode == EZ2_MODE_CLUB || mode == EZ2_MODE_SPACE)
+        return 1;
+    /* and the four radio handlers' default arms: input5RadioMix,
+     * inputRadioMix, input10RadioMix, input14RadioMix */
+    return mode == EZ2_MODE_5RADIO || mode == EZ2_MODE_RADIO ||
+           mode == EZ2_MODE_10RADIO || mode == EZ2_MODE_14RADIO;
 }
 
 ez2_optrow ez2_select_fx_row(ez2_mode mode, int page, int fx)
@@ -75,11 +80,11 @@ ez2_optrow ez2_select_cell_row(ez2_mode mode, int page, int cell)
          * f_bfe3c[g_1b2ef60] - again the rows the keys step. */
         return ez2_select_fx_row(mode, page, cell - 2);
     }
-    if (page == 1)
-        return cell == 4 ? EZ2_OPTROW_ORDER : cell == 5 ? EZ2_OPTROW_SKIN
-             : EZ2_OPTROW_NONE;
-    return cell == 4 ? EZ2_OPTROW_FADER : cell == 5 ? EZ2_OPTROW_PANEL
-         : cell == 6 ? EZ2_OPTROW_BGA : EZ2_OPTROW_NONE;
+    /* The rest show the rows their keys step too: page one's last cell is
+     * the auto assist where FX4 steps it (f_bff64 / f_bff34[g_37dcee8]) and
+     * the fixed AUTO_DISABLE in 5KeyMix alone, and RubyMix's one page is
+     * arrangement, auto assist, BGA. */
+    return ez2_select_fx_row(mode, page, cell - 2);
 }
 
 int ez2_select_opt_next(ez2_mode mode, ez2_optrow row, int v)
