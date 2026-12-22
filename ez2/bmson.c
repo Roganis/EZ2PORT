@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
+#include "savefile.h"
 #include "bmson.h"
 #include "util.h"
 #include "json.h"
@@ -127,7 +128,8 @@ static const Mode *detect_mode(const ez2_json *info, const char *path, const cha
     return 0;
 }
 
-/* NM / HD / SHD / EX from the file name or chart_name: 0..3 */
+/* NM / HD / SHD / EX from the file name or chart_name: 0..3, or -1 when
+ * neither names one. */
 static int detect_tier(const ez2_json *info, const char *path)
 {
     char text[512];
@@ -155,7 +157,86 @@ static int detect_tier(const ez2_json *info, const char *path)
         int before = (t == text) || !isalpha((unsigned char)t[-1]);
         if (before && strncmp(t, "ex", 2) == 0 && !isalpha((unsigned char)t[2])) return 3;
     }
-    return 0;
+    for (t = text; *t; t++) {
+        int before = (t == text) || !isalpha((unsigned char)t[-1]);
+        if (before && strncmp(t, "nm", 2) == 0 && !isalpha((unsigned char)t[2])) return 0;
+    }
+    return -1;
+}
+
+/* BMS's own difficulty names, for a chart with none of the game's tags. */
+static int tier_from_word(const ez2_json *info, const char *path)
+{
+    static const struct { const char *word; int tier; } kWord[] = {
+        { "leggendaria", 3 }, { "insane", 3 }, { "another", 2 },
+        { "hyper", 1 }, { "hard", 1 }, { "normal", 0 },
+    };
+    char text[512];
+    size_t i;
+
+    snprintf(text, sizeof text, "%s %s", base_name(path), ez2_json_str(info, "chart_name", ""));
+    for (i = 0; i < sizeof kWord / sizeof kWord[0]; i++)
+        if (ci_find(text, kWord[i].word))
+            return kWord[i].tier;
+    return -1;
+}
+
+/* ONE CHART PER DIFFICULTY OF A MODE. Every chart without a tag used to be
+ * NM, so NORMAL, HYPER and ANOTHER were written over one another and one was
+ * left. The game's own tags are placed first, then BMS's names, and what is
+ * still without a place takes the lowest one free, easiest level first.
+ * `tier` -1 afterwards: the mode's four were all taken. */
+typedef struct {
+    ez2_json   *doc;
+    const Mode *mode;
+    const char *how;
+    int         tier, tag, word, level;
+} Plan;
+
+static void plan_tiers(Plan *p, int n)
+{
+    int i, k, pass;
+
+    for (i = 0; i < n; i++)
+        p[i].tier = -1;
+    for (pass = 0; pass < 2; pass++)
+        for (i = 0; i < n; i++) {
+            int want = pass ? p[i].word : p[i].tag;
+
+            if (!p[i].mode || p[i].tier >= 0 || want < 0)
+                continue;
+            for (k = 0; k < n; k++)
+                if (p[k].mode == p[i].mode && p[k].tier == want)
+                    break;
+            if (k == n)
+                p[i].tier = want;
+        }
+    for (;;) {
+        int best = -1, t;
+
+        for (i = 0; i < n; i++)
+            if (p[i].mode && p[i].tier == -1 &&
+                (best < 0 || p[i].level < p[best].level))
+                best = i;
+        if (best < 0)
+            break;
+        for (t = 0; t < 4; t++) {
+            for (k = 0; k < n; k++)
+                if (p[k].mode == p[best].mode && p[k].tier == t)
+                    break;
+            if (k == n)
+                break;
+        }
+        p[best].tier = t < 4 ? t : -2;
+    }
+    for (i = 0; i < n; i++)
+        if (p[i].tier == -2)
+            p[i].tier = -1;
+}
+
+static int cmp_path(const void *a, const void *b)
+{
+    return strcmp((const char *)a, (const char *)b);
 }
 
 /* bmson x -> gds input slot. Canonical (rizu ez2LaneMaps) unless the hint is
@@ -1030,18 +1111,28 @@ static void derive_key(const char *folder, char *key, size_t n)
     key[w] = 0;
 }
 
+/* Through savefile.h, because `to` CAN BE `from`: a song folder already named
+ * as its key is imported into itself, and opening the copy for writing first
+ * emptied the movie it was about to read. */
 static int copy_file(const char *from, const char *to)
 {
+    ez2_savefile s;
     FILE *a = fopen(from, "rb"), *b;
     char buf[1 << 16];
     size_t n;
+    int bad;
     if (!a) return 0;
-    b = fopen(to, "wb");
+    b = ez2_savefile_open(&s, to);
     if (!b) { fclose(a); return 0; }
     while ((n = fread(buf, 1, sizeof buf, a)) > 0)
         fwrite(buf, 1, n, b);
+    bad = ferror(a);
     fclose(a);
-    return fclose(b) == 0;
+    if (bad) {
+        ez2_savefile_abandon(&s);
+        return 0;
+    }
+    return ez2_savefile_commit(&s);
 }
 
 int ez2_bmson_import(const char *folder, const char *game_root,
@@ -1056,6 +1147,7 @@ int ez2_bmson_import(const char *folder, const char *game_root,
     char *files;
     int nfiles, fi, written = 0;
     Chart charts[MAX_CHARTS];
+    Plan plan[MAX_CHARTS];
     int nch = 0;
     Event *preview_events = 0;
     int n_preview_events = 0;
@@ -1083,11 +1175,34 @@ int ez2_bmson_import(const char *folder, const char *game_root,
     ez2_vfs_makedirs(path);
     say(&log, "%s -> %s", folder, out_dir);
 
-    for (fi = 0; fi < nfiles && nch < MAX_CHARTS; fi++) {
+    /* what every chart is, before any is written */
+    qsort(files, (size_t)nfiles, PATHN, cmp_path);
+    memset(plan, 0, sizeof plan);
+    for (fi = 0; fi < nfiles; fi++) {
         const char *file = files + (size_t)fi * PATHN;
+        const char *err = 0;
+        const ez2_json *info;
         unsigned char *text;
         size_t n;
-        const char *err = 0, *how = 0;
+
+        if (strncmp(base_name(file), "__", 2) == 0)
+            continue;
+        text = ez2_file_read(file, &n);
+        if (!text) { say(&log, "  %s: cannot read", base_name(file)); continue; }
+        plan[fi].doc = ez2_json_parse((const char *)text, n, &err);
+        free(text);
+        if (!plan[fi].doc) { say(&log, "  %s: %s", base_name(file), err ? err : "bad JSON"); continue; }
+        info = ez2_json_get(plan[fi].doc, "info");
+        plan[fi].mode = detect_mode(info, file, &plan[fi].how);
+        plan[fi].tag = detect_tier(info, file);
+        plan[fi].word = tier_from_word(info, file);
+        plan[fi].level = (int)ez2_json_num(info, "level", 0);
+    }
+    plan_tiers(plan, nfiles);
+
+    for (fi = 0; fi < nfiles && nch < MAX_CHARTS; fi++) {
+        const char *file = files + (size_t)fi * PATHN;
+        const char *how = plan[fi].how;
         Chart *c = &charts[nch];
         const ez2_json *info;
         ez2_gds gds;
@@ -1100,23 +1215,25 @@ int ez2_bmson_import(const char *folder, const char *game_root,
         unsigned total = 0;
         int k, i;
 
-        if (strncmp(base_name(file), "__", 2) == 0)
-            continue;
-        text = ez2_file_read(file, &n);
-        if (!text) { say(&log, "  %s: cannot read", base_name(file)); continue; }
-        c->doc = ez2_json_parse((const char *)text, n, &err);
-        free(text);
-        if (!c->doc) { say(&log, "  %s: %s", base_name(file), err ? err : "bad JSON"); continue; }
+        if (!plan[fi].doc)
+            continue;                       /* said above */
+        c->doc = plan[fi].doc;
         info = ez2_json_get(c->doc, "info");
-        c->mode = detect_mode(info, file, &how);
+        c->mode = plan[fi].mode;
         if (!c->mode) {
             say(&log, "  %s: no EZ2 mode in chart_name or mode_hint (%s) - skipped",
                 base_name(file), ez2_json_str(info, "mode_hint", "?"));
             ez2_json_free(c->doc); c->doc = 0;
             continue;
         }
-        c->tier = detect_tier(info, file);
-        c->level = (int)ez2_json_num(info, "level", 0);
+        c->tier = plan[fi].tier;
+        c->level = plan[fi].level;
+        if (c->tier < 0) {
+            say(&log, "  ! %s: %s already has its four difficulties - not imported",
+                base_name(file), c->mode->mode);
+            ez2_json_free(c->doc); c->doc = 0;
+            continue;
+        }
         if (ez2_gds_load_for_mode(game_root, c->mode->mode, &gds) != 0) {
             say(&log, "  %s: no %s.gds under the game root", base_name(file), c->mode->folder);
             ez2_json_free(c->doc); c->doc = 0;

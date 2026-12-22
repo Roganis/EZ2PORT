@@ -83,6 +83,11 @@ int ez2_credit_take_inserted(ez2_credit *c);
 void ez2_credit_enter_test(ez2_credit *c);
 void ez2_credit_leave_test(ez2_credit *c);
 
+/* THE PORT'S, NOT THE CABINET'S: under free play an empty counter leaves
+ * START dead (the note above), so the latch is closed - at boot and after
+ * the test menu, which empties it. Coin mode is left alone. */
+void ez2_credit_seed_free_play(ez2_credit *c);
+
 #ifdef __cplusplus
 }
 #endif

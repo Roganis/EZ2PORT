@@ -313,7 +313,10 @@ How the converter decides things:
 
 * mode: `chart_name` keywords first, then `mode_hint` (`ez2-*`, or the
   legacy `beat-*` with rizu's BMS-style lane numbering); tier: `SHD`, `HD`,
-  `EX`, `NM` tokens in the file name or `chart_name`, else NM.
+  `EX`, `NM` tokens in the file name or `chart_name`, then BMS's own names
+  (NORMAL, HYPER / HARD, ANOTHER, INSANE / LEGGENDARIA), and anything else
+  takes the lowest difficulty still free, easiest level first. A mode holds
+  four; a fifth chart is reported and left out.
 * lanes: rizu's canonical `x` (1 scratch, 10 pedal, 11-15 keys, 21-25 2P,
   31-34 effectors) -> `.gds` input slot -> `SongTrack`. `x=0` and any
   lane the mode lacks go to auto tracks (20 upward, then the rest),

@@ -5,6 +5,7 @@
  */
 #include "loudscan.h"
 #include "loudness.h"
+#include "savefile.h"
 #include "chartmix.h"
 #include "file.h"
 #include "ssf.h"
@@ -54,10 +55,7 @@ static int cmp_double(const void *a, const void *b)
 /* Over a temporary file, so a reader never sees half of one. */
 static int replace_file(const char *tmp, const char *path)
 {
-#ifdef _WIN32
-    remove(path);
-#endif
-    if (rename(tmp, path) != 0) {
+    if (!ez2_savefile_replace(tmp, path)) {
         remove(tmp);
         return 0;
     }

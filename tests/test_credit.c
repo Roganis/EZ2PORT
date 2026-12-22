@@ -79,6 +79,20 @@ int main(void)
     ez2_credit_init(&c, 4, 9);
     check(ez2_credit_count(&c) == 2, "nine coins at four a credit is two");
 
+    /* AFTER THE TEST MENU, free play: START reads `have != 0`, so an empty
+       counter is a dead START. Coin mode keeps the cabinet's empty one. */
+    ez2_credit_init(&c, 0, 1);
+    ez2_credit_enter_test(&c);
+    ez2_credit_leave_test(&c);
+    ez2_credit_seed_free_play(&c);
+    check(c.have == 1 && ez2_credit_tick(&c) == 0,
+          "free play: START is live again after the test menu, silently");
+    ez2_credit_init(&c, 2, 3);
+    ez2_credit_enter_test(&c);
+    ez2_credit_leave_test(&c);
+    ez2_credit_seed_free_play(&c);
+    check(c.have == 0, "coin mode: the test menu still empties the counter");
+
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;
 }

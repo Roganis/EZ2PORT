@@ -114,9 +114,7 @@ static int run_start_screen(const char *root, const char *exe, const char *name,
         else if (strcmp(name, "ending") == 0)
             ok = run_ending(root, mode, frame_limit, shot);
         else if (strcmp(name, "test") == 0 || strcmp(name, "testmenu") == 0) {
-            ez2_credit_enter_test(&g_credit);
-            ok = run_test_menu(root, exe, 0, frame_limit, shot);
-            ez2_credit_leave_test(&g_credit);
+            ok = visit_test_menu(root, exe, frame_limit, shot);
         } else if (strcmp(name, "totalresult") == 0) {
             /* a Radio course's total, as a session would end it: the mode's
              * first course, four cleared stages at falling rates */
@@ -233,7 +231,12 @@ int ez2play_main(int argc, char **argv)
     ez2_stageini courses;
     const ez2_course *course = 0;
     int have_courses = 0;
-    int i, rc;
+    int i, rc = 0;
+
+    /* The editor calls this again and again in one process, and the last
+     * call's --theme strings are gone with it. */
+    g_ntheme_arg = 0;
+    g_only_themes = 0;
 
     /* Line-buffered even into a file or a pipe: the theme editor reads a
      * launched game's log while it runs ("manifest: ... reloaded"). */
@@ -1198,8 +1201,7 @@ tables_done:
      * once (2026-09-03). So with no bookkeeping and free play configured
      * the latch starts closed, as it is on any machine that has ever seen a
      * coin; a coin-mode operator keeps the real rule. */
-    if (g_credit.need == 0 && g_credit.have == 0)
-        g_credit.have = 1;
+    ez2_credit_seed_free_play(&g_credit);
     {
         char vpath[2048];
 
@@ -1251,9 +1253,7 @@ tables_done:
         return rc;
     }
     if (test_menu) {
-        ez2_credit_enter_test(&g_credit);
-        run_test_menu(root, exe, 0, frame_limit, shot);
-        ez2_credit_leave_test(&g_credit);
+        visit_test_menu(root, exe, frame_limit, shot);
         credit_plate_free();
         timefont_free();
         ezPlatformShutdown();
@@ -1368,10 +1368,8 @@ tables_done:
                 if (titled == 2) {
                     /* runGame's `code == 2`: the test screen, then a new
                      * title round. */
-                    ez2_credit_enter_test(&g_credit);
-                    run_test_menu(root, exe, 0, auto_play ? 60 : frame_limit,
-                                  shot);
-                    ez2_credit_leave_test(&g_credit);
+                    visit_test_menu(root, exe, auto_play ? 60 : frame_limit,
+                                    shot);
                     continue;
                 }
                 if (titled == 3) {
@@ -2091,9 +2089,12 @@ tables_done:
                         for (k = 0; save && k < npending; k++) {
                             ez2_ranking t;
 
-                            ez2_ranking_submit(root, pending[k].mode,
-                                               pending[k].key, pending[k].tier,
-                                               ename, pending[k].score, &t);
+                            if (ez2_ranking_submit(root, pending[k].mode,
+                                                   pending[k].key, pending[k].tier,
+                                                   ename, pending[k].score, &t) ==
+                                EZ2_RANKING_NOT_SAVED)
+                                fprintf(stderr, "ranking: the score on %s could not "
+                                                "be saved\n", pending[k].key);
                         }
                         npending = 0;
                     }

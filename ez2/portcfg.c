@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "portcfg.h"
+#include "savefile.h"
 #include "util.h"
 
 #include "cfgdir.h"
@@ -291,6 +292,7 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
 
 int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
 {
+    ez2_savefile s;
     FILE *f;
     char target[16];
 
@@ -300,7 +302,7 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         snprintf(target, sizeof target, "game");
     else
         snprintf(target, sizeof target, "%.1f", c->loudness_target);
-    f = fopen(path, "wb");
+    f = ez2_savefile_open(&s, path);
     if (!f)
         return 0;
 
@@ -427,5 +429,5 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         c->coins >= 0 ? (const char *[]){"0","1","2","3","4","5","6","7","8","9"}[c->coins] : "",
         "\n");
 
-    return fclose(f) == 0;
+    return ez2_savefile_commit(&s);
 }

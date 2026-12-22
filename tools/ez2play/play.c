@@ -873,17 +873,24 @@ static int lane_pan_pos(int lane)
 }
 
 /* The wrong-key walk's view of the notes (ez2_judge_stray): a note's start
- * and its widest window, `miss_ticks` judge ticks at its own tempo. */
+ * and its widest window, `miss_ticks` judge ticks at its own tempo. Each side
+ * has its own copy of the chart (on the cabinet, its own bank of tracks), so
+ * the other side's notes are on no track of this one's. */
+typedef struct StrayView { const ez2_song_ini *ini; int player; } StrayView;
+
 static int stray_note(const void *ctx, int i, int *track, double *start_ms,
                       double *win_ms)
 {
-    const ez2_song_ini *ini = (const ez2_song_ini *)ctx;
+    const StrayView *v = (const StrayView *)ctx;
+    int lane;
 
     if (i < 0 || i >= g_note_count)
         return 0;
-    *track    = g_notes[i].track;
+    lane = g_notes[i].lane;
+    *track    = lane >= 0 && lane < EZ2_MAX_LANES &&
+                (int)g_lane_player[lane] == v->player ? g_notes[i].track : -1;
     *start_ms = g_notes[i].time_ms;
-    *win_ms   = (double)ini->miss_ticks * g_notes[i].tick_ms_size;
+    *win_ms   = (double)v->ini->miss_ticks * g_notes[i].tick_ms_size;
     return 1;
 }
 
@@ -1913,6 +1920,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     int seat_was = -1, solo_was = -1;
     int lane_p1 = 0;      /* where player two's lanes begin in the flat list */
     int lane_player[EZ2_MAX_LANES];
+    int wrong_keys[2] = { 0, 0 };       /* presses the wrong-key rule failed */
     long total_p2 = 0;
     /* The battle meter - BattleMode::m41c060 @0x41c060's needle state
      * (f20/f24/f28/f2c) and m41bca0 @0x41bca0's winner banner, drawn only
@@ -3672,6 +3680,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
 
         /* --- input --- */
         nev = ezInputEvents(ev, 32);
+        credit_pump(ev, nev);
         /* THE FLOW FILE'S OVERLAY (flow.c / screens.c): drawn at the end of
          * this frame, dismissed by its own press - which the game still
          * sees; a hint never eats a note. */
@@ -4207,28 +4216,35 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                  * EZ2Catch (no presses), ScratchMix (PlayerRecord's own
                  * judge) or the auto-assists. */
                 if (best < 0 && gds_ok && !auto_play && !catch_mode && !scratch_mode) {
-                    int slot = (duo && lane_player[lane]) ? 1 : 0;
-                    int my_track = track_for_lane(lane), g, k, hit = 0;
+                    /* THE CHART'S TRACK, which is what the groups name -
+                     * not track_for_lane, the lane's place in the panel: that
+                     * numbering starts at 0 and only overlaps 3..7 by luck,
+                     * so keys 1 and 2 were never in a group. And SLOT 0'S
+                     * GROUPS FOR BOTH SIDES: here 2P's lanes carry slot 0's
+                     * tracks (above, "lane k is lane k"), where the cabinet
+                     * gives them slot 1's and slot 1's groups - the same
+                     * keys by another number. */
+                    int my_track = lanes[lane], g, k, hit = 0;
+                    StrayView view = { &ini, duo && lane_player[lane] ? 1 : 0 };
                     const int *grp = 0;
                     int gn = 0;
 
-                    if (slot < EZ2_GDS_MAX_SLOTS) {
-                        for (g = 0; g < gds.links[slot].group_count && !grp; g++)
-                            for (k = 0; k < gds.links[slot].groups[g].count; k++)
-                                if (gds.links[slot].groups[g].tracks[k] == my_track) {
-                                    grp = gds.links[slot].groups[g].tracks;
-                                    gn  = gds.links[slot].groups[g].count;
-                                    break;
-                                }
-                    }
+                    for (g = 0; g < gds.links[0].group_count && !grp; g++)
+                        for (k = 0; k < gds.links[0].groups[g].count; k++)
+                            if (gds.links[0].groups[g].tracks[k] == my_track) {
+                                grp = gds.links[0].groups[g].tracks;
+                                gn  = gds.links[0].groups[g].count;
+                                break;
+                            }
                     /* Every NOTE counts, long-note heads too (J1 - the
                      * port used to skip holds, reading search's filter 1
                      * as "a tap"; it is the record kind NoteConvert gives
                      * every note). ez2_judge_stray is the rule. */
                     if (grp)
-                        hit = ez2_judge_stray(stray_note, &ini, my_track,
+                        hit = ez2_judge_stray(stray_note, &view, my_track,
                                               grp, gn, press, miss_window_ms);
                     if (hit) {
+                        wrong_keys[view.player]++;
                         ez2_score_apply(duo && lane_player[lane] ? &sc2 : &sc,
                                         EZ2_J_FAIL, &ini);
                         bga_judge(bga, lane, EZ2_J_FAIL);
@@ -5433,6 +5449,10 @@ pass_end:
     printf("  KOOL %ld  COOL %ld  GOOD %ld  MISS %ld\n",
            sc.counts[EZ2_J_KOOL], sc.counts[EZ2_J_COOL],
            sc.counts[EZ2_J_GOOD], sc.counts[EZ2_J_MISS]);
+    printf("  FAIL %ld, wrong keys %d", sc.counts[EZ2_J_FAIL], wrong_keys[0]);
+    if (duo)
+        printf("  (P2 %ld, %d)", sc2.counts[EZ2_J_FAIL], wrong_keys[1]);
+    putchar('\n');
     {
         /* In duo, player 1's book is judged against player 1's half - the
          * full total would understate both sides. */
@@ -5507,7 +5527,10 @@ pass_end:
 
         if (save) {
             printf("  ---\n");
-            if (place < 0)
+            if (place == EZ2_RANKING_NOT_SAVED)
+                fprintf(stderr, "ranking: the score on %s could not be saved\n",
+                        rank_key);
+            else if (place < 0)
                 printf("  %ld does not make this chart's top five\n", sc.score);
             else
                 printf("  placed %d of 5 as %s\n", place + 1, player);

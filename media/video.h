@@ -49,6 +49,11 @@ typedef struct ez2_video ez2_video;
 
 /* Open and find the video stream. Returns 0, or a negative ez2_video_err. */
 int  ez2_video_open(const char *path, ez2_video **out);
+
+/* The same, for a movie that will play behind a song: a thread of its own
+ * reads the whole file into memory from the moment it opens, so a busy disk
+ * holds up that thread and not the frame. Falls back to ez2_video_open. */
+int  ez2_video_open_ahead(const char *path, ez2_video **out);
 void ez2_video_close(ez2_video *v);
 
 int         ez2_video_width(const ez2_video *v);

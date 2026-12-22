@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "keyconf.h"
+#include "savefile.h"
 #include "util.h"
 
 #include <stdio.h>
@@ -407,8 +408,7 @@ int ez2_keyconf_save(const char *path, const ez2_keyconf *kc)
 {
     char *buf;
     int need;
-    FILE *f;
-    size_t wrote;
+    int ok;
 
     if (!path || !kc)
         return EZ2_KEYCONF_ERR_ARG;
@@ -420,10 +420,7 @@ int ez2_keyconf_save(const char *path, const ez2_keyconf *kc)
         return EZ2_KEYCONF_ERR_READ;
     ez2_keyconf_format(kc, buf, (size_t)need);
 
-    f = fopen(path, "wb");
-    if (!f) { free(buf); return EZ2_KEYCONF_ERR_READ; }
-    wrote = fwrite(buf, 1, strlen(buf), f);
-    fclose(f);
+    ok = ez2_savefile_write(path, buf, strlen(buf));
     free(buf);
-    return wrote ? 0 : EZ2_KEYCONF_ERR_READ;
+    return ok ? 0 : EZ2_KEYCONF_ERR_READ;
 }

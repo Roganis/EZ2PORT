@@ -826,6 +826,8 @@ int  select_tier_move(SelectState *st, int dir);
 int menu_events(EzInputEvent *ev, int cap, int limit, int thresh);
 void frame_pace(void);
 void credit_plate_free(void);
+int  visit_test_menu(const char *root, const char *exe, int frame_limit,
+                     const char *shot);
 void credit_plate_draw(const char *root);
 void credit_plate_set_y(float y);     /* 0 = the usual 440; catch: 669 */
 void credit_pump(const EzInputEvent *ev, int nev);

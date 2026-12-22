@@ -8,6 +8,7 @@
  * machine with nothing plugged in.
  */
 #include "lampcfg.h"
+#include "savefile.h"
 #include "util.h"
 
 #include "cfgdir.h"
@@ -312,9 +313,8 @@ int ez2_lampcfg_format(const ez2_lampcfg *c, char *out, size_t n)
 
 int ez2_lampcfg_save(const char *path, const ez2_lampcfg *c)
 {
-    FILE *f;
     char *text;
-    int need;
+    int need, ok;
 
     if (!path || !c)
         return 0;
@@ -326,13 +326,7 @@ int ez2_lampcfg_save(const char *path, const ez2_lampcfg *c)
         return 0;
     ez2_lampcfg_format(c, text, (size_t)need);
 
-    f = fopen(path, "wb");
-    if (!f) {
-        free(text);
-        return 0;
-    }
-    fputs(text, f);
-    fclose(f);
+    ok = ez2_savefile_write(path, text, strlen(text));
     free(text);
-    return 1;
+    return ok;
 }

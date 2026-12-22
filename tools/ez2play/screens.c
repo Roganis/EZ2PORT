@@ -884,8 +884,6 @@ int run_screen_spec(const char *root, const char *mode_name, const char *file,
         age++;
 
         nev = menu_events(ev, 32, TT_NONE);
-        if (spec.coins)
-            credit_pump(ev, nev);
         for (k = 0; k < nev; k++)
             if (press_matches(ph, &ev[k]))
                 pressed = 1;

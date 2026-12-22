@@ -106,3 +106,9 @@ void ez2_credit_leave_test(ez2_credit *c)
     c->coin_counts = 1;
     c->service_counts = 1;
 }
+
+void ez2_credit_seed_free_play(ez2_credit *c)
+{
+    if (c->need == 0 && c->have == 0)
+        c->have = c->shown = 1;
+}

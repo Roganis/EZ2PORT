@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "ranking.h"
+#include "savefile.h"
 #include "usersongs.h"
 #include "vfs.h"
 
@@ -239,8 +240,6 @@ int ez2_ranking_save(const char *root, const char *mode_name,
 {
     unsigned char raw[EZ2_RANK_BYTES];
     char path[2048];
-    FILE *f;
-    size_t put;
 
     if (r == 0 || root == 0 || mode_name == 0 || song == 0)
         return EZ2_RANKING_ERR_ARG;
@@ -248,13 +247,8 @@ int ez2_ranking_save(const char *root, const char *mode_name,
         return EZ2_RANKING_ERR_ARG;
 
     ez2_ranking_write(r, raw);
-    f = fopen(path, "wb");
-    if (f == 0)
-        return EZ2_RANKING_ERR_ARG;
-    put = fwrite(raw, 1, sizeof raw, f);
-    if (fclose(f) != 0 || put != sizeof raw)
-        return EZ2_RANKING_ERR_SIZE;
-    return EZ2_RANKING_OK;
+    return ez2_savefile_write(path, raw, sizeof raw) ? EZ2_RANKING_OK
+                                                     : EZ2_RANKING_ERR_WRITE;
 }
 
 int ez2_mode_ranking_load(const char *root, const char *mode_name,
@@ -318,7 +312,7 @@ int ez2_ranking_submit(const char *root, const char *mode_name,
                        const char *name, int score, ez2_ranking *out)
 {
     ez2_ranking r;
-    int place, alt = ez2_ranking_get_alt();
+    int place, got, alt = ez2_ranking_get_alt();
 
     if (name == 0)
         name = EZ2_RANK_DEFAULT_NAME;
@@ -329,9 +323,27 @@ int ez2_ranking_submit(const char *root, const char *mode_name,
      * score is placed against the secret table and merged into the plain
      * one. The port read and wrote e_rank_. */
     ez2_ranking_set_alt(0);
-    if (ez2_ranking_load(root, mode_name, song, tier, &r) < 0) {
+    got = ez2_ranking_load(root, mode_name, song, tier, &r);
+    if (got == EZ2_RANKING_ERR_SIZE) {
+        /* NOT A TABLE: a file cut short by a power loss. Refusing it lost
+         * every later score on the chart, silently and for good. It is kept
+         * beside the new one, which starts from the defaults `load` left. */
+        char path[2048], bad[2048 + 8];
+
+        if (ez2_ranking_path(root, mode_name, song, tier, path, sizeof path)) {
+            snprintf(bad, sizeof bad, "%s.bad", path);
+            if (ez2_savefile_replace(path, bad)) {
+                fprintf(stderr, "ranking: %s is damaged - kept as %s, a new "
+                                "table begins\n", path, bad);
+                got = EZ2_RANKING_ABSENT;
+            }
+        }
+    }
+    if (got < 0) {
         ez2_ranking_set_alt(alt);
-        return -1;
+        if (out != 0)
+            *out = r;
+        return EZ2_RANKING_NOT_SAVED;
     }
 
     /* Sort BEFORE placing, as @0x450690 does - a table that reached the disk
@@ -343,7 +355,7 @@ int ez2_ranking_submit(const char *root, const char *mode_name,
 
         place = ez2_ranking_merge(&merged, name, score);
         if (place >= 0 && ez2_ranking_save(root, mode_name, song, tier, &merged) < 0)
-            place = -1;         /* nothing reached the disk; `out` stays read */
+            place = EZ2_RANKING_NOT_SAVED;   /* `out` stays as read */
         else
             r = merged;
     }

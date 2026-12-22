@@ -147,6 +147,36 @@ int main(void)
           "and a rewind puts it back at the start, which is what a looping "
           "screen background needs");
 
+    /* THE READ-AHEAD IS THE SAME MOVIE: every frame of both, side by side,
+     * and a rewind through its own seek. */
+    {
+        ez2_video *a = 0;
+        int same = 1, frames = 0;
+        double at;
+
+        check(ez2_video_open_ahead(path, &a) == EZ2_VIDEO_OK && a != 0,
+              "it opens through the read-ahead");
+        ez2_video_rewind(v);
+        for (at = 0.0; a && same && at < ez2_video_duration(v); at += 1.0 / 30.0) {
+            int r1 = ez2_video_advance(v, at), r2 = ez2_video_advance(a, at);
+
+            same = r1 == r2 && ez2_video_time(v) == ez2_video_time(a) &&
+                   memcmp(ez2_video_pixels(v), ez2_video_pixels(a),
+                          (size_t)w * (size_t)h * 4) == 0;
+            frames++;
+        }
+        check(same && frames > 30, "and shows the same picture at every step to the end");
+        check(ez2_video_rewind(a) == 0 && ez2_video_advance(a, 0.0) >= 0 &&
+              ez2_video_time(a) == t0, "and rewinds");
+        ez2_video_close(a);
+        /* closed while the file is still coming in */
+        if (ez2_video_open_ahead(path, &a) == EZ2_VIDEO_OK)
+            ez2_video_close(a);
+        a = 0;
+        check(ez2_video_open_ahead("/no/such/movie.spv", &a) != EZ2_VIDEO_OK && a == 0,
+              "a movie that is not there fails cleanly");
+    }
+
     ez2_video_close(v);
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

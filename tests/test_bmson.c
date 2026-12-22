@@ -189,6 +189,49 @@ int main(void)
               "the chart ini carries the windows and the level");
         free(t);
     }
+
+    /* ---- three charts of one mode, none with the game's tags ---- */
+    {
+        static const struct { const char *file; int level; } c[] = {
+            { "ANOTHER", 12 }, { "HYPER", 8 }, { "NORMAL", 4 }, { "5k-EX", 15 },
+            { "one too many", 20 }
+        };
+        char text[600], songs[600];
+        size_t n;
+        unsigned char *t;
+        int i, got;
+
+        snprintf(src, sizeof src, "%s/words", base);      EZ2_TEST_MKDIR(src);
+        for (i = 0; i < 5; i++) {
+            snprintf(text, sizeof text,
+                     "{\"info\":{\"title\":\"W\",\"level\":%d,\"init_bpm\":120,\"resolution\":240,"
+                     "\"mode_hint\":\"ez2-5k\"},\"sound_channels\":[{\"name\":\"k.wav\","
+                     "\"notes\":[{\"x\":11,\"y\":0,\"l\":0,\"c\":false}]}],"
+                     "\"bga\":{\"bga_header\":[{\"id\":1,\"name\":\"clip.mp4\"}],"
+                     "\"bga_events\":[{\"id\":1,\"y\":0}]}}", c[i].level);
+            snprintf(path, sizeof path, "%s/%s.bmson", src, c[i].file);
+            put(path, text);
+        }
+        snprintf(path, sizeof path, "%s/clip.mp4", src);  put(path, "a movie's bytes");
+        got = ez2_bmson_import(src, root, out, 0, 0, logline, 0, key, sizeof key);
+        check(got == 4, "four charts of one mode import, the fifth is left out");
+        snprintf(path, sizeof path, "%s/words/song.ini", out);
+        t = ez2_file_read(path, &n);
+        check(t && strstr((char *)t, "StreetMix.NM = 4") && strstr((char *)t, "StreetMix.HD = 8") &&
+              strstr((char *)t, "StreetMix.SHD = 12") && strstr((char *)t, "StreetMix.EX = 15"),
+              "NORMAL, HYPER, ANOTHER and EX each keep a difficulty of their own");
+        free(t);
+
+        /* ---- a folder imported into itself keeps its movie ---- */
+        snprintf(songs, sizeof songs, "%s", base);
+        got = ez2_bmson_import(src, root, songs, 0, 0, logline, 0, key, sizeof key);
+        snprintf(path, sizeof path, "%s/clip.mp4", src);
+        t = ez2_file_read(path, &n);
+        check(got == 4 && t && n == strlen("a movie's bytes") &&
+              memcmp(t, "a movie's bytes", n) == 0,
+              "a folder named as its key does not empty its own movie");
+        free(t);
+    }
     printf("%s\n", fails ? "FAILED" : "PASSED");
     return fails ? 1 : 0;
 }
