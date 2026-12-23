@@ -251,6 +251,18 @@ int ez2_ranking_save(const char *root, const char *mode_name,
                                                      : EZ2_RANKING_ERR_WRITE;
 }
 
+/* Names eight bytes apart fill bytes 8..47 with characters; fifty apart, those
+ * are the first name's padding. */
+static int moderank_packed(const unsigned char *raw)
+{
+    int k;
+
+    for (k = EZ2_RANK_NAME; k < 48; k++)
+        if (raw[k] < 0x20 || raw[k] > 0x7e)
+            return 0;
+    return 1;
+}
+
 int ez2_mode_ranking_load(const char *root, const char *mode_name,
                           const char *channel, int battle,
                           ez2_mode_ranking *out)
@@ -259,14 +271,14 @@ int ez2_mode_ranking_load(const char *root, const char *mode_name,
     char leaf[160], path[2048];
     FILE *f;
     size_t got;
-    int k;
+    int k, packed;
 
     if (out == 0)
         return EZ2_RANKING_ERR_ARG;
 
     /* The creator's defaults (@0x458143): every slot EZ2AC_FN, every score
      * zero. */
-    for (k = 0; k < EZ2_MODERANK_NAMED; k++)
+    for (k = 0; k < EZ2_MODERANK_SLOTS; k++)
         snprintf(out->name[k], sizeof out->name[k], "%s",
                  EZ2_RANK_DEFAULT_NAME);
     memset(out->score, 0, sizeof out->score);
@@ -294,8 +306,13 @@ int ez2_mode_ranking_load(const char *root, const char *mode_name,
     /* The layout the writer's stride bug produces (header comment): names
      * survive at 50-byte strides through the 792-byte region, scores are a
      * packed dword array at +792. */
-    for (k = 0; k < EZ2_MODERANK_NAMED; k++) {
-        memcpy(out->name[k], raw + (size_t)k * 50, EZ2_RANK_NAME);
+    packed = channel != 0 && moderank_packed(raw);
+    for (k = 0; k < EZ2_MODERANK_SLOTS; k++) {
+        if (packed || k < EZ2_MODERANK_NAMED)
+            memcpy(out->name[k], raw + (size_t)k * (packed ? EZ2_RANK_NAME : 50),
+                   EZ2_RANK_NAME);
+        else
+            out->name[k][0] = 0;
         out->name[k][EZ2_RANK_NAME] = 0;
     }
     for (k = 0; k < EZ2_MODERANK_SLOTS; k++) {
@@ -305,6 +322,83 @@ int ez2_mode_ranking_load(const char *root, const char *mode_name,
                               ((unsigned)p[2] << 16) | ((unsigned)p[3] << 24));
     }
     return 0;
+}
+
+int ez2_mode_ranking_place(const ez2_mode_ranking *r, long score)
+{
+    int i;
+
+    for (i = 0; r != 0 && i < EZ2_MODERANK_SLOTS; i++)
+        if ((long)r->score[i] < score)
+            return i;
+    return EZ2_MODERANK_SLOTS;
+}
+
+int ez2_mode_ranking_submit(const char *root, const char *mode_name,
+                            const char *channel, const char *name, long score)
+{
+    ez2_mode_ranking r;
+    unsigned char raw[EZ2_MODERANK_BYTES];
+    char dir[2048], path[2048 + 200], leaf[160], cur[EZ2_RANK_NAME], row[EZ2_RANK_NAME];
+    int i, j, got, at = EZ2_MODERANK_SLOTS - 1;
+
+    if (root == 0 || mode_name == 0 || channel == 0)
+        return EZ2_RANKING_NOT_SAVED;
+    if (name == 0 || !name[0])
+        name = EZ2_RANK_DEFAULT_NAME;
+    if (!ez2_vfs_child(root, "system", path, sizeof path) ||
+        !ez2_vfs_child(path, "ranking", dir, sizeof dir))
+        return EZ2_RANKING_NOT_SAVED;
+    snprintf(leaf, sizeof leaf, "ranking_%s_%s.bin", mode_name, channel);
+    if (!ez2_vfs_child(dir, leaf, path, sizeof path))
+        snprintf(path, sizeof path, "%s/%s", dir, leaf);   /* its first score */
+
+    got = ez2_mode_ranking_load(root, mode_name, channel, 0, &r);
+    if (got == EZ2_RANKING_ERR_SIZE) {
+        char bad[sizeof path + 8];
+
+        snprintf(bad, sizeof bad, "%s.bad", path);
+        if (!ez2_savefile_replace(path, bad))
+            return EZ2_RANKING_NOT_SAVED;
+        fprintf(stderr, "ranking: %s is damaged - kept as %s, a new board begins\n",
+                path, bad);
+    } else if (got < 0) {
+        return EZ2_RANKING_NOT_SAVED;
+    }
+
+    rank_pad(cur, name);
+    for (i = EZ2_MODERANK_SLOTS - 1; i >= 0; i--) {
+        rank_pad(row, r.name[i]);
+        if (memcmp(row, cur, EZ2_RANK_NAME) == 0) {
+            if ((long)r.score[i] >= score)
+                return -1;
+            at = i;
+        }
+    }
+    i = ez2_mode_ranking_place(&r, score);
+    if (i >= EZ2_MODERANK_SLOTS)
+        return -1;
+    for (j = at; j > i; j--) {
+        r.score[j] = r.score[j - 1];
+        memcpy(r.name[j], r.name[j - 1], sizeof r.name[j]);
+    }
+    r.score[i] = (int)score;
+    memcpy(r.name[i], cur, EZ2_RANK_NAME);
+    r.name[i][EZ2_RANK_NAME] = 0;
+
+    for (j = 0; j < EZ2_MODERANK_SLOTS; j++) {
+        unsigned v = (unsigned)r.score[j];
+        unsigned char *p = raw + 792 + (size_t)j * 4;
+
+        /* a row the fifty-byte layout had no room to name */
+        rank_pad(row, r.name[j][0] ? r.name[j] : EZ2_RANK_DEFAULT_NAME);
+        memcpy(raw + (size_t)j * EZ2_RANK_NAME, row, EZ2_RANK_NAME);
+        p[0] = (unsigned char)(v & 0xff);
+        p[1] = (unsigned char)((v >> 8) & 0xff);
+        p[2] = (unsigned char)((v >> 16) & 0xff);
+        p[3] = (unsigned char)((v >> 24) & 0xff);
+    }
+    return ez2_savefile_write(path, raw, sizeof raw) ? i : EZ2_RANKING_NOT_SAVED;
 }
 
 int ez2_ranking_submit(const char *root, const char *mode_name,

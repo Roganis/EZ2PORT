@@ -193,14 +193,10 @@ if FIX TARGETBAR by code is wanted, or HARD by some other gesture.
   read (`g_rankKeyRows` @0x4ae498 seeded 0x0a..0x0e, erase on rows 0/2)
   say the opposite, so the runtime writer of that table - unreconstructed
   - does not leave the seed in place; noted at the port's key switch.
-* **I. The 5RadioMix result's channel tag** - you looked 2026-09-03: the
-  radio result shows nothing specific compared with a 5K standard result.
-  So the cabinet's cell is not a visible channel tag, which is what the
-  original's mode-6 -> `Channel_Tag\Radio` slip predicts for a channel
-  absent from that folder; the port's difficulty tag in that cell was not
-  what you saw either, so the cell now stays as it is and is not worth
-  more of anyone's time. Recorded at the result's song draw in
-  `tools/ez2play.c`.
+* **I. The 5RadioMix result's channel tag** - settled 2026-12-23 from the
+  machine code: a course's result draws a clip of its own (`RSongDraw_R`),
+  with the course's name under the title and no level; mode 6 reads
+  `Channel_Tag\5Radio` like the rest. The port had the keys clip.
 * **J. The title's scanline** - you first read it as a drawn overlay,
   then (2026-09-03, later) concluded the cabinet runs this very binary and
   that the assumption was probably wrong. The bytes cannot draw it

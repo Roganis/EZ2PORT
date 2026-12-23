@@ -196,7 +196,7 @@ int  ez2_ranking_place(const ez2_ranking *r, int score);
 #define EZ2_MODERANK_BYTES 1188
 
 typedef struct ez2_mode_ranking {
-    char name[EZ2_MODERANK_NAMED][EZ2_RANK_NAME + 1];
+    char name[EZ2_MODERANK_SLOTS][EZ2_RANK_NAME + 1];   /* "" where the file has none */
     int  score[EZ2_MODERANK_SLOTS];
 } ez2_mode_ranking;
 
@@ -218,6 +218,22 @@ typedef struct ez2_mode_ranking {
 int ez2_mode_ranking_load(const char *root, const char *mode_name,
                           const char *channel, int battle,
                           ez2_mode_ranking *out);
+
+/* A COURSE'S BOARD HAS A SECOND LAYOUT. The game creates every board with the
+ * names fifty bytes apart, as above; but the write at a course's end (m4570a0
+ * @0x4570a0) packs the ninety-nine names eight bytes apart in the same 792.
+ * The game's own reader does not know, and shows pieces of names after it. The
+ * load here tells the two apart, so a board either program wrote reads right.
+ *
+ * Where a score lands: the first row holding strictly less, or
+ * EZ2_MODERANK_SLOTS when none does. */
+int  ez2_mode_ranking_place(const ez2_mode_ranking *r, long score);
+/* The course's total into its board, as m4570a0 does it: one row a name - a
+ * name already there with as much changes nothing, with less it moves up - and
+ * the packed layout. Returns the place taken, -1 for none, or
+ * EZ2_RANKING_NOT_SAVED. A file that is not a board is kept as `.bad`. */
+int  ez2_mode_ranking_submit(const char *root, const char *mode_name,
+                             const char *channel, const char *name, long score);
 
 /* Insert at that place, pushing the rest down and dropping the last. */
 void ez2_ranking_insert(ez2_ranking *r, int place, const char *name, int score);

@@ -316,8 +316,8 @@ scroll is never entered, and the backdrops are the VRanking set. The
 `g_1b2f024 == 0` face (scroll, ramp, then name entry in place) is reached only
 by the four radio runners at course end and by the tutorial arm. Original:
 ctor @0x457a90, update2 @0x45bc30, update @0x45a290, stepper @0x45aaf0,
-go/no-go @0x456870, writers @0x456b20/@0x4570a0. Port: `run_ranking_screen`
-(:4858), `run_name_entry` (:5423).
+go/no-go @0x456870, writers @0x456b20/@0x4570a0. Port: `run_name_entry`
+(ranking.c), both faces since 2026-12-23: with a channel it is the course's.
 
 Faithful: the wheel (50 glyphs, ring, ease, snaps), END/DEL and the key
 rows, confirm on START or END with rank.wav, the sound set, the `EZ2AC_FN`
@@ -334,7 +334,7 @@ placement, the per-chart file format and path, the flow gate.
 | 6 | After the screen the original shows the `Mode_Intro` plate with ModeIntro.wav for up to 420 ticks on stages before the last | missing | 0x45bc30:216, 0x45a290:290 | session.c 96 |
 | 7 | START exits the ranking display; the original has no player exit from it | invented-unmarked | 0x45bc30 | 4996 |
 | 8 | "RANKING", mode name, "YOUR SESSION", key legend | invented-unmarked | 0x45a290:87-108 | 5565-5615 |
-| 9 | Radio modes load, insert into, DRAW and write the channel table `ranking_<mode>_<channel>.bin` | contradicts | 0x457a90:317, 0x4570a0 | 4876 |
+| 9 | Radio modes load, insert into, DRAW and write the channel table `ranking_<mode>_<channel>.bin` | fixed 2026-12-23 (`ez2_mode_ranking_submit`) | 0x457a90:317, 0x4570a0 | ranking.c |
 | 10 | Mode-wide score = sum of (+0x254 + +0x258 + bonus) per stage, not sum of `sc.score` | contradicts | 0x457a90:397 | 10256 |
 | 11 | Dup test compares against an unloaded row; the qualifying score is tested without the bonus | contradicts / unverified | 0x456870 | 10336-10356 |
 | 12 | Per-chart file written at the result under the default name and patched later; original writes once, after confirm | contradicts (ordering) | 0x456b20 | 9145, 10366 |

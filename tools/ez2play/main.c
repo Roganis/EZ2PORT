@@ -135,7 +135,7 @@ static int run_start_screen(const char *root, const char *exe, const char *name,
                 st[i].rate10 = 985 - 45 * i;
                 st[i].score = 1800000L - 120000L * i;
                 st[i].max_combo = 900 - 100 * i;
-                st[i].grade = 9 - i;
+                st[i].grade = ez2_score_rank(st[i].rate10 / 10.0f);
                 st[i].allcombo = i == 0;
                 snprintf(st[i].stem, sizeof st[i].stem, "%s", courses.courses[0].stage[i]);
                 total += st[i].score;
@@ -146,8 +146,18 @@ static int run_start_screen(const char *root, const char *exe, const char *name,
             ez2_stageini_free(&courses);
         } else if (strcmp(name, "name") == 0 || strcmp(name, "ranking") == 0) {
             char nm[EZ2_RANK_NAME + 1] = "ROGA";
+            ez2_stageini courses;
+            const char *channel = 0;
 
-            ok = run_name_entry(root, mode, nm, sizeof nm, 500000L, frame_limit, shot);
+            /* a Radio mode's is its first course's board */
+            memset(&courses, 0, sizeof courses);
+            if (radio_family(ez2_mode_from_name(mode)) &&
+                ez2_stageini_load(root, mode, exe, &courses) == EZ2_STAGEINI_OK &&
+                courses.count > 0)
+                channel = courses.courses[0].key;
+            ok = run_name_entry(root, mode, channel, nm, sizeof nm, 500000L, frame_limit,
+                                shot);
+            ez2_stageini_free(&courses);
         } else {
             char file[96];
             int mrc;
@@ -1245,7 +1255,7 @@ tables_done:
     if (getenv("EZ2_NAME_DEMO") && root) {
         char nm[EZ2_RANK_NAME + 1] = "ROGA";
 
-        run_name_entry(root, mode_arg ? mode_arg : "5KeyMix", nm, sizeof nm,
+        run_name_entry(root, mode_arg ? mode_arg : "5KeyMix", 0, nm, sizeof nm,
                        atol(getenv("EZ2_NAME_DEMO")), frame_limit, shot);
         printf("name entry: %s\n", nm);
         ezPlatformShutdown();
@@ -1327,10 +1337,26 @@ tables_done:
           int warned = 0;
 
           scene_warm_theme();
+          ezPlatformRestartEnable(!mode_arg);
           for (;;) {
             const char *smode = mode_arg;
             char mode_buf[24];
             SelectOpts panel_opts;   /* what the credit's option layer holds */
+
+            /* EVERY ROUND STARTS CLEAN, however the last one ended. And here
+             * the operator's quick restart (ezPlatformRestartEnable) has
+             * arrived: until it is taken every screen hears a stop, and the
+             * `restarting` tests below turn that into a new title round. */
+            if (!mode_arg) {
+                if (have_db)
+                    ez2_songdb_free(&db);
+                if (have_courses)
+                    ez2_stageini_free(&courses);
+                have_db = have_courses = 0;
+                course = 0;
+                if (ezPlatformRestartTake())
+                    puts("arcade: restarted to the title");
+            }
 
             /* EVERY CREDIT'S LAYER starts at the command line's options -
              * not at o.opts, which still holds the last credit's here - on
@@ -1358,8 +1384,11 @@ tables_done:
                      * does not run and what it would decide comes from the
                      * skip. Faithful mode never skips. */
                     if (!flow_skip(0, 0, "warning") &&
-                        !run_warning(root, auto_play ? 60 : frame_limit, shot))
+                        !run_warning(root, auto_play ? 60 : frame_limit, shot)) {
+                        if (ezPlatformRestarting())
+                            continue;
                         break;
+                    }
                 }
                 g_p2_join = 0;   /* each credit starts one-player; the title seats a second */
                 g_seat = 0;
@@ -1398,8 +1427,11 @@ tables_done:
                     rc = 0;
                     break;
                 }
-                if (!titled)
+                if (!titled) {
+                    if (ezPlatformRestarting())
+                        continue;
                     break;
+                }
                 if (titled == 2) {
                     /* runGame's `code == 2`: the test screen, then a new
                      * title round. */
@@ -1411,8 +1443,11 @@ tables_done:
                     /* `code == 3`: WarningShort, then a new title round. */
                     if (!flow_skip(0, 0, "warningshort") &&
                         !run_warning_short(root, auto_play ? 60 : frame_limit,
-                                           shot))
+                                           shot)) {
+                        if (ezPlatformRestarting())
+                            continue;
                         break;
+                    }
                     continue;
                 }
                 g_credit.total_play += 1;    /* g_totalPlay++ (runGame) */
@@ -1420,8 +1455,11 @@ tables_done:
                  * the title / before the mode select, with the credit new. */
                 flow_new_credit();
                 if (!flow_run(root, 0, 0, 1, "title", auto_play ? 60 : frame_limit, shot) ||
-                    !flow_run(root, 0, 0, 0, "mode", auto_play ? 60 : frame_limit, shot))
+                    !flow_run(root, 0, 0, 0, "mode", auto_play ? 60 : frame_limit, shot)) {
+                    if (ezPlatformRestarting())
+                        continue;
                     break;
+                }
                 {
                     /* A SKIPPED MODE SELECT plays the skip's `mode` - unless
                      * the title seated two and that mode is one player's:
@@ -1437,20 +1475,23 @@ tables_done:
                     if (sk)
                         snprintf(mode_buf, sizeof mode_buf, "%s", ez2_mode_name(sm));
                     else if (!run_mode_select(root, mode_buf, sizeof mode_buf, shot,
-                                              auto_play))
+                                              auto_play)) {
+                        if (ezPlatformRestarting())
+                            continue;
                         break;
+                    }
                 }
                 smode = mode_buf;
                 /* past the mode select nobody joins: a lone player's
                  * credit silences the whole of the other bank - unless the
                  * mode is played on both, when its menus are too */
                 ezInputSolo(g_p2_join || menu_wide(smode) ? EZ_SOLO_OFF : EZ_SOLO_ALL);
-                if (!flow_run(root, smode, 0, 1, "mode", auto_play ? 60 : frame_limit, shot))
+                if (!flow_run(root, smode, 0, 1, "mode", auto_play ? 60 : frame_limit, shot)) {
+                    if (ezPlatformRestarting())
+                        continue;
                     break;
+                }
 
-                have_db = 0;
-                have_courses = 0;
-                course = 0;
                 if (ez2_songdb_open_for_mode(root, smode, exe, &db) ==
                     EZ2_SONGDB_OK) {
                     order_by_allsong(root, smode, exe, &db);
@@ -2030,6 +2071,8 @@ tables_done:
                         if (ez2_plugin_msg_result(line, sizeof line, &pr))
                             ezPluginSend(line);
                     }
+                    snprintf(res.channel, sizeof res.channel, "%s",
+                             course ? course->key : "");
                     /* A closed window is a QUIT, not the result screen asking
                      * for game over. The port has no result screen that can
                      * ask, so nothing sets result_game_over yet - and saying
@@ -2075,10 +2118,10 @@ tables_done:
                      * state 1 goes straight to 3 - NAME ENTRY, on the
                      * VRanking backdrops - so the 99-row scroll is never
                      * shown after a keys stage. The `g_1b2f024 == 0` face
-                     * (the scroll with its ramp, then the entry in place) is
-                     * the four radio runners' course-end call (:1124),
-                     * which rank_at_end_only has already made the last
-                     * stage. SCREEN-AUDIT.md 7.1. */
+                     * (the course's board, the scroll, then the entry in its
+                     * row) is the four radio runners' course-end call
+                     * (:1124), which rank_at_end_only has already made the
+                     * last stage. SCREEN-AUDIT.md 7.1. */
                     ez2_mode rm = ez2_mode_from_name(smode);
                     int radio = rm >= EZ2_MODE_5RADIO && rm <= EZ2_MODE_14RADIO;
                     /* AND NEITHER FACE RUNS FOR TWO PLAYERS. Every runner
@@ -2091,14 +2134,21 @@ tables_done:
                      * session goes result > modeintro > select. */
                     int alone = !g_p2_join;
 
-                    if (radio && alone &&
-                        !flow_skip(smode, ez2_session_stage(&sess), "ranking") &&
-                        !run_ranking_screen(root, smode, session_score,
-                                            passive_limit >= 0 &&
-                                                    passive_limit < 240
-                                                ? passive_limit : 240,
-                                            shot))
-                        out.quit = 1;
+                    /* A COURSE PLACES BY ITS TOTAL, on its own board: that
+                     * alone decides whether the screen runs (the ctor's
+                     * `f109b48 > 0x62` leaves at once), and the last song's
+                     * five is written beside it when it placed there too. */
+                    int coursed = 0;
+
+                    if (radio && alone && course && !last_auto) {
+                        ez2_mode_ranking board;
+
+                        ez2_mode_ranking_load(root, smode, course->key, 0, &board);
+                        coursed = ez2_mode_ranking_place(&board, session_score) <
+                                  EZ2_MODERANK_SLOTS;
+                    }
+                    if (radio && !coursed)
+                        npending = 0;
                     /* THE NAME ENTRY, when the stage placed: m456870
                      * @0x456870 answers yes on a strict place in the
                      * song's five, which `res.place` already is. Its
@@ -2118,25 +2168,36 @@ tables_done:
                     }
                     if (!alone)
                         npending = 0;      /* no entry, and no write */
-                    if (npending > 0 && !out.quit) {
+                    if ((npending > 0 || coursed) && !out.quit) {
                         char ename[EZ2_RANK_NAME + 1];
                         int k;
                         const ez2_flow_insert *sk =
                             flow_skip(smode, ez2_session_stage(&sess), "name");
 
+                        if (!sk && coursed)
+                            sk = flow_skip(smode, ez2_session_stage(&sess), "ranking");
                         snprintf(ename, sizeof ename, "%s", credit_name);
                         if (sk) {
                             /* SKIPPED: `name = last` writes under the name
                              * typed earlier this credit, and with none there
                              * is no write - as `name = none` always. */
                             if (sk->name_rule == EZ2_FLOW_NAME_NONE || !ename[0])
-                                npending = 0;
-                        } else if (!run_name_entry(root, smode, ename, sizeof ename,
+                                npending = coursed = 0;
+                        } else if (!run_name_entry(root, smode,
+                                                   coursed ? course->key : 0,
+                                                   ename, sizeof ename,
                                                    session_score, passive_limit, shot))
                             out.quit = 1;
                         snprintf(credit_name, sizeof credit_name, "%s", ename);
-                        /* m456b20 @0x456b20, at the fade's end: the ONE
-                         * write, under the entered name. */
+                        /* the course's board (m4570a0 @0x4570a0) ... */
+                        if (save && coursed &&
+                            ez2_mode_ranking_submit(root, smode, course->key, ename,
+                                                    session_score) ==
+                                EZ2_RANKING_NOT_SAVED)
+                            fprintf(stderr, "ranking: the total on %s could not "
+                                            "be saved\n", course->key);
+                        /* m456b20 @0x456b20, at the fade's end: the song's
+                         * ONE write, under the entered name. */
                         for (k = 0; save && k < npending; k++) {
                             ez2_ranking t;
 
@@ -2221,18 +2282,9 @@ tables_done:
 
             if (mode_arg)
                 break;             /* the fixed-mode contract: one session */
-            if (auto_play) {
+            if (auto_play && !ezPlatformRestarting()) {
                 puts("arcade: one credit under --auto");
                 break;
-            }
-            if (have_db) {
-                ez2_songdb_free(&db);
-                have_db = 0;
-            }
-            if (have_courses) {
-                ez2_stageini_free(&courses);
-                have_courses = 0;
-                course = 0;
             }
           }
         }

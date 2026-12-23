@@ -75,7 +75,8 @@ void rank_row(const RankArt *a, const ez2_mode_ranking *mr,
 
     gx = cx;
     for (i = 0; i < 8; i++) {
-        unsigned char ch = (c < EZ2_MODERANK_NAMED)
+        unsigned char ch = (c >= 0 && c < EZ2_MODERANK_SLOTS &&
+                            i < (int)strlen(mr->name[c]))
                                ? (unsigned char)mr->name[c][i] : 0;
 
         if (ch && ch < 128 && a->map[ch] >= 0 && a->glyph[(int)a->map[ch]])
@@ -144,21 +145,6 @@ static void rank_column(const RankArt *a, const ez2_mode_ranking *mr,
     }
 }
 
-/* WHERE THIS SESSION LANDS IN THE MODE-WIDE TABLE. m4570a0 @0x4570a0's own
- * insert point: the first slot whose score is STRICTLY less than the
- * session's, so a tie leaves the incumbent above. 99 is "did not place",
- * which is the value `rank[2]` @0x109b48 carries and the value the ramp
- * below tests against. */
-static int mode_rank_place(const ez2_mode_ranking *mr, long score)
-{
-    int i;
-
-    for (i = 0; i < EZ2_MODERANK_SLOTS; i++)
-        if ((long)mr->score[i] < score)
-            return i;
-    return EZ2_MODERANK_SLOTS;
-}
-
 /* ---- the ranking board and the name entry as a skin's data ---------------
  * (SKIN-EDITOR-ROADMAP.md A2, A3). Both read ranking.ini, so one skin draws
  * both: `Menu page` 0 is the board, 1 the name entry. The board's rows are
@@ -198,189 +184,7 @@ static void ranking_scene_feed(menu_scene *m, const ez2_mode_ranking *mr, const 
     }
     ez2_scene_list(s, "Ranking", items, n);
     for (c = 0; c < n; c++)
-        if (items[c].index < EZ2_MODERANK_NAMED)
-            ez2_scene_item_word(s, "Ranking", c, "name", mr->name[items[c].index]);
-}
-
-int run_ranking_screen(const char *root, const char *mode_name,
-                              long session_score, int frame_limit,
-                              const char *shot)
-{
-    int scene_drew = 0;
-    g_screen = "ranking"; trace_screen();
-    g_spec = screen_spec_reload(g_spec, "ranking.ini");
-    /* A theme's scene (SCENE-RENDERER.md step 4) - but this backdrop IS the
-     * board's layout and carries its words, so it stays, native, in the
-     * middle; the scene takes the widescreen side columns in place of the
-     * backdrop's scaled copy (at 4:3 there are none). */
-    menu_scene *msc = menu_skin_open(g_spec);
-    ez2_mode_ranking mr;
-    RankArt art;
-
-    scene_mode_words(menu_scene_raw(msc), (int)ez2_mode_from_name(mode_name));
-    ez2_bga_video *bgvid = 0;
-    ez2_bga_clip *bgclip = 0;
-    EzSound *sfx_fall = 0;
-    char pp[2048];
-    /* update2 @0x45bc30's state machine, states 1..3. `t` is the scroll in
-     * pixels (46 to a row), `alpha` the row fade, `state` the arm. */
-    float t = 0.0f, target = 0.0f;
-    int frames = 0, alive = 1, alpha = 0, state = 1, place, two_up;
-
-    /* A duo session shows the game's own second spelling -
-     * ranking_<mode>_battle.bin (RankingDirector's ctor @0x457a90). */
-    ez2_mode_ranking_load(root, mode_name, NULL, g_p2_join, &mr);
-    rank_art_load(&art);
-    two_up = g_p2_join ? 1 : 0;
-    place = mode_rank_place(&mr, session_score);
-    if (ez2_vfs_resolve(root, SR("system\\ranking\\BG\\Ranking_bg.spv"),
-                        pp, sizeof pp))
-        bgvid = ez2_bga_video_open(pp);
-    if (ez2_vfs_resolve(root, SR("system\\ranking\\BG\\rankingbg.str"),
-                        pp, sizeof pp))
-        bgclip = screen_clip_load(g_spec, pp);
-    /* sample[1] @0x109d88 - `rankingfall`, the tick the ramp plays on every
-     * row it crosses (the ctor's manifest @0x457a90). */
-    if (ez2_vfs_resolve(root, SR("system\\ranking\\rankingfall.ssf"),
-                        pp, sizeof pp) ||
-        ez2_vfs_resolve(root, SR("system\\ranking\\rankingfall.wav"),
-                        pp, sizeof pp))
-        sfx_fall = ezSoundLoad(pp);
-
-    while (alive && ezPlatformPump()) {
-        EzInputEvent ev[16];
-        int nev;
-
-        if (frame_limit >= 0 && frames >= frame_limit)
-            break;
-
-        if (msc)
-            ranking_scene_feed(msc, &mr, mode_name, t, place, alpha, two_up);
-        if (menu_scene_is_skin(msc))
-            menu_scene_movie(msc, "movie.system/ranking/bg/ranking_bg.spv", bgvid, frames / 60.0);
-        ezBeginFrame();
-        fill_screen(0xff06080f);
-        if (menu_skin_draw(msc))
-            goto ranking_skinned;
-        scene_drew = menu_scene_draw(msc);
-        /* THIS SCREEN'S BACKDROP IS ITSELF A LAYOUT - it carries "PROFILE /
-         * PLEASE ENTER YOUR NAME" and the board's own frame in its art, so
-         * scaling it up to the canvas takes the words off the top. It gets
-         * the gutter treatment instead: the real backdrop at its own size in
-         * the middle, a scaled copy clipped to the two side columns. Nothing
-         * cropped, no black. The video's second pass goes through redraw
-         * because draw only paints on a decoded frame. */
-        {
-            int cw = SCREEN_W, ch = SCREEN_H, half;
-
-            ezGetCanvas(&cw, &ch);
-            half = (cw - SCREEN_W) / 2;
-
-            if (bgvid)
-                ez2_bga_video_draw(bgvid, frames / 60.0);
-            if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
-                ez2_bga_clip_draw(bgclip,
-                                  frames % ez2_bga_clip_period(bgclip));
-
-            /* No gutter pass under ui-mode cover: the base anchor already
-             * covered the whole canvas with the draws above, and a second
-             * clipped copy would re-composite the additive clip layers over
-             * themselves - visibly brighter side columns. The crop that
-             * cover costs this screen is that mode's documented trade-off. */
-            if (!scene_drew && g_ui_anchor != EZ2_ANCHOR_COVER &&
-                g_bg_anchor == EZ2_ANCHOR_COVER && half > 0) {
-                int col;
-
-                ezPushAnchor(EZ_ANCHOR_COVER);
-                for (col = 0; col < 2; col++) {
-                    if (col == 0)
-                        ezSetClipRect(0, 0, half, ch);
-                    else
-                        ezSetClipRect(half + SCREEN_W, 0,
-                                      cw - half - SCREEN_W, ch);
-                    if (bgvid)
-                        ez2_bga_video_redraw(bgvid);
-                    if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
-                        ez2_bga_clip_draw(bgclip,
-                                          frames % ez2_bga_clip_period(bgclip));
-                }
-                ezClearClip();
-                ezPopAnchor();
-            }
-        }
-
-        /* HOW MANY COLUMNS IS THE FIELD, NOT A LAYOUT CHOICE.
-         * rankingupdate.cpp:128-136 - `countListA() == 2` draws x=63 and
-         * x=383, each side its own scroll and its own place; ONE player
-         * draws a SINGLE column at x=400. The port used to draw the
-         * two-player pair for a solo session, with the right half offset by
-         * a whole table, which is nowhere in the original. */
-        if (two_up) {
-            rank_column(&art, &mr, 63.0f, t, place, alpha, 1);
-            rank_column(&art, &mr, 383.0f, t, place, alpha, 1);
-        } else {
-            rank_column(&art, &mr, 400.0f, t, place, alpha, 0);
-        }
-        ezSetBlend(5, 6);
-        ezSetTextScale(g_font_ok ? 1 : 2);
-ranking_skinned:
-        ezEndFrame();
-        take_shot(shot);          /* --screen ranking --shot FILE --shot-skip N: any frame */
-        if (frame_limit > 0 && frames == frame_limit - 1)
-            take_shot(shot);
-        ezPresent();
-        frames++;
-
-        /* update2 @0x45bc30, states 1 and 2. State 1 fades the rows in ten
-         * steps of alpha a tick; state 2 RAMPS the scroll to this session's
-         * own place - it does not drift, and the port's constant 0.75 a
-         * frame was an invention that walked the whole table and wrapped.
-         *
-         * The ramp is two-phase, and both halves are the original's:
-         * below half the target it MULTIPLIES (x1.5 + 0.2 - the +0.2 is
-         * what lifts it off a standing zero, since x1.5 alone never
-         * leaves it), and past half it halves the remaining gap. Under
-         * half a pixel it snaps. Every row boundary crossed plays
-         * rankingfall. */
-        if (state == 1) {
-            alpha += 10;
-            if (alpha > 255) {
-                alpha = 255;
-                state = 2;
-            }
-        } else if (state == 2) {
-            int was = (int)t / 46;
-
-            if (place < EZ2_MODERANK_SLOTS) {
-                target = (float)place * 46.0f;
-                if (target * 0.5f > t)
-                    t = t * 1.5f + 0.2f;
-                else
-                    t = (target - t) * 0.5f + t;
-            }
-            if ((double)(target - t) < 0.5)
-                t = target;
-            if ((int)t / 46 != was && sfx_fall) {
-                ezSoundStop(sfx_fall);
-                ezSoundPlay(sfx_fall, 0);
-            }
-            if ((int)t / 46 != was)
-                menu_scene_event(msc, EZS_HIT_RANK_ROW);
-            if (t == target)
-                state = 3;
-        }
-
-        /* update2 @0x45bc30 reads no exit key on the scroll face - the
-         * screen leaves on its own after the ramp (SCREEN-AUDIT.md 7.7). */
-        nev = menu_events(ev, 16, TT_NONE);
-        (void)nev;
-    }
-    if (sfx_fall) ezSoundFree(sfx_fall);
-    menu_scene_close(msc);
-    ez2_bga_video_free(bgvid);
-    ez2_bga_clip_free(bgclip);
-    rank_art_free(&art);
-    return 1;
+        ez2_scene_item_word(s, "Ranking", c, "name", mr->name[items[c].index]);
 }
 
 /* A picker glyph as a word for a skin (`{item.letter}`): the character, or
@@ -402,13 +206,21 @@ static const char *entry_letter_word(const char *charset, int i)
     }
 }
 
+/* THE TWO FACES OF ONE SCREEN (RankingDirector, on g_1b2f024). `channel` 0 is
+ * the keys modes' name entry. A course's key is the radio runners' face, once
+ * at the course's end (moderunner.cpp:1124): the COURSE'S OWN board,
+ * ranking_<mode>_<channel>.bin, fades in at the right with the total already
+ * in its row, scrolls to that row, and the name is typed into it - whatever
+ * the last song did in its own five. The port showed the mode's board for four
+ * seconds, asked for a name only when the last song had placed, and wrote the
+ * total nowhere (the owner, cabinet 2026-12-23). The caller writes. */
 int run_name_entry(const char *root, const char *mode_name,
-                          char *name_io, size_t name_n, long session_score,
+                          const char *channel, char *name_io, size_t name_n, long session_score,
                           int frame_limit, const char *shot)
 {
     int scene_drew = 0;
     const int wide = menu_wide(mode_name);   /* both panels write (core.c) */
-    g_screen = "name"; trace_screen();
+    g_screen = channel ? "ranking" : "name"; trace_screen();
     g_spec = screen_spec_reload(g_spec, "ranking.ini");
     /* A theme's scene, as on the ranking board: the movie carries the words
      * "PLEASE ENTER YOUR NAME", so it stays native in the middle and the
@@ -423,23 +235,22 @@ int run_name_entry(const char *root, const char *mode_name,
     ez2_mode_ranking mr;
     char name[EZ2_RANK_NAME + 1], snd[2048];
     EzSound *bgm = 0, *sfx_turn = 0, *sfx_move = 0, *sfx_ok = 0;
-    /* THE RANKING COLUMN BEHIND THE NAME. The 1P face of the ranking
-     * director draws m459870(400, f109b58, 0) in the entry states too
-     * (rankingupdate.cpp:134-136, 205-208): the mode-wide 99-row table
-     * scrolled to this session's row, the row itself drawn white with the
-     * session's score, and the letters landing in it AS THEY ARE TYPED
-     * (rankingname.cpp writes each glyph into the table row at
-     * f109b48 * 50). `1p_name.str` is the highlight bar beside that column
-     * - which is why, drawn without the column, it was a "strange box" on
-     * the middle right (the owner, 2026-09-03). THE COLUMN DOES NOT SCROLL
-     * ON THIS FACE: state 1 hands the VRanking face to state 3 directly
-     * (`f10 = (g_1b2f024 != 0) + 2`, rankingtick.cpp:131), skipping the
-     * ramp state, and the ctor never seeds f109b58 as a scroll, so the
-     * column sits at its pin (rows from the top at 189; an unplaced
-     * session forces the same 92). Only the alpha ramps, by ten a tick. */
+    /* THE BOARD, the course face's column (m459870 at x = 400): ninety-nine
+     * rows, this session's own one white, the letters landing in it as they
+     * are typed. `1p_name.str` is the bar beside it. */
     RankArt art;
     int place, calpha = 0;
-    const float t = 92.0f;
+    float t = 0.0f;           /* f109b58, the course board's scroll */
+    int cstate = 1;           /* update2's states 1 fade, 2 scroll, 3 entry */
+    int entry_at = -1;        /* the face's frame its entry opened on */
+    EzSound *sfx_fall = 0;
+    ez2_bga_clip *bgclip = 0;
+    /* m459bc0's two copies: the name's column, how much of the wheel shows,
+     * and the clock's two digits (update @0x45a290) */
+    const float name_x = channel ? 34.0f : 159.0f;
+    const float wheel_to = channel ? 120.0f : 150.0f;
+    const float ones_x = channel ? 333.0f : 196.0f;
+    const float tens_x = channel ? 322.0f : 186.0f;
     /* THE VRANKING FACE - RankingDirector's ctor @0x457a90 under
      * g_1b2f024 (rankingctor.cpp:843-866): Bg\Vranking_bg.spv behind,
      * VRanking\VrankingBG_1.str over it (once, held), vranking_int.str
@@ -481,9 +292,9 @@ int run_name_entry(const char *root, const char *mode_name,
 
     /* A duo session reads the game's own second spelling -
      * ranking_<mode>_battle.bin (RankingDirector's ctor @0x457a90). */
-    ez2_mode_ranking_load(root, mode_name, NULL, g_p2_join, &mr);
+    ez2_mode_ranking_load(root, mode_name, channel, g_p2_join, &mr);
     rank_art_load(&art);
-    place = mode_rank_place(&mr, session_score);
+    place = ez2_mode_ranking_place(&mr, session_score);
     if (place < EZ2_MODERANK_SLOTS) {
         /* The ctor's table copy holds the session at its place - the rows
          * below shift down one (never written back from here; the write is
@@ -492,26 +303,33 @@ int run_name_entry(const char *root, const char *mode_name,
 
         for (r = EZ2_MODERANK_SLOTS - 1; r > place; r--)
             mr.score[r] = mr.score[r - 1];
-        for (r = EZ2_MODERANK_NAMED - 1; r > place && r > 0; r--)
+        for (r = EZ2_MODERANK_SLOTS - 1; r > place; r--)
             memcpy(mr.name[r], mr.name[r - 1], sizeof mr.name[r]);
         mr.score[place] = (int)session_score;
-        if (place < EZ2_MODERANK_NAMED)
-            memset(mr.name[place], ' ', EZ2_RANK_NAME);
+        memset(mr.name[place], ' ', EZ2_RANK_NAME);
+        mr.name[place][EZ2_RANK_NAME] = 0;
     }
 
     /* The screen's own scenery and sounds, per the RankingDirector ctor's
      * manifest @0x457a90: rankingbg.str behind everything, and the move /
      * next / rank samples on the picker's actions. */
-    if (ez2_vfs_resolve(root, SR("system\\ranking\\bg\\VRanking_bg.spv"),
+    if (ez2_vfs_resolve(root, channel ? SR("system\\ranking\\BG\\Ranking_bg.spv")
+                                      : SR("system\\ranking\\bg\\VRanking_bg.spv"),
                         snd, sizeof snd))
         bgvid = ez2_bga_video_open(snd);
-    if (ez2_vfs_resolve(root, SR("system\\ranking\\VRanking\\VRankingBG_1.str"),
+    if (!channel &&
+        ez2_vfs_resolve(root, SR("system\\ranking\\VRanking\\VRankingBG_1.str"),
                         snd, sizeof snd))
         bg1 = screen_clip_load(g_spec, snd);
-    if (ez2_vfs_resolve(root, SR("system\\ranking\\VRanking\\vranking_int.str"),
+    if (channel && ez2_vfs_resolve(root, SR("system\\ranking\\BG\\rankingbg.str"),
+                                   snd, sizeof snd))
+        bgclip = screen_clip_load(g_spec, snd);
+    if (ez2_vfs_resolve(root, channel ? SR("system\\ranking\\TotalUp_int.str")
+                                      : SR("system\\ranking\\VRanking\\vranking_int.str"),
                         snd, sizeof snd))
         intro = screen_clip_load(g_spec, snd);
-    if (ez2_vfs_resolve(root, SR("system\\ranking\\VRanking\\vranking_loop.str"),
+    if (ez2_vfs_resolve(root, channel ? SR("system\\ranking\\TotalUp_Loop.str")
+                                      : SR("system\\ranking\\VRanking\\vranking_loop.str"),
                         snd, sizeof snd))
         loop = screen_clip_load(g_spec, snd);
     if (ez2_vfs_resolve(root, SR("system\\ranking\\1p_name.str"),
@@ -543,6 +361,11 @@ int run_name_entry(const char *root, const char *mode_name,
     if (ez2_vfs_resolve(root, SR("system\\ranking\\rank.ssf"),
                         snd, sizeof snd))
         sfx_ok = ezSoundLoad(snd);
+    /* the tick of every row the scroll crosses */
+    if (channel &&
+        (ez2_vfs_resolve(root, SR("system\\ranking\\rankingfall.ssf"), snd, sizeof snd) ||
+         ez2_vfs_resolve(root, SR("system\\ranking\\rankingfall.wav"), snd, sizeof snd)))
+        sfx_fall = ezSoundLoad(snd);
     {
         char rp[80];
 
@@ -619,7 +442,11 @@ int run_name_entry(const char *root, const char *mode_name,
             for (k2 = 0; k2 < 8; k2++)
                 typed[k2] = k2 < pos ? name[k2] : ' ';
             typed[8] = 0;
-            menu_scene_signal(msc, EZS_SIG_MENU_PAGE, 1.0f);
+            /* a course's board is the skin's page 0 until its entry opens */
+            if (channel && entry_at < 0)
+                ranking_scene_feed(msc, &mr, mode_name, t, place, calpha, 0);
+            else
+                menu_scene_signal(msc, EZS_SIG_MENU_PAGE, 1.0f);
             menu_scene_signal(msc, EZS_SIG_MODE, (float)ez2_mode_from_name(mode_name));
             menu_scene_signal(msc, EZS_SIG_NAME_CURSOR, (float)(pos < 8 ? pos : 8));
             menu_scene_signal(msc, EZS_SIG_NAME_WHEEL, (float)wi);
@@ -702,8 +529,10 @@ int run_name_entry(const char *root, const char *mode_name,
                                         entry_letter_word(charset, g2));
             }
             if (menu_scene_is_skin(msc))
-                menu_scene_movie(msc, "movie.system/ranking/bg/vranking_bg.spv", bgvid,
-                                 frames / 60.0);
+                menu_scene_movie(msc, channel && entry_at < 0
+                                          ? "movie.system/ranking/bg/ranking_bg.spv"
+                                          : "movie.system/ranking/bg/vranking_bg.spv",
+                                 bgvid, frames / 60.0);
             {
                 /* THE DECK (the arms below): the turntable picks a letter, a
                  * white key types it, a blue one rubs one out, START takes
@@ -712,7 +541,7 @@ int run_name_entry(const char *root, const char *mode_name,
                 int side;
 
                 deck_hints_clear(&dh);
-                for (side = 0; side < (wide ? 2 : 1) && entry_fl >= RANK_FADE_IN &&
+                for (side = 0; side < (wide ? 2 : 1) && entry_at >= 0 &&
                                fd.leave_at < 0; side++) {
                     unsigned char *c = dh.side[side];
 
@@ -733,6 +562,8 @@ int run_name_entry(const char *root, const char *mode_name,
 
             if (frames >= ni)
                 entry_fl = frames - ni;
+            if (!channel && entry_fl >= RANK_FADE_IN && entry_at < 0)
+                entry_at = RANK_FADE_IN;
             goto entry_skinned;
         }
         scene_drew = menu_scene_draw(msc);
@@ -755,16 +586,23 @@ int run_name_entry(const char *root, const char *mode_name,
              * produced a new picture, so calling it three times in a frame
              * paints once. */
             ez2_bga_video_draw(bgvid, frames / 60.0);
+            if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
+                ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_period(bgclip));
             /* And no gutter pass under ui-mode cover - the base anchor
              * already covered the canvas with the draw above; a second copy
              * is redundant work at best (see the ranking screen). */
             if (!scene_drew && g_ui_anchor != EZ2_ANCHOR_COVER &&
                 g_bg_anchor == EZ2_ANCHOR_COVER && half > 0) {
                 ezPushAnchor(EZ_ANCHOR_COVER);
-                ezSetClipRect(0, 0, half, ch);
-                ez2_bga_video_redraw(bgvid);
-                ezSetClipRect(half + SCREEN_W, 0, cw - half - SCREEN_W, ch);
-                ez2_bga_video_redraw(bgvid);
+                for (i = 0; i < 2; i++) {
+                    if (i == 0)
+                        ezSetClipRect(0, 0, half, ch);
+                    else
+                        ezSetClipRect(half + SCREEN_W, 0, cw - half - SCREEN_W, ch);
+                    ez2_bga_video_redraw(bgvid);
+                    if (bgclip && ez2_bga_clip_frames(bgclip) > 0)
+                        ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_period(bgclip));
+                }
                 ezClearClip();
                 ezPopAnchor();
             }
@@ -791,29 +629,30 @@ int run_name_entry(const char *root, const char *mode_name,
             int ni = intro ? ez2_bga_clip_period(intro) : 0;
             int fl = frames - ni;
 
-        /* The column first - m459870(400, ...) precedes m459bc0 in the
-         * entry states - with the letters typed so far in its own row. */
-        if (place < EZ2_MODERANK_NAMED) {
+        /* THE COLUMN IS THE COURSE FACE'S. update @0x45a290's state 3 under
+         * the flag draws m459bc0 - the wheel overlay - then vranking_loop
+         * and the digits, and never m459870, the column at x = 400; the port
+         * drew it behind the keys modes' entry and it read as a ranking
+         * layout that is not in the game (the owner, 2026-09-05). On a
+         * course it is there from the fade on, the loop under it, and the
+         * letters land in the session's row as they are typed. */
+        if (place < EZ2_MODERANK_SLOTS) {
             memset(mr.name[place], ' ', EZ2_RANK_NAME);
             memcpy(mr.name[place], name, (size_t)(pos < 8 ? pos : 8));
             mr.name[place][EZ2_RANK_NAME] = 0;
         }
-        /* NO RANKING COLUMN HERE. update @0x45a290's state 3 under the
-         * flag (src/rankingupdate.cpp:183-196) draws m459bc0 - the wheel
-         * overlay - then vranking_loop, 1p_name and the digits, and never
-         * m459870, the column at 63/383/400; that column belongs to the
-         * other face, the 99-row scroll the radio runners open. The port
-         * drew it behind the entry and it read as a ranking layout that is
-         * not in the game (the owner, 2026-09-05). The row the typed name
-         * lands in is still kept in `mr` for the write. */
-        (void)calpha; (void)t;
+        if (channel) {
+            if (loop && ez2_bga_clip_frames(loop) > 0)
+                ez2_bga_clip_draw(loop, fl % ez2_bga_clip_period(loop));
+            rank_column(&art, &mr, 400.0f, t, place, calpha, 0);
+        }
         /* The overlay, m459bc0's own numbers: the typed glyphs 64x64 across
-         * y=221 from x=159 at a 40 stride, and the glyph wheel at the
+         * y=221 from x=159 (34 on a course) at a 40 stride, and the glyph wheel at the
          * cursor's column - the ring position scaled by 0.45 into the
          * (-50, 150) band, the picked glyph the brighter grey (the additive
          * blend is what makes the greys glow on the cabinet). */
         {
-            float gx = 159.0f, wx;
+            float gx = name_x, wx;
             int g;
 
             /* ALL EIGHT SLOTS, EVERY FRAME. m459bc0 walks i = 0..7 and
@@ -833,7 +672,7 @@ int run_name_entry(const char *root, const char *mode_name,
             }
             /* `x = f109db0[winner] * 40 + 159` - the column walks to slot
              * 8 with eight typed, not 7 (rankingwheel.cpp:52). */
-            wx = 159.0f + (float)(pos < 8 ? pos : 8) * 40.0f;
+            wx = name_x + (float)(pos < 8 ? pos : 8) * 40.0f;
             for (g = 0; g < 50; g++) {
                 float rp = (float)g * 100.0f - wt;
 
@@ -841,25 +680,27 @@ int run_name_entry(const char *root, const char *mode_name,
                     rp -= 5000.0f;
                 if (-2500.0f > rp)
                     rp += 5000.0f;
-                if (150.0f > rp && rp > -50.0f && rfon[g])
+                if (wheel_to > rp && rp > -50.0f && rfon[g])
                     draw_texture(rfon[g], wx, rp * 0.45f + 221.0f,
                                  64.0f, 64.0f,
                                  g == wi ? 0xff646464u : 0xff323232u);
             }
-            if (loop && ez2_bga_clip_frames(loop) > 0)
+            if (!channel && loop && ez2_bga_clip_frames(loop) > 0)
                 ez2_bga_clip_draw(loop, fl % ez2_bga_clip_period(loop));
             /* THE CURSOR CHART TICKS IN STATE 3 ONLY (update @0x45a290:
              * m_152c.m403940() sits in case 3, not in cases 1/2), and the
              * VRanking face goes 1 -> 3 after state 1's 26-frame fade
              * (f109b44 += 10 to 255). Measured: the wheel from entry frame
-             * 31 of play5k_hits, the cursor from 57. 1p_name.str is the
-             * keys face's panel, not this one's - the original draws no
-             * cranking_cser here. */
-            if (fl >= RANK_FADE_IN && cursor && ez2_bga_clip_frames(cursor) > 0)
+             * 31 of play5k_hits, the cursor from 57. 1p_name.str, the bar
+             * beside the board's row, is the course face's alone. */
+            if (!channel && fl >= RANK_FADE_IN && entry_at < 0)
+                entry_at = RANK_FADE_IN;
+            if (entry_at >= 0 && cursor && ez2_bga_clip_frames(cursor) > 0)
                 ez2_bga_clip_draw_at(cursor,
-                                     (fl - RANK_FADE_IN) % ez2_bga_clip_period(cursor),
+                                     (fl - entry_at) % ez2_bga_clip_period(cursor),
                                      wx - 10.0f, 209.0f);
-            (void)namepanel;
+            if (channel && namepanel && ez2_bga_clip_frames(namepanel) > 0)
+                ez2_bga_clip_draw(namepanel, fl % ez2_bga_clip_period(namepanel));
             /* THE DIGITS' WORD HAS NO ALPHA: states 1/2 build it as
              * f109b30 << 16 | << 8 | f109b30 (the +9 a frame ramp, alpha
              * byte 0), state 3 passes 0xffffff. Additive, so the alpha is
@@ -870,30 +711,23 @@ int run_name_entry(const char *root, const char *mode_name,
                 /* += 9 BEFORE the draw (update @0x45a290 case 1: m459bc0,
                  * the loop's tick, f109b30 += 9, then the digits), so the
                  * face's first frame already shows 09. */
-                if (fl < RANK_FADE_IN) {
+                if (entry_at < 0) {
                     tramp += 9;
                     if (tramp > 255)
                         tramp = 255;
                 }
-                tcol = fl >= RANK_FADE_IN ? 0x00ffffffu
+                tcol = entry_at >= 0 ? 0x00ffffffu
                     : (unsigned int)((tramp << 16) | (tramp << 8) | tramp);
                 ezSetBlend(2, 2);
                 if (tfont[secs % 10])
-                    draw_texture(tfont[secs % 10], 196.0f, 330.0f, 32.0f, 32.0f,
+                    draw_texture(tfont[secs % 10], ones_x, 330.0f, 32.0f, 32.0f,
                                  tcol);
                 if (tfont[secs / 10 % 10])
-                    draw_texture(tfont[secs / 10 % 10], 186.0f, 330.0f, 32.0f,
+                    draw_texture(tfont[secs / 10 % 10], tens_x, 330.0f, 32.0f,
                                  32.0f, tcol);
                 ezSetBlend(5, 6);
                 entry_fl = fl;
             }
-        }
-        /* State 1's alpha ramp (f109b44 += 10), the only motion the
-         * column has on this face. */
-        if (calpha < 255) {
-            calpha += 10;
-            if (calpha > 255)
-                calpha = 255;
         }
         }
 
@@ -901,17 +735,45 @@ int run_name_entry(const char *root, const char *mode_name,
 entry_skinned:
         draw_fade(fade_level(&fd, frames));
         ezEndFrame();
-        if (frame_limit > 0 && frames == frame_limit - 1)
-            take_shot(shot);
+        if (channel || (frame_limit > 0 && frames == frame_limit - 1))
+            take_shot(shot);      /* --screen ranking --shot-skip N: any frame */
         ezPresent();
         frames++;
+
+        /* A COURSE'S STATES 1 AND 2 (update2 @0x45bc30): the rows fade in ten
+         * steps a tick, then the scroll runs to the session's own place, 46
+         * pixels a row - times 1.5 + 0.2 below half way, half of what is left
+         * past it - with rankingfall at every row crossed. The entry opens
+         * when it is there. */
+        if (channel && entry_fl >= 0 && cstate == 1) {
+            calpha += 10;
+            if (calpha > 255) {
+                calpha = 255;
+                cstate = 2;
+            }
+        } else if (channel && cstate == 2) {
+            const float target = place < EZ2_MODERANK_SLOTS ? (float)place * 46.0f : t;
+            const int was = (int)t / 46;
+
+            t = target * 0.5f > t ? t * 1.5f + 0.2f : (target - t) * 0.5f + t;
+            if (target - t < 0.5f)
+                t = target;
+            if ((int)t / 46 != was) {
+                if (sfx_fall) { ezSoundStop(sfx_fall); ezSoundPlay(sfx_fall, 0); }
+                menu_scene_event(msc, EZS_HIT_RANK_ROW);
+            }
+            if (t == target) {
+                cstate = 3;
+                entry_at = entry_fl + 1;
+            }
+        }
 
         nev = menu_events(ev, 32, TT_NAME_ENTRY);
         /* NOTHING IS READ BEFORE STATE 3. The intro (state 0) and the fade
          * (state 1) take no input - measured on ranking5k: a START on the
          * entry's first frame left the original's entry untouched for its
          * whole course, where the port confirmed an empty name at once. */
-        if (entry_fl < RANK_FADE_IN)
+        if (entry_at < 0)
             nev = 0;
         for (k = 0; k < nev; k++) {
             int ci;
@@ -1004,7 +866,7 @@ entry_skinned:
          * frame (measured: the original still showed 40 at entry frame
          * 100; its first decrement is 60 ticks into state 3). Expiry is a
          * confirm, with rank.wav. */
-        if (fd.leave_at < 0 && !done && entry_fl >= RANK_FADE_IN) {
+        if (fd.leave_at < 0 && !done && entry_at >= 0) {
             subsec++;
             if (subsec == 60) {
                 secs--;
@@ -1036,6 +898,8 @@ entry_skinned:
     if (sfx_turn) ezSoundFree(sfx_turn);
     if (sfx_move) ezSoundFree(sfx_move);
     if (sfx_ok)   ezSoundFree(sfx_ok);
+    if (sfx_fall) ezSoundFree(sfx_fall);
+    ez2_bga_clip_free(bgclip);
     ez2_bga_clip_free(bg1);
     ez2_bga_clip_free(intro);
     ez2_bga_clip_free(loop);

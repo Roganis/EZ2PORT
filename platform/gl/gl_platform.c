@@ -899,6 +899,46 @@ void ezPlatformSetQuitKeys(int escape_quits, int f12_inspects)
 void *ezPlatformWindow(void)    { return g_window; }
 void *ezPlatformGLContext(void) { return g_ctx; }
 
+/* The quick restart (platform.h). `g_restart_since` is when the four buttons
+ * came together, 0 while any is up; `g_restart_spent` holds it off until they
+ * have been let go. */
+static int    g_restart_on, g_restart, g_restart_spent;
+static Uint64 g_restart_since;
+
+void ezPlatformRestartEnable(int on)
+{
+    g_restart_on = on;
+    g_restart = 0;
+    g_restart_since = 0;
+}
+
+int ezPlatformRestarting(void) { return g_restart && !g_closed; }
+
+int ezPlatformRestartTake(void)
+{
+    int was = ezPlatformRestarting();
+
+    g_restart = 0;
+    return was;
+}
+
+static void restart_watch(void)
+{
+    const Uint64 now = SDL_GetTicks();
+
+    if (!g_restart_on)
+        return;
+    if (!ez2_input_down_raw(EZ_IN_START) || !ez2_input_down_raw(EZ_IN_P2_START) ||
+        !ez2_input_down_raw(EZ_IN_EFFECT1) || !ez2_input_down_raw(EZ_IN_EFFECT4)) {
+        g_restart_since = 0;
+        g_restart_spent = 0;
+    } else if (!g_restart_since) {
+        g_restart_since = now ? now : 1;
+    } else if (!g_restart_spent && now - g_restart_since >= EZ_RESTART_HOLD_MS) {
+        g_restart = g_restart_spent = 1;
+    }
+}
+
 int ezPlatformQuitRequested(void)
 {
     if (g_embed)
@@ -959,6 +999,7 @@ int ezPlatformPump(void)
         ez2_input_stamp_ns(ns);
         ez2_input_settle((unsigned int)(ns / 1000000u));
     }
+    restart_watch();
     /* A CLOSE ENDS EVERY SCREEN, not the one that heard it: most screens pump
      * once more to say how they ended, and a close forgotten by then only
      * skipped to the next. Escape is one screen's - it is the way back out of
@@ -967,7 +1008,7 @@ int ezPlatformPump(void)
         running = 0;
     if (!running)
         g_quit_requested = 1;
-    return running;
+    return running && !g_restart;
 }
 
 unsigned int ezTimeMs(void)     { return (unsigned int)SDL_GetTicks(); }
