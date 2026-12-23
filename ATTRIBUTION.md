@@ -6,7 +6,7 @@ made by the project owner so that code from **2EZConfig V2** can be reused.
 ## Upstream work incorporated
 
 **2EZConfig V2** — Copyright (C) 2026 kasaski — GPL-3.0-or-later
-Vendored into this tree: `port/2EZConfig-V2-master/` (added 2026-08-10 by the
+Vendored into this tree: `port/third_party/2EZConfig-V2/` (added 2026-08-10 by the
 owner; identical to the field-proven copy at
 `/path/to/2EZ-config ASIO/2EZConfig-V2-master/`)
 Upstream: a rewrite of 2EZConfig (https://github.com/ben-rnd/2EZConfig)
@@ -25,7 +25,7 @@ Our target is **Final:EX** (`ez2ac_fn_ex`).
 
 ## The Steinberg ASIO SDK, which is in here too
 
-Vendored inside 2EZConfig at `2EZConfig-V2-master/src/libs/hypersonik/asio/`
+Vendored inside 2EZConfig at `third_party/2EZConfig-V2/src/libs/hypersonik/asio/`
 (`asio.h`, `asiosys.h`, `iasiodrv.h`, `asiolist.{h,cpp}`) and used by
 `src/libs/hypersonik/src/asio-out.cpp`.
 
@@ -44,7 +44,7 @@ Two things follow, and neither is optional:
    it must follow Steinberg's usage guidelines. This port does not currently
    compile any of it, so nothing here carries the branding.
 
-Upstream's own `2EZConfig-V2-master/THIRD_PARTY_LICENSES` attributes these
+Upstream's own `third_party/2EZConfig-V2/THIRD_PARTY_LICENSES` attributes these
 files to spice2x under GPL-3.0. That is the right outcome by a slightly wrong
 route — spice2x could not itself relicense Steinberg's header — but since
 Steinberg has granted GPLv3 for SDK 2.3, the result stands.
@@ -117,16 +117,16 @@ backends. MIT is GPL-compatible; the licence file travels with the source.
 
 | our file | upstream file | nature of the change |
 | --- | --- | --- |
-| `2EZConfig-V2-master/` (whole tree) | 2EZConfig V2 | vendored; its dongle emulator (`src/libs/hardlock`, `dll_hardlock_debug.cpp`), `src/resources` and `documentation/patches` are left out of this published copy, so it does not build whole; the files below are the only other modifications |
-| `2EZConfig-V2-master/src/2ez-dll/dll.cpp` | same path upstream | modified 2026-08-10 (EZ2DECOMP): include + install + shutdown calls for the oracle-trace feature, three lines, each marked |
-| `2EZConfig-V2-master/src/2ez-dll/CMakeLists.txt` | same path upstream | modified 2026-08-10 (EZ2DECOMP): adds `oracle_trace.cpp` and `../ez2/trace.c` to the 2EZ target, marked |
-| `2EZConfig-V2-master/src/2ez-dll/oracle_trace.{h,cpp}` | *(new files, ours)* | the capture hook (docs/oracle-trace.md); written for this tree's hook/logger/settings APIs, GPL-3.0 like everything here |
-| `2EZConfig-V2-master/src/2ez-dll/oracle_screen.{h,cpp}` | *(new files, ours)* | the screen oracle (tools/oracle/README.md): records every present, draw and blit of the running game and drives it from an input script; GPL-3.0 |
-| `2EZConfig-V2-master/src/2ez-dll/screen_trace.{h,cpp}` | same path upstream | modified 2026-09-08 (EZ2DECOMP): a screen observer callback and the current screen's vftable, for the screen oracle; installs when `oracle_screen` asks even without `trace_screens`; marked |
-| `2EZConfig-V2-master/src/2ez-dll/ddraw/ddraw7_fix.cpp` | same path upstream | modified 2026-09-08 (EZ2DECOMP): the DrawPrimitive hook reports each draw to the screen oracle, and the hook chain installs when `oracle_screen` asks; marked lines |
-| `2EZConfig-V2-master/src/2ez-dll/ez2dj-io/ez2dj_io_input.{h,cpp}` | same path upstream | modified 2026-09-08 (EZ2DECOMP): a scripted port state - the input poll stands down and the script's button levels, coin pulses and turntable positions feed the emulated I/O board; marked blocks |
-| `2EZConfig-V2-master/src/2ez-dll/dll.cpp` | same path upstream | modified 2026-09-08 (EZ2DECOMP): install + shutdown for the screen oracle, two marked lines |
-| `2EZConfig-V2-master/src/2ez-dll/CMakeLists.txt` | same path upstream | modified 2026-09-08 (EZ2DECOMP): adds `oracle_screen.cpp` and `../ez2/oscript.c`, marked |
+| `third_party/2EZConfig-V2/` (whole tree) | 2EZConfig V2 | vendored; its dongle emulator (`src/libs/hardlock`, `dll_hardlock_debug.cpp`), `src/resources` and `documentation/patches` are left out of this published copy, so it does not build whole; the files below are the only other modifications |
+| `third_party/2EZConfig-V2/src/2ez-dll/dll.cpp` | same path upstream | modified 2026-08-10 (EZ2DECOMP): include + install + shutdown calls for the oracle-trace feature, three lines, each marked |
+| `third_party/2EZConfig-V2/src/2ez-dll/CMakeLists.txt` | same path upstream | modified 2026-08-10 (EZ2DECOMP): adds `oracle_trace.cpp` and `../ez2/trace.c` to the 2EZ target, marked |
+| `third_party/2EZConfig-V2/src/2ez-dll/oracle_trace.{h,cpp}` | *(new files, ours)* | the capture hook (docs/oracle-trace.md); written for this tree's hook/logger/settings APIs, GPL-3.0 like everything here |
+| `third_party/2EZConfig-V2/src/2ez-dll/oracle_screen.{h,cpp}` | *(new files, ours)* | the screen oracle (tools/oracle/README.md): records every present, draw and blit of the running game and drives it from an input script; GPL-3.0 |
+| `third_party/2EZConfig-V2/src/2ez-dll/screen_trace.{h,cpp}` | same path upstream | modified 2026-09-08 (EZ2DECOMP): a screen observer callback and the current screen's vftable, for the screen oracle; installs when `oracle_screen` asks even without `trace_screens`; marked |
+| `third_party/2EZConfig-V2/src/2ez-dll/ddraw/ddraw7_fix.cpp` | same path upstream | modified 2026-09-08 (EZ2DECOMP): the DrawPrimitive hook reports each draw to the screen oracle, and the hook chain installs when `oracle_screen` asks; marked lines |
+| `third_party/2EZConfig-V2/src/2ez-dll/ez2dj-io/ez2dj_io_input.{h,cpp}` | same path upstream | modified 2026-09-08 (EZ2DECOMP): a scripted port state - the input poll stands down and the script's button levels, coin pulses and turntable positions feed the emulated I/O board; marked blocks |
+| `third_party/2EZConfig-V2/src/2ez-dll/dll.cpp` | same path upstream | modified 2026-09-08 (EZ2DECOMP): install + shutdown for the screen oracle, two marked lines |
+| `third_party/2EZConfig-V2/src/2ez-dll/CMakeLists.txt` | same path upstream | modified 2026-09-08 (EZ2DECOMP): adds `oracle_screen.cpp` and `../ez2/oscript.c`, marked |
 
 ## Knowledge sources — a different obligation
 

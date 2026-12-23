@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../LICENSE.
  *
- * port/oracle/run.sh checks these against the matched setters THEMSELVES,
+ * port/tools/oracle/score/run.sh checks these against the matched setters THEMSELVES,
  * across 3,200 cases. This file exists so the unit still has coverage on a
  * machine with no VC7.1 toolchain, and pins the values that distinguish the
  * real arithmetic from the obvious floating-point paraphrase.

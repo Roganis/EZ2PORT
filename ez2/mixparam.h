@@ -5,7 +5,7 @@
  *
  * Transcribed from the MATCHED `KEZPlayer::setVolume` @0x40f4a0 and
  * `KEZPlayer::setPan` @0x40f550 (../../src/sound.cpp), and checked against
- * them by `port/oracle/run.sh` - the original's own compiled code, not a
+ * them by `port/tools/oracle/score/run.sh` - the original's own compiled code, not a
  * reading of it.
  *
  * WHY BOTHER, GIVEN THE MIXER IS IN THE "FREE" COLUMN. The ruling

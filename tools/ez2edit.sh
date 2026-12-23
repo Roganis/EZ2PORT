@@ -3,10 +3,10 @@
 # (EZ2EDIT-ROADMAP.md). It replaced clipedit.sh and the browser editor
 # (retired in step 9).
 #
-#   ./ez2edit.sh                  open the editor
-#   ./ez2edit.sh 'bg\Complex\b3.str'   ...on that clip (from step 1)
-#   ./ez2edit.sh --theme DIR ...  another theme folder (any ez2edit option)
-#   ./ez2edit.sh --install        write the desktop entry (a launcher icon
+#   tools/ez2edit.sh                  open the editor
+#   tools/ez2edit.sh 'bg\Complex\b3.str'   ...on that clip (from step 1)
+#   tools/ez2edit.sh --theme DIR ...  another theme folder (any ez2edit option)
+#   tools/ez2edit.sh --install        write the desktop entry (a launcher icon
 #                                 in the application menu)
 #
 # Which game and which theme: ez2edit decides (tools/ez2edit/core/project.c,
@@ -15,7 +15,7 @@
 # the newest theme with content, then themes/mine.
 set -u
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 
 fail() {
     echo "ez2edit: $*" >&2
@@ -31,7 +31,7 @@ if [ "${1:-}" = "--install" ]; then
 Type=Application
 Name=EZ2 Editor
 Comment=EZ2AC port - the theming editor: clips, scenes and screens of a theme
-Exec=$HERE/ez2edit.sh
+Exec=$HERE/tools/ez2edit.sh
 Path=$HERE
 Terminal=false
 Categories=Game;Graphics;

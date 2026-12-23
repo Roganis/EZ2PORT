@@ -13,7 +13,7 @@
 # The config file is per-machine and not part of the repository; the desktop
 # entry this repo's tooling writes points here.
 #
-# Keys (the built-in defaults; --keys FILE overrides, see keys.example.ini):
+# Keys (the built-in defaults; --keys FILE overrides, see tools/ez2play/keys.example.ini):
 #   P1  Z S X D C   five keys     LCTRL / LSHIFT  scratch up / down
 #       SPACE       pedal         ENTER           start / confirm
 #   FX  F G H J     effector row
@@ -30,7 +30,7 @@ fail() {
     exit 1
 }
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}/ez2port.conf"
 
 # The environment outranks the config file, so remember it before the
@@ -68,7 +68,7 @@ BIN="$HERE/build/ez2play"
 # `build-check/` and this script launches `build/`, and building one leaves
 # the other behind. So say so, loudly, rather than launching quietly.
 STALE="$(find "$HERE/ez2" "$HERE/tools" "$HERE/scene" "$HERE/platform" \
-              "$HERE/media" "$HERE/shims" \( -name '*.c' -o -name '*.h' \) \
+              "$HERE/media" \( -name '*.c' -o -name '*.h' \) \
               -newer "$BIN" -print -quit 2>/dev/null)"
 if [ -n "$STALE" ]; then
     echo "ez2port: WARNING - $BIN is older than $STALE" >&2

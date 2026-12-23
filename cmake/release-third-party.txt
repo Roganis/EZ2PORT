@@ -11,7 +11,7 @@ authoritative where the two differ.
 SDL3 3.4.14 - shipped as SDL3.dll, or libSDL3.so.0 on Linux
   Copyright (C) 1997-2025 Sam Lantinga and contributors.  zlib licence.
   Unmodified: Windows has the official mingw package, Linux is built from
-  the source in port/thirdparty/.  https://libsdl.org/
+  the source in port/third_party/.  https://libsdl.org/
   The zlib licence asks only that the notice be kept and that a modified
   version not be misrepresented as the original; this copy is unmodified.
 
@@ -21,9 +21,9 @@ STATICALLY LINKED into ez2play
   Built WITHOUT --enable-gpl, so no GPL-only component is present, and with
   --disable-everything plus the ASF/WMV, OGG/FLAC/MP3/WAV and PNG/JPEG/BMP
   components the game's movies and the bmson importer need - the exact list is
-  in port/thirdparty/fetch-ffmpeg.sh, which is also the script that
+  in port/third_party/fetch-ffmpeg.sh, which is also the script that
   reproduces the build.  The source is UNMODIFIED and is included as
-  port/thirdparty/ffmpeg-7.1.tar.xz, so the library can be rebuilt and
+  port/third_party/ffmpeg-7.1.tar.xz, so the library can be rebuilt and
   the executable relinked against it, as LGPL-2.1 section 6 requires.
   https://ffmpeg.org/
 
@@ -38,14 +38,14 @@ Steinberg ASIO SDK 2.3 - headers only, in the Windows ASIO backend
   under GPLv3, which is what makes it compatible with the rest.  Only asio.h
   and asiosys.h are used - an ASIO driver is loaded by CLSID at run time and
   nothing is linked - and they are in the source at
-  port/2EZConfig-V2-master/src/libs/hypersonik/asio/.
+  port/third_party/2EZConfig-V2/src/libs/hypersonik/asio/.
   "ASIO" and the ASIO logo are Steinberg trademarks, separate from the
   copyright licence; under the GPLv3 route their use is optional and this
   build carries no branding.
 
 2EZConfig V2 - vendored source, reused knowledge, and the ASIO headers above
   Copyright (C) 2026 kasaski.  GPL-3.0-or-later.  In the source tree at
-  port/2EZConfig-V2-master/.  A rewrite of 2EZConfig
+  port/third_party/2EZConfig-V2/.  A rewrite of 2EZConfig
   (https://github.com/ben-rnd/2EZConfig).
 
 stb_truetype.h v1.26 - compiled into ez2play (ez2/ttf.c)

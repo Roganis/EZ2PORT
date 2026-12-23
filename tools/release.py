@@ -27,7 +27,7 @@ import hashlib, os, subprocess, sys, tarfile, zipfile
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIST = os.path.join(HERE, "dist")
-THIRD = os.path.join(HERE, "thirdparty")
+THIRD = os.path.join(HERE, "third_party")
 JOBS = os.environ.get("JOBS", str(os.cpu_count() or 4))
 SDL = "3.4.14"
 SDL_TAR = "SDL3-%s.tar.gz" % SDL
@@ -69,8 +69,8 @@ def files(build):
 
 
 def windows(name):
-    run("sh", "thirdparty/fetch.sh")
-    run("sh", "thirdparty/fetch-ffmpeg.sh")
+    run("sh", "third_party/fetch.sh")
+    run("sh", "third_party/fetch-ffmpeg.sh")
     stage("build-release-win", "-DCMAKE_TOOLCHAIN_FILE=" + os.path.join(HERE, "cmake", "mingw-w64.cmake"))
     dest = os.path.join(DIST, name + "-windows-x64.zip")
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
@@ -80,7 +80,7 @@ def windows(name):
 
 
 def linux_build():
-    run("sh", "thirdparty/fetch-ffmpeg.sh", "linux")
+    run("sh", "third_party/fetch-ffmpeg.sh", "linux")
     prefix = os.path.join(THIRD, "sdl-linux")
     if not os.path.exists(os.path.join(prefix, "lib", "libSDL3.so.0")):
         work = os.path.join(HERE, "build-release-sdl")
@@ -128,7 +128,7 @@ def source(name):
         for m in t:
             o.addfile(m, t.extractfile(m) if m.isfile() else None)
         for n in ("ffmpeg-7.1.tar.xz", "zlib-1.3.1.tar.gz", SDL_TAR):
-            o.add(os.path.join(THIRD, n), "%s/port/thirdparty/%s" % (top, n), filter=owned_by_nobody)
+            o.add(os.path.join(THIRD, n), "%s/port/third_party/%s" % (top, n), filter=owned_by_nobody)
     os.remove(tree)
     return dest
 

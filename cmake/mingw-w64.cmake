@@ -23,8 +23,8 @@
 # vfs.c, and nothing else the cross build has turned up.
 #
 # SDL3 comes from the official mingw development package, unpacked under
-# `port/thirdparty/` (gitignored - it is somebody else's binary). Fetch it with
-# `port/thirdparty/fetch.sh`.
+# `port/third_party/` (gitignored - it is somebody else's binary). Fetch it with
+# `port/third_party/fetch.sh`.
 
 set(CMAKE_SYSTEM_NAME Windows)
 set(CMAKE_SYSTEM_PROCESSOR x86_64)
@@ -38,7 +38,7 @@ set(CMAKE_RC_COMPILER  ${TOOLCHAIN_PREFIX}-windres)
 # strict ANSI mode, and the port uses both. gnu99, not c99.
 set(CMAKE_C_EXTENSIONS ON)
 
-# Look for headers and libraries in the mingw sysroot and in thirdparty/,
+# Look for headers and libraries in the mingw sysroot and in third_party/,
 # never in the host's /usr/include - glibc's headers collide with mingw's.
 # ffmpeg-win is on this list as well as on PKG_CONFIG_LIBDIR below, and it
 # needs to be on BOTH: pkg-config finds the .pc files by the second, but
@@ -48,8 +48,8 @@ set(CMAKE_C_EXTENSIONS ON)
 # points at the library rather than at the search path.
 set(CMAKE_FIND_ROOT_PATH
     /usr/${TOOLCHAIN_PREFIX}
-    ${CMAKE_CURRENT_LIST_DIR}/../thirdparty/SDL3-3.4.14/${TOOLCHAIN_PREFIX}
-    ${CMAKE_CURRENT_LIST_DIR}/../thirdparty/ffmpeg-win)
+    ${CMAKE_CURRENT_LIST_DIR}/../third_party/SDL3-3.4.14/${TOOLCHAIN_PREFIX}
+    ${CMAKE_CURRENT_LIST_DIR}/../third_party/ffmpeg-win)
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
@@ -66,14 +66,14 @@ set(CMAKE_EXE_LINKER_FLAGS_INIT "-static-libgcc -static")
 # no Windows ffmpeg installed means video is simply off, which is what the
 # CMakeLists already degrades to.
 #
-# thirdparty/ffmpeg-win IS on the list, and it is ours: a MINIMAL static
-# ffmpeg cross-built by thirdparty/fetch-ffmpeg.sh with everything off except
+# third_party/ffmpeg-win IS on the list, and it is ours: a MINIMAL static
+# ffmpeg cross-built by third_party/fetch-ffmpeg.sh with everything off except
 # the ASF demuxer and the three WMV decoders the `.spv` movies actually use.
 # The prebuilt Windows ffmpeg packages are ~70 MB of shared DLLs covering every
 # format there is; this is 22 MB of static archives of which only the reachable
 # objects reach the executable, and it leaves the drop-in folder a single
 # self-contained exe rather than one with five codec DLLs beside it.
-set(ENV{PKG_CONFIG_LIBDIR} "${CMAKE_CURRENT_LIST_DIR}/../thirdparty/ffmpeg-win/lib/pkgconfig:/usr/${TOOLCHAIN_PREFIX}/lib/pkgconfig:/usr/${TOOLCHAIN_PREFIX}/share/pkgconfig")
+set(ENV{PKG_CONFIG_LIBDIR} "${CMAKE_CURRENT_LIST_DIR}/../third_party/ffmpeg-win/lib/pkgconfig:/usr/${TOOLCHAIN_PREFIX}/lib/pkgconfig:/usr/${TOOLCHAIN_PREFIX}/share/pkgconfig")
 set(ENV{PKG_CONFIG_PATH} "")
 
 # ctest runs the Windows binaries through wine when one is installed, so the

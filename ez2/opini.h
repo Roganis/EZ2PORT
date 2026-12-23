@@ -9,7 +9,7 @@
  * `g_iniProfile->getInt`.
  *
  * ITS OWN TU, not part of songini.c, because reading it needs the whole
- * decrypt stack (file.c, keytable.c, crypt.c) and `port/oracle/run.sh` links
+ * decrypt stack (file.c, keytable.c, crypt.c) and `port/tools/oracle/score/run.sh` links
  * songini.c on its own for the gauge and judge rules. Adding a dependency
  * there broke the oracle's link, which is how this file came to exist.
  *
