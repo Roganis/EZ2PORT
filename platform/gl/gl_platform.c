@@ -2703,6 +2703,8 @@ static int pf_take(const char *path, EzTexture **t)
     return hit;
 }
 
+int ezOutputHeight(void) { return g_out_h; }
+
 EzTexture *ezTextureFromPixels(const void *rgba, int w, int h)
 {
     if (!rgba || w <= 0 || h <= 0)

@@ -71,6 +71,12 @@ const char *ez2_video_pixfmt(const ez2_video *v);
  * rewind - use ez2_video_rewind. */
 int ez2_video_advance(ez2_video *v, double t);
 
+/* One frame forward, scaled to w x h, into `out` (w*h*4, RGBA8, top-down);
+ * `out` 0 decodes and drops it. With `stacked` the picture's lower half is
+ * the upper half's alpha. 1 = got one, 0 = the end, negative = error. For a
+ * reader that counts frames (media/movie.h); do not mix with _advance. */
+int ez2_video_next(ez2_video *v, unsigned char *out, int w, int h, int stacked);
+
 /* The current frame: width*height*4 bytes, RGBA8, top-down. Null before the
  * first successful advance. */
 const unsigned char *ez2_video_pixels(const ez2_video *v);

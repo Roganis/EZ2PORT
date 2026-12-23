@@ -146,7 +146,7 @@ struct ez2_video {
     AVIOContext *io;            /* over `ahead` */
     AVFormatContext *fmt;
     AVCodecContext  *dec;
-    struct SwsContext *sws;
+    struct SwsContext *sws, *swa;   /* swa: ez2_video_next's alpha half */
     AVPacket *pkt;
     AVFrame  *frame;
     int       stream;
@@ -176,6 +176,7 @@ void ez2_video_close(ez2_video *v)
     if (v == 0)
         return;
     if (v->sws)   sws_freeContext(v->sws);
+    if (v->swa)   sws_freeContext(v->swa);
     if (v->frame) av_frame_free(&v->frame);
     if (v->pkt)   av_packet_free(&v->pkt);
     if (v->dec)   avcodec_free_context(&v->dec);
@@ -417,6 +418,69 @@ static int next_frame(ez2_video *v)
             avcodec_send_packet(v->dec, v->pkt);
         av_packet_unref(v->pkt);
     }
+}
+
+/* The matrix and range the file is tagged with, or BT.709 limited - what the
+ * pack's movies are encoded in - where it says nothing. */
+static void tag_colours(ez2_video *v, struct SwsContext *sws)
+{
+    int m = v->frame->colorspace == AVCOL_SPC_BT470BG ||
+            v->frame->colorspace == AVCOL_SPC_SMPTE170M ? SWS_CS_ITU601 : SWS_CS_ITU709;
+
+    sws_setColorspaceDetails(sws, sws_getCoefficients(m),
+                             v->frame->color_range == AVCOL_RANGE_JPEG,
+                             sws_getCoefficients(SWS_CS_DEFAULT), 1,
+                             0, 1 << 16, 1 << 16);
+}
+
+int ez2_video_next(ez2_video *v, unsigned char *out, int w, int h, int stacked)
+{
+    unsigned char *dst[4] = { out, 0, 0, 0 };
+    const unsigned char *src[4];
+    int stride[4] = { w * 4, 0, 0, 0 };
+    int sh, half, rc, i;
+    int how;
+
+    if (v == 0)
+        return EZ2_VIDEO_ERR_ARG;
+    rc = next_frame(v);
+    if (rc <= 0 || out == 0)
+        return rc;
+    half = v->height / 2;
+    sh = stacked ? half : v->height;
+    how = (w == v->width && h == sh) ? SWS_BILINEAR : SWS_AREA;
+    v->sws = sws_getCachedContext(v->sws, v->width, sh, v->dec->pix_fmt,
+                                  w, h, AV_PIX_FMT_RGBA, how, 0, 0, 0);
+    if (v->sws == 0)
+        return EZ2_VIDEO_ERR_DECODE;
+    tag_colours(v, v->sws);
+    sws_scale(v->sws, (const unsigned char *const *)v->frame->data,
+              v->frame->linesize, 0, sh, dst, stride);
+    if (stacked) {
+        /* the luma of the lower half, through grey: 16..235 out to 0..255 */
+        unsigned char *a = (unsigned char *)malloc((size_t)w * h);
+
+        if (a == 0)
+            return EZ2_VIDEO_ERR_MEM;
+        src[0] = v->frame->data[0] + (ptrdiff_t)v->frame->linesize[0] * half;
+        src[1] = src[2] = src[3] = 0;
+        dst[0] = a;
+        stride[0] = w;
+        v->swa = sws_getCachedContext(v->swa, v->width, sh, AV_PIX_FMT_GRAY8,
+                                      w, h, AV_PIX_FMT_GRAY8, SWS_AREA, 0, 0, 0);
+        if (v->swa == 0) {
+            free(a);
+            return EZ2_VIDEO_ERR_DECODE;
+        }
+        sws_scale(v->swa, src, v->frame->linesize, 0, sh, dst, stride);
+        for (i = 0; i < w * h; i++) {
+            int l = v->frame->color_range == AVCOL_RANGE_JPEG
+                  ? a[i] : ((a[i] - 16) * 255 + 109) / 219;
+            out[i * 4 + 3] = (unsigned char)(l < 0 ? 0 : l > 255 ? 255 : l);
+        }
+        free(a);
+    }
+    return 1;
 }
 
 int ez2_video_advance(ez2_video *v, double t)
