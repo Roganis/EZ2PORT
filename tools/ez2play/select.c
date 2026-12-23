@@ -3810,7 +3810,10 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                 /* 2P's FX4: the BGA counter on the last page, as 1P's is. */
                 if (st->p2_opt_page == 2 ||
                     ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY)
+                {
                     st->p2_bga = (st->p2_bga + 1) % 3;
+                    st->opts[1].black = st->p2_bga > 0;
+                }
             } else {
                 continue;                /* not a panel key; leave it alone */
             }

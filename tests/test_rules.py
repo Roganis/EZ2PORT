@@ -36,6 +36,10 @@ def check(ok, what, detail=""):
         FAILED.append(what)
 
 
+# a mode of each kind: the keys', the one-page panel, the scratch and the catch
+MODES = ("5KeyMix", "RubyMix", "SpaceMix", "ScratchMix", "EZ2Catch")
+
+
 def main():
     ez2play, scratch = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
     root, exe = os.environ.get("EZ2_ROOT", ""), os.environ.get("EZ2_EXE", "")
@@ -223,9 +227,21 @@ def main():
                              tap("fx2") + tap("p1k1")),
         # shutting the layer with a white key is not picking the channel
         "opt-shut": options("5RadioMix", tap("fx1") + tap("p1k1"), False),
+        # page two's FX4: BLACK, then off, then on again
+        "bg-1": options("5RadioMix", two("fx1") + tap("fx4") + tap("fx1")),
+        "bg-2": options("5RadioMix", two("fx1") + two("fx4") + tap("fx1")),
+        "bg-3": options("5RadioMix", two("fx1") + two("fx4") + tap("fx4") + tap("fx1")),
         # a held pedal keeps it shut: the keys below step nothing
         "opt-pedal": options("5RadioMix", "down p1pedal\nwait 6\n" + tap("fx1") +
                              "up p1pedal\nwait 6\n" + tap("fx2") + tap("p1k4"))})
+    sound = [os.path.join(root, d) for d in os.listdir(root) if d.lower() == "sound"][0]
+    for mode in MODES:
+        chart = next(os.path.join(sound, d, f) for d in sorted(os.listdir(sound))
+                     if os.path.isdir(os.path.join(sound, d))
+                     for f in sorted(os.listdir(os.path.join(sound, d)))
+                     if f.lower().startswith(("catch1p-" if mode == "EZ2Catch" else mode.lower() + "1p-")) and f.lower().endswith(".ez"))
+        for n in range(3):
+            jobs["bg-%s-%d" % (mode, n)] = ("", [chart, "--background", str(n), "--fast", "--frames", "60"])
     # the demo opens on a full name, ROGA and four spaces: rub one out, type an A
     typed = "screen ranking\nat 300\npress p2k2 4\nwait 12\npress p2k1 4\nwait 12\npress start2 4\n"
     for name, mode in (("name-14", "SpaceMix"), ("name-5", "5KeyMix")):
@@ -290,7 +306,7 @@ def main():
         s = screens(name)
         check(("select" in s or "channel" in s) and ("play" in s) == bool(both), what, " > ".join(s))
     opts = lambda n: (re.findall(r"^options: (.*)$", out[n], re.M) or ["(none)"])[0]
-    line = "%s, note skin %d, auto %d, fader %d, panel %d, panel skin %d"
+    line = "%s, note skin %d, auto %d, fader %d, panel %d, panel skin %d, background %d"
     for name, want, what in (
             ("opt-r5", ("SRANDOM", 1, 1, 1, 2, 3), "5-key radio: both option pages reach the song"),
             ("opt-r", ("OFF", 1, 0, 0, 0, 1), "7-key radio: so does its page, FX1 shutting it"),
@@ -298,7 +314,19 @@ def main():
             ("opt-r14", ("RANDOM", 0, 0, 0, 0, 1), "14-key radio: 2P's white key shuts it"),
             ("opt-other", ("RANDOM", 0, 0, 0, 0, 1), "5-key radio: the empty side does nothing on it"),
             ("opt-pedal", ("OFF", 0, 0, 0, 0, 1), "a held pedal keeps the page shut")):
-        check(opts(name) == line % want, what, opts(name))
+        check(opts(name) == line % (want + (0,) * (7 - len(want))), what, opts(name))
+    bg = lambda n: (opts(n)[-1:], "Black_" in "".join(re.findall(r"^skin: .*$", out[n], re.M)),
+                    "background: off (the option)" in out[n])
+    b = [bg("bg-%d" % n) for n in (1, 2, 3)]
+    check(b == [("1", True, False), ("2", True, True), ("0", False, False)],
+          "the background row: the Black panel, that with no background, and on again", str(b))
+    for mode in MODES:
+        for n in range(3):
+            t = out["bg-%s-%d" % (mode, n)]
+            black = "Black_" in "".join(re.findall(r"^skin: .*$", t, re.M))
+            off = "background: off (the option)" in t
+            check((black, off) == (n > 0 and mode != "EZ2Catch", n == 2) and "skin: " in t,
+                  "%s, background %d" % (mode, n), "black %s off %s" % (black, off))
     s = screens("opt-shut")
     check("channel" in s and "play" not in s, "the white key that shuts the page picks no channel", " > ".join(s))
     entered = lambda n: "".join(re.findall(r"^name entry: (.*)$", out[n], re.M)).strip()

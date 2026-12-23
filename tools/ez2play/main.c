@@ -217,7 +217,7 @@ int ez2play_main(int argc, char **argv)
     int select_mode = 0, have_db = 0, want_bga = -1, speed_index = -1;
     int test_menu = 0;
     int players = 1, black = 0, note_style = 0, list_audio = 0;
-    int fader = 0, panel = 0, assist = 0;   /* the select's g_37dcec8 / g_37dcee4 */
+    int fader = 0, panel = 0, assist = 0, bg_row = 0;   /* the select's g_37dcec8 / g_37dcee4 */
     /* -1 = "not named on the command line", so the settings file's value
      * stands. Every one of these has a row on the test menu's PORT SETTINGS
      * page; the flags are for a one-off run. */
@@ -340,6 +340,8 @@ int ez2play_main(int argc, char **argv)
             panel = atoi(argv[++i]);
         else if (strcmp(argv[i], "--assist") == 0 && i + 1 < argc)
             assist = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--background") == 0 && i + 1 < argc)
+            bg_row = atoi(argv[++i]);
         else if (strcmp(argv[i], "--order-seed") == 0 && i + 1 < argc) {
             order_seed = (unsigned)strtoul(argv[++i], 0, 0);
             order_seed_set = 1;
@@ -976,6 +978,8 @@ tables_done:
               "fader row)\n"
               "  --panel N     1 REVERSE, 2 4D, 3 5D (the select's panel row)\n"
               "  --assist N    1 the turntable, 2 the pedal, 3 both, played for you\n"
+              "  --background N  1 the Black panel, 2 that and no background "
+              "(the select's BGA row)\n"
               "  the four below live in ~/.config/ez2port/settings.ini and "
               "on the TEST MENU's\n"
               "  PORT SETTINGS page; a flag here overrides the file for one "
@@ -1272,6 +1276,7 @@ tables_done:
 
         o.exe = exe; o.root = root; o.chart_path = chart_path;
         o.shot = shot; o.player = player; o.rank_key = 0; o.bga = want_bga;
+        o.bga_off = bg_row == 2;
         o.auto_play = auto_play; o.fast = fast; o.save = save;
         o.frame_limit = frame_limit;
         o.table_level = 0;
@@ -1292,7 +1297,7 @@ tables_done:
         o.opts[0].order_seed     = order_seed;
         o.opts[0].order_seed_set = order_seed_set;
         o.opts[0].note_style     = note_style;
-        o.opts[0].black          = black;
+        o.opts[0].black          = black || (!select_mode && bg_row > 0);
         o.opts[0].fader          = fader;
         o.opts[0].panel          = panel;
         o.opts[0].auto_assist    = assist;
@@ -1324,6 +1329,7 @@ tables_done:
             panel_opts.fader      = fader;
             panel_opts.panel      = panel;
             panel_opts.auto_assist = assist;
+            panel_opts.bga        = bg_row >= 0 && bg_row < 3 ? bg_row : 0;
 
             if (!mode_arg) {
                 int titled;
@@ -1803,24 +1809,35 @@ tables_done:
                      * and drawn on the panel and dropped here. */
                     o.opts[0].fader = st.opt_c8;
                     o.opts[0].panel = st.opt_ee4;
+                    /* THE BACKGROUND ROW, 0 on / 1 BLACK / 2 off (g_37dced0).
+                     * Both of the last two put `_black_` in the panel's file
+                     * name (update2 @0x446540:444-457); 2 also drops
+                     * g_1b2ef40, which bgload reads. The original has one row
+                     * for the machine. 2P's own is the port's: it picks
+                     * 2P's panel, which follows 1P's until it is touched, and
+                     * the one background is off when either side says so. */
+                    o.bga_off = st.opt_bga == 2 ||
+                                ((players >= 2 || g_p2_join) && st.p2_bga == 2);
+                    if (st.opt_bga > 0 &&
+                        ez2_mode_from_name(smode) != EZ2_MODE_CATCH)
+                        o.opts[0].black = 1;
                     printf("options: %s, note skin %d, auto %d, fader %d, panel %d, "
-                           "panel skin %d\n",
+                           "panel skin %d, background %d\n",
                            ez2_order_option_name((ez2_order_option)st.order),
                            st.opt_a4, st.opt_auto, st.opt_c8, st.opt_ee4,
-                           g_mix_style + 1);
+                           g_mix_style + 1, st.opt_bga);
                     if (ez2_mode_from_name(smode) == EZ2_MODE_CATCH) {
                         /* EZ2CATCH'S OWN PAGES (inputEZ2Catch @0x43a150).
                          * Page two's 4D is g_1b2ef60, which the catch
                          * director turns into the same flag 6 the keys
                          * panel's 4D sets (maingame.cpp:409); its reverse
                          * is the paddle's, not the screen's. Its pedal
-                         * counter is the BGA: 2 is OFF (catchbgload's
-                         * g_1b2ef40 gate). */
+                         * counter is the BGA, with the cover for its BLACK
+                         * (g_catch_overlay) and the same OFF (above). */
                         o.catch_skin   = st.opt_catchskin;
                         o.catch_player = st.opt_catcher;
                         o.catch_turn   = st.opt_turn;
                         o.opts[0].panel = st.opt_c4d ? 2 : 0;
-                        o.bga = st.opt_bga == 2 ? 0 : want_bga;
                     }
                     if (ez2_mode_from_name(smode) == EZ2_MODE_CV2) {
                         /* CV2MIX'S FOUR DIALS ARE THE SAME GLOBALS under

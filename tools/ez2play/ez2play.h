@@ -208,6 +208,9 @@ typedef struct {
      * lower case where the chart filename is not - so select passes it. A
      * bare chart path has no table, and falls back to the filename's stem. */
     const char *rank_key;
+    int         bga_off;     /* the option row's OFF, one stage's: BG\BlackBG in
+                              * the song's place, and nothing in EZ2Catch
+                              * (g_1b2ef40, m420a60 @0x420a60) */
     int    auto_play, fast, save, frame_limit, bga;
     /* In a session the per-chart file is written ONCE, by the ranking
      * director at its fade's end (m456b20 @0x456b20), under the entered

@@ -2387,8 +2387,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             ez2_skin_set_overlay(g_skin, g_catch_overlay);
         }
         if (g_skin)
-            printf("skin: %s's own STYLE_%s%d_%d.pvi%s - the game's field\n",
-                   skin_mode, skin_mode, style, side, cv2 ? " (CV2Mix's)" : "");
+            printf("skin: %s's own STYLE_%s%d_%s%d.pvi%s - the game's field\n",
+                   skin_mode, skin_mode, style,
+                   ez2_skin_is_black(g_skin) ? "Black_" : "", side, cv2 ? " (CV2Mix's)" : "");
         g_skin_p[0] = g_skin;
         /* AND THE SECOND PLAYER'S OWN PANEL. Not a mirror of the first and
          * not the same file: `_1` is a panel in its own right, with its
@@ -2400,8 +2401,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                                            po[1].note_style, style, cv2);
             ez2_skin_set_gf(g_skin_p[1], id.mode == EZ2_MODE_SCRATCH);
             if (g_skin_p[1])
-                printf("skin: and STYLE_%s%d_1.pvi for player two\n",
-                       skin_mode, style);
+                printf("skin: and STYLE_%s%d_%s1.pvi for player two\n",
+                       skin_mode, style,
+                       ez2_skin_is_black(g_skin_p[1]) ? "Black_" : "");
             else {
                 printf("  player two's field (STYLE_%s%d_1.pvi) is missing - "
                        "playing as one\n", skin_mode, style);
@@ -2679,6 +2681,18 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             char mpath[2048];
             int start_ms = 0;
 
+            /* THE OPTION ROW'S OFF. m420a60 @0x420a60 leaves the song's
+             * folder and loads BG\BlackBG instead (the scratch copy too);
+             * the catch copy @0x46c4d0 loads nothing. The song's movie goes
+             * with it (m41b900's own gate), and a user song's scene. */
+            if (o->bga_off) {
+                if (!catch_mode &&
+                    ez2_bga_open(root, "BlackBG", &bga) == EZ2_BGA_OK)
+                    ez2_bga_preload(bga, 0, 0);
+                else
+                    bga = 0;
+                printf("background: off (the option)\n");
+            } else
             /* A user-song package's BGA scene (a DJMAX `.vcq` or a `.scr`,
              * scene/bga.h) - preferred over the movie so DJM songs get their
              * native, resolution-independent sprite BGA. */
@@ -3502,7 +3516,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                        : "1/2 boosts, 3/4 speed -/+25");
         }
     }
-    if (o_bga && bga == 0)
+    if (o_bga && o->bga_off)
+        printf("  bga: off (the option)\n");
+    else if (o_bga && bga == 0)
         printf("  bga: this song has none\n");
     else if (!o_bga)
         printf("  bga: off (%s)\n",
