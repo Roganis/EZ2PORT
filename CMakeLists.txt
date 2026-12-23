@@ -1357,6 +1357,8 @@ ez2_core_test(test_loudness loudness_meter)
 ez2_core_test(test_loudscan loudness_sweep)
 ez2_core_test(test_mbcomp multiband_compressor)
 ez2_core_test(test_framestats frame_stats)
+ez2_core_test(test_ezlate late_present)
+target_link_libraries(test_ezlate PRIVATE SDL3::SDL3)
 ez2_core_test(test_benchreport bench_report)
 ez2_core_test(test_kezvoice keysound_voices)
 

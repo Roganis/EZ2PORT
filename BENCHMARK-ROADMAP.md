@@ -312,7 +312,9 @@ clock (ezClockHistorySeq). A row on the DISPLAY page and on the bench page.
 **And one line per song in ez2play.log**, always on, because the cabinet's
 log said nothing about real play ("sometimes the motion isn't smooth",
 2026-10-11): `song: <chart> - N frames, fps, H hitches - worst X ms at m:ss,
-...; clock steps, spread, worst; vsync, hard sync`. play.c feeds an
+...; clock steps, spread, worst; vsync, hard sync; window, exclusive or
+borderless, the refresh reported and measured, the share of swaps that waited`
+(the last part since 2026-12-23). play.c feeds an
 `ez2_frame_acc` (framestats.h) with every present after the READY count and
 the song time it showed. SAVE REPORT also logs where it wrote.
 

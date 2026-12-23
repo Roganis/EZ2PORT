@@ -147,13 +147,22 @@ carries the time forward on the wall clock between device steps, never
 past the step it is inside and never backwards. And the pass that presents
 is the first one inside the margin, so its render sat a variable
 millisecond or so before the vblank; the play loop now draws the field for
-`now + ezPresentEtaMs()`, the predicted refresh, so consecutive frames are
-exactly one refresh apart in chart time. Judgement still uses `now`. The
-gate's refresh estimate is the median of the last sixteen blocking swaps
-(the minimum undershot under compositor jitter and reported misses that
-were not), and a swap that comes back three quarters of a refresh late
-counts as a miss and widens the margin by half a millisecond, to 8 at most;
-the frame trace prints `missed`.
+`now + ezPresentEtaMs()`, the predicted refresh. Judgement still uses `now`.
+The gate's period is the display mode's, never measured (`ezlate.c`), and a
+swap that comes back half a refresh past the vblank it was aimed at counts
+as a miss and widens the margin by half a millisecond, to 8 at most; the
+frame trace prints `missed`.
+
+**2026-12-23: the picture no longer follows the wake-up jitter.** That
+predicted refresh was one period after the last swap's raw return, so a
+thread woken half a millisecond late drew the next frame half a millisecond
+late, on a screen that had moved exactly one refresh. `ezPresentEtaMs` now
+answers from the vblanks themselves, a phase and period filtered from the
+returns (`ezlate.c`, THE GRID); when to present is decided as before. On a
+simulated 59.91 Hz screen with the cabinet's jitter, `tests/test_ezlate.c`
+holds the error of a step under 0.08 ms, where the raw return gave about
+0.27. Each `song:` line in the log now also says how the window is shown,
+the refresh reported and measured, and how many swaps waited.
 
 ## On a 60 Hz screen
 

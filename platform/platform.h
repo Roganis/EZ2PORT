@@ -207,9 +207,14 @@ void ezPresent(void);      /* 0x405d80 - put it on screen */
  * may turn this on - the play loop does; the paced menus must not. */
 void ezSetLatePresent(int on);
 /* Under the late present: how far ahead, in ms, the frame drawn NOW will be
- * shown - the time to the predicted refresh. Drawing the field at now +
- * this steps it exactly one refresh per frame. 0 when not gating. */
+ * shown - the time to the predicted refresh, less a fixed trim (the margin).
+ * Drawing the field at now + this steps it one refresh per frame, whatever
+ * the wake-up jitter. A frame begun late gets a negative one. 0 when not
+ * gating. */
 double ezPresentEtaMs(void);
+/* The screen in force, for the song's line in the log: how the window is
+ * shown, the refresh reported and measured, and how many swaps waited. */
+void   ezPresentNote(char *buf, int cap);
 /* The play loop's question at the top of a pass, under the late present
  * (common/ezlate.h): 1 = draw this pass, the next ezPresent shows it; 0 =
  * no frame this pass. 1 whenever nothing gates. */
