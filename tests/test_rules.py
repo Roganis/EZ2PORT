@@ -70,12 +70,17 @@ def main():
             ("aided", "ez2-5k", [(1, i * 240, 0) for i in range(4, 12)] + [(1, 12 * 240, 480)] +
              [(10, i * 240 + 120, 0) for i in range(4, 10)] + [(13, 15 * 240, 0)]),
             ("hands", "ez2-14k", [(1, i * 240, 0) for i in range(4, 12)] +
-             [(2, i * 240 + 120, 0) for i in range(4, 8)])):
+             [(2, i * 240 + 120, 0) for i in range(4, 8)]),
+            # one long note a second long, on key 3 - at 20 BPM, where COOL
+            # is 28 frames either way, since a busy machine starts the song
+            # some frames late - and a tap after it
+            ("long", "ez2-5k-only", [(13, 160, 80), (11, 320, 0)])):
         d = os.path.join(scratch, "src", name)
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d)
         with open(os.path.join(d, "chart.bmson"), "w") as f:
-            json.dump({"info": {"title": name.title(), "level": 1, "init_bpm": 120, "resolution": 240,
+            json.dump({"info": {"title": name.title(), "level": 1,
+                                "init_bpm": 20 if name == "long" else 120, "resolution": 240,
                                 "mode_hint": hint, "judge_rank": 100},
                        "sound_channels": [{"name": "k.wav", "notes": [
                            {"x": x, "y": y, "l": l, "c": False}
@@ -121,7 +126,7 @@ def main():
         check(False, "the 14-key chart imports", out[-300:])
         return 1
 
-    for name in ("aided", "hands"):
+    for name in ("aided", "hands", "long"):
         out = run("import-" + name, "", ["--songs", songs, "--import", os.path.join(scratch, "src", name)])
         if "import: done" not in out:
             check(False, "the %s chart imports" % name, out[-300:])
@@ -177,6 +182,12 @@ def main():
     jobs["aid-mash"] = (mash, aid("StreetMix", "aided", 2))
     jobs["own-mash"] = (mash, aid("StreetMix", "aided", 0))
     jobs["aid-two"] = ("", aid("StreetMix", "aided", 3, "--players", "2"))
+    # its head, at 2.0 s, is about the play screen's 467th frame
+    hold = lambda s: ("screen play\n" + s, ["--songs", songs, "--select", "--mode", "5KeyMix",
+                                             "--song", "long", "--frames", "800"])
+    jobs["long-held"] = hold("at 467\ndown p1k3\nat 600\nup p1k3\n")
+    jobs["long-let"] = hold("at 467\ndown p1k3\nat 487\nup p1k3\nat 495\ndown p1k3\nat 560\nup p1k3\n")
+    jobs["long-none"] = hold("at 520\ndown p1k3\nat 560\nup p1k3\n")
     # menus: one player, seated by START on `side`, and the OTHER side's keys
     # (a script calls the channel select "select" and the name entry "ranking")
     def menu(side, mode):
@@ -253,6 +264,16 @@ def main():
           "an assisted pedal does not hear the player's, a plain one does",
           "%s, plain %s" % (aided("aid-mash"), aided("own-mash")))
     check(aided("aid-two")[0] == 30, "with two players it plays for both", str(aided("aid-two")))
+
+    def flare(name):
+        m = re.search(r"^  long notes: (\d+) flared, for (\d+) ms", out[name], re.M)
+        return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+    f = [flare(n) for n in ("long-held", "long-let", "long-none", "aid-3", "aid-0")]
+    # from the press, COOL at the worst, to the tail: the key is down 2.2 s
+    check(f[0][0] == 1 and 500 < f[0][1] < 1550, "a held long note flares to its end and no further", str(f))
+    check(f[1][0] == 1 and 200 < f[1][1] < 550, "let go, the flare is out, and a second press leaves it out", str(f))
+    check(f[2] == (0, 0) and f[4] == (0, 0), "a long note nobody hit does not flare", str(f))
+    check(f[3][0] == 1 and 850 < f[3][1] < 1100, "an assisted one flares by itself", str(f))
 
     screens = lambda n: [l.split()[1] for l in out[n].splitlines() if l.startswith("screen: ")]
     s = screens("start")

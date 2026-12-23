@@ -93,6 +93,8 @@ struct ez2_skin {
     EzTexture *long_bomb[BOMB_FRAMES];
     int        long_bomb_frames;
     int        long_held[MAX_LANES];
+    int        long_tick[MAX_LANES];     /* the keys panel's own counter a lane:
+                                          * it runs only while the lane is lit */
     EzTexture *auto_badge;               /* System\common\auto.bmp */
     int        auto_lane[MAX_LANES];     /* the auto assist's lanes */
     int        bomb_frames;
@@ -893,6 +895,10 @@ void ez2_skin_tick(ez2_skin *s, double now_ms, const int *lane_down, int lanes)
     if (s->combo_fresh) { s->combo_at = now_ms; s->combo_fresh = 0; }
     if (s->ruby_fail_fresh) { s->ruby_fail_at = now_ms; s->ruby_fail_fresh = 0; }
     s->frame += (unsigned)dt60;
+
+    for (i = 0; i < MAX_LANES; i++)
+        if (s->long_held[i])
+            s->long_tick[i] += dt60;
 
     for (i = 0; i < MAX_LANES && i < lanes; i++) {
         const ez2_pvi_track *t = &s->pvi.tracks[i];
@@ -1744,6 +1750,35 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
 
             blit(s->bomb[L->bomb_frame], cx - w * 0.5f, cy, w, h,
                  0xffffffff, 2, 2);
+        }
+    }
+
+    /* THE LONGNOTEBOMB of the keys and scratch panels - Panel::m4288d0
+     * @0x4288d0 and GFPanel::m4617e0 @0x4617e0: on every lane whose long
+     * note is being held, FOUR frames round (the count is the code's, not
+     * MaxFrame) of FrameDelay ticks each, additive, placed as the CoolBomb
+     * is with the section's own size and HeightHotSpot. */
+    if (!s->catcher_clip && s->long_bomb_frames > 0) {
+        int delay = s->pvi.long_bomb.frame_delay > 0 ? s->pvi.long_bomb.frame_delay : 1;
+        float sway = s->pvi.target.count > 0 ? target_sway(s) : 0.0f;
+
+        for (i = 0; i < MAX_LANES; i++) {
+            const ez2_pvi_track *t = &s->pvi.tracks[i];
+            EzTexture *b = s->long_bomb[(s->long_tick[i] / delay) % 4];
+            float w = (float)s->pvi.long_bomb.w, h = (float)s->pvi.long_bomb.h;
+
+            if (!s->long_held[i] || !t->present || !t->enable || !b)
+                continue;
+            if (w <= 0.0f || h <= 0.0f) {
+                int tw = 0, th = 0;
+
+                ezTextureSize(b, &tw, &th);
+                if (w <= 0.0f) w = (float)tw;
+                if (h <= 0.0f) h = (float)th;
+            }
+            blit(b, (float)t->x + (float)t->w * 0.5f - w * 0.5f,
+                 (float)(t->y + t->h) + sway + (float)s->pvi.long_bomb.hot_y,
+                 w, h, 0xffffffff, 2, 2);
         }
     }
 

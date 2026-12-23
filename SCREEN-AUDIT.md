@@ -224,7 +224,10 @@ page one's last cell is the auto assist in every mode but 5KeyMix, and
 RubyMix's page is arrangement, auto assist, BGA under `EFFECTOR_CATE_x`.
 The auto assist plays (2026-12-23): the lanes it names sound on time, pay
 nothing, cost nothing, ignore the player's own control and wear the AUTO
-badge (`ez2_auto_assist_key`, `ez2_skin_draw_auto`; `--assist N`). Still
+badge (`ez2_auto_assist_key`, `ez2_skin_draw_auto`; `--assist N`). And a
+held long note loops the LongNoteBomb in every keys mode and ScratchMix,
+not EZ2Catch alone: a KOOL or COOL head, the key still down, until the
+tail or the first release (`flare` in play.c). Still
 true of every keys mode: the BGA row is shown and carried, and nothing
 plays by it.
 

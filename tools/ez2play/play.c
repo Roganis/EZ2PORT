@@ -1982,6 +1982,14 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     /* the lanes the auto assist plays, and what it has played */
     int lane_auto[EZ2_MAX_LANES], any_auto = 0;
     long auto_notes = 0;
+    /* THE LONG NOTE BEING HELD on each lane, -1 none: what the flare
+     * (LongNoteBomb) shows by. m42a630 @0x42a630 raises it for a head
+     * graded COOL or better (f38 - 3 with a GoodBomb, which no shipped
+     * style enables) whose tail is not graded yet, and m4288d0 asks for the
+     * key down as well. A release grades the tail, so pressing again does
+     * not bring it back. EZ2Catch keeps its own (catch_pend). */
+    int    flare[EZ2_MAX_LANES], flares = 0;
+    double flare_ms = 0.0, flare_at = 0.0;
     /* EZ2CATCH IS NOT A KEYS MODE. You do not press a lane; you move a
      * PADDLE across the field, and a lane the paddle covers catches whatever
      * falls down it. CatchMainGameDirector::m46d360 @0x46d360 is the whole
@@ -3439,6 +3447,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     /* THE AUTO ASSIST (o->opts[0].auto_assist, one for the whole stage: the
      * flags m41fb20 @0x41fb20 asks are global). It takes a lane by the keys
      * that drive it. Full autoplay is its own thing and comes first. */
+    for (i = 0; i < EZ2_MAX_LANES; i++)
+        flare[i] = -1;
     memset(lane_auto, 0, sizeof lane_auto);
     if (gds_ok && !auto_play && !catch_mode && !scratch_mode)
         for (i = 0; i < lane_count && i < EZ2_MAX_LANES; i++) {
@@ -4022,9 +4032,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 continue;
             /* AN ASSISTED LANE DOES NOT HEAR ITS KEYS: m41fb20 goes on to the
              * next key without a word to the player - no sound, no beam. */
-            if (lane < EZ2_MAX_LANES && lane_auto[lane])
+            if (lane_auto[lane])
                 continue;
             lane_down[lane] = ev[i].down;
+            if (!ev[i].down && !auto_play)
+                flare[lane] = -1;
             /* NOTHING JUDGES AND NOTHING SOUNDS while the count runs -
              * update2 @0x4249e0 returns before any of it. Hammering the keys
              * over the countdown must not spend the notes waiting behind
@@ -4343,6 +4355,12 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                         dt_n++;
                         g_notes[best].judged = 1;
                         g_notes[best].head_grade = (unsigned char)v;
+                        if (g_notes[best].hold_ticks &&
+                            g_notes[best].lane < EZ2_MAX_LANES &&
+                            (v == EZ2_J_KOOL || v == EZ2_J_COOL)) {
+                            flare[g_notes[best].lane] = best;
+                            flares++;
+                        }
                         if (v != EZ2_J_MISS && g_notes[best].hold_ticks) {
                             /* The head commits like a tap and the hold
                              * starts: instalments then pay while held and
@@ -4452,6 +4470,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 if (!ez2_note_commits(p->kind, sc.hold_flags))
                     continue;                    /* 7..12: not even a sound */
                 auto_notes++;
+                if (p->hold_ticks) {
+                    flare[p->lane] = j;
+                    flares++;
+                }
                 kez_sound(p->lane, lane_pan_pos(p->lane), p->key_index,
                           p->velocity, p->pan, p->kind);
                 ez2_skin_on_assist(skin_for_lane(p->lane), track_for_lane(p->lane));
@@ -4534,6 +4556,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                                   p->velocity, p->pan, p->kind);
                     continue;
                 }
+                if (p->hold_ticks && p->lane < EZ2_MAX_LANES) {
+                    flare[p->lane] = j;
+                    flares++;
+                }
                 if (p->hold_ticks)
                     ez2_score_hold_press(duo && lane_player[p->lane] ? &sc2 : &sc, p->lane, EZ2_J_KOOL,
                                          p->hold_ticks + 6, p->tick, p->kind,
@@ -4587,6 +4613,17 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 kez_sound(p->lane, lane_pan_pos(p->lane), p->key_index,
                           p->velocity, p->pan, p->kind);
         }
+
+        /* The flare goes out at the tail, held or not (the expiry scan). */
+        for (i = 0; !catch_mode && i < lane_count && i < EZ2_MAX_LANES; i++) {
+            if (flare[i] >= 0 && now >= g_notes[flare[i]].tail_ms)
+                flare[i] = -1;
+            ez2_skin_set_long_held(skin_for_lane(i), track_for_lane(i),
+                                   flare[i] >= 0);
+            if (flare[i] >= 0 && now > flare_at)
+                flare_ms += now - flare_at;
+        }
+        flare_at = now;
 
         /* The key state feeds the hold machine: a held lane pumps its
          * instalments at the head's grade, a released one ticks the rest
@@ -5647,6 +5684,8 @@ pass_end:
         printf("  input: %lu edges, mean %.1f ms behind the frame that "
                "judged them, worst %lu\n",
                age_n, (double)age_sum / (double)age_n, age_max);
+    if (flares)
+        printf("  long notes: %d flared, for %.0f ms\n", flares, flare_ms);
     if (any_auto)
         printf("  auto assist: %ld notes played, for no score\n", auto_notes);
     if (!auto_play)
