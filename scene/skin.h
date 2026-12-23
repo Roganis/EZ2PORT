@@ -45,6 +45,10 @@ ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
                            int black, int note_style,
                            int style, int cv2);
 
+/* Whether the Black panel is the one that loaded (a style without one falls
+ * back to the plain panel). */
+int ez2_skin_is_black(const ez2_skin *s);
+
 /* EZ2CATCH's key panel, side panels and gauge back, which its panel draws
  * AFTER the fruit (ez2_skin_draw_bed leaves them out for that field). A
  * no-op on every other field. */

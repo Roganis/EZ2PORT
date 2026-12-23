@@ -227,9 +227,10 @@ nothing, cost nothing, ignore the player's own control and wear the AUTO
 badge (`ez2_auto_assist_key`, `ez2_skin_draw_auto`; `--assist N`). And a
 held long note loops the LongNoteBomb in every keys mode and ScratchMix,
 not EZ2Catch alone: a KOOL or COOL head, the key still down, until the
-tail or the first release (`flare` in play.c). Still
-true of every keys mode: the BGA row is shown and carried, and nothing
-plays by it.
+tail or the first release (`flare` in play.c). And the BGA row plays:
+BLACK loads the panel's `_Black_` file, off does that and shows
+`BG\BlackBG` in place of the song's scene and movie (`bga_off`;
+`--background N`). EZ2Catch keeps its own two, the cover and nothing.
 
 Doc fix from this review: `stageini.h`'s guess that the adjacent literals
 are the `_goal`/`_grow` defaults (`8;8;9;10`, `10;17;26;35`) is proven by

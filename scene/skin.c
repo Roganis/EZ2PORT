@@ -93,6 +93,7 @@ struct ez2_skin {
     EzTexture *long_bomb[BOMB_FRAMES];
     int        long_bomb_frames;
     int        long_held[MAX_LANES];
+    int        black;                    /* the Black panel loaded */
     int        long_tick[MAX_LANES];     /* the keys panel's own counter a lane:
                                           * it runs only while the lane is lit */
     EzTexture *auto_badge;               /* System\common\auto.bmp */
@@ -239,6 +240,11 @@ void ez2_skin_set_overlay(ez2_skin *s, int on)
         s->overlay = on ? 1 : 0;
 }
 
+int ez2_skin_is_black(const ez2_skin *s)
+{
+    return s && s->black;
+}
+
 void ez2_skin_set_auto(ez2_skin *s, int lane)
 {
     if (!s || lane < 0 || lane >= MAX_LANES)
@@ -281,8 +287,10 @@ ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
         return 0;
     if (style < 1)
         style = 1;
+    s->black = black != 0;
     if (!ez2_pvi_load_variant(root, mode_name, style, player, black, cv2, &s->pvi,
                               s->dir, sizeof s->dir)) {
+        s->black = 0;
         /* The black spelling is not shipped for every mode - fall back to
          * the plain panel rather than to no field at all, and a style the
          * tree does not carry falls back to the first. */
