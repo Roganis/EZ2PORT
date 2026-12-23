@@ -19,6 +19,7 @@
 #include "../platform/common/ezinspect.h"
 #ifdef EZ2_HAVE_VIDEO
 #include "../media/video.h"
+#include "../media/movie.h"
 #endif
 
 #include <math.h>
@@ -75,12 +76,18 @@ typedef struct {
     int        cap, count;
 } TexTable;
 
+typedef struct ClipMovie ClipMovie;
+
 typedef struct {
     int             event;
     ez2_str         clip;
     LayerTex       *layers;
     ez2_str_player  play;
     TexTable       *share;          /* the scene's, or 0 (a bare clip) */
+    /* rows [movie_row, movie_end) are a movie's (clip_movie_open): their cells
+     * are never loaded; movie_end 0 = none. Movie_frame: the clip's frame */
+    ClipMovie *movie;
+    int      movie_row, movie_end, movie_frame;
 } Section;
 
 struct ez2_bga {
@@ -558,6 +565,8 @@ static int section_load_step(const char *dir, const char *over, Section *s)
     for (L = 0; L < s->clip.layer_count; L++) {
         const ez2_str_layer *la = &s->clip.layers[L];
 
+        if (L < s->movie_end && L >= s->movie_row)
+            continue;                   /* a movie stands in for this row */
         while (s->layers[L].count < la->texture_count &&
                s->layers[L].tex[s->layers[L].count])
             s->layers[L].count++;       /* a cell a draw already asked for */
@@ -579,7 +588,7 @@ static void section_ensure_cells(const char *dir, const char *over, Section *s)
     for (r = 0; r < s->clip.layer_count; r++) {
         const ez2_str_key *d = ez2_str_player_row(&s->play, r);
 
-        if (d)
+        if (d && !(r < s->movie_end && r >= s->movie_row))
             load_cell(dir, over, s, r, (int)d->texture_id);
     }
 }
@@ -911,15 +920,152 @@ static void draw_blit(const LayerTex *lt, const ez2_str_key *d,
  * quad - and the old drawer, seeing no texture, drew nothing for them;
  * bg/6dance/q_4.str opens on a (128, 0, 0) clear. A clear covers whatever
  * was composited before it, which is what the engine does too. */
+/* THE HD PACK'S MOVIE FOR A CLIP (the wiki, UPSCALING.md 14): `X.mp4`
+ * beside where the pack would keep `X.str`'s textures. It stands in for all
+ * of the clip's rows, or for those `X.movie` names (`rows = 1-3`), and it is
+ * asked by the clip's own frame, so everything around it keeps its timing.
+ * `alpha = stacked`: the file's lower half is the picture's alpha.
+ *
+ * ONE FILE FOR BOTH SHAPES OF SCREEN. The movie is 16:9 and its middle
+ * 640x480 IS the original's picture: the wide canvas shows all of it, the
+ * 4:3 one that middle. A movie that is not wide goes where the clip would. */
+struct ClipMovie {
+#ifdef EZ2_HAVE_VIDEO
+    ez2_movie *m;
+    EzTexture *tex;
+#endif
+    int row, end;
+};
+
+#ifdef EZ2_HAVE_VIDEO
+static void clip_movie_take(void *ctx, const unsigned char *rgba)
+{
+    ClipMovie *k = (ClipMovie *)ctx;
+
+    if (k->tex)
+        ezTextureUpdate(k->tex, rgba);
+    else
+        k->tex = ezTextureFromPixels(rgba, ez2_movie_width(k->m), ez2_movie_height(k->m));
+}
+#endif
+
+static ClipMovie *clip_movie_open(const char *path)
+{
+#ifdef EZ2_HAVE_VIDEO
+    char at[1100], line[128];
+    ClipMovie *k;
+    FILE *f;
+    int stacked = 0;
+    size_t n;
+
+    if (!ezPathHdVideo(path, at, 1024))
+        return 0;
+    k = (ClipMovie *)calloc(1, sizeof *k);
+    if (k == 0)
+        return 0;
+    k->end = 1 << 20;
+    n = strlen(at);
+    memcpy(at + n - 4, ".movie", 7);
+    f = fopen(at, "r");
+    if (f) {
+        while (fgets(line, sizeof line, f)) {
+            int a, b, got = sscanf(line, " rows = %d - %d", &a, &b);
+
+            if (got >= 1) {
+                k->row = a;
+                k->end = (got == 2 ? b : a) + 1;
+            } else if (strstr(line, "alpha") == line && strstr(line, "stacked"))
+                stacked = 1;
+        }
+        fclose(f);
+    }
+    memcpy(at + n - 4, ".mp4", 5);
+    k->m = ez2_movie_open(at, ezOutputHeight(), stacked);
+    if (k->m == 0) {
+        free(k);
+        return 0;
+    }
+    return k;
+#else
+    (void)path;
+    return 0;
+#endif
+}
+
+static void clip_movie_free(ClipMovie *k)
+{
+    if (k == 0)
+        return;
+#ifdef EZ2_HAVE_VIDEO
+    if (getenv("EZ2_MOVIE_TRACE"))
+        printf("movie: %dx%d closed, late %ld times\n", ez2_movie_width(k->m),
+               ez2_movie_height(k->m), ez2_movie_late(k->m));
+    ez2_movie_close(k->m);
+    if (k->tex)
+        ezTextureFree(k->tex);
+#endif
+    free(k);
+}
+
+/* The picture for `ticks` of the 60 Hz clock; 1 when it drew. */
+static int clip_movie_draw(ClipMovie *k, double ticks, float dx, float dy)
+{
+#ifdef EZ2_HAVE_VIDEO
+    float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f }, xy[8], w = 640.0f;
+    int cw = 640, ch = 480, wide;
+    double aspect;
+
+    if (k == 0)
+        return 0;
+    ez2_movie_frame(k->m, (long)(ticks * ez2_movie_fps(k->m) / 60.0 + 0.001),
+                    clip_movie_take, k);
+    if (k->tex == 0)
+        return 0;
+    aspect = ez2_movie_aspect(k->m);
+    ezGetCanvas(&cw, &ch);
+    wide = aspect > 1.5;
+    if (wide && cw > 640) {
+        w = (float)cw;
+    } else if (wide) {
+        float keep = (float)((640.0 / 480.0) / aspect);
+
+        uv[0] = 0.5f - keep / 2.0f;
+        uv[2] = keep;                   /* offset and SIZE */
+    }
+    if (wide)
+        ezPushAnchor(EZ_ANCHOR_CANVAS);
+    xy[0] = dx;     xy[1] = dy;
+    xy[2] = dx + w; xy[3] = dy;
+    xy[4] = dx + w; xy[5] = dy + 480.0f;
+    xy[6] = dx;     xy[7] = dy + 480.0f;
+    ezSetCombiner(0);
+    ezBindTexture(0, k->tex);
+    ezDrawQuad(xy, uv, 0xffffffff);
+    ezBindTexture(0, 0);
+    if (wide)
+        ezPopAnchor();
+    return 1;
+#else
+    (void)k; (void)ticks; (void)dx; (void)dy;
+    return 0;
+#endif
+}
+
 static int section_draw(const Section *s, float dx, float dy)
 {
-    int r, n = 0;
+    int r, n = 0, moved = 0;
 
     for (r = 0; r < s->clip.layer_count; r++) {
         const ez2_str_key *d = ez2_str_player_row(&s->play, r);
 
         if (d == 0)
             continue;
+        if (r < s->movie_end && r >= s->movie_row) {
+            /* once, where the first of the rows it stands in for shows */
+            if (!moved && (r > 0 || s->movie_end == 1))
+                moved = clip_movie_draw(s->movie, s->movie_frame, dx, dy);
+            continue;
+        }
         if (r == 0) {
             unsigned int rgb = (colour_byte(d->color[0]) << 16) |
                                (colour_byte(d->color[1]) <<  8) |
@@ -1533,6 +1679,7 @@ struct ez2_bga_clip {
     float   ox, oy;
     /* and its widescreen anchor + 1 (ez2_bga_clip_set_anchor); 0 = the screen's */
     int     anchor;
+    ClipMovie *movie;           /* the HD pack's, or 0 */
 };
 
 /* THE INSPECTOR'S RELOAD (platform/common/ezinspect.h): the clip's file
@@ -1672,6 +1819,18 @@ int ez2_bga_clip_reload_str(ez2_bga_clip *c, const ez2_str *s)
     return clip_swap_in(c, &fresh);
 }
 
+/* The section's view of the movie: which rows, which frame. Set at each draw,
+ * since a reload swaps the section. */
+static void clip_movie_set(ez2_bga_clip *c, int frame)
+{
+    if (c->movie == 0)
+        return;
+    c->s.movie = c->movie;
+    c->s.movie_row = c->movie->row;
+    c->s.movie_end = c->movie->end;
+    c->s.movie_frame = frame;
+}
+
 static ez2_bga_clip *clip_finish(ez2_bga_clip *c, const char *path, const char *file)
 {
     /* NO TEXTURES YET (O8): the arrays are sized and every cell is 0. The
@@ -1708,6 +1867,8 @@ static ez2_bga_clip *clip_finish(ez2_bga_clip *c, const char *path, const char *
         free(c);
         return 0;
     }
+    c->movie = clip_movie_open(path);
+    clip_movie_set(c, 0);
     return c;
 }
 
@@ -1916,6 +2077,7 @@ void ez2_bga_clip_draw_at(ez2_bga_clip *c, int frame, float dx, float dy)
     }
     ezInspectClipDraw(c, frame, dx, dy);
     ez2_str_player_seek(&c->s.play, frame);
+    clip_movie_set(c, frame);
     /* the cells this frame draws, and ONE more of the rest per draw, so a
      * clip that plays has its flipbook in well before it needs it (O8; the
      * scene's sections are filled by its own prefetch instead) */
@@ -2011,6 +2173,7 @@ void ez2_bga_clip_free(ez2_bga_clip *c)
         ezInspectClipClose(c);
         if (c->tpath[0] && ez2_scenetrace_on())
             clip_trace("clip_free", c, 0);
+        clip_movie_free(c->movie);
         free_section(&c->s);
         free(c);
     }
@@ -2020,8 +2183,10 @@ void ez2_bga_clip_free(ez2_bga_clip *c)
 
 struct ez2_bga_video {
 #ifdef EZ2_HAVE_VIDEO
+    ClipMovie *movie;           /* the HD pack's, in place of the rest */
     ez2_video *vid;
     EzTexture *tex;
+    double     ticks;               /* the movie's place, in 60ths */
     double     base;               /* the loop's start on the caller's clock */
     double     duration;
 #else
@@ -2035,11 +2200,12 @@ ez2_bga_video *ez2_bga_video_open(const char *path)
     ez2_video *v = 0;
     ez2_bga_video *b;
 
-    if (open_video(path, &v) != EZ2_VIDEO_OK)
-        return 0;
     b = (ez2_bga_video *)calloc(1, sizeof *b);
-    if (b == 0) {
-        ez2_video_close(v);
+    if (b == 0)
+        return 0;
+    b->movie = clip_movie_open(path);
+    if (b->movie == 0 && open_video(path, &v) != EZ2_VIDEO_OK) {
+        free(b);
         return 0;
     }
     b->vid = v;
@@ -2070,6 +2236,10 @@ static void video_blit(ez2_bga_video *b)
     static const float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
     float xy[8];
 
+    if (b && b->movie) {
+        clip_movie_draw(b->movie, b->ticks, 0.0f, 0.0f);
+        return;
+    }
     if (b == 0 || b->tex == 0)
         return;
 
@@ -2101,6 +2271,12 @@ static int video_advance(ez2_bga_video *b, double seconds)
 {
     double t;
 
+    if (b && b->movie) {
+        if (seconds < b->base)
+            b->base = seconds;
+        b->ticks = (seconds - b->base) * 60.0;
+        return 1;
+    }
     if (b == 0 || b->vid == 0)
         return 0;
     t = seconds - b->base;
@@ -2152,7 +2328,14 @@ void ez2_bga_video_draw(ez2_bga_video *b, double seconds)
 EzTexture *ez2_bga_video_frame(ez2_bga_video *b, double seconds)
 {
 #ifdef EZ2_HAVE_VIDEO
-    return video_advance(b, seconds) ? b->tex : 0;
+    if (!video_advance(b, seconds))
+        return 0;
+    if (b->movie) {
+        ez2_movie_frame(b->movie->m, (long)(b->ticks * ez2_movie_fps(b->movie->m) / 60.0 + 0.001),
+                        clip_movie_take, b->movie);
+        return b->movie->tex;
+    }
+    return b->tex;
 #else
     (void)b;
     (void)seconds;
@@ -2164,6 +2347,7 @@ void ez2_bga_video_free(ez2_bga_video *b)
 {
 #ifdef EZ2_HAVE_VIDEO
     if (b) {
+        clip_movie_free(b->movie);
         if (b->tex)
             ezTextureFree(b->tex);
         if (b->vid)

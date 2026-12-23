@@ -330,6 +330,8 @@ void ezSetWindowSize(int w, int h);
  * do not care which one they are being shown in. */
 void ezSetFullscreen(int on);
 void ezGetCanvas(int *w, int *h);
+/* How many pixels tall the canvas is shown - what a movie need not exceed. */
+int  ezOutputHeight(void);
 void ezPushAnchor(int anchor);             /* nests up to 8 deep */
 void ezPopAnchor(void);
 /* The bottom of the stack - what an unpushed draw gets. EZ_ANCHOR_CENTER
