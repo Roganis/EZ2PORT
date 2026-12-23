@@ -1039,6 +1039,7 @@ static int clip_movie_draw(ClipMovie *k, double ticks, float dx, float dy)
     xy[4] = dx + w; xy[5] = dy + 480.0f;
     xy[6] = dx;     xy[7] = dy + 480.0f;
     ezSetCombiner(0);
+    ezSetBlend(5, 6);       /* its own, not what the last row drawn left */
     ezBindTexture(0, k->tex);
     ezDrawQuad(xy, uv, 0xffffffff);
     ezBindTexture(0, 0);
