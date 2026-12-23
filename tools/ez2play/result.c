@@ -69,10 +69,22 @@ int run_result(const PlayResult *r, const char *player,
      * the stage's outcome once, as values and words. */
     menu_scene *msc = menu_skin_open(g_spec);
     EzTexture *slot_songname = 0, *slot_disc = 0;
+    /* THE SONG'S OWN NAME, for its title and disc. A course stage is named
+     * `delight-ga` - the song and the course's tag - and its art is
+     * `delight`'s: m450c00 @0x450c00 takes the tag off. Asked for with it,
+     * neither file is there, and the clip kept its placeholders: every
+     * course song came up as "Look Out" on the 2ND jewel disc (the owner,
+     * cabinet 2026-12-23). */
+    const int course = r->id.mode >= EZ2_MODE_5RADIO && r->id.mode <= EZ2_MODE_14RADIO;
+    char art[sizeof r->id.stem];
+
+    snprintf(art, sizeof art, "%s", r->id.stem);
+    if (course)
+        strip_variant(art);
     if (msc) {
         int pl;
 
-        scene_song_words(menu_scene_raw(msc), r->id.stem, r->level,
+        scene_song_words(menu_scene_raw(msc), art, r->level,
                          r->id.mode_name, ez2_songdb_tier_name(r->rank_tier));
         menu_scene_text(msc, EZS_TEXT_PLAYER, player);
         for (pl = 0; pl < (r->duo ? 2 : 1); pl++) {
@@ -124,12 +136,12 @@ int run_result(const PlayResult *r, const char *player,
             menu_scene_signal(msc, EZS_SIG_VERSION, (float)g_game_version);
             menu_scene_signal(msc, EZS_SIG_CREDIT_SHOWN, 1.0f);
             /* the song's plate and disc as pictures */
-            snprintf(rel2, sizeof rel2, SR("system\\SongName\\%s.abm"), r->id.stem);
-            if (ez2_usersongs_asset(r->id.stem, "Songname", pth, sizeof pth) ||
+            snprintf(rel2, sizeof rel2, SR("system\\SongName\\%s.abm"), art);
+            if (ez2_usersongs_asset(art, "Songname", pth, sizeof pth) ||
                 ez2_vfs_resolve(root_for_result, rel2, pth, sizeof pth))
                 slot_songname = ezTextureLoad(pth);
-            snprintf(rel2, sizeof rel2, SR("system\\resultdisc\\%s.abm"), r->id.stem);
-            if (ez2_usersongs_asset(r->id.stem, "Disc", pth, sizeof pth) ||
+            snprintf(rel2, sizeof rel2, SR("system\\resultdisc\\%s.abm"), art);
+            if (ez2_usersongs_asset(art, "Disc", pth, sizeof pth) ||
                 ez2_vfs_resolve(root_for_result, rel2, pth, sizeof pth))
                 slot_disc = ezTextureLoad(pth);
             if (ez2_scene_wants_image(menu_scene_raw(msc), "songname"))
@@ -253,8 +265,6 @@ int run_result(const PlayResult *r, const char *player,
      * m450690 @0x450690 and shown by m450b50 @0x450b50 for one player
      * outside the radio family and CV2) and the option strip Result_Eff.str
      * whose three cells m4512b0 @0x4512b0 refreshes every tick. */
-    const int radio = r->id.mode >= EZ2_MODE_5RADIO &&
-                      r->id.mode <= EZ2_MODE_14RADIO;
     EzTexture *grad = 0;
     ez2_bga_clip *ver = 0, *songrank = 0, *effstrip = 0;
 
@@ -307,7 +317,7 @@ int run_result(const PlayResult *r, const char *player,
             if (panel)
                 ez2_bga_clip_set_texture(panel, 6, 0,
                     r->sc.failed ? SR("system\\Result\\TT_Result_Top_f.bmp")
-                    : radio      ? SR("system\\Result\\TT_Result_Top_course.bmp")
+                    : course     ? SR("system\\Result\\TT_Result_Top_course.bmp")
                                  : SR("system\\Result\\TT_Result_Top_c.bmp"));
         }
         /* AND THE PER-PLAYER READOUT IS THE SAME LADDER (:944). EZ2Catch has
@@ -479,7 +489,7 @@ int run_result(const PlayResult *r, const char *player,
         /* AND IT IS ONE PLAYER'S ALONE: drawResult @0x451b80 reaches
          * m450b50 inside `if (countListA() == 1)`, and the original's own
          * two-player result draws no PLACE plate at all. */
-        if (!duo && !radio && r->id.mode != EZ2_MODE_CV2 &&
+        if (!duo && !course && r->id.mode != EZ2_MODE_CV2 &&
             ez2_vfs_resolve(root_for_result,
                             r->id.mode == EZ2_MODE_CATCH
                                 ? SR("system\\Result\\1psongrank_c.str")
@@ -563,35 +573,42 @@ int run_result(const PlayResult *r, const char *player,
          * RSongDraw_b.str for two. Same cells, twelve pixels left and eight
          * up, which is exactly what the recording showed the port drawing
          * late. */
+        /* A COURSE HAS A PAIR OF ITS OWN (0x452531): the title sits thirty
+         * pixels right, the level plate is parked off the screen, and cell 4
+         * is the course's name under the title instead of the difficulty.
+         * The port drew the keys clip, so a course song wore "NM MIX" and a
+         * level. */
         if (ez2_vfs_resolve(root_for_result,
-                            duo ? SR("system\\RSname\\RSongDraw_b.str")
-                                : SR("system\\RSname\\RSongDraw.str"),
+                            course ? (duo ? SR("system\\RSname\\RSongDraw_B_R.str")
+                                          : SR("system\\RSname\\RSongDraw_R.str"))
+                            : duo ? SR("system\\RSname\\RSongDraw_b.str")
+                                  : SR("system\\RSname\\RSongDraw.str"),
                             pp, sizeof pp))
             songdraw = screen_clip_load(g_spec, pp);
         if (songdraw) {
             static const char *const kDiff[] = { "Normal", "Hard", "SHard", "Ex" };
             int d = (int)r->id.tier;
 
-            snprintf(rel, sizeof rel, SR("system\\SongName\\%s.abm"), r->id.stem);
-            if (ez2_usersongs_asset(r->id.stem, "Songname", pp, sizeof pp) ||
+            snprintf(rel, sizeof rel, SR("system\\SongName\\%s.abm"), art);
+            if (ez2_usersongs_asset(art, "Songname", pp, sizeof pp) ||
                 ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(songdraw, 1, 0, pp);
             snprintf(rel, sizeof rel, SR("system\\Result\\Lvfont\\LV%02d.abm"),
                      r->level >= 0 && r->level < 100 ? r->level : 0);
             if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(songdraw, 2, 0, pp);
-            snprintf(rel, sizeof rel, SR("system\\resultdisc\\%s.abm"), r->id.stem);
-            if (ez2_usersongs_asset(r->id.stem, "Disc", pp, sizeof pp) ||
+            snprintf(rel, sizeof rel, SR("system\\resultdisc\\%s.abm"), art);
+            if (ez2_usersongs_asset(art, "Disc", pp, sizeof pp) ||
                 ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(songdraw, 3, 0, pp);
-            /* THE RADIO MODES' CELL 4 IS A CHANNEL TAG in the original's
-             * ctor (Channel_Tag\<family>\<channel>, modes 6..9 - and
-             * mode 6 is sent to `Radio`, not `5radio`, which reads as a
-             * slip). The owner looked at a 5RadioMix result on the cabinet
-             * (2026-09-03) and saw nothing specific beside the disc, which
-             * is what the slip predicts for a channel absent from that
-             * folder. Left as the difficulty tag: no evidence of anything
-             * else to draw (NEEDS-OWNER.md, settled item I). */
+            /* Cell 4: the course's tag, Channel_Tag\<family>\<channel>
+             * (0x452827, mode 6 from `5Radio`), else the difficulty. */
+            if (course) {
+                snprintf(rel, sizeof rel, SR("System\\Channel_Tag\\%s\\%s.bmp"),
+                         radio_family(r->id.mode), r->channel);
+                if (r->channel[0])
+                    ez2_bga_clip_set_texture(songdraw, 4, 0, rel);
+            } else
             if (d >= 0 && d < 4) {
                 snprintf(rel, sizeof rel, SR("system\\Result\\Diff_%s.abm"), kDiff[d]);
                 if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
@@ -1007,18 +1024,6 @@ result_skinned:
     return 0;
 }
 
-static void tres_trim(char *out, size_t n, const char *name)
-{
-    /* m4544f0 @0x4544f0: a `-xx`, `-xxx` or `-xxxx` variant suffix is cut. */
-    size_t len;
-
-    snprintf(out, n, "%s", name);
-    len = strlen(out);
-    if (len >= 3 && out[len - 3] == '-')      out[len - 3] = 0;
-    else if (len >= 4 && out[len - 4] == '-') out[len - 4] = 0;
-    else if (len >= 5 && out[len - 5] == '-') out[len - 5] = 0;
-}
-
 static void tres_number(ez2_bga_clip *clip, const char *root, int cell,
                         long value, int width, const char *family)
 {
@@ -1098,7 +1103,8 @@ static void total_scene_feed(menu_scene *m, const char *mode_name, const char *f
             char trimmed[EZ2_STAGE_NAME], slotname[32];
             const char *title;
 
-            tres_trim(trimmed, sizeof trimmed, st[i].stem);
+            snprintf(trimmed, sizeof trimmed, "%s", st[i].stem);
+            strip_variant(trimmed);
             snprintf(rel, sizeof rel, "system/songname/%s.abm", trimmed);
             title = ez2_textspec_words(rel);
             ez2_scene_item_word(s, "Stages", i, "title", title ? title : trimmed);
@@ -1181,21 +1187,16 @@ int run_total_result(const char *root, const char *mode_name,
     for (i = 0; i < n && i < 4; i++)
         sum += st[i].rate10;
     pct = (float)sum * 0.025f;
-    grade = pct >= 100.0f ? 10 : pct >= 95.0f ? 9 : pct >= 90.0f ? 8
-          : pct >= 85.0f ? 7 : pct >= 80.0f ? 6 : pct >= 75.0f ? 5
-          : pct >= 70.0f ? 4 : pct >= 65.0f ? 3 : pct >= 60.0f ? 2
-          : pct >= 55.0f ? 1 : 0;
+    grade = ez2_score_rank(pct);     /* 0x4553c0: the stages' own ladder */
     if (sc) {
         static const int kRateCell[4]  = { 9, 0xd, 0x11, 0x3b };
-        static const int kScoreCell[3] = { 0x15, 0x1c, 0x23 };
+        static const int kScoreCell[4] = { 0x15, 0x1c, 0x23, 0x3f };
         static const int kArtCell[4]   = { 0x35, 0x36, 0x37, 0x46 };
 
         for (i = 0; i < n && i < 4; i++)
             tres_number(sc, root, kRateCell[i], st[i].rate10, 4, "SmlFnt_");
-        for (i = 0; i < n && i < 3; i++)
+        for (i = 0; i < n && i < 4; i++)
             tres_number(sc, root, kScoreCell[i], st[i].score, 7, "SmlFnt_");
-        if (n >= 3)
-            tres_number(sc, root, 0x3f, st[2].score, 7, "SmlFnt_");
         tres_number(sc, root, 0x2a, (long)(pct * 10.0f), 4, "BigFnt_");
         tres_number(sc, root, 0x2e, total, 7, "BigFnt_");
         if (n > 0) {
@@ -1205,20 +1206,24 @@ int run_total_result(const char *root, const char *mode_name,
         }
         snprintf(rel, sizeof rel, SR("system\\TotalResult\\rank_%s.bmp"), kGrade[grade]);
         ez2_bga_clip_set_texture(sc, 0x38, 0, rel);
-        for (i = 0; i < n && i < 4; i++)
-            if (st[i].failed) {
-                int g = st[i].grade >= 0 && st[i].grade < 11 ? st[i].grade : 0;
+        /* Each stage's letter: two tables by its grade, SmallRank_ @0x4ae318
+         * for a cleared stage and srank_f_ @0x4ae344 for a failed one. */
+        for (i = 0; i < n && i < 4; i++) {
+            int g = st[i].grade >= 0 && st[i].grade < 11 ? st[i].grade : 0;
 
-                snprintf(rel, sizeof rel, SR("system\\TotalResult\\srank_f_%s.bmp"),
-                         kGrade[g]);
-                ez2_bga_clip_set_texture(sc, kArtCell[i], 0, rel);
-            }
+            snprintf(rel, sizeof rel,
+                     st[i].failed ? SR("system\\TotalResult\\srank_f_%s.bmp")
+                                  : SR("system\\TotalResult\\SmallRank_%s.bmp"),
+                     kGrade[g]);
+            ez2_bga_clip_set_texture(sc, kArtCell[i], 0, rel);
+        }
     }
     if (songs) {
         for (i = 0; i < n && i < 4; i++) {
             char trimmed[EZ2_STAGE_NAME];
 
-            tres_trim(trimmed, sizeof trimmed, st[i].stem);
+            snprintf(trimmed, sizeof trimmed, "%s", st[i].stem);
+            strip_variant(trimmed);      /* m4544f0 @0x4544f0 */
             snprintf(rel, sizeof rel, SR("system\\SongName\\%s.bmp"), trimmed);
             ez2_bga_clip_set_texture(songs, 1 + i, 0, rel);
             snprintf(rel, sizeof rel, SR("system\\disc\\%s.bmp"), trimmed);

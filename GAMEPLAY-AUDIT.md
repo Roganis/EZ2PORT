@@ -608,9 +608,9 @@ took the arguments.
 
 `m4570a0`'s insert point, reused for the display: the first slot whose score
 is **strictly** less than the session's, so a tie leaves the incumbent above,
-and 99 means it did not place. That is `mode_rank_place`. Computing it is not
-writing the table - the port still does not write it, per the note in
-`run_ranking_screen`'s header.
+and 99 means it did not place. That is `ez2_mode_ranking_place`. Since
+2026-12-23 a course's total is also written to its board, as the original
+does (`ez2_mode_ranking_submit`).
 
 ### And the name-entry samples were already right
 

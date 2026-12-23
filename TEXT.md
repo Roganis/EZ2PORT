@@ -427,8 +427,8 @@ reading the sheets. All measured by hand; art with words is
   heads ENTER YOUR NAME / RANK. / DJ NAME / TOTAL SCORE
   (`rank.enter_name`, `rank.col_rank`, `lift.ranking_tt_rank_name`,
   `rank.col_total`); the countdown's TIME (`rank.time`).
-- **The result.** The 2P panel `TT_Result_Main_R` takes the 1P panel's
-  lines; the battle result's three STAGE RESULT copies take the header's.
+- **The result.** The course modes' panel `TT_Result_Main_R` takes the
+  keys panel's lines but its LV (the course's name goes there); the battle result's three STAGE RESULT copies take the header's.
 - **The credit box** `Common/credits` (`common.credits`), the slash kept.
 
 Left as art, on purpose: `system/warning.abm` (the legal notice, text over

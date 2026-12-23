@@ -381,6 +381,78 @@ static void test_mode_ranking_variants(void)
           "an absent channel table comes back as the seeded defaults");
 }
 
+/* A course's board: the total goes in by strictly less, one row a name, in the
+ * layout the game itself writes at a course's end - names eight bytes apart,
+ * where the file it creates has them fifty apart. */
+static void test_course_board(void)
+{
+    const char *root = scratch_root();
+    unsigned char raw[EZ2_MODERANK_BYTES];
+    ez2_mode_ranking mr;
+    char dir[600], path[1024], bad[1040];
+    FILE *f;
+    int i;
+
+    if (root == 0) { check(0, "a scratch directory could be created"); return; }
+    snprintf(dir, sizeof dir, "%s/system/ranking", root);
+    ez2_test_mkdir(dir);
+    snprintf(path, sizeof path, "%s/ranking_5RadioMix_9game.bin", dir);
+    snprintf(bad, sizeof bad, "%s.bad", path);
+    remove(path);
+    remove(bad);
+
+    /* the board as the game creates it: fifty apart, all zero */
+    memset(raw, 0, sizeof raw);
+    for (i = 0; i < EZ2_MODERANK_NAMED; i++)
+        memcpy(raw + i * 50, EZ2_RANK_DEFAULT_NAME, 8);
+    f = fopen(path, "wb");
+    if (f == 0) { check(0, "write a course board"); return; }
+    fwrite(raw, 1, sizeof raw, f);
+    fclose(f);
+
+    check(ez2_mode_ranking_submit(root, "5RadioMix", "9game", "ANN", 500) == 0,
+          "the first total takes the first row");
+    check(ez2_mode_ranking_submit(root, "5RadioMix", "9game", "BOB", 700) == 0 &&
+              ez2_mode_ranking_submit(root, "5RadioMix", "9game", "CAT", 500) == 2,
+          "a better one goes above, an equal one below");
+    check(ez2_mode_ranking_load(root, "5RadioMix", "9game", 0, &mr) == EZ2_RANKING_OK &&
+              memcmp(mr.name[0], "BOB     ", 8) == 0 && mr.score[0] == 700 &&
+              memcmp(mr.name[1], "ANN     ", 8) == 0 && mr.score[1] == 500 &&
+              memcmp(mr.name[2], "CAT     ", 8) == 0 && mr.score[2] == 500 &&
+              memcmp(mr.name[98], "EZ2AC_FN", 8) == 0 && mr.score[98] == 0,
+          "and every name reads back");
+    f = fopen(path, "rb");
+    check(f && fread(raw, 1, sizeof raw, f) == sizeof raw && fgetc(f) == EOF &&
+              memcmp(raw, "BOB     ANN     CAT     EZ2AC_FN", 32) == 0 &&
+              raw[792] == (700 & 0xff) && raw[793] == (700 >> 8),
+          "names eight bytes apart, the scores at 792");
+    if (f) fclose(f);
+
+    check(ez2_mode_ranking_submit(root, "5RadioMix", "9game", "BOB", 700) == -1 &&
+              ez2_mode_ranking_submit(root, "5RadioMix", "9game", "ANN", 400) == -1,
+          "a name's own lesser total changes nothing");
+    check(ez2_mode_ranking_submit(root, "5RadioMix", "9game", "CAT", 900) == 0 &&
+              ez2_mode_ranking_load(root, "5RadioMix", "9game", 0, &mr) == EZ2_RANKING_OK &&
+              mr.score[0] == 900 && mr.score[1] == 700 && mr.score[2] == 500 &&
+              mr.score[3] == 0 && memcmp(mr.name[2], "ANN     ", 8) == 0,
+          "a better one moves its row up, and there is one row a name");
+
+    for (i = 0; i < EZ2_MODERANK_SLOTS; i++)
+        mr.score[i] = 1000;
+    check(ez2_mode_ranking_place(&mr, 1000) == EZ2_MODERANK_SLOTS &&
+              ez2_mode_ranking_place(&mr, 1001) == 0,
+          "a full board of better totals has no place");
+
+    f = fopen(path, "wb");
+    if (f) { fputs("short", f); fclose(f); }
+    check(ez2_mode_ranking_submit(root, "5RadioMix", "9game", "ANN", 5) == 0 &&
+              (f = fopen(bad, "rb")) != 0,
+          "a damaged board is kept aside and a new one begins");
+    if (f) fclose(f);
+    remove(path);
+    remove(bad);
+}
+
 /* The secret-table flag: hidden code 0 on mode select swaps every per-chart
  * path to e_rank_ (@0x44c690 -> g_1b2eb70; the same 60-byte record). */
 static void test_alt_tables(void)
@@ -443,6 +515,7 @@ int main(void)
     test_alt_tables();
     test_real();
     test_mode_ranking_variants();
+    test_course_board();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

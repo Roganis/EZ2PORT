@@ -1221,6 +1221,15 @@ if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
   set_tests_properties(rules_played PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
 endif()
 
+# A COURSE PLAYED TO ITS END - its results' art, its board - AND THE QUICK
+# RESTART. It saves into a tree of links of its own. Needs the game.
+if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
+  add_test(NAME course_played
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_course.py
+                   $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_course_scratch)
+  set_tests_properties(course_played PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+endif()
+
 # THE JSON EDIT FORM'S ACCEPTANCE TEST IS THE SAME SWEEP WITH THE TEXT FORM IN
 # THE MIDDLE (ez2/clipjson.h): parse -> to-json -> from-json -> encode, and
 # the bytes must still be the file's. What it proves beyond the binary

@@ -160,3 +160,12 @@ releasing either one released the channel while the other was still held.
   one `#1` means. That is the price of naming devices by make rather than by a
   path, and it is the right price - a path is not stable across a reboot either
   and cannot be typed into a config file.
+
+## Back to the title: both STARTs, FX1 and FX4
+
+Held together for five seconds, on any screen, they end whatever is running
+and put the cabinet at its title. Credits stay. It is the port's own; the
+original has nothing like it. The four are read as the buttons they are bound
+to, so it works for the side nobody is playing on too. It is the arcade's
+alone: a session started with `--mode` on the command line does not have
+it. (`ezPlatformRestartEnable`, `platform/platform.h`.)

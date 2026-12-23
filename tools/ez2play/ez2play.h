@@ -285,6 +285,7 @@ typedef struct {
     int          duo;
     ez2_score    sc2;
     long         t1, t2;
+    char         channel[EZ2_STAGE_NAME];   /* the course it was a stage of, "" for none */
 } PlayResult;
 /* The window cache. Sized for the NAME RAIL, which is the widest reader:
  * m438d30 admits fifteen slots, and on a list under 30 songs those slots
@@ -704,22 +705,20 @@ typedef struct {
  *   <channel>) in cell 1 and the course level (LvFont\lv%02d) in cell 2,
  *   looping from frame 0x33; totalresult_scR.str carrying the readouts -
  *   per-stage rate x10 in cells 9, 0xd, 0x11, 0x3b (small font), the
- *   stage scores in 0x15, 0x1c, 0x23 and 0x3f (the last reads stage 3's
- *   score again - as the ctor has it), the course rate x10 in 0x2a and the
+ *   stage scores in 0x15, 0x1c, 0x23 and 0x3f, the course rate x10 in 0x2a and the
  *   total in 0x2e (big font), the last stage's max combo clamped 9999 in
  *   0x47, the rank art in 0x38 and the per-stage art in 0x35..0x37, 0x46;
  *   TotalR_SongName_R.str with the four trimmed song names in cells 1..4
  *   and their discs in 5..8; TotalR_Allcombo_R.str looping from 0x5a with
  *   AllCombo_not(_m) in cells 3i+1..3i+3 for every stage that was not a
  *   full combo. The four R clips sit at (-18, 0). The course rate is the
- *   four rates x 0.025, graded on the eleven-step 55..100 ladder;
+ *   four rates x 0.025, graded on the stages' own ladder (50..100);
  *   TotalResult_bgm loops from the ctor; the screen fades in ten a tick,
  *   holds for 0x438 = 1080 ticks or any play/START key (m4191c0), then
- *   decide.wav and a fade out ten a tick to a floor of one. The rank and
- *   stage art tables (@0x4ae318..) are placeholder .rdata in the decomp;
- *   the folder names them rank_<grade> and srank_f_<grade> (the failed set
- *   - the cleared per-stage art's names are not recoverable from the
- *   placeholder, so a cleared stage keeps the clip's own cell). */
+ *   decide.wav and a fade out ten a tick to a floor of one. The art tables
+ *   name the total's letter rank_<grade> (0x4ae2ec), a cleared stage's
+ *   SmallRank_<grade> (0x4ae318) and a failed one's srank_f_<grade>
+ *   (0x4ae344) - and `a` is drawn A+, `b` A, `c` B, and so on down. */
 typedef struct {
     long  score;
     int   rate10;                   /* g_1b2ebf8: rate x 10 */
@@ -1048,12 +1047,11 @@ void rank_row(const RankArt *a, const ez2_mode_ranking *mr, float x, float y, in
 void select_rank_table_draw(const char *root, const char *mode_name,
                             const char *key, float x, float y, float dx,
                             int bright);
-int run_ranking_screen(const char *root, const char *mode_name, long session_score, int frame_limit, const char *shot);
 const char *radio_family(ez2_mode m);
 void select_opts_feed(menu_scene *m, SelectState *st, const char *mode_name);
 int run_channel_select(const char *root, const char *mode_name, const ez2_stageini *courses, const ez2_course **out, SelectOpts *opts, int frame_limit, const char *shot, int auto_go);
 int run_eyecatch(const char *root, const char *mode_name, const char *channel, int stage_no, int frame_limit, const char *shot);
-int run_name_entry(const char *root, const char *mode_name, char *name_io, size_t name_n, long session_score, int frame_limit, const char *shot);
+int run_name_entry(const char *root, const char *mode_name, const char *channel, char *name_io, size_t name_n, long session_score, int frame_limit, const char *shot);
 void testmenu_draw(const ez2_menu *m, const char *hint, const char *hint2);
 void testmenu_input_page(const ez2_keyconf *kc);
 int keys_default_path(char *out, size_t n);
