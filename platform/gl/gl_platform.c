@@ -879,6 +879,7 @@ void ezPlatformShutdown(void)
 #include "../common/ezoracle.h"
 
 static int g_quit_requested;
+static int g_closed;        /* the window or the system said close: for good */
 static EzEventHook g_event_hook;
 static void       *g_event_ctx;
 static int         g_esc_quits = 1, g_f12_inspects = 1;
@@ -921,7 +922,7 @@ int ezPlatformPump(void)
             !(e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST))
             continue;
         if (e.type == SDL_EVENT_QUIT) {
-            running = 0;
+            g_closed = 1;
         } else if (e.type == SDL_EVENT_KEY_DOWN ||
                    e.type == SDL_EVENT_KEY_UP) {
             if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE && g_esc_quits)
@@ -958,7 +959,11 @@ int ezPlatformPump(void)
         ez2_input_stamp_ns(ns);
         ez2_input_settle((unsigned int)(ns / 1000000u));
     }
-    if (ez2_oracle_quit_requested())
+    /* A CLOSE ENDS EVERY SCREEN, not the one that heard it: most screens pump
+     * once more to say how they ended, and a close forgotten by then only
+     * skipped to the next. Escape is one screen's - it is the way back out of
+     * the test menu's pages and of a credit. */
+    if (g_closed || ez2_oracle_quit_requested())
         running = 0;
     if (!running)
         g_quit_requested = 1;
