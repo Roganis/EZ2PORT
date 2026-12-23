@@ -35,7 +35,7 @@ Buttons are the cabinet's - `start1 start2 fx1..fx4 service test
 p1k1..p1k5 p1pedal p2k1..p2k5 p2pedal`, plus `coin` and `tt p1|p2 UNITS
 FRAMES` for the turntables.
 
-**The recorder inside the original** (`2EZConfig-V2-master/src/2ez-dll/
+**The recorder inside the original** (`third_party/2EZConfig-V2/src/2ez-dll/
 oracle_screen.cpp`, riding the DLL the launcher already injects). It hooks,
 by address in EZ2AC FINAL EX:
 

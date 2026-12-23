@@ -1,5 +1,5 @@
 /* The port's half of the screen oracle - the recorder and script driver
- * that mirror 2EZConfig-V2-master/src/2ez-dll/oracle_screen.cpp inside the
+ * that mirror third_party/2EZConfig-V2/src/2ez-dll/oracle_screen.cpp inside the
  * original. Same script (../../ez2/oscript.h), same output files, so
  * tools/oracle/compare.py can diff a port run against an original run
  * frame by frame. Design: ../../tools/oracle/README.md.

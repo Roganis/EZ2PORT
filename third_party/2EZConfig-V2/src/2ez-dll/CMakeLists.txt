@@ -9,11 +9,11 @@ add_library(2EZ SHARED
     oracle_screen.cpp
     # EZ2DECOMP addition (2026-09-08): the screen oracle's input script, one
     # interpreter shared with the port (port/ez2/oscript.c).
-    ${CMAKE_SOURCE_DIR}/../ez2/oscript.c
+    ${CMAKE_SOURCE_DIR}/../../ez2/oscript.c
     # EZ2DECOMP addition: the oracle-trace wire format, shared VERBATIM with
     # the replay tool (port/tools/ez2trace) so the two cannot drift. This
     # vendored tree lives inside port/, so the relative path is stable.
-    ${CMAKE_SOURCE_DIR}/../ez2/trace.c
+    ${CMAKE_SOURCE_DIR}/../../ez2/trace.c
     ez2dj-io/ez2dj_io_hooks.cpp
     ez2dj-io/ez2dj_io_input.cpp
     ez2dj-io/ez2dj_io_output.cpp
@@ -38,7 +38,7 @@ add_library(2EZ SHARED
 set_target_properties(2EZ PROPERTIES PREFIX "" OUTPUT_NAME "2EZ")
 
 target_include_directories(2EZ PRIVATE
-    ${CMAKE_SOURCE_DIR}/../ez2       # EZ2DECOMP addition: trace.h
+    ${CMAKE_SOURCE_DIR}/../../ez2       # EZ2DECOMP addition: trace.h
     ${CMAKE_SOURCE_DIR}/src/common/include
     ${CMAKE_CURRENT_SOURCE_DIR}/ez2dj-io
     ${CMAKE_CURRENT_SOURCE_DIR}/ez2dancer-io

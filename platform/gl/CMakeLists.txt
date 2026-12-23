@@ -25,7 +25,7 @@ add_library(ez2platform_gl STATIC
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezperf.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezupdate.c
   # the screen oracle's input script, ONE interpreter shared with the
-  # injected 2EZ.dll (2EZConfig-V2-master/src/2ez-dll/oracle_screen.cpp)
+  # injected 2EZ.dll (third_party/2EZConfig-V2/src/2ez-dll/oracle_screen.cpp)
   ${CMAKE_CURRENT_SOURCE_DIR}/../../ez2/oscript.c
 )
 target_include_directories(ez2platform_gl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
@@ -62,5 +62,5 @@ if(WIN32)
   # Headers only - no library, since an ASIO driver is loaded by CLSID at run
   # time and there is nothing to link against.
   target_include_directories(ez2platform_gl PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../2EZConfig-V2-master/src/libs/hypersonik/asio)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/2EZConfig-V2/src/libs/hypersonik/asio)
 endif()

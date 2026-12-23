@@ -20,13 +20,13 @@ keytable-*.bin
 # files above. Generate locally; never commit one.
 *.trace
 traces/
-# SDL3's Windows development package - somebody else's binary, fetched rather
-# than committed. thirdparty/fetch.sh is the reproducible way to get it back,
-# so it is the one thing here that IS tracked. A directory pattern cannot be
-# negated from inside, hence `thirdparty/*` rather than `thirdparty/`.
-thirdparty/*
-!thirdparty/fetch.sh
-!thirdparty/fetch-ffmpeg.sh
+# What fetch.sh and fetch-ffmpeg.sh download and build in third_party/, and
+# the 2EZConfig build: other people's binaries and archives, never committed.
+/third_party/SDL3-*
+/third_party/ffmpeg-*
+/third_party/zlib-*
+/third_party/sdl-linux/
+/third_party/2EZConfig-V2/build/
 # Imported songs: bmson/ holds the BMS sources dropped in for conversion and
 # userdata/songs/ the converted output. Both are other people's charts.
 /bmson/

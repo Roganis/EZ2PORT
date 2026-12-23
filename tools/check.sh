@@ -15,18 +15,18 @@
 # than an incremental build and that is the entire point: it is what you run
 # BEFORE saying the suite passes, not what you run while iterating.
 #
-#   ./port/check.sh                 # core + whatever optional deps are present
-#   EZ2_ROOT=... EZ2_EXE=... ./port/check.sh    # also the tests that need the game
+#   ./port/tools/check.sh                 # core + whatever optional deps are present
+#   EZ2_ROOT=... EZ2_EXE=... ./port/tools/check.sh    # also the tests that need the game
 #
 # It runs the suite TWICE when the mingw-w64 cross toolchain and SDL3's Windows
 # package are present: once natively and once as Windows binaries through wine,
 # because nothing in a Linux build fails when somebody adds a POSIX call to
 # ez2core. EZ2_CHECK_WINDOWS=no turns that half off.
 #
-# Any extra arguments go to ctest, e.g. `./port/check.sh -R session`.
+# Any extra arguments go to ctest, e.g. `./port/tools/check.sh -R session`.
 set -eu
 
-here=$(cd "$(dirname "$0")" && pwd)
+here=$(cd "$(dirname "$0")/.." && pwd)
 build=${EZ2_CHECK_BUILD:-$here/build-check}
 
 rm -rf "$build"
@@ -113,7 +113,7 @@ ctest --test-dir "$build" -j"$jobs" --output-on-failure "$@" || rc=1
 #
 # Automatic when the toolchain is there and silent-but-explicit when it is
 # not, which is how this script already treats the game data. It needs
-# thirdparty/fetch.sh to have been run; port/WINDOWS.md has the whole story.
+# third_party/fetch.sh to have been run; port/WINDOWS.md has the whole story.
 #
 # The tests go through wine, and:
 #
@@ -134,8 +134,8 @@ if [ "${EZ2_CHECK_WINDOWS:-auto}" = "no" ]; then
     echo "check.sh: EZ2_CHECK_WINDOWS=no - skipping the Windows cross build"
 elif ! command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
     echo "check.sh: no mingw-w64 cross compiler - skipping the Windows build"
-elif [ ! -d "$here/thirdparty/SDL3-3.4.14/x86_64-w64-mingw32" ]; then
-    echo "check.sh: no SDL3 for Windows - run thirdparty/fetch.sh to include"
+elif [ ! -d "$here/third_party/SDL3-3.4.14/x86_64-w64-mingw32" ]; then
+    echo "check.sh: no SDL3 for Windows - run third_party/fetch.sh to include"
     echo "          the Windows cross build in this check"
 else
     echo

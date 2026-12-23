@@ -2692,7 +2692,7 @@ no_list:
      * banner, the NM/HD/SHD/EX caption strip and the four big level
      * glyphs. The port drew a line of its own font in its place. */
     /* And no key legend at the bottom either - the keys are in the readme
-     * and in ez2port.sh's header. */
+     * and in tools/ez2port.sh's header. */
 }
 
 /* Run the select screen until something is chosen. Returns 1 with `out` set,

@@ -7,10 +7,10 @@
  * With `--maxes N...` it instead prints the port's idea of ez2_score_max for
  * each count, which run.sh feeds to the oracle side as its score grid.
  */
-#include "../ez2/mixparam.h"
-#include "../ez2/rng.h"
-#include "../ez2/score.h"
-#include "../ez2/songini.h"
+#include "../../../ez2/mixparam.h"
+#include "../../../ez2/rng.h"
+#include "../../../ez2/score.h"
+#include "../../../ez2/songini.h"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -23,7 +23,7 @@
  * binary. Since **October 2025** Steinberg dual-licenses it under GPLv3
  * alongside the proprietary agreement, which is what makes this file possible;
  * we take the GPLv3 option. The SDK headers are already in this tree, vendored
- * inside 2EZConfig at `2EZConfig-V2-master/src/libs/hypersonik/asio/`, and
+ * inside 2EZConfig at `third_party/2EZConfig-V2/src/libs/hypersonik/asio/`, and
  * ../../ATTRIBUTION.md records them. Note that "ASIO" and its logo are
  * TRADEMARKS separate from that licence: under the GPLv3 route using them is
  * optional, and this port does not.

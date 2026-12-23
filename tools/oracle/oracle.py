@@ -35,7 +35,7 @@ GAME = os.environ.get("EZ2_GAME_DIR", "/path/to/Final EX")
 RUNS = os.environ.get("EZ2_ORACLE_RUNS", "/path/to/ez2oracle")
 EZ2PLAY = os.environ.get("EZ2PLAY", os.path.join(PORT, "build", "ez2play"))
 EXE = os.environ.get("EZ2_EXE", os.path.join(os.environ.get("EZ2DECOMP", os.path.join(PORT, "..", "..", "EZ2DECOMP")), "original", "EZ2AC_Unpacked.exe"))
-DLL_BUILT = os.path.join(PORT, "2EZConfig-V2-master", "build", "linux-cross", "bin", "2EZ.dll")
+DLL_BUILT = os.path.join(PORT, "third_party", "2EZConfig-V2", "build", "linux-cross", "bin", "2EZ.dll")
 
 
 def winpath(p):

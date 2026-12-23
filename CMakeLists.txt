@@ -1283,7 +1283,7 @@ ez2_core_test(test_score score_judge)
 # decomp's VC7.1 toolchain and run against the port's. Skips itself (77) when
 # that toolchain is absent, so it is safe everywhere.
 add_test(NAME score_oracle
-         COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/oracle/run.sh)
+         COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tools/oracle/score/run.sh)
 set_tests_properties(score_oracle PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 
 # The trace replay tool's self-test: synthesizes a trace from the port's own
