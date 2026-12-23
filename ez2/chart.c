@@ -156,6 +156,32 @@ void ez2_chart_free(ez2_chart *c)
     c->track_count = 0;
 }
 
+int ez2_chart_copy(const ez2_chart *c, ez2_chart *out)
+{
+    int i;
+
+    *out = *c;
+    out->track_count = 0;
+    out->tracks = (ez2_track *)calloc(c->track_count > 0 ? (size_t)c->track_count : 1,
+                                      sizeof *out->tracks);
+    if (!out->tracks)
+        return -1;
+    for (i = 0; i < c->track_count; i++) {
+        size_t n = c->tracks[i].note_count > 0 ? (size_t)c->tracks[i].note_count : 0;
+
+        out->tracks[i] = c->tracks[i];
+        out->tracks[i].notes = (ez2_note *)malloc((n ? n : 1) * sizeof(ez2_note));
+        out->track_count = i + 1;
+        if (!out->tracks[i].notes) {
+            ez2_chart_free(out);
+            return -1;
+        }
+        if (n)
+            memcpy(out->tracks[i].notes, c->tracks[i].notes, n * sizeof(ez2_note));
+    }
+    return 0;
+}
+
 int ez2_chart_parse(const unsigned char *data, size_t n, ez2_chart *out)
 {
     size_t o = HDR_SIZE;

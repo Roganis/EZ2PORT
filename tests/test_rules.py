@@ -78,6 +78,8 @@ def main():
             # one long note a second long, on key 3 - at 20 BPM, where COOL
             # is 28 frames either way, since a busy machine starts the song
             # some frames late - and a tap after it
+            # key 1, as "stray" has key 3
+            ("edge", "ez2-5k-only", [(11, i * 120, 0) for i in range(8, 120)]),
             ("long", "ez2-5k-only", [(13, 160, 80), (11, 320, 0)])):
         d = os.path.join(scratch, "src", name)
         shutil.rmtree(d, ignore_errors=True)
@@ -130,7 +132,7 @@ def main():
         check(False, "the 14-key chart imports", out[-300:])
         return 1
 
-    for name in ("aided", "hands", "long"):
+    for name in ("aided", "hands", "edge", "long"):
         out = run("import-" + name, "", ["--songs", songs, "--import", os.path.join(scratch, "src", name)])
         if "import: done" not in out:
             check(False, "the %s chart imports" % name, out[-300:])
@@ -244,6 +246,27 @@ def main():
         "p2opt-none": p2opts(""), "p2opt-blink": p2opts(tap("p2k2") * 3),
         "p2opt-4d": p2opts(two("p2k4")), "p2opt-off": p2opts(two("p2k2") * 2 + two("p2k4") * 2),
         "p2opt-bg": p2opts(tap("p2k5"))})
+    # 2P's own order: MIRROR puts key 1's notes on their key 5, 1P's stay.
+    # The key with the notes is hammered, the one without pressed three times.
+    # Both sides in one run: the FAILs are counted apart.
+    order = lambda s, *more: ("screen play\nat 560\n" + s,
+        ["--songs", songs, "--select", "--mode", "5KeyMix", "--song", "edge", "--frames", "800",
+         "--players", "2"] + list(more))
+    for name, more in (("p2", ("--p2-order", "MIRROR")), ("p1", ("--order", "MIRROR", "--p2-order", "OFF")),
+                       ("both", ("--order", "MIRROR"))):
+        k1, k2 = ("k5" if name == "both" or name == w else "k1" for w in ("p1", "p2"))
+        jobs["ord-%s-own" % name] = order(("press p1%s 2\nwait 2\npress p2%s 2\nwait 3\n" % (k1, k2)) * 20, *more)
+        k1, k2 = ("k1" if k == "k5" else "k5" for k in (k1, k2))
+        jobs["ord-%s-off" % name] = order(("press p1%s 4\nwait 15\npress p2%s 4\nwait 15\n" % (k1, k2)) * 3, *more)
+    jobs["ord-auto"] = ("", ["--songs", songs, "--select", "--mode", "5KeyMix", "--song", "edge", "--auto", "--fast",
+                             "--frames", "20000", "--players", "2", "--order", "RANDOM", "--p2-order", "SRANDOM"])
+    # page one of 2P's panel: key 2 steps the order, RANDOM SRANDOM PS MIRROR
+    p1page = lambda n: ("screen select\nat 200\ndown start2\nwait 6\n" + tap("p2k3") + "up start2\nwait 6\n" +
+                        tap("p2k2") * n + two("p2k3") + "wait 30\npress p1k1 6\nwait 60\npress p1k1 6\n"
+                        "screen play\nat 60\nquit\n",
+                        ["--select", "--mode", "5KeyMix", "--players", "2", "--order", "RANDOM", "--order-seed", "5"])
+    for n in (0, 1, 4, 5):
+        jobs["ord-row-%d" % n] = p1page(n)
     sound = [os.path.join(root, d) for d in os.listdir(root) if d.lower() == "sound"][0]
     for mode in MODES:
         chart = next(os.path.join(sound, d, f) for d in sorted(os.listdir(sound))
@@ -345,6 +368,18 @@ def main():
         t = out["p2opt-" + name]
         got = [(re.findall(r"^  %soptions: fader (.*)$" % who, t, re.M) or [None])[0] for who in ("", "2P ")]
         check(got == ["1, panel 1 - REVERSE", want], what, str(got))
+    for name, what in (("p2", "2P's MIRROR moves their notes and not 1P's"), ("p1", "2P's OFF keeps theirs under 1P's MIRROR"),
+                       ("both", "a 2P who chose nothing plays 1P's MIRROR")):
+        got = [fails("ord-%s-%s" % (name, k), side) for k in ("own", "off") for side in (1, 2)]
+        check(got == [0, 0, 3, 3], what, str(got))
+    t = out["ord-auto"]
+    m = re.search(r"P1 (\d+) / P2 (\d+)", t)
+    check(m and m.group(1) == m.group(2) and int(m.group(1)) > 0,
+          "both sides' own shuffles play every note", t[-400:])
+    for n, want in ((0, None), (1, "RANDOM -> "), (4, "MIRROR -> "), (5, "OFF")):
+        got = (re.findall(r"^order: 2P (\w+(?: -> )?)", out["ord-row-%d" % n], re.M) or [None])[0]
+        check(got == want and "order: RANDOM -> " in out["ord-row-%d" % n],
+              "2P's order row stepped %d times" % n, str(got))
     s = re.findall(r"^skin: .*$", out["p2opt-bg"], re.M)
     check(["Black_" in l for l in s] == [False, True], "2P's background row is their panel's", str(s))
     s = screens("opt-shut")

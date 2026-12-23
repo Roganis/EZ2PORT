@@ -92,6 +92,9 @@ typedef struct ez2_chart {
 /* Parse decrypted EZFF bytes. Returns 0 or a negative ez2_chart_err. */
 int  ez2_chart_parse(const unsigned char *data, size_t n, ez2_chart *out);
 void ez2_chart_free(ez2_chart *c);
+/* A deep copy, freed like a parsed one. 0, or -1 out of memory (`out` is then
+ * empty). For a second player's own note order. */
+int  ez2_chart_copy(const ez2_chart *c, ez2_chart *out);
 
 /* Bytes per note record for a given chart version.
  * 5 fixed bytes plus a per-version payload: v4 = 5, v5/v6 = 6, v7/v8 = 8. */

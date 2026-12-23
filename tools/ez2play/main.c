@@ -971,8 +971,6 @@ tables_done:
               "that names none\n"
               "                of them plays exactly as it did before "
               "they existed.\n"
-              "                The order is the exception: both sides "
-              "play 1P's.\n"
               "  --speed-index 0..20 is CV2Mix's own rung (1x, 1.5x, 2x, quarters to 6x, 10x, 99x)\n"
               "  --order OPT sets the note order: RANDOM SRANDOM PS FR "
               "MRANDOM HRANDOM MIRROR MIRROR_A KEY SP\n"
