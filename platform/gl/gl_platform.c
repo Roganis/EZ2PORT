@@ -2189,6 +2189,31 @@ EzTexture *ezTextureLoad(const char *path)
     return t;
 }
 
+/* ART THE SCREENS ASK FOR WITHOUT EXPECTING IT, so that its absence is not a
+ * line in the log for each of three hundred songs: the song wheel's small disc
+ * (a user song has none there), the label file of a bank of the port's own
+ * (after the game's 47; the label is drawn instead) and the three pictures
+ * TT_DiscCur.str names that no version of the data has. EZ2_TRACE_TEXTURES=1
+ * still says so. */
+static int art_is_optional(const char *path)
+{
+    static const char *const kAsked[] = { "system/discsmall/",
+                                          "system/songselect/tt_disccur" };
+    static const char kBank[] = "system/songselect/sortimage/category_";
+    char low[1024];
+    const char *at;
+    size_t i;
+
+    for (i = 0; path[i] && i + 1 < sizeof low; i++)
+        low[i] = path[i] == '\\' ? '/' : (char)SDL_tolower((unsigned char)path[i]);
+    low[i] = 0;
+    for (i = 0; i < SDL_arraysize(kAsked); i++)
+        if (SDL_strstr(low, kAsked[i]))
+            return 1;
+    at = SDL_strstr(low, kBank);
+    return at && SDL_atoi(at + sizeof kBank - 1) > 47;
+}
+
 static int texture_decode(const char *path, const TexEnv *env, TexData *d)
 {
     char resolved[1024];
@@ -2245,7 +2270,8 @@ static int texture_decode(const char *path, const TexEnv *env, TexData *d)
                 }
             }
         }
-        SDL_Log("ezTextureLoad: %s: cannot open", resolved);
+        if (trace_textures() || !art_is_optional(resolved))
+            SDL_Log("ezTextureLoad: %s: cannot open", resolved);
         return 0;
     }
     /* EZ2_TRACE_TEXTURES=1 lists every texture as it is loaded - what a
