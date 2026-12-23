@@ -177,6 +177,11 @@ static void test_hook(void)
           "with the quit keys off, an unconsumed Escape does not quit");
     check(!ezPlatformQuitRequested(), "nothing so far asked to quit");
 
+    ezPlatformSetQuitKeys(1, 0);
+    push_escape();
+    check(ezPlatformPump() == 0, "Escape ends the screen it was pressed on");
+    check(ezPlatformPump() == 1, "and that one only");
+
     /* the quit is never the hook's to swallow - and it is sticky, so last */
     g_seen = 0; g_consume = 1;
     memset(&q, 0, sizeof q);
@@ -184,6 +189,7 @@ static void test_hook(void)
     SDL_PushEvent(&q);
     check(ezPlatformPump() == 0 && g_seen == 1,
           "the hook sees the quit and the pump still quits");
+    check(ezPlatformPump() == 0, "and the next screen's pump does too");
     ezPlatformSetEventHook(0, 0);
     ezPlatformSetQuitKeys(1, 1);
 }

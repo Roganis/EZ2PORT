@@ -68,7 +68,9 @@ double ezDisplayRefreshHz(void);
 void ezPlatformShutdown(void);
 /* Pump the OS event queue. Returns 0 when the app has been asked to quit -
  * this replaces KEngineApp::pumpMessages @0x4011a0, which KGraphics::m405e10
- * @0x405e10 calls once per frame immediately before BeginScene. */
+ * @0x405e10 calls once per frame immediately before BeginScene.
+ * A close (the window's, or SIGTERM) is 0 from then on; ESC is 0 once, so it
+ * leaves the screen it was pressed on. */
 int  ezPlatformPump(void);
 /* Sticky: 1 once any pump has seen the quit (window closed, ESC, SIGTERM).
  * A caller that re-enters a screen after it returned - ez2play --start -

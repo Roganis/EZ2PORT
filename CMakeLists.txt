@@ -1203,6 +1203,15 @@ if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING)
     FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 endif()
 
+# A CLOSE, PLAYED: the real program asked once, on each of five screens, must
+# end there and then. Needs the game; skips without it.
+if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
+  add_test(NAME close_played
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_close.py
+                   $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_close_scratch)
+  set_tests_properties(close_played PROPERTIES TIMEOUT 200 SKIP_RETURN_CODE 77)
+endif()
+
 # THE WRONG-KEY RULE, COINS AND THE TEST MENU, PLAYED: scripted presses
 # through the real program, on a chart the test writes. Needs the game.
 if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
