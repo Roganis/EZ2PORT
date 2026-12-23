@@ -2691,7 +2691,7 @@ no_list:
      * above), which slides down from off screen carrying the gradient
      * banner, the NM/HD/SHD/EX caption strip and the four big level
      * glyphs. The port drew a line of its own font in its place. */
-    /* And no key legend at the bottom either - the keys are in README.md
+    /* And no key legend at the bottom either - the keys are in the readme
      * and in ez2port.sh's header. */
 }
 
