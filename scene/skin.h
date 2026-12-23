@@ -58,6 +58,13 @@ void ez2_skin_set_overlay(ez2_skin *s, int on);
  * whose tail is still open, which loops the LongNoteBomb on it. */
 void ez2_skin_set_long_held(ez2_skin *s, int lane, int held);
 
+/* THE AUTO ASSIST: lane `lane` is played for the player. It wears the AUTO
+ * badge (ez2_skin_draw_auto, over the notes), and its notes light only the
+ * bomb - ez2_skin_on_assist in place of ez2_skin_on_judge. */
+void ez2_skin_set_auto(ez2_skin *s, int lane);
+void ez2_skin_draw_auto(ez2_skin *s);
+void ez2_skin_on_assist(ez2_skin *s, int lane);
+
 /* EZ2CATCH's character, 1..7: `Catcher<n>\Bar<n>.str` and its two
  * fallback frames (CatchPanel::LoadPVI's tail, catchpanelgds.cpp:195,
  * `g_1b2efa0 + 1`). The load picks Catcher1; a tree without the asked-for

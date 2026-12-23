@@ -1625,6 +1625,8 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
             }
         }
         if (!g_scene_field)
+            ez2_skin_draw_auto(g_skin);
+        if (!g_scene_field)
             ez2_skin_draw_panel(g_skin);      /* catch only: over the fruit */
         if (g_catch_paddle)
             ez2_skin_draw_paddle(g_skin, g_paddle_x, g_paddle_half,
@@ -1977,6 +1979,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * after the input loop). */
     int    dial_acc[EZ2_PLAYERS] = { 0, 0 };
     int lanes[EZ2_MAX_LANES], lane_count = 0, lane_down[EZ2_MAX_LANES];
+    /* the lanes the auto assist plays, and what it has played */
+    int lane_auto[EZ2_MAX_LANES], any_auto = 0;
+    long auto_notes = 0;
     /* EZ2CATCH IS NOT A KEYS MODE. You do not press a lane; you move a
      * PADDLE across the field, and a lane the paddle covers catches whatever
      * falls down it. CatchMainGameDirector::m46d360 @0x46d360 is the whole
@@ -3431,6 +3436,23 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         sc2.hold_flags |= EZ2_HOLD_MIXSTYLE7;
     }
     memset(lane_down, 0, sizeof lane_down);
+    /* THE AUTO ASSIST (o->opts[0].auto_assist, one for the whole stage: the
+     * flags m41fb20 @0x41fb20 asks are global). It takes a lane by the keys
+     * that drive it. Full autoplay is its own thing and comes first. */
+    memset(lane_auto, 0, sizeof lane_auto);
+    if (gds_ok && !auto_play && !catch_mode && !scratch_mode)
+        for (i = 0; i < lane_count && i < EZ2_MAX_LANES; i++) {
+            int slot = duo && i >= lane_p1, at = slot ? i - lane_p1 : i;
+
+            if (at < gds.slots[slot].count &&
+                (ez2_auto_assist_key(id.mode, o->opts[0].auto_assist,
+                                     gds.slots[slot].lanes[at].key) ||
+                 ez2_auto_assist_key(id.mode, o->opts[0].auto_assist,
+                                     gds.slots[slot].lanes[at].key2))) {
+                lane_auto[i] = any_auto = 1;
+                ez2_skin_set_auto(skin_for_lane(i), track_for_lane(i));
+            }
+        }
 
     printf("%s\n  %s %s, %d lanes, %ld notes, %d backing  (%s)\n", chart_path,
            ez2_mode_name(id.mode), ez2_tier_name(id.tier), lane_count,
@@ -3998,6 +4020,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             }
             if (lane < 0 || lane >= lane_count)
                 continue;
+            /* AN ASSISTED LANE DOES NOT HEAR ITS KEYS: m41fb20 goes on to the
+             * next key without a word to the player - no sound, no beam. */
+            if (lane < EZ2_MAX_LANES && lane_auto[lane])
+                continue;
             lane_down[lane] = ev[i].down;
             /* NOTHING JUDGES AND NOTHING SOUNDS while the count runs -
              * update2 @0x4249e0 returns before any of it. Hammering the keys
@@ -4410,6 +4436,27 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             PlayNote *p = &g_notes[j];
             if (p->judged)
                 continue;
+            /* THE ASSIST PLAYS ITS NOTES FOR NOTHING. Judge::tick @0x426ab0
+             * grades them 5 at their start as it does an autoplayed note,
+             * but the commit @0x42fd90 then sounds the lane and drops the
+             * grade to 0: no score, no combo, no gauge and no miss, and a
+             * long note's instalments are never paid. They still count in
+             * the chart's total, so the rate is what the hands earned. */
+            if (any_auto && p->lane < EZ2_MAX_LANES && lane_auto[p->lane]) {
+                if (now < p->time_ms)
+                    break;                       /* sorted */
+                p->judged = 1;
+                p->tail_done = 1;
+                p->head_grade = EZ2_J_KOOL;
+                bga_notice(EZ2_J_KOOL);
+                if (!ez2_note_commits(p->kind, sc.hold_flags))
+                    continue;                    /* 7..12: not even a sound */
+                auto_notes++;
+                kez_sound(p->lane, lane_pan_pos(p->lane), p->key_index,
+                          p->velocity, p->pan, p->kind);
+                ez2_skin_on_assist(skin_for_lane(p->lane), track_for_lane(p->lane));
+                continue;
+            }
             if (auto_play || catch_mode) {
                 if (now < p->time_ms)
                     break;                       /* sorted */
@@ -4523,6 +4570,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                                   track_for_lane(p->lane), -1);
                 last_judge = "MISS";
                 last_judge_at = now;
+            } else if (any_auto && now >= p->time_ms) {
+                continue;     /* still the player's to hit; the assist's next */
             } else {
                 break;                           /* sorted */
             }
@@ -5598,6 +5647,8 @@ pass_end:
         printf("  input: %lu edges, mean %.1f ms behind the frame that "
                "judged them, worst %lu\n",
                age_n, (double)age_sum / (double)age_n, age_max);
+    if (any_auto)
+        printf("  auto assist: %ld notes played, for no score\n", auto_notes);
     if (!auto_play)
         printf("  keys: %d lanes down at once at most (%ld hold frames with "
                "the key up)\n", held_peak, hold_broken);

@@ -64,6 +64,23 @@ def main():
                    "sound_channels": [{"name": "k.wav", "notes": [
                        {"x": 2, "y": i * 120, "l": 0, "c": False} for i in range(8, 120)]}]}, f)
 
+    # the auto assist: turntable taps, a turntable hold, pedal taps, and one
+    # key note at the end - and a 14-key chart with one on each turntable
+    for name, hint, rows in (
+            ("aided", "ez2-5k", [(1, i * 240, 0) for i in range(4, 12)] + [(1, 12 * 240, 480)] +
+             [(10, i * 240 + 120, 0) for i in range(4, 10)] + [(13, 15 * 240, 0)]),
+            ("hands", "ez2-14k", [(1, i * 240, 0) for i in range(4, 12)] +
+             [(2, i * 240 + 120, 0) for i in range(4, 8)])):
+        d = os.path.join(scratch, "src", name)
+        shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(d)
+        with open(os.path.join(d, "chart.bmson"), "w") as f:
+            json.dump({"info": {"title": name.title(), "level": 1, "init_bpm": 120, "resolution": 240,
+                                "mode_hint": hint, "judge_rank": 100},
+                       "sound_channels": [{"name": "k.wav", "notes": [
+                           {"x": x, "y": y, "l": l, "c": False}
+                           for x, y, l in sorted(rows, key=lambda n: n[1])]}]}, f)
+
     def settings(name):
         return os.path.join(scratch, name, "ez2port", "settings.ini")
 
@@ -103,6 +120,12 @@ def main():
     if "import: done" not in out:
         check(False, "the 14-key chart imports", out[-300:])
         return 1
+
+    for name in ("aided", "hands"):
+        out = run("import-" + name, "", ["--songs", songs, "--import", os.path.join(scratch, "src", name)])
+        if "import: done" not in out:
+            check(False, "the %s chart imports" % name, out[-300:])
+            return 1
 
     play14 = ["--songs", songs, "--select", "--mode", "SpaceMix", "--song", "wide",
               "--frames", "800", "--speed", "300"]
@@ -145,6 +168,15 @@ def main():
             ("bass", held("start1", tap("p1pedal"))), ("treble", held("start2", tap("p2pedal"))),
             ("tens", held("start2", tap("p1k4") + tap("p2k4")))):
         jobs["14-" + name] = (p14 + script, play14)
+    aid = lambda mode, song, n, *more: ["--songs", songs, "--select", "--mode", mode, "--song", song,
+                                        "--frames", "1100", "--assist", str(n)] + list(more)
+    mash = "screen play\nat 400\n" + "press p1pedal 2\nwait 4\n" * 100
+    for n in range(4):
+        jobs["aid-%d" % n] = ("", aid("StreetMix", "aided", n))
+        jobs["aid14-%d" % n] = ("", aid("SpaceMix", "hands", n))
+    jobs["aid-mash"] = (mash, aid("StreetMix", "aided", 2))
+    jobs["own-mash"] = (mash, aid("StreetMix", "aided", 0))
+    jobs["aid-two"] = ("", aid("StreetMix", "aided", 3, "--players", "2"))
     # menus: one player, seated by START on `side`, and the OTHER side's keys
     # (a script calls the channel select "select" and the name entry "ranking")
     def menu(side, mode):
@@ -203,6 +235,24 @@ def main():
           "P1 %d P2 %d" % (fails("p2k1"), fails("p2k1", 2)))
     check(fails("p2own", 2) == 0 and fails("p2own", 1) == 0,
           "and 2P's own key is none for either side")
+
+    def aided(name):
+        """what the assist played, MISSes, score, best combo, gauge"""
+        t = out[name]
+        n = lambda pat: float((re.findall(pat, t, re.M) or ["-1"])[0])
+        return (max(0, int(n(r"^  auto assist: (\d+) notes"))), int(n(r"^  KOOL .* MISS (\d+)")),
+                int(n(r"max combo \d+, score (\d+)")), int(n(r"max combo (\d+)")), n(r"gauge ([\d.]+)"))
+    a = [aided("aid-%d" % n) for n in range(4)]
+    b = [aided("aid14-%d" % n) for n in range(4)]
+    check([x[0] for x in a] == [0, 9, 6, 15], "auto assist: the turntable, the pedal, both", str(a))
+    check([x[0] for x in b] == [0, 8, 4, 12], "auto assist, 14-key: the left, the right, both", str(b))
+    check(a[0][1] > a[1][1] > a[3][1] == 1, "an assisted note is never a MISS", str(a))
+    check(all(x[2] == 0 and x[3] == 0 for x in a + b), "and pays no score and no combo", str(a + b))
+    check(a[0][4] < a[3][4] and b[3][1] == 0, "and leaves the gauge alone", str(a + b))
+    check(aided("aid-mash") == a[2] and fails("aid-mash") == 0 and aided("own-mash")[2] > 0,
+          "an assisted pedal does not hear the player's, a plain one does",
+          "%s, plain %s" % (aided("aid-mash"), aided("own-mash")))
+    check(aided("aid-two")[0] == 30, "with two players it plays for both", str(aided("aid-two")))
 
     screens = lambda n: [l.split()[1] for l in out[n].splitlines() if l.startswith("screen: ")]
     s = screens("start")

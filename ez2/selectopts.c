@@ -121,6 +121,23 @@ int ez2_select_opt_next(ez2_mode mode, ez2_optrow row, int v)
     }
 }
 
+int ez2_auto_assist_key(ez2_mode mode, int assist, int key)
+{
+    int hands = mode == EZ2_MODE_SPACE || mode == EZ2_MODE_14RADIO;
+
+    switch (key) {
+    case 0x0f: case 0x10:                          /* g_1b2f050 */
+        return assist == 1 || assist == 3;
+    case 0x17: case 0x18:                          /* g_1b2ef80 */
+        return assist == 3 || assist == (hands ? 2 : 1);
+    case 0x11: case 0x19:                          /* g_1b2efbc */
+        return (assist == 2 && !hands) ||
+               (assist == 3 && mode != EZ2_MODE_SPACE);
+    default:
+        return 0;
+    }
+}
+
 int ez2_select_fx3_repeats(ez2_mode mode, int skin)
 {
     switch (mode) {

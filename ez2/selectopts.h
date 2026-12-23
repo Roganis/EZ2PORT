@@ -55,6 +55,15 @@ ez2_optrow ez2_select_cell_row(ez2_mode mode, int page, int cell);
  * the mode's own (ez2_order_option_next). */
 int ez2_select_opt_next(ez2_mode mode, ez2_optrow row, int value);
 
+/* THE AUTO ASSIST IN PLAY: whether a lane driven by the cabinet's key `key`
+ * (0x0f/0x10 and 0x17/0x18 the turntables, 0x11 and 0x19 the pedals) is
+ * played for the player at `assist` (g_37dcee8, 0..3). update2
+ * @0x446540:1343-1395 turns the counter into three flags, m41fb20 @0x41fb20
+ * asks them. 1 is both sides' turntable and 2 the pedals - save in SpaceMix
+ * and 14RadioMix, one player's two hands, where 1 is the left turntable and
+ * 2 the right. 3 is everything (SpaceMix leaves the pedals out). */
+int ez2_auto_assist_key(ez2_mode mode, int assist, int key);
+
 /* FX3's HOLD-REPEAT on page one (the note skin): `heldFor(8) >= 0x96 &&
  * g_37dcea4 != 7` counts f_bfdc0 toward a step every five ticks. Only nine
  * handlers carry it - 5Key, Street, 7Street, Club, Space and the four radio

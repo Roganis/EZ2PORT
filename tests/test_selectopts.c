@@ -141,6 +141,32 @@ static void test_auto(void)
           "RubyMix's one page is arrangement, auto assist, BGA");
 }
 
+/* update2 @0x446540:1343-1395, the three flags as the keys they gate. */
+static void test_assist_keys(void)
+{
+    static const struct { ez2_mode m; int v; int l, r, pedal; } k[] = {
+        { EZ2_MODE_STREET,   0, 0, 0, 0 }, { EZ2_MODE_STREET,   1, 1, 1, 0 },
+        { EZ2_MODE_STREET,   2, 0, 0, 1 }, { EZ2_MODE_STREET,   3, 1, 1, 1 },
+        { EZ2_MODE_10RADIO,  1, 1, 1, 0 }, { EZ2_MODE_10RADIO,  2, 0, 0, 1 },
+        { EZ2_MODE_SPACE,    1, 1, 0, 0 }, { EZ2_MODE_SPACE,    2, 0, 1, 0 },
+        { EZ2_MODE_SPACE,    3, 1, 1, 0 }, { EZ2_MODE_14RADIO,  1, 1, 0, 0 },
+        { EZ2_MODE_14RADIO,  2, 0, 1, 0 }, { EZ2_MODE_14RADIO,  3, 1, 1, 1 },
+    };
+    int i, key, ok = 1;
+
+    for (i = 0; i < (int)(sizeof k / sizeof k[0]); i++) {
+        for (key = 0; key < 0x1a; key++) {
+            int want = key == 0x0f || key == 0x10 ? k[i].l
+                     : key == 0x17 || key == 0x18 ? k[i].r
+                     : key == 0x11 || key == 0x19 ? k[i].pedal : 0;
+
+            ok = ok && ez2_auto_assist_key(k[i].m, k[i].v, key) == want;
+        }
+    }
+    check(ok, "the auto assist plays both turntables, the pedals, or all of "
+              "them - and in the 14-key modes the left, the right, or both");
+}
+
 static void test_fx3_hold(void)
 {
     check(ez2_select_fx3_repeats(EZ2_MODE_5KEY, 0) &&
@@ -186,6 +212,7 @@ int main(void)
     test_catch();
     test_keys_modes_unchanged();
     test_auto();
+    test_assist_keys();
     test_fx3_hold();
     test_cv2_tick();
 

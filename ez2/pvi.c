@@ -194,6 +194,21 @@ static int section_of(const char *name, int *index)
     return S_SKIP;
 }
 
+/* The sections LoadPVI @0x42d700 knows and this parser leaves alone. Any
+ * other name ends the original's load (`Unknown Section`). */
+static int original_knows(const char *name)
+{
+    static const char *const known[] = { "GroupTexture", "ComboGauge",
+        "Effector", "AudienceRating", "GoalAudienceRating", "SongSelectPane",
+        "ComboEffect", "PuzzleNote", "SpecialNote", "FastSlowTex" };
+    size_t i;
+
+    for (i = 0; i < sizeof known / sizeof known[0]; i++)
+        if (ci_eq(name, known[i]))
+            return 1;
+    return 0;
+}
+
 /* THE ORIGINAL NEVER READS A KEY'S NAME. Its section readers (the groove
  * gauge's @0x4290e0, the groove light's, the digit fonts') take the next VALUE
  * in turn, so a file that calls one something else still draws. Thirty of
@@ -433,6 +448,8 @@ int ez2_pvi_parse(const char *text, size_t n, ez2_pvi *out)
             if (sec == S_GENERAL)
                 seen_general = 1;
             mark_present(out, sec, idx);
+            if (sec == S_SKIP && !original_knows(name))
+                out->foreign_sections++;
             block[0] = 0;
             nth = 0;
             continue;

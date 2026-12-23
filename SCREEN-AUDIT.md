@@ -222,8 +222,11 @@ slide (`g_37dcf08`); after a white key it does not. The choices ride a
 `SelectOpts` into the credit. Two cells were wrong on the song select too:
 page one's last cell is the auto assist in every mode but 5KeyMix, and
 RubyMix's page is arrangement, auto assist, BGA under `EFFECTOR_CATE_x`.
-Still true of every keys mode: the BGA row and the auto assist's own effect
-in play are shown and carried, and nothing plays by them.
+The auto assist plays (2026-12-23): the lanes it names sound on time, pay
+nothing, cost nothing, ignore the player's own control and wear the AUTO
+badge (`ez2_auto_assist_key`, `ez2_skin_draw_auto`; `--assist N`). Still
+true of every keys mode: the BGA row is shown and carried, and nothing
+plays by it.
 
 Doc fix from this review: `stageini.h`'s guess that the adjacent literals
 are the `_goal`/`_grow` defaults (`8;8;9;10`, `10;17;26;35`) is proven by
