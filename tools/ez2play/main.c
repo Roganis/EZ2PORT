@@ -355,6 +355,10 @@ int ez2play_main(int argc, char **argv)
             p2_order_arg = argv[++i];
         else if (strcmp(argv[i], "--p2-black") == 0)
             p2opts.black = 1;
+        else if (strcmp(argv[i], "--p2-fader") == 0 && i + 1 < argc)
+            p2opts.fader = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--p2-panel") == 0 && i + 1 < argc)
+            p2opts.panel = atoi(argv[++i]);
         else if (strcmp(argv[i], "--p2-speed") == 0 && i + 1 < argc) {
             p2opts.speed_pct = atoi(argv[++i]);
             if (p2opts.speed_pct < 50 || p2opts.speed_pct > 999) {
@@ -959,17 +963,16 @@ tables_done:
               "                instead of the preview's x264 (tools/bm3videos.py)\n"
               "  --speed N     the dial: a percent (50..999) or a multiplier under 50\n"
               "  --p2-speed N / --p2-note-style N / --p2-order OPT / "
-              "--p2-black\n"
+              "--p2-black /\n"
+              "  --p2-fader N / --p2-panel N\n"
               "                player two's OWN set, in a two-player "
               "credit. Anything\n"
               "                not named here follows 1P, so a credit "
               "that names none\n"
               "                of them plays exactly as it did before "
               "they existed.\n"
-              "                The port draws ONE field today, so it "
-              "says which of\n"
-              "                these it cannot honour yet rather than "
-              "ignoring them.\n"
+              "                The order is the exception: both sides "
+              "play 1P's.\n"
               "  --speed-index 0..20 is CV2Mix's own rung (1x, 1.5x, 2x, quarters to 6x, 10x, 99x)\n"
               "  --order OPT sets the note order: RANDOM SRANDOM PS FR "
               "MRANDOM HRANDOM MIRROR MIRROR_A KEY SP\n"

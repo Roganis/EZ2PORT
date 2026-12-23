@@ -182,12 +182,13 @@ sprite blitter and `KGraphics` is a fixed-function multitexture D3D7 device.
 
 * **Per-player options, and two players not being faked.** Each side has its
   own set - the dial, the arrangement and its seed, the note skin, the black
-  panel (`ez2/playeropts.h`) - and player two's arrives UNSET, meaning "follow
+  panel, the fader and the panel row, REVERSE turning only their field (`ez2/playeropts.h`) - and player two's arrives UNSET, meaning "follow
   1P", so a credit where nobody opens the 2P panel behaves *exactly* as it did
   before any of this existed. That is not a convention, it is the rule the play
   loop branches on: resolve 2P against 1P, compare, and when they match take
   the single-skin single-scroll path that predates per-player options.
-  `--p2-speed`, `--p2-note-style`, `--p2-order`, `--p2-black`, or 2P's own
+  `--p2-speed`, `--p2-note-style`, `--p2-order`, `--p2-black`,
+  `--p2-fader`, `--p2-panel`, or 2P's own
   panel on the song select (their START + KEY3).
   **The port still draws ONE field**, so it says which of 2P's choices it
   cannot honour yet rather than silently playing 1P's; and the test for which

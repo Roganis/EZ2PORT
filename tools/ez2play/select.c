@@ -3798,14 +3798,18 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                         ez2_mode_from_name(mode_name),
                         (ez2_order_option)st->p2_order);
                     st->opts[1].order = st->p2_order;
-                } else
+                } else {
                     st->p2_c8 = (st->p2_c8 + 1) % 4;
+                    st->opts[1].fader = st->p2_c8;
+                }
             } else if (ch == EZ_IN_P2_KEY4) {
                 if (st->p2_opt_page == 1) {
                     st->p2_a4 = (st->p2_a4 + 1) % 12;
                     st->opts[1].note_style = st->p2_a4 % 12;
-                } else
+                } else {
                     st->p2_ee4 = (st->p2_ee4 + 1) % 4;
+                    st->opts[1].panel = st->p2_ee4;
+                }
             } else if (ch == EZ_IN_P2_KEY5) {
                 /* 2P's FX4: the BGA counter on the last page, as 1P's is. */
                 if (st->p2_opt_page == 2 ||

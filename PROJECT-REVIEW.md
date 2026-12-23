@@ -46,8 +46,7 @@ Item 1, the backup, waits for the owner's choice of a place.
   charts, at some offset within 40 ms. PROVED offline
 - Speed readout wrong at the start of radio stages: play.c:2489 reads `ini`
   before it is parsed at 2545. PROVED [x]
-- 2P's FADER and PANEL rows do nothing (select.c:3728-3739; the BGA row works
-  since 2026-12-23). READ
+- 2P's FADER, PANEL and BGA rows did nothing (select.c:3728-3739). PROVED [x]
 - g_bga_hits / g_bga_notice survive a stage (play.c:446, 608). READ
 - Equal-time events sort in arbitrary order (play.c:3089). READ
 - Notes past 32768 and scroll points past 4096 are dropped silently. READ
