@@ -5,6 +5,7 @@
  */
 #include "theme.h"
 #include "vfs.h"
+#include "thread.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +26,7 @@ static size_t trimmed(const char *s)
 
 void ez2_theme_set_root(const char *game_root)
 {
+    ez2_before_change();
     if (game_root && game_root[0])
         snprintf(g_root, sizeof g_root, "%.*s", (int)trimmed(game_root), game_root);
     else
@@ -35,6 +37,7 @@ int ez2_theme_add(const char *dir)
 {
     if (dir == 0 || dir[0] == 0 || g_count >= EZ2_THEME_MAX)
         return 0;
+    ez2_before_change();
     snprintf(g_dirs[g_count], sizeof g_dirs[0], "%.*s", (int)trimmed(dir), dir);
     g_count++;
     return 1;
@@ -42,6 +45,7 @@ int ez2_theme_add(const char *dir)
 
 void ez2_theme_clear(void)
 {
+    ez2_before_change();
     g_count = 0;
 }
 

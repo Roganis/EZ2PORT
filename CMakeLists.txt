@@ -405,6 +405,18 @@ if(SDL3_FOUND)
     PASS_REGULAR_EXPRESSION "PASSED|SKIP"
     FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 
+  # The texture prefetch: what its thread makes is what a plain load makes, and
+  # language, themes and list may change under it. No game needed.
+  add_executable(test_prefetch tests/test_prefetch.c)
+  target_link_libraries(test_prefetch PRIVATE ez2platform_gl)
+  target_compile_definitions(test_prefetch PRIVATE EZ2_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  add_test(NAME texture_prefetch COMMAND test_prefetch)
+  set_tests_properties(texture_prefetch PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy"
+    PASS_REGULAR_EXPRESSION "PASSED|SKIP"
+    FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+
   # A clip and a scene from memory draw what their files draw (P3), and a
   # real clip is the same in a target as in the window. Needs the game.
   add_executable(test_clipmem tests/test_clipmem.c)

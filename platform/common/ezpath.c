@@ -7,6 +7,7 @@
  * does, and both the SDL_Renderer and the OpenGL backends need it identically.
  */
 #include "../../ez2/theme.h"
+#include "../../ez2/thread.h"
 #include "../platform.h"
 
 #include <SDL3/SDL.h>
@@ -17,6 +18,7 @@ static const char *g_assetRoot = ".";
 
 void ezSetAssetRoot(const char *root)   /* not in the seam; bring-up helper */
 {
+    ez2_before_change();
     g_assetRoot = root ? root : ".";
 }
 

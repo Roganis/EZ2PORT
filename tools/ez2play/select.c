@@ -284,13 +284,71 @@ void strip_variant(char *sw)
         }
 }
 
+/* What the prefetch was last asked for (select_prefetch). */
+static struct { const ez2_songdb *full; int cat, count, cursor; } g_prefetch;
+
+/* The plate a user-song package carries for `key`, "" for a shipped song.
+ * REMEMBERED: the answer is a look through the packages' folder and a read of
+ * song.ini, and the prefetch below asks for the whole list. Forgotten with
+ * the select (select_free). */
+#define PLATE_MEMO 2048
+static struct { char *key, *path; } g_plate[PLATE_MEMO];
+
+static void user_plates_forget(void)
+{
+    int i;
+
+    for (i = 0; i < PLATE_MEMO; i++) {
+        free(g_plate[i].key);
+        free(g_plate[i].path);
+        g_plate[i].key = g_plate[i].path = 0;
+    }
+}
+
+static const char *user_plate(const char *key)
+{
+    char full[2048];
+    unsigned h = 2166136261u;
+    const char *c;
+    int i, k;
+
+    for (c = key; *c; c++)
+        h = (h ^ (unsigned char)*c) * 16777619u;
+    for (i = 0; i < PLATE_MEMO; i++) {
+        k = (int)((h + (unsigned)i) % PLATE_MEMO);
+        if (!g_plate[k].key)
+            break;
+        if (strcmp(g_plate[k].key, key) == 0)
+            return g_plate[k].path;
+    }
+    if (i > PLATE_MEMO / 2) {           /* as good as full: start again */
+        user_plates_forget();
+        k = (int)(h % PLATE_MEMO);
+    }
+    if (!ez2_usersongs_asset(key, "Songname", full, sizeof full))
+        full[0] = 0;
+    g_plate[k].key = strdup(key);
+    g_plate[k].path = strdup(full);
+    if (!g_plate[k].key || !g_plate[k].path) {
+        free(g_plate[k].key);
+        free(g_plate[k].path);
+        g_plate[k].key = g_plate[k].path = 0;
+        return "";
+    }
+    return g_plate[k].path;
+}
+
 static void select_title_path(const char *mode_name, const ez2_song_entry *e,
                               char *out, size_t n)
 {
     /* A user-song package carries its own plate (usersongs.h); the loader
      * takes the literal path. */
-    if (ez2_usersongs_asset(e->key, "Songname", out, n))
+    const char *own = user_plate(e->key);
+
+    if (own[0]) {
+        snprintf(out, n, "%s", own);
         return;
+    }
     if (mode_name && strncmp(mode_name, "CV2", 3) == 0) {
         char stem[160];
 
@@ -362,6 +420,8 @@ void select_free(SelectState *st)
 {
     int i;
 
+    user_plates_forget();
+    g_prefetch.full = 0;
     for (i = 0; i < SELECT_CACHE; i++)
         select_row_drop(&st->rowtex[i]);
     if (st->bigdisc) { ezTextureFree(st->bigdisc); st->bigdisc = 0; }
@@ -616,6 +676,120 @@ void select_fx_lamps(ez2_mode mode, SelectState *st)
     ez2_lights_select_fx(st->opt_page, v);
 }
 
+/* THE PAGER'S STEP - m4445c0 @0x4445c0: the bank after (dir 1) or before `v`,
+ * over the banks RubyMix and 5KeyMix lack, round the ring of `ncat`. */
+static int select_cat_step(ez2_mode pm, int v, int dir, int ncat)
+{
+    if (ncat <= 0)
+        ncat = EZ2_SONGDB_CATEGORIES;
+    if (dir > 0) {
+        /* the wrap at 0x2e - the last bank - is one further with the port's
+         * CUSTOM bank on the ring */
+        if (v >= ncat - 1)
+            return 0;
+        if ((pm == EZ2_MODE_RUBY && v >= 0x1e && v <= 0x24) ||
+            (pm == EZ2_MODE_5KEY && v >= 0x23 && v <= 0x24))
+            return 0x25;
+        return v + 1;
+    }
+    if (v <= 0)
+        return ncat - 1;
+    if (pm == EZ2_MODE_RUBY && v <= 0x25 && v >= 0x1f)
+        return 0x1e;
+    if (pm == EZ2_MODE_5KEY && v <= 0x25 && v >= 0x24)
+        return 0x23;
+    return v - 1;
+}
+
+/* THE LIST, READ AHEAD (platform.h, ezTexturePrefetch). The titles are
+ * rendered text now, a millisecond or several each, and a category switch
+ * used to show them arriving one a frame (the owner, 2026-12-23). In order:
+ * the rows round the cursor, the first rows of the categories either side,
+ * the rest of this one, then the mode's other songs. Asked again when the
+ * page changes or the cursor has gone a screenful. */
+#define PREFETCH_PATHS 600
+
+typedef struct {
+    char *buf;                          /* PREFETCH_PATHS of 512 */
+    const char *path[PREFETCH_PATHS];
+    int n;
+    const char *mode;
+} PrefetchList;
+
+static void prefetch_add(PrefetchList *l, const ez2_song_entry *e)
+{
+    char *p;
+
+    if (l->n + 2 > PREFETCH_PATHS)
+        return;
+    p = l->buf + (size_t)l->n * 512;
+    select_title_path(l->mode, e, p, 512);
+    l->path[l->n++] = p;
+    p += 512;
+    if (select_disc_path(l->mode, e, p, 512))
+        l->path[l->n++] = p;
+}
+
+/* `count` entries of a ring out from `at`, from the `from`th nearest on. */
+static void prefetch_ring(PrefetchList *l, const ez2_song_entry *e, const int *view,
+                          int count, int at, int from, int to)
+{
+    int k;
+
+    for (k = from; k < to && k < count; k++) {
+        int d = (k + 1) / 2, i = k & 1 ? at + d : at - d;
+
+        i = ((i % count) + count) % count;
+        prefetch_add(l, &e[view ? view[i] : i]);
+    }
+}
+
+void select_prefetch(const SelectState *st, const ez2_songdb *page,
+                     const ez2_songdb *full, const char *mode_name)
+{
+    PrefetchList l;
+    ez2_mode pm = ez2_mode_from_name(mode_name);
+    int *view, away, side;
+
+    if (!full || full->count <= 0 || page->count <= 0)
+        return;
+    away = st->cursor - g_prefetch.cursor;
+    if (g_prefetch.full == full && g_prefetch.cat == st->cat &&
+        g_prefetch.count == page->count && away < 12 && away > -12)
+        return;
+    g_prefetch.full = full;
+    g_prefetch.cat = st->cat;
+    g_prefetch.count = page->count;
+    g_prefetch.cursor = st->cursor;
+    l.n = 0;
+    l.mode = mode_name;
+    l.buf = (char *)malloc((size_t)PREFETCH_PATHS * 512);
+    view = (int *)malloc((size_t)full->count * sizeof *view);
+    if (l.buf && view) {
+        prefetch_ring(&l, page->entries, 0, page->count, st->cursor, 0, 32);
+        /* the four radio modes and CV2 have no pager */
+        for (side = 1; side >= -1 && pm != EZ2_MODE_CV2 &&
+             !(pm >= EZ2_MODE_5RADIO && pm <= EZ2_MODE_14RADIO); side -= 2) {
+            int n = ez2_songdb_category_view(full, select_cat_step(pm, st->cat, side, st->ncat),
+                                             view, full->count);
+
+            prefetch_ring(&l, full->entries, view, n, 0, 0, 24);
+        }
+        prefetch_ring(&l, page->entries, 0, page->count, st->cursor, 32, page->count);
+        prefetch_ring(&l, full->entries, 0, full->count, 0, 0, full->count);
+        ezTexturePrefetch(l.path, l.n);
+    }
+    free(view);
+    free(l.buf);
+}
+
+/* The select is left: the thread idles, what it made stays for the return. */
+void select_prefetch_stop(void)
+{
+    ezTexturePrefetch(0, 0);
+    g_prefetch.full = 0;
+}
+
 void select_refresh(SelectState *st, const ez2_songdb *db,
                            const char *root, const char *mode_name,
                            const ez2_select_wheel *wheel)
@@ -663,13 +837,10 @@ void select_refresh(SelectState *st, const ez2_songdb *db,
         if (k == nwant)
             select_row_drop(&st->rowtex[i]);
     }
-    /* NEAREST THE CURSOR FIRST, AND THREE ROWS A FRAME. A page fill - the
-     * screen's entry, every category switch - used to load every wanted
-     * row in one frame: two textures each, ten or more rows, sixty
-     * milliseconds with the HD pack, a hitch a player feels on every
-     * switch (the owner, 2026-09-05). The rows load over a few frames now,
-     * the ones the eye is on first; a row still to come draws its art a
-     * frame or two late on a wheel that is sliding anyway. */
+    /* NEAREST THE CURSOR FIRST. A page fill - the screen's entry, every
+     * category switch - used to load every wanted row in one frame: two
+     * textures each, ten or more rows, sixty milliseconds with the HD pack,
+     * a hitch a player feels on every switch (the owner, 2026-09-05). */
     for (i = 1; i < nwant; i++) {
         int v = want[i], j = i;
         int dv = v - st->cursor < 0 ? st->cursor - v : v - st->cursor;
@@ -686,9 +857,15 @@ void select_refresh(SelectState *st, const ez2_songdb *db,
         want[j] = v;
     }
     {
+        double t0 = ezTimeMsF();
         int loaded = 0;
 
-    /* ONE ROW A FRAME. Three a frame was fine at a millisecond a load; on
+    /* EVERY ROW THE PREFETCH HAS READY, for up to three milliseconds: only
+     * its upload is left, and a category usually comes up whole. A row still
+     * on its way is left to it - loading it here is what dropped frames.
+     *
+     * WITHOUT THE PREFETCH, ONE ROW A FRAME. Three a frame was fine at a
+     * millisecond a load; on
      * the cabinet a plate is rasterised and a disc decoded at several
      * milliseconds each inside a 16.7 ms frame that already spends four,
      * and a category change - every visible row new at once - dropped
@@ -696,21 +873,49 @@ void select_refresh(SelectState *st, const ez2_songdb *db,
      * nearest the cursor first, so the centre fills within a few frames. */
     for (k = 0; k < nwant && loaded < 1; k++) {
         SelectRowTex *r;
-        char path[512];
+        char path[512], disc[512];
+        int has_disc, ready, dready = 1;
 
         if (select_row_find(st, want[k]))
             continue;
         r = select_row_find(st, -1);
         if (r == 0)
             break;            /* unreachable: the eviction freed the room */
-        loaded++;
-        r->idx = want[k];
         select_title_path(mode_name, &db->entries[want[k]], path, sizeof path);
+        has_disc = select_disc_path(mode_name, &db->entries[want[k]], disc, sizeof disc);
+        ready = ezTextureReady(path);
+        if (has_disc)
+            dready = ezTextureReady(disc);
+        if (ready == 0 || dready == 0)
+            continue;
+        if (ready < 0 || dready < 0 || ezTimeMsF() - t0 > 3.0)
+            loaded++;         /* the last this frame */
+        r->idx = want[k];
         r->title = screen_texture_load(g_spec, path);
-        if (select_disc_path(mode_name, &db->entries[want[k]], path,
-                             sizeof path))
-            r->disc = screen_texture_load(g_spec, path);
+        if (has_disc)
+            r->disc = screen_texture_load(g_spec, disc);
     }
+    }
+
+    /* EZ2_TRACE_SCREENS: how long the list stood with a row missing */
+    {
+        static int trace = -1;
+        static double since;
+
+        if (trace < 0)
+            trace = getenv("EZ2_TRACE_SCREENS") != 0;
+        for (k = 0; trace && k < nwant; k++)
+            if (!select_row_find(st, want[k]))
+                break;
+        if (trace && k < nwant && since == 0.0) {
+            since = ezTimeMsF();
+        } else if (trace && nwant && k == nwant) {
+            if (since > 0.0 || st->rows_for != st->cat + 1)
+                printf("select: bank %d, %d rows up after %.0f ms\n", st->cat, nwant,
+                       since > 0.0 ? ezTimeMsF() - since : 0.0);
+            st->rows_for = st->cat + 1;
+            since = 0.0;
+        }
     }
 
     /* The cursor song's big disc, per tier where the tree has one. ONCE PER
@@ -3457,6 +3662,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             }
         }
 
+        select_prefetch(st, db, full, mode_name);
         select_refresh(st, db, root, mode_name, &wheel);
         /* clampCursor: m4458d0 on the wheel (not in the radio four, which
          * have no column - their charts carry no NM), m444ae0 on the
@@ -4236,29 +4442,8 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     break;
                 if (pm == EZ2_MODE_CV2)
                     break;
-                if (ev[i].channel == EZ_IN_EFFECT3) {       /* page down */
-                    /* the wrap at 0x2e - the last bank - is one further
-                     * with the port's CUSTOM bank on the ring */
-                    if (v >= (st->ncat ? st->ncat : EZ2_SONGDB_CATEGORIES) - 1)
-                        st->cat = 0;
-                    else if (pm == EZ2_MODE_RUBY && v >= 0x1e && v <= 0x24)
-                        st->cat = 0x25;
-                    else if (pm == EZ2_MODE_5KEY && v >= 0x23 && v <= 0x24)
-                        st->cat = 0x25;
-                    else
-                        st->cat = v + 1;
-                } else {                                    /* page up */
-                    if (v > 0) {
-                        if (pm == EZ2_MODE_RUBY && v <= 0x25 && v >= 0x1f)
-                            st->cat = 0x1e;
-                        else if (pm == EZ2_MODE_5KEY && v <= 0x25 && v >= 0x24)
-                            st->cat = 0x23;
-                        else
-                            st->cat = v - 1;
-                    } else {
-                        st->cat = (st->ncat ? st->ncat : EZ2_SONGDB_CATEGORIES) - 1;
-                    }
-                }
+                st->cat = select_cat_step(pm, v, ev[i].channel == EZ_IN_EFFECT3 ? 1 : -1,
+                                          st->ncat);
 
                 /* The step's aftermath, as the pager has it: reseed the
                  * page, cursor to zero, the move sound, the preview

@@ -41,6 +41,7 @@ and the cabinet's trace (the recipe at the end) is the next step.
 | S8 | 748c922 | Data-folder launch: above-normal process and game-thread priority (`EZ2_PRIORITY=normal` to undo). |
 | M1, M2 | 048fc87 | A missed lookup on Windows is one stat; song.ini parsed once until it changes; **the 512 user-song folder cap is 8192.** |
 | M3, M4 | 4523314 | The manifest watcher follows the inspector's level; native text plates rasterised once a session (48 MB cache). |
+| M4, more | 2026-12-23 | The song list's titles and small discs are read and rendered on a thread of their own, ahead of the cursor (`platform.h`, `ezTexturePrefetch`; `select.c`, `select_prefetch`), and every ready row is uploaded at once. A category switch filled in 250 ms at one row a frame; it is up at once now, on a single core too, at 60 fps. `EZ2_PREFETCH=0` is the old way; `EZ2_TRACE_SCREENS=1` prints how long each list took. |
 | text index | 558cca6 | The text manifest looked up by hash. |
 
 Not done, on purpose:

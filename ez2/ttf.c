@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE. */
 #include "ttf.h"
 #include "file.h"
+#include "thread.h"
 
 #define STB_TRUETYPE_IMPLEMENTATION
 #define STBTT_STATIC
@@ -213,41 +214,79 @@ static struct {
     char           path[1024];
     unsigned char *data;
     size_t         n;
+    int            busy;                /* renders reading it now: not to go */
+    unsigned       used;
 } g_fonts[EZ2_TTF_CACHE];
-static int g_font_count;
+static unsigned  g_font_clock;
+/* The slots are shared with the texture prefetch's thread. The lock covers
+ * the look-up and the read of a new face, never a render: a face's bytes do
+ * not change, and `busy` keeps them from being freed under one. */
+static ez2_mutex g_font_lock;
 
-static unsigned char *font_bytes(const char *path, size_t *n)
+void ez2_ttf_threads(void)
 {
-    int i;
+    if (!g_font_lock.h)
+        ez2_mutex_init(&g_font_lock);
+}
 
-    for (i = 0; i < g_font_count; i++)
-        if (strcmp(g_fonts[i].path, path) == 0) {
-            *n = g_fonts[i].n;
-            return g_fonts[i].data;
-        }
-    {
-        unsigned char *d = ez2_file_read(path, n);
+static void fonts_lock(int on)
+{
+    if (!g_font_lock.h)
+        return;
+    if (on) ez2_mutex_lock(&g_font_lock);
+    else    ez2_mutex_unlock(&g_font_lock);
+}
 
-        if (!d)
-            return 0;
-        if (g_font_count == EZ2_TTF_CACHE) {
-            free(g_fonts[0].data);
-            memmove(&g_fonts[0], &g_fonts[1], sizeof g_fonts[0] * (EZ2_TTF_CACHE - 1));
-            g_font_count--;
+/* The slot holding `path`'s bytes, marked busy until font_done; -1. */
+static int font_take(const char *path)
+{
+    int i, slot = -1;
+
+    fonts_lock(1);
+    for (i = 0; i < EZ2_TTF_CACHE; i++)
+        if (g_fonts[i].data && strcmp(g_fonts[i].path, path) == 0) {
+            slot = i;
+            break;
         }
-        snprintf(g_fonts[g_font_count].path, sizeof g_fonts[0].path, "%s", path);
-        g_fonts[g_font_count].data = d;
-        g_fonts[g_font_count].n = *n;
-        g_font_count++;
-        return d;
+    if (slot < 0) {
+        size_t n = 0;
+        unsigned char *d = ez2_file_read(path, &n);
+
+        for (i = 0; d && i < EZ2_TTF_CACHE; i++) {
+            if (!g_fonts[i].data) { slot = i; break; }
+            if (!g_fonts[i].busy &&
+                (slot < 0 || g_fonts[i].used < g_fonts[slot].used))
+                slot = i;
+        }
+        if (slot >= 0) {
+            free(g_fonts[slot].data);
+            snprintf(g_fonts[slot].path, sizeof g_fonts[slot].path, "%s", path);
+            g_fonts[slot].data = d;
+            g_fonts[slot].n = n;
+        } else {
+            free(d);
+        }
     }
+    if (slot >= 0) {
+        g_fonts[slot].busy++;
+        g_fonts[slot].used = ++g_font_clock;
+    }
+    fonts_lock(0);
+    return slot;
+}
+
+static void font_done(int slot)
+{
+    fonts_lock(1);
+    g_fonts[slot].busy--;
+    fonts_lock(0);
 }
 
 void ez2_ttf_warm(const char *font_path)
 {
     char buf[1024];
     const char *hash;
-    size_t n;
+    int slot;
 
     if (!font_path || !font_path[0])
         return;
@@ -257,24 +296,22 @@ void ez2_ttf_warm(const char *font_path)
         buf[hash - font_path] = 0;
         font_path = buf;
     }
-    (void)font_bytes(font_path, &n);
+    if ((slot = font_take(font_path)) >= 0)
+        font_done(slot);
 }
+
+static int render_face(const unsigned char *data, int index, const char *text,
+                       unsigned char *rgb, int w, int h,
+                       int right_x, int baseline_y, float cap_px, int align,
+                       int max_width);
 
 int ez2_ttf_render_box(const char *font_path, const char *text,
                        unsigned char *rgb, int w, int h,
                        int right_x, int baseline_y, float cap_px, int align,
                        int max_width)
 {
-    unsigned char *data;
-    size_t n;
-    stbtt_fontinfo font;
-    float scale, scale_x, width;
-    int x0, y0, x1, y1, prev = 0;
-    const char *s;
-    float pen;
-
     char path_buf[1024];
-    int index = 0;
+    int index = 0, slot, ok;
 
     if (!font_path || !text || !rgb || w <= 0 || h <= 0)
         return 0;
@@ -289,9 +326,25 @@ int ez2_ttf_render_box(const char *font_path, const char *text,
             font_path = path_buf;
         }
     }
-    data = font_bytes(font_path, &n);
-    if (!data)
+    if ((slot = font_take(font_path)) < 0)
         return 0;
+    ok = render_face(g_fonts[slot].data, index, text, rgb, w, h, right_x,
+                     baseline_y, cap_px, align, max_width);
+    font_done(slot);
+    return ok;
+}
+
+static int render_face(const unsigned char *data, int index, const char *text,
+                       unsigned char *rgb, int w, int h,
+                       int right_x, int baseline_y, float cap_px, int align,
+                       int max_width)
+{
+    stbtt_fontinfo font;
+    float scale, scale_x, width;
+    int x0, y0, x1, y1, prev = 0;
+    const char *s;
+    float pen;
+
     if (index < 0 || index >= stbtt_GetNumberOfFonts(data))
         index = 0;
     if (!stbtt_InitFont(&font, data, stbtt_GetFontOffsetForIndex(data, index)))

@@ -44,6 +44,8 @@
 #endif
 #include "../../ez2/dds.h"
 #include "../../ez2/textspec.h"
+#include "../../ez2/thread.h"
+#include "../../ez2/ttf.h"
 
 #include <SDL3/SDL.h>
 
@@ -867,6 +869,7 @@ void ezPlatformShutdown(void)
 {
     if (g_embed)
         return;                         /* they are the host's */
+    ezTexturePrefetchOn(0);
     if (g_ctx)    { SDL_GL_DestroyContext(g_ctx); g_ctx = 0; }
     if (g_window) { SDL_DestroyWindow(g_window);  g_window = 0; }
     SDL_Quit();
@@ -1623,18 +1626,56 @@ static int path_is_dds(const char *p)
     return n > 4 && (strcmp(p + n - 4, ".dds") == 0 || strcmp(p + n - 4, ".DDS") == 0);
 }
 
-/* A DDS pack texture straight to the GPU: every BC3 level uploaded as it
+/* A TEXTURE IN TWO HALVES. texture_decode is everything up to the pixels -
+ * the paths, the files, the decoding, a text plate's rendering - and touches
+ * no GL, no window and nothing a second thread may not read; texture_upload is
+ * the GL call. ezTextureLoad does both in a row; the prefetch (platform.h)
+ * does the first on its own thread. */
+typedef struct {
+    int out_w, canvas_w;        /* the window and canvas a text plate's scale
+                                 * comes from, taken on the main thread */
+    int prefetch;               /* on the prefetch's thread: the session's
+                                 * cache of plates is the main thread's */
+} TexEnv;
+
+typedef struct {
+    unsigned char *rgba;        /* or, with `dds.data` set, the compressed one */
+    ez2_dds        dds;
+    int            borrowed;    /* `rgba` is the plate cache's: not to free */
+    int            w, h, lw, lh, smooth;
+    char           text[160];   /* EzTexture's `text` and `file` */
+    char           file[1024];
+} TexData;
+
+static void tex_data_free(TexData *d)
+{
+    if (!d->borrowed)
+        free(d->rgba);
+    d->rgba = 0;
+    if (d->dds.data)
+        ez2_dds_free(&d->dds);
+    memset(&d->dds, 0, sizeof d->dds);
+}
+
+/* The pixels handed over: `rgba` is the TexData's from here on. */
+static int tex_data_set(TexData *d, unsigned char *rgba, int w, int h,
+                        int lw, int lh, int smooth)
+{
+    d->rgba = rgba;
+    d->w = w; d->h = h; d->lw = lw; d->lh = lh;
+    d->smooth = smooth;
+    return rgba != 0;
+}
+
+/* A DDS pack texture goes straight to the GPU: every BC3 level uploaded as it
  * is, no decode, a quarter of the bytes of raw RGBA in VRAM too. The
  * filtering and wrap are texture_from_rgba_ex's `smooth` case. */
-static EzTexture *texture_from_dds(const char *hd, int lw, int lh)
+static int dds_read(const char *hd, int lw, int lh, TexData *out)
 {
     FILE *f = fopen(hd, "rb");
     unsigned char *bytes;
     long sz;
     size_t n;
-    ez2_dds d;
-    EzTexture *t;
-    int level;
 
     if (!f)
         return 0;
@@ -1644,36 +1685,54 @@ static EzTexture *texture_from_dds(const char *hd, int lw, int lh)
     if (!bytes) { fclose(f); return 0; }
     n = fread(bytes, 1, (size_t)sz, f);
     fclose(f);
-    if (!ez2_dds_parse(bytes, n, &d)) {
+    if (!ez2_dds_parse(bytes, n, &out->dds)) {
         SDL_Log("hd pack: %s is not a BC3 .dds", hd);
         free(bytes);
         return 0;
     }
     free(bytes);
+    out->lw = lw;
+    out->lh = lh;
+    return 1;
+}
+
+static EzTexture *texture_upload(const TexData *data)
+{
+    const ez2_dds *d = &data->dds;
+    EzTexture *t;
+    int level;
+
+    if (!d->data) {
+        t = data->rgba ? texture_from_rgba_ex(data->rgba, data->w, data->h,
+                                              data->lw, data->lh, data->smooth) : 0;
+        if (t)
+            SDL_strlcpy(t->text, data->text, sizeof t->text);
+        return t;
+    }
     t = (EzTexture *)calloc(1, sizeof *t);
-    if (!t) { ez2_dds_free(&d); return 0; }
+    if (!t)
+        return 0;
     glGenTextures(1, &t->id);
     bind_tex2d(t->id);
-    for (level = 0; level < d.mips; level++) {
+    for (level = 0; level < d->mips; level++) {
         int w, h;
-        size_t off, len = ez2_dds_level(&d, level, &w, &h, &off);
+        size_t off, len = ez2_dds_level(d, level, &w, &h, &off);
         glCompressedTexImage2D(GL_TEXTURE_2D, level, 0x83F3 /* COMPRESSED_RGBA_S3TC_DXT5_EXT */,
-                               w, h, 0, (GLsizei)len, d.data + off);
+                               w, h, 0, (GLsizei)len, d->data + off);
     }
-    glTexParameteri(GL_TEXTURE_2D, 0x813D /* GL_TEXTURE_MAX_LEVEL */, d.mips - 1);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, d.mips > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, 0x813D /* GL_TEXTURE_MAX_LEVEL */, d->mips - 1);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, d->mips > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    t->tex_w = d.width;
-    t->tex_h = d.height;
-    t->w = lw > 0 ? lw : d.width;
-    t->h = lh > 0 ? lh : d.height;
+    t->tex_w = d->width;
+    t->tex_h = d->height;
+    t->w = data->lw > 0 ? data->lw : d->width;
+    t->h = data->lh > 0 ? data->lh : d->height;
     t->u0 = t->v0 = 0.0f;
     t->u1 = t->v1 = 1.0f;
     t->smooth = 1;
     t->wrap = GL_REPEAT;
-    ez2_dds_free(&d);
     return t;
 }
 
@@ -1836,33 +1895,42 @@ static void text_cache_put(const char *key, const unsigned char *rgba,
     g_tc_bytes += bytes;
 }
 
-static EzTexture *texture_over_base_render(const char *resolved, const char *rel,
-                                           const char *key);
+static int text_cache_take(const char *key, TexData *d)
+{
+    const TextCacheEntry *c = text_cache_get(key);
 
-static EzTexture *texture_over_base(const char *resolved, const char *rel)
+    if (!c)
+        return 0;
+    d->borrowed = 1;
+    return tex_data_set(d, c->rgba, c->w, c->h, c->lw, c->lh, 1);
+}
+
+static int texture_over_base_render(const char *resolved, const char *rel,
+                                    const char *key, const TexEnv *env, TexData *d);
+
+static int texture_over_base(const char *resolved, const char *rel,
+                             const TexEnv *env, TexData *d)
 {
     char key[1400];
     struct stat st;
-    const TextCacheEntry *c;
 
     if (stat(resolved, &st) != 0) {
         st.st_mtime = 0;
         st.st_size = 0;
     }
     snprintf(key, sizeof key, "b|%u|%d|%ld|%ld|%s|%s", ez2_textspec_generation(),
-             g_out_w, (long)st.st_mtime, (long)st.st_size, resolved, rel);
-    if ((c = text_cache_get(key)) != 0)
-        return texture_from_rgba_ex(c->rgba, c->w, c->h, c->lw, c->lh, 1);
-    return texture_over_base_render(resolved, rel, key);
+             env->out_w, (long)st.st_mtime, (long)st.st_size, resolved, rel);
+    if (!env->prefetch && text_cache_take(key, d))
+        return 1;
+    return texture_over_base_render(resolved, rel, key, env, d);
 }
 
-static EzTexture *texture_over_base_render(const char *resolved, const char *rel,
-                                           const char *key)
+static int texture_over_base_render(const char *resolved, const char *rel,
+                                    const char *key, const TexEnv *env, TexData *d)
 {
     ez2_image img;
     int lw, lh, have = 0;
     unsigned char *rgba;
-    EzTexture *t = 0;
 
     if (ezHdPack() && hd_pack_image(resolved, &img, &lw, &lh)) {
         have = 1;
@@ -1893,7 +1961,7 @@ static EzTexture *texture_over_base_render(const char *resolved, const char *rel
          * then scale it up so the words render sharp at the window */
         ez2_textspec_clean(rel, img.rgba, img.width, img.height, lw, lh);
         {
-            int k = g_out_w > 0 ? (g_out_w + ez_canvas_w() - 1) / ez_canvas_w() : 1;
+            int k = env->out_w > 0 ? (env->out_w + env->canvas_w - 1) / env->canvas_w : 1;
             unsigned char *big;
             /* NEVER BELOW 2. At a 640-wide output the ratio is 1 and the words
              * were rasterised at the plate's own 256x64, then drawn through
@@ -1911,12 +1979,12 @@ static EzTexture *texture_over_base_render(const char *resolved, const char *rel
     }
     rgba = ez2_textspec_render_over(rel, img.rgba, img.width, img.height, lw, lh);
     if (rgba) {
-        text_cache_put(key, rgba, img.width, img.height, lw, lh);
-        t = texture_from_rgba_ex(rgba, img.width, img.height, lw, lh, 1);
-        free(rgba);
+        if (!env->prefetch)
+            text_cache_put(key, rgba, img.width, img.height, lw, lh);
+        tex_data_set(d, rgba, img.width, img.height, lw, lh, 1);
     }
     ez2_image_free(&img);
-    return t;
+    return rgba != 0;
 }
 
 /* THE FILE THAT ANSWERED THE LAST LOAD, for the inspector's hot reload
@@ -1924,7 +1992,7 @@ static EzTexture *texture_over_base_render(const char *resolved, const char *rel
  * manifest renders and a texture built from pixels. */
 static char g_last_file[1024];
 
-static EzTexture *texture_from_hd_pack(const char *resolved)
+static int texture_from_hd_pack(const char *resolved, TexData *d)
 {
     char hd[1024];
     unsigned char *bytes, head[0x36];
@@ -1933,11 +2001,10 @@ static EzTexture *texture_from_hd_pack(const char *resolved)
     FILE *f;
     ez2_image img;
     int lw = 0, lh = 0, bpp, ver;
-    EzTexture *t;
 
     if (!ezPathHdResolve(resolved, hd, (int)sizeof hd))
         return 0;
-    SDL_strlcpy(g_last_file, hd, sizeof g_last_file);
+    SDL_strlcpy(d->file, hd, sizeof d->file);
     f = fopen(resolved, "rb");
     if (f) {
         n = fread(head, 1, sizeof head, f);
@@ -1947,7 +2014,7 @@ static EzTexture *texture_from_hd_pack(const char *resolved)
         if (lh < 0) lh = -lh;
     }
     if (path_is_dds(hd))
-        return texture_from_dds(hd, lw, lh);
+        return dds_read(hd, lw, lh, d);
     f = fopen(hd, "rb");
     if (!f)
         return 0;
@@ -1975,12 +2042,12 @@ static EzTexture *texture_from_hd_pack(const char *resolved)
      * pack, which is hand-dropped game-style art, never into the tool's. */
     if (!img.has_alpha && img.bpp < 32)
         ez2_image_punch_key(&img, 0);
-    t = texture_from_rgba_ex(img.rgba, img.width, img.height, lw, lh, 1);
-    ez2_image_free(&img);
-    return t;
+    return tex_data_set(d, img.rgba, img.width, img.height, lw, lh, 1);
 }
 
 static EzTexture *texture_load_inner(const char *path);
+static int pf_take(const char *path, EzTexture **t);
+static void pf_forget(void);
 
 /* EZ2_TRACE_TEXTURES, read once (a getenv per load and per branch of it). */
 static int trace_textures(void)
@@ -2007,6 +2074,7 @@ static int texture_reload(void *handle)
 
     if (!t || t->parent || !t->name[0])
         return 0;
+    pf_forget();                        /* a file changed under it */
     g_last_file[0] = 0;
     n = texture_load_inner(t->name);
     if (!n || n->parent) {
@@ -2042,14 +2110,15 @@ int ezTextureReloadFrom(EzTexture *t, const char *name)
 
 EzTexture *ezTextureLoad(const char *path)
 {
-    EzTexture *t;
+    EzTexture *t = 0;
     Uint64 t0 = 0;
     int trace = trace_textures();
 
     if (trace)
         t0 = SDL_GetTicksNS();
     g_last_file[0] = 0;
-    t = texture_load_inner(path);
+    if (!pf_take(path, &t))
+        t = texture_load_inner(path);
     if (t && path)
         SDL_strlcpy(t->name, path, sizeof t->name);
     if (t && !t->parent && g_last_file[0]) {
@@ -2064,13 +2133,12 @@ EzTexture *ezTextureLoad(const char *path)
     return t;
 }
 
-static EzTexture *texture_load_inner(const char *path)
+static int texture_decode(const char *path, const TexEnv *env, TexData *d)
 {
     char resolved[1024];
     unsigned char *bytes;
     size_t n = 0;
     ez2_image img;
-    EzTexture *t;
     FILE *f;
     long sz;
 
@@ -2107,8 +2175,8 @@ static EzTexture *texture_load_inner(const char *path)
             if (ez2_textspec_has(rel)) {
                 int scale = 1, tw, th, lw, lh;
                 unsigned char *rgba;
-                if (g_out_w > 0)
-                    scale = (g_out_w + ez_canvas_w() - 1) / ez_canvas_w();
+                if (env->out_w > 0)
+                    scale = (env->out_w + env->canvas_w - 1) / env->canvas_w;
                 if (scale < 1) scale = 1;
                 if (scale > 4) scale = 4;
                 rgba = ez2_textspec_render(rel, scale, &tw, &th, &lw, &lh);
@@ -2116,12 +2184,8 @@ static EzTexture *texture_load_inner(const char *path)
                     fprintf(stderr, "texture: %s\n  text: %s (no file behind it)\n",
                             rel, rgba ? "rendered" : "entry but no face");
                 if (rgba) {
-                    t = texture_from_rgba_ex(rgba, tw, th, lw, lh, 1);
-                    free(rgba);
-                    if (t) {
-                        SDL_strlcpy(t->text, rel, sizeof t->text);
-                        return t;
-                    }
+                    SDL_strlcpy(d->text, rel, sizeof d->text);
+                    return tex_data_set(d, rgba, tw, th, lw, lh, 1);
                 }
             }
         }
@@ -2142,44 +2206,38 @@ static EzTexture *texture_load_inner(const char *path)
             int scale = 1, tw, th, lw, lh;
             unsigned char *rgba;
             if (ez2_textspec_over_base(rel)) {
-                t = texture_over_base(resolved, rel);
+                int ok = texture_over_base(resolved, rel, env, d);
+
                 if (trace_textures())
-                    fprintf(stderr, "  text over base: %s\n", t ? "rendered" : "no base or face");
-                if (t) { fclose(f); return t; }
+                    fprintf(stderr, "  text over base: %s\n", ok ? "rendered" : "no base or face");
+                if (ok) { fclose(f); return 1; }
                 /* a lifted plate with no base is the game's own bitmap,
                  * never its words alone */
                 goto no_native;
             }
-            if (g_out_w > 0)
-                scale = (g_out_w + ez_canvas_w() - 1) / ez_canvas_w();
+            if (env->out_w > 0)
+                scale = (env->out_w + env->canvas_w - 1) / env->canvas_w;
             if (scale < 2) scale = 2;      /* see texture_over_base: never at 1x */
             if (scale > 4) scale = 4;
             {
                 char key[1400];
-                const TextCacheEntry *c;
 
                 snprintf(key, sizeof key, "t|%u|%d|%s", ez2_textspec_generation(),
                          scale, rel);
-                if ((c = text_cache_get(key)) != 0) {
-                    t = texture_from_rgba_ex(c->rgba, c->w, c->h, c->lw, c->lh, 1);
-                    if (t) {
-                        SDL_strlcpy(t->text, rel, sizeof t->text);
-                        fclose(f);
-                        return t;
-                    }
+                if (!env->prefetch && text_cache_take(key, d)) {
+                    SDL_strlcpy(d->text, rel, sizeof d->text);
+                    fclose(f);
+                    return 1;
                 }
                 rgba = ez2_textspec_render(rel, scale, &tw, &th, &lw, &lh);
                 if (trace_textures())
                     fprintf(stderr, "  text: %s\n", rgba ? "rendered" : "entry but no face");
                 if (rgba) {
-                    text_cache_put(key, rgba, tw, th, lw, lh);
-                    t = texture_from_rgba_ex(rgba, tw, th, lw, lh, 1);
-                    free(rgba);
-                    if (t) {
-                        SDL_strlcpy(t->text, rel, sizeof t->text);
-                        fclose(f);
-                        return t;
-                    }
+                    if (!env->prefetch)
+                        text_cache_put(key, rgba, tw, th, lw, lh);
+                    SDL_strlcpy(d->text, rel, sizeof d->text);
+                    fclose(f);
+                    return tex_data_set(d, rgba, tw, th, lw, lh, 1);
                 }
             }
         }
@@ -2197,12 +2255,9 @@ no_native:
             unsigned char *rgba = 0;
             int iw = 0, ih = 0;
             fclose(f);
-            SDL_strlcpy(g_last_file, resolved, sizeof g_last_file);
-            if (ez2_image_decode_file(resolved, &rgba, &iw, &ih) && rgba) {
-                t = texture_from_rgba(rgba, iw, ih);
-                free(rgba);
-                return t;
-            }
+            SDL_strlcpy(d->file, resolved, sizeof d->file);
+            if (ez2_image_decode_file(resolved, &rgba, &iw, &ih) && rgba)
+                return tex_data_set(d, rgba, iw, ih, iw, ih, 0);
             return 0;
         }
     }
@@ -2210,15 +2265,16 @@ no_native:
     /* the HD pack next - the game tree's file is still what decides
      * whether the texture exists and how big it is in 640-space */
     if (ezHdPack()) {
-        t = texture_from_hd_pack(resolved);
+        int ok = texture_from_hd_pack(resolved, d);
+
         if (trace_textures())
-            fprintf(stderr, "  hd pack: %s\n", t ? "used" : "no counterpart");
-        if (t) {
+            fprintf(stderr, "  hd pack: %s\n", ok ? "used" : "no counterpart");
+        if (ok) {
             fclose(f);
-            return t;
+            return 1;
         }
     }
-    SDL_strlcpy(g_last_file, resolved, sizeof g_last_file);
+    SDL_strlcpy(d->file, resolved, sizeof d->file);
     fseek(f, 0, SEEK_END);
     sz = ftell(f);
     fseek(f, 0, SEEK_SET);
@@ -2252,9 +2308,317 @@ no_native:
      * game never cuts on. */
     ez2_image_punch_key(&img, 0);
 
-    t = texture_from_rgba(img.rgba, img.width, img.height);
-    ez2_image_free(&img);
+    return tex_data_set(d, img.rgba, img.width, img.height, img.width, img.height, 0);
+}
+
+static TexEnv tex_env(int prefetch)
+{
+    TexEnv e;
+
+    e.out_w = g_out_w;
+    e.canvas_w = ez_canvas_w();
+    e.prefetch = prefetch;
+    return e;
+}
+
+static EzTexture *texture_load_inner(const char *path)
+{
+    TexEnv env = tex_env(0);
+    TexData d;
+    EzTexture *t = 0;
+
+    memset(&d, 0, sizeof d);
+    if (texture_decode(path, &env, &d))
+        t = texture_upload(&d);
+    SDL_strlcpy(g_last_file, d.file, sizeof g_last_file);
+    tex_data_free(&d);
     return t;
+}
+
+/* ---- the prefetch (platform.h) ------------------------------------------ */
+
+#define PF_MAX    1024
+#define PF_UNWANTED 0x7fffffff
+enum { PF_FREE, PF_QUEUED, PF_WORKING, PF_READY };
+
+typedef struct {
+    char    *path;
+    unsigned hash;
+    int      state;
+    int      rank;              /* its place in the list, PF_UNWANTED if none */
+    int      ok;                /* PF_READY: there are pixels; 0 = no such file */
+    int      full;              /* no room for it until the list changes */
+    TexEnv   env;
+    TexData  d;
+    size_t   bytes;
+} PfItem;
+
+/* Everything here is under `lock`; the thread decodes outside it, into a
+ * TexData of its own, and only the main thread adds, takes or drops items. */
+static struct {
+    SDL_Thread    *thread;
+    SDL_Mutex     *lock;
+    SDL_Condition *work, *idle;
+    PfItem        *it;
+    size_t         bytes;
+    int            quit, busy;
+} g_pf;
+
+static unsigned pf_hash(const char *s)
+{
+    unsigned h = 2166136261u;
+
+    while (*s)
+        h = (h ^ (unsigned char)*s++) * 16777619u;
+    return h;
+}
+
+static PfItem *pf_find(const char *path)
+{
+    unsigned h = pf_hash(path);
+    int i;
+
+    for (i = 0; i < PF_MAX; i++)
+        if (g_pf.it[i].state != PF_FREE && g_pf.it[i].hash == h &&
+            strcmp(g_pf.it[i].path, path) == 0)
+            return &g_pf.it[i];
+    return 0;
+}
+
+static void pf_drop(PfItem *p)
+{
+    g_pf.bytes -= p->bytes;
+    tex_data_free(&p->d);
+    free(p->path);
+    memset(p, 0, sizeof *p);
+}
+
+/* Room for `bytes` more at `rank`, by dropping what is wanted less. */
+static int pf_room(size_t bytes, int rank)
+{
+    while (g_pf.bytes + bytes > EZ_PREFETCH_BYTES) {
+        PfItem *last = 0;
+        int i;
+
+        for (i = 0; i < PF_MAX; i++)
+            if (g_pf.it[i].state == PF_READY && g_pf.it[i].bytes &&
+                g_pf.it[i].rank > rank && (!last || g_pf.it[i].rank > last->rank))
+                last = &g_pf.it[i];
+        if (!last)
+            return 0;
+        if (last->rank == PF_UNWANTED) {
+            pf_drop(last);
+        } else {
+            g_pf.bytes -= last->bytes;
+            tex_data_free(&last->d);
+            last->bytes = 0;
+            last->state = PF_QUEUED;
+            last->full = 1;
+        }
+    }
+    return 1;
+}
+
+static int SDLCALL pf_run(void *arg)
+{
+    (void)arg;
+    SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
+    SDL_LockMutex(g_pf.lock);
+    while (!g_pf.quit) {
+        PfItem *p = 0;
+        TexData d;
+        TexEnv env;
+        size_t bytes;
+        int i, ok;
+
+        for (i = 0; i < PF_MAX; i++)
+            if (g_pf.it[i].state == PF_QUEUED && !g_pf.it[i].full &&
+                (!p || g_pf.it[i].rank < p->rank))
+                p = &g_pf.it[i];
+        if (!p) {
+            SDL_WaitCondition(g_pf.work, g_pf.lock);
+            continue;
+        }
+        p->state = PF_WORKING;          /* it, and its path, stay put now */
+        env = p->env;
+        g_pf.busy = 1;
+        SDL_UnlockMutex(g_pf.lock);
+        memset(&d, 0, sizeof d);
+        ok = texture_decode(p->path, &env, &d);
+        bytes = !ok ? 0 : d.dds.data ? d.dds.size : (size_t)d.w * (size_t)d.h * 4;
+        SDL_LockMutex(g_pf.lock);
+        g_pf.busy = 0;
+        SDL_BroadcastCondition(g_pf.idle);
+        if (!ok)
+            tex_data_free(&d);
+        if (ok && !pf_room(bytes, p->rank)) {
+            tex_data_free(&d);
+            p->state = PF_QUEUED;
+            p->full = 1;
+        } else {
+            p->state = PF_READY;
+            p->ok = ok;
+            p->d = d;
+            p->bytes = bytes;
+            g_pf.bytes += bytes;
+        }
+    }
+    SDL_UnlockMutex(g_pf.lock);
+    return 0;
+}
+
+/* What the thread reads is about to change (ez2/thread.h), or a file did:
+ * stopped, and everything it made forgotten. */
+static void pf_forget(void)
+{
+    int i;
+
+    if (!g_pf.thread)
+        return;
+    SDL_LockMutex(g_pf.lock);
+    for (i = 0; i < PF_MAX; i++)
+        if (g_pf.it[i].state == PF_QUEUED)
+            pf_drop(&g_pf.it[i]);
+    while (g_pf.busy)
+        SDL_WaitCondition(g_pf.idle, g_pf.lock);
+    for (i = 0; i < PF_MAX; i++)
+        if (g_pf.it[i].state != PF_FREE && g_pf.it[i].state != PF_WORKING)
+            pf_drop(&g_pf.it[i]);
+    SDL_UnlockMutex(g_pf.lock);
+}
+
+void ezTexturePrefetchOn(int on)
+{
+    if (on && !g_pf.thread) {
+        ez2_ttf_threads();
+        (void)trace_textures();         /* its getenv, on this thread */
+        g_pf.quit = g_pf.busy = 0;
+        g_pf.it = (PfItem *)calloc(PF_MAX, sizeof *g_pf.it);
+        g_pf.lock = SDL_CreateMutex();
+        g_pf.work = SDL_CreateCondition();
+        g_pf.idle = SDL_CreateCondition();
+        if (g_pf.it && g_pf.lock && g_pf.work && g_pf.idle)
+            g_pf.thread = SDL_CreateThread(pf_run, "ez2prefetch", 0);
+        ez2_before_change_set(g_pf.thread ? pf_forget : 0);
+        if (g_pf.thread)
+            return;
+        on = 0;
+    } else if (!on && g_pf.thread) {
+        pf_forget();
+        SDL_LockMutex(g_pf.lock);
+        g_pf.quit = 1;
+        SDL_BroadcastCondition(g_pf.work);
+        SDL_UnlockMutex(g_pf.lock);
+        SDL_WaitThread(g_pf.thread, 0);
+        g_pf.thread = 0;
+        ez2_before_change_set(0);
+    }
+    if (!on) {
+        SDL_DestroyCondition(g_pf.work);
+        SDL_DestroyCondition(g_pf.idle);
+        SDL_DestroyMutex(g_pf.lock);
+        free(g_pf.it);
+        memset(&g_pf, 0, sizeof g_pf);
+    }
+}
+
+void ezTexturePrefetch(const char *const *paths, int n)
+{
+    TexEnv env = tex_env(1);
+    PfItem **have;
+    int i, k, spare = 0;
+
+    if (!g_pf.thread)
+        return;
+    have = n > 0 ? (PfItem **)calloc((size_t)n, sizeof *have) : 0;
+    if (!have)
+        n = 0;
+    SDL_LockMutex(g_pf.lock);
+    for (i = 0; i < PF_MAX; i++) {
+        PfItem *p = &g_pf.it[i];
+
+        p->rank = PF_UNWANTED;
+        p->full = 0;
+        /* made for another window size: made again if it is wanted */
+        if (p->state == PF_READY &&
+            (p->env.out_w != env.out_w || p->env.canvas_w != env.canvas_w))
+            pf_drop(p);
+    }
+    for (k = 0; k < n; k++) {
+        PfItem *p = have[k] = paths[k] ? pf_find(paths[k]) : 0;
+
+        if (p && p->rank == PF_UNWANTED)
+            p->rank = k;
+        if (p && p->state == PF_QUEUED)
+            p->env = env;
+    }
+    for (k = 0; k < n; k++) {
+        PfItem *p;
+
+        if (have[k] || !paths[k] || pf_find(paths[k]))
+            continue;                   /* the last: named twice */
+        while (spare < PF_MAX && g_pf.it[spare].state != PF_FREE) {
+            if (g_pf.it[spare].state != PF_WORKING &&
+                g_pf.it[spare].rank == PF_UNWANTED)
+                pf_drop(&g_pf.it[spare]);
+            else
+                spare++;
+        }
+        if (spare == PF_MAX)
+            break;
+        p = &g_pf.it[spare];
+        p->path = strdup(paths[k]);
+        if (!p->path)
+            break;
+        p->hash = pf_hash(p->path);
+        p->rank = k;
+        p->env = env;
+        p->state = PF_QUEUED;
+    }
+    for (i = 0; i < PF_MAX; i++)
+        if (g_pf.it[i].state == PF_QUEUED && g_pf.it[i].rank == PF_UNWANTED)
+            pf_drop(&g_pf.it[i]);
+    SDL_BroadcastCondition(g_pf.work);
+    SDL_UnlockMutex(g_pf.lock);
+    free(have);
+}
+
+int ezTextureReady(const char *path)
+{
+    const PfItem *p;
+    int r;
+
+    if (!g_pf.thread || !path)
+        return -1;
+    SDL_LockMutex(g_pf.lock);
+    p = pf_find(path);
+    r = !p || p->full || p->env.out_w != g_out_w || p->env.canvas_w != ez_canvas_w() ? -1
+      : p->state == PF_READY;
+    SDL_UnlockMutex(g_pf.lock);
+    return r;
+}
+
+/* The prefetched pixels for `path`, uploaded: 1 with the texture (0 for a
+ * file known to be missing) in `*t`, 0 when they are not there. They stay for
+ * the next time: a row scrolled away and back. The lock is held over the
+ * upload - the thread is decoding without it. */
+static int pf_take(const char *path, EzTexture **t)
+{
+    PfItem *p;
+    int hit = 0;
+
+    if (!g_pf.thread || !path)
+        return 0;
+    SDL_LockMutex(g_pf.lock);
+    p = pf_find(path);
+    if (p && p->state == PF_READY && p->env.out_w == g_out_w &&
+        p->env.canvas_w == ez_canvas_w()) {
+        *t = p->ok ? texture_upload(&p->d) : 0;
+        SDL_strlcpy(g_last_file, p->d.file, sizeof g_last_file);
+        hit = 1;
+    }
+    SDL_UnlockMutex(g_pf.lock);
+    return hit;
 }
 
 EzTexture *ezTextureFromPixels(const void *rgba, int w, int h)
