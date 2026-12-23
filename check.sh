@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part of the EZ2DECOMP port. See LICENSE.
 #
-# WHY THIS EXISTS, rather than the three commands in README.md: an incremental
+# WHY THIS EXISTS, rather than cmake and ctest by hand: an incremental
 # `cmake --build` can FAIL TO RECONFIGURE and leave the previous binaries in
 # place, so `ctest` then passes against a build of code that no longer
 # compiles. That happened twice here - once with a duplicate `add_test` name,

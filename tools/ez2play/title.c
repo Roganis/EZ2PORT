@@ -2088,7 +2088,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
         /* The port's key hint used to live here. It sits exactly where
            1Player.str puts PLAYER 1, and now that the screen draws its own
            prompt art the hint is the thing that does not belong. The keys
-           are in README.md and in ez2port.sh's header. */
+           are in the readme and in ez2port.sh's header. */
         /* THE FADE, AS THE ORIGINAL DRAWS IT. f95e8 starts at 10 and state
          * 0 adds 10 before the draw, so the first frame is lit at 20 (not
          * black); state 2 takes 30 a frame and floors at 1, which is what
