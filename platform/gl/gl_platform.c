@@ -777,6 +777,14 @@ void ezPlatformEmbed(EzCanvasTarget *target, EzEmbedYield yield, void *ctx)
 int  ezPlatformEmbedded(void) { return g_embed != 0; }
 void ezPlatformEmbedQuit(int on) { g_embed_quit = on; }
 
+int ezFullscreenAuto(void)
+{
+    const SDL_DisplayMode *m = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+    double aspect = m && m->h > 0 ? (double)m->w / m->h : 0.0;
+
+    return aspect > 1.2 && aspect < 1.4 ? 2 : 1;
+}
+
 int ezPlatformInit(int width, int height, int fullscreen)
 {
     if (g_embed)
@@ -788,6 +796,8 @@ int ezPlatformInit(int width, int height, int fullscreen)
         SDL_Log("ezPlatformInit: SDL_Init: %s", SDL_GetError());
         return 0;
     }
+    if (fullscreen == EZ_FULLSCREEN_AUTO)
+        fullscreen = ezFullscreenAuto();
     /* Controllers, opened here rather than left to whoever binds them: without
      * the joystick subsystem up, SDL sends no ADDED events either, so a pad
      * plugged in later would never be noticed. A machine with none is the
@@ -801,7 +811,7 @@ int ezPlatformInit(int width, int height, int fullscreen)
 
     /* EZ2_HIDDEN=1: never shown - an offline render (ez2play --bga-out
      * --fast) draws into its own target and needs no window on screen. */
-    g_window = SDL_CreateWindow("EZ2AC", width, height,
+    g_window = SDL_CreateWindow("EZ2PORT", width, height,
                                 SDL_WINDOW_OPENGL |
                                 (fullscreen ? SDL_WINDOW_FULLSCREEN : 0) |
                                 (getenv("EZ2_HIDDEN") && atoi(getenv("EZ2_HIDDEN"))

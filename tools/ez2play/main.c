@@ -649,9 +649,11 @@ int ez2play_main(int argc, char **argv)
      * arcade's game, and there exclusive fullscreen (a display mode of the
      * window's size, not the composited desktop) with HardSync "solved the
      * framerate completely" (the owner, 2026-10-03). A developer's run keeps
-     * a window; a Fullscreen line in settings.ini wins either way. */
+     * a window; a Fullscreen line in settings.ini wins either way. On a
+     * wide screen - somebody's PC, not a cabinet - it is the desktop's own
+     * mode instead, decided when the window opens (ezPlatformInit). */
     if (root && root == root_here)
-        g_cfg.fullscreen = 2;
+        g_cfg.fullscreen = EZ_FULLSCREEN_AUTO;
     if (ez2_portcfg_path(g_cfg_path, sizeof g_cfg_path))
         ez2_portcfg_load(g_cfg_path, &g_cfg);
     /* The file's own values, BEFORE the flags land on g_cfg - this copy is
@@ -1039,6 +1041,10 @@ tables_done:
         ezLogErrf("ez2play: platform init failed\n");
         return 1;
     }
+    if (g_cfg_saved.fullscreen == EZ_FULLSCREEN_AUTO)
+        g_cfg_saved.fullscreen = ezFullscreenAuto();
+    if (g_cfg.fullscreen == EZ_FULLSCREEN_AUTO)
+        g_cfg.fullscreen = ezFullscreenAuto();
     if (g_shot_draws)
         ezDrawListEnable(1);
     if (root)

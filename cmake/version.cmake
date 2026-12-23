@@ -22,7 +22,7 @@ if(GIT_EXECUTABLE)
     # THE SPLIT OFFSET. Until 2026-09-28 the port lived inside EZ2DECOMP and the
     # count was that repository's (the last cabinet build was b1588); the split
     # kept only the port's commits, so the bare count fell to ~590. 2000 keeps
-    # every build after the split above every build before it. release.sh
+    # every build after the split above every build before it. release.py
     # names the bundle with the same sum.
     math(EXPR build "${build} + 2000")
   endif()

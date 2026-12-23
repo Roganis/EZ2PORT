@@ -1,7 +1,7 @@
 # Build trees
 build/
 build-*/
-# What release.sh stages: a copy of the tree beside the binaries it built.
+# What release.py stages: a copy of the tree beside the binaries it built.
 # Committing a release folder would duplicate the whole port inside itself.
 dist/
 

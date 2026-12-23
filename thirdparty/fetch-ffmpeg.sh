@@ -1,6 +1,8 @@
 #!/bin/sh
-# A MINIMAL ffmpeg for the port's `.spv` movies and its bmson import, cross-built
-# for Windows.
+# A MINIMAL ffmpeg for the port's `.spv` movies and its bmson import, static.
+#
+#   fetch-ffmpeg.sh           cross-built for Windows, into ffmpeg-win/
+#   fetch-ffmpeg.sh linux     for the machine it runs on, into ffmpeg-linux/
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part of the EZ2DECOMP port. See ../LICENSE.
@@ -40,6 +42,10 @@ cd "$DIR"
 
 CROSS=x86_64-w64-mingw32
 PREFIX="$DIR/ffmpeg-win"
+if [ "${1:-}" = linux ]; then
+    CROSS=
+    PREFIX="$DIR/ffmpeg-linux"
+fi
 
 # The movies: ASF/WMV for the game's own .spv, and for a bmson's BGA the
 # containers and codecs the editors emit - MP4/MOV with H.264 or MPEG-4
@@ -80,7 +86,7 @@ fi
 rm -rf "$PREFIX"
 
 # A TARBALL SITTING HERE IS USED IN PLACE OF THE DOWNLOAD, and that is not a
-# convenience: release.sh puts `ffmpeg-$VER.tar.xz` in this folder when it
+# convenience: release.py puts `ffmpeg-$VER.tar.xz` in this folder when it
 # packages a binary, because LGPL-2.1 wants the library's source ACCOMPANYING
 # the executable and a relink that needs a live network is not that. Same rule
 # for zlib. Delete the tarball to go back to fetching.
@@ -95,7 +101,12 @@ if [ ! -d "zlib-$ZVER" ]; then
 fi
 ( cd "zlib-$ZVER"
   make -f win32/Makefile.gcc distclean >/dev/null 2>&1 || true
-  make -f win32/Makefile.gcc PREFIX="$CROSS-" libz.a
+  if [ -n "$CROSS" ]; then
+      make -f win32/Makefile.gcc PREFIX="$CROSS-" libz.a
+  else
+      CFLAGS="-O3 -fPIC" ./configure --static >/dev/null
+      make libz.a
+  fi
   mkdir -p "$PREFIX/include" "$PREFIX/lib"
   cp zlib.h zconf.h "$PREFIX/include/"
   cp libz.a "$PREFIX/lib/" )
@@ -111,16 +122,19 @@ if [ ! -d "ffmpeg-$VER" ]; then
 fi
 
 cd "ffmpeg-$VER"
+make distclean >/dev/null 2>&1 || true      # the other system's build
 # THE ASSEMBLY KERNELS WHEN nasm IS THERE. Without them a 256x256 frame thirty
 # times a second is still easy, but an HD pack's movie decodes on the game
 # thread (PERF-REVIEW.md P9) and the SIMD paths are several times quicker;
 # no nasm keeps the old --disable-x86asm build.
 ASM=--disable-x86asm
 command -v nasm >/dev/null 2>&1 && ASM=
+SYSTEM=
+[ -n "$CROSS" ] &&
+    SYSTEM="--target-os=mingw32 --cross-prefix=$CROSS- --enable-cross-compile"
 ./configure \
     --prefix="$PREFIX" \
-    --arch=x86_64 --target-os=mingw32 \
-    --cross-prefix="$CROSS-" --enable-cross-compile \
+    --arch=x86_64 $SYSTEM \
     $ASM --disable-autodetect \
     --disable-everything \
     --enable-demuxer="$DEMUXERS" \
@@ -138,5 +152,6 @@ make -j"$(nproc)"
 make install
 echo "$SIG" > "$PREFIX/.components"
 echo "the minimal ffmpeg is in $PREFIX"
+[ -n "$CROSS" ] || exit 0
 echo "if build-win already exists, clear its cached ffmpeg answer before rebuilding:"
 echo "  cmake -U __pkg_config_checked_FFMPEG -U 'FFMPEG_*' -U 'pkgcfg_lib_FFMPEG_*' -S . -B build-win -DCMAKE_TOOLCHAIN_FILE=\$PWD/cmake/mingw-w64.cmake"
