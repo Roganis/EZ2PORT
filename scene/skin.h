@@ -54,8 +54,9 @@ void ez2_skin_draw_panel(ez2_skin *s);
  * by ez2_skin_draw_bed). */
 void ez2_skin_set_overlay(ez2_skin *s, int on);
 
-/* EZ2CATCH: lane `lane` (the skin's track number) has a caught long fruit
- * whose tail is still open, which loops the LongNoteBomb on it. */
+/* Lane `lane` (the skin's track number) has a long note under way - held on
+ * a key, or a caught long fruit, its tail still open - which loops the
+ * LongNoteBomb on it. */
 void ez2_skin_set_long_held(ez2_skin *s, int lane, int held);
 
 /* THE AUTO ASSIST: lane `lane` is played for the player. It wears the AUTO
