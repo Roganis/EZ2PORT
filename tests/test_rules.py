@@ -234,6 +234,16 @@ def main():
         # a held pedal keeps it shut: the keys below step nothing
         "opt-pedal": options("5RadioMix", "down p1pedal\nwait 6\n" + tap("fx1") +
                              "up p1pedal\nwait 6\n" + tap("fx2") + tap("p1k4"))})
+    # 2P's own panel, START + KEY3 and KEY3 again for page two; KEY3 shuts it
+    def p2opts(keys):
+        return ("screen select\nat 200\ndown start2\nwait 6\n" + tap("p2k3") + "up start2\nwait 6\n" +
+                tap("p2k3") + keys + tap("p2k3") + "wait 30\npress p1k1 6\nwait 60\npress p1k1 6\n"
+                "screen play\nat 60\nquit\n",
+                ["--select", "--mode", "5KeyMix", "--players", "2", "--fader", "1", "--panel", "1"])
+    jobs.update({
+        "p2opt-none": p2opts(""), "p2opt-blink": p2opts(tap("p2k2") * 3),
+        "p2opt-4d": p2opts(two("p2k4")), "p2opt-off": p2opts(two("p2k2") * 2 + two("p2k4") * 2),
+        "p2opt-bg": p2opts(tap("p2k5"))})
     sound = [os.path.join(root, d) for d in os.listdir(root) if d.lower() == "sound"][0]
     for mode in MODES:
         chart = next(os.path.join(sound, d, f) for d in sorted(os.listdir(sound))
@@ -327,6 +337,16 @@ def main():
             off = "background: off (the option)" in t
             check((black, off) == (n > 0 and mode != "EZ2Catch", n == 2) and "skin: " in t,
                   "%s, background %d" % (mode, n), "black %s off %s" % (black, off))
+    for name, want, what in (
+            ("none", "1, panel 1 - REVERSE", "2P's page two untouched: they follow 1P"),
+            ("blink", "3, panel 1 - REVERSE", "2P's fader is their own"),
+            ("4d", "1, panel 2 - 4D", "2P's panel is their own"),
+            ("off", None, "2P can turn both off under a 1P who has them")):
+        t = out["p2opt-" + name]
+        got = [(re.findall(r"^  %soptions: fader (.*)$" % who, t, re.M) or [None])[0] for who in ("", "2P ")]
+        check(got == ["1, panel 1 - REVERSE", want], what, str(got))
+    s = re.findall(r"^skin: .*$", out["p2opt-bg"], re.M)
+    check(["Black_" in l for l in s] == [False, True], "2P's background row is their panel's", str(s))
     s = screens("opt-shut")
     check("channel" in s and "play" not in s, "the white key that shuts the page picks no channel", " > ".join(s))
     entered = lambda n: "".join(re.findall(r"^name entry: (.*)$", out[n], re.M)).strip()

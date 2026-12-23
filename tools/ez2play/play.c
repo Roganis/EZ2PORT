@@ -1076,34 +1076,6 @@ static int mode_is_one_player(const ez2_gds *g, int lane_count)
     return 0;
 }
 
-/* The x range one player's lanes cover, for clipping the measure line to it.
- * Returns 0 when that side owns no enabled lane, which is every unsplit run's
- * player 2 and also a mode whose second bank is empty. */
-static int lane_span(int player, float *x, float *w)
-{
-    float lo = 0.0f, hi = 0.0f;
-    int lane, any = 0;
-
-    for (lane = 0; lane < EZ2_MAX_LANES; lane++) {
-        float lx, lw;
-
-        if (g_lane_player[lane] != (unsigned char)player)
-            continue;
-        if (!ez2_skin_lane_enabled(skin_for_lane(lane), track_for_lane(lane)))
-            continue;
-        lx = ez2_skin_lane_x(skin_for_lane(lane), track_for_lane(lane));
-        lw = ez2_skin_lane_w(skin_for_lane(lane), track_for_lane(lane));
-        if (!any || lx < lo)        lo = lx;
-        if (!any || lx + lw > hi)   hi = lx + lw;
-        any = 1;
-    }
-    if (!any)
-        return 0;
-    *x = lo;
-    *w = hi - lo;
-    return 1;
-}
-
 /* THE OPTION TABLE, one per player, published at the stage's start
  * (ez2/optword.h). What the draw reads from it: the fader colours, the hold
  * debit, and - through the note rates and g_lane_rate - 4D and 5D. */
@@ -1116,8 +1088,11 @@ static int          g_cv2_scroll;
 static int          g_rung[EZ2_PLAYERS];
 /* REVERSE: the director's ctor sets g_d36cb0 and every quad on the play
  * screen mirrors vertically - except the background, whose draws save and
- * zero it (src/bgupdate.cpp). */
-static int          g_reverse;
+ * zero it (src/bgupdate.cpp). The original has one flag; here each player's
+ * own field turns by their own row, and what the two share - the count, the
+ * battle meter, the credit plate - only when both chose it. A 2P who chose
+ * nothing follows 1P, so 1P's REVERSE still turns the whole screen. */
+static int          g_reverse[EZ2_PLAYERS];
 /* The variant-trimmed song name (g_songInfoName), for 11ambit's floor. */
 static char         g_song_stem[160];
 
@@ -1462,6 +1437,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
     }
 
     if (g_skin) {
+        ezSetFlipY(g_reverse[pl]);
         /* THE GAME'S OWN FIELD: geometry, art and effects all come from the
          * skin; this function only places the notes on it. */
         float jy = ez2_skin_judge_y(g_skin);
@@ -1495,38 +1471,23 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
         /* The measure grid, under the notes (the panel draw @0x42dab0's
          * order): every boundary whose scrolled y is on the field. */
         if (g_bar_n > 0 && !g_ready_counting && !g_scene_field) {
-            /* THE GRID IS PER PLAYER ONCE THE SPEEDS DIFFER. A boundary is at
-             * a different height for each side, so one full-width line would
-             * be at the wrong height for one of them. Split, it is drawn once
-             * per side and clipped to that side's lanes; unsplit, it is the
-             * single full-width draw it has always been. */
-            int pass, passes = g_scroll_split ? EZ2_PLAYERS : 1;
+            /* THE GRID IS PER PLAYER ONCE THE SPEEDS DIFFER: a boundary is
+             * at a different height for each side. Each field is a skin of
+             * its own and draws its own lines, on its own side - and only
+             * those: it used to draw the other side's as well. */
+            const ez2_scroll *sc = &g_scroll[g_scroll_split ? pl : 0];
+            int m = bar_from(now_tick) - 1;
 
-            for (pass = 0; pass < passes; pass++) {
-                const ez2_scroll *sc = &g_scroll[pass];
-                float span_x = 0.0f, span_w = 0.0f;
-                int m = bar_from(now_tick) - 1;
+            for (; m < g_bar_n; m++) {
+                float y;
 
-                if (g_scroll_split && !lane_span(pass, &span_x, &span_w))
-                    continue;                  /* this side owns no lanes */
-
-                for (; m < g_bar_n; m++) {
-                    float y;
-
-                    if (m < 0)
-                        continue;
-                    y = ez2_scroll_y(sc, jy, (double)g_bars[m],
-                                     now_tick, 1.0f, 1.0f);
-                    if (y < top - 200.0f)
-                        break;                   /* past the top, and rising */
-                    if (y >= top && y <= jy) {
-                        if (g_scroll_split)
-                            ez2_skin_draw_measure_span(g_skin, y,
-                                                       span_x, span_w);
-                        else
-                            ez2_skin_draw_measure(g_skin, y);
-                    }
-                }
+                if (m < 0)
+                    continue;
+                y = ez2_scroll_y(sc, jy, (double)g_bars[m], now_tick, 1.0f, 1.0f);
+                if (y < top - 200.0f)
+                    break;                       /* past the top, and rising */
+                if (y >= top && y <= jy)
+                    ez2_skin_draw_measure(g_skin, y);
             }
         }
         for (i = 0; !g_scene_field && i < g_note_count; i++) {
@@ -1639,6 +1600,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
         ezPopAnchor();
     }
     }   /* one field per player */
+    ezSetFlipY(g_reverse[0] && g_reverse[1]);
 
     if (g_skin_p[0]) {
         /* THE GAME'S FIELD DRAWS NOTHING OF THE PORT'S OWN. A grade and rate
@@ -1823,7 +1785,7 @@ void reset_chart_state(void)
         g_lane_rate[i] = 1.0f;
     g_cv2_scroll = 0;
     g_rung[0] = g_rung[1] = 0;
-    g_reverse = 0;
+    g_reverse[0] = g_reverse[1] = 0;
     ezSetFlipY(0);
     ez2_tempo_free(&g_tempo);
 }
@@ -3174,8 +3136,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 : 1;
             memset(&g_ow[pl], 0, sizeof g_ow[pl]);
             rev = ez2_optwords_publish(&g_ow[pl], &sel);
-            if (pl == 0)
-                g_reverse = rev;   /* one screen, and one director's flag */
+            g_reverse[pl] = rev;
             g_rung[pl] = ez2_optwords_rung(&g_ow[pl]);
         }
         for (pl = 0; pl < (duo ? EZ2_PLAYERS : 1); pl++) {
@@ -3207,12 +3168,15 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                      ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct,
                                      ini.measure_scale));
         }
-        if (po[0].fader || po[0].panel)
-            printf("  options: fader %d, panel %d%s%s%s\n",
-                   po[0].fader, po[0].panel,
-                   g_reverse ? " - REVERSE" : "",
-                   g_ow[0].a[EZ2_OW_4D] ? " - 4D" : "",
-                   g_ow[0].a[EZ2_OW_5D] ? " - 5D" : "");
+        for (pl = 0; pl < (duo ? EZ2_PLAYERS : 1); pl++)
+            if (po[pl].fader || po[pl].panel)
+                printf("  %soptions: fader %d, panel %d%s%s%s\n",
+                       pl ? "2P " : "", po[pl].fader, po[pl].panel,
+                       g_reverse[pl] ? " - REVERSE" : "",
+                       g_ow[pl].a[EZ2_OW_4D] ? " - 4D" : "",
+                       g_ow[pl].a[EZ2_OW_5D] ? " - 5D" : "");
+        if (!duo)
+            g_reverse[1] = g_reverse[0];   /* a lone player's whole screen */
         if (g_cv2_scroll)
             printf("  scroll: CV2Mix rung %d = x%.2f (g_panelRateLadder)\n",
                    g_rung[0], (double)ez2_speed_rate(g_rung[0]));
@@ -5253,8 +5217,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         }
         /* REVERSE: everything from here to the frame's end mirrors, as
          * every quad the original draws does while g_d36cb0 is up - the
-         * background above excepted, whose draws zero it (bgupdate.cpp). */
-        ezSetFlipY(g_reverse);
+         * background above excepted, whose draws zero it (bgupdate.cpp).
+         * draw_playfield turns each field by its own player's row and leaves
+         * the flag as the shared pieces after it want it. */
         draw_playfield(lane_count, disp, now_tick, lane_down, &sc, &ini,
                        total_notes, last_judge, last_judge_at,
                        duo ? &sc2 : 0);
@@ -5308,8 +5273,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 mf = fx.frame % ez2_bga_clip_period(fx.main);
             /* It is the player's own panel, so it travels with the field. */
             ezPushAnchor(g_field_anchor);
+            ezSetFlipY(g_reverse[0]);
             ez2_bga_clip_draw_at(fx.point, fx.frame, fx.px, fx.py);
             ez2_bga_clip_draw_at(fx.main, mf, fx.x, fx.y);
+            ezSetFlipY(g_reverse[0] && g_reverse[1]);
             ezPopAnchor();
             /* IT RUNS ON THE ENTRY CLOCK, NOT THE SONG'S. The panel is the
              * director's own chart, ticked once a frame from construction,
