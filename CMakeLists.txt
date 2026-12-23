@@ -188,6 +188,12 @@ endif()
 # SDL3. Absent = the core and tools still build, which is what keeps the crypt
 # pipeline testable on a machine with no graphics.
 find_package(SDL3 QUIET)
+# release.py's Linux build: SDL's library travels beside the programs
+option(EZ2_BUNDLE_SDL "stage SDL's shared library in the drop-in folder" OFF)
+if(EZ2_BUNDLE_SDL AND NOT WIN32)
+  set(CMAKE_BUILD_WITH_INSTALL_RPATH ON)
+  set(CMAKE_INSTALL_RPATH "$ORIGIN")
+endif()
 # the scene renderer's loader threads (scene/bm3bga.c: a beatmania III
 # scene's pages decode off the game thread) are SDL's
 if(SDL3_FOUND)
@@ -312,6 +318,14 @@ function(ez2_dropin_target)
     list(APPEND copies
          COMMAND ${CMAKE_COMMAND} -E copy_if_different
                  $<TARGET_FILE:SDL3::SDL3> ${stage})
+  elseif(EZ2_BUNDLE_SDL AND TARGET SDL3::SDL3)
+    # Linux, for release.py: the library beside the program, under the name
+    # the program asks for, and found there ($ORIGIN).
+    list(APPEND copies
+         COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                 $<TARGET_FILE:SDL3::SDL3> ${stage}/$<TARGET_SONAME_FILE_NAME:SDL3::SDL3>
+         COMMAND ${CMAKE_STRIP} --strip-unneeded
+                 ${stage}/$<TARGET_SONAME_FILE_NAME:SDL3::SDL3>)
   endif()
   list(APPEND copies
        COMMAND ${CMAKE_COMMAND} -E make_directory ${stage}/fonts
@@ -357,8 +371,12 @@ function(ez2_dropin_target)
                ${CMAKE_CURRENT_SOURCE_DIR}/screens/tutorial.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/screens/play.ini
                ${stage}/screens)
+  # the notices go wherever the programs do
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/dropin-README.txt.in
-                 ${stage}/README.txt COPYONLY)
+                 ${stage}/EZ2PORT-README.txt COPYONLY)
+  configure_file(${CMAKE_CURRENT_SOURCE_DIR}/LICENSE ${stage}/licenses/LICENSE.txt COPYONLY)
+  configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/release-third-party.txt
+                 ${stage}/licenses/THIRD-PARTY.txt COPYONLY)
   add_custom_target(dropin
     COMMAND ${CMAKE_COMMAND} -E make_directory ${stage}
     ${copies}

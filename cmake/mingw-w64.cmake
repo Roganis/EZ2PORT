@@ -11,7 +11,7 @@
 # `-DCMAKE_TOOLCHAIN_FILE=port/cmake/mingw-w64.cmake` fails with "Could not
 # find toolchain file" on a fresh build directory - and then, having no
 # compiler, with three more errors that say nothing about the cause. check.sh
-# and release.sh both pass an absolute path, which is why nothing caught it.
+# and release.py both pass an absolute path, which is why nothing caught it.
 #   cmake --build port/build-win
 #
 # WHY MINGW AND NOT MSVC. The port is C99 and leans on `dirent.h` in two

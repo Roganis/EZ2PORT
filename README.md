@@ -25,6 +25,14 @@ files means that checkout, wherever yours is.
 `EZ2DECOMP/docs/PORT-ROADMAP.md` (what matters next) and
 `EZ2DECOMP/docs/PORT-WORKQUEUE.md` (what is cheapest next).
 
+## Play it
+
+Take the Windows or the Linux download from the
+[releases](https://github.com/Roganis/EZ2PORT/releases), copy what is in it
+into your own EZ2AC Final or Final EX folder - the one with `sound` and
+`system` in it - and run `ez2play`. The `EZ2PORT-README.txt` in it has the
+keys, the settings and the rest.
+
 ## Status
 
 **A chart is playable.** `ez2play` scrolls notes, fires keysounds, judges
@@ -257,12 +265,10 @@ find. `EZ2_CHECK_WINDOWS=no` turns that half off. See **port/WINDOWS.md**,
 which is the whole Windows story: how it is built, what a drop-in folder is,
 and the three-way audio switch - shared, WASAPI exclusive, ASIO.
 
-**`./port/release.sh`** is the packaged end of that: it cross-builds, stages
-the drop-in folder and writes `port/dist/ez2port-b<build>-win64.zip`, whose
-two folders are the binaries and the source they were built from. They travel
-together because the licences require it - GPL-3 for the port, LGPL-2.1 for
-the ffmpeg statically inside `ez2play.exe`, whose upstream tarball is in there
-too so the executable can be relinked.
+**`tools/release.py`** is the packaged end of that: the Windows and the Linux
+download, each copied into a game folder as it is, and the source both were
+built from. The three travel together because the licences require it - GPL-3
+for the port, LGPL-2.1 for the ffmpeg statically inside `ez2play`.
 
 **Plugins.** `--plugin CMD` runs a program of your own and writes one JSON line
 per finished stage to its stdin - see **port/PLUGINS.md**, and
@@ -372,7 +378,7 @@ comments, so they stay where they are):
     BMSTWO-EZ2.md         the BmsTWO editor's EZ2 profile, what it lacks
     PLUGINS.md            the per-stage plugin protocol
     WINDOWS.md            the Windows cross build, the drop-in folder and
-                          the release bundle (./release.sh)
+                          the release bundle (tools/release.py)
     MODDING.md            modding tools, reviewed and deferred
     GAMEPLAY-AUDIT.md     play against the decomp, mechanic by mechanic (2026-08-30)
     SCREEN-AUDIT.md       every screen against the decomp (2026-09-03)

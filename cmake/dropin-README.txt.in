@@ -1,137 +1,90 @@
-EZ2PORT - drop-in build
-=======================
+EZ2PORT
+=======
 
-EZ2PORT plays EZ2AC's charts and data. It is not EZ2AC, and it is not made by
-or connected to EZ2AC's rights holder.
-
-WHAT TO DO
-----------
-
-  1. Copy every file in this folder into your EZ2AC data folder - the one
-     with `sound` and `system` in it.
-  2. Put an UNPACKED copy of your own EZ2AC executable in that folder, if
-     there is not one there already.
-  3. Run ez2play.exe.
-
-No installation, no registry, nothing to set up. It finds the data folder,
-the executable and its own settings by looking where it is standing, and it
-prints all three when it starts:
-
-    root: C:/Games/Final EX (the folder this executable is in)
-    exe:  C:/Games/Final EX/EZ2AC_Unpacked.exe (found in the folder)
-    cfg:  C:/Games/Final EX/ez2port
+EZ2PORT plays EZ2AC's charts and data on today's Windows and Linux. It is not
+EZ2AC, and it is not made by or connected to EZ2AC's rights holder. It ships
+no game content: you need your own EZ2AC Final or Final EX folder.
 
 
-WHY AN UNPACKED EXECUTABLE
---------------------------
+INSTALL
+-------
 
-The game's file formats are encrypted with key tables that live inside the
-EZ2AC executable, and those tables are the game's data, not this project's -
-they are deliberately NOT shipped here. So the port reads them out of your
-own copy at run time.
+  1. Copy everything in this folder into your game folder - the one with
+     `sound` and `system` in it. Nothing of the game is replaced.
+  2. Run  ez2play.exe  (Windows)  or  ./ez2play  (Linux).
 
-The EZ2AC.exe as shipped is packed and its tables are not readable in place.
-Unpack it once with any PE unpacker and leave the result in the folder; the
-port tries every .exe it finds and uses whichever one the tables come out of,
-so the name does not matter.
+Your game folder must hold the game's own .exe, because the port reads the
+keys to the game's files out of it. It tries every .exe there, whatever its
+name. If it says that none of them works, yours is packed: unpack a copy with
+a PE unpacker and leave that in the folder too.
+
+Windows may say "Windows protected your PC", because the program is not
+signed: More info, then Run anyway.
+
+Linux: a 64-bit system with glibc 2.35 or newer (Ubuntu 22.04, Debian 12 and
+later) and OpenGL 3.3. If it does not start from the file manager, run
+chmod +x ez2play  once.
+
+Nothing is installed anywhere else. To UPDATE, copy the new files over the
+old ones; your settings and scores stay. To REMOVE it, delete these files and
+the `ez2port` folder.
 
 
-WHAT IS IN HERE
----------------
+KEYS
+----
 
-  ez2play.exe     the game - video backgrounds included, nothing to install
-  ez2lights.exe   find a cabinet's lamp outputs and bind them
-  ez2input.exe    find a controller's buttons and axes, and bind them
-  SDL3.dll        the one library it needs
-  text/           the port's native text: the manifest of plates it renders
-                  from a font at the window's scale, and the words by
-                  language (TEXT.md). Leave the folder beside the exe.
-  fonts/          the two faces that text uses. A Korean or Japanese
-                  strings file also wants a CJK face - drop a Noto Sans CJK
-                  .ttc in here as cjk.ttf / cjk-bold.ttf, or the Korean
-                  plates keep the game's own bitmaps.
+               player 1              player 2
+  keys 1-5     Z S X D C             M K , L .
+  turntable    left Shift, Ctrl      right Shift, Ctrl
+  pedal        Space                 right Alt
+  START        Enter                 \
+  effectors    F G H J
 
-OPTIONAL: an `hd` folder beside the exe holds an upscaled copy of the art
-(UPSCALING.md); without one the game's own textures are used. It is big -
-the whole tree is over 100 GB - so a first test does not need it.
+  F1           the operator's test menu: settings, keys, screen, sound
+  Esc          back, or leave
 
-Each tool prints its own help when run with no arguments.
+The test menu's KEY MAP changes any of them, controllers included. In that
+menu 1P START and 2P START move up and down, and F and J step a value.
 
 
 SETTINGS
 --------
 
-Everything the port remembers goes in `ez2port` inside the data folder:
+F1, then PORT SETTINGS: widescreen, fullscreen, sound output, volume and the
+language of the menus. They are kept in `ez2port/settings.ini` in your game
+folder, the keys in `ez2port/keys.ini`.
 
-  settings.ini    screen mode, widescreen, audio
-  keys.ini        the key and controller map
-  lights.ini      which physical output each lamp drives. A cabinet on the
-                  EZ2USB Arduino bridge needs none: its 24-LED output
-                  report is recognised and bound by the sketch's own table,
-                  and this file is then written for you to edit
+On a wide screen the port opens full screen in the desktop's own mode. On a
+4:3 screen, a cabinet's, it takes a display mode of its own size.
 
-That is deliberate - the game's own EZ2AC.ini lives in the data folder for
-the same reason. Copy the folder to another cabinet and it arrives with its
-bindings intact.
-
-Most of it is also reachable in the game: press TEST (or F1) for the
-operator menu, and PORT SETTINGS is the page this port adds.
+Scores go in the game's own ranking files, as the arcade's do.
 
 
-AUDIO
------
+ON A CABINET
+------------
 
-There are three paths, and the default is the safe one.
+  ez2input     finds a controller's buttons and turntables, and binds them
+  ez2lights    finds the lamp outputs, and binds them
 
-  ez2play.exe --audio-devices
+Run either in a terminal with no arguments for its help. A cabinet on the
+EZ2USB Arduino bridge needs neither for its lamps. On Windows the sound can
+go out through exclusive WASAPI or ASIO: PORT SETTINGS, SOUND.
 
-lists every playback endpoint and every ASIO driver this machine has. Then:
-
-  --audio-backend shared      the system mixer, like any other program.
-                              The default. Always works.
-  --audio-backend exclusive   the endpoint outright - no mixer, no
-                              resampler, the card at the game's own
-                              44.1 kHz. Worth a few milliseconds.
-  --audio-backend asio        an ASIO driver, if one is installed. The
-                              shortest path there is.
-
-  --audio-device DEV          which one: a number from the list above, or
-                              any part of its name ("Analog", "Focusrite").
-                              Leave it out and the backend chooses.
-
-The last two HOLD the device - nothing else on the machine can make a sound
-while the game runs. If the device is busy, or there is no ASIO driver, the
-port says so and falls back to sharing rather than refusing to start, so it
-is always safe to ask for.
-
-The same three are on the TEST MENU's PORT SETTINGS page as AUDIO, and they
-are remembered in ez2port/settings.ini.
+Both STARTs with effectors 1 and 4, held five seconds, go back to the title.
 
 
-PLUGINS
--------
+IF SOMETHING IS WRONG
+---------------------
 
-The port can run a program of your own and tell it about every finished
-stage, as one line of JSON:
-
-  ez2play.exe --plugin "python3 ez2rank.py --out ranking.json"
-
-That is the whole interface - no headers, no build step, and it does not
-have to be Python. It runs as a separate process, so a plugin that crashes
-cannot take the game down with it, and it can be under any licence.
-
-port/PLUGINS.md has the message format; port/plugins/ez2rank.py is a
-worked example that keeps a best-score table and can POST scores to a
-server.
+`ez2port/ez2play.log` says what the last run found and did. Send it with a
+report.
 
 
 LICENCE
 -------
 
-GPL-3.0-or-later. If you got this folder inside a bundle zip, the
-corresponding source is in `source/` beside it and THIRD-PARTY.txt there
-lists what else is linked in (SDL3, a static ffmpeg, the fonts). Otherwise
-it is the EZ2DECOMP repository - see LICENSE and port/WINDOWS.md.
+GPL-3.0-or-later: see the `licenses` folder, which also lists the libraries
+inside. The source of this exact build, theirs included, is the "source"
+download of the same release:
 
-It ships no game content. The charts, sounds, textures and the executable
-the key tables come from are the game's, and stay yours.
+  https://github.com/Roganis/EZ2PORT/releases

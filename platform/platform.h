@@ -50,6 +50,12 @@ typedef struct EzSound   EzSound;
 
 /* ---- lifecycle ---------------------------------------------------------- */
 int  ezPlatformInit(int width, int height, int fullscreen);
+/* `fullscreen` for a machine nobody has set up yet: a 4:3 or 5:4 screen is a
+ * cabinet's and gets 2 (a mode of the window's size), any other is somebody's
+ * PC and gets 1 (the desktop's own mode). ezFullscreenAuto says which, once
+ * the platform is up. */
+#define EZ_FULLSCREEN_AUTO 3
+int  ezFullscreenAuto(void);
 /* The swap interval: 1 waits for the screen's refresh (one whole frame per
  * refresh, no tearing - the cabinet's CRT wants exactly that), 0 does not.
  * ezVsyncActive says what is in force, which the frame pacer reads: under
