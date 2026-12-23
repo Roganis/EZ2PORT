@@ -15,11 +15,9 @@
  * a margin, and the loop goes round again - pump, judge, sound, redraw,
  * ~1.3 ms - so a press is heard within a loop period. Just before the
  * predicted vblank the swap is made and blocks for the margin only. The
- * prediction is the interval between the swaps that blocked, taken as the
- * smallest recent one: a swap that was called too late returns a whole
- * refresh later and would only overestimate, and overestimating is the
- * direction that misses frames. A miss costs one refresh and re-syncs on the
- * next return; nothing is ever shown torn.
+ * prediction is one period of the display mode after the last swap that
+ * blocked (ezlate.c says why it is never measured). A miss costs one refresh
+ * and re-syncs on the next return; nothing is ever shown torn.
  *
  * Only the play loop turns this on. The menus pace themselves to 60 with a
  * sleep and present once per pass, and a skipped present there would be a
@@ -39,10 +37,13 @@ int  ez2_late_gate(uint64_t now_ns);
 void ez2_late_returned(uint64_t ret_ns);
 /* The swap called at `call_ns` returned at `ret_ns` - the pair says whether
  * it BLOCKED (returned on a vblank) or was queued, which is what the
- * refresh estimate must know. Prefer this form. */
+ * picture's grid must know. Prefer this form. */
 void ez2_late_swapped(uint64_t call_ns, uint64_t ret_ns);
 /* For the frame trace: presents made and skipped since the last call. */
 void ez2_late_stats(unsigned *presented, unsigned *skipped, unsigned *missed);
 int  ez2_late_on(void);
+/* Of the song playing or just played: the refresh its swaps came back at (0
+ * when none blocked) and how many in a hundred blocked. For the log. */
+void ez2_late_screen(double *hz, int *blocked_pct);
 
 #endif

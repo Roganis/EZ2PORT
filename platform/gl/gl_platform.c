@@ -1174,6 +1174,18 @@ double ezDisplayRefreshHz(void)
     return (double)m->refresh_rate;
 }
 
+void ezPresentNote(char *buf, int cap)
+{
+    double hz = 0.0;
+    int pct = 0;
+    int full = g_window && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN);
+
+    ez2_late_screen(&hz, &pct);
+    SDL_snprintf(buf, (size_t)cap, "%s, %.2f Hz reported, %.2f measured, %d%% of swaps waited",
+                 !full ? "window" : SDL_GetWindowFullscreenMode(g_window) ? "exclusive" : "borderless",
+                 ezDisplayRefreshHz(), hz, pct);
+}
+
 static void ez_drawlist_begin(void);
 
 void ezBeginFrame(void)

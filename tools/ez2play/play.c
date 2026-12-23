@@ -2091,6 +2091,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * this iteration crossed: 0 on most, 1 now and then, never more than a
      * second's worth after a stall. */
     int tick = 0, tick_prev = 0, dticks = 0;
+    int ease_prev = 0, ease_ticks = 0;  /* the same, on the picture's clock */
     /* THE FIRST NOTE NOT YET JUDGED: everything before it is judged, so the
      * scans that skip judged notes start here, not at the chart's first
      * note on every pass (PERF-REVIEW.md S2). Only ever moves forward. */
@@ -4961,6 +4962,15 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         if (dticks > 60)
             dticks = 60;
         tick_prev = tick;
+        /* the scroll's ease is the picture's: `now` is read at an uneven
+         * point of the frame, so its ticks come 0, 2, 1 where the screen
+         * moved one refresh each time. Same clock as `now` when faithful. */
+        ease_ticks = (int)(disp * 60.0 / 1000.0) - ease_prev;
+        ease_prev += ease_ticks;
+        if (ease_ticks < 0)
+            ease_ticks = 0;
+        if (ease_ticks > 60)
+            ease_ticks = 60;
 
         /* THE GAUGE OVER, before the end-of-song gate: a stage that dies
          * does not reach its last note.
@@ -5258,7 +5268,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             {
                 int k;
 
-                for (k = 0; k < dticks; k++) {
+                for (k = 0; k < ease_ticks; k++) {
                     if (g_scroll_split)
                         ez2_scroll_tick(&g_scroll[1],
                                         ez2_scroll_target(live_pct2,
@@ -5605,9 +5615,10 @@ pass_end:
      * were, the picture clock's evenness, and the sync in force. */
     if (song_acc && song_frames.n > 0) {
         const char *base = strrchr(chart_path, '/');
-        char worst[160];
+        char worst[160], screen[160];
         int k, o = 0;
 
+        ezPresentNote(screen, sizeof screen);
         worst[0] = 0;
         for (k = 0; k < song_frames.ntop && song_frames.top_ms[k] > song_frames.expect_ms * 1.5; k++) {
             double at = song_frames.top_at[k] / 1000.0;
@@ -5617,13 +5628,13 @@ pass_end:
                           (int)(at / 60.0), fmod(at > 0.0 ? at : 0.0, 60.0));
         }
         ezLogf("song: %s - %d frames, %.1f fps, %d hitch%s%s; clock steps %.2f ms, "
-               "spread %.2f, worst %.2f; vsync %s, hard sync %s\n",
+               "spread %.2f, worst %.2f; vsync %s, hard sync %s; %s\n",
                base ? base + 1 : chart_path, song_frames.n,
                1000.0 / ez2_frame_acc_mean(&song_frames), song_frames.hitches,
                song_frames.hitches == 1 ? "" : "es", worst,
                ez2_frame_acc_mean(&song_clock), ez2_frame_acc_spread(&song_clock),
                song_clock.worst_ms, ezVsyncActive() ? "on" : "off",
-               g_cfg.hard_sync ? "on" : "off");
+               g_cfg.hard_sync ? "on" : "off", screen);
     }
 
     /* The stage is over: setFlags(0) and the three unroutes, which is what

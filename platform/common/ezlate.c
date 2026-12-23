@@ -36,6 +36,18 @@
  * TOP of a pass whether a drawing pass started now would reach the gate,
  * from a running estimate of how long a drawing pass takes; the passes in
  * between only pump, judge and sound. A pass that drew is presented. */
+/*
+ * WHEN TO PRESENT AND WHAT TIME THE PICTURE SHOWS ARE TWO QUESTIONS
+ * (2026-12-23). The timeline above is re-based on every blocking return,
+ * raw, and the picture used to be drawn for it: a thread the system woke
+ * 0.5 ms late drew the next frame 0.5 ms late too, on a screen that moved
+ * exactly one refresh. At the cabinet's wake jitter one step in fourteen
+ * was off by more than half a millisecond, a pixel row at 4x - "quite
+ * close, but not perfect". The picture now reads THE GRID: the vblanks
+ * themselves, a phase and a period filtered from the same returns. It
+ * answers ezPresentEtaMs only. Nothing that decides when to present or
+ * what was missed may read it - that is how the three estimators above
+ * collapsed the frame rate, and this one cannot. */
 #include "ezlate.h"
 #include "../platform.h"
 
@@ -57,6 +69,64 @@ static uint64_t g_draw_est = 2000000ull;   /* a drawing pass's length, ns (EMA) 
 
 #define SWAP_BLOCKED_NS 2000000ull
 
+/* THE GRID (see the top): ns, relative to nothing but SDL_GetTicksNS. */
+static int      g_grid_on;        /* a swap has blocked, and still does */
+static uint64_t g_grid_v;         /* a vblank, filtered */
+static double   g_grid_per;       /* the refresh, filtered from the mode's */
+static int      g_grid_off;       /* returns in a row that did not fit it */
+static int      g_grid_idle;      /* swaps in a row that did not block */
+static uint64_t g_lead;           /* the margin as asked: the picture's fixed
+                                   * trim, where g_margin widens on a miss */
+static unsigned g_swaps, g_blocked;   /* since the late present came on */
+static double   g_grid_hz;        /* the last grid's rate, for the log */
+
+static void grid_reset(void)
+{
+    g_grid_on = g_grid_off = g_grid_idle = 0;
+}
+
+static void grid_feed(uint64_t ret, uint64_t per)
+{
+    double err, k;
+
+    g_grid_idle = 0;
+    if (!g_grid_on) {
+        g_grid_on = 1;
+        g_grid_off = 0;
+        g_grid_v = ret;
+        g_grid_per = (double)per;
+        return;
+    }
+    if (ret <= g_grid_v)
+        return;
+    k = (double)(uint64_t)((double)(ret - g_grid_v) / g_grid_per + 0.5);
+    if (k < 1.0)
+        k = 1.0;
+    err = (double)(ret - g_grid_v) - k * g_grid_per;
+    if (err > 0.35 * (double)per || err < -0.35 * (double)per) {
+        /* a stall, not a vblank: the grid keeps its beat. Three in a row
+         * and the screen's own phase has moved (a mode set, a sleep). */
+        if (++g_grid_off >= 3) {
+            g_grid_off = 0;
+            g_grid_v = ret;
+            g_grid_per = (double)per;
+        }
+        return;
+    }
+    g_grid_off = 0;
+    /* a return is late by the wake-up, never early: one bad wake counts for
+     * half a millisecond at most */
+    if (err > 500000.0)
+        err = 500000.0;
+    g_grid_v += (uint64_t)(k * g_grid_per + 0.08 * err + 0.5);
+    g_grid_per += 0.002 * err / k;
+    /* the mode's rate is rounded (the cabinet reports 60.00 for 59.91),
+     * never wrong by more than this */
+    if (g_grid_per > (double)per * 1.005) g_grid_per = (double)per * 1.005;
+    if (g_grid_per < (double)per * 0.995) g_grid_per = (double)per * 0.995;
+    g_grid_hz = 1e9 / g_grid_per;
+}
+
 void ezSetLatePresent(int on)
 {
     g_on = on ? 1 : 0;
@@ -71,6 +141,12 @@ void ezSetLatePresent(int on)
         if (ms < 0.5) ms = 0.5;
         if (ms > 12.0) ms = 12.0;
         g_margin = (uint64_t)(ms * 1000000.0);
+        g_lead = g_margin;
+    }
+    grid_reset();
+    if (g_on) {
+        g_swaps = g_blocked = 0;
+        g_grid_hz = 0.0;
     }
     if (!g_on) {
         g_period = 0;
@@ -184,6 +260,21 @@ double ezPresentEtaMs(void)
     if (!g_on || !ezVsyncActive() || !g_next_due || !g_period)
         return 0.0;
     now = SDL_GetTicksNS();
+    if (g_grid_on) {
+        /* the grid's vblank nearest the one this frame is aimed at. May be
+         * negative: a frame begun late still shows at that vblank, and is
+         * drawn for it. */
+        double aim = (double)(int64_t)(g_next_due + g_margin - g_grid_v);
+        double k = aim / g_grid_per, eta;
+
+        k = (double)(int64_t)(k < 0.0 ? k - 0.5 : k + 0.5);
+        eta = (double)(int64_t)(g_grid_v - now) + k * g_grid_per - (double)g_lead;
+        if (eta > 2.0 * (double)g_period)
+            eta = 2.0 * (double)g_period;
+        if (eta < -(double)g_period)
+            eta = -(double)g_period;
+        return eta / 1e6;
+    }
     if (g_next_due <= now)
         return 0.0;
     if (g_next_due - now > g_period)
@@ -200,6 +291,8 @@ void ez2_late_swapped(uint64_t call_ns, uint64_t ret_ns)
 {
     uint64_t per = g_period;
 
+    if (g_on)
+        g_swaps++;
     if (per && ret_ns > call_ns && ret_ns - call_ns >= SWAP_BLOCKED_NS &&
         ret_ns - call_ns < per * 2) {
         /* Came back on a vblank (or a stall of the same size): the next
@@ -222,9 +315,19 @@ void ez2_late_swapped(uint64_t call_ns, uint64_t ret_ns)
         }
         g_next_due = ret_ns + per - g_margin;
         g_anchored = 1;
+        g_blocked++;
+        grid_feed(ret_ns, per);
+    } else if (g_grid_on && ++g_grid_idle >= 60) {
+        grid_reset();                 /* a driver that only queues */
     }
     g_last_call = call_ns;
     g_gated = 0;
+}
+
+void ez2_late_screen(double *hz, int *blocked_pct)
+{
+    *hz = g_grid_hz;
+    *blocked_pct = g_swaps ? (int)(100.0 * g_blocked / g_swaps + 0.5) : 0;
 }
 
 void ez2_late_stats(unsigned *presented, unsigned *skipped, unsigned *missed)
