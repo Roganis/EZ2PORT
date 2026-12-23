@@ -1099,6 +1099,7 @@ int run_warning_short(const char *root, int frame_limit, const char *shot);
 int run_warning(const char *root, int frame_limit, const char *shot);
 void reset_chart_state(void);
 int play_chart(const PlayOpts *o, PlayResult *res);
+void ranking_print(const ez2_ranking *t, int place, const char *key);
 /* The whole program: the command line, the session, the exit code. main()
  * is this (exe.c); the editor calls it on a fiber with the platform
  * embedded (platform.h ezPlatformEmbed, EZ2EDIT-ROADMAP.md 7b). */

@@ -1886,6 +1886,17 @@ static void catch_tail_close(int *pend, int lane, ez2_score *sc,
     ez2_skin_on_judge(skin_for_lane(lane), EZ2_J_KOOL, track_for_lane(lane), -1);
 }
 
+/* A chart's board as it is on disk now, the score just saved marked. */
+void ranking_print(const ez2_ranking *t, int place, const char *key)
+{
+    int k;
+
+    printf("ranking: saved, %d of 5 on %s\n", place + 1, key);
+    for (k = 0; k < EZ2_RANK_SLOTS; k++)
+        printf("   %d %-8s %8d%s\n", k + 1, t->slots[k].name,
+               t->slots[k].score, k == place ? "  <-" : "");
+}
+
 int play_chart(const PlayOpts *o, PlayResult *res)
 {
     const char *exe = o->exe, *root = o->root, *chart_path = o->chart_path;
@@ -5698,7 +5709,7 @@ pass_end:
 
     if (root && id.mode != EZ2_MODE_UNKNOWN && rank_key[0]) {
         ez2_ranking table;
-        int place, k;
+        int place;
 
         if (save && !o->defer_rank && !sc.failed) {   /* a dead gauge writes nothing (main.c) */
             place = ez2_ranking_submit(root, ez2_mode_name(id.mode), rank_key,
@@ -5733,13 +5744,15 @@ pass_end:
             if (place == EZ2_RANKING_NOT_SAVED)
                 fprintf(stderr, "ranking: the score on %s could not be saved\n",
                         rank_key);
+            else if (sc.failed)
+                printf("  the gauge ran out: %ld is not saved\n", sc.score);
             else if (place < 0)
                 printf("  %ld does not make this chart's top five\n", sc.score);
+            else if (o->defer_rank)      /* main.c prints the board then */
+                printf("  %ld places %d of 5: it is saved with the name\n",
+                       sc.score, place + 1);
             else
-                printf("  placed %d of 5 as %s\n", place + 1, player);
-            for (k = 0; k < EZ2_RANK_SLOTS; k++)
-                printf("   %d %-8s %8d%s\n", k + 1, table.slots[k].name,
-                       table.slots[k].score, k == place ? "  <-" : "");
+                ranking_print(&table, place, rank_key);
         }
     } else if (save) {
         fprintf(stderr, "ez2play: --save needs --root and a chart whose name "

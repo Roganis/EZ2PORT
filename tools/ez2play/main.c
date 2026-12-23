@@ -2219,13 +2219,18 @@ tables_done:
                          * ONE write, under the entered name. */
                         for (k = 0; save && k < npending; k++) {
                             ez2_ranking t;
+                            int at = ez2_ranking_submit(root, pending[k].mode,
+                                                        pending[k].key, pending[k].tier,
+                                                        ename, pending[k].score, &t);
 
-                            if (ez2_ranking_submit(root, pending[k].mode,
-                                                   pending[k].key, pending[k].tier,
-                                                   ename, pending[k].score, &t) ==
-                                EZ2_RANKING_NOT_SAVED)
+                            if (at == EZ2_RANKING_NOT_SAVED)
                                 fprintf(stderr, "ranking: the score on %s could not "
                                                 "be saved\n", pending[k].key);
+                            else if (at >= 0)
+                                ranking_print(&t, at, pending[k].key);
+                            else
+                                printf("ranking: %s has as good a score on %s "
+                                       "already\n", ename, pending[k].key);
                         }
                         npending = 0;
                     }
