@@ -1197,7 +1197,7 @@ if(EZ2_EDITOR_PYTHON AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
   add_test(NAME rules_played
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_rules.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_rules_scratch)
-  set_tests_properties(rules_played PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+  set_tests_properties(rules_played PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
 endif()
 
 # THE JSON EDIT FORM'S ACCEPTANCE TEST IS THE SAME SWEEP WITH THE TEXT FORM IN

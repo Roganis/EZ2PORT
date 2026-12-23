@@ -54,6 +54,8 @@ typedef struct {
 typedef struct {
     double   time_ms;
     int      track;
+    int      side;       /* whose lanes hear it, -1 both: with an order of
+                          * their own, 2P's lanes carry other records */
     unsigned char value;
 } VolEvent;
 
@@ -1392,6 +1394,64 @@ static int scene_field_send(ez2_scene *scene, double now_tick, int lane_count,
     }
 }
 
+/* One chart record as a note to play on `lane`. */
+static void play_note_make(PlayNote *p, const ez2_note *e, int lane, int track,
+                           unsigned tpm)
+{
+    double when = ez2_tempo_ms(&g_tempo, e->tick, tpm) + LEAD_IN_MS;
+
+    p->time_ms   = when;
+    p->rate      = 1.0f;
+    p->lane      = lane;
+    p->track     = track;
+    p->key_index = e->key_index;
+    p->velocity  = e->velocity;
+    p->pan       = e->pan;
+    p->tick      = e->tick;
+    p->hold_ticks = ez2_note_hold_ticks(e);
+    p->hold_ms   = p->hold_ticks
+                 ? ez2_tempo_ms(&g_tempo, e->tick + p->hold_ticks,
+                                tpm)
+                   + LEAD_IN_MS - when
+                 : 0.0;
+    p->kind      = e->unknown;
+    p->tick_ms_size = ez2_tick_ms(ez2_tempo_bpm_at(&g_tempo, e->tick));
+    p->judged    = 0;
+    p->head_grade = EZ2_J_NONE;
+    p->tail_done = 0;
+    /* `start + width - 1` in game ticks: the raw length (the
+     * hold plus its bias of 6) at four game ticks a chart tick,
+     * less one. */
+    p->tail_ms   = p->hold_ticks
+                 ? ez2_tempo_ms(&g_tempo, e->tick + p->hold_ticks + 6,
+                                tpm)
+                   + LEAD_IN_MS - p->tick_ms_size
+                 : 0.0;
+}
+
+/* One player's order onto their chart. `who` is "" or "2P ". */
+static void order_chart(ez2_chart *c, const ez2_lane_map *lm, int order,
+                        ez2_mode mode, ez2_rng *rng, const char *who, int gds_ok)
+{
+    ez2_order_option opt = (ez2_order_option)order;
+    int swaps;
+
+    if (opt == EZ2_OPT_NONE) {
+        if (who[0])
+            printf("order: %sOFF\n", who);
+        return;
+    }
+    if (!ez2_order_option_available(mode, opt))
+        printf("order: note - %s's own menu does not offer %s "
+               "(its cycler skips that value); applying it anyway\n",
+               ez2_mode_name(mode), ez2_order_option_name(opt));
+    swaps = ez2_note_order_apply_option(c, lm, opt, mode, rng);
+    printf("order: %s%s -> %d swap%s%s\n", who, ez2_order_option_name(opt),
+           swaps < 0 ? 0 : swaps, swaps == 1 ? "" : "s",
+           gds_ok ? "" : "  (no .gds: control ids unknown, "
+                         "the mirrors by id are no-ops)");
+}
+
 static void draw_playfield(int lane_count, double now_ms, double now_tick,
                            const int *lane_down, const ez2_score *sc,
                            const ez2_song_ini *ini, long total_notes,
@@ -1850,6 +1910,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * nothing downstream may read `o->opts` directly. */
     ez2_player_opts po[EZ2_PLAYERS];
     int same;
+    int own_order;               /* 2P's lanes play `chart2`, their own order */
+    ez2_chart chart2;
     int live_pct;
     double vclock = 0.0;
     double dt_sum = 0.0;         /* the oracle's press error, signed ms */
@@ -2054,6 +2116,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * a difference, because there is nobody it could differ from. */
     po[0] = o->opts[0];
     po[1] = (o->players >= 2) ? o->opts[1] : o->opts[0];
+    /* 2P chose an order themselves: another one than 1P's, or the same
+     * shuffle, which is then theirs to draw (ez2/playeropts.h) */
+    own_order = o->players >= 2 && po[1].order >= 0 &&
+                (po[1].order != po[0].order ||
+                 ez2_order_option_is_random((ez2_order_option)po[1].order));
     ez2_player_opts_resolve(&po[1], &po[0]);
     same = ez2_player_opts_equal(&po[0], &po[1]);
     live_pct = (po[0].speed_index >= 0) ? ez2_speed_percent(po[0].speed_index)
@@ -2501,10 +2568,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * lanes are resolved and before anything reads the chart - the keysound
      * index, the scroll, the judge. The `.gds` map is what the four mirrors
      * need, because they select lanes by CONTROL ID, not by position. */
-    if (po[0].order != EZ2_OPT_NONE) {
+    own_order = own_order && duo;
+    if (po[0].order != EZ2_OPT_NONE || own_order) {
         ez2_lane_map lm;
         ez2_rng orng = EZ2_RNG_INIT;
-        int swaps;
 
         if (gds_ok) {
             ez2_lane_map_from_gds(&gds, 0, &lm);
@@ -2516,25 +2583,28 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 lm.control[i] = -1;
             }
         }
-        if (!ez2_order_option_available(id.mode, (ez2_order_option)po[0].order))
-            printf("order: note - %s's own menu does not offer %s "
-                   "(its cycler skips that value); applying it anyway\n",
-                   ez2_mode_name(id.mode),
-                   ez2_order_option_name((ez2_order_option)po[0].order));
         /* The original shuffles from the CRT's process-wide rand(), seeded
          * srand(time(0)) in EZ2AC's ctor @0x414ea0 - so RANDOM is a fresh
          * layout every play. A fixed seed made it one memorisable layout per
          * chart; --order-seed still pins one for tests and scripts. */
         ez2_rng_seed(&orng, po[0].order_seed_set ? po[0].order_seed
                                                   : (unsigned)time(0));
-        swaps = ez2_note_order_apply_option(&chart, &lm,
-                                            (ez2_order_option)po[0].order,
-                                            id.mode, &orng);
-        printf("order: %s -> %d swap%s%s\n",
-               ez2_order_option_name((ez2_order_option)po[0].order),
-               swaps < 0 ? 0 : swaps, swaps == 1 ? "" : "s",
-               gds_ok ? "" : "  (no .gds: control ids unknown, "
-                             "the mirrors by id are no-ops)");
+        /* 2P'S OWN ORDER, on a copy taken before 1P's touches the chart.
+         * The original has one chart and one order for both sides; this is
+         * the port's, like the rest of 2P's options. Their shuffle draws on
+         * from 1P's, so two RANDOMs are two layouts and --order-seed still
+         * makes the pair repeat. The lane map is 1P's: 2P's lanes play the
+         * same tracks, lane for lane (above). */
+        if (own_order && ez2_chart_copy(&chart, &chart2) != 0) {
+            printf("order: no memory for 2P's own - both play 1P's\n");
+            own_order = 0;
+        }
+        order_chart(&chart, &lm, po[0].order, id.mode, &orng, "", gds_ok);
+        if (own_order) {
+            if (po[1].order_seed_set > 0)
+                ez2_rng_seed(&orng, po[1].order_seed);
+            order_chart(&chart2, &lm, po[1].order, id.mode, &orng, "2P ", gds_ok);
+        }
     }
 
     /* "....ez" -> "....ini": the extension GROWS by one, so this cannot be a
@@ -3015,6 +3085,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                                                chart.ticks_per_measure)
                                   + LEAD_IN_MS;
                     ve->track = t;
+                    ve->side  = own_order && lane >= 0 ? 0 : -1;
                     ve->value = e->value;
                 }
                 continue;
@@ -3023,35 +3094,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 continue;
             when = ez2_tempo_ms(&g_tempo, e->tick, chart.ticks_per_measure) + LEAD_IN_MS;
 
+            if (own_order && lane >= 0 && lane_player[lane])
+                continue;      /* 2P's alone: from their own copy, below */
             if (lane >= 0 && g_note_count < MAX_NOTES) {
                 PlayNote *p = &g_notes[g_note_count++];
-                p->time_ms   = when;
-                p->rate      = 1.0f;
-                p->lane      = lane;
-                p->track     = t;
-                p->key_index = e->key_index;
-                p->velocity  = e->velocity;
-                p->pan       = e->pan;
-                p->tick      = e->tick;
-                p->hold_ticks = ez2_note_hold_ticks(e);
-                p->hold_ms   = p->hold_ticks
-                             ? ez2_tempo_ms(&g_tempo, e->tick + p->hold_ticks,
-                                            chart.ticks_per_measure)
-                               + LEAD_IN_MS - when
-                             : 0.0;
-                p->kind      = e->unknown;
-                p->tick_ms_size = ez2_tick_ms(ez2_tempo_bpm_at(&g_tempo, e->tick));
-                p->judged    = 0;
-                p->head_grade = EZ2_J_NONE;
-                p->tail_done = 0;
-                /* `start + width - 1` in game ticks: the raw length (the
-                 * hold plus its bias of 6) at four game ticks a chart tick,
-                 * less one. */
-                p->tail_ms   = p->hold_ticks
-                             ? ez2_tempo_ms(&g_tempo, e->tick + p->hold_ticks + 6,
-                                            chart.ticks_per_measure)
-                               + LEAD_IN_MS - p->tick_ms_size
-                             : 0.0;
+                play_note_make(p, e, lane, t, chart.ticks_per_measure);
                 /* THE GAME'S NOTE TOTAL COUNTS A HOLD'S INSTALMENTS - each
                  * one is a scored note through the sink (see ez2/score.h),
                  * and +0xe105bc came out as 242 heads + 309 instalments on
@@ -3074,7 +3121,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 /* AND THE OTHER FIELD'S COPY. Two players is two notes to
                  * hit, judged and scored apart - one note object each, the
                  * same tick. */
-                if (lane2 >= 0 && g_note_count < MAX_NOTES) {
+                if (lane2 >= 0 && !own_order && g_note_count < MAX_NOTES) {
                     PlayNote *q = &g_notes[g_note_count++];
 
                     *q = *p;
@@ -3101,6 +3148,39 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             }
         }
     }
+    /* 2P'S LANES FROM 2P'S OWN ORDER: the notes, and the volume records that
+     * moved with them. All else - the backing, the tempo, the scroll - is the
+     * same record on both and was read above. */
+    for (i = 0; own_order && i < lane_count; i++) {
+        t = lanes[i];
+        if (!lane_player[i] || t < 0 || t >= chart2.track_count)
+            continue;
+        for (j = 0; j < chart2.tracks[t].note_count; j++) {
+            const ez2_note *e = &chart2.tracks[t].notes[j];
+
+            if (e->type == EZ2_NOTE_VOLUME && g_vol_count < MAX_NOTES) {
+                VolEvent *ve = &g_vols[g_vol_count++];
+
+                ve->time_ms = ez2_tempo_ms(&g_tempo, e->tick,
+                                           chart.ticks_per_measure) + LEAD_IN_MS;
+                ve->track = t;
+                ve->side  = 1;
+                ve->value = e->value;
+            } else if (e->type == EZ2_NOTE_NOTE && g_note_count < MAX_NOTES) {
+                PlayNote *p = &g_notes[g_note_count++];
+                long counted;
+
+                play_note_make(p, e, i, t, chart.ticks_per_measure);
+                counted = ez2_note_counted(p->kind, chart.ticks_per_measure,
+                                           (unsigned)e->length,
+                                           g_cv2_kind == 7 ? EZ2_HOLD_MIXSTYLE7 : 0);
+                total_notes += counted;
+                total_p2    += counted;
+            }
+        }
+    }
+    if (own_order)
+        ez2_chart_free(&chart2);
     qsort(g_notes, (size_t)g_note_count, sizeof g_notes[0], cmp_note);
     qsort(g_auto,  (size_t)g_auto_count,  sizeof g_auto[0],  cmp_auto);
     qsort(g_vols,  (size_t)g_vol_count,   sizeof g_vols[0],   cmp_vol);
@@ -3189,7 +3269,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     ez2_scroll_init(&g_scroll[0], ini.measure_scale, chart_beat(),
                     ez2_scroll_target(live_pct, g_chart_mult));
 
-    /* PLAYER TWO'S OWN OPTIONS, and what can be done with them today.
+    /* PLAYER TWO'S OWN OPTIONS.
      *
      * `same` is the fidelity switch and it was decided at the top of this
      * function, from the two RESOLVED sets. When it holds - every one-player
@@ -3198,12 +3278,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * the field is drawn exactly as it was before per-player options existed.
      * ez2/playeropts.h states that rule; this is where it is kept.
      *
-     * When the two sides DO differ, only what lives per LANE can be honoured
-     * while there is one field. The dial can: the draw paths take a lane's own
-     * scroll. The note skin can: it is stored per lane. The arrangement cannot
-     * - it rewrites the one chart both sides read - and neither can the black
-     * panel, which IS the field. Those wait for the second field, and saying
-     * so beats quietly playing 1P's. */
+     * When the two sides DO differ: the dial is a lane's own scroll, the note
+     * skin and the black panel are 2P's own skin, the fader and panel rows
+     * their own option table, and the order their own copy of the chart. */
     live_pct2 = live_pct;
     if (!same) {
         if (po[1].speed_pct > 0)
@@ -3219,12 +3296,6 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             printf("  2P set their own options, and this stage has one field "
                    "- they do not apply yet\n");
         } else {
-            if (po[1].order != po[0].order)
-                printf("  2P asked for %s where 1P has %s: the arrangement "
-                       "rewrites the one chart both sides read, so both play "
-                       "1P's until there are two fields\n",
-                       ez2_order_option_name((ez2_order_option)po[1].order),
-                       ez2_order_option_name((ez2_order_option)po[0].order));
             if (po[1].black != po[0].black)
                 printf("  2P plays the %s panel - their field is their own "
                        "STYLE file, so this one does apply\n",
@@ -3707,7 +3778,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 ez2_kez_track_volume(&g_kez, KEZ_TRACK_ENTRY(ve->track),
                                      ve->value);
             for (li = 0; li < lane_count && li < EZ2_MAX_LANES; li++)
-                if (lanes[li] == ve->track)
+                if (lanes[li] == ve->track &&
+                    (ve->side < 0 || ve->side == (lane_player[li] ? 1 : 0)))
                     ez2_kez_track_volume(&g_kez, li, ve->value);
         }
         while (!counting && !song_stopped && next_auto < g_auto_count &&

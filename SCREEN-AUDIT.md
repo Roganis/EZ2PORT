@@ -233,7 +233,9 @@ BLACK loads the panel's `_Black_` file, off does that and shows
 `--background N`). EZ2Catch keeps its own two, the cover and nothing.
 2P's own page two (the port's panel) plays too: fader, 4D and 5D on their
 lanes, REVERSE on their field alone - the pieces both share turn only when
-both chose it (`g_reverse[]`; `--p2-fader N`, `--p2-panel N`).
+both chose it (`g_reverse[]`; `--p2-fader N`, `--p2-panel N`). And their
+page one's arrangement: 2P's lanes are filled from their own copy of the
+chart (`chart2`), a RANDOM they picked drawn apart from 1P's.
 
 Doc fix from this review: `stageini.h`'s guess that the adjacent literals
 are the `_goal`/`_grow` defaults (`8;8;9;10`, `10;17;26;35`) is proven by
