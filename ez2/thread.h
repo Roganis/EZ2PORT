@@ -31,6 +31,15 @@ void ez2_mutex_lock(ez2_mutex *m);
 void ez2_mutex_unlock(ez2_mutex *m);
 void ez2_mutex_free(ez2_mutex *m);
 
+/* SOMETHING THE BACKGROUND READERS READ IS ABOUT TO CHANGE: the text plates'
+ * manifest and words, the theme list, the asset root. Those are plain tables,
+ * read without a lock and replaced from the main thread, so whoever reads
+ * them on another thread (the texture prefetch, platform/platform.h) registers
+ * a function here that returns once it has stopped; each of those tables calls
+ * ez2_before_change before it changes. Main thread only. */
+void ez2_before_change_set(void (*stop)(void));
+void ez2_before_change(void);
+
 /* How many hardware threads the machine has (1 when it cannot tell). */
 int  ez2_cpu_count(void);
 

@@ -342,6 +342,21 @@ void ezSetFlipY(int on);
  * a byte total and a count at +0x120/+0x124. The platform layer just loads and
  * frees; do not add a cache here or there will be two. */
 EzTexture *ezTextureLoad(const char *path);
+/* THE PREFETCH: textures read, decoded and - the native text plates - rendered
+ * on a thread of their own, so that ezTextureLoad has only the upload left. It
+ * is no cache of textures (the note above): pixels wait here for the screen
+ * that asked, within EZ_PREFETCH_BYTES.
+ *
+ * ezTexturePrefetchOn starts the thread or stops it; off, the rest does
+ * nothing. ezTexturePrefetch replaces the list of what is wanted, first
+ * wanted first, by the names ezTextureLoad will be given; what is ready and no
+ * longer named stays while there is room. (0, 0) lets the thread idle.
+ * ezTextureReady: 1 = ready (or known to be missing), 0 = coming, -1 = nobody
+ * is preparing it, load it yourself. ezTextureLoad never waits for it. */
+#define EZ_PREFETCH_BYTES (96u << 20)
+void       ezTexturePrefetchOn(int on);
+void       ezTexturePrefetch(const char *const *paths, int n);
+int        ezTextureReady(const char *path);
 void       ezTextureFree(EzTexture *t);
 void       ezTextureSize(EzTexture *t, int *w, int *h);
 

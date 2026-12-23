@@ -280,8 +280,11 @@ def main():
     for name, mode in (("name-14", "SpaceMix"), ("name-5", "5KeyMix")):
         jobs[name] = (typed, ["--select", "--mode", mode, "--frames", "700"], "", "", {"EZ2_NAME_DEMO": "900000"})
     with ThreadPoolExecutor(max_workers=18) as pool:
-        futures = {n: pool.submit(run, n, *j) for n, j in jobs.items()}
+        futures = {n: pool.submit(run, n, *j) for n, j in jobs.items() if not n.startswith("long-")}
         out = {n: f.result() for n, f in futures.items()}
+    # these press ONE key on one frame of a song that runs in real time: not
+    # with seventeen others beside them, where a late frame is a missed note
+    out.update({n: run(n, *j) for n, j in jobs.items() if n.startswith("long-")})
 
     def fails(name, side=1):
         m = re.search(r"^  FAIL \d+, wrong keys (\d+)(?:  \(P2 \d+, (\d+)\))?$", out[name], re.M)

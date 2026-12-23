@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../../LICENSE.
  */
 #include "ez2play.h"
+#include "../../platform/common/ezoracle.h"
 #include "../../ez2/flowspec.h"
 #ifdef _WIN32
 #include <windows.h>
@@ -1032,6 +1033,16 @@ tables_done:
         ezDrawListEnable(1);
     if (root)
         ezSetAssetRoot(root);
+    /* the song list's titles made on a thread of their own (platform.h). Not
+     * where a run counts frames and looks at one: there what a frame shows
+     * may not hang on a thread. EZ2_PREFETCH=0|1 says it outright. */
+    {
+        const char *e = getenv("EZ2_PREFETCH");
+
+        ezTexturePrefetchOn(e && e[0] ? e[0] != '0'
+                                      : frame_limit < 0 && !fast && !shot &&
+                                        !ez2_oracle_on());
+    }
     g_window_up = 1;                  /* a conversion from here on draws */
 
     /* THE CABINET'S LAMPS. Nothing bound and no board is the normal case on a
@@ -1555,6 +1566,8 @@ tables_done:
                     st.strip_scroll = (float)open_cat * 100.0f;
                 }
                 seed_page(&db, open_cat, &page);
+                /* the list starts now, behind the mode's intro */
+                select_prefetch(&st, &page, &db, smode);
             }
             /* --song starts the cursor there AND plays it straight away, which
              * is what makes the whole chain runnable with nobody at the
@@ -1786,6 +1799,7 @@ tables_done:
                     break;
 
                 case EZ2_STEP_MAIN_GAME:
+                    select_prefetch_stop();
                     printf("stage %d of %d: %s\n", ez2_session_stage(&sess),
                            ez2_session_rounds(&sess), pick.path);
                     o.chart_path = pick.path;

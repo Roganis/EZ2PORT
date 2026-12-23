@@ -163,3 +163,16 @@ int ez2_cpu_count(void)
     return n > 0 ? (int)n : 1;
 }
 #endif
+
+static void (*g_before_change)(void);
+
+void ez2_before_change_set(void (*stop)(void))
+{
+    g_before_change = stop;
+}
+
+void ez2_before_change(void)
+{
+    if (g_before_change)
+        g_before_change();
+}

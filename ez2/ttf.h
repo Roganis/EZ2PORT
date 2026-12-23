@@ -47,6 +47,10 @@ int ez2_ttf_find_cjk(char *out, size_t n, int bold);
  * cannot be read. */
 void ez2_ttf_warm(const char *font_path);
 
+/* Before a second thread renders: makes the lock on the cache of faces. Once,
+ * from the main thread, any number of times. */
+void ez2_ttf_threads(void);
+
 /* As ez2_ttf_render, with `align`: 0 = the ink ends at `x`, 1 = centred on
  * `x`, 2 = starts at `x`. */
 int ez2_ttf_render_at(const char *font_path, const char *text,

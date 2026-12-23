@@ -414,6 +414,7 @@ typedef struct {
      * entry index, so the wheel shows every row's picture while a scroll
      * step costs one load, not ten. */
     SelectRowTex    rowtex[SELECT_CACHE];
+    int             rows_for;           /* the trace's: the bank last filled, + 1 */
 
     /* THE BIG DISC. The layout's ring at (454,230) - TT_DiscCur.str's own
      * position - frames the cursor song's `system\disc\<key>[-tier]`
@@ -841,6 +842,8 @@ void select_opts_slide(SelectState *st);
 void select_opts_panel_draw(SelectState *st, const char *mode_name, float dx, int frames);
 void select_opts_style_draw(SelectState *st, const char *mode_name, float dx, int frames);
 void select_free(SelectState *st);
+void select_prefetch(const SelectState *st, const ez2_songdb *page, const ez2_songdb *full, const char *mode_name);
+void select_prefetch_stop(void);
 void select_refresh(SelectState *st, const ez2_songdb *db, const char *root, const char *mode_name, const ez2_select_wheel *wheel);
 void select_tier_tick(SelectState *st);
 int  select_tier_move(SelectState *st, int dir);

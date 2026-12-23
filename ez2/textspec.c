@@ -7,6 +7,7 @@
 #include "util.h"
 #include "ttf.h"
 #include "file.h"
+#include "thread.h"
 #include "vfs.h"
 
 #include <stdio.h>
@@ -550,6 +551,7 @@ void ez2_textspec_unload(void)
 {
     int i, r;
 
+    ez2_before_change();
     g_generation++;
     g_index_n = -1;                    /* the index is rebuilt */
     for (i = 0; i < g_n; i++)
@@ -599,6 +601,9 @@ int ez2_textspec_load(const char *dir, const char *lang)
         for (f = 0; f < FACE_N; f++)
             (void)face_path(f);
     }
+    /* and the index: a look-up must change nothing, another thread may be
+     * making one too (ez2/thread.h, ez2_before_change) */
+    index_build();
     return g_n;
 }
 
@@ -651,6 +656,7 @@ int ez2_textspec_overlay(const char *path, int *refused)
     Entry *cur = 0;
     int in_fonts = 0, applied = 0, dummy = 0, in_section = 0;
 
+    ez2_before_change();
     g_generation++;
     g_index_n = -1;                    /* the index is rebuilt */
 
@@ -717,6 +723,7 @@ int ez2_textspec_overlay(const char *path, int *refused)
     if (in_section)
         restyle_section(cur, &tmp, &applied, refused);
     free(text);
+    index_build();
     return applied;
 }
 
