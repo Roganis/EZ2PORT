@@ -1369,10 +1369,11 @@ On the original, for those eight:
   90,411).
 
 So on the cabinet those two modes' 1P styles 2-4 show the panel's own
-[Score] and no auto marker. The port reads neither infoview.pvi nor
-auto.bmp today, so nothing diverges yet; **if either is ever built, it must
-be withheld when the file carries a section the original's chain does not
-know** - `ez2_pvi` already counts them in `unknown_sections`, and that
+[Score] and no auto marker. The port reads auto.bmp for the auto
+assist and withholds it there (`ez2_skin_set_auto`); it does not read
+infoview.pvi, so nothing diverges yet; **if that is ever built, it must be
+withheld when the file carries a section the original's chain does not
+know** - `ez2_pvi` counts them in `foreign_sections`, and that
 count is the flag. `Side=1` itself has no reader anywhere and means
 nothing.
 

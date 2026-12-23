@@ -166,6 +166,8 @@ typedef struct ez2_pvi {
     } target;
 
     int unknown_sections;               /* skipped by name; never an error */
+    int foreign_sections;               /* ...of those, the ones the ORIGINAL
+                                         * does not know: it stops there */
 } ez2_pvi;
 
 /* Parse the file's bytes (as shipped - CP949 comments are skipped, never

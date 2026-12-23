@@ -217,7 +217,7 @@ int ez2play_main(int argc, char **argv)
     int select_mode = 0, have_db = 0, want_bga = -1, speed_index = -1;
     int test_menu = 0;
     int players = 1, black = 0, note_style = 0, list_audio = 0;
-    int fader = 0, panel = 0;   /* the select's g_37dcec8 / g_37dcee4 */
+    int fader = 0, panel = 0, assist = 0;   /* the select's g_37dcec8 / g_37dcee4 */
     /* -1 = "not named on the command line", so the settings file's value
      * stands. Every one of these has a row on the test menu's PORT SETTINGS
      * page; the flags are for a one-off run. */
@@ -338,6 +338,8 @@ int ez2play_main(int argc, char **argv)
             fader = atoi(argv[++i]);
         else if (strcmp(argv[i], "--panel") == 0 && i + 1 < argc)
             panel = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--assist") == 0 && i + 1 < argc)
+            assist = atoi(argv[++i]);
         else if (strcmp(argv[i], "--order-seed") == 0 && i + 1 < argc) {
             order_seed = (unsigned)strtoul(argv[++i], 0, 0);
             order_seed_set = 1;
@@ -973,6 +975,7 @@ tables_done:
               "  --fader N     1 FADE OUT, 2 FADE IN, 3 BLINK (the select's "
               "fader row)\n"
               "  --panel N     1 REVERSE, 2 4D, 3 5D (the select's panel row)\n"
+              "  --assist N    1 the turntable, 2 the pedal, 3 both, played for you\n"
               "  the four below live in ~/.config/ez2port/settings.ini and "
               "on the TEST MENU's\n"
               "  PORT SETTINGS page; a flag here overrides the file for one "
@@ -1292,6 +1295,7 @@ tables_done:
         o.opts[0].black          = black;
         o.opts[0].fader          = fader;
         o.opts[0].panel          = panel;
+        o.opts[0].auto_assist    = assist;
         o.opts[1] = p2opts;
 
         if (!select_mode) {
@@ -1319,6 +1323,7 @@ tables_done:
             panel_opts.note_style = note_style;
             panel_opts.fader      = fader;
             panel_opts.panel      = panel;
+            panel_opts.auto_assist = assist;
 
             if (!mode_arg) {
                 int titled;
@@ -1362,6 +1367,7 @@ tables_done:
                 o.opts[0].black          = black;
                 o.opts[0].fader          = fader;
                 o.opts[0].panel          = panel;
+                o.opts[0].auto_assist    = assist;
                 o.opts[1] = p2opts;
                 titled = run_title(root, exe, shot, auto_play, fast);
                 ezInputSeat(g_seat);     /* the credit's side, for every screen after the title */

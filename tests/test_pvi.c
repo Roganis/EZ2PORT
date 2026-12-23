@@ -166,6 +166,18 @@ static void test_sample(void)
           strcmp(p.ruby_key.fail_str, "turtle\\T_Panel_2p.str") == 0,
           "[RubyKeyPanel], the two Ruby styles' key panel");
     check(p.unknown_sections == 0, "and nothing in the sample is unmodelled");
+    {
+        static const char k[] = "[General]\n[Effector]\nEnable=1\n"
+                                "[ComboGauge]\nEnable=1\n";
+        static const char side[] = "[General]\n[PlayerSide]\nSide=1\n";
+
+        check(ez2_pvi_parse(k, sizeof k - 1, &p) == 1 &&
+              p.unknown_sections == 2 && p.foreign_sections == 0,
+              "a section only the original models is not a foreign one");
+        check(ez2_pvi_parse(side, sizeof side - 1, &p) == 1 &&
+              p.foreign_sections == 1,
+              "[PlayerSide], which ends the original's load, is");
+    }
     check(ez2_pvi_parse("Enable=1\n", 8, &p) == 0, "no [General] is not a .pvi");
 }
 

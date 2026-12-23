@@ -93,7 +93,9 @@ typedef struct ez2_player_opts {
      * ClubMix and SpaceMix (docs/PORT-DELTAS.md, song-select behaviour 2).
      * update2 @0x446540:1323-1367 publishes it as g_1b2f050 / g_1b2ef80 /
      * g_1b2efbc and g_1b5f178, which gate the name entry (RankingDirector
-     * ctor:269), the PLACE plate (m450690) and Result_Eff's cell 3. */
+     * ctor:269), the PLACE plate (m450690) and Result_Eff's cell 3.
+     * In play the lanes it names (ez2_auto_assist_key) play themselves, for
+     * nothing: the sound on time, no score, no combo, no gauge, no miss. */
     int      auto_assist;
     int      black;
     /* THE TWO SELECT COUNTERS THE PLAY SCREEN READS THROUGH THE OPTION

@@ -93,6 +93,8 @@ struct ez2_skin {
     EzTexture *long_bomb[BOMB_FRAMES];
     int        long_bomb_frames;
     int        long_held[MAX_LANES];
+    EzTexture *auto_badge;               /* System\common\auto.bmp */
+    int        auto_lane[MAX_LANES];     /* the auto assist's lanes */
     int        bomb_frames;
     ez2_bga_clip *judge_clip[6];         /* by ez2_judgement */
     /* [JudgmentTex]'s still plates, loaded with the skin and lent to the
@@ -233,6 +235,25 @@ void ez2_skin_set_overlay(ez2_skin *s, int on)
 {
     if (s)
         s->overlay = on ? 1 : 0;
+}
+
+void ez2_skin_set_auto(ez2_skin *s, int lane)
+{
+    if (!s || lane < 0 || lane >= MAX_LANES)
+        return;
+    s->auto_lane[lane] = 1;
+    /* LoadPVI @0x42d700 loads it last, and a .pvi with a section the
+     * original does not know never gets there (GAMEPLAY-AUDIT.md). */
+    if (!s->auto_badge && s->pvi.foreign_sections == 0)
+        s->auto_badge = tex(s, "system\\common\\auto.bmp");
+}
+
+/* m42d370 @0x42d370 on an assisted lane: the bomb, and back before the
+ * judgement, the lamps and the combo. */
+void ez2_skin_on_assist(ez2_skin *s, int lane)
+{
+    if (s && lane >= 0 && lane < MAX_LANES && s->bomb_frames > 0)
+        s->lane[lane].bomb_at = s->now > 0.0 ? s->now : 1.0;
 }
 
 void ez2_skin_set_long_held(ez2_skin *s, int lane, int held)
@@ -468,6 +489,7 @@ void ez2_skin_free(ez2_skin *s)
     for (i = 0; i < s->ruby_frames; i++)
         if (s->ruby_item[i]) ezTextureFree(s->ruby_item[i]);
     if (s->gauge_back)  ezTextureFree(s->gauge_back);
+    if (s->auto_badge)  ezTextureFree(s->auto_badge);
     if (s->gauge_fill)  ezTextureFree(s->gauge_fill);
     if (s->target)      ezTextureFree(s->target);
     for (i = 0; i < s->target_count; i++)
@@ -1203,6 +1225,30 @@ static void draw_bed_over(ez2_skin *s)
             ezDrawRect((float)tb->x, bar_y(s), (float)(tb->x + tb->w),
                        bar_y(s) + (float)tb->h, 0xc0ffffff);
         }
+    }
+}
+
+/* The AUTO badge, m427c50 @0x427c50 from m42b470: two thirds of the lane's
+ * width, centred on it, 54 tall and additive, standing 8 above the target
+ * bar's Coord (LoadPVI's f114 - no sway) - only where the bar is enabled, or
+ * a note skin past the first is on, which raises the same flag. */
+void ez2_skin_draw_auto(ez2_skin *s)
+{
+    int i, tw = 0, th = 0;
+    float y;
+
+    if (!s || !s->auto_badge || s->pvi.target.count <= 0 ||
+        !(s->pvi.target.enable || s->target_style > 0))
+        return;
+    ezTextureSize(s->auto_badge, &tw, &th);
+    y = (float)s->pvi.target.bars[s->target_style].y - 8.0f - (float)th;
+    for (i = 0; i < MAX_LANES; i++) {
+        const ez2_pvi_track *t = &s->pvi.tracks[i];
+        float w = (float)t->w * (2.0f / 3.0f);
+
+        if (s->auto_lane[i] && t->present && t->enable)
+            blit(s->auto_badge, (float)t->x + ((float)t->w - w) * 0.5f, y,
+                 w, 54.0f, 0xffffffff, 2, 2);
     }
 }
 
