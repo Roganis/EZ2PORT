@@ -36,6 +36,7 @@ void ez2_portcfg_defaults(ez2_portcfg *c)
     c->compressor = EZ2_COMP_OFF;
     c->attract_volume = 100;
     c->perf_overlay = 0;
+    c->update_check = 1;
     c->fullscreen = 0;               /* a window; the port has never grabbed
                                         the display without being asked */
     c->bga_mode = EZ2_BGA_COVER;
@@ -239,6 +240,10 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
             v = pick(val, kPerf, 3);
             if (v >= 0)
                 c->perf_overlay = v;
+        } else if (match(key, "UpdateCheck")) {
+            v = pick(val, kOnOff, 2);
+            if (v >= 0)
+                c->update_check = v;
         } else if (match(key, "AttractVolume")) {
             v = atoi(val);
             if (v >= 0 && v <= 100)
@@ -379,6 +384,9 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "; off, fps (the last second) or full (and the swap, the play\n"
         "; clock, the audio path) - the test menu's BENCHMARK page measures\n"
         "PerfOverlay = %s\n"
+        "; at launch, ask GitHub whether a newer release is out and say so on\n"
+        "; the title; nothing is installed without the UPDATES page's button\n"
+        "UpdateCheck = %s\n"
         "; the swap waits for the screen's refresh: one whole frame per\n"
         "; refresh on the cabinet's 60 Hz screen, no tearing\n"
         "Vsync       = %s\n"
@@ -417,6 +425,7 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         ez2_portcfg_comp_name(c->compressor),
         c->attract_volume,
         ez2_portcfg_overlay_name(c->perf_overlay),
+        ez2_portcfg_onoff_name(c->update_check),
         ez2_portcfg_onoff_name(c->vsync),
         ez2_portcfg_onoff_name(c->hard_sync),
         ez2_portcfg_onoff_name(c->scenes),

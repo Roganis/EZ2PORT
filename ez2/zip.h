@@ -1,7 +1,7 @@
-/* Zip files for the texture round-trip (EZ2EDIT-ROADMAP.md step 6).
+/* Zip files: the editor's texture round-trip and the updater's (update.h).
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
- * Part of the EZ2DECOMP port. See ../../../LICENSE.
+ * Part of the EZ2DECOMP port. See ../LICENSE.
  *
  * WRITE stores (method 0): what goes in is PNG, already deflated, so
  * compressing again would buy nothing - and it keeps the writer a page.
@@ -10,8 +10,8 @@
  * Zip64, no encryption, no spanning: refused with a reason. This is the
  * roadmap's miniz without the download.
  */
-#ifndef EZ2EDIT_ZIP_H
-#define EZ2EDIT_ZIP_H
+#ifndef EZ2_ZIP_H
+#define EZ2_ZIP_H
 
 #include <stddef.h>
 

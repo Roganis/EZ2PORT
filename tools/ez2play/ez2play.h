@@ -1073,6 +1073,12 @@ int         bench_run(int tool, int frame_limit, const char *shot);
 int         bench_save_report(char *path, size_t n);
 const char *bench_last_saved(void);
 
+/* THE UPDATER'S SCREENS (update.c, platform/common/ezupdate.h). */
+void update_title_note(void);
+void update_note(char *out, size_t n);
+int  update_command(const char *what);
+int  run_update(int go_back, int frame_limit, const char *shot);
+
 ez2_menu *portmenu_open(void);
 ez2_menu *portmenu_page(const char *name);
 int       portmenu_owns(const ez2_menu *m);

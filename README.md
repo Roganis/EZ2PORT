@@ -31,7 +31,8 @@ Take the Windows or the Linux download from the
 [releases](https://github.com/Roganis/EZ2PORT/releases), copy what is in it
 into your own EZ2AC Final or Final EX folder - the one with `sound` and
 `system` in it - and run `ez2play`. The `EZ2PORT-README.txt` in it has the
-keys, the settings and the rest.
+keys, the settings and the rest. A release says on its title when a newer one
+is out, and installs it from the test menu's UPDATES page.
 
 ## Status
 

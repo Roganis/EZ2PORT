@@ -36,6 +36,7 @@
  *     Compressor = off         ; off | light | firm: three-band, on the whole mix
  *     AttractVolume = 100      ; percent of Volume before a START is taken
  *     PerfOverlay = off        ; off | fps | full: frame rate in a corner
+ *     UpdateCheck = on         ; off | on: ask at launch whether a release is out
  *     Fullscreen = on          ; off | on | exclusive (a display mode of the window's size)
  *     Vsync     = on           ; off | on: the swap waits for the refresh
  *     HardSync  = on           ; off | on: wait for the GPU after each presented swap
@@ -181,6 +182,9 @@ typedef struct ez2_portcfg {
      * real play included (platform/common/ezperf.c) - 0 off, 1 fps, 2 full.
      * Never drawn in faithful mode. */
     int    perf_overlay;
+    /* `UpdateCheck = on`: a release build asks GitHub at launch whether a
+     * newer one is out (platform/common/ezupdate.h) and says so on the title. */
+    int    update_check;
     /* THE TEST MENU'S GAME OPTION PAGE, persisted here because the port never
      * writes the game's own EZ2AC.ini (the original commits CreditCoins and
      * AdvSound into it, TestGameOption @0x475220). -1 = not set: the

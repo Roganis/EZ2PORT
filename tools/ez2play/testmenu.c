@@ -742,6 +742,10 @@ static int test_menu(const char *root, const char *exe,
             /* a BENCHMARK tool, alone - captured like any screen */
             bench_run(bench_tool_by_name(want + 6), frame_limit, shot);
             return 1;
+        } else if (want && (strcmp(want, "update") == 0 ||
+                            strcmp(want, "update-back") == 0)) {
+            run_update(want[6] != 0, frame_limit, shot);
+            return 1;
         } else if (want && strcmp(want, "loudness") == 0) {
             /* MEASURE LOUDNESS, alone */
             run_loudness_measure(frame_limit, shot);

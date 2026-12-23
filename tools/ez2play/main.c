@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../../LICENSE.
  */
 #include "ez2play.h"
+#include "../../platform/common/ezupdate.h"
 #include "../../platform/common/ezoracle.h"
 #include "../../ez2/flowspec.h"
 #ifdef _WIN32
@@ -935,6 +936,8 @@ tables_done:
               "  --round N   a bare chart plays as the credit's stage N+1 (0 =\n"
               "              stage 1): what a dead gauge does depends on it\n"
               "  --test        opens the operator test menu (or press TEST, F1)\n"
+              "  --update [check | install | back]   as the first argument: the UPDATES\n"
+              "                page without a window\n"
               "  --audio-devices  list every playback device and ASIO "
               "driver, and exit\n"
               "  --audio-backend shared|exclusive|asio\n"
@@ -1095,6 +1098,12 @@ tables_done:
         if (ez2_plugin_msg_hello(line, sizeof line, ver))
             ezPluginSend(line);
     }
+
+    /* A release asks whether a newer one is out - when somebody is here to
+     * read the answer: not in a scripted run, nor a screen run alone. */
+    if (g_cfg.update_check && !ez2_faithful() && !auto_play && !start_arg &&
+        !export_arg && !test_menu && frame_limit < 0)
+        ezUpdateCheck();
 
     ezAudioBackend(g_cfg.audio, g_cfg.audio_device);
     ezp_volume_apply();
@@ -1264,6 +1273,7 @@ tables_done:
         run_name_entry(root, mode_arg ? mode_arg : "5KeyMix", 0, nm, sizeof nm,
                        atol(getenv("EZ2_NAME_DEMO")), frame_limit, shot);
         printf("name entry: %s\n", nm);
+        ezUpdateClose();
         ezPlatformShutdown();
         return 0;
     }
@@ -1277,6 +1287,7 @@ tables_done:
     if (export_arg) {
         rc = skin_export(root, mode_arg ? mode_arg : "5KeyMix", export_arg,
                          out_arg ? out_arg : "classic-skin");
+        ezUpdateClose();
         ezPlatformShutdown();
         ezLogClose();
         return rc;
@@ -1284,6 +1295,7 @@ tables_done:
     if (start_arg) {
         rc = run_start_screen(root, exe, start_arg, mode_arg ? mode_arg : "5KeyMix",
                               frame_limit, shot, auto_play, fast);
+        ezUpdateClose();
         ezPlatformShutdown();
         ezLogClose();
         return rc;
@@ -1292,6 +1304,7 @@ tables_done:
         visit_test_menu(root, exe, frame_limit, shot);
         credit_plate_free();
         timefont_free();
+        ezUpdateClose();
         ezPlatformShutdown();
         ezLogClose();
         return 0;
@@ -2302,6 +2315,7 @@ tables_done:
     ezPluginStop();
     credit_plate_free();
     timefont_free();
+    ezUpdateClose();
     ezPlatformShutdown();
     ezLogClose();
     if (have_db)

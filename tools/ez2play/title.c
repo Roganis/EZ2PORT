@@ -1118,6 +1118,7 @@ int run_title(const char *root, const char *exe, const char *shot,
             ezDrawText(240, 220, "EZ2PORT - PRESS START", 0xffffffff);
         credit_plate_draw(root);
 title_skinned:
+        update_title_note();
         draw_fade(fade_level(&fd, frames));
         ezEndFrame();
         take_shot(shot);          /* --screen title --shot FILE [--shot-skip N] */

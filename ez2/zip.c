@@ -1,7 +1,7 @@
 /* Zip files, stored out and stored / deflated in. See zip.h.
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
- * Part of the EZ2DECOMP port. See ../../../LICENSE.
+ * Part of the EZ2DECOMP port. See ../LICENSE.
  *
  * The inflater follows RFC 1951 the way Mark Adler's puff.c reads it
  * (canonical Huffman tables as counts per length plus symbols in order,
@@ -9,7 +9,7 @@
  * notice. */
 #include "zip.h"
 
-#include "../../../ez2/file.h"
+#include "file.h"
 
 #include <stdio.h>
 #include <stdlib.h>

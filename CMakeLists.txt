@@ -67,6 +67,8 @@ add_library(ez2core STATIC
   ez2/usersongs.c
   ez2/usercats.c
   ez2/json.c
+  ez2/zip.c
+  ez2/update.c
   ez2/clipjson.c
   ez2/bmson.c
   ez2/ttf.c
@@ -881,6 +883,7 @@ if(SDL3_FOUND)
     tools/ez2play/screens.c tools/ez2play/flow.c
     tools/ez2play/clips.c tools/ez2play/ranking.c tools/ez2play/testmenu.c
     tools/ez2play/portmenu.c tools/ez2play/bench.c tools/ez2play/measure.c
+    tools/ez2play/update.c
     tools/ez2play/skinexport.c tools/ez2play/transition.c
     tools/ez2play/deck.c)
   add_dependencies(ez2session ez2_version)
@@ -1054,7 +1057,7 @@ add_library(ez2editcore STATIC tools/ez2edit/core/tween.c tools/ez2edit/core/pro
                         tools/ez2edit/core/doc_clip.c tools/ez2edit/core/cmd.c
                         tools/ez2edit/core/edit.c tools/ez2edit/core/io.c
                         tools/ez2edit/core/picture.c tools/ez2edit/core/doc_scene.c
-                        tools/ez2edit/core/tree.c tools/ez2edit/core/zip.c
+                        tools/ez2edit/core/tree.c
                         tools/ez2edit/core/assets.c tools/ez2edit/core/screens.c
                         tools/ez2edit/core/fiber.c tools/ez2edit/core/plates.c
                         tools/ez2edit/core/themes.c)
@@ -1248,6 +1251,15 @@ if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
   set_tests_properties(course_played PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
 endif()
 
+# THE UPDATER, from a server of the test's own: installed and started, put
+# back, and refused with the folder as it was. No network; needs the game.
+if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
+  add_test(NAME updater
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_updater.py
+                   $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_updater_scratch)
+  set_tests_properties(updater PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+endif()
+
 # THE JSON EDIT FORM'S ACCEPTANCE TEST IS THE SAME SWEEP WITH THE TEXT FORM IN
 # THE MIDDLE (ez2/clipjson.h): parse -> to-json -> from-json -> encode, and
 # the bytes must still be the file's. What it proves beyond the binary
@@ -1402,6 +1414,7 @@ ez2_core_test(test_mix mix_units)
 # at this game's mixer levels, flat as a true bypass, and the glide.
 ez2_core_test(test_tone tone_shelves)
 ez2_core_test(test_loudness loudness_meter)
+ez2_core_test(test_update update)
 ez2_core_test(test_loudscan loudness_sweep)
 ez2_core_test(test_mbcomp multiband_compressor)
 ez2_core_test(test_framestats frame_stats)

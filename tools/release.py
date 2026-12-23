@@ -54,7 +54,8 @@ def stage(build, *options, **env):
     """The dropin folder of a build tree, as {name in the download: file}."""
     if os.path.exists(os.path.join(HERE, build, "dropin")):
         sys.exit("release.py: %s is from an earlier run - remove it first" % build)
-    run("cmake", "-S", ".", "-B", build, "-DCMAKE_BUILD_TYPE=Release", *options, **env)
+    run("cmake", "-S", ".", "-B", build, "-DCMAKE_BUILD_TYPE=Release",
+        "-DEZ2_UPDATES=ON", *options, **env)
     run("cmake", "--build", build, "-j" + JOBS, "--target", *TOOLS)
     run("cmake", "--build", build, "--target", "dropin")
 
