@@ -156,6 +156,14 @@ refused. The Linux programs are built in a docker image of an old distribution
 new as the one it was built with, and with the same static ffmpeg as Windows
 and SDL's library beside it, because no two distributions ship the same ones.
 
+**A release looks for the next one** (`platform/common/ezupdate.h`):
+`tools/release.py` builds with `EZ2_UPDATES`, and no other build asks. It reads
+`releases/latest`, which leaves out drafts and pre-releases, so publishing a
+release is what offers it. The tag has to be `b<build>` and the files keep
+their names; GitHub's own SHA-256 of each is what a download is held to.
+HTTPS is WinHTTP on Windows, `curl` or `wget` on Linux. `ez2play --update` does
+it without a window.
+
 ## A log, because nobody watches a console on a cabinet
 
 Everything worth reading when something is wrong goes past in a window that is

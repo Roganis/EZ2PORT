@@ -11,7 +11,7 @@
 #include "assets.h"
 #include "io.h"
 #include "screens.h"
-#include "zip.h"
+#include "../../../ez2/zip.h"
 #include "../../../ez2/cfgdir.h"
 #include "../../../ez2/file.h"
 #include "../../../ez2/opini.h"

@@ -25,9 +25,21 @@ Linux: a 64-bit system with glibc 2.35 or newer (Ubuntu 22.04, Debian 12 and
 later) and OpenGL 3.3. If it does not start from the file manager, run
 chmod +x ez2play  once.
 
-Nothing is installed anywhere else. To UPDATE, copy the new files over the
-old ones; your settings and scores stay. To REMOVE it, delete these files and
-the `ez2port` folder.
+Nothing is installed anywhere else. To REMOVE it, delete these files and the
+`ez2port` folder.
+
+
+UPDATES
+-------
+
+At launch the port asks GitHub whether a newer version is out, and says so in
+the title's corner. It never installs one by itself: F1, PORT SETTINGS,
+UPDATES, CHECK NOW, AND INSTALL. Your settings, scores and the game's files
+stay as they are, and the version before is kept, to go back to.
+
+CHECK AT LAUNCH on the same page turns the question off. It tells GitHub the
+port's version and nothing else. By hand works too: copy the new files over
+the old ones.
 
 
 KEYS

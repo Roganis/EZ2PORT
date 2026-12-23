@@ -1,5 +1,5 @@
 /* test_assets - the texture round-trip, flipbooks, movies and sounds
- * (EZ2EDIT-ROADMAP.md step 6, tools/ez2edit/core/assets.c and zip.c).
+ * (EZ2EDIT-ROADMAP.md step 6, tools/ez2edit/core/assets.c, ez2/zip.c).
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../LICENSE.
@@ -20,7 +20,7 @@
  */
 #include "../tools/ez2edit/core/assets.h"
 #include "../tools/ez2edit/core/doc_clip.h"
-#include "../tools/ez2edit/core/zip.h"
+#include "../ez2/zip.h"
 #include "../ez2/abm.h"
 #include "../ez2/cfgdir.h"
 #include "../ez2/file.h"

@@ -23,6 +23,7 @@ add_library(ez2platform_gl STATIC
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezoracle.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezinspect.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezperf.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezupdate.c
   # the screen oracle's input script, ONE interpreter shared with the
   # injected 2EZ.dll (2EZConfig-V2-master/src/2ez-dll/oracle_screen.cpp)
   ${CMAKE_CURRENT_SOURCE_DIR}/../../ez2/oscript.c
@@ -40,6 +41,12 @@ if(FFMPEG_FOUND)
   target_compile_definitions(ez2platform_gl PRIVATE EZ2_HAVE_VIDEO=1)
 endif()
 
+# The updater (../common/ezupdate.c) is a release's: tools/release.py says so.
+option(EZ2_UPDATES "this build is a release and looks for newer ones" OFF)
+if(EZ2_UPDATES)
+  target_compile_definitions(ez2platform_gl PRIVATE EZ2_UPDATES=1)
+endif()
+
 # WASAPI EXCLUSIVE (../common/ezwasapi.c) is straight COM, so it needs the COM
 # libraries by name: ole32 for CoCreateInstance, oleaut32 for the PROPVARIANT
 # the endpoint's friendly name arrives in, and avrt for the "Pro Audio" MMCSS
@@ -47,7 +54,7 @@ endif()
 # wants the core - and ksuser for KSDATAFORMAT_SUBTYPE_PCM and _IEEE_FLOAT,
 # which the WAVEFORMATEXTENSIBLE names and which live in no other import lib.
 if(WIN32)
-  target_link_libraries(ez2platform_gl PUBLIC ole32 oleaut32 avrt ksuser)
+  target_link_libraries(ez2platform_gl PUBLIC ole32 oleaut32 avrt ksuser winhttp)
   # THE ASIO SDK HEADERS ARE ALREADY IN THIS TREE, vendored inside 2EZConfig,
   # so ../common/ezasio.c includes them from there rather than a second copy
   # being taken. Steinberg dual-licensed the SDK under GPLv3 in October 2025,

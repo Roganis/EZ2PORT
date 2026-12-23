@@ -7,7 +7,7 @@
 #include "doc_clip.h"
 #include "io.h"
 #include "tree.h"
-#include "zip.h"
+#include "../../../ez2/zip.h"
 #include "../../../ez2/cfgdir.h"
 #include "../../../ez2/dds.h"
 #include "../../../ez2/file.h"

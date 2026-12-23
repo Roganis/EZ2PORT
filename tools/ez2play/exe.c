@@ -7,7 +7,16 @@
  */
 #include "ez2play.h"
 
+#include "../../platform/common/ezupdate.h"
+
 int main(int argc, char **argv)
 {
-    return ez2play_main(argc, argv);
+    int rc;
+
+    ezUpdateInit(EZ2PORT_BUILD);
+    if (argc > 1 && strcmp(argv[1], "--update") == 0)
+        return update_command(argc > 2 ? argv[2] : "check");
+    rc = ez2play_main(argc, argv);
+    ezUpdateRestarted(argv);        /* a new version, just put in place */
+    return rc;
 }
