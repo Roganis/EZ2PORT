@@ -166,10 +166,10 @@ int run_result(const PlayResult *r, const char *player,
      * 0 -> 1 -> 4 -> 7 instead: case 1 hands over to case 4 at 0x258 (or on
      * a press past 158) and case 4 - the winner banner - runs its own 0x1e0
      * (480), which is what the port used to wait for the whole screen.
-     * Phase 7 then fades -10 a tick from 255 (26 ticks), plays NextStage
-     * (fNextStage on a fail) once the Rank voice is idle, and hands over
-     * when the fade has bottomed AND that sample is done (SCREEN-AUDIT.md
-     * 6.1, 6.2, 6.4). */
+     * Phase 7 then stops the music, plays NextStage (fNextStage on a fail)
+     * at once, fades -10 a tick from 255 (26 ticks), and hands over when the
+     * fade has bottomed AND that sample is done (SCREEN-AUDIT.md 6.1, 6.2,
+     * 6.4). */
     int result_ticks = 0x640 - 1;
     int played_sting = 0, next_pending = 0;
     EzSound *snd_next = 0;
@@ -858,7 +858,13 @@ int run_result(const PlayResult *r, const char *player,
             printf("result: cv2 grade %d, bonus paid at tick %d\n",
                    cv2_grade, frames);
         }
-        if (next_pending && !(sting && ezSoundPlaying(sting))) {
+        /* Phase 7's first tick: the music stops (m_28e0) and NextStage starts,
+         * over the Rank voice if that still sounds - case 7 asks only the two
+         * NextStage voices whether they are busy. The port waited for Rank
+         * first, which on an early key was two more seconds of black. */
+        if (next_pending) {
+            if (bgm)
+                ezSoundStop(bgm);
             if (snd_next)
                 ezSoundPlay(snd_next, 0);
             next_pending = 0;
