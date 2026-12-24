@@ -16,9 +16,16 @@ static char  g_screen[64] = "";
 static long  g_frame;
 static long  g_screen_ms;
 
+static double (*g_clock)(void);
+
+void ez2_scenetrace_clock(double (*ms)(void))
+{
+    g_clock = ms;
+}
+
 static long now_ms(void)
 {
-    return (long)(clock() * 1000L / CLOCKS_PER_SEC);
+    return g_clock ? (long)g_clock() : (long)(clock() * 1000L / CLOCKS_PER_SEC);
 }
 
 int ez2_scenetrace_open(const char *path)
@@ -81,8 +88,8 @@ void ez2_scenetrace_event(const char *ev, const char *fields)
     if (!g_on || ev == 0)
         return;
     ez2_scenetrace_quote(g_screen, q, (int)sizeof q);
-    fprintf(g_out, "{\"ev\":\"%s\",\"screen\":%s,\"frame\":%ld%s%s}\n",
-            ev, q, g_frame, fields && fields[0] ? "," : "", fields ? fields : "");
+    fprintf(g_out, "{\"ev\":\"%s\",\"screen\":%s,\"frame\":%ld,\"t\":%ld%s%s}\n",
+            ev, q, g_frame, now_ms(), fields && fields[0] ? "," : "", fields ? fields : "");
     fflush(g_out);              /* a run cut short still shows its last screen */
 }
 

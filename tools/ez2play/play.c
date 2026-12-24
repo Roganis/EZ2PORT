@@ -3455,6 +3455,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                sample_count, index.count);
         ez2_ezi_free(&index);
     }
+    warm_stop();                        /* the select's read-ahead of them */
 
     /* AN OUTPUT THAT STOPPED in an earlier stage (unplugged, an exclusive
      * endpoint gone, an ASIO reset) played that stage on the wall clock;
@@ -3797,6 +3798,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * restarts the pump only when the count is over (update2 @0x4249e0
          * returns until pending->ready, then start() @0x41fa10 restarts
          * it), so nothing plays before then. */
+        if (frames == 30)               /* settled: the result, meanwhile */
+            warm_result(root, gds_mode);
         /* The chart's VOLUME records first, so a note at the same moment
          * already takes the new level. A record lands on the track's own
          * entry and on every lane that plays the track. */

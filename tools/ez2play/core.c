@@ -456,6 +456,7 @@ void trace_screen(void)
     ez2_scenetrace_screen(g_screen);  /* the scene tracer (ez2/scenetrace.h) */
     ezOracleScreen(g_screen);     /* the screen oracle keys its frames by this */
     transition_screen();          /* the theme's way between screens */
+    ezSoundHold(1);               /* until its first frame shows */
 }
 
 void take_shot(const char *shot)

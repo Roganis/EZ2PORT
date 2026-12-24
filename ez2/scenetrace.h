@@ -24,6 +24,12 @@
  *     {"ev":"sound_play","screen":"title","frame":0,"path":"system/title/Title.wav","loop":1}
  *     {"ev":"input","screen":"title","frame":120,"channel":0,"down":1}
  *
+ * Every event also carries `t`, the wall clock in milliseconds. Four events
+ * are about time alone: `sound_go` (sounds held for the screen's first picture
+ * are let go: ezSoundHold), `slow` (a frame that took more than 22 ms, with its
+ * `ms`), `movie_first` (an HD movie's first picture, with the `ms` the draw
+ * waited for it) and `movie_late` (the decoder was behind the draw).
+ *
  * Paths are relative to the game root where they lie under it (a theme's
  * file reports the game path it stands in for), so a trace taken on one
  * machine reads on another. Nothing here is on when the variable is unset:
@@ -37,6 +43,9 @@ extern "C" {
 
 /* Open the sink; "-" is stderr. Returns 1 when tracing is on afterwards. */
 int  ez2_scenetrace_open(const char *path);
+/* The wall clock `t` is read from, in ms (ezTimeMsF); without one it is the
+ * processor time used, which a wait does not show in. */
+void ez2_scenetrace_clock(double (*ms)(void));
 int  ez2_scenetrace_on(void);
 void ez2_scenetrace_close(void);
 

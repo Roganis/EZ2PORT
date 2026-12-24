@@ -777,6 +777,8 @@ int run_result(const PlayResult *r, const char *player,
         char line[128];
         int nev, i, y;
 
+        if (frames == 40)               /* settled: the next stage's select, meanwhile */
+            warm_song_select(root_for_result, r->id.mode_name);
         /* Phase 7's hand-over: the fade bottomed AND NextStage done. */
         if ((fade_gone(&fd, frames) && !next_pending &&
              !(snd_next && ezSoundPlaying(snd_next))) ||

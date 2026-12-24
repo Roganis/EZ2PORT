@@ -1000,6 +1000,8 @@ int run_title(const char *root, const char *exe, const char *shot,
         EzInputEvent ev[32];
         int nev, k;
 
+        if (frames == 40)               /* settled: the next screen, meanwhile */
+            warm_mode_select(root);
         ez2_lights_title_seated(seat[0] || seat[1]);
         lights_title_seats(seat[0], seat[1]);
         /* update2 counts m_restart up while `have > 0` and tickLamps restarts
@@ -1556,7 +1558,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     int frames = 0, cur = 0 /* the basic page's own seed: 5KeyMix */;
     menu_scene *msc = 0;                  /* SCENE-RENDERER.md step 4 */
     int msc_cur = -1, msc_go = 0, msc_shown = -1;
-    int go = 0, page = 0, i, j;
+    int go = 0, page = 0, warmed = 0, i, j;
     /* State 3 - the confirmed hold - runs INSIDE this loop: the original
      * keeps drawing the backdrop, the prompts and the credit plate under
      * Mode_Intro.str (play5k_hits frame 189: e_scanline, bg_grad, press_s,
@@ -1775,6 +1777,13 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
     while (ezPlatformPump()) {
         EzInputEvent ev[32];
         int nev, k;
+
+        if (frames == 20)               /* settled: the song select, meanwhile */
+            warm_song_select(root, 0);
+        if (go && !warmed) {            /* and now the mode is known */
+            warmed = 1;
+            warm_song_select(root, ez2_mode_name((ez2_mode)cur));
+        }
         /* f95d8, seeded 0x28 by the ctor, and m44b750 @0x44b750 runs only
            from state 1 - AFTER the fade-in - so the clock starts there
            (SCREEN-AUDIT.md 2.8). Measured: the original shows 39 from frame
