@@ -642,6 +642,14 @@ void ezSetProjection(float nearZ, float farZ, float fovRadians);
 
 /* ---- audio -------------------------------------------------------------- */
 EzSound *ezSoundLoad(const char *path);
+/* ezSoundLoad IN TWO HALVES, for a sound too long to read between two frames:
+ * ezSoundRead is the file and its parse, on any thread (`stop`, may be 0, is
+ * asked as it goes and ends it: 0 then), ezSoundFromData the rest, on the main
+ * one. It takes `d` whatever comes of it; 0 for a `d` of 0. */
+typedef struct EzSoundData EzSoundData;
+EzSoundData *ezSoundRead(const char *path, int (*stop)(void *), void *arg);
+EzSound *ezSoundFromData(EzSoundData *d);
+void     ezSoundDataFree(EzSoundData *d);
 void     ezSoundFree(EzSound *s);
 void     ezSoundPlay(EzSound *s, int loop);
 /* Re-read the sound under the SAME handle from another game path - a

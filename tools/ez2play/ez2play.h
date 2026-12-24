@@ -829,6 +829,13 @@ void warm_song_select(const char *root, const char *mode_name);
 void warm_stage(const char *root, const char *mode_name);
 void warm_result(const char *root, const char *mode_name, const char *song, int level);
 void warm_song(const char *chart_path);
+/* ahead.c: the select's songs read while the list moves. */
+void ahead_on(int on);
+void ahead_stop(void);
+int  ahead_preview(const char *root, const char *path);
+void ahead_preview_drop(void);
+int  ahead_preview_take(EzSound **out);
+void ahead_charts(const char *root, const char *mode_name, const ez2_song_entry *const *e, int n);
 int  ez2_faithful(void);      /* core.c: the deliberate departures switched off */
 void take_shot(const char *shot);
 void strip_variant(char *sw);
@@ -849,7 +856,7 @@ void select_opts_slide(SelectState *st);
 void select_opts_panel_draw(SelectState *st, const char *mode_name, float dx, int frames);
 void select_opts_style_draw(SelectState *st, const char *mode_name, float dx, int frames);
 void select_free(SelectState *st);
-void select_prefetch(const SelectState *st, const ez2_songdb *page, const ez2_songdb *full, const char *mode_name);
+void select_prefetch(const SelectState *st, const ez2_songdb *page, const ez2_songdb *full, const char *root, const char *mode_name);
 void select_prefetch_stop(void);
 void select_refresh(SelectState *st, const ez2_songdb *db, const char *root, const char *mode_name, const ez2_select_wheel *wheel);
 void select_tier_tick(SelectState *st);

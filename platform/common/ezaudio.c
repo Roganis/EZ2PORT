@@ -1064,65 +1064,113 @@ int ezSoundReloadFrom(EzSound *s, const char *path)
     return 1;
 }
 
-EzSound *ezSoundLoad(const char *path)
+struct EzSoundData {
+    unsigned char *bytes;
+    ez2_ssf        ssf;
+    char           file[1024];
+};
+
+void ezSoundDataFree(EzSoundData *d)
 {
-    char resolved[1024];
-    EzSound *s;
+    if (d) {
+        free(d->bytes);
+        free(d);
+    }
+}
+
+/* The half that reads: no state of the mixer's, so any thread may. */
+EzSoundData *ezSoundRead(const char *path, int (*stop)(void *), void *arg)
+{
+    EzSoundData *d = (EzSoundData *)calloc(1, sizeof *d);
     FILE *f;
     long sz;
-    size_t n;
+    size_t n = 0, k;
 
-    if (!g_audio_up && !ezAudioInit())
+    if (!d)
         return 0;
-    if (ezPathResolve(path, resolved, (int)sizeof resolved) == 0)
-        SDL_strlcpy(resolved, path, sizeof resolved);
+    if (ezPathResolve(path, d->file, (int)sizeof d->file) == 0)
+        SDL_strlcpy(d->file, path, sizeof d->file);
 
-    f = fopen(resolved, "rb");
-    if (!f)
-        return 0;
+    f = fopen(d->file, "rb");
+    if (!f) { free(d); return 0; }
     fseek(f, 0, SEEK_END);
     sz = ftell(f);
     fseek(f, 0, SEEK_SET);
-    if (sz <= 0) { fclose(f); return 0; }
+    if (sz > 0)
+        d->bytes = (unsigned char *)malloc((size_t)sz);
+    if (!d->bytes) { free(d); fclose(f); return 0; }
+    while (n < (size_t)sz) {
+        size_t want = (size_t)sz - n;
 
-    s = (EzSound *)calloc(1, sizeof *s);
-    if (!s) { fclose(f); return 0; }
-    s->bytes = (unsigned char *)malloc((size_t)sz);
-    if (!s->bytes) { free(s); fclose(f); return 0; }
-    n = fread(s->bytes, 1, (size_t)sz, f);
+        if (stop && want > (1u << 18))
+            want = 1u << 18;
+        k = fread(d->bytes + n, 1, want, f);
+        n += k;
+        if (k < want)
+            break;
+        if (stop && stop(arg)) {
+            fclose(f);
+            ezSoundDataFree(d);
+            return 0;
+        }
+    }
     fclose(f);
 
     /* A REAL WAV (RIFF) - a theme's sound as an author saved it (a skin's
      * own files, SKIN-EDITOR-ROADMAP.md D5) - becomes the .ssf image the
      * mixer plays. The game's `.wav` files are .ssf inside, and no .ssf
      * starts "RIFF" (it would be 18770 channels). */
-    if (n >= 12 && memcmp(s->bytes, "RIFF", 4) == 0) {
+    if (n >= 12 && memcmp(d->bytes, "RIFF", 4) == 0) {
         unsigned char *img = 0;
         size_t img_n = 0;
         char why[128] = "";
 
-        if (ez2_ssf_from_wav(s->bytes, n, &img, &img_n, why, sizeof why) != EZ2_SSF_OK) {
-            fprintf(stderr, "ezSoundLoad: %s: %s\n", resolved, why);
-            free(s->bytes);
-            free(s);
+        if (ez2_ssf_from_wav(d->bytes, n, &img, &img_n, why, sizeof why) != EZ2_SSF_OK) {
+            fprintf(stderr, "ezSoundLoad: %s: %s\n", d->file, why);
+            ezSoundDataFree(d);
             return 0;
         }
-        free(s->bytes);
-        s->bytes = img;
+        free(d->bytes);
+        d->bytes = img;
         n = img_n;
     }
     {
-        int rc = ez2_ssf_parse(s->bytes, n, &s->ssf);
+        int rc = ez2_ssf_parse(d->bytes, n, &d->ssf);
 
         if (rc != EZ2_SSF_OK) {
             /* said out loud: a theme's broken sound is otherwise just a
              * silence nobody can trace (the 7dolls files, ssf.c, too) */
-            fprintf(stderr, "ezSoundLoad: %s: %s\n", resolved, ez2_ssf_strerror(rc));
-            free(s->bytes);
-            free(s);
+            fprintf(stderr, "ezSoundLoad: %s: %s\n", d->file, ez2_ssf_strerror(rc));
+            ezSoundDataFree(d);
             return 0;
         }
     }
+    return d;
+}
+
+EzSound *ezSoundLoad(const char *path)
+{
+    if (!g_audio_up && !ezAudioInit())
+        return 0;
+    return ezSoundFromData(ezSoundRead(path, 0, 0));
+}
+
+EzSound *ezSoundFromData(EzSoundData *d)
+{
+    char resolved[1024];
+    EzSound *s;
+
+    if (!d)
+        return 0;
+    s = !g_audio_up && !ezAudioInit() ? 0 : (EzSound *)calloc(1, sizeof *s);
+    if (!s) {
+        ezSoundDataFree(d);
+        return 0;
+    }
+    s->bytes = d->bytes;
+    s->ssf = d->ssf;
+    memcpy(resolved, d->file, sizeof resolved);
+    free(d);
     s->frames = ez2_ssf_frames(&s->ssf);
     s->cursor = s->frames;          /* stopped */
     s->gain_l = s->gain_r = 1.0f;
@@ -1156,7 +1204,7 @@ EzSound *ezSoundLoad(const char *path)
      * nothing anywhere to say so. Failing the load instead means the one
      * caller that counts them reports the truth. */
     SDL_UnlockMutex(g_lock);
-    SDL_Log("ezSoundLoad: no room to mix %s", path);
+    SDL_Log("ezSoundLoad: no room to mix %s", resolved);
     ezInspectSoundClose(s);
     free(s->paths);
     free(s->bytes);

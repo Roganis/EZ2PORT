@@ -38,7 +38,7 @@ void ez2_mutex_free(ez2_mutex *m);
  * a function here, in its own place, that returns once it has stopped; each of
  * those tables calls ez2_before_change before it changes, which stops them in
  * this order (the files' reader hands the textures' its list). Main thread only. */
-enum { EZ2_READER_FILES, EZ2_READER_TEXTURES, EZ2_READERS };
+enum { EZ2_READER_FILES, EZ2_READER_SONGS, EZ2_READER_TEXTURES, EZ2_READERS };
 void ez2_before_change_set(int who, void (*stop)(void));
 void ez2_before_change(void);
 

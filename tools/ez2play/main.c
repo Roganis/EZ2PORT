@@ -1074,6 +1074,7 @@ tables_done:
 
         ezTexturePrefetchOn(on);
         warm_on(on);
+        ahead_on(on);
     }
     g_window_up = 1;                  /* a conversion from here on draws */
 
@@ -1640,7 +1641,7 @@ tables_done:
                 }
                 seed_page(&db, open_cat, &page);
                 /* the list starts now, behind the mode's intro */
-                select_prefetch(&st, &page, &db, smode);
+                select_prefetch(&st, &page, &db, root, smode);
             }
             /* --song starts the cursor there AND plays it straight away, which
              * is what makes the whole chain runnable with nobody at the
@@ -1869,6 +1870,7 @@ tables_done:
                                          "select", passive_limit, shot)) {
                         out.quit = 1;
                     }
+                    ahead_stop();
                     break;
 
                 case EZ2_STEP_MAIN_GAME:
@@ -2329,6 +2331,7 @@ tables_done:
 
     reset_chart_state();
     warm_on(0);
+    ahead_on(0);
     ez2_lights_close();
     ezAudioShutdown();
     ezPluginStop();
