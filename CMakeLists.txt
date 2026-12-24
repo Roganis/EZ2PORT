@@ -82,6 +82,7 @@ add_library(ez2core STATIC
   ez2/optword.c
   ez2/selectwheel.c
   ez2/selectopts.c
+  ez2/selectcode.c
   ez2/session.c
   ez2/ranking.c
   ez2/savefile.c

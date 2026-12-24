@@ -716,6 +716,10 @@ void ez2_skin_draw_paddle(ez2_skin *s, float x, float half, int lane_count,
     ezDrawRect(left, jy - 12.0f, right, jy - 10.0f, 0xffffffff);
 }
 
+static float g_note_dy;
+
+void ez2_skin_set_note_dy(float dy) { g_note_dy = dy; }
+
 float ez2_skin_judge_y(const ez2_skin *s)
 {
     int i;
@@ -730,7 +734,8 @@ float ez2_skin_judge_y(const ez2_skin *s)
     if (s->pvi.target.count > 0 && s->catcher_clip)
         return (float)s->pvi.target.bars[0].y + (float)s->pvi.target.bars[0].h;
     if (s->pvi.target.count > 0)
-        return (float)s->pvi.target.bars[0].y + (float)s->pvi.target.bars[0].h * 0.5f;
+        return (float)s->pvi.target.bars[0].y + (float)s->pvi.target.bars[0].h * 0.5f +
+               g_note_dy;
     for (i = 0; i < MAX_LANES; i++)
         if (ez2_skin_lane_enabled(s, i))
             return (float)s->pvi.tracks[i].press_y;
@@ -1404,7 +1409,8 @@ static void beam(float lx, float rx, float y, float h, unsigned c0, unsigned c1)
  *     f1848 = (int)(y + y) + f18d8 + g_1b2ea80
  *
  * f18d8 being the .pvi Coord (363 in the 5K style) and g_1b2ea80 zero
- * unless the fix is on. Measured on play5k_hits: the bar's row runs 363,
+ * unless the fix is on (-2, which the bar's own draw takes off again:
+ * ez2_skin_set_note_dy). Measured on play5k_hits: the bar's row runs 363,
  * 364, 363, 362, 363, 364 ... with a 960 ms period, i.e. the clock is the
  * stage's ms and the span 480 (or ms/10 and 48 - the frames cannot tell
  * them apart); 6.28, not two pi, decides the exact frame the truncation
@@ -1443,7 +1449,8 @@ static float beam_bottom(const ez2_skin *s)
         /* f1850 = heightOf(f1854[0]): the texture's, not the Size's. */
         if (s->target)
             ezTextureSize(s->target, &tw, &th);
-        return bar_y(s) + (float)(th > 0 ? th : 6);
+        /* f18d4 = f1850 + f1848 + g_1b2ea80, and f1848 has it once already */
+        return bar_y(s) + (float)(th > 0 ? th : 6) + 2.0f * g_note_dy;
     }
     return ez2_skin_judge_y(s) + 6.0f;
 }

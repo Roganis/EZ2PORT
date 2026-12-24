@@ -123,6 +123,9 @@ int   ez2_skin_lane_enabled(const ez2_skin *s, int lane);
 float ez2_skin_lane_x(const ez2_skin *s, int lane);        /* left edge */
 float ez2_skin_lane_w(const ez2_skin *s, int lane);
 float ez2_skin_judge_y(const ez2_skin *s);
+/* JUDGEMENT CHANGE (ez2/selectcode.h): the keys panels' notes and measure lines
+ * `dy` off the judge line, for every skin; the target bar stays. 0 is off. */
+void ez2_skin_set_note_dy(float dy);
 
 /* The field's horizontal extent in design space, over the ENABLED tracks -
  * `ez2_layout_anchor_for_box` (../ez2/layout.h) turns it into the screen edge

@@ -265,9 +265,11 @@ int run_channel_select(const char *root, const char *mode_name,
     menu_scene *msc = 0;
     EzTexture *tag = 0;
     int msc_cur = -1;
+    JudgeCode jcode;          /* the hidden code, as on the song select */
 
     if (!courses || courses->count <= 0)
         return 0;
+    judge_code_open(&jcode);
     memset(&ost, 0, sizeof ost);
     select_opts_set(&ost, opts);
     select_opts_load(&ost, root, mode_name);
@@ -575,6 +577,7 @@ int run_channel_select(const char *root, const char *mode_name,
          * credit: the effector row is the cabinet's, not a side's. */
         select_opts_panel_draw(&ost, mode_name, 511.0f - ost.opt_slide, frames);
         select_opts_style_draw(&ost, mode_name, 511.0f - ost.opt_slide, frames);
+        judge_code_draw(&jcode, 390.0f);
 
         /* No caption, no legend: the level is not drawn on this page, only
          * published on confirm (SCREEN-AUDIT.md 4.17). */
@@ -604,6 +607,8 @@ channel_skinned:
          * until 2026-10-01. */
 
         nev = menu_events(ev, 16, TT_NONE);
+        if (!picked && frames > fade_in_frames(&fd))
+            judge_code_tick(&jcode, root, ev, nev);
         /* FX3 repeats on the note skin while held, as on the song select:
          * armed at 150 ms, a step every five frames, never at skin 7. */
         if (!picked && ost.opt_page == 1 && ezInputDown(EZ_IN_EFFECT3) &&
@@ -725,6 +730,7 @@ channel_skinned:
     if (snd_efftab) { ezSoundStop(snd_efftab); ezSoundFree(snd_efftab); }
     if (snd_effsnd) { ezSoundStop(snd_effsnd); ezSoundFree(snd_effsnd); }
     if (snd_skin)   { ezSoundStop(snd_skin);   ezSoundFree(snd_skin); }
+    judge_code_free(&jcode);
     select_opts_get(opts, &ost);
     ez2_bga_clip_free(ost.optpanel);
     ez2_bga_clip_free(ost.optpanel2);
@@ -806,6 +812,7 @@ int run_title(const char *root, const char *exe, const char *shot,
      * @0x44e9b0's field defaults) - a new credit starts on the normal
      * tables. */
     ez2_ranking_set_alt(0);
+    g_judge_change = 0;           /* and JUDGEMENT CHANGE (0x44ebc5) */
     g_catch_overlay = 0;          /* and the catch BLACK option (0x44ebe4) */
     /* AND THE PANEL STYLE THE PEDAL PICKED. g_37dcf1c is in the run of option
      * globals resetGlobals430b50 @0x430b50 zeroes at the head of each round

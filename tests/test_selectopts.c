@@ -8,9 +8,11 @@
  * list is every handler carrying `heldFor(8) >= 0x96 && g_37dcea4 != 7`.
  */
 #include "../ez2/selectopts.h"
+#include "../ez2/selectcode.h"
 #include "../ez2/noteorder.h"
 
 #include <stdio.h>
+#include <string.h>
 
 static int failures;
 
@@ -205,8 +207,36 @@ static void test_cv2_tick(void)
           "in order: 11ambit's floor first, then the kind-7 stops (2 is one)");
 }
 
+/* The hidden code, as m446440 and m4462e0 take it. */
+static void test_code(void)
+{
+    ez2_select_code c;
+    int i, hits = 0;
+
+    memset(&c, 0, sizeof c);
+    ez2_select_code_tick(&c, 0);
+    for (i = 0; i < 3; i++)
+        hits += ez2_select_code_key(&c, 6);
+    check(hits == 0, "FX1 three times without the pedal is nothing");
+    ez2_select_code_tick(&c, 1);
+    check(!ez2_select_code_key(&c, 6), "nor on the pedal's own tick");
+    ez2_select_code_tick(&c, 1);
+    check(!ez2_select_code_key(&c, 6) && !ez2_select_code_key(&c, 6) &&
+          ez2_select_code_key(&c, 6), "the pedal held and FX1 x3 is the code");
+    check(!ez2_select_code_key(&c, 6) && !ez2_select_code_key(&c, 6) &&
+          ez2_select_code_key(&c, 6), "three more, the pedal still held, are it again");
+    check(!ez2_select_code_key(&c, 6) && !ez2_select_code_key(&c, 6) &&
+          !ez2_select_code_key(&c, 10) && !ez2_select_code_key(&c, 6) &&
+          !ez2_select_code_key(&c, 6), "a white key between them breaks it");
+    ez2_select_code_tick(&c, 0);
+    ez2_select_code_tick(&c, 1);
+    ez2_select_code_tick(&c, 1);
+    check(!ez2_select_code_key(&c, 6), "and so does letting the pedal go");
+}
+
 int main(void)
 {
+    test_code();
     test_scratch_keys();
     test_scratch_rings();
     test_catch();
