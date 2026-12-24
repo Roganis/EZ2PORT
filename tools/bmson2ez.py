@@ -65,6 +65,19 @@ KEYSOUND_SLOTS = 0x800        # ezi.c: the ORIGINAL's table; the port may raise 
 HOLD_BIAS = 6                 # chart.c ez2_note_hold_ticks
 NAME_LEN = 64
 
+# THE AUDIO-END MARKER (end_marker). A stage ends at its chart's last record,
+# and what still rings then is cut: the game's own charts are written so that
+# the music is over by that record, and a converted one's last record is just
+# its last note.
+AUDIBLE = 52                  # int16 rms: about -56 dBFS, below it a tail is silence
+AUDIBLE_BLOCK = 441           # measured over 10 ms: one stray click at the end of a
+                              # file (a converted piano has one, ten seconds after its
+                              # last sound) is not music
+RING_RELEASE = 0.05           # seconds kept after the last audible block
+MARKER_MARGIN = 0.2           # the marker sits this long after the sound's end
+MARKER_SLACK = 0.25           # a sound over this soon after the last record needs none
+MARKER_MAX = 8.0              # and it never holds the stage open longer than this
+
 # abm.c kXor[5]: Final EX. {dataStart, width, height, bpp}
 ABM_XOR = (0x109A, 0xCFA1, 0x51AE, 0xB18F)
 
@@ -665,6 +678,7 @@ class AudioBank(object):
         self.report = report
         self.cache = {}
         self.written = {}
+        self.audible = {}           # slice name -> seconds until it falls silent
         try:
             import numpy
             self.np = numpy
@@ -720,8 +734,21 @@ class AudioBank(object):
             b = len(pcm) if end_s is None else min(len(pcm), int(end_s * RATE))
             seg = pcm[a:b] if a < b else pcm[0:0]
             write_ssf(os.path.join(self.out_dir, base + ".ssf"), seg.tobytes())
+            self.audible[base + ".wav"] = audible_seconds(self.np, seg)
         self.written[key] = base + ".wav"      # the .ezi spells .wav; ez2_ezi_resolve swaps
         return base + ".wav"
+
+
+def audible_seconds(np, pcm):
+    """Seconds until a sample falls silent, a silent tail left out."""
+    if not len(pcm):
+        return 0.0
+    power = np.add.reduceat((pcm.astype(np.int64) ** 2).sum(axis=1),
+                            np.arange(0, len(pcm), AUDIBLE_BLOCK))
+    loud = np.flatnonzero(power > AUDIBLE * AUDIBLE * AUDIBLE_BLOCK * CHANNELS)
+    if not len(loud):
+        return 0.0
+    return min(len(pcm), (int(loud[-1]) + 1) * AUDIBLE_BLOCK) / float(RATE) + RING_RELEASE
 
 
 def write_ssf(path, pcm_bytes, channels=CHANNELS, rate=RATE, bits=16):
@@ -754,6 +781,22 @@ def note_record(tick, key_index, hold_ticks):
 
 def bpm_record(tick, bpm):
     return struct.pack("<IBf", tick, 3, bpm) + b"\0" * 4
+
+
+def end_marker(tempo, last_tick, tail_tick, ring_end):
+    """The tick of the silent record that keeps the stage open until the music
+    is over, or None when it already is. `last_tick` is the chart's last
+    record, `tail_tick` the end of its longest-running hold (the stage ends at
+    a hold's START, so a tail needs the room as well), `ring_end` the second
+    the last sound falls silent. bmson.c's end_marker says the same."""
+    last = tempo.seconds(last_tick)
+    tail = tempo.seconds(tail_tick)
+    end = max(ring_end, tail)
+    if end <= last + MARKER_SLACK:
+        return None
+    at = min(end + MARKER_MARGIN, max(last + MARKER_MAX, tail))
+    t0, bpm = tempo.points[-1]          # no tempo change comes after the last record
+    return t0 + int(math.ceil((at - tempo.seconds(t0)) * bpm * tempo.tpq / 60.0 - 1e-6))
 
 
 def write_ezff(path, title, bpm, tracks, total_ticks, tpq=TICKS_PER_QUARTER):
@@ -990,6 +1033,8 @@ def convert_chart(path, root, key, out_dir, bank, report, judge_scale, tier):
     dropped = {"mine": 0, "up": 0, "invisible": 0, "unmapped": 0}
     stats = {"notes": 0, "holds": 0, "auto": 0, "slices": 0}
     unmapped_x = set()
+    ring_end, ring_name = 0.0, ""       # when the last sound falls silent, and whose it is
+    tail_tick = 0
 
     def slot_for(name):
         if name not in keysounds:
@@ -1034,6 +1079,8 @@ def convert_chart(path, root, key, out_dir, bank, report, judge_scale, tier):
             idx = slot_for(fname)
             tick = tl.tick(int(n["y"]))
             hold = tl.ticks(int(n.get("l") or 0))
+            if t_now + bank.audible.get(fname, 0.0) > ring_end:
+                ring_end, ring_name = t_now + bank.audible.get(fname, 0.0), name
             if x == 0:
                 track = None
                 for t in auto_tracks:
@@ -1058,6 +1105,7 @@ def convert_chart(path, root, key, out_dir, bank, report, judge_scale, tier):
             stats["notes"] += 1
             if hold > 0:
                 stats["holds"] += 1
+                tail_tick = max(tail_tick, tick + hold)
             tracks.setdefault(track, []).append((tick, note_record(tick, idx, hold)))
 
     for _ in d.get("mine_channels") or []:
@@ -1075,6 +1123,16 @@ def convert_chart(path, root, key, out_dir, bank, report, judge_scale, tier):
     for recs in tracks.values():
         for tick, _ in recs:
             total = max(total, tick)
+    marker = end_marker(tempo, total, tail_tick, ring_end)
+    if marker is not None:
+        # a repeat of the tempo in force: no sound, no change, only a last record
+        tracks.setdefault(0, []).append((marker, bpm_record(marker, tempo.points[-1][1])))
+        added = tempo.seconds(marker) - tempo.seconds(total)
+        report.say("    audio-end marker: +%.2f s (%s)%s"
+                   % (added, ring_name if ring_end >= tempo.seconds(tail_tick) else "a hold's tail",
+                      ", capped at %g s" % MARKER_MAX
+                      if ring_end > tempo.seconds(marker) else ""))
+        total = marker
     suffix = {"NM": "", "HD": "-hd", "SHD": "-shd", "EX": "-ex"}[tier]
     stem = "%s1p-%s%s" % (folder, key, suffix)
     write_ezff(os.path.join(out_dir, stem + ".ez"), str(info.get("title") or key),
@@ -1450,6 +1508,28 @@ def selftest():
         print("FAIL: the tempo was not raised to four beats a bar"); ok = False
     if [b for _, b in rec] != [4, 3, 1, 3] or [y for y, _ in rec[1:]] != w[8:11]:
         print("FAIL: the 3/4 and short bars do not carry their own records"); ok = False
+
+    # THE AUDIO-END MARKER. 120 BPM then 150 from tick 240 (2.5 s): 120 ticks
+    # a second where the marker goes.
+    t = Tempo(120.0, [(240, 150.0)], 48)
+    for what, got, want in (
+            ("a sound ringing 0.55 s on", end_marker(t, 240, 0, 3.05), 330),
+            ("one over within the slack", end_marker(t, 240, 0, 2.74), None),
+            ("a sound ringing 20 s on: capped", end_marker(t, 240, 0, 22.5), 240 + 960),
+            ("a hold's tail past every sound", end_marker(t, 240, 360, 2.6), 384),
+            ("a tail past the cap is still reached", end_marker(t, 240, 1440, 2.6), 1440)):
+        if got != want:
+            print("FAIL: end marker, %s: %r, not %r" % (what, got, want)); ok = False
+    # and what counts as sound: a second of it, nine of silence, then a click
+    try:
+        import numpy as np
+        pcm = np.zeros((10 * RATE, CHANNELS), dtype=np.int16)
+        pcm[:RATE] = 1000
+        pcm[-6:] = 124
+        if abs(audible_seconds(np, pcm) - 1.0 - RING_RELEASE) > 0.001:
+            print("FAIL: a click after the sound counts as sound"); ok = False
+    except ImportError:
+        pass
 
     print("bmson2ez selftest: %s" % ("PASS" if ok else "FAIL"))
     return 0 if ok else 1
