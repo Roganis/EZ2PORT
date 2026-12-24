@@ -1633,7 +1633,13 @@ static void draw_layout_wide(ez2_bga_clip *c, int frame, const SelWide *w)
         if (!w->on) {
             edge_extend(b.tex, b.xy, b.uv, b.argb, 0);
         } else {
-            if (b.xy[0] < 300.0f)               /* the title, the list, the band */
+            /* where the row stands whatever its turn: the disc's ring rolls, and
+             * its first corner goes left of 300 for a moment every round */
+            float left = (b.xy[0] + b.xy[4] -
+                          sqrtf((b.xy[2] - b.xy[0]) * (b.xy[2] - b.xy[0]) +
+                                (b.xy[3] - b.xy[1]) * (b.xy[3] - b.xy[1]))) / 2.0f;
+
+            if (left < 300.0f)                  /* the title, the list, the band */
                 ezPushAnchor(EZ_ANCHOR_LEFT);
             else if (b.xy[1] < 100.0f && b.xy[5] < 110.0f)
                 /* the hint; its words run past 640 in some languages */
