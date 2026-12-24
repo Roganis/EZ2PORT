@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../LICENSE. */
 #include "../ez2/bmson.h"
+#include "../ez2/abm.h"
 #include "../ez2/json.h"
 #include "../ez2/chart.h"
 #include "../ez2/ezi.h"
@@ -35,6 +36,22 @@ static void put(const char *path, const char *text)
 {
     FILE *f = fopen(path, "wb");
     if (f) { fputs(text, f); fclose(f); }
+}
+
+/* a stand-in picture decoder: "stage.png" is an 800x400 red picture, anything
+ * else a 300x80 green banner */
+static int fake_image(const char *path, unsigned char **rgba, int *w, int *h)
+{
+    int stage = strstr(path, "stage.png") != 0, i;
+    *w = stage ? 800 : 300;
+    *h = stage ? 400 : 80;
+    *rgba = (unsigned char *)calloc((size_t)*w * *h, 4);
+    if (!*rgba) return 0;
+    for (i = 0; i < *w * *h; i++) {
+        (*rgba)[i * 4 + (stage ? 0 : 1)] = 200;
+        (*rgba)[i * 4 + 3] = 255;
+    }
+    return 1;
 }
 
 /* a mono 8-bit PCM wav of `n` frames at 8000 Hz: a short buzz */
@@ -230,6 +247,41 @@ int main(void)
         check(got == 4 && t && n == strlen("a movie's bytes") &&
               memcmp(t, "a movie's bytes", n) == 0,
               "a folder named as its key does not empty its own movie");
+        free(t);
+    }
+
+    /* ---- the splash is fitted inside the screen, from the loading picture ---- */
+    {
+        ez2_bmson_decoders dec = { 0, fake_image };
+        ez2_image img;
+        unsigned char *t;
+        size_t n;
+        int got;
+
+        snprintf(src, sizeof src, "%s/splash", base);     EZ2_TEST_MKDIR(src);
+        snprintf(path, sizeof path, "%s/stage.png", src);  put(path, "x");
+        snprintf(path, sizeof path, "%s/banner.png", src); put(path, "x");
+        snprintf(path, sizeof path, "%s/a.bmson", src);
+        put(path, "{\"info\":{\"title\":\"S\",\"level\":4,\"init_bpm\":120,\"resolution\":240,"
+                  "\"mode_hint\":\"ez2-5k\",\"title_image\":\"banner.png\","
+                  "\"eyecatch_image\":\"stage.png\"},\"sound_channels\":[{\"name\":\"k.wav\","
+                  "\"notes\":[{\"x\":11,\"y\":0,\"l\":0,\"c\":false}]}]}");
+        got = ez2_bmson_import(src, root, out, 0, &dec, logline, 0, key, sizeof key);
+        snprintf(path, sizeof path, "%s/splash/eyecatch.abm", out);
+        t = ez2_file_read(path, &n);
+        memset(&img, 0, sizeof img);
+        if (got == 1 && t && ez2_abm_decode(t, n, &img) == 0) {
+            /* 800x400 fits as 640x320, 80 rows of black above and below */
+#define PX(x, y) (img.rgba + ((size_t)(y) * img.width + (x)) * 4)
+            check(img.width == 1024 && img.height == 512, "the splash is a 1024x512 page");
+            check(PX(2, 82)[0] > 150 && PX(637, 397)[0] > 150 && PX(320, 240)[1] < 50,
+                  "  the loading picture, whole, fills the screen's width");
+            check(PX(320, 77)[0] < 10 && PX(320, 402)[0] < 10 && PX(642, 240)[0] < 10,
+                  "  with black above, below and off the screen");
+#undef PX
+            ez2_image_free(&img);
+        } else
+            check(0, "the splash imports and decodes");
         free(t);
     }
     printf("%s\n", fails ? "FAILED" : "PASSED");

@@ -911,13 +911,34 @@ static void write_disc(const unsigned char *rgba, int w, int h, const char *path
     ez2_abm_write(path, disc, 256, 256);
 }
 
+/* The splash before the stage. The shipped ones are 1024x512 with the picture
+ * in the top-left 640x480 - the screen - and black outside it, and the select
+ * draws them unscaled from (0,0). So the picture is fitted whole inside
+ * 640x480, its proportions kept, centred on black. */
 static void write_eyecatch(const unsigned char *rgba, int w, int h, const char *path)
 {
-    unsigned char *out = (unsigned char *)malloc(1024 * 512 * 3);
-    if (!out)
+    unsigned char *out, *fit;
+    int fw = 640, fh = 480, y, ox, oy;
+
+    if (w <= 0 || h <= 0)
         return;
-    resize_rgba(rgba, w, h, out, 1024, 512);
-    ez2_abm_write(path, out, 1024, 512);
+    if ((long long)w * 480 > (long long)h * 640)
+        fh = (int)(((long long)h * 640 + w / 2) / w);
+    else
+        fw = (int)(((long long)w * 480 + h / 2) / h);
+    if (fw < 1) fw = 1;
+    if (fh < 1) fh = 1;
+    out = (unsigned char *)calloc(1024 * 512, 3);
+    fit = (unsigned char *)malloc((size_t)fw * fh * 3);
+    if (out && fit) {
+        resize_rgba(rgba, w, h, fit, fw, fh);
+        ox = (640 - fw) / 2;
+        oy = (480 - fh) / 2;
+        for (y = 0; y < fh; y++)
+            memcpy(out + ((size_t)(oy + y) * 1024 + ox) * 3, fit + (size_t)y * fw * 3, (size_t)fw * 3);
+        ez2_abm_write(path, out, 1024, 512);
+    }
+    free(fit);
     free(out);
 }
 
@@ -1403,9 +1424,10 @@ cleanup:
             snprintf(assets[0], sizeof assets[0], "disc.abm");
             free(rgba);
             rgba = 0;
-            if (load_image(dec, folder, ez2_json_str(first_info, "title_image", ""), &rgba, &w, &h) ||
+            /* the loading picture first: title_image is often a thin banner */
+            if (load_image(dec, folder, ez2_json_str(first_info, "eyecatch_image", ""), &rgba, &w, &h) ||
                 load_image(dec, folder, ez2_json_str(first_info, "back_image", ""), &rgba, &w, &h) ||
-                load_image(dec, folder, ez2_json_str(first_info, "eyecatch_image", ""), &rgba, &w, &h)) {
+                load_image(dec, folder, ez2_json_str(first_info, "title_image", ""), &rgba, &w, &h)) {
                 snprintf(path, sizeof path, "%s/eyecatch.abm", out_dir);
                 write_eyecatch(rgba, w, h, path);
                 snprintf(assets[2], sizeof assets[2], "eyecatch.abm");
