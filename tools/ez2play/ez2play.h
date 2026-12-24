@@ -76,6 +76,7 @@
 #include "../../ez2/scroll.h"
 #include "../../ez2/selectwheel.h"
 #include "../../ez2/selectopts.h"
+#include "../../ez2/selectcode.h"
 #include "../../ez2/songdb.h"
 #include "../../ez2/songini.h"
 #include "../../ez2/testmenu.h"
@@ -769,6 +770,20 @@ extern int g_mix_style;
  * stays for the rest of the credit whatever the counter does next
  * (0x446f32 / 0x446fd3, 0x44ebe4). */
 extern int g_catch_overlay;
+/* JUDGEMENT CHANGE, the select's hidden code (ez2/selectcode.h): for the credit,
+ * and its plate's brightness. Both selects run them (select.c). */
+extern int g_judge_change;
+typedef struct JudgeCode {
+    ez2_select_code code;
+    int             bright;             /* f_c0488 */
+    EzTexture      *plate, *mask;
+    EzSound        *snd;
+    int             tried;
+} JudgeCode;
+void judge_code_open(JudgeCode *j);
+void judge_code_tick(JudgeCode *j, const char *root, const EzInputEvent *ev, int nev);
+void judge_code_draw(JudgeCode *j, float x);
+void judge_code_free(JudgeCode *j);
 extern int g_p2_join;
 extern int g_seat;
 /* A mode one player plays across both panels - ClubMix, SpaceMix, 10RadioMix,

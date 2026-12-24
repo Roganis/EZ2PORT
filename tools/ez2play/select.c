@@ -70,6 +70,87 @@ int g_title_probe;
 int g_mix_style;
 int g_catch_overlay;
 
+/* ---- JUDGEMENT CHANGE (ez2/selectcode.h) --------------------------------- */
+int g_judge_change;
+
+void judge_code_open(JudgeCode *j)
+{
+    memset(j, 0, sizeof *j);
+    j->bright = g_judge_change ? 0xff : 0;      /* the ctor's, @0x435390 */
+}
+
+void judge_code_free(JudgeCode *j)
+{
+    if (j->plate) ezTextureFree(j->plate);
+    if (j->mask)  ezTextureFree(j->mask);
+    if (j->snd) {
+        ezSoundStop(j->snd);
+        ezSoundFree(j->snd);
+    }
+    memset(j, 0, sizeof *j);
+}
+
+/* A tick of the wheel's phase, with the keys that went down on it. */
+void judge_code_tick(JudgeCode *j, const char *root, const EzInputEvent *ev, int nev)
+{
+    int i;
+
+    ez2_select_code_tick(&j->code, ezInputDown(EZ_IN_PEDAL) ||
+                         (g_p2_join && ezInputDown(EZ_IN_P2_PEDAL)));
+    for (i = 0; i < nev; i++) {
+        int ch = ev[i].channel, code;
+
+        if (!ev[i].down)
+            continue;
+        if (ch >= EZ_IN_EFFECT1 && ch <= EZ_IN_EFFECT4)
+            code = EZ2_CODE_FX1 + (ch - EZ_IN_EFFECT1);
+        else if (ch >= EZ_IN_KEY1 && ch <= EZ_IN_KEY5)
+            code = 10 + (ch - EZ_IN_KEY1);
+        else if (ch >= EZ_IN_P2_KEY1 && ch <= EZ_IN_P2_KEY5)
+            code = 18 + (ch - EZ_IN_P2_KEY1);
+        else
+            continue;
+        if (!ez2_select_code_key(&j->code, code))
+            continue;
+        g_judge_change = !g_judge_change;
+        if (!j->snd) {
+            char at[2048];
+
+            if (ez2_vfs_resolve(root, SR("system\\ModeSelect\\hiddencmd.ssf"), at, sizeof at))
+                j->snd = ezSoundLoad(at);
+        }
+        if (j->snd) {
+            ezSoundStop(j->snd);
+            ezSoundPlay(j->snd, 0);
+        }
+    }
+    j->bright += g_judge_change ? 0x37 : -0x37;
+    if (j->bright > 0xff) j->bright = 0xff;
+    if (j->bright < 0)    j->bright = 0;
+}
+
+void judge_code_draw(JudgeCode *j, float x)
+{
+    const unsigned b = (unsigned)j->bright, col = b << 24 | b << 16 | b << 8 | b;
+
+    if (!b)
+        return;
+    if (!j->tried) {
+        j->tried = 1;
+        j->mask = screen_texture_load(g_spec, SR("System\\SongSelect\\Effector\\effector_judgechange_m.bmp"));
+        j->plate = screen_texture_load(g_spec, SR("System\\SongSelect\\Effector\\effector_judgechange.bmp"));
+    }
+    if (j->mask) {
+        ezSetBlend(9, 6);
+        draw_texture(j->mask, x, 420.0f, 0.0f, 0.0f, col);
+    }
+    if (j->plate) {
+        ezSetBlend(2, 2);
+        draw_texture(j->plate, x, 420.0f, 0.0f, 0.0f, col);
+    }
+    ezSetBlend(5, 6);
+}
+
 /* The game's own mode index - the 13-entry table @0x488ce0 that setModeName
  * @0x414e50 searches. The effector panel's asset picks and cell layouts key
  * on this index, not on the port's enum. -1 = not the game's name. */
@@ -3637,6 +3718,8 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
      * confirm is refused for the first 30 ticks exactly as the original
      * gates its white keys, and F backs out (the original's key 4). */
     int phase = 0, phase_age = 0;
+    JudgeCode jcode;          /* JUDGEMENT CHANGE's code and plate */
+    judge_code_open(&jcode);
     /* The countdown - see timefont_draw. `secs` is f_bfd48, `sub` f_bfd58,
      * `subsec` f_bfd5c, `expired` f_bfda4. */
     int secs = 80, sub = 10, subsec = 0, expired = 0;
@@ -3897,6 +3980,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                                 frame_limit, shot);
             ez2_bga_clip_free(outro);
             if (snd_outro) { ezSoundStop(snd_outro); ezSoundFree(snd_outro); }
+            judge_code_free(&jcode);
             menu_scene_close(msc);
             ez2_bga_clip_free(bgclip);
             ez2_bga_clip_free(layout);
@@ -3931,6 +4015,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     break;
                 }
             if (!picked) {
+                    judge_code_free(&jcode);
                     menu_scene_close(msc);
                     ez2_bga_clip_free(bgclip);
                 ez2_bga_clip_free(layout);
@@ -3942,6 +4027,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             }
         }
         if (frame_limit >= 0 && frames >= frame_limit) {
+            judge_code_free(&jcode);
             menu_scene_close(msc);
             ez2_bga_clip_free(bgclip);
             ez2_bga_clip_free(layout);
@@ -4235,6 +4321,11 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         if (!skinned) {
         draw_select(db, st, &wheel, mode_name, stage, rounds,
                     layout, phase, root, frames);
+        /* over the option layer, under the clock; on a wide page clear of the
+         * credits and the levels */
+        wide_push(&page, EZ_ANCHOR_RIGHT);
+        judge_code_draw(&jcode, page.on ? 420.0f : 390.0f);
+        wide_pop(&page);
         if (cv2m)
             cv2_timefont_draw(st, secs);
         else {
@@ -4308,6 +4399,8 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
          * gate is drawn where the countdown's is.) */
         if (frames <= fade_in_frames(&fd))
             nev = 0;
+        else if (!picked)
+            judge_code_tick(&jcode, root, ev, nev);   /* before the repeats: edges only */
         /* Hold-to-repeat, as an edge the arms below already handle: the
          * pager on either key with the layer down (armed at 150 ms, one
          * page every 4), FX3 on the note skin with page one up (every 5).
@@ -4976,6 +5069,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         }
         frame_pace();
     }
+    judge_code_free(&jcode);
     menu_scene_close(msc);
     ez2_bga_clip_free(bgclip);
     ez2_bga_clip_free(layout);

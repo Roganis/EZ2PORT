@@ -2424,6 +2424,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         g_skin = ez2_skin_load_ex(root, skin_mode, side, po[0].black,
                                   po[0].note_style, style, cv2);
         ez2_skin_set_gf(g_skin, id.mode == EZ2_MODE_SCRATCH);
+        /* the keys panel's alone: GFPanel::m461de0 and the catch field have no
+         * such term */
+        ez2_skin_set_note_dy(g_judge_change && id.mode != EZ2_MODE_SCRATCH
+                             ? EZ2_JUDGE_CHANGE_DY : 0.0f);
         /* and the catcher that goes with it: g_1b2efa0 + 1 */
         if (catch_mode) {
             ez2_skin_set_catcher(g_skin, cv2 ? style : side + 1);
