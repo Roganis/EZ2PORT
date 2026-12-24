@@ -43,6 +43,7 @@ typedef struct {
     int  nrun;
     Run  run[MAX_RUNS];
     int  mask_of;                       /* a mask twin: the plate's index; else -1 */
+    int  shadow;                        /* `shadow = N`: the mask twin's soft edge, N tile pixels */
     int  over_base;                     /* `base = pack`: the lines go OVER the art */
     int  clean_pack;                    /* `base = pack+clean`: the pack's copy still holds the words - clean it too */
     int  nclean;                        /* `clean = x0,y0,x1,y1`: the words' boxes in the source */
@@ -385,6 +386,13 @@ static int read_manifest(const char *path)
                  * without the lift tools' cleaned source. */
                 cur->over_base = 1;
                 cur->clean_pack = strstr(val, "clean") != 0;
+            } else if (strcmp(key, "shadow") == 0) {
+                /* `shadow = N`: the mask twin darkens N pixels round the
+                 * words too, fading - the game's own soft shadow, which is
+                 * what keeps white words readable over a white picture. */
+                cur->shadow = atoi(val);
+                if (cur->shadow < 0) cur->shadow = 0;
+                if (cur->shadow > 8) cur->shadow = 8;
             } else if (strcmp(key, "clean") == 0) {
                 /* `clean = x0,y0,x1,y1`: a box the game's words sit in,
                  * in the tile's pixels, inclusive. Without a pack copy the
@@ -1206,6 +1214,18 @@ static unsigned char *render_entry(const char *rel, int scale, int soft,
                     if (cg > o[1]) o[1] = (unsigned char)cg;
                     if (cb > o[2]) o[2] = (unsigned char)cb;
                     o[3] = 255;
+                }
+                free(halo);
+            }
+        }
+        if (mask && plate->shadow) {
+            unsigned char *halo = (unsigned char *)malloc(px);
+            if (halo) {
+                halo_from(gray, halo, W, H, plate->shadow * scale);
+                for (k = 0; k < px; k++) {
+                    unsigned char *o = rgba + k * 4;
+                    unsigned keep = 255 - halo[k];
+                    if (keep < o[0]) o[0] = o[1] = o[2] = (unsigned char)keep;
                 }
                 free(halo);
             }

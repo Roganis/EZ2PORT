@@ -77,6 +77,7 @@ int main(void)
              "line = demo.hello | 6,12,8 | bold | ffffff | left | 34\n\n"
              "; white ink in a red halo\n"
              "[system/Demo/glow.abm]\nsize = 64,16\n"
+             "mask = system/Demo/glow_m.abm\nshadow = 2\n"
              "line = demo.hello | 32,12,8 | bold | ffffff/ff0000 | center | 0\n",
              EZ2_SOURCE_DIR, EZ2_SOURCE_DIR);
     snprintf(path, sizeof path, "%s/manifest.ini", dir);   put(path, manifest);
@@ -86,7 +87,7 @@ int main(void)
     check(ez2_textspec_count() == 0 && !ez2_textspec_has("system/Demo/plate.abm"),
           "inert before load");
     n = ez2_textspec_load(dir, 0);
-    check(n == 5, "load: the plates and their mask twins (the sizeless entry dropped)");
+    check(n == 6, "load: the plates and their mask twins (the sizeless entry dropped)");
     check(ez2_textspec_over_base("system/Demo/lifted.abm") &&
           ez2_textspec_clean_pack("system/Demo/lifted.abm") &&
           ez2_textspec_clean_pack("system/Demo/lifted_m.abm"),
@@ -142,6 +143,18 @@ int main(void)
         check(x1 > x0 && y1 == 13, "mask: black where the text is, same rows");
         free(px);
     }
+    /* `shadow = 2`: the twin is dark past the letters' edge, and only near it */
+    px = ez2_textspec_render("system/Demo/glow_m.abm", 1, &w, &h, &lw, &lh);
+    if (px) {
+        int grey = 0, k;
+
+        for (k = 0; k < w * h; k++)
+            grey += px[k * 4] > 20 && px[k * 4] < 235;
+        ink(px, w, h, 1, &x0, &y0, &x1, &y1, bright);
+        check(y1 >= 13 && y1 <= 15 && grey > 20 && px[0] == 255, "mask: a soft shadow round the words");
+        free(px);
+    } else
+        check(0, "mask: a soft shadow round the words");
     check(ez2_textspec_render("system/nothing.abm", 1, &w, &h, &lw, &lh) == 0, "render: no entry, no pixels");
     px = ez2_textspec_render("system/Demo/glow.abm", 2, &w, &h, &lw, &lh);
     check(px != 0 && w == 128, "glow: rendered at scale 2");
@@ -200,9 +213,9 @@ int main(void)
     }
 
     n = ez2_textspec_load(dir, "xx");
-    check(n == 5 && strcmp(ez2_textspec_string("demo.hello"), "II") == 0, "language: strings.xx.ini overrides");
+    check(n == 6 && strcmp(ez2_textspec_string("demo.hello"), "II") == 0, "language: strings.xx.ini overrides");
     n = ez2_textspec_load(dir, "zz");
-    check(n == 5 && strcmp(ez2_textspec_string("demo.hello"), "HELLO") == 0, "language: a missing file leaves the originals");
+    check(n == 6 && strcmp(ez2_textspec_string("demo.hello"), "HELLO") == 0, "language: a missing file leaves the originals");
     ez2_textspec_unload();
     check(ez2_textspec_count() == 0 && ez2_textspec_string("demo.hello") == 0, "unload");
     check(ez2_textspec_load("/nonexistent/dir", 0) == 0, "load: no manifest, inert");
