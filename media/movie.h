@@ -38,6 +38,11 @@ double ez2_movie_fps(const ez2_movie *m);
  * picture and a jump WAIT, so a screen never opens on nothing. */
 int ez2_movie_frame(ez2_movie *m, long n,
                     void (*use)(void *ctx, const unsigned char *rgba), void *ctx);
+/* Every call WAITS for the frame it names (1), or keeps the last picture when
+ * the decoder is late (0, the default). For a run that no screen paces - a
+ * test, the editor's own clock - where frames outrun any decoder and the same
+ * frame must be the same picture every time. All movies; set it before play. */
+void ez2_movie_exact(int on);
 /* How many calls found the decoder late (diagnostics). */
 long ez2_movie_late(const ez2_movie *m);
 

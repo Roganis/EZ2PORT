@@ -207,8 +207,12 @@ int run_result(const PlayResult *r, const char *player,
      * `f2c48 >= 0x9e` and either a press or `f2c48 >= 0x258`; case 4 leaves
      * for the fade at `f2c48 >= 0x1e0`, or on a press past 0x3c. */
     int battle_from = -1;
-    const char *fsml = duo ? "Battle\\SmlFnt_" : "Font\\SmlFnt_";
-    const char *fbig = duo ? "Battle\\BigFnt_" : "Font\\BigFnt_";
+    const char *fsml = duo ? "Battle\\SmlFnt_"
+                     : r->id.mode == EZ2_MODE_CV2 ? "CV2\\Font\\CN_"
+                                                  : "Font\\SmlFnt_";
+    const char *fbig = duo ? "Battle\\BigFnt_"
+                     : r->id.mode == EZ2_MODE_CV2 ? "CV2\\Font\\SCF_"
+                                                  : "Font\\BigFnt_";
     /* RSongDraw.str carries the song's own plate - cell 1 the title
      * (system\SongName\<key>), 2 the LV plate (Result\Lvfont\LV%02d), 3
      * the disc (system\resultdisc\<key>), 4 the difficulty tag
@@ -256,6 +260,7 @@ int run_result(const PlayResult *r, const char *player,
     const int cv2 = r->id.mode == EZ2_MODE_CV2 && !duo;
     int cv2_grade = 0, paid_bonus = 0;
     long cv2_bonus = 0;
+    EzTexture *cv2_digit[10] = { 0 };   /* the level's, on the name plate */
     EzSound *snd_bonus = 0;
     /* THE LAYERS update @0x451b80 draws that the port did not (SCREEN-AUDIT
      * .md 6.5): the panel's header in cell 6 (TT_Result_Top_c, _f on a fail,
@@ -314,7 +319,7 @@ int run_result(const PlayResult *r, const char *player,
              * texTopF on `g_1b2ea28 == 1`, else texTopC, which the ctor
              * loads as TT_Result_Top_course for modes 6..9 and _c otherwise
              * (resultctor.cpp:580-597). */
-            if (panel)
+            if (panel && r->id.mode != EZ2_MODE_CV2)
                 ez2_bga_clip_set_texture(panel, 6, 0,
                     r->sc.failed ? SR("system\\Result\\TT_Result_Top_f.bmp")
                     : course     ? SR("system\\Result\\TT_Result_Top_course.bmp")
@@ -365,14 +370,19 @@ int run_result(const PlayResult *r, const char *player,
              * side, BigFnt rate and score, the rank at 42/43). Only the art
              * and the positions differ, so one filler serves both. */
             const long notes1 = duo ? r->t1 : r->total_notes;
+            /* CV2's four families (0x4532b9..): CN_ the judgements, TF the
+             * note count, CO_ the best combo, SCF_ the rate and the score -
+             * the very names its readout clip's cells are built with. */
+            const char *fnotes = cv2 ? "CV2\\Font\\TF" : fsml;
+            const char *fcombo = cv2 ? "CV2\\Font\\CO_" : fsml;
 
-            result_set_number(readout, root_for_result, 1, notes1, fsml);
+            result_set_number(readout, root_for_result, 1, notes1, fnotes);
             result_set_number(readout, root_for_result, 5, r->sc.counts[EZ2_J_KOOL], fsml);
             result_set_number(readout, root_for_result, 9, r->sc.counts[EZ2_J_COOL], fsml);
             result_set_number(readout, root_for_result, 13, r->sc.counts[EZ2_J_GOOD], fsml);
             result_set_number(readout, root_for_result, 17, r->sc.counts[EZ2_J_FAIL], fsml);
             result_set_number(readout, root_for_result, 21, r->sc.counts[EZ2_J_MISS], fsml);
-            result_set_number(readout, root_for_result, 25, r->sc.max_combo, fsml);
+            result_set_number(readout, root_for_result, 25, r->sc.max_combo, fcombo);
             result_set_number(readout, root_for_result, 31, (long)(rate * 10.0), fbig);
             result_set_number(readout, root_for_result, 35, r->sc.score, fbig);
         }
@@ -417,12 +427,10 @@ int run_result(const PlayResult *r, const char *player,
                 cv2_grade = notes > 0 && kool + cool + good == notes;
             snprintf(rel, sizeof rel, SR("system\\result\\cv2\\bonus_%02d_mask.bmp"),
                      cv2_grade);
-            if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
-                ez2_bga_clip_set_texture(readout, 0x2c, 0, pp);
+            ez2_bga_clip_set_texture(readout, 0x2c, 0, rel);
             snprintf(rel, sizeof rel, SR("system\\result\\cv2\\bonus_%02d.bmp"),
                      cv2_grade);
-            if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
-                ez2_bga_clip_set_texture(readout, 0x2d, 0, pp);
+            ez2_bga_clip_set_texture(readout, 0x2d, 0, rel);
             if (cv2_grade > 0 && g_game_exe &&
                 ez2_exe_read(g_game_exe, 0x495880ul, tbl, sizeof tbl) == 0) {
                 const unsigned char *b = tbl + cv2_grade * 4;
@@ -461,7 +469,9 @@ int run_result(const PlayResult *r, const char *player,
         grad = screen_texture_load(g_spec, SR("system\\result\\result_grad.bmp"));
         /* ver.str, as the title builds it (ctor @0x451f10:340-365): the
          * ten common\ver_%d glyphs into cells 2, 4, 5 (and 1 over 999). */
-        if (ez2_vfs_resolve(root_for_result,
+        /* CV2 has none: update draws it under `g_1b2eb6c == 0`. */
+        if (!cv2 &&
+            ez2_vfs_resolve(root_for_result,
                             g_game_version > 999
                                 ? SR("system\\title\\common\\ver_over.str")
                                 : SR("system\\title\\common\\ver.str"),
@@ -564,7 +574,8 @@ int run_result(const PlayResult *r, const char *player,
          * neither of which the game does. The one voice is Rank / Rank_Fail
          * at tick 155, then NextStage / fNextStage on the way out. */
         if (ez2_vfs_resolve(root_for_result,
-                            r->sc.failed ? SR("system\\Result\\fNextStage.ssf")
+                            cv2 ? SR("system\\CV2Mix\\common\\decide.ssf")
+                            : r->sc.failed ? SR("system\\Result\\fNextStage.ssf")
                                          : SR("system\\Result\\NextStage.ssf"),
                             pp, sizeof pp))
             snd_next = ezSoundLoad(pp);
@@ -579,13 +590,28 @@ int run_result(const PlayResult *r, const char *player,
          * The port drew the keys clip, so a course song wore "NM MIX" and a
          * level. */
         if (ez2_vfs_resolve(root_for_result,
-                            course ? (duo ? SR("system\\RSname\\RSongDraw_B_R.str")
+                            cv2 ? SR("system\\Result\\CV2\\nametag.str")
+                            : course ? (duo ? SR("system\\RSname\\RSongDraw_B_R.str")
                                           : SR("system\\RSname\\RSongDraw_R.str"))
                             : duo ? SR("system\\RSname\\RSongDraw_b.str")
                                   : SR("system\\RSname\\RSongDraw.str"),
                             pp, sizeof pp))
             songdraw = screen_clip_load(g_spec, pp);
-        if (songdraw) {
+        if (songdraw && cv2) {
+            /* Its one cell is the name, by CV2's own key (select.c,
+             * strip_variant); the level is drawStageNumber's, below. */
+            char key[sizeof r->id.song];
+
+            snprintf(key, sizeof key, "%s", r->id.song);
+            strip_variant(key);
+            snprintf(rel, sizeof rel, SR("system\\CV2Mix\\SongName\\%s.bmp"), key);
+            ez2_bga_clip_set_texture(songdraw, 1, 0, rel);
+            for (k = 0; k < 10; k++) {
+                snprintf(rel, sizeof rel,
+                         SR("system\\CV2Mix\\modeselect\\Lvfont\\lv_%02d.bmp"), (int)k);
+                cv2_digit[k] = ezTextureLoad(rel);
+            }
+        } else if (songdraw) {
             static const char *const kDiff[] = { "Normal", "Hard", "SHard", "Ex" };
             int d = (int)r->id.tier;
 
@@ -616,10 +642,20 @@ int run_result(const PlayResult *r, const char *player,
             }
         }
         if (ez2_vfs_resolve(root_for_result,
-                            SR("system\\Result\\Stage\\Result_Stage.str"),
+                            cv2 ? SR("system\\Result\\CV2\\Stage\\stage.str")
+                                : SR("system\\Result\\Stage\\Result_Stage.str"),
                             pp, sizeof pp))
             stageplate = screen_clip_load(g_spec, pp);
-        if (stageplate) {
+        if (stageplate && cv2) {
+            int idx = stage < 1 ? 0 : stage > 3 ? 2 : stage - 1;
+
+            snprintf(rel, sizeof rel,
+                     SR("system\\Result\\CV2\\Stage\\stage_%02d_mask.bmp"), idx);
+            ez2_bga_clip_set_texture(stageplate, 1, 0, rel);
+            snprintf(rel, sizeof rel,
+                     SR("system\\Result\\CV2\\Stage\\stage_%02d.bmp"), idx);
+            ez2_bga_clip_set_texture(stageplate, 2, 0, rel);
+        } else if (stageplate) {
             /* The ctor picks plate 3 ("Final Stage") for the session's last
              * stage and the stage index otherwise. */
             int idx = (rounds > 0 && stage >= rounds) ? 3 : stage - 1;
@@ -636,17 +672,13 @@ int run_result(const PlayResult *r, const char *player,
              * System\Result\ModeIcon\Icon_<mode> at 499.5..627.5 x
              * 23.5..55.5 on every keys result (tools/oracle, 2026-09-08:
              * "5K ONLY" on a 5KeyMix result, icon_rubymix on Ruby's), where
-             * this drew a second "1st Stage". Outside CV2, which keeps the
-             * stage plate. */
-            if (r->id.mode != EZ2_MODE_CV2) {
+             * this drew a second "1st Stage". CV2 has its own clip, above. */
+            {
                 snprintf(rel, sizeof rel, SR("system\\Result\\ModeIcon\\Icon_%s.abm"),
                          ez2_mode_name(r->id.mode));
                 if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                     ez2_bga_clip_set_texture(stageplate, 2, 0, pp);
-            } else if (ez2_vfs_resolve(root_for_result,
-                                       SR("system\\Result\\Stage\\TT_stage_0.abm"),
-                                       pp, sizeof pp))
-                ez2_bga_clip_set_texture(stageplate, 2, 0, pp);
+            }
         }
 
         /* The grade stamp is the game's own art: the ctor's path table
@@ -657,10 +689,14 @@ int run_result(const PlayResult *r, const char *player,
             low[k] = (char)((rn[k] >= 'A' && rn[k] <= 'Z') ? rn[k] + 32 : rn[k]);
         low[k] = 0;
         if (rn[0] != '?' && readout) {
-            snprintf(rel, sizeof rel, SR("system\\Result\\Rank\\rank_%s.abm"), low);
+            snprintf(rel, sizeof rel,
+                     cv2 ? SR("system\\Result\\CV2\\Font\\rank_%s.abm")
+                         : SR("system\\Result\\Rank\\rank_%s.abm"), low);
             if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(readout, 43, 0, pp);
-            snprintf(rel, sizeof rel, SR("system\\Result\\Rank\\rank_%s_m.abm"), low);
+            snprintf(rel, sizeof rel,
+                     cv2 ? SR("system\\Result\\CV2\\Font\\rank_%s_mask.abm")
+                         : SR("system\\Result\\Rank\\rank_%s_m.abm"), low);
             if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(readout, 42, 0, pp);
         }
@@ -714,13 +750,16 @@ int run_result(const PlayResult *r, const char *player,
                             pp, sizeof pp))
             bgm = ezSoundLoad(pp);
         if (ez2_vfs_resolve(root_for_result,
-                            r->sc.failed ? SR("system\\Result\\Rank_Fail.ssf")
+                            cv2 ? (r->sc.failed ? SR("system\\Result\\Rank.ssf")
+                                                : SR("system\\Result\\CV2\\Rank.ssf"))
+                            : r->sc.failed ? SR("system\\Result\\Rank_Fail.ssf")
                                          : SR("system\\Result\\Rank.ssf"),
                             pp, sizeof pp))
             sting = ezSoundLoad(pp);
         /* result_bgm plays from the ctor (`t4(0)`) only when the stage was
-         * not failed (`g_1b2ea28 == 0`); the sting waits for tick 155. */
-        if (bgm && !r->sc.failed)
+         * not failed (`g_1b2ea28 == 0`), and never under CV2; the sting waits
+         * for tick 155. */
+        if (bgm && !r->sc.failed && !cv2)
             ezSoundPlay(bgm, 1);
     }
 
@@ -754,6 +793,8 @@ int run_result(const PlayResult *r, const char *player,
             ez2_bga_clip_free(banner);
             if (snd_battle) { ezSoundStop(snd_battle); ezSoundFree(snd_battle); }
             ez2_bga_clip_free(songdraw);
+            for (int q = 0; q < 10; q++)
+                if (cv2_digit[q]) ezTextureFree(cv2_digit[q]);
             ez2_bga_clip_free(stageplate);
             ez2_bga_clip_free(allcombo);
             ez2_bga_clip_free(ver);
@@ -869,10 +910,34 @@ int run_result(const PlayResult *r, const char *player,
 
             if (fr >= n)
                 fr = (n > 0x5f) ? 0x5f + (fr - n) % (n - 0x5f) : n - 1;
+            /* CV2's clip parks a second plate (tag01) left of the 640 it was
+             * made for, and the battle's parks the disc there: a wide canvas
+             * would show them. */
+            if (cv2 || duo) {
+                int cw, ch;
+
+                ezGetCanvas(&cw, &ch);
+                ezSetClipRect((cw - SCREEN_W) / 2, 0, SCREEN_W, ch);
+            }
             ez2_bga_clip_draw(songdraw, fr);
+            if (cv2 || duo)
+                ezClearClip();
         }
         if (ver && ez2_bga_clip_frames(ver) > 0)
             ez2_bga_clip_draw(ver, frames % ez2_bga_clip_period(ver));
+        /* drawStageNumber @0x450ef0: the LEVEL, additive, in the name plate. */
+        if (cv2 && r->level >= 0) {
+            int lv = r->level % 100;
+
+            ezSetBlend(2, 2);
+            if (lv < 10)
+                draw_texture(cv2_digit[lv], 372.0f, 373.0f, 0.0f, 0.0f, 0xffffffff);
+            else {
+                draw_texture(cv2_digit[lv / 10], 367.0f, 373.0f, 0.0f, 0.0f, 0xffffffff);
+                draw_texture(cv2_digit[lv % 10], 377.0f, 373.0f, 0.0f, 0.0f, 0xffffffff);
+            }
+            ezSetBlend(5, 6);
+        }
         if (readout && ez2_bga_clip_frames(readout) > 0) {
             int n = ez2_bga_clip_frames(readout);
             ez2_bga_clip_draw(readout, frames < n ? frames : n - 1);
@@ -917,7 +982,7 @@ int run_result(const PlayResult *r, const char *player,
              * all, where a clamped last frame kept the port drawing it to
              * the end of the screen. */
             if (bf <= n)
-                ez2_bga_clip_draw(banner, bf < n ? bf : n - 1);
+                draw_clip_wide(banner, bf < n ? bf : n - 1);
         }
         if (stageplate && ez2_bga_clip_frames(stageplate) > 0) {
             int n = ez2_bga_clip_frames(stageplate);
@@ -1012,6 +1077,8 @@ result_skinned:
     ez2_bga_clip_free(banner);
     if (snd_battle) { ezSoundStop(snd_battle); ezSoundFree(snd_battle); }
     ez2_bga_clip_free(songdraw);
+    for (int q = 0; q < 10; q++)
+        if (cv2_digit[q]) ezTextureFree(cv2_digit[q]);
     ez2_bga_clip_free(stageplate);
     ez2_bga_clip_free(allcombo);
     ez2_bga_clip_free(ver);

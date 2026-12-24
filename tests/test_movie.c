@@ -106,6 +106,20 @@ int main(void)
             want(m, i, ref[i], "round again");
         for (i = 0; i < 40; i++)
             want(m, i, ref[i], "a restart after the loop");
+        /* exact: one call a frame, as fast as they go, and each is right -
+         * over a jump, the end and the start again */
+        ez2_movie_exact(1);
+        for (i = 0; i < 400; i++) {
+            long f = i < 200 ? i : (total - 300 + i) % total;
+
+            ez2_movie_frame(m, f, take, 0);
+            if (g_sum != ref[f]) {
+                printf("FAIL exact: frame %ld is another's picture\n", f);
+                g_bad++;
+                break;
+            }
+        }
+        ez2_movie_exact(0);
         ez2_movie_close(m);
         printf("%dx%d: %ld frames read\n", g_w, g_h, total);
         free(px);

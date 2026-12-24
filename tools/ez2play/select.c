@@ -1533,7 +1533,7 @@ static void edge_extend(EzTexture *t, const float *xy, const float *uv,
                         unsigned int argb, int at_left)
 {
     float l = xy[0], r = xy[2], q[8], e[4], lo, hi, over;
-    int cw = 640, ch = 480, k, tw = 0, th = 0;
+    int cw = 640, ch = 480, k, tw = 0, th = 0, gl = 0;
 
     ezGetCanvas(&cw, &ch);
     /* the canvas's own edges as the picture's anchor sees them */
@@ -1541,6 +1541,7 @@ static void edge_extend(EzTexture *t, const float *xy, const float *uv,
     hi = lo + (float)cw;
     if (cw <= 640 || t == 0 || xy[6] != l || xy[4] != r || r - l < 256.0f)
         return;
+    ezTextureGLSize(t, &gl, &th);
     ezTextureSize(t, &tw, &th);
     if (tw <= 0)
         return;
@@ -1555,6 +1556,24 @@ static void edge_extend(EzTexture *t, const float *xy, const float *uv,
 
         if ((k ? r < 639.0f : l > 0.0f) || from >= to)
             continue;
+        /* A PACK PICTURE WIDER THAN THE PAGE CARRIES ITS OWN LEFT SIDE at the
+         * end of its rows, past what the right of a wide canvas shows, as if
+         * the picture stood again one width to the left (CV2's header and
+         * footer: 1024 units for a page of 640). The game's own art has
+         * nothing there. */
+        if (k == 0 && xy[2] - xy[0] >= 1000.0f && uv[0] == 0.0f && uv[2] == 1.0f &&
+            gl > tw) {
+            to = l;
+            e[2] = (to - from) / (r - l);
+            e[0] = 1.0f - e[2];
+            e[1] = uv[1];
+            e[3] = uv[3];
+            q[0] = q[6] = from;
+            q[2] = q[4] = to;
+            q[1] = xy[1]; q[3] = xy[3]; q[5] = xy[5]; q[7] = xy[7];
+            ezDrawQuad(q, e, argb);
+            continue;
+        }
         q[0] = from; q[1] = xy[1];
         q[2] = to;   q[3] = xy[3];
         q[4] = to;   q[5] = xy[5];
@@ -1625,6 +1644,60 @@ static void draw_layout_wide(ez2_bga_clip *c, int frame, const SelWide *w)
             if (b.xy[2] - b.xy[0] > 600.0f)
                 edge_extend(b.tex, b.xy, b.uv, b.argb, 1);
             ezPopAnchor();
+        }
+        ezBindTexture(0, 0);
+    }
+    ezSetCombiner(0);
+    ezSetBlend(5, 6);
+}
+
+/* THE SAME FOR ART THAT STOPS SHORT OF ITS PICTURE'S EDGE (the course
+ * ranking: the list's shade ends at 640 in a picture that runs to 653, the
+ * name box starts at 4). The last column there is blank, so the page is held
+ * to its 640 and each picture that crosses an edge is carried on from a column
+ * just inside it: `gap` units is where the art starts at the left. */
+void draw_clip_page(ez2_bga_clip *c, int frame, float gap)
+{
+    ez2_bga_blit b;
+    int i, k, n = ez2_bga_clip_layers(c), cw = 640, ch = 480;
+    float half;
+
+    ezGetCanvas(&cw, &ch);
+    if (cw <= 640) {
+        ez2_bga_clip_draw(c, frame);
+        return;
+    }
+    half = (float)(cw - 640) / 2.0f;
+    /* 639: a quad is drawn one unit left of where it is named (the original's
+     * bias), so the part that starts at 640 starts on the column before it */
+    ezSetClipRect((cw - 640) / 2, 0, 639, ch);
+    ez2_bga_clip_draw(c, frame);
+    ezClearClip();
+    for (i = 1; i < n; i++) {
+        float l, r, q[8], e[4];
+
+        if (!ez2_bga_clip_blit(c, frame, i, &b) || b.clear)
+            continue;
+        l = b.xy[0];
+        r = b.xy[2];
+        if (b.tex == 0 || b.xy[6] != l || b.xy[4] != r || r - l < 256.0f)
+            continue;
+        ezSetCombiner(b.stage);
+        ezSetBlend(b.src, b.dst);
+        ezBindTexture(0, b.tex);
+        for (k = 0; k < 2; k++) {
+            float at = k ? 638.5f : gap + 2.5f;     /* the column to repeat */
+
+            if (k ? r < 640.0f : l > 0.0f)
+                continue;
+            q[0] = q[6] = k ? 640.0f : -half;
+            q[2] = q[4] = k ? 640.0f + half : gap;
+            q[1] = b.xy[1]; q[3] = b.xy[3]; q[5] = b.xy[5]; q[7] = b.xy[7];
+            e[0] = b.uv[0] + b.uv[2] * (at - l) / (r - l);
+            e[1] = b.uv[1];
+            e[2] = 0.0f;
+            e[3] = b.uv[3];
+            ezDrawQuad(q, e, b.argb);
         }
         ezBindTexture(0, 0);
     }
