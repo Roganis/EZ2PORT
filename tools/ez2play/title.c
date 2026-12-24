@@ -514,7 +514,7 @@ int run_channel_select(const char *root, const char *mode_name,
             ezSetBlend(5, 6);
         }
         if (layout && ez2_bga_clip_frames(layout) > 0)
-            ez2_bga_clip_draw(layout, frames % ez2_bga_clip_period(layout));
+            draw_clip_wide(layout, frames % ez2_bga_clip_period(layout));
         if (infopanel && ez2_bga_clip_frames(infopanel) > 0) {
             int n = ez2_bga_clip_frames(infopanel);
 
@@ -1962,7 +1962,26 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             ezPopAnchor();
             if (bgGrad) {
                 ezSetBlend(9, 6);
-                draw_texture(bgGrad, grad_x, grad_y, 0.0f, 0.0f, 0x96969696);
+                /* The shade is 640 of a picture 1024 wide, the same all the
+                 * way across and white (nothing, under this blend) past it:
+                 * a wide canvas takes a column of it from edge to edge. */
+                int cw = 640, ch = 480, gw = 0, gh = 0;
+
+                ezGetCanvas(&cw, &ch);
+                ezTextureSize(bgGrad, &gw, &gh);
+                if (cw > 640 && gw > 640) {
+                    float gut = (float)(cw - 640) / 2.0f + 1.0f;
+                    float col[4] = { 320.0f / (float)gw, 0.0f, 0.0f, 1.0f };
+                    float l = grad_x - gut, r = grad_x + 640.0f + gut;
+                    float b = grad_y + (float)gh;
+                    float q[8] = { l, grad_y, r, grad_y, r, b, l, b };
+
+                    ezBindTexture(0, bgGrad);
+                    ezDrawQuad(q, col, 0x96969696);
+                    ezBindTexture(0, 0);
+                } else {
+                    draw_texture(bgGrad, grad_x, grad_y, 0.0f, 0.0f, 0x96969696);
+                }
                 ezSetBlend(5, 6);
             }
         }

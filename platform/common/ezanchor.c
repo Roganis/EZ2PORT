@@ -17,10 +17,12 @@
 #define EZ_SCREEN_H 480
 
 #define MAX_ANCHORS 8
+#define ANCHOR_PLACE (-1)       /* ezPushPlace's entries, never a caller's */
 
 static int   g_canvas_w = EZ_SCREEN_W, g_canvas_h = EZ_SCREEN_H;
 static float g_xf_sx = 1.0f, g_xf_sy = 1.0f, g_xf_dx = 0.0f, g_xf_dy = 0.0f;
 static int   g_anchor[MAX_ANCHORS] = { EZ_ANCHOR_CENTER };
+static float g_place[MAX_ANCHORS][3];    /* scale, dx, dy of an ANCHOR_PLACE */
 static int   g_anchor_depth;
 static int   g_anchor_over;   /* pushes deeper than the stack; popped first */
 
@@ -32,6 +34,11 @@ static void anchor_apply(int a)
     g_xf_sx = g_xf_sy = 1.0f;
     g_xf_dy = 0.0f;
     switch (a) {
+    case ANCHOR_PLACE:
+        g_xf_sx = g_xf_sy = g_place[g_anchor_depth][0];
+        g_xf_dx = g_place[g_anchor_depth][1];
+        g_xf_dy = g_place[g_anchor_depth][2];
+        break;
     case EZ_ANCHOR_LEFT:
     case EZ_ANCHOR_CANVAS:
         g_xf_dx = 0.0f;
@@ -76,6 +83,18 @@ void ezPushAnchor(int a)
     if (g_anchor_depth + 1 < MAX_ANCHORS)
         g_anchor[++g_anchor_depth] = a;
     else
+        g_anchor_over++;
+    anchor_apply(g_anchor[g_anchor_depth]);
+}
+
+void ezPushPlace(float scale, float dx, float dy)
+{
+    if (g_anchor_depth + 1 < MAX_ANCHORS) {
+        g_anchor[++g_anchor_depth] = ANCHOR_PLACE;
+        g_place[g_anchor_depth][0] = scale;
+        g_place[g_anchor_depth][1] = dx;
+        g_place[g_anchor_depth][2] = dy;
+    } else
         g_anchor_over++;
     anchor_apply(g_anchor[g_anchor_depth]);
 }

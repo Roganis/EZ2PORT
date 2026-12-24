@@ -5313,6 +5313,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * background above excepted, whose draws zero it (bgupdate.cpp).
          * draw_playfield turns each field by its own player's row and leaves
          * the flag as the shared pieces after it want it. */
+        ez2_skin_set_speed(g_skin_p[0], live_pct);
+        ez2_skin_set_speed(g_skin_p[1], live_pct2 > 0 ? live_pct2 : live_pct);
         draw_playfield(lane_count, disp, now_tick, lane_down, &sc, &ini,
                        total_notes, last_judge, last_judge_at,
                        duo ? &sc2 : 0);

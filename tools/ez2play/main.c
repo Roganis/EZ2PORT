@@ -350,6 +350,12 @@ int ez2play_main(int argc, char **argv)
             fader = atoi(argv[++i]);
         else if (strcmp(argv[i], "--panel") == 0 && i + 1 < argc)
             panel = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--panel-skin") == 0 && i + 1 < argc) {
+            /* the song select's panel style, 1.. (a bare song has no select) */
+            int n = atoi(argv[++i]);
+
+            g_mix_style = n > 1 ? n - 1 : 0;
+        }
         else if (strcmp(argv[i], "--assist") == 0 && i + 1 < argc)
             assist = atoi(argv[++i]);
         else if (strcmp(argv[i], "--background") == 0 && i + 1 < argc)
@@ -994,6 +1000,7 @@ tables_done:
               "  --fader N     1 FADE OUT, 2 FADE IN, 3 BLINK (the select's "
               "fader row)\n"
               "  --panel N     1 REVERSE, 2 4D, 3 5D (the select's panel row)\n"
+              "  --panel-skin N  the panel's look, 1 onwards (the select's own cycle)\n"
               "  --assist N    1 the turntable, 2 the pedal, 3 both, played for you\n"
               "  --background N  1 the Black panel, 2 that and no background "
               "(the select's BGA row)\n"

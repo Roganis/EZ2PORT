@@ -141,7 +141,12 @@ typedef struct ez2_pvi {
         int  present, enable;
         int  back_x, back_y, gauge_x, gauge_y;
         char back[EZ2_PVI_PATH], gauge[EZ2_PVI_PATH];
-    } gauge;
+    } gauge,
+      /* [ComboGauge], the same five values. Its name aside it shows the
+       * groove gauge's level (Panel::m42c0f0 @0x42c0f0): SpaceMix's and
+       * 14Radio's left-hand one. */
+      left_gauge;
+    ez2_pvi_font speed;                 /* [Effector]'s Speed* - the rate readout */
     /* [GrooveLight] - REPEATABLE. Panel::m429400 @0x429400 appends each
      * section to s1cd8[f1cd4++]; the Ruby style has two (1p_left with the
      * pulsing 1pGrvLight in front, and 1p_right with no front). */

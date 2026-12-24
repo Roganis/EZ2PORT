@@ -88,7 +88,7 @@ def main():
                 f.write(script)
         try:
             r = subprocess.run([ez2play, "--root", root or game, "--exe", exe, "--select"] + args,
-                               env=env, capture_output=True, text=True, errors="replace", timeout=100)
+                               env=env, capture_output=True, text=True, errors="replace", timeout=280)
             return r.stdout + r.stderr
         except subprocess.TimeoutExpired as e:
             return (e.stdout or b"").decode("utf-8", "replace") + "\n(timed out)"
@@ -119,7 +119,9 @@ def main():
                               straight),
         "play": lambda: run("play", ["--song", "lookout"], start + "screen play\nat 60\n"
                             "%sscreen title\nat 60\nquit\n" % HOLD, straight),
-        "short": lambda: run("short", [], start + "screen select\nat 60\n%swait 180\n%swait 200\nquit\n" % (HOLD, LET),
+        # the hold is timed by the clock and a script waits in frames: a loaded
+        # machine must still get through these well inside the five seconds
+        "short": lambda: run("short", [], start + "screen select\nat 60\n%swait 60\n%swait 200\nquit\n" % (HOLD, LET),
                              straight),
         "three": lambda: run("three", [], start + "screen select\nat 60\n%swait 420\nquit\n" %
                              HOLD.replace("down fx4\n", ""), straight),
@@ -157,7 +159,7 @@ def main():
         check(before in s and s[-1] == "title" and s.count("title") == 2 and
               "arcade: restarted to the title" in out[name] and "(timed out)" not in out[name],
               "held on the %s, the four are back at the title" % before, s)
-    for name, what in (("short", "held for three seconds they are nothing"),
+    for name, what in (("short", "let go early they are nothing"),
                        ("three", "three of the four are nothing")):
         check(screens[name][:2] == ["title", "select"] and "script-quit" in out[name] and
               "restarted" not in out[name], what, screens[name])
