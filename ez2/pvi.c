@@ -165,7 +165,7 @@ static void font_kv(ez2_pvi_font *f, const char *k, const char *v)
 enum {
     S_NONE, S_GENERAL, S_TRACK, S_MEASURE, S_COOLBOMB, S_GOODBOMB, S_LONGBOMB,
     S_JUDGMENT, S_JUDGMENTTEX, S_COMBO, S_KEYPANEL, S_MAXCOMBO, S_SCORE,
-    S_GAUGE, S_LIGHT, S_TARGET, S_RUBY, S_RUBYKEY, S_SKIP
+    S_GAUGE, S_LGAUGE, S_EFFECTOR, S_LIGHT, S_TARGET, S_RUBY, S_RUBYKEY, S_SKIP
 };
 
 static int section_of(const char *name, int *index)
@@ -187,6 +187,8 @@ static int section_of(const char *name, int *index)
     if (ci_eq(name, "MaxCoolCombo"))  return S_MAXCOMBO;
     if (ci_eq(name, "Score"))         return S_SCORE;
     if (ci_eq(name, "GrooveGauge"))   return S_GAUGE;
+    if (ci_eq(name, "ComboGauge"))    return S_LGAUGE;
+    if (ci_eq(name, "Effector"))      return S_EFFECTOR;
     if (ci_eq(name, "GrooveLight"))   return S_LIGHT;
     if (ci_eq(name, "TargetBar"))     return S_TARGET;
     if (ci_eq(name, "RubyGauge"))     return S_RUBY;
@@ -198,8 +200,7 @@ static int section_of(const char *name, int *index)
  * other name ends the original's load (`Unknown Section`). */
 static int original_knows(const char *name)
 {
-    static const char *const known[] = { "GroupTexture", "ComboGauge",
-        "Effector", "AudienceRating", "GoalAudienceRating", "SongSelectPane",
+    static const char *const known[] = { "GroupTexture", "AudienceRating", "GoalAudienceRating", "SongSelectPane",
         "ComboEffect", "PuzzleNote", "SpecialNote", "FastSlowTex" };
     size_t i;
 
@@ -226,9 +227,10 @@ static const char *key_at(int sec, int nth, const char *k)
         "BackBitmap", 0 };
     static const char *const font[] = { "Enable", "Coord", "FontTexture",
         "FontSize", "FontPitch", "Format", "AlphaFunc", 0 };
-    const char *const *names = sec == S_GAUGE ? gauge : sec == S_LIGHT ? light
+    int is_gauge = sec == S_GAUGE || sec == S_LGAUGE;
+    const char *const *names = is_gauge ? gauge : sec == S_LIGHT ? light
                              : sec == S_SCORE || sec == S_MAXCOMBO ? font : 0;
-    int i, places = sec == S_GAUGE ? 5 : 7;
+    int i, places = is_gauge ? 5 : 7;
 
     if (!names)
         return k;
@@ -312,6 +314,17 @@ static void apply(ez2_pvi *o, int sec, int idx, const char *k, const char *v)
         else if (ci_eq(k, "GaugeCoord"))   pair(v, &o->gauge.gauge_x, &o->gauge.gauge_y);
         else if (ci_eq(k, "GaugeBitmap"))  str(v, o->gauge.gauge, EZ2_PVI_PATH);
         break;
+    case S_LGAUGE:
+        if (ci_eq(k, "Enable"))            o->left_gauge.enable = atoi(v);
+        else if (ci_eq(k, "BackCoord"))    pair(v, &o->left_gauge.back_x, &o->left_gauge.back_y);
+        else if (ci_eq(k, "BackBitmap"))   str(v, o->left_gauge.back, EZ2_PVI_PATH);
+        else if (ci_eq(k, "GaugeCoord"))   pair(v, &o->left_gauge.gauge_x, &o->left_gauge.gauge_y);
+        else if (ci_eq(k, "GaugeBitmap"))  str(v, o->left_gauge.gauge, EZ2_PVI_PATH);
+        break;
+    case S_EFFECTOR:                    /* the Str keys are the pop-ups' own */
+        if (ci_eq(k, "Enable"))            o->speed.enable = atoi(v);
+        else if (ci_starts(k, "Speed"))    font_kv(&o->speed, k + 5, v);
+        break;
     case S_LIGHT: {
         struct ez2_pvi_light *L = &o->lights[o->light_count > 0 ? o->light_count - 1 : 0];
 
@@ -378,6 +391,8 @@ static void mark_present(ez2_pvi *o, int sec, int idx)
     case S_MAXCOMBO:    o->max_combo.present = 1;     break;
     case S_SCORE:       o->score.present = 1;         break;
     case S_GAUGE:       o->gauge.present = 1;         break;
+    case S_LGAUGE:      o->left_gauge.present = 1;    break;
+    case S_EFFECTOR:    o->speed.present = 1;         break;
     case S_LIGHT:
         /* Each [GrooveLight] is its own entry, as m429400's f1cd4++. */
         if (o->light_count < EZ2_PVI_LIGHTS) {

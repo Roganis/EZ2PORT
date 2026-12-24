@@ -60,6 +60,9 @@ struct ez2_skin {
     int        ruby_fail_active, ruby_fail_fresh;
     double     ruby_fail_at;
     EzTexture *gauge_back, *gauge_fill;
+    EzTexture *left_back, *left_fill;           /* [ComboGauge] */
+    EzTexture *speed_font[FONT_DIGITS + 1];     /* [Effector]: 0..9 and the point */
+    int speed_pct;
     EzTexture *target;                   /* target bar frame 0 */
     EzTexture *target_frames[6];         /* target_bar_0..5, the cycling marker */
     int        target_style;             /* which [TargetBar] entry - the note skin's */
@@ -365,6 +368,10 @@ ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
         s->gauge_back = tex(s, s->pvi.gauge.back);
         s->gauge_fill = tex(s, s->pvi.gauge.gauge);
     }
+    if (s->pvi.left_gauge.enable) {
+        s->left_back = tex(s, s->pvi.left_gauge.back);
+        s->left_fill = tex(s, s->pvi.left_gauge.gauge);
+    }
     if (s->pvi.measure.enable && s->pvi.measure.style_count > 0)
         s->measure_frames = tex_series(s, s->pvi.measure.tex[0], s->measure,
                                        (int)(sizeof s->measure /
@@ -399,6 +406,8 @@ ez2_skin *ez2_skin_load_ex(const char *root, const char *mode_name, int player,
     }
     if (s->pvi.score.enable)
         tex_series(s, s->pvi.score.tex, s->score_font, FONT_DIGITS);
+    if (s->pvi.speed.enable)
+        tex_series(s, s->pvi.speed.tex, s->speed_font, FONT_DIGITS + 1);
     if (s->pvi.max_combo.enable)
         tex_series(s, s->pvi.max_combo.tex, s->mc_font, FONT_DIGITS);
     if (s->pvi.combo.enable)
@@ -501,6 +510,10 @@ void ez2_skin_free(ez2_skin *s)
     if (s->gauge_back)  ezTextureFree(s->gauge_back);
     if (s->auto_badge)  ezTextureFree(s->auto_badge);
     if (s->gauge_fill)  ezTextureFree(s->gauge_fill);
+    if (s->left_back)   ezTextureFree(s->left_back);
+    if (s->left_fill)   ezTextureFree(s->left_fill);
+    for (k = 0; k <= FONT_DIGITS; k++)
+        if (s->speed_font[k]) ezTextureFree(s->speed_font[k]);
     if (s->target)      ezTextureFree(s->target);
     for (i = 0; i < s->target_count; i++)
         if (s->target_frames[i]) ezTextureFree(s->target_frames[i]);
@@ -748,6 +761,23 @@ static unsigned argb(ez2_pvi_color c)
            ((unsigned)(c.g & 255) << 8) | (unsigned)(c.b & 255);
 }
 
+/* ONE / ZERO, the original's blend for a panel piece, copies the picture: its
+ * edge is the colour key's, a texel in or out. A picture from the HD pack has a
+ * soft edge, which that blend paints as a dark outline; it is laid over. */
+static void opaque_blend(EzTexture *t, int *src, int *dst)
+{
+    int w = 0, h = 0, gw = 0, gh = 0;
+
+    if (*src != 2 || *dst != 1)
+        return;
+    ezTextureSize(t, &w, &h);
+    ezTextureGLSize(t, &gw, &gh);
+    if (gw > w && gh > h) {
+        *src = 5;
+        *dst = 6;
+    }
+}
+
 static void blit(EzTexture *t, float x, float y, float w, float h, unsigned color,
                  int src, int dst)
 {
@@ -759,6 +789,7 @@ static void blit(EzTexture *t, float x, float y, float w, float h, unsigned colo
         if (w <= 0.0f) w = (float)tw;
         if (h <= 0.0f) h = (float)th;
     }
+    opaque_blend(t, &src, &dst);
     ezSetCombiner(0);
     ezSetBlend(src > 0 ? src : 5, dst > 0 ? dst : 6);
     ezBindTexture(0, t);
@@ -783,6 +814,12 @@ void ez2_skin_set_beat(ez2_skin *s, double period_ms)
 {
     if (s)
         s->beat_ms = period_ms;
+}
+
+void ez2_skin_set_speed(ez2_skin *s, int percent)
+{
+    if (s)
+        s->speed_pct = percent;
 }
 
 int ez2_skin_lane_note_style(ez2_skin *s, int lane, int note_style)
@@ -1204,6 +1241,9 @@ static void draw_bed_over(ez2_skin *s)
              (g << 24) | (g << 16) | (g << 8) | g, 2, 2);
     }
     }
+    if (s->left_back)
+        blit(s->left_back, (float)s->pvi.left_gauge.back_x,
+             (float)s->pvi.left_gauge.back_y, 0.0f, 0.0f, 0xffffffff, 2, 1);
     if (s->gauge_back)
         blit(s->gauge_back, (float)s->pvi.gauge.back_x, (float)s->pvi.gauge.back_y,
              0.0f, 0.0f, 0xffffffff, 2, 1);
@@ -1596,6 +1636,60 @@ void ez2_skin_draw_note(ez2_skin *s, int lane, float y, float hold_top, int judg
     blit(n, x, y - (float)th * 0.5f, (float)tw, (float)th, color, 5, 6);
 }
 
+/* A gauge's strip, `g` of it from the bottom up, at its own top left. */
+static void gauge_quad(EzTexture *t, float x0, float y0, float g)
+{
+    int gw = 0, gh = 0, src = 2, dst = 1;
+    float xy[8], uv[4], top;
+
+    ezTextureSize(t, &gw, &gh);
+    if (gw <= 0 || gh <= 0 || g <= 0.0f)
+        return;
+    top = y0 + (float)gh * (1.0f - g);
+    xy[0] = x0;              xy[1] = top;
+    xy[2] = x0 + (float)gw;  xy[3] = top;
+    xy[4] = x0 + (float)gw;  xy[5] = y0 + (float)gh;
+    xy[6] = x0;              xy[7] = y0 + (float)gh;
+    uv[0] = 0.0f; uv[1] = 1.0f - g; uv[2] = 1.0f; uv[3] = g;
+    ezSetCombiner(0);
+    opaque_blend(t, &src, &dst);
+    ezSetBlend(src, dst);
+    ezBindTexture(0, t);
+    ezDrawQuad(xy, uv, 0xffffffff);
+    ezBindTexture(0, 0);
+}
+
+/* THE RATE READOUT, Panel::m42d080 @0x42d080 through GfxText::m40aaa0
+ * @0x40aaa0: the speed percent as "%2.2f" ("%2.1f" from ten up), the point
+ * glyph pulled in by 0.4 of the pitch on both sides, and a string of three
+ * or fewer started one glyph further right. */
+static void draw_speed(ez2_skin *s)
+{
+    const ez2_pvi_font *f = &s->pvi.speed;
+    const char *point = strchr(f->format, '.');
+    float x = (float)f->x, pitch = (float)(f->pitch > 0 ? f->pitch : f->font_w);
+    char buf[16];
+    const char *p;
+
+    if (!f->enable || !s->speed_font[0] || s->speed_pct <= 0)
+        return;
+    snprintf(buf, sizeof buf, "%2.*f",
+             s->speed_pct >= 1000 || (point && point[1] == '1') ? 1 : 2,
+             (double)s->speed_pct / 100.0);
+    if (strlen(buf) <= 3)
+        x += (float)f->font_w;
+    for (p = buf; *p; p++, x += pitch) {
+        if (*p == '.')
+            x -= pitch * 0.4f;
+        else if (*p < '0' || *p > '9')
+            continue;
+        blit(s->speed_font[*p == '.' ? FONT_DIGITS : *p - '0'], x, (float)f->y,
+             (float)f->font_w, (float)f->font_h, 0xffffffff, f->src, f->dst);
+        if (*p == '.')
+            x -= pitch * 0.4f;
+    }
+}
+
 void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
                          float gauge01)
 {
@@ -1617,7 +1711,6 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
          * texture family's x - 0.5 is what the rest of this file draws with,
          * so the fill takes + 1 here to land on the same pixels. */
         float x0 = (float)s->pvi.gauge.gauge_x + 1.0f, y0 = (float)s->pvi.gauge.gauge_y + 1.0f;
-        float xy[8], uv[4];
 
         ezTextureSize(s->gauge_fill, &gw, &gh);
         /* EZ2CATCH's GAUGE EASES AND PULSES. CatchPanel::m472020
@@ -1652,19 +1745,10 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
             disp = (float)(int)(disp + 0.5f);
             g = disp / (float)gh;
         }
-        if (gw > 0 && gh > 0 && g > 0.0f) {
-            float top = y0 + (float)gh * (1.0f - g);
-            xy[0] = x0;              xy[1] = top;
-            xy[2] = x0 + (float)gw;  xy[3] = top;
-            xy[4] = x0 + (float)gw;  xy[5] = y0 + (float)gh;
-            xy[6] = x0;              xy[7] = y0 + (float)gh;
-            uv[0] = 0.0f; uv[1] = 1.0f - g; uv[2] = 1.0f; uv[3] = g;
-            ezSetCombiner(0);
-            ezSetBlend(2, 1);
-            ezBindTexture(0, s->gauge_fill);
-            ezDrawQuad(xy, uv, 0xffffffff);
-            ezBindTexture(0, 0);
-        }
+        gauge_quad(s->gauge_fill, x0, y0, g);
+        if (s->left_fill)
+            gauge_quad(s->left_fill, (float)s->pvi.left_gauge.gauge_x + 1.0f,
+                       (float)s->pvi.left_gauge.gauge_y + 1.0f, g);
     }
 
     /* THE RUBY GAUGE. [RubyGauge]'s chart (RubyGauge.str: gaugebck 2/2 under
@@ -1702,6 +1786,8 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
                      (float)s->pvi.ruby.item_w, (float)s->pvi.ruby.item_h,
                      0xffffffff, 2, 1);
     }
+
+    draw_speed(s);
 
     /* Score and max combo in their digit fonts, with the file's format. */
     if (s->pvi.score.enable && s->score_font[0]) {

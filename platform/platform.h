@@ -333,6 +333,10 @@ void ezGetCanvas(int *w, int *h);
 /* How many pixels tall the canvas is shown - what a movie need not exceed. */
 int  ezOutputHeight(void);
 void ezPushAnchor(int anchor);             /* nests up to 8 deep */
+/* A group of draws at a size and a place of its own: canvas x' = x*scale + dx,
+ * y' = y*scale + dy. For a screen that lays its parts out again on a wide
+ * canvas. Popped with ezPopAnchor, and in the same eight. */
+void ezPushPlace(float scale, float dx, float dy);
 void ezPopAnchor(void);
 /* The bottom of the stack - what an unpushed draw gets. EZ_ANCHOR_CENTER
  * unless a screen says otherwise, which is what keeps untouched code

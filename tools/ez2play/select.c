@@ -1467,6 +1467,179 @@ static void ease_cat_strip(SelectState *st)
  * bar squarely on the position under 2,2 - bright blue 0xff46e1ff when this
  * column is the selection, grey 0xdcdcdcdc when not. Levels at or past 0x15
  * use the single alv_23 pair; below it the ALV_00..ALV_20 run. */
+/* THE PAGE ON A WIDE CANVAS. The original's is one 640 block; centred in 16:9
+ * it leaves two idle strips and a list that starts in mid-air. Here its parts
+ * go where the width wants them: the title, the list and 1P on the left edge;
+ * the clock, the ranking, the hint and 2P on the right one; the disc and its
+ * levels, larger, in the middle of what is left. Every part keeps its own
+ * coordinates and is drawn under an anchor, so 4:3 is the original to the
+ * pixel. Not for CV2, whose page is one piece of art, nor for the radio
+ * modes, nor where the user centres the whole interface. */
+typedef struct SelWide {
+    int   on;
+    float s, dx, dy;        /* the disc's group */
+} SelWide;
+
+#define SEL_LIST_R  307.0f  /* the list panel's end, its cursor included */
+#define SEL_RANK_W  126.0f  /* the ranking at the right edge */
+#define SEL_DISC_X  472.0f  /* the focused disc's centre */
+
+static SelWide select_wide(const char *mode_name)
+{
+    ez2_mode m = ez2_mode_from_name(mode_name);
+    SelWide w = { 0, 1.0f, 0.0f, 0.0f };
+    int cw = 640, ch = 480;
+    float room;
+
+    ezGetCanvas(&cw, &ch);
+    if (cw < 740 || g_ui_anchor != EZ2_ANCHOR_CENTER ||
+        g_bg_anchor != EZ2_ANCHOR_COVER || m == EZ2_MODE_CV2 ||
+        (m >= EZ2_MODE_5RADIO && m <= EZ2_MODE_14RADIO))
+        return w;
+    room = (float)cw - SEL_LIST_R - SEL_RANK_W;
+    w.on = 1;
+    w.s = room / 337.0f;                /* 1.25 of the original at 16:9 */
+    if (w.s > 1.25f) w.s = 1.25f;
+    if (w.s < 1.0f)  w.s = 1.0f;
+    w.dx = SEL_LIST_R + room * 0.5f - SEL_DISC_X * w.s;
+    w.dy = -248.0f * (w.s - 1.0f);      /* its levels stay over the credits */
+    return w;
+}
+
+static void wide_push(const SelWide *w, int anchor)
+{
+    if (w->on)
+        ezPushAnchor(anchor);
+}
+
+static void wide_push_disc(const SelWide *w)
+{
+    if (w->on)
+        ezPushPlace(w->s, w->dx, w->dy);
+}
+
+static void wide_pop(const SelWide *w)
+{
+    if (w->on)
+        ezPopAnchor();
+}
+
+/* THE LIST PANEL ON A WIDE CANVAS. The page is authored for 640: its panels
+ * bleed a few units past the picture's edge and stop, which in 16:9 leaves a
+ * strip of bright backdrop beside a dark list. Each picture that reaches an
+ * edge is carried on to the canvas's own by repeating its last column, in the
+ * state it was just drawn with. At 4:3 the gutter is zero and nothing draws. */
+static void edge_extend(EzTexture *t, const float *xy, const float *uv,
+                        unsigned int argb, int at_left)
+{
+    float l = xy[0], r = xy[2], q[8], e[4], lo, hi, over;
+    int cw = 640, ch = 480, k, tw = 0, th = 0;
+
+    ezGetCanvas(&cw, &ch);
+    /* the canvas's own edges as the picture's anchor sees them */
+    lo = at_left ? 0.0f : -(float)(cw - 640) / 2.0f;
+    hi = lo + (float)cw;
+    if (cw <= 640 || t == 0 || xy[6] != l || xy[4] != r || r - l < 256.0f)
+        return;
+    ezTextureSize(t, &tw, &th);
+    if (tw <= 0)
+        return;
+    /* a picture whose uv stay inside it is clamped there, and a second coat of
+     * a see-through shade would show as a line */
+    over = uv[0] >= 0.0f && uv[0] + uv[2] <= 1.0f ? 0.0f : 1.0f;
+    for (k = 0; k < 2; k++) {
+        /* on the left, one unit over the picture: its first column is filtered with
+         * the opposite edge (the textures repeat), a line 4:3 keeps off
+         * the screen */
+        float from = k ? r : lo, to = k ? hi : l + over;
+
+        if ((k ? r < 639.0f : l > 0.0f) || from >= to)
+            continue;
+        q[0] = from; q[1] = xy[1];
+        q[2] = to;   q[3] = xy[3];
+        q[4] = to;   q[5] = xy[5];
+        q[6] = from; q[7] = xy[7];
+        /* the middle of the last texel */
+        e[0] = uv[0] + (k ? uv[2] : 0.0f) + (k ? -0.5f : 0.5f) / (float)tw;
+        e[1] = uv[1];
+        e[2] = 0.0f;
+        e[3] = uv[3];
+        ezDrawQuad(q, e, argb);
+    }
+}
+
+/* draw_texture, with that. */
+void draw_texture_wide(EzTexture *t, float x, float y, float w, float h,
+                              unsigned int argb, int at_left)
+{
+    static const float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+    int tw = 0, th = 0;
+    float xy[8], ox, oy;
+
+    draw_texture(t, x, y, w, h, argb);
+    ezTextureOffset(t, &ox, &oy);
+    ezTextureSize(t, &tw, &th);
+    if (w == 0.0f) w = (float)tw;
+    if (h == 0.0f) h = (float)th;
+    x += ox;
+    y += oy;
+    xy[0] = x;     xy[1] = y;
+    xy[2] = x + w; xy[3] = y;
+    xy[4] = x + w; xy[5] = y + h;
+    xy[6] = x;     xy[7] = y + h;
+    ezBindTexture(0, t);
+    edge_extend(t, xy, uv, argb, at_left);
+    ezBindTexture(0, 0);
+}
+
+/* The layout clip, then the rows of it that reach an edge - or, with the page
+ * laid out wide, each row where its part of the page goes: the rows are told
+ * apart by where the original has them. */
+static void draw_layout_wide(ez2_bga_clip *c, int frame, const SelWide *w)
+{
+    ez2_bga_blit b;
+    int i, n = ez2_bga_clip_layers(c), cw = 640, ch = 480;
+
+    if (!w->on)
+        ez2_bga_clip_draw(c, frame);
+    ezGetCanvas(&cw, &ch);
+    if (cw <= 640)
+        return;
+    for (i = 1; i < n; i++) {
+        if (!ez2_bga_clip_blit(c, frame, i, &b) || b.clear)
+            continue;
+        ezSetCombiner(b.stage);
+        ezSetBlend(b.src, b.dst);
+        ezBindTexture(0, b.tex);
+        if (!w->on) {
+            edge_extend(b.tex, b.xy, b.uv, b.argb, 0);
+        } else {
+            if (b.xy[0] < 300.0f)               /* the title, the list, the band */
+                ezPushAnchor(EZ_ANCHOR_LEFT);
+            else if (b.xy[1] < 100.0f && b.xy[5] < 110.0f)
+                /* the hint; its words run past 640 in some languages */
+                ezPushPlace(1.0f, (float)(cw - 640) - 30.0f, 0.0f);
+            else                                /* the disc's ring, the captions */
+                wide_push_disc(w);
+            ezDrawQuad(b.xy, b.uv, b.argb);
+            if (b.xy[2] - b.xy[0] > 600.0f)
+                edge_extend(b.tex, b.xy, b.uv, b.argb, 1);
+            ezPopAnchor();
+        }
+        ezBindTexture(0, 0);
+    }
+    ezSetCombiner(0);
+    ezSetBlend(5, 6);
+}
+
+/* The same for a page that stays centred (the radio modes' course list). */
+void draw_clip_wide(ez2_bga_clip *c, int frame)
+{
+    static const SelWide centred = { 0, 1.0f, 0.0f, 0.0f };
+
+    draw_layout_wide(c, frame, &centred);
+}
+
 /* THE DIFFICULTY PANEL - drawLevels @0x4343b0 (src/songselect.cpp).
  *
  * It runs on EVERY tick of the select page and is PARKED OFF SCREEN until a
@@ -1496,7 +1669,7 @@ static void ease_cat_strip(SelectState *st)
  * is a solid black 64x64 and therefore invisible under blend (2,2) - kept,
  * because it is why the game needs no availability test here. */
 static void draw_level_panel(SelectState *st, const ez2_song_entry *e,
-                             int phase, int frames)
+                             int phase, int frames, const SelWide *w)
 {
     static const float kBigX[4] = { 169.0f, 249.0f, 329.0f, 409.0f };
     float target = (phase == 1) ? 512.0f : 0.0f;
@@ -1519,8 +1692,12 @@ static void draw_level_panel(SelectState *st, const ez2_song_entry *e,
 
     if (st->lvgrad) {
         ezSetBlend(9, 6);
-        draw_texture(st->lvgrad, -5.0f, 157.0f - off, 645.0f, 0.0f, 0xffffffff);
+        draw_texture_wide(st->lvgrad, -5.0f, 157.0f - off, 645.0f, 0.0f, 0xffffffff, 0);
     }
+    /* the four choices over the disc they are for; the band behind them
+     * runs the whole width */
+    if (w->on)
+        ezPushPlace(1.0f, w->dx + SEL_DISC_X * w->s - 320.0f, 0.0f);
     ezSetBlend(2, 2);
     if (st->lvtop)
         draw_texture(st->lvtop, 64.0f, 168.0f - off, 0.0f, 0.0f, 0xffffffff);
@@ -1542,6 +1719,7 @@ static void draw_level_panel(SelectState *st, const ez2_song_entry *e,
         ez2_bga_clip_draw_at(st->lvcursor,
                              frames % ez2_bga_clip_period(st->lvcursor),
                              st->lv_curx + 193.0f, 257.0f - off);
+    wide_pop(w);
     ezSetBlend(5, 6);
 }
 
@@ -1869,6 +2047,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                         int frames)
 {
     float p1_opt_dx;   /* 1P's whole option layer, panel and preview */
+    const SelWide sw = select_wide(mode_name);
     char line[128];
     int native = layout != 0;
     int top, row, i;
@@ -2035,7 +2214,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                          0.0f, 0.0f, 0xffffffffu);
         }
         if (layout && ez2_bga_clip_frames(layout) > 0)
-            ez2_bga_clip_draw(layout, frames % ez2_bga_clip_period(layout));
+            draw_layout_wide(layout, frames % ez2_bga_clip_period(layout), &sw);
         /* The effector readout - four 47x47 dials at y 380, x 426..611 -
          * and then the disc. Both are charts m439dc0 ticks after the page
          * (../../src/songselect.cpp:105). */
@@ -2118,7 +2297,10 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             if (st->p2_opt_slide <= 0.0f)
                 st->p2_opt_slide = 0.0f;
         }
-        select_opts_load(st, root, mode_name);
+        if (!st->optpanel_tried) {
+            select_opts_load(st, root, mode_name);
+            st->rank_on = sw.on;    /* the wide page has room for it */
+        }
 
         if (!st->carousel_tried) {
             st->carousel_tried = 1;
@@ -2173,6 +2355,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                     st->lvcursor2 = screen_clip_load(g_spec, rp);
             }
         }
+        wide_push_disc(&sw);
         for (ci = 0; ci < db->count; ci++) {
             ez2_select_place p;
             const SelectRowTex *r = select_row_find(st, ci);
@@ -2260,6 +2443,8 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             }
         }
 
+        wide_pop(&sw);
+
         /* THE SONG-NAME RAIL - m438d30 @0x438d30, the page draw's second
          * half and the half a player reads. It runs AFTER the carousel and
          * BEFORE the layout frame, which is the order m439f00 has:
@@ -2278,14 +2463,26 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             int slots = ez2_select_rail_slots(wheel);
             int k;
 
+            wide_push(&sw, EZ_ANCHOR_LEFT);
             if (st->railstrip) {
                 ezSetBlend(9, 6);
-                draw_texture(st->railstrip, 0.0f, 64.0f, 0.0f, 490.0f,
-                             0xffffffff);
+                draw_texture_wide(st->railstrip, 0.0f, 64.0f, 0.0f, 490.0f,
+                                  0xffffffff, sw.on);
             }
-            if (st->railcursor && ez2_bga_clip_frames(st->railcursor) > 0)
+            if (st->railcursor && ez2_bga_clip_frames(st->railcursor) > 0) {
+                int cw = 640, ch = 480, half;
+
+                /* its line starts three units off the 640 screen: a stray
+                 * dot on a wide one */
+                ezGetCanvas(&cw, &ch);
+                half = sw.on ? 0 : (cw - 640) / 2;
+                if (half > 0)
+                    ezSetClipRect(half, 0, cw - half, ch);
                 ez2_bga_clip_draw(st->railcursor,
                                   frames % ez2_bga_clip_period(st->railcursor));
+                if (half > 0)
+                    ezClearClip();
+            }
 
             ezSetBlend(2, 2);
             for (k = 0; k < slots; k++) {
@@ -2317,9 +2514,11 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                                    r.y + (float)th * 0.5f + EZ2_SELECT_RAIL_DY + 0.5f,
                                    (float)tw, (float)th, 0xffffffff, col);
             }
+            wide_pop(&sw);
         }
         if (layout && ez2_bga_clip_frames(layout) > 0)
-            ez2_bga_clip_draw(layout, frames % ez2_bga_clip_period(layout));
+            draw_layout_wide(layout, frames % ez2_bga_clip_period(layout), &sw);
+        wide_push(&sw, EZ_ANCHOR_LEFT);
 
         /* THE CATEGORY STRIP GOES OVER THE LAYOUT, not under it. update
          * @0x443380's wheel arm (src/songselectupdate.cpp, case 4) runs
@@ -2402,6 +2601,8 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
         }
         ezSetBlend(5, 6);
 
+        wide_pop(&sw);
+        wide_push_disc(&sw);
         /* The disc cursor clip keeps turning over the focus. */
         if (st->disccur && ez2_bga_clip_frames(st->disccur) > 0)
             ez2_bga_clip_draw(st->disccur,
@@ -2418,6 +2619,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             ez2_bga_clip_draw(st->verbadge, f);
             st->verbadge_frame++;
         }
+        wide_pop(&sw);
 
         /* The BPM readout, at the update tick's own coordinates - every
          * page arm calls m434080(235, 250, f84, ...). */
@@ -2432,12 +2634,14 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                     hi = ce->steps[k].b;
                     break;
                 }
+            wide_push(&sw, EZ_ANCHOR_LEFT);
             draw_bpm_readout(st, 235.0f, 250.0f, lo, hi);
+            wide_pop(&sw);
 
             /* update @0x443380's cluster order is m434080, drawLevels,
              * drawCourseRankTable, m4394e0 - so the panel goes here, over
              * the BPM readout and UNDER the rank table and the plates. */
-            draw_level_panel(st, ce, phase, frames);
+            draw_level_panel(st, ce, phase, frames, &sw);
 
             /* The four difficulty plates (m4394e0's row): one column per
              * tier with a chart, at the game's own 371/417/463/509 and
@@ -2447,6 +2651,8 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                 static const float kPlateX[4] =
                     { 371.0f, 417.0f, 463.0f, 509.0f };
                 float t2 = (float)st->tier * 46.0f;   /* (g_4abd14 - 1) * 46 */
+
+                wide_push_disc(&sw);
 
                 for (k = 0; k < 4 && k < EZ2_SONGDB_STEPS; k++)
                     if (ce->steps[k].level > 0)
@@ -2465,6 +2671,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                     ez2_bga_clip_draw_at(st->lvcursor2,
                         frames % ez2_bga_clip_period(st->lvcursor2),
                         st->lv_curx2 + 394.0f, 387.0f);
+                wide_pop(&sw);
             }
         }
 
@@ -2501,9 +2708,11 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                                 0, 1);
             else {
                 select_songrank(st, root);
+                wide_push(&sw, EZ_ANCHOR_RIGHT);
                 draw_rank_table(st, 577.0f, 152.0f,
                                 213.0f - st->rank_slide, st->rank_bright, 5,
                                 &st->songrank, 0);
+                wide_pop(&sw);
             }
         }
 
@@ -2514,6 +2723,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
         {
             float frac = wheel->scroll / (float)wheel->count;
 
+            wide_push(&sw, EZ_ANCHOR_LEFT);
             if (frac >= 99.8f)
                 frac = 100.0f;
             ezSetBlend(9, 6);
@@ -2525,6 +2735,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                 draw_texture(st->scrollcur, 12.0f, frac * 3.0f + 110.0f,
                              0.0f, 0.0f, 0xffffffff);
             ezSetBlend(5, 6);
+            wide_pop(&sw);
         }
     }
 
@@ -2666,7 +2877,9 @@ no_list:
      * ~20 draws a frame it was missing on that screen. Invisible either way;
      * it is the draw list that was wrong. CV2 has no option layer (its
      * effector row IS the options) and never loads one. */
+    wide_push(&sw, st->p2_joined ? EZ_ANCHOR_LEFT : EZ_ANCHOR_RIGHT);
     select_opts_panel_draw(st, mode_name, p1_opt_dx, frames);
+    wide_pop(&sw);
     /* AND 2P'S, at the authored place - the art is drawn for the right-hand
      * side, which is 2P's own, so it is 1P's that has to move. */
     if (st->optpanel2 && st->p2_opt_slide > 0.0f)
@@ -2680,11 +2893,15 @@ no_list:
         vals[EZ2_OPTROW_FADER] = st->p2_c8;
         vals[EZ2_OPTROW_PANEL] = st->p2_ee4;
         vals[EZ2_OPTROW_BGA]   = st->p2_bga;
+        wide_push(&sw, EZ_ANCHOR_RIGHT);
         optpanel_draw(st->optpanel2, &st->optpanel2_key, EZ2_MODE_5KEY,
                       st->p2_opt_page, vals, 511.0f - st->p2_opt_slide,
                       frames);
+        wide_pop(&sw);
     }
+    wide_push(&sw, st->p2_joined ? EZ_ANCHOR_LEFT : EZ_ANCHOR_RIGHT);
     select_opts_style_draw(st, mode_name, p1_opt_dx, frames);
+    wide_pop(&sw);
 
     /* NO "SELECT DIFFICULTY" CAPTION. The game has no such text: what
      * appears on the selection is drawLevels' PANEL (draw_level_panel
@@ -3324,6 +3541,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
     }
     Fade fd;
     ez2_bga_clip *bgclip = 0, *layout = 0;
+    SelWide page;           /* how the page is laid out this frame */
     /* The wheel model - the game's step thresholds and chase
      * (ez2/selectwheel.[ch]). The scratch channels' presses feed it. */
     ez2_select_wheel wheel;
@@ -3834,24 +4052,36 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
          * and sat at rest on the port. */
         if (fd.leave_at >= 0)
             st->rank_on = 0;
+        page = select_wide(mode_name);
         if (!skinned) {
         draw_select(db, st, &wheel, mode_name, stage, rounds,
                     layout, phase, root, frames);
         if (cv2m)
             cv2_timefont_draw(st, secs);
-        else
+        else {
+            wide_push(&page, EZ_ANCHOR_RIGHT);
             timefont_draw((phase == 1 && expired) ? sub : secs);
+            wide_pop(&page);
+        }
+        /* the credits sit under the disc (their art is centred on 319) */
+        if (page.on)
+            ezPushPlace(1.0f, page.dx + SEL_DISC_X * page.s - 319.0f, 0.0f);
         credit_plate_draw(root);
+        wide_pop(&page);
         }
         if (layout && !skinned) {
+            wide_push(&page, EZ_ANCHOR_LEFT);
             if (seat_p1 && ez2_bga_clip_frames(seat_p1) > 0)
                 ez2_bga_clip_draw(seat_p1, frames % ez2_bga_clip_period(seat_p1));
+            wide_pop(&page);
+            wide_push(&page, EZ_ANCHOR_RIGHT);
             if (g_p2_join) {
                 if (seat_p2 && ez2_bga_clip_frames(seat_p2) > 0)
                     ez2_bga_clip_draw(seat_p2, frames % ez2_bga_clip_period(seat_p2));
             } else if (wait_p2 && ez2_bga_clip_frames(wait_p2) > 0) {
                 ez2_bga_clip_draw(wait_p2, frames % ez2_bga_clip_period(wait_p2));
             }
+            wide_pop(&page);
         }
         draw_fade(fade_level(&fd, frames));
         /* THE ENTRY PLATE SITS ABOVE THE FADE. update @0x443380 draws the
@@ -4552,7 +4782,9 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                  * frame - DECIDE again, the 30-tick gate reset. */
                 if (phase == 1 && !picked && secs != 0) {
                     phase = 0;
-                    st->rank_on = 0;      /* m444ae0's back-out: g_1b2eb74 = 0 */
+                    /* m444ae0's back-out: g_1b2eb74 = 0. A wide page has
+                     * room for the ranking and shows it from the start. */
+                    st->rank_on = select_wide(mode_name).on;
                 }
                 break;
             default:

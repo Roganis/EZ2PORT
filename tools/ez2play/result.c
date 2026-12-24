@@ -849,7 +849,7 @@ int run_result(const PlayResult *r, const char *player,
                 ezTextureSize(grad, &gw, &gh);
                 ezSetCombiner(0);
                 ezSetBlend(9, 6);
-                draw_texture(grad, -5.0f, -1.0f, 645.0f, (float)gh, 0xffffffff);
+                draw_texture_wide(grad, -5.0f, -1.0f, 645.0f, (float)gh, 0xffffffff, 0);
                 ezSetBlend(5, 6);
             }
             ezPushAnchor(g_bg_anchor);
@@ -1289,7 +1289,7 @@ int run_total_result(const char *root, const char *mode_name,
             ezTextureSize(grad, &gw, &gh);
             ezSetCombiner(0);
             ezSetBlend(9, 6);
-            draw_texture(grad, -5.0f, -1.0f, 645.0f, (float)gh, 0xffffffff);
+            draw_texture_wide(grad, -5.0f, -1.0f, 645.0f, (float)gh, 0xffffffff, 0);
             ezSetBlend(5, 6);
         }
         if (bg && ez2_bga_clip_frames(bg) > 0)
@@ -1303,8 +1303,14 @@ int run_total_result(const char *root, const char *mode_name,
             ez2_bga_clip_draw_at(sc, frames < m ? frames : m - 1, -18.0f, 0.0f);
         }
         if (songs && ez2_bga_clip_frames(songs) > 0) {
-            int m = ez2_bga_clip_frames(songs);
+            int m = ez2_bga_clip_frames(songs), cw = SCREEN_W, ch = SCREEN_H;
+
+            /* the clip parks the stages' discs just off the 4:3 page's left
+             * edge for good; a wide canvas must not bring them back */
+            ezGetCanvas(&cw, &ch);
+            ezSetClipRect((cw - SCREEN_W) / 2, 0, SCREEN_W, ch);
             ez2_bga_clip_draw_at(songs, frames < m ? frames : m - 1, -18.0f, 0.0f);
+            ezClearClip();
         }
         if (csname && ez2_bga_clip_frames(csname) > 0) {
             int m = ez2_bga_clip_frames(csname), fr = frames;

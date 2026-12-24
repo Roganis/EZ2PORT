@@ -614,7 +614,8 @@ int run_name_entry(const char *root, const char *mode_name,
         if (bg1 && ez2_bga_clip_frames(bg1) > 0) {
             int nb = ez2_bga_clip_frames(bg1);
 
-            ez2_bga_clip_draw(bg1, frames < nb ? frames : nb - 1);
+            /* its scanline veil dims the whole backdrop, a wide one too */
+            draw_clip_wide(bg1, frames < nb ? frames : nb - 1);
         }
         /* The intro runs its PERIOD - the state-0 tick leaves on isDone,
          * which is the tick after the last key (scene/bga.c, the last+1

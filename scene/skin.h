@@ -81,6 +81,10 @@ void ez2_skin_set_catcher(ez2_skin *s, int n);
  * leaves the light unpulsed. */
 void ez2_skin_set_beat(ez2_skin *s, double period_ms);
 
+/* The scroll speed the panel's own readout shows (SpaceMix's SPEED window),
+ * in percent; 0 shows none. */
+void ez2_skin_set_speed(ez2_skin *s, int percent);
+
 /* One measure boundary crossing the field at `y` (its vertical centre) -
  * the caller walks the visible boundaries; the art, animation and blend are
  * the skin's. */

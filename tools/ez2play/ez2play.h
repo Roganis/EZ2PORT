@@ -887,6 +887,11 @@ int fade_out_frames(const Fade *f);
 void draw_texture_hgrad(EzTexture *t, float x, float y, float w, float h,
                         unsigned int left, unsigned int right);
 void draw_texture(EzTexture *t, float x, float y, float w, float h, unsigned int color);
+/* and carried on to a wide canvas's edges where it reaches 640's (select.c);
+ * at_left: drawn under the LEFT anchor. */
+void draw_texture_wide(EzTexture *t, float x, float y, float w, float h,
+                       unsigned int argb, int at_left);
+void draw_clip_wide(ez2_bga_clip *c, int frame);
 void draw_texture_rot(EzTexture *t, float x, float y, float w, float h, float angle, unsigned int color);
 void order_by_allsong(const char *root, const char *mode_name, const char *exe, ez2_songdb *db);
 void cv2_fx_stamp(SelectState *st);

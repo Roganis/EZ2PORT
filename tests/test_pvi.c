@@ -167,13 +167,28 @@ static void test_sample(void)
           "[RubyKeyPanel], the two Ruby styles' key panel");
     check(p.unknown_sections == 0, "and nothing in the sample is unmodelled");
     {
-        static const char k[] = "[General]\n[Effector]\nEnable=1\n"
-                                "[ComboGauge]\nEnable=1\n";
+        static const char k[] = "[General]\n[AudienceRating]\nEnable=1\n"
+                                "[PuzzleNote]\nEnable=1\n";
+        static const char l[] = "[General]\n[Effector]\nEnable=1\nKeyPanelStr=\"a.str\"\n"
+                                "SpeedCoord=264,414\nSpeedFontTexture=\"fnex\\speed_\"\n"
+                                "SpeedFontSize= 32,32\nSpeedFontPitch=12\n"
+                                "SpeedFormat=\"%2.2f\"\nSpeedAlphaFunc = 2,2\n"
+                                "[ComboGauge]\nEnable=1\nBackCoord=126,0\n"
+                                "BackBitmap=\"b.bmp\"\nGaugeCoord=140,53\nGaugeBitmap=\"g.bmp\"\n";
         static const char side[] = "[General]\n[PlayerSide]\nSide=1\n";
 
         check(ez2_pvi_parse(k, sizeof k - 1, &p) == 1 &&
               p.unknown_sections == 2 && p.foreign_sections == 0,
               "a section only the original models is not a foreign one");
+        check(ez2_pvi_parse(l, sizeof l - 1, &p) == 1 && p.unknown_sections == 0 &&
+              p.left_gauge.enable == 1 && p.left_gauge.back_x == 126 &&
+              p.left_gauge.gauge_x == 140 && p.left_gauge.gauge_y == 53 &&
+              strcmp(p.left_gauge.gauge, "g.bmp") == 0 && p.gauge.enable == 0,
+              "[ComboGauge], SpaceMix's left-hand gauge, beside [GrooveGauge]");
+        check(p.speed.enable == 1 && p.speed.x == 264 && p.speed.y == 414 &&
+              p.speed.font_w == 32 && p.speed.pitch == 12 &&
+              strcmp(p.speed.tex, "fnex\\speed_") == 0 && p.speed.src == 2,
+              "[Effector]'s speed readout");
         check(ez2_pvi_parse(side, sizeof side - 1, &p) == 1 &&
               p.foreign_sections == 1,
               "[PlayerSide], which ends the original's load, is");
