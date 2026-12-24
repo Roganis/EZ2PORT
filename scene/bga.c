@@ -935,6 +935,8 @@ struct ClipMovie {
     EzTexture *tex;
 #endif
     int row, end;
+    int stacked;            /* has an alpha of its own */
+    int add;                /* this frame's rows only add light: section_draw */
     char name[64];          /* the file's own, for the trace */
 };
 
@@ -980,6 +982,7 @@ static ClipMovie *clip_movie_open(const char *path)
         }
         fclose(f);
     }
+    k->stacked = stacked;
     memcpy(at + n - 4, ".mp4", 5);
     snprintf(k->name, sizeof k->name, "%s", strrchr(at, '/') ? strrchr(at, '/') + 1 : at);
     k->m = ez2_movie_open(at, ezOutputHeight(), stacked);
@@ -1065,7 +1068,10 @@ static int clip_movie_draw(ClipMovie *k, double ticks, float dx, float dy)
     xy[4] = dx + w; xy[5] = dy + 480.0f;
     xy[6] = dx;     xy[7] = dy + 480.0f;
     ezSetCombiner(0);
-    ezSetBlend(5, 6);       /* its own, not what the last row drawn left */
+    if (k->add)
+        ezSetBlend(2, 2);
+    else
+        ezSetBlend(5, 6);   /* its own, not what the last row drawn left */
     ezBindTexture(0, k->tex);
     ezDrawQuad(xy, uv, 0xffffffff);
     ezBindTexture(0, 0);
@@ -1076,6 +1082,29 @@ static int clip_movie_draw(ClipMovie *k, double ticks, float dx, float dy)
     (void)k; (void)ticks; (void)dx; (void)dy;
     return 0;
 #endif
+}
+
+/* Whether the rows a movie stands in for only ADD light on this frame. A movie
+ * of some rows is as solid as they are: Mode_Outro's black backing ends at
+ * frame 44 and its flash then fades over the song select, which a movie solid
+ * to its last frame kept black until 95. Only for named rows: a whole clip's
+ * movie is the screen's picture. */
+static int movie_rows_add(const Section *s)
+{
+    int r, shown = 0;
+
+    if (s->movie->stacked || s->movie_row <= 0)
+        return 0;
+    for (r = s->movie_row; r < s->movie_end && r < s->clip.layer_count; r++) {
+        const ez2_str_key *d = ez2_str_player_row(&s->play, r);
+
+        if (d == 0)
+            continue;
+        if (d->src_blend != 2 || d->dst_blend != 2)
+            return 0;
+        shown = 1;
+    }
+    return shown;
 }
 
 static int section_draw(const Section *s, float dx, float dy)
@@ -1089,8 +1118,11 @@ static int section_draw(const Section *s, float dx, float dy)
             continue;
         if (r < s->movie_end && r >= s->movie_row) {
             /* once, where the first of the rows it stands in for shows */
-            if (!moved && (r > 0 || s->movie_end == 1))
+            if (!moved && (r > 0 || s->movie_end == 1)) {
+                if (s->movie)
+                    s->movie->add = movie_rows_add(s);
                 moved = clip_movie_draw(s->movie, s->movie_frame, dx, dy);
+            }
             continue;
         }
         if (r == 0) {
