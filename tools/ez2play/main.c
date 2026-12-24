@@ -329,7 +329,10 @@ int ez2play_main(int argc, char **argv)
         else if (strcmp(argv[i], "--title-probe") == 0)
             g_title_probe = select_mode = auto_play = 1;
         else if (strcmp(argv[i], "--auto") == 0)                  auto_play = 1;
-        else if (strcmp(argv[i], "--fast") == 0)                  fast = g_pace_fast = 1;
+        else if (strcmp(argv[i], "--fast") == 0) {
+            fast = g_pace_fast = 1;
+            ez2_bga_movies_exact(1);
+        }
         else if (strcmp(argv[i], "--bga-out") == 0 && i + 1 < argc) g_bga_out = argv[++i];
         else if (strcmp(argv[i], "--ffmpeg") == 0 && i + 1 < argc)  g_bga_ffmpeg = argv[++i];
         else if (strcmp(argv[i], "--bga-fps") == 0 && i + 1 < argc) g_bga_out_fps = atoi(argv[++i]);

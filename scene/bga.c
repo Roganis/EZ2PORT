@@ -992,6 +992,15 @@ static ClipMovie *clip_movie_open(const char *path)
 #endif
 }
 
+void ez2_bga_movies_exact(int on)
+{
+#ifdef EZ2_HAVE_VIDEO
+    ez2_movie_exact(on);
+#else
+    (void)on;
+#endif
+}
+
 static void clip_movie_free(ClipMovie *k)
 {
     if (k == 0)

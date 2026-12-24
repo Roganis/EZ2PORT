@@ -2339,7 +2339,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                    "yet - playing as one\n", id.mode_name);
         }
     }
-    if (duo) {
+    /* NOT RUBYMIX AND NOT CV2: update @0x41c8e0 draws the meter only when
+     * `countListA() > 1 && g_modeIndex != 1 && g_1b2eb6c == 0`. */
+    if (duo && id.mode != EZ2_MODE_RUBY && id.mode != EZ2_MODE_CV2) {
         /* The overlay's own art, System\BattleMode\ (the ctor changes into
          * that directory for its loads - src/gfpanelctor.cpp). */
         bt_needle = ezTextureLoad("system\\BattleMode\\battle_counter.abm");
@@ -3022,6 +3024,23 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             }
         }
         if (ready_clip) {
+            /* The ctor's last act (src/panels.cpp:547) puts the word in the
+             * count's cells: ROUND <stage> for a battle, GET (READY) for one
+             * player, and under CV2 ROUND <stage> with no mask of its own.
+             * The .str names ROUND 1, whatever the stage. */
+            int  battle = duo && game_mode_index(gds_mode) != 1;
+            int  beat = o->round >= 0 && o->round < 4 ? o->round + 1 : 1;
+
+            if (battle || cv2) {
+                if (battle && !cv2) {
+                    snprintf(leaf, sizeof leaf, "%sbattle_beat_%02d_mask.bmp",
+                             kReadyDir[cv2], beat);
+                    ez2_bga_clip_set_texture(ready_clip, 5, 0, leaf);
+                }
+                snprintf(leaf, sizeof leaf, "%sbattle_beat_%02d.bmp",
+                         kReadyDir[cv2], beat);
+                ez2_bga_clip_set_texture(ready_clip, 6, 0, leaf);
+            }
             ready_cue[0] = cv2 ? 0x19 : 0xcd;
             ready_cue[1] = cv2 ? 0x55 : 0x109;
             ready_cue[2] = cv2 ? 0x91 : 0x145;
@@ -5319,6 +5338,81 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                        total_notes, last_judge, last_judge_at,
                        duo ? &sc2 : 0);
 
+        /* BattleMode::update @0x41c8e0: the meter, its needle, its hub, and
+         * the count last, so READY and FIGHT pass over the meter. */
+        if (duo) {
+            /* Player 2's book, compact - the shared field draws once and the
+             * two sides keep separate score/gauge, as BattleMode's readouts
+             * (g_rate1p/g_rate2p) imply on the cabinet. */
+            /* THE BATTLE METER - m41c060 @0x41c060 transcribed: the target
+             * deflection is the signed square root of the score difference
+             * (f14 = 1P, f18 = 2P per the banner @0x41bca0), the step is
+             * re-based whenever the target moves, each tick walks one degree
+             * back toward it with a two-degree jitter alternating on the
+             * phase, clamped to +/-135, and the needle draws additive at
+             * (270, 238). */
+            /* THE DIAL, UNDER THE NEEDLE. Its third cell is the winner
+             * plate - 1p, 2p or 3p for a draw - which the original latches
+             * rather than redrawing, so it is stamped only when the answer
+             * changes. */
+            {
+                int w = sc.score > sc2.score ? 0
+                      : sc.score < sc2.score ? 1 : 2;
+
+                if (bt_obj && w != bt_shown) {
+                    static const char *const kWin[3] = {
+                        "system\\BattleMode\\battle_1pwin.bmp",
+                        "system\\BattleMode\\battle_2pwin.bmp",
+                        "system\\BattleMode\\battle_3pwin.bmp"
+                    };
+
+                    ez2_bga_clip_set_texture(bt_obj, 3, 0, kWin[w]);
+                    bt_shown = w;
+                }
+            }
+            if (bt_obj && ez2_bga_clip_frames(bt_obj) > 0)
+                ez2_bga_clip_draw(bt_obj,
+                                  entry_tick % ez2_bga_clip_period(bt_obj));
+            if (bt_needle) {
+                int   bdiff = (int)(sc2.score - sc.score);
+                float br = sqrtf((float)labs((long)bdiff));
+                float bv = bdiff < 0 ? 0.0f - br : br, bj, bx;
+
+                if (bv != bm_target) {
+                    bm_step   = bv - bm_target;
+                    bm_target = bv;
+                    bm_base   = bv;
+                }
+                if (bm_phase) { bj =  2.0f; bm_phase = 0; }
+                else          { bj = -2.0f; bm_phase = 1; }
+                if (bm_step > 0.0f && bm_phase != 0) {
+                    bm_step -= 1.0f;
+                    bx = bm_base - bm_step;
+                } else if (bm_step < 0.0f && bm_phase == 0) {
+                    bm_step += 1.0f;
+                    bx = bm_base - bm_step;
+                } else
+                    bx = bm_base;
+                bx += bj;
+                if (bx > 135.0f)       bx = 135.0f;
+                else if (bx < -135.0f) bx = -135.0f;
+                ezSetBlend(2, 2);                    /* ONE / ONE, additive */
+                /* (270,238) AND NOT THE 268,236 THE RECORDING SHOWS.
+                 * draw_texture_rot's origin is not draw_texture's: it turns
+                 * the quad about its centre, so the corner the recorder logs
+                 * is not the argument. Measured both ways - 268 put the
+                 * needle 2.5 px from the original's, 270 puts it the half
+                 * pixel every textured quad differs by. */
+                draw_texture_rot(bt_needle, 270.0f, 238.0f, 0.0f, 0.0f,
+                                 bx, 0xffffffff);
+                ezSetBlend(5, 6);
+            }
+            /* And the sub-plate over the needle's hub. */
+            if (bt_obj2 && ez2_bga_clip_frames(bt_obj2) > 0)
+                ez2_bga_clip_draw(bt_obj2,
+                                  entry_tick % ez2_bga_clip_period(bt_obj2));
+        }
+
         /* The overlay, over the field the player is about to play on - which
          * is where BattleMode's charts draw, the director having drawn its
          * panels first. */
@@ -5447,79 +5541,6 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 wait2_frame += dticks;
             }
         }
-        if (duo) {
-            /* Player 2's book, compact - the shared field draws once and the
-             * two sides keep separate score/gauge, as BattleMode's readouts
-             * (g_rate1p/g_rate2p) imply on the cabinet. */
-            /* THE BATTLE METER - m41c060 @0x41c060 transcribed: the target
-             * deflection is the signed square root of the score difference
-             * (f14 = 1P, f18 = 2P per the banner @0x41bca0), the step is
-             * re-based whenever the target moves, each tick walks one degree
-             * back toward it with a two-degree jitter alternating on the
-             * phase, clamped to +/-135, and the needle draws additive at
-             * (270, 238). */
-            /* THE DIAL, UNDER THE NEEDLE. Its third cell is the winner
-             * plate - 1p, 2p or 3p for a draw - which the original latches
-             * rather than redrawing, so it is stamped only when the answer
-             * changes. */
-            {
-                int w = sc.score > sc2.score ? 0
-                      : sc.score < sc2.score ? 1 : 2;
-
-                if (bt_obj && w != bt_shown) {
-                    static const char *const kWin[3] = {
-                        "system\\BattleMode\\battle_1pwin.bmp",
-                        "system\\BattleMode\\battle_2pwin.bmp",
-                        "system\\BattleMode\\battle_3pwin.bmp"
-                    };
-
-                    ez2_bga_clip_set_texture(bt_obj, 3, 0, kWin[w]);
-                    bt_shown = w;
-                }
-            }
-            if (bt_obj && ez2_bga_clip_frames(bt_obj) > 0)
-                ez2_bga_clip_draw(bt_obj,
-                                  entry_tick % ez2_bga_clip_period(bt_obj));
-            if (bt_needle) {
-                int   bdiff = (int)(sc2.score - sc.score);
-                float br = sqrtf((float)labs((long)bdiff));
-                float bv = bdiff < 0 ? 0.0f - br : br, bj, bx;
-
-                if (bv != bm_target) {
-                    bm_step   = bv - bm_target;
-                    bm_target = bv;
-                    bm_base   = bv;
-                }
-                if (bm_phase) { bj =  2.0f; bm_phase = 0; }
-                else          { bj = -2.0f; bm_phase = 1; }
-                if (bm_step > 0.0f && bm_phase != 0) {
-                    bm_step -= 1.0f;
-                    bx = bm_base - bm_step;
-                } else if (bm_step < 0.0f && bm_phase == 0) {
-                    bm_step += 1.0f;
-                    bx = bm_base - bm_step;
-                } else
-                    bx = bm_base;
-                bx += bj;
-                if (bx > 135.0f)       bx = 135.0f;
-                else if (bx < -135.0f) bx = -135.0f;
-                ezSetBlend(2, 2);                    /* ONE / ONE, additive */
-                /* (270,238) AND NOT THE 268,236 THE RECORDING SHOWS.
-                 * draw_texture_rot's origin is not draw_texture's: it turns
-                 * the quad about its centre, so the corner the recorder logs
-                 * is not the argument. Measured both ways - 268 put the
-                 * needle 2.5 px from the original's, 270 puts it the half
-                 * pixel every textured quad differs by. */
-                draw_texture_rot(bt_needle, 270.0f, 238.0f, 0.0f, 0.0f,
-                                 bx, 0xffffffff);
-                ezSetBlend(5, 6);
-            }
-            /* And the sub-plate over the needle's hub. */
-            if (bt_obj2 && ez2_bga_clip_frames(bt_obj2) > 0)
-                ez2_bga_clip_draw(bt_obj2,
-                                  entry_tick % ez2_bga_clip_period(bt_obj2));
-        }
-
         if (gaugeover_clip && dead_ramp >= 0 &&
             ez2_bga_clip_frames(gaugeover_clip) > 0) {
             int gn = ez2_bga_clip_frames(gaugeover_clip);

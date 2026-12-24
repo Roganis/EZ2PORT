@@ -892,6 +892,7 @@ void draw_texture(EzTexture *t, float x, float y, float w, float h, unsigned int
 void draw_texture_wide(EzTexture *t, float x, float y, float w, float h,
                        unsigned int argb, int at_left);
 void draw_clip_wide(ez2_bga_clip *c, int frame);
+void draw_clip_page(ez2_bga_clip *c, int frame, float gap);
 void draw_texture_rot(EzTexture *t, float x, float y, float w, float h, float angle, unsigned int color);
 void order_by_allsong(const char *root, const char *mode_name, const char *exe, ez2_songdb *db);
 void cv2_fx_stamp(SelectState *st);

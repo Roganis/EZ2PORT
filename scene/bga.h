@@ -307,6 +307,10 @@ enum ez2_bga_err {
 
 const char *ez2_bga_strerror(int err);
 
+/* 1: the HD pack's movies wait for the exact frame instead of holding the last
+ * one when the decoder is late (media/movie.h). For runs nothing paces. */
+void ez2_bga_movies_exact(int on);
+
 #ifdef __cplusplus
 }
 #endif

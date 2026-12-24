@@ -37,6 +37,10 @@ struct ez2_movie {
     int    seeking;         /* a jump was asked for and has not landed */
 };
 
+static int g_exact;
+
+void ez2_movie_exact(int on) { g_exact = on; }
+
 static void *movie_free(ez2_movie *m)
 {
     int i;
@@ -174,7 +178,7 @@ int ez2_movie_frame(ez2_movie *m, long n,
                     void (*use)(void *ctx, const unsigned char *rgba), void *ctx)
 {
     long want;
-    int waits = 0, wait_for = 0;
+    int waits = 0, wait_for = g_exact;
 
     if (m == 0 || n < 0)
         return 0;

@@ -625,7 +625,10 @@ int run_name_entry(const char *root, const char *mode_name,
             frames < ez2_bga_clip_period(intro)) {
             int ni = ez2_bga_clip_frames(intro);
 
-            ez2_bga_clip_draw(intro, frames < ni ? frames : ni);
+            if (channel)
+                draw_clip_page(intro, frames < ni ? frames : ni, 4.0f);
+            else
+                ez2_bga_clip_draw(intro, frames < ni ? frames : ni);
         } else {
             int ni = intro ? ez2_bga_clip_period(intro) : 0;
             int fl = frames - ni;
@@ -644,7 +647,7 @@ int run_name_entry(const char *root, const char *mode_name,
         }
         if (channel) {
             if (loop && ez2_bga_clip_frames(loop) > 0)
-                ez2_bga_clip_draw(loop, fl % ez2_bga_clip_period(loop));
+                draw_clip_page(loop, fl % ez2_bga_clip_period(loop), 4.0f);
             rank_column(&art, &mr, 400.0f, t, place, calpha, 0);
         }
         /* The overlay, m459bc0's own numbers: the typed glyphs 64x64 across
@@ -701,7 +704,7 @@ int run_name_entry(const char *root, const char *mode_name,
                                      (fl - entry_at) % ez2_bga_clip_period(cursor),
                                      wx - 10.0f, 209.0f);
             if (channel && namepanel && ez2_bga_clip_frames(namepanel) > 0)
-                ez2_bga_clip_draw(namepanel, fl % ez2_bga_clip_period(namepanel));
+                draw_clip_page(namepanel, fl % ez2_bga_clip_period(namepanel), 0.0f);
             /* THE DIGITS' WORD HAS NO ALPHA: states 1/2 build it as
              * f109b30 << 16 | << 8 | f109b30 (the +9 a frame ramp, alpha
              * byte 0), state 3 passes 0xffffff. Additive, so the alpha is
