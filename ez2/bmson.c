@@ -33,6 +33,13 @@
 #define PREVIEW_FADE      1.0
 #define PREROLL_MIN       20.0
 #define KEYSOUND_ORIGINAL 0x800
+/* the audio-end marker (end_marker), bmson2ez.py's numbers */
+#define AUDIBLE           52       /* int16 rms: about -56 dBFS */
+#define AUDIBLE_BLOCK     441      /* over 10 ms: a stray click is not music */
+#define RING_RELEASE      0.05
+#define MARKER_MARGIN     0.2
+#define MARKER_SLACK      0.25
+#define MARKER_MAX        8.0
 
 /* ---- logging --------------------------------------------------------------- */
 
@@ -360,6 +367,28 @@ static double tempo_seconds(const Tempo *t, unsigned tick)
     return sec;
 }
 
+/* THE AUDIO-END MARKER'S TICK, or 0 for none. A stage ends at its chart's
+ * last record and what still rings then is cut (drainQueue @0x40fd70): the
+ * game's own charts are written so that the music is over by that record,
+ * and a converted one's last record is just its last note. So a silent
+ * record is added where the sound ends. `tail` is the end of the
+ * longest-running hold (the stage ends at a hold's START, so a tail needs
+ * the room as well), `ring_end` the second the last sound falls silent. */
+static unsigned end_marker(const Tempo *t, unsigned last, unsigned tail, double ring_end)
+{
+    double last_s = tempo_seconds(t, last), tail_s = tempo_seconds(t, tail);
+    double end = ring_end > tail_s ? ring_end : tail_s, at = end + MARKER_MARGIN, most;
+    const TempoPt *p = &t->pts[t->n - 1];   /* no tempo change comes after the last record */
+
+    if (end <= last_s + MARKER_SLACK)
+        return 0;
+    most = last_s + MARKER_MAX > tail_s ? last_s + MARKER_MAX : tail_s;
+    if (at > most)
+        at = most;
+    return p->tick + (unsigned)ceil((at - tempo_seconds(t, p->tick)) * p->bpm *
+                                    TICKS_PER_QUARTER / 60.0 - 1e-6);
+}
+
 /* ---- samples --------------------------------------------------------------- */
 
 /* A minimal PCM .wav reader for the no-codec case: 8/16-bit, any channels
@@ -460,6 +489,25 @@ static int write_ssf(const char *path, const short *pcm, size_t frames)
     return fclose(f) == 0;
 }
 
+/* Seconds until a sample falls silent, a silent tail left out. */
+static double audible_seconds(const short *pcm, size_t frames)
+{
+    size_t b = (frames + AUDIBLE_BLOCK - 1) / AUDIBLE_BLOCK;
+
+    while (b-- > 0) {
+        size_t from = b * AUDIBLE_BLOCK, to = from + AUDIBLE_BLOCK, i;
+        double power = 0.0;
+
+        if (to > frames)
+            to = frames;
+        for (i = from * CHANNELS; i < to * CHANNELS; i++)
+            power += (double)pcm[i] * pcm[i];
+        if (power > (double)AUDIBLE * AUDIBLE * AUDIBLE_BLOCK * CHANNELS)
+            return (double)to / RATE + RING_RELEASE;
+    }
+    return 0.0;
+}
+
 /* ---- the keysound table and the records ----------------------------------- */
 
 typedef struct {
@@ -467,6 +515,7 @@ typedef struct {
     char src[260];         /* the bmson channel's file */
     long start_ms, end_ms; /* -1 = plays out */
     int  written;
+    double audible;        /* seconds until it falls silent; 0 = not known */
 } Keysound;
 
 typedef struct {
@@ -1302,8 +1351,6 @@ int ez2_bmson_import(const char *folder, const char *game_root,
                 if (tick > total) total = tick;
             }
         snprintf(c->stem, sizeof c->stem, "%s1p-%s%s", c->mode->folder, key, tier_suffix(c->tier));
-        snprintf(path, sizeof path, "%s/%s.ez", out_dir, c->stem);
-        write_ezff(path, ez2_json_str(info, "title", key), c->init_bpm, tracks, total + TICKS_PER_QUARTER);
         snprintf(path, sizeof path, "%s/%s.ezi", out_dir, c->stem);
         {
             FILE *f = fopen(path, "wb");
@@ -1366,6 +1413,7 @@ int ez2_bmson_import(const char *folder, const char *game_root,
                     if (a1 > frames) a1 = frames;
                     if (a0 > a1) a0 = a1;
                     write_ssf(path, pcm + a0 * CHANNELS, a1 - a0);
+                    ks.k[j].audible = audible_seconds(pcm + a0 * CHANNELS, a1 - a0);
                     wrote++;
                 }
                 free(pcm);
@@ -1381,6 +1429,45 @@ int ez2_bmson_import(const char *folder, const char *game_root,
                 say(&log, "  ! %d note(s) on lanes this mode does not have play as auto notes", unmapped);
             if (dropped_up)
                 say(&log, "  ! %d release note(s) dropped: EZ2AC has none", dropped_up);
+        }
+        /* the chart itself last: where it ends depends on the samples */
+        {
+            unsigned tail = 0, marker;
+            double ring_end = 0.0;
+            const char *ring = "";
+
+            for (t = 0; t < TRACK_COUNT; t++)
+                for (k = 0; k < tracks[t].n; k++) {
+                    const unsigned char *r = tracks[t].recs + (size_t)k * 13;
+                    unsigned tick, key_index = r[5] | (unsigned)r[6] << 8;
+                    unsigned length = r[10] | (unsigned)r[11] << 8;
+                    double at;
+
+                    if (r[4] != 1 || !key_index || key_index > (unsigned)ks.n)
+                        continue;
+                    memcpy(&tick, r, 4);
+                    if (length > HOLD_BIAS && tick + length - HOLD_BIAS > tail)
+                        tail = tick + length - HOLD_BIAS;
+                    at = tempo_seconds(&c->tempo, tick) + ks.k[key_index - 1].audible;
+                    if (at > ring_end) { ring_end = at; ring = ks.k[key_index - 1].src; }
+                }
+            marker = end_marker(&c->tempo, total, tail, ring_end);
+            if (marker) {
+                unsigned char rec[13];
+                double at = tempo_seconds(&c->tempo, marker);
+
+                /* a repeat of the tempo in force: no sound, no change */
+                bpm_record(rec, marker, c->tempo.pts[c->tempo.n - 1].bpm);
+                track_add(&tracks[0], rec);
+                say(&log, "    audio-end marker: +%.2f s (%s)%s",
+                    at - tempo_seconds(&c->tempo, total),
+                    ring_end >= tempo_seconds(&c->tempo, tail) ? ring : "a hold's tail",
+                    ring_end > at ? ", capped" : "");
+                total = marker;
+            }
+            snprintf(path, sizeof path, "%s/%s.ez", out_dir, c->stem);
+            write_ezff(path, ez2_json_str(info, "title", key), c->init_bpm, tracks,
+                       total + TICKS_PER_QUARTER);
         }
         written++;
         if (!first_info) {

@@ -145,7 +145,8 @@ int main(void)
         unsigned char *bytes = ez2_file_read_decrypted(path, 0, EZ2_KEY_EZ, &n);
         ez2_chart c;
         int notes = 0, holds = 0, bpms = 0, t, k;
-        unsigned last_tick = 0;
+        unsigned last_tick = 0, end_tick = 0;
+        float end_bpm = 0.0f;
 
         check(bytes && ez2_chart_parse(bytes, n, &c) == EZ2_CHART_OK, "the chart parses through chart.c");
         if (bytes && c.track_count == 64) {
@@ -153,10 +154,17 @@ int main(void)
                 for (k = 0; k < c.tracks[t].note_count; k++) {
                     const ez2_note *e = &c.tracks[t].notes[k];
                     if (e->type == EZ2_NOTE_NOTE) { notes++; holds += ez2_note_hold_ticks(e) > 0; if (e->tick > last_tick) last_tick = e->tick; }
-                    if (e->type == EZ2_NOTE_BPM) bpms++;
+                    if (e->type == EZ2_NOTE_BPM) {
+                        bpms++;
+                        if (e->tick > end_tick) { end_tick = e->tick; end_bpm = e->bpm; }
+                    }
                 }
             check(notes == 4 && holds == 1, "  four notes, one of them a hold");
-            check(bpms == 1, "  one BPM change");
+            /* the backing rings to 3.0 s and the last record is the change at
+             * 2.5 s, tick 240: a repeat of the 150 BPM follows at 3.25 s */
+            check(bpms == 2, "  one BPM change, and the record at the music's end");
+            check(end_tick >= 329 && end_tick <= 331 && end_bpm == 150.0f,
+                  "  ...a quarter second after the backing falls silent, the tempo unchanged");
             /* the stop at pulse 480 (240 long) shifts pulse 720 to 960: 192 ticks */
             check(last_tick == 192, "  the stop became a gap: the last note sits at tick 192");
             check(c.tracks[3].note_count == 1 && c.tracks[5].note_count == 1 && c.tracks[10].note_count == 1,
