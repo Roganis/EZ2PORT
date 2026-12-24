@@ -868,8 +868,17 @@ def make_art(src_dir, info, out_dir, report):
         disc = jacket.crop(((w - s) // 2, (h - s) // 2, (w - s) // 2 + s, (h - s) // 2 + s))
         write_abm(os.path.join(out_dir, "disc.abm"), round_disc(disc.resize((256, 256), Image.LANCZOS)))
         made["Disc"] = "disc.abm"
-        eye = load(info.get("title_image")) or load(info.get("back_image")) or jacket
-        write_abm(os.path.join(out_dir, "eyecatch.abm"), eye.resize((1024, 512), Image.LANCZOS))
+        # the splash before the stage: 1024x512 like the shipped ones, whose
+        # picture is the top-left 640x480 (the screen) and black outside it.
+        # Fitted whole, proportions kept; the loading picture comes first, as
+        # title_image is often a thin banner.
+        eye = load(info.get("eyecatch_image")) or load(info.get("back_image")) or jacket
+        w, h = eye.size
+        k = min(640.0 / w, 480.0 / h)
+        fw, fh = max(1, int(round(w * k))), max(1, int(round(h * k)))
+        page = Image.new("RGB", (1024, 512), (0, 0, 0))
+        page.paste(eye.resize((fw, fh), Image.LANCZOS), ((640 - fw) // 2, (480 - fh) // 2))
+        write_abm(os.path.join(out_dir, "eyecatch.abm"), page)
         made["Eyecatch"] = "eyecatch.abm"
     # the title PLATE is art the wheel draws, not a string. The shipped ones
     # are a bold sans, white, antialiased, RIGHT-aligned with the ink ending
