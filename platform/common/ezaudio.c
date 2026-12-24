@@ -90,6 +90,7 @@ struct EzSound {
     size_t         cursor;     /* next frame to mix; frames == stopped */
     int            playing;
     int            loop;
+    int            held;       /* started, and waiting for a picture: ezSoundHold */
     float          gain_l, gain_r;   /* the level and pan, trim included */
     float          trim;             /* ezSoundTrim's, linear; 1 = none */
     /* Where it sits in g_voices, and in g_active (-1: not there) - so a
@@ -132,6 +133,7 @@ static int              g_voice_cap;
  * never an allocation. All under g_lock. */
 static EzSound        **g_active;
 static int              g_active_count;
+static int              g_hold;
 
 static void activate(EzSound *s)
 {
@@ -333,6 +335,10 @@ static void mix_into(float *mix, int want_frames)
 
         if (!s->playing || !s->ssf.data) {
             deactivate(s);               /* the last one moved into `v` */
+            continue;
+        }
+        if (s->held) {
+            v++;
             continue;
         }
         /* THE COMMON CASE, DIRECT: 16-bit PCM at the output's own rate -
@@ -1236,6 +1242,7 @@ void ezSoundPlay(EzSound *s, int loop)
     s->cursor  = 0;
     s->loop    = loop;
     s->playing = 1;
+    s->held    = g_hold;
     if (s->slot >= 0)
         activate(s);
     SDL_UnlockMutex(g_lock);
@@ -1270,6 +1277,7 @@ void ezSoundTrigger(EzSound *s, int dsVolume, int dsPan, int loop)
     s->cursor  = 0;
     s->loop    = loop;
     s->playing = 1;
+    s->held    = g_hold;
     if (s->slot >= 0)
         activate(s);
     SDL_UnlockMutex(g_lock);
@@ -1282,6 +1290,23 @@ void ezSoundStop(EzSound *s)
     SDL_LockMutex(g_lock);
     s->playing = 0;
     SDL_UnlockMutex(g_lock);
+}
+
+void ezSoundHold(int on)
+{
+    int i, n = 0;
+
+    if (!g_audio_up || on == g_hold)
+        return;
+    SDL_LockMutex(g_lock);
+    g_hold = on;
+    for (i = 0; !on && i < g_active_count; i++) {
+        n += g_active[i]->held;
+        g_active[i]->held = 0;
+    }
+    SDL_UnlockMutex(g_lock);
+    if (n && ez2_scenetrace_on())
+        ez2_scenetrace_event("sound_go", 0);    /* the held ones are heard */
 }
 
 int ezSoundPlaying(EzSound *s)

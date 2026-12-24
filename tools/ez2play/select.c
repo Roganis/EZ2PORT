@@ -3551,7 +3551,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
     int msc_cur = -1, msc_phase = 0, msc_picked = 0;
     int msc_tier = -1, msc_style = -1, msc_opt = -1, msc_optsum = -1;
     lights_off();
-    int frames = 0, picked = 0, skinned = 0;
+    int frames = 0, picked = 0, skinned = 0, warmed = 0;
     /* CV2Mix differs from every other mode on this screen in three ways -
      * its music, its confirm, and its panel. See the three blocks below. */
     const int cv2m = (ez2_mode_from_name(mode_name) == EZ2_MODE_CV2);
@@ -3953,7 +3953,16 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             }
         }
 
-        select_prefetch(st, db, full, mode_name);
+        /* after the first frame: until then the pictures warm.c had made for
+         * this screen are still to be taken */
+        if (frames > 0)
+            select_prefetch(st, db, full, mode_name);
+        if (frames == 40 && !picked)    /* settled: the stage's panel, meanwhile */
+            warm_stage(root, mode_name);
+        if (picked && !warmed) {
+            warmed = 1;
+            warm_song(out->path);
+        }
         select_refresh(st, db, root, mode_name, &wheel);
         /* clampCursor: m4458d0 on the wheel (not in the radio four, which
          * have no column - their charts carry no NM), m444ae0 on the
@@ -4013,6 +4022,14 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             }
         }
         ezBeginFrame();
+        /* THE CLOSED OPTION PANELS start drawing at frame ten, and loaded all
+         * their art there - a stall in the middle of the mode plate's way
+         * out. Drawn once under everything, they load with the rest. */
+        if (frames == 0 && !ez2_faithful() && !cv2m) {
+            select_opts_load(st, root, mode_name);
+            select_opts_panel_draw(st, mode_name, 0.0f, 10);
+            select_opts_style_draw(st, mode_name, 0.0f, 10);
+        }
         fill_screen(0xff101018);
         skinned = menu_skin_draw(msc);
         if (!skinned && !menu_scene_draw(msc)) {

@@ -664,6 +664,13 @@ int      ezAudioRecover(void);
  * a keysound's whole start. */
 void     ezSoundTrigger(EzSound *s, int dsVolume, int dsPan, int loop);
 int      ezSoundPlaying(EzSound *s);
+/* A SCREEN'S SOUND WAITS FOR ITS PICTURE. From ezSoundHold(1) a sound that is
+ * started counts as playing and stays at its first sample; the next frame
+ * shown (ezPresent) lets them all go. A screen that opens raises it
+ * (trace_screen): its voices start before its art has loaded, and were heard
+ * that much ahead of the transition they belong to. What already sounds goes
+ * on. */
+void     ezSoundHold(int on);
 
 /* ---- CHANNELS: a voice is a LANE, not a sample --------------------------
  *

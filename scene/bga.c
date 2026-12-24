@@ -935,6 +935,7 @@ struct ClipMovie {
     EzTexture *tex;
 #endif
     int row, end;
+    char name[64];          /* the file's own, for the trace */
 };
 
 #ifdef EZ2_HAVE_VIDEO
@@ -980,6 +981,7 @@ static ClipMovie *clip_movie_open(const char *path)
         fclose(f);
     }
     memcpy(at + n - 4, ".mp4", 5);
+    snprintf(k->name, sizeof k->name, "%s", strrchr(at, '/') ? strrchr(at, '/') + 1 : at);
     k->m = ez2_movie_open(at, ezOutputHeight(), stacked);
     if (k->m == 0) {
         free(k);
@@ -1026,8 +1028,23 @@ static int clip_movie_draw(ClipMovie *k, double ticks, float dx, float dy)
 
     if (k == 0)
         return 0;
-    ez2_movie_frame(k->m, (long)(ticks * ez2_movie_fps(k->m) / 60.0 + 0.001),
-                    clip_movie_take, k);
+    if (ez2_scenetrace_on()) {
+        long late = ez2_movie_late(k->m);
+        int first = k->tex == 0;
+        double t = ezTimeMsF();
+        char f[160];
+
+        ez2_movie_frame(k->m, (long)(ticks * ez2_movie_fps(k->m) / 60.0 + 0.001),
+                        clip_movie_take, k);
+        snprintf(f, sizeof f, "\"path\":\"%s\",\"at\":%.0f,\"ms\":%.1f", k->name, ticks,
+                 ezTimeMsF() - t);
+        if (first)
+            ez2_scenetrace_event("movie_first", f);
+        else if (ez2_movie_late(k->m) > late)
+            ez2_scenetrace_event("movie_late", f);
+    } else
+        ez2_movie_frame(k->m, (long)(ticks * ez2_movie_fps(k->m) / 60.0 + 0.001),
+                        clip_movie_take, k);
     if (k->tex == 0)
         return 0;
     aspect = ez2_movie_aspect(k->m);

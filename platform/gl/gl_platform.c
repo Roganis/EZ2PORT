@@ -1325,12 +1325,29 @@ int ezPresentDue(void)
     return g_embed ? 1 : ez2_late_due(SDL_GetTicksNS());
 }
 
+/* The scene tracer's `slow`: a frame that came more than 22 ms after the last. */
+static void trace_slow(Uint64 t1)
+{
+    static Uint64 last;
+
+    if (!ez2_scenetrace_on())
+        return;
+    if (last && t1 - last > 22000000u) {
+        char f[48];
+
+        snprintf(f, sizeof f, "\"ms\":%.1f", (double)(t1 - last) / 1e6);
+        ez2_scenetrace_event("slow", f);
+    }
+    last = t1;
+}
+
 void ezPresent(void)
 {
     Uint64 t0 = SDL_GetTicksNS(), t1;
 
     if (g_embed) {
         /* the frame is done: back to the host until it wants the next */
+        ezSoundHold(0);
         if (g_embed_yield)
             g_embed_yield(g_embed_ctx);
         return;
@@ -1368,6 +1385,8 @@ void ezPresent(void)
         ez2_oracle_frame(px, g_out_w, g_out_h);
         free(px);
         t1 = SDL_GetTicksNS();
+        trace_slow(t1);
+        ezSoundHold(0);
         ez2_late_swapped(t0, t1);
         frame_history_push(t0, t1);
         if (g_trace_frames > 0)
@@ -1397,6 +1416,8 @@ void ezPresent(void)
             glFinish();
     }
     t1 = SDL_GetTicksNS();
+    trace_slow(t1);
+    ezSoundHold(0);
     ez2_late_swapped(t0, t1);
     frame_history_push(t0, t1);
     if (g_trace_frames > 0)
@@ -2425,6 +2446,7 @@ enum { PF_FREE, PF_QUEUED, PF_WORKING, PF_READY };
 
 typedef struct {
     char    *path;
+    char    *key;               /* pf_key of it */
     unsigned hash;
     int      state;
     int      rank;              /* its place in the list, PF_UNWANTED if none */
@@ -2455,14 +2477,34 @@ static unsigned pf_hash(const char *s)
     return h;
 }
 
+/* One name for a file however it is asked for: under the root or in full, in
+ * any case, either slash, .bmp for the .abm. */
+static void pf_key(const char *path, char *key, size_t n)
+{
+    char rel[1024];
+    size_t i;
+
+    if (ezPathAssetRel(path, rel, (int)sizeof rel))
+        path = rel;
+    for (i = 0; path[i] && i + 1 < n; i++)
+        key[i] = path[i] == '\\' ? '/' : (char)SDL_tolower((unsigned char)path[i]);
+    key[i] = 0;
+    if (i > 4 && strcmp(key + i - 4, ".bmp") == 0)
+        memcpy(key + i - 4, ".abm", 4);
+}
+
 static PfItem *pf_find(const char *path)
 {
-    unsigned h = pf_hash(path);
+    char key[1024];
+    unsigned h;
     int i;
+
+    pf_key(path, key, sizeof key);
+    h = pf_hash(key);
 
     for (i = 0; i < PF_MAX; i++)
         if (g_pf.it[i].state != PF_FREE && g_pf.it[i].hash == h &&
-            strcmp(g_pf.it[i].path, path) == 0)
+            strcmp(g_pf.it[i].key, key) == 0)
             return &g_pf.it[i];
     return 0;
 }
@@ -2472,6 +2514,7 @@ static void pf_drop(PfItem *p)
     g_pf.bytes -= p->bytes;
     tex_data_free(&p->d);
     free(p->path);
+    free(p->key);
     memset(p, 0, sizeof *p);
 }
 
@@ -2650,9 +2693,19 @@ void ezTexturePrefetch(const char *const *paths, int n)
             break;
         p = &g_pf.it[spare];
         p->path = strdup(paths[k]);
-        if (!p->path)
+        {
+            char key[1024];
+
+            pf_key(paths[k], key, sizeof key);
+            p->key = strdup(key);
+        }
+        if (!p->path || !p->key) {
+            free(p->path);
+            free(p->key);
+            p->path = p->key = 0;
             break;
-        p->hash = pf_hash(p->path);
+        }
+        p->hash = pf_hash(p->key);
         p->rank = k;
         p->env = env;
         p->state = PF_QUEUED;

@@ -821,6 +821,14 @@ void lights_off(void);
 void import_progress(const char *folder, int index, int total, void *user);
 int import_bmson(const char *folder, const char *out_root, char *key, size_t n);
 void trace_screen(void);
+/* warm.c: the next screen's art and files read ahead, by the screen before. */
+void warm_on(int on);
+void warm_stop(void);
+void warm_mode_select(const char *root);
+void warm_song_select(const char *root, const char *mode_name);
+void warm_stage(const char *root, const char *mode_name);
+void warm_result(const char *root, const char *mode_name);
+void warm_song(const char *chart_path);
 int  ez2_faithful(void);      /* core.c: the deliberate departures switched off */
 void take_shot(const char *shot);
 void strip_variant(char *sw);
