@@ -3799,7 +3799,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * returns until pending->ready, then start() @0x41fa10 restarts
          * it), so nothing plays before then. */
         if (frames == 30)               /* settled: the result, meanwhile */
-            warm_result(root, gds_mode);
+            warm_result(root, gds_mode, id.stem, ini.level);
         /* The chart's VOLUME records first, so a note at the same moment
          * already takes the new level. A record lands on the track's own
          * entry and on every lane that plays the track. */

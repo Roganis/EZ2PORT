@@ -827,7 +827,7 @@ void warm_stop(void);
 void warm_mode_select(const char *root);
 void warm_song_select(const char *root, const char *mode_name);
 void warm_stage(const char *root, const char *mode_name);
-void warm_result(const char *root, const char *mode_name);
+void warm_result(const char *root, const char *mode_name, const char *song, int level);
 void warm_song(const char *chart_path);
 int  ez2_faithful(void);      /* core.c: the deliberate departures switched off */
 void take_shot(const char *shot);

@@ -763,6 +763,20 @@ int run_result(const PlayResult *r, const char *player,
             ezSoundPlay(bgm, 1);
     }
 
+    /* EVERY CELL BEFORE THE FIRST PICTURE. A clip fills in one a frame as it
+     * plays, and the version number's forty lasted until the next select's
+     * pictures had taken the place of its own (frame 40, below): the last came
+     * from the disk, a stop of three refreshes just before the first numbers. */
+    {
+        ez2_bga_clip *all[] = { bgclip, panel, songdraw, ver, readout, readout2, songrank,
+                                effstrip, allcombo, allcombo2, stageplate, banner };
+        size_t q;
+
+        for (q = 0; q < sizeof all / sizeof all[0]; q++)
+            if (all[q])
+                ez2_bga_clip_load_all(all[q]);
+    }
+
     fade_reset(&fd);
     fd.in_frames = 26;     /* phase 0: f2c44 += 10 to 0xff */
     fd.out_frames = 26;    /* phase 7: f2c44 -= 10 to 1 */

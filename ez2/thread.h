@@ -35,9 +35,11 @@ void ez2_mutex_free(ez2_mutex *m);
  * manifest and words, the theme list, the asset root. Those are plain tables,
  * read without a lock and replaced from the main thread, so whoever reads
  * them on another thread (the texture prefetch, platform/platform.h) registers
- * a function here that returns once it has stopped; each of those tables calls
- * ez2_before_change before it changes. Main thread only. */
-void ez2_before_change_set(void (*stop)(void));
+ * a function here, in its own place, that returns once it has stopped; each of
+ * those tables calls ez2_before_change before it changes, which stops them in
+ * this order (the files' reader hands the textures' its list). Main thread only. */
+enum { EZ2_READER_FILES, EZ2_READER_TEXTURES, EZ2_READERS };
+void ez2_before_change_set(int who, void (*stop)(void));
 void ez2_before_change(void);
 
 /* How many hardware threads the machine has (1 when it cannot tell). */

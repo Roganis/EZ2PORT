@@ -2196,6 +2196,8 @@ EzTexture *ezTextureLoad(const char *path)
     g_last_file[0] = 0;
     if (!pf_take(path, &t))
         t = texture_load_inner(path);
+    else if (trace)
+        fprintf(stderr, "texture: %s (made ahead)\n", path);
     if (t && path)
         SDL_strlcpy(t->name, path, sizeof t->name);
     if (t && !t->parent && g_last_file[0]) {
@@ -2440,16 +2442,17 @@ static EzTexture *texture_load_inner(const char *path)
 
 /* ---- the prefetch (platform.h) ------------------------------------------ */
 
-#define PF_MAX    1024
+#define PF_MAX    2048
+#define PF_KEPT     0x40000000          /* + its place in the kept list */
 #define PF_UNWANTED 0x7fffffff
 enum { PF_FREE, PF_QUEUED, PF_WORKING, PF_READY };
 
 typedef struct {
     char    *path;
     char    *key;               /* pf_key of it */
-    unsigned hash;
     int      state;
     int      rank;              /* its place in the list, PF_UNWANTED if none */
+    int      keep;              /* its place in the kept list + 1, 0 if none */
     int      ok;                /* PF_READY: there are pixels; 0 = no such file */
     int      full;              /* no room for it until the list changes */
     TexEnv   env;
@@ -2458,13 +2461,18 @@ typedef struct {
 } PfItem;
 
 /* Everything here is under `lock`; the thread decodes outside it, into a
- * TexData of its own, and only the main thread adds, takes or drops items. */
+ * TexData of its own, and only the main thread takes one. The list comes from
+ * the main thread or from the files' reader (ez2play/warm.c), which stops
+ * before this does. */
 static struct {
     SDL_Thread    *thread;
     SDL_Mutex     *lock;
     SDL_Condition *work, *idle;
     PfItem        *it;
-    size_t         bytes;
+    unsigned       hash[PF_MAX];    /* of each item's key, 0 for a free one */
+    size_t         bytes, kept;     /* the list's pictures, and the kept ones */
+    char         **keep;            /* the kept list, */
+    int            keep_n, keep_gone;   /* and whether some must be asked again */
     int            quit, busy;
 } g_pf;
 
@@ -2474,7 +2482,7 @@ static unsigned pf_hash(const char *s)
 
     while (*s)
         h = (h ^ (unsigned char)*s++) * 16777619u;
-    return h;
+    return h ? h : 1;
 }
 
 /* One name for a file however it is asked for: under the root or in full, in
@@ -2503,7 +2511,7 @@ static PfItem *pf_find(const char *path)
     h = pf_hash(key);
 
     for (i = 0; i < PF_MAX; i++)
-        if (g_pf.it[i].state != PF_FREE && g_pf.it[i].hash == h &&
+        if (g_pf.hash[i] == h &&
             strcmp(g_pf.it[i].key, key) == 0)
             return &g_pf.it[i];
     return 0;
@@ -2511,7 +2519,13 @@ static PfItem *pf_find(const char *path)
 
 static void pf_drop(PfItem *p)
 {
-    g_pf.bytes -= p->bytes;
+    if (p->keep) {
+        g_pf.kept -= p->bytes;
+        g_pf.keep_gone = 1;
+    } else {
+        g_pf.bytes -= p->bytes;
+    }
+    g_pf.hash[p - g_pf.it] = 0;
     tex_data_free(&p->d);
     free(p->path);
     free(p->key);
@@ -2526,7 +2540,7 @@ static int pf_room(size_t bytes, int rank)
         int i;
 
         for (i = 0; i < PF_MAX; i++)
-            if (g_pf.it[i].state == PF_READY && g_pf.it[i].bytes &&
+            if (g_pf.it[i].state == PF_READY && g_pf.it[i].bytes && !g_pf.it[i].keep &&
                 g_pf.it[i].rank > rank && (!last || g_pf.it[i].rank > last->rank))
                 last = &g_pf.it[i];
         if (!last)
@@ -2561,6 +2575,9 @@ static int SDLCALL pf_run(void *arg)
                 (!p || g_pf.it[i].rank < p->rank))
                 p = &g_pf.it[i];
         if (!p) {
+            if (trace_textures())
+                fprintf(stderr, "prefetch: all made, %.1f MB, and %.1f MB kept\n",
+                        (double)g_pf.bytes / 1048576.0, (double)g_pf.kept / 1048576.0);
             SDL_WaitCondition(g_pf.work, g_pf.lock);
             continue;
         }
@@ -2576,7 +2593,12 @@ static int SDLCALL pf_run(void *arg)
         SDL_BroadcastCondition(g_pf.idle);
         if (!ok)
             tex_data_free(&d);
-        if (ok && !pf_room(bytes, p->rank)) {
+        if (p->keep && g_pf.kept + bytes > EZ_PREFETCH_KEEP_BYTES)
+            p->keep = 0;                /* past the limit: like any other */
+        if (trace_textures())
+            fprintf(stderr, "prefetch: %.2f MB%s %s\n", (double)bytes / 1048576.0,
+                    p->keep ? " kept" : "", p->key);
+        if (ok && !p->keep && !pf_room(bytes, p->rank)) {
             tex_data_free(&d);
             p->state = PF_QUEUED;
             p->full = 1;
@@ -2585,7 +2607,7 @@ static int SDLCALL pf_run(void *arg)
             p->ok = ok;
             p->d = d;
             p->bytes = bytes;
-            g_pf.bytes += bytes;
+            *(p->keep ? &g_pf.kept : &g_pf.bytes) += bytes;
         }
     }
     SDL_UnlockMutex(g_pf.lock);
@@ -2612,6 +2634,14 @@ static void pf_forget(void)
     SDL_UnlockMutex(g_pf.lock);
 }
 
+static void pf_keep_free(void)
+{
+    while (g_pf.keep_n > 0)
+        free(g_pf.keep[--g_pf.keep_n]);
+    free(g_pf.keep);
+    g_pf.keep = 0;
+}
+
 void ezTexturePrefetchOn(int on)
 {
     if (on && !g_pf.thread) {
@@ -2624,7 +2654,7 @@ void ezTexturePrefetchOn(int on)
         g_pf.idle = SDL_CreateCondition();
         if (g_pf.it && g_pf.lock && g_pf.work && g_pf.idle)
             g_pf.thread = SDL_CreateThread(pf_run, "ez2prefetch", 0);
-        ez2_before_change_set(g_pf.thread ? pf_forget : 0);
+        ez2_before_change_set(EZ2_READER_TEXTURES, g_pf.thread ? pf_forget : 0);
         if (g_pf.thread)
             return;
         on = 0;
@@ -2636,15 +2666,70 @@ void ezTexturePrefetchOn(int on)
         SDL_UnlockMutex(g_pf.lock);
         SDL_WaitThread(g_pf.thread, 0);
         g_pf.thread = 0;
-        ez2_before_change_set(0);
+        ez2_before_change_set(EZ2_READER_TEXTURES, 0);
     }
     if (!on) {
         SDL_DestroyCondition(g_pf.work);
         SDL_DestroyCondition(g_pf.idle);
         SDL_DestroyMutex(g_pf.lock);
+        pf_keep_free();
         free(g_pf.it);
         memset(&g_pf, 0, sizeof g_pf);
     }
+}
+
+/* `path` in a place no longer wanted; 0 when there is none left. */
+static PfItem *pf_add(const char *path, const TexEnv *env, int *spare)
+{
+    char key[1024];
+    PfItem *p;
+
+    while (*spare < PF_MAX && g_pf.it[*spare].state != PF_FREE) {
+        if (g_pf.it[*spare].state != PF_WORKING && g_pf.it[*spare].rank == PF_UNWANTED)
+            pf_drop(&g_pf.it[*spare]);
+        else
+            (*spare)++;
+    }
+    if (*spare == PF_MAX)
+        return 0;
+    p = &g_pf.it[*spare];
+    pf_key(path, key, sizeof key);
+    p->path = strdup(path);
+    p->key = strdup(key);
+    if (!p->path || !p->key) {
+        free(p->path);
+        free(p->key);
+        p->path = p->key = 0;
+        return 0;
+    }
+    g_pf.hash[*spare] = pf_hash(key);
+    p->env = *env;
+    p->state = PF_QUEUED;
+    return p;
+}
+
+void ezTexturePrefetchKeep(const char *const *paths, int n)
+{
+    char **keep;
+    int i;
+
+    if (!g_pf.thread)
+        return;
+    keep = n > 0 ? (char **)calloc((size_t)n, sizeof *keep) : 0;
+    SDL_LockMutex(g_pf.lock);
+    for (i = 0; i < PF_MAX; i++)        /* the last list's: ordinary ones now */
+        if (g_pf.it[i].keep) {
+            g_pf.it[i].keep = 0;
+            g_pf.kept -= g_pf.it[i].bytes;
+            g_pf.bytes += g_pf.it[i].bytes;
+        }
+    pf_keep_free();
+    g_pf.keep = keep;
+    for (i = 0; keep && i < n; i++)
+        if ((keep[g_pf.keep_n] = strdup(paths[i])) != 0)
+            g_pf.keep_n++;
+    g_pf.keep_gone = 1;                 /* asked with the next list */
+    SDL_UnlockMutex(g_pf.lock);
 }
 
 void ezTexturePrefetch(const char *const *paths, int n)
@@ -2662,17 +2747,19 @@ void ezTexturePrefetch(const char *const *paths, int n)
     for (i = 0; i < PF_MAX; i++) {
         PfItem *p = &g_pf.it[i];
 
-        p->rank = PF_UNWANTED;
+        p->rank = p->keep ? PF_KEPT + p->keep - 1 : PF_UNWANTED;
         p->full = 0;
         /* made for another window size: made again if it is wanted */
         if (p->state == PF_READY &&
             (p->env.out_w != env.out_w || p->env.canvas_w != env.canvas_w))
             pf_drop(p);
+        else if (p->keep && p->state == PF_QUEUED)
+            p->env = env;
     }
     for (k = 0; k < n; k++) {
         PfItem *p = have[k] = paths[k] ? pf_find(paths[k]) : 0;
 
-        if (p && p->rank == PF_UNWANTED)
+        if (p && p->rank >= PF_KEPT)
             p->rank = k;
         if (p && p->state == PF_QUEUED)
             p->env = env;
@@ -2682,34 +2769,29 @@ void ezTexturePrefetch(const char *const *paths, int n)
 
         if (have[k] || !paths[k] || pf_find(paths[k]))
             continue;                   /* the last: named twice */
-        while (spare < PF_MAX && g_pf.it[spare].state != PF_FREE) {
-            if (g_pf.it[spare].state != PF_WORKING &&
-                g_pf.it[spare].rank == PF_UNWANTED)
-                pf_drop(&g_pf.it[spare]);
-            else
-                spare++;
-        }
-        if (spare == PF_MAX)
+        p = pf_add(paths[k], &env, &spare);
+        if (!p)
             break;
-        p = &g_pf.it[spare];
-        p->path = strdup(paths[k]);
-        {
-            char key[1024];
-
-            pf_key(paths[k], key, sizeof key);
-            p->key = strdup(key);
-        }
-        if (!p->path || !p->key) {
-            free(p->path);
-            free(p->key);
-            p->path = p->key = 0;
-            break;
-        }
-        p->hash = pf_hash(p->key);
         p->rank = k;
-        p->env = env;
-        p->state = PF_QUEUED;
     }
+    for (k = 0; g_pf.keep_gone && k < g_pf.keep_n; k++) {
+        PfItem *p = pf_find(g_pf.keep[k]);
+
+        if (!p) {
+            p = pf_add(g_pf.keep[k], &env, &spare);
+            if (!p)
+                break;
+            p->rank = PF_KEPT + k;
+        }
+        if (!p->keep) {
+            p->keep = k + 1;
+            g_pf.bytes -= p->bytes;
+            g_pf.kept += p->bytes;
+            if (p->rank == PF_UNWANTED)
+                p->rank = PF_KEPT + k;
+        }
+    }
+    g_pf.keep_gone = 0;
     for (i = 0; i < PF_MAX; i++)
         if (g_pf.it[i].state == PF_QUEUED && g_pf.it[i].rank == PF_UNWANTED)
             pf_drop(&g_pf.it[i]);
