@@ -285,7 +285,7 @@ void strip_variant(char *sw)
 }
 
 /* What the prefetch was last asked for (select_prefetch). */
-static struct { const ez2_songdb *full; int cat, count, cursor; } g_prefetch;
+static struct { const ez2_songdb *full; int cat, count, cursor, tier; } g_prefetch;
 
 /* The plate a user-song package carries for `key`, "" for a shipped song.
  * REMEMBERED: the answer is a look through the packages' folder and a read of
@@ -704,10 +704,11 @@ static int select_cat_step(ez2_mode pm, int v, int dir, int ncat)
 /* THE LIST, READ AHEAD (platform.h, ezTexturePrefetch). The titles are
  * rendered text now, a millisecond or several each, and a category switch
  * used to show them arriving one a frame (the owner, 2026-12-23). In order:
- * the rows round the cursor, the first rows of the categories either side,
+ * the rows round the cursor with their big discs, the first rows of the categories either side,
  * the rest of this one, then the mode's other songs. Asked again when the
- * page changes or the cursor has gone a screenful. */
+ * page or the tier changes or the cursor has gone a screenful. */
 #define PREFETCH_PATHS 600
+#define PREFETCH_NEAR  32               /* rows of it with their big discs */
 
 typedef struct {
     char *buf;                          /* PREFETCH_PATHS of 512 */
@@ -716,12 +717,38 @@ typedef struct {
     const char *mode;
 } PrefetchList;
 
-static void prefetch_add(PrefetchList *l, const ez2_song_entry *e)
+/* A song's big disc: the tier's own (0 NM, HD, SHD, EX), which it may lack, or
+ * a package's, which is every tier's. 1 when it is that. */
+static int select_bigdisc_path(const ez2_song_entry *e, int tier, char *out, size_t n)
+{
+    static const char *const kSuffix[] = { "", "-hd", "-shd", "-ex" };
+
+    if (ez2_usersongs_asset(e->key, "Disc", out, n))
+        return 1;
+    snprintf(out, n, SR("system\\disc\\%s%s.abm"), e->key,
+             kSuffix[tier >= 0 && tier < 4 ? tier : 0]);
+    return 0;
+}
+
+/* `tier` -1: a row alone, its big disc not wanted yet. */
+static void prefetch_add(PrefetchList *l, const ez2_song_entry *e, int tier)
 {
     char *p;
 
-    if (l->n + 2 > PREFETCH_PATHS)
+    if (l->n + 4 > PREFETCH_PATHS)
         return;
+    if (tier >= 0) {
+        int own;
+
+        p = l->buf + (size_t)l->n * 512;
+        own = select_bigdisc_path(e, tier, p, 512);
+        l->path[l->n++] = p;
+        if (tier > 0 && !own) {
+            p += 512;
+            select_bigdisc_path(e, 0, p, 512);
+            l->path[l->n++] = p;
+        }
+    }
     p = l->buf + (size_t)l->n * 512;
     select_title_path(l->mode, e, p, 512);
     l->path[l->n++] = p;
@@ -732,7 +759,7 @@ static void prefetch_add(PrefetchList *l, const ez2_song_entry *e)
 
 /* `count` entries of a ring out from `at`, from the `from`th nearest on. */
 static void prefetch_ring(PrefetchList *l, const ez2_song_entry *e, const int *view,
-                          int count, int at, int from, int to)
+                          int count, int at, int from, int to, int tier)
 {
     int k;
 
@@ -740,12 +767,12 @@ static void prefetch_ring(PrefetchList *l, const ez2_song_entry *e, const int *v
         int d = (k + 1) / 2, i = k & 1 ? at + d : at - d;
 
         i = ((i % count) + count) % count;
-        prefetch_add(l, &e[view ? view[i] : i]);
+        prefetch_add(l, &e[view ? view[i] : i], tier);
     }
 }
 
 void select_prefetch(const SelectState *st, const ez2_songdb *page,
-                     const ez2_songdb *full, const char *mode_name)
+                     const ez2_songdb *full, const char *root, const char *mode_name)
 {
     PrefetchList l;
     ez2_mode pm = ez2_mode_from_name(mode_name);
@@ -755,28 +782,47 @@ void select_prefetch(const SelectState *st, const ez2_songdb *page,
         return;
     away = st->cursor - g_prefetch.cursor;
     if (g_prefetch.full == full && g_prefetch.cat == st->cat &&
-        g_prefetch.count == page->count && away < 12 && away > -12)
+        g_prefetch.count == page->count && g_prefetch.tier == st->tier &&
+        away < 12 && away > -12)
         return;
     g_prefetch.full = full;
     g_prefetch.cat = st->cat;
     g_prefetch.count = page->count;
     g_prefetch.cursor = st->cursor;
+    g_prefetch.tier = st->tier;
     l.n = 0;
     l.mode = mode_name;
     l.buf = (char *)malloc((size_t)PREFETCH_PATHS * 512);
     view = (int *)malloc((size_t)full->count * sizeof *view);
     if (l.buf && view) {
-        prefetch_ring(&l, page->entries, 0, page->count, st->cursor, 0, 32);
+        const ez2_song_entry *near[PREFETCH_NEAR];
+        int k;
+
+        for (k = 0; k < PREFETCH_NEAR && k < page->count; k++) {
+            int d = (k + 1) / 2, i = k & 1 ? st->cursor + d : st->cursor - d;
+
+            near[k] = &page->entries[((i % page->count) + page->count) % page->count];
+        }
+        ahead_charts(root, mode_name, near, k);
+        prefetch_ring(&l, page->entries, 0, page->count, st->cursor, 0, PREFETCH_NEAR,
+                      pm == EZ2_MODE_CV2 ? -1 : st->tier > 0 ? st->tier : 0);
+        for (k = 0; k < 20 && pm != EZ2_MODE_CV2; k++) {    /* the cursor song's badge */
+            char *p = l.buf + (size_t)l.n * 512;
+
+            snprintf(p, 512, SR("System\\SongSelect\\Version\\version_%02d.bmp"), k);
+            l.path[l.n++] = p;
+        }
         /* the four radio modes and CV2 have no pager */
         for (side = 1; side >= -1 && pm != EZ2_MODE_CV2 &&
              !(pm >= EZ2_MODE_5RADIO && pm <= EZ2_MODE_14RADIO); side -= 2) {
             int n = ez2_songdb_category_view(full, select_cat_step(pm, st->cat, side, st->ncat),
                                              view, full->count);
 
-            prefetch_ring(&l, full->entries, view, n, 0, 0, 24);
+            prefetch_ring(&l, full->entries, view, n, 0, 0, 24, -1);
         }
-        prefetch_ring(&l, page->entries, 0, page->count, st->cursor, 32, page->count);
-        prefetch_ring(&l, full->entries, 0, full->count, 0, 0, full->count);
+        prefetch_ring(&l, page->entries, 0, page->count, st->cursor, PREFETCH_NEAR,
+                      page->count, -1);
+        prefetch_ring(&l, full->entries, 0, full->count, 0, 0, full->count, -1);
         ezTexturePrefetch(l.path, l.n);
     }
     free(view);
@@ -786,6 +832,7 @@ void select_prefetch(const SelectState *st, const ez2_songdb *page,
 /* The select is left: the thread idles, what it made stays for the return. */
 void select_prefetch_stop(void)
 {
+    ahead_stop();
     ezTexturePrefetch(0, 0);
     g_prefetch.full = 0;
 }
@@ -927,35 +974,52 @@ void select_refresh(SelectState *st, const ez2_songdb *db,
      * on it" (the owner, 2026-09-05). */
     if (st->cursor >= 0 && st->cursor < db->count &&
         (st->bigdisc_for != st->cursor || st->bigdisc_tier != st->tier)) {
-        static const char *const kSuffix[] = { "", "-hd", "-shd", "-ex" };
-        char rel[300], full[2048];
+        const ez2_song_entry *e = &db->entries[st->cursor];
+        char own[2048], base[2048];
         int t = st->tier >= 0 && st->tier < 4 ? st->tier : 0;
+        int all = select_bigdisc_path(e, t, own, sizeof own);
+        int have = ezTextureReady(own), nm = 1;
+        static double disc_since;       /* EZ2_TRACE_SCREENS: waited for since */
 
-        if (st->bigdisc) { ezTextureFree(st->bigdisc); st->bigdisc = 0; }
-        snprintf(rel, sizeof rel, SR("system\\disc\\%s%s.abm"),
-                 db->entries[st->cursor].key, kSuffix[t]);
-        if (ez2_usersongs_asset(db->entries[st->cursor].key, "Disc", full, sizeof full)) {
-            /* one disc for every tier of a package */
-        } else if (!ez2_vfs_resolve(root, rel, full, sizeof full)) {
-            snprintf(rel, sizeof rel, SR("system\\disc\\%s.abm"),
-                     db->entries[st->cursor].key);
-            if (!ez2_vfs_resolve(root, rel, full, sizeof full))
-                full[0] = 0;
+        if (t > 0 && !all) {
+            select_bigdisc_path(e, 0, base, sizeof base);
+            nm = ezTextureReady(base);
+        } else {
+            snprintf(base, sizeof base, "%s", own);
         }
-        if (full[0])
-            st->bigdisc = screen_texture_load(g_spec, full);
-        /* And the NM face for the swing's under-180 half, when the selected
-         * tier is not already it. */
-        if (st->bigdisc_nm) { ezTextureFree(st->bigdisc_nm); st->bigdisc_nm = 0; }
-        if (t != 0) {
-            snprintf(rel, sizeof rel, SR("system\\disc\\%s.abm"),
-                     db->entries[st->cursor].key);
-            if (ez2_usersongs_asset(db->entries[st->cursor].key, "Disc", full, sizeof full) ||
-                ez2_vfs_resolve(root, rel, full, sizeof full))
-                st->bigdisc_nm = screen_texture_load(g_spec, full);
+        /* ON ITS WAY: LEFT TO THE PREFETCH. A disc is thirty milliseconds of
+         * a hard disk, the first of the folder ten times that, and the wheel
+         * stood still for it on every song it had not shown yet (the owner,
+         * 2026-12-24). The wheel draws the small one until it is there. */
+        if (have != 0 && nm != 0) {
+            char full[2048];
+            const char *at = own;
+
+            if (st->bigdisc) { ezTextureFree(st->bigdisc); st->bigdisc = 0; }
+            if (st->bigdisc_nm) { ezTextureFree(st->bigdisc_nm); st->bigdisc_nm = 0; }
+            /* nobody made it: found first, a tier's own being often absent */
+            if (have < 0 && !all) {
+                at = ez2_vfs_resolve(root, own, full, sizeof full) ? full : 0;
+            }
+            if (at)
+                st->bigdisc = screen_texture_load(g_spec, at);
+            /* the NM face: in its place, or for the swing's under-180 half */
+            if (t > 0 && (all || nm > 0 || ez2_vfs_resolve(root, base, full, sizeof full))) {
+                EzTexture *face = screen_texture_load(g_spec, all || nm > 0 ? base : full);
+
+                if (st->bigdisc)
+                    st->bigdisc_nm = face;
+                else
+                    st->bigdisc = face;
+            }
+            st->bigdisc_for = st->cursor;
+            st->bigdisc_tier = st->tier;
+            if (disc_since > 0.0 && getenv("EZ2_TRACE_SCREENS"))
+                printf("select: disc of %s up after %.0f ms\n", e->key, ezTimeMsF() - disc_since);
+            disc_since = 0.0;
+        } else if (disc_since == 0.0) {
+            disc_since = ezTimeMsF();
         }
-        st->bigdisc_for = st->cursor;
-        st->bigdisc_tier = st->tier;
     }
 
     /* The cursor song's ranking table, keyed like the big disc - the game
@@ -3635,7 +3699,8 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
     /* THE PREVIEW: system\preview\<key>.ssf, 462 of them shipped - the
      * wheel plays the cursor song's snippet after a short dwell, looped,
      * the way the cabinet does. */
-    EzSound *prev = 0;
+    EzSound *prev = 0, *prev_new = 0;
+    int prev_got;
     /* AND CV2'S LOOPING BGM ITS OWN, which is the whole point of the second
      * handle. It used to share `prev`, and `prev` is stopped and freed on
      * every cursor step - that is the preview's rule, m_sndPreview->q5() in
@@ -3646,7 +3711,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
      * second. */
     EzSound *bgm = 0;
     int bgm_tried = 0;
-    int prev_for = -1;
+    int prev_for = -1, prev_ask = -1;
     {
         char op[2048], img[96];
         ez2_mode om = ez2_mode_from_name(mode_name);
@@ -3931,8 +3996,23 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                 ezSoundPlay(bgm, 1);
         }
         if (!cv2m &&
-            prev_for != st->cursor && ez2_select_wheel_wants_preview(&wheel) &&
+            prev_for != st->cursor && prev_ask != st->cursor && wheel.idle >= 6 &&
             st->cursor >= 0 && st->cursor < db->count) {
+            char pp[2048], leaf[160];
+            const char *key = db->entries[st->cursor].key;
+
+            /* read on a thread while the dwell runs (ahead.c): it is megabytes */
+            prev_ask = st->cursor;
+            snprintf(leaf, sizeof leaf, SR("system\\preview\\%s.ssf"), key);
+            if (ez2_usersongs_asset(key, "Preview", pp, sizeof pp))
+                ahead_preview(0, pp);
+            else
+                ahead_preview(root, leaf);
+        }
+        if (!cv2m &&
+            prev_for != st->cursor && ez2_select_wheel_wants_preview(&wheel) &&
+            st->cursor >= 0 && st->cursor < db->count &&
+            (prev_got = ahead_preview_take(&prev_new)) != 0) {
             char pp[2048], leaf[160];
 
             if (prev) {
@@ -3943,9 +4023,12 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             prev_for = st->cursor;
             snprintf(leaf, sizeof leaf, SR("system\\preview\\%s.ssf"),
                      db->entries[st->cursor].key);
-            if ((ez2_usersongs_asset(db->entries[st->cursor].key, "Preview", pp, sizeof pp) ||
-                 ez2_vfs_resolve(root, leaf, pp, sizeof pp)) &&
-                (prev = ezSoundLoad(pp)) != 0) {
+            if (prev_got > 0)
+                prev = prev_new;
+            else if (ez2_usersongs_asset(db->entries[st->cursor].key, "Preview", pp, sizeof pp) ||
+                     ez2_vfs_resolve(root, leaf, pp, sizeof pp))
+                prev = ezSoundLoad(pp);
+            if (prev) {
                 /* levelled like the song's own play (ez2/loudness.h) -
                  * the DJM previews were built 8 dB under the game's */
                 double trim = ezp_loud_trim(1, db->entries[st->cursor].key);
@@ -3962,7 +4045,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         /* after the first frame: until then the pictures warm.c had made for
          * this screen are still to be taken */
         if (frames > 0)
-            select_prefetch(st, db, full, mode_name);
+            select_prefetch(st, db, full, root, mode_name);
         if (frames == 40 && !picked)    /* settled: the stage's panel, meanwhile */
             warm_stage(root, mode_name);
         if (picked && !warmed) {
@@ -4462,6 +4545,8 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             ease_cat_strip(st);
             if (moved != 0 && !picked) {
                 st->cursor = wheel.cursor;
+                prev_ask = -1;
+                ahead_preview_drop();
                 if (prev) {       /* a step silences the preview at once */
                     ezSoundStop(prev);
                     ezSoundFree(prev);
@@ -4792,6 +4877,8 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                 }
                 ez2_select_wheel_init(&wheel, db->count, 0);
                 ez2_select_wheel_page(&wheel);   /* m4445c0: f_20e894 = 0 */
+                prev_ask = -1;
+                ahead_preview_drop();
                 if (prev) {
                     ezSoundStop(prev);
                     ezSoundFree(prev);

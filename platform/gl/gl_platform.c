@@ -2214,13 +2214,13 @@ EzTexture *ezTextureLoad(const char *path)
 
 /* ART THE SCREENS ASK FOR WITHOUT EXPECTING IT, so that its absence is not a
  * line in the log for each of three hundred songs: the song wheel's small disc
- * (a user song has none there), the label file of a bank of the port's own
+ * (a user song has none there) and a tier's big one, the label file of a bank of the port's own
  * (after the game's 47; the label is drawn instead) and the three pictures
  * TT_DiscCur.str names that no version of the data has. EZ2_TRACE_TEXTURES=1
  * still says so. */
 static int art_is_optional(const char *path)
 {
-    static const char *const kAsked[] = { "system/discsmall/",
+    static const char *const kAsked[] = { "system/discsmall/", "system/disc/",
                                           "system/songselect/tt_disccur" };
     static const char kBank[] = "system/songselect/sortimage/category_";
     char low[1024];
