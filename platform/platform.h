@@ -376,11 +376,17 @@ EzTexture *ezTextureLoad(const char *path);
  * nothing. ezTexturePrefetch replaces the list of what is wanted, first
  * wanted first, by the names ezTextureLoad will be given; what is ready and no
  * longer named stays while there is room. (0, 0) lets the thread idle.
+ * ezTexturePrefetchKeep names what is to stay from then on, whatever the lists
+ * ask: made after them, from the next ezTexturePrefetch on, outside their limit
+ * and within EZ_PREFETCH_KEEP_BYTES; what a change of language, theme or window
+ * size threw away is made again with the list after it.
  * ezTextureReady: 1 = ready (or known to be missing), 0 = coming, -1 = nobody
  * is preparing it, load it yourself. ezTextureLoad never waits for it. */
 #define EZ_PREFETCH_BYTES (96u << 20)
+#define EZ_PREFETCH_KEEP_BYTES (256u << 20)
 void       ezTexturePrefetchOn(int on);
 void       ezTexturePrefetch(const char *const *paths, int n);
+void       ezTexturePrefetchKeep(const char *const *paths, int n);
 int        ezTextureReady(const char *path);
 void       ezTextureFree(EzTexture *t);
 void       ezTextureSize(EzTexture *t, int *w, int *h);

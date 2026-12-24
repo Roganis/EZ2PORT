@@ -164,15 +164,18 @@ int ez2_cpu_count(void)
 }
 #endif
 
-static void (*g_before_change)(void);
+static void (*g_before_change[EZ2_READERS])(void);
 
-void ez2_before_change_set(void (*stop)(void))
+void ez2_before_change_set(int who, void (*stop)(void))
 {
-    g_before_change = stop;
+    g_before_change[who] = stop;
 }
 
 void ez2_before_change(void)
 {
-    if (g_before_change)
-        g_before_change();
+    int i;
+
+    for (i = 0; i < EZ2_READERS; i++)
+        if (g_before_change[i])
+            g_before_change[i]();
 }

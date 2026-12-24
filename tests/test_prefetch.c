@@ -234,6 +234,21 @@ int main(void)
     ezTexturePrefetch(0, 0);
     check(ezTextureReady(g_list[1]) == 1, "what is made stays when the list is let go");
 
+    /* the kept ones: there whatever the list, and again after a change */
+    ezTexturePrefetchOn(0);
+    ezTexturePrefetchOn(1);
+    ezTexturePrefetchKeep(g_list, N);
+    ezTexturePrefetch(g_list + 3, 5);
+    check(all_ready(), "the kept ones are made after the list");
+    ez2_textspec_load(g_dir, 0);
+    check(ezTextureReady(g_list[1]) == -1, "a change forgets them too");
+    ezTexturePrefetch(0, 0);
+    check(all_ready(), "and the next list, an empty one, brings them back");
+    SDL_DestroySurface(last);
+    last = shoot("kept", &n);
+    check(same(last, en), "in the new language");
+    ezTexturePrefetchKeep(0, 0);
+
     SDL_DestroySurface(en);
     SDL_DestroySurface(xx);
     SDL_DestroySurface(themed);
