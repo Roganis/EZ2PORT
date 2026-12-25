@@ -109,6 +109,10 @@ static void test_lines(void)
     check(!ez2_card_event_parse("{\"ev\":\"signin\"}", &e), "a sign-in of nobody is not one");
     check(ez2_card_event_parse("{\"ev\":\"hello\",\"side\":2}", &e) && e.what == EZ2_CARD_HELLO &&
           e.side == 2, "a reader says its side, with no card");
+    check(ez2_card_event_parse("{\"ev\":\"card\",\"uid\":\"04A2\",\"known\":false}", &e) &&
+          e.what == EZ2_CARD_TAP, "any card's tap is read");
+    check(ez2_card_msg_side(line, sizeof line, 2) &&
+          strcmp(line, "{\"cmd\":\"side\",\"side\":2}\n") == 0, "a reader is told its side");
     check(ez2_card_event_parse("{\"ev\":\"speed\",\"step\":-25}", &e) && e.what == EZ2_CARD_SPEED &&
           e.step == -25, "a speed key is read");
     check(ez2_card_event_parse("{\"ev\":\"speed\",\"step\":900}", &e) && e.step == 0,

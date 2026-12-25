@@ -514,7 +514,7 @@ static void apply(int ps, int v)
 /* ---- the pages ------------------------------------------------------------ */
 
 enum { PR_SET, PR_PAGE, PR_KEYMAP, PR_NOTE, PR_BACK, PR_TOOL, PR_SAVE,
-       PR_MEASURE, PR_UPDATE };
+       PR_MEASURE, PR_UPDATE, PR_READERS };
 enum { P_HUB, P_DISPLAY, P_SOUND, P_THEMES, P_INPUT, P_BENCH, P_UPDATES,
        P_COUNT };
 /* a PR_NOTE whose words are worked out when the page opens */
@@ -576,6 +576,8 @@ static const prow kThemes[] = {
 static const prow kInput[] = {
     { PR_KEYMAP, 0, "INPUT MAP" },
     { PR_NOTE, 0, "  keys, pad buttons, hats and the turntables" },
+    { PR_READERS, 0, "CARD READERS" },
+    { PR_NOTE, 0, "  which one is player 1's and which player 2's" },
     { PR_SET, PS_DEBOUNCE,  "SWITCH DEBOUNCE" },
     { PR_SET, PS_RDEBOUNCE, "RELEASE DEBOUNCE" },
     { PR_NOTE, 0, "  a worn switch's chatter / a pedal springing back" },
@@ -785,6 +787,9 @@ ez2_menu *portmenu_enter(ez2_menu *m)
         return page_open(r->arg);
     case PR_KEYMAP:
         run_keymap_page(0, 0);
+        return m;
+    case PR_READERS:
+        cards_setup_page(0, 0);
         return m;
     case PR_TOOL:
         bench_run(r->arg, 0, 0);

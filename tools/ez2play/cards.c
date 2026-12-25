@@ -61,6 +61,12 @@ static struct {
     double      said_at;
     int         nwait;                  /* lines that came in a song */
     struct { int from; char line[1024]; } wait[WAITING];
+    int         setup;                  /* the test menu's page has the readers */
+    int         tapped;                 /* a program + 1 */
+    struct {
+        double heard, asked;            /* 0 = never; 0 = not waiting */
+        int    says;                    /* the side on its own screen */
+    } rd[EZ_PLUGINS];
     EzTexture  *toast;
     int         toast_w, toast_left;
     EzSound    *snd;
@@ -369,8 +375,8 @@ static void take_line(int from, const char *line)
     ez2_card_event e;
     Side *s;
 
-    if (!ez2_card_event_parse(line, &e))
-        return;
+    if (!ez2_card_event_parse(line, &e) || e.what == EZ2_CARD_TAP)
+        return;                         /* a tap is not yet anybody */
     s = side_of(from, &e);
     if (e.what == EZ2_CARD_SIGNIN) {
         sign_in(s, &e);
@@ -386,6 +392,8 @@ static void take_line(int from, const char *line)
         }
     }
 }
+
+static void setup_line(int from, const char *line);
 
 void cards_open(const char *root, int fake)
 {
@@ -447,6 +455,11 @@ void cards_tick(void)
             ;
         return;
     }
+    if (C.setup) {
+        while (guard++ < 16 && ezPluginReadFrom(&from, line, sizeof line))
+            setup_line(from, line);
+        return;
+    }
     for (k = 0; k < C.nwait; k++)
         take_line(C.wait[k].from, C.wait[k].line);
     C.nwait = 0;
@@ -457,6 +470,182 @@ void cards_tick(void)
     for (k = 0; k < EZ2_PLAYERS; k++)
         if (C.side[k].in && !C.credit && ezTimeMsF() - C.side[k].since > TITLE_WAIT_MS)
             sign_out(&C.side[k], 1);
+}
+
+/* ---- whose reader is which ------------------------------------------------------- */
+
+/* THE TEST MENU'S PAGE. A tap of any card names player 1's reader, and the other
+ * is player 2's. Each is told and keeps it in itself, so neither the plugs nor
+ * the computer matter afterwards. The page asks them all for a `hello` every
+ * second, which is how it knows what is there. */
+#define SETUP_ASK_MS  1000.0
+#define SETUP_GONE_MS 2600.0
+
+static void setup_line(int from, const char *line)
+{
+    ez2_card_event e;
+
+    if (!ez2_card_event_parse(line, &e))
+        return;
+    if (e.what == EZ2_CARD_HELLO) {
+        /* not while it is being told, and not each second the same */
+        if (!C.of[from] || (!C.rd[from].asked && C.rd[from].says != e.side))
+            (void)side_of(from, &e);
+        C.rd[from].says = e.side;
+        if (e.side == C.of[from])
+            C.rd[from].asked = 0.0;
+    } else if (e.what == EZ2_CARD_TAP) {
+        C.tapped = from + 1;
+    } else {
+        return;
+    }
+    C.rd[from].heard = ezTimeMsF();
+}
+
+static int setup_here(int k)
+{
+    return C.rd[k].heard > 0.0 && ezTimeMsF() - C.rd[k].heard < SETUP_GONE_MS;
+}
+
+/* Reader `k` is player `side`'s, and any other one there the other player's. */
+static void setup_give(int k, int side)
+{
+    char line[EZ2_CARD_LINE + 1];
+    int i;
+
+    for (i = 0; i < EZ_PLUGINS; i++) {
+        if (i != k && !setup_here(i))
+            continue;
+        C.of[i] = i == k ? side : 3 - side;
+        C.told[i] = 1;
+        C.rd[i].asked = ezTimeMsF();
+        if (ez2_card_msg_side(line, sizeof line, C.of[i]))
+            ezPluginSendTo(i, line);
+    }
+    printf("card: readers set, player %d's was tapped or swapped\n", side);
+}
+
+void cards_setup_page(int frame_limit, const char *shot)
+{
+    char line[EZ2_CARD_LINE + 1], msg[96] = "";
+    int running = 1, frames = 0, done = 0, restart = 0, k;
+    double ask = 0.0;
+
+    if (C.on) {
+        for (k = 0; k < EZ2_PLAYERS; k++)
+            sign_out(&C.side[k], 1);
+        memset(C.rd, 0, sizeof C.rd);
+        C.tapped = 0;
+        C.setup = 1;
+    }
+    while (running && ezPlatformPump()) {
+        EzInputEvent ev[32];
+        int nev, i, p, here = 0, off = !C.on;
+        const char *say;
+
+        if (C.on && ezTimeMsF() - ask >= SETUP_ASK_MS) {
+            ask = ezTimeMsF();
+            if (ez2_card_msg_hello(line, sizeof line))
+                ezPluginSend(line);
+        }
+        for (k = 0; k < EZ_PLUGINS; k++)
+            here += setup_here(k);
+        if (C.tapped) {
+            k = C.tapped - 1;
+            C.tapped = 0;
+            if (!done) {
+                done = 1;
+                setup_give(k, 1);
+                snprintf(msg, sizeof msg, here > 1 ? "Done. Tap on either one to check it."
+                         : "Done. When the other one is connected, do this again.");
+            } else {
+                snprintf(msg, sizeof msg, "That is PLAYER %d's reader.", C.of[k]);
+                /* again, for the page its screen opened for the card */
+                if (ez2_card_msg_side(line, sizeof line, C.of[k]))
+                    ezPluginSendTo(k, line);
+            }
+            chime();
+        }
+
+        ezBeginFrame();
+        ezSetCombiner(0);
+        ezSetBlend(2, 1);
+        fill_screen(0xff101018);
+        ezSetTextScale(g_font_ok ? 1 : 2);
+        ezDrawText(24, 20, "CARD READERS   (not in the original)", 0xffffc040);
+        for (p = 1; p <= EZ2_PLAYERS && !off; p++) {
+            char row[128];
+            unsigned col = 0xff707070;
+
+            say = "no reader";
+            for (k = 0; k < EZ_PLUGINS; k++) {
+                if (!setup_here(k) || C.of[k] != p)
+                    continue;
+                col = 0xff40ff80;
+                say = "connected";
+                if (C.rd[k].says != p && ezTimeMsF() - C.rd[k].asked > 2000.0) {
+                    col = 0xffffc040;
+                    say = !C.rd[k].says ? "connected, but it cannot keep its side"
+                        : p == 1 ? "connected, but it says PLAYER 2 itself"
+                                 : "connected, but it says PLAYER 1 itself";
+                }
+            }
+            snprintf(row, sizeof row, "PLAYER %d", p);
+            ezDrawText(60, 90 + 34 * (p - 1), row, 0xffffffff);
+            ezDrawText(200, 90 + 34 * (p - 1), say, col);
+        }
+        if (off) {
+            ezDrawText(60, 90, restart ? "Turned on. Restart the game, then come back here."
+                                       : "The card readers are turned off.", 0xffffffff);
+        } else if (!here) {
+            ezDrawText(60, 200, "No reader answers. Check its USB cable.", 0xffffffff);
+        } else if (!done) {
+            ezDrawText(60, 200, "Tap any card on PLAYER 1's reader.", 0xffffffff);
+            ezDrawText(60, 226, here > 1 ? "The other one becomes PLAYER 2's."
+                                         : "Only one reader is connected.", 0xffb0b0c0);
+        } else {
+            ezDrawText(60, 200, msg, 0xffffffff);
+        }
+        ezDrawText(24, SCREEN_H - 52,
+                   off ? restart ? "FX2 back" : "FX1 turn them on   FX2 back"
+                       : "FX1 start again   FX3 swap the two   FX2 or TEST back", 0xff707070);
+        ezEndFrame();
+        if (frame_limit > 0 && frames == frame_limit - 1)
+            take_shot(shot);
+        ezPresent();
+        frames++;
+        if (frame_limit > 0 && frames >= frame_limit)
+            running = 0;
+        frame_pace();
+
+        nev = menu_events(ev, 32, TT_NONE);
+        for (i = 0; i < nev; i++) {
+            if (!ev[i].down)
+                continue;
+            if (ev[i].channel == EZ_IN_EFFECT2 || ev[i].channel == EZ_IN_TEST) {
+                running = 0;
+            } else if (ev[i].channel == EZ_IN_EFFECT1 && !off) {
+                done = 0;
+            } else if (ev[i].channel == EZ_IN_EFFECT1 && !restart && g_cfg_path[0]) {
+                snprintf(g_cfg_saved.card_reader, sizeof g_cfg_saved.card_reader, "auto");
+                ez2_vfs_makedirs(g_cfg_path);
+                restart = ez2_portcfg_save(g_cfg_path, &g_cfg_saved);
+            } else if (ev[i].channel == EZ_IN_EFFECT3 && !off) {
+                for (k = 0; k < EZ_PLUGINS && !(setup_here(k) && C.of[k]); k++)
+                    ;
+                if (k < EZ_PLUGINS) {
+                    setup_give(k, 3 - C.of[k]);
+                    done = 1;
+                    snprintf(msg, sizeof msg, "Swapped. Tap on either one to check it.");
+                }
+            }
+        }
+    }
+    if (C.setup) {
+        C.setup = 0;
+        if (ez2_card_msg_signout(line, sizeof line))
+            ezPluginSend(line);         /* one who signed in on its screen meanwhile */
+    }
 }
 
 /* ---- in a song: the speed ------------------------------------------------------- */
@@ -497,7 +686,7 @@ int cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], int duo, int r
             }
         } else if (e.what == EZ2_CARD_HELLO) {
             (void)side_of(from, &e);
-        } else if (C.nwait < WAITING) {
+        } else if (e.what != EZ2_CARD_TAP && C.nwait < WAITING) {
             /* a card: its file, its welcome and its chime are not for now */
             C.wait[C.nwait].from = from;
             snprintf(C.wait[C.nwait++].line, sizeof C.wait[0].line, "%s", line);

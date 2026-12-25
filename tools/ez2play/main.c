@@ -1118,7 +1118,7 @@ tables_done:
      * one (tools/ez2reader.c). */
     {
         int reader = strcmp(g_cfg.card_reader, "off") != 0 && !ez2_faithful() &&
-                     !export_arg && !test_menu;
+                     !export_arg;
 
         if (reader) {
             char dir[1024], prog[1100];
