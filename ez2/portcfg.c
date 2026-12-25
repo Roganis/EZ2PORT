@@ -43,6 +43,7 @@ void ez2_portcfg_defaults(ez2_portcfg *c)
     c->ui_mode  = EZ2_UI_BG;
     c->audio    = EZ2_AUDIO_SHARED;  /* never take the card without being asked */
     c->audio_device[0] = 0;
+    snprintf(c->card_reader, sizeof c->card_reader, "off");
     c->language[0] = 0;
     c->themes[0] = 0;
     c->adv_sound = -1;
@@ -200,6 +201,8 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
                 c->audio = v;
         } else if (match(key, "AudioDevice")) {
             snprintf(c->audio_device, sizeof c->audio_device, "%s", val);
+        } else if (match(key, "CardReader")) {
+            snprintf(c->card_reader, sizeof c->card_reader, "%s", val[0] ? val : "off");
         } else if (match(key, "Language")) {
             snprintf(c->language, sizeof c->language, "%s", val);
         } else if (match(key, "Themes")) {
@@ -387,6 +390,9 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "; at launch, ask GitHub whether a newer release is out and say so on\n"
         "; the title; nothing is installed without the UPDATES page's button\n"
         "UpdateCheck = %s\n"
+        "; the NFC card reader: off, auto (find it), or its serial port\n"
+        "; (COM3, /dev/ttyACM0). A card brings its player's options\n"
+        "CardReader  = %s\n"
         "; the swap waits for the screen's refresh: one whole frame per\n"
         "; refresh on the cabinet's 60 Hz screen, no tearing\n"
         "Vsync       = %s\n"
@@ -426,6 +432,7 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         c->attract_volume,
         ez2_portcfg_overlay_name(c->perf_overlay),
         ez2_portcfg_onoff_name(c->update_check),
+        c->card_reader,
         ez2_portcfg_onoff_name(c->vsync),
         ez2_portcfg_onoff_name(c->hard_sync),
         ez2_portcfg_onoff_name(c->scenes),

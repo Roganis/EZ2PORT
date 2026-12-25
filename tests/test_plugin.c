@@ -59,6 +59,28 @@ static int run_as_child(const char *out_path, int die_after)
     return 0;
 }
 
+/* A plugin that answers: words, a message, a line longer than any of ours, and
+ * two messages at once - after the first line it hears. With `flood`, far more
+ * than a pipe holds, to nobody, as it is being told to end. */
+static int run_as_talker(int flood)
+{
+    char line[4096];
+    int i;
+
+    if (!fgets(line, sizeof line, stdin))
+        return 1;
+    printf("just words\n{\"ev\":\"a\"}\r\n{");
+    for (i = 0; i < 9000; i++)
+        putchar('x');
+    printf("\n{\"ev\":\"b\"}\n{\"ev\":\"c\"}\n{\"ev\":\"half");
+    fflush(stdout);
+    while (fgets(line, sizeof line, stdin))
+        ;
+    for (i = 0; flood && i < 20000; i++)
+        printf("{\"ev\":\"flood\",\"n\":%d}\n", i);
+    return 0;
+}
+
 /* ---- the test half ------------------------------------------------------ */
 
 static void send_result(int stage)
@@ -101,6 +123,11 @@ int main(int argc, char **argv)
         return run_as_child(argv[2], 0);
     if (argc >= 3 && strcmp(argv[1], "--child-die") == 0)
         return run_as_child(argv[2], 2);
+
+    if (argc >= 2 && strcmp(argv[1], "--talk") == 0)
+        return run_as_talker(0);
+    if (argc >= 2 && strcmp(argv[1], "--flood") == 0)
+        return run_as_talker(1);
 
     if (!tmp || !tmp[0])
         tmp = ".";
@@ -171,6 +198,49 @@ int main(int argc, char **argv)
         ezPluginStop();
     } else {
         check(0, "the dying-plugin child could not be started");
+    }
+
+    /* 4. ONE THAT ANSWERS, beside one that does not: every message whole and in
+     *    order, nothing else, and never a wait. */
+    {
+        const char *args[3];
+        char line[256], got[256] = "";
+        Uint64 t = SDL_GetTicks();
+        int n = 0;
+
+        snprintf(cmd, sizeof cmd, "%s --child %s", argv[0], report);
+        args[0] = argv[0];
+        args[1] = "--talk";
+        args[2] = 0;
+        check(ezPluginStart(cmd) == 1 && ezPluginStartArgs(args) == 1, "two run at once");
+        check(ezPluginStart(cmd) == 0, "and not three");
+        check(ezPluginRead(line, sizeof line) == 0 && SDL_GetTicks() - t < 1000,
+              "nothing said yet is nothing, at once");
+        ezPluginSend("{}\n");
+        while (n < 3 && SDL_GetTicks() - t < 5000)
+            if (ezPluginRead(line, sizeof line)) {
+                strcat(got, line);
+                n++;
+            } else {
+                SDL_Delay(5);
+            }
+        check(strcmp(got, "{\"ev\":\"a\"}{\"ev\":\"b\"}{\"ev\":\"c\"}") == 0,
+              "its messages arrive whole, the words and the endless line do not");
+        check(ezPluginRead(line, sizeof line) == 0, "half a line is not a message");
+        ezPluginStop();
+        f = fopen(report, "rb");
+        check(f != 0, "the other one ended well too");
+        if (f)
+            fclose(f);
+        remove(report);
+
+        args[1] = "--flood";
+        t = SDL_GetTicks();
+        check(ezPluginStartArgs(args) == 1, "the places are free again");
+        ezPluginSend("{}\n");
+        ezPluginStop();
+        check(SDL_GetTicks() - t < 3000, "one that will not stop talking does not hold the end");
+        check(ezPluginRead(line, sizeof line) == 0, "and is not heard after it");
     }
 
     printf("%s\n", failures ? "FAILED" : "PASSED");

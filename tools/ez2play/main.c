@@ -222,6 +222,7 @@ int ez2play_main(int argc, char **argv)
     int  exe_found = 0;          /* discovered here, not named with --exe */
     char log_default[sizeof root_here + 32];
     const char *log_path = 0, *plugin_cmd = 0;
+    int fake_card = 0;
     char picked[1024];
     ez2_songdb db;
     /* -1 = ask the operator's EZ2AC.ini (UseBackground), which is what the
@@ -369,6 +370,7 @@ int ez2play_main(int argc, char **argv)
         }
         else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc)  keys_path = argv[++i];
         else if (strcmp(argv[i], "--log") == 0 && i + 1 < argc)   log_path = argv[++i];
+        else if (strcmp(argv[i], "--fake-card") == 0)             fake_card = 1;
         else if (strcmp(argv[i], "--plugin") == 0 && i + 1 < argc) plugin_cmd = argv[++i];
         else if (strcmp(argv[i], "--p2-note-style") == 0 && i + 1 < argc)
             p2opts.note_style = atoi(argv[++i]);
@@ -937,6 +939,8 @@ tables_done:
               "  --plugin CMD  run CMD and write one JSON line per finished\n"
               "                stage to its stdin. See port/PLUGINS.md and\n"
               "                port/plugins/ez2rank.py. EZ2_PLUGIN also works.\n"
+              "  --fake-card  F9 is a tap on the card reader, to try one without\n"
+              "               (a real one: CardReader in settings.ini)\n"
               "  --log FILE  a copy of what it says, on disk. Automatic when\n"
               "              run from a data folder - nobody watches a console\n"
               "              on a cabinet - and off otherwise.\n"
@@ -1103,7 +1107,34 @@ tables_done:
      * Failure here is not failure: ezPluginStart says so and returns 0. */
     if (!plugin_cmd)
         plugin_cmd = getenv("EZ2_PLUGIN");
-    if (plugin_cmd && plugin_cmd[0] && ezPluginStart(plugin_cmd)) {
+    if (plugin_cmd && plugin_cmd[0])
+        ezPluginStart(plugin_cmd);
+    /* THE CARD READER'S WIRE is a second program, the one that came with this
+     * one (tools/ez2reader.c). */
+    {
+        int reader = strcmp(g_cfg.card_reader, "off") != 0 && !ez2_faithful() &&
+                     !export_arg && !test_menu;
+
+        if (reader) {
+            char dir[1024], prog[1100];
+            const char *args[3];
+
+            if (!ezExeDir(dir, sizeof dir))
+                snprintf(dir, sizeof dir, ".");
+#ifdef _WIN32
+            snprintf(prog, sizeof prog, "%s/ez2reader.exe", dir);
+#else
+            snprintf(prog, sizeof prog, "%s/ez2reader", dir);
+#endif
+            args[0] = prog;
+            args[1] = g_cfg.card_reader;
+            args[2] = 0;
+            reader = ezPluginStartArgs(args);
+        }
+        if (reader || fake_card || (plugin_cmd && plugin_cmd[0]))
+            cards_open(root, fake_card);
+    }
+    if (ezPluginRunning()) {
         char line[512];
 
         char ver[64];
@@ -1402,6 +1433,7 @@ tables_done:
             panel_opts.auto_assist = assist;
             panel_opts.bga        = bg_row >= 0 && bg_row < 3 ? bg_row : 0;
 
+            cards_credit(mode_arg != 0);        /* the last credit's card is out */
             if (!mode_arg) {
                 int titled;
 
@@ -1450,6 +1482,7 @@ tables_done:
                 o.opts[0].auto_assist    = assist;
                 o.opts[1] = p2opts;
                 titled = run_title(root, exe, shot, auto_play, fast);
+                cards_credit(titled == 1);
                 ezInputSeat(g_seat);     /* the credit's side, for every screen after the title */
                 /* AND THE OTHER SIDE IS NOBODY'S (ezInputSolo): from here a
                  * lone player's credit hears only their own panel - save
@@ -1536,6 +1569,7 @@ tables_done:
                      * stages. Backing out returns to the title. */
                     have_courses = 1;
                     course = 0;
+                    cards_apply_opts(smode, &panel_opts);
                     if (!run_channel_select(root, smode, &courses, &course, &panel_opts,
                                             frame_limit, shot, auto_play) ||
                         !course)
@@ -1562,6 +1596,7 @@ tables_done:
             if (pick_channel && have_courses) {
                 const ez2_course *chosen = 0;
 
+                cards_apply_opts(smode, &panel_opts);
                 if (run_channel_select(root, smode, &courses, &chosen, &panel_opts,
                                        frame_limit, shot, auto_play) && chosen)
                     course = chosen;
@@ -1824,6 +1859,7 @@ tables_done:
                     st.rank_for = -1;
                     st.songrank_for = -1;
                     st.verbadge_for = -1;
+                    cards_apply(smode, &st);
                     if (have_courses) {
                         /* A course fixes the running order at the channel
                          * select (a POOL course drew its four at session
@@ -1962,6 +1998,8 @@ tables_done:
                     g_screen = "play"; trace_screen();
                     flow_overlay_begin(root, smode, ez2_session_stage(&sess), "play");
                     played = play_chart(&o, &res) == 0;
+                    if (played && res.played)
+                        cards_stage(smode, &st, &res);
                     screen_overlay_end();
                     if (!out.quit &&
                         !flow_run(root, smode, ez2_session_stage(&sess), 1, "play",
@@ -2211,6 +2249,7 @@ tables_done:
                         if (!sk && coursed)
                             sk = flow_skip(smode, ez2_session_stage(&sess), "ranking");
                         snprintf(ename, sizeof ename, "%s", credit_name);
+                        cards_name(ename, sizeof ename);
                         if (sk) {
                             /* SKIPPED: `name = last` writes under the name
                              * typed earlier this credit, and with none there
@@ -2222,6 +2261,8 @@ tables_done:
                                                    ename, sizeof ename,
                                                    session_score, passive_limit, shot))
                             out.quit = 1;
+                        else if (passive_limit < 0)
+                            cards_named(ename);     /* somebody was there to type it */
                         snprintf(credit_name, sizeof credit_name, "%s", ename);
                         /* the course's board (m4570a0 @0x4570a0) ... */
                         if (save && coursed &&
@@ -2334,6 +2375,7 @@ tables_done:
     ahead_on(0);
     ez2_lights_close();
     ezAudioShutdown();
+    cards_close();
     ezPluginStop();
     credit_plate_free();
     timefont_free();

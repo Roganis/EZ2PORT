@@ -1,0 +1,254 @@
+/* What a card keeps. See cardprofile.h.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE. */
+#include "cardprofile.h"
+#include "json.h"
+#include "pluginmsg.h"
+#include "savefile.h"
+#include "update.h"                     /* the SHA-256 */
+
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+void ez2_card_defaults(ez2_card *c)
+{
+    memset(c, 0, sizeof *c);
+    c->speed_cv2 = -1;
+}
+
+int ez2_card_leaf(const char *uid, char *out, size_t n)
+{
+    char id[64], sum[65];
+    size_t k = 0;
+
+    for (; uid && *uid && k < sizeof id - 1; uid++)
+        if (isalnum((unsigned char)*uid))
+            id[k++] = (char)toupper((unsigned char)*uid);
+    id[k] = 0;
+    if (!k)
+        return 0;
+    ez2_sha256_hex(id, k, sum);
+    return snprintf(out, n, "%.16s.ini", sum) < (int)n;
+}
+
+/* The numbers, in the file's order. The panel skins have their mode's name. */
+static const struct { const char *key; size_t at; int lo, hi; } kInt[] = {
+    { "Speed",           offsetof(ez2_card, speed),       50, 999 },
+    { "SpeedCatch",      offsetof(ez2_card, speed_catch), 50, 999 },
+    { "SpeedCV2",        offsetof(ez2_card, speed_cv2),    0, 20 },
+    { "NoteSkin",        offsetof(ez2_card, note_skin),    0, 11 },
+    { "NoteSkinCV2",     offsetof(ez2_card, note_cv2),     0, 1 },
+    { "Fader",           offsetof(ez2_card, fader),        0, 3 },
+    { "PanelEffect",     offsetof(ez2_card, panel),        0, 3 },
+    { "Background",      offsetof(ez2_card, bga),          0, 2 },
+    { "JudgementChange", offsetof(ez2_card, judge),        0, 1 },
+    { "Catcher",         offsetof(ez2_card, catcher),      0, 6 },
+    { "CatchSkin",       offsetof(ez2_card, catch_skin),   0, 9 },
+    { "Stages",          offsetof(ez2_card, stages),       0, 1000000000 }
+};
+#define INTS ((int)(sizeof kInt / sizeof kInt[0]))
+
+static int *field(ez2_card *c, int i)
+{
+    return (int *)((char *)c + kInt[i].at);
+}
+
+int ez2_card_load(const char *path, ez2_card *c)
+{
+    char line[256];
+    FILE *f;
+
+    ez2_card_defaults(c);
+    f = path ? fopen(path, "rb") : 0;
+    if (!f)
+        return 0;
+    while (fgets(line, sizeof line, f)) {
+        char *eq = strchr(line, '='), *key = line, *val, *end;
+        long v;
+        int i;
+
+        if (!eq || line[0] == ';')
+            continue;
+        for (end = eq; end > key && isspace((unsigned char)end[-1]); end--)
+            ;
+        *end = 0;
+        val = eq + 1;
+        val[strcspn(val, "\r\n")] = 0;
+        while (*val == ' ')
+            val++;
+        if (strcmp(key, "Name") == 0) {
+            ez2_card_name(val, c->name);
+            continue;
+        }
+        v = strtol(val, &end, 10);
+        if (end == val)
+            continue;
+        if (strncmp(key, "PanelSkin.", 10) == 0) {
+            for (i = 0; i < EZ2_MODE_COUNT; i++)
+                if (strcmp(key + 10, ez2_mode_name((ez2_mode)i)) == 0 &&
+                    v >= 1 && v <= ez2_mode_style_count((ez2_mode)i))
+                    c->style[i] = (int)v - 1;
+            continue;
+        }
+        for (i = 0; i < INTS; i++)
+            if (strcmp(key, kInt[i].key) == 0 && v >= kInt[i].lo && v <= kInt[i].hi)
+                *field(c, i) = (int)v;
+    }
+    fclose(f);
+    return 1;
+}
+
+int ez2_card_save(const char *path, const ez2_card *c)
+{
+    ez2_savefile s;
+    FILE *f = ez2_savefile_open(&s, path);
+    ez2_card t = *c;
+    int i;
+
+    if (!f)
+        return 0;
+    fprintf(f, "; EZ2PORT - a card's settings\nName = %s\n", c->name);
+    for (i = 0; i < INTS; i++) {
+        int v = *field(&t, i);
+
+        if (v >= kInt[i].lo && v <= kInt[i].hi)     /* else "its own" */
+            fprintf(f, "%s = %d\n", kInt[i].key, v);
+    }
+    for (i = 0; i < EZ2_MODE_COUNT; i++)
+        if (c->style[i] > 0)
+            fprintf(f, "PanelSkin.%s = %d\n", ez2_mode_name((ez2_mode)i), c->style[i] + 1);
+    return ez2_savefile_commit(&s);
+}
+
+/* ---- the reader's option block -------------------------------------------- */
+
+static const char *const kOpt[EZ2_CARDOPT_COUNT] = {
+    "NoteArrange", "NoteSkin", "Fader", "BgaDisplay", "PanelEffect", "AutoAssist",
+    "Switch", "Dimension", "AutoPlay", "FixTargetBar", "CatchJudging",
+    "AutoScratchL", "AutoScratchR", "AutoPedal"
+};
+
+void ez2_card_take(ez2_card *c, const ez2_card_opts *o)
+{
+    const int *v = o->v;
+
+    if (!o->have)
+        return;
+    /* its note skin runs to 12 and its panel effect has 9 and 10, which the
+     * game never shows: those are off here */
+    c->note_skin = v[EZ2_CARDOPT_NOTE_SKIN] <= 11 ? v[EZ2_CARDOPT_NOTE_SKIN] : 0;
+    c->fader     = v[EZ2_CARDOPT_FADER] <= 3 ? v[EZ2_CARDOPT_FADER] : 0;
+    c->bga       = v[EZ2_CARDOPT_BGA] <= 2 ? v[EZ2_CARDOPT_BGA] : 0;
+    c->panel     = v[EZ2_CARDOPT_PANEL] <= 3 ? v[EZ2_CARDOPT_PANEL] : 0;
+    c->judge     = v[EZ2_CARDOPT_JUDGE] != 0;
+}
+
+void ez2_card_give(const ez2_card *c, ez2_card_opts *o)
+{
+    o->v[EZ2_CARDOPT_NOTE_SKIN] = c->note_skin;
+    o->v[EZ2_CARDOPT_FADER]     = c->fader;
+    o->v[EZ2_CARDOPT_BGA]       = c->bga;
+    o->v[EZ2_CARDOPT_PANEL]     = c->panel;
+    o->v[EZ2_CARDOPT_JUDGE]     = c->judge;
+}
+
+/* ---- the lines ------------------------------------------------------------- */
+
+int ez2_card_event_parse(const char *line, ez2_card_event *e)
+{
+    const char *err, *ev;
+    ez2_json *j;
+    const ez2_json *o;
+    int i;
+
+    memset(e, 0, sizeof *e);
+    j = line && line[0] == '{' ? ez2_json_parse(line, strlen(line), &err) : 0;
+    if (!j)
+        return 0;
+    ev = ez2_json_str(j, "ev", "");
+    e->what = strcmp(ev, "signin") == 0  ? EZ2_CARD_SIGNIN
+            : strcmp(ev, "options") == 0 ? EZ2_CARD_OPTIONS
+            : strcmp(ev, "signout") == 0 ? EZ2_CARD_SIGNOUT : EZ2_CARD_NONE;
+    snprintf(e->uid, sizeof e->uid, "%s", ez2_json_str(j, "uid", ""));
+    snprintf(e->name, sizeof e->name, "%s", ez2_json_str(j, "name", ""));
+    o = ez2_json_get(j, "opts");
+    if (o && o->type == EZ2_JSON_OBJECT) {
+        e->opts.have = 1;
+        for (i = 0; i < EZ2_CARDOPT_COUNT; i++) {
+            double v = ez2_json_num(o, kOpt[i], 0.0);
+
+            e->opts.v[i] = v >= 0.0 && v <= 255.0 ? (int)v : 0;
+        }
+    }
+    ez2_json_free(j);
+    if (!e->uid[0])
+        e->what = EZ2_CARD_NONE;
+    return e->what != EZ2_CARD_NONE;
+}
+
+void ez2_card_name(const char *from, char out[EZ2_RANK_NAME + 1])
+{
+    /* the name entry's own characters (ranking.c), its two marks aside */
+    static const char ok[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<>()*^_/-;. ";
+    int k = 0;
+
+    while (from && *from == ' ')
+        from++;
+    for (; from && *from && k < EZ2_RANK_NAME; from++) {
+        int ch = toupper((unsigned char)*from);
+
+        if (strchr(ok, ch))
+            out[k++] = (char)ch;
+    }
+    while (k > 0 && out[k - 1] == ' ')
+        k--;
+    out[k] = 0;
+}
+
+static size_t line_done(char *out, size_t n, int k)
+{
+    if (k > 0 && (size_t)k < n && k <= EZ2_CARD_LINE)
+        return (size_t)k;
+    if (n)
+        out[0] = 0;
+    return 0;
+}
+
+size_t ez2_card_msg_options(char *out, size_t n, const ez2_card_opts *o)
+{
+    char t[1024];
+    int i, k = snprintf(t, sizeof t, "{\"cmd\":\"options\",\"opts\":{"), any = 0;
+
+    for (i = 0; i < EZ2_CARDOPT_COUNT; i++)
+        if (o->v[i])
+            k += snprintf(t + k, sizeof t - (size_t)k, "%s\"%s\":%d", any++ ? "," : "",
+                          kOpt[i], o->v[i]);
+    return line_done(out, n, snprintf(out, n, "%s}}\n", t));
+}
+
+size_t ez2_card_msg_text(char *out, size_t n, const char *cmd, const char *text)
+{
+    char e[128];
+
+    ez2_plugin_json_escape(e, sizeof e, text);
+    return line_done(out, n, snprintf(out, n, "{\"cmd\":\"%s\",\"text\":\"%s\"}\n", cmd, e));
+}
+
+size_t ez2_card_msg_result(char *out, size_t n, const char *song, long score,
+                           int grade, int place)
+{
+    char e[96];
+
+    ez2_plugin_json_escape(e, sizeof e, song);
+    return line_done(out, n, snprintf(out, n,
+        "{\"cmd\":\"result\",\"song\":\"%s\",\"score\":%ld,\"grade\":%d,\"place\":%d}\n",
+        e, score, grade, place));
+}
+
+size_t ez2_card_msg_signout(char *out, size_t n)
+{
+    return line_done(out, n, snprintf(out, n, "{\"cmd\":\"signout\"}\n"));
+}

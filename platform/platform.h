@@ -206,6 +206,12 @@ unsigned long long ezClockHistorySeq(void);
  * keeps it off in faithful mode; the oracle's recordings never carry it. */
 void         ezPerfOverlay(int level);
 void         ezPerfDraw(void);
+/* Drawn last on every frame, over the screen and under the figures above. */
+void         ezOverlayHook(void (*draw)(void));
+/* The stand-in for a card on the reader (ez2play --fake-card): once armed, F9
+ * is a tap; ezCardKeyTake is 1 once for each. */
+void         ezCardKeyArm(int on);
+int          ezCardKeyTake(void);
 
 /* ---- frame ---------------------------------------------------------------
  * The original has FOUR distinct steps, not three, and they are split across
@@ -1098,7 +1104,11 @@ void ezLightsFlush(void);
  * `--plugin` naming a program that does not exist is a logged line rather
  * than a failure to start. */
 int  ezPluginStart(const char *command);   /* 1 if it is running */
+int  ezPluginStartArgs(const char *const *argv);   /* the same, already split; two may run */
 void ezPluginSend(const char *line);       /* one complete line, newline and all */
+/* The next line one of them has printed that starts with `{`, without its end;
+ * 0 when there is none yet. NEVER WAITS. Their other lines go to our stdout. */
+int  ezPluginRead(char *line, int cap);
 int  ezPluginRunning(void);
 void ezPluginStop(void);                   /* closes its input, then waits */
 

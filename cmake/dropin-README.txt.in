@@ -77,6 +77,8 @@ ON A CABINET
 
   ez2input     finds a controller's buttons and turntables, and binds them
   ez2lights    finds the lamp outputs, and binds them
+  ez2reader    the NFC card reader's connection. The game runs it itself when
+               settings.ini says CardReader = auto
 
 Run either in a terminal with no arguments for its help. A cabinet on the
 EZ2USB Arduino bridge needs neither for its lamps. On Windows the sound can

@@ -69,6 +69,8 @@ static void test_round_trip(void)
     a.ui_mode  = EZ2_UI_COVER;
     a.audio    = EZ2_AUDIO_EXCLUSIVE;
     snprintf(a.audio_device, sizeof a.audio_device, "hw:1,0");
+    check(strcmp(a.card_reader, "off") == 0, "no card reader is looked for unasked");
+    snprintf(a.card_reader, sizeof a.card_reader, "COM3");
 
     check(ez2_portcfg_save(p, &a) == 1, "it writes");
 
@@ -78,6 +80,7 @@ static void test_round_trip(void)
           b.bga_mode == a.bga_mode && b.ui_mode == a.ui_mode &&
           b.audio == a.audio,
           "every value survives the trip");
+    check(strcmp(b.card_reader, "COM3") == 0, "...the card reader's port too");
     check(strcmp(b.audio_device, "hw:1,0") == 0, "so does the device name");
     remove(p);
 }

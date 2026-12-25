@@ -21,10 +21,9 @@
  *   - **JSON lines** because the point is that anyone can write one. A binary
  *     format would be smaller and would need a parser in every language
  *     somebody wants to use; `for line in sys.stdin` needs nothing.
- *   - **One way, for now.** The port talks and the plugin listens. A plugin
- *     that could talk back would need a policy for what it is allowed to
- *     change, and there is no good answer to that until the port has feature
- *     parity to change things *in*.
+ *   - **It answers about one thing.** A player's card: who signed in, and their
+ *     options (ez2/cardprofile.h). Anything else a plugin prints is only
+ *     printed; there is no general "set any setting".
  *
  * WHY NOT THE ORACLE TRACE, which already exists and is already a stream.
  * Because its records are the judgement model's internals - the slot state

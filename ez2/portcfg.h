@@ -37,6 +37,7 @@
  *     AttractVolume = 100      ; percent of Volume before a START is taken
  *     PerfOverlay = off        ; off | fps | full: frame rate in a corner
  *     UpdateCheck = on         ; off | on: ask at launch whether a release is out
+ *     CardReader = off         ; off | auto | its serial port
  *     Fullscreen = on          ; off | on | exclusive (a display mode of the window's size)
  *     Vsync     = on           ; off | on: the swap waits for the refresh
  *     HardSync  = on           ; off | on: wait for the GPU after each presented swap
@@ -185,6 +186,10 @@ typedef struct ez2_portcfg {
     /* `UpdateCheck = on`: a release build asks GitHub at launch whether a
      * newer one is out (platform/common/ezupdate.h) and says so on the title. */
     int    update_check;
+    /* `CardReader = off | auto | <port>`: run ez2reader, the card reader's
+     * wire, on the port it finds or the one named (COM3, /dev/ttyACM0). A card
+     * brings its player's options and keeps them (ez2/cardprofile.h). */
+    char   card_reader[EZ2_PORTCFG_DEV];
     /* THE TEST MENU'S GAME OPTION PAGE, persisted here because the port never
      * writes the game's own EZ2AC.ini (the original commits CreditCoins and
      * AdvSound into it, TestGameOption @0x475220). -1 = not set: the

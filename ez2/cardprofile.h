@@ -1,0 +1,112 @@
+/* WHAT A CARD KEEPS - one player's own settings, between their credits.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ *
+ * The cabinet forgets a player's options at every credit; a card carries them.
+ * The reader (an ESP32 with a PN532 and a screen, at the end of a serial line)
+ * says who signed in, and holds the options the original has. The port's own
+ * file, `cards/<hash>.ini` in its settings folder, holds what the reader has no
+ * room for: the note speed, a panel skin for each mode, EZ2CATCH's pair.
+ *
+ * WHO WINS where both know an option: the reader. It hears of every change made
+ * in the game (ez2_card_msg_options), so what it says at the sign-in is that,
+ * or something newer picked on its screen.
+ *
+ * NOT KEPT FROM PLAY: the note order and the auto assist, which change what a
+ * score is worth and are easily forgotten on. Picked on the reader's own screen
+ * they are applied; the game never writes them there. */
+#ifndef EZ2_CARDPROFILE_H
+#define EZ2_CARDPROFILE_H
+
+#include <stddef.h>
+
+#include "mode.h"
+#include "ranking.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct ez2_card {
+    char name[EZ2_RANK_NAME + 1];   /* the name entry's; "" = none yet */
+    int  speed;                     /* percent, every mode but the two below; 0 = the mode's own */
+    int  speed_catch;               /* EZ2CATCH's percent; 0 = its own */
+    int  speed_cv2;                 /* CV2Mix's dial, 0..20; -1 = its own */
+    int  note_skin;                 /* 0..11 */
+    int  note_cv2;                  /* 0..1 */
+    int  fader;                     /* 0..3 */
+    int  panel;                     /* 0..3: off, reverse, 4D, 5D */
+    int  bga;                       /* 0..2: on, black, off */
+    int  judge;                     /* JUDGEMENT CHANGE */
+    int  catcher, catch_skin;       /* 0..6, 0..9 */
+    int  style[EZ2_MODE_COUNT];     /* the panel skin, 0 = the first */
+    int  stages;                    /* played, for the record */
+} ez2_card;
+
+void ez2_card_defaults(ez2_card *c);
+
+/* The file name for a card's number: not the number itself, so that a settings
+ * folder does not list the cards. (Not a secret: a four-byte number can be
+ * tried until it fits.) Case and separators do not matter. 0 when `uid` holds
+ * nothing usable. */
+int  ez2_card_leaf(const char *uid, char *out, size_t n);
+
+/* Reads `path` over the defaults; a value out of range is left out. 1 when the
+ * file was there. */
+int  ez2_card_load(const char *path, ez2_card *c);
+/* The whole file, written aside and renamed (savefile.h). 1 = saved. */
+int  ez2_card_save(const char *path, const ez2_card *c);
+
+/* ---- the reader's option block -------------------------------------------
+ * Fourteen of the original's option words, by its own names and numbers. The
+ * ones the port does not use are kept as they came, to be sent back so. */
+enum {
+    EZ2_CARDOPT_ORDER, EZ2_CARDOPT_NOTE_SKIN, EZ2_CARDOPT_FADER, EZ2_CARDOPT_BGA,
+    EZ2_CARDOPT_PANEL, EZ2_CARDOPT_AUTO, EZ2_CARDOPT_SWITCH, EZ2_CARDOPT_DIMENSION,
+    EZ2_CARDOPT_AUTOPLAY, EZ2_CARDOPT_JUDGE, EZ2_CARDOPT_CATCH_JUDGE,
+    EZ2_CARDOPT_SCRATCH_L, EZ2_CARDOPT_SCRATCH_R, EZ2_CARDOPT_PEDAL,
+    EZ2_CARDOPT_COUNT
+};
+
+typedef struct ez2_card_opts {
+    int have;                       /* the message had a block */
+    int v[EZ2_CARDOPT_COUNT];
+} ez2_card_opts;
+
+void ez2_card_take(ez2_card *c, const ez2_card_opts *o);    /* the reader's into the card's */
+void ez2_card_give(const ez2_card *c, ez2_card_opts *o);    /* and back; the rest untouched */
+
+/* ---- the two sides' lines ------------------------------------------------- */
+enum { EZ2_CARD_NONE = 0, EZ2_CARD_SIGNIN, EZ2_CARD_OPTIONS, EZ2_CARD_SIGNOUT };
+
+typedef struct ez2_card_event {
+    int  what;                      /* EZ2_CARD_* */
+    char uid[64];
+    char name[32];                  /* as the reader has it */
+    ez2_card_opts opts;
+} ez2_card_event;
+
+/* One line of a reader program's output: `{"ev":"signin","uid":..,"name":..,
+ * "opts":{..}}` and its two sisters. 0 for anything else. */
+int  ez2_card_event_parse(const char *line, ez2_card_event *e);
+
+/* A name as the game's name entry could have typed it: its fifty characters,
+ * eight of them at most, no blanks at the end. */
+void ez2_card_name(const char *from, char out[EZ2_RANK_NAME + 1]);
+
+/* Lines for the reader, newline and all; 0 when one does not fit. The reader
+ * drops a line past 255 characters with its five of prefix, and takes an option
+ * left out for off, so only what is set is sent. */
+#define EZ2_CARD_LINE 250
+size_t ez2_card_msg_options(char *out, size_t n, const ez2_card_opts *o);
+size_t ez2_card_msg_text(char *out, size_t n, const char *cmd, const char *text);
+size_t ez2_card_msg_result(char *out, size_t n, const char *song, long score,
+                           int grade, int place);
+size_t ez2_card_msg_signout(char *out, size_t n);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

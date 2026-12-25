@@ -31,7 +31,7 @@ THIRD = os.path.join(HERE, "third_party")
 JOBS = os.environ.get("JOBS", str(os.cpu_count() or 4))
 SDL = "3.4.14"
 SDL_TAR = "SDL3-%s.tar.gz" % SDL
-TOOLS = ["ez2play", "ez2input", "ez2lights"]
+TOOLS = ["ez2play", "ez2input", "ez2lights", "ez2reader"]
 
 
 def run(*args, **env):
