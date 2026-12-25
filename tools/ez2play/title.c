@@ -583,7 +583,7 @@ int run_channel_select(const char *root, const char *mode_name,
          * published on confirm (SCREEN-AUDIT.md 4.17). */
         timefont_draw(secs);
         credit_plate_draw(root);
-        if (seat1 && ez2_bga_clip_frames(seat1) > 0)
+        if (!cards_seat_draw(0) && seat1 && ez2_bga_clip_frames(seat1) > 0)
             ez2_bga_clip_draw(seat1, frames % ez2_bga_clip_period(seat1));
         if (!g_p2_join && wait2 && ez2_bga_clip_frames(wait2) > 0)
             ez2_bga_clip_draw(wait2, frames % ez2_bga_clip_period(wait2));
@@ -2115,7 +2115,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             if (pr && ez2_bga_clip_frames(pr) > 0)
                 ez2_bga_clip_draw(pr, frames % ez2_bga_clip_period(pr));
         }
-        if (seated && ez2_bga_clip_frames(seated) > 0)
+        if (!cards_seat_draw(0) && seated && ez2_bga_clip_frames(seated) > 0)
             ez2_bga_clip_draw(seated, frames % ez2_bga_clip_period(seated));
         if (g_p2_join && seated2 && ez2_bga_clip_frames(seated2) > 0)
             ez2_bga_clip_draw(seated2, frames % ez2_bga_clip_period(seated2));

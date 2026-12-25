@@ -39,6 +39,9 @@ static struct {
     ez2_card_opts opts;                 /* as the reader has them */
     EzTexture    *toast;
     int           toast_w, toast_left;
+    EzTexture    *seat;                 /* the name in the seat plate's place */
+    char          seat_name[EZ2_RANK_NAME + 1];
+    int           seat_cv2;
     EzSound      *snd;
     int           snd_tried;
 } C;
@@ -103,6 +106,93 @@ static void toast_draw(void)
     ezBindTexture(0, 0);
     ezPopAnchor();
     ezSetBlend(src, dst);
+}
+
+/* THE SEAT PLATE. The game writes PLAYER 1 at the bottom left of its menus; with
+ * a card it is the player's name, in the same place and height and lettered the
+ * same way: white in a black outline, or CV2Mix's white in a pink glow. */
+#define SEAT_W    128                   /* design pixels, from the lettering's left */
+#define SEAT_H    32
+#define SEAT_UP   4
+#define SEAT_PAD  4                     /* room for the outline */
+#define SEAT_NEAR 3                     /* how far the outline or glow reaches */
+
+static float seat_step(float d, float at)      /* 1 inside `at`, 0 a pixel beyond */
+{
+    float v = (at - d) * SEAT_UP + 0.5f;
+
+    return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+}
+
+static void seat_make(const char *name, int cv2)
+{
+    enum { W = SEAT_W * SEAT_UP, H = SEAT_H * SEAT_UP, R = SEAT_NEAR * SEAT_UP };
+    static unsigned char rgb[W * H * 3], rgba[W * H * 4];
+    static float across[W * H];         /* squared distance to ink on the row */
+    char font[1024];
+    int x, y, k;
+
+    if (C.seat)
+        ezTextureFree(C.seat);
+    C.seat = 0;
+    snprintf(C.seat_name, sizeof C.seat_name, "%s", name);
+    C.seat_cv2 = cv2;
+    memset(rgb, 0, sizeof rgb);
+    if (!ez2_ttf_find(font, sizeof font) ||
+        !ez2_ttf_render_box(font, name, rgb, W, H, SEAT_PAD * SEAT_UP,
+                            (int)(21.6f * SEAT_UP), (cv2 ? 10.0f : 11.5f) * SEAT_UP, 2,
+                            (SEAT_W - 2 * SEAT_PAD) * SEAT_UP))
+        return;
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++) {
+            float best = 1e6f;
+
+            for (k = -R; k <= R; k++)
+                if (x + k >= 0 && x + k < W && rgb[(y * W + x + k) * 3] > 127 &&
+                    (float)(k * k) < best)
+                    best = (float)(k * k);
+            across[y * W + x] = best;
+        }
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++) {
+            float ink = rgb[(y * W + x) * 3] / 255.0f, best = 1e6f, d, a, glow;
+            unsigned char *p = rgba + (y * W + x) * 4;
+
+            for (k = -R; k <= R; k++)
+                if (y + k >= 0 && y + k < H && across[(y + k) * W + x] + (float)(k * k) < best)
+                    best = across[(y + k) * W + x] + (float)(k * k);
+            d = sqrtf(best) / SEAT_UP;
+            glow = cv2 && d < 2.5f ? 1.0f - d / 2.5f : 0.0f;
+            a = cv2 ? glow : seat_step(d, 1.2f);
+            p[0] = (unsigned char)(cv2 ? 255.0f : 255.0f * ink);
+            p[1] = (unsigned char)(cv2 ? 70.0f + 185.0f * ink : 255.0f * ink);
+            p[2] = (unsigned char)(cv2 ? 225.0f + 30.0f * ink : 255.0f * ink);
+            p[3] = (unsigned char)(255.0f * (a > ink ? a : ink));
+        }
+    C.seat = ezTextureFromPixels(rgba, W, H);
+}
+
+/* 1 = drawn: the plate must not be. */
+int cards_seat_draw(int cv2)
+{
+    int src, dst;
+    float x = cv2 ? 22.5f : 17.0f, y = cv2 ? 447.5f : 445.5f;      /* its first letter's */
+
+    cv2 = cv2 != 0;
+    if (!C.in || !C.card.name[0])
+        return 0;
+    if (cv2 != C.seat_cv2 || strcmp(C.seat_name, C.card.name) != 0)
+        seat_make(C.card.name, cv2);
+    if (!C.seat)
+        return 0;
+    ezGetBlend(&src, &dst);
+    ezSetCombiner(0);
+    ezSetBlend(5, 6);
+    ezBindTexture(0, C.seat);
+    ezDrawTex(C.seat, x - SEAT_PAD, y, (float)SEAT_W, (float)SEAT_H, 0xffffffff);
+    ezBindTexture(0, 0);
+    ezSetBlend(src, dst);
+    return 1;
 }
 
 static void chime(void)
@@ -200,6 +290,8 @@ void cards_close(void)
     ezCardKeyArm(0);
     if (C.toast)
         ezTextureFree(C.toast);
+    if (C.seat)
+        ezTextureFree(C.seat);
     if (C.snd)
         ezSoundFree(C.snd);
     memset(&C, 0, sizeof C);
