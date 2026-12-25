@@ -3799,7 +3799,11 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         char op[2048], img[96];
         ez2_mode om = ez2_mode_from_name(mode_name);
 
-        if (ez2_vfs_resolve(root, SR("system\\modeselect\\VF_ModeInout\\Mode_Outro.str"),
+        /* never in CV2MIX: update @0x443380 leaves m_bc674 undrawn on
+         * g_1b2eb6c, in both phases that draw it. CV2 has no plate, and the
+         * clip stands on 5K ONLY's without one. */
+        if (!cv2m &&
+            ez2_vfs_resolve(root, SR("system\\modeselect\\VF_ModeInout\\Mode_Outro.str"),
                             op, sizeof op))
             outro = screen_clip_load(g_spec, op);
         if (outro && (int)om >= 0 && (int)om < 12) {
