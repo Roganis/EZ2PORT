@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "usersongs.h"
+#include "textspec.h"
 #include "usercats.h"
 #include "util.h"
 #include "songdb.h"
@@ -59,6 +60,8 @@ int ez2_usersongs_dir(const char *key, char *out, size_t n)
 typedef struct {
     char key[EZ2_SONGDB_KEY + 1];
     char title[EZ2_SONGDB_NAME + 1];
+    char words[256];                     /* the title whole */
+    int  converted;                      /* a converter wrote it: its plate is `words` */
     int  category;                       /* 1..47 */
     /* [Charts] rows, as written: "<Mode>.<Tier> = <level>" */
     struct { char mode[24]; int tier; int level; } charts[32];
@@ -193,6 +196,8 @@ static int read_song_ini_file(const char *dir, SongIni *si)
         {
             char *key = ez2_trim(p), *val = ez2_trim(eq + 1);
 
+            if (ez2_ci_equal(section, "Song") && ez2_ci_equal(key, "Title"))
+                snprintf(si->words, sizeof si->words, "%s", val);
             /* a trailing "; comment" on a value */
             semi = strchr(val, ';');
             if (semi) {
@@ -204,6 +209,8 @@ static int read_song_ini_file(const char *dir, SongIni *si)
                     snprintf(si->key, sizeof si->key, "%s", val);
                 else if (ez2_ci_equal(key, "Title"))
                     snprintf(si->title, sizeof si->title, "%s", val);
+                else if (ez2_ci_equal(key, "Converter"))
+                    si->converted = val[0] != 0;
                 else if (ez2_ci_equal(key, "Category")) {
                     /* A BANK NAME, looked up in categories.ini (usercats.h) -
                      * and a name that file does not have yet is APPENDED to
@@ -357,6 +364,21 @@ static int already_imported(const char *folder_name)
            ez2_vfs_child(pkg, "song.ini", ini, sizeof ini);
 }
 
+static void title_text(const SongIni *si)
+{
+    if (si->converted)
+        ez2_textspec_song(si->key, si->words);
+}
+
+void ez2_usersongs_titles(void)
+{
+    int i;
+
+    for (i = 0; i < g_nini; i++)
+        if (g_ini[i].ok)
+            title_text(&g_ini[i].si);
+}
+
 int ez2_usersongs_merge(ez2_songdb *db, const char *mode_name)
 {
     enum { MAX_PKG = 8192, STRIDE = 128 };   /* was 512: the owner has 472 */
@@ -407,6 +429,7 @@ int ez2_usersongs_merge(ez2_songdb *db, const char *mode_name)
             continue;
         if (!read_song_ini(dir, &si))
             continue;
+        title_text(&si);
         for (i = 0; i < si.nchart; i++)
             if (ez2_ci_equal(si.charts[i].mode, mode_name))
                 any = 1;

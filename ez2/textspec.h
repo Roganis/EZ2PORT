@@ -74,6 +74,13 @@ int ez2_textspec_load(const char *dir, const char *lang);
  * `*refused` (may be NULL). Returns the number of lines and faces applied. */
 int ez2_textspec_overlay(const char *path, int *refused);
 
+/* AN ADDED SONG'S TITLE (usersongs.h), as the manifest's own song plates are
+ * set: `system/songname/<key>.abm`, one line, white. A plate already there
+ * stays, but for a title given here before, which takes the new words. 0 when
+ * there is no manifest, or no face on this machine has the title's script -
+ * the package's own picture is all there is then. Main thread. */
+int ez2_textspec_song(const char *key, const char *title);
+
 /* How many textures the manifest covers; 0 when unloaded. */
 int ez2_textspec_count(void);
 

@@ -2278,6 +2278,31 @@ static void variant_rel(char *rel, size_t n, const char *as)
         SDL_strlcpy(rel, to, n);
 }
 
+/* A plate the manifest sets whole, at the window's scale. */
+static int texture_plate(const char *rel, const TexEnv *env, TexData *d)
+{
+    int scale = 1, tw, th, lw, lh;
+    unsigned char *rgba;
+    char key[1400];
+
+    if (env->out_w > 0)
+        scale = (env->out_w + env->canvas_w - 1) / env->canvas_w;
+    if (scale < 2) scale = 2;           /* see texture_over_base: never at 1x */
+    if (scale > 4) scale = 4;
+    snprintf(key, sizeof key, "t|%u|%d|%s", ez2_textspec_generation(), scale, rel);
+    if (!env->prefetch && text_cache_take(key, d)) {
+        SDL_strlcpy(d->text, rel, sizeof d->text);
+        return 1;
+    }
+    rgba = ez2_textspec_render(rel, scale, &tw, &th, &lw, &lh);
+    if (!rgba)
+        return 0;
+    if (!env->prefetch)
+        text_cache_put(key, rgba, tw, th, lw, lh);
+    SDL_strlcpy(d->text, rel, sizeof d->text);
+    return tex_data_set(d, rgba, tw, th, lw, lh, 1);
+}
+
 static int texture_decode(const char *asked, const TexEnv *env, TexData *d)
 {
     char resolved[1024], path[1024], as[16];
@@ -2320,20 +2345,13 @@ static int texture_decode(const char *asked, const TexEnv *env, TexData *d)
             if (!(ezPathAssetRel(resolved, rel, (int)sizeof rel) && ez2_textspec_has(rel)))
                 SDL_strlcpy(rel, path, sizeof rel);
             if (ez2_textspec_has(rel)) {
-                int scale = 1, tw, th, lw, lh;
-                unsigned char *rgba;
-                if (env->out_w > 0)
-                    scale = (env->out_w + env->canvas_w - 1) / env->canvas_w;
-                if (scale < 1) scale = 1;
-                if (scale > 4) scale = 4;
-                rgba = ez2_textspec_render(rel, scale, &tw, &th, &lw, &lh);
+                int ok = texture_plate(rel, env, d);
+
                 if (trace_textures())
                     fprintf(stderr, "texture: %s\n  text: %s (no file behind it)\n",
-                            rel, rgba ? "rendered" : "entry but no face");
-                if (rgba) {
-                    SDL_strlcpy(d->text, rel, sizeof d->text);
-                    return tex_data_set(d, rgba, tw, th, lw, lh, 1);
-                }
+                            rel, ok ? "rendered" : "entry but no face");
+                if (ok)
+                    return 1;
             }
         }
         if (trace_textures() || !art_is_optional(resolved))
@@ -2351,9 +2369,6 @@ static int texture_decode(const char *asked, const TexEnv *env, TexData *d)
     if (ez2_textspec_count()) {
         char rel[1024];
         if (ezPathAssetRel(resolved, rel, (int)sizeof rel) && ez2_textspec_has(rel)) {
-            int scale = 1, tw, th, lw, lh;
-            unsigned char *rgba;
-
             variant_rel(rel, sizeof rel, as);
             if (ez2_textspec_over_base(rel)) {
                 int ok = texture_over_base(resolved, rel, env, d);
@@ -2365,30 +2380,12 @@ static int texture_decode(const char *asked, const TexEnv *env, TexData *d)
                  * never its words alone */
                 goto no_native;
             }
-            if (env->out_w > 0)
-                scale = (env->out_w + env->canvas_w - 1) / env->canvas_w;
-            if (scale < 2) scale = 2;      /* see texture_over_base: never at 1x */
-            if (scale > 4) scale = 4;
             {
-                char key[1400];
+                int ok = texture_plate(rel, env, d);
 
-                snprintf(key, sizeof key, "t|%u|%d|%s", ez2_textspec_generation(),
-                         scale, rel);
-                if (!env->prefetch && text_cache_take(key, d)) {
-                    SDL_strlcpy(d->text, rel, sizeof d->text);
-                    fclose(f);
-                    return 1;
-                }
-                rgba = ez2_textspec_render(rel, scale, &tw, &th, &lw, &lh);
                 if (trace_textures())
-                    fprintf(stderr, "  text: %s\n", rgba ? "rendered" : "entry but no face");
-                if (rgba) {
-                    if (!env->prefetch)
-                        text_cache_put(key, rgba, tw, th, lw, lh);
-                    SDL_strlcpy(d->text, rel, sizeof d->text);
-                    fclose(f);
-                    return tex_data_set(d, rgba, tw, th, lw, lh, 1);
-                }
+                    fprintf(stderr, "  text: %s\n", ok ? "rendered" : "entry but no face");
+                if (ok) { fclose(f); return 1; }
             }
         }
     }

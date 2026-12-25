@@ -483,6 +483,7 @@ int text_manifest_load(const char *lang)
                applied == 1 ? "" : "s",
                refused ? " (lines that are not a restyle of an existing plate ignored)" : "");
     }
+    ez2_usersongs_titles();
     return n;
 }
 /* VIDEO TEST - TestVideo @0x477390 / update @0x477260 / update2 @0x4771a0:

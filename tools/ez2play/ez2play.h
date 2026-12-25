@@ -850,6 +850,7 @@ extern char g_keys_path[1024];
 extern EzAudioDevice g_audiodev[EZ2_MAX_AUDIODEV];
 extern int g_audiodev_count;
 extern char g_text_dir[1024];
+int user_title_art(const char *key, char *out, size_t n);   /* select.c */
 int text_manifest_load(const char *lang);   /* the manifest + the themes' text/manifest.ini */
 /* The theme list built again from the --theme folders, settings.ini's
  * `Themes` (g_cfg.themes) and the HD pack - start-up's own list (main.c). */

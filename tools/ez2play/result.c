@@ -139,7 +139,7 @@ int run_result(const PlayResult *r, const char *player,
             menu_scene_signal(msc, EZS_SIG_CREDIT_SHOWN, 1.0f);
             /* the song's plate and disc as pictures */
             snprintf(rel2, sizeof rel2, SR("system\\SongName\\%s.abm"), art);
-            if (ez2_usersongs_asset(art, "Songname", pth, sizeof pth) ||
+            if (user_title_art(art, pth, sizeof pth) ||
                 ez2_vfs_resolve(root_for_result, rel2, pth, sizeof pth))
                 slot_songname = ezTextureLoad(pth);
             snprintf(rel2, sizeof rel2, SR("system\\resultdisc\\%s.abm"), art);
@@ -623,7 +623,7 @@ int run_result(const PlayResult *r, const char *player,
             int d = (int)r->id.tier;
 
             snprintf(rel, sizeof rel, SR("system\\SongName\\%s.abm"), art);
-            if (ez2_usersongs_asset(art, "Songname", pp, sizeof pp) ||
+            if (user_title_art(art, pp, sizeof pp) ||
                 ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(songdraw, 1, 0, pp);
             for (k = 0; apart && k < 2; k++) {
