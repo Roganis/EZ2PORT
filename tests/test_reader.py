@@ -48,6 +48,14 @@ with tempfile.TemporaryDirectory() as d:
     got = until(a, b"signout\"}\n")
     assert got == b'@CMD {"cmd":"signout"}\n', got
 
+    # a second one, sent to the same reader, must leave it to the first
+    q = subprocess.Popen([sys.argv[1], link, "quiet"], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert not select.select([a], [], [], 1.5)[0], "a reader taken twice"
+    q.stdin.close()
+    assert q.wait(timeout=5) == 0
+    assert q.stderr.read() == b""
+
     os.close(b)
     os.close(a)                         # unplugged
     p.stdin.write(b'{"cmd":"signout"}\n')

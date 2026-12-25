@@ -189,7 +189,7 @@ typedef struct ez2_portcfg {
     /* `CardReader = off | auto | <port>`: run ez2reader, the card reader's
      * wire, on the port it finds or the one named (COM3, /dev/ttyACM0). A card
      * brings its player's options and keeps them (ez2/cardprofile.h). */
-    char   card_reader[EZ2_PORTCFG_DEV];
+    char   card_reader[2 * EZ2_PORTCFG_DEV];    /* or two, with a comma */
     /* THE TEST MENU'S GAME OPTION PAGE, persisted here because the port never
      * writes the game's own EZ2AC.ini (the original commits CreditCoins and
      * AdvSound into it, TestGameOption @0x475220). -1 = not set: the

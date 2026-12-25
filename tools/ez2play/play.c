@@ -1126,6 +1126,8 @@ static void fx_tone(const FxPanel *fx)
     ezAudioTone(bass, treble);
 }
 
+#define BOTH 2                  /* players, where a side is asked for */
+
 /* ONE PRESS OF SPEED KEY 9 (dir +1) OR 10 (dir -1) IN CV2MIX, both halves
  * of what the sink does with it. EZ2DJMainGameDirector::m422f20 @0x422f20
  * steps the EFFECTOR's index - up to 20, or 3 on StreetMix1st; down to 0,
@@ -1134,12 +1136,14 @@ static void fx_tone(const FxPanel *fx)
  * @0x42ee40 steps that player's RUNG, 0..20 with neither special case -
  * which is what the notes move by. The two can therefore part company
  * (StreetMix1st's index stops at 3; its rung does not). */
-static void cv2_speed_key(FxPanel *fx, int dir, int *pct, int *pct2)
+static void cv2_speed_key(FxPanel *fx, int who, int dir, int *pct, int *pct2)
 {
     int ix = fx->speed_index;
     int p;
 
-    if (dir > 0) {
+    if (who == 1)
+        ;                       /* the readout is not 2P's */
+    else if (dir > 0) {
         ix++;
         if (g_cv2_kind != 7) {
             if (ix >= 0x15)
@@ -1158,9 +1162,34 @@ static void cv2_speed_key(FxPanel *fx, int dir, int *pct, int *pct2)
     }
     fx->speed_index = ix;
     for (p = 0; p < EZ2_PLAYERS; p++)
-        g_rung[p] = ez2_rung_step(g_rung[p], dir, 1);
+        if (who == BOTH || who == p)
+            g_rung[p] = ez2_rung_step(g_rung[p], dir, 1);
     *pct  = rung_pct(0);
     *pct2 = rung_pct(1);
+}
+
+/* WHOSE DIAL. The effector row is the cabinet's and turns both, each from where
+ * it is; a player's own START, or their card reader, turns theirs alone. The
+ * field is one scroll until the two part, and 2P's then goes on from the shared
+ * one: its own has not been followed. With one player there is one dial. */
+static void dial_turn(FxPanel *fx, int who, int by, int duo, int *pct, int *pct2)
+{
+    if (!duo || (who == 0 && ez2_faithful()))
+        who = BOTH;
+    if (g_cv2_scroll) {
+        cv2_speed_key(fx, who, by > 0 ? 1 : -1, pct, pct2);
+    } else {
+        if (who != 1)
+            *pct = ez2_speed_step_by(*pct, by);
+        if (!duo)
+            *pct2 = *pct;
+        else if (who != 0)
+            *pct2 = ez2_speed_step_by(*pct2, by);
+    }
+    if (duo && *pct != *pct2 && !g_scroll_split) {
+        g_scroll[1] = g_scroll[0];
+        g_scroll_split = 1;
+    }
 }
 
 /* Which scroll a lane is drawn with. Unsplit, always the first - that is what
@@ -2446,11 +2475,12 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * twice. Its note skin is that player's. */
         if (duo) {
             g_skin_p[1] = ez2_skin_load_ex(root, skin_mode, 1, po[1].black,
-                                           po[1].note_style, style, cv2);
+                                           po[1].note_style,
+                                           cv2 ? 1 : mix_style(1) + 1, cv2);
             ez2_skin_set_gf(g_skin_p[1], id.mode == EZ2_MODE_SCRATCH);
             if (g_skin_p[1])
                 printf("skin: and STYLE_%s%d_%s1.pvi for player two\n",
-                       skin_mode, style,
+                       skin_mode, cv2 ? 1 : mix_style(1) + 1,
                        ez2_skin_is_black(g_skin_p[1]) ? "Black_" : "");
             else {
                 printf("  player two's field (STYLE_%s%d_1.pvi) is missing - "
@@ -3887,6 +3917,13 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 int side = (ev[i].channel == EZ_IN_P2_START) ? 1 : 0;
 
                 start_held[side] = ev[i].down;
+                if (duo && ev[i].down && !g_cv2_scroll) {
+                    /* the panel stays up while it is held, and says theirs */
+                    int pct = side ? live_pct2 : live_pct;
+
+                    fx_stamp(&fx, (int)chart.bpm, pct,
+                             ez2_readout_bpm(id.mode, (int)chart.bpm, pct, ini.measure_scale));
+                }
                 continue;
             }
 
@@ -3953,14 +3990,14 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                                  ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
                         fx.frame = 0;
                     } else if (g_cv2_scroll) {
-                        cv2_speed_key(&fx, ev[i].channel == EZ_IN_PEDAL ? -1 : 1,
-                                      &live_pct, &live_pct2);
+                        dial_turn(&fx, BOTH, ev[i].channel == EZ_IN_PEDAL ? -1 : 1,
+                                  duo, &live_pct, &live_pct2);
                         fx_stamp(&fx, (int)chart.bpm, live_pct,
                                  ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
                         fx.frame = 0;
                     } else {
-                        live_pct = ez2_speed_step_by(live_pct,
-                                       ev[i].channel == EZ_IN_PEDAL ? -25 : 25);
+                        dial_turn(&fx, BOTH, ev[i].channel == EZ_IN_PEDAL ? -25 : 25,
+                                  duo, &live_pct, &live_pct2);
                         fx_stamp(&fx, (int)chart.bpm, live_pct,
                                  ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
                         fx.frame = 0;
@@ -3994,15 +4031,16 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                  * an effector gesture, not a note hit. */
                 int sd = 0;
 
-                int side = 0;   /* whose dial this gesture turns */
+                int side = BOTH;   /* whose dial this gesture turns */
 
                 if (ev[i].down && !fx_lane) {
                     /* The effector row is 1P's hardware - there is no second
                      * one on the cabinet (platform.h's channel list), so
-                     * these stay 1P's. */
+                     * these turn both sides'. */
                     if (ev[i].channel == EZ_IN_EFFECT4)      sd =  25;
                     else if (ev[i].channel == EZ_IN_EFFECT3) sd = -25;
                     else if (start_held[0] || (wide_fx && start_held[1])) {
+                        side = 0;
                         /* START + keys 4/2 stay digital edges (+/-10); the
                          * turntable dial is read from the analog encoder
                          * after this loop, not as a scratch edge. */
@@ -4026,8 +4064,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                      * the rungs; the +/-10 and +/-1 arms move only
                      * g_speedPercent, which nothing in CV2 reads. */
                     if (sd == 25 || sd == -25) {
-                        cv2_speed_key(&fx, sd > 0 ? 1 : -1,
-                                      &live_pct, &live_pct2);
+                        dial_turn(&fx, BOTH, sd, duo, &live_pct, &live_pct2);
                         fx_stamp(&fx, (int)chart.bpm, live_pct,
                                  ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
                         fx.frame = 0;
@@ -4035,31 +4072,14 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     continue;
                 }
                 if (sd != 0 && side == 1) {
-                    /* 2P's dial, and turning it SPLITS the field if it was
-                     * not split already - the decision is not only made at
-                     * load time, because this is exactly the moment a player
-                     * asks for their own speed. */
-                    int li;
-
-                    /* UNLESS THERE IS NOTHING TO SPLIT. With one field 2P has
-                     * no scroll of their own, and the one thing this must not
-                     * do is fall through and turn 1P's dial instead - which is
-                     * what a single shared flag used to do. So the gesture is
-                     * dropped, not redirected. */
-                    if (!duo)
-                        continue;
-
-                    live_pct2 = ez2_speed_step_by(live_pct2, sd);
-                    if (live_pct2 != live_pct && !g_scroll_split) {
-                        for (li = 0; li < EZ2_MAX_LANES; li++)
-                            g_lane_player[li] =
-                                (unsigned char)(lane_player[li] ? 1 : 0);
-                        g_scroll_split = 1;
-                    }
+                    dial_turn(&fx, 1, sd, duo, &live_pct, &live_pct2);
+                    fx_stamp(&fx, (int)chart.bpm, live_pct2,
+                             ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct2, ini.measure_scale));
+                    fx.frame = 0;
                     continue;
                 }
                 if (sd != 0) {
-                    live_pct = ez2_speed_step_by(live_pct, sd);
+                    dial_turn(&fx, side, sd, duo, &live_pct, &live_pct2);
                     /* The rate EASES to the new dial - the panels chase it a
                      * tenth of the gap per tick rather than jumping. Nothing
                      * to do here but move the dial; the frame loop's
@@ -4520,20 +4540,12 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 while (dial_acc[side] <= -DIAL_UNITS) { dial_acc[side] += DIAL_UNITS; steps--; }
                 if (!steps)
                     continue;
-                if (side == 1) {
-                    int li;
+                dial_turn(&fx, side, steps, duo, &live_pct, &live_pct2);
+                {
+                    int pct = side ? live_pct2 : live_pct;
 
-                    live_pct2 = ez2_speed_step_by(live_pct2, steps);
-                    if (live_pct2 != live_pct && !g_scroll_split) {
-                        for (li = 0; li < EZ2_MAX_LANES; li++)
-                            g_lane_player[li] =
-                                (unsigned char)(lane_player[li] ? 1 : 0);
-                        g_scroll_split = 1;
-                    }
-                } else {
-                    live_pct = ez2_speed_step_by(live_pct, steps);
-                    fx_stamp(&fx, (int)chart.bpm, live_pct,
-                             ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
+                    fx_stamp(&fx, (int)chart.bpm, pct,
+                             ez2_readout_bpm(id.mode, (int)chart.bpm, pct, ini.measure_scale));
                     fx.frame = 0;
                 }
             }
@@ -4952,6 +4964,27 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 disp_ofs += (ofs - disp_ofs) * 0.02;
             disp = wall + disp_ofs + ezPresentEtaMs();
         }
+        {
+            /* THE READERS' SPEED KEYS: each its own player's dial. */
+            const int pct[EZ2_PLAYERS] = { live_pct, live_pct2 };
+            int by[EZ2_PLAYERS], p;
+
+            if (cards_play_tick(id.stem[0] ? id.stem : id.song, pct, duo, g_cv2_scroll, by))
+                for (p = 0; p < EZ2_PLAYERS; p++) {
+                    int to;
+
+                    if (!by[p])
+                        continue;
+                    if (g_cv2_scroll)       /* its presses, a rung each */
+                        for (to = by[p] < 0 ? -by[p] : by[p]; to > 1; to--)
+                            dial_turn(&fx, p, by[p], duo, &live_pct, &live_pct2);
+                    dial_turn(&fx, p, by[p], duo, &live_pct, &live_pct2);
+                    to = p ? live_pct2 : live_pct;
+                    fx_stamp(&fx, (int)chart.bpm, to,
+                             ez2_readout_bpm(id.mode, (int)chart.bpm, to, ini.measure_scale));
+                    fx.frame = 0;
+                }
+        }
         ezTraceClock(counting ? -1.0 : disp);   /* EZ2_TRACE_FRAMES: its steps */
 
         {
@@ -4977,11 +5010,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                         int t;
 
                         for (t = 0; t < dticks; t++) {
-                            if (g_cv2_scroll)
-                                cv2_speed_key(&fx, c ? 1 : -1,
-                                              &live_pct, &live_pct2);
-                            else
-                                live_pct = ez2_speed_step_by(live_pct, c ? 25 : -25);
+                            dial_turn(&fx, BOTH, c ? 25 : -25, duo, &live_pct, &live_pct2);
                         }
                         fx_stamp(&fx, (int)chart.bpm, live_pct,
                                  ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
@@ -5327,7 +5356,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             /* the effector panel's own clock, which its classic drawing
              * below ticks: a skin draws the panel from it (EZS_SIG_EFFECTOR) */
             if (fx.main || fx.point) {
-                if ((start_held[0] || (wide_fx && start_held[1])) && fx.frame >= 60)
+                if ((start_held[0] || ((duo || wide_fx) && start_held[1])) && fx.frame >= 60)
                     fx.frame = 60;
                 if (fx.frame < 9999) {
                     fx.frame += entry_tick - fx_prev_tick;
@@ -5461,7 +5490,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         if (fx.main || fx.point) {
             int mf = fx.frame;
 
-            if ((start_held[0] || (wide_fx && start_held[1])) && fx.frame >= 60)
+            if ((start_held[0] || ((duo || wide_fx) && start_held[1])) && fx.frame >= 60)
                 fx.frame = 60;
             /* CV2'S PANEL LOOPS. The ctor attaches the keys charts with 0 and
              * `icon.str` with 1 (../../src/panels.cpp:919), and icon.str is
@@ -5864,7 +5893,10 @@ pass_end:
     res->t1          = duo ? total_notes - total_p2 : total_notes;
     res->t2          = total_p2;
     res->speed_pct   = live_pct;
+    res->speed_pct2  = live_pct2;
     res->rung        = g_rung[0];
+    res->rung2       = g_rung[1];
+    cards_play_end();
     res->rung_first  = rung_first;
     return 0;
 }

@@ -1104,11 +1104,14 @@ void ezLightsFlush(void);
  * `--plugin` naming a program that does not exist is a logged line rather
  * than a failure to start. */
 int  ezPluginStart(const char *command);   /* 1 if it is running */
-int  ezPluginStartArgs(const char *const *argv);   /* the same, already split; two may run */
-void ezPluginSend(const char *line);       /* one complete line, newline and all */
+int  ezPluginStartArgs(const char *const *argv);   /* the same, already split; three may run */
+void ezPluginSend(const char *line);       /* one complete line, newline and all; to every one */
+void ezPluginSendTo(int which, const char *line);  /* to the one ezPluginReadFrom named */
 /* The next line one of them has printed that starts with `{`, without its end;
  * 0 when there is none yet. NEVER WAITS. Their other lines go to our stdout. */
 int  ezPluginRead(char *line, int cap);
+int  ezPluginReadFrom(int *which, char *line, int cap);   /* ...and whose it is, 0.. */
+#define EZ_PLUGINS 3
 int  ezPluginRunning(void);
 void ezPluginStop(void);                   /* closes its input, then waits */
 

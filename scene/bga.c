@@ -2053,6 +2053,21 @@ int ez2_bga_clip_set_texture_ref(ez2_bga_clip *c, int layer, int slot,
     return clip_store(c, layer, slot, t, 1);
 }
 
+EzTexture *ez2_bga_clip_swap_texture(ez2_bga_clip *c, int layer, int slot, EzTexture *t)
+{
+    LayerTex *lt;
+    EzTexture *was;
+
+    if (c == 0 || t == 0 || layer < 0 || layer >= c->s.clip.layer_count || slot < 0)
+        return t;
+    lt = &c->s.layers[layer];
+    if (slot >= lt->cap || lt->tex[slot] == 0 || (lt->lent && lt->lent[slot]))
+        return t;
+    was = lt->tex[slot];
+    lt->tex[slot] = t;
+    return was;
+}
+
 void ez2_bga_clip_draw(ez2_bga_clip *c, int frame)
 {
     ez2_bga_clip_draw_at(c, frame, 0.0f, 0.0f);

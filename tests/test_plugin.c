@@ -206,19 +206,23 @@ int main(int argc, char **argv)
         const char *args[3];
         char line[256], got[256] = "";
         Uint64 t = SDL_GetTicks();
-        int n = 0;
+        int n = 0, who = -1;
 
         snprintf(cmd, sizeof cmd, "%s --child %s", argv[0], report);
         args[0] = argv[0];
         args[1] = "--talk";
         args[2] = 0;
-        check(ezPluginStart(cmd) == 1 && ezPluginStartArgs(args) == 1, "two run at once");
-        check(ezPluginStart(cmd) == 0, "and not three");
+        check(ezPluginStart(cmd) == 1 && ezPluginStartArgs(args) == 1 &&
+              ezPluginStart(cmd) == 1, "three run at once");
+        check(ezPluginStart(cmd) == 0, "and not four");
         check(ezPluginRead(line, sizeof line) == 0 && SDL_GetTicks() - t < 1000,
               "nothing said yet is nothing, at once");
-        ezPluginSend("{}\n");
+        ezPluginSendTo(0, "{}\n");
+        SDL_Delay(100);
+        check(ezPluginRead(line, sizeof line) == 0, "a line for another one is not heard");
+        ezPluginSendTo(1, "{}\n");
         while (n < 3 && SDL_GetTicks() - t < 5000)
-            if (ezPluginRead(line, sizeof line)) {
+            if (ezPluginReadFrom(&who, line, sizeof line)) {
                 strcat(got, line);
                 n++;
             } else {
@@ -226,6 +230,7 @@ int main(int argc, char **argv)
             }
         check(strcmp(got, "{\"ev\":\"a\"}{\"ev\":\"b\"}{\"ev\":\"c\"}") == 0,
               "its messages arrive whole, the words and the endless line do not");
+        check(who == 1, "and it is known whose they are");
         check(ezPluginRead(line, sizeof line) == 0, "half a line is not a message");
         ezPluginStop();
         f = fopen(report, "rb");

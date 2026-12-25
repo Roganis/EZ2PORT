@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../LICENSE.
  *
- *     ez2reader [auto | /dev/ttyACM0 | COM3]
+ *     ez2reader [auto | /dev/ttyACM0 | COM3] [quiet]
  *
  * The port runs it (`CardReader = auto` in settings.ini) and talks to it over
  * its standard input and output; the reader is an ESP32-S3 on USB that shows as
@@ -14,7 +14,9 @@
  *
  * Everything else either side says (the reader's log, the port's own events) is
  * dropped. A PROGRAM OF ITS OWN because a serial port can hang for seconds in a
- * driver, and that must not be the game's thread or process. It opens the port
+ * driver, and that must not be the game's thread or process. ONE FOR EACH READER:
+ * `auto` takes the first one no other of these has, so two of them serve two; the
+ * one that finds none is `quiet` about it. It opens the port
  * again whenever it goes away: the reader may be unplugged, or restarted. It
  * ends when its input does. */
 #ifndef _WIN32
@@ -36,6 +38,7 @@ typedef HANDLE Port;
 #include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/file.h>
 #include <termios.h>
 #include <unistd.h>
 typedef int Port;
@@ -44,6 +47,7 @@ typedef int Port;
 #endif
 
 static const char *g_want = "auto";
+static int         g_quiet;
 static ez2_mutex   g_lock;              /* g_port, between the two threads */
 static Port        g_port = NO_PORT;
 static volatile int g_ending;
@@ -51,8 +55,8 @@ static volatile int g_ending;
 /* ---- the serial port ------------------------------------------------------- */
 #ifdef _WIN32
 
-/* The first port whose device is Espressif's (USB vendor 303A). */
-static int find_port(char *out, size_t n)
+/* The `k`-th port whose device is Espressif's (USB vendor 303A). */
+static int find_port(char *out, size_t n, int k)
 {
     static const GUID ports = { 0x4d36e978, 0xe325, 0x11ce,
                                 { 0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18 } };
@@ -67,18 +71,18 @@ static int find_port(char *out, size_t n)
     for (i = 0; !found && SetupDiEnumDeviceInfo(set, i, &d); i++) {
         char id[512] = "", name[64] = "";
         DWORD len = sizeof name - 1;
-        HKEY k;
+        HKEY key;
 
         if (!SetupDiGetDeviceInstanceIdA(set, &d, id, sizeof id, 0) ||
             !strstr(id, "VID_303A"))
             continue;
-        k = SetupDiOpenDevRegKey(set, &d, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_READ);
-        if (k == INVALID_HANDLE_VALUE)
+        key = SetupDiOpenDevRegKey(set, &d, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_READ);
+        if (key == INVALID_HANDLE_VALUE)
             continue;
-        if (RegQueryValueExA(k, "PortName", 0, 0, (BYTE *)name, &len) == ERROR_SUCCESS &&
-            strncmp(name, "COM", 3) == 0)
+        if (RegQueryValueExA(key, "PortName", 0, 0, (BYTE *)name, &len) == ERROR_SUCCESS &&
+            strncmp(name, "COM", 3) == 0 && k-- == 0)
             found = snprintf(out, n, "%s", name) < (int)n;
-        RegCloseKey(k);
+        RegCloseKey(key);
     }
     SetupDiDestroyDeviceInfoList(set);
     return found;
@@ -140,7 +144,7 @@ static void close_port(Port p) { CloseHandle(p); }
 
 #else
 
-static int find_port(char *out, size_t n)
+static int find_port(char *out, size_t n, int k)
 {
     DIR *d = opendir("/sys/class/tty");
     struct dirent *e;
@@ -156,7 +160,7 @@ static int find_port(char *out, size_t n)
         f = fopen(path, "r");
         if (!f)
             continue;
-        if (fgets(vendor, sizeof vendor, f) && strncmp(vendor, "303a", 4) == 0)
+        if (fgets(vendor, sizeof vendor, f) && strncmp(vendor, "303a", 4) == 0 && k-- == 0)
             found = snprintf(out, n, "/dev/%s", e->d_name) < (int)n;
         fclose(f);
     }
@@ -172,7 +176,8 @@ static Port open_port(const char *name)
 
     if (fd < 0)
         return NO_PORT;
-    if (tcgetattr(fd, &t) != 0) {
+    /* another of these may have it: Windows refuses the open, this must ask */
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0 || tcgetattr(fd, &t) != 0) {
         close(fd);
         return NO_PORT;
     }
@@ -227,8 +232,10 @@ static void close_port(Port p) { close(p); }
 static int from_reader(void *arg)
 {
     /* The reader keeps its player until told: one it held from before this
-     * began is nobody the game knows, so it starts with none, like the game. */
+     * began is nobody the game knows, so it starts with none, like the game.
+     * `hello` has it say which side of the cabinet it is on. */
     static const char hello[] = "@CMD {\"cmd\":\"signout\"}\n"
+                                "@CMD {\"cmd\":\"hello\"}\n"
                                 "@CMD {\"cmd\":\"status\",\"text\":\"HOST CONNECTED\"}\n";
     static char line[4096];
     size_t n = 0;
@@ -241,13 +248,17 @@ static int from_reader(void *arg)
 
         if (g_port == NO_PORT) {
             Port p = NO_PORT;
+            int k = 0;
 
-            if (strcmp(g_want, "auto") != 0)
+            if (strcmp(g_want, "auto") != 0) {
                 snprintf(name, sizeof name, "%s", g_want);
-            if (strcmp(g_want, "auto") != 0 || find_port(name, sizeof name))
                 p = open_port(name);
+            } else {
+                while (p == NO_PORT && find_port(name, sizeof name, k++))
+                    p = open_port(name);
+            }
             if (p == NO_PORT) {
-                if (!said++)
+                if (!said++ && !g_quiet)
                     fprintf(stderr, "ez2reader: no card reader yet (%s) - still looking\n", g_want);
                 nap(1000);
                 continue;
@@ -296,6 +307,7 @@ int main(int argc, char **argv)
 
     if (argc > 1 && argv[1][0])
         g_want = argv[1];
+    g_quiet = argc > 2 && strcmp(argv[2], "quiet") == 0;
     if (ez2_mutex_init(&g_lock) != 0 || ez2_thread_start(&t, from_reader, 0) != 0)
         return 1;
     while (fgets(in, sizeof in, stdin)) {
