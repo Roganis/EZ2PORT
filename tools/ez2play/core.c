@@ -601,6 +601,7 @@ void frame_pace(void)
     double now, hz;
 
     screen_spec_tick();                 /* the manifest hot reload (screens.c) */
+    cards_tick();
     if (g_pace_fast)
         return;
     now = ezTimeMsF();

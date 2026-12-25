@@ -83,6 +83,7 @@ add_library(ez2core STATIC
   ez2/selectwheel.c
   ez2/selectopts.c
   ez2/selectcode.c
+  ez2/cardprofile.c
   ez2/session.c
   ez2/ranking.c
   ez2/savefile.c
@@ -298,7 +299,7 @@ add_custom_target(ez2_version ALL
 function(ez2_dropin_target)
   set(stage ${CMAKE_CURRENT_BINARY_DIR}/dropin)
   set(copies)
-  foreach(t ez2play ez2lights ez2input)
+  foreach(t ez2play ez2lights ez2input ez2reader)
     if(TARGET ${t})
       list(APPEND copies
            COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -886,7 +887,8 @@ if(SDL3_FOUND)
     tools/ez2play/portmenu.c tools/ez2play/bench.c tools/ez2play/measure.c
     tools/ez2play/update.c
     tools/ez2play/skinexport.c tools/ez2play/transition.c
-    tools/ez2play/deck.c tools/ez2play/warm.c tools/ez2play/ahead.c)
+    tools/ez2play/deck.c tools/ez2play/warm.c tools/ez2play/ahead.c
+    tools/ez2play/cards.c)
   add_dependencies(ez2session ez2_version)
   target_include_directories(ez2session PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/gen)
   # ez2scene BEFORE the platform library: scene/lights.c calls the seam's
@@ -907,6 +909,13 @@ if(SDL3_FOUND)
   # bind them. --watch needs the event pump, so it links the whole backend.
   add_executable(ez2input tools/ez2input.c)
   target_link_libraries(ez2input PRIVATE ez2platform_gl ez2core)
+
+  # The card reader's wire: serial on one side, the port's pipe on the other.
+  add_executable(ez2reader tools/ez2reader.c)
+  target_link_libraries(ez2reader PRIVATE ez2core)
+  if(WIN32)
+    target_link_libraries(ez2reader PRIVATE setupapi)
+  endif()
 
   # The whole loop, end to end: an auto-play run must judge every note KOOL
   # and score exactly the theoretical maximum. Needs the game, so it skips
@@ -1141,6 +1150,14 @@ if(NOT EZ2_EDITOR_PYTHON AND Python3_Interpreter_FOUND)
   set(EZ2_EDITOR_PYTHON ${Python3_EXECUTABLE})   # it will say why it skips
 endif()
 
+
+# The card reader's wire, against a reader made of a pseudo-terminal.
+if(TARGET ez2reader AND UNIX AND EZ2_EDITOR_PYTHON)
+  add_test(NAME card_reader
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_reader.py
+                   $<TARGET_FILE:ez2reader>)
+  set_tests_properties(card_reader PROPERTIES PASS_REGULAR_EXPRESSION "PASSED")
+endif()
 
 # Step 5: the editor's game tree (core/tree.c) - it was held node for node
 # against tools/gametree.py until the browser editor was retired (step 9);
@@ -1391,6 +1408,8 @@ ez2_core_test(test_noteorder note_order)
 ez2_core_test(test_selectwheel select_wheel)
 
 ez2_core_test(test_selectopts select_opts)
+
+ez2_core_test(test_cardprofile card_profile)
 
 ez2_core_test(test_scroll note_scroll)
 

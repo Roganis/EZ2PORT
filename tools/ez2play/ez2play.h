@@ -287,6 +287,9 @@ typedef struct {
     ez2_score    sc2;
     long         t1, t2;
     char         channel[EZ2_STAGE_NAME];   /* the course it was a stage of, "" for none */
+    /* 1P's dial as the stage left it, for their card: the percent, and
+     * CV2Mix's rung with the one it began on */
+    int          speed_pct, rung, rung_first;
 } PlayResult;
 /* The window cache. Sized for the NAME RAIL, which is the widest reader:
  * m438d30 admits fifteen slots, and on a list under 30 songs those slots
@@ -473,6 +476,7 @@ typedef struct {
      * the low byte of g_37dcef8 to 1 (songselectctor.cpp:214), which is the
      * efSpeed_02 the original shows on entry. */
     int             cv2_r;                   /* g_37dcecc - reverse, 0..1 */
+    int cv2_speed_first;    /* a card's dial + 1; 0 = the ctor's 1 */
     int             cv2_speed;               /* g_37dcef8 - the 0..20 dial */
     int             cv2_note;                /* g_37dcea4 - note skin, 0..1 */
     int             cv2_bp;                  /* g_1b2eb7c - the BP readout */
@@ -865,6 +869,16 @@ void select_opts_get(SelectOpts *o, const SelectState *st);
 void select_opts_set(SelectState *st, const SelectOpts *o);
 int *select_opt_counter(SelectState *st, ez2_optrow row);
 int select_opt_press(SelectState *st, ez2_mode mode, int fx);
+/* cards.c - a player's card (ez2/cardprofile.h): nothing without one. */
+void cards_open(const char *root, int fake);
+void cards_close(void);
+void cards_tick(void);                  /* once a frame of a menu */
+void cards_credit(int on);
+void cards_apply_opts(const char *mode_name, SelectOpts *o);
+void cards_apply(const char *mode_name, SelectState *st);
+void cards_stage(const char *mode_name, SelectState *st, const PlayResult *r);
+void cards_name(char *name, size_t n);
+void cards_named(const char *name);
 void select_fx_lamps(ez2_mode mode, SelectState *st);
 void select_opts_load(SelectState *st, const char *root, const char *mode_name);
 void select_opts_slide(SelectState *st);

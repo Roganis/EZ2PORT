@@ -956,6 +956,11 @@ int ezPlatformQuitRequested(void)
     return g_quit_requested;
 }
 
+static int g_card_armed, g_card_taps;
+
+void ezCardKeyArm(int on) { g_card_armed = on; }
+int  ezCardKeyTake(void) { return g_card_taps > 0 ? g_card_taps-- : 0; }
+
 int ezPlatformPump(void)
 {
     SDL_Event e;
@@ -980,6 +985,9 @@ int ezPlatformPump(void)
             if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F12 &&
                 g_f12_inspects)
                 ezInspectToggle();      /* the inspector (ezinspect.h) */
+            if (g_card_armed && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat &&
+                e.key.scancode == SDL_SCANCODE_F9)
+                g_card_taps++;
             /* The event carries the time it ARRIVED, which is what judgement
              * needs - see platform.h. SDL timestamps in nanoseconds. */
             ez2_input_stamp_ns(e.key.timestamp);
@@ -1311,8 +1319,14 @@ void ezBeginFrame(void)
 /* The inspector draws here, over everything the screen drew and BEFORE the
  * screen's own screenshot (every screen shoots between ezEndFrame and
  * ezPresent), so a --shot carries the overlay too. */
+static void (*g_overlay)(void);
+
+void ezOverlayHook(void (*draw)(void)) { g_overlay = draw; }
+
 void ezEndFrame(void)
 {
+    if (!g_embed && g_overlay)
+        g_overlay();
     if (!g_embed)
         ezPerfDraw();       /* the performance overlay (ezperf.c), if set */
     ezInspectDraw();

@@ -1911,6 +1911,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * mid-song and the scroll recomputes, which is what the cabinet's
      * panel does; the readout flashes for a moment. */
     int live_pct2 = -1;
+    int rung_first = 0;
     /* THE TWO SIDES' OPTIONS, RESOLVED ONCE, HERE.
      *
      * `o->opts[1]` arrives unset wherever 2P never chose, so it is resolved
@@ -3278,6 +3279,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
              * here on (cv2_speed_key), so every percent-based line below
              * drives the ladder without knowing it. */
             live_pct = rung_pct(0);
+            rung_first = g_rung[0];
             fx.speed_index = g_rung[0];
             fx_stamp(&fx, (int)chart.bpm, live_pct,
                      ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct,
@@ -5861,5 +5863,8 @@ pass_end:
     res->sc2         = sc2;
     res->t1          = duo ? total_notes - total_p2 : total_notes;
     res->t2          = total_p2;
+    res->speed_pct   = live_pct;
+    res->rung        = g_rung[0];
+    res->rung_first  = rung_first;
     return 0;
 }

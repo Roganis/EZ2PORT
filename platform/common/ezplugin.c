@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../../LICENSE.
  *
- * The protocol - newline-delimited JSON, one way - and why it is shaped that
+ * The protocol - newline-delimited JSON - and why it is shaped that
  * way are in ../../ez2/pluginmsg.h. This is only the plumbing: spawn the
  * child, write lines to its stdin, and get out of the way when it dies.
  *
@@ -45,11 +45,64 @@
 
 #include <SDL3/SDL.h>
 
+#include <stdio.h>
 #include <string.h>
 
-static SDL_Process   *g_proc;
-static SDL_IOStream  *g_in;
-static int            g_broken;      /* said so once already */
+/* THE WAY BACK (ezPluginRead) keeps the three rules: a read never waits, what
+ * has no line's end yet stays here, and what a line may do is its caller's to
+ * decide - the only one is tools/ez2play/cards.c, a player's card.
+ *
+ * Two may run: the operator's `--plugin`, and the card reader's program
+ * (CardReader in settings.ini). Each hears everything and may answer. */
+#define PROGRAMS 2
+typedef struct Program {
+    SDL_Process  *proc;
+    SDL_IOStream *in, *out;
+    int           broken;            /* said so once already */
+    char          buf[4096];         /* what it printed, up to a line's end */
+    size_t        n;
+    int           skip;              /* in the rest of a line too long to keep */
+} Program;
+static Program g_prog[PROGRAMS];
+
+int ezPluginStartArgs(const char *const *argv)
+{
+    Program *p = g_prog;
+    SDL_PropertiesID props;
+
+    while (p < g_prog + PROGRAMS && p->proc)
+        p++;
+    if (p == g_prog + PROGRAMS || !argv || !argv[0])
+        return 0;
+    props = SDL_CreateProperties();
+    if (!props)
+        return 0;
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)argv);
+    /* Its stdin is ours to write and its stdout ours to read, a line at a time
+     * and never waited for (ezPluginRead); what is not a message goes on to our
+     * own stdout, so a plugin author can still debug with a print statement.
+     * stderr is INHERITED: `ez2play ... > log` catches what it says. */
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_APP);
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
+    memset(p, 0, sizeof *p);
+    p->proc = SDL_CreateProcessWithProperties(props);
+    SDL_DestroyProperties(props);
+    if (!p->proc) {
+        SDL_Log("plugin: cannot run \"%s\" (%s) - continuing without it",
+                argv[0], SDL_GetError());
+        return 0;
+    }
+    p->in = SDL_GetProcessInput(p->proc);
+    p->out = SDL_GetProcessOutput(p->proc);
+    if (!p->in) {
+        SDL_Log("plugin: \"%s\" started but its input could not be opened", argv[0]);
+        SDL_KillProcess(p->proc, true);
+        SDL_DestroyProcess(p->proc);
+        p->proc = 0;
+        return 0;
+    }
+    return 1;
+}
 
 int ezPluginStart(const char *command)
 {
@@ -57,15 +110,14 @@ int ezPluginStart(const char *command)
      * split on spaces here. Deliberately NOT a shell: handing the string to
      * `sh -c` would mean a settings file could run anything, and settings
      * files get copied between cabinets. A path with a space in it needs the
-     * argv form, which is what --plugin-arg is for if it is ever wanted. */
+     * argv form, ezPluginStartArgs. */
     const char *argv[32];
-    static char buf[1024];
+    char buf[1024];
     int argc = 0;
     char *p;
 
-    if (g_proc || !command || !command[0])
-        return g_proc != 0;
-
+    if (!command || !command[0])
+        return 0;
     SDL_strlcpy(buf, command, sizeof buf);
     p = buf;
     while (*p && argc < 31) {
@@ -78,64 +130,27 @@ int ezPluginStart(const char *command)
             p++;
     }
     argv[argc] = 0;
-    if (argc == 0)
+    if (argc == 0 || !ezPluginStartArgs(argv))
         return 0;
-
-    {
-        SDL_PropertiesID props = SDL_CreateProperties();
-
-        if (!props)
-            return 0;
-        SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER,
-                               (void *)argv);
-        /* Its stdin is ours to write. Its stdout and stderr are INHERITED on
-         * purpose: a plugin's own output belongs in the same place everything
-         * else the port says goes, so `ez2play ... > log` catches both and a
-         * plugin author can debug with a print statement. */
-        SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER,
-                              SDL_PROCESS_STDIO_APP);
-        g_proc = SDL_CreateProcessWithProperties(props);
-        SDL_DestroyProperties(props);
-    }
-
-    if (!g_proc) {
-        SDL_Log("plugin: cannot run \"%s\" (%s) - continuing without it",
-                command, SDL_GetError());
-        return 0;
-    }
-    g_in = SDL_GetProcessInput(g_proc);
-    if (!g_in) {
-        SDL_Log("plugin: \"%s\" started but its input could not be opened",
-                command);
-        SDL_KillProcess(g_proc, true);
-        SDL_DestroyProcess(g_proc);
-        g_proc = 0;
-        return 0;
-    }
-    g_broken = 0;
     SDL_Log("plugin: %s", command);
     return 1;
 }
 
-void ezPluginSend(const char *line)
+static void send_to(Program *p, const char *line, size_t n)
 {
-    size_t n;
+    int exitcode = 0;
 
-    if (!g_in || g_broken || !line)
+    if (!p->in || p->broken)
         return;
-    n = SDL_strlen(line);
-    if (n == 0)
-        return;
-
-    if (SDL_WriteIO(g_in, line, n) != n) {
+    if (SDL_WriteIO(p->in, line, n) != n) {
         /* Said ONCE: a plugin that died in stage one must not print this at
          * every stage after. */
         SDL_Log("plugin: stopped listening (%s) - nothing more will be sent",
                 SDL_GetError());
-        g_broken = 1;
+        p->broken = 1;
         return;
     }
-    SDL_FlushIO(g_in);
+    SDL_FlushIO(p->in);
 
     /* AND THEN ASK WHETHER IT IS STILL ALIVE, because the write above does not
      * tell us. A plugin that exited leaves a pipe nobody is reading, and small
@@ -148,52 +163,124 @@ void ezPluginSend(const char *line)
      * write rather than before: a plugin that read everything and then exited
      * did its job, and this reports it as done rather than as a lost message
      * we cannot prove was lost. */
-    {
-        int exitcode = 0;
-
-        if (SDL_WaitProcess(g_proc, false, &exitcode)) {
-            SDL_Log("plugin: exited (code %d) - nothing more will be sent",
-                    exitcode);
-            g_broken = 1;
-        }
+    if (SDL_WaitProcess(p->proc, false, &exitcode)) {
+        SDL_Log("plugin: exited (code %d) - nothing more will be sent", exitcode);
+        p->broken = 1;
     }
+}
+
+void ezPluginSend(const char *line)
+{
+    size_t n = line ? SDL_strlen(line) : 0;
+    int i;
+
+    for (i = 0; n && i < PROGRAMS; i++)
+        send_to(&g_prog[i], line, n);
+}
+
+/* A line of `p`'s that is a message, else 0; the others are printed. */
+static int read_from(Program *p, char *line, size_t cap)
+{
+    while (p->out) {
+        char *nl = p->n ? (char *)memchr(p->buf, '\n', p->n) : 0;
+        size_t got;
+
+        if (nl) {
+            size_t len = (size_t)(nl - p->buf), keep = len;
+            int is = !p->skip && p->buf[0] == '{' && len < cap;
+
+            while (keep && p->buf[keep - 1] == '\r')
+                keep--;
+            if (is) {
+                memcpy(line, p->buf, keep);
+                line[keep] = 0;
+            } else if (!p->skip) {
+                printf("%.*s\n", (int)keep, p->buf);
+            }
+            p->skip = 0;
+            p->n -= len + 1;
+            memmove(p->buf, nl + 1, p->n);
+            if (is)
+                return 1;
+            continue;
+        }
+        if (p->n == sizeof p->buf) {    /* no line of ours is this long */
+            p->n = 0;
+            p->skip = 1;
+        }
+        got = SDL_ReadIO(p->out, p->buf + p->n, sizeof p->buf - p->n);
+        if (!got) {
+            if (SDL_GetIOStatus(p->out) != SDL_IO_STATUS_NOT_READY)
+                p->out = 0;             /* it ended; the process owns the stream */
+            return 0;
+        }
+        p->n += got;
+    }
+    return 0;
+}
+
+int ezPluginRead(char *line, int cap)
+{
+    int i;
+
+    for (i = 0; i < PROGRAMS; i++)
+        if (cap > 0 && read_from(&g_prog[i], line, (size_t)cap))
+            return 1;
+    return 0;
 }
 
 int ezPluginRunning(void)
 {
-    return g_proc != 0 && !g_broken;
+    int i;
+
+    for (i = 0; i < PROGRAMS; i++)
+        if (g_prog[i].proc && !g_prog[i].broken)
+            return 1;
+    return 0;
 }
 
-void ezPluginStop(void)
+static void stop_one(Program *p)
 {
-    if (!g_proc)
+    char line[256];
+    int exitcode = 0, waited;
+
+    if (!p->proc)
         return;
 
     /* CLOSING THE INPUT IS THE GOODBYE. A plugin reading its stdin to EOF -
      * which is what `for line in sys.stdin` does - gets a clean end and a
      * chance to write its file out. Killing it first would take that away
      * from every plugin that does the obvious thing. */
-    if (g_in) {
-        SDL_CloseIO(g_in);
-        g_in = 0;
+    if (p->in) {
+        SDL_CloseIO(p->in);
+        p->in = 0;
     }
-    {
-        int exitcode = 0;
-
-        /* Briefly. A plugin that will not finish is not allowed to hold the
-         * game's shutdown - somebody is waiting to put a coin in. */
-        if (!SDL_WaitProcess(g_proc, false, &exitcode)) {
-            SDL_Delay(200);
-            if (!SDL_WaitProcess(g_proc, false, &exitcode)) {
-                SDL_Log("plugin: still running at shutdown - stopping it");
-                SDL_KillProcess(g_proc, false);
-                SDL_WaitProcess(g_proc, true, &exitcode);
-            }
+    /* Briefly. A plugin that will not finish is not allowed to hold the
+     * game's shutdown - somebody is waiting to put a coin in. Its last words
+     * are read meanwhile, or a full pipe would be what holds it. */
+    for (waited = 0; !SDL_WaitProcess(p->proc, false, &exitcode); waited += 10) {
+        while (read_from(p, line, sizeof line))
+            ;
+        if (waited >= 200) {
+            SDL_Log("plugin: still running at shutdown - stopping it");
+            SDL_KillProcess(p->proc, false);
+            SDL_WaitProcess(p->proc, true, &exitcode);
+            break;
         }
-        if (exitcode != 0)
-            SDL_Log("plugin: exited with code %d", exitcode);
+        SDL_Delay(10);
     }
-    SDL_DestroyProcess(g_proc);
-    g_proc = 0;
-    g_broken = 0;
+    while (read_from(p, line, sizeof line))
+        ;
+    if (exitcode != 0)
+        SDL_Log("plugin: exited with code %d", exitcode);
+    SDL_DestroyProcess(p->proc);
+    memset(p, 0, sizeof *p);
+}
+
+void ezPluginStop(void)
+{
+    int i;
+
+    for (i = 0; i < PROGRAMS; i++)
+        stop_one(&g_prog[i]);
 }

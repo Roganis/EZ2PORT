@@ -2355,7 +2355,8 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                         cp, sizeof cp))
                     st->cv2_fx = screen_clip_load(g_spec, cp);
             }
-            st->cv2_speed = 1;      /* the ctor forces g_37dcef8's low byte */
+            /* the ctor forces g_37dcef8's low byte */
+            st->cv2_speed = st->cv2_speed_first ? st->cv2_speed_first - 1 : 1;
             cv2_fx_stamp(st);
         }
 
