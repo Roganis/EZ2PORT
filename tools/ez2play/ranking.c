@@ -215,11 +215,12 @@ static const char *entry_letter_word(const char *charset, int i)
  * seconds, asked for a name only when the last song had placed, and wrote the
  * total nowhere (the owner, cabinet 2026-12-23). The caller writes. */
 int run_name_entry(const char *root, const char *mode_name,
-                          const char *channel, char *name_io, size_t name_n, long session_score,
+                          const char *channel, int seat, char *name_io, size_t name_n, long session_score,
                           int frame_limit, const char *shot)
 {
     int scene_drew = 0;
-    const int wide = menu_wide(mode_name);   /* both panels write (core.c) */
+    /* both panels write (core.c); or, with two seated, only `seat`'s own */
+    const int wide = seat < 0 && menu_wide(mode_name);
     g_screen = channel ? "ranking" : "name"; trace_screen();
     g_spec = screen_spec_reload(g_spec, "ranking.ini");
     /* A theme's scene, as on the ranking board: the movie carries the words
@@ -736,6 +737,8 @@ int run_name_entry(const char *root, const char *mode_name,
         }
 
         credit_plate_draw(root);
+        if (seat >= 0)          /* whose name it is */
+            seat_name_draw(seat);
 entry_skinned:
         draw_fade(fade_level(&fd, frames));
         ezEndFrame();
@@ -779,6 +782,12 @@ entry_skinned:
          * whole course, where the port confirmed an empty name at once. */
         if (entry_at < 0)
             nev = 0;
+        for (k = 0; seat == 1 && k < nev; k++) {
+            const int two = ev[k].channel == EZ_IN_P2_START ? EZ_IN_START
+                                                            : menu_channel(ev[k].channel, 1);
+
+            ev[k].channel = two != ev[k].channel ? two : -1;
+        }
         for (k = 0; k < nev; k++) {
             int ci;
 

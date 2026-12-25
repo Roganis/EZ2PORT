@@ -509,6 +509,8 @@ void select_opts_free2(SelectState *st)
     int k;
 
     if (st->stylepanel2) { ez2_bga_clip_free(st->stylepanel2); st->stylepanel2 = 0; }
+    for (k = 0; k < 2; k++)
+        if (st->seat_tag[k]) { ezTextureFree(st->seat_tag[k]); st->seat_tag[k] = 0; }
     for (k = 0; k < 3; k++)
         if (st->opt_tag[k]) { ezTextureFree(st->opt_tag[k]); st->opt_tag[k] = 0; }
     for (k = 0; k < 4; k++)
@@ -1400,6 +1402,91 @@ int select_tier_move(SelectState *st, int dir)
     return 1;
 }
 
+/* 2P'S OWN DIFFICULTY. Off where the original's rules are asked for, in the
+ * radio modes (a course has its charts), CV2Mix (one chart a song) and
+ * EZ2Catch (one player). */
+int select_two_tiers(const char *mode_name)
+{
+    ez2_mode m = ez2_mode_from_name(mode_name);
+
+    return g_p2_join && !ez2_faithful() && m != EZ2_MODE_CV2 && m != EZ2_MODE_CATCH &&
+           !(m >= EZ2_MODE_5RADIO && m <= EZ2_MODE_14RADIO);
+}
+
+/* A chart at that tier, and one that goes with 1P's - as far as is known: a
+ * song just come to is taken to have it until its charts have been read. */
+static int tier2_there(const SelectState *st, int tier)
+{
+    int i, one = st->tier_chart;
+
+    if (tier < 0 || tier >= EZ2_SONGDB_STEPS)
+        return 0;
+    for (i = 0; i < st->chart_count && st->charts[i].tier != tier; i++)
+        ;
+    if (i >= st->chart_count)
+        return 0;
+    return tier == one || one < 0 || one >= EZ2_SONGDB_STEPS || !st->fits_known ||
+           st->fits_for != st->cursor || st->fits[one][tier];
+}
+
+int select_tier2(SelectState *st)
+{
+    int d;
+
+    if (st->tier2 < 0)
+        return st->tier_chart;
+    for (d = 0; d < EZ2_SONGDB_STEPS; d++) {    /* below first, as the game's column */
+        if (tier2_there(st, st->tier2 - d))
+            return st->tier2 - d;
+        if (tier2_there(st, st->tier2 + d))
+            return st->tier2 + d;
+    }
+    return st->tier_chart;
+}
+
+/* As select_tier_move, to the next they can have. */
+int select_tier2_move(SelectState *st, int dir)
+{
+    int t = select_tier2(st);
+
+    for (t += dir; t >= 0 && t < EZ2_SONGDB_STEPS; t += dir)
+        if (tier2_there(st, t)) {
+            st->tier2 = t;
+            return 1;
+        }
+    return 0;
+}
+
+/* Which charts of the cursor's song go together, asked once it rests. */
+void select_pairs_tick(SelectState *st, const char *mode_name, int wait)
+{
+    char at[EZ2_SONGDB_STEPS][1024];
+    int i, got;
+
+    if (st->fits_for != st->cursor) {
+        st->fits_for = st->cursor;
+        st->fits_rest = 0;
+        st->fits_known = 0;
+    }
+    if (st->fits_known || st->charts_for != st->cursor)
+        return;
+    if (st->fits_rest >= 0) {
+        if (++st->fits_rest < 8 && !wait)
+            return;
+        st->fits_rest = -1;                     /* asked */
+        memset(at, 0, sizeof at);
+        for (i = 0; i < st->chart_count; i++)
+            if (st->charts[i].tier >= 0 && st->charts[i].tier < EZ2_SONGDB_STEPS)
+                snprintf(at[st->charts[i].tier], sizeof at[0], "%s", st->charts[i].path);
+        ahead_pairs((const char (*)[1024])at, ez2_mode_from_name(mode_name));
+    }
+    got = ahead_pairs_take(st->fits, wait);
+    if (got > 0)
+        st->fits_known = 1;
+    else if (got < 0)
+        st->fits_rest = 0;                      /* it was dropped: again */
+}
+
 /* THE WHEEL. Every visible row shows the song's own pictures - the disc at
  * the left, the 256x32 title beside it - the way the cabinet's select does,
  * with the text key as the fallback for a row whose asset is missing.
@@ -2046,6 +2133,95 @@ void draw_clip_wide(ez2_bga_clip *c, int frame)
     draw_layout_wide(c, frame, &centred);
 }
 
+/* WHOSE MARKER IS WHOSE, with two seated: "1P" and "2P" under them, side by
+ * side while they share a column. `x` is where a marker's clip goes, `step`
+ * the columns' distance. */
+#define SEAT_UP 8
+#define SEAT_W  24
+#define SEAT_H  15
+#define TIER2_TINT 0xffffa53cu          /* the column 2P alone is on */
+
+/* White words on nothing, to be tinted: `up` pixels to one of the screen's. */
+static EzTexture *words_make(const char *text, int w, int h, int base, float cap, int up)
+{
+    unsigned char *rgb = (unsigned char *)calloc((size_t)(w * up) * (size_t)(h * up), 3);
+    unsigned char *rgba = (unsigned char *)malloc((size_t)(w * up) * (size_t)(h * up) * 4);
+    const int n = w * up * h * up;
+    EzTexture *t = 0;
+    char font[1024];
+    int i;
+
+    if (rgb && rgba && ez2_ttf_find(font, sizeof font) &&
+        ez2_ttf_render_box(font, text, rgb, w * up, h * up, w * up / 2, base * up,
+                           cap * (float)up, 1, w * up)) {
+        for (i = 0; i < n; i++) {
+            rgba[i * 4 + 0] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 0xff;
+            rgba[i * 4 + 3] = rgb[i * 3];
+        }
+        t = ezTextureFromPixels(rgba, w * up, h * up);
+    }
+    free(rgb);
+    free(rgba);
+    return t;
+}
+
+/* THE NAME ENTRY'S, which was made for one player: whose name it is, in the
+ * colour their column has on the song select, after the screen's DJ NAME. */
+void seat_name_draw(int seat)
+{
+    static EzTexture *t[EZ2_PLAYERS];
+    static int tried[EZ2_PLAYERS];
+
+    seat = seat != 0;
+    if (!tried[seat]) {
+        tried[seat] = 1;
+        t[seat] = words_make(seat ? "PLAYER 2" : "PLAYER 1", 96, 20, 15, 11.0f, SEAT_UP);
+    }
+    if (!t[seat])
+        return;
+    ezSetCombiner(0);
+    ezSetBlend(5, 6);
+    ezBindTexture(0, t[seat]);
+    ezDrawTex(t[seat], 381.0f, 188.0f, 96.0f, 20.0f, seat ? TIER2_TINT : 0xff46e1ffu);
+    ezBindTexture(0, 0);
+}
+
+static void seat_tags_draw(SelectState *st, float x, float y, float at1, float step)
+{
+    static const char *const kText[2] = { "1P", "2P" };
+    float at2 = x + st->lv_col2 * step, near;
+    int src, dst, k;
+
+    if (!st->seat_tag_tried) {
+        st->seat_tag_tried = 1;
+        for (k = 0; k < 2; k++)
+            st->seat_tag[k] = words_make(kText[k], SEAT_W, SEAT_H, 12, 9.5f, SEAT_UP);
+    }
+    near = at2 > at1 ? at2 - at1 : at1 - at2;
+    near = near < 20.0f ? (20.0f - near) * 0.5f : 0.0f;     /* make room */
+    ezGetBlend(&src, &dst);
+    ezSetCombiner(0);
+    ezSetBlend(5, 6);
+    for (k = 0; k < 2; k++) {
+        float cx = k ? at2 + (at2 >= at1 ? near : -near) : at1 - (at2 >= at1 ? near : -near);
+
+        if (!st->seat_tag[k])
+            continue;
+        ezFillRect((int)(cx - 9.5f), (int)y, 19, 14, 0xc0000000);
+        ezBindTexture(0, st->seat_tag[k]);
+        ezDrawTex(st->seat_tag[k], cx - SEAT_W / 2.0f, y, SEAT_W, SEAT_H,
+                  k ? TIER2_TINT : 0xff46e1ffu);
+    }
+    ezBindTexture(0, 0);
+    ezSetBlend(src, dst);
+}
+
+/* The colour of column `k`: 1P's, 2P's alone, or nobody's. */
+static unsigned tier_tint(int k, int one, int two, unsigned none)
+{
+    return k == one ? 0xff46e1ffu : k == two ? TIER2_TINT : none;
+}
+
 /* THE DIFFICULTY PANEL - drawLevels @0x4343b0 (src/songselect.cpp).
  *
  * It runs on EVERY tick of the select page and is PARKED OFF SCREEN until a
@@ -2075,7 +2251,7 @@ void draw_clip_wide(ez2_bga_clip *c, int frame)
  * is a solid black 64x64 and therefore invisible under blend (2,2) - kept,
  * because it is why the game needs no availability test here. */
 static void draw_level_panel(SelectState *st, const ez2_song_entry *e,
-                             int phase, int frames, const SelWide *w)
+                             int phase, int frames, const SelWide *w, int two)
 {
     static const float kBigX[4] = { 169.0f, 249.0f, 329.0f, 409.0f };
     float target = (phase == 1) ? 512.0f : 0.0f;
@@ -2118,22 +2294,30 @@ static void draw_level_panel(SelectState *st, const ez2_song_entry *e,
         if (!g)
             continue;
         draw_texture(g, kBigX[k], 207.0f - off, 0.0f, 0.0f,
-                     k == st->tier ? 0xff46e1ff : 0xffffffff);
+                     tier_tint(k, st->tier, two, 0xffffffffu));
     }
 
     if (st->lvcursor && ez2_bga_clip_frames(st->lvcursor) > 0)
         ez2_bga_clip_draw_at(st->lvcursor,
                              frames % ez2_bga_clip_period(st->lvcursor),
                              st->lv_curx + 193.0f, 257.0f - off);
+    if (two >= 0) {
+        const int apart = st->lv_col2 * 80.0f - st->lv_curx > 1.0f ||
+                          st->lv_col2 * 80.0f - st->lv_curx < -1.0f;
+
+        if (apart && st->lvcursor && ez2_bga_clip_frames(st->lvcursor) > 0)
+            ez2_bga_clip_draw_at(st->lvcursor, frames % ez2_bga_clip_period(st->lvcursor),
+                                 st->lv_col2 * 80.0f + 193.0f, 257.0f - off);
+        seat_tags_draw(st, 201.0f, 267.0f - off, st->lv_curx + 201.0f, 80.0f);
+    }
     wide_pop(w);
     ezSetBlend(5, 6);
 }
 
 static void draw_difficulty_plate(SelectState *st, int level, float x, float y,
-                                  int lit)
+                                  unsigned tint)
 {
     EzTexture *bar, *shadow;
-    unsigned tint = lit ? 0xff46e1ffu : 0xdcdcdcdcu;
 
     if (!st->lv_tried) {
         char p[64];
@@ -3216,6 +3400,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
         if (st->cursor >= 0 && st->cursor < db->count) {
             const ez2_song_entry *ce = &db->entries[st->cursor];
             float lo = 0.0f, hi = 0.0f;
+            int two;
             int k;
 
             for (k = 0; k < EZ2_SONGDB_STEPS; k++)
@@ -3231,7 +3416,14 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             /* update @0x443380's cluster order is m434080, drawLevels,
              * drawCourseRankTable, m4394e0 - so the panel goes here, over
              * the BPM readout and UNDER the rank table and the plates. */
-            draw_level_panel(st, ce, phase, frames, &sw);
+            /* (and 2P's column, the port's: -1 while there is one for both) */
+            two = select_two_tiers(mode_name) ? select_tier2(st) : -1;
+            if (two >= 0) {
+                st->lv_col2 += ((float)two - st->lv_col2) * 0.33333334f;
+                if ((float)two - st->lv_col2 < 0.01f && (float)two - st->lv_col2 > -0.01f)
+                    st->lv_col2 = (float)two;
+            }
+            draw_level_panel(st, ce, phase, frames, &sw, two);
 
             /* The four difficulty plates (m4394e0's row): one column per
              * tier with a chart, at the game's own 371/417/463/509 and
@@ -3248,7 +3440,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                     if (ce->steps[k].level > 0)
                         draw_difficulty_plate(st, ce->steps[k].level,
                                               kPlateX[k], 362.0f,
-                                              k == st->tier);
+                                              tier_tint(k, st->tier, two, 0xdcdcdcdcu));
 
                 /* AND ITS CURSOR. m4394e0 eases f_c047c toward the column a
                  * third of the way per tick and puts levelcursor2.str at
@@ -3261,6 +3453,17 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                     ez2_bga_clip_draw_at(st->lvcursor2,
                         frames % ez2_bga_clip_period(st->lvcursor2),
                         st->lv_curx2 + 394.0f, 387.0f);
+                if (two >= 0) {
+                    const float gap = st->lv_col2 * 46.0f - st->lv_curx2;
+
+                    if ((gap > 1.0f || gap < -1.0f) && st->lvcursor2 &&
+                        ez2_bga_clip_frames(st->lvcursor2) > 0)
+                        ez2_bga_clip_draw_at(st->lvcursor2,
+                            frames % ez2_bga_clip_period(st->lvcursor2),
+                            st->lv_col2 * 46.0f + 394.0f, 387.0f);
+                    /* a wide page has the credits under the row: over it there */
+                    seat_tags_draw(st, 401.0f, sw.on ? 336.0f : 398.0f, st->lv_curx2 + 401.0f, 46.0f);
+                }
                 wide_pop(&sw);
             }
         }
@@ -3648,6 +3851,7 @@ static void select_eyecatch(const char *root, const ez2_song_entry *e,
 }
 
 static ez2_bga_clip *seat_p1, *seat_p2, *wait_p2;   /* the seat plates, see run_select */
+
 /* WHICH TREE THEY CAME FROM. CV2Mix ships its own copies under
  * System\CV2Mix\Common and they are not the shared ones: measured on
  * playcv2_hits, its player plate is 256 wide at (0,448) where the shared one
@@ -4470,6 +4674,8 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
          * difficulty page; both return with the option panel up. */
         if (st->opt_page == 0)
             select_tier_tick(st);
+        if (select_two_tiers(mode_name))
+            select_pairs_tick(st, mode_name, 0);
         if (cv2m)
             cv2_fx_tick(st, db);
         st->disccur_frame++;
@@ -4791,6 +4997,30 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                 ezSoundPlay(v, 0);
             }
         }
+
+        /* 2P'S DIFFICULTY, on their own black keys, and on their turntable
+         * where the page has it step the column. The option layer keeps its
+         * keys: with it up they step the panel skin for both. */
+        if (select_two_tiers(mode_name) && !picked && st->opt_page == 0)
+            for (i = 0; i < nev; i++) {
+                const int ch = ev[i].channel;
+                const int dir = ch == EZ_IN_P2_KEY2 ? -1 : ch == EZ_IN_P2_KEY4 ? 1
+                              : phase != 1 ? 0
+                              : ch == EZ_IN_P2_SCRATCH_DOWN ? -1
+                              : ch == EZ_IN_P2_SCRATCH_UP ? 1 : 0;
+                EzSound *v;
+
+                if (!dir)
+                    continue;
+                if (ev[i].down) {
+                    v = select_tier2_move(st, dir) ? snd_level : snd_nolevel;
+                    if (v) {
+                        ezSoundStop(v);
+                        ezSoundPlay(v, 0);
+                    }
+                }
+                ev[i].down = 0;
+            }
 
         /* AND THE REST OF 2P'S BANK IS 1P'S, now that 2P's own panel has
          * taken what belongs to it. The wheel, the difficulty tier and the

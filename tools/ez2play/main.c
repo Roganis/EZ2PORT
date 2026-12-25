@@ -92,6 +92,20 @@ void themes_register(void)
  * 0 when the window closed or a shot ended the run, 2 for a name nothing
  * runs. A screen whose runner returns (its own end, a START) runs again, so
  * a layout under edit stays on the display. */
+/* A stage's score into its chart's five, under the entered name. */
+static void rank_write(const char *root, const PendingName *p, const char *name)
+{
+    ez2_ranking t;
+    int at = ez2_ranking_submit(root, p->mode, p->key, p->tier, name, p->score, &t);
+
+    if (at == EZ2_RANKING_NOT_SAVED)
+        fprintf(stderr, "ranking: the score on %s could not be saved\n", p->key);
+    else if (at >= 0)
+        ranking_print(&t, at, p->key);
+    else
+        printf("ranking: %s has as good a score on %s already\n", name, p->key);
+}
+
 static int run_start_screen(const char *root, const char *exe, const char *name,
                             const char *mode, int frame_limit, const char *shot,
                             int auto_play, int fast)
@@ -156,7 +170,7 @@ static int run_start_screen(const char *root, const char *exe, const char *name,
                 ez2_stageini_load(root, mode, exe, &courses) == EZ2_STAGEINI_OK &&
                 courses.count > 0)
                 channel = courses.courses[0].key;
-            ok = run_name_entry(root, mode, channel, nm, sizeof nm, 500000L, frame_limit,
+            ok = run_name_entry(root, mode, channel, -1, nm, sizeof nm, 500000L, frame_limit,
                                 shot);
             ez2_stageini_free(&courses);
         } else {
@@ -212,7 +226,8 @@ int ez2play_main(int argc, char **argv)
      * chose the default" - ez2/playeropts.h. play_chart resolves it against
      * 1P's before reading either. */
     ez2_player_opts p2opts;
-    const char *p2_order_arg = 0;
+    const char *p2_order_arg = 0, *p2_chart = 0;
+    int p2_tier = -1;           /* 2P's own difficulty, -1 as 1P's */
     const char *song_arg = 0, *mode_arg = 0, *tier_arg = 0, *keys_path = 0;
     const char *songs_arg = 0, *import_arg = 0, *hd_arg = 0;
     const char *text_arg = 0, *lang_arg = 0;
@@ -376,6 +391,17 @@ int ez2play_main(int argc, char **argv)
             p2opts.note_style = atoi(argv[++i]);
         else if (strcmp(argv[i], "--p2-order") == 0 && i + 1 < argc)
             p2_order_arg = argv[++i];
+        else if (strcmp(argv[i], "--p2-chart") == 0 && i + 1 < argc)
+            p2_chart = argv[++i];
+        else if (strcmp(argv[i], "--p2-tier") == 0 && i + 1 < argc) {
+            char low[8];
+            size_t c;
+
+            snprintf(low, sizeof low, "%s", argv[++i]);
+            for (c = 0; low[c]; c++)
+                low[c] = (char)tolower((unsigned char)low[c]);
+            p2_tier = ez2_songdb_tier_from_name(low);
+        }
         else if (strcmp(argv[i], "--p2-panel-skin") == 0 && i + 1 < argc) {
             int n = atoi(argv[++i]);
 
@@ -1000,6 +1026,7 @@ tables_done:
               "  --p2-speed N / --p2-note-style N / --p2-order OPT / "
               "--p2-black /\n"
               "  --p2-fader N / --p2-panel N / --p2-panel-skin N\n"
+              "  --p2-chart FILE.ez / --p2-tier nm|hd|shd|ex (with --select)\n"
               "                player two's OWN set, in a two-player "
               "credit. Anything\n"
               "                not named here follows 1P, so a credit "
@@ -1339,7 +1366,7 @@ tables_done:
     if (getenv("EZ2_NAME_DEMO") && root) {
         char nm[EZ2_RANK_NAME + 1] = "ROGA";
 
-        run_name_entry(root, mode_arg ? mode_arg : "5KeyMix", 0, nm, sizeof nm,
+        run_name_entry(root, mode_arg ? mode_arg : "5KeyMix", 0, -1, nm, sizeof nm,
                        atol(getenv("EZ2_NAME_DEMO")), frame_limit, shot);
         printf("name entry: %s\n", nm);
         ezUpdateClose();
@@ -1393,6 +1420,8 @@ tables_done:
         o.catch_skin = o.catch_player = -1;
         o.catch_turn = 0;
         o.players = players;
+        o.p2_chart_path = p2_chart;
+        o.p2_name = 0;
         o.mode_name = mode_arg;
         o.round = round_arg;
 
@@ -1615,7 +1644,7 @@ tables_done:
              * they looked at a menu is not the same thing - and it would make
              * the session's own smoke test leave records behind. */
             SelectState st;
-            ez2_song_chart pick;
+            ez2_song_chart pick, pick2;     /* 2P's own, "" for 1P's */
 
             /* The deferred channel pick from the --mode path - the renderer
              * exists now. */
@@ -1657,6 +1686,8 @@ tables_done:
              * the stage begins, so a counter left at the memset's zero threw
              * its flag (`--note-style`, `--fader`) away. */
             select_opts_set(&st, &panel_opts);
+            st.tier2 = p2_tier;
+            st.fits_for = -1;
             st.bar_y = -1.0f;       /* the cursor bar snaps on first draw */
             st.sw_for = -1;         /* no disc latched yet */
             /* AND NEITHER IS THE BIG DISC. These two say WHICH cursor and
@@ -1749,6 +1780,7 @@ tables_done:
              * first entry confirms; the default `player` is only the name
              * a --save without any entry writes under. */
             char credit_name[EZ2_RANK_NAME + 1] = "";
+            char credit_name2[EZ2_RANK_NAME + 1] = "";      /* 2P's */
             /* The PASSIVE screens (result, ranking, intro, outro, game
              * over) hold for a person and only briefly for --auto - an
              * unattended session should not sit through five timeouts a
@@ -1933,6 +1965,16 @@ tables_done:
                                          "select", passive_limit, shot)) {
                         out.quit = 1;
                     }
+                    pick2.path[0] = 0;
+                    if (!have_courses && !out.quit && select_two_tiers(smode)) {
+                        int k, t2;
+
+                        select_pairs_tick(&st, smode, 1);
+                        t2 = select_tier2(&st);
+                        for (k = 0; k < st.chart_count; k++)
+                            if (t2 != st.tier_chart && st.charts[k].tier == t2)
+                                pick2 = st.charts[k];
+                    }
                     ahead_stop();
                     break;
 
@@ -1941,6 +1983,9 @@ tables_done:
                     printf("stage %d of %d: %s\n", ez2_session_stage(&sess),
                            ez2_session_rounds(&sess), pick.path);
                     o.chart_path = pick.path;
+                    o.p2_chart_path = pick2.path[0] ? pick2.path : 0;
+                    if (o.p2_chart_path)
+                        printf("  2P's own: %s\n", pick2.path);
                     o.opts[0] = st.opts[0];
                     o.opts[1] = st.opts[1];
                     o.opts[0].order = st.order;   /* the in-select choice */
@@ -2049,7 +2094,9 @@ tables_done:
                      * result read 2 for 11stargazer, where the .ini says 1
                      * and the table says 2. */
                     if (played && pick.level > 0)
-                        res.level = pick.level;
+                        res.level = res.level2 = pick.level;
+                    if (played && pick2.path[0] && res.tier2 != res.id.tier)
+                        res.level2 = pick2.level;
                     if (!played && have_courses) {
                         /* A COURSE'S CHART IS FIXED - the running order was
                          * drawn at the channel select - so asking for the
@@ -2149,6 +2196,18 @@ tables_done:
                             p->tier = res.rank_tier;
                             p->place = res.place;
                             p->score = (int)res.sc.score;
+                            p->side = 0;
+                        }
+                        if (res.duo && res.place2 >= 0 && !res.sc2.failed) {
+                            PendingName *p = &pending[npending++];
+
+                            snprintf(p->mode, sizeof p->mode, "%s",
+                                     ez2_mode_name(res.id.mode));
+                            snprintf(p->key, sizeof p->key, "%s", res.rank_key);
+                            p->tier = res.rank_tier2;
+                            p->place = res.place2;
+                            p->score = (int)res.sc2.score;
+                            p->side = 1;
                         }
                     }
                     break;
@@ -2275,8 +2334,44 @@ tables_done:
                          * the same test at the fade's end). */
                         npending = 0;
                     }
+                    /* THE PORT SAVES BOTH, each on the chart they played. Who
+                     * is known by their card, or by the name typed earlier in
+                     * the credit, is not asked: two entries a stage would be
+                     * a long wait for a two-player credit. */
+                    if (!alone && !ez2_faithful() && !out.quit) {
+                        const ez2_flow_insert *sk =
+                            flow_skip(smode, ez2_session_stage(&sess), "name");
+                        char who[EZ2_PLAYERS][EZ2_RANK_NAME + 1] = { "", "" };
+                        int k, q;
+
+                        for (k = 0; k < npending && !out.quit; k++) {
+                            char *was = pending[k].side ? credit_name2 : credit_name;
+                            char *ename = who[pending[k].side];
+
+                            snprintf(ename, sizeof who[0], "%s", was);
+                            cards_name(pending[k].side, ename, sizeof who[0]);
+                            if (sk && sk->name_rule == EZ2_FLOW_NAME_NONE)
+                                ename[0] = 0;
+                            else if (!ename[0] && !sk) {
+                                if (!run_name_entry(root, smode, 0, pending[k].side, ename,
+                                                    sizeof who[0], session_score,
+                                                    passive_limit, shot))
+                                    out.quit = 1;
+                                else if (passive_limit < 0)
+                                    cards_named(pending[k].side, ename);
+                            }
+                            snprintf(was, sizeof credit_name, "%s", ename);
+                        }
+                        for (q = 0; save && q < npending; q++) {
+                            /* the better first: on one chart the other then
+                             * finds its place under it */
+                            k = npending == 2 && pending[1].score > pending[0].score ? 1 - q : q;
+                            if (who[pending[k].side][0])
+                                rank_write(root, &pending[k], who[pending[k].side]);
+                        }
+                    }
                     if (!alone)
-                        npending = 0;      /* no entry, and no write */
+                        npending = 0;
                     if ((npending > 0 || coursed) && !out.quit) {
                         char ename[EZ2_RANK_NAME + 1];
                         int k;
@@ -2286,7 +2381,7 @@ tables_done:
                         if (!sk && coursed)
                             sk = flow_skip(smode, ez2_session_stage(&sess), "ranking");
                         snprintf(ename, sizeof ename, "%s", credit_name);
-                        cards_name(ename, sizeof ename);
+                        cards_name(0, ename, sizeof ename);
                         if (sk) {
                             /* SKIPPED: `name = last` writes under the name
                              * typed earlier this credit, and with none there
@@ -2294,12 +2389,12 @@ tables_done:
                             if (sk->name_rule == EZ2_FLOW_NAME_NONE || !ename[0])
                                 npending = coursed = 0;
                         } else if (!run_name_entry(root, smode,
-                                                   coursed ? course->key : 0,
+                                                   coursed ? course->key : 0, -1,
                                                    ename, sizeof ename,
                                                    session_score, passive_limit, shot))
                             out.quit = 1;
                         else if (passive_limit < 0)
-                            cards_named(ename);     /* somebody was there to type it */
+                            cards_named(0, ename);     /* somebody was there to type it */
                         snprintf(credit_name, sizeof credit_name, "%s", ename);
                         /* the course's board (m4570a0 @0x4570a0) ... */
                         if (save && coursed &&
@@ -2310,21 +2405,8 @@ tables_done:
                                             "be saved\n", course->key);
                         /* m456b20 @0x456b20, at the fade's end: the song's
                          * ONE write, under the entered name. */
-                        for (k = 0; save && k < npending; k++) {
-                            ez2_ranking t;
-                            int at = ez2_ranking_submit(root, pending[k].mode,
-                                                        pending[k].key, pending[k].tier,
-                                                        ename, pending[k].score, &t);
-
-                            if (at == EZ2_RANKING_NOT_SAVED)
-                                fprintf(stderr, "ranking: the score on %s could not "
-                                                "be saved\n", pending[k].key);
-                            else if (at >= 0)
-                                ranking_print(&t, at, pending[k].key);
-                            else
-                                printf("ranking: %s has as good a score on %s "
-                                       "already\n", ename, pending[k].key);
-                        }
+                        for (k = 0; save && k < npending; k++)
+                            rank_write(root, &pending[k], ename);
                         npending = 0;
                     }
                     /* States 5/6: the Mode_Intro plate for 420 ticks on
