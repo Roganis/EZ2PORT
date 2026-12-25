@@ -6,8 +6,8 @@
  * The cabinet forgets a player's options at every credit; a card carries them.
  * The reader (an ESP32 with a PN532 and a screen, at the end of a serial line)
  * says who signed in, and holds the options the original has. The port's own
- * file, `cards/<hash>.ini` in its settings folder, holds what the reader has no
- * room for: the note speed, a panel skin for each mode, EZ2CATCH's pair.
+ * file, `cards/<hash>.ini` in its settings folder, holds those too and what the
+ * reader has no room for: the note speed, EZ2CATCH's pair.
  *
  * WHO WINS where both know an option: the reader. It hears of every change made
  * in the game (ez2_card_msg_options), so what it says at the sign-in is that,
@@ -77,18 +77,34 @@ typedef struct ez2_card_opts {
 void ez2_card_take(ez2_card *c, const ez2_card_opts *o);    /* the reader's into the card's */
 void ez2_card_give(const ez2_card *c, ez2_card_opts *o);    /* and back; the rest untouched */
 
+/* The panel skins, one a mode, which a reader can show and choose. An older one
+ * says nothing of them, and so does one that has never had this card's: then
+ * the port's stand, and are sent to it. EZ2CATCH and CV2Mix are not among them. */
+typedef struct ez2_card_skins {
+    int have;
+    int v[EZ2_MODE_COUNT];          /* 0 = the first; -1 = not said */
+} ez2_card_skins;
+
+void ez2_card_take_skins(ez2_card *c, const ez2_card_skins *s);
+
 /* ---- the two sides' lines ------------------------------------------------- */
-enum { EZ2_CARD_NONE = 0, EZ2_CARD_SIGNIN, EZ2_CARD_OPTIONS, EZ2_CARD_SIGNOUT };
+enum { EZ2_CARD_NONE = 0, EZ2_CARD_SIGNIN, EZ2_CARD_OPTIONS, EZ2_CARD_SIGNOUT,
+       EZ2_CARD_HELLO,              /* which side the reader is on; no card */
+       EZ2_CARD_SPEED };            /* a key of its speed page, in a song; no card */
 
 typedef struct ez2_card_event {
     int  what;                      /* EZ2_CARD_* */
     char uid[64];
     char name[32];                  /* as the reader has it */
     ez2_card_opts opts;
+    ez2_card_skins skins;
+    int  side;                      /* HELLO: 1 or 2 */
+    int  step;                      /* SPEED: percent to add, 1, 10 or 25, or less */
 } ez2_card_event;
 
 /* One line of a reader program's output: `{"ev":"signin","uid":..,"name":..,
- * "opts":{..}}` and its two sisters. 0 for anything else. */
+ * "opts":{..}}` and its sisters, `{"ev":"hello","side":2}` and
+ * `{"ev":"speed","step":-25}`. 0 for anything else. */
 int  ez2_card_event_parse(const char *line, ez2_card_event *e);
 
 /* A name as the game's name entry could have typed it: its fifty characters,
@@ -100,10 +116,14 @@ void ez2_card_name(const char *from, char out[EZ2_RANK_NAME + 1]);
  * left out for off, so only what is set is sent. */
 #define EZ2_CARD_LINE 250
 size_t ez2_card_msg_options(char *out, size_t n, const ez2_card_opts *o);
+size_t ez2_card_msg_skins(char *out, size_t n, const ez2_card *c);
 size_t ez2_card_msg_text(char *out, size_t n, const char *cmd, const char *text);
 size_t ez2_card_msg_result(char *out, size_t n, const char *song, long score,
                            int grade, int place);
 size_t ez2_card_msg_signout(char *out, size_t n);
+/* The dial in the song being played, for the reader's speed page: with `song` as
+ * it begins, 0 percent when it is over. `rungs`: CV2Mix's, which has one step. */
+size_t ez2_card_msg_speed(char *out, size_t n, const char *song, int pct, int rungs);
 
 #ifdef __cplusplus
 }

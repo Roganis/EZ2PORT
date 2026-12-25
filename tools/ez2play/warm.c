@@ -303,7 +303,7 @@ static int warm_names(char *art, int n, const char *const *list, const char *mod
 static void warm_art(WarmJob *j, const char *const *first, const char *const *list,
                      const char *mode_name)
 {
-    /* `first`, the plates, is two names: room for them past the list's */
+    /* `first`, the plates, is a few names: room for them past the list's */
     j->art = (char *)malloc((size_t)(WARM_ART + 16) * 128);
     if (!j->art)
         return;
@@ -341,6 +341,14 @@ void warm_song_select(const char *root, const char *mode_name)
         "modeselect/VF_ModeInout/modetext%02d_m.abm",
         0
     };
+    /* ...and with two players the option layers with their own keys on them */
+    static const char *const plate2[] = {
+        "modeselect/VF_ModeInout/modetext%02d.abm",
+        "modeselect/VF_ModeInout/modetext%02d_m.abm",
+        "SongSelect/Effector/p_effectpop.bmp#p1",
+        "SongSelect/Effector/p_effectpop.bmp#p2",
+        0
+    };
     static const char *const files[] = {
         "system/modeselect/VF_ModeInout/Mode_Intro.str",
         "system/modeselect/ModeIntro.ssf",
@@ -366,7 +374,8 @@ void warm_song_select(const char *root, const char *mode_name)
     if (!j)
         return;
     warm_refs(j, files);
-    warm_art(j, plate, kSelectArt, mode_name);
+    warm_art(j, g_p2_join && mode_name && ez2_mode_from_name(mode_name) != EZ2_MODE_CATCH &&
+                ez2_mode_from_name(mode_name) != EZ2_MODE_RUBY ? plate2 : plate, kSelectArt, mode_name);
     warm_go(j);
 }
 

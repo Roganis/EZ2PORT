@@ -376,6 +376,11 @@ int ez2play_main(int argc, char **argv)
             p2opts.note_style = atoi(argv[++i]);
         else if (strcmp(argv[i], "--p2-order") == 0 && i + 1 < argc)
             p2_order_arg = argv[++i];
+        else if (strcmp(argv[i], "--p2-panel-skin") == 0 && i + 1 < argc) {
+            int n = atoi(argv[++i]);
+
+            g_mix_style2 = n > 1 ? n - 1 : 0;
+        }
         else if (strcmp(argv[i], "--p2-black") == 0)
             p2opts.black = 1;
         else if (strcmp(argv[i], "--p2-fader") == 0 && i + 1 < argc)
@@ -994,7 +999,7 @@ tables_done:
               "  --speed N     the dial: a percent (50..999) or a multiplier under 50\n"
               "  --p2-speed N / --p2-note-style N / --p2-order OPT / "
               "--p2-black /\n"
-              "  --p2-fader N / --p2-panel N\n"
+              "  --p2-fader N / --p2-panel N / --p2-panel-skin N\n"
               "                player two's OWN set, in a two-player "
               "credit. Anything\n"
               "                not named here follows 1P, so a credit "
@@ -1117,7 +1122,8 @@ tables_done:
 
         if (reader) {
             char dir[1024], prog[1100];
-            const char *args[3];
+            const char *args[4];
+            char want[sizeof g_cfg.card_reader], *second;
 
             if (!ezExeDir(dir, sizeof dir))
                 snprintf(dir, sizeof dir, ".");
@@ -1126,10 +1132,28 @@ tables_done:
 #else
             snprintf(prog, sizeof prog, "%s/ez2reader", dir);
 #endif
+            /* ONE A READER, two at most: `auto` looks for both, and a list
+             * names both (`COM3, COM4`). Which side each is on it says
+             * itself (cards.c). */
+            snprintf(want, sizeof want, "%s", g_cfg.card_reader);
+            second = strchr(want, ',');
+            if (second) {
+                *second++ = 0;
+                second += strspn(second, " ");
+            } else if (strcmp(want, "auto") == 0) {
+                second = want;
+            }
+            want[strcspn(want, " ")] = 0;
             args[0] = prog;
-            args[1] = g_cfg.card_reader;
+            args[1] = want;
             args[2] = 0;
             reader = ezPluginStartArgs(args);
+            if (reader && second && second[0]) {
+                args[1] = second;
+                args[2] = second == want ? "quiet" : 0;
+                args[3] = 0;
+                (void)ezPluginStartArgs(args);
+            }
         }
         if (reader || fake_card || (plugin_cmd && plugin_cmd[0]))
             cards_open(root, fake_card);
@@ -1432,6 +1456,8 @@ tables_done:
             panel_opts.panel      = panel;
             panel_opts.auto_assist = assist;
             panel_opts.bga        = bg_row >= 0 && bg_row < 3 ? bg_row : 0;
+            panel_opts.p2         = p2opts;
+            panel_opts.p2_bga     = -1;
 
             cards_credit(mode_arg != 0);        /* the last credit's card is out */
             if (!mode_arg) {
@@ -1596,6 +1622,7 @@ tables_done:
             if (pick_channel && have_courses) {
                 const ez2_course *chosen = 0;
 
+                g_p2_join = players >= 2;
                 cards_apply_opts(smode, &panel_opts);
                 if (run_channel_select(root, smode, &courses, &chosen, &panel_opts,
                                        frame_limit, shot, auto_play) && chosen)
@@ -1952,6 +1979,12 @@ tables_done:
                            ez2_order_option_name((ez2_order_option)st.order),
                            st.opt_a4, st.opt_auto, st.opt_c8, st.opt_ee4,
                            g_mix_style + 1, st.opt_bga);
+                    if (players >= 2 || g_p2_join)
+                        printf("options, 2P (-1: as 1P): %d, note skin %d, fader %d, "
+                               "panel %d, panel skin %d, background %d\n",
+                               st.opts[1].order, st.opts[1].note_style, st.opts[1].fader,
+                               st.opts[1].panel, g_mix_style2 < 0 ? -1 : g_mix_style2 + 1,
+                               st.p2_bga);
                     if (ez2_mode_from_name(smode) == EZ2_MODE_CATCH) {
                         /* EZ2CATCH'S OWN PAGES (inputEZ2Catch @0x43a150).
                          * Page two's 4D is g_1b2ef60, which the catch
@@ -1978,6 +2011,10 @@ tables_done:
                         o.opts[0].note_style  = st.cv2_note;
                         o.opts[0].fader = 0;
                         o.opts[0].panel = 0;
+                        /* sub-mode 8 has no note skin, 2P's either */
+                        if (st.cursor >= 0 && st.cursor < page.count &&
+                            page.entries[st.cursor].kind == 8)
+                            o.opts[1].note_style = -1;
                     }
                     o.players    = (players >= 2 || g_p2_join) ? 2 : 1;
                     o.round      = ez2_session_stage(&sess) - 1;

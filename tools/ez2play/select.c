@@ -68,6 +68,13 @@ int g_title_probe;
  * publishes it to g_1b2e7c8 for the panel loader, which is what this global
  * stands in for. A mode's count is ez2_mode_style_count. */
 int g_mix_style;
+int g_mix_style2 = -1;
+
+int mix_style(int side)
+{
+    return side && g_mix_style2 >= 0 ? g_mix_style2 : g_mix_style;
+}
+
 int g_catch_overlay;
 
 /* ---- JUDGEMENT CHANGE (ez2/selectcode.h) --------------------------------- */
@@ -497,6 +504,21 @@ static void select_row_drop(SelectRowTex *r)
     r->idx = -1;
 }
 
+void select_opts_free2(SelectState *st)
+{
+    int k;
+
+    if (st->stylepanel2) { ez2_bga_clip_free(st->stylepanel2); st->stylepanel2 = 0; }
+    for (k = 0; k < 3; k++)
+        if (st->opt_tag[k]) { ezTextureFree(st->opt_tag[k]); st->opt_tag[k] = 0; }
+    for (k = 0; k < 4; k++)
+        if (st->hint[k]) { ezTextureFree(st->hint[k]); st->hint[k] = 0; }
+    if (st->hint_none) { ezTextureFree(st->hint_none); st->hint_none = 0; }
+    st->hint_tried = 0;
+    if (st->opt_plate) { ezTextureFree(st->opt_plate); st->opt_plate = 0; }
+    st->opt_tag_tried = 0;
+}
+
 void select_free(SelectState *st)
 {
     int i;
@@ -547,6 +569,7 @@ void select_free(SelectState *st)
     if (st->optpanel)   { ez2_bga_clip_free(st->optpanel);   st->optpanel = 0; }
     if (st->optpanel2)  { ez2_bga_clip_free(st->optpanel2);  st->optpanel2 = 0; }
     if (st->stylepanel) { ez2_bga_clip_free(st->stylepanel); st->stylepanel = 0; }
+    select_opts_free2(st);
     st->optpanel_tried = 0;
     st->optpanel_key = -1;
     st->optpanel2_key = -1;
@@ -709,6 +732,8 @@ void select_opts_get(SelectOpts *o, const SelectState *st)
     o->fader       = st->opt_c8;
     o->panel       = st->opt_ee4;
     o->bga         = st->opt_bga;
+    o->p2          = st->opts[1];
+    o->p2_bga      = st->p2_bga;
 }
 
 void select_opts_set(SelectState *st, const SelectOpts *o)
@@ -719,6 +744,43 @@ void select_opts_set(SelectState *st, const SelectOpts *o)
     st->opt_c8   = o->fader;
     st->opt_ee4  = o->panel;
     st->opt_bga  = o->bga;
+    st->opts[1]  = o->p2;
+    st->p2_bga   = o->p2_bga;
+}
+
+/* 2P's own field for a row, 0 where the row is the credit's. */
+static int *p2_field(SelectState *st, ez2_optrow row)
+{
+    switch (row) {
+    case EZ2_OPTROW_ORDER: return &st->opts[1].order;
+    case EZ2_OPTROW_SKIN:  return &st->opts[1].note_style;
+    case EZ2_OPTROW_FADER: return &st->opts[1].fader;
+    case EZ2_OPTROW_PANEL: return &st->opts[1].panel;
+    case EZ2_OPTROW_BGA:   return &st->p2_bga;
+    default:               return 0;
+    }
+}
+
+static int p2_value(SelectState *st, ez2_optrow row)
+{
+    const int *f = p2_field(st, row);
+
+    return f && *f >= 0 ? *f : *select_opt_counter(st, row);
+}
+
+static void p2_set(SelectState *st, ez2_optrow row, int v)
+{
+    *p2_field(st, row) = v;
+    if (row == EZ2_OPTROW_BGA)
+        st->opts[1].black = v < 0 ? -1 : v > 0;
+}
+
+/* The shared layer set it, for both: 2P follows again. (Unset and not a copy: a
+ * shuffle the two share must stay one shuffle, ez2/playeropts.h.) */
+static void p2_follow(SelectState *st, ez2_optrow row)
+{
+    if (g_p2_join && p2_field(st, row))
+        p2_set(st, row, -1);
 }
 
 /* FX`fx` with the layer up: step the counter the mode's handler gives it.
@@ -731,7 +793,123 @@ int select_opt_press(SelectState *st, ez2_mode mode, int fx)
     if (!v)
         return 0;
     *v = ez2_select_opt_next(mode, row, *v);
+    p2_follow(st, row);
     return 1;
+}
+
+void select_opts_fx1(SelectState *st, int last)
+{
+    st->opt_page = st->p1_own ? 1 : st->opt_page >= last ? 0 : st->opt_page + 1;
+    st->p1_own = 0;
+    if (st->opt_page > 0)
+        st->p2_opt_page = 0;        /* only one fits */
+}
+
+/* What 2P has been following becomes theirs, so that 1P's own can change. */
+void select_opts_part(SelectOpts *o)
+{
+    if (o->p2.order < 0)      o->p2.order = o->order;
+    if (o->p2.note_style < 0) o->p2.note_style = o->note_style;
+    if (o->p2.fader < 0)      o->p2.fader = o->fader;
+    if (o->p2.panel < 0)      o->p2.panel = o->panel;
+    if (o->p2_bga < 0) {
+        o->p2_bga = o->bga;
+        o->p2.black = o->bga > 0;
+    }
+    if (g_mix_style2 < 0)
+        g_mix_style2 = g_mix_style;
+}
+
+static void own_skin(SelectState *st, int side, int n, int frames)
+{
+    if (n <= 0)
+        return;
+    if (g_mix_style2 < 0)
+        g_mix_style2 = g_mix_style;
+    if (side) {
+        g_mix_style2 = (g_mix_style2 + 1) % n;
+        st->stylepanel2_at = frames;
+    } else {
+        g_mix_style = (g_mix_style + 1) % n;
+        st->stylepanel_at = frames;
+    }
+}
+
+/* 2P's panel is the port's own and has the keys pages' layout in every mode. */
+static void own_step(SelectState *st, ez2_mode mode, int side, int page, int fx)
+{
+    ez2_optrow row = side ? ez2_select_fx_row(mode == EZ2_MODE_RUBY && fx == 4
+                                              ? EZ2_MODE_RUBY : EZ2_MODE_5KEY, page, fx)
+                          : ez2_select_fx_row(mode, page, fx);
+    int *mine = side ? p2_field(st, row) : select_opt_counter(st, row);
+
+    if (!mine)
+        return;
+    if (p2_field(st, row))
+        p2_set(st, row, p2_value(st, row));     /* no longer 1P's */
+    *mine = ez2_select_opt_next(mode, row, *mine);
+    if (side)
+        p2_set(st, row, *mine);
+}
+
+/* KEY3 pages the layer as FX1 does, KEY2, KEY4 and KEY5 are FX2, FX3 and FX4, the
+ * pedal is the panel skin, KEY1 shuts it. What they use up is taken from `ev`. */
+int select_own_keys(SelectState *st, const char *mode_name, EzInputEvent *ev, int nev,
+                    int held[EZ2_PLAYERS], int may_open, int frames)
+{
+    ez2_mode mode = ez2_mode_from_name(mode_name);
+    const int last = mode == EZ2_MODE_RUBY ? 1 : 2;
+    int i, what = 0;
+
+    if (!g_p2_join || mode == EZ2_MODE_CV2 || mode == EZ2_MODE_CATCH)
+        return 0;
+    for (i = 0; i < nev; i++) {
+        int ch = ev[i].channel, side, key, page;
+
+        if (ch == EZ_IN_START || ch == EZ_IN_P2_START) {
+            held[ch == EZ_IN_P2_START] = ev[i].down;
+            continue;
+        }
+        if (!ev[i].down)
+            continue;
+        if (ch >= EZ_IN_KEY1 && ch <= EZ_IN_KEY5) {
+            side = 0;
+            key = ch - EZ_IN_KEY1 + 1;
+        } else if (ch >= EZ_IN_P2_KEY1 && ch <= EZ_IN_P2_KEY5) {
+            side = 1;
+            key = ch - EZ_IN_P2_KEY1 + 1;
+        } else if (ch == EZ_IN_PEDAL || ch == EZ_IN_P2_PEDAL) {
+            side = ch == EZ_IN_P2_PEDAL;
+            key = 0;
+        } else {
+            continue;
+        }
+        page = side ? st->p2_opt_page : st->p1_own ? st->opt_page : 0;
+        if (page < 1 && !(key == 3 && held[side] && may_open))
+            continue;                   /* not a panel key: the screen's */
+        if (key == 3 || key == 1) {
+            page = key == 1 || page >= last ? 0 : page + 1;
+            if (side) {
+                st->p2_opt_page = page;
+                if (page)
+                    st->opt_page = 0;   /* only one fits */
+            } else {
+                st->p1_own = 1;
+                st->opt_page = page;
+                if (page)
+                    st->p2_opt_page = 0;
+            }
+            what |= SELECT_OWN_TAB;
+        } else if (key == 0) {
+            own_skin(st, side, ez2_mode_style_count(mode), frames);
+            what |= SELECT_OWN_SKIN;
+        } else {
+            own_step(st, mode, side, page, key == 5 ? 4 : key == 4 ? 3 : 2);
+            what |= SELECT_OWN_STEP;
+        }
+        ev[i].down = 0;
+    }
+    return what;
 }
 
 /* The effector row's lamps say what the options are: what each key's counter
@@ -1365,6 +1543,7 @@ void cv2_fx_press(SelectState *st, int which, int kind, const char *name)
     switch (which) {
     case 0:                                  /* FX1 - reverse */
         st->cv2_r = (st->cv2_r + 1) % 2;
+        p2_follow(st, EZ2_OPTROW_ORDER);     /* the row is both sides' */
         break;
     case 1:                                  /* FX2 - the speed dial */
         st->cv2_speed++;
@@ -1382,11 +1561,14 @@ void cv2_fx_press(SelectState *st, int which, int kind, const char *name)
         } else if (st->cv2_speed >= 0x15) {
             st->cv2_speed = 0;
         }
+        if (g_p2_join)
+            st->opts[1].speed_index = -1;
         break;
     case 2:                                  /* FX3 - the note skin */
         if (kind == 8)                       /* `if (g_selectedKey != 8)` */
             break;
         st->cv2_note = (st->cv2_note + 1) % 2;
+        p2_follow(st, EZ2_OPTROW_SKIN);
         break;
     default:                                 /* FX4 - the BP readout */
         st->cv2_bp = (st->cv2_bp + 1) % 2;
@@ -2158,10 +2340,28 @@ void select_opts_load(SelectState *st, const char *root, const char *mode_name)
                               : SR("system\\SongSelect\\Effector\\EffectPanel.str"),
                             op, sizeof op))
             st->optpanel2 = screen_clip_load(g_spec, op);
+        if (g_p2_join && ez2_mode_from_name(mode_name) != EZ2_MODE_CATCH) {
+            /* A player's own layer goes by their keys and not by the effector
+             * row, and its plate says so (text/manifest.ini). */
+            const char *plate = ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY
+                                    ? SR("system\\SongSelect\\Effector\\p_EffectPop_ruby.bmp")
+                                    : SR("system\\SongSelect\\Effector\\p_effectpop.bmp");
+            char own[300];
+
+            snprintf(own, sizeof own, "%s#p1", plate);
+            st->opt_plate = ezTextureLoad(own);
+            snprintf(own, sizeof own, "%s#p2", plate);
+            ez2_bga_clip_set_texture(st->optpanel2, 2, 0, own);
+        }
+        st->opt_plate_own = 0;
         if (ez2_vfs_resolve(root,
                             SR("system\\SongSelect\\StyleSelect\\STYLE_SELECT.str"),
                             op, sizeof op))
             st->stylepanel = screen_clip_load(g_spec, op);
+        if (g_p2_join && st->stylepanel)
+            st->stylepanel2 = screen_clip_load(g_spec, op);
+        st->stylepanel2_at = 0;
+        st->stylepanel2_style = -1;
         /* NOT ITS TWIN. The ctor also attaches STYLE_SELECT_nend.str
            to m_c07c4 with the loop flag SET, and the port used to draw
            that one as the steady-state holder under the flash. The
@@ -2175,24 +2375,23 @@ void select_opts_load(SelectState *st, const char *root, const char *mode_name)
     }
 }
 
+static void layer_slide(int page, float *slide)
+{
+    *slide += page >= 1 ? 50.0f : -50.0f;
+    *slide = *slide >= 511.0f ? 511.0f : *slide <= 0.0f ? 0.0f : *slide;
+}
+
 void select_opts_slide(SelectState *st)
 {
     /* THE OPTION PANEL'S SLIDE - update2 @0x446540's own step: +-50 a
      * frame toward 511 while the layer is up and toward 0 while it is
      * down, clamped at both ends. Nothing eases it; the game moves it
      * in flat 50-pixel jumps, which is ten frames end to end. */
-    if (st->opt_page >= 1) {
-        st->opt_slide += 50.0f;
-        if (st->opt_slide >= 511.0f)
-            st->opt_slide = 511.0f;
-    } else {
-        st->opt_slide -= 50.0f;
-        if (st->opt_slide <= 0.0f)
-            st->opt_slide = 0.0f;
-    }
+    layer_slide(st->opt_page, &st->opt_slide);
+    layer_slide(st->p2_opt_page, &st->p2_opt_slide);
 }
 
-/* 1P's panel, `dx` from its authored place. */
+/* The layer of 1P's counters, shared or 1P's own, `dx` from its authored place. */
 void select_opts_panel_draw(SelectState *st, const char *mode_name, float dx, int frames)
 {
     if (st->optpanel && (st->opt_slide > 0.0f ||
@@ -2211,28 +2410,21 @@ void select_opts_panel_draw(SelectState *st, const char *mode_name, float dx, in
 }
 
 /* The panel-skin preview beside it. */
-void select_opts_style_draw(SelectState *st, const char *mode_name, float dx, int frames)
+static void style_draw(ez2_bga_clip *clip, int *named, int at, int shown,
+                       const char *mode_name, float dx, int frames)
 {
-    if (st->stylepanel && (st->opt_slide > 0.0f ||
-                           (frames > 9 &&
-                            ez2_mode_from_name(mode_name) != EZ2_MODE_CV2)) &&
-        ez2_bga_clip_frames(st->stylepanel) > 0) {
+    if (clip && ez2_bga_clip_frames(clip) > 0) {
         /* Its row 2 is the style's own name plate - the ctor seeds it
          * `setCell(2, 0, f_c04b8[g_37dcf1c * 2])` over
          * StyleSelect\STYLE_<mode><n>.bmp, numbered from 1. */
-        /* EZ2CATCH's plate is f_c0498[g_37dced0] - its BGA counter
-         * (0x4470df), STYLE_EZ2CATCH1..3. */
-        int shown = ez2_mode_from_name(mode_name) == EZ2_MODE_CATCH
-                  ? st->opt_bga : g_mix_style;
-
-        if (st->stylepanel_style != shown) {
+        if (*named != shown) {
             char sp[256];
 
             snprintf(sp, sizeof sp,
                      SR("system\\SongSelect\\StyleSelect\\STYLE_%s%d.bmp"),
                      mode_name, shown + 1);
-            ez2_bga_clip_set_texture(st->stylepanel, 2, 0, sp);
-            st->stylepanel_style = shown;
+            ez2_bga_clip_set_texture(clip, 2, 0, sp);
+            *named = shown;
         }
         /* IT PLAYS ONCE, THEN CYCLES FROM TICK 16. The ctor attaches it
          * with the loop flag CLEAR (`m_c05a8.attach(res, 0)`), so on its
@@ -2248,14 +2440,201 @@ void select_opts_style_draw(SelectState *st, const char *mode_name, float dx, in
          * (see the load site). The origin is the per-frame (833 - slide,
          * 317); the ctor's (322, 316) is overwritten before the first
          * tick. */
-        int n = ez2_bga_clip_frames(st->stylepanel);
-        int sf = frames - st->stylepanel_at;
+        int n = ez2_bga_clip_frames(clip);
+        int sf = frames - at;
 
         if (sf >= n)
             sf = n > 16 ? 16 + (sf - n) % (n - 16) : n - 1;
         if (sf >= 0)
-            ez2_bga_clip_draw_at(st->stylepanel, sf,
+            ez2_bga_clip_draw_at(clip, sf,
                                  dx + STYLE_PREVIEW_LEAD, 317.0f);
+    }
+}
+
+void select_opts_style_draw(SelectState *st, const char *mode_name, float dx, int frames)
+{
+    ez2_mode mode = ez2_mode_from_name(mode_name);
+
+    /* EZ2CATCH's plate is f_c0498[g_37dced0] - its BGA counter (0x4470df),
+     * STYLE_EZ2CATCH1..3. */
+    if (st->opt_slide > 0.0f || (frames > 9 && mode != EZ2_MODE_CV2))
+        style_draw(st->stylepanel, &st->stylepanel_style, st->stylepanel_at,
+                   mode == EZ2_MODE_CATCH ? st->opt_bga : g_mix_style, mode_name, dx, frames);
+}
+
+/* WHOSE THE LAYER IS. The art says nothing of it, and with two seated there are
+ * three: a line of the port's own above it. */
+#define TAG_W  160
+#define TAG_H  20
+#define TAG_UP 4
+
+static void tag_draw(SelectState *st, int whose, float dx)
+{
+    static const char *const kText[3] = { "PLAYER 1", "PLAYER 2", "BOTH PLAYERS" };
+    int src, dst;
+
+    if (!st->opt_tag_tried) {
+        static unsigned char rgb[TAG_W * TAG_UP * TAG_H * TAG_UP * 3];
+        static unsigned char rgba[TAG_W * TAG_UP * TAG_H * TAG_UP * 4];
+        const int w = TAG_W * TAG_UP, h = TAG_H * TAG_UP;
+        char font[1024];
+        int k, i;
+
+        st->opt_tag_tried = 1;
+        for (k = 0; k < 3 && ez2_ttf_find(font, sizeof font); k++) {
+            memset(rgb, 0, sizeof rgb);
+            if (!ez2_ttf_render_box(font, kText[k], rgb, w, h, 0, 15 * TAG_UP,
+                                    11.0f * TAG_UP, 2, w))
+                continue;
+            for (i = 0; i < w * h; i++) {
+                rgba[i * 4 + 0] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 0xff;
+                rgba[i * 4 + 3] = rgb[i * 3];
+            }
+            st->opt_tag[k] = ezTextureFromPixels(rgba, w, h);
+        }
+    }
+    if (!st->opt_tag[whose])
+        return;
+    ezGetBlend(&src, &dst);
+    ezSetCombiner(0);
+    ezSetBlend(5, 6);
+    ezBindTexture(0, st->opt_tag[whose]);
+    ezDrawTex(st->opt_tag[whose], OPT_TAG_X + dx, OPT_TAG_Y, TAG_W, TAG_H, 0xffffffff);
+    ezBindTexture(0, 0);
+    ezSetBlend(src, dst);
+}
+
+/* THE HELP LINE TAKES TURNS. The game's own (E2 E3, or the course select's
+ * notice) holds, then the one for START + KEY3 comes in from the right behind
+ * it and holds, and round again. The first is taken out of the layout, whose
+ * rows have it standing still. With one player there is no such shortcut and
+ * the layout keeps its line. */
+#define HINT_HOLD 180
+
+static void hint_load(SelectState *st, int course)
+{
+    static const unsigned char none[4] = { 0, 0, 0, 0 };
+    static const char own[] = "system/SongSelect/VF/port_ownoptions.abm";
+    static const char kCat[] = "system/SongSelect/VF/ot_categoryexpl.abm";
+    st->hint_tried = -1;
+    if (course) {
+        if (!ez2_textspec_has("system/SongSelect/TT_course_notice1_own.abm"))
+            return;
+        st->hint[0] = ezTextureLoad("system\\SongSelect\\TT_course_notice1.bmp");
+        st->hint[2] = ezTextureLoad("system\\SongSelect\\TT_course_notice1.bmp#own");
+        /* the band is 188 of the tile's 256, and the next begins where it ends */
+        st->hint_w[0] = st->hint_w[1] = 188.0f;
+    } else {
+        if (!ez2_textspec_has(own))
+            return;
+        st->hint[0] = ezTextureLoad(kCat);
+        st->hint[1] = ezTextureLoad("system/SongSelect/VF/ot_categoryexpl_m.abm");
+        st->hint[2] = ezTextureLoad(own);
+        st->hint[3] = ezTextureLoad("system/SongSelect/VF/port_ownoptions_m.abm");
+        /* both begin at column 52 */
+        st->hint_w[0] = (float)(ez2_textspec_has(kCat) ? ez2_textspec_ink_end(kCat) - 52 : 153) + 36.0f;
+        st->hint_w[1] = (float)(ez2_textspec_ink_end(own) - 52) + 36.0f;
+    }
+    st->hint_none = ezTextureFromPixels(none, 1, 1);
+    if (!st->hint[0] || !st->hint[2] || !st->hint_none)
+        return;
+    st->hint_tried = 1;
+}
+
+void select_opts_hint_draw(SelectState *st, ez2_bga_clip *layout, const char *mode_name,
+                           int course, int frames)
+{
+    const SelWide sw = select_wide(mode_name);
+    const ez2_mode mode = ez2_mode_from_name(mode_name);
+    /* the tile's corner, the window it is seen through, and where on the canvas */
+    const float x = course ? 23.0f : 412.0f, y = course ? 74.0f : 70.0f;
+    int wx = course ? 56 : 460, ww = course ? 188 : 180, cw = 640, ch = 480, src, dst, k;
+    float off, dx;
+
+    if (!g_p2_join || mode == EZ2_MODE_CV2 || mode == EZ2_MODE_CATCH || !layout)
+        return;
+    if (!st->hint_tried)
+        hint_load(st, course);
+    if (st->hint_tried < 0)
+        return;
+    if (!st->hint_off) {                /* its own line out of a layout just opened */
+        st->hint_off = 1;
+        for (k = course ? 5 : 8; k <= (course ? 5 : 9); k++)
+            ez2_bga_clip_set_texture_ref(layout, k, 0, st->hint_none);
+    }
+    ezGetCanvas(&cw, &ch);
+    if (!course && sw.on) {             /* as draw_layout_wide has it */
+        dx = (float)(cw - 640) - 30.0f;
+        ww += 30;
+    } else {
+        dx = (float)(cw - 640) / 2.0f;
+    }
+    {
+        const int a = (int)st->hint_w[0], b = (int)st->hint_w[1];
+        int t = frames % (a + b + 2 * HINT_HOLD);
+
+        off = (float)(t < HINT_HOLD ? 0 : t < HINT_HOLD + a ? t - HINT_HOLD
+                    : t < 2 * HINT_HOLD + a ? a : t - 2 * HINT_HOLD);
+    }
+    ezGetBlend(&src, &dst);
+    ezSetCombiner(0);
+    ezPushPlace(1.0f, dx, 0.0f);
+    ezSetClipRect(wx + (int)dx, (int)y, ww, course ? 64 : 32);
+    for (k = 0; k < 3; k++) {           /* the first again behind the second */
+        const int i = k & 1;
+        const float at = x - off + (k > 0 ? st->hint_w[0] : 0.0f) + (k > 1 ? st->hint_w[1] : 0.0f);
+
+        if (i && !course) {             /* the shade the game's own has behind it */
+            ezSetBlend(5, 6);
+            ezFillRect((int)at + 47, (int)y + 5, (int)st->hint_w[1] - 36 + 8, 20, 0xb0000000);
+        }
+        if (st->hint[i * 2 + 1]) {
+            ezSetBlend(9, 6);
+            draw_texture(st->hint[i * 2 + 1], at, y, 0.0f, 0.0f, 0xffffffff);
+        }
+        ezSetBlend(2, 2);
+        draw_texture(st->hint[i * 2], at, y, 0.0f, 0.0f, 0xffffffff);
+    }
+    ezClearClip();
+    ezPopAnchor();
+    ezSetBlend(src, dst);
+}
+
+void select_opts_layers_draw(SelectState *st, const char *mode_name, int frames)
+{
+    const SelWide sw = select_wide(mode_name);
+    const int own = st->p1_own != 0;
+    /* The shared layer is where the original has it. 1P's own comes in from
+     * 1P's edge, and its preview with it, at the lead it has there. */
+    float dx = st->p1_own ? -OPTPANEL_X - (511.0f - st->opt_slide) : 511.0f - st->opt_slide;
+
+    if (own != st->opt_plate_own && st->optpanel && st->opt_plate) {
+        EzTexture *was = ez2_bga_clip_swap_texture(st->optpanel, 2, 0, st->opt_plate);
+
+        if (was != st->opt_plate) {     /* it had one to give: it is drawn from the start */
+            st->opt_plate = was;
+            st->opt_plate_own = own;
+        }
+    }
+    wide_push(&sw, st->p1_own ? EZ_ANCHOR_LEFT : EZ_ANCHOR_RIGHT);
+    select_opts_panel_draw(st, mode_name, dx, frames);
+    select_opts_style_draw(st, mode_name, dx, frames);
+    if (g_p2_join && st->opt_slide > 0.0f)
+        tag_draw(st, st->p1_own ? 0 : 2, dx);
+    wide_pop(&sw);
+    if (st->optpanel2 && st->p2_opt_slide > 0.0f) {
+        int vals[EZ2_OPTROW_COUNT] = { 0 }, r;
+
+        for (r = EZ2_OPTROW_ORDER; r <= EZ2_OPTROW_BGA; r++)
+            vals[r] = p2_value(st, (ez2_optrow)r);
+        dx = 511.0f - st->p2_opt_slide;
+        wide_push(&sw, EZ_ANCHOR_RIGHT);
+        optpanel_draw(st->optpanel2, &st->optpanel2_key, EZ2_MODE_5KEY,
+                      st->p2_opt_page, vals, dx, frames);
+        style_draw(st->stylepanel2, &st->stylepanel2_style, st->stylepanel2_at,
+                   mix_style(1), mode_name, dx, frames);
+        tag_draw(st, 1, dx);
+        wide_pop(&sw);
     }
 }
 
@@ -2270,7 +2649,6 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                         ez2_bga_clip *layout, int phase, const char *root,
                         int frames)
 {
-    float p1_opt_dx;   /* 1P's whole option layer, panel and preview */
     const SelWide sw = select_wide(mode_name);
     char line[128];
     int native = layout != 0;
@@ -2508,20 +2886,6 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
         }
 
         select_opts_slide(st);
-        /* 2P's layer eases exactly as 1P's does above - the same 50 a frame
-         * to the same 511. */
-        if (st->p2_opt_page >= 1) {
-            st->p2_opt_slide += 50.0f;
-            if (st->p2_opt_slide >= 511.0f)
-                {
-            const char *sl = getenv("EZ2_PANEL_SLIDE");
-            st->p2_opt_slide = sl ? (float)atof(sl) : 511.0f;
-        }
-        } else {
-            st->p2_opt_slide -= 50.0f;
-            if (st->p2_opt_slide <= 0.0f)
-                st->p2_opt_slide = 0.0f;
-        }
         if (!st->optpanel_tried) {
             select_opts_load(st, root, mode_name);
             st->rank_on = sw.on;    /* the wide page has room for it */
@@ -2743,6 +3107,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
         }
         if (layout && ez2_bga_clip_frames(layout) > 0)
             draw_layout_wide(layout, frames % ez2_bga_clip_period(layout), &sw);
+        select_opts_hint_draw(st, layout, mode_name, 0, frames);
         wide_push(&sw, EZ_ANCHOR_LEFT);
 
         /* THE CATEGORY STRIP GOES OVER THE LAYOUT, not under it. update
@@ -3078,55 +3443,15 @@ no_list:
      * two, so after the first frame there nothing was ever re-set again
      * and every button but page one's FX2 changed a counter that no cell
      * read. The key is the whole row set. */
-    /* 1P's panel is the ORIGINAL's, at the original's place - until a second
-     * player exists, at which point the two need different edges and 1P's
-     * takes the left. One player sees the reconstruction untouched; that is
-     * the same rule the split scroll follows.
-     *
-     * THE STYLE PREVIEW MOVES WITH IT. STYLE_SELECT.str is part of this
-     * layer - it is gated on the same `opt_slide` - but it is positioned
-     * independently, at 833 - slide against the panel's 511 - slide. Shifting
-     * only the panel left me a panel on the left with its skin preview still
-     * over on the right, which is what `p1_opt_dx` now prevents: one offset,
-     * computed once, and the preview keeps its authored 322 px lead. */
-    p1_opt_dx = st->p2_joined
-                  ? -OPTPANEL_X - (511.0f - st->opt_slide)
-                  :               (511.0f - st->opt_slide);
     /* AND IT IS DRAWN WHILE IT IS CLOSED, PARKED OFF THE RIGHT EDGE. The
      * original does not stop drawing the layer when it slides away - it
      * draws it at slide 0, which is 511 px right of its authored place, so
      * `p_effectpop` sits at x 714 and the three option rows at 827..1339,
      * entirely off a 640-wide screen. Measured on play5k_hits: it is there
      * on frames 9..1070 of a select nobody opened the layer on, always at
-     * the same x. The port drew nothing at all there, which is eight of the
-     * ~20 draws a frame it was missing on that screen. Invisible either way;
-     * it is the draw list that was wrong. CV2 has no option layer (its
-     * effector row IS the options) and never loads one. */
-    wide_push(&sw, st->p2_joined ? EZ_ANCHOR_LEFT : EZ_ANCHOR_RIGHT);
-    select_opts_panel_draw(st, mode_name, p1_opt_dx, frames);
-    wide_pop(&sw);
-    /* AND 2P'S, at the authored place - the art is drawn for the right-hand
-     * side, which is 2P's own, so it is 1P's that has to move. */
-    if (st->optpanel2 && st->p2_opt_slide > 0.0f)
-    {
-        /* 2P's panel is the port's own and keeps the keys pages' layout
-         * in every mode - its keys step these five (see p2_opt_page). */
-        int vals[EZ2_OPTROW_COUNT] = { 0 };
-
-        vals[EZ2_OPTROW_ORDER] = st->p2_order;
-        vals[EZ2_OPTROW_SKIN]  = st->p2_a4;
-        vals[EZ2_OPTROW_FADER] = st->p2_c8;
-        vals[EZ2_OPTROW_PANEL] = st->p2_ee4;
-        vals[EZ2_OPTROW_BGA]   = st->p2_bga;
-        wide_push(&sw, EZ_ANCHOR_RIGHT);
-        optpanel_draw(st->optpanel2, &st->optpanel2_key, EZ2_MODE_5KEY,
-                      st->p2_opt_page, vals, 511.0f - st->p2_opt_slide,
-                      frames);
-        wide_pop(&sw);
-    }
-    wide_push(&sw, st->p2_joined ? EZ_ANCHOR_LEFT : EZ_ANCHOR_RIGHT);
-    select_opts_style_draw(st, mode_name, p1_opt_dx, frames);
-    wide_pop(&sw);
+     * the same x. CV2 has no option layer (its effector row IS the options)
+     * and never loads one. */
+    select_opts_layers_draw(st, mode_name, frames);
 
     /* NO "SELECT DIFFICULTY" CAPTION. The game has no such text: what
      * appears on the selection is drawLevels' PANEL (draw_level_panel
@@ -3737,20 +4062,14 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
     ez2_bga_clip *outro = 0;
     EzSound *snd_outro = 0;
     int outro_frame = 0;
-    int p2_start_held = 0;   /* for 2P's START + KEY3 panel gesture */
+    int own_held[EZ2_PLAYERS] = { 0, 0 };   /* each side's START + KEY3, their own layer */
     /* Closed on entry. play_chart clears the same struct on ITS entry, so
      * neither screen can inherit the other's panel. */
     if (getenv("EZ2_PANEL_DEMO")) {          /* see play_chart's hook */
         st->p2_opt_page = 1;
         st->p2_opt_slide = 511.0f;
-        st->p2_a4 = 2;                       /* a visibly different note skin */
-        st->p2_order = 7;                    /* MIRROR, so the cell differs */
-        st->p2_joined = 1;
-        /* The hook is "as if 2P had stepped these", so it records the CHOICE
-         * as the panel keys do - otherwise a demo run draws 2P's values and
-         * tells the stage they chose nothing. */
-        st->opts[1].note_style = st->p2_a4 % 12;
-        st->opts[1].order      = st->p2_order;
+        st->opts[1].note_style = 2;          /* a visibly different note skin */
+        st->opts[1].order      = 7;          /* MIRROR, so the cell differs */
         if (getenv("EZ2_PANEL_BOTH")) {      /* both, to SEE why only one */
             st->opt_page = 1;
             st->opt_slide = 511.0f;
@@ -3762,6 +4081,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             st->p2_opt_slide = 0.0f;
             st->opt_page = 1;
             st->opt_slide = 511.0f;
+            st->p1_own = 1;
             st->order = 7;
             st->opt_a4 = 2;
         }
@@ -3871,6 +4191,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                                 : SR("system\\SongSelect\\VF\\songselect_layout.str"),
                             vp, sizeof vp))
             layout = screen_clip_load(g_spec, vp);
+        st->hint_off = 0;
 
         /* The move and confirm sounds the ctor loads (@0x435390): select2
          * for the keys modes, select for the radio modes 6..9, decide for
@@ -4346,12 +4667,12 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         }
         if (layout && !skinned) {
             wide_push(&page, EZ_ANCHOR_LEFT);
-            if (!cards_seat_draw(cv2m) && seat_p1 && ez2_bga_clip_frames(seat_p1) > 0)
+            if (!cards_seat_draw(0, cv2m) && seat_p1 && ez2_bga_clip_frames(seat_p1) > 0)
                 ez2_bga_clip_draw(seat_p1, frames % ez2_bga_clip_period(seat_p1));
             wide_pop(&page);
             wide_push(&page, EZ_ANCHOR_RIGHT);
             if (g_p2_join) {
-                if (seat_p2 && ez2_bga_clip_frames(seat_p2) > 0)
+                if (!cards_seat_draw(1, cv2m) && seat_p2 && ez2_bga_clip_frames(seat_p2) > 0)
                     ez2_bga_clip_draw(seat_p2, frames % ez2_bga_clip_period(seat_p2));
             } else if (wait_p2 && ez2_bga_clip_frames(wait_p2) > 0) {
                 ez2_bga_clip_draw(wait_p2, frames % ez2_bga_clip_period(wait_p2));
@@ -4449,92 +4770,26 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             }
         }
 
-        /* 2P'S OWN OPTION PANEL, taken before anything else looks at the
-         * events - while it is open, 2P's bank belongs to it.
+        /* EACH PLAYER'S OWN OPTION LAYER, taken before anything else looks at
+         * the events - while one is open, its player's bank belongs to it.
          *
-         * The layer above this one is 1P's, and it is the ORIGINAL's: FX1
-         * toggles it, FX2/FX3/FX4 step the counters. The cabinet has one
-         * effector row and it is on 1P's side, so that layer cannot be 2P's -
-         * which is why this exists rather than 2P sharing it. Same
-         * START + KEY3 as the in-play panel, on 2P's own bank, so the gesture
-         * is learned once. ONLY FOR A SEATED 2P (the owner, 2026-10-01): an
-         * empty side has no options to set, and its keys stay its own. */
-        for (i = 0; g_p2_join && i < nev; i++) {
-            int ch = ev[i].channel;
+         * The layer FX1 opens is the ORIGINAL's, one for the cabinet: what it
+         * steps is for both sides. ONLY WITH TWO SEATED (the owner,
+         * 2026-10-01): an empty side has no options to set, and a lone player
+         * has the effector row. A KEY3 without START is a white key, which
+         * picks the song from either bank (update2 @0x446540's
+         * `confirm_p2:`). */
+        {
+            int what = select_own_keys(st, mode_name, ev, nev, own_held,
+                                       phase == 0 && !picked, frames);
+            EzSound *v = what & SELECT_OWN_SKIN ? snd_skin
+                       : what & SELECT_OWN_STEP ? snd_effsnd
+                       : what & SELECT_OWN_TAB  ? snd_efftab : 0;
 
-            if (ch == EZ_IN_P2_START) {
-                p2_start_held = ev[i].down;
-                continue;
+            if (v) {
+                ezSoundStop(v);
+                ezSoundPlay(v, 0);
             }
-            if (!ev[i].down)
-                continue;
-            /* KEY3 IS 2P'S FX1: it toggles the layer and pages it, which is
-             * exactly what FX1 does for 1P (update2 @0x446540 pages
-             * g_37dced4 and closes at the last page). Same behaviour, 2P's
-             * own bank, because the cabinet's one effector row is 1P's. */
-            if (ch == EZ_IN_P2_KEY3) {
-                if (p2_start_held || st->p2_opt_page > 0) {
-                    int last = (ez2_mode_from_name(mode_name)
-                                  == EZ2_MODE_RUBY) ? 1 : 2;
-
-                    st->p2_opt_page = (st->p2_opt_page >= last)
-                                        ? 0 : st->p2_opt_page + 1;
-                    /* The panel is 363 of 640 px wide; two will not fit, so
-                     * opening one closes the other. */
-                    if (st->p2_opt_page > 0)
-                        st->opt_page = 0;
-                    st->p2_joined = 1;
-                    ev[i].down = 0;      /* consumed by the panel */
-                }
-                /* AND OTHERWISE IT IS A WHITE KEY. update2 @0x446540 falls
-                 * from `confirm:` into `confirm_p2:` when findListA(1), so
-                 * 2P's keys 1/3/5 pick the song like 1P's. Zeroing this
-                 * unconditionally swallowed the middle one of the three. */
-                continue;
-            }
-            if (st->p2_opt_page < 1)
-                continue;                /* the layer is down */
-            /* WITH THE LAYER UP, 2P's keys 2 and 4 are 1P's FX2 and FX3 -
-             * the same two counters per page (input5KeyMix @0x43ff00: the
-             * default arm steps g_37dcecc and g_37dcea4, `case 1:` steps
-             * g_37dcec8 and g_37dcee4). */
-            /* AND EACH ONE WRITES ITS OWN OPTION, not the whole set.
-             * `p2_*` are the panel's COUNTERS - what it draws - and
-             * `opts[1]` is what the stage is told; stepping the note skin
-             * must not also record "2P chose no arrangement", because an
-             * option 2P never touched has to keep saying FOLLOW 1P
-             * (ez2/playeropts.h). `order` travels now either way: it used to
-             * be stepped, drawn, and then dropped on the way to the stage. */
-            if (ch == EZ_IN_P2_KEY2) {
-                if (st->p2_opt_page == 1) {
-                    st->p2_order = (int)ez2_order_option_next(
-                        ez2_mode_from_name(mode_name),
-                        (ez2_order_option)st->p2_order);
-                    st->opts[1].order = st->p2_order;
-                } else {
-                    st->p2_c8 = (st->p2_c8 + 1) % 4;
-                    st->opts[1].fader = st->p2_c8;
-                }
-            } else if (ch == EZ_IN_P2_KEY4) {
-                if (st->p2_opt_page == 1) {
-                    st->p2_a4 = (st->p2_a4 + 1) % 12;
-                    st->opts[1].note_style = st->p2_a4 % 12;
-                } else {
-                    st->p2_ee4 = (st->p2_ee4 + 1) % 4;
-                    st->opts[1].panel = st->p2_ee4;
-                }
-            } else if (ch == EZ_IN_P2_KEY5) {
-                /* 2P's FX4: the BGA counter on the last page, as 1P's is. */
-                if (st->p2_opt_page == 2 ||
-                    ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY)
-                {
-                    st->p2_bga = (st->p2_bga + 1) % 3;
-                    st->opts[1].black = st->p2_bga > 0;
-                }
-            } else {
-                continue;                /* not a panel key; leave it alone */
-            }
-            ev[i].down = 0;              /* 2P's keys are the panel's */
         }
 
         /* AND THE REST OF 2P'S BANK IS 1P'S, now that 2P's own panel has
@@ -4818,6 +5073,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
 
                     if (n > 0 && nv >= 0 && nv < n && nv != g_mix_style) {
                         g_mix_style = nv;
+                        g_mix_style2 = -1;       /* both sides' */
                         st->stylepanel_at = frames;
                         if (snd_skin) {
                             ezSoundStop(snd_skin);
@@ -4862,10 +5118,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     int last = (ez2_mode_from_name(mode_name) == EZ2_MODE_RUBY)
                                  ? 1 : 2;
 
-                    st->opt_page = (st->opt_page >= last) ? 0
-                                                          : st->opt_page + 1;
-                    if (st->opt_page > 0)
-                        st->p2_opt_page = 0;   /* only one fits; see above */
+                    select_opts_fx1(st, last);
                 }
                 if (snd_efftab) {
                     ezSoundStop(snd_efftab);
@@ -5020,6 +5273,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
 
                     if (n > 0)
                         g_mix_style = (g_mix_style + 1) % n;
+                    g_mix_style2 = -1;            /* both sides' */
                     st->stylepanel_at = frames;   /* the chart restarts */
                 }
                 if (snd_skin) {

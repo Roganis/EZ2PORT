@@ -169,6 +169,10 @@ int ez2_bga_clip_period(const ez2_bga_clip *c);
 struct EzTexture;
 int  ez2_bga_clip_set_texture_ref(ez2_bga_clip *c, int layer, int slot,
                                   struct EzTexture *t);
+/* Exchanges a texture the clip owns for `t`, which it owns from here on, and
+ * returns the one it had, now the caller's. `t` itself when it cannot. */
+struct EzTexture *ez2_bga_clip_swap_texture(ez2_bga_clip *c, int layer, int slot,
+                                            struct EzTexture *t);
 int  ez2_bga_clip_set_texture(ez2_bga_clip *c, int layer, int slot,
                               const char *image_path);
 void ez2_bga_clip_draw(ez2_bga_clip *c, int frame);

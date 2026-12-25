@@ -54,7 +54,7 @@
  *
  * Two may run: the operator's `--plugin`, and the card reader's program
  * (CardReader in settings.ini). Each hears everything and may answer. */
-#define PROGRAMS 2
+#define PROGRAMS EZ_PLUGINS
 typedef struct Program {
     SDL_Process  *proc;
     SDL_IOStream *in, *out;
@@ -219,14 +219,31 @@ static int read_from(Program *p, char *line, size_t cap)
     return 0;
 }
 
-int ezPluginRead(char *line, int cap)
+void ezPluginSendTo(int which, const char *line)
+{
+    size_t n = line ? SDL_strlen(line) : 0;
+
+    if (n && which >= 0 && which < PROGRAMS)
+        send_to(&g_prog[which], line, n);
+}
+
+int ezPluginReadFrom(int *which, char *line, int cap)
 {
     int i;
 
     for (i = 0; i < PROGRAMS; i++)
-        if (cap > 0 && read_from(&g_prog[i], line, (size_t)cap))
+        if (cap > 0 && read_from(&g_prog[i], line, (size_t)cap)) {
+            *which = i;
             return 1;
+        }
     return 0;
+}
+
+int ezPluginRead(char *line, int cap)
+{
+    int which;
+
+    return ezPluginReadFrom(&which, line, cap);
 }
 
 int ezPluginRunning(void)

@@ -196,6 +196,8 @@ typedef char ez2_channel_enums_agree[
  * the DIFFERENCE rather than as an absolute so the two move together whatever
  * offset the panel is given. */
 #define STYLE_PREVIEW_LEAD  322.0f
+#define OPT_TAG_X           480.0f      /* the line saying whose layer it is */
+#define OPT_TAG_Y           79.0f
 
 /* ---- what one chart is told, and what it reports back -------------------- */
 
@@ -290,6 +292,7 @@ typedef struct {
     /* 1P's dial as the stage left it, for their card: the percent, and
      * CV2Mix's rung with the one it began on */
     int          speed_pct, rung, rung_first;
+    int          speed_pct2, rung2;         /* and 2P's */
 } PlayResult;
 /* The window cache. Sized for the NAME RAIL, which is the widest reader:
  * m438d30 admits fifteen slots, and on a list under 30 songs those slots
@@ -597,7 +600,7 @@ typedef struct {
      * gets their own set through the panel, opened with the same
      * START + KEY3 on their own bank that opens the in-play one. 1P's path
      * is untouched. */
-    int             p2_joined;      /* 2P has touched their panel */
+    int             p1_own;         /* the layer up is 1P's own, not the shared one */
     /* THE TWO SETS THE SCREEN IS FILLING IN. `opts[0]` starts as the command
      * line's and takes 1P's panel choices; `opts[1]` starts UNSET and takes
      * 2P's, so every field 2P never touched still says "follow 1P" when
@@ -612,8 +615,18 @@ typedef struct {
     int             optpanel2_key;
     float           p2_opt_slide;
     int             p2_opt_page;
-    int             p2_order;
-    int             p2_a4, p2_c8, p2_ee4, p2_bga;
+    int             p2_bga;         /* -1 = follows 1P's, as opts[1]'s fields do */
+    ez2_bga_clip   *stylepanel2;    /* their panel-skin preview */
+    int             stylepanel2_at, stylepanel2_style;
+    EzTexture      *opt_plate;      /* 1P's layer has two plates: the one it does not show */
+    int             opt_plate_own;  /* it shows the one with 1P's keys */
+    EzTexture      *hint[4];        /* the two lines that take turns, each with its mask */
+    EzTexture      *hint_none;      /* what the layout has in their place */
+    float           hint_w[2];      /* how far each goes on, its gap included */
+    int             hint_off;       /* this layout's own is out */
+    int             hint_tried;     /* -1: there is none, the layout's own stays */
+    EzTexture      *opt_tag[3];     /* whose layer it is: 1P's, 2P's, both's */
+    int             opt_tag_tried;
 
     int             rank_on;      /* g_1b2eb74 */
     float           rank_slide;   /* f_20c69c, 0 .. 213 */
@@ -769,6 +782,8 @@ extern const char *g_shot_draws;  /* --shot-draws: the draw list beside the shot
 extern int g_shot_skip;
 extern int g_title_probe;
 extern int g_mix_style;
+extern int g_mix_style2;      /* 2P's own panel skin; -1 = 1P's */
+int mix_style(int side);
 /* g_catchOverlay: EZ2CATCH's BLACK option, raised when the select's catch
  * pedal steps the BGA counter to 1 and cleared ONLY by the title - so it
  * stays for the rest of the credit whatever the counter does next
@@ -863,12 +878,28 @@ void cv2_fx_tick(SelectState *st, const ez2_songdb *db);
  * credit's own SelectState (and from the command line into both). */
 typedef struct SelectOpts {
     int order, note_style, auto_assist, fader, panel, bga;
+    ez2_player_opts p2;     /* 2P's own; what is unset follows the above */
+    int p2_bga;
 } SelectOpts;
 
 void select_opts_get(SelectOpts *o, const SelectState *st);
 void select_opts_set(SelectState *st, const SelectOpts *o);
 int *select_opt_counter(SelectState *st, ez2_optrow row);
 int select_opt_press(SelectState *st, ez2_mode mode, int fx);
+/* EACH PLAYER'S OWN. The effector row and what it opens are the cabinet's, and set
+ * both sides; with two seated, START + KEY3 opens a player's own layer on their own
+ * keys, and that sets theirs alone. What came of the tick, for its sounds: */
+enum { SELECT_OWN_TAB = 1, SELECT_OWN_STEP = 2, SELECT_OWN_SKIN = 4 };
+int  select_own_keys(SelectState *st, const char *mode_name, EzInputEvent *ev, int nev,
+                     int held[EZ2_PLAYERS], int may_open, int frames);
+void select_opts_fx1(SelectState *st, int last);    /* the shared layer's page on */
+void select_opts_free2(SelectState *st);
+void select_opts_part(SelectOpts *o);       /* 2P stops following, where they did */
+void select_opts_layers_draw(SelectState *st, const char *mode_name, int frames);
+/* The help line of the song select or the course select, which with two players
+ * also says how each opens their own layer. After the layout, every frame. */
+void select_opts_hint_draw(SelectState *st, ez2_bga_clip *layout, const char *mode_name,
+                           int course, int frames);
 /* cards.c - a player's card (ez2/cardprofile.h): nothing without one. */
 void cards_open(const char *root, int fake);
 void cards_close(void);
@@ -877,7 +908,12 @@ void cards_credit(int on);
 void cards_apply_opts(const char *mode_name, SelectOpts *o);
 void cards_apply(const char *mode_name, SelectState *st);
 void cards_stage(const char *mode_name, SelectState *st, const PlayResult *r);
-int  cards_seat_draw(int cv2);          /* the name for PLAYER 1; 0 = no card */
+int  cards_seat_draw(int player, int cv2);  /* the name for PLAYER 1 or 2; 0 = no card */
+/* In a song, every pass: the speed keys of the readers. `step` gets each player's
+ * percents to add, `pct` is what their dials say now. 1 when there is one. */
+int  cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], int duo, int rungs,
+                     int step[EZ2_PLAYERS]);
+void cards_play_end(void);
 void cards_name(char *name, size_t n);
 void cards_named(const char *name);
 void select_fx_lamps(ez2_mode mode, SelectState *st);

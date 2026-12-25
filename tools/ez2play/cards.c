@@ -7,16 +7,22 @@
  * ez2/cardprofile.h says what is kept and where; ez2reader (tools/ez2reader.c)
  * is the wire to the reader. Here is WHEN:
  *
- *   - lines are read once a frame of a menu (frame_pace), never in a song;
+ *   - lines are read once a frame of a menu (frame_pace). In a song only the
+ *     readers' speed keys count; what else comes then waits for the next menu;
  *   - a card's options are put in place ONCE a credit, on the way into a
  *     select: what the player then changes is theirs, as without a card;
  *   - they are taken back, and the file written, as each stage ends;
  *   - the credit's end signs the card out. So does a minute on the title with
  *     nobody starting.
  *
+ * TWO SIDES. A reader says which side of the cabinet it is on, and its card is
+ * that player's: options, panel skin, speed and name, and nothing of the other
+ * one's. A lone player's card is their own side's, or else the other's, as with
+ * one reader for the cabinet. JUDGEMENT CHANGE and the auto assist are the
+ * stage's and not a side's: player one's card has the say.
+ *
  * With no card nothing here does anything: the credit starts from the game's
- * defaults, as the cabinet's does. One card, player one's: a second reader is
- * for later. Never in faithful mode. */
+ * defaults, as the cabinet's does. Never in faithful mode. */
 #include "ez2play.h"
 
 #include "../../ez2/cardprofile.h"
@@ -25,26 +31,51 @@
 #define TOAST_FRAMES 200
 #define TITLE_WAIT_MS 60000.0
 
-static struct {
-    int           on;                   /* a reader, or the key that stands for one */
-    int           fake;
+typedef struct Side {
     int           in;                   /* somebody is signed in */
-    int           credit;               /* past the title */
     int           opts_done, done;      /* this credit has the options (the
                                          * course select's half first) */
     double        since;
-    const char   *root;
     char          uid[64], path[2048];
     ez2_card      card;
     ez2_card_opts opts;                 /* as the reader has them */
-    EzTexture    *toast;
-    int           toast_w, toast_left;
     EzTexture    *seat;                 /* the name in the seat plate's place */
     char          seat_name[EZ2_RANK_NAME + 1];
     int           seat_cv2;
-    EzSound      *snd;
-    int           snd_tried;
+    float         seat_w;               /* the lettering's, design pixels */
+    int           said;                 /* the dial, as its reader last heard it */
+} Side;
+
+#define WAITING 16
+
+static struct {
+    int         on;                     /* a reader, or the key that stands for one */
+    int         fake;
+    int         credit;                 /* past the title */
+    const char *root;
+    Side        side[EZ2_PLAYERS];
+    int         of[EZ_PLUGINS];         /* a program's side + 1; 0 = never heard */
+    int         told[EZ_PLUGINS];       /* ...and it said so itself */
+    int         playing;
+    double      play_at;                /* the last look, and the last word */
+    double      said_at;
+    int         nwait;                  /* lines that came in a song */
+    struct { int from; char line[1024]; } wait[WAITING];
+    EzTexture  *toast;
+    int         toast_w, toast_left;
+    EzSound    *snd;
+    int         snd_tried;
 } C;
+
+/* The card a player plays on, 0 for none. */
+static Side *player(int p)
+{
+    int own = g_seat ? 1 : 0;
+
+    if (g_p2_join)
+        return C.side[p].in ? &C.side[p] : 0;
+    return p ? 0 : C.side[own].in ? &C.side[own] : C.side[!own].in ? &C.side[!own] : 0;
+}
 
 /* ---- what the player sees ---------------------------------------------------- */
 
@@ -115,6 +146,7 @@ static void toast_draw(void)
 #define SEAT_H    32
 #define SEAT_UP   4
 #define SEAT_PAD  4                     /* room for the outline */
+#define SEAT_X2   623.0f                /* where PLAYER 2 ends */
 #define SEAT_NEAR 3                     /* how far the outline or glow reaches */
 
 static float seat_step(float d, float at)      /* 1 inside `at`, 0 a pixel beyond */
@@ -124,7 +156,7 @@ static float seat_step(float d, float at)      /* 1 inside `at`, 0 a pixel beyon
     return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
 }
 
-static void seat_make(const char *name, int cv2)
+static void seat_make(Side *s, const char *name, int cv2)
 {
     enum { W = SEAT_W * SEAT_UP, H = SEAT_H * SEAT_UP, R = SEAT_NEAR * SEAT_UP };
     static unsigned char rgb[W * H * 3], rgba[W * H * 4];
@@ -132,11 +164,11 @@ static void seat_make(const char *name, int cv2)
     char font[1024];
     int x, y, k;
 
-    if (C.seat)
-        ezTextureFree(C.seat);
-    C.seat = 0;
-    snprintf(C.seat_name, sizeof C.seat_name, "%s", name);
-    C.seat_cv2 = cv2;
+    if (s->seat)
+        ezTextureFree(s->seat);
+    s->seat = 0;
+    snprintf(s->seat_name, sizeof s->seat_name, "%s", name);
+    s->seat_cv2 = cv2;
     memset(rgb, 0, sizeof rgb);
     if (!ez2_ttf_find(font, sizeof font) ||
         !ez2_ttf_render_box(font, name, rgb, W, H, SEAT_PAD * SEAT_UP,
@@ -169,27 +201,37 @@ static void seat_make(const char *name, int cv2)
             p[2] = (unsigned char)(cv2 ? 225.0f + 30.0f * ink : 255.0f * ink);
             p[3] = (unsigned char)(255.0f * (a > ink ? a : ink));
         }
-    C.seat = ezTextureFromPixels(rgba, W, H);
+    for (x = W - 1; x > 0; x--) {       /* the ink's end, for the right-hand one */
+        for (y = 0; y < H && rgb[(y * W + x) * 3] <= 127; y++)
+            ;
+        if (y < H)
+            break;
+    }
+    s->seat_w = (float)(x + 1) / SEAT_UP - SEAT_PAD;
+    s->seat = ezTextureFromPixels(rgba, W, H);
 }
 
 /* 1 = drawn: the plate must not be. */
-int cards_seat_draw(int cv2)
+int cards_seat_draw(int p, int cv2)
 {
     int src, dst;
     float x = cv2 ? 22.5f : 17.0f, y = cv2 ? 447.5f : 445.5f;      /* its first letter's */
+    Side *s = player(p);
 
     cv2 = cv2 != 0;
-    if (!C.in || !C.card.name[0])
+    if (!s || !s->card.name[0])
         return 0;
-    if (cv2 != C.seat_cv2 || strcmp(C.seat_name, C.card.name) != 0)
-        seat_make(C.card.name, cv2);
-    if (!C.seat)
+    if (cv2 != s->seat_cv2 || strcmp(s->seat_name, s->card.name) != 0)
+        seat_make(s, s->card.name, cv2);
+    if (!s->seat)
         return 0;
+    if (p)                              /* PLAYER 2 ends where 1 begins, mirrored */
+        x = (cv2 ? 616.5f : SEAT_X2) - s->seat_w;
     ezGetBlend(&src, &dst);
     ezSetCombiner(0);
     ezSetBlend(5, 6);
-    ezBindTexture(0, C.seat);
-    ezDrawTex(C.seat, x - SEAT_PAD, y, (float)SEAT_W, (float)SEAT_H, 0xffffffff);
+    ezBindTexture(0, s->seat);
+    ezDrawTex(s->seat, x - SEAT_PAD, y, (float)SEAT_W, (float)SEAT_H, 0xffffffff);
     ezBindTexture(0, 0);
     ezSetBlend(src, dst);
     return 1;
@@ -212,61 +254,137 @@ static void chime(void)
 
 /* ---- the reader's lines ------------------------------------------------------- */
 
-static void send(size_t n, const char *line)
+/* To a side's reader; to everybody while none has been heard. */
+static void send(const Side *s, size_t n, const char *line)
 {
-    if (n)
+    int want = (int)(s - C.side) + 1, k, any = 0;
+
+    for (k = 0; n && k < EZ_PLUGINS; k++) {
+        any |= C.of[k];
+        if (C.of[k] == want)
+            ezPluginSendTo(k, line);
+    }
+    if (n && !any)
         ezPluginSend(line);
 }
 
-static void save_card(void)
+static void save_card(Side *s)
 {
-    if (!C.path[0])
+    if (!s->path[0])
         return;
-    if (!ez2_vfs_makedirs(C.path) || !ez2_card_save(C.path, &C.card))
-        fprintf(stderr, "card: the settings could not be saved (%s)\n", C.path);
+    if (!ez2_vfs_makedirs(s->path) || !ez2_card_save(s->path, &s->card))
+        fprintf(stderr, "card: the settings could not be saved (%s)\n", s->path);
 }
 
-static void sign_out(int tell)
+static void sign_out(Side *s, int tell)
 {
     char line[EZ2_CARD_LINE + 1];
 
-    if (!C.in)
+    if (!s->in)
         return;
     if (tell)
-        send(ez2_card_msg_signout(line, sizeof line), line);
-    C.in = 0;
-    puts("card: signed out");
+        send(s, ez2_card_msg_signout(line, sizeof line), line);
+    s->in = 0;
+    printf("card: signed out (side %d)\n", (int)(s - C.side) + 1);
 }
 
-static void sign_in(const ez2_card_event *e)
+static void sign_in(Side *s, const ez2_card_event *e)
 {
+    Side *other = &C.side[s == C.side];
     char leaf[64], sub[80], text[64], line[EZ2_CARD_LINE + 1];
     int known;
 
-    if (C.in && strcmp(C.uid, e->uid) == 0)
+    if (s->in && strcmp(s->uid, e->uid) == 0)
         return;
     if (!ez2_card_leaf(e->uid, leaf, sizeof leaf))
         return;
+    if (other->in && strcmp(other->uid, e->uid) == 0)
+        sign_out(other, 1);             /* the player changed sides */
     snprintf(sub, sizeof sub, "cards/%s", leaf);
-    if (!ez2_cfgfile(sub, C.path, sizeof C.path))
-        C.path[0] = 0;
-    snprintf(C.uid, sizeof C.uid, "%s", e->uid);
-    known = ez2_card_load(C.path, &C.card);
-    C.opts = e->opts;
-    ez2_card_take(&C.card, &C.opts);
-    if (!C.card.name[0])
-        ez2_card_name(e->name, C.card.name);
-    C.in = 1;
-    C.opts_done = C.done = 0;
-    C.since = ezTimeMsF();
-    if (C.card.name[0])
-        snprintf(text, sizeof text, "WELCOME %s%s", known ? "BACK " : "", C.card.name);
+    if (!ez2_cfgfile(sub, s->path, sizeof s->path))
+        s->path[0] = 0;
+    snprintf(s->uid, sizeof s->uid, "%s", e->uid);
+    known = ez2_card_load(s->path, &s->card);
+    s->opts = e->opts;
+    ez2_card_take(&s->card, &s->opts);
+    ez2_card_take_skins(&s->card, &e->skins);
+    if (!s->card.name[0])
+        ez2_card_name(e->name, s->card.name);
+    s->in = 1;
+    s->opts_done = s->done = 0;
+    s->since = ezTimeMsF();
+    if (s->card.name[0])
+        snprintf(text, sizeof text, "WELCOME %s%s", known ? "BACK " : "", s->card.name);
     else
         snprintf(text, sizeof text, known ? "CARD READ" : "NEW CARD");
-    printf("card: %s signed in (%s)\n", known ? "a known card" : "a new card", sub);
-    send(ez2_card_msg_text(line, sizeof line, "accepted", text), line);
+    printf("card: %s signed in (%s, side %d)\n", known ? "a known card" : "a new card", sub,
+           (int)(s - C.side) + 1);
+    send(s, ez2_card_msg_text(line, sizeof line, "accepted", text), line);
+    if (known && !e->skins.have)
+        send(s, ez2_card_msg_skins(line, sizeof line, &s->card), line);
     toast(text);
     chime();
+}
+
+/* WHICH SIDE a program's lines are for: the one it says (`hello`), and before
+ * that, or from an older reader, the first nobody has. Two that say the same
+ * side cannot both be right: the later one gets the other. */
+static Side *side_of(int from, const ez2_card_event *e)
+{
+    int k, taken = 0, by = -1, was = C.of[from], want = was;
+
+    for (k = 0; k < EZ_PLUGINS; k++)
+        if (k != from && C.of[k])
+            taken |= C.of[k];
+    if (e->what == EZ2_CARD_HELLO) {
+        want = e->side;
+        for (k = 0; k < EZ_PLUGINS; k++)
+            if (k != from && C.of[k] == want)
+                by = k;
+        if (by >= 0 && C.told[by]) {
+            printf("card: two readers are set to side %d - one is taken for the other side\n", want);
+            want = 3 - want;
+        } else if (by >= 0) {
+            sign_out(&C.side[C.of[by] - 1], 1);
+            C.of[by] = 3 - want;
+            C.side[C.of[by] - 1].said = 0;
+        }
+        C.told[from] = 1;
+    } else if (!want) {
+        want = taken == 1 ? 2 : 1;
+    }
+    if (want != was) {
+        if (was)
+            sign_out(&C.side[was - 1], 1);
+        C.of[from] = want;
+        printf("card: a reader on side %d\n", want);
+    }
+    if (e->what == EZ2_CARD_HELLO)
+        C.side[want - 1].said = 0;      /* it may have just come up, in a song */
+    return &C.side[want - 1];
+}
+
+static void take_line(int from, const char *line)
+{
+    ez2_card_event e;
+    Side *s;
+
+    if (!ez2_card_event_parse(line, &e))
+        return;
+    s = side_of(from, &e);
+    if (e.what == EZ2_CARD_SIGNIN) {
+        sign_in(s, &e);
+    } else if (s->in && strcmp(s->uid, e.uid) == 0) {
+        if (e.what == EZ2_CARD_SIGNOUT) {
+            sign_out(s, 0);
+        } else if (e.what == EZ2_CARD_OPTIONS && e.opts.have) {
+            /* changed on the reader's screen: at the next select */
+            s->opts = e.opts;
+            ez2_card_take(&s->card, &s->opts);
+            ez2_card_take_skins(&s->card, &e.skins);
+            s->opts_done = s->done = 0;
+        }
+    }
 }
 
 void cards_open(const char *root, int fake)
@@ -283,24 +401,45 @@ void cards_open(const char *root, int fake)
 
 void cards_close(void)
 {
+    int k;
+
     if (!C.on)
         return;
-    sign_out(1);
+    for (k = 0; k < EZ2_PLAYERS; k++) {
+        sign_out(&C.side[k], 1);
+        if (C.side[k].seat)
+            ezTextureFree(C.side[k].seat);
+    }
     ezOverlayHook(0);
     ezCardKeyArm(0);
     if (C.toast)
         ezTextureFree(C.toast);
-    if (C.seat)
-        ezTextureFree(C.seat);
     if (C.snd)
         ezSoundFree(C.snd);
     memset(&C, 0, sizeof C);
 }
 
+/* F9: player one's card, then with two seated player two's, then both out. */
+static void fake_tap(void)
+{
+    Side *s = !C.side[0].in ? &C.side[0] : g_p2_join && !C.side[1].in ? &C.side[1] : 0;
+    ez2_card_event e;
+
+    if (!s) {
+        sign_out(&C.side[0], 1);
+        sign_out(&C.side[1], 1);
+        toast("CARD OUT");
+        return;
+    }
+    memset(&e, 0, sizeof e);
+    snprintf(e.uid, sizeof e.uid, s == C.side ? "TESTCARD" : "TESTCARD2");
+    sign_in(s, &e);
+}
+
 void cards_tick(void)
 {
     char line[2048];
-    int guard = 0;
+    int guard = 0, from, k;
 
     if (!C.on) {
         /* read all the same, or a program that talks fills its pipe */
@@ -308,48 +447,102 @@ void cards_tick(void)
             ;
         return;
     }
-    while (guard++ < 16 && ezPluginRead(line, sizeof line)) {
+    for (k = 0; k < C.nwait; k++)
+        take_line(C.wait[k].from, C.wait[k].line);
+    C.nwait = 0;
+    while (guard++ < 16 && ezPluginReadFrom(&from, line, sizeof line))
+        take_line(from, line);
+    while (C.fake && ezCardKeyTake())
+        fake_tap();
+    for (k = 0; k < EZ2_PLAYERS; k++)
+        if (C.side[k].in && !C.credit && ezTimeMsF() - C.side[k].since > TITLE_WAIT_MS)
+            sign_out(&C.side[k], 1);
+}
+
+/* ---- in a song: the speed ------------------------------------------------------- */
+
+#define PLAY_LOOK_MS 8.0
+#define PLAY_SAY_MS  60.0               /* a dial being spun is not sent at every step */
+
+int cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], int duo, int rungs,
+                    int step[EZ2_PLAYERS])
+{
+    char line[1024], out[EZ2_CARD_LINE + 1];
+    double now;
+    int guard = 0, from, k, any = 0;
+
+    if (!C.on)
+        return 0;
+    now = ezTimeMsF();
+    if (C.playing && now - C.play_at < PLAY_LOOK_MS)
+        return 0;
+    if (!C.playing) {
+        C.playing = 1;
+        C.said_at = 0.0;
+        C.side[0].said = C.side[1].said = 0;
+    }
+    C.play_at = now;
+    step[0] = step[1] = 0;
+    while (guard++ < 8 && ezPluginReadFrom(&from, line, sizeof line)) {
         ez2_card_event e;
 
         if (!ez2_card_event_parse(line, &e))
             continue;
-        if (e.what == EZ2_CARD_SIGNIN) {
-            sign_in(&e);
-        } else if (C.in && strcmp(C.uid, e.uid) == 0) {
-            if (e.what == EZ2_CARD_SIGNOUT) {
-                sign_out(0);
-            } else if (e.opts.have) {
-                /* changed on the reader's screen: at the next select */
-                C.opts = e.opts;
-                ez2_card_take(&C.card, &C.opts);
-                C.opts_done = C.done = 0;
-            }
-        }
-    }
-    while (C.fake && ezCardKeyTake()) {
-        if (C.in) {
-            sign_out(1);
-            toast("CARD OUT");
-        } else {
-            ez2_card_event e;
+        if (e.what == EZ2_CARD_SPEED) {
+            int p = duo ? (int)(side_of(from, &e) - C.side) : 0;
 
-            memset(&e, 0, sizeof e);
-            snprintf(e.uid, sizeof e.uid, "TESTCARD");
-            sign_in(&e);
+            if (e.step) {
+                step[p] += !rungs ? e.step : e.step < 0 ? -1 : 1;
+                any = 1;
+            }
+        } else if (e.what == EZ2_CARD_HELLO) {
+            (void)side_of(from, &e);
+        } else if (C.nwait < WAITING) {
+            /* a card: its file, its welcome and its chime are not for now */
+            C.wait[C.nwait].from = from;
+            snprintf(C.wait[C.nwait++].line, sizeof C.wait[0].line, "%s", line);
         }
     }
-    if (C.in && !C.credit && ezTimeMsF() - C.since > TITLE_WAIT_MS)
-        sign_out(1);
+    if (now - C.said_at >= PLAY_SAY_MS)
+        for (k = 0; k < EZ_PLUGINS; k++) {
+            Side *s = C.of[k] ? &C.side[C.of[k] - 1] : 0;
+            int v = s ? pct[duo ? C.of[k] - 1 : 0] : 0;
+
+            if (!s || s->said == v)
+                continue;
+            if (ez2_card_msg_speed(out, sizeof out, s->said ? 0 : song, v, rungs))
+                ezPluginSendTo(k, out);
+            s->said = v;
+            C.said_at = now;
+        }
+    return any;
+}
+
+void cards_play_end(void)
+{
+    char line[EZ2_CARD_LINE + 1];
+    int k;
+
+    if (!C.playing)
+        return;
+    C.playing = 0;
+    for (k = 0; k < EZ_PLUGINS; k++)
+        if (C.of[k] && ez2_card_msg_speed(line, sizeof line, 0, 0, 0))
+            ezPluginSendTo(k, line);
 }
 
 /* ---- the credit ----------------------------------------------------------------- */
 
 void cards_credit(int on)
 {
-    if (!on && C.credit)
-        sign_out(1);
-    if (on != C.credit)
-        C.since = ezTimeMsF();
+    int k;
+
+    for (k = 0; k < EZ2_PLAYERS; k++) {
+        if (!on && C.credit)
+            sign_out(&C.side[k], 1);
+        if (on != C.credit)
+            C.side[k].since = ezTimeMsF();
+    }
     C.credit = on;
 }
 
@@ -357,102 +550,177 @@ void cards_credit(int on)
 void cards_apply_opts(const char *mode_name, SelectOpts *o)
 {
     ez2_mode m = ez2_mode_from_name(mode_name);
+    Side *s = player(0);
 
-    if (!C.in || C.opts_done)
-        return;
-    C.opts_done = 1;
-    o->note_style = C.card.note_skin;
-    o->fader      = C.card.fader;
-    o->panel      = C.card.panel;
-    o->bga        = C.card.bga;
-    if (C.opts.v[EZ2_CARDOPT_ORDER] > 0 && C.opts.v[EZ2_CARDOPT_ORDER] < EZ2_OPT_COUNT)
-        o->order = C.opts.v[EZ2_CARDOPT_ORDER];
-    if (C.opts.v[EZ2_CARDOPT_AUTO] > 0 && C.opts.v[EZ2_CARDOPT_AUTO] <= 3)
-        o->auto_assist = C.opts.v[EZ2_CARDOPT_AUTO];
-    if (m >= 0 && m < EZ2_MODE_COUNT && C.card.style[m] < ez2_mode_style_count(m))
-        g_mix_style = C.card.style[m];
-    g_judge_change = C.card.judge;
+    if (s && !s->opts_done) {
+        s->opts_done = 1;
+        if (g_p2_join)
+            select_opts_part(o);        /* a card is one side's */
+        o->note_style = s->card.note_skin;
+        o->fader      = s->card.fader;
+        o->panel      = s->card.panel;
+        o->bga        = s->card.bga;
+        if (s->opts.v[EZ2_CARDOPT_ORDER] > 0 && s->opts.v[EZ2_CARDOPT_ORDER] < EZ2_OPT_COUNT)
+            o->order = s->opts.v[EZ2_CARDOPT_ORDER];
+        if (s->opts.v[EZ2_CARDOPT_AUTO] > 0 && s->opts.v[EZ2_CARDOPT_AUTO] <= 3)
+            o->auto_assist = s->opts.v[EZ2_CARDOPT_AUTO];
+        if (m >= 0 && m < EZ2_MODE_COUNT && s->card.style[m] < ez2_mode_style_count(m))
+            g_mix_style = s->card.style[m];
+        g_judge_change = s->card.judge;
+    }
+    s = player(1);
+    if (s && !s->opts_done) {
+        s->opts_done = 1;
+        if (m == EZ2_MODE_CV2)
+            return;                     /* its four dials: cards_apply */
+        o->p2.note_style = s->card.note_skin;
+        o->p2.fader      = s->card.fader;
+        o->p2.panel      = s->card.panel;
+        o->p2_bga        = s->card.bga;
+        o->p2.black      = s->card.bga > 0;
+        if (s->opts.v[EZ2_CARDOPT_ORDER] > 0 && s->opts.v[EZ2_CARDOPT_ORDER] < EZ2_OPT_COUNT)
+            o->p2.order = s->opts.v[EZ2_CARDOPT_ORDER];
+        if (m >= 0 && m < EZ2_MODE_COUNT && s->card.style[m] < ez2_mode_style_count(m))
+            g_mix_style2 = s->card.style[m];
+    }
 }
 
 /* On the way into each stage's select (or course stage). */
 void cards_apply(const char *mode_name, SelectState *st)
 {
     ez2_mode m = ez2_mode_from_name(mode_name);
+    Side *s, *t;
+    ez2_player_opts *two = &st->opts[1];
     SelectOpts o;
 
-    if (!C.in || C.done)
+    if (C.on)
+        cards_tick();                   /* one that came while this was loading */
+    s = player(0);
+    t = player(1);
+    if (!(s && !s->done) && !(t && !t->done))
         return;
     select_opts_get(&o, st);
     cards_apply_opts(mode_name, &o);
     select_opts_set(st, &o);
-    C.done = 1;
-    st->opt_catcher   = C.card.catcher;
-    st->opt_catchskin = C.card.catch_skin;
-    st->cv2_note      = C.card.note_cv2;
-    if (C.card.speed_cv2 >= 0) {
-        st->cv2_speed = C.card.speed_cv2;
-        st->cv2_speed_first = C.card.speed_cv2 + 1;     /* CV2's page sets its own on its first frame */
+    if (s && !s->done) {
+        s->done = 1;
+        if (g_p2_join) {                /* 2P's dial stays where it was */
+            if (m == EZ2_MODE_CV2) {
+                two->speed_index = two->speed_index < 0 ? 1 : two->speed_index;
+                two->note_style  = st->cv2_note;
+            } else if (two->speed_pct <= 0) {
+                two->speed_pct = st->opts[0].speed_pct > 0 ? st->opts[0].speed_pct
+                                                           : EZ2_SPEED_PCT_DEFAULT;
+            }
+        }
+        st->opt_catcher   = s->card.catcher;
+        st->opt_catchskin = s->card.catch_skin;
+        st->cv2_note      = s->card.note_cv2;
+        if (s->card.speed_cv2 >= 0) {
+            st->cv2_speed = s->card.speed_cv2;
+            st->cv2_speed_first = s->card.speed_cv2 + 1;    /* CV2's page sets its own on its first frame */
+        }
+        if (m == EZ2_MODE_CATCH && s->card.speed_catch)
+            st->opts[0].speed_pct = s->card.speed_catch;
+        else if (m != EZ2_MODE_CATCH && m != EZ2_MODE_CV2 && s->card.speed)
+            st->opts[0].speed_pct = s->card.speed;
     }
-    if (m == EZ2_MODE_CATCH && C.card.speed_catch)
-        st->opts[0].speed_pct = C.card.speed_catch;
-    else if (m != EZ2_MODE_CATCH && m != EZ2_MODE_CV2 && C.card.speed)
-        st->opts[0].speed_pct = C.card.speed;
+    if (t && !t->done) {
+        t->done = 1;
+        if (m == EZ2_MODE_CV2) {
+            two->note_style = t->card.note_cv2;
+            if (t->card.speed_cv2 >= 0)
+                two->speed_index = t->card.speed_cv2;
+        } else if (t->card.speed) {
+            two->speed_pct = t->card.speed;
+        }
+    }
     printf("card: options applied\n");
 }
 
-/* A stage was played on these: into the card, its file and the reader. The
+/* The card's new state, into its file and its reader. */
+static void stage_done(Side *s, const PlayResult *r, const ez2_score *sc, long total, int place)
+{
+    char line[EZ2_CARD_LINE + 1];
+
+    s->card.stages++;
+    save_card(s);
+    ez2_card_give(&s->card, &s->opts);
+    send(s, ez2_card_msg_options(line, sizeof line, &s->opts), line);
+    send(s, ez2_card_msg_skins(line, sizeof line, &s->card), line);
+    send(s, ez2_card_msg_result(line, sizeof line, r->id.stem[0] ? r->id.stem : r->id.song,
+                                sc->score, ez2_score_grade(sc, total), place), line);
+}
+
+/* A stage was played on these: into the cards, their files and the readers. The
  * speed goes back to `st` too, so the next stage starts at it. */
 void cards_stage(const char *mode_name, SelectState *st, const PlayResult *r)
 {
     ez2_mode m = ez2_mode_from_name(mode_name);
-    char line[EZ2_CARD_LINE + 1];
+    Side *s = player(0);
+    ez2_player_opts two = st->opts[1];
 
-    if (!C.in || !C.done)
-        return;
-    C.card.judge = g_judge_change != 0;
-    if (m >= 0 && m < EZ2_MODE_COUNT)
-        C.card.style[m] = g_mix_style;
-    if (m == EZ2_MODE_CV2) {
-        C.card.note_cv2  = st->cv2_note;
-        C.card.speed_cv2 = r->rung != r->rung_first ? r->rung : st->cv2_speed;
-    } else {
-        C.card.fader = st->opt_c8;
-        C.card.bga   = st->opt_bga;
-        if (m == EZ2_MODE_CATCH) {
-            C.card.catcher     = st->opt_catcher;
-            C.card.catch_skin  = st->opt_catchskin;
-            C.card.speed_catch = r->speed_pct;
+    if (s && s->done) {
+        s->card.judge = g_judge_change != 0;
+        if (m >= 0 && m < EZ2_MODE_COUNT)
+            s->card.style[m] = g_mix_style;
+        if (m == EZ2_MODE_CV2) {
+            s->card.note_cv2  = st->cv2_note;
+            s->card.speed_cv2 = r->rung != r->rung_first ? r->rung : st->cv2_speed;
         } else {
-            C.card.note_skin = st->opt_a4 % 12;
-            C.card.panel     = st->opt_ee4;
-            C.card.speed     = r->speed_pct;
+            s->card.fader = st->opt_c8;
+            s->card.bga   = st->opt_bga;
+            if (m == EZ2_MODE_CATCH) {
+                s->card.catcher     = st->opt_catcher;
+                s->card.catch_skin  = st->opt_catchskin;
+                s->card.speed_catch = r->speed_pct;
+            } else {
+                s->card.note_skin = st->opt_a4 % 12;
+                s->card.panel     = st->opt_ee4;
+                s->card.speed     = r->speed_pct;
+            }
+            st->opts[0].speed_pct = r->speed_pct;
         }
-        st->opts[0].speed_pct = r->speed_pct;
+        stage_done(s, r, &r->sc, r->t1, r->place);
     }
-    C.card.stages++;
-    save_card();
-    ez2_card_give(&C.card, &C.opts);
-    send(ez2_card_msg_options(line, sizeof line, &C.opts), line);
-    send(ez2_card_msg_result(line, sizeof line, r->id.stem[0] ? r->id.stem : r->id.song,
-                             r->sc.score, ez2_score_grade(&r->sc, r->t1), r->place), line);
+    s = player(1);
+    if (!s || !s->done || !r->duo)
+        return;
+    if (m == EZ2_MODE_CV2) {
+        s->card.note_cv2 = (two.note_style >= 0 ? two.note_style : st->cv2_note) % 2;
+        s->card.speed_cv2 = st->opts[1].speed_index = r->rung2;
+    } else {
+        /* an option the shared layer set last is 1P's counter (playeropts.h) */
+        s->card.note_skin = (two.note_style >= 0 ? two.note_style : st->opt_a4) % 12;
+        s->card.fader     = two.fader >= 0 ? two.fader : st->opt_c8;
+        s->card.panel     = two.panel >= 0 ? two.panel : st->opt_ee4;
+        s->card.bga       = st->p2_bga >= 0 ? st->p2_bga : st->opt_bga;
+        s->card.speed     = st->opts[1].speed_pct = r->speed_pct2;
+        if (m >= 0 && m < EZ2_MODE_COUNT)
+            s->card.style[m] = mix_style(1);
+    }
+    stage_done(s, r, &r->sc2, r->t2, -1);
 }
 
 /* The name entry's: what it opens with, and what was typed. */
 void cards_name(char *name, size_t n)
 {
-    if (C.in && !name[0] && C.card.name[0])
-        snprintf(name, n, "%s", C.card.name);
+    Side *s = player(0);
+
+    if (s && !name[0] && s->card.name[0])
+        snprintf(name, n, "%s", s->card.name);
 }
 
 void cards_named(const char *name)
 {
     char t[EZ2_RANK_NAME + 1];
+    Side *s = player(0);
 
-    if (!C.in || strcmp(name, EZ2_RANK_DEFAULT_NAME) == 0)
+    if (!s || strcmp(name, EZ2_RANK_DEFAULT_NAME) == 0)
         return;
     ez2_card_name(name, t);
-    if (t[0] && strcmp(t, C.card.name) != 0) {
-        snprintf(C.card.name, sizeof C.card.name, "%s", t);
-        save_card();
+    if (t[0] && strcmp(t, s->card.name) != 0) {
+        snprintf(s->card.name, sizeof s->card.name, "%s", t);
+        save_card(s);
     }
 }

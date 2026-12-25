@@ -220,6 +220,7 @@ int run_channel_select(const char *root, const char *mode_name,
     SelectState ost;
     EzSound *snd_efftab = 0, *snd_effsnd = 0, *snd_skin = 0;
     int hold3 = 0;             /* FX3 held on the note skin */
+    int own_held[EZ2_PLAYERS] = { 0, 0 };   /* START, for a player's own layer */
     int confirm_ok = 1;        /* g_37dcf08, below */
     ez2_bga_clip *bgclip = 0;
     EzSound *prev = 0, *snd_move = 0, *snd_decide = 0;
@@ -380,6 +381,7 @@ int run_channel_select(const char *root, const char *mode_name,
             if (secs <= 0) {
                 secs = 0;
                 ost.opt_page = 0;          /* f_20c6bc = 0: time picks */
+                ost.p2_opt_page = 0;
                 picked = 1;
                 fade_leave(&fd, frames);
                 if (snd_decide) ezSoundPlay(snd_decide, 0);
@@ -479,10 +481,9 @@ int run_channel_select(const char *root, const char *mode_name,
             if (menu_skin_draw(msc)) {
                 skinned = 1;
                 /* a skin with no option rows of its own gets the game's */
-                if (ost.opt_slide > 0.0f &&
+                if ((ost.opt_slide > 0.0f || ost.p2_opt_slide > 0.0f) &&
                     !ez2_scene_wants_list(menu_scene_raw(msc), "Options")) {
-                    select_opts_panel_draw(&ost, mode_name, 511.0f - ost.opt_slide, frames);
-                    select_opts_style_draw(&ost, mode_name, 511.0f - ost.opt_slide, frames);
+                    select_opts_layers_draw(&ost, mode_name, frames);
                 }
                 goto channel_skinned;
             }
@@ -517,6 +518,7 @@ int run_channel_select(const char *root, const char *mode_name,
         }
         if (layout && ez2_bga_clip_frames(layout) > 0)
             draw_clip_wide(layout, frames % ez2_bga_clip_period(layout));
+        select_opts_hint_draw(&ost, layout, mode_name, 1, frames);
         if (infopanel && ez2_bga_clip_frames(infopanel) > 0) {
             int n = ez2_bga_clip_frames(infopanel);
 
@@ -573,19 +575,20 @@ int run_channel_select(const char *root, const char *mode_name,
         }
 
         /* THE OPTION LAYER over the page and under the clock and the seat
-         * plates (update @0x443380's phase 4). One set of options for the
-         * credit: the effector row is the cabinet's, not a side's. */
-        select_opts_panel_draw(&ost, mode_name, 511.0f - ost.opt_slide, frames);
-        select_opts_style_draw(&ost, mode_name, 511.0f - ost.opt_slide, frames);
+         * plates (update @0x443380's phase 4). The effector row's is the
+         * cabinet's, for both sides; each player's own is beside it. */
+        select_opts_layers_draw(&ost, mode_name, frames);
         judge_code_draw(&jcode, 390.0f);
 
         /* No caption, no legend: the level is not drawn on this page, only
          * published on confirm (SCREEN-AUDIT.md 4.17). */
         timefont_draw(secs);
         credit_plate_draw(root);
-        if (!cards_seat_draw(0) && seat1 && ez2_bga_clip_frames(seat1) > 0)
+        if (!cards_seat_draw(0, 0) && seat1 && ez2_bga_clip_frames(seat1) > 0)
             ez2_bga_clip_draw(seat1, frames % ez2_bga_clip_period(seat1));
-        if (!g_p2_join && wait2 && ez2_bga_clip_frames(wait2) > 0)
+        if (g_p2_join)
+            (void)cards_seat_draw(1, 0);
+        else if (wait2 && ez2_bga_clip_frames(wait2) > 0)
             ez2_bga_clip_draw(wait2, frames % ez2_bga_clip_period(wait2));
 channel_skinned:
         draw_fade(fade_level(&fd, frames));
@@ -624,6 +627,13 @@ channel_skinned:
         } else {
             hold3 = 0;
         }
+        if (!picked) {
+            int what = select_own_keys(&ost, mode_name, ev, nev, own_held, 1, frames);
+
+            if (what)
+                channel_sound(what & SELECT_OWN_SKIN ? snd_skin
+                              : what & SELECT_OWN_STEP ? snd_effsnd : snd_efftab);
+        }
         for (k = 0; k < nev; k++) {
             int ch;
 
@@ -638,7 +648,7 @@ channel_skinned:
             if (ch == EZ_IN_EFFECT1) {
                 if (ezInputDown(EZ_IN_PEDAL) || ezInputDown(EZ_IN_P2_PEDAL))
                     continue;
-                ost.opt_page = ost.opt_page >= 2 ? 0 : ost.opt_page + 1;
+                select_opts_fx1(&ost, 2);
                 channel_sound(snd_efftab);
                 menu_scene_event(msc, EZS_HIT_OPTION_TAB);
                 continue;
@@ -674,6 +684,7 @@ channel_skinned:
                 }
                 if (nv != g_mix_style) {
                     g_mix_style = nv;
+                    g_mix_style2 = -1;         /* both sides' */
                     ost.stylepanel_at = frames;
                     channel_sound(snd_skin);
                     menu_scene_event(msc, EZS_HIT_STYLE_CHANGE);
@@ -735,6 +746,7 @@ channel_skinned:
     ez2_bga_clip_free(ost.optpanel);
     ez2_bga_clip_free(ost.optpanel2);
     ez2_bga_clip_free(ost.stylepanel);
+    select_opts_free2(&ost);
     {
         int i;
 
@@ -822,6 +834,7 @@ int run_title(const char *root, const char *exe, const char *shot,
      * outside them, and the last player's panel skin came back on the next
      * credit (the owner, 2026-10-09). Within a credit it carries, as there. */
     g_mix_style = 0;
+    g_mix_style2 = -1;
 
     char path[2048];
     ez2_bga_clip *loop = 0, *logo = 0, *press = 0, *outro = 0, *scan = 0;
@@ -2115,9 +2128,9 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
             if (pr && ez2_bga_clip_frames(pr) > 0)
                 ez2_bga_clip_draw(pr, frames % ez2_bga_clip_period(pr));
         }
-        if (!cards_seat_draw(0) && seated && ez2_bga_clip_frames(seated) > 0)
+        if (!cards_seat_draw(0, 0) && seated && ez2_bga_clip_frames(seated) > 0)
             ez2_bga_clip_draw(seated, frames % ez2_bga_clip_period(seated));
-        if (g_p2_join && seated2 && ez2_bga_clip_frames(seated2) > 0)
+        if (g_p2_join && !cards_seat_draw(1, 0) && seated2 && ez2_bga_clip_frames(seated2) > 0)
             ez2_bga_clip_draw(seated2, frames % ez2_bga_clip_period(seated2));
 
         /* The port's key hint used to live here. It sits exactly where

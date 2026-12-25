@@ -2251,15 +2251,44 @@ static int art_is_optional(const char *path)
     return at && SDL_atoi(at + sizeof kBank - 1) > 47;
 }
 
-static int texture_decode(const char *path, const TexEnv *env, TexData *d)
+/* A SECOND PLATE OVER THE SAME ART: `dir/x.bmp#p1` is the file x with the words
+ * the manifest has under `dir/x_p1.abm`, and x itself when it has none. Takes
+ * the mark off `path`, into `as` (empty: there is none). */
+static void texture_variant(char *path, char *as, size_t n)
 {
-    char resolved[1024];
+    char *at = SDL_strrchr(path, '#');
+
+    as[0] = 0;
+    if (!at || at - path < 4 ||
+        (SDL_strncasecmp(at - 4, ".bmp", 4) != 0 && SDL_strncasecmp(at - 4, ".abm", 4) != 0))
+        return;
+    SDL_strlcpy(as, at + 1, n);
+    *at = 0;
+}
+
+static void variant_rel(char *rel, size_t n, const char *as)
+{
+    char *dot = as[0] ? SDL_strrchr(rel, '.') : 0;
+    char to[1024];
+
+    if (!dot)
+        return;
+    SDL_snprintf(to, sizeof to, "%.*s_%s%s", (int)(dot - rel), rel, as, dot);
+    if (ez2_textspec_has(to))
+        SDL_strlcpy(rel, to, n);
+}
+
+static int texture_decode(const char *asked, const TexEnv *env, TexData *d)
+{
+    char resolved[1024], path[1024], as[16];
     unsigned char *bytes;
     size_t n = 0;
     ez2_image img;
     FILE *f;
     long sz;
 
+    SDL_strlcpy(path, asked, sizeof path);
+    texture_variant(path, as, sizeof as);
     if (ezPathResolve(path, resolved, (int)sizeof resolved) == 0)
         SDL_strlcpy(resolved, path, sizeof resolved);
 
@@ -2324,6 +2353,8 @@ static int texture_decode(const char *path, const TexEnv *env, TexData *d)
         if (ezPathAssetRel(resolved, rel, (int)sizeof rel) && ez2_textspec_has(rel)) {
             int scale = 1, tw, th, lw, lh;
             unsigned char *rgba;
+
+            variant_rel(rel, sizeof rel, as);
             if (ez2_textspec_over_base(rel)) {
                 int ok = texture_over_base(resolved, rel, env, d);
 

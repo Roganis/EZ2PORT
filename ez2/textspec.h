@@ -43,6 +43,9 @@
  * with the CJK face instead, so a translation into Chinese or Japanese of
  * a plate the manifest set in Roboto needs no manifest change.
  *
+ * `box = x0,y0,x1,y1 | rrggbb | radius` fills a box (inclusive, in the tile's
+ * pixels) under the words and over the art, if the plate has any.
+ *
  * A mask twin is rendered from the same lines as its plate, black text on
  * white, which is how the game's own `_mask` files read; the loader uploads
  * both. Only PLAIN text belongs here - a plate whose look is an effect
@@ -77,6 +80,10 @@ int ez2_textspec_count(void);
 /* 1 if `rel` - a path relative to the game root, either slash, any case,
  * .bmp or .abm - has an entry (a plate or a mask twin). */
 int ez2_textspec_has(const char *rel);
+
+/* The column after the last one its words (and boxes) reach, in the tile's
+ * pixels, in the current language; 0 when there is nothing. */
+int ez2_textspec_ink_end(const char *rel);
 
 /* 1 if `rel`'s entry is `base = pack`: its words go OVER the plate's own art
  * (the HD pack's cleaned copy, or the game's file), and the loader renders

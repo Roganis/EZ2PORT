@@ -155,7 +155,23 @@ void ez2_card_give(const ez2_card *c, ez2_card_opts *o)
     o->v[EZ2_CARDOPT_JUDGE]     = c->judge;
 }
 
+static int skin_mode(ez2_mode m)
+{
+    return m != EZ2_MODE_CATCH && m != EZ2_MODE_CV2 && ez2_mode_style_count(m) > 0;
+}
+
+void ez2_card_take_skins(ez2_card *c, const ez2_card_skins *s)
+{
+    int i;
+
+    for (i = 0; s->have && i < EZ2_MODE_COUNT; i++)
+        if (skin_mode((ez2_mode)i) && s->v[i] >= 0 && s->v[i] < ez2_mode_style_count((ez2_mode)i))
+            c->style[i] = s->v[i];
+}
+
 /* ---- the lines ------------------------------------------------------------- */
+
+static const int kStep[3] = { 1, 10, 25 };      /* the game's own */
 
 int ez2_card_event_parse(const char *line, ez2_card_event *e)
 {
@@ -171,7 +187,19 @@ int ez2_card_event_parse(const char *line, ez2_card_event *e)
     ev = ez2_json_str(j, "ev", "");
     e->what = strcmp(ev, "signin") == 0  ? EZ2_CARD_SIGNIN
             : strcmp(ev, "options") == 0 ? EZ2_CARD_OPTIONS
-            : strcmp(ev, "signout") == 0 ? EZ2_CARD_SIGNOUT : EZ2_CARD_NONE;
+            : strcmp(ev, "signout") == 0 ? EZ2_CARD_SIGNOUT
+            : strcmp(ev, "hello") == 0   ? EZ2_CARD_HELLO
+            : strcmp(ev, "speed") == 0   ? EZ2_CARD_SPEED : EZ2_CARD_NONE;
+    if (e->what == EZ2_CARD_HELLO || e->what == EZ2_CARD_SPEED) {
+        double side = ez2_json_num(j, "side", 1.0), step = ez2_json_num(j, "step", 0.0);
+
+        e->side = side == 2.0 ? 2 : 1;
+        for (i = 0; i < 3; i++)
+            if (step == kStep[i] || step == -kStep[i])
+                e->step = (int)step;
+        ez2_json_free(j);
+        return 1;
+    }
     snprintf(e->uid, sizeof e->uid, "%s", ez2_json_str(j, "uid", ""));
     snprintf(e->name, sizeof e->name, "%s", ez2_json_str(j, "name", ""));
     o = ez2_json_get(j, "opts");
@@ -181,6 +209,15 @@ int ez2_card_event_parse(const char *line, ez2_card_event *e)
             double v = ez2_json_num(o, kOpt[i], 0.0);
 
             e->opts.v[i] = v >= 0.0 && v <= 255.0 ? (int)v : 0;
+        }
+    }
+    o = ez2_json_get(j, "skins");
+    if (o && o->type == EZ2_JSON_OBJECT) {
+        e->skins.have = 1;
+        for (i = 0; i < EZ2_MODE_COUNT; i++) {
+            double v = ez2_json_num(o, ez2_mode_name((ez2_mode)i), 0.0);
+
+            e->skins.v[i] = v >= 1.0 && v <= 99.0 ? (int)v - 1 : -1;
         }
     }
     ez2_json_free(j);
@@ -229,6 +266,19 @@ size_t ez2_card_msg_options(char *out, size_t n, const ez2_card_opts *o)
     return line_done(out, n, snprintf(out, n, "%s}}\n", t));
 }
 
+/* The first skin is left out: a mode not named has it. */
+size_t ez2_card_msg_skins(char *out, size_t n, const ez2_card *c)
+{
+    char t[1024];
+    int i, k = snprintf(t, sizeof t, "{\"cmd\":\"skins\",\"skins\":{"), any = 0;
+
+    for (i = 0; i < EZ2_MODE_COUNT; i++)
+        if (skin_mode((ez2_mode)i) && c->style[i] > 0)
+            k += snprintf(t + k, sizeof t - (size_t)k, "%s\"%s\":%d", any++ ? "," : "",
+                          ez2_mode_name((ez2_mode)i), c->style[i] + 1);
+    return line_done(out, n, snprintf(out, n, "%s}}\n", t));
+}
+
 size_t ez2_card_msg_text(char *out, size_t n, const char *cmd, const char *text)
 {
     char e[128];
@@ -251,4 +301,15 @@ size_t ez2_card_msg_result(char *out, size_t n, const char *song, long score,
 size_t ez2_card_msg_signout(char *out, size_t n)
 {
     return line_done(out, n, snprintf(out, n, "{\"cmd\":\"signout\"}\n"));
+}
+
+size_t ez2_card_msg_speed(char *out, size_t n, const char *song, int pct, int rungs)
+{
+    char e[96] = "", t[128] = "";
+
+    if (song) {
+        ez2_plugin_json_escape(e, sizeof e, song);
+        snprintf(t, sizeof t, ",\"song\":\"%s\"%s", e, rungs ? ",\"rungs\":1" : "");
+    }
+    return line_done(out, n, snprintf(out, n, "{\"cmd\":\"speed\",\"pct\":%d%s}\n", pct, t));
 }

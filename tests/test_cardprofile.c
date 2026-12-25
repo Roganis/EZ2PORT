@@ -89,9 +89,35 @@ static void test_lines(void)
     ez2_card_take(&c, &o);
     check(c.panel == 3, "a sign-in with no options changes none");
 
+    check(ez2_card_event_parse("{\"ev\":\"options\",\"uid\":\"04A2\",\"opts\":{},"
+                               "\"skins\":{\"StreetMix\":7,\"5KeyMix\":99,\"EZ2CATCH\":2}}", &e), "panel skins are read");
+    c.style[EZ2_MODE_5KEY] = 3;
+    c.style[EZ2_MODE_CLUB] = 4;
+    ez2_card_take_skins(&c, &e.skins);
+    check(c.style[EZ2_MODE_STREET] == 6 && c.style[EZ2_MODE_5KEY] == 3 && c.style[EZ2_MODE_CLUB] == 4 &&
+          c.style[EZ2_MODE_CATCH] == 0, "...the good ones taken, the rest as they were");
+    check(ez2_card_msg_skins(line, sizeof line, &c) && strstr(line, "\"StreetMix\":7") &&
+          strstr(line, "\"5KeyMix\":4") && !strstr(line, "RubyMix"), "...and sent, the first ones left out");
+    for (i = 0; i < EZ2_MODE_COUNT; i++)
+        c.style[i] = ez2_mode_style_count((ez2_mode)i) - 1;
+    check(ez2_card_msg_skins(line, sizeof line, &c) > 0, "...every mode's fit in one line");
+    ez2_card_event_parse("{\"ev\":\"signin\",\"uid\":\"04A2\"}", &e);
+    check(!e.skins.have, "a reader that knows none says so");
+
     check(ez2_card_event_parse("{\"ev\":\"signout\",\"uid\":\"04A2\"}", &e) &&
           e.what == EZ2_CARD_SIGNOUT, "a sign-out is read");
     check(!ez2_card_event_parse("{\"ev\":\"signin\"}", &e), "a sign-in of nobody is not one");
+    check(ez2_card_event_parse("{\"ev\":\"hello\",\"side\":2}", &e) && e.what == EZ2_CARD_HELLO &&
+          e.side == 2, "a reader says its side, with no card");
+    check(ez2_card_event_parse("{\"ev\":\"speed\",\"step\":-25}", &e) && e.what == EZ2_CARD_SPEED &&
+          e.step == -25, "a speed key is read");
+    check(ez2_card_event_parse("{\"ev\":\"speed\",\"step\":900}", &e) && e.step == 0,
+          "...and only the game's own steps");
+    check(ez2_card_msg_speed(line, sizeof line, "baby\"dance", 425, 0) &&
+          strcmp(line, "{\"cmd\":\"speed\",\"pct\":425,\"song\":\"baby\\\"dance\"}\n") == 0,
+          "the dial goes out with the song");
+    check(ez2_card_msg_speed(line, sizeof line, 0, 0, 0) &&
+          strcmp(line, "{\"cmd\":\"speed\",\"pct\":0}\n") == 0, "...and its end without");
     check(!ez2_card_event_parse("{\"ev\":\"denied\",\"uid\":\"04A2\"}", &e), "nor is a refusal");
     check(!ez2_card_event_parse("{\"ev\":\"signin\",\"uid\"", &e) &&
           !ez2_card_event_parse("", &e) && !ez2_card_event_parse("[1]", &e), "nor half a line");

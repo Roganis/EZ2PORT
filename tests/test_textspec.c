@@ -72,6 +72,8 @@ int main(void)
              "line = demo.hello | 64,13,10 | bold | ff8000 | center | 0\n\n"
              "[system/demo/broken.abm]\nline = demo.hello | 1,1,1 | bold | ffffff | left\n\n"
              "; art with words: the pack's copy still holds them\n"
+             "[system/Demo/boxed.abm]\nsize = 64,16\nbase = pack\nbox = 8,2,23,13 | 204060 | 4\n"
+             "line = \"I\" | 50,13,10 | bold | ffffff | left\n\n"
              "[system/Demo/lifted.abm]\nsize = 64,16\nclean = 4,2,40,12\n"
              "base = pack+clean\nmask = system/Demo/lifted_m.abm\n"
              "line = demo.hello | 6,12,8 | bold | ffffff | left | 34\n\n"
@@ -87,7 +89,7 @@ int main(void)
     check(ez2_textspec_count() == 0 && !ez2_textspec_has("system/Demo/plate.abm"),
           "inert before load");
     n = ez2_textspec_load(dir, 0);
-    check(n == 6, "load: the plates and their mask twins (the sizeless entry dropped)");
+    check(n == 7, "load: the plates and their mask twins (the sizeless entry dropped)");
     check(ez2_textspec_over_base("system/Demo/lifted.abm") &&
           ez2_textspec_clean_pack("system/Demo/lifted.abm") &&
           ez2_textspec_clean_pack("system/Demo/lifted_m.abm"),
@@ -107,6 +109,19 @@ int main(void)
         any = 0;
         if (over) { for (k = 0; k < 64 * 16 * 4; k++) if (over[k] != base[k]) any = 1; free(over); }
         check(over && any, "a white mask twin takes the words as a darken");
+        free(base);
+    }
+    {
+        unsigned char *base = (unsigned char *)calloc(128 * 32, 4), *over;
+#define AT(x, y) (over + ((size_t)(y) * 128 + (size_t)(x)) * 4)
+        over = ez2_textspec_render_over("system/Demo/boxed.abm", base, 128, 32, 64, 16);
+        check(over && AT(30, 14)[0] == 0x20 && AT(30, 14)[1] == 0x40 && AT(30, 14)[2] == 0x60 && AT(30, 14)[3] == 255,
+              "box: its colour, at the art's scale");
+        check(over && AT(16, 4)[3] == 0 && AT(47, 27)[3] == 0 && AT(16, 14)[3] == 255 && AT(47, 14)[3] == 255,
+              "box: round corners, both edges in");
+        check(over && AT(15, 14)[3] == 0 && AT(48, 14)[3] == 0, "box: nothing past it");
+#undef AT
+        free(over);
         free(base);
     }
     check(ez2_textspec_has("system/Demo/plate.abm"), "has: the manifest's path");
@@ -213,9 +228,9 @@ int main(void)
     }
 
     n = ez2_textspec_load(dir, "xx");
-    check(n == 6 && strcmp(ez2_textspec_string("demo.hello"), "II") == 0, "language: strings.xx.ini overrides");
+    check(n == 7 && strcmp(ez2_textspec_string("demo.hello"), "II") == 0, "language: strings.xx.ini overrides");
     n = ez2_textspec_load(dir, "zz");
-    check(n == 6 && strcmp(ez2_textspec_string("demo.hello"), "HELLO") == 0, "language: a missing file leaves the originals");
+    check(n == 7 && strcmp(ez2_textspec_string("demo.hello"), "HELLO") == 0, "language: a missing file leaves the originals");
     ez2_textspec_unload();
     check(ez2_textspec_count() == 0 && ez2_textspec_string("demo.hello") == 0, "unload");
     check(ez2_textspec_load("/nonexistent/dir", 0) == 0, "load: no manifest, inert");

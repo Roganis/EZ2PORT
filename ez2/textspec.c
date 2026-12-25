@@ -18,6 +18,7 @@
 
 #define MAX_RUNS  16
 #define MAX_CLEAN 16
+#define MAX_BOX   16
 #define KEY_N     64
 #define PATH_N    256
 
@@ -48,6 +49,8 @@ typedef struct {
     int  clean_pack;                    /* `base = pack+clean`: the pack's copy still holds the words - clean it too */
     int  nclean;                        /* `clean = x0,y0,x1,y1`: the words' boxes in the source */
     int  clean[MAX_CLEAN][4];
+    int  nbox;                          /* `box = x0,y0,x1,y1 | rrggbb | radius`: drawn under the lines */
+    struct { int at[4], radius; unsigned rgb; } box[MAX_BOX];
 } Entry;
 
 typedef struct {
@@ -393,6 +396,14 @@ static int read_manifest(const char *path)
                 cur->shadow = atoi(val);
                 if (cur->shadow < 0) cur->shadow = 0;
                 if (cur->shadow > 8) cur->shadow = 8;
+            } else if (strcmp(key, "box") == 0) {
+                /* a filled box with round corners, over the art if there is
+                 * any and under the words */
+                int *c = cur->box[cur->nbox < MAX_BOX ? cur->nbox : 0].at;
+                if (cur->nbox < MAX_BOX &&
+                    sscanf(val, "%d,%d,%d,%d | %x | %d", &c[0], &c[1], &c[2], &c[3],
+                           &cur->box[cur->nbox].rgb, &cur->box[cur->nbox].radius) == 6)
+                    cur->nbox++;
             } else if (strcmp(key, "clean") == 0) {
                 /* `clean = x0,y0,x1,y1`: a box the game's words sit in,
                  * in the tile's pixels, inclusive. Without a pack copy the
@@ -745,6 +756,21 @@ int ez2_textspec_has(const char *rel)
     return rel && g_n && find_entry(rel) != 0;
 }
 
+int ez2_textspec_ink_end(const char *rel)
+{
+    int w, h, lw, lh, x, y, end = 0;
+    unsigned char *px = ez2_textspec_render(rel, 1, &w, &h, &lw, &lh);
+
+    for (y = 0; px && y < h; y++)
+        for (x = w - 1; x >= end; x--)
+            if (px[((size_t)y * (size_t)w + (size_t)x) * 4 + 3]) {
+                end = x + 1;
+                break;
+            }
+    free(px);
+    return end;
+}
+
 int ez2_textspec_clean_pack(const char *rel)
 {
     Entry *e = rel && g_n ? find_entry(rel) : 0;
@@ -856,6 +882,43 @@ unsigned char *ez2_textspec_upscale(const unsigned char *rgba, int w, int h, int
     return out;
 }
 
+/* The plate's boxes into `out`, `scale` pixels to one of the tile's, their edges
+ * by the distance to them; `mask`: black, for the twin. */
+static void boxes_over(const Entry *e, unsigned char *out, int bw, int bh, int scale,
+                       int mask)
+{
+    int i, x, y, c;
+
+    for (i = 0; i < e->nbox; i++) {
+        const int *b = e->box[i].at;
+        const float r = (float)(e->box[i].radius * scale);
+        const float x0 = (float)(b[0] * scale), y0 = (float)(b[1] * scale);
+        const float x1 = (float)((b[2] + 1) * scale), y1 = (float)((b[3] + 1) * scale);
+
+        for (y = b[1] * scale; y < (b[3] + 1) * scale; y++)
+            for (x = b[0] * scale; x < (b[2] + 1) * scale; x++) {
+                const float px = (float)x + 0.5f, py = (float)y + 0.5f;
+                const float dx = px < x0 + r ? x0 + r - px : px > x1 - r ? px - x1 + r : 0.0f;
+                const float dy = py < y0 + r ? y0 + r - py : py > y1 - r ? py - y1 + r : 0.0f;
+                float cov = dx > 0.0f && dy > 0.0f ? r - sqrtf(dx * dx + dy * dy) + 0.5f : 1.0f;
+                unsigned char *o;
+
+                if (x < 0 || y < 0 || x >= bw || y >= bh || cov <= 0.0f)
+                    continue;
+                if (cov > 1.0f)
+                    cov = 1.0f;
+                o = out + ((size_t)y * (size_t)bw + (size_t)x) * 4;
+                for (c = 0; c < 3; c++) {
+                    const float to = mask ? 0.0f : (float)(e->box[i].rgb >> (16 - 8 * c) & 0xff);
+
+                    o[c] = (unsigned char)((float)o[c] + (to - (float)o[c]) * cov + 0.5f);
+                }
+                if ((float)o[3] < cov * 255.0f)
+                    o[3] = (unsigned char)(cov * 255.0f);
+            }
+    }
+}
+
 unsigned char *ez2_textspec_render_over(const char *rel,
                                         const unsigned char *base, int bw, int bh,
                                         int lw, int lh)
@@ -928,6 +991,7 @@ unsigned char *ez2_textspec_render_over(const char *rel,
             return out;
         }
     }
+    boxes_over(find_entry(rel), out, bw, bh, scale, 0);
     /* the text's coverage is in its colour (a plate carries alpha 255 where
      * there is ink), so a source-over by the run's brightness: the ink's
      * colour at full coverage, the base where there is none */
@@ -1182,6 +1246,8 @@ static unsigned char *render_entry(const char *rel, int scale, int soft,
             rgba[k * 4 + 3] = mask ? 255 : 0;
         }
     }
+    if (!plate->over_base)              /* over art they are ez2_textspec_render_over's */
+        boxes_over(plate, rgba, W, H, scale, mask);
     for (i = 0; i < plate->nrun; i++) {
         const Run *r = &plate->run[i];
         const char *text = r->lit ? r->lit : ez2_textspec_string(r->key);
