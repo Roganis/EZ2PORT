@@ -7,6 +7,7 @@
 #include "../../ez2/screenspec.h"
 #include "../../ez2/util.h"
 #include "../../ez2/tone.h"
+#include "../../ez2/chartpair.h"
 
 
 typedef struct {
@@ -1926,6 +1927,175 @@ void ranking_print(const ez2_ranking *t, int place, const char *key)
                t->slots[k].score, k == place ? "  <-" : "");
 }
 
+/* The rules a lane's notes are judged by: its player's chart's. `ini`, `ini2`,
+ * `duo` and `lane_player` are play_chart's. */
+#define LANE_INI(l) (duo && lane_player[l] ? &ini2 : &ini)
+
+/* A chart's keysound table, or both it and the chart. 0 when either is not
+ * there to read. */
+static int chart_index(const char *path, const char *exe, ez2_ezi *out)
+{
+    char sibling[2048];
+    unsigned char *text;
+    size_t n = 0;
+    int ok;
+
+    if (!ez2_vfs_sibling(path, "ezi", sibling, sizeof sibling))
+        return 0;
+    text = ez2_file_read_decrypted(sibling, exe, EZ2_KEY_EZI, &n);
+    ok = text && ez2_ezi_parse((const char *)text, n, out) == EZ2_EZI_OK;
+    free(text);
+    return ok;
+}
+
+int chart_sounds(const char *path, const char *exe, ez2_chart *chart, ez2_ezi *index)
+{
+    size_t n = 0;
+    unsigned char *bytes = ez2_file_read_decrypted(path, exe, EZ2_KEY_EZ, &n);
+    int ok = bytes && ez2_chart_parse(bytes, n, chart) == EZ2_CHART_OK;
+
+    free(bytes);
+    if (!ok)
+        return 0;
+    if (chart_index(path, exe, index))
+        return 1;
+    ez2_chart_free(chart);
+    return 0;
+}
+
+/* A chart's own rules: the windows as this mode judges them, the gauge rates,
+ * the level. */
+static void chart_rules(const char *chart_path, const char *exe, ez2_mode mode,
+                        int catch_mode, ez2_song_ini *ini)
+{
+    char sibling[2048];
+    unsigned char *ini_text;
+    size_t n = 0;
+
+    /* "....ez" -> "....ini": the extension GROWS by one, so this cannot be a
+     * two-character overwrite. Getting that wrong silently opened "....in".
+     * AND THE STEM'S CASE IS NOT THE CHART'S. `catch1p-10Blitz.ez` sits
+     * beside `catch1p-10blitz.ini` - the game's filesystem never cared -
+     * and a plain fopen on a case-sensitive disk missed 817 of them (48 in
+     * EZ2Catch alone), which then played on the code defaults' windows,
+     * gauge and level. ez2judge already looked it up this way. */
+    if (!ez2_vfs_sibling(chart_path, "ini", sibling, sizeof sibling)) {
+        snprintf(sibling, sizeof sibling, "%s", chart_path);
+        { size_t l = strlen(sibling);
+          if (l > 3 && l + 2 < sizeof sibling) strcpy(sibling + l - 2, "ini"); }
+    }
+    ini_text = ez2_file_read_decrypted(sibling, exe, EZ2_KEY_INI, &n);
+    if (ini_text) ez2_song_ini_parse((const char *)ini_text, n, ini);
+    else          ez2_song_ini_defaults(ini);
+    /* The game judges with the file's windows PLUS 3 ticks (@0x430793), never
+     * with the raw ones - or plus ONE under CV2Mix: the test at 0x43078d is
+     * g_1b2eb6c, the flag runCv2Mix @0x417a30 raises, against a zeroed edi. */
+    /* NOT IN EZ2CATCH: CatchPlayer::beginStage @0x473fd0 hands setWindows
+     * the file's four values as they are (0x474161..0x474189). */
+    if (!catch_mode)
+        ez2_song_ini_apply_judge_widening(ini, mode == EZ2_MODE_CV2);
+    /* And the gauge rates get the director's per-mode adjustments before
+     * anything reads them: 14-key bonus, catch's GOOD zero (@0x4206e0 /
+     * @0x46c2b0 - PORT-DELTAS finding 15). The mode is the SELECTED one, so a
+     * CV2 chart (mode 12) gets no bonus even when its sub-mode would. */
+    ez2_song_ini_apply_mode_bonus(ini, mode);
+    /* AND THE MEASURE SCALE, which nothing called until the playfield needed
+     * it: m420640 @0x420640 FORCES the .gds/.ini value to 1.6 outside modes
+     * 6/7/8/9/12, so a chart that says 1.0 - or says nothing - still scrolls
+     * at 1.6. It is the lane's base scroll rate (resetLanes @0x427680). */
+    ez2_song_ini_apply_measure_scale(ini, mode);
+    free(ini_text);
+}
+
+/* 2P'S OWN DIFFICULTY (ez2/chartpair.h): their chart, `chart`'s backing
+ * without the sounds they press, and one table of both's samples. 0, with
+ * nothing changed, when the two cannot be played together - both then play
+ * 1P's. */
+static int second_chart(const char *path, const char *first, const char *exe,
+                        ez2_chart *chart, const int *lanes, int lane_count,
+                        ez2_chart *chart2, ez2_ezi *index)
+{
+    ez2_chart_pair pair;
+    ez2_ezi e2;
+
+    if (!chart_sounds(path, exe, chart2, &e2)) {
+        printf("2P's own chart: cannot read %s - both play 1P's\n", path);
+        return 0;
+    }
+    if (!chart_index(first, exe, index)) {
+        ez2_ezi_free(&e2);
+        ez2_chart_free(chart2);
+        return 0;
+    }
+    ez2_chart_pair_match(chart, index, chart2, &e2, lanes, lane_count, 1, &pair);
+    if (!pair.fits || ez2_chart_pair_merge(index, chart2, &e2) != 0) {
+        printf("2P's own chart: %s does not go with 1P's (%d of %d sounds, "
+               "%.1f ms apart) - both play 1P's\n", path, pair.shared,
+               pair.sounds, pair.drift_ms);
+        ez2_ezi_free(&e2);
+        ez2_ezi_free(index);
+        ez2_chart_free(chart2);
+        return 0;
+    }
+    printf("2P's own chart: %s - %d of %d sounds in both, %d of the backing "
+           "are 2P's keys\n", path, pair.shared, pair.sounds, pair.taken);
+    ez2_ezi_free(&e2);
+    return 1;
+}
+
+/* A stage's score on its chart's five: where it places, and the table as it is.
+ * It is written here only for a chart played on its own with --save; in a
+ * session the write waits for the name (main.c). `above` is the other
+ * player's score that goes on this table first, -1 for none. */
+static int rank_place(const PlayOpts *o, ez2_mode mode, ez2_tier tier, const char *key,
+                      const ez2_score *sc, const char *name, int above, ez2_ranking *table)
+{
+    const char *m = ez2_mode_name(mode);
+    int place;
+
+    if (o->save && !o->defer_rank && !sc->failed) {   /* a dead gauge writes nothing (main.c) */
+        place = ez2_ranking_submit(o->root, m, key, (int)tier, name, (int)sc->score, table);
+    } else {
+        /* The table is read, sorted (@0x450690 normalises every table
+         * it opens) and the score PLACED against it without writing:
+         * m456870 @0x456870's go/no-go for the name entry, and the
+         * PLACE plate the result shows. The write waits for the name. */
+        ez2_ranking_load(o->root, m, key, (int)tier, table);
+        ez2_ranking_sort(table);
+        if (above >= 0) {
+            int at = ez2_ranking_place(table, above);
+
+            if (at >= 0) {
+                memmove(&table->slots[at + 1], &table->slots[at],
+                        (size_t)(EZ2_RANK_SLOTS - 1 - at) * sizeof table->slots[0]);
+                table->slots[at].score = above;
+            }
+        }
+        /* The PLACE is always decided - the original's result shows
+         * the plate and runs the name entry whether or not anything
+         * is later written; only the WRITE is the port's --save
+         * business (main.c). Measured 2026-09-08: a cleared 5K stage
+         * showed 1ST PLACE and ran the ranking on the original and
+         * neither on the port. */
+        place = ez2_ranking_place(table, (int)sc->score);
+    }
+    if (o->save) {
+        printf("  ---\n");
+        if (place == EZ2_RANKING_NOT_SAVED)
+            fprintf(stderr, "ranking: the score on %s could not be saved\n", key);
+        else if (sc->failed)
+            printf("  the gauge ran out: %ld is not saved\n", sc->score);
+        else if (place < 0)
+            printf("  %ld does not make this chart's top five\n", sc->score);
+        else if (o->defer_rank)      /* main.c prints the board then */
+            printf("  %ld places %d of 5: it is saved with the name\n",
+                   sc->score, place + 1);
+        else
+            ranking_print(table, place, key);
+    }
+    return place;
+}
+
 int play_chart(const PlayOpts *o, PlayResult *res)
 {
     const char *exe = o->exe, *root = o->root, *chart_path = o->chart_path;
@@ -1951,7 +2121,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * nothing downstream may read `o->opts` directly. */
     ez2_player_opts po[EZ2_PLAYERS];
     int same;
-    int own_order;               /* 2P's lanes play `chart2`, their own order */
+    int own_order;               /* 2P's lanes play `chart2`: their own order ... */
+    int own_chart = 0;           /* ... or their own difficulty */
     ez2_chart chart2;
     int live_pct;
     double vclock = 0.0;
@@ -1990,11 +2161,12 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     unsigned long age_n = 0, age_sum = 0, age_max = 0;
     double miss_window_ms = 0.0;               /* the widest MISS window on the chart */
     char sibling[2048];
-    unsigned char *chart_bytes = 0, *ini_text = 0, *ezi_text = 0;
+    unsigned char *chart_bytes = 0, *ezi_text = 0;
     size_t n = 0;
     ez2_chart chart;
-    ez2_song_ini ini;
+    ez2_song_ini ini, ini2;      /* 2P's: 1P's again but for a chart of their own */
     ez2_ezi index;
+    int index_ready = 0;         /* read early, with 2P's samples in it */
     ez2_chart_id id;
     ez2_gds gds;
     const char *gds_mode;
@@ -2173,7 +2345,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     memset(paddle_open, 0, sizeof paddle_open);
     strum_until[0] = strum_until[1] = -1.0;
     g_catch_paddle = 0;
-    res->place = -1;
+    res->place = res->place2 = -1;
 
     /* --- chart, rules and lanes --- */
     if (!load_keys(exe))
@@ -2348,8 +2520,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 }
                 lane_count += n2;
                 duo = 1;
-                printf("  two players: %d lanes each, the same chart on both\n",
-                       n2);
+                printf("  two players: %d lanes each\n", n2);
             }
         } else {
             /* TWO PLAYERS IS TWO FIELDS, AND THE PORT HAS ONE.
@@ -2618,6 +2789,12 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * index, the scroll, the judge. The `.gds` map is what the four mirrors
      * need, because they select lanes by CONTROL ID, not by position. */
     own_order = own_order && duo;
+    if (duo && !catch_mode && id.mode != EZ2_MODE_CV2 && o->p2_chart_path && o->p2_chart_path[0] &&
+        strcmp(o->p2_chart_path, chart_path) != 0)
+        own_chart = second_chart(o->p2_chart_path, chart_path, exe, &chart,
+                                 lanes, lane_p1, &chart2, &index);
+    if (own_chart)
+        own_order = index_ready = 1;
     if (po[0].order != EZ2_OPT_NONE || own_order) {
         ez2_lane_map lm;
         ez2_rng orng = EZ2_RNG_INIT;
@@ -2644,7 +2821,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * from 1P's, so two RANDOMs are two layouts and --order-seed still
          * makes the pair repeat. The lane map is 1P's: 2P's lanes play the
          * same tracks, lane for lane (above). */
-        if (own_order && ez2_chart_copy(&chart, &chart2) != 0) {
+        if (own_order && !own_chart && ez2_chart_copy(&chart, &chart2) != 0) {
             printf("order: no memory for 2P's own - both play 1P's\n");
             own_order = 0;
         }
@@ -2656,42 +2833,14 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         }
     }
 
-    /* "....ez" -> "....ini": the extension GROWS by one, so this cannot be a
-     * two-character overwrite. Getting that wrong silently opened "....in".
-     * AND THE STEM'S CASE IS NOT THE CHART'S. `catch1p-10Blitz.ez` sits
-     * beside `catch1p-10blitz.ini` - the game's filesystem never cared -
-     * and a plain fopen on a case-sensitive disk missed 817 of them (48 in
-     * EZ2Catch alone), which then played on the code defaults' windows,
-     * gauge and level. ez2judge already looked it up this way. */
-    if (!ez2_vfs_sibling(chart_path, "ini", sibling, sizeof sibling)) {
-        snprintf(sibling, sizeof sibling, "%s", chart_path);
-        { size_t l = strlen(sibling);
-          if (l > 3 && l + 2 < sizeof sibling) strcpy(sibling + l - 2, "ini"); }
-    }
-    ini_text = ez2_file_read_decrypted(sibling, exe, EZ2_KEY_INI, &n);
-    if (ini_text) ez2_song_ini_parse((const char *)ini_text, n, &ini);
-    else          ez2_song_ini_defaults(&ini);
-    /* The game judges with the file's windows PLUS 3 ticks (@0x430793), never
-     * with the raw ones - or plus ONE under CV2Mix: the test at 0x43078d is
-     * g_1b2eb6c, the flag runCv2Mix @0x417a30 raises, against a zeroed edi. */
-    /* NOT IN EZ2CATCH: CatchPlayer::beginStage @0x473fd0 hands setWindows
-     * the file's four values as they are (0x474161..0x474189). */
-    if (!catch_mode)
-        ez2_song_ini_apply_judge_widening(&ini, id.mode == EZ2_MODE_CV2);
-    /* And the gauge rates get the director's per-mode adjustments before
-     * anything reads them: 14-key bonus, catch's GOOD zero (@0x4206e0 /
-     * @0x46c2b0 - PORT-DELTAS finding 15). The mode is the SELECTED one, so a
-     * CV2 chart (mode 12) gets no bonus even when its sub-mode would. */
-    ez2_song_ini_apply_mode_bonus(&ini, id.mode);
+    chart_rules(chart_path, exe, id.mode, catch_mode, &ini);
+    ini2 = ini;
+    if (own_chart)
+        chart_rules(o->p2_chart_path, exe, id.mode, catch_mode, &ini2);
     /* RACEMODE (m46d360's ladder, after the extreme arm): the paddle is 65
      * wide, or 0 under autoplay, and every catch is a crash (ez2_score). */
     if (catch_mode && ini.race_mode)
         paddle_half = auto_play ? 0.0f : 65.0f;
-    /* AND THE MEASURE SCALE, which nothing called until the playfield needed
-     * it: m420640 @0x420640 FORCES the .gds/.ini value to 1.6 outside modes
-     * 6/7/8/9/12, so a chart that says 1.0 - or says nothing - still scrolls
-     * at 1.6. It is the lane's base scroll rate (resetLanes @0x427680). */
-    ez2_song_ini_apply_measure_scale(&ini, id.mode);
 
     ez2_tempo_build(&chart, &g_tempo);
     g_tpm = chart.ticks_per_measure;
@@ -2709,7 +2858,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         if (g_bar_n < 0)
             g_bar_n = 0;
     }
-    miss_window_ms = (double)ini.miss_ticks * ez2_tick_ms(ez2_tempo_slowest(&g_tempo));
+    miss_window_ms = (double)(ini2.miss_ticks > ini.miss_ticks ? ini2.miss_ticks
+                                                               : ini.miss_ticks) * ez2_tick_ms(ez2_tempo_slowest(&g_tempo));
 
     /* THE GAME'S SPEED IS A MULTIPLIER ON THE CHART'S BPM, not a pixel rate.
      * update2 @0x41e76e reads `songBpm * percent / 100` and the notes move at
@@ -3461,8 +3611,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     /* --- samples --- */
     if (!ez2_vfs_sibling(chart_path, "ezi", sibling, sizeof sibling))
         snprintf(sibling, sizeof sibling, "%s", chart_path);
-    ezi_text = ez2_file_read_decrypted(sibling, exe, EZ2_KEY_EZI, &n);
-    if (ezi_text && ez2_ezi_parse((const char *)ezi_text, n, &index) == EZ2_EZI_OK) {
+    ezi_text = index_ready ? 0 : ez2_file_read_decrypted(sibling, exe, EZ2_KEY_EZI, &n);
+    if (index_ready ||
+        (ezi_text && ez2_ezi_parse((const char *)ezi_text, n, &index) == EZ2_EZI_OK)) {
         char dir[1024], swapped[EZ2_EZI_NAME], full[2048];
         const char *slash = strrchr(chart_path, '/');
         snprintf(dir, sizeof dir, "%.*s",
@@ -4194,7 +4345,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 if (h >= 0) {
                     PlayNote *q = &g_notes[h];
                     ez2_judgement tg = ez2_judge((rel - q->tail_ms) /
-                                                 q->tick_ms_size, &ini);
+                                                 q->tick_ms_size, LANE_INI(lane));
 
                     q->tail_done = 1;            /* the commit's f8 = r */
                     bga_notice(tg);
@@ -4388,7 +4539,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                      * candidacy uses this note's own, because a tick is worth
                      * a different number of milliseconds at every BPM. */
                     if (dt < -miss_window_ms) break;        /* sorted by time */
-                    win = (double)ini.miss_ticks * p->tick_ms_size;
+                    win = (double)LANE_INI(lane)->miss_ticks * p->tick_ms_size;
                     if (dt > win || dt < -win) continue;
                     if (dt < 0 ? -dt : dt) {
                         double a = dt < 0 ? -dt : dt;
@@ -4420,7 +4571,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                      * gives them slot 1's and slot 1's groups - the same
                      * keys by another number. */
                     int my_track = lanes[lane], g, k, hit = 0;
-                    StrayView view = { &ini, duo && lane_player[lane] ? 1 : 0 };
+                    StrayView view = { LANE_INI(lane), duo && lane_player[lane] ? 1 : 0 };
                     const int *grp = 0;
                     int gn = 0;
 
@@ -4441,7 +4592,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     if (hit) {
                         wrong_keys[view.player]++;
                         ez2_score_apply(duo && lane_player[lane] ? &sc2 : &sc,
-                                        EZ2_J_FAIL, &ini);
+                                        EZ2_J_FAIL, LANE_INI(lane));
                         bga_judge(bga, lane, EZ2_J_FAIL);
                         ez2_skin_on_judge(skin_for_lane(lane), EZ2_J_FAIL,
                                           track_for_lane(lane), 0);
@@ -4452,7 +4603,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 if (best >= 0) {
                     ez2_judgement v = ez2_judge(
                         (press - g_notes[best].time_ms) / g_notes[best].tick_ms_size,
-                        &ini);
+                        LANE_INI(lane));
                     if (v != EZ2_J_NONE && !catch_mode && !scratch_mode &&
                         !ez2_note_commits(g_notes[best].kind, sc.hold_flags)) {
                         /* Kinds 7..12: the note is taken and nothing else
@@ -4481,9 +4632,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                                                  g_notes[best].hold_ticks + 6,
                                                  g_notes[best].tick,
                                                  g_notes[best].kind,
-                                                 chart.ticks_per_measure, &ini);
+                                                 chart.ticks_per_measure, LANE_INI(lane));
                         } else {
-                            ez2_score_apply(duo && lane_player[lane] ? &sc2 : &sc, v, &ini);
+                            ez2_score_apply(duo && lane_player[lane] ? &sc2 : &sc, v, LANE_INI(lane));
                         }
                         bga_judge(bga, lane, v);
                         bga_notice(v);
@@ -4600,12 +4751,12 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                      * lane inside it still catches the fruit, at grade 5.
                      * The port dropped it the instant it reached the line. */
                     if (now - p->time_ms <
-                        (double)(ini.miss_ticks + 1) * p->tick_ms_size)
+                        (double)(LANE_INI(p->lane)->miss_ticks + 1) * p->tick_ms_size)
                         continue;
                     p->judged = 1;
                     p->fell = 1;
                     ez2_score_apply(duo && lane_player[p->lane] ? &sc2 : &sc,
-                                    EZ2_JUDGE_UNHIT, &ini);
+                                    EZ2_JUDGE_UNHIT, LANE_INI(p->lane));
                     bga_judge(bga, p->lane, EZ2_JUDGE_UNHIT);
                     bga_notice(EZ2_JUDGE_UNHIT);
                     ez2_skin_on_judge(skin_for_lane(p->lane), EZ2_JUDGE_UNHIT,
@@ -4667,15 +4818,15 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 if (p->hold_ticks)
                     ez2_score_hold_press(duo && lane_player[p->lane] ? &sc2 : &sc, p->lane, EZ2_J_KOOL,
                                          p->hold_ticks + 6, p->tick, p->kind,
-                                         chart.ticks_per_measure, &ini);
+                                         chart.ticks_per_measure, LANE_INI(p->lane));
                 else
-                    ez2_score_apply(duo && lane_player[p->lane] ? &sc2 : &sc, EZ2_J_KOOL, &ini);
+                    ez2_score_apply(duo && lane_player[p->lane] ? &sc2 : &sc, EZ2_J_KOOL, LANE_INI(p->lane));
                 bga_judge(bga, p->lane, EZ2_J_KOOL);
                 ez2_skin_on_judge(skin_for_lane(p->lane), EZ2_J_KOOL,
                                   track_for_lane(p->lane), -1);
                 last_judge = "KOOL";
                 last_judge_at = now;
-            } else if (now - p->time_ms > (double)ini.miss_ticks * p->tick_ms_size) {
+            } else if (now - p->time_ms > (double)LANE_INI(p->lane)->miss_ticks * p->tick_ms_size) {
                 p->judged = 1;
                 /* The expiry scan @0x426ab0 goes through the same commit,
                  * so an unhit kind 7..12 note is not even a MISS - but the
@@ -4691,10 +4842,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                      * key stays up, and holding it late recovers GOOD. */
                     ez2_score_hold_press(duo && lane_player[p->lane] ? &sc2 : &sc, p->lane, EZ2_JUDGE_UNHIT,
                                          p->hold_ticks + 6, p->tick, p->kind,
-                                         chart.ticks_per_measure, &ini);
+                                         chart.ticks_per_measure, LANE_INI(p->lane));
                     ez2_score_hold_set_held(duo && lane_player[p->lane] ? &sc2 : &sc, p->lane, lane_down[p->lane]);
                 } else {
-                    ez2_score_apply(duo && lane_player[p->lane] ? &sc2 : &sc, EZ2_JUDGE_UNHIT, &ini);
+                    ez2_score_apply(duo && lane_player[p->lane] ? &sc2 : &sc, EZ2_JUDGE_UNHIT, LANE_INI(p->lane));
                 }
                 ez2_skin_on_judge(skin_for_lane(p->lane), EZ2_JUDGE_UNHIT,
                                   track_for_lane(p->lane), -1);
@@ -4895,7 +5046,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 ez2_score_hold_advance(&sc2, ez2_tempo_tick_at_ms(&g_tempo,
                                                               now - LEAD_IN_MS,
                                                               chart.ticks_per_measure),
-                                   &ini);
+                                   &ini2);
             /* The pump draws a judgement per instalment; so does the HUD -
              * AND EACH FIELD DRAWS ITS OWN. Two players is two panels with
              * a judgement plate and a combo readout each, so a plate raised
@@ -5769,52 +5920,36 @@ pass_end:
     rank_key = (o->rank_key && o->rank_key[0]) ? o->rank_key : id.stem;
 
     if (root && id.mode != EZ2_MODE_UNKNOWN && rank_key[0]) {
-        ez2_ranking table;
-        int place;
+        ez2_chart_id id2 = id;
+        int second;     /* 2P's goes first: the better of two on one chart */
 
-        if (save && !o->defer_rank && !sc.failed) {   /* a dead gauge writes nothing (main.c) */
-            place = ez2_ranking_submit(root, ez2_mode_name(id.mode), rank_key,
-                                       (int)id.tier, player, (int)sc.score,
-                                       &table);
+        if (own_chart)
+            ez2_chart_id_parse(o->p2_chart_path, &id2);
+        /* TWO SCORES. The original places none with two players (main.c's
+         * ranking step); the port places each on its own chart, and on one
+         * chart the lower below the higher, as two stages would leave it. */
+        second = duo && !sc2.failed && !ez2_faithful();
+        if (second && id2.tier == id.tier && (sc.failed || sc2.score > sc.score)) {
+            res->place2 = rank_place(o, id.mode, id2.tier, rank_key, &sc2,
+                                     o->p2_name ? o->p2_name : player, -1, &res->table2);
+            res->place = rank_place(o, id.mode, id.tier, rank_key, &sc, player,
+                                    res->place2 >= 0 ? (int)sc2.score : -1, &res->table);
         } else {
-            /* The table is read, sorted (@0x450690 normalises every table
-             * it opens) and the score PLACED against it without writing:
-             * m456870 @0x456870's go/no-go for the name entry, and the
-             * PLACE plate the result shows. The write waits for the name. */
-            ez2_ranking_load(root, ez2_mode_name(id.mode), rank_key,
-                             (int)id.tier, &table);
-            ez2_ranking_sort(&table);
-            /* The PLACE is always decided - the original's result shows
-             * the plate and runs the name entry whether or not anything
-             * is later written; only the WRITE is the port's --save
-             * business (main.c). Measured 2026-09-08: a cleared 5K stage
-             * showed 1ST PLACE and ran the ranking on the original and
-             * neither on the port. */
-            place = ez2_ranking_place(&table, (int)sc.score);
+            res->place = rank_place(o, id.mode, id.tier, rank_key, &sc, player, -1,
+                                    &res->table);
+            if (second)
+                res->place2 = rank_place(o, id.mode, id2.tier, rank_key, &sc2,
+                                         o->p2_name ? o->p2_name : player,
+                                         id2.tier == id.tier && !sc.failed &&
+                                         res->place >= 0 ? (int)sc.score : -1,
+                                         &res->table2);
         }
-        res->place = place;
-        res->table = table;
         res->have_table = 1;
         snprintf(res->rank_key, sizeof res->rank_key, "%.63s", rank_key);
         res->rank_tier = (int)id.tier;
+        res->rank_tier2 = (int)id2.tier;
         res->order = o->opts[0].order;
         res->auto_assist = o->opts[0].auto_assist;
-
-        if (save) {
-            printf("  ---\n");
-            if (place == EZ2_RANKING_NOT_SAVED)
-                fprintf(stderr, "ranking: the score on %s could not be saved\n",
-                        rank_key);
-            else if (sc.failed)
-                printf("  the gauge ran out: %ld is not saved\n", sc.score);
-            else if (place < 0)
-                printf("  %ld does not make this chart's top five\n", sc.score);
-            else if (o->defer_rank)      /* main.c prints the board then */
-                printf("  %ld places %d of 5: it is saved with the name\n",
-                       sc.score, place + 1);
-            else
-                ranking_print(&table, place, rank_key);
-        }
     } else if (save) {
         fprintf(stderr, "ez2play: --save needs --root and a chart whose name "
                         "gives a mode and a song\n");
@@ -5858,7 +5993,6 @@ pass_end:
         if (bt_win[i]) ezTextureFree(bt_win[i]);
     ez2_chart_free(&chart);
     free(chart_bytes);
-    free(ini_text);
     free(ezi_text);
 
     if (g_skin) { ez2_skin_free(g_skin); g_skin = 0; }
@@ -5888,6 +6022,14 @@ pass_end:
     res->quit        = quit;
     res->played      = 1;
     res->level       = ini.level;
+    res->level2      = ini2.level;
+    res->tier2       = id.tier;
+    if (own_chart) {
+        ez2_chart_id two;
+
+        ez2_chart_id_parse(o->p2_chart_path, &two);
+        res->tier2 = two.tier;
+    }
     res->duo         = duo;
     res->sc2         = sc2;
     res->t1          = duo ? total_notes - total_p2 : total_notes;

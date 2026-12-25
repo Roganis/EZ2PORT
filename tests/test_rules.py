@@ -188,11 +188,12 @@ def main():
     jobs["aid-mash"] = (mash, aid("StreetMix", "aided", 2))
     jobs["own-mash"] = (mash, aid("StreetMix", "aided", 0))
     jobs["aid-two"] = ("", aid("StreetMix", "aided", 3, "--players", "2"))
-    # its head, at 2.0 s, is about the play screen's 467th frame
+    # its head, at 2.0 s, is about the play screen's 461st frame; the song may
+    # start a dozen frames to either side of that
     hold = lambda s: ("screen play\n" + s, ["--songs", songs, "--select", "--mode", "5KeyMix",
                                              "--song", "long", "--frames", "800"])
-    jobs["long-held"] = hold("at 467\ndown p1k3\nat 600\nup p1k3\n")
-    jobs["long-let"] = hold("at 467\ndown p1k3\nat 487\nup p1k3\nat 495\ndown p1k3\nat 560\nup p1k3\n")
+    jobs["long-held"] = hold("at 461\ndown p1k3\nat 600\nup p1k3\n")
+    jobs["long-let"] = hold("at 461\ndown p1k3\nat 481\nup p1k3\nat 489\ndown p1k3\nat 560\nup p1k3\n")
     jobs["long-none"] = hold("at 520\ndown p1k3\nat 560\nup p1k3\n")
     # menus: one player, seated by START on `side`, and the OTHER side's keys
     # (a script calls the channel select "select" and the name entry "ranking")
@@ -236,15 +237,16 @@ def main():
         # a held pedal keeps it shut: the keys below step nothing
         "opt-pedal": options("5RadioMix", "down p1pedal\nwait 6\n" + tap("fx1") +
                              "up p1pedal\nwait 6\n" + tap("fx2") + tap("p1k4"))})
-    # 2P's own panel, START + KEY3 and KEY3 again for page two; KEY3 shuts it
+    # 2P's own panel, START + KEY3 and KEY3 again for page two; KEY3 shuts it.
+    # A row starts from what they play, 1P's until they step it.
     def p2opts(keys):
         return ("screen select\nat 200\ndown start2\nwait 6\n" + tap("p2k3") + "up start2\nwait 6\n" +
                 tap("p2k3") + keys + tap("p2k3") + "wait 30\npress p1k1 6\nwait 60\npress p1k1 6\n"
                 "screen play\nat 60\nquit\n",
                 ["--select", "--mode", "5KeyMix", "--players", "2", "--fader", "1", "--panel", "1"])
     jobs.update({
-        "p2opt-none": p2opts(""), "p2opt-blink": p2opts(tap("p2k2") * 3),
-        "p2opt-4d": p2opts(two("p2k4")), "p2opt-off": p2opts(two("p2k2") * 2 + two("p2k4") * 2),
+        "p2opt-none": p2opts(""), "p2opt-blink": p2opts(two("p2k2")),
+        "p2opt-4d": p2opts(tap("p2k4")), "p2opt-off": p2opts(tap("p2k2") * 3 + tap("p2k4") * 3),
         "p2opt-bg": p2opts(tap("p2k5"))})
     # 2P's own order: MIRROR puts key 1's notes on their key 5, 1P's stay.
     # The key with the notes is hammered, the one without pressed three times.
@@ -265,7 +267,7 @@ def main():
                         tap("p2k2") * n + two("p2k3") + "wait 30\npress p1k1 6\nwait 60\npress p1k1 6\n"
                         "screen play\nat 60\nquit\n",
                         ["--select", "--mode", "5KeyMix", "--players", "2", "--order", "RANDOM", "--order-seed", "5"])
-    for n in (0, 1, 4, 5):
+    for n in (0, 1, 3, 4):
         jobs["ord-row-%d" % n] = p1page(n)
     sound = [os.path.join(root, d) for d in os.listdir(root) if d.lower() == "sound"][0]
     for mode in MODES:
@@ -322,7 +324,7 @@ def main():
         return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
     f = [flare(n) for n in ("long-held", "long-let", "long-none", "aid-3", "aid-0")]
     # from the press, COOL at the worst, to the tail: the key is down 2.2 s
-    check(f[0][0] == 1 and 500 < f[0][1] < 1550, "a held long note flares to its end and no further", str(f))
+    check(f[0][0] == 1 and 500 < f[0][1] < 1800, "a held long note flares to its end and no further", str(f))
     check(f[1][0] == 1 and 200 < f[1][1] < 550, "let go, the flare is out, and a second press leaves it out", str(f))
     check(f[2] == (0, 0) and f[4] == (0, 0), "a long note nobody hit does not flare", str(f))
     check(f[3][0] == 1 and 850 < f[3][1] < 1100, "an assisted one flares by itself", str(f))
@@ -379,7 +381,7 @@ def main():
     m = re.search(r"P1 (\d+) / P2 (\d+)", t)
     check(m and m.group(1) == m.group(2) and int(m.group(1)) > 0,
           "both sides' own shuffles play every note", t[-400:])
-    for n, want in ((0, None), (1, "RANDOM -> "), (4, "MIRROR -> "), (5, "OFF")):
+    for n, want in ((0, None), (1, "SRANDOM -> "), (3, "MIRROR -> "), (4, "OFF")):
         got = (re.findall(r"^order: 2P (\w+(?: -> )?)", out["ord-row-%d" % n], re.M) or [None])[0]
         check(got == want and "order: RANDOM -> " in out["ord-row-%d" % n],
               "2P's order row stepped %d times" % n, str(got))

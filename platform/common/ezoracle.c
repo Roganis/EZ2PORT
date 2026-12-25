@@ -53,6 +53,12 @@ static void pace(void)
 {
     const Uint64 budget = 1000000000ull / 60;
     Uint64 now = SDL_GetTicksNS();
+    static int free_run = -1;       /* a test whose script has no play screen */
+
+    if (free_run < 0)
+        free_run = getenv("EZ2_ORACLE_UNPACED") != 0;
+    if (free_run)
+        return;
 
     if (g_next_frame_ns == 0 || now > g_next_frame_ns + budget * 4)
         g_next_frame_ns = now;

@@ -40,6 +40,7 @@ add_library(ez2core STATIC
   ez2/scr.c
   ez2/bm3.c
   ez2/chart.c
+  ez2/chartpair.c
   ez2/ssf.c
   ez2/ezi.c
   ez2/opini.c
@@ -1047,6 +1048,7 @@ add_test(NAME crypt_golden
          COMMAND test_crypt ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/synthetic.hex)
 
 ez2_core_test(test_abm abm_decode)
+ez2_core_test(test_chartpair chart_pair)
 ez2_core_test(test_dds dds_bc3)
 ez2_core_test(test_hidbridge hid_bridge)
 
@@ -1267,6 +1269,15 @@ if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_course.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_course_scratch)
   set_tests_properties(course_played PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+endif()
+
+# TWO PLAYERS, TWO DIFFICULTIES, and both scores kept. Saves into trees of
+# links of its own. Needs the game.
+if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
+  add_test(NAME versus_played
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_versus.py
+                   $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_versus_scratch)
+  set_tests_properties(versus_played PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
 endif()
 
 # THE UPDATER, from a server of the test's own: installed and started, put

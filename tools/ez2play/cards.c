@@ -888,22 +888,22 @@ void cards_stage(const char *mode_name, SelectState *st, const PlayResult *r)
         if (m >= 0 && m < EZ2_MODE_COUNT)
             s->card.style[m] = mix_style(1);
     }
-    stage_done(s, r, &r->sc2, r->t2, -1);
+    stage_done(s, r, &r->sc2, r->t2, r->place2);
 }
 
 /* The name entry's: what it opens with, and what was typed. */
-void cards_name(char *name, size_t n)
+void cards_name(int side, char *name, size_t n)
 {
-    Side *s = player(0);
+    Side *s = player(side);
 
     if (s && !name[0] && s->card.name[0])
         snprintf(name, n, "%s", s->card.name);
 }
 
-void cards_named(const char *name)
+void cards_named(int side, const char *name)
 {
     char t[EZ2_RANK_NAME + 1];
-    Side *s = player(0);
+    Side *s = player(side);
 
     if (!s || strcmp(name, EZ2_RANK_DEFAULT_NAME) == 0)
         return;

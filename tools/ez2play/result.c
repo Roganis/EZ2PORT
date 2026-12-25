@@ -57,6 +57,8 @@ static void result_set_number(ez2_bga_clip *clip, const char *root,
 /* The result screen - the game's own panel and readout clip with the port's
  * numbers set into their cells; the ranking table below them is the port's
  * addition. Returns 0 if the window closed. */
+#define SIDES_AT 60
+
 int run_result(const PlayResult *r, const char *player,
                       const char *root_for_result,
                       int frame_limit, const char *shot,
@@ -200,6 +202,11 @@ int run_result(const PlayResult *r, const char *player,
     const int duo = r->duo;
     double rate2 = duo ? ez2_score_rate(&r->sc2, r->t2) : 0.0;
     ez2_bga_clip *readout2 = 0, *allcombo2 = 0, *banner = 0;
+    /* TWO DIFFICULTIES, the port's: the panel's centre has 1P's figures on the
+     * left and 2P's on the right, so each side's level and tag go over their
+     * own, in the place of the one pair the screen was made for. */
+    const int apart = duo && r->tier2 != r->id.tier;
+    EzTexture *side_lv[2] = { 0, 0 }, *side_tag[2] = { 0, 0 }, *side_none = 0;
     EzSound *snd_battle = 0;
     int played_battle = 0;
     /* Which tick the winner banner came up on, or -1 while the page is still
@@ -619,9 +626,26 @@ int run_result(const PlayResult *r, const char *player,
             if (ez2_usersongs_asset(art, "Songname", pp, sizeof pp) ||
                 ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(songdraw, 1, 0, pp);
+            for (k = 0; apart && k < 2; k++) {
+                const int lv = k ? r->level2 : r->level, t = k ? (int)r->tier2 : d;
+
+                snprintf(rel, sizeof rel, SR("system\\Result\\Lvfont\\LV%02d.abm"),
+                         lv >= 0 && lv < 100 ? lv : 0);
+                side_lv[k] = screen_texture_load(g_spec, rel);
+                if (t >= 0 && t < 4) {
+                    snprintf(rel, sizeof rel, SR("system\\Result\\Diff_%s.abm"), kDiff[t]);
+                    side_tag[k] = screen_texture_load(g_spec, rel);
+                }
+            }
             snprintf(rel, sizeof rel, SR("system\\Result\\Lvfont\\LV%02d.abm"),
                      r->level >= 0 && r->level < 100 ? r->level : 0);
-            if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
+            if (apart) {                    /* the clip has pictures of its own there */
+                static const unsigned char none[4] = { 0, 0, 0, 0 };
+
+                side_none = ezTextureFromPixels(none, 1, 1);
+                ez2_bga_clip_set_texture_ref(songdraw, 2, 0, side_none);
+                ez2_bga_clip_set_texture_ref(songdraw, 4, 0, side_none);
+            } else if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                 ez2_bga_clip_set_texture(songdraw, 2, 0, pp);
             snprintf(rel, sizeof rel, SR("system\\resultdisc\\%s.abm"), art);
             if (ez2_usersongs_asset(art, "Disc", pp, sizeof pp) ||
@@ -635,7 +659,7 @@ int run_result(const PlayResult *r, const char *player,
                 if (r->channel[0])
                     ez2_bga_clip_set_texture(songdraw, 4, 0, rel);
             } else
-            if (d >= 0 && d < 4) {
+            if (d >= 0 && d < 4 && !apart) {
                 snprintf(rel, sizeof rel, SR("system\\Result\\Diff_%s.abm"), kDiff[d]);
                 if (ez2_vfs_resolve(root_for_result, rel, pp, sizeof pp))
                     ez2_bga_clip_set_texture(songdraw, 4, 0, pp);
@@ -804,11 +828,16 @@ int run_result(const PlayResult *r, const char *player,
             ez2_bga_clip_free(bgclip);
             ez2_bga_clip_free(panel);
             ez2_bga_clip_free(readout);
+            for (int q = 0; q < 2; q++) {
+                ezTextureFree(side_lv[q]);
+                ezTextureFree(side_tag[q]);
+            }
             ez2_bga_clip_free(readout2);
             ez2_bga_clip_free(allcombo2);
             ez2_bga_clip_free(banner);
             if (snd_battle) { ezSoundStop(snd_battle); ezSoundFree(snd_battle); }
             ez2_bga_clip_free(songdraw);
+            ezTextureFree(side_none);
             for (int q = 0; q < 10; q++)
                 if (cv2_digit[q]) ezTextureFree(cv2_digit[q]);
             ez2_bga_clip_free(stageplate);
@@ -944,6 +973,23 @@ int run_result(const PlayResult *r, const char *player,
             ez2_bga_clip_draw(songdraw, fr);
             if (cv2 || duo)
                 ezClearClip();
+        }
+        if (apart && frames >= SIDES_AT) {
+            const unsigned a = frames - SIDES_AT >= 15 ? 255u
+                             : (unsigned)(frames - SIDES_AT) * 17u;
+            const unsigned lit = 0xff000000u | a << 16 | a << 8 | a;
+
+            ezFillRect(386, 157, 20, 16, (a << 24) | 0x131214u);   /* the panel's own "LV" */
+            ezSetBlend(2, 2);               /* added: the colour is the fade */
+            for (int q = 0; q < 2; q++) {
+                if (side_lv[q])
+                    draw_texture(side_lv[q], q ? 379.0f : 229.0f, 148.0f, 32.0f, 32.0f,
+                                 lit);
+                if (side_tag[q])
+                    draw_texture(side_tag[q], q ? 324.0f : 242.0f, 156.0f, 64.0f, 16.0f,
+                                 lit);
+            }
+            ezSetBlend(5, 6);
         }
         if (ver && ez2_bga_clip_frames(ver) > 0)
             ez2_bga_clip_draw(ver, frames % ez2_bga_clip_period(ver));
@@ -1094,11 +1140,16 @@ result_skinned:
     ez2_bga_clip_free(bgclip);
     ez2_bga_clip_free(panel);
     ez2_bga_clip_free(readout);
+    ezTextureFree(side_lv[0]);
+    ezTextureFree(side_lv[1]);
+    ezTextureFree(side_tag[0]);
+    ezTextureFree(side_tag[1]);
     ez2_bga_clip_free(readout2);
     ez2_bga_clip_free(allcombo2);
     ez2_bga_clip_free(banner);
     if (snd_battle) { ezSoundStop(snd_battle); ezSoundFree(snd_battle); }
     ez2_bga_clip_free(songdraw);
+    ezTextureFree(side_none);
     for (int q = 0; q < 10; q++)
         if (cv2_digit[q]) ezTextureFree(cv2_digit[q]);
     ez2_bga_clip_free(stageplate);

@@ -241,6 +241,10 @@ typedef struct {
      * mode's business (mode_is_one_player) and whether it is DRAWN is the
      * port's - see the block in play_chart. 0/1 = one player. */
     int      players;
+    /* 2P's own difficulty, another chart of the same song; NULL (or one that
+     * does not go with 1P's, ez2/chartpair.h) is 1P's. `p2_name` is the name
+     * a score of theirs is written under without a session, NULL for 1P's. */
+    const char *p2_chart_path, *p2_name;
     /* --mode on a BARE CHART PATH. Normally the mode comes out of the
      * filename, but two conventions in the library do not carry it that way
      * (see the lane-set error in play_chart), so the flag has to be able to
@@ -288,6 +292,10 @@ typedef struct {
     int          duo;
     ez2_score    sc2;
     long         t1, t2;
+    int          level2;        /* their chart's, the same as 1P's or their own */
+    ez2_tier     tier2;
+    int          place2, rank_tier2;    /* as `place`: 2P's score on that chart's five */
+    ez2_ranking  table2;
     char         channel[EZ2_STAGE_NAME];   /* the course it was a stage of, "" for none */
     /* 1P's dial as the stage left it, for their card: the percent, and
      * CV2Mix's rung with the one it began on */
@@ -625,6 +633,17 @@ typedef struct {
     float           hint_w[2];      /* how far each goes on, its gap included */
     int             hint_off;       /* this layout's own is out */
     int             hint_tried;     /* -1: there is none, the layout's own stays */
+    /* 2P'S OWN DIFFICULTY, the port's: the original has one column for the
+     * cabinet. It follows 1P's (-1) until 2P steps it with their own black
+     * keys, and is then theirs for the credit. */
+    int             tier2;
+    int             fits_for;       /* the cursor whose charts `fits` is about, -1 none */
+    int             fits_known;     /* 0 asked for, 1 there */
+    int             fits_rest;      /* frames the cursor has stood still */
+    unsigned char   fits[EZ2_SONGDB_STEPS][EZ2_SONGDB_STEPS];
+    float           lv_col2;        /* their marker, in columns; eased as 1P's */
+    EzTexture      *seat_tag[2];    /* "1P", "2P" */
+    int             seat_tag_tried;
     EzTexture      *opt_tag[3];     /* whose layer it is: 1P's, 2P's, both's */
     int             opt_tag_tried;
 
@@ -662,6 +681,7 @@ typedef struct {
     int  tier;
     int  place;
     int  score;
+    int  side;              /* whose: 0 1P, 1 2P */
 } PendingName;
 
 /* THE RANKING SCREEN IS NAME ENTRY - the game's flow, per the owner: the
@@ -863,6 +883,7 @@ void warm_song_select(const char *root, const char *mode_name);
 void warm_stage(const char *root, const char *mode_name);
 void warm_result(const char *root, const char *mode_name, const char *song, int level);
 void warm_song(const char *chart_path);
+int  chart_sounds(const char *path, const char *exe, ez2_chart *chart, ez2_ezi *index);    /* play.c */
 /* ahead.c: the select's songs read while the list moves. */
 void ahead_on(int on);
 void ahead_stop(void);
@@ -870,6 +891,8 @@ int  ahead_preview(const char *root, const char *path);
 void ahead_preview_drop(void);
 int  ahead_preview_take(EzSound **out);
 void ahead_charts(const char *root, const char *mode_name, const ez2_song_entry *const *e, int n);
+void ahead_pairs(const char tier[EZ2_SONGDB_STEPS][1024], ez2_mode layout);
+int  ahead_pairs_take(unsigned char fits[EZ2_SONGDB_STEPS][EZ2_SONGDB_STEPS], int wait);
 int  ez2_faithful(void);      /* core.c: the deliberate departures switched off */
 void take_shot(const char *shot);
 void strip_variant(char *sw);
@@ -886,6 +909,11 @@ void select_opts_get(SelectOpts *o, const SelectState *st);
 void select_opts_set(SelectState *st, const SelectOpts *o);
 int *select_opt_counter(SelectState *st, ez2_optrow row);
 int select_opt_press(SelectState *st, ez2_mode mode, int fx);
+void seat_name_draw(int seat);          /* PLAYER 1 / PLAYER 2 on the name entry */
+int select_two_tiers(const char *mode_name);    /* 2P has a difficulty of their own here */
+int select_tier2(SelectState *st);              /* which: what they chose, or the nearest there is */
+int select_tier2_move(SelectState *st, int dir);
+void select_pairs_tick(SelectState *st, const char *mode_name, int wait);
 /* EACH PLAYER'S OWN. The effector row and what it opens are the cabinet's, and set
  * both sides; with two seated, START + KEY3 opens a player's own layer on their own
  * keys, and that sets theirs alone. What came of the tick, for its sounds: */
@@ -915,8 +943,8 @@ int  cards_seat_draw(int player, int cv2);  /* the name for PLAYER 1 or 2; 0 = n
 int  cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], int duo, int rungs,
                      int step[EZ2_PLAYERS]);
 void cards_play_end(void);
-void cards_name(char *name, size_t n);
-void cards_named(const char *name);
+void cards_name(int side, char *name, size_t n);
+void cards_named(int side, const char *name);
 void select_fx_lamps(ez2_mode mode, SelectState *st);
 void select_opts_load(SelectState *st, const char *root, const char *mode_name);
 void select_opts_slide(SelectState *st);
@@ -1139,7 +1167,7 @@ const char *radio_family(ez2_mode m);
 void select_opts_feed(menu_scene *m, SelectState *st, const char *mode_name);
 int run_channel_select(const char *root, const char *mode_name, const ez2_stageini *courses, const ez2_course **out, SelectOpts *opts, int frame_limit, const char *shot, int auto_go);
 int run_eyecatch(const char *root, const char *mode_name, const char *channel, int stage_no, int frame_limit, const char *shot);
-int run_name_entry(const char *root, const char *mode_name, const char *channel, char *name_io, size_t name_n, long session_score, int frame_limit, const char *shot);
+int run_name_entry(const char *root, const char *mode_name, const char *channel, int seat, char *name_io, size_t name_n, long session_score, int frame_limit, const char *shot);
 void testmenu_draw(const ez2_menu *m, const char *hint, const char *hint2);
 void testmenu_input_page(const ez2_keyconf *kc);
 int keys_default_path(char *out, size_t n);
