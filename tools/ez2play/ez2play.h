@@ -905,6 +905,7 @@ void cards_open(const char *root, int fake);
 void cards_close(void);
 void cards_tick(void);                  /* once a frame of a menu */
 void cards_credit(int on);
+void cards_setup_page(int frame_limit, const char *shot);   /* the test menu's: whose reader is which */
 void cards_apply_opts(const char *mode_name, SelectOpts *o);
 void cards_apply(const char *mode_name, SelectState *st);
 void cards_stage(const char *mode_name, SelectState *st, const PlayResult *r);

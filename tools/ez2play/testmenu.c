@@ -727,6 +727,10 @@ static int test_menu(const char *root, const char *exe,
 
         /* "port", or one of its pages: "port.display", "port.sound",
          * "port.themes", "port.input" */
+        if (want && strcmp(want, "readers") == 0) {
+            cards_setup_page(frame_limit, shot);
+            running = 0;
+        }
         if (want && strncmp(want, "port", 4) == 0 &&
             (want[4] == 0 || want[4] == '.') &&
             portmenu_page(want[4] ? want + 5 : "")) {

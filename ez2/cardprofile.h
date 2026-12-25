@@ -90,7 +90,8 @@ void ez2_card_take_skins(ez2_card *c, const ez2_card_skins *s);
 /* ---- the two sides' lines ------------------------------------------------- */
 enum { EZ2_CARD_NONE = 0, EZ2_CARD_SIGNIN, EZ2_CARD_OPTIONS, EZ2_CARD_SIGNOUT,
        EZ2_CARD_HELLO,              /* which side the reader is on; no card */
-       EZ2_CARD_SPEED };            /* a key of its speed page, in a song; no card */
+       EZ2_CARD_SPEED,              /* a key of its speed page, in a song; no card */
+       EZ2_CARD_TAP };              /* any card at all, before anybody signs in */
 
 typedef struct ez2_card_event {
     int  what;                      /* EZ2_CARD_* */
@@ -121,6 +122,10 @@ size_t ez2_card_msg_text(char *out, size_t n, const char *cmd, const char *text)
 size_t ez2_card_msg_result(char *out, size_t n, const char *song, long score,
                            int grade, int place);
 size_t ez2_card_msg_signout(char *out, size_t n);
+/* Whose reader it is, 1 or 2: it keeps it, and says `hello` with it. */
+size_t ez2_card_msg_side(char *out, size_t n, int side);
+/* Asks for that `hello`. */
+size_t ez2_card_msg_hello(char *out, size_t n);
 /* The dial in the song being played, for the reader's speed page: with `song` as
  * it begins, 0 percent when it is over. `rungs`: CV2Mix's, which has one step. */
 size_t ez2_card_msg_speed(char *out, size_t n, const char *song, int pct, int rungs);

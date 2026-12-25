@@ -189,6 +189,7 @@ int ez2_card_event_parse(const char *line, ez2_card_event *e)
             : strcmp(ev, "options") == 0 ? EZ2_CARD_OPTIONS
             : strcmp(ev, "signout") == 0 ? EZ2_CARD_SIGNOUT
             : strcmp(ev, "hello") == 0   ? EZ2_CARD_HELLO
+            : strcmp(ev, "card") == 0    ? EZ2_CARD_TAP
             : strcmp(ev, "speed") == 0   ? EZ2_CARD_SPEED : EZ2_CARD_NONE;
     if (e->what == EZ2_CARD_HELLO || e->what == EZ2_CARD_SPEED) {
         double side = ez2_json_num(j, "side", 1.0), step = ez2_json_num(j, "step", 0.0);
@@ -301,6 +302,16 @@ size_t ez2_card_msg_result(char *out, size_t n, const char *song, long score,
 size_t ez2_card_msg_signout(char *out, size_t n)
 {
     return line_done(out, n, snprintf(out, n, "{\"cmd\":\"signout\"}\n"));
+}
+
+size_t ez2_card_msg_side(char *out, size_t n, int side)
+{
+    return line_done(out, n, snprintf(out, n, "{\"cmd\":\"side\",\"side\":%d}\n", side == 2 ? 2 : 1));
+}
+
+size_t ez2_card_msg_hello(char *out, size_t n)
+{
+    return line_done(out, n, snprintf(out, n, "{\"cmd\":\"hello\"}\n"));
 }
 
 size_t ez2_card_msg_speed(char *out, size_t n, const char *song, int pct, int rungs)
