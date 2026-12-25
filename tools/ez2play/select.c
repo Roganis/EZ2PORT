@@ -4346,7 +4346,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         }
         if (layout && !skinned) {
             wide_push(&page, EZ_ANCHOR_LEFT);
-            if (seat_p1 && ez2_bga_clip_frames(seat_p1) > 0)
+            if (!cards_seat_draw(cv2m) && seat_p1 && ez2_bga_clip_frames(seat_p1) > 0)
                 ez2_bga_clip_draw(seat_p1, frames % ez2_bga_clip_period(seat_p1));
             wide_pop(&page);
             wide_push(&page, EZ_ANCHOR_RIGHT);

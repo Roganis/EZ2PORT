@@ -877,6 +877,7 @@ void cards_credit(int on);
 void cards_apply_opts(const char *mode_name, SelectOpts *o);
 void cards_apply(const char *mode_name, SelectState *st);
 void cards_stage(const char *mode_name, SelectState *st, const PlayResult *r);
+int  cards_seat_draw(int cv2);          /* the name for PLAYER 1; 0 = no card */
 void cards_name(char *name, size_t n);
 void cards_named(const char *name);
 void select_fx_lamps(ez2_mode mode, SelectState *st);
