@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../LICENSE. */
 #include "../ez2/usersongs.h"
+#include "../ez2/textspec.h"
 #include "../ez2/songdb.h"
 #include "../ez2/file.h"
 #include "../ez2/keytable.h"
@@ -112,6 +113,36 @@ int main(void)
           "an asset the ini does not name does not");
     check(ez2_usersongs_bga("mysong", out, sizeof out, &start) && start == 500 &&
           strstr(out, "movie.mp4"), "the movie and its 500 ms start");
+
+    /* a converter's title is text; a picture made by hand stays one */
+    {
+        char song[700], ini[800];
+
+        snprintf(song, sizeof song, "%s/text", root);
+        EZ2_TEST_MKDIR(song);
+        snprintf(ini, sizeof ini, "%s/manifest.ini", song);
+        put(ini, "[system/x.abm]\nsize = 8,8\nline = \"x\" | 1,7,5 | bold | ffffff | left\n");
+        snprintf(song, sizeof song, "%s/Theirs", root);
+        EZ2_TEST_MKDIR(song);
+        snprintf(ini, sizeof ini, "%s/song.ini", song);
+        put(ini, "[Song]\nKey = theirs\nTitle = A title; longer than the thirty-two bytes of the table\n"
+                 "Converter = any 1\n[Charts]\nStreetMix.NM = 3\n");
+        if (ez2_textspec_load(strcat(strcpy(song, root), "/text"), 0) && ez2_textspec_song("probe", "p")) {
+            const char *t;
+
+            memset(&db, 0, sizeof db);
+            ez2_usersongs_merge(&db, "StreetMix");
+            ez2_songdb_free(&db);
+            t = ez2_textspec_words("system/songname/theirs.abm");
+            check(t && strcmp(t, "A title; longer than the thirty-two bytes of the table") == 0,
+                  "a converted song's title is text, whole");
+            check(!ez2_textspec_has("system/songname/mysong.abm"), "one made by hand keeps its picture");
+            ez2_textspec_load(song, 0);
+            ez2_usersongs_titles();
+            check(ez2_textspec_has("system/songname/theirs.abm"), "and it is there again after a new manifest");
+        }
+        remove(ini);                    /* the folder outlives this run */
+    }
 
     /* the plaintext readers need no executable */
     snprintf(path, sizeof path, "%s/streetmix1p-mysong.ez", dir);

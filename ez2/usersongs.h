@@ -71,6 +71,13 @@ int ez2_usersongs_dir(const char *key, char *out, size_t n);
  * were added. Idempotent for a table that already holds the key. */
 int ez2_usersongs_merge(struct ez2_songdb *db, const char *mode_name);
 
+/* THE TITLES AS TEXT. A converter's `Songname` is only the title set small in
+ * white, 256x32: the words themselves are drawn instead, at the window's size
+ * (ez2_textspec_song). The merge does it for every package with a `Converter`;
+ * a package made by hand keeps its picture. This does it again for those read
+ * so far - after the manifest was loaded anew. */
+void ez2_usersongs_titles(void);
+
 /* The full path of a package asset - `kind` is the [Assets] key ("Disc",
  * "Songname", "Eyecatch", "Preview") - 1 if the song is a package and the
  * asset exists. */

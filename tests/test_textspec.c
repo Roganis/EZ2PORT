@@ -231,7 +231,25 @@ int main(void)
     check(n == 7 && strcmp(ez2_textspec_string("demo.hello"), "II") == 0, "language: strings.xx.ini overrides");
     n = ez2_textspec_load(dir, "zz");
     check(n == 7 && strcmp(ez2_textspec_string("demo.hello"), "HELLO") == 0, "language: a missing file leaves the originals");
+    /* an added song's title (ez2_textspec_song) */
+    check(ez2_textspec_song("mysong", "My Song") == 1 &&
+          strcmp(ez2_textspec_words("system\\SongName\\MySong.bmp"), "My Song") == 0,
+          "song: a title becomes a plate");
+    px = ez2_textspec_render("system/songname/mysong.abm", 2, &w, &h, &lw, &lh);
+    check(px != 0 && lw == 256 && lh == 32 && w == 512, "song: drawn at the window's scale");
+    free(px);
+    {
+        unsigned g = ez2_textspec_generation();
+
+        check(ez2_textspec_song("mysong", "My Song") == 1 && ez2_textspec_generation() == g &&
+              ez2_textspec_song("mysong", "Your Song") == 1 && ez2_textspec_generation() != g &&
+              strcmp(ez2_textspec_words("system/songname/mysong.abm"), "Your Song") == 0,
+              "song: the same again is nothing, a new title takes its place");
+    }
+    check(!ez2_textspec_song("other", "") && !ez2_textspec_has("system/songname/other.abm"),
+          "song: no title, no plate");
     ez2_textspec_unload();
+    check(!ez2_textspec_song("mysong", "My Song"), "song: nothing without a manifest");
     check(ez2_textspec_count() == 0 && ez2_textspec_string("demo.hello") == 0, "unload");
     check(ez2_textspec_load("/nonexistent/dir", 0) == 0, "load: no manifest, inert");
 

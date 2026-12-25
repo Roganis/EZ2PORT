@@ -43,6 +43,7 @@ typedef struct {
     int  w, h;
     int  nrun;
     Run  run[MAX_RUNS];
+    int  song;                          /* an added song's title (ez2_textspec_song) */
     int  mask_of;                       /* a mask twin: the plate's index; else -1 */
     int  shadow;                        /* `shadow = N`: the mask twin's soft edge, N tile pixels */
     int  over_base;                     /* `base = pack`: the lines go OVER the art */
@@ -746,6 +747,62 @@ int ez2_textspec_overlay(const char *path, int *refused)
     return applied;
 }
 
+static int plate_has_faces(const Entry *plate);
+
+int ez2_textspec_song(const char *key, const char *title)
+{
+    char path[PATH_N], *lit;
+    Entry *e;
+    Run *r;
+
+    if (!g_n || !key || !key[0] || !title || !title[0] ||
+        snprintf(path, sizeof path, "system/songname/%s.abm", key) >= (int)sizeof path)
+        return 0;
+    e = find_entry(path);
+    if (e && (!e->song || strcmp(e->run[0].lit, title) == 0))
+        return 1;
+    {
+        Entry probe;
+
+        memset(&probe, 0, sizeof probe);
+        probe.nrun = 1;
+        probe.run[0].lit = (char *)title;
+        probe.run[0].face = FACE_BOLD;
+        if (!face_path(FACE_BOLD) || !plate_has_faces(&probe))
+            return 0;
+    }
+    lit = (char *)malloc(strlen(title) + 1);
+    if (!lit)
+        return 0;
+    strcpy(lit, title);
+    ez2_before_change();
+    if (e) {
+        free(e->run[0].lit);
+        e->run[0].lit = lit;
+        g_generation++;                 /* the old words may be cached */
+        return 1;
+    }
+    e = add_entry(path);
+    if (!e) {
+        free(lit);
+        return 0;
+    }
+    e->song = 1;
+    e->w = 256;
+    e->h = 32;
+    e->nrun = 1;
+    r = &e->run[0];
+    r->lit = lit;
+    r->x = 246;
+    r->baseline = 22;
+    r->cap = 9.0f;
+    r->face = FACE_BOLD;
+    r->rgb = 0xffffff;
+    r->max_width = 236;
+    index_build();                      /* a look-up changes nothing */
+    return 1;
+}
+
 int ez2_textspec_count(void)
 {
     return g_n;
@@ -1047,7 +1104,8 @@ static const char *face_path(int face)
 }
 
 /* 1 if `text` holds a character the Latin faces do not have: CJK
- * ideographs, kana, hangul, the CJK punctuation and full-width forms. */
+ * ideographs, kana, hangul, the CJK punctuation and full-width forms, and
+ * the signs their titles are fond of (arrows, sums, stars, notes). */
 static int has_cjk(const char *text)
 {
     const unsigned char *p = (const unsigned char *)text;
@@ -1060,7 +1118,8 @@ static int has_cjk(const char *text)
         } else if ((*p & 0xf8) == 0xf0 && p[1] && p[2] && p[3]) {
             cp = ((*p & 0x07) << 18) | ((p[1] & 0x3f) << 12) | ((p[2] & 0x3f) << 6) | (p[3] & 0x3f); p += 4;
         } else { p++; continue; }
-        if ((cp >= 0x1100 && cp < 0x1200) || (cp >= 0x2e80 && cp < 0xa000) ||
+        if ((cp >= 0x1100 && cp < 0x1200) || (cp >= 0x2190 && cp < 0x27c0 && cp != 0x2212) ||
+            (cp >= 0x2e80 && cp < 0xa000) ||
             (cp >= 0xac00 && cp < 0xd7b0) || (cp >= 0xf900 && cp < 0xfb00) ||
             (cp >= 0xff00 && cp < 0xfff0) || cp >= 0x20000)
             return 1;

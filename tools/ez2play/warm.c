@@ -414,7 +414,8 @@ static void warm_song_art(WarmJob *j, const char *song, const char *kind, const 
 
     if (!j->art || j->art_n >= WARM_ART)
         return;
-    if (!ez2_usersongs_asset(song, kind, at, sizeof at))
+    if (!(strcmp(kind, "Songname") == 0 ? user_title_art(song, at, sizeof at)
+                                        : ez2_usersongs_asset(song, kind, at, sizeof at)))
         snprintf(at, sizeof at, "system/%s/%s.abm", dir, song);
     if (strlen(at) < 128)
         strcpy(j->art + (size_t)j->art_n++ * 128, at);

@@ -372,6 +372,20 @@ void strip_variant(char *sw)
         }
 }
 
+/* An added song's title for the loader: its words (ez2_textspec_song), or the
+ * picture in its package. 0 for the game's own songs. */
+int user_title_art(const char *key, char *out, size_t n)
+{
+    char rel[160];
+
+    if (!ez2_usersongs_asset(key, "Songname", out, n))
+        return 0;
+    snprintf(rel, sizeof rel, "system/songname/%s.abm", key);
+    if (ez2_textspec_has(rel))
+        snprintf(out, n, "%s", rel);
+    return 1;
+}
+
 /* What the prefetch was last asked for (select_prefetch). */
 static struct { const ez2_songdb *full; int cat, count, cursor, tier; } g_prefetch;
 
@@ -413,7 +427,7 @@ static const char *user_plate(const char *key)
         user_plates_forget();
         k = (int)(h % PLATE_MEMO);
     }
-    if (!ez2_usersongs_asset(key, "Songname", full, sizeof full))
+    if (!user_title_art(key, full, sizeof full))
         full[0] = 0;
     g_plate[k].key = strdup(key);
     g_plate[k].path = strdup(full);
