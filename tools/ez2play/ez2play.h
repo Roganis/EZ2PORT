@@ -266,6 +266,7 @@ typedef struct {
      * reverses the paddle (g_1b2e894). */
     int      catch_skin, catch_player, catch_turn;
     int         bass, treble;   /* the boosts, on from the start: a card's */
+    int         demo;           /* demo.c: so many seconds of it, for nobody; 0 = a game */
 } PlayOpts;
 
 typedef struct {
@@ -305,6 +306,7 @@ typedef struct {
     int          speed_pct2, rung2;         /* and 2P's */
     int          note_speed, note_speed2;   /* their green numbers, for the card (ez2/playeropts.h) */
     int          bass, treble;              /* the boosts as it ended, for the card too */
+    int          demo_out;                  /* a demo: DEMO_*, what ended it */
 } PlayResult;
 /* The window cache. Sized for the NAME RAIL, which is the widest reader:
  * m438d30 admits fifteen slots, and on a list under 30 songs those slots
@@ -964,6 +966,7 @@ int  cards_seat_draw(int player, int cv2);  /* the name for PLAYER 1 or 2; 0 = n
  * numbers, for the readers. 1 when there is one. */
 int  cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], const int green[EZ2_PLAYERS],
                      int duo, int rungs, int step[EZ2_PLAYERS]);
+int  cards_in(void);                     /* a card is signed in */
 const ez2_covers *cards_cover(int player);  /* the lane cover and the lift, as its reader has them now;
                                              * `at` 0: there is no reader */
 void cards_play_end(void);
@@ -1229,6 +1232,15 @@ void      portmenu_footer(const ez2_menu *m);
 void run_video_page(void);
 int run_test_menu(const char *root, const char *exe, const ez2_keyconf *kc, int frame_limit, const char *shot);
 int run_title(const char *root, const char *exe, const char *shot, int auto_go, int fast);
+/* A SONG BETWEEN TITLES (demo.c): one of the game's easy ones plays itself.
+ * run_demo's answer is what ended it; demo_wait_frames is how long the title
+ * waits for somebody first, 0 = for ever. A START that ended one is left in
+ * g_title_start (1, 2), and the title takes it. */
+enum { DEMO_OVER, DEMO_P1_START, DEMO_P2_START, DEMO_TEST, DEMO_LEFT };
+extern int g_title_start;
+int  demo_wait_frames(void);
+int  run_demo(const char *root, const char *exe, int bga, const char *shot);
+void demo_draw(int tick);               /* PRESS START over it */
 int run_mode_select(const char *root, char *mode_out, size_t mode_n, const char *shot, int auto_go);
 /* A mode two seated players may play (the mode select's two-player graph). */
 int mode_seats_two(int m);

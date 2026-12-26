@@ -232,7 +232,7 @@ int main(void)
     n = ez2_textspec_load(dir, "zz");
     check(n == 7 && strcmp(ez2_textspec_string("demo.hello"), "HELLO") == 0, "language: a missing file leaves the originals");
     /* an added song's title (ez2_textspec_song) */
-    check(ez2_textspec_song("mysong", "My Song") == 1 &&
+    check(ez2_textspec_song("mysong", "My Song", 0) == 1 &&
           strcmp(ez2_textspec_words("system\\SongName\\MySong.bmp"), "My Song") == 0,
           "song: a title becomes a plate");
     px = ez2_textspec_render("system/songname/mysong.abm", 2, &w, &h, &lw, &lh);
@@ -241,15 +241,37 @@ int main(void)
     {
         unsigned g = ez2_textspec_generation();
 
-        check(ez2_textspec_song("mysong", "My Song") == 1 && ez2_textspec_generation() == g &&
-              ez2_textspec_song("mysong", "Your Song") == 1 && ez2_textspec_generation() != g &&
+        check(ez2_textspec_song("mysong", "My Song", 0) == 1 && ez2_textspec_generation() == g &&
+              ez2_textspec_song("mysong", "Your Song", 0) == 1 && ez2_textspec_generation() != g &&
               strcmp(ez2_textspec_words("system/songname/mysong.abm"), "Your Song") == 0,
               "song: the same again is nothing, a new title takes its place");
     }
-    check(!ez2_textspec_song("other", "") && !ez2_textspec_has("system/songname/other.abm"),
+    {
+        /* the lower rows, where a title alone has nothing */
+        unsigned char *one = ez2_textspec_render("system/songname/mysong.abm", 1, &w, &h, &lw, &lh), *two;
+        unsigned g = ez2_textspec_generation();
+        int k, low1 = 0, low2 = 0;
+
+        check(ez2_textspec_song("mysong", "Your Song", "An Artist") == 1 && ez2_textspec_generation() != g,
+              "song: an artist is given to one that had none");
+        g = ez2_textspec_generation();
+        check(ez2_textspec_song("mysong", "Your Song", "An Artist") == 1 && ez2_textspec_generation() == g &&
+              strstr(ez2_textspec_words("system/songname/mysong.abm"), "Your Song") != 0,
+              "song: ...once, and the title is still the title");
+        two = ez2_textspec_render("system/songname/mysong.abm", 1, &w, &h, &lw, &lh);
+        for (k = 25 * 256; one && two && k < 27 * 256; k++) {
+            low1 += one[k * 4 + 3] > 64;
+            low2 += two[k * 4 + 3] > 64;
+        }
+        check(low2 > low1 + 10, "song: the artist is a smaller line under the title");
+        free(one);
+        free(two);
+        check(ez2_textspec_song("mysong", "Your Song", "") == 1, "song: and it can go again");
+    }
+    check(!ez2_textspec_song("other", "", 0) && !ez2_textspec_has("system/songname/other.abm"),
           "song: no title, no plate");
     ez2_textspec_unload();
-    check(!ez2_textspec_song("mysong", "My Song"), "song: nothing without a manifest");
+    check(!ez2_textspec_song("mysong", "My Song", 0), "song: nothing without a manifest");
     check(ez2_textspec_count() == 0 && ez2_textspec_string("demo.hello") == 0, "unload");
     check(ez2_textspec_load("/nonexistent/dir", 0) == 0, "load: no manifest, inert");
 

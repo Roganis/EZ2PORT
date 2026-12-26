@@ -1613,8 +1613,18 @@ tables_done:
                             continue;
                         break;
                     }
-                    continue;
                 }
+                if (titled == 4 || (titled == 3 && demo_wait_frames() && !g_credit.have)) {
+                    /* a minute and nobody: a song, and back to the title */
+                    int out = run_demo(root, exe, want_bga, shot);
+
+                    if (out == DEMO_P1_START || out == DEMO_P2_START)
+                        g_title_start = out;
+                    else if (out == DEMO_TEST && !ezPlatformRestarting())
+                        visit_test_menu(root, exe, auto_play ? 60 : frame_limit, shot);
+                }
+                if (titled == 3 || titled == 4)
+                    continue;
                 g_credit.total_play += 1;    /* g_totalPlay++ (runGame) */
                 /* THE FLOW FILE'S INSERTS (flow.c): a custom screen after
                  * the title / before the mode select, with the credit new. */

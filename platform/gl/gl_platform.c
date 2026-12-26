@@ -3598,6 +3598,54 @@ static void draw_quad_raw(float l, float t, float r, float b,
     glDrawArrays(GL_TRIANGLE_STRIP, stream_put(v, (GLsizeiptr)sizeof v), 4);
 }
 
+/* A copy of the picture before, put back over it at so much: a clip's rows are
+ * masks, sums and plain ones, and no one factor in each of them fades them all. */
+#ifndef GL_TEXTURE_SWIZZLE_A
+#define GL_TEXTURE_SWIZZLE_A 0x8E45
+#endif
+
+static EzCanvasTarget g_through;
+
+int ezSeeThroughBegin(void)
+{
+    if (!ezCanvasGrab(&g_through, 0, 0))
+        return 0;
+    bind_tex2d(g_through.tex);              /* the window's alpha says nothing */
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
+    return 1;
+}
+
+void ezSeeThroughEnd(float back)
+{
+    static EzTexture tex;                   /* no name: nothing records the draw */
+    GLfloat v[4 * 10];
+    int i;
+
+    tex.id = g_through.tex;
+    tex.tex_w = tex.w = g_through.w;
+    tex.tex_h = tex.h = g_through.h;
+    tex.u1 = tex.v1 = 1.0f;
+    ezSetCombiner(0);
+    ezSetBlend(5, 6);                       /* SRCALPHA / INVSRCALPHA */
+    ezBindTexture(0, &tex);
+    ezBindTexture(1, 0);
+    wrap_for(&tex, 0.0f, 0.0f, 1.0f, 1.0f);
+    uv_clamp_for(0.0f, 0.0f, 1.0f, 1.0f);
+    for (i = 0; i < 4; i++) {
+        GLfloat *p = v + i * 10;
+
+        p[6] = p[8] = (float)(i >> 1);
+        p[7] = p[9] = (float)!(i & 1);
+        p[0] = p[6] * (float)ez_canvas_w();
+        p[1] = p[7] * (float)ez_canvas_h();
+        p[2] = p[3] = p[4] = 1.0f;
+        p[5] = back < 0.0f ? 0.0f : back > 1.0f ? 1.0f : back;
+    }
+    bind_stages();
+    glDrawArrays(GL_TRIANGLE_STRIP, stream_put(v, (GLsizeiptr)sizeof v), 4);
+    ezBindTexture(0, 0);
+}
+
 void ezDrawQuad(const float *xy8, const float *uv4, unsigned int argb)
 {
     unsigned int c4[4];

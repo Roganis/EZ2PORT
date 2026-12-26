@@ -115,13 +115,14 @@ typedef struct ez2_card_event {
     int  side;                      /* HELLO: 1 or 2 */
     ez2_covers covers;              /* COVER: both, as they are now */
     int  step;                      /* SPEED: percent to add, 1, 10 or 25, or less */
+    int  combo;                     /* ...its `combo` was in it: an older reader has none */
     int  pct;                       /* UPDATE: how far; 100 = done, -1 = it did not work */
 } ez2_card_event;
 
 /* One line of a reader program's output: `{"ev":"signin","uid":..,"name":..,
  * "opts":{..}}` and its sisters, `{"ev":"hello","side":2}` and
  * `{"ev":"speed","step":-25}`, `{"ev":"cover","on":1,"skin":2,"at":30,
- * "lon":1,"lskin":0,"lat":20}`, the last three the lift's, and ez2reader's own
+ * "lon":1,"lskin":0,"lat":20,"combo":40}`, the three before the last the lift's, and ez2reader's own
  * `{"ev":"update","pct":40}`. 0 for anything else. */
 int  ez2_card_event_parse(const char *line, ez2_card_event *e);
 

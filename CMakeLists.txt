@@ -883,7 +883,7 @@ if(SDL3_FOUND)
   # is the same code; ez2play is main() calling it.
   add_library(ez2session STATIC
     tools/ez2play/main.c tools/ez2play/core.c tools/ez2play/play.c
-    tools/ez2play/select.c tools/ez2play/title.c tools/ez2play/result.c
+    tools/ez2play/select.c tools/ez2play/title.c tools/ez2play/demo.c tools/ez2play/result.c
     tools/ez2play/screens.c tools/ez2play/flow.c
     tools/ez2play/clips.c tools/ez2play/ranking.c tools/ez2play/testmenu.c
     tools/ez2play/portmenu.c tools/ez2play/bench.c tools/ez2play/measure.c
@@ -1303,6 +1303,11 @@ if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lanecover.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_lanecover_scratch)
   set_tests_properties(lane_cover PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77)
+  # a song plays itself between two rounds of the title
+  add_test(NAME demo_song
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_demosong.py
+                   $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_demosong_scratch)
+  set_tests_properties(demo_song PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77)
   # a card's name is the name: nobody with one is asked
   add_test(NAME card_name
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardname.py

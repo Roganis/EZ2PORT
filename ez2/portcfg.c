@@ -35,6 +35,7 @@ void ez2_portcfg_defaults(ez2_portcfg *c)
     c->loudness_max_boost = 10;
     c->compressor = EZ2_COMP_OFF;
     c->attract_volume = 100;
+    c->attract_song = 1;
     c->perf_overlay = 0;
     c->update_check = 1;
     c->fullscreen = 0;               /* a window; the port has never grabbed
@@ -247,6 +248,10 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
             v = pick(val, kOnOff, 2);
             if (v >= 0)
                 c->update_check = v;
+        } else if (match(key, "AttractSong")) {
+            v = pick(val, kOnOff, 2);
+            if (v >= 0)
+                c->attract_song = v;
         } else if (match(key, "AttractVolume")) {
             v = atoi(val);
             if (v >= 0 && v <= 100)
@@ -383,6 +388,9 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "; the volume before a START is taken - the title and the attract\n"
         "; cycle - as a percent of Volume; 100 = as loud as a game\n"
         "AttractVolume = %d\n"
+        "; after a minute of the title with nobody there, one of the game's\n"
+        "; easy 5K Standard songs plays itself for half a minute\n"
+        "AttractSong = %s\n"
         "; frame rate and pacing in a corner of every screen, play included:\n"
         "; off, fps (the last second) or full (and the swap, the play\n"
         "; clock, the audio path) - the test menu's BENCHMARK page measures\n"
@@ -431,6 +439,7 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         c->loudness_max_boost,
         ez2_portcfg_comp_name(c->compressor),
         c->attract_volume,
+        ez2_portcfg_onoff_name(c->attract_song),
         ez2_portcfg_overlay_name(c->perf_overlay),
         ez2_portcfg_onoff_name(c->update_check),
         c->card_reader,

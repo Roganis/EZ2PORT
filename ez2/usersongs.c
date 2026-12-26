@@ -13,6 +13,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <ctype.h>
 #include <string.h>
 #include <sys/stat.h>
 
@@ -62,6 +63,8 @@ typedef struct {
     char title[EZ2_SONGDB_NAME + 1];
     char words[256];                     /* the title whole */
     int  converted;                      /* a converter wrote it: its plate is `words` */
+    char artist[256];
+    int  bms;                            /* made from a BMS song: its artist is on the plate too */
     int  category;                       /* 1..47 */
     /* [Charts] rows, as written: "<Mode>.<Tier> = <level>" */
     struct { char mode[24]; int tier; int level; } charts[32];
@@ -106,6 +109,15 @@ typedef struct {
 
 static IniCache *g_ini;
 static int       g_nini, g_ini_cap;
+
+/* Whatever the case of `s`; `with` is lower case. */
+static int begins(const char *s, const char *with)
+{
+    for (; *with; s++, with++)
+        if (tolower((unsigned char)*s) != *with)
+            return 0;
+    return 1;
+}
 
 static int read_song_ini(const char *dir, SongIni *si)
 {
@@ -198,6 +210,8 @@ static int read_song_ini_file(const char *dir, SongIni *si)
 
             if (ez2_ci_equal(section, "Song") && ez2_ci_equal(key, "Title"))
                 snprintf(si->words, sizeof si->words, "%s", val);
+            if (ez2_ci_equal(section, "Song") && ez2_ci_equal(key, "Artist"))
+                snprintf(si->artist, sizeof si->artist, "%s", val);
             /* a trailing "; comment" on a value */
             semi = strchr(val, ';');
             if (semi) {
@@ -209,8 +223,10 @@ static int read_song_ini_file(const char *dir, SongIni *si)
                     snprintf(si->key, sizeof si->key, "%s", val);
                 else if (ez2_ci_equal(key, "Title"))
                     snprintf(si->title, sizeof si->title, "%s", val);
-                else if (ez2_ci_equal(key, "Converter"))
+                else if (ez2_ci_equal(key, "Converter")) {
                     si->converted = val[0] != 0;
+                    si->bms = begins(val, "bmson2ez") || begins(val, "ez2 bmson");
+                }
                 else if (ez2_ci_equal(key, "Category")) {
                     /* A BANK NAME, looked up in categories.ini (usercats.h) -
                      * and a name that file does not have yet is APPENDED to
@@ -364,10 +380,40 @@ static int already_imported(const char *folder_name)
            ez2_vfs_child(pkg, "song.ini", ini, sizeof ini);
 }
 
+/* THE ARTIST ALONE. A BMS song's line for it goes on to who made the video, the
+ * picture and the notes ("A / movie: B", "C Illust:D obj:E"): from the first of
+ * those on it is left out - unless nothing would be left. */
+static void artist_only(char *s)
+{
+    static const char *const kCredit[] = { "obj", "mov", "movie", "bga", "illust", "bms", "chart", "note", "notes" };
+    char *p;
+    size_t k, n;
+
+    for (p = s; *p; p++) {
+        if (p == s || (p[-1] != ' ' && p[-1] != '/' && p[-1] != '('))
+            continue;
+        for (k = 0; k < sizeof kCredit / sizeof kCredit[0]; k++) {
+            n = strlen(kCredit[k]);
+            if (begins(p, kCredit[k]) && (p[n] == ':' || (p[n] == ' ' && p[n + 1] == ':'))) {
+                while (p > s && (p[-1] == ' ' || p[-1] == '/' || p[-1] == '('))
+                    p--;
+                if (p > s)
+                    *p = 0;
+                return;
+            }
+        }
+    }
+}
+
 static void title_text(const SongIni *si)
 {
-    if (si->converted)
-        ez2_textspec_song(si->key, si->words);
+    char artist[sizeof si->artist];
+
+    if (!si->converted)
+        return;
+    snprintf(artist, sizeof artist, "%s", si->bms ? si->artist : "");
+    artist_only(artist);
+    ez2_textspec_song(si->key, si->words, artist);
 }
 
 void ez2_usersongs_titles(void)

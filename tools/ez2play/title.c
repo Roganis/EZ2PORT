@@ -779,7 +779,8 @@ channel_skinned:
 /* THE TITLE - the attract loop's face: titleloop/Title.str looping under
  * Common/pressstart.str, with Title.ssf behind them, until START. Returns 1
  * to proceed, 0 when the window closed. Under --auto it proceeds after a
- * short beat so the arcade loop stays testable unattended. */
+ * short beat so the arcade loop stays testable unattended. 2 = TEST, 3 = the
+ * attract cycle's WarningShort, 4 = nobody came: a song plays (demo.c). */
 /* What a START press does to the title's sound, from TitleDirector::m44e680
  * @0x44e680 (matched, ../../src/titleseat.cpp). The ctor @0x44e9b0 makes
  * three samples - m_14e0 from System\Title\Title.wav (the attract song,
@@ -853,6 +854,9 @@ int run_title(const char *root, const char *exe, const char *shot,
      * fresh title (update2 @0x44f4d0, 1.9). TEST leaves with code 2 and
      * runGame likewise builds a fresh title after the menu (1.12). */
     int attract = 0, restart = 0;
+    /* THE PORT'S OWN (demo.c): nobody for a minute, no button and no card */
+    const int demo_after = auto_go || g_title_probe ? 0 : demo_wait_frames();
+    int demo = 0, demo_from = 0;
     EzSound *bgm = 0, *snd_start = 0;
     Fade fd;
     int frames = 0, go = 0, go_frame = 0;
@@ -1208,8 +1212,21 @@ title_skinned:
             fd.out_frames = 128;
             fade_leave(&fd, frames);
         }
-        if (attract && fade_gone(&fd, frames))
+        if (nev || cards_in() || (g_credit.need != 0 && g_credit.have != 0))
+            demo_from = frames;
+        if (!go && !attract && !demo && demo_after && frames - demo_from >= demo_after) {
+            demo = 1;
+            fd.out_frames = 64;
+            fade_leave(&fd, frames);
+        }
+        if ((attract || demo) && fade_gone(&fd, frames))
             break;
+        if (g_title_start && frames >= 20 && nev < 32) {    /* the one that ended a song */
+            memset(&ev[nev], 0, sizeof ev[nev]);
+            ev[nev].channel = g_title_start == 2 ? EZ_IN_P2_START : EZ_IN_START;
+            ev[nev++].down = 1;
+            g_title_start = 0;
+        }
         for (k = 0; k < nev; k++) {
             /* THE TEST BUTTON, from the attract screen - where an operator
              * presses it on the cabinet: the title leaves with code 2,
@@ -1245,6 +1262,11 @@ title_skinned:
                 seat[side] = 1;
                 title_start(bgm, snd_start);
                 if (!go) {
+                    if (demo) {         /* somebody after all: the title is back */
+                        demo = 0;
+                        fade_reset(&fd);
+                        fd.in_frames = -1;
+                    }
                     go = 1;
                     g_seat = side;
                     go_frame = frames;
@@ -1334,7 +1356,7 @@ title_skinned:
         return 2;
     if (attract)
         return 3;
-    return go;
+    return go ? go : demo ? 4 : 0;
 }
 
 /* MODE SELECT - the screen the launcher used to replace with an argument.

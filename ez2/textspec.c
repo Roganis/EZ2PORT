@@ -44,6 +44,7 @@ typedef struct {
     int  nrun;
     Run  run[MAX_RUNS];
     int  song;                          /* an added song's title (ez2_textspec_song) */
+    char under[256];                    /* ...and the smaller line it was given, drawn or not */
     int  mask_of;                       /* a mask twin: the plate's index; else -1 */
     int  shadow;                        /* `shadow = N`: the mask twin's soft edge, N tile pixels */
     int  over_base;                     /* `base = pack`: the lines go OVER the art */
@@ -749,56 +750,72 @@ int ez2_textspec_overlay(const char *path, int *refused)
 
 static int plate_has_faces(const Entry *plate);
 
-int ez2_textspec_song(const char *key, const char *title)
+/* This machine can write it. */
+static int can_write(const char *words)
 {
-    char path[PATH_N], *lit;
+    Entry probe;
+
+    memset(&probe, 0, sizeof probe);
+    probe.nrun = 1;
+    probe.run[0].lit = (char *)words;
+    probe.run[0].face = FACE_BOLD;
+    return face_path(FACE_BOLD) && plate_has_faces(&probe);
+}
+
+static char *copy_of(const char *s)
+{
+    char *c = (char *)malloc(strlen(s) + 1);
+
+    return c ? strcpy(c, s) : 0;
+}
+
+int ez2_textspec_song(const char *key, const char *title, const char *under)
+{
+    char path[PATH_N], *lit, *sub = 0;
     Entry *e;
-    Run *r;
+    int i;
 
     if (!g_n || !key || !key[0] || !title || !title[0] ||
         snprintf(path, sizeof path, "system/songname/%s.abm", key) >= (int)sizeof path)
         return 0;
+    if (!under)
+        under = "";
     e = find_entry(path);
-    if (e && (!e->song || strcmp(e->run[0].lit, title) == 0))
+    if (e && !e->song)
         return 1;
-    {
-        Entry probe;
-
-        memset(&probe, 0, sizeof probe);
-        probe.nrun = 1;
-        probe.run[0].lit = (char *)title;
-        probe.run[0].face = FACE_BOLD;
-        if (!face_path(FACE_BOLD) || !plate_has_faces(&probe))
-            return 0;
-    }
-    lit = (char *)malloc(strlen(title) + 1);
-    if (!lit)
+    if (e && strcmp(e->run[0].lit, title) == 0 && strcmp(e->under, under) == 0)
+        return 1;
+    if (!can_write(title) || !(lit = copy_of(title)))
         return 0;
-    strcpy(lit, title);
+    if (under[0] && can_write(under))
+        sub = copy_of(under);
     ez2_before_change();
     if (e) {
-        free(e->run[0].lit);
-        e->run[0].lit = lit;
+        for (i = 0; i < e->nrun; i++)
+            free(e->run[i].lit);
+        memset(e->run, 0, sizeof e->run);
         g_generation++;                 /* the old words may be cached */
-        return 1;
-    }
-    e = add_entry(path);
-    if (!e) {
+    } else if (!(e = add_entry(path))) {
         free(lit);
+        free(sub);
         return 0;
     }
     e->song = 1;
+    snprintf(e->under, sizeof e->under, "%s", under);
     e->w = 256;
     e->h = 32;
-    e->nrun = 1;
-    r = &e->run[0];
-    r->lit = lit;
-    r->x = 246;
-    r->baseline = 22;
-    r->cap = 9.0f;
-    r->face = FACE_BOLD;
-    r->rgb = 0xffffff;
-    r->max_width = 236;
+    e->nrun = sub ? 2 : 1;
+    for (i = 0; i < e->nrun; i++) {     /* the game's own two ways (tools/songtext.py) */
+        Run *r = &e->run[i];
+
+        r->lit = i ? sub : lit;
+        r->x = 246;
+        r->baseline = i ? 27 : sub ? 15 : 22;
+        r->cap = i ? 6.0f : sub ? 7.0f : 9.0f;
+        r->face = FACE_BOLD;
+        r->rgb = i ? 0xc5c5c5 : 0xffffff;
+        r->max_width = 236;
+    }
     index_build();                      /* a look-up changes nothing */
     return 1;
 }
