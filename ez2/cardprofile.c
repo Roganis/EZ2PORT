@@ -49,6 +49,8 @@ static const struct { const char *key; size_t at; int lo, hi; } kInt[] = {
     { "JudgementChange", offsetof(ez2_card, judge),        0, 1 },
     { "Catcher",         offsetof(ez2_card, catcher),      0, 6 },
     { "CatchSkin",       offsetof(ez2_card, catch_skin),   0, 9 },
+    { "BassBoost",       offsetof(ez2_card, bass),         0, 1 },
+    { "TrebleBoost",     offsetof(ez2_card, treble),       0, 1 },
     { "Stages",          offsetof(ez2_card, stages),       0, 1000000000 }
 };
 #define INTS ((int)(sizeof kInt / sizeof kInt[0]))
@@ -95,6 +97,17 @@ int ez2_card_load(const char *path, ez2_card *c)
                     c->style[i] = (int)v - 1;
             continue;
         }
+        if (strncmp(key, "LastSong.", 9) == 0) {        /* its category, its name */
+            while (*end == ' ')
+                end++;
+            for (i = 0; i < EZ2_MODE_COUNT; i++)
+                if (strcmp(key + 9, ez2_mode_name((ez2_mode)i)) == 0 && v >= 0 && v < 1000 &&
+                    strlen(end) < sizeof c->last[i]) {
+                    snprintf(c->last[i], sizeof c->last[i], "%s", end);
+                    c->last_cat[i] = (int)v;
+                }
+            continue;
+        }
         for (i = 0; i < INTS; i++)
             if (strcmp(key, kInt[i].key) == 0 && v >= kInt[i].lo && v <= kInt[i].hi)
                 *field(c, i) = (int)v;
@@ -122,6 +135,10 @@ int ez2_card_save(const char *path, const ez2_card *c)
     for (i = 0; i < EZ2_MODE_COUNT; i++)
         if (c->style[i] > 0)
             fprintf(f, "PanelSkin.%s = %d\n", ez2_mode_name((ez2_mode)i), c->style[i] + 1);
+    for (i = 0; i < EZ2_MODE_COUNT; i++)
+        if (c->last[i][0])
+            fprintf(f, "LastSong.%s = %d %s\n", ez2_mode_name((ez2_mode)i), c->last_cat[i],
+                    c->last[i]);
     return ez2_savefile_commit(&s);
 }
 
