@@ -956,6 +956,15 @@ void cards_apply_opts(const char *mode_name, SelectOpts *o);
 void cards_apply(const char *mode_name, SelectState *st);
 /* `song`: its key in the song table, 0 for a course's. */
 void cards_stage(const char *mode_name, SelectState *st, const PlayResult *r, const char *song);
+/* THE RANK (ez2/skill.h), for the readers: on the way into each select, and a song
+ * played, of which `path2` is 2P's own chart or "". `db`: the mode's whole table; 0
+ * before it is freed. */
+void cards_rank(const char *mode_name, const char *exe, const ez2_songdb *db);
+void cards_rank_play(const char *mode_name, const char *exe, const ez2_songdb *db, const char *song,
+                     const char *path, const char *path2, const PlayResult *r);
+/* The last song and player `p`'s rank, in tenths of a point (any may be null): what
+ * the play is worth by itself, and the rank before and after it. 0 = it is in none. */
+int  cards_rank_brought(int p, int *song, int *was, int *now, int *max);
 /* Player 1's last song in this mode, or 0, and the category it was picked in. */
 const char *cards_last_song(const char *mode_name, int *cat);
 /* What the boosts start a song at: off without a card. */
@@ -1066,6 +1075,15 @@ ez2_bga_clip *screen_clip_open(const struct ez2_screen_spec *s, const char *root
 struct ez2_screen_spec *screen_spec_reload(struct ez2_screen_spec *old, const char *file);
 const char  *screen_role_ref(const struct ez2_screen_spec *s, const char *literal);
 EzTexture   *screen_texture_load(const struct ez2_screen_spec *s, const char *path);
+/* The rank on the result screen (rankbar.c). */
+void rankbar_open(const struct ez2_screen_spec *spec, int duo);
+void rankbar_draw(int frames, int duo);
+#define RANKUP_TURN  50                 /* the word takes the new colour */
+#define RANKUP_PRESS 90                 /* from here a key goes on */
+#define RANKUP_TICKS 260
+int  rankbar_up(void);                  /* a new colour: its banner is due */
+void rankbar_draw_up(int n, int duo, int on);
+void rankbar_close(void);
 EzTexture   *screen_texture_open(const struct ez2_screen_spec *s, const char *mode_name, const char *role, const char *fallback, const char *arg);
 /* The manifest hot reload (screens.c): the active spec, and the tick the
  * frame pacer gives it. */

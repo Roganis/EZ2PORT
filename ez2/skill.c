@@ -1,0 +1,315 @@
+/* The rank. See skill.h.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE. */
+#include "skill.h"
+#include "savefile.h"
+#include "util.h"
+#include "vfs.h"
+
+#include <errno.h>
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+void ez2_skill_init(ez2_skill_book *b)
+{
+    memset(b, 0, sizeof *b);
+    b->mode = -1;
+}
+
+void ez2_skill_free(ez2_skill_book *b)
+{
+    free(b->p);
+    ez2_skill_init(b);
+}
+
+int ez2_skill_mode(ez2_mode m)
+{
+    return m == EZ2_MODE_5KEY || m == EZ2_MODE_RUBY || m == EZ2_MODE_STREET || m == EZ2_MODE_7STREET ||
+           m == EZ2_MODE_CLUB || m == EZ2_MODE_SPACE || m == EZ2_MODE_SCRATCH;
+}
+
+int ez2_skill_ach(double rate, long max_combo, long notes)
+{
+    double combo = notes > 0 ? (double)max_combo * 100.0 / (double)notes : 0.0, a;
+
+    rate = rate < 0.0 ? 0.0 : rate > 100.0 ? 100.0 : rate;
+    combo = combo < 0.0 ? 0.0 : combo > 100.0 ? 100.0 : combo;
+    a = rate * 90.0 + combo * 10.0;
+    return (int)(a + 0.5);
+}
+
+int ez2_skill_points(int level, int ach)
+{
+    if (level < 1 || level > EZ2_SKILL_LEVEL_MAX || ach <= 0)
+        return 0;
+    return level * (ach > 10000 ? 10000 : ach) / 100;
+}
+
+/* ---- what a chart is ------------------------------------------------------- */
+
+static uint64_t mix(uint64_t h, uint64_t v)     /* FNV-1a, a byte at a time */
+{
+    int i;
+
+    for (i = 0; i < 8; i++, v >>= 8)
+        h = (h ^ (v & 0xff)) * UINT64_C(1099511628211);
+    return h;
+}
+
+uint64_t ez2_skill_chart(const ez2_chart *c, ez2_mode m, const ez2_song_ini *ini)
+{
+    int lane[EZ2_MAX_LANES], n = ez2_mode_lanes(m, lane, EZ2_MAX_LANES), i, k;
+    uint64_t h = UINT64_C(14695981039346656037);
+
+    h = mix(h, c->ticks_per_measure);
+    h = mix(h, (uint64_t)(c->bpm * 1000.0f + 0.5f));
+    for (i = 0; i < c->track_count; i++)
+        for (k = 0; k < c->tracks[i].note_count; k++) {
+            const ez2_note *t = &c->tracks[i].notes[k];
+
+            if (t->type == 3) {
+                h = mix(h, t->tick);
+                h = mix(h, (uint64_t)(t->bpm * 1000.0f + 0.5f));
+            }
+        }
+    for (i = 0; i < n; i++) {
+        if (lane[i] < 0 || lane[i] >= c->track_count)
+            continue;
+        h = mix(h, UINT64_C(0xffff0000) + (uint64_t)i);
+        for (k = 0; k < c->tracks[lane[i]].note_count; k++) {
+            const ez2_note *t = &c->tracks[lane[i]].notes[k];
+
+            if (t->type != 1)
+                continue;
+            h = mix(h, t->tick);
+            h = mix(h, ez2_note_hold_ticks(t));
+        }
+    }
+    if (ini) {
+        h = mix(h, (uint64_t)(unsigned)ini->kool_ticks);
+        h = mix(h, (uint64_t)(unsigned)ini->cool_ticks);
+        h = mix(h, (uint64_t)(unsigned)ini->good_ticks);
+        h = mix(h, (uint64_t)(unsigned)ini->miss_ticks);
+    }
+    return h ? h : 1;
+}
+
+/* ---- the book -------------------------------------------------------------- */
+
+static int add(ez2_skill_book *b, const ez2_skill_play *p)
+{
+    if (b->n == b->cap) {
+        int cap = b->cap ? b->cap * 2 : 64;
+        ez2_skill_play *q = (ez2_skill_play *)realloc(b->p, (size_t)cap * sizeof *q);
+
+        if (!q)
+            return 0;
+        b->p = q;
+        b->cap = cap;
+    }
+    b->p[b->n++] = *p;
+    return 1;
+}
+
+int ez2_skill_put(ez2_skill_book *b, const ez2_skill_play *p)
+{
+    int i;
+
+    for (i = 0; i < b->n; i++) {
+        ez2_skill_play *q = &b->p[i];
+
+        if (q->mode != p->mode || q->tier != p->tier || !ez2_ci_equal(q->key, p->key))
+            continue;
+        if (q->chart == p->chart && q->ach >= p->ach)
+            return 0;
+        *q = *p;
+        return 1;
+    }
+    return add(b, p);
+}
+
+void ez2_skill_drop(ez2_skill_book *b, int i)
+{
+    if (i < 0 || i >= b->n)
+        return;
+    memmove(&b->p[i], &b->p[i + 1], (size_t)(b->n - i - 1) * sizeof *b->p);
+    b->n--;
+}
+
+/* A line a play: mode, tier, achievement, chart, stamp, song. */
+int ez2_skill_load(const char *path, ez2_skill_book *b)
+{
+    FILE *f = fopen(path, "rb");
+    char line[256], mode[32], key[EZ2_SONGDB_KEY + 1];
+    int ok = 1;
+
+    ez2_skill_init(b);
+    if (!f)
+        return errno == ENOENT;
+    while (fgets(line, sizeof line, f)) {
+        ez2_skill_play p;
+        int pts, max;
+
+        memset(&p, 0, sizeof p);
+        line[strcspn(line, "\r\n")] = 0;
+        if (sscanf(line, "rank %31s %d %d", mode, &pts, &max) == 3) {
+            int m = (int)ez2_mode_from_name(mode);
+
+            if (m >= 0 && m < EZ2_MODE_COUNT && pts >= 0 && max > 0) {
+                b->pts[m] = pts;
+                b->max[m] = max;
+            }
+        } else if (sscanf(line, "last %31s", mode) == 1 && line[4] == ' ') {
+            int m = (int)ez2_mode_from_name(mode);
+
+            b->mode = m >= 0 && m < EZ2_MODE_COUNT ? m : -1;
+        } else if (sscanf(line, "play %31s %d %d %" SCNx64 " %" SCNx64 " %16[^\n]", mode, &p.tier, &p.ach,
+                          &p.chart, &p.stamp, key) == 6) {
+            p.mode = (int)ez2_mode_from_name(mode);
+            snprintf(p.key, sizeof p.key, "%s", key);
+            if (ez2_skill_mode((ez2_mode)p.mode) && p.tier >= 0 && p.tier < EZ2_SONGDB_STEPS &&
+                p.ach >= 0 && p.ach <= 10000 && p.chart)
+                ok &= add(b, &p);
+        }
+    }
+    ok &= !ferror(f);
+    fclose(f);
+    return ok;
+}
+
+int ez2_skill_save(const char *path, const ez2_skill_book *b)
+{
+    ez2_savefile s;
+    FILE *f = ez2_savefile_open(&s, path);
+    int i;
+
+    if (!f)
+        return 0;
+    fprintf(f, "; EZ2PORT - a card's best plays: mode, tier, achievement, what the chart was, its files, song\n");
+    if (b->mode >= 0)
+        fprintf(f, "last %s\n", ez2_mode_name((ez2_mode)b->mode));
+    for (i = 0; i < EZ2_MODE_COUNT; i++)
+        if (b->max[i])
+            fprintf(f, "rank %s %d %d\n", ez2_mode_name((ez2_mode)i), b->pts[i], b->max[i]);
+    for (i = 0; i < b->n; i++)
+        fprintf(f, "play %s %d %d %016" PRIx64 " %016" PRIx64 " %s\n", ez2_mode_name((ez2_mode)b->p[i].mode),
+                b->p[i].tier, b->p[i].ach, b->p[i].chart, b->p[i].stamp, b->p[i].key);
+    return ez2_savefile_commit(&s);
+}
+
+/* ---- the sum --------------------------------------------------------------- */
+
+static int in_group(const ez2_songdb *db, int g, const char *key)
+{
+    int i;
+
+    for (i = 0; i < db->groups[g].count; i++)
+        if (ez2_ci_equal(db->groups[g].keys[i], key))
+            return 1;
+    return 0;
+}
+
+static int better(const void *a, const void *b)
+{
+    const ez2_skill_row *x = (const ez2_skill_row *)a, *y = (const ez2_skill_row *)b;
+
+    if (x->hot != y->hot)
+        return y->hot - x->hot;
+    if (x->pts != y->pts)
+        return y->pts > x->pts ? 1 : -1;
+    return strcmp(x->key, y->key);
+}
+
+/* The best the game's own charts could give: what an added one could, does not
+ * count, or adding songs would lower everybody. */
+static int most(const ez2_songdb *db)
+{
+    int count[2][EZ2_SKILL_LEVEL_MAX + 1] = { { 0 } }, i, t, l, k, sum = 0;
+
+    for (i = 0; i < db->count; i++) {
+        const ez2_song_entry *e = &db->entries[i];
+        int top = 0;
+
+        for (t = 0; t < EZ2_SONGDB_STEPS; t++)
+            if (e->steps[t].level > top && e->steps[t].level <= EZ2_SKILL_LEVEL_MAX)
+                top = e->steps[t].level;
+        if (top && in_group(db, EZ2_SONGDB_CAT_ALL, e->key))
+            count[in_group(db, EZ2_SONGDB_CAT_HOT, e->key)][top]++;
+    }
+    for (k = 0; k < 2; k++) {
+        int left = EZ2_SKILL_HALF;
+
+        for (l = EZ2_SKILL_LEVEL_MAX; l > 0 && left > 0; l--) {
+            int n = count[k][l] < left ? count[k][l] : left;
+
+            sum += n * ez2_skill_points(l, 10000);
+            left -= n;
+        }
+    }
+    return sum;
+}
+
+void ez2_skill_work_out(const ez2_skill_book *b, ez2_mode m, const ez2_songdb *db, ez2_skill_rank *r)
+{
+    ez2_skill_row *all;
+    int i, k, n = 0, kind[2] = { 0, 0 };
+
+    memset(r, 0, sizeof *r);
+    r->max = most(db);
+    all = (ez2_skill_row *)calloc((size_t)b->n + 1, sizeof *all);
+    if (!all)
+        return;
+    for (i = 0; i < b->n; i++) {
+        const ez2_skill_play *p = &b->p[i];
+        const ez2_song_entry *e = p->mode == (int)m ? ez2_songdb_find(db, p->key) : 0;
+        int pts = e ? ez2_skill_points(e->steps[p->tier].level, p->ach) : 0;
+
+        if (!pts)
+            continue;
+        for (k = 0; k < n && !ez2_ci_equal(all[k].key, p->key); k++)
+            ;
+        if (k < n && all[k].pts >= pts)
+            continue;
+        if (k == n)
+            n++;
+        snprintf(all[k].key, sizeof all[k].key, "%s", p->key);
+        all[k].tier = p->tier;
+        all[k].level = e->steps[p->tier].level;
+        all[k].ach = p->ach;
+        all[k].pts = pts;
+        all[k].hot = in_group(db, EZ2_SONGDB_CAT_HOT, p->key);
+    }
+    qsort(all, (size_t)n, sizeof *all, better);
+    for (i = 0; i < n; i++)
+        if (kind[all[i].hot]++ < EZ2_SKILL_HALF) {
+            r->hot += all[i].hot;
+            r->pts += all[i].pts;
+            r->row[r->n++] = all[i];
+        }
+    free(all);
+}
+
+int ez2_skill_tier(int pts, int max, int *pct, int *next)
+{
+    static const int from[EZ2_SKILL_TIERS + 1] = { 0, 10, 20, 30, 40, 50, 60, 70, 75, 80, 85, 0 };
+    int t = 0;
+
+    while (max > 0 && t < EZ2_SKILL_TIERS - 1 && (int64_t)pts * 100 >= (int64_t)max * from[t + 1])
+        t++;
+    if (t == EZ2_SKILL_TIERS - 1 || max <= 0) {
+        if (pct) *pct = max > 0 ? 100 : 0;
+        if (next) *next = 0;
+        return t;
+    }
+    {
+        /* rounded up: with that many the next one is reached */
+        int lo = (int)(((int64_t)max * from[t] + 99) / 100), hi = (int)(((int64_t)max * from[t + 1] + 99) / 100);
+
+        if (pct) *pct = hi > lo ? (int)((int64_t)(pts - lo) * 100 / (hi - lo)) : 0;
+        if (next) *next = hi - pts;
+    }
+    return t;
+}

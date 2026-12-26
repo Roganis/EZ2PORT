@@ -214,6 +214,7 @@ int run_result(const PlayResult *r, const char *player,
      * `f2c48 >= 0x9e` and either a press or `f2c48 >= 0x258`; case 4 leaves
      * for the fade at `f2c48 >= 0x1e0`, or on a press past 0x3c. */
     int battle_from = -1;
+    int up_from = -1, go;       /* the port's own: a new rank colour has a banner after it */
     const char *fsml = duo ? "Battle\\SmlFnt_"
                      : r->id.mode == EZ2_MODE_CV2 ? "CV2\\Font\\CN_"
                                                   : "Font\\SmlFnt_";
@@ -801,6 +802,7 @@ int run_result(const PlayResult *r, const char *player,
                 ez2_bga_clip_load_all(all[q]);
     }
 
+    rankbar_open(g_spec, duo);
     fade_reset(&fd);
     fd.in_frames = 26;     /* phase 0: f2c44 += 10 to 0xff */
     fd.out_frames = 26;    /* phase 7: f2c44 -= 10 to 1 */
@@ -870,7 +872,8 @@ int run_result(const PlayResult *r, const char *player,
                  * 0x9e until the screen leaves */
                 DeckHints dh;
                 int side, on = frames >= 0x9e && fd.leave_at < 0 &&
-                               (!duo || battle_from < 0 || frames - battle_from >= 0x3c);
+                               (up_from >= 0 ? frames - up_from >= RANKUP_PRESS
+                                             : !duo || battle_from < 0 || frames - battle_from >= 0x3c);
 
                 deck_hints_clear(&dh);
                 for (side = 0; on && side < 2; side++)
@@ -1018,6 +1021,7 @@ int run_result(const PlayResult *r, const char *player,
         }
         if (songrank && ez2_bga_clip_frames(songrank) > 0)
             ez2_bga_clip_draw(songrank, frames % ez2_bga_clip_period(songrank));
+        rankbar_draw(frames, duo);
         if (effstrip && ez2_bga_clip_frames(effstrip) > 0) {
             int n = ez2_bga_clip_frames(effstrip);
             int fr = frames;
@@ -1049,8 +1053,16 @@ int run_result(const PlayResult *r, const char *player,
              * hundred of them against the clip's 499 - and then nothing at
              * all, where a clamped last frame kept the port drawing it to
              * the end of the screen. */
+            /* the rank's banner takes the light over while the winner's word leaves */
+            if (up_from >= 0)
+                bf = frames - up_from < 20 ? 0x1df + frames - up_from : n + 1;
             if (bf <= n)
                 draw_clip_wide(banner, bf < n ? bf : n - 1);
+        }
+        if (up_from >= 0) {
+            rankbar_draw_up(frames - up_from, duo, banner != 0);
+            if (frames - up_from == 25 && sting)
+                ezSoundPlay(sting, 0);
         }
         if (stageplate && ez2_bga_clip_frames(stageplate) > 0) {
             int n = ez2_bga_clip_frames(stageplate);
@@ -1094,6 +1106,7 @@ result_skinned:
         ezPresent();
         frames++;
 
+        go = 0;
         nev = menu_events(ev, 32, TT_NONE);
         for (i = 0; i < nev; i++) {
             /* m419780 @0x419780: a seated side's keys 1/3/5 (0x0a/0x0c/0x0e,
@@ -1112,26 +1125,33 @@ result_skinned:
              * f2c48 < 0x3c) { if (f2c48 >= 0x1e0) f2c40 = 7; } else f2c40 =
              * 7`, so a press past sixty ticks ends it and otherwise it runs
              * its 480. */
-            if (duo && battle_from < 0) {
+            if (up_from >= 0) {
+                if (frames - up_from >= RANKUP_PRESS)
+                    go = 1;
+            } else if (duo && battle_from < 0) {
                 if (frames >= 0x9e)
                     battle_from = frames;
-            } else if (frames >= 0x9e && fd.leave_at < 0 &&
-                       (!duo || frames - battle_from >= 0x3c)) {
-                fade_leave(&fd, frames);
-                next_pending = 1;
-            }
+            } else if (frames >= 0x9e && (!duo || frames - battle_from >= 0x3c))
+                go = 1;
         }
-        if (duo) {
+        if (up_from >= 0) {
+            if (frames - up_from >= RANKUP_TICKS)
+                go = 1;
+        } else if (duo) {
             if (battle_from < 0) {
                 if (frames >= 0x258)
                     battle_from = frames;
-            } else if (frames - battle_from >= 0x1e0 && fd.leave_at < 0) {
+            } else if (frames - battle_from >= 0x1e0)
+                go = 1;
+        } else if (frames >= result_ticks)
+            go = 1;
+        if (go && fd.leave_at < 0) {
+            if (up_from < 0 && rankbar_up() && !(msc && menu_scene_is_skin(msc)))
+                up_from = frames;
+            else {
                 fade_leave(&fd, frames);
                 next_pending = 1;
             }
-        } else if (frames >= result_ticks && fd.leave_at < 0) {
-            fade_leave(&fd, frames);
-            next_pending = 1;
         }
         frame_pace();
     }
@@ -1157,6 +1177,7 @@ result_skinned:
     ez2_bga_clip_free(ver);
     ez2_bga_clip_free(songrank);
     ez2_bga_clip_free(effstrip);
+    rankbar_close();
     if (grad) ezTextureFree(grad);
     if (bgm) { ezSoundStop(bgm); ezSoundFree(bgm); }
     if (sting) ezSoundFree(sting);

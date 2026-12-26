@@ -25,6 +25,7 @@
 #include "lanecover.h"
 #include "mode.h"
 #include "ranking.h"
+#include "skill.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -103,6 +104,7 @@ enum { EZ2_CARD_NONE = 0, EZ2_CARD_SIGNIN, EZ2_CARD_OPTIONS, EZ2_CARD_SIGNOUT,
        EZ2_CARD_HELLO,              /* which side the reader is on; no card */
        EZ2_CARD_SPEED,              /* a key of its speed page, in a song; no card */
        EZ2_CARD_COVER,              /* its lane cover page; no card */
+       EZ2_CARD_RANK,               /* its rank page wants songs, from `at` on */
        EZ2_CARD_UPDATE,             /* the reader's own program is being replaced */
        EZ2_CARD_TAP };              /* any card at all, before anybody signs in */
 
@@ -116,6 +118,7 @@ typedef struct ez2_card_event {
     ez2_covers covers;              /* COVER: both, as they are now */
     int  step;                      /* SPEED: percent to add, 1, 10 or 25, or less */
     int  combo;                     /* ...its `combo` was in it: an older reader has none */
+    int  at;                        /* RANK: the first row wanted */
     int  pct;                       /* UPDATE: how far; 100 = done, -1 = it did not work */
 } ez2_card_event;
 
@@ -152,6 +155,12 @@ size_t ez2_card_msg_speed(char *out, size_t n, const char *song, int pct, int ru
 size_t ez2_card_msg_cover(char *out, size_t n, const ez2_covers *c);
 /* The green number as it is now, the cover in it; 0 = no song. */
 size_t ez2_card_msg_green(char *out, size_t n, int number);
+/* The rank (skill.h) in one mode, the points in tenths: its colour 0..10, how far to the
+ * next in percent and in points, `plus` = what the last song brought, `rows` = the
+ * songs in it, `hot` of them the HOT ones, which the reader then asks for. An older reader passes over both. */
+size_t ez2_card_msg_rank(char *out, size_t n, ez2_mode m, int pts, int max, int plus, int rows, int hot);
+/* `title`: what the reader can write of it, ASCII. */
+size_t ez2_card_msg_rank_row(char *out, size_t n, int at, const ez2_skill_row *r, const char *title);
 
 #ifdef __cplusplus
 }

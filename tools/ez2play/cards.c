@@ -27,6 +27,9 @@
 
 #include "../../ez2/cardprofile.h"
 #include "../../ez2/cfgdir.h"
+#include "../../ez2/skill.h"
+
+#include <sys/stat.h>
 
 #define TOAST_FRAMES 200
 #define TITLE_WAIT_MS 60000.0
@@ -47,6 +50,16 @@ typedef struct Side {
     int           green;                /* and the green number */
     ez2_covers    cover;                /* the lane cover and the lift: the card's, or this credit's */
     int           cover_new;            /* set since the card's file was written */
+    ez2_skill_book book;                /* the plays its rank is made of, `plays` their file */
+    char          plays[2048];
+    int           book_ok;              /* it was read whole, and may be written */
+    int           looked[EZ2_MODE_COUNT];       /* its charts were compared, this credit */
+    int           look;                 /* being compared: the plays still to come */
+    int           look_new, look_out;   /* files that are newer; charts that are others */
+    ez2_skill_rank rank;                /* the mode's being played */
+    ez2_mode      rank_mode;
+    int           brought, brought_from;        /* the last song is in it; what it was before, */
+    int           brought_song;         /* and what the song is worth by itself */
 } Side;
 
 #define WAITING 16
@@ -56,6 +69,9 @@ static struct {
     int         fake;
     int         credit;                 /* past the title */
     const char *root;
+    const char *exe;                    /* the rank's: the mode being chosen in, */
+    const ez2_songdb *db;               /* and its songs, 0 outside of one */
+    ez2_mode    db_mode;
     Side        side[EZ2_PLAYERS];
     int         of[EZ_PLUGINS];         /* a program's side + 1; 0 = never heard */
     int         told[EZ_PLUGINS];       /* ...and it said so itself */
@@ -335,8 +351,284 @@ static void sign_out(Side *s, int tell)
     cover_off(s);
     if (tell)
         send(s, ez2_card_msg_signout(line, sizeof line), line);
+    ez2_skill_free(&s->book);
+    s->rank.n = s->look = s->brought = 0;
     s->in = 0;
     ezLogf("card: signed out (side %d)\n", (int)(s - C.side) + 1);
+}
+
+/* ---- the rank ------------------------------------------------------------------ */
+
+static void rank_say(const Side *s, ez2_mode m, int pts, int max, int plus, const ez2_skill_rank *r)
+{
+    char line[EZ2_CARD_LINE + 1];
+
+    send(s, ez2_card_msg_rank(line, sizeof line, m, pts, max, plus, r ? r->n : 0, r ? r->hot : 0), line);
+}
+
+/* As it was last worked out; the songs come with the first song select. */
+static void book_open(Side *s, const char *leaf)
+{
+    char sub[96];
+
+    snprintf(sub, sizeof sub, "cards/%.*s.plays", (int)strcspn(leaf, "."), leaf);
+    if (!ez2_cfgfile(sub, s->plays, sizeof s->plays))
+        s->plays[0] = 0;
+    s->book_ok = ez2_skill_load(s->plays, &s->book) && s->plays[0];
+    if (!s->book_ok)
+        fprintf(stderr, "card: the rank's file cannot be read, and is left as it is (%s)\n", s->plays);
+    memset(s->looked, 0, sizeof s->looked);
+    s->look = 0;
+    memset(&s->rank, 0, sizeof s->rank);
+    if (s->book.mode >= 0)
+        rank_say(s, (ez2_mode)s->book.mode, s->book.pts[s->book.mode], s->book.max[s->book.mode], 0, 0);
+}
+
+static void book_save(Side *s)
+{
+    if (s->book_ok && (!ez2_vfs_makedirs(s->plays) || !ez2_skill_save(s->plays, &s->book)))
+        fprintf(stderr, "card: the rank could not be saved (%s)\n", s->plays);
+}
+
+/* The two files of a chart as the disk lists them: nothing is read. 0 = no chart. */
+static uint64_t chart_stamp(const char *path)
+{
+    char ini[2048];
+    struct stat a, b;
+    uint64_t h;
+
+    if (stat(path, &a) != 0)
+        return 0;
+    h = (uint64_t)a.st_mtime * UINT64_C(1000003) + (uint64_t)a.st_size;
+    if (ez2_vfs_sibling(path, "ini", ini, sizeof ini) && stat(ini, &b) == 0)
+        h = h * UINT64_C(1000003) + (uint64_t)b.st_mtime * UINT64_C(8191) + (uint64_t)b.st_size;
+    return h ? h : 1;
+}
+
+/* What it is to its player (ez2_skill_chart), from its files. 0 = not to be read. */
+static uint64_t chart_is(const char *path, const char *exe, ez2_mode m)
+{
+    char sibling[2048];
+    ez2_song_ini ini;
+    ez2_chart c;
+    unsigned char *bytes, *text = 0;
+    size_t n = 0;
+    uint64_t h = 0;
+
+    bytes = ez2_file_read_decrypted(path, exe, EZ2_KEY_EZ, &n);
+    if (!bytes)
+        return 0;
+    if (ez2_chart_parse(bytes, n, &c) == EZ2_CHART_OK) {
+        ez2_song_ini_defaults(&ini);
+        if (ez2_vfs_sibling(path, "ini", sibling, sizeof sibling) &&
+            (text = ez2_file_read_decrypted(sibling, exe, EZ2_KEY_INI, &n)) != 0)
+            ez2_song_ini_parse((const char *)text, n, &ini);
+        h = ez2_skill_chart(&c, m, &ini);
+        ez2_chart_free(&c);
+    }
+    free(text);
+    free(bytes);
+    return h;
+}
+
+/* A CHART THAT IS ANOTHER NOW takes its old plays out. One whose files are as they
+ * were is not read, and one that is not there today keeps its plays, which count
+ * for nothing until it is back. For `ms` at most: it is done between the frames of
+ * the song select. 1 = all were looked at. */
+static int book_look(Side *s, double ms)
+{
+    const double t0 = ezTimeMsF();
+    ez2_song_chart ch[EZ2_SONGDB_STEPS];
+    int k, n;
+
+    while (s->look > 0) {
+        const int i = --s->look;
+        ez2_skill_play *p = &s->book.p[i];
+        const ez2_song_entry *e = p->mode == (int)C.db_mode ? ez2_songdb_find(C.db, p->key) : 0;
+        uint64_t stamp, is;
+
+        n = e ? ez2_songdb_charts(C.root, e, ez2_mode_name(C.db_mode), 1, ch, EZ2_SONGDB_STEPS) : 0;
+        for (k = 0; k < n && ch[k].tier != p->tier; k++)
+            ;
+        if (k < n && (stamp = chart_stamp(ch[k].path)) != 0 && stamp != p->stamp &&
+            (is = chart_is(ch[k].path, C.exe, C.db_mode)) != 0) {
+            if (is == p->chart) {
+                p->stamp = stamp;
+                s->look_new++;
+            } else {
+                ez2_skill_drop(&s->book, i);
+                s->look_out++;
+            }
+        }
+        if (s->look > 0 && ezTimeMsF() - t0 >= ms)
+            return 0;
+    }
+    return 1;
+}
+
+static void rank_work_out(Side *s, ez2_mode m, const ez2_songdb *db)
+{
+    ez2_skill_work_out(&s->book, m, db, &s->rank);
+    s->rank_mode = m;
+}
+
+static int rank_keep(Side *s)
+{
+    const int m = (int)s->rank_mode, was = s->book.mode != m || s->book.pts[m] != s->rank.pts ||
+                                           s->book.max[m] != s->rank.max;
+
+    s->book.mode   = m;
+    s->book.pts[m] = s->rank.pts;
+    s->book.max[m] = s->rank.max;
+    return was;
+}
+
+static void rank_look(Side *s, double ms)
+{
+    if (!C.db || !s->in || !s->look || !book_look(s, ms))
+        return;
+    if (s->look_out) {
+        ezLogf("rank: %d charts are others now - their old scores are out\n", s->look_out);
+        rank_work_out(s, C.db_mode, C.db);
+        rank_keep(s);
+        rank_say(s, C.db_mode, s->rank.pts, s->rank.max, 0, &s->rank);
+    }
+    if (s->look_out || s->look_new)
+        book_save(s);
+}
+
+static void rank_open(Side *s)
+{
+    const ez2_mode m = C.db_mode;
+
+    if (s->looked[m])
+        return;
+    s->looked[m] = 1;
+    s->look      = s->book.n;
+    s->look_new  = s->look_out = 0;
+    rank_work_out(s, m, C.db);
+    if (rank_keep(s))
+        book_save(s);
+    rank_say(s, m, s->rank.pts, s->rank.max, 0, &s->rank);
+}
+
+void cards_rank(const char *mode_name, const char *exe, const ez2_songdb *db)
+{
+    ez2_mode m = db ? ez2_mode_from_name(mode_name) : EZ2_MODE_CATCH;
+    int k;
+
+    if (!ez2_skill_mode(m))
+        db = 0;
+    for (k = 0; k < EZ2_PLAYERS; k++)
+        if (C.side[k].look && (!db || C.db_mode != m)) {       /* left in the middle: again next time */
+            C.side[k].looked[C.db_mode] = 0;
+            C.side[k].look = 0;
+        }
+    C.db      = db;
+    C.exe     = exe;
+    C.db_mode = m;
+    for (k = 0; k < EZ2_PLAYERS && db; k++) {
+        Side *s = player(k);
+
+        if (s)
+            rank_open(s);
+    }
+}
+
+void cards_rank_play(const char *mode_name, const char *exe, const ez2_songdb *db, const char *song,
+                     const char *path, const char *path2, const PlayResult *r)
+{
+    ez2_mode m = ez2_mode_from_name(mode_name);
+    int k;
+
+    if (!ez2_skill_mode(m) || r->quit || r->stage_failed || r->auto_assist || !song || !song[0])
+        return;
+    for (k = 0; k < (r->duo ? EZ2_PLAYERS : 1); k++) {
+        const ez2_score *sc = k ? &r->sc2 : &r->sc;
+        const char *own = k && path2 && path2[0] ? path2 : path;
+        long notes = k ? r->t2 : r->t1;
+        Side *s = player(k);
+        ez2_skill_play p;
+        int was;
+
+        if (!s || !s->done || sc->failed || notes <= 0)
+            continue;
+        memset(&p, 0, sizeof p);
+        p.mode  = (int)m;
+        p.tier  = k ? (int)r->tier2 : (int)r->id.tier;
+        p.ach   = ez2_skill_ach(ez2_score_rate(sc, notes), sc->max_combo, notes);
+        p.stamp = chart_stamp(own);
+        p.chart = chart_is(own, exe, m);
+        snprintf(p.key, sizeof p.key, "%s", song);
+        if (!p.chart || p.tier < 0 || p.tier >= EZ2_SONGDB_STEPS)
+            continue;
+        C.db      = db;
+        C.exe     = exe;
+        C.db_mode = m;
+        rank_open(s);                   /* a card that came with the song */
+        rank_look(s, 1e9);
+        rank_work_out(s, m, db);
+        was = s->rank.pts;
+        if (ez2_skill_put(&s->book, &p)) {
+            rank_work_out(s, m, db);
+            rank_keep(s);
+            book_save(s);
+        }
+        s->brought      = 1;
+        s->brought_from = was;
+        {
+            const ez2_song_entry *e = ez2_songdb_find(db, song);
+
+            s->brought_song = e ? ez2_skill_points(e->steps[p.tier].level, p.ach) : 0;
+        }
+        ezLogf("rank: %s, %d.%02d%% - %d.%d points (+%d.%d)\n", song, p.ach / 100, p.ach % 100,
+               s->rank.pts / 10, s->rank.pts % 10, (s->rank.pts - was) / 10, (s->rank.pts - was) % 10);
+        rank_say(s, m, s->rank.pts, s->rank.max, s->rank.pts - was, &s->rank);
+    }
+}
+
+int cards_rank_brought(int p, int *song, int *was, int *now, int *max)
+{
+    const Side *s = player(p);
+    const char *demo = getenv("EZ2_RANK_DEMO");         /* "song,before,after,most": for a picture of it */
+    int d[4];
+
+    if (demo && sscanf(demo, "%d,%d,%d,%d", &d[0], &d[1], &d[2], &d[3]) == 4) {
+        if (song) *song = d[0];
+        if (was) *was = d[1];
+        if (now) *now = d[2];
+        if (max) *max = d[3];
+        return 1;
+    }
+    if (!s || !s->brought)
+        return 0;
+    if (song) *song = s->brought_song;
+    if (was) *was = s->brought_from;
+    if (now) *now = s->rank.pts;
+    if (max) *max = s->rank.max;
+    return 1;
+}
+
+/* Four songs of it, when the reader asks: it asks again for the next. */
+static void rank_rows(const Side *s, int at)
+{
+    char rel[80], line[EZ2_CARD_LINE + 1], title[40];
+    int i, k;
+
+    for (i = at; s->in && i < s->rank.n && i < at + 4; i++) {
+        const ez2_skill_row *r = &s->rank.row[i];
+        const char *w;
+
+        snprintf(rel, sizeof rel, "system/songname/%s.abm", r->key);
+        w = ez2_textspec_words(rel);
+        for (k = 0; w && w[k]; k++)     /* its screen has the plain letters */
+            if ((unsigned char)w[k] < 32 || (unsigned char)w[k] > 126)
+                break;
+        if (w && w[k])
+            w = 0;
+        snprintf(title, sizeof title, "%s", w && w[0] ? w : r->key);
+        send(s, ez2_card_msg_rank_row(line, sizeof line, i, r, title), line);
+    }
 }
 
 static void sign_in(Side *s, const ez2_card_event *e)
@@ -377,6 +669,7 @@ static void sign_in(Side *s, const ez2_card_event *e)
     s->cover = s->card.covers;
     s->cover_new = 0;
     cover_say(s);
+    book_open(s, leaf);
     toast(text);
     chime();
 }
@@ -443,6 +736,8 @@ static void take_line(int from, const char *line)
         sign_in(s, &e);
     } else if (e.what == EZ2_CARD_COVER) {
         cover_take(s, &e);
+    } else if (e.what == EZ2_CARD_RANK) {
+        rank_rows(s, e.at);
     } else if (s->in && strcmp(s->uid, e.uid) == 0) {
         if (e.what == EZ2_CARD_SIGNOUT) {
             sign_out(s, 0);
@@ -532,6 +827,14 @@ void cards_tick(void)
         take_line(from, line);
     while (C.fake && ezCardKeyTake())
         fake_tap();
+    for (k = 0; k < EZ2_PLAYERS && C.db; k++) {
+        Side *s = player(k);
+
+        if (s) {
+            rank_open(s);               /* one that came with the songs already up */
+            rank_look(s, 2.0);
+        }
+    }
     for (k = 0; k < EZ2_PLAYERS; k++)
         if (C.side[k].in && !C.credit && ezTimeMsF() - C.side[k].since > TITLE_WAIT_MS)
             sign_out(&C.side[k], 1);
@@ -990,6 +1293,7 @@ void cards_stage(const char *mode_name, SelectState *st, const PlayResult *r, co
     Side *b = boosts_from();
     int k;
 
+    C.side[0].brought = C.side[1].brought = 0;
     if (b) {
         /* the other card's own stand until somebody presses one */
         const int touched = r->bass != b->card.bass || r->treble != b->card.treble;

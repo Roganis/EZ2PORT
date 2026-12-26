@@ -1500,8 +1500,10 @@ tables_done:
              * arrived: until it is taken every screen hears a stop, and the
              * `restarting` tests below turn that into a new title round. */
             if (!mode_arg) {
-                if (have_db)
+                if (have_db) {
+                    cards_rank(0, 0, 0);
                     ez2_songdb_free(&db);
+                }
                 if (have_courses)
                     ez2_stageini_free(&courses);
                 have_db = have_courses = 0;
@@ -1872,6 +1874,9 @@ tables_done:
             int passive_limit = auto_play
                 ? ((frame_limit >= 0 && frame_limit < 180) ? frame_limit : 180)
                 : frame_limit;
+            /* a picture asked of a later frame: the screen stays until then */
+            if (auto_play && passive_limit == 180 && shot && g_shot_skip >= 170)
+                passive_limit = g_shot_skip + 10;
 
             ez2_session_rules_default(&rules);
             {
@@ -1998,6 +2003,8 @@ tables_done:
                     st.songrank_for = -1;
                     st.verbadge_for = -1;
                     cards_apply(smode, &st);
+                    if (have_db)
+                        cards_rank(smode, exe, &db);
                     if (have_courses) {
                         /* A course fixes the running order at the channel
                          * select (a POOL course drew its four at session
@@ -2160,9 +2167,13 @@ tables_done:
                     g_screen = "play"; trace_screen();
                     flow_overlay_begin(root, smode, ez2_session_stage(&sess), "play");
                     played = play_chart(&o, &res) == 0;
-                    if (played && res.played)
+                    if (played && res.played) {
                         cards_stage(smode, &st, &res,
                                     have_courses ? 0 : page.entries[st.cursor].key);
+                        if (have_db && !have_courses && !o.auto_play)
+                            cards_rank_play(smode, exe, &db, page.entries[st.cursor].key,
+                                            pick.path, pick2.path, &res);
+                    }
                     screen_overlay_end();
                     if (!out.quit &&
                         !flow_run(root, smode, ez2_session_stage(&sess), 1, "play",

@@ -227,6 +227,7 @@ int ez2_card_event_parse(const char *line, ez2_card_event *e)
             : strcmp(ev, "hello") == 0   ? EZ2_CARD_HELLO
             : strcmp(ev, "card") == 0    ? EZ2_CARD_TAP
             : strcmp(ev, "cover") == 0   ? EZ2_CARD_COVER
+            : strcmp(ev, "rank") == 0    ? EZ2_CARD_RANK
             : strcmp(ev, "update") == 0  ? EZ2_CARD_UPDATE
             : strcmp(ev, "speed") == 0   ? EZ2_CARD_SPEED : EZ2_CARD_NONE;
     if (e->what == EZ2_CARD_HELLO || e->what == EZ2_CARD_SPEED) {
@@ -243,6 +244,13 @@ int ez2_card_event_parse(const char *line, ez2_card_event *e)
         double pct = ez2_json_num(j, "pct", -1.0);
 
         e->pct = pct >= 0.0 && pct <= 100.0 ? (int)pct : -1;
+        ez2_json_free(j);
+        return 1;
+    }
+    if (e->what == EZ2_CARD_RANK) {
+        double at = ez2_json_num(j, "at", 0.0);
+
+        e->at = at >= 0.0 && at < 2 * EZ2_SKILL_HALF ? (int)at : 0;
         ez2_json_free(j);
         return 1;
     }
@@ -355,6 +363,25 @@ size_t ez2_card_msg_result(char *out, size_t n, const char *song, long score,
     return line_done(out, n, snprintf(out, n,
         "{\"cmd\":\"result\",\"song\":\"%s\",\"score\":%ld,\"grade\":%d,\"place\":%d}\n",
         e, score, grade, place));
+}
+
+size_t ez2_card_msg_rank(char *out, size_t n, ez2_mode m, int pts, int max, int plus, int rows, int hot)
+{
+    int pct, next, tier = ez2_skill_tier(pts, max, &pct, &next);
+
+    return line_done(out, n, snprintf(out, n, "{\"cmd\":\"rank\",\"mode\":\"%s\",\"pts\":%d,\"tier\":%d,\"pct\":%d,"
+                                              "\"next\":%d,\"plus\":%d,\"rows\":%d,\"hot\":%d}\n",
+                                      ez2_mode_name(m), pts, tier, pct, next, plus, rows, hot));
+}
+
+size_t ez2_card_msg_rank_row(char *out, size_t n, int at, const ez2_skill_row *r, const char *title)
+{
+    char e[96];
+
+    ez2_plugin_json_escape(e, sizeof e, title);
+    return line_done(out, n, snprintf(out, n, "{\"cmd\":\"rankrow\",\"at\":%d,\"hot\":%d,\"song\":\"%s\",\"t\":%d,"
+                                              "\"lv\":%d,\"ach\":%d,\"pts\":%d}\n",
+                                      at, r->hot, e, r->tier, r->level, r->ach, r->pts));
 }
 
 size_t ez2_card_msg_signout(char *out, size_t n)
