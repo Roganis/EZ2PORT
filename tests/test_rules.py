@@ -269,6 +269,20 @@ def main():
                         ["--select", "--mode", "5KeyMix", "--players", "2", "--order", "RANDOM", "--order-seed", "5"])
     for n in (0, 1, 3, 4):
         jobs["ord-row-%d" % n] = p1page(n)
+    # while one side's own page is up, the other's keys change nothing on it: the
+    # black keys and the pedal, a page of their own, the white keys. 1P's first
+    # row stepped before and after; then the same with 2P's.
+    def page_of(side, other):
+        me, them = ("p%d" % side, "p%d" % (3 - side))
+        mash = ("" if not other else tap(them + "pedal") + "down start%d\nwait 6\n" % (3 - side) +
+                tap(them + "k3") + "up start%d\nwait 6\n" % (3 - side) +
+                ("" if side == 2 else tap(them + "k2") + two(them + "k4") + tap(them + "k1") + tap(them + "k5")))
+        return ("screen select\nat 200\ndown start%d\nwait 6\n" % side + tap(me + "k3") +
+                "up start%d\nwait 6\n" % side + tap(me + "k2") + mash + tap(me + "k2") + tap(me + "pedal") +
+                two(me + "k3") + "at 600\npress p1k1 6\nwait 60\npress p1k1 6\nscreen play\nat 60\nquit\n",
+                ["--select", "--mode", "5KeyMix", "--players", "2", "--order-seed", "5"])
+    for side in (1, 2):
+        jobs["page-%d" % side], jobs["page-%d-mashed" % side] = page_of(side, 0), page_of(side, 1)
     sound = [os.path.join(root, d) for d in os.listdir(root) if d.lower() == "sound"][0]
     for mode in MODES:
         chart = next(os.path.join(sound, d, f) for d in sorted(os.listdir(sound))
@@ -385,6 +399,11 @@ def main():
         got = (re.findall(r"^order: 2P (\w+(?: -> )?)", out["ord-row-%d" % n], re.M) or [None])[0]
         check(got == want and "order: RANDOM -> " in out["ord-row-%d" % n],
               "2P's order row stepped %d times" % n, str(got))
+    chose = lambda n: re.findall(r"^(?:order: |skin: |  (?:2P )?options: ).*$", out[n], re.M)
+    for side in (1, 2):
+        a, b = chose("page-%d" % side), chose("page-%d-mashed" % side)
+        check(a == b and any("SRANDOM" in l for l in a),
+              "%dP's page is worked by %dP alone" % (side, side), "%s, with the other's keys %s" % (a, b))
     s = re.findall(r"^skin: .*$", out["p2opt-bg"], re.M)
     check(["Black_" in l for l in s] == [False, True], "2P's background row is their panel's", str(s))
     s = screens("opt-shut")
