@@ -901,6 +901,15 @@ int select_own_keys(SelectState *st, const char *mode_name, EzInputEvent *ev, in
             continue;
         }
         page = side ? st->p2_opt_page : st->p1_own ? st->opt_page : 0;
+        /* NOT THE OTHER PLAYER'S PAGE: their white keys shut it, their black
+         * ones and their pedal stepped its panel skin, and START + KEY3 put
+         * their own in its place. With 1P's up nothing on 2P's bank is left;
+         * with 2P's up 1P still picks the song. */
+        if (page < 1 && (side ? st->p1_own && st->opt_page > 0
+                              : st->p2_opt_page > 0 && key == 3 && held[side])) {
+            ev[i].down = 0;
+            continue;
+        }
         if (page < 1 && !(key == 3 && held[side] && may_open))
             continue;                   /* not a panel key: the screen's */
         if (key == 3 || key == 1) {
