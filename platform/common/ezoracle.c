@@ -110,6 +110,8 @@ static int init(void)
         return g_state;
     out = getenv("EZ2_ORACLE_OUT");
     script = getenv("EZ2_ORACLE_SCRIPT");
+    v = getenv("EZ2_ORACLE_MAX_FRAMES");
+    if (v) g_max_frames = (unsigned)atoi(v);
     if (!out || !out[0]) {
         /* A SCRIPT WITHOUT A RECORDING: the script drives the session and
          * nothing is written. That run is not faithful (ez2_faithful keys
@@ -133,8 +135,6 @@ static int init(void)
     }
     v = getenv("EZ2_ORACLE_PIXELS");
     if (v) g_pixels_every = atoi(v);
-    v = getenv("EZ2_ORACLE_MAX_FRAMES");
-    if (v) g_max_frames = (unsigned)atoi(v);
 
     SDL_CreateDirectory(out);
     snprintf(path, sizeof path, "%s/frames.txt", out);   g_frames = fopen(path, "wb");

@@ -132,6 +132,25 @@ int ez2_readout_bpm(int mode, int song_bpm, int percent, float measure_scale)
     return ez2_scroll_bpm_scaled(song_bpm, percent, measure_scale);
 }
 
+int ez2_speed_percent_for(int mode, int song_bpm, int readout, float measure_scale)
+{
+    int p, best = 0, off = 0;
+
+    if (song_bpm <= 0 || readout <= 0 || !(measure_scale > 0.0f))
+        return 0;
+    for (p = EZ2_SPEED_PCT_MIN; p <= EZ2_SPEED_PCT_MAX; p++) {
+        int d = ez2_readout_bpm(mode, song_bpm, p, measure_scale) - readout;
+
+        if (d < 0)
+            d = -d;
+        if (!best || d < off) {
+            best = p;
+            off = d;
+        }
+    }
+    return best;
+}
+
 /* m422f20 @0x422f20's step-down arm, CV2 branch: one song, one constant. The
  * comparison is _stricmp, so the key matches ignoring case. */
 int ez2_speed_min_index(const char *song_key)

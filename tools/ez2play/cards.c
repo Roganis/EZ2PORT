@@ -809,10 +809,15 @@ void cards_apply(const char *mode_name, SelectState *st)
             st->cv2_speed = s->card.speed_cv2;
             st->cv2_speed_first = s->card.speed_cv2 + 1;    /* CV2's page sets its own on its first frame */
         }
-        if (m == EZ2_MODE_CATCH && s->card.speed_catch)
-            st->opts[0].speed_pct = s->card.speed_catch;
-        else if (m != EZ2_MODE_CATCH && m != EZ2_MODE_CV2 && s->card.speed)
-            st->opts[0].speed_pct = s->card.speed;
+        if (m == EZ2_MODE_CATCH) {
+            st->opts[0].note_speed = s->card.note_speed_catch;
+            if (s->card.speed_catch)
+                st->opts[0].speed_pct = s->card.speed_catch;
+        } else if (m != EZ2_MODE_CV2) {
+            st->opts[0].note_speed = s->card.note_speed;
+            if (s->card.speed)
+                st->opts[0].speed_pct = s->card.speed;
+        }
     }
     if (t && !t->done) {
         t->done = 1;
@@ -820,8 +825,10 @@ void cards_apply(const char *mode_name, SelectState *st)
             two->note_style = t->card.note_cv2;
             if (t->card.speed_cv2 >= 0)
                 two->speed_index = t->card.speed_cv2;
-        } else if (t->card.speed) {
-            two->speed_pct = t->card.speed;
+        } else {
+            two->note_speed = t->card.note_speed;
+            if (t->card.speed)
+                two->speed_pct = t->card.speed;
         }
     }
     printf("card: options applied\n");
@@ -863,12 +870,15 @@ void cards_stage(const char *mode_name, SelectState *st, const PlayResult *r)
                 s->card.catcher     = st->opt_catcher;
                 s->card.catch_skin  = st->opt_catchskin;
                 s->card.speed_catch = r->speed_pct;
+                s->card.note_speed_catch = r->note_speed;
             } else {
                 s->card.note_skin = st->opt_a4 % 12;
                 s->card.panel     = st->opt_ee4;
                 s->card.speed     = r->speed_pct;
+                s->card.note_speed = r->note_speed;
             }
             st->opts[0].speed_pct = r->speed_pct;
+            st->opts[0].note_speed = r->note_speed;
         }
         stage_done(s, r, &r->sc, r->t1, r->place);
     }
@@ -885,6 +895,7 @@ void cards_stage(const char *mode_name, SelectState *st, const PlayResult *r)
         s->card.panel     = two.panel >= 0 ? two.panel : st->opt_ee4;
         s->card.bga       = st->p2_bga >= 0 ? st->p2_bga : st->opt_bga;
         s->card.speed     = st->opts[1].speed_pct = r->speed_pct2;
+        s->card.note_speed = st->opts[1].note_speed = r->note_speed2;
         if (m >= 0 && m < EZ2_MODE_COUNT)
             s->card.style[m] = mix_style(1);
     }

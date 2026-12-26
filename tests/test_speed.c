@@ -166,6 +166,31 @@ static void test_scroll(void)
     check(ez2_scroll_bpm(0, 250) == 0, "a zero BPM scrolls nowhere");
 }
 
+/* A card's speed is the readout: the percent for it, song by song. */
+static void test_percent_for(void)
+{
+    int bpm, p, near_ = 1, home = 1;
+
+    check(ez2_speed_percent_for(0, 150, 375, 1.6f) == 250, "375 is 250% at 150 BPM");
+    check(ez2_speed_percent_for(0, 200, 375, 1.6f) == 187, "...and 187% at 200: 374, where 188 is 376, the lower of two as near");
+    check(ez2_speed_percent_for(0, 60, 900, 1.6f) == 999, "a slow song stops at the ceiling");
+    check(ez2_speed_percent_for(0, 300, 100, 1.6f) == 50, "...and a fast one at the floor");
+    check(ez2_speed_percent_for(0, 0, 375, 1.6f) == 0 && ez2_speed_percent_for(0, 150, 0, 1.6f) == 0,
+          "nothing to go by is 0");
+    check(ez2_speed_percent_for(6, 150, 375, 0.8f) == 500, "a course's readout has its MeasureScale in it");
+    for (bpm = 60; bpm <= 400; bpm++) {
+        for (p = 100; p <= 500; p += 25)            /* its own number gives the same speed back */
+            if (ez2_scroll_bpm(bpm, ez2_speed_percent_for(0, bpm, ez2_scroll_bpm(bpm, p), 1.6f)) !=
+                ez2_scroll_bpm(bpm, p))
+                home = 0;
+        p = ez2_scroll_bpm(bpm, ez2_speed_percent_for(0, bpm, 450, 1.6f)) - 450;
+        if (p * 100 > bpm + 100 || p * 100 < -bpm - 100)
+            near_ = 0;
+    }
+    check(home, "a number read off a song is that song's again");
+    check(near_, "every tempo comes within a percent's step of it");
+}
+
 int main(void)
 {
     test_table();
@@ -175,6 +200,7 @@ int main(void)
     test_song_floor();
     test_step_by();
     test_scroll();
+    test_percent_for();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;
