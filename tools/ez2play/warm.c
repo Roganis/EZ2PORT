@@ -230,6 +230,11 @@ void warm_on(int on)
     }
 }
 
+int warm_is_on(void)
+{
+    return g_warm.on;
+}
+
 static WarmJob *warm_begin(const char *root)
 {
     WarmJob *j = g_warm.on ? (WarmJob *)calloc(1, sizeof *j) : 0;
