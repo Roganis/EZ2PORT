@@ -264,6 +264,7 @@ typedef struct {
      * select said", which keeps the --style / seat pick. `catch_turn`
      * reverses the paddle (g_1b2e894). */
     int      catch_skin, catch_player, catch_turn;
+    int         bass, treble;   /* the boosts, on from the start: a card's */
 } PlayOpts;
 
 typedef struct {
@@ -302,6 +303,7 @@ typedef struct {
     int          speed_pct, rung, rung_first;
     int          speed_pct2, rung2;         /* and 2P's */
     int          note_speed, note_speed2;   /* their green numbers, for the card (ez2/playeropts.h) */
+    int          bass, treble;              /* the boosts as it ended, for the card too */
 } PlayResult;
 /* The window cache. Sized for the NAME RAIL, which is the widest reader:
  * m438d30 admits fifteen slots, and on a list under 30 songs those slots
@@ -949,7 +951,12 @@ void cards_credit(int on);
 void cards_setup_page(int frame_limit, const char *shot);   /* the test menu's: whose reader is which */
 void cards_apply_opts(const char *mode_name, SelectOpts *o);
 void cards_apply(const char *mode_name, SelectState *st);
-void cards_stage(const char *mode_name, SelectState *st, const PlayResult *r);
+/* `song`: its key in the song table, 0 for a course's. */
+void cards_stage(const char *mode_name, SelectState *st, const PlayResult *r, const char *song);
+/* Player 1's last song in this mode, or 0, and the category it was picked in. */
+const char *cards_last_song(const char *mode_name, int *cat);
+/* What the boosts start a song at: off without a card. */
+void cards_boosts(int *bass, int *treble);
 int  cards_seat_draw(int player, int cv2);  /* the name for PLAYER 1 or 2; 0 = no card */
 /* In a song, every pass: the speed keys of the readers. `step` gets each player's
  * percents to add, `pct` is what their dials say now. 1 when there is one. */

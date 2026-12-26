@@ -848,14 +848,70 @@ static void stage_done(Side *s, const PlayResult *r, const ez2_score *sc, long t
                                 sc->score, ez2_score_grade(sc, total), place), line);
 }
 
+/* THE BOOSTS ARE ONE SOUND FOR BOTH PLAYERS: player 1's card has them, or player
+ * 2's when it is the only one. */
+static Side *boosts_from(void)
+{
+    Side *s = player(0);
+
+    if (!s || !s->done)
+        s = player(1);
+    return s && s->done ? s : 0;
+}
+
+void cards_boosts(int *bass, int *treble)
+{
+    const Side *s = boosts_from();
+
+    *bass   = s ? s->card.bass : 0;
+    *treble = s ? s->card.treble : 0;
+}
+
+const char *cards_last_song(const char *mode_name, int *cat)
+{
+    ez2_mode m = ez2_mode_from_name(mode_name);
+    Side *s;
+
+    if (C.on)
+        cards_tick();                   /* one that came while this was loading */
+    s = player(0);
+    if (!s || m < 0 || m >= EZ2_MODE_COUNT || !s->card.last[m][0])
+        return 0;
+    *cat = s->card.last_cat[m];
+    return s->card.last[m];
+}
+
 /* A stage was played on these: into the cards, their files and the readers. The
  * speed goes back to `st` too, so the next stage starts at it. */
-void cards_stage(const char *mode_name, SelectState *st, const PlayResult *r)
+void cards_stage(const char *mode_name, SelectState *st, const PlayResult *r, const char *song)
 {
     ez2_mode m = ez2_mode_from_name(mode_name);
     Side *s = player(0);
     ez2_player_opts two = st->opts[1];
+    Side *b = boosts_from();
+    int k;
 
+    if (b) {
+        /* the other card's own stand until somebody presses one */
+        const int touched = r->bass != b->card.bass || r->treble != b->card.treble;
+
+        for (k = 0; k < EZ2_PLAYERS; k++) {
+            Side *c = player(k);
+
+            if (c && c->done && (c == b || touched)) {
+                c->card.bass   = r->bass;
+                c->card.treble = r->treble;
+            }
+        }
+    }
+    for (k = 0; k < EZ2_PLAYERS && song; k++) {
+        Side *c = player(k);
+
+        if (c && c->done && m >= 0 && m < EZ2_MODE_COUNT && strlen(song) < sizeof c->card.last[m]) {
+            snprintf(c->card.last[m], sizeof c->card.last[m], "%s", song);
+            c->card.last_cat[m] = st->cat;
+        }
+    }
     if (s && s->done) {
         s->card.judge = g_judge_change != 0;
         if (m >= 0 && m < EZ2_MODE_COUNT)

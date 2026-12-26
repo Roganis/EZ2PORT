@@ -1489,6 +1489,7 @@ tables_done:
                 if (ezPlatformRestartTake())
                     puts("arcade: restarted to the title");
             }
+            }
 
             /* EVERY CREDIT'S LAYER starts at the command line's options -
              * not at o.opts, which still holds the last credit's here - on
@@ -1748,6 +1749,31 @@ tables_done:
                     st.strip_scroll = (float)open_cat * 100.0f;
                 }
                 seed_page(&db, open_cat, &page);
+                /* A CARD OPENS IT WHERE ITS PLAYER LEFT: on the last song of
+                 * their last credit in this mode, in the category it was picked
+                 * in, or in this one when it is no longer there (the owner,
+                 * 2026-12-26). The original opens on the first song. */
+                if (!song_arg && !(sc && sc[0])) {
+                    int cat = 0, tries, at = -1;
+                    const char *last = cards_last_song(smode, &cat);
+
+                    if (cat >= EZ2_SONGDB_GROUPS)
+                        cat = 0;
+                    for (tries = 0; last && at < 0 && tries < 2; tries++) {
+                        int c = tries || open_cat < 0 ? open_cat : cat;
+
+                        seed_page(&db, c, &page);
+                        for (i = 0; i < page.count && at < 0; i++)
+                            if (strcmp(page.entries[i].key, last) == 0)
+                                at = i;
+                        if (at >= 0 && c >= 0) {
+                            st.cat = c;
+                            st.strip_scroll = (float)c * 100.0f;
+                        }
+                    }
+                    if (at >= 0)
+                        st.cursor = at;
+                }
                 /* the list starts now, behind the mode's intro */
                 select_prefetch(&st, &page, &db, root, smode);
             }
@@ -2086,6 +2112,7 @@ tables_done:
                     o.rank_key   = have_courses ? order[ez2_session_stage(&sess) - 1]
                                                 : page.entries[st.cursor].key;
                     o.defer_rank = 1;
+                    cards_boosts(&o.bass, &o.treble);
                     o.gauge_in   = carry_gauge;
                     o.table_level = pick.level;
                     reset_chart_state();
@@ -2096,7 +2123,8 @@ tables_done:
                     flow_overlay_begin(root, smode, ez2_session_stage(&sess), "play");
                     played = play_chart(&o, &res) == 0;
                     if (played && res.played)
-                        cards_stage(smode, &st, &res);
+                        cards_stage(smode, &st, &res,
+                                    have_courses ? 0 : page.entries[st.cursor].key);
                     screen_overlay_end();
                     if (!out.quit &&
                         !flow_run(root, smode, ez2_session_stage(&sess), 1, "play",

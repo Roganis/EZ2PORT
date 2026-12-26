@@ -7,7 +7,8 @@
  * The reader (an ESP32 with a PN532 and a screen, at the end of a serial line)
  * says who signed in, and holds the options the original has. The port's own
  * file, `cards/<hash>.ini` in its settings folder, holds those too and what the
- * reader has no room for: the note speed, EZ2CATCH's pair.
+ * reader has no room for: the note speed, EZ2CATCH's pair, the two boosts, the
+ * last song.
  *
  * WHO WINS where both know an option: the reader. It hears of every change made
  * in the game (ez2_card_msg_options), so what it says at the sign-in is that,
@@ -28,6 +29,8 @@
 extern "C" {
 #endif
 
+#define EZ2_CARD_SONG 64            /* a song table key, and its end */
+
 typedef struct ez2_card {
     char name[EZ2_RANK_NAME + 1];   /* the name entry's; "" = none yet */
     int  note_speed;                /* how fast the notes go, the effector panel's green number (tempo x
@@ -44,6 +47,9 @@ typedef struct ez2_card {
     int  judge;                     /* JUDGEMENT CHANGE */
     int  catcher, catch_skin;       /* 0..6, 0..9 */
     int  style[EZ2_MODE_COUNT];     /* the panel skin, 0 = the first */
+    int  bass, treble;              /* the effector's two boosts, as the last song ended */
+    char last[EZ2_MODE_COUNT][EZ2_CARD_SONG];   /* the song played last, "" = none */
+    int  last_cat[EZ2_MODE_COUNT];  /* and the category it was picked in */
     int  stages;                    /* played, for the record */
 } ez2_card;
 

@@ -2775,7 +2775,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     fx_load(&fx, root, gds_mode, id.mode == EZ2_MODE_CV2);
     /* The stage constructor puts the card's bass and treble back at their
      * off levels (the pan mapper @0x420360 at its centre, maingame.cpp), so
-     * a boost left on last stage is flat again from here. */
+     * a boost left on last stage is flat again from here - but for a player
+     * whose card keeps it (the owner, 2026-12-26). */
+    fx.bass_on   = o->bass != 0;
+    fx.treble_on = o->treble != 0;
     fx_tone(&fx);
     if (po[0].speed_index >= 0)
         fx.speed_index = po[0].speed_index;
@@ -6102,6 +6105,8 @@ pass_end:
     res->speed_pct2  = live_pct2;
     /* left alone, it stays what the card said: a song that cannot reach it, or
      * only to the nearest percent, does not wear it down */
+    res->bass   = fx.bass_on;
+    res->treble = fx.treble_on;
     res->note_speed  = po[0].note_speed > 0 && live_pct == po[0].speed_pct ? po[0].note_speed
                      : ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale);
     res->note_speed2 = po[1].note_speed > 0 && live_pct2 == po[1].speed_pct ? po[1].note_speed

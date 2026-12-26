@@ -38,17 +38,21 @@ static void test_file(const char *path)
     a.catcher = 6;
     a.style[EZ2_MODE_STREET] = 1;
     a.stages = 12;
+    a.treble = 1;
+    snprintf(a.last[EZ2_MODE_STREET], sizeof a.last[0], "a song = 2");
+    a.last_cat[EZ2_MODE_STREET] = 13;
     check(ez2_card_save(path, &a), "saved");
     check(ez2_card_load(path, &b) && memcmp(&a, &b, sizeof a) == 0, "and read back the same");
 
     f = fopen(path, "wb");
     fputs("Name = way too long a name\r\nSpeed = 12\nNoteSkin=44\nFader = x\n"
-          "PanelSkin.StreetMix = 99\nPanelSkin.Nothing = 2\nPanelEffect = 2\n= 4\nno sign\n", f);
+          "PanelSkin.StreetMix = 99\nPanelSkin.Nothing = 2\nBassBoost = 2\nLastSong.StreetMix = delight\nLastSong.RubyMix = 3\nPanelEffect = 2\n= 4\nno sign\n", f);
     fclose(f);
     ez2_card_load(path, &b);
     check(strcmp(b.name, "WAY TOO") == 0, "a name is cut to the name entry's eight");
     check(b.speed == 0 && b.note_skin == 0 && b.fader == 0 && b.style[EZ2_MODE_STREET] == 0,
           "values out of range are left out");
+    check(!b.bass && !b.last[EZ2_MODE_STREET][0] && !b.last[EZ2_MODE_RUBY][0], "...and a last song with no category, or no name");
     check(b.panel == 2, "...and the good one among them is taken");
     remove(path);
 }
