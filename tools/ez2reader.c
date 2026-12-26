@@ -96,7 +96,7 @@ static Port open_port(const char *name)
     HANDLE h;
 
     snprintf(path, sizeof path, "\\\\.\\%s", name);
-    h = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, 0, OPEN_EXISTING, 0, 0);
+    h = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, 0, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, 0);
     if (h == INVALID_HANDLE_VALUE)
         return NO_PORT;
     memset(&dcb, 0, sizeof dcb);
@@ -112,8 +112,7 @@ static Port open_port(const char *name)
     dcb.fDtrControl = DTR_CONTROL_ENABLE;
     dcb.fRtsControl = RTS_CONTROL_ENABLE;
     memset(&t, 0, sizeof t);
-    /* a read returns with what there is, or nothing after 50 ms: reads and
-     * writes on one handle take turns, and a write must get one */
+    /* a read returns with what there is, or nothing after 50 ms */
     t.ReadIntervalTimeout = MAXDWORD;
     t.ReadTotalTimeoutMultiplier = MAXDWORD;
     t.ReadTotalTimeoutConstant = 50;
@@ -125,19 +124,41 @@ static Port open_port(const char *name)
     return h;
 }
 
-/* bytes, 0 for none yet, -1 when the port is gone */
-static int read_port(Port p, char *b, int n)
+/* OVERLAPPED, though each is waited for here: on a plain handle Windows does one
+ * thing at a time, and the next read was always there before the write that
+ * waited. Nothing the game said after `hello` reached the reader, and the game
+ * waited with it (the owner's cabinet, 2026-12-26). `o` is the caller's own. */
+static int finish(Port p, BOOL ok, OVERLAPPED *o, DWORD *n)
 {
-    DWORD got = 0;
-
-    return ReadFile(p, b, (DWORD)n, &got, 0) ? (int)got : -1;
+    return (ok || GetLastError() == ERROR_IO_PENDING) && GetOverlappedResult(p, o, n, TRUE);
 }
 
+/* bytes, 0 for none yet, -1 when the port is gone. One thread reads. */
+static int read_port(Port p, char *b, int n)
+{
+    static HANDLE done;
+    OVERLAPPED o;
+    DWORD got = 0;
+
+    if (!done && !(done = CreateEventA(0, TRUE, FALSE, 0)))
+        return -1;
+    memset(&o, 0, sizeof o);
+    o.hEvent = done;
+    return finish(p, ReadFile(p, b, (DWORD)n, 0, &o), &o, &got) ? (int)got : -1;
+}
+
+/* Under g_lock, whoever writes. */
 static int write_port(Port p, const char *b, int n)
 {
+    static HANDLE done;
+    OVERLAPPED o;
     DWORD put = 0;
 
-    return WriteFile(p, b, (DWORD)n, &put, 0) && (int)put == n;
+    if (!done && !(done = CreateEventA(0, TRUE, FALSE, 0)))
+        return 0;
+    memset(&o, 0, sizeof o);
+    o.hEvent = done;
+    return finish(p, WriteFile(p, b, (DWORD)n, 0, &o), &o, &put) && (int)put == n;
 }
 
 static void close_port(Port p) { CloseHandle(p); }

@@ -291,7 +291,7 @@ static void sign_out(Side *s, int tell)
     if (tell)
         send(s, ez2_card_msg_signout(line, sizeof line), line);
     s->in = 0;
-    printf("card: signed out (side %d)\n", (int)(s - C.side) + 1);
+    ezLogf("card: signed out (side %d)\n", (int)(s - C.side) + 1);
 }
 
 static void sign_in(Side *s, const ez2_card_event *e)
@@ -323,7 +323,7 @@ static void sign_in(Side *s, const ez2_card_event *e)
         snprintf(text, sizeof text, "WELCOME %s%s", known ? "BACK " : "", s->card.name);
     else
         snprintf(text, sizeof text, known ? "CARD READ" : "NEW CARD");
-    printf("card: %s signed in (%s, side %d)\n", known ? "a known card" : "a new card", sub,
+    ezLogf("card: %s signed in (%s, side %d)\n", known ? "a known card" : "a new card", sub,
            (int)(s - C.side) + 1);
     send(s, ez2_card_msg_text(line, sizeof line, "accepted", text), line);
     if (known && !e->skins.have)
@@ -348,7 +348,7 @@ static Side *side_of(int from, const ez2_card_event *e)
             if (k != from && C.of[k] == want)
                 by = k;
         if (by >= 0 && C.told[by]) {
-            printf("card: two readers are set to side %d - one is taken for the other side\n", want);
+            ezLogf("card: two readers are set to side %d - one is taken for the other side\n", want);
             want = 3 - want;
         } else if (by >= 0) {
             sign_out(&C.side[C.of[by] - 1], 1);
@@ -363,7 +363,7 @@ static Side *side_of(int from, const ez2_card_event *e)
         if (was)
             sign_out(&C.side[was - 1], 1);
         C.of[from] = want;
-        printf("card: a reader on side %d\n", want);
+        ezLogf("card: a reader on side %d\n", want);
     }
     if (e->what == EZ2_CARD_HELLO)
         C.side[want - 1].said = 0;      /* it may have just come up, in a song */
@@ -522,7 +522,7 @@ static void setup_give(int k, int side)
         if (ez2_card_msg_side(line, sizeof line, C.of[i]))
             ezPluginSendTo(i, line);
     }
-    printf("card: readers set, player %d's was tapped or swapped\n", side);
+    ezLogf("card: readers set, player %d's was tapped or swapped\n", side);
 }
 
 void cards_setup_page(int frame_limit, const char *shot)
@@ -831,7 +831,7 @@ void cards_apply(const char *mode_name, SelectState *st)
                 two->speed_pct = t->card.speed;
         }
     }
-    printf("card: options applied\n");
+    ezLogf("card: options applied\n");
 }
 
 /* The card's new state, into its file and its reader. */
