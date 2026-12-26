@@ -5,6 +5,10 @@ build-*/
 # Committing a release folder would duplicate the whole port inside itself.
 dist/
 
+# The card reader's own program, which has pictures after the game's: beside
+# ez2reader in a cabinet's folder, never here nor in a release.
+reader60.bin
+
 # Extracted key tables are 512 bytes of the original executable's .rdata.
 # They are the game's data, not ours - see ez2/keytable.h. Never commit one.
 *.keytable

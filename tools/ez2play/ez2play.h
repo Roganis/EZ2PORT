@@ -53,6 +53,7 @@
 #include "../../ez2/cfgdir.h"
 #include "../../ez2/vfs.h"
 #include "../../ez2/pluginmsg.h"
+#include "../../ez2/lanecover.h"
 #include "../../ez2/playeropts.h"
 #include "../../ez2/kezvoice.h"
 #include "../../ez2/font.h"
@@ -959,9 +960,12 @@ const char *cards_last_song(const char *mode_name, int *cat);
 void cards_boosts(int *bass, int *treble);
 int  cards_seat_draw(int player, int cv2);  /* the name for PLAYER 1 or 2; 0 = no card */
 /* In a song, every pass: the speed keys of the readers. `step` gets each player's
- * percents to add, `pct` is what their dials say now. 1 when there is one. */
-int  cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], int duo, int rungs,
-                     int step[EZ2_PLAYERS]);
+ * percents to add, `pct` is what their dials say now and `green` their green
+ * numbers, for the readers. 1 when there is one. */
+int  cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], const int green[EZ2_PLAYERS],
+                     int duo, int rungs, int step[EZ2_PLAYERS]);
+const ez2_covers *cards_cover(int player);  /* the lane cover and the lift, as its reader has them now;
+                                             * `at` 0: there is no reader */
 void cards_play_end(void);
 void cards_name(int side, char *name, size_t n);
 void cards_named(int side, const char *name);

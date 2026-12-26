@@ -460,6 +460,11 @@ void ezBindTexture(int stage, EzTexture *t)
 
 void ezSetFlipY(int on) { g_flipY = on; }
 
+void ezPushShiftY(float dy)
+{
+    ezPushPlace(ez_xf_w(1.0f), ez_xf_x(0.0f), ez_xf_y(g_flipY ? -dy : dy));
+}
+
 
 /* THE TEXTURES BOUND FOR DRAWING, remembered so a draw that keeps them binds
  * nothing (bind_stages). Every other bind and every delete goes through these
@@ -785,6 +790,63 @@ int ezFullscreenAuto(void)
     return aspect > 1.2 && aspect < 1.4 ? 2 : 1;
 }
 
+/* IN FRONT, WHEN IT STARTS FULLSCREEN. Windows gives the front only to a
+ * program the one in front has started, and after an update the game that
+ * starts this one has closed its window already: whatever stood behind it - a
+ * message box, the taskbar - is in front by then, and the new game came up
+ * under it without the keyboard. So it is asked for the firm way
+ * (SDL_HINT_FORCE_RAISEWINDOW), again every half second until the window has
+ * had it once or ten seconds are over; after that whoever leaves the game is
+ * let go. A window on a desktop, and other systems, are left alone. */
+#ifdef _WIN32
+static Uint64 g_front_until, g_front_next;
+
+/* Windows' own word for it: SDL's comes with a message, which can be late. */
+__declspec(dllimport) void *__stdcall GetForegroundWindow(void);
+
+static int in_front(void)
+{
+    void *own = SDL_GetPointerProperty(SDL_GetWindowProperties(g_window),
+                                       SDL_PROP_WINDOW_WIN32_HWND_POINTER, 0);
+
+    return (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS) || (own && GetForegroundWindow() == own);
+}
+
+static void front_watch(void)
+{
+    const Uint64 now = SDL_GetTicks();
+
+    if (!g_front_until)
+        return;
+    if (in_front()) {
+        g_front_until = 0;
+        return;
+    }
+    if (now >= g_front_until) {
+        SDL_Log("ez2gl: another program keeps the front");
+        g_front_until = 0;
+        return;
+    }
+    if (now < g_front_next)
+        return;
+    g_front_next = now + 500;
+    SDL_Log("ez2gl: started behind another program - coming to the front");
+    SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1");
+    SDL_RaiseWindow(g_window);
+    SDL_ResetHint(SDL_HINT_FORCE_RAISEWINDOW);
+}
+
+static void front_start(void)
+{
+    SDL_PumpEvents();
+    g_front_until = SDL_GetTicks() + 10000;
+    front_watch();
+}
+#else
+static void front_watch(void) {}
+static void front_start(void) {}
+#endif
+
 int ezPlatformInit(int width, int height, int fullscreen)
 {
     if (g_embed)
@@ -864,6 +926,8 @@ int ezPlatformInit(int width, int height, int fullscreen)
         glEnableVertexAttribArray(3);
     }
 
+    if (fullscreen && !(SDL_GetWindowFlags(g_window) & SDL_WINDOW_HIDDEN))
+        front_start();
     make_white_texture();
     reset_stage_state();
     upload_stage_state();
@@ -984,6 +1048,7 @@ int ezPlatformPump(void)
     if (g_embed)
         return !g_embed_quit;           /* the host pumps; the session hears only its stop */
 
+    front_watch();
     while (SDL_PollEvent(&e)) {
         /* The editor's hook sees it first; the quit and the window's own
          * events are acted on here whatever it answers. */

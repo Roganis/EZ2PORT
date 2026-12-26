@@ -17,6 +17,7 @@ void ez2_card_defaults(ez2_card *c)
 {
     memset(c, 0, sizeof *c);
     c->speed_cv2 = -1;
+    ez2_covers_clamp(&c->covers);
 }
 
 int ez2_card_leaf(const char *uid, char *out, size_t n)
@@ -51,6 +52,12 @@ static const struct { const char *key; size_t at; int lo, hi; } kInt[] = {
     { "CatchSkin",       offsetof(ez2_card, catch_skin),   0, 9 },
     { "BassBoost",       offsetof(ez2_card, bass),         0, 1 },
     { "TrebleBoost",     offsetof(ez2_card, treble),       0, 1 },
+    { "LaneCover",       offsetof(ez2_card, covers.cover.on),     0, 1 },
+    { "LaneCoverSkin",   offsetof(ez2_card, covers.cover.design), 0, EZ2_COVER_DESIGNS - 1 },
+    { "LaneCoverAt",     offsetof(ez2_card, covers.cover.at),     EZ2_COVER_MIN, EZ2_COVER_MAX },
+    { "Lift",            offsetof(ez2_card, covers.lift.on),      0, 1 },
+    { "LiftSkin",        offsetof(ez2_card, covers.lift.design),  0, EZ2_COVER_DESIGNS - 1 },
+    { "LiftAt",          offsetof(ez2_card, covers.lift.at),      EZ2_COVER_MIN, EZ2_COVER_MAX },
     { "Stages",          offsetof(ez2_card, stages),       0, 1000000000 }
 };
 #define INTS ((int)(sizeof kInt / sizeof kInt[0]))
@@ -192,6 +199,15 @@ void ez2_card_take_skins(ez2_card *c, const ez2_card_skins *s)
 
 static const int kStep[3] = { 1, 10, 25 };      /* the game's own */
 
+static void cover_read(const ez2_json *j, const char *on, const char *skin, const char *at, ez2_cover *c)
+{
+    double s = ez2_json_num(j, skin, 0.0), a = ez2_json_num(j, at, 0.0);
+
+    c->on = ez2_json_num(j, on, 0.0) != 0.0;
+    c->design = s >= 0.0 && s < 1000.0 ? (int)s : 0;
+    c->at = a > 0.0 && a < 1000.0 ? (int)a : 0;
+}
+
 int ez2_card_event_parse(const char *line, ez2_card_event *e)
 {
     const char *err, *ev;
@@ -209,6 +225,8 @@ int ez2_card_event_parse(const char *line, ez2_card_event *e)
             : strcmp(ev, "signout") == 0 ? EZ2_CARD_SIGNOUT
             : strcmp(ev, "hello") == 0   ? EZ2_CARD_HELLO
             : strcmp(ev, "card") == 0    ? EZ2_CARD_TAP
+            : strcmp(ev, "cover") == 0   ? EZ2_CARD_COVER
+            : strcmp(ev, "update") == 0  ? EZ2_CARD_UPDATE
             : strcmp(ev, "speed") == 0   ? EZ2_CARD_SPEED : EZ2_CARD_NONE;
     if (e->what == EZ2_CARD_HELLO || e->what == EZ2_CARD_SPEED) {
         double side = ez2_json_num(j, "side", 1.0), step = ez2_json_num(j, "step", 0.0);
@@ -217,6 +235,20 @@ int ez2_card_event_parse(const char *line, ez2_card_event *e)
         for (i = 0; i < 3; i++)
             if (step == kStep[i] || step == -kStep[i])
                 e->step = (int)step;
+        ez2_json_free(j);
+        return 1;
+    }
+    if (e->what == EZ2_CARD_UPDATE) {
+        double pct = ez2_json_num(j, "pct", -1.0);
+
+        e->pct = pct >= 0.0 && pct <= 100.0 ? (int)pct : -1;
+        ez2_json_free(j);
+        return 1;
+    }
+    if (e->what == EZ2_CARD_COVER) {
+        cover_read(j, "on", "skin", "at", &e->covers.cover);
+        cover_read(j, "lon", "lskin", "lat", &e->covers.lift);
+        ez2_covers_clamp(&e->covers);
         ez2_json_free(j);
         return 1;
     }
@@ -342,4 +374,17 @@ size_t ez2_card_msg_speed(char *out, size_t n, const char *song, int pct, int ru
         snprintf(t, sizeof t, ",\"song\":\"%s\"%s", e, rungs ? ",\"rungs\":1" : "");
     }
     return line_done(out, n, snprintf(out, n, "{\"cmd\":\"speed\",\"pct\":%d%s}\n", pct, t));
+}
+
+size_t ez2_card_msg_cover(char *out, size_t n, const ez2_covers *c)
+{
+    return line_done(out, n, snprintf(out, n, "{\"cmd\":\"cover\",\"on\":%d,\"skin\":%d,\"at\":%d,"
+                                              "\"lon\":%d,\"lskin\":%d,\"lat\":%d}\n",
+                                      c->cover.on, c->cover.design, c->cover.at,
+                                      c->lift.on, c->lift.design, c->lift.at));
+}
+
+size_t ez2_card_msg_green(char *out, size_t n, int number)
+{
+    return line_done(out, n, snprintf(out, n, "{\"cmd\":\"green\",\"n\":%d}\n", number));
 }

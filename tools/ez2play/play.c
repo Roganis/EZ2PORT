@@ -1193,6 +1193,174 @@ static void dial_turn(FxPanel *fx, int who, int by, int duo, int *pct, int *pct2
     }
 }
 
+/* THE LANE COVERS (ez2/lanecover.h), one a side, as the card readers have them:
+ * over the notes and what the skin draws on the lanes, under the judgement, the
+ * combo and the rest. The plate slides, so its lower edge is what is seen of it
+ * at any height. The LIFT is the same from below: the field goes up with its
+ * line, as one (ez2_skin_set_lift), and the plate fills what it leaves. Never in faithful mode, which has no readers. */
+static ez2_covers g_cover_said[EZ2_PLAYERS];    /* as the panel last had them */
+static struct Cover {
+    EzTexture     *tex;
+    int            design, w, h;        /* what `tex` is of */
+    unsigned char *px;                  /* the next one, being painted */
+    int            next, nw, nh, row;
+    float          unit;
+} g_cover[EZ2_PLAYERS][2];                     /* the cover, the lift */
+
+static int green_number(int number, int p)
+{
+    return ez2_cover_number(cards_cover(p), number);
+}
+
+static void cover_free(void)
+{
+    struct Cover *v = &g_cover[0][0];
+    int k;
+
+    for (k = 0; k < 2 * EZ2_PLAYERS; k++, v++) {
+        if (v->tex)
+            ezTextureFree(v->tex);
+        free(v->px);
+    }
+    memset(g_cover, 0, sizeof g_cover);
+    memset(g_cover_said, 0, sizeof g_cover_said);
+}
+
+/* The plate in the design and size asked for, a few rows a frame while another
+ * is up or none is wanted yet, so that showing it in a song is ready; at once
+ * for a song that begins with it. */
+static void cover_make(struct Cover *v, int on, int up, int design, float field_w, float field_h)
+{
+    float unit = (float)ezOutputHeight() / 480.0f;
+    int w, h, to;
+
+    if (unit < 1.0f) unit = 1.0f;
+    if (unit > 4.0f) unit = 4.0f;
+    w = (int)(field_w * unit + 0.5f);
+    h = (int)(field_h * unit + 0.5f);
+    if (w < 1 || h < 1 || (v->tex && v->design == design && v->w == w && v->h == h)) {
+        free(v->px);
+        v->px = 0;
+        return;
+    }
+    if (!v->px || v->next != design || v->nw != w || v->nh != h) {
+        free(v->px);
+        v->px = malloc((size_t)w * (size_t)h * 4);
+        if (!v->px)
+            return;
+        v->next = design;
+        v->nw = w;
+        v->nh = h;
+        v->unit = unit;
+        v->row = 0;
+    }
+    to = v->tex || !on ? v->row + 1 + 16000 / w : h;       /* 16000 points: about a millisecond and a half */
+    if (to > h)
+        to = h;
+    ez2_cover_paint(design, up, w, h, v->unit, v->row, to, v->px);
+    v->row = to;
+    if (to < h)
+        return;
+    if (v->tex)
+        ezTextureFree(v->tex);
+    v->tex = ezTextureFromPixels(v->px, w, h);
+    v->design = design;
+    v->w = w;
+    v->h = h;
+    free(v->px);
+    v->px = 0;
+}
+
+/* The span a player's plates work in: the field's top to its line, as authored. */
+static int cover_span(ez2_skin *sk, float *top, float *jy)
+{
+    *top = ez2_skin_field_top(sk);
+    if (*top < 0.0f)
+        *top = 0.0f;
+    *jy = ez2_skin_judge_y(sk);
+    return *jy - *top >= 32.0f;
+}
+
+/* `at` percent of it, on a row of the screen: sharp. */
+static float cover_rows(float span, int at)
+{
+    float unit = (float)ezOutputHeight() / 480.0f;
+
+    if (unit <= 0.0f)
+        unit = 1.0f;
+    return floorf(span * (float)at / 100.0f * unit + 0.5f) / unit;
+}
+
+/* How far this player's line is up, in the game's pixels. */
+static float lift_of(int pl, ez2_skin *sk)
+{
+    const ez2_cover *c = &cards_cover(pl)->lift;
+    float top, jy;
+
+    return c->on && cover_span(sk, &top, &jy) ? cover_rows(jy - top, c->at) : 0.0f;
+}
+
+/* The cover, or with `up` the lift's plate. A field's lanes, side by side, are
+ * covered together, SpaceMix's three banks too (their bars are drawn over it); a
+ * mode with a bank at each edge has a plate on each. EZ2CATCH's thirteenth lane
+ * is under its frame, and its field goes on below the line. */
+static void cover_draw(int pl, ez2_skin *sk, int lane_count, int catch_field, int up)
+{
+    struct Cover *v = &g_cover[pl][up];
+    const ez2_cover *c = up ? &cards_cover(pl)->lift : &cards_cover(pl)->cover;
+    float x0[EZ2_MAX_LANES], x1[EZ2_MAX_LANES], top, jy, y0, y1, v0, h;
+    int i, k, n = 0, src, dst;
+
+    if (!c->at || !cover_span(sk, &top, &jy))
+        return;
+    for (i = 0; i < lane_count && i < EZ2_MAX_LANES; i++) {
+        float a, b;
+
+        if ((int)g_lane_player[i] != pl || !ez2_skin_lane_enabled(sk, track_for_lane(i)))
+            continue;
+        a = ez2_skin_lane_x(sk, track_for_lane(i));
+        b = a + ez2_skin_lane_w(sk, track_for_lane(i));
+        for (k = 0; k < n; k++)             /* joins what it touches */
+            if (a <= x1[k] + 14.0f && b >= x0[k] - 14.0f) {
+                a = a < x0[k] ? a : x0[k];
+                b = b > x1[k] ? b : x1[k];
+                n--;
+                x0[k] = x0[n];
+                x1[k] = x1[n];
+                k = -1;
+            }
+        x0[n] = a;
+        x1[n++] = b;
+    }
+    if (!n)
+        return;
+    if (catch_field && x1[0] - x0[0] > 440.0f)
+        x1[0] = x0[0] + 432.0f;
+    y0 = top;
+    y1 = top + cover_rows(jy - top, c->at);
+    h = jy - top;
+    if (up) {
+        y1 = catch_field ? ez2_skin_lane_bottom(sk, track_for_lane(0)) : ez2_skin_line_bottom(sk);
+        y0 = (catch_field ? jy : y1) - lift_of(pl, sk);
+        h = y1 - top;
+    }
+    cover_make(v, c->on, up, c->design, x1[0] - x0[0], h);
+    if (!v->tex || !c->on || y1 <= y0)
+        return;
+    v0 = up ? 0.0f : 1.0f - (y1 - y0) / h;
+    ezGetBlend(&src, &dst);
+    ezSetBlend(2, 1);                       /* it hides what is under it */
+    ezBindTexture(0, v->tex);
+    for (k = 0; k < n; k++) {
+        const float xy[8] = { x0[k], y0, x1[k], y0, x1[k], y1, x0[k], y1 };
+        const float uv[4] = { 0.0f, v0, 1.0f, (y1 - y0) / h };
+
+        ezDrawQuad(xy, uv, 0xffffffffu);
+    }
+    ezBindTexture(0, 0);
+    ezSetBlend(src, dst);
+}
+
 /* Which scroll a lane is drawn with. Unsplit, always the first - that is what
  * keeps the common path identical rather than merely equivalent. */
 static const ez2_scroll *scroll_for_lane(int lane)
@@ -1539,6 +1707,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
          * the .pvi says it belongs to. */
         ezPushAnchor(g_field_anchor_p[pl]);
 
+        ez2_skin_set_lift(g_skin, g_scene_field ? 0.0f : lift_of(pl, g_skin));
         ez2_skin_tick(g_skin, now_ms, down, lanes_pl);
         /* The groove light pulses on the beat - one period per quarter at
          * the tempo under the needle. */
@@ -1552,6 +1721,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
         }
         if (!g_scene_field)
             ez2_skin_draw_bed(g_skin);
+        ez2_skin_lift_push(g_skin);         /* the notes go up with their line */
         /* EVERYTHING BELOW IS PLACED IN TICKS, not milliseconds - the game's
          * own metric (ez2/scroll.h). A note's distance from the line is
          * `(note.tick - now_tick) * 1.6 * speed`, and the tempo never enters
@@ -1677,6 +1847,9 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
         }
         if (!g_scene_field)
             ez2_skin_draw_auto(g_skin);
+        ez2_skin_lift_pop(g_skin);
+        if (!g_scene_field)
+            cover_draw(pl, g_skin, lane_count, g_catch_paddle, 1);
         if (!g_scene_field)
             ez2_skin_draw_panel(g_skin);      /* catch only: over the fruit */
         if (g_catch_paddle)
@@ -1684,6 +1857,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
                                  lane_count, g_paddle_open);
         else if (!g_scene_field)
             ez2_skin_draw_press(g_skin, down);
+        cover_draw(pl, g_skin, lane_count, g_catch_paddle, 0);
         ez2_skin_draw_front(g_skin, scp->score, scp->max_combo, scp->combo,
                             (float)(scp->gauge / scp->gauge_max));
 
@@ -2829,7 +3003,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             ez2_bga_clip_load_all(gaugeover_clip = ez2_bga_clip_open(gop));
     }
     fx_stamp(&fx, (int)chart.bpm, live_pct,
-             ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
+             green_number(ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale), 0));
 
     /* The note order rewrites which TRACK each lane plays, so it runs once the
      * lanes are resolved and before anything reads the chart - the keysound
@@ -3508,8 +3682,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             rung_first = g_rung[0];
             fx.speed_index = g_rung[0];
             fx_stamp(&fx, (int)chart.bpm, live_pct,
-                     ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct,
-                                     ini.measure_scale));
+                     green_number(ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale), 0));
         }
         for (pl = 0; pl < (duo ? EZ2_PLAYERS : 1); pl++)
             if (po[pl].fader || po[pl].panel)
@@ -4133,7 +4306,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     int pct = side ? live_pct2 : live_pct;
 
                     fx_stamp(&fx, (int)chart.bpm, pct,
-                             ez2_readout_bpm(id.mode, (int)chart.bpm, pct, ini.measure_scale));
+                             green_number(ez2_readout_bpm(id.mode, (int)chart.bpm, pct, ini.measure_scale), side));
                 }
                 continue;
             }
@@ -4198,19 +4371,19 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                             fx.treble_on = !fx.treble_on;
                         fx_tone(&fx);
                         fx_stamp(&fx, (int)chart.bpm, live_pct,
-                                 ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
+                                 green_number(ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale), 0));
                         fx.frame = 0;
                     } else if (g_cv2_scroll) {
                         dial_turn(&fx, BOTH, ev[i].channel == EZ_IN_PEDAL ? -1 : 1,
                                   duo, &live_pct, &live_pct2);
                         fx_stamp(&fx, (int)chart.bpm, live_pct,
-                                 ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
+                                 green_number(ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale), 0));
                         fx.frame = 0;
                     } else {
                         dial_turn(&fx, BOTH, ev[i].channel == EZ_IN_PEDAL ? -25 : 25,
                                   duo, &live_pct, &live_pct2);
                         fx_stamp(&fx, (int)chart.bpm, live_pct,
-                                 ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
+                                 green_number(ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale), 0));
                         fx.frame = 0;
                     }
                     if (andro)
@@ -4230,7 +4403,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     fx.treble_on = !fx.treble_on;
                 fx_tone(&fx);
                 fx_stamp(&fx, (int)chart.bpm, live_pct,
-                         ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
+                         green_number(ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale), 0));
                 fx.frame = 0;
                 continue;
             }
@@ -4277,7 +4450,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     if (sd == 25 || sd == -25) {
                         dial_turn(&fx, BOTH, sd, duo, &live_pct, &live_pct2);
                         fx_stamp(&fx, (int)chart.bpm, live_pct,
-                                 ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
+                                 green_number(ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale), 0));
                         fx.frame = 0;
                     }
                     continue;
@@ -4285,7 +4458,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 if (sd != 0 && side == 1) {
                     dial_turn(&fx, 1, sd, duo, &live_pct, &live_pct2);
                     fx_stamp(&fx, (int)chart.bpm, live_pct2,
-                             ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct2, ini.measure_scale));
+                             green_number(ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct2, ini.measure_scale), 1));
                     fx.frame = 0;
                     continue;
                 }
@@ -4296,7 +4469,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                      * to do here but move the dial; the frame loop's
                      * ez2_scroll_tick does the rest. */
                     fx_stamp(&fx, (int)chart.bpm, live_pct,
-                             ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
+                             green_number(ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale), 0));
                     fx.frame = 0;
                     continue;
                 }
@@ -4756,7 +4929,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     int pct = side ? live_pct2 : live_pct;
 
                     fx_stamp(&fx, (int)chart.bpm, pct,
-                             ez2_readout_bpm(id.mode, (int)chart.bpm, pct, ini.measure_scale));
+                             green_number(ez2_readout_bpm(id.mode, (int)chart.bpm, pct, ini.measure_scale), side));
                     fx.frame = 0;
                 }
             }
@@ -5178,9 +5351,22 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         {
             /* THE READERS' SPEED KEYS: each its own player's dial. */
             const int pct[EZ2_PLAYERS] = { live_pct, live_pct2 };
-            int by[EZ2_PLAYERS], p;
+            int by[EZ2_PLAYERS], green[EZ2_PLAYERS], p;
 
-            if (cards_play_tick(id.stem[0] ? id.stem : id.song, pct, duo, g_cv2_scroll, by))
+            for (p = 0; p < EZ2_PLAYERS; p++) {
+                const ez2_covers *c = cards_cover(duo ? p : 0), *was = &g_cover_said[p];
+
+                green[p] = ez2_cover_number(c, ez2_readout_bpm(id.mode, (int)chart.bpm, pct[p],
+                                                               ini.measure_scale));
+                if ((duo || !p) && (c->cover.on != was->cover.on || c->cover.at != was->cover.at ||
+                                    c->lift.on != was->lift.on || c->lift.at != was->lift.at)) {
+                    /* moved on the reader: the panel comes up with the number */
+                    g_cover_said[p] = *c;
+                    fx_stamp(&fx, (int)chart.bpm, pct[p], green[p]);
+                    fx.frame = 0;
+                }
+            }
+            if (cards_play_tick(id.stem[0] ? id.stem : id.song, pct, green, duo, g_cv2_scroll, by))
                 for (p = 0; p < EZ2_PLAYERS; p++) {
                     int to;
 
@@ -5192,7 +5378,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     dial_turn(&fx, p, by[p], duo, &live_pct, &live_pct2);
                     to = p ? live_pct2 : live_pct;
                     fx_stamp(&fx, (int)chart.bpm, to,
-                             ez2_readout_bpm(id.mode, (int)chart.bpm, to, ini.measure_scale));
+                             green_number(ez2_readout_bpm(id.mode, (int)chart.bpm, to, ini.measure_scale), p));
                     fx.frame = 0;
                 }
         }
@@ -5224,7 +5410,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                             dial_turn(&fx, BOTH, c ? 25 : -25, duo, &live_pct, &live_pct2);
                         }
                         fx_stamp(&fx, (int)chart.bpm, live_pct,
-                                 ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale));
+                                 green_number(ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale), 0));
                         fx.frame = 0;
                     }
                 } else {
@@ -6114,6 +6300,7 @@ pass_end:
     res->rung        = g_rung[0];
     res->rung2       = g_rung[1];
     cards_play_end();
+    cover_free();
     res->rung_first  = rung_first;
     return 0;
 }

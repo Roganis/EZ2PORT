@@ -85,6 +85,7 @@ add_library(ez2core STATIC
   ez2/selectopts.c
   ez2/selectcode.c
   ez2/cardprofile.c
+  ez2/lanecover.c
   ez2/session.c
   ez2/ranking.c
   ez2/savefile.c
@@ -913,7 +914,7 @@ if(SDL3_FOUND)
   target_link_libraries(ez2input PRIVATE ez2platform_gl ez2core)
 
   # The card reader's wire: serial on one side, the port's pipe on the other.
-  add_executable(ez2reader tools/ez2reader.c)
+  add_executable(ez2reader tools/ez2reader.c tools/espflash.c)
   target_link_libraries(ez2reader PRIVATE ez2core)
   if(WIN32)
     target_link_libraries(ez2reader PRIVATE setupapi)
@@ -1163,6 +1164,11 @@ if(TARGET ez2reader AND UNIX AND EZ2_EDITOR_PYTHON)
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_reader.py
                    $<TARGET_FILE:ez2reader>)
   set_tests_properties(card_reader PROPERTIES PASS_REGULAR_EXPRESSION "PASSED")
+  # ...and given a newer program: a chip's loader, made up, on the same terms.
+  add_test(NAME reader_update
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_readerupdate.py
+                   $<TARGET_FILE:ez2reader>)
+  set_tests_properties(reader_update PROPERTIES PASS_REGULAR_EXPRESSION "PASSED" TIMEOUT 180)
 endif()
 
 # Step 5: the editor's game tree (core/tree.c) - it was held node for node
@@ -1292,6 +1298,11 @@ if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardkept.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_cardkept_scratch)
   set_tests_properties(card_kept PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77)
+  # the lane covers: one a player, from their reader, live, and in the green number
+  add_test(NAME lane_cover
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lanecover.py
+                   $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_lanecover_scratch)
+  set_tests_properties(lane_cover PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77)
   # a card's name is the name: nobody with one is asked
   add_test(NAME card_name
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardname.py

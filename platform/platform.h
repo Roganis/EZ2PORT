@@ -349,6 +349,9 @@ void ezPushAnchor(int anchor);             /* nests up to 8 deep */
  * y' = y*scale + dy. For a screen that lays its parts out again on a wide
  * canvas. Popped with ezPopAnchor, and in the same eight. */
 void ezPushPlace(float scale, float dx, float dy);
+/* What is current, moved down by `dy` of its own pixels (up where the vertical
+ * axis is mirrored). Popped with ezPopAnchor. */
+void ezPushShiftY(float dy);
 void ezPopAnchor(void);
 /* The bottom of the stack - what an unpushed draw gets. EZ_ANCHOR_CENTER
  * unless a screen says otherwise, which is what keeps untouched code

@@ -44,6 +44,9 @@ typedef struct Side {
     int           seat_cv2;
     float         seat_w;               /* the lettering's, design pixels */
     int           said;                 /* the dial, as its reader last heard it */
+    int           green;                /* and the green number */
+    ez2_covers    cover;                /* the lane cover and the lift: the card's, or this credit's */
+    int           cover_new;            /* set since the card's file was written */
 } Side;
 
 #define WAITING 16
@@ -57,6 +60,7 @@ static struct {
     int         of[EZ_PLUGINS];         /* a program's side + 1; 0 = never heard */
     int         told[EZ_PLUGINS];       /* ...and it said so itself */
     int         playing;
+    int         duo;                    /* two play it, however the song was started */
     double      play_at;                /* the last look, and the last word */
     double      said_at;
     int         nwait;                  /* lines that came in a song */
@@ -282,12 +286,49 @@ static void save_card(Side *s)
         fprintf(stderr, "card: the settings could not be saved (%s)\n", s->path);
 }
 
+/* THE LANE COVER, and the lift with it, is a side's own, card or none: a card keeps it, and a player
+ * without one has it for the credit. Set on the reader (`cover`), which hears of
+ * it only where it may have another: a sign-in, a sign-out, a song's start. */
+static void cover_say(const Side *s)
+{
+    char line[EZ2_CARD_LINE + 1];
+
+    send(s, ez2_card_msg_cover(line, sizeof line, &s->cover), line);
+}
+
+static void cover_off(Side *s)
+{
+    memset(&s->cover, 0, sizeof s->cover);
+    ez2_covers_clamp(&s->cover);
+    s->cover_new = 0;
+}
+
+static void cover_take(Side *s, const ez2_covers *c)
+{
+    s->cover = *c;
+    if (s->in) {
+        s->card.covers = *c;
+        s->cover_new = 1;               /* written with what comes next: a key held is many */
+    }
+}
+
+/* Whose cover player `p` plays under. */
+static Side *cover_side(int p)
+{
+    Side *s = player(p);
+
+    return s ? s : &C.side[g_p2_join || C.duo ? p : g_seat ? 1 : 0];
+}
+
 static void sign_out(Side *s, int tell)
 {
     char line[EZ2_CARD_LINE + 1];
 
     if (!s->in)
         return;
+    if (s->cover_new)
+        save_card(s);
+    cover_off(s);
     if (tell)
         send(s, ez2_card_msg_signout(line, sizeof line), line);
     s->in = 0;
@@ -314,6 +355,7 @@ static void sign_in(Side *s, const ez2_card_event *e)
     s->opts = e->opts;
     ez2_card_take(&s->card, &s->opts);
     ez2_card_take_skins(&s->card, &e->skins);
+    ez2_covers_clamp(&s->card.covers);
     if (!s->card.name[0])
         ez2_card_name(e->name, s->card.name);
     s->in = 1;
@@ -328,6 +370,9 @@ static void sign_in(Side *s, const ez2_card_event *e)
     send(s, ez2_card_msg_text(line, sizeof line, "accepted", text), line);
     if (known && !e->skins.have)
         send(s, ez2_card_msg_skins(line, sizeof line, &s->card), line);
+    s->cover = s->card.covers;
+    s->cover_new = 0;
+    cover_say(s);
     toast(text);
     chime();
 }
@@ -377,9 +422,23 @@ static void take_line(int from, const char *line)
 
     if (!ez2_card_event_parse(line, &e) || e.what == EZ2_CARD_TAP)
         return;                         /* a tap is not yet anybody */
+    if (e.what == EZ2_CARD_UPDATE) {
+        char said[64];
+
+        if (e.pct < 0 || e.pct == 100)
+            snprintf(said, sizeof said, "%s", e.pct < 0 ? "CARD READER NOT UPDATED" : "CARD READER UPDATED");
+        else
+            snprintf(said, sizeof said, "UPDATING CARD READER %d%%  DO NOT UNPLUG", e.pct);
+        toast(said);
+        if (e.pct > 0)
+            C.toast_left = TOAST_FRAMES - 10;       /* the same one, going on */
+        return;
+    }
     s = side_of(from, &e);
     if (e.what == EZ2_CARD_SIGNIN) {
         sign_in(s, &e);
+    } else if (e.what == EZ2_CARD_COVER) {
+        cover_take(s, &e.covers);
     } else if (s->in && strcmp(s->uid, e.uid) == 0) {
         if (e.what == EZ2_CARD_SIGNOUT) {
             sign_out(s, 0);
@@ -403,6 +462,8 @@ void cards_open(const char *root, int fake)
     C.fake = fake;
     C.root = root;
     C.on = 1;
+    cover_off(&C.side[0]);
+    cover_off(&C.side[1]);
     ezCardKeyArm(fake);
     ezOverlayHook(toast_draw);
 }
@@ -653,8 +714,8 @@ void cards_setup_page(int frame_limit, const char *shot)
 #define PLAY_LOOK_MS 8.0
 #define PLAY_SAY_MS  60.0               /* a dial being spun is not sent at every step */
 
-int cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], int duo, int rungs,
-                    int step[EZ2_PLAYERS])
+int cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], const int green[EZ2_PLAYERS],
+                    int duo, int rungs, int step[EZ2_PLAYERS])
 {
     char line[1024], out[EZ2_CARD_LINE + 1];
     double now;
@@ -665,10 +726,16 @@ int cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], int duo, int r
     now = ezTimeMsF();
     if (C.playing && now - C.play_at < PLAY_LOOK_MS)
         return 0;
+    C.duo = duo;
     if (!C.playing) {
         C.playing = 1;
         C.said_at = 0.0;
-        C.side[0].said = C.side[1].said = 0;
+        for (k = 0; k < EZ2_PLAYERS; k++)
+            C.side[k].said = C.side[k].green = 0;
+        for (k = 0; k < EZ_PLUGINS; k++)
+            if (C.of[k] && ez2_card_msg_cover(out, sizeof out,
+                                              &cover_side(duo ? C.of[k] - 1 : 0)->cover))
+                ezPluginSendTo(k, out);
     }
     C.play_at = now;
     step[0] = step[1] = 0;
@@ -684,6 +751,10 @@ int cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], int duo, int r
                 step[p] += !rungs ? e.step : e.step < 0 ? -1 : 1;
                 any = 1;
             }
+        } else if (e.what == EZ2_CARD_COVER) {
+            Side *s = side_of(from, &e);
+
+            cover_take(duo ? s : cover_side(0), &e.covers);
         } else if (e.what == EZ2_CARD_HELLO) {
             (void)side_of(from, &e);
         } else if (e.what != EZ2_CARD_TAP && C.nwait < WAITING) {
@@ -697,6 +768,12 @@ int cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], int duo, int r
             Side *s = C.of[k] ? &C.side[C.of[k] - 1] : 0;
             int v = s ? pct[duo ? C.of[k] - 1 : 0] : 0;
 
+            if (s && s->said && s->green != green[duo ? C.of[k] - 1 : 0]) {
+                s->green = green[duo ? C.of[k] - 1 : 0];
+                if (ez2_card_msg_green(out, sizeof out, s->green))
+                    ezPluginSendTo(k, out);
+                C.said_at = now;
+            }
             if (!s || s->said == v)
                 continue;
             if (ez2_card_msg_speed(out, sizeof out, s->said ? 0 : song, v, rungs))
@@ -714,7 +791,7 @@ void cards_play_end(void)
 
     if (!C.playing)
         return;
-    C.playing = 0;
+    C.playing = C.duo = 0;
     for (k = 0; k < EZ_PLUGINS; k++)
         if (C.of[k] && ez2_card_msg_speed(line, sizeof line, 0, 0, 0))
             ezPluginSendTo(k, line);
@@ -727,8 +804,13 @@ void cards_credit(int on)
     int k;
 
     for (k = 0; k < EZ2_PLAYERS; k++) {
-        if (!on && C.credit)
+        if (!on && C.credit) {
             sign_out(&C.side[k], 1);
+            if (C.on && (C.side[k].cover.cover.on || C.side[k].cover.lift.on)) {   /* a player with no card */
+                cover_off(&C.side[k]);
+                cover_say(&C.side[k]);
+            }
+        }
         if (on != C.credit)
             C.side[k].since = ezTimeMsF();
     }
@@ -840,6 +922,7 @@ static void stage_done(Side *s, const PlayResult *r, const ez2_score *sc, long t
     char line[EZ2_CARD_LINE + 1];
 
     s->card.stages++;
+    s->cover_new = 0;
     save_card(s);
     ez2_card_give(&s->card, &s->opts);
     send(s, ez2_card_msg_options(line, sizeof line, &s->opts), line);
@@ -857,6 +940,13 @@ static Side *boosts_from(void)
     if (!s || !s->done)
         s = player(1);
     return s && s->done ? s : 0;
+}
+
+const ez2_covers *cards_cover(int p)
+{
+    static const ez2_covers none;
+
+    return C.on ? &cover_side(p)->cover : &none;
 }
 
 void cards_boosts(int *bass, int *treble)
