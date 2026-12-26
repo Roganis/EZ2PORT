@@ -51,13 +51,17 @@ fi
 # containers and codecs the editors emit - MP4/MOV with H.264 or MPEG-4
 # part 2, WebM/MKV with VP8/VP9. All LGPL native decoders. (Cat's rule's
 # bga2.mp4 is 1280x960 H.264 and drew nothing on the cabinet, 2026-09-05.)
-DEMUXERS=asf,mov,matroska,ogg,wav,flac,mp3,image_png_pipe,image_jpeg_pipe,image_bmp_pipe
+# AND WHAT BMS SONGS BRING: MPEG-1 and MPEG-2 (.mpg, .mpeg) and AVI with its old
+# codecs. 19 of the 48 converted movies were a black screen on the cabinet for want
+# of these (2026-12-26). Keep this list as wide as the importer's (ez2/bmson.c).
+DEMUXERS=asf,mov,matroska,avi,flv,mpegps,mpegts,mpegvideo,m4v,h264,ogg,wav,flac,mp3,image_png_pipe,image_jpeg_pipe,image_bmp_pipe
 DECODERS=wmv1,wmv2,wmv3,vc1,msmpeg4v1,msmpeg4v2,msmpeg4v3
-DECODERS=$DECODERS,h264,mpeg4,vp8,vp9
+DECODERS=$DECODERS,h264,hevc,mpeg4,vp8,vp9,mpeg1video,mpeg2video
+DECODERS=$DECODERS,flv,h263,cinepak,indeo3,indeo4,indeo5,msvideo1,rawvideo
 DECODERS=$DECODERS,vorbis,flac,mp3,mp3float
 DECODERS=$DECODERS,pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le
 DECODERS=$DECODERS,png,mjpeg,bmp
-PARSERS=vc1,mpeg4video,h264,vp8,vp9,vorbis,flac,mpegaudio,png,mjpeg,bmp
+PARSERS=vc1,mpeg4video,mpegvideo,h264,hevc,h263,vp8,vp9,vorbis,flac,mpegaudio,png,mjpeg,bmp
 
 # The component list IS the build: a rebuilt list with the old libraries
 # beside it is exactly the bug described above, so the signature of the list
@@ -100,7 +104,9 @@ if [ ! -d "zlib-$ZVER" ]; then
     tar xf "zlib-$ZVER.tar.gz"
 fi
 ( cd "zlib-$ZVER"
-  make -f win32/Makefile.gcc distclean >/dev/null 2>&1 || true
+  # the other system's build: its Makefile.gcc has no distclean, and ELF objects in a
+  # Windows libz.a link without a word into an exe that Windows will not start
+  rm -f ./*.o ./libz.a
   if [ -n "$CROSS" ]; then
       make -f win32/Makefile.gcc PREFIX="$CROSS-" libz.a
   else
