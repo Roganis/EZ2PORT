@@ -10,9 +10,10 @@ Part of the EZ2DECOMP port. See ../LICENSE.
     stage names carry the course's tag and have none - and for its name;
   * its total goes on the course's own board and the last song's score on
     that song's; when the board is full of better totals there is no ranking;
-  * both STARTs with FX1 and FX4, held five seconds, are back at the title -
+  * both STARTs with FX1 and FX4, held three seconds, are back at the title -
     from the title, the mode select, the song select and a song - and held for
-    three, or three of the four, are nothing.
+    one, or three of the four, are nothing;
+  * with FX2 and FX3 they open the test menu.
 
 It needs the game (EZ2_ROOT, EZ2_EXE) and skips without it. It saves scores,
 so it plays in a tree of links whose score folders are its own.
@@ -23,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 FAILED = []
 COURSE = "9game"
 HOLD = "".join("down %s\n" % b for b in ("start1", "start2", "fx1", "fx4"))
+MENU = HOLD.replace("fx1", "fx2").replace("fx4", "fx3")
 LET = "".join("up %s\n" % b for b in ("start1", "start2", "fx1", "fx4"))
 
 
@@ -120,13 +122,22 @@ def main():
         "play": lambda: run("play", ["--song", "lookout"], start + "screen play\nat 60\n"
                             "%sscreen title\nat 60\nquit\n" % HOLD, straight),
         # the hold is timed by the clock and a script waits in frames: a loaded
-        # machine must still get through these well inside the five seconds
+        # machine must still get through these well inside the three seconds
         "short": lambda: run("short", [], start + "screen select\nat 60\n%swait 60\n%swait 200\nquit\n" % (HOLD, LET),
                              straight),
         "three": lambda: run("three", [], start + "screen select\nat 60\n%swait 420\nquit\n" %
                              HOLD.replace("down fx4\n", ""), straight),
     }
-    with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+    # from the title, the select and a song: let go, the menu stands, TEST or not;
+    # held again in there it is nothing, and the menu's own way out is the title
+    menu = ("%sscreen test\nat 30\n" + LET.replace("fx1", "fx2").replace("fx4", "fx3") +
+            "wait 30\n%swait 260\n" + "%s" + "quit\n") % (MENU, MENU, "")
+    for name, args, before in (("menu-title", [], "screen title\nat 60\n"),
+                               ("menu-select", [], start + "screen select\nat 60\n"),
+                               ("menu-play", ["--song", "lookout"], start + "screen play\nat 60\n")):
+        jobs[name] = lambda name=name, args=args, before=before: run(
+            name, args, before + menu, "" if name == "menu-title" else straight)
+    with ThreadPoolExecutor(max_workers=8) as pool:
         out = dict(zip(jobs, pool.map(lambda n: jobs[n](), jobs)))
     screens = {n: re.findall(r"screen: (\S+)", o) for n, o in out.items()}
 
@@ -159,6 +170,13 @@ def main():
         check(before in s and s[-1] == "title" and s.count("title") == 2 and
               "arcade: restarted to the title" in out[name] and "(timed out)" not in out[name],
               "held on the %s, the four are back at the title" % before, s)
+    for name, before in (("menu-title", "title"), ("menu-select", "select"), ("menu-play", "play")):
+        s = screens[name]
+        at = [int(n) for n in re.findall(r"screen: (?:test|title) \(t=(\d+) ms\)", out[name])]
+        check(before in s and s[-2:] == ["test", "title"] and out[name].count("arcade: to the test menu") == 1 and
+              "(timed out)" not in out[name], "both STARTs with FX2 and FX3 on the %s: the test menu" % before, s)
+        # the script's own quit is what ends it, 320 pictures on
+        check(at[-1] - at[-2] > 5000, "...and held again in there they are nothing", at)
     for name, what in (("short", "let go early they are nothing"),
                        ("three", "three of the four are nothing")):
         check(screens[name][:2] == ["title", "select"] and "script-quit" in out[name] and

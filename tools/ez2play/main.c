@@ -1473,6 +1473,7 @@ tables_done:
           for (;;) {
             const char *smode = mode_arg;
             char mode_buf[24];
+            int to_menu = 0;
             SelectOpts panel_opts;   /* what the credit's option layer holds */
 
             /* EVERY ROUND STARTS CLEAN, however the last one ended. And here
@@ -1486,9 +1487,15 @@ tables_done:
                     ez2_stageini_free(&courses);
                 have_db = have_courses = 0;
                 course = 0;
-                if (ezPlatformRestartTake())
+                switch (ezPlatformRestartTake()) {
+                case EZ_RESTART_TITLE:
                     puts("arcade: restarted to the title");
-            }
+                    break;
+                case EZ_RESTART_TESTMENU:
+                    puts("arcade: to the test menu");
+                    to_menu = 1;
+                    break;
+                }
             }
 
             /* EVERY CREDIT'S LAYER starts at the command line's options -
@@ -1505,6 +1512,8 @@ tables_done:
             panel_opts.p2_bga     = -1;
 
             cards_credit(mode_arg != 0);        /* the last credit's card is out */
+            if (to_menu)
+                visit_test_menu(root, exe, auto_play ? 60 : frame_limit, shot);
             if (!mode_arg) {
                 int titled;
 

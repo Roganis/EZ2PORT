@@ -909,24 +909,33 @@ void ezPlatformSetQuitKeys(int escape_quits, int f12_inspects)
 void *ezPlatformWindow(void)    { return g_window; }
 void *ezPlatformGLContext(void) { return g_ctx; }
 
-/* The quick restart (platform.h). `g_restart_since` is when the four buttons
- * came together, 0 while any is up; `g_restart_spent` holds it off until they
- * have been let go. */
-static int    g_restart_on, g_restart, g_restart_spent;
-static Uint64 g_restart_since;
+/* The quick restart and the way to the test menu (platform.h). `since` is when
+ * the four buttons came together, 0 while any is up; `spent` holds it off until
+ * they have been let go. */
+static struct {
+    int    is, fx_a, fx_b;
+    Uint64 since;
+    int    spent;
+} g_combo[] = {
+    { EZ_RESTART_TITLE,    EZ_IN_EFFECT1, EZ_IN_EFFECT4, 0, 0 },
+    { EZ_RESTART_TESTMENU, EZ_IN_EFFECT2, EZ_IN_EFFECT3, 0, 0 }
+};
+static int g_restart_on, g_restart, g_in_test_menu;
 
 void ezPlatformRestartEnable(int on)
 {
     g_restart_on = on;
     g_restart = 0;
-    g_restart_since = 0;
+    g_combo[0].since = g_combo[1].since = 0;
 }
+
+void ezPlatformInTestMenu(int on) { g_in_test_menu = on; }
 
 int ezPlatformRestarting(void) { return g_restart && !g_closed; }
 
 int ezPlatformRestartTake(void)
 {
-    int was = ezPlatformRestarting();
+    int was = ezPlatformRestarting() ? g_restart : EZ_RESTART_NONE;
 
     g_restart = 0;
     return was;
@@ -935,17 +944,23 @@ int ezPlatformRestartTake(void)
 static void restart_watch(void)
 {
     const Uint64 now = SDL_GetTicks();
+    const int starts = ez2_input_down_raw(EZ_IN_START) && ez2_input_down_raw(EZ_IN_P2_START);
+    int i;
 
     if (!g_restart_on)
         return;
-    if (!ez2_input_down_raw(EZ_IN_START) || !ez2_input_down_raw(EZ_IN_P2_START) ||
-        !ez2_input_down_raw(EZ_IN_EFFECT1) || !ez2_input_down_raw(EZ_IN_EFFECT4)) {
-        g_restart_since = 0;
-        g_restart_spent = 0;
-    } else if (!g_restart_since) {
-        g_restart_since = now ? now : 1;
-    } else if (!g_restart_spent && now - g_restart_since >= EZ_RESTART_HOLD_MS) {
-        g_restart = g_restart_spent = 1;
+    for (i = 0; i < 2; i++) {
+        if (!starts || !ez2_input_down_raw(g_combo[i].fx_a) ||
+            !ez2_input_down_raw(g_combo[i].fx_b)) {
+            g_combo[i].since = 0;
+            g_combo[i].spent = 0;
+        } else if (!g_combo[i].since) {
+            g_combo[i].since = now ? now : 1;
+        } else if (!g_combo[i].spent && now - g_combo[i].since >= EZ_RESTART_HOLD_MS) {
+            g_combo[i].spent = 1;
+            if (!g_restart && !(g_in_test_menu && g_combo[i].is == EZ_RESTART_TESTMENU))
+                g_restart = g_combo[i].is;
+        }
     }
 }
 
