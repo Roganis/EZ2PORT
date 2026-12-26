@@ -728,6 +728,14 @@ class AudioBank(object):
             base = stem
         else:
             base = "%s_%d_%s" % (stem, key[1], "end" if key[2] is None else key[2])
+        # UNIQUE WITHOUT REGARD TO CASE, as ez2/bmson.c's: `LH_1` and `lh.1` are
+        # one file on Windows, and two long names can be one after the cut
+        taken = {w[:-4].lower() for w in self.written.values()}
+        want, n = base, 1
+        while want.lower() in taken:
+            n += 1
+            want = "%s~%d" % (base, n)
+        base = want
         pcm = self.decode(name)
         if pcm is not None:
             a = int(start_s * RATE)
@@ -1479,6 +1487,17 @@ def selftest():
     os.unlink(path)
     if struct.unpack_from("<H", raw, 0x86)[0] != 4 * tpq:
         print("FAIL: the header does not carry the chosen grid"); ok = False
+
+    # EVERY SOUND A FILE OF ITS OWN on a disk that ignores capitals: Cat's
+    # rule's pair, and a roll whose slices differ after the 40th letter
+    with tempfile.TemporaryDirectory() as d:
+        bank = AudioBank(d, d, Quiet())
+        bank.decode = lambda name: None
+        names = ["LH_1.wav", "lh.1.wav"] + ["%s_%03d.wav" % ("r" * 40, i) for i in range(3)]
+        got = [bank.slice_file(n, 0.0, None) for n in names]
+        if got != ["LH_1.wav", "lh_1~2.wav"] + ["r" * 40 + e + ".wav" for e in ("", "~2", "~3")] or \
+                [bank.slice_file(n, 0.0, None) for n in names] != got:
+            print("FAIL: two sounds in one file: %r" % got); ok = False
 
     # THE BARS (warp_to_bars). beatmania III's shape: a header BPM of 140
     # whose bars are really 3.98 beats - four at the song's true tempo - then
