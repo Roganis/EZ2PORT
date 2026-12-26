@@ -82,17 +82,23 @@ int  ezPlatformPump(void);
  * A caller that re-enters a screen after it returned - ez2play --start -
  * asks this, since the pump that saw the quit has already consumed it. */
 int  ezPlatformQuitRequested(void);
-/* NEW - THE OPERATOR'S QUICK RESTART: both STARTs with FX1 and FX4, held five
+/* NEW - THE OPERATOR'S QUICK RESTART: both STARTs with FX1 and FX4, held three
  * seconds on any screen, put the cabinet back at its title. The original has
  * nothing like it. While it is enabled the pump watches for the four together
  * - the buttons themselves, whoever's credit it is - and then reads as a close
  * does, 0 every time, so whatever is running unwinds; the arcade loop takes
  * the request and goes round instead of ending. The four have to come up
- * before they count again. */
-#define EZ_RESTART_HOLD_MS 5000
+ * before they count again.
+ *
+ * AND THE TEST MENU, for a cabinet whose TEST button is behind its door: the
+ * STARTs with FX2 and FX3, held as long, unwind the same way, and the loop
+ * opens the menu before the title. */
+#define EZ_RESTART_HOLD_MS 3000
+enum { EZ_RESTART_NONE = 0, EZ_RESTART_TITLE, EZ_RESTART_TESTMENU };
 void ezPlatformRestartEnable(int on);
 int  ezPlatformRestarting(void);    /* asked for and not taken yet */
-int  ezPlatformRestartTake(void);   /* the same, and clears it */
+int  ezPlatformRestartTake(void);   /* which of the two (EZ_RESTART_*), and clears it */
+void ezPlatformInTestMenu(int on);  /* its four buttons do nothing in the menu itself */
 /* NEW - the editor's view of the pump (EZ2EDIT-ROADMAP.md P1). The hook
  * sees EVERY event the pump takes, first, as a `const SDL_Event *`, and
  * returns 1 to consume it - the editor's UI wanted that key or click - or

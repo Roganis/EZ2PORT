@@ -1006,7 +1006,9 @@ int visit_test_menu(const char *root, const char *exe, int frame_limit,
     int ok;
 
     ez2_credit_enter_test(&g_credit);
+    ezPlatformInTestMenu(1);
     ok = run_test_menu(root, exe, 0, frame_limit, shot);
+    ezPlatformInTestMenu(0);
     ez2_credit_leave_test(&g_credit);
     ez2_credit_seed_free_play(&g_credit);
     return ok;

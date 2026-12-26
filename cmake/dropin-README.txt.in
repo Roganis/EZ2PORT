@@ -84,7 +84,8 @@ Run either in a terminal with no arguments for its help. A cabinet on the
 EZ2USB Arduino bridge needs neither for its lamps. On Windows the sound can
 go out through exclusive WASAPI or ASIO: PORT SETTINGS, SOUND.
 
-Both STARTs with effectors 1 and 4, held five seconds, go back to the title.
+Both STARTs with effectors 1 and 4, held three seconds, go back to the title.
+Both STARTs with effectors 2 and 3, held three seconds, open the test menu.
 
 
 IF SOMETHING IS WRONG
