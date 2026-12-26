@@ -2388,27 +2388,35 @@ tables_done:
                     if (!alone)
                         npending = 0;
                     if ((npending > 0 || coursed) && !out.quit) {
-                        char ename[EZ2_RANK_NAME + 1];
-                        int k;
+                        char ename[EZ2_RANK_NAME + 1] = "";
+                        int k, known;
                         const ez2_flow_insert *sk =
                             flow_skip(smode, ez2_session_stage(&sess), "name");
 
                         if (!sk && coursed)
                             sk = flow_skip(smode, ez2_session_stage(&sess), "ranking");
-                        snprintf(ename, sizeof ename, "%s", credit_name);
+                        /* A CARD'S NAME IS THE NAME, and there is nothing to
+                         * ask (the owner, 2026-12-26). A new card has none
+                         * yet, and gets the one typed here. */
                         cards_name(0, ename, sizeof ename);
+                        known = ename[0] != 0;
+                        if (!known)
+                            snprintf(ename, sizeof ename, "%s", credit_name);
                         if (sk) {
                             /* SKIPPED: `name = last` writes under the name
                              * typed earlier this credit, and with none there
                              * is no write - as `name = none` always. */
                             if (sk->name_rule == EZ2_FLOW_NAME_NONE || !ename[0])
                                 npending = coursed = 0;
+                        } else if (known && !coursed) {
+                            /* no screen */
                         } else if (!run_name_entry(root, smode,
-                                                   coursed ? course->key : 0, -1,
+                                                   coursed ? course->key : 0,
+                                                   known ? NAME_KNOWN : -1,
                                                    ename, sizeof ename,
                                                    session_score, passive_limit, shot))
                             out.quit = 1;
-                        else if (passive_limit < 0)
+                        else if (passive_limit < 0 && !known)
                             cards_named(0, ename);     /* somebody was there to type it */
                         snprintf(credit_name, sizeof credit_name, "%s", ename);
                         /* the course's board (m4570a0 @0x4570a0) ... */

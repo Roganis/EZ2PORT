@@ -1180,6 +1180,7 @@ const char *radio_family(ez2_mode m);
 void select_opts_feed(menu_scene *m, SelectState *st, const char *mode_name);
 int run_channel_select(const char *root, const char *mode_name, const ez2_stageini *courses, const ez2_course **out, SelectOpts *opts, int frame_limit, const char *shot, int auto_go);
 int run_eyecatch(const char *root, const char *mode_name, const char *channel, int stage_no, int frame_limit, const char *shot);
+#define NAME_KNOWN (-2)     /* `seat`: the name is a card's, and not asked for */
 int run_name_entry(const char *root, const char *mode_name, const char *channel, int seat, char *name_io, size_t name_n, long session_score, int frame_limit, const char *shot);
 void testmenu_draw(const ez2_menu *m, const char *hint, const char *hint2);
 void testmenu_input_page(const ez2_keyconf *kc);

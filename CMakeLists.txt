@@ -1287,6 +1287,11 @@ if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardspeed.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_cardspeed_scratch)
   set_tests_properties(card_speed PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77)
+  # a card's name is the name: nobody with one is asked
+  add_test(NAME card_name
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardname.py
+                   $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_cardname_scratch)
+  set_tests_properties(card_name PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77)
   # the samples read, and the speed eased, behind the READY count
   add_test(NAME ready_count
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ready.py

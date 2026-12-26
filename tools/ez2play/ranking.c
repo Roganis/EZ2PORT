@@ -213,14 +213,49 @@ static const char *entry_letter_word(const char *charset, int i)
  * in its row, scrolls to that row, and the name is typed into it - whatever
  * the last song did in its own five. The port showed the mode's board for four
  * seconds, asked for a name only when the last song had placed, and wrote the
- * total nowhere (the owner, cabinet 2026-12-23). The caller writes. */
+ * total nowhere (the owner, cabinet 2026-12-23). The caller writes.
+ *
+ * NAME_KNOWN for `seat`: `name_io` is a card's, and nobody is asked. The
+ * course's board stays, with the name in its row, for NAME_SHOWN seconds or
+ * until a white key or START. */
+#define NAME_SHOWN 5
+
+/* TotalUp_int.str and TotalUp_Loop.str without what asks for a name: the box and
+ * the keys' panel are rows 1 to 4, and the words are the upper part of the
+ * board's own heading, 12 and 15. */
+static void draw_board_known(ez2_bga_clip *c, int frame)
+{
+    ez2_bga_blit b;
+    int i, n = ez2_bga_clip_layers(c);
+
+    for (i = 5; i < n; i++) {
+        if (!ez2_bga_clip_blit(c, frame, i, &b) || b.clear || b.tex == 0)
+            continue;
+        if (i == 12 || i == 15) {
+            const float cut = 60.0f / 128.0f, h = b.xy[7] - b.xy[1];
+
+            b.xy[1] += h * cut;
+            b.xy[3] += h * cut;
+            b.uv[1] += b.uv[3] * cut;
+            b.uv[3] *= 1.0f - cut;
+        }
+        ezSetCombiner(b.stage);
+        ezSetBlend(b.src, b.dst);
+        ezBindTexture(0, b.tex);
+        ezDrawQuad(b.xy, b.uv, b.argb);
+    }
+    ezBindTexture(0, 0);
+    ezSetCombiner(0);
+    ezSetBlend(5, 6);
+}
+
 int run_name_entry(const char *root, const char *mode_name,
                           const char *channel, int seat, char *name_io, size_t name_n, long session_score,
                           int frame_limit, const char *shot)
 {
     int scene_drew = 0;
     /* both panels write (core.c); or, with two seated, only `seat`'s own */
-    const int wide = seat < 0 && menu_wide(mode_name);
+    const int wide = seat < 0 && menu_wide(mode_name), known = seat == NAME_KNOWN;
     g_screen = channel ? "ranking" : "name"; trace_screen();
     g_spec = screen_spec_reload(g_spec, "ranking.ini");
     /* A theme's scene, as on the ranking board: the movie carries the words
@@ -444,7 +479,7 @@ int run_name_entry(const char *root, const char *mode_name,
                 typed[k2] = k2 < pos ? name[k2] : ' ';
             typed[8] = 0;
             /* a course's board is the skin's page 0 until its entry opens */
-            if (channel && entry_at < 0)
+            if (channel && (entry_at < 0 || known))
                 ranking_scene_feed(msc, &mr, mode_name, t, place, calpha, 0);
             else
                 menu_scene_signal(msc, EZS_SIG_MENU_PAGE, 1.0f);
@@ -530,7 +565,7 @@ int run_name_entry(const char *root, const char *mode_name,
                                         entry_letter_word(charset, g2));
             }
             if (menu_scene_is_skin(msc))
-                menu_scene_movie(msc, channel && entry_at < 0
+                menu_scene_movie(msc, channel && (entry_at < 0 || known)
                                           ? "movie.system/ranking/bg/ranking_bg.spv"
                                           : "movie.system/ranking/bg/vranking_bg.spv",
                                  bgvid, frames / 60.0);
@@ -543,7 +578,7 @@ int run_name_entry(const char *root, const char *mode_name,
 
                 deck_hints_clear(&dh);
                 for (side = 0; side < (wide ? 2 : 1) && entry_at >= 0 &&
-                               fd.leave_at < 0; side++) {
+                               fd.leave_at < 0 && !known; side++) {
                     unsigned char *c = dh.side[side];
 
                     c[DECK_TT] = EZS_ACT_MOVE;
@@ -626,7 +661,9 @@ int run_name_entry(const char *root, const char *mode_name,
             frames < ez2_bga_clip_period(intro)) {
             int ni = ez2_bga_clip_frames(intro);
 
-            if (channel)
+            if (channel && known)
+                draw_board_known(intro, frames < ni ? frames : ni);
+            else if (channel)
                 draw_clip_page(intro, frames < ni ? frames : ni, 4.0f);
             else
                 ez2_bga_clip_draw(intro, frames < ni ? frames : ni);
@@ -647,7 +684,9 @@ int run_name_entry(const char *root, const char *mode_name,
             mr.name[place][EZ2_RANK_NAME] = 0;
         }
         if (channel) {
-            if (loop && ez2_bga_clip_frames(loop) > 0)
+            if (loop && known && ez2_bga_clip_frames(loop) > 0)
+                draw_board_known(loop, fl % ez2_bga_clip_period(loop));
+            else if (loop && ez2_bga_clip_frames(loop) > 0)
                 draw_clip_page(loop, fl % ez2_bga_clip_period(loop), 4.0f);
             rank_column(&art, &mr, 400.0f, t, place, calpha, 0);
         }
@@ -667,7 +706,7 @@ int run_name_entry(const char *root, const char *mode_name,
              * at x 158.5 + 40i on every entry frame). The port drew only the
              * typed ones. */
             ezSetBlend(2, 2);
-            for (i = 0; i < 8; i++, gx += 40.0f) {
+            for (i = 0; i < 8 && !known; i++, gx += 40.0f) {
                 const char *at = strchr(charset, i < pos ? name[i] : ' ');
 
                 g = at ? (int)(at - charset) : -1;
@@ -678,7 +717,7 @@ int run_name_entry(const char *root, const char *mode_name,
             /* `x = f109db0[winner] * 40 + 159` - the column walks to slot
              * 8 with eight typed, not 7 (rankingwheel.cpp:52). */
             wx = name_x + (float)(pos < 8 ? pos : 8) * 40.0f;
-            for (g = 0; g < 50; g++) {
+            for (g = 0; g < 50 && !known; g++) {
                 float rp = (float)g * 100.0f - wt;
 
                 if (rp > 2500.0f)
@@ -700,7 +739,7 @@ int run_name_entry(const char *root, const char *mode_name,
              * beside the board's row, is the course face's alone. */
             if (!channel && fl >= RANK_FADE_IN && entry_at < 0)
                 entry_at = RANK_FADE_IN;
-            if (entry_at >= 0 && cursor && ez2_bga_clip_frames(cursor) > 0)
+            if (entry_at >= 0 && !known && cursor && ez2_bga_clip_frames(cursor) > 0)
                 ez2_bga_clip_draw_at(cursor,
                                      (fl - entry_at) % ez2_bga_clip_period(cursor),
                                      wx - 10.0f, 209.0f);
@@ -724,10 +763,10 @@ int run_name_entry(const char *root, const char *mode_name,
                 tcol = entry_at >= 0 ? 0x00ffffffu
                     : (unsigned int)((tramp << 16) | (tramp << 8) | tramp);
                 ezSetBlend(2, 2);
-                if (tfont[secs % 10])
+                if (tfont[secs % 10] && !known)
                     draw_texture(tfont[secs % 10], ones_x, 330.0f, 32.0f, 32.0f,
                                  tcol);
-                if (tfont[secs / 10 % 10])
+                if (tfont[secs / 10 % 10] && !known)
                     draw_texture(tfont[secs / 10 % 10], tens_x, 330.0f, 32.0f,
                                  32.0f, tcol);
                 ezSetBlend(5, 6);
@@ -772,6 +811,8 @@ entry_skinned:
             if (t == target) {
                 cstate = 3;
                 entry_at = entry_fl + 1;
+                if (known)
+                    secs = NAME_SHOWN;
             }
         }
 
@@ -793,6 +834,10 @@ entry_skinned:
 
             if (!ev[k].down || fd.leave_at >= 0)
                 continue;
+            ci = menu_channel(ev[k].channel, wide);
+            if (known && ci != EZ_IN_KEY1 && ci != EZ_IN_KEY3 && ci != EZ_IN_KEY5 &&
+                ci != EZ_IN_START && ci != EZ_IN_P2_START)
+                continue;                   /* nothing here to change */
             switch (menu_channel(ev[k].channel, wide)) {
             case EZ_IN_SCRATCH_UP:
             case EZ_IN_SCRATCH_DOWN:
