@@ -2699,6 +2699,21 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      *
      * DECIDED HERE, above the effector's first stamp, because that stamp
      * SHOWS the dial and was reading the pre-dial default of 100. */
+    /* the song's .ini first: the readout has its MeasureScale in it */
+    chart_rules(chart_path, exe, id.mode, catch_mode, &ini);
+    /* A card keeps the speed the notes go at, so its percent is this song's. */
+    {
+        int k, p;
+
+        for (k = 0; k < EZ2_PLAYERS; k++) {
+            p = ez2_speed_uses_index(id.mode) ? 0
+                : ez2_speed_percent_for(id.mode, (int)chart.bpm, po[k].note_speed, ini.measure_scale);
+            if (p > 0) {
+                po[k].speed_pct = p;
+                po[k].speed_index = -1;
+            }
+        }
+    }
     if (po[0].speed_pct > 0) {
         live_pct = ez2_speed_step_by(po[0].speed_pct, 0);   /* clamp only */
     } else if (po[0].speed_index >= 0) {
@@ -2833,7 +2848,6 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         }
     }
 
-    chart_rules(chart_path, exe, id.mode, catch_mode, &ini);
     ini2 = ini;
     if (own_chart)
         chart_rules(o->p2_chart_path, exe, id.mode, catch_mode, &ini2);
@@ -6036,6 +6050,12 @@ pass_end:
     res->t2          = total_p2;
     res->speed_pct   = live_pct;
     res->speed_pct2  = live_pct2;
+    /* left alone, it stays what the card said: a song that cannot reach it, or
+     * only to the nearest percent, does not wear it down */
+    res->note_speed  = po[0].note_speed > 0 && live_pct == po[0].speed_pct ? po[0].note_speed
+                     : ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale);
+    res->note_speed2 = po[1].note_speed > 0 && live_pct2 == po[1].speed_pct ? po[1].note_speed
+                     : ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct2, ini.measure_scale);
     res->rung        = g_rung[0];
     res->rung2       = g_rung[1];
     cards_play_end();

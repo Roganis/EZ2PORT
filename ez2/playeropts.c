@@ -16,6 +16,7 @@ void ez2_player_opts_defaults(ez2_player_opts *o)
      * touches nothing gets the run the port has always given. */
     o->speed_index    = -1;          /* the mode's default */
     o->speed_pct      = -1;          /* the mode's default */
+    o->note_speed     = 0;
     o->order          = EZ2_OPT_NONE;
     o->order_seed     = 0;
     o->order_seed_set = 0;
@@ -33,6 +34,7 @@ void ez2_player_opts_unset(ez2_player_opts *o)
      * zero and is a CHOICE, so it cannot double as "did not choose". */
     o->speed_index    = -1;
     o->speed_pct      = -1;
+    o->note_speed     = 0;
     o->order          = -1;
     o->order_seed     = 0;
     o->order_seed_set = -1;
@@ -52,9 +54,10 @@ void ez2_player_opts_resolve(ez2_player_opts *o, const ez2_player_opts *from)
      * player who set either has set the dial, and inheriting the other half
      * from 1P would leave 2P holding two contradictory answers for the mode
      * that reads the one they did not set. */
-    if (o->speed_index < 0 && o->speed_pct < 0) {
+    if (o->speed_index < 0 && o->speed_pct < 0 && o->note_speed <= 0) {
         o->speed_index = from->speed_index;
         o->speed_pct   = from->speed_pct;
+        o->note_speed  = from->note_speed;
     }
 
     if (o->order < 0) {
@@ -93,6 +96,7 @@ int ez2_player_opts_equal(const ez2_player_opts *a, const ez2_player_opts *b)
      * settings. */
     if (a->speed_index != b->speed_index) return 0;
     if (a->speed_pct   != b->speed_pct)   return 0;
+    if (a->note_speed  != b->note_speed)  return 0;
     if (a->order       != b->order)       return 0;
     if (a->note_style  != b->note_style)  return 0;
     if (a->black       != b->black)       return 0;

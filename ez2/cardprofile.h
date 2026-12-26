@@ -30,8 +30,11 @@ extern "C" {
 
 typedef struct ez2_card {
     char name[EZ2_RANK_NAME + 1];   /* the name entry's; "" = none yet */
-    int  speed;                     /* percent, every mode but the two below; 0 = the mode's own */
-    int  speed_catch;               /* EZ2CATCH's percent; 0 = its own */
+    int  note_speed;                /* how fast the notes go, the effector panel's green number (tempo x
+                                     * percent), every mode but the two below; 0 = a card from before it */
+    int  note_speed_catch;          /* EZ2CATCH's */
+    int  speed;                     /* the percent it last was, for a card without it; 0 = the mode's own */
+    int  speed_catch;               /* EZ2CATCH's; 0 = its own */
     int  speed_cv2;                 /* CV2Mix's dial, 0..20; -1 = its own */
     int  note_skin;                 /* 0..11 */
     int  note_cv2;                  /* 0..1 */

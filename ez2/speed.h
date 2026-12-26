@@ -206,6 +206,12 @@ int   ez2_scroll_bpm_scaled(int song_bpm, int percent, float measure_scale);
  * (gamepanels.cpp:6070). `mode` is the g_modeIndex numbering (ez2_mode's). */
 int   ez2_readout_bpm(int mode, int song_bpm, int percent, float measure_scale);
 
+/* THE PORT'S OWN, for a player's card: the percent that puts `readout` - how
+ * fast the notes really go, the panel's green number - on a song of `song_bpm`.
+ * The nearest there is in 50..999, the lower of two; 0 when a song or a number
+ * says nothing. */
+int   ez2_speed_percent_for(int mode, int song_bpm, int readout, float measure_scale);
+
 #ifdef __cplusplus
 }
 #endif

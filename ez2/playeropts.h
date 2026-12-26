@@ -74,6 +74,10 @@ typedef struct ez2_player_opts {
      * the mode. */
     int      speed_index;
     int      speed_pct;
+    /* A CARD'S SPEED: the readout to keep, the panel's green number, over
+     * `speed_pct` from one song's tempo to the next (ez2_speed_percent_for).
+     * 0 or less: none, which is every player without a card. Not CV2Mix's. */
+    int      note_speed;
 
     /* THE ARRANGEMENT, and the seed its shuffle draws from. A session plays
      * several charts and the option is the player's, not the chart's, so it

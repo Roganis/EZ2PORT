@@ -162,7 +162,9 @@ int main(void)
          * leave 2P holding two contradictory answers. */
         ez2_player_opts_unset(&p2);
         p2.speed_index = 4;
+        p1.note_speed = 500;
         ez2_player_opts_resolve(&p2, &p1);
+        check(p2.note_speed <= 0, "...nor a card's speed that is 1P's");
         check(p2.speed_index == 4 && p2.speed_pct == -1,
               "setting the CV2 step does not then inherit 1P's percent - "
               "they are one dial, and the mode decides which half is read");

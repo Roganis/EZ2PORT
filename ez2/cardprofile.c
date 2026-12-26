@@ -36,6 +36,8 @@ int ez2_card_leaf(const char *uid, char *out, size_t n)
 
 /* The numbers, in the file's order. The panel skins have their mode's name. */
 static const struct { const char *key; size_t at; int lo, hi; } kInt[] = {
+    { "NoteSpeed",       offsetof(ez2_card, note_speed),       1, 99999 },
+    { "NoteSpeedCatch",  offsetof(ez2_card, note_speed_catch), 1, 99999 },
     { "Speed",           offsetof(ez2_card, speed),       50, 999 },
     { "SpeedCatch",      offsetof(ez2_card, speed_catch), 50, 999 },
     { "SpeedCV2",        offsetof(ez2_card, speed_cv2),    0, 20 },

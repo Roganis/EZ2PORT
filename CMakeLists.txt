@@ -1278,6 +1278,11 @@ if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_versus.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_versus_scratch)
   set_tests_properties(versus_played PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+  # a card's speed is the green number, from one tempo to the next
+  add_test(NAME card_speed
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardspeed.py
+                   $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_cardspeed_scratch)
+  set_tests_properties(card_speed PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77)
 endif()
 
 # THE UPDATER, from a server of the test's own: installed and started, put

@@ -301,6 +301,7 @@ typedef struct {
      * CV2Mix's rung with the one it began on */
     int          speed_pct, rung, rung_first;
     int          speed_pct2, rung2;         /* and 2P's */
+    int          note_speed, note_speed2;   /* their green numbers, for the card (ez2/playeropts.h) */
 } PlayResult;
 /* The window cache. Sized for the NAME RAIL, which is the widest reader:
  * m438d30 admits fifteen slots, and on a list under 30 songs those slots

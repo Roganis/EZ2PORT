@@ -29,6 +29,8 @@ static void test_file(const char *path)
     ez2_card_defaults(&a);
     snprintf(a.name, sizeof a.name, "ROGA_1");
     a.speed = 425;
+    a.note_speed = 637;
+    a.note_speed_catch = 250;
     a.speed_cv2 = 0;
     a.note_skin = 7;
     a.fader = 2;
