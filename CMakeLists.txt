@@ -917,6 +917,9 @@ if(SDL3_FOUND)
   target_link_libraries(ez2reader PRIVATE ez2core)
   if(WIN32)
     target_link_libraries(ez2reader PRIVATE setupapi)
+    # A console program gets a window of its own from a game that has let its
+    # console go: one for each reader, in front of the game (the cabinet).
+    set_target_properties(ez2reader PROPERTIES WIN32_EXECUTABLE ON)
   endif()
 
   # The whole loop, end to end: an auto-play run must judge every note KOOL

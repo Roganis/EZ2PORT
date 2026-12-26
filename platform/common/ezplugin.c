@@ -144,10 +144,12 @@ int ezPluginStartArgs(const char *const *argv)
     SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)argv);
     /* Its stdin is ours to write and its stdout ours to read, a line at a time
      * and never waited for (ezPluginRead); what is not a message goes on to our
-     * own stdout, so a plugin author can still debug with a print statement.
-     * stderr is INHERITED: `ez2play ... > log` catches what it says. */
+     * own log, so a plugin author can still debug with a print statement. ITS
+     * STDERR GOES THE SAME WAY and is not inherited: with no console there is
+     * nothing to inherit, and "card reader on COM3" was in no log. */
     SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_APP);
     SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
+    SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
     memset(p, 0, sizeof *p);
     p->proc = SDL_CreateProcessWithProperties(props);
     SDL_DestroyProperties(props);
@@ -275,7 +277,7 @@ static int read_from(Program *p, char *line, size_t cap)
                 memcpy(line, p->buf, keep);
                 line[keep] = 0;
             } else if (!p->skip) {
-                printf("%.*s\n", (int)keep, p->buf);
+                SDL_Log("%.*s", (int)keep, p->buf);
             }
             p->skip = 0;
             p->n -= len + 1;

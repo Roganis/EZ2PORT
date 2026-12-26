@@ -9,6 +9,7 @@
 #include "../../ez2/flowspec.h"
 #ifdef _WIN32
 #include <windows.h>
+#include <io.h>
 #endif
 
 
@@ -528,8 +529,22 @@ int ez2play_main(int argc, char **argv)
         {
             DWORD pids[2];
 
-            if (GetConsoleProcessList(pids, 2) == 1)
+            if (GetConsoleProcessList(pids, 2) == 1) {
+                /* The three streams go nowhere from here, and are pointed there
+                 * first: left at the closed console, they are numbers that may
+                 * be another file's by the time something is printed, or a
+                 * program started (the card reader's) is handed them. */
+                static const DWORD std[3] = { STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE };
+                FILE *f[3] = { stdin, stdout, stderr };
+                DWORD mode;
+                int k;
+
+                for (k = 0; k < 3; k++)
+                    if (GetConsoleMode(GetStdHandle(std[k]), &mode) &&
+                        freopen("NUL", k ? "w" : "r", f[k]))
+                        SetStdHandle(std[k], (HANDLE)_get_osfhandle(_fileno(f[k])));
                 FreeConsole();
+            }
         }
         /* AND AHEAD OF THE MACHINE'S OWN WORK (PERF-REVIEW.md S8): an
          * update, the indexer or a scan taking a core at the wrong moment is
