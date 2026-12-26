@@ -146,6 +146,14 @@ int   ez2_skin_lane_width(const ez2_skin *s, int lane_count);
  * per-lane result so the drawn box and the judged lanes cannot disagree. */
 void  ez2_skin_draw_paddle(ez2_skin *s, float x, float half, int lane_count,
                            const int *open);                 /* the target line */
+float ez2_skin_line_bottom(const ez2_skin *s);             /* the target bar's lower edge */
+/* THE LIFT (the port's own, ez2/lanecover.h): the line and all that is drawn on
+ * it - notes, beams, bursts, combo, judgement, catcher - go up together by so
+ * many of the game's pixels. Every y above stays as authored: the notes are
+ * drawn between push and pop, the rest does it itself. */
+void ez2_skin_set_lift(ez2_skin *s, float px);
+void ez2_skin_lift_push(const ez2_skin *s);
+void ez2_skin_lift_pop(const ez2_skin *s);
 float ez2_skin_field_top(const ez2_skin *s);               /* where notes appear */
 const ez2_pvi *ez2_skin_pvi(const ez2_skin *s);
 

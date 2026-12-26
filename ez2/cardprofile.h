@@ -8,7 +8,7 @@
  * says who signed in, and holds the options the original has. The port's own
  * file, `cards/<hash>.ini` in its settings folder, holds those too and what the
  * reader has no room for: the note speed, EZ2CATCH's pair, the two boosts, the
- * last song.
+ * last song, the lane cover and the lift.
  *
  * WHO WINS where both know an option: the reader. It hears of every change made
  * in the game (ez2_card_msg_options), so what it says at the sign-in is that,
@@ -22,6 +22,7 @@
 
 #include <stddef.h>
 
+#include "lanecover.h"
 #include "mode.h"
 #include "ranking.h"
 
@@ -50,6 +51,7 @@ typedef struct ez2_card {
     int  bass, treble;              /* the effector's two boosts, as the last song ended */
     char last[EZ2_MODE_COUNT][EZ2_CARD_SONG];   /* the song played last, "" = none */
     int  last_cat[EZ2_MODE_COUNT];  /* and the category it was picked in */
+    ez2_covers covers;              /* the lane cover and the lift, set on the reader alone */
     int  stages;                    /* played, for the record */
 } ez2_card;
 
@@ -100,6 +102,8 @@ void ez2_card_take_skins(ez2_card *c, const ez2_card_skins *s);
 enum { EZ2_CARD_NONE = 0, EZ2_CARD_SIGNIN, EZ2_CARD_OPTIONS, EZ2_CARD_SIGNOUT,
        EZ2_CARD_HELLO,              /* which side the reader is on; no card */
        EZ2_CARD_SPEED,              /* a key of its speed page, in a song; no card */
+       EZ2_CARD_COVER,              /* its lane cover page; no card */
+       EZ2_CARD_UPDATE,             /* the reader's own program is being replaced */
        EZ2_CARD_TAP };              /* any card at all, before anybody signs in */
 
 typedef struct ez2_card_event {
@@ -109,12 +113,16 @@ typedef struct ez2_card_event {
     ez2_card_opts opts;
     ez2_card_skins skins;
     int  side;                      /* HELLO: 1 or 2 */
+    ez2_covers covers;              /* COVER: both, as they are now */
     int  step;                      /* SPEED: percent to add, 1, 10 or 25, or less */
+    int  pct;                       /* UPDATE: how far; 100 = done, -1 = it did not work */
 } ez2_card_event;
 
 /* One line of a reader program's output: `{"ev":"signin","uid":..,"name":..,
  * "opts":{..}}` and its sisters, `{"ev":"hello","side":2}` and
- * `{"ev":"speed","step":-25}`. 0 for anything else. */
+ * `{"ev":"speed","step":-25}`, `{"ev":"cover","on":1,"skin":2,"at":30,
+ * "lon":1,"lskin":0,"lat":20}`, the last three the lift's, and ez2reader's own
+ * `{"ev":"update","pct":40}`. 0 for anything else. */
 int  ez2_card_event_parse(const char *line, ez2_card_event *e);
 
 /* A name as the game's name entry could have typed it: its fifty characters,
@@ -138,6 +146,11 @@ size_t ez2_card_msg_hello(char *out, size_t n);
 /* The dial in the song being played, for the reader's speed page: with `song` as
  * it begins, 0 percent when it is over. `rungs`: CV2Mix's, which has one step. */
 size_t ez2_card_msg_speed(char *out, size_t n, const char *song, int pct, int rungs);
+/* The lane cover and the lift its player has, for the reader's page: at a sign-in and as a
+ * song begins. An older reader passes over it. */
+size_t ez2_card_msg_cover(char *out, size_t n, const ez2_covers *c);
+/* The green number as it is now, the cover in it; 0 = no song. */
+size_t ez2_card_msg_green(char *out, size_t n, int number);
 
 #ifdef __cplusplus
 }

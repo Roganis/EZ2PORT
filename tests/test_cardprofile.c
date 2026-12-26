@@ -39,6 +39,12 @@ static void test_file(const char *path)
     a.style[EZ2_MODE_STREET] = 1;
     a.stages = 12;
     a.treble = 1;
+    a.covers.cover.on = 1;
+    a.covers.cover.design = EZ2_COVER_AZURE;
+    a.covers.cover.at = 45;
+    a.covers.lift.on = 1;
+    a.covers.lift.design = EZ2_COVER_STEEL;
+    a.covers.lift.at = 25;
     snprintf(a.last[EZ2_MODE_STREET], sizeof a.last[0], "a song = 2");
     a.last_cat[EZ2_MODE_STREET] = 13;
     check(ez2_card_save(path, &a), "saved");
@@ -46,13 +52,15 @@ static void test_file(const char *path)
 
     f = fopen(path, "wb");
     fputs("Name = way too long a name\r\nSpeed = 12\nNoteSkin=44\nFader = x\n"
-          "PanelSkin.StreetMix = 99\nPanelSkin.Nothing = 2\nBassBoost = 2\nLastSong.StreetMix = delight\nLastSong.RubyMix = 3\nPanelEffect = 2\n= 4\nno sign\n", f);
+          "LaneCover = 1\nLaneCoverSkin = 77\nLaneCoverAt = 0\nPanelSkin.StreetMix = 99\nPanelSkin.Nothing = 2\nBassBoost = 2\nLastSong.StreetMix = delight\nLastSong.RubyMix = 3\nPanelEffect = 2\n= 4\nno sign\n", f);
     fclose(f);
     ez2_card_load(path, &b);
     check(strcmp(b.name, "WAY TOO") == 0, "a name is cut to the name entry's eight");
     check(b.speed == 0 && b.note_skin == 0 && b.fader == 0 && b.style[EZ2_MODE_STREET] == 0,
           "values out of range are left out");
     check(!b.bass && !b.last[EZ2_MODE_STREET][0] && !b.last[EZ2_MODE_RUBY][0], "...and a last song with no category, or no name");
+    check(b.covers.cover.on && b.covers.cover.design == 0 && b.covers.cover.at == EZ2_COVER_FIRST &&
+          !b.covers.lift.on && b.covers.lift.at == EZ2_LIFT_FIRST, "...a lane cover that is none is the first");
     check(b.panel == 2, "...and the good one among them is taken");
     remove(path);
 }
@@ -128,6 +136,33 @@ static void test_lines(void)
           "the dial goes out with the song");
     check(ez2_card_msg_speed(line, sizeof line, 0, 0, 0) &&
           strcmp(line, "{\"cmd\":\"speed\",\"pct\":0}\n") == 0, "...and its end without");
+    check(ez2_card_event_parse("{\"ev\":\"cover\",\"on\":1,\"skin\":2,\"at\":44,\"lon\":1,\"lskin\":4,\"lat\":30}", &e) &&
+          e.what == EZ2_CARD_COVER && e.covers.cover.on == 1 && e.covers.cover.design == 2 && e.covers.cover.at == 44 &&
+          e.covers.lift.on == 1 && e.covers.lift.design == 4 && e.covers.lift.at == 30, "a lane cover and a lift are read, with no card");
+    check(ez2_card_event_parse("{\"ev\":\"update\",\"pct\":40}", &e) && e.what == EZ2_CARD_UPDATE && e.pct == 40 &&
+          ez2_card_event_parse("{\"ev\":\"update\",\"pct\":-1}", &e) && e.pct == -1, "the reader's update is followed");
+    check(ez2_card_event_parse("{\"ev\":\"cover\",\"on\":1,\"at\":80,\"lon\":1,\"lat\":60}", &e) &&
+          e.covers.cover.at == 30 && e.covers.lift.at == 60, "...which cannot meet: the cover gives way");
+    check(ez2_card_event_parse("{\"ev\":\"cover\",\"on\":1,\"skin\":99,\"at\":400}", &e) &&
+          e.covers.cover.design == 0 && e.covers.cover.at == EZ2_COVER_MAX, "...and only one there is");
+    check(ez2_card_event_parse("{\"ev\":\"cover\"}", &e) && !e.covers.cover.on && !e.covers.lift.on && e.covers.cover.at == EZ2_COVER_FIRST,
+          "...a bare one is none");
+    c.covers.cover.on = 1;
+    c.covers.cover.design = 3;
+    c.covers.cover.at = 25;
+    c.covers.lift.on = 0;
+    c.covers.lift.design = 1;
+    c.covers.lift.at = 35;
+    check(ez2_card_msg_cover(line, sizeof line, &c.covers) &&
+          strcmp(line, "{\"cmd\":\"cover\",\"on\":1,\"skin\":3,\"at\":25,\"lon\":0,\"lskin\":1,\"lat\":35}\n") == 0, "a reader is told the cover");
+    check(ez2_card_msg_green(line, sizeof line, 533) &&
+          strcmp(line, "{\"cmd\":\"green\",\"n\":533}\n") == 0, "...and the green number");
+    check(ez2_cover_number(&c.covers, 400) == 533, "a quarter covered is a third faster to the eye");
+    c.covers.lift.on = 1;
+    check(ez2_cover_number(&c.covers, 400) == 1000, "...and with a lift under it, both count");
+    c.covers.lift.on = 0;
+    c.covers.cover.on = 0;
+    check(ez2_cover_number(&c.covers, 400) == 400, "...and hidden, nothing");
     check(!ez2_card_event_parse("{\"ev\":\"denied\",\"uid\":\"04A2\"}", &e), "nor is a refusal");
     check(!ez2_card_event_parse("{\"ev\":\"signin\",\"uid\"", &e) &&
           !ez2_card_event_parse("", &e) && !ez2_card_event_parse("[1]", &e), "nor half a line");

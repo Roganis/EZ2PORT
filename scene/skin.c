@@ -66,6 +66,7 @@ struct ez2_skin {
     EzTexture *target;                   /* target bar frame 0 */
     EzTexture *target_frames[6];         /* target_bar_0..5, the cycling marker */
     int        target_style;             /* which [TargetBar] entry - the note skin's */
+    float      lift;                     /* ez2_skin_set_lift */
     int        omit_target;              /* the importer draws it on its own */
     int        target_count;
     /* The chart position and its beat, for the panel's counters keyed on
@@ -682,8 +683,10 @@ void ez2_skin_draw_paddle(ez2_skin *s, float x, float half, int lane_count,
              * EZ2CATCH). */
             /* One ahead: the update ticks m_28 before its first draw, so
              * the original's first frame shows bar0001 (measured). */
+            ez2_skin_lift_push(s);
             ez2_bga_clip_draw_at(s->catcher_clip, (int)((s->frame + 1u) % (unsigned)ez2_bga_clip_period(s->catcher_clip)),
                                  x0 + x - 10.0f, jy - 11.0f);   /* 366.5 measured: one below the row less the half */
+            ez2_skin_lift_pop(s);
             return;
         }
     }
@@ -741,6 +744,17 @@ float ez2_skin_judge_y(const ez2_skin *s)
             return (float)s->pvi.tracks[i].press_y;
     return 363.0f;
 }
+
+float ez2_skin_line_bottom(const ez2_skin *s)
+{
+    if (s && s->pvi.target.count > 0 && !s->catcher_clip)
+        return (float)s->pvi.target.bars[0].y + (float)s->pvi.target.bars[0].h;
+    return ez2_skin_judge_y(s);
+}
+
+void ez2_skin_set_lift(ez2_skin *s, float px) { if (s) s->lift = px > 0.0f ? px : 0.0f; }
+void ez2_skin_lift_push(const ez2_skin *s) { if (s && s->lift > 0.0f) ezPushShiftY(-s->lift); }
+void ez2_skin_lift_pop(const ez2_skin *s) { if (s && s->lift > 0.0f) ezPopAnchor(); }
 
 float ez2_skin_field_top(const ez2_skin *s)
 {
@@ -1149,7 +1163,9 @@ void ez2_skin_draw_bed(ez2_skin *s)
         if (L->bar_state != 0 && L->bar) {
             float top = (float)(int)(y + h - L->bar_h + 0.5f);
 
+            ez2_skin_lift_push(s);
             blit(L->bar, x, top, w, L->bar_h, argb(t->bar_color), 2, 2);
+            ez2_skin_lift_pop(s);
         }
     }
 
@@ -1257,6 +1273,8 @@ static void draw_bed_over(ez2_skin *s)
      * carries a disabled 1x1 TargetBar and the original draws nothing). */
     if (s->pvi.target.count > 0 && s->pvi.target.enable && !s->omit_target) {
         const ez2_pvi_target *tb = &s->pvi.target.bars[s->target_style];
+
+        ez2_skin_lift_push(s);
         /* One pixel above its Coord (bar_y), and ADDITIVE: the original's
          * target_bar_N quads are blend 2/2 (measured), not 5/6. */
         if (s->target) {
@@ -1284,6 +1302,7 @@ static void draw_bed_over(ez2_skin *s)
             ezDrawRect((float)tb->x, bar_y(s), (float)(tb->x + tb->w),
                        bar_y(s) + (float)tb->h, 0xc0ffffff);
         }
+        ez2_skin_lift_pop(s);
     }
 }
 
@@ -1697,6 +1716,7 @@ static void draw_speed(ez2_skin *s)
     }
 }
 
+#define LIFT_FLASHES 85.0f
 void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
                          float gauge01)
 {
@@ -1816,6 +1836,7 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
                s->pvi.max_combo.src, s->pvi.max_combo.dst);
     }
 
+    ez2_skin_lift_push(s);
     /* The bombs. */
     for (i = 0; i < MAX_LANES; i++) {
         const ez2_pvi_track *t = &s->pvi.tracks[i];
@@ -1909,6 +1930,12 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
         }
     }
 
+    ez2_skin_lift_pop(s);
+    /* The two flashes go up with the line as far as there is room for the combo
+     * over the field's top; a line above them leaves them on the plate. */
+    if (s->lift > 0.0f)
+        ezPushShiftY(s->lift < LIFT_FLASHES ? -s->lift : -LIFT_FLASHES);
+
     /* The combo clip: the unit clip for the digit count, its digit cells set,
      * played from the frame it was triggered on and left on its last frame. */
     if (s->combo_active >= 0 && s->combo_clip[s->combo_active]) {
@@ -1957,6 +1984,7 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
         else
             s->judge_active = -1;
     }
+    ez2_skin_lift_pop(s);
     (void)combo;
 }
 

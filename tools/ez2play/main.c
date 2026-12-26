@@ -1164,7 +1164,9 @@ tables_done:
 
         if (reader) {
             char dir[1024], prog[1100];
-            const char *args[4];
+            const char *args[6];
+            char fw[1100], keep[1024];
+            FILE *have;
             char want[sizeof g_cfg.card_reader], *second;
 
             if (!ezExeDir(dir, sizeof dir))
@@ -1188,12 +1190,29 @@ tables_done:
             want[strcspn(want, " ")] = 0;
             args[0] = prog;
             args[1] = want;
-            args[2] = 0;
+            args[2] = "-";
+            /* the reader's own program, when it came along: a reader with an
+             * older one is given it */
+            snprintf(fw, sizeof fw, "%s/reader60.bin", dir);
+            args[3] = 0;
+            have = fopen(fw, "rb");
+            if (have)
+                fclose(have);
+            if (have && ez2_portcfg_path(keep, sizeof keep) && strpbrk(keep, "/\\")) {
+                char *end = keep + strlen(keep);
+
+                while (*end != '/' && *end != '\\')
+                    end--;
+                *end = 0;
+                args[3] = fw;
+                args[4] = keep;
+                args[5] = 0;
+            }
             reader = ezPluginStartArgs(args);
             if (reader && second && second[0]) {
                 args[1] = second;
-                args[2] = second == want ? "quiet" : 0;
-                args[3] = 0;
+                if (second == want)
+                    args[2] = "quiet";
                 (void)ezPluginStartArgs(args);
             }
         }
