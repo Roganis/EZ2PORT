@@ -889,6 +889,7 @@ if(SDL3_FOUND)
     tools/ez2play/update.c
     tools/ez2play/skinexport.c tools/ez2play/transition.c
     tools/ez2play/deck.c tools/ez2play/warm.c tools/ez2play/ahead.c
+    tools/ez2play/samples.c
     tools/ez2play/cards.c)
   add_dependencies(ez2session ez2_version)
   target_include_directories(ez2session PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/gen)
@@ -1283,6 +1284,11 @@ if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardspeed.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_cardspeed_scratch)
   set_tests_properties(card_speed PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77)
+  # the samples read, and the speed eased, behind the READY count
+  add_test(NAME ready_count
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ready.py
+                   $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_ready_scratch)
+  set_tests_properties(ready_count PROPERTIES TIMEOUT 200 SKIP_RETURN_CODE 77)
 endif()
 
 # THE UPDATER, from a server of the test's own: installed and started, put

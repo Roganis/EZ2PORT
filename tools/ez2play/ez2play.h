@@ -885,6 +885,17 @@ void warm_song_select(const char *root, const char *mode_name);
 void warm_stage(const char *root, const char *mode_name);
 void warm_result(const char *root, const char *mode_name, const char *song, int level);
 void warm_song(const char *chart_path);
+int  warm_is_on(void);
+
+/* samples.c - a song's samples, read by threads while the stage is up. Named
+ * with samples_add, started with the folder they are named from; samples_take
+ * gives the next in the list's order: its note and its sound (0 for a file
+ * that is not there), -2 when it is not read yet, -1 when there are no more. */
+void samples_add(int note, const char *name);
+void samples_start(const char *dir);
+int  samples_take(EzSound **snd);
+int  samples_left(void);
+void samples_stop(void);
 int  chart_sounds(const char *path, const char *exe, ez2_chart *chart, ez2_ezi *index);    /* play.c */
 /* ahead.c: the select's songs read while the list moves. */
 void ahead_on(int on);

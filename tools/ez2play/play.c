@@ -1820,6 +1820,32 @@ int font_decode(void *ctx, const char **s, EzTextGlyph *g)
     return 1;
 }
 
+/* The samples that are read, given their voices: for `ms` at most, or with a
+ * negative one all of them, however long they take. */
+static void samples_in(double ms, int *count)
+{
+    const double t0 = ezTimeMsF();
+    EzSound *snd = 0;
+    int note;
+
+    while ((note = samples_take(&snd)) != -1) {
+        if (note < 0) {
+            if (ms >= 0.0)
+                return;
+            ezSleepMs(1);
+            continue;
+        }
+        g_samples[note] = snd;
+        if (snd) {
+            kez_voice(EZ2_KEZ_VOICE(note, 0));
+            kez_voice(EZ2_KEZ_VOICE(note, 1));
+            (*count)++;
+        }
+        if (ms >= 0.0 && ezTimeMsF() - t0 >= ms)
+            return;
+    }
+}
+
 /* ---- one chart, start to finish ----------------------------------------- */
 
 /* What the PREVIOUS chart left behind. The note arrays are a fixed-size arena
@@ -1830,6 +1856,7 @@ void reset_chart_state(void)
 {
     int i;
 
+    samples_stop();
     /* THE CHANNELS GO FIRST. They borrow a loaded sound's PCM, so a voice
      * still bound to one must be torn down before the sound it points at. */
     for (i = 0; i < 2 * EZ2_EZI_SLOTS; i++)
@@ -2130,7 +2157,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     long   dt_n = 0;
     double now_tick = 0.0;                     /* the scroll's cursor */
     int    o_bga = 1;                          /* resolved from the ini */
-    int    sample_count = 0;
+    int    sample_count = 0, sample_total = 0;
     /* THE READY COUNT - see the block above the load below. */
     ez2_bga_clip *ready_clip = 0;
     ez2_bga_clip *first1_info = 0, *first1_wait = 0;   /* chart4 / chart5 */
@@ -2138,6 +2165,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     EzSound      *ready_a = 0, *ready_b = 0;
     int           ready_frame = 0, ready_total = 0;
     double        ready_ms = 0.0, ready_at = -1.0;
+    double        ready_held = 0.0;     /* ...kept on READY for the samples */
     int           ready_cue[3];
     int           ready_fired[3];
     int           counting = 0;
@@ -2304,6 +2332,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * this iteration crossed: 0 on most, 1 now and then, never more than a
      * second's worth after a stall. */
     int tick = 0, tick_prev = 0, dticks = 0;
+    int ease_entry = 0;
     int ease_prev = 0, ease_ticks = 0;  /* the same, on the picture's clock */
     /* THE FIRST NOTE NOT YET JUDGED: everything before it is judged, so the
      * scans that skip judged notes start here, not at the chart's first
@@ -3628,7 +3657,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     ezi_text = index_ready ? 0 : ez2_file_read_decrypted(sibling, exe, EZ2_KEY_EZI, &n);
     if (index_ready ||
         (ezi_text && ez2_ezi_parse((const char *)ezi_text, n, &index) == EZ2_EZI_OK)) {
-        char dir[1024], swapped[EZ2_EZI_NAME], full[2048];
+        char dir[1024], swapped[EZ2_EZI_NAME];
         const char *slash = strrchr(chart_path, '/');
         snprintf(dir, sizeof dir, "%.*s",
                  slash ? (int)(slash - chart_path) : 1, slash ? chart_path : ".");
@@ -3643,17 +3672,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 continue;
             if (!ez2_ezi_resolve(e->name, swapped, sizeof swapped))
                 continue;
-            /* The .ezi may name another song's folder with a relative path,
-             * and it names files in whatever case it likes - both of which
-             * ez2_vfs_resolve handles and a bare snprintf did not. */
-            if (!ez2_vfs_resolve(dir, swapped, full, sizeof full))
-                snprintf(full, sizeof full, "%s/%s", dir, swapped);
-            g_samples[e->note] = ezSoundLoad(full);
-            if (g_samples[e->note])
-                sample_count++;
+            samples_add(e->note, swapped);
         }
-        printf("  samples: %d of %d named by the .ezi\n",
-               sample_count, index.count);
+        sample_total = index.count;
+        warm_stop();                    /* these read what it had left */
+        samples_start(dir);
         ez2_ezi_free(&index);
     }
     warm_stop();                        /* the select's read-ahead of them */
@@ -3663,7 +3686,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * this one gets its sound back (PERF-REVIEW.md P11). */
     if (ezAudioRecover())
         printf("  audio: the output was reopened\n");
-    /* The voices - a sample's two channels - open here, before the song,
+    /* The voices - a sample's two channels - open with it, before the song,
      * not on first use: a first hit allocated its channel and could grow
      * the mixer's registry under the mixer's lock (PERF-REVIEW.md P7). The
      * entries start at the stage's reset - unbound, 127, centre.
@@ -3673,7 +3696,6 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * - the song as shipped - when there is nothing to do. Only these
      * voices: the stage's own sounds (READY, gauge over) keep their level. */
     {
-        int id;
         char lkey[EZ2_LOUD_KEY];
 
         g_voice_trim_db = ez2_loud_chart_key(chart_path, lkey, sizeof lkey, 0, 0)
@@ -3681,12 +3703,13 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         if (g_voice_trim_db != 0.0)
             printf("  loudness: %s %+.1f dB\n", lkey, g_voice_trim_db);
 
-        for (id = 0; id < EZ2_EZI_SLOTS; id++)
-            if (g_samples[id]) {
-                kez_voice(EZ2_KEZ_VOICE(id, 0));
-                kez_voice(EZ2_KEZ_VOICE(id, 1));
-            }
     }
+    /* Under a READY count they come in while it shows (samples.c); with no
+     * count, or where a run counts its frames, all of them now. */
+    if (!counting || fast || !warm_is_on())
+        samples_in(-1.0, &sample_count);
+    if (!samples_left())
+        printf("  samples: %d of %d named by the .ezi\n", sample_count, sample_total);
     ez2_kez_reset(&g_kez);
 
     /* A carried gauge is never zero (a dead stage is game over), so zero -
@@ -3924,6 +3947,22 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 ready_ms += 1000.0 / 60.0;   /* one clip frame an iteration */
             else
                 ready_ms = (double)ezTimeMs() - ready_at;
+            /* THE SAMPLES COME IN MEANWHILE, and the word READY stays until
+             * the last is there: past the first cue the count is the song's. */
+            if (samples_left()) {
+                const double hold = (ready_cue[0] - 1) * 1000.0 / 60.0;
+
+                samples_in(2.0, &sample_count);
+                if (!samples_left())
+                    printf("  samples: %d of %d named by the .ezi, the last %.1f s into READY\n",
+                           sample_count, sample_total,
+                           ((double)ezTimeMs() - ready_at) / 1000.0 + ready_held / 1000.0);
+                else if (ready_ms > hold) {
+                    ready_held += ready_ms - hold;
+                    ready_at += ready_ms - hold;
+                    ready_ms = hold;
+                }
+            }
             ready_frame = (int)(ready_ms * 60.0 / 1000.0);
 
             for (c = 0; c < 3; c++) {
@@ -3965,6 +4004,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             }
             if (ready_frame >= ready_total) {
                 counting = 0;
+                if (getenv("EZ2_TRACE_SCREENS"))
+                    printf("ready count over: the notes at %.3f, the dial at %.3f\n",
+                           (double)g_scroll[0].rate,
+                           (double)ez2_scroll_target(live_pct, g_chart_mult));
                 /* for the screen oracle: which recorded frame is the chart's
                  * zero (frames.txt carries the same clock) */
                 if (getenv("EZ2_ORACLE_OUT")) {
@@ -5200,6 +5243,13 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * moved one refresh each time. Same clock as `now` when faithful. */
         ease_ticks = (int)(disp * 60.0 / 1000.0) - ease_prev;
         ease_prev += ease_ticks;
+        /* AND THROUGH THE READY COUNT IT IS THE STAGE'S: the song's stands at
+         * zero there, so a speed set during READY moved the number and not the
+         * notes, and all of it came at the song's first beat - the notes stood
+         * still, or went backwards (the owner's cabinet, 2026-12-26). */
+        if (counting && !ez2_faithful())
+            ease_ticks = entry_tick - ease_entry;
+        ease_entry = entry_tick;
         if (ease_ticks < 0)
             ease_ticks = 0;
         if (ease_ticks > 60)
