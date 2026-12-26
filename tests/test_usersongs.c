@@ -116,7 +116,7 @@ int main(void)
 
     /* a converter's title is text; a picture made by hand stays one */
     {
-        char song[700], ini[800];
+        char song[700], ini[800], bms[800];
 
         snprintf(song, sizeof song, "%s/text", root);
         EZ2_TEST_MKDIR(song);
@@ -127,7 +127,11 @@ int main(void)
         snprintf(ini, sizeof ini, "%s/song.ini", song);
         put(ini, "[Song]\nKey = theirs\nTitle = A title; longer than the thirty-two bytes of the table\n"
                  "Converter = any 1\n[Charts]\nStreetMix.NM = 3\n");
-        if (ez2_textspec_load(strcat(strcpy(song, root), "/text"), 0) && ez2_textspec_song("probe", "p")) {
+        snprintf(song, sizeof song, "%s/Bms", root);
+        EZ2_TEST_MKDIR(song);
+        snprintf(bms, sizeof bms, "%s/song.ini", song);
+        put(bms, "[Song]\nKey = bms\nTitle = One\nArtist = Someone / movie: Another\nConverter = bmson2ez 1\n[Charts]\nStreetMix.NM = 3\n");
+        if (ez2_textspec_load(strcat(strcpy(song, root), "/text"), 0) && ez2_textspec_song("probe", "p", 0)) {
             const char *t;
 
             memset(&db, 0, sizeof db);
@@ -137,10 +141,19 @@ int main(void)
             check(t && strcmp(t, "A title; longer than the thirty-two bytes of the table") == 0,
                   "a converted song's title is text, whole");
             check(!ez2_textspec_has("system/songname/mysong.abm"), "one made by hand keeps its picture");
+            /* asked for again with the same words, a plate is not drawn anew */
+            {
+                unsigned g = ez2_textspec_generation();
+
+                check(ez2_textspec_song("bms", "One", "Someone") && ez2_textspec_generation() == g,
+                      "one made from a BMS song has its artist, without who made its video");
+                check(ez2_textspec_song("theirs", t, "") && ez2_textspec_generation() == g, "another converter's has the title alone");
+            }
             ez2_textspec_load(song, 0);
             ez2_usersongs_titles();
             check(ez2_textspec_has("system/songname/theirs.abm"), "and it is there again after a new manifest");
         }
+        remove(bms);
         remove(ini);                    /* the folder outlives this run */
     }
 

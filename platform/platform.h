@@ -352,6 +352,11 @@ void ezPushPlace(float scale, float dx, float dy);
 /* What is current, moved down by `dy` of its own pixels (up where the vertical
  * axis is mirrored). Popped with ezPopAnchor. */
 void ezPushShiftY(float dy);
+/* What is drawn between the two, seen through: `back` (0..1) of what was there
+ * before shows again over it, whatever blends the draws used. End only after a
+ * Begin that gave 1; the pairs do not nest. */
+int  ezSeeThroughBegin(void);
+void ezSeeThroughEnd(float back);
 void ezPopAnchor(void);
 /* The bottom of the stack - what an unpushed draw gets. EZ_ANCHOR_CENTER
  * unless a screen says otherwise, which is what keeps untouched code

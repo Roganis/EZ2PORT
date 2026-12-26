@@ -55,7 +55,7 @@ def main():
         os.makedirs(os.path.join(d, "ez2port", "cards"), exist_ok=True)
         os.makedirs(os.path.join(d, "ez2port", "themes", "menus", "screens"), exist_ok=True)
         with open(os.path.join(d, "ez2port", "settings.ini"), "w") as f:
-            f.write("[Port]\nCreditCoins = 0\nThemes = menus\nCardReader = %s\nUpdateCheck = off\n"
+            f.write("[Port]\nCreditCoins = 0\nAttractSong = off\nThemes = menus\nCardReader = %s\nUpdateCheck = off\n"
                     % (", ".join(reader(n + 1, uid) for n, uid in enumerate(cards)) or "off"))
         with open(os.path.join(d, "ez2port", "themes", "menus", "screens", "flow.ini"), "w") as f:
             f.write(FLOW)

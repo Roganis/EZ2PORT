@@ -1708,6 +1708,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
         ezPushAnchor(g_field_anchor_p[pl]);
 
         ez2_skin_set_lift(g_skin, g_scene_field ? 0.0f : lift_of(pl, g_skin));
+        ez2_skin_set_combo_fade(g_skin, cards_cover(pl)->combo);
         ez2_skin_tick(g_skin, now_ms, down, lanes_pl);
         /* The groove light pulses on the beat - one period per quarter at
          * the tempo under the needle. */
@@ -2311,6 +2312,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * mid-song and the scroll recomputes, which is what the cabinet's
      * panel does; the readout flashes for a moment. */
     int live_pct2 = -1;
+    int demo_volume = 100;
+    const int demo_coins = g_credit.have;
     int rung_first = 0;
     /* THE TWO SIDES' OPTIONS, RESOLVED ONCE, HERE.
      *
@@ -3820,6 +3823,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                (end_all_ms - end_ms) / 1000.0);
         end_ms = end_all_ms;
     }
+    if (o->demo && end_ms > LEAD_IN_MS + o->demo * 1000.0)
+        end_ms = LEAD_IN_MS + o->demo * 1000.0;
 
     /* An EZ2DJ 1st background is authored on the CHART clock - measures and
      * beats - so now that the tempo map is known it can be put on the
@@ -4218,7 +4223,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * restarts the pump only when the count is over (update2 @0x4249e0
          * returns until pending->ready, then start() @0x41fa10 restarts
          * it), so nothing plays before then. */
-        if (frames == 30)               /* settled: the result, meanwhile */
+        if (frames == 30 && !o->demo)   /* settled: the result, meanwhile */
             warm_result(root, gds_mode, id.stem, ini.level);
         /* The chart's VOLUME records first, so a note at the same moment
          * already takes the new level. A record lands on the track's own
@@ -4253,6 +4258,40 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         /* --- input --- */
         nev = ezInputEvents(ev, 32);
         credit_pump(ev, nev);
+        if (o->demo) {
+            /* NOBODY PLAYS IT: whatever a panel says ends it, or nothing does */
+            for (i = 0; i < nev && running; i++) {
+                int ch = ev[i].channel, by = ch == EZ_IN_START ? DEMO_P1_START
+                                           : ch == EZ_IN_P2_START ? DEMO_P2_START
+                                           : ch == EZ_IN_TEST ? DEMO_TEST : 0;
+
+                if (!ev[i].down || !by ||
+                    (by != DEMO_TEST && (g_credit.have == 0 || !ez2_credit_enough(&g_credit))))
+                    continue;
+                res->demo_out = by;
+                running = 0;
+            }
+            nev = 0;
+            if (draw_pass)
+                cards_tick();
+            if (running && (cards_in() || (g_credit.need && g_credit.have != demo_coins))) {
+                res->demo_out = DEMO_LEFT;
+                running = 0;
+            }
+            /* the last second and a half goes out softly, and the title's song
+             * switched off is this one's too */
+            {
+                double left = (end_ms - now) / 1500.0;
+                int v = g_adv_sound != 1 && !(g_credit.need && g_credit.have) ? 0
+                      : counting || left >= 1.0 ? 100 : left <= 0.0 ? 0 : (int)(left * 100.0);
+
+                if (v != demo_volume) {
+                    demo_volume = v;
+                    ezp_volume_apply();
+                    ezAudioMasterVolume(ezAudioMasterVolumeGet() * v / 100);
+                }
+            }
+        }
         /* THE FLOW FILE'S OVERLAY (flow.c / screens.c): drawn at the end of
          * this frame, dismissed by its own press - which the game still
          * sees; a hint never eats a note. */
@@ -5366,7 +5405,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     fx.frame = 0;
                 }
             }
-            if (cards_play_tick(id.stem[0] ? id.stem : id.song, pct, green, duo, g_cv2_scroll, by))
+            if (!o->demo && cards_play_tick(id.stem[0] ? id.stem : id.song, pct, green, duo, g_cv2_scroll, by))
                 for (p = 0; p < EZ2_PLAYERS; p++) {
                     int to;
 
@@ -5958,6 +5997,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 cy = 740.0f;                       /* 735 + 5 */
             credit_plate_set_y(cy);
         }
+        if (o->demo)
+            demo_draw(entry_tick);
         credit_plate_draw(root);
         /* THE OTHER SIDE'S WAIT PLATE, on the play screen: ShowCredit's
          * setup (showcreditsetup.cpp:60) raises b10 for a lone player in
@@ -6044,6 +6085,8 @@ play_skinned:
             }
         }
         ezEndFrame();
+        if (o->demo)
+            take_shot(shot);          /* --screen demo --shot FILE */
         /* Capture the LAST frame, not the first: at frame 1 the lead-in has
          * not elapsed and the field is empty, which looks like a broken
          * renderer rather than a working one. */
@@ -6085,6 +6128,8 @@ pass_end:
     }
 
     ezSetLatePresent(0);
+    if (o->demo)
+        ezAudioMasterVolume(0);     /* what still rings; run_demo gives it back */
 
     /* THE SONG'S LINE IN THE LOG - always, one line: the frames it showed,
      * the hitches (a frame over one and a half refreshes) and WHEN the worst
@@ -6172,7 +6217,7 @@ pass_end:
      * case-insensitively and writes back to whatever spelling it found. */
     rank_key = (o->rank_key && o->rank_key[0]) ? o->rank_key : id.stem;
 
-    if (root && id.mode != EZ2_MODE_UNKNOWN && rank_key[0]) {
+    if (!o->demo && root && id.mode != EZ2_MODE_UNKNOWN && rank_key[0]) {
         ez2_chart_id id2 = id;
         int second;     /* 2P's goes first: the better of two on one chart */
 

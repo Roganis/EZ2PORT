@@ -152,6 +152,9 @@ float ez2_skin_line_bottom(const ez2_skin *s);             /* the target bar's l
  * many of the game's pixels. Every y above stays as authored: the notes are
  * drawn between push and pop, the rest does it itself. */
 void ez2_skin_set_lift(ez2_skin *s, float px);
+/* THE COMBO SEEN THROUGH, word and number: percent of what is behind it that
+ * shows; 100 = not drawn. The port's own too. */
+void ez2_skin_set_combo_fade(ez2_skin *s, int pct);
 void ez2_skin_lift_push(const ez2_skin *s);
 void ez2_skin_lift_pop(const ez2_skin *s);
 float ez2_skin_field_top(const ez2_skin *s);               /* where notes appear */

@@ -26,7 +26,7 @@ from test_course import check, FAILED, HOLD, LET
 class Reader:
     """One that signs its card in, if it has one, sets `cover` when a song begins,
     and keeps what the game says to it. `cover`: shown, design, percent; then the
-    lift's three, if it has one."""
+    lift's three, if it has one, and how far the combo is seen through."""
 
     def __init__(self, side, uid, cover=None):
         a, b = pty.openpty()
@@ -55,7 +55,7 @@ class Reader:
                 if m.get("cmd"):
                     self.heard.append(m)
                 if m.get("cmd") == "speed" and m.get("song") and self.cover:
-                    self.say(ev="cover", **dict(zip(("on", "skin", "at", "lon", "lskin", "lat"), self.cover + (0, 0, 20))))
+                    self.say(ev="cover", **dict(zip(("on", "skin", "at", "lon", "lskin", "lat", "combo"), self.cover + (0, 0, 20)[len(self.cover) - 3:])))
 
     def got(self, cmd):
         return [m for m in self.heard if m["cmd"] == cmd]
@@ -103,12 +103,12 @@ def main():
         check("(timed out)" not in got[2] and all(r.got("green") for r in got[0]), "%s: the song played" % name, got[2][-700:])
         return got
 
-    A = "LaneCover = 1\nLaneCoverSkin = 1\nLaneCoverAt = 25\nNoteSpeed = 400\n"
+    A = "ComboSeeThrough = 40\nLaneCover = 1\nLaneCoverSkin = 1\nLaneCoverAt = 25\nNoteSpeed = 400\n"
     B = "NoteSpeed = 400\n"
     jobs = {
         "bare": lambda: run("bare", lambda: [Reader(1, "AA"), Reader(2, "BB")], {"AA": B, "BB": B}),
         "card": lambda: run("card", lambda: [Reader(1, "AA"), Reader(2, "BB")], {"AA": A, "BB": B}),
-        "live": lambda: run("live", lambda: [Reader(1, "AA"), Reader(2, "BB", (1, 5, 20, 1, 3, 30))], {"AA": A, "BB": B}),
+        "live": lambda: run("live", lambda: [Reader(1, "AA"), Reader(2, "BB", (1, 5, 20, 1, 3, 30, 70))], {"AA": A, "BB": B}),
         # and out, both STARTs held: the credit is over
         "guest": lambda: run("guest", lambda: [Reader(1, None, (1, 7, 40))], {}, 1, 420, (),
                              HOLD + "wait 240\n" + LET + "wait 30\nquit\n"),
@@ -126,7 +126,7 @@ def main():
     plain = green("bare", 0)
     check(near(plain, 400) and near(green("bare", 1), 400), "no cover: the number as it was", (plain, green("bare", 1)))
     a, b = out["card"][0]
-    check(a.got("cover")[-1] == {"cmd": "cover", "on": 1, "skin": 1, "at": 25, "lon": 0, "lskin": 0, "lat": 20} and not b.got("cover")[-1]["on"],
+    check(a.got("cover")[-1] == {"cmd": "cover", "on": 1, "skin": 1, "at": 25, "lon": 0, "lskin": 0, "lat": 20, "combo": 40} and not b.got("cover")[-1]["on"],
           "each reader hears its own player's", (a.got("cover"), b.got("cover")))
     check(near(green("card", 0), plain * 100 / 75) and near(green("card", 1), plain),
           "a quarter covered: that player's number alone goes up by a third", (green("card", 0), green("card", 1)))
@@ -134,11 +134,13 @@ def main():
           "a cover and a lift, half between them, set in the song: twice the number, for them alone", (green("live", 0), green("live", 1)))
     ka, kb = out["live"][1]
     check((kb.get("LaneCover"), kb.get("LaneCoverSkin"), kb.get("LaneCoverAt")) == ("1", "5", "20") and
-          (kb.get("Lift"), kb.get("LiftSkin"), kb.get("LiftAt")) == ("1", "3", "30"), "...and on their card", kb)
-    check((ka.get("LaneCover"), ka.get("LaneCoverSkin"), ka.get("LaneCoverAt")) == ("1", "1", "25"), "...the other's as it was", ka)
+          (kb.get("Lift"), kb.get("LiftSkin"), kb.get("LiftAt")) == ("1", "3", "30") and kb.get("ComboSeeThrough") == "70", "...and on their card", kb)
+    check((ka.get("LaneCover"), ka.get("LaneCoverSkin"), ka.get("LaneCoverAt")) == ("1", "1", "25") and ka.get("ComboSeeThrough") == "40", "...the other's as it was", ka)
     check(near(int(kb.get("NoteSpeed", 0)), 400), "the speed kept is the notes', without the cover", kb.get("NoteSpeed"))
-    check(near(out["guest"][0][0].got("green")[0]["n"], green("guest0", 0) * 100 / 60), "a player without a card has one too",
-          (green("guest", 0), green("guest0", 0)))
+    # the first number may be from just before the cover came; later ones are the held keys' (one is the speed)
+    first = [m["n"] for m in out["guest"][0][0].got("green")][:2]
+    check(any(near(n, green("guest0", 0) * 100 / 60) for n in first), "a player without a card has one too",
+          (first, green("guest0", 0)))
     check(not out["guest"][0][0].got("cover")[-1]["on"], "...until the credit is over", out["guest"][0][0].got("cover"))
 
     # the pictures: one song, straight to it, a cover on either side in turn

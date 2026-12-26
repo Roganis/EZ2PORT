@@ -208,7 +208,7 @@ static int theme_index(void)
 
 enum {
     PS_WIDE, PS_FULL, PS_BGA, PS_UI, PS_VSYNC, PS_HARDSYNC,
-    PS_AUDIO, PS_AUDIODEV, PS_VOLUME, PS_ATTRACT, PS_COMP, PS_LOUDNESS, PS_LTARGET,
+    PS_AUDIO, PS_AUDIODEV, PS_VOLUME, PS_ATTRACT, PS_ASONG, PS_COMP, PS_LOUDNESS, PS_LTARGET,
     PS_LBOOST, PS_TONEGAIN, PS_TONESTEEP,
     PS_THEME, PS_SCENES, PS_LANG,
     PS_DEBOUNCE, PS_RDEBOUNCE, PS_PERF, PS_UPDATE
@@ -391,6 +391,7 @@ static void build(int ps, choices *c)
         words(c, kPerf, 3, g_cfg.perf_overlay);
         break;
     }
+    case PS_ASONG:     words(c, kOnOff, 2, g_cfg.attract_song ? 1 : 0); break;
     case PS_UPDATE:    words(c, kOnOff, 2, g_cfg.update_check ? 1 : 0); break;
     case PS_DEBOUNCE:  numbers(c, kDeb, 11, g_cfg.debounce, 1, fmt_ms); break;
     case PS_RDEBOUNCE: numbers(c, kRDeb, 11, g_cfg.release_debounce, 1, fmt_ms); break;
@@ -439,6 +440,9 @@ static void apply(int ps, int v)
         /* heard on the title: the test menu itself plays at full volume */
         g_cfg.attract_volume = g_cfg_saved.attract_volume = v;
         ezp_volume_apply();
+        break;
+    case PS_ASONG:      /* the next title */
+        g_cfg.attract_song = g_cfg_saved.attract_song = v;
         break;
     case PS_COMP:
         g_cfg.compressor = g_cfg_saved.compressor = v;
@@ -555,6 +559,7 @@ static const prow kSound[] = {
     { PR_NOTE, 0, "  output and device: next launch" },
     { PR_SET, PS_VOLUME,    "MASTER VOLUME" },
     { PR_SET, PS_ATTRACT,   "ATTRACT VOLUME" },
+    { PR_SET, PS_ASONG,     "SONG BETWEEN TITLES" },
     { PR_SET, PS_COMP,      "COMPRESSOR" },
     { PR_SET, PS_LOUDNESS,  "EVEN LOUDNESS" },
     { PR_SET, PS_LTARGET,   "LOUDNESS TARGET" },

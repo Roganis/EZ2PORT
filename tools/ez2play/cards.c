@@ -303,11 +303,15 @@ static void cover_off(Side *s)
     s->cover_new = 0;
 }
 
-static void cover_take(Side *s, const ez2_covers *c)
+static void cover_take(Side *s, const ez2_card_event *e)
 {
-    s->cover = *c;
+    const int combo = s->cover.combo;
+
+    s->cover = e->covers;
+    if (!e->combo)
+        s->cover.combo = combo;
     if (s->in) {
-        s->card.covers = *c;
+        s->card.covers = s->cover;
         s->cover_new = 1;               /* written with what comes next: a key held is many */
     }
 }
@@ -438,7 +442,7 @@ static void take_line(int from, const char *line)
     if (e.what == EZ2_CARD_SIGNIN) {
         sign_in(s, &e);
     } else if (e.what == EZ2_CARD_COVER) {
-        cover_take(s, &e.covers);
+        cover_take(s, &e);
     } else if (s->in && strcmp(s->uid, e.uid) == 0) {
         if (e.what == EZ2_CARD_SIGNOUT) {
             sign_out(s, 0);
@@ -754,7 +758,7 @@ int cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], const int gree
         } else if (e.what == EZ2_CARD_COVER) {
             Side *s = side_of(from, &e);
 
-            cover_take(duo ? s : cover_side(0), &e.covers);
+            cover_take(duo ? s : cover_side(0), &e);
         } else if (e.what == EZ2_CARD_HELLO) {
             (void)side_of(from, &e);
         } else if (e.what != EZ2_CARD_TAP && C.nwait < WAITING) {
@@ -806,7 +810,7 @@ void cards_credit(int on)
     for (k = 0; k < EZ2_PLAYERS; k++) {
         if (!on && C.credit) {
             sign_out(&C.side[k], 1);
-            if (C.on && (C.side[k].cover.cover.on || C.side[k].cover.lift.on)) {   /* a player with no card */
+            if (C.on && (C.side[k].cover.cover.on || C.side[k].cover.lift.on || C.side[k].cover.combo)) {   /* a player with no card */
                 cover_off(&C.side[k]);
                 cover_say(&C.side[k]);
             }
@@ -940,6 +944,11 @@ static Side *boosts_from(void)
     if (!s || !s->done)
         s = player(1);
     return s && s->done ? s : 0;
+}
+
+int cards_in(void)
+{
+    return C.on && (C.side[0].in || C.side[1].in);
 }
 
 const ez2_covers *cards_cover(int p)

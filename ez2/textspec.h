@@ -75,11 +75,12 @@ int ez2_textspec_load(const char *dir, const char *lang);
 int ez2_textspec_overlay(const char *path, int *refused);
 
 /* AN ADDED SONG'S TITLE (usersongs.h), as the manifest's own song plates are
- * set: `system/songname/<key>.abm`, one line, white. A plate already there
+ * set: `system/songname/<key>.abm`, one line, white, or with `under` (may be NULL
+ * or empty) the smaller grey one below it that the game has for a subtitle. A plate already there
  * stays, but for a title given here before, which takes the new words. 0 when
  * there is no manifest, or no face on this machine has the title's script -
  * the package's own picture is all there is then. Main thread. */
-int ez2_textspec_song(const char *key, const char *title);
+int ez2_textspec_song(const char *key, const char *title, const char *under);
 
 /* How many textures the manifest covers; 0 when unloaded. */
 int ez2_textspec_count(void);

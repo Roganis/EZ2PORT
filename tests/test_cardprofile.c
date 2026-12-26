@@ -45,6 +45,7 @@ static void test_file(const char *path)
     a.covers.lift.on = 1;
     a.covers.lift.design = EZ2_COVER_STEEL;
     a.covers.lift.at = 25;
+    a.covers.combo = 45;
     snprintf(a.last[EZ2_MODE_STREET], sizeof a.last[0], "a song = 2");
     a.last_cat[EZ2_MODE_STREET] = 13;
     check(ez2_card_save(path, &a), "saved");
@@ -145,6 +146,9 @@ static void test_lines(void)
           e.covers.cover.at == 30 && e.covers.lift.at == 60, "...which cannot meet: the cover gives way");
     check(ez2_card_event_parse("{\"ev\":\"cover\",\"on\":1,\"skin\":99,\"at\":400}", &e) &&
           e.covers.cover.design == 0 && e.covers.cover.at == EZ2_COVER_MAX, "...and only one there is");
+    check(!e.combo && ez2_card_event_parse("{\"ev\":\"cover\",\"combo\":35}", &e) && e.combo && e.covers.combo == 35 &&
+          ez2_card_event_parse("{\"ev\":\"cover\",\"combo\":400}", &e) && !e.combo && !e.covers.combo,
+          "...the combo's percent, known from one that is not said");
     check(ez2_card_event_parse("{\"ev\":\"cover\"}", &e) && !e.covers.cover.on && !e.covers.lift.on && e.covers.cover.at == EZ2_COVER_FIRST,
           "...a bare one is none");
     c.covers.cover.on = 1;
@@ -153,8 +157,9 @@ static void test_lines(void)
     c.covers.lift.on = 0;
     c.covers.lift.design = 1;
     c.covers.lift.at = 35;
+    c.covers.combo = 60;
     check(ez2_card_msg_cover(line, sizeof line, &c.covers) &&
-          strcmp(line, "{\"cmd\":\"cover\",\"on\":1,\"skin\":3,\"at\":25,\"lon\":0,\"lskin\":1,\"lat\":35}\n") == 0, "a reader is told the cover");
+          strcmp(line, "{\"cmd\":\"cover\",\"on\":1,\"skin\":3,\"at\":25,\"lon\":0,\"lskin\":1,\"lat\":35,\"combo\":60}\n") == 0, "a reader is told the cover");
     check(ez2_card_msg_green(line, sizeof line, 533) &&
           strcmp(line, "{\"cmd\":\"green\",\"n\":533}\n") == 0, "...and the green number");
     check(ez2_cover_number(&c.covers, 400) == 533, "a quarter covered is a third faster to the eye");

@@ -35,6 +35,7 @@
  *     LoudnessMaxBoost = 10    ; dB a quiet song may be raised, at most
  *     Compressor = off         ; off | light | firm: three-band, on the whole mix
  *     AttractVolume = 100      ; percent of Volume before a START is taken
+ *     AttractSong = on         ; off | on: a song plays itself between titles
  *     PerfOverlay = off        ; off | fps | full: frame rate in a corner
  *     UpdateCheck = on         ; off | on: ask at launch whether a release is out
  *     CardReader = off         ; off | auto | its serial port
@@ -179,6 +180,10 @@ typedef struct ez2_portcfg {
      * moment a START is taken. So an idle cabinet can play its title song
      * quieter than a game. 100 = no difference, what the port did before. */
     int    attract_volume;
+    /* `AttractSong = on`: a minute of the title with nobody at it, then half a
+     * minute of one of the game's easy 5K Standard songs, played by itself
+     * (tools/ez2play/demo.c). The port's own: never in faithful mode. */
+    int    attract_song;
     /* `PerfOverlay = off`: frame rate and pacing in a corner of every screen,
      * real play included (platform/common/ezperf.c) - 0 off, 1 fps, 2 full.
      * Never drawn in faithful mode. */

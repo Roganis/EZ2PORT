@@ -67,6 +67,7 @@ struct ez2_skin {
     EzTexture *target_frames[6];         /* target_bar_0..5, the cycling marker */
     int        target_style;             /* which [TargetBar] entry - the note skin's */
     float      lift;                     /* ez2_skin_set_lift */
+    int        combo_fade;               /* ez2_skin_set_combo_fade */
     int        omit_target;              /* the importer draws it on its own */
     int        target_count;
     /* The chart position and its beat, for the panel's counters keyed on
@@ -753,6 +754,7 @@ float ez2_skin_line_bottom(const ez2_skin *s)
 }
 
 void ez2_skin_set_lift(ez2_skin *s, float px) { if (s) s->lift = px > 0.0f ? px : 0.0f; }
+void ez2_skin_set_combo_fade(ez2_skin *s, int pct) { if (s) s->combo_fade = pct < 0 ? 0 : pct > 100 ? 100 : pct; }
 void ez2_skin_lift_push(const ez2_skin *s) { if (s && s->lift > 0.0f) ezPushShiftY(-s->lift); }
 void ez2_skin_lift_pop(const ez2_skin *s) { if (s && s->lift > 0.0f) ezPopAnchor(); }
 
@@ -1956,11 +1958,16 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
          * overwrites the chart's x every frame with `f18 + f14 - 100`
          * (0x471a57) - the field's x plus the paddle's, 100 left - and
          * keeps the HotSpot's y; the HotSpot x is never used. */
-        if (n > 0 && f < n)
+        if (n > 0 && f < n && s->combo_fade < 100) {
+            int through = s->combo_fade > 0 && ezSeeThroughBegin();
+
             ez2_bga_clip_draw_at(c, f,
                                  s->catcher_clip ? s->paddle_anchor - 100.0f
                                                  : (float)s->pvi.combo.hot_x,
                                  (float)s->pvi.combo.hot_y);
+            if (through)
+                ezSeeThroughEnd((float)s->combo_fade / 100.0f);
+        }
     }
 
     /* The judgement flash, once through and gone. */

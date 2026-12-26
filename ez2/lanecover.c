@@ -33,6 +33,8 @@ void ez2_covers_clamp(ez2_covers *c)
 {
     clamp_one(&c->cover, EZ2_COVER_FIRST);
     clamp_one(&c->lift, EZ2_LIFT_FIRST);
+    if (c->combo < 0 || c->combo > 100)
+        c->combo = c->combo < 0 ? 0 : 100;
     if (!c->cover.on || !c->lift.on)
         return;
     if (c->lift.at > EZ2_COVERS_MAX - EZ2_COVER_MIN)

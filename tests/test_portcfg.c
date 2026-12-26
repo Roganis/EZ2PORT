@@ -349,6 +349,10 @@ static void test_loudness(void)
 
     ez2_portcfg_defaults(&c);
     check(c.attract_volume == 100, "the attract volume is the game's by default");
+    check(c.attract_song == 1, "a song plays between titles by default");
+    write_text(path, "[Port]\nAttractSong = off\n");
+    check(ez2_portcfg_load(path, &c) == 1 && c.attract_song == 0 && ez2_portcfg_save(path, &c) &&
+          ez2_portcfg_load(path, &c) == 1 && c.attract_song == 0, "...and it is kept off");
     write_text(path, "[Port]\nAttractVolume = 40\n");
     check(ez2_portcfg_load(path, &c) == 1 && c.attract_volume == 40,
           "AttractVolume = 40 read");
