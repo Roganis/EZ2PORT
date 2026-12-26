@@ -21,25 +21,24 @@
  * 2. THE GAME NEVER BLOCKS ON A PLUGIN. That is a real hazard here: a pipe
  *    has a finite buffer, and a plugin that stops reading will eventually
  *    make a write block forever, which on a cabinet is a freeze mid-song.
- *    v1 avoids it by ARITHMETIC rather than by machinery - see below.
+ *    So the game only puts a line in a queue; see below.
  * 3. A PLUGIN IS NEVER REQUIRED. Nothing about the game changes when there
  *    is none, and `--plugin` naming a program that does not exist is a
  *    logged line, not a failure to start.
  *
- * ---- why there is no thread, and where that stops being enough -----------
+ * ---- the writer ----------------------------------------------------------
  *
- * Writes happen at STAGE BOUNDARIES - a handful of lines per session, each a
- * few hundred bytes, into a pipe buffer that is 64 KB on Linux and 4 KB at
- * worst on Windows. A session cannot fill it, so a write cannot block, so the
- * queue and the writer thread that would be needed to guarantee that in
- * general are not needed yet.
+ * Each program has a thread that writes its lines. There was none while lines
+ * went out at stage boundaries only, a few hundred bytes a pipe always holds;
+ * then the card reader was told of every speed change, in the middle of a song.
+ * The buffer was not what gave way: SDL_FlushIO is FlushFileBuffers on Windows,
+ * which on a pipe waits until the other end has READ it, and the reader's
+ * program is often busy with its serial line. Every change of P1's speed froze
+ * the song, and P2's, with no reader to tell, did not (the owner's cabinet,
+ * 2026-12-26). There is no flush now: a pipe's line is there once written.
  *
- * THAT ARGUMENT DIES THE MOMENT ANYTHING PER-FRAME IS SENT. At 60 Hz a
- * plugin that pauses for a second is 60 unread messages, and the buffer is
- * gone in seconds. If per-note or per-frame events are ever added, this file
- * needs a ring buffer and a thread that drops on overflow - and the drop is
- * the point, not the thread. Adding those events without adding that is how
- * the cabinet freezes.
+ * A program that stops reading fills the queue, and what comes then is dropped:
+ * the drop is the point, not the thread.
  */
 #include "../platform.h"
 
@@ -55,15 +54,80 @@
  * Two may run: the operator's `--plugin`, and the card reader's program
  * (CardReader in settings.ini). Each hears everything and may answer. */
 #define PROGRAMS EZ_PLUGINS
+#define LINES 64                     /* more than a card and a song's speeds are */
 typedef struct Program {
     SDL_Process  *proc;
     SDL_IOStream *in, *out;
-    int           broken;            /* said so once already */
+    int           broken;            /* said so once already: the game's own */
+    SDL_Thread   *writer;            /* what follows is its, under `lock` */
+    SDL_Mutex    *lock;
+    SDL_Condition *more;
+    char         *line[LINES];       /* to be written, from `first` on */
+    int           first, lines;
+    int           ending;            /* no more will come: write these and end */
+    int           failed;            /* the write did: the pipe is closed */
     char          buf[4096];         /* what it printed, up to a line's end */
     size_t        n;
     int           skip;              /* in the rest of a line too long to keep */
 } Program;
 static Program g_prog[PROGRAMS];
+
+/* All of it, however slowly the program reads; 0 when it no longer does. */
+static int write_line(Program *p, const char *s)
+{
+    size_t n = SDL_strlen(s), put;
+
+    while (n) {
+        put = SDL_WriteIO(p->in, s, n);
+        s += put;
+        n -= put;
+        if (n && !put) {
+            if (SDL_GetIOStatus(p->in) != SDL_IO_STATUS_NOT_READY)
+                return 0;
+            SDL_LockMutex(p->lock);     /* full: again shortly, unless told to go */
+            if (p->ending > 1) {
+                SDL_UnlockMutex(p->lock);
+                return 0;
+            }
+            SDL_UnlockMutex(p->lock);
+            SDL_Delay(5);
+        }
+    }
+    return 1;
+}
+
+static int SDLCALL write_lines(void *arg)
+{
+    Program *p = (Program *)arg;
+
+    SDL_LockMutex(p->lock);
+    for (;;) {
+        char *s;
+        int ok;
+
+        while (!p->lines && !p->ending)
+            SDL_WaitCondition(p->more, p->lock);
+        if (!p->lines || p->ending > 1)
+            break;
+        s = p->line[p->first];
+        p->first = (p->first + 1) % LINES;
+        p->lines--;
+        SDL_UnlockMutex(p->lock);
+        ok = write_line(p, s);
+        SDL_free(s);
+        SDL_LockMutex(p->lock);
+        if (!ok) {
+            p->failed = 1;
+            break;
+        }
+    }
+    SDL_UnlockMutex(p->lock);
+    /* CLOSING THE INPUT IS THE GOODBYE, and it comes after the last line. A
+     * plugin reading its stdin to EOF - which is what `for line in sys.stdin`
+     * does - gets a clean end and a chance to write its file out. */
+    SDL_CloseIO(p->in);
+    return 0;
+}
 
 int ezPluginStartArgs(const char *const *argv)
 {
@@ -94,11 +158,17 @@ int ezPluginStartArgs(const char *const *argv)
     }
     p->in = SDL_GetProcessInput(p->proc);
     p->out = SDL_GetProcessOutput(p->proc);
-    if (!p->in) {
+    p->lock = SDL_CreateMutex();
+    p->more = SDL_CreateCondition();
+    if (p->in && p->lock && p->more)
+        p->writer = SDL_CreateThread(write_lines, "ez2plugin", p);
+    if (!p->writer) {
         SDL_Log("plugin: \"%s\" started but its input could not be opened", argv[0]);
         SDL_KillProcess(p->proc, true);
         SDL_DestroyProcess(p->proc);
-        p->proc = 0;
+        SDL_DestroyCondition(p->more);
+        SDL_DestroyMutex(p->lock);
+        memset(p, 0, sizeof *p);
         return 0;
     }
     return 1;
@@ -138,19 +208,29 @@ int ezPluginStart(const char *command)
 
 static void send_to(Program *p, const char *line, size_t n)
 {
-    int exitcode = 0;
+    int exitcode = 0, failed;
+    char *s;
 
-    if (!p->in || p->broken)
+    if (!p->writer || p->broken || !(s = (char *)SDL_malloc(n + 1)))
         return;
-    if (SDL_WriteIO(p->in, line, n) != n) {
+    memcpy(s, line, n);
+    s[n] = 0;
+    SDL_LockMutex(p->lock);
+    failed = p->failed;
+    if (!failed && p->lines < LINES) {
+        p->line[(p->first + p->lines++) % LINES] = s;
+        s = 0;
+        SDL_SignalCondition(p->more);
+    }
+    SDL_UnlockMutex(p->lock);
+    SDL_free(s);                        /* no room, or nobody: dropped */
+    if (failed) {
         /* Said ONCE: a plugin that died in stage one must not print this at
          * every stage after. */
-        SDL_Log("plugin: stopped listening (%s) - nothing more will be sent",
-                SDL_GetError());
+        SDL_Log("plugin: stopped listening - nothing more will be sent");
         p->broken = 1;
         return;
     }
-    SDL_FlushIO(p->in);
 
     /* AND THEN ASK WHETHER IT IS STILL ALIVE, because the write above does not
      * tell us. A plugin that exited leaves a pipe nobody is reading, and small
@@ -159,7 +239,7 @@ static void send_to(Program *p, const char *line, size_t n)
      * dead plugin would look healthy for the rest of the session and the line
      * above would never print.
      *
-     * Non-blocking, and once per stage, so it costs nothing. Checked AFTER the
+     * Non-blocking, and once per line, so it costs nothing. Checked AFTER the
      * write rather than before: a plugin that read everything and then exited
      * did its job, and this reports it as done rather than as a lost message
      * we cannot prove was lost. */
@@ -264,14 +344,11 @@ static void stop_one(Program *p)
     if (!p->proc)
         return;
 
-    /* CLOSING THE INPUT IS THE GOODBYE. A plugin reading its stdin to EOF -
-     * which is what `for line in sys.stdin` does - gets a clean end and a
-     * chance to write its file out. Killing it first would take that away
-     * from every plugin that does the obvious thing. */
-    if (p->in) {
-        SDL_CloseIO(p->in);
-        p->in = 0;
-    }
+    /* What is still to be said is, then its input is closed (write_lines). */
+    SDL_LockMutex(p->lock);
+    p->ending = 1;
+    SDL_SignalCondition(p->more);
+    SDL_UnlockMutex(p->lock);
     /* Briefly. A plugin that will not finish is not allowed to hold the
      * game's shutdown - somebody is waiting to put a coin in. Its last words
      * are read meanwhile, or a full pipe would be what holds it. */
@@ -288,6 +365,18 @@ static void stop_one(Program *p)
     }
     while (read_from(p, line, sizeof line))
         ;
+    /* it is gone, so nothing holds a write any more */
+    SDL_LockMutex(p->lock);
+    p->ending = 2;
+    SDL_SignalCondition(p->more);
+    SDL_UnlockMutex(p->lock);
+    SDL_WaitThread(p->writer, 0);
+    while (p->lines-- > 0) {
+        SDL_free(p->line[p->first]);
+        p->first = (p->first + 1) % LINES;
+    }
+    SDL_DestroyCondition(p->more);
+    SDL_DestroyMutex(p->lock);
     if (exitcode != 0)
         SDL_Log("plugin: exited with code %d", exitcode);
     SDL_DestroyProcess(p->proc);

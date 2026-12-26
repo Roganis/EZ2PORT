@@ -81,6 +81,17 @@ static int run_as_talker(int flood)
     return 0;
 }
 
+/* One that is busy elsewhere for a while after each line, as the card reader's
+ * is with its serial line. */
+static int run_as_busy(void)
+{
+    char line[4096];
+
+    while (fgets(line, sizeof line, stdin))
+        SDL_Delay(300);
+    return 0;
+}
+
 /* ---- the test half ------------------------------------------------------ */
 
 static void send_result(int stage)
@@ -128,6 +139,37 @@ int main(int argc, char **argv)
         return run_as_talker(0);
     if (argc >= 2 && strcmp(argv[1], "--flood") == 0)
         return run_as_talker(1);
+
+    if (argc >= 2 && strcmp(argv[1], "--busy") == 0)
+        return run_as_busy();
+
+    /* 0. THE GAME NEVER WAITS FOR ONE, whether it is slow or has stopped
+     *    reading altogether: a speed change in a song is told to the card
+     *    reader's, and on Windows each one froze the song. */
+    snprintf(cmd, sizeof cmd, "%s --busy", argv[0]);
+    if (ezPluginStart(cmd)) {
+        static char big[2000];
+        Uint64 t0, dt, worst = 0;
+        int i;
+
+        memset(big, 'x', sizeof big - 2);
+        big[sizeof big - 2] = '\n';
+        for (i = 0; i < 400; i++) {     /* far more than a pipe holds */
+            t0 = SDL_GetTicksNS();
+            ezPluginSend(big);
+            dt = SDL_GetTicksNS() - t0;
+            if (dt > worst)
+                worst = dt;
+            if (i < 20)
+                SDL_Delay(20);
+        }
+        printf("  the longest of 400 sends: %.2f ms\n", (double)worst / 1e6);
+        check(worst < 50000000, "a program that is busy never holds the game up");
+        t0 = SDL_GetTicksNS();
+        ezPluginStop();
+        check(SDL_GetTicksNS() - t0 < 2000000000ull, "nor its end");
+    } else
+        check(0, "a busy program starts");
 
     if (!tmp || !tmp[0])
         tmp = ".";
