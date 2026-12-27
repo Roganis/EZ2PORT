@@ -12,7 +12,8 @@ named by the song KEY, holding everything the port needs and nothing ciphered:
                                        charts per mode and tier, the assets
       <mode>1p-<key>[-hd|-shd|-ex].ez  plaintext EZFF (version 8 records)
       <same>.ezi                       plaintext keysound index
-      <same>.ini                       [General] / [JudgmentDelta] / [GaugeUpDownRate]
+      <same>.ini                       [General] / [JudgmentDelta] / [GaugeUpDownRate],
+                                       and [Stops] where the notes stand still
       *.ssf                            the samples, 16-bit PCM under the 18-byte header
       disc.abm  songname.abm  eyecatch.abm   the wheel's art (Final EX .abm)
       preview.ssf                      the wheel's snippet
@@ -24,8 +25,7 @@ songini.c, abm.c. If one of those changes, this file is where the writer
 lives. The lane-to-track map is NOT hardcoded: it is read from the game's own
 plaintext `system/<mode>/<mode>.gds`, which is why --root is required.
 
-WHAT IS LOST, and said out loud in the report: bmson stops become gaps (exact
-in time, but the notes keep scrolling); mines, release notes and invisible
+WHAT IS LOST, and said out loud in the report: mines, release notes and invisible
 notes are dropped; a chart needing more than 2048 keysound slots is fine for
 the port and flagged as too many for the original; `total` does not map to
 EZ2's gauge (the defaults are written), `judge_rank` scales the windows.
@@ -301,9 +301,8 @@ class Timeline(object):
     A stop of d pulses at pulse y delays everything after y by d pulses of
     time at the BPM in force at y. Inserting d pulses into the timeline at y
     - shifting every later event by d - is the same delay to the tick, since
-    those inserted pulses are traversed at that same BPM. The notes keep
-    scrolling through the gap where the original would have frozen them;
-    that is the one visible difference, and it is reported."""
+    those inserted pulses are traversed at that same BPM. `stopped` lists the
+    gaps, and the port does not scroll through them."""
 
     def __init__(self, resolution, stops, tpq=TICKS_PER_QUARTER):
         self.res = float(resolution)
@@ -327,9 +326,27 @@ class Timeline(object):
         self.worst_err = max(self.worst_err, abs(exact - t))
         return t
 
-    def ticks(self, pulses):
+    def ticks(self, pulses, y=None):
+        """A length in ticks. A hold's, from `y`, goes through the stops inside it."""
+        if y is not None and pulses > 0:
+            pulses = self.shift(y + pulses) - self.shift(y)
         exact = pulses * self.tpq / self.res
         return int(math.floor(exact + 0.5))
+
+    def stopped(self):
+        """[(tick, ticks)]: the gaps the stops became, for the .ini's [Stops], where
+        the port holds the field still (../ez2/scroll.h)."""
+        merged = OrderedDict()
+        for y, d in self.stops:
+            merged[y] = merged.get(y, 0) + d
+        out, before = [], 0
+        for y, d in merged.items():
+            a, b = (int(math.floor(p * self.tpq / self.res + 0.5))
+                    for p in (y + before, y + before + d))
+            before += d
+            if a >= 0 and b > a:
+                out.append((a, b - a))
+        return out
 
 
 class Tempo(object):
@@ -629,11 +646,11 @@ def choose_grid(d, res, stops, report):
     """Pick the chart's ticks-per-quarter: the lowest rung whose worst note
     lands inside GRID_TOLERANCE_MS of where the source puts it, and whose
     holds still fit the record's u16 length. 48 for anything ordinary."""
-    ys, holds = [], [0]
+    ys, holds = [], [(0, 0)]
     for ch in d.get("sound_channels") or []:
         for n in ch.get("notes") or []:
             ys.append(int(n["y"]))
-            holds.append(int(n.get("l") or 0))
+            holds.append((int(n.get("l") or 0), int(n["y"])))
     if not ys:
         return TICKS_PER_QUARTER, 0.0
     exact = source_seconds(d)
@@ -643,7 +660,7 @@ def choose_grid(d, res, stops, report):
     fits, worst_of = None, {}
     for tpq in grid_ladder(res):
         tl = Timeline(res, stops, tpq)
-        if tl.ticks(max(holds)) + HOLD_BIAS > 0xffff:
+        if max(tl.ticks(l, y) for l, y in holds) + HOLD_BIAS > 0xffff:
             break                      # and every rung above it is worse
         fits = tpq
         tempo = Tempo(init, [(tl.tick(y), b) for y, b in bpms], tpq)
@@ -1022,8 +1039,7 @@ def convert_chart(path, root, key, out_dir, bank, report, judge_scale, tier):
     tpq, _grid_err = choose_grid(d, res, d.get("stop_events") or [], report)
     tl = Timeline(res, d.get("stop_events") or [], tpq)
     if tl.stops:
-        report.warn("%d stop(s) converted to gaps: timing kept, the scroll does not freeze"
-                    % len(tl.stops))
+        report.say("    %d stop(s): the notes stand still there" % len(tl.stops))
 
     # tempo points on the shifted tick grid
     bpm_points = [(tl.tick(int(e["y"])), float(e["bpm"])) for e in d.get("bpm_events") or []]
@@ -1091,7 +1107,7 @@ def convert_chart(path, root, key, out_dir, bank, report, judge_scale, tier):
                 stats["slices"] += 1
             idx = slot_for(fname)
             tick = tl.tick(int(n["y"]))
-            hold = tl.ticks(int(n.get("l") or 0))
+            hold = tl.ticks(int(n.get("l") or 0), int(n["y"]))
             if t_now + bank.audible.get(fname, 0.0) > ring_end:
                 ring_end, ring_name = t_now + bank.audible.get(fname, 0.0), name
             if x == 0:
@@ -1165,6 +1181,10 @@ def convert_chart(path, root, key, out_dir, bank, report, judge_scale, tier):
         f.write("\n[GaugeUpDownRate]\n")
         for k in ("Cool", "Good", "Miss", "Fail"):
             f.write("%s = %g\n" % (k, GAUGE_DEFAULT[k]))
+        stopped = tl.stopped()
+        if stopped:
+            f.write("\n[Stops]\n")
+            f.writelines("%d = %d\n" % s for s in stopped)
 
     report.say("    notes %d (holds %d), auto %d, keysound slots %d, "
                "grid %d/quarter, worst rounding %.3f tick (%.1f ms)"
@@ -1595,6 +1615,14 @@ def selftest():
         print("FAIL: the tempo was not raised to four beats a bar"); ok = False
     if [b for _, b in rec] != [4, 3, 1, 3] or [y for y, _ in rec[1:]] != w[8:11]:
         print("FAIL: the 3/4 and short bars do not carry their own records"); ok = False
+
+    # STOPS: two on one pulse are one, a hold goes through the one inside it, and
+    # what lies on a stop's own pulse comes before it
+    tl = Timeline(240, [{"y": 480, "duration": 240}, {"y": 960, "duration": 60},
+                        {"y": 960, "duration": 60}], 48)
+    got = (tl.stopped(), tl.tick(480), tl.tick(485), tl.ticks(480, 240), tl.ticks(480, 480 + 240))
+    if got != ([(96, 48), (240, 24)], 96, 145, 144, 120):
+        print("FAIL: stops: %r" % (got,)); ok = False
 
     # THE AUDIO-END MARKER. 120 BPM then 150 from tick 240 (2.5 s): 120 ticks
     # a second where the marker goes.

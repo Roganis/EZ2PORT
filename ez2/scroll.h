@@ -67,6 +67,8 @@
 #ifndef EZ2_SCROLL_H
 #define EZ2_SCROLL_H
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -112,6 +114,40 @@ float ez2_scroll_offset(const ez2_scroll *s, double note_tick, double now_tick,
 float ez2_scroll_y(const ez2_scroll *s, float judge_y,
                    double note_tick, double now_tick,
                    float note_rate, float lane_rate);
+
+/* ---- STOPS: where the field stands still -----------------------------------
+ *
+ * THE PORT'S OWN, for converted songs. EZ2AC has no stops, and a chart that had
+ * some carries them as gaps: ticks that pass, at the right time, with no note in
+ * them. Everything that keeps TIME (judgement, sounds, holds, background) goes on
+ * reading the chart's ticks and needs nothing from here. Only what is DRAWN asks
+ * where a tick is on the field, which is the tick less the stopped ones before it.
+ *
+ * They are listed in the chart's .ini, which the original and an older port read
+ * past, so the chart itself is the same file with them or without:
+ *
+ *     [Stops]
+ *     768 = 96          ; from tick 768, 96 chart ticks
+ */
+typedef struct ez2_stop {
+    unsigned int tick, length;
+    double       before;       /* stopped ticks ahead of this one */
+} ez2_stop;
+
+typedef struct ez2_stops {
+    int       count;           /* 0: every tick is where it says */
+    ez2_stop *at;              /* in order, none over another */
+} ez2_stops;
+
+/* Read them from a chart's decrypted .ini. How many there are, -1 out of memory;
+ * `out` is always left fit to use and to free. */
+int    ez2_stops_parse(const char *text, size_t n, ez2_stops *out);
+void   ez2_stops_free(ez2_stops *s);
+
+/* Where `tick` is on the field. */
+double ez2_stops_view(const ez2_stops *s, double tick);
+/* The other way: the first tick that is there. */
+double ez2_stops_tick(const ez2_stops *s, double view);
 
 #ifdef __cplusplus
 }

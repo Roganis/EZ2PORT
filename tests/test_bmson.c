@@ -12,6 +12,7 @@
 #include "../ez2/ssf.h"
 #include "../ez2/file.h"
 #include "../ez2/keytable.h"
+#include "../ez2/scroll.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -145,7 +146,7 @@ int main(void)
         unsigned char *bytes = ez2_file_read_decrypted(path, 0, EZ2_KEY_EZ, &n);
         ez2_chart c;
         int notes = 0, holds = 0, bpms = 0, t, k;
-        unsigned last_tick = 0, end_tick = 0;
+        unsigned last_tick = 0, end_tick = 0, hold = 0;
         float end_bpm = 0.0f;
 
         check(bytes && ez2_chart_parse(bytes, n, &c) == EZ2_CHART_OK, "the chart parses through chart.c");
@@ -153,7 +154,7 @@ int main(void)
             for (t = 0; t < c.track_count; t++)
                 for (k = 0; k < c.tracks[t].note_count; k++) {
                     const ez2_note *e = &c.tracks[t].notes[k];
-                    if (e->type == EZ2_NOTE_NOTE) { notes++; holds += ez2_note_hold_ticks(e) > 0; if (e->tick > last_tick) last_tick = e->tick; }
+                    if (e->type == EZ2_NOTE_NOTE) { notes++; holds += ez2_note_hold_ticks(e) > 0; hold += ez2_note_hold_ticks(e); if (e->tick > last_tick) last_tick = e->tick; }
                     if (e->type == EZ2_NOTE_BPM) {
                         bpms++;
                         if (e->tick > end_tick) { end_tick = e->tick; end_bpm = e->bpm; }
@@ -167,10 +168,23 @@ int main(void)
                   "  ...a quarter second after the backing falls silent, the tempo unchanged");
             /* the stop at pulse 480 (240 long) shifts pulse 720 to 960: 192 ticks */
             check(last_tick == 192, "  the stop became a gap: the last note sits at tick 192");
+            check(hold == 144, "  and the hold it falls in is that much longer, to end on its beat");
             check(c.tracks[3].note_count == 1 && c.tracks[5].note_count == 1 && c.tracks[10].note_count == 1,
                   "  keys 1 and 3 and the scratch landed on the .gds tracks 3, 5 and 10");
             ez2_chart_free(&c);
         }
+        free(bytes);
+    }
+    snprintf(path, sizeof path, "%s/mytestsong/streetmix1p-mytestsong-hd.ini", out);
+    {
+        size_t n = 0;
+        unsigned char *bytes = ez2_file_read_decrypted(path, 0, EZ2_KEY_INI, &n);
+        ez2_stops st;
+
+        check(bytes && ez2_stops_parse((const char *)bytes, n, &st) == 1 &&
+              st.at[0].tick == 96 && st.at[0].length == 48,
+              "  its .ini says where the notes stand still: from tick 96, 48 long");
+        if (bytes) ez2_stops_free(&st);
         free(bytes);
     }
     snprintf(path, sizeof path, "%s/mytestsong/streetmix1p-mytestsong-hd.ezi", out);

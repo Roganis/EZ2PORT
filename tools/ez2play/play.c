@@ -175,6 +175,37 @@ static unsigned  g_tpm;        /* ticks per measure, for the measure lines */
  * its music. */
 static unsigned *g_bars;
 static int       g_bar_n;
+/* Where the chart's stops hold the field still (ez2/scroll.h); none in any chart
+ * of the game's own. */
+static ez2_stops g_stops;
+
+/* Where `tick` is on the field: what every drawn distance is measured with. */
+static double field_tick(double tick)
+{
+    return g_stops.count ? ez2_stops_view(&g_stops, tick) : tick;
+}
+
+/* The chart's measure lines. A stop is no part of a bar, so with any the bars are
+ * counted on the field, then put back where they pass. */
+static int chart_bars(const ez2_chart *c, unsigned until, unsigned **out)
+{
+    ez2_chart field;
+    int n, t, i;
+
+    if (!g_stops.count || ez2_chart_copy(c, &field) != 0)
+        return ez2_chart_bar_lines(c, until, out);
+    for (t = 0; t < field.track_count; t++)
+        for (i = 0; i < field.tracks[t].note_count; i++) {
+            ez2_note *e = &field.tracks[t].notes[i];
+
+            e->tick = (unsigned)field_tick((double)e->tick);
+        }
+    n = ez2_chart_bar_lines(&field, (unsigned)field_tick((double)until), out);
+    for (i = 0; i < n; i++)
+        (*out)[i] = (unsigned)ez2_stops_tick(&g_stops, (double)(*out)[i]);
+    ez2_chart_free(&field);
+    return n;
+}
 
 /* The first measure line at or before `tick` (0 when there is none). */
 static int bar_from(double tick)
@@ -1412,7 +1443,8 @@ static void note_field_y(const PlayNote *n, double now_tick, float jy,
     const ez2_scroll *sc = scroll_for_lane(n->lane);
     float lr = g_lane_rate[n->lane];
 
-    *y = ez2_scroll_y(sc, jy, (double)n->tick, now_tick, n->rate, lr);
+    now_tick = field_tick(now_tick);
+    *y = ez2_scroll_y(sc, jy, field_tick((double)n->tick), now_tick, n->rate, lr);
     /* THE BAR STOPS SHORT OF ITS TAIL: m42a630 debits the width
      * by 12 game ticks, 24 with SRANDOM's word up, before it
      * places anything - a quarter of that in chart ticks. */
@@ -1425,7 +1457,7 @@ static void note_field_y(const PlayNote *n, double now_tick, float jy,
     if (*hold_tail < (double)n->tick)
         *hold_tail = (double)n->tick;
     *hold_top = n->hold_ticks
-              ? ez2_scroll_y(sc, jy, *hold_tail, now_tick, n->rate, lr)
+              ? ez2_scroll_y(sc, jy, field_tick(*hold_tail), now_tick, n->rate, lr)
               : *y;
 }
 
@@ -1571,7 +1603,8 @@ static int scene_field_send(ez2_scene *scene, double now_tick, int lane_count,
 
                 if (m < 0)
                     continue;
-                y = ez2_scroll_y(sc, jy, (double)g_bars[m], now_tick, 1.0f, 1.0f);
+                y = ez2_scroll_y(sc, jy, field_tick((double)g_bars[m]),
+                                 field_tick(now_tick), 1.0f, 1.0f);
                 if (y < top - 200.0f)
                     break;
                 if (y >= top && y <= jy) {
@@ -1744,7 +1777,8 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
 
                 if (m < 0)
                     continue;
-                y = ez2_scroll_y(sc, jy, (double)g_bars[m], now_tick, 1.0f, 1.0f);
+                y = ez2_scroll_y(sc, jy, field_tick((double)g_bars[m]),
+                                 field_tick(now_tick), 1.0f, 1.0f);
                 if (y < top - 200.0f)
                     break;                       /* past the top, and rising */
                 if (y >= top && y <= jy)
@@ -1831,14 +1865,15 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
                  * chart's x4, the beat's too - at the head and the drawn
                  * tail: the tap drawer's colour and the hold's cStart /
                  * cEnd. */
-                unsigned gnow = (unsigned)(now_tick * 4.0);
+                unsigned gnow = (unsigned)(field_tick(now_tick) * 4.0);
                 unsigned gper = (unsigned)chart_beat() * 4u;
                 const ez2_optwords *ow = ow_for_lane(n->lane);
                 unsigned ch = ez2_optwords_note_color(ow, gnow,
-                                                      n->tick * 4u, gper);
+                                                      (unsigned)(field_tick((double)n->tick) * 4.0),
+                                                      gper);
                 unsigned ct = n->hold_ticks
                             ? ez2_optwords_note_color(ow, gnow,
-                                  (unsigned)(hold_tail * 4.0), gper)
+                                  (unsigned)(field_tick(hold_tail) * 4.0), gper)
                             : ch;
 
                 ez2_skin_draw_note(skin_for_lane(n->lane), track_for_lane(n->lane), y, hold_top, n->judged,
@@ -1910,8 +1945,8 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
             continue;
 
         y  = ez2_scroll_y(scroll_for_lane(n->lane), (float)JUDGE_LINE,
-                          (double)n->tick,
-                          now_tick, n->rate, g_lane_rate[n->lane]);
+                          field_tick((double)n->tick),
+                          field_tick(now_tick), n->rate, g_lane_rate[n->lane]);
         lx = x0 + 44.0f * n->lane;
         if (y < -40.0f || y > SCREEN_H + 40.0f)
             continue;
@@ -1919,8 +1954,8 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
         if (n->hold_ticks) {
             hold_top = ez2_scroll_y(scroll_for_lane(n->lane),
                                     (float)JUDGE_LINE,
-                                    (double)(n->tick + n->hold_ticks),
-                                    now_tick, n->rate, g_lane_rate[n->lane]);
+                                    field_tick((double)(n->tick + n->hold_ticks)),
+                                    field_tick(now_tick), n->rate, g_lane_rate[n->lane]);
             ezDrawRect(lx + 14, hold_top, lx + 30, y,
                        n->judged ? 0x60ffffff : 0x80ffffff);
         }
@@ -2080,6 +2115,7 @@ void reset_chart_state(void)
     g_reverse[0] = g_reverse[1] = 0;
     ezSetFlipY(0);
     ez2_tempo_free(&g_tempo);
+    ez2_stops_free(&g_stops);
 }
 
 /* 0 played it, 1 something was wrong, 77 ctest's skip. The platform and the
@@ -2166,9 +2202,9 @@ int chart_sounds(const char *path, const char *exe, ez2_chart *chart, ez2_ezi *i
 }
 
 /* A chart's own rules: the windows as this mode judges them, the gauge rates,
- * the level. */
+ * the level - and into `stops`, unless it is 0, where its field stands still. */
 static void chart_rules(const char *chart_path, const char *exe, ez2_mode mode,
-                        int catch_mode, ez2_song_ini *ini)
+                        int catch_mode, ez2_song_ini *ini, ez2_stops *stops)
 {
     char sibling[2048];
     unsigned char *ini_text;
@@ -2189,6 +2225,11 @@ static void chart_rules(const char *chart_path, const char *exe, ez2_mode mode,
     ini_text = ez2_file_read_decrypted(sibling, exe, EZ2_KEY_INI, &n);
     if (ini_text) ez2_song_ini_parse((const char *)ini_text, n, ini);
     else          ez2_song_ini_defaults(ini);
+    if (stops) {
+        ez2_stops_free(stops);
+        if (ini_text && ez2_stops_parse((const char *)ini_text, n, stops) > 0)
+            printf("stops: the field stands still %d time(s)\n", stops->count);
+    }
     /* The game judges with the file's windows PLUS 3 ticks (@0x430793), never
      * with the raw ones - or plus ONE under CV2Mix: the test at 0x43078d is
      * g_1b2eb6c, the flag runCv2Mix @0x417a30 raises, against a zeroed edi. */
@@ -2906,7 +2947,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * DECIDED HERE, above the effector's first stamp, because that stamp
      * SHOWS the dial and was reading the pre-dial default of 100. */
     /* the song's .ini first: the readout has its MeasureScale in it */
-    chart_rules(chart_path, exe, id.mode, catch_mode, &ini);
+    chart_rules(chart_path, exe, id.mode, catch_mode, &ini, &g_stops);
     /* A card keeps the speed the notes go at, so its percent is this song's. */
     {
         int k, p;
@@ -3059,7 +3100,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
 
     ini2 = ini;
     if (own_chart)
-        chart_rules(o->p2_chart_path, exe, id.mode, catch_mode, &ini2);
+        chart_rules(o->p2_chart_path, exe, id.mode, catch_mode, &ini2, 0);
     /* RACEMODE (m46d360's ladder, after the extreme arm): the paddle is 65
      * wide, or 0 under autoplay, and every catch is a crash (ez2_score). */
     if (catch_mode && ini.race_mode)
@@ -3076,8 +3117,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 if (chart.tracks[t2].notes[j2].tick > last)
                     last = chart.tracks[t2].notes[j2].tick;
         free(g_bars);
-        g_bar_n = ez2_chart_bar_lines(&chart, last + 32u * (g_tpm ? g_tpm : 192u),
-                                      &g_bars);
+        g_bar_n = chart_bars(&chart, last + 32u * (g_tpm ? g_tpm : 192u), &g_bars);
         if (g_bar_n < 0)
             g_bar_n = 0;
     }

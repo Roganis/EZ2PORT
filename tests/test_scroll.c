@@ -240,6 +240,49 @@ static void test_draw_and_judge_agree(void)
     ez2_tempo_free(&t);
 }
 
+/* STOPS: the field stands still through one and goes on from there. */
+static void test_stops(void)
+{
+    static const char ini[] =
+        "[General]\r\nLevel = 5\r\n100 = 7\r\n\r\n[Stops]\r\n; a comment\r\n"
+        "400 = 50 ; later one first\r\n192 = 96\r\n200 = 8\r\n420=40\r\nrubbish\r\n9 = 0\r\n"
+        "[Other]\r\n10 = 10\r\n";
+    ez2_stops s;
+    ez2_scroll f;
+    double t, last = -1.0;
+    int still = 1, i;
+
+    check(ez2_stops_parse(ini, sizeof ini - 1, &s) == 3,
+          "stops: only their own section, in order, one inside another once");
+    check(s.count == 3 && s.at[0].tick == 192 && s.at[0].length == 96 &&
+          s.at[2].tick == 450 && s.at[2].length == 10,
+          "  and one that runs past another keeps what is left of it");
+    check(ez2_stops_view(&s, -20.0) == -20.0 && ez2_stops_view(&s, 192.0) == 192.0,
+          "  up to a stop a tick is where it says, before the song too");
+    check(ez2_stops_view(&s, 200.5) == 192.0 && ez2_stops_view(&s, 288.0) == 192.0,
+          "  through it nothing moves");
+    check(ez2_stops_view(&s, 300.0) == 204.0 && ez2_stops_view(&s, 500.0) == 344.0,
+          "  and after it everything is that much nearer");
+    for (t = 0.0; t < 600.0; t += 0.25) {
+        double v = ez2_stops_view(&s, t);
+        if (v < last) still = 0;
+        last = v;
+    }
+    check(still, "  the field never goes back");
+    for (i = 0; i < 500; i++)
+        if (ez2_stops_view(&s, ez2_stops_tick(&s, (double)i)) != (double)i) break;
+    check(i == 500 && ez2_stops_tick(&s, 192.0) == 192.0 && ez2_stops_tick(&s, 204.0) == 300.0,
+          "  and the way back is the way there");
+    ez2_scroll_init(&f, EZ2_SCROLL_MEASURE_SCALE, EZ2_SCROLL_BEAT, 1.0f);
+    check(ez2_scroll_y(&f, 400.0f, ez2_stops_view(&s, 300.0), ez2_stops_view(&s, 192.0), 1.0f, 1.0f) ==
+          ez2_scroll_y(&f, 400.0f, ez2_stops_view(&s, 300.0), ez2_stops_view(&s, 287.0), 1.0f, 1.0f),
+          "  so a note waits at one height");
+    ez2_stops_free(&s);
+    check(ez2_stops_parse("[General]\nLevel = 1\n", 20, &s) == 0 && s.at == 0 &&
+          ez2_stops_view(&s, 777.0) == 777.0 && ez2_stops_tick(&s, 777.0) == 777.0,
+          "  and a chart without any is untouched");
+}
+
 int main(void)
 {
     test_resting_geometry();
@@ -249,6 +292,7 @@ int main(void)
     test_bpm_change_keeps_spacing();
     test_fractional_cursor();
     test_draw_and_judge_agree();
+    test_stops();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

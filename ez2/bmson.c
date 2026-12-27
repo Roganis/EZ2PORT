@@ -338,11 +338,35 @@ static unsigned tl_tick(Timeline *t, long y)
     return tick < 0 ? 0u : (unsigned)tick;
 }
 
-static unsigned tl_ticks(const Timeline *t, long pulses)
+/* A hold's: `pulses` from `y`, and the stops it goes through. */
+static unsigned tl_ticks(const Timeline *t, long y, long pulses)
 {
-    double exact = pulses * TICKS_PER_QUARTER / t->res;
+    double exact = (pulses > 0 ? tl_shift(t, y + pulses) - tl_shift(t, y) : pulses) * TICKS_PER_QUARTER / t->res;
     long v = (long)floor(exact + 0.5);
     return v < 0 ? 0u : (unsigned)v;
+}
+
+/* The chart's stops for its .ini (ez2/scroll.h): the gaps they became, where the
+ * field stands still. */
+static void write_stops(FILE *f, const Timeline *t)
+{
+    int i, j, any = 0;
+    long before = 0;
+
+    for (i = 0; i < t->nstops; i = j) {
+        long y = t->stops[i].y + before, dur = 0, a, b;
+
+        for (j = i; j < t->nstops && t->stops[j].y == t->stops[i].y; j++)
+            dur += t->stops[j].dur;
+        before += dur;
+        a = (long)floor(y * TICKS_PER_QUARTER / t->res + 0.5);
+        b = (long)floor((y + dur) * TICKS_PER_QUARTER / t->res + 0.5);
+        if (a < 0 || b <= a)
+            continue;
+        if (!any++)
+            fprintf(f, "\n[Stops]\n");
+        fprintf(f, "%ld = %ld\n", a, b - a);
+    }
 }
 
 typedef struct { unsigned tick; double bpm; } TempoPt;
@@ -843,7 +867,8 @@ static int walk_channels(Chart *c, const char *mode_hint, const int *slot_to_tra
             }
             if (key <= 0) { free(list); free(times); free(events); goto fail; }
             tick = tl_tick(&c->tl, (long)ez2_json_num(list[i], "y", 0));
-            hold = tl_ticks(&c->tl, (long)ez2_json_num(list[i], "l", 0));
+            hold = tl_ticks(&c->tl, (long)ez2_json_num(list[i], "y", 0),
+                            (long)ez2_json_num(list[i], "l", 0));
             slot = x == 0 ? -1 : slot_for_x(x, mode_hint, c->mode);
             track = (slot >= 0 && slot < 32) ? slot_to_track[slot] : -1;
             if (x != 0 && track < 0)
@@ -1416,8 +1441,7 @@ int ez2_bmson_import(const char *folder, const char *game_root,
         }
         if (!build_timing(c)) { ez2_json_free(c->doc); c->doc = 0; continue; }
         if (c->tl.nstops)
-            say(&log, "  ! %d stop(s) converted to gaps: timing kept, the scroll does not freeze",
-                c->tl.nstops);
+            say(&log, "    %d stop(s): the notes stand still there", c->tl.nstops);
         memset(tracks, 0, sizeof tracks);
         memset(&ks, 0, sizeof ks);
         if (!walk_channels(c, ez2_json_str(info, "mode_hint", ""), slot_to_track, &ks, tracks,
@@ -1461,6 +1485,7 @@ int ez2_bmson_import(const char *folder, const char *game_root,
                     fprintf(f, "%s = %d\n", names[k], v < 1 ? 1 : v);
                 }
                 fprintf(f, "\n[GaugeUpDownRate]\nCool = 0.2\nGood = 0.1\nMiss = -1.8\nFail = -4.8\n");
+                write_stops(f, &c->tl);
                 fclose(f);
             }
         }
