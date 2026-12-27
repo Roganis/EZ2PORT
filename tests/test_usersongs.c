@@ -113,6 +113,7 @@ int main(void)
           "an asset the ini does not name does not");
     check(ez2_usersongs_bga("mysong", out, sizeof out, &start) && start == 500 &&
           strstr(out, "movie.mp4"), "the movie and its 500 ms start");
+    check(!ez2_usersongs_bga_pictures("mysong", out, sizeof out), "  and no pictures, which it does not name");
 
     /* a converter's title is text; a picture made by hand stays one */
     {

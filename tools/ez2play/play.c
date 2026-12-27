@@ -3134,6 +3134,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         if (o_bga && root && bgkey[0]) {
             char mpath[2048];
             int start_ms = 0;
+            unsigned pics_t0;
 
             /* THE OPTION ROW'S OFF. m420a60 @0x420a60 leaves the song's
              * folder and loads BG\BlackBG instead (the scratch copy too);
@@ -3244,6 +3245,13 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 printf("background: scene %s (%d clips / %d textures)\n",
                        mpath, clips, texs);
             } else
+            /* A song with a background of pictures (ez2/picbga.h): it says
+             * the movie's part as well, so it comes before it. */
+            if (ez2_usersongs_bga_pictures(bgkey, mpath, sizeof mpath) &&
+                (pics_t0 = ezTimeMs(), ez2_bga_open_pictures(mpath, &bga)) == EZ2_BGA_OK)
+                printf("background: pictures %s, loaded in %u ms\n", mpath,
+                       ezTimeMs() - pics_t0);
+            else
             /* A user-song package's movie, started at the bmson's first
              * bga event (usersongs.h); otherwise the game tree's scene. */
             if (ez2_usersongs_bga(bgkey, mpath, sizeof mpath, &start_ms)) {
@@ -5107,6 +5115,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 if (!catch_mode && !scratch_mode &&
                     !ez2_note_commits(p->kind, sc.hold_flags))
                     continue;
+                bga_judge(bga, p->lane, EZ2_JUDGE_UNHIT);
                 if (p->hold_ticks) {
                     /* An unhit hold starts its hold at MISS (the game's
                      * expiry scan goes through the press commit): the

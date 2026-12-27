@@ -14,7 +14,7 @@
  *     [Song]     Key, Title, Artist, Genre, Category (1..47, default 1)
  *     [Charts]   <Mode>.<Tier> = <level>      NM / HD / SHD / EX
  *     [Assets]   Disc, Songname, Eyecatch, Preview   (file names in the folder)
- *     [Bga]      File, StartMs
+ *     [Bga]      File, StartMs, Pictures
  *
  * The chart files are named exactly like shipped ones (`streetmix1p-<key>.ez`
  * and friends), so ez2_songdb_charts and ez2_stage_chart only need the
@@ -85,6 +85,11 @@ int ez2_usersongs_asset(const char *key, const char *kind, char *out, size_t n);
 
 /* The package's movie and its start offset in ms; 1 if there is one. */
 int ez2_usersongs_bga(const char *key, char *out, size_t n, int *start_ms);
+
+/* The package's picture background, when it has one (picbga.h): the file
+ * song.ini's `[Bga] Pictures` names. It says all the movie above does and
+ * more, so it is asked for first; the movie is for a port that cannot. */
+int ez2_usersongs_bga_pictures(const char *key, char *out, size_t n);
 
 /* The package's BGA SCENE file - a `.vcq` (DJMAX) or `.scr`, resolved in the
  * package folder; 1 if the song.ini's [Bga] Scene names one. Opened with

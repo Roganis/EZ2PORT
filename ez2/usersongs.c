@@ -72,6 +72,7 @@ typedef struct {
     char asset[4][256];                  /* Disc, Songname, Eyecatch, Preview */
     char bga[256];
     int  bga_start_ms;
+    char pictures[256];                  /* [Bga] Pictures - picbga.h */
     char scene[256];                     /* [Bga] Scene - a .vcq/.scr scene */
     /* [Bga] Scenes - a beatmania III song does not have ONE background. Its
      * table entry carries a SCHEDULE of measures at which the engine throws
@@ -273,6 +274,8 @@ static int read_song_ini_file(const char *dir, SongIni *si)
                     snprintf(si->bga, sizeof si->bga, "%s", val);
                 else if (ez2_ci_equal(key, "StartMs"))
                     si->bga_start_ms = atoi(val);
+                else if (ez2_ci_equal(key, "Pictures"))
+                    snprintf(si->pictures, sizeof si->pictures, "%s", val);
                 else if (ez2_ci_equal(key, "Scene"))
                     snprintf(si->scene, sizeof si->scene, "%s", val);
                 else if (ez2_ci_equal(key, "Scenes"))
@@ -534,6 +537,18 @@ int ez2_usersongs_bga(const char *key, char *out, size_t n, int *start_ms)
     if (start_ms)
         *start_ms = si.bga_start_ms;
     return ez2_vfs_child(dir, si.bga, out, n);
+}
+
+int ez2_usersongs_bga_pictures(const char *key, char *out, size_t n)
+{
+    char dir[2048];
+    SongIni si;
+
+    if (!ez2_usersongs_dir(key, dir, sizeof dir) || out == 0)
+        return 0;
+    if (!read_song_ini(dir, &si) || si.pictures[0] == 0)
+        return 0;
+    return ez2_vfs_child(dir, si.pictures, out, n);
 }
 
 int ez2_usersongs_bga_schedule(const char *key, ez2_usersong_scene *out,

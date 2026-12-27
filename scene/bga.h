@@ -63,6 +63,11 @@ void ez2_bga_draw(ez2_bga *b, double seconds);
  * song - a user-song package's bmson movie (usersongs.h). Any container the
  * video backend opens; without EZ2_HAVE_VIDEO this returns EZ2_BGA_ABSENT. */
 int ez2_bga_open_movie(const char *path, double start_seconds, ez2_bga **out);
+/* A BACKGROUND OF PICTURES - a BMS song's (ez2/picbga.h): `path` is the
+ * package's ez2bga.txt, its files beside it, read on threads from here on.
+ * Stretched to the screen, as the movies are. After ez2_bga_miss the miss
+ * track's picture stands in for the others for EZ2_PICBGA_MISS_SECONDS. */
+int ez2_bga_open_pictures(const char *path, ez2_bga **out);
 /* Load every .str record's clip and textures now, indexed by record, so a
  * record switch during play reads and decodes nothing - the original's own
  * model (its .scr parser loads each clip as it parses). Counts what it
@@ -89,7 +94,8 @@ void ez2_bga_set_bar_times(ez2_bga *b, const double *seconds, int n);
  * field (bm3bga.h). Ignored by every other scene kind. */
 void ez2_bga_set_rect(ez2_bga *b, int x, int y, int w, int h);
 
-/* A note was judged. Only a beatmania III scene uses this, and it needs it:
+/* A note was judged. A beatmania III scene needs it (and a background of
+ * pictures takes the miss):
  * those backgrounds change picture on every hit, and a generic one has no
  * other source of movement at all (../BM3-BGA.md). Harmless on every other
  * scene kind. */

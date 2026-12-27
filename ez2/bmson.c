@@ -7,6 +7,7 @@
  */
 #include "savefile.h"
 #include "bmson.h"
+#include "picbga.h"
 #include "util.h"
 #include "json.h"
 #include "gds.h"
@@ -1205,6 +1206,92 @@ static int copy_file(const char *from, const char *to)
     return ez2_savefile_commit(&s);
 }
 
+/* THE PICTURES, THE LAYER OVER THEM AND THE MISS PICTURES (picbga.h):
+ * ez2bga.txt and a copy of each file it uses, renamed by number because the
+ * source's names may be of any alphabet, and by a name no source has because
+ * a song folder can be converted into itself. Not written for a background that is one movie
+ * and nothing else, which song.ini's File says already; `movie` is that file's
+ * copy, or "". 1 when written. */
+static int write_pictures(Chart *c, const ez2_json *bga, const char *folder,
+                          const char *out_dir, const char *movie, Log *log)
+{
+    static const char *const list[3] = { "bga_events", "layer_events", "poor_events" };
+    static const char *const word[3] = { "base", "layer", "miss" };
+    const ez2_json *hdr = ez2_json_get(bga, "bga_header"), *evs, *e, *h;
+    char path[2048], src[2048];
+    FILE *f;
+    int t, nbase, nother = 0, nfile = 0, missing = 0, events = 0, still = 0, *ids;
+
+    evs = ez2_json_get(bga, list[0]);
+    nbase = evs ? evs->count : 0;
+    for (t = 1; t < 3; t++)
+        if ((evs = ez2_json_get(bga, list[t])) != 0)
+            nother += evs->count;
+    if (!hdr || (nbase == 0 && nother == 0) || (nbase == 1 && nother == 0 && movie[0]))
+        return 0;
+    snprintf(path, sizeof path, "%s/ez2bga.txt", out_dir);
+    ids = (int *)malloc((size_t)(hdr->count + 1) * sizeof *ids);
+    f = ids ? fopen(path, "wb") : 0;
+    if (!f) {
+        free(ids);
+        return 0;
+    }
+    for (h = hdr->first; h; h = h->next) {
+        int id = (int)ez2_json_num(h, "id", 0), used = 0;
+        const char *name = ez2_json_str(h, "name", ""), *ext = strrchr(name, '.');
+        char to[300];
+
+        for (t = 0; t < 3 && !used; t++)
+            for (evs = ez2_json_get(bga, list[t]), e = evs ? evs->first : 0; e && !used; e = e->next)
+                used = (int)ez2_json_num(e, "id", 0) == id;
+        if (!used || !name[0])
+            continue;
+        if (!(ez2_picbga_is_movie(name) || ez2_picbga_is_picture(name)) ||
+            strstr(name, "..") || !ez2_vfs_resolve(folder, name, src, sizeof src)) {
+            missing++;
+            continue;
+        }
+        if (movie[0] && ez2_ci_equal(base_name(src), movie))
+            snprintf(to, sizeof to, "%s", movie);
+        else {
+            char low[8];
+            size_t i;
+
+            for (i = 0; ext[i] && i + 1 < sizeof low; i++)
+                low[i] = (char)tolower((unsigned char)ext[i]);
+            low[i] = 0;
+            snprintf(to, sizeof to, "ez2bga%04d%s", nfile + 1, low);
+            snprintf(path, sizeof path, "%s/%s", out_dir, to);
+            if (!copy_file(src, path)) { missing++; continue; }
+        }
+        nfile++;
+        fprintf(f, "picture %d %s\n", nfile, to);
+        ids[nfile - 1] = id;
+        still += ez2_picbga_is_picture(to);
+    }
+    for (t = 0; t < 3; t++)
+        for (evs = ez2_json_get(bga, list[t]), e = evs ? evs->first : 0; e; e = e->next, events++)
+        {
+            int k = nfile, id = (int)ez2_json_num(e, "id", 0);      /* the last of an id wins */
+
+            while (k > 0 && ids[k - 1] != id)
+                k--;
+            fprintf(f, "%s %.0f %d\n", word[t],
+                    floor(tempo_seconds(&c->tempo, tl_tick(&c->tl, (long)ez2_json_num(e, "y", 0))) * 1000 + 0.5), k);
+        }
+    fclose(f);
+    free(ids);
+    if (missing)
+        say(log, "  ! background: %d file(s) not found or not a picture or movie", missing);
+    if (nfile == 0) {
+        snprintf(path, sizeof path, "%s/ez2bga.txt", out_dir);
+        remove(path);
+        return 0;
+    }
+    say(log, "  background: %d picture(s), %d movie(s), %d changes", still, nfile - still, events);
+    return 1;
+}
+
 int ez2_bmson_import(const char *folder, const char *game_root,
                      const char *out_root, const char *key_override,
                      const ez2_bmson_decoders *dec,
@@ -1501,7 +1588,7 @@ cleanup:
         int w = 0, h = 0;
         char assets[4][64] = { "", "", "", "" };
         char bga_file[PATHN] = "";
-        int bga_start_ms = 0;
+        int bga_start_ms = 0, pictures = 0;
 
         if (load_image(dec, folder, ez2_json_str(first_info, "eyecatch_image", ""), &rgba, &w, &h) ||
             load_image(dec, folder, ez2_json_str(first_info, "title_image", ""), &rgba, &w, &h) ||
@@ -1545,20 +1632,19 @@ cleanup:
                         name = ez2_json_str(e, "name", 0);
             }
             if (name) {
-                const char *ext = strrchr(name, '.');
                 char src[PATHN];
-                int movie = ext && (ez2_ci_equal(ext, ".mp4") || ez2_ci_equal(ext, ".webm") || ez2_ci_equal(ext, ".mkv") ||
-                                    ez2_ci_equal(ext, ".avi") || ez2_ci_equal(ext, ".wmv") || ez2_ci_equal(ext, ".mpg") ||
-                                    ez2_ci_equal(ext, ".mpeg") || ez2_ci_equal(ext, ".mov"));
+                int movie = ez2_picbga_is_movie(name);
                 if (movie && ez2_vfs_child(folder, name, src, sizeof src)) {
                     snprintf(path, sizeof path, "%s/%s", out_dir, base_name(src));
                     if (copy_file(src, path)) {
                         snprintf(bga_file, sizeof bga_file, "%s", base_name(src));
                         bga_start_ms = first ? (int)floor(tempo_seconds(&c0->tempo, tl_tick(&c0->tl, (long)first_y)) * 1000 + 0.5) : 0;
                     }
-                } else if (name[0])
-                    say(&log, "  ! background %s is not a movie; no BGA written", name);
+                }
             }
+            pictures = write_pictures(c0, bga, folder, out_dir, bga_file, &log);
+            if (name && name[0] && !bga_file[0] && !pictures)
+                say(&log, "  ! background %s: not found, or not a movie or picture", name);
         }
 
         snprintf(path, sizeof path, "%s/song.ini", out_dir);
@@ -1586,8 +1672,12 @@ cleanup:
             if (assets[1][0]) fprintf(ini, "Songname = %s\n", assets[1]);
             if (assets[2][0]) fprintf(ini, "Eyecatch = %s\n", assets[2]);
             if (assets[3][0]) fprintf(ini, "Preview = %s\n", assets[3]);
+            if (bga_file[0] || pictures)
+                fprintf(ini, "\n[Bga]\n");
             if (bga_file[0])
-                fprintf(ini, "\n[Bga]\nFile = %s\nStartMs = %d\n", bga_file, bga_start_ms);
+                fprintf(ini, "File = %s\nStartMs = %d\n", bga_file, bga_start_ms);
+            if (pictures)
+                fprintf(ini, "Pictures = ez2bga.txt\n");
             fclose(ini);
         }
     }

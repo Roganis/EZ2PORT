@@ -66,6 +66,7 @@ add_library(ez2core STATIC
   ez2/kezvoice.c
   ez2/songdb.c
   ez2/usersongs.c
+  ez2/picbga.c
   ez2/usercats.c
   ez2/json.c
   ez2/zip.c
@@ -1490,6 +1491,7 @@ target_compile_definitions(test_textspec PRIVATE EZ2_SOURCE_DIR="${CMAKE_CURRENT
 add_test(NAME text_spec COMMAND test_textspec)
 
 ez2_core_test(test_bmson bmson_import)
+ez2_core_test(test_picbga picture_bga)
 
 ez2_core_test(test_mix mix_units)
 # The effector's bass/treble boosts - 2EZConfig's shelves and its mapping

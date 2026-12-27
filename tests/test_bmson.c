@@ -258,6 +258,55 @@ int main(void)
         free(t);
     }
 
+    /* ---- a background of pictures, a layer and miss pictures ---- */
+    {
+        unsigned char *t, *u;
+        size_t n, m;
+        int got;
+
+        snprintf(src, sizeof src, "%s/pics", base);        EZ2_TEST_MKDIR(src);
+        snprintf(path, sizeof path, "%s/art", src);        EZ2_TEST_MKDIR(path);
+        snprintf(path, sizeof path, "%s/One.PNG", src);    put(path, "one");
+        snprintf(path, sizeof path, "%s/art/two.bmp", src); put(path, "two");
+        snprintf(path, sizeof path, "%s/clip.mp4", src);   put(path, "clip");
+        snprintf(path, sizeof path, "%s/a.bmson", src);
+        put(path, "{\"info\":{\"title\":\"P\",\"level\":4,\"init_bpm\":120,\"resolution\":240,"
+                  "\"mode_hint\":\"ez2-5k\"},\"stop_events\":[{\"y\":240,\"duration\":240}],"
+                  "\"sound_channels\":[{\"name\":\"k.wav\","
+                  "\"notes\":[{\"x\":11,\"y\":0,\"l\":0,\"c\":false}]}],"
+                  "\"bga\":{\"bga_header\":[{\"id\":0,\"name\":\"one.png\"},{\"id\":5,\"name\":\"art/two.bmp\"},"
+                  "{\"id\":6,\"name\":\"clip.mp4\"},{\"id\":7,\"name\":\"gone.png\"},"
+                  "{\"id\":8,\"name\":\"../clip.mp4\"},{\"id\":9,\"name\":\"unused.png\"}],"
+                  "\"bga_events\":[{\"id\":6,\"y\":0},{\"id\":7,\"y\":480},{\"id\":8,\"y\":480}],"
+                  "\"layer_events\":[{\"id\":5,\"y\":240}],\"poor_events\":[{\"id\":0,\"y\":0}]}}");
+        got = ez2_bmson_import(src, root, out, 0, 0, logline, 0, key, sizeof key);
+        snprintf(path, sizeof path, "%s/pics/song.ini", out);
+        t = ez2_file_read(path, &n);
+        check(got == 1 && t && strstr((char *)t, "File = clip.mp4\nStartMs = 0\nPictures = ez2bga.txt\n"),
+              "pictures import, and the movie is still named for an older port");
+        free(t);
+        snprintf(path, sizeof path, "%s/pics/ez2bga.txt", out);
+        t = ez2_file_read(path, &n);
+        check(t && n == strlen("picture 1 ez2bga0001.png\npicture 2 ez2bga0002.bmp\npicture 3 clip.mp4\n"
+                               "base 0 3\nbase 1500 0\nbase 1500 0\nlayer 500 2\nmiss 0 1\n") &&
+              strncmp((char *)t, "picture 1 ez2bga0001.png\npicture 2 ez2bga0002.bmp\npicture 3 clip.mp4\n"
+                                 "base 0 3\nbase 1500 0\nbase 1500 0\nlayer 500 2\nmiss 0 1\n", n) == 0,
+              "  the changes in milliseconds, a stop counted, a lost file and one outside the folder shown as nothing");
+        free(t);
+        snprintf(path, sizeof path, "%s/pics/ez2bga0001.png", out);
+        t = ez2_file_read(path, &n);
+        snprintf(path, sizeof path, "%s/pics/ez2bga0002.bmp", out);
+        u = ez2_file_read(path, &m);
+        check(t && u && n == 3 && m == 3 && memcmp(t, "one", 3) == 0 && memcmp(u, "two", 3) == 0,
+              "  the files copied under numbers");
+        free(t);
+        free(u);
+        snprintf(path, sizeof path, "%s/words/ez2bga.txt", out);
+        t = ez2_file_read(path, &n);
+        check(!t, "  and a song that is one movie has no such list");
+        free(t);
+    }
+
     /* ---- the splash is fitted inside the screen, from the loading picture ---- */
     {
         ez2_bmson_decoders dec = { 0, fake_image };

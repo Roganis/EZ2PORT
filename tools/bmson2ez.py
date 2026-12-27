@@ -17,6 +17,7 @@ named by the song KEY, holding everything the port needs and nothing ciphered:
       disc.abm  songname.abm  eyecatch.abm   the wheel's art (Final EX .abm)
       preview.ssf                      the wheel's snippet
       <bga file>                       the movie, copied (or --link)
+      ez2bga.txt, ez2bga0001.png ...         pictures, layer and miss pictures (ez2/picbga.h)
 
 Every layout here mirrors a reader in ../ez2: chart.c (EZFF), ezi.c, ssf.c,
 songini.c, abm.c. If one of those changes, this file is where the writer
@@ -163,6 +164,10 @@ def column_to_slot(col, hint):
 
 
 # ---- the .gds: slot -> SongTrack ------------------------------------------------
+
+MOVIE_EXTS = (".mp4", ".webm", ".mkv", ".avi", ".wmv", ".mpg", ".mpeg", ".mov")
+PICTURE_EXTS = (".png", ".jpg", ".jpeg", ".bmp")
+
 
 def find_ci(directory, name):
     """A child of `directory` matching `name` case-insensitively, or None."""
@@ -1383,7 +1388,7 @@ def convert_into(folder, files, key, out_dir, args, report, final):
         first = sorted(events, key=lambda e: int(e.get("y") or 0))[0] if events else None
         name = by_id.get(first.get("id")) if first else header[0].get("name")
         src = find_ci(folder, name) if name else None
-        if src and os.path.splitext(name)[1].lower() in (".mp4", ".webm", ".mkv", ".avi", ".wmv", ".mpg", ".mpeg", ".mov"):
+        if src and os.path.splitext(name)[1].lower() in MOVIE_EXTS:
             dst = os.path.join(out_dir, os.path.basename(src))
             if args.link:
                 os.symlink(os.path.abspath(src), dst)
@@ -1392,8 +1397,10 @@ def convert_into(folder, files, key, out_dir, args, report, final):
             c = charts[0]
             start_ms = int(round(c["tempo"].seconds(c["tl"].tick(int(first.get("y") or 0))) * 1000)) if first else 0
             bga_line = (os.path.basename(src), start_ms)
-        elif name:
-            report.warn("background %s is not a movie; no BGA written" % name)
+    pictures = write_pictures(charts[0], bga, folder, out_dir,
+                              bga_line[0] if bga_line else "", args.link, report)
+    if header and name and not bga_line and not pictures:
+        report.warn("background %s: not found, or not a movie or picture" % name)
 
     with open(os.path.join(out_dir, "song.ini"), "w", encoding="utf-8") as f:
         f.write("[Song]\nKey = %s\nTitle = %s\nArtist = %s\nGenre = %s\nSource = %s\nConverter = bmson2ez 1\n\n"
@@ -1407,10 +1414,71 @@ def convert_into(folder, files, key, out_dir, args, report, final):
             f.write("%s = %s\n" % (k, v))
         if prev:
             f.write("Preview = %s\n" % prev)
+        if bga_line or pictures:
+            f.write("\n[Bga]\n")
         if bga_line:
-            f.write("\n[Bga]\nFile = %s\nStartMs = %d\n" % bga_line)
+            f.write("File = %s\nStartMs = %d\n" % bga_line)
+        if pictures:
+            f.write("Pictures = ez2bga.txt\n")
     n_ssf = len([e for e in os.listdir(out_dir) if e.endswith(".ssf")])
     report.say("  wrote %d chart(s), %d .ssf, song.ini" % (len(charts), n_ssf))
+    return True
+
+
+def write_pictures(chart, bga, folder, out_dir, movie, link, report):
+    """THE PICTURES, THE LAYER OVER THEM AND THE MISS PICTURES (ez2/picbga.h):
+    ez2bga.txt and a copy of each file it uses, renamed by number. Not written for
+    a background that is one movie and nothing else, which song.ini's File says
+    already. The C importer's write_pictures, line for line."""
+    header = bga.get("bga_header") or []
+    lists = [(w, bga.get(k) or []) for w, k in
+             (("base", "bga_events"), ("layer", "layer_events"), ("miss", "poor_events"))]
+    nbase = len(lists[0][1])
+    nother = len(lists[1][1]) + len(lists[2][1])
+    if not header or nbase + nother == 0 or (nbase == 1 and nother == 0 and movie):
+        return False
+    used = {int(e.get("id") or 0) for _, evs in lists for e in evs}
+    out, number, nfile, still, missing = [], {}, 0, 0, 0
+    for h in header:
+        hid, name = int(h.get("id") or 0), h.get("name") or ""
+        if hid not in used or not name:
+            continue
+        ext = os.path.splitext(name)[1].lower()
+        src = folder if ".." not in name and ext in MOVIE_EXTS + PICTURE_EXTS else None
+        for part in name.replace("\\", "/").split("/"):
+            if src and part and part != ".":
+                src = find_ci(src, part)
+        if not src or not os.path.isfile(src):
+            missing += 1
+            continue
+        if movie and os.path.basename(src).lower() == movie.lower():
+            to = movie
+        else:
+            to = "ez2bga%04d%s" % (nfile + 1, ext)
+            dst = os.path.join(out_dir, to)
+            if link:
+                if os.path.lexists(dst):
+                    os.remove(dst)
+                os.symlink(os.path.abspath(src), dst)
+            else:
+                shutil.copy2(src, dst)
+        nfile += 1
+        out.append("picture %d %s\n" % (nfile, to))
+        number[hid] = nfile
+        still += ext in PICTURE_EXTS
+    if missing:
+        report.warn("background: %d file(s) not found or not a picture or movie" % missing)
+    if not nfile:
+        return False
+    for word, evs in lists:
+        for e in evs:
+            at = chart["tempo"].seconds(chart["tl"].tick(int(e.get("y") or 0)))
+            out.append("%s %d %d\n" % (word, math.floor(at * 1000 + 0.5),
+                                         number.get(int(e.get("id") or 0), 0)))
+    with open(os.path.join(out_dir, "ez2bga.txt"), "w", encoding="utf-8", newline="\n") as f:
+        f.writelines(out)
+    report.say("  background: %d picture(s), %d movie(s), %d changes"
+               % (still, nfile - still, nbase + nother))
     return True
 
 

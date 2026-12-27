@@ -14,14 +14,20 @@
 #include "../ez2/vfs.h"
 #include "../ez2/file.h"
 #include "../ez2/scenetrace.h"
+#include "../ez2/picbga.h"
+#include "../ez2/util.h"
 #include "../ez2/theme.h"
 #include "../platform/platform.h"
 #include "../platform/common/ezinspect.h"
 #ifdef EZ2_HAVE_VIDEO
 #include "../media/video.h"
 #include "../media/movie.h"
+#include "../media/image.h"
 #endif
 
+#ifdef EZ2_SCENE_THREADS
+#include <SDL3/SDL.h>
+#endif
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,6 +83,41 @@ typedef struct {
 } TexTable;
 
 typedef struct ClipMovie ClipMovie;
+
+#ifdef EZ2_HAVE_VIDEO
+/* One file of a background of pictures. A .bmp cannot carry transparency, so
+ * over the base its black is the see-through colour, BMS's own rule: the same
+ * file may be wanted both ways. */
+typedef struct {
+    EzTexture *tex[2];              /* as it is; with its black cut out */
+    ez2_video *vid;                 /* or a movie */
+    EzTexture *vidtex;
+    double     start;               /* the song time its 0 is at, or < 0 */
+    /* between the reader and the upload (pics_read, pics_take) */
+    unsigned char *px[2];
+    int        w[2], h[2];
+} PicFile;
+
+typedef struct {
+    ez2_picbga list;
+    PicFile   *file;                /* one per list.pic */
+    int        missed;              /* a miss since the last draw */
+    double     miss_at;             /* when the last one was, or < 0 */
+    char       dir[1024];
+    int        by;                  /* every picture this many times smaller */
+    EzTexture *base;                /* what the base showed last */
+    /* THE FILES ARE READ ON THREADS, in the order the song shows them. Three
+     * hundred small files are three hundred seeks on a hard disk: seconds,
+     * on the loading screen, for pictures most of which are a minute away. */
+    unsigned char *use;             /* per file: 1 as it is, 2 over the base */
+    int       *order, norder, taken;
+#ifdef EZ2_SCENE_THREADS
+    SDL_Thread   *reader[2];
+    SDL_AtomicInt next, cancel;
+    SDL_AtomicInt *ready;           /* per place in `order` */
+#endif
+} PicBga;
+#endif
 
 typedef struct {
     int             event;
@@ -155,6 +196,7 @@ struct ez2_bga {
     ez2_video *vid;
     EzTexture *vidtex;
     double     vid_start;        /* song seconds at which the movie's 0 is */
+    PicBga    *pics;             /* a background of pictures, alone */
 #endif
 };
 
@@ -220,6 +262,321 @@ int ez2_bga_open_movie(const char *path, double start_seconds, ez2_bga **out)
     return EZ2_BGA_ABSENT;
 #endif
 }
+
+#ifdef EZ2_HAVE_VIDEO
+/* What a song's pictures may take, decoded. Past it they are all halved, or
+ * more, as they load: a set of large frames is an animation, seen for a
+ * thirtieth of a second each. */
+#define PICS_BYTES (384u << 20)
+
+static void pics_free(PicBga *p)
+{
+    int i, k;
+
+    if (!p)
+        return;
+#ifdef EZ2_SCENE_THREADS
+    SDL_SetAtomicInt(&p->cancel, 1);
+    for (i = 0; i < 2; i++)
+        if (p->reader[i])
+            SDL_WaitThread(p->reader[i], 0);
+    free(p->ready);
+#endif
+    for (i = 0; p->file && i < p->list.npic; i++) {
+        PicFile *f = &p->file[i];
+
+        for (k = 0; k < 2; k++) {
+            if (f->tex[k])
+                ezTextureFree(f->tex[k]);
+            free(f->px[k]);
+        }
+        if (f->vidtex) ezTextureFree(f->vidtex);
+        if (f->vid)    ez2_video_close(f->vid);
+    }
+    free(p->file);
+    free(p->use);
+    free(p->order);
+    ez2_picbga_free(&p->list);
+    free(p);
+}
+
+/* `px` made `by` times smaller, in place: the mean of each square. */
+static void shrink(unsigned char *px, int *w, int *h, int by)
+{
+    int sw = *w / by, sh = *h / by, x, y, i, j, c;
+
+    if (by <= 1 || sw < 1 || sh < 1)
+        return;
+    for (y = 0; y < sh; y++)
+        for (x = 0; x < sw; x++) {
+            unsigned sum[4] = { 0, 0, 0, 0 };
+
+            for (j = 0; j < by; j++)
+                for (i = 0; i < by; i++)
+                    for (c = 0; c < 4; c++)
+                        sum[c] += px[((size_t)(y * by + j) * *w + (x * by + i)) * 4 + c];
+            for (c = 0; c < 4; c++)
+                px[((size_t)y * sw + x) * 4 + c] = (unsigned char)(sum[c] / (unsigned)(by * by));
+        }
+    *w = sw;
+    *h = sh;
+}
+
+/* One file off the disk, ready to upload. Touches its own PicFile only. */
+static void pics_read(PicBga *p, int i)
+{
+    PicFile *f = &p->file[i];
+    const char *name = p->list.pic[i].file, *dot = strrchr(name, '.');
+    unsigned char *px = 0;
+    char path[2048];
+    int w = 0, h = 0, black;
+    size_t k, count;
+
+    if (!ez2_vfs_child(p->dir, name, path, sizeof path) ||
+        !ez2_image_decode_file(path, &px, &w, &h) || !px)
+        return;
+    if (p->by == 0) {                       /* the first speaks for the set */
+        for (p->by = 1; (double)w * h * 4 * p->norder / ((double)p->by * p->by) > PICS_BYTES; p->by++)
+            ;
+    }
+    black = (p->use[i] & 2) && dot && ez2_ci_equal(dot, ".bmp");
+    count = (size_t)w * h;
+    if (black) {                            /* cut out before it shrinks */
+        unsigned char *q = (unsigned char *)malloc(count * 4);
+
+        if (q) {
+            memcpy(q, px, count * 4);
+            for (k = 0; k < count; k++)
+                if (q[k * 4] == 0 && q[k * 4 + 1] == 0 && q[k * 4 + 2] == 0)
+                    q[k * 4 + 3] = 0;
+            f->px[1] = q;
+            f->w[1] = w;
+            f->h[1] = h;
+            shrink(q, &f->w[1], &f->h[1], p->by);
+        }
+    }
+    if (black && !(p->use[i] & 1)) {
+        free(px);
+        return;
+    }
+    f->px[0] = px;
+    f->w[0] = w;
+    f->h[0] = h;
+    shrink(px, &f->w[0], &f->h[0], p->by);
+}
+
+#ifdef EZ2_SCENE_THREADS
+static int SDLCALL pics_reader(void *ctx)
+{
+    PicBga *p = (PicBga *)ctx;
+    int at;
+
+    while (!SDL_GetAtomicInt(&p->cancel) &&
+           (at = SDL_AddAtomicInt(&p->next, 1)) < p->norder) {
+        pics_read(p, p->order[at]);
+        SDL_SetAtomicInt(&p->ready[at], 1);
+    }
+    return 0;
+}
+#endif
+
+/* What the readers have finished goes to the graphics card, up to `most`
+ * bytes of it (always one). 1 while there is more to come. */
+static int pics_take(PicBga *p, size_t most)
+{
+    size_t sent = 0;
+    int k;
+
+    while (p->taken < p->norder && (sent == 0 || sent < most)) {
+        PicFile *f = &p->file[p->order[p->taken]];
+
+#ifdef EZ2_SCENE_THREADS
+        if (!SDL_GetAtomicInt(&p->ready[p->taken]))
+            return 1;
+#endif
+        for (k = 0; k < 2; k++)
+            if (f->px[k]) {
+                f->tex[k] = ezTextureFromPixels(f->px[k], f->w[k], f->h[k]);
+                sent += (size_t)f->w[k] * f->h[k] * 4;
+                free(f->px[k]);
+                f->px[k] = 0;
+            }
+        p->taken++;
+    }
+    return p->taken < p->norder;
+}
+
+int ez2_bga_open_pictures(const char *path, ez2_bga **out)
+{
+    /* what is shown first is there when the song starts; the wait is short
+     * enough to pass for loading */
+    enum { WAIT_MS = 1000 };
+    unsigned char *text;
+    char file[2048];
+    const char *slash, *back;
+    size_t n = 0;
+    ez2_bga *b;
+    PicBga *p;
+    int i, t, at[EZ2_PICBGA_TRACKS] = { 0, 0, 0 }, movies = 0;
+
+    if (path == 0 || out == 0)
+        return EZ2_BGA_ERR_ARG;
+    *out = 0;
+    text = ez2_file_read(path, &n);
+    if (!text)
+        return EZ2_BGA_ABSENT;
+    p = (PicBga *)calloc(1, sizeof *p);
+    b = (ez2_bga *)calloc(1, sizeof *b);
+    if (!p || !b) { free(text); free(p); free(b); return EZ2_BGA_ERR_MEM; }
+    i = ez2_picbga_parse((const char *)text, n, &p->list);
+    free(text);
+    if (!i) { free(p); free(b); return EZ2_BGA_ERR_PARSE; }
+    p->file = (PicFile *)calloc((size_t)p->list.npic, sizeof *p->file);
+    p->use = (unsigned char *)calloc((size_t)p->list.npic, 1);
+    p->order = (int *)calloc((size_t)p->list.npic, sizeof *p->order);
+    if (!p->file || !p->use || !p->order) { pics_free(p); free(b); return EZ2_BGA_ERR_MEM; }
+    p->miss_at = -1.0;
+    slash = strrchr(path, '/');
+    back = strrchr(path, '\\');
+    if (back && (!slash || back > slash))
+        slash = back;
+    snprintf(p->dir, sizeof p->dir, "%.*s", slash ? (int)(slash - path) : 1, slash ? path : ".");
+
+    /* the files in the order the song shows them, and how each is wanted */
+    for (;;) {
+        int first = -1, pic;
+
+        for (t = 0; t < EZ2_PICBGA_TRACKS; t++)
+            if (at[t] < p->list.nev[t] &&
+                (first < 0 || p->list.ev[t][at[t]].at < p->list.ev[first][at[first]].at))
+                first = t;
+        if (first < 0)
+            break;
+        pic = p->list.ev[first][at[first]++].pic;
+        if (pic < 0)
+            continue;
+        if (!p->use[pic]) {
+            p->file[pic].start = -1.0;
+            if (ez2_picbga_is_picture(p->list.pic[pic].file))
+                p->order[p->norder++] = pic;
+            else if (ez2_picbga_is_movie(p->list.pic[pic].file) &&
+                     ez2_vfs_child(p->dir, p->list.pic[pic].file, file, sizeof file)) {
+                if (open_video(file, &p->file[pic].vid) != EZ2_VIDEO_OK)
+                    p->file[pic].vid = 0;
+                movies += p->file[pic].vid != 0;
+            }
+        }
+        p->use[pic] |= first == EZ2_PICBGA_LAYER ? 2 : 1;
+    }
+    if (!p->norder && !movies) { pics_free(p); free(b); return EZ2_BGA_ABSENT; }
+
+#ifdef EZ2_SCENE_THREADS
+    p->ready = (SDL_AtomicInt *)calloc((size_t)p->norder + 1, sizeof *p->ready);
+    if (!p->ready) { pics_free(p); free(b); return EZ2_BGA_ERR_MEM; }
+    if (p->norder) {
+        Uint64 from = SDL_GetTicks();
+
+        pics_read(p, p->order[0]);          /* it sets the size of the rest */
+        if (p->by == 0)
+            p->by = 1;
+        SDL_SetAtomicInt(&p->ready[0], 1);
+        SDL_SetAtomicInt(&p->next, 1);
+        for (i = 0; i < 2 && i < p->norder - 1; i++)
+            p->reader[i] = SDL_CreateThread(pics_reader, "bga pictures", p);
+        if (!p->reader[0])                  /* no threads: all of it, now */
+            pics_reader(p);
+        while (pics_take(p, (size_t)-1) && SDL_GetTicks() - from < WAIT_MS)
+            SDL_Delay(2);
+    }
+#else
+    for (i = 0; i < p->norder; i++) {
+        pics_read(p, p->order[i]);
+        if (p->by == 0)
+            p->by = 1;
+    }
+    pics_take(p, (size_t)-1);
+#endif
+    for (i = 0; i < EZ2_SCR_SECTIONS; i++)
+        b->sec[i].event = b->pre[i].event = -1;
+    b->pics = p;
+    *out = b;
+    return EZ2_BGA_OK;
+}
+
+/* A track's picture over the whole screen; 0 when it has none now. */
+static int pics_draw_track(PicBga *p, int track, double seconds)
+{
+    static const float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+    static const float xy[8] = { 0, 0, 640, 0, 640, 480, 0, 480 };
+    int e = ez2_picbga_at(&p->list, track, seconds), pic;
+    EzTexture *tex;
+    PicFile *f;
+
+    if (e < 0 || (pic = p->list.ev[track][e].pic) < 0)
+        return 0;
+    f = &p->file[pic];
+    if (f->vid) {
+        /* a movie runs from its event - a miss's, from the miss */
+        double start = track == EZ2_PICBGA_MISS ? p->miss_at : p->list.ev[track][e].at;
+        int got;
+
+        if (f->start != start) {
+            if (f->start >= 0.0)
+                ez2_video_rewind(f->vid);
+            f->start = start;
+        }
+        got = ez2_video_advance(f->vid, seconds - start);
+        if (got >= 0 && ez2_video_pixels(f->vid)) {
+            if (f->vidtex == 0)
+                f->vidtex = ezTextureFromPixels(ez2_video_pixels(f->vid),
+                                                ez2_video_width(f->vid),
+                                                ez2_video_height(f->vid));
+            else if (got > 0)
+                ezTextureUpdate(f->vidtex, ez2_video_pixels(f->vid));
+        }
+        tex = f->vidtex;
+    } else
+        tex = track == EZ2_PICBGA_LAYER && f->tex[1] ? f->tex[1] : f->tex[0];
+    if (track == EZ2_PICBGA_BASE) {         /* one still on its way: the last stays */
+        if (tex)
+            p->base = tex;
+        else
+            tex = p->base;
+    }
+    if (!tex)
+        return 0;
+    if (track == EZ2_PICBGA_MISS)           /* it stands in for the others */
+        ezDrawRect(0.0f, 0.0f, 641.0f, 481.0f, 0xff000000);
+    ezSetCombiner(0);
+    ezSetBlend(5, 6);
+    ezBindTexture(0, tex);
+    ezDrawQuad(xy, uv, 0xffffffff);
+    ezBindTexture(0, 0);
+    return 1;
+}
+
+static int pics_draw(PicBga *p, double seconds)
+{
+    pics_take(p, 2u << 20);
+    if (p->missed) {
+        p->missed = 0;
+        p->miss_at = seconds;
+    }
+    if (p->miss_at >= 0.0 && seconds >= p->miss_at &&
+        seconds < p->miss_at + EZ2_PICBGA_MISS_SECONDS &&
+        pics_draw_track(p, EZ2_PICBGA_MISS, seconds))
+        return 1;
+    return pics_draw_track(p, EZ2_PICBGA_BASE, seconds) +
+           pics_draw_track(p, EZ2_PICBGA_LAYER, seconds);
+}
+#else
+int ez2_bga_open_pictures(const char *path, ez2_bga **out)
+{
+    (void)path;
+    if (out) *out = 0;
+    return EZ2_BGA_ABSENT;
+}
+#endif
 
 const char *ez2_bga_strerror(int err)
 {
@@ -1276,6 +1633,10 @@ void ez2_bga_miss(ez2_bga *b)
 {
     if (b && b->bm3)
         ez2_bm3_scene_miss(b->bm3);
+#ifdef EZ2_HAVE_VIDEO
+    if (b && b->pics)
+        b->pics->missed = 1;
+#endif
 }
 
 void ez2_bga_retime(ez2_bga *b, double (*chart_ms)(void *ctx, unsigned int tick),
@@ -1438,6 +1799,7 @@ void ez2_bga_close(ez2_bga *b)
         ezTextureFree(b->vidtex);
     if (b->vid)
         ez2_video_close(b->vid);
+    pics_free(b->pics);
 #endif
     free(b);
 }
@@ -1465,6 +1827,10 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
     tick = (unsigned int)(seconds * 60.0);   /* a .scr tick is a 60 Hz frame */
 
 #ifdef EZ2_HAVE_VIDEO
+    if (b->pics) {
+        b->drawn = pics_draw(b->pics, seconds);
+        return;
+    }
     /* BEHIND EVERYTHING, and stretched: every .spv in the library is 256x256
      * while the screen is 640x480, which is what the game does too - its
      * placeholder for this layer is Video_Blank_256.bmp. */
