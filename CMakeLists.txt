@@ -66,6 +66,8 @@ add_library(ez2core STATIC
   ez2/kezvoice.c
   ez2/songdb.c
   ez2/usersongs.c
+  ez2/songindex.c
+  ez2/keymap.c
   ez2/picbga.c
   ez2/usercats.c
   ez2/json.c

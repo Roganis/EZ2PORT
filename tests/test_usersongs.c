@@ -54,6 +54,96 @@ static void put(const char *path, const char *text)
     if (f) { fputs(text, f); fclose(f); }
 }
 
+static void song_put(const char *root, const char *key, const char *title, int level)
+{
+    char path[1400], text[300];
+
+    snprintf(path, sizeof path, "%s/%s", root, key);
+    EZ2_TEST_MKDIR(path);
+    snprintf(path, sizeof path, "%s/%s/song.ini", root, key);
+    snprintf(text, sizeof text, "[Song]\nKey = %s\nTitle = %s\n[Charts]\nStreetMix.NM = %d\n",
+             key, title, level);
+    put(path, text);
+}
+
+/* The level NM has in a fresh merge, -1 when the song is not there. */
+static int merged_level(const char *key, int *count)
+{
+    ez2_songdb db;
+    const ez2_song_entry *e;
+    int level;
+
+    memset(&db, 0, sizeof db);
+    ez2_usersongs_merge(&db, "StreetMix");
+    e = ez2_songdb_find(&db, key);
+    level = e ? e->steps[0].level : -1;
+    if (count)
+        *count = db.count;
+    ez2_songdb_free(&db);
+    return level;
+}
+
+/* The file that stands for every song.ini, and the scan on a thread. */
+static void test_index(const char *tmp)
+{
+    char root[1024], index[1100], path[1400], key[16], out[1400];
+    int i, n = 0;
+
+    snprintf(root, sizeof root, "%s/ez2_songindex_test", tmp);
+    snprintf(index, sizeof index, "%s/ez2_songindex_test.cache", tmp);
+    EZ2_TEST_MKDIR(root);
+    remove(index);
+    for (i = 0; i < 700; i++) {
+        snprintf(key, sizeof key, "Song%03d", i);
+        song_put(root, key, "T", 1 + i % 20);
+    }
+    ez2_usersongs_set_root(root);
+    ez2_usersongs_set_index(index);
+    check(merged_level("song699", &n) == 1 + 699 % 20 && n == 700, "700 songs merge");
+    ez2_usersongs_set_root(root);           /* as a new start: nothing known but the file */
+    ez2_usersongs_scan();
+    check(merged_level("song123", &n) == 1 + 123 % 20 && n == 700, "and again from the index, on a thread");
+
+    /* edited in place, to the same length: only the file's own time tells */
+    song_put(root, "Song005", "Longer", 9);
+    check(merged_level("song005", 0) == 9, "a song.ini edited in place is seen");
+    ez2_usersongs_set_root(root);
+    check(merged_level("song005", 0) == 9, "...and the index was brought up to date");
+    song_put(root, "Song005", "Longer still", 7);
+    ez2_usersongs_scan();
+    merged_level("song005", 0);
+    ez2_usersongs_scan();
+    check(merged_level("song005", 0) == 7, "...by the threaded scan too, the next time at the latest");
+
+    song_put(root, "NewOne", "N", 11);
+    check(ez2_usersongs_dir("NewOne", out, sizeof out), "a new folder answers before any scan");
+    ez2_usersongs_scan();
+    check(merged_level("newone", &n) == 11 && n == 701, "a new folder is seen");
+    snprintf(path, sizeof path, "%s/NewOne/song.ini", root);
+    remove(path);
+    check(merged_level("newone", &n) == -1 && n == 700, "and one that lost its song.ini is gone");
+    check(!ez2_usersongs_dir("notthere", out, sizeof out), "a shipped song has no folder");
+
+    {   /* a damaged file is not believed */
+        FILE *f = fopen(index, "r+b");
+
+        check(f != 0, "the index was written");
+        if (f) {
+            fseek(f, 3000, SEEK_SET);
+            fputs("damaged", f);
+            fclose(f);
+        }
+        ez2_usersongs_set_root(root);
+        ez2_usersongs_scan();
+        check(merged_level("song010", &n) == 11 && n == 700, "a damaged index is read past");
+        put(index, "EZ2SONG1");
+        ez2_usersongs_set_root(root);
+        check(merged_level("song010", &n) == 11 && n == 700, "and a cut one");
+    }
+    ez2_usersongs_set_index(0);
+    ez2_usersongs_set_root(0);
+}
+
 int main(void)
 {
     char root[512], dir[600], path[700], out[2048];
@@ -173,6 +263,7 @@ int main(void)
           has_ci(out, "MySong") && strstr(out, "rank_StreetMix_mysong-hd.bin"),
           "the package keeps its own ranking file");
 
+    test_index(tmp ? tmp : "/tmp");
     printf("%s\n", fails ? "FAILED" : "PASSED");
     return fails ? 1 : 0;
 }

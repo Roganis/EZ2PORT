@@ -17,6 +17,8 @@
 
 #ifdef _WIN32
 #include <direct.h>            /* _mkdir, which takes no mode */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #define EZ2_MKDIR(p) _mkdir(p)
 #else
 #define EZ2_MKDIR(p) mkdir(p, 0777)
@@ -346,6 +348,63 @@ int ez2_vfs_makedirs(const char *file)
 }
 
 #include <sys/stat.h>
+
+void ez2_vfs_each_dir(const char *dir,
+                      int (*each)(const char *name, long long time, void *user),
+                      void *user)
+{
+    char full[2048];
+#ifdef _WIN32
+    WIN32_FIND_DATAA fd;
+    HANDLE h;
+
+    if (dir == 0 || (size_t)snprintf(full, sizeof full, "%s/*", dir) >= sizeof full)
+        return;
+    h = FindFirstFileA(full, &fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    do {
+        long long t = (long long)(((unsigned long long)fd.ftLastWriteTime.dwHighDateTime << 32) |
+                                  fd.ftLastWriteTime.dwLowDateTime);
+
+        if (fd.cFileName[0] == '.' || !(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            continue;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+            struct stat st;             /* a link: the folder's time, not its own */
+
+            if ((size_t)snprintf(full, sizeof full, "%s/%s", dir, fd.cFileName) >= sizeof full ||
+                stat(full, &st) != 0 || !S_ISDIR(st.st_mode))
+                continue;
+            t = (long long)st.st_mtime;
+        }
+        if (!each(fd.cFileName, t, user))
+            break;
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+#else
+    DIR *d = dir ? opendir(dir) : 0;
+    struct dirent *e;
+
+    if (d == 0)
+        return;
+    while ((e = readdir(d)) != 0) {
+        struct stat st;
+        long long t;
+
+        if (e->d_name[0] == '.' ||
+            (size_t)snprintf(full, sizeof full, "%s/%s", dir, e->d_name) >= sizeof full ||
+            stat(full, &st) != 0 || !S_ISDIR(st.st_mode))
+            continue;
+        t = (long long)st.st_mtime;
+#ifdef __linux__
+        t = t * 1000000000LL + st.st_mtim.tv_nsec;
+#endif
+        if (!each(e->d_name, t, user))
+            break;
+    }
+    closedir(d);
+#endif
+}
 
 int ez2_vfs_subdirs(const char *dir, char *out, size_t stride, int max)
 {

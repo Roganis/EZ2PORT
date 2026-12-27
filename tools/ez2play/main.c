@@ -852,6 +852,14 @@ int ez2play_main(int argc, char **argv)
             ez2_usersongs_set_importer(import_bmson);
             ez2_usersongs_set_progress(import_progress, 0);
         }
+        if (ez2_usersongs_root() && ez2_cfgdir()) {
+            char index[2048];
+
+            snprintf(index, sizeof index, "%s/songs.cache", ez2_cfgdir());
+            ez2_usersongs_set_index(index);
+        }
+        if (!import_arg)
+            ez2_usersongs_scan();       /* read while the rest starts up */
         if (import_arg) {
             char key[16];
             int n;
@@ -1628,6 +1636,7 @@ tables_done:
                 if (titled == 3 || titled == 4)
                     continue;
                 g_credit.total_play += 1;    /* g_totalPlay++ (runGame) */
+                ez2_usersongs_scan();        /* a song put in since the last */
                 /* THE FLOW FILE'S INSERTS (flow.c): a custom screen after
                  * the title / before the mode select, with the credit new. */
                 flow_new_credit();

@@ -4,6 +4,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE.
  */
 #include "songdb.h"
+#include "keymap.h"
 #include "util.h"
 #include "usersongs.h"
 #include "mode.h"
@@ -173,9 +174,24 @@ int ez2_songdb_category_view(const ez2_songdb *db, int cat,
 {
     int found = 0;
     int i, j;
+    ez2_keymap m;
 
     if (db == 0 || view == 0 || cat < 0 || cat >= EZ2_SONGDB_GROUPS)
         return 0;
+    /* The game walks its 436 songs for each key. Past a few thousand pairs
+     * (added songs) a look-up table is made for the call; same rows. */
+    if (db->groups[cat].count > 8 && db->count > 512 &&
+        ez2_keymap_init(&m, db->count)) {
+        for (j = 0; j < db->count; j++)
+            ez2_keymap_put(&m, db->entries[j].key, j);
+        for (i = 0; i < db->groups[cat].count && found < max; i++) {
+            j = ez2_keymap_get(&m, db->groups[cat].keys[i]);
+            if (j >= 0 && db->entries[j].steps[0].level > 0)
+                view[found++] = j;
+        }
+        ez2_keymap_free(&m);
+        return found;
+    }
     for (i = 0; i < db->groups[cat].count && found < max; i++) {
         for (j = 0; j < db->count; j++) {
             if (ez2_ci_equal(db->groups[cat].keys[i], db->entries[j].key)) {

@@ -66,6 +66,14 @@ int ez2_vfs_children_ext(const char *dir, const char *ext,
  * the user-songs root is walked with (usersongs.c). */
 int ez2_vfs_subdirs(const char *dir, char *out, size_t stride, int max);
 
+/* The same walk with no limit: `each` gets a subdirectory's name and a number
+ * that changes when an entry is made, renamed or deleted in it (its own time;
+ * comparable only with itself). It returns 0 to stop. On Windows both come
+ * with the listing, no question asked of each folder. */
+void ez2_vfs_each_dir(const char *dir,
+                      int (*each)(const char *name, long long time, void *user),
+                      void *user);
+
 /* `dir/a/b/...` resolved one component at a time, each ignoring case. Pass the
  * components as a null-terminated argument list. Returns 1 on success. */
 int ez2_vfs_path(char *out, size_t n, const char *dir, ...);

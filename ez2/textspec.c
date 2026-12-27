@@ -124,7 +124,7 @@ static void index_build(void)
 {
     int cap = 64, i;
 
-    while (cap < g_n * 2)
+    while (cap < g_n * 3)               /* a third over, to grow into */
         cap *= 2;
     if (cap != g_index_cap) {
         free(g_index);
@@ -169,6 +169,7 @@ static Entry *find_entry(const char *rel)
 static Entry *add_entry(const char *path)
 {
     Entry *e;
+    int indexed = g_index && g_index_n == g_n && g_index_of == g_entries;
 
     if (g_n == g_cap) {
         int nc = g_cap ? g_cap * 2 : 64;
@@ -177,10 +178,21 @@ static Entry *add_entry(const char *path)
         g_entries = ne; g_cap = nc;
     }
     e = &g_entries[g_n++];
-    g_index_n = -1;                     /* the index is rebuilt */
     memset(e, 0, sizeof *e);
     normalise(path, e->path, sizeof e->path);
     e->mask_of = -1;
+    /* Into the index as it stands while there is room: rebuilding it for each
+     * of five thousand added songs' titles took most of a second. */
+    if (indexed && g_n * 2 <= g_index_cap) {
+        unsigned j = key_hash(e->path) & (unsigned)(g_index_cap - 1);
+
+        while (g_index[j])
+            j = (j + 1) & (unsigned)(g_index_cap - 1);
+        g_index[j] = g_n;
+        g_index_n = g_n;
+        g_index_of = g_entries;
+    } else
+        g_index_n = -1;                 /* rebuilt at the next look-up */
     return e;
 }
 
@@ -816,7 +828,8 @@ int ez2_textspec_song(const char *key, const char *title, const char *under)
         r->rgb = i ? 0xc5c5c5 : 0xffffff;
         r->max_width = 236;
     }
-    index_build();                      /* a look-up changes nothing */
+    if (g_index_n != g_n || g_index_of != g_entries)
+        index_build();                  /* so that a look-up changes nothing */
     return 1;
 }
 

@@ -64,6 +64,14 @@ int ez2_usersongs_import_pending(void);
 /* The package folder for `key` (case-insensitive), 1 if it exists. */
 int ez2_usersongs_dir(const char *key, char *out, size_t n);
 
+/* LOOK AT THE FOLDER NOW, ON A THREAD, for the merge to come: asked while the
+ * title and the mode select show, so the song select need not wait. A merge
+ * nobody asked this for looks for itself. The look starts from `index` (a file
+ * in the settings folder; songindex.h), so a cold disk is not asked for every
+ * song.ini. Both from the main thread; the index is set before the first. */
+void ez2_usersongs_set_index(const char *path);
+void ez2_usersongs_scan(void);
+
 /* Append every package that offers charts for `mode_name` to `db`: one entry
  * per song (key, title as the name, the four tier levels) and its key into
  * the song.ini's category group (1..48; 48, the port's own CUSTOM category
