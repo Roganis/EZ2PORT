@@ -72,6 +72,11 @@ int ez2_usersongs_dir(const char *key, char *out, size_t n);
 void ez2_usersongs_set_index(const char *path);
 void ez2_usersongs_scan(void);
 
+/* For the log: how long the last look took until a merge could use it, and in
+ * all (0 while it goes on), and how many songs it had to read. Returns how many
+ * folders there are. */
+int  ez2_usersongs_scan_times(double *first_ms, double *all_ms, int *fresh);
+
 /* Append every package that offers charts for `mode_name` to `db`: one entry
  * per song (key, title as the name, the four tier levels) and its key into
  * the song.ini's category group (1..48; 48, the port's own CUSTOM category

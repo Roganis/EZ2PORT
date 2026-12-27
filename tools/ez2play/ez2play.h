@@ -1048,6 +1048,7 @@ void timefont_draw(int value);
 void cv2_timefont_draw(SelectState *st, int value);
 void timecount_play(const char *root);
 void timefont_free(void);
+extern double g_select_asked;
 int run_select(ez2_songdb *db, const ez2_songdb *full, const char *root, const char *mode_name, SelectState *st, ez2_song_chart *out, int frame_limit, const char *shot, int auto_pick, int stage, int rounds);
 /* screens.c: a manifest screen (ez2/screenspec.h) - screens/<file> beside the
  * executable, a theme's copy overlaying its art. Returns -1 when there is no

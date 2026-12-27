@@ -1553,6 +1553,7 @@ tables_done:
                  * `if (m_f18 == 1)` round (ez2acapp.cpp:163). */
                 if (!warned) {
                     warned = 1;
+                    ezLogf("load: started in %.0f ms\n", ezTimeMsF());
                     /* A THEME MAY SKIP A SCREEN (flow.c, MODDING.md 5.2 R1):
                      * here and at every skippable point below, the screen
                      * does not run and what it would decide comes from the
@@ -1678,9 +1679,17 @@ tables_done:
                     break;
                 }
 
+                g_select_asked = ezTimeMsF();
                 if (ez2_songdb_open_for_mode(root, smode, exe, &db) ==
                     EZ2_SONGDB_OK) {
+                    double first, all;
+                    int fresh, folders;
+
                     order_by_allsong(root, smode, exe, &db);
+                    folders = ez2_usersongs_scan_times(&first, &all, &fresh);
+                    ezLogf("load: %s, %d songs listed in %.0f ms; %d song folders looked at "
+                           "in %.0f ms (all %.0f), %d read\n", smode, db.count,
+                           ezTimeMsF() - g_select_asked, folders, first, all, fresh);
                     have_db = 1;
                 } else if (ez2_stageini_load(root, smode, exe, &courses) ==
                                EZ2_STAGEINI_OK && courses.count > 0) {

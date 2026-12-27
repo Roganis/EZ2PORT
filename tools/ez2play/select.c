@@ -4241,6 +4241,9 @@ static void select_scene_feed(menu_scene *m, SelectState *st, const ez2_songdb *
     }
 }
 
+/* When the song list was asked for, until its first picture has shown (the log). */
+double g_select_asked;
+
 int run_select(ez2_songdb *db, const ez2_songdb *full,
                       const char *root,
                       const char *mode_name, SelectState *st,
@@ -4927,6 +4930,11 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         if (frame_limit > 0 && frames == frame_limit - 1)
             take_shot(shot);
         ezPresent();
+        if (g_select_asked > 0.0) {
+            ezLogf("load: song select up %.0f ms after the mode was chosen\n",
+                   ezTimeMsF() - g_select_asked);
+            g_select_asked = 0.0;
+        }
         frames++;
 
         /* The song select's rule: limit 10 (songselectctor), the wheel's

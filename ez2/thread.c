@@ -80,8 +80,18 @@ int ez2_cpu_count(void)
     return si.dwNumberOfProcessors > 0 ? (int)si.dwNumberOfProcessors : 1;
 }
 
+double ez2_now_ms(void)
+{
+    LARGE_INTEGER f, t;
+
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&t);
+    return (double)t.QuadPart * 1e3 / (double)f.QuadPart;
+}
+
 #else
 #include <pthread.h>
+#include <time.h>
 #include <unistd.h>
 
 typedef struct { int (*fn)(void *); void *arg; int rc; } start_rec;
@@ -161,6 +171,14 @@ int ez2_cpu_count(void)
     long n = sysconf(_SC_NPROCESSORS_ONLN);
 
     return n > 0 ? (int)n : 1;
+}
+
+double ez2_now_ms(void)
+{
+    struct timespec t;
+
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6;
 }
 #endif
 

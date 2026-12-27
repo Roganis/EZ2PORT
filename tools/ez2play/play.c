@@ -2398,8 +2398,22 @@ static int rank_place(const PlayOpts *o, ez2_mode mode, ez2_tier tier, const cha
     return place;
 }
 
+/* The log's line for a song's loading: what came before its samples, and they. */
+static void load_say(const char *chart, double stage_at, double samples_at, int samples)
+{
+    const char *base = strrchr(chart, '/');
+
+    if (samples_at <= 0.0)
+        return;
+    base = base ? base + 1 : chart;
+    ezLogf("load: %.*s - chart and pictures %.0f ms, %d sounds in %.0f ms\n",
+           (int)strcspn(base, "."), base, samples_at - stage_at, samples, ezTimeMsF() - samples_at);
+}
+
 int play_chart(const PlayOpts *o, PlayResult *res)
 {
+    const double stage_at = ezTimeMsF();
+    double samples_at = 0.0;
     const char *exe = o->exe, *root = o->root, *chart_path = o->chart_path;
     const char *shot = o->shot, *player = o->player;
     const char *rank_key;
@@ -3964,6 +3978,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         }
         sample_total = index.count;
         warm_stop();                    /* these read what it had left */
+        samples_at = ezTimeMsF();
         samples_start(dir);
         ez2_ezi_free(&index);
     }
@@ -3996,8 +4011,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * count, or where a run counts its frames, all of them now. */
     if (!counting || fast || !warm_is_on())
         samples_in(-1.0, &sample_count);
-    if (!samples_left())
+    if (!samples_left()) {
         printf("  samples: %d of %d named by the .ezi\n", sample_count, sample_total);
+        load_say(chart_path, stage_at, samples_at, sample_count);
+    }
     ez2_kez_reset(&g_kez);
     moments_find(chart_path);
 
@@ -4242,11 +4259,14 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 const double hold = (ready_cue[0] - 1) * 1000.0 / 60.0;
 
                 samples_in(2.0, &sample_count);
-                if (!samples_left())
+                if (!samples_left()) {
                     printf("  samples: %d of %d named by the .ezi, the last %.1f s into READY\n",
                            sample_count, sample_total,
                            ((double)ezTimeMs() - ready_at) / 1000.0 + ready_held / 1000.0);
-                else if (ready_ms > hold) {
+                    load_say(chart_path, stage_at, samples_at, sample_count);
+                    if (ready_held > 0.0)
+                        ezLogf("load: READY waited %.0f ms for them\n", ready_held);
+                } else if (ready_ms > hold) {
                     ready_held += ready_ms - hold;
                     ready_at += ready_ms - hold;
                     ready_ms = hold;

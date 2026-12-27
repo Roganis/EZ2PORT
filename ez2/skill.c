@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../LICENSE. */
 #include "skill.h"
+#include "keymap.h"
 #include "savefile.h"
 #include "util.h"
 #include "vfs.h"
@@ -202,14 +203,48 @@ int ez2_skill_save(const char *path, const ez2_skill_book *b)
 
 /* ---- the sum --------------------------------------------------------------- */
 
-static int in_group(const ez2_songdb *db, int g, const char *key)
+/* The table by key, and its two groups the rank asks about: looked up, as a card
+ * with thousands of plays asked a list of thousands of songs for each. */
+typedef struct Table {
+    ez2_keymap song, hot, all;
+} Table;
+
+static int group_map(ez2_keymap *m, const ez2_song_group *g)
 {
     int i;
 
-    for (i = 0; i < db->groups[g].count; i++)
-        if (ez2_ci_equal(db->groups[g].keys[i], key))
-            return 1;
-    return 0;
+    if (!ez2_keymap_init(m, g->count))
+        return 0;
+    for (i = 0; i < g->count; i++)
+        if (ez2_keymap_put(m, g->keys[i], i) < 0)
+            return 0;
+    return 1;
+}
+
+static void table_free(Table *t)
+{
+    ez2_keymap_free(&t->song);
+    ez2_keymap_free(&t->hot);
+    ez2_keymap_free(&t->all);
+}
+
+static int table_make(Table *t, const ez2_songdb *db)
+{
+    int i, ok;
+
+    memset(t, 0, sizeof *t);
+    ok = ez2_keymap_init(&t->song, db->count) && group_map(&t->hot, &db->groups[EZ2_SONGDB_CAT_HOT]) &&
+         group_map(&t->all, &db->groups[EZ2_SONGDB_CAT_ALL]);
+    for (i = 0; ok && i < db->count; i++)
+        ok = ez2_keymap_put(&t->song, db->entries[i].key, i) >= 0;
+    if (!ok)
+        table_free(t);
+    return ok;
+}
+
+static int in(const ez2_keymap *m, const char *key)
+{
+    return ez2_keymap_get(m, key) >= 0;
 }
 
 static int better(const void *a, const void *b)
@@ -225,7 +260,7 @@ static int better(const void *a, const void *b)
 
 /* The best the game's own charts could give: what an added one could, does not
  * count, or adding songs would lower everybody. */
-static int most(const ez2_songdb *db)
+static int most(const ez2_songdb *db, const Table *tab)
 {
     int count[2][EZ2_SKILL_LEVEL_MAX + 1] = { { 0 } }, i, t, l, k, sum = 0;
 
@@ -236,8 +271,8 @@ static int most(const ez2_songdb *db)
         for (t = 0; t < EZ2_SONGDB_STEPS; t++)
             if (e->steps[t].level > top && e->steps[t].level <= EZ2_SKILL_LEVEL_MAX)
                 top = e->steps[t].level;
-        if (top && in_group(db, EZ2_SONGDB_CAT_ALL, e->key))
-            count[in_group(db, EZ2_SONGDB_CAT_HOT, e->key)][top]++;
+        if (top && in(&tab->all, e->key))
+            count[in(&tab->hot, e->key)][top]++;
     }
     for (k = 0; k < 2; k++) {
         int left = EZ2_SKILL_HALF;
@@ -255,33 +290,44 @@ static int most(const ez2_songdb *db)
 void ez2_skill_work_out(const ez2_skill_book *b, ez2_mode m, const ez2_songdb *db, ez2_skill_rank *r)
 {
     ez2_skill_row *all;
+    ez2_keymap seen;                    /* a song's row in `all` */
+    Table tab;
     int i, k, n = 0, kind[2] = { 0, 0 };
 
     memset(r, 0, sizeof *r);
-    r->max = most(db);
-    all = (ez2_skill_row *)calloc((size_t)b->n + 1, sizeof *all);
-    if (!all)
+    if (!table_make(&tab, db))
         return;
+    r->max = most(db, &tab);
+    all = (ez2_skill_row *)calloc((size_t)b->n + 1, sizeof *all);
+    if (!all || !ez2_keymap_init(&seen, b->n)) {
+        free(all);
+        table_free(&tab);
+        return;
+    }
     for (i = 0; i < b->n; i++) {
         const ez2_skill_play *p = &b->p[i];
-        const ez2_song_entry *e = p->mode == (int)m ? ez2_songdb_find(db, p->key) : 0;
+        const int at = p->mode == (int)m ? ez2_keymap_get(&tab.song, p->key) : -1;
+        const ez2_song_entry *e = at >= 0 ? &db->entries[at] : 0;
         int pts = e ? ez2_skill_points(e->steps[p->tier].level, p->ach) : 0;
 
         if (!pts)
             continue;
-        for (k = 0; k < n && !ez2_ci_equal(all[k].key, p->key); k++)
-            ;
-        if (k < n && all[k].pts >= pts)
+        k = ez2_keymap_get(&seen, p->key);
+        if (k >= 0 && all[k].pts >= pts)
             continue;
-        if (k == n)
-            n++;
-        snprintf(all[k].key, sizeof all[k].key, "%s", p->key);
+        if (k < 0) {
+            k = n++;
+            snprintf(all[k].key, sizeof all[k].key, "%s", p->key);
+            ez2_keymap_put(&seen, all[k].key, k);
+        }
         all[k].tier = p->tier;
         all[k].level = e->steps[p->tier].level;
         all[k].ach = p->ach;
         all[k].pts = pts;
-        all[k].hot = in_group(db, EZ2_SONGDB_CAT_HOT, p->key);
+        all[k].hot = in(&tab.hot, p->key);
     }
+    ez2_keymap_free(&seen);              /* the rows move now */
+    table_free(&tab);
     qsort(all, (size_t)n, sizeof *all, better);
     for (i = 0; i < n; i++)
         if (kind[all[i].hot]++ < EZ2_SKILL_HALF) {

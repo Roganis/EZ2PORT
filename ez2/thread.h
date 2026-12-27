@@ -43,6 +43,9 @@ enum { EZ2_READER_FILES, EZ2_READER_SONGS, EZ2_READER_TEXTURES, EZ2_READER_SAMPL
 void ez2_before_change_set(int who, void (*stop)(void));
 void ez2_before_change(void);
 
+/* Milliseconds on a clock that only goes forward, for timing a job. */
+double ez2_now_ms(void);
+
 /* How many hardware threads the machine has (1 when it cannot tell). */
 int  ez2_cpu_count(void);
 

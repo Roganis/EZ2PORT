@@ -234,8 +234,36 @@ static struct {
     int            running;      /* a thread to join */
     int            done;         /* ...which has ended */
     int            asked;        /* scanned since the last merge */
+    double         first_ms;     /* how long the last scan took to have a table, */
+    double         all_ms;       /* ...and to have asked every song */
+    int            fresh;        /* songs it read from the disk */
     char           index[2048];  /* the file, "" for none */
 } g_scan;
+
+/* Times for the log, by whichever thread looked. */
+static void scan_took(double first, double all, int fresh)
+{
+    ez2_mutex_lock(&g_scan.mu);
+    g_scan.first_ms = first;
+    g_scan.all_ms = all;
+    g_scan.fresh = fresh;
+    ez2_mutex_unlock(&g_scan.mu);
+}
+
+int ez2_usersongs_scan_times(double *first_ms, double *all_ms, int *fresh)
+{
+    int n;
+
+    if (!g_scan.up)
+        return 0;
+    ez2_mutex_lock(&g_scan.mu);
+    *first_ms = g_scan.first_ms;
+    *all_ms = g_scan.all_ms;
+    *fresh = g_scan.fresh;
+    n = g_scan.now ? g_scan.now->n : 0;
+    ez2_mutex_unlock(&g_scan.mu);
+    return n;
+}
 
 static void scan_publish(ez2_songtable *t)
 {
@@ -259,6 +287,8 @@ static ez2_songtable *scan_base(int *mine)
  * rest; then every song.ini asked, and the file written if anything moved. */
 static int scan_thread(void *arg)
 {
+    const double t0 = ez2_now_ms();
+    double first;
     int mine, a = 0, b = 0;
     ez2_songtable *base = scan_base(&mine), *t;
 
@@ -271,8 +301,11 @@ static int scan_thread(void *arg)
 
         /* A merge may take it from here on. It is freed only once a later
          * table takes its place, and that is the one made below. */
+        first = ez2_now_ms() - t0;
+        scan_took(first, 0.0, a);
         scan_publish(t);
         full = ez2_songtable_scan(g_root, t, 1, parse_song_ini, &b);
+        scan_took(first, ez2_now_ms() - t0, a + b);
         if (full) {
             scan_publish(full);
             if (g_scan.index[0] && (a || b || (mine && !base)))
@@ -333,13 +366,16 @@ void ez2_usersongs_scan(void)
 /* Look now, on this thread: every folder and every song.ini. */
 static void scan_here(void)
 {
+    double t0;
     int mine, fresh = 0;
     ez2_songtable *base, *t;
 
     scan_join();
     scan_take();
+    t0 = ez2_now_ms();
     base = scan_base(&mine);
     t = ez2_songtable_scan(g_root, base, 1, parse_song_ini, &fresh);
+    scan_took(ez2_now_ms() - t0, ez2_now_ms() - t0, fresh);
     if (mine)
         ez2_songtable_free(base);
     if (!t)
