@@ -112,6 +112,27 @@ int  ez2_kez_release_cuts(int tail_grade);
  * many. */
 int  ez2_kez_walk_end(const ez2_kez *k, int *out, int max);
 
+/* ---- one file on two keys at once (a BMS song) ------------------------------
+ *
+ * NOT THE GAME'S. A BMS player gives a sound file ONE voice, so a converter
+ * that thickens a chord by putting the same file on a second key costs
+ * nothing there; here each lane has a voice of its own and the two add up,
+ * +6 dB on that hit alone. A "moment" is the notes of one player that carry
+ * one sample on one tick: the first of its lanes to sound speaks for all. */
+#define EZ2_KEZ_MOMENT_MS 150.0
+
+typedef struct ez2_kez_moment {
+    int    lane;      /* the lane that sounded it, EZ2_KEZ_NONE until one did */
+    double ms;        /* and when */
+} ez2_kez_moment;
+
+void ez2_kez_moment_reset(ez2_kez_moment *m);
+
+/* `lane` is about to sound this moment at `now_ms`: 1 when it should, 0 when
+ * another of its lanes did within EZ2_KEZ_MOMENT_MS. The lane that sounded
+ * may always sound it again - a press never goes unanswered twice. */
+int  ez2_kez_moment_sounds(ez2_kez_moment *m, int lane, double now_ms);
+
 #ifdef __cplusplus
 }
 #endif

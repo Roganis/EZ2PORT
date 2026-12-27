@@ -40,6 +40,8 @@ typedef struct {
     /* SlotState.rate: 1.0 from the stage setup, 1.00..1.99 under 5D
      * (randomizeHits @0x422a60). It scales this note's distance. */
     float    rate;
+    int      moment;             /* g_moments: a BMS song's notes that are one
+                                  * sound on two keys, -1 for the rest */
 } PlayNote;
 
 typedef struct {
@@ -383,6 +385,22 @@ static void kez_sound(int entry, int pan_pos, unsigned id, int vol, int pan,
     ezSoundTrigger(v, pl.level, pl.pan, 0);
 }
 
+static int lane_pan_pos(int lane);
+
+/* A PLAYED NOTE SOUNDS, at `now_ms`: on its lane's own entry - unless it is
+ * one of a BMS song's twins and the other key has just spoken for both. */
+static ez2_kez_moment g_moments[MAX_NOTES / 2];
+static int            g_moment_count;
+
+static void note_sound(const PlayNote *p, double now_ms)
+{
+    if (p->moment >= 0 &&
+        !ez2_kez_moment_sounds(&g_moments[p->moment], p->lane, now_ms))
+        return;
+    kez_sound(p->lane, lane_pan_pos(p->lane), p->key_index, p->velocity,
+              p->pan, p->kind);
+}
+
 static int cmp_vol(const void *a, const void *b)
 {
     double x = ((const VolEvent *)a)->time_ms, y = ((const VolEvent *)b)->time_ms;
@@ -426,6 +444,46 @@ static ez2_skin *g_skin;
  * `g_scroll`, so one-player runs and matched duo runs are unchanged. */
 static ez2_scroll    g_scroll[EZ2_PLAYERS];
 static unsigned char g_lane_player[EZ2_MAX_LANES];
+
+/* Find the twins: one player's notes with one sample on one tick, in a song
+ * that came from BMS (ez2/kezvoice.h says why only those). `g_notes` is
+ * sorted by time, so a tick's notes are neighbours. */
+static void moments_find(const char *chart_path)
+{
+    char key[EZ2_LOUD_KEY], song[EZ2_LOUD_KEY];
+    int i, j;
+
+    g_moment_count = 0;
+    if (!ez2_loud_chart_key(chart_path, key, sizeof key, song, sizeof song) ||
+        !ez2_usersongs_is_bms(song))
+        return;
+    for (i = 0; i < g_note_count; i++) {
+        PlayNote *p = &g_notes[i];
+
+        if (p->lane < 0 || p->lane >= EZ2_MAX_LANES)
+            continue;
+        for (j = i + 1; p->moment < 0 && j < g_note_count &&
+                        g_notes[j].time_ms <= p->time_ms; j++) {
+            PlayNote *q = &g_notes[j];
+            int k;
+
+            if (q->tick != p->tick || q->key_index != p->key_index ||
+                q->lane == p->lane || q->lane < 0 || q->lane >= EZ2_MAX_LANES ||
+                g_lane_player[q->lane] != g_lane_player[p->lane])
+                continue;
+            ez2_kez_moment_reset(&g_moments[g_moment_count]);
+            p->moment = g_moment_count++;
+            for (k = j; k < g_note_count && g_notes[k].time_ms <= p->time_ms; k++)
+                if (g_notes[k].tick == p->tick &&
+                    g_notes[k].key_index == p->key_index &&
+                    g_notes[k].lane >= 0 && g_notes[k].lane < EZ2_MAX_LANES &&
+                    g_lane_player[g_notes[k].lane] == g_lane_player[p->lane])
+                    g_notes[k].moment = p->moment;
+        }
+    }
+    if (g_moment_count)
+        printf("  one sound on two keys: %d times, heard once\n", g_moment_count);
+}
 static int           g_scroll_split;
 
 /* ---- TWO FIELDS -----------------------------------------------------------
@@ -1633,6 +1691,7 @@ static void play_note_make(PlayNote *p, const ez2_note *e, int lane, int track,
 
     p->time_ms   = when;
     p->rate      = 1.0f;
+    p->moment    = -1;
     p->lane      = lane;
     p->track     = track;
     p->key_index = e->key_index;
@@ -3940,6 +3999,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     if (!samples_left())
         printf("  samples: %d of %d named by the .ezi\n", sample_count, sample_total);
     ez2_kez_reset(&g_kez);
+    moments_find(chart_path);
 
     /* A carried gauge is never zero (a dead stage is game over), so zero -
      * a caller that filled PlayOpts with memset - means full too. */
@@ -4804,9 +4864,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 int k = keysound_pick(lane, ks_press);
 
                 if (k >= 0 && lane < EZ2_MAX_LANES)
-                    kez_sound(lane, lane_pan_pos(lane), g_notes[k].key_index,
-                              g_notes[k].velocity, g_notes[k].pan,
-                              g_notes[k].kind);
+                    note_sound(&g_notes[k], ks_press);
             }
 
             /* The nearest unjudged note in this lane. */
@@ -5049,8 +5107,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     flare[p->lane] = j;
                     flares++;
                 }
-                kez_sound(p->lane, lane_pan_pos(p->lane), p->key_index,
-                          p->velocity, p->pan, p->kind);
+                note_sound(p, now);
                 ez2_skin_on_assist(skin_for_lane(p->lane), track_for_lane(p->lane));
                 continue;
             }
@@ -5103,8 +5160,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                  * this is the catch case only. */
                 if (catch_mode && !auto_play && p->lane < EZ2_MAX_LANES &&
                     p->key_index < EZ2_EZI_SLOTS) {
-                    kez_sound(p->lane, lane_pan_pos(p->lane), p->key_index,
-                              p->velocity, p->pan, p->kind);
+                    note_sound(p, now);
                 }
                 /* Kinds 7..12 commit nothing in the keys modes, autoplay
                  * included - it presses through the same judge. */
@@ -5127,8 +5183,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     ez2_skin_set_long_held(skin_for_lane(p->lane),
                                            track_for_lane(p->lane), 1);
                     if (auto_play)
-                        kez_sound(p->lane, lane_pan_pos(p->lane), p->key_index,
-                                  p->velocity, p->pan, p->kind);
+                        note_sound(p, now);
                     continue;
                 }
                 if (p->hold_ticks && p->lane < EZ2_MAX_LANES) {
@@ -5186,8 +5241,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
              * so a missed note must not silence the song" - which is true
              * of the auto lanes, and they are handled above. */
             if (auto_play && p->lane < EZ2_MAX_LANES)
-                kez_sound(p->lane, lane_pan_pos(p->lane), p->key_index,
-                          p->velocity, p->pan, p->kind);
+                note_sound(p, now);
         }
 
         /* The flare goes out at the tail, held or not (the expiry scan). */

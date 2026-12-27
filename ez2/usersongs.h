@@ -83,6 +83,9 @@ void ez2_usersongs_titles(void);
  * asset exists. */
 int ez2_usersongs_asset(const char *key, const char *kind, char *out, size_t n);
 
+/* 1 when `key` is a package made from a BMS song (its [Song] Converter). */
+int ez2_usersongs_is_bms(const char *key);
+
 /* The package's movie and its start offset in ms; 1 if there is one. */
 int ez2_usersongs_bga(const char *key, char *out, size_t n, int *start_ms);
 

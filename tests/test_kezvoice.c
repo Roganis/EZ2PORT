@@ -158,6 +158,22 @@ static void test_walk_end(void)
           "and a buffer an entry let go of is not among them - it rings on");
 }
 
+/* One file on two keys of one chord, in a BMS song: heard once. */
+static void test_moment(void)
+{
+    ez2_kez_moment m;
+
+    ez2_kez_moment_reset(&m);
+    check(ez2_kez_moment_sounds(&m, 2, 0.0),
+          "the first key of the pair sounds, at time 0 too");
+    check(!ez2_kez_moment_sounds(&m, 4, 0.0), "the second, with it, does not");
+    check(!ez2_kez_moment_sounds(&m, 4, 30.0), "nor a hand's spread later");
+    check(ez2_kez_moment_sounds(&m, 2, 60.0),
+          "the key that sounded, pressed again, sounds again");
+    check(ez2_kez_moment_sounds(&m, 4, 60.0 + EZ2_KEZ_MOMENT_MS),
+          "and long after, the other one does");
+}
+
 int main(void)
 {
     test_reset();
@@ -166,6 +182,7 @@ int main(void)
     test_level();
     test_release();
     test_walk_end();
+    test_moment();
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

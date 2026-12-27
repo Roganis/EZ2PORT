@@ -135,3 +135,21 @@ int ez2_kez_walk_end(const ez2_kez *k, int *out, int max)
     }
     return n;
 }
+
+void ez2_kez_moment_reset(ez2_kez_moment *m)
+{
+    m->lane = EZ2_KEZ_NONE;
+    m->ms   = 0.0;
+}
+
+int ez2_kez_moment_sounds(ez2_kez_moment *m, int lane, double now_ms)
+{
+    double since = now_ms - m->ms;
+
+    if (m->lane != EZ2_KEZ_NONE && m->lane != lane &&
+        since < EZ2_KEZ_MOMENT_MS && since > -EZ2_KEZ_MOMENT_MS)
+        return 0;
+    m->lane = lane;
+    m->ms   = now_ms;
+    return 1;
+}

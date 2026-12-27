@@ -539,6 +539,15 @@ int ez2_usersongs_bga(const char *key, char *out, size_t n, int *start_ms)
     return ez2_vfs_child(dir, si.bga, out, n);
 }
 
+int ez2_usersongs_is_bms(const char *key)
+{
+    char dir[2048];
+    SongIni si;
+
+    return ez2_usersongs_dir(key, dir, sizeof dir) && read_song_ini(dir, &si) &&
+           si.bms;
+}
+
 int ez2_usersongs_bga_pictures(const char *key, char *out, size_t n)
 {
     char dir[2048];
