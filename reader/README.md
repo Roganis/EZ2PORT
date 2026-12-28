@@ -13,6 +13,28 @@ This program has nothing of the original game in it: its pictures are drawn by `
 | 6 wires, a USB cable | the cable must carry data, not only power |
 | NFC cards | any the PN532 can read: MIFARE, NTAG, most transport cards. Nothing is written to them |
 
+## The case
+
+A sloped box, 67 x 128 x 104 mm, to print yourself. The files are in [case](case), in millimetres and already the right way round for printing. None needs supports.
+
+| File | Print | What it is |
+|---|---|---|
+| `wedge_body.stl` | 1 | the box, open on its slope |
+| `wedge_panel.stl` | 1 | the front, with the screen's window and the place to tap. Its outside lies on the bed |
+| `pcb_clip_extra_loose.stl` | 2 | holds the screen board, two of its holes each |
+
+You also need four countersunk M3 x 10 screws for the front. They cut their own thread in the plastic.
+
+1. Do the wiring and put the program on the board first: it is easier to reach.
+2. Lay the screen board in the front, its USB socket towards the end that will be the top. Push a clip through the holes at each end. Four M3 screws do the same if a clip does not hold.
+3. Press the PN532 into its frame until the four hooks hold it, its antenna towards the front.
+4. Pass the USB cable through the slot at the top of the back, and plug it in.
+5. Screw the front on.
+
+The base has four holes for 4 mm wood screws, to fix it to a cabinet: use them before you close it. The grille has room behind it for a 30 x 20 x 5 mm speaker, which this program does not use.
+
+The board sits upside down in this case, and the program is made for that. In another case, see `LCD_FLIP` below.
+
 ## Wiring
 
 Set the PN532's switches to **SPI**, then:
@@ -55,7 +77,7 @@ A reader keeps 64 players in its own memory, with a hash of each PIN. **It is a 
 |---|---|
 | CARD READER NOT FOUND | the PN532 does not answer: check its switches, the wires and 3V3 |
 | TOUCH NOT WORKING | the touch panel does not answer; it is tried again by itself |
-| upside down | set `LCD_FLIP` to `false` in `main/display_config.h` and build it |
+| everything upside down, in a case of your own | set `LCD_FLIP` to `false` in `main/display_config.h` and build it |
 
 ## Building it
 
