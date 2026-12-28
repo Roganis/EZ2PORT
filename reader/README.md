@@ -33,6 +33,8 @@ You also need four countersunk M3 x 10 screws for the front. They cut their own 
 
 The base has four holes for 4 mm wood screws, to fix it to a cabinet: use them before you close it. The grille has room behind it for a 30 x 20 x 5 mm speaker, which this program does not use.
 
+To change the case, for another slope, speaker or board, edit the sizes at the top of `case/nfc_reader_wedge.py` and run it: `pip install cadquery`, then `python3 nfc_reader_wedge.py`. It writes the box and the front to a folder named `out`. The clip is not in it.
+
 The board sits upside down in this case, and the program is made for that. In another case, see `LCD_FLIP` below.
 
 ## Wiring
