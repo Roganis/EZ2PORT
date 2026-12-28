@@ -1,0 +1,7 @@
+build/
+managed_components/
+sdkconfig
+sdkconfig.old
+# The pictures, and the program ready to flash: ours, unlike other .bin files
+!main/assets.bin
+!prebuilt/*.bin

@@ -35,6 +35,10 @@ The [wiki](https://github.com/Roganis/EZ2PORT/wiki) has the rest:
 - [Building from source](https://github.com/Roganis/EZ2PORT/wiki/Building)
 - [Technical notes](https://github.com/Roganis/EZ2PORT/wiki/Technical-Notes)
 
+## Card readers
+
+The port can keep a player's name, speed, options and rank on an NFC card. [reader](reader) has the program for a reader you can build yourself, and how to put it together.
+
 ## Licence
 
 [GPL-3.0-or-later](LICENSE). [ATTRIBUTION.md](ATTRIBUTION.md) lists the work of others it uses, 2EZConfig V2 first among them.

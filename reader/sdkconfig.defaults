@@ -1,0 +1,46 @@
+# Target
+CONFIG_IDF_TARGET="esp32s3"
+
+# Board: ESP32-S3 N16R8 — 16 MB flash, 8 MB octal PSRAM.
+# Confirmed from the chip itself:
+#   esptool flash_id -> "Embedded PSRAM 8MB (AP_3v3)", "Detected flash size: 16MB"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+
+# Console goes to UART0 and, in parallel, the built-in USB-Serial-JTAG.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
+
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
+
+# Software rendering wants the clock and the optimiser
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_FREERTOS_HZ=1000
+
+# Code, letters and pictures all start out in flash: the largest caches, and the program copied to the (much faster) PSRAM at start.
+CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+CONFIG_ESP32S3_DATA_CACHE_64KB=y
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+
+# Build hygiene
+CONFIG_COMPILER_WARN_WRITE_STRINGS=y
+
+# Core 0 is the screen's alone, and may have no idle moment for seconds.
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=n
+
+# No folder names of the computer that built it
+CONFIG_APP_REPRODUCIBLE_BUILD=y

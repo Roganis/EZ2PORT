@@ -1,0 +1,4 @@
+dependencies:
+  idf: ">=5.1"
+  # FT6336G touch (FT5x06-family driver). The panel is driven by lcd.cpp itself.
+  espressif/esp_lcd_touch_ft5x06: "^1.0.7"
