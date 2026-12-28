@@ -119,7 +119,7 @@ int ez2_usersongs_bga_scene(const char *key, char *out, size_t n);
 
 /* THE SCENE CHANGES DURING THE SONG, and this is the schedule. A beatmania III
  * song's table entry names measures at which the background is replaced
- * (../BM3-BGA.md 8.3); `bm3install.py` resolves each one to a scene and writes
+ * (../BM3-BGA.md 8.3); a converter resolves each one to a scene and writes
  * them as `[Bga] Scenes = <when>:<path> ...`.
  *
  * `<when>` IS EITHER A TIME OR A MEASURE, and the trailing `s` says which:

@@ -791,31 +791,7 @@ if(SDL3_FOUND)
     # rendering something else
     PASS_REGULAR_EXPRESSION "beatmania III scene")
 
-  # EVERY SCENE ON THE DISC, CHECKED AGAINST THE FORMAT, without a window and
-  # without the renderer: tools/bm3audit.py walks every thread of every scene
-  # with the real instruction lengths and reads every keyframe track, and both
-  # have to come out at 100%. It is a second reading of BM3-BGA.md rather than
-  # a second call into ez2/bm3.c, so a disagreement is a finding either way.
-  #
-  # `--selftest` is what makes the number worth printing: it re-runs the sweep
-  # with each decode fault this port actually shipped put back - the opcode
-  # table five slots out, the keyframe pool read from section[2] - and fails
-  # unless the rate collapses. A check that cannot fail is not a check.
-  #
-  # Point BM3_LIBRARY at the extracted disc to run it.
-  if(DEFINED ENV{BM3_LIBRARY})
-    find_package(Python3 COMPONENTS Interpreter)
-  endif()
-  if(DEFINED ENV{BM3_LIBRARY} AND Python3_Interpreter_FOUND)
-    add_test(NAME bm3_audit
-             COMMAND ${Python3_EXECUTABLE}
-                     ${CMAKE_CURRENT_SOURCE_DIR}/tools/bm3audit.py
-                     $ENV{BM3_LIBRARY})
-    add_test(NAME bm3_audit_selftest
-             COMMAND ${Python3_EXECUTABLE}
-                     ${CMAKE_CURRENT_SOURCE_DIR}/tools/bm3audit.py
-                     $ENV{BM3_LIBRARY} --selftest)
-  endif()
+  include(tools/bm3tests.cmake OPTIONAL)
 
   # THE BACKGROUND HAS TO CHANGE DURING THE SONG. A beatmania III song names
   # measures at which the scene is replaced rather than one scene throughout

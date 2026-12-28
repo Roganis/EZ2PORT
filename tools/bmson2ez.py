@@ -434,7 +434,7 @@ def bar_line_seconds(d):
 
     ONE ENTRY PER LINE THE CHART LISTS, AND NOTHING ADDED. A beatmania III
     measure event IS one of these lines, and the background schedule counts
-    events (bm3install.fire_times), so a bar line invented at 0 when the chart
+    events, so a bar line invented at 0 when the chart
     has none there shifts every change by one. Entry i is the (i+1)-th event.
 
     Falls back to a uniform 4/4 bar at the initial BPM when a chart carries no

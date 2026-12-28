@@ -839,8 +839,8 @@ static void bga_out_frame(ez2_bga *bga, double at)
         g_bga_w = (g_bga_full ? cw : cw / 2) & ~1;
         g_bga_h = (g_bga_full ? ch : ch / 2) & ~1;
         /* --bga-encode replaces the preview's encoder with the caller's own
-         * arguments (a whole-song render for publishing wants it lossless,
-         * tools/bm3videos.py), placed after the frames' input so it may add
+         * arguments (a whole-song render for publishing wants it lossless),
+         * placed after the frames' input so it may add
          * inputs of its own. */
         snprintf(cmd, sizeof cmd,
                  "\"%s\" -loglevel error -y -f rawvideo -pix_fmt rgb24 -s %dx%d -r %d -i - "

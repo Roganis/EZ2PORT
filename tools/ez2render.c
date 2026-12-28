@@ -15,8 +15,8 @@
  *   --comp PRESET then the mixer's compressor, light | firm (ez2/mbcomp.h)
  *   --ring        every sample plays to its own end: no stop at the chart's
  *                 last record (m40fd20), and the WAV runs until the last one
- *                 has finished - a song's BGM tail for a video
- *                 (tools/bm3videos.py), not what the cabinet plays
+ *                 has finished - a song's BGM tail for a
+ *                 video, not what the cabinet plays
  *
  * Both apply to a WAV too, so a preset can be heard against `off`.
  *

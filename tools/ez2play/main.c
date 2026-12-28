@@ -1044,7 +1044,7 @@ tables_done:
               "                preview of a recorded play's own video\n"
               "  --bga-full    ...at the canvas's own size instead of half\n"
               "  --bga-encode ARGS  ...with these ffmpeg arguments after the input\n"
-              "                instead of the preview's x264 (tools/bm3videos.py)\n"
+              "                instead of the preview's x264\n"
               "  --speed N     the dial: a percent (50..999) or a multiplier under 50\n"
               "  --p2-speed N / --p2-note-style N / --p2-order OPT / "
               "--p2-black /\n"
