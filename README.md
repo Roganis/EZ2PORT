@@ -26,10 +26,14 @@ Player 1 has `Z S X D C` for the keys, left Shift and Ctrl for the turntable, Sp
 The [wiki](https://github.com/Roganis/EZ2PORT/wiki) has the rest:
 
 - [Installing and playing](https://github.com/Roganis/EZ2PORT/wiki/Installing-and-Playing)
+- [Modes and controls](https://github.com/Roganis/EZ2PORT/wiki/Modes-and-Controls)
+- [Settings](https://github.com/Roganis/EZ2PORT/wiki/Settings)
 - [Custom songs](https://github.com/Roganis/EZ2PORT/wiki/Custom-Songs)
+- [Arcade cabinet](https://github.com/Roganis/EZ2PORT/wiki/Arcade-Cabinet)
 - [Controllers and lights](https://github.com/Roganis/EZ2PORT/wiki/Controllers-and-Lights)
+- [Troubleshooting](https://github.com/Roganis/EZ2PORT/wiki/Troubleshooting)
 - [Building from source](https://github.com/Roganis/EZ2PORT/wiki/Building)
-- [Technical notes](https://github.com/Roganis/EZ2PORT/wiki/Technical-Notes), where you will find the `.md` files the code's comments name
+- [Technical notes](https://github.com/Roganis/EZ2PORT/wiki/Technical-Notes)
 
 ## Licence
 
