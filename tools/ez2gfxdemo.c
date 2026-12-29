@@ -197,13 +197,76 @@ static int uvclamp_check(const char *shot)
     return 0;
 }
 
+/* EVERY RECIPE UNDER EVERY KIND OF BLEND, on two textures with soft alpha, a
+ * coloured half-transparent vertex, forwards and then backwards (the stage
+ * state is persistent, so a recipe reads what the ones before it left), and a
+ * see-through copy laid back over a part of it. Nothing in it moves:
+ * tests/gl21_same.py draws it on OpenGL 3.3 and on 2.1 and wants one picture. */
+static int recipes_shot(const char *shot)
+{
+    static const int blend[6][2] = {
+        { 5, 6 }, { 5, 2 }, { 2, 1 }, { 2, 2 }, { 9, 6 }, { 1, 3 }
+    };
+    unsigned char px[2][32 * 32 * 4];
+    EzTexture *tex[2];
+    int x, y, k, pass, ok;
+
+    for (k = 0; k < 2; k++) {
+        for (y = 0; y < 32; y++)
+            for (x = 0; x < 32; x++) {
+                unsigned char *p = px[k] + (y * 32 + x) * 4;
+
+                p[0] = (unsigned char)(k ? 255 - x * 8 : x * 8);
+                p[1] = (unsigned char)(k ? 40 + y * 4 : y * 8);
+                p[2] = (unsigned char)(((x ^ y) & 4) ? 220 : 30);
+                p[3] = (unsigned char)(k ? 255 - y * 7 : x < 4 ? 0 : x * 8 + 7);
+            }
+        tex[k] = ezTextureFromPixels(px[k], 32, 32);
+        if (!tex[k])
+            return 1;
+    }
+    ezBeginFrame();
+    ezSetCombiner(0);
+    ezBindTexture(0, 0);
+    ezBindTexture(1, 0);
+    ezSetBlend(5, 6);
+    for (k = 0; k < 8; k++)
+        ezDrawRect(k * 80.0f, 0.0f, k * 80.0f + 80.0f, 480.0f,
+                   0xff000000u | (unsigned)(k * 0x1c1008 + 0x203040));
+    for (pass = 0; pass < 2; pass++)
+        for (k = 0; k < 16 * 6; k++) {
+            const int i = pass ? 95 - k : k;
+
+            ezSetCombiner(i % 16);
+            ezSetBlend(blend[i / 16][0], blend[i / 16][1]);
+            ezBindTexture(0, tex[0]);
+            ezBindTexture(1, tex[1]);
+            ezDrawTex(tex[0], (float)(i % 16) * 40.0f + 3.0f,
+                      (float)(pass * 240 + i / 16 * 40) + 3.0f, 34.0f, 34.0f, 0xa0c0ff60);
+        }
+    ezSetCombiner(0);
+    ezBindTexture(0, 0);
+    ezBindTexture(1, 0);
+    ezSetBlend(5, 6);
+    if (ezSeeThroughBegin()) {
+        ezDrawRect(100.0f, 100.0f, 540.0f, 380.0f, 0xff40a0e0);
+        ezSeeThroughEnd(0.6f);
+    }
+    ezEndFrame();
+    ok = ezScreenShot(shot);
+    ezTextureFree(tex[0]);
+    ezTextureFree(tex[1]);
+    printf("recipes: %s\n", ok ? "written" : "FAIL");
+    return !ok;
+}
+
 int main(int argc, char **argv)
 {
     const char *root = 0;
     const char *shot = 0;
     int frames = -1;
     EzTexture *tex = 0;
-    int i, n = 0, uvclamp = 0;
+    int i, n = 0, uvclamp = 0, recipes = 0;
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc)
@@ -212,6 +275,8 @@ int main(int argc, char **argv)
             shot = argv[++i];
         else if (strcmp(argv[i], "--uvclamp") == 0)
             uvclamp = 1;
+        else if (strcmp(argv[i], "--recipes") == 0)
+            recipes = 1;
         else
             root = argv[i];
     }
@@ -235,6 +300,11 @@ int main(int argc, char **argv)
         return getenv("EZ2_SKIP_IF_ABSENT") ? 77 : 1;
     }
 
+    if (recipes) {
+        int rc = recipes_shot(shot ? shot : "recipes.bmp");
+        ezPlatformShutdown();
+        return rc;
+    }
     if (uvclamp) {
         int rc = uvclamp_check(shot ? shot : "uvclamp.bmp");
         ezPlatformShutdown();

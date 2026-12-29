@@ -27,7 +27,8 @@
  * because D3D's stage state is persistent and the recipes rely on that. The
  * state block those writes accumulate into is handed to one shader as
  * uniforms. Sixteen shader variants would have been sixteen chances to
- * transcribe a recipe wrong; this way the data is the data.
+ * transcribe a recipe wrong; this way the data is the data. (On OpenGL 2.1,
+ * gl21.c writes a program from the same state block instead.)
  * ---------------------------------------------------------------------------
  */
 #include "../platform.h"
@@ -37,6 +38,7 @@
 #include "../common/ezlate.h"
 #include "combiner.h"
 #include "glfuncs.h"
+#include "gl21.h"
 
 #include "../../ez2/abm.h"
 #ifdef EZ2_HAVE_VIDEO
@@ -89,6 +91,8 @@ static SDL_Window   *g_window;
 static SDL_GLContext g_ctx;
 static GLuint        g_prog, g_vao, g_vbo, g_white;
 static StageState    g_stage_state[MAX_STAGES];
+static int           g_gl21;       /* no 3.3 here: gl21.c's programs draw */
+static float         g_screen_w, g_screen_h, g_ysign = 1.0f;
 static EzTexture    *g_stage_tex[MAX_STAGES];
 static int           g_flipY;
 static int           g_src_blend = 5, g_dst_blend = 6;   /* SRCALPHA/INVSRCALPHA */
@@ -238,6 +242,27 @@ static const char *kFragmentSrc =
 "    FragColor = current;\n"
 "}\n";
 
+/* The canvas's size and which way up it is drawn, into the program - or kept
+ * for whichever program the next draw takes (gl21_draw_state). */
+static void set_screen(float w, float h)
+{
+    g_screen_w = w;
+    g_screen_h = h;
+    if (!g_gl21) {
+        glUseProgram(g_prog);
+        glUniform2f(u_screen, w, h);
+    }
+}
+
+static void set_ysign(float s)
+{
+    g_ysign = s;
+    if (!g_gl21) {
+        glUseProgram(g_prog);
+        glUniform1f(u_ysign, s);
+    }
+}
+
 static GLuint compile(GLenum kind, const char *src, const char *what)
 {
     GLuint s = glCreateShader(kind);
@@ -255,6 +280,15 @@ static GLuint compile(GLenum kind, const char *src, const char *what)
         return 0;
     }
     return s;
+}
+
+static void clamp_none(void)            /* no clamp until a draw asks for one */
+{
+    int i, j;
+
+    for (i = 0; i < 2; i++)
+        for (j = 0; j < 4; j++)
+            g_clamp[i][j] = (j < 2) ? -1.0e9f : 1.0e9f;
 }
 
 static int build_program(void)
@@ -283,7 +317,6 @@ static int build_program(void)
     glUseProgram(g_prog);
     u_screen     = glGetUniformLocation(g_prog, "uScreen");
     u_ysign      = glGetUniformLocation(g_prog, "uYSign");
-    glUniform1f(u_ysign, 1.0f);
     u_colorop    = glGetUniformLocation(g_prog, "uColorOp");
     u_colorarg1  = glGetUniformLocation(g_prog, "uColorArg1");
     u_colorarg2  = glGetUniformLocation(g_prog, "uColorArg2");
@@ -297,14 +330,10 @@ static int build_program(void)
     u_tex1       = glGetUniformLocation(g_prog, "uTex1");
     glUniform1i(u_tex0, 0);
     glUniform1i(u_tex1, 1);
-    {   /* no clamp until a draw asks for one */
-        int i, j;
-        for (i = 0; i < 2; i++)
-            for (j = 0; j < 4; j++)
-                g_clamp[i][j] = (j < 2) ? -1.0e9f : 1.0e9f;
-        glUniform4fv(u_clamp, 2, &g_clamp[0][0]);
-    }
-    glUniform2f(u_screen, (GLfloat)ez_canvas_w(), (GLfloat)ez_canvas_h());
+    clamp_none();
+    glUniform4fv(u_clamp, 2, &g_clamp[0][0]);
+    set_ysign(1.0f);
+    set_screen((float)ez_canvas_w(), (float)ez_canvas_h());
     return 1;
 }
 
@@ -332,6 +361,9 @@ static void upload_stage_state(void)
 {
     GLint cop[2], ca1[2], ca2[2], aop[2], aa1[2], aa2[2];
     int i, count = 0;
+
+    if (g_gl21)
+        return;                 /* the draw reads the state block itself */
 
     for (i = 0; i < 2; i++) {
         cop[i] = g_stage_state[i].color_op;
@@ -395,6 +427,54 @@ void ezSetCombiner(int mode)
     upload_stage_state();
 }
 
+/* 2.1: the program for the state as it stands, bound. */
+static int gl21_draw_state(void)
+{
+    Gl21Stages st;
+    int i;
+
+    for (i = 0; i < 2; i++) {
+        st.color_op[i]   = g_stage_state[i].color_op;
+        st.color_arg1[i] = g_stage_state[i].color_arg1;
+        st.color_arg2[i] = g_stage_state[i].color_arg2;
+        st.alpha_op[i]   = g_stage_state[i].alpha_op;
+        st.alpha_arg1[i] = g_stage_state[i].alpha_arg1;
+        st.alpha_arg2[i] = g_stage_state[i].alpha_arg2;
+    }
+    st.premul = g_premul;
+    return gl21_use(&st, g_screen_w, g_screen_h, g_ysign, &g_clamp[0][0]);
+}
+
+static void draw_arrays(GLenum what, GLint first, GLsizei n)
+{
+    if (!g_gl21 || gl21_draw_state())
+        glDrawArrays(what, first, n);
+}
+
+/* 2.1: every recipe's program built before the first frame, plain and
+ * premultiplied, or an old driver stops mid-song to compile one. */
+static int gl21_build_all(void)
+{
+    int mode, premul;
+
+    clamp_none();
+    set_ysign(1.0f);
+    set_screen((float)ez_canvas_w(), (float)ez_canvas_h());
+    for (mode = -1; mode < 16; mode++) {        /* -1: before any recipe */
+        reset_stage_state();
+        ezSetCombiner(mode);
+        for (premul = 0; premul < 2; premul++) {
+            g_premul = premul;
+            if (!gl21_draw_state())
+                return 0;
+        }
+    }
+    g_combiner_mode = -1;
+    g_premul = 0;
+    SDL_Log("ez2gl: OpenGL 2.1 renderer, %d programs", gl21_count());
+    return 1;
+}
+
 /* D3DBLEND -> GL. Every pair the engine can ask for is expressible, which is
  * the whole point of moving off SDL_Renderer. */
 static GLenum gl_blend(int f)
@@ -446,7 +526,7 @@ void ezSetBlend(int srcFactor, int dstFactor)
     }
     if (premul != g_premul) {
         g_premul = premul;
-        if (g_prog)
+        if (g_prog && !g_gl21)
             glUniform1i(u_premul, g_premul);
     }
 }
@@ -502,7 +582,8 @@ static GLint stream_put(const GLfloat *v, GLsizeiptr bytes)
     GLint first;
 
     if (!g_vao_ok) {
-        glBindVertexArray(g_vao);
+        if (g_vao)
+            glBindVertexArray(g_vao);
         glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
         g_vao_ok = 1;
     }
@@ -512,7 +593,8 @@ static GLint stream_put(const GLfloat *v, GLsizeiptr bytes)
         g_stream_used = 0;
     }
     {
-        void *dst = glMapBufferRange(GL_ARRAY_BUFFER, (GLintptr)g_stream_used, bytes,
+        void *dst = !glMapBufferRange ? 0 :
+                    glMapBufferRange(GL_ARRAY_BUFFER, (GLintptr)g_stream_used, bytes,
                                      GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT |
                                      GL_MAP_INVALIDATE_RANGE_BIT);
         if (dst) {
@@ -535,6 +617,7 @@ static void gl_cache_forget(void)
     g_tex_bound_ok = 0;
     g_vao_ok = 0;
     g_blend_ok = 0;
+    gl21_forget();
 }
 
 /* ---- lifecycle ---------------------------------------------------------- */
@@ -598,10 +681,8 @@ static void update_letterbox(void)
 
 void ezPlatformCanvasChanged(void)
 {
-    if (g_prog) {
-        glUseProgram(g_prog);
-        glUniform2f(u_screen, (GLfloat)ez_canvas_w(), (GLfloat)ez_canvas_h());
-    }
+    if (g_prog || g_gl21)
+        set_screen((float)ez_canvas_w(), (float)ez_canvas_h());
     if (g_window)
         update_letterbox();
 }
@@ -713,9 +794,8 @@ static unsigned probe_rows(int flip)
     glDisable(GL_SCISSOR_TEST);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
-    glUseProgram(g_prog);
-    glUniform2f(u_screen, 8.0f, 8.0f);
-    glUniform1f(u_ysign, flip ? -1.0f : 1.0f);
+    set_screen(8.0f, 8.0f);
+    set_ysign(flip ? -1.0f : 1.0f);
     ezSetBlend(2, 1);                           /* ONE / ZERO */
     for (i = 0; i < 4; i++) {
         GLfloat *p = v + i * 10;
@@ -724,15 +804,15 @@ static unsigned probe_rows(int flip)
         p[6] = p[7] = p[8] = p[9] = 0.5f;
     }
     bind_stages();
-    glDrawArrays(GL_TRIANGLE_STRIP, stream_put(v, (GLsizeiptr)sizeof v), 4);
+    draw_arrays(GL_TRIANGLE_STRIP, stream_put(v, (GLsizeiptr)sizeof v), 4);
     glReadPixels(0, 0, 8, 8, GL_RGBA, GL_UNSIGNED_BYTE, px);
     for (r = 0; r < 8; r++) {
         int gl_row = flip ? r : 7 - r;          /* canvas row r, in GL's rows */
         if (px[(gl_row * 8 + 4) * 4] > 127)
             mask |= 1u << r;
     }
-    glUniform1f(u_ysign, 1.0f);
-    glUniform2f(u_screen, (GLfloat)ez_canvas_w(), (GLfloat)ez_canvas_h());
+    set_ysign(1.0f);
+    set_screen((float)ez_canvas_w(), (float)ez_canvas_h());
     return mask;
 }
 
@@ -885,15 +965,28 @@ int ezPlatformInit(int width, int height, int fullscreen)
     }
     if (fullscreen >= 2)
         fullscreen_mode(1);
-    g_ctx = SDL_GL_CreateContext(g_window);
+    /* OpenGL 3.3, or 2.1 where the card stops there. EZ2_GL=2.1 asks for the
+     * second on any card, to compare the two. */
+    g_gl21 = getenv("EZ2_GL") && strcmp(getenv("EZ2_GL"), "2.1") == 0;
+    g_ctx = g_gl21 ? 0 : SDL_GL_CreateContext(g_window);
     if (!g_ctx) {
-        SDL_Log("ezPlatformInit: GL 3.3 core context: %s", SDL_GetError());
+        if (!g_gl21)
+            SDL_Log("ez2gl: no OpenGL 3.3 (%s) - trying 2.1", SDL_GetError());
+        g_gl21 = 1;
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, 0);
+        g_ctx = SDL_GL_CreateContext(g_window);
+    }
+    if (!g_ctx) {
+        SDL_Log("ezPlatformInit: GL 2.1 context: %s", SDL_GetError());
         SDL_DestroyWindow(g_window);
         SDL_Quit();
         return 0;
     }
-    if (!ez2_gl_load()) {
-        SDL_Log("ezPlatformInit: could not load the GL entry points");
+    if (!ez2_gl_load(g_gl21)) {
+        SDL_Log("ezPlatformInit: could not load the GL entry points (%s)",
+                glGetString ? (const char *)glGetString(GL_RENDERER) : "?");
         return 0;
     }
     SDL_Log("ez2gl: %s / %s", glGetString(GL_RENDERER), glGetString(GL_VERSION));
@@ -903,11 +996,13 @@ int ezPlatformInit(int width, int height, int fullscreen)
      * file after this; EZ2_VSYNC=0|1 overrides both. */
     ezSetVsync(1);
 
-    if (!build_program())
+    if (!(g_gl21 ? gl21_build_all() : build_program()))
         return 0;
 
-    glGenVertexArrays(1, &g_vao);
-    glBindVertexArray(g_vao);
+    if (!g_gl21) {                      /* 2.1 has the one array, always bound */
+        glGenVertexArrays(1, &g_vao);
+        glBindVertexArray(g_vao);
+    }
     glGenBuffers(1, &g_vbo);
     glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
     /* pos(2) colour(4) uv0(2) uv1(2) = 10 floats */
@@ -944,6 +1039,8 @@ void ezPlatformShutdown(void)
     if (g_embed)
         return;                         /* they are the host's */
     ezTexturePrefetchOn(0);
+    if (g_gl21 && g_ctx)                /* more than at the start = built mid-game */
+        SDL_Log("ez2gl: %d programs at the end", gl21_count());
     if (g_ctx)    { SDL_GL_DestroyContext(g_ctx); g_ctx = 0; }
     if (g_window) { SDL_DestroyWindow(g_window);  g_window = 0; }
     SDL_Quit();
@@ -1653,10 +1750,8 @@ int ezCanvasTargetBegin(EzCanvasTarget *t, int w, int h)
         return 0;
     g_target = t;
     g_target_open = 1;
-    if (g_target_flip) {
-        glUseProgram(g_prog);
-        glUniform1f(u_ysign, -1.0f);
-    }
+    if (g_target_flip)
+        set_ysign(-1.0f);
     g_tsave_out[0] = g_out_x; g_tsave_out[1] = g_out_y;
     g_tsave_out[2] = g_out_w; g_tsave_out[3] = g_out_h;
     g_tsave_clip_on = g_clip_on;
@@ -1676,7 +1771,7 @@ int ezCanvasGrab(EzCanvasTarget *t, int *w_out, int *h_out)
     GLuint src;
     int x = g_out_x, y = g_out_y, w = g_out_w, h = g_out_h, flip;
 
-    if (!t || t == g_target || !g_ctx || w <= 0 || h <= 0)
+    if (!t || t == g_target || !g_ctx || w <= 0 || h <= 0 || !glBlitFramebuffer)
         return 0;
     src = g_target ? g_target->fbo : 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev);
@@ -1714,10 +1809,8 @@ void ezCanvasTargetEnd(void)
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     g_target = 0;
     g_target_open = 0;
-    if (g_target_flip) {
-        glUseProgram(g_prog);
-        glUniform1f(u_ysign, 1.0f);
-    }
+    if (g_target_flip)
+        set_ysign(1.0f);
     g_out_x = g_tsave_out[0]; g_out_y = g_tsave_out[1];
     g_out_w = g_tsave_out[2]; g_out_h = g_tsave_out[3];
     glViewport(g_out_x, g_out_y, g_out_w, g_out_h);
@@ -3256,7 +3349,7 @@ static void uv_clamp_for(float u0, float v0, float u1, float v1)
 {
     uv_clamp_stage(0, g_stage_tex[0], u0, v0, u1, v1);
     uv_clamp_stage(1, g_stage_tex[1], u0, v0, u1, v1);
-    if (g_clamp_dirty && g_prog) {
+    if (g_clamp_dirty && g_prog && !g_gl21) {
         glUniform4fv(u_clamp, 2, &g_clamp[0][0]);
         g_clamp_dirty = 0;
     }
@@ -3305,21 +3398,23 @@ void ezPlatformGLStateReset(void)
     };
     size_t i;
 
-    if (!g_prog)
+    if (!g_prog && !g_gl21)
         return;
     while (glGetError() != GL_NO_ERROR)
         ;                               /* not ours to report */
     glBindFramebuffer(GL_FRAMEBUFFER, g_target ? g_target->fbo : 0);
     glViewport(g_out_x, g_out_y, g_out_w, g_out_h);
-    for (i = 0; i < sizeof off / sizeof off[0]; i++)
-        glDisable(off[i]);
+    for (i = 0; i < (g_gl21 ? 3 : sizeof off / sizeof off[0]); i++)
+        glDisable(off[i]);              /* 2.1 knows the first three */
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glBlendEquation(GL_FUNC_ADD);
     gl_cache_forget();
     ezSetBlend(g_src_blend, g_dst_blend);
     clip_apply();
-    glUseProgram(g_prog);
-    glBindVertexArray(g_vao);
+    if (!g_gl21) {
+        glUseProgram(g_prog);
+        glBindVertexArray(g_vao);
+    }
     glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
@@ -3330,7 +3425,7 @@ void ezPlatformGLStateReset(void)
     glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
     glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, 0);
     glPixelStorei(GL_PACK_ROW_LENGTH, 0);
-    for (i = 0; i < 2; i++)
+    for (i = 0; i < 2 && glBindSampler; i++)
         glBindSampler((GLuint)i, 0);
     bind_stages();
 }
@@ -3352,7 +3447,8 @@ EzGpuTimer *ezGpuTimerNew(void)
 
     if (!t)
         return 0;
-    glGenQueries(GPU_TIMER_SLOTS, t->q);
+    if (glGenQueries)                   /* 2.1: it never has a time to give */
+        glGenQueries(GPU_TIMER_SLOTS, t->q);
     t->last_ms = -1.0;
     return t;
 }
@@ -3361,7 +3457,8 @@ void ezGpuTimerFree(EzGpuTimer *t)
 {
     if (!t)
         return;
-    glDeleteQueries(GPU_TIMER_SLOTS, t->q);
+    if (glDeleteQueries)
+        glDeleteQueries(GPU_TIMER_SLOTS, t->q);
     free(t);
 }
 
@@ -3388,7 +3485,7 @@ static void gpu_timer_poll(EzGpuTimer *t)
 
 void ezGpuTimerBegin(EzGpuTimer *t)
 {
-    if (!t || t->open)
+    if (!t || t->open || !glBeginQuery)
         return;
     gpu_timer_poll(t);
     if (t->pending[t->next])
@@ -3595,7 +3692,7 @@ static void draw_quad_raw(float l, float t, float r, float b,
     }
 
     bind_stages();
-    glDrawArrays(GL_TRIANGLE_STRIP, stream_put(v, (GLsizeiptr)sizeof v), 4);
+    draw_arrays(GL_TRIANGLE_STRIP, stream_put(v, (GLsizeiptr)sizeof v), 4);
 }
 
 /* A copy of the picture before, put back over it at so much: a clip's rows are
@@ -3611,7 +3708,21 @@ int ezSeeThroughBegin(void)
     if (!ezCanvasGrab(&g_through, 0, 0))
         return 0;
     bind_tex2d(g_through.tex);              /* the window's alpha says nothing */
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
+    if (g_gl21) {                           /* no swizzle: the copy itself made opaque */
+        GLint prev = 0;
+
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev);
+        glBindFramebuffer(GL_FRAMEBUFFER, g_through.fbo);
+        glDisable(GL_SCISSOR_TEST);
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prev);
+        clip_apply();
+    } else {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
+    }
     return 1;
 }
 
@@ -3642,7 +3753,7 @@ void ezSeeThroughEnd(float back)
         p[5] = back < 0.0f ? 0.0f : back > 1.0f ? 1.0f : back;
     }
     bind_stages();
-    glDrawArrays(GL_TRIANGLE_STRIP, stream_put(v, (GLsizeiptr)sizeof v), 4);
+    draw_arrays(GL_TRIANGLE_STRIP, stream_put(v, (GLsizeiptr)sizeof v), 4);
     ezBindTexture(0, 0);
 }
 
@@ -3727,7 +3838,7 @@ static void quad_colors_raw(const float *xy8, const float *uv4,
     }
 
     bind_stages();
-    glDrawArrays(GL_TRIANGLE_STRIP, stream_put(v, (GLsizeiptr)sizeof v), 4);
+    draw_arrays(GL_TRIANGLE_STRIP, stream_put(v, (GLsizeiptr)sizeof v), 4);
 }
 
 #ifndef GL_LINES
@@ -3772,7 +3883,7 @@ void ezDrawLine(float x0, float y0, float x1, float y1,
     ezBindTexture(0, 0);
     uv_clamp_for(0.0f, 0.0f, 1.0f, 1.0f);
     bind_stages();
-    glDrawArrays(GL_LINES, stream_put(v, (GLsizeiptr)sizeof v), 2);
+    draw_arrays(GL_LINES, stream_put(v, (GLsizeiptr)sizeof v), 2);
 }
 
 void ezDrawRect(float left, float top, float right, float bottom,
@@ -3822,7 +3933,7 @@ void ezDrawRectV(float left, float top, float right, float bottom,
     }
     uv_clamp_for(0.0f, 0.0f, 1.0f, 1.0f);
     bind_stages();
-    glDrawArrays(GL_TRIANGLE_STRIP, stream_put(v, (GLsizeiptr)sizeof v), 4);
+    draw_arrays(GL_TRIANGLE_STRIP, stream_put(v, (GLsizeiptr)sizeof v), 4);
 }
 
 void ezDrawTex(EzTexture *t, float x, float y, float w, float h,

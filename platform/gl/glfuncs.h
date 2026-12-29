@@ -1,4 +1,4 @@
-/* The slice of OpenGL 3.3 core this backend uses, loaded through SDL.
+/* The slice of OpenGL 3.3 core, or of 2.1, this backend uses, loaded through SDL.
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Part of the EZ2DECOMP port. See ../../LICENSE.
@@ -76,6 +76,7 @@ typedef unsigned long long GLuint64;
 #define GL_VERSION          0x1F02
 #define GL_RENDERER         0x1F01
 #define GL_VENDOR           0x1F00
+#define GL_EXTENSIONS       0x1F03
 #define GL_PACK_ALIGNMENT   0x0D05
 #define GL_TEXTURE_WIDTH    0x1000
 #define GL_TEXTURE_HEIGHT   0x1001
@@ -146,6 +147,8 @@ typedef unsigned long long GLuint64;
   X(glDeleteShader,          void,        (GLuint)) \
   X(glCreateProgram,         GLuint,      (void)) \
   X(glAttachShader,          void,        (GLuint, GLuint)) \
+  X(glBindAttribLocation,    void,        (GLuint, GLuint, const GLchar *)) \
+  X(glDeleteProgram,         void,        (GLuint)) \
   X(glLinkProgram,           void,        (GLuint)) \
   X(glGetProgramiv,          void,        (GLuint, GLenum, GLint *)) \
   X(glGetProgramInfoLog,     void,        (GLuint, GLsizei, GLsizei *, GLchar *)) \
@@ -184,7 +187,11 @@ typedef unsigned long long GLuint64;
 GL_FUNCS
 #undef X
 
-/* Returns 1 if every entry point resolved. */
-int ez2_gl_load(void);
+/* Returns 1 if every entry point resolved. With `gl21`, those 2.1 does not
+ * have are 0 and that is no failure: glGenVertexArrays, glBindVertexArray,
+ * glMapBufferRange, glBindSampler, the queries, and glBlitFramebuffer on a
+ * card without it. Its framebuffers may be the EXT ones, which take the same
+ * arguments. */
+int ez2_gl_load(int gl21);
 
 #endif /* EZ2_GLFUNCS_H */

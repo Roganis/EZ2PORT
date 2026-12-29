@@ -1010,6 +1010,17 @@ if(SDL3_FOUND)
     ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EZ2_SKIP_IF_ABSENT=1"
     PASS_REGULAR_EXPRESSION "uvclamp: ok"
     FAIL_REGULAR_EXPRESSION "uvclamp: FAIL")
+
+  # OPENGL 2.1 (platform/gl/gl21.c, for the cabinets' own computers) DRAWS WHAT
+  # 3.3 DRAWS: every recipe under every blend, both ways, one picture.
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_FOUND AND NOT CMAKE_CROSSCOMPILING)
+    add_test(NAME gfx_gl21
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/gl21_same.py
+                     $<TARGET_FILE:ez2gfxdemo> ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(gfx_gl21 PROPERTIES SKIP_RETURN_CODE 77
+      ENVIRONMENT "SDL_VIDEODRIVER=offscreen")
+  endif()
 else()
   message(STATUS "ez2port: no SDL3 found - building core and tools only")
 endif()
