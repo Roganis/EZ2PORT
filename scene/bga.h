@@ -320,6 +320,9 @@ const char *ez2_bga_strerror(int err);
 /* 1: the HD pack's movies wait for the exact frame instead of holding the last
  * one when the decoder is late (media/movie.h). For runs nothing paces. */
 void ez2_bga_movies_exact(int on);
+/* The movies behind songs opened from here on decode on a thread (1), for play
+ * against a screen; or in ez2_bga_draw itself (0, the default). */
+void ez2_bga_movies_ahead(int on);
 
 #ifdef __cplusplus
 }

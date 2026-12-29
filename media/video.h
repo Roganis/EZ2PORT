@@ -83,6 +83,8 @@ const unsigned char *ez2_video_pixels(const ez2_video *v);
 
 /* The current frame's presentation time in seconds, or -1 before the first. */
 double ez2_video_time(const ez2_video *v);
+/* Whether the file gives its pictures times. */
+int ez2_video_timed(const ez2_video *v);
 
 /* Back to the start, for a looping background. Returns 0 on success. */
 int ez2_video_rewind(ez2_video *v);

@@ -317,6 +317,7 @@ int ez2_video_open_ahead(const char *path, ez2_video **out)
 
 int ez2_video_width(const ez2_video *v)  { return v ? v->width  : 0; }
 int ez2_video_height(const ez2_video *v) { return v ? v->height : 0; }
+int ez2_video_timed(const ez2_video *v) { return v && v->time_base > 0.0; }
 double ez2_video_time(const ez2_video *v) { return v ? v->cur_time : -1.0; }
 
 double ez2_video_duration(const ez2_video *v)

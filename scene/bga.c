@@ -22,6 +22,7 @@
 #ifdef EZ2_HAVE_VIDEO
 #include "../media/video.h"
 #include "../media/movie.h"
+#include "../media/videoplay.h"
 #include "../media/image.h"
 #endif
 
@@ -90,7 +91,7 @@ typedef struct ClipMovie ClipMovie;
  * file may be wanted both ways. */
 typedef struct {
     EzTexture *tex[2];              /* as it is; with its black cut out */
-    ez2_video *vid;                 /* or a movie */
+    ez2_videoplay *vid;                 /* or a movie */
     EzTexture *vidtex;
     double     start;               /* the song time its 0 is at, or < 0 */
     /* between the reader and the upload (pics_read, pics_take) */
@@ -193,7 +194,7 @@ struct ez2_bga {
     unsigned restart[EZ2_SCR_SECTIONS];
     unsigned judge_at;
 #ifdef EZ2_HAVE_VIDEO
-    ez2_video *vid;
+    ez2_videoplay *vid;
     EzTexture *vidtex;
     double     vid_start;        /* song seconds at which the movie's 0 is */
     PicBga    *pics;             /* a background of pictures, alone */
@@ -215,6 +216,16 @@ static int open_video(const char *path, ez2_video **v)
         ez2_video_open_ahead(hd, v) == EZ2_VIDEO_OK)
         return EZ2_VIDEO_OK;
     return ez2_video_open_ahead(path, v);
+}
+
+/* A song's movies decode on a thread of their own (media/videoplay.h). */
+static int g_ahead;
+
+static ez2_videoplay *open_play(const char *path)
+{
+    ez2_video *v = 0;
+
+    return open_video(path, &v) == EZ2_VIDEO_OK ? ez2_videoplay_open(v, g_ahead) : 0;
 }
 
 const char *ez2_bga_video_source(const char *path, char *buf, int bufSize)
@@ -239,17 +250,17 @@ const char *ez2_bga_video_source(const char *path, char *buf, int bufSize)
 int ez2_bga_open_movie(const char *path, double start_seconds, ez2_bga **out)
 {
 #ifdef EZ2_HAVE_VIDEO
-    ez2_video *v = 0;
+    ez2_videoplay *v;
     ez2_bga *b;
     int i;
 
     if (path == 0 || out == 0)
         return EZ2_BGA_ERR_ARG;
     *out = 0;
-    if (open_video(path, &v) != EZ2_VIDEO_OK)
+    if ((v = open_play(path)) == 0)
         return EZ2_BGA_ABSENT;
     b = (ez2_bga *)calloc(1, sizeof *b);
-    if (b == 0) { ez2_video_close(v); return EZ2_BGA_ERR_MEM; }
+    if (b == 0) { ez2_videoplay_close(v); return EZ2_BGA_ERR_MEM; }
     for (i = 0; i < EZ2_SCR_SECTIONS; i++)
         b->sec[i].event = b->pre[i].event = -1;
     b->vid = v;
@@ -291,7 +302,7 @@ static void pics_free(PicBga *p)
             free(f->px[k]);
         }
         if (f->vidtex) ezTextureFree(f->vidtex);
-        if (f->vid)    ez2_video_close(f->vid);
+        if (f->vid)    ez2_videoplay_close(f->vid);
     }
     free(p->file);
     free(p->use);
@@ -461,8 +472,7 @@ int ez2_bga_open_pictures(const char *path, ez2_bga **out)
                 p->order[p->norder++] = pic;
             else if (ez2_picbga_is_movie(p->list.pic[pic].file) &&
                      ez2_vfs_child(p->dir, p->list.pic[pic].file, file, sizeof file)) {
-                if (open_video(file, &p->file[pic].vid) != EZ2_VIDEO_OK)
-                    p->file[pic].vid = 0;
+                p->file[pic].vid = open_play(file);
                 movies += p->file[pic].vid != 0;
             }
         }
@@ -522,17 +532,17 @@ static int pics_draw_track(PicBga *p, int track, double seconds)
 
         if (f->start != start) {
             if (f->start >= 0.0)
-                ez2_video_rewind(f->vid);
+                ez2_videoplay_rewind(f->vid);
             f->start = start;
         }
-        got = ez2_video_advance(f->vid, seconds - start);
-        if (got >= 0 && ez2_video_pixels(f->vid)) {
+        got = ez2_videoplay_at(f->vid, seconds - start);
+        if (got >= 0 && ez2_videoplay_pixels(f->vid)) {
             if (f->vidtex == 0)
-                f->vidtex = ezTextureFromPixels(ez2_video_pixels(f->vid),
-                                                ez2_video_width(f->vid),
-                                                ez2_video_height(f->vid));
+                f->vidtex = ezTextureFromPixels(ez2_videoplay_pixels(f->vid),
+                                                ez2_videoplay_width(f->vid),
+                                                ez2_videoplay_height(f->vid));
             else if (got > 0)
-                ezTextureUpdate(f->vidtex, ez2_video_pixels(f->vid));
+                ezTextureUpdate(f->vidtex, ez2_videoplay_pixels(f->vid));
         }
         tex = f->vidtex;
     } else
@@ -1354,6 +1364,15 @@ static ClipMovie *clip_movie_open(const char *path)
 #endif
 }
 
+void ez2_bga_movies_ahead(int on)
+{
+#ifdef EZ2_HAVE_VIDEO
+    g_ahead = on;
+#else
+    (void)on;
+#endif
+}
+
 void ez2_bga_movies_exact(int on)
 {
 #ifdef EZ2_HAVE_VIDEO
@@ -1747,12 +1766,12 @@ int ez2_bga_open(const char *root, const char *song, ez2_bga **out)
         snprintf(leaf, sizeof leaf, "%s.spv", song);
         if (ez2_vfs_child(dir, leaf, vpath, sizeof vpath) ||
             ez2_vfs_child_ext(dir, ".spv", vpath, sizeof vpath)) {
-            ez2_video *v = 0;
+            ez2_videoplay *v = open_play(vpath);
 
-            if (open_video(vpath, &v) == EZ2_VIDEO_OK) {
+            if (v) {
                 if (b == 0) {
                     b = (ez2_bga *)calloc(1, sizeof *b);
-                    if (b == 0) { ez2_video_close(v); return EZ2_BGA_ERR_MEM; }
+                    if (b == 0) { ez2_videoplay_close(v); return EZ2_BGA_ERR_MEM; }
                     {
                         int i;
                         for (i = 0; i < EZ2_SCR_SECTIONS; i++)
@@ -1798,7 +1817,7 @@ void ez2_bga_close(ez2_bga *b)
     if (b->vidtex)
         ezTextureFree(b->vidtex);
     if (b->vid)
-        ez2_video_close(b->vid);
+        ez2_videoplay_close(b->vid);
     pics_free(b->pics);
 #endif
     free(b);
@@ -1834,9 +1853,15 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
     /* BEHIND EVERYTHING, and stretched: every .spv in the library is 256x256
      * while the screen is 640x480, which is what the game does too - its
      * placeholder for this layer is Video_Blank_256.bmp. */
+    /* ...its first picture uploaded before it is due: a texture is made */
+    if (b->vid && g_ahead && b->vidtex == 0 && seconds < b->vid_start &&
+        ez2_videoplay_at(b->vid, 0.0) > 0)
+        b->vidtex = ezTextureFromPixels(ez2_videoplay_pixels(b->vid),
+                                        ez2_videoplay_width(b->vid),
+                                        ez2_videoplay_height(b->vid));
     if (b->vid && seconds >= b->vid_start &&
-        (vgot = ez2_video_advance(b->vid, seconds - b->vid_start)) >= 0) {
-        const unsigned char *px = ez2_video_pixels(b->vid);
+        (vgot = ez2_videoplay_at(b->vid, seconds - b->vid_start)) >= 0) {
+        const unsigned char *px = ez2_videoplay_pixels(b->vid);
 
         if (px) {
             static const float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
@@ -1845,8 +1870,8 @@ void ez2_bga_draw(ez2_bga *b, double seconds)
             /* uploaded when a frame came, not on every draw: a 30 fps movie
              * on a 60 Hz screen sent every frame twice (PERF-REVIEW.md P9) */
             if (b->vidtex == 0)
-                b->vidtex = ezTextureFromPixels(px, ez2_video_width(b->vid),
-                                                ez2_video_height(b->vid));
+                b->vidtex = ezTextureFromPixels(px, ez2_videoplay_width(b->vid),
+                                                ez2_videoplay_height(b->vid));
             else if (vgot > 0)
                 ezTextureUpdate(b->vidtex, px);
 
