@@ -33,6 +33,7 @@
  */
 #include "../platform.h"
 #include "../../ez2/scenetrace.h"
+#include "../common/ezcabinet.h"
 #include "../common/ezinspect.h"
 #include "../common/ezanchor.h"
 #include "../common/ezlate.h"
@@ -1031,6 +1032,7 @@ int ezPlatformInit(int width, int height, int fullscreen)
     calibrate_target_flip();
     ezSetBlend(5, 6);
     update_letterbox();
+    ez2_cabinet_open();
     return 1;
 }
 
@@ -1038,6 +1040,7 @@ void ezPlatformShutdown(void)
 {
     if (g_embed)
         return;                         /* they are the host's */
+    ez2_cabinet_close();
     ezTexturePrefetchOn(0);
     if (g_gl21 && g_ctx)                /* more than at the start = built mid-game */
         SDL_Log("ez2gl: %d programs at the end", gl21_count());
@@ -1187,6 +1190,7 @@ int ezPlatformPump(void)
     }
     /* After the queue is drained: the virtual turntable steps, and a
      * synthesised scratch hold that has run out is released. */
+    ez2_cabinet_frame();
     ez2_pad_frame((unsigned int)SDL_GetTicks());
     {
         Uint64 ns = SDL_GetTicksNS();
@@ -4305,9 +4309,3 @@ void ezSetCamera(const float *eye3, const float *at3, const float *up3)
 void ezSetProjection(float n, float f, float fov) { (void)n; (void)f; (void)fov; }
 
 /* Audio lives in gl_audio.c and input in gl_input.c. */
-
-/* Reporting "no board" is COMPLETE, not a placeholder: the original already
- * gates all 24 port instructions on the flag at 0x4200f4. */
-int  ezCabinetPresent(void)              { return 0; }
-int  ezCabinetRead(int port)             { (void)port; return 0xff; }
-void ezCabinetWrite(int port, int value) { (void)port; (void)value; }

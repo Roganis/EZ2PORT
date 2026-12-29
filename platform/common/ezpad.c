@@ -477,6 +477,20 @@ void ez2_pad_script_move(int tt, int units, unsigned int now)
     tt_move(tt, units, now);
 }
 
+void ez2_pad_turntable(int tt, int units)
+{
+    if (!units || tt < 0 || tt >= EZ_TT_COUNT)
+        return;
+    /* bound as ez2_pad_script_move binds: ez2_pad_frame skips a virtual one */
+    if (!g_tt[tt].bound || g_tt[tt].spec.kind == EZ2_BIND_VTT) {
+        memset(&g_tt[tt], 0, sizeof g_tt[tt]);
+        g_tt[tt].bound = 1;
+        g_tt[tt].pos = 128;
+        g_tt[tt].spec.kind = EZ2_BIND_AXIS;
+    }
+    tt_queue(tt, units);
+}
+
 static void tt_expire(int tt, unsigned int now)
 {
     turntable *t = &g_tt[tt];

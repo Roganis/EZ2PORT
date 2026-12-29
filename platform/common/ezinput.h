@@ -31,6 +31,10 @@ void ez2_pad_event(const SDL_Event *e);
  * the synthesised scratch holds expire. */
 void ez2_pad_frame(unsigned int now);
 
+/* The cabinet's own encoder moved (ezcabinet.c): spent once a tick, as a
+ * device's axis is. */
+void ez2_pad_turntable(int tt, int units);
+
 /* ---- what ezpad.c and ezinput.c call of each other ---------------------- */
 
 /* Raise or drop a channel outright, with a timestamp - how the turntable's

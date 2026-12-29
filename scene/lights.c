@@ -84,6 +84,8 @@ int ez2_lights_open(const char *cfg_path)
     int  bad = 0, r;
 
     ez2_lamps_init(&g_lamps);
+    if (ezCabinetPresent())
+        ez2_lamps_reset(&g_lamps);
     ez2_lampcfg_defaults(&g_cfg);
     memset(g_last, -1, sizeof(g_last));
     g_bound   = 0;
@@ -375,11 +377,8 @@ void ez2_lights_frame(int advance)
      *
      *     writes `flags` to ports 0x100..0x103
      *
-     * The seam has reported "no board" since it was written (platform.h), so
-     * on a PC this costs four calls into a stub. It is here because it is the
-     * ONE path a real I/O board would arrive on, and a lamp model that reaches
-     * HID but not the seam declared for exactly this would be the wrong shape
-     * to hand that board. */
+     * The original machine's card (platform/common/ezcabinet.c); on a PC there
+     * is none and this is one question. */
     if (ezCabinetPresent()) {
         for (i = 0; i < EZ2_LAMP_PORTS; i++)
             ezCabinetWrite(0x100 + i, ez2_lamps_port(&g_lamps, i));

@@ -422,6 +422,15 @@ if(SDL3_FOUND)
     PASS_REGULAR_EXPRESSION "PASSED|SKIP"
     FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
 
+  # The original machine's I/O card (platform/common/ezcabinet.c), simulated.
+  add_executable(test_cabinet tests/test_cabinet.c)
+  target_link_libraries(test_cabinet PRIVATE ez2platform_gl)
+  add_test(NAME cabinet_card COMMAND test_cabinet)
+  set_tests_properties(cabinet_card PROPERTIES
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy"
+    PASS_REGULAR_EXPRESSION "PASSED"
+    FAIL_REGULAR_EXPRESSION "FAILED|FAIL:")
+
   # The editor's seams (EZ2EDIT-ROADMAP.md P1, P2): the event hook, and an
   # offscreen canvas that must be the window's picture pixel for pixel.
   add_executable(test_canvastarget tests/test_canvastarget.c)

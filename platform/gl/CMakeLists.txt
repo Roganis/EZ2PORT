@@ -20,6 +20,7 @@ add_library(ez2platform_gl STATIC
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezasio.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezlight.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezpad.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezcabinet.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezlate.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezoracle.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../common/ezinspect.c

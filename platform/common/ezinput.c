@@ -37,6 +37,7 @@
 
 #include <stdio.h>
 #include "ezinput.h"
+#include "ezcabinet.h"
 #include "../../ez2/bindspec.h"
 
 #include <SDL3/SDL.h>
@@ -326,7 +327,7 @@ static int level(int ch)
 {
     int a;
 
-    if (g_forced[ch])
+    if (g_forced[ch] || ez2_cabinet_down(ch))
         return 1;
     for (a = 0; a < g_nbind[ch]; a++) {
         const binding *b = &g_bind[ch][a];

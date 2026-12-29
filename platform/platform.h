@@ -1044,9 +1044,9 @@ enum {
 };
 
 /* ---- cabinet I/O -------------------------------------------------------- */
-/* Ports 0x100..0x105 in the original, and ALREADY gated on the flag at
- * 0x4200f4 - so a port can simply report "no board" and the existing code path
- * handles it. Lamps become no-ops or a debug overlay. */
+/* Ports 0x100..0x106, the original machine's ISA card: platform/common/
+ * ezcabinet.c, on 32-bit Windows with a driver that opens them. No card
+ * anywhere else, and then reads are 0xff and writes nothing. */
 int  ezCabinetPresent(void);
 int  ezCabinetRead(int port);
 void ezCabinetWrite(int port, int value);
