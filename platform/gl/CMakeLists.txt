@@ -50,12 +50,10 @@ endif()
 
 # WASAPI EXCLUSIVE (../common/ezwasapi.c) is straight COM, so it needs the COM
 # libraries by name: ole32 for CoCreateInstance, oleaut32 for the PROPVARIANT
-# the endpoint's friendly name arrives in, and avrt for the "Pro Audio" MMCSS
-# thread class - without which a 3 ms period glitches the moment anything else
-# wants the core - and ksuser for KSDATAFORMAT_SUBTYPE_PCM and _IEEE_FLOAT,
+# the endpoint's friendly name arrives in, and ksuser for KSDATAFORMAT_SUBTYPE_PCM and _IEEE_FLOAT,
 # which the WAVEFORMATEXTENSIBLE names and which live in no other import lib.
 if(WIN32)
-  target_link_libraries(ez2platform_gl PUBLIC ole32 oleaut32 avrt ksuser winhttp)
+  target_link_libraries(ez2platform_gl PUBLIC ole32 oleaut32 ksuser winhttp)
   # THE ASIO SDK HEADERS ARE ALREADY IN THIS TREE, vendored inside 2EZConfig,
   # so ../common/ezasio.c includes them from there rather than a second copy
   # being taken. Steinberg dual-licensed the SDK under GPLv3 in October 2025,

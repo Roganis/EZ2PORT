@@ -3,6 +3,7 @@
 #
 #   fetch-ffmpeg.sh           cross-built for Windows, into ffmpeg-win/
 #   fetch-ffmpeg.sh linux     for the machine it runs on, into ffmpeg-linux/
+#   fetch-ffmpeg.sh xp        32-bit, for Windows XP, into ffmpeg-xp/
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part of the EZ2DECOMP port. See ../LICENSE.
@@ -42,9 +43,23 @@ cd "$DIR"
 
 CROSS=x86_64-w64-mingw32
 PREFIX="$DIR/ffmpeg-win"
+ARCH=x86_64
+CFL=
+THREADS=
 if [ "${1:-}" = linux ]; then
     CROSS=
     PREFIX="$DIR/ffmpeg-linux"
+fi
+# WINDOWS XP. ffmpeg's own Windows threads want Vista's condition variables and
+# one-time starts, so this one uses mingw's POSIX threads, which do without. The
+# C runtime is msvcrt.dll (XP has no UCRT), and the rest of the flags are
+# cmake/mingw-xp.cmake's: keep the two alike.
+if [ "${1:-}" = xp ]; then
+    CROSS=i686-w64-mingw32
+    PREFIX="$DIR/ffmpeg-xp"
+    ARCH=x86_32
+    CFL="-march=pentium4 -mfpmath=sse -mstackrealign -mcrtdll=msvcrt-os"
+    THREADS="--cpu=pentium4 --disable-w32threads --enable-pthreads"
 fi
 
 # The movies: ASF/WMV for the game's own .spv, and for a bmson's BGA the
@@ -108,7 +123,7 @@ fi
   # Windows libz.a link without a word into an exe that Windows will not start
   rm -f ./*.o ./libz.a
   if [ -n "$CROSS" ]; then
-      make -f win32/Makefile.gcc PREFIX="$CROSS-" libz.a
+      make -f win32/Makefile.gcc PREFIX="$CROSS-" LOC="$CFL" libz.a
   else
       CFLAGS="-O3 -fPIC" ./configure --static >/dev/null
       make libz.a
@@ -140,7 +155,7 @@ SYSTEM=
     SYSTEM="--target-os=mingw32 --cross-prefix=$CROSS- --enable-cross-compile"
 ./configure \
     --prefix="$PREFIX" \
-    --arch=x86_64 $SYSTEM \
+    --arch=$ARCH $SYSTEM $THREADS \
     $ASM --disable-autodetect \
     --disable-everything \
     --enable-demuxer="$DEMUXERS" \
@@ -148,11 +163,17 @@ SYSTEM=
     --enable-parser="$PARSERS" \
     --enable-protocol=file \
     --enable-zlib \
-    --extra-cflags="-I$PREFIX/include" --extra-ldflags="-L$PREFIX/lib" \
+    --extra-cflags="-I$PREFIX/include $CFL" --extra-ldflags="-L$PREFIX/lib $CFL" \
     --disable-programs --disable-doc \
     --disable-avdevice --disable-avfilter --disable-postproc \
     --disable-network --disable-encoders --disable-muxers --disable-devices \
     --enable-static --disable-shared
+
+# bcrypt.dll is Vista's, for random seeds nothing here asks for: an exe that
+# names it does not start on XP. configure has no switch for it.
+if [ "${1:-}" = xp ]; then
+    sed -i 's/^#define HAVE_BCRYPT 1/#define HAVE_BCRYPT 0/' config.h
+fi
 
 make -j"$(nproc)"
 make install

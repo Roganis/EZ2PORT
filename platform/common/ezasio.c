@@ -15,7 +15,13 @@
 #include <objbase.h>
 
 #include "asiosys.h"
+#ifdef __i386__
+#pragma pack(push, 4)       /* asio.h packs for MSVC only: a driver's layout */
 #include "asio.h"
+#pragma pack(pop)
+#else
+#include "asio.h"
+#endif
 
 #include "ezasio.h"
 
@@ -24,40 +30,48 @@
 #include <string.h>
 
 /* ---- the driver interface, by hand -------------------------------------- */
-/* ezasio.h explains why this is safe here and would not be on 32-bit. The
+/* ezasio.h explains the two calling conventions of a 32-bit driver. The
  * order is IUnknown's three followed by the ASIO methods, exactly as the SDK's
  * C++ interface declares them - a vtable is its declaration order. */
 
 typedef struct EzAsio EzAsio;
 
-typedef struct EzAsioVtbl {
-    long          (*QueryInterface)(EzAsio *, const GUID *, void **);
-    unsigned long (*AddRef)(EzAsio *);
-    unsigned long (*Release)(EzAsio *);
+#ifdef __i386__
+#define COMCALL  __stdcall
+#define ASIOCALL __thiscall
+#else
+#define COMCALL
+#define ASIOCALL
+#endif
 
-    AsioBool (*init)(EzAsio *, void *sysHandle);
-    void     (*getDriverName)(EzAsio *, char *name);
-    long     (*getDriverVersion)(EzAsio *);
-    void     (*getErrorMessage)(EzAsio *, char *string);
-    long     (*start)(EzAsio *);
-    long     (*stop)(EzAsio *);
-    long     (*getChannels)(EzAsio *, long *in, long *out);
-    long     (*getLatencies)(EzAsio *, long *in, long *out);
-    long     (*getBufferSize)(EzAsio *, long *min, long *max, long *pref,
+typedef struct EzAsioVtbl {
+    long          (COMCALL *QueryInterface)(EzAsio *, const GUID *, void **);
+    unsigned long (COMCALL *AddRef)(EzAsio *);
+    unsigned long (COMCALL *Release)(EzAsio *);
+
+    AsioBool (ASIOCALL *init)(EzAsio *, void *sysHandle);
+    void     (ASIOCALL *getDriverName)(EzAsio *, char *name);
+    long     (ASIOCALL *getDriverVersion)(EzAsio *);
+    void     (ASIOCALL *getErrorMessage)(EzAsio *, char *string);
+    long     (ASIOCALL *start)(EzAsio *);
+    long     (ASIOCALL *stop)(EzAsio *);
+    long     (ASIOCALL *getChannels)(EzAsio *, long *in, long *out);
+    long     (ASIOCALL *getLatencies)(EzAsio *, long *in, long *out);
+    long     (ASIOCALL *getBufferSize)(EzAsio *, long *min, long *max, long *pref,
                               long *gran);
-    long     (*canSampleRate)(EzAsio *, AsioSampleRate);
-    long     (*getSampleRate)(EzAsio *, AsioSampleRate *);
-    long     (*setSampleRate)(EzAsio *, AsioSampleRate);
-    long     (*getClockSources)(EzAsio *, void *clocks, long *num);
-    long     (*setClockSource)(EzAsio *, long ref);
-    long     (*getSamplePosition)(EzAsio *, ASIOSamples *, ASIOTimeStamp *);
-    long     (*getChannelInfo)(EzAsio *, AsioChannelInfo *);
-    long     (*createBuffers)(EzAsio *, AsioBufferInfo *, long numChannels,
+    long     (ASIOCALL *canSampleRate)(EzAsio *, AsioSampleRate);
+    long     (ASIOCALL *getSampleRate)(EzAsio *, AsioSampleRate *);
+    long     (ASIOCALL *setSampleRate)(EzAsio *, AsioSampleRate);
+    long     (ASIOCALL *getClockSources)(EzAsio *, void *clocks, long *num);
+    long     (ASIOCALL *setClockSource)(EzAsio *, long ref);
+    long     (ASIOCALL *getSamplePosition)(EzAsio *, ASIOSamples *, ASIOTimeStamp *);
+    long     (ASIOCALL *getChannelInfo)(EzAsio *, AsioChannelInfo *);
+    long     (ASIOCALL *createBuffers)(EzAsio *, AsioBufferInfo *, long numChannels,
                               long bufferSize, AsioCallbacks *);
-    long     (*disposeBuffers)(EzAsio *);
-    long     (*controlPanel)(EzAsio *);
-    long     (*future)(EzAsio *, long selector, void *opt);
-    long     (*outputReady)(EzAsio *);
+    long     (ASIOCALL *disposeBuffers)(EzAsio *);
+    long     (ASIOCALL *controlPanel)(EzAsio *);
+    long     (ASIOCALL *future)(EzAsio *, long selector, void *opt);
+    long     (ASIOCALL *outputReady)(EzAsio *);
 } EzAsioVtbl;
 
 struct EzAsio { const EzAsioVtbl *v; };

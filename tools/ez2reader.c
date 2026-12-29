@@ -175,7 +175,14 @@ static void port_lines(Port p, int dtr, int rts)
     EscapeCommFunction(p, rts ? SETRTS : CLRRTS);   /* last: it is what sends both */
 }
 
-static double now(void) { return (double)GetTickCount64() / 1000.0; }
+static double now(void)      /* not GetTickCount64: XP has none */
+{
+    LARGE_INTEGER t, f;
+
+    QueryPerformanceCounter(&t);
+    QueryPerformanceFrequency(&f);
+    return (double)t.QuadPart / (double)f.QuadPart;
+}
 
 /* The lock goes to the `flash` it is started for, and with the last that has it. */
 typedef HANDLE Lock;

@@ -17,7 +17,6 @@
 #include <mmdeviceapi.h>
 #include <audioclient.h>
 #include <functiondiscoverykeys_devpkey.h>
-#include <avrt.h>
 #include <ksmedia.h>
 
 #include "ezwasapi.h"
@@ -313,12 +312,22 @@ static DWORD WINAPI render_thread(LPVOID param)
      * glitch - there is no mixer underneath to paper over it. "Pro Audio" is
      * the MMCSS task Windows reserves for exactly this. */
     DWORD task_index = 0;
-    HANDLE mmcss;
+    HANDLE mmcss = 0;
+    HMODULE avrt = LoadLibraryA("avrt.dll");     /* Vista on: XP has none */
+    HANDLE (WINAPI *set)(LPCSTR, LPDWORD) = 0;
+    BOOL (WINAPI *revert)(HANDLE) = 0;
     static float mix[8192 * 2];
 
     (void)param;
     CoInitializeEx(0, COINIT_MULTITHREADED);
-    mmcss = AvSetMmThreadCharacteristicsA("Pro Audio", &task_index);
+    if (avrt) {
+        set = (HANDLE (WINAPI *)(LPCSTR, LPDWORD))(void *)
+              GetProcAddress(avrt, "AvSetMmThreadCharacteristicsA");
+        revert = (BOOL (WINAPI *)(HANDLE))(void *)
+                 GetProcAddress(avrt, "AvRevertMmThreadCharacteristics");
+    }
+    if (set && revert)
+        mmcss = set("Pro Audio", &task_index);
 
     while (InterlockedCompareExchange(&g_running, 1, 1)) {
         BYTE *buf = 0;
@@ -352,7 +361,7 @@ static DWORD WINAPI render_thread(LPVOID param)
     }
 
     if (mmcss)
-        AvRevertMmThreadCharacteristics(mmcss);
+        revert(mmcss);
     CoUninitialize();
     return 0;
 }

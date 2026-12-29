@@ -36,11 +36,10 @@
  * reason: one C++ file would pull a C++ runtime into a build whose whole point
  * is a folder that needs nothing installed.
  *
- * THAT IS ONLY SAFE ON x86-64, and this port is x86-64. On 32-bit Windows an
- * ASIO driver's own methods are `__thiscall` while the IUnknown three are
- * `__stdcall`, and the mismatch is the classic reason hand-rolled 32-bit ASIO
- * bindings crash. On x64 there is one calling convention and the question does
- * not arise.
+ * On x64 there is one calling convention and nothing to say. In the 32-bit
+ * build (Windows XP) an ASIO driver's own methods are `__thiscall` while the
+ * IUnknown three are `__stdcall`, and the mismatch is the classic reason
+ * hand-rolled 32-bit ASIO bindings crash: ezasio.c names both.
  *
  * ---- what a device name looks like ---------------------------------------
  *

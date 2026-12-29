@@ -28,6 +28,13 @@ typedef ptrdiff_t     GLintptr;
 typedef ptrdiff_t     GLsizeiptr;
 typedef unsigned long long GLuint64;
 
+/* how a driver's functions are called: 32-bit Windows has its own way */
+#if defined(_WIN32) && defined(__i386__)
+#define EZ2_GLAPI __stdcall
+#else
+#define EZ2_GLAPI
+#endif
+
 #define GL_FALSE            0
 #define GL_TRUE             1
 #define GL_TRIANGLE_STRIP   0x0005
@@ -183,7 +190,7 @@ typedef unsigned long long GLuint64;
   X(glGetQueryObjectiv,      void,        (GLuint, GLenum, GLint *)) \
   X(glGetQueryObjectui64v,   void,        (GLuint, GLenum, GLuint64 *))
 
-#define X(name, ret, args) typedef ret (*PFN_##name) args; extern PFN_##name name;
+#define X(name, ret, args) typedef ret (EZ2_GLAPI *PFN_##name) args; extern PFN_##name name;
 GL_FUNCS
 #undef X
 
