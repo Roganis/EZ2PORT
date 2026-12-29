@@ -1293,6 +1293,11 @@ if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardspeed.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_cardspeed_scratch)
   set_tests_properties(card_speed PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77)
+  # the operator's combos, held in a song: nothing of them is on the card
+  add_test(NAME combo_held
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_combo.py
+                   $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_combo_scratch)
+  set_tests_properties(combo_held PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77)
   # the boosts and the last song, from one credit to the next
   add_test(NAME card_kept
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardkept.py

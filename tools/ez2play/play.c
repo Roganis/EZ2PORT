@@ -2429,6 +2429,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     int demo_volume = 100;
     const int demo_coins = g_credit.have;
     int rung_first = 0;
+    struct { int set, pct, pct2, bass, treble, index, rung[2]; } before = { 0 };
     /* THE TWO SIDES' OPTIONS, RESOLVED ONCE, HERE.
      *
      * `o->opts[1]` arrives unset wherever 2P never chose, so it is resolved
@@ -5097,6 +5098,39 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                              green_number(ez2_readout_bpm(id.mode, (int)chart.bpm, pct, ini.measure_scale), side));
                     fx.frame = 0;
                 }
+            }
+        }
+
+        /* AN OPERATOR'S COMBO LEAVES THE SONG'S SETTINGS ALONE (platform.h,
+         * ezInputCombo): what its first buttons did before the rest came down
+         * is taken back, or the card would keep it. */
+        {
+            int combo = ezInputCombo();
+
+            if (combo == 0) {
+                before.pct = live_pct;
+                before.pct2 = live_pct2;
+                before.bass = fx.bass_on;
+                before.treble = fx.treble_on;
+                before.index = fx.speed_index;
+                before.rung[0] = g_rung[0];
+                before.rung[1] = g_rung[1];
+                before.set = 1;
+            } else if (combo == 2 && before.set &&
+                       (live_pct != before.pct || live_pct2 != before.pct2 ||
+                        g_rung[0] != before.rung[0] || g_rung[1] != before.rung[1] ||
+                        fx.bass_on != before.bass || fx.treble_on != before.treble)) {
+                live_pct = before.pct;
+                live_pct2 = before.pct2;
+                fx.speed_index = before.index;
+                g_rung[0] = before.rung[0];
+                g_rung[1] = before.rung[1];
+                fx.bass_on = before.bass;
+                fx.treble_on = before.treble;
+                fx_tone(&fx);
+                fx_stamp(&fx, (int)chart.bpm, live_pct,
+                         green_number(ez2_readout_bpm(id.mode, (int)chart.bpm, live_pct, ini.measure_scale), 0));
+                fx.frame = 0;
             }
         }
 

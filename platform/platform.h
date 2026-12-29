@@ -869,6 +869,14 @@ double       ezAudioTimeMsF(void);
  * and a four-state press tracker per entry (see include/bigbase.h). */
 void ezInputPoll(void);
 int  ezInputDown(int channel);
+/* THE OPERATOR'S COMBOS PLAY NOTHING (ezPlatformRestartEnable). With both
+ * STARTs down the effector row is let go for whoever reads it, here and in the
+ * events, until each button has really come up: held three seconds in a song,
+ * FX4 took the speed to its end and the card kept it (the owner, 2026-12-29).
+ * What went down BEFORE the STARTs was heard, so a song asks here: 0 none of
+ * those buttons is down, 1 some are, 2 a whole combo. Always 0 where there are
+ * no combos, and in the test menu, whose input page shows every button. */
+int  ezInputCombo(void);
 
 /* NEW, and a deliberate divergence worth stating plainly.
  *

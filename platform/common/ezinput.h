@@ -55,6 +55,8 @@ void ez2_input_settle(unsigned int time_ms);
  * them: the turntables are swapped and silenced like the channels are. `tt`
  * is the LOGICAL side - what the game asked for. */
 int ez2_input_seat(void);
+/* The combos are watched for (platform.h, ezInputCombo). */
+void ez2_input_combo_watch(int on);
 int ez2_input_tt_muted(int tt);
 /* A channel's PHYSICAL level - no seat swap, no silencing. The virtual
  * turntable is driven by its own panel's scratch keys whatever the seat. */

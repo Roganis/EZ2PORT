@@ -1259,7 +1259,10 @@ title_skinned:
                credit opened from P2's START alone is played there too. */
             if (ev[k].down &&
                 (ev[k].channel == EZ_IN_START ||
-                 ev[k].channel == EZ_IN_P2_START)) {
+                 ev[k].channel == EZ_IN_P2_START) &&
+                /* a combo's STARTs, its other two down first: no credit */
+                !(ezInputCombo() && ((ezInputDown(EZ_IN_EFFECT1) && ezInputDown(EZ_IN_EFFECT4)) ||
+                                     (ezInputDown(EZ_IN_EFFECT2) && ezInputDown(EZ_IN_EFFECT3))))) {
                 int side = ev[k].channel == EZ_IN_P2_START;
                 int handed = title_handed(go, frames, go_frame, outro_wait,
                                           skinned_title, &fd);

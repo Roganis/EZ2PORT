@@ -1089,11 +1089,16 @@ static int g_restart_on, g_restart, g_in_test_menu;
 void ezPlatformRestartEnable(int on)
 {
     g_restart_on = on;
+    ez2_input_combo_watch(g_restart_on && !g_in_test_menu);
     g_restart = 0;
     g_combo[0].since = g_combo[1].since = 0;
 }
 
-void ezPlatformInTestMenu(int on) { g_in_test_menu = on; }
+void ezPlatformInTestMenu(int on)
+{
+    g_in_test_menu = on;
+    ez2_input_combo_watch(g_restart_on && !g_in_test_menu);
+}
 
 int ezPlatformRestarting(void) { return g_restart && !g_closed; }
 

@@ -90,6 +90,48 @@ static void test_or(void)
           "and letting the last one go releases it, once");
 }
 
+/* Both STARTs down: the effector row plays nothing until it comes up. */
+static void test_combo(void)
+{
+    int down = -1, i;
+
+    drain();
+    ez2_input_combo_watch(1);
+    check(ezInputCombo() == 0, "combo: nothing down");
+    ez2_input_channel(EZ_IN_EFFECT4, 1, 100);
+    check(pump(EZ_IN_EFFECT4, &down) == 1 && down == 1 && ezInputCombo() == 1,
+          "combo: an effector alone is heard as ever");
+    ez2_input_channel(EZ_IN_START, 1, 110);
+    check(ezInputDown(EZ_IN_EFFECT4) && ezInputDown(EZ_IN_START), "combo: ...and with one START");
+    drain();
+    ez2_input_channel(EZ_IN_P2_START, 1, 120);
+    check(pump(EZ_IN_EFFECT4, &down) == 1 && down == 0 && !ezInputDown(EZ_IN_EFFECT4),
+          "combo: the second START lets it go");
+    ez2_input_channel(EZ_IN_EFFECT1, 1, 130);
+    check(pump(EZ_IN_EFFECT1, 0) == 0 && !ezInputDown(EZ_IN_EFFECT1) && ezInputCombo() == 2,
+          "combo: the fourth button is not heard, and the combo is whole");
+    ez2_input_channel(EZ_IN_START, 0, 140);
+    check(!ezInputDown(EZ_IN_EFFECT1) && !ezInputDown(EZ_IN_EFFECT4) && ezInputCombo() == 1,
+          "combo: a START up does not give them back");
+    ez2_input_channel(EZ_IN_EFFECT1, 0, 150);
+    ez2_input_channel(EZ_IN_EFFECT4, 0, 150);
+    check(pump(EZ_IN_EFFECT1, 0) == 0, "combo: nor is their release");
+    ez2_input_channel(EZ_IN_P2_START, 0, 160);
+    drain();
+    ez2_input_channel(EZ_IN_EFFECT1, 1, 170);
+    check(pump(EZ_IN_EFFECT1, &down) == 1 && down == 1 && ezInputDown(EZ_IN_EFFECT1), "combo: pressed again they play");
+    ez2_input_channel(EZ_IN_EFFECT1, 0, 180);
+    drain();
+    ez2_input_combo_watch(0);
+    for (i = 0; i < 2; i++) {
+        ez2_input_channel(EZ_IN_START, !i, 200 + i);
+        ez2_input_channel(EZ_IN_P2_START, !i, 200 + i);
+        ez2_input_channel(EZ_IN_EFFECT1, !i, 200 + i);
+        check(pump(EZ_IN_EFFECT1, &down) == 1 && down == !i && ezInputCombo() == 0,
+              "combo: not watched for, every button is heard");
+    }
+}
+
 static void test_timing(void)
 {
     const char *one[1] = { "C" };
@@ -395,6 +437,7 @@ int main(void)
 
     ezInputDebounce(0);      /* the timing cases tap faster than a switch chatters */
     test_or();
+    test_combo();
     test_timing();
     test_repeat();
     test_specs();

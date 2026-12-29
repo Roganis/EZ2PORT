@@ -352,6 +352,48 @@ static int level(int ch)
     return 0;
 }
 
+/* The combos' buttons (platform.h, ezInputCombo): hushed from the moment both
+ * STARTs are down until they come up themselves. */
+static int           g_combo_watch;
+static unsigned char g_hush[EZ_IN_COUNT];
+
+void ez2_input_combo_watch(int on) { g_combo_watch = on; }
+
+int ezInputCombo(void)
+{
+    const int *fx = g_down + EZ_IN_EFFECT1;
+    int a = g_down[EZ_IN_START], b = g_down[EZ_IN_P2_START];
+
+    if (!g_combo_watch)
+        return 0;
+    if (a && b && ((fx[0] && fx[3]) || (fx[1] && fx[2])))
+        return 2;
+    return a || b || fx[0] || fx[1] || fx[2] || fx[3];
+}
+
+/* g_down[ch] has just changed. */
+static void edge(int ch, int down, unsigned int time_ms)
+{
+    int fx = ch >= EZ_IN_EFFECT1 && ch <= EZ_IN_EFFECT4;
+    int both = g_combo_watch && g_down[EZ_IN_START] && g_down[EZ_IN_P2_START];
+
+    if (fx && down && both) {
+        g_hush[ch] = 1;
+        return;
+    }
+    if (g_hush[ch]) {                   /* its release was given already */
+        g_hush[ch] = 0;
+        return;
+    }
+    emit(ch, down, time_ms);
+    if (both && down && (ch == EZ_IN_START || ch == EZ_IN_P2_START))
+        for (fx = EZ_IN_EFFECT1; fx <= EZ_IN_EFFECT4; fx++)
+            if (g_down[fx] && !g_hush[fx]) {
+                g_hush[fx] = 1;
+                emit(fx, 0, time_ms);
+            }
+}
+
 static void resolve(int ch, unsigned int time_ms)
 {
     int now = level(ch);
@@ -368,7 +410,7 @@ static void resolve(int ch, unsigned int time_ms)
     if (!now)
         g_last_up[ch] = g_last_edge[ch];
     g_down[ch] = now;
-    emit(ch, now, time_ms);
+    edge(ch, now, time_ms);
 }
 
 static void resolve_all(unsigned int time_ms)
@@ -468,7 +510,7 @@ void ez2_input_channel(int channel, int down, unsigned int time_ms)
         if (now != g_down[channel]) {
             g_last_edge[channel] = time_ms ? time_ms : 1;
             g_down[channel] = now;
-            emit(channel, now, time_ms);
+            edge(channel, now, time_ms);
         }
     }
     g_stamp_ns = 0;
@@ -487,7 +529,8 @@ int ezInputDown(int channel)
     bind_defaults();
     if (channel < 0 || channel >= EZ_IN_COUNT || solo_muted(channel))
         return 0;
-    return g_down[seat_map(channel)];
+    channel = seat_map(channel);
+    return g_down[channel] && !g_hush[channel];
 }
 
 int ezInputEvents(EzInputEvent *out, int max)
