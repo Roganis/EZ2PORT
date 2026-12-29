@@ -793,6 +793,11 @@ int ezp_loud_ini(char *out, size_t n);
 /* MEASURE LOUDNESS (measure.c): the sweep that writes it, from the SOUND
  * page; TEST stops it or leaves. EZ2_TEST_PAGE=loudness opens it alone. */
 int run_loudness_measure(int frame_limit, const char *shot);
+/* MASTER SOUND (mastertest.c), from the same page: the master chain heard on
+ * passages of the game, seen at work, and set. EZ2_TEST_PAGE=master alone. */
+int run_master_page(int frame_limit, const char *shot);
+/* The chain as g_cfg has it (`on`), or none of it. */
+void master_apply(int on);
 /* THE MASTER VOLUME IN FORCE: Volume, scaled by AttractVolume while the
  * cabinet is attracting. ezp_attract(1) from boot and on every title,
  * ezp_attract(0) the moment a START is taken (and in the test menu, whose

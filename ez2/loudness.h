@@ -59,6 +59,9 @@ void   ez2_loud_free(ez2_loud *m);
  * or -1 when the block list cannot grow (the meter stays usable; the rest of
  * the signal is then not counted). */
 int    ez2_loud_add(ez2_loud *m, const float *lr, size_t frames);
+/* The same for a signal whose full scale is not 1.0: each sample `scale`
+ * times what it is (a mix in 16-bit units: 1 / 32768). */
+int    ez2_loud_add_scaled(ez2_loud *m, const float *lr, size_t frames, double scale);
 
 /* The integrated loudness in LUFS, or EZ2_LOUD_SILENT. */
 double ez2_loud_integrated(const ez2_loud *m);

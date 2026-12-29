@@ -38,7 +38,7 @@
 #include "ezinspect.h"
 #include "../../ez2/ssf.h"
 #include "../../ez2/tone.h"
-#include "../../ez2/mbcomp.h"
+#include "../../ez2/master.h"
 #include "../../ez2/framestats.h"
 #include "../../ez2/alsadev.h"
 #include "ezwasapi.h"
@@ -235,40 +235,72 @@ void ezAudioToneSteep(int steep)
     if (g_lock) SDL_UnlockMutex(g_lock);
 }
 
-/* The compressor (ez2/mbcomp.h), the same arrangement: the game thread
- * names a preset under the lock, the mixer sets itself up for it there,
- * and the state is only ever the mixer's. A change starts it at rest. */
-static ez2_mbcomp       g_comp;
-static int              g_comp_want;
+/* The master chain (ez2/master.h), the same arrangement: the game thread says
+ * what it wants under the lock, the mixer changes over to it there, and the
+ * state is only ever the mixer's. A page that shows meters gets them the other
+ * way: gathered by the mixer, added up here under the lock, taken by the page. */
+static ez2_master        g_chain;
+static ez2_master_set    g_chain_want;
+static int               g_metering;
+static ez2_master_meters g_meters;
 
-void ezAudioCompressor(int preset)
+void ezAudioMaster(const ez2_master_set *set)
 {
-    if (preset < EZ2_COMP_OFF || preset >= EZ2_COMP_PRESETS)
-        preset = EZ2_COMP_OFF;
     if (g_lock) SDL_LockMutex(g_lock);
-    g_comp_want = preset;
+    g_chain_want = *set;
     if (g_lock) SDL_UnlockMutex(g_lock);
+}
+
+void ezAudioMasterMeter(int on)
+{
+    if (g_lock) SDL_LockMutex(g_lock);
+    g_metering = on != 0;
+    ez2_master_meters_reset(&g_meters);
+    if (g_lock) SDL_UnlockMutex(g_lock);
+}
+
+void ezAudioMasterRead(ez2_master_meters *out)
+{
+    if (g_lock) SDL_LockMutex(g_lock);
+    *out = g_meters;
+    ez2_master_meters_reset(&g_meters);
+    if (g_lock) SDL_UnlockMutex(g_lock);
+}
+
+static void meters_add(ez2_master_meters *to, const ez2_master_meters *m)
+{
+    int b;
+
+    if (m->in_peak > to->in_peak) to->in_peak = m->in_peak;
+    if (m->out_peak > to->out_peak) to->out_peak = m->out_peak;
+    to->in_sum += m->in_sum;
+    to->out_sum += m->out_sum;
+    to->frames += m->frames;
+    for (b = 0; b < EZ2_COMP_BANDS; b++)
+        if (m->band_gr[b] < to->band_gr[b]) to->band_gr[b] = m->band_gr[b];
+    if (m->limit_gr < to->limit_gr) to->limit_gr = m->limit_gr;
+}
+
+static void meter_level(const float *lr, int frames, float gain, double *peak, double *sum)
+{
+    int i;
+
+    for (i = 0; i < frames * 2; i++) {
+        double v = lr[i] * gain, a = v < 0.0 ? -v : v;
+
+        if (a > *peak)
+            *peak = a;
+        *sum += v * v;
+    }
 }
 
 /* THE OUTPUT STAGE. A dense chart puts dozens of voices on one frame and the
  * sum runs past full scale; a hard clamp there is a flat top on every such
  * peak, heard as a crackle on the loud bars (the owner, 2026-09-05). The
- * master gain is the operator's way to keep the sum in range; what still
- * goes over is rounded with a soft knee - unity up to 0.9, then a curve that
- * reaches 1.0 only asymptotically - so a peak loses its point, not its
- * shape. Below the knee nothing is touched, which is why it is safe to
- * leave on. */
-static float soft_knee(float x)
-{
-    const float knee = 0.9f, room = 1.0f - 0.9f;
-    float a = x < 0.0f ? -x : x, over, y;
-
-    if (a <= knee)
-        return x;
-    over = (a - knee) / room;                  /* 0.. */
-    y = knee + room * (over / (1.0f + over));  /* -> 1.0, never past */
-    return x < 0.0f ? -y : y;
-}
+ * master gain is the operator's way to keep the sum in range, the chain's
+ * limiter another; what still goes over is rounded with a soft knee
+ * (ez2_master_knee). Below the knee nothing is touched, which is why it is
+ * safe to leave on. */
 
 /* DirectSound works in hundredths of a decibel, and the engine hands the seam
  * those units unchanged (see platform.h). */
@@ -326,7 +358,7 @@ static void mixcall_note(int want_frames)
 
 static void mix_into(float *mix, int want_frames)
 {
-    int i, v;
+    int i, v, metering;
 
     SDL_LockMutex(g_lock);
     mixcall_note(want_frames);
@@ -422,32 +454,49 @@ static void mix_into(float *mix, int want_frames)
     if (g_tone.rate == 0.0 || g_tone.steep != g_tone_steep)
         ez2_tone_init(&g_tone, OUT_RATE, g_tone_steep);
     ez2_tone_set(&g_tone, g_tone_bass, g_tone_treble);
-    if (g_comp.rate == 0.0 || g_comp.preset != g_comp_want)
-        ez2_mbcomp_init(&g_comp, OUT_RATE, g_comp_want);
+    if (g_chain.rate == 0.0)
+        ez2_master_init(&g_chain, OUT_RATE, &g_chain_want);
+    else
+        ez2_master_change(&g_chain, &g_chain_want);
+    metering = g_chain.metering = g_metering;
     SDL_UnlockMutex(g_lock);
 
-    /* The compressor on the voices' sum - each already carrying its loudness
-     * trim - and BEFORE the tone shelves, so it never pushes back a boost
+    /* The chain on the voices' sum - each already carrying its loudness trim -
+     * and BEFORE the tone shelves, so the compressor never pushes back a boost
      * the player pressed for. Off costs nothing. */
-    ez2_mbcomp_process(&g_comp, mix, want_frames);
+    if (metering) {
+        ez2_master_meters_reset(&g_chain.m);
+        meter_level(mix, want_frames, g_master, &g_chain.m.in_peak, &g_chain.m.in_sum);
+    }
+    ez2_master_effects(&g_chain, mix, want_frames);
 
     /* The tone shelves on the whole sum, where the cabinet's card had its
      * tone controls - after every voice, before the output stage. A boost
-     * can lift a peak past full scale, and the knee below rounds it. */
+     * can lift a peak past full scale; the limiter and the knee have it. */
     ez2_tone_process(&g_tone, mix, want_frames);
 
-    /* The master gain, then the knee (see soft_knee); a wrapped sample is
-     * a click, so the range is still enforced after it. */
+    /* The master gain, the limiter, then the knee; a wrapped sample is a
+     * click, so the range is still enforced after it. */
     {
         float g = g_master;
 
+        for (i = 0; i < want_frames * 2; i++)
+            mix[i] *= g;
+        ez2_master_limit(&g_chain, mix, want_frames);
         for (i = 0; i < want_frames * 2; i++) {
-            float v = soft_knee(mix[i] * g);
+            float v = ez2_master_knee(mix[i]);
 
             if (v >  1.0f) v =  1.0f;
             if (v < -1.0f) v = -1.0f;
             mix[i] = v;
         }
+    }
+    if (metering) {
+        meter_level(mix, want_frames, 1.0f, &g_chain.m.out_peak, &g_chain.m.out_sum);
+        g_chain.m.frames = want_frames;
+        SDL_LockMutex(g_lock);
+        meters_add(&g_meters, &g_chain.m);
+        SDL_UnlockMutex(g_lock);
     }
 }
 
@@ -1069,6 +1118,26 @@ struct EzSoundData {
     ez2_ssf        ssf;
     char           file[1024];
 };
+
+EzSoundData *ezSoundFromPcm(const short *lr, unsigned frames)
+{
+    EzSoundData *d = (EzSoundData *)calloc(1, sizeof *d);
+    size_t n = (size_t)frames * 4;
+
+    if (!d || !(d->bytes = (unsigned char *)malloc(n ? n : 1))) {
+        free(d);
+        return 0;
+    }
+    memcpy(d->bytes, lr, n);
+    d->ssf.channels = 2;
+    d->ssf.sample_rate = OUT_RATE;
+    d->ssf.byte_rate = OUT_RATE * 4;
+    d->ssf.block_align = 4;
+    d->ssf.bits = 16;
+    d->ssf.data_bytes = n;
+    d->ssf.data = d->bytes;
+    return d;
+}
 
 void ezSoundDataFree(EzSoundData *d)
 {

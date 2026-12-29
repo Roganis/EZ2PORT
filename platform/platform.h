@@ -669,6 +669,8 @@ EzSound *ezSoundLoad(const char *path);
 typedef struct EzSoundData EzSoundData;
 EzSoundData *ezSoundRead(const char *path, int (*stop)(void *), void *arg);
 EzSound *ezSoundFromData(EzSoundData *d);
+/* The first half without a file: 16-bit stereo at the mixer's 44.1 kHz, copied. */
+EzSoundData *ezSoundFromPcm(const short *lr, unsigned frames);
 void     ezSoundDataFree(EzSoundData *d);
 void     ezSoundFree(EzSound *s);
 void     ezSoundPlay(EzSound *s, int loop);
@@ -809,11 +811,16 @@ int          ezAudioMasterVolumeGet(void);
 void         ezAudioTone(double bass_db, double treble_db);
 void         ezAudioToneSteep(int steep);
 
-/* THE COMPRESSOR (ez2/mbcomp.h): a gentle three-band one on the whole mix,
- * before the tone shelves - EZ2_COMP_OFF (0), _LIGHT (1) or _FIRM (2), as
- * portcfg's `Compressor`. No look-ahead, so it adds no latency. Set any
- * time; a change starts it at rest. */
-void         ezAudioCompressor(int preset);
+/* THE MASTER CHAIN (ez2/master.h): the compressor and the rest of what the whole
+ * mix goes through, as portcfg's `Compressor`, `Warmth`, `Air`, `Width` and
+ * `Limiter`. Nothing in it looks ahead, so it adds no latency. Set any time; the
+ * mix goes over to it in 20 ms. Its meters run between ezAudioMasterMeter(1) and
+ * (0); each read gives what there was since the last. */
+struct ez2_master_set;
+struct ez2_master_meters;
+void         ezAudioMaster(const struct ez2_master_set *set);
+void         ezAudioMasterMeter(int on);
+void         ezAudioMasterRead(struct ez2_master_meters *out);
 
 /* Which backend is actually LIVE, which is not always the one asked for: every
  * path falls back to shared rather than refusing to start. EZ_AUDIO_* again,

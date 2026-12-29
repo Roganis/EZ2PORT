@@ -33,7 +33,9 @@
  *     Loudness  = imported     ; off | imported | all: level songs by loudness.ini
  *     LoudnessTarget = game    ; game | a LUFS figure for play (-6)
  *     LoudnessMaxBoost = 10    ; dB a quiet song may be raised, at most
- *     Compressor = off         ; off | light | firm: three-band, on the whole mix
+ *     Compressor = off         ; off | light | firm | punch | heavy: three-band, on the whole mix
+ *     Warmth, Air, Width = off ; off | low | medium | high
+ *     Limiter = off            ; off | clean | loud
  *     AttractVolume = 100      ; percent of Volume before a START is taken
  *     AttractSong = on         ; off | on: a song plays itself between titles
  *     PerfOverlay = off        ; off | fps | full: frame rate in a corner
@@ -174,6 +176,9 @@ typedef struct ez2_portcfg {
      * (ez2/mbcomp.h), EZ2_COMP_*. Off by default - it changes how every
      * song sounds, which is the operator's call, not the port's. */
     int    compressor;
+    /* `Warmth`, `Air`, `Width` = off | low | medium | high and `Limiter` = off |
+     * clean | loud: the rest of the master chain (ez2/master.h). Off likewise. */
+    int    warmth, air, width, limiter;
     /* `AttractVolume = 100`: the master volume while the cabinet is
      * ATTRACTING - the boot warning, the title and the attract cycle's
      * WarningShort - as a percent of `Volume`, back to the whole of it the

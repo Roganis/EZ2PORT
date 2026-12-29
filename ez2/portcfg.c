@@ -10,7 +10,7 @@
 #include "cfgdir.h"
 #include "layout.h"
 #include "loudness.h"
-#include "mbcomp.h"
+#include "master.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -89,7 +89,9 @@ const char *ez2_portcfg_loudness_name(int m)
 
 const char *ez2_portcfg_comp_name(int m)
 {
-    return m == EZ2_COMP_FIRM  ? "firm"
+    return m == EZ2_COMP_HEAVY ? "heavy"
+         : m == EZ2_COMP_PUNCH ? "punch"
+         : m == EZ2_COMP_FIRM  ? "firm"
          : m == EZ2_COMP_LIGHT ? "light"
                                : "off";
 }
@@ -141,7 +143,9 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
     static const char *const kUi[]    = { "bg", "center", "cover" };
     static const char *const kAudio[] = { "shared", "exclusive", "asio" };
     static const char *const kLoud[]  = { "off", "imported", "all" };
-    static const char *const kComp[]  = { "off", "light", "firm" };
+    static const char *const kComp[]  = { "off", "light", "firm", "punch", "heavy" };
+    static const char *const kAmount[] = { "off", "low", "medium", "high" };
+    static const char *const kLimit[] = { "off", "clean", "loud" };
     static const char *const kPerf[]  = { "off", "fps", "full" };
     char line[256];
     FILE *f;
@@ -260,6 +264,14 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
             v = pick(val, kComp, EZ2_COMP_PRESETS);
             if (v >= 0)
                 c->compressor = v;
+        } else if (match(key, "Warmth") || match(key, "Air") || match(key, "Width")) {
+            v = pick(val, kAmount, EZ2_MASTER_AMOUNTS);
+            if (v >= 0)
+                *(match(key, "Warmth") ? &c->warmth : match(key, "Air") ? &c->air : &c->width) = v;
+        } else if (match(key, "Limiter")) {
+            v = pick(val, kLimit, EZ2_LIMIT_MODES);
+            if (v >= 0)
+                c->limiter = v;
         } else if (match(key, "Debounce")) {
             v = atoi(val);
             if (v >= 0 && v <= 100)
@@ -381,10 +393,19 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "LoudnessTarget = %s\n"
         "; the most a quiet song is raised, dB (0..24)\n"
         "LoudnessMaxBoost = %d\n"
-        "; a gentle three-band compressor on the whole mix, after the\n"
-        "; levelling and before FX1/FX2: off, light (2:1) or firm (3:1).\n"
-        "; Evens out a song's quiet and loud stretches; no added latency\n"
+        "; the master chain, heard and set in the test menu (PORT SETTINGS >\n"
+        "; SOUND > MASTER SOUND); none of it adds latency. A three-band\n"
+        "; compressor, which evens out a song's quiet and loud stretches:\n"
+        "; off, light, firm, punch (the hits stand out) or heavy\n"
         "Compressor  = %s\n"
+        "; the bass's overtones, the treble and the stereo sides brought up:\n"
+        "; off, low, medium or high\n"
+        "Warmth      = %s\n"
+        "Air         = %s\n"
+        "Width       = %s\n"
+        "; loud peaks turned down instead of cut: off, clean, or loud (keeps\n"
+        "; more of the volume)\n"
+        "Limiter     = %s\n"
         "; the volume before a START is taken - the title and the attract\n"
         "; cycle - as a percent of Volume; 100 = as loud as a game\n"
         "AttractVolume = %d\n"
@@ -438,6 +459,10 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         target,
         c->loudness_max_boost,
         ez2_portcfg_comp_name(c->compressor),
+        ez2_amount_name(c->warmth),
+        ez2_amount_name(c->air),
+        ez2_amount_name(c->width),
+        ez2_limit_name(c->limiter),
         c->attract_volume,
         ez2_portcfg_onoff_name(c->attract_song),
         ez2_portcfg_overlay_name(c->perf_overlay),

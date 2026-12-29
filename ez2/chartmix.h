@@ -37,19 +37,40 @@ enum {
     EZ2_CHARTMIX_NOT_CHART,
     EZ2_CHARTMIX_NO_INDEX,      /* its .ezi is missing or unreadable */
     EZ2_CHARTMIX_TEMPO,
-    EZ2_CHARTMIX_MEMORY
+    EZ2_CHARTMIX_MEMORY,
+    EZ2_CHARTMIX_STOPPED        /* `stop` was raised */
 };
+
+/* THE CHARTS OF ONE FOLDER SHARE NEARLY EVERYTHING (the loudness sweep mixes
+ * them one after another): the same samples, and mostly the same mix - a harder
+ * chart puts on the keys what an easier one leaves in the backing, and every
+ * note sounds here either way. Handed one of these, a render finds the samples
+ * already read, and when what it would mix
+ * has been mixed before says which chart that was instead (`same_as`). One
+ * thread's; another folder's chart empties it. */
+typedef struct ez2_chartmix_song ez2_chartmix_song;
+ez2_chartmix_song *ez2_chartmix_song_new(void);
+void ez2_chartmix_song_free(ez2_chartmix_song *s);
 
 typedef struct ez2_chartmix_opts {
     double seconds;     /* stop the mix here; 0 for the whole song */
     int    ring;        /* every sample to its own end, no stop at the
                          * chart's last record (m40fd20) - a BGM tail */
     int    check_only;  /* resolve the samples and stop: no mix */
+    ez2_chartmix_song *song;    /* or null */
+    int    tag;         /* with `song`: this chart's name in it, over 0 */
+    /* given, the mix is handed over a piece at a time, in order, and `mix`
+     * stays null: a piece fits a core's cache, a whole song does not */
+    void (*sink)(void *user, const float *lr, size_t frames);
+    void  *sink_user;
+    const volatile int *stop;   /* or null: looked at before each sample's file */
 } ez2_chartmix_opts;
 
 typedef struct ez2_chartmix {
     float  *mix;        /* interleaved stereo at EZ2_CHARTMIX_RATE in 16-bit
                          * units (32768 = full scale), NOT clamped */
+    int     same_as;    /* the tag of the chart that sounds the same, with
+                         * `mix` null and the counts this chart's own; or 0 */
     size_t  frames;
     double  seconds;    /* the mix's length */
     long    played;     /* notes that sounded */

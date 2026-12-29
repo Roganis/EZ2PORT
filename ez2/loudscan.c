@@ -114,6 +114,7 @@ void ez2_loud_scan_free(ez2_loud_scan *s)
     for (i = 0; i < s->n; i++)
         free(s->job[i].path);
     free(s->job);
+    free(s->group);
     memset(s, 0, sizeof *s);
 }
 
@@ -502,55 +503,112 @@ static int measure_sound(const char *path, ez2_loud_job *r)
     return 1;
 }
 
-/* One chart as the voices sum it: no master volume, no knee, no trim. */
-static int measure_chart(const char *path, const char *exe, ez2_loud_job *r)
+static void chart_heard(void *user, const float *lr, size_t frames)
 {
+    ez2_loud_add_scaled((ez2_loud *)user, lr, frames, 1.0 / 32768.0);
+}
+
+/* One chart as the voices sum it: no master volume, no knee, no trim. `tag` is
+ * its job, and `*same` the job whose mix is this one, heard already, or -1. */
+static int measure_chart(const char *path, const char *exe, ez2_chartmix_song *song,
+                         int tag, ez2_loud_job *r, int *same)
+{
+    ez2_chartmix_opts o;
     ez2_chartmix mix;
     ez2_loud m;
-    float buf[4096 * 2];
-    size_t f, k;
-    int ok = 0;
 
-    if (ez2_chartmix_render(path, exe, 0, &mix) != EZ2_CHARTMIX_OK)
+    *same = -1;
+    memset(&o, 0, sizeof o);
+    o.song = song;
+    o.tag = tag + 1;
+    o.sink = chart_heard;
+    o.sink_user = &m;
+    if (ez2_loud_init(&m, EZ2_CHARTMIX_RATE) != 0)
         return 0;
-    if (ez2_loud_init(&m, EZ2_CHARTMIX_RATE) == 0) {
-        for (f = 0; f < mix.frames; f += k) {
-            for (k = 0; k < 4096 && f + k < mix.frames; k++) {
-                buf[k * 2]     = mix.mix[(f + k) * 2] / 32768.0f;
-                buf[k * 2 + 1] = mix.mix[(f + k) * 2 + 1] / 32768.0f;
-            }
-            ez2_loud_add(&m, buf, k);
-        }
-        meter_result(&m, r);
-        r->notes = mix.played;
-        r->unmapped = mix.unmapped;
-        r->missing = mix.missing;
+    if (ez2_chartmix_render(path, exe, &o, &mix) != EZ2_CHARTMIX_OK) {
         ez2_loud_free(&m);
-        ok = 1;
+        return 0;
     }
+    r->notes = mix.played;
+    r->unmapped = mix.unmapped;
+    r->missing = mix.missing;
+    if (mix.same_as) {
+        *same = mix.same_as - 1;
+    } else {
+        meter_result(&m, r);
+    }
+    ez2_loud_free(&m);
     ez2_chartmix_free(&mix);
-    return ok;
+    return 1;
+}
+
+/* THE WORK IS HANDED OUT BY THE FOLDER, a song's charts to one worker, for what
+ * they share (chartmix.h) - and the folder with the most first, so that none is
+ * left to one core at the end. The previews go one by one. */
+typedef struct ez2_loud_group { int first, end, todo; } ez2_loud_group;
+
+static int same_folder(const ez2_loud_job *a, const ez2_loud_job *b)
+{
+    const char *p = strrchr(a->path, '/'), *q = strrchr(b->path, '/');
+    size_t n = p ? (size_t)(p - a->path) : 0;
+
+    return !a->preview && !b->preview && p && q && n == (size_t)(q - b->path) &&
+           memcmp(a->path, b->path, n) == 0;
+}
+
+static int cmp_group(const void *a, const void *b)
+{
+    const ez2_loud_group *x = (const ez2_loud_group *)a, *y = (const ez2_loud_group *)b;
+
+    if (x->todo != y->todo)
+        return x->todo > y->todo ? -1 : 1;
+    return x->first < y->first ? -1 : x->first > y->first;
+}
+
+static int make_groups(ez2_loud_scan *s)
+{
+    int i, n = 0;
+
+    free(s->group);
+    s->ngroup = 0;
+    s->group = (ez2_loud_group *)malloc((size_t)(s->n ? s->n : 1) * sizeof *s->group);
+    if (!s->group)
+        return 0;
+    for (i = 0; i < s->n; i++) {
+        if (!n || !same_folder(&s->job[i - 1], &s->job[i])) {
+            s->group[n].first = i;
+            s->group[n++].todo = 0;
+        }
+        s->group[n - 1].end = i + 1;
+        s->group[n - 1].todo += s->job[i].state == EZ2_LJ_TODO;
+    }
+    qsort(s->group, (size_t)n, sizeof *s->group, cmp_group);
+    s->ngroup = n;
+    return 1;
 }
 
 static int worker(void *arg)
 {
     ez2_loud_scan *s = (ez2_loud_scan *)arg;
+    ez2_chartmix_song *song = ez2_chartmix_song_new();
+    int at = 0, end = 0;
 
     /* the songs as shipped, and the theme table is the main thread's */
     ez2_vfs_game_only(1);
     for (;;) {
         ez2_loud_job r, *j;
-        int at = -1, ok;
+        int ok, same = -1;
 
         ez2_mutex_lock(&s->lock);
-        while (!s->cancel && s->next < s->n) {
-            if (s->job[s->next].state == EZ2_LJ_TODO) {
-                at = s->next++;
+        for (;;) {
+            while (at < end && s->job[at].state != EZ2_LJ_TODO)
+                at++;
+            if (at < end || s->next >= s->ngroup)
                 break;
-            }
-            s->next++;
+            at = s->group[s->next].first;
+            end = s->group[s->next++].end;
         }
-        if (at < 0) {
+        if (s->cancel || at >= end) {
             s->active--;
             ez2_mutex_unlock(&s->lock);
             break;
@@ -560,9 +618,14 @@ static int worker(void *arg)
         j = &s->job[at];
         memset(&r, 0, sizeof r);
         ok = j->preview ? measure_sound(j->path, &r)
-                        : measure_chart(j->path, s->have_exe ? s->exe : 0, &r);
+                        : measure_chart(j->path, s->have_exe ? s->exe : 0, song, at, &r, &same);
 
         ez2_mutex_lock(&s->lock);
+        if (ok && same >= 0) {          /* this worker's own, and done */
+            r.lufs = s->job[same].lufs;
+            r.peak = s->job[same].peak;
+            r.seconds = s->job[same].seconds;
+        }
         if (ok) {
             j->lufs = r.lufs;
             j->peak = r.peak;
@@ -581,6 +644,7 @@ static int worker(void *arg)
             s->on_job(j, s->finished, s->todo, s->on_job_user);
         ez2_mutex_unlock(&s->lock);
     }
+    ez2_chartmix_song_free(song);
     return 0;
 }
 
@@ -607,7 +671,7 @@ int ez2_loud_scan_start(ez2_loud_scan *s, int threads)
         threads = max;
     if (threads > s->todo)
         threads = s->todo > 0 ? s->todo : 1;
-    if (ez2_mutex_init(&s->lock) != 0)
+    if (!make_groups(s) || ez2_mutex_init(&s->lock) != 0)
         return -1;
     s->running = 1;
     s->threads = 0;

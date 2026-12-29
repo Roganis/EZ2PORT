@@ -35,7 +35,9 @@
  *
  * The three banks lose the same to within 0.2 dB, so one makeup per preset
  * holds for all of them; after it the levelled songs still sit within
- * ~0.4 dB (light) / ~0.7 dB (firm) of each other. */
+ * ~0.4 dB (light) / ~0.7 dB (firm) of each other. PUNCH and HEAVY the same way
+ * (2026-12-29) on 32 charts of 20 songs, as they come: -2.1 and -8.5 dB, their
+ * range from 6.8 LU to 5.2 and 3.4 (firm: 5.1). */
 static const struct {
     ez2_comp_band band[EZ2_COMP_BANDS];
     double makeup_db;
@@ -50,6 +52,14 @@ static const struct {
     { { { -8.0, 3.0, 10.0, 12.0, 200.0 },
         { -10.0, 3.0, 10.0, 6.0, 140.0 },
         { -13.0, 3.0, 10.0, 3.0, 100.0 } }, 2.4 },
+    /* punch: the attack longer than a drum's */
+    { { { -10.0, 3.5, 8.0, 35.0, 130.0 },
+        { -12.0, 3.5, 8.0, 25.0, 100.0 },
+        { -15.0, 3.5, 8.0, 15.0, 70.0 } }, 2.1 },
+    /* heavy: 5:1 from far down */
+    { { { -16.0, 5.0, 10.0, 8.0, 260.0 },
+        { -18.0, 5.0, 10.0, 4.0, 180.0 },
+        { -21.0, 5.0, 10.0, 2.0, 120.0 } }, 8.5 },
 };
 
 int ez2_comp_preset(int preset, ez2_comp_band band[EZ2_COMP_BANDS],
@@ -95,14 +105,14 @@ static void butter(ez2_biquad *f, double rate, double hz, int high)
     f->a2 = (1.0 - alpha) / a0;
 }
 
-static void lr4_init(ez2_lr4 *f, double rate, double hz, int high)
+void ez2_lr4_init(ez2_lr4 *f, double rate, double hz, int high)
 {
     memset(f, 0, sizeof *f);
     butter(&f->c, rate, hz, high);
 }
 
 /* Transposed Direct Form II, through both sections. */
-static double lr4(ez2_lr4 *f, int ch, double x)
+double ez2_lr4_run(ez2_lr4 *f, int ch, double x)
 {
     const ez2_biquad *c = &f->c;
     int s;
@@ -129,12 +139,12 @@ void ez2_mbcomp_init(ez2_mbcomp *m, double rate, int preset)
         return;
     }
     m->preset = preset;
-    lr4_init(&m->lp1, rate, EZ2_COMP_SPLIT_LOW, 0);
-    lr4_init(&m->hp1, rate, EZ2_COMP_SPLIT_LOW, 1);
-    lr4_init(&m->lp2, rate, EZ2_COMP_SPLIT_HIGH, 0);
-    lr4_init(&m->hp2, rate, EZ2_COMP_SPLIT_HIGH, 1);
-    lr4_init(&m->aplp, rate, EZ2_COMP_SPLIT_HIGH, 0);
-    lr4_init(&m->aphp, rate, EZ2_COMP_SPLIT_HIGH, 1);
+    ez2_lr4_init(&m->lp1, rate, EZ2_COMP_SPLIT_LOW, 0);
+    ez2_lr4_init(&m->hp1, rate, EZ2_COMP_SPLIT_LOW, 1);
+    ez2_lr4_init(&m->lp2, rate, EZ2_COMP_SPLIT_HIGH, 0);
+    ez2_lr4_init(&m->hp2, rate, EZ2_COMP_SPLIT_HIGH, 1);
+    ez2_lr4_init(&m->aplp, rate, EZ2_COMP_SPLIT_HIGH, 0);
+    ez2_lr4_init(&m->aphp, rate, EZ2_COMP_SPLIT_HIGH, 1);
     for (b = 0; b < EZ2_COMP_BANDS; b++) {
         m->att[b] = exp(-1000.0 / (m->band[b].attack_ms * rate));
         m->rel[b] = exp(-1000.0 / (m->band[b].release_ms * rate));
@@ -154,13 +164,13 @@ void ez2_mbcomp_process(ez2_mbcomp *m, float *lr, int frames)
         for (ch = 0; ch < 2; ch++) {
             double x = lr[i * 2 + ch] + ANTI_DENORMAL, lo, rest;
 
-            lo   = lr4(&m->lp1, ch, x);
-            rest = lr4(&m->hp1, ch, x);
+            lo   = ez2_lr4_run(&m->lp1, ch, x);
+            rest = ez2_lr4_run(&m->hp1, ch, x);
             /* the low band through the upper split's pair too, so its phase
              * matches what the mid and high bands went through */
-            band[0][ch] = lr4(&m->aplp, ch, lo) + lr4(&m->aphp, ch, lo);
-            band[1][ch] = lr4(&m->lp2, ch, rest);
-            band[2][ch] = lr4(&m->hp2, ch, rest);
+            band[0][ch] = ez2_lr4_run(&m->aplp, ch, lo) + ez2_lr4_run(&m->aphp, ch, lo);
+            band[1][ch] = ez2_lr4_run(&m->lp2, ch, rest);
+            band[2][ch] = ez2_lr4_run(&m->hp2, ch, rest);
         }
         for (b = 0; b < EZ2_COMP_BANDS; b++) {
             double pk = fabs(band[b][0]) > fabs(band[b][1]) ? fabs(band[b][0])
@@ -172,6 +182,8 @@ void ez2_mbcomp_process(ez2_mbcomp *m, float *lr, int frames)
             y = a * y + (1.0 - a) * gc;
             m->gr_db[b] = y;
             g = pow(10.0, y / 20.0);
+            if (m->least_db && y < m->least_db[b])
+                m->least_db[b] = y;
             out[0] += band[b][0] * g;
             out[1] += band[b][1] * g;
         }

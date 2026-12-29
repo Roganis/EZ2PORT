@@ -1247,7 +1247,7 @@ tables_done:
     ezAudioBackend(g_cfg.audio, g_cfg.audio_device);
     ezp_volume_apply();
     ezAudioToneSteep(g_cfg.tone_steep);
-    ezAudioCompressor(g_cfg.compressor);
+    master_apply(1);
     ezPerfOverlay(ez2_faithful() ? 0 : g_cfg.perf_overlay);
     ezSetVsync(g_cfg.vsync);
     ezSetHardSync(g_cfg.hard_sync);

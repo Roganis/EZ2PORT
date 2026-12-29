@@ -16,6 +16,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -80,7 +83,49 @@ void ez2_loud_free(ez2_loud *m)
     m->nsub = m->capsub = 0;
 }
 
-/* Transposed Direct Form II, one sample. */
+/* Transposed Direct Form II. The two channels go side by side where the
+ * machine has the registers for it: the same arithmetic, half the time. */
+#if defined(__SSE2__)
+static double run(ez2_loud *m, const float *lr, size_t n, double scale)
+{
+    const __m128d k = _mm_set1_pd(scale), mag = _mm_castsi128_pd(
+                      _mm_set_epi32(0x7fffffff, -1, 0x7fffffff, -1));
+    const __m128d a0 = _mm_set1_pd(m->s1[0]), a1 = _mm_set1_pd(m->s1[1]),
+                  a2 = _mm_set1_pd(m->s1[2]), a3 = _mm_set1_pd(m->s1[3]),
+                  a4 = _mm_set1_pd(m->s1[4]), b1 = _mm_set1_pd(m->s2[1]),
+                  b3 = _mm_set1_pd(m->s2[3]), b4 = _mm_set1_pd(m->s2[4]);
+    __m128d p0 = _mm_setr_pd(m->z[0][0][0], m->z[0][1][0]);
+    __m128d p1 = _mm_setr_pd(m->z[0][0][1], m->z[0][1][1]);
+    __m128d q0 = _mm_setr_pd(m->z[1][0][0], m->z[1][1][0]);
+    __m128d q1 = _mm_setr_pd(m->z[1][0][1], m->z[1][1][1]);
+    __m128d peak = _mm_set1_pd(m->peak), sum = _mm_setzero_pd();
+    double two[2];
+    size_t f;
+
+    for (f = 0; f < n; f++) {
+        __m128d x = _mm_mul_pd(_mm_cvtps_pd(_mm_loadl_pi(_mm_setzero_ps(),
+                               (const __m64 *)(const void *)(lr + f * 2))), k), y;
+
+        peak = _mm_max_pd(peak, _mm_and_pd(x, mag));
+        y = _mm_add_pd(_mm_mul_pd(a0, x), p0);
+        p0 = _mm_add_pd(_mm_sub_pd(_mm_mul_pd(a1, x), _mm_mul_pd(a3, y)), p1);
+        p1 = _mm_sub_pd(_mm_mul_pd(a2, x), _mm_mul_pd(a4, y));
+        /* the high-pass: 1 -2 1 */
+        x = y;
+        y = _mm_add_pd(x, q0);
+        q0 = _mm_add_pd(_mm_sub_pd(_mm_mul_pd(b1, x), _mm_mul_pd(b3, y)), q1);
+        q1 = _mm_sub_pd(x, _mm_mul_pd(b4, y));
+        sum = _mm_add_pd(sum, _mm_mul_pd(y, y));
+    }
+    _mm_storeu_pd(two, p0); m->z[0][0][0] = two[0]; m->z[0][1][0] = two[1];
+    _mm_storeu_pd(two, p1); m->z[0][0][1] = two[0]; m->z[0][1][1] = two[1];
+    _mm_storeu_pd(two, q0); m->z[1][0][0] = two[0]; m->z[1][1][0] = two[1];
+    _mm_storeu_pd(two, q1); m->z[1][0][1] = two[0]; m->z[1][1][1] = two[1];
+    _mm_storeu_pd(two, peak); m->peak = two[0] > two[1] ? two[0] : two[1];
+    _mm_storeu_pd(two, sum);
+    return two[0] + two[1];
+}
+#else
 static double stage(const double c[5], double z[2], double x)
 {
     double y = c[0] * x + z[0];
@@ -90,35 +135,55 @@ static double stage(const double c[5], double z[2], double x)
     return y;
 }
 
-int ez2_loud_add(ez2_loud *m, const float *lr, size_t frames)
+static double run(ez2_loud *m, const float *lr, size_t n, double scale)
 {
+    double sum = 0.0;
     size_t f;
     int ch;
 
-    if (!m || !lr || m->sub_frames == 0)
-        return -1;
-    for (f = 0; f < frames; f++) {
-        double sq = 0.0;
-
+    for (f = 0; f < n; f++)
         for (ch = 0; ch < 2; ch++) {
-            double x = lr[f * 2 + ch], a = fabs(x), y;
+            double x = lr[f * 2 + ch] * scale, a = fabs(x), y;
 
             if (a > m->peak)
                 m->peak = a;
             y = stage(m->s1, m->z[0][ch], x);
             y = stage(m->s2, m->z[1][ch], y);
-            sq += y * y;
+            sum += y * y;
         }
-        m->sub_sum += sq;
-        m->frames++;
-        if (++m->sub_fill < m->sub_frames)
-            continue;
+    return sum;
+}
+#endif
+
+int ez2_loud_add(ez2_loud *m, const float *lr, size_t frames)
+{
+    return ez2_loud_add_scaled(m, lr, frames, 1.0);
+}
+
+int ez2_loud_add_scaled(ez2_loud *m, const float *lr, size_t frames, double scale)
+{
+    if (!m || !lr || m->sub_frames == 0)
+        return -1;
+    while (frames > 0) {
+        size_t n = m->sub_frames - m->sub_fill;
+
+        if (n > frames)
+            n = frames;
+        m->sub_sum += run(m, lr, n, scale);
+        m->frames += n;
+        lr += n * 2;
+        frames -= n;
+        if ((m->sub_fill += n) < m->sub_frames)
+            break;
         if (m->nsub == m->capsub) {
             size_t cap = m->capsub ? m->capsub * 2 : 4096;
             double *grown = (double *)realloc(m->subs, cap * sizeof *grown);
 
-            if (!grown)
+            if (!grown) {
+                m->sub_fill = 0;
+                m->sub_sum = 0.0;
                 return -1;
+            }
             m->subs = grown;
             m->capsub = cap;
         }

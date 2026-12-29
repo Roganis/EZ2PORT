@@ -61,6 +61,7 @@ add_library(ez2core STATIC
   ez2/chartmix.c
   ez2/thread.c
   ez2/mbcomp.c
+  ez2/master.c
   ez2/framestats.c
   ez2/benchreport.c
   ez2/kezvoice.c
@@ -876,6 +877,7 @@ if(SDL3_FOUND)
     tools/ez2play/screens.c tools/ez2play/flow.c
     tools/ez2play/clips.c tools/ez2play/ranking.c tools/ez2play/testmenu.c
     tools/ez2play/portmenu.c tools/ez2play/bench.c tools/ez2play/measure.c
+    tools/ez2play/mastertest.c
     tools/ez2play/update.c
     tools/ez2play/skinexport.c tools/ez2play/transition.c
     tools/ez2play/deck.c tools/ez2play/warm.c tools/ez2play/ahead.c
@@ -1293,6 +1295,11 @@ if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stagelead.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_stagelead_scratch)
   set_tests_properties(stage_lead PROPERTIES TIMEOUT 200 SKIP_RETURN_CODE 77)
+  # the test menu's MASTER SOUND page, heard, seen and set
+  add_test(NAME master_page
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_masterpage.py
+                   $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_masterpage_scratch)
+  set_tests_properties(master_page PROPERTIES TIMEOUT 200 SKIP_RETURN_CODE 77)
   # a card's speed is the green number, from one tempo to the next
   add_test(NAME card_speed
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardspeed.py
@@ -1512,6 +1519,7 @@ ez2_core_test(test_loudness loudness_meter)
 ez2_core_test(test_update update)
 ez2_core_test(test_loudscan loudness_sweep)
 ez2_core_test(test_mbcomp multiband_compressor)
+ez2_core_test(test_master master_chain)
 ez2_core_test(test_framestats frame_stats)
 ez2_core_test(test_ezlate late_present)
 target_link_libraries(test_ezlate PRIVATE SDL3::SDL3)

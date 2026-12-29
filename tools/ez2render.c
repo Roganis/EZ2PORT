@@ -12,7 +12,10 @@
  *
  *   --gain DB     the chart's mix raised (or lowered) by DB first - what the
  *                 loudness levelling (ez2/loudness.h) puts on its voices
- *   --comp PRESET then the mixer's compressor, light | firm (ez2/mbcomp.h)
+ *   --comp PRESET then the mixer's compressor: light, firm, punch, heavy (ez2/mbcomp.h)
+ *   --master W,A,S,L[,V]  the rest of the master chain (ez2/master.h): warmth, air
+ *                 and width 0..3, limiter 0..2, and at a master volume of V percent
+ *                 the output stage as well, so what is written is what is heard
  *   --ring        every sample plays to its own end: no stop at the chart's
  *                 last record (m40fd20), and the WAV runs until the last one
  *                 has finished - a song's BGM tail for a
@@ -60,6 +63,7 @@
 #include "../ez2/ssf.h"
 #include "../ez2/file.h"
 #include "../ez2/loudness.h"
+#include "../ez2/master.h"
 #include "../ez2/loudscan.h"
 #include "../ez2/mbcomp.h"
 #include "../ez2/cfgdir.h"
@@ -256,6 +260,8 @@ int main(int argc, char **argv)
     int check_only = 0, loudness = 0, comp = EZ2_COMP_OFF, ring = 0;
     int library = 0, report_only = 0, threads = 0;
     double gain_db = 0.0;
+    ez2_master_set mset = { 0, 0, 0, 0, 0 };
+    int chain = 0, volume = 0;
     const char *ssf_path = 0;
     ez2_chartmix mix;
     ez2_chartmix_opts opts;
@@ -272,11 +278,16 @@ int main(int argc, char **argv)
             ssf_path = argv[++i];
         else if (strcmp(argv[i], "--gain") == 0 && i + 1 < argc)
             gain_db = atof(argv[++i]);
+        else if (strcmp(argv[i], "--master") == 0 && i + 1 < argc)
+            chain = sscanf(argv[++i], "%d,%d,%d,%d,%d", &mset.warmth, &mset.air,
+                           &mset.width, &mset.limiter, &volume) >= 4;
         else if (strcmp(argv[i], "--comp") == 0 && i + 1 < argc) {
             const char *c = argv[++i];
 
             comp = !strcmp(c, "light") ? EZ2_COMP_LIGHT
-                 : !strcmp(c, "firm")  ? EZ2_COMP_FIRM : EZ2_COMP_OFF;
+                 : !strcmp(c, "firm")  ? EZ2_COMP_FIRM
+                 : !strcmp(c, "punch") ? EZ2_COMP_PUNCH
+                 : !strcmp(c, "heavy") ? EZ2_COMP_HEAVY : EZ2_COMP_OFF;
         }
         else if (strcmp(argv[i], "--library") == 0) library = 1;
         else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc) root = argv[++i];
@@ -338,19 +349,29 @@ int main(int argc, char **argv)
 
     /* --- the levelling's gain, then the compressor, as the mixer runs them
      * (voices, trim, compressor; the tone and the master come after) --- */
-    if (gain_db != 0.0 || comp != EZ2_COMP_OFF) {
-        static ez2_mbcomp mb;
+    if (gain_db != 0.0 || comp != EZ2_COMP_OFF || chain) {
+        static ez2_master ms;
         double g = pow(10.0, gain_db / 20.0);
         float buf[4096 * 2];
         size_t f, k;
 
-        ez2_mbcomp_init(&mb, OUT_RATE, comp);
+        mset.comp = comp;
+        ez2_master_init(&ms, OUT_RATE, &mset);
         for (f = 0; f < mix.frames; f += k) {
             for (k = 0; k < 4096 && f + k < mix.frames; k++) {
                 buf[k * 2]     = (float)(mix.mix[(f + k) * 2] * g / 32768.0);
                 buf[k * 2 + 1] = (float)(mix.mix[(f + k) * 2 + 1] * g / 32768.0);
             }
-            ez2_mbcomp_process(&mb, buf, (int)k);
+            ez2_master_effects(&ms, buf, (int)k);
+            if (volume > 0) {
+                size_t q;
+
+                for (q = 0; q < k * 2; q++)
+                    buf[q] *= (float)volume / 100.0f;
+                ez2_master_limit(&ms, buf, (int)k);
+                for (q = 0; q < k * 2; q++)
+                    buf[q] = ez2_master_knee(buf[q]);
+            }
             for (k = 0; k < 4096 && f + k < mix.frames; k++) {
                 mix.mix[(f + k) * 2]     = buf[k * 2] * 32768.0f;
                 mix.mix[(f + k) * 2 + 1] = buf[k * 2 + 1] * 32768.0f;

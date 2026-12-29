@@ -41,6 +41,12 @@
  * `loudness.cache`), so a run after importing songs measures only what is
  * new, and a run stopped half way goes on from where it was.
  *
+ * MOST CHARTS ARE A MIX ALREADY MEASURED. A folder's charts are handed to one
+ * worker together: it reads their samples once, and a chart whose playbacks are
+ * another's - the easier and the harder chart of a song sound the same when
+ * every note is played - takes that one's figures (chartmix.h). Two charts in
+ * three of the shipped library.
+ *
  * The game's data is the user's: nothing this reads or writes belongs in the
  * repository.
  */
@@ -85,6 +91,8 @@ typedef struct ez2_loud_scan {
     /* the run's own */
     char          exe[1024];
     int           have_exe, next, threads, running, active;
+    struct ez2_loud_group *group;       /* the jobs by folder; `next` is one of these */
+    int           ngroup;
     char          last[160];
     ez2_mutex     lock;
     ez2_thread    worker[64];

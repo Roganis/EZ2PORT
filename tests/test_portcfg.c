@@ -5,7 +5,7 @@
  */
 #include "../ez2/portcfg.h"
 #include "../ez2/loudness.h"
-#include "../ez2/mbcomp.h"
+#include "../ez2/master.h"
 #include "../ez2/layout.h"
 
 #include <stdio.h>
@@ -338,6 +338,10 @@ static void test_loudness(void)
     write_text(path, "[Port]\nCompressor = Firm\n");
     check(ez2_portcfg_load(path, &c) == 1 && c.compressor == EZ2_COMP_FIRM,
           "Compressor = firm read");
+    check(!c.warmth && !c.air && !c.width && !c.limiter, "and so is the rest of the chain");
+    write_text(path, "[Port]\nWarmth = low\nAir = Medium\nWidth = high\nLimiter = loud\n");
+    ez2_portcfg_load(path, &c);
+    check(c.warmth == 1 && c.air == 2 && c.width == 3 && c.limiter == EZ2_LIMIT_LOUD, "its settings read");
     write_text(path, "[Port]\nCompressor = hard\n");
     ez2_portcfg_load(path, &c);
     check(c.compressor == EZ2_COMP_FIRM, "an unknown preset is ignored");
@@ -346,6 +350,8 @@ static void test_loudness(void)
     ez2_portcfg_defaults(&c);
     ez2_portcfg_load(path, &c);
     check(c.compressor == EZ2_COMP_LIGHT, "Compressor = light round-trips");
+    check(c.warmth == 1 && c.air == 2 && c.width == 3 && c.limiter == EZ2_LIMIT_LOUD,
+          "and the chain with it");
 
     ez2_portcfg_defaults(&c);
     check(c.attract_volume == 100, "the attract volume is the game's by default");

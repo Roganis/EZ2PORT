@@ -9,7 +9,7 @@
  * the polish after it: within a song, the quiet stretches lifted toward the
  * loud ones and a thin mix made a little denser - per band, so a kick does not
  * pull the cymbals down with it. It changes how every song sounds, which is
- * why it is a setting (`Compressor = off | light | firm`) and off unless asked.
+ * why it is a setting (`Compressor`) and off unless asked.
  *
  * THE RULES IT KEEPS, because this is a rhythm game:
  *
@@ -46,11 +46,13 @@
 extern "C" {
 #endif
 
-/* Compressor = off | light | firm */
+/* Compressor = off | light | firm | punch | heavy */
 enum {
     EZ2_COMP_OFF = 0,
     EZ2_COMP_LIGHT,
     EZ2_COMP_FIRM,
+    EZ2_COMP_PUNCH,     /* slow to act: the hit through, what follows it held */
+    EZ2_COMP_HEAVY,     /* for a room that must stay quiet */
     EZ2_COMP_PRESETS
 };
 
@@ -86,7 +88,13 @@ typedef struct ez2_mbcomp {
     double att[EZ2_COMP_BANDS], rel[EZ2_COMP_BANDS];   /* smoothing coefficients */
     double gr_db[EZ2_COMP_BANDS];        /* each band's gain change now, <= 0 */
     double makeup;                       /* linear, after the bands are summed */
+    double *least_db;                    /* a meter's, or null: each band's gain where
+                                          * it is under the one there */
 } ez2_mbcomp;
+
+/* That half alone, for the master chain (master.h): `high` or low. */
+void   ez2_lr4_init(ez2_lr4 *f, double rate, double hz, int high);
+double ez2_lr4_run(ez2_lr4 *f, int ch, double x);
 
 /* A preset's bands and makeup (dB). OFF returns 0 and fills nothing. */
 int  ez2_comp_preset(int preset, ez2_comp_band band[EZ2_COMP_BANDS],

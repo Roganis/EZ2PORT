@@ -15,8 +15,8 @@
  * loudness, the compressor - was in the file only. It is a hub now:
  *
  *     DISPLAY          widescreen, fullscreen, fills, vsync, hard GPU sync
- *     SOUND            output, device, volume, compressor, loudness (and
- *                      MEASURE LOUDNESS, measure.c), FX boosts
+ *     SOUND            output, device, volume, MASTER SOUND (mastertest.c),
+ *                      loudness (and MEASURE LOUDNESS, measure.c), FX boosts
  *     THEMES AND TEXT  theme, its scenes, the native text's language
  *     INPUT            the input map, the two debounces
  *     UPDATES          whether to ask for a newer release, and installing it
@@ -208,7 +208,7 @@ static int theme_index(void)
 
 enum {
     PS_WIDE, PS_FULL, PS_BGA, PS_UI, PS_VSYNC, PS_HARDSYNC,
-    PS_AUDIO, PS_AUDIODEV, PS_VOLUME, PS_ATTRACT, PS_ASONG, PS_COMP, PS_LOUDNESS, PS_LTARGET,
+    PS_AUDIO, PS_AUDIODEV, PS_VOLUME, PS_ATTRACT, PS_ASONG, PS_LOUDNESS, PS_LTARGET,
     PS_LBOOST, PS_TONEGAIN, PS_TONESTEEP,
     PS_THEME, PS_SCENES, PS_LANG,
     PS_DEBOUNCE, PS_RDEBOUNCE, PS_PERF, PS_UPDATE
@@ -321,7 +321,6 @@ static void build(int ps, choices *c)
     static const char *const kUi[]    = { "BACKDROP ONLY", "PILLARBOX",
                                           "FULL COVER" };
     static const char *const kAudio[] = { "SHARED", "EXCLUSIVE", "ASIO" };
-    static const char *const kComp[]  = { "OFF", "LIGHT  2:1", "FIRM  3:1" };
     static const char *const kLoud[]  = { "OFF", "IMPORTED SONGS", "ALL SONGS" };
     static const char *const kSteep[] = { "6 DB/OCT", "12 DB/OCT" };
     static const int kVolume[] = { 0, 10, 20, 30, 40, 50, 60, 65, 70, 75, 80,
@@ -360,7 +359,6 @@ static void build(int ps, choices *c)
         break;
     case PS_VOLUME:   numbers(c, kVolume, 15, g_cfg.volume, 1, fmt_pct); break;
     case PS_ATTRACT:  numbers(c, kAttract, 11, g_cfg.attract_volume, 1, fmt_attract); break;
-    case PS_COMP:     words(c, kComp, EZ2_COMP_PRESETS, g_cfg.compressor); break;
     case PS_LOUDNESS: words(c, kLoud, EZ2_LOUD_MODES, g_cfg.loudness); break;
     case PS_LTARGET:
         /* the game's own level first, then figures for play */
@@ -444,10 +442,6 @@ static void apply(int ps, int v)
     case PS_ASONG:      /* the next title */
         g_cfg.attract_song = g_cfg_saved.attract_song = v;
         break;
-    case PS_COMP:
-        g_cfg.compressor = g_cfg_saved.compressor = v;
-        ezAudioCompressor(v);
-        break;
     /* the levelling is worked out when a song or a preview starts
      * (ezp_loud_trim), so these three are heard from the next one */
     case PS_LOUDNESS:
@@ -518,7 +512,7 @@ static void apply(int ps, int v)
 /* ---- the pages ------------------------------------------------------------ */
 
 enum { PR_SET, PR_PAGE, PR_KEYMAP, PR_NOTE, PR_BACK, PR_TOOL, PR_SAVE,
-       PR_MEASURE, PR_UPDATE, PR_READERS };
+       PR_MEASURE, PR_MASTER, PR_UPDATE, PR_READERS };
 enum { P_HUB, P_DISPLAY, P_SOUND, P_THEMES, P_INPUT, P_BENCH, P_UPDATES,
        P_COUNT };
 /* a PR_NOTE whose words are worked out when the page opens */
@@ -560,7 +554,7 @@ static const prow kSound[] = {
     { PR_SET, PS_VOLUME,    "MASTER VOLUME" },
     { PR_SET, PS_ATTRACT,   "ATTRACT VOLUME" },
     { PR_SET, PS_ASONG,     "SONG BETWEEN TITLES" },
-    { PR_SET, PS_COMP,      "COMPRESSOR" },
+    { PR_MASTER, 0,         "MASTER SOUND: HEAR AND SET" },
     { PR_SET, PS_LOUDNESS,  "EVEN LOUDNESS" },
     { PR_SET, PS_LTARGET,   "LOUDNESS TARGET" },
     { PR_SET, PS_LBOOST,    "LOUDNESS MAX BOOST" },
@@ -799,6 +793,14 @@ ez2_menu *portmenu_enter(ez2_menu *m)
     case PR_TOOL:
         bench_run(r->arg, 0, 0);
         return m;
+    case PR_MASTER: {
+        int at = m->index;
+
+        run_master_page(0, 0);          /* it sets the volume too */
+        m = page_open(p);
+        m->index = at;
+        return m;
+    }
     case PR_MEASURE: {
         /* the page again, for its count of what is measured */
         int at = m->index;
