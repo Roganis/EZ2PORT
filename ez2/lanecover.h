@@ -39,6 +39,7 @@ typedef struct ez2_covers {
     ez2_cover lift;                     /* from the line up, and the line with it */
     int       combo;                    /* and how far the combo is seen through: 0, as the game
                                          * draws it, to 100, not at all */
+    int       judge;                    /* the judgement's own, the same way */
 } ez2_covers;
 
 const char *ez2_cover_name(int design);

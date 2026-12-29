@@ -10,7 +10,7 @@
 #include "gfx.h"
 #include "modes.h"
 
-enum Screen { CARD, RECENT, PROMPT, NAME, PIN, SESSION, OPTIONS, SPEED, COVER, RANK };
+enum Screen { CARD, RECENT, PROMPT, NAME, PIN, SESSION, OPTIONS, SONG, COVER, RANK };
 
 constexpr uint16_t WHITE = rgb(0xf2fbff), TEXTC = rgb(0xc4d8e6), DIM = rgb(0x7d9bb0), FAINT = rgb(0x4f6b80);
 constexpr uint16_t CYAN = rgb(0x35c8ff), YELLOW = rgb(0xffd21a), RED = rgb(0xff5a6a), GREEN = rgb(0x5dffa8);
@@ -37,9 +37,9 @@ static UiOption s_opt[20];
 static int      s_nopt, s_step_dir, s_step_at = 1000;
 static char     s_old_value[24];
 
-static char s_song[32];                      /* the speed page, while a song plays */
-static int  s_pct, s_pct_at = 1000, s_side = 1;
-static bool s_playing, s_rungs, s_in;
+static char s_song[32];                      /* what plays, for its page */
+static int  s_side = 1;
+static bool s_playing, s_in;
 
 #define RANK_HALF 25                         /* songs of each kind */
 #define COVER_MIN 5                          /* percent of the lanes, as the game counts them */
@@ -48,10 +48,11 @@ static bool s_playing, s_rungs, s_in;
 static const UiCover COVERS_FIRST[2] = { { 0, 1, 30 }, { 0, 1, 20 } };
 static UiCover s_covs[2] = { COVERS_FIRST[0], COVERS_FIRST[1] };      /* from the top; from the line up, and the line with it */
 static int    s_lift, s_green;               /* which of the two the page is at */
-static int    s_through, s_through_was;     /* the combo: percent seen through, 100 = not there; before it was hidden */
-static bool   s_combo;                       /* the page is at the combo, not at either */
+static int    s_through[2], s_through_was[2];       /* the combo, the judgement: percent seen through, 100 = not there; before it was hidden */
+static int    s_text;                        /* which of the two */
+static bool   s_combo;                       /* the page is at one of those two, not at a cover */
 static int    s_cov_was, s_cov_t = 1000, s_cov_dir = 1;  /* the design before, on its way out */
-static bool   s_cov_new, s_cov_drag, s_cov_opt;          /* not told yet; a finger has it; opened from the options */
+static bool   s_cov_new, s_cov_drag;     /* not told yet; a finger has it */
 static int    s_cov_wait, s_cov_y, s_cov_from;
 
 static UiRank    s_rank;                     /* mode "": the game has said nothing of it */
@@ -136,9 +137,7 @@ struct Key {
     const Sprite *icon;
     bool          big;
 };
-enum { K_NONE, K_CLEAR, K_BACK, K_YES, K_NO, K_UP, K_ADD, K_DOWN, K_DEL, K_CANCEL, K_NEXT, K_PIN0, K_PINDEL = K_PIN0 + 10, K_PINOK, K_PINCANCEL, K_OPTIONS, K_OUT, K_LEFT, K_RIGHT, K_DONE, K_PAGE, K_SIDE, K_SPEED, K_CLOSE = K_SPEED + 6, K_COVER, K_CUP, K_CDOWN, K_CSHOW, K_CBACK, K_TCOVER, K_TLIFT, K_TCOMBO, K_RANK, K_THOT, K_TOTHER, K_RUP, K_RDOWN, K_RBACK, K_COUNT };
-static const int8_t STEPS[] = { -10, -1, 1, 10, -25, 25 };
-static bool is_speed(int id) { return id >= K_SPEED && id < K_CLOSE; }
+enum { K_NONE, K_CLEAR, K_BACK, K_YES, K_NO, K_UP, K_ADD, K_DOWN, K_DEL, K_CANCEL, K_NEXT, K_PIN0, K_PINDEL = K_PIN0 + 10, K_PINOK, K_PINCANCEL, K_OPTIONS, K_OUT, K_LEFT, K_RIGHT, K_DONE, K_PAGE, K_SIDE, K_CUP, K_CDOWN, K_CSHOW, K_CBACK, K_TCOVER, K_TLIFT, K_TCOMBO, K_TJUDGE, K_RANK, K_THOT, K_TOTHER, K_RUP, K_RDOWN, K_RBACK, K_COUNT };
 
 static const Key KEYS_RECENT[] = { { K_CLEAR, { 8, 222, 109, 40 }, "CLEAR LIST", 2, nullptr, false }, { K_SIDE, { 123, 222, 109, 40 }, "", 1, nullptr, false }, { K_BACK, { 8, 270, 224, 42 }, "BACK", 0, nullptr, false } };
 static const Key KEYS_PROMPT[] = { { K_YES, { 8, 208, 224, 52 }, "CREATE PROFILE", 1, nullptr, true }, { K_NO, { 8, 268, 224, 44 }, "NOT NOW", 0, nullptr, false } };
@@ -156,10 +155,7 @@ static const Key KEYS_RANK[] = { { K_THOT, { 8, 96, 109, 34 }, "HOT", 0, nullptr
     { K_RUP, { 8, 268, 54, 44 }, "", 0, &IMG_UP, false }, { K_RDOWN, { 66, 268, 54, 44 }, "", 0, &IMG_DOWN, false }, { K_RBACK, { 124, 268, 108, 44 }, "BACK", 1, nullptr, false } };
 static const Key KEYS_OPTIONS[] = { { K_LEFT, { 8, 206, 54, 54 }, "", 0, &IMG_LEFT, false }, { K_RIGHT, { 178, 206, 54, 54 }, "", 0, &IMG_RIGHT, false }, { K_DONE, { 8, 268, 224, 44 }, "DONE", 1, nullptr, true },
     { K_PAGE, { 66, 206, 108, 54 }, "", 1, nullptr, true } };                /* last: only on the row that has a page */
-static const Key KEYS_SPEED[] = {              /* the first four: only where the speed has percents */
-    { K_SPEED, { 8, 202, 53, 52 }, "-10", 0, nullptr, false }, { K_SPEED + 1, { 65, 202, 53, 52 }, "-1", 0, nullptr, false }, { K_SPEED + 2, { 122, 202, 53, 52 }, "+1", 0, nullptr, false }, { K_SPEED + 3, { 179, 202, 53, 52 }, "+10", 0, nullptr, false },
-    { K_SPEED + 4, { 8, 138, 110, 54 }, "-25", 2, nullptr, true }, { K_SPEED + 5, { 122, 138, 110, 54 }, "+25", 1, nullptr, true }, { K_COVER, { 8, 268, 109, 44 }, "COVER", 1, nullptr, false }, { K_CLOSE, { 123, 268, 109, 44 }, "CLOSE", 0, nullptr, false } };
-#define COVER_TABS { K_TCOVER, { 8, 36, 72, 34 }, "COVER", 0, nullptr, false }, { K_TLIFT, { 84, 36, 72, 34 }, "LIFT", 0, nullptr, false }, { K_TCOMBO, { 160, 36, 72, 34 }, "COMBO", 0, nullptr, false }
+#define COVER_TABS { K_TCOVER, { 8, 36, 53, 34 }, "COVER", 0, nullptr, false }, { K_TLIFT, { 65, 36, 53, 34 }, "LIFT", 0, nullptr, false }, { K_TCOMBO, { 122, 36, 53, 34 }, "COMBO", 0, nullptr, false }, { K_TJUDGE, { 179, 36, 53, 34 }, "JUDGE", 0, nullptr, false }
 static const Key KEYS_COMBO[] = { COVER_TABS, { K_LEFT, { 8, 206, 54, 54 }, "", 0, &IMG_LEFT, false }, { K_RIGHT, { 178, 206, 54, 54 }, "", 0, &IMG_RIGHT, false },
     { K_CSHOW, { 8, 268, 109, 44 }, "", 1, nullptr, false }, { K_CBACK, { 123, 268, 109, 44 }, "BACK", 0, nullptr, false } };
 static const Key KEYS_COVER[] = { COVER_TABS,
@@ -183,9 +179,6 @@ static const Key *keys(Screen s, int &n)
     case OPTIONS:
         n = sizeof KEYS_OPTIONS / sizeof *KEYS_OPTIONS - !(s_nopt && s_opt[w_opt.at()].page);
         return KEYS_OPTIONS;
-    case SPEED:
-        n = s_rungs ? 4 : 8;
-        return KEYS_SPEED + 8 - n;
     case COVER: if (s_combo) { SET(KEYS_COMBO); } SET(KEYS_COVER);
     default: n = 0; return nullptr;
     }
@@ -206,7 +199,7 @@ static void draw_keys(Screen s, int id, bool live)
         const Key &q = k[i];
         int dx = live ? slide(1 + (q.r.y - 120) / 48) : 0, h = 0;
         const int  g  = live ? s_glow[q.id] : 0;
-        const int  kind = q.id == (s_combo ? K_TCOMBO : s_lift ? K_TLIFT : K_TCOVER) || q.id == (s_rank_page < RANK_HALF ? K_THOT : K_TOTHER) ? 1 : q.kind;      /* the tab that is up */
+        const int  kind = q.id == (s_combo ? s_text ? K_TJUDGE : K_TCOMBO : s_lift ? K_TLIFT : K_TCOVER) || q.id == (s_rank_page < RANK_HALF ? K_THOT : K_TOTHER) ? 1 : q.kind;      /* the tab that is up */
         const bool on = live && s_key == q.id;
         while (KEY_HEIGHTS[h] != q.r.h) h++;
         /* now and then a light runs over the key that goes on */
@@ -228,7 +221,7 @@ static void draw_keys(Screen s, int id, bool live)
             gfx_text(HEAD20, s_opt[w_opt.at()].value, q.r.x + dx, q.r.w, q.r.y + 21 + down, CENTRE, WHITE);
             gfx_text(BODY12, "TAP TO SET", q.r.x + dx, q.r.w, q.r.y + 40 + down, CENTRE, rgb(0xc8f6ff));
         } else {
-            const char *label = q.id == K_CSHOW ? (s_combo ? s_through < 100 : s_covs[s_lift].on) ? "HIDE" : "SHOW" : q.id == K_SIDE ? s_side == 2 ? "PLAYER 2" : "PLAYER 1" : s_rungs && q.id == K_SPEED + 4 ? "SLOWER" : s_rungs && q.id == K_SPEED + 5 ? "FASTER" : q.label;
+            const char *label = q.id == K_CSHOW ? (s_combo ? s_through[s_text] < 100 : s_covs[s_lift].on) ? "HIDE" : "SHOW" : q.id == K_SIDE ? s_side == 2 ? "PLAYER 2" : "PLAYER 1" : q.label;
             gfx_text(q.big ? HEAD20 : HEAD16, label, q.r.x + dx, q.r.w, q.r.y + q.r.h / 2 + down, CENTRE, WHITE);
         }
     }
@@ -263,7 +256,7 @@ static void step_option(int d)
 /* ---- the lane cover and the lift: every change is the game's at once ---- */
 static void cover_row(void)                  /* their row in the options says whether one is on */
 {
-    for (int i = 0; i < s_nopt; i++) if (s_opt[i].page) s_opt[i].value = s_covs[0].on ? s_covs[1].on ? "BOTH" : "COVER" : s_covs[1].on ? "LIFT" : s_through ? "COMBO" : "OFF";
+    for (int i = 0; i < s_nopt; i++) if (s_opt[i].page) s_opt[i].value = s_covs[0].on ? s_covs[1].on ? "BOTH" : "COVER" : s_covs[1].on ? "LIFT" : s_through[0] ? "COMBO" : s_through[1] ? "JUDGE" : "OFF";
 }
 /* Where the two would meet, the one that moves pushes the other. */
 static void cover_at(int at)
@@ -286,9 +279,9 @@ static void cover_tab(int lift) { s_combo = false; if (lift != s_lift) { s_lift 
 static void combo_at(int through)
 {
     through = clampi(through, 0, 100);
-    if (through == s_through) return;
-    if (through == 100) s_through_was = s_through;
-    s_through = through;
+    if (through == s_through[s_text]) return;
+    if (through == 100) s_through_was[s_text] = s_through[s_text];
+    s_through[s_text] = through;
     s_cov_new = true;
     cover_row();
 }
@@ -298,7 +291,7 @@ static void cover_tell(void)
     if (!s_cov_new || s_cov_wait) return;
     s_cov_new  = false;
     s_cov_wait = 4;
-    H.cover(s_covs, s_through);
+    H.cover(s_covs, s_through[0], s_through[1]);
 }
 
 /* ---- the rank ---- */
@@ -345,17 +338,12 @@ static uint16_t rank_colour(int tier, int along = 0)
 static void points(char *b, size_t n, int tenths) { snprintf(b, n, "%d.%d", tenths / 10, tenths % 10); }
 
 /* Where a player goes who is done here. */
-static void home(void) { go(s_playing ? SPEED : s_in ? SESSION : CARD); }
+static void home(void) { go(s_playing ? SONG : s_in ? SESSION : CARD); }
 
 static void press(int id)
 {
     s_glow[id] = 8;
-    if (is_speed(id)) {
-        const int d = STEPS[id - K_SPEED];
-        H.speed(s_rungs ? (d < 0 ? -1 : 1) : d);
-        return;
-    }
-    if (S == COVER && s_combo && (id == K_LEFT || id == K_RIGHT)) { combo_at(s_through / 5 * 5 + (id == K_LEFT ? 5 : -5)); return; }
+    if (S == COVER && s_combo && (id == K_LEFT || id == K_RIGHT)) { combo_at(s_through[s_text] / 5 * 5 + (id == K_LEFT ? 5 : -5)); return; }
     if (S == COVER && (id == K_LEFT || id == K_RIGHT)) { cover_skin(id == K_LEFT ? -1 : 1); return; }
     switch (id) {
     case K_RANK: s_rank_page = s_rank.hot || !s_rank.rows ? 0 : RANK_HALF; s_rank_at = 1000; s_rank_wait = 0; go(RANK); break;
@@ -364,16 +352,16 @@ static void press(int id)
     case K_RUP: rank_turn(s_rank_page - RANK_LINES); break;
     case K_RDOWN: rank_turn(s_rank_page + RANK_LINES); break;
     case K_RBACK: home(); break;
-    case K_COVER: s_cov_opt = false; go(COVER); break;
     case K_CUP:                              /* up is up: the cover less, the lift more */
     case K_CDOWN: cover_at(s_covs[s_lift].at + (s_rep >= 24 ? 3 : 1) * ((id == K_CDOWN) == !s_lift ? 1 : -1)); break;
-    case K_TCOMBO: s_combo = true; break;
+    case K_TCOMBO: s_combo = true; s_text = 0; break;
+    case K_TJUDGE: s_combo = true; s_text = 1; break;
     case K_CSHOW:
-        if (s_combo) { combo_at(s_through < 100 ? 100 : s_through_was); break; }
+        if (s_combo) { combo_at(s_through[s_text] < 100 ? 100 : s_through_was[s_text]); break; }
         s_covs[s_lift].on = !s_covs[s_lift].on; s_cov_new = true; cover_at(s_covs[s_lift].at); cover_row(); break;
     case K_TCOVER: cover_tab(0); break;
     case K_TLIFT: cover_tab(1); break;
-    case K_CBACK: if (s_cov_opt) go(OPTIONS); else home(); break;
+    case K_CBACK: go(OPTIONS); break;
     case K_CLEAR: s_nhist = s_count = 0; s_uid[0] = 0; copy(s_status, "cleared"); break;
     case K_BACK: go(CARD); break;
     case K_YES: s_typed[0] = 0; w_name.set(0); go(NAME); break;
@@ -384,7 +372,6 @@ static void press(int id)
     case K_DEL: if (s_typed[0]) s_typed[strlen(s_typed) - 1] = 0; break;
     case K_CANCEL: H.cancel(); s_uid[0] = 0; home(); break;
     case K_SIDE: ui_side(3 - s_side); H.side(s_side); break;
-    case K_CLOSE: go(s_in ? SESSION : CARD); break;
     case K_NEXT: {
         size_t n = strlen(s_typed);
         while (n && s_typed[n - 1] == ' ') s_typed[--n] = 0;
@@ -402,7 +389,7 @@ static void press(int id)
     case K_LEFT: step_option(-1); break;
     case K_RIGHT: step_option(1); break;
     case K_DONE: H.options_done(); go(SESSION); break;
-    case K_PAGE: s_cov_opt = true; go(COVER); break;
+    case K_PAGE: go(COVER); break;
     default:
         if (id >= K_PIN0 && id < K_PIN0 + 10 && !s_busy) {
             const size_t n = strlen(s_pin);
@@ -424,6 +411,63 @@ static void press(int id)
 #define COMBO_W 88                           /* from not there to all there */
 static bool s_combo_drag;                    /* a finger has it */
 
+/* A song's page is four bars, as big as the glass allows: nobody aims in a song.
+ * A finger that slides on one, from wherever it is, moves it by as much; a tap
+ * takes it away or brings it back. The covers' have their design at the right. */
+#define BAR_Y   36
+#define BAR_H   66
+#define BAR_ROW 70                           /* from one to the next */
+#define BAR_ART 176                          /* the design begins here, */
+#define BAR_ART_W 56
+#define BAR_PULL 180                         /* the way of a finger from 0 to 100 */
+static int  s_bar = -1, s_bar_x, s_bar_from; /* under the finger: cover, lift, combo, judgement */
+static bool s_bar_art, s_bar_moved;
+
+static void bar_pick(int i) { if (i < 2) cover_tab(i); else s_text = i - 2; }
+static bool bar_on(int i) { return i < 2 ? s_covs[i].on : s_through[i - 2] < 100; }
+static int  bar_at(int i) { return i < 2 ? s_covs[i].at : 100 - s_through[i - 2]; }
+static void bar_touch(bool down, int x, int y)
+{
+    if (down && !s_down) {
+        const int i = (y - BAR_Y) / BAR_ROW;
+        s_bar = -1;
+        if (y < BAR_Y || i > 3) return;
+        s_bar       = i;
+        s_bar_art   = i < 2 && x >= BAR_ART - 2;
+        s_bar_moved = false;
+        s_bar_x     = x;
+        s_bar_from  = bar_at(i);
+        return;
+    }
+    if (s_bar < 0) return;
+    bar_pick(s_bar);
+    if (down) {
+        if (!s_bar_moved && abs(x - s_bar_x) < 8) return;
+        if (!s_bar_moved) {                  /* it begins where the finger is now, with no jump */
+            s_bar_moved = true;
+            s_bar_x     = x;
+            if (s_bar < 2 && !s_covs[s_bar].on) { s_covs[s_bar].on = 1; s_cov_new = true; cover_row(); }
+        }
+        const int at = s_bar_from + (int)lroundf((x - s_bar_x) * 100.f / BAR_PULL);
+        if (s_bar < 2) cover_at(at);
+        else combo_at(100 - clampi((at + 2) / 5 * 5, 0, 100));
+        return;
+    }
+    if (s_bar_moved) {
+        if (s_bar >= 2 && !bar_on(s_bar) && s_bar_from > 0) s_through_was[s_text] = 100 - s_bar_from;     /* pulled away: back to what it was */
+    } else if (s_bar_art) {
+        cover_skin(1);
+    } else if (s_bar < 2) {
+        s_covs[s_bar].on = !s_covs[s_bar].on;
+        s_cov_new = true;
+        cover_at(s_covs[s_bar].at);
+        cover_row();
+    } else {
+        combo_at(bar_on(s_bar) ? 100 : s_through_was[s_text]);
+    }
+    s_bar = -1;
+}
+
 void ui_touch(bool down, int x, int y)
 {
     Wheel *w = S == NAME ? &w_name : S == OPTIONS ? &w_opt : nullptr;
@@ -433,12 +477,12 @@ void ui_touch(bool down, int x, int y)
     const Key *k = keys(S, n);
     auto       under = [&](const Key &q) { return x >= q.r.x - 3 && x < q.r.x + q.r.w + 3 && y >= q.r.y - 2 && y < q.r.y + q.r.h + 2; };
 
+    if (S == SONG || s_bar >= 0) bar_touch(down && S == SONG, x, y);
     if (down && !s_down) {
         s_hit = true;
         s_key = K_NONE;
         s_rep = 0;
         for (int i = 0; i < n; i++) if (under(k[i])) s_key = k[i].id;
-        if (is_speed(s_key)) press(s_key);   /* at once: a song is playing */
         if (w && y >= top && y < top + h) w->press(y);
         s_combo_drag = S == COVER && s_combo && !s_key && y >= 200 && y < 264;
         s_cov_drag = S == COVER && !s_combo && y >= COVER_Y && y < 200;      /* they can be pulled themselves, */
@@ -463,7 +507,7 @@ void ui_touch(bool down, int x, int y)
         s_key = K_NONE;
         if (w && w->held) w->release((int)floorf((float)(s_y - first) / pitch));
         if (s_hit) {
-            if (key && s_rep < 24 && !is_speed(key)) press(key);
+            if (key && s_rep < 24) press(key);
             else if (S == CARD && s_y >= 278 && wipe < 0) go(RECENT);
         }
         s_hit = s_cov_drag = false;
@@ -755,8 +799,7 @@ static void draw_cover(int id, bool live)
     const int dx = live ? slide(0) : 0, dx2 = live ? slide(2) : 0, x = 10 + dx, foot = COVER_Y + COVER_H;
     const int line = foot - (s_covs[1].on ? (s_covs[1].at * COVER_H + 50) / 100 : 0);
 
-    snprintf(b, sizeof b, "GREEN %d", s_green);
-    heading(s_combo ? "COMBO" : "LANE COVER", s_playing && s_green ? b : s_side == 2 ? "PLAYER 2" : "PLAYER 1", id + 1);
+    heading(s_combo ? s_text ? "JUDGEMENT" : "COMBO" : "LANE COVER", s_side == 2 ? "PLAYER 2" : "PLAYER 1", id + 1);
     draw_lanes(id + 180, dx, COVER_Y - 2, line);
     /* the lift first; the one the page is not at shows only when it is on */
     for (int k = 1; k >= 0; k--) {
@@ -773,16 +816,18 @@ static void draw_cover(int id, bool live)
         gfx_unclip(o);
     }
     if (s_combo) {
-        const int a = (100 - s_through) * 32 / 100;
+        const int through = s_through[s_text], a = (100 - s_through[0]) * 32 / 100, j = (100 - s_through[1]) * 32 / 100;
         gfx_id(id + 256);
         if (a) gfx_text(HEAD16, "COMBO", x, 220, COVER_Y + 24, CENTRE, YELLOW, a);
         gfx_id(id + 257);
-        if (a) gfx_text(HEAD28, "128", x, 220, COVER_Y + 50, CENTRE, WHITE, a);
+        if (a) gfx_text(HEAD28, "128", x, 220, COVER_Y + 48, CENTRE, WHITE, a);
+        gfx_id(id + 258);
+        if (j) gfx_text(HEAD20, "KOOL", x, 220, COVER_Y + 78, CENTRE, CYAN, j);
         gfx_id(id + 60);
         gfx_panel(66 + dx2, 206, 108, 54);
-        snprintf(b, sizeof b, s_through < 100 ? "%d%%" : "HIDDEN", 100 - s_through);
-        gfx_text(HEAD16, b, 68 + dx2, 104, 223, CENTRE, s_through < 100 ? CYAN : DIM);
-        const int w = (100 - s_through) * COMBO_W / 100;
+        snprintf(b, sizeof b, through < 100 ? "%d%%" : "HIDDEN", 100 - through);
+        gfx_text(HEAD16, b, 68 + dx2, 104, 223, CENTRE, through < 100 ? CYAN : DIM);
+        const int w = (100 - through) * COMBO_W / 100;
         gfx_rect(COMBO_X + dx2, 242, COMBO_W, 6, rgb(0x16242f));
         if (w) gfx_rect(COMBO_X + dx2, 242, w, 6, CYAN);
         gfx_rect(COMBO_X + dx2 + w - 2, 238, 4, 14, WHITE);
@@ -795,24 +840,43 @@ static void draw_cover(int id, bool live)
     gfx_text(BODY14, b, 68 + dx2, 104, 246, CENTRE, c.on ? WHITE : DIM);
 }
 
-static void draw_speed(int id, bool live)
+static void draw_song(int id, bool live)
 {
-    char b[8];
-    heading("SPEED", s_side == 2 ? "PLAYER 2" : "PLAYER 1", id + 1);
-    const int dx = live ? slide(0) : 0;
-    gfx_id(id + 4);
-    gfx_panel(8 + dx, 38, 224, 92);
-    const Rect o = gfx_clip({ (int16_t)(10 + dx), 40, 220, 88 });
-    gfx_id(id + 5);
-    gfx_record(204 + dx, 92, (int)(now * 1.4f));
-    gfx_id(id + 6);
-    gfx_text(HEAD16, s_song, 20 + dx, 200, 54, LEFT, CYAN);
-    snprintf(b, sizeof b, "%d", s_pct);
-    gfx_id(id + 7);
-    gfx_text(NUM52, b, 20 + dx, 150, s_green ? 90 : 96, LEFT, gfx_mix(WHITE, YELLOW, live ? 32 - 2 * s_pct_at : 0));
-    gfx_id(id + 8);
-    if (s_green) { char g[20]; snprintf(g, sizeof g, "GREEN %d", s_green); gfx_text(BODY14, g, 20 + dx, 130, 121, LEFT, GREEN); }
+    static const char *const NAMES[4] = { "COVER", "LIFT", "COMBO", "JUDGE" };
+    char b[16];
+
+    snprintf(b, sizeof b, "GREEN %d", s_green);
+    const Rect o = gfx_clip({ 0, 0, 136, 34 });
+    heading(s_song, nullptr, id + 1);
     gfx_unclip(o);
+    gfx_id(id + 2);
+    gfx_text(BODY14, s_green ? b : s_side == 2 ? "PLAYER 2" : "PLAYER 1", 136, 94, 16, RIGHT, CYAN);
+    for (int i = 0; i < 4; i++) {
+        const int  dx = live ? slide(i) : 0, x = 8 + dx, y = BAR_Y + i * BAR_ROW, w = i < 2 ? BAR_ART - 12 : 224;
+        const bool on = bar_on(i), held = live && s_bar == i && s_down;
+        const int  full = bar_at(i) * (w - 4) / 100;
+        gfx_id(id + 10 + i * 10);
+        gfx_panel(x, y, w, BAR_H);
+        gfx_id(id + 11 + i * 10);
+        if (full) gfx_rect(x + 2, y + 2, full, BAR_H - 4, on ? held && !s_bar_art ? rgb(0x1f8fd0) : rgb(0x12659c) : rgb(0x16242f));
+        gfx_id(id + 12 + i * 10);
+        gfx_rect(x + 2 + (full > 4 ? full - 4 : 0), y + 2, 4, BAR_H - 4, on ? CYAN : DIM);
+        gfx_id(id + 13 + i * 10);
+        gfx_text(HEAD20, NAMES[i], x + 12, 90, y + BAR_H / 2, LEFT, on ? WHITE : DIM);
+        if (on) snprintf(b, sizeof b, "%d%%", bar_at(i));
+        gfx_id(id + 14 + i * 10);
+        gfx_text(on ? HEAD28 : HEAD20, on ? b : "OFF", x + w - 84, 74, y + BAR_H / 2, RIGHT, on ? WHITE : DIM);
+        if (i > 1) continue;
+        /* the design, a slice of it: another at a tap */
+        const Sprite &art = *COVER_ART[i][s_covs[i].skin];
+        const int     ax  = BAR_ART + dx;
+        gfx_id(id + 15 + i * 10);
+        gfx_panel(ax, y, BAR_ART_W, BAR_H);
+        const Rect c = gfx_clip({ (int16_t)(ax + 2), (int16_t)(y + 2), BAR_ART_W - 4, BAR_H - 4 });
+        gfx_id(id + 16 + i * 10);
+        gfx_sprite(art, ax + BAR_ART_W / 2 - 110, i ? y + 2 : y + BAR_H - 2 - art.h, held && s_bar_art ? 16 : 32);
+        gfx_unclip(c);
+    }
 }
 
 static void draw(Screen s, bool live)
@@ -828,14 +892,14 @@ static void draw(Screen s, bool live)
     case PIN: draw_pin(id, live); break;
     case SESSION: draw_session(id, live); break;
     case OPTIONS: draw_options(id, live); break;
-    case SPEED: draw_speed(id, live); break;
+    case SONG: draw_song(id, live); break;
     case COVER: draw_cover(id, live); break;
     case RANK: draw_rank(id, live); break;
     }
     draw_keys(s, id + 100, live);
 }
 
-static bool repeats(int k) { return is_speed(k) || k == K_UP || k == K_DOWN || k == K_LEFT || k == K_RIGHT || k == K_CUP || k == K_CDOWN || k == K_RUP || k == K_RDOWN; }
+static bool repeats(int k) { return k == K_UP || k == K_DOWN || k == K_LEFT || k == K_RIGHT || k == K_CUP || k == K_CDOWN || k == K_RUP || k == K_RDOWN; }
 
 void ui_frame(void)
 {
@@ -854,7 +918,6 @@ void ui_frame(void)
     }
     w_name.tick();
     w_opt.tick();
-    s_pct_at++;
     s_cov_t++;
     cover_tell();
     rank_ask();
@@ -953,38 +1016,34 @@ void ui_signed_out(void)
     s_have = 0;
     s_rank_up = false;
     if (S == RANK) go(CARD);
-    if (s_playing && (S == SPEED || S == COVER)) return;      /* the song goes on, and its cover */
-    s_cov_opt = false;
-    s_through_was = 0;
+    if (s_playing && S == SONG) return;      /* the song goes on, and its covers */
+    s_through_was[0] = s_through_was[1] = 0;
     s_combo = false;
-    ui_cover(COVERS_FIRST, 0);                     /* the next player's is their own */
-    if (S != SPEED) go(CARD);
+    ui_cover(COVERS_FIRST, 0, 0);                   /* the next player's is their own */
+    go(CARD);
 }
 
 void ui_side(int side) { s_side = side == 2 ? 2 : 1; }
 
-void ui_speed(int pct, const char *song, bool rungs)
+void ui_song(bool on, const char *song)
 {
-    if (pct <= 0) {
-        s_playing = false;
-        s_green   = 0;
-        if (S == SPEED) home();
+    s_playing = on;
+    if (!on) {
+        s_green = 0;
+        s_bar   = -1;
+        if (S == SONG) home();
         return;
     }
-    if (pct != s_pct) s_pct_at = 0;
-    s_pct     = clampi(pct, 0, 9999);
-    s_playing = true;
     if (!song) return;
     copy(s_song, song);
-    s_rungs = rungs;
-    if (S == OPTIONS || (S == COVER && s_cov_opt)) H.options_done();
-    s_cov_opt = false;
-    if (S != PROMPT && S != NAME && S != PIN) go(SPEED);
+    if (S == OPTIONS || S == COVER) H.options_done();
+    if (S != PROMPT && S != NAME && S != PIN) go(SONG);
 }
 
-void ui_cover(const UiCover *two, int through)
+void ui_cover(const UiCover *two, int combo, int judge)
 {
-    s_through = clampi(through, 0, 100);
+    s_through[0] = clampi(combo, 0, 100);
+    s_through[1] = clampi(judge, 0, 100);
     for (int k = 0; k < 2; k++) s_covs[k] = { two[k].on != 0, clampi(two[k].skin, 0, COVERS - 1), clampi(two[k].at, COVER_MIN, COVER_MAX) };
     s_cov_new = false;
     cover_row();

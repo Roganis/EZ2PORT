@@ -1,6 +1,6 @@
 # A card reader for EZ2PORT
 
-A small touch screen that reads NFC cards. Tap a card and the game has your name, scroll speed and options; the reader also shows your speed, lane cover and rank. The game works without one.
+A small touch screen that reads NFC cards. Tap a card and the game has your name, scroll speed and options; the reader also has your lane cover and rank. The game works without one.
 
 This program has nothing of the original game in it: its pictures are drawn by `art/assets.py`. It is made from the reader used while the port was written, without that one's previews of panels and notes. Since they were taken out it has been checked in the simulator and built, but not yet tried on a real board: please [say](https://github.com/Roganis/EZ2PORT/issues) how it goes.
 
@@ -69,7 +69,8 @@ In `ez2port/settings.ini`, set `CardReader = auto`, or the port's name. On Linux
 
 1. Tap a card, choose CREATE PROFILE, then give it a name and a 4-digit PIN.
 2. Next time, tap it and enter the PIN.
-3. OPTIONS has the player's options. COVER, COMBO has the lane cover, the lift and the combo.
+3. OPTIONS has the player's options. COVER, COMBO has the lane cover, the lift, and how much of the combo and the judgement is seen.
+4. While a song plays, the screen is four bars for those: slide a finger on one to change it, tap it to turn it off or on.
 
 For two players, use two readers: on each, open RECENT and tap PLAYER 1 or PLAYER 2. The [wiki](https://github.com/Roganis/EZ2PORT/wiki/Player-Cards) has the rest.
 

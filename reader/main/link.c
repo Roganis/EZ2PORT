@@ -194,24 +194,23 @@ void link_emit_hello(int side)
     cJSON_AddNumberToObject(o, "fw", atoi(esp_app_get_description()->version));
     emit(o);
 }
-void link_emit_speed(int step) { emit_number("speed", "step", step); }
 void link_emit_rank(int at) { emit_number("rank", "at", at); }
 
 static const char *const RANK_KEYS[7] = { "pts", "tier", "pct", "next", "plus", "rows", "hot" };
 static const char *const ROW_KEYS[7]  = { "at", "hot", "t", "lv", "ach", "pts", "-" };
 
-/* The lane cover, then the lift, then the combo. */
-static const char *const COVER_KEYS[7] = { "on", "skin", "at", "lon", "lskin", "lat", "combo" };
+/* The lane cover, then the lift, then the combo and the judgement. */
+static const char *const COVER_KEYS[8] = { "on", "skin", "at", "lon", "lskin", "lat", "combo", "judge" };
 
-void link_emit_cover(const int *seven)
+void link_emit_cover(const int *eight)
 {
     cJSON *o = cJSON_CreateObject();
     if (!o) {
         return;
     }
     cJSON_AddStringToObject(o, "ev", "cover");
-    for (int i = 0; i < 7; i++) {
-        cJSON_AddNumberToObject(o, COVER_KEYS[i], seven[i]);
+    for (int i = 0; i < 8; i++) {
+        cJSON_AddNumberToObject(o, COVER_KEYS[i], eight[i]);
     }
     emit(o);
 }
@@ -267,7 +266,6 @@ static void handle_line(char *line)
         const cJSON *pct   = cJSON_GetObjectItemCaseSensitive(root, "pct");
         const cJSON *side  = cJSON_GetObjectItemCaseSensitive(root, "side");
         const cJSON *n     = cJSON_GetObjectItemCaseSensitive(root, "n");
-        const cJSON *rungs = cJSON_GetObjectItemCaseSensitive(root, "rungs");
         const cJSON *score = cJSON_GetObjectItemCaseSensitive(root, "score");
         const cJSON *grade = cJSON_GetObjectItemCaseSensitive(root, "grade");
         const cJSON *place = cJSON_GetObjectItemCaseSensitive(root, "place");
@@ -283,7 +281,6 @@ static void handle_line(char *line)
             .pct   = cJSON_IsNumber(pct) ? pct->valueint : 0,
             .side  = cJSON_IsNumber(side) && (side->valueint == 1 || side->valueint == 2) ? side->valueint : 0,
             .n     = cJSON_IsNumber(n) ? n->valueint : 0,
-            .rungs = cJSON_IsNumber(rungs) && rungs->valueint,
             .score = cJSON_IsNumber(score) ? score->valueint : 0,
             .grade = cJSON_IsNumber(grade) ? grade->valueint : 0,
             /* No place field means the play did not place, which is the
@@ -291,7 +288,7 @@ static void handle_line(char *line)
             .place = cJSON_IsNumber(place) ? place->valueint : -1,
         };
 
-        for (int i = 0; i < 7; i++) {
+        for (int i = 0; i < 8; i++) {
             const cJSON *v = cJSON_GetObjectItemCaseSensitive(root, COVER_KEYS[i]);
             p.cover[i] = cJSON_IsNumber(v) ? v->valueint : 0;
         }

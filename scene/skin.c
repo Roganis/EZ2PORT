@@ -67,7 +67,7 @@ struct ez2_skin {
     EzTexture *target_frames[6];         /* target_bar_0..5, the cycling marker */
     int        target_style;             /* which [TargetBar] entry - the note skin's */
     float      lift;                     /* ez2_skin_set_lift */
-    int        combo_fade;               /* ez2_skin_set_combo_fade */
+    int        combo_fade, judge_fade;   /* ez2_skin_set_text_fade */
     int        omit_target;              /* the importer draws it on its own */
     int        target_count;
     /* The chart position and its beat, for the panel's counters keyed on
@@ -754,7 +754,15 @@ float ez2_skin_line_bottom(const ez2_skin *s)
 }
 
 void ez2_skin_set_lift(ez2_skin *s, float px) { if (s) s->lift = px > 0.0f ? px : 0.0f; }
-void ez2_skin_set_combo_fade(ez2_skin *s, int pct) { if (s) s->combo_fade = pct < 0 ? 0 : pct > 100 ? 100 : pct; }
+static int percent(int v) { return v < 0 ? 0 : v > 100 ? 100 : v; }
+
+void ez2_skin_set_text_fade(ez2_skin *s, int combo, int judge)
+{
+    if (!s)
+        return;
+    s->combo_fade = percent(combo);
+    s->judge_fade = percent(judge);
+}
 void ez2_skin_lift_push(const ez2_skin *s) { if (s && s->lift > 0.0f) ezPushShiftY(-s->lift); }
 void ez2_skin_lift_pop(const ez2_skin *s) { if (s && s->lift > 0.0f) ezPopAnchor(); }
 
@@ -1978,17 +1986,22 @@ void ez2_skin_draw_front(ez2_skin *s, long score, long max_combo, long combo,
         ez2_bga_clip *c = s->judge_clip[s->judge_active];
         int n = ez2_bga_clip_frames(c);
         int f = (int)((s->now - s->judge_at) / (1000.0 / 60.0));
-        if (n > 0 && f < n)
+        if (n > 0 && f < n) {
+            int through = s->judge_fade > 0 && s->judge_fade < 100 && ezSeeThroughBegin();
+
             /* THE CATCH PLATE RIDES THE PADDLE: CatchPanel's update
              * (gamepanels.cpp:4686) puts its judgement chart at (f18 + f14
              * - 280, f154c) - the field's x plus the paddle's, 280 left,
              * at the section's own y. Measured: decision_fail at 111.5 with
              * the bar at 93.5; the port drew it at the field's centre. */
-            ez2_bga_clip_draw_at(c, f,
-                                 (float)s->pvi.judgment.hot_x +
-                                 (s->catcher_clip ? s->paddle_anchor - 280.0f : 0.0f),
-                                 (float)s->pvi.judgment.hot_y);
-        else
+            if (s->judge_fade < 100)
+                ez2_bga_clip_draw_at(c, f,
+                                     (float)s->pvi.judgment.hot_x +
+                                     (s->catcher_clip ? s->paddle_anchor - 280.0f : 0.0f),
+                                     (float)s->pvi.judgment.hot_y);
+            if (through)
+                ezSeeThroughEnd((float)s->judge_fade / 100.0f);
+        } else
             s->judge_active = -1;
     }
     ez2_skin_lift_pop(s);

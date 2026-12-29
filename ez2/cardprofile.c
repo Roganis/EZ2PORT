@@ -56,6 +56,7 @@ static const struct { const char *key; size_t at; int lo, hi; } kInt[] = {
     { "LaneCoverSkin",   offsetof(ez2_card, covers.cover.design), 0, EZ2_COVER_DESIGNS - 1 },
     { "LaneCoverAt",     offsetof(ez2_card, covers.cover.at),     EZ2_COVER_MIN, EZ2_COVER_MAX },
     { "ComboSeeThrough", offsetof(ez2_card, covers.combo),        0, 100 },
+    { "JudgeSeeThrough", offsetof(ez2_card, covers.judge),        0, 100 },
     { "Lift",            offsetof(ez2_card, covers.lift.on),      0, 1 },
     { "LiftSkin",        offsetof(ez2_card, covers.lift.design),  0, EZ2_COVER_DESIGNS - 1 },
     { "LiftAt",          offsetof(ez2_card, covers.lift.at),      EZ2_COVER_MIN, EZ2_COVER_MAX },
@@ -209,6 +210,15 @@ static void cover_read(const ez2_json *j, const char *on, const char *skin, cons
     c->at = a > 0.0 && a < 1000.0 ? (int)a : 0;
 }
 
+/* A percent of what is behind the combo or the judgement; 0 when it is not said. */
+static int through_read(const ez2_json *j, const char *key, int *pct)
+{
+    double c = ez2_json_num(j, key, -1.0);
+
+    *pct = c >= 0.0 && c <= 100.0 ? (int)c : 0;
+    return c >= 0.0 && c <= 100.0;
+}
+
 int ez2_card_event_parse(const char *line, ez2_card_event *e)
 {
     const char *err, *ev;
@@ -257,12 +267,8 @@ int ez2_card_event_parse(const char *line, ez2_card_event *e)
     if (e->what == EZ2_CARD_COVER) {
         cover_read(j, "on", "skin", "at", &e->covers.cover);
         cover_read(j, "lon", "lskin", "lat", &e->covers.lift);
-        {
-            double c = ez2_json_num(j, "combo", -1.0);
-
-            e->combo = c >= 0.0 && c <= 100.0;
-            e->covers.combo = e->combo ? (int)c : 0;
-        }
+        e->combo = through_read(j, "combo", &e->covers.combo);
+        e->judge = through_read(j, "judge", &e->covers.judge);
         ez2_covers_clamp(&e->covers);
         ez2_json_free(j);
         return 1;
@@ -413,9 +419,9 @@ size_t ez2_card_msg_speed(char *out, size_t n, const char *song, int pct, int ru
 size_t ez2_card_msg_cover(char *out, size_t n, const ez2_covers *c)
 {
     return line_done(out, n, snprintf(out, n, "{\"cmd\":\"cover\",\"on\":%d,\"skin\":%d,\"at\":%d,"
-                                              "\"lon\":%d,\"lskin\":%d,\"lat\":%d,\"combo\":%d}\n",
+                                              "\"lon\":%d,\"lskin\":%d,\"lat\":%d,\"combo\":%d,\"judge\":%d}\n",
                                       c->cover.on, c->cover.design, c->cover.at,
-                                      c->lift.on, c->lift.design, c->lift.at, c->combo));
+                                      c->lift.on, c->lift.design, c->lift.at, c->combo, c->judge));
 }
 
 size_t ez2_card_msg_green(char *out, size_t n, int number)

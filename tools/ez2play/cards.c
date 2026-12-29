@@ -321,11 +321,13 @@ static void cover_off(Side *s)
 
 static void cover_take(Side *s, const ez2_card_event *e)
 {
-    const int combo = s->cover.combo;
+    const int combo = s->cover.combo, judge = s->cover.judge;
 
     s->cover = e->covers;
     if (!e->combo)
         s->cover.combo = combo;
+    if (!e->judge)
+        s->cover.judge = judge;
     if (s->in) {
         s->card.covers = s->cover;
         s->cover_new = 1;               /* written with what comes next: a key held is many */
@@ -1113,7 +1115,8 @@ void cards_credit(int on)
     for (k = 0; k < EZ2_PLAYERS; k++) {
         if (!on && C.credit) {
             sign_out(&C.side[k], 1);
-            if (C.on && (C.side[k].cover.cover.on || C.side[k].cover.lift.on || C.side[k].cover.combo)) {   /* a player with no card */
+            if (C.on && (C.side[k].cover.cover.on || C.side[k].cover.lift.on ||
+                         C.side[k].cover.combo || C.side[k].cover.judge)) {   /* a player with no card */
                 cover_off(&C.side[k]);
                 cover_say(&C.side[k]);
             }

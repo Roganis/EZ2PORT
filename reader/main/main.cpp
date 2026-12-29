@@ -247,10 +247,9 @@ static const UiHost HOST = {
     }); },
     .options_done = [] { work(options_done); },
     .sign_out     = [] { work(signed_out); },
-    .speed        = [](int step) { work([step] { link_emit_speed(step); }); },
     .side         = [](int side) { work([side] { set_side(side); }); },
     .rank         = [](int at) { work([at] { link_emit_rank(at); }); },
-    .cover        = [](const UiCover *c, int through) { work([a = c[0], b = c[1], through] { const int all[] = { a.on, a.skin, a.at, b.on, b.skin, b.at, through }; link_emit_cover(all); }); },
+    .cover        = [](const UiCover *c, int combo, int judge) { work([a = c[0], b = c[1], combo, judge] { const int all[] = { a.on, a.skin, a.at, b.on, b.skin, b.at, combo, judge }; link_emit_cover(all); }); },
 };
 
 /* ---- the game's PC ------------------------------------------------------------ */
@@ -310,19 +309,19 @@ static void on_command(link_cmd_t cmd, const link_payload_t *in)
         break;
 
     case LINK_CMD_HELLO:
-        show_post([] { ui_speed(0, nullptr, false); });
+        show_post([] { ui_song(false, nullptr); });
         work([] { link_emit_hello(g_side); });
         break;
 
     case LINK_CMD_SPEED:
         if (in && in->song) ESP_LOGI(TAG, "song %s, speed %d", in->song, (int)in->pct);
-        if (in) show_post([pct = (int)in->pct, song = std::string(in->song ? in->song : ""), rungs = in->rungs] { ui_speed(pct, song.empty() ? nullptr : song.c_str(), rungs); });
+        if (in) show_post([on = in->pct > 0, song = std::string(in->song ? in->song : "")] { ui_song(on, song.empty() ? nullptr : song.c_str()); });
         break;
 
     case LINK_CMD_COVER:
         if (in) {
             const int32_t *c = in->cover;
-            show_post([a = UiCover{ (int)c[0], (int)c[1], (int)c[2] }, b = UiCover{ (int)c[3], (int)c[4], (int)c[5] }, through = (int)c[6]] { const UiCover two[] = { a, b }; ui_cover(two, through); });
+            show_post([a = UiCover{ (int)c[0], (int)c[1], (int)c[2] }, b = UiCover{ (int)c[3], (int)c[4], (int)c[5] }, combo = (int)c[6], judge = (int)c[7]] { const UiCover two[] = { a, b }; ui_cover(two, combo, judge); });
         }
         break;
     case LINK_CMD_RANK:

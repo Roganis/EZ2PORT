@@ -1800,7 +1800,7 @@ static void draw_playfield(int lane_count, double now_ms, double now_tick,
         ezPushAnchor(g_field_anchor_p[pl]);
 
         ez2_skin_set_lift(g_skin, g_scene_field ? 0.0f : lift_of(pl, g_skin));
-        ez2_skin_set_combo_fade(g_skin, cards_cover(pl)->combo);
+        ez2_skin_set_text_fade(g_skin, cards_cover(pl)->combo, cards_cover(pl)->judge);
         ez2_skin_tick(g_skin, now_ms, down, lanes_pl);
         /* The groove light pulses on the beat - one period per quarter at
          * the tempo under the needle. */

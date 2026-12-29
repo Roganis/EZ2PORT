@@ -22,10 +22,9 @@ struct UiHost {
     void (*step)(int row, int delta);
     void (*options_done)(void);
     void (*sign_out)(void);
-    void (*speed)(int step);                             /* in a song: percents, or +-1 for a rung */
     void (*side)(int side);                              /* whose reader this is, 1 or 2 */
     void (*rank)(int at);                                /* the rank page wants its songs, from this one on */
-    void (*cover)(const UiCover *two, int through);      /* the lane cover and the lift, all of both, and the combo's percent, as below; 15 times a second at most */
+    void (*cover)(const UiCover *two, int combo, int judge);      /* the lane cover and the lift, all of both, and the two percents, as below; 15 times a second at most */
 };
 
 void ui_init(const UiHost &host);
@@ -42,12 +41,11 @@ void ui_last(const char *last);
 void ui_options(const UiOption *o, int n);               /* strings must stay */
 void ui_signed_out(void);
 void ui_side(int side);
-/* The game's speed while a song plays. `song` as one begins: it brings the page
- * up; null: the dial has moved; pct 0: the song is over. */
-void ui_speed(int pct, const char *song, bool rungs);
+/* A song, by name as it begins, which brings its page; and its end. */
+void ui_song(bool on, const char *song);
 /* The lane cover and the lift as the game has them. The game keeps them, this only shows and sets them. */
-void ui_cover(const UiCover *two, int through);          /* through: how far the combo is seen through, 0..100 = not there */
+void ui_cover(const UiCover *two, int combo, int judge);     /* how far the combo and the judgement are seen through, 0..100 = not there */
 void ui_rank(const UiRank &r);
 void ui_rank_row(int at, const UiRankRow &r);
 void ui_green(int number);                               /* in a song: the green number, the covers in it */
-int  ui_page(void);                                       /* for the simulator: 7 = the speed, 8 = the lane cover, 9 = the rank */
+int  ui_page(void);                                       /* for the simulator: 7 = a song's, 8 = the lane cover, 9 = the rank */

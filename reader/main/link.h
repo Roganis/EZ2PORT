@@ -65,15 +65,14 @@ typedef struct {
     const uint8_t     *skins;     /* SKINS: SKIN_MODES of them (skins.h)    */
     const char        *song;      /* RESULT, SPEED                          */
     int32_t            pct;       /* SPEED                                  */
-    int32_t            cover[7];  /* COVER: shown, its design, its percent; the lift's; how far
-                                     the combo is seen through, percent     */
+    int32_t            cover[8];  /* COVER: shown, its design, its percent; the lift's; how far
+                                     the combo and the judgement are seen through, percent */
     const char        *mode;      /* RANK: the game's name for it           */
     int32_t            rank[7];   /* RANK: points in tenths, colour 0..10, the way to the next in
                                      percent and points, what the last song brought, songs, HOT ones;
                                      RANKROW: which, HOT, difficulty, level, achievement, points */
     int32_t            n;         /* GREEN                                  */
     int32_t            side;      /* SIDE: 1 or 2, 0 when it was neither    */
-    bool               rungs;     /* SPEED: it goes in steps, not percents  */
     int32_t            score;
     int32_t            grade;
     int32_t            place;     /* -1 when the play did not place         */
@@ -99,9 +98,8 @@ void link_emit_signout(const char *uid_hex, const game_opts_t *opts);
 void link_emit_options(const char *uid_hex, const game_opts_t *opts, const uint8_t *skins);
 /* No card needed: the reader's own player, and its keys while a song plays. */
 void link_emit_hello(int side);
-void link_emit_speed(int step);
 void link_emit_rank(int at);                /* the songs from this one on */
-void link_emit_cover(const int *seven);     /* as in the payload */
+void link_emit_cover(const int *eight);     /* as in the payload */
 void link_emit_denied(const char *uid_hex, const char *reason);
 
 /* True once the host has said hello, so the UI can show whether the game
