@@ -16,10 +16,12 @@ Player 1 has `Z S X D C` for the keys, left Shift and Ctrl for the turntable, Sp
 
 - The game's modes, courses, rankings and test menu, for one or two players
 - Sharp at any resolution, in 4:3 or widescreen
+- High frame rate
 - Menus in several languages
 - Your own songs, from `.bmson` charts
 - Controllers, and an arcade cabinet's buttons, turntables and lamps
 - Tells you when a new version is out, and installs it when you say so
+- An optional card reader for profile saving
 
 ## Learn more
 
