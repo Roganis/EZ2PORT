@@ -763,15 +763,15 @@ int ez2_textspec_overlay(const char *path, int *refused)
 static int plate_has_faces(const Entry *plate);
 
 /* This machine can write it. */
-static int can_write(const char *words)
+static int can_write(const char *words, int face)
 {
     Entry probe;
 
     memset(&probe, 0, sizeof probe);
     probe.nrun = 1;
     probe.run[0].lit = (char *)words;
-    probe.run[0].face = FACE_BOLD;
-    return face_path(FACE_BOLD) && plate_has_faces(&probe);
+    probe.run[0].face = face;
+    return face_path(face) && plate_has_faces(&probe);
 }
 
 static char *copy_of(const char *s)
@@ -797,9 +797,9 @@ int ez2_textspec_song(const char *key, const char *title, const char *under)
         return 1;
     if (e && strcmp(e->run[0].lit, title) == 0 && strcmp(e->under, under) == 0)
         return 1;
-    if (!can_write(title) || !(lit = copy_of(title)))
+    if (!can_write(title, FACE_BOLD) || !(lit = copy_of(title)))
         return 0;
-    if (under[0] && can_write(under))
+    if (under[0] && can_write(under, FACE_BOLD))
         sub = copy_of(under);
     ez2_before_change();
     if (e) {
@@ -830,6 +830,46 @@ int ez2_textspec_song(const char *key, const char *title, const char *under)
     }
     if (g_index_n != g_n || g_index_of != g_entries)
         index_build();                  /* so that a look-up changes nothing */
+    return 1;
+}
+
+int ez2_textspec_bank(const char *rel, const char *words)
+{
+    char *lit;
+    Entry *e;
+    Run *r;
+
+    if (!g_n || !rel || strlen(rel) >= PATH_N || !words || !words[0])
+        return 0;
+    e = find_entry(rel);
+    if (e && (!e->song || strcmp(e->run[0].lit, words) == 0))
+        return 1;
+    if (!can_write(words, FACE_LIGHT) || !(lit = copy_of(words)))
+        return 0;
+    ez2_before_change();
+    if (e) {
+        free(e->run[0].lit);
+        g_generation++;
+    } else if (!(e = add_entry(rel))) {
+        free(lit);
+        return 0;
+    }
+    e->song = 1;
+    e->w = 128;
+    e->h = 16;
+    e->nrun = 1;
+    r = &e->run[0];
+    memset(r, 0, sizeof *r);
+    r->lit = lit;
+    r->x = 62;                          /* text/manifest.ini, category_01 to 48 */
+    r->baseline = 13;
+    r->cap = 11.0f;
+    r->face = FACE_LIGHT;
+    r->rgb = 0xffffff;
+    r->align = 1;
+    r->max_width = 35;
+    if (g_index_n != g_n || g_index_of != g_entries)
+        index_build();
     return 1;
 }
 

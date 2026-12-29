@@ -1842,6 +1842,11 @@ static void cat_art_load(SelectState *st)
                          "System\\SongSelect\\Sortimage\\%s", art);
                 st->catart[g] = screen_texture_load(g_spec, p);
             }
+            if (!st->catart[g]) {       /* at the window's scale, as the 47 are */
+                snprintf(p, sizeof p, "system/SongSelect/Sortimage/bank_%02d.abm", i + 1);
+                if (ez2_textspec_bank(p, ez2_usercats_label(i)))
+                    st->catart[g] = screen_texture_load(g_spec, p);
+            }
             if (!st->catart[g])
                 st->catart[g] = label_texture(ez2_usercats_label(i), 128, 16,
                                               62, 13, 11.0f, 1, 0xffffff, 1, 35);
