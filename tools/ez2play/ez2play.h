@@ -1028,8 +1028,15 @@ void fade_reset(Fade *f);
  * loads. Here (the owner, 2026-12-29) the mode select hands the clip on: the
  * select loads in the black before it, draws itself unseen under it, and its
  * last frame is Mode_Outro.str's first. mode_lead_allow: a select follows, so
- * the next mode select may; never in faithful mode, CV2Mix or a theme's skin. */
+ * the next mode select may; never in faithful mode, CV2Mix or a theme's skin.
+ * BETWEEN STAGES TOO (the owner, the same day): the original waits in the
+ * black for the result's NextStage voice, three seconds, and holds the plate
+ * for 420 frames. An allowed result hands its voice on (mode_lead_carry: 1 when
+ * taken) and leaves with its fade; mode_lead_stage then hands the plate on to
+ * the next select, 0 when it cannot and the held plate is to run. */
 void mode_lead_allow(int on);
+int  mode_lead_carry(EzSound *snd);
+int  mode_lead_stage(const char *root, const char *mode_name);
 int  mode_lead_on(void);
 /* Over the frame, above its fade: 1 while the clip has the screen, whose own
  * clock then stands. 0 after it, and it lets the voice go out. */

@@ -1891,7 +1891,8 @@ tables_done:
              * and past tick 170, where a CV2 all-combo pays its bonus into
              * the score (result.c) - so an --auto shot of the result shows
              * the numbers, and an --auto CV2 run exercises the payment. */
-            int passive_limit = auto_play
+            /* EZ2_AUTO_SITS=1: --auto waits as a person would (the tests) */
+            int passive_limit = auto_play && !getenv("EZ2_AUTO_SITS")
                 ? ((frame_limit >= 0 && frame_limit < 180) ? frame_limit : 180)
                 : frame_limit;
             /* a picture asked of a later frame: the screen stays until then */
@@ -2086,6 +2087,15 @@ tables_done:
 
                 case EZ2_STEP_MAIN_GAME:
                     select_prefetch_stop();
+                    /* The next select takes the mode's plate over, and the
+                     * result's voice, when songs are picked from one. Said
+                     * here: a stage lost has no result on the way. */
+                    mode_lead_allow(have_db && !have_courses && passive_limit < 0 &&
+                                    !ez2_faithful() && !transition_paced() &&
+                                    ez2_mode_from_name(smode) != EZ2_MODE_CV2 &&
+                                    ez2_session_stage(&sess) < rules.rounds &&
+                                    !screen_has_skin("interlude.ini") &&
+                                    !screen_has_skin("modeintro.ini"));
                     printf("stage %d of %d: %s\n", ez2_session_stage(&sess),
                            ez2_session_rounds(&sess), pick.path);
                     o.chart_path = pick.path;
@@ -2548,6 +2558,7 @@ tables_done:
                         (alone || ez2_mode_duo_intro(rm)) &&
                         !flow_skip(smode, ez2_session_stage(&sess),
                                    alone ? "interlude" : "modeintro") &&
+                        !mode_lead_stage(root, smode) &&
                         !(alone
                               ? run_mode_interlude(root, smode, passive_limit,
                                                    shot)
@@ -2560,6 +2571,7 @@ tables_done:
 
                 case EZ2_STEP_MODE_INTRO:
                     if (!flow_skip(smode, ez2_session_stage(&sess), "modeintro") &&
+                        !mode_lead_stage(root, smode) &&
                         !run_mode_intro(root, smode, passive_limit, shot))
                         out.quit = 1;
                     break;

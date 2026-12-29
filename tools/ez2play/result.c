@@ -819,7 +819,11 @@ int run_result(const PlayResult *r, const char *player,
 
         if (frames == 40)               /* settled: the next stage's select, meanwhile */
             warm_song_select(root_for_result, r->id.mode_name);
-        /* Phase 7's hand-over: the fade bottomed AND NextStage done. */
+        /* Phase 7's hand-over: the fade bottomed AND NextStage done - or
+         * handed on, to sound over what comes next (mode_lead_carry). */
+        if (snd_next && fd.leave_at >= 0 && !next_pending && fade_gone(&fd, frames) &&
+            mode_lead_carry(snd_next))
+            snd_next = 0;
         if ((fade_gone(&fd, frames) && !next_pending &&
              !(snd_next && ezSoundPlaying(snd_next))) ||
             (frame_limit >= 0 && frames >= frame_limit)) {

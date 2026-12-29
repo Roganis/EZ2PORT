@@ -1448,10 +1448,12 @@ static struct {
     ez2_bga_clip *clip;
     EzSound      *voice, *decide;
     int           frame, settle, tail;
+    int           carried;      /* `decide` is a result's voice, and sinks under the plate */
 } g_lead;
 
 #define LEAD_SETTLE 2       /* black frames: what the select draws first loads then */
 #define LEAD_STILL  5       /* Mode_Intro.str stands still from frame 60 of its 65 */
+#define LEAD_SINK   60      /* the result's voice is gone when the plate stands */
 #define LEAD_TAIL   95      /* the voice's way out, as long as Mode_Outro.str */
 
 static void lead_clear(void)
@@ -1461,7 +1463,7 @@ static void lead_clear(void)
     if (g_lead.decide) { ezSoundStop(g_lead.decide); ezSoundFree(g_lead.decide); }
     g_lead.clip = 0;
     g_lead.voice = g_lead.decide = 0;
-    g_lead.on = g_lead.frame = g_lead.tail = 0;
+    g_lead.on = g_lead.frame = g_lead.tail = g_lead.carried = 0;
 }
 
 void mode_lead_allow(int on) { g_lead.allow = on; }
@@ -1470,7 +1472,6 @@ int  mode_lead_on(void)      { return g_lead.on; }
 /* 1 when the clip is there to hand on. */
 static int lead_begin(const ez2_screen_spec *spec, const char *root, int mode_index)
 {
-    lead_clear();
     g_lead.clip = mode_hold_open(spec, root, mode_index, &g_lead.voice);
     if (!g_lead.clip || ez2_bga_clip_frames(g_lead.clip) <= 0) {
         lead_clear();
@@ -1478,6 +1479,29 @@ static int lead_begin(const ez2_screen_spec *spec, const char *root, int mode_in
     }
     g_lead.settle = LEAD_SETTLE;
     g_lead.on = 1;
+    return 1;
+}
+
+int mode_lead_carry(EzSound *snd)
+{
+    if (!g_lead.allow || !snd)
+        return 0;
+    lead_clear();
+    g_lead.decide = snd;
+    g_lead.carried = 1;
+    return 1;
+}
+
+int mode_lead_stage(const char *root, const char *mode_name)
+{
+    if (!g_lead.allow)
+        return 0;
+    if (!g_lead.carried)
+        lead_clear();
+    g_mode_spec = screen_spec_reload(g_mode_spec, "modeselect.ini");
+    if (!lead_begin(g_mode_spec, root, (int)ez2_mode_from_name(mode_name)))
+        return 0;
+    g_select_asked = ezTimeMsF();
     return 1;
 }
 
@@ -1498,6 +1522,8 @@ int mode_lead_draw(void)
     }
     if (g_lead.frame == 0 && g_lead.voice)
         ezSoundPlay(g_lead.voice, 0);
+    if (g_lead.carried && g_lead.decide && g_lead.frame <= LEAD_SINK)
+        ezSoundVolume(g_lead.decide, -4000 * g_lead.frame / LEAD_SINK);
     ez2_bga_clip_draw(g_lead.clip, g_lead.frame);
     if (++g_lead.frame >= ez2_bga_clip_frames(g_lead.clip) - LEAD_STILL)
         g_lead.on = 0;

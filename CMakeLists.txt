@@ -1288,6 +1288,11 @@ if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_versus.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_versus_scratch)
   set_tests_properties(versus_played PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+  # from a stage to the next song select: no held plate
+  add_test(NAME stage_lead
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stagelead.py
+                   $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_stagelead_scratch)
+  set_tests_properties(stage_lead PROPERTIES TIMEOUT 200 SKIP_RETURN_CODE 77)
   # a card's speed is the green number, from one tempo to the next
   add_test(NAME card_speed
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardspeed.py

@@ -4252,7 +4252,7 @@ double g_select_asked;
 static void select_up(void)
 {
     if (g_select_asked > 0.0)
-        ezLogf("load: song select up %.0f ms after the mode was chosen\n",
+        ezLogf("load: song select up %.0f ms after it was asked for\n",
                ezTimeMsF() - g_select_asked);
     g_select_asked = 0.0;
 }
