@@ -1662,7 +1662,8 @@ tables_done:
                     }
                     if (sk)
                         snprintf(mode_buf, sizeof mode_buf, "%s", ez2_mode_name(sm));
-                    else if (!run_mode_select(root, mode_buf, sizeof mode_buf, shot,
+                    else if (mode_lead_allow(!transition_paced()),
+                             !run_mode_select(root, mode_buf, sizeof mode_buf, shot,
                                               auto_play)) {
                         if (ezPlatformRestarting())
                             continue;

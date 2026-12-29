@@ -1023,6 +1023,17 @@ int  transition_paced(void);
 int  transition_step(int leaving, int game_step);
 int  transition_gone(int level, int *held);
 void fade_reset(Fade *f);
+/* THE MODE'S PLATE AS ONE MOVEMENT (title.c). The original holds the finished
+ * Mode_Intro.str for 421 frames, six seconds of a still picture, and then
+ * loads. Here (the owner, 2026-12-29) the mode select hands the clip on: the
+ * select loads in the black before it, draws itself unseen under it, and its
+ * last frame is Mode_Outro.str's first. mode_lead_allow: a select follows, so
+ * the next mode select may; never in faithful mode, CV2Mix or a theme's skin. */
+void mode_lead_allow(int on);
+int  mode_lead_on(void);
+/* Over the frame, above its fade: 1 while the clip has the screen, whose own
+ * clock then stands. 0 after it, and it lets the voice go out. */
+int  mode_lead_draw(void);
 void fade_leave(Fade *f, int frame);
 int fade_gone(const Fade *f, int frame);
 int fade_level(const Fade *f, int frame);

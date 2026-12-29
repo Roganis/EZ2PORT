@@ -322,8 +322,6 @@ int run_channel_select(const char *root, const char *mode_name,
         }
         if (ez2_vfs_resolve(root, "system\\modeselect\\modeoutro.ssf", pp, sizeof pp))
             snd_outro = ezSoundLoad(pp);
-        if (snd_outro)
-            ezSoundPlay(snd_outro, 0);
     }
     /* The seat plates and the other side's wait, as on every song select. */
     if (ez2_vfs_resolve(root, "system\\Common\\1Player.str", pp, sizeof pp))
@@ -370,7 +368,7 @@ int run_channel_select(const char *root, const char *mode_name,
             *out = &courses->courses[cur];
             break;
         }
-        if (!picked) {
+        if (!picked && !mode_lead_on()) {
             subsec++;
             if (subsec == 60) {
                 secs--;
@@ -422,7 +420,8 @@ int run_channel_select(const char *root, const char *mode_name,
         }
         /* The preview from the family's own directory, after the select's
          * thirty-tick dwell. */
-        idle++;
+        if (!mode_lead_on())
+            idle++;
         if (prev_for != cur && idle > EZ2_WHEEL_IDLE_PREVIEW && fam) {
             if (prev) { ezSoundStop(prev); ezSoundFree(prev); prev = 0; }
             prev_for = cur;
@@ -592,6 +591,15 @@ int run_channel_select(const char *root, const char *mode_name,
             ez2_bga_clip_draw(wait2, frames % ez2_bga_clip_period(wait2));
 channel_skinned:
         draw_fade(fade_level(&fd, frames));
+        if (mode_lead_draw()) {
+            ezEndFrame();
+            ezPresent();
+            menu_events(ev, 16, TT_NONE);
+            frame_pace();
+            continue;
+        }
+        if (outro_frame == 0 && frames == 0 && snd_outro)
+            ezSoundPlay(snd_outro, 0);
         if (!skinned && outro && outro_frame < ez2_bga_clip_frames(outro)) {
             ez2_bga_clip_draw(outro, outro_frame);
             outro_frame++;
@@ -1431,6 +1439,68 @@ static ez2_bga_clip *mode_hold_open(const ez2_screen_spec *spec,
     return clip;
 }
 
+/* The hold's clip on its way to the select (ez2play.h, mode_lead_draw). */
+static struct {
+    int           allow, on;
+    ez2_bga_clip *clip;
+    EzSound      *voice, *decide;
+    int           frame, settle, tail;
+} g_lead;
+
+#define LEAD_SETTLE 2       /* black frames: what the select draws first loads then */
+#define LEAD_STILL  5       /* Mode_Intro.str stands still from frame 60 of its 65 */
+#define LEAD_TAIL   95      /* the voice's way out, as long as Mode_Outro.str */
+
+static void lead_clear(void)
+{
+    ez2_bga_clip_free(g_lead.clip);
+    if (g_lead.voice)  { ezSoundStop(g_lead.voice);  ezSoundFree(g_lead.voice); }
+    if (g_lead.decide) { ezSoundStop(g_lead.decide); ezSoundFree(g_lead.decide); }
+    g_lead.clip = 0;
+    g_lead.voice = g_lead.decide = 0;
+    g_lead.on = g_lead.frame = g_lead.tail = 0;
+}
+
+void mode_lead_allow(int on) { g_lead.allow = on; }
+int  mode_lead_on(void)      { return g_lead.on; }
+
+/* 1 when the clip is there to hand on. */
+static int lead_begin(const ez2_screen_spec *spec, const char *root, int mode_index)
+{
+    lead_clear();
+    g_lead.clip = mode_hold_open(spec, root, mode_index, &g_lead.voice);
+    if (!g_lead.clip || ez2_bga_clip_frames(g_lead.clip) <= 0) {
+        lead_clear();
+        return 0;
+    }
+    g_lead.settle = LEAD_SETTLE;
+    g_lead.on = 1;
+    return 1;
+}
+
+int mode_lead_draw(void)
+{
+    if (!g_lead.on) {
+        if (g_lead.voice) {
+            if (++g_lead.tail > LEAD_TAIL)
+                lead_clear();
+            else
+                ezSoundVolume(g_lead.voice, -4000 * g_lead.tail / LEAD_TAIL);
+        }
+        return 0;
+    }
+    if (g_lead.settle > 0) {
+        g_lead.settle--;
+        return 1;
+    }
+    if (g_lead.frame == 0 && g_lead.voice)
+        ezSoundPlay(g_lead.voice, 0);
+    ez2_bga_clip_draw(g_lead.clip, g_lead.frame);
+    if (++g_lead.frame >= ez2_bga_clip_frames(g_lead.clip) - LEAD_STILL)
+        g_lead.on = 0;
+    return 1;
+}
+
 /* THE MODE SELECT'S FADE, AS THE ORIGINAL DRAWS IT: f95e8 starts at 10 and
  * state 0 adds 10 before the draw, so the first frame is lit at 20 (not
  * black); state 2 takes 30 a frame and floors at 1. A theme's way between
@@ -1732,6 +1802,7 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
                         path, sizeof path))
         bg = ez2_bga_video_open(path);
     bgm = screen_sound_open(spec, root, 0, "bgm", "system\\modeselect\\Modeselect_BGM.wav");
+    lead_clear();
     snd_hidden = screen_sound_open(spec, root, 0, "hidden", "system\\ModeSelect\\hiddencmd.wav");
     /* The screen's own backdrop, in the order update @0x4491b0 draws it:
        the movie, the scanline chart, the gradient, then the layout chart. */
@@ -1873,6 +1944,12 @@ int run_mode_select(const char *root, char *mode_out, size_t mode_n,
          * screen is gone once its fade and the gap's hold are over. */
         if (go && !holding && fade_gone(&fd, frames) && transition_paced())
             break;
+        if (go && !holding && fade_gone(&fd, frames) && g_lead.allow && !msc &&
+            !ez2_faithful() && cur != (int)EZ2_MODE_CV2 && lead_begin(spec, root, cur)) {
+            g_lead.decide = snd_decide;         /* still sounding */
+            snd_decide = 0;
+            break;
+        }
         if (go && !holding && fade_gone(&fd, frames)) {
             /* State 3: the plate hold, drawn over the backdrop state 2
              * faded to (nearly) black. HOW LONG IT LASTS IS MEASURED, NOT

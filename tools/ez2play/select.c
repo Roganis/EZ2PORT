@@ -4249,6 +4249,14 @@ static void select_scene_feed(menu_scene *m, SelectState *st, const ez2_songdb *
 /* When the song list was asked for, until its first picture has shown (the log). */
 double g_select_asked;
 
+static void select_up(void)
+{
+    if (g_select_asked > 0.0)
+        ezLogf("load: song select up %.0f ms after the mode was chosen\n",
+               ezTimeMsF() - g_select_asked);
+    g_select_asked = 0.0;
+}
+
 int run_select(ez2_songdb *db, const ez2_songdb *full,
                       const char *root,
                       const char *mode_name, SelectState *st,
@@ -4296,7 +4304,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
      * the END of a session (SCREEN-AUDIT.md 2.2, 3.13). */
     ez2_bga_clip *outro = 0;
     EzSound *snd_outro = 0;
-    int outro_frame = 0;
+    int outro_frame = 0, drawn = 0;
     int own_held[EZ2_PLAYERS] = { 0, 0 };   /* each side's START + KEY3, their own layer */
     /* Closed on entry. play_chart clears the same struct on ITS entry, so
      * neither screen can inherit the other's panel. */
@@ -4372,8 +4380,6 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         }
         if (ez2_vfs_resolve(root, SR("system\\modeselect\\modeoutro.ssf"), op, sizeof op))
             snd_outro = ezSoundLoad(op);
-        if (snd_outro)
-            ezSoundPlay(snd_outro, 0);
     }
 
     /* The screen's own scenery, per the ctor's manifest @0x435390: the
@@ -4763,7 +4769,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         /* THE CLOSED OPTION PANELS start drawing at frame ten, and loaded all
          * their art there - a stall in the middle of the mode plate's way
          * out. Drawn once under everything, they load with the rest. */
-        if (frames == 0 && !ez2_faithful() && !cv2m) {
+        if (frames == 0 && !drawn++ && !ez2_faithful() && !cv2m) {
             select_opts_load(st, root, mode_name);
             select_opts_panel_draw(st, mode_name, 0.0f, 10);
             select_opts_style_draw(st, mode_name, 0.0f, 10);
@@ -4917,6 +4923,16 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             wide_pop(&page);
         }
         draw_fade(fade_level(&fd, frames));
+        if (mode_lead_draw()) {         /* the mode's plate is still arriving */
+            ezEndFrame();
+            ezPresent();
+            select_up();
+            menu_events(ev, 32, TT_NONE);
+            frame_pace();
+            continue;
+        }
+        if (frames == 0 && snd_outro)
+            ezSoundPlay(snd_outro, 0);
         /* THE ENTRY PLATE SITS ABOVE THE FADE. update @0x443380 draws the
          * (-5,-5) fade quad with f_bfdb8 in its alpha and THEN ticks
          * m_bc674 (songselectupdate.cpp:455-459), so the Mode_Outro plate
@@ -4935,11 +4951,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         if (frame_limit > 0 && frames == frame_limit - 1)
             take_shot(shot);
         ezPresent();
-        if (g_select_asked > 0.0) {
-            ezLogf("load: song select up %.0f ms after the mode was chosen\n",
-                   ezTimeMsF() - g_select_asked);
-            g_select_asked = 0.0;
-        }
+        select_up();
         frames++;
 
         /* The song select's rule: limit 10 (songselectctor), the wheel's
