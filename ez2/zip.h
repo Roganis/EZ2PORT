@@ -34,6 +34,13 @@ int  ez2_zip_each(const char *path,
                   int (*fn)(const char *name, const unsigned char *data, size_t n, void *ctx),
                   void *ctx, char *err, size_t errn);
 
+/* Every file of a zip already in memory, where it lies: stored ones only, no
+ * copy and no check of their sums. `name` is `len` long and not ended. `fn`
+ * returns 0 to give up. 1 when all were handed over, 0 when anything is wrong. */
+int  ez2_zip_stored(const unsigned char *zip, size_t n,
+                    int (*fn)(const char *name, size_t len, const unsigned char *data,
+                              size_t size, void *ctx), void *ctx);
+
 /* RFC 1951 raw deflate -> malloc'd bytes; 0 on a bad stream */
 unsigned char *ez2_inflate(const unsigned char *in, size_t n, size_t *out_n);
 unsigned long ez2_crc32(const void *data, size_t n);

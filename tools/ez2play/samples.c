@@ -13,6 +13,7 @@
  * (play.c). A stage with no count, or a run that counts frames, waits. */
 #include "ez2play.h"
 #include "../../ez2/thread.h"
+#include "../../ez2/soundpack.h"
 
 #define SAMPLE_THREADS 4
 
@@ -32,6 +33,9 @@ static struct {
     SampleFile *file;
     int         n, cap, taken;
     char        dir[1024];
+    ez2_mutex   pack_mu;
+    int         pack_up, pack_read;     /* `pack_mu` is made; the pack was looked for */
+    ez2_soundpack *pack;                /* the song's sounds in one file, or 0 */
 } g_smp;
 
 static int samples_stopped(void *arg)
@@ -48,13 +52,35 @@ static int samples_stopped(void *arg)
 static EzSoundData *sample_read(const char *name, int (*stop)(void *))
 {
     char full[2048];
+    unsigned char *img;
+    size_t n = 0;
 
+    /* the first thread here reads the pack while the others wait for it */
+    if (g_smp.pack_up)
+        ez2_mutex_lock(&g_smp.pack_mu);
+    if (!g_smp.pack_read) {
+        g_smp.pack = ez2_soundpack_open(g_smp.dir, stop, 0);
+        g_smp.pack_read = 1;
+    }
+    if (g_smp.pack_up)
+        ez2_mutex_unlock(&g_smp.pack_mu);
+    if (stop && stop(0))
+        return 0;
+    if ((img = ez2_soundpack_read(g_smp.pack, name, &n)) != 0)
+        return ezSoundFromImage(img, n, name);
     /* The .ezi may name another song's folder with a relative path, and it
      * names files in whatever case it likes - both of which ez2_vfs_resolve
      * handles and a bare snprintf did not. */
     if (!ez2_vfs_resolve(g_smp.dir, name, full, sizeof full))
         snprintf(full, sizeof full, "%s/%s", g_smp.dir, name);
     return ezSoundRead(full, stop, 0);
+}
+
+static void pack_drop(void)
+{
+    ez2_soundpack_free(g_smp.pack);
+    g_smp.pack = 0;
+    g_smp.pack_read = 0;
 }
 
 static int samples_run(void *arg)
@@ -100,6 +126,9 @@ void samples_add(int note, const char *name)
 void samples_start(const char *dir)
 {
     snprintf(g_smp.dir, sizeof g_smp.dir, "%s", dir);
+    if (!g_smp.pack_up && ez2_mutex_init(&g_smp.pack_mu) != 0)
+        return;                         /* and here */
+    g_smp.pack_up = 1;
     if (!g_smp.up && ez2_mutex_init(&g_smp.mu) != 0)
         return;                         /* samples_take reads them itself */
     g_smp.up = 1;
@@ -129,7 +158,8 @@ int samples_take(EzSound **snd)
     }
     d = f->done ? f->data : sample_read(f->name, 0);    /* no threads to be had */
     f->data = 0;
-    g_smp.taken++;
+    if (++g_smp.taken == g_smp.n)
+        pack_drop();                    /* the last: nobody reads any more */
     *snd = ezSoundFromData(d);
     return f->note;
 }
@@ -152,6 +182,7 @@ void samples_stop(void)
     }
     for (i = g_smp.taken; i < g_smp.n; i++)
         ezSoundDataFree(g_smp.file[i].data);
+    pack_drop();
     free(g_smp.file);
     g_smp.file = 0;
     g_smp.n = g_smp.cap = g_smp.taken = 0;

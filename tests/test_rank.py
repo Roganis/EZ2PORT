@@ -33,7 +33,9 @@ def in_time(once, cards):
     `once` ends with what the game said."""
     for _ in range(6):
         got = once()
-        if got[-1].split("screen: result")[0].count(" signed in (cards/") == cards:
+        *_, last = said = got[-1].split("screen: result")[0].split(" signed in (cards/")
+        # in, and before the select opened: that is when a card's options are taken
+        if len(said) == cards + 1 and "card: options applied" in last:
             break
     return got
 

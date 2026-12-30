@@ -398,6 +398,44 @@ int ez2_zip_close(ez2_zip_w *z)
 
 /* ---- reading ------------------------------------------------------------------ */
 
+int ez2_zip_stored(const unsigned char *b, size_t n,
+                   int (*fn)(const char *name, size_t len, const unsigned char *data,
+                             size_t size, void *ctx), void *ctx)
+{
+    size_t eocd, p, at, size;
+    unsigned entries, i, nl;
+
+    if (n < 22)
+        return 0;
+    for (eocd = n - 22; rd32(b + eocd) != 0x06054b50UL; eocd--)
+        if (eocd == 0 || n - eocd > 22 + 65535)
+            return 0;
+    entries = rd16(b + eocd + 10);
+    p = rd32(b + eocd + 16);
+    if (entries == 0xffff || p == 0xffffffffUL)
+        return 0;                               /* Zip64 */
+    for (i = 0; i < entries; i++) {
+        const unsigned char *d = b + p;
+
+        if (p > n || n - p < 46 || rd32(d) != 0x02014b50UL)
+            return 0;
+        nl = rd16(d + 28);
+        size = rd32(d + 20);
+        at = rd32(d + 42);
+        if (n - p - 46 < nl || at > n || n - at < 30 || rd32(b + at) != 0x04034b50UL)
+            return 0;
+        p += 46 + nl + rd16(d + 30) + rd16(d + 32);
+        if (nl == 0 || d[46 + nl - 1] == '/')
+            continue;
+        at += 30 + rd16(b + at + 26) + rd16(b + at + 28);
+        if (rd16(d + 10) != 0 || (rd16(d + 8) & 1) || at > n || n - at < size)
+            return 0;
+        if (!fn((const char *)d + 46, nl, b + at, size, ctx))
+            return 0;
+    }
+    return 1;
+}
+
 int ez2_zip_each(const char *path,
                  int (*fn)(const char *name, const unsigned char *data, size_t n, void *ctx),
                  void *ctx, char *err, size_t errn)

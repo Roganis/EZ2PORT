@@ -7,6 +7,7 @@
 #include "../../platform/common/ezupdate.h"
 #include "../../platform/common/ezoracle.h"
 #include "../../ez2/flowspec.h"
+#include "../../ez2/soundpack.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
@@ -195,6 +196,9 @@ static int run_start_screen(const char *root, const char *exe, const char *name,
 
 int ez2play_main(int argc, char **argv)
 {
+#ifdef EZ2_HAVE_VIDEO
+    ez2_sound_set_decoder(ez2_audio_decode_mem);    /* OGG, before any thread plays one */
+#endif
     /* the port's own Roboto Bold sits in fonts/ beside the executable (the
      * build copies it there) or in the source tree's third_party/ */
     if (argc > 0 && argv[0]) {

@@ -9,6 +9,7 @@
 #include "chartmix.h"
 #include "file.h"
 #include "ssf.h"
+#include "soundpack.h"
 #include "vfs.h"
 #include "util.h"
 
@@ -482,7 +483,7 @@ static int measure_sound(const char *path, ez2_loud_job *r)
     ez2_loud m;
     float buf[4096 * 2];
 
-    if (!(bytes = ez2_file_read(path, &n)))
+    if (!(bytes = ez2_sound_image(ez2_file_read(path, &n), &n)))
         return 0;
     if (ez2_ssf_parse(bytes, n, &ssf) != EZ2_SSF_OK ||
         ez2_loud_init(&m, (double)ssf.sample_rate) != 0) {

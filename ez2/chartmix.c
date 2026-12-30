@@ -8,6 +8,7 @@
 #include "ezi.h"
 #include "vfs.h"
 #include "ssf.h"
+#include "soundpack.h"
 #include "file.h"
 #include "kezvoice.h"
 
@@ -36,6 +37,7 @@ enum { F_ABSENT, F_BAD, F_READ, F_DROPPED };     /* DROPPED: read it again */
 typedef struct {
     char          *name;       /* as the index gives it, lower case */
     char          *path;
+    int            packed;      /* in the song's pack, not at `path` */
     unsigned char *bytes;
     size_t         n;
     ez2_ssf        ssf;
@@ -58,6 +60,7 @@ struct ez2_chartmix_song {
     SongFile *file;
     int       nfile, capfile;
     int      *slot, nslot;      /* open addressing on the name; -1 empty */
+    ez2_soundpack *pack;        /* or null: loose files */
     size_t    held;             /* bytes in memory */
     int       use;              /* the render's number */
     SongMix  *mix;
@@ -87,6 +90,8 @@ static void song_empty(ez2_chartmix_song *s)
         free(s->file[i].path);
         free(s->file[i].bytes);
     }
+    ez2_soundpack_free(s->pack);
+    s->pack = 0;
     free(s->slot);
     s->slot = 0;
     s->nslot = s->nfile = s->nmix = 0;
@@ -184,7 +189,10 @@ static SongFile *song_file(ez2_chartmix_song *s, const char *name)
         if (!(f->name = strdup(low)))
             return 0;
         s->slot[at] = s->nfile++;
-        if (ez2_vfs_resolve(s->dir, name, full, sizeof full)) {
+        if ((f->bytes = ez2_soundpack_read(s->pack, name, &f->n)) != 0) {
+            f->packed = 1;
+            f->state = F_DROPPED;
+        } else if (ez2_vfs_resolve(s->dir, name, full, sizeof full)) {
             f->state = F_DROPPED;
             if (!(f->path = strdup(full)))
                 f->state = F_BAD;
@@ -192,7 +200,9 @@ static SongFile *song_file(ez2_chartmix_song *s, const char *name)
     }
     f = &s->file[s->slot[at]];
     if (f->state == F_DROPPED) {
-        f->bytes = ez2_file_read(f->path, &f->n);
+        if (!f->bytes)
+            f->bytes = f->packed ? ez2_soundpack_read(s->pack, name, &f->n)
+                                 : ez2_sound_image(ez2_file_read(f->path, &f->n), &f->n);
         if (f->bytes && ez2_ssf_parse(f->bytes, f->n, &f->ssf) == EZ2_SSF_OK) {
             song_file_ready(f);
             f->state = F_READ;
@@ -569,6 +579,7 @@ int ez2_chartmix_render(const char *chart_path, const char *exe,
     ez2_tempo tempo;
     Sample *bank = 0;
     Plan plan = { 0, 0, 0 };
+    ez2_soundpack *pack = 0;
     ez2_chartmix_song *song;
     int have_chart = 0, have_index = 0, have_tempo = 0;
     int i, t, j, rc;
@@ -615,8 +626,11 @@ int ez2_chartmix_render(const char *chart_path, const char *exe,
         if (strcmp(song->dir, dir) != 0) {
             song_empty(song);
             snprintf(song->dir, sizeof song->dir, "%s", dir);
+            song->pack = ez2_soundpack_open(dir, 0, 0);
         }
         song->use++;
+    } else {
+        pack = ez2_soundpack_open(dir, 0, 0);
     }
 
     /* --- load every sample the index names --- */
@@ -653,9 +667,11 @@ int ez2_chartmix_render(const char *chart_path, const char *exe,
             out->samples++;
             continue;
         }
-        if (!ez2_vfs_resolve(dir, swapped, full, sizeof full))
-            continue;
-        s->bytes = ez2_file_read(full, &n);
+        if (!(s->bytes = ez2_soundpack_read(pack, swapped, &n))) {
+            if (!ez2_vfs_resolve(dir, swapped, full, sizeof full))
+                continue;
+            s->bytes = ez2_sound_image(ez2_file_read(full, &n), &n);
+        }
         if (!s->bytes) { out->missing++; continue; }
         if (ez2_ssf_parse(s->bytes, n, &s->ssf) != EZ2_SSF_OK) {
             free(s->bytes); s->bytes = 0; out->missing++; continue;
@@ -744,6 +760,7 @@ int ez2_chartmix_render(const char *chart_path, const char *exe,
     rc = EZ2_CHARTMIX_OK;
 
 done:
+    ez2_soundpack_free(pack);
     free(plan.h);
     if (bank) {
         for (i = 0; !song && i < EZ2_EZI_SLOTS; i++)

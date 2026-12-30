@@ -37,6 +37,7 @@
 #include "../../ez2/scenetrace.h"
 #include "ezinspect.h"
 #include "../../ez2/ssf.h"
+#include "../../ez2/soundpack.h"
 #include "../../ez2/tone.h"
 #include "../../ez2/master.h"
 #include "../../ez2/framestats.h"
@@ -1147,6 +1148,46 @@ void ezSoundDataFree(EzSoundData *d)
     }
 }
 
+/* The `n` bytes read, as what the mixer plays; 0 (and freed) if it cannot. */
+static EzSoundData *sound_parse(EzSoundData *d, size_t n)
+{
+    if (!(d->bytes = ez2_sound_image(d->bytes, &n))) {
+        fprintf(stderr, "ezSoundLoad: %s: this Ogg cannot be decoded\n", d->file);
+        ezSoundDataFree(d);
+        return 0;
+    }
+    /* A REAL WAV (RIFF) - a theme's sound as an author saved it (a skin's
+     * own files, SKIN-EDITOR-ROADMAP.md D5) - becomes the .ssf image the
+     * mixer plays. The game's `.wav` files are .ssf inside, and no .ssf
+     * starts "RIFF" (it would be 18770 channels). */
+    if (n >= 12 && memcmp(d->bytes, "RIFF", 4) == 0) {
+        unsigned char *img = 0;
+        size_t img_n = 0;
+        char why[128] = "";
+
+        if (ez2_ssf_from_wav(d->bytes, n, &img, &img_n, why, sizeof why) != EZ2_SSF_OK) {
+            fprintf(stderr, "ezSoundLoad: %s: %s\n", d->file, why);
+            ezSoundDataFree(d);
+            return 0;
+        }
+        free(d->bytes);
+        d->bytes = img;
+        n = img_n;
+    }
+    {
+        int rc = ez2_ssf_parse(d->bytes, n, &d->ssf);
+
+        if (rc != EZ2_SSF_OK) {
+            /* said out loud: a theme's broken sound is otherwise just a
+             * silence nobody can trace (the 7dolls files, ssf.c, too) */
+            fprintf(stderr, "ezSoundLoad: %s: %s\n", d->file, ez2_ssf_strerror(rc));
+            ezSoundDataFree(d);
+            return 0;
+        }
+    }
+    return d;
+}
+
 /* The half that reads: no state of the mixer's, so any thread may. */
 EzSoundData *ezSoundRead(const char *path, int (*stop)(void *), void *arg)
 {
@@ -1184,37 +1225,20 @@ EzSoundData *ezSoundRead(const char *path, int (*stop)(void *), void *arg)
         }
     }
     fclose(f);
+    return sound_parse(d, n);
+}
 
-    /* A REAL WAV (RIFF) - a theme's sound as an author saved it (a skin's
-     * own files, SKIN-EDITOR-ROADMAP.md D5) - becomes the .ssf image the
-     * mixer plays. The game's `.wav` files are .ssf inside, and no .ssf
-     * starts "RIFF" (it would be 18770 channels). */
-    if (n >= 12 && memcmp(d->bytes, "RIFF", 4) == 0) {
-        unsigned char *img = 0;
-        size_t img_n = 0;
-        char why[128] = "";
+EzSoundData *ezSoundFromImage(unsigned char *bytes, size_t n, const char *name)
+{
+    EzSoundData *d = bytes ? (EzSoundData *)calloc(1, sizeof *d) : 0;
 
-        if (ez2_ssf_from_wav(d->bytes, n, &img, &img_n, why, sizeof why) != EZ2_SSF_OK) {
-            fprintf(stderr, "ezSoundLoad: %s: %s\n", d->file, why);
-            ezSoundDataFree(d);
-            return 0;
-        }
-        free(d->bytes);
-        d->bytes = img;
-        n = img_n;
+    if (!d) {
+        free(bytes);
+        return 0;
     }
-    {
-        int rc = ez2_ssf_parse(d->bytes, n, &d->ssf);
-
-        if (rc != EZ2_SSF_OK) {
-            /* said out loud: a theme's broken sound is otherwise just a
-             * silence nobody can trace (the 7dolls files, ssf.c, too) */
-            fprintf(stderr, "ezSoundLoad: %s: %s\n", d->file, ez2_ssf_strerror(rc));
-            ezSoundDataFree(d);
-            return 0;
-        }
-    }
-    return d;
+    d->bytes = bytes;
+    SDL_strlcpy(d->file, name, sizeof d->file);
+    return sound_parse(d, n);
 }
 
 EzSound *ezSoundLoad(const char *path)

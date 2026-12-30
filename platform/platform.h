@@ -41,6 +41,8 @@
  * ---------------------------------------------------------------------------
  */
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -671,6 +673,9 @@ EzSoundData *ezSoundRead(const char *path, int (*stop)(void *), void *arg);
 EzSound *ezSoundFromData(EzSoundData *d);
 /* The first half without a file: 16-bit stereo at the mixer's 44.1 kHz, copied. */
 EzSoundData *ezSoundFromPcm(const short *lr, unsigned frames);
+/* Nor this one: `n` bytes of a sound file, malloc'd and taken whatever comes of
+ * it. `name` is for a message. Any thread. */
+EzSoundData *ezSoundFromImage(unsigned char *bytes, size_t n, const char *name);
 void     ezSoundDataFree(EzSoundData *d);
 void     ezSoundFree(EzSound *s);
 void     ezSoundPlay(EzSound *s, int loop);

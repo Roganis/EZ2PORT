@@ -74,6 +74,7 @@ add_library(ez2core STATIC
   ez2/usercats.c
   ez2/json.c
   ez2/zip.c
+  ez2/soundpack.c
   ez2/update.c
   ez2/clipjson.c
   ez2/bmson.c
@@ -173,6 +174,10 @@ target_link_libraries(ez2asset PRIVATE ez2core)
 
 add_executable(ez2render tools/ez2render.c)
 target_link_libraries(ez2render PRIVATE ez2core m)
+if(FFMPEG_FOUND)      # a song's sounds may be OGG (ez2/soundpack.h)
+  target_link_libraries(ez2render PRIVATE ez2media)
+  target_compile_definitions(ez2render PRIVATE EZ2_HAVE_VIDEO=1)
+endif()
 
 add_executable(ez2judge tools/ez2judge.c)
 target_link_libraries(ez2judge PRIVATE ez2core m)
@@ -1527,6 +1532,19 @@ ez2_core_test(test_songdb song_table)
 
 ez2_core_test(test_usersongs user_songs)
 ez2_core_test(test_usercats user_categories)
+# An added song's sounds in one file, and the tool that makes it.
+file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/soundpack-test)
+add_executable(test_soundpack tests/test_soundpack.c)
+target_link_libraries(test_soundpack PRIVATE ez2core)
+add_test(NAME sound_pack COMMAND test_soundpack ${CMAKE_CURRENT_BINARY_DIR}/soundpack-test)
+if(FFMPEG_FOUND)
+  target_link_libraries(test_soundpack PRIVATE ez2media)
+  target_compile_definitions(test_soundpack PRIVATE EZ2_HAVE_VIDEO=1)
+  add_test(NAME pack_sounds
+           COMMAND ${EZ2_EXITSTATUS} python3 -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_packsounds.py
+                   $<TARGET_FILE:test_soundpack> ${CMAKE_CURRENT_BINARY_DIR}/soundpack-test)
+  set_tests_properties(pack_sounds PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 
 add_executable(test_textspec tests/test_textspec.c)
 target_link_libraries(test_textspec PRIVATE ez2core)

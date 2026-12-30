@@ -61,6 +61,7 @@
 #include "../ez2/chartmix.h"
 #include "../ez2/keytable.h"
 #include "../ez2/ssf.h"
+#include "../ez2/soundpack.h"
 #include "../ez2/file.h"
 #include "../ez2/loudness.h"
 #include "../ez2/master.h"
@@ -68,6 +69,9 @@
 #include "../ez2/mbcomp.h"
 #include "../ez2/cfgdir.h"
 #include "../ez2/thread.h"
+#ifdef EZ2_HAVE_VIDEO
+#include "../media/audio.h"
+#endif
 
 #include <math.h>
 #include <stdio.h>
@@ -112,7 +116,7 @@ static int measure_ssf(const char *path)
     ez2_loud m;
     float buf[4096 * 2];
 
-    if (!(bytes = ez2_file_read(path, &n)) ||
+    if (!(bytes = ez2_sound_image(ez2_file_read(path, &n), &n)) ||
         ez2_ssf_parse(bytes, n, &ssf) != EZ2_SSF_OK ||
         ez2_loud_init(&m, (double)ssf.sample_rate) != 0) {
         fprintf(stderr, "ez2render: %s is not a sound file\n", path);
@@ -267,6 +271,9 @@ int main(int argc, char **argv)
     ez2_chartmix_opts opts;
     int i, rc;
 
+#ifdef EZ2_HAVE_VIDEO
+    ez2_sound_set_decoder(ez2_audio_decode_mem);
+#endif
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--exe") == 0 && i + 1 < argc) exe = argv[++i];
         else if (strcmp(argv[i], "--seconds") == 0 && i + 1 < argc)

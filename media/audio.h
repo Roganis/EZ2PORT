@@ -17,6 +17,11 @@ extern "C" {
  * frame count; the buffer is malloc'd. Returns 1 on success. */
 int ez2_audio_decode(const char *path, short **pcm, size_t *frames);
 
+/* An Ogg in memory, the same way out but `lead` bytes into the buffer, which
+ * leaves the caller room for a header (ez2/soundpack.h's decoder). Any thread. */
+int ez2_audio_decode_mem(const unsigned char *in, size_t n, size_t lead,
+                         unsigned char **out, size_t *frames);
+
 #ifdef __cplusplus
 }
 #endif

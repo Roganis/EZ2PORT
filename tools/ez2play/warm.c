@@ -25,6 +25,7 @@
 #include "ez2play.h"
 #include "warmlist.h"
 #include "../../ez2/thread.h"
+#include "../../ez2/soundpack.h"
 #include "../../ez2/usersongs.h"
 #include "../../ez2/util.h"
 
@@ -493,7 +494,7 @@ void warm_song(const char *chart_path)
         const char *ext = strrchr(e->d_name, '.');
 
         if (!ext || !(ez2_ci_equal(ext, ".ssf") || ez2_ci_equal(ext, ".ez") ||
-                      ez2_ci_equal(ext, ".ezi")))
+                      ez2_ci_equal(ext, ".ezi") || ez2_ci_equal(e->d_name, EZ2_SOUNDPACK_FILE)))
             continue;
         snprintf(at, sizeof at, "%s/%s", dir, e->d_name);
         warm_add(j, at, 0);
