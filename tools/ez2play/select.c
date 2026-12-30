@@ -678,14 +678,15 @@ static EzTexture *label_texture(const char *text, int w, int h, int x, int basel
 /* The "CUSTOM SONG" version plate for a user song: the Version\version_NN
  * style (128x16, right-aligned ink to x=123, eight-pixel capitals on row 12,
  * the art's cyan), written once per run beside the packages so the badge
- * clip can take it as a texture path like any other. 0 for a shipped song. */
+ * clip can take it as a texture path like any other. 0 for a shipped song, and
+ * for an added one that says which of the games it is from. */
 static int custom_version_plate(const char *key, char *out, size_t n)
 {
     static int made;                 /* 0 untried, 1 written, -1 cannot */
     static char path[2048];
     char font[1024], dir[2048];
 
-    if (!ez2_usersongs_dir(key, dir, sizeof dir))
+    if (!ez2_usersongs_dir(key, dir, sizeof dir) || ez2_usersongs_version(key) >= 0)
         return 0;
     /* the manifest's own plate first: version_19, rendered at the window's
      * scale like the nineteen before it (text/manifest.ini) */
@@ -1405,7 +1406,7 @@ void select_refresh(SelectState *st, const ez2_songdb *db,
         st->verbadge_for != st->cursor) {
         const ez2_song_entry *e = &db->entries[st->cursor];
         char plate[2048];
-        int kind = e->kind >= 0 && e->kind <= 18 ? e->kind : 0;
+        int kind = e->kind >= 0 && e->kind < EZ2_SONGDB_VERSIONS ? e->kind : 0;
 
         if (!custom_version_plate(e->key, plate, sizeof plate))
             snprintf(plate, sizeof plate,

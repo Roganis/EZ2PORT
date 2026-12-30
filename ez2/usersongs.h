@@ -11,7 +11,7 @@
  * into the per-mode song table AFTER `song.bin` is read, and every resolver
  * that would look under the game root asks here first.
  *
- *     [Song]     Key, Title, Artist, Genre, Category (1..47, default 1)
+ *     [Song]     Key, Title, Artist, Genre, Category (1..47, default 1), Version
  *     [Charts]   <Mode>.<Tier> = <level>      NM / HD / SHD / EX
  *     [Assets]   Disc, Songname, Eyecatch, Preview   (file names in the folder)
  *     [Bga]      File, StartMs, Pictures
@@ -98,6 +98,10 @@ int ez2_usersongs_asset(const char *key, const char *kind, char *out, size_t n);
 
 /* 1 when `key` is a package made from a BMS song (its [Song] Converter). */
 int ez2_usersongs_is_bms(const char *key);
+
+/* The game `key` is from, when its song.ini says so ([Song] Version, 0..18 as
+ * in the game's own table: Version\\version_NN); -1 = a song of its own. */
+int ez2_usersongs_version(const char *key);
 
 /* The package's movie and its start offset in ms; 1 if there is one. */
 int ez2_usersongs_bga(const char *key, char *out, size_t n, int *start_ms);

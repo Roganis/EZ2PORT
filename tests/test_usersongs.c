@@ -158,7 +158,7 @@ int main(void)
     EZ2_TEST_MKDIR(root);
     EZ2_TEST_MKDIR(dir);
     snprintf(path, sizeof path, "%s/song.ini", dir);
-    put(path, "[Song]\nKey = mysong\nTitle = My Song\nCategory = 3\n\n"
+    put(path, "[Song]\nKey = mysong\nTitle = My Song\nCategory = 3\nVersion = 11 ; ver.be\n\n"
               "[Charts]\nStreetMix.NM = 4 ; streetmix1p-mysong.ez\n"
               "StreetMix.HD = 8\n7StreetMix.NM = 5\n\n"
               "[Assets]\nDisc = disc.abm\nPreview = preview.ssf\n\n"
@@ -190,6 +190,8 @@ int main(void)
           db.entries[0].steps[1].level == 8 && db.entries[0].steps[2].level == 0,
           "  ...with NM 4 and HD 8, no SHD");
     check(strcmp(db.entries[0].name, "My Song") == 0, "  ...the title as the name");
+    check(db.count == 1 && db.entries[0].kind == 11 && ez2_usersongs_version("mysong") == 11,
+          "  ...from the game it says");
     check(db.groups[2].count == 1 && strcmp(db.groups[2].keys[0], "mysong") == 0,
           "  ...in category 3's group");
     check(ez2_usersongs_merge(&db, "StreetMix") == 0 && db.count == 1,
@@ -228,6 +230,7 @@ int main(void)
             memset(&db, 0, sizeof db);
             ez2_usersongs_merge(&db, "StreetMix");
             ez2_songdb_free(&db);
+            check(ez2_usersongs_version("theirs") == -1, "one that does not say is from none");
             t = ez2_textspec_words("system/songname/theirs.abm");
             check(t && strcmp(t, "A title; longer than the thirty-two bytes of the table") == 0,
                   "a converted song's title is text, whole");

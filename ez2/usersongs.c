@@ -46,6 +46,7 @@ typedef struct {
     int  converted;                      /* a converter wrote it: its plate is `words` */
     char artist[256];
     int  bms;                            /* made from a BMS song: its artist is on the plate too */
+    int  version;                        /* the game it is from, 1 + the table's `kind`; 0 unsaid */
     char category[64];                   /* [Song] Category as written, "" unsaid:
                                           * a number, or a bank's name */
     /* [Charts] rows, as written: "<Mode>.<Tier> = <level>" */
@@ -143,6 +144,11 @@ static void *parse_song_ini(const char *text, size_t n)
                 else if (ez2_ci_equal(key, "Converter")) {
                     si->converted = val[0] != 0;
                     si->bms = begins(val, "bmson2ez") || begins(val, "ez2 bmson");
+                }
+                else if (ez2_ci_equal(key, "Version")) {
+                    int v = val[0] >= '0' && val[0] <= '9' ? atoi(val) : -1;
+
+                    si->version = v >= 0 && v < EZ2_SONGDB_VERSIONS ? v + 1 : 0;
                 }
                 else if (ez2_ci_equal(key, "Category")) {
                     snprintf(si->category, sizeof si->category, "%s", val);
@@ -648,6 +654,8 @@ int ez2_usersongs_merge(ez2_songdb *db, const char *mode_name)
         memset(e, 0, sizeof *e);
         snprintf(e->key, sizeof e->key, "%s", si->key);
         snprintf(e->name, sizeof e->name, "%s", si->title);
+        if (si->version)
+            e->kind = si->version - 1;
         for (i = 0; i < si->nchart; i++)
             if (ez2_ci_equal(si->charts[i].mode, mode_name) &&
                 si->charts[i].tier >= 0 && si->charts[i].tier < EZ2_SONGDB_STEPS)
@@ -716,6 +724,15 @@ int ez2_usersongs_is_bms(const char *key)
 
     return ez2_usersongs_dir(key, dir, sizeof dir) && read_song_ini(dir, &si) &&
            si.bms;
+}
+
+int ez2_usersongs_version(const char *key)
+{
+    char dir[2048];
+    SongIni si;
+
+    return ez2_usersongs_dir(key, dir, sizeof dir) && read_song_ini(dir, &si) ?
+           si.version - 1 : -1;
 }
 
 int ez2_usersongs_bga_pictures(const char *key, char *out, size_t n)

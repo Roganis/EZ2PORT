@@ -57,6 +57,7 @@ extern "C" {
 #define EZ2_SONGDB_STEPS 4
 #define EZ2_SONGDB_RECORD 0x56
 #define EZ2_SONGDB_CATEGORIES 47
+#define EZ2_SONGDB_VERSIONS   19     /* `kind`: ver.1st .. ver.final_ex */
 /* The table's 47 groups, plus the banks the PORT adds for its user songs and
  * shows on the select strip after the game's own. Those used to be three
  * fixed indices here - CUSTOM, DJM, BM3 - which meant a fourth set, a
