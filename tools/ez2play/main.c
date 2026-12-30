@@ -1684,8 +1684,8 @@ tables_done:
                 g_select_asked = ezTimeMsF();
                 if (ez2_songdb_open_for_mode(root, smode, exe, &db) ==
                     EZ2_SONGDB_OK) {
-                    double first, all;
-                    int fresh, folders;
+                    double first = 0, all = 0;     /* as they are with no folder of added songs */
+                    int fresh = 0, folders;
 
                     order_by_allsong(root, smode, exe, &db);
                     folders = ez2_usersongs_scan_times(&first, &all, &fresh);
