@@ -88,6 +88,7 @@ add_library(ez2core STATIC
   ez2/selectwheel.c
   ez2/selectopts.c
   ez2/selecttabs.c
+  ez2/songsearch.c
   ez2/selectcode.c
   ez2/cardprofile.c
   ez2/skill.c
@@ -1332,11 +1333,18 @@ if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_rank.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_rank_scratch)
   set_tests_properties(card_rank PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77 RUN_SERIAL ON)
+  # the search on the reader's page, and its songs in the player's tab
+  add_test(NAME reader_search
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_readersearch.py
+                   $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_readersearch_scratch)
+  set_tests_properties(reader_search PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77 PROCESSORS 3)   # three games at once, as fast as they go
   # the song select's short strip: a player's own tab, and no levels or letters
   add_test(NAME song_tabs
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_songtabs.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_songtabs_scratch)
-  set_tests_properties(song_tabs PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77)
+  # alone: a card left at the title is signed out after a minute, and beside the rules'
+  # eighteen games this one's title takes longer
+  set_tests_properties(song_tabs PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77 RUN_SERIAL ON)
   # a card's name is the name: nobody with one is asked
   add_test(NAME card_name
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardname.py
@@ -1493,6 +1501,8 @@ ez2_core_test(test_selectwheel select_wheel)
 ez2_core_test(test_selectopts select_opts)
 
 ez2_core_test(test_selecttabs select_tabs)
+
+ez2_core_test(test_songsearch song_search)
 
 ez2_core_test(test_cardprofile card_profile)
 ez2_core_test(test_skill skill)

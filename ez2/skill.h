@@ -41,6 +41,7 @@ extern "C" {
 typedef struct ez2_skill_play {
     int      mode, tier;
     int      ach;                   /* 0..10000 */
+    int      grade;                 /* the best rank its result had, 1 = F .. 11 = S4; 0 = from before it was kept */
     uint64_t chart;                 /* ez2_skill_chart */
     uint64_t stamp;                 /* its files' sizes and dates when that was worked out */
     char     key[EZ2_SONGDB_KEY + 1];
@@ -73,7 +74,7 @@ int  ez2_skill_points(int level, int ach);
 uint64_t ez2_skill_chart(const ez2_chart *c, ez2_mode m, const ez2_song_ini *ini);
 
 /* A play in: 1 when the book changed. The better one stands, unless the chart is
- * another now: then the new one does. */
+ * another now: then the new one does. The best grade is kept by itself. */
 int  ez2_skill_put(ez2_skill_book *b, const ez2_skill_play *p);
 void ez2_skill_drop(ez2_skill_book *b, int i);
 

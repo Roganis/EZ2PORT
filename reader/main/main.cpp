@@ -250,6 +250,7 @@ static const UiHost HOST = {
     .side         = [](int side) { work([side] { set_side(side); }); },
     .rank         = [](int at) { work([at] { link_emit_rank(at); }); },
     .cover        = [](const UiCover *c, int combo, int judge) { work([a = c[0], b = c[1], combo, judge] { const int all[] = { a.on, a.skin, a.at, b.on, b.skin, b.at, combo, judge }; link_emit_cover(all); }); },
+    .search       = [](int what, int a, int b) { work([=] { link_emit_search(what, a, b); }); },
 };
 
 /* ---- the game's PC ------------------------------------------------------------ */
@@ -338,6 +339,18 @@ static void on_command(link_cmd_t cmd, const link_payload_t *in)
             UiRankRow r = { "", (int)v[1], (int)v[2], (int)v[3], (int)v[4], (int)v[5] };
             snprintf(r.song, sizeof r.song, "%s", in->song ? in->song : "");
             show_post([at = (int)v[0], r] { ui_rank_row(at, r); });
+        }
+        break;
+    case LINK_CMD_SEARCH:
+        if (in) show_post([n = (int)in->search[0], any = in->search[1] != 0] { ui_search(n, any); });
+        break;
+    case LINK_CMD_SEARCHROW:
+        if (in) {
+            const int32_t *v = in->search;
+            UiSearchRow r = { "", "", (int)v[3], (int)v[4], (int)v[5] };
+            snprintf(r.label, sizeof r.label, "%s", in->label ? in->label : "");
+            snprintf(r.text, sizeof r.text, "%s", in->text ? in->text : "");
+            show_post([at = (int)v[2], r] { ui_search_row(at, r); });
         }
         break;
     case LINK_CMD_GREEN:

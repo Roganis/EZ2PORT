@@ -124,8 +124,16 @@ int ez2_skill_put(ez2_skill_book *b, const ez2_skill_play *p)
 
         if (q->mode != p->mode || q->tier != p->tier || !ez2_ci_equal(q->key, p->key))
             continue;
-        if (q->chart == p->chart && q->ach >= p->ach)
-            return 0;
+        if (q->chart == p->chart) {
+            const int grade = q->grade > p->grade ? q->grade : p->grade, was = q->grade;
+
+            if (q->ach < p->ach)
+                *q = *p;
+            else if (grade == was)
+                return 0;
+            q->grade = grade;
+            return 1;
+        }
         *q = *p;
         return 1;
     }
@@ -140,12 +148,13 @@ void ez2_skill_drop(ez2_skill_book *b, int i)
     b->n--;
 }
 
-/* A line a play: mode, tier, achievement, chart, stamp, song. */
+/* A line a play: mode, tier, achievement, chart, stamp, song; and one after it, its
+ * rank, which an older version passes over. */
 int ez2_skill_load(const char *path, ez2_skill_book *b)
 {
     FILE *f = fopen(path, "rb");
     char line[256], mode[32], key[EZ2_SONGDB_KEY + 1];
-    int ok = 1;
+    int ok = 1, last = 0, grade;            /* `last`: the line before was a play that was taken */
 
     ez2_skill_init(b);
     if (!f)
@@ -153,9 +162,11 @@ int ez2_skill_load(const char *path, ez2_skill_book *b)
     while (fgets(line, sizeof line, f)) {
         ez2_skill_play p;
         int pts, max;
+        const int after = last;
 
         memset(&p, 0, sizeof p);
         line[strcspn(line, "\r\n")] = 0;
+        last = 0;
         if (sscanf(line, "rank %31s %d %d", mode, &pts, &max) == 3) {
             int m = (int)ez2_mode_from_name(mode);
 
@@ -163,6 +174,9 @@ int ez2_skill_load(const char *path, ez2_skill_book *b)
                 b->pts[m] = pts;
                 b->max[m] = max;
             }
+        } else if (after && sscanf(line, "grade %d", &grade) == 1) {
+            if (grade >= 1 && grade <= 11)
+                b->p[b->n - 1].grade = grade;
         } else if (sscanf(line, "last %31s", mode) == 1 && line[4] == ' ') {
             int m = (int)ez2_mode_from_name(mode);
 
@@ -173,7 +187,7 @@ int ez2_skill_load(const char *path, ez2_skill_book *b)
             snprintf(p.key, sizeof p.key, "%s", key);
             if (ez2_skill_mode((ez2_mode)p.mode) && p.tier >= 0 && p.tier < EZ2_SONGDB_STEPS &&
                 p.ach >= 0 && p.ach <= 10000 && p.chart)
-                ok &= add(b, &p);
+                ok &= last = add(b, &p);
         }
     }
     ok &= !ferror(f);
@@ -195,9 +209,12 @@ int ez2_skill_save(const char *path, const ez2_skill_book *b)
     for (i = 0; i < EZ2_MODE_COUNT; i++)
         if (b->max[i])
             fprintf(f, "rank %s %d %d\n", ez2_mode_name((ez2_mode)i), b->pts[i], b->max[i]);
-    for (i = 0; i < b->n; i++)
+    for (i = 0; i < b->n; i++) {
         fprintf(f, "play %s %d %d %016" PRIx64 " %016" PRIx64 " %s\n", ez2_mode_name((ez2_mode)b->p[i].mode),
                 b->p[i].tier, b->p[i].ach, b->p[i].chart, b->p[i].stamp, b->p[i].key);
+        if (b->p[i].grade)
+            fprintf(f, "grade %d\n", b->p[i].grade);
+    }
     return ez2_savefile_commit(&s);
 }
 

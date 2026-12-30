@@ -10,7 +10,7 @@
 #include "gfx.h"
 #include "modes.h"
 
-enum Screen { CARD, RECENT, PROMPT, NAME, PIN, SESSION, OPTIONS, SONG, COVER, RANK };
+enum Screen { CARD, RECENT, PROMPT, NAME, PIN, SESSION, OPTIONS, SONG, COVER, RANK, SEARCH };
 
 constexpr uint16_t WHITE = rgb(0xf2fbff), TEXTC = rgb(0xc4d8e6), DIM = rgb(0x7d9bb0), FAINT = rgb(0x4f6b80);
 constexpr uint16_t CYAN = rgb(0x35c8ff), YELLOW = rgb(0xffd21a), RED = rgb(0xff5a6a), GREEN = rgb(0x5dffa8);
@@ -60,6 +60,14 @@ static UiRankRow s_row[RANK_ROWS];
 static uint64_t  s_have;                     /* the rows that came */
 static int       s_rank_wait, s_rank_page, s_rank_at = 1000, s_rank_dir;
 static bool      s_rank_up;                  /* the last song brought a new colour */
+
+static UiSearchRow s_find[SEARCH_ROWS];
+static bool        s_finds, s_find_any;      /* the game knows of it; something is asked for */
+static int         s_found = -1;             /* songs; -1 = no mode is chosen */
+static int         s_end = -1, s_end_row, s_end_x, s_end_from;       /* the end of a range under the finger, 2 = either */
+static int         s_find_new = -1, s_find_wait, s_find_mine;        /* a range not told yet; the bars are the finger's */
+static int         s_find_at = 1000, s_find_way, s_find_row;         /* a row that was stepped */
+static char        s_find_old[36];
 
 static bool s_down, s_hit;                   /* a finger; it began on a key or a wheel */
 static int  s_x, s_y;
@@ -137,7 +145,7 @@ struct Key {
     const Sprite *icon;
     bool          big;
 };
-enum { K_NONE, K_CLEAR, K_BACK, K_YES, K_NO, K_UP, K_ADD, K_DOWN, K_DEL, K_CANCEL, K_NEXT, K_PIN0, K_PINDEL = K_PIN0 + 10, K_PINOK, K_PINCANCEL, K_OPTIONS, K_OUT, K_LEFT, K_RIGHT, K_DONE, K_PAGE, K_SIDE, K_CUP, K_CDOWN, K_CSHOW, K_CBACK, K_TCOVER, K_TLIFT, K_TCOMBO, K_TJUDGE, K_RANK, K_THOT, K_TOTHER, K_RUP, K_RDOWN, K_RBACK, K_COUNT };
+enum { K_NONE, K_CLEAR, K_BACK, K_YES, K_NO, K_UP, K_ADD, K_DOWN, K_DEL, K_CANCEL, K_NEXT, K_PIN0, K_PINDEL = K_PIN0 + 10, K_PINOK, K_PINCANCEL, K_OPTIONS, K_OUT, K_LEFT, K_RIGHT, K_DONE, K_PAGE, K_SIDE, K_CUP, K_CDOWN, K_CSHOW, K_CBACK, K_TCOVER, K_TLIFT, K_TCOMBO, K_TJUDGE, K_RANK, K_THOT, K_TOTHER, K_RUP, K_RDOWN, K_RBACK, K_SEARCH, K_SL, K_SR = K_SL + 3, K_SBACK = K_SR + 3, K_SCLEAR, K_SSHOW, K_COUNT };
 
 static const Key KEYS_RECENT[] = { { K_CLEAR, { 8, 222, 109, 40 }, "CLEAR LIST", 2, nullptr, false }, { K_SIDE, { 123, 222, 109, 40 }, "", 1, nullptr, false }, { K_BACK, { 8, 270, 224, 42 }, "BACK", 0, nullptr, false } };
 static const Key KEYS_PROMPT[] = { { K_YES, { 8, 208, 224, 52 }, "CREATE PROFILE", 1, nullptr, true }, { K_NO, { 8, 268, 224, 44 }, "NOT NOW", 0, nullptr, false } };
@@ -151,6 +159,13 @@ static const Key KEYS_PIN[] = {
     { K_PINCANCEL, { 8, 280, 224, 34 }, "CANCEL", 0, nullptr, false } };
 static const Key KEYS_SESSION[] = { { K_OPTIONS, { 8, 208, 224, 52 }, "OPTIONS", 1, nullptr, true }, { K_OUT, { 8, 268, 224, 44 }, "SIGN OUT", 2, nullptr, false } };
 static const Key KEYS_SESSION_R[] = { { K_OPTIONS, { 8, 208, 109, 52 }, "OPTIONS", 1, nullptr, false }, { K_RANK, { 123, 208, 109, 52 }, "RANK", 1, nullptr, false }, { K_OUT, { 8, 268, 224, 44 }, "SIGN OUT", 2, nullptr, false } };
+/* With a game that has the search. */
+static const Key KEYS_SESSION_S[] = { { K_OPTIONS, { 8, 208, 109, 52 }, "OPTIONS", 1, nullptr, false }, { K_SEARCH, { 123, 208, 109, 52 }, "SEARCH", 1, nullptr, false }, { K_OUT, { 8, 268, 224, 44 }, "SIGN OUT", 2, nullptr, false } };
+static const Key KEYS_SESSION_SR[] = { { K_OPTIONS, { 8, 208, 109, 52 }, "OPTIONS", 1, nullptr, false }, { K_SEARCH, { 123, 208, 109, 52 }, "SEARCH", 1, nullptr, false }, { K_RANK, { 8, 268, 109, 44 }, "RANK", 1, nullptr, false }, { K_OUT, { 123, 268, 109, 44 }, "SIGN OUT", 2, nullptr, false } };
+#define FIND_Y 142                           /* the rows that are stepped: from here, */
+#define FIND_H 44                            /* one to the next */
+#define FK(i) { (uint8_t)(K_SL + (i)), { 8, FIND_Y + (i) * FIND_H, 52, 40 }, "", 0, &IMG_LEFT, false }, { (uint8_t)(K_SR + (i)), { 180, FIND_Y + (i) * FIND_H, 52, 40 }, "", 0, &IMG_RIGHT, false }
+static const Key KEYS_SEARCH[] = { FK(0), FK(1), FK(2), { K_SBACK, { 8, 275, 62, 40 }, "BACK", 0, nullptr, false }, { K_SCLEAR, { 74, 275, 66, 40 }, "CLEAR", 2, nullptr, false }, { K_SSHOW, { 144, 275, 88, 40 }, "SHOW", 1, nullptr, true } };
 static const Key KEYS_RANK[] = { { K_THOT, { 8, 96, 109, 34 }, "HOT", 0, nullptr, false }, { K_TOTHER, { 123, 96, 109, 34 }, "OTHERS", 0, nullptr, false },
     { K_RUP, { 8, 268, 54, 44 }, "", 0, &IMG_UP, false }, { K_RDOWN, { 66, 268, 54, 44 }, "", 0, &IMG_DOWN, false }, { K_RBACK, { 124, 268, 108, 44 }, "BACK", 1, nullptr, false } };
 static const Key KEYS_OPTIONS[] = { { K_LEFT, { 8, 206, 54, 54 }, "", 0, &IMG_LEFT, false }, { K_RIGHT, { 178, 206, 54, 54 }, "", 0, &IMG_RIGHT, false }, { K_DONE, { 8, 268, 224, 44 }, "DONE", 1, nullptr, true },
@@ -174,7 +189,10 @@ static const Key *keys(Screen s, int &n)
     case PROMPT: SET(KEYS_PROMPT);
     case NAME: SET(KEYS_NAME);
     case PIN: SET(KEYS_PIN);
-    case SESSION: if (s_rank.mode[0]) { SET(KEYS_SESSION_R); } SET(KEYS_SESSION);
+    case SEARCH: SET(KEYS_SEARCH);
+    case SESSION:
+        if (s_finds) { if (s_rank.mode[0]) { SET(KEYS_SESSION_SR); } SET(KEYS_SESSION_S); }
+        if (s_rank.mode[0]) { SET(KEYS_SESSION_R); } SET(KEYS_SESSION);
     case RANK: SET(KEYS_RANK);
     case OPTIONS:
         n = sizeof KEYS_OPTIONS / sizeof *KEYS_OPTIONS - !(s_nopt && s_opt[w_opt.at()].page);
@@ -183,6 +201,9 @@ static const Key *keys(Screen s, int &n)
     default: n = 0; return nullptr;
     }
 }
+
+/* SHOW: what is looked for, or with nothing asked for what was played last. */
+static bool find_can(void) { return s_found >= 0 && (s_found > 0 || !s_find_any); }
 
 /* Things come in from the right, one after the other. */
 static int slide(int order)
@@ -199,11 +220,11 @@ static void draw_keys(Screen s, int id, bool live)
         const Key &q = k[i];
         int dx = live ? slide(1 + (q.r.y - 120) / 48) : 0, h = 0;
         const int  g  = live ? s_glow[q.id] : 0;
-        const int  kind = q.id == (s_combo ? s_text ? K_TJUDGE : K_TCOMBO : s_lift ? K_TLIFT : K_TCOVER) || q.id == (s_rank_page < RANK_HALF ? K_THOT : K_TOTHER) ? 1 : q.kind;      /* the tab that is up */
+        const int  kind = q.id == (s_combo ? s_text ? K_TJUDGE : K_TCOMBO : s_lift ? K_TLIFT : K_TCOVER) || q.id == (s_rank_page < RANK_HALF ? K_THOT : K_TOTHER) ? 1 : q.id == K_SSHOW && !find_can() ? 0 : q.kind;      /* the tab that is up */
         const bool on = live && s_key == q.id;
         while (KEY_HEIGHTS[h] != q.r.h) h++;
         /* now and then a light runs over the key that goes on */
-        const int shine = q.kind == 1 && live && q.r.w > 100 && t > 40 ? q.r.x - 30 + (int)((t + 100) % 200) * 6 : NO_SHINE;
+        const int shine = kind == 1 && q.kind == 1 && live && q.r.w > 100 && t > 40 ? q.r.x - 30 + (int)((t + 100) % 200) * 6 : NO_SHINE;
         gfx_id(id + i * 5);
         gfx_wide(*KEY_ART[kind][h], q.r.x + dx, q.r.y, q.r.w, 32, shine);
         gfx_id(id + i * 5 + 1);
@@ -222,7 +243,7 @@ static void draw_keys(Screen s, int id, bool live)
             gfx_text(BODY12, "TAP TO SET", q.r.x + dx, q.r.w, q.r.y + 40 + down, CENTRE, rgb(0xc8f6ff));
         } else {
             const char *label = q.id == K_CSHOW ? (s_combo ? s_through[s_text] < 100 : s_covs[s_lift].on) ? "HIDE" : "SHOW" : q.id == K_SIDE ? s_side == 2 ? "PLAYER 2" : "PLAYER 1" : q.label;
-            gfx_text(q.big ? HEAD20 : HEAD16, label, q.r.x + dx, q.r.w, q.r.y + q.r.h / 2 + down, CENTRE, WHITE);
+            gfx_text(q.big ? HEAD20 : HEAD16, label, q.r.x + dx, q.r.w, q.r.y + q.r.h / 2 + down, CENTRE, q.id == K_SSHOW && !find_can() ? FAINT : WHITE);
         }
     }
 }
@@ -337,6 +358,58 @@ static uint16_t rank_colour(int tier, int along = 0)
 }
 static void points(char *b, size_t n, int tenths) { snprintf(b, n, "%d.%d", tenths / 10, tenths % 10); }
 
+/* ---- the search ---- */
+#define FIND_BAR_Y 36                        /* the two ranges: from here, */
+#define FIND_BAR_H 52                        /* one to the next */
+#define FIND_BAR_X 22                        /* a place 0's middle, */
+#define FIND_BAR_W 196                       /* and so far to the last */
+static int  find_x(const UiSearchRow &r, int at) { return FIND_BAR_X + (r.max ? at * FIND_BAR_W / r.max : 0); }
+static void find_tell(void)                  /* a finger that slides: 15 times a second at most */
+{
+    if (s_find_mine) s_find_mine--;
+    if (s_find_wait) s_find_wait--;
+    if (s_find_new < 0 || s_find_wait) return;
+    H.search(s_find_new, s_find[s_find_new].lo, s_find[s_find_new].hi);
+    s_find_new  = -1;
+    s_find_wait = 4;
+}
+/* The end that is nearer goes with the finger, from wherever on the row it is; where
+ * both are at one place, the way it goes says which. One stops at the other. */
+static void find_touch(bool down, int x, int y)
+{
+    if (down && !s_down) {
+        const int i = (y - FIND_BAR_Y) / FIND_BAR_H;
+        s_end = -1;
+        if (y < FIND_BAR_Y || i >= SEARCH_RANGES || !s_find[i].max) return;
+        const int a = abs(x - find_x(s_find[i], s_find[i].lo)), b = abs(x - find_x(s_find[i], s_find[i].hi));
+        s_end      = s_find[i].lo == s_find[i].hi ? 2 : a <= b ? 0 : 1;
+        s_end_row  = i;
+        s_end_x    = x;
+        s_end_from = s_end == 1 ? s_find[i].hi : s_find[i].lo;
+        return;
+    }
+    if (s_end < 0) return;
+    if (!down) { s_end = -1; return; }
+    UiSearchRow &r = s_find[s_end_row];
+    const int at = s_end_from + (int)lroundf((x - s_end_x) * (float)r.max / FIND_BAR_W);
+    if (s_end == 2 && at != s_end_from) s_end = at > s_end_from;
+    if (s_end == 2) return;
+    const int to = s_end ? clampi(at, r.lo, r.max) : clampi(at, 0, r.hi);
+    int      &was = s_end ? r.hi : r.lo;
+    s_find_mine = 30;
+    if (to == was) return;
+    was = to;
+    if (s_find_new >= 0 && s_find_new != s_end_row) s_find_wait = 0, find_tell();
+    s_find_new = s_end_row;
+}
+static void find_step(int row, int way)
+{
+    copy(s_find_old, s_find[row].text);
+    s_find_row = row;
+    s_find_way = way;
+    H.search(row, way, 0);
+}
+
 /* Where a player goes who is done here. */
 static void home(void) { go(s_playing ? SONG : s_in ? SESSION : CARD); }
 
@@ -348,6 +421,12 @@ static void press(int id)
     switch (id) {
     case K_RANK: s_rank_page = s_rank.hot || !s_rank.rows ? 0 : RANK_HALF; s_rank_at = 1000; s_rank_wait = 0; go(RANK); break;
     case K_THOT: rank_turn(0); break;
+    case K_SEARCH: s_find_at = 1000; H.search(SEARCH_ASK, 0, 0); go(SEARCH); break;
+    case K_SL: case K_SL + 1: case K_SL + 2: find_step(id - K_SL + SEARCH_RANGES, -1); break;
+    case K_SR: case K_SR + 1: case K_SR + 2: find_step(id - K_SR + SEARCH_RANGES, 1); break;
+    case K_SBACK: home(); break;
+    case K_SCLEAR: s_find_new = -1; s_find_mine = 0; H.search(SEARCH_CLEAR, 0, 0); break;
+    case K_SSHOW: if (find_can()) { s_find_wait = 0; find_tell(); H.search(SEARCH_SHOW, 0, 0); } break;
     case K_TOTHER: rank_turn(RANK_HALF); break;
     case K_RUP: rank_turn(s_rank_page - RANK_LINES); break;
     case K_RDOWN: rank_turn(s_rank_page + RANK_LINES); break;
@@ -478,6 +557,7 @@ void ui_touch(bool down, int x, int y)
     auto       under = [&](const Key &q) { return x >= q.r.x - 3 && x < q.r.x + q.r.w + 3 && y >= q.r.y - 2 && y < q.r.y + q.r.h + 2; };
 
     if (S == SONG || s_bar >= 0) bar_touch(down && S == SONG, x, y);
+    if (S == SEARCH || s_end >= 0) find_touch(down && S == SEARCH, x, y);
     if (down && !s_down) {
         s_hit = true;
         s_key = K_NONE;
@@ -733,6 +813,49 @@ static void draw_rank(int id, bool live)
     gfx_unclip(o);
 }
 
+static void draw_search(int id, bool live)
+{
+    char b[24];
+    snprintf(b, sizeof b, s_found < 0 ? "CHOOSE A MODE" : !s_find_any ? "LAST PLAYED" : s_found == 1 ? "1 SONG" : s_found ? "%d SONGS" : "NO SONG", s_found);
+    heading("SEARCH", nullptr, id + 1);
+    gfx_id(id + 2);
+    gfx_text(BODY16, b, 100, 130, 16, RIGHT, s_found > 0 && s_find_any ? CYAN : DIM);
+    for (int i = 0; i < SEARCH_ROWS; i++) {
+        const UiSearchRow &r = s_find[i];
+        const int  dx = live ? slide(i) : 0;
+        const bool all = r.max ? r.lo == 0 && r.hi == r.max : strcmp(r.text, "ANY") == 0;
+        const uint16_t c = all ? DIM : WHITE;
+        if (i < SEARCH_RANGES) {
+            const int y = FIND_BAR_Y + i * FIND_BAR_H, x0 = find_x(r, r.lo) + dx, x1 = find_x(r, r.hi) + dx;
+            gfx_id(id + 4 + i * 12);
+            gfx_panel(8 + dx, y, 224, 48);
+            gfx_text(BODY14, r.label, 18 + dx, 70, y + 13, LEFT, DIM);
+            gfx_text(HEAD16, r.text, 80 + dx, 142, y + 13, RIGHT, c);
+            gfx_rect(FIND_BAR_X + dx, y + 32, FIND_BAR_W, 4, rgb(0x0e3148));
+            gfx_id(id + 9 + i * 12);
+            if (x1 > x0) gfx_rect(x0, y + 32, x1 - x0, 4, all ? rgb(0x12659c) : CYAN);
+            for (int e = 0; e < 2; e++) {
+                const bool held = live && s_end == e && s_end_row == i;
+                gfx_id(id + 10 + i * 12 + e);
+                gfx_rect((e ? x1 : x0) - 5, y + 24, 10, 20, held ? WHITE : all ? rgb(0x2a7fb5) : CYAN);
+            }
+            continue;
+        }
+        const int   y = FIND_Y + (i - SEARCH_RANGES) * FIND_H, x = 64 + dx;
+        const float u = live && s_find_row == i ? ease(s_find_at / 10.f) : 1;
+        auto        font = [](const char *s) -> const Font & { return gfx_text_width(HEAD16, s) > 104 ? BODY14 : HEAD16; };
+        gfx_id(id + 28 + (i - SEARCH_RANGES) * 8);
+        gfx_panel(x, y, 112, 40);
+        gfx_text(BODY12, r.label, x, 112, y + 10, CENTRE, DIM);
+        const Rect o = gfx_clip({ (int16_t)(x + 2), (int16_t)(y + 16), 108, 22 });
+        gfx_id(id + 30 + (i - SEARCH_RANGES) * 8);
+        if (u < 1) gfx_text(font(s_find_old), s_find_old, x - (int)(u * 112) * s_find_way, 112, y + 27, CENTRE, DIM, 32 - (int)(u * 28));
+        gfx_id(id + 31 + (i - SEARCH_RANGES) * 8);
+        gfx_text(font(r.text), r.text, x + (int)((1 - u) * 112) * s_find_way, 112, y + 27, CENTRE, c);
+        gfx_unclip(o);
+    }
+}
+
 static void draw_options(int id, bool live)
 {
     heading("OPTION", s_name, id + 1);
@@ -895,11 +1018,12 @@ static void draw(Screen s, bool live)
     case SONG: draw_song(id, live); break;
     case COVER: draw_cover(id, live); break;
     case RANK: draw_rank(id, live); break;
+    case SEARCH: draw_search(id, live); break;
     }
     draw_keys(s, id + 100, live);
 }
 
-static bool repeats(int k) { return k == K_UP || k == K_DOWN || k == K_LEFT || k == K_RIGHT || k == K_CUP || k == K_CDOWN || k == K_RUP || k == K_RDOWN; }
+static bool repeats(int k) { return k == K_UP || k == K_DOWN || k == K_LEFT || k == K_RIGHT || k == K_CUP || k == K_CDOWN || k == K_RUP || k == K_RDOWN || (k >= K_SL && k < K_SL + 6); }
 
 void ui_frame(void)
 {
@@ -921,6 +1045,8 @@ void ui_frame(void)
     s_cov_t++;
     cover_tell();
     rank_ask();
+    s_find_at++;
+    find_tell();
 
     gfx_begin();
     /* The new screen comes down over the old one behind a bright line. */
@@ -992,6 +1118,7 @@ void ui_session(const char *name, int plays, const char *last)
     s_busy  = false;
     s_pin[0] = s_typed[0] = 0;
     s_in = true;
+    s_finds = false;                         /* the game says so, if it has one */
     ring(120, 81, GREEN);
     home();
 }
@@ -1015,7 +1142,9 @@ void ui_signed_out(void)
     s_rank = {};
     s_have = 0;
     s_rank_up = false;
-    if (S == RANK) go(CARD);
+    s_finds = false;
+    s_end = s_find_new = -1;
+    if (S == RANK || S == SEARCH) go(CARD);
     if (s_playing && S == SONG) return;      /* the song goes on, and its covers */
     s_through_was[0] = s_through_was[1] = 0;
     s_combo = false;
@@ -1067,6 +1196,26 @@ void ui_rank_row(int at, const UiRankRow &r)
     s_row[at] = r;
     s_have   |= 1ull << at;
     if (s_rank_wait > 4) s_rank_wait = 4;    /* the ones after these */
+}
+
+void ui_search(int found, bool any)
+{
+    s_finds    = true;
+    s_found    = found < 0 ? -1 : found;
+    s_find_any = any;
+}
+
+void ui_search_row(int at, const UiSearchRow &r)
+{
+    if (at < 0 || at >= SEARCH_ROWS) return;
+    UiSearchRow &q = s_find[at];
+    const int lo = q.lo, hi = q.hi;
+    if (at == s_find_row && S == SEARCH && s_find_way && strcmp(q.text, r.text) != 0) { s_find_at = 0; copy(s_find_old, q.text); }
+    q     = r;
+    q.max = at < SEARCH_RANGES ? clampi(r.max, 0, 1000) : 0;
+    q.hi  = clampi(r.hi, 0, q.max);
+    q.lo  = clampi(r.lo, 0, q.hi);
+    if (s_find_mine && at == s_end_row && hi <= q.max) { q.lo = lo; q.hi = hi; }     /* it is behind the finger */
 }
 
 void ui_green(int number) { s_green = clampi(number, 0, 99999); }

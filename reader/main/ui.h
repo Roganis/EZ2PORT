@@ -14,6 +14,13 @@ struct UiRank { char mode[16]; int pts, tier, pct, next, plus, rows, hot; };    
 struct UiRankRow { char song[32]; int hot, diff, level, ach, pts; };        /* ach 0..10000 */
 #define RANK_ROWS 50                                     /* the HOT songs first */
 
+/* The search page: two ranges and three rows that are stepped. What they are and what
+ * they say is the game's; a range's two ends are places from 0 to `max`. */
+struct UiSearchRow { char label[12], text[36]; int lo, hi, max; };
+#define SEARCH_ROWS   5
+#define SEARCH_RANGES 2                                  /* the first ones */
+enum { SEARCH_SHOW = SEARCH_ROWS, SEARCH_CLEAR, SEARCH_ASK };
+
 struct UiHost {
     void (*decline)(void);                               /* an unknown card is left unnamed */
     void (*create)(const char *name, const char *pin);
@@ -25,6 +32,7 @@ struct UiHost {
     void (*side)(int side);                              /* whose reader this is, 1 or 2 */
     void (*rank)(int at);                                /* the rank page wants its songs, from this one on */
     void (*cover)(const UiCover *two, int combo, int judge);      /* the lane cover and the lift, all of both, and the two percents, as below; 15 times a second at most */
+    void (*search)(int what, int a, int b);              /* a range: its two ends; a row: -1 or 1 in `a`; or SEARCH_* */
 };
 
 void ui_init(const UiHost &host);
@@ -47,5 +55,7 @@ void ui_song(bool on, const char *song);
 void ui_cover(const UiCover *two, int combo, int judge);     /* how far the combo and the judgement are seen through, 0..100 = not there */
 void ui_rank(const UiRank &r);
 void ui_rank_row(int at, const UiRankRow &r);
+void ui_search(int found, bool any);                     /* songs, -1 = no mode is chosen; something is asked for */
+void ui_search_row(int at, const UiSearchRow &r);
 void ui_green(int number);                               /* in a song: the green number, the covers in it */
-int  ui_page(void);                                       /* for the simulator: 7 = a song's, 8 = the lane cover, 9 = the rank */
+int  ui_page(void);                                       /* for the simulator: 7 = a song's, 8 = the lane cover, 9 = the rank, 10 = the search */

@@ -40,7 +40,7 @@ int main(void)
     ez2_tabs t;
 
     shown[EZ2_SONGDB_CATEGORIES] = shown[EZ2_SONGDB_CATEGORIES + 1] = 1;
-    ez2_tabs_build(&t, 0, 2, shown);
+    ez2_tabs_build(&t, 0, 0, shown);
     check(t.n == 49 && t.ring == 4900.0f && t.cat[0] == 0 && t.at[48] == 4800.0f,
           "FULL is the game's 47 and the two banks, a hundred apart, and no player's");
     for (k = 0; k < 3; k++)
@@ -49,6 +49,9 @@ int main(void)
                     (ez2_tabs_step(&t, modes[k], i, 1) == old_step(modes[k], i, 1, t.n) &&
                      ez2_tabs_step(&t, modes[k], i, -1) == old_step(modes[k], i, -1, t.n));
     check(same, "its pager is the original's, the banks RubyMix and 5KeyMix lack hopped over");
+    ez2_tabs_build(&t, 0, 1, shown);
+    check(t.n == 50 && t.cat[0] == EZ2_TAB_PLAYER && t.cat[1] == 0 && t.at[1] == 130.0f && t.ring == 130.0f + 4800.0f + 130.0f,
+          "...and one before them, with what a player searched for");
     shown[EZ2_SONGDB_CATEGORIES] = 0;
     ez2_tabs_build(&t, 0, 0, shown);
     check(t.n == 48 && ez2_tabs_find(&t, EZ2_SONGDB_CATEGORIES) < 0 && ez2_tabs_at(&t, EZ2_SONGDB_CATEGORIES + 1) == 4700.0f,

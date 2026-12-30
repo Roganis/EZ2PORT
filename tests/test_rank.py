@@ -14,7 +14,9 @@ One added song and one card, credit after credit:
   * the song rated anew: the same score, worth its new level;
   * files that are only newer change nothing;
   * the chart changed: the score is out, and the card's others are not;
-  * two players on two difficulties: each has their own in their own card's.
+  * two players on two difficulties: each has their own in their own card's;
+  * a song looked for as NOT CLEARED (the reader's search) and then cleared is out of
+    the player's tab, which is on the one that came into its place.
 
 It needs the game (EZ2_ROOT and EZ2_EXE) and skips without it.
 """
@@ -169,7 +171,43 @@ def main():
             kept.append([l.split() for l in open(at) if l.startswith("play ")] if os.path.exists(at) else [])
         return kept, [x.got("rank")[-1:] for x in readers], out
 
-    side = ThreadPoolExecutor(1).submit(in_time, versus, 2)
+    def searched():
+        """Three songs alike in the player's tab; the second is played and cleared."""
+        d = os.path.join(scratch, "searched")
+        shutil.rmtree(d, ignore_errors=True)
+        three = os.path.join(d, "songs")
+        os.makedirs(three)
+        os.makedirs(os.path.join(d, "ez2port", "cards"))
+        mine = dict(env, XDG_CONFIG_HOME=d)
+        out = ""
+        for n, name in enumerate(("onesong", "twosong", "tresong")):
+            src = os.path.join(d, "src", name)
+            os.makedirs(src)
+            with open(os.path.join(src, "5key.bmson"), "w") as f:
+                json.dump({"info": {"title": name, "level": 5 + n, "init_bpm": 60, "resolution": 240, "mode_hint": "ez2-5k-only", "judge_rank": 100},
+                           "sound_channels": [{"name": "k.wav", "notes": [{"x": 11, "y": i * 240, "l": 0, "c": False} for i in range(2, 12)]}]}, f)
+            out += subprocess.run([ez2play, "--root", game, "--exe", exe, "--songs", three, "--import", src], env=mine,
+                                  capture_output=True, text=True, errors="replace", timeout=60).stdout
+        me = Reader(1, "AA")
+        leaf = os.path.join(d, "ez2port", "cards", hashlib.sha256(b"AA").hexdigest()[:16])
+        with open(leaf + ".ini", "w") as f:
+            f.write("Name = AA\nSearch = 0 20 0 0 0 1 2\nSearchShown = 1\n")
+        with open(os.path.join(d, "ez2port", "settings.ini"), "w") as f:
+            f.write("[Port]\nCreditCoins = 0\nUpdateCheck = off\nCardReader = %s\n" % me.path)
+        with open(os.path.join(d, "run.osc"), "w") as f:
+            f.write("screen select\nat 120\npress fx2 3\nwait 40\ntt p1 1 24\nwait 60\npress p1k1 3\nwait 60\npress p1k1 3\nscreen play\n" + hits +
+                    "screen result\nat 220\npress p1k1 3\nwait 60\npress p1k1 3\nscreen select\nat 20\nquit\n")
+        try:
+            out += subprocess.run([ez2play, "--root", game, "--exe", exe, "--songs", three, "--select", "--mode", "5KeyMix", "--no-bga"],
+                                  env=dict(mine, EZ2_ORACLE_SCRIPT=os.path.join(d, "run.osc"), EZ2_ORACLE_MAX_FRAMES="60000"),
+                                  capture_output=True, text=True, errors="replace", timeout=90).stdout
+        except subprocess.TimeoutExpired as e:
+            out += (e.stdout or b"").decode(errors="replace") + "\n(timed out)"
+        kept = open(leaf + ".plays").read() if os.path.exists(leaf + ".plays") else ""
+        return re.findall(r"^tab: (.*), (\d+) songs, on .* at level (\d+)$", out, re.M), me.got("search")[-3:], kept, out
+
+    pool = ThreadPoolExecutor(2)
+    side, looked = pool.submit(in_time, versus, 2), pool.submit(in_time, searched, 1)
     heard, kept, out = credit("--auto")
     check(not kept and not any(m.get("pts") for m in heard) and "screen: result" in out, "the game playing by itself is in no rank", (heard, kept, out[-600:]))
     lit = strip()
@@ -190,6 +228,9 @@ def main():
     check([[(p[2], p[1]) for p in k] for k in kept2] == [[("0", "StreetMix")], [("1", "StreetMix")]] and
           int(kept2[0][0][3]) > int(kept2[1][0][3]) > 0 and kept2[0][0][4] != kept2[1][0][4] and all(q and q[0]["plus"] > 0 for q in ranks2),
           "two players, two difficulties: each has their own", (kept2, ranks2, out[-900:]))
+    tabs, found, kept3, out = looked.result()
+    check(tabs[-2:] == [("AA", "3", "5"), ("AA", "2", "7")] and "\ngrade " in kept3,
+          "a song that was to be cleared and is, is out of the search, and the next one in its place", (tabs, found, kept3, out[-1200:]))
     score, points = kept[0].split()[3], ranks[-1]["pts"]
 
     def opens():

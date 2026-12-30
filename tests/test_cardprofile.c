@@ -47,6 +47,9 @@ static void test_file(const char *path)
     a.covers.lift.at = 25;
     a.covers.combo = 45;
     a.covers.judge = 80;
+    ez2_search_set(&a.search, EZ2_SEARCH_BPM, 9, 12);
+    a.search.plays = 1;
+    a.search_on = 1;
     snprintf(a.last[EZ2_MODE_STREET], sizeof a.last[0], "a song = 2");
     a.last_cat[EZ2_MODE_STREET] = 13;
     {
@@ -190,6 +193,16 @@ static void test_lines(void)
     c.covers.lift.on = 0;
     c.covers.cover.on = 0;
     check(ez2_cover_number(&c.covers, 400) == 400, "...and hidden, nothing");
+    check(ez2_card_event_parse("{\"ev\":\"search\"}", &e) && e.what == EZ2_CARD_SEARCH && e.at == -1 && !e.show && !e.clear, "the search page asks for its rows");
+    check(ez2_card_event_parse("{\"ev\":\"search\",\"at\":0,\"lo\":11,\"hi\":14}", &e) && e.at == 0 && e.lo == 11 && e.hi == 14 && !e.turn, "...sets a range");
+    check(ez2_card_event_parse("{\"ev\":\"search\",\"at\":2,\"step\":-1}", &e) && e.at == 2 && e.turn == -1, "...steps a row");
+    check(ez2_card_event_parse("{\"ev\":\"search\",\"show\":1}", &e) && e.show && e.at == -1, "...and has it shown");
+    check(ez2_card_event_parse("{\"ev\":\"search\",\"at\":9}", &e) && e.at == -1, "a row there is not is none");
+    ez2_search_set(&c.search, 0, 11, 14);
+    check(ez2_card_msg_search_row(line, sizeof line, &c.search, 0) &&
+          strcmp(line, "{\"cmd\":\"searchrow\",\"at\":0,\"label\":\"LEVEL\",\"text\":\"LV 12 - 15\",\"lo\":11,\"hi\":14,\"max\":20}\n") == 0, "a row for the reader");
+    check(ez2_card_msg_search_row(line, sizeof line, &c.search, 3) && strstr(line, "\"text\":\"ANY\",\"lo\":0,\"hi\":0,\"max\":0"), "...one that is stepped");
+    check(ez2_card_msg_search(line, sizeof line, 42, 1) && strcmp(line, "{\"cmd\":\"search\",\"n\":42,\"any\":1}\n") == 0, "...and how many songs");
     check(!ez2_card_event_parse("{\"ev\":\"denied\",\"uid\":\"04A2\"}", &e), "nor is a refusal");
     check(!ez2_card_event_parse("{\"ev\":\"signin\",\"uid\"", &e) &&
           !ez2_card_event_parse("", &e) && !ez2_card_event_parse("[1]", &e), "nor half a line");

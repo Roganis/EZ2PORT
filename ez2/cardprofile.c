@@ -17,6 +17,7 @@ void ez2_card_defaults(ez2_card *c)
 {
     memset(c, 0, sizeof *c);
     c->speed_cv2 = -1;
+    ez2_search_clear(&c->search);
     ez2_covers_clamp(&c->covers);
 }
 
@@ -75,6 +76,7 @@ static const struct { const char *key; size_t at; int lo, hi; } kInt[] = {
     { "Lift",            offsetof(ez2_card, covers.lift.on),      0, 1 },
     { "LiftSkin",        offsetof(ez2_card, covers.lift.design),  0, EZ2_COVER_DESIGNS - 1 },
     { "LiftAt",          offsetof(ez2_card, covers.lift.at),      EZ2_COVER_MIN, EZ2_COVER_MAX },
+    { "SearchShown",     offsetof(ez2_card, search_on),    0, 1 },
     { "Stages",          offsetof(ez2_card, stages),       0, 1000000000 }
 };
 #define INTS ((int)(sizeof kInt / sizeof kInt[0]))
@@ -109,6 +111,10 @@ int ez2_card_load(const char *path, ez2_card *c)
             val++;
         if (strcmp(key, "Name") == 0) {
             ez2_card_name(val, c->name);
+            continue;
+        }
+        if (strcmp(key, "Search") == 0) {
+            ez2_search_parse(&c->search, val);
             continue;
         }
         v = strtol(val, &end, 10);
@@ -170,6 +176,12 @@ int ez2_card_save(const char *path, const ez2_card *c)
 
         if (v >= kInt[i].lo && v <= kInt[i].hi)     /* else "its own" */
             fprintf(f, "%s = %d\n", kInt[i].key, v);
+    }
+    if (ez2_search_any(&c->search)) {
+        char line[96];
+
+        ez2_search_print(&c->search, line, sizeof line);
+        fprintf(f, "Search = %s\n", line);
     }
     for (i = 0; i < EZ2_MODE_COUNT; i++)
         if (c->style[i] > 0)
@@ -274,6 +286,7 @@ int ez2_card_event_parse(const char *line, ez2_card_event *e)
             : strcmp(ev, "card") == 0    ? EZ2_CARD_TAP
             : strcmp(ev, "cover") == 0   ? EZ2_CARD_COVER
             : strcmp(ev, "rank") == 0    ? EZ2_CARD_RANK
+            : strcmp(ev, "search") == 0  ? EZ2_CARD_SEARCH
             : strcmp(ev, "update") == 0  ? EZ2_CARD_UPDATE
             : strcmp(ev, "speed") == 0   ? EZ2_CARD_SPEED : EZ2_CARD_NONE;
     if (e->what == EZ2_CARD_HELLO || e->what == EZ2_CARD_SPEED) {
@@ -297,6 +310,19 @@ int ez2_card_event_parse(const char *line, ez2_card_event *e)
         double at = ez2_json_num(j, "at", 0.0);
 
         e->at = at >= 0.0 && at < 2 * EZ2_SKILL_HALF ? (int)at : 0;
+        ez2_json_free(j);
+        return 1;
+    }
+    if (e->what == EZ2_CARD_SEARCH) {
+        const double at = ez2_json_num(j, "at", -1.0), lo = ez2_json_num(j, "lo", 0.0), hi = ez2_json_num(j, "hi", 0.0),
+                     step = ez2_json_num(j, "step", 0.0);
+
+        e->at = at >= 0.0 && at < EZ2_SEARCH_ROWS ? (int)at : -1;
+        e->lo = lo >= 0.0 && lo < 1000.0 ? (int)lo : 0;
+        e->hi = hi >= 0.0 && hi < 1000.0 ? (int)hi : 0;
+        e->turn = step > 0.0 ? 1 : step < 0.0 ? -1 : 0;
+        e->show = ez2_json_num(j, "show", 0.0) != 0.0;
+        e->clear = ez2_json_num(j, "clear", 0.0) != 0.0;
         ez2_json_free(j);
         return 1;
     }
@@ -424,6 +450,23 @@ size_t ez2_card_msg_rank_row(char *out, size_t n, int at, const ez2_skill_row *r
     return line_done(out, n, snprintf(out, n, "{\"cmd\":\"rankrow\",\"at\":%d,\"hot\":%d,\"song\":\"%s\",\"t\":%d,"
                                               "\"lv\":%d,\"ach\":%d,\"pts\":%d}\n",
                                       at, r->hot, e, r->tier, r->level, r->ach, r->pts));
+}
+
+size_t ez2_card_msg_search(char *out, size_t n, int found, int any)
+{
+    return line_done(out, n, snprintf(out, n, "{\"cmd\":\"search\",\"n\":%d,\"any\":%d}\n", found, any != 0));
+}
+
+size_t ez2_card_msg_search_row(char *out, size_t n, const ez2_search *s, int row)
+{
+    char text[64], e[96];
+    const int max = ez2_search_max(row), *r = s->range[row == EZ2_SEARCH_BPM];
+
+    ez2_search_text(s, row, text, sizeof text);
+    ez2_plugin_json_escape(e, sizeof e, text);
+    return line_done(out, n, snprintf(out, n, "{\"cmd\":\"searchrow\",\"at\":%d,\"label\":\"%s\",\"text\":\"%s\","
+                                              "\"lo\":%d,\"hi\":%d,\"max\":%d}\n",
+                                      row, ez2_search_label(row), e, max ? r[0] : 0, max ? r[1] : 0, max));
 }
 
 size_t ez2_card_msg_signout(char *out, size_t n)

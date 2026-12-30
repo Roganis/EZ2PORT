@@ -5,7 +5,8 @@
  *
  * FULL is the original's strip: its 47 categories, a hundred units apart, two runs of
  * them passed over by the pager in RubyMix and 5KeyMix, and the port's own banks
- * (usercats.h) after them.
+ * (usercats.h) after them. A player's comes before those while it has what they
+ * searched for on the card reader (songsearch.h).
  *
  * SHORT is the port's own (the owner, 2026-12-30), to make room for more banks: no LV1
  * to LV18+ and no ABC to OTH, nothing that is empty in this mode, and first a tab for
@@ -32,8 +33,11 @@ typedef struct ez2_tabs {
 } ez2_tabs;
 
 /* `shown[g]`: whether group g gets one. In FULL it is asked only of the port's own
- * banks. `players`: how many tabs of theirs, 0..2, in SHORT. */
+ * banks. `players`: how many tabs of theirs, 0..2. */
 void ez2_tabs_build(ez2_tabs *t, int is_short, int players, const int shown[EZ2_SONGDB_GROUPS]);
+
+/* What the plate of one of the game's 47 says (Sortimage\\category_01..47). */
+const char *ez2_tab_word(int cat);
 
 int   ez2_tabs_find(const ez2_tabs *t, int cat);    /* its place, or -1 */
 float ez2_tabs_at(const ez2_tabs *t, int cat);      /* 0 when it has none */

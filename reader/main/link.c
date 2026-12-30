@@ -194,10 +194,32 @@ void link_emit_hello(int side)
     cJSON_AddNumberToObject(o, "fw", atoi(esp_app_get_description()->version));
     emit(o);
 }
+/* The search page (ui.h, SEARCH_*): a range's two ends, a step, or a key. */
+void link_emit_search(int what, int a, int b)
+{
+    cJSON *o = cJSON_CreateObject();
+    if (!o) {
+        return;
+    }
+    cJSON_AddStringToObject(o, "ev", "search");
+    if (what < 2) {
+        cJSON_AddNumberToObject(o, "at", what);
+        cJSON_AddNumberToObject(o, "lo", a);
+        cJSON_AddNumberToObject(o, "hi", b);
+    } else if (what < 5) {
+        cJSON_AddNumberToObject(o, "at", what);
+        cJSON_AddNumberToObject(o, "step", a);
+    } else if (what < 7) {
+        cJSON_AddNumberToObject(o, what == 5 ? "show" : "clear", 1);
+    }
+    emit(o);
+}
 void link_emit_rank(int at) { emit_number("rank", "at", at); }
 
 static const char *const RANK_KEYS[7] = { "pts", "tier", "pct", "next", "plus", "rows", "hot" };
 static const char *const ROW_KEYS[7]  = { "at", "hot", "t", "lv", "ach", "pts", "-" };
+
+static const char *const FIND_KEYS[6]  = { "n", "any", "at", "lo", "hi", "max" };
 
 /* The lane cover, then the lift, then the combo and the judgement. */
 static const char *const COVER_KEYS[8] = { "on", "skin", "at", "lon", "lskin", "lat", "combo", "judge" };
@@ -241,6 +263,8 @@ static link_cmd_t parse_cmd(const char *name)
     if (strcmp(name, "side")     == 0) return LINK_CMD_SIDE;
     if (strcmp(name, "rank")     == 0) return LINK_CMD_RANK;
     if (strcmp(name, "rankrow")  == 0) return LINK_CMD_RANKROW;
+    if (strcmp(name, "search")   == 0) return LINK_CMD_SEARCH;
+    if (strcmp(name, "searchrow") == 0) return LINK_CMD_SEARCHROW;
     if (strcmp(name, "family")   == 0) return LINK_CMD_FAMILY;
     return LINK_CMD_UNKNOWN;
 }
@@ -261,6 +285,7 @@ static void handle_line(char *line)
     const cJSON *cmd = cJSON_GetObjectItemCaseSensitive(root, "cmd");
     if (cJSON_IsString(cmd) && cmd->valuestring) {
         const cJSON *text  = cJSON_GetObjectItemCaseSensitive(root, "text");
+        const cJSON *label = cJSON_GetObjectItemCaseSensitive(root, "label");
         const cJSON *song  = cJSON_GetObjectItemCaseSensitive(root, "song");
         const cJSON *mode  = cJSON_GetObjectItemCaseSensitive(root, "mode");
         const cJSON *pct   = cJSON_GetObjectItemCaseSensitive(root, "pct");
@@ -274,6 +299,7 @@ static void handle_line(char *line)
         uint8_t     skins[SKIN_MODES];
         link_payload_t p = {
             .text  = cJSON_IsString(text) ? text->valuestring : NULL,
+            .label = cJSON_IsString(label) ? label->valuestring : NULL,
             .opts  = read_opts(root, &opts) ? &opts : NULL,
             .skins = read_skins(root, skins) ? skins : NULL,
             .song  = cJSON_IsString(song) ? song->valuestring : NULL,
@@ -297,6 +323,11 @@ static void handle_line(char *line)
         for (int i = 0; i < 7; i++) {
             const cJSON *v = cJSON_GetObjectItemCaseSensitive(root, (what == LINK_CMD_RANKROW ? ROW_KEYS : RANK_KEYS)[i]);
             p.rank[i] = cJSON_IsNumber(v) ? v->valueint : 0;
+        }
+
+        for (int i = 0; i < 6; i++) {
+            const cJSON *v = cJSON_GetObjectItemCaseSensitive(root, FIND_KEYS[i]);
+            p.search[i] = cJSON_IsNumber(v) ? v->valueint : 0;
         }
 
         s_host_seen = true;

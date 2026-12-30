@@ -27,6 +27,7 @@
 #include "ranking.h"
 #include "skill.h"
 #include "songdb.h"
+#include "songsearch.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -57,6 +58,8 @@ typedef struct ez2_card {
     int  last_cat[EZ2_MODE_COUNT];  /* and the category it was picked in */
     char recent[EZ2_MODE_COUNT][EZ2_CARD_RECENT][EZ2_SONGDB_KEY + 1];      /* "" after the last */
     ez2_covers covers;              /* the lane cover and the lift, set on the reader alone */
+    ez2_search search;              /* the reader's search page, as it was left */
+    int  search_on;                 /* its songs are in the player's tab: what they played last is, else */
     int  stages;                    /* played, for the record */
 } ez2_card;
 
@@ -111,6 +114,7 @@ enum { EZ2_CARD_NONE = 0, EZ2_CARD_SIGNIN, EZ2_CARD_OPTIONS, EZ2_CARD_SIGNOUT,
        EZ2_CARD_SPEED,              /* a speed key of a reader before version 6, in a song; no card */
        EZ2_CARD_COVER,              /* its lane cover page; no card */
        EZ2_CARD_RANK,               /* its rank page wants songs, from `at` on */
+       EZ2_CARD_SEARCH,             /* its search page; no card */
        EZ2_CARD_UPDATE,             /* the reader's own program is being replaced */
        EZ2_CARD_TAP };              /* any card at all, before anybody signs in */
 
@@ -125,14 +129,19 @@ typedef struct ez2_card_event {
     int  step;                      /* SPEED: percent to add, 1, 10 or 25, or less */
     int  combo;                     /* COVER: its `combo` was in it: an older reader has none */
     int  judge;                     /* ...and its `judge` */
-    int  at;                        /* RANK: the first row wanted */
+    int  at;                        /* RANK: the first row wanted. SEARCH: the row changed, -1 = none: */
+    int  lo, hi;                    /* SEARCH: a range's, as it is now, */
+    int  turn;                      /* or how a row that is stepped is, -1 or 1; 0 = `lo` and `hi` */
+    int  show, clear;               /* SEARCH: the songs into the song list; everything back to ANY */
     int  pct;                       /* UPDATE: how far; 100 = done, -1 = it did not work */
 } ez2_card_event;
 
 /* One line of a reader program's output: `{"ev":"signin","uid":..,"name":..,
  * "opts":{..}}` and its sisters, `{"ev":"hello","side":2}` and
  * `{"ev":"speed","step":-25}`, `{"ev":"cover","on":1,"skin":2,"at":30,
- * "lon":1,"lskin":0,"lat":20,"combo":40,"judge":0}`, the three from `lon` the lift's, and ez2reader's own
+ * "lon":1,"lskin":0,"lat":20,"combo":40,"judge":0}`, the three from `lon` the lift's,
+ * `{"ev":"search","at":0,"lo":11,"hi":14}`, `{"ev":"search","at":2,"step":1}`,
+ * `{"ev":"search","show":1}`, `{"ev":"search","clear":1}`, and ez2reader's own
  * `{"ev":"update","pct":40}`. 0 for anything else. */
 int  ez2_card_event_parse(const char *line, ez2_card_event *e);
 
@@ -168,6 +177,11 @@ size_t ez2_card_msg_green(char *out, size_t n, int number);
 size_t ez2_card_msg_rank(char *out, size_t n, ez2_mode m, int pts, int max, int plus, int rows, int hot);
 /* `title`: what the reader can write of it, ASCII. */
 size_t ez2_card_msg_rank_row(char *out, size_t n, int at, const ez2_skill_row *r, const char *title);
+/* The search page (songsearch.h): how many songs it finds, -1 = no mode is chosen yet,
+ * and whether it asks for anything; and a row of it. A reader before version 7
+ * passes over both. */
+size_t ez2_card_msg_search(char *out, size_t n, int found, int any);
+size_t ez2_card_msg_search_row(char *out, size_t n, const ez2_search *s, int row);
 
 #ifdef __cplusplus
 }

@@ -8,6 +8,19 @@
 
 #define FIRST_LEVEL 19                  /* LV1; then the letters, to the 47th */
 
+const char *ez2_tab_word(int cat)
+{
+    static const char *const k[EZ2_SONGDB_CATEGORIES] = {
+        "HOT", "NEW", "ALL", "1st", "S/E", "2nd", "3rd", "4th", "PLT", "6th",
+        "7th", "1.5-2.0", "CV", "3s-BE", "AEIC", "EC", "EV", "NT", "TT", "LV1",
+        "LV2", "LV3", "LV4", "LV5", "LV6", "LV7", "LV8", "LV9", "LV10", "LV11",
+        "LV12", "LV13", "LV14", "LV15", "LV16", "LV17", "LV18+", "ABC", "DEF", "GHI",
+        "JKL", "MNO", "PQR", "STU", "VWX", "YZ+", "OTH"
+    };
+
+    return cat >= 0 && cat < EZ2_SONGDB_CATEGORIES ? k[cat] : "";
+}
+
 /* A player's name is wider than the game's words: more room each side of it. */
 static float gap(int a, int b)
 {
@@ -27,7 +40,7 @@ void ez2_tabs_build(ez2_tabs *t, int is_short, int players, const int shown[EZ2_
     int g;
 
     memset(t, 0, sizeof *t);
-    for (g = 0; is_short && g < players && g < 2; g++)
+    for (g = 0; g < players && g < 2; g++)
         add(t, EZ2_TAB_PLAYER + g);
     for (g = 0; g < EZ2_SONGDB_GROUPS; g++)
         if (g >= EZ2_SONGDB_CATEGORIES ? shown[g] : !is_short || (g < FIRST_LEVEL && shown[g]))

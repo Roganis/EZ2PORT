@@ -394,6 +394,8 @@ typedef struct {
     EzTexture      *catart[EZ2_TAB_CATS];
     ez2_tabs        tabs;                   /* which there are (ez2/selecttabs.h); `cat` is one's group */
     int             tabs_short;             /* for the whole credit */
+    int             tabs_own;               /* this mode has a strip, and players can have a tab in it */
+    unsigned        tabs_turn;              /* cards_found_turn, when a player's page was made */
     unsigned        tabs_who;               /* the players theirs were made for (cards_who) */
     int             cat_tried;
     /* Whether each user bank has any songs in THIS mode - filled from the
@@ -991,6 +993,12 @@ unsigned cards_who(void);                /* another number when other people pla
 /* Player `p`'s tab: its name into `name`, and the songs they played in this mode as
  * indices into `db`'s entries, the last one first; how many, 0 without a card. */
 void cards_tab_name(int p, char *name, size_t n);
+/* THE SEARCH (ez2/songsearch.h), from the reader's page. Its songs are a player's tab
+ * once SHOW is pressed: cards_show says whose, once, else -1. */
+int  cards_show(void);
+int  cards_searching(void);              /* somebody's are shown */
+unsigned cards_found_turn(void);         /* another number when what is shown may be more songs */
+unsigned cards_found_tiers(int p, const ez2_song_entry *e);     /* the charts it was found by, a bit a tier; 0 = any */
 int  cards_played(int p, const char *mode_name, const ez2_songdb *db, int *view, int max);
 const ez2_covers *cards_cover(int player);  /* the lane cover and the lift, as its reader has them now;
                                              * `at` 0: there is no reader */

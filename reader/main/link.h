@@ -51,6 +51,8 @@ typedef enum {
     LINK_CMD_GREEN,        /* in a song: the green number, the cover in it */
     LINK_CMD_RANK,         /* what the player's best songs are worth, in one mode */
     LINK_CMD_RANKROW,      /* one of those songs, as asked for */
+    LINK_CMD_SEARCH,       /* the search page: how many songs it finds */
+    LINK_CMD_SEARCHROW,    /* what one of its rows says */
     LINK_CMD_FAMILY,       /* which mode family, for the auto-assist labels */
 } link_cmd_t;
 
@@ -71,6 +73,9 @@ typedef struct {
     int32_t            rank[7];   /* RANK: points in tenths, colour 0..10, the way to the next in
                                      percent and points, what the last song brought, songs, HOT ones;
                                      RANKROW: which, HOT, difficulty, level, achievement, points */
+    const char        *label;     /* SEARCHROW: the row's name; what it says is in `text` */
+    int32_t            search[6]; /* SEARCH: songs (-1 = no mode is chosen), something is asked for;
+                                     SEARCHROW, from the third: which, a range's two ends, its last place */
     int32_t            n;         /* GREEN                                  */
     int32_t            side;      /* SIDE: 1 or 2, 0 when it was neither    */
     int32_t            score;
@@ -99,6 +104,7 @@ void link_emit_options(const char *uid_hex, const game_opts_t *opts, const uint8
 /* No card needed: the reader's own player, and its keys while a song plays. */
 void link_emit_hello(int side);
 void link_emit_rank(int at);                /* the songs from this one on */
+void link_emit_search(int what, int a, int b);      /* as in ui.h */
 void link_emit_cover(const int *eight);     /* as in the payload */
 void link_emit_denied(const char *uid_hex, const char *reason);
 

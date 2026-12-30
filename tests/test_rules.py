@@ -295,12 +295,15 @@ def main():
     typed = "screen ranking\nat 300\npress p2k2 4\nwait 12\npress p2k1 4\nwait 12\npress start2 4\n"
     for name, mode in (("name-14", "SpaceMix"), ("name-5", "5KeyMix")):
         jobs[name] = (typed, ["--select", "--mode", mode, "--frames", "700"], "", "", {"EZ2_NAME_DEMO": "900000"})
+    def timed(n):
+        return n.startswith("long-") or n in ("aid-mash", "own-mash")
+
     with ThreadPoolExecutor(max_workers=18) as pool:
-        futures = {n: pool.submit(run, n, *j) for n, j in jobs.items() if not n.startswith("long-")}
+        futures = {n: pool.submit(run, n, *j) for n, j in jobs.items() if not timed(n)}
         out = {n: f.result() for n, f in futures.items()}
-    # these press ONE key on one frame of a song that runs in real time: not
+    # these press a key on a given frame of a song that runs in real time: not
     # with seventeen others beside them, where a late frame is a missed note
-    out.update({n: run(n, *j) for n, j in jobs.items() if n.startswith("long-")})
+    out.update({n: run(n, *j) for n, j in jobs.items() if timed(n)})
 
     def fails(name, side=1):
         m = re.search(r"^  FAIL \d+, wrong keys (\d+)(?:  \(P2 \d+, (\d+)\))?$", out[name], re.M)

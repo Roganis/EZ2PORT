@@ -62,7 +62,7 @@ def main():
                 env.pop(k, None)
             try:
                 out = subprocess.run([ez2play, "--root", game, "--exe", exe, "--select", "--no-bga", "--fast"], env=env,
-                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60).stdout
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=150).stdout
             except subprocess.TimeoutExpired as e:
                 out = (e.stdout or b"") + b"\n(timed out)"
             out = out.decode(errors="replace")

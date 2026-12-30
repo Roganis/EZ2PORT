@@ -171,9 +171,15 @@ static void test_file(const char *path)
 
     remove(path);
     check(ez2_skill_load(path, &a) && !a.n && a.mode < 0, "no file: an empty book");
+    p.grade = 11;
     ez2_skill_put(&a, &p);
     p = play("two words", 0, 1, 1);
     ez2_skill_put(&a, &p);
+    p.grade = 3;
+    check(ez2_skill_put(&a, &p) && a.p[1].ach == 1, "a play no better but for its rank: the rank is kept");
+    p.grade = 2;
+    p.ach = 5;
+    check(ez2_skill_put(&a, &p) && a.p[1].ach == 5 && a.p[1].grade == 3 && !ez2_skill_put(&a, &p), "a better one with a lower rank does not lower it");
     a.mode = EZ2_MODE_STREET;
     a.pts[EZ2_MODE_STREET] = 1234;
     a.max[EZ2_MODE_STREET] = 81900;

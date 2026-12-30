@@ -961,8 +961,8 @@ void select_fx_lamps(ez2_mode mode, SelectState *st)
 }
 
 /* THE TABS (ez2/selecttabs.h). A category's songs are the table's own list of it;
- * a player's are what they played last, or without a card every song by its level,
- * which the short strip has no other way to. As indices into `full`'s entries. */
+ * a player's are what they searched for on the card reader, or played last, or without
+ * a card every song by its level, which the short strip has no other way to. As indices into `full`'s entries. */
 static const ez2_songdb *g_by_level;
 
 static int by_level(const void *a, const void *b)
@@ -999,8 +999,10 @@ static void tabs_build(SelectState *st)
         shown[i] = st->has_cat[i];
     for (i = 0; ez2_usersongs_root() && i < ez2_usercats_count(); i++)
         shown[EZ2_SONGDB_CATEGORIES + i] = ez2_usercats_always(i) || st->has_user[i];
-    ez2_tabs_build(&st->tabs, st->tabs_short, g_p2_join ? 2 : 1, shown);
+    ez2_tabs_build(&st->tabs, st->tabs_short, st->tabs_short || (st->tabs_own && cards_searching()) ? g_p2_join ? 2 : 1 : 0,
+                   shown);
     st->tabs_who = cards_who();
+    st->tabs_turn = cards_found_turn();
     st->strip_scroll += ez2_tabs_at(&st->tabs, st->cat) - was;
     for (i = 0; i < 2; i++) {               /* theirs may say another name now */
         ezTextureFree(st->catart[EZ2_TAB_PLAYER + i]);
@@ -1014,8 +1016,9 @@ void select_tabs_open(SelectState *st, const ez2_songdb *full, const char *mode_
     const ez2_mode m = ez2_mode_from_name(mode_name);
     int i, *view;
 
-    st->tabs_short = !ez2_faithful() && m != EZ2_MODE_CV2 &&        /* they have no strip */
-                     !(m >= EZ2_MODE_5RADIO && m <= EZ2_MODE_14RADIO) && (g_cfg.song_tabs == 1 || (g_cfg.song_tabs == 0 && cards_reader()));
+    st->tabs_own = !ez2_faithful() && m != EZ2_MODE_CV2 &&          /* they have no strip */
+                   !(m >= EZ2_MODE_5RADIO && m <= EZ2_MODE_14RADIO);
+    st->tabs_short = st->tabs_own && (g_cfg.song_tabs == 1 || (g_cfg.song_tabs == 0 && cards_reader()));
     for (i = 0; i < ez2_usercats_count(); i++)
         st->has_user[i] = full->groups[EZ2_SONGDB_CATEGORIES + i].count > 0;
     view = st->tabs_short && full->count > 0 ? (int *)malloc((size_t)full->count * sizeof *view) : 0;
@@ -1166,6 +1169,24 @@ void select_prefetch_stop(void)
     ahead_stop();
     ezTexturePrefetch(0, 0);
     g_prefetch.full = 0;
+}
+
+/* A song of a player's search is there for one of its charts: that is the one it
+ * opens at, unless the difficulty they have is one that was found too. */
+static void search_tier(SelectState *st, const ez2_songdb *db, const char *mode_name)
+{
+    const int p = st->cat - EZ2_TAB_PLAYER;
+    const unsigned found = p >= 0 && p < 2 && st->cursor >= 0 && st->cursor < db->count
+                               ? cards_found_tiers(p, &db->entries[st->cursor]) : 0;
+    int *t = p == 1 && select_two_tiers(mode_name) ? &st->tier2 : &st->tier;
+    const int has = *t < 0 ? st->tier : *t;
+    int k;
+
+    if (!found || (has >= 0 && has < EZ2_SONGDB_STEPS && (found >> has & 1)))
+        return;
+    for (k = 0; !(found >> k & 1); k++)
+        ;
+    *t = k;
 }
 
 void select_refresh(SelectState *st, const ez2_songdb *db,
@@ -1402,6 +1423,7 @@ void select_refresh(SelectState *st, const ez2_songdb *db,
                                             mode_name, 1, st->charts,
                                             EZ2_SONGDB_STEPS);
     st->charts_for = st->cursor;
+    search_tier(st, db, mode_name);
 
     /* THE GAME'S COLUMN IS NOT KEPT HERE. m4458d0 @0x4458d0's clamp runs on
      * every browse tick and steps a missing tier DOWN one (EX -> SHD -> HD),
@@ -3970,16 +3992,6 @@ void select_rank_table_draw(const char *root, const char *mode_name,
     draw_rank_table(&cst, x, y, dx, bright, 8, 0, 1);
 }
 
-/* THE CATEGORY TABS' WORDS, for a skin that letters them itself: the
- * game's 47 Sortimage plates (category_01..47.abm) say only these, and
- * nothing in the code names them. A user bank is its categories.ini label. */
-static const char *const k_cat_words[EZ2_SONGDB_CATEGORIES] = {
-    "HOT", "NEW", "ALL", "1st", "S/E", "2nd", "3rd", "4th", "PLT", "6th",
-    "7th", "1.5-2.0", "CV", "3s-BE", "AEIC", "EC", "EV", "NT", "TT", "LV1",
-    "LV2", "LV3", "LV4", "LV5", "LV6", "LV7", "LV8", "LV9", "LV10", "LV11",
-    "LV12", "LV13", "LV14", "LV15", "LV16", "LV17", "LV18+", "ABC", "DEF", "GHI",
-    "JKL", "MNO", "PQR", "STU", "VWX", "YZ+", "OTH"
-};
 
 static const char *cat_word(int i)
 {
@@ -3990,7 +4002,7 @@ static const char *cat_word(int i)
         return own[i - EZ2_TAB_PLAYER];
     }
     if (i >= 0 && i < EZ2_SONGDB_CATEGORIES)
-        return k_cat_words[i];
+        return ez2_tab_word(i);
     i -= EZ2_SONGDB_CATEGORIES;
     if (i >= 0 && i < ez2_usercats_count()) {
         const char *l = ez2_usercats_label(i);
@@ -4350,17 +4362,27 @@ static void select_page_new(SelectState *st, int cursor)
     g_prefetch.full = 0;
 }
 
-/* Who plays, or what they played, may be another than when the tabs were made: the
- * players' own again, and the page when it is one of theirs. 1 = it is a new page. */
+/* Who plays, or what they played or searched for, may be another than when the tabs
+ * were made: the players' own again, and the page when it is one of theirs, or when
+ * a search is to be shown. 1 = it is a new page. */
 static int select_tabs_tick(SelectState *st, ez2_songdb *db, const ez2_songdb *full, const char *mode_name,
                             int played)
 {
     char key[EZ2_SONGDB_KEY + 1] = "";
-    int i, at = 0;
+    const int more = st->tabs_turn != cards_found_turn() && st->tabs_who == cards_who();
+    int i, at = 0, show, was;
 
-    if (!st->tabs_short || (!played && st->tabs_who == cards_who()))
+    if (!st->tabs_own)
         return 0;
+    show = cards_show();
+    if (!played && show < 0 && !more && st->tabs_who == cards_who())
+        return 0;
+    was = st->cat;
     tabs_build(st);
+    if (show >= 0 && select_tab_there(st, EZ2_TAB_PLAYER + show))
+        st->cat = EZ2_TAB_PLAYER + show;
+    else
+        show = -1;
     if (!select_tab_there(st, st->cat)) {
         st->cat = st->tabs.cat[0];
         st->strip_scroll = ez2_tabs_at(&st->tabs, st->cat);
@@ -4369,7 +4391,9 @@ static int select_tabs_tick(SelectState *st, ez2_songdb *db, const ez2_songdb *f
     if (st->cursor >= 0 && st->cursor < db->count)
         snprintf(key, sizeof key, "%s", db->entries[st->cursor].key);
     seed_page(full, mode_name, st->cat, db);
-    for (i = 0; played && i < db->count; i++)
+    if ((played || more) && show < 0 && st->cat == was)     /* the one they were on may be out of their search: */
+        at = st->cursor < db->count ? st->cursor : db->count > 0 ? db->count - 1 : 0;       /* the one in its place */
+    for (i = 0; (played || more) && show < 0 && i < db->count; i++)
         if (strcmp(db->entries[i].key, key) == 0) {
             at = i;
             break;

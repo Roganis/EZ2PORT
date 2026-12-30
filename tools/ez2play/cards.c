@@ -29,6 +29,7 @@
 #include "../../ez2/cfgdir.h"
 #include "../../ez2/keymap.h"
 #include "../../ez2/skill.h"
+#include "../../ez2/songsearch.h"
 
 #include <sys/stat.h>
 
@@ -59,6 +60,7 @@ typedef struct Side {
     int           look_new, look_out;   /* files that are newer; charts that are others */
     ez2_skill_rank rank;                /* the mode's being played */
     ez2_mode      rank_mode;
+    ez2_search    shown;                /* the search the song list has: SHOW took it from the card's */
     int           brought, brought_from;        /* the last song is in it; what it was before, */
     int           brought_song;         /* and what the song is worth by itself */
 } Side;
@@ -73,6 +75,15 @@ static struct {
     const char *exe;                    /* the rank's: the mode being chosen in, */
     const ez2_songdb *db;               /* and its songs, 0 outside of one */
     ez2_mode    db_mode;
+    struct {                            /* the search's: in every mode with a song list */
+        const ez2_songdb *db;
+        ez2_mode mode;
+        float   *bpm;                   /* one an entry: an added song's table has none, and its chart is asked */
+        int      next;                  /* the first not asked yet */
+        int      show;                  /* a side + 1: SHOW was pressed, and the song list not told */
+        unsigned turn;                  /* one more when what is shown may be more songs than it was */
+        double   said;
+    } find;
     Side        side[EZ2_PLAYERS];
     int         of[EZ_PLUGINS];         /* a program's side + 1; 0 = never heard */
     int         told[EZ_PLUGINS];       /* ...and it said so itself */
@@ -515,11 +526,231 @@ static void rank_open(Side *s)
     rank_say(s, m, s->rank.pts, s->rank.max, 0, &s->rank);
 }
 
+/* A song's title as text, if it has one (the plates that are drawn from words). */
+static const char *title_of(const char *key)
+{
+    char rel[80];
+
+    snprintf(rel, sizeof rel, "system/songname/%s.abm", key);
+    return ez2_textspec_words(rel);
+}
+
+/* ---- the search ----------------------------------------------------------------- */
+
+static ez2_search_in find_in(const Side *s, const ez2_songdb *db, ez2_mode m)
+{
+    ez2_search_in in;
+
+    memset(&in, 0, sizeof in);
+    in.db    = db;
+    in.mode  = m;
+    in.book  = &s->book;
+    in.bpm   = C.find.db == db && C.find.mode == m ? C.find.bpm : 0;
+    in.title = title_of;
+    return in;
+}
+
+static void find_say(const Side *s)
+{
+    char line[EZ2_CARD_LINE + 1];
+    int n = -1, *view;
+
+    if (C.find.db && (view = (int *)malloc((size_t)(C.find.db->count + 1) * sizeof *view)) != 0) {
+        ez2_search_in in = find_in(s, C.find.db, C.find.mode);
+
+        n = ez2_search_run(&s->card.search, &in, view, C.find.db->count);
+        free(view);
+    }
+    send(s, ez2_card_msg_search(line, sizeof line, n, ez2_search_any(&s->card.search)), line);
+}
+
+static void find_row(const Side *s, int row)
+{
+    char line[EZ2_CARD_LINE + 1];
+
+    send(s, ez2_card_msg_search_row(line, sizeof line, &s->card.search, row), line);
+}
+
+static void find_all(const Side *s)
+{
+    int i;
+
+    for (i = 0; i < EZ2_SEARCH_ROWS; i++)
+        find_row(s, i);
+    find_say(s);
+}
+
+/* The mode's songs, 0 = no song list is up. */
+static void find_open(const ez2_songdb *db, ez2_mode m)
+{
+    int k;
+
+    if (db && (m < 0 || m >= EZ2_MODE_COUNT || m == EZ2_MODE_CV2 || (m >= EZ2_MODE_5RADIO && m <= EZ2_MODE_14RADIO)))
+        db = 0;                         /* no tab to show it in */
+    if (db == C.find.db && (!db || m == C.find.mode))
+        return;
+    free(C.find.bpm);
+    C.find.bpm  = db && db->count > 0 ? (float *)calloc((size_t)db->count, sizeof *C.find.bpm) : 0;
+    C.find.db   = db;
+    C.find.mode = m;
+    C.find.next = 0;
+    C.find.show = 0;
+    for (k = 0; k < EZ2_PLAYERS; k++)
+        if (C.side[k].in)
+            find_say(&C.side[k]);
+}
+
+static int asks_bpm(const ez2_search *q)
+{
+    return q->range[1][0] > 0 || q->range[1][1] < ez2_search_max(EZ2_SEARCH_BPM);
+}
+
+/* The tempo in a chart's head. The converters write them plain; another is read whole. */
+static float chart_bpm(const char *path)
+{
+    unsigned char h[0x90], *all;
+    FILE *f = fopen(path, "rb");
+    size_t n = f ? fread(h, 1, sizeof h, f) : 0;
+    ez2_chart c;
+    float bpm = 0.0f;
+
+    if (f)
+        fclose(f);
+    if (n == sizeof h && memcmp(h, "EZFF", 4) == 0) {
+        memcpy(&bpm, h + 0x88, sizeof bpm);
+        return bpm;
+    }
+    all = ez2_file_read_decrypted(path, C.exe, EZ2_KEY_EZ, &n);
+    if (all && ez2_chart_parse(all, n, &c) == EZ2_CHART_OK) {
+        bpm = c.bpm;
+        ez2_chart_free(&c);
+    }
+    free(all);
+    return bpm;
+}
+
+/* The added songs' tempos, for `ms` at most, once somebody asks for one. */
+static void find_tempos(double ms)
+{
+    const double t0 = ezTimeMsF();
+    const ez2_songdb *db = C.find.db;
+    int k, want = 0, showing = 0, got = 0;
+
+    if (!db || !C.find.bpm || C.find.next >= db->count)
+        return;
+    for (k = 0; k < EZ2_PLAYERS; k++) {
+        const Side *s = &C.side[k];
+        const int on = s->in && s->card.search_on && asks_bpm(&s->shown);
+
+        showing |= on;
+        want |= on || (s->in && asks_bpm(&s->card.search));
+    }
+    if (!want)
+        return;
+    while (C.find.next < db->count && ezTimeMsF() - t0 < ms) {
+        const int i = C.find.next++;
+        ez2_song_chart ch;
+
+        if (db->entries[i].steps[0].b > 0.0f || db->entries[i].steps[0].level <= 0)
+            continue;
+        if (ez2_songdb_charts(C.root, &db->entries[i], ez2_mode_name(C.find.mode), 1, &ch, 1) > 0)
+            C.find.bpm[i] = chart_bpm(ch.path);
+        got = 1;
+    }
+    if (C.find.next >= db->count && showing)
+        C.find.turn++;
+    if (C.find.next >= db->count || (got && ezTimeMsF() - C.find.said > 300.0)) {
+        C.find.said = ezTimeMsF();
+        for (k = 0; k < EZ2_PLAYERS; k++)
+            if (C.side[k].in && asks_bpm(&C.side[k].card.search))
+                find_say(&C.side[k]);
+    }
+}
+
+/* What the page asks for. Only SHOW moves the song list: the other player is at it too. */
+static void find_take(Side *s, const ez2_card_event *e)
+{
+    ez2_search *q = &s->card.search, was = *q;
+
+    if (!s->in)
+        return;
+    if (e->clear)
+        ez2_search_clear(q);
+    else if (e->at >= 0 && e->turn)
+        ez2_search_step(q, e->at, e->turn);
+    else if (e->at >= 0)
+        ez2_search_set(q, e->at, e->lo, e->hi);
+    if (!ez2_search_same(q, &was))
+        s->cover_new = 1;               /* into the file with what comes next */
+    if (e->show) {
+        s->shown = *q;
+        s->card.search_on = ez2_search_any(q);
+        s->cover_new = 0;
+        save_card(s);
+        C.find.show = (int)(s - C.side) + 1;
+        ezLogf("card: a search is shown (side %d)\n", C.find.show);
+        return;
+    }
+    if (e->at >= 0 && !e->clear) {
+        find_row(s, e->at);
+        find_say(s);
+    } else {
+        find_all(s);
+    }
+}
+
+int cards_show(void)
+{
+    const int side = C.find.show - 1;
+    int p;
+
+    C.find.show = 0;
+    for (p = 0; side >= 0 && p < EZ2_PLAYERS; p++)
+        if (player(p) == &C.side[side])
+            return p;
+    return -1;
+}
+
+int cards_searching(void)
+{
+    int p, any = 0;
+
+    for (p = 0; p < EZ2_PLAYERS; p++)
+        any |= player(p) && player(p)->card.search_on;
+    return any;
+}
+
+unsigned cards_found_turn(void)
+{
+    return C.find.turn;
+}
+
+unsigned cards_found_tiers(int p, const ez2_song_entry *e)
+{
+    const Side *s = player(p);
+    ez2_search_in in;
+    int i;
+
+    /* every chart will do when it is not a chart that was asked for */
+    if (!s || !s->card.search_on || !C.find.db || !e ||
+        (!s->shown.plays && s->shown.range[0][0] == 0 && s->shown.range[0][1] == ez2_search_max(EZ2_SEARCH_LEVEL)))
+        return 0;
+    for (i = 0; i < C.find.db->count && strcmp(C.find.db->entries[i].key, e->key) != 0; i++)
+        ;
+    in = find_in(s, C.find.db, C.find.mode);
+    return i < C.find.db->count ? ez2_search_tiers(&s->shown, &in, i) : 0;
+}
+
+/* ---- the mode being chosen in ----------------------------------------------------- */
+
 void cards_rank(const char *mode_name, const char *exe, const ez2_songdb *db)
 {
     ez2_mode m = db ? ez2_mode_from_name(mode_name) : EZ2_MODE_CATCH;
     int k;
 
+    if (db)
+        C.exe = exe;
+    find_open(db, m);
     if (!ez2_skill_mode(m))
         db = 0;
     for (k = 0; k < EZ2_PLAYERS; k++)
@@ -528,7 +759,6 @@ void cards_rank(const char *mode_name, const char *exe, const ez2_songdb *db)
             C.side[k].look = 0;
         }
     C.db      = db;
-    C.exe     = exe;
     C.db_mode = m;
     for (k = 0; k < EZ2_PLAYERS && db; k++) {
         Side *s = player(k);
@@ -560,6 +790,7 @@ void cards_rank_play(const char *mode_name, const char *exe, const ez2_songdb *d
         p.mode  = (int)m;
         p.tier  = k ? (int)r->tier2 : (int)r->id.tier;
         p.ach   = ez2_skill_ach(ez2_score_rate(sc, notes), sc->max_combo, notes);
+        p.grade = ez2_score_grade(sc, notes) + 1;
         p.stamp = chart_stamp(own);
         p.chart = chart_is(own, exe, m);
         snprintf(p.key, sizeof p.key, "%s", song);
@@ -587,6 +818,8 @@ void cards_rank_play(const char *mode_name, const char *exe, const ez2_songdb *d
         ezLogf("rank: %s, %d.%02d%% - %d.%d points (+%d.%d)\n", song, p.ach / 100, p.ach % 100,
                s->rank.pts / 10, s->rank.pts % 10, (s->rank.pts - was) / 10, (s->rank.pts - was) % 10);
         rank_say(s, m, s->rank.pts, s->rank.max, s->rank.pts - was, &s->rank);
+        if (s->card.search.plays)
+            find_say(s);
     }
 }
 
@@ -615,15 +848,14 @@ int cards_rank_brought(int p, int *song, int *was, int *now, int *max)
 /* Four songs of it, when the reader asks: it asks again for the next. */
 static void rank_rows(const Side *s, int at)
 {
-    char rel[80], line[EZ2_CARD_LINE + 1], title[40];
+    char line[EZ2_CARD_LINE + 1], title[40];
     int i, k;
 
     for (i = at; s->in && i < s->rank.n && i < at + 4; i++) {
         const ez2_skill_row *r = &s->rank.row[i];
         const char *w;
 
-        snprintf(rel, sizeof rel, "system/songname/%s.abm", r->key);
-        w = ez2_textspec_words(rel);
+        w = title_of(r->key);
         for (k = 0; w && w[k]; k++)     /* its screen has the plain letters */
             if ((unsigned char)w[k] < 32 || (unsigned char)w[k] > 126)
                 break;
@@ -673,6 +905,8 @@ static void sign_in(Side *s, const ez2_card_event *e)
     s->cover_new = 0;
     cover_say(s);
     book_open(s, leaf);
+    s->shown = s->card.search;
+    find_all(s);
     toast(text);
     chime();
 }
@@ -741,6 +975,8 @@ static void take_line(int from, const char *line)
         cover_take(s, &e);
     } else if (e.what == EZ2_CARD_RANK) {
         rank_rows(s, e.at);
+    } else if (e.what == EZ2_CARD_SEARCH) {
+        find_take(s, &e);
     } else if (s->in && strcmp(s->uid, e.uid) == 0) {
         if (e.what == EZ2_CARD_SIGNOUT) {
             sign_out(s, 0);
@@ -787,6 +1023,7 @@ void cards_close(void)
         ezTextureFree(C.toast);
     if (C.snd)
         ezSoundFree(C.snd);
+    free(C.find.bpm);
     memset(&C, 0, sizeof C);
 }
 
@@ -830,6 +1067,7 @@ void cards_tick(void)
         take_line(from, line);
     while (C.fake && ezCardKeyTake())
         fake_tap();
+    find_tempos(3.0);
     for (k = 0; k < EZ2_PLAYERS && C.db; k++) {
         Side *s = player(k);
 
@@ -1349,6 +1587,15 @@ int cards_played(int p, const char *mode_name, const ez2_songdb *db, int *view, 
 
     if (!s || m < 0 || m >= EZ2_MODE_COUNT || db->count <= 0 || !ez2_keymap_init(&map, db->count))
         return 0;
+    if (s->card.search_on) {
+        ez2_search_in in = find_in(s, db, m);
+
+        n = ez2_search_run(&s->shown, &in, view, max);
+        if (n > 0) {
+            ez2_keymap_free(&map);
+            return n;
+        }
+    }
     had = (char *)calloc((size_t)db->count, 1);
     for (i = 0; had && i < db->count; i++)
         ez2_keymap_put(&map, db->entries[i].key, i);
