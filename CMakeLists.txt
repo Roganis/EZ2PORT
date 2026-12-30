@@ -1280,7 +1280,7 @@ if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
   add_test(NAME course_played
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_course.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_course_scratch)
-  set_tests_properties(course_played PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+  set_tests_properties(course_played PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77 RUN_SERIAL ON)
 endif()
 
 # TWO PLAYERS, TWO DIFFICULTIES, and both scores kept. Saves into trees of
@@ -1299,7 +1299,7 @@ if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
   add_test(NAME master_page
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_masterpage.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_masterpage_scratch)
-  set_tests_properties(master_page PROPERTIES TIMEOUT 200 SKIP_RETURN_CODE 77)
+  set_tests_properties(master_page PROPERTIES TIMEOUT 200 SKIP_RETURN_CODE 77 RUN_SERIAL ON)
   # a card's speed is the green number, from one tempo to the next
   add_test(NAME card_speed
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardspeed.py
@@ -1314,7 +1314,7 @@ if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
   add_test(NAME card_kept
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardkept.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_cardkept_scratch)
-  set_tests_properties(card_kept PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77)
+  set_tests_properties(card_kept PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77 RUN_SERIAL ON)
   # the lane covers: one a player, from their reader, live, and in the green number
   add_test(NAME lane_cover
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lanecover.py
@@ -1324,12 +1324,13 @@ if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
   add_test(NAME demo_song
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_demosong.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_demosong_scratch)
-  set_tests_properties(demo_song PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77)
-  # a card's rank, over a song played, rated anew and changed
+  set_tests_properties(demo_song PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77 RUN_SERIAL ON)
+  # a card's rank, over a song played, rated anew and changed; alone, as its keys are
+  # pressed by the frame and the song goes by the sound's clock
   add_test(NAME card_rank
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_rank.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_rank_scratch)
-  set_tests_properties(card_rank PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77)
+  set_tests_properties(card_rank PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77 RUN_SERIAL ON)
   # a card's name is the name: nobody with one is asked
   add_test(NAME card_name
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardname.py

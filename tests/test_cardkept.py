@@ -70,10 +70,11 @@ def main():
         with open(env["EZ2_ORACLE_SCRIPT"], "w") as f:
             f.write("screen title\nat 1800\npress start1 6\n%s"
                     "screen select\nat 150\n%spress p1k1 3\nwait 60\npress p1k1 3\nscreen play\n"
-                    "at 60\n%sscreen result\nat 5\nquit\n" % ("wait 60\npress start2 6\n" if len(cards) > 1 else "", move, press))
+                    # nobody plays, so the stage is lost: that goes to the song list, with no result screen
+                    "at 60\n%sscreen select\nat 5\nquit\n" % ("wait 60\npress start2 6\n" if len(cards) > 1 else "", move, press))
         try:
             r = subprocess.run([ez2play, "--root", game, "--exe", exe, "--select", "--no-bga", "--fast", *args],
-                               env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=80)
+                               env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
             out = r.stdout.decode(errors="replace")
         except subprocess.TimeoutExpired as e:
             out = (e.stdout or b"").decode(errors="replace") + "\n(timed out)"

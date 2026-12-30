@@ -70,7 +70,7 @@ def main():
                 break
             time.sleep(0.2)
         p.terminate()
-        p.wait(10)
+        p.wait(30)              # the title may be loading, which a close waits for
         text = open(log, errors="replace").read()
         return seen, re.findall(r"^demo: (\S+)", text, re.M), heard, text
 

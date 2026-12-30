@@ -667,10 +667,14 @@ void script_frame()
             io.AddMouseButtonEvent(0, true);
             g_release_next = 1;
         } else if (cmd == "dclick") {
-            /* two clicks a frame apart - within ImGui's double-click time */
+            /* two clicks a frame apart, however long the frame takes: ImGui's 0.3 s
+             * is of real time, and a busy machine's picture can be longer */
+            io.MouseDoubleClickTime = 60.0f;
             io.AddMouseButtonEvent(0, true);
-            g_lines.insert(g_lines.begin() + (long)g_at, "click");
+            g_lines.insert(g_lines.begin() + (long)g_at, { "click", "dclick-end" });
             g_release_next = 1;
+        } else if (cmd == "dclick-end") {
+            io.MouseDoubleClickTime = 0.3f;
         } else if (cmd == "wheel") {
             float n; in >> n;
             io.AddMouseWheelEvent(0.0f, n);
