@@ -78,6 +78,7 @@
 #include "../../ez2/selectwheel.h"
 #include "../../ez2/selectopts.h"
 #include "../../ez2/selectcode.h"
+#include "../../ez2/selecttabs.h"
 #include "../../ez2/songdb.h"
 #include "../../ez2/songini.h"
 #include "../../ez2/testmenu.h"
@@ -390,8 +391,10 @@ typedef struct {
      * are on - the ones `<songs>/categories.ini` defines (ez2/usercats.h):
      * each a label rendered in the strip's style, since the game ships no
      * Sortimage past 47. `ncat` is the ring's size. */
-    EzTexture      *catart[EZ2_SONGDB_GROUPS];
-    int             ncat;
+    EzTexture      *catart[EZ2_TAB_CATS];
+    ez2_tabs        tabs;                   /* which there are (ez2/selecttabs.h); `cat` is one's group */
+    int             tabs_short;             /* for the whole credit */
+    unsigned        tabs_who;               /* the players theirs were made for (cards_who) */
     int             cat_tried;
     /* Whether each user bank has any songs in THIS mode - filled from the
      * full db before the select loop. A bank marked `Show = always` gets a
@@ -399,6 +402,7 @@ typedef struct {
      * to land); the rest appear only once they hold something, so a
      * bmson-only library never grows an idle DJM tab. */
     int             has_user[EZ2_USERCAT_MAX];
+    int             has_cat[EZ2_SONGDB_CATEGORIES];     /* and the game's own, for the short strip */
     /* THE VERSION BADGE under the focused song's name - ani_Version.str
      * (m_be8d8), its cell 1 the 128x16 Version\version_%02d plate the row's
      * version index picks (songselectpage.cpp:77, m439f00), re-armed per
@@ -970,7 +974,8 @@ void cards_rank_play(const char *mode_name, const char *exe, const ez2_songdb *d
 /* The last song and player `p`'s rank, in tenths of a point (any may be null): what
  * the play is worth by itself, and the rank before and after it. 0 = it is in none. */
 int  cards_rank_brought(int p, int *song, int *was, int *now, int *max);
-/* Player 1's last song in this mode, or 0, and the category it was picked in. */
+/* Player 1's last song in this mode, or 0, and the category it was picked in,
+ * EZ2_TAB_PLAYER for their own tab. */
 const char *cards_last_song(const char *mode_name, int *cat);
 /* What the boosts start a song at: off without a card. */
 void cards_boosts(int *bass, int *treble);
@@ -981,6 +986,12 @@ int  cards_seat_draw(int player, int cv2);  /* the name for PLAYER 1 or 2; 0 = n
 int  cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], const int green[EZ2_PLAYERS],
                      int duo, int rungs, int step[EZ2_PLAYERS]);
 int  cards_in(void);                     /* a card is signed in */
+int  cards_reader(void);                 /* a card reader is connected */
+unsigned cards_who(void);                /* another number when other people play, or a card comes or goes */
+/* Player `p`'s tab: its name into `name`, and the songs they played in this mode as
+ * indices into `db`'s entries, the last one first; how many, 0 without a card. */
+void cards_tab_name(int p, char *name, size_t n);
+int  cards_played(int p, const char *mode_name, const ez2_songdb *db, int *view, int max);
 const ez2_covers *cards_cover(int player);  /* the lane cover and the lift, as its reader has them now;
                                              * `at` 0: there is no reader */
 void cards_play_end(void);
@@ -1066,7 +1077,10 @@ void draw_texture_rot(EzTexture *t, float x, float y, float w, float h, float an
 void order_by_allsong(const char *root, const char *mode_name, const char *exe, ez2_songdb *db);
 void cv2_fx_stamp(SelectState *st);
 void cv2_fx_press(SelectState *st, int which, int kind, const char *name);
-void seed_page(const ez2_songdb *full, int cat, ez2_songdb *page);
+void seed_page(const ez2_songdb *full, const char *mode_name, int cat, ez2_songdb *page);
+/* The strip's tabs, on the way into a mode's first select; whether `cat` has one. */
+void select_tabs_open(SelectState *st, const ez2_songdb *full, const char *mode_name);
+int  select_tab_there(const SelectState *st, int cat);
 void timefont_draw(int value);
 void cv2_timefont_draw(SelectState *st, int value);
 void timecount_play(const char *root);

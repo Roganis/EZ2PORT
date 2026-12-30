@@ -96,6 +96,11 @@ const char *ez2_portcfg_comp_name(int m)
                                : "off";
 }
 
+const char *ez2_portcfg_tabs_name(int m)
+{
+    return m == 2 ? "full" : m == 1 ? "short" : "auto";
+}
+
 const char *ez2_portcfg_overlay_name(int m)
 {
     return m == 2 ? "full" : m == 1 ? "fps" : "off";
@@ -244,6 +249,12 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
             v = atoi(val);
             if (v >= 0 && v <= 24)
                 c->loudness_max_boost = v;
+        } else if (match(key, "SongTabs")) {
+            static const char *const kTabs[] = { "auto", "short", "full" };
+
+            v = pick(val, kTabs, 3);
+            if (v >= 0)
+                c->song_tabs = v;
         } else if (match(key, "PerfOverlay")) {
             v = pick(val, kPerf, 3);
             if (v >= 0)
@@ -412,6 +423,10 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "; after a minute of the title with nobody there, one of the game's\n"
         "; easy 5K Standard songs plays itself for half a minute\n"
         "AttractSong = %s\n"
+        "; the song select's categories: full is the game's own; short has no\n"
+        "; levels, no letters and none that is empty, and a tab a player with\n"
+        "; the songs they played last; auto is short with a card reader\n"
+        "SongTabs    = %s\n"
         "; frame rate and pacing in a corner of every screen, play included:\n"
         "; off, fps (the last second) or full (and the swap, the play\n"
         "; clock, the audio path) - the test menu's BENCHMARK page measures\n"
@@ -465,6 +480,7 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         ez2_limit_name(c->limiter),
         c->attract_volume,
         ez2_portcfg_onoff_name(c->attract_song),
+        ez2_portcfg_tabs_name(c->song_tabs),
         ez2_portcfg_overlay_name(c->perf_overlay),
         ez2_portcfg_onoff_name(c->update_check),
         c->card_reader,

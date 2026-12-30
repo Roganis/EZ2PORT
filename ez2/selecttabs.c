@@ -1,0 +1,76 @@
+/* The song select's tabs. See selecttabs.h.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE. */
+#include "selecttabs.h"
+
+#include <string.h>
+
+#define FIRST_LEVEL 19                  /* LV1; then the letters, to the 47th */
+
+/* A player's name is wider than the game's words: more room each side of it. */
+static float gap(int a, int b)
+{
+    const int k = (a >= EZ2_TAB_PLAYER) + (b >= EZ2_TAB_PLAYER);
+
+    return k == 2 ? 160.0f : k ? 130.0f : 100.0f;
+}
+
+static void add(ez2_tabs *t, int cat)
+{
+    t->at[t->n] = t->n ? t->at[t->n - 1] + gap(t->cat[t->n - 1], cat) : 0.0f;
+    t->cat[t->n++] = cat;
+}
+
+void ez2_tabs_build(ez2_tabs *t, int is_short, int players, const int shown[EZ2_SONGDB_GROUPS])
+{
+    int g;
+
+    memset(t, 0, sizeof *t);
+    for (g = 0; is_short && g < players && g < 2; g++)
+        add(t, EZ2_TAB_PLAYER + g);
+    for (g = 0; g < EZ2_SONGDB_GROUPS; g++)
+        if (g >= EZ2_SONGDB_CATEGORIES ? shown[g] : !is_short || (g < FIRST_LEVEL && shown[g]))
+            add(t, g);
+    if (t->n)
+        t->ring = t->at[t->n - 1] + gap(t->cat[t->n - 1], t->cat[0]);
+}
+
+int ez2_tabs_find(const ez2_tabs *t, int cat)
+{
+    int i;
+
+    for (i = 0; i < t->n; i++)
+        if (t->cat[i] == cat)
+            return i;
+    return -1;
+}
+
+float ez2_tabs_at(const ez2_tabs *t, int cat)
+{
+    int i = ez2_tabs_find(t, cat);
+
+    return i < 0 ? 0.0f : t->at[i];
+}
+
+/* The banks RubyMix and 5KeyMix lack, which the pager m4445c0 @0x4445c0 hops over. */
+static int passed_over(ez2_mode m, int cat)
+{
+    return (m == EZ2_MODE_RUBY && cat >= 0x1f && cat <= 0x24) || (m == EZ2_MODE_5KEY && cat == 0x24);
+}
+
+int ez2_tabs_step(const ez2_tabs *t, ez2_mode m, int cat, int dir)
+{
+    int i = ez2_tabs_find(t, cat), k;
+
+    if (!t->n)
+        return cat;
+    if (i < 0)
+        return t->cat[0];
+    for (k = 0; k < t->n; k++) {
+        i = (i + (dir > 0 ? 1 : t->n - 1)) % t->n;
+        if (!passed_over(m, t->cat[i]))
+            break;
+    }
+    return t->cat[i];
+}

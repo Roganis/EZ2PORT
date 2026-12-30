@@ -49,6 +49,24 @@ static void test_file(const char *path)
     a.covers.judge = 80;
     snprintf(a.last[EZ2_MODE_STREET], sizeof a.last[0], "a song = 2");
     a.last_cat[EZ2_MODE_STREET] = 13;
+    {
+        char key[EZ2_SONGDB_KEY + 1];
+        int i;
+
+        for (i = 0; i < EZ2_CARD_RECENT + 5; i++) {
+            snprintf(key, sizeof key, "song %d", i);
+            ez2_card_played(&a, EZ2_MODE_STREET, key);
+        }
+        check(strcmp(a.recent[EZ2_MODE_STREET][0], "song 34") == 0 &&
+              strcmp(a.recent[EZ2_MODE_STREET][EZ2_CARD_RECENT - 1], "song 5") == 0, "the songs played last, the oldest forgotten");
+        ez2_card_played(&a, EZ2_MODE_STREET, "song 30");
+        check(strcmp(a.recent[EZ2_MODE_STREET][0], "song 30") == 0 && strcmp(a.recent[EZ2_MODE_STREET][1], "song 34") == 0 &&
+              strcmp(a.recent[EZ2_MODE_STREET][4], "song 31") == 0 && strcmp(a.recent[EZ2_MODE_STREET][5], "song 29") == 0,
+              "...one played again is the first, and once in it");
+        ez2_card_played(&a, EZ2_MODE_RUBY, "a=b c");
+        ez2_card_played(&a, EZ2_MODE_RUBY, "longer than any key");
+        check(!a.recent[EZ2_MODE_RUBY][1][0] && !a.recent[EZ2_MODE_CATCH][0][0], "...each mode has its own");
+    }
     check(ez2_card_save(path, &a), "saved");
     check(ez2_card_load(path, &b) && memcmp(&a, &b, sizeof a) == 0, "and read back the same");
 

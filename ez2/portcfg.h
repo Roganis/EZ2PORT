@@ -38,6 +38,7 @@
  *     Limiter = off            ; off | clean | loud
  *     AttractVolume = 100      ; percent of Volume before a START is taken
  *     AttractSong = on         ; off | on: a song plays itself between titles
+ *     SongTabs = auto          ; auto | short | full: the song select's categories
  *     PerfOverlay = off        ; off | fps | full: frame rate in a corner
  *     UpdateCheck = on         ; off | on: ask at launch whether a release is out
  *     CardReader = off         ; off | auto | its serial port
@@ -189,6 +190,10 @@ typedef struct ez2_portcfg {
      * minute of one of the game's easy 5K Standard songs, played by itself
      * (tools/ez2play/demo.c). The port's own: never in faithful mode. */
     int    attract_song;
+    /* `SongTabs = auto | short | full`: the song select's strip as the game has it, or
+     * the port's shorter one (selecttabs.h), which has no levels and no letters. auto is
+     * short where a card reader is connected. Never in faithful mode. */
+    int    song_tabs;               /* 0 auto, 1 short, 2 full */
     /* `PerfOverlay = off`: frame rate and pacing in a corner of every screen,
      * real play included (platform/common/ezperf.c) - 0 off, 1 fps, 2 full.
      * Never drawn in faithful mode. */
@@ -238,6 +243,7 @@ const char *ez2_portcfg_ui_name(int ui_mode);
 const char *ez2_portcfg_audio_name(int audio);
 const char *ez2_portcfg_loudness_name(int loudness);   /* EZ2_LOUD_* */
 const char *ez2_portcfg_comp_name(int preset);         /* EZ2_COMP_* */
+const char *ez2_portcfg_tabs_name(int m);             /* 0 auto, 1 short, 2 full */
 const char *ez2_portcfg_overlay_name(int level);       /* 0 off, 1 fps, 2 full */
 
 #ifdef __cplusplus

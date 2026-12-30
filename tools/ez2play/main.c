@@ -1746,11 +1746,7 @@ tables_done:
             st.rank_for = -1;
             st.songrank_for = -1;
             st.verbadge_for = -1;
-            /* a user bank shows only when one of its songs reached this
-             * mode, unless categories.ini says `Show = always` */
-            for (i = 0; i < ez2_usercats_count(); i++)
-                st.has_user[i] =
-                    db.groups[EZ2_SONGDB_CATEGORIES + i].count > 0;
+            select_tabs_open(&st, &db, smode);
             /* THE TWO SETS THE SCREEN FILLS IN. 1P's is the command line's;
              * 2P's is UNSET wherever --p2-* said nothing, which is what makes
              * a credit where nobody opens the 2P panel behave exactly as it
@@ -1803,12 +1799,12 @@ tables_done:
                 int open_cat = song_arg ? -1
                              : (ez2_mode_from_name(smode) == EZ2_MODE_CV2 ? -1 : 0);
 
-                if (sc && sc[0] && atoi(sc) >= 0 && atoi(sc) < EZ2_SONGDB_GROUPS) {
+                if (sc && sc[0] && atoi(sc) >= 0 && select_tab_there(&st, atoi(sc))) {
                     open_cat = atoi(sc);
                     st.cat = open_cat;
-                    st.strip_scroll = (float)open_cat * 100.0f;
+                    st.strip_scroll = ez2_tabs_at(&st.tabs, open_cat);
                 }
-                seed_page(&db, open_cat, &page);
+                seed_page(&db, smode, open_cat, &page);
                 /* A CARD OPENS IT WHERE ITS PLAYER LEFT: on the last song of
                  * their last credit in this mode, in the category it was picked
                  * in, or in this one when it is no longer there (the owner,
@@ -1817,18 +1813,18 @@ tables_done:
                     int cat = 0, tries, at = -1;
                     const char *last = cards_last_song(smode, &cat);
 
-                    if (cat >= EZ2_SONGDB_GROUPS)
-                        cat = 0;
+                    if (!select_tab_there(&st, cat))        /* a level or a letter, in the short strip */
+                        cat = EZ2_SONGDB_CAT_ALL;
                     for (tries = 0; last && at < 0 && tries < 2; tries++) {
                         int c = tries || open_cat < 0 ? open_cat : cat;
 
-                        seed_page(&db, c, &page);
+                        seed_page(&db, smode, c, &page);
                         for (i = 0; i < page.count && at < 0; i++)
                             if (strcmp(page.entries[i].key, last) == 0)
                                 at = i;
                         if (at >= 0 && c >= 0) {
                             st.cat = c;
-                            st.strip_scroll = (float)c * 100.0f;
+                            st.strip_scroll = ez2_tabs_at(&st.tabs, c);
                         }
                     }
                     if (at >= 0)

@@ -359,6 +359,10 @@ static void test_loudness(void)
     write_text(path, "[Port]\nAttractSong = off\n");
     check(ez2_portcfg_load(path, &c) == 1 && c.attract_song == 0 && ez2_portcfg_save(path, &c) &&
           ez2_portcfg_load(path, &c) == 1 && c.attract_song == 0, "...and it is kept off");
+    check(c.song_tabs == 0, "the song select's tabs are short with a reader by default");
+    write_text(path, "[Port]\nSongTabs = short\n");
+    check(ez2_portcfg_load(path, &c) == 1 && c.song_tabs == 1 && ez2_portcfg_save(path, &c) &&
+          ez2_portcfg_load(path, &c) == 1 && c.song_tabs == 1, "...and are kept short");
     write_text(path, "[Port]\nAttractVolume = 40\n");
     check(ez2_portcfg_load(path, &c) == 1 && c.attract_volume == 40,
           "AttractVolume = 40 read");

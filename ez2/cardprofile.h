@@ -26,12 +26,15 @@
 #include "mode.h"
 #include "ranking.h"
 #include "skill.h"
+#include "songdb.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 #define EZ2_CARD_SONG 64            /* a song table key, and its end */
+#define EZ2_CARD_RECENT 30          /* songs of a mode, the last one first */
+#define EZ2_CARD_CAT_OWN 999        /* last_cat: the player's own tab, whichever side they are on */
 
 typedef struct ez2_card {
     char name[EZ2_RANK_NAME + 1];   /* the name entry's; "" = none yet */
@@ -52,11 +55,14 @@ typedef struct ez2_card {
     int  bass, treble;              /* the effector's two boosts, as the last song ended */
     char last[EZ2_MODE_COUNT][EZ2_CARD_SONG];   /* the song played last, "" = none */
     int  last_cat[EZ2_MODE_COUNT];  /* and the category it was picked in */
+    char recent[EZ2_MODE_COUNT][EZ2_CARD_RECENT][EZ2_SONGDB_KEY + 1];      /* "" after the last */
     ez2_covers covers;              /* the lane cover and the lift, set on the reader alone */
     int  stages;                    /* played, for the record */
 } ez2_card;
 
 void ez2_card_defaults(ez2_card *c);
+/* A song was played: it is the first of the mode's `recent`. */
+void ez2_card_played(ez2_card *c, ez2_mode m, const char *key);
 
 /* The file name for a card's number: not the number itself, so that a settings
  * folder does not list the cards. (Not a secret: a four-byte number can be

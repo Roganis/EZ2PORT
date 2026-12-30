@@ -20,6 +20,21 @@ void ez2_card_defaults(ez2_card *c)
     ez2_covers_clamp(&c->covers);
 }
 
+void ez2_card_played(ez2_card *c, ez2_mode m, const char *key)
+{
+    char (*r)[EZ2_SONGDB_KEY + 1];
+    int i;
+
+    if (m < 0 || m >= EZ2_MODE_COUNT || !key[0] || strlen(key) > EZ2_SONGDB_KEY)
+        return;
+    r = c->recent[m];
+    for (i = 0; i < EZ2_CARD_RECENT - 1 && r[i][0] && strcmp(r[i], key) != 0; i++)
+        ;
+    memmove(r + 1, r, (size_t)i * sizeof *r);
+    memset(r[0], 0, sizeof r[0]);
+    memcpy(r[0], key, strlen(key));
+}
+
 int ez2_card_leaf(const char *uid, char *out, size_t n)
 {
     char id[64], sum[65];
@@ -117,6 +132,21 @@ int ez2_card_load(const char *path, ez2_card *c)
                 }
             continue;
         }
+        if (strncmp(key, "Recent.", 7) == 0) {          /* its place, which the order says too */
+            while (*end == ' ')
+                end++;
+            for (i = 0; i < EZ2_MODE_COUNT; i++) {
+                int k = 0;
+
+                if (strcmp(key + 7, ez2_mode_name((ez2_mode)i)) != 0 || !*end || strlen(end) > EZ2_SONGDB_KEY)
+                    continue;
+                while (k < EZ2_CARD_RECENT && c->recent[i][k][0])
+                    k++;
+                if (k < EZ2_CARD_RECENT)
+                    memcpy(c->recent[i][k], end, strlen(end));
+            }
+            continue;
+        }
         for (i = 0; i < INTS; i++)
             if (strcmp(key, kInt[i].key) == 0 && v >= kInt[i].lo && v <= kInt[i].hi)
                 *field(c, i) = (int)v;
@@ -148,6 +178,12 @@ int ez2_card_save(const char *path, const ez2_card *c)
         if (c->last[i][0])
             fprintf(f, "LastSong.%s = %d %s\n", ez2_mode_name((ez2_mode)i), c->last_cat[i],
                     c->last[i]);
+    for (i = 0; i < EZ2_MODE_COUNT; i++) {
+        int k;
+
+        for (k = 0; k < EZ2_CARD_RECENT && c->recent[i][k][0]; k++)
+            fprintf(f, "Recent.%s = %d %s\n", ez2_mode_name((ez2_mode)i), k + 1, c->recent[i][k]);
+    }
     return ez2_savefile_commit(&s);
 }
 

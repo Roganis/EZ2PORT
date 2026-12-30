@@ -833,7 +833,7 @@ int ez2_textspec_song(const char *key, const char *title, const char *under)
     return 1;
 }
 
-int ez2_textspec_bank(const char *rel, const char *words)
+int ez2_textspec_bank(const char *rel, const char *words, int max_width)
 {
     char *lit;
     Entry *e;
@@ -867,7 +867,7 @@ int ez2_textspec_bank(const char *rel, const char *words)
     r->face = FACE_LIGHT;
     r->rgb = 0xffffff;
     r->align = 1;
-    r->max_width = 35;
+    r->max_width = max_width;
     if (g_index_n != g_n || g_index_of != g_entries)
         index_build();
     return 1;

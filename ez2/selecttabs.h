@@ -1,0 +1,47 @@
+/* THE SONG SELECT'S TABS - which ones the strip has, in what order and how far apart.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Part of the EZ2DECOMP port. See ../LICENSE.
+ *
+ * FULL is the original's strip: its 47 categories, a hundred units apart, two runs of
+ * them passed over by the pager in RubyMix and 5KeyMix, and the port's own banks
+ * (usercats.h) after them.
+ *
+ * SHORT is the port's own (the owner, 2026-12-30), to make room for more banks: no LV1
+ * to LV18+ and no ABC to OTH, nothing that is empty in this mode, and first a tab for
+ * each player. A tab stands for a group of the song table (songdb.h); a player's are
+ * numbered after those. */
+#ifndef EZ2_SELECTTABS_H
+#define EZ2_SELECTTABS_H
+
+#include "mode.h"
+#include "songdb.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define EZ2_TAB_PLAYER  EZ2_SONGDB_GROUPS           /* 1P's, and 2P's after it */
+#define EZ2_TAB_CATS    (EZ2_SONGDB_GROUPS + 2)
+
+typedef struct ez2_tabs {
+    int   n;
+    int   cat[EZ2_TAB_CATS];
+    float at[EZ2_TAB_CATS];         /* its middle, in the strip's units */
+    float ring;                     /* once round */
+} ez2_tabs;
+
+/* `shown[g]`: whether group g gets one. In FULL it is asked only of the port's own
+ * banks. `players`: how many tabs of theirs, 0..2, in SHORT. */
+void ez2_tabs_build(ez2_tabs *t, int is_short, int players, const int shown[EZ2_SONGDB_GROUPS]);
+
+int   ez2_tabs_find(const ez2_tabs *t, int cat);    /* its place, or -1 */
+float ez2_tabs_at(const ez2_tabs *t, int cat);      /* 0 when it has none */
+/* The pager's: the category after (dir > 0) or before `cat`. */
+int   ez2_tabs_step(const ez2_tabs *t, ez2_mode m, int cat, int dir);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

@@ -208,7 +208,7 @@ static int theme_index(void)
 
 enum {
     PS_WIDE, PS_FULL, PS_BGA, PS_UI, PS_VSYNC, PS_HARDSYNC,
-    PS_AUDIO, PS_AUDIODEV, PS_VOLUME, PS_ATTRACT, PS_ASONG, PS_LOUDNESS, PS_LTARGET,
+    PS_AUDIO, PS_AUDIODEV, PS_VOLUME, PS_ATTRACT, PS_ASONG, PS_TABS, PS_LOUDNESS, PS_LTARGET,
     PS_LBOOST, PS_TONEGAIN, PS_TONESTEEP,
     PS_THEME, PS_SCENES, PS_LANG,
     PS_DEBOUNCE, PS_RDEBOUNCE, PS_PERF, PS_UPDATE
@@ -389,6 +389,12 @@ static void build(int ps, choices *c)
         words(c, kPerf, 3, g_cfg.perf_overlay);
         break;
     }
+    case PS_TABS: {
+        static const char *const kTabs[] = { "AUTO", "SHORT", "FULL" };
+
+        words(c, kTabs, 3, g_cfg.song_tabs);
+        break;
+    }
     case PS_ASONG:     words(c, kOnOff, 2, g_cfg.attract_song ? 1 : 0); break;
     case PS_UPDATE:    words(c, kOnOff, 2, g_cfg.update_check ? 1 : 0); break;
     case PS_DEBOUNCE:  numbers(c, kDeb, 11, g_cfg.debounce, 1, fmt_ms); break;
@@ -438,6 +444,9 @@ static void apply(int ps, int v)
         /* heard on the title: the test menu itself plays at full volume */
         g_cfg.attract_volume = g_cfg_saved.attract_volume = v;
         ezp_volume_apply();
+        break;
+    case PS_TABS:       /* the next song select */
+        g_cfg.song_tabs = g_cfg_saved.song_tabs = v;
         break;
     case PS_ASONG:      /* the next title */
         g_cfg.attract_song = g_cfg_saved.attract_song = v;
@@ -541,6 +550,7 @@ static const prow kDisplay[] = {
     { PR_SET, PS_FULL,     "FULLSCREEN" },
     { PR_SET, PS_BGA,      "PLAY BACKGROUND FILL" },
     { PR_SET, PS_UI,       "MENU SCREENS" },
+    { PR_SET, PS_TABS,     "SONG TABS" },
     { PR_SET, PS_VSYNC,    "VSYNC" },
     { PR_SET, PS_HARDSYNC, "HARD GPU SYNC" },
     { PR_SET, PS_PERF,     "PERFORMANCE OVERLAY" },

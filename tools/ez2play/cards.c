@@ -27,6 +27,7 @@
 
 #include "../../ez2/cardprofile.h"
 #include "../../ez2/cfgdir.h"
+#include "../../ez2/keymap.h"
 #include "../../ez2/skill.h"
 
 #include <sys/stat.h>
@@ -1282,8 +1283,87 @@ const char *cards_last_song(const char *mode_name, int *cat)
     s = player(0);
     if (!s || m < 0 || m >= EZ2_MODE_COUNT || !s->card.last[m][0])
         return 0;
-    *cat = s->card.last_cat[m];
+    *cat = s->card.last_cat[m] == EZ2_CARD_CAT_OWN ? EZ2_TAB_PLAYER : s->card.last_cat[m];
     return s->card.last[m];
+}
+
+int cards_reader(void)
+{
+    int k, any = C.fake;
+
+    if (C.on)
+        cards_tick();
+    for (k = 0; k < EZ_PLUGINS; k++)
+        any |= C.of[k];
+    return C.on && any;
+}
+
+unsigned cards_who(void)
+{
+    unsigned h = 2166136261u;
+    int p;
+
+    h = (h ^ (unsigned)(g_p2_join * 2 + g_seat + 1)) * 16777619u;
+    for (p = 0; p < EZ2_PLAYERS; p++) {
+        const Side *s = player(p);
+        const char *c;
+
+        for (c = s ? s->uid : "-"; *c; c++)
+            h = (h ^ (unsigned char)*c) * 16777619u;
+        for (c = s ? s->card.name : ""; *c; c++)
+            h = (h ^ (unsigned char)*c) * 16777619u;
+        h = (h ^ 0x100u) * 16777619u;
+    }
+    return h;
+}
+
+void cards_tab_name(int p, char *name, size_t n)
+{
+    const Side *s = player(p);
+
+    if (s && s->card.name[0])
+        snprintf(name, n, "%s", s->card.name);
+    else
+        snprintf(name, n, "PLAYER %d", (g_p2_join ? p : g_seat ? 1 : 0) + 1);
+}
+
+/* Once each, and only what the mode has: a song can have left the library. */
+static void played_add(const ez2_songdb *db, const ez2_keymap *m, char *had, const char *key, int *view, int *n,
+                       int max)
+{
+    int at = key[0] ? ez2_keymap_get(m, key) : -1;
+
+    if (at < 0 || had[at] || *n >= max || db->entries[at].steps[0].level <= 0)
+        return;
+    had[at] = 1;
+    view[(*n)++] = at;
+}
+
+int cards_played(int p, const char *mode_name, const ez2_songdb *db, int *view, int max)
+{
+    ez2_mode m = ez2_mode_from_name(mode_name);
+    const Side *s = player(p);
+    ez2_keymap map;
+    char *had;
+    int i, n = 0;
+
+    if (!s || m < 0 || m >= EZ2_MODE_COUNT || db->count <= 0 || !ez2_keymap_init(&map, db->count))
+        return 0;
+    had = (char *)calloc((size_t)db->count, 1);
+    for (i = 0; had && i < db->count; i++)
+        ez2_keymap_put(&map, db->entries[i].key, i);
+    if (had) {
+        for (i = 0; i < EZ2_CARD_RECENT; i++)
+            played_add(db, &map, had, s->card.recent[m][i], view, &n, max);
+        /* what a card had before it kept these, and what is older than they are */
+        played_add(db, &map, had, s->card.last[m], view, &n, max);
+        for (i = s->book.n - 1; i >= 0; i--)
+            if (s->book.p[i].mode == (int)m)
+                played_add(db, &map, had, s->book.p[i].key, view, &n, max);
+    }
+    free(had);
+    ez2_keymap_free(&map);
+    return n;
 }
 
 /* A stage was played on these: into the cards, their files and the readers. The
@@ -1315,7 +1395,8 @@ void cards_stage(const char *mode_name, SelectState *st, const PlayResult *r, co
 
         if (c && c->done && m >= 0 && m < EZ2_MODE_COUNT && strlen(song) < sizeof c->card.last[m]) {
             snprintf(c->card.last[m], sizeof c->card.last[m], "%s", song);
-            c->card.last_cat[m] = st->cat;
+            c->card.last_cat[m] = st->cat >= EZ2_TAB_PLAYER ? EZ2_CARD_CAT_OWN : st->cat;
+            ez2_card_played(&c->card, m, song);
         }
     }
     if (s && s->done) {

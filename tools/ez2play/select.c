@@ -609,7 +609,7 @@ void select_free(SelectState *st)
         }
         if (st->lv23_bar)    { ezTextureFree(st->lv23_bar);    st->lv23_bar = 0; }
         if (st->lv23_shadow) { ezTextureFree(st->lv23_shadow); st->lv23_shadow = 0; }
-        for (k = 0; k < EZ2_SONGDB_GROUPS; k++)
+        for (k = 0; k < EZ2_TAB_CATS; k++)
             if (st->catart[k]) {
                 ezTextureFree(st->catart[k]);
                 st->catart[k] = 0;
@@ -960,30 +960,77 @@ void select_fx_lamps(ez2_mode mode, SelectState *st)
     ez2_lights_select_fx(st->opt_page, v);
 }
 
-/* THE PAGER'S STEP - m4445c0 @0x4445c0: the bank after (dir 1) or before `v`,
- * over the banks RubyMix and 5KeyMix lack, round the ring of `ncat`. */
-static int select_cat_step(ez2_mode pm, int v, int dir, int ncat)
+/* THE TABS (ez2/selecttabs.h). A category's songs are the table's own list of it;
+ * a player's are what they played last, or without a card every song by its level,
+ * which the short strip has no other way to. As indices into `full`'s entries. */
+static const ez2_songdb *g_by_level;
+
+static int by_level(const void *a, const void *b)
 {
-    if (ncat <= 0)
-        ncat = EZ2_SONGDB_CATEGORIES;
-    if (dir > 0) {
-        /* the wrap at 0x2e - the last bank - is one further with the port's
-         * CUSTOM bank on the ring */
-        if (v >= ncat - 1)
-            return 0;
-        if ((pm == EZ2_MODE_RUBY && v >= 0x1e && v <= 0x24) ||
-            (pm == EZ2_MODE_5KEY && v >= 0x23 && v <= 0x24))
-            return 0x25;
-        return v + 1;
-    }
-    if (v <= 0)
-        return ncat - 1;
-    if (pm == EZ2_MODE_RUBY && v <= 0x25 && v >= 0x1f)
-        return 0x1e;
-    if (pm == EZ2_MODE_5KEY && v <= 0x25 && v >= 0x24)
-        return 0x23;
-    return v - 1;
+    const int x = *(const int *)a, y = *(const int *)b;
+    const int l = g_by_level->entries[x].steps[0].level, m = g_by_level->entries[y].steps[0].level;
+
+    return l != m ? (l > m) - (l < m) : x - y;
 }
+
+static int cat_songs(const ez2_songdb *full, const char *mode_name, int cat, int *view, int max)
+{
+    int i, n;
+
+    if (cat < EZ2_TAB_PLAYER)
+        return ez2_songdb_category_view(full, cat, view, max);
+    n = cards_played(cat - EZ2_TAB_PLAYER, mode_name, full, view, max);
+    if (n > 0)
+        return n;
+    for (i = 0; i < full->count && n < max; i++)
+        if (full->entries[i].steps[0].level > 0)
+            view[n++] = i;
+    g_by_level = full;
+    qsort(view, (size_t)n, sizeof *view, by_level);
+    return n;
+}
+
+static void tabs_build(SelectState *st)
+{
+    int shown[EZ2_SONGDB_GROUPS] = { 0 }, i;
+    const float was = ez2_tabs_at(&st->tabs, st->cat);
+
+    for (i = 0; i < EZ2_SONGDB_CATEGORIES; i++)
+        shown[i] = st->has_cat[i];
+    for (i = 0; ez2_usersongs_root() && i < ez2_usercats_count(); i++)
+        shown[EZ2_SONGDB_CATEGORIES + i] = ez2_usercats_always(i) || st->has_user[i];
+    ez2_tabs_build(&st->tabs, st->tabs_short, g_p2_join ? 2 : 1, shown);
+    st->tabs_who = cards_who();
+    st->strip_scroll += ez2_tabs_at(&st->tabs, st->cat) - was;
+    for (i = 0; i < 2; i++) {               /* theirs may say another name now */
+        ezTextureFree(st->catart[EZ2_TAB_PLAYER + i]);
+        st->catart[EZ2_TAB_PLAYER + i] = 0;
+    }
+}
+
+/* On the way into a mode's first select. */
+void select_tabs_open(SelectState *st, const ez2_songdb *full, const char *mode_name)
+{
+    const ez2_mode m = ez2_mode_from_name(mode_name);
+    int i, *view;
+
+    st->tabs_short = !ez2_faithful() && m != EZ2_MODE_CV2 &&        /* they have no strip */
+                     !(m >= EZ2_MODE_5RADIO && m <= EZ2_MODE_14RADIO) && (g_cfg.song_tabs == 1 || (g_cfg.song_tabs == 0 && cards_reader()));
+    for (i = 0; i < ez2_usercats_count(); i++)
+        st->has_user[i] = full->groups[EZ2_SONGDB_CATEGORIES + i].count > 0;
+    view = st->tabs_short && full->count > 0 ? (int *)malloc((size_t)full->count * sizeof *view) : 0;
+    for (i = 0; i < EZ2_SONGDB_CATEGORIES; i++)
+        st->has_cat[i] = !view || ez2_songdb_category_view(full, i, view, 1) > 0;
+    free(view);
+    st->has_cat[EZ2_SONGDB_CAT_HOT] = st->has_cat[EZ2_SONGDB_CAT_ALL] = 1;     /* where it opens */
+    tabs_build(st);
+}
+
+int select_tab_there(const SelectState *st, int cat)
+{
+    return ez2_tabs_find(&st->tabs, cat) >= 0;
+}
+
 
 /* THE LIST, READ AHEAD (platform.h, ezTexturePrefetch). The titles are
  * rendered text now, a millisecond or several each, and a category switch
@@ -1099,8 +1146,8 @@ void select_prefetch(const SelectState *st, const ez2_songdb *page,
         /* the four radio modes and CV2 have no pager */
         for (side = 1; side >= -1 && pm != EZ2_MODE_CV2 &&
              !(pm >= EZ2_MODE_5RADIO && pm <= EZ2_MODE_14RADIO); side -= 2) {
-            int n = ez2_songdb_category_view(full, select_cat_step(pm, st->cat, side, st->ncat),
-                                             view, full->count);
+            int n = cat_songs(full, mode_name, ez2_tabs_step(&st->tabs, pm, st->cat, side),
+                              view, full->count);
 
             prefetch_ring(&l, full->entries, view, n, 0, 0, 24, -1);
         }
@@ -1756,7 +1803,7 @@ void order_by_allsong(const char *root, const char *mode_name,
  * table. `cat` out of range (or a category this table resolves nothing
  * from) falls back to the WHOLE table - a port choice, so `--song`
  * preselects and thin categories degrade to browsable rather than empty. */
-void seed_page(const ez2_songdb *full, int cat, ez2_songdb *page)
+void seed_page(const ez2_songdb *full, const char *mode_name, int cat, ez2_songdb *page)
 {
     int *view = 0;
     int n = 0, i;
@@ -1767,7 +1814,7 @@ void seed_page(const ez2_songdb *full, int cat, ez2_songdb *page)
         return;
     view = (int *)malloc((size_t)full->count * sizeof *view);
     if (view)
-        n = ez2_songdb_category_view(full, cat, view, full->count);
+        n = cat_songs(full, mode_name, cat, view, full->count);
     page->entries = (ez2_song_entry *)
         calloc((size_t)(n > 0 ? n : full->count), sizeof *page->entries);
     if (!page->entries) { free(view); return; }
@@ -1775,7 +1822,7 @@ void seed_page(const ez2_songdb *full, int cat, ez2_songdb *page)
         for (i = 0; i < n; i++)
             page->entries[i] = full->entries[view[i]];
         page->count = n;
-    } else if (cat < 0 || cat >= EZ2_SONGDB_GROUPS) {
+    } else if (cat < 0 || cat >= EZ2_TAB_CATS) {
         /* no category at all - the --song path - is the whole table */
         memcpy(page->entries, full->entries,
                (size_t)full->count * sizeof *page->entries);
@@ -1801,18 +1848,12 @@ static void cat_art_load(SelectState *st)
         char p[64];
 
         st->cat_tried = 1;
-        /* the game's 47, then the port's own banks as far as the LAST one
-         * this mode has songs in (or that says `Show = always`), so an absent
-         * bank in the middle is an empty slot rather than a hole in the
-         * numbering - the strip index IS the group index. Which banks exist,
-         * in what order, and what they are called is `categories.ini`
+        /* the game's 47, then the port's own banks. Which banks exist, in what
+         * order, and what they are called is `categories.ini`
          * (ez2/usercats.h), not this file. */
-        st->ncat = EZ2_SONGDB_CATEGORIES;
-        if (ez2_usersongs_root())
-            for (i = 0; i < ez2_usercats_count(); i++)
-                if (ez2_usercats_always(i) || st->has_user[i])
-                    st->ncat = EZ2_SONGDB_CATEGORIES + i + 1;
         for (i = 0; i < EZ2_SONGDB_CATEGORIES; i++) {
+            if (!select_tab_there(st, i))
+                continue;
             snprintf(p, sizeof p,
                      SR("System\\SongSelect\\Sortimage\\category_%02d.bmp"), i + 1);
             st->catart[i] = screen_texture_load(g_spec, p);
@@ -1826,7 +1867,7 @@ static void cat_art_load(SelectState *st)
          * light face: Fira Sans Light), and no wider than the widest shipped
          * label ("1.5-2.0", 35 px), condensed to fit as those are so it keeps
          * its neighbours' room. */
-        for (i = 0; EZ2_SONGDB_CATEGORIES + i < st->ncat; i++) {
+        for (i = 0; i < ez2_usercats_count(); i++) {
             int g = EZ2_SONGDB_CATEGORIES + i;
             const char *art = ez2_usercats_art(i);
 
@@ -1837,6 +1878,8 @@ static void cat_art_load(SelectState *st)
              * names category_48/49/50 on the three banks that have always
              * used them, so nothing that had a plate loses it. */
             st->catart[g] = 0;
+            if (!select_tab_there(st, g))
+                continue;
             if (art && art[0]) {
                 snprintf(p, sizeof p,
                          "System\\SongSelect\\Sortimage\\%s", art);
@@ -1844,13 +1887,26 @@ static void cat_art_load(SelectState *st)
             }
             if (!st->catart[g]) {       /* at the window's scale, as the 47 are */
                 snprintf(p, sizeof p, "system/SongSelect/Sortimage/bank_%02d.abm", i + 1);
-                if (ez2_textspec_bank(p, ez2_usercats_label(i)))
+                if (ez2_textspec_bank(p, ez2_usercats_label(i), 35))
                     st->catart[g] = screen_texture_load(g_spec, p);
             }
             if (!st->catart[g])
                 st->catart[g] = label_texture(ez2_usercats_label(i), 128, 16,
                                               62, 13, 11.0f, 1, 0xffffff, 1, 35);
         }
+    }
+    for (i = 0; i < 2; i++) {               /* the players', in the room a name has */
+        const int g = EZ2_TAB_PLAYER + i;
+        char p[64], name[32];
+
+        if (st->catart[g] || !select_tab_there(st, g))
+            continue;
+        cards_tab_name(i, name, sizeof name);
+        snprintf(p, sizeof p, "system/SongSelect/Sortimage/player_%d.abm", i + 1);
+        if (ez2_textspec_bank(p, name, 62))
+            st->catart[g] = screen_texture_load(g_spec, p);
+        if (!st->catart[g])
+            st->catart[g] = label_texture(name, 128, 16, 62, 13, 11.0f, 1, 0xffffff, 1, 62);
     }
 }
 
@@ -1860,18 +1916,21 @@ static void draw_cat_strip(SelectState *st)
 
     cat_art_load(st);
     ezSetBlend(2, 2);
-    for (i = 0; i < st->ncat; i++) {
-        float ring = (float)st->ncat * 100.0f;
-        float pos = (float)i * 100.0f - st->strip_scroll;
+    for (i = 0; i < st->tabs.n; i++) {
+        const int g = st->tabs.cat[i];
+        float ring = st->tabs.ring;
+        float pos = st->tabs.at[i] - st->strip_scroll;
 
         if (pos > ring / 2)
             pos -= ring;
         if (-ring / 2 > pos)
             pos += ring;
-        if (2500.0f > pos && pos > -1500.0f && st->catart[i])
-            draw_texture(st->catart[i], pos * 0.45f + 10.0f, 58.0f,
-                         0.0f, 0.0f,
-                         i == st->cat ? 0xff46e1ffu : 0xff1e4678u);
+        /* the short ring comes round again before the picture ends */
+        for (; pos < 2500.0f && st->catart[g]; pos += ring)
+            if (pos > -1500.0f)
+                draw_texture(st->catart[g], pos * 0.45f + 10.0f, 58.0f,
+                             0.0f, 0.0f,
+                             g == st->cat ? 0xff46e1ffu : 0xff1e4678u);
     }
     ezSetBlend(5, 6);
 }
@@ -1881,8 +1940,8 @@ static void draw_cat_strip(SelectState *st)
  * rewrap into [0, 4700]. */
 static void ease_cat_strip(SelectState *st)
 {
-    float ring = (float)(st->ncat ? st->ncat : EZ2_SONGDB_CATEGORIES) * 100.0f;
-    float target = (float)st->cat * 100.0f;
+    float ring = st->tabs.n ? st->tabs.ring : EZ2_SONGDB_CATEGORIES * 100.0f;
+    float target = ez2_tabs_at(&st->tabs, st->cat);
     float delta = target - st->strip_scroll;
     float t;
 
@@ -3924,6 +3983,12 @@ static const char *const k_cat_words[EZ2_SONGDB_CATEGORIES] = {
 
 static const char *cat_word(int i)
 {
+    static char own[2][32];
+
+    if (i >= EZ2_TAB_PLAYER && i < EZ2_TAB_CATS) {
+        cards_tab_name(i - EZ2_TAB_PLAYER, own[i - EZ2_TAB_PLAYER], sizeof own[0]);
+        return own[i - EZ2_TAB_PLAYER];
+    }
     if (i >= 0 && i < EZ2_SONGDB_CATEGORIES)
         return k_cat_words[i];
     i -= EZ2_SONGDB_CATEGORIES;
@@ -4176,20 +4241,20 @@ static void select_scene_feed(menu_scene *m, SelectState *st, const ez2_songdb *
         }
     }
     if (ez2_scene_wants_list(s, "Categories")) {
-        EzsItem items[EZ2_SONGDB_GROUPS];
+        EzsItem items[EZ2_TAB_CATS];
         int i, n = 0;
-        float ring = (float)(st->ncat > 0 ? st->ncat : 1) * 100.0f;
+        float ring = st->tabs.n ? st->tabs.ring : 100.0f;
 
         cat_art_load(st);
-        for (i = 0; i < st->ncat && n < EZ2_SONGDB_GROUPS; i++) {
-            float pos = (float)i * 100.0f - st->strip_scroll;
+        for (i = 0; i < st->tabs.n; i++) {
+            float pos = st->tabs.at[i] - st->strip_scroll;
 
             if (pos > ring / 2) pos -= ring;
             if (-ring / 2 > pos) pos += ring;
             memset(&items[n], 0, sizeof items[n]);
             items[n].offset = pos / 100.0f;
-            items[n].index = i;
-            items[n].value[0] = i == st->cat ? 1.0f : 0.0f;
+            items[n].index = st->tabs.cat[i];
+            items[n].value[0] = st->tabs.cat[i] == st->cat ? 1.0f : 0.0f;
             n++;
         }
         ez2_scene_list(s, "Categories", items, n);
@@ -4255,6 +4320,62 @@ static void select_up(void)
         ezLogf("load: song select up %.0f ms after it was asked for\n",
                ezTimeMsF() - g_select_asked);
     g_select_asked = 0.0;
+}
+
+/* EZ2_TRACE_SCREENS: the tab, and what is on it */
+static void tab_trace(const SelectState *st, const ez2_songdb *db)
+{
+    const ez2_song_entry *e = db->count > 0 ? &db->entries[st->cursor < db->count ? st->cursor : 0] : 0;
+
+    if (getenv("EZ2_TRACE_SCREENS"))
+        printf("tab: %s, %d songs, on %s at level %d\n", cat_word(st->cat), db->count, e ? e->key : "-",
+               e ? e->steps[0].level : 0);
+}
+
+/* Another page: nothing that was loaded by its place in the old one stands. */
+static void select_page_new(SelectState *st, int cursor)
+{
+    int k;
+
+    st->cursor = cursor;
+    st->charts_for = -1;
+    st->bigdisc_for = -1;
+    st->sw_for = -1;
+    st->rank_for = -1;
+    st->songrank_for = -1;
+    st->verbadge_for = -1;              /* cursor 0 -> 0 is a new song */
+    st->bar_y = -1.0f;
+    for (k = 0; k < SELECT_CACHE; k++)
+        select_row_drop(&st->rowtex[k]);
+    g_prefetch.full = 0;
+}
+
+/* Who plays, or what they played, may be another than when the tabs were made: the
+ * players' own again, and the page when it is one of theirs. 1 = it is a new page. */
+static int select_tabs_tick(SelectState *st, ez2_songdb *db, const ez2_songdb *full, const char *mode_name,
+                            int played)
+{
+    char key[EZ2_SONGDB_KEY + 1] = "";
+    int i, at = 0;
+
+    if (!st->tabs_short || (!played && st->tabs_who == cards_who()))
+        return 0;
+    tabs_build(st);
+    if (!select_tab_there(st, st->cat)) {
+        st->cat = st->tabs.cat[0];
+        st->strip_scroll = ez2_tabs_at(&st->tabs, st->cat);
+    } else if (st->cat < EZ2_TAB_PLAYER)
+        return 0;
+    if (st->cursor >= 0 && st->cursor < db->count)
+        snprintf(key, sizeof key, "%s", db->entries[st->cursor].key);
+    seed_page(full, mode_name, st->cat, db);
+    for (i = 0; played && i < db->count; i++)
+        if (strcmp(db->entries[i].key, key) == 0) {
+            at = i;
+            break;
+        }
+    select_page_new(st, at);
+    return 1;
 }
 
 int run_select(ez2_songdb *db, const ez2_songdb *full,
@@ -4488,6 +4609,8 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         }
     }
 
+    select_tabs_tick(st, db, full, mode_name, 1);
+    tab_trace(st, db);
     ez2_select_wheel_init(&wheel, db->count, st->cursor);
     /* THE SEAT PLATES. update @0x443380's wheel state ticks 1PLAYER.str for
      * a seated P1 (`countListA() == 2 || (getListAF8() == 0 && countListA()
@@ -5174,6 +5297,20 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                 ez2_select_wheel_dwell(&wheel);
             ez2_select_wheel_chase(&wheel);
             ease_cat_strip(st);
+            if (phase == 0 && !picked && select_tabs_tick(st, db, full, mode_name, 0)) {
+                ez2_select_wheel_init(&wheel, db->count, st->cursor);
+                ez2_select_wheel_page(&wheel);
+                tab_trace(st, db);
+                moved = 0;
+                prev_ask = -1;
+                ahead_preview_drop();
+                if (prev) {
+                    ezSoundStop(prev);
+                    ezSoundFree(prev);
+                    prev = 0;
+                    prev_for = -1;
+                }
+            }
             if (moved != 0 && !picked) {
                 st->cursor = wheel.cursor;
                 prev_ask = -1;
@@ -5482,28 +5619,15 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     break;
                 if (pm == EZ2_MODE_CV2)
                     break;
-                st->cat = select_cat_step(pm, v, ev[i].channel == EZ_IN_EFFECT3 ? 1 : -1,
-                                          st->ncat);
+                st->cat = ez2_tabs_step(&st->tabs, pm, v, ev[i].channel == EZ_IN_EFFECT3 ? 1 : -1);
 
                 /* The step's aftermath, as the pager has it: reseed the
                  * page, cursor to zero, the move sound, the preview
                  * silenced, every per-entry cache dropped (the indices
                  * changed under them). */
-                seed_page(full, st->cat, db);
-                st->cursor = 0;
-                st->charts_for = -1;
-                st->bigdisc_for = -1;
-                st->sw_for = -1;
-                st->rank_for = -1;
-                st->songrank_for = -1;
-                st->verbadge_for = -1;      /* cursor 0 -> 0 is a new song */
-                st->bar_y = -1.0f;
-                {
-                    int rk;
-                    for (rk = 0; rk < SELECT_CACHE; rk++) {
-                        select_row_drop(&st->rowtex[rk]);
-                    }
-                }
+                seed_page(full, mode_name, st->cat, db);
+                select_page_new(st, 0);
+                tab_trace(st, db);
                 ez2_select_wheel_init(&wheel, db->count, 0);
                 ez2_select_wheel_page(&wheel);   /* m4445c0: f_20e894 = 0 */
                 prev_ask = -1;
